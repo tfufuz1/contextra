@@ -167,7 +167,6 @@ fn assert_rejected(o: &CommitOutcome, what: &str) {
 
 /// ST-04: Zwei `PutManifest` desselben `doc_key` in einem Batch umgehen FCW.
 #[tokio::test]
-#[ignore = "ST-04 offen (Paket S3)"]
 async fn st04_two_manifests_same_doc_in_one_batch_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
@@ -186,7 +185,6 @@ async fn st04_two_manifests_same_doc_in_one_batch_rejected() {
 /// ST-04: Rohes `KvPut` auf einen Systemschlüssel (Manifest, Katalog, `:fp`, `:gen`) umgeht
 /// FCW und Katalog.
 #[tokio::test]
-#[ignore = "ST-04 offen (Paket S3)"]
 async fn st04_raw_kv_put_on_system_keys_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
@@ -216,7 +214,6 @@ async fn st04_raw_kv_put_on_system_keys_rejected() {
 
 /// ST-07: Ein zweites `Retire` desselben Slots wird angenommen.
 #[tokio::test]
-#[ignore = "ST-07 offen (Paket S3)"]
 async fn st07_double_retire_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
@@ -290,7 +287,6 @@ impl CommitApplier for SlotRecorder {
 /// ST-09: `new_next_slot` aus `CompactCutover` steht nicht im WAL; nach Reopen beginnt die
 /// neue Generation wieder bei Slot 0 und vergibt Slots doppelt.
 #[tokio::test]
-#[ignore = "ST-09 offen (Paket S2)"]
 async fn st09_cutover_next_slot_survives_reopen() {
     let dir = tempfile::tempdir().unwrap();
     {
@@ -409,4 +405,208 @@ async fn st18_auto_flush_after_memtable_limit() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert!(ssts > 0, "keine SST nach ~400 KiB bei Limit 64 KiB");
+}
+
+// ---------------------------------------------------------------------------
+// S2-Abnahme: Live-Zustand == Replay-Zustand
+// ---------------------------------------------------------------------------
+
+use proptest::prelude::*;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone)]
+enum Act {
+    Create(u8),
+    Bind(u32, u32),
+    Chunk(u32, bool),
+    Retire(u32, u32),
+    PutMan(u32, u8, Option<u64>),
+    DelMan(u32, u8, u64),
+    Cutover(u32, u64, u32),
+    Flush,
+    Reopen,
+}
+
+fn act() -> impl Strategy<Value = Act> {
+    let col = 1u32..=3;
+    prop_oneof![
+        1 => (0u8..3).prop_map(Act::Create),
+        1 => (col.clone(), 2u32..=3).prop_map(|(c, d)| Act::Bind(c, d)),
+        3 => (col.clone(), any::<bool>()).prop_map(|(c, v)| Act::Chunk(c, v)),
+        1 => (col.clone(), 0u32..6).prop_map(|(c, s)| Act::Retire(c, s)),
+        2 => (col.clone(), 0u8..3, proptest::option::of(1u64..4))
+            .prop_map(|(c, d, v)| Act::PutMan(c, d, v)),
+        1 => (col.clone(), 0u8..3, 1u64..4).prop_map(|(c, d, v)| Act::DelMan(c, d, v)),
+        1 => (col, 1u64..3, 0u32..10).prop_map(|(c, g, n)| Act::Cutover(c, g, n)),
+        1 => Just(Act::Flush),
+        1 => Just(Act::Reopen),
+    ]
+}
+
+fn request(a: &Act) -> Option<CommitRequest> {
+    let t = tenant();
+    Some(match a {
+        Act::Create(n) => CommitRequest::CreateCollection {
+            tenant: t,
+            name: CollectionName::try_new(format!("c{n}")).unwrap(),
+        },
+        Act::Bind(c, d) => CommitRequest::BindFingerprint {
+            tenant: t,
+            col: CatalogColId(*c),
+            dim: *d,
+            fingerprint_bytes: Bytes::from(format!("fp{d}")),
+        },
+        Act::Chunk(c, v) => CommitRequest::SubmitBatch {
+            ops: vec![chunk(CatalogColId(*c), v.then(|| (2, vec![0.5, 0.25])))],
+        },
+        Act::Retire(c, s) => CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::Retire {
+                tenant: t,
+                col: CatalogColId(*c),
+                slot: ChunkSlot(*s),
+            }],
+        },
+        Act::PutMan(c, d, v) => CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::PutManifest {
+                tenant: t,
+                col: CatalogColId(*c),
+                expected_version: *v,
+                doc_key: doc(&format!("d{d}")),
+                manifest_bytes: Bytes::from_static(b"m"),
+            }],
+        },
+        Act::DelMan(c, d, v) => CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::DeleteManifest {
+                tenant: t,
+                col: CatalogColId(*c),
+                expected_version: *v,
+                doc_key: doc(&format!("d{d}")),
+            }],
+        },
+        Act::Cutover(c, g, n) => CommitRequest::CompactCutover {
+            tenant: t,
+            col: CatalogColId(*c),
+            new_gen: GenerationId(*g),
+            new_next_slot: *n,
+            rewritten_manifests: Vec::new(),
+        },
+        Act::Flush | Act::Reopen => return None,
+    })
+}
+
+/// Zeichnet die WAL-Ops je Sequenz auf; ein Replay muss dieselben Ops liefern.
+type OpsLog = (BTreeMap<u64, Vec<WalOp>>, Vec<String>);
+#[derive(Default)]
+struct OpsRecorder(Mutex<OpsLog>);
+
+impl CommitApplier for OpsRecorder {
+    fn apply_batch(&self, b: &DurableBatch) -> Result<(), ApplyInvariantViolation> {
+        let mut g = self.0.lock().unwrap();
+        let seq = b.commit_seq.as_u64();
+        if let Some(prev) = g.0.get(&seq) {
+            if *prev != b.ops {
+                g.1.push(format!("seq {seq}: Replay weicht ab"));
+            }
+        }
+        g.0.insert(seq, b.ops.clone());
+        Ok(())
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
+        Ok(FrozenViews {
+            seq,
+            collections: Vec::new(),
+        })
+    }
+}
+
+async fn run_acts(acts: &[Act], restarts: bool) -> (Vec<String>, Arc<OpsRecorder>) {
+    let dir = tempfile::tempdir().unwrap();
+    let rec = Arc::new(OpsRecorder::default());
+    let open = || LsmStorage::open_with_applier(cfg(dir.path()), rec.clone());
+    let mut s = open().await.unwrap();
+    let mut outcomes = Vec::new();
+    for a in acts {
+        match (request(a), restarts) {
+            (Some(req), _) => outcomes.push(format!("{:?}", s.submit_commit(req).await)),
+            (None, false) => {}
+            (None, true) => {
+                if matches!(a, Act::Flush) {
+                    s.flush().await.unwrap();
+                } else {
+                    drop(s);
+                    s = open().await.unwrap();
+                }
+            }
+        }
+    }
+    drop(s);
+    (outcomes, rec)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 48, ..ProptestConfig::default() })]
+
+    /// Zulassung nach Flush/Neustart entscheidet gleich wie ohne; die Ops sind identisch.
+    #[test]
+    fn s2_live_state_equals_replay_state(acts in proptest::collection::vec(act(), 1..40)) {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let (live, rec_live) = rt.block_on(run_acts(&acts, false));
+        let (replayed, rec_replay) = rt.block_on(run_acts(&acts, true));
+        prop_assert_eq!(live, replayed);
+        let a = rec_live.0.lock().unwrap();
+        let b = rec_replay.0.lock().unwrap();
+        prop_assert!(b.1.is_empty(), "{:?}", b.1);
+        prop_assert_eq!(&a.0, &b.0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ST-21: Poison-Ursache bei verletzter Applier-Invariante
+// ---------------------------------------------------------------------------
+
+struct RejectingApplier;
+
+impl CommitApplier for RejectingApplier {
+    fn apply_batch(&self, b: &DurableBatch) -> Result<(), ApplyInvariantViolation> {
+        Err(ApplyInvariantViolation {
+            seq: b.commit_seq,
+            op_index: 0,
+            reason: "Test".into(),
+        })
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
+        Ok(FrozenViews {
+            seq,
+            collections: Vec::new(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn st21_applier_violation_poisons_with_own_cause() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LsmStorage::open_with_applier(cfg(dir.path()), Arc::new(RejectingApplier))
+        .await
+        .unwrap();
+    let out = s
+        .submit_commit(CommitRequest::CreateCollection {
+            tenant: tenant(),
+            name: CollectionName::try_new("docs").unwrap(),
+        })
+        .await;
+    assert!(
+        matches!(out, CommitOutcome::DurabilityOutcomeUnknown { .. }),
+        "{out:?}"
+    );
+    match s.flush().await {
+        Err(contextra_types::ContextraError::Poisoned { cause }) => {
+            assert_eq!(
+                cause,
+                contextra_types::PoisonCauseKind::ApplyInvariantViolated
+            );
+        }
+        other => panic!("Poisoned erwartet, war {other:?}"),
+    }
 }

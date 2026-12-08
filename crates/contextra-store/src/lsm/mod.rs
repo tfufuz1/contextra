@@ -73,6 +73,7 @@ pub(super) use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_types::{ContextraError, Result, TxId};
 
 pub mod actor;
+pub mod catalog_state;
 pub mod config;
 pub(crate) mod engine;
 pub(crate) mod guard;

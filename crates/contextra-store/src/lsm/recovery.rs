@@ -10,9 +10,8 @@ use super::*;
 use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
 use crate::io_seam::RealFs;
-use crate::manifest::{Manifest, ManifestEntry, StoreOpenKind, STORE_FORMAT_V5};
+use crate::manifest::{Manifest, ManifestEntry, StoreOpenKind, STORE_FORMAT};
 use crate::memtable::MemTable;
-use crate::record::{decode_catalog_key, decode_manifest_key, decode_record_key, DocumentManifest};
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
 use crate::time_index::TimeIndex;
 use crate::txn::{SnapshotRegistry, TxBuffer};
@@ -23,9 +22,7 @@ use contextra_ports::{
     CommitApplier, NoopCommitApplier, ResourceBudget, ResourceTracker, SeededRng, Vfs, WalOp,
 };
 use contextra_sys::{classify_filesystem, SysFsClass};
-use contextra_types::{
-    CatalogColId, CommitSeq, ContextraError, FsClass, GenerationId, Result, TenantId, TOMBSTONE_BIT,
-};
+use contextra_types::{CommitSeq, ContextraError, FsClass, Result, TOMBSTONE_BIT};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
@@ -120,84 +117,6 @@ fn contains_legacy_tx_intent_key(sst: &SstableReader) -> Result<bool> {
     Ok(found)
 }
 
-fn absorb_recovered_kv(
-    key: &[u8],
-    val: &[u8],
-    is_tombstone: bool,
-    state: &mut super::actor::ActorCatalogSnapshot,
-) {
-    if let Some((tenant, name)) = decode_catalog_key(key) {
-        if is_tombstone {
-            state.catalog.remove(&(tenant, name));
-        } else if let Ok(arr) = <[u8; 4]>::try_from(val) {
-            state
-                .catalog
-                .insert((tenant, name), CatalogColId(u32::from_le_bytes(arr)));
-        }
-        return;
-    }
-    if let Some((tenant, col, slot)) = decode_record_key(key) {
-        let gen = state
-            .active_generations
-            .get(&(tenant, col))
-            .copied()
-            .unwrap_or(GenerationId::INITIAL);
-        let entry = state.next_slots.entry((tenant, col, gen)).or_insert(0);
-        let next = slot.as_u32().saturating_add(1);
-        if next > *entry {
-            *entry = next;
-        }
-        return;
-    }
-    if let Some((tenant, col, doc_key)) = decode_manifest_key(key) {
-        if is_tombstone {
-            let prev = state
-                .manifest_versions
-                .get(&(tenant, col, doc_key.clone()))
-                .map_or(0, |&(_, v)| v);
-            state
-                .manifest_versions
-                .insert((tenant, col, doc_key), (false, prev));
-        } else if let Ok(dm) = DocumentManifest::decode(val) {
-            state
-                .manifest_versions
-                .insert((tenant, col, doc_key), (true, dm.version));
-        }
-        return;
-    }
-    if let Ok(s) = std::str::from_utf8(key) {
-        if let Some(rest) = s.strip_prefix("t:") {
-            if let Some((t_str, rest2)) = rest.split_once(":c:") {
-                if let Some(c_str) = rest2.strip_suffix(":fp") {
-                    if let (Ok(t_id), Ok(c_id)) = (t_str.parse::<u64>(), c_str.parse::<u32>()) {
-                        let k = (TenantId(t_id), CatalogColId(c_id));
-                        if is_tombstone {
-                            state.fingerprints.remove(&k);
-                        } else if val.len() >= 4 {
-                            if let Some(&dim_arr) = val.first_chunk::<4>() {
-                                let dim = u32::from_le_bytes(dim_arr).max(1);
-                                let fp_bytes = val.get(4..).unwrap_or(&[]).to_vec();
-                                state.fingerprints.insert(k, (dim, fp_bytes));
-                            }
-                        }
-                    }
-                } else if let Some(c_str) = rest2.strip_suffix(":gen") {
-                    if let (Ok(t_id), Ok(c_id)) = (t_str.parse::<u64>(), c_str.parse::<u32>()) {
-                        if !is_tombstone {
-                            if let Ok(arr) = <[u8; 8]>::try_from(val) {
-                                state.active_generations.insert(
-                                    (TenantId(t_id), CatalogColId(c_id)),
-                                    GenerationId(u64::from_le_bytes(arr)),
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 impl LsmStorage {
     pub async fn new(config: LsmConfig) -> Result<Self> {
         Self::open_full(
@@ -290,9 +209,9 @@ impl LsmStorage {
             }
         }
 
-        // D-92: Bestehendes Verzeichnis rein lesend auf `store_format = 5` prüfen BEVOR irgendein
+        // D-92: Bestehendes Verzeichnis rein lesend auf `store_format = 6` prüfen BEVOR irgendein
         // Schreiben (`SALT`, `MANIFEST`, Lock, Journal) stattfindet!
-        let open_kind = Manifest::inspect_store_format_v5(&config.path, &store_io).await?;
+        let open_kind = Manifest::inspect_store_format(&config.path, &store_io).await?;
 
         vfs.create_dir_all(&config.path)?;
         if let Some(parent) = config.path.parent() {
@@ -373,7 +292,7 @@ impl LsmStorage {
         if open_kind == StoreOpenKind::Fresh {
             manifest
                 .append(&ManifestEntry::StoreFormat {
-                    version: STORE_FORMAT_V5,
+                    version: STORE_FORMAT,
                 })
                 .await?;
         }
@@ -387,13 +306,13 @@ impl LsmStorage {
         ) = {
             let state = manifest.state_snapshot().await;
             let valid_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
-                if matches!(open_kind, StoreOpenKind::ExistingV5 { .. }) {
+                if matches!(open_kind, StoreOpenKind::Existing { .. }) {
                     Some(state.live().keys().map(|name| name.to_path_buf()).collect())
                 } else {
                     None
                 };
             let dead_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
-                if matches!(open_kind, StoreOpenKind::ExistingV5 { .. }) {
+                if matches!(open_kind, StoreOpenKind::Existing { .. }) {
                     Some(state.dead().iter().map(|name| name.to_path_buf()).collect())
                 } else {
                     None
@@ -524,7 +443,7 @@ impl LsmStorage {
         let block_cache = create_block_cache_with_shards(64, config.block_cache_shards);
         let mut sstables_vec = Vec::new();
         let mut max_sst_seq = 0u64;
-        let mut initial_state = super::actor::ActorCatalogSnapshot::default();
+        let mut initial_state = super::catalog_state::CatalogState::default();
         let mut adopt_batch = Vec::new();
 
         for path in sst_files {
@@ -565,7 +484,7 @@ impl LsmStorage {
         if let Some(ref actor_file) = latest_artifacts.actor_state_file {
             let actor_path = config.path.join(actor_file);
             let bytes = store_io.read(&actor_path).await?;
-            initial_state = super::actor::ActorCatalogSnapshot::decode(&bytes)?;
+            initial_state = super::catalog_state::CatalogState::decode(&bytes)?;
         }
 
         let max_ram_bytes = config
@@ -655,60 +574,23 @@ impl LsmStorage {
 
             while let Some(batch) = reader.next_batch()? {
                 // D-92: Alt-Keys im Replay strikt verweigern.
-                for op in &batch.ops {
-                    match op {
-                        WalOp::KvPut { key, value } => {
-                            if key.as_ref().starts_with(b"__tx_intent:") {
-                                return Err(ContextraError::UnsupportedStoreVersion {
-                                    found: "legacy __tx_intent key in WAL".into(),
-                                });
-                            }
-                            absorb_recovered_kv(
-                                key.as_ref(),
-                                value.as_ref(),
-                                false,
-                                &mut initial_state,
-                            );
-                        }
-                        WalOp::KvDelete { key } => {
-                            if key.as_ref().starts_with(b"__tx_intent:") {
-                                return Err(ContextraError::UnsupportedStoreVersion {
-                                    found: "legacy __tx_intent key in WAL".into(),
-                                });
-                            }
-                            absorb_recovered_kv(key.as_ref(), &[], true, &mut initial_state);
-                        }
-                        WalOp::PutRecord {
-                            tenant,
-                            col,
-                            slot,
-                            record_bytes,
-                        } => {
-                            let k = crate::record::record_key(*tenant, *col, *slot);
-                            absorb_recovered_kv(
-                                k.as_ref(),
-                                record_bytes.as_ref(),
-                                false,
-                                &mut initial_state,
-                            );
-                        }
-                        WalOp::PutManifest {
-                            tenant,
-                            col,
-                            doc_key,
-                            manifest_bytes,
-                            ..
-                        } => {
-                            let k = crate::record::manifest_key(*tenant, *col, doc_key);
-                            absorb_recovered_kv(
-                                k.as_ref(),
-                                manifest_bytes.as_ref(),
-                                false,
-                                &mut initial_state,
-                            );
-                        }
-                        WalOp::PutVector { .. } | WalOp::Retire { .. } => {}
+                let legacy = batch.ops.iter().any(|op| match op {
+                    WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => {
+                        key.as_ref().starts_with(b"__tx_intent:")
                     }
+                    _ => false,
+                });
+                if legacy {
+                    return Err(ContextraError::UnsupportedStoreVersion {
+                        found: "legacy __tx_intent key in WAL".into(),
+                    });
+                }
+                // Dieselbe Mutation wie im Aktor (ST-05): ein Frame, den der Aktor zugelassen
+                // hat, muss sich hier anwenden lassen; sonst ist das WAL nicht vertrauenswürdig.
+                if initial_state.apply_batch(&batch.ops).is_err() {
+                    return Err(ContextraError::WalApplyFailed {
+                        seq: batch.commit_seq.as_u64(),
+                    });
                 }
 
                 // T-APPLY-2 (`D-90`): Deterministische Invariantenverletzung stoppt Open fail-closed.
@@ -985,11 +867,7 @@ impl LsmStorage {
             active_seg_offset,
             active_header_written,
             initial_prev_tag,
-            initial_catalog: initial_state.catalog,
-            initial_fingerprints: initial_state.fingerprints,
-            initial_manifest_versions: initial_state.manifest_versions,
-            initial_next_slots: initial_state.next_slots,
-            initial_active_generations: initial_state.active_generations,
+            initial_catalog_state: initial_state,
             spawner: lifetime.spawner(),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),

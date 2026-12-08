@@ -582,7 +582,7 @@ pub enum ManifestEntry {
     },
     /// A WAL high-water-mark entry recording the valid WAL-tail HMAC at flush/checkpoint time.
     WalCheckpoint { hmac: [u8; 32] },
-    /// Canonical store format marker (`store_format = 5` from V3+, `D-92`).
+    /// Canonical store format marker (`store_format = 6` from V3+, `D-92`).
     StoreFormat { version: u32 },
     /// Checkpoint-Anker vor dem Löschen versiegelter `MFW5`-Segmente (`I-12`, `D-81`).
     WalCheckpointV5(crate::wal::mfw5::WalCheckpoint),

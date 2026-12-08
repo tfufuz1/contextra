@@ -8,7 +8,7 @@
 
 **Namensraum.** `D-xx` bezeichnet ausschließlich Einträge dieses Registers; es ist **nicht** das `D-06` aus der Konzeptquelle (SPEC ADR A „revidiert D-06“) und nicht `V-D6` des Vectors.
 
-**Leseregel.** §1 = D-01…D-26, §1b = D-27…D-37, §1c = D-38…D-45, §1d = D-46…D-65, §1f = D-66…D-78 (Rev. 9, mit Herleitung), §1g = D-79…D-87 (Rev. 10, mit Herleitung), §1h = D-88…D-97 (Rev. 11, mit `V0`-Testspezifikation), §1i = D-98…D-103 (Rev. 12, Konzeptabgleich), §1e = Wortlaut **aller** Errata (einzige Fundstelle; `docs/SPEC.md` Anhang A verweist nur hierher). Befunde (`A-xx`, `SV-xx`, `BX-xx`, …) stehen in `docs/fehlerinventar.md`. §2 = Prüfaufträge PA-xx mit Ergebnis. §3 = Korrekturen an den Eingangsdokumenten. §4 = Verweis auf den Umsetzungsplan.
+**Leseregel.** §1 = D-01…D-26, §1b = D-27…D-37, §1c = D-38…D-45, §1d = D-46…D-65, §1f = D-66…D-78 (Rev. 9, mit Herleitung), §1g = D-79…D-87 (Rev. 10, mit Herleitung), §1h = D-88…D-97 (Rev. 11, mit `V0`-Testspezifikation), §1i = D-98…D-103 (Rev. 12, Konzeptabgleich), §1j = D-104… (Store V4), §1e = Wortlaut **aller** Errata (einzige Fundstelle; `docs/SPEC.md` Anhang A verweist nur hierher). Befunde (`A-xx`, `SV-xx`, `BX-xx`, …) stehen in `docs/fehlerinventar.md`. §2 = Prüfaufträge PA-xx mit Ergebnis. §3 = Korrekturen an den Eingangsdokumenten. §4 = Verweis auf den Umsetzungsplan.
 
 ---
 
@@ -940,6 +940,14 @@ Regel aus `D-87`/`SPEC` §11: Jeder Test ist am HEAD rot aus dem benannten Grund
 - **Normstellen.** `SPEC` `R-6`, §6.9 (Snapshot-Pin), §9.1, §9.3, §11 (`V1`, `F1.3`); `D-79`. Konzeptquelle: SPEC(20) §11.4 (View-Lease), Acta §3.6 (`reader_drain_max`).
 
 ---
+
+## 1j. Produktionsreife Store V4 (`D-104` …)
+
+### D-104 Ein Katalogzustand für Zulassung und Replay; `store_format` 6 (behebt `ST-04`, `ST-05`, `ST-07`, `ST-09`, `ST-27`) ◆ ✔ Code
+
+**Entscheidung.** Der WAL-Writer-Aktor und die Recovery mutieren denselben `CatalogState` (`lsm/catalog_state.rs`) über dieselbe Funktion `CatalogTxn::apply`. Die Zulassung eines Commits läuft als Transaktion mit Undo-Log: Lehnt eine Op ab, rollt der ganze Batch zurück. Der Replay wendet jeden Frame mit derselben Funktion an; scheitert das, endet `open` mit `WalApplyFailed`. Der Wert von `t:{t}:c:{c}:gen` ist jetzt `gen_le64 ‖ next_slot_le32`, damit `new_next_slot` eines Cutovers im WAL steht. Der Aktor-Snapshot heißt `ACT6`. `store_format` steigt auf 6; Altbestand endet nach `D-92` mit `UnsupportedStoreVersion`.
+
+**Begründung.** Zwei getrennte Mutationspfade (live `admit_request`, Replay `absorb_recovered_kv`) liefen auseinander (Version aus Bytes gegen Zähler, stilles Verwerfen). Mit einer Funktion ist „Live-Zustand == Replay-Zustand“ eine Konstruktionseigenschaft; der Property-Test `s2_live_state_equals_replay_state` prüft sie.
 
 ## 1e. Errata (Wortlaut)
 
