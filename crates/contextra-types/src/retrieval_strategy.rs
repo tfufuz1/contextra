@@ -53,6 +53,10 @@ impl fmt::Display for RetrievalStrategy {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 mod tests {
     use super::*;
 

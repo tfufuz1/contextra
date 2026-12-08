@@ -198,6 +198,10 @@ pub fn truncate_prefix(s: &str, max_tokens: usize, max_chars: usize) -> String {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 mod tests {
     use super::*;
 

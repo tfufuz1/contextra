@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 // ANCHOR[TEST:STO-004] STATUS:DONE (TS:2026-09-18T00:00:00Z) (SESSION: a4f61283)
 // LIMITATION: FaultVfs from contextra-testkit is an in-memory VFS simulation
 // (tracking operation counts like fail_writes_after / fail_syncs_after).

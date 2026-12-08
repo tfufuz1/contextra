@@ -1,4 +1,8 @@
 //! SSTable V5 (`WP-P1r`): `bloom_hash_id` im Footer, Abwärtskompatibilität, Korruption, Crash.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 
 use contextra_ports::Vfs;
 use contextra_store::sstable::{BlockCache, BloomHash, SstableBuilder, SstableReader};

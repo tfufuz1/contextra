@@ -1,5 +1,9 @@
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
+#![cfg_attr(
+    test,
+    allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)
+)]
 #![warn(missing_docs)]
 #![doc = "Contextra Unsafe System Abstraction Crate (Ring 0 - Unsafe-Insel)"]
 

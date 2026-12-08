@@ -1,4 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 
 use contextra_ports::{ContextraError, Result, StorageEngine, Vfs, VfsFile, VfsOpenOptions};
 use contextra_store::lsm::{LsmConfig, LsmStorage};

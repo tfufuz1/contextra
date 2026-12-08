@@ -3,6 +3,10 @@
 //! Verifies WAL-Atomicity invariant: the WAL must NEVER be deleted before
 //! the SSTable is successfully persisted. On crash during the window between
 //! WAL delete and SSTable write, data loss would occur.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
+)]
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
