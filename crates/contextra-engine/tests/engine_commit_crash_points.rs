@@ -11,7 +11,7 @@
 //! Gehört zur Testsuite von `contextra-engine`.
 
 #![cfg(not(loom))]
-use contextra_engine::transaction::{CommitIntent, DbTransaction};
+use contextra_engine::transaction::DbTransaction;
 use contextra_engine::Collection;
 use contextra_graph::CsrGraph;
 use contextra_ports::{BoxFuture, StorageEngine, StorageStats};
@@ -24,20 +24,16 @@ use tempfile::tempdir;
 
 struct FaultyStorage<S: StorageEngine> {
     inner: Arc<S>,
-    fail_intent_put: AtomicBool,
-    fail_committed_put: AtomicBool,
-    committed_put_count: AtomicU64,
-    intent_put_count: AtomicU64,
+    fail_commit: AtomicBool,
+    fail_after_commit: AtomicBool,
 }
 
 impl<S: StorageEngine> FaultyStorage<S> {
     fn new(inner: Arc<S>) -> Self {
         Self {
             inner,
-            fail_intent_put: AtomicBool::new(false),
-            fail_committed_put: AtomicBool::new(false),
-            committed_put_count: AtomicU64::new(0),
-            intent_put_count: AtomicU64::new(0),
+            fail_commit: AtomicBool::new(false),
+            fail_after_commit: AtomicBool::new(false),
         }
     }
 }
@@ -56,33 +52,6 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
     }
 
     fn put<'a>(&'a self, tx_id: TxId, key: &'a [u8], value: &'a [u8]) -> BoxFuture<'a, Result<()>> {
-        if key.starts_with(b"__tx_intent:") {
-            if serde_json::from_slice::<CommitIntent>(value)
-                .map(|i| matches!(i, CommitIntent::Pending { .. }))
-                .unwrap_or(false)
-            {
-                self.intent_put_count.fetch_add(1, Ordering::SeqCst);
-                if self.fail_intent_put.load(Ordering::Relaxed) {
-                    return Box::pin(async move {
-                        Err(ContextraError::Storage(
-                            "Injected intent put failure".into(),
-                        ))
-                    });
-                }
-            }
-            if self.fail_committed_put.load(Ordering::Relaxed)
-                && serde_json::from_slice::<CommitIntent>(value)
-                    .map(|i| matches!(i, CommitIntent::Committed))
-                    .unwrap_or(false)
-            {
-                self.committed_put_count.fetch_add(1, Ordering::SeqCst);
-                return Box::pin(async move {
-                    Err(ContextraError::Storage(
-                        "Injected committed marker put failure".into(),
-                    ))
-                });
-            }
-        }
         self.inner.put(tx_id, key, value)
     }
 
@@ -100,6 +69,21 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
     }
 
     fn commit<'a>(&'a self, tx_id: TxId) -> BoxFuture<'a, Result<()>> {
+        if self.fail_commit.load(Ordering::Relaxed) {
+            return Box::pin(async move {
+                Err(ContextraError::Storage("Injected commit failure".into()))
+            });
+        }
+        if self.fail_after_commit.load(Ordering::Relaxed) {
+            // Absturzfenster: der Commit ist dauerhaft, der Aufrufer sieht aber einen Fehler.
+            let durable = self.inner.commit(tx_id);
+            return Box::pin(async move {
+                durable.await?;
+                Err(ContextraError::Storage(
+                    "Injected failure after durable commit".into(),
+                ))
+            });
+        }
         self.inner.commit(tx_id)
     }
 
@@ -195,9 +179,9 @@ async fn create_faulty_collection() -> (
 }
 
 // ANCHOR[contextra-engine:TST11-001]
-/// Testblock zur Überprüfung von `test_f19_intent_put_failure_triggers_rollback`.
+/// Testblock zur Überprüfung von `test_f19_storage_commit_failure_triggers_rollback`.
 #[tokio::test]
-async fn test_f19_intent_put_failure_triggers_rollback() -> Result<()> {
+async fn test_f19_storage_commit_failure_triggers_rollback() -> Result<()> {
     let (col, storage, _dir) = create_faulty_collection().await;
     let tx_id = col.allocate_tx().unwrap();
     let tx = DbTransaction::new(col.clone(), tx_id);
@@ -215,13 +199,13 @@ async fn test_f19_intent_put_failure_triggers_rollback() -> Result<()> {
         "CONNECTS",
     ));
 
-    // Inject failure on intent put
-    storage.fail_intent_put.store(true, Ordering::SeqCst);
+    // Inject failure on the single storage commit
+    storage.fail_commit.store(true, Ordering::SeqCst);
 
     let commit_res = tx.commit().await;
     assert!(
         commit_res.is_err(),
-        "Commit should fail when intent put fails"
+        "Commit should fail when storage commit fails"
     );
 
     // Verify graph index was rolled back
@@ -231,56 +215,7 @@ async fn test_f19_intent_put_failure_triggers_rollback() -> Result<()> {
         .await?;
     assert!(
         neighbors.is_empty(),
-        "Graph index must be rolled back after intent put failure (F-19)"
-    );
-
-    Ok(())
-}
-
-// ANCHOR[contextra-engine:TST11-002]
-/// Testblock zur Überprüfung von `test_f20_pending_intent_written_first`.
-#[tokio::test]
-async fn test_f20_pending_intent_written_first() -> Result<()> {
-    let (col, storage, _dir) = create_faulty_collection().await;
-    let tx_id = col.allocate_tx().unwrap();
-    let tx = DbTransaction::new(col.clone(), tx_id);
-
-    let doc_id = DocId::new(777);
-    tx.record_keys(vec![10, 20], vec![20, 10], doc_id);
-    tx.stage_text_insert(doc_id, "F20 intent test".to_string());
-
-    tx.commit().await?;
-
-    let intent_count = storage.intent_put_count.load(Ordering::SeqCst);
-    assert!(
-        intent_count >= 1,
-        "Pending intent marker must be written to storage during commit (F-20)"
-    );
-
-    Ok(())
-}
-
-// ANCHOR[contextra-engine:TST11-003]
-/// Testblock zur Überprüfung von `test_t06_committed_marker_write_failure_retries`.
-#[tokio::test]
-async fn test_t06_committed_marker_write_failure_retries() -> Result<()> {
-    let (col, storage, _dir) = create_faulty_collection().await;
-    let tx_id = col.allocate_tx().unwrap();
-    let tx = DbTransaction::new(col.clone(), tx_id);
-
-    let doc_id = DocId::new(888);
-    tx.record_keys(vec![1, 2, 3], vec![3, 2, 1], doc_id);
-
-    // Fail committed marker put
-    storage.fail_committed_put.store(true, Ordering::SeqCst);
-
-    let _res = tx.commit().await;
-
-    let put_attempts = storage.committed_put_count.load(Ordering::SeqCst);
-    assert!(
-        put_attempts >= 3,
-        "Committed marker failure must trigger retries (T-06), attempts = {}",
-        put_attempts
+        "Graph index must be rolled back after storage commit failure (F-19)"
     );
 
     Ok(())
@@ -295,10 +230,10 @@ async fn test_insert_pending_commit_failure_keeps_old_document_and_vector() -> R
     let meta = serde_json::json!({ "text": "alt" });
     col.insert("a", &vector, Some(meta)).await?;
 
-    storage.fail_intent_put.store(true, Ordering::SeqCst);
+    storage.fail_commit.store(true, Ordering::SeqCst);
     let new_meta = serde_json::Map::from_iter([("text".to_string(), serde_json::json!("neu"))]);
     assert!(col.insert_pending("a", new_meta).await.is_err());
-    storage.fail_intent_put.store(false, Ordering::SeqCst);
+    storage.fail_commit.store(false, Ordering::SeqCst);
 
     assert!(col.pending_documents(10).await?.is_empty());
     let hits = col.query().vector(vector).k(5).execute().await?;
@@ -322,9 +257,9 @@ async fn test_fingerprint_commit_failure_binds_nothing() -> Result<()> {
         normalize: false,
         model_digest: None,
     };
-    storage.fail_intent_put.store(true, Ordering::SeqCst);
+    storage.fail_commit.store(true, Ordering::SeqCst);
     assert!(col.bind_fingerprint(&fingerprint).await.is_err());
-    storage.fail_intent_put.store(false, Ordering::SeqCst);
+    storage.fail_commit.store(false, Ordering::SeqCst);
     assert_eq!(col.fingerprint().await?, None);
     col.bind_fingerprint(&fingerprint).await?;
     assert_eq!(col.fingerprint().await?, Some(fingerprint));

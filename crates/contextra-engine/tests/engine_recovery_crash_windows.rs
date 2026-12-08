@@ -10,7 +10,7 @@
 // INVARIANTEN: Verifiziert Crash-Szenarien und stellt sicher, dass repair() unvollständige Transaktionen korrekt behandelt.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use contextra_engine::transaction::{CommitIntent, DbTransaction};
+use contextra_engine::transaction::DbTransaction;
 use contextra_engine::Collection;
 use contextra_graph::CsrGraph;
 use contextra_ports::{BoxFuture, GraphIndex, StorageEngine, StorageStats, VectorIndex};
@@ -23,8 +23,8 @@ use tempfile::{tempdir, TempDir};
 
 struct FaultyStorage<S: StorageEngine> {
     inner: Arc<S>,
-    fail_intent_put: AtomicBool,
-    fail_committed_put: AtomicBool,
+    fail_commit: AtomicBool,
+    fail_after_commit: AtomicBool,
     fail_storage_commit: AtomicBool,
 }
 
@@ -32,8 +32,8 @@ impl<S: StorageEngine> FaultyStorage<S> {
     fn new(inner: Arc<S>) -> Self {
         Self {
             inner,
-            fail_intent_put: AtomicBool::new(false),
-            fail_committed_put: AtomicBool::new(false),
+            fail_commit: AtomicBool::new(false),
+            fail_after_commit: AtomicBool::new(false),
             fail_storage_commit: AtomicBool::new(false),
         }
     }
@@ -81,30 +81,6 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
     }
 
     fn put<'a>(&'a self, tx_id: TxId, key: &'a [u8], value: &'a [u8]) -> BoxFuture<'a, Result<()>> {
-        if key.starts_with(b"__tx_intent:") {
-            if serde_json::from_slice::<CommitIntent>(value)
-                .map(|i| matches!(i, CommitIntent::Pending { .. }))
-                .unwrap_or(false)
-                && self.fail_intent_put.load(Ordering::Relaxed)
-            {
-                return Box::pin(async move {
-                    Err(ContextraError::Storage(
-                        "Injected intent put failure".into(),
-                    ))
-                });
-            }
-            if serde_json::from_slice::<CommitIntent>(value)
-                .map(|i| matches!(i, CommitIntent::Committed))
-                .unwrap_or(false)
-                && self.fail_committed_put.load(Ordering::Relaxed)
-            {
-                return Box::pin(async move {
-                    Err(ContextraError::Storage(
-                        "Injected committed marker put failure".into(),
-                    ))
-                });
-            }
-        }
         self.inner.put(tx_id, key, value)
     }
 
@@ -122,6 +98,21 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
     }
 
     fn commit<'a>(&'a self, tx_id: TxId) -> BoxFuture<'a, Result<()>> {
+        if self.fail_commit.load(Ordering::Relaxed) {
+            return Box::pin(async move {
+                Err(ContextraError::Storage("Injected commit failure".into()))
+            });
+        }
+        if self.fail_after_commit.load(Ordering::Relaxed) {
+            // Absturzfenster: der Commit ist dauerhaft, der Aufrufer sieht aber einen Fehler.
+            let durable = self.inner.commit(tx_id);
+            return Box::pin(async move {
+                durable.await?;
+                Err(ContextraError::Storage(
+                    "Injected failure after durable commit".into(),
+                ))
+            });
+        }
         if self.fail_storage_commit.load(Ordering::Relaxed) {
             return Box::pin(async move {
                 Err(ContextraError::Storage(
@@ -226,12 +217,12 @@ async fn create_faulty_collection() -> (
 }
 
 // ANCHOR[contextra-engine:TST12-001]
-/// Testblock zur Überprüfung von `test_crash_after_text_staging_before_intent_write`.
+/// Testblock zur Überprüfung von `test_crash_after_text_staging_before_storage_commit`.
 /// (a) Crash nach Text-Staging, vor Intent-Write:
 /// Text-Einträge werden gestagt, aber vor Commit bzw. Intent-Write stürzt der Prozess ab.
 /// Nach Wiederanlauf / repair() dürfen keine phantomen Text-Index-Einträge existieren.
 #[tokio::test]
-async fn test_crash_after_text_staging_before_intent_write() -> Result<()> {
+async fn test_crash_after_text_staging_before_storage_commit() -> Result<()> {
     let (col, storage, _dir) = create_faulty_collection().await;
     let tx_id = col.allocate_tx()?;
     let tx = DbTransaction::new(col.clone(), tx_id);
@@ -239,8 +230,8 @@ async fn test_crash_after_text_staging_before_intent_write() -> Result<()> {
     let doc_id = DocId::new(101);
     tx.stage_text_insert(doc_id, "Staged text before crash".to_string());
 
-    // Injected failure on intent write prevents tx.commit() from completing Phase (a)
-    storage.fail_intent_put.store(true, Ordering::SeqCst);
+    // Injected failure on the single storage commit
+    storage.fail_commit.store(true, Ordering::SeqCst);
     let commit_res = tx.commit().await;
     assert!(commit_res.is_err());
 
@@ -257,94 +248,27 @@ async fn test_crash_after_text_staging_before_intent_write() -> Result<()> {
     Ok(())
 }
 
-// ANCHOR[contextra-engine:TST12-002]
-/// Testblock zur Überprüfung von `test_crash_after_graph_staging_before_storage_commit`.
-/// (b) Crash nach Graph-Staging, vor Storage-Commit:
-/// Simuliert einen Crash, nachdem Graph/Text/Vector-Staging und Phase (a) Intent-Write stattfand,
-/// aber vor dem Storage-Commit (Phase c).
-#[tokio::test]
-async fn test_crash_after_graph_staging_before_storage_commit() -> Result<()> {
-    let (col, storage, _dir) = create_faulty_collection().await;
-
-    // Manually write a Pending intent for doc_id 202
-    let doc_id = DocId::new(202);
-    let intent_tx = col.allocate_tx()?;
-    let intent_key = col.namespaced_key(&intent_tx.inner().to_le_bytes(), 3);
-    let intent = CommitIntent::Pending {
-        doc_ids: Arc::new(vec![doc_id]),
-        has_text: true,
-        has_graph: true,
-        stages_completed: 0,
-    };
-    let intent_bytes = serde_json::to_vec(&intent)?;
-    storage.put(intent_tx, &intent_key, &intent_bytes).await?;
-    storage.commit(intent_tx).await?;
-
-    // Stage/insert into vector, text, and graph indices to simulate Phase (b) having run
-    let stage_tx = col.allocate_tx()?;
-    col.vector_index()
-        .insert(stage_tx, doc_id, &[1.0, 0.0, 0.0, 0.0])
-        .await?;
-    col.vector_index().commit(stage_tx).await?;
-
-    let e1 = Entity::new(EntityId::from_key("202")?, "Node202", "Doc");
-    col.graph_index().add_entity(stage_tx, e1).await?;
-    col.graph_index().commit(stage_tx).await?;
-
-    // Storage commit NEVER happened for doc_id 202!
-    // Now run repair() to recover from this crash window
-    col.repair().await?;
-
-    // Verify recovery compensated (deleted) the index entries
-    let vec_hits = col.vector_index().search(&[1.0, 0.0, 0.0, 0.0], 10).await?;
-    assert!(
-        vec_hits.iter().all(|h| h.doc_id != doc_id),
-        "Vector index entry for doc_id 202 must be compensated after crash before storage commit"
-    );
-
-    let text_hits = col.query().text("Graph").execute().await?;
-    assert!(
-        text_hits.is_empty(),
-        "Text query for doc_id 202 must be empty after crash before storage commit"
-    );
-
-    let neighbors = col
-        .graph_index()
-        .neighbors(EntityId::from_key("202")?)
-        .await?;
-    assert!(
-        neighbors.is_empty(),
-        "Graph index entry for entity must be compensated"
-    );
-
-    // Intent key must be cleaned up from storage
-    let intent_check = storage.get(&intent_key).await?;
-    assert!(
-        intent_check.is_none(),
-        "Pending intent marker must be cleaned up after recovery"
-    );
-
-    Ok(())
-}
-
 // ANCHOR[contextra-engine:TST12-003]
-/// Testblock zur Überprüfung von `test_storage_commit_success_committed_marker_failure_recovery`.
+/// Testblock zur Überprüfung von `test_durable_commit_reported_as_failure_keeps_data`.
 /// (c) Storage-Commit erfolgreich, `Committed`-Marker-Write scheitert dauerhaft (T-06):
 /// Nach Recovery: Daten bleiben in Storage und Indizes, KEINE Kompensation, Intent wird bereinigt.
 #[tokio::test]
-async fn test_storage_commit_success_committed_marker_failure_recovery() -> Result<()> {
+async fn test_durable_commit_reported_as_failure_keeps_data() -> Result<()> {
     let (col, storage, _dir) = create_faulty_collection().await;
 
-    // Inject failure for the Committed marker write in Phase (d)
-    storage.fail_committed_put.store(true, Ordering::SeqCst);
+    // Commit wird dauerhaft, meldet aber einen Fehler (Absturz direkt nach dem WAL-Frame)
+    storage.fail_after_commit.store(true, Ordering::SeqCst);
 
     // col.insert() performs a full insert transaction
-    col.insert(
-        "303",
-        &[0.1, 0.2, 0.3, 0.4],
-        Some(serde_json::json!({"text": "T06 persistent marker failure text"})),
-    )
-    .await?;
+    let res = col
+        .insert(
+            "303",
+            &[0.1, 0.2, 0.3, 0.4],
+            Some(serde_json::json!({"text": "T06 persistent marker failure text"})),
+        )
+        .await;
+    assert!(res.is_err(), "Fehler nach dauerhaftem Commit muss gemeldet werden");
+    storage.fail_after_commit.store(false, Ordering::SeqCst);
 
     let doc_id = DocId::from_key("303")?;
     let doc_key = col.namespaced_key(&doc_id.inner().to_le_bytes(), 1);
@@ -372,68 +296,6 @@ async fn test_storage_commit_success_committed_marker_failure_recovery() -> Resu
         "Text query results must remain intact after recovery for committed storage transaction"
     );
 
-    // Pending intent marker must be cleaned up
-    let intent_prefix = col.namespaced_key(&[], 3);
-    let remaining_intents = storage.scan_prefix(&intent_prefix).await?;
-    assert!(
-        remaining_intents.is_empty(),
-        "Pending intent marker must be cleaned up during recovery"
-    );
-
     Ok(())
 }
 
-// ANCHOR[contextra-engine:TST12-004]
-/// Testblock zur Überprüfung von `test_pending_intent_without_storage_commit_cleans_indices`.
-/// (d) Storage-Commit nicht erfolgt + Pending-Intent:
-/// Recovery entfernt Index-Einträge ohne Storage-Datensatz (Vektor, Text, Graph) und bereinigt den Intent.
-#[tokio::test]
-async fn test_pending_intent_without_storage_commit_cleans_indices() -> Result<()> {
-    let (col, storage, _dir) = create_faulty_collection().await;
-
-    let doc_id = DocId::new(404);
-    let intent_tx = col.allocate_tx()?;
-    let intent_key = col.namespaced_key(&intent_tx.inner().to_le_bytes(), 3);
-    let intent = CommitIntent::Pending {
-        doc_ids: Arc::new(vec![doc_id]),
-        has_text: true,
-        has_graph: true,
-        stages_completed: 0,
-    };
-    let intent_bytes = serde_json::to_vec(&intent)?;
-    storage.put(intent_tx, &intent_key, &intent_bytes).await?;
-    storage.commit(intent_tx).await?;
-
-    // Put entries in vector, graph indices
-    let idx_tx = col.allocate_tx()?;
-    col.vector_index()
-        .insert(idx_tx, doc_id, &[0.0, 1.0, 0.0, 0.0])
-        .await?;
-    col.vector_index().commit(idx_tx).await?;
-
-    let e = Entity::new(EntityId::from_key("404")?, "Node404", "Doc");
-    col.graph_index().add_entity(idx_tx, e).await?;
-    col.graph_index().commit(idx_tx).await?;
-
-    // Verify storage has NO record for doc_id 404
-    let doc_key = col.namespaced_key(&doc_id.inner().to_le_bytes(), 1);
-    assert!(storage.get(&doc_key).await?.is_none());
-
-    // Run repair()
-    col.repair().await?;
-
-    // Verify vector index entry was removed
-    let vec_hits = col.vector_index().search(&[0.0, 1.0, 0.0, 0.0], 10).await?;
-    assert!(
-        vec_hits.iter().all(|h| h.doc_id != doc_id),
-        "Vector index entry without storage record must be removed by repair()"
-    );
-
-    // Verify intent key was cleaned up
-    assert!(
-        storage.get(&intent_key).await?.is_none(),
-        "Pending intent marker must be cleaned up by repair()"
-    );
-
-    Ok(())
-}

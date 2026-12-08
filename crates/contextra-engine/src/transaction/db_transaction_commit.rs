@@ -10,10 +10,9 @@ use super::compensating_actions::{
     CompensateTextAction, RollbackStagedAction,
 };
 use super::db_transaction::DbTransaction;
-use super::intent::CommitIntent;
 use crate::metrics_names::{record_histogram_safe, COMMIT_LATENCY};
 use contextra_ports::{GraphIndex, StorageEngine, TextIndex, VectorIndex};
-use contextra_types::{ContextraError, Result, TenantId, TxId};
+use contextra_types::{ContextraError, Result, TenantId};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -153,56 +152,12 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
     }
 
     async fn commit_internal(&self) -> Result<()> {
-        let intent_key = self
-            .collection
-            .namespaced_key(&self.tx_id.inner().to_le_bytes(), 3);
-
         let doc_ids = {
             let guard = match self.staged_doc_ids.lock() {
                 Ok(g) => g,
                 Err(p) => p.into_inner(),
             };
             Arc::clone(&guard)
-        };
-
-        let has_text = {
-            let ops = match self.staged_text_ops.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            let dels = match self.staged_text_deletes.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            !ops.is_empty() || !dels.is_empty()
-        };
-
-        let has_graph = {
-            let ents = match self.staged_graph_entities.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            let edgs = match self.staged_graph_edges.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            let e_dels = match self.staged_graph_edge_deletes.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            let ent_dels = match self.staged_graph_entity_deletes.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            let hyperedgs = match self.staged_hyperedges.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            !ents.is_empty()
-                || !edgs.is_empty()
-                || !e_dels.is_empty()
-                || !ent_dels.is_empty()
-                || !hyperedgs.is_empty()
         };
 
         let mut ledger = CommitLedger::new();
@@ -227,95 +182,35 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
             std::mem::take(&mut *guard)
         };
 
-        // Phase (a): Write CommitIntent::Pending and commit it to storage durably first (F-20)
-        let intent_tx = TxId::new(
-            self.collection
-                .next_tx
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst),
-        );
-        let intent = CommitIntent::Pending {
-            doc_ids: Arc::clone(&doc_ids),
-            has_text,
-            has_graph,
-            stages_completed: 0,
-        };
-        let intent_bytes = serde_json::to_vec(&intent).map_err(|e| {
-            ContextraError::Transaction(format!("Failed to serialize commit intent: {}", e).into())
-        })?;
-
-        if let Err(e) = self
-            .collection
-            .storage
-            .put(intent_tx, &intent_key, &intent_bytes)
-            .await
-        {
+        // Ein Commit = ein WAL-Frame (SPEC §6.9): Dokumente, Text-Postings und
+        // Text-Statistik liegen im selben Transaktionspuffer und werden mit genau einem
+        // Store-Commit dauerhaft. Die Indizes im Speicher folgen danach; nach einem Absturz
+        // baut `open` sie aus dem Store neu auf (`load_index`, `load_stats`, `load_from_storage`).
+        if let Err(e) = self.commit_text_staged().await {
             ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(
-                format!("Failed to write commit intent: {}", e).into(),
-            ));
+            return Err(e);
         }
-
-        if let Err(e) = self.collection.storage.commit(intent_tx).await {
+        if let Err(e) = self.commit_graph_staged().await {
             ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(
-                format!("Failed to commit intent transaction: {}", e).into(),
-            ));
+            return Err(e);
         }
-
-        // Phase (b): Commit LSM storage first so document payload and metadata are durable before index staging/commit
-        if let Err(storage_err) = self.collection.storage.commit(self.tx_id).await {
+        // `text_index.commit` schreibt die Statistik in den Puffer und committet den Store.
+        if let Err(storage_err) = self.collection.text_index.commit(self.tx_id).await {
             ledger.execute_rollback().await;
             return Err(ContextraError::Transaction(
                 format!("Storage commit failed: {}", storage_err).into(),
             ));
         }
-
         ledger.push(CompensateLsmAction::new(
             self.collection.clone(),
-            intent_key.clone(),
             Arc::clone(&doc_ids),
             f_keys,
             r_keys,
         ));
-
-        // Persist stages_completed = 1 marker in pending intent to record LSM storage commit completion
-        let stage1_intent = CommitIntent::Pending {
-            doc_ids: Arc::clone(&doc_ids),
-            has_text,
-            has_graph,
-            stages_completed: 1,
-        };
-        // Der Stufen-Marker ist nur ein Hinweis für `repair_on_open` (die Reparatur prüft
-        // die Dokumente selbst); ein Fehler bricht den Commit daher nicht ab, wird aber geloggt.
-        let stage1_res: Result<()> = async {
-            let stage1_bytes = serde_json::to_vec(&stage1_intent)
-                .map_err(|e| ContextraError::Storage(format!("intent encode: {e}").into()))?;
-            let stage1_tx = TxId::new(
-                self.collection
-                    .next_tx
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst),
-            );
-            self.collection
-                .storage
-                .put(stage1_tx, &intent_key, &stage1_bytes)
-                .await?;
-            self.collection.storage.commit(stage1_tx).await
-        }
-        .await;
-        if let Err(e) = stage1_res {
-            tracing::warn!("[INV-DB-3] Stufe-1-Intent-Marker nicht persistiert: {e}");
-        }
-
-        // Phase (c): Execute staged index steps and commit vector, text, graph indices
-        if let Err(e) = self.commit_text_staged().await {
-            ledger.execute_rollback().await;
-            return Err(e);
-        }
-
-        if let Err(e) = self.commit_graph_staged().await {
-            ledger.execute_rollback().await;
-            return Err(e);
-        }
+        ledger.push(CompensateTextAction::new(
+            self.collection.clone(),
+            Arc::clone(&doc_ids),
+        ));
 
         if let Err(index_err) = self.collection.index.commit(self.tx_id).await {
             ledger.execute_rollback().await;
@@ -330,17 +225,6 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
             Arc::clone(&doc_ids),
         ));
 
-        if let Err(text_err) = self.collection.text_index.commit(self.tx_id).await {
-            ledger.execute_rollback().await;
-            return Err(ContextraError::Transaction(
-                format!("Text index commit failed: {}", text_err).into(),
-            ));
-        }
-        ledger.push(CompensateTextAction::new(
-            self.collection.clone(),
-            Arc::clone(&doc_ids),
-        ));
-
         if let Err(graph_err) = self.collection.graph_index.commit(self.tx_id).await {
             ledger.execute_rollback().await;
             return Err(ContextraError::Transaction(
@@ -351,47 +235,6 @@ impl<S: StorageEngine, V: VectorIndex> DbTransaction<S, V> {
             collection: self.collection.clone(),
             doc_ids: Arc::clone(&doc_ids),
         });
-
-        // Phase (d): Write CommitIntent::Committed with bounded retry and backoff (T-06)
-        let cleanup_tx = TxId::new(
-            self.collection
-                .next_tx
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst),
-        );
-        let commit_bytes = match serde_json::to_vec(&CommitIntent::Committed) {
-            Ok(b) => b,
-            Err(e) => {
-                tracing::warn!("Failed to serialize CommitIntent::Committed: {}", e);
-                b"{}".to_vec()
-            }
-        };
-
-        let mut committed_marker_written = false;
-        let max_retries: u32 = 3;
-        for attempt in 1..=max_retries {
-            let put_res = self
-                .collection
-                .storage
-                .put(cleanup_tx, &intent_key, &commit_bytes)
-                .await;
-            if put_res.is_ok() {
-                if let Ok(()) = self.collection.storage.commit(cleanup_tx).await {
-                    committed_marker_written = true;
-                    break;
-                }
-            }
-            if attempt < max_retries {
-                tokio::time::sleep(std::time::Duration::from_millis(50 * u64::from(attempt))).await;
-            }
-        }
-
-        if !committed_marker_written {
-            tracing::error!(
-                tx_id = ?self.tx_id,
-                "[T-06] Failed to write CommitIntent::Committed after {} attempts; transaction marked as commit-uncertain for recovery inspection",
-                max_retries
-            );
-        }
 
         // Phase (e): Finalize
         self.committed.store(true, Ordering::Release);

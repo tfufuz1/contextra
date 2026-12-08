@@ -507,7 +507,7 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Internal helper to generate namespaced keys.
-    /// key_type: 0 = user key, 1 = docid mapping, 2 = relationship, 3 = tx intent, 4 = system/community,
+    /// key_type: 0 = user key, 1 = docid mapping, 2 = relationship, 4 = system/community,
     /// 5 = supersedes reverse index
     pub fn namespaced_key(&self, key: &[u8], key_type: u8) -> Vec<u8> {
         if self.name == "default" {
@@ -522,11 +522,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
                 2 => {
                     let mut k = Vec::with_capacity(6 + key.len());
                     k.extend_from_slice(b"__rel:");
-                    k.extend_from_slice(key);
-                    k
-                }
-                3 => {
-                    let mut k = b"__tx_intent:".to_vec();
                     k.extend_from_slice(key);
                     k
                 }

@@ -11,7 +11,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use contextra_engine::collection::{StoredDocument, StoredDocumentMeta};
-use contextra_engine::transaction::{CommitIntent, DbTransaction};
+use contextra_engine::transaction::DbTransaction;
 use contextra_engine::Collection;
 use contextra_graph::CsrGraph;
 use contextra_ports::{BoxFuture, StorageEngine, StorageStats, VectorIndex};
@@ -24,9 +24,9 @@ use tempfile::{tempdir, TempDir};
 
 struct FaultyStorage<S: StorageEngine> {
     inner: Arc<S>,
-    fail_intent_put: AtomicBool,
+    fail_commit: AtomicBool,
     fail_storage_commit: AtomicBool,
-    fail_committed_put: AtomicBool,
+    fail_after_commit: AtomicBool,
     storage_commit_count: AtomicU64,
 }
 
@@ -34,9 +34,9 @@ impl<S: StorageEngine> FaultyStorage<S> {
     fn new(inner: Arc<S>) -> Self {
         Self {
             inner,
-            fail_intent_put: AtomicBool::new(false),
+            fail_commit: AtomicBool::new(false),
             fail_storage_commit: AtomicBool::new(false),
-            fail_committed_put: AtomicBool::new(false),
+            fail_after_commit: AtomicBool::new(false),
             storage_commit_count: AtomicU64::new(0),
         }
     }
@@ -84,30 +84,6 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
     }
 
     fn put<'a>(&'a self, tx_id: TxId, key: &'a [u8], value: &'a [u8]) -> BoxFuture<'a, Result<()>> {
-        if key.starts_with(b"__tx_intent:") {
-            if serde_json::from_slice::<CommitIntent>(value)
-                .map(|i| matches!(i, CommitIntent::Pending { .. }))
-                .unwrap_or(false)
-                && self.fail_intent_put.load(Ordering::Relaxed)
-            {
-                return Box::pin(async move {
-                    Err(ContextraError::Storage(
-                        "Injected intent put failure".into(),
-                    ))
-                });
-            }
-            if serde_json::from_slice::<CommitIntent>(value)
-                .map(|i| matches!(i, CommitIntent::Committed))
-                .unwrap_or(false)
-                && self.fail_committed_put.load(Ordering::Relaxed)
-            {
-                return Box::pin(async move {
-                    Err(ContextraError::Storage(
-                        "Injected committed marker put failure".into(),
-                    ))
-                });
-            }
-        }
         self.inner.put(tx_id, key, value)
     }
 
@@ -125,6 +101,21 @@ impl<S: StorageEngine> StorageEngine for FaultyStorage<S> {
     }
 
     fn commit<'a>(&'a self, tx_id: TxId) -> BoxFuture<'a, Result<()>> {
+        if self.fail_commit.load(Ordering::Relaxed) {
+            return Box::pin(async move {
+                Err(ContextraError::Storage("Injected commit failure".into()))
+            });
+        }
+        if self.fail_after_commit.load(Ordering::Relaxed) {
+            // Absturzfenster: der Commit ist dauerhaft, der Aufrufer sieht aber einen Fehler.
+            let durable = self.inner.commit(tx_id);
+            return Box::pin(async move {
+                durable.await?;
+                Err(ContextraError::Storage(
+                    "Injected failure after durable commit".into(),
+                ))
+            });
+        }
         if self.fail_storage_commit.load(Ordering::Relaxed) {
             return Box::pin(async move {
                 Err(ContextraError::Storage(
@@ -313,11 +304,12 @@ async fn test_crash_after_storage_commit_recovers_indices_from_storage() -> Resu
     tx.record_keys(user_key.clone(), doc_key.clone(), doc_id);
     tx.stage_text_insert(doc_id, "Storage committed recovery doc".to_string());
 
-    // Inject committed marker put failure to simulate a crash right after storage commit (Phase b) before completion
-    storage.fail_committed_put.store(true, Ordering::SeqCst);
+    // Commit wird dauerhaft, meldet aber einen Fehler (Absturz direkt nach dem WAL-Frame)
+    storage.fail_after_commit.store(true, Ordering::SeqCst);
 
-    // Execute transaction commit (Phase b succeeds, Phase d marker fails)
-    let _ = tx.commit().await;
+    // Execute transaction commit (storage commit durable, error reported)
+    assert!(tx.commit().await.is_err(), "Fehler nach dauerhaftem Commit muss gemeldet werden");
+    storage.fail_after_commit.store(false, Ordering::SeqCst);
 
     // Verify that storage contains document 602
     assert!(storage.get(&user_key).await?.is_some());

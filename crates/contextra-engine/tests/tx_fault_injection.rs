@@ -12,7 +12,7 @@
     clippy::indexing_slicing
 )]
 
-use contextra_engine::transaction::{CommitIntent, CompensateHnswAction, CompensatingAction};
+use contextra_engine::transaction::{CompensateHnswAction, CompensatingAction};
 use contextra_engine::{Collection, Contextra, ContextraConfig};
 use contextra_ports::StorageEngine;
 use contextra_types::{DocId, TenantId, TxId};
@@ -226,68 +226,6 @@ async fn test_tx_fault_double_failure_in_compensation() -> contextra_types::Resu
     );
 
     db.close().await?;
-    Ok(())
-}
-
-// ANCHOR[contextra-engine:TST38-005]
-/// Testblock zur Überprüfung von `test_tx_fault_crash_between_intent_log_and_execution`.
-#[tokio::test]
-async fn test_tx_fault_crash_between_intent_log_and_execution() -> contextra_types::Result<()> {
-    let tmp = TempDir::new().expect("Failed to create tempdir");
-    let path = tmp.path().to_path_buf();
-
-    {
-        let config = ContextraConfig {
-            dimension: 4,
-            consolidation_enabled: false,
-            ..Default::default()
-        };
-        let db = Contextra::open_with_config(&path, config).await?;
-        let storage = db.inner_storage();
-
-        // Write an uncompleted pending intent
-        let intent_key = b"__tx_intent:101".to_vec();
-        let doc_id = DocId::new(101);
-        let pending = CommitIntent::Pending {
-            doc_ids: Arc::new(vec![doc_id]),
-            has_text: true,
-            has_graph: false,
-            stages_completed: 0,
-        };
-        let bytes = serde_json::to_vec(&pending)?;
-        let tx = TxId::new(1);
-        storage.put(tx, &intent_key, &bytes).await?;
-        storage.commit(tx).await?;
-
-        db.close().await?;
-    }
-
-    // Re-open DB (simulating crash recovery)
-    {
-        let config = ContextraConfig {
-            dimension: 4,
-            consolidation_enabled: false,
-            ..Default::default()
-        };
-        let db = Contextra::open_with_config(&path, config).await?;
-        let col = db.collection("default").await?;
-
-        // Invariant holds: docs(LSM) == docs(HNSW) == docs(Text) == 0
-        assert_index_doc_count_invariant(&col, 0).await?;
-
-        // Verify intent reconciled to Aborted
-        let storage = db.inner_storage();
-        let val = storage.get(b"__tx_intent:101").await?;
-        assert!(val.is_some());
-        let recovered_intent: CommitIntent = serde_json::from_slice(&val.unwrap())?;
-        assert!(
-            matches!(recovered_intent, CommitIntent::Aborted),
-            "Pending intent without storage records must reconcile to Aborted"
-        );
-
-        db.close().await?;
-    }
-
     Ok(())
 }
 

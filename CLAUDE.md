@@ -127,3 +127,6 @@ Suche in jedem berührten Bereich aktiv nach Verbesserungen: doppelter Code, unn
 - Erst mit `grep`/`rg` suchen, dann nur die nötigen Zeilenbereiche lesen.
 - Lange Ausgaben in eine Datei umleiten und filtern.
 - Keine Subagenten.
+- Cargo kurz halten: `cargo check --workspace --locked --message-format=short`, `cargo clippy … --message-format=short`, Tests mit `-q` oder `cargo nextest run <filter>`, bei Fehlern nur `2>&1 | head -60`.
+- Vor dem Lesen eines Befunds im Code `docs/fehlerinventar.md` nach der ID suchen (`rg "ST-08"`), statt die ganze Datei zu öffnen.
+- Zwischen unabhängigen Aufgaben `/clear` nutzen; vor einem langen Lauf gezielt `/compact <Fokus>` verwenden.

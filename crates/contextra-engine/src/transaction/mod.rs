@@ -76,20 +76,16 @@
 //! All Mutex lock acquisitions explicitly handle `PoisonError` via `match` with `p.into_inner()`
 //! to ensure fail-safe operation without panics.
 
-mod cleanup;
 mod compensating_actions;
 mod db_transaction;
 mod db_transaction_commit;
 mod db_transaction_rollback;
-mod intent;
 
 #[cfg(test)]
 mod tests;
 
-pub use cleanup::{cleanup_orphaned_consolidation_intents, recover_pending_intents};
 pub use compensating_actions::{
     CommitLedger, CompensateHnswAction, CompensateLsmAction, CompensateTextAction,
     CompensatingAction, RollbackStagedAction,
 };
 pub use db_transaction::DbTransaction;
-pub use intent::CommitIntent;
