@@ -1,0 +1,127 @@
+<!-- PLAN.md, Rang 4 nach docs/SPEC.md §2 (D-106). Normtext steht in der SPEC; diese Datei beschreibt nur die Umsetzung. -->
+# PLAN `contextra`
+
+## 1. Kopf
+
+| Feld | Wert |
+| --- | --- |
+| Crate | `contextra` (`crates/contextra`) |
+| Ring/Klasse | 4 / C |
+| Disposition | umbauen; Composition Root (`D-141`) |
+| Stand | 08.12.2026, `HEAD ec076072c` |
+| Reifegrad | Fassade vorhanden, Fremdmodule |
+| Entscheidungen | D-141, D-17, D-114 |
+| Befunde | `W-52`, `W-132` |
+| SPEC | §1, §3.1 |
+
+## 2. Zweck und Abgrenzung
+
+Öffentliche Rust-Bibliothek: `ContextraBuilder` baut Store, Engine, Provider (über `contextra-infer-http`) und optional Ingest; `Contextra` bietet höchstens 20 Methoden, Verwaltung über `admin()`.
+
+**Nicht Aufgabe dieses Crates:**
+
+- LLM-Query-Rewriting (`query_rewriter.rs` entfällt)
+- Pfad-Raten (macht `cli`, SPEC §9.3)
+
+## 3. Ist-Stand
+
+Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-Dateien, **3703** Zeilen gesamt, davon **1458** unter `src/`, **34** `pub fn`. 13 Testdateien.
+
+**Module:** `agent_memory.rs`, `boot.rs`, `builder.rs`, `lib.rs`, `query_rewriter.rs`
+
+**Fähigkeiten** (Statusmarker nach `D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
+
+| Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
+| --- | --- | --- | --- | --- | --- |
+| Builder | ✔ | ◐ | ◐ | – | `builder.rs` |
+| Provider-Fabrik aufrufen | ✔ | ✗ | ✗ | – | `cli` macht es heute |
+| ≤ 20 Methoden auf `Contextra` | ✔ | ✗ | ✗ | – | Zählung `pub fn` 34 im Crate |
+| ohne `query_rewriter` | ✔ | ✗ | – | – | `W-132` |
+
+## 4. Abhängigkeiten
+
+| Richtung | Am HEAD | Ziel | Grund |
+| --- | --- | --- | --- |
+| intern | `engine`, `ports`, `types` | `engine`, `ports`, `types`, `infer-http` (Feature `http-embeddings`, an), `ingest` (Feature `ingest`) | `D-141` |
+| Nutzer | `cli`, `mcp`, `gui` | `cli`, `mcp` | `D-144` |
+
+## 5. Zielarchitektur
+
+```rust
+pub struct ContextraBuilder { data_dir: PathBuf, provider: Option<ProviderConfig>, encryption: Option<SecretString>, budget: ResourceBudget, /* … */ }
+impl ContextraBuilder { pub fn open(self) -> Result<(Contextra, OpenReport), ContextraError>; }
+pub struct Contextra { /* engine, provider */ }
+impl Contextra {
+    pub fn collection(&self, name: &str) -> Result<Collection, ContextraError>;
+    pub fn create_collection(&self, name: &str, opts: CollectionOptions) -> Result<Collection, ContextraError>;
+    pub fn ingest(&self, path: &Path, opts: IngestOptions) -> Result<IngestReport, ContextraError>; // Feature ingest
+    pub fn admin(&self) -> Admin<'_>;    // doctor, compact, erase_status, backup, restore, wal
+    pub fn close(self) -> Result<(), ContextraError>;
+}
+```
+`Collection` trägt `insert/upsert/delete/get/search/recall/explain/erase`.
+
+## 6. Datenformate und Persistenz
+
+Keine eigenen Formate.
+
+## 7. Fehlerverhalten
+
+| Fall | Verhalten | Beleg (Test) |
+| --- | --- | --- |
+| alle Store-/Engine-Fehler | unverändert weitergereicht, Klasse über `class()` | Fassadentests |
+| Provider-Konfiguration ungültig | Fehler Klasse `Input` beim `open` | Schritt 1 |
+
+## 8. Invarianten und Garantiegrenzen
+
+1. **I-FAS-1** `cli`, `mcp` kommen ohne Kante zu `engine`, `store`, `infer-http` aus (Arch-Gate).
+2. **I-FAS-2** `Contextra` hat ≤ 20 öffentliche Methoden (Arch-Gate).
+
+## 9. Öffentliche API
+
+`ContextraBuilder`, `Contextra`, `Collection`, `Admin`, Optionstypen, Re-Exports aus `types`.
+
+## 10. Umsetzungsschritte
+
+Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot aus dem genannten Grund; danach die einfachste korrekte Umsetzung. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „Rückbau“ = Anteil gelöschter Zeilen.
+
+| Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `F0.2` | Builder ruft `contextra_infer_http::build` (Gegenstück `infer-http` Schritt 1); `cli` verliert die Kante | Arch-Gate Fassadenkanten (rot: `cli → infer-http`) | `E2E-2` grün | M | 10 % |
+| 2 | `F0.4` | `ingest`-Methode hinter Feature `ingest` | `contextra_ingest_text_folder` (rot) | `E2E-0` Text grün | M | 0 % |
+| 3 | `F1.8` | `query_rewriter.rs` entfernen; Methoden nach `admin()` verschieben | Arch-Gate `pub fn` ≤ 20 (rot: 34) | grün | M | 40 % |
+
+## 11. Teststrategie
+
+- Fassadentests gegen temporäres Verzeichnis.
+- Doc-Beispiele kompilieren (`cargo test --doc`).
+
+## 12. Gates und Messungen
+
+| Gate | Befehl / Messung | Schwelle | Status |
+| --- | --- | --- | --- |
+| Fassadengröße | `tests/arch` | ≤ 20 `pub fn` auf `Contextra` | rot |
+| Test-Features nicht im Release-Baum | CI | 0 | ✔ |
+
+## 13. Risiken und Rückfall
+
+| Risiko | Wirkung | Rückfall |
+| --- | --- | --- |
+| API-Bruch für frühe Nutzer | Anpassung nötig | vor 1.0 zulässig; Änderungen im Changelog |
+
+## 14. Offene Abhängigkeiten zu anderen Crates
+
+| Partner | Abhängigkeit | Gegenstück |
+| --- | --- | --- |
+| `contextra-engine` | baut die Engine im Builder | `crates/contextra-engine/PLAN.md` §14 |
+| `contextra-infer-http` | ruft `build(&ProviderConfig)` (contextra Schritt 1) | `crates/contextra-infer-http/PLAN.md` §14 |
+| `contextra-ingest` | Feature `ingest` (contextra Schritt 2) | `crates/contextra-ingest/PLAN.md` §14 |
+| `contextra-cli` | einziger Kompositionsweg für `cli` | `crates/contextra-cli/PLAN.md` §14 |
+| `contextra-mcp` | stellt `Collection`-Methoden bereit | `crates/contextra-mcp/PLAN.md` §14 |
+| `contextra-arch-tests` | contextra Schritt 1, 3 | `tests/arch/PLAN.md` §14 |
+
+## 15. Änderungsprotokoll
+
+| Datum | HEAD | Änderung | Entscheidung |
+| --- | --- | --- | --- |
+| 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-141 |

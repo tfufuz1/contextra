@@ -169,3 +169,14 @@ Fünf Kategorien × zehn Szenarien. „Behoben“ heißt: Entscheidung, SPEC-Tex
 | `W-127` | Prompt-Injection imitiert Blockmarker | behoben: geheimer, inhaltsabhängiger Marker (`D-123`); Taint-Ausschluss bleibt |
 | `W-128` | Entfernter Embedding-Endpunkt erhält Dokumente unbemerkt | behoben: nur Loopback ohne Freigabe (`D-125`) |
 | `W-129` | Absturz zwischen Kürzen der Reserve und Neuschreiben bei vollem Datenträger | abgedeckt: Crash-Test SPEC §10.3 (`D-98`) |
+
+## 5. Nachträge beim Schreiben der `PLAN.md`
+
+| ID | Widerspruch | Fundstellen | Auflösung | Entscheidung |
+| --- | --- | --- | --- | --- |
+| `W-130` | SPEC §3.2 und `D-77`/`D-84` nennen den Umzug `vector/persistence/durable.rs` → `sys` als offen; die Datei liegt bereits in `crates/contextra-sys/src/durable.rs` | `rg --files crates | rg durable` | als erledigt markiert | `D-109`, `D-129` |
+| `W-131` | `ports/src/report_signer.rs` beschreibt signierte Berichte („D-130, F.10“ aus fremdem Namensraum); signierte Löschbeweise sind Nicht-Ziel; `D-130` ist hier `simd` | `crates/contextra-ports/src/report_signer.rs:1-5` | Port entfällt in `F1.8` | `D-127` |
+| `W-132` | `contextra/src/query_rewriter.rs` und `contextra/src/agent_memory.rs`: LLM-Multi-Step-Rewriter in der Fassade | `crates/contextra/src/query_rewriter.rs:1` | Rewriter entfällt in `F1.8`; `agent_memory` wird an der 20-Methoden-Grenze gemessen | `D-141` |
+| `W-133` | `crates/contextra-store/capabilities.fragment.toml` ist eine zweite Kantenquelle neben `capabilities.toml` | Crate-Wurzel `store` | Datei entfällt in `V3R` | `D-108` |
+| `W-134` | Befundzuordnung der Erstfassung `D-116` (`ST-13` → `V3R`, `BX-03` → `F0.2`, `BX-02`/`BX-09` → `F0.4`) passte nicht zu den Befundtexten | `docs/fehlerinventar.md` Zeilen `ST-13`, `BX-03`, `BX-02`, `BX-09` | korrigiert in `D-116` | `D-116` |
+
