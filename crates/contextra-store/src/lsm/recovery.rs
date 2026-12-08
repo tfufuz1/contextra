@@ -633,6 +633,16 @@ impl LsmStorage {
             if *seg_id < min_replay_seg_id {
                 continue;
             }
+            // ST-25: Ein Absturz zwischen Anlegen des neuen Segments und dem ersten Schreiben
+            // hinterlässt ein letztes Segment ohne vollständigen Header. Bestätigt wird erst
+            // nach fsync von Header und Frames, also ging nichts verloren: Datei dauerhaft
+            // entfernen, der Writer legt sie neu an. Nur am Ende; davor bleibt es Korruption.
+            let is_last = wal_segments.last().map(|(id, _)| id) == Some(seg_id);
+            if is_last && vfs.len(seg_path)? < crate::wal::mfw5::MFW5_HEADER_LEN as u64 {
+                vfs.remove_file(seg_path)?;
+                vfs.sync_dir(&config.path)?;
+                break;
+            }
             let mut reader = crate::wal::mfw5::Mfw5SegmentReader::open(
                 seg_path,
                 &replay_quarantine_dir,

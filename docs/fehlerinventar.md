@@ -204,6 +204,10 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `ST-00a` | – | P0 | [L] `reap_expired_now` vergleicht Unix-Zeit mit monotonen Registrierungsstempeln; jeder Snapshot verfällt beim ersten Reap. Folgen: `read_path_audit` rot, `flush_preserves_pinned_snapshot` flackert | `txn/pins.rs:724` | ✔ Code (Test `st00_snapshot_lives_until_max_pin_age`, rot vor Fix) | `monotonic_nanos()` |
 | `ST-00b` | – | P0 | [C] Außerhalb von `pins.rs` ruft kein Lesepfad `check_valid()`/`is_revoked()`; ein verfallener Leser erhält `Ok(None)` statt `SnapshotExpired` (`D-103`) | Lesepfade `lsm/` | offen | `history_floor` (S4, Zielentwurf E) |
+| `ST-01` | – | P0 | [C] Replay-Flush schrieb SSTables ohne Checkpoint; `sst_hwm` hob `min_expected_seq` über das nicht gekürzte WAL, das nächste Öffnen scheiterte dauerhaft mit `WalCorruption` | `lsm/recovery.rs` | erledigt (S1) | Frames ≤ `sst_hwm` laufen durch Applier, aber nicht erneut in die MemTable; Test `st01_replay_flush_reopen_idempotent`. Vereinheitlichung des Flush-Pfads bleibt S4 (C) |
+| `ST-06` | – | P0 | [C] `flush`/`maybe_compact`/`FlushBarrier` liefen nach Poison weiter und änderten die Platte | `lsm/ops/compaction.rs`, `lsm/flush.rs`, `lsm/actor.rs` | erledigt (S1) | `ensure_unpoisoned` vor und nach der Flush-Sperre; Test `st06_poison_blocks_flush` |
+| `ST-25` | – | P0 | [C] SIGKILL zwischen Anlegen eines neuen WAL-Segments und erstem Schreiben hinterließ eine 0-Byte-Datei; `open` scheiterte dauerhaft (`empty WAL segment without MFW5 header`), gefunden durch `crash_kill_durability` | `lsm/recovery.rs` | erledigt (S1) | Letztes Segment kürzer als der Header wird dauerhaft entfernt (nie bestätigt); Test `st25_empty_tail_segment_after_crash_opens` |
+| `ST-26` | – | P1 | [B] Workspace-Clippy schon am HEAD rot: `contextra-engine` (`allow(clippy::unreachable)` gegen `-F`, ~100 Stellen) und `contextra-bench` (`Result::ok`, D-93) | `contextra-engine`, `benchmarks/` | offen | Engine-Umbau S3 |
 
 ## 2. Erledigt, widerlegt, zurückgenommen
 
