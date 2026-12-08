@@ -25,7 +25,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Führt einen Importance-Score-Sweep via Adaptive Decay Controller durch.
     /// Evictet Chunks deren effective_score unter eviction_threshold liegt.
     /// Gibt Anzahl der evictierten Dokumente zurück.
-    #[tracing::instrument(level = "trace", skip(self, decay_controller))]
     pub async fn evict_decayed_chunks(
         &self,
         decay_controller: &AdaptiveDecayController,
@@ -146,7 +145,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     ///
     /// Scans the storage for any documents that are missing from the index
     /// and reconciles them. This is critical for crash recovery.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn repair(&self) -> Result<()> {
         let start_nanos = self.clock().monotonic_nanos();
         let res = self.repair_internal().await;
@@ -250,14 +248,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Returns statistics for the collection's vector index.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn stats(&self) -> Result<contextra_ports::VectorIndexStats> {
         self.index.stats().await
     }
 
     /// Rebuilds the HNSW index from storage.
     /// Scans the collection for documents with expired sequence-based TTLs and deletes them in batches.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn reap_expired_documents(&self, max_expired: usize) -> Result<usize> {
         let current_seq = self.snapshot_seq().await?;
         // AI-TAG[SMELL][MAJOR] RESOLVED: AGT-DB-f18d79a2 — reap_expired_documents uses cursor-based batch pagination to avoid 10k silent truncation limit (TS: 2026-09-12T18:43:13Z)
@@ -360,7 +356,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     ///
     /// Reads `created_at_ms` (or `timestamp_ms`) and `ttl_ms` from document metadata for wall-clock TTL,
     /// and `importance` metadata for TxId-based decay sweep (`effective_score < DECAY_DELETION_THRESHOLD`).
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn trigger_expiry_cleanup(&self) -> Result<usize> {
         let now_ms = self.clock().now_unix_nanos() / 1_000_000;
 
@@ -567,7 +562,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Runs Leiden Community Detection on the collection's graph index
     /// and persists the resulting assignments in storage using TxId allocation.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn run_community_detection(&self) -> Result<Vec<CommunityAssignment>> {
         self.run_community_detection_with_config(&CommunityDetectionConfig::default())
             .await
@@ -575,7 +569,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Runs Leiden Community Detection with custom configuration
     /// and persists the resulting assignments in storage using TxId allocation.
-    #[tracing::instrument(level = "trace", skip(self, config))]
     pub async fn run_community_detection_with_config(
         &self,
         config: &CommunityDetectionConfig,
@@ -602,7 +595,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Retrieves the persisted community ID for a given entity.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn get_community(&self, entity_id: EntityId) -> Result<Option<u64>> {
         let key = self.namespaced_key(
             format!("__graph:community:{}", entity_id.inner()).as_bytes(),
@@ -624,7 +616,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Retrieves community assignments for a batch of entity IDs in a single operation.
     // allow: Rückgabetyp ist durch den Graph-Port (`get_communities_batch`) vorgegeben.
     #[allow(clippy::disallowed_types)]
-    #[tracing::instrument(level = "trace", skip(self, entity_ids))]
     pub async fn get_communities_batch(
         &self,
         entity_ids: &[EntityId],
@@ -667,7 +658,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Physical removal is **not** done here any more (K-44): tombstoning prefixes left HNSW,
     /// graph, checkpoints and `__col_idx` untouched. `Contextra::drop_collection` runs the
     /// durable erase chain (`erase(EraseTarget::Collection)`) instead.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn drop_collection(&self) -> Result<()> {
         if self.name == "default" {
             return Err(contextra_types::ContextraError::invalid_input(
@@ -717,7 +707,6 @@ pub struct PercolationResult {
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Überprüft die Perkolations-Gesundheit des Wissensgraphen und löst bei Unterschreitung
     /// des Schwellenwerts automatisch einen Re-Bonding-Pass aus.
-    #[tracing::instrument(level = "trace", skip(self, config))]
     pub async fn run_percolation_check(
         &self,
         config: &contextra_graph::percolation::PercolationConfig,

@@ -484,7 +484,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Sets the text embedder for this collection (consuming version).
-    #[tracing::instrument(level = "trace", skip(self, embedder))]
     pub fn with_embedder(self, embedder: Arc<dyn TextEmbeddingEngine>) -> Self {
         {
             let mut guard = self.embedder.write();
@@ -494,7 +493,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Configures the text embedder for this collection.
-    #[tracing::instrument(level = "trace", skip(self, embedder))]
     pub async fn set_embedder(&self, embedder: Arc<dyn TextEmbeddingEngine>) -> Result<()> {
         let mut guard = self.embedder.write();
         *guard = Some(embedder);
@@ -548,31 +546,26 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Returns the name of the collection.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// Returns the number of documents in the collection.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn len(&self) -> usize {
         self.index.len().await
     }
 
     /// Returns the vector dimension for this collection.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub fn dimension(&self) -> usize {
         self.dimension
     }
 
     /// Returns true if the collection is empty.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn is_empty(&self) -> bool {
         self.index.is_empty().await
     }
 
     /// Performs a range scan of documents in the collection.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn load_index(&self) -> Result<()> {
         // AI-TAG[CONVENTION-DRIFT][MAJOR] RESOLVED: AGT-DB-002 — load_index now scans user_keys (key_type=0) (TS:2026-08-25T00:00:00Z)
         // because doc_keys (key_type=1) no longer contain embeddings (ID: AGT-DB-002).
@@ -610,7 +603,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Migrates old doc_keys (with Embedding) to new doc_keys (only Metadata).
     /// Safe to call multiple times (idempotent).
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn migrate_doc_keys_v1(&self) -> Result<u64> {
         let prefix = if self.name == "default" {
             b"__docid:".to_vec()

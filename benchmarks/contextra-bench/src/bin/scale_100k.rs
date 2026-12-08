@@ -81,7 +81,19 @@ fn read_rss_bytes() -> u64 {
     0
 }
 
-fn parse_cli_args() -> Option<(u64, u64, usize, u64, usize, PathBuf)> {
+/// Liest den Zahlenwert hinter `flag`; ein fehlender oder ungültiger Wert ist ein Fehler.
+fn num_value<T: std::str::FromStr>(args: &[String], i: usize, flag: &str) -> Result<T, String> {
+    let raw = args
+        .get(i + 1)
+        .ok_or_else(|| format!("{flag}: Wert fehlt"))?;
+    raw.parse()
+        .map_err(|_| format!("{flag}: ungültiger Wert '{raw}'"))
+}
+
+/// Geparste Argumente: Dokumente, Schrittweite, Dimension, Seed, Anfragen, Ausgabepfad.
+type CliArgs = (u64, u64, usize, u64, usize, PathBuf);
+
+fn parse_cli_args() -> Result<Option<CliArgs>, String> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
@@ -96,7 +108,7 @@ fn parse_cli_args() -> Option<(u64, u64, usize, u64, usize, PathBuf)> {
              --out <PFAD>   JSON-Ausgabepfad (Standard: benchmarks/results/scale_100k.json)\n  \
              --help, -h     Diese Hilfe anzeigen"
         );
-        return None;
+        return Ok(None);
     }
     let mut docs = 100_000u64;
     let mut step = 10_000u64;
@@ -112,34 +124,24 @@ fn parse_cli_args() -> Option<(u64, u64, usize, u64, usize, PathBuf)> {
         };
         match flag {
             "--docs" => {
-                if let Some(val) = args.get(i + 1).and_then(|s| s.parse().ok()) {
-                    docs = val;
-                    i += 1;
-                }
+                docs = num_value(&args, i, flag)?;
+                i += 1;
             }
             "--step" => {
-                if let Some(val) = args.get(i + 1).and_then(|s| s.parse().ok()) {
-                    step = val;
-                    i += 1;
-                }
+                step = num_value(&args, i, flag)?;
+                i += 1;
             }
             "--dim" => {
-                if let Some(val) = args.get(i + 1).and_then(|s| s.parse().ok()) {
-                    dim = val;
-                    i += 1;
-                }
+                dim = num_value(&args, i, flag)?;
+                i += 1;
             }
             "--queries" => {
-                if let Some(val) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
-                    queries = val.max(1);
-                    i += 1;
-                }
+                queries = num_value::<usize>(&args, i, flag)?.max(1);
+                i += 1;
             }
             "--seed" => {
-                if let Some(val) = args.get(i + 1).and_then(|s| s.parse().ok()) {
-                    seed = val;
-                    i += 1;
-                }
+                seed = num_value(&args, i, flag)?;
+                i += 1;
             }
             "--out" => {
                 if let Some(p) = args.get(i + 1) {
@@ -152,7 +154,7 @@ fn parse_cli_args() -> Option<(u64, u64, usize, u64, usize, PathBuf)> {
         i += 1;
     }
 
-    Some((docs, step, dim, seed, queries, out_path))
+    Ok(Some((docs, step, dim, seed, queries, out_path)))
 }
 
 #[allow(clippy::disallowed_methods)] // CLI-Rand: Datenverzeichnis kommt aus der Umgebung
@@ -187,7 +189,7 @@ fn write_output(output: &ScaleBenchmarkOutput, out_path: &PathBuf) -> std::io::R
 }
 
 async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
-    let Some((total_docs, step_size, dim, seed, num_queries, out_path)) = parse_cli_args() else {
+    let Some((total_docs, step_size, dim, seed, num_queries, out_path)) = parse_cli_args()? else {
         return Ok(());
     };
 
@@ -350,7 +352,11 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    run_benchmark().await
+// Runtime explizit statt `#[tokio::main]`: das Makro erzeugt `allow(clippy::expect_used)`,
+// das mit dem Zero-Panic-Gate (`-F`) kollidiert.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run_benchmark())
 }

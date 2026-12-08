@@ -82,7 +82,6 @@ impl Contextra {
 
     // ANCHOR[contextra-engine:COL-002]
     /// Öffnet oder erstellt eine Collection mit Sprachkonfiguration für einen Mandanten.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn collection_with_language_and_tenant(
         &self,
         name: &str,
@@ -197,7 +196,6 @@ impl Contextra {
     /// # Errors
     ///
     /// Returns [`ContextraError::InvalidInput`] if [`TenantPolicy::Required`] is configured.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn collection_with_language(
         &self,
         name: &str,
@@ -308,7 +306,6 @@ impl Contextra {
 
     // ANCHOR[contextra-engine:LIS-239]
     /// Dokumentation für `list_collections` im Rahmen der Transaktions- und Facade-Orchestrierung.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn list_collections(&self) -> Result<Vec<String>> {
         let col_idx_prefix = b"__col_idx:\x00";
         let entries = self.storage.scan_prefix(col_idx_prefix).await?;
@@ -337,7 +334,6 @@ impl Contextra {
 
     // ANCHOR[contextra-engine:LIS-264]
     /// Dokumentation für `list_collections_for_tenant` im Rahmen der Transaktions- und Facade-Orchestrierung.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn list_collections_for_tenant(&self, tenant_id: TenantId) -> Result<Vec<String>> {
         let tenant_storage = contextra_store::tenant_codec::TenantScopedStorage::new(
             self.storage.clone(),
@@ -366,7 +362,6 @@ impl Contextra {
     // ANCHOR[contextra-engine:DRO-288]
     /// Dokumentation für `drop_collection` im Rahmen der Transaktions- und Facade-Orchestrierung.
     /// Führt die rein mechanische Löschung einer Collection und ihrer Daten durch.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn drop_collection(&self, name: &str, tenant_id: TenantId) -> Result<()> {
         self.drop_collection_with_erasure(name, tenant_id)
             .await

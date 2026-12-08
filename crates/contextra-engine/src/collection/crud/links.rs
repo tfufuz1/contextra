@@ -11,7 +11,6 @@ use contextra_types::{DocId, Result};
 
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Links two memories together with a specific relation (Zettelkasten A-MEM).
-    #[tracing::instrument(level = "trace", skip(self))]
     #[expect(
         clippy::disallowed_methods,
         reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
@@ -121,7 +120,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Entfernt den Link `from -> to`. Nur dies hebt eine Verdrängung auf (`E-53`); beim
     /// Verdrängen tombstonete Graph-Kanten werden dadurch nicht wiederhergestellt.
     /// Wirkt auch, wenn `from` bereits gelöscht ist.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn unlink_memories(
         &self,
         from: DocId,

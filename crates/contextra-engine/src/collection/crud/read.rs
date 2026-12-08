@@ -32,14 +32,12 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Retrieves a document by its user-provided string ID.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn get(&self, id: &str) -> Result<Option<crate::Document>> {
         let seq = self.snapshot_seq().await?;
         self.get_at_snapshot(id, seq).await
     }
 
     /// Retrieves a document at a specific snapshot point.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn get_at_snapshot(&self, id: &str, seq_no: u64) -> Result<Option<crate::Document>> {
         validate_doc_id(id)?;
         let key = self.namespaced_key(id.as_bytes(), 0);
@@ -86,7 +84,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Scans documents in the collection that match a given key prefix.
     /// Caps maximum results to `MAX_SCAN_RESULTS_DEFAULT` to protect against unbounded memory growth.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn scan_prefix(
         &self,
         prefix: &str,
@@ -172,7 +169,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Performs a range scan of documents in the collection.
-    #[tracing::instrument(level = "trace", skip(self, start, end))]
     pub async fn scan(
         &self,
         start: std::ops::Bound<&[u8]>,

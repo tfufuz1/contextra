@@ -25,7 +25,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Begins a new atomic transaction for this collection.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub fn begin_transaction(&self) -> Result<crate::transaction::DbTransaction<S, V>> {
         let tx = self.allocate_tx()?;
         Ok(crate::transaction::DbTransaction::new(self.clone(), tx))

@@ -13,14 +13,12 @@ use std::sync::Arc;
 
 impl Contextra {
     /// Opens or creates a `Contextra` instance at `path` with default configuration.
-    #[tracing::instrument(level = "trace", skip(path))]
     pub async fn open(path: impl AsRef<Path>) -> Result<Self> {
         let config = ContextraConfig::default();
         Self::open_with_config(path, config).await
     }
 
     /// Opens or creates a `Contextra` instance at `path` with explicit `config`.
-    #[tracing::instrument(level = "trace", skip(path, config))]
     pub async fn open_with_config(path: impl AsRef<Path>, config: ContextraConfig) -> Result<Self> {
         Self::open_inner(path, config, false).await
     }
@@ -181,7 +179,6 @@ impl Contextra {
         Ok(())
     }
 
-    #[tracing::instrument(level = "trace", skip(self))]
     async fn initialize_collections(&self) -> Result<()> {
         if self.config.tenant_policy == TenantPolicy::Required {
             return Ok(());
@@ -200,7 +197,6 @@ impl Contextra {
         Ok(())
     }
 
-    #[tracing::instrument(level = "trace", skip(self))]
     // ANCHOR[contextra-engine:LFC-002]
     /// Signalisiert den Shutdown aller Hintergrunddienste.
     pub fn shutdown(&self) {
@@ -229,7 +225,6 @@ impl Drop for Contextra {
 impl Contextra {
     // ANCHOR[contextra-engine:CLO-479]
     /// Dokumentation für `close` im Rahmen der Transaktions- und Facade-Orchestrierung.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn close(self) -> Result<()> {
         self.wait_shutdown().await;
         self.flush().await?;
@@ -239,7 +234,6 @@ impl Contextra {
 
     // ANCHOR[contextra-engine:WIT-487]
     /// Dokumentation für `with_embedder` im Rahmen der Transaktions- und Facade-Orchestrierung.
-    #[tracing::instrument(level = "trace", skip(self, embedder))]
     pub async fn with_embedder(self, embedder: Arc<dyn TextEmbeddingEngine>) -> Self {
         {
             let mut guard = self.embedder.write();
@@ -256,7 +250,6 @@ impl Contextra {
 
     // ANCHOR[contextra-engine:SET-502]
     /// Dokumentation für `set_embedder` im Rahmen der Transaktions- und Facade-Orchestrierung.
-    #[tracing::instrument(level = "trace", skip(self, embedder))]
     pub async fn set_embedder(&self, embedder: Arc<dyn TextEmbeddingEngine>) -> Result<()> {
         {
             let mut guard = self.embedder.write();

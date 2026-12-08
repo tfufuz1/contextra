@@ -12,7 +12,6 @@ use contextra_types::{DocId, Result};
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     // AI-TAG[CONCURRENCY][CRITICAL] RESOLVED: AGT-DB-005 — relate() rollback race behoben, siehe ADR-023 (TS:2026-08-28T00:00:00Z)
     /// Creates a directional relationship between two documents in the collection with optional source provenance document ID.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn relate_with_provenance(
         &self,
         from: &str,
@@ -83,13 +82,11 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Creates a directional relationship between two documents in the collection.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn relate(&self, from: &str, to: &str, label: &str) -> Result<()> {
         self.relate_with_provenance(from, to, label, None).await
     }
 
     /// Creates a bidirectional relationship atomically.
-    #[tracing::instrument(level = "trace", skip(self))]
     pub async fn relate_bidirectional(&self, from: &str, to: &str, label: &str) -> Result<()> {
         self.relate(from, to, label).await?;
         self.relate(to, from, label).await?;
@@ -103,13 +100,14 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// calls operate on overlapping participant sets in different orderings (e.g. `{A, B, C}` vs `{C, B, A}`),
     /// the resolved `EntityId`s for all participant document IDs are canonically sorted in ascending order
     /// by their `u64` inner value **before** acquiring key locks via `lock_keys_sorted`.
-    #[tracing::instrument(level = "trace", skip(self, participants))]
     pub async fn relate_n_ary(
         &self,
         predicate: &str,
         participants: &[(&str, &str)],
         source_doc_id: Option<&str>,
     ) -> Result<contextra_graph::hyperedge::HyperEdgeId> {
+        // Das Prädikat wird bisher nicht in der Hyperkante gespeichert (Inventar ST-34).
+        tracing::trace!(predicate, "relate_n_ary");
         if participants.len() < 2 {
             return Err(contextra_types::ContextraError::InvalidInput(
                 format!(

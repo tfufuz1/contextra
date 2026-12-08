@@ -16,7 +16,6 @@ use contextra_types::{DocId, EntityId, Result, TxId, EXPIRY_METADATA_KEY};
 
 impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     /// Inserts a text document, automatically generating its embedding.
-    #[tracing::instrument(level = "trace", skip(self, id, text, metadata))]
     pub async fn insert_text_only(
         &self,
         id: &str,
@@ -58,7 +57,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Upserts a text document, automatically generating its embedding.
-    #[tracing::instrument(level = "trace", skip(self, id, text, metadata))]
     pub async fn upsert_text_only(
         &self,
         id: &str,
@@ -100,7 +98,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Inserts a document with a Sequence-based Time-To-Live (TTL in committed ops).
-    #[tracing::instrument(level = "trace", skip(self, id, embedding, metadata))]
     pub async fn insert_with_ttl(
         &self,
         id: &str,
@@ -169,7 +166,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Inserts a document with an embedding and optional metadata.
-    #[tracing::instrument(level = "trace", skip(self, id, embedding, metadata))]
     pub async fn insert(
         &self,
         id: &str,
@@ -391,7 +387,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
 
     /// Speichert und textindexiert ein Dokument ohne Vektor (`D-48`); die Metadaten
     /// erhalten `"embedding": "pending"`. Ein vorhandener Vektor wird aus dem Index entfernt.
-    #[tracing::instrument(level = "trace", skip(self, id, metadata))]
     #[expect(
         clippy::disallowed_methods,
         reason = "D-93/none-is-meaning: unparsbarer optionaler Wert gilt als nicht gesetzt"
@@ -514,7 +509,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Inserts multiple documents in a single atomic transaction under key-granular locks.
-    #[tracing::instrument(level = "trace", skip(self, docs))]
     pub async fn insert_many(
         &self,
         docs: &[(String, Vec<f32>, Option<serde_json::Value>)],
@@ -590,7 +584,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Upserts a document (inserts if missing, updates if exists) atomically.
-    #[tracing::instrument(level = "trace", skip(self, id, embedding, metadata))]
     pub async fn upsert(
         &self,
         id: &str,
@@ -636,7 +629,6 @@ impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
     }
 
     /// Upserts multiple documents in a single transaction.
-    #[tracing::instrument(level = "trace", skip(self, docs))]
     pub async fn upsert_many(
         &self,
         docs: &[(String, Vec<f32>, Option<serde_json::Value>)],
