@@ -127,7 +127,7 @@
 
 | ID | Alias | Schw. | Befund | Ort | Stand | Lösung |
 | --- | --- | --- | --- | --- | --- | --- |
-| `AU-S01` | – | P1 | Passphrase per HKDF ohne Stretching: ein Rateversuch = eine HMAC-Auswertung; Passphrase-String evtl. nicht gelöscht (Hypothese) | `crypto/src/crypto.rs:99-120` | ✔ Code `d997920` | `D-63`; `F1.6` (ohne Migration, `D-92`) |
+| `AU-S01` | – | P1 | Passphrase per HKDF ohne Stretching: ein Rateversuch = eine HMAC-Auswertung; Passphrase-String evtl. nicht gelöscht (Hypothese) | `crypto/src/crypto.rs:99-120` | ✔ Argon2id `6f308df9d`, `6b1c25594` | `D-63`; `F1.6` (ohne Migration, `D-92`) |
 | `Spez. D-06` | – | P1 | Kein `Zeroizing` in `contextra-store`/`contextra-sys` | – | ✔ Code `c385a95` | `PA-32` |
 | `AU-S03` | – | P2 | Egress-Allowlist prüft Hostnamen als String; DNS-Rebinding möglich, falls die IP nicht gepinnt wird | `infer-http/src/client/policy.rs` | Hypothese | Prüfauftrag (Rebinding-Experiment) |
 | `AU-S04` | – | P2 | Egress-Audit standardmäßig aus (`NoopEgressAuditSink`) | `infer-http/src/client/tests.rs:1697` | ✔ Code `d997920` | offen, kein D-Eintrag |
@@ -291,3 +291,5 @@ Abbruchursache von A und B (OOM, Suspend, Strom): `PA-26`.
 Audit F-16 (Qualität der `SAFETY`-Kommentare), F-25, F-32; Spez. D-01…D-05, D-07, D-09, P-05, P-06, P-08, P-10, P-11, P-15, P-17, P-18, M-02, M-04, M-06, M-08, V-03, V-05…V-07; Standardwert von `encryption_passphrase`; Snapshot-Verhalten von `CowPendingEdges` (`AU-N07`); Wirksamkeit des Prompt-Injection-Guards; MCP-Injection-Guard-Reihenfolge; vollständige Slice-Indexierung (nur Lint `indexing_slicing`).
 
 - `ST-38` (neu, P2): Engine-CRUD-Lesepfade (`Collection::get`/`scan`/`multi_get`) holen `snapshot_seq()` ohne Pin. Seit ST-00b führt ein Überschreiben samt Flush zwischen Seq-Holen und Lesen zu `SnapshotExpired` statt zu stillen Falschdaten. Nutzen: pin-first wie `CheckpointPinGuard::new_at_latest` oder einmaliger Retry mit frischer Seq. Risiko gering, berührt `engine/collection`.
+- `AU-S02` (neu, P2): Passphrase liegt als `String` in `LsmConfig` (`store/src/lsm/config.rs:32`), Engine-Config (`engine/src/lib.rs:204`) und Builder; beim Drop nicht gelöscht, nur der abgeleitete Schlüssel ist `Zeroizing`. Nutzen: kein Klartext im Speicherabbild; Risiko gering (Typwechsel auf `Zeroizing<String>`).
+- `DEP-01` (neu, P2): `cargo deny check advisories` rot durch RUSTSEC-2026-0649/0650/0659 in `serde_json`, schon vor AU-S01 vorhanden. Update prüfen (neue Version = Rückfrage).
