@@ -8,12 +8,12 @@ Bei Widerspruch gilt die niedrigere Nummer (`docs/SPEC.md` §2):
 
 **Aufteilung:** `docs/SPEC.md` und `docs/ENTSCHEIDUNGEN.md` sind nur noch Index-Dateien mit Tabelle „Abschnitt → Datei“. Der Inhalt steht in `docs/spec/01…05-*.md` (nach §) und `docs/entscheidungen/01…05-*.md` (nach `D-`-Bereich, Errata/PA in `05`). Verweise wie „SPEC §6.9“ meinen diese Teile. Nur die nötige Teildatei lesen; `tools/cc/spec.sh <Nr>` und `tools/cc/lookup.sh <ID>` finden die Stelle direkt.
 
-1. `docs/SPEC.md` (MSA v4.4): vor jeder Änderung §1–§4 und §11 lesen, dazu den Abschnitt des Arbeitspakets (Lesekarte in §0). §6.9 (Commit- und Sichtbarkeitsmodell) geht älteren Abschnitten vor.
-2. `docs/ENTSCHEIDUNGEN.md`: Entscheidungsregister `D-01`…`D-103`, Errata `E-xx`
+1. `docs/SPEC.md` (MSA v4.4, Index): vor jeder Änderung §1–§4 und §11 lesen, also `docs/spec/01-auftrag-quellen.md`, `docs/spec/02-architektur-regeln.md` und `docs/spec/05-betrieb-ci-plan.md`; dazu nur den Abschnitt des Arbeitspakets per `tools/cc/spec.sh <Nr>` (Lesekarte §0 im Index). §6.9 (Commit- und Sichtbarkeitsmodell) geht älteren Abschnitten vor.
+2. `docs/ENTSCHEIDUNGEN.md` (Index, Inhalt in `docs/entscheidungen/`): Entscheidungsregister `D-01`…`D-103`, Errata `E-xx`
 3. `capabilities.toml`: Ring, Klasse und erlaubte interne Kanten (`may_depend_on`) je Crate; `tests/arch` prüft das
 4. Code am HEAD mit grünen Tests
 
-Die Herleitung der vertikalen Verschmelzung steht im Register (§1f, §1g), alle Befunde (`A-xx`, `SV-xx`, `BX-xx`, `AU-xx` …) in `docs/fehlerinventar.md`. SPEC Anhang A ist nur ein Verweis; Errata-Wortlaut steht allein im Register §1e. `docs/concepts/*` ist nur informativ.
+Die Herleitung der vertikalen Verschmelzung steht im Register (§1f, §1g → `docs/entscheidungen/03-d66-d87.md`), alle Befunde (`A-xx`, `SV-xx`, `BX-xx`, `AU-xx` …) in `docs/fehlerinventar.md`. SPEC Anhang A ist nur ein Verweis; Errata-Wortlaut steht allein im Register §1e (`docs/entscheidungen/05-errata-pa-plan.md`). `docs/concepts/*` ist nur informativ.
 
 **Veraltete Verweise:** SPEC, Register und Code-Kommentare nennen noch `AGENTS.md`, `TASKS.md`, `PLAN.md` und `scripts/verify.sh`. Diese Dateien gibt es nicht mehr. Die Verweise gelten als veraltet. Die alten Inhalte nicht aus der Git-Historie holen. `contextra-mvcc` ist kein Crate mehr; es liegt jetzt unter `crates/contextra-store/src/txn/`, der Loom-Test heißt dort `loom_txn`. Die `API.md` je Crate sind Crate-Doku (Rang 5).
 
