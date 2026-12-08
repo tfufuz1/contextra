@@ -1,5 +1,7 @@
 # contextra-mcp
 
+> **Rev. 13:** Disposition: umbauen (`D-142`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 
 ## Rolle & Zweck

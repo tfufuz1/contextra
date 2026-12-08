@@ -1,5 +1,7 @@
 # contextra-engine
 
+> **Rev. 13:** Disposition: umbauen (`D-140`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Transaktions-, Index- und Ausführungsorchestrator (Klasse C, Ring 3).
 
 ## Rolle & Zweck

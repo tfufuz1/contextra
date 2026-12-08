@@ -1,5 +1,7 @@
 # contextra-graph
 
+> **Rev. 13:** Disposition: zurückstellen nach 1.0 (`D-134`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 CSR Graph-Engine, Path Graphing, Hyperkanten und GraphRAG Community Detection.
 
 ## Rolle & Zweck

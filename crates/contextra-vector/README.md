@@ -1,5 +1,7 @@
 # contextra-vector
 
+> **Rev. 13:** Disposition: umbauen (`D-132`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Vektorsuche und Indexierung (HNSW, SQ8-Quantisierung, ACORN-Filtersuche).
 
 Normativitätsklasse: **Klasse A – Autarker Baustein** (`capabilities.toml`, SPEC §4.3, §11.4).

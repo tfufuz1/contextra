@@ -1,5 +1,7 @@
 # contextra-ports
 
+> **Rev. 13:** Disposition: umbauen (`D-127`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Abstrakte Port-Schnittstellen und Trait-Definitionen für Entkopplung.
 
 Normativitätsklasse: **Kern `[K]`** (Ring 0, `stable`; §6.1, §6.9, Anhang A, `capabilities.toml`).

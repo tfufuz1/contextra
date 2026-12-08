@@ -1,5 +1,7 @@
 # contextra-simd
 
+> **Rev. 13:** Disposition: behalten (`D-130`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 SIMD-beschleunigte Distanzberechnungen und Vektor-Operationen.
 
 Normativitätsklasse: **Klasse A (Autarker Baustein)** · Ring 0 Unsafe-Insel (`stable`; SPEC §5).

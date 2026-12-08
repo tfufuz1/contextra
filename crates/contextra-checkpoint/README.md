@@ -1,5 +1,7 @@
 # contextra-checkpoint
 
+> **Rev. 13:** Disposition: umbauen (`D-137`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Persistent Checkpoint Engine, Hardlink Cloner und Blake3 Manifest-Verifikation für Contextra Storage.
 
 ## Zweck

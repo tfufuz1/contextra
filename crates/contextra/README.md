@@ -1,5 +1,7 @@
 # contextra
 
+> **Rev. 13:** Disposition: umbauen; Composition Root (`D-141`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 High-Level-Hauptfassade und Composition Root des Contextra-Baukastensystems.
 
 Normativitätsklasse: **Kern `[K]`** (Ring 4, `stable`; SPEC §4.4, §4.5, `capabilities.toml`).

@@ -1,5 +1,7 @@
 # contextra-crypto
 
+> **Rev. 13:** Disposition: umbauen (`D-131`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Kryptographische Primitive, AEAD, Schlüsselableitung, Integritätsketten und geheime Container (Klasse A, Ring 0).
 
 ## Rolle in einem Satz

@@ -1,5 +1,7 @@
 # contextra-text
 
+> **Rev. 13:** Disposition: umbauen (`D-133`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Autarker, thread-sicherer Volltextsuche- und Inverted-Index-Baustein (BM25 Engine).
 
 Normativitätsklasse: **Baustein Klasse A** (SPEC v4.0 §2, §5.1, §11.3).

@@ -1,5 +1,7 @@
 # contextra-rank
 
+> **Rev. 13:** Disposition: verschmelzen in `contextra-engine` (`D-135`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+
 Rangfusion (Reciprocal Rank Fusion, mRRF), Score-Normalisierung, Kalibrierung (Isotonic, Platt, Conformal) und Drift-Erkennung für das Contextra-System.
 
 Normativitätsklasse: **Klasse A** (Ring 0, autarker Rechnerkern; SPEC v4.0 §2, §5).
