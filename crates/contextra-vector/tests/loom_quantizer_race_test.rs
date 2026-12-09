@@ -131,27 +131,6 @@ mod loom_tests {
             t_delete.join().unwrap();
         });
     }
-
-    #[test]
-    fn test_loom_snapshot_pin_compact_seq_log() {
-        loom::model(|| {
-            use loom::sync::atomic::{AtomicU64, Ordering};
-            let min_pinned = Arc::new(AtomicU64::new(10));
-            let p_clone = Arc::clone(&min_pinned);
-
-            let t_reader = thread::spawn(move || {
-                let pin = p_clone.load(Ordering::Acquire);
-                assert!(pin >= 10);
-            });
-
-            let t_compactor = thread::spawn(move || {
-                min_pinned.fetch_max(20, Ordering::SeqCst);
-            });
-
-            t_reader.join().unwrap();
-            t_compactor.join().unwrap();
-        });
-    }
 }
 
 // Normaler (nicht-loom) Smoke-Test der immer in CI läuft:
@@ -247,24 +226,5 @@ mod normal_tests {
 
         t_search.join().unwrap();
         t_delete.join().unwrap();
-    }
-
-    #[test]
-    fn test_sync_snapshot_pin_compact_seq_log_model() {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        let min_pinned = Arc::new(AtomicU64::new(10));
-        let p_clone = Arc::clone(&min_pinned);
-
-        let t_reader = std::thread::spawn(move || {
-            let pin = p_clone.load(Ordering::Acquire);
-            assert!(pin >= 10);
-        });
-
-        let t_compactor = std::thread::spawn(move || {
-            min_pinned.fetch_max(20, Ordering::SeqCst);
-        });
-
-        t_reader.join().unwrap();
-        t_compactor.join().unwrap();
     }
 }

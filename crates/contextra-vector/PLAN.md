@@ -152,3 +152,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-132 |
 | 09.12.2026 | `plan/vector-s4` | Schritt 4 (`F1.3`): NaN/Inf-Prüfung in `ScalarQuantizer::quantize` ergänzt, `insert_nan_rejected` grün | D-130, D-132 |
 | 09.12.2026 | `plan/vector-s1` | Schritt 1 (`V1`): `flat.rs` (`FlatIndex`, `Sq8Codes`, `MmapF32`) mit `search(q, k, allowed)`; `flat_exact_recall_is_one` grün | D-70, D-132 |
+| 09.12.2026 | `plan/vector-s2` | Schritt 2 (`V1`): `index.rs` (`VectorIndex`, `SearchRequest`) mit `HNSW([0, covered)) ∪ Flat(tail)`; `seq_log` und `compact_seq_log` entfernt (`A-03`, `A-04`) | D-70, A-03, A-04 |

@@ -73,21 +73,6 @@ impl<'a> Drop for RebuildGuard<'a> {
     }
 }
 
-pub struct SnapshotPinGuard<'a>(pub &'a HnswIndexCore, u64);
-
-impl<'a> SnapshotPinGuard<'a> {
-    pub(super) fn new(core: &'a HnswIndexCore, seq_no: u64) -> Self {
-        core.cold.seq_log.write().pin_snapshot(seq_no);
-        Self(core, seq_no)
-    }
-}
-
-impl<'a> Drop for SnapshotPinGuard<'a> {
-    fn drop(&mut self) {
-        self.0.cold.seq_log.write().unpin_snapshot(self.1);
-    }
-}
-
 /// HNSW (Hierarchical Navigable Small World) vector index.
 pub struct HnswIndex {
     pub(crate) inner: std::sync::Arc<HnswIndexCore>,
@@ -145,7 +130,7 @@ impl Drop for MutationGuard<'_> {
 /// -> `L4` `hot.doc_to_node`
 /// -> `L5` `cold.deleted_nodes`
 /// -> `L6` `cold.mmap_index`
-/// -> `L7` `cold.quantizer` / `cold.sq8_bias` / `cold.seq_log` / `cold.erased_docs` (Blatt-Locks)
+/// -> `L7` `cold.quantizer` / `cold.sq8_bias` / `cold.erased_docs` (Blatt-Locks)
 /// -> `L8` `hot.arena` (`offsets` -> `capacities` -> `count_offsets` -> `counts` -> `arena`)
 /// -> `L9` `cold.clock` / `cold.metrics_sink` / `cold.traversal_tracker` (Blatt-Locks; vor Callback-Aufruf klonen/droppen)
 #[repr(align(64))]
@@ -274,7 +259,6 @@ pub struct HnswColdCore {
     pub durability: crate::persistence::durable::DurabilityState,
     /// Serialisiert parallele `save`-Aufrufe (Lock-Rang L1, vor `write_mutex`).
     pub save_mutex: Mutex<()>,
-    pub seq_log: RwLock<crate::hnsw::seq_log::SequenceLog>,
     pub rebuild_count: AtomicU64,
     pub visited_dead_nodes: AtomicU64,
     pub deleted_nodes: RwLock<RoaringTreemap>,
@@ -364,7 +348,6 @@ impl HnswIndex {
                     mmap_index: RwLock::new(None),
                     durability: crate::persistence::durable::DurabilityState::new(),
                     save_mutex: Mutex::new(()),
-                    seq_log: RwLock::new(crate::hnsw::seq_log::SequenceLog::new()),
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
@@ -462,7 +445,6 @@ impl HnswIndex {
                     mmap_index: RwLock::new(None),
                     durability: crate::persistence::durable::DurabilityState::new(),
                     save_mutex: Mutex::new(()),
-                    seq_log: RwLock::new(crate::hnsw::seq_log::SequenceLog::new()),
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
@@ -658,18 +640,6 @@ impl HnswIndex {
                 }
             });
         }
-    }
-
-    pub fn compact_seq_log(&self, min_active_seqno: u64) {
-        self.inner.cold.seq_log.write().compact(min_active_seqno);
-    }
-
-    pub fn pin_snapshot(&self, seq_no: u64) {
-        self.inner.cold.seq_log.write().pin_snapshot(seq_no);
-    }
-
-    pub fn unpin_snapshot(&self, seq_no: u64) {
-        self.inner.cold.seq_log.write().unpin_snapshot(seq_no);
     }
 
     /// Gibt den aktuellen globalen Entry-Point-Knotenindex zurück (falls vorhanden).
