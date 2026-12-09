@@ -163,6 +163,41 @@ impl KdfParams {
     }
 }
 
+/// Passphrase, die beim Freigeben im Speicher überschrieben wird (`AU-S02b`, SPEC R-2).
+///
+/// Absichtlich weder `Clone`, `Default` noch `Serialize`; `Debug` zeigt keinen Inhalt.
+pub struct SecretString(Zeroizing<String>);
+
+impl SecretString {
+    /// Übernimmt die Passphrase; der übergebene `String` wandert ohne Kopie in den Schutztyp.
+    pub fn new(passphrase: String) -> Self {
+        Self(Zeroizing::new(passphrase))
+    }
+
+    /// Gibt den Klartext nur für die Schlüsselableitung frei.
+    pub(crate) fn expose(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl std::fmt::Debug for SecretString {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretString(***REDACTED***)")
+    }
+}
+
+/// Ableitungsparameter einer Passphrase: Salt und Argon2id-Kosten (`I-CRY-4`).
+///
+/// Reine Rechengröße im Speicher. Das Plattenformat von `keys.hdr` (verpackter DEK, `D-63`)
+/// kommt erst mit dem Passphrasenwechsel (Schritt 4) und braucht dort eine Rückfrage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeysHeader {
+    /// Zufälliges Salt (mindestens 8 Byte, siehe [`KeyManager::try_new_argon2id`]).
+    pub salt: Vec<u8>,
+    /// Argon2id-Kosten.
+    pub params: KdfParams,
+}
+
 pub struct KeyManager {
     key: Zeroizing<[u8; 32]>,
     wiped: AtomicBool,
@@ -181,6 +216,22 @@ impl std::fmt::Debug for KeyManager {
 }
 
 impl KeyManager {
+    /// Öffnet den Schlüssel aus Passphrase und Ableitungskopf (Argon2id).
+    ///
+    /// Die Passphrase wird nur als [`SecretString`] angenommen; ein bloßer `String` kompiliert nicht:
+    ///
+    /// ```compile_fail
+    /// use contextra_crypto::{KdfParams, KeyManager, KeysHeader};
+    /// let hdr = KeysHeader { salt: vec![0; 32], params: KdfParams::DEFAULT };
+    /// let _ = KeyManager::open(String::from("klartext"), &hdr);
+    /// ```
+    ///
+    /// # Errors
+    /// `InvalidInput` bei leerer Passphrase, zu kurzem Salt oder Kosten außerhalb der Grenzen.
+    pub fn open(passphrase: SecretString, hdr: &KeysHeader) -> Result<Self> {
+        Self::try_new_argon2id(passphrase.expose(), &hdr.salt, &hdr.params)
+    }
+
     /// Leitet den Schlüssel per HKDF-SHA256 ab, **ohne** Stretching.
     ///
     /// Nur für Material mit voller Entropie (Tests, Zufallsschlüssel). Passphrasen laufen über
