@@ -34,7 +34,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **36** Rust-
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| `CommitApplier`, `DurableBatch`, `CommitOutcome` | ✔ | ✔ | ◐ | – | `commit_applier.rs:195,222,279`; einzige Impl außerhalb `store`: `NoopCommitApplier` (`:290`) |
+| `CommitApplier`, `DurableBatch`, `CommitOutcome` | ✔ | ✔ | ✔ | – | `commit_applier.rs` (Vertrag im Trait-Doc, Doc-Test `commit_applier::CommitApplier`, Schritt 1); einzige Impl außerhalb `store`: `NoopCommitApplier` |
 | Synchrone Index-Traits | ✔ | ◐ | ◐ | – | `vector_index.rs`, `text_index.rs`, `graph_index.rs` (`D-72`) |
 | `EmbeddingProvider` async ohne `tokio` | ✔ | ◐ | ◐ | – | `embedding.rs` |
 | Vertragstests in `testkit` | ✔ | ✗ | ✗ | – | `conformance.rs`, `contract_tests.rs` noch hier |
@@ -135,3 +135,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-127 |
+| 09.12.2026 | `3a055b970` | Schritt 1 (`V3E`): Vertrag von `CommitApplier` im Trait-Doc (Reihenfolge, Totalität, Idempotenz, Zweck `freeze_at`) mit ausführbarem Doc-Test. Rot vorher: 0 Doc-Tests (`--doc commit_applier`). Der Doc-Test heißt laut rustdoc `commit_applier::CommitApplier`, nicht `commit_applier_contract`. Partner-Gegenstück: `engine` Schritt 2 (offen) | D-127, D-90, D-72 |
