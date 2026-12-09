@@ -9,6 +9,18 @@
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Dichter Chunk-Slot-Bezeichner innerhalb einer Collection-Generation (SPEC §6.9).
+#[cfg(feature = "ports-compat")]
+pub use contextra_types::ChunkSlot;
+
+/// Dichter Chunk-Slot-Bezeichner innerhalb einer Collection-Generation (SPEC §6.9).
+#[cfg(not(feature = "ports-compat"))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[repr(transparent)]
+pub struct ChunkSlot(pub u32);
+
 /// Dokumenten-Identifikator (64-Bit oder 128-Bit).
 #[cfg(not(feature = "docid-128"))]
 #[derive(

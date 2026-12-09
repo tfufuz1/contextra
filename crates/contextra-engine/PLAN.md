@@ -169,3 +169,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-140 |
+| 09.12.2026 | `plan/vector-s1` | Partner-Update: `contextra-vector` Schritt 1 (`FlatIndex::search(q, k, allowed)`) bereit | D-70, D-132 |

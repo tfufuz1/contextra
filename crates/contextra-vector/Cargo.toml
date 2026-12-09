@@ -117,3 +117,7 @@ required-features = ["ports-compat"]
 name = "concurrency_quantizer_test"
 path = "tests/concurrency_quantizer_test.rs"
 required-features = ["ports-compat"]
+
+[[test]]
+name = "flat_recall"
+path = "tests/flat_recall.rs"
