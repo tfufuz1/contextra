@@ -198,23 +198,10 @@ description = 'LSM-Tree Storage Engine, WAL Durability und Compaction Engine'
 capabilities = ['wal-v3-hmac', 'lsm-compaction', 'crash-consistency']
 path = "crates/contextra-store"
 unsafe_island = false
-may_depend_on = ['contextra-crypto', 'contextra-ports', 'contextra-sync', 'contextra-sys', 'contextra-types']
+may_depend_on = ['contextra-crypto', 'contextra-ports', 'contextra-sys', 'contextra-types']
 ci_class = 'pr'
 spec = ['A2', '0', '4', '5', '9', '13', '15', '20', 'B']
 test = "cargo test -p contextra-store --locked"
-
-[crates.contextra-sync]
-klasse = 'A'
-ring = 'Ring 0'
-maturity = 'beta'
-description = 'Sync-Fassade: parking_lot/std im Normalbau, Loom-Typen unter cfg(contextra_loom) (D-02, E-44)'
-capabilities = ['sync-facade', 'loom-switch']
-path = "crates/contextra-sync"
-unsafe_island = false
-may_depend_on = []
-ci_class = 'pr'
-spec = ['0', '4']
-test = "cargo test -p contextra-sync --locked"
 
 [crates.contextra-sys]
 klasse = 'A'

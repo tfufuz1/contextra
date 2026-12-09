@@ -30,11 +30,11 @@
 // INVARIANTE: Solange SnapshotGuard lebt → keine Tombstone-GC für seq >= guard.seq_no.
 // RAII-PATTERN: Drop deregistriert automatisch. unwrap_or(u64::MAX) ist KORREKT.
 
-use contextra_ports::Clock;
-use contextra_sync::{
+use crate::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex, StdArc,
 };
+use contextra_ports::Clock;
 use contextra_types::error::{ContextraError, Result};
 use contextra_types::types::{TenantId, TOMBSTONE_BIT};
 use std::collections::BTreeMap;

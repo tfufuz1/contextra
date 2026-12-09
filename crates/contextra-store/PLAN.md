@@ -55,7 +55,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **277** Rust
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | `crypto`, `ports`, `sync`, `sys`, `types` | `crypto`, `ports`, `sys`, `types` | `sync` wird Modul (`D-128`) |
+| intern | `crypto`, `ports`, `sys`, `types` | `crypto`, `ports`, `sys`, `types` | `sync` als `src/sync.rs` verschmolzen (`D-128`) |
 | Nutzer | `engine`, `bench` | unverändert | – |
 
 **Externe Abhängigkeiten:** `crc32fast`, `blake3`, `xxhash-rust`, `parking_lot`, `tokio` (nur Ring 1+), `roaring`.
@@ -175,4 +175,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/store-s1` | Schritt 1 (`V0`): Rot-Tests `T-13` und `T-SCAN-1` in `v0_red_store.rs` ergänzt (übrige `V0`-Tests und `A7`-Zeugenprotokoll am HEAD verifiziert), `MFW5`-Golden-Fixtures (`store_format` 6, Klartext + AEAD) + `CHECKSUMS.blake3` | D-111, D-102, A7 |
 | 09.12.2026 | `plan/store-s2` | Schritt 2 (`V3E`): `vectors_survive_close_reopen` (`ST-02`) und `two_collections_keep_both_hnsw` (`ST-13`) über `open_with_applier`/`freeze_at`/`latest_fused_artifacts` grün; Engine-Gegenstück Schritt 2 offen | D-136, ST-02, ST-13 |
 | 09.12.2026 | `plan/store-s3` | Schritt 3 (`V3E`): Cancel-Test `cancelled_submit_has_defined_outcome` ergänzt und 50/50 grün | D-89, D-136 |
-| 09.12.2026 | `plan/store-s4` | Schritt 4 Teil 1 (`V3R`): 6 Observer-Testreste gelöscht (`ST-23`), `capabilities.fragment.toml` entfernt (`W-133`), `src/lib.rs`-Doku auf `store_format` 6 / `MFW5` aktualisiert (`W-70`); `contextra-sync`-Verschmelzung wartet auf Freigabe für `capabilities.toml`-Diff | D-82, D-128, ST-23, W-70, W-133 |
+| 09.12.2026 | `plan/store-s4` | Schritt 4 (`V3R`): `contextra-sync` als `src/sync.rs` verschmolzen (`capabilities.toml`/`Cargo.toml` aktualisiert), 6 Observer-Testreste gelöscht (`ST-23`), `capabilities.fragment.toml` entfernt (`W-133`), `src/lib.rs`-Doku aktualisiert (`W-70`) | D-82, D-128, ST-23, W-70, W-133 |
