@@ -1,0 +1,88 @@
+//! # Modul: search::hydrate
+//!
+//! **Zweck:** Einmalige Hydration der Top-k-Treffer nach der Fusion (`I-ENG-3`, `AP-7`)
+//! mit ACL-Zweitprüfung.
+
+use contextra_store::record::{record_key, ChunkRecord};
+use contextra_store::LsmStorage;
+use contextra_types::{ChunkSlot, DocKey, Result, TxId};
+
+use crate::search::fusion::FusedHit;
+use crate::search::scope::QueryScope;
+
+/// Hydratisierter Suchtreffer nach Fusion und ACL-Zweitprüfung.
+#[derive(Debug, Clone)]
+pub struct HydratedHit {
+    pub slot: ChunkSlot,
+    pub doc_key: DocKey,
+    pub chunk_index: u32,
+    pub text: String,
+    pub score: f64,
+    pub taint: bool,
+    pub section_id: String,
+}
+
+/// Führt **genau eine** Hydrationsphase für die fusionierten Top-k-Treffer aus
+/// (`I-ENG-3`) und führt eine ACL-Zweitprüfung am Manifest durch (`I-ENG-4`).
+pub async fn hydrate_once(
+    storage: &LsmStorage,
+    scope: &QueryScope,
+    fused: &[FusedHit],
+) -> Result<Vec<HydratedHit>> {
+    scope.check_not_expired()?;
+    if fused.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Nur Slots zulassen, die im Scope erlaubt sind (defensive Zweitprüfung).
+    let filtered: Vec<FusedHit> = fused
+        .iter()
+        .copied()
+        .filter(|h| scope.contains_slot(h.slot))
+        .collect();
+    if filtered.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut raw_values = Vec::with_capacity(filtered.len());
+    for hit in &filtered {
+        let key = record_key(scope.tenant, scope.view.col, scope.view.gen, hit.slot);
+        let val = storage
+            .get_at_seq_tracked(TxId::new(0), &key, scope.seq.as_u64())
+            .await?;
+        raw_values.push(val);
+    }
+
+    let state = scope.view.state.read();
+    let mut results = Vec::with_capacity(filtered.len());
+
+    for (hit, maybe_bytes) in filtered.into_iter().zip(raw_values.into_iter()) {
+        let Some(bytes) = maybe_bytes else {
+            continue;
+        };
+        let Ok(record) = ChunkRecord::decode(&bytes) else {
+            continue;
+        };
+        let is_tainted = record.flags.tainted || state.tainted.contains(hit.slot.0);
+        if scope.exclude_tainted && is_tainted {
+            continue;
+        }
+        // ACL-Zweitprüfung gegen das aktuelle Manifest (I-ENG-4).
+        if let Some(manifest) = state.manifests.get(&record.doc_key) {
+            if !scope.principal.allows(&manifest.acl_labels) {
+                continue;
+            }
+        }
+        results.push(HydratedHit {
+            slot: hit.slot,
+            doc_key: record.doc_key,
+            chunk_index: record.chunk_index,
+            text: record.text,
+            score: hit.score,
+            taint: is_tainted,
+            section_id: record.section_id,
+        });
+    }
+
+    Ok(results)
+}

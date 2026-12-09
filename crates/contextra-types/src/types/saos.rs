@@ -159,6 +159,10 @@ pub struct FusionWeights {
 
 /// Default-RRF-Gewichte (Vektor, Text, Graph): `1.0 : 0.65 : 0.35` (`docs/SPEC.md` §8.2),
 /// auf Summe 1 normiert. Die RRF-Reihenfolge hängt nur vom Verhältnis ab.
+/// Zentrale RRF-Konstante `k` (SPEC §8.3, Invariante `I-RNK-2`).
+pub const RRF_K: u32 = 60;
+
+/// Kanonische Standard-RRF-Gewichte `(vector, text, graph)` nach SPEC §8.3.
 pub const DEFAULT_RRF_WEIGHTS: (f32, f32, f32) = (0.5, 0.325, 0.175);
 
 impl Default for FusionWeights {

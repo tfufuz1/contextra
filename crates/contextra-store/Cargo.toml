@@ -76,6 +76,14 @@ name = "loom_gate"
 path = "tests/loom_gate.rs"
 
 [[test]]
+name = "sync_facade"
+path = "tests/sync_facade.rs"
+
+[[test]]
+name = "loom_sync_facade"
+path = "tests/loom_sync_facade.rs"
+
+[[test]]
 name = "proc_fd_exhaustion"
 path = "tests/proc_fd_exhaustion.rs"
 

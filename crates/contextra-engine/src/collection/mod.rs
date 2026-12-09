@@ -1,714 +1,492 @@
-//! # Modul: mod.rs
+//! # Modul: collection
 //!
-//! **Zweck:** Collection-Abstraktion: Bündelt LSM-Speicher, Vektor-, Text- und Graph-Indizes.
-//!
-//! **Architektur:** Gehört zur Crate `contextra-engine` (Ring 3).
-//! Eingehaltene Invarianten: Fail-Closed bei Fehlern, strikte Mandanten- und Indexisolation.
+//! **Zweck:** `CollectionHandle` — typsicherer Zugriff auf eine einzelne Collection
+//! über den neuen Schreibpfad (`commit/`), den `EngineApplier` (`apply/`), den
+//! Lesepfad (`search/`) und den Kontext-Packer (`packer/`).
 
-// FILE-CONTEXT
-// ZWECK: Sammlung/Collection-Namespace Verwaltung und gemeinsame Hilfsfunktionen.
-// INVARIANTEN: Strikte Isolation durch Präfixe; doc_keys (key_type=1) halten nur Metadaten (keine Vektoren).
-// NICHT-OFFENSICHTLICH: kv_locks schützt Mutationen zur Vermeidung von TOCTOU-Kollisionsrassen auf Key-Ebene.
-// STAND: TS:2026-08-29T17:22:29Z (SESSION: 0dcb9f3b)
-
-//! Logically isolated Collections inside the Contextra database.
-// INVARIANT: Logische Isolation (Namespaces).
-// PREFIXING: Jeder Key im LSM bekommt das Prefix `__col:{name}:\x00`.
-
-pub mod fingerprint;
-pub use crud::ChunkWrite;
-pub use fingerprint::EmbeddingFingerprint;
-pub mod kv_lock;
-
-#[cfg(not(loom))]
-pub mod crud;
-#[cfg(not(loom))]
-pub mod maintenance;
-#[cfg(not(loom))]
-pub mod query_builder;
-#[cfg(not(loom))]
-pub mod relate;
-#[cfg(not(loom))]
-pub mod search;
-#[cfg(not(loom))]
-pub mod tx;
-
-#[cfg(not(loom))]
-#[cfg(test)]
-#[allow(deprecated)]
-mod tests;
-
-#[cfg(not(loom))]
-use contextra_graph::CsrGraph;
-#[cfg(not(loom))]
-use contextra_ports::{
-    Clock, MetricsSink, NoopMetricsSink, StorageEngine, SystemClock, TextEmbeddingEngine,
-    VectorIndex,
-};
-#[cfg(not(loom))]
-use contextra_store::LsmStorage;
-#[cfg(not(loom))]
-use contextra_text::inverted::InvertedIndex;
-#[cfg(not(loom))]
-use contextra_text::Language;
-use contextra_types::{DocId, Result, TxId};
-#[cfg(not(loom))]
-use contextra_vector::HnswIndex;
-use serde::{Deserialize, Serialize};
-#[cfg(not(loom))]
-use std::sync::atomic::{AtomicBool, AtomicU64};
-#[cfg(not(loom))]
 use std::sync::Arc;
 
-/// Configuration for a collection.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CollectionConfig {
-    /// Configurable backpressure delay in milliseconds when system pressure is Critical.
-    /// Default: Some(50)
-    pub backpressure_delay_ms: Option<u64>,
+use contextra_crypto::InstallKey;
+use contextra_ports::{CommitOutcome, CommitRequest};
+use contextra_store::record::{manifest_key, record_key, ChunkRecord, DocumentManifest};
+use contextra_store::LsmStorage;
+use contextra_types::{
+    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, GenerationId,
+    Result, TenantId, TxId,
+};
+
+use crate::apply::EngineApplier;
+use crate::commit::prepare::{prepare_delete, prepare_write};
+use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
+use crate::erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureGate};
+use crate::packer::{pack_recall, PackCandidate, RecallContext, RecallOptions};
+use crate::search::{
+    fuse_weighted, hydrate_once, run_signals_parallel, DegradePolicy, HydratedHit, Principal,
+    QueryScope, ScopeOpts, WeightedSignal, DEFAULT_TEXT_WEIGHT, DEFAULT_VECTOR_WEIGHT,
+};
+
+/// Parameter für eine Hybrid-Suche über `CollectionHandle::search`.
+#[derive(Debug, Clone)]
+pub struct SearchQuery {
+    pub vector: Option<Vec<f32>>,
+    pub text: Option<String>,
+    pub k: usize,
+    pub principal: Principal,
+    pub scope_opts: ScopeOpts,
+    pub degrade_policy: DegradePolicy,
+    pub vector_weight: f64,
+    pub text_weight: f64,
 }
 
-impl Default for CollectionConfig {
-    fn default() -> Self {
+impl SearchQuery {
+    /// Erzeugt eine Standard-Suchanfrage für einen Mandanten.
+    pub fn new(tenant: TenantId, k: usize) -> Self {
         Self {
-            backpressure_delay_ms: Some(50),
+            vector: None,
+            text: None,
+            k,
+            principal: Principal::for_tenant(tenant),
+            scope_opts: ScopeOpts::default(),
+            degrade_policy: DegradePolicy::BestEffortDegrade,
+            vector_weight: DEFAULT_VECTOR_WEIGHT,
+            text_weight: DEFAULT_TEXT_WEIGHT,
         }
     }
 }
 
-// ANCHOR[contextra-engine:COL-STO-077]
-/// Dokumentation für `StoredDocument` im Rahmen der Collection- und Suchabstraktion.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct StoredDocument {
-    pub id: String,
-    pub embedding: Vec<f32>,
-    pub metadata: Option<serde_json::Value>,
+/// Ergebnis einer Hybrid-Suche.
+#[derive(Debug, Clone)]
+pub struct SearchResponse {
+    pub seq: CommitSeq,
+    pub hits: Vec<HydratedHit>,
+    pub degraded: bool,
 }
 
-/// Leichtgewichtige Metadaten (für doc_key, key_type=1) — KEIN Embedding.
-/// Wird für DocId-basierte Hydration nach HNSW/BM25-Suche verwendet.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct StoredDocumentMeta {
-    pub id: String,
-    pub metadata: Option<serde_json::Value>,
+/// Geladenes Dokument über `CollectionHandle::get`.
+#[derive(Debug, Clone)]
+pub struct LoadedDocument {
+    pub doc_key: DocKey,
+    pub version: u64,
+    pub chunks: Vec<ChunkRecord>,
+    pub manifest: DocumentManifest,
 }
 
-impl From<&StoredDocument> for StoredDocumentMeta {
-    fn from(doc: &StoredDocument) -> Self {
-        Self {
-            id: doc.id.clone(),
-            metadata: doc.metadata.clone(),
-        }
-    }
+/// Erklärung zu einem Dokument im aktuellen `QueryScope` (`explain`).
+#[derive(Debug, Clone)]
+pub struct ExplainResponse {
+    pub seq: CommitSeq,
+    pub doc_key: DocKey,
+    pub version: u64,
+    pub visible_slots: Vec<ChunkSlot>,
+    pub total_slots: usize,
 }
 
-/// Computes a non-LLM heuristic baseline importance score based on text length and character entropy.
-pub fn compute_default_importance(text_opt: Option<&str>) -> contextra_types::ImportanceScore {
-    let text = match text_opt {
-        Some(t) if !t.is_empty() => t,
-        _ => return contextra_types::ImportanceScore::new(0.5),
-    };
-    let char_count = text.chars().count();
-    if char_count == 0 {
-        return contextra_types::ImportanceScore::new(0.5);
-    }
-    let unique_chars = text
-        .chars()
-        .collect::<std::collections::BTreeSet<_>>()
-        .len() as f32;
-    let entropy_ratio = unique_chars / char_count as f32;
-    let len_factor = (char_count as f32 / 500.0).clamp(0.1, 0.8);
-    let raw = (len_factor * 0.5) + (entropy_ratio * 0.5);
-    contextra_types::ImportanceScore::new(raw)
+/// Ergebnis eines Bulk-Upserts (`AP-11`).
+#[derive(Debug, Clone, Default)]
+pub struct BulkOutcome {
+    pub committed: usize,
+    pub unchanged: usize,
+    pub failed: Vec<(DocKey, String)>,
 }
 
-/// Ensures document metadata contains a valid `MemoryImportance` JSON payload.
-pub fn ensure_importance_metadata(
-    metadata: &mut Option<serde_json::Value>,
-    tx: TxId,
-    text_opt: Option<&str>,
-) {
-    let meta_obj = match metadata {
-        Some(serde_json::Value::Object(ref mut map)) => map,
-        _ => {
-            *metadata = Some(serde_json::json!({}));
-            if let Some(serde_json::Value::Object(ref mut map)) = metadata {
-                map
-            } else {
-                return;
-            }
-        }
-    };
-
-    // Determine default decay function based on explicit decay_function or memory_type
-    let decay = if let Some(decay_val) = meta_obj.get("decay_function") {
-        serde_json::from_value::<contextra_types::DecayFunction>(decay_val.clone())
-            .unwrap_or(contextra_types::DecayFunction::None)
-    } else if let Some(mem_type_val) = meta_obj.get("memory_type") {
-        if let Ok(mem_type) =
-            serde_json::from_value::<contextra_types::MemoryType>(mem_type_val.clone())
-        {
-            mem_type.default_decay()
-        } else {
-            contextra_types::DecayFunction::None
-        }
-    } else {
-        contextra_types::DecayFunction::None
-    };
-
-    // Also populate default TTL if memory_type defines one and not already set
-    if !meta_obj.contains_key("ttl_tx") {
-        if let Some(mem_type_val) = meta_obj.get("memory_type") {
-            if let Ok(mem_type) =
-                serde_json::from_value::<contextra_types::MemoryType>(mem_type_val.clone())
-            {
-                if let Some(ttl) = mem_type.default_ttl_tx() {
-                    meta_obj.insert("ttl_tx".to_string(), serde_json::json!(ttl));
-                }
-            }
-        }
-    }
-
-    if let Some(imp_val) = meta_obj.get("importance").cloned() {
-        if serde_json::from_value::<contextra_types::MemoryImportance>(imp_val.clone()).is_ok() {
-            return;
-        } else if let Some(raw_f64) = imp_val.as_f64() {
-            let imp = contextra_types::MemoryImportance::new(
-                contextra_types::ImportanceScore::new(f64_to_f32(raw_f64)),
-                decay,
-                tx,
-            );
-            if let Ok(val) = serde_json::to_value(imp) {
-                meta_obj.insert("importance".to_string(), val);
-            }
-            return;
-        }
-    }
-
-    let base_score = compute_default_importance(text_opt);
-    let imp = contextra_types::MemoryImportance::new(base_score, decay, tx);
-    if let Ok(val) = serde_json::to_value(imp) {
-        meta_obj.insert("importance".to_string(), val);
-    }
+/// Handle für alle Fachoperationen auf einer Collection.
+#[derive(Clone)]
+pub struct CollectionHandle {
+    pub(crate) tenant: TenantId,
+    pub(crate) col: CatalogColId,
+    pub(crate) name: CollectionName,
+    pub(crate) expected_dim: u32,
+    pub(crate) storage: Arc<LsmStorage>,
+    pub(crate) applier: Arc<EngineApplier>,
+    pub(crate) erasure_gate: Arc<ErasureGate>,
+    pub(crate) install_key: Arc<InstallKey>,
 }
 
-/// Extracts the effective importance score of a document at a given transaction ID.
-pub fn extract_effective_importance(metadata: &Option<serde_json::Value>, now_tx: TxId) -> f32 {
-    let Some(meta) = metadata else {
-        return 1.0;
-    };
-    let Some(obj) = meta.as_object() else {
-        return 1.0;
-    };
-    let Some(imp_val) = obj.get("importance") else {
-        return 1.0;
-    };
-
-    if let Ok(imp) = serde_json::from_value::<contextra_types::MemoryImportance>(imp_val.clone()) {
-        imp.effective_score(now_tx)
-    } else if let Some(raw_f64) = imp_val.as_f64() {
-        contextra_types::ImportanceScore::new(f64_to_f32(raw_f64)).value()
-    } else {
-        1.0
-    }
-}
-
-/// Helper to unify how we extract text from metadata.
-pub(super) fn extract_text(metadata: &Option<serde_json::Value>) -> Option<String> {
-    let mut document_text = String::new();
-    if let Some(m) = metadata {
-        if let Some(m_obj) = m.as_object() {
-            if let Some(s) = m_obj.get("contextual_prefix").and_then(|v| v.as_str()) {
-                if !s.is_empty() {
-                    document_text.push_str(s);
-                    document_text.push_str("\n\n");
-                }
-            }
-            if let Some(s) = m_obj.get("text").and_then(|v| v.as_str()) {
-                document_text.push_str(s);
-                document_text.push(' ');
-            }
-            if let Some(s) = m_obj.get("content").and_then(|v| v.as_str()) {
-                document_text.push_str(s);
-                document_text.push(' ');
-            }
-        }
-    }
-    if document_text.is_empty() {
-        None
-    } else {
-        Some(document_text.trim().to_string())
-    }
-}
-
-/// # Concurrency & Lock Hierarchy
-///
-/// Lock acquisition within `Collection` follows strict ordering to prevent deadlocks:
-///
-/// 1. `Collection::kv_locks` (`KvKeyLocks`):
-///    Key-granular sharded locks protecting key-level mutations (`insert`, `update`, `delete`, `relate`).
-/// 2. `Collection::embedder` (`parking_lot::RwLock`):
-///    Read/write lock for the configured `TextEmbeddingEngine`. Never acquired before `kv_locks` if both are needed.
-///
-/// A logically isolated collection of documents (namespace).
-///
-/// Each collection provides its own vector index and inverted text index,
-/// while sharing the underlying LSM-Tree storage with other collections.
-#[cfg(not(loom))]
-pub struct Collection<S: StorageEngine = LsmStorage, V: VectorIndex = HnswIndex> {
-    pub(super) name: String,
-    pub(super) prefix: Vec<u8>,
-    pub(super) index: Arc<V>,
-    pub(super) text_index: InvertedIndex<S>,
-    pub(super) graph_index: Arc<CsrGraph>,
-    pub(super) storage: Arc<S>,
-    pub(super) next_tx: Arc<AtomicU64>,
-    pub(super) dimension: usize,
-    pub(super) embedder: parking_lot::RwLock<Option<Arc<dyn TextEmbeddingEngine>>>,
-    pub consolidation_guard: Arc<tokio::sync::Mutex<()>>,
-    pub(super) kv_locks: Arc<kv_lock::KvKeyLocks>,
-    /// Zählt Graph-Mutationen seit letzter Community Detection.
-    pub(super) mutations_since_community_detection: Arc<AtomicU64>,
-    /// Trigger-Schwelle: bei Überschreitung wird Community Detection geplant (Default: 100, 0 = deaktiviert).
-    pub(super) community_detection_trigger_threshold: Arc<AtomicU64>,
-    /// Koordination des Konsolidierungslaufs zur Vermeidung von Double-Triggern (Engine + Scheduler).
-    pub(super) consolidation_in_progress: Arc<AtomicBool>,
-    /// Collection configuration (e.g. backpressure settings).
-    pub(super) config: parking_lot::RwLock<CollectionConfig>,
-    /// Watch receiver for monitoring system pressure levels.
-    pub(super) pressure_rx:
-        parking_lot::RwLock<Option<tokio::sync::watch::Receiver<contextra_store::SystemPressure>>>,
-    /// Injected clock port for time operations.
-    pub(super) clock: parking_lot::RwLock<Arc<dyn Clock>>,
-    /// Injected metrics sink port for operational observability.
-    pub(super) metrics: parking_lot::RwLock<Arc<dyn MetricsSink>>,
-}
-
-#[cfg(not(loom))]
-impl<S: StorageEngine, V: VectorIndex> Clone for Collection<S, V> {
-    fn clone(&self) -> Self {
-        Self {
-            name: self.name.clone(),
-            prefix: self.prefix.clone(),
-            index: self.index.clone(),
-            text_index: self.text_index.clone(),
-            graph_index: self.graph_index.clone(),
-            storage: self.storage.clone(),
-            next_tx: self.next_tx.clone(),
-            dimension: self.dimension,
-            embedder: parking_lot::RwLock::new(self.embedder.read().as_ref().map(Arc::clone)),
-            consolidation_guard: self.consolidation_guard.clone(),
-            kv_locks: self.kv_locks.clone(),
-            mutations_since_community_detection: self.mutations_since_community_detection.clone(),
-            community_detection_trigger_threshold: self
-                .community_detection_trigger_threshold
-                .clone(),
-            consolidation_in_progress: self.consolidation_in_progress.clone(),
-            config: parking_lot::RwLock::new(self.config.read().clone()),
-            pressure_rx: parking_lot::RwLock::new(self.pressure_rx.read().clone()),
-            clock: parking_lot::RwLock::new(self.clock.read().clone()),
-            metrics: parking_lot::RwLock::new(self.metrics.read().clone()),
-        }
-    }
-}
-
-#[cfg(not(loom))]
-impl<S: StorageEngine> Collection<S, HnswIndex> {
-    /// Convenience constructor for creating a `Collection` with `HnswIndex`.
-    pub fn with_hnsw(
-        name: String,
-        storage: Arc<S>,
-        index: Arc<HnswIndex>,
-        graph_index: Arc<CsrGraph>,
-        next_tx: Arc<AtomicU64>,
-        dimension: usize,
-        language: Language,
-    ) -> Self {
-        Self::new(
-            name,
-            storage,
-            index,
-            graph_index,
-            next_tx,
-            dimension,
-            language,
-        )
-    }
-}
-
-#[cfg(not(loom))]
-impl<S: StorageEngine, V: VectorIndex> Collection<S, V> {
-    /// Exposes the vector, text, and graph indices for erasure-layer wiring.
-    pub(crate) fn erasure_parts(&self) -> (Arc<V>, InvertedIndex<S>, Arc<CsrGraph>) {
-        (
-            Arc::clone(&self.index),
-            self.text_index.clone(),
-            Arc::clone(&self.graph_index),
-        )
+impl CollectionHandle {
+    /// Liefert den Mandanten dieser Collection.
+    pub fn tenant(&self) -> TenantId {
+        self.tenant
     }
 
-    /// werden als "vergessen" markiert und gelöscht.
-    pub const DECAY_DELETION_THRESHOLD: f32 = 0.05;
-
-    /// Creates a new `Collection` instance with explicit language configuration.
-    ///
-    /// The `language` parameter controls the BM25 tokenizer. Use `Language::German`
-    /// for German compound splitting, `Language::English` (default) for standard
-    /// whitespace tokenization.
-    pub fn new(
-        name: String,
-        storage: Arc<S>,
-        index: Arc<V>,
-        graph_index: Arc<CsrGraph>,
-        next_tx: Arc<AtomicU64>,
-        dimension: usize,
-        language: Language,
-    ) -> Self {
-        let prefix = if name == "default" {
-            b"".to_vec()
-        } else {
-            format!("__col:{}:\x00", name).into_bytes()
-        };
-
-        let text_index = InvertedIndex::new_with_language(storage.clone(), &name, language);
-
-        let pressure_rx = (storage.as_ref() as &dyn std::any::Any)
-            .downcast_ref::<LsmStorage>()
-            .map(|lsm| lsm.pressure_receiver());
-
-        Self {
-            name,
-            prefix,
-            index,
-            text_index,
-            graph_index,
-            storage,
-            next_tx,
-            dimension,
-            embedder: parking_lot::RwLock::new(None),
-            consolidation_guard: Arc::new(tokio::sync::Mutex::new(())),
-            kv_locks: Arc::new(kv_lock::KvKeyLocks::new()),
-            mutations_since_community_detection: Arc::new(AtomicU64::new(0)),
-            community_detection_trigger_threshold: Arc::new(AtomicU64::new(100)),
-            consolidation_in_progress: Arc::new(AtomicBool::new(false)),
-            config: parking_lot::RwLock::new(CollectionConfig::default()),
-            pressure_rx: parking_lot::RwLock::new(pressure_rx),
-            clock: parking_lot::RwLock::new(Arc::new(SystemClock::new())),
-            metrics: parking_lot::RwLock::new(Arc::new(NoopMetricsSink)),
-        }
+    /// Liefert die `CatalogColId` dieser Collection.
+    pub fn col_id(&self) -> CatalogColId {
+        self.col
     }
 
-    /// Sets or overrides the metrics sink implementation (builder version).
-    pub fn with_metrics_sink(self, metrics: Arc<dyn MetricsSink>) -> Self {
-        *self.metrics.write() = metrics;
-        self
-    }
-
-    /// Sets or overrides the metrics sink implementation.
-    pub fn set_metrics_sink(&self, metrics: Arc<dyn MetricsSink>) {
-        *self.metrics.write() = metrics;
-    }
-
-    /// Returns a cloned reference to the active metrics sink.
-    pub fn metrics_sink(&self) -> Arc<dyn MetricsSink> {
-        self.metrics.read().clone()
-    }
-
-    /// Sets or overrides the clock implementation (builder version).
-    pub fn with_clock(self, clock: Arc<dyn Clock>) -> Self {
-        *self.clock.write() = clock;
-        self
-    }
-
-    /// Sets or overrides the clock implementation.
-    pub fn set_clock(&self, clock: Arc<dyn Clock>) {
-        *self.clock.write() = clock;
-    }
-
-    /// Returns a cloned reference to the injected clock.
-    pub fn clock(&self) -> Arc<dyn Clock> {
-        self.clock.read().clone()
-    }
-
-    /// Sets or updates the collection configuration.
-    pub fn with_config(self, config: CollectionConfig) -> Self {
-        *self.config.write() = config;
-        self
-    }
-
-    /// Sets or updates the collection configuration.
-    pub fn set_config(&self, config: CollectionConfig) {
-        *self.config.write() = config;
-    }
-
-    /// Returns a copy of the current collection configuration.
-    pub fn config(&self) -> CollectionConfig {
-        self.config.read().clone()
-    }
-
-    /// Sets or overrides the pressure receiver channel.
-    pub fn with_pressure_receiver(
-        self,
-        pressure_rx: tokio::sync::watch::Receiver<contextra_store::SystemPressure>,
-    ) -> Self {
-        *self.pressure_rx.write() = Some(pressure_rx);
-        self
-    }
-
-    /// Sets or overrides the pressure receiver channel.
-    pub fn set_pressure_receiver(
-        &self,
-        pressure_rx: tokio::sync::watch::Receiver<contextra_store::SystemPressure>,
-    ) {
-        *self.pressure_rx.write() = Some(pressure_rx);
-    }
-
-    /// Returns a reference handle to the collection's consolidation lock flag.
-    pub fn consolidation_in_progress(&self) -> Arc<AtomicBool> {
-        self.consolidation_in_progress.clone()
-    }
-
-    /// Returns the CSR graph index for this collection.
-    pub fn graph_index(&self) -> Arc<CsrGraph> {
-        self.graph_index.clone()
-    }
-
-    /// Returns the abstract graph index port for this collection (M3 Trait-Decoupling).
-    pub fn graph_port(&self) -> Arc<dyn contextra_ports::GraphIndex> {
-        self.graph_index.clone()
-    }
-
-    /// Returns a clone of the configured embedder engine, if set.
-    pub fn embedder(&self) -> Option<Arc<dyn TextEmbeddingEngine>> {
-        self.embedder.read().clone()
-    }
-
-    /// Sets the text embedder for this collection (consuming version).
-    pub fn with_embedder(self, embedder: Arc<dyn TextEmbeddingEngine>) -> Self {
-        {
-            let mut guard = self.embedder.write();
-            *guard = Some(embedder);
-        }
-        self
-    }
-
-    /// Configures the text embedder for this collection.
-    pub async fn set_embedder(&self, embedder: Arc<dyn TextEmbeddingEngine>) -> Result<()> {
-        let mut guard = self.embedder.write();
-        *guard = Some(embedder);
-        Ok(())
-    }
-
-    /// Returns a reference to the vector index of this collection.
-    pub fn vector_index(&self) -> &Arc<V> {
-        &self.index
-    }
-
-    /// Internal helper to generate namespaced keys.
-    /// key_type: 0 = user key, 1 = docid mapping, 2 = relationship, 4 = system/community,
-    /// 5 = supersedes reverse index
-    pub fn namespaced_key(&self, key: &[u8], key_type: u8) -> Vec<u8> {
-        if self.name == "default" {
-            match key_type {
-                0 => key.to_vec(),
-                1 => {
-                    let mut k = Vec::with_capacity(8 + key.len());
-                    k.extend_from_slice(b"__docid:");
-                    k.extend_from_slice(key);
-                    k
-                }
-                2 => {
-                    let mut k = Vec::with_capacity(6 + key.len());
-                    k.extend_from_slice(b"__rel:");
-                    k.extend_from_slice(key);
-                    k
-                }
-                4 => key.to_vec(),
-                5 => [b"__sup:".as_slice(), key].concat(),
-                _ => key.to_vec(),
-            }
-        } else {
-            let mut k = Vec::with_capacity(self.prefix.len() + 1 + key.len());
-            k.extend_from_slice(&self.prefix);
-            k.push(key_type);
-            k.extend_from_slice(key);
-            k
-        }
-    }
-    /// Returns a reference to the underlying storage engine.
-    pub fn storage(&self) -> &Arc<S> {
-        &self.storage
-    }
-
-    /// Returns the namespaced prefix for user document keys in this collection.
-    pub fn user_key_prefix(&self) -> Vec<u8> {
-        self.namespaced_key(b"", 0)
-    }
-
-    /// Returns the name of the collection.
-    pub fn name(&self) -> &str {
+    /// Liefert den Namen dieser Collection.
+    pub fn name(&self) -> &CollectionName {
         &self.name
     }
 
-    /// Returns the number of documents in the collection.
-    pub async fn len(&self) -> usize {
-        self.index.len().await
+    /// Fügt ein neues Dokument ein (`ExpectedVersion::Absent`, genau ein `submit_commit`).
+    pub async fn insert(&self, mut write: DocumentWrite) -> Result<WriteOutcome> {
+        write.expected_version = ExpectedVersion::Absent;
+        self.upsert(write).await
     }
 
-    /// Returns the vector dimension for this collection.
-    pub fn dimension(&self) -> usize {
-        self.dimension
-    }
+    /// Fügt ein Dokument ein oder aktualisiert es über `UpsertPlan` (`D-88`, genau ein `submit_commit`).
+    pub async fn upsert(&self, write: DocumentWrite) -> Result<WriteOutcome> {
+        let existing_manifest = self.read_existing_manifest_under_pin(&write.doc_key).await?;
+        let existing_version = existing_manifest.as_ref().map(|m| m.version);
 
-    /// Returns true if the collection is empty.
-    pub async fn is_empty(&self) -> bool {
-        self.index.is_empty().await
-    }
+        let prepared = prepare_write(
+            self.tenant,
+            self.col,
+            self.expected_dim,
+            &write,
+            existing_manifest.as_ref(),
+        )?;
 
-    /// Performs a range scan of documents in the collection.
-    pub async fn load_index(&self) -> Result<()> {
-        // AI-TAG[CONVENTION-DRIFT][MAJOR] RESOLVED: AGT-DB-002 — load_index now scans user_keys (key_type=0) (TS:2026-08-25T00:00:00Z)
-        // because doc_keys (key_type=1) no longer contain embeddings (ID: AGT-DB-002).
-        let scan_prefix = if self.name == "default" {
-            b"".to_vec()
-        } else {
-            let mut p = self.prefix.clone();
-            p.push(0); // key_type=0
-            p
-        };
-
-        let entries = self.storage.scan_prefix(&scan_prefix).await?;
-        let tx = self.allocate_tx()?;
-        for (k, v) in entries {
-            if self.name == "default" && k.starts_with(b"__") {
-                continue;
-            }
-
-            let stored: StoredDocument = match serde_json::from_slice(&v) {
-                Ok(d) => d,
-                Err(_) => continue,
-            };
-            // `pending`-Dokumente haben noch keinen Vektor (D-48).
-            if stored.embedding.is_empty() {
-                continue;
-            }
-            let doc_id = DocId::from_key(&stored.id)?;
-            if let Err(e) = self.index.insert(tx, doc_id, &stored.embedding).await {
-                tracing::warn!(doc_id = ?doc_id, error = %e, "Konnte Dokument bei load_index nicht in Index einfügen");
-            }
-        }
-        self.index.commit(tx).await?;
-        Ok(())
-    }
-
-    /// Migrates old doc_keys (with Embedding) to new doc_keys (only Metadata).
-    /// Safe to call multiple times (idempotent).
-    pub async fn migrate_doc_keys_v1(&self) -> Result<u64> {
-        let prefix = if self.name == "default" {
-            b"__docid:".to_vec()
-        } else {
-            let mut p = self.prefix.clone();
-            p.push(1); // docid mapping type
-            p
-        };
-
-        let entries = self.storage.scan_prefix(&prefix).await?;
-        let mut migrated_count = 0;
-        let tx = self.allocate_tx()?;
-
-        for (k, v) in entries {
-            // Try parsing as full document first (which indicates it needs migration)
-            if let Ok(full) = serde_json::from_slice::<StoredDocument>(&v) {
-                let meta_only = StoredDocumentMeta::from(&full);
-                if let Ok(meta_data) = serde_json::to_vec(&meta_only) {
-                    self.storage.put(tx, &k, &meta_data).await?;
-                    migrated_count += 1;
-                }
-            }
-        }
-
-        if migrated_count > 0 {
-            self.storage.commit(tx).await?;
-            tracing::info!(
-                "Migrated {} legacy doc_keys to new format in collection '{}'",
-                migrated_count,
-                self.name
-            );
-        }
-
-        Ok(migrated_count)
-    }
-
-    /// Loads text index statistics from storage.
-    pub async fn load_text_stats(&self) -> Result<()> {
-        self.text_index.load_stats().await
-    }
-
-    /// Sets the mutation threshold for auto-triggered community detection (0 = disabled).
-    pub fn set_community_detection_trigger_threshold(&self, threshold: u64) {
-        self.community_detection_trigger_threshold
-            .store(threshold, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Builder method to set the mutation threshold for auto-triggered community detection (0 = disabled).
-    pub fn with_community_detection_trigger_threshold(self, threshold: u64) -> Self {
-        self.set_community_detection_trigger_threshold(threshold);
-        self
-    }
-
-    /// Returns the configured mutation threshold for auto-triggered community detection.
-    pub fn community_detection_trigger_threshold(&self) -> u64 {
-        self.community_detection_trigger_threshold
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// Returns the number of graph mutations since the last community detection execution.
-    pub fn mutations_since_community_detection(&self) -> u64 {
-        self.mutations_since_community_detection
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// Increments mutation counter and triggers background community detection if threshold is reached.
-    pub(super) fn check_and_trigger_community_detection(&self, count: usize) {
-        let threshold = self
-            .community_detection_trigger_threshold
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if threshold == 0 || count == 0 {
-            return;
-        }
-
-        let prev = self
-            .mutations_since_community_detection
-            .fetch_add(count as u64, std::sync::atomic::Ordering::Relaxed);
-
-        if prev + (count as u64) >= threshold {
-            self.mutations_since_community_detection
-                .store(0, std::sync::atomic::Ordering::Relaxed);
-            let collection_clone = self.clone();
-            tokio::spawn(async move {
-                match collection_clone.run_community_detection().await {
-                    Ok(assignments) => {
-                        tracing::info!(
-                            communities = assignments.len(),
-                            "Auto-triggered community detection completed"
-                        );
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            error = %e,
-                            "Auto-triggered community detection failed"
-                        );
-                    }
-                }
+        let Some(prepared) = prepared else {
+            return Ok(WriteOutcome::Unchanged {
+                version: existing_version.unwrap_or(0),
             });
+        };
+
+        let outcome = self.storage.submit_commit(prepared.request).await;
+        let write_outcome = map_commit_outcome(outcome, prepared.next_version)?;
+
+        if let WriteOutcome::Committed { seq, .. } = write_outcome {
+            self.wait_visible(seq).await?;
+        }
+
+        Ok(write_outcome)
+    }
+
+    /// Löscht ein Dokument atomar: `Retire` je `chunk_slot` + `DeleteManifest{expected_version}`.
+    pub async fn delete(
+        &self,
+        doc_key: &DocKey,
+        expected_version: ExpectedVersion,
+    ) -> Result<CommitSeq> {
+        let existing_manifest = self.read_existing_manifest_under_pin(doc_key).await?;
+        let Some(manifest) = existing_manifest else {
+            return Err(ContextraError::NotFound(
+                format!("document not found: {doc_key:?}").into(),
+            ));
+        };
+        if let ExpectedVersion::Exactly(v) = expected_version {
+            if manifest.version != v {
+                return Err(ContextraError::Conflict(format!("{doc_key:?}").into()));
+            }
+        }
+
+        let request = prepare_delete(self.tenant, self.col, doc_key.clone(), &manifest);
+        let outcome = self.storage.submit_commit(request).await;
+        let write_outcome = map_commit_outcome(outcome, manifest.version.saturating_add(1))?;
+        let seq = match write_outcome {
+            WriteOutcome::Committed { seq, .. } => seq,
+            WriteOutcome::Unchanged { .. } => CommitSeq::from_wire(0),
+        };
+        self.wait_visible(seq).await?;
+        Ok(seq)
+    }
+
+    /// Liest ein Dokument über einen `QueryScope`.
+    ///
+    /// Ein für den Principal unsichtbares Dokument liefert `NotFound` (kein Existenz-Leak, `W-121`).
+    pub async fn get(
+        &self,
+        doc_key: &DocKey,
+        principal: &Principal,
+        opts: ScopeOpts,
+    ) -> Result<LoadedDocument> {
+        let scope = self.build_scope(principal, None, opts)?;
+        scope.check_not_expired()?;
+
+        let manifest = {
+            let state = scope.view.state.read();
+            state.manifests.get(doc_key).cloned()
+        };
+        let Some(manifest) = manifest else {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        };
+
+        if !principal.allows(&manifest.acl_labels) {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        }
+
+        let visible_slots: Vec<ChunkSlot> = manifest
+            .chunk_slots
+            .iter()
+            .copied()
+            .filter(|&s| scope.contains_slot(s))
+            .collect();
+        if visible_slots.is_empty() && !manifest.chunk_slots.is_empty() {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        }
+
+        let mut chunks = Vec::with_capacity(visible_slots.len());
+        for slot in visible_slots {
+            let key = record_key(self.tenant, self.col, scope.view.gen, slot);
+            if let Some(bytes) = self
+                .storage
+                .get_at_seq_tracked(TxId::new(0), &key, scope.seq.as_u64())
+                .await?
+            {
+                chunks.push(ChunkRecord::decode(&bytes)?);
+            }
+        }
+
+        Ok(LoadedDocument {
+            doc_key: doc_key.clone(),
+            version: manifest.version,
+            chunks,
+            manifest,
+        })
+    }
+
+    /// Erklärt die Sichtbarkeit eines Dokuments im aktuellen `QueryScope`.
+    /// Unsichtbare Dokumente liefern `NotFound` (`W-121`).
+    pub fn explain(
+        &self,
+        doc_key: &DocKey,
+        principal: &Principal,
+        opts: ScopeOpts,
+    ) -> Result<ExplainResponse> {
+        let scope = self.build_scope(principal, None, opts)?;
+        scope.check_not_expired()?;
+
+        let manifest = {
+            let state = scope.view.state.read();
+            state.manifests.get(doc_key).cloned()
+        };
+        let Some(manifest) = manifest else {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        };
+        if !principal.allows(&manifest.acl_labels) {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        }
+
+        let visible_slots: Vec<ChunkSlot> = manifest
+            .chunk_slots
+            .iter()
+            .copied()
+            .filter(|&s| scope.contains_slot(s))
+            .collect();
+        if visible_slots.is_empty() && !manifest.chunk_slots.is_empty() {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        }
+
+        Ok(ExplainResponse {
+            seq: scope.seq(),
+            doc_key: doc_key.clone(),
+            version: manifest.version,
+            total_slots: manifest.chunk_slots.len(),
+            visible_slots,
+        })
+    }
+
+    /// Führt die Hybrid-Suche über genau einen `QueryScope` aus:
+    /// Pin → Scope → `rayon::join(Vector, Text)` → `fuse_weighted` → 1× `hydrate_once`.
+    pub async fn search(&self, query: SearchQuery) -> Result<SearchResponse> {
+        let scope = self.build_scope(&query.principal, None, query.scope_opts)?;
+        let candidate_k = (query.k.saturating_mul(4)).max(50);
+
+        let (scope, fused, degraded) = tokio::task::spawn_blocking(move || -> Result<_> {
+            scope.check_not_expired()?;
+            let (vec_out, text_out) = run_signals_parallel(
+                &scope,
+                query.vector.as_deref(),
+                query.text.as_deref(),
+                candidate_k,
+            );
+
+            let degraded = vec_out.degraded || text_out.degraded;
+            match query.degrade_policy {
+                DegradePolicy::BestEffortDegrade => {}
+                DegradePolicy::FailFast if degraded => {
+                    return Err(ContextraError::Internal(
+                        "search degraded under FailFast policy".into(),
+                    ));
+                }
+                DegradePolicy::RequirePrimarySignal if vec_out.degraded => {
+                    return Err(ContextraError::Internal(
+                        "primary vector signal degraded under RequirePrimarySignal policy".into(),
+                    ));
+                }
+                _ => {}
+            }
+
+            let fused = fuse_weighted(
+                &[
+                    WeightedSignal {
+                        weight: query.vector_weight,
+                        hits: &vec_out.hits,
+                    },
+                    WeightedSignal {
+                        weight: query.text_weight,
+                        hits: &text_out.hits,
+                    },
+                ],
+                query.k,
+            );
+
+            Ok((scope, fused, degraded))
+        })
+        .await
+        .map_err(|e| ContextraError::Internal(format!("search worker join failed: {e}").into()))??;
+
+        let seq = scope.seq();
+        let hits = hydrate_once(&self.storage, &scope, &fused).await?;
+        Ok(SearchResponse {
+            seq,
+            hits,
+            degraded,
+        })
+    }
+
+    /// Kontext-Packer `recall`: ruft `candidate_k` Treffer über `search` ab und packt sie
+    /// deterministisch mit `pack_recall` (`SPEC §8.6`, `D-123`).
+    pub async fn recall(
+        &self,
+        mut query: SearchQuery,
+        opts: RecallOptions,
+    ) -> Result<RecallContext> {
+        query.k = opts.candidate_k;
+        let response = self.search(query).await?;
+        let candidates: Vec<PackCandidate> = response
+            .hits
+            .into_iter()
+            .map(|h| PackCandidate {
+                doc_key: h.doc_key,
+                chunk_index: h.chunk_index,
+                text: h.text,
+                source: String::new(),
+                page: None,
+                heading_path: vec![h.section_id],
+                score: h.score,
+                taint: h.taint,
+            })
+            .collect();
+        pack_recall(&candidates, &opts, &self.install_key, response.degraded)
+    }
+
+    /// Engine-seitige Löschkette (`AP-13`):
+    /// 1. G1-Gate sofort sperren (unsichtbar auch für ältere Snapshots).
+    /// 2. Bei `EraseTarget::Document` über `delete` im Store retiren.
+    pub async fn erase(&self, target: EraseTarget) -> Result<EraseOutcome> {
+        match target {
+            EraseTarget::Document { doc_key } => {
+                let existing_manifest = self.read_existing_manifest_under_pin(&doc_key).await?;
+                let Some(manifest) = existing_manifest else {
+                    return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+                };
+                let slots = manifest.chunk_slots.clone();
+                // G1-Gate sofort sperren.
+                self.erasure_gate.block_slots(self.tenant, self.col, &slots);
+
+                // Retire + DeleteManifest committen.
+                let request = prepare_delete(self.tenant, self.col, doc_key, &manifest);
+                let outcome = self.storage.submit_commit(request).await;
+                let write_outcome =
+                    map_commit_outcome(outcome, manifest.version.saturating_add(1))?;
+                if let WriteOutcome::Committed { seq, .. } = write_outcome {
+                    self.wait_visible(seq).await?;
+                }
+
+                Ok(EraseOutcome {
+                    stage: EraseStage::Retired,
+                    affected_slots: slots.len(),
+                })
+            }
+            EraseTarget::Slots { slots } => {
+                self.erasure_gate.block_slots(self.tenant, self.col, &slots);
+                Ok(EraseOutcome {
+                    stage: EraseStage::Gated,
+                    affected_slots: slots.len(),
+                })
+            }
         }
     }
-}
 
-/// `f64 → f32` mit `as`-Semantik (Runden zur nächsten darstellbaren Zahl), ohne Cast im Crate.
-pub(crate) fn f64_to_f32(v: f64) -> f32 {
-    use serde::de::{value, Deserialize, IntoDeserializer};
-    let source: value::F64Deserializer<value::Error> = v.into_deserializer();
-    // Der Value-Deserializer ist für jede `f64`-Eingabe erfolgreich.
-    f32::deserialize(source).unwrap_or(0.0)
+    /// Bulk-Upsert (`AP-11`): Folge von Einzel-Dokument-Commits (Atomarität bleibt
+    /// je Dokument; Wiederaufnahme über `content_hash`-Idempotenz).
+    pub async fn bulk_upsert(&self, writes: Vec<DocumentWrite>) -> BulkOutcome {
+        let mut outcome = BulkOutcome::default();
+        for w in writes {
+            let key = w.doc_key.clone();
+            match self.upsert(w).await {
+                Ok(WriteOutcome::Committed { .. }) => outcome.committed += 1,
+                Ok(WriteOutcome::Unchanged { .. }) => outcome.unchanged += 1,
+                Err(e) => outcome.failed.push((key, e.to_string())),
+            }
+        }
+        outcome
+    }
+
+    /// Atomares Umschalten des Embedding-Fingerprints (`AP-11`, `W-93`).
+    pub async fn reembed_bind_fingerprint(
+        &self,
+        new_dim: u32,
+        new_fingerprint_bytes: Vec<u8>,
+    ) -> Result<CommitSeq> {
+        let outcome = self
+            .storage
+            .submit_commit(CommitRequest::BindFingerprint {
+                tenant: self.tenant,
+                col: self.col,
+                dim: new_dim,
+                fingerprint_bytes: new_fingerprint_bytes.into(),
+            })
+            .await;
+        match outcome {
+            CommitOutcome::Committed(receipt) => {
+                self.wait_visible(receipt.seq).await?;
+                Ok(receipt.seq)
+            }
+            CommitOutcome::Rejected(e) => Err(e),
+            CommitOutcome::DurabilityOutcomeUnknown { .. } => Err(ContextraError::Internal(
+                "DurabilityOutcomeUnknown during reembed_bind_fingerprint".into(),
+            )),
+        }
+    }
+
+    /// Baut einen `QueryScope` für diese Collection.
+    pub(crate) fn build_scope(
+        &self,
+        principal: &Principal,
+        filter_allowed: Option<&roaring::RoaringBitmap>,
+        opts: ScopeOpts,
+    ) -> Result<QueryScope> {
+        let pin = self.storage.pin_current();
+        let view = self
+            .applier
+            .view(self.tenant, self.col)
+            .unwrap_or_else(|| {
+                self.applier
+                    .get_or_create_view(self.tenant, self.col, GenerationId(0))
+            });
+        QueryScope::build(pin, view, filter_allowed, principal, &self.erasure_gate, opts)
+    }
+
+    async fn read_existing_manifest_under_pin(
+        &self,
+        doc_key: &DocKey,
+    ) -> Result<Option<DocumentManifest>> {
+        let pin = self.storage.pin_current();
+        let seq = pin.seq_no();
+        let m_key = manifest_key(self.tenant, self.col, doc_key);
+        let Some(raw_manifest) = self
+            .storage
+            .get_at_seq_tracked(TxId::new(0), &m_key, seq)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let manifest = DocumentManifest::decode(&raw_manifest)?;
+        Ok(Some(manifest))
+    }
+
+    async fn wait_visible(&self, target: CommitSeq) -> Result<()> {
+        let mut rx = self.storage.watch_visible_seq();
+        loop {
+            if *rx.borrow() >= target {
+                return Ok(());
+            }
+            rx.changed().await.map_err(|_| {
+                ContextraError::Internal("storage visible_seq channel closed".into())
+            })?;
+        }
+    }
 }

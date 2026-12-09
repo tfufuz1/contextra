@@ -1,0 +1,248 @@
+//! `EngineApplier`: Engine-Implementierung von [`CommitApplier`] (`SPEC §6.5`, §5.2).
+//!
+//! Einziger Schreiber auf die abgeleiteten Engine-Sichten (`VisTable`, Vektor-/Text-Tail,
+//! ACL-/Taint-Bitmaps, Manifest-Spiegel). Garantiert Replay-Idempotenz (`I-PORT-2`),
+//! strenge Sequenzordnung und vollständige Panic-Freiheit.
+
+pub(crate) mod views;
+pub(crate) mod vis_table;
+
+use contextra_ports::{
+    ApplyInvariantViolation, CommitApplier, DurableBatch, FrozenViews, WalOp,
+};
+use contextra_store::record::{ChunkRecord, DocumentManifest};
+use contextra_types::{
+    CatalogColId, CommitSeq, ContextraError, DocKey, GenerationId, Result, TenantId,
+};
+use parking_lot::RwLock;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use views::{tokenize_deterministic, CollectionView};
+
+/// Engine-Applier, der alle dauerhaften WAL-Batches in die RAM-Sichten übernimmt.
+pub struct EngineApplier {
+    views: RwLock<BTreeMap<(TenantId, CatalogColId), Arc<CollectionView>>>,
+    applied_seq: AtomicU64,
+}
+
+impl EngineApplier {
+    pub fn new() -> Self {
+        Self {
+            views: RwLock::new(BTreeMap::new()),
+            applied_seq: AtomicU64::new(0),
+        }
+    }
+
+    /// Höchste vollständig angewendete Commit-Sequenz.
+    pub fn applied_seq(&self) -> CommitSeq {
+        CommitSeq::from_wire(self.applied_seq.load(Ordering::Acquire))
+    }
+
+    /// Liefert die aktuelle [`CollectionView`] einer Collection (kurzer Read-Lock).
+    pub(crate) fn view(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+    ) -> Option<Arc<CollectionView>> {
+        self.views.read().get(&(tenant, col)).cloned()
+    }
+
+    pub(crate) fn get_or_create_view(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+    ) -> Arc<CollectionView> {
+        {
+            let guard = self.views.read();
+            if let Some(existing) = guard.get(&(tenant, col)) {
+                if existing.gen == gen {
+                    return Arc::clone(existing);
+                }
+            }
+        }
+        let mut guard = self.views.write();
+        let entry = guard
+            .entry((tenant, col))
+            .or_insert_with(|| Arc::new(CollectionView::new(tenant, col, gen)));
+        if entry.gen != gen {
+            *entry = Arc::new(CollectionView::new(tenant, col, gen));
+        }
+        Arc::clone(entry)
+    }
+}
+
+impl Default for EngineApplier {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CommitApplier for EngineApplier {
+    fn apply_batch(
+        &self,
+        batch: &DurableBatch,
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        let seq = batch.commit_seq;
+        let seq_u64 = seq.as_u64();
+        let cur = self.applied_seq.load(Ordering::Acquire);
+
+        // (1) Replay-Idempotenz (I-PORT-2)
+        if seq_u64 <= cur {
+            return Ok(());
+        }
+        // (2) Lückenprüfung
+        if cur > 0 && seq_u64 > cur.saturating_add(1) {
+            return Err(ApplyInvariantViolation {
+                seq,
+                op_index: 0,
+                reason: format!(
+                    "CommitSeq-Lücke im Applier: applied_seq={cur}, erhalten={seq_u64}"
+                )
+                .into(),
+            });
+        }
+
+        // (3) Operationen deterministisch und ohne I/O anwenden
+        for (op_index, op) in batch.ops.iter().enumerate() {
+            match op {
+                WalOp::PutRecord {
+                    tenant,
+                    col,
+                    gen,
+                    slot,
+                    record_bytes,
+                } => {
+                    let view = self.get_or_create_view(*tenant, *col, *gen);
+                    view.observe_slot(*slot);
+                    view.total_slots.fetch_add(1, Ordering::AcqRel);
+                    if let Ok(rec) = ChunkRecord::decode(record_bytes) {
+                        let tokens = tokenize_deterministic(&rec.text);
+                        let mut st = view.state.write();
+                        if rec.flags.tainted {
+                            st.tainted.insert(slot.as_u32());
+                        }
+                        st.text_tail.insert(*slot, tokens);
+                    }
+                    // Sichtbarkeit erst nach Aktualisierung der Sekundärdaten publizieren (Release)
+                    view.vis.record_insert(*slot, seq);
+                }
+                WalOp::PutVector {
+                    tenant,
+                    col,
+                    slot,
+                    dim,
+                    values,
+                } => {
+                    let Some(view) = self.view(*tenant, *col) else {
+                        return Err(ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason: format!(
+                                "PutVector für unbekannte Collection t:{}:c:{}",
+                                tenant.as_u64(),
+                                col.as_u32()
+                            )
+                            .into(),
+                        });
+                    };
+                    let mut st = view.state.write();
+                    st.has_vector.insert(slot.as_u32());
+                    st.vec_tail.insert(*slot, (*dim, values.clone()));
+                }
+                WalOp::Retire {
+                    tenant,
+                    col,
+                    gen,
+                    slot,
+                } => {
+                    let view = self.get_or_create_view(*tenant, *col, *gen);
+                    view.vis.record_retire(*slot, seq);
+                    view.retired_slots.fetch_add(1, Ordering::AcqRel);
+                }
+                WalOp::PutManifest {
+                    tenant,
+                    col,
+                    doc_key,
+                    manifest_bytes,
+                    ..
+                } => {
+                    let manifest = DocumentManifest::decode(manifest_bytes).map_err(|e| {
+                        ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason: format!("ungültiges DocumentManifest im WAL: {e}").into(),
+                        }
+                    })?;
+                    let view = self.get_or_create_view(*tenant, *col, manifest.gen);
+                    let mut st = view.state.write();
+                    // Alte ACL-Zuordnungen für die betroffenen Slots bereinigen und neu setzen
+                    for &slot in &manifest.chunk_slots {
+                        let raw = slot.as_u32();
+                        st.no_acl.remove(raw);
+                        for bm in st.acl_by_label.values_mut() {
+                            bm.remove(raw);
+                        }
+                        if manifest.acl_labels.is_empty() {
+                            st.no_acl.insert(raw);
+                        } else {
+                            for label in &manifest.acl_labels {
+                                st.acl_by_label
+                                    .entry(label.clone())
+                                    .or_default()
+                                    .insert(raw);
+                            }
+                        }
+                    }
+                    st.manifests.insert(doc_key.clone(), manifest);
+                }
+                WalOp::KvDelete { key } => {
+                    // Manifest-Schlüssel: t:{tenant}:c:{col}:dm:{doc_key}
+                    if let Some((tenant, col, doc_key)) = parse_manifest_key(key) {
+                        if let Some(view) = self.view(tenant, col) {
+                            view.state.write().manifests.remove(&doc_key);
+                        }
+                    }
+                }
+                WalOp::KvPut { .. } => {}
+            }
+        }
+
+        self.applied_seq.store(seq_u64, Ordering::Release);
+        Ok(())
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
+        let applied = self.applied_seq.load(Ordering::Acquire);
+        if applied < seq.as_u64() {
+            return Err(ContextraError::Internal(
+                format!(
+                    "freeze_at({}): Applier erst bei applied_seq={applied}",
+                    seq.as_u64()
+                )
+                .into(),
+            ));
+        }
+        let views: Vec<Arc<CollectionView>> = self.views.read().values().cloned().collect();
+        let collections = views.into_iter().map(|v| v.freeze(seq)).collect();
+        Ok(FrozenViews { seq, collections })
+    }
+}
+
+/// Parst `t:{tenant}:c:{col}:dm:{doc_key}` ohne Panic.
+fn parse_manifest_key(key: &[u8]) -> Option<(TenantId, CatalogColId, DocKey)> {
+    let rest = key.strip_prefix(b"t:")?;
+    let c_pos = rest.windows(3).position(|w| w == b":c:")?;
+    let tenant_str = std::str::from_utf8(rest.get(..c_pos)?).ok()?;
+    let tenant = TenantId::try_new(tenant_str.parse::<u64>().ok()?).ok()?;
+
+    let after_c = rest.get(c_pos.saturating_add(3)..)?;
+    let dm_pos = after_c.windows(4).position(|w| w == b":dm:")?;
+    let col_str = std::str::from_utf8(after_c.get(..dm_pos)?).ok()?;
+    let col = CatalogColId(col_str.parse::<u32>().ok()?);
+
+    let dk_bytes = after_c.get(dm_pos.saturating_add(4)..)?;
+    let doc_key = DocKey::try_new(dk_bytes.to_vec()).ok()?;
+    Some((tenant, col, doc_key))
+}

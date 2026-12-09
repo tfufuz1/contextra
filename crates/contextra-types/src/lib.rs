@@ -20,7 +20,7 @@
 //!
 //! **Wird eingebunden von (eingehend):**
 //! - `contextra`, `contextra-checkpoint`, `contextra-crypto`, `contextra-engine`,
-//!   `contextra-graph`, `contextra-mcp`, `contextra-ports`, `contextra-rank`,
+//!   `contextra-graph`, `contextra-mcp`, `contextra-ports`,
 //!   `contextra-simd`, `contextra-store`, `contextra-testkit`, `contextra-text`, `contextra-vector`.
 
 #![forbid(unsafe_code)]
@@ -42,6 +42,9 @@ pub mod model_fingerprint;
 /// Verengende Zahlkonvertierung mit `None` als fachlicher Bedeutung.
 pub mod narrow;
 pub use narrow::try_narrow;
+/// Auditierbare Herkunftsnachweise (`ProvenanceRecord`, `SignalContribution`).
+pub mod provenance;
+pub use provenance::{ProvenanceRecord, SignalContribution};
 // ANCHOR[contextra-types:MOD-RET]
 /// Retrieval-Strategien und Routing-Optionen für die hybride Suche.
 pub mod retrieval_strategy;

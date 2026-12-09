@@ -4,15 +4,14 @@
 //! - [`contextra_store::LsmStorage`] (WAL + CRC32 + MemTable + SSTable V4) als Single Source of Truth
 //! - [`contextra_text::Bm25Scorer`] (persistenter invertierter Index mit deutscher Morphologie)
 //! - [`contextra_vector::HnswIndex`] (HNSW Cosine-ANN-Index über [`contextra_ports::VectorIndex`])
-//! - [`contextra_rank::rrf_fuse`] (kommutative Reciprocal Rank Fusion mit deterministischem Tie-Break)
+//! - Reciprocal Rank Fusion mit deterministischem Tie-Break (`contextra_types::RRF_K`)
 
 use crate::thermal::ThermalGuard;
 use anyhow::{anyhow, bail, Context, Result};
 use contextra_ports::{Clock, EmbeddingProvider, StorageEngine, SystemClock, TextIndex, VectorIndex};
-use contextra_rank::{rrf_fuse, ScoredItem};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_text::Bm25Scorer;
-use contextra_types::{DocId, TxId};
+use contextra_types::{DocId, TxId, RRF_K};
 use contextra_vector::{DistanceMetric, HnswConfig, HnswIndex};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -482,7 +481,7 @@ impl ContextraDevEngine {
         Ok(out)
     }
 
-    /// Hybride Contextra-Suche: BM25 + HNSW + Reciprocal Rank Fusion (`contextra_rank::rrf_fuse`).
+    /// Hybride Contextra-Suche: BM25 + HNSW + Reciprocal Rank Fusion (`RRF_K`).
     pub async fn search_hybrid(
         &self,
         query: &str,
@@ -513,41 +512,46 @@ impl ContextraDevEngine {
             .map_err(|e| anyhow!("{e}"))?;
 
         let mut bm25_meta: BTreeMap<String, (usize, f32)> = BTreeMap::new();
-        let mut bm25_items = Vec::with_capacity(bm25_docs.len());
+        let mut bm25_ids = Vec::with_capacity(bm25_docs.len());
         for (idx, d) in bm25_docs.into_iter().enumerate() {
             let id_str = d.doc_id.inner().to_string();
             bm25_meta.insert(id_str.clone(), (idx + 1, d.score));
-            bm25_items.push(ScoredItem {
-                id: id_str,
-                score: d.score,
-                provenance: None,
-            });
+            bm25_ids.push(id_str);
         }
 
         let mut vec_meta: BTreeMap<String, (usize, f32)> = BTreeMap::new();
-        let mut vec_items = Vec::with_capacity(vec_docs.len());
+        let mut vec_ids = Vec::with_capacity(vec_docs.len());
         for (idx, d) in vec_docs.into_iter().enumerate() {
             let id_str = d.doc_id.inner().to_string();
             vec_meta.insert(id_str.clone(), (idx + 1, d.score));
-            vec_items.push(ScoredItem {
-                id: id_str,
-                score: d.score,
-                provenance: None,
-            });
+            vec_ids.push(id_str);
         }
 
-        let fused = rrf_fuse(&[bm25_items, vec_items], 60)
-            .map_err(|e| anyhow!("rrf_fuse fehlgeschlagen: {e}"))?;
+        let mut scores: BTreeMap<String, f64> = BTreeMap::new();
+        let rrf_k = f64::from(RRF_K);
+        for list in [&bm25_ids, &vec_ids] {
+            let mut seen = std::collections::BTreeSet::new();
+            for (rank0, id) in list.iter().enumerate() {
+                if seen.insert(id) {
+                    *scores.entry(id.clone()).or_insert(0.0) += 1.0 / (rrf_k + (rank0 as f64 + 1.0));
+                }
+            }
+        }
+        let mut fused: Vec<(String, f32)> = scores
+            .into_iter()
+            .map(|(id, s)| (id, s as f32))
+            .collect();
+        fused.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
         let mut out = Vec::with_capacity(k);
-        for item in fused.into_iter().take(k) {
-            if let Ok(doc_id) = item.id.parse::<u64>() {
+        for (id, score) in fused.into_iter().take(k) {
+            if let Ok(doc_id) = id.parse::<u64>() {
                 if let Some(chunk) = self.load_chunk(doc_id).await? {
-                    let bm = bm25_meta.get(&item.id).copied();
-                    let vc = vec_meta.get(&item.id).copied();
+                    let bm = bm25_meta.get(&id).copied();
+                    let vc = vec_meta.get(&id).copied();
                     out.push(HybridHit {
                         chunk,
-                        rrf_score: item.score,
+                        rrf_score: score,
                         bm25_rank: bm.map(|x| x.0),
                         bm25_score: bm.map(|x| x.1),
                         vector_rank: vc.map(|x| x.0),

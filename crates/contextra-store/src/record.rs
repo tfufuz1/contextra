@@ -20,6 +20,10 @@ pub const CHUNK_RECORD_VERSION: u8 = 1;
 /// Aktuelle Formatversion eines Dokument-Manifests (`dm:{doc_key}`).
 pub const DOC_MANIFEST_VERSION: u8 = 1;
 
+/// Formatversion eines vorbereiteten (slot-losen) Dokument-Manifests in `StagedOp::PutManifest` (`G-1`).
+/// Wird vom Store-Aktor vor dem Schreiben des WAL-Frames in Version 1 (`DocumentManifest`) aufgelöst.
+pub const STAGED_MANIFEST_VERSION: u8 = 0x81;
+
 /// Maximale Länge eines serialisierten Chunk-Datensatzes oder Manifests (16 MiB).
 const MAX_CODED_FIELD_LEN: usize = 16 * 1024 * 1024;
 
@@ -94,6 +98,27 @@ pub struct DocumentManifest {
     pub chunk_count: u32,
     pub chunk_slots: Vec<ChunkSlot>,
     pub gen: GenerationId,
+    pub source: ManifestSource,
+    pub acl_labels: BTreeSet<String>,
+    pub embedding_fingerprint: Vec<u8>,
+    pub ingested_at_ms: u64,
+    pub version: u64,
+}
+
+/// Referenz auf einen Chunk-Slot in einem vorbereiteten Manifest vor der Slot-Vergabe (`G-1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChunkSlotRef {
+    /// Bestehender, wiederverwendeter Slot aus der aktuellen Generation (`D-88`).
+    Existing(ChunkSlot),
+    /// Neuer Slot, der vom Store-Aktor für das `i`-te `StagedOp::PutChunk` im selben Batch vergeben wird.
+    New(u32),
+}
+
+/// Vorbereitetes Dokument-Manifest vor der Slot-Auflösung durch den Store-Aktor (`G-1`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedDocumentManifest {
+    pub content_hash: [u8; 32],
+    pub chunk_slots: Vec<ChunkSlotRef>,
     pub source: ManifestSource,
     pub acl_labels: BTreeSet<String>,
     pub embedding_fingerprint: Vec<u8>,
@@ -508,6 +533,162 @@ impl DocumentManifest {
         UpsertPlan::NoOp {
             existing_version: self.version,
         }
+    }
+}
+
+impl StagedDocumentManifest {
+    /// Kanonische binäre Kodierung eines vorbereiteten Manifests (`G-1`).
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let chunk_count = u32::try_from(self.chunk_slots.len())
+            .map_err(|_| ContextraError::InvalidInput("chunk_slots exceed u32".into()))?;
+        let mut out = Vec::with_capacity(128);
+        out.push(STAGED_MANIFEST_VERSION);
+        out.extend_from_slice(&self.content_hash);
+        out.extend_from_slice(&chunk_count.to_le_bytes());
+        for slot_ref in &self.chunk_slots {
+            match *slot_ref {
+                ChunkSlotRef::Existing(slot) => {
+                    out.push(0);
+                    out.extend_from_slice(&slot.as_u32().to_le_bytes());
+                }
+                ChunkSlotRef::New(idx) => {
+                    out.push(1);
+                    out.extend_from_slice(&idx.to_le_bytes());
+                }
+            }
+        }
+        write_str_u16(&mut out, &self.source.uri)?;
+        write_str_u16(&mut out, &self.source.mime)?;
+        out.extend_from_slice(&self.source.pages.to_le_bytes());
+        let acl_count = u32::try_from(self.acl_labels.len())
+            .map_err(|_| ContextraError::InvalidInput("acl_labels exceed u32".into()))?;
+        out.extend_from_slice(&acl_count.to_le_bytes());
+        for label in &self.acl_labels {
+            write_str_u16(&mut out, label)?;
+        }
+        let fp_len = u32::try_from(self.embedding_fingerprint.len())
+            .map_err(|_| ContextraError::InvalidInput("fingerprint exceeds u32".into()))?;
+        out.extend_from_slice(&fp_len.to_le_bytes());
+        out.extend_from_slice(&self.embedding_fingerprint);
+        out.extend_from_slice(&self.ingested_at_ms.to_le_bytes());
+        out.extend_from_slice(&self.version.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Dekodiert ein vorbereitetes Manifest fail-closed.
+    pub fn decode(data: &[u8]) -> Result<Self> {
+        let mut cursor = Cursor::new(data);
+        let ver = cursor.read_u8()?;
+        if ver != STAGED_MANIFEST_VERSION {
+            return Err(ContextraError::Serialization(
+                format!("unsupported StagedDocumentManifest version {ver}").into(),
+            ));
+        }
+        let content_hash = cursor.read_array::<32>()?;
+        let chunk_count = cursor.read_u32_le()?;
+        let count_usize = usize::try_from(chunk_count)
+            .map_err(|_| ContextraError::Serialization("chunk_count exceeds usize".into()))?;
+        if count_usize > MAX_CODED_FIELD_LEN {
+            return Err(ContextraError::Serialization(
+                "chunk_count exceeds sanity limit".into(),
+            ));
+        }
+        let mut chunk_slots = Vec::with_capacity(count_usize);
+        for _ in 0..count_usize {
+            let tag = cursor.read_u8()?;
+            let val = cursor.read_u32_le()?;
+            match tag {
+                0 => chunk_slots.push(ChunkSlotRef::Existing(ChunkSlot(val))),
+                1 => chunk_slots.push(ChunkSlotRef::New(val)),
+                _ => {
+                    return Err(ContextraError::Serialization(
+                        format!("unknown ChunkSlotRef tag {tag}").into(),
+                    ));
+                }
+            }
+        }
+        let uri = cursor.read_str_u16()?;
+        let mime = cursor.read_str_u16()?;
+        let pages = cursor.read_u32_le()?;
+        let acl_count = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("acl_count exceeds usize".into()))?;
+        let mut acl_labels = BTreeSet::new();
+        for _ in 0..acl_count {
+            acl_labels.insert(cursor.read_str_u16()?);
+        }
+        let fp_len = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("fp_len exceeds usize".into()))?;
+        let embedding_fingerprint = cursor.read_exact(fp_len)?.to_vec();
+        let ingested_at_ms = cursor.read_u64_le()?;
+        let version = cursor.read_u64_le()?;
+        if !cursor.is_eof() {
+            return Err(ContextraError::Serialization(
+                "trailing bytes after StagedDocumentManifest".into(),
+            ));
+        }
+        Ok(Self {
+            content_hash,
+            chunk_slots,
+            source: ManifestSource { uri, mime, pages },
+            acl_labels,
+            embedding_fingerprint,
+            ingested_at_ms,
+            version,
+        })
+    }
+
+    /// Löst alle `ChunkSlotRef::New(i)` gegen die im selben Batch vergebenen Slots auf (`G-1`).
+    pub fn resolve(
+        self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+        assigned_chunks: &[(TenantId, CatalogColId, ChunkSlot)],
+    ) -> Result<DocumentManifest> {
+        let mut resolved_slots = Vec::with_capacity(self.chunk_slots.len());
+        for slot_ref in self.chunk_slots {
+            match slot_ref {
+                ChunkSlotRef::Existing(slot) => resolved_slots.push(slot),
+                ChunkSlotRef::New(idx) => {
+                    let idx_usize = usize::try_from(idx).map_err(|_| {
+                        ContextraError::InvalidInput("ChunkSlotRef::New index exceeds usize".into())
+                    })?;
+                    let &(t, c, slot) = assigned_chunks.get(idx_usize).ok_or_else(|| {
+                        ContextraError::InvalidInput(
+                            format!(
+                                "ChunkSlotRef::New({idx}) out of bounds (batch has {} PutChunk ops)",
+                                assigned_chunks.len()
+                            )
+                            .into(),
+                        )
+                    })?;
+                    if t != tenant || c != col {
+                        return Err(ContextraError::InvalidInput(
+                            format!(
+                                "ChunkSlotRef::New({idx}) belongs to different collection (t:{}:c:{})",
+                                t.as_u64(),
+                                c.as_u32()
+                            )
+                            .into(),
+                        ));
+                    }
+                    resolved_slots.push(slot);
+                }
+            }
+        }
+        let chunk_count = u32::try_from(resolved_slots.len())
+            .map_err(|_| ContextraError::InvalidInput("resolved chunk_slots exceed u32".into()))?;
+        Ok(DocumentManifest {
+            content_hash: self.content_hash,
+            chunk_count,
+            chunk_slots: resolved_slots,
+            gen,
+            source: self.source,
+            acl_labels: self.acl_labels,
+            embedding_fingerprint: self.embedding_fingerprint,
+            ingested_at_ms: self.ingested_at_ms,
+            version: self.version,
+        })
     }
 }
 

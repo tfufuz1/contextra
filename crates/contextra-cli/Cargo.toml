@@ -20,10 +20,6 @@ doc = false
 
 [features]
 default = []
-# `contextra gui` mit Fenster (D-65). Standard aus: der CLI-Build bleibt ohne eframe.
-gui = ["dep:contextra-gui", "contextra-gui/window"]
-# Zusätzlich `contextra gui --demo` mit erfundenen Daten (Entwicklung).
-gui-demo = ["gui", "contextra-gui/mock"]
 
 [dependencies]
 contextra = { workspace = true }
@@ -33,7 +29,6 @@ contextra-ports = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-contextra-gui = { workspace = true, optional = true }
 
 [lints]
 workspace = true

@@ -7,25 +7,9 @@ use std::process::ExitCode;
 
 use contextra_cli::{parse, Command, GuiArgs, McpArgs};
 
-#[cfg(feature = "gui")]
-fn gui(args: GuiArgs) -> ExitCode {
-    let options = contextra_gui::GuiOptions {
-        data_dir: args.data_dir,
-        demo: args.demo,
-    };
-    match contextra_gui::run(options) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("contextra gui: {e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-#[cfg(not(feature = "gui"))]
 fn gui(args: GuiArgs) -> ExitCode {
     eprintln!(
-        "contextra gui ({}, demo={}): ohne Feature `gui` gebaut",
+        "contextra gui ({}, demo={}): GUI ist nach 1.0 zurückgestellt (D-144)",
         args.data_dir.display(),
         args.demo
     );

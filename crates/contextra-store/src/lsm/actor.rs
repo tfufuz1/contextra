@@ -628,6 +628,7 @@ impl WalWriterActorCtx {
                 )?;
             }
             CommitRequest::SubmitBatch { ops: staged } => {
+                let mut assigned_chunks: Vec<(TenantId, CatalogColId, ChunkSlot)> = Vec::new();
                 for op in staged {
                     match op {
                         StagedOp::PutChunk {
@@ -645,6 +646,7 @@ impl WalWriterActorCtx {
                             }
                             let slot = ChunkSlot(meta.next_slot);
                             let gen = meta.generation;
+                            assigned_chunks.push((tenant, col, slot));
                             push(
                                 &mut txn,
                                 WalOp::PutRecord {
@@ -691,6 +693,25 @@ impl WalWriterActorCtx {
                             doc_key,
                             manifest_bytes,
                         } => {
+                            let resolved_bytes = if manifest_bytes.first()
+                                == Some(&crate::record::STAGED_MANIFEST_VERSION)
+                            {
+                                let meta = txn
+                                    .state()
+                                    .col(tenant, col)
+                                    .ok_or_else(|| col_not_found(tenant, col))?;
+                                let staged_manifest =
+                                    crate::record::StagedDocumentManifest::decode(&manifest_bytes)?;
+                                let resolved = staged_manifest.resolve(
+                                    tenant,
+                                    col,
+                                    meta.generation,
+                                    &assigned_chunks,
+                                )?;
+                                Bytes::from(resolved.encode()?)
+                            } else {
+                                manifest_bytes
+                            };
                             push(
                                 &mut txn,
                                 WalOp::PutManifest {
@@ -698,7 +719,7 @@ impl WalWriterActorCtx {
                                     col,
                                     expected_version,
                                     doc_key,
-                                    manifest_bytes,
+                                    manifest_bytes: resolved_bytes,
                                 },
                             )?;
                         }
@@ -1822,6 +1843,151 @@ mod tests {
             CommitOutcome::Rejected(ContextraError::Overloaded { .. })
         ));
         assert!(!dir.path().join("wal_000001.wal").exists());
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn manifest_slots_match_receipt() {
+        use crate::record::{
+            ChunkSlotRef, DocumentManifest, ManifestSource, StagedDocumentManifest,
+        };
+        use contextra_types::DocKey;
+        use std::collections::BTreeSet;
+
+        let dir = tempfile::tempdir().unwrap();
+        let captured_manifests = Arc::new(parking_lot::Mutex::new(Vec::<Bytes>::new()));
+        struct CaptureApplier {
+            manifests: Arc<parking_lot::Mutex<Vec<Bytes>>>,
+        }
+        impl CommitApplier for CaptureApplier {
+            fn apply_batch(
+                &self,
+                batch: &contextra_ports::DurableBatch,
+            ) -> std::result::Result<(), contextra_ports::ApplyInvariantViolation> {
+                for op in &batch.ops {
+                    if let WalOp::PutManifest { manifest_bytes, .. } = op {
+                        self.manifests.lock().push(manifest_bytes.clone());
+                    }
+                }
+                Ok(())
+            }
+            fn freeze_at(&self, seq: CommitSeq) -> Result<contextra_ports::FrozenViews> {
+                Ok(contextra_ports::FrozenViews {
+                    seq,
+                    collections: Vec::new(),
+                })
+            }
+        }
+
+        let (init, _lifetime) = test_init(
+            dir.path(),
+            Arc::new(CaptureApplier {
+                manifests: Arc::clone(&captured_manifests),
+            }),
+        );
+        let handle = Mfw5PipelineHandle::spawn(init).unwrap();
+
+        let tenant = TenantId::SYSTEM;
+        let create = handle
+            .submit(CommitRequest::CreateCollection {
+                tenant,
+                name: contextra_types::CollectionName::try_new("docs").unwrap(),
+            })
+            .await;
+        assert!(matches!(create, CommitOutcome::Committed(_)));
+        let col = CatalogColId(1);
+        let bind = handle
+            .submit(CommitRequest::BindFingerprint {
+                tenant,
+                col,
+                dim: 4,
+                fingerprint_bytes: Bytes::from_static(b"fp-v1"),
+            })
+            .await;
+        assert!(matches!(bind, CommitOutcome::Committed(_)));
+
+        let staged = StagedDocumentManifest {
+            content_hash: [0xAB; 32],
+            chunk_slots: vec![ChunkSlotRef::New(0), ChunkSlotRef::New(1)],
+            source: ManifestSource {
+                uri: "file:///doc.md".into(),
+                mime: "text/markdown".into(),
+                pages: 1,
+            },
+            acl_labels: BTreeSet::from(["team:a".to_string()]),
+            embedding_fingerprint: vec![1, 2, 3],
+            ingested_at_ms: 42,
+            version: 1,
+        };
+        let doc_key = DocKey::try_new(b"doc-1".to_vec()).unwrap();
+        let outcome = handle
+            .submit(CommitRequest::SubmitBatch {
+                ops: vec![
+                    StagedOp::PutChunk {
+                        tenant,
+                        col,
+                        record_bytes: Bytes::from_static(b"chunk0"),
+                        vector: Some((4, vec![1.0, 0.0, 0.0, 0.0])),
+                    },
+                    StagedOp::PutChunk {
+                        tenant,
+                        col,
+                        record_bytes: Bytes::from_static(b"chunk1"),
+                        vector: None,
+                    },
+                    StagedOp::PutManifest {
+                        tenant,
+                        col,
+                        expected_version: None,
+                        doc_key: doc_key.clone(),
+                        manifest_bytes: Bytes::from(staged.encode().unwrap()),
+                    },
+                ],
+            })
+            .await;
+        let receipt = match outcome {
+            CommitOutcome::Committed(r) => r,
+            other => panic!("expected Committed, got {other:?}"),
+        };
+        assert_eq!(receipt.slots.len(), 2);
+
+        let captured = captured_manifests.lock();
+        assert_eq!(captured.len(), 1);
+        let decoded = DocumentManifest::decode(&captured[0]).unwrap();
+        assert_eq!(decoded.chunk_slots, receipt.slots);
+        assert_eq!(decoded.chunk_count, 2);
+        drop(captured);
+
+        // Negativfall: ChunkSlotRef::New(99) außerhalb des Batches => Rejected(InvalidInput)
+        let bad = StagedDocumentManifest {
+            content_hash: [0xCD; 32],
+            chunk_slots: vec![ChunkSlotRef::New(99)],
+            source: ManifestSource {
+                uri: "file:///bad.md".into(),
+                mime: "text/markdown".into(),
+                pages: 1,
+            },
+            acl_labels: BTreeSet::new(),
+            embedding_fingerprint: Vec::new(),
+            ingested_at_ms: 43,
+            version: 1,
+        };
+        let bad_outcome = handle
+            .submit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::PutManifest {
+                    tenant,
+                    col,
+                    expected_version: None,
+                    doc_key: DocKey::try_new(b"doc-bad".to_vec()).unwrap(),
+                    manifest_bytes: Bytes::from(bad.encode().unwrap()),
+                }],
+            })
+            .await;
+        assert!(matches!(
+            bad_outcome,
+            CommitOutcome::Rejected(ContextraError::InvalidInput(_))
+        ));
+
         handle.shutdown().await.unwrap();
     }
 }

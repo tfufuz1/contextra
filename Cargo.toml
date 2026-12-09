@@ -16,12 +16,13 @@ members = [
     "crates/contextra-types",
     "crates/contextra-ports",
     "crates/contextra-engine",
-    "crates/contextra-rank",
-    "crates/contextra-gui",
     "crates/contextra-cli",
     "crates/contextra-infer-http",
     "tests/arch",
     "tests/e2e",
+]
+exclude = [
+    "crates/contextra-gui",
 ]
 default-members = [
     "crates/contextra-sys",
@@ -31,7 +32,6 @@ default-members = [
     "crates/contextra-crypto",
     "crates/contextra-vector",
     "crates/contextra-text",
-    "crates/contextra-rank",
     "crates/contextra-store",
     "crates/contextra-checkpoint",
     "crates/contextra-engine",
@@ -39,7 +39,6 @@ default-members = [
     "crates/contextra",
     "crates/contextra-testkit",
     "crates/contextra-graph",
-    "crates/contextra-gui",
     "crates/contextra-cli",
     "tests/arch",
 ]
@@ -89,11 +88,7 @@ tempfile = "3"
 criterion = { version = "0.5", features = ["async_tokio"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-# Lokale GUI (D-65); nur hinter Feature `window` von contextra-gui verwendet.
-eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
-
 # Workspace crates
-contextra-gui = { path = "crates/contextra-gui" }
 contextra-sys = { path = "crates/contextra-sys" }
 contextra-simd = { path = "crates/contextra-simd" }
 contextra-store = { path = "crates/contextra-store" }
@@ -109,7 +104,6 @@ contextra = { path = "crates/contextra" }
 contextra-types = { path = "crates/contextra-types" }
 contextra-ports = { path = "crates/contextra-ports" }
 contextra-engine = { path = "crates/contextra-engine" }
-contextra-rank = { path = "crates/contextra-rank" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -115,12 +115,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Loom (contextra-sync, contextra-store txn)
+      - name: Loom (contextra-store sync & txn)
         env:
           RUSTFLAGS: --cfg contextra_loom
           LOOM_MAX_PREEMPTIONS: "3"
         run: |
-          cargo test -p contextra-sync --locked --release --test loom_facade
+          cargo test -p contextra-store --locked --release --test loom_sync_facade
           cargo test -p contextra-store --locked --release --test loom_txn
       - name: Loom (contextra-store)
         env:
