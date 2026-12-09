@@ -148,9 +148,10 @@ mod loom_tests {
     #[test]
     fn test_loom_tx_buffer_stage_drain_vs_reap_no_budget_drift() {
         model(|| {
-            let buffer = Arc::new(TxBuffer::<String>::new_with_config(
+            let buffer = Arc::new(TxBuffer::<String>::new_with_config_ext(
                 2,
                 std::time::Duration::from_nanos(1),
+                TxBufferConfig::default(),
             ));
             let tx = TxId::new(1);
             let worker = Arc::clone(&buffer);
@@ -208,9 +209,10 @@ mod loom_tests {
     #[test]
     fn test_loom_stage_kv_vs_reap_kv_leaves_no_tracking() {
         model(|| {
-            let buffer = Arc::new(TxBuffer::<(Vec<u8>, Vec<u8>)>::new_with_config(
+            let buffer = Arc::new(TxBuffer::<(Vec<u8>, Vec<u8>)>::new_with_config_ext(
                 1,
                 std::time::Duration::ZERO,
+                TxBufferConfig::default(),
             ));
             let tx = TxId::new(1);
             buffer.begin_at(tx, 0);
