@@ -107,4 +107,5 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-130 |
+| 09.12.2026 | `plan/vector-s4` | Partner-Update: `contextra-vector` Schritt 4 (`insert_nan_rejected`) erledigt | D-130 |
 | 09.12.2026 | `3a055b970` | Schritt 2 (`F1.5`): Features `serde`, `tracing` entfernt; Schritt 1 blockiert, bis `vector` Schritt 4 (`insert_nan_rejected`) gelandet ist | D-130 |

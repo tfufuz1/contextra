@@ -150,3 +150,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-132 |
+| 09.12.2026 | `plan/vector-s4` | Schritt 4 (`F1.3`): NaN/Inf-Prüfung in `ScalarQuantizer::quantize` ergänzt, `insert_nan_rejected` grün | D-130, D-132 |
