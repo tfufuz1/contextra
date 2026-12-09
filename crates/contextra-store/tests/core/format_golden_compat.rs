@@ -9,11 +9,15 @@
 //! Testwerte, kein Schlüsselmaterial. `sst_mfst_legacy.sst` ist nach dem Layout des
 //! Lesers von Hand gebaut: Es gibt keinen Schreiber für `MFST` mehr.
 
+use bytes::Bytes;
+use contextra_ports::{CatalogColId, DurableBatch, WalOp};
 use contextra_store::manifest::{Manifest, ManifestEntry};
 use contextra_store::sstable::{BlockCache, SstableReader};
 use contextra_store::wal::mfw5::{replay_segment_streaming, WalTailPolicy};
 use contextra_store::wal::KeyManager;
-use contextra_types::{CommitSeq, ContextraError, DurabilityMode, Result};
+use contextra_types::{
+    ChunkSlot, CommitSeq, ContextraError, DurabilityMode, GenerationId, Result, TenantId,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -96,6 +100,108 @@ fn format_golden_legacy_wal_fixtures_fail_stop_with_unsupported_version() {
         assert!(
             matches!(res, Err(ContextraError::UnsupportedStoreVersion { .. })),
             "D-92: legacy fixture {name} must fail-stop with UnsupportedStoreVersion, got {res:?}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------- WAL (`D-111`: store_format 6 MFW5 Golden-Fixtures)
+
+fn mfw5_golden_batches() -> Vec<DurableBatch> {
+    vec![
+        DurableBatch {
+            commit_seq: CommitSeq::from_wire(1),
+            commit_unix_ms: 1_700_000_000_001,
+            ops: vec![WalOp::PutRecord {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                gen: GenerationId::INITIAL,
+                slot: ChunkSlot(0),
+                record_bytes: Bytes::from_static(b"golden-mfw5-record-0"),
+            }],
+            applied_bytes: 69,
+        },
+        DurableBatch {
+            commit_seq: CommitSeq::from_wire(2),
+            commit_unix_ms: 1_700_000_000_002,
+            ops: vec![WalOp::PutRecord {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                gen: GenerationId::INITIAL,
+                slot: ChunkSlot(1),
+                record_bytes: Bytes::from_static(b"golden-mfw5-record-1"),
+            }],
+            applied_bytes: 69,
+        },
+    ]
+}
+
+#[test]
+fn format_golden_mfw5_plain_and_aead_replay() {
+    let expected = mfw5_golden_batches();
+    for (name, encrypted) in [("wal_mfw5_plain.wal", false), ("wal_mfw5_aead.wal", true)] {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join(name);
+        std::fs::write(&path, read_golden(name)).expect("write wal");
+        let quarantine = dir.path().join("wal.quarantine");
+        let km = if encrypted {
+            Some(Arc::new(
+                KeyManager::try_new(PASSPHRASE, &SALT).expect("key manager"),
+            ))
+        } else {
+            None
+        };
+        let mut decoded = Vec::new();
+        let (_hdr, report) = replay_segment_streaming(
+            &contextra_store::StoreEnv::system().io,
+            &path,
+            &quarantine,
+            km.as_ref(),
+            WalTailPolicy::Fail,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |batch| {
+                decoded.push(batch);
+                Ok(())
+            },
+        )
+        .expect(name);
+        assert_eq!(report.frames_replayed, 2, "{name}");
+        assert_eq!(decoded, expected, "{name}");
+    }
+}
+
+#[test]
+fn format_golden_mfw5_mid_log_corruption_fails_closed() {
+    for (name, encrypted) in [("wal_mfw5_plain.wal", false), ("wal_mfw5_aead.wal", true)] {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join(name);
+        let mut bytes = read_golden(name);
+        // Bitflip im ersten Frame (mitten im Log) muss fail-stop `WalCorruption` liefern (R-10).
+        *bytes.get_mut(32).expect("offset") ^= 0xFF;
+        std::fs::write(&path, &bytes).expect("write corrupt wal");
+        let quarantine = dir.path().join("wal.quarantine");
+        let km = if encrypted {
+            Some(Arc::new(
+                KeyManager::try_new(PASSPHRASE, &SALT).expect("key manager"),
+            ))
+        } else {
+            None
+        };
+        let res = replay_segment_streaming(
+            &contextra_store::StoreEnv::system().io,
+            &path,
+            &quarantine,
+            km.as_ref(),
+            WalTailPolicy::Quarantine,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |_| Ok(()),
+        );
+        assert!(
+            matches!(res, Err(ContextraError::WalCorruption { .. })),
+            "R-10: mid-log corruption in {name} must fail-stop with WalCorruption, got {res:?}"
         );
     }
 }
