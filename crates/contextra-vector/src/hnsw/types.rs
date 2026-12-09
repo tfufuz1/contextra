@@ -136,10 +136,7 @@ impl Drop for MutationGuard<'_> {
 #[repr(align(64))]
 pub struct HnswHotCore {
     pub nodes: RwLock<Vec<HnswNode>>,
-    #[cfg(not(feature = "docid-128"))]
     pub doc_to_node: RwLock<BTreeMap<u64, usize>>,
-    #[cfg(feature = "docid-128")]
-    pub doc_to_node: RwLock<BTreeMap<u128, usize>>,
     pub entry_point: AtomicU32,
     pub ram_entry_point: AtomicU32,
     pub max_layer: AtomicU64,
@@ -1107,6 +1104,7 @@ impl HnswIndex {
 
     /// Rewrites the on-disk HNSW file without erased/deleted nodes, or unlinks it when no live
     /// nodes remain. Returns net disk bytes freed.
+    #[allow(dead_code)]
     pub(crate) fn compact_or_unlink_disk_sync(&self, path: &std::path::Path) -> Result<u64> {
         if !path.exists() {
             return Ok(0);

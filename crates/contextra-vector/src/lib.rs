@@ -41,21 +41,9 @@ pub mod acorn;
 pub mod compute_pool;
 pub mod fixed_hasher;
 
-/// Workspace-Anbindung (Feature `ports-compat`): Ports, Workspace-Typen, Erasure-Adapter.
-#[cfg(feature = "ports-compat")]
-pub mod compat;
-
-#[cfg(feature = "ports-compat")]
-pub use compat::candidate_stream;
-#[cfg(feature = "ports-compat")]
-pub use compat::candidate_stream::{VectorCandidateStream, DEFAULT_VECTOR_STREAM_BATCH_SIZE};
-#[cfg(feature = "ports-compat")]
-pub use compat::erasure::HnswErasure;
 pub use compute_pool::ComputePool;
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
 pub use flat::{FlatIndex, MmapF32, Sq8Codes};
-#[cfg(feature = "ports-compat")]
-pub use hnsw::{hnsw_scanner, HnswScanner};
 #[allow(deprecated)]
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{SearchRequest, VectorIndex, DEFAULT_FLAT_THRESHOLD};

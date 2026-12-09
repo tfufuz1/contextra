@@ -21,9 +21,6 @@ pub mod clock;
 pub mod deletion;
 pub mod sq8_bias;
 
-#[cfg(feature = "ports-compat")]
-pub use crate::compat::scanner::{hnsw_scanner, HnswScanner};
-
 mod acorn_filtered;
 pub(crate) mod batch;
 pub(crate) mod config;
