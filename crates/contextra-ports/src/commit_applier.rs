@@ -275,13 +275,85 @@ pub struct FrozenViews {
 
 /// Synchroner Kernel-Port zur Ring-sauberen Entkopplung Store ↔ Engine (`SPEC §6.5`, `D-86`, `D-90`).
 ///
-/// Aufrufe laufen ausschließlich im einzelnen Applier-Task bzw. Replay ohne I/O.
+/// # Vertrag
+///
+/// 1. **Reihenfolge.** Der Store ruft `apply_batch` nur aus dem einen Applier-Task auf, und zwar
+///    in aufsteigender `commit_seq` ohne Lücken (`I-WAL-1`). Eine Implementierung darf sich auf
+///    diese Reihenfolge verlassen und muss sie nicht selbst herstellen.
+/// 2. **Total auf validierten Frames.** Der Aktor hat den Batch vor dem Anhängen geprüft
+///    (`D-90`). `apply_batch` gibt deshalb nur bei einem Invariantenbruch `Err` zurück, nie bei
+///    einer fachlich ungültigen Eingabe. Ein `Err` vergiftet den Store live bzw. bricht den
+///    Replay mit `WalApplyFailed` ab; es gibt keinen Wiederholungsversuch.
+/// 3. **Idempotenz beim Replay.** Dasselbe Frame (gleiche `commit_seq`) darf erneut kommen, etwa
+///    nach einem Neustart. Die zweite Anwendung ändert den Zustand nicht und liefert `Ok`
+///    (`I-PORT-2`).
+/// 4. **Ohne I/O.** Beide Methoden sind synchron und führen keine Platten- oder Netzoperation aus.
+///
+/// `freeze_at(seq)` liefert die Sichten nach Anwendung aller Batches bis einschließlich `seq`.
+/// Der V4-Flush ruft es über die `FlushBarrier` auf (`WAL-Rotate(S) → FreezeAt(S)`), damit
+/// Segmente einen festen Stand schreiben. Ist `seq` noch nicht angewendet, gibt es `Err`.
+/// Die gelieferten Werte sind eine Kopie; spätere `apply_batch`-Aufrufe ändern sie nicht.
+///
+/// # Beispiel
+///
+/// Referenzimplementierung, die nur die angewendeten Sequenzen merkt. Sie zeigt die Idempotenz
+/// und die Bedingung von `freeze_at`:
+///
+/// ```
+/// use std::collections::BTreeSet;
+/// use std::sync::{Mutex, PoisonError};
+///
+/// use contextra_ports::{ApplyInvariantViolation, CommitApplier, DurableBatch, FrozenViews};
+/// use contextra_types::{CommitSeq, ContextraError};
+///
+/// #[derive(Default)]
+/// struct Merker(Mutex<BTreeSet<u64>>);
+///
+/// impl CommitApplier for Merker {
+///     fn apply_batch(&self, batch: &DurableBatch) -> Result<(), ApplyInvariantViolation> {
+///         // `insert` ist idempotent: dasselbe Frame zweimal ist kein Fehler.
+///         self.0
+///             .lock()
+///             .unwrap_or_else(PoisonError::into_inner)
+///             .insert(batch.commit_seq.as_u64());
+///         Ok(())
+///     }
+///
+///     fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
+///         let angewendet = self
+///             .0
+///             .lock()
+///             .unwrap_or_else(PoisonError::into_inner)
+///             .contains(&seq.as_u64());
+///         if !angewendet {
+///             return Err(ContextraError::Internal("seq noch nicht angewendet".into()));
+///         }
+///         Ok(FrozenViews { seq, collections: Vec::new() })
+///     }
+/// }
+///
+/// let merker = Merker::default();
+/// let frame = DurableBatch {
+///     commit_seq: CommitSeq::from_wire(1),
+///     commit_unix_ms: 0,
+///     ops: Vec::new(),
+///     applied_bytes: 0,
+/// };
+/// assert!(merker.apply_batch(&frame).is_ok());
+/// // Replay desselben Frames: weiterhin Ok, Zustand unverändert.
+/// assert!(merker.apply_batch(&frame).is_ok());
+/// assert!(merker.freeze_at(CommitSeq::from_wire(1)).is_ok());
+/// // Sequenz 2 wurde nie angewendet, also Err.
+/// assert!(merker.freeze_at(CommitSeq::from_wire(2)).is_err());
+/// ```
 pub trait CommitApplier: Send + Sync {
     /// Wendet einen vorvalidierten Batch deterministisch und synchron auf RAM-Sichten an (`D-90`).
+    /// Vertrag: siehe Trait-Dokumentation (Reihenfolge, Totalität, Idempotenz).
     fn apply_batch(&self, batch: &DurableBatch)
         -> std::result::Result<(), ApplyInvariantViolation>;
 
-    /// Friert Sichten für einen verschmolzenen Flush bei `seq` ein (`V4`).
+    /// Friert Sichten für einen verschmolzenen Flush bei `seq` ein (`V4`, `D-80`).
+    /// `Err`, solange `seq` noch nicht angewendet ist.
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews>;
 }
 
