@@ -34,7 +34,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| Argon2id-KEK | ✔ | ✔ | ◐ | ✗ | `crypto.rs`; Ableitungszeit ungemessen |
+| Argon2id-KEK | ✔ | ✔ | ✔ | ◐ | `crypto.rs`; Bench `argon2id_derive`: 0,72–0,84 s auf Entwicklungsrechner (nicht R1) |
 | `MFW5`-AEAD | ✔ | ✔ | ✔ | – | Fixtures in `store` |
 | `ledger_mac` | ✔ | ✔ | ◐ | – | Nutzer `store/src/erasure` |
 | ohne `WalHmac` | ✔ | ✔ | ✔ | – | `wal_crypto.rs` gelöscht (Schritt 1); Arch-Test `wp1_abgeschlossene_entfernungen_bleiben_absent` |
@@ -117,7 +117,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
 | R-2 Typliste | `tests/arch` (`r2_schluesseltypen_…`) | 0 Verstöße | ✔ (`KeyManager`, `SecretString`) |
-| Argon2id | Bench R1 | ≤ 1 s | ungemessen |
+| Argon2id | Bench R1 (`cargo bench -p contextra-crypto -- argon2id_derive`) | ≤ 1 s | Entwicklungsrechner 0,78 s; R1 offen |
 
 ## 13. Risiken und Rückfall
 
@@ -144,3 +144,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `3a055b970` | Schritt 2: `SecretString`, `KeysHeader`, `KeyManager::open`; R-2-Typliste in `tests/arch` mit Selbsttest | D-131, AU-S02b |
 | 09.12.2026 | `3a055b970` | Schritt 3 teilweise: `InstallKey` (`load_or_create(&dyn Vfs, dir)`, `marker -> Result`), Typliste erweitert; Rechte 0600 offen | D-123 |
 | 09.12.2026 | `3a055b970` | Schritt 4: `keys.hdr` (`CKH1`) mit `create`/`unlock`/`change_passphrase`, `crc32fast` als Abhängigkeit; Crash-Test über alle Crashpunkte und Politiken; `create` legt das Verzeichnis nicht mehr an (dauerhaft vorab, Aufrufer) | D-63, W-92 |
+| 09.12.2026 | `3a055b970` | Schritt 5: Bench `argon2id_derive` (Standard 64 MiB, t=3, p=1): 0,78 s Median auf Entwicklungsrechner; R1-Messung offen, Parameter unverändert | D-63 |

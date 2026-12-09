@@ -8,7 +8,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use contextra_crypto::CryptoKey;
+use contextra_crypto::{CryptoKey, KdfParams, KeysHeader, SecretString};
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 
 fn bench_aes_256_gcm_siv_encrypt(c: &mut Criterion) {
@@ -62,8 +62,29 @@ fn bench_hmac_integrity(c: &mut Criterion) {
     });
 }
 
+/// Ableitungszeit der Passphrase mit den Standardkosten (`D-63`): Gate ≤ 1 s auf R1.
+fn argon2id_derive(c: &mut Criterion) {
+    let hdr = KeysHeader {
+        salt: vec![0x5a; 16],
+        params: KdfParams::DEFAULT,
+    };
+    let mut group = c.benchmark_group("argon2id_derive");
+    group.sample_size(10);
+    group.bench_function("default_64mib_t3_p1", |b| {
+        b.iter(|| {
+            CryptoKey::open(
+                SecretString::new(black_box("bench-passphrase".to_owned())),
+                black_box(&hdr),
+            )
+            .unwrap()
+        });
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    argon2id_derive,
     bench_aes_256_gcm_siv_encrypt,
     bench_aes_256_gcm_siv_decrypt,
     bench_hkdf_derivation,
