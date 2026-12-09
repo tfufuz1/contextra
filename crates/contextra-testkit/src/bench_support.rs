@@ -9,7 +9,19 @@ const MIN_FSYNC_MEDIAN_MICROS: f64 = 20.0;
 /// Reject durability measurements on fast-memory filesystems or ineffective fsync media.
 #[allow(clippy::disallowed_methods)]
 pub fn require_real_fsync() -> io::Result<()> {
-    let path = probe_directory()?;
+    require_real_fsync_in(&probe_directory()?)
+}
+
+/// Verzeichnis, in dem Durability-Benchmarks messen dürfen (`BENCH_DATA_DIR` oder `target/`).
+/// Der Bench muss hier arbeiten, nicht im Temp-Verzeichnis, sonst prüft das Gate das falsche Medium (`PA-37`).
+pub fn bench_data_dir() -> io::Result<PathBuf> {
+    probe_directory()
+}
+
+/// Wie [`require_real_fsync`] für ein gegebenes Verzeichnis. Fehlermeldungen beginnen mit `INVALID`.
+#[allow(clippy::disallowed_methods)]
+pub fn require_real_fsync_in(path: &Path) -> io::Result<()> {
+    let path = path.to_path_buf();
     let filesystem = filesystem_type(&path).ok_or_else(|| {
         io::Error::other(format!(
             "cannot identify filesystem for durability benchmark directory {}",
@@ -19,7 +31,7 @@ pub fn require_real_fsync() -> io::Result<()> {
     let allow_fast_fs = std::env::var("CONTEXTRA_BENCH_ALLOW_FAST_FS").as_deref() == Ok("1");
     if matches!(filesystem.as_str(), "tmpfs" | "ramfs") && !allow_fast_fs {
         return Err(io::Error::other(format!(
-            "durability benchmark requires a block filesystem; found {filesystem:?}"
+            "INVALID: durability benchmark requires a block filesystem; found {filesystem:?}"
         )));
     }
     if matches!(filesystem.as_str(), "tmpfs" | "ramfs") {
@@ -39,7 +51,7 @@ pub fn require_real_fsync() -> io::Result<()> {
     if median_us < MIN_FSYNC_MEDIAN_MICROS && !allow_fast_fs {
         return Err(io::Error::other(
             format!(
-                "durability benchmark rejected: fsync median {median_us:.1} us is below {MIN_FSYNC_MEDIAN_MICROS:.0} us"
+                "INVALID: durability benchmark rejected: fsync median {median_us:.1} us is below {MIN_FSYNC_MEDIAN_MICROS:.0} us"
             ),
         ));
     }
@@ -111,6 +123,25 @@ fn measure_fsync(path: &Path) -> io::Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `PA-37`: Auf tmpfs liefert das Gate `INVALID` statt zu messen.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn tmpfs_ist_invalid() {
+        let shm = Path::new("/dev/shm");
+        if filesystem_type(shm).as_deref() != Some("tmpfs") {
+            return; // kein tmpfs oder kein findmnt
+        }
+        let dir = shm.join(format!("contextra_bench_gate_{}", std::process::id()));
+        let res = fs::create_dir_all(&dir).and_then(|()| require_real_fsync_in(&dir));
+        let removed = fs::remove_dir_all(&dir);
+        assert!(removed.is_ok(), "Aufräumen: {removed:?}");
+        let msg = res.err().map(|e| e.to_string());
+        assert!(
+            msg.as_deref().is_some_and(|m| m.starts_with("INVALID")),
+            "tmpfs muss mit INVALID abgelehnt werden: {msg:?}"
+        );
+    }
 
     #[test]
     fn duration_micros_returns_microseconds() {
