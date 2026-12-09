@@ -20,6 +20,15 @@ use contextra_types::{
 };
 use std::collections::BTreeSet;
 
+/// Vektoreintrag eines Segments: `(slot, dim, values)`.
+pub type VectorEntry = (ChunkSlot, u32, Vec<f32>);
+/// Dokumentlänge oder Posting: `(slot, wert)`.
+pub type SlotCount = (ChunkSlot, u32);
+/// Postingliste eines Terms.
+pub type TermPostings = (String, Vec<SlotCount>);
+/// Sichtbarkeitseintrag: `(slot, ins_seq, ret_seq)`.
+pub type VisEntry = (ChunkSlot, CommitSeq, Option<CommitSeq>);
+
 /// Magic-Bytes am Dateianfang.
 pub const CSG2_MAGIC: &[u8; 4] = b"CSG2";
 /// Magic-Bytes am Dateiende.
@@ -105,15 +114,15 @@ impl Csg2Header {
 
     /// Dekodiert und prüft einen 64-Byte-Header.
     pub fn decode(data: &[u8], file: &str) -> Result<Self> {
-        let hdr = data.get(0..CSG2_HEADER_LEN).ok_or_else(|| {
-            corrupt(file, 0, "CSG2 header truncated (< 64 bytes)")
-        })?;
+        let hdr = data
+            .get(0..CSG2_HEADER_LEN)
+            .ok_or_else(|| corrupt(file, 0, "CSG2 header truncated (< 64 bytes)"))?;
         if hdr.get(0..4) != Some(CSG2_MAGIC.as_slice()) {
             return Err(corrupt(file, 0, "invalid CSG2 magic"));
         }
         let kind_byte = hdr.get(4).copied().unwrap_or(0);
-        let kind = Csg2Kind::from_u8(kind_byte)
-            .ok_or_else(|| corrupt(file, 0, "unknown CSG2 kind"))?;
+        let kind =
+            Csg2Kind::from_u8(kind_byte).ok_or_else(|| corrupt(file, 0, "unknown CSG2 kind"))?;
         let version = hdr.get(5).copied().unwrap_or(0);
         if version != CSG2_VERSION {
             return Err(ContextraError::UnsupportedStoreVersion {
@@ -122,7 +131,9 @@ impl Csg2Header {
         }
         let flags = hdr.get(6).copied().unwrap_or(0);
         let stored_crc = read_u32(hdr, 52, file, 0)?;
-        let body_for_crc = hdr.get(0..52).ok_or_else(|| corrupt(file, 0, "header slice"))?;
+        let body_for_crc = hdr
+            .get(0..52)
+            .ok_or_else(|| corrupt(file, 0, "header slice"))?;
         let computed_crc = crc32fast::hash(body_for_crc);
         if stored_crc != computed_crc {
             return Err(corrupt(file, 0, "CSG2 header CRC mismatch"));
@@ -131,7 +142,10 @@ impl Csg2Header {
             kind,
             version,
             flags,
-            tenant: TenantId::from_u64(read_u64(hdr, 8, file, 0)?),
+            tenant: match read_u64(hdr, 8, file, 0)? {
+                0 => TenantId::SYSTEM,
+                raw => TenantId::try_new(raw)?,
+            },
             col: CatalogColId(read_u32(hdr, 16, file, 0)?),
             gen: GenerationId(read_u64(hdr, 20, file, 0)?),
             slot_lo: read_u32(hdr, 28, file, 0)?,
@@ -180,6 +194,18 @@ fn read_u64(data: &[u8], off: usize, file: &str, block: u32) -> Result<u64> {
     Ok(u64::from_le_bytes(arr))
 }
 
+/// Nonce (12 B) und Tag (16 B) vor jedem verschlüsselten Block.
+const CSG2_AEAD_OVERHEAD: usize = 12 + 16;
+
+/// AAD eines verschlüsselten Blocks: Header-Bytes und Blockindex (`R-8`, Bindung an Datei und Lage).
+fn block_aad(hdr_bytes: &[u8; CSG2_HEADER_LEN], block_idx: u32) -> [u8; CSG2_HEADER_LEN + 4] {
+    let mut aad = [0u8; CSG2_HEADER_LEN + 4];
+    let (h, i) = aad.split_at_mut(CSG2_HEADER_LEN);
+    h.copy_from_slice(hdr_bytes);
+    i.copy_from_slice(&block_idx.to_le_bytes());
+    aad
+}
+
 /// Kodiert Nutzdaten-Blöcke in einen vollständigen `CSG2`-Container inkl. optionaler AEAD-Verschlüsselung.
 ///
 /// Gibt `(container_bytes, blake3_prefix_8)` zurück.
@@ -215,7 +241,7 @@ pub fn encode_csg2_container(
     out.extend_from_slice(&hdr_bytes);
 
     let mut index: Vec<Csg2BlockEntry> = Vec::with_capacity(chunks.len());
-    for chunk in chunks {
+    for (block_idx, chunk) in (0u32..).zip(chunks) {
         // 64-Byte-Ausrichtung
         let rem = out.len() % 64;
         if rem != 0 {
@@ -224,9 +250,14 @@ pub fn encode_csg2_container(
         let offset = u64::try_from(out.len())
             .map_err(|_| ContextraError::Serialization("CSG2 offset overflow".into()))?;
         let stored_block: Vec<u8> = if let Some(km) = key_manager {
-            let (nonce, cipher) = km.encrypt_auto_nonce(chunk)?;
-            let mut b = Vec::with_capacity(12 + cipher.len());
+            // Nonce aus dem Zähler des `KeyManager` (eindeutig je Schlüsselinstanz); AAD bindet
+            // den Block an Header und Position, damit vertauschte Blöcke auffallen.
+            let (_, nonce) = km.encrypt_auto_nonce(&[])?;
+            let aad = block_aad(&hdr_bytes, block_idx);
+            let (cipher, tag) = km.encrypt_with_nonce_and_aad(&nonce, &aad, chunk)?;
+            let mut b = Vec::with_capacity(CSG2_AEAD_OVERHEAD + cipher.len());
             b.extend_from_slice(&nonce);
+            b.extend_from_slice(&tag);
             b.extend_from_slice(&cipher);
             b
         } else {
@@ -290,8 +321,8 @@ impl Csg2Reader {
             return Err(corrupt(&file, 0, "invalid CSG2 end magic"));
         }
         let footer_len = read_u32(data, end_magic_off - 4, &file, 0)?;
-        let footer_len_usize = usize::try_from(footer_len)
-            .map_err(|_| corrupt(&file, 0, "footer_len overflow"))?;
+        let footer_len_usize =
+            usize::try_from(footer_len).map_err(|_| corrupt(&file, 0, "footer_len overflow"))?;
         if footer_len_usize < 40 || footer_len_usize > data.len() - CSG2_HEADER_LEN {
             return Err(corrupt(&file, 0, "invalid CSG2 footer_len"));
         }
@@ -389,11 +420,18 @@ impl Csg2Reader {
                 .ok_or_else(|| corrupt(&self.file, idx, "encrypted block missing nonce"))?;
             let mut nonce = [0u8; 12];
             nonce.copy_from_slice(nonce_slice);
+            let mut tag = [0u8; 16];
+            tag.copy_from_slice(
+                slice
+                    .get(12..CSG2_AEAD_OVERHEAD)
+                    .ok_or_else(|| corrupt(&self.file, idx, "encrypted block missing tag"))?,
+            );
             let cipher = slice
-                .get(12..)
+                .get(CSG2_AEAD_OVERHEAD..)
                 .ok_or_else(|| corrupt(&self.file, idx, "encrypted block missing ciphertext"))?;
+            let aad = block_aad(&self.header.encode(), idx);
             let plain = km
-                .decrypt_auto_nonce(cipher, &nonce)
+                .decrypt_with_nonce_and_aad(&nonce, &aad, cipher, &tag)
                 .map_err(|_| corrupt(&self.file, idx, "AEAD decryption failed"))?;
             Ok(Bytes::from(plain))
         } else {
@@ -421,7 +459,11 @@ pub fn encode_csg2_vector(
     gated_slots: &BTreeSet<ChunkSlot>,
     key_manager: Option<&KeyManager>,
 ) -> Result<(Vec<u8>, Csg2Header, [u8; 8])> {
-    let slot_lo = vectors.iter().map(|(s, _, _)| s.as_u32()).min().unwrap_or(0);
+    let slot_lo = vectors
+        .iter()
+        .map(|(s, _, _)| s.as_u32())
+        .min()
+        .unwrap_or(0);
     let slot_hi = vectors
         .iter()
         .map(|(s, _, _)| s.as_u32().saturating_add(1))
@@ -473,7 +515,7 @@ pub fn decode_csg2_vector(
     bytes: Bytes,
     file: &str,
     key_manager: Option<&KeyManager>,
-) -> Result<(Csg2Header, Vec<(ChunkSlot, u32, Vec<f32>)>)> {
+) -> Result<(Csg2Header, Vec<VectorEntry>)> {
     let reader = Csg2Reader::open(bytes, file)?;
     let hdr = *reader.header();
     if hdr.kind != Csg2Kind::Vector {
@@ -488,7 +530,7 @@ pub fn decode_csg2_vector(
     pos += 4;
     let mut out = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
     for _ in 0..count {
-        let slot = ChunkSlot::new(read_u32(&payload, pos, file, 0)?);
+        let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
         pos += 4;
         let d = read_u32(&payload, pos, file, 0)?;
         pos += 4;
@@ -597,11 +639,7 @@ pub fn decode_csg2_text(
     bytes: Bytes,
     file: &str,
     key_manager: Option<&KeyManager>,
-) -> Result<(
-    Csg2Header,
-    Vec<(ChunkSlot, u32)>,
-    Vec<(String, Vec<(ChunkSlot, u32)>)>,
-)> {
+) -> Result<(Csg2Header, Vec<SlotCount>, Vec<TermPostings>)> {
     let reader = Csg2Reader::open(bytes, file)?;
     let hdr = *reader.header();
     if hdr.kind != Csg2Kind::Text {
@@ -616,7 +654,7 @@ pub fn decode_csg2_text(
     pos += 4;
     let mut doc_lengths = Vec::with_capacity(usize::try_from(dl_count).unwrap_or(0));
     for _ in 0..dl_count {
-        let slot = ChunkSlot::new(read_u32(&payload, pos, file, 0)?);
+        let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
         pos += 4;
         let len = read_u32(&payload, pos, file, 0)?;
         pos += 4;
@@ -640,7 +678,7 @@ pub fn decode_csg2_text(
         pos += 4;
         let mut list = Vec::with_capacity(usize::try_from(plist_len).unwrap_or(0));
         for _ in 0..plist_len {
-            let slot = ChunkSlot::new(read_u32(&payload, pos, file, 0)?);
+            let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
             pos += 4;
             let tf = read_u32(&payload, pos, file, 0)?;
             pos += 4;
@@ -659,7 +697,11 @@ pub fn encode_csg2_vis(
     entries: &[(ChunkSlot, CommitSeq, Option<CommitSeq>)],
     key_manager: Option<&KeyManager>,
 ) -> Result<(Vec<u8>, Csg2Header, [u8; 8])> {
-    let slot_lo = entries.iter().map(|(s, _, _)| s.as_u32()).min().unwrap_or(0);
+    let slot_lo = entries
+        .iter()
+        .map(|(s, _, _)| s.as_u32())
+        .min()
+        .unwrap_or(0);
     let slot_hi = entries
         .iter()
         .map(|(s, _, _)| s.as_u32().saturating_add(1))
@@ -701,7 +743,7 @@ pub fn decode_csg2_vis(
     bytes: Bytes,
     file: &str,
     key_manager: Option<&KeyManager>,
-) -> Result<(Csg2Header, Vec<(ChunkSlot, CommitSeq, Option<CommitSeq>)>)> {
+) -> Result<(Csg2Header, Vec<VisEntry>)> {
     let reader = Csg2Reader::open(bytes, file)?;
     let hdr = *reader.header();
     if hdr.kind != Csg2Kind::Vis {
@@ -716,7 +758,7 @@ pub fn decode_csg2_vis(
     pos += 4;
     let mut out = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
     for _ in 0..count {
-        let slot = ChunkSlot::new(read_u32(&payload, pos, file, 0)?);
+        let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
         pos += 4;
         let ins = CommitSeq::from_wire(read_u64(&payload, pos, file, 0)?);
         pos += 8;
@@ -736,8 +778,8 @@ mod tests {
     #[test]
     fn csg2_vector_roundtrip_and_bitflip_detection() {
         let vecs = vec![
-            (ChunkSlot::new(0), 4, vec![0.1, 0.2, 0.3, 0.4]),
-            (ChunkSlot::new(1), 4, vec![1.0, 2.0, 3.0, 4.0]),
+            (ChunkSlot(0), 4, vec![0.1, 0.2, 0.3, 0.4]),
+            (ChunkSlot(1), 4, vec![1.0, 2.0, 3.0, 4.0]),
         ];
         let (mut bytes, hdr, _prefix) = encode_csg2_vector(
             TenantId::SYSTEM,
@@ -765,9 +807,9 @@ mod tests {
 
     #[test]
     fn csg2_text_and_vis_roundtrip_with_aead() {
-        let km = KeyManager::from_passphrase("csg2-test-pass", &[0x42; 32]).unwrap();
-        let dl = vec![(ChunkSlot::new(0), 3)];
-        let postings = vec![("secret_term".to_string(), vec![(ChunkSlot::new(0), 2)])];
+        let km = KeyManager::try_new("csg2-test-pass", &[0x42; 32]).unwrap();
+        let dl = vec![(ChunkSlot(0), 3)];
+        let postings = vec![("secret_term".to_string(), vec![(ChunkSlot(0), 2)])];
         let (bytes, hdr, _) = encode_csg2_text(
             TenantId::SYSTEM,
             CatalogColId(1),
@@ -788,7 +830,7 @@ mod tests {
         assert_eq!(dec_post, postings);
 
         let vis = vec![(
-            ChunkSlot::new(0),
+            ChunkSlot(0),
             CommitSeq::from_wire(5),
             Some(CommitSeq::from_wire(9)),
         )];
@@ -807,10 +849,10 @@ mod tests {
     #[test]
     fn csg2_gated_slot_writes_no_payload() {
         let mut gated = BTreeSet::new();
-        gated.insert(ChunkSlot::new(1));
+        gated.insert(ChunkSlot(1));
         let vecs = vec![
-            (ChunkSlot::new(0), 2, vec![1.0, 2.0]),
-            (ChunkSlot::new(1), 2, vec![999.0, 888.0]),
+            (ChunkSlot(0), 2, vec![1.0, 2.0]),
+            (ChunkSlot(1), 2, vec![999.0, 888.0]),
         ];
         let (bytes, _, _) = encode_csg2_vector(
             TenantId::SYSTEM,
@@ -825,6 +867,6 @@ mod tests {
         assert!(!bytes.windows(4).any(|w| w == canary));
         let (_, dec) = decode_csg2_vector(Bytes::from(bytes), "gated.csg", None).unwrap();
         assert_eq!(dec.len(), 1);
-        assert_eq!(dec[0].0, ChunkSlot::new(0));
+        assert_eq!(dec[0].0, ChunkSlot(0));
     }
 }
