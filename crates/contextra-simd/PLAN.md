@@ -67,7 +67,7 @@ Keine.
 
 ## 9. Öffentliche API
 
-Distanzfunktionen und `dispatch`. Features `serde`, `tracing` sind entfallen (Schritt 2); Features: `std`, `simd-avx512`, `types-compat`. Ziel ≤ 40 `pub fn` (HEAD 45, nach Schritt 1: 36).
+Distanzfunktionen und `dispatch`. Features `serde`, `tracing` sind entfallen (Schritt 2); Features: `std`, `simd-avx512`, `types-compat`. Ziel ≤ 40 `pub fn` (HEAD 45, nach Schritt 1: 37).
 
 ## 10. Umsetzungsschritte
 
