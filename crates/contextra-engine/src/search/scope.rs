@@ -43,9 +43,7 @@ impl Principal {
         if doc_labels.is_empty() {
             return true;
         }
-        doc_labels
-            .iter()
-            .any(|l| self.labels.contains(l.as_str()))
+        doc_labels.iter().any(|l| self.labels.contains(l.as_str()))
     }
 }
 

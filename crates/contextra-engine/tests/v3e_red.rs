@@ -76,8 +76,13 @@ async fn vectors_survive_close_reopen() {
     let name = col_name("docs");
 
     let col_id = {
-        let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path()))).await.unwrap();
-        let col = engine.create_collection(tenant, name.clone(), 4).await.unwrap();
+        let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path())))
+            .await
+            .unwrap();
+        let col = engine
+            .create_collection(tenant, name.clone(), 4)
+            .await
+            .unwrap();
         let out = col
             .insert(make_write(
                 &name,
@@ -96,7 +101,9 @@ async fn vectors_survive_close_reopen() {
     };
 
     // Neustart: Vektoren müssen über WAL-Replay im EngineApplier wieder da sein (ST-02).
-    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path()))).await.unwrap();
+    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path())))
+        .await
+        .unwrap();
     let col = engine.collection_by_id(tenant, col_id, name, 4);
     let mut q = SearchQuery::new(tenant, 5);
     q.vector = Some(vec![1.0, 0.0, 0.0, 0.0]);
@@ -112,8 +119,13 @@ async fn st36_lost_update_rejected() {
     let tenant = TenantId::SYSTEM;
     let name = col_name("docs");
 
-    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path()))).await.unwrap();
-    let col = engine.create_collection(tenant, name.clone(), 2).await.unwrap();
+    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path())))
+        .await
+        .unwrap();
+    let col = engine
+        .create_collection(tenant, name.clone(), 2)
+        .await
+        .unwrap();
 
     col.insert(make_write(
         &name,
@@ -147,8 +159,13 @@ async fn delete_document_removes_every_chunk_across_restart() {
     let name = col_name("docs");
 
     let col_id = {
-        let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path()))).await.unwrap();
-        let col = engine.create_collection(tenant, name.clone(), 2).await.unwrap();
+        let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path())))
+            .await
+            .unwrap();
+        let col = engine
+            .create_collection(tenant, name.clone(), 2)
+            .await
+            .unwrap();
         col.insert(make_write(
             &name,
             "doc-del",
@@ -170,7 +187,9 @@ async fn delete_document_removes_every_chunk_across_restart() {
         id
     };
 
-    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path()))).await.unwrap();
+    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path())))
+        .await
+        .unwrap();
     let col = engine.collection_by_id(tenant, col_id, name, 2);
     let mut q = SearchQuery::new(tenant, 10);
     q.vector = Some(vec![1.0, 0.0]);
@@ -186,8 +205,13 @@ async fn get_and_explain_hidden_doc_is_not_found() {
     let tenant = TenantId::SYSTEM;
     let name = col_name("acl-docs");
 
-    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path()))).await.unwrap();
-    let col = engine.create_collection(tenant, name.clone(), 2).await.unwrap();
+    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path())))
+        .await
+        .unwrap();
+    let col = engine
+        .create_collection(tenant, name.clone(), 2)
+        .await
+        .unwrap();
     col.insert(make_write(
         &name,
         "secret",
@@ -201,7 +225,8 @@ async fn get_and_explain_hidden_doc_is_not_found() {
     // Principal ohne "team-alpha" erhält NotFound (kein Existenz-Leak, W-121).
     let outsider = Principal::for_tenant(tenant);
     assert!(matches!(
-        col.get(&doc_key("secret"), &outsider, ScopeOpts::default()).await,
+        col.get(&doc_key("secret"), &outsider, ScopeOpts::default())
+            .await,
         Err(ContextraError::NotFound(_))
     ));
     assert!(matches!(
@@ -231,7 +256,9 @@ async fn bm25_scores_independent_of_hidden_docs() {
     let tenant = TenantId::SYSTEM;
     let name = col_name("bm25");
 
-    let e1 = Engine::open(EngineConfig::new(lsm_cfg(dir1.path()))).await.unwrap();
+    let e1 = Engine::open(EngineConfig::new(lsm_cfg(dir1.path())))
+        .await
+        .unwrap();
     let c1 = e1.create_collection(tenant, name.clone(), 2).await.unwrap();
     c1.insert(make_write(
         &name,
@@ -243,7 +270,9 @@ async fn bm25_scores_independent_of_hidden_docs() {
     .await
     .unwrap();
 
-    let e2 = Engine::open(EngineConfig::new(lsm_cfg(dir2.path()))).await.unwrap();
+    let e2 = Engine::open(EngineConfig::new(lsm_cfg(dir2.path())))
+        .await
+        .unwrap();
     let c2 = e2.create_collection(tenant, name.clone(), 2).await.unwrap();
     c2.insert(make_write(
         &name,
@@ -286,8 +315,13 @@ async fn erase_and_recall_and_reembed_e2e() {
     let tenant = TenantId::SYSTEM;
     let name = col_name("e2e");
 
-    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path()))).await.unwrap();
-    let col = engine.create_collection(tenant, name.clone(), 2).await.unwrap();
+    let engine = Engine::open(EngineConfig::new(lsm_cfg(dir.path())))
+        .await
+        .unwrap();
+    let col = engine
+        .create_collection(tenant, name.clone(), 2)
+        .await
+        .unwrap();
 
     col.insert(make_write(
         &name,
@@ -303,7 +337,10 @@ async fn erase_and_recall_and_reembed_e2e() {
     let mut q = SearchQuery::new(tenant, 5);
     q.vector = Some(vec![1.0, 0.0]);
     q.text = Some("recall".to_string());
-    let r1 = col.recall(q.clone(), RecallOptions::default()).await.unwrap();
+    let r1 = col
+        .recall(q.clone(), RecallOptions::default())
+        .await
+        .unwrap();
     let r2 = col.recall(q, RecallOptions::default()).await.unwrap();
     assert_eq!(r1.context, r2.context);
     assert_eq!(r1.evidence.len(), 1);

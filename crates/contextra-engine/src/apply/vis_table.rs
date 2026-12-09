@@ -203,8 +203,7 @@ impl VisTable {
                     .and_then(|p| p.ret_seq.get(offset))
                     .map_or(NEVER, |a| a.load(Ordering::Acquire))
             };
-            let ret =
-                (ret_raw != NEVER && ret_raw <= seq).then_some(CommitSeq::from_wire(ret_raw));
+            let ret = (ret_raw != NEVER && ret_raw <= seq).then_some(CommitSeq::from_wire(ret_raw));
             out.push((slot, ins, ret));
         }
         out

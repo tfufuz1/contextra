@@ -40,4 +40,6 @@ pub use contextra_store::lsm::DurabilityMode;
 pub use engine::{Engine, EngineConfig};
 pub use erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate};
 pub use packer::{PackCandidate, PackOrder, RecallContext, RecallEvidence, RecallOptions};
-pub use search::{DegradePolicy, FusedHit, HydratedHit, Principal, QueryScope, ScopeOpts, SignalHit};
+pub use search::{
+    DegradePolicy, FusedHit, HydratedHit, Principal, QueryScope, ScopeOpts, SignalHit,
+};

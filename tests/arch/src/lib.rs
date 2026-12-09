@@ -73,16 +73,66 @@ const TOKIO_DEV_GRUND: &str = "tokio nur als Dev-Dependency fuer async-Tests in 
 
 /// Offene Ausnahmen (Stand F4-07). Abschluss erst nach Auftraggeber-Entscheidung.
 pub const ALLOWLIST: &[Ausnahme] = &[
-    Ausnahme { von: "contextra-checkpoint", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-crypto", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-engine", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-store", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-sys", nach: "contextra-testkit", grund: HARNESS_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-crypto", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-graph", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-ports", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-text", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-vector", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
+    Ausnahme {
+        von: "contextra-checkpoint",
+        nach: "contextra-testkit",
+        grund: HARNESS_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-crypto",
+        nach: "contextra-testkit",
+        grund: HARNESS_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-engine",
+        nach: "contextra-testkit",
+        grund: HARNESS_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-store",
+        nach: "contextra-testkit",
+        grund: HARNESS_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-sys",
+        nach: "contextra-testkit",
+        grund: HARNESS_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-crypto",
+        nach: "tokio",
+        grund: TOKIO_DEV_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-graph",
+        nach: "tokio",
+        grund: TOKIO_DEV_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-ports",
+        nach: "tokio",
+        grund: TOKIO_DEV_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-text",
+        nach: "tokio",
+        grund: TOKIO_DEV_GRUND,
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-vector",
+        nach: "tokio",
+        grund: TOKIO_DEV_GRUND,
+        bis: AUSNAHME_BIS,
+    },
 ];
 
 /// Tage seit 1970-01-01 für ein gregorianisches Datum (Howard-Hinnant-Algorithmus, ohne Zeitbibliothek).

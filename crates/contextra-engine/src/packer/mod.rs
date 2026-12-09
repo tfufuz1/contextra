@@ -368,8 +368,14 @@ mod tests {
         assert!(!r1.context.contains('\x07'));
         assert_eq!(r1.evidence.len(), 2);
         // StableFirst: doc-a vor doc-b
-        assert_eq!(r1.evidence[0].doc_key, DocKey::try_new("doc-a".into()).unwrap());
-        assert_eq!(r1.evidence[1].doc_key, DocKey::try_new("doc-b".into()).unwrap());
+        assert_eq!(
+            r1.evidence[0].doc_key,
+            DocKey::try_new("doc-a".into()).unwrap()
+        );
+        assert_eq!(
+            r1.evidence[1].doc_key,
+            DocKey::try_new("doc-b".into()).unwrap()
+        );
     }
 
     #[test]

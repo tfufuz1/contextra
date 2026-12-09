@@ -7,9 +7,7 @@
 pub(crate) mod views;
 pub(crate) mod vis_table;
 
-use contextra_ports::{
-    ApplyInvariantViolation, CommitApplier, DurableBatch, FrozenViews, WalOp,
-};
+use contextra_ports::{ApplyInvariantViolation, CommitApplier, DurableBatch, FrozenViews, WalOp};
 use contextra_store::record::{ChunkRecord, DocumentManifest};
 use contextra_types::{
     CatalogColId, CommitSeq, ContextraError, DocKey, GenerationId, Result, TenantId,
@@ -40,11 +38,7 @@ impl EngineApplier {
     }
 
     /// Liefert die aktuelle [`CollectionView`] einer Collection (kurzer Read-Lock).
-    pub(crate) fn view(
-        &self,
-        tenant: TenantId,
-        col: CatalogColId,
-    ) -> Option<Arc<CollectionView>> {
+    pub(crate) fn view(&self, tenant: TenantId, col: CatalogColId) -> Option<Arc<CollectionView>> {
         self.views.read().get(&(tenant, col)).cloned()
     }
 

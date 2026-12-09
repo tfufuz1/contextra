@@ -110,11 +110,7 @@ pub(crate) fn prepare_write(
         (ExpectedVersion::Absent, None) => None,
         (ExpectedVersion::Exactly(v), Some(m)) if m.version != v => {
             return Err(ContextraError::Conflict(
-                format!(
-                    "Version-Konflikt: erwartet {v}, aktuell {}",
-                    m.version
-                )
-                .into(),
+                format!("Version-Konflikt: erwartet {v}, aktuell {}", m.version).into(),
             ));
         }
         (ExpectedVersion::Exactly(v), None) => {
@@ -177,9 +173,7 @@ pub(crate) fn prepare_write(
         UpsertPlan::ReplaceChunks => {
             let next_version = existing.map_or(1, |m| m.version.saturating_add(1));
             let mut ops = Vec::with_capacity(
-                write.chunks.len()
-                    + existing.map_or(0, |m| m.chunk_slots.len())
-                    + 1,
+                write.chunks.len() + existing.map_or(0, |m| m.chunk_slots.len()) + 1,
             );
 
             // Neue Chunks anlegen
@@ -193,10 +187,7 @@ pub(crate) fn prepare_write(
                 let idx_u32 = u32::try_from(idx).map_err(|_| {
                     ContextraError::InvalidInput("Chunk-Anzahl überschreitet u32".into())
                 })?;
-                let vector = chunk
-                    .vector
-                    .as_ref()
-                    .map(|v| (expected_dim, v.clone()));
+                let vector = chunk.vector.as_ref().map(|v| (expected_dim, v.clone()));
                 ops.push(StagedOp::PutChunk {
                     tenant,
                     col,
@@ -252,11 +243,7 @@ pub(crate) fn prepare_delete(
 ) -> CommitRequest {
     let mut ops = Vec::with_capacity(existing.chunk_slots.len() + 1);
     for &slot in &existing.chunk_slots {
-        ops.push(StagedOp::Retire {
-            tenant,
-            col,
-            slot,
-        });
+        ops.push(StagedOp::Retire { tenant, col, slot });
     }
     ops.push(StagedOp::DeleteManifest {
         tenant,

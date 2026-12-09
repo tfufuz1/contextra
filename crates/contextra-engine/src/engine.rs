@@ -55,8 +55,9 @@ impl Engine {
     /// WAL-Frames deterministisch in den `EngineApplier` ein (`AP-3`, `AP-4`).
     pub async fn open(config: EngineConfig) -> Result<Self> {
         let vfs = contextra_store::io_seam::RealFs;
-        let install_key = InstallKey::load_or_create(&vfs, &config.lsm.path)
-            .map_err(|e| ContextraError::Internal(format!("install key load failed: {e}").into()))?;
+        let install_key = InstallKey::load_or_create(&vfs, &config.lsm.path).map_err(|e| {
+            ContextraError::Internal(format!("install key load failed: {e}").into())
+        })?;
         let install_key = Arc::new(install_key);
 
         let applier = Arc::new(EngineApplier::new());
