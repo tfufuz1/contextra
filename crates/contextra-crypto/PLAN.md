@@ -39,11 +39,11 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-
 | `ledger_mac` | ✔ | ✔ | ◐ | – | Nutzer `store/src/erasure` |
 | ohne `WalHmac` | ✔ | ✔ | ✔ | – | `wal_crypto.rs` gelöscht (Schritt 1); Arch-Test `wp1_abgeschlossene_entfernungen_bleiben_absent` |
 | `install_key` | ✔ | ✗ | ✗ | – | neu, `D-123` |
-| Passphrase als `SecretString` | ✔ | ✗ | ✗ | – | `AU-S02b` |
+| Passphrase als `SecretString` | ✔ | ✔ | ✔ | – | `AU-S02b`; `KeyManager::open`, `KeysHeader` (nur Salt + Kosten, kein Plattenformat); Übergang: `try_new*(&str)` bleibt für `store` bis dessen Config `SecretString` führt |
 
 **Bekannte Defekte und Abweichungen:**
 
-- Passphrase wird als `String` übergeben (`AU-S02b`).
+- `store` übergibt die Passphrase noch als `String` (`LsmConfig::encryption_passphrase`); `try_new*(&str)` bleibt bis zum Store-Gegenstück.
 
 ## 4. Abhängigkeiten
 
@@ -115,7 +115,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
-| R-2 Typliste | `tests/arch` | 0 Verstöße | ✔ (zu erweitern) |
+| R-2 Typliste | `tests/arch` (`r2_schluesseltypen_…`) | 0 Verstöße | ✔ (`KeyManager`, `SecretString`) |
 | Argon2id | Bench R1 | ≤ 1 s | ungemessen |
 
 ## 13. Risiken und Rückfall
@@ -139,3 +139,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-131 |
 | 09.12.2026 | `3a055b970` | Schritt 1: `wal_crypto.rs` (`WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`), 4 Testdateien, altes Fuzz-Target entfernt; neues Fuzz-Target `decrypt_fuzz` | D-131, W-58 |
+| 09.12.2026 | `3a055b970` | Schritt 2: `SecretString`, `KeysHeader`, `KeyManager::open`; R-2-Typliste in `tests/arch` mit Selbsttest | D-131, AU-S02b |

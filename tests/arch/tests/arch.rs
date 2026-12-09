@@ -182,3 +182,26 @@ fn ports_ohne_testfeatures_und_vertragsmodule() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn r2_schluesseltypen_ohne_clone_default_serialize() {
+    let violations = contextra_arch_tests::check_schluesseltypen(&workspace_root());
+    assert!(
+        violations.is_empty(),
+        "R-2 Verstöße:\n{}",
+        violations.join("\n")
+    );
+}
+
+/// R-12: Das Gate muss auf einem absichtlich verletzenden Quelltext rot werden.
+#[test]
+fn r2_gate_erkennt_verstoesse() {
+    use contextra_arch_tests::check_schluesseltyp_quelle as pruefe;
+    let schlecht = "#[derive(Clone, Debug)]\npub struct Geheim(u8);\nimpl Default for Geheim { fn default() -> Self { Self(0) } }";
+    let v = pruefe(schlecht, "Geheim");
+    assert!(v.iter().any(|m| m.contains("derive(Clone)")), "{v:?}");
+    assert!(v.iter().any(|m| m.contains("derive(Debug)")), "{v:?}");
+    assert!(v.iter().any(|m| m.contains("impl Default")), "{v:?}");
+    let gut = "pub struct Geheim(u8);\nimpl std::fmt::Debug for Geheim { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(\"x\") } }";
+    assert!(pruefe(gut, "Geheim").is_empty());
+}

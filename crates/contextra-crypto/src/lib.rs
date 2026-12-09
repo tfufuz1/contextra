@@ -38,6 +38,6 @@ pub mod error;
 pub mod wal_completeness;
 
 pub use crypto::KeyManager as CryptoKey;
-pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager};
+pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager, KeysHeader, SecretString};
 pub use error::{CryptoError, Result};
 pub use wal_completeness::verify_wal_chain_completeness;
