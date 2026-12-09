@@ -168,3 +168,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-136 |
+| 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 1: `WalHmac` entfernt; Store hatte keine Code-Nutzer (nur Kommentare) | D-136 |

@@ -18,7 +18,7 @@ contextra-testkit = { path = "../../contextra-testkit" }
 contextra-crypto = { path = ".." }
 
 [[bin]]
-name = "wal_hmac_chain_verify_fuzz"
-path = "fuzz_targets/wal_hmac_chain_verify_fuzz.rs"
+name = "decrypt_fuzz"
+path = "fuzz_targets/decrypt_fuzz.rs"
 test = false
 doc = false
