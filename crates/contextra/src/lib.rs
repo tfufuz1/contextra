@@ -26,7 +26,6 @@
 //!   Vektorindizes und Volltextindizes.
 //! - [`AgentMemory`]: Eine agentenzentrierte High-Level-Abstraktion mit `remember()`, `recall()`, `forget()`
 //!   und Wissensgraphen-Relationen (`relate()`).
-//! - [`LlmQueryRewriter`]: LLM-gestützte Umformulierung von Suchanfragen für mehrstufiges Retrieval.
 //!
 //! ## Sicherheits- und Entwurfs-Invarianten
 //! - **Kein Unsafe**: Striktes `#![forbid(unsafe_code)]` garantiert Speichersicherheit zur Compile-Zeit.
@@ -39,7 +38,6 @@
 pub mod agent_memory;
 pub mod boot;
 pub mod builder;
-pub mod query_rewriter;
 
 pub use agent_memory::{AgentMemory, Memory, MemoryId};
 pub use builder::{ContextraBuilder, ContextraConfigExt, EncryptionMode};
@@ -57,7 +55,6 @@ pub use contextra_types::{
     AwaitLevel, EraseTarget, ErasureException, ErasureId, ErasurePolicy, ErasureReason,
     ErasureState, ErasureStatus, Guarantee, ReinsertPolicy,
 };
-pub use query_rewriter::LlmQueryRewriter;
 
 // ANCHOR[contextra:LIB-001]
 /// Erzeugt einen neuen [`ContextraBuilder`] zur Konfiguration und Instanziierung der Datenbank [`Contextra`].

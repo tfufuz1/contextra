@@ -15,8 +15,6 @@ mod agent_memory_idgen_test;
 mod deletion_e2e;
 #[path = "encryption_builder_test.rs"]
 mod encryption_builder_test;
-#[path = "llm_query_rewriter.rs"]
-mod llm_query_rewriter;
 #[path = "tenant_isolation_facade.rs"]
 mod tenant_isolation_facade;
 #[path = "type_identity_test.rs"]

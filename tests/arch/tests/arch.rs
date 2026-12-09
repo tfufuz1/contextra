@@ -133,6 +133,8 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
         "crates/contextra-sys/src/mlock.rs",
         "crates/contextra-ports/src/license.rs",
         "crates/contextra-ports/src/plugin.rs",
+        "crates/contextra-ports/src/query_rewriter.rs",
+        "crates/contextra-ports/src/report_signer.rs",
     ] {
         assert!(
             !root.join(deprecated_path).exists(),
