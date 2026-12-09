@@ -174,3 +174,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/crypto-s6` | `RealFs::write_atomic_private` (Unix `0600` per `OpenOptionsExt`, sonst `sys::set_restrictive_file_acl` vor dem Schreiben); Test `vfs_write_private` | D-123 |
 | 09.12.2026 | `plan/store-s1` | Schritt 1 (`V0`): Rot-Tests `T-13` und `T-SCAN-1` in `v0_red_store.rs` ergänzt (übrige `V0`-Tests und `A7`-Zeugenprotokoll am HEAD verifiziert), `MFW5`-Golden-Fixtures (`store_format` 6, Klartext + AEAD) + `CHECKSUMS.blake3` | D-111, D-102, A7 |
 | 09.12.2026 | `plan/store-s2` | Schritt 2 (`V3E`): `vectors_survive_close_reopen` (`ST-02`) und `two_collections_keep_both_hnsw` (`ST-13`) über `open_with_applier`/`freeze_at`/`latest_fused_artifacts` grün; Engine-Gegenstück Schritt 2 offen | D-136, ST-02, ST-13 |
+| 09.12.2026 | `plan/store-s3` | Schritt 3 (`V3E`): Cancel-Test `cancelled_submit_has_defined_outcome` ergänzt und 50/50 grün | D-89, D-136 |

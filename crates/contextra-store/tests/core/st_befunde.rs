@@ -1211,3 +1211,50 @@ async fn two_collections_keep_both_hnsw() {
     }
     s2.close().await.unwrap();
 }
+
+/// Schritt 3 (`V3E`, SPEC §6.9): Bricht ein `async`-Aufrufer die `submit_commit`-Future ab,
+/// läuft ein bereits eingereichter Commit im WAL-Writer-Aktor sauber zu Ende; der Store bleibt
+/// konsistent (kein halber Zustand, kein Deadlock, kein Poison), und das Ergebnis ist über
+/// die publizierte `CommitSeq` bzw. `visible_seq` deterministisch abfragbar.
+#[tokio::test]
+async fn cancelled_submit_has_defined_outcome() {
+    let dir = tempfile::tempdir().unwrap();
+    let rec = Arc::new(SlotRecorder::default());
+    let s = Arc::new(
+        LsmStorage::open_with_applier(cfg(dir.path()), rec.clone())
+            .await
+            .unwrap(),
+    );
+    let col = create_docs(&s).await;
+
+    // 1. Starte `submit_commit` und brich die Future sofort nach dem ersten Poll ab.
+    let mut cancelled_fut = Box::pin(batch(&s, vec![chunk(col, None)]));
+    // Einmal pollen, damit der Request in den Aktor-Kanal übergeben wird, dann sofort droppen:
+    let _ = std::future::poll_fn(|cx| {
+        let _ = std::future::Future::poll(cancelled_fut.as_mut(), cx);
+        std::task::Poll::Ready(())
+    })
+    .await;
+    drop(cancelled_fut);
+
+    // 2. Ein direkt nachfolgender Commit muss ohne Deadlock/Poison durchlaufen und
+    //    eine definierte `CommitSeq` liefern.
+    let followup = batch(&s, vec![chunk(col, None)]).await;
+    let CommitOutcome::Committed(receipt) = followup else {
+        panic!("nach Cancel eines Aufrufers muss der Folge-Commit sauber committen: {followup:?}");
+    };
+
+    // 3. Zustand ist eindeutig: entweder wurde der abgebrochene Commit vollständig ausgeführt
+    //    (2 Slots: [0, 1]) oder gar nicht eingereiht (1 Slot: [0]) — niemals ein halber Zustand.
+    let applied_slots = rec.0.lock().unwrap().clone();
+    assert!(
+        applied_slots == vec![ChunkSlot(0)] || applied_slots == vec![ChunkSlot(0), ChunkSlot(1)],
+        "undefinierter/halber Zustand nach Cancel: slots={applied_slots:?}, followup={receipt:?}"
+    );
+    assert_eq!(
+        applied_slots.last().copied(),
+        receipt.slots.last().copied(),
+        "Folge-Commit muss konsistent am Ende der vergebenen Slots stehen"
+    );
+    s.close().await.unwrap();
+}
