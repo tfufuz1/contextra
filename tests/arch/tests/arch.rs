@@ -3,7 +3,8 @@
 
 use contextra_arch_tests::{
     check_capabilities, check_d93_expect_reasons, check_d94_seq_rules, check_layering,
-    check_store_env_injection, check_unsafe, load_crates,
+    check_store_env_injection, check_sync_ausserhalb_sys, check_unsafe, load_crates,
+    SYNC_AUSNAHMEN,
 };
 use std::path::PathBuf;
 
@@ -133,11 +134,25 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
         "crates/contextra-sys/src/mlock.rs",
         "crates/contextra-ports/src/license.rs",
         "crates/contextra-ports/src/plugin.rs",
+        "crates/contextra-crypto/src/wal_crypto.rs",
     ] {
         assert!(
             !root.join(deprecated_path).exists(),
             "Verworfener Pfad {deprecated_path} darf nicht existieren (WP-1)"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn d109_kein_sync_all_ausserhalb_sys() -> Result<(), String> {
+    let root = workspace_root();
+    let crates = load_crates(&root)?;
+    let violations = check_sync_ausserhalb_sys(&root, &crates, SYNC_AUSNAHMEN);
+    assert!(
+        violations.is_empty(),
+        "D-109 Verstöße:\n{}",
+        violations.join("\n")
+    );
     Ok(())
 }

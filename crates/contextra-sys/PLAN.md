@@ -37,12 +37,12 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **14** Rust-
 | `sync_dir` → `DirSyncStatus` | ✔ | ◐ | ◐ | – | `D-84` |
 | `durable.rs` (früher `vector`) | ✔ | ✔ | ◐ | – | `src/durable.rs`; SPEC §3.2 nannte das als offen (`W-130`) |
 | `FsClass` echte Erkennung | ✔ | ✗ | ✗ | – | `fsclass.rs` arbeitet über Pfadmuster |
-| Einziger `sync_all`-Ort | ✔ | ✗ | ✗ | – | `checkpoint/src/hardlink_cloner.rs` (3 Stellen) |
+| Einziger `sync_all`-Ort | ✔ | ✗ | ◐ | – | `checkpoint/src/hardlink_cloner.rs` (3 Stellen) |
 
 **Bekannte Defekte und Abweichungen:**
 
 - Durability-Messwerte können auf tmpfs entstanden sein (`PA-37`).
-- Kein Gate verhindert `sync_all` in anderen Crates.
+- Gate `d109_kein_sync_all_ausserhalb_sys` (`tests/arch`) steht seit 09.12.2026; Ausnahmen (`SYNC_AUSNAHMEN`): `checkpoint` (2 Produktionsstellen, nicht 3; die dritte liegt im Testteil) sowie `store`, `ports/conformance`, `testkit/bench_support`, die der Plan nicht nannte.
 
 ## 4. Abhängigkeiten
 
@@ -137,3 +137,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-129 |
+| 09.12.2026 | `3a055b970` | Schritt 1: Gate `d109` mit sinkender Ausnahmeliste; Liste enthält zusätzlich `store`/`ports`/`testkit`-Stellen | D-109 |
