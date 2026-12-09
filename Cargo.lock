@@ -804,7 +804,6 @@ dependencies = [
  "bytes",
  "contextra-crypto",
  "contextra-ports",
- "contextra-sync",
  "contextra-sys",
  "contextra-testkit",
  "contextra-types",
@@ -825,14 +824,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "twox-hash",
-]
-
-[[package]]
-name = "contextra-sync"
-version = "0.1.0"
-dependencies = [
- "loom",
- "parking_lot",
 ]
 
 [[package]]

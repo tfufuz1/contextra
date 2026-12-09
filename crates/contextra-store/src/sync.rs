@@ -1,15 +1,8 @@
-//! Einheitliche Sync-Primitive (D-02, Plan WP-A).
+//! Einheitliche Sync-Primitive (`D-02`, `D-128`, verschmolzen aus `contextra-sync`).
 //!
 //! Im Normalbau Re-Exports aus `parking_lot` und `std` ohne Laufzeitkosten.
 //! Unter `cfg(contextra_loom)` die Loom-Typen hinter derselben, an `parking_lot`
 //! angelehnten Schnittstelle (kein Poisoning).
-//!
-//! Bewusst nicht enthalten:
-//! - `Condvar`: die `wait`-Signaturen von `parking_lot` und Loom sind unvereinbar.
-//! - `ArcSwap`: `arc-swap` ist keine Workspace-Abhängigkeit (D-15); Ergänzung
-//!   erst mit dem ersten Verbraucher und ADR-Eintrag.
-//! - `UnsafeCell`: noch kein Verbraucher.
-#![forbid(unsafe_code)]
 
 #[cfg(not(contextra_loom))]
 mod imp {

@@ -9,11 +9,11 @@
 
 #[cfg(contextra_loom)]
 mod loom_tests {
+    use contextra_store::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use contextra_store::sync::{thread, Arc, Mutex};
     use contextra_store::txn::buffer::TxBufferConfig;
     use contextra_store::txn::types::{DocId, TenantId, TxId};
     use contextra_store::txn::{IndexOp, SnapshotRegistry, TxBuffer};
-    use contextra_sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use contextra_sync::{thread, Arc, Mutex};
 
     // Preemption-Bound explizit; `LOOM_MAX_PREEMPTIONS` übersteuert ihn.
     fn model(f: impl Fn() + Sync + Send + 'static) {

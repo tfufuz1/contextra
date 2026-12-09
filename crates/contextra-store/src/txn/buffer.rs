@@ -34,13 +34,13 @@
 
 // INVARIANT: Sharded Transaction Buffer für lock-freie Concurrency.
 
-use ahash::AHashMap;
-use bytes::Bytes;
-use contextra_ports::Clock;
-use contextra_sync::{
+use crate::sync::{
     atomic::{AtomicUsize, Ordering},
     thread, RwLock, StdArc,
 };
+use ahash::AHashMap;
+use bytes::Bytes;
+use contextra_ports::Clock;
 use contextra_types::error::{ContextraError, Result};
 use contextra_types::types::{DocId, TxId};
 use serde::{Deserialize, Serialize};

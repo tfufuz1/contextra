@@ -29,8 +29,8 @@
 //! - **Ring 1 / Klasse B:** Fundament mit Formatvertrag (`store_format` 6, `D-111`).
 //! - **Eingehende Abhängigkeiten:** Wird genutzt von `contextra-engine` und `contextra-bench`.
 //! - **Ausgehende Abhängigkeiten:** Nutzt `contextra-types`, `contextra-ports`, `contextra-crypto`,
-//!   `contextra-sys` (und übergangsweise `contextra-sync`, bis es als `src/sync.rs` verschmolzen ist).
-//!   Die Transaktionsschicht [`txn`] ist Teil dieses Crates (`D-77`).
+//!   `contextra-sys`. Die Sync-Fassade [`sync`] (`D-128`) und die Transaktionsschicht [`txn`] (`D-77`)
+//!   sind Teil dieses Crates.
 
 #![forbid(unsafe_code)]
 #![deny(dead_code)]
@@ -78,6 +78,7 @@ pub mod record;
 pub mod segments;
 #[cfg(not(contextra_loom))]
 pub mod sstable;
+pub mod sync;
 #[cfg(not(contextra_loom))]
 pub mod system_pressure;
 #[cfg(not(contextra_loom))]
