@@ -40,8 +40,16 @@ async fn test_salt_missing_non_pristine_fails_open() {
     let temp_dir = TempDir::new().unwrap();
     let db_path = temp_dir.path().to_path_buf();
 
-    // Create MANIFEST file or WAL file without SALT
-    fs::write(db_path.join("wal-0.log"), b"dummy wal").unwrap();
+    // Gültiges Format-7-MANIFEST ohne SALT: die Formatprüfung (`D-92`) besteht, die
+    // SALT-Prüfung muss ablehnen.
+    let manifest = contextra_store::manifest::Manifest::open(&db_path.join("MANIFEST"))
+        .await
+        .unwrap();
+    manifest
+        .append(&contextra_store::manifest::ManifestEntry::StoreFormat { version: 7 })
+        .await
+        .unwrap();
+    drop(manifest);
 
     let config = LsmConfig {
         path: db_path.clone(),

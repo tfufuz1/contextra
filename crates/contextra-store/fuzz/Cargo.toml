@@ -79,3 +79,9 @@ name = "fuzz_tenant_codec"
 path = "fuzz_targets/fuzz_tenant_codec.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_csg2_decode"
+path = "fuzz_targets/fuzz_csg2_decode.rs"
+test = false
+doc = false

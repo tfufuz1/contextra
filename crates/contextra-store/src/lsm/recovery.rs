@@ -215,6 +215,10 @@ impl LsmStorage {
         let store_io = env.io.clone();
         let vfs: Arc<dyn Vfs> = Arc::clone(store_io.vfs());
 
+        // D-92 (zuerst, damit Altbestände als solche gemeldet werden): Bestehendes Verzeichnis rein lesend auf `store_format = 7` prüfen BEVOR irgendein
+        // Schreiben (`SALT`, `MANIFEST`, Lock, Journal) stattfindet!
+        let open_kind = Manifest::inspect_store_format(&config.path, &store_io).await?;
+
         // Prüfpflicht vor jeder Mutation: Falls das Verzeichnis bereits existiert, darf kein
         // Store ohne `SALT` geöffnet werden (auch rein lesend vor D-92 Format-Check).
         let salt_path = config.path.join("SALT");
@@ -235,10 +239,6 @@ impl LsmStorage {
                 ));
             }
         }
-
-        // D-92: Bestehendes Verzeichnis rein lesend auf `store_format = 6` prüfen BEVOR irgendein
-        // Schreiben (`SALT`, `MANIFEST`, Lock, Journal) stattfindet!
-        let open_kind = Manifest::inspect_store_format(&config.path, &store_io).await?;
 
         vfs.create_dir_all(&config.path)?;
         if let Some(parent) = config.path.parent() {

@@ -178,49 +178,22 @@ async fn write_fused_artifacts(
         artifacts.vis_table_file = Some(vis_name);
 
         let gated_slots = std::collections::BTreeSet::new();
-        let max_part = usize::try_from(crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
-            .unwrap_or(64 * 1024 * 1024);
+        let max_part = crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES;
+        let km = storage.key_manager.as_deref();
 
         for col in &frozen_views.collections {
-            let vparts = crate::segments::encode_vector_segment_parts(
-                col.tenant,
-                col.col,
-                col.gen,
-                &col.vectors,
-                &gated_slots,
-                max_part,
-            )?;
-            for (part_idx, bytes) in vparts.into_iter().enumerate() {
-                let name = format!(
-                    "vec-t{}-c{}-g{}-s{seq_val:020}-p{part_idx:04}.vseg",
-                    col.tenant.as_u64(),
-                    col.col.as_u32(),
-                    col.gen.as_u64()
-                );
-                io.write_atomic(&storage.data_dir.join(&name), bytes)
-                    .await?;
-                artifacts.vector_segments.push(name);
-            }
-
-            let tparts = crate::segments::encode_text_segment_parts(
-                col.tenant,
-                col.col,
-                col.gen,
-                &col.doc_lengths,
-                &col.text_postings,
-                &gated_slots,
-                max_part,
-            )?;
-            for (part_idx, bytes) in tparts.into_iter().enumerate() {
-                let name = format!(
-                    "txt-t{}-c{}-g{}-s{seq_val:020}-p{part_idx:04}.tseg",
-                    col.tenant.as_u64(),
-                    col.col.as_u32(),
-                    col.gen.as_u64()
-                );
-                io.write_atomic(&storage.data_dir.join(&name), bytes)
-                    .await?;
-                artifacts.text_segments.push(name);
+            for (lo, hi) in segment_slot_ranges(col, max_part) {
+                write_collection_segments(
+                    &io,
+                    &storage.data_dir,
+                    seq_val,
+                    col,
+                    (lo, hi),
+                    &gated_slots,
+                    km,
+                    &mut artifacts.segments,
+                )
+                .await?;
             }
 
             if let Some((covered, ref hnsw_bytes)) = col.hnsw_snapshot {
@@ -238,6 +211,162 @@ async fn write_fused_artifacts(
     }
 
     Ok(artifacts)
+}
+
+/// Geschätzte Bytes je Slot über alle Segmentarten (Grundlage der Dateiaufteilung, `D-98`).
+fn slot_costs(col: &contextra_ports::FrozenCollectionView) -> std::collections::BTreeMap<u32, u64> {
+    let mut cost: std::collections::BTreeMap<u32, u64> = std::collections::BTreeMap::new();
+    let mut add = |slot: contextra_types::ChunkSlot, bytes: usize| {
+        let e = cost.entry(slot.as_u32()).or_default();
+        *e = e.saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX));
+    };
+    for (slot, _, values) in &col.vectors {
+        add(
+            *slot,
+            12usize.saturating_add(values.len().saturating_mul(4)),
+        );
+    }
+    for (slot, _) in &col.doc_lengths {
+        add(*slot, 8);
+    }
+    for (term, postings) in &col.text_postings {
+        for (slot, _) in postings {
+            add(*slot, 8usize.saturating_add(term.len()));
+        }
+    }
+    for (slot, _, _) in &col.vis_entries {
+        add(*slot, 21);
+    }
+    cost
+}
+
+/// Teilt den Slot-Raum einer Collection gierig in Bereiche `[lo, hi)`, deren geschätzte
+/// Größe `max_part` nicht übersteigt (ein einzelner Slot kann eine Ausnahme bilden).
+/// Liefert keinen Bereich, wenn die Collection keine Daten hat.
+fn segment_slot_ranges(
+    col: &contextra_ports::FrozenCollectionView,
+    max_part: u64,
+) -> Vec<(u32, u32)> {
+    let costs = slot_costs(col);
+    let mut ranges = Vec::new();
+    let mut lo: Option<u32> = None;
+    let mut acc = 0u64;
+    let mut last = 0u32;
+    for (&slot, &c) in &costs {
+        match lo {
+            None => {
+                lo = Some(slot);
+                acc = c;
+            }
+            Some(l) if acc.saturating_add(c) > max_part => {
+                ranges.push((l, slot));
+                lo = Some(slot);
+                acc = c;
+            }
+            Some(_) => acc = acc.saturating_add(c),
+        }
+        last = slot;
+    }
+    if let Some(l) = lo {
+        ranges.push((l, last.saturating_add(1)));
+    }
+    ranges
+}
+
+/// Schreibt die `CSG2`-Segmente (Vektor, Text, Sichtbarkeit) einer Collection für
+/// `[lo, hi)` durabel (`write_atomic`) und hängt die Verweise an `out`.
+#[allow(clippy::too_many_arguments)]
+async fn write_collection_segments(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &std::path::Path,
+    seq_val: u64,
+    col: &contextra_ports::FrozenCollectionView,
+    (lo, hi): (u32, u32),
+    gated_slots: &std::collections::BTreeSet<contextra_types::ChunkSlot>,
+    km: Option<&contextra_crypto::KeyManager>,
+    out: &mut Vec<crate::manifest::SegmentRef>,
+) -> Result<()> {
+    use crate::csg2::Csg2Kind;
+    let in_range = |s: &contextra_types::ChunkSlot| (lo..hi).contains(&s.as_u32());
+
+    let vectors: Vec<_> = col
+        .vectors
+        .iter()
+        .filter(|(s, _, _)| in_range(s))
+        .cloned()
+        .collect();
+    let doc_lengths: Vec<_> = col
+        .doc_lengths
+        .iter()
+        .filter(|(s, _)| in_range(s))
+        .copied()
+        .collect();
+    let postings: Vec<_> = col
+        .text_postings
+        .iter()
+        .filter_map(|(term, list)| {
+            let l: Vec<_> = list.iter().filter(|(s, _)| in_range(s)).copied().collect();
+            (!l.is_empty()).then(|| (term.clone(), l))
+        })
+        .collect();
+    let vis: Vec<_> = col
+        .vis_entries
+        .iter()
+        .filter(|(s, _, _)| in_range(s))
+        .copied()
+        .collect();
+
+    let mut encoded = Vec::with_capacity(3);
+    if !vectors.is_empty() {
+        let (b, _, p) = crate::csg2::encode_csg2_vector(
+            col.tenant,
+            col.col,
+            col.gen,
+            &vectors,
+            gated_slots,
+            km,
+        )?;
+        encoded.push((Csg2Kind::Vector, "vec", b, p));
+    }
+    if !doc_lengths.is_empty() || !postings.is_empty() {
+        let (b, _, p) = crate::csg2::encode_csg2_text(
+            col.tenant,
+            col.col,
+            col.gen,
+            &doc_lengths,
+            &postings,
+            gated_slots,
+            km,
+        )?;
+        encoded.push((Csg2Kind::Text, "txt", b, p));
+    }
+    if !vis.is_empty() {
+        let (b, _, p) = crate::csg2::encode_csg2_vis(col.tenant, col.col, col.gen, &vis, km)?;
+        encoded.push((Csg2Kind::Vis, "vis", b, p));
+    }
+
+    for (kind, tag, bytes, blake3_prefix) in encoded {
+        let file = format!(
+            "{tag}-t{}-c{}-g{}-s{seq_val:020}-l{lo:010}.csg",
+            col.tenant.as_u64(),
+            col.col.as_u32(),
+            col.gen.as_u64()
+        );
+        let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        io.write_atomic(&data_dir.join(&file), bytes).await?;
+        out.push(crate::manifest::SegmentRef {
+            kind,
+            tenant: col.tenant,
+            col: col.col,
+            gen: col.gen,
+            slot_lo: lo,
+            slot_hi: hi,
+            file,
+            blake3_prefix,
+            len,
+        });
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

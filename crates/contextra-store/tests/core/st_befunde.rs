@@ -1110,7 +1110,10 @@ async fn vectors_survive_close_reopen() {
         s.force_flush().await.unwrap();
         let artifacts = s.latest_fused_artifacts().await;
         assert!(
-            !artifacts.vector_segments.is_empty(),
+            artifacts
+                .segments
+                .iter()
+                .any(|r| r.kind == contextra_store::csg2::Csg2Kind::Vector),
             "ST-02: force_flush must persist vector segment"
         );
         // Ein zweiter Vektor bleibt im WAL-Tail bis close()/reopen():
@@ -1127,19 +1130,24 @@ async fn vectors_survive_close_reopen() {
         .unwrap();
     let artifacts_after = s2.latest_fused_artifacts().await;
     assert!(
-        !artifacts_after.vector_segments.is_empty(),
-        "ST-02: persisted vector_segments must survive close/reopen"
+        artifacts_after
+            .segments
+            .iter()
+            .any(|r| r.kind == contextra_store::csg2::Csg2Kind::Vector),
+        "ST-02: persisted vector segments must survive close/reopen"
     );
     assert!(
         artifacts_after.vis_table_file.is_some(),
         "ST-02: persisted vis_table_file must survive close/reopen"
     );
-    for seg in &artifacts_after.vector_segments {
-        let meta = std::fs::metadata(dir.path().join(seg))
-            .expect("ST-02: vector segment file must exist on disk after reopen");
-        assert!(
-            meta.len() > 0,
-            "ST-02: vector segment {seg} must be non-empty"
+    for seg in &artifacts_after.segments {
+        let meta = std::fs::metadata(dir.path().join(&seg.file))
+            .expect("ST-02: segment file must exist on disk after reopen");
+        assert_eq!(
+            meta.len(),
+            seg.len,
+            "ST-02: segment {} must match the manifest length",
+            seg.file
         );
     }
 

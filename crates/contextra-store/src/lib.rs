@@ -5,7 +5,7 @@
 //! Datenspeicherebene bereit und bietet atomare Schreibvorgänge, Konsistenz
 //! über Snapshots sowie Ausfallsicherheit durch Write-Ahead-Logging (WAL).
 //!
-//! ## Architektur & Datenpfad (`SPEC §6.9`, `store_format` 6)
+//! ## Architektur & Datenpfad (`SPEC §6.9`, `store_format` 7)
 //! - **Commit-Pipeline:** `submit_commit(CommitRequest)` → Zulassung im WAL-Writer-Aktor
 //!   (atomare Vergabe von `CommitSeq` und `ChunkSlot`, FCW über `CatalogState`) →
 //!   `MFW5`-Batch-Frame mit `fsync` → Applier-Task (`CommitApplier::apply_batch`) →
@@ -26,7 +26,7 @@
 //! `unsafe`-Blöcke im Produktionscode.
 //!
 //! ## Ring-Hierarchie & Abhängigkeiten
-//! - **Ring 1 / Klasse B:** Fundament mit Formatvertrag (`store_format` 6, `D-111`).
+//! - **Ring 1 / Klasse B:** Fundament mit Formatvertrag (`store_format` 7, `D-111`).
 //! - **Eingehende Abhängigkeiten:** Wird genutzt von `contextra-engine` und `contextra-bench`.
 //! - **Ausgehende Abhängigkeiten:** Nutzt `contextra-types`, `contextra-ports`, `contextra-crypto`,
 //!   `contextra-sys`. Die Sync-Fassade [`sync`] (`D-128`) und die Transaktionsschicht [`txn`] (`D-77`)
