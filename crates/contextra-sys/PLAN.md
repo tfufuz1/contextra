@@ -139,3 +139,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-129 |
 | 09.12.2026 | `3a055b970` | Schritt 1: Gate `d109` mit sinkender Ausnahmeliste; Liste enthält zusätzlich `store`/`ports`/`testkit`-Stellen | D-109 |
 | 09.12.2026 | `b3395f690` | Schritt 2: `SysFsClass::Tmpfs`, Windows-Erkennung über `GetVolumeInformationW`, Pfadmuster nur zweite Stufe, `Unknown` mit Warnung; Windows/macOS ungetestet (nur CI). `types::FsClass::Tmpfs` bewusst nicht ergänzt, `store` bildet `Tmpfs` auf `Local` ab | D-57 |
+| 09.12.2026 | `b3395f690` | Schritt 3: ENOSPC-Test (`Write`, `SyncFile`) über die `FsOps`-Naht von `durable.rs` statt `FaultVfs` (`FaultVfs` bedient den Port `Vfs`, nicht `FsOps`); `durability::write_atomic` hat keine Naht und bleibt ohne ENOSPC-Test. Rot-Probe: Aufräumen in `Drop` entfernt ⇒ Test rot | D-84 |

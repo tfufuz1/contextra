@@ -404,18 +404,27 @@ mod tests {
     struct Fault {
         at: DurableStep,
         hit: Cell<bool>,
+        kind: io::ErrorKind,
     }
     impl Fault {
         fn new(at: DurableStep) -> Self {
             Self {
                 at,
                 hit: Cell::new(false),
+                kind: io::ErrorKind::Other,
+            }
+        }
+        /// Wie `new`, aber mit dem Fehler `ENOSPC` (`StorageFull`).
+        fn enospc(at: DurableStep) -> Self {
+            Self {
+                kind: io::ErrorKind::StorageFull,
+                ..Self::new(at)
             }
         }
         fn trip(&self, s: DurableStep) -> io::Result<()> {
             if self.at == s {
                 self.hit.set(true);
-                Err(io::Error::other("injected"))
+                Err(io::Error::new(self.kind, "injected"))
             } else {
                 Ok(())
             }
@@ -448,6 +457,28 @@ mod tests {
         fn remove_file(&self, p: &Path) -> io::Result<()> {
             self.trip(DurableStep::Remove)?;
             RealFs.remove_file(p)
+        }
+    }
+
+    /// F1.4: `ENOSPC` beim Schreiben oder `fsync` lässt das Ziel unverändert und hinterlässt
+    /// keine Temp-Datei (INV-VEC-ATOMIC-1). Schreibfehler vergiften nicht, `fsync`-Fehler schon.
+    #[test]
+    fn enospc_leaves_target_unchanged_and_removes_tmp() {
+        for step in [DurableStep::Write, DurableStep::SyncFile] {
+            let d = tempfile::tempdir().unwrap();
+            let dest = d.path().join("x.hnsw");
+            std::fs::write(&dest, b"OLD").unwrap();
+            let res = (|| -> Result<(), DurableError> {
+                let mut w = AtomicFileWriter::create_with(Fault::enospc(step), &dest)?;
+                w.write_all(b"NEW").map_err(err(DurableStep::Write))?;
+                w.commit().map(|_| ())
+            })();
+            let e = res.expect_err("ENOSPC must surface");
+            assert_eq!(e.step, step);
+            assert_eq!(e.source.kind(), io::ErrorKind::StorageFull);
+            assert_eq!(e.step.poisons(), step == DurableStep::SyncFile);
+            assert_eq!(std::fs::read(&dest).unwrap(), b"OLD");
+            assert_eq!(tmp_files(d.path()), 0, "temp left behind at {step:?}");
         }
     }
 
