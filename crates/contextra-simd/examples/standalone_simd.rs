@@ -2,22 +2,16 @@
 //!
 //! Zeigt Vektor-Validierung, Distanzberechnung und die Nutzung des injizierbaren Dispatchers.
 
+use contextra_simd::compute_distance_trusted;
 use contextra_simd::dispatch::{Dispatcher, SimdTarget};
 use contextra_simd::DistanceMetric;
-use contextra_simd::{compute_distance_trusted, validate_vector};
 
 fn main() {
     println!("=== contextra-simd standalone building block example ===");
 
-    // 1. Vektorvalidierung (Fail-Closed gegen NaN / Inf)
+    // 1. Eingaben (müssen endlich sein; die Prüfung macht der Aufrufer, z. B. `contextra-vector`)
     let query = [0.1f32, 0.2, 0.3, 0.4, 0.5];
     let candidate = [0.2f32, 0.1, 0.4, 0.3, 0.6];
-
-    if let Err(err) = validate_vector(&query) {
-        eprintln!("Query vector validation failed: {err}");
-        return;
-    }
-    println!("Vector validation successful: finite float values confirmed.");
 
     // 2. High-Level Distanzberechnung
     match compute_distance_trusted(&query, &candidate, DistanceMetric::Cosine) {

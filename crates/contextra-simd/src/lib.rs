@@ -21,7 +21,7 @@
 //! **Architektur:**
 //! 1. `kernels/`: Enthält isolierte Implementierungen für Skalar (Referenz), AVX2, AVX-512 und ARM NEON.
 //! 2. `dispatch.rs`: Ermittelt beim Start dynamisch die CPU-Fähigkeiten und wählt den schnellsten sicheren Pfad.
-//! 3. `lib.rs`: Bietet die sichere öffentliche Schnittstelle. Kernels setzen **endliche Eingaben** voraus (NaN/±Inf-Prüfung siehe `validate_vector`, gehört an die Einfügegrenze in `contextra-vector`).
+//! 3. `lib.rs`: Bietet die sichere öffentliche Schnittstelle. Kernels setzen **endliche Eingaben** voraus (die NaN/±Inf-Prüfung liegt an der Einfügegrenze in `contextra-vector`).
 
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
@@ -54,38 +54,8 @@ pub use kernels::scalar::{
 };
 pub use metric::DistanceMetric;
 
-// ANCHOR[contextra-simd:CORE-VALIDATE-VEC]
-/// Prüft, ob ein Vektor nur endliche Zahlen enthält (kein NaN, kein ±Inf).
-///
-/// **Vorbedingung aller Distanz-Kernels:** Eingaben sind endlich. Die Kernels prüfen das nicht
-/// selbst (kein Aufwand im Hot Path); mit NaN/Inf liefern sie unbestimmte Distanzen. Die Prüfung
-/// gehört an die Einfügegrenze (`contextra-vector`, Einfügen und Import) und läuft dort einmal je
-/// Vektor. Diese Funktion ist die schlichte Referenz dafür (`f32::is_finite`, vom Compiler
-/// vektorisiert) und kein Teil des Dispatch.
-///
-/// # Fehlerfälle:
-/// - `Err(SimdError::InvalidInput)`, wenn ein Wert `NAN`, `INFINITY` oder `NEG_INFINITY` ist.
-///
-/// # Beispiel:
-/// ```
-/// use contextra_simd::validate_vector;
-///
-/// assert!(validate_vector(&[1.0, 2.0, 3.0]).is_ok());
-/// assert!(validate_vector(&[1.0, f32::NAN, 3.0]).is_err());
-/// ```
-#[inline]
-pub fn validate_vector(vec: &[f32]) -> Result<()> {
-    if vec.iter().all(|x| x.is_finite()) {
-        Ok(())
-    } else {
-        Err(SimdError::InvalidInput(
-            "NaN or Infinity detected in vector",
-        ))
-    }
-}
-
 // ANCHOR[contextra-simd:CORE-COMPUTE-DIST-TRUSTED]
-/// Berechnet die Distanz zwischen zwei `f32`-Vektoren. **Vorbedingung:** beide Eingaben sind endlich (kein NaN/±Inf), siehe [`validate_vector`].
+/// Berechnet die Distanz zwischen zwei `f32`-Vektoren. **Vorbedingung:** beide Eingaben sind endlich (kein NaN/±Inf). Die Prüfung macht `contextra-vector` einmal beim Einfügen, nicht dieser Crate.
 ///
 /// Wird intern verwendet, wenn Vektoren bereits bei der Aufnahme in den Speicher validiert wurden,
 /// um bei tausenden Vergleichen pro Sekunde CPU-Zyklen einzusparen.

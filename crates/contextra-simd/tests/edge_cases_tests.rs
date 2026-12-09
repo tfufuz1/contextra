@@ -28,60 +28,8 @@ use contextra_simd::kernels::scalar::{
     euclidean_distance_scalar, euclidean_distance_sq_u8_scalar, normalize_inplace,
     CosineSimilarityPartsF32U8, CosineSimilarityPartsU8,
 };
-use contextra_simd::{
-    compute_distance_f32_bytes_trusted, compute_distance_trusted, validate_vector,
-};
+use contextra_simd::{compute_distance_f32_bytes_trusted, compute_distance_trusted};
 use contextra_simd::{DistanceMetric, SimdError};
-
-#[test]
-// ANCHOR[contextra-simd:TEST-EDGE-NAN-DETECTION]
-// Prüft, dass validate_vector Vektoren mit NaN-Werten zuverlässig abweist.
-fn test_nan_detection_in_vector() {
-    let nan_vec = vec![1.0f32, 2.0, f32::NAN, 4.0];
-    let res = validate_vector(&nan_vec);
-    assert!(matches!(res, Err(SimdError::InvalidInput(_))));
-}
-
-#[test]
-// ANCHOR[contextra-simd:TEST-EDGE-INF-DETECTION]
-// Prüft, dass validate_vector positive und negative Unendlichkeit abweist.
-fn test_infinity_detection_in_vector() {
-    let inf_vec = vec![1.0f32, f32::INFINITY, 3.0];
-    assert!(matches!(
-        validate_vector(&inf_vec),
-        Err(SimdError::InvalidInput(_))
-    ));
-
-    let neg_inf_vec = vec![1.0f32, f32::NEG_INFINITY, 3.0];
-    assert!(matches!(
-        validate_vector(&neg_inf_vec),
-        Err(SimdError::InvalidInput(_))
-    ));
-}
-
-#[test]
-// ANCHOR[contextra-simd:TEST-EDGE-VALIDATE-BOUNDARIES]
-// Prüft die Erkennung von NaN und Inf an Indexgrenzen (erstes, mittleres, letztes Element).
-fn test_validate_vector_nan_and_inf_at_boundary_indices() {
-    let mut vec_first_nan = vec![0.0f32; 100];
-    vec_first_nan[0] = f32::NAN;
-    assert!(validate_vector(&vec_first_nan).is_err());
-
-    let mut vec_last_inf = vec![0.0f32; 100];
-    vec_last_inf[99] = f32::INFINITY;
-    assert!(validate_vector(&vec_last_inf).is_err());
-}
-
-#[test]
-// ANCHOR[contextra-simd:TEST-EDGE-VALIDATE-EMPTY-LARGE]
-// Prüft validate_vector mit leeren und großen gültigen Vektoren.
-fn test_validate_vector_empty_and_large_valid_slices() {
-    let empty: Vec<f32> = vec![];
-    assert!(validate_vector(&empty).is_ok());
-
-    let large_valid: Vec<f32> = (0..10_000).map(|i| (i as f32) * 0.01 - 50.0).collect();
-    assert!(validate_vector(&large_valid).is_ok());
-}
 
 #[test]
 // ANCHOR[contextra-simd:TEST-EDGE-COMPUTE-TRUSTED-METRICS]
@@ -419,23 +367,13 @@ fn test_scalar_functions_zero_length_and_single_element_slices() {
 }
 
 /// SPEC: INV-SIMD-FINITE-1
-// Invariante INV-SIMD-FINITE-1: Nie mit NaN/Inf rechnen, fail-closed Abweisung.
+// Invariante INV-SIMD-FINITE-1: Kernels setzen endliche Eingaben voraus (Prüfung in `contextra-vector`);
+// hier: Denormale sind endlich und ergeben kein NaN.
 #[test]
 fn test_inv_simd_finite_1() {
-    let valid = [1.0f32, 2.0, 3.0, 4.0];
-    let with_nan = [1.0f32, f32::NAN, 3.0, 4.0];
-    let with_inf = [1.0f32, 2.0, f32::INFINITY, 4.0];
-    let with_neg_inf = [1.0f32, 2.0, 3.0, f32::NEG_INFINITY];
-
-    assert!(contextra_simd::validate_vector(&valid).is_ok());
-    assert!(contextra_simd::validate_vector(&with_nan).is_err());
-    assert!(contextra_simd::validate_vector(&with_inf).is_err());
-    assert!(contextra_simd::validate_vector(&with_neg_inf).is_err());
-
     // Denormale Gleitkommazahlen sind finite Zahlen und müssen berechenbar sein (kein NaN Ergebnis)
     let denormal_a = [1e-40f32, 2e-40, 3e-40, 4e-40];
     let denormal_b = [2e-40f32, 3e-40, 4e-40, 5e-40];
-    assert!(contextra_simd::validate_vector(&denormal_a).is_ok());
     let res =
         contextra_simd::compute_distance_trusted(&denormal_a, &denormal_b, DistanceMetric::Cosine);
     assert!(res.is_ok());

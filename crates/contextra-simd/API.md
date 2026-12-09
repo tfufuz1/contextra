@@ -18,12 +18,12 @@
 
 ## 3. Exporte (Public Surface)
 Workspace-Konsumenten (verifiziert per `rg`):
-- **VEC** = `crates/contextra-vector/src/distance.rs` (`validate_vector`, `compute_distance_trusted`, `compute_distance_f32_bytes_trusted`, `cosine_distance`, `dot_product_distance`, `euclidean_distance`, `euclidean_distance_sq_u8`, `dot_product_u8`, `cosine_similarity_parts_u8`, `DistanceMetric`, `SimdError`).
+- **VEC** = `crates/contextra-vector/src/distance.rs` (`compute_distance_trusted`, `compute_distance_f32_bytes_trusted`, `cosine_distance`, `dot_product_distance`, `euclidean_distance`, `euclidean_distance_sq_u8`, `dot_product_u8`, `cosine_similarity_parts_u8`, `DistanceMetric`, `SimdError`).
 - **VEC-BENCH** = `crates/contextra-vector/benches/distance_bench.rs` (`Dispatcher`, `SimdTarget`, `DistanceMetric`).
 
 | Pfad | Signatur | Vor-/Nachbedingung · Fehler | Concurrency | Garantien | Konsument |
 | --- | --- | --- | --- | --- | --- |
-| `lib::{validate_vector, compute_distance_trusted, compute_distance_f32_bytes_trusted}` | `validate_vector(&[f32]) -> Result<()>`; `compute_distance_trusted(...)`; `compute_distance_f32_bytes_trusted(&[f32], &[u8], DistanceMetric) -> Result<f32>` | `validate_vector`: `InvalidInput` bei NaN/±Inf (Referenz für die Einfügegrenze in `vector`); die Kernels setzen endliche Eingaben voraus und prüfen nicht. Alle Distanzfunktionen: Längenungleichheit oder `b_bytes.len() % 4 != 0` → `Err(SimdError::InvalidInput)`. | `Send + Sync`, lock-frei, reine Funktion | 0 Panics; Hardware-Pfad weicht vom Skalar-Pfad nur innerhalb definierter f32-Toleranz ab | **VEC** |
+| `lib::{compute_distance_trusted, compute_distance_f32_bytes_trusted}` | `compute_distance_trusted(...)`; `compute_distance_f32_bytes_trusted(&[f32], &[u8], DistanceMetric) -> Result<f32>` | Die Kernels setzen endliche Eingaben voraus und prüfen nicht. Alle Distanzfunktionen: Längenungleichheit oder `b_bytes.len() % 4 != 0` → `Err(SimdError::InvalidInput)`. | `Send + Sync`, lock-frei, reine Funktion | 0 Panics; Hardware-Pfad weicht vom Skalar-Pfad nur innerhalb definierter f32-Toleranz ab | **VEC** |
 | `dispatch::{cosine_distance, euclidean_distance, dot_product_distance, cosine_distance_f32_bytes, euclidean_distance_f32_bytes, dot_product_distance_f32_bytes}` | `(&[f32], &[f32]) -> Result<f32>` bzw. `(&[f32], &[u8]) -> Result<f32>` | Längen-/Alignment-Prüfung vor Kernel-Aufruf (`b_bytes.len() == a.len() * 4`) | lock-frei (`OnceLock<KernelTable>`) | deterministischer Hardware-Dispatch | **VEC** |
 | `dispatch::{dot_product_u8, euclidean_distance_sq_u8, cosine_similarity_parts_u8}` | `u8`-SQ8-Distanzfunktionen (`-> Result<u32>` / `Result<CosineSimilarityPartsU8>`) | `a.len() == b.len()`, sonst `InvalidInput` | lock-frei | kein Overflow (`u32`-Akkumulation) | **VEC** |
 | `dispatch::{Dispatcher, SimdTarget, detect_best_target}` | `Dispatcher::auto()`, `Dispatcher::with_target(SimdTarget)`, Methoden je Metrik; `SimdTarget::{Auto, Scalar, Avx2, Avx512, Neon}` | `Dispatcher::with_target` prüft CPU-Support fail-closed | `Copy + Send + Sync` | Fallback-frei bei explizitem Target ohne CPU-Feature (`Err`) | **VEC-BENCH** |
@@ -40,6 +40,6 @@ Workspace-Konsumenten (verifiziert per `rg`):
 | `contextra-types` (optional, `types-compat`) | `From<SimdError> for ContextraError` | `ContextraError` ≤ 24 B (`R-6`) |
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
-- **Vector-kritisch:** `validate_vector`, `compute_distance*`, `DistanceMetric`, `SimdError` und die `dispatch::{cosine_*, euclidean_*, dot_product_*}`-Signaturen dürfen nur gemeinsam mit `contextra-vector/src/distance.rs` geändert werden.
+- **Vector-kritisch:** `compute_distance*`, `DistanceMetric`, `SimdError` und die `dispatch::{cosine_*, euclidean_*, dot_product_*}`-Signaturen dürfen nur gemeinsam mit `contextra-vector/src/distance.rs` geändert werden.
 - **Sichtbarkeits-Änderung (`§7.3`):** `KernelTable` wird `pub(crate)` (0 externe Workspace-Konsumenten verifiziert).
 - **Unsafe-Insel-Vertrag (`R-2`):** Öffentliche Funktionen sind ausnahmslos safe (`fn`, niemals `unsafe fn`); Längen- und CPU-Feature-Prüfungen erfolgen **immer** vor Eintritt in `unsafe`-Kernels.

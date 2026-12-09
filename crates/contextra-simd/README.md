@@ -29,9 +29,9 @@ python3 tools/export_crate.py contextra-simd --out /tmp/my-simd-crate
 - Keine Mandanten- oder DSGVO-/Löschlogik.
 
 ## Garantien & Invarianten
-1. **Design by Contract & Safe Public API:** Sämtliche öffentlichen Methoden (`compute_distance_trusted`, `validate_vector`, `Dispatcher`) sind vollkommen sicher und frei von unkontrollierten Panics.
+1. **Design by Contract & Safe Public API:** Sämtliche öffentlichen Methoden (`compute_distance_trusted`, `Dispatcher`) sind vollkommen sicher und frei von unkontrollierten Panics.
 2. **INV-SIMD-DETERMINISM-1 (Determinismus):** Float-Reduktionen folgen einer festen Summationsordnung über Vektor-Lanes und deterministische Baumreduktion. Numerische Abweichungen zwischen SIMD- und Skalarpfad liegen strikt innerhalb der dokumentierten Toleranz (< 1e-5 relativ). Test: `test_inv_simd_determinism_1`.
-3. **INV-SIMD-FINITE-1 (Endlichkeit):** **Vorbedingung der Kernels:** Eingaben sind endlich. Die Kernels prüfen nicht selbst; die Prüfung (`validate_vector`) macht `contextra-vector` einmal beim Einfügen. Test: `test_inv_simd_finite_1`.
+3. **INV-SIMD-FINITE-1 (Endlichkeit):** **Vorbedingung der Kernels:** Eingaben sind endlich. Die Kernels prüfen nicht selbst; die Prüfung macht `contextra-vector` einmal beim Einfügen. Test: `test_inv_simd_finite_1`.
 4. **INV-SIMD-ALIGN-1 (Byte-Puffer-Alignment):** Byte-Puffer müssen eine ganzzahlig durch 4 teilbare Länge besitzen; es werden keine Annahmen über Speicherausrichtung getroffen. Test: `test_inv_simd_align_1`.
 5. **Injizierbarer Dispatcher:** Ermöglicht zustandslose, thread-sichere Konfiguration (`Dispatcher::auto()`, `Dispatcher::scalar()`, `Dispatcher::new(SimdTarget)`), ohne auf globalen veränderlichen Zustand angewiesen zu sein.
 6. **Skalares Orakel:** Differentialtests verifizieren jeden SIMD-Kernel kontinuierlich gegen die deterministische Skalar-Referenz.
@@ -39,7 +39,7 @@ python3 tools/export_crate.py contextra-simd --out /tmp/my-simd-crate
 ## Minimalbeispiel
 
 ```rust
-use contextra_simd::{compute_distance_trusted, validate_vector, DistanceMetric};
+use contextra_simd::{compute_distance_trusted, DistanceMetric};
 use contextra_simd::dispatch::{Dispatcher, SimdTarget};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -47,8 +47,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let b = [2.0f32, 3.0, 4.0, 5.0];
 
     // Einmalige Prüfung an der Einfügegrenze (Kernels setzen endliche Eingaben voraus)
-    validate_vector(&a)?;
-    validate_vector(&b)?;
 
     // Standard-Berechnung (Runtime-Dispatch auf schnellste verfügbare ISA)
     let dist = compute_distance_trusted(&a, &b, DistanceMetric::Cosine)?;
