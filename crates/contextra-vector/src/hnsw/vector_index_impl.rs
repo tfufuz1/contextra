@@ -11,8 +11,9 @@ use crate::types::VectorIndexStats;
 use super::batch::{BatchContext, SearchContext};
 use super::config::validate_vector;
 use super::sq8_bias::Sq8Bias;
-use super::types::{HnswIndex, HnswNode, SnapshotPinGuard, VectorData};
+use super::types::{HnswIndex, HnswNode, VectorData};
 
+#[allow(dead_code)]
 impl HnswIndex {
     pub(crate) async fn insert_core(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
@@ -294,19 +295,6 @@ impl HnswIndex {
             self.inner.apply_insert(prepared, seq)?;
         }
 
-        let mut seq_log = self.inner.cold.seq_log.write();
-        for op in &ops {
-            match op {
-                super::staging::VectorStagingOp::Insert { doc_id, .. } => {
-                    seq_log.record_insert(*doc_id, seq);
-                }
-                super::staging::VectorStagingOp::Delete { doc_id } => {
-                    seq_log.record_delete(*doc_id, seq);
-                }
-            }
-        }
-        drop(seq_log);
-
         if self.inner.is_rebuild_required() {
             tracing::warn!(
                 "HNSW index rebuild threshold reached (rebuild_threshold: {:.2}, quantizer_drift_threshold: {:.2})",
@@ -316,9 +304,6 @@ impl HnswIndex {
             self.trigger_rebuild_async();
         }
 
-        #[cfg(feature = "partial-index-rebuild")]
-        self.check_and_trigger_partial_rebuild();
-
         self.inner
             .hot
             .last_tx_id
@@ -326,31 +311,14 @@ impl HnswIndex {
         Ok(())
     }
 
-    /// Executes a point-in-time HNSW vector search at a pinned sequence number (`seq_no`).
-    ///
-    /// ## Invariant (v17 K-02 / SSI-Determinism & Pin-first):
-    /// This method pins the sequence log via [`SnapshotPinGuard`] and applies `is_visible(doc_id, seq_no)`
-    /// filtering over all candidates. Searches executed concurrently with background index rebuilds
-    /// ([`super::types::HnswIndexCore::rebuild`]) yield identical document results as pre-rebuild
-    /// searches at the same pinned sequence number, regardless of rebuild progress or graph swaps.
-    ///
-    /// Verified by integration tests `crates/contextra-vector/tests/k02_snapshot_rebuild_determinism.rs` and
-    /// `crates/contextra-vector/tests/hnsw_rebuild_search_consistency.rs` across multiple deterministic seeds and
-    /// targeted timing execution inside the critical rebuild swap window.
+    /// Führt eine Suche aus (Sichtbarkeit kommt über `allowed` im `VectorIndex`).
     pub(crate) async fn search_at_core(
         &self,
         query: &[f32],
         k: usize,
-        seq_no: u64,
+        _seq_no: u64,
     ) -> Result<Vec<ScoredDocument>> {
-        let _pin_guard = SnapshotPinGuard::new(&self.inner, seq_no);
-        let log = {
-            let guard = self.inner.cold.seq_log.read();
-            guard.clone()
-        };
-        let filter_fn = move |doc_id: DocId| -> bool { log.is_visible(doc_id, seq_no) };
-        self.search_filtered_internal(query, k, Some(&filter_fn), Some(seq_no))
-            .await
+        self.search_filtered_internal(query, k, None, None).await
     }
 
     pub(crate) async fn rollback_core(&self, tx: TxId) -> Result<()> {

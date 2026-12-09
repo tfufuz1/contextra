@@ -60,8 +60,6 @@ async fn run_hnsw_rebuild_snapshot_consistency_for_seed(seed: u64) {
     }
     index.commit(tx1).await.expect("commit tx1");
 
-    // 3. Obtain reference search results at pinned snapshot seq=1 BEFORE any deletes or rebuilds
-    index.pin_snapshot(1);
     let query = [10.0, 1.0, 0.0, 0.0];
     let reference_results = index
         .search_at(&query, 10, 1)

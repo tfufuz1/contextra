@@ -5,8 +5,11 @@ use std::path::Path;
 /// Rohe Dateisystem-Klasse von `contextra-sys` ohne Abhängigkeit zu `contextra-types`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SysFsClass {
-    /// Lokales Dateisystem ohne CoW-Besonderheit (`ext4`, `xfs`, `ntfs`, `tmpfs`).
+    /// Lokales Dateisystem ohne CoW-Besonderheit (`ext4`, `xfs`, `ntfs`).
     Local,
+    /// Arbeitsspeicher-Dateisystem (`tmpfs`, `ramfs`): `fsync` ist dort wirkungslos,
+    /// Durability-Messwerte sind ungültig (`PA-37`).
+    Tmpfs,
     /// Lokales Copy-on-Write-Dateisystem (`btrfs`, `zfs`, `apfs`, `refs`).
     CowWithHint,
     /// Netzwerkdateisystem (SMB, NFS).
@@ -22,21 +25,11 @@ pub enum SysFsClass {
 }
 
 /// Klassifiziert den Speicherpfad gemäß `SPEC §9.3`.
+///
+/// Stufe 1 fragt das Betriebssystem (Linux `statfs`, macOS `f_fstypename`, Windows
+/// `GetVolumeInformationW`). Stufe 2 erkennt Cloud-Sync-Ordner am Pfadnamen, denn die liegen
+/// technisch auf einem lokalen Dateisystem. Ist die Klasse unbekannt, wird gewarnt.
 pub fn classify_filesystem(path: &Path) -> SysFsClass {
-    for comp in path.components() {
-        let s = comp.as_os_str().to_string_lossy();
-        let lower = s.to_ascii_lowercase();
-        if lower == "onedrive"
-            || lower.starts_with("onedrive -")
-            || lower == "dropbox"
-            || lower == "icloud drive"
-            || lower == "google drive"
-            || lower == "googledrive"
-        {
-            return SysFsClass::CloudSync;
-        }
-    }
-
     let mut probe = path;
     while !probe.exists() {
         match probe.parent() {
@@ -45,7 +38,30 @@ pub fn classify_filesystem(path: &Path) -> SysFsClass {
         }
     }
 
-    classify_os_fs(probe)
+    let os = classify_os_fs(probe);
+    if matches!(
+        os,
+        SysFsClass::Local | SysFsClass::CowWithHint | SysFsClass::Unknown
+    ) && has_cloud_sync_component(path)
+    {
+        return SysFsClass::CloudSync;
+    }
+    if os == SysFsClass::Unknown {
+        tracing::warn!(path = %path.display(), "Dateisystem nicht erkannt, Klasse Unknown");
+    }
+    os
+}
+
+fn has_cloud_sync_component(path: &Path) -> bool {
+    path.components().any(|comp| {
+        let lower = comp.as_os_str().to_string_lossy().to_ascii_lowercase();
+        lower == "onedrive"
+            || lower.starts_with("onedrive -")
+            || lower == "dropbox"
+            || lower == "icloud drive"
+            || lower == "google drive"
+            || lower == "googledrive"
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -76,8 +92,10 @@ fn classify_os_fs(path: &Path) -> SysFsClass {
         0x4D44 | 0x2011_BAB0 => SysFsClass::FatExfat,
         // BTRFS / ZFS
         0x9123_683E | 0x2FC1_2FC1 => SysFsClass::CowWithHint,
-        // EXT2/3/4, XFS, TMPFS
-        0xEF53 | 0x5846_5342 | 0x0102_1994 => SysFsClass::Local,
+        // TMPFS / RAMFS
+        0x0102_1994 | 0x8584_58F6 => SysFsClass::Tmpfs,
+        // EXT2/3/4, XFS
+        0xEF53 | 0x5846_5342 => SysFsClass::Local,
         _ => SysFsClass::Unknown,
     }
 }
@@ -109,47 +127,57 @@ fn classify_os_fs(path: &Path) -> SysFsClass {
         "msdos" | "exfat" => SysFsClass::FatExfat,
         "macfuse" | "osxfuse" | "fuse" => SysFsClass::Fuse,
         "hfs" => SysFsClass::Local,
+        "tmpfs" => SysFsClass::Tmpfs,
         _ => SysFsClass::Unknown,
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn classify_os_fs(_path: &Path) -> SysFsClass {
-    SysFsClass::Local
+#[cfg(windows)]
+fn classify_os_fs(path: &Path) -> SysFsClass {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetDriveTypeW, GetVolumeInformationW, GetVolumePathNameW, DRIVE_REMOTE,
+    };
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut root = [0u16; 261];
+    // SAFETY: `wide` ist nullterminiert; `root` fasst 261 Zeichen und wird mit dieser Länge übergeben.
+    if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), 261) } == 0 {
+        return SysFsClass::Unknown;
+    }
+    // SAFETY: `root` ist nach erfolgreichem `GetVolumePathNameW` nullterminiert.
+    if unsafe { GetDriveTypeW(root.as_ptr()) } == DRIVE_REMOTE {
+        return SysFsClass::Network;
+    }
+    let mut name = [0u16; 64];
+    // SAFETY: `root` ist nullterminiert, `name` fasst 64 Zeichen; die übrigen Ausgaben sind
+    // optional und werden als Nullzeiger mit Länge 0 übergeben.
+    let ok = unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            name.as_mut_ptr(),
+            64,
+        )
+    };
+    if ok == 0 {
+        return SysFsClass::Unknown;
+    }
+    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    let fstype = String::from_utf16_lossy(name.get(..len).unwrap_or(&[])).to_ascii_lowercase();
+    match fstype.as_str() {
+        "ntfs" => SysFsClass::Local,
+        "refs" => SysFsClass::CowWithHint,
+        "fat" | "fat32" | "exfat" => SysFsClass::FatExfat,
+        _ => SysFsClass::Unknown,
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detects_cloud_sync_folder_names() {
-        assert_eq!(
-            classify_filesystem(Path::new("/home/user/OneDrive/contextra")),
-            SysFsClass::CloudSync
-        );
-        assert_eq!(
-            classify_filesystem(Path::new("/home/user/Dropbox/data")),
-            SysFsClass::CloudSync
-        );
-        assert_eq!(
-            classify_filesystem(Path::new(
-                "/Users/u/Library/Mobile Documents/iCloud Drive/db"
-            )),
-            SysFsClass::CloudSync
-        );
-    }
-
-    #[test]
-    fn classifies_temp_dir_without_rejecting() {
-        let dir = std::env::temp_dir();
-        let class = classify_filesystem(&dir);
-        assert!(
-            matches!(
-                class,
-                SysFsClass::Local | SysFsClass::CowWithHint | SysFsClass::Unknown
-            ),
-            "temp dir classified unexpectedly as {class:?}"
-        );
-    }
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn classify_os_fs(_path: &Path) -> SysFsClass {
+    SysFsClass::Unknown
 }

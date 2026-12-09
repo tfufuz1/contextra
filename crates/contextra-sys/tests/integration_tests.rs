@@ -152,3 +152,29 @@ fn test_typed_error_conversions() {
     let io_poisoned: std::io::Error = poisoned.into();
     assert_eq!(io_poisoned.kind(), std::io::ErrorKind::Other);
 }
+
+/// F1.3: tmpfs wird über `statfs` erkannt, nicht über Pfadmuster (rot vor der Umsetzung).
+#[cfg(target_os = "linux")]
+#[test]
+fn fsclass_tmpfs_wird_ueber_statfs_erkannt() {
+    use contextra_sys::{classify_filesystem, SysFsClass};
+    let shm = std::path::Path::new("/dev/shm");
+    if !shm.is_dir() {
+        return; // kein tmpfs-Mount auf diesem Host
+    }
+    // Pfad ohne "tmp"/"shm"-Muster im Namen: nur die Kernel-Auskunft kann ihn einordnen.
+    assert_eq!(
+        classify_filesystem(&shm.join("nicht_vorhanden/x")),
+        SysFsClass::Tmpfs
+    );
+}
+
+/// Cloud-Sync-Muster bleibt zweite Stufe: Ordner auf lokalem Dateisystem wird `CloudSync`.
+#[test]
+fn fsclass_cloud_muster_ist_zweite_stufe() {
+    use contextra_sys::{classify_filesystem, SysFsClass};
+    let dir = tempfile::tempdir_in(std::env::current_dir().unwrap_or_default());
+    let Ok(dir) = dir else { return };
+    let p = dir.path().join("Dropbox").join("daten");
+    assert_eq!(classify_filesystem(&p), SysFsClass::CloudSync);
+}

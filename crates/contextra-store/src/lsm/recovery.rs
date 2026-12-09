@@ -29,7 +29,7 @@ pub(crate) use crate::util::next_temp_file_counter;
 
 fn map_fs_class(sys: SysFsClass) -> FsClass {
     match sys {
-        SysFsClass::Local => FsClass::Local,
+        SysFsClass::Local | SysFsClass::Tmpfs => FsClass::Local,
         SysFsClass::CowWithHint => FsClass::CowWithHint,
         SysFsClass::Network => FsClass::Network,
         SysFsClass::Fuse => FsClass::Fuse,

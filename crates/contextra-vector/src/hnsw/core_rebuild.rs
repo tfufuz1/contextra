@@ -621,7 +621,7 @@ impl HnswIndexCore {
         // Set rebuilding guard flag atomically.
         // Invariant (v17 K-02 / SSI-Determinism): Setting this flag exposes RebuildStatus::Running.
         // Concurrent `search_at` readers continue executing against the active index structure
-        // with SnapshotPinGuard snapshot filtering intact until Phase 2 swap completes.
+        // with snapshot filtering intact until Phase 2 swap completes.
         // Verified by `crates/contextra-vector/tests/k02_snapshot_rebuild_determinism.rs` and
         // `crates/contextra-vector/tests/hnsw_rebuild_search_consistency.rs`.
         if self.hot.rebuilding.swap(true, Ordering::SeqCst) {
@@ -1302,31 +1302,12 @@ impl HnswIndexCore {
                 .transpose()?
                 .unwrap_or(0);
             let deleted_nodes = self.cold.deleted_nodes.read();
-            let seq_log = self.cold.seq_log.read();
-            let min_retention_seq = seq_log.min_retention_seq();
             let snapshot_tx = self.hot.last_tx_id.load(Ordering::SeqCst);
             let mut all = Vec::with_capacity(nodes.len());
             for (i, node) in nodes.iter().enumerate() {
                 let global_idx = mmap_count + i;
-                if node.committed_tx <= snapshot_tx {
-                    let is_deleted = deleted_nodes.contains(global_idx as u64)
-                        && seq_log
-                            .deletion_seq(node.doc_id)
-                            .is_none_or(|del_seq| del_seq <= snapshot_tx);
-                    if !is_deleted {
-                        all.push((node.doc_id, node.vector.clone(), node.committed_tx, false));
-                    } else if let Some(min_ret_seq) = min_retention_seq {
-                        if let Some(del_seq) = seq_log.deletion_seq(node.doc_id) {
-                            if del_seq >= min_ret_seq {
-                                all.push((
-                                    node.doc_id,
-                                    node.vector.clone(),
-                                    node.committed_tx,
-                                    true,
-                                ));
-                            }
-                        }
-                    }
+                if node.committed_tx <= snapshot_tx && !deleted_nodes.contains(global_idx as u64) {
+                    all.push((node.doc_id, node.vector.clone(), node.committed_tx, false));
                 }
             }
             (all, self.cold.config.clone(), snapshot_tx)
@@ -1335,7 +1316,6 @@ impl HnswIndexCore {
         let rng = self.cold.rng.clone();
         let clock = self.cold.clock.read().clone();
         let new_index = HnswIndex::try_new_with_rng_and_clock(config, rng, clock)?;
-        *new_index.inner.cold.seq_log.write() = self.cold.seq_log.read().clone();
 
         {
             let mmap_guard = self.cold.mmap_index.read();
@@ -1407,69 +1387,49 @@ impl HnswIndexCore {
 
     /// Executes Phase 2 of HNSW rebuild: replays post-snapshot delta changes and atomically swaps
     /// in memory buffers under `write_mutex` lock.
-    ///
-    /// ## Invariant (v17 K-02 / SSI-Determinism & Pin-first):
-    /// The swap occurs atomically while holding `write_mutex`. Pinned snapshot readers (`search_at`)
-    /// retain visibility into pre-rebuild or post-rebuild nodes and evaluate document visibility
-    /// against `seq_log.is_visible(doc_id, seq_no)`, ensuring bit-identical results before, during,
-    /// and after rebuild.
-    ///
-    /// Verified by integration tests `crates/contextra-vector/tests/k02_snapshot_rebuild_determinism.rs` and
-    /// `crates/contextra-vector/tests/hnsw_rebuild_search_consistency.rs`.
+    /// Atomically merges post-snapshot inserts and swaps the rebuilt graph into place.
     fn rebuild_phase2_merge_and_swap(&self, new_index: HnswIndex, snapshot_tx: u64) -> Result<()> {
         let _write_lock = self.hot.write_mutex.lock();
 
-        let delta_changes = self.cold.seq_log.read().changes_since(snapshot_tx);
-
-        for change in delta_changes {
-            match change {
-                crate::hnsw::seq_log::SeqLogChange::Insert { doc_id, seq } => {
-                    let vector_opt = {
-                        let nodes = self.hot.nodes.read();
-                        let doc_map = self.hot.doc_to_node.read();
-                        let mmap_count = self
-                            .cold
-                            .mmap_index
-                            .read()
-                            .as_ref()
-                            .and_then(|m| {
-                                contextra_types::try_narrow::<_, usize>(m.header().node_count())
-                            })
-                            .unwrap_or(0);
-                        if let Some(&global_idx) = doc_map.get(&doc_id.inner()) {
-                            if global_idx >= mmap_count {
-                                let ram_idx = global_idx - mmap_count;
-                                nodes.get(ram_idx).map(|n| n.vector.clone())
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    };
-
-                    if let Some(vector) = vector_opt {
-                        let f32_vec = match vector {
-                            VectorData::F32(v) => v,
-                            VectorData::U8(v) => {
-                                let q_guard = self.cold.quantizer.read();
-                                let q = q_guard.as_ref().ok_or_else(|| {
-                                    VectorError::Index(
-                                        "Quantizer missing during rebuild phase 2 delta replay"
-                                            .into(),
-                                    )
-                                })?;
-                                q.dequantize(&v)?
-                            }
-                        };
-
-                        new_index.inner.do_insert(doc_id, &f32_vec, seq)?;
+        let delta_inserts: Vec<(DocId, VectorData, u64)> = {
+            let nodes = self.hot.nodes.read();
+            let deleted_nodes = self.cold.deleted_nodes.read();
+            let mmap_count = self
+                .cold
+                .mmap_index
+                .read()
+                .as_ref()
+                .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
+                .unwrap_or(0);
+            nodes
+                .iter()
+                .enumerate()
+                .filter_map(|(i, node)| {
+                    let global_idx = mmap_count + i;
+                    if node.committed_tx > snapshot_tx && !deleted_nodes.contains(global_idx as u64)
+                    {
+                        Some((node.doc_id, node.vector.clone(), node.committed_tx))
+                    } else {
+                        None
                     }
+                })
+                .collect()
+        };
+
+        for (doc_id, vector, seq) in delta_inserts {
+            let f32_vec = match vector {
+                VectorData::F32(v) => v,
+                VectorData::U8(v) => {
+                    let q_guard = self.cold.quantizer.read();
+                    let q = q_guard.as_ref().ok_or_else(|| {
+                        VectorError::Index(
+                            "Quantizer missing during rebuild phase 2 delta replay".into(),
+                        )
+                    })?;
+                    q.dequantize(&v)?
                 }
-                crate::hnsw::seq_log::SeqLogChange::Delete { doc_id, .. } => {
-                    new_index.inner.do_delete(doc_id)?;
-                }
-            }
+            };
+            new_index.inner.do_insert(doc_id, &f32_vec, seq)?;
         }
 
         {

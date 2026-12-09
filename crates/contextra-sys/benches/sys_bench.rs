@@ -22,11 +22,25 @@ use contextra_sys::{
 };
 
 fn bench_durability_primitives(c: &mut Criterion) {
-    contextra_testkit::bench_support::require_real_fsync()
-        .expect("durability benchmarks require a validated fsync medium");
+    // PA-37: Gate und Messung müssen dasselbe Medium nutzen. Auf tmpfs oder ohne echten fsync
+    // bricht der Bench mit `INVALID` ab, statt Werte zu liefern.
+    let data_dir = match contextra_testkit::bench_support::bench_data_dir()
+        .and_then(|dir| contextra_testkit::bench_support::require_real_fsync_in(&dir).map(|()| dir))
+    {
+        Ok(dir) => dir,
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.starts_with("INVALID") {
+                eprintln!("{msg}");
+            } else {
+                eprintln!("INVALID: {msg}");
+            }
+            std::process::exit(2);
+        }
+    };
     let mut group = c.benchmark_group("durability");
 
-    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let temp_dir = tempfile::tempdir_in(&data_dir).expect("tempdir im validierten Medium");
     let file_path = temp_dir.path().join("bench_durability.bin");
 
     // Pre-create file

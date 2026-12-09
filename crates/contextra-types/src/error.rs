@@ -580,6 +580,39 @@ pub enum ContextraError {
 
 const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);
 
+/// Grobe Fehlerklasse (`D-110`). Steuert CLI-Exit-Code, MCP-Antwort und den
+/// „nächsten Schritt“ für Agenten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorClass {
+    /// Eingabe oder Konfiguration ist falsch; Aufrufer muss sie ändern.
+    Input,
+    /// Ziel existiert nicht (oder ist gelöscht).
+    NotFound,
+    /// Gleichzeitiger Zugriff oder Versionskonflikt.
+    Conflict,
+    /// Vorübergehend ausgelastet; Wiederholen ist sinnvoll.
+    Overloaded,
+    /// Eingeschränkter Betrieb (z. B. nur lesend).
+    Degraded,
+    /// Snapshot oder Pin ist abgelaufen.
+    Expired,
+    /// Daten oder Handle sind beschädigt bzw. nicht vertrauenswürdig.
+    Integrity,
+    /// Ausgang eines Schreibvorgangs ist unbekannt.
+    OutcomeUnknown,
+    /// Interner Fehler ohne spezifischere Klasse.
+    Internal,
+}
+
+impl ErrorClass {
+    /// Nur `Overloaded` ist ohne Änderung des Aufrufs wiederholbar.
+    #[must_use]
+    pub const fn retryable(self) -> bool {
+        matches!(self, Self::Overloaded)
+    }
+}
+
 #[allow(deprecated)]
 impl From<HnswDeletionError> for ContextraError {
     fn from(err: HnswDeletionError) -> Self {
@@ -588,6 +621,69 @@ impl From<HnswDeletionError> for ContextraError {
 }
 
 impl ContextraError {
+    /// Ordnet den Fehler einer [`ErrorClass`] zu (`D-110`).
+    ///
+    /// Bewusst ohne Wildcard-Arm: eine neue Variante muss hier eingeordnet
+    /// werden, sonst bricht der Build.
+    #[must_use]
+    #[allow(deprecated)]
+    pub fn class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidInput(_)
+            | Self::PolicyViolation(_)
+            | Self::EmbeddingDimensionMismatch { .. }
+            | Self::ParseError(_)
+            | Self::CapabilityUnsupported(_)
+            | Self::SnapshotUnsupportedForSignal(_)
+            | Self::LimitExceeded(_)
+            | Self::KvDeleteModeConfig(_)
+            | Self::DurabilityConfig(_)
+            | Self::ModelMismatch(_)
+            | Self::UnsupportedFilesystem { .. } => ErrorClass::Input,
+            Self::NotFound(_) | Self::CheckpointNotFound | Self::Erased => ErrorClass::NotFound,
+            Self::Conflict(_) | Self::StaleRead(_) | Self::AlreadyLocked { .. } => {
+                ErrorClass::Conflict
+            }
+            Self::Overloaded { .. } => ErrorClass::Overloaded,
+            Self::ReadOnlyDegraded | Self::HnswConnectivityDegraded { .. } => ErrorClass::Degraded,
+            Self::SnapshotExpired { .. } => ErrorClass::Expired,
+            Self::Poisoned { .. }
+            | Self::WalCorruption(_)
+            | Self::ChecksumMismatch(_)
+            | Self::WalApplyFailed { .. }
+            | Self::UnsupportedStoreVersion { .. }
+            | Self::WalTailAmbiguous(_)
+            | Self::WalTruncationDetected(_)
+            | Self::OrphanedVectorReference(_) => ErrorClass::Integrity,
+            Self::DurabilityOutcomeUnknown { .. } => ErrorClass::OutcomeUnknown,
+            Self::Internal(_)
+            | Self::Storage(_)
+            | Self::Io(_)
+            | Self::Transaction(_)
+            | Self::TransactionTimeout { .. }
+            | Self::InvalidSequenceNumber(_)
+            | Self::Index(_)
+            | Self::Text(_)
+            | Self::MemoryBudgetExceeded { .. }
+            | Self::Sandbox(_)
+            | Self::MemoryLimitExceeded(_)
+            | Self::SandboxTimeout(_)
+            | Self::Timeout(_)
+            | Self::Serialization(_)
+            | Self::Json(_)
+            | Self::Crypto(_)
+            | Self::Cluster(_)
+            | Self::Bincode(_)
+            | Self::ModelLoad(_)
+            | Self::CommitTimeout { .. }
+            | Self::KvQuantization(_)
+            | Self::Plugin(_)
+            | Self::GraphRepairFailed(_)
+            | Self::CrossDeviceLink(_)
+            | Self::DirSyncUnavailable { .. } => ErrorClass::Internal,
+        }
+    }
+
     /// Creates a `LimitExceeded` error.
     // ANCHOR[contextra-types:ERR-FN-LIMIT_EXCEEDED]
     pub fn limit_exceeded(limit: usize, context: impl Into<String>) -> Self {

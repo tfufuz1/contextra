@@ -34,9 +34,6 @@ pub struct HnswConfig {
     pub quantizer_drift_threshold: f32,
     /// Optional compute pool for background index rebuilds.
     pub compute_pool: Option<crate::compute_pool::ComputePool>,
-    /// Partial rebuild configuration for hot-path local rebuilds (F-02).
-    #[cfg(feature = "partial-index-rebuild")]
-    pub partial_rebuild_config: crate::partial_rebuild::PartialRebuildConfig,
 }
 
 impl Default for HnswConfig {
@@ -56,8 +53,6 @@ impl Default for HnswConfig {
             quantizer_recalibration_sample_size: 10_000,
             quantizer_drift_threshold: 0.10,
             compute_pool: None,
-            #[cfg(feature = "partial-index-rebuild")]
-            partial_rebuild_config: crate::partial_rebuild::PartialRebuildConfig::default(),
         }
     }
 }
@@ -200,16 +195,6 @@ impl HnswConfigBuilder {
     /// Sets the threshold of consecutive rapid rebuilds that trigger warning alerts.
     pub fn backoff_alert_threshold(mut self, threshold: u32) -> Self {
         self.config.backoff_alert_threshold = threshold;
-        self
-    }
-
-    /// Sets the partial rebuild configuration for local hot-path rebuilds (F-02).
-    #[cfg(feature = "partial-index-rebuild")]
-    pub fn partial_rebuild_config(
-        mut self,
-        config: crate::partial_rebuild::PartialRebuildConfig,
-    ) -> Self {
-        self.config.partial_rebuild_config = config;
         self
     }
 

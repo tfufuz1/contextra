@@ -14,8 +14,8 @@ use super::sq8_bias::Sq8Bias;
 /// Sentinel-Wert für ungültigen / nicht gesetzten Entry-Point in HNSW.
 pub const SENTINEL_NO_ENTRY_POINT: u32 = u32::MAX;
 
-/// Standard-Löschanteil (0.10 = 10 % gelöschte Knoten), ab dem ein Rebuild getriggert wird.
-pub const HNSW_REBUILD_DELETION_RATIO: f64 = 0.10;
+/// Standard-Löschanteil (0.20 = 20 % gelöschte Knoten), ab dem ein Rebuild getriggert wird (SPEC §8.3).
+pub const HNSW_REBUILD_DELETION_RATIO: f64 = 0.20;
 
 /// Default-Seed für die deterministische HNSW-Ebenenzuweisung (wie in hnswlib üblich).
 pub const DEFAULT_LAYER_SEED: u64 = 100;
@@ -70,21 +70,6 @@ impl<'a> Drop for RebuildGuard<'a> {
         // NOTE: SeqCst guarantees all threads observing rebuilding flag observe completed rebuild state.
         self.0.store(false, Ordering::SeqCst);
         self.1.notify_all();
-    }
-}
-
-pub struct SnapshotPinGuard<'a>(pub &'a HnswIndexCore, u64);
-
-impl<'a> SnapshotPinGuard<'a> {
-    pub(super) fn new(core: &'a HnswIndexCore, seq_no: u64) -> Self {
-        core.cold.seq_log.write().pin_snapshot(seq_no);
-        Self(core, seq_no)
-    }
-}
-
-impl<'a> Drop for SnapshotPinGuard<'a> {
-    fn drop(&mut self) {
-        self.0.cold.seq_log.write().unpin_snapshot(self.1);
     }
 }
 
@@ -145,16 +130,13 @@ impl Drop for MutationGuard<'_> {
 /// -> `L4` `hot.doc_to_node`
 /// -> `L5` `cold.deleted_nodes`
 /// -> `L6` `cold.mmap_index`
-/// -> `L7` `cold.quantizer` / `cold.sq8_bias` / `cold.seq_log` / `cold.erased_docs` (Blatt-Locks)
+/// -> `L7` `cold.quantizer` / `cold.sq8_bias` / `cold.erased_docs` (Blatt-Locks)
 /// -> `L8` `hot.arena` (`offsets` -> `capacities` -> `count_offsets` -> `counts` -> `arena`)
 /// -> `L9` `cold.clock` / `cold.metrics_sink` / `cold.traversal_tracker` (Blatt-Locks; vor Callback-Aufruf klonen/droppen)
 #[repr(align(64))]
 pub struct HnswHotCore {
     pub nodes: RwLock<Vec<HnswNode>>,
-    #[cfg(not(feature = "docid-128"))]
     pub doc_to_node: RwLock<BTreeMap<u64, usize>>,
-    #[cfg(feature = "docid-128")]
-    pub doc_to_node: RwLock<BTreeMap<u128, usize>>,
     pub entry_point: AtomicU32,
     pub ram_entry_point: AtomicU32,
     pub max_layer: AtomicU64,
@@ -274,7 +256,6 @@ pub struct HnswColdCore {
     pub durability: crate::persistence::durable::DurabilityState,
     /// Serialisiert parallele `save`-Aufrufe (Lock-Rang L1, vor `write_mutex`).
     pub save_mutex: Mutex<()>,
-    pub seq_log: RwLock<crate::hnsw::seq_log::SequenceLog>,
     pub rebuild_count: AtomicU64,
     pub visited_dead_nodes: AtomicU64,
     pub deleted_nodes: RwLock<RoaringTreemap>,
@@ -286,8 +267,6 @@ pub struct HnswColdCore {
     pub metrics_sink: RwLock<std::sync::Arc<dyn crate::types::MetricsSink>>,
     pub last_rebuild_nanos: AtomicU64,
     pub consecutive_rapid_rebuilds: AtomicU32,
-    #[cfg(feature = "partial-index-rebuild")]
-    pub traversal_tracker: Option<RwLock<crate::partial_rebuild::TraversalTracker>>,
     #[cfg(test)]
     pub fault_injection_insert_target: AtomicU64,
     #[cfg(test)]
@@ -328,8 +307,6 @@ impl HnswIndex {
         config.validate()?;
         let compute_pool = config.compute_pool.clone().unwrap_or_default();
         let ml = 1.0 / (config.m as f64).ln();
-        #[cfg(feature = "partial-index-rebuild")]
-        let partial_rebuild_config = config.partial_rebuild_config.clone();
 
         Ok(Self {
             inner: std::sync::Arc::new(HnswIndexCore {
@@ -364,7 +341,6 @@ impl HnswIndex {
                     mmap_index: RwLock::new(None),
                     durability: crate::persistence::durable::DurabilityState::new(),
                     save_mutex: Mutex::new(()),
-                    seq_log: RwLock::new(crate::hnsw::seq_log::SequenceLog::new()),
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
@@ -377,14 +353,6 @@ impl HnswIndex {
                     metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
                     last_rebuild_nanos: AtomicU64::new(0),
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
-                    #[cfg(feature = "partial-index-rebuild")]
-                    traversal_tracker: if partial_rebuild_config.traversal_window > 0 {
-                        Some(RwLock::new(crate::partial_rebuild::TraversalTracker::new(
-                            partial_rebuild_config,
-                        )))
-                    } else {
-                        None
-                    },
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
                     #[cfg(test)]
@@ -426,8 +394,6 @@ impl HnswIndex {
             std::sync::Arc::new(crate::types::SeededRng::new(DEFAULT_LAYER_SEED));
         let clock: std::sync::Arc<dyn crate::types::Clock> =
             std::sync::Arc::new(super::clock::MonotonicCounterClock::default());
-        #[cfg(feature = "partial-index-rebuild")]
-        let partial_rebuild_config = config.partial_rebuild_config.clone();
 
         Self {
             inner: std::sync::Arc::new(HnswIndexCore {
@@ -462,7 +428,6 @@ impl HnswIndex {
                     mmap_index: RwLock::new(None),
                     durability: crate::persistence::durable::DurabilityState::new(),
                     save_mutex: Mutex::new(()),
-                    seq_log: RwLock::new(crate::hnsw::seq_log::SequenceLog::new()),
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
@@ -475,14 +440,6 @@ impl HnswIndex {
                     metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
                     last_rebuild_nanos: AtomicU64::new(0),
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
-                    #[cfg(feature = "partial-index-rebuild")]
-                    traversal_tracker: if partial_rebuild_config.traversal_window > 0 {
-                        Some(RwLock::new(crate::partial_rebuild::TraversalTracker::new(
-                            partial_rebuild_config,
-                        )))
-                    } else {
-                        None
-                    },
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
                     #[cfg(test)]
@@ -622,54 +579,6 @@ impl HnswIndex {
 
     pub fn rebuild_region_sync(&self, region_node_ids: Vec<u64>) -> Result<()> {
         self.inner.rebuild_region_sync(region_node_ids)
-    }
-
-    #[cfg(feature = "partial-index-rebuild")]
-    pub fn check_and_trigger_partial_rebuild(&self) {
-        let Some(ref tracker_lock) = self.inner.cold.traversal_tracker else {
-            return;
-        };
-        #[allow(clippy::cast_possible_truncation)] // Verhältnis in [0,1]; f32-Präzision genügt
-        let global_tombstone_ratio = self.deleted_ratio() as f32;
-        let tracker = tracker_lock.read();
-
-        let mut tombstone_map = BTreeMap::new();
-        let total_nodes = self.inner.hot.nodes.read().len();
-        let deleted_guard = self.inner.cold.deleted_nodes.read();
-
-        for i in 0..total_nodes {
-            let id = i as u64;
-            tombstone_map.insert(id, deleted_guard.contains(id));
-        }
-
-        let regions = crate::partial_rebuild::should_trigger_partial_rebuild(
-            &tracker,
-            &tombstone_map,
-            global_tombstone_ratio,
-            &self.inner.cold.config.partial_rebuild_config,
-        );
-
-        if let Some(region_node_ids) = regions {
-            let inner = std::sync::Arc::clone(&self.inner);
-            self.inner.cold.compute_pool.execute(move || {
-                let res = inner.rebuild_region_sync(region_node_ids);
-                if let Err(ref e) = res {
-                    tracing::error!("Failed local partial rebuild: {}", e);
-                }
-            });
-        }
-    }
-
-    pub fn compact_seq_log(&self, min_active_seqno: u64) {
-        self.inner.cold.seq_log.write().compact(min_active_seqno);
-    }
-
-    pub fn pin_snapshot(&self, seq_no: u64) {
-        self.inner.cold.seq_log.write().pin_snapshot(seq_no);
-    }
-
-    pub fn unpin_snapshot(&self, seq_no: u64) {
-        self.inner.cold.seq_log.write().unpin_snapshot(seq_no);
     }
 
     /// Gibt den aktuellen globalen Entry-Point-Knotenindex zurück (falls vorhanden).
@@ -1195,6 +1104,7 @@ impl HnswIndex {
 
     /// Rewrites the on-disk HNSW file without erased/deleted nodes, or unlinks it when no live
     /// nodes remain. Returns net disk bytes freed.
+    #[allow(dead_code)]
     pub(crate) fn compact_or_unlink_disk_sync(&self, path: &std::path::Path) -> Result<u64> {
         if !path.exists() {
             return Ok(0);

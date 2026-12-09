@@ -144,24 +144,6 @@ fn test_hnsw_config_builder_and_validation() {
 }
 
 #[tokio::test]
-async fn test_compact_seq_log() {
-    let config = HnswConfig {
-        dimension: 4,
-        ..Default::default()
-    };
-    let index = HnswIndex::try_new(config).expect("valid config");
-    let tx = TxId::new(1);
-    let doc_id = DocId::from(1u64);
-    let vec = vec![1.0, 2.0, 3.0, 4.0];
-
-    index.insert_core(tx, doc_id, &vec).await.expect("insert");
-    index.commit_core(tx).await.expect("commit");
-
-    index.compact_seq_log(10);
-    assert_eq!(index.len_core().await, 1);
-}
-
-#[tokio::test]
 async fn test_invalid_config_error() {
     let config = HnswConfig {
         ef_construction: 5,
@@ -736,4 +718,50 @@ async fn test_insert_traversal_does_not_relock_while_writer_waits() {
         block_on(index.commit_core(tx_id)).expect("commit");
         rx.recv().expect("hook ran").join().expect("writer");
     });
+}
+
+#[tokio::test]
+async fn insert_nan_rejected() {
+    let index = HnswIndex::try_new(test_config(4)).expect("index");
+    let tx = TxId::new(1);
+
+    let invalid_vectors: &[(&str, [f32; 4])] = &[
+        ("NaN", [1.0, f32::NAN, 0.0, 0.0]),
+        ("+Inf", [1.0, f32::INFINITY, 0.0, 0.0]),
+        ("-Inf", [1.0, f32::NEG_INFINITY, 0.0, 0.0]),
+    ];
+
+    for &(label, vec) in invalid_vectors {
+        let err = index
+            .insert_core(tx, DocId::from(1u64), &vec)
+            .await
+            .expect_err("insert_core muss NaN/Inf ablehnen");
+        assert!(
+            matches!(err, VectorError::InvalidInput(_)),
+            "insert_core ({label}): erwartet InvalidInput, erhalten: {err:?}"
+        );
+
+        let err = index
+            .inner
+            .compute_insert(DocId::from(1u64), &vec)
+            .err()
+            .expect("compute_insert muss NaN/Inf ablehnen");
+        assert!(
+            matches!(err, VectorError::InvalidInput(_)),
+            "compute_insert ({label}): erwartet InvalidInput, erhalten: {err:?}"
+        );
+    }
+
+    // Auch ScalarQuantizer::quantize darf keine NaN/Inf-Werte still verarbeiten.
+    let samples: [&[f32]; 2] = [&[0.0, 0.0, 0.0, 0.0], &[1.0, 1.0, 1.0, 1.0]];
+    let quantizer = crate::quantize::ScalarQuantizer::try_train(&samples, 4).expect("train");
+    for &(label, vec) in invalid_vectors {
+        let err = quantizer
+            .quantize(&vec)
+            .expect_err("ScalarQuantizer::quantize muss NaN/Inf ablehnen");
+        assert!(
+            matches!(err, VectorError::InvalidInput(_)),
+            "quantize ({label}): erwartet InvalidInput, erhalten: {err:?}"
+        );
+    }
 }
