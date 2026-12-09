@@ -116,6 +116,8 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
         "contextra-infer-onnx",
         "contextra-infer-ollama",
         "contextra-mvcc",
+        "contextra-sync",
+        "contextra-rank",
     ] {
         assert!(
             !cargo_toml.contains(deprecated_crate),

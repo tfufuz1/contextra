@@ -23,7 +23,6 @@ contextra-ports = { path = "../../../crates/contextra-ports" }
 contextra-store = { path = "../../../crates/contextra-store" }
 contextra-text = { path = "../../../crates/contextra-text" }
 contextra-vector = { path = "../../../crates/contextra-vector", features = ["ports-compat", "mmap"] }
-contextra-rank = { path = "../../../crates/contextra-rank" }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

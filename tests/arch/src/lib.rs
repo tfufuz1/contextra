@@ -32,14 +32,12 @@ pub enum Ring {
 pub const RING_TABLE: &[(&str, Ring)] = &[
     ("contextra-types", Ring::Ring0),
     ("contextra-ports", Ring::Ring0),
-    ("contextra-sync", Ring::Ring0),
     ("contextra-sys", Ring::Ring0),
     ("contextra-simd", Ring::Ring0),
     ("contextra-crypto", Ring::Ring0),
     ("contextra-vector", Ring::Ring0),
     ("contextra-text", Ring::Ring0),
     ("contextra-graph", Ring::Ring0),
-    ("contextra-rank", Ring::Ring0),
     ("contextra-store", Ring::Ring1),
     ("contextra-checkpoint", Ring::Ring1),
     ("contextra-infer-http", Ring::Ring2),
@@ -83,15 +81,8 @@ pub const ALLOWLIST: &[Ausnahme] = &[
     Ausnahme { von: "contextra-crypto", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-graph", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-ports", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme { von: "contextra-rank", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-text", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
     Ausnahme { von: "contextra-vector", nach: "tokio", grund: TOKIO_DEV_GRUND, bis: AUSNAHME_BIS },
-    Ausnahme {
-        von: "contextra-bench",
-        nach: "contextra-rank",
-        grund: "Benchmark-Harness nutzt contextra-rank; in capabilities.toml may_depend_on nicht eingetragen. Auftraggeber entscheidet: Eintrag oder Entfernung.",
-        bis: AUSNAHME_BIS,
-    },
 ];
 
 /// Tage seit 1970-01-01 für ein gregorianisches Datum (Howard-Hinnant-Algorithmus, ohne Zeitbibliothek).

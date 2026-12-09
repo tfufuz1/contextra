@@ -21,15 +21,16 @@ contextra-store = { workspace = true }
 contextra-vector = { workspace = true }
 contextra-text = { workspace = true }
 contextra-checkpoint = { workspace = true }
-contextra-rank = { workspace = true }
-contextra-graph = { workspace = true }
-ahash = { workspace = true }
+contextra-crypto = { workspace = true }
+contextra-graph = { workspace = true, optional = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 parking_lot = { workspace = true }
-tokio-util = { version = "0.7.18", features = ["rt"] }
+rayon = "1"
+roaring = { workspace = true }
+blake3 = { workspace = true }
 
 [dev-dependencies]
 contextra-testkit = { workspace = true }
@@ -40,11 +41,8 @@ loom = "0.7"
 
 [features]
 default = []
-reranking = []
+graph = ["dep:contextra-graph"]
 background-maintenance = []
-graph-connectivity-health = ["contextra-graph/graph-connectivity-health"]
-entity-extraction = []
-auto-extraction-opt-out = []
 
 [[test]]
 name = "integration"
@@ -57,3 +55,7 @@ path = "tests/document_lifecycle.rs"
 [[test]]
 name = "supersedes_semantics"
 path = "tests/supersedes_semantics.rs"
+
+[[test]]
+name = "v3e_red"
+path = "tests/v3e_red.rs"

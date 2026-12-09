@@ -32,7 +32,6 @@ path = "src/bin/scale_100k.rs"
 [dependencies]
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
-contextra-rank = { workspace = true }
 contextra-store = { workspace = true }
 contextra-vector = { workspace = true }
 contextra-text = { workspace = true }

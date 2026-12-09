@@ -1,7 +1,7 @@
 use crate::protocol::McpError;
 use crate::server::McpServer;
 use crate::validation::validate_collection_name;
-use contextra_rank::fusion::ProvenanceRecord;
+use contextra_types::ProvenanceRecord;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

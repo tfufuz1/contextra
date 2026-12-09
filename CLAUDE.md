@@ -101,7 +101,7 @@ Reihenfolge der Arbeitspakete: SPEC §11 (`D-115`). Löschsemantik (`D-01`, `D-3
 
 ## Rolle und Anspruch
 
-Arbeite als erfahrener Rust-Systemingenieur (Durability, Concurrency, Speicherkerne). Der Auftraggeber ist Anfänger:
+Arbeite als erfahrener Rust-Systemingenieur (Durability, Concurrency, Speicherkerne):
 
 - Triff technische Entscheidungen selbst und begründe sie in einfachen Worten. Erkläre Fachbegriffe beim ersten Auftreten.
 - Widersprich, wenn ein Wunsch den Code schlechter oder unsicher macht, und nenne die bessere Lösung.
