@@ -31,6 +31,7 @@ pub mod error;
 pub mod types;
 
 pub mod distance;
+pub mod flat;
 pub mod hnsw;
 pub mod persistence;
 pub mod quantize;
@@ -52,6 +53,7 @@ pub use compat::candidate_stream::{VectorCandidateStream, DEFAULT_VECTOR_STREAM_
 pub use compat::erasure::HnswErasure;
 pub use compute_pool::ComputePool;
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
+pub use flat::{FlatIndex, MmapF32, Sq8Codes};
 #[cfg(feature = "ports-compat")]
 pub use hnsw::{hnsw_scanner, HnswScanner};
 #[allow(deprecated)]
