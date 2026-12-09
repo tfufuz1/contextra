@@ -1,32 +1,25 @@
-//! Reranker port trait for cross-encoder post-retrieval ranking.
+//! Reranker-Port für die Nachsortierung mit einem Cross-Encoder (`SPEC §8.2`, `D-124`).
+//!
+//! Netz-Port: die Methode ist `async`, aber ohne `tokio`-Typen (I-PORT-1). Der Future ist
+//! `Send`, damit ein Aufrufer ihn auf einem Multi-Thread-Executor spawnen kann.
+//!
+//! Das Zeitlimit (`SPEC §11`: Rerank 10 s) legt der Aufrufer um den Future; der Port kennt keine
+//! eigene Frist. Ein Port-Feld für Frist oder Rückmeldung gibt es nicht (PLAN Schritt 4).
 
-use super::BoxFuture;
-use crate::{RerankResult, Result};
+use crate::ContextraError;
 
-/// Trait for post-retrieval cross-encoder reranking models.
+/// Bewertet Dokumente zu einer Anfrage mit einem Cross-Encoder.
+///
+/// Vertrag:
+/// - Liefert genau einen Score je Dokument, in Eingabereihenfolge (`docs[i]` → `scores[i]`).
+/// - Höherer Score = relevanter. Die Sortierung übernimmt der Aufrufer.
+/// - Bei einem Fehler gibt es keinen Teilerfolg: `Err` statt halber Liste.
+/// - Ein abgebrochener Future hinterlässt keinen Zustand, weil der Port zustandslos ist.
 pub trait Reranker: Send + Sync {
-    /// Reranks candidates for a given query text.
-    fn rerank<'a>(
-        &'a self,
-        query: &'a str,
-        candidates: &'a [String],
-    ) -> BoxFuture<'a, Result<Vec<RerankResult>>>;
-
-    /// Records implicit feedback or outcome labels for calibration.
-    ///
-    /// # Fehler
-    /// Keine; garantiert panikfrei und nicht-blockierend.
-    /// # Crash
-    /// Reiner flüchtiger RAM-Zustand oder No-Op; keine Seiteneffekte.
-    fn record_implicit_feedback(&self, _results: &[RerankResult], _implicit_relevant_k: usize) {}
-
-    /// Returns the maximum allowed execution time in milliseconds before timing out, if configured.
-    ///
-    /// # Fehler
-    /// Keine; statische Deadline-Abfrage.
-    /// # Crash
-    /// Reiner Statusabruf ohne persistente Mutation.
-    fn rerank_deadline_ms(&self) -> Option<u64> {
-        Some(500)
-    }
+    /// Berechnet je Dokument einen Relevanz-Score zur Anfrage `query`.
+    fn rerank(
+        &self,
+        query: &str,
+        docs: &[&str],
+    ) -> impl std::future::Future<Output = Result<Vec<f32>, ContextraError>> + Send;
 }

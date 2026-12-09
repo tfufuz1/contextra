@@ -38,6 +38,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **36** Rust-
 | Synchrone Index-Traits | ✔ | ◐ | ◐ | – | `vector_index.rs`, `text_index.rs`, `graph_index.rs` (`D-72`) |
 | `EmbeddingProvider` async ohne `tokio` | ✔ | ◐ | ◐ | – | `embedding.rs` |
 | Vertragstests in `testkit` | ✔ | ✔ | ✔ | – | `contextra-testkit::contract` (Schritt 2); Suite `tests/support/contract_tests.rs`, Lauf `tests/contract_suite.rs` |
+| `Reranker` als `async fn`-Trait (Send, ohne `tokio`) | ✔ | ✔ | ✔ | – | `reranker.rs`; Mock-Test `testkit/tests/reranker_port.rs` (rot vorher: `E0053`) |
 | ohne LLM-Ports | ✔ | ✔ | ✔ | – | `query_rewriter.rs`, `report_signer.rs` entfernt (Schritt 3); Arch-Test `wp1_abgeschlossene_entfernungen_bleiben_absent` |
 
 **Bekannte Defekte und Abweichungen:**
@@ -130,6 +131,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-store` | `CommitApplier` wird vom Applier-Task gerufen | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-testkit` | gibt sie ab (ports Schritt 2) | `crates/contextra-testkit/PLAN.md` §14 |
 | `contextra-infer-http` | `Reranker`-Trait (ports Schritt 4) | `crates/contextra-infer-http/PLAN.md` §14 |
+| `contextra-engine` | `Reranker` nicht mehr dyn-kompatibel: `hybrid_search_reranked` nimmt `Option<&dyn Reranker>` und bricht ab Schritt 4. Umstellung auf generisches `R: Reranker` offen | `crates/contextra-engine/PLAN.md` (kein Schritt dafür vorhanden, offen) |
 
 ## 15. Änderungsprotokoll
 
@@ -139,3 +141,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `3a055b970` | Schritt 1 (`V3E`): Vertrag von `CommitApplier` im Trait-Doc (Reihenfolge, Totalität, Idempotenz, Zweck `freeze_at`) mit ausführbarem Doc-Test. Rot vorher: 0 Doc-Tests (`--doc commit_applier`). Der Doc-Test heißt laut rustdoc `commit_applier::CommitApplier`, nicht `commit_applier_contract`. Partner-Gegenstück: `engine` Schritt 2 (offen) | D-127, D-90, D-72 |
 | 09.12.2026 | `8ae72cdfd` | Schritt 2 (`F1.3`): `conformance.rs`, `contract_tests.rs`, `seal.rs` nach `contextra-testkit::contract`; Features entfernt; `[features]` leer. `contract_tests.rs` als Testcode nach `testkit/tests/support/` (Lib-Gate `-F` hätte 40 Testassertions gezählt). Rot vorher: Arch-Test `ports_ohne_testfeatures_und_vertragsmodule` (Feature-Abschnitt vorhanden). Abweichung: Plan-Gate `rg 'contextra-ports/'` war wirkungslos (Pfad ohne Schrägstrich). Partner: `testkit` Schritt 3 teilweise (Module übernommen, Lauf gegen Testkit-Doppel grün; Lauf gegen Store offen) | D-127, I-PORT-3 |
 | 09.12.2026 | `16149e7b2` | Schritt 3 (`F1.8`): `query_rewriter.rs` und `report_signer.rs` aus `ports` entfernt. Gegenstücke in Nutzern entfernt: `contextra-infer-http` (`query_rewriter.rs`, Test), `contextra` (`query_rewriter.rs`, Test, Re-Export `LlmQueryRewriter`). Rot vorher: Arch-Test mit beiden Pfaden auf der Entfernungsliste (`query_rewriter.rs darf nicht existieren`). `API.md` (generiert) noch mit altem Eintrag, Regeneration offen | D-127, D-141 |
+| 09.12.2026 | `ports-s4` | Schritt 4 (`F3.3`): `Reranker` als `async fn`-Trait (`rerank(&self, query, docs: &[&str]) -> Result<Vec<f32>, ContextraError>`, Future `Send`). `record_implicit_feedback` und `rerank_deadline_ms` entfernt (keine Nutzer außer Konformanz-Prüfung; Zeitlimit SPEC §11 beim Aufrufer). Dyn-Assertion entfernt. Rot vorher: `E0053` im Mock-Test `testkit/tests/reranker_port.rs`. Bruch in `contextra-engine` (8 Fehler) bewusst offen, siehe §14 und `docs/fehlerinventar.md` `PT-01`. `infer-http` implementiert den Port noch nicht (eigener Schritt 4) | D-127, SPEC §11 |

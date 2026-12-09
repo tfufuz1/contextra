@@ -25,8 +25,8 @@ pub mod check {
     use contextra_ports::text_index::{SegmentSynthesizer, TextIndex};
     use contextra_ports::vector_index::{HybridSearchProvider, VectorIndex};
     use contextra_ports::{
-        BoxFuture, BoxStream, ContextChunk, DocId, EntityId, RequestContext, RerankResult, Result,
-        TenantId, TokenBudget, TxId, WorkflowState,
+        BoxFuture, BoxStream, ContextChunk, DocId, EntityId, RequestContext, Result, TenantId,
+        TokenBudget, TxId, WorkflowState,
     };
     use std::mem::drop;
     use std::ops::Bound;
@@ -122,11 +122,12 @@ pub mod check {
         let _ = t.overall_drift_status();
     }
 
-    /// Verifies that [`Reranker`] methods can be invoked.
-    pub fn assert_reranker_contract<T: Reranker>(t: &T, results: &[RerankResult]) {
-        drop(t.rerank("q", &[]));
-        t.record_implicit_feedback(results, 1);
-        let _ = t.rerank_deadline_ms();
+    /// Verifies that [`Reranker::rerank`] can be invoked and that its future is `Send`.
+    pub fn assert_reranker_contract<T: Reranker>(t: &T) {
+        fn ist_send<F: Send>(_: &F) {}
+        let fut = t.rerank("q", &[]);
+        ist_send(&fut);
+        drop(fut);
     }
 
     /// Verifies that [`SegmentSynthesizer`] methods can be invoked.

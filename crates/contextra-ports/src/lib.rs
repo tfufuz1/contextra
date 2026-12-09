@@ -118,7 +118,6 @@ mod dyn_safety {
     fn _assert_dyn_clock(_: Option<&dyn Clock>) {}
     fn _assert_dyn_rng(_: Option<&dyn Rng>) {}
     fn _assert_dyn_id_gen(_: Option<&dyn IdGen>) {}
-    fn _assert_dyn_reranker(_: Option<&dyn Reranker>) {}
     fn _assert_dyn_layer_scanner(_: Option<&dyn LayerScanner>) {}
     fn _assert_dyn_read_gate(_: Option<&dyn ReadGate>) {}
     fn _assert_dyn_erasure_layer(_: Option<&dyn ErasureLayer>) {}
@@ -178,7 +177,6 @@ mod dyn_safety {
         _assert_dyn_clock(None);
         _assert_dyn_rng(None);
         _assert_dyn_id_gen(None);
-        _assert_dyn_reranker(None);
         _assert_dyn_layer_scanner(None);
         _assert_dyn_read_gate(None);
         _assert_dyn_erasure_layer(None);
