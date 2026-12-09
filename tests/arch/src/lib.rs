@@ -1031,6 +1031,63 @@ pub fn check_sync_ausserhalb_sys(
     violations
 }
 
+/// Typen mit Schlüsselmaterial (SPEC R-2, `contextra-crypto` PLAN Schritt 2): Datei und Typname.
+pub const SCHLUESSELTYPEN: &[(&str, &str)] = &[
+    ("crates/contextra-crypto/src/crypto.rs", "KeyManager"),
+    ("crates/contextra-crypto/src/crypto.rs", "SecretString"),
+    ("crates/contextra-crypto/src/install.rs", "InstallKey"),
+];
+
+/// Prüft einen Quelltext: `name` darf weder `Clone`, `Default` noch `Serialize` bekommen
+/// (abgeleitet oder per `impl`), und `Debug` muss von Hand geschrieben sein (geschwärzt).
+pub fn check_schluesseltyp_quelle(src: &str, name: &str) -> Vec<String> {
+    let src = strip_comments_and_strings(src);
+    let mut out = Vec::new();
+    let marker = format!("struct {name}");
+    let Some(pos) = src.find(&marker) else {
+        return vec![format!("{name}: Typ nicht gefunden")];
+    };
+    let before = src.get(..pos).unwrap_or_default();
+    let item_start = before.rfind(['}', ';']).map_or(0, |i| i + 1);
+    let attrs = before.get(item_start..).unwrap_or_default();
+    for verboten in ["Clone", "Default", "Serialize", "Debug"] {
+        if attrs.contains("derive") && attrs.contains(verboten) {
+            out.push(format!("{name}: `#[derive({verboten})]` verboten (R-2)"));
+        }
+    }
+    for line in src.lines() {
+        let l = line.trim();
+        if l.starts_with("impl") && l.contains(&format!("for {name}")) {
+            for verboten in ["Clone", "Default", "Serialize"] {
+                if l.contains(verboten) {
+                    out.push(format!("{name}: `impl {verboten}` verboten (R-2)"));
+                }
+            }
+        }
+    }
+    let manuell = src
+        .lines()
+        .any(|l| l.trim().starts_with("impl") && l.contains("Debug for") && l.contains(name));
+    if !manuell {
+        out.push(format!(
+            "{name}: handgeschriebenes geschwärztes `Debug` fehlt (R-2)"
+        ));
+    }
+    out
+}
+
+/// Wendet [`check_schluesseltyp_quelle`] auf [`SCHLUESSELTYPEN`] an.
+pub fn check_schluesseltypen(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for (datei, name) in SCHLUESSELTYPEN {
+        match std::fs::read_to_string(root.join(datei)) {
+            Ok(src) => out.extend(check_schluesseltyp_quelle(&src, name)),
+            Err(e) => out.push(format!("{datei}: nicht lesbar: {e}")),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1329,61 +1386,4 @@ may_depend_on = []
         assert_eq!(stale.len(), 1, "{stale:?}");
         Ok(())
     }
-}
-
-/// Typen mit Schlüsselmaterial (SPEC R-2, `contextra-crypto` PLAN Schritt 2): Datei und Typname.
-pub const SCHLUESSELTYPEN: &[(&str, &str)] = &[
-    ("crates/contextra-crypto/src/crypto.rs", "KeyManager"),
-    ("crates/contextra-crypto/src/crypto.rs", "SecretString"),
-    ("crates/contextra-crypto/src/install.rs", "InstallKey"),
-];
-
-/// Prüft einen Quelltext: `name` darf weder `Clone`, `Default` noch `Serialize` bekommen
-/// (abgeleitet oder per `impl`), und `Debug` muss von Hand geschrieben sein (geschwärzt).
-pub fn check_schluesseltyp_quelle(src: &str, name: &str) -> Vec<String> {
-    let src = strip_comments_and_strings(src);
-    let mut out = Vec::new();
-    let marker = format!("struct {name}");
-    let Some(pos) = src.find(&marker) else {
-        return vec![format!("{name}: Typ nicht gefunden")];
-    };
-    let before = src.get(..pos).unwrap_or_default();
-    let item_start = before.rfind(['}', ';']).map_or(0, |i| i + 1);
-    let attrs = before.get(item_start..).unwrap_or_default();
-    for verboten in ["Clone", "Default", "Serialize", "Debug"] {
-        if attrs.contains("derive") && attrs.contains(verboten) {
-            out.push(format!("{name}: `#[derive({verboten})]` verboten (R-2)"));
-        }
-    }
-    for line in src.lines() {
-        let l = line.trim();
-        if l.starts_with("impl") && l.contains(&format!("for {name}")) {
-            for verboten in ["Clone", "Default", "Serialize"] {
-                if l.contains(verboten) {
-                    out.push(format!("{name}: `impl {verboten}` verboten (R-2)"));
-                }
-            }
-        }
-    }
-    let manuell = src
-        .lines()
-        .any(|l| l.trim().starts_with("impl") && l.contains("Debug for") && l.contains(name));
-    if !manuell {
-        out.push(format!(
-            "{name}: handgeschriebenes geschwärztes `Debug` fehlt (R-2)"
-        ));
-    }
-    out
-}
-
-/// Wendet [`check_schluesseltyp_quelle`] auf [`SCHLUESSELTYPEN`] an.
-pub fn check_schluesseltypen(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    for (datei, name) in SCHLUESSELTYPEN {
-        match std::fs::read_to_string(root.join(datei)) {
-            Ok(src) => out.extend(check_schluesseltyp_quelle(&src, name)),
-            Err(e) => out.push(format!("{datei}: nicht lesbar: {e}")),
-        }
-    }
-    out
 }

@@ -283,6 +283,11 @@ impl contextra_ports::Vfs for FaultVfs {
         Ok(())
     }
 
+    /// Dateirechte werden nicht simuliert; Fehlerinjektion wie bei `write_atomic`.
+    fn write_atomic_private(&self, path: &Path, data: &[u8]) -> contextra_types::Result<()> {
+        self.write_atomic(path, data)
+    }
+
     fn create_dir_all(&self, path: &Path) -> contextra_types::Result<()> {
         self.check_write_fault()
             .map_err(contextra_types::ContextraError::Io)?;

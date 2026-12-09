@@ -49,6 +49,51 @@ pub(crate) fn set_readonly_verified(path: &Path) -> Result<()> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RealFs;
 
+impl RealFs {
+    /// R-4: `.{ziel}.{pid}.{counter}.tmp` (create_new) → write_all → sync_all → rename → sync_dir.
+    /// Bei `private` hat schon die Temp-Datei nur den Eigentümer als Berechtigten (Unix `0600`,
+    /// Windows Eigentümer-ACL vor dem ersten Schreiben); das Recht bleibt über `rename` erhalten,
+    /// ein Fenster mit Standardrechten gibt es nicht (`D-123`).
+    fn write_atomic_with(&self, path: &Path, data: &[u8], private: bool) -> Result<()> {
+        let tmp_path = super::temp_path_for(path);
+        let write_res = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            if private {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts.open(&tmp_path)?;
+            #[cfg(not(unix))]
+            if private {
+                contextra_sys::set_restrictive_file_acl(&tmp_path)?;
+            }
+            f.write_all(data)?;
+            f.sync_all()
+        })();
+        if let Err(e) = write_res {
+            // Kein unbereinigtes `.tmp` bei Schreib-/Sync-Fehler (Datei existiert evtl. nicht).
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, Recovery entfernt verwaiste Temp-Dateien"
+            )]
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(ContextraError::Io(e));
+        }
+        if let Err(e) = std::fs::rename(&tmp_path, path) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, Recovery entfernt verwaiste Temp-Dateien"
+            )]
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(ContextraError::Io(e));
+        }
+        self.sync_dir(super::parent_dir(path))
+    }
+}
+
 impl Vfs for RealFs {
     fn open_sealed_source(&self, path: &Path) -> Result<Option<std::fs::File>> {
         std::fs::File::open(path)
@@ -81,35 +126,11 @@ impl Vfs for RealFs {
     }
 
     fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()> {
-        // R-4: `.{ziel}.{pid}.{counter}.tmp` (create_new) → write_all → sync_all → rename → sync_dir.
-        let tmp_path = super::temp_path_for(path);
-        let write_res = (|| -> std::io::Result<()> {
-            use std::io::Write;
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp_path)?;
-            f.write_all(data)?;
-            f.sync_all()
-        })();
-        if let Err(e) = write_res {
-            // Kein unbereinigtes `.tmp` bei Schreib-/Sync-Fehler (Datei existiert evtl. nicht).
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, Recovery entfernt verwaiste Temp-Dateien"
-            )]
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(ContextraError::Io(e));
-        }
-        if let Err(e) = std::fs::rename(&tmp_path, path) {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, Recovery entfernt verwaiste Temp-Dateien"
-            )]
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(ContextraError::Io(e));
-        }
-        self.sync_dir(super::parent_dir(path))
+        self.write_atomic_with(path, data, false)
+    }
+
+    fn write_atomic_private(&self, path: &Path, data: &[u8]) -> Result<()> {
+        self.write_atomic_with(path, data, true)
     }
 
     fn create_dir_all(&self, path: &Path) -> Result<()> {

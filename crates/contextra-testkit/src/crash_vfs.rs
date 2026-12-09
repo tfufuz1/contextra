@@ -1059,6 +1059,11 @@ impl Vfs for CrashVfs {
         lift(self.state.lock().write_atomic(path, data))
     }
 
+    /// Dateirechte werden nicht simuliert; das Crash-Verhalten ist das von `write_atomic`.
+    fn write_atomic_private(&self, path: &Path, data: &[u8]) -> Result<()> {
+        self.write_atomic(path, data)
+    }
+
     fn create_dir_all(&self, path: &Path) -> Result<()> {
         lift(self.state.lock().create_dir_all(path))
     }
