@@ -805,9 +805,9 @@ async fn test_manifest_rollover_crash_injection_preserves_old_manifest() {
         .await
         .expect("reopen manifest");
     manifest
-        .append(&ManifestEntry::StoreFormat { version: 6 })
+        .append(&ManifestEntry::StoreFormat { version: 7 })
         .await
-        .expect("append store_format=6");
+        .expect("append store_format=7");
     for path in ["sst-1.sst", "sst-2.sst"] {
         manifest
             .append(&ManifestEntry::Remove {

@@ -43,6 +43,7 @@ mod compaction_sst_name_restart;
 mod crash_kill_durability;
 mod crash_prefix_enumeration;
 mod crash_recovery;
+mod csg2_format;
 mod determinism_injection_test;
 mod docid_128_kv_engine;
 mod durability_mode_feature_gate;

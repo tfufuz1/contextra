@@ -95,18 +95,6 @@ fn encode_str_opt(opt: &Option<String>, out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-fn encode_str_vec(items: &[String], out: &mut Vec<u8>) -> Result<()> {
-    out.extend_from_slice(&checked_u32_len(items.len(), "artifact vec")?.to_le_bytes());
-    for s in items {
-        let b = s.as_bytes();
-        let len = u16::try_from(b.len())
-            .map_err(|_| ContextraError::Serialization("artifact name exceeds u16".into()))?;
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(b);
-    }
-    Ok(())
-}
-
 fn encode_hnsw_item((covered, name): &(u32, String), out: &mut Vec<u8>) -> Result<()> {
     out.extend_from_slice(&covered.to_le_bytes());
     encode_str_opt(&Some(name.clone()), out)
@@ -131,26 +119,6 @@ fn decode_str_opt(data: &[u8], pos: &mut usize) -> Result<Option<String>> {
     let s = std::str::from_utf8(raw)
         .map_err(|_| ContextraError::Serialization("invalid utf-8 in manifest artifact".into()))?;
     Ok(Some(s.to_owned()))
-}
-
-fn decode_str_vec(data: &[u8], pos: &mut usize) -> Result<Vec<String>> {
-    let count = usize::try_from(take_u32(data, pos)?)
-        .map_err(|_| ContextraError::Serialization("artifact vec count overflow".into()))?;
-    if count > data.len().saturating_sub(*pos) / 2 {
-        return Err(ContextraError::Serialization(
-            "artifact vec count exceeds remaining frame".into(),
-        ));
-    }
-    let mut out = Vec::with_capacity(count);
-    for _ in 0..count {
-        let len = usize::from(take_u16(data, pos)?);
-        let raw = take(data, pos, len)?;
-        let s = std::str::from_utf8(raw).map_err(|_| {
-            ContextraError::Serialization("invalid utf-8 in manifest artifact".into())
-        })?;
-        out.push(s.to_owned());
-    }
-    Ok(out)
 }
 
 fn encode_v2_entry(entry: &ManifestEntry, out: &mut Vec<u8>) -> Result<()> {
@@ -212,8 +180,7 @@ fn encode_v2_entry(entry: &ManifestEntry, out: &mut Vec<u8>) -> Result<()> {
             encode_str_opt(&artifacts.time_index_file, out)?;
             encode_str_opt(&artifacts.actor_state_file, out)?;
             encode_str_opt(&artifacts.vis_table_file, out)?;
-            encode_str_vec(&artifacts.vector_segments, out)?;
-            encode_str_vec(&artifacts.text_segments, out)?;
+            encode_segment_refs(&artifacts.segments, out)?;
             // Flag 0 = kein Snapshot, 1 = genau einer (Altform), 2 = Liste mit `u32`-Anzahl
             // (ST-13). Ein einzelner Snapshot bleibt in Altform, damit ältere Leser ihn lesen.
             match artifacts.hnsw_snapshots.as_slice() {
@@ -420,8 +387,7 @@ fn decode_v2_entry(data: &[u8], pos: &mut usize) -> Result<ManifestEntry> {
                 let time_index_file = decode_str_opt(data, pos)?;
                 let actor_state_file = decode_str_opt(data, pos)?;
                 let vis_table_file = decode_str_opt(data, pos)?;
-                let vector_segments = decode_str_vec(data, pos)?;
-                let text_segments = decode_str_vec(data, pos)?;
+                let segments = decode_segment_refs(data, pos)?;
                 let has_hnsw = *take(data, pos, 1)?.first().ok_or_else(|| {
                     ContextraError::Serialization("truncated hnsw flag in manifest".into())
                 })?;
@@ -454,8 +420,7 @@ fn decode_v2_entry(data: &[u8], pos: &mut usize) -> Result<ManifestEntry> {
                     time_index_file,
                     actor_state_file,
                     vis_table_file,
-                    vector_segments,
-                    text_segments,
+                    segments,
                     hnsw_snapshots,
                 }
             } else {
@@ -593,12 +558,112 @@ pub struct FusedFlushArtifacts {
     pub actor_state_file: Option<String>,
     /// Persistierte Sichtbarkeitstabelle (`vis_table-<seq>.bin`).
     pub vis_table_file: Option<String>,
-    /// Persistierte Vektor-Segment-Teildateien (`<= max_rewrite_file_bytes`).
-    pub vector_segments: Vec<String>,
-    /// Persistierte Text-Segment-Teildateien (`<= max_rewrite_file_bytes`).
-    pub text_segments: Vec<String>,
+    /// `CSG2`-Segmente (Vektor, Text, Sichtbarkeit), je Datei `<= max_rewrite_file_bytes`
+    /// (`WPS-02`, `store_format` 7, PLAN §3.3).
+    pub segments: Vec<SegmentRef>,
     /// HNSW-Snapshots `(covered_slots, filename)`, einer je Collection-Generation (ST-13).
     pub hnsw_snapshots: Vec<(u32, String)>,
+}
+
+/// Verweis des Manifests auf eine `CSG2`-Segmentdatei (`WPS-02`, PLAN §3.3).
+///
+/// `[slot_lo, slot_hi)` ist der Slot-Bereich, für den die Datei gilt; `blake3_prefix` und
+/// `len` binden den Verweis an genau diese Datei (Austausch oder Kürzung fällt beim Öffnen auf).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SegmentRef {
+    /// Art des Segments.
+    pub kind: crate::csg2::Csg2Kind,
+    /// Mandant.
+    pub tenant: contextra_types::TenantId,
+    /// Collection.
+    pub col: contextra_types::CatalogColId,
+    /// Collection-Generation.
+    pub gen: contextra_types::GenerationId,
+    /// Erster Slot (inklusiv).
+    pub slot_lo: u32,
+    /// Letzter Slot (exklusiv).
+    pub slot_hi: u32,
+    /// Dateiname relativ zum Datenverzeichnis.
+    pub file: String,
+    /// Die ersten 8 Byte des BLAKE3-Footer-Hashes.
+    pub blake3_prefix: [u8; 8],
+    /// Dateigröße in Byte.
+    pub len: u64,
+}
+
+/// Mindestgröße eines kodierten [`SegmentRef`] (feste Felder + 2-Byte-Namenslänge).
+const SEGMENT_REF_MIN_LEN: usize = 1 + 8 + 4 + 8 + 4 + 4 + 2 + 8 + 8;
+
+fn encode_segment_refs(refs: &[SegmentRef], out: &mut Vec<u8>) -> Result<()> {
+    out.extend_from_slice(&checked_u32_len(refs.len(), "segment refs")?.to_le_bytes());
+    for r in refs {
+        out.push(r.kind as u8);
+        out.extend_from_slice(&r.tenant.as_u64().to_le_bytes());
+        out.extend_from_slice(&r.col.as_u32().to_le_bytes());
+        out.extend_from_slice(&r.gen.as_u64().to_le_bytes());
+        out.extend_from_slice(&r.slot_lo.to_le_bytes());
+        out.extend_from_slice(&r.slot_hi.to_le_bytes());
+        let b = r.file.as_bytes();
+        let len = u16::try_from(b.len())
+            .map_err(|_| ContextraError::Serialization("segment name exceeds u16".into()))?;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(b);
+        out.extend_from_slice(&r.blake3_prefix);
+        out.extend_from_slice(&r.len.to_le_bytes());
+    }
+    Ok(())
+}
+
+fn decode_segment_refs(data: &[u8], pos: &mut usize) -> Result<Vec<SegmentRef>> {
+    let count = usize::try_from(take_u32(data, pos)?)
+        .map_err(|_| ContextraError::Serialization("segment ref count overflow".into()))?;
+    if count > data.len().saturating_sub(*pos) / SEGMENT_REF_MIN_LEN {
+        return Err(ContextraError::Serialization(
+            "segment ref count exceeds remaining frame".into(),
+        ));
+    }
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let kind_raw = *take(data, pos, 1)?
+            .first()
+            .ok_or_else(|| ContextraError::Serialization("truncated segment kind".into()))?;
+        let kind = crate::csg2::Csg2Kind::from_u8(kind_raw).ok_or_else(|| {
+            ContextraError::Serialization(format!("unknown segment kind {kind_raw}").into())
+        })?;
+        let tenant = match take_u64(data, pos)? {
+            0 => contextra_types::TenantId::SYSTEM,
+            raw => contextra_types::TenantId::try_new(raw)?,
+        };
+        let col = contextra_types::CatalogColId(take_u32(data, pos)?);
+        let gen = contextra_types::GenerationId(take_u64(data, pos)?);
+        let slot_lo = take_u32(data, pos)?;
+        let slot_hi = take_u32(data, pos)?;
+        if slot_hi < slot_lo {
+            return Err(ContextraError::Serialization(
+                "segment ref slot range inverted".into(),
+            ));
+        }
+        let name_len = usize::from(take_u16(data, pos)?);
+        let file = std::str::from_utf8(take(data, pos, name_len)?)
+            .map_err(|_| ContextraError::Serialization("invalid utf-8 in segment name".into()))?
+            .to_owned();
+        let blake3_prefix: [u8; 8] = take(data, pos, 8)?
+            .try_into()
+            .map_err(|_| ContextraError::Serialization("invalid segment blake3 prefix".into()))?;
+        let len = take_u64(data, pos)?;
+        out.push(SegmentRef {
+            kind,
+            tenant,
+            col,
+            gen,
+            slot_lo,
+            slot_hi,
+            file,
+            blake3_prefix,
+            len,
+        });
+    }
+    Ok(out)
 }
 
 /// An entry in the SSTable manifest log.
@@ -618,7 +683,7 @@ pub enum ManifestEntry {
     },
     /// A WAL high-water-mark entry recording the valid WAL-tail HMAC at flush/checkpoint time.
     WalCheckpoint { hmac: [u8; 32] },
-    /// Canonical store format marker (`store_format = 6` from V3+, `D-92`).
+    /// Canonical store format marker (`store_format = 7` ab `WPS-02`, `D-92`).
     StoreFormat { version: u32 },
     /// Checkpoint-Anker vor dem Löschen versiegelter `MFW5`-Segmente (`I-12`, `D-81`).
     WalCheckpointV5(crate::wal::mfw5::WalCheckpoint),
