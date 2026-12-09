@@ -36,7 +36,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **42** Rust-
 | --- | --- | --- | --- | --- | --- |
 | `CommitSeq`, `ChunkSlot`, `GenerationId`, `CollectionName` | ✔ | ✔ | ✔ | – | `types/domain/ids.rs` |
 | `ContextraError` ≤ 24 B | ✔ | ✔ | ✔ | – | `const assert` in `error.rs` |
-| `ErrorClass` + `class()` | ✔ | ✗ | ✗ | – | neu, `D-110` |
+| `ErrorClass` + `class()` | ✔ | ✔ | ✔ | – | `error.rs`, Test `error_class_suite`; Arch-Gate (kein `_ =>`) folgt mit `tests/arch` Schritt 5 |
 | ohne `bincode`/`sha2` | ✔ | ✗ | ✗ | – | `error.rs`, `error_dto.rs`, `lib.rs`; `misc.rs:533` (`Sha256` in `ConfigFingerprint::new`) |
 | `DocId` fest `u64` | ✔ | ◐ | ✔ | – | Feature `docid-128` in `ids.rs:165`ff. noch vorhanden |
 | `ProvenanceRecord` hier | ✔ | ✗ | ✗ | – | liegt in `contextra-rank` |
@@ -148,3 +148,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-126 |
+| 09.12.2026 | `84f79ae2f` | Schritt 1: `ErrorClass` und `class()` (ohne Wildcard), `retryable()` nur `Overloaded`; Test `error_class_suite` | D-110 |
