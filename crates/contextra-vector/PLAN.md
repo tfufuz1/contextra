@@ -37,7 +37,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **114** Rust
 | HNSW-Suche lesend | ✔ | ✔ | ✔ | ◐ | `hnsw/`; `search_k10` 28,4 µs (kleiner Index) |
 | Flat-Scan als Grundpfad | ✔ | ✔ | ✔ | ✗ | `flat.rs` (`A-14`); 20k×384-p50 auf R1 noch zu messen |
 | ACORN + exakter Rückfall | ✔ | ◐ | ◐ | ◐ | `acorn/`; 1 %-Filter 809 µs |
-| Löschreparatur + Neuaufbau ab 20 % | ✔ | ✗ | ✗ | ✗ | `partial_rebuild.rs` (0,436 nach 50 %) |
+| Löschreparatur + Neuaufbau ab 20 % | ✔ | ✔ | ✔ | ◐ | `HNSW_REBUILD_DELETION_RATIO = 0.20`; `partial_rebuild.rs` entfernt (`D-122`) |
 | Recall-Gate auf echten Embeddings | ✔ | ✗ | ✗ | ✗ | nur Zufallsdaten (0,604) |
 | Persistenz verdrahtet | ✔ | ◐ | ◐ | – | `persistence/`; `A-16` |
 
@@ -153,3 +153,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/vector-s4` | Schritt 4 (`F1.3`): NaN/Inf-Prüfung in `ScalarQuantizer::quantize` ergänzt, `insert_nan_rejected` grün | D-130, D-132 |
 | 09.12.2026 | `plan/vector-s1` | Schritt 1 (`V1`): `flat.rs` (`FlatIndex`, `Sq8Codes`, `MmapF32`) mit `search(q, k, allowed)`; `flat_exact_recall_is_one` grün | D-70, D-132 |
 | 09.12.2026 | `plan/vector-s2` | Schritt 2 (`V1`): `index.rs` (`VectorIndex`, `SearchRequest`) mit `HNSW([0, covered)) ∪ Flat(tail)`; `seq_log` und `compact_seq_log` entfernt (`A-03`, `A-04`) | D-70, A-03, A-04 |
+| 09.12.2026 | `plan/vector-s3` | Schritt 3 (`F3.4`): Löschreparatur + Neuaufbau ab 20 % (`HNSW_REBUILD_DELETION_RATIO = 0.20`); `partial_rebuild.rs` und Feature `partial-index-rebuild` entfernt (`D-122`); `recall_after_20pct_delete_ge_095` grün | D-122 |

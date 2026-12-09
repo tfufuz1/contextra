@@ -40,7 +40,6 @@ pub mod quantize;
 pub mod acorn;
 pub mod compute_pool;
 pub mod fixed_hasher;
-pub mod partial_rebuild;
 
 /// Workspace-Anbindung (Feature `ports-compat`): Ports, Workspace-Typen, Erasure-Adapter.
 #[cfg(feature = "ports-compat")]
@@ -58,7 +57,7 @@ pub use flat::{FlatIndex, MmapF32, Sq8Codes};
 #[cfg(feature = "ports-compat")]
 pub use hnsw::{hnsw_scanner, HnswScanner};
 #[allow(deprecated)]
-pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus};
+pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{SearchRequest, VectorIndex, DEFAULT_FLAT_THRESHOLD};
 pub use persistence::{HnswHeader, MmapIndex};
 pub use quantize::ScalarQuantizer;

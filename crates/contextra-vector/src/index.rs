@@ -112,6 +112,17 @@ impl VectorIndex {
         Ok(())
     }
 
+    /// Markiert `slot` im HNSW-Beschleuniger als gelöscht und löst ab der Schwelle
+    /// (`HNSW_REBUILD_DELETION_RATIO` = 20 %) den Neuaufbau aus (`I-VEC-4`).
+    pub fn delete(&mut self, slot: ChunkSlot) -> Result<()> {
+        if self.covered_slots.contains(slot.0) {
+            if let Some(ref hnsw) = self.hnsw {
+                hnsw.delete_sync(DocId::from(u64::from(slot.0)))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Baut den HNSW-Beschleuniger für die ersten `count` eingefügten Vektoren auf
     /// bzw. erweitert die Abdeckung bis `count`.
     pub fn build_hnsw_prefix(&mut self, count: usize) -> Result<()> {

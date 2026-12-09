@@ -4,14 +4,14 @@ use contextra_vector::flat::FlatIndex;
 use contextra_vector::types::{ChunkSlot, DistanceMetric};
 use roaring::RoaringBitmap;
 
-/// Erzeugt eine deterministische, geclusterte 5 000 × 384-Fixture
-/// (realistische Struktur statt reinem Zufallsrauschen) für CI-Recall-Tests.
-fn build_clustered_5k_fixture(dim: usize) -> Vec<Vec<f32>> {
-    let n = 5_000usize;
-    let num_clusters = 50usize;
-    let mut state: u64 = 0x5EED_CAFE_1234_5678;
+/// Erzeugt eine deterministische, geclusterte Fixture (realistische Struktur statt Rauschen).
+fn generate_clustered_fixture(
+    n: usize,
+    dim: usize,
+    num_clusters: usize,
+    mut state: u64,
+) -> Vec<Vec<f32>> {
     let mut next_f32 = || -> f32 {
-        // Deterministischer LCG (kein std::rand-Zufall)
         state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
@@ -52,6 +52,19 @@ fn build_clustered_5k_fixture(dim: usize) -> Vec<Vec<f32>> {
         vectors.push(vec);
     }
     vectors
+}
+
+fn cosine_distance_f32(a: &[f32], b: &[f32]) -> f32 {
+    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    let na: f32 = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let nb: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+    1.0 - (dot / (na * nb).max(1e-12))
+}
+
+/// Erzeugt eine deterministische, geclusterte 5 000 × 384-Fixture
+/// (realistische Struktur statt reinem Zufallsrauschen) für CI-Recall-Tests.
+fn build_clustered_5k_fixture(dim: usize) -> Vec<Vec<f32>> {
+    generate_clustered_fixture(5_000, dim, 50, 0x5EED_CAFE_1234_5678)
 }
 
 #[test]
@@ -178,5 +191,70 @@ fn search_does_not_copy_seq_log() {
     assert!(
         results.iter().any(|(slot, _)| slot.0 == 6),
         "Tail-Vektor 6 muss trotz aktivem HNSW-Präfix gefunden werden"
+    );
+}
+
+#[test]
+fn recall_after_20pct_delete_ge_095() {
+    use contextra_vector::{SearchRequest, VectorIndex, HNSW_REBUILD_DELETION_RATIO};
+
+    assert!(
+        (HNSW_REBUILD_DELETION_RATIO - 0.20).abs() < f64::EPSILON,
+        "Rebuild-Schwelle muss 20 % (0.20) sein, ist: {HNSW_REBUILD_DELETION_RATIO}"
+    );
+
+    let n = 1_000usize;
+    let dim = 64usize;
+    let vectors = generate_clustered_fixture(n, dim, 20, 0xD31E_7E20);
+
+    let mut index = VectorIndex::new(DistanceMetric::Cosine, 100);
+    let mut allowed = RoaringBitmap::new();
+    for (i, v) in vectors.iter().enumerate() {
+        let slot = i as u32;
+        index.insert(ChunkSlot(slot), v).expect("insert");
+        allowed.insert(slot);
+    }
+    index.build_hnsw_prefix(n).expect("build_hnsw_prefix");
+
+    // 20 % der Vektoren löschen (jeden 5. Slot)
+    for i in (0..n).step_by(5) {
+        let slot = i as u32;
+        index.delete(ChunkSlot(slot)).expect("delete");
+        allowed.remove(slot);
+    }
+
+    let queries = generate_clustered_fixture(50, dim, 20, 0x9999_2026);
+    let k = 10usize;
+    let mut total_hits = 0usize;
+
+    for q in &queries {
+        let mut exact: Vec<(u32, f32)> = allowed
+            .iter()
+            .map(|id| (id, cosine_distance_f32(q, &vectors[id as usize])))
+            .collect();
+        exact.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        let truth: std::collections::BTreeSet<u32> =
+            exact.iter().take(k).map(|(id, _)| *id).collect();
+
+        let req = SearchRequest::new(q, k, &allowed).with_ef(64);
+        let results = index.search(&req).expect("search");
+        assert_eq!(results.len(), k);
+        for (slot, _) in &results {
+            // I-VEC-4: Gelöschte Knoten erscheinen nie als Treffer
+            assert!(
+                allowed.contains(slot.0),
+                "Gelöschter Slot {} erschien!",
+                slot.0
+            );
+            if truth.contains(&slot.0) {
+                total_hits += 1;
+            }
+        }
+    }
+
+    let recall = total_hits as f64 / (queries.len() * k) as f64;
+    assert!(
+        recall >= 0.95,
+        "Erwartet Recall@10 >= 0.95 nach 20 % Löschungen, erhalten: {recall:.4}"
     );
 }
