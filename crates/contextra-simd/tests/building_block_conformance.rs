@@ -2,21 +2,13 @@
 // ZWECK: Validierung der autarken Baustein-Architektur und Schnittstellen-Integrität für contextra-simd.
 // INVARIANTEN: Deterministische Differential-Konsistenz, Safe API, Fail-Closed Fehlerbehandlung.
 
-use contextra_simd::{
-    compute_distance_f32_bytes_trusted, compute_distance_trusted, validate_vector,
-};
+use contextra_simd::{compute_distance_f32_bytes_trusted, compute_distance_trusted};
 use contextra_simd::{DistanceMetric, SimdError};
 
 #[test]
 fn test_building_block_safe_api_and_validation() -> Result<(), SimdError> {
     let a = [1.0f32, 0.0, 0.0];
     let b = [0.0f32, 1.0, 0.0];
-
-    assert!(validate_vector(&a).is_ok());
-    assert!(validate_vector(&b).is_ok());
-
-    let invalid = [1.0f32, f32::NAN, 0.0];
-    assert!(validate_vector(&invalid).is_err());
 
     let dist = compute_distance_trusted(&a, &b, DistanceMetric::Cosine)?;
     assert_eq!(dist, 1.0);

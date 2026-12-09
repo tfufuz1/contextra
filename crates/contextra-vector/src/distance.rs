@@ -22,13 +22,19 @@ pub struct CosineSimilarityPartsU8 {
 // Distanzfunktionen
 // ---------------------------------------------------------------------------
 
-/// Validates that a vector does not contain NaN or infinite values (INV-SIMD-FINITE-1).
+/// Prüft an der Einfügegrenze, dass ein Vektor kein NaN und kein ±Inf enthält (INV-SIMD-FINITE-1).
+///
+/// Die Distanz-Kernels in `contextra-simd` setzen endliche Eingaben voraus und prüfen selbst nicht
+/// (D-130); diese Funktion ist die einzige Stelle dafür.
 #[inline]
 pub fn validate_vector(vec: &[f32]) -> Result<()> {
-    // Delegation an contextra-simd (verzweigungsfreie Bit-Prüfung). Der Fehlertext bleibt
-    // exakt erhalten: `map_simd_err` würde das Präfix "invalid input: " ergänzen.
-    contextra_simd::validate_vector(vec)
-        .map_err(|_| VectorError::InvalidInput("NaN or Infinity detected in vector".into()))
+    if vec.iter().all(|x| x.is_finite()) {
+        Ok(())
+    } else {
+        Err(VectorError::InvalidInput(
+            "NaN or Infinity detected in vector".into(),
+        ))
+    }
 }
 
 #[inline]
