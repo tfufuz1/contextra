@@ -1335,6 +1335,7 @@ may_depend_on = []
 pub const SCHLUESSELTYPEN: &[(&str, &str)] = &[
     ("crates/contextra-crypto/src/crypto.rs", "KeyManager"),
     ("crates/contextra-crypto/src/crypto.rs", "SecretString"),
+    ("crates/contextra-crypto/src/install.rs", "InstallKey"),
 ];
 
 /// Prüft einen Quelltext: `name` darf weder `Clone`, `Default` noch `Serialize` bekommen
