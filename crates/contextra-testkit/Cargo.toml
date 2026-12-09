@@ -18,9 +18,11 @@ testkit = []
 erasure-conformance = []
 
 [dependencies]
-contextra-ports = { workspace = true, features = ["testkit"] }
+contextra-ports = { workspace = true }
 contextra-types = { workspace = true }
 bytes = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 parking_lot = { workspace = true }
 tracing = { workspace = true }
 

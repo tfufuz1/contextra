@@ -1,9 +1,9 @@
 //! Stage-2 cryptographic record sealing port contracts (WP-11).
 //!
-//! Retained behind `cfg(feature = "stage2")` until Stage-2 implementation.
+//! Bleibt bis zur Stage-2-Implementierung als Vertragstest-Vorlage erhalten (verschoben aus `contextra-ports`).
 
-use crate::erasure::KeyScope;
-use crate::BoxFuture;
+use contextra_ports::erasure::KeyScope;
+use contextra_ports::BoxFuture;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 

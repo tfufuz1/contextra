@@ -34,7 +34,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **36** Rust-
 | `CrashVfs`/`FaultVfs` | ✔ | ✔ | ✔ | – | – |
 | Referenzmodell | ✔ | ✔ | ◐ | – | – |
 | Crash-Matrix als Tabelle | ✔ | ✗ | ✗ | – | `crash_matrix.rs` neu |
-| Port-Vertragstests | ✔ | ✗ | ✗ | – | aus `ports` |
+| Port-Vertragstests | ✔ | ✔ | ◐ | – | aus `ports` übernommen (`contract/`); Lauf gegen Testkit-Doppel grün, gegen Store-Impl offen (Schritt 3) |
 | Scanner-Positivkontrolle | ✔ | ✗ | ✗ | – | `D-102` |
 
 ## 4. Abhängigkeiten
@@ -113,3 +113,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-145 |
+| 09.12.2026 | `8ae72cdfd` | Gegenstück `ports` Schritt 2: `contract/` (conformance, seal) aus `ports` übernommen, `contract_tests` als Testcode unter `tests/support/`. `tests/contract_suite.rs` (7 Vertragsläufe gegen Testkit-Doppel, grün). `FaultVfs::create_dir_all` merkt Verzeichnisse (vorher rot: `sub_dir must exist`). Offen: Lauf gegen Store-Impl (Schritt 3 bleibt offen) | D-127 |

@@ -37,13 +37,13 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **36** Rust-
 | `CommitApplier`, `DurableBatch`, `CommitOutcome` | ✔ | ✔ | ✔ | – | `commit_applier.rs` (Vertrag im Trait-Doc, Doc-Test `commit_applier::CommitApplier`, Schritt 1); einzige Impl außerhalb `store`: `NoopCommitApplier` |
 | Synchrone Index-Traits | ✔ | ◐ | ◐ | – | `vector_index.rs`, `text_index.rs`, `graph_index.rs` (`D-72`) |
 | `EmbeddingProvider` async ohne `tokio` | ✔ | ◐ | ◐ | – | `embedding.rs` |
-| Vertragstests in `testkit` | ✔ | ✗ | ✗ | – | `conformance.rs`, `contract_tests.rs` noch hier |
+| Vertragstests in `testkit` | ✔ | ✔ | ✔ | – | `contextra-testkit::contract` (Schritt 2); Suite `tests/support/contract_tests.rs`, Lauf `tests/contract_suite.rs` |
 | ohne LLM-Ports | ✔ | ✗ | – | – | `query_rewriter.rs`, `report_signer.rs` vorhanden |
 
 **Bekannte Defekte und Abweichungen:**
 
 - `report_signer.rs` beschreibt signierte Berichte („D-130, F.10“ aus fremdem Namensraum); signierte Löschbeweise sind Nicht-Ziel (`D-61`) (`W-131`).
-- Features `conformance`, `contract-tests`, `stage2`, `testkit` machen Testcode im Ring-0-Crate schaltbar.
+- Behoben in Schritt 2: Features `conformance`, `contract-tests`, `stage2`, `testkit` entfernt; Vertragsmodule nach `testkit`. `mint_witness_for_testkit` bleibt öffentlich ohne Gate (Konstruktor `LayerWitness::new` ist `pub(crate)`); Abbau offen.
 
 ## 4. Abhängigkeiten
 
@@ -113,7 +113,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
 | Ring-0 ohne `tokio` | `tests/arch` `ring_regeln_gelten` | 0 Verstöße | ✔ |
-| Test-Features nicht im Release-Baum | CI-Prüfung `cargo tree` | 0 | rot bis Schritt 2 |
+| Test-Features nicht im Release-Baum | `cargo tree -p contextra -e features`, Features `testkit`/`stage2`/`contract-tests`/`conformance` | 0 | ✔ (Schritt 2) |
+| Keine Test-Features, Vertragsmodule in `testkit` | `tests/arch` `ports_ohne_testfeatures_und_vertragsmodule` | 0 Verstöße | ✔ (rot vorher: Feature-Abschnitt vorhanden) |
 
 ## 13. Risiken und Rückfall
 
@@ -136,3 +137,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-127 |
 | 09.12.2026 | `3a055b970` | Schritt 1 (`V3E`): Vertrag von `CommitApplier` im Trait-Doc (Reihenfolge, Totalität, Idempotenz, Zweck `freeze_at`) mit ausführbarem Doc-Test. Rot vorher: 0 Doc-Tests (`--doc commit_applier`). Der Doc-Test heißt laut rustdoc `commit_applier::CommitApplier`, nicht `commit_applier_contract`. Partner-Gegenstück: `engine` Schritt 2 (offen) | D-127, D-90, D-72 |
+| 09.12.2026 | `8ae72cdfd` | Schritt 2 (`F1.3`): `conformance.rs`, `contract_tests.rs`, `seal.rs` nach `contextra-testkit::contract`; Features entfernt; `[features]` leer. `contract_tests.rs` als Testcode nach `testkit/tests/support/` (Lib-Gate `-F` hätte 40 Testassertions gezählt). Rot vorher: Arch-Test `ports_ohne_testfeatures_und_vertragsmodule` (Feature-Abschnitt vorhanden). Abweichung: Plan-Gate `rg 'contextra-ports/'` war wirkungslos (Pfad ohne Schrägstrich). Partner: `testkit` Schritt 3 teilweise (Module übernommen, Lauf gegen Testkit-Doppel grün; Lauf gegen Store offen) | D-127, I-PORT-3 |

@@ -37,6 +37,9 @@
 
 #![forbid(unsafe_code)]
 
+/// Vertragstests der Ports (verschoben aus `contextra-ports`, PLAN Schritt 2).
+pub mod contract;
+
 // ANCHOR[contextra-testkit:MOD-CONFORMANCE-001]
 /// Modul mit standardisierten Konformitätsprüfsuiten für Contextra-Port-Traits.
 pub mod conformance;

@@ -25,7 +25,7 @@
 
 use contextra_ports::{VfsFile, VfsOpenOptions};
 use parking_lot::RwLock;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -62,6 +62,8 @@ pub struct FaultConfig {
 pub struct FaultVfs {
     /// In-Memory Dateispeicher: Pfad -> Dateibytes.
     files: Arc<RwLock<BTreeMap<PathBuf, Vec<u8>>>>,
+    /// Angelegte Verzeichnisse (inkl. Vorfahren), damit `exists` sie meldet (Vfs-Vertrag).
+    dirs: Arc<RwLock<BTreeSet<PathBuf>>>,
     /// Anzahl der versuchten Leseoperationen.
     read_count: Arc<AtomicUsize>,
     /// Anzahl der versuchten Schreiboperationen.
@@ -286,7 +288,10 @@ impl contextra_ports::Vfs for FaultVfs {
     fn create_dir_all(&self, path: &Path) -> contextra_types::Result<()> {
         self.check_write_fault()
             .map_err(contextra_types::ContextraError::Io)?;
-        let _ = path;
+        let mut dirs = self.dirs.write();
+        for vorfahr in path.ancestors().filter(|p| !p.as_os_str().is_empty()) {
+            dirs.insert(vorfahr.to_path_buf());
+        }
         Ok(())
     }
 
@@ -317,7 +322,7 @@ impl contextra_ports::Vfs for FaultVfs {
     fn exists(&self, path: &Path) -> contextra_types::Result<bool> {
         self.check_read_fault()
             .map_err(contextra_types::ContextraError::Io)?;
-        Ok(self.files.read().contains_key(path))
+        Ok(self.files.read().contains_key(path) || self.dirs.read().contains(path))
     }
 
     fn len(&self, path: &Path) -> contextra_types::Result<u64> {

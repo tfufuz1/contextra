@@ -8,23 +8,23 @@
 /// Trait contract verification routines ensuring all trait methods are syntactically
 /// and semantically valid in generic contexts.
 pub mod check {
-    use crate::checkpoint::{Checkpoint, CheckpointCoordinator};
+    use contextra_ports::checkpoint::{Checkpoint, CheckpointCoordinator};
     #[allow(deprecated)]
-    use crate::embedding::TextGenerator;
-    use crate::embedding::{
+    use contextra_ports::embedding::TextGenerator;
+    use contextra_ports::embedding::{
         ContextSegment, EmbeddingProvider, LlmTextGenerator, LlmTextGeneratorStreaming,
         TextEmbeddingEngine,
     };
-    use crate::graph_index::{CommunityResolver, GraphIndex};
-    use crate::lifecycle::{
+    use contextra_ports::graph_index::{CommunityResolver, GraphIndex};
+    use contextra_ports::lifecycle::{
         ContextPreparer, GroundingAssessment, GroundingValidator, ResponseGroundingValidator,
     };
-    use crate::observability::DriftStatusProvider;
-    use crate::reranker::Reranker;
-    use crate::storage::StorageEngine;
-    use crate::text_index::{SegmentSynthesizer, TextIndex};
-    use crate::vector_index::{HybridSearchProvider, VectorIndex};
-    use crate::{
+    use contextra_ports::observability::DriftStatusProvider;
+    use contextra_ports::reranker::Reranker;
+    use contextra_ports::storage::StorageEngine;
+    use contextra_ports::text_index::{SegmentSynthesizer, TextIndex};
+    use contextra_ports::vector_index::{HybridSearchProvider, VectorIndex};
+    use contextra_ports::{
         BoxFuture, BoxStream, ContextChunk, DocId, EntityId, RequestContext, RerankResult, Result,
         TenantId, TokenBudget, TxId, WorkflowState,
     };
@@ -157,19 +157,19 @@ pub mod check {
         drop(t.scan_bounded(Bound::Included(key), Bound::Excluded(key), 10, None));
     }
 
-    /// Verifies that [`crate::vfs::VfsFile`] methods can be invoked in generic contexts.
-    pub fn assert_vfs_file_contract<F: crate::vfs::VfsFile>(f: &F, buf: &mut [u8]) {
+    /// Verifies that [`contextra_ports::vfs::VfsFile`] methods can be invoked in generic contexts.
+    pub fn assert_vfs_file_contract<F: contextra_ports::vfs::VfsFile>(f: &F, buf: &mut [u8]) {
         drop(f.write_at(buf, 0));
         drop(f.set_len(0));
         drop(f.sync_data());
         drop(f.sync_all());
     }
 
-    /// Verifies that [`crate::gate::ReadGate`] methods can be invoked in generic contexts.
-    pub fn assert_read_gate_contract<G: crate::gate::ReadGate>(
+    /// Verifies that [`contextra_ports::gate::ReadGate`] methods can be invoked in generic contexts.
+    pub fn assert_read_gate_contract<G: contextra_ports::gate::ReadGate>(
         g: &G,
         raw_key: &[u8],
-        seq: crate::Seq,
+        seq: contextra_ports::Seq,
         tenant: TenantId,
         doc: DocId,
     ) {
@@ -183,13 +183,12 @@ pub mod check {
         let _ = g.gated_seq(raw_key);
     }
 
-    /// Verifies that [`crate::seal::RecordSealer`] methods can be invoked under `stage2`.
-    #[cfg(feature = "stage2")]
-    pub fn assert_seal_contract<S: crate::seal::RecordSealer>(
+    /// Verifies that [`crate::contract::seal::RecordSealer`] methods can be invoked under `stage2`.
+    pub fn assert_seal_contract<S: crate::contract::seal::RecordSealer>(
         s: &S,
-        ctx: &crate::seal::SealCtx,
+        ctx: &crate::contract::seal::SealCtx,
         key: &[u8],
-        scope: &crate::erasure::KeyScope,
+        scope: &contextra_ports::erasure::KeyScope,
     ) {
         drop(s.seal(ctx, key, b"plain"));
         drop(s.open(key, b"env"));
@@ -197,17 +196,17 @@ pub mod check {
         drop(s.make_slots_durable());
     }
 
-    /// Verifies that [`crate::erasure::ErasureLayer`] and [`crate::erasure::ErasureKernel`] methods can be invoked.
+    /// Verifies that [`contextra_ports::erasure::ErasureLayer`] and [`contextra_ports::erasure::ErasureKernel`] methods can be invoked.
     pub fn assert_erasure_contract<
-        E: crate::erasure::ErasureLayer,
-        K: crate::erasure::ErasureKernel,
+        E: contextra_ports::erasure::ErasureLayer,
+        K: contextra_ports::erasure::ErasureKernel,
     >(
         e: &E,
         k: &K,
-        scope: &crate::erasure::ResolvedScope,
-        cx: &crate::erasure::PurgeCx<'_>,
-        req: &crate::erasure::EraseRequest,
-        id: crate::ErasureId,
+        scope: &contextra_ports::erasure::ResolvedScope,
+        cx: &contextra_ports::erasure::PurgeCx<'_>,
+        req: &contextra_ports::erasure::EraseRequest,
+        id: contextra_ports::ErasureId,
     ) {
         drop(e.layer());
         drop(e.on_gate(scope));
@@ -225,8 +224,8 @@ pub mod check {
         drop(k.store_scanners());
     }
 
-    /// Verifies dynamic object-safety and evaluation conformance of [`crate::policy::EgressPolicy`].
-    pub fn assert_egress_policy_contract<T: crate::policy::EgressPolicy>(
+    /// Verifies dynamic object-safety and evaluation conformance of [`contextra_ports::policy::EgressPolicy`].
+    pub fn assert_egress_policy_contract<T: contextra_ports::policy::EgressPolicy>(
         t: &T,
         ctx: &RequestContext,
         payload: &str,

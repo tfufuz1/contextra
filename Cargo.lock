@@ -861,6 +861,8 @@ dependencies = [
  "loom",
  "parking_lot",
  "proptest",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tracing",

@@ -1,25 +1,28 @@
 //! Contract verification test suite for `Clock`, `Rng`, `Vfs`, and `MetricsSink` implementations.
 //!
 //! # SPEC-REF
-//! Compliance and contract testing suite enabled under feature `contract-tests`.
+//! Vertragstest-Suite (verschoben aus `contextra-ports`, PLAN Schritt 2).
+//!
+//! Testcode: Liegt unter `tests/`, damit das `-F`-Gate (nur `--lib --bins`) die Assertions nicht
+//! als Produktionscode zählt. Die Funktionen sind `pub` und werden über `tests/contract_suite.rs`
+//! eingebunden.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Downstream adapter crates can invoke these generic functions to verify their implementations
 //! satisfy Contextra's behavioral invariants and contracts.
 
-#![cfg(feature = "contract-tests")]
-
-use crate::clock::Clock;
-use crate::error::ContextraError;
-use crate::metrics::MetricsSink;
-use crate::rng::{Rng, SeededRng};
+use contextra_ports::clock::Clock;
+use contextra_ports::error::ContextraError;
+use contextra_ports::metrics::MetricsSink;
+use contextra_ports::rng::{Rng, SeededRng};
 #[cfg(test)]
-use crate::scanner::WitnessLayer;
-use crate::scanner::{LayerScanner, ScanTechnique};
-use crate::storage::StorageEngine;
-use crate::text_index::TextIndex;
-use crate::types::{DocId, TenantId, TxId};
-use crate::vector_index::VectorIndex;
-use crate::vfs::Vfs;
-use crate::RequestContext;
+use contextra_ports::scanner::WitnessLayer;
+use contextra_ports::scanner::{LayerScanner, ScanTechnique};
+use contextra_ports::storage::StorageEngine;
+use contextra_ports::text_index::TextIndex;
+use contextra_ports::types::{DocId, TenantId, TxId};
+use contextra_ports::vector_index::VectorIndex;
+use contextra_ports::vfs::Vfs;
+use contextra_ports::RequestContext;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -334,17 +337,17 @@ pub fn verify_layer_scanner_contract<L: LayerScanner>(scanner: &L, clock: &dyn C
     let tenant = TenantId::try_new(1).unwrap();
     let ctx = RequestContext::new(tenant, TxId(501));
     let target = contextra_types::EraseTarget::Tenant { tenant };
-    let keys = crate::erasure::KeyScope::new(vec![(
-        crate::erasure::KeyPattern::Prefix(b"t:1:".to_vec()),
-        crate::erasure::Verdict::In,
+    let keys = contextra_ports::erasure::KeyScope::new(vec![(
+        contextra_ports::erasure::KeyPattern::Prefix(b"t:1:".to_vec()),
+        contextra_ports::erasure::Verdict::In,
     )])
     .expect("valid key scope");
-    let scope = crate::erasure::ResolvedScope::new(
+    let scope = contextra_ports::erasure::ResolvedScope::new(
         contextra_types::ErasureId::new([0xEE; 16]),
         contextra_types::TargetKind::Tenant,
         &target,
         keys,
-        vec![crate::erasure::DocScope::Tenant { tenant }],
+        vec![contextra_ports::erasure::DocScope::Tenant { tenant }],
         0,
     );
 
@@ -391,7 +394,7 @@ impl Vfs for MemVfs {
         guard
             .get(path)
             .cloned()
-            .ok_or_else(|| ContextraError::NotFound(path.display().to_string()))
+            .ok_or_else(|| ContextraError::NotFound(path.display().to_string().into()))
     }
 
     fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<(), ContextraError> {
@@ -429,7 +432,7 @@ impl Vfs for MemVfs {
         if guard.remove(path).is_some() {
             Ok(())
         } else {
-            Err(ContextraError::NotFound(path.display().to_string()))
+            Err(ContextraError::NotFound(path.display().to_string().into()))
         }
     }
 
@@ -456,7 +459,7 @@ impl Vfs for MemVfs {
         guard
             .get(path)
             .map(|v| v.len() as u64)
-            .ok_or_else(|| ContextraError::NotFound(path.display().to_string()))
+            .ok_or_else(|| ContextraError::NotFound(path.display().to_string().into()))
     }
 
     fn list_dir(&self, path: &Path) -> Result<Vec<String>, ContextraError> {
@@ -465,7 +468,7 @@ impl Vfs for MemVfs {
             .read()
             .map_err(|e| ContextraError::Io(std_io_err(e.to_string())))?;
         if !dirs_guard.contains_key(path) {
-            return Err(ContextraError::NotFound(path.display().to_string()));
+            return Err(ContextraError::NotFound(path.display().to_string().into()));
         }
 
         let files_guard = self
@@ -502,7 +505,7 @@ impl Vfs for MemVfs {
         if dirs_guard.contains_key(path) {
             Ok(())
         } else {
-            Err(ContextraError::NotFound(path.display().to_string()))
+            Err(ContextraError::NotFound(path.display().to_string().into()))
         }
     }
 }
@@ -510,9 +513,9 @@ impl Vfs for MemVfs {
 #[cfg(test)]
 mod self_tests {
     use super::*;
-    use crate::clock::SystemClock;
-    use crate::metrics::{InMemoryMetricsSink, MetricKey, NoopMetricsSink};
-    use crate::rng::SeededRng;
+    use contextra_ports::clock::SystemClock;
+    use contextra_ports::metrics::{InMemoryMetricsSink, MetricKey, NoopMetricsSink};
+    use contextra_ports::rng::SeededRng;
 
     #[test]
     fn test_contract_clock_system_clock() {
@@ -542,10 +545,10 @@ mod self_tests {
             }
             fn scan_units(
                 &self,
-                session: &mut crate::scanner::ScanSession,
+                session: &mut contextra_ports::scanner::ScanSession,
                 _ctx: &RequestContext,
-                _scope: &crate::erasure::ResolvedScope,
-            ) -> crate::Result<()> {
+                _scope: &contextra_ports::erasure::ResolvedScope,
+            ) -> contextra_ports::Result<()> {
                 session.record_control_match();
                 session.record_unit([42u8; 32], false);
                 Ok(())
@@ -571,11 +574,15 @@ mod self_tests {
 
     #[test]
     fn test_contract_egress_policy_allow_and_deny() {
-        use crate::policy::{EgressDecision, EgressPolicy};
+        use contextra_ports::policy::{EgressDecision, EgressPolicy};
 
         struct MockPolicy;
         impl EgressPolicy for MockPolicy {
-            fn evaluate(&self, _ctx: &crate::RequestContext, payload: &str) -> EgressDecision {
+            fn evaluate(
+                &self,
+                _ctx: &contextra_ports::RequestContext,
+                payload: &str,
+            ) -> EgressDecision {
                 if payload.contains("secret") {
                     EgressDecision::Deny("contains secret".into())
                 } else if payload.contains("pii") {
@@ -587,7 +594,10 @@ mod self_tests {
         }
 
         let policy = MockPolicy;
-        let ctx = crate::RequestContext::new(crate::TenantId(1), crate::TxId(1));
+        let ctx = contextra_ports::RequestContext::new(
+            contextra_ports::TenantId(1),
+            contextra_ports::TxId(1),
+        );
         assert_eq!(policy.evaluate(&ctx, "normal data"), EgressDecision::Allow);
         assert_eq!(
             policy.evaluate(&ctx, "user secret data"),
