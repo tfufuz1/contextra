@@ -2,7 +2,7 @@
 // ZWECK: Differentialtest der Finitheitsprüfung gegen die alte Referenzimplementierung
 //        (`iter().any(|v| !v.is_finite())`), Aufgabe A der Distanz-Validierung.
 // INVARIANTEN: Semantik identisch zu f32::is_finite; unausgerichtete Slices; Dimensionen 1..=4097.
-// HOTSPOTS: validate_vector (lib.rs), KernelTable::all_finite (dispatch.rs)
+// HOTSPOTS: validate_vector (lib.rs); die Dispatch-Kernels prüfen nicht mehr (siehe no_finite_check_in_kernels.rs)
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
@@ -108,74 +108,5 @@ fn reference_and_bit_predicate_agree_on_all_exponent_classes() {
             !v[0].is_finite(),
             "bits {bits:#010x}"
         );
-    }
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
-
-    /// Jeder Dispatch-Zielpfad (Skalar, AVX2, AVX-512) muss dieselbe Entscheidung treffen wie die
-    /// Referenz. Ein nicht unterstützter Pfad fällt auf den Skalarpfad zurück (ebenfalls geprüft).
-    #[test]
-    fn every_forced_target_matches_reference(
-        bits in proptest::collection::vec(any::<u32>(), 1..=4097),
-        offset in 0usize..8,
-        inject_bad in any::<bool>(),
-        bad_pos_seed in any::<usize>(),
-        bad_bits in non_finite_bits(),
-    ) {
-        let mut buf: Vec<f32> = vec![0.0; offset];
-        buf.extend(bits.iter().map(|&b| f32::from_bits(force_finite(b))));
-        if inject_bad {
-            let len = buf.len() - offset;
-            let pos = offset + bad_pos_seed % len;
-            buf[pos] = f32::from_bits(bad_bits);
-        }
-        let slice = buf.get(offset..).unwrap();
-        let expected_finite = !reference_rejects(slice);
-        for target in [
-            contextra_simd::SimdTarget::Scalar,
-            contextra_simd::SimdTarget::Avx2,
-            contextra_simd::SimdTarget::Avx512,
-        ] {
-            prop_assert_eq!(
-                contextra_simd::Dispatcher::new(target).all_finite(slice),
-                expected_finite,
-                "target {:?}", target
-            );
-        }
-    }
-}
-
-/// Exhaustive Randfallmatrix: NaN/Inf an jeder Position für Längen um die Blockgrenzen (16 und 64).
-#[test]
-fn bad_value_at_every_position_for_all_targets() {
-    let lengths = [
-        1usize, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 1536, 1537,
-    ];
-    let bad = [
-        f32::NAN,
-        f32::from_bits(0x7F80_0001),
-        f32::from_bits(0xFFC0_0000),
-        f32::INFINITY,
-        f32::NEG_INFINITY,
-    ];
-    for &len in &lengths {
-        for pos in 0..len {
-            for &b in &bad {
-                let mut v = vec![0.5f32; len];
-                v[pos] = b;
-                for target in [
-                    contextra_simd::SimdTarget::Scalar,
-                    contextra_simd::SimdTarget::Avx2,
-                    contextra_simd::SimdTarget::Avx512,
-                ] {
-                    assert!(
-                        !contextra_simd::Dispatcher::new(target).all_finite(&v),
-                        "target {target:?} accepted {b:?} at pos {pos} of len {len}"
-                    );
-                }
-            }
-        }
     }
 }

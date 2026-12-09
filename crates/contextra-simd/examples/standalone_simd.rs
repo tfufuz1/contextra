@@ -4,7 +4,7 @@
 
 use contextra_simd::dispatch::{Dispatcher, SimdTarget};
 use contextra_simd::DistanceMetric;
-use contextra_simd::{compute_distance, validate_vector};
+use contextra_simd::{compute_distance_trusted, validate_vector};
 
 fn main() {
     println!("=== contextra-simd standalone building block example ===");
@@ -20,7 +20,7 @@ fn main() {
     println!("Vector validation successful: finite float values confirmed.");
 
     // 2. High-Level Distanzberechnung
-    match compute_distance(&query, &candidate, DistanceMetric::Cosine) {
+    match compute_distance_trusted(&query, &candidate, DistanceMetric::Cosine) {
         Ok(dist) => println!("Cosine distance (auto dispatch): {dist:.6}"),
         Err(err) => eprintln!("Distance calculation failed: {err}"),
     }

@@ -45,48 +45,6 @@ pub struct CosineSimilarityPartsF32U8 {
     pub norm_b_sq: f32,
 }
 
-// ANCHOR[contextra-simd:SCAL-ALL-FINITE]
-/// Exponent bits of an IEEE-754 binary32 value. All set ⇔ NaN or ±Infinity.
-pub(crate) const F32_EXP_MASK: u32 = 0x7F80_0000;
-
-/// Verzweigungsfreies Bit-Prädikat: `1` falls `bits` NaN oder ±Inf ist, sonst `0`.
-///
-/// `m = (bits & EXP) ^ EXP` ist genau dann `0`, wenn alle Exponentenbits gesetzt sind.
-/// Da `EXP` die Vorzeichenbit-Position nicht enthält, gilt `m < 2^31`; daher ist
-/// `m.wrapping_sub(1) >> 31` genau dann `1`, wenn `m == 0`.
-#[inline(always)]
-pub(crate) fn non_finite_bit(bits: u32) -> u32 {
-    let m = (bits & F32_EXP_MASK) ^ F32_EXP_MASK;
-    m.wrapping_sub(1) >> 31
-}
-
-/// Prüft ohne Verzweigung pro Element, ob alle Werte endlich sind (INV-SIMD-FINITE-1).
-///
-/// Semantik identisch zu `v.iter().all(|x| x.is_finite())`. Die Akkumulation erfolgt über vier
-/// unabhängige OR-Register, damit der Compiler die Schleife vektorisieren kann; am Ende gibt es
-/// genau eine Verzweigung.
-///
-/// # Semantics
-///
-/// Gibt `true` zurück, wenn kein Element NaN oder ±Infinity ist. Leere Slices sind endlich.
-#[inline]
-pub fn all_finite_scalar(v: &[f32]) -> bool {
-    let (mut a0, mut a1, mut a2, mut a3) = (0u32, 0u32, 0u32, 0u32);
-    let mut chunks = v.chunks_exact(4);
-    for chunk in &mut chunks {
-        if let [x0, x1, x2, x3] = chunk {
-            a0 |= non_finite_bit(x0.to_bits());
-            a1 |= non_finite_bit(x1.to_bits());
-            a2 |= non_finite_bit(x2.to_bits());
-            a3 |= non_finite_bit(x3.to_bits());
-        }
-    }
-    for x in chunks.remainder() {
-        a0 |= non_finite_bit(x.to_bits());
-    }
-    (a0 | a1 | a2 | a3) == 0
-}
-
 // ANCHOR[contextra-simd:SCAL-COSINE-F32]
 /// Scalar reference implementation for cosine distance on `f32` slices.
 ///

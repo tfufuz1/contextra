@@ -3,7 +3,7 @@
 // INVARIANTEN: Deterministische Differential-Konsistenz, Safe API, Fail-Closed Fehlerbehandlung.
 
 use contextra_simd::{
-    compute_distance, compute_distance_f32_bytes_trusted, compute_distance_trusted, validate_vector,
+    compute_distance_f32_bytes_trusted, compute_distance_trusted, validate_vector,
 };
 use contextra_simd::{DistanceMetric, SimdError};
 
@@ -18,13 +18,13 @@ fn test_building_block_safe_api_and_validation() -> Result<(), SimdError> {
     let invalid = [1.0f32, f32::NAN, 0.0];
     assert!(validate_vector(&invalid).is_err());
 
-    let dist = compute_distance(&a, &b, DistanceMetric::Cosine)?;
+    let dist = compute_distance_trusted(&a, &b, DistanceMetric::Cosine)?;
     assert_eq!(dist, 1.0);
 
-    let euc = compute_distance(&a, &b, DistanceMetric::Euclidean)?;
+    let euc = compute_distance_trusted(&a, &b, DistanceMetric::Euclidean)?;
     assert!((euc - std::f32::consts::SQRT_2).abs() < 1e-6);
 
-    let dot = compute_distance(&a, &b, DistanceMetric::DotProduct)?;
+    let dot = compute_distance_trusted(&a, &b, DistanceMetric::DotProduct)?;
     assert_eq!(dot, 0.0);
 
     Ok(())
