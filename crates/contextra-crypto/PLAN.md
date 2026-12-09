@@ -37,13 +37,12 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-
 | Argon2id-KEK | ✔ | ✔ | ◐ | ✗ | `crypto.rs`; Ableitungszeit ungemessen |
 | `MFW5`-AEAD | ✔ | ✔ | ✔ | – | Fixtures in `store` |
 | `ledger_mac` | ✔ | ✔ | ◐ | – | Nutzer `store/src/erasure` |
-| ohne `WalHmac` | ✔ | ✗ | ✗ | – | `wal_crypto.rs:38` |
+| ohne `WalHmac` | ✔ | ✔ | ✔ | – | `wal_crypto.rs` gelöscht (Schritt 1); Arch-Test `wp1_abgeschlossene_entfernungen_bleiben_absent` |
 | `install_key` | ✔ | ✗ | ✗ | – | neu, `D-123` |
 | Passphrase als `SecretString` | ✔ | ✗ | ✗ | – | `AU-S02b` |
 
 **Bekannte Defekte und Abweichungen:**
 
-- `WalHmac` lebt weiter, obwohl der WAL `MFW5`-AEAD nutzt (`W-58`).
 - Passphrase wird als `String` übergeben (`AU-S02b`).
 
 ## 4. Abhängigkeiten
@@ -139,3 +138,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-131 |
+| 09.12.2026 | `3a055b970` | Schritt 1: `wal_crypto.rs` (`WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`), 4 Testdateien, altes Fuzz-Target entfernt; neues Fuzz-Target `decrypt_fuzz` | D-131, W-58 |

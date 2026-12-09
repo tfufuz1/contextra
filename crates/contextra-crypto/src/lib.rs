@@ -25,8 +25,6 @@
 //!    mit deterministischer Nonce-Generierung zur Verhinderung von Nonce-Wiederverwendung.
 //! 2. **Schlüsselableitung (KDF):** Schlüsselhierarchie via HKDF (HMAC-SHA256) für
 //!    dateispezifische Teilschlüssel und Ledger-/WAL-MAC-Ableitung.
-//! 3. **WAL-Integrität:** Kryptographische Integritätsketten mittels HMAC-SHA256 für
-//!    das Write-Ahead-Log (WAL).
 //!
 //! ## Invarianten
 //! - `#![forbid(unsafe_code)]`: Es gibt ausnahmslos keinen Unsafe-Code in dieser Crate.
@@ -38,10 +36,8 @@
 pub mod crypto;
 pub mod error;
 pub mod wal_completeness;
-pub mod wal_crypto;
 
 pub use crypto::KeyManager as CryptoKey;
 pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager};
 pub use error::{CryptoError, Result};
 pub use wal_completeness::verify_wal_chain_completeness;
-pub use wal_crypto::{IntegrityVerifier, WalEntrySnapshot, WalHmac};

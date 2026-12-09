@@ -11,8 +11,6 @@
     clippy::disallowed_types
 )]
 
-#[path = "anti_tamper_matrix.rs"]
-mod anti_tamper_matrix;
 #[path = "key_separation_and_edge_cases.rs"]
 mod key_separation_and_edge_cases;
 #[path = "namespace_isolation.rs"]
@@ -21,13 +19,7 @@ mod namespace_isolation;
 mod nonce_reuse;
 #[path = "nonce_stress.rs"]
 mod nonce_stress;
-#[path = "proptest_wal_hmac_v2_collision.rs"]
-mod proptest_wal_hmac_v2_collision;
-#[path = "proptests.rs"]
-mod proptests;
 #[path = "rfc_vectors.rs"]
 mod rfc_vectors;
 #[path = "wal_completeness_tests.rs"]
 mod wal_completeness_tests;
-#[path = "wal_integrity_audit.rs"]
-mod wal_integrity_audit;
