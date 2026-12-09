@@ -126,7 +126,9 @@ impl CollectionHandle {
 
     /// Fügt ein Dokument ein oder aktualisiert es über `UpsertPlan` (`D-88`, genau ein `submit_commit`).
     pub async fn upsert(&self, write: DocumentWrite) -> Result<WriteOutcome> {
-        let existing_manifest = self.read_existing_manifest_under_pin(&write.doc_key).await?;
+        let existing_manifest = self
+            .read_existing_manifest_under_pin(&write.doc_key)
+            .await?;
         let existing_version = existing_manifest.as_ref().map(|m| m.version);
 
         let prepared = prepare_write(
@@ -325,7 +327,9 @@ impl CollectionHandle {
             Ok((scope, fused, degraded))
         })
         .await
-        .map_err(|e| ContextraError::Internal(format!("search worker join failed: {e}").into()))??;
+        .map_err(|e| {
+            ContextraError::Internal(format!("search worker join failed: {e}").into())
+        })??;
 
         let seq = scope.seq();
         let hits = hydrate_once(&self.storage, &scope, &fused).await?;
@@ -450,14 +454,18 @@ impl CollectionHandle {
         opts: ScopeOpts,
     ) -> Result<QueryScope> {
         let pin = self.storage.pin_current();
-        let view = self
-            .applier
-            .view(self.tenant, self.col)
-            .unwrap_or_else(|| {
-                self.applier
-                    .get_or_create_view(self.tenant, self.col, GenerationId(0))
-            });
-        QueryScope::build(pin, view, filter_allowed, principal, &self.erasure_gate, opts)
+        let view = self.applier.view(self.tenant, self.col).unwrap_or_else(|| {
+            self.applier
+                .get_or_create_view(self.tenant, self.col, GenerationId(0))
+        });
+        QueryScope::build(
+            pin,
+            view,
+            filter_allowed,
+            principal,
+            &self.erasure_gate,
+            opts,
+        )
     }
 
     async fn read_existing_manifest_under_pin(

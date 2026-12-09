@@ -16,4 +16,6 @@ pub use fusion::{
 };
 pub use hydrate::{hydrate_once, HydratedHit};
 pub use scope::{Principal, QueryScope, ScopeOpts};
-pub use signals::{run_signals_parallel, run_text_signal, run_vector_signal, DegradePolicy, SignalOutput};
+pub use signals::{
+    run_signals_parallel, run_text_signal, run_vector_signal, DegradePolicy, SignalOutput,
+};
