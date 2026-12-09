@@ -76,7 +76,7 @@ XXH3-64 über den gesamten Key, 16 Shards, 16-Wege-Merge mit synchronen Batches 
 
 ### 6.4 Lesepfad (`D-42`)
 
-Versiegelte SSTables über `contextra_sys::SealedMap` zero-copy, ohne `spawn_blocking`; `MADV_RANDOM` für Punktzugriffe, `MADV_SEQUENTIAL` für Scans. Dateien werden erst nach Drop des letzten Reader-`Arc` gelöscht (Pflicht auf Windows, §9.3). Bloom-Filter in SSTable **V5** mit XXH3-128 (`D-41`). Port `StorageEngine::multi_get_at` (additiv). **Status:** `multi_get_at` ist im Store vorhanden (`lsm/ops/read.rs:181`), `SealedMap`-SSTable-Lesepfad und SSTable V5 sind offen (`F1.4`/`F3.2`).
+Versiegelte SSTables über `contextra_sys::SealedMap` zero-copy, ohne `spawn_blocking`; `MADV_RANDOM` für Punktzugriffe, `MADV_SEQUENTIAL` für Scans. Dateien werden erst nach Drop des letzten Reader-`Arc` gelöscht (Pflicht auf Windows, §9.3). Bloom-Filter in SSTable **V5** mit XXH3-128 (`D-41`). Port `StorageEngine::multi_get_at` (additiv). **Status:** `multi_get_at`, `SealedMap`-SSTable-Lesepfad und SSTable V5 sind im Store umgesetzt.
 
 ### 6.5 `StorageEngine`- und `CommitApplier`-Ports (`S-05`, `D-86`)
 

@@ -56,12 +56,12 @@ Contextra ist als Workspace aus vielen Crates aufgebaut. Die Crates sind in Ring
 | **Port** | Trait, der eine austauschbare Abhängigkeit beschreibt, etwa Zeit oder Dateisystem. Der Kern spricht nur mit Ports, nie direkt mit Betriebssystemfunktionen. | `contextra-ports` | Ist |
 | **`contextra-sys`** | Betriebssystem-Schicht: `mmap`, `DirLock`, `write_atomic`, `sync_dir`, Dateisystemerkennung. Eine der beiden Crates mit `unsafe`-Code. | Ring 0, R-2 | Ist |
 | **`contextra-simd`** | Distanzfunktionen (L2, Skalarprodukt, Cosinus) mit SIMD-Kernen für AVX2, AVX-512 und NEON. Die zweite Crate mit `unsafe`-Code. | Ring 0, R-2 | Ist |
-| **`contextra-sync`** | Fassade für Sperren: `parking_lot` im Normalbau, Loom-Typen unter `cfg(contextra_loom)`. | Ring 0 | Ist |
+| **`contextra-sync`** | *Aufgelöst (`D-128`):* heute Modul `crates/contextra-store/src/sync.rs` (`parking_lot` / `cfg(contextra_loom)`). | Ring 1 (`store`) | Erledigt |
 | **`contextra-crypto`** | Verschlüsselung at rest: Schlüsselverwaltung, Frame-Verschlüsselung für das WAL. | Ring 0 | Ist |
 | **`contextra-vector`** | Vektorindex: Flat-Scan, HNSW, SQ8-Quantisierung, Vektorsegmente. | Ring 0 | Ist |
 | **`contextra-text`** | Volltextsuche mit BM25, WAND und deutschem Analyzer. | Ring 0 | Ist |
 | **`contextra-graph`** | Graph-Schicht (CSR, Personalized PageRank). Hinter Feature `graph`, Default aus (`D-58`). | Ring 0 | Ist |
-| **`contextra-rank`** | Fusion mehrerer Trefferlisten (RRF) und Kalibrierung. | Ring 0 | Ist |
+| **`contextra-rank`** | *Aufgelöst (`D-135`):* Fusion liegt in `crates/contextra-engine/src/search/fusion.rs`, `ProvenanceRecord` und `RRF_K` in `contextra-types`. | Ring 3 (`engine`) | Erledigt |
 | **`contextra-store`** | LSM-Speicherengine mit WAL, SSTables, Manifest, Löschkern und MVCC-Modul `txn/`. | Ring 1 | Ist |
 | **`contextra-checkpoint`** | Backup und Restore. | Ring 1 | Ist |
 | **`contextra-ingest`** | Dateiformat-Extraktion, Normalisierung und strukturbewusstes Chunking. Im Workspace, aber noch ohne Aufrufer. | Ring 2 | Teilweise |
@@ -69,7 +69,7 @@ Contextra ist als Workspace aus vielen Crates aufgebaut. Die Crates sind in Ring
 | **`contextra`** | Öffentliche Fassade und Builder für Einbettung in eigene Software. | Ring 4 | Ist |
 | **`contextra-mcp`** | MCP-Server über Standard-Ein- und Ausgabe, ohne Netzwerk-Listener. | Ring 4 | Ist |
 | **`contextra-cli`** | Binary `contextra` mit Unterbefehlen. | Ring 4 | Teilweise |
-| **`contextra-gui`** | Lokale Oberfläche (`eframe`), hinter Feature `gui`. Nicht Teil von Version 1.0. | Ring 4, `D-65` | Teilweise |
+| **`contextra-gui`** | Lokale Oberfläche (`eframe`), zurückgestellt nach 1.0 (`D-144`, aus dem Workspace ausgeschlossen). | Ring 4, `D-65`/`D-144` | Zurückgestellt |
 | **`contextra-testkit`** | Testwerkzeuge: Mocks, `CrashVfs`, `FaultVfs`, Referenzmodell. | T | Ist |
 | **Unsafe-Insel** | Die beiden Crates `contextra-sys` und `contextra-simd`, in denen `unsafe` erlaubt ist. Jeder Block braucht einen `// SAFETY:`-Kommentar. | R-2 | Ist |
 | **Aufnahmekriterien** | Sechs Bedingungen, die ein neues Crate erfüllen muss, etwa Fuzz-Target, Benchmark und CI auf drei Betriebssystemen. | SPEC §3.3 | Ist |
@@ -202,7 +202,7 @@ Contextra unterscheidet strikt zwischen „nicht mehr sichtbar machen“ und „
 | **Hybrid-Suche** | Kombination von Vektorsuche, Volltextsuche und optional Graph-Suche. Die Treffer werden in einer gemeinsamen Rangliste zusammengeführt. | `crates/contextra-engine/src/collection/search/hybrid/` | Ist |
 | **Signal** | Eine einzelne Suchquelle innerhalb der Hybrid-Suche, etwa Vektor, Text oder Graph. | SPEC §8.2 | Ist |
 | **`QueryScope`** | Eingeschränkter Suchbereich mit Snapshot, Mandant, erlaubten Slots und Taint-Ausschluss. Jedes Signal nimmt ausschließlich diesen Typ entgegen. | SPEC §8.2 (`D-71`) | Soll |
-| **RRF** (Reciprocal Rank Fusion) | Verfahren, das Trefferlisten nach Rang zusammenführt: Ein Treffer bekommt pro Liste den Wert `1 / (k + Rang)`. Der Standardwert `k` ist 60. | `crates/contextra-rank/src/fusion/rrf.rs`, SPEC §8.2 | Ist |
+| **RRF** (Reciprocal Rank Fusion) | Verfahren, das Trefferlisten nach Rang zusammenführt: Ein Treffer bekommt pro Liste den Wert `1 / (k + Rang)`. Der Standardwert `k` ist 60 (`contextra_types::RRF_K`). | `crates/contextra-engine/src/search/fusion.rs`, SPEC §8.2 | Ist |
 | **Gewichtete RRF** | RRF mit einem Gewicht je Signal (Standard: Vektor 1,0, Text 0,65, Graph 0,35). Im Code als `weighted_reciprocal_rank_fusion`. Der in der Spezifikation genannte Name `fuse_weighted` existiert im Code nicht. | `rrf.rs`, SPEC §8.2 (`D-59`) | Teilweise |
 | **mRRF** und **Resonanz-Bonus** | Varianten der Fusion. Sie werden nur Standard, wenn sie in der Auswertung besser abschneiden. | `rrf.rs`, `fusion/resonance.rs` | Ist |
 | **Kandidatenpool** | Anzahl Treffer, die jedes Signal liefert, bevor die Fusion sie kürzt. Die Spezifikation nennt die Formel `max(4·k, 50)`. Im Code gibt es einen Overfetch-Faktor für Kandidatenlimits, die exakte Formel habe ich dort nicht gefunden. | SPEC §8.2, `crates/contextra-engine/src/collection/search/hybrid/mod.rs` | Teilweise |

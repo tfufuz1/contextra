@@ -732,12 +732,11 @@ fn has_subsequent_valid_frame(
                                 // + gültiger Sync (da `prev_tag` am korrupten Frame unklar sein kann);
                                 // unverschlüsselt prüfen wir voll über CRC+Decode!
                                 let is_followup = if header.is_encrypted() {
-                                    let end_ok = slice
+                                    let _ = key_manager;
+                                    slice
                                         .get(need - 4..need)
                                         .and_then(|s| s.first_chunk::<4>().copied())
-                                        .is_some_and(|e| u32::from_le_bytes(e) == !len_u32);
-                                    let _ = key_manager;
-                                    end_ok
+                                        .is_some_and(|e| u32::from_le_bytes(e) == !len_u32)
                                 } else {
                                     matches!(
                                         inspect_frame_slice(

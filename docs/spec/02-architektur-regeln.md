@@ -11,25 +11,25 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `contextra-types` | 0/B | Grundtypen (`CommitSeq`, `ChunkSlot`, `GenerationId`, `CollectionId`, `CollectionName`, `DocId`, `ProvenanceRecord`), `ContextraError` ≤ 24 B, `ErrorClass` | – | – | umbauen (`D-126`) | ✔ | ◐ | ✔ | – | `F1.3` |
 | `contextra-ports` | 0/B | Traits: synchron für Speicher/Index (`Clock`, `Rng`, `Vfs`, `StorageEngine`, `CommitApplier`), `async fn` für Netz (`EmbeddingProvider`, `Reranker`) | `types` | `types` | umbauen (`D-127`) | ✔ | ◐ | ◐ | – | `V3E` |
-| `contextra-sync` | 0/A | Sync-Fassade (`parking_lot` / `cfg(contextra_loom)`) | – | entfällt | verschmelzen in `store` (`D-128`) | ✔ | ✗ | ✔ | – | `V3R` |
+| `contextra-sync` | 0/A | Sync-Fassade (`parking_lot` / `cfg(contextra_loom)`) | – | entfällt | verschmolzen in `store` (`D-128`, erledigt) | ✔ | ✔ | ✔ | – | `V3R` |
 | `contextra-sys` | 0/A | Einziger Durable-Write-Pfad: `fsync`, `sync_dir`/`DirSyncStatus`, `write_atomic`, `DirLock`, `mmap`, `FsClass`, Windows-ACL | – | – | behalten (`D-129`) | ✔ | ◐ | ◐ | ◐ | `F1.3` |
 | `contextra-simd` | 0/A | Distanz-Kernels (AVX2, NEON; AVX-512 hinter Feature, Default aus) | `types` (opt.) | `types` (opt.) | behalten (`D-130`) | ✔ | ✔ | ✔ | ◐ | `F1.3` |
 | `contextra-crypto` | 0/A | `KeyManager` (Argon2id, HKDF), `MFW5`-AEAD, `ledger_mac`, `install_key` | `ports`, `types` | `ports`, `types` | umbauen (`D-131`) | ✔ | ◐ | ◐ | ✗ | `F1.6` |
 | `contextra-vector` | 0/A | Flat-Scan (Grundpfad) + HNSW (Beschleuniger), SQ8, ACORN mit exaktem Rückfall, Segmente per `mmap` | `simd`, `ports`/`sys`/`types` (opt.) | `simd`, `ports`, `sys`, `types` | umbauen (`D-132`) | ✔ | ◐ | ◐ | ◐ | `V1` |
 | `contextra-text` | 0/A | BM25/WAND, BM25F mit `heading_path`, deutscher Analyzer, Statistik über `allowed` | `ports`/`types` (opt.) | `ports`, `types` | umbauen (`D-133`) | ✔ | ◐ | ◐ | ◐ | `F2.4` |
 | `contextra-graph` | 0/A | CSR-Graph, PPR | `ports`/`types` (opt.) | unverändert | zurückstellen nach 1.0 (`D-134`) | ✔ | ◐ | ◐ | ◐ | `F1.7` |
-| `contextra-rank` | 0/A | RRF, Top-k | `ports`/`types` (opt.) | entfällt | verschmelzen in `engine` (`D-135`) | ✔ | ✗ | ✔ | ◐ | `V1` |
-| `contextra-store` | 1/B | LSM, `MFW5`-WAL, WAL-Writer-Aktor, `CatalogState`, `VisTable`, `txn/`, Löschkern, `store_format` 6 | `crypto`, `ports`, `sync`, `sys`, `types` | `crypto`, `ports`, `sys`, `types` | umbauen (`D-136`) | ✔ | ◐ | ◐ | ◐ | `V3E` |
+| `contextra-rank` | 0/A | RRF, Top-k | – | entfällt | verschmolzen in `engine` (`D-135`, erledigt) | ✔ | ✔ | ✔ | ◐ | `V1` |
+| `contextra-store` | 1/B | LSM, `MFW5`-WAL, WAL-Writer-Aktor, `CatalogState`, `VisTable`, `txn/`, Löschkern, `store_format` 6 | `crypto`, `ports`, `sys`, `types` | `crypto`, `ports`, `sys`, `types` | umbauen (`D-136`) | ✔ | ◐ | ◐ | ◐ | `V3E` |
 | `contextra-checkpoint` | 1/B | Sicherung und Wiederherstellung mit Index-Neuaufbau | `ports`, `types` | `ports`, `sys`, `types` | umbauen (`D-137`) | ✔ | ◐ | ◐ | ✗ | `F1.5` |
 | `contextra-infer-http` | 2/A | Embedding über Ollama/OpenAI-kompatibel, Provider-Fabrik, Fingerprint, degradierter Modus; Rerank hinter Feature | `ports`/`types` (opt.) | `ports`, `types` | umbauen (`D-138`) | ✔ | ◐ | ◐ | ✗ | `F0.2` |
 | `contextra-ingest` | 2/A | Format-Extraktion (Text, PDF, DOCX, E-Mail), Normalisierung, einziger Chunker, Worker-Protokoll | – (kein Member, baut nicht) | `types` | umbauen und aufnehmen (`D-139`) | ✔ | ✗ | ✗ | ✗ | `F0.6` |
-| `contextra-engine` | 3/C | Collections, Dokumentmodell, Commit über `submit_commit`, `CommitApplier`-Sichten, Hybrid-Suche mit `QueryScope`, Fusion, Kontext-Packer, Löschkette | `checkpoint`, `graph`, `ports`, `rank`, `store`, `text`, `types`, `vector` | `checkpoint`, `crypto`, `graph` (opt.), `ports`, `store`, `text`, `types`, `vector` | umbauen (`D-140`) | ✔ | ◐ | ◐ | ✗ | `V3E` |
+| `contextra-engine` | 3/C | Collections, Dokumentmodell, Commit über `submit_commit`, `CommitApplier`-Sichten, Hybrid-Suche mit `QueryScope`, Fusion, Kontext-Packer, Löschkette | `checkpoint`, `crypto`, `graph`, `ports`, `store`, `text`, `types`, `vector` | `checkpoint`, `crypto`, `graph` (opt.), `ports`, `store`, `text`, `types`, `vector` | umbauen (`D-140`) | ✔ | ◐ | ◐ | ✗ | `V3E` |
 | `contextra` | 4/C | Fassade (≤ 20 `pub fn`), `ContextraBuilder`, Composition Root | `engine`, `ports`, `types` | `engine`, `ports`, `types`, `infer-http` (opt.), `ingest` (opt.) | umbauen (`D-141`) | ✔ | ◐ | ◐ | – | `F0.2` |
-| `contextra-mcp` | 4/C | MCP über Stdio, drei Rechte-Stufen (§8.8) | `contextra`, `ports`, `rank`, `types` | `contextra`, `types` | umbauen (`D-142`) | ✔ | ◐ | ◐ | – | `F1.8` |
-| `contextra-cli` | 4/C | Binary `contextra` (CLI, `mcp`, `ingest-worker`) | `contextra`, `gui` (opt.), `infer-http`, `mcp`, `ports` | `contextra`, `mcp` | ausbauen (`D-143`) | ✔ | ◐ | ✗ | – | `F0.4` |
-| `contextra-gui` | 4/C | Lokale Oberfläche (§8.10) | `contextra`, `types` | kein Member | zurückstellen nach 1.0 (`D-144`) | ✔ | ◐ | ◐ | – | `F1.9` |
+| `contextra-mcp` | 4/C | MCP über Stdio, drei Rechte-Stufen (§8.8) | `contextra`, `ports`, `types` | `contextra`, `types` | umbauen (`D-142`) | ✔ | ◐ | ◐ | – | `F1.8` |
+| `contextra-cli` | 4/C | Binary `contextra` (CLI, `mcp`, `ingest-worker`) | `contextra`, `infer-http`, `mcp`, `ports` | `contextra`, `mcp` | ausbauen (`D-143`) | ✔ | ◐ | ✗ | – | `F0.4` |
+| `contextra-gui` | 4/C | Lokale Oberfläche (§8.10) | `contextra`, `types` | kein Member | zurückgestellt nach 1.0 (`D-144`, erledigt) | ✔ | ✔ | ◐ | – | `F1.9` |
 | `contextra-testkit` | T | Mocks, `CrashVfs`, `FaultVfs`, Referenzmodell, Crash-Matrix, Port-Vertragstests | `ports`, `types` | `ports`, `types` | behalten (`D-145`) | ✔ | ✔ | ✔ | – | `V0` |
-| `contextra-bench` | T | Mikro-, `redb`- und End-to-End-Benchmarks, Experimente `E-*` | `engine`, `ports`, `rank`, `store`, `text`, `types`, `vector` | ohne `rank` | behalten (`D-148`) | ✔ | ✔ | ◐ | ◐ | `V1` |
+| `contextra-bench` | T | Mikro-, `redb`- und End-to-End-Benchmarks, Experimente `E-*` | `engine`, `ports`, `store`, `text`, `types`, `vector` | ohne `rank` | behalten (`D-148`) | ✔ | ✔ | ◐ | ◐ | `V1` |
 | `tests/arch` | T | Architektur-, Unsafe-, Kanten-, `D-93`-, `D-94`-Gates | – | – | behalten (`D-146`) | ✔ | ✔ | ✔ | – | `V0` |
 | `tests/e2e` | T | Produkt-Abnahme `E2E-0`…`E2E-3` gegen das Release-Binary | – | – | behalten (`D-147`) | ✔ | ✔ | ✗ | – | `F0.4` |
 

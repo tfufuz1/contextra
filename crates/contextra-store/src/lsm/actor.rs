@@ -1951,12 +1951,13 @@ mod tests {
         };
         assert_eq!(receipt.slots.len(), 2);
 
-        let captured = captured_manifests.lock();
-        assert_eq!(captured.len(), 1);
-        let decoded = DocumentManifest::decode(&captured[0]).unwrap();
-        assert_eq!(decoded.chunk_slots, receipt.slots);
-        assert_eq!(decoded.chunk_count, 2);
-        drop(captured);
+        {
+            let captured = captured_manifests.lock();
+            assert_eq!(captured.len(), 1);
+            let decoded = DocumentManifest::decode(&captured[0]).unwrap();
+            assert_eq!(decoded.chunk_slots, receipt.slots);
+            assert_eq!(decoded.chunk_count, 2);
+        }
 
         // Negativfall: ChunkSlotRef::New(99) außerhalb des Batches => Rejected(InvalidInput)
         let bad = StagedDocumentManifest {

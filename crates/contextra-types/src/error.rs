@@ -136,6 +136,17 @@ pub struct WalCorruptionDetail {
     pub reason: Box<str>,
 }
 
+/// Details of [`ContextraError::SegmentCorrupt`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SegmentCorruptDetail {
+    /// Segment file name or path.
+    pub file: Box<str>,
+    /// Block index where corruption was detected (`0` for header/footer).
+    pub block: u32,
+    /// Short corruption reason.
+    pub reason: Box<str>,
+}
+
 /// Details of [`ContextraError::ChecksumMismatch`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChecksumMismatchDetail {
@@ -576,6 +587,19 @@ pub enum ContextraError {
         /// Commit sequence of the expired snapshot.
         seq: u64,
     },
+
+    /// Corrupted `CSG2` segment file or block (`WPS-02`, `R-6`).
+    #[error("Corrupt segment '{}' at block {}: {}", .0.file, .0.block, .0.reason)]
+    SegmentCorrupt(Box<SegmentCorruptDetail>),
+
+    /// WAL replay exceeded configured memory budget even after incremental flush (`WPS-08`, `E-4`, `R-6`).
+    #[error("WAL replay memory budget exceeded: needed {needed} bytes, limit {limit} bytes")]
+    ReplayBudgetExceeded {
+        /// Required bytes for remaining replay data.
+        needed: u64,
+        /// Configured memory budget limit.
+        limit: u64,
+    },
 }
 
 const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);
@@ -654,7 +678,8 @@ impl ContextraError {
             | Self::UnsupportedStoreVersion { .. }
             | Self::WalTailAmbiguous(_)
             | Self::WalTruncationDetected(_)
-            | Self::OrphanedVectorReference(_) => ErrorClass::Integrity,
+            | Self::OrphanedVectorReference(_)
+            | Self::SegmentCorrupt(_) => ErrorClass::Integrity,
             Self::DurabilityOutcomeUnknown { .. } => ErrorClass::OutcomeUnknown,
             Self::Internal(_)
             | Self::Storage(_)
@@ -665,6 +690,7 @@ impl ContextraError {
             | Self::Index(_)
             | Self::Text(_)
             | Self::MemoryBudgetExceeded { .. }
+            | Self::ReplayBudgetExceeded { .. }
             | Self::Sandbox(_)
             | Self::MemoryLimitExceeded(_)
             | Self::SandboxTimeout(_)

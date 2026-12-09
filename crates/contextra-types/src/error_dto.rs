@@ -454,6 +454,23 @@ impl From<&ContextraError> for ContextraErrorDto {
                     "seq": seq,
                 })),
             },
+            ContextraError::SegmentCorrupt(detail) => Self {
+                kind: "SegmentCorrupt".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "file": detail.file,
+                    "block": detail.block,
+                    "reason": detail.reason,
+                })),
+            },
+            ContextraError::ReplayBudgetExceeded { needed, limit } => Self {
+                kind: "ReplayBudgetExceeded".to_string(),
+                message: err.to_string(),
+                details: Some(serde_json::json!({
+                    "needed": needed,
+                    "limit": limit,
+                })),
+            },
         }
     }
 }

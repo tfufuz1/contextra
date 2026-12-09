@@ -117,7 +117,6 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `contextra_store::txn` (eigenes Modul, früher `contextra-mvcc`, `D-77`) | `SnapshotRegistry`, `TxBuffer<(Vec<u8>, Vec<u8>)>`, `IndexOp`, `SsiValidator`, `SequenceLogSsiValidator`, `ReadSet` | `SnapshotRegistry` liefert aktive Floors für Compaction; `SsiValidator::validate` ist synchron, kurz und lock-frei gegenüber Store-Locks |
 | `contextra-crypto` | `wal_crypto::{WalHmac, IntegrityVerifier, WalEntrySnapshot}`, `crypto::KeyManager` (`D-29`: verschlankte Crypto-Oberfläche) | `KeyManager` thread-safe (`Arc`); HMAC-SHA256 nur bei aktivierter Verschlüsselung (`S-04`) |
 | `contextra-sys` | `available_space`, `set_restrictive_file_acl`, `mmap_readonly`; **SOLL (`D-27`, `F1.3`):** `DirLock` (`File::try_lock`), `write_atomic`, `sync_dir`, `PlatformCaps` | `mmap_readonly` unveränderlich während Replay; `DirLock` hält exklusiven OS-Lock bis Drop |
-| `contextra-sync` | Einheitliche Sync-Fassade (Loom/`parking_lot`; Loom-Schalter `--cfg contextra_loom`) | Kein `.await` unter Sync-Lock |
 | Dritt-Crates | `tokio`, `tokio-util`, `parking_lot`, `bytes`, `blake3`, `crc32fast`, `ahash`, `lru`, `quick_cache` (opt.), `thiserror`, `serde`, `rand`, `tracing`, `loom` (`cfg(contextra_loom)`); **SOLL (`F1.1`):** ungenutzte `uuid` und `memmap2` aus `Cargo.toml` entfernen | `--locked` über `Cargo.lock` |
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
