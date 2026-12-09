@@ -142,7 +142,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Streaming-Replay 1 GiB | RSS | < 64 MiB | offen |
 | `lsm_open_close` | Bench R1 | ≤ 5 ms | 50,5 ms |
 | `range_scan` vs `redb` | Bench R1 | ≤ 1,2× | 3,83× |
-| Loom | L1–L3 | grün | L2/L3 ✔ |
+| Loom | L1–L3 | grün | L1/L2/L3 ✔ |
 
 ## 13. Risiken und Rückfall
 
@@ -177,3 +177,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/store-s3` | Schritt 3 (`V3E`): Cancel-Test `cancelled_submit_has_defined_outcome` ergänzt und 50/50 grün | D-89, D-136 |
 | 09.12.2026 | `plan/store-s4` | Schritt 4 (`V3R`): `contextra-sync` als `src/sync.rs` verschmolzen (`capabilities.toml`/`Cargo.toml` aktualisiert), 6 Observer-Testreste gelöscht (`ST-23`), `capabilities.fragment.toml` entfernt (`W-133`), `src/lib.rs`-Doku aktualisiert (`W-70`) | D-82, D-128, ST-23, W-70, W-133 |
 | 09.12.2026 | `plan/store-s5` | Schritt 5 (`V3R`, `BX-03`): `wal_truncate_ordering::proof_concurrent_flush_and_truncate_no_panic` auf MFW5-Aktor-Serialisierung (`submit_commit` + `force_flush`) umgestellt, in `tests/core/main.rs` eingebunden und 50/50 grün | BX-03, D-80 |
+| 09.12.2026 | `plan/store-s6` | Schritt 6 (`V1`): `SnapshotRegistry::pin_current` mit `max_pin_age` (60 s) durch `pin_expires_after_60s` und Loom L1 (`loom_txn`) grün belegt | D-103, D-79 |
