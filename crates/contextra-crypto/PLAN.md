@@ -38,7 +38,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-
 | `MFW5`-AEAD | ✔ | ✔ | ✔ | – | Fixtures in `store` |
 | `ledger_mac` | ✔ | ✔ | ◐ | – | Nutzer `store/src/erasure` |
 | ohne `WalHmac` | ✔ | ✔ | ✔ | – | `wal_crypto.rs` gelöscht (Schritt 1); Arch-Test `wp1_abgeschlossene_entfernungen_bleiben_absent` |
-| `install_key` | ✔ | ✔ | ◐ | – | `install.rs`; Marker und Laden/Anlegen getestet; Rechte 0600 offen, siehe §13 |
+| `install_key` | ✔ | ✔ | ◐ | – | `install.rs`; Marker und Laden/Anlegen getestet; Rechte 0600 über `Vfs::write_atomic_private` (Unix-Test grün; Windows-ACL-Test vorhanden, nicht ausgeführt) |
 | Passphrase als `SecretString` | ✔ | ✔ | ✔ | – | `AU-S02b`; `KeyManager::open`, `KeysHeader` (nur Salt + Kosten, kein Plattenformat); Übergang: `try_new*(&str)` bleibt für `store` bis dessen Config `SecretString` führt |
 | Passphrasenwechsel, `keys.hdr` | ✔ | ✔ | ✔ | – | `keys_file.rs`: `create`/`unlock`/`change_passphrase`, Format SPEC §6.8 (`CKH1`, 94 Byte); `CrashVfs`-Test mit Rot-Probe |
 
@@ -69,7 +69,7 @@ Schlüsseltypen: kein `Clone`, `Default`, `Serialize`; `Debug` geschwärzt (R-2,
 
 ## 6. Datenformate und Persistenz
 
-`keys.hdr` (Argon2id-Parameter, Salt, verpackter DEK; `D-63`), `install.key` (32 Zufallsbytes, Rechte nur Eigentümer, `write_atomic`; `D-123`). Beide Teil von `store_format` 6 (`D-111`). Passphrasenwechsel: nur KEK neu, DEK bleibt; `keys.hdr` über `write_atomic` (`W-92`).
+`keys.hdr` (Argon2id-Parameter, Salt, verpackter DEK; `D-63`), `install.key` (32 Zufallsbytes, Rechte nur Eigentümer, `write_atomic_private`; `D-123`). Beide Teil von `store_format` 6 (`D-111`). Passphrasenwechsel: nur KEK neu, DEK bleibt; `keys.hdr` über `write_atomic` (`W-92`).
 
 ## 7. Fehlerverhalten
 
@@ -125,7 +125,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- |
 | Verlust von `install.key` | Marker ändern sich, Prefix-Cache kalt | Datei wird neu erzeugt; kein Datenverlust |
 | Verlust von `keys.hdr` | Store unlesbar | `doctor` warnt; Sicherung enthält `keys.hdr` |
-| `InstallKey`: Rechte 0600 über `Vfs`-Port nicht erzwingbar | `install.key` evtl. gruppenlesbar | offen (Rückfrage): Kante crypto→sys in `capabilities.toml` oder `Vfs::write_private` in `ports` |
+| `InstallKey`: Rechte 0600 | `install.key` evtl. gruppenlesbar | behoben: `Vfs::write_atomic_private` (Variante B); Windows/macOS nicht geprüft |
 
 ## 14. Offene Abhängigkeiten zu anderen Crates
 
@@ -145,3 +145,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `3a055b970` | Schritt 3 teilweise: `InstallKey` (`load_or_create(&dyn Vfs, dir)`, `marker -> Result`), Typliste erweitert; Rechte 0600 offen | D-123 |
 | 09.12.2026 | `3a055b970` | Schritt 4: `keys.hdr` (`CKH1`) mit `create`/`unlock`/`change_passphrase`, `crc32fast` als Abhängigkeit; Crash-Test über alle Crashpunkte und Politiken; `create` legt das Verzeichnis nicht mehr an (dauerhaft vorab, Aufrufer) | D-63, W-92 |
 | 09.12.2026 | `3a055b970` | Schritt 5: Bench `argon2id_derive` (Standard 64 MiB, t=3, p=1): 0,78 s Median auf Entwicklungsrechner; R1-Messung offen, Parameter unverändert | D-63 |
+| 09.12.2026 | `plan/crypto-s6` | Schritt 3 Rest: `InstallKey` schreibt über `Vfs::write_atomic_private` (0600 / Eigentümer-ACL schon an der Temp-Datei, kein Rechtefenster); Variante B, keine neue Kante | D-123 |

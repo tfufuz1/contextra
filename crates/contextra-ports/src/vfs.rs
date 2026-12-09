@@ -242,6 +242,24 @@ pub trait Vfs: Send + Sync + 'static {
     /// Crash-konsistente All-or-Nothing-Garantie: Bricht der Vorgang vor atomarem Rename ab, bleibt die Originaldatei unberührt.
     fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()>;
 
+    /// Wie [`Vfs::write_atomic`], aber die Datei ist nur für den Eigentümer lesbar
+    /// (Unix `0600`, Windows Eigentümer-ACL) — für Schlüsseldateien (`D-123`).
+    ///
+    /// # Crash-Consistency Contract
+    /// Wie `write_atomic`. Die Rechte gelten schon für die Temp-Datei und bleiben über den
+    /// `rename` erhalten; es gibt kein Fenster, in dem der Inhalt mit Standardrechten liegt.
+    ///
+    /// # Fehler
+    /// Die Standardimplementierung liefert `Io(Unsupported)`: ein Adapter, der keine Rechte
+    /// setzen kann, darf eine Schlüsseldatei nicht stillschweigend mit Standardrechten anlegen.
+    fn write_atomic_private(&self, path: &Path, data: &[u8]) -> Result<()> {
+        let _ = (path, data);
+        Err(crate::error::ContextraError::Io(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "write_atomic_private wird von diesem Vfs nicht unterstützt",
+        )))
+    }
+
     /// Creates a directory and all parent directories along `path` if missing.
     ///
     /// # Fehler
@@ -404,6 +422,10 @@ impl<T: Vfs + ?Sized> Vfs for Arc<T> {
 
     fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()> {
         (**self).write_atomic(path, data)
+    }
+
+    fn write_atomic_private(&self, path: &Path, data: &[u8]) -> Result<()> {
+        (**self).write_atomic_private(path, data)
     }
 
     fn create_dir_all(&self, path: &Path) -> Result<()> {

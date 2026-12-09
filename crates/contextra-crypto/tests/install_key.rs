@@ -25,7 +25,10 @@ impl Vfs for MemVfs {
             .cloned()
             .ok_or_else(|| io(std::io::ErrorKind::NotFound))
     }
-    fn write_atomic(&self, path: &Path, data: &[u8]) -> Result<()> {
+    fn write_atomic(&self, _path: &Path, _data: &[u8]) -> Result<()> {
+        Err(io(std::io::ErrorKind::Unsupported))
+    }
+    fn write_atomic_private(&self, path: &Path, data: &[u8]) -> Result<()> {
         if *self.schreibfehler.lock().expect("lock") {
             return Err(io(std::io::ErrorKind::Other));
         }
@@ -92,7 +95,7 @@ fn anderer_install_key_anderer_marker() {
 fn beschaedigte_datei_wird_nicht_still_ersetzt() {
     let vfs = MemVfs::default();
     let dir = Path::new("/store");
-    vfs.write_atomic(&dir.join("install.key"), b"zu kurz")
+    vfs.write_atomic_private(&dir.join("install.key"), b"zu kurz")
         .expect("setup");
     assert!(InstallKey::load_or_create(&vfs, dir).is_err());
     assert_eq!(

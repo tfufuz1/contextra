@@ -1,8 +1,9 @@
 //! `install.key`: 32 Zufallsbytes je Installation für Packer-Marker (`D-123`, `I-CRY-2`).
 //!
-//! Die Datei liegt im Store-Verzeichnis und wird über `Vfs::write_atomic` geschrieben. Die
-//! Dateirechte (nur Eigentümer, 0600) kann dieses Crate über den `Vfs`-Port nicht erzwingen;
-//! das macht die `Vfs`-Implementierung (siehe `PLAN.md` Schritt 3).
+//! Die Datei liegt im Store-Verzeichnis und wird über `Vfs::write_atomic_private` geschrieben:
+//! nur der Eigentümer darf sie lesen (Unix `0600`, Windows Eigentümer-ACL), schon an der
+//! Temp-Datei, ohne Fenster mit Standardrechten. Die Rechte setzt die `Vfs`-Implementierung
+//! (`RealFs`); ein Vfs ohne diese Fähigkeit liefert `Unsupported` statt still Standardrechten.
 
 use std::path::Path;
 
@@ -52,7 +53,7 @@ impl InstallKey {
         }
         let mut key = Zeroizing::new([0u8; KEY_LEN]);
         rand::rngs::OsRng.fill_bytes(key.as_mut_slice());
-        vfs.write_atomic(&path, key.as_slice())?;
+        vfs.write_atomic_private(&path, key.as_slice())?;
         Ok(Self(key))
     }
 
