@@ -33,16 +33,16 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **14** Rust-
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| `fsync` je Plattform | ✔ | ✔ | ◐ | ◐ | `durability.rs`; Messwerte `sys_bench` ungültig, falls tmpfs (`PA-37`) |
+| `fsync` je Plattform | ✔ | ✔ | ◐ | ◐ | `durability.rs`; `sys_bench` misst nur im per `findmnt` geprüften Verzeichnis (`BENCH_DATA_DIR`/`target`), tmpfs ⇒ `INVALID`, Exit 2 (`PA-37`) |
 | `sync_dir` → `DirSyncStatus` | ✔ | ◐ | ◐ | – | `D-84` |
 | `durable.rs` (früher `vector`) | ✔ | ✔ | ◐ | – | `src/durable.rs`; SPEC §3.2 nannte das als offen (`W-130`) |
-| `FsClass` echte Erkennung | ✔ | ✗ | ✗ | – | `fsclass.rs` arbeitet über Pfadmuster |
-| Einziger `sync_all`-Ort | ✔ | ✗ | ✗ | – | `checkpoint/src/hardlink_cloner.rs` (3 Stellen) |
+| `FsClass` echte Erkennung | ✔ | ✔ | ◐ | – | `fsclass.rs` arbeitet über Pfadmuster |
+| Einziger `sync_all`-Ort | ✔ | ✗ | ◐ | – | `checkpoint/src/hardlink_cloner.rs` (3 Stellen) |
 
 **Bekannte Defekte und Abweichungen:**
 
-- Durability-Messwerte können auf tmpfs entstanden sein (`PA-37`).
-- Kein Gate verhindert `sync_all` in anderen Crates.
+- Durability-Messwerte vor dem 09.12.2026 können auf tmpfs entstanden sein: Gate prüfte `target/`, der Bench maß aber in `/tmp` (`PA-37`).
+- Gate `d109_kein_sync_all_ausserhalb_sys` (`tests/arch`) steht seit 09.12.2026; Ausnahmen (`SYNC_AUSNAHMEN`): `checkpoint` (2 Produktionsstellen, nicht 3; die dritte liegt im Testteil) sowie `store`, `ports/conformance`, `testkit/bench_support`, die der Plan nicht nannte.
 
 ## 4. Abhängigkeiten
 
@@ -137,3 +137,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-129 |
+| 09.12.2026 | `3a055b970` | Schritt 1: Gate `d109` mit sinkender Ausnahmeliste; Liste enthält zusätzlich `store`/`ports`/`testkit`-Stellen | D-109 |
+| 09.12.2026 | `b3395f690` | Schritt 2: `SysFsClass::Tmpfs`, Windows-Erkennung über `GetVolumeInformationW`, Pfadmuster nur zweite Stufe, `Unknown` mit Warnung; Windows/macOS ungetestet (nur CI). `types::FsClass::Tmpfs` bewusst nicht ergänzt, `store` bildet `Tmpfs` auf `Local` ab | D-57 |
+| 09.12.2026 | `b3395f690` | Schritt 3: ENOSPC-Test (`Write`, `SyncFile`) über die `FsOps`-Naht von `durable.rs` statt `FaultVfs` (`FaultVfs` bedient den Port `Vfs`, nicht `FsOps`); `durability::write_atomic` hat keine Naht und bleibt ohne ENOSPC-Test. Rot-Probe: Aufräumen in `Drop` entfernt ⇒ Test rot | D-84 |
+| 09.12.2026 | `b3395f690` | Schritt 4: `bench_data_dir`/`require_real_fsync_in` in `testkit`; `sys_bench` misst im geprüften Verzeichnis und bricht auf tmpfs mit `INVALID` ab | PA-37 |
+| 09.12.2026 | `plan/vector-s7` | Partner-Update: `contextra-vector` Schritt 7 nutzt `durable::write_atomic_bytes` und `mmap::mmap_readonly` für Vektorsegmente | A-16 |

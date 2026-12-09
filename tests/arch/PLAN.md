@@ -107,3 +107,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-146 |
+| 09.12.2026 | `3a055b970` | Schritt 2: Gate `d109_kein_sync_all_ausserhalb_sys` mit Rot-Probe (Unit-Test) und `SYNC_AUSNAHMEN` | D-109 |

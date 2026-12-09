@@ -887,6 +887,150 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Ausnahme vom Gate „kein `sync_all`/`sync_data` außerhalb `contextra-sys`“ (`D-109`, sys Schritt 1).
+/// Die Liste darf nur sinken: Eintrag ohne Treffer ist rot, ebenso eine höhere Trefferzahl.
+#[derive(Debug, Clone, Copy)]
+pub struct SyncAusnahme {
+    /// Pfad relativ zum Workspace-Wurzelverzeichnis.
+    pub pfad: &'static str,
+    /// Höchstzahl erlaubter Aufrufe in dieser Datei (Produktionscode).
+    pub max: usize,
+    pub grund: &'static str,
+    /// Eintragsdatum `YYYY-MM-DD`.
+    pub seit: &'static str,
+}
+
+/// Offene Ausnahmen, Stand 2026-12-09.
+pub const SYNC_AUSNAHMEN: &[SyncAusnahme] = &[
+    SyncAusnahme {
+        pfad: "crates/contextra-checkpoint/src/hardlink_cloner.rs",
+        max: 2,
+        grund: "W-73/D-137: eigener fsync-Pfad; entfällt mit checkpoint Schritt 1 (F1.5)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-testkit/src/contract/conformance.rs",
+        max: 2,
+        grund: "Konformanzsuite prüft VfsFile-Verhalten; Ablösung mit store V0",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/sstable/builder.rs",
+        max: 1,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/manifest/rollover.rs",
+        max: 1,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/manifest/core.rs",
+        max: 1,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/wal/mfw5.rs",
+        max: 2,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/io_seam.rs",
+        max: 2,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/lsm/actor.rs",
+        max: 1,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/io_seam/append_file.rs",
+        max: 4,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/io_seam/real_fs.rs",
+        max: 4,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-store/src/erasure/journal.rs",
+        max: 4,
+        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        seit: "2026-12-09",
+    },
+    SyncAusnahme {
+        pfad: "crates/contextra-testkit/src/bench_support.rs",
+        max: 1,
+        grund: "Bench-Hilfe; auf sys umstellen oder entfernen",
+        seit: "2026-12-09",
+    },
+];
+
+/// Zählt `.sync_all(`/`.sync_data(` im Produktionscode aller Crates außer `contextra-sys`
+/// und vergleicht mit `ausnahmen`.
+pub fn check_sync_ausserhalb_sys(
+    root: &Path,
+    crates: &[Krate],
+    ausnahmen: &[SyncAusnahme],
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    let mut gezaehlt: Vec<(String, usize)> = Vec::new();
+    for krate in crates.iter().filter(|k| k.name != "contextra-sys") {
+        let mut files = Vec::new();
+        collect_rs_files(&krate.dir.join("src"), &mut files);
+        for file in files {
+            let rel = file
+                .strip_prefix(root)
+                .unwrap_or(&file)
+                .display()
+                .to_string();
+            if rel.contains("/tests/") || rel.ends_with("tests.rs") {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let stripped = strip_comments_and_strings(production_prefix(&raw));
+            let n =
+                stripped.matches(".sync_all(").count() + stripped.matches(".sync_data(").count();
+            if n > 0 {
+                gezaehlt.push((rel, n));
+            }
+        }
+    }
+    for (rel, n) in &gezaehlt {
+        match ausnahmen.iter().find(|a| a.pfad == rel) {
+            None => violations.push(format!(
+                "{rel}: {n}× sync_all/sync_data außerhalb contextra-sys (D-109)"
+            )),
+            Some(a) if *n > a.max => violations.push(format!(
+                "{rel}: {n} Aufrufe, Ausnahme erlaubt höchstens {} (Liste darf nur sinken)",
+                a.max
+            )),
+            Some(_) => {}
+        }
+    }
+    for a in ausnahmen {
+        if !gezaehlt.iter().any(|(rel, _)| rel == a.pfad) {
+            violations.push(format!(
+                "{}: Ausnahme (seit {}) ohne Treffer, bitte aus SYNC_AUSNAHMEN streichen",
+                a.pfad, a.seit
+            ));
+        }
+    }
+    violations
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1139,6 +1283,50 @@ may_depend_on = []
             1,
             "expected 1 part2 violation in lib.rs, got {p2:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn d109_erkennt_sync_all_ausserhalb_sys_und_veraltete_ausnahmen() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("arch-d109-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for c in ["c1", "contextra-sys"] {
+            fs::create_dir_all(root.join(format!("crates/{c}/src"))).map_err(|e| e.to_string())?;
+            fs::write(
+                root.join(format!("crates/{c}/Cargo.toml")),
+                format!("[package]\nname = \"{c}\"\n"),
+            )
+            .map_err(|e| e.to_string())?;
+            fs::write(
+                root.join(format!("crates/{c}/src/lib.rs")),
+                "fn f(x: std::fs::File) { x.sync_all().ok(); }\n// x.sync_data()\n#[cfg(test)]\nfn t(x: std::fs::File) { x.sync_data().ok(); }\n",
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        let crates = load_crates(&root)?;
+        let rot = check_sync_ausserhalb_sys(&root, &crates, &[]);
+        let ok_ausnahme = SyncAusnahme {
+            pfad: "crates/c1/src/lib.rs",
+            max: 1,
+            grund: "t",
+            seit: "2026-12-09",
+        };
+        let gruen = check_sync_ausserhalb_sys(&root, &crates, &[ok_ausnahme]);
+        let veraltet = SyncAusnahme {
+            pfad: "crates/c2/src/lib.rs",
+            max: 1,
+            grund: "t",
+            seit: "2026-12-09",
+        };
+        let stale = check_sync_ausserhalb_sys(&root, &crates, &[ok_ausnahme, veraltet]);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            rot.len(),
+            1,
+            "nur c1 zählt, sys/Kommentar/cfg(test) nicht: {rot:?}"
+        );
+        assert!(gruen.is_empty(), "{gruen:?}");
+        assert_eq!(stale.len(), 1, "{stale:?}");
         Ok(())
     }
 }

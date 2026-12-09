@@ -9,44 +9,27 @@
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Dokumenten-Identifikator (64-Bit oder 128-Bit).
-#[cfg(not(feature = "docid-128"))]
+/// Dichter Chunk-Slot-Bezeichner innerhalb einer Collection-Generation (SPEC §6.9).
+pub use contextra_types::ChunkSlot;
+
+/// Dokumenten-Identifikator (64-Bit).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[repr(transparent)]
 pub struct DocId(pub u64);
 
-#[cfg(feature = "docid-128")]
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-#[repr(transparent)]
-pub struct DocId(pub u128);
-
 impl DocId {
     /// Kleinstmöglicher Bezeichner.
     pub const MIN: Self = Self(0);
 
     /// Erstellt eine neue `DocId`.
-    #[cfg(not(feature = "docid-128"))]
     pub const fn new(id: u64) -> Self {
         Self(id)
     }
 
-    #[cfg(feature = "docid-128")]
-    pub const fn new(id: u128) -> Self {
-        Self(id)
-    }
-
     /// Gibt den inneren ganzzahligen Wert zurück.
-    #[cfg(not(feature = "docid-128"))]
     pub const fn inner(&self) -> u64 {
-        self.0
-    }
-
-    #[cfg(feature = "docid-128")]
-    pub const fn inner(&self) -> u128 {
         self.0
     }
 
@@ -54,18 +37,9 @@ impl DocId {
     pub fn from_key(key: &str) -> Result<Self, crate::error::VectorError> {
         let hash = blake3::hash(key.as_bytes());
         let bytes = hash.as_bytes();
-        #[cfg(not(feature = "docid-128"))]
-        {
-            let mut num_bytes = [0u8; 8];
-            num_bytes.copy_from_slice(&bytes[..8]);
-            Ok(Self(u64::from_le_bytes(num_bytes)))
-        }
-        #[cfg(feature = "docid-128")]
-        {
-            let mut num_bytes = [0u8; 16];
-            num_bytes.copy_from_slice(&bytes[..16]);
-            Ok(Self(u128::from_le_bytes(num_bytes)))
-        }
+        let mut num_bytes = [0u8; 8];
+        num_bytes.copy_from_slice(&bytes[..8]);
+        Ok(Self(u64::from_le_bytes(num_bytes)))
     }
 }
 
@@ -75,24 +49,9 @@ impl fmt::Display for DocId {
     }
 }
 
-#[cfg(not(feature = "docid-128"))]
 impl From<u64> for DocId {
     fn from(val: u64) -> Self {
         Self(val)
-    }
-}
-
-#[cfg(feature = "docid-128")]
-impl From<u128> for DocId {
-    fn from(val: u128) -> Self {
-        Self(val)
-    }
-}
-
-#[cfg(feature = "docid-128")]
-impl From<u64> for DocId {
-    fn from(val: u64) -> Self {
-        Self(u128::from(val))
     }
 }
 

@@ -3,7 +3,8 @@
 
 use contextra_arch_tests::{
     check_capabilities, check_d93_expect_reasons, check_d94_seq_rules, check_layering,
-    check_store_env_injection, check_unsafe, load_crates,
+    check_store_env_injection, check_sync_ausserhalb_sys, check_unsafe, load_crates,
+    SYNC_AUSNAHMEN,
 };
 use std::path::PathBuf;
 
@@ -133,11 +134,51 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
         "crates/contextra-sys/src/mlock.rs",
         "crates/contextra-ports/src/license.rs",
         "crates/contextra-ports/src/plugin.rs",
+        "crates/contextra-crypto/src/wal_crypto.rs",
     ] {
         assert!(
             !root.join(deprecated_path).exists(),
             "Verworfener Pfad {deprecated_path} darf nicht existieren (WP-1)"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn d109_kein_sync_all_ausserhalb_sys() -> Result<(), String> {
+    let root = workspace_root();
+    let crates = load_crates(&root)?;
+    let violations = check_sync_ausserhalb_sys(&root, &crates, SYNC_AUSNAHMEN);
+    assert!(
+        violations.is_empty(),
+        "D-109 Verstöße:\n{}",
+        violations.join("\n")
+    );
+    Ok(())
+}
+
+/// Schritt 2 von `crates/contextra-ports/PLAN.md` (`F1.3`): Testcode verlässt das Ring-0-Crate.
+/// Keine Test-Features in `contextra-ports`, und die Vertragsmodule liegen in `contextra-testkit`.
+#[test]
+fn ports_ohne_testfeatures_und_vertragsmodule() -> Result<(), String> {
+    let root = workspace_root();
+    let ports = root.join("crates").join("contextra-ports");
+    let cargo_toml = std::fs::read_to_string(ports.join("Cargo.toml"))
+        .map_err(|e| format!("Cargo.toml nicht lesbar: {e}"))?;
+    assert!(
+        !cargo_toml.contains("[features]"),
+        "contextra-ports darf keinen [features]-Abschnitt haben (PLAN Schritt 2, I-PORT-3)"
+    );
+    for verschoben in ["conformance.rs", "contract_tests.rs", "seal.rs"] {
+        assert!(
+            !ports.join("src").join(verschoben).exists(),
+            "src/{verschoben} gehört nach contextra-testkit::contract (PLAN Schritt 2)"
+        );
+    }
+    assert!(
+        root.join("crates/contextra-testkit/src/contract/mod.rs")
+            .exists(),
+        "contextra-testkit::contract fehlt (PLAN Schritt 2)"
+    );
     Ok(())
 }

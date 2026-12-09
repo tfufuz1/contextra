@@ -340,6 +340,8 @@ impl ScalarQuantizer {
             )));
         }
 
+        crate::distance::validate_vector(vector)?;
+
         let mut is_out = false;
         for (i, &v) in vector.iter().enumerate().take(self.dimension) {
             let min_v = self.mins.get(i).copied().ok_or_else(|| {

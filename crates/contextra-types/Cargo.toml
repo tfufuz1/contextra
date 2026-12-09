@@ -39,3 +39,7 @@ harness = false
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
+
+[[test]]
+name = "error_class_suite"
+path = "tests/error_class_suite.rs"

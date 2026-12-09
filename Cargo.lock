@@ -790,10 +790,8 @@ dependencies = [
  "contextra-types",
  "criterion",
  "proptest",
- "serde",
  "simsimd",
  "thiserror 2.0.20",
- "tracing",
 ]
 
 [[package]]

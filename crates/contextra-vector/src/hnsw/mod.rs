@@ -21,16 +21,12 @@ pub mod clock;
 pub mod deletion;
 pub mod sq8_bias;
 
-#[cfg(feature = "ports-compat")]
-pub use crate::compat::scanner::{hnsw_scanner, HnswScanner};
-
 mod acorn_filtered;
 pub(crate) mod batch;
 pub(crate) mod config;
 mod core_insert;
 mod core_rebuild;
 mod core_search;
-pub(crate) mod seq_log;
 pub mod staging;
 pub(crate) mod types;
 mod vector_index_impl;
@@ -48,8 +44,8 @@ pub use deletion::{DeletionStats, GhostFreeVectorIndex};
 pub use sq8_bias::Sq8Bias;
 pub use types::{
     Candidate, ErasureReceipt, HnswColdCore, HnswHotCore, HnswIndex, HnswIndexCore, HnswNode,
-    MutationGuard, RebuildGuard, RebuildStatus, SnapshotPinGuard, VectorData,
-    HNSW_REBUILD_DELETION_RATIO, SENTINEL_NO_ENTRY_POINT,
+    MutationGuard, RebuildGuard, RebuildStatus, VectorData, HNSW_REBUILD_DELETION_RATIO,
+    SENTINEL_NO_ENTRY_POINT,
 };
 
 pub use staging::{VectorStagingOp, VectorTxBuffer};

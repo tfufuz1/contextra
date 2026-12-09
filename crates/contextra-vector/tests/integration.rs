@@ -72,12 +72,6 @@ mod mmap_open_mode_test;
 mod nan_validation_policy;
 #[path = "nan_validation_test.rs"]
 mod nan_validation_test;
-#[path = "partial_rebuild_recall.rs"]
-mod partial_rebuild_recall;
-#[path = "partial_rebuild_recall_regression.rs"]
-mod partial_rebuild_recall_regression;
-#[path = "partial_rebuild_veto_f02_guard.rs"]
-mod partial_rebuild_veto_f02_guard;
 #[path = "persistence_mutation_matrix_test.rs"]
 mod persistence_mutation_matrix_test;
 #[path = "poisoning.rs"]

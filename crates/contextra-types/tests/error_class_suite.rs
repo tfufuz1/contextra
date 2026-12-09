@@ -1,0 +1,175 @@
+//! D-110: Jede `ContextraError`-Variante hat genau eine `ErrorClass`.
+//! Die Klasse steuert CLI-Exit-Code und MCP-Antwort; eine falsche Zuordnung
+//! meldet dem Agenten den falschen nächsten Schritt.
+
+use contextra_types::{
+    ContextraError, DocId, ErrorClass, FsClass, HnswDeletionError, ModelMismatchDetail,
+    PoisonCauseKind, TimeoutDetail, WalTailAmbiguousDetail,
+};
+
+fn s(t: &str) -> Box<str> {
+    t.into()
+}
+
+#[allow(deprecated)]
+fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
+    use ErrorClass as C;
+    vec![
+        (ContextraError::Internal(s("x")), C::Internal),
+        (ContextraError::InvalidInput(s("x")), C::Input),
+        (ContextraError::NotFound(s("x")), C::NotFound),
+        (ContextraError::PolicyViolation(s("x")), C::Input),
+        (ContextraError::Storage(s("x")), C::Internal),
+        (ContextraError::Io(std::io::Error::other("x")), C::Internal),
+        (ContextraError::wal_corruption(1, "x"), C::Integrity),
+        (ContextraError::checksum_mismatch("f", 1), C::Integrity),
+        (ContextraError::Transaction(s("x")), C::Internal),
+        (
+            ContextraError::TransactionTimeout {
+                tx_id: 1,
+                elapsed_ms: 1,
+            },
+            C::Internal,
+        ),
+        (ContextraError::Conflict(s("x")), C::Conflict),
+        (ContextraError::InvalidSequenceNumber(1), C::Internal),
+        (ContextraError::Index(s("x")), C::Internal),
+        (
+            ContextraError::EmbeddingDimensionMismatch {
+                expected: 2,
+                got: 3,
+            },
+            C::Input,
+        ),
+        (
+            ContextraError::HnswConnectivityDegraded { deleted_ratio: 0.5 },
+            C::Degraded,
+        ),
+        (ContextraError::Text(s("x")), C::Internal),
+        (
+            ContextraError::MemoryBudgetExceeded {
+                used_mb: 2,
+                limit_mb: 1,
+            },
+            C::Internal,
+        ),
+        (ContextraError::Sandbox(s("x")), C::Internal),
+        (ContextraError::MemoryLimitExceeded(s("x")), C::Internal),
+        (ContextraError::SandboxTimeout(s("x")), C::Internal),
+        (
+            ContextraError::Timeout(Box::new(TimeoutDetail {
+                operation: "o".into(),
+                timeout_ms: 1,
+            })),
+            C::Internal,
+        ),
+        (ContextraError::Serialization(s("x")), C::Internal),
+        (
+            ContextraError::Json(<serde_json::Error as serde::de::Error>::custom("x")),
+            C::Internal,
+        ),
+        (ContextraError::Crypto(s("x")), C::Internal),
+        (ContextraError::CheckpointNotFound, C::NotFound),
+        (ContextraError::Cluster(s("x")), C::Internal),
+        (ContextraError::ParseError(s("x")), C::Input),
+        (
+            ContextraError::Bincode(Box::new(bincode::ErrorKind::SizeLimit)),
+            C::Internal,
+        ),
+        (ContextraError::capability_unsupported("c", "r"), C::Input),
+        (
+            ContextraError::snapshot_unsupported_for_signal("s"),
+            C::Input,
+        ),
+        (ContextraError::StaleRead(s("x")), C::Conflict),
+        (ContextraError::limit_exceeded(1, "c"), C::Input),
+        (ContextraError::model_load("p", "r"), C::Internal),
+        (
+            ContextraError::orphaned_vector_reference("d", "i"),
+            C::Integrity,
+        ),
+        (ContextraError::CommitTimeout { tx_id: 1 }, C::Internal),
+        (ContextraError::KvDeleteModeConfig("x"), C::Input),
+        (ContextraError::KvQuantization(s("x")), C::Internal),
+        (ContextraError::durability_config("x"), C::Input),
+        (ContextraError::Plugin(s("x")), C::Internal),
+        (
+            ContextraError::GraphRepairFailed(Box::new(HnswDeletionError::NodeNotFound(
+                DocId::new(1),
+            ))),
+            C::Internal,
+        ),
+        (
+            ContextraError::wal_truncation_detected([0; 32], [1; 32]),
+            C::Integrity,
+        ),
+        (ContextraError::cross_device_link("a", "b"), C::Internal),
+        (ContextraError::Erased, C::NotFound),
+        (
+            ContextraError::Poisoned {
+                cause: PoisonCauseKind::FsyncFailed,
+            },
+            C::Integrity,
+        ),
+        (
+            ContextraError::DurabilityOutcomeUnknown { reason: s("x") },
+            C::OutcomeUnknown,
+        ),
+        (ContextraError::AlreadyLocked { path: s("p") }, C::Conflict),
+        (
+            ContextraError::DirSyncUnavailable { path: s("p") },
+            C::Internal,
+        ),
+        (
+            ContextraError::ModelMismatch(Box::new(ModelMismatchDetail {
+                collection: "c".into(),
+                stored: "a".into(),
+                offered: "b".into(),
+            })),
+            C::Input,
+        ),
+        (
+            ContextraError::Overloaded { retry_after_ms: 5 },
+            C::Overloaded,
+        ),
+        (ContextraError::ReadOnlyDegraded, C::Degraded),
+        (
+            ContextraError::UnsupportedFilesystem {
+                class: FsClass::Network,
+            },
+            C::Input,
+        ),
+        (
+            ContextraError::UnsupportedStoreVersion { found: s("5") },
+            C::Integrity,
+        ),
+        (
+            ContextraError::WalTailAmbiguous(Box::new(WalTailAmbiguousDetail {
+                segment: 0,
+                offset: 0,
+                reason: s("x"),
+            })),
+            C::Integrity,
+        ),
+        (ContextraError::WalApplyFailed { seq: 1 }, C::Integrity),
+        (ContextraError::SnapshotExpired { seq: 1 }, C::Expired),
+    ]
+}
+
+#[test]
+fn error_class_covers_all_variants() {
+    for (fehler, soll) in alle_varianten() {
+        assert_eq!(fehler.class(), soll, "falsche Klasse für {fehler:?}");
+    }
+}
+
+#[test]
+fn only_overloaded_is_retryable() {
+    for (fehler, soll) in alle_varianten() {
+        assert_eq!(
+            fehler.class().retryable(),
+            soll == ErrorClass::Overloaded,
+            "{fehler:?}"
+        );
+    }
+}
