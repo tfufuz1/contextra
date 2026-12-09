@@ -171,3 +171,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-140 |
 | 09.12.2026 | `plan/vector-s1` | Partner-Update: `contextra-vector` Schritt 1 (`FlatIndex::search(q, k, allowed)`) bereit | D-70, D-132 |
 | 09.12.2026 | `plan/vector-s2` | Partner-Update: `contextra-vector` Schritt 2 (`VectorIndex::search(&SearchRequest)` + Rückbau `seq_log`) bereit | D-70, A-03, A-04 |
+| 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 3: `InstallKey::marker(&str) -> Result<[u8; 8]>` verfügbar | D-123 |

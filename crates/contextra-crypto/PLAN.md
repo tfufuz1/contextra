@@ -38,7 +38,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-
 | `MFW5`-AEAD | ✔ | ✔ | ✔ | – | Fixtures in `store` |
 | `ledger_mac` | ✔ | ✔ | ◐ | – | Nutzer `store/src/erasure` |
 | ohne `WalHmac` | ✔ | ✔ | ✔ | – | `wal_crypto.rs` gelöscht (Schritt 1); Arch-Test `wp1_abgeschlossene_entfernungen_bleiben_absent` |
-| `install_key` | ✔ | ✗ | ✗ | – | neu, `D-123` |
+| `install_key` | ✔ | ✔ | ◐ | – | `install.rs`; Marker und Laden/Anlegen getestet; Rechte 0600 offen, siehe §13 |
 | Passphrase als `SecretString` | ✔ | ✔ | ✔ | – | `AU-S02b`; `KeyManager::open`, `KeysHeader` (nur Salt + Kosten, kein Plattenformat); Übergang: `try_new*(&str)` bleibt für `store` bis dessen Config `SecretString` führt |
 
 **Bekannte Defekte und Abweichungen:**
@@ -62,7 +62,7 @@ contextra-crypto/src/
                   derive(purpose: KeyPurpose) -> SubKey     // HKDF-SHA256
   aead.rs         seal_frame / open_frame (MFW5, verkettet)
   ledger.rs       ledger_mac(key, bytes) -> [u8; 32]
-  install.rs      InstallKey::load_or_create(dir) -> Result<Self>; marker(&self, text) -> [u8; 8]
+  install.rs      InstallKey::load_or_create(dir) -> Result<Self>; marker(&self, text) -> Result<[u8; 8]>
 ```
 Schlüsseltypen: kein `Clone`, `Default`, `Serialize`; `Debug` geschwärzt (R-2, `tests/arch` Typliste).
 
@@ -124,6 +124,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- |
 | Verlust von `install.key` | Marker ändern sich, Prefix-Cache kalt | Datei wird neu erzeugt; kein Datenverlust |
 | Verlust von `keys.hdr` | Store unlesbar | `doctor` warnt; Sicherung enthält `keys.hdr` |
+| `InstallKey`: Rechte 0600 über `Vfs`-Port nicht erzwingbar | `install.key` evtl. gruppenlesbar | offen (Rückfrage): Kante crypto→sys in `capabilities.toml` oder `Vfs::write_private` in `ports` |
 
 ## 14. Offene Abhängigkeiten zu anderen Crates
 
@@ -140,3 +141,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-131 |
 | 09.12.2026 | `3a055b970` | Schritt 1: `wal_crypto.rs` (`WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`), 4 Testdateien, altes Fuzz-Target entfernt; neues Fuzz-Target `decrypt_fuzz` | D-131, W-58 |
 | 09.12.2026 | `3a055b970` | Schritt 2: `SecretString`, `KeysHeader`, `KeyManager::open`; R-2-Typliste in `tests/arch` mit Selbsttest | D-131, AU-S02b |
+| 09.12.2026 | `3a055b970` | Schritt 3 teilweise: `InstallKey` (`load_or_create(&dyn Vfs, dir)`, `marker -> Result`), Typliste erweitert; Rechte 0600 offen | D-123 |
