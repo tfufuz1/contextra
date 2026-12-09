@@ -1,0 +1,333 @@
+//! WPS-01: Rot-Tests für den Segment-Lebenszyklus (`SB-01`…`SB-05`, `SB-07`).
+//!
+//! Jeder Test nagelt eine fehlende Kernzusage fest, bevor der Produktionscode geändert wird:
+//! - `T-SEG-1`: Reopen nach Flush stellt Vektor-/Text-Sichten aus Segmenten wieder her (`SB-01`/`02`).
+//! - `T-GC-1`: Verzeichnisgröße bleibt über N Flushes bei konstantem Bestand begrenzt (`SB-03`).
+//! - `T-GATE-1`: G1-gesperrter Slot schreibt keine Nutzbytes in Segmente (`SB-05`, `D-99`).
+//! - `T-ENC-1`: Abgeleitete Dateien enthalten in verschlüsselten Stores keinen Klartext (`SB-07`, E-2).
+//! - `T-INV-1`: Verwaiste abgeleitete Dateien werden beim Öffnen bereinigt (`I-STO-7`).
+
+use bytes::Bytes;
+use contextra_ports::{
+    ApplyInvariantViolation, CatalogColId, CommitApplier, CommitOutcome, CommitRequest,
+    DurableBatch, FrozenCollectionView, FrozenViews, NoopCommitApplier, StagedOp, WalOp,
+};
+use contextra_store::{LsmConfig, LsmStorage};
+use contextra_types::{ChunkSlot, CollectionName, CommitSeq, GenerationId, Result, TenantId};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use tempfile::tempdir;
+
+#[derive(Default)]
+struct RecordingVectorApplier {
+    vectors: Mutex<BTreeMap<(TenantId, CatalogColId, ChunkSlot), (u32, Vec<f32>)>>,
+    postings: Mutex<BTreeMap<String, Vec<(ChunkSlot, u32)>>>,
+}
+
+impl CommitApplier for RecordingVectorApplier {
+    fn apply_batch(&self, batch: &DurableBatch) -> std::result::Result<(), ApplyInvariantViolation> {
+        let mut vecs = self.vectors.lock().unwrap();
+        let mut posts = self.postings.lock().unwrap();
+        for op in &batch.ops {
+            match op {
+                WalOp::PutVector {
+                    tenant,
+                    col,
+                    slot,
+                    dim,
+                    values,
+                } => {
+                    vecs.insert((*tenant, *col, *slot), (*dim, values.clone()));
+                }
+                WalOp::PutRecord {
+                    slot, record_bytes, ..
+                } => {
+                    if let Ok(text) = std::str::from_utf8(record_bytes) {
+                        for tok in text.split_whitespace() {
+                            posts.entry(tok.to_string()).or_default().push((*slot, 1));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
+        let vecs = self.vectors.lock().unwrap();
+        let posts = self.postings.lock().unwrap();
+        let mut by_col: BTreeMap<(TenantId, CatalogColId), Vec<(ChunkSlot, u32, Vec<f32>)>> =
+            BTreeMap::new();
+        for ((t, c, s), (d, v)) in vecs.iter() {
+            by_col.entry((*t, *c)).or_default().push((*s, *d, v.clone()));
+        }
+        let mut collections = Vec::new();
+        for ((tenant, col), vectors) in by_col {
+            let max_slot = vectors
+                .iter()
+                .map(|(s, _, _)| s.as_u32())
+                .max()
+                .unwrap_or(0);
+            let doc_lengths: Vec<(ChunkSlot, u32)> = vectors
+                .iter()
+                .map(|(s, _, _)| (*s, 1))
+                .collect();
+            let text_postings: Vec<(String, Vec<(ChunkSlot, u32)>)> = posts
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            collections.push(FrozenCollectionView {
+                tenant,
+                col,
+                gen: GenerationId(0),
+                next_slot: max_slot.saturating_add(1),
+                vis_entries: vectors
+                    .iter()
+                    .map(|(s, _, _)| (*s, CommitSeq::from_wire(1), None))
+                    .collect(),
+                vectors,
+                doc_lengths,
+                text_postings,
+                hnsw_snapshot: None,
+            });
+        }
+        Ok(FrozenViews {
+            seq,
+            collections,
+        })
+    }
+}
+
+/// T-SEG-1: Nach `force_flush` + `close` + `reopen` müssen Sichten ≤ `S` im Applier ankommen.
+#[tokio::test]
+async fn t_seg_1_reopen_restores_views_from_segments() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+
+    let applier1 = Arc::new(RecordingVectorApplier::default());
+    {
+        let store = LsmStorage::open_with_applier(cfg.clone(), applier1.clone())
+            .await
+            .unwrap();
+        let name = CollectionName::try_new("seg_restore").unwrap();
+        let c = store
+            .submit_commit(CommitRequest::CreateCollection {
+                tenant: TenantId::SYSTEM,
+                name,
+            })
+            .await;
+        assert!(matches!(c, CommitOutcome::Committed(_)));
+        let b = store
+            .submit_commit(CommitRequest::BindFingerprint {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                dim: 4,
+                fingerprint_bytes: Bytes::from_static(b"fp-4d"),
+            })
+            .await;
+        assert!(matches!(b, CommitOutcome::Committed(_)));
+
+        let o = store
+            .submit_commit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::PutChunk {
+                    tenant: TenantId::SYSTEM,
+                    col: CatalogColId(1),
+                    record_bytes: Bytes::from_static(b"alpha beta gamma"),
+                    vector: Some((4, vec![0.25, 0.5, 0.75, 1.0])),
+                }],
+            })
+            .await;
+        assert!(matches!(o, CommitOutcome::Committed(_)));
+        store.force_flush().await.unwrap();
+        store.close().await.unwrap();
+    }
+
+    let applier2 = Arc::new(RecordingVectorApplier::default());
+    let reopened = LsmStorage::open_with_applier(cfg, applier2.clone())
+        .await
+        .unwrap();
+    let restored_vecs = applier2.vectors.lock().unwrap().len();
+    assert_eq!(
+        restored_vecs, 1,
+        "T-SEG-1: nach Reopen müssen Vektoren <= S aus Segmenten im Applier ankommen"
+    );
+    reopened.close().await.unwrap();
+}
+
+/// T-GC-1: Bei konstantem Bestand darf die Anzahl der Segmentdateien über 10 Flushes nicht unbegrenzt wachsen.
+#[tokio::test]
+async fn t_gc_1_data_dir_bounded_after_n_flushes() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let applier = Arc::new(RecordingVectorApplier::default());
+    let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
+    let name = CollectionName::try_new("gc_bound").unwrap();
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::CreateCollection {
+                tenant: TenantId::SYSTEM,
+                name,
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::BindFingerprint {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                dim: 4,
+                fingerprint_bytes: Bytes::from_static(b"fp-4d"),
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::PutChunk {
+                    tenant: TenantId::SYSTEM,
+                    col: CatalogColId(1),
+                    record_bytes: Bytes::from_static(b"constant payload"),
+                    vector: Some((4, vec![1.0, 2.0, 3.0, 4.0])),
+                }],
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+
+    for i in 0u32..10 {
+        let _ = store
+            .submit_commit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::KvPut {
+                    key: Bytes::from(format!("tick:{i}")),
+                    value: Bytes::from_static(b"1"),
+                }],
+            })
+            .await;
+        store.force_flush().await.unwrap();
+    }
+
+    let seg_files: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| {
+            n.ends_with(".vseg")
+                || n.ends_with(".tseg")
+                || n.ends_with(".csg")
+                || n.starts_with("hnsw-")
+        })
+        .collect();
+
+    store.close().await.unwrap();
+    assert!(
+        seg_files.len() <= 4,
+        "T-GC-1: Segmentdateien wachsen unbegrenzt ({}): {seg_files:?}",
+        seg_files.len()
+    );
+}
+
+/// T-ENC-1: In einem verschlüsselten Store dürfen abgeleitete Dateien keine Klartext-Terme enthalten (E-2).
+#[tokio::test]
+async fn t_enc_1_encrypted_store_segments_contain_no_plaintext_terms() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        encryption_passphrase: Some("super-secret-passphrase-123".to_string()),
+        ..Default::default()
+    };
+    let applier = Arc::new(RecordingVectorApplier::default());
+    let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
+    let name = CollectionName::try_new("enc_seg").unwrap();
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::CreateCollection {
+                tenant: TenantId::SYSTEM,
+                name,
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::BindFingerprint {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                dim: 4,
+                fingerprint_bytes: Bytes::from_static(b"fp-4d"),
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    let canary = "CANARY_SECRET_TERM_99887766";
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::PutChunk {
+                    tenant: TenantId::SYSTEM,
+                    col: CatalogColId(1),
+                    record_bytes: Bytes::from(canary.as_bytes().to_vec()),
+                    vector: Some((4, vec![1.0, 2.0, 3.0, 4.0])),
+                }],
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    store.force_flush().await.unwrap();
+    store.close().await.unwrap();
+
+    for entry in std::fs::read_dir(dir.path()).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            let bytes = std::fs::read(&path).unwrap();
+            let found = bytes
+                .windows(canary.len())
+                .any(|w| w == canary.as_bytes());
+            assert!(
+                !found,
+                "T-ENC-1: Klartext-Canary in verschlüsseltem Store gefunden in {:?}",
+                path.file_name()
+            );
+        }
+    }
+}
+
+/// T-INV-1: Verwaiste abgeleitete Dateien im Datenverzeichnis werden beim Öffnen bereinigt.
+#[tokio::test]
+async fn t_inv_1_data_dir_inventory_cleans_orphan_derived_files() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    {
+        let store = LsmStorage::open_with_applier(cfg.clone(), Arc::new(NoopCommitApplier))
+            .await
+            .unwrap();
+        store.close().await.unwrap();
+    }
+
+    let orphan = dir
+        .path()
+        .join("vec-t0-c1-g0-s00000000000000000099-p0000.vseg");
+    std::fs::write(&orphan, b"orphan-segment-bytes").unwrap();
+    assert!(orphan.exists());
+
+    let reopened = LsmStorage::open_with_applier(cfg, Arc::new(NoopCommitApplier))
+        .await
+        .unwrap();
+    reopened.close().await.unwrap();
+
+    assert!(
+        !orphan.exists(),
+        "T-INV-1: verwaiste abgeleitete Datei muss beim Öffnen gelöscht werden"
+    );
+}
