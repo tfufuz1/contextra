@@ -180,3 +180,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/store-s6` | Schritt 6 (`V1`): `SnapshotRegistry::pin_current` mit `max_pin_age` (60 s) durch `pin_expires_after_60s` und Loom L1 (`loom_txn`) grün belegt | D-103, D-79 |
 | 09.12.2026 | `plan/store-s7` | Schritt 7 (`F1.2`): `T-SCAN-1` (`t_scan_1_blind_scanner_must_not_mint_valid_witness` + `blind_store_scanner_never_mints_witness`) grün; `D-99`-Filter beim Flush verifiziert | D-102, D-99 |
 | 09.12.2026 | `plan/store-s8` | Schritt 8 (`F1.4`): `inspect_wal_dir` und `repair_wal_dir` in `wal/mfw5.rs` ergänzt (`f14_wal_inspect_and_repair_handles_torn_tail` grün); ENOSPC/`ReadOnlyDegraded` & Reserve (`D-98`) verifiziert | D-98, F1.4 |
+| 09.12.2026 | `plan/store-s9` | Schritt 9 (`F4.2`, `W-90`): `FileLeaseRegistry`/`FileLeaseGuard` in `src/file_lease.rs` implementiert (`lease_blocks_erase_as_pending` grün); Gegenstück `checkpoint` Schritt 3 offen | W-90, D-137 |

@@ -66,6 +66,8 @@ pub mod engine;
 #[cfg(not(contextra_loom))]
 pub mod erasure;
 #[cfg(not(contextra_loom))]
+pub mod file_lease;
+#[cfg(not(contextra_loom))]
 pub mod io_budget;
 pub mod key_source;
 #[cfg(not(contextra_loom))]
