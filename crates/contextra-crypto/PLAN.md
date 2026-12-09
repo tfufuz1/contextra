@@ -40,6 +40,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-
 | ohne `WalHmac` | ✔ | ✔ | ✔ | – | `wal_crypto.rs` gelöscht (Schritt 1); Arch-Test `wp1_abgeschlossene_entfernungen_bleiben_absent` |
 | `install_key` | ✔ | ✔ | ◐ | – | `install.rs`; Marker und Laden/Anlegen getestet; Rechte 0600 offen, siehe §13 |
 | Passphrase als `SecretString` | ✔ | ✔ | ✔ | – | `AU-S02b`; `KeyManager::open`, `KeysHeader` (nur Salt + Kosten, kein Plattenformat); Übergang: `try_new*(&str)` bleibt für `store` bis dessen Config `SecretString` führt |
+| Passphrasenwechsel, `keys.hdr` | ✔ | ✔ | ✔ | – | `keys_file.rs`: `create`/`unlock`/`change_passphrase`, Format SPEC §6.8 (`CKH1`, 94 Byte); `CrashVfs`-Test mit Rot-Probe |
 
 **Bekannte Defekte und Abweichungen:**
 
@@ -142,3 +143,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `3a055b970` | Schritt 1: `wal_crypto.rs` (`WalHmac`, `IntegrityVerifier`, `WalEntrySnapshot`), 4 Testdateien, altes Fuzz-Target entfernt; neues Fuzz-Target `decrypt_fuzz` | D-131, W-58 |
 | 09.12.2026 | `3a055b970` | Schritt 2: `SecretString`, `KeysHeader`, `KeyManager::open`; R-2-Typliste in `tests/arch` mit Selbsttest | D-131, AU-S02b |
 | 09.12.2026 | `3a055b970` | Schritt 3 teilweise: `InstallKey` (`load_or_create(&dyn Vfs, dir)`, `marker -> Result`), Typliste erweitert; Rechte 0600 offen | D-123 |
+| 09.12.2026 | `3a055b970` | Schritt 4: `keys.hdr` (`CKH1`) mit `create`/`unlock`/`change_passphrase`, `crc32fast` als Abhängigkeit; Crash-Test über alle Crashpunkte und Politiken; `create` legt das Verzeichnis nicht mehr an (dauerhaft vorab, Aufrufer) | D-63, W-92 |

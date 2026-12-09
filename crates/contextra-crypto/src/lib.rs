@@ -36,6 +36,7 @@
 pub mod crypto;
 pub mod error;
 pub mod install;
+pub mod keys_file;
 pub mod wal_completeness;
 
 pub use crypto::KeyManager as CryptoKey;

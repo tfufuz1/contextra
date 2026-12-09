@@ -170,3 +170,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-136 |
 | 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 1: `WalHmac` entfernt; Store hatte keine Code-Nutzer (nur Kommentare) | D-136 |
 | 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 2: `LsmConfig::encryption_passphrase` noch `String`; auf `SecretString` umstellen, dann `try_new*(&str)` löschen | D-136 |
+| 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 4: `KeyManager::create/unlock/change_passphrase` stehen bereit; Store ersetzt `KDF`/`SALT`-Dateien durch `keys.hdr` und legt das Verzeichnis dauerhaft vorab an (`F1.6`) | D-63 |

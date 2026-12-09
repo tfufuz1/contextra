@@ -15,6 +15,8 @@
 mod install_key;
 #[path = "key_separation_and_edge_cases.rs"]
 mod key_separation_and_edge_cases;
+#[path = "keys_file.rs"]
+mod keys_file;
 #[path = "namespace_isolation.rs"]
 mod namespace_isolation;
 #[path = "nonce_reuse.rs"]

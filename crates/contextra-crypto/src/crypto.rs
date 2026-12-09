@@ -163,6 +163,38 @@ impl KdfParams {
     }
 }
 
+/// Argon2id (RFC 9106) über `passphrase` und `salt` zu einem 32-Byte-Schlüssel (`D-63`).
+pub(crate) fn derive_argon2id_key(
+    passphrase: &str,
+    salt: &[u8],
+    params: &KdfParams,
+) -> Result<Zeroizing<[u8; 32]>> {
+    if passphrase.is_empty() {
+        return Err(CryptoError::InvalidInput(
+            "Passphrase cannot be empty".to_string(),
+        ));
+    }
+    if salt.len() < 16 || salt.len() > 10_000 {
+        return Err(CryptoError::InvalidInput(format!(
+            "Salt length {} outside 16..=10000 bytes",
+            salt.len()
+        )));
+    }
+    params.validate()?;
+    let argon_params = argon2::Params::new(params.m_kib, params.t_cost, params.p_cost, Some(32))
+        .map_err(|e| CryptoError::InvalidInput(format!("Argon2 parameters rejected: {e}")))?;
+    let argon = argon2::Argon2::new(
+        argon2::Algorithm::Argon2id,
+        argon2::Version::V0x13,
+        argon_params,
+    );
+    let mut key_raw = Zeroizing::new([0u8; 32]);
+    argon
+        .hash_password_into(passphrase.as_bytes(), salt, &mut *key_raw)
+        .map_err(|e| CryptoError::Crypto(format!("Argon2id derivation failed: {e}")))?;
+    Ok(key_raw)
+}
+
 /// Passphrase, die beim Freigeben im Speicher überschrieben wird (`AU-S02b`, SPEC R-2).
 ///
 /// Absichtlich weder `Clone`, `Default` noch `Serialize`; `Debug` zeigt keinen Inhalt.
@@ -188,8 +220,7 @@ impl std::fmt::Debug for SecretString {
 
 /// Ableitungsparameter einer Passphrase: Salt und Argon2id-Kosten (`I-CRY-4`).
 ///
-/// Reine Rechengröße im Speicher. Das Plattenformat von `keys.hdr` (verpackter DEK, `D-63`)
-/// kommt erst mit dem Passphrasenwechsel (Schritt 4) und braucht dort eine Rückfrage.
+/// Reine Rechengröße im Speicher; das Plattenformat von `keys.hdr` liegt in `keys_file.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeysHeader {
     /// Zufälliges Salt (mindestens 8 Byte, siehe [`KeyManager::try_new_argon2id`]).
@@ -265,35 +296,10 @@ impl KeyManager {
     /// Die Kosten stehen in `params` (Datei `KDF` im Datenverzeichnis); sie werden vorher auf
     /// feste Grenzen geprüft, damit eine manipulierte Datei keinen Speicher-DoS auslöst.
     pub fn try_new_argon2id(passphrase: &str, salt: &[u8], params: &KdfParams) -> Result<Self> {
-        if passphrase.is_empty() {
-            return Err(CryptoError::InvalidInput(
-                "Passphrase cannot be empty".to_string(),
-            ));
-        }
-        if salt.len() < 16 || salt.len() > 10_000 {
-            return Err(CryptoError::InvalidInput(format!(
-                "Salt length {} outside 16..=10000 bytes",
-                salt.len()
-            )));
-        }
-        params.validate()?;
-        let argon_params =
-            argon2::Params::new(params.m_kib, params.t_cost, params.p_cost, Some(32)).map_err(
-                |e| CryptoError::InvalidInput(format!("Argon2 parameters rejected: {e}")),
-            )?;
-        let argon = argon2::Argon2::new(
-            argon2::Algorithm::Argon2id,
-            argon2::Version::V0x13,
-            argon_params,
-        );
-        let mut key_raw = Zeroizing::new([0u8; 32]);
-        argon
-            .hash_password_into(passphrase.as_bytes(), salt, &mut *key_raw)
-            .map_err(|e| CryptoError::Crypto(format!("Argon2id derivation failed: {e}")))?;
-        Self::from_key(key_raw)
+        Self::from_key(derive_argon2id_key(passphrase, salt, params)?)
     }
 
-    fn from_key(key_raw: Zeroizing<[u8; 32]>) -> Result<Self> {
+    pub(crate) fn from_key(key_raw: Zeroizing<[u8; 32]>) -> Result<Self> {
         let cipher = Aes256GcmSiv::new_from_slice(&*key_raw)
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
         let cipher_cache = OnceLock::from(cipher);
