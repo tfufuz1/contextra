@@ -29,7 +29,7 @@ use contextra_simd::kernels::scalar::{
     CosineSimilarityPartsF32U8, CosineSimilarityPartsU8,
 };
 use contextra_simd::{
-    compute_distance, compute_distance_f32_bytes_trusted, compute_distance_trusted, validate_vector,
+    compute_distance_f32_bytes_trusted, compute_distance_trusted, validate_vector,
 };
 use contextra_simd::{DistanceMetric, SimdError};
 
@@ -81,19 +81,6 @@ fn test_validate_vector_empty_and_large_valid_slices() {
 
     let large_valid: Vec<f32> = (0..10_000).map(|i| (i as f32) * 0.01 - 50.0).collect();
     assert!(validate_vector(&large_valid).is_ok());
-}
-
-#[test]
-// ANCHOR[contextra-simd:TEST-EDGE-COMPUTE-REJECTS-NAN]
-// Prüft, dass compute_distance bei NaN oder Inf in a oder b einen Fehler liefert.
-fn test_compute_distance_rejects_nan_and_inf() {
-    let valid = vec![1.0f32, 2.0, 3.0];
-    let nan = vec![1.0f32, f32::NAN, 3.0];
-    let inf = vec![1.0f32, f32::INFINITY, 3.0];
-
-    assert!(compute_distance(&nan, &valid, DistanceMetric::Cosine).is_err());
-    assert!(compute_distance(&valid, &inf, DistanceMetric::Euclidean).is_err());
-    assert!(compute_distance(&inf, &nan, DistanceMetric::DotProduct).is_err());
 }
 
 #[test]
@@ -445,22 +432,12 @@ fn test_inv_simd_finite_1() {
     assert!(contextra_simd::validate_vector(&with_inf).is_err());
     assert!(contextra_simd::validate_vector(&with_neg_inf).is_err());
 
-    // compute_distance validiert Fail-Closed
-    assert!(contextra_simd::compute_distance(&with_nan, &valid, DistanceMetric::Cosine).is_err());
-    assert!(contextra_simd::compute_distance(&valid, &with_nan, DistanceMetric::Cosine).is_err());
-    assert!(
-        contextra_simd::compute_distance(&with_inf, &valid, DistanceMetric::Euclidean).is_err()
-    );
-    assert!(
-        contextra_simd::compute_distance(&valid, &with_neg_inf, DistanceMetric::DotProduct)
-            .is_err()
-    );
-
     // Denormale Gleitkommazahlen sind finite Zahlen und müssen berechenbar sein (kein NaN Ergebnis)
     let denormal_a = [1e-40f32, 2e-40, 3e-40, 4e-40];
     let denormal_b = [2e-40f32, 3e-40, 4e-40, 5e-40];
     assert!(contextra_simd::validate_vector(&denormal_a).is_ok());
-    let res = contextra_simd::compute_distance(&denormal_a, &denormal_b, DistanceMetric::Cosine);
+    let res =
+        contextra_simd::compute_distance_trusted(&denormal_a, &denormal_b, DistanceMetric::Cosine);
     assert!(res.is_ok());
     assert!(!res.unwrap().is_nan());
 }

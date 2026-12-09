@@ -21,7 +21,7 @@
 //! **Architektur:**
 //! 1. `kernels/`: Enthält isolierte Implementierungen für Skalar (Referenz), AVX2, AVX-512 und ARM NEON.
 //! 2. `dispatch.rs`: Ermittelt beim Start dynamisch die CPU-Fähigkeiten und wählt den schnellsten sicheren Pfad.
-//! 3. `lib.rs`: Bietet die sichere öffentliche Schnittstelle mit Vorab-Validierung gegen ungültige Werte (NaN/Unendlich).
+//! 3. `lib.rs`: Bietet die sichere öffentliche Schnittstelle. Kernels setzen **endliche Eingaben** voraus (NaN/±Inf-Prüfung siehe `validate_vector`, gehört an die Einfügegrenze in `contextra-vector`).
 
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
@@ -55,37 +55,27 @@ pub use kernels::scalar::{
 pub use metric::DistanceMetric;
 
 // ANCHOR[contextra-simd:CORE-VALIDATE-VEC]
-/// Prüft, ob ein Vektor gültige endliche Zahlen enthält (kein NaN und kein Unendlich).
+/// Prüft, ob ein Vektor nur endliche Zahlen enthält (kein NaN, kein ±Inf).
 ///
-/// NaN (Not a Number) und Unendlich führen in SIMD-Registern und Metriken zu undefinierten
-/// oder korrupten Ergebnissen. Diese Prüfung verhindert solche Fehler im Vorfeld (Fail-Closed).
-///
-/// # Ablauf von `validate_vector`:
-/// 1. Dispatch auf den gewählten Kernel ([`dispatch::all_finite`]): AVX-512, AVX2 oder NEON, sonst Skalar.
-/// 2. Je Element wird geprüft, ob alle Exponentenbits gesetzt sind (dann NaN oder ±Inf). Die SIMD-Kernel
-///    rechnen dafür `x * 0`, das nur bei endlichen Werten `±0` ergibt; Semantik identisch zu `f32::is_finite`.
-/// 3. Abbruch mit Fehler (`SimdError::InvalidInput`), falls mindestens ein Wert ungültig ist.
-/// 4. Rückgabe von `Ok(())`, wenn alle Werte endlich sind.
+/// **Vorbedingung aller Distanz-Kernels:** Eingaben sind endlich. Die Kernels prüfen das nicht
+/// selbst (kein Aufwand im Hot Path); mit NaN/Inf liefern sie unbestimmte Distanzen. Die Prüfung
+/// gehört an die Einfügegrenze (`contextra-vector`, Einfügen und Import) und läuft dort einmal je
+/// Vektor. Diese Funktion ist die schlichte Referenz dafür (`f32::is_finite`, vom Compiler
+/// vektorisiert) und kein Teil des Dispatch.
 ///
 /// # Fehlerfälle:
-/// - Gibt `Err(Error::InvalidInput)` zurück, wenn ein Wert `f32::NAN`, `f32::INFINITY` oder `f32::NEG_INFINITY` ist.
-///
-/// # Nebenwirkungen:
-/// Keine (reine Speicherprüfung im RAM).
+/// - `Err(SimdError::InvalidInput)`, wenn ein Wert `NAN`, `INFINITY` oder `NEG_INFINITY` ist.
 ///
 /// # Beispiel:
 /// ```
 /// use contextra_simd::validate_vector;
 ///
-/// let valid = [1.0, 2.0, 3.0];
-/// assert!(validate_vector(&valid).is_ok());
-///
-/// let invalid = [1.0, f32::NAN, 3.0];
-/// assert!(validate_vector(&invalid).is_err());
+/// assert!(validate_vector(&[1.0, 2.0, 3.0]).is_ok());
+/// assert!(validate_vector(&[1.0, f32::NAN, 3.0]).is_err());
 /// ```
 #[inline]
 pub fn validate_vector(vec: &[f32]) -> Result<()> {
-    if dispatch::all_finite(vec) {
+    if vec.iter().all(|x| x.is_finite()) {
         Ok(())
     } else {
         Err(SimdError::InvalidInput(
@@ -94,43 +84,8 @@ pub fn validate_vector(vec: &[f32]) -> Result<()> {
     }
 }
 
-// ANCHOR[contextra-simd:CORE-COMPUTE-DIST]
-/// Berechnet die Distanz zwischen zwei Vektoren unter Verwendung der angegebenen Metrik inklusive Validierung.
-///
-/// Diese Funktion ist der primäre Einstiegspunkt für sichere Berechnungen von ungesicherten Eingaben.
-///
-/// # Ablauf von `compute_distance`:
-/// 1. Vektor `a` auf Nicht-Endlichkeit (NaN / Unendlich) validieren.
-/// 2. Vektor `b` auf Nicht-Endlichkeit (NaN / Unendlich) validieren.
-/// 3. An [`compute_distance_trusted`] delegieren.
-///
-/// # Fehlerfälle:
-/// - Gibt `Err(Error::InvalidInput)` zurück, wenn Vektor `a` oder `b` NaN/Unendlich enthält.
-/// - Gibt `Err(Error::InvalidInput)` zurück, wenn die Vektorlängen ungleich sind.
-/// - Gibt `Err(Error::InvalidInput)` zurück, wenn eine unbekannte oder nicht unterstützte Metrik übergeben wurde.
-///
-/// # Nebenwirkungen:
-/// Keine.
-///
-/// # Beispiel:
-/// ```
-/// use contextra_simd::compute_distance;
-/// use contextra_simd::DistanceMetric;
-///
-/// let a = [1.0, 0.0, 0.0];
-/// let b = [0.0, 1.0, 0.0];
-/// let dist = compute_distance(&a, &b, DistanceMetric::Cosine)?;
-/// # Ok::<(), contextra_simd::SimdError>(())
-/// ```
-#[inline]
-pub fn compute_distance(a: &[f32], b: &[f32], metric: DistanceMetric) -> Result<f32> {
-    validate_vector(a)?;
-    validate_vector(b)?;
-    compute_distance_trusted(a, b, metric)
-}
-
 // ANCHOR[contextra-simd:CORE-COMPUTE-DIST-TRUSTED]
-/// Berechnet die Distanz zwischen zwei bereits validierten `f32`-Vektoren ohne erneute NaN-Prüfung.
+/// Berechnet die Distanz zwischen zwei `f32`-Vektoren. **Vorbedingung:** beide Eingaben sind endlich (kein NaN/±Inf), siehe [`validate_vector`].
 ///
 /// Wird intern verwendet, wenn Vektoren bereits bei der Aufnahme in den Speicher validiert wurden,
 /// um bei tausenden Vergleichen pro Sekunde CPU-Zyklen einzusparen.

@@ -35,7 +35,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **18** Rust-
 | --- | --- | --- | --- | --- | --- |
 | AVX2/NEON/Skalar | ✔ | ✔ | ✔ | ◐ | Bench vorhanden |
 | AVX-512 Default aus | ✔ | ✔ | ◐ | ✗ | R1 ohne AVX-512 |
-| NaN-Prüfung an der Einfügegrenze | ✔ | ✗ | ✗ | – | heute in `lib.rs`, `dispatch.rs`, `scalar.rs` |
+| NaN-Prüfung an der Einfügegrenze | ✔ | ◐ | ◐ | – | Kernels und Dispatch prüfen nicht mehr (Test `no_finite_check_in_kernels`); `validate_vector` bleibt als schlichte Referenz, `vector` Schritt 4 noch offen |
 
 ## 4. Abhängigkeiten
 
@@ -75,7 +75,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `F1.3` | Prüfung auf NaN/Inf aus den Kernels entfernen, Vorbedingung dokumentieren | Bench-Gate Distanz 384 d: kein Rückschritt (rot: Prüfung kostet) | Property-Test grün, `vector` prüft beim Einfügen | S | 20 % |
+| 1 ✔ | `F1.3` | Prüfung auf NaN/Inf aus den Kernels entfernen, Vorbedingung dokumentieren | Bench-Gate Distanz 384 d: kein Rückschritt (rot: Prüfung kostet) | Property-Test grün, `vector` prüft beim Einfügen | S | 20 % |
 | 2 ✔ | `F1.5` | Features `serde`, `tracing` entfernen, falls `rg` keinen Nutzer findet | `cargo build -p contextra-simd --all-features` ohne diese Features | Feature-Liste `std`, `simd-avx512`, `types-compat` | S | 100 % |
 
 ## 11. Teststrategie
@@ -109,3 +109,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-130 |
 | 09.12.2026 | `plan/vector-s4` | Partner-Update: `contextra-vector` Schritt 4 (`insert_nan_rejected`) erledigt | D-130 |
 | 09.12.2026 | `3a055b970` | Schritt 2 (`F1.5`): Features `serde`, `tracing` entfernt; Schritt 1 blockiert, bis `vector` Schritt 4 (`insert_nan_rejected`) gelandet ist | D-130 |
+| 09.12.2026 | `dcab29186` | Schritt 1 (`F1.3`) im Crate umgesetzt: `all_finite` aus Tabelle, Dispatch und allen Kernels entfernt, geprüftes `compute_distance` entfernt; Vorbedingung „endliche Eingaben“ dokumentiert; Tests `no_finite_check_in_kernels` (Gate), `kernel_ulp_randlaengen` (I-SIMD-1). `vector` Schritt 4 (Einfügeprüfung, Import) bleibt dort offen und nutzt bis dahin `validate_vector` | D-130 |
