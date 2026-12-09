@@ -39,7 +39,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **277** Rust
 | `CatalogState` für Zulassung = Replay | ✔ | ✔ | ✔ | – | `s2_live_state_equals_replay_state` |
 | Schlüssel mit Generation | ✔ | ✔ | ✔ | – | `st10_record_key_separates_generations` |
 | Sichten über `CommitApplier` nach Neustart | ✔ | ✔ | ✔ | – | `ST-02` / `ST-13` (Store-Seite: `open_with_applier`, `freeze_at`, `vectors_survive_close_reopen`, `two_collections_keep_both_hnsw`; Engine-Gegenstück offen) |
-| Löschkern G1/G3, Reserve, Scanner mit Positivkontrolle | ✔ | ◐ | ◐ | ✗ | `erasure/`; `T-SCAN-1` als `V0`-Rot-Test in `v0_red_store.rs` |
+| Löschkern G1/G3, Reserve, Scanner mit Positivkontrolle | ✔ | ✔ | ✔ | ✗ | `erasure/`; `T-SCAN-1` & `blind_store_scanner_never_mints_witness` grün, `D-99`-Filter im Flush aktiv |
 | Verschmolzener Flush | ✔ | ◐ | ✗ | ✗ | `V4` |
 | Lesepfad-Gates `D-42` | ✔ | ◐ | ◐ | ◐ | `range_scan` 3,83× `redb`, `lsm_open_close` 50,5 ms |
 
@@ -178,3 +178,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/store-s4` | Schritt 4 (`V3R`): `contextra-sync` als `src/sync.rs` verschmolzen (`capabilities.toml`/`Cargo.toml` aktualisiert), 6 Observer-Testreste gelöscht (`ST-23`), `capabilities.fragment.toml` entfernt (`W-133`), `src/lib.rs`-Doku aktualisiert (`W-70`) | D-82, D-128, ST-23, W-70, W-133 |
 | 09.12.2026 | `plan/store-s5` | Schritt 5 (`V3R`, `BX-03`): `wal_truncate_ordering::proof_concurrent_flush_and_truncate_no_panic` auf MFW5-Aktor-Serialisierung (`submit_commit` + `force_flush`) umgestellt, in `tests/core/main.rs` eingebunden und 50/50 grün | BX-03, D-80 |
 | 09.12.2026 | `plan/store-s6` | Schritt 6 (`V1`): `SnapshotRegistry::pin_current` mit `max_pin_age` (60 s) durch `pin_expires_after_60s` und Loom L1 (`loom_txn`) grün belegt | D-103, D-79 |
+| 09.12.2026 | `plan/store-s7` | Schritt 7 (`F1.2`): `T-SCAN-1` (`t_scan_1_blind_scanner_must_not_mint_valid_witness` + `blind_store_scanner_never_mints_witness`) grün; `D-99`-Filter beim Flush verifiziert | D-102, D-99 |

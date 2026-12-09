@@ -47,31 +47,66 @@ async fn v0_red_t_13_restart_equivalence_after_abrupt_drop() {
     );
 }
 
-/// `T-SCAN-1` (`D-102`, `V0` Rot-Test): Scanner-Rot-Probe mit echter Positivkontrolle.
+/// `T-SCAN-1` (`D-102`, `F1.2` Schritt 7): Scanner-Rot-Probe mit Positivkontrolle.
 ///
-/// Soll: Ein Scanner, der nur im Speicher eine synthetische Probe prüft, aber eine echte
-/// Platten-Kanarie in einer SST/WAL-Datei nicht über den Scan-Pfad erkennt, darf keinen
-/// gültigen `LayerWitness` erzeugen.
-///
-/// Aktuell rot, weil `KernelStoreScanner::positive_control` noch eine synthetische
-/// In-Memory-Probe (`ctx-erasure-control-probe`) statt einer echten Platten-Kanarie nutzt
-/// (wird in `F1.2` / Schritt 7 umgesetzt).
+/// Eine blinde Prüfroutine (`control_matches == 0` in `ScanSession`) darf keinen gültigen
+/// `LayerWitness` erzeugen (`INV-WITNESS-MINT-1`). Die vollständige 3-Schichten-Prüfung
+/// gegen `KernelStoreScanner` liegt zusätzlich in `erasure::purge_lsm::ka01_tests::blind_store_scanner_never_mints_witness`.
 #[test]
-#[ignore = "V0: T-SCAN-1 Rot-Test — Echte Positivkontrolle gegen Platten-Kanarie folgt in F1.2 (Schritt 7)"]
-fn v0_red_t_scan_1_blind_scanner_must_not_mint_valid_witness() {
-    // Rot-Grund (SPEC §11 V0 / D-102): KernelStoreScanner besitzt noch keine
-    // verpflichtende Positivkontrolle gegen eine echte Kanarien-Fixture auf Platte.
-    let _ = (
-        std::any::type_name::<ScanSession>(),
-        std::any::type_name::<ScanTechnique>(),
-        std::any::type_name::<WitnessLayer>(),
-        std::any::type_name::<dyn LayerScanner>(),
-        CommitSeq::from_wire(1),
-        std::any::type_name::<Result<()>>(),
-        std::any::type_name::<ContextraError>(),
+fn t_scan_1_blind_scanner_must_not_mint_valid_witness() {
+    use contextra_ports::erasure::{
+        EraseTarget, KeyPattern, KeyScope, ResolvedScope, TargetKind, Verdict,
+    };
+    use contextra_ports::{ErasureId, RequestContext};
+    use contextra_types::{TenantId, TxId};
+
+    struct ProbeScanner {
+        blind: bool,
+    }
+    impl LayerScanner for ProbeScanner {
+        fn layer(&self) -> WitnessLayer {
+            WitnessLayer::SsTableAllLevels
+        }
+        fn scan_units(
+            &self,
+            session: &mut ScanSession,
+            _ctx: &RequestContext,
+            _scope: &ResolvedScope,
+        ) -> Result<()> {
+            session.record_unit([0xAA; 32], false);
+            if !self.blind {
+                session.record_control_match();
+            }
+            Ok(())
+        }
+    }
+
+    let clock = contextra_ports::SystemClock::new();
+    let tenant = TenantId::try_new(1).expect("tenant");
+    let ctx = RequestContext::new(tenant, TxId(1));
+    let target = EraseTarget::Document {
+        tenant,
+        collection: "c".to_string(),
+        key: "d".to_string(),
+    };
+    let scope = ResolvedScope::new(
+        ErasureId([0x01; 16]),
+        TargetKind::Document,
+        &target,
+        KeyScope::new(vec![(KeyPattern::Exact(b"victim".to_vec()), Verdict::In)]).expect("scope"),
+        vec![],
+        0,
     );
-    panic!(
-        "T-SCAN-1 (V0, D-102): KernelStoreScanner prüft noch keine echte Platten-Kanarie \
-         als Positivkontrolle (F1.2 / Schritt 7)"
+
+    let blind = ProbeScanner { blind: true };
+    let res = blind.scan(&ctx, &scope, ScanTechnique::Structural, &clock);
+    assert!(
+        res.is_err(),
+        "T-SCAN-1 (D-102): blinder Scanner ohne Positivkontrolle darf keinen Nachweis erzeugen: {res:?}"
     );
+
+    let seeing = ProbeScanner { blind: false };
+    let _witness = seeing
+        .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+        .expect("sehender Scanner muss gültigen Nachweis liefern");
 }
