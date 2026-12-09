@@ -317,3 +317,43 @@ fn filtered_1pct_recall() {
         "Erwartet Recall@10 >= 0.95 bei 1 %-Filter, erhalten: {recall:.4}"
     );
 }
+
+#[test]
+fn restart_without_rebuild() {
+    use contextra_vector::{SearchRequest, VectorIndex};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let n = 200usize;
+    let dim = 32usize;
+    let vectors = generate_clustered_fixture(n, dim, 10, 0x5E60_0007);
+
+    let mut index = VectorIndex::new(DistanceMetric::Cosine, 50);
+    let mut allowed = RoaringBitmap::new();
+    for (i, v) in vectors.iter().enumerate() {
+        index.insert(ChunkSlot(i as u32), v).expect("insert");
+        allowed.insert(i as u32);
+    }
+    index.build_hnsw_prefix(150).expect("build_hnsw_prefix");
+
+    let q = &vectors[42];
+    let req = SearchRequest::new(q, 5, &allowed);
+    let before = index.search(&req).expect("search before flush");
+
+    // Atomarer Segment-Flush über contextra-sys
+    index.flush_segment(dir.path(), 1).expect("flush_segment");
+
+    // Neustart: Segment laden ohne Neuaufbau
+    let reopened = VectorIndex::open_segment(dir.path(), 1, 50).expect("open_segment");
+    assert_eq!(reopened.len(), n);
+    assert!(
+        !reopened.was_rebuilt_on_open(),
+        "Kaltstart darf keinen Neuaufbau auslösen"
+    );
+
+    let after = reopened.search(&req).expect("search after reopen");
+    assert_eq!(before.len(), after.len());
+    assert_eq!(
+        before[0].0, after[0].0,
+        "Top-1-Treffer muss nach Kaltstart identisch sein"
+    );
+}
