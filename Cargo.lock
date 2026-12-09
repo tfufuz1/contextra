@@ -626,6 +626,7 @@ dependencies = [
  "contextra-ports",
  "contextra-testkit",
  "contextra-types",
+ "crc32fast",
  "criterion",
  "hkdf",
  "hmac",

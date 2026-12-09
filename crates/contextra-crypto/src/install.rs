@@ -30,7 +30,7 @@ impl std::fmt::Debug for InstallKey {
 }
 
 impl InstallKey {
-    /// Lädt `dir/install.key` oder legt die Datei mit 32 Zufallsbytes (`OsRng`) neu an.
+    /// `dir` muss bereits dauerhaft existieren. Lädt `dir/install.key` oder legt die Datei mit 32 Zufallsbytes (`OsRng`) neu an.
     ///
     /// Eine vorhandene Datei mit falscher Länge wird nie still ersetzt, sonst änderten sich alle
     /// Marker unbemerkt.
@@ -50,7 +50,6 @@ impl InstallKey {
             })?;
             return Ok(Self(Zeroizing::new(key)));
         }
-        vfs.create_dir_all(dir)?;
         let mut key = Zeroizing::new([0u8; KEY_LEN]);
         rand::rngs::OsRng.fill_bytes(key.as_mut_slice());
         vfs.write_atomic(&path, key.as_slice())?;
