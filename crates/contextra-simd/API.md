@@ -15,7 +15,6 @@
 | `std` | `[]` | aktiviert Standard-Dispatch |
 | `simd-avx512` | `[]` | schaltet AVX-512F-Kernels auf x86_64 frei (Laufzeit-Fallback auf AVX2/Scalar, falls CPU kein AVX-512 unterstützt) |
 | `types-compat` | `["dep:contextra-types"]` | optionale Konvertierung `From<SimdError> for ContextraError` |
-| `serde` | `["dep:serde"]` | `Serialize`/`Deserialize` auf `DistanceMetric` / Ergebnistypen |
 
 ## 3. Exporte (Public Surface)
 Workspace-Konsumenten (verifiziert per `rg`):
@@ -39,7 +38,6 @@ Workspace-Konsumenten (verifiziert per `rg`):
 | `bytemuck` | sichere Byte-zu-`f32`-Unaligned-Reads | kein UB bei unaligned `&[u8]`-Slices |
 | `thiserror` | `SimdError`-Derive | `no_std`-kompatibel mit `std`-Default |
 | `contextra-types` (optional, `types-compat`) | `From<SimdError> for ContextraError` | `ContextraError` ≤ 24 B (`R-6`) |
-| `tracing`, `serde` (optional) | Instrumentierung / Serialisierung | – |
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 - **Vector-kritisch:** `validate_vector`, `compute_distance*`, `DistanceMetric`, `SimdError` und die `dispatch::{cosine_*, euclidean_*, dot_product_*}`-Signaturen dürfen nur gemeinsam mit `contextra-vector/src/distance.rs` geändert werden.
