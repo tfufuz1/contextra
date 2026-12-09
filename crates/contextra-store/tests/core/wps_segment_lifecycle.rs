@@ -18,14 +18,20 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tempfile::tempdir;
 
+type VecKey = (TenantId, CatalogColId, ChunkSlot);
+type ColVectors = Vec<(ChunkSlot, u32, Vec<f32>)>;
+
 #[derive(Default)]
 struct RecordingVectorApplier {
-    vectors: Mutex<BTreeMap<(TenantId, CatalogColId, ChunkSlot), (u32, Vec<f32>)>>,
+    vectors: Mutex<BTreeMap<VecKey, (u32, Vec<f32>)>>,
     postings: Mutex<BTreeMap<String, Vec<(ChunkSlot, u32)>>>,
 }
 
 impl CommitApplier for RecordingVectorApplier {
-    fn apply_batch(&self, batch: &DurableBatch) -> std::result::Result<(), ApplyInvariantViolation> {
+    fn apply_batch(
+        &self,
+        batch: &DurableBatch,
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
         let mut vecs = self.vectors.lock().unwrap();
         let mut posts = self.postings.lock().unwrap();
         for op in &batch.ops {
@@ -57,10 +63,12 @@ impl CommitApplier for RecordingVectorApplier {
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
         let vecs = self.vectors.lock().unwrap();
         let posts = self.postings.lock().unwrap();
-        let mut by_col: BTreeMap<(TenantId, CatalogColId), Vec<(ChunkSlot, u32, Vec<f32>)>> =
-            BTreeMap::new();
+        let mut by_col: BTreeMap<(TenantId, CatalogColId), ColVectors> = BTreeMap::new();
         for ((t, c, s), (d, v)) in vecs.iter() {
-            by_col.entry((*t, *c)).or_default().push((*s, *d, v.clone()));
+            by_col
+                .entry((*t, *c))
+                .or_default()
+                .push((*s, *d, v.clone()));
         }
         let mut collections = Vec::new();
         for ((tenant, col), vectors) in by_col {
@@ -69,14 +77,10 @@ impl CommitApplier for RecordingVectorApplier {
                 .map(|(s, _, _)| s.as_u32())
                 .max()
                 .unwrap_or(0);
-            let doc_lengths: Vec<(ChunkSlot, u32)> = vectors
-                .iter()
-                .map(|(s, _, _)| (*s, 1))
-                .collect();
-            let text_postings: Vec<(String, Vec<(ChunkSlot, u32)>)> = posts
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
+            let doc_lengths: Vec<(ChunkSlot, u32)> =
+                vectors.iter().map(|(s, _, _)| (*s, 1)).collect();
+            let text_postings: Vec<(String, Vec<(ChunkSlot, u32)>)> =
+                posts.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             collections.push(FrozenCollectionView {
                 tenant,
                 col,
@@ -92,10 +96,7 @@ impl CommitApplier for RecordingVectorApplier {
                 hnsw_snapshot: None,
             });
         }
-        Ok(FrozenViews {
-            seq,
-            collections,
-        })
+        Ok(FrozenViews { seq, collections })
     }
 }
 
@@ -217,8 +218,7 @@ async fn t_gc_1_data_dir_bounded_after_n_flushes() {
 
     let seg_files: Vec<String> = std::fs::read_dir(dir.path())
         .unwrap()
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|n| {
             n.ends_with(".vseg")
                 || n.ends_with(".tseg")
@@ -288,9 +288,7 @@ async fn t_enc_1_encrypted_store_segments_contain_no_plaintext_terms() {
         let path = entry.path();
         if path.is_file() {
             let bytes = std::fs::read(&path).unwrap();
-            let found = bytes
-                .windows(canary.len())
-                .any(|w| w == canary.as_bytes());
+            let found = bytes.windows(canary.len()).any(|w| w == canary.as_bytes());
             assert!(
                 !found,
                 "T-ENC-1: Klartext-Canary in verschlüsseltem Store gefunden in {:?}",

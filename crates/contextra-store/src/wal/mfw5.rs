@@ -682,7 +682,6 @@ fn has_subsequent_valid_frame(
     start_offset: u64,
     file_len: u64,
     header: Mfw5Header,
-    key_manager: Option<&KeyManager>,
 ) -> Result<bool> {
     if start_offset >= file_len {
         return Ok(false);
@@ -732,7 +731,6 @@ fn has_subsequent_valid_frame(
                                 // + gültiger Sync (da `prev_tag` am korrupten Frame unklar sein kann);
                                 // unverschlüsselt prüfen wir voll über CRC+Decode!
                                 let is_followup = if header.is_encrypted() {
-                                    let _ = key_manager;
                                     slice
                                         .get(need - 4..need)
                                         .and_then(|s| s.first_chunk::<4>().copied())
@@ -993,7 +991,6 @@ impl Mfw5SegmentReader {
                         self.offset.saturating_add(1),
                         self.file_len,
                         self.header,
-                        self.key_manager.as_deref(),
                     )? {
                         return Err(ContextraError::wal_corruption_at(
                             self.header.seg_id,
@@ -1018,7 +1015,6 @@ impl Mfw5SegmentReader {
                         next_off,
                         self.file_len,
                         self.header,
-                        self.key_manager.as_deref(),
                     )? {
                         return Err(ContextraError::wal_corruption_at(
                             self.header.seg_id,
