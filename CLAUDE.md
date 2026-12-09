@@ -2,6 +2,10 @@
 
 Contextra ist eine lokale Wissensschicht für LLMs und Agenten (Rust-Bibliothek `contextra`, Binary `contextra` mit CLI und Stdio-MCP-Server). Projektsprache in Code-Kommentaren, Doku und Commits ist Deutsch.
 
+## Git-Workflow
+
+Keine Branches und keine Worktrees anlegen. Alle Änderungen direkt auf `main` bearbeiten, committen und pushen.
+
 ## Normative Quellen
 
 Rangfolge bei Widerspruch (SPEC §2, `D-106`); die niedrigere Nummer gilt:
