@@ -8,37 +8,22 @@ use crate::error::VectorError;
 /// Represents a node's metadata in the flat file.
 #[derive(Debug, Clone, Copy)]
 pub struct NodeRecord {
-    #[cfg(not(feature = "docid-128"))]
     pub doc_id: u64,
-    #[cfg(feature = "docid-128")]
-    pub doc_id: u128,
     pub max_layer: u8,
     pub vector_offset: u64,
     pub connections_offset: u64,
 }
 
 impl NodeRecord {
-    #[cfg(not(feature = "docid-128"))]
     pub const SIZE: usize = 8 + 1 + 8 + 8; // 25 bytes
-    #[cfg(feature = "docid-128")]
-    pub const SIZE: usize = 16 + 1 + 8 + 8; // 33 bytes
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < Self::SIZE {
             return Err(VectorError::Io("NodeRecord bytes too small".into()));
         }
-        #[cfg(not(feature = "docid-128"))]
         let doc_id = u64::from_le_bytes(
             bytes
                 .get(0..8)
-                .ok_or_else(|| VectorError::Io("Invalid doc_id offset".into()))?
-                .try_into()
-                .map_err(|_| VectorError::Io("Invalid doc_id bytes".into()))?,
-        );
-        #[cfg(feature = "docid-128")]
-        let doc_id = u128::from_le_bytes(
-            bytes
-                .get(0..16)
                 .ok_or_else(|| VectorError::Io("Invalid doc_id offset".into()))?
                 .try_into()
                 .map_err(|_| VectorError::Io("Invalid doc_id bytes".into()))?,

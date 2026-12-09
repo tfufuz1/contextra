@@ -211,7 +211,6 @@ fn test_open_rejects_unsupported_version() -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(feature = "docid-128"))]
 #[tokio::test]
 async fn test_v1_legacy_migration_load_degraded_fallback() -> Result<()> {
     use crate::hnsw::{HnswConfig, HnswIndex};

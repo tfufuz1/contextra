@@ -46,13 +46,9 @@ pub struct HnswHeader {
 impl HnswHeader {
     pub const SIZE: usize = 85;
 
-    /// Returns the compiled DocId width in bytes (8 for 64-bit, 16 for `docid-128`).
+    /// Returns the compiled DocId width in bytes (8 for 64-bit).
     pub const fn compiled_doc_id_width() -> u8 {
-        if cfg!(feature = "docid-128") {
-            16
-        } else {
-            8
-        }
+        8
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -155,3 +155,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/vector-s2` | Schritt 2 (`V1`): `index.rs` (`VectorIndex`, `SearchRequest`) mit `HNSW([0, covered)) ∪ Flat(tail)`; `seq_log` und `compact_seq_log` entfernt (`A-03`, `A-04`) | D-70, A-03, A-04 |
 | 09.12.2026 | `plan/vector-s3` | Schritt 3 (`F3.4`): Löschreparatur + Neuaufbau ab 20 % (`HNSW_REBUILD_DELETION_RATIO = 0.20`); `partial_rebuild.rs` und Feature `partial-index-rebuild` entfernt (`D-122`); `recall_after_20pct_delete_ge_095` grün | D-122 |
 | 09.12.2026 | `plan/vector-s5` | Schritt 5 (`F3.4`): Exakter Rückfall auf `FlatIndex` bei `|allowed| ≤ flat_threshold` und `< k` Treffern in `VectorIndex::search`; `filtered_1pct_recall` grün | D-70 |
+| 09.12.2026 | `plan/vector-s6` | Schritt 6 (`F3.4`): `src/compat/`, Features `ports-compat` und `docid-128` entfernt; `ports`, `sys`, `types` Pflicht-Abhängigkeiten; `--all-features` grün | D-132 |

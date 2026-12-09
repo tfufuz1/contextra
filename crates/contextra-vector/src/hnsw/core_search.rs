@@ -123,6 +123,7 @@ impl HnswIndexCore {
 }
 
 impl HnswIndex {
+    #[allow(dead_code)]
     pub(super) async fn search_filtered_internal(
         &self,
         query: &[f32],
