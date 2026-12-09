@@ -99,6 +99,7 @@ mod test_wp02_flush_mvcc_bug;
 mod tmp_file_naming_determinism;
 mod toctou_put_if_absent;
 mod tombstone_scan;
+mod v0_red_store;
 mod vfs_sstable_recovery_lifecycle;
 mod vfs_write_private;
 mod wal_boundary_and_mutation_hardening;

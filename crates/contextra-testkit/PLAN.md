@@ -113,4 +113,5 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-145 |
+| 09.12.2026 | `plan/store-s1` | Gegenstück `store` Schritt 1 (`V0`): `T-13`/`T-SCAN-1` Rot-Tests und `MFW5`-Golden-Fixtures in `contextra-store` verankert | D-145, D-102 |
 | 09.12.2026 | `plan/crypto-s6` | `CrashVfs`/`FaultVfs`: `write_atomic_private` leitet auf `write_atomic` (Rechte nicht simuliert) | D-123 |
