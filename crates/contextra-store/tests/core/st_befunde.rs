@@ -1035,3 +1035,179 @@ async fn st03_committed_reports_assigned_slots() {
     assert_eq!(r2.slots, vec![ChunkSlot(2)]);
     assert!(r2.seq > receipt.seq);
 }
+
+#[derive(Default)]
+struct VectorApplier {
+    vectors: std::sync::Mutex<Vec<(ChunkSlot, u32, Vec<f32>)>>,
+}
+
+impl CommitApplier for VectorApplier {
+    fn apply_batch(
+        &self,
+        batch: &contextra_ports::DurableBatch,
+    ) -> std::result::Result<(), contextra_ports::ApplyInvariantViolation> {
+        let mut guard = self.vectors.lock().unwrap();
+        for op in &batch.ops {
+            if let contextra_ports::WalOp::PutVector {
+                slot, dim, values, ..
+            } = op
+            {
+                guard.push((*slot, *dim, values.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<contextra_ports::FrozenViews> {
+        let guard = self.vectors.lock().unwrap();
+        let vectors = guard.clone();
+        let view = contextra_ports::FrozenCollectionView {
+            tenant: tenant(),
+            col: CatalogColId(1),
+            gen: GenerationId::INITIAL,
+            next_slot: vectors.len() as u32,
+            vectors,
+            text_postings: Vec::new(),
+            doc_lengths: Vec::new(),
+            vis_entries: Vec::new(),
+            hnsw_snapshot: None,
+        };
+        Ok(contextra_ports::FrozenViews {
+            seq,
+            collections: vec![view],
+        })
+    }
+}
+
+/// ST-02 (`PLAN.md` Schritt 2): Vektoren, die über `submit_commit` + `CommitApplier` geschrieben
+/// wurden, überleben `close()` und `open_with_applier()` sowohl über WAL-Replay als auch über
+/// persistierte `FusedFlushArtifacts` (`.vseg` + `vis_table`).
+#[tokio::test]
+async fn vectors_survive_close_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let expected_vec = vec![0.25_f32, 0.5, 0.75, 1.0];
+
+    {
+        let applier = Arc::new(VectorApplier::default());
+        let s = LsmStorage::open_with_applier(cfg(dir.path()), applier.clone())
+            .await
+            .unwrap();
+        let col = create_docs(&s).await;
+        let bind = submit(
+            &s,
+            CommitRequest::BindFingerprint {
+                tenant: tenant(),
+                col,
+                dim: 4,
+                fingerprint_bytes: Bytes::from_static(b"fp-4d"),
+            },
+        )
+        .await;
+        assert!(matches!(bind, CommitOutcome::Committed(_)), "{bind:?}");
+        let o = batch(&s, vec![chunk(col, Some((4, expected_vec.clone())))]).await;
+        assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+        assert_eq!(applier.vectors.lock().unwrap().len(), 1);
+        s.force_flush().await.unwrap();
+        let artifacts = s.latest_fused_artifacts().await;
+        assert!(
+            !artifacts.vector_segments.is_empty(),
+            "ST-02: force_flush must persist vector segment"
+        );
+        // Ein zweiter Vektor bleibt im WAL-Tail bis close()/reopen():
+        let o2 = batch(&s, vec![chunk(col, Some((4, vec![1.0, 0.0, 0.0, 0.0])))]).await;
+        assert!(matches!(o2, CommitOutcome::Committed(_)), "{o2:?}");
+        s.close().await.unwrap();
+    }
+
+    // Neustart nach sauberem `close()`: Manifest liefert die geflushten Segmente
+    // (da `close()` selbst flusht, liegen beide Vektoren in `.vseg` + `vis_table`).
+    let applier_after_close = Arc::new(VectorApplier::default());
+    let s2 = LsmStorage::open_with_applier(cfg(dir.path()), applier_after_close.clone())
+        .await
+        .unwrap();
+    let artifacts_after = s2.latest_fused_artifacts().await;
+    assert!(
+        !artifacts_after.vector_segments.is_empty(),
+        "ST-02: persisted vector_segments must survive close/reopen"
+    );
+    assert!(
+        artifacts_after.vis_table_file.is_some(),
+        "ST-02: persisted vis_table_file must survive close/reopen"
+    );
+    for seg in &artifacts_after.vector_segments {
+        let meta = std::fs::metadata(dir.path().join(seg))
+            .expect("ST-02: vector segment file must exist on disk after reopen");
+        assert!(
+            meta.len() > 0,
+            "ST-02: vector segment {seg} must be non-empty"
+        );
+    }
+
+    // Ein weiterer Vektor-Commit ohne `close()` (abrupter Drop) muss beim nächsten
+    // `open_with_applier()` über WAL-Replay in `CommitApplier::apply_batch` landen:
+    let col = CatalogColId(1);
+    let o3 = batch(&s2, vec![chunk(col, Some((4, vec![0.0, 0.0, 1.0, 0.0])))]).await;
+    assert!(matches!(o3, CommitOutcome::Committed(_)), "{o3:?}");
+    drop(s2);
+
+    let applier_after_crash = Arc::new(VectorApplier::default());
+    let s3 = LsmStorage::open_with_applier(cfg(dir.path()), applier_after_crash.clone())
+        .await
+        .unwrap();
+    let replayed = applier_after_crash.vectors.lock().unwrap().clone();
+    assert_eq!(
+        replayed.len(),
+        1,
+        "ST-02: WAL-tail vector must be replayed into CommitApplier on reopen"
+    );
+    assert_eq!(replayed[0].2, vec![0.0, 0.0, 1.0, 0.0]);
+    s3.close().await.unwrap();
+}
+
+/// ST-13 (`PLAN.md` Schritt 2): Zwei Collections behalten beide HNSW-Snapshots über `close()` + Reopen.
+#[tokio::test]
+async fn two_collections_keep_both_hnsw() {
+    let dir = tempfile::tempdir().unwrap();
+    let expected_hnsw: std::collections::BTreeSet<String>;
+    {
+        let s = LsmStorage::open_with_applier(cfg(dir.path()), Arc::new(TwoHnswApplier))
+            .await
+            .unwrap();
+        let col = create_docs(&s).await;
+        let o = batch(&s, vec![chunk(col, None)]).await;
+        assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+        s.force_flush().await.unwrap();
+        expected_hnsw = s
+            .latest_fused_artifacts()
+            .await
+            .hnsw_snapshots
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert_eq!(
+            expected_hnsw.len(),
+            2,
+            "ST-13: both collections must have HNSW snapshots: {expected_hnsw:?}"
+        );
+        s.close().await.unwrap();
+    }
+
+    let s2 = LsmStorage::open_with_applier(cfg(dir.path()), Arc::new(TwoHnswApplier))
+        .await
+        .unwrap();
+    let after: std::collections::BTreeSet<String> = s2
+        .latest_fused_artifacts()
+        .await
+        .hnsw_snapshots
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    assert_eq!(
+        after, expected_hnsw,
+        "ST-13: both HNSW snapshots must survive close/reopen"
+    );
+    for name in &after {
+        assert!(dir.path().join(name).exists(), "HNSW file {name} missing");
+    }
+    s2.close().await.unwrap();
+}
