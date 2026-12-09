@@ -909,7 +909,7 @@ pub const SYNC_AUSNAHMEN: &[SyncAusnahme] = &[
         seit: "2026-12-09",
     },
     SyncAusnahme {
-        pfad: "crates/contextra-ports/src/conformance.rs",
+        pfad: "crates/contextra-testkit/src/contract/conformance.rs",
         max: 2,
         grund: "Konformanzsuite prüft VfsFile-Verhalten; Ablösung mit store V0",
         seit: "2026-12-09",

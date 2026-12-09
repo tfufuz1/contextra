@@ -156,3 +156,29 @@ fn d109_kein_sync_all_ausserhalb_sys() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// Schritt 2 von `crates/contextra-ports/PLAN.md` (`F1.3`): Testcode verlässt das Ring-0-Crate.
+/// Keine Test-Features in `contextra-ports`, und die Vertragsmodule liegen in `contextra-testkit`.
+#[test]
+fn ports_ohne_testfeatures_und_vertragsmodule() -> Result<(), String> {
+    let root = workspace_root();
+    let ports = root.join("crates").join("contextra-ports");
+    let cargo_toml = std::fs::read_to_string(ports.join("Cargo.toml"))
+        .map_err(|e| format!("Cargo.toml nicht lesbar: {e}"))?;
+    assert!(
+        !cargo_toml.contains("[features]"),
+        "contextra-ports darf keinen [features]-Abschnitt haben (PLAN Schritt 2, I-PORT-3)"
+    );
+    for verschoben in ["conformance.rs", "contract_tests.rs", "seal.rs"] {
+        assert!(
+            !ports.join("src").join(verschoben).exists(),
+            "src/{verschoben} gehört nach contextra-testkit::contract (PLAN Schritt 2)"
+        );
+    }
+    assert!(
+        root.join("crates/contextra-testkit/src/contract/mod.rs")
+            .exists(),
+        "contextra-testkit::contract fehlt (PLAN Schritt 2)"
+    );
+    Ok(())
+}
