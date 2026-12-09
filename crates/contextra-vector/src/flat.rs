@@ -341,6 +341,22 @@ impl FlatIndex {
         self.metric
     }
 
+    /// Liefert den gespeicherten `f32`-Rohvektor für `slot`, falls vorhanden.
+    #[inline]
+    pub fn get_raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
+        let Ok(slot_idx) = usize::try_from(slot.0) else {
+            return None;
+        };
+        let &pos_u32 = self.slot_to_pos.get(slot_idx)?;
+        if pos_u32 == EMPTY_POS {
+            return None;
+        }
+        let Ok(pos) = usize::try_from(pos_u32) else {
+            return None;
+        };
+        self.raw.as_ref()?.get(pos)
+    }
+
     /// Exakte Suche über alle erlaubten Slots in `allowed` (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
     ///
     /// 1. Grobscan über SQ8-Codes für alle `slot ∈ allowed` → Top `max(2·k, 64)`.

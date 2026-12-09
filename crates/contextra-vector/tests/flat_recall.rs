@@ -109,3 +109,74 @@ fn flat_exact_recall_is_one() {
         "Erwartet Recall@10 = 1.0 auf 5k-Fixture, erhalten: {recall:.4}"
     );
 }
+
+#[test]
+fn tail_is_searched_before_hnsw_covers() {
+    use contextra_vector::{SearchRequest, VectorIndex};
+
+    let dim = 16;
+    let mut index = VectorIndex::new(DistanceMetric::Cosine, 8);
+    let mut allowed = RoaringBitmap::new();
+
+    for i in 0..20u32 {
+        let mut v = vec![0.0f32; dim];
+        v[(i as usize) % dim] = 1.0;
+        v[((i as usize) + 1) % dim] = (i as f32) * 0.05;
+        index.insert(ChunkSlot(i), &v).expect("insert");
+        allowed.insert(i);
+    }
+
+    // Insert wartet nie auf HNSW: covered ist noch 0, alle Vektoren liegen im Tail.
+    assert_eq!(index.hnsw_covered(), 0);
+
+    let mut target = vec![0.0f32; dim];
+    target[19 % dim] = 1.0;
+    target[20 % dim] = 19.0 * 0.05;
+
+    let req = SearchRequest::new(&target, 3, &allowed);
+    let results = index.search(&req).expect("search");
+    assert_eq!(results.len(), 3);
+    assert_eq!(
+        results[0].0,
+        ChunkSlot(19),
+        "Vektor im Tail muss gefunden werden, bevor HNSW ihn abdeckt"
+    );
+}
+
+#[test]
+fn search_does_not_copy_seq_log() {
+    use contextra_vector::{SearchRequest, VectorIndex};
+
+    let dim = 8;
+    let mut index = VectorIndex::new(DistanceMetric::Cosine, 4);
+    let mut allowed = RoaringBitmap::new();
+
+    for i in 0..10u32 {
+        let mut v = vec![0.0f32; dim];
+        v[(i as usize) % dim] = 1.0;
+        index.insert(ChunkSlot(i), &v).expect("insert");
+        if i % 2 == 0 {
+            allowed.insert(i);
+        }
+    }
+
+    // HNSW deckt [0, 5) ab, Tail enthält [5, 10)
+    index.build_hnsw_prefix(5).expect("build_hnsw_prefix");
+    assert_eq!(index.hnsw_covered(), 5);
+
+    let mut q = vec![0.0f32; dim];
+    q[6 % dim] = 1.0;
+    let req = SearchRequest::new(&q, 5, &allowed);
+    let results = index.search(&req).expect("search");
+    assert!(!results.is_empty());
+    for (slot, _) in &results {
+        assert!(
+            allowed.contains(slot.0),
+            "Sichtbarkeit kommt ausschließlich aus allowed (kein seq_log)"
+        );
+    }
+    assert!(
+        results.iter().any(|(slot, _)| slot.0 == 6),
+        "Tail-Vektor 6 muss trotz aktivem HNSW-Präfix gefunden werden"
+    );
+}

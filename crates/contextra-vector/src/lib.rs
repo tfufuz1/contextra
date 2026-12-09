@@ -33,6 +33,7 @@ pub mod types;
 pub mod distance;
 pub mod flat;
 pub mod hnsw;
+pub mod index;
 pub mod persistence;
 pub mod quantize;
 
@@ -58,6 +59,7 @@ pub use flat::{FlatIndex, MmapF32, Sq8Codes};
 pub use hnsw::{hnsw_scanner, HnswScanner};
 #[allow(deprecated)]
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus};
+pub use index::{SearchRequest, VectorIndex, DEFAULT_FLAT_THRESHOLD};
 pub use persistence::{HnswHeader, MmapIndex};
 pub use quantize::ScalarQuantizer;
 pub use types::{

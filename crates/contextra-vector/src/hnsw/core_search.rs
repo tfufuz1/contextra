@@ -143,7 +143,7 @@ impl HnswIndex {
         query: &[f32],
         k: usize,
         filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
-        snapshot_seq: Option<u64>,
+        _snapshot_seq: Option<u64>,
     ) -> Result<Vec<ScoredDocument>> {
         if let Some(ref err) = self.inner.cold.validation_error {
             return Err(VectorError::InvalidInput(format!(
@@ -198,7 +198,7 @@ impl HnswIndex {
 
             for i in (0..view.total_nodes()).rev() {
                 if !ep.contains(&(i as _)) {
-                    if snapshot_seq.is_none() && view.deleted().contains(i as u64) {
+                    if view.deleted().contains(i as u64) {
                         continue;
                     }
                     if let Ok(doc_id) = self.inner.resolve_doc_id(i, &ctx) {
@@ -291,12 +291,6 @@ impl HnswIndex {
         let deleted = view.deleted();
         let mmap_node_count = view.mmap_node_count();
 
-        let seq_log_guard = if snapshot_seq.is_some() {
-            Some(self.inner.cold.seq_log.read())
-        } else {
-            None
-        };
-
         for c in candidates.iter() {
             let ram_node = match c.index.checked_sub(mmap_node_count) {
                 Some(ram_idx) => Some(nodes.get(ram_idx).ok_or_else(|| {
@@ -312,13 +306,7 @@ impl HnswIndex {
                 None => self.inner.resolve_doc_id(c.index, &ctx)?,
             };
 
-            if let Some(snap_seq) = snapshot_seq {
-                if let Some(ref seq_log) = seq_log_guard {
-                    if !seq_log.is_visible(doc_id, snap_seq) {
-                        continue;
-                    }
-                }
-            } else if deleted.contains(c.index as u64) {
+            if deleted.contains(c.index as u64) {
                 continue;
             }
 
@@ -608,5 +596,105 @@ impl HnswIndex {
         }
 
         Ok((final_results, state_machine.stats()))
+    }
+
+    /// Synchroner Insert-Pfad für `VectorIndex` (Ring 0, ohne `.await`).
+    pub(crate) fn insert_sync(&self, id: DocId, embedding: &[f32]) -> Result<()> {
+        crate::distance::validate_vector(embedding)?;
+        let _guard = self.inner.hot.write_mutex.lock();
+        self.inner.do_insert(id, embedding, 1)
+    }
+
+    /// Synchrone, rein lesende Suche mit `allowed: &RoaringBitmap` (Ring 0, `I-VEC-1`, `I-VEC-3`).
+    pub(crate) fn search_allowed_sync(
+        &self,
+        query: &[f32],
+        k: usize,
+        allowed: &roaring::RoaringBitmap,
+        ef: Option<usize>,
+    ) -> Result<Vec<(crate::types::ChunkSlot, f32)>> {
+        if let Some(ref err) = self.inner.cold.validation_error {
+            return Err(VectorError::InvalidInput(format!(
+                "Invalid index configuration: {err}"
+            )));
+        }
+        if query.len() != self.inner.cold.config.dimension {
+            return Err(VectorError::DimensionMismatch {
+                expected: self.inner.cold.config.dimension,
+                actual: query.len(),
+            });
+        }
+        crate::distance::validate_vector(query)?;
+
+        if k == 0 || allowed.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let view = self.inner.read_view()?;
+        let mut ep = view.entry_points();
+        if ep.is_empty() {
+            return Ok(Vec::new());
+        }
+        let max_layer =
+            crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
+        let ctx = view.ctx();
+        let deleted = view.deleted();
+
+        for layer in (1..=max_layer).rev() {
+            let res = self
+                .inner
+                .traverse(&ctx, deleted, query, None, &ep, 1, layer)?;
+            if let Some(best) = res.first() {
+                ep = vec![best.index];
+            }
+        }
+
+        if let Some(ram_ep) = self.inner.hot.get_ram_entry_point() {
+            if !ep.contains(&ram_ep) {
+                ep.push(ram_ep);
+            }
+        }
+
+        let ef_search = ef.unwrap_or(self.inner.cold.config.ef_search).max(k);
+        let candidates = self
+            .inner
+            .traverse(&ctx, deleted, query, None, &ep, ef_search, 0)?;
+
+        let nodes = view.nodes();
+        let mmap_node_count = view.mmap_node_count();
+        let mut results = Vec::with_capacity(k);
+
+        for c in candidates {
+            let ram_node = match c.index.checked_sub(mmap_node_count) {
+                Some(ram_idx) => Some(nodes.get(ram_idx).ok_or_else(|| {
+                    VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
+                })?),
+                None => None,
+            };
+            if ram_node.is_some_and(|node| node.committed_tx == 0) {
+                continue;
+            }
+            if deleted.contains(c.index as u64) {
+                continue;
+            }
+            let doc_id = match ram_node {
+                Some(node) => node.doc_id,
+                None => self.inner.resolve_doc_id(c.index, &ctx)?,
+            };
+            let Ok(slot_u32) = u32::try_from(doc_id.inner()) else {
+                continue;
+            };
+            if !allowed.contains(slot_u32) {
+                continue;
+            }
+            results.push((crate::types::ChunkSlot(slot_u32), c.distance));
+            if results.len() >= k {
+                break;
+            }
+        }
+
+        results.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        results.truncate(k);
+        Ok(results)
     }
 }
