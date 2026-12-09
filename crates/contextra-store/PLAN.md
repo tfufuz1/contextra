@@ -40,7 +40,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **277** Rust
 | Schlüssel mit Generation | ✔ | ✔ | ✔ | – | `st10_record_key_separates_generations` |
 | Sichten über `CommitApplier` nach Neustart | ✔ | ✔ | ✔ | – | `ST-02` / `ST-13` (Store-Seite: `open_with_applier`, `freeze_at`, `vectors_survive_close_reopen`, `two_collections_keep_both_hnsw`; Engine-Gegenstück offen) |
 | Löschkern G1/G3, Reserve, Scanner mit Positivkontrolle | ✔ | ✔ | ✔ | ✗ | `erasure/`; `T-SCAN-1` & `blind_store_scanner_never_mints_witness` grün, `D-99`-Filter im Flush aktiv |
-| Verschmolzener Flush | ✔ | ◐ | ✗ | ✗ | `V4` |
+| Verschmolzener Flush | ✔ | ✔ | ✔ | ✗ | `V4`: `FlushBarrier`, `restart_without_rebuild`, `t_13_restart_equivalence_after_abrupt_drop` grün |
 | Lesepfad-Gates `D-42` | ✔ | ◐ | ◐ | ◐ | `range_scan` 3,83× `redb`, `lsm_open_close` 50,5 ms |
 
 **Bekannte Defekte und Abweichungen:**
@@ -181,3 +181,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/store-s7` | Schritt 7 (`F1.2`): `T-SCAN-1` (`t_scan_1_blind_scanner_must_not_mint_valid_witness` + `blind_store_scanner_never_mints_witness`) grün; `D-99`-Filter beim Flush verifiziert | D-102, D-99 |
 | 09.12.2026 | `plan/store-s8` | Schritt 8 (`F1.4`): `inspect_wal_dir` und `repair_wal_dir` in `wal/mfw5.rs` ergänzt (`f14_wal_inspect_and_repair_handles_torn_tail` grün); ENOSPC/`ReadOnlyDegraded` & Reserve (`D-98`) verifiziert | D-98, F1.4 |
 | 09.12.2026 | `plan/store-s9` | Schritt 9 (`F4.2`, `W-90`): `FileLeaseRegistry`/`FileLeaseGuard` in `src/file_lease.rs` implementiert (`lease_blocks_erase_as_pending` grün); Gegenstück `checkpoint` Schritt 3 offen | W-90, D-137 |
+| 09.12.2026 | `plan/store-s10` | Schritt 10 (`V4`): `restart_without_rebuild` und `t_13_restart_equivalence_after_abrupt_drop` (`T-13`) über `FlushBarrier` und `FusedFlushArtifacts` grün | D-69, D-80 |
