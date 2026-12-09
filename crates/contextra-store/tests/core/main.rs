@@ -107,3 +107,4 @@ mod wal_fuzzing;
 mod wal_mfw5_v0_red;
 mod wal_robustness;
 mod wal_systematic_crash;
+mod wal_truncate_ordering;
