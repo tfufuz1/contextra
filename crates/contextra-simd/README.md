@@ -11,7 +11,7 @@ Normativitätsklasse: **Klasse A (Autarker Baustein)** · Ring 0 Unsafe-Insel (`
 
 ## Baustein-Profil
 - **Klasse:** A (Keine internen Pflicht-Dependencies; Standard- und Crate-eigene Typen).
-- **Externe Dependencies:** `bytemuck`, `thiserror`. Optional: `serde`, `tracing`.
+- **Externe Dependencies:** `bytemuck`, `thiserror`.
 - **Transitional-Features:** `types-compat` (stellt `From`-Impls zu `contextra-types` für Workspace-Kompatibilität bereit).
 - **MSRV:** 1.89.0
 - **Lizenz:** MIT OR Apache-2.0
