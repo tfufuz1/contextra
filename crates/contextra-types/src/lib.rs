@@ -82,9 +82,9 @@ pub use durability::DurabilityMode;
 #[allow(deprecated)]
 pub use error::{
     CapabilityUnsupportedDetail, ChecksumMismatchDetail, ContextraError, CrossDeviceLinkDetail,
-    FsClass, HnswDeletionError, LimitExceededDetail, ModelLoadDetail, ModelMismatchDetail,
-    OrphanedVectorReferenceDetail, PoisonCauseKind, Result, TimeoutDetail, WalCorruptionDetail,
-    WalTailAmbiguousDetail, WalTruncationDetectedDetail,
+    ErrorClass, FsClass, HnswDeletionError, LimitExceededDetail, ModelLoadDetail,
+    ModelMismatchDetail, OrphanedVectorReferenceDetail, PoisonCauseKind, Result, TimeoutDetail,
+    WalCorruptionDetail, WalTailAmbiguousDetail, WalTruncationDetectedDetail,
 };
 pub use error_dto::ContextraErrorDto;
 pub use model_fingerprint::ModelFingerprint;
