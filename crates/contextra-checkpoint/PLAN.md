@@ -124,3 +124,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-137 |
+| 09.12.2026 | `plan/store-s9` | Gegenstück `store` Schritt 9 (`F4.2`, `W-90`): `FileLeaseRegistry`/`FileLeaseGuard` in `contextra-store::file_lease` bereit (`lease_blocks_erase_as_pending` grün) | W-90, D-137 |
