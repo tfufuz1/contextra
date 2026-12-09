@@ -5,28 +5,32 @@
 //! Datenspeicherebene bereit und bietet atomare Schreibvorgänge, Konsistenz
 //! über Snapshots sowie Ausfallsicherheit durch Write-Ahead-Logging (WAL).
 //!
-//! ## Architektur & Datenpfad
-//! - **Client / Transaktion:** Sendet atomare Schreiboperationen (Put, Delete) über Transaktionspuffer.
-//! - **WAL (Write-Ahead-Log):** Persistiert alle Mutationen sequentiell auf Festplatte inklusive
-//!   CRC-32 (IEEE) und HMAC-SHA256-Integritätsprüfung, bevor sie im RAM bestätigt werden.
-//! - **MemTable:** Haltebereich im Arbeitsspeicher (geschardete BTreeMap), der schnelle
+//! ## Architektur & Datenpfad (`SPEC §6.9`, `store_format` 6)
+//! - **Commit-Pipeline:** `submit_commit(CommitRequest)` → Zulassung im WAL-Writer-Aktor
+//!   (atomare Vergabe von `CommitSeq` und `ChunkSlot`, FCW über `CatalogState`) →
+//!   `MFW5`-Batch-Frame mit `fsync` → Applier-Task (`CommitApplier::apply_batch`) →
+//!   Publikation von `visible_seq`.
+//! - **WAL (Write-Ahead-Log, `MFW5`):** Persistiert alle Mutationen sequentiell auf Festplatte
+//!   (Klartext mit CRC-32 IEEE oder AEAD-verkettet über `contextra-crypto`, ohne `WalHmac`),
+//!   bevor Commits quittiert werden.
+//! - **MemTable:** Haltebereich im Arbeitsspeicher (geschardete `BTreeMap`), der schnelle
 //!   Suchen und Einfügungen bei geordneten Sequenznummern ermöglicht.
-//! - **Flush & SSTable:** Bei Erreichen von Größenschwellen wird die aktive MemTable eingefroren
-//!   und asynchron als unveränderliche SSTable (Sorted String Table, Format V4 Standard) auf Platte geschrieben.
-//! - **Compaction:** Hintergrundprozess, der SSTables hierarchisch (Leveled / Adaptive) zusammenführt,
-//!   Tombstones bereinigt und Lese- sowie Speicherverstärkung minimiert.
+//! - **Flush & SSTable:** Bei Erreichen von Größenschwellen oder über `FlushBarrier` wird die
+//!   aktive MemTable eingefroren und als unveränderliche SSTable (Format V5) samt
+//!   abgeleiteten Sichten auf Platte geschrieben.
+//! - **Compaction & Löschkern:** Führt SSTables zusammen, bereinigt Tombstones und setzt
+//!   `erase` mit G1-ReadGate, Quarantäne, Reserve und Lösch-Scanner durch.
 //!
 //! ## Sicherheitsinvariante
 //! Die gesamte Crate erzwingt `#![forbid(unsafe_code)]` in Produktion. Es existieren keinerlei
 //! `unsafe`-Blöcke im Produktionscode.
 //!
 //! ## Ring-Hierarchie & Abhängigkeiten
-//! - **Ring 1 / Klasse B:** Kernkomponente des Storage-Bundles (`types`, `ports`, `mvcc`, `crypto`, `sys`, `store`).
-//! - **Eingehende Abhängigkeiten:** Wird genutzt von `contextra-engine`,
-//!   `contextra-checkpoint` und der übergeordneten Fassade `contextra`.
+//! - **Ring 1 / Klasse B:** Fundament mit Formatvertrag (`store_format` 6, `D-111`).
+//! - **Eingehende Abhängigkeiten:** Wird genutzt von `contextra-engine` und `contextra-bench`.
 //! - **Ausgehende Abhängigkeiten:** Nutzt `contextra-types`, `contextra-ports`, `contextra-crypto`,
-//!   `contextra-sys`, `contextra-sync`. Die Transaktionsschicht [`txn`]
-//!   ist Teil dieses Crates (`D-77`).
+//!   `contextra-sys`. Die Sync-Fassade [`sync`] (`D-128`) und die Transaktionsschicht [`txn`] (`D-77`)
+//!   sind Teil dieses Crates.
 
 #![forbid(unsafe_code)]
 #![deny(dead_code)]
@@ -62,6 +66,8 @@ pub mod engine;
 #[cfg(not(contextra_loom))]
 pub mod erasure;
 #[cfg(not(contextra_loom))]
+pub mod file_lease;
+#[cfg(not(contextra_loom))]
 pub mod io_budget;
 pub mod key_source;
 #[cfg(not(contextra_loom))]
@@ -74,6 +80,7 @@ pub mod record;
 pub mod segments;
 #[cfg(not(contextra_loom))]
 pub mod sstable;
+pub mod sync;
 #[cfg(not(contextra_loom))]
 pub mod system_pressure;
 #[cfg(not(contextra_loom))]
