@@ -18,33 +18,177 @@ use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{CommitSeq, ContextraError, Result};
 use tempfile::tempdir;
 
-/// `T-13` (`D-69`, `V0` Rot-Test): Neustart-Äquivalenz nach abruptem Abbruch.
+/// `T-13` (`D-69`, `V4` Schritt 10): Neustart-Äquivalenz nach abruptem Abbruch.
 ///
-/// Soll: Nach `submit_commit` + abruptem `drop` (ohne `close()`) liefert `LsmStorage::open`
-/// über den registrierten `CommitApplier` exakt denselben Sichtzustand (`applied_seq` und
-/// sichtbare Datensätze) wie vor dem Abbruch.
-///
-/// Aktuell rot, weil `LsmConfig` / `LsmStorage::open` noch keine `CommitApplier`-Registrierung
-/// und Wiederherstellung über `freeze_at` besitzt (wird in Schritt 2 `V3E` und Schritt 10 `V4` umgesetzt).
+/// Nach `submit_commit` + abruptem `drop` (ohne `close()`) liefert `LsmStorage::open_with_applier`
+/// über das WAL-Replay exakt denselben Sichtzustand (`applied_slots`) wie vor dem Abbruch.
 #[tokio::test]
-#[ignore = "V0: T-13 Rot-Test — CommitApplier-Wiederherstellung nach Neustart folgt in V3E (Schritt 2) / V4 (Schritt 10)"]
-async fn v0_red_t_13_restart_equivalence_after_abrupt_drop() {
+async fn t_13_restart_equivalence_after_abrupt_drop() {
+    use bytes::Bytes;
+    use contextra_ports::{
+        ApplyInvariantViolation, CatalogColId, CommitApplier, CommitOutcome, CommitRequest,
+        DurableBatch, FrozenViews, StagedOp, WalOp,
+    };
+    use contextra_types::{ChunkSlot, CollectionName, TenantId};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct SlotLog(Mutex<Vec<ChunkSlot>>);
+    impl CommitApplier for SlotLog {
+        fn apply_batch(
+            &self,
+            batch: &DurableBatch,
+        ) -> std::result::Result<(), ApplyInvariantViolation> {
+            let mut g = self.0.lock().expect("lock");
+            for op in &batch.ops {
+                if let WalOp::PutRecord { slot, .. } = op {
+                    g.push(*slot);
+                }
+            }
+            Ok(())
+        }
+        fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
+            Ok(FrozenViews {
+                seq,
+                collections: Vec::new(),
+            })
+        }
+    }
+
     let dir = tempdir().expect("tempdir");
     let config = LsmConfig {
         path: dir.path().to_path_buf(),
         ..Default::default()
     };
 
-    let storage = LsmStorage::open(config.clone()).await.expect("open");
-    // Abrupter Abbruch ohne close():
-    drop(storage);
+    let before_slots;
+    {
+        let log = Arc::new(SlotLog::default());
+        let storage = LsmStorage::open_with_applier(config.clone(), log.clone())
+            .await
+            .expect("open");
+        let name = CollectionName::try_new("t13_docs").expect("name");
+        let c = storage
+            .submit_commit(CommitRequest::CreateCollection {
+                tenant: TenantId::SYSTEM,
+                name,
+            })
+            .await;
+        assert!(matches!(c, CommitOutcome::Committed(_)), "{c:?}");
+        for i in 0..3u32 {
+            let o = storage
+                .submit_commit(CommitRequest::SubmitBatch {
+                    ops: vec![StagedOp::PutChunk {
+                        tenant: TenantId::SYSTEM,
+                        col: CatalogColId(1),
+                        record_bytes: Bytes::from(format!("t13-chunk-{i}")),
+                        vector: None,
+                    }],
+                })
+                .await;
+            assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+        }
+        before_slots = log.0.lock().expect("lock").clone();
+        assert_eq!(before_slots, vec![ChunkSlot(0), ChunkSlot(1), ChunkSlot(2)]);
+        // Abrupter Abbruch ohne close():
+        drop(storage);
+    }
 
-    let _reopened = LsmStorage::open(config).await.expect("reopen");
-    // Rot-Grund (SPEC §11 V0): Applier-Registrierung beim Öffnen existiert noch nicht (`ST-02`).
-    panic!(
-        "T-13 (V0): LsmStorage::open unterstützt noch keine CommitApplier-Registrierung \
-         für Neustart-Äquivalenz (ST-02 / V3E Schritt 2)"
+    let after_log = Arc::new(SlotLog::default());
+    let reopened = LsmStorage::open_with_applier(config, after_log.clone())
+        .await
+        .expect("reopen");
+    let after_slots = after_log.0.lock().expect("lock").clone();
+    assert_eq!(
+        after_slots, before_slots,
+        "T-13: Neustart nach abruptem Drop muss exakt dieselben Slots wiederherstellen"
     );
+    reopened.close().await.expect("close");
+}
+
+/// Schritt 10 (`V4`, `D-69`): Verschmolzener Flush (`FlushBarrier`) + Kaltstart ohne Neuaufbau.
+///
+/// Nach `force_flush()` + `close()` öffnet `LsmStorage::open_with_applier` im Kaltstart mit
+/// O(1)-Katalog- und Zeitindex-Wiederherstellung aus den `FusedFlushArtifacts` ohne WAL-Replay
+/// der geflushten Commits; der nächste Commit setzt die `ChunkSlot`-Vergabe lückenlos fort.
+#[tokio::test]
+async fn restart_without_rebuild() {
+    use bytes::Bytes;
+    use contextra_ports::{
+        CatalogColId, CommitOutcome, CommitRequest, NoopCommitApplier, StagedOp,
+    };
+    use contextra_types::{ChunkSlot, CollectionName, TenantId};
+    use std::sync::Arc;
+
+    let dir = tempdir().expect("tempdir");
+    let config = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+
+    {
+        let storage = LsmStorage::open_with_applier(config.clone(), Arc::new(NoopCommitApplier))
+            .await
+            .expect("open");
+        let name = CollectionName::try_new("v4_coldstart").expect("name");
+        let c = storage
+            .submit_commit(CommitRequest::CreateCollection {
+                tenant: TenantId::SYSTEM,
+                name,
+            })
+            .await;
+        assert!(matches!(c, CommitOutcome::Committed(_)), "{c:?}");
+        let o = storage
+            .submit_commit(CommitRequest::SubmitBatch {
+                ops: vec![
+                    StagedOp::PutChunk {
+                        tenant: TenantId::SYSTEM,
+                        col: CatalogColId(1),
+                        record_bytes: Bytes::from_static(b"v4-a"),
+                        vector: None,
+                    },
+                    StagedOp::PutChunk {
+                        tenant: TenantId::SYSTEM,
+                        col: CatalogColId(1),
+                        record_bytes: Bytes::from_static(b"v4-b"),
+                        vector: None,
+                    },
+                ],
+            })
+            .await;
+        assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+        storage.force_flush().await.expect("force_flush");
+        storage.close().await.expect("close");
+    }
+
+    let reopened = LsmStorage::open_with_applier(config, Arc::new(NoopCommitApplier))
+        .await
+        .expect("reopen");
+    let artifacts = reopened.latest_fused_artifacts().await;
+    assert!(
+        artifacts.actor_state_file.is_some(),
+        "V4: actor_state_file muss für O(1)-Kaltstart im Manifest stehen"
+    );
+    assert!(
+        artifacts.time_index_file.is_some(),
+        "V4: time_index_file muss für O(1)-Kaltstart im Manifest stehen"
+    );
+    // Folge-Commit muss direkt bei ChunkSlot(2) fortsetzen (Katalog ohne SST-Scan geladen):
+    let next = reopened
+        .submit_commit(CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::PutChunk {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                record_bytes: Bytes::from_static(b"v4-c"),
+                vector: None,
+            }],
+        })
+        .await;
+    let CommitOutcome::Committed(receipt) = next else {
+        panic!("V4: Folge-Commit nach Kaltstart fehlgeschlagen: {next:?}");
+    };
+    assert_eq!(receipt.slots, vec![ChunkSlot(2)]);
+    reopened.close().await.expect("close reopened");
 }
 
 /// `T-SCAN-1` (`D-102`, `F1.2` Schritt 7): Scanner-Rot-Probe mit Positivkontrolle.
