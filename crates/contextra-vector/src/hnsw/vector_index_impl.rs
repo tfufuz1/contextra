@@ -303,9 +303,6 @@ impl HnswIndex {
             self.trigger_rebuild_async();
         }
 
-        #[cfg(feature = "partial-index-rebuild")]
-        self.check_and_trigger_partial_rebuild();
-
         self.inner
             .hot
             .last_tx_id

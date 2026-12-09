@@ -14,8 +14,8 @@ use super::sq8_bias::Sq8Bias;
 /// Sentinel-Wert für ungültigen / nicht gesetzten Entry-Point in HNSW.
 pub const SENTINEL_NO_ENTRY_POINT: u32 = u32::MAX;
 
-/// Standard-Löschanteil (0.10 = 10 % gelöschte Knoten), ab dem ein Rebuild getriggert wird.
-pub const HNSW_REBUILD_DELETION_RATIO: f64 = 0.10;
+/// Standard-Löschanteil (0.20 = 20 % gelöschte Knoten), ab dem ein Rebuild getriggert wird (SPEC §8.3).
+pub const HNSW_REBUILD_DELETION_RATIO: f64 = 0.20;
 
 /// Default-Seed für die deterministische HNSW-Ebenenzuweisung (wie in hnswlib üblich).
 pub const DEFAULT_LAYER_SEED: u64 = 100;
@@ -270,8 +270,6 @@ pub struct HnswColdCore {
     pub metrics_sink: RwLock<std::sync::Arc<dyn crate::types::MetricsSink>>,
     pub last_rebuild_nanos: AtomicU64,
     pub consecutive_rapid_rebuilds: AtomicU32,
-    #[cfg(feature = "partial-index-rebuild")]
-    pub traversal_tracker: Option<RwLock<crate::partial_rebuild::TraversalTracker>>,
     #[cfg(test)]
     pub fault_injection_insert_target: AtomicU64,
     #[cfg(test)]
@@ -312,8 +310,6 @@ impl HnswIndex {
         config.validate()?;
         let compute_pool = config.compute_pool.clone().unwrap_or_default();
         let ml = 1.0 / (config.m as f64).ln();
-        #[cfg(feature = "partial-index-rebuild")]
-        let partial_rebuild_config = config.partial_rebuild_config.clone();
 
         Ok(Self {
             inner: std::sync::Arc::new(HnswIndexCore {
@@ -360,14 +356,6 @@ impl HnswIndex {
                     metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
                     last_rebuild_nanos: AtomicU64::new(0),
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
-                    #[cfg(feature = "partial-index-rebuild")]
-                    traversal_tracker: if partial_rebuild_config.traversal_window > 0 {
-                        Some(RwLock::new(crate::partial_rebuild::TraversalTracker::new(
-                            partial_rebuild_config,
-                        )))
-                    } else {
-                        None
-                    },
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
                     #[cfg(test)]
@@ -409,8 +397,6 @@ impl HnswIndex {
             std::sync::Arc::new(crate::types::SeededRng::new(DEFAULT_LAYER_SEED));
         let clock: std::sync::Arc<dyn crate::types::Clock> =
             std::sync::Arc::new(super::clock::MonotonicCounterClock::default());
-        #[cfg(feature = "partial-index-rebuild")]
-        let partial_rebuild_config = config.partial_rebuild_config.clone();
 
         Self {
             inner: std::sync::Arc::new(HnswIndexCore {
@@ -457,14 +443,6 @@ impl HnswIndex {
                     metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
                     last_rebuild_nanos: AtomicU64::new(0),
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
-                    #[cfg(feature = "partial-index-rebuild")]
-                    traversal_tracker: if partial_rebuild_config.traversal_window > 0 {
-                        Some(RwLock::new(crate::partial_rebuild::TraversalTracker::new(
-                            partial_rebuild_config,
-                        )))
-                    } else {
-                        None
-                    },
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
                     #[cfg(test)]
@@ -604,42 +582,6 @@ impl HnswIndex {
 
     pub fn rebuild_region_sync(&self, region_node_ids: Vec<u64>) -> Result<()> {
         self.inner.rebuild_region_sync(region_node_ids)
-    }
-
-    #[cfg(feature = "partial-index-rebuild")]
-    pub fn check_and_trigger_partial_rebuild(&self) {
-        let Some(ref tracker_lock) = self.inner.cold.traversal_tracker else {
-            return;
-        };
-        #[allow(clippy::cast_possible_truncation)] // Verhältnis in [0,1]; f32-Präzision genügt
-        let global_tombstone_ratio = self.deleted_ratio() as f32;
-        let tracker = tracker_lock.read();
-
-        let mut tombstone_map = BTreeMap::new();
-        let total_nodes = self.inner.hot.nodes.read().len();
-        let deleted_guard = self.inner.cold.deleted_nodes.read();
-
-        for i in 0..total_nodes {
-            let id = i as u64;
-            tombstone_map.insert(id, deleted_guard.contains(id));
-        }
-
-        let regions = crate::partial_rebuild::should_trigger_partial_rebuild(
-            &tracker,
-            &tombstone_map,
-            global_tombstone_ratio,
-            &self.inner.cold.config.partial_rebuild_config,
-        );
-
-        if let Some(region_node_ids) = regions {
-            let inner = std::sync::Arc::clone(&self.inner);
-            self.inner.cold.compute_pool.execute(move || {
-                let res = inner.rebuild_region_sync(region_node_ids);
-                if let Err(ref e) = res {
-                    tracing::error!("Failed local partial rebuild: {}", e);
-                }
-            });
-        }
     }
 
     /// Gibt den aktuellen globalen Entry-Point-Knotenindex zurück (falls vorhanden).

@@ -65,14 +65,8 @@ impl HnswIndexCore {
         let mut candidates = BinaryHeap::new();
         let mut results = BinaryHeap::new();
 
-        #[cfg(feature = "partial-index-rebuild")]
-        let mut visited_node_ids = Vec::new();
-
         for &ep in entry_points {
             if visited.insert(ep) {
-                #[cfg(feature = "partial-index-rebuild")]
-                visited_node_ids.push(ep as u64);
-
                 let dist = self.resolve_dist(ep, query, query_quantized, ctx)?;
                 let cand = Candidate {
                     index: ep,
@@ -98,9 +92,6 @@ impl HnswIndexCore {
                     self.cold.visited_dead_nodes.fetch_add(1, Ordering::Relaxed);
                 }
                 if visited.insert(neighbor) {
-                    #[cfg(feature = "partial-index-rebuild")]
-                    visited_node_ids.push(neighbor as u64);
-
                     let dist = self.resolve_dist(neighbor, query, query_quantized, ctx)?;
                     let is_better = match results.peek() {
                         Some(worst) => dist < worst.distance,
@@ -123,12 +114,6 @@ impl HnswIndexCore {
             // Invariante VE-4 / AGENTS.md §3a: Suchpfad ist strikt lesend — kein
             // destruktives `try_relink_pruned_neighbors` während `traverse()`. Kantenreparatur
             // erfolgt ausschließlich in `rebuild_region` / `rebuild` mit Ersatzkanten.
-        }
-        #[cfg(feature = "partial-index-rebuild")]
-        if layer == 0 && !visited_node_ids.is_empty() {
-            if let Some(ref tracker) = self.cold.traversal_tracker {
-                tracker.write().record_traversal(visited_node_ids);
-            }
         }
 
         let mut vec = results.into_vec();
@@ -603,6 +588,19 @@ impl HnswIndex {
         crate::distance::validate_vector(embedding)?;
         let _guard = self.inner.hot.write_mutex.lock();
         self.inner.do_insert(id, embedding, 1)
+    }
+
+    /// Synchroner Delete-Pfad für `VectorIndex` mit automatischem Neuaufbau ab
+    /// `HNSW_REBUILD_DELETION_RATIO` (20 %, SPEC §8.3, `I-VEC-4`).
+    pub(crate) fn delete_sync(&self, id: DocId) -> Result<()> {
+        {
+            let _guard = self.inner.hot.write_mutex.lock();
+            self.inner.do_delete(id)?;
+        }
+        if self.inner.is_rebuild_required() {
+            self.inner.rebuild_sync()?;
+        }
+        Ok(())
     }
 
     /// Synchrone, rein lesende Suche mit `allowed: &RoaringBitmap` (Ring 0, `I-VEC-1`, `I-VEC-3`).
