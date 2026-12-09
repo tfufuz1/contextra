@@ -203,7 +203,9 @@ impl VectorIndex {
             return Ok(Vec::new());
         }
 
+        let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
         let use_hnsw = self.len() > self.flat_threshold
+            && allowed_count > self.flat_threshold
             && !self.covered_slots.is_empty()
             && self.hnsw.is_some();
 
@@ -255,6 +257,12 @@ impl VectorIndex {
         let mut results: Vec<(ChunkSlot, f32)> = merged.into_iter().collect();
         results.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         results.truncate(req.k);
+
+        // Exakter Rückfall, falls der Graph-Pfad bei selektivem Filter < k Treffer liefert
+        let expected_min = req.k.min(allowed_count);
+        if results.len() < expected_min {
+            return flat.search(req.query, req.k, req.allowed);
+        }
         Ok(results)
     }
 }

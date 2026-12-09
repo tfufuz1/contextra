@@ -258,3 +258,62 @@ fn recall_after_20pct_delete_ge_095() {
         "Erwartet Recall@10 >= 0.95 nach 20 % Löschungen, erhalten: {recall:.4}"
     );
 }
+
+#[test]
+fn filtered_1pct_recall() {
+    use contextra_vector::{SearchRequest, VectorIndex};
+
+    let n = 2_000usize;
+    let dim = 64usize;
+    let vectors = generate_clustered_fixture(n, dim, 25, 0xAC0B_0001);
+
+    let mut index = VectorIndex::new(DistanceMetric::Cosine, 200);
+    for (i, v) in vectors.iter().enumerate() {
+        index.insert(ChunkSlot(i as u32), v).expect("insert");
+    }
+    index.build_hnsw_prefix(n).expect("build_hnsw_prefix");
+
+    // 1 %-Filter: nur 20 von 2 000 Slots sind erlaubt (|allowed| = 20 <= flat_threshold = 200)
+    let mut allowed = RoaringBitmap::new();
+    for i in (0..n).step_by(100) {
+        allowed.insert(i as u32);
+    }
+    assert_eq!(allowed.len(), 20);
+
+    let queries = generate_clustered_fixture(30, dim, 25, 0xAC0B_0002);
+    let k = 10usize;
+    let mut total_hits = 0usize;
+
+    for q in &queries {
+        let mut exact: Vec<(u32, f32)> = allowed
+            .iter()
+            .map(|id| (id, cosine_distance_f32(q, &vectors[id as usize])))
+            .collect();
+        exact.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        let truth: std::collections::BTreeSet<u32> =
+            exact.iter().take(k).map(|(id, _)| *id).collect();
+
+        let req = SearchRequest::new(q, k, &allowed).with_ef(32);
+        let results = index.search(&req).expect("search");
+        assert_eq!(
+            results.len(),
+            k,
+            "Bei 1 %-Filter müssen alle k={k} Treffer gefunden werden"
+        );
+        for (slot, _) in &results {
+            assert!(
+                allowed.contains(slot.0),
+                "I-VEC-1 verletzt: Slot nicht in allowed"
+            );
+            if truth.contains(&slot.0) {
+                total_hits += 1;
+            }
+        }
+    }
+
+    let recall = total_hits as f64 / (queries.len() * k) as f64;
+    assert!(
+        recall >= 0.95,
+        "Erwartet Recall@10 >= 0.95 bei 1 %-Filter, erhalten: {recall:.4}"
+    );
+}
