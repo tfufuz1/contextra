@@ -1299,6 +1299,147 @@ impl<'a> PayloadCursor<'a> {
     }
 }
 
+/// Diagnose-Ergebnis für ein einzelnes `MFW5`-WAL-Segment (`F1.4`, `wal inspect`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalSegmentInspection {
+    /// Segment-ID aus dem Dateinamen bzw. Header.
+    pub seg_id: u32,
+    /// Pfad zur Segmentdatei.
+    pub path: PathBuf,
+    /// Ob das Segment AEAD-verschlüsselt ist.
+    pub encrypted: bool,
+    /// Anzahl vollständig gültiger Frames im Segment.
+    pub frames_ok: u64,
+    /// Ob ein abgerissener oder ambiger Tail erkannt wurde.
+    pub tail_issue: bool,
+    /// Diagnosemeldung, falls ein Fehler (z. B. Korruption oder Legacy-Format) vorliegt.
+    pub error: Option<String>,
+}
+
+/// Prüft alle `MFW5`-WAL-Segmente im Verzeichnis rein lesend ohne Dateien zu verändern (`F1.4`).
+pub fn inspect_wal_dir(
+    io: &crate::io_seam::StoreIo,
+    dir: &Path,
+    key_manager: Option<&Arc<KeyManager>>,
+) -> Result<Vec<WalSegmentInspection>> {
+    let segments = list_mfw5_segments(io, dir)?;
+    let mut results = Vec::with_capacity(segments.len());
+    for (seg_id, path) in segments {
+        let mut frames_ok = 0u64;
+        let raw_bytes = match io.vfs().read(&path) {
+            Ok(b) => b,
+            Err(err) => {
+                results.push(WalSegmentInspection {
+                    seg_id,
+                    path,
+                    encrypted: false,
+                    frames_ok: 0,
+                    tail_issue: true,
+                    error: Some(err.to_string()),
+                });
+                continue;
+            }
+        };
+        let hdr = match Mfw5Header::decode(&raw_bytes) {
+            Ok(h) => h,
+            Err(err) => {
+                results.push(WalSegmentInspection {
+                    seg_id,
+                    path,
+                    encrypted: false,
+                    frames_ok: 0,
+                    tail_issue: true,
+                    error: Some(err.to_string()),
+                });
+                continue;
+            }
+        };
+        let scan_res = scan_segment_readonly(io, &path, key_manager, [0u8; 16], |_batch| {
+            frames_ok = frames_ok.saturating_add(1);
+            Ok(true)
+        });
+        // Prüfe rein lesend, ob am Ende noch unvollständige Tail-Bytes stehen:
+        let mut pos = MFW5_HEADER_LEN;
+        let overhead: usize = if hdr.is_encrypted() { 40 } else { 16 };
+        let mut decoded_frames = 0u64;
+        while pos.saturating_add(8) <= raw_bytes.len() && decoded_frames < frames_ok {
+            let Some(len_bytes) = raw_bytes.get(pos + 4..pos + 8) else {
+                break;
+            };
+            let Some(len_arr) = len_bytes.first_chunk::<4>() else {
+                break;
+            };
+            let payload_len = u32::from_le_bytes(*len_arr) as usize;
+            let frame_len = overhead.saturating_add(payload_len);
+            if pos.saturating_add(frame_len) > raw_bytes.len() {
+                break;
+            }
+            pos = pos.saturating_add(frame_len);
+            decoded_frames = decoded_frames.saturating_add(1);
+        }
+        let has_trailing_bytes = pos < raw_bytes.len();
+        match scan_res {
+            Ok(_last_tag) => {
+                results.push(WalSegmentInspection {
+                    seg_id: hdr.seg_id,
+                    path,
+                    encrypted: hdr.is_encrypted(),
+                    frames_ok,
+                    tail_issue: has_trailing_bytes,
+                    error: None,
+                });
+            }
+            Err(err) => {
+                results.push(WalSegmentInspection {
+                    seg_id: hdr.seg_id,
+                    path,
+                    encrypted: hdr.is_encrypted(),
+                    frames_ok,
+                    tail_issue: true,
+                    error: Some(err.to_string()),
+                });
+            }
+        }
+    }
+    Ok(results)
+}
+
+/// Repariert alle `MFW5`-WAL-Segmente im Verzeichnis gemäß `WalTailPolicy` (`F1.4`, `wal repair`).
+///
+/// Abgerissene Tails (`Torn`) werden sauber gekürzt; `Ambiguous`-Tails werden je nach
+/// `policy` in `quarantine_dir` gesichert (`Quarantine`) oder fail-stop abgelehnt (`Fail`).
+pub fn repair_wal_dir(
+    io: &crate::io_seam::StoreIo,
+    dir: &Path,
+    quarantine_dir: &Path,
+    key_manager: Option<&Arc<KeyManager>>,
+    policy: WalTailPolicy,
+) -> Result<Vec<Mfw5ReplayReport>> {
+    let segments = list_mfw5_segments(io, dir)?;
+    let mut reports = Vec::with_capacity(segments.len());
+    let mut expected_seq = CommitSeq::from_wire(1);
+    let mut prev_tag = [0u8; 16];
+    for (_seg_id, path) in segments {
+        let (_hdr, report) = replay_segment_streaming(
+            io,
+            &path,
+            quarantine_dir,
+            key_manager,
+            policy,
+            DurabilityMode::Synced,
+            expected_seq,
+            prev_tag,
+            |batch| {
+                expected_seq = CommitSeq::from_wire(batch.commit_seq.as_u64().saturating_add(1));
+                Ok(())
+            },
+        )?;
+        prev_tag = report.last_tag;
+        reports.push(report);
+    }
+    Ok(reports)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -1637,5 +1778,69 @@ mod tests {
             matches!(err, ContextraError::WalCorruption { .. }),
             "{err:?}"
         );
+    }
+
+    #[test]
+    fn f14_wal_inspect_and_repair_handles_torn_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let seg = dir.path().join("wal_00000001.wal");
+        let qdir = dir.path().join("wal.quarantine");
+        let io = crate::io_seam::StoreEnv::system().io;
+
+        let hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: 0,
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 1,
+        };
+        let b1 = sample_batch(1, 1_000);
+        let b2 = sample_batch(2, 2_000);
+        let (f1, _) = encode_frame(
+            &b1,
+            1,
+            MFW5_HEADER_LEN as u64,
+            &[0u8; 16],
+            &[0u8; 8],
+            1,
+            None,
+        )
+        .unwrap();
+        let (f2, _) = encode_frame(
+            &b2,
+            1,
+            (MFW5_HEADER_LEN + f1.len()) as u64,
+            &[0u8; 16],
+            &[0u8; 8],
+            2,
+            None,
+        )
+        .unwrap();
+
+        let mut raw = hdr.encode().to_vec();
+        raw.extend_from_slice(&f1);
+        // Zweiten Frame abschneiden (Torn Tail):
+        raw.extend_from_slice(&f2[..f2.len() / 2]);
+        std::fs::write(&seg, &raw).unwrap();
+
+        // 1. `inspect_wal_dir` ist rein lesend und verändert keine Bytes:
+        let inspected = inspect_wal_dir(&io, dir.path(), None).unwrap();
+        assert_eq!(inspected.len(), 1);
+        assert_eq!(inspected[0].frames_ok, 1);
+        assert!(inspected[0].tail_issue);
+        assert_eq!(std::fs::read(&seg).unwrap(), raw);
+
+        // 2. `repair_wal_dir` kürzt den abgerissenen Tail sauber:
+        let reports =
+            repair_wal_dir(&io, dir.path(), &qdir, None, WalTailPolicy::Quarantine).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].frames_replayed, 1);
+        assert!(reports[0].wal_torn_tail_total > 0);
+
+        // 3. Danach ist das Segment sauber:
+        let after = inspect_wal_dir(&io, dir.path(), None).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].frames_ok, 1);
+        assert!(!after[0].tail_issue);
+        assert!(after[0].error.is_none());
     }
 }

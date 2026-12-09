@@ -35,7 +35,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **18** Rust-
 | --- | --- | --- | --- | --- | --- |
 | AVX2/NEON/Skalar | ✔ | ✔ | ✔ | ◐ | Bench vorhanden |
 | AVX-512 Default aus | ✔ | ✔ | ◐ | ✗ | R1 ohne AVX-512 |
-| NaN-Prüfung an der Einfügegrenze | ✔ | ◐ | ◐ | – | Kernels und Dispatch prüfen nicht mehr (Test `no_finite_check_in_kernels`); `validate_vector` bleibt als schlichte Referenz, `vector` Schritt 4 noch offen |
+| NaN-Prüfung an der Einfügegrenze | ✔ | ✔ | ✔ | ✗ | Kernels, Dispatch und `lib.rs` prüfen nicht mehr (Test `no_finite_check_in_kernels`); Prüfung in `vector` (`distance::validate_vector`, Test `insert_nan_rejected`); Bench-Gate 384 d ungemessen: Messung bei Last ≈ 7 auf 8 Kernen, Streuung Faktor 3–7 |
 
 ## 4. Abhängigkeiten
 
@@ -67,7 +67,7 @@ Keine.
 
 ## 9. Öffentliche API
 
-Distanzfunktionen und `dispatch`. Features `serde`, `tracing` sind entfallen (Schritt 2); Features: `std`, `simd-avx512`, `types-compat`. Ziel ≤ 40 `pub fn` (HEAD 45).
+Distanzfunktionen und `dispatch`. Features `serde`, `tracing` sind entfallen (Schritt 2); Features: `std`, `simd-avx512`, `types-compat`. Ziel ≤ 40 `pub fn` (HEAD 45, nach Schritt 1: 37).
 
 ## 10. Umsetzungsschritte
 
@@ -110,3 +110,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/vector-s4` | Partner-Update: `contextra-vector` Schritt 4 (`insert_nan_rejected`) erledigt | D-130 |
 | 09.12.2026 | `3a055b970` | Schritt 2 (`F1.5`): Features `serde`, `tracing` entfernt; Schritt 1 blockiert, bis `vector` Schritt 4 (`insert_nan_rejected`) gelandet ist | D-130 |
 | 09.12.2026 | `dcab29186` | Schritt 1 (`F1.3`) im Crate umgesetzt: `all_finite` aus Tabelle, Dispatch und allen Kernels entfernt, geprüftes `compute_distance` entfernt; Vorbedingung „endliche Eingaben“ dokumentiert; Tests `no_finite_check_in_kernels` (Gate), `kernel_ulp_randlaengen` (I-SIMD-1). `vector` Schritt 4 (Einfügeprüfung, Import) bleibt dort offen und nutzt bis dahin `validate_vector` | D-130 |
+| 09.12.2026 | `c436bdfc0` | Schritt 1 abgeschlossen: `validate_vector` aus simd entfernt (`vector` prüft mit eigener Funktion, `distance.rs`), Test `all_finite_differential` gelöscht (Gegenstück in `vector`); `pub fn` 45 → siehe §9; Bench-Gate 384 d wegen Hostlast nicht belastbar, Wiederholung auf ruhigem Host offen | D-130 |

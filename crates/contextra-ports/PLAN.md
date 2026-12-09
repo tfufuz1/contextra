@@ -137,3 +137,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-127 |
 | 09.12.2026 | `3a055b970` | Schritt 1 (`V3E`): Vertrag von `CommitApplier` im Trait-Doc (Reihenfolge, Totalität, Idempotenz, Zweck `freeze_at`) mit ausführbarem Doc-Test. Rot vorher: 0 Doc-Tests (`--doc commit_applier`). Der Doc-Test heißt laut rustdoc `commit_applier::CommitApplier`, nicht `commit_applier_contract`. Partner-Gegenstück: `engine` Schritt 2 (offen) | D-127, D-90, D-72 |
 | 09.12.2026 | `plan/crypto-s6` | `Vfs::write_atomic_private` neu (Standard: `Io(Unsupported)`, fail-closed); `Arc<T>` leitet weiter | D-123 |
+| 09.12.2026 | `plan/store-s2` | Gegenstück `store` Schritt 2 (`V3E`): `CommitApplier::apply_batch`/`freeze_at` im Store-Pfad über `vectors_survive_close_reopen` und `two_collections_keep_both_hnsw` belegt | D-127, ST-02, ST-13 |

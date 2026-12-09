@@ -2,11 +2,11 @@
 //!
 //! Synchron, I/O-frei und allokationsfrei auf dem `Open`-Fast-Path.
 
+use crate::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use crate::sync::RwLock;
 use ahash::{AHashMap, RandomState};
 use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, Verdict};
 use contextra_ports::gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
-use contextra_sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use contextra_sync::RwLock;
 
 /// Rangprüfung der Gate-Sperre; unter Loom gibt es das Sperrenregister nicht.
 macro_rules! ranked_snap {

@@ -30,11 +30,11 @@
 // INVARIANTE: Solange SnapshotGuard lebt → keine Tombstone-GC für seq >= guard.seq_no.
 // RAII-PATTERN: Drop deregistriert automatisch. unwrap_or(u64::MAX) ist KORREKT.
 
-use contextra_ports::Clock;
-use contextra_sync::{
+use crate::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex, StdArc,
 };
+use contextra_ports::Clock;
 use contextra_types::error::{ContextraError, Result};
 use contextra_types::types::{TenantId, TOMBSTONE_BIT};
 use std::collections::BTreeMap;
@@ -1902,6 +1902,33 @@ mod tests {
         assert!(matches!(
             guard.check_valid(),
             Err(ContextraError::SnapshotExpired { seq: 1 })
+        ));
+    }
+
+    /// Schritt 6 (`V1`, `D-103`): `SnapshotRegistry::pin_current` läuft nach Default `max_pin_age` (60 s) ab
+    /// und liefert beim nächsten Zugriff `SnapshotExpired { seq }`.
+    #[test]
+    fn pin_expires_after_60s() {
+        const S: u64 = 1_000_000_000;
+        let clock = Arc::new(SplitClock {
+            unix: AtomicU64::new(1_796_000_000 * S),
+            mono: AtomicU64::new(S),
+        });
+        let registry = SnapshotRegistry::with_clock(clock.clone());
+        let visible = AtomicU64::new(42);
+        let guard = registry.pin_current(&visible);
+        assert_eq!(guard.seq_no(), 42);
+
+        clock.mono.fetch_add(59 * S, Ordering::SeqCst);
+        assert!(registry.reap_expired_now().is_empty());
+        assert!(guard.check_valid().is_ok());
+
+        clock.mono.fetch_add(2 * S, Ordering::SeqCst);
+        let reaped = registry.reap_expired_now();
+        assert_eq!(reaped.len(), 1);
+        assert!(matches!(
+            guard.check_valid(),
+            Err(ContextraError::SnapshotExpired { seq: 42 })
         ));
     }
 }

@@ -34,13 +34,13 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **277** Rust
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| `MFW5` + 3-Wege-Tail | ✔ | ✔ | ✔ | – | `wal/mfw5.rs` |
+| `MFW5` + 3-Wege-Tail | ✔ | ✔ | ✔ | – | `wal/mfw5.rs`, Golden-Fixtures `wal_mfw5_{plain,aead}.wal` |
 | Aktor: `CommitSeq` + `ChunkSlot` + FCW atomar | ✔ | ✔ | ◐ | – | `lsm/actor.rs`; Engine nutzt es nicht (`W-48`) |
 | `CatalogState` für Zulassung = Replay | ✔ | ✔ | ✔ | – | `s2_live_state_equals_replay_state` |
 | Schlüssel mit Generation | ✔ | ✔ | ✔ | – | `st10_record_key_separates_generations` |
-| Sichten über `CommitApplier` nach Neustart | ✔ | ✗ | ✗ | – | `ST-02` |
-| Löschkern G1/G3, Reserve, Scanner mit Positivkontrolle | ✔ | ◐ | ◐ | ✗ | `erasure/`; `T-SCAN-1` fehlt |
-| Verschmolzener Flush | ✔ | ◐ | ✗ | ✗ | `V4` |
+| Sichten über `CommitApplier` nach Neustart | ✔ | ✔ | ✔ | – | `ST-02` / `ST-13` (Store-Seite: `open_with_applier`, `freeze_at`, `vectors_survive_close_reopen`, `two_collections_keep_both_hnsw`; Engine-Gegenstück offen) |
+| Löschkern G1/G3, Reserve, Scanner mit Positivkontrolle | ✔ | ✔ | ✔ | ✗ | `erasure/`; `T-SCAN-1` & `blind_store_scanner_never_mints_witness` grün, `D-99`-Filter im Flush aktiv |
+| Verschmolzener Flush | ✔ | ✔ | ✔ | ✗ | `V4`: `FlushBarrier`, `restart_without_rebuild`, `t_13_restart_equivalence_after_abrupt_drop` grün |
 | Lesepfad-Gates `D-42` | ✔ | ◐ | ◐ | ◐ | `range_scan` 3,83× `redb`, `lsm_open_close` 50,5 ms |
 
 **Bekannte Defekte und Abweichungen:**
@@ -55,7 +55,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **277** Rust
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | `crypto`, `ports`, `sync`, `sys`, `types` | `crypto`, `ports`, `sys`, `types` | `sync` wird Modul (`D-128`) |
+| intern | `crypto`, `ports`, `sys`, `types` | `crypto`, `ports`, `sys`, `types` | `sync` als `src/sync.rs` verschmolzen (`D-128`) |
 | Nutzer | `engine`, `bench` | unverändert | – |
 
 **Externe Abhängigkeiten:** `crc32fast`, `blake3`, `xxhash-rust`, `parking_lot`, `tokio` (nur Ring 1+), `roaring`.
@@ -142,7 +142,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Streaming-Replay 1 GiB | RSS | < 64 MiB | offen |
 | `lsm_open_close` | Bench R1 | ≤ 5 ms | 50,5 ms |
 | `range_scan` vs `redb` | Bench R1 | ≤ 1,2× | 3,83× |
-| Loom | L1–L3 | grün | L2/L3 ✔ |
+| Loom | L1–L3 | grün | L1/L2/L3 ✔ |
 
 ## 13. Risiken und Rückfall
 
@@ -172,3 +172,14 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 2: `LsmConfig::encryption_passphrase` noch `String`; auf `SecretString` umstellen, dann `try_new*(&str)` löschen | D-136 |
 | 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 4: `KeyManager::create/unlock/change_passphrase` stehen bereit; Store ersetzt `KDF`/`SALT`-Dateien durch `keys.hdr` und legt das Verzeichnis dauerhaft vorab an (`F1.6`) | D-63 |
 | 09.12.2026 | `plan/crypto-s6` | `RealFs::write_atomic_private` (Unix `0600` per `OpenOptionsExt`, sonst `sys::set_restrictive_file_acl` vor dem Schreiben); Test `vfs_write_private` | D-123 |
+| 09.12.2026 | `plan/store-s1` | Schritt 1 (`V0`): Rot-Tests `T-13` und `T-SCAN-1` in `v0_red_store.rs` ergänzt (übrige `V0`-Tests und `A7`-Zeugenprotokoll am HEAD verifiziert), `MFW5`-Golden-Fixtures (`store_format` 6, Klartext + AEAD) + `CHECKSUMS.blake3` | D-111, D-102, A7 |
+| 09.12.2026 | `plan/store-s2` | Schritt 2 (`V3E`): `vectors_survive_close_reopen` (`ST-02`) und `two_collections_keep_both_hnsw` (`ST-13`) über `open_with_applier`/`freeze_at`/`latest_fused_artifacts` grün; Engine-Gegenstück Schritt 2 offen | D-136, ST-02, ST-13 |
+| 09.12.2026 | `plan/store-s3` | Schritt 3 (`V3E`): Cancel-Test `cancelled_submit_has_defined_outcome` ergänzt und 50/50 grün | D-89, D-136 |
+| 09.12.2026 | `plan/store-s4` | Schritt 4 (`V3R`): `contextra-sync` als `src/sync.rs` verschmolzen (`capabilities.toml`/`Cargo.toml` aktualisiert), 6 Observer-Testreste gelöscht (`ST-23`), `capabilities.fragment.toml` entfernt (`W-133`), `src/lib.rs`-Doku aktualisiert (`W-70`) | D-82, D-128, ST-23, W-70, W-133 |
+| 09.12.2026 | `plan/store-s5` | Schritt 5 (`V3R`, `BX-03`): `wal_truncate_ordering::proof_concurrent_flush_and_truncate_no_panic` auf MFW5-Aktor-Serialisierung (`submit_commit` + `force_flush`) umgestellt, in `tests/core/main.rs` eingebunden und 50/50 grün | BX-03, D-80 |
+| 09.12.2026 | `plan/store-s6` | Schritt 6 (`V1`): `SnapshotRegistry::pin_current` mit `max_pin_age` (60 s) durch `pin_expires_after_60s` und Loom L1 (`loom_txn`) grün belegt | D-103, D-79 |
+| 09.12.2026 | `plan/store-s7` | Schritt 7 (`F1.2`): `T-SCAN-1` (`t_scan_1_blind_scanner_must_not_mint_valid_witness` + `blind_store_scanner_never_mints_witness`) grün; `D-99`-Filter beim Flush verifiziert | D-102, D-99 |
+| 09.12.2026 | `plan/store-s8` | Schritt 8 (`F1.4`): `inspect_wal_dir` und `repair_wal_dir` in `wal/mfw5.rs` ergänzt (`f14_wal_inspect_and_repair_handles_torn_tail` grün); ENOSPC/`ReadOnlyDegraded` & Reserve (`D-98`) verifiziert | D-98, F1.4 |
+| 09.12.2026 | `plan/store-s9` | Schritt 9 (`F4.2`, `W-90`): `FileLeaseRegistry`/`FileLeaseGuard` in `src/file_lease.rs` implementiert (`lease_blocks_erase_as_pending` grün); Gegenstück `checkpoint` Schritt 3 offen | W-90, D-137 |
+| 09.12.2026 | `plan/store-s10` | Schritt 10 (`V4`): `restart_without_rebuild` und `t_13_restart_equivalence_after_abrupt_drop` (`T-13`) über `FlushBarrier` und `FusedFlushArtifacts` grün | D-69, D-80 |
+| 09.12.2026 | `plan/store-s11` | Schritt 11 (`F3.2`): Zero-Panic-Clippy-Gate (`-F`, `-D warnings`) auf `contextra-store` grün; R1-Hardware-Messlauf (`D-42`/`PA-39` auf ext4) bleibt für Referenzgerät R1 offen | D-42, PA-39 |
