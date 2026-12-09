@@ -117,6 +117,11 @@ pub enum PoisonCauseKind {
     /// Eine Dateikürzung ist fehlgeschlagen. Irreversibel.
     TruncateFailed,
     /// Die HMAC-Kette ist divergiert. Irreversibel.
+    ///
+    /// Veraltet seit dem Wegfall der WAL-HMAC-Kette (`D-92`, `SB-16`): wird nicht mehr
+    /// erzeugt. Die Variante bleibt, damit persistierte Poison-Codes dekodierbar bleiben
+    /// und die Variantenfolge stabil ist (R-6).
+    #[deprecated(note = "D-92: WAL-HMAC-Kette entfernt; wird nicht mehr erzeugt")]
     HmacChainDiverged,
     /// Unvollständiger Frame am Dateiende. Durch Recovery behebbar.
     TornWrite,

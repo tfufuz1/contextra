@@ -49,6 +49,7 @@ Schwere nach `docs/fehlerinventar.md`: **P0** blockiert eine Kernzusage · **P1*
 | **SB-15** | P3 | Test-Binaries: 9 `[[test]]` (+ Unit-Tests der Lib) gegen R-9 „≤ 8 je Crate“. Zählweise von `tests/arch` ist zu prüfen. | `Cargo.toml` | R-9 | Hypothese |
 | **SB-16** | P3 | Reste: `PoisonCauseKind::HmacChainDiverged` (WAL-HMAC entfernt, `D-92`); `let _ = key_manager;` in `wal/mfw5.rs:739`; `capabilities.toml` führt `'wal-v3-hmac'` für den Store. | `lsm/actor.rs:447`; `wal/mfw5.rs:739`; `capabilities.toml:198` | `D-92` | ✔ Code |
 | **SB-17** | P3 | Dokumentationsdrift: PLAN §9 nennt `Store::open(OpenOptions) -> (Store, OpenReport)`; Code: `LsmStorage::open(LsmConfig)` + `open_report()`. PLAN §4 nennt `xxhash-rust`, `roaring`; `Cargo.toml` führt `twox-hash`, kein `roaring`. SPEC §6.4 nennt „SSTable V5 offen“; `SSTABLE_FORMAT_CURRENT` schreibt V5 (`sstable/builder.rs:365`). PLAN §3-Zählung (277 Dateien, 446 `pub fn`) weicht von der Messung ab (85 Dateien in `src/`, 457 `pub (async) fn`). | siehe Spalte | Konsistenz (R-/Gate `docs_consistency.py`) | ✔ Code |
+| **SB-18** | P1 | 43 Testdateien sind in keinem `main.rs` eingebunden und werden nie kompiliert (`tests/fault/*` 19, `tests/core/*` 24), u. a. `wal_lifecycle_crash_point_matrix`, `group_commit_test`, `wal_poison_causes`; viele zielen auf entfernte APIs (WAL-HMAC). WPS-07 setzt sie als „unverändert grün“ voraus. | `tests/fault/main.rs`, `tests/core/main.rs` | Jeder Test läuft oder ist gelöscht (Anti-Pattern „Tests ignorieren“) | ✔ Code (2026-12-10) |
 
 **Bestätigt, keine Arbeit nötig:** Lock-Ränge `lock_order.rs` = SPEC R-5; `MFW5` + 3-Wege-Tail + `Mfw5SegmentReader` (1-MiB-Chunks); `SnapshotRegistry` mit `max_pin_age`; `CompactCutover`-Zulassung; Gate-Filter-Aufrufe im Löschpfad; `test-hooks`-Funktionen hinter `cfg(any(test, feature))`; `forbid(unsafe_code)`; mmap-Muster `SealedFile::new_verified → map_readonly → Bytes::from_owner(MapOwner(Arc<SealedMap>))` (`sstable/reader.rs:246-269`), das WPS-03 wiederverwendet.
 
@@ -217,6 +218,7 @@ Konventionen wie PLAN §10: ein Schritt = ein PR; Test zuerst und rot aus dem ge
 ### WPS-07 WAL-Writer Hot Path (M) — WP `F3.2`/`V3E`-Gate
 
 - **Ziel:** SB-09; I-STO-11.
+- **Vorbedingung:** SB-18 für `wal_lifecycle_crash_point_matrix` und `group_commit_test` (einbinden und an die Aktor-API anpassen oder durch gleichwertige Tests ersetzen).
 - **Änderungen:** Segment-Handle (`Arc<dyn VfsFile>`) im Aktorzustand statt `open` je Gruppe; Rotation öffnet das nächste Segment, schließt das alte nach `fsync`; Puffer wiederverwenden statt `full_write` je Batch neu anlegen; `MAX_BATCH_COMMITS` (128) um Bytegrenze ergänzen (Rückstau `D-55`).
 - **Test zuerst:** `T-WAL-1 one_fsync_per_batch_one_open_per_segment` über einen zählenden `Vfs` (Seam `StoreEnv`; `examples/commit_path_counts.rs` als Testfall übernehmen): rot, weil `open` je Gruppe.
 - **Messung:** `E-ST2` `sync_all` vs. `sync_data` mit Vorbelegung des Segments (Append ändert die Größe; ob `sync_data` auf R1/ext4 gleichwertig dauerhaft ist, ist **zu messen und gegen R-4/`D-84` zu prüfen**, nicht anzunehmen). `strace -c`-Gate ≤ 1 `fsync` je Batch (PLAN §12).
@@ -339,6 +341,8 @@ Engine S1–3 ──► WPS-12 ──► WPS-13
 | **E-4** | Neue Fehlervariante `ReplayBudgetExceeded { needed, limit }` (am Ende von `ContextraError`)? | **Ja.** `Storage(String)` ist nicht maschinell unterscheidbar; `size_of ≤ 24` bleibt erfüllt. |
 | **E-5** | Port-Erweiterung `CommitApplier::restore` und Delta-`FrozenViews` in `contextra-ports`? | **Ja, additiv, ohne Default.** Gegenstück Engine Schritt 2 (PLAN §14 beider Crates). |
 | **E-6** | `capabilities.toml`: `capabilities = ['wal-v3-hmac', …]` für `store` ersetzen (`mfw5-wal`, `lsm-compaction`, `crash-consistency`, `segments`); SPEC §6.4 „SST V5 offen“ korrigieren? | **Ja**, rein redaktionell; geschützte Dateien ⇒ Rückfrage. |
+
+**Entschieden 2026-12-10 (Nutzer):** E-1 Ja (`store_format` 7) · E-2 Ja (abgeleitete Dateien in verschlüsselten Stores AEAD) · E-3 Ja (SPEC §5.4 + neuer `D-`Eintrag) · E-4 Ja · E-5 Ja · E-6 Ja. Alle Pakete sind damit freigegeben.
 
 ## 10. Offene Annahmen (nicht verifiziert)
 

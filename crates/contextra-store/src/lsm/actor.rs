@@ -439,6 +439,7 @@ fn poison_once(code: &AtomicU8, cause: PoisonCauseKind) {
     );
 }
 
+#[allow(deprecated)] // `HmacChainDiverged` bleibt dekodierbar (SB-16).
 fn encode_poison_code(cause: PoisonCauseKind) -> u8 {
     match cause {
         PoisonCauseKind::FsyncFailed => 1,
@@ -462,6 +463,7 @@ pub(crate) fn ensure_unpoisoned(code: &AtomicU8) -> Result<()> {
     }
 }
 
+#[allow(deprecated)] // `HmacChainDiverged` bleibt dekodierbar (SB-16).
 fn decode_poison_code(code: u8) -> PoisonCauseKind {
     match code {
         2 => PoisonCauseKind::WriteFailed,
