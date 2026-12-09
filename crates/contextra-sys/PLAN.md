@@ -36,7 +36,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **14** Rust-
 | `fsync` je Plattform | ✔ | ✔ | ◐ | ◐ | `durability.rs`; Messwerte `sys_bench` ungültig, falls tmpfs (`PA-37`) |
 | `sync_dir` → `DirSyncStatus` | ✔ | ◐ | ◐ | – | `D-84` |
 | `durable.rs` (früher `vector`) | ✔ | ✔ | ◐ | – | `src/durable.rs`; SPEC §3.2 nannte das als offen (`W-130`) |
-| `FsClass` echte Erkennung | ✔ | ✗ | ✗ | – | `fsclass.rs` arbeitet über Pfadmuster |
+| `FsClass` echte Erkennung | ✔ | ✔ | ◐ | – | `fsclass.rs` arbeitet über Pfadmuster |
 | Einziger `sync_all`-Ort | ✔ | ✗ | ◐ | – | `checkpoint/src/hardlink_cloner.rs` (3 Stellen) |
 
 **Bekannte Defekte und Abweichungen:**
@@ -138,3 +138,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-129 |
 | 09.12.2026 | `3a055b970` | Schritt 1: Gate `d109` mit sinkender Ausnahmeliste; Liste enthält zusätzlich `store`/`ports`/`testkit`-Stellen | D-109 |
+| 09.12.2026 | `b3395f690` | Schritt 2: `SysFsClass::Tmpfs`, Windows-Erkennung über `GetVolumeInformationW`, Pfadmuster nur zweite Stufe, `Unknown` mit Warnung; Windows/macOS ungetestet (nur CI). `types::FsClass::Tmpfs` bewusst nicht ergänzt, `store` bildet `Tmpfs` auf `Local` ab | D-57 |
