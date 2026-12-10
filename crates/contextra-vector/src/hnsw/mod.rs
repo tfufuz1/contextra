@@ -27,6 +27,7 @@ pub(crate) mod config;
 mod core_insert;
 mod core_rebuild;
 mod core_search;
+pub mod slot_table;
 pub mod staging;
 pub(crate) mod types;
 mod view;

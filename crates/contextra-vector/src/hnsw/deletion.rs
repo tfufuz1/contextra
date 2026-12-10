@@ -56,7 +56,7 @@ impl GhostFreeVectorIndex for HnswIndex {
         // Find target node index from doc_to_node
         let target_idx = {
             let doc_map = self.inner.hot.doc_to_node.read();
-            match doc_map.get(&u64::from(doc_id.as_u32())).copied() {
+            match doc_map.get(doc_id) {
                 Some(idx) => idx,
                 None => return Err(VectorError::NodeNotFound(doc_id)),
             }
@@ -390,7 +390,7 @@ impl HnswIndex {
     pub fn remove(&self, doc_id: ChunkSlot) -> Result<bool> {
         let _write_lock = self.inner.hot.write_mutex.lock();
         let doc_map = self.inner.hot.doc_to_node.read();
-        let target_idx_opt = doc_map.get(&u64::from(doc_id.as_u32())).copied();
+        let target_idx_opt = doc_map.get(doc_id);
         drop(doc_map);
 
         let Some(idx) = target_idx_opt else {

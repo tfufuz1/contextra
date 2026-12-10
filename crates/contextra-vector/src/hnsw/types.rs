@@ -1,5 +1,4 @@
 use roaring::RoaringTreemap;
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::error::Result;
@@ -136,7 +135,7 @@ impl Drop for MutationGuard<'_> {
 #[repr(align(64))]
 pub struct HnswHotCore {
     pub nodes: RwLock<Vec<HnswNode>>,
-    pub doc_to_node: RwLock<BTreeMap<u64, usize>>,
+    pub doc_to_node: RwLock<super::slot_table::SlotTable>,
     pub entry_point: AtomicU32,
     pub ram_entry_point: AtomicU32,
     pub max_layer: AtomicU64,
@@ -312,7 +311,7 @@ impl HnswIndex {
             inner: std::sync::Arc::new(HnswIndexCore {
                 hot: HnswHotCore {
                     nodes: RwLock::new(Vec::new()),
-                    doc_to_node: RwLock::new(BTreeMap::new()),
+                    doc_to_node: RwLock::new(super::slot_table::SlotTable::new()),
                     entry_point: AtomicU32::new(SENTINEL_NO_ENTRY_POINT),
                     ram_entry_point: AtomicU32::new(SENTINEL_NO_ENTRY_POINT),
                     max_layer: AtomicU64::new(0),
@@ -399,7 +398,7 @@ impl HnswIndex {
             inner: std::sync::Arc::new(HnswIndexCore {
                 hot: HnswHotCore {
                     nodes: RwLock::new(Vec::new()),
-                    doc_to_node: RwLock::new(BTreeMap::new()),
+                    doc_to_node: RwLock::new(super::slot_table::SlotTable::new()),
                     entry_point: AtomicU32::new(SENTINEL_NO_ENTRY_POINT),
                     ram_entry_point: AtomicU32::new(SENTINEL_NO_ENTRY_POINT),
                     max_layer: AtomicU64::new(0),
@@ -590,9 +589,7 @@ impl HnswIndex {
     pub fn node_idx_for_doc(&self, doc_id: ChunkSlot) -> Option<usize> {
         let map = self.inner.hot.doc_to_node.read();
         let deleted = self.inner.cold.deleted_nodes.read();
-        map.get(&u64::from(doc_id.as_u32()))
-            .copied()
-            .filter(|&idx| !deleted.contains(idx as u64))
+        map.get(doc_id).filter(|&idx| !deleted.contains(idx as u64))
     }
 
     /// Gibt die Layer-0-Verbindungen für einen Knotenindex zurück.
@@ -623,8 +620,8 @@ impl HnswIndex {
         let map = self.inner.hot.doc_to_node.read();
         let deleted = self.inner.cold.deleted_nodes.read();
         map.iter()
-            .filter(|(&_doc_id_raw, &node_idx)| !deleted.contains(node_idx as u64))
-            .filter_map(|(&doc_id_raw, _)| crate::types::slot_from_raw(doc_id_raw))
+            .filter(|&(_, node_idx)| !deleted.contains(node_idx as u64))
+            .map(|(slot, _)| slot)
             .collect()
     }
 
@@ -635,11 +632,10 @@ impl HnswIndex {
         let deleted = self.inner.cold.deleted_nodes.read();
         let mut list: Vec<(ChunkSlot, usize)> = map
             .iter()
-            .filter_map(|(&doc_id_raw, &node_idx)| {
+            .filter_map(|(slot, node_idx)| {
                 if deleted.contains(node_idx as u64) {
                     None
                 } else {
-                    let slot = crate::types::slot_from_raw(doc_id_raw)?;
                     nodes.get(node_idx).map(|n| (slot, n.max_layer))
                 }
             })
