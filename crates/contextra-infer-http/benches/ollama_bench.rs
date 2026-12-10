@@ -25,18 +25,5 @@ fn bench_prompt_building(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_response_parsing(c: &mut Criterion) {
-    let mut group = c.benchmark_group("parsing");
-    let response = "Based on our model analysis, the calculated importance is 0.85.";
-
-    group.bench_function("parse_importance_score", |b| {
-        b.iter(|| {
-            contextra_infer_http::parse_importance_score_response(black_box(response));
-        })
-    });
-
-    group.finish();
-}
-
-criterion_group!(benches, bench_prompt_building, bench_response_parsing);
+criterion_group!(benches, bench_prompt_building);
 criterion_main!(benches);

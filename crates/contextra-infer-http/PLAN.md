@@ -38,7 +38,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **25** Rust-
 | Fingerprint BLAKE3 | ✔ | ✔ | ✔ | – | `ProviderFingerprint` mit Längenpräfixen; Typ in `types/model_fingerprint.rs` |
 | Loopback-Regel | ✔ | ✔ | ✔ | – | `client/policy.rs`; Fabrik-Default, Test `remote_endpoint_requires_opt_in` |
 | Rerank hinter Feature | ✔ | ✗ | ✗ | ✗ | `E-R1` |
-| ohne LLM-Module | ✔ | ✗ | – | – | `W-50` |
+| ohne LLM-Module | ✔ | ✔ | – | – | `query_rewriter`, `importance`, `context_prefixer` entfernt; `client::generate_text*` bleibt bis zum Arch-Gate offen; `W-50` |
 
 ## 4. Abhängigkeiten
 
@@ -131,3 +131,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-138 |
 | 10.12.2026 | `787b54087` | Schritte 1 und 2: `factory.rs` (Fabrik, Fingerprint, Fehlerklassen `is_retryable`), Loopback-Default; Tests `tests/factory.rs` | D-138, D-125 |
+| 10.12.2026 | `2d1f30338` | Schritt 3: LLM-Module samt Tests, Bench-Fall und `Local*`-Hilfstypen entfernt; Arch-Entfernungsliste (`tests/arch`) steht aus (fremdes Eigentum) | D-138, W-50 |
