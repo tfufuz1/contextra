@@ -112,7 +112,7 @@ impl crate::path_rag::PathGraph for GraphInner {
         }
 
         let mut result = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = ahash::AHashSet::new();
 
         if node_idx < self.offsets.len() - 1 {
             let start_edge = self.offsets.get(node_idx).copied().unwrap_or(0);
@@ -162,7 +162,7 @@ impl crate::path_rag::PathGraph for GraphInner {
         }
 
         let mut result = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = ahash::AHashSet::new();
         let num_nodes = self.reverse_map.len();
 
         for u_idx in 0..num_nodes {

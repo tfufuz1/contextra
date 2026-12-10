@@ -392,7 +392,7 @@ async fn test_csr_graph_bfs_score_decay() {
 
     assert_eq!(results.len(), 4);
 
-    let score_map: std::collections::HashMap<_, _> = results.into_iter().collect();
+    let score_map: ahash::AHashMap<_, _> = results.into_iter().collect();
 
     let s2 = *score_map.get(&EntityId::new(2)).expect("node 2 missing"); // expect
     let s3 = *score_map.get(&EntityId::new(3)).expect("node 3 missing"); // expect
@@ -791,7 +791,7 @@ async fn test_neighbors_hub_node_dedup() {
         "Hub node with 100 leaves must return exactly 100 unique neighbors"
     );
 
-    let unique_neighbors: std::collections::HashSet<_> = neighbors.iter().copied().collect();
+    let unique_neighbors: ahash::AHashSet<_> = neighbors.iter().copied().collect();
     assert_eq!(
         unique_neighbors.len(),
         neighbors.len(),

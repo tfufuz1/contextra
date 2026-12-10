@@ -5,8 +5,9 @@
 //! Führt personalisierte PageRank-Analysen für Graph-Traversal-Signale durch.
 
 use super::super::graph_write::CsrGraph;
+use ahash::{AHashMap as HashMap, AHashSet as HashSet};
 use contextra_types::EntityId;
-use std::collections::{HashMap, HashSet};
+use contextra_types::Result;
 
 impl CsrGraph {
     pub async fn pagerank(
@@ -89,9 +90,9 @@ impl CsrGraph {
         result
     }
 
-    pub async fn get_deleted_node_indices(&self) -> HashSet<usize> {
+    pub async fn get_deleted_node_indices(&self) -> Result<HashSet<usize>> {
         if self.storage.is_none() {
-            return HashSet::new();
+            return Ok(HashSet::new());
         }
         let entity_ids: Vec<(usize, EntityId)> = {
             let inner = self.inner_read();
@@ -99,15 +100,17 @@ impl CsrGraph {
         };
         let mut deleted_indices = HashSet::new();
         for (idx, entity_id) in entity_ids {
-            if self.is_entity_deleted(entity_id).await {
+            if self.is_entity_deleted(entity_id).await? {
                 deleted_indices.insert(idx);
             }
         }
-        deleted_indices
+        Ok(deleted_indices)
     }
 
-    pub async fn deleted_view(&self) -> crate::DeletedView {
-        crate::DeletedView::from_nodes(self.get_deleted_node_indices().await)
+    pub async fn deleted_view(&self) -> Result<crate::DeletedView> {
+        Ok(crate::DeletedView::from_nodes(
+            self.get_deleted_node_indices().await?,
+        ))
     }
 
     pub async fn personalized_page_rank_with_context_async(
@@ -115,8 +118,8 @@ impl CsrGraph {
         seed_nodes: &[EntityId],
         config: &contextra_types::PprConfig,
         ctx: &mut crate::PprContext,
-    ) -> Vec<(EntityId, f32)> {
-        let deleted_view = self.deleted_view().await;
+    ) -> Result<Vec<(EntityId, f32)>> {
+        let deleted_view = self.deleted_view().await?;
         if let Err(err) = self.compact_async().await {
             tracing::warn!(
                 error = %err,
@@ -124,6 +127,12 @@ impl CsrGraph {
             );
         }
         let inner = self.inner_read();
-        crate::ppr::compute_ppr_with_context(&inner, seed_nodes, config, &deleted_view, ctx)
+        Ok(crate::ppr::compute_ppr_with_context(
+            &inner,
+            seed_nodes,
+            config,
+            &deleted_view,
+            ctx,
+        ))
     }
 }

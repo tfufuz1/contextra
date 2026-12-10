@@ -152,8 +152,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
 struct StringVisitor(String);
 impl tracing::field::Visit for StringVisitor {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        use std::fmt::Write;
-        write!(self.0, "{}={:?} ", field.name(), value).ok();
+        self.0.push_str(&format!("{}={:?} ", field.name(), value));
     }
 }
 
@@ -504,7 +503,7 @@ async fn test_csr_is_entity_deleted_returns_false_for_live_entity() {
     let entity_deleted = EntityId::new(20);
 
     // No storage marker exists for entity_live -> returns false
-    assert!(!graph.is_entity_deleted(entity_live).await);
+    assert!(!graph.is_entity_deleted(entity_live).await.unwrap());
 
     // Put deletion tombstone key in LSM storage for entity_deleted
     let tx = TxId::new(1);
@@ -516,7 +515,7 @@ async fn test_csr_is_entity_deleted_returns_false_for_live_entity() {
     storage.commit(tx).await.unwrap();
 
     // Marker exists -> returns true
-    assert!(graph.is_entity_deleted(entity_deleted).await);
+    assert!(graph.is_entity_deleted(entity_deleted).await.unwrap());
     // Live entity still returns false
-    assert!(!graph.is_entity_deleted(entity_live).await);
+    assert!(!graph.is_entity_deleted(entity_live).await.unwrap());
 }

@@ -19,9 +19,9 @@
 // SIEHE AUCH: crates/contextra-graph/src/csr.rs
 
 use crate::CsrGraph;
+use ahash::AHashMap as HashMap;
 use contextra_types::{EntityId, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// Configuration for Leiden Community Detection.
 #[derive(Debug, Clone, Serialize, Deserialize)]

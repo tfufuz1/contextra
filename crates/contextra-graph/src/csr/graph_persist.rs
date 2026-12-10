@@ -6,8 +6,8 @@
 //! Alle Persistenzinteraktionen erfolgen entkoppelt über den `StorageEngine`-Trait
 //! aus `contextra-ports`.
 
+use ahash::AHashSet as HashSet;
 use serde::Deserialize;
-use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 use contextra_ports::StorageEngine;

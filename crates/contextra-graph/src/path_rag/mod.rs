@@ -14,10 +14,11 @@ pub mod snapshot;
 pub use snapshot::SnapshotPathGraph;
 
 pub use crate::hyperedge::{HyperEdge, HyperEdgeId, RoleBinding, RoleId};
+use ahash::AHashMap as HashMap;
 use contextra_types::DocId;
 pub use contextra_types::EntityId;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
 use std::sync::Arc;
 
 /// Ein gefundener Pfad zwischen zwei Knoten.
@@ -311,7 +312,7 @@ impl<G: PathGraph> PathRAGEngine<G> {
     /// Findet Pfade von einem Ankerknoten zu allen erreichbaren Knoten innerhalb von max_hops.
     // ANCHOR[contextra-graph:SRC-PATH-RAG-MOD-014]
     pub fn find_all_paths(&self, source: EntityId) -> Vec<GraphPath> {
-        let mut targets = std::collections::HashSet::new();
+        let mut targets = ahash::AHashSet::new();
         let mut queue = std::collections::VecDeque::new();
         queue.push_back((source, 0));
 

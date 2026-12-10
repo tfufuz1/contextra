@@ -17,7 +17,9 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
-    clippy::print_stdout
+    clippy::print_stdout,
+    // Messung braucht Wanduhr; kein Kernpfad (P28 gilt für Produktionscode).
+    clippy::disallowed_methods
 )]
 
 use contextra_graph::csr::{CsrGraph, CsrGraphConfig, EdgeType};

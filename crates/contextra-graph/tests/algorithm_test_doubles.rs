@@ -8,9 +8,9 @@
 
 #![expect(clippy::unwrap_used)]
 
+use ahash::AHashMap as HashMap;
 use contextra_graph::path_rag::{PathGraph, PathRAGEngine};
 use contextra_types::EntityId;
-use std::collections::HashMap;
 
 /// In-Memory Test-Double für den `PathGraph`-Trait.
 struct MockPathGraph {

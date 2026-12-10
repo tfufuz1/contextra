@@ -8,8 +8,8 @@ pub mod cow;
 pub mod cow_map;
 pub mod estimate;
 
+use ahash::{AHashMap as HashMap, AHashSet as HashSet};
 use arc_swap::ArcSwap;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use contextra_types::{DocId, Entity, EntityId, TxId};

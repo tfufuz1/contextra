@@ -4,10 +4,10 @@
 //! Garantiert, dass gelöschte Kanten keine inkonsistenten Referenzen auf Knoten im System hinterlassen.
 
 use crate::support::value;
+use ahash::AHashMap as HashMap;
 use contextra_graph::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, PprConfig, TxId};
-use std::collections::HashMap;
 
 /// Helper function to create a graph entity with standard naming
 async fn add_node(graph: &CsrGraph, tx: TxId, id: u64, name: &str) {

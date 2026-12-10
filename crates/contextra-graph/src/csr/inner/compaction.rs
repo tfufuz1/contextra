@@ -151,7 +151,7 @@ impl GraphInner {
         self.source_doc_ids = std::sync::Arc::new(new_source_doc_ids);
         self.pending_edges.clear();
         if !self.tombstoned_edges.is_empty() {
-            self.tombstoned_edges = std::sync::Arc::new(std::collections::HashSet::new());
+            self.tombstoned_edges = std::sync::Arc::new(ahash::AHashSet::new());
         }
         self.pending_edge_count = 0;
         self.is_dirty = false;

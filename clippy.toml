@@ -12,6 +12,19 @@ too-many-arguments-threshold = 7
 # API-Stabilität
 avoid-breaking-exported-api = false
 
+# R-5/I-GRA-7: synchrone Lock-Guards nie über `.await` halten. Früher nur in
+# crates/contextra-graph/clippy.toml; Clippy liest nur die nächstgelegene Datei,
+# die lokale Datei hat daher die P28-Liste verdeckt (GX-1). Eine Quelle für alle.
+await-holding-invalid-types = [
+    "parking_lot::raw_mutex::RawMutex",
+    "parking_lot::lock_api::MutexGuard",
+    "parking_lot::lock_api::RwLockReadGuard",
+    "parking_lot::lock_api::RwLockWriteGuard",
+    "parking_lot::MutexGuard",
+    "parking_lot::RwLockReadGuard",
+    "parking_lot::RwLockWriteGuard",
+]
+
 # ── P28-Verbotsliste ──────────────────────────────────────────────────────────
 [[disallowed-methods]]
 path = "std::time::Instant::now"

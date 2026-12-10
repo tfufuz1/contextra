@@ -4,8 +4,8 @@
 //! Markiert gelöschte Elemente mit Transaktionszeitstempeln zur Wahrung von MVCC-Sichtbarkeiten.
 
 use super::CsrGraph;
+use ahash::AHashSet as HashSet;
 use contextra_types::{EntityId, Result, TxId};
-use std::collections::HashSet;
 
 impl CsrGraph {
     #[allow(clippy::type_complexity)]

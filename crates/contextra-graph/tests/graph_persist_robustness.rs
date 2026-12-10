@@ -19,6 +19,8 @@ use std::sync::Arc;
 #[derive(Clone, Default)]
 struct MockStorage {
     data: Arc<RwLock<BTreeMap<Vec<u8>, Vec<u8>>>>,
+    /// Lässt jedes `get` mit einem Speicherfehler scheitern (D-93-Test).
+    fail_get: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl MockStorage {
@@ -34,6 +36,11 @@ impl MockStorage {
 impl StorageEngine for MockStorage {
     fn get<'a>(&'a self, key: &'a [u8]) -> BoxFuture<'a, ContextraResult<Option<Bytes>>> {
         Box::pin(async move {
+            if self.fail_get.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(contextra_types::ContextraError::Io(std::io::Error::other(
+                    "MockStorage: get fehlgeschlagen",
+                )));
+            }
             let guard = self.data.read();
             Ok(guard.get(key).map(|v| Bytes::copy_from_slice(v)))
         })
@@ -266,4 +273,33 @@ async fn test_bit_flip_fuzz_simulation_on_serialized_payloads() {
             let _ = bincode::deserialize::<PersistedEdgePayload>(&mutated);
         }
     }
+}
+
+/// D-93 (GX-1): Ein Lesefehler beim Prüfen des Lösch-Markers darf nicht als
+/// „Entität lebt“ gelten. PPR muss den Fehler melden, statt eine gelöschte
+/// Entität womöglich wieder sichtbar zu machen.
+#[tokio::test]
+async fn ppr_meldet_speicherfehler_beim_loeschmarker() {
+    use contextra_ports::GraphIndex;
+    use contextra_types::PprConfig;
+
+    let storage = MockStorage::new();
+    let graph = CsrGraph::with_storage(Arc::new(storage.clone()));
+    let tx = TxId::new(1);
+    graph
+        .add_entity(tx, Entity::new(EntityId::new(1), "A", "Node"))
+        .await
+        .expect("add_entity");
+    graph.commit(tx).await.expect("commit");
+
+    storage
+        .fail_get
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let result = graph
+        .personalized_page_rank(&[EntityId::new(1)], &PprConfig::default())
+        .await;
+    assert!(
+        result.is_err(),
+        "Speicherfehler beim Lösch-Marker muss gemeldet werden, war: {result:?}"
+    );
 }

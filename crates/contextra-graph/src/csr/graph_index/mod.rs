@@ -102,7 +102,7 @@ impl GraphIndex for CsrGraph {
         config: &'a PprConfig,
     ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
         Box::pin(async move {
-            let deleted_view = self.deleted_view().await;
+            let deleted_view = self.deleted_view().await?;
             if let Err(err) = self.compact_async().await {
                 tracing::warn!(
                     error = %err,
@@ -134,7 +134,7 @@ impl GraphIndex for CsrGraph {
                     "AGT-GRAPH-001: Verdächtiger oder unallozierter seq_no in personalized_page_rank_at"
                 );
             }
-            let deleted_view = self.deleted_view().await;
+            let deleted_view = self.deleted_view().await?;
             if let Err(err) = self.compact_async().await {
                 tracing::warn!(
                     error = %err,

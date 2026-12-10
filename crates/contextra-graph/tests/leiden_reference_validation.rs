@@ -3,6 +3,7 @@
 //! # Zweck
 //! Weist die mathematische Korrektheit und Reproduzierbarkeit der ermittelten Partitionen nach.
 
+use ahash::AHashSet as HashSet;
 use contextra_graph::community::{
     detect_communities, CommunityAssignment, CommunityDetectionConfig,
 };
@@ -10,7 +11,6 @@ use contextra_graph::csr::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
 use serde::Deserialize;
-use std::collections::HashSet;
 
 #[derive(Debug, Deserialize)]
 struct KarateClubDataset {
@@ -71,9 +71,8 @@ async fn compute_modularity(graph: &CsrGraph, assignments: &[CommunityAssignment
         return 0.0;
     }
 
-    let mut neighbors_map: std::collections::HashMap<EntityId, HashSet<EntityId>> =
-        std::collections::HashMap::new();
-    let mut degrees: std::collections::HashMap<EntityId, f32> = std::collections::HashMap::new();
+    let mut neighbors_map: ahash::AHashMap<EntityId, HashSet<EntityId>> = ahash::AHashMap::new();
+    let mut degrees: ahash::AHashMap<EntityId, f32> = ahash::AHashMap::new();
 
     for assignment in assignments {
         let eid = assignment.entity_id;

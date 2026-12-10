@@ -6,7 +6,7 @@
 // REFERENZ: v17 Teil 6.3 ("PathRAG-Lücke") & Teil 12 (Snapshot-Isolation-Prinzip 6).
 // INVARIANTEN: Zero-allocation view over `GraphInner`; Panic-free execution; Strict visibility rules matching `multi_traverse_at`.
 
-use std::collections::HashSet;
+use ahash::AHashSet as HashSet;
 use std::sync::Arc;
 
 use contextra_types::{EntityId, TxId};

@@ -5,8 +5,8 @@
 
 use super::CsrGraph;
 use crate::error::GraphMutationError;
+use ahash::AHashSet as HashSet;
 use contextra_types::{DocId, EntityId, Result, TxId};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 fn dfs_upward_cascade(
