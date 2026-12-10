@@ -1,0 +1,321 @@
+//! WPS-06: Löschschichten für Segmente (G3-Neuschreiben und Rest-Erkennung).
+//!
+//! Vektor- und Text-Segmente tragen Nutzdaten je `ChunkSlot`. Ein Slot gehört zum Löschauftrag,
+//! wenn sein Datensatzschlüssel (`record_key`) im Scope liegt. Das Neuschreiben ersetzt jedes
+//! betroffene Segment durch eine Kopie ohne diese Nutzdaten (Vektor: Nullzeile, Text: keine
+//! Postings und keine Dokumentlänge; `D-99`), verwirft den HNSW-Snapshot der Collection
+//! (`D-98`, Suche fällt auf flach zurück) und entsorgt die alten Dateien erst nach dem durablen
+//! Manifest. Vis-Segmente tragen nur Sequenzen und sind keine Restschicht.
+//!
+//! Erkennung und Neuschreiben nutzen denselben Dekoder wie der Produktionsleser (`D-102`).
+
+use crate::csg2::{decode_csg2_text, decode_csg2_vector, Csg2Kind};
+use crate::erasure::pending::PendingDelete;
+use crate::erasure::purge_lsm::StoreDeps;
+use crate::manifest::{FusedFlushArtifacts, SegmentRef};
+use crate::wal::KeyManager;
+use bytes::Bytes;
+use contextra_ports::erasure::{ErasureError, KeyScope};
+use contextra_types::{ChunkSlot, Result};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+/// Schicht eines Segments im Nachweis; `None` für Vis-Segmente (keine Nutzdaten).
+pub(crate) fn payload_kind_matches(kind: Csg2Kind, want: Csg2Kind) -> bool {
+    kind == want && kind != Csg2Kind::Vis
+}
+
+/// Slots eines dekodierten Segments, die Nutzdaten tragen, mit ihrem Datensatzschlüssel.
+/// Liefert `(slot, key)` in Slot-Reihenfolge; Vis-Segmente liefern nichts.
+pub(crate) fn payload_slots(
+    seg: &SegmentRef,
+    bytes: Bytes,
+    km: Option<&KeyManager>,
+) -> Result<Vec<(ChunkSlot, Bytes)>> {
+    let mut slots: BTreeSet<ChunkSlot> = BTreeSet::new();
+    match seg.kind {
+        Csg2Kind::Vector => {
+            let (_, v) = decode_csg2_vector(bytes, &seg.file, km)?;
+            // Nullzeilen (`D-99`) tragen keine Nutzdaten mehr.
+            slots.extend(
+                v.into_iter()
+                    .filter(|(_, _, values)| !values.is_empty())
+                    .map(|(s, _, _)| s),
+            );
+        }
+        Csg2Kind::Text => {
+            let (_, dl, postings) = decode_csg2_text(bytes, &seg.file, km)?;
+            slots.extend(dl.into_iter().map(|(s, _)| s));
+            for (_, list) in postings {
+                slots.extend(list.into_iter().map(|(s, _)| s));
+            }
+        }
+        Csg2Kind::Vis => {}
+    }
+    Ok(slots
+        .into_iter()
+        .map(|s| {
+            (
+                s,
+                crate::record::record_key(seg.tenant, seg.col, seg.gen, s),
+            )
+        })
+        .collect())
+}
+
+/// Slots mit Nutzdaten, deren Datensatzschlüssel im Scope liegt.
+fn residual_slots(
+    seg: &SegmentRef,
+    bytes: Bytes,
+    km: Option<&KeyManager>,
+    keys: &KeyScope,
+) -> Result<BTreeSet<ChunkSlot>> {
+    Ok(payload_slots(seg, bytes, km)?
+        .into_iter()
+        .filter(|(_, key)| keys.contains(key))
+        .map(|(s, _)| s)
+        .collect())
+}
+
+/// Dateiname der neu geschriebenen Kopie: alter Stamm ohne frühere `-x…`-Endung plus Zähler.
+fn rewritten_name(old: &str, n: u64) -> String {
+    let stem = old.strip_suffix(".csg").unwrap_or(old);
+    let stem = match stem.rfind("-x") {
+        Some(pos)
+            if stem
+                .get(pos.saturating_add(2)..)
+                .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())) =>
+        {
+            stem.get(..pos).unwrap_or(stem)
+        }
+        _ => stem,
+    };
+    format!("{stem}-x{n:06}.csg")
+}
+
+/// Kodiert ein Segment ohne die Nutzdaten von `erased` neu.
+fn rewrite_bytes(
+    seg: &SegmentRef,
+    bytes: Bytes,
+    km: Option<&KeyManager>,
+    erased: &BTreeSet<ChunkSlot>,
+) -> Result<(Vec<u8>, [u8; 8])> {
+    let (out, prefix) = match seg.kind {
+        Csg2Kind::Vector => {
+            let (_, v) = decode_csg2_vector(bytes, &seg.file, km)?;
+            let (b, _, p) =
+                crate::csg2::encode_csg2_vector(seg.tenant, seg.col, seg.gen, &v, erased, km)?;
+            (b, p)
+        }
+        Csg2Kind::Text => {
+            let (_, dl, postings) = decode_csg2_text(bytes, &seg.file, km)?;
+            let (b, _, p) = crate::csg2::encode_csg2_text(
+                seg.tenant, seg.col, seg.gen, &dl, &postings, erased, km,
+            )?;
+            (b, p)
+        }
+        Csg2Kind::Vis => {
+            return Err(contextra_types::ContextraError::Internal(
+                "Vis-Segmente werden nicht neu geschrieben".into(),
+            ))
+        }
+    };
+    Ok((out, prefix))
+}
+
+/// Geplantes Neuschreiben eines Segments.
+struct Rewrite {
+    index: usize,
+    erased: BTreeSet<ChunkSlot>,
+    bytes: Bytes,
+}
+
+/// Ermittelt die betroffenen Segmente des aktuellen Manifest-Stands.
+async fn plan(
+    deps: &StoreDeps,
+    artifacts: &FusedFlushArtifacts,
+    keys: &KeyScope,
+) -> std::result::Result<Vec<Rewrite>, ErasureError> {
+    let km = deps.key_manager.as_deref();
+    let mut out = Vec::new();
+    for (index, seg) in artifacts.segments.iter().enumerate() {
+        if seg.kind == Csg2Kind::Vis {
+            continue;
+        }
+        let bytes = crate::csg2::read_checked_segment(&deps.io, &deps.data_dir, seg)
+            .await
+            .map_err(|e| ErasureError::Io(e.to_string()))?;
+        let erased = residual_slots(seg, bytes.clone(), km, keys)
+            .map_err(|e| ErasureError::Io(e.to_string()))?;
+        if !erased.is_empty() {
+            out.push(Rewrite {
+                index,
+                erased,
+                bytes,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Bytes, die das Neuschreiben beim aktuellen Stand lesen und schreiben würde (Budget, Reserve).
+pub(crate) async fn erase_segments_cost(
+    deps: &StoreDeps,
+    keys: &KeyScope,
+) -> std::result::Result<u64, ErasureError> {
+    let artifacts = deps
+        .manifest
+        .state_snapshot()
+        .await
+        .latest_artifacts()
+        .clone();
+    let planned = plan(deps, &artifacts, keys).await?;
+    Ok(planned
+        .iter()
+        .filter_map(|r| artifacts.segments.get(r.index))
+        .map(|s| s.len)
+        .sum())
+}
+
+/// G3-Neuschreiben aller Segmente mit Resten des Scopes. Liefert `(Slots, freigegebene Bytes)`.
+///
+/// Abbruchsicher als Ganzes (`run_to_completion`): Neue Dateien, Manifest und Entsorgung ändern
+/// Platte und Speicher gemeinsam. Ein Absturz vor dem Manifest hinterlässt nur unreferenzierte
+/// Kopien (Open-Inventur entfernt sie), einer danach nur die alten Dateien (dito); der nächste
+/// Lauf findet dann keine Reste mehr bzw. schreibt erneut.
+pub(crate) async fn erase_segments(
+    deps: &StoreDeps,
+    keys: Arc<KeyScope>,
+    pending: &Arc<PendingDelete>,
+) -> std::result::Result<(u64, u64), ErasureError> {
+    let owned = deps.clone();
+    let pending = Arc::clone(pending);
+    let handle = deps
+        .spawner
+        .run_to_completion(async move { erase_segments_inner(&owned, &keys, &pending).await });
+    crate::erasure::purge_lsm::finish(handle).await
+}
+
+async fn erase_segments_inner(
+    deps: &StoreDeps,
+    keys: &KeyScope,
+    pending: &PendingDelete,
+) -> std::result::Result<(u64, u64), ErasureError> {
+    let io_err = |e: contextra_types::ContextraError| ErasureError::Io(e.to_string());
+    crate::lsm::lock_order::operation(async move {
+        // Kein Flush darf die Kette zwischen Planung und Manifest ändern.
+        let _flush_lock = deps.flush_mutex.lock().await;
+        let state = deps.manifest.state_snapshot().await;
+        let mut artifacts = state.latest_artifacts().clone();
+        let planned = plan(deps, &artifacts, keys).await?;
+        if planned.is_empty() {
+            return Ok((0, 0));
+        }
+
+        let km = deps.key_manager.as_deref();
+        let mut obsolete: Vec<PathBuf> = Vec::new();
+        let mut affected: BTreeSet<(u64, u32, u64)> = BTreeSet::new();
+        let mut slots_done = 0u64;
+        let mut freed = 0u64;
+        for rw in planned {
+            let Some(seg) = artifacts.segments.get(rw.index).cloned() else {
+                continue;
+            };
+            let (bytes, blake3_prefix) =
+                rewrite_bytes(&seg, rw.bytes, km, &rw.erased).map_err(io_err)?;
+            let n = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
+            let file = rewritten_name(&seg.file, n % 1_000_000);
+            let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            deps.io
+                .write_atomic(&deps.data_dir.join(&file), bytes)
+                .await
+                .map_err(io_err)?;
+            freed = freed.saturating_add(seg.len.saturating_sub(len));
+            slots_done =
+                slots_done.saturating_add(u64::try_from(rw.erased.len()).unwrap_or(u64::MAX));
+            affected.insert((seg.tenant.as_u64(), seg.col.as_u32(), seg.gen.as_u64()));
+            obsolete.push(deps.data_dir.join(&seg.file));
+            if let Some(slot) = artifacts.segments.get_mut(rw.index) {
+                *slot = SegmentRef {
+                    file,
+                    blake3_prefix,
+                    len,
+                    ..seg
+                };
+            }
+        }
+        // D-98: HNSW-Snapshots betroffener Collections verwerfen; Suche fällt auf flach zurück.
+        artifacts.hnsw_snapshots.retain(|(_, f)| {
+            let drop = affected
+                .iter()
+                .any(|(t, c, g)| f.starts_with(&format!("hnsw-t{t}-c{c}-g{g}-")));
+            if drop {
+                obsolete.push(deps.data_dir.join(f));
+            }
+            !drop
+        });
+
+        let entries = state.replace_artifacts_entries(artifacts);
+        {
+            let _catalog = deps.catalog_mutex.lock().await;
+            deps.manifest.append_batch(&entries).await.map_err(io_err)?;
+        }
+        pending
+            .remove_after_commit(&obsolete)
+            .await
+            .map_err(|e| ErasureError::Io(format!("segment cleanup: {e}")))?;
+        Ok((slots_done, freed))
+    })
+    .await
+}
+
+/// Synchrone Rest-Erkennung für den Scanner: ruft `visit(unit_hash, key, residual)` je
+/// Segment-Slot mit Nutzdaten der Art `kind` auf.
+pub(crate) fn scan_segments_sync(
+    deps: &StoreDeps,
+    kind: Csg2Kind,
+    mut visit: impl FnMut([u8; 32], &[u8]),
+) -> Result<()> {
+    let Some(artifacts) = deps.manifest.try_latest_artifacts() else {
+        return Err(contextra_types::ContextraError::Storage(
+            "manifest locked during synchronous segment scan".into(),
+        ));
+    };
+    let km = deps.key_manager.as_deref();
+    for seg in artifacts
+        .segments
+        .iter()
+        .filter(|s| payload_kind_matches(s.kind, kind))
+    {
+        let raw = deps.io.vfs().read(&deps.data_dir.join(&seg.file))?;
+        let bytes = Bytes::from(raw);
+        crate::csg2::check_segment_ref(seg, &bytes)?;
+        for (slot, key) in payload_slots(seg, bytes, km)? {
+            let mut h = blake3::Hasher::new();
+            h.update(seg.file.as_bytes());
+            h.update(&slot.as_u32().to_le_bytes());
+            visit(*h.finalize().as_bytes(), key.as_ref());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rewritten_name;
+
+    #[test]
+    fn rewritten_name_replaces_previous_suffix() {
+        assert_eq!(
+            rewritten_name("vec-t0-c1-g0-s1-l0.csg", 7),
+            "vec-t0-c1-g0-s1-l0-x000007.csg"
+        );
+        assert_eq!(
+            rewritten_name("vec-t0-c1-g0-s1-l0-x000007.csg", 9),
+            "vec-t0-c1-g0-s1-l0-x000009.csg"
+        );
+        assert_eq!(rewritten_name("a-xyz.csg", 1), "a-xyz-x000001.csg");
+    }
+}

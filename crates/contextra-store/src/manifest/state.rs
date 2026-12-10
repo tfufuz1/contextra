@@ -199,6 +199,27 @@ impl ManifestState {
         out
     }
 
+    /// Einträge, die die Artefakte unter ihrem bisherigen Segmentstand durch `artifacts` ersetzen
+    /// (G3-Neuschreiben, WPS-06); `applied_seq` bleibt unverändert.
+    pub(crate) fn replace_artifacts_entries(
+        &self,
+        artifacts: FusedFlushArtifacts,
+    ) -> Vec<ManifestEntry> {
+        let mut out = vec![ManifestEntry::FusedFlush {
+            applied_seq: self.artifacts_seq,
+            sst_files: Vec::new(),
+            artifacts,
+        }];
+        if self.applied_seq > self.artifacts_seq {
+            out.push(ManifestEntry::FusedFlush {
+                applied_seq: self.applied_seq,
+                sst_files: Vec::new(),
+                artifacts: FusedFlushArtifacts::default(),
+            });
+        }
+        out
+    }
+
     pub(crate) fn snapshot_frame(&self) -> Result<Vec<u8>> {
         super::entry::encode_snapshot_frame(&self.live, &self.dead, &self.rollbacks, self.wal_hwm)
     }

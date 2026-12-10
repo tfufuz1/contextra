@@ -51,7 +51,7 @@ pub(crate) struct StoreDeps {
 }
 
 /// Wartet auf einen abbruchsicheren Commit-Abschnitt.
-async fn finish<T>(
+pub(crate) async fn finish<T>(
     handle: tokio::task::JoinHandle<Result<T, ErasureError>>,
 ) -> Result<T, ErasureError> {
     handle
@@ -912,6 +912,17 @@ impl LayerScanner for KernelStoreScanner {
                     )?;
                 }
             }
+            WitnessLayer::VectorSegments | WitnessLayer::TextSegments => {
+                let kind = if self.layer == WitnessLayer::VectorSegments {
+                    crate::csg2::Csg2Kind::Vector
+                } else {
+                    crate::csg2::Csg2Kind::Text
+                };
+                crate::erasure::purge_segments::scan_segments_sync(&self.deps, kind, |h, key| {
+                    note(key);
+                    session.record_unit(h, residual(key));
+                })?;
+            }
             _ => return Ok(()),
         }
         self.positive_control(session, probe)
@@ -986,6 +997,8 @@ mod ka01_tests {
             WitnessLayer::LsmMemtable,
             WitnessLayer::SsTableAllLevels,
             WitnessLayer::WalAllSegments,
+            WitnessLayer::VectorSegments,
+            WitnessLayer::TextSegments,
         ];
         let check = |phase: &str| {
             for layer in &layers {

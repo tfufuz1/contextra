@@ -253,6 +253,15 @@ impl Manifest {
         self.state.lock().await.clone()
     }
 
+    /// Artefakte und Segmentstand ohne Warten (synchrone Scanner, WPS-06); `None`, wenn der
+    /// Zustand gerade gesperrt ist.
+    pub(crate) fn try_latest_artifacts(&self) -> Option<super::FusedFlushArtifacts> {
+        match self.state.try_lock() {
+            Ok(st) => Some(st.latest_artifacts().clone()),
+            Err(_) => None,
+        }
+    }
+
     /// Opens or creates an append-only Manifest file at `path`.
     pub async fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::open_with_io(path, crate::io_seam::StoreEnv::system().io).await

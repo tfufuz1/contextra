@@ -772,7 +772,7 @@ pub fn decode_csg2_vis(
 
 /// Prüft die äußeren Merkmale eines Segments gegen seinen Manifest-Verweis (Länge, BLAKE3-Präfix,
 /// Art und Collection im Header). So fällt eine vertauschte oder fremde Datei typisiert auf.
-fn check_segment_ref(seg: &crate::manifest::SegmentRef, bytes: &Bytes) -> Result<()> {
+pub(crate) fn check_segment_ref(seg: &crate::manifest::SegmentRef, bytes: &Bytes) -> Result<()> {
     let file = seg.file.as_str();
     if u64::try_from(bytes.len()) != Ok(seg.len) {
         return Err(corrupt(file, 0, "length differs from manifest SegmentRef"));

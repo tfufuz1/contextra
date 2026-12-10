@@ -610,10 +610,17 @@ async fn test_k51_store_scanner_distinguishes_two_docs_in_same_tenant() {
         policy: ErasurePolicy::default(),
     };
 
-    // Vor Purge: Alle 3 Store-Scanner melden remaining > 0 fuer k_victim
+    // Vor Purge: Die drei KV-Scanner melden remaining > 0 fuer k_victim (Segmentschichten
+    // sind ohne Applier leer, WPS-06).
     let clock = SystemClock::new();
     let ctx = RequestContext::new(tenant, TxId(99));
-    for s in kernel.store_scanners() {
+    for s in kernel.store_scanners().into_iter().filter(|s| {
+        !matches!(
+            s.layer(),
+            contextra_ports::scanner::WitnessLayer::VectorSegments
+                | contextra_ports::scanner::WitnessLayer::TextSegments
+        )
+    }) {
         let w = s
             .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
             .unwrap();

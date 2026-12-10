@@ -109,5 +109,6 @@ mod wal_mfw5_v0_red;
 mod wal_robustness;
 mod wal_systematic_crash;
 mod wal_truncate_ordering;
+mod wps_erase_segments;
 mod wps_flush_delta;
 mod wps_segment_lifecycle;
