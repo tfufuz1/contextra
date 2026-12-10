@@ -4,7 +4,7 @@
 
 use contextra_types::{
     ContextraError, DocId, ErrorClass, FsClass, HnswDeletionError, ModelMismatchDetail,
-    PoisonCauseKind, TimeoutDetail, WalTailAmbiguousDetail,
+    PoisonCauseKind, SegmentCorruptDetail, TimeoutDetail, WalTailAmbiguousDetail,
 };
 
 fn s(t: &str) -> Box<str> {
@@ -153,6 +153,21 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
         ),
         (ContextraError::WalApplyFailed { seq: 1 }, C::Integrity),
         (ContextraError::SnapshotExpired { seq: 1 }, C::Expired),
+        (
+            ContextraError::SegmentCorrupt(Box::new(SegmentCorruptDetail {
+                file: s("f"),
+                block: 0,
+                reason: s("x"),
+            })),
+            C::Integrity,
+        ),
+        (
+            ContextraError::ReplayBudgetExceeded {
+                needed: 2,
+                limit: 1,
+            },
+            C::Internal,
+        ),
     ]
 }
 
