@@ -1,4 +1,3 @@
-#![cfg(feature = "ports-compat")]
 // Integration test: unwrap permitted
 #![allow(clippy::unwrap_used)]
 // FILE-CONTEXT
