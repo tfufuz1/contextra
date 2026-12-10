@@ -772,6 +772,7 @@ pub fn decode_csg2_vis(
 
 /// Prüft die äußeren Merkmale eines Segments gegen seinen Manifest-Verweis (Länge, BLAKE3-Präfix,
 /// Art und Collection im Header). So fällt eine vertauschte oder fremde Datei typisiert auf.
+#[cfg(not(contextra_loom))] // Manifest ist unter Loom ausgeblendet.
 pub(crate) fn check_segment_ref(seg: &crate::manifest::SegmentRef, bytes: &Bytes) -> Result<()> {
     let file = seg.file.as_str();
     if u64::try_from(bytes.len()) != Ok(seg.len) {
@@ -797,6 +798,7 @@ pub(crate) fn check_segment_ref(seg: &crate::manifest::SegmentRef, bytes: &Bytes
 }
 
 /// Liest ein Segment und prüft es gegen seinen Manifest-Verweis (Länge, BLAKE3-Präfix, Identität).
+#[cfg(not(contextra_loom))] // Manifest ist unter Loom ausgeblendet.
 pub(crate) async fn read_checked_segment(
     io: &crate::io_seam::StoreIo,
     data_dir: &std::path::Path,
@@ -893,6 +895,7 @@ impl ViewAccumulator {
 /// typisierter `SegmentCorrupt`/I/O-Fehler; das Öffnen bricht dann ab (fail-closed).
 ///
 /// `hnsw_snapshot` bleibt leer; der Graph wird aus den Vektoren abgeleitet.
+#[cfg(not(contextra_loom))] // Manifest ist unter Loom ausgeblendet.
 pub(crate) async fn load_frozen_views(
     io: &crate::io_seam::StoreIo,
     data_dir: &std::path::Path,
