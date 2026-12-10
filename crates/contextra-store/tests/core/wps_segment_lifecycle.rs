@@ -505,3 +505,106 @@ async fn t_seg_3_corrupt_segment_is_typed_error() {
         res.err()
     );
 }
+
+/// T-GATE-1 (`D-99`): Ein vom Löschgate gesperrter Slot schreibt keine Nutzbytes in Segmente.
+#[tokio::test]
+async fn t_gate_1_gated_slot_has_no_payload_in_segment() {
+    use contextra_ports::erasure::{
+        EraseRequest, EraseTarget, KeyPattern, KeyScope, ResolvedScope, Verdict,
+    };
+    use contextra_types::{ErasureId, ErasurePolicy, ErasureReason, TargetKind};
+
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(RecordingVectorApplier::default()))
+        .await
+        .unwrap();
+    let name = CollectionName::try_new("gate_canary").unwrap();
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::CreateCollection {
+                tenant: TenantId::SYSTEM,
+                name,
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::BindFingerprint {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                dim: 4,
+                fingerprint_bytes: Bytes::from_static(b"fp-4d"),
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    let canary = 7_777_777.5f32;
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::PutChunk {
+                    tenant: TenantId::SYSTEM,
+                    col: CatalogColId(1),
+                    record_bytes: Bytes::from_static(b"kanarienvogelterm"),
+                    vector: Some((4, vec![canary; 4])),
+                }],
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+
+    // Gate über den ganzen Mandanten setzen (Phase Restricted), noch nicht löschen.
+    let id = ErasureId([0x61; 16]);
+    let prefix = format!("t:{}:", TenantId::SYSTEM.inner()).into_bytes();
+    let req = EraseRequest {
+        id,
+        target: EraseTarget::Tenant {
+            tenant: TenantId::SYSTEM,
+        },
+        reason: ErasureReason::UserRequest,
+        policy: ErasurePolicy::default(),
+    };
+    let plan = ResolvedScope {
+        id,
+        target_kind: TargetKind::Tenant,
+        keys: KeyScope::new(vec![(KeyPattern::Prefix(prefix), Verdict::In)]).unwrap(),
+        docs: vec![],
+        plan_hash: [0x61; 32],
+        unprovenanced: 0,
+        expected_layers: Vec::new(),
+    };
+    let kernel = store.erasure_kernel();
+    kernel.accept(&req, &plan).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+
+    store.force_flush().await.unwrap();
+
+    let needle_vec = canary.to_le_bytes();
+    let mut scanned = 0;
+    for entry in std::fs::read_dir(dir.path()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("csg") {
+            continue;
+        }
+        scanned += 1;
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(
+            !bytes.windows(4).any(|w| w == needle_vec),
+            "T-GATE-1: Canary-Vektor in {path:?}"
+        );
+        assert!(
+            !bytes.windows(17).any(|w| w == b"kanarienvogelterm"),
+            "T-GATE-1: Canary-Term in {path:?}"
+        );
+    }
+    assert!(
+        scanned > 0,
+        "T-GATE-1: Flush muss Segmente schreiben (vis bleibt)"
+    );
+    store.close().await.unwrap();
+}
