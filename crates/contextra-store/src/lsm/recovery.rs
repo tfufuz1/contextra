@@ -471,7 +471,11 @@ impl LsmStorage {
         // Lade persistierten Aktor-Zustand aus dem Manifest (O(1) ohne SSTable-Volllesung).
         if let Some(ref actor_file) = latest_artifacts.actor_state_file {
             let actor_path = config.path.join(actor_file);
-            let bytes = store_io.read(&actor_path).await?;
+            let bytes = crate::sealed_blob::open(
+                key_manager.as_deref(),
+                crate::sealed_blob::BlobClass::ActorState,
+                &store_io.read(&actor_path).await?,
+            )?;
             initial_state = super::catalog_state::CatalogState::decode(&bytes)?;
         }
 
@@ -505,7 +509,11 @@ impl LsmStorage {
             }
         };
         if let Some(path) = ti_path {
-            let ti_bytes = store_io.read(&path).await?;
+            let ti_bytes = crate::sealed_blob::open(
+                key_manager.as_deref(),
+                crate::sealed_blob::BlobClass::TimeIndex,
+                &store_io.read(&path).await?,
+            )?;
             let pairs = TimeIndex::decode_raw(&ti_bytes)?;
             let decoded = pairs
                 .into_iter()

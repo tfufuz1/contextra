@@ -198,14 +198,24 @@ async fn write_fused_artifacts(
 
     if !time_index_bytes.is_empty() {
         let name = format!("time_index-{seq_val:020}.bin");
-        io.write_atomic(&storage.data_dir.join(&name), time_index_bytes.to_vec())
+        let sealed = crate::sealed_blob::seal(
+            storage.key_manager.as_deref(),
+            crate::sealed_blob::BlobClass::TimeIndex,
+            time_index_bytes,
+        )?;
+        io.write_atomic(&storage.data_dir.join(&name), sealed)
             .await?;
         artifacts.time_index_file = Some(name);
     }
 
     if !actor_state_bytes.is_empty() {
         let name = format!("actor_state-{seq_val:020}.bin");
-        io.write_atomic(&storage.data_dir.join(&name), actor_state_bytes.to_vec())
+        let sealed = crate::sealed_blob::seal(
+            storage.key_manager.as_deref(),
+            crate::sealed_blob::BlobClass::ActorState,
+            actor_state_bytes,
+        )?;
+        io.write_atomic(&storage.data_dir.join(&name), sealed)
             .await?;
         artifacts.actor_state_file = Some(name);
     }
