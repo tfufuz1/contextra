@@ -120,8 +120,6 @@ pub enum ViewFreeze {
     Full,
     /// Nur Änderungen in `(since, cut_seq]` über [`CommitApplier::freeze_delta`].
     DeltaSince(CommitSeq),
-    /// Keine Sichten (Purge-Pfad schreibt keine Segmente).
-    Skip,
 }
 
 enum WriterCmd {
@@ -1624,10 +1622,6 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     let frozen = match views {
                         ViewFreeze::Full => ctx.applier.freeze_at(cut_seq),
                         ViewFreeze::DeltaSince(since) => ctx.applier.freeze_delta(since, cut_seq),
-                        ViewFreeze::Skip => Ok(FrozenViews {
-                            seq: cut_seq,
-                            collections: Vec::new(),
-                        }),
                     };
                     frozen.map(|frozen_views| FlushBarrierSnapshot {
                         cut_seq,

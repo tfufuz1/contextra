@@ -277,6 +277,17 @@ enum SegFault {
     BeforeUnlink = 3,
     /// Alte Segmente sind gelöscht, `sync_dir` danach scheitert.
     BeforeSyncDir = 4,
+    /// Q2: Purge-Flush (Phase 3) hat Segmente geschrieben, der Manifest-Append scheitert.
+    PurgeFlushBeforeManifest = 5,
+    /// Q2: Manifest des Purge-Flushs ist durabel, das folgende `sync_dir` scheitert.
+    PurgeFlushBeforeSyncDir = 6,
+}
+
+/// Segment eines normalen bzw. Purge-Flushs (kein G3-Ersatz).
+fn is_flush_segment(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(".csg") && !n.contains("-x"))
 }
 
 fn is_rewrite(path: &Path) -> bool {
@@ -387,6 +398,18 @@ impl Vfs for SharedVfs {
         self.vfs.inner.read(path)
     }
     fn write_atomic(&self, path: &Path, data: &[u8]) -> contextra_types::Result<()> {
+        if is_flush_segment(path)
+            && matches!(
+                self.vfs.fault(),
+                f if f == SegFault::PurgeFlushBeforeManifest as u8
+                    || f == SegFault::PurgeFlushBeforeSyncDir as u8
+            )
+        {
+            self.vfs.rewrite_seen.store(true, Ordering::SeqCst);
+            if self.vfs.fault() == SegFault::PurgeFlushBeforeManifest as u8 {
+                self.manifest_fail.store(true, Ordering::SeqCst);
+            }
+        }
         if is_rewrite(path) {
             self.vfs.rewrite_seen.store(true, Ordering::SeqCst);
             if self.vfs.fault() == SegFault::NoSpaceOnRewrite as u8 {
@@ -431,6 +454,13 @@ impl Vfs for SharedVfs {
         self.vfs.inner.list_dir(path)
     }
     fn sync_dir(&self, path: &Path) -> contextra_types::Result<()> {
+        if self.vfs.after_rewrite(SegFault::PurgeFlushBeforeSyncDir) {
+            self.vfs.hit.store(true, Ordering::SeqCst);
+            return Err(injected(
+                std::io::ErrorKind::Other,
+                "sync_dir after purge flush",
+            ));
+        }
         if self.vfs.after_rewrite(SegFault::BeforeSyncDir)
             && self.vfs.unlinked.load(Ordering::SeqCst)
         {
@@ -773,4 +803,335 @@ async fn seg_rewrite_bundles_jobs_with_started_purge() {
     assert_eq!(before, csg_files(dir.path()));
     drop(kernel);
     store.close().await.unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Q2: Restore nach Purge (`I-STO-8`, §6.9).
+// ---------------------------------------------------------------------------
+
+/// Sichten ohne Nutzdaten von `victim` (Vektor, Postings, Länge); Sichtbarkeit bleibt.
+fn strip_slot(
+    mut v: contextra_ports::FrozenViews,
+    victim: ChunkSlot,
+) -> contextra_ports::FrozenViews {
+    for c in &mut v.collections {
+        c.vectors
+            .retain(|(s, _, vals)| *s != victim && !vals.is_empty());
+        for (_, list) in &mut c.text_postings {
+            list.retain(|(s, _)| *s != victim);
+        }
+        c.text_postings.retain(|(_, list)| !list.is_empty());
+        c.doc_lengths.retain(|(s, _)| *s != victim);
+        c.hnsw_snapshot = None;
+    }
+    v
+}
+
+/// T-SEG-4: Nach `erase(…, Purged)` und Reopen sind die Sichten gleich dem Stand vor dem Purge
+/// ohne die Nutzdaten des Opfers, einschließlich Commits nach dem Purge. Nie still unvollständig.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn t_seg_4_restore_after_erase_equals_replay() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let applier = Arc::new(DeltaApplier::default());
+    let store = LsmStorage::open_with_applier(cfg.clone(), applier.clone())
+        .await
+        .unwrap();
+    setup(&store).await;
+    put_chunks(&store, 0, VICTIM).await;
+    put_canary(&store).await;
+    store.force_flush().await.unwrap();
+    put_chunks(&store, VICTIM + 1, 10).await;
+    store.force_flush().await.unwrap();
+    // Unflushter Rest vor dem Purge: landet im WAL, das der Purge-Flush abschneidet.
+    put_chunks(&store, VICTIM + 11, 5).await;
+
+    let kernel = store.erasure_kernel();
+    let id = ErasureId([0x44; 16]);
+    let (req, scope) = victim_scope(id);
+    kernel.accept(&req, &scope).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+    drive_purge(&store, id).await;
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            s.scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                .unwrap()
+        })
+        .collect();
+    kernel.seal(id, &witnesses).await.unwrap();
+    kernel.complete(id).await.unwrap();
+    drop(kernel);
+
+    // Commit nach dem Purge, dann Absturz ohne `close` (kein abschließender Vollflush): Der
+    // Stand bis zum Purge-Schnitt existiert nur noch in Segmenten, das WAL davor ist entfernt.
+    put_chunks(&store, VICTIM + 16, 3).await;
+    let seq = *applier.applied.lock().unwrap();
+    let expected = strip_slot(
+        applier.freeze_at(CommitSeq::from_wire(seq)).unwrap(),
+        ChunkSlot(VICTIM),
+    );
+    drop(store);
+
+    let reopened = Arc::new(DeltaApplier::default());
+    let store = LsmStorage::open_with_applier(cfg, reopened.clone())
+        .await
+        .unwrap();
+    assert!(
+        store.open_report().segments_loaded > 0,
+        "T-SEG-4: Restore aus Segmenten erwartet, nicht Replay ab 0"
+    );
+    let got_seq = *reopened.applied.lock().unwrap();
+    assert_eq!(got_seq, seq, "T-SEG-4: applied_seq nach Reopen");
+    let got = strip_slot(
+        reopened.freeze_at(CommitSeq::from_wire(seq)).unwrap(),
+        ChunkSlot(VICTIM),
+    );
+    store.close().await.unwrap();
+    assert_eq!(got, expected, "T-SEG-4: Sichten nach Reopen ≠ Replay-Stand");
+}
+
+/// T-SEG-5 (`D-99`-Folge): Ein `Restricted`-Auftrag (Gate gesetzt, Purge nicht begonnen) bricht
+/// durch Absturz ab, nachdem ein Flush den gesperrten Slot ohne Nutzdaten geschrieben hat. Nach
+/// Reopen behält der Slot seinen Sichtbarkeitseintrag, der Auftrag sperrt weiter (`Gated` ist
+/// gate-aktiv; `Gated → Failed` ist kein zulässiger Übergang), Nachbarn sind vollständig, und
+/// der Auftrag lässt sich zu Ende führen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn t_seg_5_restricted_job_keeps_view_after_crash() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let applier = Arc::new(DeltaApplier::default());
+    let store = LsmStorage::open_with_applier(cfg.clone(), applier.clone())
+        .await
+        .unwrap();
+    setup(&store).await;
+    put_chunks(&store, 0, VICTIM).await;
+    put_canary(&store).await;
+    put_chunks(&store, VICTIM + 1, 5).await;
+
+    let kernel = store.erasure_kernel();
+    let id = ErasureId([0x55; 16]);
+    let (req, scope) = victim_scope(id);
+    kernel.accept(&req, &scope).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+    drop(kernel);
+    // Flush unter Sperre: Opfer ohne Nutzdaten (`D-99`), danach Absturz ohne Purge.
+    store.force_flush().await.unwrap();
+    let seq = *applier.applied.lock().unwrap();
+    let before = applier.freeze_at(CommitSeq::from_wire(seq)).unwrap();
+    let victim_vis = before
+        .collections
+        .first()
+        .and_then(|c| {
+            c.vis_entries
+                .iter()
+                .find(|(s, _, _)| *s == ChunkSlot(VICTIM))
+        })
+        .copied()
+        .expect("Vorbedingung: Opfer hat einen vis-Eintrag");
+    drop(store);
+
+    let reopened = Arc::new(DeltaApplier::default());
+    let store = LsmStorage::open_with_applier(cfg, reopened.clone())
+        .await
+        .unwrap();
+    assert!(store.open_report().segments_loaded > 0, "T-SEG-5: Restore");
+    let got = reopened.freeze_at(CommitSeq::from_wire(seq)).unwrap();
+    let col = got.collections.first().unwrap();
+    assert!(
+        col.vis_entries.contains(&victim_vis),
+        "T-SEG-5: Opfer verliert seinen vis-Eintrag"
+    );
+    assert_eq!(
+        strip_slot(got.clone(), ChunkSlot(VICTIM)),
+        strip_slot(before, ChunkSlot(VICTIM)),
+        "T-SEG-5: Nachbarn nach Reopen unvollständig"
+    );
+    let kernel = store.erasure_kernel();
+    let job = kernel
+        .open_jobs()
+        .into_iter()
+        .find(|j| j.id == id)
+        .expect("T-SEG-5: Auftrag nach Reopen verschwunden");
+    assert!(
+        job.state.gate_active(),
+        "T-SEG-5: Sperre nach Reopen weg: {:?}",
+        job.state
+    );
+
+    let key_of = |slot: u32| {
+        contextra_store::record::record_key(
+            TenantId::SYSTEM,
+            CatalogColId(1),
+            GenerationId(0),
+            ChunkSlot(slot),
+        )
+    };
+    assert!(
+        !matches!(
+            store.get_tracked(TxId(1), &key_of(VICTIM)).await,
+            Ok(Some(_))
+        ),
+        "T-SEG-5: Opfer nach Reopen lesbar, Sperre fehlt"
+    );
+    assert!(
+        matches!(
+            store.get_tracked(TxId(1), &key_of(VICTIM + 1)).await,
+            Ok(Some(_))
+        ),
+        "T-SEG-5: Nachbar nach Reopen nicht lesbar"
+    );
+
+    // Der abgebrochene Auftrag lässt sich fortsetzen und abschließen.
+    drive_purge(&store, id).await;
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            s.scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                .unwrap()
+        })
+        .collect();
+    assert!(kernel.seal(id, &witnesses).await.unwrap().guarantee.purged);
+    kernel.complete(id).await.unwrap();
+    drop(kernel);
+    store.close().await.unwrap();
+    let hits = files_containing(dir.path(), CANARY.as_bytes());
+    assert!(hits.is_empty(), "T-SEG-5: Canary nach Purged in {hits:?}");
+}
+
+/// Q2 Crash-Zeilen des Purge-Flushs: Absturz nach den Segmenten des WAL-Schnitts vor dem
+/// Manifest bzw. nach dem Manifest vor `sync_dir`. Nach Reopen gleichen die Sichten dem
+/// Replay-Stand ohne Opfer (keine Teil-Sichten), der Auftrag läuft zu Ende, kein Canary bleibt.
+async fn run_purge_flush_crash_case(fault: SegFault) {
+    let dir = tempdir().unwrap();
+    let shared = Arc::new(SharedVfs {
+        vfs: SegFaultVfs::default(),
+        manifest_fail: Arc::default(),
+    });
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        env: StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>)),
+        ..Default::default()
+    };
+    let applier = Arc::new(DeltaApplier::default());
+    let store = LsmStorage::open_with_applier(cfg.clone(), applier.clone())
+        .await
+        .unwrap();
+    setup(&store).await;
+    put_chunks(&store, 0, VICTIM).await;
+    put_canary(&store).await;
+    store.force_flush().await.unwrap();
+    // Unflushter Rest: Der Purge-Flush muss ihn als Segment-Delta schreiben.
+    put_chunks(&store, VICTIM + 1, 10).await;
+    let seq = *applier.applied.lock().unwrap();
+    let expected = strip_slot(
+        applier.freeze_at(CommitSeq::from_wire(seq)).unwrap(),
+        ChunkSlot(VICTIM),
+    );
+
+    let kernel = store.erasure_kernel();
+    let id = ErasureId([0x62; 16]);
+    let (req, scope) = victim_scope(id);
+    kernel.accept(&req, &scope).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+
+    shared.vfs.arm(fault);
+    let res = try_purge(&store, id).await;
+    assert!(
+        shared.vfs.hit.load(Ordering::SeqCst),
+        "{fault:?}: Fehlerstelle nicht erreicht"
+    );
+    assert!(res.is_err(), "{fault:?}: Purge muss am Fehler scheitern");
+    drop(kernel);
+    drop(store);
+    shared.vfs.arm(SegFault::Off);
+    shared.manifest_fail.store(false, Ordering::SeqCst);
+
+    // Eine SST-Waise des abgebrochenen Schnitts landet in `quarantine/` und blockiert `Sealed`
+    // bis zum Fristablauf (`D-91`); Frist 0, damit der Test den Abschluss prüfen kann.
+    let cfg = LsmConfig {
+        quarantine_retention: std::time::Duration::ZERO,
+        ..cfg
+    };
+    let reopened = Arc::new(DeltaApplier::default());
+    let store = LsmStorage::open_with_applier(cfg, reopened.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        *reopened.applied.lock().unwrap(),
+        seq,
+        "{fault:?}: applied_seq"
+    );
+    let got = strip_slot(
+        reopened.freeze_at(CommitSeq::from_wire(seq)).unwrap(),
+        ChunkSlot(VICTIM),
+    );
+    assert_eq!(
+        got, expected,
+        "{fault:?}: Sichten nach Reopen ≠ Replay-Stand"
+    );
+
+    let kernel = store.erasure_kernel();
+    assert!(kernel.accept(&req, &scope).await.unwrap().existing);
+    try_purge(&store, id).await.unwrap();
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            let w = s
+                .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                .unwrap();
+            assert_eq!(w.remaining(), 0, "{fault:?}: Rest in {}", w.layer());
+            w
+        })
+        .collect();
+    assert!(kernel.seal(id, &witnesses).await.unwrap().guarantee.purged);
+    kernel.complete(id).await.unwrap();
+    drop(kernel);
+    drop(store);
+
+    // Zweiter Absturz nach Abschluss: Restore aus Segmenten bleibt vollständig.
+    let again = Arc::new(DeltaApplier::default());
+    let store = LsmStorage::open_with_applier(
+        LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..Default::default()
+        },
+        again.clone(),
+    )
+    .await
+    .unwrap();
+    let got = strip_slot(
+        again.freeze_at(CommitSeq::from_wire(seq)).unwrap(),
+        ChunkSlot(VICTIM),
+    );
+    assert_eq!(got, expected, "{fault:?}: Sichten nach zweitem Reopen");
+    store.close().await.unwrap();
+    drop(store);
+    let hits = files_containing(dir.path(), CANARY.as_bytes());
+    assert!(hits.is_empty(), "{fault:?}: Canary nach Purged in {hits:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn purge_flush_crash_after_segments_before_manifest() {
+    run_purge_flush_crash_case(SegFault::PurgeFlushBeforeManifest).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn purge_flush_crash_after_manifest_before_sync_dir() {
+    run_purge_flush_crash_case(SegFault::PurgeFlushBeforeSyncDir).await;
 }

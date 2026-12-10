@@ -1211,7 +1211,7 @@ impl ErasureKernel for StoreErasureKernel {
 
             // Phase 3: WAL-Schnitt nur, wenn alle SSTables durch sind (§7.4)
             let (wal_dropped, wal_freed) = if next_cursor.is_none() {
-                erase_wal_cut(deps, &filter, &self.pending).await?
+                erase_wal_cut(deps, &self.gate, &filter, &self.pending).await?
             } else {
                 (0, 0)
             };
