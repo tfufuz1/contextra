@@ -73,7 +73,7 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
 
     let ppr_chain = compute_ppr(&inner_chain, &[EntityId::new(1)], &config, &view);
     assert!(!ppr_chain.is_empty());
-    let rank_map_chain: std::collections::HashMap<EntityId, f32> = ppr_chain.into_iter().collect();
+    let rank_map_chain: ahash::AHashMap<EntityId, f32> = ppr_chain.into_iter().collect();
     assert!(rank_map_chain[&EntityId::new(1)] > rank_map_chain[&EntityId::new(2)]);
     assert!(rank_map_chain[&EntityId::new(2)] > rank_map_chain[&EntityId::new(3)]);
     assert!(rank_map_chain[&EntityId::new(3)] > rank_map_chain[&EntityId::new(4)]);
@@ -104,7 +104,7 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
 
     let inner_star = g_star.inner_read();
     let ppr_star = compute_ppr(&inner_star, &[EntityId::new(1)], &config, &view);
-    let rank_map_star: std::collections::HashMap<EntityId, f32> = ppr_star.into_iter().collect();
+    let rank_map_star: ahash::AHashMap<EntityId, f32> = ppr_star.into_iter().collect();
     let r2 = rank_map_star[&EntityId::new(2)];
     let r3 = rank_map_star[&EntityId::new(3)];
     let r4 = rank_map_star[&EntityId::new(4)];
@@ -195,8 +195,7 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
 
     let inner_clusters = g_clusters.inner_read();
     let ppr_clusters = compute_ppr(&inner_clusters, &[EntityId::new(1)], &config, &view);
-    let rank_map_clusters: std::collections::HashMap<EntityId, f32> =
-        ppr_clusters.into_iter().collect();
+    let rank_map_clusters: ahash::AHashMap<EntityId, f32> = ppr_clusters.into_iter().collect();
     let mass_a = rank_map_clusters.get(&EntityId::new(1)).unwrap_or(&0.0)
         + rank_map_clusters.get(&EntityId::new(2)).unwrap_or(&0.0);
     let mass_b = rank_map_clusters.get(&EntityId::new(3)).unwrap_or(&0.0)

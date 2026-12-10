@@ -156,7 +156,7 @@ async fn test_traverse_handles_cycles_without_infinite_loop() {
 
     // Must return finite results without duplicates
     let ids: Vec<_> = results.iter().map(|(id, _)| *id).collect();
-    let unique_ids: std::collections::HashSet<_> = ids.iter().copied().collect();
+    let unique_ids: ahash::AHashSet<_> = ids.iter().copied().collect();
     assert_eq!(
         ids.len(),
         unique_ids.len(),
@@ -203,7 +203,7 @@ async fn test_node_budgeted_cyclic_traversal_termination() {
         "Traversal must not exceed the total number of nodes in cycle"
     );
 
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = ahash::AHashSet::new();
     for (entity_id, score) in results {
         assert!(
             seen.insert(entity_id),
@@ -717,8 +717,8 @@ fn test_prop_csr_graph_traverse_at_consistency() {
             for &target_seq in &tx_checkpoints {
                 // Reconstruct expected edges and entities up to target_seq
                 let (entities, active_edges) = {
-                    let mut entities = std::collections::HashSet::new();
-                    let mut active_edges = std::collections::HashSet::new();
+                    let mut entities = ahash::AHashSet::new();
+                    let mut active_edges = ahash::AHashSet::new();
 
                     let inner = graph.inner_read();
                     let num_nodes = inner.reverse_map.len();
@@ -765,9 +765,9 @@ fn test_prop_csr_graph_traverse_at_consistency() {
                 // Check traverse_at for each active node
                 for &start in &entities {
                     let res = graph.traverse_at(EntityId::new(start), 1, target_seq).await.unwrap(); // unwrap
-                    let actual_neighbors: std::collections::HashSet<_> = res.into_iter().map(|(id, _)| id.inner()).collect();
+                    let actual_neighbors: ahash::AHashSet<_> = res.into_iter().map(|(id, _)| id.inner()).collect();
 
-                    let expected_neighbors: std::collections::HashSet<_> = active_edges
+                    let expected_neighbors: ahash::AHashSet<_> = active_edges
                         .iter()
                         .filter(|(f, t)| *f == start && entities.contains(t))
                         .map(|(_, t)| *t)

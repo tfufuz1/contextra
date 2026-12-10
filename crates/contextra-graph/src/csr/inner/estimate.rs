@@ -3,7 +3,7 @@
 //! # Zweck
 //! Schätzt Heap- und Peak-Speicherverbrauch für Indexe, Arrays und Kompaktierungsläufe.
 
-use std::collections::HashSet;
+use ahash::AHashSet as HashSet;
 use std::sync::Arc;
 
 use contextra_types::{DocId, Entity, EntityId, TxId};

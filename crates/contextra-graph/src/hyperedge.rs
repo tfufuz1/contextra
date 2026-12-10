@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(HyperEdgeId::from(42u64), id1);
         assert_eq!(format!("{id1}"), "HyperEdgeId(42)");
 
-        let mut set = std::collections::HashSet::new();
+        let mut set = ahash::AHashSet::new();
         set.insert(id1);
         assert!(set.contains(&HyperEdgeId::new(42)));
     }
@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(RoleId::from(7u32), role1);
         assert_eq!(format!("{role1}"), "RoleId(7)");
 
-        let mut set = std::collections::HashSet::new();
+        let mut set = ahash::AHashSet::new();
         set.insert(role1);
         assert!(set.contains(&RoleId::new(7)));
     }

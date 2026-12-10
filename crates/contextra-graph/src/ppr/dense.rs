@@ -6,8 +6,8 @@
 
 use super::types::{DeletedView, PprContext};
 use crate::csr::GraphInner;
+use ahash::AHashSet as HashSet;
 use contextra_types::{EntityId, PprConfig};
-use std::collections::HashSet;
 
 pub(crate) fn collect_valid_seeds(
     inner: &GraphInner,

@@ -5,8 +5,8 @@
 
 use super::super::graph_write::CsrGraph;
 use super::super::types::GRAPH_COMMUNITY_PREFIX;
+use ahash::AHashMap as HashMap;
 use contextra_types::{EntityId, Result};
-use std::collections::HashMap;
 
 impl CsrGraph {
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-READ-COMMUNITIES-001]

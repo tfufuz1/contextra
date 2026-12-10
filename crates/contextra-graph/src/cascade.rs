@@ -101,10 +101,10 @@ pub fn topological_sort_hyperedge_closure(
         return Vec::new();
     }
 
-    let node_set: std::collections::HashSet<_> = closure_nodes.iter().copied().collect();
+    let node_set: ahash::AHashSet<_> = closure_nodes.iter().copied().collect();
 
-    let mut in_degree = std::collections::HashMap::new();
-    let mut children_map: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();
+    let mut in_degree = ahash::AHashMap::new();
+    let mut children_map: ahash::AHashMap<_, Vec<_>> = ahash::AHashMap::new();
 
     for &node in &node_set {
         in_degree.entry(node).or_insert(0usize);
@@ -145,7 +145,7 @@ pub fn topological_sort_hyperedge_closure(
     }
 
     if topo_order.len() < node_set.len() {
-        let placed: std::collections::HashSet<_> = topo_order.iter().copied().collect();
+        let placed: ahash::AHashSet<_> = topo_order.iter().copied().collect();
         let mut remaining: Vec<_> = node_set
             .into_iter()
             .filter(|n| !placed.contains(n))
@@ -186,14 +186,14 @@ pub async fn cascade_invalidate_hyperedges_for_superseded_doc(
 
     // 1. Upward closure search via DFS to collect doc hyperedges and all their non-tombstoned ancestors.
     let mut closure_nodes = Vec::new();
-    let mut visited = std::collections::HashSet::new();
-    let mut on_stack = std::collections::HashSet::new();
+    let mut visited = ahash::AHashSet::new();
+    let mut on_stack = ahash::AHashSet::new();
 
     fn dfs_upward(
         graph: &CsrGraph,
         node: crate::hyperedge::HyperEdgeId,
-        visited: &mut std::collections::HashSet<crate::hyperedge::HyperEdgeId>,
-        on_stack: &mut std::collections::HashSet<crate::hyperedge::HyperEdgeId>,
+        visited: &mut ahash::AHashSet<crate::hyperedge::HyperEdgeId>,
+        on_stack: &mut ahash::AHashSet<crate::hyperedge::HyperEdgeId>,
         closure_nodes: &mut Vec<crate::hyperedge::HyperEdgeId>,
     ) {
         if !visited.insert(node) {
@@ -315,7 +315,7 @@ pub fn verify_doc_hyperedge_deletion_completeness(
 
         // Transitive child_edge_ids traversal check with visited guard for cycle protection
         if !edge.child_edge_ids.is_empty() {
-            let mut visited = std::collections::HashSet::new();
+            let mut visited = ahash::AHashSet::new();
             let mut stack = edge.child_edge_ids.to_vec();
 
             while let Some(child_id) = stack.pop() {

@@ -5,9 +5,9 @@
 
 use super::super::*;
 use crate::csr::CsrGraph;
+use ahash::AHashSet as HashSet;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 struct LogCaptureLayer(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
@@ -25,8 +25,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
 struct StringVisitor(String);
 impl tracing::field::Visit for StringVisitor {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        use std::fmt::Write;
-        write!(self.0, "{}={:?} ", field.name(), value).ok();
+        self.0.push_str(&format!("{}={:?} ", field.name(), value));
     }
 }
 
@@ -405,7 +404,8 @@ async fn test_deleted_view_tombstone_filtering_all_entry_points() {
     let mut ctx = PprContext::new();
     let res_async = graph
         .personalized_page_rank_with_context_async(&[id_a], &config, &mut ctx)
-        .await;
+        .await
+        .unwrap();
     assert!(
         !res_async.iter().any(|(id, _)| *id == id_b),
         "Deleted node B must not appear in personalized_page_rank_with_context_async result"
@@ -513,7 +513,7 @@ async fn test_compact_async_numerical_equivalence() {
         .unwrap();
 
     // Direct computation without compact_async (compact already performed by res_async)
-    let deleted_view = graph.deleted_view().await;
+    let deleted_view = graph.deleted_view().await.unwrap();
     let inner = graph.inner_read();
     let res_direct = crate::ppr::compute_ppr(&inner, &[seed], &config, &deleted_view);
 
@@ -606,8 +606,8 @@ async fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode() {
     assert!(!res_fp.is_empty());
     assert_eq!(res_dense.len(), res_shadow.len());
 
-    let dense_map: std::collections::HashMap<EntityId, f32> = res_dense.into_iter().collect();
-    let fp_map: std::collections::HashMap<EntityId, f32> = res_fp.into_iter().collect();
+    let dense_map: ahash::AHashMap<EntityId, f32> = res_dense.into_iter().collect();
+    let fp_map: ahash::AHashMap<EntityId, f32> = res_fp.into_iter().collect();
 
     // High relevance nodes near seed should match within convergence_epsilon tolerance
     for (id, fp_score) in fp_map {

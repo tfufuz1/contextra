@@ -85,7 +85,7 @@ impl CsrGraph {
             return Ok(Vec::new());
         }
 
-        let mut seen: std::collections::HashSet<EntityId> = std::collections::HashSet::new();
+        let mut seen: ahash::AHashSet<EntityId> = ahash::AHashSet::new();
         let mut neighbors: Vec<EntityId> = Vec::new();
 
         let mut push_if_new = |id: EntityId| {
@@ -143,12 +143,14 @@ impl CsrGraph {
         }
     }
 
-    pub async fn is_entity_deleted(&self, entity: EntityId) -> bool {
+    /// Prüft den Lösch-Marker im Speicher. Ein Lesefehler wird gemeldet und nie
+    /// als „lebt“ gedeutet (D-93): sonst würde eine gelöschte Entität sichtbar.
+    pub async fn is_entity_deleted(&self, entity: EntityId) -> Result<bool> {
         if let Some(storage) = &self.storage {
             let key = format!("graph:entity:deleted:{}", entity.0);
-            return storage.get(key.as_bytes()).await.ok().flatten().is_some();
+            return Ok(storage.get(key.as_bytes()).await?.is_some());
         }
-        false
+        Ok(false)
     }
 
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-READ-MOD-004]

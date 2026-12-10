@@ -4,7 +4,8 @@
 //! # Zweck
 //! Stellt k-Hop-Nachbarschaftsabfragen, Vorgänger- und Nachfolgerlisten bereit.
 
-use std::collections::{HashMap, VecDeque};
+use ahash::AHashMap as HashMap;
+use std::collections::VecDeque;
 
 use contextra_ports::BoxFuture;
 use contextra_types::{EntityId, Result, TxId};

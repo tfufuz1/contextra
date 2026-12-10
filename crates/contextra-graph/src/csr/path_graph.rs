@@ -22,7 +22,7 @@ impl crate::path_rag::PathGraph for CsrGraph {
         }
 
         let mut result = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = ahash::AHashSet::new();
 
         for (_, neighbor_idx, weight) in inner.csr_edges(node_idx) {
             if !inner.tombstoned_edges.contains(&(node_idx, neighbor_idx))
@@ -65,7 +65,7 @@ impl crate::path_rag::PathGraph for CsrGraph {
         }
 
         let mut result = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = ahash::AHashSet::new();
         let num_nodes = inner.reverse_map.len();
 
         for u_idx in 0..num_nodes {

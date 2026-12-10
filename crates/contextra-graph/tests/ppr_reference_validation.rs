@@ -9,10 +9,10 @@
 //! - Zufallsgraphen gegen unabhängige Power-Iteration: Absolute Toleranz `TOL_RANDOM = 1e-3`
 
 use crate::support::{at, at_mut};
+use ahash::AHashMap as HashMap;
 use contextra_graph::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, PprAlgorithm, PprConfig, TxId};
-use std::collections::HashMap;
 
 /// Handgerechneter 4-Knoten-Diamantgraph (Diamond Graph):
 ///

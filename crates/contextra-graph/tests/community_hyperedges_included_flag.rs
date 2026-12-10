@@ -3,12 +3,12 @@
 //! # Zweck
 //! Verifiziert, dass der Flag zur Einbeziehung n-ärer Relationen in Cluster-Algorithmen korrekt angewendet wird.
 
+use ahash::AHashMap as HashMap;
 use contextra_graph::community::{detect_communities, CommunityDetectionConfig};
 use contextra_graph::csr::{CsrGraph, EdgeType};
 use contextra_graph::hyperedge::{HyperEdge, HyperEdgeId, RoleBinding, RoleId};
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
-use std::collections::HashMap;
 
 // ANCHOR[contextra-graph:TESTS-COMMUNITY-HYPEREDGES-INCLUDED-FLAG-001]
 #[tokio::test]

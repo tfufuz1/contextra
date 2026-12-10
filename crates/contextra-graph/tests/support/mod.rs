@@ -1,7 +1,7 @@
 //! Zentrale Test-Helfer (TASKS.md F1.1): geprüfter Zugriff statt `[]`.
 //! `#[track_caller]` meldet bei Fehlzugriff die Zeile des aufrufenden Tests.
 
-use std::collections::HashMap;
+use ahash::AHashMap as HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
 

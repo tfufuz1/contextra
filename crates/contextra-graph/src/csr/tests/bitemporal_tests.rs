@@ -457,10 +457,13 @@ async fn test_hyperedge_rcu_concurrent_compaction_consistency() {
             );
 
             g_writer.insert_hyperedge(edge);
-            g_writer.insert_edge_direct(e1, e2, 1.0).await.ok();
+            g_writer
+                .insert_edge_direct(e1, e2, 1.0)
+                .await
+                .expect("insert_edge_direct");
 
             if i % 5 == 0 {
-                g_writer.compact_async().await.ok();
+                g_writer.compact_async().await.expect("compact_async");
             }
         }
     });

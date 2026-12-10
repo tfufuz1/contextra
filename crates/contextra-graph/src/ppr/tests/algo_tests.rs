@@ -34,7 +34,8 @@ async fn test_ppr_context_reuse_when_graph_grows() {
     // Call 1 on small graph (n=2)
     let res1 = graph
         .personalized_page_rank_with_context_async(&[EntityId::new(1)], &config, &mut ctx)
-        .await;
+        .await
+        .unwrap();
     assert_eq!(res1.len(), 2);
 
     // Add 3 more nodes to expand graph to n=5
@@ -57,7 +58,8 @@ async fn test_ppr_context_reuse_when_graph_grows() {
     // Call 2 reusing same ctx on grown graph (n=5)
     let res2 = graph
         .personalized_page_rank_with_context_async(&[EntityId::new(1)], &config, &mut ctx)
-        .await;
+        .await
+        .unwrap();
     assert_eq!(res2.len(), 5);
 
     // Verify result matches fresh execution without context pollution
@@ -135,7 +137,7 @@ async fn test_ppr_analytical_5_node_ring() {
     let expected_r4 = (1.0 - d) * d.powi(3) / denom; // ~0.16559
     let expected_r5 = (1.0 - d) * d.powi(4) / denom; // ~0.14075
 
-    let rank_map: std::collections::HashMap<EntityId, f32> = results.into_iter().collect();
+    let rank_map: ahash::AHashMap<EntityId, f32> = results.into_iter().collect();
 
     assert!((rank_map[&EntityId::new(1)] - expected_r1).abs() < 1e-3);
     assert!((rank_map[&EntityId::new(2)] - expected_r2).abs() < 1e-3);
@@ -198,7 +200,7 @@ async fn test_ppr_handles_sink_node_correctly() {
         "PPR mass must conserve to 1.0 when graph contains sink node B, got {total_mass}"
     );
 
-    let rank_map: std::collections::HashMap<EntityId, f32> = results.into_iter().collect();
+    let rank_map: ahash::AHashMap<EntityId, f32> = results.into_iter().collect();
     assert!(
         rank_map.contains_key(&id_b),
         "Sink node B must receive rank mass from A"
@@ -730,7 +732,7 @@ async fn test_ppr_hyperedge_expansion_dense_and_forward_push() {
         .await
         .unwrap();
 
-    let rank_map_dense: std::collections::HashMap<EntityId, f32> = res_dense.into_iter().collect();
+    let rank_map_dense: ahash::AHashMap<EntityId, f32> = res_dense.into_iter().collect();
 
     assert!(
         rank_map_dense.contains_key(&e3),
@@ -752,7 +754,7 @@ async fn test_ppr_hyperedge_expansion_dense_and_forward_push() {
 
     let res_fp = graph.personalized_page_rank(&[e1], &cfg_fp).await.unwrap();
 
-    let rank_map_fp: std::collections::HashMap<EntityId, f32> = res_fp.into_iter().collect();
+    let rank_map_fp: ahash::AHashMap<EntityId, f32> = res_fp.into_iter().collect();
 
     assert!(
         rank_map_fp.contains_key(&e3),
@@ -844,8 +846,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
 struct StringVisitor(String);
 impl tracing::field::Visit for StringVisitor {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        use std::fmt::Write;
-        write!(self.0, "{}={:?} ", field.name(), value).ok();
+        self.0.push_str(&format!("{}={:?} ", field.name(), value));
     }
 }
 

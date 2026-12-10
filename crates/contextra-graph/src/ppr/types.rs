@@ -3,7 +3,7 @@
 //! # Zweck
 //! Definiert `PprContext` und `DeletedView` zur effizienten Wiederverwendung von Arbeitsvektoren.
 
-use std::collections::HashSet;
+use ahash::AHashSet as HashSet;
 
 #[derive(Debug, Clone)]
 // ANCHOR[contextra-graph:SRC-PPR-TYPES-001]

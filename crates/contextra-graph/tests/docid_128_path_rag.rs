@@ -4,9 +4,9 @@
 //! Sichert die fehlerfreie Adressierung und Pfadbildung bei Verwendung breiter Dokumenten-Identifikatoren.
 
 use crate::support::at;
+use ahash::AHashMap as HashMap;
 use contextra_graph::path_rag::{GraphPath, PathGraph, PathRAGEngine};
 use contextra_types::{DocId, EntityId};
-use std::collections::HashMap;
 
 struct DummyGraph;
 

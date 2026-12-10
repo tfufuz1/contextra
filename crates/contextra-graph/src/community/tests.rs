@@ -265,8 +265,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
 struct StringVisitor(String);
 impl tracing::field::Visit for StringVisitor {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        use std::fmt::Write;
-        write!(self.0, "{}={:?} ", field.name(), value).ok();
+        self.0.push_str(&format!("{}={:?} ", field.name(), value));
     }
 }
 
@@ -316,7 +315,7 @@ proptest::proptest! {
         let res: std::result::Result<(), proptest::test_runner::TestCaseError> = rt.block_on(async {
             let graph = CsrGraph::new();
             let tx = TxId::new(1);
-            let expected_ids: std::collections::HashSet<_> = (0..node_count)
+            let expected_ids: ahash::AHashSet<_> = (0..node_count)
                 .map(|i| EntityId::new(i as u64 + 1))
                 .collect();
 
@@ -334,7 +333,7 @@ proptest::proptest! {
             let assignments = detect_communities(&graph, &config).await.unwrap(); // unwrap allowed
 
             proptest::prop_assert_eq!(assignments.len(), node_count);
-            let assigned_ids: std::collections::HashSet<_> = assignments
+            let assigned_ids: ahash::AHashSet<_> = assignments
                 .into_iter()
                 .map(|a| a.entity_id)
                 .collect();
