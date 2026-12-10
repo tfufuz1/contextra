@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tempfile::tempdir;
 
-const DIM: u32 = 8;
+pub(crate) const DIM: u32 = 8;
 
 #[derive(Clone, Default, PartialEq, Debug)]
 struct SlotState {
@@ -32,9 +32,9 @@ struct SlotState {
 
 /// Applier mit echtem Delta-Freeze; ein Slot-Eintrag je Collection.
 #[derive(Default)]
-struct DeltaApplier {
+pub(crate) struct DeltaApplier {
     slots: Mutex<BTreeMap<(TenantId, CatalogColId, u32), SlotState>>,
-    applied: Mutex<u64>,
+    pub(crate) applied: Mutex<u64>,
 }
 
 type TermPostings = BTreeMap<String, Vec<(ChunkSlot, u32)>>;
@@ -188,7 +188,7 @@ impl CommitApplier for DeltaApplier {
     }
 }
 
-fn csg_files(dir: &Path) -> BTreeMap<String, u64> {
+pub(crate) fn csg_files(dir: &Path) -> BTreeMap<String, u64> {
     std::fs::read_dir(dir)
         .unwrap()
         .filter_map(|e| {
@@ -200,7 +200,7 @@ fn csg_files(dir: &Path) -> BTreeMap<String, u64> {
         .collect()
 }
 
-async fn setup(store: &LsmStorage) {
+pub(crate) async fn setup(store: &LsmStorage) {
     let c = store
         .submit_commit(CommitRequest::CreateCollection {
             tenant: TenantId::SYSTEM,
@@ -219,7 +219,7 @@ async fn setup(store: &LsmStorage) {
     assert!(matches!(b, CommitOutcome::Committed(_)), "{b:?}");
 }
 
-async fn put_chunks(store: &LsmStorage, first: u32, n: u32) {
+pub(crate) async fn put_chunks(store: &LsmStorage, first: u32, n: u32) {
     let ops = (first..first + n)
         .map(|i| StagedOp::PutChunk {
             tenant: TenantId::SYSTEM,

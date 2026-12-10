@@ -15,6 +15,7 @@ pub(crate) mod gate;
 pub(crate) mod journal;
 pub(crate) mod pending;
 pub(crate) mod purge_lsm;
+pub(crate) mod purge_segments;
 
 use crate::erasure::filter::CollapseMap;
 use crate::erasure::gate::{GatePhase, JobGate, StoreGate};
@@ -927,6 +928,8 @@ impl StoreErasureKernel {
             WitnessLayer::LsmMemtable,
             WitnessLayer::SsTableAllLevels,
             WitnessLayer::WalAllSegments,
+            WitnessLayer::VectorSegments,
+            WitnessLayer::TextSegments,
         ]
     }
 }
@@ -1213,12 +1216,21 @@ impl ErasureKernel for StoreErasureKernel {
                 (0, 0)
             };
 
+            // Phase 4: G3-Neuschreiben der Vektor- und Text-Segmente (WPS-06)
+            let (seg_units, seg_freed) = if next_cursor.is_none() {
+                self.erase_segment_layers(deps, &scope, cx).await?
+            } else {
+                (0, 0)
+            };
+
             let total_units = mem_dropped
                 .saturating_add(sst_units)
-                .saturating_add(wal_dropped);
+                .saturating_add(wal_dropped)
+                .saturating_add(seg_units);
             let total_freed = mem_freed
                 .saturating_add(sst_freed)
-                .saturating_add(wal_freed);
+                .saturating_add(wal_freed)
+                .saturating_add(seg_freed);
 
             Ok(PurgeOutcome {
                 progress: LayerProgress {
@@ -1733,12 +1745,51 @@ impl ErasureKernel for StoreErasureKernel {
                 WitnessLayer::SsTableAllLevels,
                 deps.clone(),
             )),
-            Arc::new(KernelStoreScanner::new(WitnessLayer::WalAllSegments, deps)),
+            Arc::new(KernelStoreScanner::new(
+                WitnessLayer::WalAllSegments,
+                deps.clone(),
+            )),
+            Arc::new(KernelStoreScanner::new(
+                WitnessLayer::VectorSegments,
+                deps.clone(),
+            )),
+            Arc::new(KernelStoreScanner::new(WitnessLayer::TextSegments, deps)),
         ]
     }
 }
 
 impl StoreErasureKernel {
+    /// Phase 4 des Purge (WPS-06): Reserve-Preflight, I/O-Budget, dann G3-Neuschreiben.
+    async fn erase_segment_layers(
+        &self,
+        deps: &StoreDeps,
+        scope: &Arc<ResolvedScope>,
+        cx: &PurgeCx<'_>,
+    ) -> Result<(u64, u64), ErasureError> {
+        let keys = Arc::new(scope.keys.clone());
+        let cost = purge_segments::erase_segments_cost(deps, &keys).await?;
+        if cost == 0 {
+            return Ok((0, 0));
+        }
+        // Platz-Preflight wie bei der Erase-Compaction (§7.3.6): Kopie plus Reserve.
+        let required = cost.saturating_add(self.cfg.reserve_bytes);
+        if let Ok(avail) = contextra_sys::available_space(&deps.data_dir) {
+            if avail < required {
+                return Err(ErasureError::InsufficientSpace {
+                    needed: required,
+                    available: avail,
+                });
+            }
+        }
+        cx.budget
+            .acquire(contextra_ports::erasure::IoClass::Erase, cost)
+            .await?;
+        if cx.cancel.is_cancelled() {
+            return Err(ErasureError::Cancelled);
+        }
+        purge_segments::erase_segments(deps, keys, &self.pending).await
+    }
+
     /// Prüft, ob in `quarantine/` oder `wal.quarantine/` noch nicht abgelaufene Dateien liegen (`D-91`).
     pub fn quarantine_has_blockers(&self) -> Result<bool, ErasureError> {
         let deps = self.deps_ref()?;
