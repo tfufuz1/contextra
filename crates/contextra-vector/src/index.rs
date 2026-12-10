@@ -12,7 +12,7 @@ use roaring::RoaringBitmap;
 use crate::error::{Result, VectorError};
 use crate::flat::FlatIndex;
 use crate::hnsw::{HnswConfig, HnswIndex};
-use crate::types::{ChunkSlot, DistanceMetric, DocId};
+use crate::types::{ChunkSlot, DistanceMetric};
 
 /// Standard-Umschaltgrenze zwischen reinem Flat-Scan und HNSW+Tail (SPEC §8.3, `E-V1`).
 pub const DEFAULT_FLAT_THRESHOLD: usize = 20_000;
@@ -202,7 +202,7 @@ impl VectorIndex {
     pub fn delete(&mut self, slot: ChunkSlot) -> Result<()> {
         if self.covered_slots.contains(slot.0) {
             if let Some(ref hnsw) = self.hnsw {
-                hnsw.delete_sync(DocId::from(u64::from(slot.0)))?;
+                hnsw.delete_sync(slot)?;
             }
         }
         Ok(())
@@ -244,7 +244,7 @@ impl VectorIndex {
                 continue;
             }
             if let Some(vec_data) = flat.get_raw_vector(slot) {
-                hnsw.insert_sync(DocId::from(u64::from(slot.0)), vec_data)?;
+                hnsw.insert_sync(slot, vec_data)?;
                 self.covered_slots.insert(slot.0);
             }
         }

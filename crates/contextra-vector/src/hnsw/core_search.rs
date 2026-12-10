@@ -7,8 +7,8 @@ use roaring::RoaringTreemap;
 
 use crate::error::Result;
 use crate::error::VectorError;
+use crate::types::ChunkSlot;
 use crate::types::DistanceMetric;
-use crate::types::DocId;
 use crate::types::ScoredDocument;
 
 use super::adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfStats};
@@ -150,7 +150,7 @@ impl HnswIndex {
         query: &[f32],
         k: usize,
         policy: &AdaptiveEfPolicy,
-        filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
+        filter: Option<&(dyn Fn(ChunkSlot) -> bool + Send + Sync)>,
     ) -> Result<Vec<ScoredDocument>> {
         let (docs, _stats) = self
             .search_adaptive_with_stats(query, k, policy, filter)
@@ -164,7 +164,7 @@ impl HnswIndex {
         query: &[f32],
         k: usize,
         policy: &AdaptiveEfPolicy,
-        filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
+        filter: Option<&(dyn Fn(ChunkSlot) -> bool + Send + Sync)>,
     ) -> Result<(Vec<ScoredDocument>, AdaptiveEfStats)> {
         policy.validate()?;
 
@@ -359,7 +359,7 @@ impl HnswIndex {
                     .then_with(|| a.doc_id.cmp(&b.doc_id))
             });
 
-            let top_k_ids: Vec<DocId> = results.iter().map(|sd| sd.doc_id).collect();
+            let top_k_ids: Vec<ChunkSlot> = results.iter().map(|sd| sd.doc_id).collect();
 
             if state_machine.step(&top_k_ids) {
                 break results;
@@ -381,7 +381,7 @@ impl HnswIndex {
     }
 
     /// Synchroner Insert-Pfad für `VectorIndex` (Ring 0, ohne `.await`).
-    pub(crate) fn insert_sync(&self, id: DocId, embedding: &[f32]) -> Result<()> {
+    pub(crate) fn insert_sync(&self, id: ChunkSlot, embedding: &[f32]) -> Result<()> {
         crate::distance::validate_vector(embedding)?;
         let _guard = self.inner.hot.write_mutex.lock();
         self.inner.do_insert(id, embedding, 1)
@@ -389,7 +389,7 @@ impl HnswIndex {
 
     /// Synchroner Delete-Pfad für `VectorIndex` mit automatischem Neuaufbau ab
     /// `HNSW_REBUILD_DELETION_RATIO` (20 %, SPEC §8.3, `I-VEC-4`).
-    pub(crate) fn delete_sync(&self, id: DocId) -> Result<()> {
+    pub(crate) fn delete_sync(&self, id: ChunkSlot) -> Result<()> {
         {
             let _guard = self.inner.hot.write_mutex.lock();
             self.inner.do_delete(id)?;
@@ -492,9 +492,7 @@ impl HnswIndex {
                 Some(node) => node.doc_id,
                 None => self.inner.resolve_doc_id(c.index, &ctx)?,
             };
-            let Ok(slot_u32) = u32::try_from(doc_id.inner()) else {
-                continue;
-            };
+            let slot_u32 = doc_id.as_u32();
             if !allowed.contains(slot_u32) {
                 continue;
             }
@@ -517,7 +515,7 @@ impl HnswIndex {
         &self,
         query: &[f32],
         k: usize,
-        filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
+        filter: Option<&(dyn Fn(ChunkSlot) -> bool + Send + Sync)>,
         _snapshot_seq: Option<u64>,
     ) -> Result<Vec<ScoredDocument>> {
         if let Some(ref err) = self.inner.cold.validation_error {

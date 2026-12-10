@@ -20,7 +20,6 @@ default = []
 types-compat = []
 ports-compat = []
 docid-128 = ["contextra-types/docid-128"]
-graph-connectivity-health = []
 # Exportiert die In-Memory-Test-Doubles (`test_doubles`); nicht für den Produktionspfad.
 test-utils = []
 

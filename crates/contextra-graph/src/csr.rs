@@ -6,7 +6,6 @@ pub(crate) mod graph_persist;
 pub(crate) mod graph_read;
 pub(crate) mod graph_write;
 pub(crate) mod inner;
-pub(crate) mod path_graph;
 pub(crate) mod types;
 pub(crate) mod visibility;
 

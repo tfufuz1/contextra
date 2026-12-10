@@ -99,6 +99,40 @@ pub(super) async fn directory_is_pristine(
     Ok(true)
 }
 
+/// Rein lesende Open-Prüfung (`D-92`, WPS-09): `store_format = 7` bzw. Altbestand, dazu
+/// verschlüsselter Bestand ohne `keys.hdr` und `keys.hdr` ohne Passphrase.
+///
+/// Läuft zweimal: vor der Sperre, damit eine Ablehnung nichts verändert, und unter der Sperre,
+/// weil nur dort der Befund stabil ist (SB-28). Leseordnung: erst das Verzeichnis, dann
+/// `keys.hdr`. Ein Öffner legt `keys.hdr` vor dem MANIFEST an (beides atomar); wer in dieser
+/// Ordnung liest, sieht deshalb kein MANIFEST ohne das ältere `keys.hdr` und lehnt einen
+/// gerade entstehenden verschlüsselten Store nicht fälschlich ab.
+async fn preflight(
+    config: &LsmConfig,
+    store_io: &crate::io_seam::StoreIo,
+) -> Result<StoreOpenKind> {
+    let open_kind = Manifest::inspect_store_format(&config.path, store_io).await?;
+    let vfs = store_io.vfs();
+    let pristine = match config.encryption_passphrase {
+        Some(_) => {
+            !vfs.exists(&config.path)? || directory_is_pristine(store_io, &config.path).await?
+        }
+        None => true,
+    };
+    let has_keys = vfs.exists(&config.path.join(contextra_crypto::keys_file::KEYS_FILE))?;
+    if config.encryption_passphrase.is_none() && has_keys {
+        return Err(ContextraError::InvalidInput(
+            "Store ist verschlüsselt (keys.hdr), aber keine Passphrase angegeben".into(),
+        ));
+    }
+    if !has_keys && !pristine {
+        return Err(ContextraError::UnsupportedStoreVersion {
+            found: "verschlüsselter Store ohne keys.hdr".into(),
+        });
+    }
+    Ok(open_kind)
+}
+
 fn contains_legacy_tx_intent_key(sst: &SstableReader) -> Result<bool> {
     const PREFIX: &[u8] = b"__tx_intent:";
     const PREFIX_END: &[u8] = b"__tx_intent;";
@@ -185,28 +219,10 @@ impl LsmStorage {
         let store_io = env.io.clone();
         let vfs: Arc<dyn Vfs> = Arc::clone(store_io.vfs());
 
-        // D-92 (zuerst, damit Altbestände als solche gemeldet werden): Bestehendes Verzeichnis rein lesend auf `store_format = 7` prüfen BEVOR irgendein
-        // Schreiben (`SALT`, `MANIFEST`, Lock, Journal) stattfindet!
-        let open_kind = Manifest::inspect_store_format(&config.path, &store_io).await?;
-
-        // WPS-09, Prüfpflicht vor jeder Mutation: verschlüsselter Bestand ohne `keys.hdr` bzw.
-        // `keys.hdr` ohne Passphrase wird abgelehnt, das Verzeichnis bleibt unberührt.
-        let keys_path = config.path.join(contextra_crypto::keys_file::KEYS_FILE);
-        let has_keys = vfs.exists(&keys_path)?;
-        if config.encryption_passphrase.is_none() && has_keys {
-            return Err(ContextraError::InvalidInput(
-                "Store ist verschlüsselt (keys.hdr), aber keine Passphrase angegeben".into(),
-            ));
-        }
-        if config.encryption_passphrase.is_some()
-            && !has_keys
-            && vfs.exists(&config.path)?
-            && !directory_is_pristine(&store_io, &config.path).await?
-        {
-            return Err(ContextraError::UnsupportedStoreVersion {
-                found: "verschlüsselter Store ohne keys.hdr".into(),
-            });
-        }
+        // D-92: Ablehnung vor jeder Mutation (Verzeichnis, Sperrdateien, `keys.hdr`, MANIFEST),
+        // damit ein abgelehntes Verzeichnis bitgleich bleibt. Der Befund ist nur ein Schutz;
+        // maßgeblich ist die Wiederholung unter der Sperre (SB-28).
+        preflight(&config, &store_io).await?;
 
         vfs.create_dir_all(&config.path)?;
         if let Some(parent) = config.path.parent() {
@@ -221,6 +237,9 @@ impl LsmStorage {
         )
         .await?;
         let lifetime = super::lifetime::StoreLifetime::new(dir_lock);
+        // SB-28: Zwischen Vorprüfung und Sperre kann ein anderer Öffner den Store angelegt
+        // (`Fresh` → bestehend) oder verschlüsselt haben. Nur dieser Befund gilt.
+        let open_kind = preflight(&config, &store_io).await?;
 
         let key_manager = match config.encryption_passphrase.as_deref() {
             Some(passphrase) => Some(Arc::new(
@@ -255,14 +274,10 @@ impl LsmStorage {
         let erasure = Arc::new(erasure_kernel);
 
         let manifest_path = config.path.join("MANIFEST");
-        let manifest = Arc::new(Manifest::open_with_io(&manifest_path, store_io.clone()).await?);
         if open_kind == StoreOpenKind::Fresh {
-            manifest
-                .append(&ManifestEntry::StoreFormat {
-                    version: STORE_FORMAT,
-                })
-                .await?;
+            Manifest::create_fresh(&manifest_path, &store_io).await?;
         }
+        let manifest = Arc::new(Manifest::open_with_io(&manifest_path, store_io.clone()).await?);
 
         let (
             valid_manifest_sstables,

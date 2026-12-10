@@ -76,8 +76,8 @@ fn test_node_record_roundtrip_and_errors() -> Result<()> {
 #[tokio::test]
 async fn test_mmap_index_boundary_checks() -> crate::error::Result<()> {
     use crate::hnsw::{HnswConfig, HnswIndex};
+    use crate::types::ChunkSlot;
     use crate::types::DistanceMetric;
-    use crate::types::DocId;
     use crate::types::TxId;
 
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
@@ -92,7 +92,7 @@ async fn test_mmap_index_boundary_checks() -> crate::error::Result<()> {
     let index = HnswIndex::try_new(config.clone())?;
     let tx = TxId::new(1);
     index
-        .insert_core(tx, DocId::new(1), &[1.0, 2.0, 3.0, 4.0])
+        .insert_core(tx, ChunkSlot(1), &[1.0, 2.0, 3.0, 4.0])
         .await?;
     index.commit_core(tx).await?;
     index.save(&path)?;
@@ -114,8 +114,8 @@ async fn test_mmap_index_boundary_checks() -> crate::error::Result<()> {
 #[tokio::test]
 async fn test_mmap_open_async() -> crate::error::Result<()> {
     use crate::hnsw::{HnswConfig, HnswIndex};
+    use crate::types::ChunkSlot;
     use crate::types::DistanceMetric;
-    use crate::types::DocId;
     use crate::types::TxId;
 
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
@@ -135,8 +135,8 @@ async fn test_mmap_open_async() -> crate::error::Result<()> {
     let mut vectors = Vec::with_capacity(100);
     for i in 1..=100u64 {
         let vec = vec![i as f32, (i * 2) as f32, (i * 3) as f32, (i * 4) as f32];
-        index.insert_core(tx, DocId::from(i), &vec).await?;
-        vectors.push((DocId::from(i), vec));
+        index.insert_core(tx, ChunkSlot(i as u32), &vec).await?;
+        vectors.push((ChunkSlot(i as u32), vec));
     }
     index.commit_core(tx).await?;
 
@@ -149,7 +149,7 @@ async fn test_mmap_open_async() -> crate::error::Result<()> {
     let search_results = mmap_index.search_core(&query, 5).await?;
     assert_eq!(search_results.len(), 5);
 
-    let mut brute_force: Vec<(DocId, f32)> = vectors
+    let mut brute_force: Vec<(ChunkSlot, f32)> = vectors
         .iter()
         .map(|(doc_id, v)| {
             let dist: f32 = v
@@ -163,8 +163,8 @@ async fn test_mmap_open_async() -> crate::error::Result<()> {
         .collect();
     brute_force.sort_by(|a, b| a.1.total_cmp(&b.1));
 
-    let expected_doc_ids: Vec<DocId> = brute_force.iter().take(5).map(|(id, _)| *id).collect();
-    let returned_doc_ids: Vec<DocId> = search_results.iter().map(|r| r.doc_id).collect();
+    let expected_doc_ids: Vec<ChunkSlot> = brute_force.iter().take(5).map(|(id, _)| *id).collect();
+    let returned_doc_ids: Vec<ChunkSlot> = search_results.iter().map(|r| r.doc_id).collect();
 
     assert_eq!(returned_doc_ids, expected_doc_ids);
     Ok(())
@@ -309,7 +309,7 @@ async fn test_v1_legacy_migration_load_degraded_fallback() -> Result<()> {
 #[tokio::test]
 async fn test_v2_save_load_roundtrip_preserves_per_dim_calibration() -> Result<()> {
     use crate::hnsw::{HnswConfig, HnswIndex};
-    use crate::types::DocId;
+    use crate::types::ChunkSlot;
     use crate::types::TxId;
 
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
@@ -323,10 +323,10 @@ async fn test_v2_save_load_roundtrip_preserves_per_dim_calibration() -> Result<(
     let index = HnswIndex::try_new(config.clone())?;
     let tx = TxId::new(1);
 
-    for i in 0..60u64 {
+    for i in 0..60u32 {
         let v0 = (i as f32) / 59.0;
         let v1 = (i as f32) * 1000.0 / 59.0;
-        index.insert_core(tx, DocId::from(i + 1), &[v0, v1]).await?;
+        index.insert_core(tx, ChunkSlot(i + 1), &[v0, v1]).await?;
     }
     index.commit_core(tx).await?;
 

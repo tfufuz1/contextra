@@ -4,7 +4,7 @@
 //! `contextra_types::ContextraError` liegt ausschließlich in `crate::compat`
 //! (Feature `ports-compat`), damit der Kern ohne Workspace-Crates baut (INV-VEC-AUTARK-1).
 
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 use thiserror::Error;
 
 /// Persistenzabschnitt, in dem eine Korruption festgestellt wurde.
@@ -113,7 +113,7 @@ pub enum VectorError {
 
     /// Knoten zu einem Dokument existiert nicht.
     #[error("node not found for doc {0:?}")]
-    NodeNotFound(DocId),
+    NodeNotFound(ChunkSlot),
 
     /// Konflikt mit dem Zustand des Index (z. B. laufender Rebuild).
     #[error("conflict: {0}")]

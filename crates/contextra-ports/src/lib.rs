@@ -47,7 +47,6 @@ pub mod conformance;
 /// Embedding provider and LLM generation traits.
 pub mod embedding;
 /// Graph mutation and CSR traversal port traits.
-pub mod graph;
 /// Graph index traits and CSR statistics.
 pub mod graph_index;
 /// Unique ID generator port trait and atomic implementation.
@@ -92,7 +91,6 @@ pub use clock::*;
 pub use commit_applier::*;
 pub use conformance::*;
 pub use embedding::*;
-pub use graph::*;
 pub use graph_index::*;
 pub use id_gen::*;
 pub use lifecycle::*;
@@ -128,7 +126,6 @@ mod dyn_safety {
 
     fn _assert_dyn_storage(_: Option<&dyn StorageEngine>) {}
     fn _assert_dyn_metrics_sink(_: Option<&dyn MetricsSink>) {}
-    fn _assert_dyn_graph_mutation(_: Option<&dyn GraphCollectionMutation>) {}
     fn _assert_dyn_graph(_: Option<&dyn GraphIndex>) {}
     fn _assert_dyn_embedding(_: Option<&dyn TextEmbeddingEngine>) {}
     fn _assert_dyn_response_grounding_validator(_: Option<&dyn ResponseGroundingValidator>) {}
@@ -190,7 +187,6 @@ mod dyn_safety {
     fn test_dyn_safety_compiles() {
         _assert_dyn_storage(None);
         _assert_dyn_metrics_sink(None);
-        _assert_dyn_graph_mutation(None);
         _assert_dyn_graph(None);
         _assert_dyn_embedding(None);
         _assert_dyn_clock(None);

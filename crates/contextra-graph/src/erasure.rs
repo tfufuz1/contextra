@@ -13,7 +13,6 @@ use contextra_types::{DocId, EntityId, LayerErrorKind, LayerProgress, RequestCon
 use parking_lot::RwLock;
 
 use crate::csr::CsrGraph;
-use crate::hyperedge::HyperEdgeId;
 
 /// Scanner für den CSR-Graphen zur Verifikation vollständiger Dokumenten- und Collection-Löschung.
 #[derive(Clone)]
@@ -162,22 +161,6 @@ impl GraphScanner {
                         sink(*blake3::hash(key.as_bytes()).as_bytes());
                     }
                 }
-            }
-        }
-
-        for (&he_id, he) in inner.hyperedges.iter() {
-            if let Some(doc_id) = he.source_doc_id {
-                if matches(doc_id) {
-                    let key = format!("hyperedge:{}:{}", he_id.inner(), doc_id.inner());
-                    sink(*blake3::hash(key.as_bytes()).as_bytes());
-                }
-            }
-        }
-
-        for (&doc_id, he_ids) in inner.doc_to_hyperedges.iter() {
-            if matches(doc_id) && !he_ids.is_empty() {
-                let key = format!("doc_to_hyperedges:{}:{}", doc_id.inner(), he_ids.len());
-                sink(*blake3::hash(key.as_bytes()).as_bytes());
             }
         }
     }
@@ -366,39 +349,7 @@ impl GraphErasure {
                 }
             }
 
-            // 5. Hyperkanten & Index-Einträge bereinigen
-            let mut matching_hyperedges: BTreeSet<HyperEdgeId> = BTreeSet::new();
-            for (&he_id, he) in inner.hyperedges.iter() {
-                if he.source_doc_id.is_some_and(matches) {
-                    matching_hyperedges.insert(he_id);
-                }
-            }
-            for (&doc_id, he_ids) in inner.doc_to_hyperedges.iter() {
-                if matches(doc_id) {
-                    matching_hyperedges.extend(he_ids.iter().copied());
-                }
-            }
-            for he_id in matching_hyperedges {
-                let removed = inner.hyperedges.remove(&he_id);
-                if let Some(he) = removed {
-                    units_committed = units_committed.saturating_add(1);
-                    let approx = (he.participants.len().saturating_add(1) * 32) as u64;
-                    bytes_freed = bytes_freed.saturating_add(approx);
-                    inner.unindex_hyperedge(&he);
-                }
-            }
-
-            let d2h_docs: Vec<DocId> = inner
-                .doc_to_hyperedges
-                .keys()
-                .copied()
-                .filter(|d| matches(*d))
-                .collect();
-            for doc_id in d2h_docs {
-                inner.doc_to_hyperedges.remove_key(&doc_id);
-            }
-
-            // 6. Kompaktierung entfernt physisch getombstonete Kanten aus den CSR-Arrays
+            // 5. Kompaktierung entfernt physisch getombstonete Kanten aus den CSR-Arrays
             inner.compact();
         }
 
@@ -603,7 +554,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn graph_erasure_removes_edges_hyperedges_and_passes_scanner() {
+    async fn graph_erasure_removes_edges_and_passes_scanner() {
         let graph = Arc::new(CsrGraph::new());
         let tx = TxId::new(1);
         let doc1 = DocId::new(42);
@@ -639,20 +590,6 @@ mod tests {
         graph.commit(tx).await.expect("commit");
         graph.compact();
 
-        let role = crate::hyperedge::RoleId::new(1);
-        graph.insert_hyperedge_direct(
-            crate::hyperedge::HyperEdge::new(
-                HyperEdgeId::new(7),
-                crate::csr::types::EdgeType::Default,
-                vec![
-                    crate::hyperedge::RoleBinding::new(role, e1),
-                    crate::hyperedge::RoleBinding::new(role, e2),
-                ],
-                1.0,
-            )
-            .with_source_doc_id(Some(doc1)),
-        );
-
         let layer = GraphErasure::new(Arc::clone(&graph));
         let scope = doc_scope(doc1);
         let clock = SystemClock::new();
@@ -684,7 +621,7 @@ mod tests {
             max_units: 128,
         };
         let outcome = layer.purge(&scope, &cx).await.expect("purge");
-        assert!(outcome.units_committed >= 2);
+        assert!(outcome.units_committed >= 1);
         assert!(outcome.bytes_freed > 0);
         assert!(!layer.is_doc_gated(doc1));
 

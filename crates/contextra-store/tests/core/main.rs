@@ -80,6 +80,7 @@ mod no_direct_fs_in_production;
 mod no_encryption_feature;
 mod no_test_hooks_in_release_api;
 mod no_untracked_spawn;
+mod open_preflight_race;
 mod pa24_document_anomaly;
 mod proptest_sstable_zero_copy_block_decode;
 mod read_path_audit;

@@ -5,19 +5,19 @@
     clippy::unnecessary_cast
 )]
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
-use contextra_vector::DocId as LocalDocId;
+use contextra_vector::ChunkSlot as LocalDocId;
 
 #[test]
 fn test_naive_reference_top_k_with_equality_predicate() {
     let mut index = NaiveReferenceIndex::from_vectors(vec![]);
 
     // Build small dataset of 20 2D points: (0,0), (1,0), (2,0), ... (19,0)
-    for i in 0..20u64 {
-        index.insert(LocalDocId::from(i), vec![i as f32, 0.0]);
+    for i in 0..20u32 {
+        index.insert(LocalDocId(i), vec![i as f32, 0.0]);
     }
 
     let query = [2.1f32, 0.0f32];
-    let target_ids = [2u64, 3u64, 4u64, 10u64].map(LocalDocId::from);
+    let target_ids = [2u32, 3, 4, 10].map(LocalDocId);
 
     // Predicate matching only target_ids
     let predicate = move |id: LocalDocId| target_ids.contains(&id);
@@ -32,16 +32,16 @@ fn test_naive_reference_top_k_with_equality_predicate() {
     assert_eq!(results.len(), 3);
 
     // Closest to 2.1 among {2, 3, 4, 10} are:
-    // 1st: DocId(2) -> dist = |2.1 - 2.0| = 0.1
-    // 2nd: DocId(3) -> dist = |2.1 - 3.0| = 0.9
-    // 3rd: DocId(4) -> dist = |2.1 - 4.0| = 1.9
-    assert_eq!(results[0].0, LocalDocId::from(2_u64));
+    // 1st: ChunkSlot(2) -> dist = |2.1 - 2.0| = 0.1
+    // 2nd: ChunkSlot(3) -> dist = |2.1 - 3.0| = 0.9
+    // 3rd: ChunkSlot(4) -> dist = |2.1 - 4.0| = 1.9
+    assert_eq!(results[0].0, LocalDocId(2));
     assert!((results[0].1 - 0.1).abs() < 1e-5);
 
-    assert_eq!(results[1].0, LocalDocId::from(3_u64));
+    assert_eq!(results[1].0, LocalDocId(3));
     assert!((results[1].1 - 0.9).abs() < 1e-5);
 
-    assert_eq!(results[2].0, LocalDocId::from(4_u64));
+    assert_eq!(results[2].0, LocalDocId(4));
     assert!((results[2].1 - 1.9).abs() < 1e-5);
 }
 

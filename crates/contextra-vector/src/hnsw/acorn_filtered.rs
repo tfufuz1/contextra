@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::atomic::Ordering;
 
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 
 use super::core_search::SearchQuery;
 use super::types::{Candidate, HnswIndex};
@@ -15,7 +15,7 @@ use crate::acorn::{AcornError, FilteredIndex};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct CandidateWithDoc {
-    doc_id: DocId,
+    doc_id: ChunkSlot,
     distance: f32,
 }
 
@@ -36,7 +36,7 @@ impl Ord for CandidateWithDoc {
 }
 
 impl FilteredIndex for HnswIndex {
-    type Predicate = dyn Fn(DocId) -> bool;
+    type Predicate = dyn Fn(ChunkSlot) -> bool;
 
     fn search_knn_acorn(
         &self,
@@ -44,7 +44,7 @@ impl FilteredIndex for HnswIndex {
         k: usize,
         predicate: &Self::Predicate,
         gamma: u32,
-    ) -> Result<Vec<(DocId, f32)>, AcornError> {
+    ) -> Result<Vec<(ChunkSlot, f32)>, AcornError> {
         if k == 0 {
             return Err(AcornError::InvalidK { k });
         }
@@ -259,7 +259,7 @@ impl FilteredIndex for HnswIndex {
         for item in sorted_valid {
             if !results
                 .iter()
-                .any(|(id, _): &(DocId, f32)| *id == item.doc_id)
+                .any(|(id, _): &(ChunkSlot, f32)| *id == item.doc_id)
             {
                 results.push((item.doc_id, item.distance));
                 if results.len() >= k {

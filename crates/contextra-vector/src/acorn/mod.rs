@@ -8,7 +8,7 @@ pub mod naive_reference;
 pub use gamma_augmentation::compute_gamma_edge_budget;
 pub use naive_reference::NaiveReferenceIndex;
 
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 
 /// Prädikatsagnostischer Suchpfad (ACORN-Muster, Patel et al. 2024).
 /// Im Gegensatz zu Post-Filtering wird das Prädikat WÄHREND der Graph-Traversal ausgewertet,
@@ -22,7 +22,7 @@ pub trait FilteredIndex {
         k: usize,
         predicate: &Self::Predicate,
         gamma: u32,
-    ) -> Result<Vec<(DocId, f32)>, AcornError>;
+    ) -> Result<Vec<(ChunkSlot, f32)>, AcornError>;
 }
 
 /// Errors occurring during ACORN search or graph traversal operations.

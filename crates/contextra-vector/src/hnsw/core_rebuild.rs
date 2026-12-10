@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use crate::error::Result;
 use crate::error::VectorError;
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 
 use super::arena::HnswArena;
 use super::batch::{PreparedInsert, SearchContext};
@@ -207,7 +207,7 @@ impl HnswIndexCore {
         Ok(f32::MAX)
     }
 
-    pub(super) fn resolve_doc_id(&self, idx: usize, ctx: &SearchContext) -> Result<DocId> {
+    pub(super) fn resolve_doc_id(&self, idx: usize, ctx: &SearchContext) -> Result<ChunkSlot> {
         let base_batch_idx = ctx.mmap_node_count + ctx.nodes.len();
         if idx >= base_batch_idx {
             let prepared_offset = idx - base_batch_idx;
@@ -218,7 +218,12 @@ impl HnswIndexCore {
         if let Some(mmap) = ctx.mmap {
             if idx < ctx.mmap_node_count {
                 let record = mmap.get_node_record(idx)?;
-                return Ok(DocId::new(record.doc_id));
+                return crate::types::slot_from_raw(record.doc_id).ok_or_else(|| {
+                    VectorError::Io(format!(
+                        "doc_id {} außerhalb des ChunkSlot-Raums",
+                        record.doc_id
+                    ))
+                });
             }
         }
         let ram_idx = idx.saturating_sub(ctx.mmap_node_count);
@@ -421,8 +426,8 @@ impl HnswIndexCore {
             .collect()
     }
 
-    pub(super) fn do_delete(&self, id: DocId) -> Result<()> {
-        let node_idx = self.hot.doc_to_node.write().remove(&id.inner());
+    pub(super) fn do_delete(&self, id: ChunkSlot) -> Result<()> {
+        let node_idx = self.hot.doc_to_node.write().remove(&u64::from(id.as_u32()));
         if let Some(idx) = node_idx {
             self.cold.deleted_nodes.write().insert(idx as u64);
             self.hot.deleted_count.fetch_add(1, Ordering::SeqCst);
@@ -1254,7 +1259,7 @@ impl HnswIndexCore {
                 if ts_usize >= mmap_count {
                     let ram_idx = ts_usize - mmap_count;
                     if let Some(node) = nodes.get(ram_idx) {
-                        doc_map.remove(&node.doc_id.inner());
+                        doc_map.remove(&u64::from(node.doc_id.as_u32()));
                     }
                 }
                 deleted_nodes.insert(ts_id);
@@ -1393,7 +1398,7 @@ impl HnswIndexCore {
     fn rebuild_phase2_merge_and_swap(&self, new_index: HnswIndex, snapshot_tx: u64) -> Result<()> {
         let _write_lock = self.hot.write_mutex.lock();
 
-        let delta_inserts: Vec<(DocId, VectorData, u64)> = {
+        let delta_inserts: Vec<(ChunkSlot, VectorData, u64)> = {
             let nodes = self.hot.nodes.read();
             let deleted_nodes = self.cold.deleted_nodes.read();
             let mmap_count = self
@@ -1646,13 +1651,13 @@ mod tests {
             let index = HnswIndex::try_new_with_rng(config, rng)?;
 
             for i in 1..=20 {
-                let doc_id = DocId::from(i as u64);
+                let doc_id = ChunkSlot(i as u32);
                 let vec = vec![i as f32, (i * 2) as f32, (i * 3) as f32, (i * 4) as f32];
                 index.inner.do_insert(doc_id, &vec, i as u64)?;
             }
 
             for i in 1..=5 {
-                index.inner.do_delete(DocId::from(i as u64))?;
+                index.inner.do_delete(ChunkSlot(i as u32))?;
             }
 
             clock.advance_nanos(10_000_000_000);

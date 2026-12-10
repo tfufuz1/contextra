@@ -75,33 +75,6 @@ fn compute_node_out_weight_sum(
         }
     }
 
-    if let Some(&u_eid) = inner.reverse_map.get(i) {
-        if let Some(hedge_ids) = inner.hyperedge_index.get(&u_eid) {
-            for hid in hedge_ids {
-                if let Some(hedge) = inner.hyperedges.get(hid) {
-                    if hedge.tx_valid_to.is_none() && hedge.participants.len() >= 2 {
-                        let w_star =
-                            crate::hyperedge::star_weight(hedge.weight, hedge.participants.len());
-                        if w_star > 0.0 {
-                            for p in hedge.participants.iter() {
-                                if p.entity != u_eid {
-                                    if let Some(&target_idx) = inner.id_map.get(&p.entity) {
-                                        if target_idx < n
-                                            && !deleted_nodes.contains(target_idx)
-                                            && inner.entity_at(target_idx).is_some()
-                                        {
-                                            sum += w_star;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     sum
 }
 
@@ -114,7 +87,7 @@ pub(crate) fn compute_out_weight_sums(
     if ctx.out_weight_sums.len() < n {
         ctx.out_weight_sums.resize(n, 0.0);
     }
-    if deleted_nodes.is_empty() && inner.hyperedges.is_empty() && inner.out_weight_sums.len() >= n {
+    if deleted_nodes.is_empty() && inner.out_weight_sums.len() >= n {
         for (dst, &src) in ctx
             .out_weight_sums
             .iter_mut()
@@ -200,39 +173,6 @@ pub(crate) fn distribute_dense_ranks(
                     {
                         if let Some(slot) = ctx.next_ranks.get_mut(target) {
                             *slot += share * edge.weight;
-                        }
-                    }
-                }
-            }
-
-            if let Some(&u_eid) = inner.reverse_map.get(i) {
-                if let Some(hedge_ids) = inner.hyperedge_index.get(&u_eid) {
-                    for hid in hedge_ids {
-                        if let Some(hedge) = inner.hyperedges.get(hid) {
-                            if hedge.tx_valid_to.is_none() && hedge.participants.len() >= 2 {
-                                let w_star = crate::hyperedge::star_weight(
-                                    hedge.weight,
-                                    hedge.participants.len(),
-                                );
-                                if w_star > 0.0 {
-                                    for p in hedge.participants.iter() {
-                                        if p.entity != u_eid {
-                                            if let Some(&target_idx) = inner.id_map.get(&p.entity) {
-                                                if target_idx < n
-                                                    && !deleted_nodes.contains(target_idx)
-                                                    && inner.entity_at(target_idx).is_some()
-                                                {
-                                                    if let Some(slot) =
-                                                        ctx.next_ranks.get_mut(target_idx)
-                                                    {
-                                                        *slot += share * w_star;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }

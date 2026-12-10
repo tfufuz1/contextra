@@ -56,34 +56,6 @@ pub(crate) fn push_mass_to_neighbors(
             }
         }
     }
-
-    if let Some(&u_eid) = inner.reverse_map.get(u) {
-        if let Some(hedge_ids) = inner.hyperedge_index.get(&u_eid) {
-            for hid in hedge_ids {
-                if let Some(hedge) = inner.hyperedges.get(hid) {
-                    if hedge.tx_valid_to.is_none() && hedge.participants.len() >= 2 {
-                        let w_star =
-                            crate::hyperedge::star_weight(hedge.weight, hedge.participants.len());
-                        if w_star > 0.0 {
-                            for p in hedge.participants.iter() {
-                                if p.entity != u_eid {
-                                    if let Some(&target_idx) = inner.id_map.get(&p.entity) {
-                                        if target_idx < n
-                                            && !deleted_nodes.contains(target_idx)
-                                            && inner.entity_at(target_idx).is_some()
-                                        {
-                                            let share = push_mass * (w_star / w_u);
-                                            *r.entry(target_idx).or_insert(0.0) += share;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 fn select_best_push_candidate(

@@ -33,42 +33,19 @@
 )]
 
 pub mod arc_slice;
-pub mod cascade;
-pub mod community;
 pub mod csr;
 pub mod erasure;
 pub mod error;
-pub mod hyperedge;
-pub mod path_rag;
-#[cfg(feature = "graph-connectivity-health")]
-pub mod percolation;
 pub mod ppr;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod test_doubles;
 
 pub use arc_slice::ArcSlice;
-pub use cascade::{
-    cascade_invalidate_edges_for_superseded_doc, cascade_invalidate_hyperedges_for_superseded_doc,
-    CascadeInvalidationReport, HyperedgeCascadeReport, MAX_HYPEREDGE_CASCADE_FANOUT,
-};
-pub use community::{
-    detect_communities, CommunityAssignment, CommunityDetectionConfig, StarExpansionIterator,
-    VirtualHyperedgeNode,
-};
+pub use contextra_types::EntityId;
 pub use csr::CsrGraph;
 pub use erasure::{GraphErasure, GraphScanner};
 pub use error::GraphError as Error;
 pub use error::{GraphError, GraphMutationError, Result};
-pub use hyperedge::{
-    sort_dedup_entities, star_weight, ConsolidationNodesGuard, HyperEdge, HyperEdgeId,
-    HyperEdgeView, RoleBinding, RoleId, HYPEREDGE_BY_ENTITY_PREFIX, HYPEREDGE_PREFIX,
-};
-pub use path_rag::{EntityId, GraphPath, PathGraph, PathRAGConfig, PathRAGEngine};
-#[cfg(feature = "graph-connectivity-health")]
-pub use percolation::{
-    compute_percolation_health, find_rebonding_candidates, should_trigger_rebonding,
-    PercolationConfig,
-};
 pub use ppr::{DeletedView, PprContext};
 
 /// Kompiliert und führt das README-Beispiel als Doctest aus.

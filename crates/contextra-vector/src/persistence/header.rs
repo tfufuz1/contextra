@@ -40,10 +40,10 @@ pub struct HnswHeader {
     quant_calibration_len: u32,    // Added in v2 for per-dimension calibration
     sq8_bias_mean: f32,            // SQ8 quantization bias mean
     sq8_bias_variance: f32,        // SQ8 quantization bias variance
-    doc_id_width: u8,              // Added in v4: DocId byte width (8 or 16)
+    doc_id_width: u8,              // Added in v4: ChunkSlot byte width (8 or 16)
 }
 
-/// Inhaltsfelder eines [`HnswHeader`] ohne Magic, Version und DocId-Breite.
+/// Inhaltsfelder eines [`HnswHeader`] ohne Magic, Version und ChunkSlot-Breite.
 ///
 /// Ersetzt die früheren Positions-Konstruktoren mit bis zu 15 Parametern (VEC-WP-01).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -68,7 +68,7 @@ pub struct HnswHeaderFields {
 impl HnswHeader {
     pub const SIZE: usize = 85;
 
-    /// Returns the compiled DocId width in bytes (8 for 64-bit).
+    /// Returns the compiled ChunkSlot width in bytes (8 for 64-bit).
     pub const fn compiled_doc_id_width() -> u8 {
         8
     }

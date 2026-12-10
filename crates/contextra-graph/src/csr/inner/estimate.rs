@@ -145,7 +145,7 @@ impl GraphInner {
         p
     }
 
-    fn estimate_pending_and_hyperedge_memory(&self, presized: bool) -> usize {
+    fn estimate_pending_memory(&self, presized: bool) -> usize {
         let mut p = 0usize;
 
         let cap = if presized {
@@ -172,61 +172,15 @@ impl GraphInner {
             });
         }
 
-        let cap = if presized {
-            self.hyperedges.len()
-        } else {
-            self.hyperedges.capacity()
-        };
-        p += table_bytes::<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>(cap);
-
-        let cap = if presized {
-            self.doc_to_hyperedges.len()
-        } else {
-            self.doc_to_hyperedges.capacity()
-        };
-        p += table_bytes::<DocId, HashSet<crate::hyperedge::HyperEdgeId>>(cap);
-        for set in self.doc_to_hyperedges.values() {
-            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(set.len());
-        }
-
-        let cap = if presized {
-            self.child_to_parents.len()
-        } else {
-            self.child_to_parents.capacity()
-        };
-        p += table_bytes::<crate::hyperedge::HyperEdgeId, HashSet<crate::hyperedge::HyperEdgeId>>(
-            cap,
-        );
-        for set in self.child_to_parents.values() {
-            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(set.len());
-        }
-
-        let cap = if presized {
-            self.hyperedge_index.len()
-        } else {
-            self.hyperedge_index.capacity()
-        };
-        p += table_bytes::<EntityId, HashSet<crate::hyperedge::HyperEdgeId>>(cap);
-        for set in self.hyperedge_index.values() {
-            p += table_bytes::<crate::hyperedge::HyperEdgeId, ()>(set.len());
-        }
-
         p
     }
 
     pub(crate) fn estimate_memory(&self, presized: bool) -> MemoryEstimate {
         let private = self.estimate_primary_tables_memory(presized)
             + self.estimate_csr_vectors_memory(presized)
-            + self.estimate_pending_and_hyperedge_memory(presized);
+            + self.estimate_pending_memory(presized);
 
-        let shared_payload_bytes = self
-            .hyperedges
-            .values()
-            .map(|e| {
-                std::mem::size_of::<crate::hyperedge::HyperEdge>()
-                    + (e.participants.len() * std::mem::size_of::<crate::hyperedge::RoleBinding>())
-            })
-            .sum::<usize>();
+        let shared_payload_bytes = 0;
 
         MemoryEstimate {
             shared_payload_bytes,

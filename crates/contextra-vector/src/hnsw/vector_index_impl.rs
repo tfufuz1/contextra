@@ -2,8 +2,8 @@ use std::sync::atomic::Ordering;
 
 use crate::error::Result;
 use crate::error::VectorError;
+use crate::types::ChunkSlot;
 use crate::types::DistanceMetric;
-use crate::types::DocId;
 use crate::types::ScoredDocument;
 use crate::types::TxId;
 
@@ -14,7 +14,12 @@ use super::sq8_bias::Sq8Bias;
 use super::types::{HnswIndex, VectorData};
 
 impl HnswIndex {
-    pub(crate) async fn insert_core(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
+    pub(crate) async fn insert_core(
+        &self,
+        tx: TxId,
+        id: ChunkSlot,
+        embedding: &[f32],
+    ) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
             return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
@@ -190,7 +195,7 @@ impl HnswIndex {
         Ok(results)
     }
 
-    pub(crate) async fn delete_core(&self, tx: TxId, id: DocId) -> Result<()> {
+    pub(crate) async fn delete_core(&self, tx: TxId, id: ChunkSlot) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
             return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",

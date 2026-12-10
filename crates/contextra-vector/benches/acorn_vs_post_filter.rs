@@ -9,7 +9,7 @@
 )]
 
 use contextra_vector::acorn::{compute_gamma_edge_budget, FilteredIndex, NaiveReferenceIndex};
-use contextra_vector::DocId;
+use contextra_vector::ChunkSlot;
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 
 fn bench_acorn_vs_post_filter(c: &mut Criterion) {
@@ -20,27 +20,27 @@ fn bench_acorn_vs_post_filter(c: &mut Criterion) {
     let mut vectors = Vec::with_capacity(n);
     for i in 0..n {
         let v: Vec<f32> = (0..dim).map(|j| ((i + j) as f32 * 0.1).sin()).collect();
-        vectors.push((DocId::from(i as u64 + 1), v));
+        vectors.push((ChunkSlot(i as u32 + 1), v));
     }
 
     let index = NaiveReferenceIndex::from_vectors(vectors);
     let query: Vec<f32> = (0..dim).map(|j| (j as f32 * 0.15).cos()).collect();
 
-    let selectivities: [(&str, f32, Box<dyn Fn(DocId) -> bool>); 3] = [
+    let selectivities: [(&str, f32, Box<dyn Fn(ChunkSlot) -> bool>); 3] = [
         (
             "selectivity_50_percent",
             0.50,
-            Box::new(|id: DocId| id.inner() % 2 == 0),
+            Box::new(|id: ChunkSlot| id.as_u32() % 2 == 0),
         ),
         (
             "selectivity_10_percent",
             0.10,
-            Box::new(|id: DocId| id.inner() % 10 == 0),
+            Box::new(|id: ChunkSlot| id.as_u32() % 10 == 0),
         ),
         (
             "selectivity_01_percent",
             0.01,
-            Box::new(|id: DocId| id.inner() % 100 == 0),
+            Box::new(|id: ChunkSlot| id.as_u32() % 100 == 0),
         ),
     ];
 

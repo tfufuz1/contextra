@@ -5,7 +5,7 @@
 
 use crate::error::Result;
 use crate::error::VectorError;
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 
 /// Configuration policy for adaptive ef_search (Ada-ef).
 #[derive(Debug, Clone, PartialEq)]
@@ -126,7 +126,7 @@ pub struct AdaptiveEfStateMachine {
     policy: AdaptiveEfPolicy,
     k: usize,
     current_ef: usize,
-    previous_top_k: Vec<DocId>,
+    previous_top_k: Vec<ChunkSlot>,
     stable_rounds: usize,
     round_count: usize,
     is_terminated: bool,
@@ -177,7 +177,7 @@ impl AdaptiveEfStateMachine {
     ///
     /// Returns `true` if search should terminate (due to stability convergence or reaching `max_ef`),
     /// or `false` if another expansion round should be executed.
-    pub fn step(&mut self, current_top_k: &[DocId]) -> bool {
+    pub fn step(&mut self, current_top_k: &[ChunkSlot]) -> bool {
         if self.is_terminated {
             return true;
         }

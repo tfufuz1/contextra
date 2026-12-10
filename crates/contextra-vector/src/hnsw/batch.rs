@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 
 use super::arena::{BacklinkTable, HnswArena};
 use super::types::{HnswIndexCore, HnswNode, VectorData};
 
 pub struct PreparedInsert {
-    pub doc_id: DocId,
+    pub doc_id: ChunkSlot,
     pub vector_data: VectorData,
     pub new_layer: usize,
     pub new_idx: usize,

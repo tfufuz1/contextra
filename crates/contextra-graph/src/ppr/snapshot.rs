@@ -65,27 +65,6 @@ fn filter_node_visible_edges(inner: &GraphInner, i: usize, as_of_tx: TxId) -> Ve
     visible_edges
 }
 
-fn populate_snapshot_hyperedges(inner: &GraphInner, snapshot: &mut GraphInner, as_of_tx: TxId) {
-    for (&hedge_id, hedge) in inner.hyperedges.iter() {
-        if is_edge_visible_bitemporal(
-            hedge.tx_valid_from,
-            hedge.tx_valid_to,
-            as_of_tx,
-            hedge.business_valid_from,
-            hedge.business_valid_to,
-            None,
-        ) {
-            snapshot.hyperedges.insert(hedge_id, hedge.clone());
-            for p in hedge.participants.iter() {
-                snapshot.hyperedge_index.insert_member(p.entity, hedge_id);
-            }
-            for &child_id in hedge.child_edge_ids.iter() {
-                snapshot.child_to_parents.insert_member(child_id, hedge_id);
-            }
-        }
-    }
-}
-
 pub(crate) fn compute_ppr_at(
     inner: &GraphInner,
     seed_nodes: &[EntityId],
@@ -119,7 +98,6 @@ pub(crate) fn compute_ppr_at(
 
     snapshot.pending_edge_count = pending_count;
 
-    populate_snapshot_hyperedges(inner, &mut snapshot, as_of_tx);
     snapshot.compact();
 
     let mut ctx = PprContext::new();

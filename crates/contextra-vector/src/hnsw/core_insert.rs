@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 
 use crate::error::Result;
 use crate::error::VectorError;
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 
 use super::batch::{
     get_neighbor_conns_in_batch, BatchContext, NeighborBacklink, PreparedInsert, SearchContext,
@@ -59,14 +59,14 @@ impl HnswIndexCore {
         Ok(Cow::Owned(conns))
     }
 
-    pub fn compute_insert(&self, id: DocId, vector: &[f32]) -> Result<PreparedInsert> {
+    pub fn compute_insert(&self, id: ChunkSlot, vector: &[f32]) -> Result<PreparedInsert> {
         let mut batch_ctx = BatchContext::new(self);
         self.compute_insert_with_context(id, vector, 0, &mut [], &mut batch_ctx)
     }
 
     pub fn compute_insert_with_context(
         &self,
-        id: DocId,
+        id: ChunkSlot,
         vector: &[f32],
         offset: usize,
         prior_prepared: &mut [PreparedInsert],
@@ -433,7 +433,7 @@ impl HnswIndexCore {
         self.hot
             .doc_to_node
             .write()
-            .insert(prepared.doc_id.inner(), prepared.new_idx);
+            .insert(u64::from(prepared.doc_id.as_u32()), prepared.new_idx);
 
         let current_ep = self.hot.get_entry_point();
         if prepared.should_update_entry_point || current_ep.is_none() {
@@ -453,7 +453,7 @@ impl HnswIndexCore {
         Ok(())
     }
 
-    pub(super) fn do_insert(&self, id: DocId, vector: &[f32], tx_id: u64) -> Result<()> {
+    pub(super) fn do_insert(&self, id: ChunkSlot, vector: &[f32], tx_id: u64) -> Result<()> {
         let prepared = self.compute_insert(id, vector)?;
         self.apply_insert(prepared, tx_id)
     }
