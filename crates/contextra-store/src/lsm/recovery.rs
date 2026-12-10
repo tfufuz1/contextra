@@ -9,7 +9,7 @@ use super::actor::{apply_batch_to_memtable, ActorInit, Mfw5PipelineHandle};
 use super::*;
 use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
-use crate::manifest::{Manifest, ManifestEntry, StoreOpenKind, STORE_FORMAT};
+use crate::manifest::{Manifest, ManifestEntry, StoreOpenKind};
 use crate::memtable::MemTable;
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
 use crate::time_index::TimeIndex;

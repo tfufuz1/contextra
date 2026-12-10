@@ -17,7 +17,7 @@ mod state;
 mod tests;
 
 pub use core::Manifest;
-pub(crate) use core::{StoreOpenKind, STORE_FORMAT};
+pub(crate) use core::StoreOpenKind;
 pub use entry::{FusedFlushArtifacts, ManifestEntry, SegmentRef};
 pub(crate) use state::wire_seq_to_commit;
 
