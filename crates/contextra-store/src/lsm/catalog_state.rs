@@ -165,6 +165,15 @@ impl CatalogState {
             .unwrap_or_default()
     }
 
+    /// Vorhandene Dokumente einer Collection mit ihrer Version (Phase A von `compact`, WPS-10).
+    pub(crate) fn present_docs(&self, tenant: TenantId, col: CatalogColId) -> Vec<(DocKey, u64)> {
+        self.docs
+            .iter()
+            .filter(|((t, c, _), st)| *t == tenant && *c == col && st.present)
+            .map(|((_, _, dk), st)| (dk.clone(), st.version))
+            .collect()
+    }
+
     /// Nächste freie `CatalogColId` des Mandanten.
     pub(crate) fn next_col_id(&self, tenant: TenantId) -> Result<CatalogColId> {
         let id = self.next_col_ids.get(&tenant).copied().unwrap_or(1);

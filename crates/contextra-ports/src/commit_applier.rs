@@ -178,6 +178,9 @@ pub enum CommitRequest {
         new_next_slot: u32,
         /// Umgeschlüsselte lebende Dokument-Manifeste `(doc_key, expected_version, manifest_bytes)`.
         rewritten_manifests: Vec<(DocKey, Option<u64>, Bytes)>,
+        /// Letzte Mutation der Collection, auf der Phase A aufbaut (WPS-10). Hat sich die
+        /// Collection seitdem geändert, weist der Aktor den Cutover ab.
+        expected_mutation: CommitSeq,
     },
 }
 

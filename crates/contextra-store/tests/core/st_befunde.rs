@@ -117,6 +117,7 @@ use contextra_ports::{
     ApplyInvariantViolation, CommitApplier, CommitOutcome, CommitRequest, DurableBatch,
     FrozenViews, StagedOp, WalOp,
 };
+use contextra_store::record::{ChunkSlotRef, ManifestSource, StagedDocumentManifest};
 use contextra_types::{
     CatalogColId, ChunkSlot, CollectionName, CommitSeq, DocKey, GenerationId, TenantId,
 };
@@ -158,6 +159,30 @@ fn chunk(col: CatalogColId, vector: Option<(u32, Vec<f32>)>) -> StagedOp {
         col,
         record_bytes: Bytes::from_static(b"rec"),
         vector,
+    }
+}
+
+/// Manifest vor der Slot-Vergabe; der Aktor löst `ChunkSlotRef` auf.
+fn staged_manifest(col: CatalogColId, key: &str, chunk_slots: Vec<ChunkSlotRef>) -> StagedOp {
+    let manifest = StagedDocumentManifest {
+        content_hash: [7; 32],
+        chunk_slots,
+        source: ManifestSource {
+            uri: format!("file:///{key}"),
+            mime: "text/plain".to_owned(),
+            pages: 1,
+        },
+        acl_labels: Default::default(),
+        embedding_fingerprint: Vec::new(),
+        ingested_at_ms: 0,
+        version: 1,
+    };
+    StagedOp::PutManifest {
+        tenant: tenant(),
+        col,
+        expected_version: None,
+        doc_key: doc(key),
+        manifest_bytes: Bytes::from(manifest.encode().unwrap()),
     }
 }
 
@@ -297,18 +322,17 @@ async fn st09_cutover_next_slot_survives_reopen() {
     {
         let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
         let col = create_docs(&s).await;
-        let o = submit(
-            &s,
-            CommitRequest::CompactCutover {
-                tenant: tenant(),
-                col,
-                new_gen: GenerationId(1),
-                new_next_slot: 7,
-                rewritten_manifests: Vec::new(),
-            },
-        )
-        .await;
+        // Acht Chunks, das Manifest referenziert sieben: Der Cutover vergibt Slots 0..7.
+        let mut ops: Vec<StagedOp> = (0..8).map(|_| chunk(col, None)).collect();
+        ops.push(staged_manifest(
+            col,
+            "d",
+            (0..7).map(ChunkSlotRef::New).collect(),
+        ));
+        let o = batch(&s, ops).await;
         assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+        let report = s.compact_collection(tenant(), col).await.unwrap();
+        assert_eq!((report.new_gen, report.records), (GenerationId(1), 7));
         drop(s);
     }
     let rec = Arc::new(SlotRecorder::default());
@@ -336,18 +360,9 @@ async fn st10_record_key_separates_generations() {
     };
     let o = batch(&s, vec![put(b"alt")]).await;
     assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
-    let o = submit(
-        &s,
-        CommitRequest::CompactCutover {
-            tenant: tenant(),
-            col,
-            new_gen: GenerationId(1),
-            new_next_slot: 0,
-            rewritten_manifests: Vec::new(),
-        },
-    )
-    .await;
-    assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+    // Ohne Manifest wandert kein Datensatz; die neue Generation beginnt bei Slot 0.
+    let report = s.compact_collection(tenant(), col).await.unwrap();
+    assert_eq!((report.new_gen, report.records), (GenerationId(1), 0));
     let o = batch(&s, vec![put(b"neu")]).await;
     assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
 
@@ -654,7 +669,8 @@ enum Act {
     Retire(u32, u32),
     PutMan(u32, u8, Option<u64>),
     DelMan(u32, u8, u64),
-    Cutover(u32, u64, u32),
+    /// Generationswechsel über den Treiber (WPS-10); `expected_mutation` kennt nur der Aktor.
+    Cutover(u32),
     Flush,
     Reopen,
 }
@@ -669,7 +685,7 @@ fn act() -> impl Strategy<Value = Act> {
         2 => (col.clone(), 0u8..3, proptest::option::of(1u64..4))
             .prop_map(|(c, d, v)| Act::PutMan(c, d, v)),
         1 => (col.clone(), 0u8..3, 1u64..4).prop_map(|(c, d, v)| Act::DelMan(c, d, v)),
-        1 => (col, 1u64..3, 0u32..10).prop_map(|(c, g, n)| Act::Cutover(c, g, n)),
+        1 => col.prop_map(Act::Cutover),
         1 => Just(Act::Flush),
         1 => Just(Act::Reopen),
     ]
@@ -715,14 +731,7 @@ fn request(a: &Act) -> Option<CommitRequest> {
                 doc_key: doc(&format!("d{d}")),
             }],
         },
-        Act::Cutover(c, g, n) => CommitRequest::CompactCutover {
-            tenant: t,
-            col: CatalogColId(*c),
-            new_gen: GenerationId(*g),
-            new_next_slot: *n,
-            rewritten_manifests: Vec::new(),
-        },
-        Act::Flush | Act::Reopen => return None,
+        Act::Cutover(_) | Act::Flush | Act::Reopen => return None,
     })
 }
 
@@ -764,6 +773,15 @@ async fn run_acts(acts: &[Act], restarts: bool) -> (Vec<String>, Arc<OpsRecorder
     let mut s = open().await.unwrap();
     let mut outcomes = Vec::new();
     for a in acts {
+        if let Act::Cutover(c) = a {
+            // Ohne `cutover_seq`: Der Bericht soll nur Zulassung und Inhalt vergleichen.
+            let r = s.compact_collection(tenant(), CatalogColId(*c)).await;
+            outcomes.push(format!(
+                "{:?}",
+                r.map(|r| (r.new_gen, r.records, r.manifests))
+            ));
+            continue;
+        }
         match (request(a), restarts) {
             (Some(req), _) => outcomes.push(format!("{:?}", s.submit_commit(req).await)),
             (None, false) => {}

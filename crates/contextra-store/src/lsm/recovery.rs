@@ -345,6 +345,7 @@ impl LsmStorage {
                         .as_ref()
                         .is_some_and(|dead_set| dead_set.contains(path_key))
                         || file_name.contains(".erase.")
+                        || file_name.contains(".stage.")
                     {
                         #[expect(
                             clippy::let_underscore_must_use,
@@ -760,6 +761,32 @@ impl LsmStorage {
         sstables_vec.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
         open_report.visible_seq = highest_seq;
 
+        // WPS-10: Stage-SSTs ohne dauerhaften `CompactCutover` austragen. Erst das Manifest,
+        // dann die Datei; bleibt sie liegen, löscht das nächste Öffnen sie als tot.
+        let (orphan_stages, live): (Vec<_>, Vec<_>) = sstables_vec
+            .into_iter()
+            .partition(|sst| super::ops::cutover::is_orphan_stage(sst, &initial_state));
+        sstables_vec = live;
+        if !orphan_stages.is_empty() {
+            let removals: Vec<ManifestEntry> = orphan_stages
+                .iter()
+                .map(|sst| ManifestEntry::Remove {
+                    path: sst.file_path().to_path_buf(),
+                })
+                .collect();
+            manifest.append_batch(&removals).await?;
+            for sst in orphan_stages {
+                let path = sst.file_path().to_path_buf();
+                block_cache.evict_file(sst.file_id());
+                drop(sst);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "D-93/none-is-meaning: im Manifest bereits entfernt; bleibt die Datei liegen, löscht das nächste Öffnen sie"
+                )]
+                let _ = store_io.remove_file(&path).await;
+            }
+        }
+
         let remaining_mem_bytes = replay_memtable.size() as u64;
         if remaining_mem_bytes > 0 {
             budget_ledger.add_memtable_bytes(remaining_mem_bytes);
@@ -806,6 +833,7 @@ impl LsmStorage {
                 .await;
         });
 
+        let staged_ssts = Arc::new(crate::lsm::ops::cutover::StagedSsts::default());
         let catalog_mutex = Arc::new(crate::lsm::lock_order::OrderedMutex::new(
             crate::lsm::lock_order::RANK_CATALOG_MUTEX,
             (),
@@ -827,7 +855,8 @@ impl LsmStorage {
             Arc::clone(erasure.gate_ref()),
             erasure.global_collapse_handle(),
         )
-        .with_pending_delete(Arc::clone(erasure.pending_ref()));
+        .with_pending_delete(Arc::clone(erasure.pending_ref()))
+        .with_staged_ssts(Arc::clone(&staged_ssts));
 
         if let Some(mo) = merge_operator {
             compaction_engine_builder = compaction_engine_builder.with_merge_operator(mo);
@@ -939,6 +968,7 @@ impl LsmStorage {
             wal_anchor: Arc::clone(&wal_anchor),
             segment_counter: Arc::clone(&segment_counter),
             quarantine_retention: config.quarantine_retention,
+            staged_ssts,
             spawner: lifetime.spawner(),
         };
         erasure.attach_deps(store_deps.clone());

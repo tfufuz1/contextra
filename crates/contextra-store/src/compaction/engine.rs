@@ -199,6 +199,8 @@ pub struct CompactionEngine {
     pub(crate) vfs: Arc<dyn Vfs>,
     erase_filter: Option<EraseFilter>,
     pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
+    /// Gestagete SSTs eines laufenden Generationswechsels (WPS-10); nie Compaction-Eingabe.
+    staged_ssts: Option<Arc<crate::lsm::ops::cutover::StagedSsts>>,
     catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     /// Gesetzt für die Engine eines Stores: trägt den Commit-Abschnitt (WP-T2).
     spawner: Option<crate::lsm::lifetime::StoreSpawner>,
@@ -242,6 +244,7 @@ impl CompactionEngine {
             vfs: Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
             erase_filter: None,
             pending_delete: None,
+            staged_ssts: None,
             catalog_mutex: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
                 crate::lsm::lock_order::RANK_CATALOG_MUTEX,
                 (),
@@ -287,6 +290,15 @@ impl CompactionEngine {
         pending: Arc<crate::erasure::pending::PendingDelete>,
     ) -> Self {
         self.pending_delete = Some(pending);
+        self
+    }
+
+    /// Gestagete SSTs eines Generationswechsels von der Compaction ausnehmen (WPS-10).
+    pub(crate) fn with_staged_ssts(
+        mut self,
+        staged: Arc<crate::lsm::ops::cutover::StagedSsts>,
+    ) -> Self {
+        self.staged_ssts = Some(staged);
         self
     }
 
@@ -491,6 +503,14 @@ impl CompactionEngine {
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<bool> {
         crate::lsm::lock_order::operation(async move {
+        // WPS-10: Eine gestagete SST bleibt bis zur Entscheidung über den Cutover eigenständig,
+        // damit eine Abweisung sie als Ganzes austragen kann. Die Runde fällt dann aus.
+        if let Some(staged) = &self.staged_ssts {
+            let staged = staged.lock();
+            if input_ssts.iter().any(|sst| staged.contains(sst.file_path())) {
+                return Ok(false);
+            }
+        }
         // Peak Memory Estimation Check
         if let Some(limit_bytes) = self.config.max_peak_memory_bytes {
             let estimated_peak = self.estimate_compaction_peak_bytes(&input_ssts);
