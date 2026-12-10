@@ -11,6 +11,22 @@ const VTAB_MAGIC: &[u8; 4] = b"CVTB";
 /// Kodierung von „nie zurückgezogen“.
 const NEVER_WIRE: u64 = u64::MAX;
 
+/// Plattenkodierung eines `ret_seq` (`None` = nie zurückgezogen). Einzige Stelle für
+/// `NEVER_WIRE`; auch der Segmentcontainer `CSG2` (Art `vis`) nutzt sie (`D-94`).
+pub(crate) fn ret_to_wire(ret: Option<CommitSeq>) -> u64 {
+    ret.map_or(NEVER_WIRE, CommitSeq::as_u64)
+}
+
+/// Dekodiert ein `ins_seq` von der Platte (`D-94`: `from_wire` nur in Wire-Dekodern).
+pub(crate) fn ins_from_wire(raw: u64) -> CommitSeq {
+    CommitSeq::from_wire(raw)
+}
+
+/// Dekodiert ein `ret_seq` von der Platte; `NEVER_WIRE` ergibt `None`.
+pub(crate) fn ret_from_wire(raw: u64) -> Option<CommitSeq> {
+    (raw != NEVER_WIRE).then_some(CommitSeq::from_wire(raw))
+}
+
 /// Dekodierter `VisTable`-Snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecodedVisCollection {
@@ -36,7 +52,7 @@ pub fn encode_vis_table_snapshot(collections: &[FrozenCollectionView]) -> Result
         for &(slot, ins_seq, ret_seq) in &col.vis_entries {
             body.extend_from_slice(&slot.as_u32().to_le_bytes());
             body.extend_from_slice(&ins_seq.as_u64().to_le_bytes());
-            body.extend_from_slice(&ret_seq.map_or(NEVER_WIRE, |s| s.as_u64()).to_le_bytes());
+            body.extend_from_slice(&ret_to_wire(ret_seq).to_le_bytes());
         }
     }
     Ok(finish_segment_frame(VTAB_MAGIC, &body))
@@ -81,13 +97,8 @@ pub fn decode_vis_table_snapshot(data: &[u8]) -> Result<Vec<DecodedVisCollection
         let mut entries = Vec::with_capacity(ecount);
         for _ in 0..ecount {
             let slot = ChunkSlot(take_u32(&mut pos)?);
-            let ins = CommitSeq::from_wire(take_u64(&mut pos)?);
-            let raw_ret = take_u64(&mut pos)?;
-            let ret = if raw_ret == NEVER_WIRE {
-                None
-            } else {
-                Some(CommitSeq::from_wire(raw_ret))
-            };
+            let ins = ins_from_wire(take_u64(&mut pos)?);
+            let ret = ret_from_wire(take_u64(&mut pos)?);
             entries.push((slot, ins, ret));
         }
         out.push(DecodedVisCollection {
