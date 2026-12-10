@@ -39,67 +39,37 @@ fn map_fs_class(sys: SysFsClass) -> FsClass {
     }
 }
 
-pub(crate) fn generate_crypto_salt_with_source(
-    key_source: &dyn crate::key_source::KeyMaterialSource,
-) -> Result<[u8; 32]> {
-    let mut buf = [0u8; 32];
-    key_source.fill_key_bytes(&mut buf)?;
-    Ok(buf)
-}
-
-pub(crate) fn generate_crypto_salt() -> Result<[u8; 32]> {
-    let source = crate::key_source::OsKeyMaterialSource;
-    generate_crypto_salt_with_source(&source)
-}
-
-pub(crate) async fn write_salt_atomically_with_io(
-    store_io: &crate::io_seam::StoreIo,
-    salt_path: &std::path::Path,
-    buf: &[u8; 32],
-) -> Result<()> {
-    store_io
-        .write_atomic(salt_path, buf.to_vec())
-        .await
-        .map_err(|e| ContextraError::Storage(format!("Failed to write SALT file: {e}").into()))?;
-    if let Some(parent) = salt_path.parent() {
-        store_io.sync_dir(parent).await?;
-    }
-    Ok(())
-}
-
-/// AU-S01: Liest die Argon2id-Parameter aus `KDF` bzw. legt sie bei frischem `SALT` an.
+/// WPS-09: Öffnet `keys.hdr` bzw. legt es in einem frischen Verzeichnis an.
 ///
-/// Ohne `KDF` neben einem schon vorhandenen `SALT` stammt der Store aus der Zeit vor AU-S01
-/// (HKDF-Schlüssel). Nach `D-92` gibt es keine Migration: klarer Formatfehler statt eines
-/// Schlüssels, der die Daten nicht entschlüsselt.
-async fn load_or_create_kdf_params(
+/// Verschlüsselter Store ohne `keys.hdr` ⇒ `UnsupportedStoreVersion` (`D-92`, keine Migration
+/// aus `SALT`/`KDF`), ohne Schreibzugriff. Neu angelegt wird nur, wenn noch keine Daten liegen;
+/// danach macht `sync_dir` den Eintrag dauerhaft, bevor irgendetwas verschlüsselt geschrieben wird.
+async fn open_or_create_keys(
     store_io: &crate::io_seam::StoreIo,
     dir: &std::path::Path,
-    may_create: bool,
-) -> Result<contextra_crypto::KdfParams> {
-    let kdf_path = dir.join("KDF");
-    match store_io.vfs().read(&kdf_path) {
-        Ok(buf) => contextra_crypto::KdfParams::decode(&buf)
-            .map_err(|e| ContextraError::Storage(format!("KDF-Datei ungültig: {e}").into())),
-        Err(ContextraError::NotFound(_)) if may_create => {
-            let params = contextra_crypto::KdfParams::DEFAULT;
-            store_io
-                .write_atomic(&kdf_path, params.encode().to_vec())
-                .await
-                .map_err(|e| {
-                    ContextraError::Storage(format!("Failed to write KDF file: {e}").into())
-                })?;
-            store_io.sync_dir(dir).await?;
-            Ok(params)
-        }
-        Err(ContextraError::NotFound(_)) => Err(ContextraError::Storage(
-            "KDF-Datei fehlt: verschlüsselter Store vor AU-S01 (HKDF), keine Migration (D-92)"
-                .into(),
-        )),
-        Err(e) => Err(ContextraError::Storage(
-            format!("KDF nicht lesbar: {e}").into(),
-        )),
+    passphrase: &contextra_crypto::SecretString,
+) -> Result<KeyManager> {
+    let path = dir.join(contextra_crypto::keys_file::KEYS_FILE);
+    if store_io.vfs().exists(&path)? {
+        return Ok(KeyManager::unlock(
+            store_io.vfs().as_ref(),
+            dir,
+            passphrase,
+        )?);
     }
+    if !directory_is_pristine(store_io, dir).await? {
+        return Err(ContextraError::UnsupportedStoreVersion {
+            found: "verschlüsselter Store ohne keys.hdr".into(),
+        });
+    }
+    let km = KeyManager::create(
+        store_io.vfs().as_ref(),
+        dir,
+        passphrase,
+        &contextra_crypto::KdfParams::DEFAULT,
+    )?;
+    store_io.sync_dir(dir).await?;
+    Ok(km)
 }
 
 pub(super) async fn directory_is_pristine(
@@ -219,25 +189,23 @@ impl LsmStorage {
         // Schreiben (`SALT`, `MANIFEST`, Lock, Journal) stattfindet!
         let open_kind = Manifest::inspect_store_format(&config.path, &store_io).await?;
 
-        // Prüfpflicht vor jeder Mutation: Falls das Verzeichnis bereits existiert, darf kein
-        // Store ohne `SALT` geöffnet werden (auch rein lesend vor D-92 Format-Check).
-        let salt_path = config.path.join("SALT");
-        match vfs.exists(&salt_path) {
-            Ok(false) => {
-                if vfs.exists(&config.path).unwrap_or(false)
-                    && !directory_is_pristine(&store_io, &config.path).await?
-                {
-                    return Err(ContextraError::Storage(
-                        "SALT file missing in non-pristine database directory".into(),
-                    ));
-                }
-            }
-            Ok(true) => {}
-            Err(e) => {
-                return Err(ContextraError::Storage(
-                    format!("SALT nicht lesbar: {e}").into(),
-                ));
-            }
+        // WPS-09, Prüfpflicht vor jeder Mutation: verschlüsselter Bestand ohne `keys.hdr` bzw.
+        // `keys.hdr` ohne Passphrase wird abgelehnt, das Verzeichnis bleibt unberührt.
+        let keys_path = config.path.join(contextra_crypto::keys_file::KEYS_FILE);
+        let has_keys = vfs.exists(&keys_path)?;
+        if config.encryption_passphrase.is_none() && has_keys {
+            return Err(ContextraError::InvalidInput(
+                "Store ist verschlüsselt (keys.hdr), aber keine Passphrase angegeben".into(),
+            ));
+        }
+        if config.encryption_passphrase.is_some()
+            && !has_keys
+            && vfs.exists(&config.path)?
+            && !directory_is_pristine(&store_io, &config.path).await?
+        {
+            return Err(ContextraError::UnsupportedStoreVersion {
+                found: "verschlüsselter Store ohne keys.hdr".into(),
+            });
         }
 
         vfs.create_dir_all(&config.path)?;
@@ -254,48 +222,10 @@ impl LsmStorage {
         .await?;
         let lifetime = super::lifetime::StoreLifetime::new(dir_lock);
 
-        let salt_path = config.path.join("SALT");
-        let mut salt_is_fresh = false;
-        let salt = match vfs.read(&salt_path) {
-            Ok(buf) => {
-                if buf.len() != 32 {
-                    return Err(ContextraError::Storage(
-                        format!("Invalid SALT length: expected 32, got {}", buf.len()).into(),
-                    ));
-                }
-                buf
-            }
-            Err(ContextraError::NotFound(_)) => {
-                if !directory_is_pristine(&store_io, &config.path).await? {
-                    return Err(ContextraError::Storage(
-                        "SALT file missing in non-pristine database directory".into(),
-                    ));
-                }
-                let buf = generate_crypto_salt()?;
-                write_salt_atomically_with_io(&store_io, &salt_path, &buf).await?;
-                salt_is_fresh = true;
-                buf.to_vec()
-            }
-            Err(e) => {
-                return Err(ContextraError::Storage(
-                    format!("SALT nicht lesbar: {e}").into(),
-                ));
-            }
-        };
-
-        let key_manager = match config.encryption_passphrase.as_ref() {
-            Some(passphrase) => {
-                let params = load_or_create_kdf_params(
-                    &store_io,
-                    &config.path,
-                    // Absturz zwischen `SALT` und `KDF`: ohne Daten darf `KDF` nachgeholt werden.
-                    salt_is_fresh || directory_is_pristine(&store_io, &config.path).await?,
-                )
-                .await?;
-                Some(Arc::new(KeyManager::try_new_argon2id(
-                    passphrase, &salt, &params,
-                )?))
-            }
+        let key_manager = match config.encryption_passphrase.as_deref() {
+            Some(passphrase) => Some(Arc::new(
+                open_or_create_keys(&store_io, &config.path, passphrase).await?,
+            )),
             None => None,
         };
 
@@ -398,7 +328,6 @@ impl LsmStorage {
             if file_name.ends_with(".tmp")
                 || file_name.ends_with(".uuid")
                 || path.extension().is_some_and(|ext| ext == "tmp")
-                || file_name.starts_with("SALT.tmp.")
                 || file_name.starts_with("MANIFEST.new.")
                 || crate::io_seam::is_legacy_temp_name(file_name)
             {

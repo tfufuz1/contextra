@@ -34,7 +34,7 @@ fn bereite_vor(vfs: &CrashVfs) -> Result<(), String> {
 fn anlegen_und_entsperren_liefern_denselben_dek() {
     let vfs = CrashVfs::new(CrashSeed(1));
     bereite_vor(&vfs).expect("Verzeichnis");
-    let a = KeyManager::create(&vfs, dir(), pw("alt"), &SCHNELL).expect("create");
+    let a = KeyManager::create(&vfs, dir(), &pw("alt"), &SCHNELL).expect("create");
     let (ct, nonce) = a.encrypt_auto_nonce(b"daten").expect("seal");
     let b = KeyManager::unlock(&vfs, dir(), &pw("alt")).expect("unlock");
     assert_eq!(b.decrypt_auto_nonce(&ct, &nonce).expect("open"), b"daten");
@@ -47,7 +47,7 @@ fn anlegen_und_entsperren_liefern_denselben_dek() {
 fn falsche_passphrase_ist_input_fehler_ohne_hinweis() {
     let vfs = CrashVfs::new(CrashSeed(2));
     bereite_vor(&vfs).expect("Verzeichnis");
-    KeyManager::create(&vfs, dir(), pw("richtig"), &SCHNELL).expect("create");
+    KeyManager::create(&vfs, dir(), &pw("richtig"), &SCHNELL).expect("create");
     let falsch = KeyManager::unlock(&vfs, dir(), &pw("falsch")).expect_err("falsch");
     assert!(matches!(falsch, CryptoError::InvalidInput(_)), "{falsch:?}");
     let ContextraError::InvalidInput(_) = ContextraError::from(falsch) else {
@@ -73,7 +73,7 @@ fn fehlende_datei_ist_unsupported_store_version() {
 fn beschaedigte_datei_wird_abgelehnt() {
     let vfs = CrashVfs::new(CrashSeed(4));
     bereite_vor(&vfs).expect("Verzeichnis");
-    KeyManager::create(&vfs, dir(), pw("p"), &SCHNELL).expect("create");
+    KeyManager::create(&vfs, dir(), &pw("p"), &SCHNELL).expect("create");
     let pfad = dir().join("keys.hdr");
     let mut b = vfs.read(&pfad).expect("lesen");
     b[50] ^= 1;
@@ -85,7 +85,7 @@ fn beschaedigte_datei_wird_abgelehnt() {
 fn passphrasenwechsel_behaelt_den_dek() {
     let vfs = CrashVfs::new(CrashSeed(5));
     bereite_vor(&vfs).expect("Verzeichnis");
-    let a = KeyManager::create(&vfs, dir(), pw("alt"), &SCHNELL).expect("create");
+    let a = KeyManager::create(&vfs, dir(), &pw("alt"), &SCHNELL).expect("create");
     let (ct, nonce) = a.encrypt_auto_nonce(b"daten").expect("seal");
     KeyManager::change_passphrase(&vfs, dir(), &pw("alt"), pw("neu")).expect("wechsel");
     assert!(KeyManager::unlock(&vfs, dir(), &pw("alt")).is_err());
@@ -97,7 +97,7 @@ fn passphrasenwechsel_behaelt_den_dek() {
 fn falsche_alte_passphrase_laesst_datei_unveraendert() {
     let vfs = CrashVfs::new(CrashSeed(6));
     bereite_vor(&vfs).expect("Verzeichnis");
-    KeyManager::create(&vfs, dir(), pw("alt"), &SCHNELL).expect("create");
+    KeyManager::create(&vfs, dir(), &pw("alt"), &SCHNELL).expect("create");
     let vorher = vfs.read(&dir().join("keys.hdr")).expect("lesen");
     assert!(KeyManager::change_passphrase(&vfs, dir(), &pw("falsch"), pw("neu")).is_err());
     assert_eq!(vfs.read(&dir().join("keys.hdr")).expect("lesen"), vorher);
@@ -110,7 +110,7 @@ fn absturz_beim_passphrasenwechsel_laesst_alt_oder_neu_offen() {
     // Operationen bis zum Ende des Anlegens bestimmen (ab dort muss die Datei existieren).
     let referenz = CrashVfs::new(CrashSeed(0xC0DE));
     bereite_vor(&referenz).expect("Verzeichnis");
-    KeyManager::create(&referenz, dir(), pw("alt"), &SCHNELL).expect("referenz");
+    KeyManager::create(&referenz, dir(), &pw("alt"), &SCHNELL).expect("referenz");
     let ops_anlegen = referenz.op_count();
 
     let policies = [
@@ -124,7 +124,7 @@ fn absturz_beim_passphrasenwechsel_laesst_alt_oder_neu_offen() {
             let v = v.clone();
             Scenario::new(move || {
                 bereite_vor(&v)?;
-                KeyManager::create(&v, dir(), pw("alt"), &SCHNELL).map_err(e)?;
+                KeyManager::create(&v, dir(), &pw("alt"), &SCHNELL).map_err(e)?;
                 KeyManager::change_passphrase(&v, dir(), &pw("alt"), pw("neu")).map_err(e)?;
                 Ok(())
             })

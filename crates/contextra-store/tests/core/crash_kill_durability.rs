@@ -114,7 +114,9 @@ async fn child_writer() {
     let encrypted = std::env::var("CRASH_ENCRYPTION").as_deref() == Ok("1");
 
     let passphrase = if encrypted {
-        Some("crash_test_secret_key_987".to_string())
+        Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+            "crash_test_secret_key_987".to_string(),
+        )))
     } else {
         None
     };
@@ -266,7 +268,9 @@ async fn test_crash_kill_durability() {
 
         // Passphrase for reopening
         let passphrase = if encrypted {
-            Some("crash_test_secret_key_987".to_string())
+            Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+                "crash_test_secret_key_987".to_string(),
+            )))
         } else {
             None
         };

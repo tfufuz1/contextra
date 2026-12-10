@@ -12,7 +12,9 @@ async fn test_encrypted_db_roundtrip() {
         memtable_size_limit: 1024,
         max_ram_mb: 64,
         tx_timeout: Duration::from_secs(60),
-        encryption_passphrase: Some("super-secret".to_string()),
+        encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+            "super-secret".to_string(),
+        ))),
         ..Default::default()
     };
 
@@ -50,7 +52,9 @@ async fn test_wrong_passphrase_fails() {
         memtable_size_limit: 1024,
         max_ram_mb: 64,
         tx_timeout: Duration::from_secs(60),
-        encryption_passphrase: Some("correct-pass".to_string()),
+        encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+            "correct-pass".to_string(),
+        ))),
         ..Default::default()
     };
 
@@ -66,7 +70,9 @@ async fn test_wrong_passphrase_fails() {
     }
 
     // 2. Re-open with WRONG passphrase
-    config.encryption_passphrase = Some("wrong-pass".to_string());
+    config.encryption_passphrase = Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+        "wrong-pass".to_string(),
+    )));
     let result = LsmStorage::new(config).await;
 
     // Replay or SSTable open should fail
@@ -81,7 +87,9 @@ async fn test_encrypted_db_unreadable_as_plaintext() {
         memtable_size_limit: 1024,
         max_ram_mb: 64,
         tx_timeout: Duration::from_secs(60),
-        encryption_passphrase: Some("secret".to_string()),
+        encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+            "secret".to_string(),
+        ))),
         ..Default::default()
     };
 
@@ -118,34 +126,154 @@ async fn test_encrypted_db_unreadable_as_plaintext() {
     );
 }
 
-/// AU-S01: Neuer verschlüsselter Store legt `KDF` (Argon2id) an; fehlt `KDF` neben Daten
-/// (Altformat mit HKDF), scheitert das Öffnen mit klarem Fehler statt falschem Schlüssel.
-#[tokio::test]
-async fn au_s01_kdf_file_created_and_required() {
-    let tmp = TempDir::new().expect("temp dir");
-    let config = LsmConfig {
-        path: tmp.path().to_path_buf(),
+// ---- WPS-09 Teil A: `keys.hdr` statt `SALT`/`KDF` ----
+
+fn secret(s: &str) -> Option<std::sync::Arc<contextra_crypto::SecretString>> {
+    Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+        s.to_string(),
+    )))
+}
+
+fn enc_config(dir: &std::path::Path, pw: &str) -> LsmConfig {
+    LsmConfig {
+        path: dir.to_path_buf(),
         memtable_size_limit: 1024,
         max_ram_mb: 64,
         tx_timeout: Duration::from_secs(60),
-        encryption_passphrase: Some("au-s01-pass".to_string()),
+        encryption_passphrase: secret(pw),
         ..Default::default()
-    };
-    {
-        let storage = LsmStorage::new(config.clone()).await.expect("create");
-        let tx = TxId::new(1);
-        storage.put(tx, b"k", b"v").await.expect("put");
-        storage.commit(tx).await.expect("commit");
-        storage.force_flush().await.expect("flush");
     }
-    let kdf = std::fs::read(tmp.path().join("KDF")).expect("KDF-Datei angelegt");
-    let params = contextra_crypto::KdfParams::decode(&kdf).expect("KDF dekodierbar");
-    assert_eq!(params, contextra_crypto::KdfParams::DEFAULT);
+}
 
-    std::fs::remove_file(tmp.path().join("KDF")).expect("remove KDF");
-    let err = LsmStorage::new(config)
+/// Inhalt aller Dateien (rekursiv) für den Bit-Vergleich.
+fn snapshot(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).expect("read_dir") {
+            let p = e.expect("entry").path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                out.insert(p.clone(), std::fs::read(&p).expect("read"));
+            }
+        }
+    }
+    out
+}
+
+async fn write_one(cfg: LsmConfig) {
+    let storage = LsmStorage::new(cfg).await.expect("open");
+    let tx = TxId::new(1);
+    storage.put(tx, b"k", b"v").await.expect("put");
+    storage.commit(tx).await.expect("commit");
+    storage.force_flush().await.expect("flush");
+}
+
+/// T-ENC-2: verschlüsselter Bestand ohne `keys.hdr` ⇒ `UnsupportedStoreVersion`, nichts geschrieben.
+#[tokio::test]
+async fn store_without_keys_hdr_rejected() {
+    let tmp = TempDir::new().expect("temp dir");
+    write_one(enc_config(tmp.path(), "pw")).await;
+    std::fs::remove_file(tmp.path().join("keys.hdr")).expect("rm keys.hdr");
+    let vorher = snapshot(tmp.path());
+    let err = LsmStorage::new(enc_config(tmp.path(), "pw"))
         .await
         .err()
-        .expect("Öffnen ohne KDF muss scheitern");
-    assert!(format!("{err}").contains("KDF"), "{err}");
+        .expect("muss abgelehnt werden");
+    assert!(
+        matches!(
+            err,
+            contextra_types::ContextraError::UnsupportedStoreVersion { .. }
+        ),
+        "falscher Fehler: {err:?}"
+    );
+    assert_eq!(
+        snapshot(tmp.path()),
+        vorher,
+        "Verzeichnis muss bit-identisch bleiben"
+    );
+}
+
+/// Falsche Passphrase: typisierter Fehler, kein Schreibzugriff.
+#[tokio::test]
+async fn wrong_passphrase_is_typed_and_writes_nothing() {
+    let tmp = TempDir::new().expect("temp dir");
+    write_one(enc_config(tmp.path(), "richtig")).await;
+    let vorher = snapshot(tmp.path());
+    let err = LsmStorage::new(enc_config(tmp.path(), "falsch"))
+        .await
+        .err()
+        .expect("muss scheitern");
+    assert!(
+        matches!(err, contextra_types::ContextraError::InvalidInput(_)),
+        "falscher Fehler: {err:?}"
+    );
+    assert_eq!(
+        snapshot(tmp.path()),
+        vorher,
+        "Verzeichnis muss bit-identisch bleiben"
+    );
+}
+
+/// `keys.hdr` liegt mit 0600 (`D-123`), `SALT`/`KDF` gibt es nicht mehr.
+#[cfg(unix)]
+#[tokio::test]
+async fn keys_hdr_is_private_and_no_salt_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TempDir::new().expect("temp dir");
+    write_one(enc_config(tmp.path(), "pw")).await;
+    let mode = std::fs::metadata(tmp.path().join("keys.hdr"))
+        .expect("keys.hdr")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(!tmp.path().join("SALT").exists());
+    assert!(!tmp.path().join("KDF").exists());
+}
+
+/// Absturz nach dem Schreiben von `keys.hdr`, vor `sync_dir` und vor jedem Datenschreiben:
+/// beide möglichen Plattenzustände (Header da / Header weg) öffnen wieder sauber.
+#[tokio::test]
+async fn crash_between_keys_hdr_write_and_sync_dir_recovers() {
+    // Zustand 1: Header überlebt, sonst nichts im Verzeichnis.
+    let tmp = TempDir::new().expect("temp dir");
+    let vfs = contextra_store::io_seam::RealFs;
+    contextra_crypto::KeyManager::create(
+        &vfs,
+        tmp.path(),
+        &contextra_crypto::SecretString::new("pw".to_string()),
+        &contextra_crypto::KdfParams::DEFAULT,
+    )
+    .expect("create");
+    write_one(enc_config(tmp.path(), "pw")).await;
+    let storage = LsmStorage::new(enc_config(tmp.path(), "pw"))
+        .await
+        .expect("reopen");
+    assert_eq!(
+        storage.get(b"k").await.expect("get"),
+        Some(bytes::Bytes::from_static(b"v"))
+    );
+    drop(storage);
+    // Mit dem Header aus Zustand 1 passt nur die damalige Passphrase.
+    assert!(LsmStorage::new(enc_config(tmp.path(), "anders"))
+        .await
+        .is_err());
+
+    // Zustand 2: Header verloren, Verzeichnis leer ⇒ frisch anlegen.
+    let tmp2 = TempDir::new().expect("temp dir");
+    write_one(enc_config(tmp2.path(), "pw")).await;
+    assert!(tmp2.path().join("keys.hdr").exists());
+}
+
+/// `keys.hdr` ohne Passphrase: Ablehnung statt Klartext neben verschlüsselten Daten.
+#[tokio::test]
+async fn keys_hdr_without_passphrase_rejected() {
+    let tmp = TempDir::new().expect("temp dir");
+    write_one(enc_config(tmp.path(), "pw")).await;
+    let vorher = snapshot(tmp.path());
+    let mut cfg = enc_config(tmp.path(), "pw");
+    cfg.encryption_passphrase = None;
+    assert!(LsmStorage::new(cfg).await.is_err());
+    assert_eq!(snapshot(tmp.path()), vorher);
 }

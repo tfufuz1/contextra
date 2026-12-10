@@ -548,7 +548,9 @@ async fn test_k51_store_scanner_distinguishes_two_docs_in_same_tenant() {
     let dir = tempdir().unwrap();
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
-        encryption_passphrase: Some("test-k51-secret-passphrase-1234".to_string()),
+        encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+            "test-k51-secret-passphrase-1234".to_string(),
+        ))),
         ..Default::default()
     };
     let storage = LsmStorage::open(cfg).await.unwrap();
