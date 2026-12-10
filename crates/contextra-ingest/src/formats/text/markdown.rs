@@ -33,7 +33,6 @@ pub fn parse_markdown(text: &str) -> DocumentIr {
     ir
 }
 
-#[allow(clippy::indexing_slicing)]
 fn extract_title(text: &str) -> Option<String> {
     // 1. YAML Front Matter title check
     if text.starts_with("---\n") || text.starts_with("---\r\n") {

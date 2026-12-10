@@ -94,8 +94,13 @@ impl<'a> SafeZipReader<'a> {
     pub fn file_names(&mut self) -> Vec<String> {
         let mut names = Vec::new();
         for i in 0..self.archive.len() {
-            if let Ok(file) = self.archive.by_index_raw(i) {
-                names.push(file.name().to_string());
+            // Unlesbare Einträge und nicht dekodierbare Namen werden übersprungen.
+            if let Ok(name) = self
+                .archive
+                .by_index_raw(i)
+                .and_then(|f| f.name().map(|n| n.into_owned()))
+            {
+                names.push(name);
             }
         }
         names
@@ -147,8 +152,11 @@ impl<'a> SafeArchive<'a> {
         let mut target_index = None;
 
         for idx in 0..self.archive.len() {
-            if let Ok(file) = self.archive.by_index(idx) {
-                let entry_name = file.name().replace('\\', "/");
+            if let Ok(Ok(entry_name)) = self
+                .archive
+                .by_index(idx)
+                .map(|f| f.name().map(|n| n.replace('\\', "/")))
+            {
                 if entry_name.eq_ignore_ascii_case(&normalized_target)
                     || entry_name
                         .trim_start_matches('/')
@@ -182,10 +190,11 @@ impl<'a> SafeArchive<'a> {
         let mut content = Vec::with_capacity(initial_cap);
         let mut chunk = [0u8; 8192];
         loop {
-            let n = std::io::Read::read(&mut file, &mut chunk).map_err(|e| IngestError::Corrupt {
-                format: None,
-                detail: format!("Fehler beim Dekomprimieren: {e}"),
-            })?;
+            let n =
+                std::io::Read::read(&mut file, &mut chunk).map_err(|e| IngestError::Corrupt {
+                    format: None,
+                    detail: format!("Fehler beim Dekomprimieren: {e}"),
+                })?;
             if n == 0 {
                 break;
             }
@@ -202,8 +211,11 @@ impl<'a> SafeArchive<'a> {
     pub fn has_entry(&mut self, name: &str) -> bool {
         let normalized_target = name.replace('\\', "/");
         for idx in 0..self.archive.len() {
-            if let Ok(file) = self.archive.by_index(idx) {
-                let entry_name = file.name().replace('\\', "/");
+            if let Ok(Ok(entry_name)) = self
+                .archive
+                .by_index(idx)
+                .map(|f| f.name().map(|n| n.replace('\\', "/")))
+            {
                 if entry_name.eq_ignore_ascii_case(&normalized_target)
                     || entry_name
                         .trim_start_matches('/')
@@ -220,8 +232,12 @@ impl<'a> SafeArchive<'a> {
     pub fn list_entries(&mut self) -> Vec<String> {
         let mut entries = Vec::new();
         for idx in 0..self.archive.len() {
-            if let Ok(file) = self.archive.by_index(idx) {
-                entries.push(file.name().to_string());
+            if let Ok(Ok(name)) = self
+                .archive
+                .by_index(idx)
+                .map(|f| f.name().map(|n| n.into_owned()))
+            {
+                entries.push(name);
             }
         }
         entries
@@ -296,7 +312,11 @@ pub fn validate_zip_archive<R: Read + Seek>(
         })?;
 
         // Pfadvalidierung (Zip-Slip & Pfadlänge)
-        validate_archive_entry_path(file.name(), limits.max_path_len)?;
+        let name = file.name().map_err(|e| IngestError::Corrupt {
+            format: None,
+            detail: format!("Zip-Eintrag {i}: Name nicht dekodierbar: {e}"),
+        })?;
+        validate_archive_entry_path(&name, limits.max_path_len)?;
 
         total_uncompressed = total_uncompressed.saturating_add(file.size());
         total_compressed = total_compressed.saturating_add(file.compressed_size());
@@ -335,7 +355,7 @@ pub fn validate_zip_archive<R: Read + Seek>(
 )]
 mod tests {
     use super::*;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
     use zip::ZipWriter;
 
     #[test]
@@ -343,7 +363,7 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-            let options = FileOptions::default();
+            let options = SimpleFileOptions::default();
             writer.start_file("test.txt", options).unwrap();
             std::io::Write::write_all(&mut writer, b"hello world").unwrap();
             writer.finish().unwrap();
@@ -358,7 +378,7 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-            let options = FileOptions::default();
+            let options = SimpleFileOptions::default();
             for i in 0..5 {
                 writer.start_file(format!("file_{i}.txt"), options).unwrap();
                 std::io::Write::write_all(&mut writer, b"x").unwrap();

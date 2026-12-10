@@ -171,7 +171,7 @@ pub fn finalize(
     limits: &IngestLimits,
 ) -> Result<Vec<ContextChunk>, IngestError> {
     let canonical_hash = ir.canonical_hash();
-    let cfg_fingerprint = cfg.fingerprint();
+    let cfg_fingerprint = cfg.fingerprint()?;
     let strategy = cfg.strategy.unwrap_or_else(|| ir.format.default_strategy());
 
     // Leere oder Whitespace-only Drafts filtern

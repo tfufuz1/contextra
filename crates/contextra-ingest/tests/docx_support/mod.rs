@@ -10,7 +10,7 @@
 // STAND: TS:2026-10-31T00:00:00Z
 
 use std::io::Write;
-use zip::write::FileOptions;
+use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 /// Erzeugt eine minimale DOCX-Datei als Byte-Vector.
@@ -24,7 +24,7 @@ pub fn build_test_docx(
     core_xml: Option<&str>,
 ) -> Vec<u8> {
     let mut writer = ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = FileOptions::default();
+    let options = SimpleFileOptions::default();
 
     // 1. _rels/.rels
     let default_rels = r#"<?xml version="1.0" encoding="UTF-8"?>

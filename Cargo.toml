@@ -18,6 +18,7 @@ members = [
     "crates/contextra-engine",
     "crates/contextra-cli",
     "crates/contextra-infer-http",
+    "crates/contextra-ingest",
     "tests/arch",
     "tests/e2e",
 ]
@@ -40,6 +41,7 @@ default-members = [
     "crates/contextra-testkit",
     "crates/contextra-graph",
     "crates/contextra-cli",
+    "crates/contextra-ingest",
     "tests/arch",
 ]
 
@@ -87,6 +89,14 @@ tracing = "0.1"
 tempfile = "3"
 criterion = { version = "0.5", features = ["async_tokio"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Ingest (contextra-ingest, PLAN §4): Text-Kodierung, Segmentierung, Container/XML, PDF, E-Mail
+encoding_rs = "0.8"
+unicode-segmentation = "1"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
+lopdf = { version = "0.42", default-features = false }
+mail-parser = { version = "0.11", default-features = false }
 
 # Workspace crates
 contextra-sys = { path = "crates/contextra-sys" }

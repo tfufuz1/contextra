@@ -41,27 +41,26 @@ pub fn decode_text(input: &[u8]) -> (String, Vec<ExtractWarning>) {
     (clean, warnings)
 }
 
-#[allow(clippy::indexing_slicing)]
 fn decode_raw_bytes(input: &[u8]) -> (String, bool) {
     if input.is_empty() {
         return (String::new(), false);
     }
 
-    // 1. BOM Check
-    if input.len() >= 4 && input.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
-        return (decode_utf32_le(&input[4..]), false);
+    // 1. BOM Check (UTF-32 vor UTF-16, weil FF FE 00 00 mit FF FE beginnt)
+    if let Some(rest) = input.strip_prefix(&[0xFF, 0xFE, 0x00, 0x00]) {
+        return (decode_utf32_le(rest), false);
     }
-    if input.len() >= 4 && input.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
-        return (decode_utf32_be(&input[4..]), false);
+    if let Some(rest) = input.strip_prefix(&[0x00, 0x00, 0xFE, 0xFF]) {
+        return (decode_utf32_be(rest), false);
     }
-    if input.len() >= 2 && input.starts_with(&[0xFF, 0xFE]) {
-        return (decode_utf16_le(&input[2..]), false);
+    if let Some(rest) = input.strip_prefix(&[0xFF, 0xFE]) {
+        return (decode_utf16_le(rest), false);
     }
-    if input.len() >= 2 && input.starts_with(&[0xFE, 0xFF]) {
-        return (decode_utf16_be(&input[2..]), false);
+    if let Some(rest) = input.strip_prefix(&[0xFE, 0xFF]) {
+        return (decode_utf16_be(rest), false);
     }
-    if input.len() >= 3 && input.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        if let Ok(s) = std::str::from_utf8(&input[3..]) {
+    if let Some(rest) = input.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        if let Ok(s) = std::str::from_utf8(rest) {
             return (s.to_string(), false);
         }
     }
@@ -77,7 +76,7 @@ fn decode_raw_bytes(input: &[u8]) -> (String, bool) {
         let mut odd_nul = 0usize;
         let sample_len = input.len().min(1024);
 
-        for (idx, &b) in input[..sample_len].iter().enumerate() {
+        for (idx, &b) in input.iter().take(sample_len).enumerate() {
             if b == 0 {
                 if idx % 2 == 0 {
                     even_nul = even_nul.saturating_add(1);
@@ -108,64 +107,45 @@ fn decode_raw_bytes(input: &[u8]) -> (String, bool) {
     (cow.into_owned(), true)
 }
 
-#[allow(clippy::indexing_slicing, clippy::get_first)]
+// `chunks_exact` liefert nur volle Gruppen; ein unvollständiger Rest entfällt.
 fn decode_utf16_le(bytes: &[u8]) -> String {
     let u16s: Vec<u16> = bytes
         .chunks_exact(2)
-        .map(|c| {
-            u16::from_le_bytes([
-                c.get(0).copied().unwrap_or(0),
-                c.get(1).copied().unwrap_or(0),
-            ])
+        .filter_map(|c| match c {
+            &[a, b] => Some(u16::from_le_bytes([a, b])),
+            _ => None,
         })
         .collect();
     String::from_utf16_lossy(&u16s)
 }
 
-#[allow(clippy::indexing_slicing, clippy::get_first)]
 fn decode_utf16_be(bytes: &[u8]) -> String {
     let u16s: Vec<u16> = bytes
         .chunks_exact(2)
-        .map(|c| {
-            u16::from_be_bytes([
-                c.get(0).copied().unwrap_or(0),
-                c.get(1).copied().unwrap_or(0),
-            ])
+        .filter_map(|c| match c {
+            &[a, b] => Some(u16::from_be_bytes([a, b])),
+            _ => None,
         })
         .collect();
     String::from_utf16_lossy(&u16s)
 }
 
-#[allow(clippy::indexing_slicing, clippy::get_first)]
 fn decode_utf32_le(bytes: &[u8]) -> String {
     bytes
         .chunks_exact(4)
-        .filter_map(|c| {
-            let b = [
-                c.get(0).copied().unwrap_or(0),
-                c.get(1).copied().unwrap_or(0),
-                c.get(2).copied().unwrap_or(0),
-                c.get(3).copied().unwrap_or(0),
-            ];
-            let val = u32::from_le_bytes(b);
-            char::from_u32(val)
+        .filter_map(|c| match c {
+            &[a, b, c, d] => char::from_u32(u32::from_le_bytes([a, b, c, d])),
+            _ => None,
         })
         .collect()
 }
 
-#[allow(clippy::indexing_slicing, clippy::get_first)]
 fn decode_utf32_be(bytes: &[u8]) -> String {
     bytes
         .chunks_exact(4)
-        .filter_map(|c| {
-            let b = [
-                c.get(0).copied().unwrap_or(0),
-                c.get(1).copied().unwrap_or(0),
-                c.get(2).copied().unwrap_or(0),
-                c.get(3).copied().unwrap_or(0),
-            ];
-            let val = u32::from_be_bytes(b);
-            char::from_u32(val)
+        .filter_map(|c| match c {
+            &[a, b, c, d] => char::from_u32(u32::from_be_bytes([a, b, c, d])),
+            _ => None,
         })
         .collect()
 }

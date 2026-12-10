@@ -17,29 +17,11 @@
 #[cfg(feature = "fmt-text")]
 pub mod text;
 
-#[cfg(feature = "fmt-web")]
-pub mod web;
-
 #[cfg(feature = "fmt-docx")]
 pub mod docx;
-
-#[cfg(feature = "fmt-pptx")]
-pub mod pptx;
-
-#[cfg(feature = "fmt-sheets")]
-pub mod sheets;
-
-#[cfg(feature = "fmt-odf")]
-pub mod odf;
 
 #[cfg(feature = "fmt-pdf")]
 pub mod pdf;
 
-#[cfg(feature = "fmt-ole")]
-pub mod ole;
-
 #[cfg(feature = "fmt-email")]
 pub mod email;
-
-#[cfg(feature = "fmt-structured")]
-pub mod structured;

@@ -285,7 +285,8 @@ fn inspect_zip_container(data: &[u8]) -> Option<(FormatId, &'static str)> {
             byte_at(header, 20),
             byte_at(header, 21),
         ]))
-        .unwrap_or_default();
+        // Nur auf 16-Bit-Zielen möglich: sättigen, die Schleife bricht dann ab.
+        .unwrap_or(usize::MAX);
 
         let fn_len = usize::from(u16::from_le_bytes([
             byte_at(header, 26),

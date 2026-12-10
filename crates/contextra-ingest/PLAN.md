@@ -9,7 +9,7 @@
 | Ring/Klasse | 2 / A |
 | Disposition | umbauen und in den Workspace aufnehmen (`D-139`) |
 | Stand | 08.12.2026, `HEAD ec076072c` |
-| Reifegrad | Code aus dem Archiv, baut nicht |
+| Reifegrad | Workspace-Member, baut und testet mit allen 1.0-Features (Schritt 1) |
 | Entscheidungen | D-139, D-50, D-61, E-57 |
 | Befunde | `W-39`, `W-64`, `W-65`, `W-78`, `BX-01` |
 | SPEC | §7.2, §7.3, §10.4 |
@@ -35,16 +35,18 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **122** Rust
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| Baut im Workspace | ✔ | ✗ | ✗ | – | 12 `workspace = true`-Abhängigkeiten fehlen in `[workspace.dependencies]` |
-| Text-Formate | ✔ | ◐ | ✗ | ✗ | Archivcode |
-| PDF/DOCX/E-Mail | ✔ | ◐ | ✗ | ✗ | Archivcode |
+| Baut im Workspace | ✔ | ✔ | ✔ | – | Member und `default-members`; `cargo test -p contextra-ingest --locked` grün mit Default, `all-formats` und `--no-default-features` |
+| Text-Formate | ✔ | ◐ | ✔ | ✗ | Archivcode; Tests grün, Zero-Panic-Gate ohne `allow` |
+| PDF/DOCX/E-Mail | ✔ | ◐ | ◐ | ✗ | Archivcode baut mit `zip 9`/`lopdf 0.42`/`mail-parser 0.11`; Fixture-Tests grün, `E2E-0` offen (Schritt 3) |
 | Worker-Prozess mit Limits | ✔ | ✗ | ✗ | – | `D-139` |
 | Chunker strukturorientiert | ✔ | ◐ | ✗ | – | Archiv `chunking/prose`; Engine hat eigenen |
 
 **Bekannte Defekte und Abweichungen:**
 
-- Kein Workspace-Member, `[package.metadata.contextra] ring = "4"` (`W-78`), keine `types`-Kante.
-- Formate außerhalb 1.0 im Crate (`fmt-web`, `fmt-pptx`, `fmt-odf`, `fmt-sheets`, `fmt-ole`, `fmt-structured`).
+- Keine `types`-Kante im Manifest: erst mit Schritt 2 (Chunk-Typen aus `types`), eine Abhängigkeit ohne Nutzer wäre tot.
+- `FormatId` kennt weiter alle Archivformate; nicht registrierte liefern typisiert `UnsupportedFormat`.
+- `cargo deny check advisories` rot: `ttf-parser` (unmaintained, über `lopdf 0.42`) und `serde_json` (Workspace); Anfragen in `docs/fehlerinventar.md` §5.
+- Fuzz-Workspace `fuzz/` hat kein Lockfile und baut noch nicht in CI (Schritt 5).
 
 ## 4. Abhängigkeiten
 
@@ -53,7 +55,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **122** Rust
 | intern | – (baut nicht) | `types` | Chunk-Typen |
 | Nutzer | – | `contextra` (Feature `ingest`), `cli` (`ingest-worker`) | `D-141`, `D-143` |
 
-**Externe Abhängigkeiten:** 1.0: `lopdf`, `zip`, `quick-xml`, `mail-parser`, `encoding_rs`, `unicode-segmentation`, `csv`. Entfallen: `html5ever`, `markup5ever_rcdom`, `calamine`, `cfb`, `yaml-rust2`.
+**Externe Abhängigkeiten:** 1.0: `lopdf` (≥ 0.42, RUSTSEC-2026-0187), `zip` (≥ 9.0.5, RUSTSEC-2026-0367 ff.), `quick-xml`, `mail-parser`, `encoding_rs`, `unicode-segmentation`. `csv` entfällt mit `fmt-sheets` (kein Nutzer). Entfallen: `html5ever`, `markup5ever_rcdom`, `calamine`, `cfb`, `yaml-rust2`.
 
 ## 5. Zielarchitektur
 
@@ -142,3 +144,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-139 |
+| 10.12.2026 | `bf3383491` | Schritt 1 (`F0.6`): Member, Ring 2, Nicht-1.0-Formate samt Tests und Fuzz-Targets entfernt; `zip`/`lopdf` auf gepatchte Versionen (API `name() -> Result`); verschluckte Fehler (`.ok()`, `unwrap_or_default`) und alle `allow(indexing_slicing)` im Produktionscode beseitigt. Abweichung: PDF/DOCX/E-Mail-Abhängigkeiten schon hier, weil Cargo `workspace = true` auch für inaktive optionale Abhängigkeiten auflösen muss | D-139, D-108 |

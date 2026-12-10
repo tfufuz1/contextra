@@ -52,34 +52,14 @@ impl ExtractorRegistry {
         #[cfg(feature = "fmt-text")]
         registry.register(Box::new(crate::formats::text::TextExtractor::new()));
 
-        #[cfg(feature = "fmt-web")]
-        registry.register(Box::new(crate::formats::web::WebExtractor::new()));
-
         #[cfg(feature = "fmt-docx")]
         registry.register(Box::new(crate::formats::docx::DocxExtractor::new()));
-
-        #[cfg(feature = "fmt-pptx")]
-        registry.register(Box::new(crate::formats::pptx::PptxExtractor::new()));
-
-        #[cfg(feature = "fmt-sheets")]
-        registry.register(Box::new(crate::formats::sheets::SheetsExtractor::new()));
-
-        #[cfg(feature = "fmt-odf")]
-        registry.register(Box::new(crate::formats::odf::OdfExtractor::new()));
 
         #[cfg(feature = "fmt-pdf")]
         registry.register(Box::new(crate::formats::pdf::PdfExtractor::new()));
 
-        #[cfg(feature = "fmt-ole")]
-        registry.register(Box::new(crate::formats::ole::OleExtractor::new()));
-
         #[cfg(feature = "fmt-email")]
         registry.register(Box::new(crate::formats::email::EmailExtractor::new()));
-
-        #[cfg(feature = "fmt-structured")]
-        registry.register(Box::new(
-            crate::formats::structured::StructuredExtractor::new(),
-        ));
 
         registry
     }
