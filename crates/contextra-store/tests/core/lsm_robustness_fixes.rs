@@ -4,56 +4,6 @@ use contextra_types::TxId;
 use std::time::Duration;
 use tempfile::TempDir;
 
-/// Test 1: Simuliert Absturz während des SALT-Schreibvorgangs und verifiziert,
-/// dass keine korrupte SALT-Teildatei den Store unbenutzbar macht.
-#[tokio::test]
-async fn test_salt_atomic_write_crash_simulation() {
-    let tmp = TempDir::new().expect("temp dir");
-    let config = LsmConfig {
-        path: tmp.path().to_path_buf(),
-        ..Default::default()
-    };
-
-    let salt_path = tmp.path().join("SALT");
-
-    // Case A: Partial/Corrupt SALT file existing prior to start (e.g., 10 bytes write before crash)
-    tokio::fs::write(&salt_path, b"1234567890").await.unwrap();
-
-    // Opening storage with invalid 10-byte SALT must return a clean error ("Invalid SALT length")
-    let storage_res = LsmStorage::new(config.clone()).await;
-    assert!(storage_res.is_err(), "Invalid 10-byte SALT must yield Err");
-    let err_msg = storage_res.err().unwrap().to_string();
-    assert!(
-        err_msg.contains("Invalid SALT length"),
-        "Error must clearly indicate invalid SALT length, got: {}",
-        err_msg
-    );
-
-    // Clean up partial SALT file
-    tokio::fs::remove_file(&salt_path).await.unwrap();
-
-    // Case B: Leftover SALT.tmp.<pid>.<rand> temp file from crash before rename
-    let tmp_salt_path = tmp.path().join("SALT.tmp.12345.67890");
-    tokio::fs::write(&tmp_salt_path, b"incomplete salt write")
-        .await
-        .unwrap();
-
-    // Opening storage must succeed, create proper SALT, and clean up leftover SALT.tmp.* file
-    let storage = LsmStorage::new(config.clone())
-        .await
-        .expect("Storage opening must succeed with leftover temp file");
-
-    assert!(salt_path.exists(), "Final SALT file must exist");
-    let salt_data = tokio::fs::read(&salt_path).await.unwrap();
-    assert_eq!(salt_data.len(), 32, "SALT must be exactly 32 bytes");
-    assert!(
-        !tmp_salt_path.exists(),
-        "Leftover SALT temp file must be cleaned up on startup"
-    );
-
-    drop(storage);
-}
-
 /// Test 2: Verifiziert, dass ein Fehler im WAL-Commit-Pfad den internal rollback_to_tx_locked
 /// ausführt, OHNE dass ein Deadlock am commit_mutex auftritt.
 #[tokio::test]

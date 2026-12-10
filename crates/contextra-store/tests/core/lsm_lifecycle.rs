@@ -268,16 +268,20 @@ async fn close_waits_for_in_flight_commit() {
             .unwrap(),
     );
     let latch = Latch::new();
+    // Im Aktorpfad vergleicht `TxMatch::Tx` mit der `CommitSeq`, nicht mit der `TxId`;
+    // gemeint ist der nächste Append.
     let _guard = storage
         .faults()
-        .arm(TxMatch::Tx(7), Action::Block(latch.clone()));
+        .arm(TxMatch::Any, Action::Block(latch.clone()));
 
     storage.put(TxId::new(7), b"inflight", b"v").await.unwrap();
     let committer = {
         let s = Arc::clone(&storage);
         tokio::spawn(async move { s.commit(TxId::new(7)).await })
     };
-    latch.entered().await;
+    tokio::time::timeout(Duration::from_secs(10), latch.entered())
+        .await
+        .expect("Commit muss den Haltepunkt erreichen");
 
     let closer = {
         let s = Arc::clone(&storage);
