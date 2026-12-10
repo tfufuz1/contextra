@@ -430,7 +430,7 @@ async fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
         "arena failure must reach the caller, got {result:?}"
     );
     assert_eq!(index.inner.hot.nodes.read().len(), 1);
-    assert!(!index.inner.hot.doc_to_node.read().contains_key(&2u64));
+    assert!(!index.inner.hot.doc_to_node.read().contains(ChunkSlot(2)));
 }
 
 #[tokio::test]
@@ -460,9 +460,9 @@ async fn test_delete_then_insert_keeps_ram_idx_and_doc_id_consistent() {
     index.commit_core(tx).await.expect("commit insert");
 
     let nodes = index.inner.hot.nodes.read();
-    for (doc, &idx) in index.inner.hot.doc_to_node.read().iter() {
+    for (doc, idx) in index.inner.hot.doc_to_node.read().iter() {
         let node = nodes.get(idx).expect("mapped node exists");
-        assert_eq!(u64::from(node.doc_id.as_u32()), *doc);
+        assert_eq!(node.doc_id, doc);
     }
     assert_eq!(index.inner.hot.arena.offsets.read().len(), nodes.len());
 }
@@ -762,4 +762,21 @@ async fn insert_nan_rejected() {
             "quantize ({label}): erwartet InvalidInput, erhalten: {err:?}"
         );
     }
+}
+
+/// VEC-WP-10c: ein weit entfernter Slot wird vor jeder Mutation abgewiesen.
+#[tokio::test]
+async fn test_far_slot_rejected_before_mutation() {
+    let index = HnswIndex::try_new(test_config(4)).expect("index");
+    let tx = TxId::new(1);
+    let res = index
+        .insert_core(tx, ChunkSlot(u32::MAX), &[1.0, 0.0, 0.0, 0.0])
+        .await;
+    let res = match res {
+        Ok(()) => index.commit_core(tx).await,
+        Err(e) => Err(e),
+    };
+    assert!(matches!(res, Err(VectorError::InvalidInput(_))), "{res:?}");
+    assert!(index.inner.hot.nodes.read().is_empty());
+    assert!(index.inner.hot.doc_to_node.read().is_empty());
 }

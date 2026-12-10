@@ -427,7 +427,7 @@ impl HnswIndexCore {
     }
 
     pub(super) fn do_delete(&self, id: ChunkSlot) -> Result<()> {
-        let node_idx = self.hot.doc_to_node.write().remove(&u64::from(id.as_u32()));
+        let node_idx = self.hot.doc_to_node.write().remove(id);
         if let Some(idx) = node_idx {
             self.cold.deleted_nodes.write().insert(idx as u64);
             self.hot.deleted_count.fetch_add(1, Ordering::SeqCst);
@@ -1259,7 +1259,7 @@ impl HnswIndexCore {
                 if ts_usize >= mmap_count {
                     let ram_idx = ts_usize - mmap_count;
                     if let Some(node) = nodes.get(ram_idx) {
-                        doc_map.remove(&u64::from(node.doc_id.as_u32()));
+                        doc_map.remove(node.doc_id);
                     }
                 }
                 deleted_nodes.insert(ts_id);

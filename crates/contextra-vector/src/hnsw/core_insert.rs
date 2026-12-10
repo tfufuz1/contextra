@@ -101,6 +101,8 @@ impl HnswIndexCore {
         }
 
         validate_vector(vector)?;
+        // Vor jeder Mutation prüfen, damit `apply_insert` keinen halben Zustand hinterlässt.
+        self.hot.doc_to_node.read().check_insertable(id)?;
 
         let vector_data = if self.cold.config.quantize {
             let q_guard = self.cold.quantizer.read();
@@ -433,7 +435,7 @@ impl HnswIndexCore {
         self.hot
             .doc_to_node
             .write()
-            .insert(u64::from(prepared.doc_id.as_u32()), prepared.new_idx);
+            .insert(prepared.doc_id, prepared.new_idx)?;
 
         let current_ep = self.hot.get_entry_point();
         if prepared.should_update_entry_point || current_ep.is_none() {
@@ -488,7 +490,6 @@ impl HnswIndexCore {
 
         let active_nodes: ahash::AHashSet<usize> = doc_map
             .values()
-            .copied()
             .filter(|&idx| !deleted.contains(idx as u64))
             .collect();
 
