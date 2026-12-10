@@ -43,6 +43,11 @@ const WRITER_CHANNEL_CAP: usize = 1024;
 const APPLIER_CHANNEL_CAP: usize = 256;
 /// Maximale Commits je Group-Commit-Batch (`D-04`).
 const MAX_BATCH_COMMITS: usize = 128;
+/// Bytegrenze je Group-Commit-Batch (geschätzte Anfragegröße, Rückstau `D-55`).
+///
+/// Begrenzt den Schreibpuffer, damit ein Batch aus vielen großen Anfragen den
+/// RAM nicht unbegrenzt belegt; der Rest wartet im gebundenen Eingangskanal.
+const MAX_BATCH_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Ergebnis einer `FlushBarrier` durch die Pipeline (`D-80`, `V4`).
 #[derive(Debug)]
@@ -269,6 +274,8 @@ impl Mfw5PipelineHandle {
             seg_path: init.active_seg_path,
             seg_offset: init.active_seg_offset,
             header_written: init.active_header_written,
+            seg_file: None,
+            write_buf: Vec::new(),
             prev_tag: init.initial_prev_tag,
             boot_random,
             frame_counter: 0,
@@ -511,6 +518,11 @@ struct WalWriterActorCtx {
     seg_path: PathBuf,
     seg_offset: u64,
     header_written: bool,
+    /// Offenes Schreib-Handle des aktiven Segments (`I-STO-11`): einmal je Segment
+    /// geöffnet, bei Rotation oder Schreibfehler verworfen.
+    seg_file: Option<Arc<dyn contextra_ports::VfsFile>>,
+    /// Wiederverwendeter Schreibpuffer für Header und Frames eines Batches.
+    write_buf: Vec<u8>,
     prev_tag: [u8; 16],
     boot_random: [u8; 8],
     frame_counter: u32,
@@ -808,6 +820,9 @@ impl WalWriterActorCtx {
         self.seg_path = self.data_dir.join(format!("wal_{:06}.wal", self.seg_id));
         self.seg_offset = 0;
         self.header_written = false;
+        // Das alte Handle wird hier geschlossen; im Modus `Synced` ist jeder Batch
+        // bereits per `fsync` dauerhaft, ein weiteres `fsync` entfällt (`R-4`).
+        self.seg_file = None;
         self.frame_counter = 0;
         let _ = next_first_seq;
         self.rng.fill_bytes(&mut self.boot_random);
@@ -893,6 +908,99 @@ fn is_delete_only(req: &CommitRequest) -> bool {
         | CommitRequest::BindFingerprint { .. }
         | CommitRequest::CompactCutover { .. } => false,
     }
+}
+/// Steuerdaten für [`write_wal_batch`] (Fehlerinjektion und `fsync`-Bedarf).
+struct WalBatchWrite {
+    do_sync: bool,
+    need_header: bool,
+    torn_write: Option<usize>,
+    injected_sync_errno: Option<i32>,
+}
+
+/// Schreibt einen kodierten Batch ab `offset` in das aktive Segment (`I-1`, `I-STO-11`).
+///
+/// Öffnet das Segment nur, wenn `cached` leer ist (erster Batch im Segment oder nach
+/// einem Fehler), und liefert das Handle für den nächsten Batch zurück. Bei `Synced`
+/// genau ein `sync_all`, beim ersten Header zusätzlich `sync_dir`.
+fn write_wal_batch(
+    io: &crate::io_seam::StoreIo,
+    seg_path: &std::path::Path,
+    cached: Option<Arc<dyn contextra_ports::VfsFile>>,
+    bytes: &[u8],
+    offset: u64,
+    ctl: WalBatchWrite,
+) -> std::result::Result<Arc<dyn contextra_ports::VfsFile>, (PoisonCauseKind, String)> {
+    let write_failed = |what: &str, e: &dyn std::fmt::Display| {
+        (PoisonCauseKind::WriteFailed, format!("{what}: {e}"))
+    };
+    let file: Arc<dyn contextra_ports::VfsFile> = match cached {
+        Some(file) => file,
+        None => {
+            if let Some(parent) = seg_path.parent() {
+                io.vfs()
+                    .create_dir_all(parent)
+                    .map_err(|e| write_failed("create wal dir failed", &e))?;
+            }
+            let opts = contextra_ports::VfsOpenOptions::write_create();
+            Arc::from(
+                io.vfs()
+                    .open(seg_path, &opts)
+                    .map_err(|e| write_failed("open wal failed", &e))?,
+            )
+        }
+    };
+    let write_all = |slice: &[u8]| -> std::result::Result<(), (PoisonCauseKind, String)> {
+        let mut off = 0usize;
+        while let Some(rem) = slice.get(off..).filter(|r| !r.is_empty()) {
+            let n = file
+                .write_at(rem, offset.saturating_add(off as u64))
+                .map_err(|e| write_failed("write wal failed", &e))?;
+            if n == 0 {
+                return Err((
+                    PoisonCauseKind::WriteFailed,
+                    "write wal returned 0 bytes".to_string(),
+                ));
+            }
+            off = off.saturating_add(n);
+        }
+        Ok(())
+    };
+    if let Some(limit) = ctl.torn_write {
+        let prefix_len = limit.min(bytes.len());
+        if let Some(slice) = bytes.get(..prefix_len) {
+            write_all(slice)?;
+        }
+        return Err((
+            PoisonCauseKind::WriteFailed,
+            format!("WAL torn write injected at {prefix_len} bytes"),
+        ));
+    }
+    write_all(bytes)?;
+    if ctl.do_sync {
+        if let Some(errno) = ctl.injected_sync_errno {
+            return Err((
+                PoisonCauseKind::FsyncFailed,
+                format!("WAL fsync failed (injected errno {errno})"),
+            ));
+        }
+        file.sync_all().map_err(|e| {
+            (
+                PoisonCauseKind::FsyncFailed,
+                format!("WAL fsync failed: {e}"),
+            )
+        })?;
+        if ctl.need_header {
+            if let Some(parent) = seg_path.parent() {
+                io.vfs().sync_dir(parent).map_err(|e| {
+                    (
+                        PoisonCauseKind::FsyncFailed,
+                        format!("WAL sync_dir failed: {e}"),
+                    )
+                })?;
+            }
+        }
+    }
+    Ok(file)
 }
 
 fn estimate_request_bytes(req: &CommitRequest) -> u64 {
@@ -1033,12 +1141,17 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
             }
             WriterCmd::Commit { req, reply } => {
                 let mut group = Vec::with_capacity(16);
+                let mut group_bytes = estimate_request_bytes(&req);
                 group.push((req, reply));
 
-                // Group-Commit-Drain OHNE Leerlauf-Timer (`D-04`).
-                while group.len() < MAX_BATCH_COMMITS {
+                // Group-Commit-Drain OHNE Leerlauf-Timer (`D-04`), begrenzt nach Anzahl
+                // und geschätzten Bytes (`D-55`).
+                while group.len() < MAX_BATCH_COMMITS && group_bytes < MAX_BATCH_BYTES {
                     match ctx.rx.try_recv() {
-                        Ok(WriterCmd::Commit { req, reply }) => group.push((req, reply)),
+                        Ok(WriterCmd::Commit { req, reply }) => {
+                            group_bytes = group_bytes.saturating_add(estimate_request_bytes(&req));
+                            group.push((req, reply));
+                        }
                         Ok(other) => {
                             pending_cmd = Some(other);
                             break;
@@ -1085,8 +1198,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     }
                 }
 
-                // Kodieren aller Frames in EINEN Batch-Puffer (`I-1`).
-                let mut wire_bytes = Vec::new();
+                // Kodieren von Header und allen Frames in EINEN wiederverwendeten Puffer (`I-1`).
                 let mut need_header =
                     ctx.durability_mode != DurabilityMode::MemoryOnly && !ctx.header_written;
                 let mut working_offset = if need_header {
@@ -1100,6 +1212,23 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     .first()
                     .map(|(b, _, _)| b.commit_seq)
                     .unwrap_or(ctx.next_seq);
+
+                let mut full_write = std::mem::take(&mut ctx.write_buf);
+                full_write.clear();
+                if need_header {
+                    let hdr = Mfw5Header {
+                        version: MFW5_FORMAT_VERSION,
+                        flags: if ctx.key_manager.is_some() {
+                            MFW5_FLAG_ENCRYPTED
+                        } else {
+                            0
+                        },
+                        first_seq: first_seq_for_hdr,
+                        seg_id: ctx.seg_id,
+                    };
+                    full_write.extend_from_slice(&hdr.encode());
+                }
+                let frames_start = full_write.len();
 
                 let mut encode_err: Option<ContextraError> = None;
                 for (batch, _, _) in &admitted {
@@ -1121,7 +1250,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     working_offset = working_offset.saturating_add(frame.len() as u64);
                     working_tag = next_tag;
                     working_counter = working_counter.saturating_add(1);
-                    wire_bytes.extend_from_slice(&frame);
+                    full_write.extend_from_slice(&frame);
                 }
 
                 if let Some(err) = encode_err {
@@ -1138,29 +1267,9 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 }
 
                 // Schritt 2b: genau ein `write` + `fsync` im `spawn_blocking` (`I-1`).
-                if ctx.durability_mode != DurabilityMode::MemoryOnly && !wire_bytes.is_empty() {
-                    let mut full_write = Vec::with_capacity(
-                        (if need_header {
-                            crate::wal::mfw5::MFW5_HEADER_LEN
-                        } else {
-                            0
-                        }) + wire_bytes.len(),
-                    );
-                    if need_header {
-                        let hdr = Mfw5Header {
-                            version: MFW5_FORMAT_VERSION,
-                            flags: if ctx.key_manager.is_some() {
-                                MFW5_FLAG_ENCRYPTED
-                            } else {
-                                0
-                            },
-                            first_seq: first_seq_for_hdr,
-                            seg_id: ctx.seg_id,
-                        };
-                        full_write.extend_from_slice(&hdr.encode());
-                    }
-                    full_write.extend_from_slice(&wire_bytes);
-
+                if ctx.durability_mode != DurabilityMode::MemoryOnly
+                    && full_write.len() > frames_start
+                {
                     #[cfg(feature = "fault-injection")]
                     let append_fault_kind = ctx
                         .faults
@@ -1184,104 +1293,57 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
 
                     let seg_path = ctx.seg_path.clone();
                     let vfs = ctx.io.clone();
+                    let cached_file = ctx.seg_file.take();
                     let write_offset = ctx.seg_offset;
                     let do_sync = ctx.durability_mode == DurabilityMode::Synced;
 
-                    let io_res: std::result::Result<(), (PoisonCauseKind, String)> =
+                    type WalIo = std::result::Result<
+                        Arc<dyn contextra_ports::VfsFile>,
+                        (PoisonCauseKind, String),
+                    >;
+                    let (io_res, returned_buf): (WalIo, Option<Vec<u8>>) =
                         if let Some(kind) = append_fault_kind {
-                            Err((
-                                PoisonCauseKind::WriteFailed,
-                                format!("injected WAL append failure: {kind:?}"),
-                            ))
+                            (
+                                Err((
+                                    PoisonCauseKind::WriteFailed,
+                                    format!("injected WAL append failure: {kind:?}"),
+                                )),
+                                Some(full_write),
+                            )
                         } else {
                             tokio::task::spawn_blocking(move || {
-                                if let Some(parent) = seg_path.parent() {
-                                    vfs.vfs().create_dir_all(parent).map_err(|e| {
-                                        (
-                                            PoisonCauseKind::WriteFailed,
-                                            format!("create wal dir failed: {e}"),
-                                        )
-                                    })?;
-                                }
-                                let opts = contextra_ports::VfsOpenOptions::write_create();
-                                let file = vfs.vfs().open(&seg_path, &opts).map_err(|e| {
-                                    (
-                                        PoisonCauseKind::WriteFailed,
-                                        format!("open wal failed: {e}"),
-                                    )
-                                })?;
-                                let write_chunk = |slice: &[u8]| -> std::result::Result<
-                                    (),
-                                    (PoisonCauseKind, String),
-                                > {
-                                    let mut off = 0usize;
-                                    while off < slice.len() {
-                                        let Some(rem) = slice.get(off..) else {
-                                            break;
-                                        };
-                                        let n = file
-                                            .write_at(rem, write_offset.saturating_add(off as u64))
-                                            .map_err(|e| {
-                                                (
-                                                    PoisonCauseKind::WriteFailed,
-                                                    format!("write wal failed: {e}"),
-                                                )
-                                            })?;
-                                        if n == 0 {
-                                            return Err((
-                                                PoisonCauseKind::WriteFailed,
-                                                "write wal returned 0 bytes".to_string(),
-                                            ));
-                                        }
-                                        off = off.saturating_add(n);
-                                    }
-                                    Ok(())
-                                };
-                                if let Some(limit) = torn_write {
-                                    let prefix_len = limit.min(full_write.len());
-                                    if let Some(slice) = full_write.get(..prefix_len) {
-                                        write_chunk(slice)?;
-                                    }
-                                    return Err((
-                                        PoisonCauseKind::WriteFailed,
-                                        format!("WAL torn write injected at {prefix_len} bytes"),
-                                    ));
-                                }
-                                write_chunk(&full_write)?;
-                                if do_sync {
-                                    if let Some(errno) = injected_sync_errno {
-                                        return Err((
-                                            PoisonCauseKind::FsyncFailed,
-                                            format!("WAL fsync failed (injected errno {errno})"),
-                                        ));
-                                    }
-                                    file.sync_all().map_err(|e| {
-                                        (
-                                            PoisonCauseKind::FsyncFailed,
-                                            format!("WAL fsync failed: {e}"),
-                                        )
-                                    })?;
-                                    if need_header {
-                                        if let Some(parent) = seg_path.parent() {
-                                            vfs.vfs().sync_dir(parent).map_err(|e| {
-                                                (
-                                                    PoisonCauseKind::FsyncFailed,
-                                                    format!("WAL sync_dir failed: {e}"),
-                                                )
-                                            })?;
-                                        }
-                                    }
-                                }
-                                Ok(())
+                                let res = write_wal_batch(
+                                    &vfs,
+                                    &seg_path,
+                                    cached_file,
+                                    &full_write,
+                                    write_offset,
+                                    WalBatchWrite {
+                                        do_sync,
+                                        need_header,
+                                        torn_write,
+                                        injected_sync_errno,
+                                    },
+                                );
+                                (res, Some(full_write))
                             })
                             .await
                             .unwrap_or_else(|e| {
-                                Err((
-                                    PoisonCauseKind::WriteFailed,
-                                    format!("WAL blocking task panicked: {e}"),
-                                ))
+                                (
+                                    Err((
+                                        PoisonCauseKind::WriteFailed,
+                                        format!("WAL blocking task panicked: {e}"),
+                                    )),
+                                    None,
+                                )
                             })
                         };
+                    if let Some(buf) = returned_buf {
+                        ctx.write_buf = buf;
+                    }
+                    let io_res = io_res.map(|file| {
+                        ctx.seg_file = Some(file);
+                    });
 
                     if let Err((cause, reason)) = io_res {
                         ctx.poison(cause);
