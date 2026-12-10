@@ -75,7 +75,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 3 | `V3E` | Gate `TxBuffer`-Nutzer außerhalb `store` (Gegenstück `engine` Schritt 3) | Rot-Probe | 0 nach `V3E` | S | 0 % |
 | 4 | `F0.2` | Gate Fassadenkanten und `pub fn` ≤ 20 (Gegenstück `contextra` Schritt 1) | Rot-Probe | grün nach `F1.8` | S | 0 % |
 | 5 | `F1.3` | Gate `class()` ohne Wildcard (Gegenstück `types` Schritt 1); Netz-Typen in `mcp` | Rot-Probe | grün | S | 0 % |
-| 6 | `F1.1` | ✔ Gate „nur eine `clippy.toml`“ (`tests/clippy_konfig.rs`, Gegenstück graph `G0`, `GX-1`) | Rot-Probe: leere `crates/contextra-graph/clippy.toml` | grün mit Selbsttest | S | 0 % |
+| 6 | `F1.1` | ✔ Gate „nur eine `clippy.toml`“ (`tests/clippy_konfig.rs`, Gegenstück graph `G0`, `GX-1`) | Rot-Probe: leere `crates/contextra-graph/clippy.toml` (danach wieder gelöscht) | grün mit Selbsttest | S | 0 % |
 
 ## 11. Teststrategie
 
