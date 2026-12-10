@@ -1,190 +1,137 @@
 //! # Konformitätsprüfsuite für den `GraphIndex`-Port (`conformance/graph`)
 //!
-//! Dieses Modul testet die vertraglichen Zusicherungen (Contract Invariants)
-//! für Wissensgraphen-Indizes des [`contextra_ports::GraphIndex`]-Ports.
+//! Der Port ist lesend und synchron (`I-GRA-4`). Die Suite baut jede Fixture über eine
+//! Fabrik aus Entitäten und Kanten; wie die Implementierung schreibt, ist nicht Teil
+//! des Vertrags.
 //!
 //! ## Getestete Verträge
-//! 1. **Kanten-Einfügen & Nachbarschaft:** Kanten mit `add_edge` tauchen in `neighbors` auf.
-//! 2. **Kanten-Entfernen:** Mit `remove_edge` entfernte Kanten verschwinden aus den Nachbarn.
-//! 3. **Mehrstufige Traversierung:** `traverse` findet Knoten über mehrere Hops hinweg (z. B. 2 Hops).
-//! 4. **Selbstkanten (Self-Loops):** Kanten von einem Knoten auf sich selbst führen nicht zu Endlosschleifen.
+//! 1. **Mehrstufige Traversierung:** `traverse_at` findet Knoten über zwei Hops, nicht drei.
+//! 2. **Selbstkanten:** Eine Kante auf sich selbst führt nicht in eine Endlosschleife.
+//! 3. **Mehrere Anker:** `multi_traverse_at` vereinigt die Treffer, absteigend nach Score.
+//! 4. **PPR:** Der Seed trägt Masse, unerreichbare Knoten tragen keine.
+//! 5. **Statistik:** `stats` zählt Entitäten und Kanten.
 
-use super::failure::setup_step;
 use super::failure::{ConformanceFailure, ConformanceResult};
 use contextra_ports::GraphIndex;
-use contextra_types::{Edge, Entity, EntityId, TxId};
-use std::future::Future;
+use contextra_types::{Edge, Entity, EntityId, PprConfig};
+
+const SUITE: &str = "GraphIndex";
+/// Lesestand „alles Bestätigte“.
+const AKTUELL: u64 = u64::MAX;
+
+fn fehler(test: &'static str, msg: String) -> ConformanceFailure {
+    ConformanceFailure::new(SUITE, test, msg)
+}
+
+fn knoten(id: u64) -> Entity {
+    Entity::new(EntityId::new(id), format!("N{id}"), "Concept")
+}
+
+fn kante(from: u64, to: u64) -> Edge {
+    Edge::new(EntityId::new(from), EntityId::new(to), "link")
+}
+
+fn ids(treffer: &[(EntityId, f32)]) -> Vec<EntityId> {
+    treffer.iter().map(|(id, _)| *id).collect()
+}
 
 // ANCHOR[contextra-testkit:CONF-GRAPH-SUITE-001]
-/// Führt die vollständige Konformitätsprüfung für eine [`GraphIndex`]-Implementierung durch.
+/// Prüft eine [`GraphIndex`]-Implementierung gegen den lesenden Port-Vertrag.
 ///
-/// **Parameter:**
-/// - `factory`: Asynchrone Closure, die eine frische Graphindex-Instanz erzeugt.
-///
-/// **Ablauf:**
-/// 1. Test 1: Entitäten anlegen, Kante hinzufügen und Nachbarschaft abfragen.
-/// 2. Test 2: Kante löschen und prüfen, dass sie nicht mehr als Nachbar erscheint.
-/// 3. Test 3: Pfad über zwei Kanten spannen und 2-Hop-Traversierung prüfen.
-/// 4. Test 4: Selbstkante anlegen und Nachbarschaftsfunktion auf Robustheit prüfen.
-///
-/// **Rückgabe:** `Ok(())` bei Vertragskonformität, andernfalls `Err(ConformanceFailure)`.
-pub async fn run_graph_index_suite<F, Fut, G>(factory: F) -> ConformanceResult
+/// `factory(entities, edges)` liefert einen Graphen, in dem genau diese Entitäten und
+/// Kanten bestätigt sind.
+pub fn run_graph_index_suite<F, G>(factory: F) -> ConformanceResult
 where
-    F: Fn() -> Fut,
-    Fut: Future<Output = G>,
+    F: Fn(&[Entity], &[Edge]) -> G,
     G: GraphIndex,
 {
-    let suite = "GraphIndex";
-
-    // Test 1: Add edge & neighbors
+    // 1. Kette 100 -> 101 -> 102 -> 103: zwei Hops erreichen 101 und 102, nicht 103.
     {
-        let graph = factory().await;
-        let tx = TxId::new(1);
-        let e1 = Entity::new(EntityId::new(1), "NodeA", "Concept");
-        let e2 = Entity::new(EntityId::new(2), "NodeB", "Concept");
-        setup_step(suite, graph.add_entity(tx, e1).await)?;
-        setup_step(suite, graph.add_entity(tx, e2).await)?;
-        if let Err(e) = graph
-            .add_edge(
-                tx,
-                Edge::new(EntityId::new(1), EntityId::new(2), "connects"),
-            )
-            .await
+        let graph = factory(
+            &[knoten(100), knoten(101), knoten(102), knoten(103)],
+            &[kante(100, 101), kante(101, 102), kante(102, 103)],
+        );
+        let t = graph
+            .traverse_at(EntityId::new(100), 2, AKTUELL)
+            .map_err(|e| fehler("traversal", format!("traverse_at failed: {e:?}")))?;
+        let got = ids(&t);
+        if !got.contains(&EntityId::new(101))
+            || !got.contains(&EntityId::new(102))
+            || got.contains(&EntityId::new(103))
         {
-            return Err(ConformanceFailure::new(
-                suite,
-                "add_edge_neighbors",
-                format!("add_edge failed: {e:?}"),
-            ));
-        }
-        setup_step(suite, graph.commit(tx).await)?;
-
-        let nbs = match graph.neighbors(EntityId::new(1)).await {
-            Ok(n) => n,
-            Err(e) => {
-                return Err(ConformanceFailure::new(
-                    suite,
-                    "add_edge_neighbors",
-                    format!("neighbors failed: {e:?}"),
-                ))
-            }
-        };
-        if !nbs.contains(&EntityId::new(2)) {
-            return Err(ConformanceFailure::new(
-                suite,
-                "add_edge_neighbors",
-                format!("neighbors of NodeA should contain NodeB, got {nbs:?}"),
-            ));
-        }
-    }
-
-    // Test 2: Remove edge
-    {
-        let graph = factory().await;
-        let tx1 = TxId::new(10);
-        setup_step(
-            suite,
-            graph
-                .add_edge(tx1, Edge::new(EntityId::new(10), EntityId::new(20), "rel"))
-                .await,
-        )?;
-        setup_step(suite, graph.commit(tx1).await)?;
-
-        let tx2 = TxId::new(11);
-        if let Err(e) = graph
-            .remove_edge(tx2, EntityId::new(10), EntityId::new(20))
-            .await
-        {
-            return Err(ConformanceFailure::new(
-                suite,
-                "remove_edge",
-                format!("remove_edge failed: {e:?}"),
-            ));
-        }
-        setup_step(suite, graph.commit(tx2).await)?;
-
-        let nbs = match graph.neighbors(EntityId::new(10)).await {
-            Ok(n) => n,
-            Err(e) => {
-                return Err(ConformanceFailure::new(
-                    suite,
-                    "remove_edge",
-                    format!("neighbors failed: {e:?}"),
-                ))
-            }
-        };
-        if nbs.contains(&EntityId::new(20)) {
-            return Err(ConformanceFailure::new(
-                suite,
-                "remove_edge",
-                format!("removed edge still visible in neighbors: {nbs:?}"),
-            ));
-        }
-    }
-
-    // Test 3: Traversal
-    {
-        let graph = factory().await;
-        let tx = TxId::new(20);
-        setup_step(
-            suite,
-            graph
-                .add_edge(
-                    tx,
-                    Edge::new(EntityId::new(100), EntityId::new(101), "link"),
-                )
-                .await,
-        )?;
-        setup_step(
-            suite,
-            graph
-                .add_edge(
-                    tx,
-                    Edge::new(EntityId::new(101), EntityId::new(102), "link"),
-                )
-                .await,
-        )?;
-        setup_step(suite, graph.commit(tx).await)?;
-
-        let trav = match graph.traverse(EntityId::new(100), 2).await {
-            Ok(t) => t,
-            Err(e) => {
-                return Err(ConformanceFailure::new(
-                    suite,
-                    "traversal",
-                    format!("traverse failed: {e:?}"),
-                ))
-            }
-        };
-        let ids: Vec<EntityId> = trav.into_iter().map(|(id, _)| id).collect();
-        if !ids.contains(&EntityId::new(101)) || !ids.contains(&EntityId::new(102)) {
-            return Err(ConformanceFailure::new(
-                suite,
+            return Err(fehler(
                 "traversal",
-                format!("2-hop traversal expected 101 and 102, got {ids:?}"),
+                format!("2-hop traversal expected exactly 101 and 102, got {got:?}"),
             ));
         }
     }
 
-    // Test 4: Self-loop
+    // 2. Selbstkante: terminiert und liefert höchstens den Knoten selbst.
     {
-        let graph = factory().await;
-        let tx = TxId::new(30);
-        let loop_edge = Edge::new(EntityId::new(50), EntityId::new(50), "self_loop");
-        setup_step(suite, graph.add_edge(tx, loop_edge).await)?;
-        setup_step(suite, graph.commit(tx).await)?;
+        let graph = factory(&[knoten(50)], &[kante(50, 50)]);
+        let t = graph
+            .traverse_at(EntityId::new(50), 3, AKTUELL)
+            .map_err(|e| fehler("self_loop", format!("traverse_at failed: {e:?}")))?;
+        if ids(&t).iter().any(|id| *id != EntityId::new(50)) {
+            return Err(fehler("self_loop", format!("unexpected nodes: {t:?}")));
+        }
+    }
 
-        let nbs = match graph.neighbors(EntityId::new(50)).await {
-            Ok(n) => n,
-            Err(e) => {
-                return Err(ConformanceFailure::new(
-                    suite,
-                    "self_loop",
-                    format!("neighbors on self loop failed: {e:?}"),
-                ))
-            }
+    // 3. Zwei Anker 1 -> 2 und 3 -> 4: beide Ziele, absteigend sortiert.
+    {
+        let graph = factory(
+            &[knoten(1), knoten(2), knoten(3), knoten(4)],
+            &[kante(1, 2), kante(3, 4)],
+        );
+        let t = graph
+            .multi_traverse_at(&[EntityId::new(1), EntityId::new(3)], 1, AKTUELL)
+            .map_err(|e| fehler("multi_traverse", format!("multi_traverse_at failed: {e:?}")))?;
+        let got = ids(&t);
+        if !got.contains(&EntityId::new(2)) || !got.contains(&EntityId::new(4)) {
+            return Err(fehler(
+                "multi_traverse",
+                format!("expected 2 and 4, got {got:?}"),
+            ));
+        }
+        if t.windows(2).any(|w| matches!(w, [a, b] if a.1 < b.1)) {
+            return Err(fehler(
+                "multi_traverse",
+                format!("not sorted descending: {t:?}"),
+            ));
+        }
+    }
+
+    // 4. PPR: Seed 10 -> 11, isolierter Knoten 12 bekommt keine Masse.
+    {
+        let graph = factory(&[knoten(10), knoten(11), knoten(12)], &[kante(10, 11)]);
+        let r = graph
+            .personalized_page_rank_at(&[EntityId::new(10)], &PprConfig::default(), AKTUELL)
+            .map_err(|e| fehler("ppr", format!("personalized_page_rank_at failed: {e:?}")))?;
+        let masse = |id: u64| {
+            r.iter()
+                .find(|(e, _)| *e == EntityId::new(id))
+                .map_or(0.0, |(_, s)| *s)
         };
-        let _ = nbs;
+        if masse(10) <= 0.0 || masse(11) <= 0.0 || masse(12) > 0.0 {
+            return Err(fehler(
+                "ppr",
+                format!("unexpected rank distribution: {r:?}"),
+            ));
+        }
+    }
+
+    // 5. Statistik.
+    {
+        let graph = factory(&[knoten(1), knoten(2)], &[kante(1, 2)]);
+        let s = graph
+            .stats()
+            .map_err(|e| fehler("stats", format!("stats failed: {e:?}")))?;
+        if s.num_entities != 2 || s.num_edges != 1 {
+            return Err(fehler(
+                "stats",
+                format!("expected 2 entities and 1 edge, got {s:?}"),
+            ));
+        }
     }
 
     Ok(())

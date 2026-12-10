@@ -33,7 +33,6 @@
     )
 )]
 
-pub mod arc_slice;
 pub mod codec;
 pub mod csr;
 pub mod erasure;
@@ -41,8 +40,9 @@ pub mod error;
 pub mod ppr;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod test_doubles;
+#[cfg(test)]
+mod test_log;
 
-pub use arc_slice::ArcSlice;
 pub use contextra_types::EntityId;
 pub use csr::CsrGraph;
 pub use erasure::{GraphErasure, GraphScanner};

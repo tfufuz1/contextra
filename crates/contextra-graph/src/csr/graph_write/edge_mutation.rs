@@ -9,9 +9,10 @@ use contextra_types::{ContextraError, DocId, EntityId, Result, TxId};
 use std::sync::Arc;
 
 impl CsrGraph {
+    /// Fügt eine Kante direkt (ohne Transaktion, ohne Persistenz) ein und veröffentlicht sofort.
     #[allow(clippy::too_many_arguments)]
-    pub async fn add_edge(
-        self: &Arc<Self>,
+    pub(crate) fn insert_edge_full(
+        &self,
         from: EntityId,
         to: EntityId,
         weight: f32,
@@ -20,8 +21,6 @@ impl CsrGraph {
         business_valid_from: Option<i64>,
         business_valid_to: Option<i64>,
         source_doc_id: Option<DocId>,
-        _predicate_hash: Option<[u8; 32]>,
-        _object_repr: Option<Vec<u8>>,
     ) -> Result<()> {
         if !weight.is_finite() || weight < 0.0 {
             return Err(ContextraError::InvalidInput(
@@ -61,31 +60,25 @@ impl CsrGraph {
         };
 
         if needs_compact {
-            self.compact_async().await?;
+            self.compact_within_budget();
         }
 
         Ok(())
     }
 
-    pub async fn insert_edge_direct(
-        self: &Arc<Self>,
-        from: EntityId,
-        to: EntityId,
-        weight: f32,
-    ) -> Result<()> {
-        self.add_edge(from, to, weight, None, None, None, None, None, None, None)
-            .await
+    pub fn insert_edge_direct(&self, from: EntityId, to: EntityId, weight: f32) -> Result<()> {
+        self.insert_edge_full(from, to, weight, None, None, None, None, None)
     }
 
-    pub async fn insert_edge_direct_with_validity(
-        self: &Arc<Self>,
+    pub fn insert_edge_direct_with_validity(
+        &self,
         from: EntityId,
         to: EntityId,
         weight: f32,
         tx_valid_from: Option<TxId>,
         tx_valid_to: Option<TxId>,
     ) -> Result<()> {
-        self.add_edge(
+        self.insert_edge_full(
             from,
             to,
             weight,
@@ -94,15 +87,12 @@ impl CsrGraph {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn insert_edge_direct_with_bitemporal_validity(
-        self: &Arc<Self>,
+    pub fn insert_edge_direct_with_bitemporal_validity(
+        &self,
         from: EntityId,
         to: EntityId,
         weight: f32,
@@ -112,7 +102,7 @@ impl CsrGraph {
         business_valid_to: Option<i64>,
         source_doc_id: Option<DocId>,
     ) -> Result<()> {
-        self.add_edge(
+        self.insert_edge_full(
             from,
             to,
             weight,
@@ -121,10 +111,7 @@ impl CsrGraph {
             business_valid_from,
             business_valid_to,
             source_doc_id,
-            None,
-            None,
         )
-        .await
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -17,18 +17,18 @@
 )]
 
 use contextra_graph::csr::{CsrGraph, CsrGraphConfig};
+use contextra_graph::test_doubles::block_on;
 use contextra_types::{Entity, EntityId};
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::sync::Arc;
-use tokio::runtime::Runtime;
 
-fn build_graph_with_binary_edges(rt: &Runtime, n_nodes: usize, n_edges: usize) -> Arc<CsrGraph> {
+fn build_graph_with_binary_edges(n_nodes: usize, n_edges: usize) -> Arc<CsrGraph> {
     let graph = Arc::new(CsrGraph::with_config(CsrGraphConfig {
         rebuild_threshold: 10_000_000,
         ..Default::default()
     }));
 
-    rt.block_on(async {
+    block_on(async {
         for i in 0..n_nodes {
             graph
                 .insert_entity_direct(Entity::new(
@@ -48,7 +48,6 @@ fn build_graph_with_binary_edges(rt: &Runtime, n_nodes: usize, n_edges: usize) -
 
             graph
                 .insert_edge_direct(EntityId::new(src as u64), EntityId::new(dst as u64), 1.0)
-                .await
                 .unwrap();
         }
         graph.compact();
@@ -58,7 +57,6 @@ fn build_graph_with_binary_edges(rt: &Runtime, n_nodes: usize, n_edges: usize) -
 }
 
 fn bench_binary_edge_regression(c: &mut Criterion) {
-    let rt = Runtime::new().unwrap();
     let mut group = c.benchmark_group("binary_edge_regression");
     group.sample_size(10);
 
@@ -91,7 +89,7 @@ fn bench_binary_edge_regression(c: &mut Criterion) {
                         g
                     },
                     |g| {
-                        rt.block_on(async {
+                        block_on(async {
                             let mut seed = 12345u64;
                             for _ in 0..e {
                                 seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -105,7 +103,6 @@ fn bench_binary_edge_regression(c: &mut Criterion) {
                                         EntityId::new(dst as u64),
                                         1.0,
                                     )
-                                    .await
                                     .unwrap(),
                                 );
                             }
@@ -117,20 +114,13 @@ fn bench_binary_edge_regression(c: &mut Criterion) {
 
         group.throughput(Throughput::Elements(1));
         // 2. Traversal/Lookup benchmarks
-        let binary_graph = build_graph_with_binary_edges(&rt, n_nodes, n_edges);
+        let binary_graph = build_graph_with_binary_edges(n_nodes, n_edges);
 
         group.bench_with_input(
             BenchmarkId::new("binary_edge_lookup", format!("n={n_nodes}_e={n_edges}")),
             &n_nodes,
             |b, _| {
-                b.to_async(&rt).iter(|| async {
-                    black_box(
-                        binary_graph
-                            .neighbors(black_box(EntityId::new(0)))
-                            .await
-                            .expect("neighbors"),
-                    )
-                });
+                b.iter(|| black_box(binary_graph.neighbors(black_box(EntityId::new(0)))));
             },
         );
     }

@@ -27,9 +27,9 @@ async fn test_in_memory_storage_engine_conformance() {
     );
 }
 
-#[tokio::test]
-async fn test_in_memory_graph_index_conformance() {
-    let result = run_graph_index_suite(|| async { InMemoryGraphIndex::new() }).await;
+#[test]
+fn test_in_memory_graph_index_conformance() {
+    let result = run_graph_index_suite(InMemoryGraphIndex::from_parts);
     assert!(
         result.is_ok(),
         "InMemoryGraphIndex must pass conformance suite: {result:?}"
@@ -254,20 +254,20 @@ async fn test_graph_index_empty_and_unknown_queries() {
     let graph = InMemoryGraphIndex::new();
 
     // Neighbors of unknown node
-    let nbs = graph.neighbors(EntityId::new(999)).await.unwrap();
+    let nbs = graph.neighbors(EntityId::new(999));
     assert!(nbs.is_empty());
 
     // Traversal on unknown node
-    let trav = graph.traverse(EntityId::new(999), 3).await.unwrap();
+    let trav = graph.traverse(EntityId::new(999), 3);
     assert!(trav.is_empty());
 
     // Traversal with 0 max_hops
-    let trav_zero = graph.traverse(EntityId::new(999), 0).await.unwrap();
+    let trav_zero = graph.traverse(EntityId::new(999), 0);
     assert!(trav_zero.is_empty());
 
     // Graph length and stats on empty graph
-    assert_eq!(graph.len().await, 0);
-    let stats = graph.stats().await.unwrap();
+    assert_eq!(graph.len(), 0);
+    let stats = graph.stats().unwrap();
     assert_eq!(stats.num_entities, 0);
     assert_eq!(stats.num_edges, 0);
 }
@@ -277,14 +277,12 @@ async fn test_graph_index_remove_nonexistent_edge() {
     let graph = InMemoryGraphIndex::new();
     let tx = TxId::new(1);
 
-    // Removing edge that does not exist should not fail
-    let rem_res = graph
-        .remove_edge(tx, EntityId::new(1), EntityId::new(2))
-        .await;
-    assert!(rem_res.is_ok());
-
-    let commit_res = graph.commit(tx).await;
-    assert!(commit_res.is_ok());
+    // Removing edge that does not exist is harmless
+    graph.add_entity(tx, Entity::new(EntityId::new(1), "A", "T"));
+    graph.remove_edge(tx, EntityId::new(1), EntityId::new(2));
+    graph.commit(tx);
+    assert_eq!(graph.len(), 1);
+    assert!(graph.neighbors(EntityId::new(1)).is_empty());
 }
 
 #[tokio::test]
@@ -295,25 +293,25 @@ async fn test_graph_index_duplicate_entities_and_edges() {
     // Add entity twice
     let e1 = Entity::new(EntityId::new(1), "Original", "TypeA");
     let e1_dup = Entity::new(EntityId::new(1), "Updated", "TypeA");
-    graph.add_entity(tx, e1).await.unwrap();
-    graph.add_entity(tx, e1_dup).await.unwrap();
+    graph.add_entity(tx, e1);
+    graph.add_entity(tx, e1_dup);
 
     // Add edge twice
     let edge1 = Edge::new(EntityId::new(1), EntityId::new(2), "rel");
     let edge2 = Edge::new(EntityId::new(1), EntityId::new(2), "rel");
-    graph.add_edge(tx, edge1).await.unwrap();
-    graph.add_edge(tx, edge2).await.unwrap();
+    graph.add_edge(tx, edge1);
+    graph.add_edge(tx, edge2);
 
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     // Len should reflect 1 entity, stats reflect 1 edge
-    assert_eq!(graph.len().await, 1);
-    let stats = graph.stats().await.unwrap();
+    assert_eq!(graph.len(), 1);
+    let stats = graph.stats().unwrap();
     assert_eq!(stats.num_entities, 1);
     assert_eq!(stats.num_edges, 1);
 
     // Neighbors should not duplicate EntityId(2)
-    let nbs = graph.neighbors(EntityId::new(1)).await.unwrap();
+    let nbs = graph.neighbors(EntityId::new(1));
     assert_eq!(nbs, vec![EntityId::new(2)]);
 }
 
@@ -330,13 +328,13 @@ async fn test_graph_index_cycle_and_decay_traversal() {
     let mut e3 = Edge::new(EntityId::new(3), EntityId::new(1), "link");
     e3.weight = 1.0;
 
-    graph.add_edge(tx, e1).await.unwrap();
-    graph.add_edge(tx, e2).await.unwrap();
-    graph.add_edge(tx, e3).await.unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.add_edge(tx, e1);
+    graph.add_edge(tx, e2);
+    graph.add_edge(tx, e3);
+    graph.commit(tx);
 
     // Traversal from 1 for 5 hops: cycle should not loop infinitely
-    let trav = graph.traverse(EntityId::new(1), 5).await.unwrap();
+    let trav = graph.traverse(EntityId::new(1), 5);
     assert!(!trav.is_empty());
 
     // Traversal results are sorted descending by score
@@ -353,11 +351,11 @@ async fn test_graph_index_rollback() {
     let tx = TxId::new(30);
 
     let e = Entity::new(EntityId::new(10), "RollbackNode", "Test");
-    graph.add_entity(tx, e).await.unwrap();
-    graph.rollback(tx).await.unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.add_entity(tx, e);
+    graph.rollback(tx);
+    graph.commit(tx);
 
-    assert_eq!(graph.len().await, 0);
+    assert_eq!(graph.len(), 0);
 }
 
 // ============================================================================

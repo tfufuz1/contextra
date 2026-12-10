@@ -107,7 +107,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- |
 | `contextra-store` | Matrix und Kanarien (testkit Schritt 1–2) | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-ports` | übernimmt Vertragstests (testkit Schritt 3) | `crates/contextra-ports/PLAN.md` §14 |
-| `contextra-graph` | Konformanz `GraphIndex` ohne `CommunityResolver` (✔ graph `G2`), `in_memory_graph` mitziehen (graph `G4`) | `crates/contextra-graph/PLAN.md` §14 |
+| `contextra-graph` | Konformanz `GraphIndex` ohne `CommunityResolver` (✔ graph `G2`), ✔ `in_memory_graph` synchron, Konformanzsuite synchron mit Mutant-Selbsttest (graph `G4`) | `crates/contextra-graph/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 

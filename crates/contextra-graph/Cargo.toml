@@ -38,7 +38,6 @@ thiserror = { workspace = true }
 [dev-dependencies]
 # Selbstreferenz: aktiviert `test-utils` nur für Tests, Benches und Beispiele dieser Crate.
 contextra-graph = { path = ".", features = ["test-utils"] }
-tokio = { workspace = true, features = ["full", "test-util"] }
 proptest = "1.4"
 tracing-subscriber = { workspace = true }
 criterion = { workspace = true }

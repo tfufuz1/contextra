@@ -158,8 +158,8 @@ fn g2_entfallene_graph_module_fehlen() -> Result<(), String> {
 }
 
 /// Sperrklinke für die öffentliche Oberfläche von `contextra-graph` (graph `G2`, `GX-8`).
-/// Gemessen nach `G2`: 100. Ziel nach `G4`: höchstens 60. Nur senken, nie anheben.
-const GRAPH_PUB_FN_MAX: usize = 100;
+/// Gemessen nach `G2`: 100; nach `G4` höchstens 60 (`D-134`). Nur senken, nie anheben.
+const GRAPH_PUB_FN_MAX: usize = 60;
 
 fn zaehle_pub_fn(src: &str) -> usize {
     strip_comments_and_strings(src)
@@ -242,7 +242,9 @@ fn f15_types_ohne_bincode() -> Result<(), String> {
     if treffer.is_empty() {
         Ok(())
     } else {
-        Err(format!("contextra-types hängt ab von {treffer:?} (types F1.5)"))
+        Err(format!(
+            "contextra-types hängt ab von {treffer:?} (types F1.5)"
+        ))
     }
 }
 
@@ -254,4 +256,89 @@ fn g3_selbsttest_abhaengigkeitssuche() {
         vec!["bincode", "arc-swap"]
     );
     assert!(verbotene_abhaengigkeiten("[features]\nbincode = []\n").is_empty());
+}
+
+/// Liefert die Einträge der Liste `default-members` aus dem Root-Manifest.
+fn default_members(manifest: &str) -> Vec<String> {
+    let Some(start) = manifest.find("default-members") else {
+        return Vec::new();
+    };
+    let rest = manifest.get(start..).unwrap_or_default();
+    let Some(ende) = rest.find(']') else {
+        return Vec::new();
+    };
+    rest.get(..ende)
+        .unwrap_or_default()
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `I-GRA-1`/`D-73` (graph `G4`): der Graph ist kein `default-member`.
+#[test]
+fn g4_graph_nicht_in_default_members() -> Result<(), String> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+    let src = std::fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
+    let members = default_members(&src);
+    if members.is_empty() {
+        return Err("Root-Manifest ohne `default-members`".into());
+    }
+    if members.iter().any(|m| m.ends_with("contextra-graph")) {
+        return Err("contextra-graph steht in `default-members` (graph G4, D-73)".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn g4_selbsttest_default_members() {
+    let probe = "[workspace]\nmembers = [\"a\"]\ndefault-members = [\n    \"crates/x\",\n    \"crates/contextra-graph\",\n]\n";
+    assert_eq!(
+        default_members(probe),
+        vec!["crates/x", "crates/contextra-graph"]
+    );
+}
+
+/// Dateien, die den `GraphIndex`-Vertrag definieren oder implementieren (`I-GRA-4`).
+const GRAPH_TRAIT_DATEIEN: [&str; 2] = [
+    "crates/contextra-ports/src/graph_index.rs",
+    "crates/contextra-graph/src/csr/graph_index/mod.rs",
+];
+
+/// Liefert die Verstöße gegen `I-GRA-4`: `async`, `.await`, `BoxFuture` oder `tokio` im Code.
+fn async_spuren(src: &str) -> Vec<&'static str> {
+    let code = strip_comments_and_strings(src);
+    ["async ", ".await", "BoxFuture", "tokio"]
+        .into_iter()
+        .filter(|m| code.contains(m))
+        .collect()
+}
+
+/// `I-GRA-4` (graph `G4`, `D-72`): `GraphIndex` ist synchron und ohne I/O.
+#[test]
+fn g4_graph_index_synchron() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut verstoesse = Vec::new();
+    for rel in GRAPH_TRAIT_DATEIEN {
+        let src = std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
+        let treffer = async_spuren(&src);
+        if !treffer.is_empty() {
+            verstoesse.push(format!("{rel}: {treffer:?}"));
+        }
+    }
+    if verstoesse.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("I-GRA-4 verletzt (graph G4): {verstoesse:#?}"))
+    }
+}
+
+#[test]
+fn g4_selbsttest_async_spuren() {
+    assert_eq!(
+        async_spuren("fn a<'a>(&'a self) -> BoxFuture<'a, ()> { Box::pin(async move {}) }"),
+        vec!["async ", "BoxFuture"]
+    );
+    assert!(async_spuren("// async BoxFuture tokio\nfn a(&self) -> usize { 1 }").is_empty());
 }

@@ -40,7 +40,6 @@ default-members = [
     "crates/contextra-engine",
     "crates/contextra",
     "crates/contextra-testkit",
-    "crates/contextra-graph",
     "crates/contextra-ingest",
     "tests/arch",
 ]

@@ -6,32 +6,16 @@
 use super::super::*;
 use crate::csr::CsrGraph;
 use ahash::AHashSet as HashSet;
-use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
 use std::sync::Arc;
 
-struct LogCaptureLayer(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
-    fn on_event(
-        &self,
-        event: &tracing::Event<'_>,
-        _ctx: tracing_subscriber::layer::Context<'_, S>,
-    ) {
-        let mut visitor = StringVisitor(String::new());
-        event.record(&mut visitor);
-        self.0.lock().unwrap().push(visitor.0);
-    }
-}
-struct StringVisitor(String);
-impl tracing::field::Visit for StringVisitor {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.0.push_str(&format!("{}={:?} ", field.name(), value));
-    }
+// ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-001]
+#[test]
+fn test_ppr_warn_on_non_convergence_suppressible() {
+    crate::test_doubles::block_on(test_ppr_warn_on_non_convergence_suppressible_body())
 }
 
-// ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-001]
-#[tokio::test]
-async fn test_ppr_warn_on_non_convergence_suppressible() {
+async fn test_ppr_warn_on_non_convergence_suppressible_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -49,7 +33,7 @@ async fn test_ppr_warn_on_non_convergence_suppressible() {
             .await
             .unwrap(); // unwrap
     }
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     // Config with max_iterations: 1 and warn_on_non_convergence: false
     let config = PprConfig {
@@ -61,10 +45,7 @@ async fn test_ppr_warn_on_non_convergence_suppressible() {
     };
 
     let seed = EntityId::new(1);
-    let results = graph
-        .personalized_page_rank(&[seed], &config)
-        .await
-        .unwrap(); // unwrap
+    let results = graph.personalized_page_rank(&[seed], &config); // unwrap
 
     assert!(
             !results.is_empty(),
@@ -73,14 +54,15 @@ async fn test_ppr_warn_on_non_convergence_suppressible() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-002]
-#[tokio::test]
-async fn test_ppr_non_convergence_logs_warning_and_returns_best_effort() {
-    use tracing_subscriber::layer::SubscriberExt;
+#[test]
+fn test_ppr_non_convergence_logs_warning_and_returns_best_effort() {
+    crate::test_doubles::block_on(
+        test_ppr_non_convergence_logs_warning_and_returns_best_effort_body(),
+    )
+}
 
-    let logs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let capture_layer = LogCaptureLayer(logs.clone());
-    let subscriber = tracing_subscriber::registry().with(capture_layer);
-    let _guard = tracing::subscriber::set_default(subscriber);
+async fn test_ppr_non_convergence_logs_warning_and_returns_best_effort_body() {
+    crate::test_log::start();
 
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
@@ -100,7 +82,7 @@ async fn test_ppr_non_convergence_logs_warning_and_returns_best_effort() {
             .await
             .unwrap(); // unwrap allowed
     }
-    graph.commit(tx).await.unwrap(); // unwrap allowed
+    graph.commit(tx); // unwrap allowed
 
     // Set max_iterations very low (2) and convergence_epsilon very small (1e-12)
     // so that power iteration cannot reach convergence in 2 iterations
@@ -113,17 +95,14 @@ async fn test_ppr_non_convergence_logs_warning_and_returns_best_effort() {
     };
 
     let seed = EntityId::new(1);
-    let results = graph
-        .personalized_page_rank(&[seed], &config)
-        .await
-        .unwrap(); // unwrap allowed
+    let results = graph.personalized_page_rank(&[seed], &config); // unwrap allowed
 
     assert!(
         !results.is_empty(),
         "Best-effort results must be returned on non-convergence"
     );
 
-    let captured = logs.lock().unwrap(); // unwrap allowed
+    let captured = crate::test_log::take();
     let warning_found = captured.iter().any(|msg| {
             msg.contains("Personalized PageRank power iteration reached maximum iterations without reaching convergence")
                 && msg.contains("max_iterations=2")
@@ -133,13 +112,17 @@ async fn test_ppr_non_convergence_logs_warning_and_returns_best_effort() {
     assert!(
         warning_found,
         "Expected structured warning log on PPR non-convergence, got logs: {:?}",
-        *captured
+        captured
     );
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-003]
-#[tokio::test]
-async fn test_ppr_pathological_max_iterations_ceiling() {
+#[test]
+fn test_ppr_pathological_max_iterations_ceiling() {
+    crate::test_doubles::block_on(test_ppr_pathological_max_iterations_ceiling_body())
+}
+
+async fn test_ppr_pathological_max_iterations_ceiling_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -163,7 +146,7 @@ async fn test_ppr_pathological_max_iterations_ceiling() {
         .add_bidirectional(tx, EntityId::new(3), EntityId::new(4), "edge")
         .await
         .unwrap(); // unwrap allowed
-    graph.commit(tx).await.unwrap(); // unwrap allowed
+    graph.commit(tx); // unwrap allowed
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -174,19 +157,19 @@ async fn test_ppr_pathological_max_iterations_ceiling() {
     };
 
     // Terminierung selbst ist die Prüfung: ohne Iterationsdeckel konvergiert 1e-15 nicht.
-    let results = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap allowed
+    let results = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap allowed
 
     assert!(!results.is_empty());
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-004]
-#[tokio::test]
-async fn test_ppr_ignores_deleted_entities() {
+#[test]
+fn test_ppr_ignores_deleted_entities() {
+    crate::test_doubles::block_on(test_ppr_ignores_deleted_entities_body())
+}
+
+async fn test_ppr_ignores_deleted_entities_body() {
     use crate::test_doubles::InMemoryStorageEngine;
-    use contextra_ports::StorageEngine;
     use std::sync::Arc;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
@@ -219,22 +202,13 @@ async fn test_ppr_ignores_deleted_entities() {
         .add_edge(tx, Edge::new(id_b, id_c, "link"))
         .await
         .unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
-    // Mark Node B (id_b=2) as deleted in storage
-    let tx_del = TxId::new(2);
-    let tombstone_key = format!("graph:entity:deleted:{}", id_b.0);
-    storage
-        .put(tx_del, tombstone_key.as_bytes(), b"deleted")
-        .await
-        .unwrap();
-    storage.commit(tx_del).await.unwrap();
+    // Mark Node B (id_b=2) as deleted (remove_entity)
+    graph.remove_entity(TxId::new(2), id_b).await.unwrap();
 
     let config = PprConfig::default();
-    let results = graph
-        .personalized_page_rank(&[id_a], &config)
-        .await
-        .unwrap();
+    let results = graph.personalized_page_rank(&[id_a], &config);
 
     // Node B must NOT be present in results
     let ids: Vec<_> = results.iter().map(|(id, _)| *id).collect();
@@ -252,10 +226,13 @@ async fn test_ppr_ignores_deleted_entities() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-005]
-#[tokio::test]
-async fn test_ppr_phantom_node_no_rank_mass() {
+#[test]
+fn test_ppr_phantom_node_no_rank_mass() {
+    crate::test_doubles::block_on(test_ppr_phantom_node_no_rank_mass_body())
+}
+
+async fn test_ppr_phantom_node_no_rank_mass_body() {
     use crate::test_doubles::InMemoryStorageEngine;
-    use contextra_ports::StorageEngine;
     use std::sync::Arc;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
@@ -302,22 +279,16 @@ async fn test_ppr_phantom_node_no_rank_mass() {
         .add_edge(tx, Edge::new(id_a, id_c, "link"))
         .await
         .unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     // Mark Node B as deleted
-    let tx_del = TxId::new(2);
-    let tombstone_key = format!("graph:entity:deleted:{}", id_phantom_b.0);
-    storage
-        .put(tx_del, tombstone_key.as_bytes(), b"deleted")
+    graph
+        .remove_entity(TxId::new(2), id_phantom_b)
         .await
         .unwrap();
-    storage.commit(tx_del).await.unwrap();
 
     let config = PprConfig::default();
-    let results = graph
-        .personalized_page_rank(&[id_a, id_c, id_d], &config)
-        .await
-        .unwrap();
+    let results = graph.personalized_page_rank(&[id_a, id_c, id_d], &config);
 
     // Deleted phantom node B must receive no rank and must not appear in results
     assert!(
@@ -352,10 +323,13 @@ fn test_deleted_view_methods() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-007]
-#[tokio::test]
-async fn test_deleted_view_tombstone_filtering_all_entry_points() {
+#[test]
+fn test_deleted_view_tombstone_filtering_all_entry_points() {
+    crate::test_doubles::block_on(test_deleted_view_tombstone_filtering_all_entry_points_body())
+}
+
+async fn test_deleted_view_tombstone_filtering_all_entry_points_body() {
     use crate::test_doubles::InMemoryStorageEngine;
-    use contextra_ports::StorageEngine;
     use std::sync::Arc;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
@@ -377,38 +351,26 @@ async fn test_deleted_view_tombstone_filtering_all_entry_points() {
         .add_edge(tx, Edge::new(id_a, id_b, "link"))
         .await
         .unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
-    // Mark Node B as deleted in storage
-    let tx_del = TxId::new(2);
-    let tombstone_key = format!("graph:entity:deleted:{}", id_b.0);
-    storage
-        .put(tx_del, tombstone_key.as_bytes(), b"deleted")
-        .await
-        .unwrap();
-    storage.commit(tx_del).await.unwrap();
+    // Mark Node B as deleted (remove_entity)
+    graph.remove_entity(TxId::new(2), id_b).await.unwrap();
 
     let config = PprConfig::default();
 
     // 1. Check via personalized_page_rank (trait method)
-    let res_trait = graph
-        .personalized_page_rank(&[id_a], &config)
-        .await
-        .unwrap();
+    let res_trait = graph.personalized_page_rank(&[id_a], &config);
     assert!(
         !res_trait.iter().any(|(id, _)| *id == id_b),
         "Deleted node B must not appear in personalized_page_rank result"
     );
 
-    // 2. Check via personalized_page_rank_with_context_async
+    // 2. Check via personalized_page_rank_with_context
     let mut ctx = PprContext::new();
-    let res_async = graph
-        .personalized_page_rank_with_context_async(&[id_a], &config, &mut ctx)
-        .await
-        .unwrap();
+    let res_async = graph.personalized_page_rank_with_context(&[id_a], &config, &mut ctx);
     assert!(
         !res_async.iter().any(|(id, _)| *id == id_b),
-        "Deleted node B must not appear in personalized_page_rank_with_context_async result"
+        "Deleted node B must not appear in personalized_page_rank_with_context result"
     );
 
     // 3. Parity assertion: Both entry points MUST produce identical results
@@ -424,8 +386,12 @@ async fn test_deleted_view_tombstone_filtering_all_entry_points() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-008]
-#[tokio::test]
-async fn test_out_weight_sums_incremental_equivalence() {
+#[test]
+fn test_out_weight_sums_incremental_equivalence() {
+    crate::test_doubles::block_on(test_out_weight_sums_incremental_equivalence_body())
+}
+
+async fn test_out_weight_sums_incremental_equivalence_body() {
     let graph = Arc::new(CsrGraph::new());
     let tx = TxId::new(1);
 
@@ -437,15 +403,17 @@ async fn test_out_weight_sums_incremental_equivalence() {
     }
 
     for i in 1..=9 {
-        GraphIndex::add_edge(
-            graph.as_ref(),
-            tx,
-            Edge::new(EntityId::new(i), EntityId::new(i + 1), "edge").with_weight(i as f32 * 0.5),
-        )
-        .await
-        .unwrap();
+        graph
+            .as_ref()
+            .add_edge(
+                tx,
+                Edge::new(EntityId::new(i), EntityId::new(i + 1), "edge")
+                    .with_weight(i as f32 * 0.5),
+            )
+            .await
+            .unwrap();
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     // Check out_weight_sums precomputed vs recomputed before compact
     {
@@ -481,8 +449,12 @@ async fn test_out_weight_sums_incremental_equivalence() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-009]
-#[tokio::test]
-async fn test_compact_async_numerical_equivalence() {
+#[test]
+fn test_compact_async_numerical_equivalence() {
+    crate::test_doubles::block_on(test_compact_async_numerical_equivalence_body())
+}
+
+async fn test_compact_async_numerical_equivalence_body() {
     let graph = Arc::new(CsrGraph::new());
     let tx = TxId::new(1);
 
@@ -493,27 +465,25 @@ async fn test_compact_async_numerical_equivalence() {
             .unwrap();
     }
     for i in 1..=4 {
-        GraphIndex::add_edge(
-            graph.as_ref(),
-            tx,
-            Edge::new(EntityId::new(i), EntityId::new(i + 1), "link").with_weight(0.8),
-        )
-        .await
-        .unwrap();
+        graph
+            .as_ref()
+            .add_edge(
+                tx,
+                Edge::new(EntityId::new(i), EntityId::new(i + 1), "link").with_weight(0.8),
+            )
+            .await
+            .unwrap();
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     let config = PprConfig::default();
     let seed = EntityId::new(1);
 
     // Result via compact_async
-    let res_async = graph
-        .personalized_page_rank(&[seed], &config)
-        .await
-        .unwrap();
+    let res_async = graph.personalized_page_rank(&[seed], &config);
 
     // Direct computation without compact_async (compact already performed by res_async)
-    let deleted_view = graph.deleted_view().await.unwrap();
+    let deleted_view = graph.deleted_view();
     let inner = graph.inner_read();
     let res_direct = crate::ppr::compute_ppr(&inner, &[seed], &config, &deleted_view);
 
@@ -529,8 +499,14 @@ async fn test_compact_async_numerical_equivalence() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-010]
-#[tokio::test]
-async fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode() {
+#[test]
+fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode() {
+    crate::test_doubles::block_on(
+        test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode_body(),
+    )
+}
+
+async fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -562,7 +538,7 @@ async fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode() {
             .await
             .unwrap();
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     let seed = EntityId::new(1);
 
@@ -590,18 +566,9 @@ async fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode() {
         warn_on_non_convergence: true,
     };
 
-    let res_fp = graph
-        .personalized_page_rank(&[seed], &cfg_fp)
-        .await
-        .unwrap();
-    let res_dense = graph
-        .personalized_page_rank(&[seed], &cfg_dense)
-        .await
-        .unwrap();
-    let res_shadow = graph
-        .personalized_page_rank(&[seed], &cfg_shadow)
-        .await
-        .unwrap();
+    let res_fp = graph.personalized_page_rank(&[seed], &cfg_fp);
+    let res_dense = graph.personalized_page_rank(&[seed], &cfg_dense);
+    let res_shadow = graph.personalized_page_rank(&[seed], &cfg_shadow);
 
     assert!(!res_fp.is_empty());
     assert_eq!(res_dense.len(), res_shadow.len());
@@ -621,8 +588,12 @@ async fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-CONTEXT-TESTS-011]
-#[tokio::test]
-async fn test_forward_push_100_runs_bit_identical_determinism() {
+#[test]
+fn test_forward_push_100_runs_bit_identical_determinism() {
+    crate::test_doubles::block_on(test_forward_push_100_runs_bit_identical_determinism_body())
+}
+
+async fn test_forward_push_100_runs_bit_identical_determinism_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -648,7 +619,7 @@ async fn test_forward_push_100_runs_bit_identical_determinism() {
             .await
             .unwrap();
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -658,16 +629,10 @@ async fn test_forward_push_100_runs_bit_identical_determinism() {
         warn_on_non_convergence: true,
     };
 
-    let baseline = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap();
+    let baseline = graph.personalized_page_rank(&[EntityId::new(1)], &config);
 
     for run in 1..=100 {
-        let res = graph
-            .personalized_page_rank(&[EntityId::new(1)], &config)
-            .await
-            .unwrap();
+        let res = graph.personalized_page_rank(&[EntityId::new(1)], &config);
         assert_eq!(res.len(), baseline.len(), "Run {run} length mismatch");
         for (i, (a, b)) in res.iter().zip(baseline.iter()).enumerate() {
             assert_eq!(a.0, b.0, "Run {run} index {i} EntityId mismatch");

@@ -10,75 +10,6 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// Simple in-memory fault-injecting VFS double for crash simulation tests.
-#[derive(Debug, Default, Clone)]
-pub struct FaultVfs {
-    files: Arc<RwLock<BTreeMap<std::path::PathBuf, Vec<u8>>>>,
-    failing: Arc<parking_lot::Mutex<bool>>,
-}
-
-/// Fault configuration for crash simulation.
-#[derive(Debug, Default, Clone)]
-pub struct FaultConfig {
-    /// If true, all file operations fail.
-    pub fail_all: bool,
-}
-
-impl FaultVfs {
-    /// Creates a new `FaultVfs`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the fault injection config.
-    pub fn set_config(&self, config: FaultConfig) {
-        *self.failing.lock() = config.fail_all;
-    }
-
-    /// Triggers an immediate crash state.
-    pub fn trigger_crash(&self) {
-        *self.failing.lock() = true;
-    }
-
-    /// Resets fault counters and failure state.
-    pub fn reset_counters(&self) {
-        *self.failing.lock() = false;
-    }
-
-    /// Writes data to a virtual path.
-    pub fn write_file(
-        &self,
-        path: &std::path::Path,
-        data: &[u8],
-    ) -> std::result::Result<(), String> {
-        if *self.failing.lock() {
-            return Err("Simulated I/O fault".to_string());
-        }
-        self.files.write().insert(path.to_path_buf(), data.to_vec());
-        Ok(())
-    }
-
-    /// Reads data from a virtual path.
-    pub fn read_file(&self, path: &std::path::Path) -> std::result::Result<Vec<u8>, String> {
-        if *self.failing.lock() {
-            return Err("Simulated I/O fault".to_string());
-        }
-        self.files
-            .read()
-            .get(path)
-            .cloned()
-            .ok_or_else(|| "Not found".to_string())
-    }
-
-    /// Flushes virtual files to disk.
-    pub fn sync(&self) -> std::result::Result<(), String> {
-        if *self.failing.lock() {
-            return Err("Simulated fsync fault".to_string());
-        }
-        Ok(())
-    }
-}
-
 /// In-memory storage engine double implementing `contextra_ports::StorageEngine`.
 #[derive(Debug, Default, Clone)]
 pub struct InMemoryStorageEngine {
@@ -202,5 +133,35 @@ impl StorageEngine for InMemoryStorageEngine {
 
     fn unpin_checkpoint<'a>(&'a self, _seq_no: u64) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move { Ok(()) })
+    }
+}
+
+/// Weckt den wartenden Thread von [`block_on`].
+struct ThreadWaker(std::thread::Thread);
+
+impl std::task::Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Führt ein Future auf dem aufrufenden Thread bis zum Ende aus (graph `G4`).
+///
+/// Ersetzt die `tokio`-Laufzeit in Tests und Benches: der Graph ist Ring 0 und
+/// darf `tokio` auch als Dev-Abhängigkeit nicht nutzen. Wartet per `park`,
+/// bis der Waker das Future wieder anstößt.
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    let waker = std::task::Waker::from(Arc::new(ThreadWaker(std::thread::current())));
+    let mut cx = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(out) = future.as_mut().poll(&mut cx) {
+            return out;
+        }
+        std::thread::park();
     }
 }

@@ -21,7 +21,7 @@ use contextra_testkit::{
     FaultVfs, InMemoryGraphIndex, InMemoryStorageEngine, InMemoryTextIndex, InMemoryVectorIndex,
     ManualClock, TestMetricsSink,
 };
-use contextra_types::{DocId, Edge, Entity, EntityId, Result, ScoredDocument, TxId};
+use contextra_types::{DocId, EntityId, PprConfig, Result, ScoredDocument, TxId};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -202,62 +202,31 @@ impl TextIndex for BuggyDeleteTextIndex {
 }
 
 // ANCHOR[contextra-testkit:SELFTEST-MUTANT-GRAPH-001]
-/// Mutante GraphIndex, bei dem `remove_edge` eine No-Op ist.
+/// Mutante GraphIndex, die `max_hops` ignoriert und nur einen Hop weit sucht.
 #[derive(Clone, Debug)]
-struct BuggyRemoveEdgeGraphIndex(InMemoryGraphIndex);
+struct BuggyOneHopGraphIndex(InMemoryGraphIndex);
 
-impl GraphIndex for BuggyRemoveEdgeGraphIndex {
-    fn add_entity<'a>(&'a self, tx: TxId, entity: Entity) -> BoxFuture<'a, Result<()>> {
-        self.0.add_entity(tx, entity)
-    }
-
-    fn add_edge<'a>(&'a self, tx: TxId, edge: Edge) -> BoxFuture<'a, Result<()>> {
-        self.0.add_edge(tx, edge)
-    }
-
-    fn remove_edge<'a>(
-        &'a self,
-        _tx: TxId,
-        _from: EntityId,
-        _to: EntityId,
-    ) -> BoxFuture<'a, Result<()>> {
-        // BUG: remove_edge is a no-op!
-        Box::pin(async move { Ok(()) })
-    }
-
-    fn commit<'a>(&'a self, tx: TxId) -> BoxFuture<'a, Result<()>> {
-        self.0.commit(tx)
-    }
-
-    fn rollback<'a>(&'a self, tx: TxId) -> BoxFuture<'a, Result<()>> {
-        self.0.rollback(tx)
-    }
-
-    fn rollback_to_tx<'a>(&'a self, tx_id: TxId) -> BoxFuture<'a, Result<()>> {
-        self.0.rollback_to_tx(tx_id)
-    }
-
-    fn last_tx_id<'a>(&'a self) -> BoxFuture<'a, Result<TxId>> {
-        self.0.last_tx_id()
-    }
-
-    fn neighbors<'a>(&'a self, start_node: EntityId) -> BoxFuture<'a, Result<Vec<EntityId>>> {
-        self.0.neighbors(start_node)
-    }
-
-    fn traverse<'a>(
-        &'a self,
+impl GraphIndex for BuggyOneHopGraphIndex {
+    fn traverse_at(
+        &self,
         start_node: EntityId,
-        max_hops: usize,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        self.0.traverse(start_node, max_hops)
+        _max_hops: usize,
+        seq_no: u64,
+    ) -> Result<Vec<(EntityId, f32)>> {
+        // BUG: immer nur ein Hop.
+        self.0.traverse_at(start_node, 1, seq_no)
     }
 
-    fn len<'a>(&'a self) -> BoxFuture<'a, usize> {
-        self.0.len()
+    fn personalized_page_rank_at(
+        &self,
+        seed_nodes: &[EntityId],
+        config: &PprConfig,
+        seq_no: u64,
+    ) -> Result<Vec<(EntityId, f32)>> {
+        self.0.personalized_page_rank_at(seed_nodes, config, seq_no)
     }
 
-    fn stats<'a>(&'a self) -> BoxFuture<'a, Result<GraphIndexStats>> {
+    fn stats(&self) -> Result<GraphIndexStats> {
         self.0.stats()
     }
 }
@@ -400,9 +369,9 @@ async fn test_text_index_conformance_mutant_red() {
 
 // ANCHOR[contextra-testkit:SELFTEST-RUN-GRP-GREEN-001]
 // Prüft, dass der In-Memory-Graphindex alle Verträge der GraphIndex-Suite erfüllt.
-#[tokio::test]
-async fn test_graph_index_conformance_reference_green() {
-    let res = run_graph_index_suite(|| async { InMemoryGraphIndex::new() }).await;
+#[test]
+fn test_graph_index_conformance_reference_green() {
+    let res = run_graph_index_suite(InMemoryGraphIndex::from_parts);
     assert!(
         res.is_ok(),
         "InMemoryGraphIndex must pass conformance: {res:?}"
@@ -410,18 +379,18 @@ async fn test_graph_index_conformance_reference_green() {
 }
 
 // ANCHOR[contextra-testkit:SELFTEST-RUN-GRP-RED-001]
-// Prüft, dass der Graph-Mutant mit fehlendem remove_edge als ConformanceFailure erkannt wird.
-#[tokio::test]
-async fn test_graph_index_conformance_mutant_red() {
-    let res =
-        run_graph_index_suite(|| async { BuggyRemoveEdgeGraphIndex(InMemoryGraphIndex::new()) })
-            .await;
+// Prüft, dass der Graph-Mutant mit abgeschnittener Traversierung als ConformanceFailure erkannt wird.
+#[test]
+fn test_graph_index_conformance_mutant_red() {
+    let res = run_graph_index_suite(|entities, edges| {
+        BuggyOneHopGraphIndex(InMemoryGraphIndex::from_parts(entities, edges))
+    });
     match res {
         Err(failure) => {
             assert_eq!(failure.suite_name, "GraphIndex");
-            assert_eq!(failure.test_case, "remove_edge");
+            assert_eq!(failure.test_case, "traversal");
         }
-        Ok(_) => panic!("BuggyRemoveEdgeGraphIndex must fail conformance test suite"),
+        Ok(_) => panic!("BuggyOneHopGraphIndex must fail conformance test suite"),
     }
 }
 

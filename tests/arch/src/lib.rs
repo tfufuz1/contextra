@@ -110,12 +110,6 @@ pub const ALLOWLIST: &[Ausnahme] = &[
         bis: AUSNAHME_BIS,
     },
     Ausnahme {
-        von: "contextra-graph",
-        nach: "tokio",
-        grund: TOKIO_DEV_GRUND,
-        bis: AUSNAHME_BIS,
-    },
-    Ausnahme {
         von: "contextra-ports",
         nach: "tokio",
         grund: TOKIO_DEV_GRUND,
