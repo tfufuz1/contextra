@@ -1488,35 +1488,40 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
 pub(crate) fn apply_batch_to_memtable(memtable: &MemTable, batch: &DurableBatch) {
     let seq = batch.commit_seq.as_u64();
     for op in &batch.ops {
-        match op {
-            WalOp::PutRecord {
-                tenant,
-                col,
-                gen,
-                slot,
-                record_bytes,
-            } => {
-                let key = crate::record::record_key(*tenant, *col, *gen, *slot);
-                memtable.put(key, record_bytes.clone(), seq, seq);
-            }
-            WalOp::PutManifest {
-                tenant,
-                col,
-                doc_key,
-                manifest_bytes,
-                ..
-            } => {
-                let key = crate::record::manifest_key(*tenant, *col, doc_key);
-                memtable.put(key, manifest_bytes.clone(), seq, seq);
-            }
-            WalOp::KvPut { key, value } => {
-                memtable.put(key.clone(), value.clone(), seq, seq);
-            }
-            WalOp::KvDelete { key } => {
-                memtable.put(key.clone(), Bytes::new(), seq | TOMBSTONE_BIT, seq);
-            }
-            WalOp::PutVector { .. } | WalOp::Retire { .. } => {}
+        apply_op_to_memtable(memtable, op, seq);
+    }
+}
+
+/// Wendet eine einzelne WAL-Operation bei `seq` auf die MemTable an (ohne Batch-Klon, WPS-08).
+pub(crate) fn apply_op_to_memtable(memtable: &MemTable, op: &WalOp, seq: u64) {
+    match op {
+        WalOp::PutRecord {
+            tenant,
+            col,
+            gen,
+            slot,
+            record_bytes,
+        } => {
+            let key = crate::record::record_key(*tenant, *col, *gen, *slot);
+            memtable.put(key, record_bytes.clone(), seq, seq);
         }
+        WalOp::PutManifest {
+            tenant,
+            col,
+            doc_key,
+            manifest_bytes,
+            ..
+        } => {
+            let key = crate::record::manifest_key(*tenant, *col, doc_key);
+            memtable.put(key, manifest_bytes.clone(), seq, seq);
+        }
+        WalOp::KvPut { key, value } => {
+            memtable.put(key.clone(), value.clone(), seq, seq);
+        }
+        WalOp::KvDelete { key } => {
+            memtable.put(key.clone(), Bytes::new(), seq | TOMBSTONE_BIT, seq);
+        }
+        WalOp::PutVector { .. } | WalOp::Retire { .. } => {}
     }
 }
 

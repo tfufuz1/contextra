@@ -608,3 +608,42 @@ async fn t_gate_1_gated_slot_has_no_payload_in_segment() {
     );
     store.close().await.unwrap();
 }
+
+/// T-APPLY-3 (WPS-08): Replay über dem RAM-Budget flusht zwischendurch statt das Budget zu
+/// überschreiten; der Store öffnet, alle Frames sind eingespielt.
+#[tokio::test]
+async fn t_apply_3_replay_over_budget_flushes_or_errors() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    // Geschrieben mit Standardbudget, geöffnet mit 256 KiB (Untergrenze bei `max_ram_mb = 0`).
+    let small = LsmConfig {
+        max_ram_mb: 0,
+        ..cfg.clone()
+    };
+    {
+        let store = LsmStorage::open_with_applier(cfg, Arc::new(NoopCommitApplier))
+            .await
+            .unwrap();
+        for i in 0u32..48 {
+            let out = store
+                .submit_commit(CommitRequest::SubmitBatch {
+                    ops: vec![StagedOp::KvPut {
+                        key: Bytes::from(format!("big:{i:04}")),
+                        value: Bytes::from(vec![0xA5u8; 16 * 1024]),
+                    }],
+                })
+                .await;
+            assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+        }
+        // Abrupt: das WAL (~768 KiB, dreimal das Budget) muss beim Öffnen nachgespielt werden.
+        drop(store);
+    }
+    let reopened = LsmStorage::open_with_applier(small, Arc::new(NoopCommitApplier))
+        .await
+        .expect("T-APPLY-3: Replay über Budget muss per Zwischen-Flush gelingen");
+    assert!(reopened.open_report().frames_replayed >= 48);
+    reopened.close().await.unwrap();
+}
