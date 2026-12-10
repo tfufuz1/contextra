@@ -29,7 +29,7 @@ Vor 1.0 wird `contextra-graph` auf **CSR + PPR + Erasure** geschrumpft, aus dem 
 
 ## 3. Ist-Stand
 
-Status: **E** (Entwurf) · C – · T – · M –
+Status: **E** (Entwurf) · C `G0` · T `G0` · M –
 
 Umfang am HEAD: 16 342 Zeilen `src` (`csr` 7 320, `ppr` 3 346, `path_rag` 1 059, `cascade` 937, `community` 827, `erasure` 700, `hyperedge` 631, `percolation` 314), 154 `pub fn` (grobe Zählung, `grep -c`).
 
@@ -39,7 +39,7 @@ Neue Befunde tragen die Kennung `GX-n` und werden in `docs/fehlerinventar.md` au
 
 | ID | Befund | Fundstelle (HEAD) | Wirkung | WP |
 | --- | --- | --- | --- | --- |
-| `GX-1` | Das crate-eigene `clippy.toml` ersetzt das Workspace-`clippy.toml` vollständig (Clippy liest nur die nächstgelegene Datei). `disallowed-types`/`disallowed-methods` greifen hier nicht. | `crates/contextra-graph/clippy.toml` (nur `await-holding-invalid-types`); `std::collections::{HashMap,HashSet}` noch in `path_rag/*` und `cascade.rs` | Regel „kein `std` `HashMap`“ (SPEC §4) unbemerkt verletzbar | `G0` |
+| `GX-1` | ✔ erledigt in `G0`. Das crate-eigene `clippy.toml` ersetzte das Workspace-`clippy.toml` vollständig (Clippy liest nur die nächstgelegene Datei). `disallowed-types`/`disallowed-methods` greifen hier nicht. | `crates/contextra-graph/clippy.toml` (nur `await-holding-invalid-types`); am HEAD tatsächlich 108 Treffer in 32 Dateien (auch `csr/`, `ppr/`), dazu ein verschluckter Lesefehler (`.ok()`, D-93) in `is_entity_deleted` | Regel „kein `std` `HashMap`“ (SPEC §4) unbemerkt verletzbar | `G0` |
 | `GX-2` | Snapshot-Abfragen wandeln die Store-Sequenz direkt in eine Transaktions-ID (`TxId::new(seq_no)`); SPEC §6.9 verbietet das. | `csr/graph_index/mod.rs:129,171` | Sichtbarkeit hängt an zufälliger Übereinstimmung zweier Zähler | `G5` |
 | `GX-3` | Unbestätigte Schreibvorgänge (`staged_*`) liegen im veröffentlichten Leser-Snapshot `GraphInner`. | `csr/inner/mod.rs:44-46` | Leser tragen Staging-Kosten; Korrektheit hängt an Filterdisziplin | `G5` |
 | `GX-4` | Schreib-Guard veröffentlicht beim `Drop` eine volle Kopie; `Arc::make_mut` kopiert große Maps bei gehaltenem Snapshot. | `csr/inner/mod.rs:218-221` | vermutete Mitursache des superlinearen Kanten-Inserts (`Spez. P-03`, `PA-40`), unbelegt bis `G6` | `G6` |
@@ -190,7 +190,7 @@ Ein Schritt ist eine Commit-Folge direkt auf `main` (kein Branch, kein PR). Der 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | `G-1` | `PLAN.md` auf 15 Pflichtabschnitte | `docs_consistency.py` meldet `K3` für den Graph-Crate | `K3`/`K6` für den Graph-Crate weg, keine neuen Meldungen | S | 0 % |
-| 1 | `G0` (`F1.1`) | Lint-Lücke `GX-1`: eine `clippy.toml`-Quelle | `cargo clippy -p contextra-graph --lib -- -D clippy::disallowed_types` zeigt `path_rag/*`, `cascade.rs`; Arch-Gate „kein crate-eigenes `clippy.toml` ohne P28-Liste“ mit Rot-Probe | beide Clippy-Läufe grün, Gate mit Selbsttest | S | 0 % |
+| 1 | `G0` (`F1.1`) | ✔ Lint-Lücke `GX-1`: eine `clippy.toml`-Quelle | `cargo clippy -p contextra-graph --lib -- -D clippy::disallowed_types` zeigt `path_rag/*`, `cascade.rs`; Arch-Gate „kein crate-eigenes `clippy.toml` ohne P28-Liste“ mit Rot-Probe | beide Clippy-Läufe grün, Gate mit Selbsttest | S | 0 % |
 | 2 | `G1` (`F1.7`) | Engine-Verifikation: Entfernungsprüfung in `tests/arch` um Graph-Symbole für Engine, Fassade, CLI, MCP erweitern; `E-53`-Abdeckung in `supersedes_semantics.rs` prüfen; `GX-9` eintragen | Rot-Probe: Symbol absichtlich in die Engine geschrieben | Gate grün, Befund eingetragen; braucht R1 | S | 0 % |
 | 3 | `G2` (`F1.7`) | Modulrückbau: `community/`, `percolation.rs`, `path_rag/`, `hyperedge.rs`, `cascade.rs`, Feature `graph-connectivity-health`, Port-/Typ-/Testkit-Symbole, Benches, Fuzz-Anteile, `mutants-guarantees.toml` | Entfernungsliste in `tests/arch` (rot: Module vorhanden) | Workspace baut; `pub fn` ≤ 80 (neu gemessen); braucht R1, R3 | L | ≈ 25 % |
 | 4 | `G3` (`F1.5`) | `codec.rs` (`CGE3`/`CGP3`), `graph_persist.rs` umstellen, `ArcSwap` durch §5.2 ersetzen, `publish()` explizit | `cargo tree -p contextra-graph -e normal` enthält `bincode`/`arc-swap`; Golden-Fixtures fehlen; Altformat-Test; `I-GRA-3`-Property | Roundtrip-Proptest, Fuzz baut, `cargo deny check`, Stresstest 1 000× (`heavy`) | M | ≈ 5 % |
@@ -260,3 +260,4 @@ Engine-Kante: siehe §4 (Engine-Plan ohne Pflichtgliederung).
 | --- | --- | --- | --- |
 | 09.12.2026 | – | Erstfassung (Implementierungsspezifikation, ohne Toolchain) | D-134 |
 | 10.12.2026 | `000d50a86` | `G-1`: auf 15 Pflichtabschnitte gebracht; Befunde am HEAD nachgeprüft (§3.2); Kompaktierung unter `writer` vereinfacht; Lieferform Commit auf `main`; Partner in §14 | D-106 |
+| 10.12.2026 | `2a8ed41d6` | `G0`: lokale `clippy.toml` gelöscht, `await-holding-invalid-types` im Root; `std` `HashMap`/`HashSet` → `ahash`; D-93: Lesefehler des Lösch-Markers wird bis PPR gemeldet (Test `ppr_meldet_speicherfehler_beim_loeschmarker`); Arch-Gate `clippy_konfig` mit Selbsttest und Rot-Probe | D-93 |
