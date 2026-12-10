@@ -1,5 +1,5 @@
 //! Integrations-Testsuite für Serde-Roundtrips über alle Domänentypen.
-//! Testet JSON- und Bincode-Serialisierung auf Byte-Exaktheit und Fehlertoleranz.
+//! Testet JSON-Serialisierung auf Byte-Exaktheit und Fehlertoleranz.
 
 //! Exhaustive Serde roundtrip and invalid payload rejection test suite for `contextra-types`.
 
@@ -75,35 +75,6 @@ fn test_serde_invalid_json_payloads_rejected() {
     assert!(serde_json::from_str::<LinkRelation>("\"NonExistent\"").is_err());
     assert!(serde_json::from_str::<Signal>("\"InvalidSignal\"").is_err());
     assert!(serde_json::from_str::<OnSignalFailure>("\"InvalidPolicy\"").is_err());
-}
-
-#[test]
-/// Prüft die exakten Bytegrößen bei der Bincode-Binärserialisierung.
-fn test_bincode_binary_payload_sizes() {
-    let tenant = TenantId::try_new(42).unwrap();
-    let bytes_t = bincode::serialize(&tenant).unwrap();
-    assert_eq!(bytes_t.len(), 8);
-
-    let coll = CollectionId::try_new(10).unwrap();
-    let bytes_c = bincode::serialize(&coll).unwrap();
-    assert_eq!(bytes_c.len(), 8);
-
-    let tx = TxId::new(100);
-    let bytes_tx = bincode::serialize(&tx).unwrap();
-    assert_eq!(bytes_tx.len(), 8);
-
-    #[cfg(not(feature = "docid-128"))]
-    {
-        let doc = DocId::new(1);
-        let bytes_d = bincode::serialize(&doc).unwrap();
-        assert_eq!(bytes_d.len(), 8);
-    }
-    #[cfg(feature = "docid-128")]
-    {
-        let doc = DocId::new(1);
-        let bytes_d = bincode::serialize(&doc).unwrap();
-        assert_eq!(bytes_d.len(), 16);
-    }
 }
 
 #[test]

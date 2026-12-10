@@ -268,11 +268,6 @@ impl From<&ContextraError> for ContextraErrorDto {
                 message: msg.to_string(),
                 details: None,
             },
-            ContextraError::Bincode(bincode_err) => Self {
-                kind: "Bincode".to_string(),
-                message: bincode_err.to_string(),
-                details: None,
-            },
             ContextraError::CapabilityUnsupported(detail) => Self {
                 kind: "CapabilityUnsupported".to_string(),
                 message: err.to_string(),
@@ -589,10 +584,6 @@ mod tests {
             (ContextraError::CheckpointNotFound, "CheckpointNotFound"),
             (ContextraError::Cluster("test".into()), "Cluster"),
             (ContextraError::ParseError("test".into()), "ParseError"),
-            (
-                ContextraError::Bincode(Box::new(bincode::ErrorKind::Custom("err".into()))),
-                "Bincode",
-            ),
             (
                 ContextraError::capability_unsupported("cap", "reason"),
                 "CapabilityUnsupported",

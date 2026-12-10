@@ -72,10 +72,6 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
         (ContextraError::CheckpointNotFound, C::NotFound),
         (ContextraError::Cluster(s("x")), C::Internal),
         (ContextraError::ParseError(s("x")), C::Input),
-        (
-            ContextraError::Bincode(Box::new(bincode::ErrorKind::SizeLimit)),
-            C::Internal,
-        ),
         (ContextraError::capability_unsupported("c", "r"), C::Input),
         (
             ContextraError::snapshot_unsupported_for_signal("s"),

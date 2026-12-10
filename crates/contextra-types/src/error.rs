@@ -436,10 +436,6 @@ pub enum ContextraError {
     #[error("Parse error: {0}")]
     ParseError(Box<str>),
 
-    /// Bincode serialization or deserialization error wrapper.
-    #[error("Bincode error: {0}")]
-    Bincode(#[from] bincode::Error),
-
     /// Capability requested is not supported by this engine or implementation.
     #[error("Capability unsupported: {} - {}", .0.capability, .0.reason)]
     CapabilityUnsupported(Box<CapabilityUnsupportedDetail>),
@@ -704,7 +700,6 @@ impl ContextraError {
             | Self::Json(_)
             | Self::Crypto(_)
             | Self::Cluster(_)
-            | Self::Bincode(_)
             | Self::ModelLoad(_)
             | Self::CommitTimeout { .. }
             | Self::KvQuantization(_)
@@ -1059,11 +1054,6 @@ mod tests {
             ContextraError::ParseError("test".into()).to_string(),
             "Parse error: test"
         );
-        let bincode_err: bincode::Error = Box::new(bincode::ErrorKind::Custom("test".into()));
-        assert_eq!(
-            ContextraError::Bincode(bincode_err).to_string(),
-            "Bincode error: test"
-        );
     }
 
     #[test]
@@ -1083,13 +1073,6 @@ mod tests {
         let m_err2: ContextraError = json_err.into();
         assert!(matches!(m_err2, ContextraError::Json(_)));
         assert!(m_err2.source().is_some());
-
-        // Bincode
-        let bincode_err: bincode::Error =
-            Box::new(bincode::ErrorKind::Custom("test bincode".into()));
-        let m_err_bc: ContextraError = bincode_err.into();
-        assert!(matches!(m_err_bc, ContextraError::Bincode(_)));
-        assert!(m_err_bc.source().is_some());
 
         // Other variants should return None for source()
         let m_err3 = ContextraError::Internal("test".into());
