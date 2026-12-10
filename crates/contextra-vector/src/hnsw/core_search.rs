@@ -135,31 +135,29 @@ impl HnswIndexCore {
 
 impl HnswIndex {
     /// Performs an adaptive search (Ada-ef) on the HNSW index, dynamically adjusting search depth `ef`.
-    pub async fn search_adaptive(
+    pub fn search_adaptive(
         &self,
         query: &[f32],
         k: usize,
         policy: &AdaptiveEfPolicy,
     ) -> Result<Vec<ScoredDocument>> {
-        self.search_adaptive_filtered(query, k, policy, None).await
+        self.search_adaptive_filtered(query, k, policy, None)
     }
 
     /// Performs an adaptive search (Ada-ef) with custom document filter predicate.
-    pub async fn search_adaptive_filtered(
+    pub fn search_adaptive_filtered(
         &self,
         query: &[f32],
         k: usize,
         policy: &AdaptiveEfPolicy,
         filter: Option<&(dyn Fn(ChunkSlot) -> bool + Send + Sync)>,
     ) -> Result<Vec<ScoredDocument>> {
-        let (docs, _stats) = self
-            .search_adaptive_with_stats(query, k, policy, filter)
-            .await?;
+        let (docs, _stats) = self.search_adaptive_with_stats(query, k, policy, filter)?;
         Ok(docs)
     }
 
     /// Performs an adaptive search (Ada-ef) returning scored documents along with execution statistics.
-    pub async fn search_adaptive_with_stats(
+    pub fn search_adaptive_with_stats(
         &self,
         query: &[f32],
         k: usize,
@@ -511,7 +509,7 @@ impl HnswIndex {
 // Nur noch von `tests.rs` genutzt; Entfernen mit dem Altpfad in VEC-WP-11.
 #[cfg(test)]
 impl HnswIndex {
-    pub(super) async fn search_filtered_internal(
+    pub(super) fn search_filtered_internal(
         &self,
         query: &[f32],
         k: usize,

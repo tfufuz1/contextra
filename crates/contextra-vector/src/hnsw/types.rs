@@ -247,6 +247,7 @@ impl HnswHotCore {
 pub struct HnswColdCore {
     pub config: HnswConfig,
     pub validation_error: Option<String>,
+    #[cfg(test)]
     pub tx_buffer: super::staging::VectorTxBuffer,
     pub quantizer: RwLock<Option<crate::quantize::ScalarQuantizer>>,
     pub sq8_bias: RwLock<Sq8Bias>,
@@ -260,7 +261,6 @@ pub struct HnswColdCore {
     pub deleted_nodes: RwLock<RoaringTreemap>,
     /// Document-level erase mask. Arc swapping keeps the search hot path read-only.
     pub erased_docs: RwLock<std::sync::Arc<std::collections::BTreeSet<ChunkSlot>>>,
-    pub compute_pool: crate::compute_pool::ComputePool,
     pub rng: std::sync::Arc<dyn crate::types::Rng>,
     pub clock: RwLock<std::sync::Arc<dyn crate::types::Clock>>,
     pub metrics_sink: RwLock<std::sync::Arc<dyn crate::types::MetricsSink>>,
@@ -304,7 +304,6 @@ impl HnswIndex {
         clock: std::sync::Arc<dyn crate::types::Clock>,
     ) -> Result<Self> {
         config.validate()?;
-        let compute_pool = config.compute_pool.clone().unwrap_or_default();
         let ml = 1.0 / (config.m as f64).ln();
 
         Ok(Self {
@@ -334,6 +333,7 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config,
                     validation_error: None,
+                    #[cfg(test)]
                     tx_buffer: super::staging::VectorTxBuffer::new(),
                     quantizer: RwLock::new(None),
                     sq8_bias: RwLock::new(Sq8Bias::default()),
@@ -346,7 +346,6 @@ impl HnswIndex {
                     erased_docs: RwLock::new(
                         std::sync::Arc::new(std::collections::BTreeSet::new()),
                     ),
-                    compute_pool,
                     rng,
                     clock: RwLock::new(clock),
                     metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
@@ -387,7 +386,6 @@ impl HnswIndex {
     )]
     pub fn new(config: HnswConfig) -> Self {
         let validation_error = config.validate().err().map(|e| e.to_string());
-        let compute_pool = config.compute_pool.clone().unwrap_or_default();
         let ml = 1.0 / (config.m as f64).ln();
         let rng: std::sync::Arc<dyn crate::types::Rng> =
             std::sync::Arc::new(crate::types::layer_rng(DEFAULT_LAYER_SEED));
@@ -421,6 +419,7 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config,
                     validation_error,
+                    #[cfg(test)]
                     tx_buffer: super::staging::VectorTxBuffer::new(),
                     quantizer: RwLock::new(None),
                     sq8_bias: RwLock::new(Sq8Bias::default()),
@@ -433,7 +432,6 @@ impl HnswIndex {
                     erased_docs: RwLock::new(
                         std::sync::Arc::new(std::collections::BTreeSet::new()),
                     ),
-                    compute_pool,
                     rng,
                     clock: RwLock::new(clock),
                     metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
@@ -642,18 +640,6 @@ impl HnswIndex {
             .collect();
         list.sort_by_key(|(id, _)| u64::from(id.as_u32()));
         list
-    }
-
-    pub fn trigger_rebuild_async(&self) {
-        if self.is_rebuild_required() {
-            let inner = std::sync::Arc::clone(&self.inner);
-            self.inner.cold.compute_pool.execute(move || {
-                let res = inner.rebuild_sync();
-                if let Err(ref e) = res {
-                    tracing::error!("Failed to rebuild HNSW index: {}", e);
-                }
-            });
-        }
     }
 
     /// Returns the clock instance used by this index.

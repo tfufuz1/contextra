@@ -218,18 +218,6 @@ impl MmapIndex {
         Ok(())
     }
 
-    /// Opens an HNSW file.
-    ///
-    /// Achtung: trotz des Namens **synchron** (blockiert den Executor). Ein echtes Async-Open
-    /// gehört in einen Adapter, der Tokio kennt (WP-4).
-    #[deprecated(
-        since = "0.1.0",
-        note = "synchron; use MmapIndex::open in spawn_blocking"
-    )]
-    pub async fn open_async(path: impl AsRef<std::path::Path> + Send) -> Result<Self> {
-        Self::open(path)
-    }
-
     pub fn get_node_record(&self, index: usize) -> Result<NodeRecord> {
         let byte_offset = index
             .checked_mul(NodeRecord::SIZE)

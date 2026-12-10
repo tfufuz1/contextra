@@ -32,8 +32,6 @@ pub struct HnswConfig {
     pub quantizer_recalibration_sample_size: usize,
     /// Quantizer drift ratio threshold above which an index rebuild is recommended.
     pub quantizer_drift_threshold: f32,
-    /// Optional compute pool for background index rebuilds.
-    pub compute_pool: Option<crate::compute_pool::ComputePool>,
 }
 
 impl Default for HnswConfig {
@@ -52,7 +50,6 @@ impl Default for HnswConfig {
             quantize: false,
             quantizer_recalibration_sample_size: 10_000,
             quantizer_drift_threshold: 0.10,
-            compute_pool: None,
         }
     }
 }

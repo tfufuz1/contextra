@@ -79,7 +79,6 @@ fuzz_target!(|input: HnswPersistInput| {
             quantize: false,
             quantizer_recalibration_sample_size: 100,
             quantizer_drift_threshold: 0.10,
-            compute_pool: None,
             ..Default::default()
         };
 

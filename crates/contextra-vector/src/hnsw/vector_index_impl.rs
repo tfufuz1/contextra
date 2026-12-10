@@ -14,12 +14,7 @@ use super::sq8_bias::Sq8Bias;
 use super::types::{HnswIndex, VectorData};
 
 impl HnswIndex {
-    pub(crate) async fn insert_core(
-        &self,
-        tx: TxId,
-        id: ChunkSlot,
-        embedding: &[f32],
-    ) -> Result<()> {
+    pub(crate) fn insert_core(&self, tx: TxId, id: ChunkSlot, embedding: &[f32]) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
             return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
@@ -45,7 +40,7 @@ impl HnswIndex {
         )
     }
 
-    pub(crate) async fn search_core(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
+    pub(crate) fn search_core(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
         if k > crate::types::MAX_SEARCH_K {
             return Err(VectorError::InvalidInput(format!(
                 "Requested k ({}) exceeds maximum allowed search limit ({})",
@@ -195,7 +190,7 @@ impl HnswIndex {
         Ok(results)
     }
 
-    pub(crate) async fn delete_core(&self, tx: TxId, id: ChunkSlot) -> Result<()> {
+    pub(crate) fn delete_core(&self, tx: TxId, id: ChunkSlot) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
             return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
@@ -208,7 +203,7 @@ impl HnswIndex {
             .stage(tx, super::staging::VectorStagingOp::Delete { doc_id: id })
     }
 
-    pub(crate) async fn commit_core(&self, tx: TxId) -> Result<()> {
+    pub(crate) fn commit_core(&self, tx: TxId) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
             return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
@@ -300,7 +295,6 @@ impl HnswIndex {
                 self.inner.cold.config.rebuild_threshold,
                 self.inner.cold.config.quantizer_drift_threshold
             );
-            self.trigger_rebuild_async();
         }
 
         self.inner
@@ -310,7 +304,7 @@ impl HnswIndex {
         Ok(())
     }
 
-    pub(crate) async fn len_core(&self) -> usize {
+    pub(crate) fn len_core(&self) -> usize {
         if self.inner.cold.validation_error.is_some() {
             return 0;
         }

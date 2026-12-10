@@ -1532,3 +1532,37 @@ may_depend_on = []
         Ok(())
     }
 }
+
+/// Muster, die im synchronen Ring-0-Kern verboten sind (`VEC-WP-11`).
+pub const ASYNC_MUSTER: &[&str] = &["async fn", "async move", ".await", "block_on("];
+
+/// Liefert die 1-basierten Zeilen mit `async`-Mustern; Kommentarzeilen sind ausgenommen.
+pub fn check_async_quelle(src: &str) -> Vec<usize> {
+    src.lines()
+        .enumerate()
+        .filter(|(_, zeile)| {
+            let t = zeile.trim_start();
+            !t.starts_with("//") && ASYNC_MUSTER.iter().any(|m| t.contains(m))
+        })
+        .map(|(i, _)| i.saturating_add(1))
+        .collect()
+}
+
+/// Gate „kein `async`/`.await`/`block_on`“ für ein ganzes `src`-Verzeichnis inklusive Testmodulen.
+pub fn check_kein_async(root: &Path, crate_src: &str) -> Vec<String> {
+    let mut dateien = Vec::new();
+    collect_rs_files(&root.join(crate_src), &mut dateien);
+    dateien.sort();
+    let mut out = Vec::new();
+    for pfad in dateien {
+        match fs::read_to_string(&pfad) {
+            Ok(src) => out.extend(
+                check_async_quelle(&src)
+                    .into_iter()
+                    .map(|z| format!("{}:{z}: async im Ring-0-Kern", pfad.display())),
+            ),
+            Err(e) => out.push(format!("{}: nicht lesbar: {e}", pfad.display())),
+        }
+    }
+    out
+}

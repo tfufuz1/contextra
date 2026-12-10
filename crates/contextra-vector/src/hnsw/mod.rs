@@ -28,10 +28,11 @@ mod core_insert;
 mod core_rebuild;
 mod core_search;
 pub mod slot_table;
-pub mod staging;
+#[cfg(test)]
+mod staging;
 pub(crate) mod types;
 mod view;
-// Alter async-Pfad (`insert_core` …), heute nur von `tests.rs` genutzt; Entfernen in VEC-WP-11.
+// Synchrone Test-Hilfsschicht (`insert_core` … mit Staging); kein Produktionscode (VEC-WP-11).
 #[cfg(test)]
 mod vector_index_impl;
 
@@ -50,5 +51,3 @@ pub use types::{
     MutationGuard, RebuildGuard, RebuildStatus, VectorData, HNSW_REBUILD_DELETION_RATIO,
     SENTINEL_NO_ENTRY_POINT,
 };
-
-pub use staging::{VectorStagingOp, VectorTxBuffer};
