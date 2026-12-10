@@ -430,23 +430,25 @@ pub(crate) async fn erase_compact_tick(
 /// Entfernen aller versiegelten WAL-Segmente über `PendingDelete` (§7.4).
 pub(crate) async fn erase_wal_cut(
     deps: &StoreDeps,
+    gate: &Arc<StoreGate>,
     filter: &EraseFilter,
     pending: &Arc<PendingDelete>,
 ) -> Result<(u64, u64), ErasureError> {
     // Als Ganzes abbruchsicher: Rotation, Flush, Manifest-`Add` und Entsorgung ändern
     // Platte und Speicher gemeinsam.
     let owned = deps.clone();
+    let gate = Arc::clone(gate);
     let filter = filter.clone();
     let pending = Arc::clone(pending);
-    finish(
-        deps.spawner
-            .run_to_completion(async move { erase_wal_cut_inner(&owned, &filter, &pending).await }),
-    )
+    finish(deps.spawner.run_to_completion(async move {
+        erase_wal_cut_inner(&owned, &gate, &filter, &pending).await
+    }))
     .await
 }
 
 async fn erase_wal_cut_inner(
     deps: &StoreDeps,
+    gate: &StoreGate,
     filter: &EraseFilter,
     pending: &PendingDelete,
 ) -> Result<(u64, u64), ErasureError> {
@@ -454,9 +456,15 @@ async fn erase_wal_cut_inner(
         let (dropped, freed) = purge_memtables(deps, filter).await;
 
         let _flush_lock = deps.flush_mutex.lock().await;
+        // Q2: Der Schnitt entfernt WAL-Segmente bis `cut_seq`. Die Sichten dieses Bereichs
+        // müssen deshalb wie bei einem normalen Flush in Segmente (Delta seit dem letzten
+        // Segmentstand); gesperrte Slots ohne Nutzdaten (`D-99`). Ohne das fehlten sie nach einem
+        // Absturz vor dem nächsten Flush still (`I-STO-8`).
+        let chain_base =
+            crate::lsm::ops::compaction::ChainBase::from_manifest(&deps.manifest).await;
         let barrier = deps
             .pipeline
-            .flush_barrier(crate::lsm::actor::ViewFreeze::Skip)
+            .flush_barrier(chain_base.view_freeze())
             .await
             .map_err(|e| ErasureError::Io(e.to_string()))?;
 
@@ -540,12 +548,24 @@ async fn erase_wal_cut_inner(
             }
         }
 
+        let artifacts = crate::lsm::ops::compaction::write_fused_artifacts(
+            deps,
+            gate,
+            barrier.cut_seq,
+            &barrier.time_index_bytes,
+            &barrier.actor_state_bytes,
+            &barrier.frozen_views,
+            &chain_base,
+        )
+        .await
+        .map_err(|e| ErasureError::Io(e.to_string()))?;
+
         let sst_files: Vec<PathBuf> = written_sst.iter().map(|(p, _)| p.clone()).collect();
         manifest_entries.push(ManifestEntry::WalCheckpointV5(barrier.wal_checkpoint));
         manifest_entries.push(ManifestEntry::FusedFlush {
             applied_seq: barrier.cut_seq,
             sst_files,
-            artifacts: Default::default(),
+            artifacts,
         });
 
         {

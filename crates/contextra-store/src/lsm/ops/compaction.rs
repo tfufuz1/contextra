@@ -70,20 +70,11 @@ pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
         // WPS-04: Liegt ein vollständiger Segmentstand `S` vor, friert der Applier nur `(S, cut]`
         // ein und die neuen Segmente werden an die Kette gehängt. Sonst beginnt eine neue Kette
         // mit dem Vollstand (erster Flush, oder ein Purge hat `applied_seq` vorgeschoben).
-        let chain_base = {
-            let st = storage.manifest.state_snapshot().await;
-            match st.restorable_views_seq() {
-                Some(s) => ChainBase {
-                    artifacts: st.latest_artifacts().clone(),
-                    since: Some(s),
-                },
-                None => ChainBase::default(),
-            }
-        };
-        let views = chain_base
-            .since
-            .map_or(ViewFreeze::Full, ViewFreeze::DeltaSince);
-        let barrier = storage.pipeline.flush_barrier(views).await?;
+        let chain_base = ChainBase::from_manifest(&storage.manifest).await;
+        let barrier = storage
+            .pipeline
+            .flush_barrier(chain_base.view_freeze())
+            .await?;
         if let Some(ref sealed_path) = barrier.sealed_wal_path {
             storage
                 .sealed_wal_paths
@@ -105,7 +96,8 @@ pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
 
         if to_flush.is_empty() {
             let artifacts = write_fused_artifacts(
-                ctx,
+                &ctx.deps,
+                ctx.erasure.gate_ref(),
                 cut_seq,
                 &time_index_bytes,
                 &actor_state_bytes,
@@ -171,7 +163,7 @@ pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
 /// durabel (`write_atomic`); stürzt der Prozess davor ab, sind sie Waisen für die Open-Inventur.
 /// Segmentstand, an den ein Flush anknüpft (WPS-04).
 #[derive(Default)]
-struct ChainBase {
+pub(crate) struct ChainBase {
     /// Artefakte des letzten `FusedFlush` (leer bei neuer Kette).
     artifacts: crate::manifest::FusedFlushArtifacts,
     /// `Some(S)`: Die Kette bildet den vollständigen Stand bis `S` ab; der Flush schreibt nur
@@ -179,15 +171,37 @@ struct ChainBase {
     since: Option<CommitSeq>,
 }
 
-async fn write_fused_artifacts(
-    ctx: &FlushCtx,
+impl ChainBase {
+    /// Segmentstand des Manifests, an den der nächste Flush anknüpft.
+    pub(crate) async fn from_manifest(manifest: &crate::manifest::Manifest) -> Self {
+        let st = manifest.state_snapshot().await;
+        match st.restorable_views_seq() {
+            Some(s) => Self {
+                artifacts: st.latest_artifacts().clone(),
+                since: Some(s),
+            },
+            None => Self::default(),
+        }
+    }
+
+    /// Freeze-Art für die `FlushBarrier`: Delta seit `S` oder Vollstand bei neuer Kette.
+    pub(crate) fn view_freeze(&self) -> ViewFreeze {
+        self.since.map_or(ViewFreeze::Full, ViewFreeze::DeltaSince)
+    }
+}
+
+/// Schreibt die Neben-Artefakte (Segmente, Zeitindex, Aktorzustand) eines Flushs. Auch der
+/// Purge-Flush (`erase_wal_cut`) nutzt das: Er schneidet das WAL, also müssen die Sichten bis
+/// `cut_seq` in Segmenten liegen, sonst fehlen sie nach einem Absturz (Q2, `I-STO-8`).
+pub(crate) async fn write_fused_artifacts(
+    storage: &crate::erasure::purge_lsm::StoreDeps,
+    gate: &crate::erasure::gate::StoreGate,
     cut_seq: CommitSeq,
     time_index_bytes: &[u8],
     actor_state_bytes: &[u8],
     frozen_views: &contextra_ports::FrozenViews,
     chain_base: &ChainBase,
 ) -> Result<crate::manifest::FusedFlushArtifacts> {
-    let storage = &ctx.deps;
     let io = storage.io.clone();
     let seq_val = cut_seq.as_u64();
     let mut artifacts = crate::manifest::FusedFlushArtifacts {
@@ -227,7 +241,7 @@ async fn write_fused_artifacts(
             .since
             .map(|s| restrict_to_delta(full_or_delta, s, cut_seq));
         let col = restricted.as_ref().unwrap_or(full_or_delta);
-        let gated_slots = gated_slots_at_freeze(ctx.erasure.gate_ref(), col);
+        let gated_slots = gated_slots_at_freeze(gate, col);
         for (lo, hi) in segment_slot_ranges(col, max_part) {
             write_collection_segments(
                 &io,
@@ -262,7 +276,7 @@ async fn write_fused_artifacts(
 
     // Während ein Löschauftrag sperrt, wird nicht zusammengeführt: Das Umschreiben kopierte
     // sonst Nutzbytes gesperrter Slots in neue Dateien (`D-99`). Die Kette wartet einen Flush.
-    if !ctx.erasure.gate_ref().is_active() {
+    if !gate.is_active() {
         artifacts.segments = merge_segment_chains(
             &io,
             &storage.data_dir,
@@ -725,7 +739,8 @@ async fn build_and_commit_flush_sstable(
     reader.raise_history_floor(history_floor);
 
     let artifacts = write_fused_artifacts(
-        ctx,
+        &ctx.deps,
+        ctx.erasure.gate_ref(),
         cut_seq,
         &time_index_bytes,
         &actor_state_bytes,
