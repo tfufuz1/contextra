@@ -4,6 +4,8 @@
 //! ACL-/Taint-Bitmaps, Manifest-Spiegel). Garantiert Replay-Idempotenz (`I-PORT-2`),
 //! strenge Sequenzordnung und vollständige Panic-Freiheit.
 
+#[cfg(test)]
+mod cutover_tests;
 pub(crate) mod views;
 pub(crate) mod vis_table;
 
@@ -110,6 +112,100 @@ impl EngineApplier {
     }
 }
 
+impl EngineApplier {
+    /// Überträgt die Sicht einer Collection in `g+1`, wenn der Batch Manifeste einer
+    /// neueren Generation trägt (`CompactCutover`, `D-149`).
+    ///
+    /// Der Store schreibt `chunk_slots` jedes Manifests positionsgleich um. Das Paar aus
+    /// altem und neuem Manifest ergibt deshalb die Abbildung `alter Slot -> neuer Slot`,
+    /// ohne dass der WAL-Frame sie tragen muss. Sichtbar wird jeder übernommene Slot ab
+    /// dem Cutover; ältere Leser halten die alte Sicht über ihren `Arc`.
+    fn rekey_cutover_views(
+        &self,
+        batch: &DurableBatch,
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        let seq = batch.commit_seq;
+        let mut targets: BTreeMap<(TenantId, CatalogColId), CutoverTarget> = BTreeMap::new();
+        for (op_index, op) in batch.ops.iter().enumerate() {
+            let WalOp::PutManifest {
+                tenant,
+                col,
+                doc_key,
+                manifest_bytes,
+                ..
+            } = op
+            else {
+                continue;
+            };
+            let Some(old) = self.view(*tenant, *col) else {
+                continue;
+            };
+            let manifest =
+                DocumentManifest::decode(manifest_bytes).map_err(|e| ApplyInvariantViolation {
+                    seq,
+                    op_index,
+                    reason: format!("ungültiges DocumentManifest im WAL: {e}").into(),
+                })?;
+            if manifest.gen > old.gen {
+                let entry = targets
+                    .entry((*tenant, *col))
+                    .or_insert_with(|| (manifest.gen, Vec::new()));
+                entry.1.push((doc_key.clone(), manifest));
+            }
+        }
+        for ((tenant, col), (gen, manifests)) in targets {
+            let Some(old) = self.view(tenant, col) else {
+                continue;
+            };
+            let new = Arc::new(rekey_view(&old, gen, &manifests, seq));
+            self.views.write().insert((tenant, col), new);
+        }
+        Ok(())
+    }
+}
+
+/// Ziel-Generation und umgeschlüsselte Manifeste einer Collection in einem Cutover-Batch.
+type CutoverTarget = (GenerationId, Vec<(DocKey, DocumentManifest)>);
+
+/// Baut die Sicht in `gen` aus `old` und den umgeschlüsselten Manifesten.
+fn rekey_view(
+    old: &CollectionView,
+    gen: GenerationId,
+    manifests: &[(DocKey, DocumentManifest)],
+    seq: CommitSeq,
+) -> CollectionView {
+    let new = CollectionView::new(old.tenant, old.col, gen);
+    let old_st = old.state.read();
+    {
+        let mut st = new.state.write();
+        for (doc_key, manifest) in manifests {
+            let Some(prev) = old_st.manifests.get(doc_key) else {
+                continue;
+            };
+            if prev.gen != old.gen {
+                continue;
+            }
+            for (&from, &to) in prev.chunk_slots.iter().zip(&manifest.chunk_slots) {
+                new.observe_slot(to);
+                new.total_slots.fetch_add(1, Ordering::AcqRel);
+                if let Some(v) = old_st.vec_tail.get(&from) {
+                    st.has_vector.insert(to.as_u32());
+                    st.vec_tail.insert(to, v.clone());
+                }
+                if let Some(t) = old_st.text_tail.get(&from) {
+                    st.text_tail.insert(to, t.clone());
+                }
+                if old_st.tainted.contains(from.as_u32()) {
+                    st.tainted.insert(to.as_u32());
+                }
+                new.vis.record_insert(to, seq);
+            }
+        }
+        st.supersedes = old_st.supersedes.clone();
+    }
+    new
+}
+
 impl Default for EngineApplier {
     fn default() -> Self {
         Self::new()
@@ -141,7 +237,10 @@ impl CommitApplier for EngineApplier {
             });
         }
 
-        // (3) Operationen deterministisch und ohne I/O anwenden
+        // (3) Generationswechsel (`CompactCutover`, WPS-10) vor den Einzeloperationen
+        self.rekey_cutover_views(batch)?;
+
+        // (4) Operationen deterministisch und ohne I/O anwenden
         for (op_index, op) in batch.ops.iter().enumerate() {
             match op {
                 WalOp::PutRecord {
@@ -342,6 +441,58 @@ mod freeze_delta_tests {
                 values: vec![slot as f32, 1.0],
             },
         ]
+    }
+
+    fn manifest_op(gen: u64, slots: &[u32]) -> WalOp {
+        let m = DocumentManifest {
+            content_hash: [1; 32],
+            chunk_count: u32::try_from(slots.len()).unwrap(),
+            chunk_slots: slots.iter().map(|&s| ChunkSlot(s)).collect(),
+            gen: GenerationId(gen),
+            source: contextra_store::record::ManifestSource {
+                uri: "file:///d".to_owned(),
+                mime: "text/plain".to_owned(),
+                pages: 1,
+            },
+            acl_labels: Default::default(),
+            embedding_fingerprint: Vec::new(),
+            ingested_at_ms: 0,
+            version: 1,
+        };
+        WalOp::PutManifest {
+            tenant: TenantId::SYSTEM,
+            col: CatalogColId(1),
+            expected_version: None,
+            doc_key: DocKey::try_new(b"d".to_vec()).unwrap(),
+            manifest_bytes: Bytes::from(m.encode().unwrap()),
+        }
+    }
+
+    /// WPS-10/SB-24: Ein `CompactCutover`-Frame (umgeschlüsselte Manifeste in `g+1`) überträgt
+    /// Sichtbarkeit, Vektoren und Text der referenzierten Slots in die neue Sicht.
+    #[test]
+    fn cutover_frame_rekeys_view() {
+        let a = EngineApplier::new();
+        for s in 0..3 {
+            a.apply_batch(&batch(u64::from(s) + 1, put(s))).unwrap();
+        }
+        a.apply_batch(&batch(4, vec![manifest_op(0, &[0, 2])]))
+            .unwrap();
+        a.apply_batch(&batch(5, vec![manifest_op(1, &[0, 1])]))
+            .unwrap();
+
+        let v = a.view(TenantId::SYSTEM, CatalogColId(1)).unwrap();
+        assert_eq!(v.gen, GenerationId(1));
+        assert_eq!(v.next_slot.load(Ordering::Acquire), 2);
+        let seq = CommitSeq::from_wire(5);
+        assert!(v.vis.visible(ChunkSlot(0), seq));
+        assert!(v.vis.visible(ChunkSlot(1), seq));
+        assert!(!v.vis.visible(ChunkSlot(2), seq));
+        let st = v.state.read();
+        assert_eq!(st.vec_tail.get(&ChunkSlot(1)).unwrap().1, vec![2.0, 1.0]);
+        assert_eq!(st.vec_tail.len(), 2);
+        assert!(st.no_acl.contains(1));
+        assert_eq!(st.manifests.len(), 1);
     }
 
     /// WPS-04: `freeze_delta(s, seq)` liefert nur Nutzdaten neuer Slots und Sichtbarkeit
