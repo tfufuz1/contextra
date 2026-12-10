@@ -45,9 +45,8 @@ async fn create_mock_server() -> (Arc<McpServer>, TempDir) {
     use contextra_mcp::sandbox::SandboxPolicy;
 
     let tmp = TempDir::new().expect("temp dir");
-    let db = Contextra::open(tmp.path()).await.expect("open db");
-    let collection = db.collection("default").await.expect("collection");
-    let dim = collection.dimension();
+    let db = contextra::open(tmp.path()).await.expect("open db");
+    let dim = 384;
     let embedder = Arc::new(MockEmbedder { dimension: dim });
     let policy = SandboxPolicy {
         allow_db_reads: true,

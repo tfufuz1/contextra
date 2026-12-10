@@ -48,9 +48,8 @@ impl contextra_ports::EmbeddingProvider for MockEmbedder {
 
 async fn create_test_server() -> (Arc<McpServer>, TempDir) {
     let tmp = TempDir::new().expect("temp dir");
-    let db = Contextra::open(tmp.path()).await.expect("open db");
-    let col = db.collection("default").await.expect("collection");
-    let dim = col.dimension();
+    let db = contextra::open(tmp.path()).await.expect("open db");
+    let dim = 384;
 
     let policy = SandboxPolicy {
         allow_db_reads: true,

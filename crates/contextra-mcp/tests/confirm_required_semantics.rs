@@ -41,7 +41,7 @@ async fn create_mock_server() -> (Arc<McpServer>, TempDir) {
     use contextra::Contextra;
 
     let tmp = TempDir::new().expect("temp dir");
-    let db = Contextra::open(tmp.path()).await.expect("open db");
+    let db = contextra::open(tmp.path()).await.expect("open db");
     let policy = SandboxPolicy {
         allow_db_reads: true,
         allow_db_writes: true,
@@ -72,10 +72,11 @@ async fn test_confirm_required_semantics_table_test() {
     let test_cases = vec![
         // ── contextra_drop_collection ──
         TestCase {
-            name: "drop_collection with confirm: true (bool) -> success",
+            // Bestätigt, aber ohne Engine-Gegenstück: ehrliche Abweisung statt Erfolg (`FA-01`).
+            name: "drop_collection with confirm: true (bool) -> unsupported",
             tool: "contextra_drop_collection",
             confirm_value: Some(json!(true)),
-            should_succeed: true,
+            should_succeed: false,
         },
         TestCase {
             name: "drop_collection with confirm: false (bool) -> rejection",
@@ -115,7 +116,7 @@ async fn test_confirm_required_semantics_table_test() {
             "id": "doc1"
         });
 
-        if let Some(val) = tc.confirm_value {
+        if let Some(val) = tc.confirm_value.clone() {
             args.as_object_mut()
                 .unwrap()
                 .insert("confirm".to_string(), val);
@@ -147,8 +148,13 @@ async fn test_confirm_required_semantics_table_test() {
                 tc.name, res_val
             );
             let text = res_val["result"]["content"][0]["text"].as_str().unwrap();
+            let expected = if tc.confirm_value == Some(json!(true)) {
+                "Capability unsupported: mcp.drop_collection"
+            } else {
+                "confirm parameter must be explicitly set to true"
+            };
             assert!(
-                text.contains("confirm parameter must be explicitly set to true"),
+                text.contains(expected),
                 "Case '{}' expected clear confirmation error message, got: '{text}'",
                 tc.name
             );

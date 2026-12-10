@@ -126,3 +126,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-142 |
+| 10.12.2026 | `15b2aa8a7` | Portierung auf V3E-API (`CollectionHandle`), Lücken als `CapabilityUnsupported`; Ein-Chunk-Schreiben, Dokument- und Treffertext unter `metadata.text` für den Guard | FA-01…FA-05 |

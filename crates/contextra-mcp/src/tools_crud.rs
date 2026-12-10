@@ -1,6 +1,8 @@
 use crate::protocol::McpError;
 use crate::server::McpServer;
+use crate::store_access::{doc_key, unsupported};
 use crate::validation::validate_collection_name;
+use contextra::ExpectedVersion;
 use serde_json::{json, Value};
 
 impl McpServer {
@@ -44,8 +46,8 @@ impl McpServer {
             None => "disabled",
         };
 
-        // Initialize / open collection via Contextra DB
-        let _col = self.db.collection(name).await.map_err(McpError::from)?;
+        // Legt die Collection an (oder öffnet sie) und bindet die Dimension des Embedders.
+        let _col = self.open_or_create_collection(name).await?;
 
         Ok(json!({
             "ok": true,
@@ -84,24 +86,15 @@ impl McpServer {
             ));
         }
 
-        let tenant_id = self
+        // Tenant-Herkunft wie bei `delete` prüfen: nur der Server-Tenant zählt.
+        let _tenant_id = self
             .tenant_id
             .ok_or_else(|| McpError::invalid_params("tenant_id not configured on server"))?;
 
-        let handle = self
-            .db
-            .drop_collection_with_erasure(col_name, tenant_id)
-            .await
-            .map_err(McpError::from)?;
-
-        Ok(json!({
-            "ok": true,
-            "deleted": true,
-            "erasure_id": crate::tools_erase::format_erasure_id(handle.id),
-            "state": format!("{:?}", handle.state),
-            "guarantee": handle.reached.label(),
-            "purged": handle.reached.purged,
-        }))
+        Err(McpError::from(unsupported(
+            "mcp.drop_collection",
+            &format!("die Engine kann Collection '{col_name}' noch nicht entfernen (FA-01)"),
+        )))
     }
 
     /// Handler für `contextra_delete` — Löscht ein Einzel-Dokument.
@@ -144,14 +137,19 @@ impl McpServer {
             .tenant_id
             .ok_or_else(|| McpError::invalid_params("tenant_id not configured on server"))?;
 
-        let col = self.db.collection(col_name).await.map_err(McpError::from)?;
-
-        let removed = col.delete_document(id).await.map_err(McpError::from)?;
+        // Idempotent: ein fehlendes Dokument meldet `deleted: false` statt eines Fehlers.
+        let deleted = match self.find_collection(col_name).await? {
+            None => false,
+            Some(col) => match col.delete(&doc_key(id)?, ExpectedVersion::Any).await {
+                Ok(_) => true,
+                Err(contextra::ContextraError::NotFound(_)) => false,
+                Err(e) => return Err(McpError::from(e)),
+            },
+        };
 
         Ok(json!({
             "ok": true,
-            "deleted": true,
-            "chunks_deleted": removed,
+            "deleted": deleted,
             "collection": col_name,
             "id": id,
         }))

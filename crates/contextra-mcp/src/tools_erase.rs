@@ -1,40 +1,21 @@
-//! MCP handlers for the durable erasure API.
+//! MCP-Handler für das Löschen über die Engine-Löschkette (`CollectionHandle::erase`, `AP-13`).
+//!
+//! Die V3E-Engine bietet heute nur `EraseTarget::Document` bis zur Stufe `Retired`.
+//! Collection-Scope, `await: purged`, `erase_status` und `erase_dry_run` haben kein
+//! Engine-Gegenstück und werden mit `CapabilityUnsupported` abgewiesen (`FA-01`).
 
+use crate::store_access::{doc_key, unsupported};
 use crate::{protocol::McpError, server::McpServer, validation::validate_collection_name};
-use contextra::{AwaitLevel, EraseOptions, EraseTarget, ErasureId, ErasureReason};
+use contextra::{EraseStage, EraseTarget};
 use serde_json::{json, Value};
 
-pub(crate) fn format_erasure_id(id: ErasureId) -> String {
-    id.0.iter().map(|byte| format!("{byte:02x}")).collect()
+/// Validierter Löschauftrag (nur Dokument-Scope ist ausführbar).
+struct DocumentErase<'a> {
+    collection: &'a str,
+    id: &'a str,
 }
 
-fn parse_erasure_id(value: &Value) -> Result<ErasureId, McpError> {
-    let raw = value
-        .as_str()
-        .ok_or_else(|| McpError::invalid_params("erasure_id must be a 32-character hex string"))?;
-    if raw.len() != 32 {
-        return Err(McpError::invalid_params(
-            "erasure_id must be a 32-character hex string",
-        ));
-    }
-    let mut bytes = [0u8; 16];
-    for (index, pair) in raw.as_bytes().chunks_exact(2).enumerate() {
-        let hex = std::str::from_utf8(pair)
-            .map_err(|_| McpError::invalid_params("erasure_id must be hexadecimal"))?;
-        let byte = u8::from_str_radix(hex, 16)
-            .map_err(|_| McpError::invalid_params("erasure_id must be hexadecimal"))?;
-        let slot = bytes.get_mut(index).ok_or_else(|| {
-            McpError::invalid_params("erasure_id must be a 32-character hex string")
-        })?;
-        *slot = byte;
-    }
-    Ok(ErasureId::new(bytes))
-}
-
-fn target(server: &McpServer, args: &Value) -> Result<EraseTarget, McpError> {
-    let tenant = server
-        .tenant_id
-        .ok_or_else(|| McpError::invalid_params("tenant_id not configured on server"))?;
+fn target(args: &Value) -> Result<DocumentErase<'_>, McpError> {
     let scope = args
         .get("scope")
         .and_then(Value::as_str)
@@ -46,20 +27,16 @@ fn target(server: &McpServer, args: &Value) -> Result<EraseTarget, McpError> {
     match scope {
         "document" => {
             validate_collection_name(collection)?;
-            let key = args
+            let id = args
                 .get("id")
                 .and_then(Value::as_str)
                 .ok_or_else(|| McpError::invalid_params("document scope requires id"))?;
-            if key.is_empty() || key.len() > 4096 || key.as_bytes().contains(&0) {
+            if id.is_empty() || id.len() > 4096 || id.as_bytes().contains(&0) {
                 return Err(McpError::invalid_params(
                     "id must be 1..4096 bytes without NUL",
                 ));
             }
-            Ok(EraseTarget::Document {
-                tenant,
-                collection: collection.to_owned(),
-                key: key.to_owned(),
-            })
+            Ok(DocumentErase { collection, id })
         }
         "collection" => {
             validate_collection_name(collection)?;
@@ -68,10 +45,10 @@ fn target(server: &McpServer, args: &Value) -> Result<EraseTarget, McpError> {
                     "default collection cannot be erased as collection",
                 ));
             }
-            Ok(EraseTarget::Collection {
-                tenant,
-                collection: collection.to_owned(),
-            })
+            Err(McpError::from(unsupported(
+                "mcp.erase.collection",
+                "die Engine kann Collections noch nicht löschen (FA-01)",
+            )))
         }
         "tenant" => Err(McpError::invalid_params(
             "tenant erase requires a configured confirmation token",
@@ -79,6 +56,14 @@ fn target(server: &McpServer, args: &Value) -> Result<EraseTarget, McpError> {
         _ => Err(McpError::invalid_params(
             "scope must be document or collection",
         )),
+    }
+}
+
+fn stage_label(stage: EraseStage) -> &'static str {
+    match stage {
+        EraseStage::Gated => "gated",
+        EraseStage::Retired => "retired",
+        EraseStage::Compacted => "compacted",
     }
 }
 
@@ -90,61 +75,64 @@ impl McpServer {
         if args.get("confirm").and_then(Value::as_bool) != Some(true) {
             return Err(McpError::invalid_params("confirm must be explicitly true"));
         }
-        let target = target(self, args)?;
-        let reason = match args.get("reason").and_then(Value::as_str) {
-            Some("user_request") => ErasureReason::UserRequest,
-            Some("legal_request") => ErasureReason::LegalRequest,
-            Some("retention_expiry") => ErasureReason::RetentionExpiry,
-            Some("operator_action") => ErasureReason::OperatorAction,
-            Some("tenant_offboarding") => ErasureReason::TenantOffboarding,
+        let target = target(args)?;
+        match args.get("reason").and_then(Value::as_str) {
+            Some(
+                "user_request" | "legal_request" | "retention_expiry" | "operator_action"
+                | "tenant_offboarding",
+            ) => {}
             _ => return Err(McpError::invalid_params("invalid or missing reason")),
-        };
-        let await_level = match args.get("await").and_then(Value::as_str).unwrap_or("gated") {
-            "accepted" | "gated" => AwaitLevel::Gated,
-            "purged" => AwaitLevel::Purged,
+        }
+        match args.get("await").and_then(Value::as_str).unwrap_or("gated") {
+            "accepted" | "gated" => {}
+            "purged" => {
+                return Err(McpError::from(unsupported(
+                    "mcp.erase.purged",
+                    "die Engine bestätigt das physische Entfernen noch nicht (FA-01)",
+                )))
+            }
             _ => {
                 return Err(McpError::invalid_params(
                     "await must be accepted, gated, or purged",
                 ))
             }
-        };
-        let handle = self
-            .db
-            .erase(
-                target,
-                EraseOptions {
-                    reason,
-                    await_level,
-                    policy: None,
-                },
-            )
+        }
+        let col = self
+            .find_collection(target.collection)
+            .await?
+            .ok_or_else(|| {
+                McpError::invalid_params(format!("collection not found: {}", target.collection))
+            })?;
+        let outcome = col
+            .erase(EraseTarget::Document {
+                doc_key: doc_key(target.id)?,
+            })
             .await
             .map_err(McpError::from)?;
         Ok(json!({
             "ok": true,
-            "erasure_id": format_erasure_id(handle.id),
-            "state": format!("{:?}", handle.state),
-            "guarantee": handle.reached.label(),
-            "gated": handle.reached.gated,
-            "purged": handle.reached.purged,
-            "crypto_erased": handle.reached.crypto_erased,
+            "state": stage_label(outcome.stage),
+            "guarantee": stage_label(outcome.stage),
+            "gated": true,
+            "purged": outcome.stage == EraseStage::Compacted,
+            "crypto_erased": false,
+            "affected_slots": outcome.affected_slots,
             "exceptions": []
         }))
     }
 
-    pub(crate) async fn handle_erase_status(&self, args: &Value) -> Result<Value, McpError> {
-        let id = parse_erasure_id(args.get("erasure_id").unwrap_or(&Value::Null))?;
-        let status = self.db.erase_status(id).await.map_err(McpError::from)?;
-        serde_json::to_value(status).map_err(|error| McpError::internal_error(error.to_string()))
+    pub(crate) async fn handle_erase_status(&self, _args: &Value) -> Result<Value, McpError> {
+        Err(McpError::from(unsupported(
+            "mcp.erase_status",
+            "die Engine führt keine abfragbaren Löschaufträge (FA-01)",
+        )))
     }
 
     pub(crate) async fn handle_erase_dry_run(&self, args: &Value) -> Result<Value, McpError> {
-        let target = target(self, args)?;
-        let summary = self
-            .db
-            .erase_dry_run(target)
-            .await
-            .map_err(McpError::from)?;
-        serde_json::to_value(summary).map_err(|error| McpError::internal_error(error.to_string()))
+        target(args)?;
+        Err(McpError::from(unsupported(
+            "mcp.erase_dry_run",
+            "die Engine bietet keine Löschvorschau (FA-01)",
+        )))
     }
 }

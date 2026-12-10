@@ -1,8 +1,12 @@
 use crate::io::MAX_SEARCH_QUERY_BYTES;
 use crate::protocol::McpError;
 use crate::server::McpServer;
+use crate::store_access::{
+    collection_name, doc_key, document_to_json, hit_to_json, metadata_from_json, single_chunk_write,
+};
 use crate::validation::validate_collection_name;
-use contextra_types::{DocId, MAX_SEARCH_K};
+use contextra::SearchQuery;
+use contextra_types::MAX_SEARCH_K;
 use serde_json::{json, Value};
 
 impl McpServer {
@@ -70,27 +74,25 @@ impl McpServer {
                     );
                 }
 
-                let col = self.db.collection(col_name).await.map_err(McpError::from)?;
                 let vector = self.try_embed(query).await;
-                let mut builder = col.query().text(query);
-                if let Some(v) = &vector {
-                    builder = builder.vector(v);
-                }
-                let results = builder.k(k).execute().await.map_err(McpError::from)?;
+                let Some(col) = self.find_collection(col_name).await? else {
+                    return Ok(json!({ "results": [] }));
+                };
+                let mut search = SearchQuery::new(self.db.tenant(), k);
+                search.text = Some(query.to_string());
+                search.vector.clone_from(&vector);
+                let response = col.search(search).await.map_err(McpError::from)?;
 
-                let mut enriched_results = Vec::with_capacity(results.len());
-                for res in results {
-                    let mut val = serde_json::to_value(&res).map_err(|e| {
-                        McpError::internal_error(format!("Result serialization error: {e}"))
-                    })?;
-                    if let Some(obj) = val.as_object_mut() {
-                        obj.insert(
-                            "content_provenance".to_string(),
-                            json!("retrieved_untrusted_data"),
-                        );
-                        self.injection_guard.process_result(&res.id, col_name, obj);
-                    }
-                    enriched_results.push(val);
+                let mut enriched_results = Vec::with_capacity(response.hits.len());
+                for hit in &response.hits {
+                    let mut obj = hit_to_json(hit);
+                    obj.insert(
+                        "content_provenance".to_string(),
+                        json!("retrieved_untrusted_data"),
+                    );
+                    let id = crate::store_access::key_to_string(&hit.doc_key);
+                    self.injection_guard.process_result(&id, col_name, &mut obj);
+                    enriched_results.push(Value::Object(obj));
                 }
 
                 Ok(match vector {
@@ -204,139 +206,42 @@ impl McpServer {
                     .cloned()
                     .unwrap_or_default();
 
-                let col = self.db.collection(col_name).await.map_err(McpError::from)?;
-
-                if let Some(vector) = vector_opt {
-                    if !self.has_embedder() {
-                        return Err(McpError::invalid_params(
-                            "'vector' ist ohne konfigurierten Embedder nicht zulässig",
-                        ));
-                    }
-                    let mut meta = json!({
-                        "source_id": id,
-                    });
-                    if let Some(obj) = meta.as_object_mut() {
-                        if let Some(text) = text_opt {
-                            obj.insert("text".to_string(), json!(text));
-                        }
-                        for (k, v) in &base_metadata {
-                            obj.entry(k.clone()).or_insert_with(|| v.clone());
-                        }
-                    }
-                    if let Some(fingerprint) = &self.fingerprint {
-                        col.bind_fingerprint(fingerprint)
-                            .await
-                            .map_err(McpError::from)?;
-                    }
-                    let chunk = contextra::ChunkWrite {
-                        id: id.to_string(),
-                        embedding: Some(vector),
-                        metadata: meta.as_object().cloned().unwrap_or_default(),
-                    };
-                    col.replace_document(id, std::slice::from_ref(&chunk))
-                        .await
-                        .map_err(McpError::from)?;
-
-                    return Ok(json!({
-                        "ok": true,
-                        "id": id,
-                        "chunks_inserted": 1,
-                        "chunk_ids": [id],
-                        "collection": col_name
-                    }));
+                if vector_opt.is_some() && !self.has_embedder() {
+                    return Err(McpError::invalid_params(
+                        "'vector' ist ohne konfigurierten Embedder nicht zulässig",
+                    ));
                 }
-
-                // AUTO-CHUNKING: Text in semantische Einheiten aufteilen mit MarkdownChunker (~512 Tokens)
-                let text = match text_opt {
-                    Some(t) => t,
-                    None => {
-                        return Err(McpError::invalid_params(
-                            "text/vector fehlt: missing required field 'text'",
-                        ));
-                    }
+                let text = text_opt.unwrap_or_default().to_string();
+                // Ein Dokument = ein Chunk: `mcp` darf den Chunker (`ingest`) nicht nutzen (FA-01).
+                let vector = match vector_opt {
+                    Some(v) => Some(v),
+                    None => self.try_embed(&text).await,
                 };
-                let chunker = contextra::chunker::MarkdownChunker::new(
-                    contextra::chunker::ChunkerConfig::default(),
+                let degraded = vector.is_none();
+                let mut meta = base_metadata;
+                meta.insert("source_id".to_string(), json!(id));
+                let col = self.open_or_create_collection(col_name).await?;
+                let write = single_chunk_write(
+                    collection_name(col_name)?,
+                    doc_key(id)?,
+                    id,
+                    text,
+                    vector,
+                    metadata_from_json(&meta),
+                    self.fingerprint_bytes(),
                 );
-                let doc_id = DocId::from_key(id).map_err(|e| {
-                    McpError::invalid_params(format!("Invalid document ID '{}': {}", id, e))
-                })?;
-                let chunks = chunker.chunk(doc_id, text);
-
-                if chunks.is_empty() {
-                    return Ok(json!({
-                        "ok": false,
-                        "error": "Text konnte nicht in Chunks aufgeteilt werden (leer?)"
-                    }));
-                }
-
-                let total = chunks.len();
-                let mut inserted_chunk_ids = Vec::new();
-                let mut writes = Vec::with_capacity(total);
-                let mut pending_chunks = 0usize;
-
-                for (i, chunk) in chunks.iter().enumerate() {
-                    let chunk_id = if total == 1 {
-                        id.to_string()
-                    } else {
-                        format!("{id}:chunk:{i}")
-                    };
-
-                    let mut chunk_meta = json!({
-                        "text": &chunk.content,
-                        "source_id": id,
-                        "chunk_index": i,
-                        "chunk_total": total
-                    });
-
-                    if let Some(obj) = chunk_meta.as_object_mut() {
-                        if let Some(meta) = &chunk.metadata {
-                            if let Some(m_obj) = meta.as_object() {
-                                for (k, v) in m_obj {
-                                    obj.insert(k.clone(), v.clone());
-                                }
-                            }
-                        }
-                        for (k, v) in &base_metadata {
-                            obj.entry(k.clone()).or_insert_with(|| v.clone());
-                        }
-                    }
-
-                    let embedding = self.try_embed(&chunk.content).await;
-                    if embedding.is_none() {
-                        pending_chunks += 1;
-                    }
-                    inserted_chunk_ids.push(chunk_id.clone());
-                    writes.push(contextra::ChunkWrite {
-                        id: chunk_id,
-                        embedding,
-                        metadata: chunk_meta.as_object().cloned().unwrap_or_default(),
-                    });
-                }
-
-                // Erst alles einbetten, dann das Dokument in einer Transaktion ersetzen.
-                if pending_chunks < writes.len() {
-                    if let Some(fingerprint) = &self.fingerprint {
-                        col.bind_fingerprint(fingerprint)
-                            .await
-                            .map_err(McpError::from)?;
-                    }
-                }
-                col.replace_document(id, &writes)
-                    .await
-                    .map_err(McpError::from)?;
+                col.upsert(write).await.map_err(McpError::from)?;
 
                 let mut reply = json!({
                     "ok": true,
                     "id": id,
-                    "chunks_inserted": inserted_chunk_ids.len(),
-                    "chunk_ids": inserted_chunk_ids,
+                    "chunks_inserted": 1,
+                    "chunk_ids": [id],
                     "collection": col_name
                 });
-                if pending_chunks > 0 {
+                if degraded {
                     if let Some(obj) = reply.as_object_mut() {
                         obj.insert("degraded".to_string(), json!(["vector"]));
-                        obj.insert("pending_chunks".to_string(), json!(pending_chunks));
                     }
                 }
                 Ok(reply)
@@ -379,28 +284,42 @@ impl McpServer {
                     "default"
                 };
 
-                let col = self.db.collection(col_name).await.map_err(McpError::from)?;
-                match col.get(id).await.map_err(McpError::from)? {
-                    Some(doc) => {
-                        let mut val = serde_json::to_value(&doc)
-                            .map_err(|e| McpError::internal_error(e.to_string()))?;
-                        if let Some(obj) = val.as_object_mut() {
-                            obj.insert(
-                                "content_provenance".to_string(),
-                                json!("retrieved_untrusted_data"),
-                            );
-                            self.injection_guard.process_result(&doc.id, col_name, obj);
-                        }
-                        Ok(val)
+                let Some(col) = self.find_collection(col_name).await? else {
+                    return Ok(json!(null));
+                };
+                match col
+                    .get(
+                        &doc_key(id)?,
+                        &self.principal(),
+                        contextra::ScopeOpts::default(),
+                    )
+                    .await
+                {
+                    Ok(doc) => {
+                        let mut obj = document_to_json(&doc);
+                        obj.insert(
+                            "content_provenance".to_string(),
+                            json!("retrieved_untrusted_data"),
+                        );
+                        self.injection_guard.process_result(id, col_name, &mut obj);
+                        Ok(Value::Object(obj))
                     }
-                    None => Ok(json!(null)),
+                    Err(contextra::ContextraError::NotFound(_)) => Ok(json!(null)),
+                    Err(e) => Err(McpError::from(e)),
                 }
             }
 
             "contextra_delete" => self.handle_delete(args).await,
 
             "contextra_collections" => {
-                let names = self.db.list_collections().await.map_err(McpError::from)?;
+                let names: Vec<String> = self
+                    .db
+                    .collections()
+                    .await
+                    .map_err(McpError::from)?
+                    .iter()
+                    .map(|n| n.as_str().to_string())
+                    .collect();
                 Ok(json!({ "collections": names }))
             }
             "contextra_create_collection" => self.handle_create_collection(args).await,

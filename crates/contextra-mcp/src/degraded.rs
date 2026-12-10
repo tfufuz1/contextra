@@ -2,16 +2,13 @@
 
 use std::sync::Arc;
 
-use contextra::EmbeddingFingerprint;
 use contextra_ports::{BoxFuture, EmbeddingError, EmbeddingProvider};
 use contextra_types::ContextraError;
-use serde_json::Value;
 
 use crate::server::McpServer;
+use crate::store_access::unsupported;
 
 const NO_EMBEDDER: &str = "none";
-/// Chunks je Nachhol-Aufruf (`D-48`).
-const EMBED_BATCH: usize = 32;
 
 /// Platzhalter ohne Embedding-Fähigkeit.
 pub struct NoEmbedder;
@@ -38,26 +35,26 @@ impl EmbeddingProvider for NoEmbedder {
 }
 
 impl McpServer {
-    /// Fingerprint des Embedders; wird je Collection bei der ersten Einfügung festgeschrieben.
+    /// Fingerprint des Embedders; wird beim Anlegen einer Collection gebunden.
     #[must_use]
-    pub fn with_embedding_fingerprint(mut self, fingerprint: EmbeddingFingerprint) -> Self {
+    pub fn with_embedding_fingerprint(mut self, fingerprint: Vec<u8>) -> Self {
         self.fingerprint = Some(fingerprint);
         self
     }
 
-    /// Prüft alle vorhandenen Collections, ohne zu schreiben.
+    /// Prüft die gebundenen Fingerprints aller Collections.
     ///
     /// # Errors
-    /// [`ContextraError::ModelMismatch`] bei Abweichung.
+    /// [`ContextraError::CapabilityUnsupported`], sobald ein Fingerprint konfiguriert ist:
+    /// die V3E-Engine legt den gebundenen Fingerprint nicht offen (`FA-01`).
     pub async fn check_fingerprints(&self) -> Result<(), ContextraError> {
-        let Some(fingerprint) = &self.fingerprint else {
+        if self.fingerprint.is_none() {
             return Ok(());
-        };
-        for name in self.db.list_collections().await? {
-            let col = self.db.collection(&name).await?;
-            col.check_fingerprint(fingerprint).await?;
         }
-        Ok(())
+        Err(unsupported(
+            "mcp.check_fingerprints",
+            "die Engine bietet keinen Lesezugriff auf den gebundenen Fingerprint (FA-01)",
+        ))
     }
 
     pub(crate) fn has_embedder(&self) -> bool {
@@ -77,48 +74,20 @@ impl McpServer {
         }
     }
 
-    /// Holt `pending`-Embeddings aller Collections in Batches nach; liefert deren Anzahl.
-    /// Bricht beim ersten Embedding-Fehler ab; der Rest bleibt `pending`.
+    /// Holt fehlende Embeddings nach.
+    ///
+    /// Ohne Embedder gibt es nichts nachzuholen (`Ok(0)`).
+    ///
+    /// # Errors
+    /// [`ContextraError::CapabilityUnsupported`] mit Embedder: die V3E-Engine führt keine
+    /// Liste von Dokumenten ohne Vektor (`FA-01`).
     pub async fn backfill_pending(&self) -> Result<usize, ContextraError> {
-        let mut done = 0usize;
         if !self.has_embedder() {
-            return Ok(done);
+            return Ok(0);
         }
-        for name in self.db.list_collections().await? {
-            let col = self.db.collection(&name).await?;
-            if let Some(fingerprint) = &self.fingerprint {
-                col.check_fingerprint(fingerprint).await?;
-            }
-            loop {
-                let pending = col.pending_documents(EMBED_BATCH).await?;
-                if pending.is_empty() {
-                    break;
-                }
-                let texts: Vec<&str> = pending
-                    .iter()
-                    .map(|(_, meta)| meta.get("text").and_then(Value::as_str).unwrap_or(""))
-                    .collect();
-                let vectors = self
-                    .embedder
-                    .embed_batch(&texts)
-                    .await
-                    .map_err(|e| ContextraError::Internal(format!("Nachholen: {e}").into()))?;
-                if vectors.len() != pending.len() {
-                    return Err(ContextraError::Internal(
-                        "Nachholen: falsche Anzahl Embeddings".into(),
-                    ));
-                }
-                if let Some(fingerprint) = &self.fingerprint {
-                    col.bind_fingerprint(fingerprint).await?;
-                }
-                for ((id, meta), vector) in pending.iter().zip(vectors) {
-                    // Zwischenzeitlich gelöschte oder geänderte Dokumente bleiben unberührt.
-                    if col.complete_pending(id, meta, &vector).await? {
-                        done += 1;
-                    }
-                }
-            }
-        }
-        Ok(done)
+        Err(unsupported(
+            "mcp.backfill_pending",
+            "die Engine führt keine Liste von Dokumenten ohne Vektor (FA-01)",
+        ))
     }
 }
