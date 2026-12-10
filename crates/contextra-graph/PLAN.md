@@ -29,7 +29,7 @@ Vor 1.0 wird `contextra-graph` auf **CSR + PPR + Erasure** geschrumpft, aus dem 
 
 ## 3. Ist-Stand
 
-Status: **E** (Entwurf) · C `G0`…`G2` · T `G0`…`G2` · M –
+Status: **E** (Entwurf) · C `G0`…`G5` · T `G0`…`G5` · M –
 
 Umfang am HEAD: 16 342 Zeilen `src` (`csr` 7 320, `ppr` 3 346, `path_rag` 1 059, `cascade` 937, `community` 827, `erasure` 700, `hyperedge` 631, `percolation` 314), 154 `pub fn` (grobe Zählung, `grep -c`).
 
@@ -40,8 +40,8 @@ Neue Befunde tragen die Kennung `GX-n` und werden in `docs/fehlerinventar.md` au
 | ID | Befund | Fundstelle (HEAD) | Wirkung | WP |
 | --- | --- | --- | --- | --- |
 | `GX-1` | ✔ erledigt in `G0`. Das crate-eigene `clippy.toml` ersetzte das Workspace-`clippy.toml` vollständig (Clippy liest nur die nächstgelegene Datei). `disallowed-types`/`disallowed-methods` greifen hier nicht. | `crates/contextra-graph/clippy.toml` (in `G0` gelöscht; enthielt nur `await-holding-invalid-types`); am HEAD tatsächlich 108 Treffer in 32 Dateien (auch `csr/`, `ppr/`), dazu ein verschluckter Lesefehler (`.ok()`, D-93) in `is_entity_deleted` | Regel „kein `std` `HashMap`“ (SPEC §4) unbemerkt verletzbar | `G0` |
-| `GX-2` | Snapshot-Abfragen wandeln die Store-Sequenz direkt in eine Transaktions-ID (`TxId::new(seq_no)`); SPEC §6.9 verbietet das. | `csr/graph_index/mod.rs:129,171` | Sichtbarkeit hängt an zufälliger Übereinstimmung zweier Zähler | `G5` |
-| `GX-3` | Unbestätigte Schreibvorgänge (`staged_*`) liegen im veröffentlichten Leser-Snapshot `GraphInner`. | `csr/inner/mod.rs:44-46` | Leser tragen Staging-Kosten; Korrektheit hängt an Filterdisziplin | `G5` |
+| `GX-2` | ✔ erledigt in `G5` (`D-150`): Port nimmt `SourceScope` statt `seq_no`. Snapshot-Abfragen wandeln die Store-Sequenz direkt in eine Transaktions-ID (`TxId::new(seq_no)`); SPEC §6.9 verbietet das. | `csr/graph_index/mod.rs:129,171` | Sichtbarkeit hängt an zufälliger Übereinstimmung zweier Zähler | `G5` |
+| `GX-3` | ✔ erledigt in `G5` (`D-150`): kein Staging mehr, Mutationen als `GraphBatch` mit einem `publish`. Unbestätigte Schreibvorgänge (`staged_*`) liegen im veröffentlichten Leser-Snapshot `GraphInner`. | `csr/inner/mod.rs:44-46` | Leser tragen Staging-Kosten; Korrektheit hängt an Filterdisziplin | `G5` |
 | `GX-4` | Schreib-Guard veröffentlicht beim `Drop` eine volle Kopie; `Arc::make_mut` kopiert große Maps bei gehaltenem Snapshot. | `csr/inner/mod.rs:218-221` | vermutete Mitursache des superlinearen Kanten-Inserts (`Spez. P-03`, `PA-40`), unbelegt bis `G6` | `G6` |
 | `GX-5` | (Erstfassung: Engine nutzt `cascade`, `hyperedge`, `community`, `percolation` produktiv.) Am HEAD **nicht mehr zutreffend**: kein `contextra_graph` in `crates/contextra-engine/src`. Offen bleiben die Port- und Typ-Symbole `GraphCollectionMutation`, `RoleId`, `HyperEdgeId`, `CommunityResolver`, `path_rag_at`, `GraphTraversalStrategy::PathRag`. | `contextra-ports`, `contextra-types` | `G1` ist nur Verifikation plus Gate | `G1`, `G2` |
 | `GX-6` | Reihenfolgekonflikt: SPEC §11 setzt `F1.5` (Nr. 19) vor `F1.7` (Nr. 21); `bincode` steckt auch in `hyperedge.rs`, das erst `F1.7` löscht. | SPEC §4 R-7, §11; `hyperedge.rs:191,201` | Wegwerf-Kodierer oder rotes `F1.5`-Gate | Rückfrage R1 |
@@ -55,7 +55,7 @@ Neue Befunde tragen die Kennung `GX-n` und werden in `docs/fehlerinventar.md` au
 | Thema | Erstfassung | HEAD | Folge |
 | --- | --- | --- | --- |
 | Form | eigene Gliederung | 15 Pflichtabschnitte fehlten (`K3`) | `G-1` |
-| `D-149` | Vorschlag „Graph-Sichtbarkeit als `D-149`“ | `D-149` ist vom Store vergeben (`compact`) | in `G5` nächste freie Kennung vorschlagen |
+| `D-149` | Vorschlag „Graph-Sichtbarkeit als `D-149`“ | `D-149` ist vom Store vergeben (`compact`) | ✔ als `D-150` eingetragen (`G5`) |
 | Engine-Kante | produktive Nutzung | keine Nutzung in `src`; `engine/Cargo.toml` hat `optional = true` und Feature `graph`, aber kein `cfg(feature = "graph")` | `G1` = Verifikation + Gate |
 | Verwaiste Engine-Tests | – | acht Dateien in `crates/contextra-engine/tests/` importieren `contextra_graph::CsrGraph` und sind nicht registriert (`autotests = false`) | Befund `GX-9` in `G1`, Engine-Eigentum |
 | `E-53`-Charakterisierung | in `G1` anlegen | `crates/contextra-engine/tests/supersedes_semantics.rs` existiert und ist registriert | in `G1` Abdeckung der Regeln 1–4 prüfen |
@@ -125,9 +125,9 @@ Regeln:
 
 ### 5.3 Sichtbarkeit (Ziel für H2, `G5`)
 
-Entscheidung (Vorschlag, braucht Registereintrag): **Der Graph führt keine eigenen Tombstones und keine `TxId`-Fenster.** Jede Kante trägt die Herkunft `source: DocId` (heute `source_doc_ids`). Eine Kante ist sichtbar, wenn ihr Quelldokument in `QueryScope.allowed` liegt. Sichtbarkeit, Ersetzung (`E-53`), Zugriffsfilter (`D-54`) und Mandantengrenze gelten so wie für Vektor und Text, ohne zweite Wahrheit.
+Entscheidung (`D-150`): **Der Graph führt keine eigenen Tombstones und keine `TxId`-Fenster.** Jede Kante trägt die Herkunft `source: DocId` (heute `source_doc_ids`). Eine Kante ist sichtbar, wenn ihr Quelldokument in `QueryScope.allowed` liegt. Sichtbarkeit, Ersetzung (`E-53`), Zugriffsfilter (`D-54`) und Mandantengrenze gelten so wie für Vektor und Text, ohne zweite Wahrheit.
 
-Folgen: `tx_valid_froms/tos`, `tombstoned_edges`, `visibility.rs` und die `AGT-GRAPH-001`-Heuristik entfallen. Eine zurückgezogene Kante bleibt bis zur nächsten Kompaktierung physisch, ist aber unsichtbar. Physisch entfernt wird über `GraphErasure` (`D-34`). Registereintrag mit der nächsten freien Kennung (`D-149` ist vergeben).
+Folgen: `tx_valid_froms/tos`, `tombstoned_edges`, `visibility.rs` und die `AGT-GRAPH-001`-Heuristik entfallen. Eine zurückgezogene Kante bleibt bis zur nächsten Kompaktierung physisch, ist aber unsichtbar. Physisch entfernt wird über `GraphErasure` (`D-34`). Eingetragen als `D-150`. Port: `GraphIndex::traverse_at`/`personalized_page_rank_at`/`multi_traverse_at` nehmen `&dyn SourceScope` (`AllSources`, `AllowedSources`); die Engine bildet `QueryScope.allowed` darauf ab, sobald das Feature `graph` einen Aufrufer hat.
 
 ## 6. Datenformate und Persistenz
 
@@ -159,11 +159,11 @@ Unbekannte Version oder Altformat (bincode, rohes `f32`) ergibt `ContextraError:
 | `I-GRA-2` | PPR deterministisch; Ordnung total: Score absteigend, `EntityId` aufsteigend | Golden- und Property-Test |
 | `I-GRA-3` | Der veröffentlichte Snapshot enthält nur vollständig angewandte Batches | Property-Test mit nebenläufigem Leser (`G3`) |
 | `I-GRA-4` | Keine Methode von `GraphIndex` führt I/O aus oder ist `async` | Arch-Gate: kein `tokio`/`BoxFuture` in den Trait-Dateien (`G4`) |
-| `I-GRA-5` (H2) | Keine Sichtbarkeitsentscheidung nutzt `TxId` | `rg 'TxId' crates/contextra-graph/src` leer außer Tests (`G5`) |
+| `I-GRA-5` (H2) | Keine Sichtbarkeitsentscheidung nutzt `TxId` | Arch-Gate `g5_graph_sichtbarkeit_ohne_txid`: kein `TxId` in `src` außer Tests, `graph_persist.rs`, `test_doubles.rs` (`G5`) |
 | `I-GRA-6` | Abfragen ohne größenproportionale Allokation (Zero-Copy-PPR) | Test `ppr_alloc` |
 | `I-GRA-7` | Locks des Graphen sind Blatt-Locks | Lint `await_holding_lock`, Review |
 
-**Garantiegrenze:** Bis `G5` ist die Graph-Sichtbarkeit nicht `CommitSeq`-treu (`GX-2`). Das ist tragbar, weil das Feature in 1.0 aus ist.
+**Garantiegrenze:** Seit `G5` folgt die Graph-Sichtbarkeit nur dem Scope (`D-150`). Der Persistenz-Adapter schreibt bis `G7` über `StorageEngine` mit `TxId`; das berührt keine Sichtbarkeit.
 
 ## 9. Öffentliche API
 
@@ -195,7 +195,7 @@ Ein Schritt ist eine Commit-Folge direkt auf `main` (kein Branch, kein PR). Der 
 | 3 | `G2` (`F1.7`) | ✔ Modulrückbau: `community/`, `percolation.rs`, `path_rag/`, `hyperedge.rs`, `cascade.rs`, Feature `graph-connectivity-health`, Port-/Typ-/Testkit-Symbole, Benches, Fuzz-Anteile, `mutants-guarantees.toml` | Entfernungsliste in `tests/arch` (rot: Module vorhanden) | Workspace baut; `pub fn` ≤ 80 (neu gemessen); braucht R1, R3 | L | ≈ 25 % |
 | 4 | `G3` (`F1.5`) | ✔ `codec.rs` (`CGE3`/`CGP3`), `graph_persist.rs` umstellen, `ArcSwap` durch §5.2 ersetzen, `publish()` explizit | `cargo tree -p contextra-graph -e normal` enthält `bincode`/`arc-swap`; Golden-Fixtures fehlen; Altformat-Test; `I-GRA-3`-Property | Roundtrip-Proptest, Fuzz baut, `cargo deny check`, Stresstest 1 000× (`heavy`) | M | ≈ 5 % |
 | 5 | ✔ `G4` (`V5`) | aus `default-members`, `GraphIndex` synchron, `pub`-Felder privat, Arch-Ausnahme `graph → tokio` weg, CI-Matrix mit/ohne `graph` | Gate „Graph nicht in `default-members`“ und `I-GRA-4` (Rot-Probe) | `I-GRA-1`, `I-GRA-4`, `pub fn` ≤ 60 (gemessen) | M | ≈ 5 % |
-| 6 | `G5` (`F3.7`) | Sichtbarkeit über `CommitSeq` und `QueryScope.allowed`, Staging aus dem Snapshot | Engine-Test `as_of` vor Commit findet Kanten (rot wegen `GX-2`) | `I-GRA-5`; `E-53` auch im Graph-Signal; braucht R4 | L | ≈ 10 % |
+| 6 | ✔ `G5` (`F3.7`) | Sichtbarkeit über `CommitSeq` und `QueryScope.allowed`, Staging aus dem Snapshot | Engine-Test `as_of` vor Commit findet Kanten (rot wegen `GX-2`) | `I-GRA-5`; `E-53` auch im Graph-Signal; braucht R4 | L | ≈ 10 % |
 | 7 | `G6` (`F3.7`, `PA-40`) | Profil `GX-4`, COW je Adjazenzliste, Schwelle `max(4_096, base_edges / 8)` | Bench `binary_edge_insert` mit Default-Konfiguration und gehaltenem Leser | ≤ 1,5 µs/Kante; 60k → 300k höchstens ×5,5 | M | – |
 | 8 | `G7` | Wiedereinstieg: `CommitApplier`-Anteil, Segment unter `store_format`, Start ohne Neuaufbau | Eval Multi-Hop | ≥ +0,02 nDCG@10 (`D-134`); Rückfrage Plattenformat | L | – |
 
@@ -208,7 +208,7 @@ Abgrenzung `G4`: Das Graph-Signal in der Hybrid-Suche existiert am HEAD nicht. A
 - **R1 Reihenfolge.** `G1`/`G2` vor `F1.5` ziehen, damit kein Wegwerf-Kodierer für `hyperedge` entsteht (`GX-6`). Betrifft SPEC §11 und R-7.
 - **R2 Register.** `D-64`-Zeile „n-äre Relationen“ und `D-45`-Gate `hyperedge_2ary_insert` als „ersetzt durch `D-134`“ markieren (`GX-7`).
 - **R3 `capabilities.toml`.** Beschreibung des Graph-Crates nach Register Teil 9 (`W-42`); Kante bleibt.
-- **R4 Neue Entscheidung.** Graph-Sichtbarkeit nur über `QueryScope.allowed` und Kanten-Herkunft (§5.3), nächste freie Kennung.
+- **R4 Neue Entscheidung.** ✔ freigegeben, eingetragen als `D-150`. Graph-Sichtbarkeit nur über `QueryScope.allowed` und Kanten-Herkunft (§5.3), nächste freie Kennung.
 
 ## 11. Teststrategie
 
@@ -247,10 +247,10 @@ Abgrenzung `G4`: Das Graph-Signal in der Hybrid-Suche existiert am HEAD nicht. A
 
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
-| `contextra-ports` | `GraphCollectionMutation`, `CommunityResolver`, `path_rag_at` entfernen (`G2`); `GraphIndex` synchron (`G4`) | `crates/contextra-ports/PLAN.md` §14 |
+| `contextra-ports` | `GraphCollectionMutation`, `CommunityResolver`, `path_rag_at` entfernen (`G2`); `GraphIndex` synchron (`G4`); `SourceScope` statt `seq_no` (`G5`) | `crates/contextra-ports/PLAN.md` §14 |
 | `contextra-types` | `GraphTraversalStrategy::PathRag` entfernen (`G2`) | `crates/contextra-types/PLAN.md` §14 |
-| `contextra-testkit` | Konformanz `GraphIndex` und `in_memory_graph` mitziehen (`G2`, `G4`) | `crates/contextra-testkit/PLAN.md` §14 |
-| `contextra-arch-tests` | Gates `clippy.toml` (`G0`), Entfernung (`G1`, `G2`), `default-members` und `I-GRA-4` (`G4`) | `tests/arch/PLAN.md` §14 |
+| `contextra-testkit` | Konformanz `GraphIndex` und `in_memory_graph` mitziehen (`G2`, `G4`, `G5`: Fall `source_scope`) | `crates/contextra-testkit/PLAN.md` §14 |
+| `contextra-arch-tests` | Gates `clippy.toml` (`G0`), Entfernung (`G1`, `G2`), `default-members` und `I-GRA-4` (`G4`), `I-GRA-5` (`G5`) | `tests/arch/PLAN.md` §14 |
 
 Engine-Kante: siehe §4 (Engine-Plan ohne Pflichtgliederung).
 
@@ -258,6 +258,7 @@ Engine-Kante: siehe §4 (Engine-Plan ohne Pflichtgliederung).
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 10.12.2026 | `HEAD` | `G5`: `D-150` eingetragen (R4). Port `SourceScope` (`AllSources`, `AllowedSources`) statt `seq_no`; Graph ohne Staging, Tombstones und Tx-Fenster (`GX-2`, `GX-3`); `EdgePayload` mit Business-Fenster und `source_doc_id`. Mutationen als `GraphBatch` + `apply` mit genau einem `publish`, Validierung vor jeder Änderung; Entfernen physisch über `retain_edges`; `apply_persisted` schreibt zusätzlich über `StorageEngine`. `GraphErasure::purge` entfernt Kanten physisch. Altmarker `graph:entity:deleted:` werden nur noch gelesen. Abweichung: Feld `storage` und `with_storage` bleiben bis `G7` (Persistenz-Adapter). Tests: Batch-Atomarität (Rot-Probe ohne Validierung), Scope in Traversierung und PPR, Referenzmodell-Proptest statt Tx-Fenster-Proptests; Tx-Isolationstests entfallen mit der Semantik. Arch-Gate `I-GRA-5` mit Selbsttest und Rot-Probe; Testkit-Fall `source_scope` mit Mutante | D-150 |
 | 09.12.2026 | – | Erstfassung (Implementierungsspezifikation, ohne Toolchain) | D-134 |
 | 10.12.2026 | `HEAD` | `G4`: `GraphIndex` synchron und nur lesend (`traverse_at`, `multi_traverse_at` mit Default, `personalized_page_rank_at`, `stats`); Löschzustand für PPR aus dem RAM statt per Speicherzugriff (Test `ppr_liest_loeschzustand_ohne_speicherzugriff` ersetzt den D-93-Test, der Lesefehler kann nicht mehr auftreten). Abweichung: Mutationen (`add_entity`, `add_edge`, `remove_*`) bleiben inhärent `async`, weil sie noch über `StorageEngine` persistieren (bis `G5`/`G7`); `commit`/`rollback` synchron. Graph ohne `tokio`, auch nicht als dev-dependency (`test_doubles::block_on`, globaler Test-Subscriber `test_log`); Arch-Ausnahme `graph → tokio` entfernt. Felder `CsrGraph` crate-intern, `arc_slice` ohne Nutzer gelöscht, `visibility`/`cow` crate-intern: `pub fn` 57, Sperrklinke 60. Aus `default-members` entfernt; CI-Job `graph-feature-matrix` (Engine mit/ohne `graph`, `I-GRA-1` per `cargo tree`, Rot-Probe mit Engine+`graph`). Testkit-Konformanz synchron mit Mutant-Selbsttest | D-134 |
 | 10.12.2026 | `000d50a86` | `G-1`: auf 15 Pflichtabschnitte gebracht; Befunde am HEAD nachgeprüft (§3.2); Kompaktierung unter `writer` vereinfacht; Lieferform Commit auf `main`; Partner in §14 | D-106 |

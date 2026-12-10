@@ -12,8 +12,6 @@ fn kante(target: usize) -> EdgePayload {
     EdgePayload {
         target,
         weight: 1.0,
-        tx_valid_from: None,
-        tx_valid_to: None,
         business_valid_from: None,
         business_valid_to: None,
         source_doc_id: None,

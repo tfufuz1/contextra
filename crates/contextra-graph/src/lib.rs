@@ -44,7 +44,7 @@ pub mod test_doubles;
 mod test_log;
 
 pub use contextra_types::EntityId;
-pub use csr::CsrGraph;
+pub use csr::{CsrGraph, GraphBatch};
 pub use erasure::{GraphErasure, GraphScanner};
 pub use error::GraphError as Error;
 pub use error::{GraphError, Result};

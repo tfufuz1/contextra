@@ -7,17 +7,19 @@
 //! aus `contextra-ports`.
 
 use ahash::AHashSet as HashSet;
-use std::sync::atomic::Ordering;
 
 use contextra_ports::StorageEngine;
 use contextra_types::{ContextraError, Entity, EntityId, Result, SegmentCorruptDetail, TxId};
 
 use crate::codec::{self, CodecError};
 
+use super::graph_index::mutations::{GraphBatch, GraphOp};
 use super::graph_write::CsrGraph;
-use super::types::{
-    PersistedEdgePayload, GRAPH_EDGE_PREFIX, GRAPH_ENTITY_DELETED_PREFIX, GRAPH_ENTITY_PREFIX,
-};
+use super::types::{PersistedEdgePayload, GRAPH_EDGE_PREFIX, GRAPH_ENTITY_PREFIX};
+
+/// Lösch-Marker älterer Graph-Stände. Wird nur noch gelesen: Entfernen ist heute physisch
+/// (`D-150`), alte Marker dürfen gelöschte Entitäten aber nicht wiederbeleben.
+const LEGACY_ENTITY_DELETED_PREFIX: &[u8] = b"graph:entity:deleted:";
 
 impl CsrGraph {
     /// Persistiert eine einzelne Entity in den übergebenen Storage.
@@ -70,15 +72,90 @@ impl CsrGraph {
         storage.delete(tx, &key).await
     }
 
+    /// Persistiert `batch` in `tx` und übernimmt ihn danach atomar in den Speicher.
+    ///
+    /// Reihenfolge: prüfen → schreiben → `apply`. Schlägt das Schreiben fehl, bleibt der
+    /// veröffentlichte Graph unverändert; der Aufrufer verwirft dann `tx`. Ab `G7` ersetzt
+    /// der `CommitApplier` diesen Adapter (`D-118`).
+    ///
+    /// # Errors
+    /// `InvalidInput` bei ungültigem Kantengewicht; Fehler des Storage.
+    pub async fn apply_persisted<S: StorageEngine + ?Sized>(
+        &self,
+        storage: &S,
+        tx: TxId,
+        batch: GraphBatch,
+    ) -> Result<()> {
+        batch.validate()?;
+        for (pos, op) in batch.ops.iter().enumerate() {
+            match op {
+                GraphOp::UpsertEntity(entity) => self.persist_entity(storage, tx, entity).await?,
+                GraphOp::AddEdge(edge) => {
+                    let payload = PersistedEdgePayload {
+                        weight: edge.weight,
+                        business_valid_from: edge.business_valid_from,
+                        business_valid_to: edge.business_valid_to,
+                        source_doc_id: edge.source_doc_id,
+                    };
+                    self.persist_edge(storage, tx, &edge.from, &edge.to, &payload)
+                        .await?;
+                }
+                GraphOp::RemoveEdge(from, to) => {
+                    self.delete_edge_persistence(storage, tx, from, to).await?;
+                }
+                GraphOp::RemoveEntity(entity) => {
+                    let key = [GRAPH_ENTITY_PREFIX, entity.as_bytes().as_slice()].concat();
+                    storage.delete(tx, &key).await?;
+                    let earlier = batch.ops.get(..pos).unwrap_or_default();
+                    for (from, to) in self.incident_edges(*entity, earlier) {
+                        self.delete_edge_persistence(storage, tx, &from, &to)
+                            .await?;
+                    }
+                }
+            }
+        }
+        self.apply(batch)
+    }
+
+    /// Alle Kanten, die `entity` berühren: im veröffentlichten Stand und in `earlier`.
+    fn incident_edges(
+        &self,
+        entity: EntityId,
+        earlier: &[GraphOp],
+    ) -> HashSet<(EntityId, EntityId)> {
+        let inner = self.inner_read();
+        let mut edges = HashSet::new();
+        for i in 0..inner.reverse_map.len() {
+            let Some(&from) = inner.reverse_map.get(i) else {
+                continue;
+            };
+            for edge in inner.node_edges(i) {
+                if let Some(&to) = inner.reverse_map.get(edge.target) {
+                    if from == entity || to == entity {
+                        edges.insert((from, to));
+                    }
+                }
+            }
+        }
+        for op in earlier {
+            if let GraphOp::AddEdge(edge) = op {
+                if edge.from == entity || edge.to == entity {
+                    edges.insert((edge.from, edge.to));
+                }
+            }
+        }
+        edges
+    }
+
     /// Lädt den kompletten Graph-Zustand aus dem Storage (beim Startup).
     pub async fn load_from_storage<S: StorageEngine + ?Sized>(storage: &S) -> Result<Self> {
         let graph = Self::new();
 
         // 0. Deleted Entities (Tombstones) laden
-        let deleted_entries = storage.scan_prefix(GRAPH_ENTITY_DELETED_PREFIX).await?;
+        let deleted_entries = storage.scan_prefix(LEGACY_ENTITY_DELETED_PREFIX).await?;
         let mut deleted_entity_ids = HashSet::new();
         for (raw_key, _) in deleted_entries {
-            if let Some(key_payload) = raw_key.get(GRAPH_ENTITY_DELETED_PREFIX.len()..) {
+            if let Some(key_payload) = raw_key.get(LEGACY_ENTITY_DELETED_PREFIX.len()..) {
                 if let Ok(key_str) = std::str::from_utf8(key_payload) {
                     deleted_entity_ids.insert(EntityId::from(key_str));
                 }
@@ -117,8 +194,6 @@ impl CsrGraph {
                 from_id,
                 to_id,
                 p.weight,
-                None,
-                None,
                 p.business_valid_from,
                 p.business_valid_to,
                 p.source_doc_id,
@@ -130,48 +205,11 @@ impl CsrGraph {
         // 3. CSR kompaktieren — MUSS nach allen Edges aufgerufen werden
         graph.compact();
 
-        if let Ok(last_tx) = storage.last_tx_id().await {
-            graph
-                .last_tx_id
-                .fetch_max(last_tx.inner(), Ordering::SeqCst);
-        }
-
-        // CSR rebuilt from LSM on startup; Supersedes relations are re-evaluated to re-apply edge tombstones.
-        let doc_entries = storage.scan_prefix(b"").await?;
-        let wal_seq = graph.last_tx_id.load(Ordering::SeqCst);
-        for (_raw_key, raw_value) in doc_entries {
-            if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&raw_value) {
-                let meta_obj = val
-                    .get("metadata")
-                    .and_then(|m| m.as_object())
-                    .or_else(|| val.as_object());
-                if let Some(obj) = meta_obj {
-                    if let Some(links_val) = obj.get("links") {
-                        if let Ok(links) = serde_json::from_value::<Vec<contextra_types::MemoryLink>>(
-                            links_val.clone(),
-                        ) {
-                            for link in links {
-                                if link.relation == contextra_types::LinkRelation::Supersedes {
-                                    let superseded_doc = link.target;
-                                    let edge_ids = graph.edges_for_doc(superseded_doc);
-                                    if !edge_ids.is_empty() {
-                                        graph.tombstone_edges_direct(
-                                            &edge_ids,
-                                            TxId::new(wal_seq),
-                                        )?;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        // Abgelöste Dokumente (`Supersedes`) werden nicht mehr im Graph markiert: Die
+        // Kanten bleiben, der Abfrageumfang (`SourceScope`) blendet sie aus (`D-150`, `E-53`).
         tracing::info!(
             entities = entity_count,
             edges = edge_count,
-            last_tx = graph.last_tx_id.load(Ordering::SeqCst),
             "Graph aus Storage geladen und kompaktiert"
         );
         Ok(graph)

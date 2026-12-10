@@ -1,27 +1,60 @@
-//! Lesender Graph-Port (`GraphIndex`) und Kennzahlen.
+//! Lesender Graph-Port (`GraphIndex`), Sichtbarkeitsumfang (`SourceScope`) und Kennzahlen.
 
 // FILE-CONTEXT
 // ZWECK: synchroner, I/O-freier Lese-Vertrag des optionalen Graph-Signals (`D-72`, `I-GRA-4`).
 // INVARIANTEN: keine Methode führt I/O aus oder ist asynchron; Schreiben, Commit und
 // Persistenz gehören der Implementierung bzw. dem Store (SPEC §6.9), nicht dem Port.
+// Sichtbarkeit entscheidet allein die Herkunft einer Kante (`D-150`, `I-GRA-5`).
 
-use crate::types::{EntityId, PprConfig};
+use crate::types::{DocId, EntityId, PprConfig};
 use crate::Result;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Sichtbarkeitsumfang einer Graph-Abfrage (`D-150`).
+///
+/// Eine Kante ist sichtbar, wenn ihr Quelldokument erlaubt ist. Die Engine bildet den
+/// Umfang aus `QueryScope.allowed`; damit gelten `CommitSeq`, Ersetzung (`E-53`),
+/// Zugriffsfilter (`D-54`) und Mandantengrenze wie für Vektor und Text. Der Graph führt
+/// keine eigenen Tombstones und keine Transaktionsfenster.
+pub trait SourceScope: Send + Sync {
+    /// `true`, wenn eine Kante mit Quelle `source` sichtbar ist. `None` heißt: Kante ohne
+    /// Herkunft.
+    fn allows(&self, source: Option<DocId>) -> bool;
+}
+
+/// Umfang ohne Einschränkung: jede Kante ist sichtbar (Werkzeuge, Tests, Verwaltung).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AllSources;
+
+impl SourceScope for AllSources {
+    fn allows(&self, _source: Option<DocId>) -> bool {
+        true
+    }
+}
+
+/// Umfang über eine feste Menge erlaubter Dokumente; Kanten ohne Herkunft sind unsichtbar.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AllowedSources(pub BTreeSet<DocId>);
+
+impl SourceScope for AllowedSources {
+    fn allows(&self, source: Option<DocId>) -> bool {
+        source.is_some_and(|doc| self.0.contains(&doc))
+    }
+}
 
 /// Lesender Graph-Port: Traversierung und Personalized PageRank auf einem Snapshot.
 ///
 /// Synchron und ohne I/O (`I-GRA-4`, graph `G4`): Aufrufer dürfen die Methoden
-/// aus jedem Kontext aufrufen, auch unter einer Sperre. `seq_no` benennt den
-/// Sichtbarkeitsstand; bis graph `G5` ist das die Transaktionsnummer des Graphen,
-/// danach eine `CommitSeq`.
+/// aus jedem Kontext aufrufen, auch unter einer Sperre. `scope` legt fest, welche
+/// Kanten sichtbar sind (`D-150`).
 pub trait GraphIndex: Send + Sync + 'static {
-    /// Breitensuche ab `start_node` bis `max_hops`; Ergebnis absteigend nach Score.
+    /// Breitensuche ab `start_node` bis `max_hops` über sichtbare Kanten; Ergebnis
+    /// absteigend nach Score.
     fn traverse_at(
         &self,
         start_node: EntityId,
         max_hops: usize,
-        seq_no: u64,
+        scope: &dyn SourceScope,
     ) -> Result<Vec<(EntityId, f32)>>;
 
     /// Breitensuche ab mehreren Ankern; je Entität zählt der höchste Score.
@@ -31,11 +64,11 @@ pub trait GraphIndex: Send + Sync + 'static {
         &self,
         start_nodes: &[EntityId],
         max_hops: usize,
-        seq_no: u64,
+        scope: &dyn SourceScope,
     ) -> Result<Vec<(EntityId, f32)>> {
         let mut combined: BTreeMap<EntityId, f32> = BTreeMap::new();
         for &start in start_nodes {
-            for (entity_id, score) in self.traverse_at(start, max_hops, seq_no)? {
+            for (entity_id, score) in self.traverse_at(start, max_hops, scope)? {
                 combined
                     .entry(entity_id)
                     .and_modify(|s| *s = s.max(score))
@@ -47,7 +80,7 @@ pub trait GraphIndex: Send + Sync + 'static {
         Ok(results)
     }
 
-    /// Personalized PageRank ab `seed_nodes` auf dem Stand `seq_no`.
+    /// Personalized PageRank ab `seed_nodes` über sichtbare Kanten.
     ///
     /// Erreicht die Potenziteration `config.max_iterations` ohne Konvergenz,
     /// liefert die Methode das letzte Zwischenergebnis (kein Fehler).
@@ -55,7 +88,7 @@ pub trait GraphIndex: Send + Sync + 'static {
         &self,
         seed_nodes: &[EntityId],
         config: &PprConfig,
-        seq_no: u64,
+        scope: &dyn SourceScope,
     ) -> Result<Vec<(EntityId, f32)>>;
 
     /// Kennzahlen des Graphen.
@@ -81,7 +114,12 @@ mod tests {
     struct Kette;
 
     impl GraphIndex for Kette {
-        fn traverse_at(&self, start: EntityId, _: usize, _: u64) -> Result<Vec<(EntityId, f32)>> {
+        fn traverse_at(
+            &self,
+            start: EntityId,
+            _: usize,
+            _: &dyn SourceScope,
+        ) -> Result<Vec<(EntityId, f32)>> {
             Ok(match start.0 {
                 1 => vec![(EntityId::new(2), 0.8), (EntityId::new(3), 0.4)],
                 3 => vec![(EntityId::new(2), 0.8)],
@@ -93,7 +131,7 @@ mod tests {
             &self,
             _: &[EntityId],
             _: &PprConfig,
-            _: u64,
+            _: &dyn SourceScope,
         ) -> Result<Vec<(EntityId, f32)>> {
             Ok(Vec::new())
         }
@@ -109,7 +147,8 @@ mod tests {
 
     #[test]
     fn multi_traverse_at_nimmt_das_maximum_und_sortiert_stabil() -> Result<()> {
-        let ergebnis = Kette.multi_traverse_at(&[EntityId::new(1), EntityId::new(3)], 2, 0)?;
+        let ergebnis =
+            Kette.multi_traverse_at(&[EntityId::new(1), EntityId::new(3)], 2, &AllSources)?;
         assert_eq!(
             ergebnis,
             vec![(EntityId::new(2), 0.8), (EntityId::new(3), 0.4)]
@@ -118,8 +157,17 @@ mod tests {
     }
 
     #[test]
+    fn allowed_sources_laesst_nur_erlaubte_herkunft_durch() {
+        let scope = AllowedSources([DocId::new(7)].into_iter().collect());
+        assert!(scope.allows(Some(DocId::new(7))));
+        assert!(!scope.allows(Some(DocId::new(8))));
+        assert!(!scope.allows(None));
+        assert!(AllSources.allows(None));
+    }
+
+    #[test]
     fn multi_traverse_at_ohne_anker_ist_leer() -> Result<()> {
-        assert!(Kette.multi_traverse_at(&[], 2, 0)?.is_empty());
+        assert!(Kette.multi_traverse_at(&[], 2, &AllSources)?.is_empty());
         Ok(())
     }
 }

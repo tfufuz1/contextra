@@ -27,14 +27,12 @@ proptest! {
 
         contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
-            let tx1 = TxId::new(1);
 
             // 1. Entities einfügen
             for i in 1..=num_nodes {
                 let id = EntityId::new(i);
                 graph
-                    .add_entity(tx1, Entity::new(id, format!("Entity_{i}"), "Type"))
-                    .await
+                    .add_entity(Entity::new(id, format!("Entity_{i}"), "Type"))
                     .unwrap();
             }
 
@@ -43,31 +41,25 @@ proptest! {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
                 if src != dst {
-                    let _ = graph.as_ref().add_edge(tx1,
-                        Edge::new(src, dst, "relates").with_weight(1.0),
-                    )
-                    .await;
+                    let _ = graph.as_ref().add_edge(Edge::new(src, dst, "relates").with_weight(1.0));
                 }
             }
-            graph.commit(tx1);
 
             // 3. Kanten / Knoten löschen (Tombstones)
-            let tx2 = TxId::new(2);
             let mut removed_edges: HashSet<(EntityId, EntityId)> = HashSet::new();
             for &(src_idx, dst_idx) in &delete_edges {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
-                let _ = graph.remove_edge(tx2, src, dst).await;
+                let _ = graph.remove_edge(src, dst);
                 removed_edges.insert((src, dst));
             }
 
             let mut removed_nodes: HashSet<EntityId> = HashSet::new();
             for &node_idx in &delete_nodes {
                 let node_id = EntityId::new((node_idx % num_nodes as usize) as u64 + 1);
-                let _ = graph.remove_entity(tx2, node_id).await;
+                let _ = graph.remove_entity(node_id);
                 removed_nodes.insert(node_id);
             }
-            graph.commit(tx2);
 
             // 4. Compact ausführen
             graph.compact();
@@ -127,12 +119,10 @@ proptest! {
 
         contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
-            let tx = TxId::new(1);
 
             for i in 1..=num_nodes {
                 graph
-                    .add_entity(tx, Entity::new(EntityId::new(i), format!("N_{i}"), "Type"))
-                    .await
+                    .add_entity(Entity::new(EntityId::new(i), format!("N_{i}"), "Type"))
                     .unwrap();
             }
 
@@ -140,13 +130,9 @@ proptest! {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
                 if src != dst {
-                    let _ = graph.as_ref().add_edge(tx,
-                        Edge::new(src, dst, "rel").with_weight(weight),
-                    )
-                    .await;
+                    let _ = graph.as_ref().add_edge(Edge::new(src, dst, "rel").with_weight(weight));
                 }
             }
-            graph.commit(tx);
             graph.compact();
 
             for i in 1..=num_nodes {
@@ -183,7 +169,6 @@ proptest! {
 
         contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
-            let tx = TxId::new(1);
 
             let mut inserted_edges = Vec::new();
 
@@ -193,22 +178,18 @@ proptest! {
                 let doc_id = DocId::from((1000 + i) as u64);
 
                 graph
-                    .add_entity(tx, Entity::new(src, format!("N_{src:?}"), "T"))
-                    .await
+                    .add_entity(Entity::new(src, format!("N_{src:?}"), "T"))
                     .unwrap();
                 graph
-                    .add_entity(tx, Entity::new(dst, format!("N_{dst:?}"), "T"))
-                    .await
+                    .add_entity(Entity::new(dst, format!("N_{dst:?}"), "T"))
                     .unwrap();
 
                 let edge = Edge::new(src, dst, "link").with_source_doc_id(doc_id);
-                graph.as_ref().add_edge(tx, edge)
-                    .await
+                graph.as_ref().add_edge(edge)
                     .unwrap();
 
                 inserted_edges.push((src, dst, doc_id));
             }
-            graph.commit(tx);
 
             graph.compact();
 
@@ -250,12 +231,10 @@ proptest! {
 
         contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
-            let tx = TxId::new(1);
 
             for i in 1..=num_nodes {
                 graph
-                    .add_entity(tx, Entity::new(EntityId::new(i), format!("N_{i}"), "Type"))
-                    .await
+                    .add_entity(Entity::new(EntityId::new(i), format!("N_{i}"), "Type"))
                     .unwrap();
             }
 
@@ -263,13 +242,9 @@ proptest! {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
                 if src != dst {
-                    let _ = graph.as_ref().add_edge(tx,
-                        Edge::new(src, dst, "rel").with_weight(weight),
-                    )
-                    .await;
+                    let _ = graph.as_ref().add_edge(Edge::new(src, dst, "rel").with_weight(weight));
                 }
             }
-            graph.commit(tx);
 
             // 1. Erstes compact()
             graph.compact();
@@ -318,12 +293,10 @@ proptest! {
 
         contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
-            let tx = TxId::new(1);
 
             for i in 1..=num_nodes {
                 graph
-                    .add_entity(tx, Entity::new(EntityId::new(i), format!("N_{i}"), "Type"))
-                    .await
+                    .add_entity(Entity::new(EntityId::new(i), format!("N_{i}"), "Type"))
                     .unwrap();
             }
 
@@ -331,13 +304,9 @@ proptest! {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
                 if src != dst {
-                    let _ = graph.as_ref().add_edge(tx,
-                        Edge::new(src, dst, "rel"),
-                    )
-                    .await;
+                    let _ = graph.as_ref().add_edge(Edge::new(src, dst, "rel"));
                 }
             }
-            graph.commit(tx);
 
             let count_before = graph.entity_count();
             graph.compact();

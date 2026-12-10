@@ -25,23 +25,17 @@ async fn test_ppr_strategy_top_k_equivalence_and_tie_breaking_body() {
     let e3 = EntityId(3);
     let e4 = EntityId(4);
 
-    let tx = TxId::new(1);
-
     graph
-        .add_entity(tx, Entity::new(e1, "N1", "Node"))
-        .await
+        .add_entity(Entity::new(e1, "N1", "Node"))
         .expect("add_entity");
     graph
-        .add_entity(tx, Entity::new(e2, "N2", "Node"))
-        .await
+        .add_entity(Entity::new(e2, "N2", "Node"))
         .expect("add_entity");
     graph
-        .add_entity(tx, Entity::new(e3, "N3", "Node"))
-        .await
+        .add_entity(Entity::new(e3, "N3", "Node"))
         .expect("add_entity");
     graph
-        .add_entity(tx, Entity::new(e4, "N4", "Node"))
-        .await
+        .add_entity(Entity::new(e4, "N4", "Node"))
         .expect("add_entity");
 
     let mut edge1 = Edge::new(e1, e2, "link");
@@ -57,14 +51,12 @@ async fn test_ppr_strategy_top_k_equivalence_and_tie_breaking_body() {
     let mut edge6 = Edge::new(e3, e1, "link");
     edge6.weight = 1.0;
 
-    graph.add_edge(tx, edge1).await.expect("add_edge");
-    graph.add_edge(tx, edge2).await.expect("add_edge");
-    graph.add_edge(tx, edge3).await.expect("add_edge");
-    graph.add_edge(tx, edge4).await.expect("add_edge");
-    graph.add_edge(tx, edge5).await.expect("add_edge");
-    graph.add_edge(tx, edge6).await.expect("add_edge");
-
-    graph.commit(tx);
+    graph.add_edge(edge1).expect("add_edge");
+    graph.add_edge(edge2).expect("add_edge");
+    graph.add_edge(edge3).expect("add_edge");
+    graph.add_edge(edge4).expect("add_edge");
+    graph.add_edge(edge5).expect("add_edge");
+    graph.add_edge(edge6).expect("add_edge");
 
     let cfg_fp = PprConfig {
         algorithm: PprAlgorithm::ForwardPush,

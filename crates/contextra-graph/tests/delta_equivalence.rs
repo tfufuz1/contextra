@@ -12,25 +12,20 @@ async fn chain_with_commits(rebuild_threshold: usize) -> CsrGraph {
         rebuild_threshold,
         ..Default::default()
     });
-    let setup = TxId::new(1);
     for i in 1..=NODES {
         graph
-            .add_entity(setup, Entity::new(EntityId::new(i), "N", "Entity"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), "N", "Entity"))
             .unwrap();
     }
     for i in 1..NODES {
         let edge = Edge::new(EntityId::new(i), EntityId::new(i + 1), "link").with_weight(0.9);
-        graph.add_edge(setup, edge).await.unwrap();
+        graph.add_edge(edge).unwrap();
     }
-    graph.commit(setup);
     graph.compact();
 
     for i in 1..=50 {
-        let tx = TxId::new(100 + i);
         let edge = Edge::new(EntityId::new(i), EntityId::new(i + 100), "new").with_weight(0.8);
-        graph.add_edge(tx, edge).await.unwrap();
-        graph.commit(tx);
+        graph.add_edge(edge).unwrap();
     }
     graph
 }

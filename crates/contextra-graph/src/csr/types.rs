@@ -3,13 +3,12 @@
 //! # Zweck
 //! Definiert `CsrEdge`, `CsrGraphConfig`, `InternalIndex` und zugehörige Konstanten.
 
-use contextra_types::{DocId, EntityId, ResourceTracker, TxId};
+use contextra_types::{DocId, EntityId, ResourceTracker};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub(crate) const GRAPH_ENTITY_PREFIX: &[u8] = b"__graph:entity:";
 pub(crate) const GRAPH_EDGE_PREFIX: &[u8] = b"__graph:edge:";
-pub(crate) const GRAPH_ENTITY_DELETED_PREFIX: &[u8] = b"graph:entity:deleted:";
 
 /// Edge type representation for CSR edges.
 #[non_exhaustive]
@@ -75,19 +74,6 @@ pub(crate) type InternalIndex = usize;
 pub(crate) struct EdgePayload {
     pub(crate) target: InternalIndex,
     pub(crate) weight: f32,
-    pub(crate) tx_valid_from: Option<TxId>,
-    pub(crate) tx_valid_to: Option<TxId>,
-    pub(crate) business_valid_from: Option<i64>,
-    pub(crate) business_valid_to: Option<i64>,
-    pub(crate) source_doc_id: Option<DocId>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct StagedEdgePayload {
-    pub(crate) target: EntityId,
-    pub(crate) weight: f32,
-    pub(crate) tx_valid_from: Option<TxId>,
-    pub(crate) tx_valid_to: Option<TxId>,
     pub(crate) business_valid_from: Option<i64>,
     pub(crate) business_valid_to: Option<i64>,
     pub(crate) source_doc_id: Option<DocId>,

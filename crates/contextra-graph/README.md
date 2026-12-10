@@ -31,26 +31,26 @@ Der Baustein kann für Graph-Algorithmen und semantische Relationen eingesetzt w
 
 ```rust
 use contextra_graph::csr::CsrGraph;
-use contextra_ports::GraphIndex;
-use contextra_types::{Edge, Entity, EntityId, TxId};
+use contextra_graph::GraphBatch;
+use contextra_ports::{AllSources, GraphIndex};
+use contextra_types::{Edge, Entity, EntityId};
 
 # fn main() -> contextra_types::Result<()> {
-# contextra_graph::test_doubles::block_on(async {
 // 1. Graph instanziieren
 let graph = CsrGraph::new();
-let tx = TxId::new(1);
 let e1 = EntityId::new(100);
 let e2 = EntityId::new(200);
 
-// 2. Entitäten und Kanten anlegen
-graph.add_entity(tx, Entity::new(e1, "Concept A", "Concept")).await?;
-graph.add_entity(tx, Entity::new(e2, "Concept B", "Concept")).await?;
-graph.add_edge(tx, Edge::new(e1, e2, "relates").with_weight(0.9)).await?;
-graph.commit(tx);
+// 2. Entitäten und Kanten atomar als ein Batch anwenden (genau ein publish)
+let mut batch = GraphBatch::new();
+batch
+    .upsert_entity(Entity::new(e1, "Concept A", "Concept"))
+    .upsert_entity(Entity::new(e2, "Concept B", "Concept"))
+    .add_edge(Edge::new(e1, e2, "relates").with_weight(0.9));
+graph.apply(batch)?;
 
-// 3. Lesen über den synchronen Port (`I-GRA-4`): Stand der Transaktion 1
-assert!(!graph.traverse_at(e1, 2, 1)?.is_empty());
+// 3. Lesen über den synchronen Port (`I-GRA-4`); Sichtbarkeit über den Scope (D-150)
+assert!(!graph.traverse_at(e1, 2, &AllSources)?.is_empty());
 # Ok(())
-# })
 # }
 ```

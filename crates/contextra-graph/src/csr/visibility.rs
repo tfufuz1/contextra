@@ -1,59 +1,16 @@
-//! MVCC-Sichtbarkeitsprüfungen und Transaktionsfilterung für Graphelemente.
+//! Sichtbarkeit einer Kante (`D-150`, `I-GRA-5`).
 //!
 //! # Zweck
-//! Entscheidet, ob eine Kante oder ein Knoten zum Transaktionszeitpunkt `at_tx` sichtbar ist.
+//! Eine Kante ist sichtbar, wenn ihr Quelldokument im Abfrageumfang (`SourceScope`) liegt
+//! und, falls angefragt, ihr Geschäftszeitfenster den Zeitpunkt enthält. Der Graph führt
+//! keine eigenen Tombstones und keine Transaktionsfenster.
 
-use contextra_types::TxId;
+use contextra_ports::SourceScope;
 
-/// Untere Schranke für Wall-Clock-abgeleitete TxId-Heuristik.
-///
-/// Unix-Nanosekunden seit Epoch lagen am 01-01-2014 bei ca. 1.39×10¹⁸.
-/// TxIds, die in diesen Bereich fallen **und** unterhalb von `INTERNAL_BASE`
-/// liegen, sind höchstwahrscheinlich wall-clock-abgeleitet und verletzen das
-/// TxId-Origin-Invariant (AGT-GRAPH-001).
-///
-/// Wert gewählt als `1_400_000_000 * 1_000_000_000` (1. Jan 2014 UTC in ns).
-// ANCHOR[contextra-graph:SRC-CSR-VISIBILITY-001]
-pub const WALLCLOCK_TX_HEURISTIC_MIN: u64 = 1_400_000_000_000_000_000;
+use super::types::EdgePayload;
 
-/// Prüft, ob `tx` aus einem verdächtigen (wall-clock-ähnlichen) Bereich stammt.
-///
-/// Gibt `true` zurück, wenn `tx` zwischen [`WALLCLOCK_TX_HEURISTIC_MIN`] und
-/// `TxId::INTERNAL_BASE` liegt — ein Bereich, in dem keine kanonische
-/// Collection-Sequenz operiert, aber Unix-Nanosekunden-Werte liegen würden.
-///
-/// # Invarianten-Kontext (AGT-GRAPH-001)
-/// Die Invariante AGT-GRAPH-001 ist graph-spezifisch: Graph-Traversal, Personalized PageRank (PPR),
-/// bi-temporale Gültigkeitsfenster (`valid_from`, `valid_to`) und kausale `rollback_to_tx()`-Operationen
-/// hängen strikt von geordneten Transaktions-Sequenzen ab. VectorIndex (HNSW) und TextIndex verwalten
-/// Dokumenten-Updates hingegen über `TxBuffer` und atomare Snapshots/Tombstones.
-///
-/// # AI-NOTE[BOUNDARY-MISSING][MAJOR]
-/// KONTEXT: AGT-GRAPH-001 — add_entity/add_edge/commit akzeptieren TxIds ohne
-///   Laufzeit-Fehlerablehnung, erzwingen jedoch in Debug-Builds `debug_assert!(tx.is_valid_origin())`.
-/// ANWEISUNG: Bei verdächtigen TxIds => tracing::warn! loggen. In Debug-Builds schlägt debug_assert! fehl.
-/// ID: AGT-GRAPH-001
+/// Prüft das Geschäftszeitfenster `[von, bis)`; offene Grenzen gelten als unbeschränkt.
 #[inline]
-// ANCHOR[contextra-graph:SRC-CSR-VISIBILITY-002]
-pub(crate) fn is_suspicious_tx_id(tx: TxId) -> bool {
-    let v = tx.inner();
-    v == 0 || (WALLCLOCK_TX_HEURISTIC_MIN..TxId::INTERNAL_BASE).contains(&v)
-}
-
-/// Prüft ob eine Kante bezogen auf die Transaktionszeit (MVCC / Systemzeit) zum Zeitpunkt `as_of` sichtbar ist.
-#[inline]
-// ANCHOR[contextra-graph:SRC-CSR-VISIBILITY-003]
-pub(crate) fn is_edge_visible(
-    tx_valid_from: Option<TxId>,
-    tx_valid_to: Option<TxId>,
-    as_of: TxId,
-) -> bool {
-    tx_valid_from.is_none_or(|vf| vf <= as_of) && tx_valid_to.is_none_or(|vt| as_of < vt)
-}
-
-/// Prüft ob eine Kante bezogen auf die Businesszeit zum Zeitpunkt `business_as_of` gültig ist.
-#[inline]
-// ANCHOR[contextra-graph:SRC-CSR-VISIBILITY-004]
 pub(crate) fn is_edge_visible_business(
     business_valid_from: Option<i64>,
     business_valid_to: Option<i64>,
@@ -63,27 +20,67 @@ pub(crate) fn is_edge_visible_business(
         && business_valid_to.is_none_or(|vt| business_as_of < vt)
 }
 
-/// Prüft bi-temporale Sichtbarkeit einer Kante (unabhängige Auswertung von System- und Businesszeit).
+/// Prüft Herkunft und (optional) Geschäftszeit einer Kante.
 ///
-/// Business-Zeit wird nur ausgewertet, wenn `business_as_of` angegeben ist UND mindestens
-/// ein Business-Zeit-Feld (`business_valid_from` oder `business_valid_to`) auf der Kante gesetzt ist.
+/// Die Geschäftszeit wird nur ausgewertet, wenn `as_of_business` gesetzt ist und die
+/// Kante mindestens eine Grenze trägt.
 #[inline]
-// ANCHOR[contextra-graph:SRC-CSR-VISIBILITY-005]
-pub(crate) fn is_edge_visible_bitemporal(
-    tx_valid_from: Option<TxId>,
-    tx_valid_to: Option<TxId>,
-    as_of_tx: TxId,
-    business_valid_from: Option<i64>,
-    business_valid_to: Option<i64>,
+pub(crate) fn is_edge_visible(
+    edge: &EdgePayload,
+    scope: &dyn SourceScope,
     as_of_business: Option<i64>,
 ) -> bool {
-    if !is_edge_visible(tx_valid_from, tx_valid_to, as_of_tx) {
+    if !scope.allows(edge.source_doc_id) {
         return false;
     }
-    if let Some(b_as_of) = as_of_business {
-        if business_valid_from.is_some() || business_valid_to.is_some() {
-            return is_edge_visible_business(business_valid_from, business_valid_to, b_as_of);
+    match as_of_business {
+        Some(at) if edge.business_valid_from.is_some() || edge.business_valid_to.is_some() => {
+            is_edge_visible_business(edge.business_valid_from, edge.business_valid_to, at)
+        }
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contextra_ports::{AllSources, AllowedSources};
+    use contextra_types::DocId;
+
+    fn kante(source: Option<u64>, von: Option<i64>, bis: Option<i64>) -> EdgePayload {
+        EdgePayload {
+            target: 0,
+            weight: 1.0,
+            business_valid_from: von,
+            business_valid_to: bis,
+            source_doc_id: source.map(DocId::new),
         }
     }
-    true
+
+    #[test]
+    fn sichtbarkeit_folgt_allein_der_herkunft() {
+        let erlaubt = AllowedSources([DocId::new(1)].into_iter().collect());
+        assert!(is_edge_visible(&kante(Some(1), None, None), &erlaubt, None));
+        assert!(!is_edge_visible(
+            &kante(Some(2), None, None),
+            &erlaubt,
+            None
+        ));
+        assert!(!is_edge_visible(&kante(None, None, None), &erlaubt, None));
+        assert!(is_edge_visible(&kante(None, None, None), &AllSources, None));
+    }
+
+    #[test]
+    fn geschaeftszeit_gilt_halboffen_und_nur_wenn_angefragt() {
+        let k = kante(None, Some(10), Some(20));
+        assert!(is_edge_visible(&k, &AllSources, None));
+        assert!(!is_edge_visible(&k, &AllSources, Some(9)));
+        assert!(is_edge_visible(&k, &AllSources, Some(10)));
+        assert!(!is_edge_visible(&k, &AllSources, Some(20)));
+        assert!(is_edge_visible(
+            &kante(None, None, None),
+            &AllSources,
+            Some(5)
+        ));
+    }
 }

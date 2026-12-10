@@ -13,8 +13,9 @@
 #![allow(clippy::panic, clippy::unwrap_used)]
 
 use contextra_ports::{
-    BoxFuture, Clock, GraphIndex, GraphIndexStats, MetricsSink, Rng, SeededRng, StorageEngine,
-    StorageStats, TextIndex, TextIndexStats, VectorIndex, VectorIndexStats, Vfs,
+    AllSources, BoxFuture, Clock, GraphIndex, GraphIndexStats, MetricsSink, Rng, SeededRng,
+    SourceScope, StorageEngine, StorageStats, TextIndex, TextIndexStats, VectorIndex,
+    VectorIndexStats, Vfs,
 };
 use contextra_testkit::conformance::*;
 use contextra_testkit::{
@@ -211,19 +212,49 @@ impl GraphIndex for BuggyOneHopGraphIndex {
         &self,
         start_node: EntityId,
         _max_hops: usize,
-        seq_no: u64,
+        scope: &dyn SourceScope,
     ) -> Result<Vec<(EntityId, f32)>> {
         // BUG: immer nur ein Hop.
-        self.0.traverse_at(start_node, 1, seq_no)
+        self.0.traverse_at(start_node, 1, scope)
     }
 
     fn personalized_page_rank_at(
         &self,
         seed_nodes: &[EntityId],
         config: &PprConfig,
-        seq_no: u64,
+        scope: &dyn SourceScope,
     ) -> Result<Vec<(EntityId, f32)>> {
-        self.0.personalized_page_rank_at(seed_nodes, config, seq_no)
+        self.0.personalized_page_rank_at(seed_nodes, config, scope)
+    }
+
+    fn stats(&self) -> Result<GraphIndexStats> {
+        self.0.stats()
+    }
+}
+
+/// Mutante GraphIndex, die den Herkunfts-Scope ignoriert (`D-150`, `E-53`).
+#[derive(Clone, Debug)]
+struct ScopeBlindGraphIndex(InMemoryGraphIndex);
+
+impl GraphIndex for ScopeBlindGraphIndex {
+    fn traverse_at(
+        &self,
+        start_node: EntityId,
+        max_hops: usize,
+        _scope: &dyn SourceScope,
+    ) -> Result<Vec<(EntityId, f32)>> {
+        // BUG: zurückgezogene Quellen bleiben sichtbar.
+        self.0.traverse_at(start_node, max_hops, &AllSources)
+    }
+
+    fn personalized_page_rank_at(
+        &self,
+        seed_nodes: &[EntityId],
+        config: &PprConfig,
+        _scope: &dyn SourceScope,
+    ) -> Result<Vec<(EntityId, f32)>> {
+        self.0
+            .personalized_page_rank_at(seed_nodes, config, &AllSources)
     }
 
     fn stats(&self) -> Result<GraphIndexStats> {
@@ -391,6 +422,18 @@ fn test_graph_index_conformance_mutant_red() {
             assert_eq!(failure.test_case, "traversal");
         }
         Ok(_) => panic!("BuggyOneHopGraphIndex must fail conformance test suite"),
+    }
+}
+
+// Prüft, dass ein Graph, der den Herkunfts-Scope ignoriert, rot wird (`D-150`).
+#[test]
+fn test_graph_index_conformance_scope_mutant_red() {
+    let res = run_graph_index_suite(|entities, edges| {
+        ScopeBlindGraphIndex(InMemoryGraphIndex::from_parts(entities, edges))
+    });
+    match res {
+        Err(failure) => assert_eq!(failure.test_case, "source_scope"),
+        Ok(_) => panic!("ScopeBlindGraphIndex must fail conformance test suite"),
     }
 }
 

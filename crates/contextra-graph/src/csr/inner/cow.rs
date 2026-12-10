@@ -360,10 +360,6 @@ impl CowPendingEdges {
         }
     }
 
-    pub(crate) fn get_mut(&mut self, from: &InternalIndex) -> Option<&mut Vec<EdgePayload>> {
-        self.get_mut_list(*from)
-    }
-
     #[inline]
     pub(crate) fn capacity(&self) -> usize {
         self.root
@@ -372,16 +368,6 @@ impl CowPendingEdges {
             .flat_map(|sub| sub.iter().flatten())
             .map(|shard| shard.capacity())
             .sum()
-    }
-
-    pub(crate) fn get_mut_list(&mut self, from: InternalIndex) -> Option<&mut Vec<EdgePayload>> {
-        let (top, sub) = shard_coords(from as u64);
-        self.get(&from)?;
-        let sub_arc = self.root.get_mut(top)?.as_mut()?;
-        let shard_arc = Arc::make_mut(sub_arc).get_mut(sub)?.as_mut()?;
-        let shard = Arc::make_mut(shard_arc);
-        let list_arc = shard.get_mut(&from)?;
-        Some(Arc::make_mut(list_arc))
     }
 
     pub(crate) fn clear(&mut self) {

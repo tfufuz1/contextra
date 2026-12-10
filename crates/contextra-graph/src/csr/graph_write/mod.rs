@@ -7,10 +7,8 @@
 
 pub mod edge_mutation;
 pub mod entity;
-pub mod tombstone;
 
 use parking_lot::{Mutex, RwLock};
-use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use contextra_ports::StorageEngine;
@@ -27,7 +25,6 @@ pub struct CsrGraph {
     /// Veröffentlichter, unveränderlicher Snapshot. Leser klonen nur den `Arc`.
     published: RwLock<Arc<GraphInner>>,
     pub(crate) storage: Option<Arc<dyn StorageEngine>>,
-    pub(crate) last_tx_id: AtomicU64,
 }
 
 impl CsrGraph {
@@ -44,7 +41,6 @@ impl CsrGraph {
             writer: Mutex::new(Arc::clone(&initial)),
             published: RwLock::new(initial),
             storage: None,
-            last_tx_id: AtomicU64::new(0),
         }
     }
 
@@ -64,7 +60,6 @@ impl CsrGraph {
             writer: Mutex::new(Arc::clone(&initial)),
             published: RwLock::new(initial),
             storage: Some(storage),
-            last_tx_id: AtomicU64::new(0),
         }
     }
 
@@ -117,16 +112,6 @@ impl CsrGraph {
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-014]
     pub fn source_doc_id_at(&self, from: EntityId, to: EntityId) -> Option<DocId> {
         let inner = self.inner_read();
-
-        for ((_, staged_from), staged_vec) in inner.staged_edges.iter() {
-            if *staged_from == from {
-                if let Some(staged) = staged_vec.iter().find(|e| e.target == to) {
-                    if staged.source_doc_id.is_some() {
-                        return staged.source_doc_id;
-                    }
-                }
-            }
-        }
 
         let from_idx = *inner.id_map.get(&from)?;
         let to_idx = *inner.id_map.get(&to)?;

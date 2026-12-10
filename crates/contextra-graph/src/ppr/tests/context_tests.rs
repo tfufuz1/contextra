@@ -17,23 +17,19 @@ fn test_ppr_warn_on_non_convergence_suppressible() {
 
 async fn test_ppr_warn_on_non_convergence_suppressible_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     for i in 1..=5 {
         graph
-            .add_entity(tx, Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
             .unwrap(); // unwrap
     }
 
     for i in 1..=5 {
         let next = if i == 5 { 1 } else { i + 1 };
         graph
-            .add_edge(tx, Edge::new(EntityId::new(i), EntityId::new(next), "next"))
-            .await
+            .add_edge(Edge::new(EntityId::new(i), EntityId::new(next), "next"))
             .unwrap(); // unwrap
     }
-    graph.commit(tx); // unwrap
 
     // Config with max_iterations: 1 and warn_on_non_convergence: false
     let config = PprConfig {
@@ -65,12 +61,10 @@ async fn test_ppr_non_convergence_logs_warning_and_returns_best_effort_body() {
     crate::test_log::start();
 
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     for i in 1..=5 {
         graph
-            .add_entity(tx, Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
             .unwrap(); // unwrap allowed
     }
 
@@ -78,11 +72,9 @@ async fn test_ppr_non_convergence_logs_warning_and_returns_best_effort_body() {
     for i in 1..=5 {
         let next = if i == 5 { 1 } else { i + 1 };
         graph
-            .add_edge(tx, Edge::new(EntityId::new(i), EntityId::new(next), "next"))
-            .await
+            .add_edge(Edge::new(EntityId::new(i), EntityId::new(next), "next"))
             .unwrap(); // unwrap allowed
     }
-    graph.commit(tx); // unwrap allowed
 
     // Set max_iterations very low (2) and convergence_epsilon very small (1e-12)
     // so that power iteration cannot reach convergence in 2 iterations
@@ -124,29 +116,23 @@ fn test_ppr_pathological_max_iterations_ceiling() {
 
 async fn test_ppr_pathological_max_iterations_ceiling_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     for i in 1..=4 {
         graph
-            .add_entity(tx, Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
             .unwrap(); // unwrap allowed
     }
 
     // Cycle 1 <-> 2 <-> 3 <-> 4
     graph
-        .add_bidirectional(tx, EntityId::new(1), EntityId::new(2), "edge")
-        .await
+        .add_bidirectional(EntityId::new(1), EntityId::new(2), "edge")
         .unwrap(); // unwrap allowed
     graph
-        .add_bidirectional(tx, EntityId::new(2), EntityId::new(3), "edge")
-        .await
+        .add_bidirectional(EntityId::new(2), EntityId::new(3), "edge")
         .unwrap(); // unwrap allowed
     graph
-        .add_bidirectional(tx, EntityId::new(3), EntityId::new(4), "edge")
-        .await
+        .add_bidirectional(EntityId::new(3), EntityId::new(4), "edge")
         .unwrap(); // unwrap allowed
-    graph.commit(tx); // unwrap allowed
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -181,31 +167,50 @@ async fn test_ppr_ignores_deleted_entities_body() {
     let id_c = EntityId::new(3);
 
     graph
-        .add_entity(tx, Entity::new(id_a, "Node A", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_a, "Node A", "Type"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_entity(tx, Entity::new(id_b, "Node B", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_b, "Node B", "Type"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_entity(tx, Entity::new(id_c, "Node C", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_c, "Node C", "Type"));
+            b
+        })
         .await
         .unwrap();
 
     // A -> B -> C
     graph
-        .add_edge(tx, Edge::new(id_a, id_b, "link"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.add_edge(Edge::new(id_a, id_b, "link"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_edge(tx, Edge::new(id_b, id_c, "link"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.add_edge(Edge::new(id_b, id_c, "link"));
+            b
+        })
         .await
         .unwrap();
-    graph.commit(tx);
 
     // Mark Node B (id_b=2) as deleted (remove_entity)
-    graph.remove_entity(TxId::new(2), id_b).await.unwrap();
+    graph.remove_entity(id_b).unwrap();
 
     let config = PprConfig::default();
     let results = graph.personalized_page_rank(&[id_a], &config);
@@ -245,47 +250,75 @@ async fn test_ppr_phantom_node_no_rank_mass_body() {
     let id_d = EntityId::new(4);
 
     graph
-        .add_entity(tx, Entity::new(id_a, "Node A", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_a, "Node A", "Type"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_entity(tx, Entity::new(id_phantom_b, "Phantom B", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_phantom_b, "Phantom B", "Type"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_entity(tx, Entity::new(id_c, "Node C", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_c, "Node C", "Type"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_entity(tx, Entity::new(id_d, "Node D", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_d, "Node D", "Type"));
+            b
+        })
         .await
         .unwrap();
 
     // A -> B, C -> B, D -> B (Phantom B has many incoming edges)
     graph
-        .add_edge(tx, Edge::new(id_a, id_phantom_b, "in1"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.add_edge(Edge::new(id_a, id_phantom_b, "in1"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_edge(tx, Edge::new(id_c, id_phantom_b, "in2"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.add_edge(Edge::new(id_c, id_phantom_b, "in2"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_edge(tx, Edge::new(id_d, id_phantom_b, "in3"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.add_edge(Edge::new(id_d, id_phantom_b, "in3"));
+            b
+        })
         .await
         .unwrap();
     // A -> C
     graph
-        .add_edge(tx, Edge::new(id_a, id_c, "link"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.add_edge(Edge::new(id_a, id_c, "link"));
+            b
+        })
         .await
         .unwrap();
-    graph.commit(tx);
 
     // Mark Node B as deleted
-    graph
-        .remove_entity(TxId::new(2), id_phantom_b)
-        .await
-        .unwrap();
+    graph.remove_entity(id_phantom_b).unwrap();
 
     let config = PprConfig::default();
     let results = graph.personalized_page_rank(&[id_a, id_c, id_d], &config);
@@ -340,21 +373,32 @@ async fn test_deleted_view_tombstone_filtering_all_entry_points_body() {
     let id_b = EntityId::new(20);
 
     graph
-        .add_entity(tx, Entity::new(id_a, "Node A", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_a, "Node A", "Type"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_entity(tx, Entity::new(id_b, "Node B", "Type"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.upsert_entity(Entity::new(id_b, "Node B", "Type"));
+            b
+        })
         .await
         .unwrap();
     graph
-        .add_edge(tx, Edge::new(id_a, id_b, "link"))
+        .apply_persisted(storage.as_ref(), tx, {
+            let mut b = crate::GraphBatch::new();
+            b.add_edge(Edge::new(id_a, id_b, "link"));
+            b
+        })
         .await
         .unwrap();
-    graph.commit(tx);
 
     // Mark Node B as deleted (remove_entity)
-    graph.remove_entity(TxId::new(2), id_b).await.unwrap();
+    graph.remove_entity(id_b).unwrap();
 
     let config = PprConfig::default();
 
@@ -393,12 +437,10 @@ fn test_out_weight_sums_incremental_equivalence() {
 
 async fn test_out_weight_sums_incremental_equivalence_body() {
     let graph = Arc::new(CsrGraph::new());
-    let tx = TxId::new(1);
 
     for i in 1..=10 {
         graph
-            .add_entity(tx, Entity::new(EntityId::new(i), format!("N{i}"), "Type"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Type"))
             .unwrap();
     }
 
@@ -406,23 +448,17 @@ async fn test_out_weight_sums_incremental_equivalence_body() {
         graph
             .as_ref()
             .add_edge(
-                tx,
                 Edge::new(EntityId::new(i), EntityId::new(i + 1), "edge")
                     .with_weight(i as f32 * 0.5),
             )
-            .await
             .unwrap();
     }
-    graph.commit(tx);
 
     // Check out_weight_sums precomputed vs recomputed before compact
     {
         let mut inner = graph.inner_write();
         let precomputed = inner.out_weight_sums.clone();
-        let num_nodes = inner.reverse_map.len();
-        for i in 0..num_nodes {
-            inner.recompute_node_out_weight_sum(i);
-        }
+        inner.recompute_out_weight_sums();
         let recomputed = inner.out_weight_sums.clone();
         assert_eq!(
             precomputed, recomputed,
@@ -436,10 +472,7 @@ async fn test_out_weight_sums_incremental_equivalence_body() {
     {
         let mut inner = graph.inner_write();
         let precomputed = inner.out_weight_sums.clone();
-        let num_nodes = inner.reverse_map.len();
-        for i in 0..num_nodes {
-            inner.recompute_node_out_weight_sum(i);
-        }
+        inner.recompute_out_weight_sums();
         let recomputed = inner.out_weight_sums.clone();
         assert_eq!(
             precomputed, recomputed,
@@ -456,25 +489,18 @@ fn test_compact_async_numerical_equivalence() {
 
 async fn test_compact_async_numerical_equivalence_body() {
     let graph = Arc::new(CsrGraph::new());
-    let tx = TxId::new(1);
 
     for i in 1..=5 {
         graph
-            .add_entity(tx, Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
             .unwrap();
     }
     for i in 1..=4 {
         graph
             .as_ref()
-            .add_edge(
-                tx,
-                Edge::new(EntityId::new(i), EntityId::new(i + 1), "link").with_weight(0.8),
-            )
-            .await
+            .add_edge(Edge::new(EntityId::new(i), EntityId::new(i + 1), "link").with_weight(0.8))
             .unwrap();
     }
-    graph.commit(tx);
 
     let config = PprConfig::default();
     let seed = EntityId::new(1);
@@ -508,37 +534,25 @@ fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode() {
 
 async fn test_forward_push_vs_dense_numerical_equivalence_and_shadow_mode_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     // Build a graph with 20 nodes and complex connections
     for i in 1..=20 {
         graph
-            .add_entity(
-                tx,
-                Entity::new(EntityId::new(i), format!("Node{i}"), "Test"),
-            )
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("Node{i}"), "Test"))
             .unwrap();
     }
 
     for i in 1..15 {
         graph
-            .add_edge(
-                tx,
-                Edge::new(EntityId::new(i), EntityId::new(i + 1), "next").with_weight(1.0),
-            )
-            .await
+            .add_edge(Edge::new(EntityId::new(i), EntityId::new(i + 1), "next").with_weight(1.0))
             .unwrap();
         graph
             .add_edge(
-                tx,
                 Edge::new(EntityId::new(i), EntityId::new((i * 2) % 20 + 1), "jump")
                     .with_weight(0.5),
             )
-            .await
             .unwrap();
     }
-    graph.commit(tx);
 
     let seed = EntityId::new(1);
 
@@ -595,31 +609,20 @@ fn test_forward_push_100_runs_bit_identical_determinism() {
 
 async fn test_forward_push_100_runs_bit_identical_determinism_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     for i in 1..=10 {
         graph
-            .add_entity(tx, Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
             .unwrap();
     }
     for i in 1..10 {
         graph
-            .add_edge(
-                tx,
-                Edge::new(EntityId::new(i), EntityId::new(i + 1), "link").with_weight(1.0),
-            )
-            .await
+            .add_edge(Edge::new(EntityId::new(i), EntityId::new(i + 1), "link").with_weight(1.0))
             .unwrap();
         graph
-            .add_edge(
-                tx,
-                Edge::new(EntityId::new(i + 1), EntityId::new(i), "back").with_weight(0.5),
-            )
-            .await
+            .add_edge(Edge::new(EntityId::new(i + 1), EntityId::new(i), "back").with_weight(0.5))
             .unwrap();
     }
-    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,

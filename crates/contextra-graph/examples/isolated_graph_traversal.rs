@@ -4,7 +4,7 @@
 //! ohne externe Server, Dateisysteme oder höhere Ringe.
 
 use contextra_graph::CsrGraph;
-use contextra_types::{Edge, Entity, EntityId, TxId};
+use contextra_types::{Edge, Entity, EntityId};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     contextra_graph::test_doubles::block_on(run())
@@ -15,38 +15,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // 1. In-Memory CSR Graph instanziieren
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     let e_rust = EntityId::from("lang_rust");
     let e_systems = EntityId::from("topic_systems");
     let e_rag = EntityId::from("topic_rag");
 
     // 2. Entitäten anlegen
-    graph
-        .add_entity(tx, Entity::new(e_rust, "Rust", "Language"))
-        .await?;
-    graph
-        .add_entity(tx, Entity::new(e_systems, "Systems Programming", "Field"))
-        .await?;
-    graph
-        .add_entity(
-            tx,
-            Entity::new(e_rag, "Retrieval-Augmented Generation", "AI"),
-        )
-        .await?;
+    graph.add_entity(Entity::new(e_rust, "Rust", "Language"))?;
+    graph.add_entity(Entity::new(e_systems, "Systems Programming", "Field"))?;
+    graph.add_entity(Entity::new(e_rag, "Retrieval-Augmented Generation", "AI"))?;
 
     // 3. Gerichtete Relationen mit Gewichten einfügen
-    graph
-        .add_edge(
-            tx,
-            Edge::new(e_rust, e_systems, "enables").with_weight(0.95),
-        )
-        .await?;
-    graph
-        .add_edge(tx, Edge::new(e_systems, e_rag, "powers").with_weight(0.85))
-        .await?;
-
-    graph.commit(tx);
+    graph.add_edge(Edge::new(e_rust, e_systems, "enables").with_weight(0.95))?;
+    graph.add_edge(Edge::new(e_systems, e_rag, "powers").with_weight(0.85))?;
 
     // 4. Traversierung ausführen
     let neighbors = graph.neighbors(e_rust);

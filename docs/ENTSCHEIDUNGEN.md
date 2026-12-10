@@ -9,7 +9,7 @@
 | [`docs/entscheidungen/03-d66-d87.md`](entscheidungen/03-d66-d87.md) | §1f `D-66`…`D-78`, §1g `D-79`…`D-87` (jeweils mit Herleitung) |
 | [`docs/entscheidungen/04-d88-d104.md`](entscheidungen/04-d88-d104.md) | §1h `D-88`…`D-97`, §1i `D-98`…`D-103`, §1j `D-104`, `D-105` |
 | [`docs/entscheidungen/05-errata-pa-plan.md`](entscheidungen/05-errata-pa-plan.md) | §1e Errata `E-xx` (Wortlaut), §2 Prüfaufträge `PA-xx`, §3 Korrekturen, §4 Umsetzungsplan (historisch) |
-| [`docs/entscheidungen/06-rev13-entscheidungen.md`](entscheidungen/06-rev13-entscheidungen.md) | **Rev. 13:** §1k globale Entscheidungen `D-106`…`D-125`, §1l je Crate `D-126`…`D-148`, Nachtrag `D-149` (`compact` Phase A/B), §1m Supersede-Liste |
+| [`docs/entscheidungen/06-rev13-entscheidungen.md`](entscheidungen/06-rev13-entscheidungen.md) | **Rev. 13:** §1k globale Entscheidungen `D-106`…`D-125`, §1l je Crate `D-126`…`D-148`, Nachträge `D-149` (`compact` Phase A/B), `D-150` (Graph-Sichtbarkeit über Scope), §1m Supersede-Liste |
 | [`docs/entscheidungen/07-rev13-widerspruchsregister.md`](entscheidungen/07-rev13-widerspruchsregister.md) | **Rev. 13:** Widersprüche `W-39`…, Rot-Team-Befunde, Auftragshypothesen `AS-01`…`AS-16` |
 | [`docs/entscheidungen/08-rev13-abdeckung-und-bericht.md`](entscheidungen/08-rev13-abdeckung-und-bericht.md) | **Rev. 13:** Abdeckungsmatrix, Zustands-, Fehler- und Besitzmatrix, Statusübertrag, Änderungsprotokoll der SPEC, Abschlussbericht |
 | [`docs/entscheidungen/09-capabilities-diff.md`](entscheidungen/09-capabilities-diff.md) | **Rev. 13:** Soll-Änderungen an `capabilities.toml` (nicht angewendet; Übernahme in `F0.5`) |

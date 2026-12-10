@@ -10,14 +10,16 @@
 //! 3. **Mehrere Anker:** `multi_traverse_at` vereinigt die Treffer, absteigend nach Score.
 //! 4. **PPR:** Der Seed trägt Masse, unerreichbare Knoten tragen keine.
 //! 5. **Statistik:** `stats` zählt Entitäten und Kanten.
+//! 6. **Herkunfts-Scope (`D-150`, `E-53`):** Kanten aus nicht erlaubten Quelldokumenten
+//!    sind in `traverse_at` und PPR unsichtbar.
 
 use super::failure::{ConformanceFailure, ConformanceResult};
-use contextra_ports::GraphIndex;
-use contextra_types::{Edge, Entity, EntityId, PprConfig};
+use contextra_ports::{AllSources, AllowedSources, GraphIndex};
+use contextra_types::{DocId, Edge, Entity, EntityId, PprConfig};
 
 const SUITE: &str = "GraphIndex";
-/// Lesestand „alles Bestätigte“.
-const AKTUELL: u64 = u64::MAX;
+/// Scope ohne Einschränkung der Herkunft.
+const AKTUELL: &AllSources = &AllSources;
 
 fn fehler(test: &'static str, msg: String) -> ConformanceFailure {
     ConformanceFailure::new(SUITE, test, msg)
@@ -116,6 +118,38 @@ where
             return Err(fehler(
                 "ppr",
                 format!("unexpected rank distribution: {r:?}"),
+            ));
+        }
+    }
+
+    // 6. Herkunfts-Scope: 20 -> 21 aus Dokument 1, 20 -> 22 aus Dokument 2; erlaubt ist nur 1.
+    {
+        let mit_quelle = |from, to, doc| {
+            let mut e = kante(from, to);
+            e.source_doc_id = Some(DocId::new(doc));
+            e
+        };
+        let graph = factory(
+            &[knoten(20), knoten(21), knoten(22)],
+            &[mit_quelle(20, 21, 1), mit_quelle(20, 22, 2)],
+        );
+        let scope = AllowedSources([DocId::new(1)].into_iter().collect());
+        let t = graph
+            .traverse_at(EntityId::new(20), 1, &scope)
+            .map_err(|e| fehler("source_scope", format!("traverse_at failed: {e:?}")))?;
+        if ids(&t) != vec![EntityId::new(21)] {
+            return Err(fehler(
+                "source_scope",
+                format!("traverse_at expected only 21, got {t:?}"),
+            ));
+        }
+        let r = graph
+            .personalized_page_rank_at(&[EntityId::new(20)], &PprConfig::default(), &scope)
+            .map_err(|e| fehler("source_scope", format!("ppr failed: {e:?}")))?;
+        if r.iter().any(|(id, s)| *id == EntityId::new(22) && *s > 0.0) {
+            return Err(fehler(
+                "source_scope",
+                format!("ppr gave mass to node behind disallowed source: {r:?}"),
             ));
         }
     }

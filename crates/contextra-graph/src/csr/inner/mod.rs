@@ -2,6 +2,8 @@
 //!
 //! # Zweck
 //! Hält Knoten-, Offset- und Kanten-Arrays flach im RAM für optimale CPU-Cache-Ausnutzung.
+//! Der Snapshot enthält nur übernommene Änderungen: kein Staging, keine Tombstones, keine
+//! Transaktionsfenster (`D-150`, `GX-2`, `GX-3`).
 
 pub mod compaction;
 pub mod cow;
@@ -10,9 +12,9 @@ pub mod estimate;
 use ahash::AHashSet as HashSet;
 use std::sync::Arc;
 
-use contextra_types::{DocId, Entity, EntityId, TxId};
+use contextra_types::{DocId, Entity, EntityId};
 
-use super::types::{InternalIndex, StagedEdgePayload};
+use super::types::InternalIndex;
 
 pub use cow::{CowIdMap, CowPendingEdges, CowVec};
 pub use estimate::MemoryEstimate;
@@ -27,8 +29,6 @@ pub struct GraphInner {
     pub(crate) offsets: Arc<Vec<usize>>,
     pub(crate) targets: Arc<Vec<InternalIndex>>,
     pub(crate) weights: Arc<Vec<f32>>,
-    pub(crate) tx_valid_froms: Arc<Vec<TxId>>,
-    pub(crate) tx_valid_tos: Arc<Vec<TxId>>,
     pub(crate) business_valid_froms: Arc<Vec<i64>>,
     pub(crate) business_valid_tos: Arc<Vec<i64>>,
     pub(crate) source_doc_ids: Arc<Vec<DocId>>,
@@ -36,11 +36,7 @@ pub struct GraphInner {
 
     pub(crate) doc_to_edges: Arc<ahash::AHashMap<DocId, HashSet<(EntityId, EntityId)>>>,
 
-    pub(crate) staged_entities: Arc<ahash::AHashMap<(TxId, EntityId), Entity>>,
-    pub(crate) staged_edges: Arc<ahash::AHashMap<(TxId, EntityId), Vec<StagedEdgePayload>>>,
-    pub(crate) staged_removals: Arc<ahash::AHashMap<TxId, Vec<(EntityId, EntityId)>>>,
     pub(crate) pending_edges: CowPendingEdges,
-    pub(crate) tombstoned_edges: Arc<HashSet<(InternalIndex, InternalIndex)>>,
     pub(crate) pending_edge_count: usize,
     pub(crate) is_dirty: bool,
 }
@@ -66,18 +62,12 @@ impl GraphInner {
             offsets: Arc::new(vec![0]),
             targets: Arc::new(Vec::new()),
             weights: Arc::new(Vec::new()),
-            tx_valid_froms: Arc::new(Vec::new()),
-            tx_valid_tos: Arc::new(Vec::new()),
             business_valid_froms: Arc::new(Vec::new()),
             business_valid_tos: Arc::new(Vec::new()),
             source_doc_ids: Arc::new(Vec::new()),
             out_weight_sums: CowVec::new(),
             doc_to_edges: Arc::new(ahash::AHashMap::new()),
-            staged_entities: Arc::new(ahash::AHashMap::default()),
-            staged_edges: Arc::new(ahash::AHashMap::default()),
-            staged_removals: Arc::new(ahash::AHashMap::default()),
             pending_edges: CowPendingEdges::new(),
-            tombstoned_edges: Arc::new(HashSet::new()),
             pending_edge_count: 0,
             is_dirty: false,
         }
@@ -105,22 +95,6 @@ impl GraphInner {
     #[inline]
     pub(crate) fn entity_at(&self, idx: usize) -> Option<&Entity> {
         self.entities.get(idx).filter(|e| e.id != EntityId::new(0))
-    }
-
-    #[inline]
-    pub(crate) fn tx_valid_from_at(&self, idx: usize) -> Option<TxId> {
-        self.tx_valid_froms
-            .get(idx)
-            .copied()
-            .filter(|&tx| tx != TxId::INVALID)
-    }
-
-    #[inline]
-    pub(crate) fn tx_valid_to_at(&self, idx: usize) -> Option<TxId> {
-        self.tx_valid_tos
-            .get(idx)
-            .copied()
-            .filter(|&tx| tx != TxId::INVALID)
     }
 
     #[inline]

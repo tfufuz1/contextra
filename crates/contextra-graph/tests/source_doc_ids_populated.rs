@@ -16,16 +16,11 @@ fn proof_source_doc_ids_set_after_compact() {
 
 async fn proof_source_doc_ids_set_after_compact_body() {
     let graph = Arc::new(CsrGraph::new());
-    let tx = TxId::new(1);
 
     // Add 11 entities for 10 sequential edges
     for i in 0..=10 {
         graph
-            .add_entity(
-                tx,
-                Entity::new(EntityId::new(i), format!("Node{i}"), "Type"),
-            )
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("Node{i}"), "Type"))
             .unwrap();
     }
 
@@ -35,9 +30,8 @@ async fn proof_source_doc_ids_set_after_compact_body() {
         let id_b = EntityId::new(i + 1);
         let doc_id = DocId::from(i + 100);
         let edge = Edge::new(id_a, id_b, "relates").with_source_doc_id(doc_id);
-        graph.as_ref().add_edge(tx, edge).await.unwrap();
+        graph.as_ref().add_edge(edge).unwrap();
     }
-    graph.commit(tx);
 
     // Compact to populate CSR array source_doc_ids
     graph.compact();
@@ -69,23 +63,19 @@ fn proof_source_doc_ids_empty_before_first_compact() {
 
 async fn proof_source_doc_ids_empty_before_first_compact_body() {
     let graph = Arc::new(CsrGraph::new());
-    let tx = TxId::new(1);
     let id_a = EntityId::new(1);
     let id_b = EntityId::new(2);
     let doc_id = DocId::new(42);
 
     graph
-        .add_entity(tx, Entity::new(id_a, "NodeA", "Type"))
-        .await
+        .add_entity(Entity::new(id_a, "NodeA", "Type"))
         .unwrap();
     graph
-        .add_entity(tx, Entity::new(id_b, "NodeB", "Type"))
-        .await
+        .add_entity(Entity::new(id_b, "NodeB", "Type"))
         .unwrap();
 
     let edge = Edge::new(id_a, id_b, "relates").with_source_doc_id(doc_id);
-    graph.as_ref().add_edge(tx, edge).await.unwrap();
-    graph.commit(tx);
+    graph.as_ref().add_edge(edge).unwrap();
 
     // KNOWN: source_doc_ids erst nach compact() befüllt
     // Before compact(), the uncompacted pending_edges buffer contains the payload,
@@ -112,22 +102,16 @@ async fn proof_source_doc_ids_consistent_after_multiple_compacts_body() {
     let graph = Arc::new(CsrGraph::new());
 
     // Phase 1: 50 edges, then compact
-    let tx1 = TxId::new(1);
     for i in 0..=50 {
         graph
-            .add_entity(
-                tx1,
-                Entity::new(EntityId::new(i), format!("P1_Node{i}"), "Type"),
-            )
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("P1_Node{i}"), "Type"))
             .unwrap();
     }
     for i in 0..50u64 {
         let edge = Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel1")
             .with_source_doc_id(DocId::from(i + 1000));
-        graph.as_ref().add_edge(tx1, edge).await.unwrap();
+        graph.as_ref().add_edge(edge).unwrap();
     }
-    graph.commit(tx1);
     graph.compact();
 
     // Verify first 50 edges
@@ -139,22 +123,16 @@ async fn proof_source_doc_ids_consistent_after_multiple_compacts_body() {
     }
 
     // Phase 2: 50 additional edges, then compact
-    let tx2 = TxId::new(2);
     for i in 50..=100u64 {
         graph
-            .add_entity(
-                tx2,
-                Entity::new(EntityId::new(i), format!("P2_Node{i}"), "Type"),
-            )
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("P2_Node{i}"), "Type"))
             .unwrap();
     }
     for i in 50..100u64 {
         let edge = Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel2")
             .with_source_doc_id(DocId::from(i + 1000));
-        graph.as_ref().add_edge(tx2, edge).await.unwrap();
+        graph.as_ref().add_edge(edge).unwrap();
     }
-    graph.commit(tx2);
     graph.compact();
 
     // Verify all 100 edges after second compact
