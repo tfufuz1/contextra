@@ -29,7 +29,7 @@ Vor 1.0 wird `contextra-graph` auf **CSR + PPR + Erasure** geschrumpft, aus dem 
 
 ## 3. Ist-Stand
 
-Status: **E** (Entwurf) · C `G0` · T `G0` · M –
+Status: **E** (Entwurf) · C `G0`, `G1` · T `G0`, `G1` · M –
 
 Umfang am HEAD: 16 342 Zeilen `src` (`csr` 7 320, `ppr` 3 346, `path_rag` 1 059, `cascade` 937, `community` 827, `erasure` 700, `hyperedge` 631, `percolation` 314), 154 `pub fn` (grobe Zählung, `grep -c`).
 
@@ -191,7 +191,7 @@ Ein Schritt ist eine Commit-Folge direkt auf `main` (kein Branch, kein PR). Der 
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | `G-1` | `PLAN.md` auf 15 Pflichtabschnitte | `docs_consistency.py` meldet `K3` für den Graph-Crate | `K3`/`K6` für den Graph-Crate weg, keine neuen Meldungen | S | 0 % |
 | 1 | `G0` (`F1.1`) | ✔ Lint-Lücke `GX-1`: eine `clippy.toml`-Quelle | `cargo clippy -p contextra-graph --lib -- -D clippy::disallowed_types` zeigt `path_rag/*`, `cascade.rs`; Arch-Gate „kein crate-eigenes `clippy.toml` ohne P28-Liste“ mit Rot-Probe | beide Clippy-Läufe grün, Gate mit Selbsttest | S | 0 % |
-| 2 | `G1` (`F1.7`) | Engine-Verifikation: Entfernungsprüfung in `tests/arch` um Graph-Symbole für Engine, Fassade, CLI, MCP erweitern; `E-53`-Abdeckung in `supersedes_semantics.rs` prüfen; `GX-9` eintragen | Rot-Probe: Symbol absichtlich in die Engine geschrieben | Gate grün, Befund eingetragen; braucht R1 | S | 0 % |
+| 2 | `G1` (`F1.7`) | ✔ Engine-Verifikation: Entfernungsprüfung in `tests/arch` um Graph-Symbole für Engine, Fassade, CLI, MCP erweitern; `E-53`-Abdeckung in `supersedes_semantics.rs` prüfen; `GX-9` eintragen | Rot-Probe: Symbol absichtlich in die Engine geschrieben | Gate grün, Befund eingetragen; braucht R1 | S | 0 % |
 | 3 | `G2` (`F1.7`) | Modulrückbau: `community/`, `percolation.rs`, `path_rag/`, `hyperedge.rs`, `cascade.rs`, Feature `graph-connectivity-health`, Port-/Typ-/Testkit-Symbole, Benches, Fuzz-Anteile, `mutants-guarantees.toml` | Entfernungsliste in `tests/arch` (rot: Module vorhanden) | Workspace baut; `pub fn` ≤ 80 (neu gemessen); braucht R1, R3 | L | ≈ 25 % |
 | 4 | `G3` (`F1.5`) | `codec.rs` (`CGE3`/`CGP3`), `graph_persist.rs` umstellen, `ArcSwap` durch §5.2 ersetzen, `publish()` explizit | `cargo tree -p contextra-graph -e normal` enthält `bincode`/`arc-swap`; Golden-Fixtures fehlen; Altformat-Test; `I-GRA-3`-Property | Roundtrip-Proptest, Fuzz baut, `cargo deny check`, Stresstest 1 000× (`heavy`) | M | ≈ 5 % |
 | 5 | `G4` (`V5`) | aus `default-members`, `GraphIndex` synchron, `pub`-Felder privat, Arch-Ausnahme `graph → tokio` weg, CI-Matrix mit/ohne `graph` | Gate „Graph nicht in `default-members`“ und `I-GRA-4` (Rot-Probe) | `I-GRA-1`, `I-GRA-4`, `pub fn` ≤ 60 (gemessen) | M | ≈ 5 % |
@@ -234,7 +234,7 @@ Abgrenzung `G4`: Das Graph-Signal in der Hybrid-Suche existiert am HEAD nicht. A
 
 | Risiko | Wirkung | Gegenmaßnahme |
 | --- | --- | --- |
-| Supersede-Verhalten bricht beim Entfernen von `cascade` | falsche Suchtreffer | Abdeckung `E-53` Regeln 1–4 in `supersedes_semantics.rs` vor `G2` prüfen |
+| Supersede-Verhalten bricht beim Entfernen von `cascade` | falsche Suchtreffer | geprüft in `G1`: Engine nutzt `cascade` nicht, §8.7 trägt die Semantik unabhängig vom Graph; der Engine-Test ist aber defekt (`GX-10`) |
 | Rückbau entfernt später nötigen Code | Mehraufwand nach 1.0 | Git-Historie; Rückkehr nur über `G7`-Gate (`D-134`) |
 | Verwaiste Engine-Tests (`GX-9`) brechen unbemerkt weiter | toter Testcode | Befund in `docs/fehlerinventar.md`, Entscheidung durch Engine |
 | Sichtbarkeit über `QueryScope` teurer als `TxId`-Vergleich | PPR-Latenz | Bitmap-Abfrage je Kante O(1); Messung in `G6` |
@@ -261,3 +261,4 @@ Engine-Kante: siehe §4 (Engine-Plan ohne Pflichtgliederung).
 | 09.12.2026 | – | Erstfassung (Implementierungsspezifikation, ohne Toolchain) | D-134 |
 | 10.12.2026 | `000d50a86` | `G-1`: auf 15 Pflichtabschnitte gebracht; Befunde am HEAD nachgeprüft (§3.2); Kompaktierung unter `writer` vereinfacht; Lieferform Commit auf `main`; Partner in §14 | D-106 |
 | 10.12.2026 | `2a8ed41d6` | `G0`: lokale `clippy.toml` gelöscht, `await-holding-invalid-types` im Root; `std` `HashMap`/`HashSet` → `ahash`; D-93: Lesefehler des Lösch-Markers wird bis PPR gemeldet (Test `ppr_meldet_speicherfehler_beim_loeschmarker`); Arch-Gate `clippy_konfig` mit Selbsttest und Rot-Probe | D-93 |
+| 10.12.2026 | `HEAD` | `G1`: Engine, Fassade, CLI, MCP ohne Graph-Symbole bestätigt; Arch-Gate `graph_entfernung` mit Selbsttest und Rot-Probe; Befunde `GX-9`, `GX-10`; R1–R3 vom Auftraggeber freigegeben | D-134 |
