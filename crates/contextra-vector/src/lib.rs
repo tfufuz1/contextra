@@ -44,10 +44,9 @@ pub mod fixed_hasher;
 pub use compute_pool::ComputePool;
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
 pub use flat::{FlatIndex, MmapF32, Sq8Codes};
-#[allow(deprecated)]
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{SearchRequest, VectorIndex, DEFAULT_FLAT_THRESHOLD};
-pub use persistence::{HnswHeader, MmapIndex};
+pub use persistence::{HnswHeader, HnswHeaderFields, MmapIndex};
 pub use quantize::ScalarQuantizer;
 pub use types::{
     Clock, DistanceMetric, DocId, Maintain, MetricsSink, Rng, ScoredDocument, SeededRng, TxId,

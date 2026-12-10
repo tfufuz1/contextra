@@ -29,8 +29,10 @@ mod core_rebuild;
 mod core_search;
 pub mod staging;
 pub(crate) mod types;
-mod vector_index_impl;
 mod view;
+// Alter async-Pfad (`insert_core` …), heute nur von `tests.rs` genutzt; Entfernen in VEC-WP-11.
+#[cfg(test)]
+mod vector_index_impl;
 
 #[cfg(test)]
 mod tests;

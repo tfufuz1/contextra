@@ -14,7 +14,14 @@ use crate::types::ScoredDocument;
 use super::adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfStats};
 use super::arena::BacklinkTable;
 use super::batch::{PreparedInsert, SearchContext};
-use super::types::{Candidate, HnswIndex, HnswIndexCore, VectorData};
+use super::types::{Candidate, HnswIndex, HnswIndexCore};
+
+/// Anfragevektor für [`HnswIndexCore::traverse`]: Rohwerte und optional die SQ8-Codes derselben Anfrage.
+#[derive(Clone, Copy)]
+pub(super) struct SearchQuery<'a> {
+    pub(super) f32: &'a [f32],
+    pub(super) sq8: Option<&'a [u8]>,
+}
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct LayerSearchBatch<'a> {
@@ -41,8 +48,10 @@ impl HnswIndexCore {
         self.traverse(
             &ctx,
             view.deleted(),
-            query,
-            query_quantized,
+            SearchQuery {
+                f32: query,
+                sq8: query_quantized,
+            },
             entry_points,
             ef,
             layer,
@@ -50,17 +59,19 @@ impl HnswIndexCore {
     }
 
     /// Best-first search on one layer. Takes no graph lock itself (V-04).
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn traverse(
         &self,
         ctx: &SearchContext<'_>,
         deleted: &RoaringTreemap,
-        query: &[f32],
-        query_quantized: Option<&[u8]>,
+        query: SearchQuery<'_>,
         entry_points: &[usize],
         ef: usize,
         layer: usize,
     ) -> Result<Vec<Candidate>> {
+        let SearchQuery {
+            f32: query,
+            sq8: query_quantized,
+        } = query;
         let mut visited = new_fixed_hashset(ef.saturating_mul(4));
         let mut candidates = BinaryHeap::new();
         let mut results = BinaryHeap::new();
@@ -123,225 +134,6 @@ impl HnswIndexCore {
 }
 
 impl HnswIndex {
-    #[allow(dead_code)]
-    pub(super) async fn search_filtered_internal(
-        &self,
-        query: &[f32],
-        k: usize,
-        filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
-        _snapshot_seq: Option<u64>,
-    ) -> Result<Vec<ScoredDocument>> {
-        if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(VectorError::InvalidInput(format!(
-                "Invalid index configuration: {}",
-                err
-            )));
-        }
-        if query.len() != self.inner.cold.config.dimension {
-            return Err(VectorError::InvalidInput(format!(
-                "Expected dimension {}, got {}",
-                self.inner.cold.config.dimension,
-                query.len()
-            )));
-        }
-
-        if k == 0 {
-            return Ok(Vec::new());
-        }
-        if k > crate::types::MAX_SEARCH_K {
-            return Err(VectorError::InvalidInput(format!(
-                "Requested k ({k}) exceeds maximum allowed search limit ({}). \
-                 Use Collection::query() with appropriate k bounds.",
-                crate::types::MAX_SEARCH_K
-            )));
-        }
-        for (i, &val) in query.iter().enumerate() {
-            if !val.is_finite() {
-                return Err(VectorError::InvalidInput(format!(
-                    "Query vector element at index {i} is not finite (value: {val}). \
-                     NaN/Inf values corrupt HNSW distance computation and heap ordering. \
-                     Validate embedding outputs before search."
-                )));
-            }
-        }
-
-        let _layout = self.inner.hot.layout_lock.read();
-        // Locks `nodes` and `deleted_nodes` itself, so it runs before the view.
-        let score = self.inner.connectivity_score();
-        let view = self.inner.read_view()?;
-        let ctx = view.ctx();
-        let query_quantized = view.quantizer().map(|q| q.quantize(query)).transpose()?;
-        let mut ep = view.entry_points();
-
-        let mut filter_eps = Vec::new();
-        if let Some(f) = filter {
-            let factor = if self.inner.cold.config.quantize {
-                4
-            } else {
-                2
-            };
-            let max_filter_eps = self.inner.cold.config.ef_search.max(k) * factor;
-
-            for i in (0..view.total_nodes()).rev() {
-                if !ep.contains(&(i as _)) {
-                    if view.deleted().contains(i as u64) {
-                        continue;
-                    }
-                    if let Ok(doc_id) = self.inner.resolve_doc_id(i, &ctx) {
-                        if f(doc_id) {
-                            ep.push(i);
-                            filter_eps.push(i);
-                            if filter_eps.len() >= max_filter_eps {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if ep.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let max_layer =
-            crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
-
-        for layer in (1..=max_layer).rev() {
-            let best = self.inner.traverse(
-                &ctx,
-                view.deleted(),
-                query,
-                query_quantized.as_deref(),
-                &ep,
-                1,
-                layer,
-            )?;
-            if let Some(closest) = best.first() {
-                ep = vec![closest.index];
-            }
-        }
-
-        if let Some(ram_ep) = self.inner.hot.get_ram_entry_point() {
-            if !ep.contains(&ram_ep) {
-                ep.push(ram_ep);
-            }
-        }
-
-        for f_ep in filter_eps {
-            if !ep.contains(&f_ep) {
-                ep.push(f_ep);
-            }
-        }
-
-        let factor = if self.inner.cold.config.quantize {
-            4
-        } else {
-            2
-        };
-        let ef = self.inner.cold.config.ef_search.max(k) * factor;
-        let candidates = self.inner.traverse(
-            &ctx,
-            view.deleted(),
-            query,
-            query_quantized.as_deref(),
-            &ep,
-            ef,
-            0,
-        )?;
-
-        #[cfg(test)]
-        {
-            let hook = self.inner.hot.after_traversal_hook.lock().take();
-            if let Some(hook) = hook {
-                hook();
-            }
-        }
-
-        if score < self.inner.cold.config.rebuild_threshold {
-            let deleted_ratio = (1.0 - score) * 100.0;
-            let err = crate::error::VectorError::ConnectivityDegraded { deleted_ratio };
-            tracing::warn!(
-                error = %err,
-                connectivity_score = score,
-                rebuild_threshold = self.inner.cold.config.rebuild_threshold,
-                "HNSW index degraded — consider calling rebuild()"
-            );
-        }
-
-        let mut results = Vec::with_capacity(k);
-
-        // Candidate indices are global: `[0, mmap_node_count)` lives in the mmap
-        // tier, everything above is `nodes[index - mmap_node_count]` (N9-VECTOR-3).
-        let nodes = view.nodes();
-        let deleted = view.deleted();
-        let mmap_node_count = view.mmap_node_count();
-
-        for c in candidates.iter() {
-            let ram_node = match c.index.checked_sub(mmap_node_count) {
-                Some(ram_idx) => Some(nodes.get(ram_idx).ok_or_else(|| {
-                    VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
-                })?),
-                None => None,
-            };
-            if ram_node.is_some_and(|node| node.committed_tx == 0) {
-                continue;
-            }
-            let doc_id = match ram_node {
-                Some(node) => node.doc_id,
-                None => self.inner.resolve_doc_id(c.index, &ctx)?,
-            };
-
-            if deleted.contains(c.index as u64) {
-                continue;
-            }
-
-            if let Some(f) = filter {
-                if !f(doc_id) {
-                    continue;
-                }
-            }
-
-            let final_dist = if self.inner.cold.config.quantize {
-                match ram_node.map(|node| &node.vector) {
-                    Some(VectorData::U8(v)) => {
-                        let q = ctx.quantizer.as_deref().ok_or_else(|| {
-                            crate::error::VectorError::Index("Quantizer not trained".into())
-                        })?;
-                        q.asymmetric_dist(query, v, self.inner.cold.config.distance_metric)?
-                    }
-                    Some(_) => c.distance,
-                    None => self.inner.resolve_dist(c.index, query, None, &ctx)?,
-                }
-            } else {
-                c.distance
-            };
-
-            let score = match self.inner.cold.config.distance_metric {
-                DistanceMetric::Cosine => 1.0 - final_dist,
-                DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
-                DistanceMetric::DotProduct => -final_dist,
-            };
-            results.push(ScoredDocument::new(doc_id, score, final_dist));
-        }
-
-        if results.len() > k {
-            results.select_nth_unstable_by(k - 1, |a, b| {
-                b.score
-                    .total_cmp(&a.score)
-                    .then_with(|| a.doc_id.cmp(&b.doc_id))
-            });
-            results.truncate(k);
-        }
-        results.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then_with(|| a.doc_id.cmp(&b.doc_id))
-        });
-
-        Ok(results)
-    }
-
     /// Performs an adaptive search (Ada-ef) on the HNSW index, dynamically adjusting search depth `ef`.
     pub async fn search_adaptive(
         &self,
@@ -471,8 +263,10 @@ impl HnswIndex {
             let best = self.inner.traverse(
                 &ctx,
                 deleted,
-                query,
-                query_quantized.as_deref(),
+                SearchQuery {
+                    f32: query,
+                    sq8: query_quantized.as_deref(),
+                },
                 &ep,
                 1,
                 layer,
@@ -507,8 +301,10 @@ impl HnswIndex {
             let candidates = self.inner.traverse(
                 &ctx,
                 deleted,
-                query,
-                query_quantized.as_deref(),
+                SearchQuery {
+                    f32: query,
+                    sq8: query_quantized.as_deref(),
+                },
                 &ep,
                 ef,
                 0,
@@ -640,9 +436,17 @@ impl HnswIndex {
         let deleted = view.deleted();
 
         for layer in (1..=max_layer).rev() {
-            let res = self
-                .inner
-                .traverse(&ctx, deleted, query, None, &ep, 1, layer)?;
+            let res = self.inner.traverse(
+                &ctx,
+                deleted,
+                SearchQuery {
+                    f32: query,
+                    sq8: None,
+                },
+                &ep,
+                1,
+                layer,
+            )?;
             if let Some(best) = res.first() {
                 ep = vec![best.index];
             }
@@ -655,9 +459,17 @@ impl HnswIndex {
         }
 
         let ef_search = ef.unwrap_or(self.inner.cold.config.ef_search).max(k);
-        let candidates = self
-            .inner
-            .traverse(&ctx, deleted, query, None, &ep, ef_search, 0)?;
+        let candidates = self.inner.traverse(
+            &ctx,
+            deleted,
+            SearchQuery {
+                f32: query,
+                sq8: None,
+            },
+            &ep,
+            ef_search,
+            0,
+        )?;
 
         let nodes = view.nodes();
         let mmap_node_count = view.mmap_node_count();
@@ -694,6 +506,232 @@ impl HnswIndex {
 
         results.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         results.truncate(k);
+        Ok(results)
+    }
+}
+
+// Nur noch von `tests.rs` genutzt; Entfernen mit dem Altpfad in VEC-WP-11.
+#[cfg(test)]
+impl HnswIndex {
+    pub(super) async fn search_filtered_internal(
+        &self,
+        query: &[f32],
+        k: usize,
+        filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
+        _snapshot_seq: Option<u64>,
+    ) -> Result<Vec<ScoredDocument>> {
+        if let Some(ref err) = self.inner.cold.validation_error {
+            return Err(VectorError::InvalidInput(format!(
+                "Invalid index configuration: {}",
+                err
+            )));
+        }
+        if query.len() != self.inner.cold.config.dimension {
+            return Err(VectorError::InvalidInput(format!(
+                "Expected dimension {}, got {}",
+                self.inner.cold.config.dimension,
+                query.len()
+            )));
+        }
+
+        if k == 0 {
+            return Ok(Vec::new());
+        }
+        if k > crate::types::MAX_SEARCH_K {
+            return Err(VectorError::InvalidInput(format!(
+                "Requested k ({k}) exceeds maximum allowed search limit ({}). \
+                 Use Collection::query() with appropriate k bounds.",
+                crate::types::MAX_SEARCH_K
+            )));
+        }
+        for (i, &val) in query.iter().enumerate() {
+            if !val.is_finite() {
+                return Err(VectorError::InvalidInput(format!(
+                    "Query vector element at index {i} is not finite (value: {val}). \
+                     NaN/Inf values corrupt HNSW distance computation and heap ordering. \
+                     Validate embedding outputs before search."
+                )));
+            }
+        }
+
+        let _layout = self.inner.hot.layout_lock.read();
+        // Locks `nodes` and `deleted_nodes` itself, so it runs before the view.
+        let score = self.inner.connectivity_score();
+        let view = self.inner.read_view()?;
+        let ctx = view.ctx();
+        let query_quantized = view.quantizer().map(|q| q.quantize(query)).transpose()?;
+        let mut ep = view.entry_points();
+
+        let mut filter_eps = Vec::new();
+        if let Some(f) = filter {
+            let factor = if self.inner.cold.config.quantize {
+                4
+            } else {
+                2
+            };
+            let max_filter_eps = self.inner.cold.config.ef_search.max(k) * factor;
+
+            for i in (0..view.total_nodes()).rev() {
+                if !ep.contains(&(i as _)) {
+                    if view.deleted().contains(i as u64) {
+                        continue;
+                    }
+                    if let Ok(doc_id) = self.inner.resolve_doc_id(i, &ctx) {
+                        if f(doc_id) {
+                            ep.push(i);
+                            filter_eps.push(i);
+                            if filter_eps.len() >= max_filter_eps {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if ep.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let max_layer =
+            crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
+
+        for layer in (1..=max_layer).rev() {
+            let best = self.inner.traverse(
+                &ctx,
+                view.deleted(),
+                SearchQuery {
+                    f32: query,
+                    sq8: query_quantized.as_deref(),
+                },
+                &ep,
+                1,
+                layer,
+            )?;
+            if let Some(closest) = best.first() {
+                ep = vec![closest.index];
+            }
+        }
+
+        if let Some(ram_ep) = self.inner.hot.get_ram_entry_point() {
+            if !ep.contains(&ram_ep) {
+                ep.push(ram_ep);
+            }
+        }
+
+        for f_ep in filter_eps {
+            if !ep.contains(&f_ep) {
+                ep.push(f_ep);
+            }
+        }
+
+        let factor = if self.inner.cold.config.quantize {
+            4
+        } else {
+            2
+        };
+        let ef = self.inner.cold.config.ef_search.max(k) * factor;
+        let candidates = self.inner.traverse(
+            &ctx,
+            view.deleted(),
+            SearchQuery {
+                f32: query,
+                sq8: query_quantized.as_deref(),
+            },
+            &ep,
+            ef,
+            0,
+        )?;
+
+        #[cfg(test)]
+        {
+            let hook = self.inner.hot.after_traversal_hook.lock().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+
+        if score < self.inner.cold.config.rebuild_threshold {
+            let deleted_ratio = (1.0 - score) * 100.0;
+            let err = crate::error::VectorError::ConnectivityDegraded { deleted_ratio };
+            tracing::warn!(
+                error = %err,
+                connectivity_score = score,
+                rebuild_threshold = self.inner.cold.config.rebuild_threshold,
+                "HNSW index degraded — consider calling rebuild()"
+            );
+        }
+
+        let mut results = Vec::with_capacity(k);
+
+        // Candidate indices are global: `[0, mmap_node_count)` lives in the mmap
+        // tier, everything above is `nodes[index - mmap_node_count]` (N9-VECTOR-3).
+        let nodes = view.nodes();
+        let deleted = view.deleted();
+        let mmap_node_count = view.mmap_node_count();
+
+        for c in candidates.iter() {
+            let ram_node = match c.index.checked_sub(mmap_node_count) {
+                Some(ram_idx) => Some(nodes.get(ram_idx).ok_or_else(|| {
+                    VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
+                })?),
+                None => None,
+            };
+            if ram_node.is_some_and(|node| node.committed_tx == 0) {
+                continue;
+            }
+            let doc_id = match ram_node {
+                Some(node) => node.doc_id,
+                None => self.inner.resolve_doc_id(c.index, &ctx)?,
+            };
+
+            if deleted.contains(c.index as u64) {
+                continue;
+            }
+
+            if let Some(f) = filter {
+                if !f(doc_id) {
+                    continue;
+                }
+            }
+
+            let final_dist = if self.inner.cold.config.quantize {
+                match ram_node.map(|node| &node.vector) {
+                    Some(super::types::VectorData::U8(v)) => {
+                        let q = ctx.quantizer.as_deref().ok_or_else(|| {
+                            crate::error::VectorError::Index("Quantizer not trained".into())
+                        })?;
+                        q.asymmetric_dist(query, v, self.inner.cold.config.distance_metric)?
+                    }
+                    Some(_) => c.distance,
+                    None => self.inner.resolve_dist(c.index, query, None, &ctx)?,
+                }
+            } else {
+                c.distance
+            };
+
+            let score = match self.inner.cold.config.distance_metric {
+                DistanceMetric::Cosine => 1.0 - final_dist,
+                DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
+                DistanceMetric::DotProduct => -final_dist,
+            };
+            results.push(ScoredDocument::new(doc_id, score, final_dist));
+        }
+
+        if results.len() > k {
+            results.select_nth_unstable_by(k - 1, |a, b| {
+                b.score
+                    .total_cmp(&a.score)
+                    .then_with(|| a.doc_id.cmp(&b.doc_id))
+            });
+            results.truncate(k);
+        }
+        results.sort_by(|a, b| {
+            b.score
+                .total_cmp(&a.score)
+                .then_with(|| a.doc_id.cmp(&b.doc_id))
+        });
+
         Ok(results)
     }
 }

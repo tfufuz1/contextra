@@ -52,8 +52,11 @@ pub fn f32_to_usize(val: f32) -> Result<usize> {
             "floating point value cannot be converted to unsigned index".into(),
         ));
     }
-    // Proof: val is finite, >= 0.0, and < usize::MAX as f32, so integer truncation is bounded in [0, usize::MAX).
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Bereich oben geprüft: endlich, >= 0 und < usize::MAX; kein try_from für f32→usize in std"
+    )]
     let u = val as usize;
     Ok(u)
 }
@@ -66,8 +69,11 @@ pub fn f64_to_usize(val: f64) -> Result<usize> {
             "floating point value cannot be converted to unsigned index".into(),
         ));
     }
-    // Proof: val is finite, >= 0.0, and < usize::MAX as f64, so integer truncation is bounded in [0, usize::MAX).
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Bereich oben geprüft: endlich, >= 0 und < usize::MAX; kein try_from für f64→usize in std"
+    )]
     let u = val as usize;
     Ok(u)
 }

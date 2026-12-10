@@ -43,6 +43,28 @@ pub struct HnswHeader {
     doc_id_width: u8,              // Added in v4: DocId byte width (8 or 16)
 }
 
+/// Inhaltsfelder eines [`HnswHeader`] ohne Magic, Version und DocId-Breite.
+///
+/// Ersetzt die früheren Positions-Konstruktoren mit bis zu 15 Parametern (VEC-WP-01).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct HnswHeaderFields {
+    pub dimension: u32,
+    pub m: u32,
+    pub metric: u8,
+    pub quantized: u8,
+    pub q_min: f32,
+    pub q_max: f32,
+    pub node_count: u64,
+    pub entry_point: i64,
+    pub nodes_offset: u64,
+    pub connections_offset: u64,
+    pub last_tx_id: u64,
+    pub quant_calibration_offset: u64,
+    pub quant_calibration_len: u32,
+    pub sq8_bias_mean: f32,
+    pub sq8_bias_variance: f32,
+}
+
 impl HnswHeader {
     pub const SIZE: usize = 85;
 
@@ -51,186 +73,40 @@ impl HnswHeader {
         8
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        dimension: u32,
-        m: u32,
-        metric: u8,
-        quantized: u8,
-        q_min: f32,
-        q_max: f32,
-        node_count: u64,
-        entry_point: i64,
-        nodes_offset: u64,
-        connections_offset: u64,
-        last_tx_id: u64,
-    ) -> Self {
-        Self::new_v2(
-            dimension,
-            m,
-            metric,
-            quantized,
-            q_min,
-            q_max,
-            node_count,
-            entry_point,
-            nodes_offset,
-            connections_offset,
-            last_tx_id,
-            0,
-            0,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_v2(
-        dimension: u32,
-        m: u32,
-        metric: u8,
-        quantized: u8,
-        q_min: f32,
-        q_max: f32,
-        node_count: u64,
-        entry_point: i64,
-        nodes_offset: u64,
-        connections_offset: u64,
-        last_tx_id: u64,
-        quant_calibration_offset: u64,
-        quant_calibration_len: u32,
-    ) -> Self {
-        Self::new_v2_with_bias(
-            dimension,
-            m,
-            metric,
-            quantized,
-            q_min,
-            q_max,
-            node_count,
-            entry_point,
-            nodes_offset,
-            connections_offset,
-            last_tx_id,
-            quant_calibration_offset,
-            quant_calibration_len,
-            0.0,
-            0.0,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_v2_with_bias(
-        dimension: u32,
-        m: u32,
-        metric: u8,
-        quantized: u8,
-        q_min: f32,
-        q_max: f32,
-        node_count: u64,
-        entry_point: i64,
-        nodes_offset: u64,
-        connections_offset: u64,
-        last_tx_id: u64,
-        quant_calibration_offset: u64,
-        quant_calibration_len: u32,
-        sq8_bias_mean: f32,
-        sq8_bias_variance: f32,
-    ) -> Self {
+    /// Baut einen v2-Header aus den Feldern.
+    pub fn v2(f: HnswHeaderFields) -> Self {
         Self {
             magic: HNSW_MAGIC,
             version: HNSW_VERSION_V2,
-            dimension,
-            m,
-            metric,
-            quantized,
-            q_min,
-            q_max,
-            node_count,
-            entry_point,
-            nodes_offset,
-            connections_offset,
-            last_tx_id,
-            quant_calibration_offset,
-            quant_calibration_len,
-            sq8_bias_mean,
-            sq8_bias_variance,
+            dimension: f.dimension,
+            m: f.m,
+            metric: f.metric,
+            quantized: f.quantized,
+            q_min: f.q_min,
+            q_max: f.q_max,
+            node_count: f.node_count,
+            entry_point: f.entry_point,
+            nodes_offset: f.nodes_offset,
+            connections_offset: f.connections_offset,
+            last_tx_id: f.last_tx_id,
+            quant_calibration_offset: f.quant_calibration_offset,
+            quant_calibration_len: f.quant_calibration_len,
+            sq8_bias_mean: f.sq8_bias_mean,
+            sq8_bias_variance: f.sq8_bias_variance,
             doc_id_width: Self::compiled_doc_id_width(),
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_v3_with_bias(
-        dimension: u32,
-        m: u32,
-        metric: u8,
-        quantized: u8,
-        q_min: f32,
-        q_max: f32,
-        node_count: u64,
-        entry_point: i64,
-        nodes_offset: u64,
-        connections_offset: u64,
-        last_tx_id: u64,
-        quant_calibration_offset: u64,
-        quant_calibration_len: u32,
-        sq8_bias_mean: f32,
-        sq8_bias_variance: f32,
-    ) -> Self {
-        let mut header = Self::new_v2_with_bias(
-            dimension,
-            m,
-            metric,
-            quantized,
-            q_min,
-            q_max,
-            node_count,
-            entry_point,
-            nodes_offset,
-            connections_offset,
-            last_tx_id,
-            quant_calibration_offset,
-            quant_calibration_len,
-            sq8_bias_mean,
-            sq8_bias_variance,
-        );
+    /// Baut einen v3-Header aus den Feldern.
+    pub fn v3(f: HnswHeaderFields) -> Self {
+        let mut header = Self::v2(f);
         header.version = HNSW_VERSION_V3;
         header
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_v4_with_bias(
-        dimension: u32,
-        m: u32,
-        metric: u8,
-        quantized: u8,
-        q_min: f32,
-        q_max: f32,
-        node_count: u64,
-        entry_point: i64,
-        nodes_offset: u64,
-        connections_offset: u64,
-        last_tx_id: u64,
-        quant_calibration_offset: u64,
-        quant_calibration_len: u32,
-        sq8_bias_mean: f32,
-        sq8_bias_variance: f32,
-    ) -> Self {
-        let mut header = Self::new_v3_with_bias(
-            dimension,
-            m,
-            metric,
-            quantized,
-            q_min,
-            q_max,
-            node_count,
-            entry_point,
-            nodes_offset,
-            connections_offset,
-            last_tx_id,
-            quant_calibration_offset,
-            quant_calibration_len,
-            sq8_bias_mean,
-            sq8_bias_variance,
-        );
+    /// Baut einen v4-Header aus den Feldern.
+    pub fn v4(f: HnswHeaderFields) -> Self {
+        let mut header = Self::v3(f);
         header.version = HNSW_VERSION_V4;
         header.doc_id_width = Self::compiled_doc_id_width();
         header

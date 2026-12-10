@@ -207,3 +207,23 @@ fn r2_gate_erkennt_verstoesse() {
     let gut = "pub struct Geheim(u8);\nimpl std::fmt::Debug for Geheim { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(\"x\") } }";
     assert!(pruefe(gut, "Geheim").is_empty());
 }
+
+/// VEC-WP-01: kein `#[allow]` im Produktionscode von `contextra-vector`.
+#[test]
+fn vec_wp01_kein_allow_im_produktionscode() {
+    let v =
+        contextra_arch_tests::check_kein_allow(&workspace_root(), "crates/contextra-vector/src");
+    assert!(v.is_empty(), "allow-Verstöße:\n{}", v.join("\n"));
+}
+
+/// R-12: Das Allow-Gate wird auf einem absichtlich verletzenden Quelltext rot.
+#[test]
+fn vec_wp01_allow_gate_erkennt_verstoesse() {
+    use contextra_arch_tests::check_allow_quelle as pruefe;
+    let schlecht =
+        "#![allow(dead_code)]\nfn a() {}\n#[allow(clippy::too_many_arguments)]\nfn b() {}\n";
+    assert_eq!(pruefe(schlecht), vec![1, 3]);
+    let gut =
+        "fn a() {}\n#[cfg(test)]\n#[allow(clippy::unwrap_used)]\nmod tests;\n// #[allow(x)]\n";
+    assert!(pruefe(gut).is_empty());
+}

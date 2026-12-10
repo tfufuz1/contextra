@@ -884,23 +884,23 @@ impl HnswIndex {
         let dim_u32 = crate::casting::to_u32(inner.cold.config.dimension)?;
         let m_u32 = crate::casting::to_u32(inner.cold.config.m)?;
 
-        let mut header = crate::persistence::HnswHeader::new_v4_with_bias(
-            dim_u32,
-            m_u32,
-            inner.cold.config.distance_metric as u8,
-            if inner.cold.config.quantize { 1 } else { 0 },
+        let mut header = crate::persistence::HnswHeader::v4(crate::persistence::HnswHeaderFields {
+            dimension: dim_u32,
+            m: m_u32,
+            metric: inner.cold.config.distance_metric as u8,
+            quantized: if inner.cold.config.quantize { 1 } else { 0 },
             q_min,
             q_max,
-            node_count as u64,
-            entry_point.map(|i| i as i64).unwrap_or(-1),
+            node_count: node_count as u64,
+            entry_point: entry_point.map(|i| i as i64).unwrap_or(-1),
             nodes_offset,
-            0,
-            inner.hot.last_tx_id.load(Ordering::SeqCst),
-            0,
-            0,
-            bias.mean_bias,
-            bias.variance_bias,
-        );
+            connections_offset: 0,
+            last_tx_id: inner.hot.last_tx_id.load(Ordering::SeqCst),
+            quant_calibration_offset: 0,
+            quant_calibration_len: 0,
+            sq8_bias_mean: bias.mean_bias,
+            sq8_bias_variance: bias.variance_bias,
+        });
 
         writer
             .write_all(&header.to_bytes())
@@ -1024,23 +1024,23 @@ impl HnswIndex {
             }
         }
 
-        header = crate::persistence::HnswHeader::new_v4_with_bias(
-            dim_u32,
-            m_u32,
-            inner.cold.config.distance_metric as u8,
-            if inner.cold.config.quantize { 1 } else { 0 },
+        header = crate::persistence::HnswHeader::v4(crate::persistence::HnswHeaderFields {
+            dimension: dim_u32,
+            m: m_u32,
+            metric: inner.cold.config.distance_metric as u8,
+            quantized: if inner.cold.config.quantize { 1 } else { 0 },
             q_min,
             q_max,
-            node_count as u64,
-            entry_point.map(|i| i as i64).unwrap_or(-1),
+            node_count: node_count as u64,
+            entry_point: entry_point.map(|i| i as i64).unwrap_or(-1),
             nodes_offset,
             connections_offset,
-            inner.hot.last_tx_id.load(Ordering::SeqCst),
-            cal_offset,
-            cal_len,
-            bias.mean_bias,
-            bias.variance_bias,
-        );
+            last_tx_id: inner.hot.last_tx_id.load(Ordering::SeqCst),
+            quant_calibration_offset: cal_offset,
+            quant_calibration_len: cal_len,
+            sq8_bias_mean: bias.mean_bias,
+            sq8_bias_variance: bias.variance_bias,
+        });
 
         writer.flush().map_err(|e| VectorError::Io(e.to_string()))?;
         let mut file = writer
@@ -1100,39 +1100,5 @@ impl HnswIndex {
 
     pub fn save(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
         self.save_sync(path)
-    }
-
-    /// Rewrites the on-disk HNSW file without erased/deleted nodes, or unlinks it when no live
-    /// nodes remain. Returns net disk bytes freed.
-    #[allow(dead_code)]
-    pub(crate) fn compact_or_unlink_disk_sync(&self, path: &std::path::Path) -> Result<u64> {
-        if !path.exists() {
-            return Ok(0);
-        }
-        let before_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-        let has_mmap = self.inner.cold.mmap_index.read().is_some();
-        let has_live_nodes = !self.inner.hot.doc_to_node.read().is_empty();
-        if has_live_nodes {
-            self.save_sync(path)?;
-            if has_mmap {
-                self.load_mmap_sync(path)?;
-            }
-            let after_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-            Ok(before_bytes.saturating_sub(after_bytes))
-        } else {
-            let cold = &self.inner.cold;
-            if cold.durability.is_poisoned() {
-                return Err(VectorError::DurabilityPoisoned);
-            }
-            {
-                let _layout = self.inner.hot.layout_lock.write();
-                *cold.mmap_index.write() = None;
-            }
-            crate::persistence::durable::unlink_durable(path).map_err(|e| {
-                cold.durability.observe(&e);
-                VectorError::from(e)
-            })?;
-            Ok(before_bytes)
-        }
     }
 }

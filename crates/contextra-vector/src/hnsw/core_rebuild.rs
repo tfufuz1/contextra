@@ -9,6 +9,7 @@ use crate::types::DocId;
 
 use super::arena::HnswArena;
 use super::batch::{PreparedInsert, SearchContext};
+use super::core_search::SearchQuery;
 use super::sq8_bias::Sq8Bias;
 use super::types::{Candidate, HnswIndex, HnswIndexCore, RebuildGuard, RebuildStatus, VectorData};
 
@@ -1071,8 +1072,7 @@ impl HnswIndexCore {
                                 VectorData::F32(v) => self.traverse(
                                     &ctx,
                                     &deleted_nodes,
-                                    v,
-                                    None,
+                                    SearchQuery { f32: v, sq8: None },
                                     &[ep],
                                     ef_fallback,
                                     0,
@@ -1082,8 +1082,10 @@ impl HnswIndexCore {
                                     self.traverse(
                                         &ctx,
                                         &deleted_nodes,
-                                        &dummy_f32,
-                                        Some(v_q.as_slice()),
+                                        SearchQuery {
+                                            f32: &dummy_f32,
+                                            sq8: Some(v_q.as_slice()),
+                                        },
                                         &[ep],
                                         ef_fallback,
                                         0,

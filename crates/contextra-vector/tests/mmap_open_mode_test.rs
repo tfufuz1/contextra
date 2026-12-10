@@ -11,7 +11,9 @@
 )]
 
 use contextra_vector::error::{CorruptKind, FormatError, Section, VectorError};
-use contextra_vector::persistence::{HnswHeader, MmapIndex, NodeRecord, OpenMode};
+use contextra_vector::persistence::{
+    HnswHeader, HnswHeaderFields, MmapIndex, NodeRecord, OpenMode,
+};
 
 const DIM: u32 = 4;
 const TRAILER: usize = 48;
@@ -37,23 +39,23 @@ fn valid_v4() -> Vec<u8> {
     let nodes_offset = HnswHeader::SIZE as u64;
     let vector_offset = nodes_offset + NodeRecord::SIZE as u64;
     let connections_offset = vector_offset + u64::from(DIM) * 4;
-    let header = HnswHeader::new_v4_with_bias(
-        DIM,
-        16,
-        0,
-        0,
-        0.0,
-        0.0,
-        1,
-        0,
+    let header = HnswHeader::v4(HnswHeaderFields {
+        dimension: DIM,
+        m: 16,
+        metric: 0,
+        quantized: 0,
+        q_min: 0.0,
+        q_max: 0.0,
+        node_count: 1,
+        entry_point: 0,
         nodes_offset,
         connections_offset,
-        1,
-        0,
-        0,
-        0.0,
-        0.0,
-    );
+        last_tx_id: 1,
+        quant_calibration_offset: 0,
+        quant_calibration_len: 0,
+        sq8_bias_mean: 0.0,
+        sq8_bias_variance: 0.0,
+    });
     let mut bytes = header.to_bytes().to_vec();
     let rec = NodeRecord {
         doc_id: 7,
@@ -156,8 +158,23 @@ fn fast_still_detects_missing_trailer() {
 fn v3_file_shorter_than_its_header_is_truncated_header() {
     // V3 verlangt 84 Header-Bytes; die Datei hat nur 80. Früher griff der 76-Byte-Fallback.
     let dir = tempfile::tempdir().unwrap();
-    let header =
-        HnswHeader::new_v3_with_bias(DIM, 16, 0, 0, 0.0, 0.0, 0, -1, 84, 84, 1, 0, 0, 0.0, 0.0);
+    let header = HnswHeader::v3(HnswHeaderFields {
+        dimension: DIM,
+        m: 16,
+        metric: 0,
+        quantized: 0,
+        q_min: 0.0,
+        q_max: 0.0,
+        node_count: 0,
+        entry_point: -1,
+        nodes_offset: 84,
+        connections_offset: 84,
+        last_tx_id: 1,
+        quant_calibration_offset: 0,
+        quant_calibration_len: 0,
+        sq8_bias_mean: 0.0,
+        sq8_bias_variance: 0.0,
+    });
     let path = write(&dir, "v3short.hnsw", &header.to_bytes()[..80]);
     let err = MmapIndex::open_with(&path, OpenMode::Fast)
         .err()
@@ -183,19 +200,20 @@ fn v2_pre_bias_layout_does_not_read_node_bytes_as_bias() {
     let nodes_offset = 80u64;
     let vector_offset = nodes_offset + NodeRecord::SIZE as u64;
     let connections_offset = vector_offset + u64::from(DIM) * 4;
-    let header = HnswHeader::new(
-        DIM,
-        16,
-        0,
-        0,
-        0.0,
-        0.0,
-        1,
-        0,
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: DIM,
+        m: 16,
+        metric: 0,
+        quantized: 0,
+        q_min: 0.0,
+        q_max: 0.0,
+        node_count: 1,
+        entry_point: 0,
         nodes_offset,
         connections_offset,
-        1,
-    );
+        last_tx_id: 1,
+        ..Default::default()
+    });
     let mut bytes = header.to_bytes()[..76].to_vec();
     bytes.extend_from_slice(&[0u8; 4]);
     let rec = NodeRecord {

@@ -6,7 +6,7 @@
 // Integration test: unwrap/expect/indexing permitted
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use contextra_vector::persistence::{HnswHeader, MmapIndex, HNSW_MAGIC};
+use contextra_vector::persistence::{HnswHeader, HnswHeaderFields, MmapIndex, HNSW_MAGIC};
 use std::io::Write;
 use tempfile::tempdir;
 
@@ -153,19 +153,21 @@ fn test_mmap_connection_len_overflow_returns_err() {
     let path = dir.path().join("overflow.hnsw");
 
     // Header mit validen Basiswerten + connections_offset = 64
-    let header = HnswHeader::new(
-        4,  // dim
-        16, // m
-        1,  // metric
-        0,  // quantized
-        0.0,
-        1.0,                     // q_min, q_max
-        1,                       // node_count
-        0,                       // entry_point
-        HnswHeader::SIZE as u64, // nodes_offset (Header ist 85 Bytes, nicht 84)
-        128,                     // connections_offset
-        1,                       // last_tx_id
-    );
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: 4,
+        m: 16,
+        metric: 1,
+        quantized: 0,
+        q_min: 0.0,
+        q_max: 1.0,
+        node_count: 1,
+        entry_point: 0,
+        // Header ist 85 Bytes, nicht 84
+        nodes_offset: HnswHeader::SIZE as u64,
+        connections_offset: 128,
+        last_tx_id: 1,
+        ..Default::default()
+    });
 
     let mut data = Vec::new();
     data.extend_from_slice(&header.to_bytes()); // 0..HnswHeader::SIZE

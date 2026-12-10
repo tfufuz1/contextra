@@ -7,7 +7,6 @@
 //! zu den Workspace-Typen bereit.
 
 use std::fmt;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Dichter Chunk-Slot-Bezeichner innerhalb einer Collection-Generation (SPEC §6.9).
 pub use contextra_types::ChunkSlot;
@@ -137,32 +136,6 @@ pub trait Clock: Send + Sync {
     fn now_unix_nanos(&self) -> u64;
     /// Liefert einen monoton steigenden Nanosekunden-Zähler.
     fn monotonic_nanos(&self) -> u64;
-}
-
-/// Standardmäßige Implementierung von [`Clock`] auf Basis von `std::time::SystemTime` / `Instant`.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SystemClock;
-
-impl SystemClock {
-    /// Erstellt eine neue [`SystemClock`].
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl Clock for SystemClock {
-    #[allow(clippy::disallowed_methods, clippy::cast_possible_truncation)]
-    fn now_unix_nanos(&self) -> u64 {
-        SystemTime::now() // ALLOW-DETERMINISM: Wall clock baseline in standalone SystemClock
-            .duration_since(UNIX_EPOCH)
-            .map(|d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
-            .unwrap_or(0)
-    }
-
-    #[allow(clippy::disallowed_methods, clippy::cast_possible_truncation)]
-    fn monotonic_nanos(&self) -> u64 {
-        self.now_unix_nanos()
-    }
 }
 
 /// Trait für deterministische Zufallszahlen im Vektorindex.
