@@ -22,7 +22,6 @@ Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
   - `MmapIndex::open_with(path, OpenMode)`: `Fast` prüft Header, Trailer-Magic, gespeicherte Länge und Abschnittsgrenzen in O(1); `Full` zusätzlich BLAKE3 über die Datei. `open(path)` = `Full`; `verify_integrity()` holt die volle Prüfung nach. `load_mmap` nutzt weiterhin `Full`, bis Erratum E-V2 (Engine wählt `Fast`, `Full` nach unsauberem Ende und in `doctor`) beschlossen ist. Layoutfehler: `FormatError::{HeaderSize, OffsetOrder, SectionBounds, DocIdWidth}`.
   - `ScalarQuantizer` (SQ8), `acorn` (Prädikat-gefilterte Suche via `RoaringBitmap`).
   - `VectorError`, `FormatError`, `CorruptKind`, `Section`, `VectorResult`.
-  - `ComputePool`.
 - **Entfernt (Breaking):** Modul `contract` samt Root-Re-Exports, `hnsw::{Index, Maintain, HnswCompactStats}`, `distance::{DistanceKernel, ScalarKernel, ScalarDistance, InjectedDistanceKernel}`, die unfehlbaren Wrapper `{euclidean_distance_sq_u8, dot_product_u8, dot_product_f32_u8, cosine_similarity_parts_u8, normalize_inplace, *_scalar}`, `GenericHnswIndex` (jetzt `struct HnswIndex`), `VecError`, `persistence::write_atomic`, Arena-Freiliste (`free_node`, `zeroize_and_free_node`, Felder `free_list`/`alive`/`total_allocated`).
 - **Löschkette / Streaming (`ports-compat`):** `compat::erasure::HnswErasure`, `compat::scanner::HnswScanner`, `compat::candidate_stream::VectorCandidateStream`.
 
