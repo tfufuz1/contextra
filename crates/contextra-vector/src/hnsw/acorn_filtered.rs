@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 
 use crate::types::DocId;
 
+use super::core_search::SearchQuery;
 use super::types::{Candidate, HnswIndex};
 use crate::acorn::{AcornError, FilteredIndex};
 
@@ -95,7 +96,17 @@ impl FilteredIndex for HnswIndex {
         for layer in (1..=max_layer).rev() {
             let best = self
                 .inner
-                .traverse(&ctx, deleted, query, None, &ep, 1, layer)
+                .traverse(
+                    &ctx,
+                    deleted,
+                    SearchQuery {
+                        f32: query,
+                        sq8: None,
+                    },
+                    &ep,
+                    1,
+                    layer,
+                )
                 .map_err(|e| AcornError::Internal(e.to_string()))?;
             if let Some(closest) = best.first() {
                 ep = vec![closest.index];

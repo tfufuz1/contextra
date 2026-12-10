@@ -18,8 +18,8 @@ pub(crate) use header::{
     append_v3_trailer, verify_v3_trailer, verify_v3_trailer_frame, HNSW_V3_TRAILER_SIZE,
 };
 pub use header::{
-    HnswHeader, HNSW_MAGIC, HNSW_VERSION, HNSW_VERSION_V1, HNSW_VERSION_V2, HNSW_VERSION_V3,
-    HNSW_VERSION_V4,
+    HnswHeader, HnswHeaderFields, HNSW_MAGIC, HNSW_VERSION, HNSW_VERSION_V1, HNSW_VERSION_V2,
+    HNSW_VERSION_V3, HNSW_VERSION_V4,
 };
 pub use mmap::{MmapIndex, OpenMode};
 pub use node::NodeRecord;

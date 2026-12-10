@@ -1,9 +1,7 @@
 //! Deterministic Fixed Hasher for Hot-Path sets/maps where ordering or reproducible traversal is critical.
-// Dieses Modul stellt die einzigen erlaubten `HashMap`/`HashSet`-Aliases mit festen `ahash`-Seeds bereit (siehe clippy.toml: disallowed-types).
-#![allow(clippy::disallowed_types)]
+// Feste `ahash`-Seeds; `AHashSet` statt `std::collections::HashSet` (clippy.toml: disallowed-types).
 
-use ahash::RandomState;
-use std::collections::HashSet;
+use ahash::{AHashSet, RandomState};
 
 const FIXED_SEEDS: (u64, u64, u64, u64) = (
     0x2345_6789_abcd_ef01,
@@ -18,11 +16,11 @@ pub fn fixed_hasher() -> RandomState {
 }
 
 /// A deterministic `HashSet` using constant seeds.
-pub type FixedHashSet<T> = HashSet<T, RandomState>;
+pub type FixedHashSet<T> = AHashSet<T, RandomState>;
 
 /// Creates a new deterministic `FixedHashSet` with the given capacity.
 pub fn new_fixed_hashset<T>(capacity: usize) -> FixedHashSet<T> {
-    HashSet::with_capacity_and_hasher(capacity, fixed_hasher())
+    AHashSet::with_capacity_and_hasher(capacity, fixed_hasher())
 }
 
 #[cfg(test)]

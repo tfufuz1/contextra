@@ -6,14 +6,13 @@ use crate::types::DistanceMetric;
 use crate::types::DocId;
 use crate::types::ScoredDocument;
 use crate::types::TxId;
-use crate::types::VectorIndexStats;
 
-use super::batch::{BatchContext, SearchContext};
+use super::batch::BatchContext;
 use super::config::validate_vector;
+use super::core_search::SearchQuery;
 use super::sq8_bias::Sq8Bias;
-use super::types::{HnswIndex, HnswNode, VectorData};
+use super::types::{HnswIndex, VectorData};
 
-#[allow(dead_code)]
 impl HnswIndex {
     pub(crate) async fn insert_core(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
         if let Some(ref err) = self.inner.cold.validation_error {
@@ -95,8 +94,10 @@ impl HnswIndex {
             let best = self.inner.traverse(
                 &ctx,
                 view.deleted(),
-                query,
-                query_quantized.as_deref(),
+                SearchQuery {
+                    f32: query,
+                    sq8: query_quantized.as_deref(),
+                },
                 &ep,
                 layer_ef,
                 layer,
@@ -120,8 +121,10 @@ impl HnswIndex {
         let candidates = self.inner.traverse(
             &ctx,
             view.deleted(),
-            query,
-            query_quantized.as_deref(),
+            SearchQuery {
+                f32: query,
+                sq8: query_quantized.as_deref(),
+            },
             &ep,
             ef,
             0,
@@ -185,15 +188,6 @@ impl HnswIndex {
         });
 
         Ok(results)
-    }
-
-    pub(crate) async fn search_filtered_core(
-        &self,
-        query: &[f32],
-        k: usize,
-        filter: Option<&(dyn Fn(DocId) -> bool + Send + Sync)>,
-    ) -> Result<Vec<ScoredDocument>> {
-        self.search_filtered_internal(query, k, filter, None).await
     }
 
     pub(crate) async fn delete_core(&self, tx: TxId, id: DocId) -> Result<()> {
@@ -311,134 +305,6 @@ impl HnswIndex {
         Ok(())
     }
 
-    /// Führt eine Suche aus (Sichtbarkeit kommt über `allowed` im `VectorIndex`).
-    pub(crate) async fn search_at_core(
-        &self,
-        query: &[f32],
-        k: usize,
-        _seq_no: u64,
-    ) -> Result<Vec<ScoredDocument>> {
-        self.search_filtered_internal(query, k, None, None).await
-    }
-
-    pub(crate) async fn rollback_core(&self, tx: TxId) -> Result<()> {
-        if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(VectorError::InvalidInput(format!(
-                "Invalid index configuration: {}",
-                err
-            )));
-        }
-        self.inner.cold.tx_buffer.discard(tx);
-        Ok(())
-    }
-
-    pub(crate) async fn rollback_to_tx_core(&self, tx_id: TxId) -> Result<()> {
-        if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(VectorError::InvalidInput(format!(
-                "Invalid index configuration: {}",
-                err
-            )));
-        }
-
-        let target = tx_id.inner();
-
-        let _guard = self.inner.hot.write_mutex.lock();
-
-        let indices_to_remove: Vec<usize> = {
-            let nodes = self.inner.hot.nodes.read();
-            nodes
-                .iter()
-                .enumerate()
-                .filter(|(_, node)| node.committed_tx > target && node.committed_tx != 0)
-                .map(|(i, _)| i)
-                .collect()
-        };
-
-        if indices_to_remove.is_empty() {
-            self.inner.hot.last_tx_id.store(target, Ordering::SeqCst);
-            return Ok(());
-        }
-
-        {
-            let nodes = self.inner.hot.nodes.read();
-            let mut map = self.inner.hot.doc_to_node.write();
-            for &idx in &indices_to_remove {
-                if let Some(node) = nodes.get(idx) {
-                    map.remove(&node.doc_id.inner());
-                }
-            }
-        }
-
-        {
-            let mmap_count = self
-                .inner
-                .cold
-                .mmap_index
-                .read()
-                .as_ref()
-                .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-                .unwrap_or(0);
-            let mut deleted = self.inner.cold.deleted_nodes.write();
-            for &idx in &indices_to_remove {
-                deleted.insert((mmap_count + idx) as u64);
-            }
-            self.inner
-                .hot
-                .deleted_count
-                .fetch_add(indices_to_remove.len() as u64, Ordering::SeqCst);
-        }
-
-        self.inner.cold.tx_buffer.discard(tx_id);
-        self.inner.hot.last_tx_id.store(target, Ordering::SeqCst);
-
-        tracing::info!(
-            removed = indices_to_remove.len(),
-            rollback_target = target,
-            "HNSW physical rollback completed"
-        );
-
-        Ok(())
-    }
-
-    pub(crate) async fn last_tx_id_core(&self) -> Result<TxId> {
-        Ok(TxId::new(self.inner.hot.last_tx_id.load(Ordering::SeqCst)))
-    }
-
-    pub(crate) async fn all_doc_ids_core(&self) -> Result<Vec<DocId>> {
-        if self.inner.cold.validation_error.is_some() {
-            return Ok(Vec::new());
-        }
-        let nodes = self.inner.hot.nodes.read();
-        let deleted = self.inner.cold.deleted_nodes.read();
-        let mmap_guard = self.inner.cold.mmap_index.read();
-        let mmap_node_count = mmap_guard
-            .as_ref()
-            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-            .unwrap_or(0);
-
-        let ctx = SearchContext {
-            nodes: &nodes,
-            mmap: mmap_guard.as_ref(),
-            mmap_node_count,
-            prior_prepared: &[],
-            backlink_map: None,
-            quantizer: None,
-            arena: &self.inner.hot.arena,
-        };
-
-        let total_nodes = mmap_node_count + nodes.len();
-        let mut ids = Vec::with_capacity(
-            total_nodes.saturating_sub(usize::try_from(deleted.len()).unwrap_or(usize::MAX)),
-        );
-
-        for i in 0..total_nodes {
-            if !deleted.contains(i as u64) {
-                ids.push(self.inner.resolve_doc_id(i, &ctx)?);
-            }
-        }
-        Ok(ids)
-    }
-
     pub(crate) async fn len_core(&self) -> usize {
         if self.inner.cold.validation_error.is_some() {
             return 0;
@@ -459,49 +325,5 @@ impl HnswIndex {
 
     pub(crate) fn is_rebuild_required_core(&self) -> bool {
         self.inner.is_rebuild_required()
-    }
-
-    pub(crate) fn trigger_rebuild_async_core(&self) {
-        self.trigger_rebuild_async();
-    }
-
-    pub(crate) async fn stats_core(&self) -> Result<VectorIndexStats> {
-        let nodes = self.inner.hot.nodes.read();
-        let mmap_guard = self.inner.cold.mmap_index.read();
-        let mmap_count = mmap_guard
-            .as_ref()
-            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-            .unwrap_or(0);
-
-        let deleted_count = usize::try_from(self.inner.hot.deleted_count.load(Ordering::SeqCst))
-            .unwrap_or(usize::MAX);
-        let num_vectors = (mmap_count + nodes.len()).saturating_sub(deleted_count);
-
-        let mut vector_memory: usize = nodes
-            .iter()
-            .map(|n| match &n.vector {
-                VectorData::F32(v) => v.len() * std::mem::size_of::<f32>(),
-                VectorData::U8(v) => v.len() * std::mem::size_of::<u8>(),
-            })
-            .sum();
-
-        let connection_memory: usize =
-            self.inner.hot.arena.arena.read().len() * std::mem::size_of::<u32>();
-
-        if let Some(mmap) = mmap_guard.as_ref() {
-            vector_memory += mmap.mapped_len();
-        }
-
-        Ok(VectorIndexStats {
-            num_vectors,
-            memory_usage_bytes: vector_memory
-                + connection_memory
-                + (nodes.len() * std::mem::size_of::<HnswNode>()),
-            num_layers: usize::try_from(self.inner.hot.max_layer.load(Ordering::SeqCst))
-                .unwrap_or(usize::MAX)
-                .saturating_add(1),
-            deleted_ratio: self.inner.deleted_ratio(),
-            rebuild_count: self.inner.rebuild_count(),
-        })
     }
 }

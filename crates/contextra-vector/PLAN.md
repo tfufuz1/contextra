@@ -90,6 +90,7 @@ Marker nach `D-107`: E entschieden · C Code · T Test · M Messung.
 | `VectorIndex` HNSW + Tail | ✔ | ◐ | ◐ | ✗ | Union vorhanden. Kein Hintergrundjob, kein Backpressure (`F06`, `F07`). |
 | ACORN + exakter Rückfall | ✔ | ◐ | ◐ | ✗ | Rückfall ja, ACORN-Traversierung in der Fassade nein (`F05`). |
 | Löschreparatur + Neuaufbau 20 % | ✔ | ◐ | ◐ | ✗ | Reparatur im `HnswIndex`, Neuaufbau synchron im Aufrufer (`F04`). |
+| Lint-/Regel-Gate (kein `allow`, keine Wanduhr) | ✔ | ✔ | ✔ | – | `F09`-Teil Clock/allow erledigt (WP-01). |
 | Persistenz an den Flush gebunden | ✔ | ◐ | ◐ | ✗ | Format erfüllt N-7/N-8 nicht (`F02`, `F03`). |
 | Zeroize / Löschkette | ✔ | ◐ | ✗ | ✗ | Test `deletion_zeroize_test` läuft nicht (`F01`, `F04`). |
 | Recall auf echten Embeddings | ✔ | ✗ | ✗ | ✗ | Nur synthetische Cluster-Fixtures (`F10`). |
@@ -349,9 +350,9 @@ Regeln: Teildateien je Slot-Bereich mit ≤ 64 MiB (`D-98`). Für G1-gesperrte S
 
 #### VEC-WP-01 Lint- und Regel-Gate des Crates · S · Modell Sonnet low · Befund `F09`, `F11`
 
-- **Test zuerst.** `cargo clippy -p contextra-vector --lib --locked -- -F clippy::disallowed_methods` rot wegen `SystemClock` (`types.rs`).
+- **Test zuerst.** `cargo clippy -p contextra-vector --lib --locked -- -F clippy::disallowed_methods` rot wegen `SystemClock` (`types.rs`). **Korrektur (WP-01):** Der `-F`-Lauf ist so nicht erfüllbar, weil Clippy `-F` auch auf Workspace-Pfadabhängigkeiten anwendet; `contextra-simd` (`dispatch.rs:224`) und `contextra-types` (`narrow.rs:11`) brechen mit E0453 ab. Ersatz: `-D clippy::disallowed_methods -D clippy::disallowed_types` plus Arch-Gate `vec_wp01_kein_allow_im_produktionscode` (ohne `allow` im Crate ist `-D` dort gleich streng wie `-F`).
 - **Umsetzung.** Alle `#[allow(...)]` im Produktionscode auflisten und auflösen oder im Inventar begründen. `fixed_hasher.rs` prüfen (`std::collections::HashSet`). Ausnahmen für `tokio` (nur Dev) in `tests/arch` unverändert.
-- **Fertig, wenn.** Zero-Panic-Gate und `-F`-Lauf grün, keine `allow` mehr im `src`-Produktionscode außer begründeten Casts.
+- **Fertig, wenn.** Zero-Panic-Gate und `-F`-Lauf grün, keine `allow` mehr im `src`-Produktionscode außer begründeten Casts. **Erledigt** (10.12.2026): Produktionscode ohne `#[allow]`; die zwei geprüften Float→`usize`-Casts in `casting.rs` tragen `#[expect(…, reason)]`.
 
 ### Welle 1 — Kernmodell und Nebenläufigkeit (`V1`)
 
@@ -606,8 +607,24 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 | `VEC-F11` API und Doku | P2 | WP-53 |
 | `VEC-F12` `compact`/`erase`-Schnittstellen | P2 | WP-32 |
 
+## 14. Kanten zu Partner-Crates
+
+Maßgeblich ist die Tabelle in §6. Stand je Kante:
+
+| Partner | Stand | Zuletzt berührt |
+| --- | --- | --- |
+| `contextra-engine` | offen; Engine-`src` nutzt `contextra_vector` nicht mehr, nur 8 Engine-Tests (`HnswIndex`, `HnswConfig`, `acorn::FilteredIndex`). Anbindung in `V3E`. | – |
+| `contextra-store` | offen; Segmentformat-Konflikt `CSG2` vs. `VSEG` v2 (Rückfrage vor Welle 4). | – |
+| `contextra-sys` | offen; `memmap2` noch direkt in `persistence/mmap.rs`. | – |
+| `contextra-simd` | offen (`WP-21`). | – |
+| `contextra-ports` | offen (`WP-10`); lokales `SystemClock` entfernt, `Clock`/`Rng`-Traits noch lokal. | WP-01 |
+| `contextra-testkit` | unverändert. | – |
+| `contextra-bench` | unverändert. | – |
+| `tests/arch` | Gate `vec_wp01_kein_allow_im_produktionscode` (+ Rot-Probe `vec_wp01_allow_gate_erkennt_verstoesse`). | WP-01 |
+
 ## 15. Änderungsprotokoll
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 10.12.2026 | VEC-WP-00 | Baseline und Test-Reaktivierung: 50 Dateien hinter dem entfernten Feature `ports-compat` triagiert; 14 grün übernommen (Module in `integration.rs`), 38 gegen die gelöschte Port-API entfernt (Neufassung je WP in `docs/fehlerinventar.md` `VEC-F01`). Am HEAD nicht übersetzbare Benches (4) gelöscht, `hnsw_bench` und `standalone_vector` neu über `VectorIndex`. `autotests = false` bleibt bewusst (ein Binary, R0.1); stattdessen Gate `tests/registration_gate.rs` (Rot-Probe mit unregistrierter, feature-gegateter Datei belegt). Ergebnis: `cargo clippy --all-targets` des Crates wieder grün (vorher rot durch Benches, Beispiel, `flat_recall.rs`). `.config/nextest.toml` (Gruppe `heavy`) nicht geändert: nicht Eigentum. | D-132 |
+| 10.12.2026 | VEC-WP-01 | Lint- und Regel-Gate. Zuerst rot: `vec_wp01_kein_allow_im_produktionscode` (16 `allow` im Produktionscode). Umsetzung: `SystemClock` (ohne Aufrufer, `SystemTime::now`) entfernt; `fixed_hasher` auf `ahash::AHashSet`; `HnswHeader`-Konstruktoren (5× `too_many_arguments`) durch `HnswHeaderFields` + `v2/v3/v4` ersetzt (Plattenformat unverändert); `traverse` nimmt `SearchQuery`; 2× wirkungsloses `allow(deprecated)` entfernt; toter Code (`compact_or_unlink_disk_sync`, 8 `*_core`-Methoden) entfernt; Altpfad `vector_index_impl` und `search_filtered_internal` nur noch `#[cfg(test)]` (Entfernen in WP-11); Casts in `casting.rs` mit `#[expect(…, reason)]`. Rot-Probe (eingeschleustes `#[allow(dead_code)]` in `casting.rs`) belegt. Befund `F09` (Clippy) bestätigt; `F09` (Engine-Bruch in `collections.rs`) widerlegt/veraltet. | `F09`, P28, R-12 |

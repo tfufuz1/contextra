@@ -295,7 +295,6 @@ impl HnswIndex {
     ///
     /// Returns `Ok(true)` if the document was found and removed, or `Ok(false)` if
     /// it was not found or already deleted.
-    #[allow(deprecated)]
     pub fn remove_with_repair(&mut self, id: &u64) -> Result<bool> {
         let doc_id = DocId::new(*id);
         match self.remove_with_graph_repair(doc_id) {

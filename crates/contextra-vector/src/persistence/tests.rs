@@ -8,7 +8,20 @@ use crate::error::VectorError;
 
 #[test]
 fn test_hnsw_header_roundtrip_and_errors() -> Result<()> {
-    let header = HnswHeader::new(128, 16, 1, 0, -1.0, 1.0, 100, 5, 84, 256, 42);
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: 128,
+        m: 16,
+        metric: 1,
+        quantized: 0,
+        q_min: -1.0,
+        q_max: 1.0,
+        node_count: 100,
+        entry_point: 5,
+        nodes_offset: 84,
+        connections_offset: 256,
+        last_tx_id: 42,
+        ..Default::default()
+    });
 
     let bytes = header.to_bytes();
     assert_eq!(bytes.len(), HnswHeader::SIZE);
@@ -176,7 +189,20 @@ fn test_mmap_index_error_paths() {
 fn test_open_rejects_invalid_magic() -> Result<()> {
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("invalid_magic.hnsw");
-    let header = HnswHeader::new(128, 16, 1, 0, -1.0, 1.0, 0, -1, 64, 64, 1);
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: 128,
+        m: 16,
+        metric: 1,
+        quantized: 0,
+        q_min: -1.0,
+        q_max: 1.0,
+        node_count: 0,
+        entry_point: -1,
+        nodes_offset: 64,
+        connections_offset: 64,
+        last_tx_id: 1,
+        ..Default::default()
+    });
     let mut bytes = header.to_bytes().to_vec();
     bytes[0..4].copy_from_slice(&0xDEADBEEFu32.to_le_bytes());
     std::fs::write(&path, &bytes).map_err(|e| VectorError::Io(e.to_string()))?;
@@ -194,7 +220,20 @@ fn test_open_rejects_invalid_magic() -> Result<()> {
 fn test_open_rejects_unsupported_version() -> Result<()> {
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("unsupported_version.hnsw");
-    let header = HnswHeader::new(128, 16, 1, 0, -1.0, 1.0, 0, -1, 64, 64, 1);
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: 128,
+        m: 16,
+        metric: 1,
+        quantized: 0,
+        q_min: -1.0,
+        q_max: 1.0,
+        node_count: 0,
+        entry_point: -1,
+        nodes_offset: 64,
+        connections_offset: 64,
+        last_tx_id: 1,
+        ..Default::default()
+    });
     let mut bytes = header.to_bytes().to_vec();
     let unsupported_version = 99u16;
     bytes[4..6].copy_from_slice(&unsupported_version.to_le_bytes());
@@ -327,7 +366,20 @@ async fn test_v2_save_load_roundtrip_preserves_per_dim_calibration() -> Result<(
 fn test_open_rejects_truncated_header() -> Result<()> {
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("truncated_header.hnsw");
-    let header = HnswHeader::new(128, 16, 1, 0, -1.0, 1.0, 0, -1, 64, 64, 1);
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: 128,
+        m: 16,
+        metric: 1,
+        quantized: 0,
+        q_min: -1.0,
+        q_max: 1.0,
+        node_count: 0,
+        entry_point: -1,
+        nodes_offset: 64,
+        connections_offset: 64,
+        last_tx_id: 1,
+        ..Default::default()
+    });
     let bytes = header.to_bytes();
     std::fs::write(&path, &bytes[..20]).map_err(|e| VectorError::Io(e.to_string()))?;
 
@@ -350,19 +402,20 @@ fn test_get_connections_rejects_out_of_bounds_offset() -> Result<()> {
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("oob_connections.hnsw");
     let conn_offset = HnswHeader::SIZE + NodeRecord::SIZE;
-    let header = HnswHeader::new(
-        128,
-        16,
-        1,
-        0,
-        -1.0,
-        1.0,
-        1,
-        0,
-        HnswHeader::SIZE as u64,
-        conn_offset as u64,
-        1,
-    );
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: 128,
+        m: 16,
+        metric: 1,
+        quantized: 0,
+        q_min: -1.0,
+        q_max: 1.0,
+        node_count: 1,
+        entry_point: 0,
+        nodes_offset: HnswHeader::SIZE as u64,
+        connections_offset: conn_offset as u64,
+        last_tx_id: 1,
+        ..Default::default()
+    });
     let mut file_bytes = header.to_bytes().to_vec();
     let record = NodeRecord {
         doc_id: 1,
@@ -395,19 +448,20 @@ fn test_get_connections_rejects_out_of_bounds_offset() -> Result<()> {
 fn test_get_vector_rejects_out_of_bounds_offset() -> Result<()> {
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("oob_vector.hnsw");
-    let header = HnswHeader::new(
-        128,
-        16,
-        1,
-        0,
-        -1.0,
-        1.0,
-        1,
-        0,
-        HnswHeader::SIZE as u64,
-        (HnswHeader::SIZE + NodeRecord::SIZE) as u64,
-        1,
-    );
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: 128,
+        m: 16,
+        metric: 1,
+        quantized: 0,
+        q_min: -1.0,
+        q_max: 1.0,
+        node_count: 1,
+        entry_point: 0,
+        nodes_offset: HnswHeader::SIZE as u64,
+        connections_offset: (HnswHeader::SIZE + NodeRecord::SIZE) as u64,
+        last_tx_id: 1,
+        ..Default::default()
+    });
     let mut file_bytes = header.to_bytes().to_vec();
     let record = NodeRecord {
         doc_id: 1,
@@ -443,19 +497,20 @@ fn test_get_connections_rejects_absurd_length_field() -> Result<()> {
     let temp_dir = tempfile::tempdir().map_err(|e| VectorError::Io(e.to_string()))?;
     let path = temp_dir.path().join("absurd_length.hnsw");
     let conn_offset = HnswHeader::SIZE + NodeRecord::SIZE;
-    let header = HnswHeader::new(
-        4,
-        16,
-        1,
-        0,
-        -1.0,
-        1.0,
-        1,
-        0,
-        HnswHeader::SIZE as u64,
-        conn_offset as u64,
-        1,
-    );
+    let header = HnswHeader::v2(HnswHeaderFields {
+        dimension: 4,
+        m: 16,
+        metric: 1,
+        quantized: 0,
+        q_min: -1.0,
+        q_max: 1.0,
+        node_count: 1,
+        entry_point: 0,
+        nodes_offset: HnswHeader::SIZE as u64,
+        connections_offset: conn_offset as u64,
+        last_tx_id: 1,
+        ..Default::default()
+    });
     let mut file_bytes = header.to_bytes().to_vec();
     let record = NodeRecord {
         doc_id: 1,
