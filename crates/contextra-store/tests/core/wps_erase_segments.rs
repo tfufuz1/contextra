@@ -589,3 +589,188 @@ async fn seg_crash_between_manifest_and_unlink_resumes() {
 async fn seg_crash_between_unlink_and_sync_dir_resumes() {
     run_seg_crash_case(SegFault::BeforeSyncDir).await;
 }
+
+/// WPS-06 Lease-Kopplung (`W-90`): Hält eine Sicherung ein Lease auf ein altes Segment,
+/// bleibt die Löschung ausstehend und der Auftrag wird nicht versiegelt; nach Freigabe des
+/// Leases läuft er durch und kein Canary-Byte bleibt zurück.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seg_lease_blocks_unlink_until_released() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(DeltaApplier::default()))
+        .await
+        .unwrap();
+    setup(&store).await;
+    put_chunks(&store, 0, VICTIM).await;
+    put_canary(&store).await;
+    store.force_flush().await.unwrap();
+
+    // Sicherung hält alle aktuellen Segmentdateien.
+    let held: Vec<PathBuf> = csg_files(dir.path())
+        .keys()
+        .map(|n| dir.path().join(n))
+        .collect();
+    assert!(!held.is_empty());
+    let guard = store.file_leases().acquire(held);
+
+    let kernel = store.erasure_kernel();
+    let id = ErasureId([0x26; 16]);
+    let (req, scope) = victim_scope(id);
+    kernel.accept(&req, &scope).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+    let err = try_purge(&store, id)
+        .await
+        .expect_err("Lease muss die Phase offen halten");
+    assert!(matches!(err, ErasureError::Io(_)), "{err:?}");
+    assert!(
+        files_containing(dir.path(), CANARY.as_bytes())
+            .iter()
+            .any(|f| f.ends_with(".csg")),
+        "geleaste Datei darf nicht gelöscht sein"
+    );
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            s.scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                .unwrap()
+        })
+        .collect();
+    assert!(
+        kernel.seal(id, &witnesses).await.is_err(),
+        "seal muss bei ausstehender Löschung verweigern"
+    );
+
+    drop(guard);
+    try_purge(&store, id).await.unwrap();
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            s.scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                .unwrap()
+        })
+        .collect();
+    assert!(kernel.seal(id, &witnesses).await.unwrap().guarantee.purged);
+    kernel.complete(id).await.unwrap();
+    drop(kernel);
+    store.close().await.unwrap();
+    drop(store);
+    let hits = files_containing(dir.path(), CANARY.as_bytes());
+    assert!(hits.is_empty(), "Canary nach Purged in {hits:?}");
+}
+
+fn slot_scope(id: ErasureId, slot: u32, name: &str) -> (EraseRequest, ResolvedScope) {
+    let key = contextra_store::record::record_key(
+        TenantId::SYSTEM,
+        CatalogColId(1),
+        GenerationId(0),
+        ChunkSlot(slot),
+    );
+    let target = EraseTarget::Document {
+        tenant: TenantId::SYSTEM,
+        collection: "delta".to_string(),
+        key: name.to_string(),
+    };
+    let scope = ResolvedScope::new(
+        id,
+        TargetKind::Document,
+        &target,
+        KeyScope::new(vec![(KeyPattern::Exact(key.to_vec()), Verdict::In)]).unwrap(),
+        vec![],
+        0,
+    );
+    let req = EraseRequest {
+        id,
+        target,
+        reason: ErasureReason::UserRequest,
+        policy: ErasurePolicy::default(),
+    };
+    (req, scope)
+}
+
+fn segment_remaining(kernel: &dyn contextra_ports::ErasureKernel, scope: &ResolvedScope) -> u64 {
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    kernel
+        .store_scanners()
+        .into_iter()
+        .filter(|s| segment_layers().contains(&s.layer()))
+        .map(|s| {
+            s.scan(&ctx, scope, ScanTechnique::Structural, &clock)
+                .unwrap()
+                .remaining()
+        })
+        .sum()
+}
+
+/// `D-99` Nr. 2: Ein Segment-Neuschreiben erledigt alle Jobs mit begonnenem Purge mit;
+/// der spätere Lauf des mitbedienten Jobs schreibt keine Datei erneut. Ein nur gesperrter
+/// (`Restricted`, abbrechbarer) Job wird nicht mitbedient.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seg_rewrite_bundles_jobs_with_started_purge() {
+    let dir = tempdir().unwrap();
+    let shared = Arc::new(SharedVfs {
+        vfs: SegFaultVfs::default(),
+        manifest_fail: Arc::default(),
+    });
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        env: StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>)),
+        ..Default::default()
+    };
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(DeltaApplier::default()))
+        .await
+        .unwrap();
+    setup(&store).await;
+    put_chunks(&store, 0, VICTIM).await;
+    put_canary(&store).await;
+    store.force_flush().await.unwrap();
+    put_chunks(&store, VICTIM + 1, 10).await;
+    store.force_flush().await.unwrap();
+
+    let kernel = store.erasure_kernel();
+    let (req_a, scope_a) = slot_scope(ErasureId([0xA1; 16]), VICTIM, "a");
+    let (req_b, scope_b) = slot_scope(ErasureId([0xB2; 16]), 3, "b");
+    let (req_c, scope_c) = slot_scope(ErasureId([0xC3; 16]), VICTIM + 2, "c");
+    for (req, scope) in [(&req_a, &scope_a), (&req_b, &scope_b), (&req_c, &scope_c)] {
+        kernel.accept(req, scope).await.unwrap();
+        kernel.publish_gate(req.id).await.unwrap();
+    }
+
+    // A beginnt den Purge und scheitert erst im Neuschreiben (ENOSPC): Phase `Erased`.
+    shared.vfs.arm(SegFault::NoSpaceOnRewrite);
+    assert!(try_purge(&store, req_a.id).await.is_err());
+    shared.vfs.arm(SegFault::Off);
+    assert!(segment_remaining(kernel.as_ref(), &scope_a) > 0);
+
+    // B schreibt neu und nimmt A mit, nicht aber das nur gesperrte C.
+    try_purge(&store, req_b.id).await.unwrap();
+    assert_eq!(segment_remaining(kernel.as_ref(), &scope_b), 0);
+    assert_eq!(
+        segment_remaining(kernel.as_ref(), &scope_a),
+        0,
+        "A muss im Neuschreiben von B mitbedient sein"
+    );
+    assert!(
+        segment_remaining(kernel.as_ref(), &scope_c) > 0,
+        "Restricted-Job C darf nicht mitbedient werden"
+    );
+
+    // A danach: keine weitere Segmentdatei neu geschrieben.
+    let before = csg_files(dir.path());
+    shared.vfs.rewrite_seen.store(false, Ordering::SeqCst);
+    try_purge(&store, req_a.id).await.unwrap();
+    assert!(
+        !shared.vfs.rewrite_seen.load(Ordering::SeqCst),
+        "A hat erneut neu geschrieben"
+    );
+    assert_eq!(before, csg_files(dir.path()));
+    drop(kernel);
+    store.close().await.unwrap();
+}

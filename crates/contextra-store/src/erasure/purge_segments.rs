@@ -10,13 +10,15 @@
 //! Erkennung und Neuschreiben nutzen denselben Dekoder wie der Produktionsleser (`D-102`).
 
 use crate::csg2::{decode_csg2_text, decode_csg2_vector, Csg2Kind};
+use crate::erasure::gate::GateSnapshot;
 use crate::erasure::pending::PendingDelete;
 use crate::erasure::purge_lsm::StoreDeps;
 use crate::manifest::{FusedFlushArtifacts, SegmentRef};
 use crate::wal::KeyManager;
 use bytes::Bytes;
 use contextra_ports::erasure::{ErasureError, KeyScope};
-use contextra_types::{ChunkSlot, Result};
+use contextra_ports::gate::DiscardRule;
+use contextra_types::{ChunkSlot, Result, Seq};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -65,18 +67,35 @@ pub(crate) fn payload_slots(
         .collect())
 }
 
-/// Slots mit Nutzdaten, deren Datensatzschlüssel im Scope liegt.
+/// Slots mit Nutzdaten, deren Datensatzschlüssel `erase` trifft.
 fn residual_slots(
     seg: &SegmentRef,
     bytes: Bytes,
     km: Option<&KeyManager>,
-    keys: &KeyScope,
+    erase: &Eraser<'_>,
 ) -> Result<BTreeSet<ChunkSlot>> {
     Ok(payload_slots(seg, bytes, km)?
         .into_iter()
-        .filter(|(_, key)| keys.contains(key))
+        .filter(|(_, key)| erase.hits(key))
         .map(|(s, _)| s)
         .collect())
+}
+
+/// Was ein Neuschreiben entfernt: der eigene Scope und, gebündelt nach `D-99` Nr. 2, die
+/// Schlüssel aller anderen Jobs, deren Purge schon begonnen hat (`GatePhase::Erased`).
+/// `Restricted`-Jobs sind noch abbrechbar; `discard_rule` hält ihre Daten (`Keep`).
+pub(crate) struct Eraser<'a> {
+    keys: &'a KeyScope,
+    gate: &'a GateSnapshot,
+    /// Obere Schranke der Einfüge-Seq aller Slots der Kette (Seq des letzten `FusedFlush`).
+    chain_seq: Seq,
+}
+
+impl Eraser<'_> {
+    fn hits(&self, key: &[u8]) -> bool {
+        self.keys.contains(key)
+            || self.gate.discard_rule(key, self.chain_seq) == DiscardRule::MayDrop
+    }
 }
 
 /// Dateiname der neu geschriebenen Kopie: alter Stamm ohne frühere `-x…`-Endung plus Zähler.
@@ -136,7 +155,7 @@ struct Rewrite {
 async fn plan(
     deps: &StoreDeps,
     artifacts: &FusedFlushArtifacts,
-    keys: &KeyScope,
+    erase: &Eraser<'_>,
 ) -> std::result::Result<Vec<Rewrite>, ErasureError> {
     let km = deps.key_manager.as_deref();
     let mut out = Vec::new();
@@ -147,7 +166,7 @@ async fn plan(
         let bytes = crate::csg2::read_checked_segment(&deps.io, &deps.data_dir, seg)
             .await
             .map_err(|e| ErasureError::Io(e.to_string()))?;
-        let erased = residual_slots(seg, bytes.clone(), km, keys)
+        let erased = residual_slots(seg, bytes.clone(), km, erase)
             .map_err(|e| ErasureError::Io(e.to_string()))?;
         if !erased.is_empty() {
             out.push(Rewrite {
@@ -164,14 +183,16 @@ async fn plan(
 pub(crate) async fn erase_segments_cost(
     deps: &StoreDeps,
     keys: &KeyScope,
+    gate: &GateSnapshot,
 ) -> std::result::Result<u64, ErasureError> {
-    let artifacts = deps
-        .manifest
-        .state_snapshot()
-        .await
-        .latest_artifacts()
-        .clone();
-    let planned = plan(deps, &artifacts, keys).await?;
+    let state = deps.manifest.state_snapshot().await;
+    let artifacts = state.latest_artifacts().clone();
+    let erase = Eraser {
+        keys,
+        gate,
+        chain_seq: Seq(state.artifacts_seq().as_u64()),
+    };
+    let planned = plan(deps, &artifacts, &erase).await?;
     Ok(planned
         .iter()
         .filter_map(|r| artifacts.segments.get(r.index))
@@ -188,19 +209,21 @@ pub(crate) async fn erase_segments_cost(
 pub(crate) async fn erase_segments(
     deps: &StoreDeps,
     keys: Arc<KeyScope>,
+    gate: Arc<GateSnapshot>,
     pending: &Arc<PendingDelete>,
 ) -> std::result::Result<(u64, u64), ErasureError> {
     let owned = deps.clone();
     let pending = Arc::clone(pending);
-    let handle = deps
-        .spawner
-        .run_to_completion(async move { erase_segments_inner(&owned, &keys, &pending).await });
+    let handle = deps.spawner.run_to_completion(async move {
+        erase_segments_inner(&owned, &keys, &gate, &pending).await
+    });
     crate::erasure::purge_lsm::finish(handle).await
 }
 
 async fn erase_segments_inner(
     deps: &StoreDeps,
     keys: &KeyScope,
+    gate: &GateSnapshot,
     pending: &PendingDelete,
 ) -> std::result::Result<(u64, u64), ErasureError> {
     let io_err = |e: contextra_types::ContextraError| ErasureError::Io(e.to_string());
@@ -209,7 +232,12 @@ async fn erase_segments_inner(
         let _flush_lock = deps.flush_mutex.lock().await;
         let state = deps.manifest.state_snapshot().await;
         let mut artifacts = state.latest_artifacts().clone();
-        let planned = plan(deps, &artifacts, keys).await?;
+        let erase = Eraser {
+            keys,
+            gate,
+            chain_seq: Seq(state.artifacts_seq().as_u64()),
+        };
+        let planned = plan(deps, &artifacts, &erase).await?;
         if planned.is_empty() {
             return Ok((0, 0));
         }
