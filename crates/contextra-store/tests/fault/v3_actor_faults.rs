@@ -36,6 +36,11 @@ impl CommitApplier for RejectOnSeqApplier {
         Ok(())
     }
 
+    fn restore(&self, _views: &contextra_ports::FrozenViews) -> contextra_types::Result<()> {
+        // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
+        Ok(())
+    }
+
     fn freeze_at(&self, seq: CommitSeq) -> CtxResult<FrozenViews> {
         Ok(FrozenViews {
             seq,

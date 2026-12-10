@@ -72,6 +72,8 @@ pub struct OpenReport {
     pub frames_replayed: u64,
     /// Nach Recovery erreichte sichtbare `CommitSeq`.
     pub visible_seq: CommitSeq,
+    /// Anzahl beim Start gelesener `CSG2`-Segmente (WPS-03); 0 ohne Restore.
+    pub segments_loaded: u64,
 }
 
 impl Default for OpenReport {
@@ -82,6 +84,7 @@ impl Default for OpenReport {
             recovered_with_loss: false,
             frames_replayed: 0,
             visible_seq: CommitSeq::ZERO,
+            segments_loaded: 0,
         }
     }
 }

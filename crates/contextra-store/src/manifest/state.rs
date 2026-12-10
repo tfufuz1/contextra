@@ -15,6 +15,9 @@ pub(crate) struct ManifestState {
     wal_checkpoint_v5: Option<WalCheckpoint>,
     applied_seq: CommitSeq,
     latest_artifacts: FusedFlushArtifacts,
+    /// `applied_seq` des letzten `FusedFlush`, der Artefakte trug (Segmentstand, WPS-03).
+    /// Ein Eintrag ohne Artefakte (z. B. aus dem Purge-Pfad) lässt den Wert stehen.
+    artifacts_seq: CommitSeq,
 }
 
 /// Konvertiert eine aus persistentem Store-Format gelesene Sequenznummer in [`CommitSeq`].
@@ -34,6 +37,7 @@ impl Default for ManifestState {
             wal_checkpoint_v5: None,
             applied_seq: CommitSeq::ZERO,
             latest_artifacts: FusedFlushArtifacts::default(),
+            artifacts_seq: CommitSeq::ZERO,
         }
     }
 }
@@ -115,6 +119,9 @@ impl ManifestState {
                 if *applied_seq > self.applied_seq {
                     self.applied_seq = *applied_seq;
                 }
+                if *artifacts != FusedFlushArtifacts::default() {
+                    self.artifacts_seq = *applied_seq;
+                }
                 self.latest_artifacts = artifacts.clone();
                 for path in sst_files {
                     let key = SstName::try_from_path(path)?;
@@ -153,6 +160,16 @@ impl ManifestState {
 
     pub(crate) fn latest_artifacts(&self) -> &FusedFlushArtifacts {
         &self.latest_artifacts
+    }
+
+    /// Segmentstand, der zu [`Self::latest_artifacts`] passt, oder `None`, wenn der letzte
+    /// `FusedFlush` keine Artefakte trug oder der Stand hinter `applied_seq` zurückliegt
+    /// (dann fehlen den Segmenten Frames, die das WAL nicht mehr hat; kein Restore).
+    pub(crate) fn restorable_views_seq(&self) -> Option<CommitSeq> {
+        (self.applied_seq > CommitSeq::ZERO
+            && self.artifacts_seq == self.applied_seq
+            && self.latest_artifacts != FusedFlushArtifacts::default())
+        .then_some(self.applied_seq)
     }
 
     pub(crate) fn snapshot_frame(&self) -> Result<Vec<u8>> {

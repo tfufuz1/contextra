@@ -330,6 +330,15 @@ pub struct FrozenViews {
 ///         }
 ///         Ok(FrozenViews { seq, collections: Vec::new() })
 ///     }
+///
+///     fn restore(&self, views: &FrozenViews) -> contextra_types::Result<()> {
+///         // Ohne eigene Sichten genügt es, die Sequenz als angewendet zu merken.
+///         self.0
+///             .lock()
+///             .unwrap_or_else(PoisonError::into_inner)
+///             .insert(views.seq.as_u64());
+///         Ok(())
+///     }
 /// }
 ///
 /// let merker = Merker::default();
@@ -355,6 +364,16 @@ pub trait CommitApplier: Send + Sync {
     /// Friert Sichten für einen verschmolzenen Flush bei `seq` ein (`V4`, `D-80`).
     /// `Err`, solange `seq` noch nicht angewendet ist.
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews>;
+
+    /// Setzt die Sichten beim Öffnen auf den persistierten Segmentstand `views.seq` (`V4`, WPS-03).
+    ///
+    /// Der Store ruft `restore` höchstens einmal je Open auf, vor dem ersten `apply_batch`,
+    /// mit dem Stand des letzten `FusedFlush`. Danach kommen nur Frames mit
+    /// `commit_seq > views.seq`. Eine Implementierung muss sich danach so verhalten, als
+    /// hätte sie alle Frames bis `views.seq` selbst angewendet (`applied_seq = views.seq`).
+    /// `Err` bricht das Öffnen ab. Ohne I/O. Bewusst ohne Default (Entscheidung E-5):
+    /// Ein Applier, der Segmente ignoriert, muss das ausdrücklich tun.
+    fn restore(&self, views: &FrozenViews) -> Result<()>;
 }
 
 /// Standard-No-op-Applier für reine Store-Instanzen ohne angebundene Ring-3-Engine.
@@ -374,5 +393,10 @@ impl CommitApplier for NoopCommitApplier {
             seq,
             collections: Vec::new(),
         })
+    }
+
+    fn restore(&self, _views: &FrozenViews) -> Result<()> {
+        // Ausdrücklich ohne Sichten: der Noop-Applier hält keinen Zustand.
+        Ok(())
     }
 }

@@ -60,6 +60,23 @@ impl CommitApplier for RecordingVectorApplier {
         Ok(())
     }
 
+    fn restore(&self, views: &FrozenViews) -> Result<()> {
+        let mut vecs = self.vectors.lock().unwrap();
+        let mut posts = self.postings.lock().unwrap();
+        for c in &views.collections {
+            for (slot, dim, values) in &c.vectors {
+                vecs.insert((c.tenant, c.col, *slot), (*dim, values.clone()));
+            }
+            for (term, list) in &c.text_postings {
+                posts
+                    .entry(term.clone())
+                    .or_default()
+                    .extend(list.iter().copied());
+            }
+        }
+        Ok(())
+    }
+
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
         let vecs = self.vectors.lock().unwrap();
         let posts = self.postings.lock().unwrap();
@@ -155,6 +172,10 @@ async fn t_seg_1_reopen_restores_views_from_segments() {
     assert_eq!(
         restored_vecs, 1,
         "T-SEG-1: nach Reopen müssen Vektoren <= S aus Segmenten im Applier ankommen"
+    );
+    assert!(
+        reopened.open_report().segments_loaded > 0,
+        "T-SEG-1: OpenReport"
     );
     reopened.close().await.unwrap();
 }
@@ -327,5 +348,160 @@ async fn t_inv_1_data_dir_inventory_cleans_orphan_derived_files() {
     assert!(
         !orphan.exists(),
         "T-INV-1: verwaiste abgeleitete Datei muss beim Öffnen gelöscht werden"
+    );
+}
+
+/// Legt Collection, Fingerprint und einen Chunk an und erzwingt einen Flush.
+async fn seed_one_chunk_and_flush(store: &LsmStorage) {
+    let name = CollectionName::try_new("seg_seed").unwrap();
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::CreateCollection {
+                tenant: TenantId::SYSTEM,
+                name,
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::BindFingerprint {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                dim: 4,
+                fingerprint_bytes: Bytes::from_static(b"fp-4d"),
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+    put_one(store, b"alpha beta").await;
+    store.force_flush().await.unwrap();
+}
+
+async fn put_one(store: &LsmStorage, text: &'static [u8]) {
+    assert!(matches!(
+        store
+            .submit_commit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::PutChunk {
+                    tenant: TenantId::SYSTEM,
+                    col: CatalogColId(1),
+                    record_bytes: Bytes::from_static(text),
+                    vector: Some((4, vec![1.0, 0.0, 0.0, 0.0])),
+                }],
+            })
+            .await,
+        CommitOutcome::Committed(_)
+    ));
+}
+
+/// Zählt `restore`-Stand und jede angewendete `CommitSeq`.
+#[derive(Default)]
+struct SeqCounter {
+    restored: Mutex<Option<CommitSeq>>,
+    applied: Mutex<BTreeMap<u64, u32>>,
+}
+
+impl CommitApplier for SeqCounter {
+    fn apply_batch(
+        &self,
+        batch: &DurableBatch,
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        *self
+            .applied
+            .lock()
+            .unwrap()
+            .entry(batch.commit_seq.as_u64())
+            .or_default() += 1;
+        Ok(())
+    }
+
+    fn restore(&self, views: &FrozenViews) -> Result<()> {
+        *self.restored.lock().unwrap() = Some(views.seq);
+        Ok(())
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
+        Ok(FrozenViews {
+            seq,
+            collections: Vec::new(),
+        })
+    }
+}
+
+/// T-SEG-2: Nach Restore bei `S` kommt keine `CommitSeq <= S` mehr an, jede `> S` genau einmal.
+#[tokio::test]
+async fn t_seg_2_no_double_apply_after_restore() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    {
+        let store = LsmStorage::open_with_applier(cfg.clone(), Arc::new(SeqCounter::default()))
+            .await
+            .unwrap();
+        seed_one_chunk_and_flush(&store).await;
+        put_one(&store, b"after flush").await;
+        // Abrupt fallen lassen: `close` würde den letzten Commit noch in S flushen.
+        drop(store);
+    }
+    let counter = Arc::new(SeqCounter::default());
+    let store = LsmStorage::open_with_applier(cfg, counter.clone())
+        .await
+        .unwrap();
+    let s = counter
+        .restored
+        .lock()
+        .unwrap()
+        .expect("T-SEG-2: restore muss nach FusedFlush aufgerufen werden")
+        .as_u64();
+    let applied = counter.applied.lock().unwrap().clone();
+    assert!(
+        applied.keys().all(|&k| k > s),
+        "T-SEG-2: Frames <= S={s} erneut angewendet: {applied:?}"
+    );
+    assert!(applied.values().all(|&n| n == 1), "T-SEG-2: {applied:?}");
+    assert_eq!(
+        applied.keys().copied().collect::<Vec<_>>(),
+        vec![s + 1],
+        "T-SEG-2: genau der Commit nach dem Flush muss nachgespielt werden"
+    );
+    store.close().await.unwrap();
+}
+
+/// T-SEG-3: Ein beschädigtes Segment ergibt beim Öffnen einen typisierten Fehler (fail-closed).
+#[tokio::test]
+async fn t_seg_3_corrupt_segment_is_typed_error() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    {
+        let store =
+            LsmStorage::open_with_applier(cfg.clone(), Arc::new(RecordingVectorApplier::default()))
+                .await
+                .unwrap();
+        seed_one_chunk_and_flush(&store).await;
+        store.close().await.unwrap();
+    }
+    let seg = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("vec-") && n.ends_with(".csg"))
+        })
+        .expect("Vektorsegment vorhanden");
+    let mut bytes = std::fs::read(&seg).unwrap();
+    bytes[100] ^= 0xFF;
+    std::fs::write(&seg, bytes).unwrap();
+
+    let res = LsmStorage::open_with_applier(cfg, Arc::new(RecordingVectorApplier::default())).await;
+    assert!(
+        matches!(res, Err(contextra_types::ContextraError::SegmentCorrupt(_))),
+        "T-SEG-3: erwartet SegmentCorrupt, erhalten {:?}",
+        res.err()
     );
 }

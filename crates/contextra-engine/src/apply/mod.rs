@@ -222,6 +222,49 @@ impl CommitApplier for EngineApplier {
         let collections = views.into_iter().map(|v| v.freeze(seq)).collect();
         Ok(FrozenViews { seq, collections })
     }
+
+    fn restore(&self, frozen: &FrozenViews) -> Result<()> {
+        // Nur auf leerem Applier zulässig: sonst würden Segment- und Live-Stand gemischt.
+        if self.applied_seq.load(Ordering::Acquire) != 0 {
+            return Err(ContextraError::Internal(
+                "restore auf bereits angewendetem Applier".into(),
+            ));
+        }
+        for c in &frozen.collections {
+            let view = self.get_or_create_view(c.tenant, c.col, c.gen);
+            view.next_slot.fetch_max(c.next_slot, Ordering::AcqRel);
+            for &(slot, ins, ret) in &c.vis_entries {
+                view.observe_slot(slot);
+                view.vis.record_insert(slot, ins);
+                view.total_slots.fetch_add(1, Ordering::AcqRel);
+                if let Some(r) = ret {
+                    view.vis.record_retire(slot, r);
+                    view.retired_slots.fetch_add(1, Ordering::AcqRel);
+                }
+            }
+            let mut st = view.state.write();
+            for (slot, dim, values) in &c.vectors {
+                st.has_vector.insert(slot.as_u32());
+                st.vec_tail.insert(*slot, (*dim, values.clone()));
+            }
+            // Postings tragen nur Term und Häufigkeit; die Tokenreihenfolge ist für BM25 ohne
+            // Belang, die Termmenge je Slot wird daraus vollständig wiederhergestellt.
+            for (term, list) in &c.text_postings {
+                for &(slot, tf) in list {
+                    let tokens = st.text_tail.entry(slot).or_default();
+                    for _ in 0..tf {
+                        tokens.push(term.clone());
+                    }
+                }
+            }
+            for &(slot, _) in &c.doc_lengths {
+                st.text_tail.entry(slot).or_default();
+            }
+        }
+        self.applied_seq
+            .store(frozen.seq.as_u64(), Ordering::Release);
+        Ok(())
+    }
 }
 
 /// Parst `t:{tenant}:c:{col}:dm:{doc_key}` ohne Panic.

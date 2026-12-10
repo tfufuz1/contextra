@@ -1584,6 +1584,14 @@ mod tests {
                 self.0.fetch_add(1, Ordering::AcqRel);
                 Ok(())
             }
+            fn restore(
+                &self,
+                _views: &contextra_ports::FrozenViews,
+            ) -> contextra_types::Result<()> {
+                // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
+                Ok(())
+            }
+
             fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
                 Ok(FrozenViews {
                     seq,
@@ -1873,6 +1881,14 @@ mod tests {
                 }
                 Ok(())
             }
+            fn restore(
+                &self,
+                _views: &contextra_ports::FrozenViews,
+            ) -> contextra_types::Result<()> {
+                // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
+                Ok(())
+            }
+
             fn freeze_at(&self, seq: CommitSeq) -> Result<contextra_ports::FrozenViews> {
                 Ok(contextra_ports::FrozenViews {
                     seq,

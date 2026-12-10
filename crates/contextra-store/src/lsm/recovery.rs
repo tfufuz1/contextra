@@ -340,6 +340,7 @@ impl LsmStorage {
             wal_checkpoint_v5,
             manifest_applied_seq,
             latest_artifacts,
+            restorable_views_seq,
         ) = {
             let state = manifest.state_snapshot().await;
             let valid_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
@@ -360,6 +361,7 @@ impl LsmStorage {
                 state.wal_checkpoint_v5(),
                 state.applied_seq(),
                 state.latest_artifacts().clone(),
+                state.restorable_views_seq(),
             )
         };
 
@@ -585,6 +587,27 @@ impl LsmStorage {
                 config.wal_tail_policy
             };
 
+        // WPS-03 (§3.4): Sichten zuerst aus den Segmenten des letzten FusedFlush setzen; der
+        // Applier bekommt danach nur noch Frames `> S`. Ohne Restore-Stand bleibt es beim
+        // vollständigen Replay (Altverhalten, z. B. nach einem Purge-Eintrag ohne Artefakte).
+        let applier_from_seq = match restorable_views_seq {
+            Some(s) => {
+                let views = crate::csg2::load_frozen_views(
+                    &store_io,
+                    &config.path,
+                    &latest_artifacts.segments,
+                    s,
+                    key_manager.as_deref(),
+                )
+                .await?;
+                applier.restore(&views)?;
+                open_report.segments_loaded =
+                    u64::try_from(latest_artifacts.segments.len()).unwrap_or(u64::MAX);
+                s
+            }
+            None => CommitSeq::ZERO,
+        };
+
         for (seg_id, seg_path) in &wal_segments {
             if *seg_id < min_replay_seg_id {
                 continue;
@@ -632,10 +655,13 @@ impl LsmStorage {
                 }
 
                 // T-APPLY-2 (`D-90`): Deterministische Invariantenverletzung stoppt Open fail-closed.
-                if let Err(violation) = applier.apply_batch(&batch) {
-                    return Err(ContextraError::WalApplyFailed {
-                        seq: violation.seq.as_u64(),
-                    });
+                // WPS-03: Frames `<= S` stecken schon in den restaurierten Sichten.
+                if batch.commit_seq > applier_from_seq {
+                    if let Err(violation) = applier.apply_batch(&batch) {
+                        return Err(ContextraError::WalApplyFailed {
+                            seq: violation.seq.as_u64(),
+                        });
+                    }
                 }
 
                 if batch.commit_seq > base_checkpoint_seq
