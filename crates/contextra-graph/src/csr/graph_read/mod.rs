@@ -12,7 +12,7 @@ use super::graph_write::CsrGraph;
 impl CsrGraph {
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-READ-MOD-001]
     pub fn compact(&self) {
-        let snapshot = self.inner.load();
+        let snapshot = self.inner_read();
         let num_nodes = snapshot.reverse_map.len();
         if !snapshot.is_dirty
             && snapshot.pending_edges.is_empty()
@@ -31,11 +31,12 @@ impl CsrGraph {
             || inner.offsets.len() != num_nodes + 1
         {
             inner.compact();
+            inner.publish();
         }
     }
 
     pub async fn compact_async(&self) -> Result<()> {
-        let snapshot = self.inner.load();
+        let snapshot = self.inner_read();
         let num_nodes = snapshot.reverse_map.len();
         let is_needed = snapshot.is_dirty
             || !snapshot.pending_edges.is_empty()

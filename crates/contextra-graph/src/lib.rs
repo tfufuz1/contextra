@@ -12,9 +12,10 @@
 //!
 //! # Concurrency and Lock Discipline
 //!
-//! - Lock Hierarchy in [`CsrGraph`]: Locks are managed internally via `parking_lot::Mutex` /
-//!   `ArcSwap`. Lock scopes are minimal and strictly contained within single methods without
-//!   holding locks across `.await` points.
+//! - [`CsrGraph`] hat einen Schreiber-Lock (`parking_lot::Mutex`) und einen Veröffentlichungs-
+//!   Lock (`parking_lot::RwLock<Arc<GraphInner>>`). Reihenfolge strikt Schreiber → Veröffentlichung.
+//!   Beide sind Blatt-Locks und werden nie über `.await` gehalten. Ein Batch wird nur durch
+//!   ein explizites `publish()` sichtbar (PLAN §5.2, `I-GRA-3`).
 
 // INVARIANT: CSR-Graph für Hybrid-Suche
 
@@ -33,6 +34,7 @@
 )]
 
 pub mod arc_slice;
+pub mod codec;
 pub mod csr;
 pub mod erasure;
 pub mod error;

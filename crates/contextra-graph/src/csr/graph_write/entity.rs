@@ -18,6 +18,7 @@ impl CsrGraph {
         if let Some(slot) = inner.entities.get_mut(idx) {
             *slot = entity;
         }
+        inner.publish();
         Ok(())
     }
 
@@ -31,6 +32,7 @@ impl CsrGraph {
         if let Some(slot) = inner.entities.get_mut(idx) {
             *slot = entity;
         }
+        inner.publish();
         Ok(())
     }
 }

@@ -29,20 +29,13 @@ pub struct CsrEdge {
     pub edge_type: EdgeType,
 }
 
-/// Persisted edge payload format for storage.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Persistierter Kantenpayload, kodiert als `CGP3` (`crate::codec`, graph `G3`).
+#[derive(Debug, Clone, PartialEq)]
 // ANCHOR[contextra-graph:SRC-CSR-TYPES-004]
 pub struct PersistedEdgePayload {
     pub weight: f32,
-    #[serde(default, alias = "valid_from")]
-    pub tx_valid_from: Option<TxId>,
-    #[serde(default, alias = "valid_to")]
-    pub tx_valid_to: Option<TxId>,
-    #[serde(default)]
     pub business_valid_from: Option<i64>,
-    #[serde(default)]
     pub business_valid_to: Option<i64>,
-    #[serde(default)]
     pub source_doc_id: Option<DocId>,
 }
 

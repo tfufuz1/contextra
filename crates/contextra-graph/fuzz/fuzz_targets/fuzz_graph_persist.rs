@@ -4,16 +4,19 @@
 //!
 //! ## Zweck
 //! Speist zufällige Byte-Arrays in die Deserialisierungs-Pfade von `CsrGraph::load_from_storage`
-//! sowie die bincode-Payloads (`Entity`, `PersistedEdgePayload`) ein.
+//! sowie die Kodierer `CGE3`/`CGP3` (`contextra_graph::codec`, graph `G3`) ein.
 //! Garantiert: Keine Panics, keine unbegrenzten Allokationen, und bei Erfolg Roundtrip-Integrität.
 
 #![no_main]
 
 use arbitrary::Arbitrary;
 use bytes::Bytes;
-use contextra_graph::csr::{CsrGraph, PersistedEdgePayload};
-use contextra_ports::{BoxFuture, StorageEngine, StorageStats};
-use contextra_types::{Entity, Result as ContextraResult, TxId};
+use contextra_graph::codec::{
+    decode_edge_payload, decode_entity, encode_edge_payload, encode_entity,
+};
+use contextra_graph::csr::CsrGraph;
+use contextra_ports::{BoxFuture, KvPair, StorageEngine, StorageStats};
+use contextra_types::{Result as ContextraResult, TxId};
 use libfuzzer_sys::fuzz_target;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
@@ -138,16 +141,13 @@ impl StorageEngine for FuzzStorage {
         Box::pin(async move { Ok(()) })
     }
 
-    fn scan_prefix<'a>(
-        &'a self,
-        prefix: &'a [u8],
-    ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    fn scan_prefix<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, ContextraResult<Vec<KvPair>>> {
         Box::pin(async move {
             let guard = self.data.read();
             let mut results = Vec::new();
             for (key, val) in guard.range(prefix.to_vec()..) {
                 if key.starts_with(prefix) {
-                    results.push((key.clone(), val.clone()));
+                    results.push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
                 } else {
                     break;
                 }
@@ -160,7 +160,7 @@ impl StorageEngine for FuzzStorage {
         &'a self,
         prefix: &'a [u8],
         _seq_no: u64,
-    ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, ContextraResult<Vec<KvPair>>> {
         self.scan_prefix(prefix)
     }
 
@@ -169,7 +169,7 @@ impl StorageEngine for FuzzStorage {
         _start: Bound<&'a [u8]>,
         _end: Bound<&'a [u8]>,
         _limit: Option<usize>,
-    ) -> BoxFuture<'a, ContextraResult<Vec<(Vec<u8>, Vec<u8>)>>> {
+    ) -> BoxFuture<'a, ContextraResult<Vec<KvPair>>> {
         Box::pin(async move { Ok(Vec::new()) })
     }
 }
@@ -182,27 +182,23 @@ struct FuzzInput {
 }
 
 fuzz_target!(|input: FuzzInput| {
-    // 1. Direct bincode deserialization robustness for Entity
-    if let Ok(entity) = bincode::deserialize::<Entity>(&input.raw_entity_bytes) {
-        // Bei erfolgreicher Deserialisierung: Roundtrip muss gelingen
-        if let Ok(serialized) = bincode::serialize(&entity) {
-            let roundtripped: Result<Entity, _> = bincode::deserialize(&serialized);
-            assert!(
-                roundtripped.is_ok(),
-                "Roundtrip deserialization of valid entity must succeed"
-            );
-        }
+    // 1. `CGE3`: dekodierte Entität muss byte-identisch zurückkodieren.
+    if let Ok(entity) = decode_entity(&input.raw_entity_bytes) {
+        let encoded = encode_entity(&entity);
+        assert_eq!(
+            encoded.as_deref().ok(),
+            Some(input.raw_entity_bytes.as_slice()),
+            "CGE3-Roundtrip muss byte-identisch sein"
+        );
     }
 
-    // 2. Direct bincode deserialization robustness for PersistedEdgePayload
-    if let Ok(payload) = bincode::deserialize::<PersistedEdgePayload>(&input.raw_edge_bytes) {
-        if let Ok(serialized) = bincode::serialize(&payload) {
-            let roundtripped: Result<PersistedEdgePayload, _> = bincode::deserialize(&serialized);
-            assert!(
-                roundtripped.is_ok(),
-                "Roundtrip deserialization of valid payload must succeed"
-            );
-        }
+    // 2. `CGP3`: dekodierter Payload muss byte-identisch zurückkodieren.
+    if let Ok(payload) = decode_edge_payload(&input.raw_edge_bytes) {
+        assert_eq!(
+            encode_edge_payload(&payload),
+            input.raw_edge_bytes,
+            "CGP3-Roundtrip muss byte-identisch sein"
+        );
     }
 
     // 3. Whole-graph storage reconstruction via CsrGraph::load_from_storage

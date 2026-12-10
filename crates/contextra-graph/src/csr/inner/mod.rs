@@ -8,7 +8,6 @@ pub mod cow;
 pub mod estimate;
 
 use ahash::AHashSet as HashSet;
-use arc_swap::ArcSwap;
 use std::sync::Arc;
 
 use contextra_types::{DocId, Entity, EntityId, TxId};
@@ -149,31 +148,33 @@ impl GraphInner {
     }
 }
 
+/// Schreib-Batch: hält den Schreiber-Lock und arbeitet auf einer Copy-on-Write-Kopie.
 pub(crate) struct InnerWriteGuard<'a> {
-    pub(crate) guard: parking_lot::MutexGuard<'a, GraphInner>,
-    pub(crate) arc_swap: &'a ArcSwap<GraphInner>,
-    pub(crate) changed: bool,
+    pub(crate) writer: parking_lot::MutexGuard<'a, Arc<GraphInner>>,
+    pub(crate) work: GraphInner,
+    pub(crate) published: &'a parking_lot::RwLock<Arc<GraphInner>>,
 }
 
-impl<'a> std::ops::Deref for InnerWriteGuard<'a> {
+impl InnerWriteGuard<'_> {
+    /// Veröffentlicht den Batch: erst Schreiberzustand, dann Snapshot (Reihenfolge
+    /// `writer` → `published`). Der Schreib-Lock auf `published` hält nur den Zeigertausch.
+    pub(crate) fn publish(mut self) {
+        let snapshot = Arc::new(std::mem::take(&mut self.work));
+        *self.writer = Arc::clone(&snapshot);
+        *self.published.write() = snapshot;
+    }
+}
+
+impl std::ops::Deref for InnerWriteGuard<'_> {
     type Target = GraphInner;
     fn deref(&self) -> &Self::Target {
-        &self.guard
+        &self.work
     }
 }
 
-impl<'a> std::ops::DerefMut for InnerWriteGuard<'a> {
+impl std::ops::DerefMut for InnerWriteGuard<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.changed = true;
-        &mut self.guard
-    }
-}
-
-impl<'a> Drop for InnerWriteGuard<'a> {
-    fn drop(&mut self) {
-        if self.changed {
-            self.arc_swap.store(Arc::new((*self.guard).clone()));
-        }
+        &mut self.work
     }
 }
 
@@ -183,18 +184,7 @@ mod tests {
     use crate::csr::graph_write::CsrGraph;
 
     #[test]
-    fn read_only_write_guard_does_not_publish_a_snapshot() {
-        let graph = CsrGraph::new();
-        let before = graph.inner_read();
-
-        drop(graph.inner_write());
-
-        let after = graph.inner_read();
-        assert!(Arc::ptr_eq(&before, &after));
-    }
-
-    #[test]
-    fn mutable_write_guard_publishes_a_new_snapshot() {
+    fn verworfener_batch_veroeffentlicht_nichts() {
         let graph = CsrGraph::new();
         let before = graph.inner_read();
 
@@ -202,6 +192,18 @@ mod tests {
             let mut guard = graph.inner_write();
             guard.is_dirty = true;
         }
+
+        assert!(Arc::ptr_eq(&before, &graph.inner_read()));
+    }
+
+    #[test]
+    fn publish_veroeffentlicht_einen_neuen_snapshot() {
+        let graph = CsrGraph::new();
+        let before = graph.inner_read();
+
+        let mut guard = graph.inner_write();
+        guard.is_dirty = true;
+        guard.publish();
 
         let after = graph.inner_read();
         assert!(!Arc::ptr_eq(&before, &after));

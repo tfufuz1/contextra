@@ -55,7 +55,9 @@ impl CsrGraph {
             inner.pending_edge_count += 1;
             inner.is_dirty = true;
             inner.add_to_out_weight_sum(from_idx, weight);
-            inner.pending_edge_count >= self.config.rebuild_threshold
+            let needs_compact = inner.pending_edge_count >= self.config.rebuild_threshold;
+            inner.publish();
+            needs_compact
         };
 
         if needs_compact {
@@ -168,6 +170,7 @@ impl CsrGraph {
         inner.pending_edge_count += 1;
         inner.is_dirty = true;
         inner.add_to_out_weight_sum(from_idx, weight);
+        inner.publish();
         Ok(())
     }
 }

@@ -7,11 +7,12 @@
 //! aus `contextra-ports`.
 
 use ahash::AHashSet as HashSet;
-use serde::Deserialize;
 use std::sync::atomic::Ordering;
 
 use contextra_ports::StorageEngine;
-use contextra_types::{ContextraError, Entity, EntityId, Result, TxId};
+use contextra_types::{ContextraError, Entity, EntityId, Result, SegmentCorruptDetail, TxId};
+
+use crate::codec::{self, CodecError};
 
 use super::graph_write::CsrGraph;
 use super::types::{
@@ -20,20 +21,19 @@ use super::types::{
 
 impl CsrGraph {
     /// Persistiert eine einzelne Entity in den übergebenen Storage.
-    pub async fn persist_entity<S: StorageEngine + ?Sized>(
+    pub(crate) async fn persist_entity<S: StorageEngine + ?Sized>(
         &self,
         storage: &S,
         tx: TxId,
         entity: &Entity,
     ) -> Result<()> {
         let key = [GRAPH_ENTITY_PREFIX, entity.id.as_bytes().as_slice()].concat();
-        let value = bincode::serialize(entity)
-            .map_err(|e| ContextraError::Internal(format!("graph entity serialize: {e}").into()))?;
+        let value = codec::encode_entity(entity)?;
         storage.put(tx, &key, &value).await
     }
 
     /// Persistiert eine einzelne Edge in den übergebenen Storage.
-    pub async fn persist_edge<S: StorageEngine + ?Sized>(
+    pub(crate) async fn persist_edge<S: StorageEngine + ?Sized>(
         &self,
         storage: &S,
         tx: TxId,
@@ -48,13 +48,12 @@ impl CsrGraph {
             to.as_bytes().as_slice(),
         ]
         .concat();
-        let value = bincode::serialize(payload)
-            .map_err(|e| ContextraError::Internal(format!("graph edge serialize: {e}").into()))?;
+        let value = codec::encode_edge_payload(payload);
         storage.put(tx, &key, &value).await
     }
 
     /// Löscht eine einzelne Edge aus dem übergebenen Storage.
-    pub async fn delete_edge_persistence<S: StorageEngine + ?Sized>(
+    pub(crate) async fn delete_edge_persistence<S: StorageEngine + ?Sized>(
         &self,
         storage: &S,
         tx: TxId,
@@ -86,13 +85,16 @@ impl CsrGraph {
             }
         }
 
-        // 1. Entities laden
+        // Defekte Datensätze werden gezählt und am Ende als ein Fehler gemeldet, nie ausgelassen.
+        let mut defekt = DefektZaehler::default();
+
+        // 1. Entities laden (`CGE3`)
         let entity_entries = storage.scan_prefix(GRAPH_ENTITY_PREFIX).await?;
         let mut entity_count = 0usize;
         for (_, raw_value) in entity_entries {
-            let entity: Entity = bincode::deserialize(&raw_value).map_err(|e| {
-                ContextraError::Internal(format!("graph entity deserialize: {e}").into())
-            })?;
+            let Some(entity) = defekt.pruefe(codec::decode_entity(&raw_value))? else {
+                continue;
+            };
             if deleted_entity_ids.contains(&entity.id) {
                 continue;
             }
@@ -100,105 +102,30 @@ impl CsrGraph {
             entity_count += 1;
         }
 
-        // 2. Edges laden
+        // 2. Edges laden (`CGP3`); Key-Format: "__graph:edge:{from_id}:{to_id}"
         let edge_entries = storage.scan_prefix(GRAPH_EDGE_PREFIX).await?;
         let mut edge_count = 0usize;
         for (raw_key, raw_value) in edge_entries {
-            let (
-                weight,
-                tx_valid_from,
-                tx_valid_to,
-                business_valid_from,
-                business_valid_to,
-                source_doc_id,
-            ) = if let Ok(p) = bincode::deserialize::<PersistedEdgePayload>(&raw_value) {
-                (
-                    p.weight,
-                    p.tx_valid_from,
-                    p.tx_valid_to,
-                    p.business_valid_from,
-                    p.business_valid_to,
-                    p.source_doc_id,
-                )
-            } else {
-                // Backward compatibility fallback for legacy 5-field PersistedEdgePayload
-                #[derive(Deserialize)]
-                struct LegacyPersistedEdgePayloadV2 {
-                    weight: f32,
-                    valid_from: Option<TxId>,
-                    valid_to: Option<TxId>,
-                    business_valid_from: Option<i64>,
-                    business_valid_to: Option<i64>,
-                }
-
-                if let Ok(legacy2) =
-                    bincode::deserialize::<LegacyPersistedEdgePayloadV2>(&raw_value)
-                {
-                    (
-                        legacy2.weight,
-                        legacy2.valid_from,
-                        legacy2.valid_to,
-                        legacy2.business_valid_from,
-                        legacy2.business_valid_to,
-                        None,
-                    )
-                } else {
-                    // Backward compatibility fallback for legacy 3-field PersistedEdgePayload
-                    #[derive(Deserialize)]
-                    struct LegacyPersistedEdgePayloadV1 {
-                        weight: f32,
-                        valid_from: Option<TxId>,
-                        valid_to: Option<TxId>,
-                    }
-
-                    if let Ok(legacy) =
-                        bincode::deserialize::<LegacyPersistedEdgePayloadV1>(&raw_value)
-                    {
-                        (
-                            legacy.weight,
-                            legacy.valid_from,
-                            legacy.valid_to,
-                            None,
-                            None,
-                            None,
-                        )
-                    } else {
-                        // Backward compatibility fallback for legacy raw f32 weight values
-                        let w: f32 = bincode::deserialize(&raw_value).map_err(|e| {
-                            ContextraError::Internal(format!("graph edge deserialize: {e}").into())
-                        })?;
-                        (w, None, None, None, None, None)
-                    }
-                }
+            let Some(p) = defekt.pruefe(codec::decode_edge_payload(&raw_value))? else {
+                continue;
             };
-
-            // Key-Format: "__graph:edge:{from_id}:{to_id}"
-            let key_payload = raw_key
-                .get(GRAPH_EDGE_PREFIX.len()..)
-                .ok_or_else(|| ContextraError::Internal("graph edge key zu kurz".into()))?;
-
-            let key_str = std::str::from_utf8(key_payload).map_err(|e| {
-                ContextraError::Internal(format!("graph edge key UTF-8: {e}").into())
-            })?;
-
-            if let Some((from_str, to_str)) = key_str.split_once(':') {
-                let from_id = EntityId::from(from_str);
-                let to_id = EntityId::from(to_str);
-                graph.load_edge_direct(
-                    from_id,
-                    to_id,
-                    weight,
-                    tx_valid_from,
-                    tx_valid_to,
-                    business_valid_from,
-                    business_valid_to,
-                    source_doc_id,
-                )?;
-                edge_count += 1;
-            } else {
-                tracing::warn!(key = key_str, "Ungültiger graph edge key, übersprungen");
-            }
+            let Some((from_id, to_id)) = parse_edge_key(&raw_key) else {
+                defekt.zaehle("ungültiger Kanten-Key".into());
+                continue;
+            };
+            graph.load_edge_direct(
+                from_id,
+                to_id,
+                p.weight,
+                None,
+                None,
+                p.business_valid_from,
+                p.business_valid_to,
+                p.source_doc_id,
+            )?;
+            edge_count += 1;
         }
+        defekt.ergebnis()?;
 
         // 3. CSR kompaktieren — MUSS nach allen Edges aufgerufen werden
         graph.compact();
@@ -248,5 +175,53 @@ impl CsrGraph {
             "Graph aus Storage geladen und kompaktiert"
         );
         Ok(graph)
+    }
+}
+
+/// Zerlegt `__graph:edge:{from}:{to}` in zwei `EntityId`.
+fn parse_edge_key(raw_key: &[u8]) -> Option<(EntityId, EntityId)> {
+    let payload = std::str::from_utf8(raw_key.get(GRAPH_EDGE_PREFIX.len()..)?);
+    let (from, to) = match payload {
+        Ok(p) => p.split_once(':')?,
+        Err(_) => return None,
+    };
+    Some((EntityId::from(from), EntityId::from(to)))
+}
+
+/// Zählt defekte Datensätze; Altformate brechen sofort mit `UnsupportedStoreVersion` ab.
+#[derive(Default)]
+struct DefektZaehler {
+    anzahl: u64,
+    erster: Option<Box<str>>,
+}
+
+impl DefektZaehler {
+    fn pruefe<T>(&mut self, r: std::result::Result<T, CodecError>) -> Result<Option<T>> {
+        match r {
+            Ok(v) => Ok(Some(v)),
+            Err(CodecError::Corrupt(grund)) => {
+                self.zaehle(grund);
+                Ok(None)
+            }
+            Err(e @ CodecError::Incompatible(_)) => Err(e.into()),
+        }
+    }
+
+    fn zaehle(&mut self, grund: Box<str>) {
+        self.anzahl = self.anzahl.saturating_add(1);
+        self.erster.get_or_insert(grund);
+    }
+
+    fn ergebnis(self) -> Result<()> {
+        match self.erster {
+            None => Ok(()),
+            Some(erster) => Err(ContextraError::SegmentCorrupt(Box::new(
+                SegmentCorruptDetail {
+                    file: "graph".into(),
+                    block: 0,
+                    reason: format!("{} defekte Datensätze, erster: {erster}", self.anzahl).into(),
+                },
+            ))),
+        }
     }
 }

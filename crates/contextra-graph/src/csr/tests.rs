@@ -9,3 +9,4 @@ mod bitemporal_tests;
 mod graph_index_tests;
 mod mutation_sequence_tests;
 mod persistence_tests;
+mod publish_tests;

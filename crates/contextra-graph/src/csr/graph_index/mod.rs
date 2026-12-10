@@ -239,6 +239,7 @@ impl GraphIndex for CsrGraph {
             if inner.staged_removals.contains_key(&tx) {
                 std::sync::Arc::make_mut(&mut inner.staged_removals).remove(&tx);
             }
+            inner.publish();
             Ok(())
         })
     }
