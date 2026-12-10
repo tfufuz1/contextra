@@ -15,6 +15,8 @@ pub mod context_prefixer;
 #[cfg(feature = "client")]
 mod embedding;
 pub mod error;
+#[cfg(all(feature = "client", feature = "ports-compat"))]
+pub mod factory;
 pub mod importance;
 pub mod model_info;
 #[cfg(all(feature = "client", feature = "ports-compat"))]

@@ -34,9 +34,9 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **25** Rust-
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
 | Ollama/OpenAI-Embedding | ✔ | ✔ | ◐ | ✗ | `client/` |
-| Provider-Fabrik | ✔ | ✗ | ✗ | – | heute im `cli` |
-| Fingerprint BLAKE3 | ✔ | ◐ | ✗ | – | Typ in `types/model_fingerprint.rs` |
-| Loopback-Regel | ✔ | ◐ | ✗ | – | `client/policy.rs` |
+| Provider-Fabrik | ✔ | ✔ | ✔ | – | `src/factory.rs` (`build`, `ProviderConfig::from_env`); `cli` nutzt sie noch nicht (Fassade gebrochen, Anfrage P3→P1 in `docs/fehlerinventar.md` §5) |
+| Fingerprint BLAKE3 | ✔ | ✔ | ✔ | – | `ProviderFingerprint` mit Längenpräfixen; Typ in `types/model_fingerprint.rs` |
+| Loopback-Regel | ✔ | ✔ | ✔ | – | `client/policy.rs`; Fabrik-Default, Test `remote_endpoint_requires_opt_in` |
 | Rerank hinter Feature | ✔ | ✗ | ✗ | ✗ | `E-R1` |
 | ohne LLM-Module | ✔ | ✗ | – | – | `W-50` |
 
@@ -130,3 +130,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-138 |
+| 10.12.2026 | `787b54087` | Schritte 1 und 2: `factory.rs` (Fabrik, Fingerprint, Fehlerklassen `is_retryable`), Loopback-Default; Tests `tests/factory.rs` | D-138, D-125 |
