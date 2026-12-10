@@ -38,10 +38,8 @@ pub mod persistence;
 pub mod quantize;
 
 pub mod acorn;
-pub mod compute_pool;
 pub mod fixed_hasher;
 
-pub use compute_pool::ComputePool;
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
 pub use flat::{FlatIndex, MmapF32, Sq8Codes};
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus, HNSW_REBUILD_DELETION_RATIO};

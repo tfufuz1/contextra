@@ -246,3 +246,21 @@ fn vec_wp10_port_typ_gate_erkennt_verstoesse() {
     let gut = "pub use contextra_ports::Clock;\npub struct ClockGuard;\nstruct DocIdMap {}\n";
     assert!(pruefe(gut, VEC_PORT_TYPEN).is_empty());
 }
+
+/// VEC-WP-11: `contextra-vector/src` ist synchron (kein `async fn`, `.await`, `block_on`).
+#[test]
+fn vec_wp11_kein_async_im_kern() {
+    let v =
+        contextra_arch_tests::check_kein_async(&workspace_root(), "crates/contextra-vector/src");
+    assert!(v.is_empty(), "async-Verstöße:\n{}", v.join("\n"));
+}
+
+/// R-12: Das Async-Gate wird auf einem absichtlich verletzenden Quelltext rot.
+#[test]
+fn vec_wp11_async_gate_erkennt_verstoesse() {
+    use contextra_arch_tests::check_async_quelle as pruefe;
+    let schlecht = "async fn a() {}\nfn b() { x.await; }\nfn c() { block_on(f()); }\n";
+    assert_eq!(pruefe(schlecht), vec![1, 2, 3]);
+    let gut = "fn a() {}\n// .await im Kommentar\nfn asyncish() {}\n";
+    assert!(pruefe(gut).is_empty());
+}

@@ -24,8 +24,8 @@ fn test_config(dim: usize) -> HnswConfig {
     }
 }
 
-#[tokio::test]
-async fn test_hnsw_topology_and_search_determinism() {
+#[test]
+fn test_hnsw_topology_and_search_determinism() {
     let dim = 8;
     let n = 100;
     let seed = 424242u64;
@@ -53,11 +53,11 @@ async fn test_hnsw_topology_and_search_determinism() {
     let tx = TxId::new(1);
     for (i, v) in vecs.iter().enumerate() {
         let doc_id = ChunkSlot(i as u32 + 1);
-        idx1.insert_core(tx, doc_id, v).await.expect("idx1 insert");
-        idx2.insert_core(tx, doc_id, v).await.expect("idx2 insert");
+        idx1.insert_core(tx, doc_id, v).expect("idx1 insert");
+        idx2.insert_core(tx, doc_id, v).expect("idx2 insert");
     }
-    idx1.commit_core(tx).await.expect("idx1 commit");
-    idx2.commit_core(tx).await.expect("idx2 commit");
+    idx1.commit_core(tx).expect("idx1 commit");
+    idx2.commit_core(tx).expect("idx2 commit");
 
     // 1. Verify exact layer assignments (topology) across all documents
     let docs_and_layers1 = idx1.all_doc_ids_and_layers();
@@ -75,8 +75,8 @@ async fn test_hnsw_topology_and_search_determinism() {
 
     // 2. Verify search results are bitwise/identical
     let query: Vec<f32> = (0..dim).map(|_| sm.next_unit_f64() as f32).collect();
-    let res1 = idx1.search_core(&query, 10).await.expect("idx1 search");
-    let res2 = idx2.search_core(&query, 10).await.expect("idx2 search");
+    let res1 = idx1.search_core(&query, 10).expect("idx1 search");
+    let res2 = idx2.search_core(&query, 10).expect("idx2 search");
 
     assert_eq!(res1.len(), res2.len());
     for (r1, r2) in res1.iter().zip(res2.iter()) {
@@ -143,8 +143,8 @@ fn test_hnsw_config_builder_and_validation() {
     assert!(matches!(res_builder_err, Err(VectorError::InvalidInput(_))));
 }
 
-#[tokio::test]
-async fn test_invalid_config_error() {
+#[test]
+fn test_invalid_config_error() {
     let config = HnswConfig {
         ef_construction: 5,
         m: 10,
@@ -153,63 +153,51 @@ async fn test_invalid_config_error() {
     #[allow(deprecated)]
     let index = HnswIndex::new(config);
     let tx = TxId::new(1);
-    let result = index
-        .insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
-        .await;
+    let result = index.insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0]);
     assert!(result.is_err());
     let err_msg = format!("{}", result.unwrap_err());
     assert!(err_msg.contains("Invalid index configuration"));
     assert!(err_msg.contains("ef_construction (5) must be >= m (10)"));
 }
 
-#[tokio::test]
-async fn test_insert_and_search() {
+#[test]
+fn test_insert_and_search() {
     let index = HnswIndex::try_new(test_config(4)).unwrap();
     let tx = TxId::new(1);
 
     index
         .insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
-        .await
         .expect("insert 1");
     index
         .insert_core(tx, ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
-        .await
         .expect("insert 2");
     index
         .insert_core(tx, ChunkSlot(3u32), &[0.9, 0.1, 0.0, 0.0])
-        .await
         .expect("insert 3");
-    index.commit_core(tx).await.expect("commit");
+    index.commit_core(tx).expect("commit");
 
-    let results = index
-        .search_core(&[1.0, 0.0, 0.0, 0.0], 2)
-        .await
-        .expect("search");
+    let results = index.search_core(&[1.0, 0.0, 0.0, 0.0], 2).expect("search");
     assert!(!results.is_empty());
     assert_eq!(results[0].doc_id, ChunkSlot(1u32));
 }
 
-#[tokio::test]
-async fn test_delete() {
+#[test]
+fn test_delete() {
     let index = HnswIndex::try_new(test_config(4)).unwrap();
 
     let tx1 = TxId::new(1);
     index
         .insert_core(tx1, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
-        .await
         .expect("insert");
-    index.commit_core(tx1).await.expect("commit");
+    index.commit_core(tx1).expect("commit");
 
-    assert_eq!(index.len_core().await, 1);
+    assert_eq!(index.len_core(), 1);
 
     let tx2 = TxId::new(2);
-    index
-        .delete_core(tx2, ChunkSlot(1u32))
-        .await
-        .expect("delete");
-    index.commit_core(tx2).await.expect("commit");
+    index.delete_core(tx2, ChunkSlot(1u32)).expect("delete");
+    index.commit_core(tx2).expect("commit");
 
-    assert_eq!(index.len_core().await, 0);
+    assert_eq!(index.len_core(), 0);
 }
 
 type MetricCounterEntry = (String, u64, Vec<(String, String)>);
@@ -247,8 +235,8 @@ impl crate::types::MetricsSink for TestMetricsSink {
     }
 }
 
-#[tokio::test]
-async fn test_hnsw_rebuild_metrics_duration() {
+#[test]
+fn test_hnsw_rebuild_metrics_duration() {
     let sink = std::sync::Arc::new(TestMetricsSink::default());
     sink.record_gauge("test_init", 1.0, &[]);
     let config = test_config(4);
@@ -259,9 +247,8 @@ async fn test_hnsw_rebuild_metrics_duration() {
     let tx = TxId::new(1);
     index
         .insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
-        .await
         .expect("insert");
-    index.commit_core(tx).await.expect("commit");
+    index.commit_core(tx).expect("commit");
 
     index.rebuild().expect("rebuild must succeed");
 
@@ -283,8 +270,8 @@ async fn test_hnsw_rebuild_metrics_duration() {
     );
 }
 
-#[tokio::test]
-async fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
+#[test]
+fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
     let sink = std::sync::Arc::new(TestMetricsSink::default());
     sink.record_gauge("test_init", 1.0, &[]);
     let config = HnswConfigBuilder::new(4)
@@ -304,21 +291,16 @@ async fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
     let tx1 = TxId::new(1);
     index
         .insert_core(tx1, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
-        .await
         .expect("insert 1");
     index
         .insert_core(tx1, ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
-        .await
         .expect("insert 2");
-    index.commit_core(tx1).await.expect("commit 1");
+    index.commit_core(tx1).expect("commit 1");
 
     // Artificially induce high deletion rate (> 10%)
     let tx2 = TxId::new(2);
-    index
-        .delete_core(tx2, ChunkSlot(1u32))
-        .await
-        .expect("delete 1");
-    index.commit_core(tx2).await.expect("commit 2");
+    index.delete_core(tx2, ChunkSlot(1u32)).expect("delete 1");
+    index.commit_core(tx2).expect("commit 2");
 
     assert!(
         index.is_rebuild_required_core(),
@@ -400,15 +382,14 @@ fn test_config_rejects_m_beyond_u8_layer_counts() {
     assert_eq!(built.m, 127);
 }
 
-#[tokio::test]
-async fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
+#[test]
+fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
     let index = HnswIndex::try_new(test_config(4)).expect("index");
     let tx = TxId::new(1);
     index
         .insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
-        .await
         .expect("insert");
-    index.commit_core(tx).await.expect("commit");
+    index.commit_core(tx).expect("commit");
 
     // An extra arena slot without a RAM node lets arena slot and RAM index diverge.
     index
@@ -421,9 +402,8 @@ async fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
     let tx = TxId::new(2);
     index
         .insert_core(tx, ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
-        .await
         .expect("stage");
-    let result = index.commit_core(tx).await;
+    let result = index.commit_core(tx);
 
     assert!(
         matches!(result, Err(VectorError::Index(_))),
@@ -433,31 +413,26 @@ async fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
     assert!(!index.inner.hot.doc_to_node.read().contains(ChunkSlot(2)));
 }
 
-#[tokio::test]
-async fn test_delete_then_insert_keeps_ram_idx_and_doc_id_consistent() {
+#[test]
+fn test_delete_then_insert_keeps_ram_idx_and_doc_id_consistent() {
     let index = HnswIndex::try_new(test_config(4)).expect("index");
     let tx = TxId::new(1);
     for i in 1..=8u64 {
         index
             .insert_core(tx, ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
-            .await
             .expect("insert");
     }
-    index.commit_core(tx).await.expect("commit");
+    index.commit_core(tx).expect("commit");
 
     let tx = TxId::new(2);
-    index
-        .delete_core(tx, ChunkSlot(3u32))
-        .await
-        .expect("delete");
-    index.commit_core(tx).await.expect("commit delete");
+    index.delete_core(tx, ChunkSlot(3u32)).expect("delete");
+    index.commit_core(tx).expect("commit delete");
 
     let tx = TxId::new(3);
     index
         .insert_core(tx, ChunkSlot(9u32), &[9.0, 1.0, 0.0, 0.0])
-        .await
         .expect("insert");
-    index.commit_core(tx).await.expect("commit insert");
+    index.commit_core(tx).expect("commit insert");
 
     let nodes = index.inner.hot.nodes.read();
     for (doc, idx) in index.inner.hot.doc_to_node.read().iter() {
@@ -468,8 +443,8 @@ async fn test_delete_then_insert_keeps_ram_idx_and_doc_id_consistent() {
 }
 
 /// N9-VECTOR-2: a rebuild must not renumber nodes while a search still holds node indices.
-#[tokio::test]
-async fn test_rebuild_cannot_renumber_nodes_during_search() {
+#[test]
+fn test_rebuild_cannot_renumber_nodes_during_search() {
     let mut config = test_config(4);
     config.quantize = false;
     config.rebuild_threshold = 0.0; // no automatic background rebuild
@@ -479,17 +454,13 @@ async fn test_rebuild_cannot_renumber_nodes_during_search() {
         let v = [i as f32, 1.0, 0.0, 0.0];
         index
             .insert_core(tx, ChunkSlot(i as u32), &v)
-            .await
             .expect("insert");
-        index.commit_core(tx).await.expect("commit");
+        index.commit_core(tx).expect("commit");
     }
     for i in 0..48u64 {
         let tx = TxId::new(100 + i);
-        index
-            .delete_core(tx, ChunkSlot(i as u32))
-            .await
-            .expect("delete");
-        index.commit_core(tx).await.expect("commit delete");
+        index.delete_core(tx, ChunkSlot(i as u32)).expect("delete");
+        index.commit_core(tx).expect("commit delete");
     }
 
     let (rebuild_tx, rebuild_rx) = std::sync::mpsc::channel();
@@ -506,9 +477,7 @@ async fn test_rebuild_cannot_renumber_nodes_during_search() {
         let _ = handle_tx.send(handle);
     }));
 
-    let hits = index
-        .search_filtered_internal(&[60.0, 1.0, 0.0, 0.0], 3, None, None)
-        .await;
+    let hits = index.search_filtered_internal(&[60.0, 1.0, 0.0, 0.0], 3, None, None);
     let handle = handle_rx.recv().expect("hook ran");
     handle.join().expect("rebuild thread").expect("rebuild");
 
@@ -520,8 +489,8 @@ async fn test_rebuild_cannot_renumber_nodes_during_search() {
 
 /// N9-VECTOR-3: with a loaded mmap tier, the filtered search must map candidate
 /// indices `>= mmap_node_count` to RAM nodes and resolve mmap candidates from the file.
-#[tokio::test]
-async fn test_filtered_search_resolves_mmap_and_ram_candidates() {
+#[test]
+fn test_filtered_search_resolves_mmap_and_ram_candidates() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("n9v3.hnsw");
     let saved = HnswIndex::try_new(test_config(4)).expect("index");
@@ -529,9 +498,8 @@ async fn test_filtered_search_resolves_mmap_and_ram_candidates() {
         let tx = TxId::new(i + 1);
         saved
             .insert_core(tx, ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
-            .await
             .expect("insert");
-        saved.commit_core(tx).await.expect("commit");
+        saved.commit_core(tx).expect("commit");
     }
     saved.save(&path).expect("save");
 
@@ -541,15 +509,13 @@ async fn test_filtered_search_resolves_mmap_and_ram_candidates() {
         let tx = TxId::new(i);
         index
             .insert_core(tx, ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
-            .await
             .expect("insert ram");
-        index.commit_core(tx).await.expect("commit ram");
+        index.commit_core(tx).expect("commit ram");
     }
 
     let only_mmap_doc = |d: ChunkSlot| d == ChunkSlot(5u32);
     let hits = index
         .search_filtered_internal(&[5.0, 1.0, 0.0, 0.0], 3, Some(&only_mmap_doc), None)
-        .await
         .expect("filtered search over mmap doc");
     assert_eq!(
         hits.iter().map(|h| h.doc_id).collect::<Vec<_>>(),
@@ -559,7 +525,6 @@ async fn test_filtered_search_resolves_mmap_and_ram_candidates() {
     let only_ram_doc = |d: ChunkSlot| d == ChunkSlot(101u32);
     let hits = index
         .search_filtered_internal(&[101.0, 1.0, 0.0, 0.0], 3, Some(&only_ram_doc), None)
-        .await
         .expect("filtered search over ram doc");
     assert_eq!(
         hits.iter().map(|h| h.doc_id).collect::<Vec<_>>(),
@@ -586,16 +551,15 @@ fn queue_writer<T: 'static + Send + Sync>(
     writer
 }
 
-async fn lock_test_index(dir: &std::path::Path) -> Arc<HnswIndex> {
+fn lock_test_index(dir: &std::path::Path) -> Arc<HnswIndex> {
     let path = dir.join("v04.hnsw");
     let saved = HnswIndex::try_new(test_config(4)).expect("index");
     for i in 0..32u64 {
         let tx = TxId::new(i + 1);
         saved
             .insert_core(tx, ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
-            .await
             .expect("insert");
-        saved.commit_core(tx).await.expect("commit");
+        saved.commit_core(tx).expect("commit");
     }
     saved.save(&path).expect("save");
     let index = Arc::new(HnswIndex::try_new(test_config(4)).expect("index"));
@@ -615,17 +579,10 @@ fn within_deadline(name: &str, search: impl FnOnce() + Send + 'static) {
         .unwrap_or_else(|_| panic!("{name}: deadlock or panic with a queued writer"));
 }
 
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .expect("runtime")
-        .block_on(future)
-}
-
-#[tokio::test]
-async fn test_search_does_not_relock_mmap_while_writer_waits() {
+#[test]
+fn test_search_does_not_relock_mmap_while_writer_waits() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let index = lock_test_index(dir.path()).await;
+    let index = lock_test_index(dir.path());
     within_deadline("search", move || {
         let probe = Arc::clone(&index);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -633,16 +590,16 @@ async fn test_search_does_not_relock_mmap_while_writer_waits() {
             tx.send(queue_writer(&probe, |i| &i.inner.cold.mmap_index))
                 .expect("send");
         }));
-        let hits = block_on(index.search_core(&[3.0, 1.0, 0.0, 0.0], 3)).expect("search");
+        let hits = (index.search_core(&[3.0, 1.0, 0.0, 0.0], 3)).expect("search");
         assert_eq!(hits.len(), 3);
         rx.recv().expect("hook ran").join().expect("writer");
     });
 }
 
-#[tokio::test]
-async fn test_adaptive_search_does_not_relock_nodes_while_writer_waits() {
+#[test]
+fn test_adaptive_search_does_not_relock_nodes_while_writer_waits() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let index = lock_test_index(dir.path()).await;
+    let index = lock_test_index(dir.path());
     within_deadline("search_adaptive_with_stats", move || {
         let probe = Arc::clone(&index);
         let writer = Mutex::new(None);
@@ -657,24 +614,20 @@ async fn test_adaptive_search_does_not_relock_nodes_while_writer_waits() {
             true
         };
         let policy = AdaptiveEfPolicy::default();
-        let hits = block_on(index.search_adaptive_filtered(
-            &[3.0, 1.0, 0.0, 0.0],
-            3,
-            &policy,
-            Some(&filter),
-        ))
-        .expect("search");
+        let hits =
+            (index.search_adaptive_filtered(&[3.0, 1.0, 0.0, 0.0], 3, &policy, Some(&filter)))
+                .expect("search");
         assert_eq!(hits.len(), 3);
         let handle = slot.lock().take().expect("writer queued");
         handle.join().expect("writer");
     });
 }
 
-#[tokio::test]
-async fn test_acorn_search_does_not_relock_while_writer_waits() {
+#[test]
+fn test_acorn_search_does_not_relock_while_writer_waits() {
     use crate::acorn::FilteredIndex;
     let dir = tempfile::tempdir().expect("tempdir");
-    let index = lock_test_index(dir.path()).await;
+    let index = lock_test_index(dir.path());
     within_deadline("search_knn_acorn", move || {
         // The descent over upper layers only exists with `max_layer > 0`.
         assert!(
@@ -699,10 +652,10 @@ async fn test_acorn_search_does_not_relock_while_writer_waits() {
     });
 }
 
-#[tokio::test]
-async fn test_insert_traversal_does_not_relock_while_writer_waits() {
+#[test]
+fn test_insert_traversal_does_not_relock_while_writer_waits() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let index = lock_test_index(dir.path()).await;
+    let index = lock_test_index(dir.path());
     within_deadline("compute_insert", move || {
         let probe = Arc::clone(&index);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -711,15 +664,14 @@ async fn test_insert_traversal_does_not_relock_while_writer_waits() {
                 .expect("send");
         }));
         let tx_id = TxId::new(100);
-        block_on(index.insert_core(tx_id, ChunkSlot(100u32), &[100.0, 1.0, 0.0, 0.0]))
-            .expect("stage");
-        block_on(index.commit_core(tx_id)).expect("commit");
+        (index.insert_core(tx_id, ChunkSlot(100u32), &[100.0, 1.0, 0.0, 0.0])).expect("stage");
+        (index.commit_core(tx_id)).expect("commit");
         rx.recv().expect("hook ran").join().expect("writer");
     });
 }
 
-#[tokio::test]
-async fn insert_nan_rejected() {
+#[test]
+fn insert_nan_rejected() {
     let index = HnswIndex::try_new(test_config(4)).expect("index");
     let tx = TxId::new(1);
 
@@ -732,7 +684,6 @@ async fn insert_nan_rejected() {
     for &(label, vec) in invalid_vectors {
         let err = index
             .insert_core(tx, ChunkSlot(1u32), &vec)
-            .await
             .expect_err("insert_core muss NaN/Inf ablehnen");
         assert!(
             matches!(err, VectorError::InvalidInput(_)),
@@ -765,15 +716,13 @@ async fn insert_nan_rejected() {
 }
 
 /// VEC-WP-10c: ein weit entfernter Slot wird vor jeder Mutation abgewiesen.
-#[tokio::test]
-async fn test_far_slot_rejected_before_mutation() {
+#[test]
+fn test_far_slot_rejected_before_mutation() {
     let index = HnswIndex::try_new(test_config(4)).expect("index");
     let tx = TxId::new(1);
-    let res = index
-        .insert_core(tx, ChunkSlot(u32::MAX), &[1.0, 0.0, 0.0, 0.0])
-        .await;
+    let res = index.insert_core(tx, ChunkSlot(u32::MAX), &[1.0, 0.0, 0.0, 0.0]);
     let res = match res {
-        Ok(()) => index.commit_core(tx).await,
+        Ok(()) => index.commit_core(tx),
         Err(e) => Err(e),
     };
     assert!(matches!(res, Err(VectorError::InvalidInput(_))), "{res:?}");
