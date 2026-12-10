@@ -240,6 +240,8 @@ Abgrenzung `G4`: Das Graph-Signal in der Hybrid-Suche existiert am HEAD nicht. A
 | Sichtbarkeit über `QueryScope` teurer als `TxId`-Vergleich | PPR-Latenz | Bitmap-Abfrage je Kante O(1); Messung in `G6` |
 | Kompaktierung unter `writer` blockiert Schreiber lange | Schreiber-Stillstand | Messung in `G6`; erst dann Rebase-Variante |
 | Kodierer-Fehler | Datenverlust beim Laden | Fuzz, Golden, fail-closed mit `FormatIncompatible` |
+| `Edge` in `contextra-types` trägt noch `tx_valid_from/to`; der Graph ignoriert sie stillschweigend | Aufrufer erwarten Tx-Sichtbarkeit, die es nicht mehr gibt | Felder mit types `F1.3` entfernen (offen, Partner `contextra-types`) |
+| Kanten ohne `source_doc_id` sind unter `AllowedSources` unsichtbar | Graph-Signal leer, wenn die Ingestion keine Herkunft setzt | Engine setzt Herkunft beim Einspielen; Test beim Wiedereinstieg (`G7`) |
 
 **Rückfall:** Jedes Paket ist eine eigene Commit-Folge auf `main` und einzeln per `git revert` rücknehmbar.
 
@@ -252,6 +254,17 @@ Abgrenzung `G4`: Das Graph-Signal in der Hybrid-Suche existiert am HEAD nicht. A
 | `contextra-testkit` | Konformanz `GraphIndex` und `in_memory_graph` mitziehen (`G2`, `G4`, `G5`: Fall `source_scope`) | `crates/contextra-testkit/PLAN.md` §14 |
 | `contextra-arch-tests` | Gates `clippy.toml` (`G0`), Entfernung (`G1`, `G2`), `default-members` und `I-GRA-4` (`G4`), `I-GRA-5` (`G5`) | `tests/arch/PLAN.md` §14 |
 
+### 14.1 Offene Punkte nach `G5` (Übergabe: `HANDOFF.md`)
+
+| Punkt | Paket | Partner |
+| --- | --- | --- |
+| Engine bildet `QueryScope.allowed` auf `AllowedSources` ab, sobald Feature `graph` einen Aufrufer hat | `G7` | `contextra-engine` |
+| `in_memory_graph` (testkit) enthält noch Tx-Staging (`StagedGraphOp`, `last_tx`); ohne Wirkung auf den Port, entfernen | nächster testkit-Schritt | `contextra-testkit` |
+| `CsrGraph` läuft nicht gegen `run_graph_index_suite` (keine testkit-Dev-Abhängigkeit); Scope durch eigene Tests abgedeckt | `G7` oder Arch-Entscheidung | `contextra-testkit` |
+| Feld `storage`, `with_storage`, `apply_persisted` und `TxId` in `graph_persist.rs` entfallen mit dem `CommitApplier`-Wiedereinstieg | `G7` | `contextra-store`, `contextra-engine` |
+| `tx_valid_from/to` aus `contextra_types::Edge` entfernen | types `F1.3` | `contextra-types` |
+| Engine-Tests mit `graph` kompilieren nicht (`query_builder_scope_acorn`, fremde Vector-Änderung) | – | `contextra-engine`, `contextra-vector` |
+
 Engine-Kante: siehe §4 (Engine-Plan ohne Pflichtgliederung).
 
 ## 15. Änderungsprotokoll
@@ -259,6 +272,7 @@ Engine-Kante: siehe §4 (Engine-Plan ohne Pflichtgliederung).
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 10.12.2026 | `HEAD` | `G5`: `D-150` eingetragen (R4). Port `SourceScope` (`AllSources`, `AllowedSources`) statt `seq_no`; Graph ohne Staging, Tombstones und Tx-Fenster (`GX-2`, `GX-3`); `EdgePayload` mit Business-Fenster und `source_doc_id`. Mutationen als `GraphBatch` + `apply` mit genau einem `publish`, Validierung vor jeder Änderung; Entfernen physisch über `retain_edges`; `apply_persisted` schreibt zusätzlich über `StorageEngine`. `GraphErasure::purge` entfernt Kanten physisch. Altmarker `graph:entity:deleted:` werden nur noch gelesen. Abweichung: Feld `storage` und `with_storage` bleiben bis `G7` (Persistenz-Adapter). Tests: Batch-Atomarität (Rot-Probe ohne Validierung), Scope in Traversierung und PPR, Referenzmodell-Proptest statt Tx-Fenster-Proptests; Tx-Isolationstests entfallen mit der Semantik. Arch-Gate `I-GRA-5` mit Selbsttest und Rot-Probe; Testkit-Fall `source_scope` mit Mutante | D-150 |
+| 10.12.2026 | `cd649d81c` | Offene Punkte nach `G5` in §14.1 und §13; Übergabedokument `HANDOFF.md` | D-150 |
 | 09.12.2026 | – | Erstfassung (Implementierungsspezifikation, ohne Toolchain) | D-134 |
 | 10.12.2026 | `HEAD` | `G4`: `GraphIndex` synchron und nur lesend (`traverse_at`, `multi_traverse_at` mit Default, `personalized_page_rank_at`, `stats`); Löschzustand für PPR aus dem RAM statt per Speicherzugriff (Test `ppr_liest_loeschzustand_ohne_speicherzugriff` ersetzt den D-93-Test, der Lesefehler kann nicht mehr auftreten). Abweichung: Mutationen (`add_entity`, `add_edge`, `remove_*`) bleiben inhärent `async`, weil sie noch über `StorageEngine` persistieren (bis `G5`/`G7`); `commit`/`rollback` synchron. Graph ohne `tokio`, auch nicht als dev-dependency (`test_doubles::block_on`, globaler Test-Subscriber `test_log`); Arch-Ausnahme `graph → tokio` entfernt. Felder `CsrGraph` crate-intern, `arc_slice` ohne Nutzer gelöscht, `visibility`/`cow` crate-intern: `pub fn` 57, Sperrklinke 60. Aus `default-members` entfernt; CI-Job `graph-feature-matrix` (Engine mit/ohne `graph`, `I-GRA-1` per `cargo tree`, Rot-Probe mit Engine+`graph`). Testkit-Konformanz synchron mit Mutant-Selbsttest | D-134 |
 | 10.12.2026 | `000d50a86` | `G-1`: auf 15 Pflichtabschnitte gebracht; Befunde am HEAD nachgeprüft (§3.2); Kompaktierung unter `writer` vereinfacht; Lieferform Commit auf `main`; Partner in §14 | D-106 |
