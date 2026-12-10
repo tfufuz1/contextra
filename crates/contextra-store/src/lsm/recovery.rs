@@ -365,6 +365,26 @@ impl LsmStorage {
             )
         };
 
+        // WPS-05 (§3.1, I-STO-7): Open-Inventur. Abgeleitete Dateien ohne Manifest-Verweis
+        // stammen aus einem abgebrochenen Flush oder einem überholten Stand und werden entfernt.
+        // Nur bei bestehendem Store: ein frischer hat kein Manifest, das etwas referenziert.
+        let mut orphan_derived_deleted = 0u64;
+        if matches!(open_kind, StoreOpenKind::Existing { .. }) {
+            let keep = super::ops::compaction::derived_artifact_names(&latest_artifacts);
+            for path in store_io.read_dir(&config.path).await? {
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if super::ops::compaction::is_derived_file(name) && !keep.contains(name) {
+                    store_io.remove_file(&config.path.join(name)).await?;
+                    orphan_derived_deleted = orphan_derived_deleted.saturating_add(1);
+                }
+            }
+            if orphan_derived_deleted > 0 {
+                store_io.sync_dir(&config.path).await?;
+            }
+        }
+
         let mut sst_files = Vec::new();
         let mut adopted_entries = std::collections::BTreeSet::new();
         let mut reported_orphans = Vec::new();
@@ -570,7 +590,10 @@ impl LsmStorage {
         let mut next_expected_seq = base_checkpoint_seq.next().unwrap_or(base_checkpoint_seq);
         let mut highest_seq = manifest_applied_seq.max(sst_hwm);
 
-        let mut open_report = OpenReport::default();
+        let mut open_report = OpenReport {
+            orphan_derived_deleted,
+            ..OpenReport::default()
+        };
         let mut replay_memtable = MemTable::new();
         let segment_counter = Arc::new(AtomicU64::new(0));
         let snapshot_registry = Arc::new(SnapshotRegistry::with_clock(Arc::clone(&clock_arc)));

@@ -74,6 +74,8 @@ pub struct OpenReport {
     pub visible_seq: CommitSeq,
     /// Anzahl beim Start gelesener `CSG2`-Segmente (WPS-03); 0 ohne Restore.
     pub segments_loaded: u64,
+    /// Beim Start entfernte verwaiste abgeleitete Dateien (WPS-05, §3.1).
+    pub orphan_derived_deleted: u64,
 }
 
 impl Default for OpenReport {
@@ -85,6 +87,7 @@ impl Default for OpenReport {
             frames_replayed: 0,
             visible_seq: CommitSeq::ZERO,
             segments_loaded: 0,
+            orphan_derived_deleted: 0,
         }
     }
 }

@@ -177,11 +177,11 @@ async fn write_fused_artifacts(
             .await?;
         artifacts.vis_table_file = Some(vis_name);
 
-        let gated_slots = std::collections::BTreeSet::new();
         let max_part = crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES;
         let km = storage.key_manager.as_deref();
 
         for col in &frozen_views.collections {
+            let gated_slots = gated_slots_at_freeze(ctx.erasure.gate_ref(), col);
             for (lo, hi) in segment_slot_ranges(col, max_part) {
                 write_collection_segments(
                     &io,
@@ -455,7 +455,7 @@ async fn build_and_commit_flush_sstable(
     )
     .await?;
 
-    let keep_artifacts = singleton_artifact_names(&artifacts);
+    let keep_artifacts = derived_artifact_names(&artifacts);
     let manifest_entries = vec![
         crate::manifest::ManifestEntry::Add {
             path: sst_path.clone(),
@@ -517,18 +517,60 @@ async fn cleanup_sealed_wals(
 /// Präfixe der Einzeldatei-Artefakte, von denen nach einem Flush nur die jüngste gilt (ST-14).
 const SINGLETON_ARTIFACT_PREFIXES: [&str; 3] = ["time_index-", "actor_state-", "vis_table-"];
 
-fn singleton_artifact_names(
+/// Slots einer Collection, die zum Freeze-Zeitpunkt ein Löschauftrag sperrt (`D-99`).
+///
+/// Geprüft wird der Datensatzschlüssel des Slots mit seiner Einfüge-Sequenz gegen den
+/// Gate-Snapshot. Bewusst nicht über `StoreGate::check_version`: Im fail-closed-Zustand sperrt
+/// diese jeden Schlüssel, und der Flush schriebe leere Segmente, die beim nächsten Öffnen als
+/// Sichtenstand gälten. Gesperrte Slots behalten ihren `vis`-Eintrag (WPS-05).
+fn gated_slots_at_freeze(
+    gate: &crate::erasure::gate::StoreGate,
+    col: &contextra_ports::FrozenCollectionView,
+) -> std::collections::BTreeSet<contextra_types::ChunkSlot> {
+    if !gate.is_active() {
+        return std::collections::BTreeSet::new();
+    }
+    let snap = gate.snapshot();
+    col.vis_entries
+        .iter()
+        .filter(|(slot, ins, _)| {
+            let key = crate::record::record_key(col.tenant, col.col, col.gen, *slot);
+            snap.check_version(&key, contextra_types::Seq(ins.as_u64()))
+                != contextra_ports::gate::GateDecision::Open
+        })
+        .map(|(slot, _, _)| *slot)
+        .collect()
+}
+
+/// Alle abgeleiteten Dateien, die das Manifest über `artifacts` referenziert (Keep-Menge, WPS-05).
+pub(crate) fn derived_artifact_names(
     artifacts: &crate::manifest::FusedFlushArtifacts,
 ) -> std::collections::BTreeSet<String> {
-    [
+    let singletons = [
         &artifacts.time_index_file,
         &artifacts.actor_state_file,
         &artifacts.vis_table_file,
     ]
     .into_iter()
     .flatten()
-    .cloned()
-    .collect()
+    .cloned();
+    let segments = artifacts.segments.iter().map(|s| s.file.clone());
+    let hnsw = artifacts.hnsw_snapshots.iter().map(|(_, f)| f.clone());
+    singletons.chain(segments).chain(hnsw).collect()
+}
+
+/// Dateiklasse „abgeleitet“ (§3.1): vom Store aus Sichten erzeugt und jederzeit aus Manifest
+/// plus WAL ersetzbar. Nur solche Dateien darf die Mengendifferenz löschen.
+pub(crate) fn is_derived_file(name: &str) -> bool {
+    let singleton = name.ends_with(".bin")
+        && (SINGLETON_ARTIFACT_PREFIXES
+            .iter()
+            .any(|p| name.starts_with(p))
+            || name.starts_with("hnsw-"));
+    let segment = name.ends_with(".csg");
+    // Altformat (`store_format` 6): kommt nur als Rest eines Abbruchs vor.
+    let legacy_segment = name.ends_with(".vseg") || name.ends_with(".tseg");
+    singleton || segment || legacy_segment
 }
 
 /// Segment-Id aus `wal_<id>.wal`, sonst `None`.
@@ -562,11 +604,8 @@ async fn cleanup_obsolete_artifacts(
             path.file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|name| {
-                    let stale_artifact = name.ends_with(".bin")
-                        && SINGLETON_ARTIFACT_PREFIXES
-                            .iter()
-                            .any(|p| name.starts_with(p))
-                        && !keep.contains(name);
+                    // WPS-05: Mengendifferenz „abgeleitete Dateien − Manifest-Referenzen“.
+                    let stale_artifact = is_derived_file(name) && !keep.contains(name);
                     let stale_wal = wal_segment_id(name).is_some_and(|id| id < min_replay_seg_id);
                     stale_artifact || stale_wal
                 })

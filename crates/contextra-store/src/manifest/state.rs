@@ -119,10 +119,12 @@ impl ManifestState {
                 if *applied_seq > self.applied_seq {
                     self.applied_seq = *applied_seq;
                 }
+                // Ein Eintrag ohne Artefakte (Purge-Pfad) ersetzt die Referenzen nicht: sonst
+                // fielen die noch vorhandenen Segmente aus der Keep-Menge des GC (WPS-05).
                 if *artifacts != FusedFlushArtifacts::default() {
                     self.artifacts_seq = *applied_seq;
+                    self.latest_artifacts = artifacts.clone();
                 }
-                self.latest_artifacts = artifacts.clone();
                 for path in sst_files {
                     let key = SstName::try_from_path(path)?;
                     self.dead.remove(&key);
