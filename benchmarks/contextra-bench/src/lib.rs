@@ -6,6 +6,7 @@ pub mod ann_benchmarks;
 #[cfg(feature = "external-benchmarks")]
 pub mod beir_eval;
 pub mod compare;
+pub mod engine_harness;
 pub mod matrix;
 pub mod metrics;
 pub mod regression_gate;

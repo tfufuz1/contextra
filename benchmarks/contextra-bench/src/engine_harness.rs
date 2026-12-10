@@ -1,0 +1,117 @@
+//! Schmaler Adapter der Benchmarks auf die V3E-Engine-API (`Engine`/`CollectionHandle`, `D-141`).
+//!
+//! Ersetzt die Alt-API `Contextra::open_with_config(..).collection(..)` (Befund `FA-01`).
+//! Jedes Benchmark-Dokument wird als genau ein Chunk geschrieben.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use contextra_engine::{
+    CollectionHandle, DocumentWrite, Engine, EngineConfig, ExpectedVersion, IngestChunk,
+    SearchQuery,
+};
+use contextra_store::record::{ManifestSource, RecordFlags};
+use contextra_store::LsmConfig;
+use contextra_types::{CollectionName, ContextraError, DocKey, TenantId};
+
+/// Mandant aller Benchmark-Collections.
+pub const BENCH_TENANT: TenantId = TenantId(1);
+
+const BENCH_FINGERPRINT: &[u8] = b"contextra-bench";
+
+/// Geöffnete Engine mit genau einer Collection.
+pub struct BenchStore {
+    engine: Engine,
+    col: CollectionHandle,
+}
+
+impl BenchStore {
+    /// Öffnet eine Engine unter `path` und legt die Collection `name` mit Dimension `dim` an.
+    ///
+    /// # Errors
+    ///
+    /// Fehler beim Öffnen des Stores, ungültiger Collection-Name oder Katalogfehler.
+    pub async fn open(path: &Path, name: &str, dim: u32) -> Result<Self, ContextraError> {
+        let engine = Engine::open(EngineConfig::new(LsmConfig {
+            path: path.to_path_buf(),
+            ..LsmConfig::default()
+        }))
+        .await?;
+        let col = engine
+            .create_collection(
+                BENCH_TENANT,
+                CollectionName::try_new(name)?,
+                dim,
+                BENCH_FINGERPRINT,
+            )
+            .await?;
+        Ok(Self { engine, col })
+    }
+
+    /// Fügt ein Dokument mit einem Chunk ein (Text und Vektor).
+    ///
+    /// # Errors
+    ///
+    /// Ungültiger Schlüssel, falsche Dimension oder Commit-Fehler.
+    pub async fn insert(
+        &self,
+        key: &str,
+        vector: &[f32],
+        text: String,
+    ) -> Result<(), ContextraError> {
+        let write = DocumentWrite {
+            collection: self.col.name().clone(),
+            doc_key: DocKey::try_new(key.as_bytes().to_vec())?,
+            chunks: vec![IngestChunk {
+                chunk_index: 0,
+                section_id: "s0".to_string(),
+                text,
+                vector: Some(vector.to_vec()),
+                metadata: BTreeMap::new(),
+                flags: RecordFlags::new(false, 0),
+            }],
+            source: ManifestSource {
+                uri: format!("bench://{key}"),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: BTreeSet::new(),
+            expected_version: ExpectedVersion::Absent,
+            embedding_fingerprint: BENCH_FINGERPRINT.to_vec(),
+            ingested_at_ms: 0,
+        };
+        self.col.insert(write).await.map(|_| ())
+    }
+
+    /// Hybrid-Suche; liefert die Dokumentschlüssel der Treffer in Rangfolge.
+    ///
+    /// # Errors
+    ///
+    /// Fehler der Suche (z. B. falsche Vektordimension).
+    pub async fn search(
+        &self,
+        text: Option<&str>,
+        vector: Option<&[f32]>,
+        k: usize,
+    ) -> Result<Vec<String>, ContextraError> {
+        let mut query = SearchQuery::new(BENCH_TENANT, k);
+        query.text = text.map(str::to_string);
+        query.vector = vector.map(<[f32]>::to_vec);
+        let res = self.col.search(query).await?;
+        Ok(res
+            .hits
+            .into_iter()
+            .map(|h| String::from_utf8_lossy(h.doc_key.as_bytes()).into_owned())
+            .collect())
+    }
+
+    /// Schließt die Engine sauber.
+    ///
+    /// # Errors
+    ///
+    /// Fehler beim Herunterfahren des Stores.
+    pub async fn close(self) -> Result<(), ContextraError> {
+        drop(self.col);
+        self.engine.close().await
+    }
+}
