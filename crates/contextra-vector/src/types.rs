@@ -17,7 +17,10 @@ pub(crate) fn slot_from_raw(raw: u64) -> Option<ChunkSlot> {
     if raw > u64::from(u32::MAX) {
         return None;
     }
-    #[expect(clippy::cast_possible_truncation, reason = "oben auf u32::MAX begrenzt")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "oben auf u32::MAX begrenzt"
+    )]
     Some(ChunkSlot(raw as u32))
 }
 
