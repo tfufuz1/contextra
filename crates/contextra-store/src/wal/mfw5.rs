@@ -1133,7 +1133,7 @@ pub fn list_mfw5_segments(io: &crate::io_seam::StoreIo, dir: &Path) -> Result<Ve
 }
 
 /// Liest höchstens die ersten `MFW5_HEADER_LEN` Bytes eines Segments (kürzer bei kurzer Datei).
-fn read_segment_header(io: &crate::io_seam::StoreIo, path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_segment_header(io: &crate::io_seam::StoreIo, path: &Path) -> Result<Vec<u8>> {
     let file = io
         .vfs()
         .open(path, &contextra_ports::VfsOpenOptions::read_only())?;
