@@ -261,9 +261,10 @@ Abgrenzung `G4`: Das Graph-Signal in der Hybrid-Suche existiert am HEAD nicht. A
 | `contextra-engine` | `QueryScope.allowed` auf `AllowedSources` abbilden, sobald Feature `graph` einen Aufrufer hat | `G7` |
 | `contextra-testkit` | `in_memory_graph` enthält noch Tx-Staging (`StagedGraphOp`, `last_tx`); ohne Wirkung auf den Port, entfernen | nächster testkit-Schritt |
 | `contextra-testkit` | `CsrGraph` läuft nicht gegen `run_graph_index_suite` (keine testkit-Dev-Abhängigkeit); Scope durch eigene Tests abgedeckt | `G7` oder Arch-Entscheidung |
-| `contextra-store` | Feld `storage`, `with_storage`, `apply_persisted` und `TxId` in `graph_persist.rs` entfallen mit dem `CommitApplier`-Wiedereinstieg | `G7` |
+| `contextra-ports` | (`CommitApplier`) Feld `storage`, `with_storage`, `apply_persisted` und `TxId` in `graph_persist.rs` entfallen mit dem `CommitApplier`-Wiedereinstieg | `G7` |
 | `contextra-types` | `tx_valid_from`/`tx_valid_to` aus `Edge` entfernen | types `F1.3` |
-| `contextra-vector` | Engine-Tests mit `graph` kompilieren nicht (`query_builder_scope_acorn`, fremde Vector-Änderung) | – |
+
+Außerdem: Engine-Tests mit `graph` kompilieren am HEAD nicht (`query_builder_scope_acorn`, fremde Vector-Änderung); nicht Graph-Eigentum.
 
 Engine-Kante: siehe §4 (Engine-Plan ohne Pflichtgliederung).
 
