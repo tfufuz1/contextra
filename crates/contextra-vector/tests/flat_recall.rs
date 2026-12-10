@@ -1,4 +1,11 @@
 //! Tests für den Flat-Scan-Grundpfad (`FlatIndex`, WP V1, Schritt 1).
+// Integrationstest: expect/Indexierung/Casts erlaubt
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 
 use contextra_vector::flat::FlatIndex;
 use contextra_vector::types::{ChunkSlot, DistanceMetric};

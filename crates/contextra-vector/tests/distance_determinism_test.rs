@@ -1,4 +1,3 @@
-#![cfg(feature = "ports-compat")]
 #![allow(clippy::expect_used)]
 // FILE-CONTEXT
 // ZWECK: Bit-Determinismus-Test für die Distanz-API (INV-SIMD-DETERMINISM-1).

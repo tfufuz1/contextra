@@ -1,4 +1,3 @@
-#![cfg(feature = "ports-compat")]
 // Integration test: unwrap and oracle precision constants permitted
 #![allow(clippy::unwrap_used, clippy::excessive_precision)]
 // FILE-CONTEXT

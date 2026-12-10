@@ -1,4 +1,3 @@
-#![cfg(feature = "ports-compat")]
 // Integration test: unwrap/slicing permitted
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use contextra_vector::distance::compute_distance;

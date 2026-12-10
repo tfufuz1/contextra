@@ -1,4 +1,3 @@
-#![cfg(feature = "ports-compat")]
 //! Proptest-Suite für ScalarQuantizer und compute_distance.
 //! Verifiziert mathematische Invarianten über zufällige Eingaben.
 // Integration test: expect/indexing permitted

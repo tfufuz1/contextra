@@ -1,4 +1,3 @@
-#![cfg(feature = "ports-compat")]
 // Integration test: expect/indexing/cast permitted
 #![allow(
     clippy::expect_used,

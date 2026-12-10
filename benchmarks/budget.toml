@@ -14,9 +14,6 @@ timeout_min = 90
 [partial_rebuild_recall_bench]
 timeout_min = 120
 
-[hnsw_delete_search_bench]
-timeout_min = 60
-
 [harness_scale]
 timeout_min = 120
 mem_limit_gib = 6

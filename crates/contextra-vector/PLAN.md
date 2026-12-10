@@ -73,9 +73,9 @@ Die Spezifikation liefert **24 Arbeitspakete in 6 Wellen** (§8) und **6 Entsche
 | --- | --- | --- |
 | Dateien in `src/` | 36 (12 609 Zeilen) | ≤ 70 ✔ |
 | `pub fn` in `src/` | 264 | ≤ 120 ✘ |
-| Testdateien in `tests/` | 55 | alle in der CI |
-| davon in `Cargo.toml` registriert | **5** | 55 (oder bewusst entfernt) |
-| Benches | 9 | `E-V1`…`E-V3` fehlen in `contextra-bench` |
+| Testdateien in `tests/` | 18 (nach VEC-WP-00; vorher 55) | alle in der CI ✔ |
+| davon registriert (`[[test]]` oder Modul in `integration.rs`) | 18 ✔ (Gate `registration_gate`) | alle |
+| Benches | 5 (4 tote gelöscht, `hnsw_bench` neu über `VectorIndex`) | `E-V1`…`E-V3` fehlen in `contextra-bench` |
 | Größte Dateien | `hnsw/core_rebuild.rs` 1 740, `hnsw/types.rs` 1 138 Zeilen | – |
 
 Modulbild: `flat.rs` (neu), `index.rs` (neu, Fassade), `hnsw/` (reif, aber mit Altpfaden), `acorn/`, `quantize/`, `persistence/` (Altformat `HNSW` v3 plus neues `VSEG`), `compute_pool.rs`, `types.rs`.
@@ -605,3 +605,9 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 | `VEC-F10` Gates und Nachweise | P2 | WP-21, WP-23, WP-40, WP-50…52 |
 | `VEC-F11` API und Doku | P2 | WP-53 |
 | `VEC-F12` `compact`/`erase`-Schnittstellen | P2 | WP-32 |
+
+## 15. Änderungsprotokoll
+
+| Datum | HEAD | Änderung | Entscheidung |
+| --- | --- | --- | --- |
+| 10.12.2026 | VEC-WP-00 | Baseline und Test-Reaktivierung: 50 Dateien hinter dem entfernten Feature `ports-compat` triagiert; 14 grün übernommen (Module in `integration.rs`), 38 gegen die gelöschte Port-API entfernt (Neufassung je WP in `docs/fehlerinventar.md` `VEC-F01`). Am HEAD nicht übersetzbare Benches (4) gelöscht, `hnsw_bench` und `standalone_vector` neu über `VectorIndex`. `autotests = false` bleibt bewusst (ein Binary, R0.1); stattdessen Gate `tests/registration_gate.rs` (Rot-Probe mit unregistrierter, feature-gegateter Datei belegt). Ergebnis: `cargo clippy --all-targets` des Crates wieder grün (vorher rot durch Benches, Beispiel, `flat_recall.rs`). `.config/nextest.toml` (Gruppe `heavy`) nicht geändert: nicht Eigentum. | D-132 |
