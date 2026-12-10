@@ -256,14 +256,14 @@ Abgrenzung `G4`: Das Graph-Signal in der Hybrid-Suche existiert am HEAD nicht. A
 
 ### 14.1 Offene Punkte nach `G5` (Übergabe: `HANDOFF.md`)
 
-| Punkt | Paket | Partner |
+| Partner | Punkt | Paket |
 | --- | --- | --- |
-| Engine bildet `QueryScope.allowed` auf `AllowedSources` ab, sobald Feature `graph` einen Aufrufer hat | `G7` | `contextra-engine` |
-| `in_memory_graph` (testkit) enthält noch Tx-Staging (`StagedGraphOp`, `last_tx`); ohne Wirkung auf den Port, entfernen | nächster testkit-Schritt | `contextra-testkit` |
-| `CsrGraph` läuft nicht gegen `run_graph_index_suite` (keine testkit-Dev-Abhängigkeit); Scope durch eigene Tests abgedeckt | `G7` oder Arch-Entscheidung | `contextra-testkit` |
-| Feld `storage`, `with_storage`, `apply_persisted` und `TxId` in `graph_persist.rs` entfallen mit dem `CommitApplier`-Wiedereinstieg | `G7` | `contextra-store`, `contextra-engine` |
-| `tx_valid_from/to` aus `contextra_types::Edge` entfernen | types `F1.3` | `contextra-types` |
-| Engine-Tests mit `graph` kompilieren nicht (`query_builder_scope_acorn`, fremde Vector-Änderung) | – | `contextra-engine`, `contextra-vector` |
+| `contextra-engine` | `QueryScope.allowed` auf `AllowedSources` abbilden, sobald Feature `graph` einen Aufrufer hat | `G7` |
+| `contextra-testkit` | `in_memory_graph` enthält noch Tx-Staging (`StagedGraphOp`, `last_tx`); ohne Wirkung auf den Port, entfernen | nächster testkit-Schritt |
+| `contextra-testkit` | `CsrGraph` läuft nicht gegen `run_graph_index_suite` (keine testkit-Dev-Abhängigkeit); Scope durch eigene Tests abgedeckt | `G7` oder Arch-Entscheidung |
+| `contextra-store` | Feld `storage`, `with_storage`, `apply_persisted` und `TxId` in `graph_persist.rs` entfallen mit dem `CommitApplier`-Wiedereinstieg | `G7` |
+| `contextra-types` | `tx_valid_from`/`tx_valid_to` aus `Edge` entfernen | types `F1.3` |
+| `contextra-vector` | Engine-Tests mit `graph` kompilieren nicht (`query_builder_scope_acorn`, fremde Vector-Änderung) | – |
 
 Engine-Kante: siehe §4 (Engine-Plan ohne Pflichtgliederung).
 
