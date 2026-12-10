@@ -79,6 +79,7 @@ pub mod manifest;
 #[cfg(not(contextra_loom))]
 pub mod memtable;
 pub mod record;
+pub(crate) mod sealed_blob;
 pub mod segments;
 #[cfg(not(contextra_loom))]
 pub mod sstable;
