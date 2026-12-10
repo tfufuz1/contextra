@@ -4,8 +4,8 @@
 
 // NICHT für Produktion — O(n) Referenzimplementierung
 
+use crate::types::ChunkSlot;
 use crate::types::DistanceMetric;
-use crate::types::DocId;
 
 use crate::distance::compute_distance;
 
@@ -19,7 +19,7 @@ use super::{AcornError, FilteredIndex};
 /// and recall benchmarking.
 #[derive(Debug, Clone)]
 pub struct NaiveReferenceIndex {
-    vectors: Vec<(DocId, Vec<f32>)>,
+    vectors: Vec<(ChunkSlot, Vec<f32>)>,
     metric: DistanceMetric,
 }
 
@@ -33,7 +33,7 @@ impl NaiveReferenceIndex {
     }
 
     /// Creates a `NaiveReferenceIndex` pre-populated with vectors using Euclidean distance.
-    pub fn from_vectors(vectors: Vec<(DocId, Vec<f32>)>) -> Self {
+    pub fn from_vectors(vectors: Vec<(ChunkSlot, Vec<f32>)>) -> Self {
         Self {
             vectors,
             metric: DistanceMetric::Euclidean,
@@ -41,13 +41,13 @@ impl NaiveReferenceIndex {
     }
 
     /// Inserts a document vector into the index.
-    pub fn insert(&mut self, id: DocId, vector: Vec<f32>) {
+    pub fn insert(&mut self, id: ChunkSlot, vector: Vec<f32>) {
         self.vectors.push((id, vector));
     }
 }
 
 impl FilteredIndex for NaiveReferenceIndex {
-    type Predicate = dyn Fn(DocId) -> bool;
+    type Predicate = dyn Fn(ChunkSlot) -> bool;
 
     fn search_knn_acorn(
         &self,
@@ -55,7 +55,7 @@ impl FilteredIndex for NaiveReferenceIndex {
         k: usize,
         predicate: &Self::Predicate,
         _gamma: u32,
-    ) -> Result<Vec<(DocId, f32)>, AcornError> {
+    ) -> Result<Vec<(ChunkSlot, f32)>, AcornError> {
         if k == 0 {
             return Err(AcornError::InvalidK { k });
         }

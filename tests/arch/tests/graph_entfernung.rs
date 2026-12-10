@@ -99,3 +99,58 @@ fn g1_selbsttest_symbolsuche() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Pfade entfallener Graph-Module (graph `G2`, `D-134`).
+const ENTFALLENE_PFADE: [&str; 7] = [
+    "crates/contextra-graph/src/community",
+    "crates/contextra-graph/src/community.rs",
+    "crates/contextra-graph/src/percolation.rs",
+    "crates/contextra-graph/src/path_rag",
+    "crates/contextra-graph/src/hyperedge.rs",
+    "crates/contextra-graph/src/cascade.rs",
+    "crates/contextra-ports/src/graph.rs",
+];
+
+/// Port-Symbole entfallener Module; geprüft in `contextra-ports`, `contextra-testkit`, `contextra-graph`.
+const ENTFALLENE_PORT_SYMBOLE: [&str; 5] = [
+    "GraphCollectionMutation",
+    "HyperEdgeId",
+    "CommunityResolver",
+    "path_rag_at",
+    "graph-connectivity-health",
+];
+
+#[test]
+fn g2_entfallene_graph_module_fehlen() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut verstoesse: Vec<String> = ENTFALLENE_PFADE
+        .iter()
+        .filter(|p| root.join(p).exists())
+        .map(|p| format!("vorhanden: {p}"))
+        .collect();
+    for krate in ["contextra-ports", "contextra-testkit", "contextra-graph"] {
+        let mut dateien = Vec::new();
+        rs_dateien(&root.join("crates").join(krate), &mut dateien);
+        dateien.push(root.join("crates").join(krate).join("Cargo.toml"));
+        for datei in dateien {
+            let Ok(src) = std::fs::read_to_string(&datei) else {
+                continue;
+            };
+            let sauber = if datei.extension().is_some_and(|e| e == "rs") {
+                strip_comments_and_strings(&src)
+            } else {
+                src
+            };
+            for sym in ENTFALLENE_PORT_SYMBOLE {
+                if sauber.contains(sym) {
+                    verstoesse.push(format!("{}: {sym}", datei.display()));
+                }
+            }
+        }
+    }
+    if verstoesse.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("entfallene Graph-Module (D-134, graph G2): {verstoesse:#?}"))
+    }
+}

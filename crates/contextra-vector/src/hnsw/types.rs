@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::error::Result;
 use crate::error::VectorError;
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 use parking_lot::{Mutex, RwLock};
 
 use super::arena::HnswArena;
@@ -31,7 +31,7 @@ pub enum VectorData {
 /// A node in the HNSW graph.
 #[derive(Debug)]
 pub struct HnswNode {
-    pub(crate) doc_id: DocId,
+    pub(crate) doc_id: ChunkSlot,
     pub(crate) vector: VectorData,
     pub(crate) max_layer: usize,
     pub(crate) committed_tx: u64,
@@ -260,7 +260,7 @@ pub struct HnswColdCore {
     pub visited_dead_nodes: AtomicU64,
     pub deleted_nodes: RwLock<RoaringTreemap>,
     /// Document-level erase mask. Arc swapping keeps the search hot path read-only.
-    pub erased_docs: RwLock<std::sync::Arc<std::collections::BTreeSet<DocId>>>,
+    pub erased_docs: RwLock<std::sync::Arc<std::collections::BTreeSet<ChunkSlot>>>,
     pub compute_pool: crate::compute_pool::ComputePool,
     pub rng: std::sync::Arc<dyn crate::types::Rng>,
     pub clock: RwLock<std::sync::Arc<dyn crate::types::Clock>>,
@@ -547,14 +547,14 @@ impl HnswIndex {
     }
 
     /// Marks a document erased in RAM.
-    pub fn erase(&self, doc_id: DocId) -> Result<bool> {
+    pub fn erase(&self, doc_id: ChunkSlot) -> Result<bool> {
         self.remove(doc_id)
     }
 
     /// Erases a document and rewrites the persistent snapshot without erased entries.
     pub fn erase_and_persist(
         &self,
-        doc_id: DocId,
+        doc_id: ChunkSlot,
         path: impl AsRef<std::path::Path>,
     ) -> Result<ErasureReceipt> {
         let ram_zeroized = self.remove(doc_id)?;
@@ -586,11 +586,11 @@ impl HnswIndex {
         self.inner.hot.get_entry_point()
     }
 
-    /// Gibt den internen Knotenindex für eine `DocId` zurück (falls vorhanden und nicht gelöscht).
-    pub fn node_idx_for_doc(&self, doc_id: DocId) -> Option<usize> {
+    /// Gibt den internen Knotenindex für eine `ChunkSlot` zurück (falls vorhanden und nicht gelöscht).
+    pub fn node_idx_for_doc(&self, doc_id: ChunkSlot) -> Option<usize> {
         let map = self.inner.hot.doc_to_node.read();
         let deleted = self.inner.cold.deleted_nodes.read();
-        map.get(&doc_id.inner())
+        map.get(&u64::from(doc_id.as_u32()))
             .copied()
             .filter(|&idx| !deleted.contains(idx as u64))
     }
@@ -619,33 +619,32 @@ impl HnswIndex {
         }
     }
 
-    pub fn all_doc_ids_from_map(&self) -> Vec<DocId> {
+    pub fn all_doc_ids_from_map(&self) -> Vec<ChunkSlot> {
         let map = self.inner.hot.doc_to_node.read();
         let deleted = self.inner.cold.deleted_nodes.read();
         map.iter()
             .filter(|(&_doc_id_raw, &node_idx)| !deleted.contains(node_idx as u64))
-            .map(|(&doc_id_raw, _)| DocId::new(doc_id_raw))
+            .filter_map(|(&doc_id_raw, _)| crate::types::slot_from_raw(doc_id_raw))
             .collect()
     }
 
     /// Returns all non-deleted document IDs and their assigned HNSW max layers.
-    pub fn all_doc_ids_and_layers(&self) -> Vec<(DocId, usize)> {
+    pub fn all_doc_ids_and_layers(&self) -> Vec<(ChunkSlot, usize)> {
         let nodes = self.inner.hot.nodes.read();
         let map = self.inner.hot.doc_to_node.read();
         let deleted = self.inner.cold.deleted_nodes.read();
-        let mut list: Vec<(DocId, usize)> = map
+        let mut list: Vec<(ChunkSlot, usize)> = map
             .iter()
             .filter_map(|(&doc_id_raw, &node_idx)| {
                 if deleted.contains(node_idx as u64) {
                     None
                 } else {
-                    nodes
-                        .get(node_idx)
-                        .map(|n| (DocId::new(doc_id_raw), n.max_layer))
+                    let slot = crate::types::slot_from_raw(doc_id_raw)?;
+                    nodes.get(node_idx).map(|n| (slot, n.max_layer))
                 }
             })
             .collect();
-        list.sort_by_key(|(id, _)| id.inner());
+        list.sort_by_key(|(id, _)| u64::from(id.as_u32()));
         list
     }
 
@@ -929,7 +928,7 @@ impl HnswIndex {
             let rec = node_records
                 .get_mut(i)
                 .ok_or_else(|| VectorError::Index("Node record index out of bounds".into()))?;
-            rec.doc_id = node.doc_id.inner();
+            rec.doc_id = u64::from(node.doc_id.as_u32());
             rec.max_layer = crate::casting::to_u8(node.max_layer)?;
             rec.vector_offset = current_pos;
 

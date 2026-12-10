@@ -5,17 +5,14 @@
 
 pub mod edge_mutation;
 pub mod entity;
-pub mod hyperedge;
 pub mod tombstone;
 
 use arc_swap::ArcSwap;
 use parking_lot::Mutex;
-use std::collections::VecDeque;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
-use crate::error::GraphMutationError;
-use contextra_ports::{GraphCollectionMutation, StorageEngine};
+use contextra_ports::StorageEngine;
 use contextra_types::{DocId, EntityId};
 
 use super::inner::{GraphInner, InnerWriteGuard, MemoryEstimate};
@@ -28,7 +25,6 @@ pub struct CsrGraph {
     pub write_state: Arc<Mutex<GraphInner>>,
     pub storage: Option<Arc<dyn StorageEngine>>,
     pub last_tx_id: AtomicU64,
-    pub cascade_queue: Arc<Mutex<VecDeque<(DocId, crate::hyperedge::HyperEdgeId)>>>,
 }
 
 impl CsrGraph {
@@ -46,7 +42,6 @@ impl CsrGraph {
             write_state: Arc::new(Mutex::new((*initial).clone())),
             storage: None,
             last_tx_id: AtomicU64::new(0),
-            cascade_queue: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
 
@@ -67,7 +62,6 @@ impl CsrGraph {
             write_state: Arc::new(Mutex::new((*initial).clone())),
             storage: Some(storage),
             last_tx_id: AtomicU64::new(0),
-            cascade_queue: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
 
@@ -183,73 +177,5 @@ impl CsrGraph {
             .get(&doc_id)
             .map(|edges| edges.iter().copied().collect())
             .unwrap_or_default()
-    }
-}
-
-impl GraphCollectionMutation for CsrGraph {
-    fn relate_n_ary(
-        &self,
-        predicate_tag: u32,
-        participants: &[contextra_ports::graph::RoleBinding],
-        doc_id: DocId,
-    ) -> std::result::Result<
-        contextra_ports::graph::HyperEdgeId,
-        contextra_ports::graph::GraphMutationError,
-    > {
-        let next_id = crate::hyperedge::HyperEdgeId::new(self.max_hyperedge_id() + 1);
-        let mapped_participants: Vec<crate::hyperedge::RoleBinding> = participants
-            .iter()
-            .map(|p| {
-                crate::hyperedge::RoleBinding::new(
-                    crate::hyperedge::RoleId::new(p.role.inner()),
-                    p.entity,
-                )
-            })
-            .collect();
-
-        let _ = predicate_tag;
-        let hyperedge = self
-            .relate_n_ary(
-                next_id,
-                crate::csr::EdgeType::Default,
-                mapped_participants,
-                1.0,
-                Some(doc_id),
-            )
-            .map_err(|err| match err {
-                GraphMutationError::LockAcquisitionTimeout(msg) => {
-                    contextra_ports::graph::GraphMutationError::LockAcquisitionTimeout(msg)
-                }
-                GraphMutationError::RoleBindingInvalid(msg) => {
-                    contextra_ports::graph::GraphMutationError::RoleBindingInvalid(msg)
-                }
-                GraphMutationError::EpochReclamationPending(epoch) => {
-                    contextra_ports::graph::GraphMutationError::EpochReclamationPending(epoch)
-                }
-                GraphMutationError::InsufficientParticipants { expected, found } => {
-                    contextra_ports::graph::GraphMutationError::InsufficientParticipants {
-                        expected,
-                        found,
-                    }
-                }
-                GraphMutationError::HyperedgeNotFound(id) => {
-                    contextra_ports::graph::GraphMutationError::HyperedgeNotFound(id)
-                }
-                GraphMutationError::InvalidWeight { weight, reason } => {
-                    contextra_ports::graph::GraphMutationError::InvalidWeight { weight, reason }
-                }
-                GraphMutationError::Internal(msg) => {
-                    contextra_ports::graph::GraphMutationError::Internal(msg)
-                }
-                GraphMutationError::DuplicateHyperEdgeId(id) => {
-                    contextra_ports::graph::GraphMutationError::DuplicateHyperEdgeId(
-                        contextra_ports::graph::HyperEdgeId::new(id),
-                    )
-                }
-            })?;
-
-        Ok(contextra_ports::graph::HyperEdgeId::new(
-            hyperedge.id.inner(),
-        ))
     }
 }

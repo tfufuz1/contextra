@@ -56,28 +56,4 @@ impl CsrGraph {
 
         Ok((newly_tombstoned.len(), newly_tombstoned, affected_node_ids))
     }
-
-    // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-TOMBSTONE-001]
-    pub fn tombstone_hyperedge(&self, id: crate::hyperedge::HyperEdgeId, wal_tx: TxId) -> bool {
-        let mut inner = self.inner_write();
-        let inner_ptr = &mut *inner;
-        let existing = match inner_ptr.hyperedges.get(&id) {
-            Some(edge) => {
-                if edge.tx_valid_to.is_some() {
-                    return false;
-                }
-                edge.clone()
-            }
-            None => return false,
-        };
-
-        let mut updated = (*existing).clone();
-        updated.tx_valid_to = Some(wal_tx);
-        let updated_arc = std::sync::Arc::new(updated);
-
-        inner_ptr.unindex_hyperedge(&updated_arc);
-        inner_ptr.hyperedges.insert(id, updated_arc);
-
-        true
-    }
 }

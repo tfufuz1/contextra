@@ -15,7 +15,7 @@ pub mod check {
         ContextSegment, EmbeddingProvider, LlmTextGenerator, LlmTextGeneratorStreaming,
         TextEmbeddingEngine,
     };
-    use crate::graph_index::{CommunityResolver, GraphIndex};
+    use crate::graph_index::GraphIndex;
     use crate::lifecycle::{
         ContextPreparer, GroundingAssessment, GroundingValidator, ResponseGroundingValidator,
     };
@@ -65,8 +65,8 @@ pub mod check {
         drop(t.insert(TxId(1), doc, &[0.0; 4]).await);
     }
 
-    /// Verifies that [`GraphIndex`] and [`CommunityResolver`] methods can be invoked.
-    pub fn assert_graph_index_contract<T: GraphIndex + CommunityResolver>(
+    /// Verifies that [`GraphIndex`] methods can be invoked.
+    pub fn assert_graph_index_contract<T: GraphIndex>(
         t: &T,
         tx: TxId,
         e1: EntityId,
@@ -76,7 +76,6 @@ pub mod check {
         drop(t.add_bidirectional(tx, e1, e2, "rel"));
         drop(t.multi_traverse(&[e1, e2], 2));
         drop(t.multi_traverse_at(&[e1, e2], 2, 0));
-        drop(t.get_community(e1));
     }
 
     /// Verifies that [`GroundingValidator`], [`ResponseGroundingValidator`], and [`ContextPreparer`] can be invoked.

@@ -267,6 +267,26 @@ impl Manifest {
         Self::open_with_io(path, crate::io_seam::StoreEnv::system().io).await
     }
 
+    /// Legt das MANIFEST eines neuen Stores atomar samt `store_format = 7` an (SB-28, `D-92`).
+    ///
+    /// Header, leerer Snapshot und `StoreFormat` gehen in einem Schritt über Temp-Datei, `fsync`
+    /// und Rename auf die Platte, dieselbe Byte-Folge wie beim Rollover. Ein paralleler
+    /// Vorprüfer oder ein Neustart nach Absturz sieht damit nie ein MANIFEST ohne
+    /// `store_format`. Nur unter der Verzeichnissperre und nur bei `StoreOpenKind::Fresh`
+    /// aufrufen; ein leeres MANIFEST wird ersetzt.
+    pub(crate) async fn create_fresh(path: &Path, io: &StoreIo) -> Result<()> {
+        let mut bytes = Vec::with_capacity(64);
+        bytes.extend_from_slice(MANIFEST_HEADER_MAGIC);
+        bytes.push(CURRENT_MANIFEST_VERSION);
+        bytes.extend_from_slice(&ManifestState::default().snapshot_frame()?);
+        bytes.extend_from_slice(&super::entry::encode_batch_frame(&[
+            ManifestEntry::StoreFormat {
+                version: STORE_FORMAT,
+            },
+        ])?);
+        io.write_atomic(path, bytes).await
+    }
+
     /// Opens or creates an append-only Manifest file with the selected I/O port.
     pub(crate) async fn open_with_io(path: impl AsRef<Path>, io: StoreIo) -> Result<Self> {
         let path = path.as_ref().to_path_buf();

@@ -7,7 +7,7 @@
 
 use crate::error::Result;
 use crate::error::VectorError;
-use crate::types::DocId;
+use crate::types::ChunkSlot;
 use std::collections::BTreeSet;
 use zeroize::Zeroize;
 
@@ -18,7 +18,7 @@ use super::types::{Candidate, HnswIndex, VectorData};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeletionStats {
     /// Document ID that was deleted.
-    pub doc_id: DocId,
+    pub doc_id: ChunkSlot,
     /// Number of neighborhood edges repaired (backlinks removed/replaced).
     pub repaired_edges: usize,
     /// Number of replacement attempts where no valid replacement candidate existed.
@@ -35,11 +35,11 @@ pub trait GhostFreeVectorIndex {
     /// # Invariant
     /// `INV-DELETION-2`: After `Ok(stats)` returns, no neighborhood pointer in the entire index
     /// references `doc_id`.
-    fn remove_with_graph_repair(&mut self, doc_id: DocId) -> Result<DeletionStats>;
+    fn remove_with_graph_repair(&mut self, doc_id: ChunkSlot) -> Result<DeletionStats>;
 }
 
 impl GhostFreeVectorIndex for HnswIndex {
-    fn remove_with_graph_repair(&mut self, doc_id: DocId) -> Result<DeletionStats> {
+    fn remove_with_graph_repair(&mut self, doc_id: ChunkSlot) -> Result<DeletionStats> {
         // Lock hierarchy: 1. write_mutex
         let _write_lock = self.inner.hot.write_mutex.lock();
 
@@ -56,7 +56,7 @@ impl GhostFreeVectorIndex for HnswIndex {
         // Find target node index from doc_to_node
         let target_idx = {
             let doc_map = self.inner.hot.doc_to_node.read();
-            match doc_map.get(&doc_id.inner()).copied() {
+            match doc_map.get(&u64::from(doc_id.as_u32())).copied() {
                 Some(idx) => idx,
                 None => return Err(VectorError::NodeNotFound(doc_id)),
             }
@@ -264,7 +264,7 @@ impl GhostFreeVectorIndex for HnswIndex {
                         v.as_mut_slice().zeroize();
                     }
                 }
-                node.doc_id = DocId::MIN;
+                node.doc_id = ChunkSlot::ZERO;
             }
             drop(nodes_write);
 
@@ -296,7 +296,9 @@ impl HnswIndex {
     /// Returns `Ok(true)` if the document was found and removed, or `Ok(false)` if
     /// it was not found or already deleted.
     pub fn remove_with_repair(&mut self, id: &u64) -> Result<bool> {
-        let doc_id = DocId::new(*id);
+        let Some(doc_id) = crate::types::slot_from_raw(*id) else {
+            return Ok(false);
+        };
         match self.remove_with_graph_repair(doc_id) {
             Ok(_) => Ok(true),
             Err(VectorError::NodeNotFound(_)) => Ok(false),
@@ -385,10 +387,10 @@ impl HnswIndex {
     /// Markiert den Knoten deterministisch als gelöscht, nullt den Vektorspeicher im Slot
     /// und entfernt die ID aus der Dokumentenzuordnung.
     /// Gibt `Ok(true)` zurück, falls das Dokument existierte, andernfalls `Ok(false)`.
-    pub fn remove(&self, doc_id: DocId) -> Result<bool> {
+    pub fn remove(&self, doc_id: ChunkSlot) -> Result<bool> {
         let _write_lock = self.inner.hot.write_mutex.lock();
         let doc_map = self.inner.hot.doc_to_node.read();
-        let target_idx_opt = doc_map.get(&doc_id.inner()).copied();
+        let target_idx_opt = doc_map.get(&u64::from(doc_id.as_u32())).copied();
         drop(doc_map);
 
         let Some(idx) = target_idx_opt else {
@@ -413,7 +415,7 @@ impl HnswIndex {
                     super::types::VectorData::F32(v) => v.as_mut_slice().zeroize(),
                     super::types::VectorData::U8(v) => v.as_mut_slice().zeroize(),
                 }
-                node.doc_id = DocId::MIN;
+                node.doc_id = ChunkSlot::ZERO;
             }
         }
 

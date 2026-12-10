@@ -6,86 +6,19 @@
 //! Bei aktiviertem transitionalen Feature `ports-compat` stehen verlustfreie Konvertierungen
 //! zu den Workspace-Typen bereit.
 
-use std::fmt;
-
 /// Dichter Chunk-Slot-Bezeichner innerhalb einer Collection-Generation (SPEC §6.9).
 pub use contextra_types::ChunkSlot;
 
-/// Dokumenten-Identifikator (64-Bit).
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-#[repr(transparent)]
-pub struct DocId(pub u64);
+pub use contextra_types::TxId;
 
-impl DocId {
-    /// Kleinstmöglicher Bezeichner.
-    pub const MIN: Self = Self(0);
-
-    /// Erstellt eine neue `DocId`.
-    pub const fn new(id: u64) -> Self {
-        Self(id)
+/// Rohwert eines `doc_id`-Felds (u64, Plattenformat) als `ChunkSlot`.
+/// `None`, wenn der Wert den dichten 32-Bit-Slotraum verlässt.
+pub(crate) fn slot_from_raw(raw: u64) -> Option<ChunkSlot> {
+    if raw > u64::from(u32::MAX) {
+        return None;
     }
-
-    /// Gibt den inneren ganzzahligen Wert zurück.
-    pub const fn inner(&self) -> u64 {
-        self.0
-    }
-
-    /// Erzeugt eine DocId aus einem Schlüssel-String via Hashing.
-    pub fn from_key(key: &str) -> Result<Self, crate::error::VectorError> {
-        let hash = blake3::hash(key.as_bytes());
-        let bytes = hash.as_bytes();
-        let mut num_bytes = [0u8; 8];
-        num_bytes.copy_from_slice(&bytes[..8]);
-        Ok(Self(u64::from_le_bytes(num_bytes)))
-    }
-}
-
-impl fmt::Display for DocId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "DocId({})", self.0)
-    }
-}
-
-impl From<u64> for DocId {
-    fn from(val: u64) -> Self {
-        Self(val)
-    }
-}
-
-/// Transaktions-Identifikator (64-Bit).
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-#[repr(transparent)]
-pub struct TxId(pub u64);
-
-impl TxId {
-    /// Transaktion 0 (System/Baseline).
-    pub const SYSTEM: Self = Self(0);
-
-    /// Erstellt eine neue `TxId`.
-    pub const fn new(id: u64) -> Self {
-        Self(id)
-    }
-
-    /// Gibt den numerischen Wert zurück.
-    pub const fn as_u64(&self) -> u64 {
-        self.0
-    }
-}
-
-impl fmt::Display for TxId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "TxId({})", self.0)
-    }
-}
-
-impl From<u64> for TxId {
-    fn from(val: u64) -> Self {
-        Self(val)
-    }
+    #[expect(clippy::cast_possible_truncation, reason = "oben auf u32::MAX begrenzt")]
+    Some(ChunkSlot(raw as u32))
 }
 
 /// Unterstützte Distanzmetriken für Vektorräume.
@@ -106,7 +39,7 @@ pub enum DistanceMetric {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScoredDocument {
     /// Dokument-ID des Treffers.
-    pub doc_id: DocId,
+    pub doc_id: ChunkSlot,
     /// Ähnlichkeitswert (Score, höher ist ähnlicher).
     pub score: f32,
     /// Distanzwert (niedriger ist näher).
@@ -115,7 +48,7 @@ pub struct ScoredDocument {
 
 impl ScoredDocument {
     /// Erzeugt ein neues ScoredDocument.
-    pub fn new(doc_id: DocId, score: f32, distance: f32) -> Self {
+    pub fn new(doc_id: ChunkSlot, score: f32, distance: f32) -> Self {
         Self {
             doc_id,
             score,
@@ -159,14 +92,6 @@ pub struct VectorIndexStats {
     /// Anzahl durchgeführter Rebuilds.
     #[serde(default)]
     pub rebuild_count: u64,
-}
-
-impl TxId {
-    /// Rohwert der Transaktions-ID.
-    #[inline]
-    pub fn inner(&self) -> u64 {
-        self.0
-    }
 }
 
 #[cfg(test)]

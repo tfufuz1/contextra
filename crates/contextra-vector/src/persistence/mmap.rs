@@ -77,7 +77,7 @@ fn validate_layout(header: &HnswHeader, header_len: usize, payload_end: usize) -
             return Err(VectorError::Format(FormatError::OffsetOrder));
         }
         if connections_offset < nodes_end {
-            // V2/V3 tragen die DocId-Breite nicht im Header: ein zu kleiner Knotenbereich heißt dort
+            // V2/V3 tragen die ChunkSlot-Breite nicht im Header: ein zu kleiner Knotenbereich heißt dort
             // „mit anderer Breite geschrieben“. Ab V4 prüft der Header die Breite selbst.
             return Err(VectorError::Format(
                 if matches!(
@@ -194,7 +194,7 @@ impl MmapIndex {
                 super::HNSW_VERSION_V2 | super::HNSW_VERSION_V3
             )
         {
-            // V2/V3 kennen die DocId-Breite nicht im Header: der erste Vektor muss direkt hinter
+            // V2/V3 kennen die ChunkSlot-Breite nicht im Header: der erste Vektor muss direkt hinter
             // dem Knotenbereich beginnen, sonst wurde die Datei mit anderer Breite geschrieben.
             let rec0 = index_obj.get_node_record(0)?;
             let expected_vector_offset = nodes_end(&index_obj.header)?;

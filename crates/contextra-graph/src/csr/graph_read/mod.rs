@@ -3,9 +3,7 @@
 //! # Zweck
 //! Bündelt Nachbarschaftsabfragen, PageRank-Evaluation und Pfadfindungszugriffe.
 
-pub mod communities;
 pub mod pagerank;
-pub mod path_rag;
 
 use contextra_types::{EntityId, Result};
 

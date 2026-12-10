@@ -229,7 +229,7 @@ fn vec_wp01_allow_gate_erkennt_verstoesse() {
 }
 
 /// VEC-WP-10: `contextra-vector` definiert keine eigenen Port-Typen. Die Liste schrumpft je Teilschritt.
-const VEC_PORT_AUSSTEHEND: &[&str] = &["DocId", "TxId"];
+const VEC_PORT_AUSSTEHEND: &[&str] = &[];
 
 #[test]
 fn vec_wp10_no_local_port_types() {

@@ -49,12 +49,6 @@ pub struct GraphInner {
     pub(crate) pending_edge_count: usize,
     pub(crate) is_dirty: bool,
 
-    pub(crate) hyperedges:
-        CowShardMap<crate::hyperedge::HyperEdgeId, Arc<crate::hyperedge::HyperEdge>>,
-    pub(crate) doc_to_hyperedges: CowSetMap<DocId, crate::hyperedge::HyperEdgeId>,
-    pub(crate) hyperedge_index: CowSetMap<EntityId, crate::hyperedge::HyperEdgeId>,
-    pub(crate) child_to_parents:
-        CowSetMap<crate::hyperedge::HyperEdgeId, crate::hyperedge::HyperEdgeId>,
 }
 
 #[inline]
@@ -94,39 +88,6 @@ impl GraphInner {
             tombstoned_edges: Arc::new(HashSet::new()),
             pending_edge_count: 0,
             is_dirty: false,
-            hyperedges: CowShardMap::new(),
-            doc_to_hyperedges: CowSetMap::new(),
-            hyperedge_index: CowSetMap::new(),
-            child_to_parents: CowSetMap::new(),
-        }
-    }
-
-    /// Nimmt `edge` in `hyperedges` und die drei Sekundärindizes auf (O(Delta)).
-    pub(crate) fn index_hyperedge(&mut self, edge: Arc<crate::hyperedge::HyperEdge>) {
-        let id = edge.id;
-        if let Some(doc_id) = edge.source_doc_id {
-            self.doc_to_hyperedges.insert_member(doc_id, id);
-        }
-        for participant in edge.participants.iter() {
-            self.hyperedge_index.insert_member(participant.entity, id);
-        }
-        for &child_id in edge.child_edge_ids.iter() {
-            self.child_to_parents.insert_member(child_id, id);
-        }
-        self.hyperedges.insert(id, edge);
-    }
-
-    /// Entfernt `edge` aus den drei Sekundärindizes; `hyperedges` bleibt unberührt.
-    pub(crate) fn unindex_hyperedge(&mut self, edge: &crate::hyperedge::HyperEdge) {
-        let id = edge.id;
-        if let Some(doc_id) = edge.source_doc_id {
-            self.doc_to_hyperedges.remove_member(&doc_id, &id);
-        }
-        for participant in edge.participants.iter() {
-            self.hyperedge_index.remove_member(&participant.entity, &id);
-        }
-        for child_id in edge.child_edge_ids.iter() {
-            self.child_to_parents.remove_member(child_id, &id);
         }
     }
 

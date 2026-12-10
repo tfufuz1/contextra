@@ -9,7 +9,7 @@ use ahash::AHashMap;
 use parking_lot::Mutex;
 
 use crate::error::{Result, VectorError};
-use crate::types::{DocId, TxId};
+use crate::types::{ChunkSlot, TxId};
 
 /// Maximale Anzahl gepufferter Operationen je Transaktion.
 pub const MAX_OPS_PER_TX: usize = 10_000;
@@ -24,9 +24,12 @@ const ENTRY_OVERHEAD_BYTES: usize = 32;
 #[derive(Debug, Clone, PartialEq)]
 pub enum VectorStagingOp {
     /// Insertion or update of a vector for a document.
-    Insert { doc_id: DocId, embedding: Vec<f32> },
+    Insert {
+        doc_id: ChunkSlot,
+        embedding: Vec<f32>,
+    },
     /// Deletion of a document vector.
-    Delete { doc_id: DocId },
+    Delete { doc_id: ChunkSlot },
 }
 
 impl VectorStagingOp {
