@@ -15,6 +15,7 @@
 mod commit_core_batch_rollback;
 mod disk_full_during_write;
 mod durability_outcome_typed;
+mod group_commit_actor;
 mod st_befunde_fault;
 mod t_apply_1_replay_over_budget;
 mod t_out_1_flusher_drop;

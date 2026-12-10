@@ -64,6 +64,8 @@ mod group_commit_leader_cancel_chain;
 mod group_commit_stress;
 mod io_seam_temp_names;
 mod lazy_scan_merge;
+mod lsm_lifecycle;
+mod lsm_robustness_fixes;
 mod lsm_storage_merge_operator;
 mod manifest_compaction_audit;
 mod manifest_corruption;
