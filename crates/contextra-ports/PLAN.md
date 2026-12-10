@@ -129,7 +129,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-store` | `CommitApplier` wird vom Applier-Task gerufen | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-testkit` | gibt sie ab (ports Schritt 2) | `crates/contextra-testkit/PLAN.md` §14 |
 | `contextra-infer-http` | `Reranker`-Trait (ports Schritt 4) | `crates/contextra-infer-http/PLAN.md` §14 |
-| `contextra-graph` | ✔ `GraphCollectionMutation`, `CommunityResolver`, `path_rag_at` entfernt (graph `G2`); ✔ `GraphIndex` synchron und nur lesend (graph `G4`) | `crates/contextra-graph/PLAN.md` §14 |
+| `contextra-graph` | ✔ `GraphCollectionMutation`, `CommunityResolver`, `path_rag_at` entfernt (graph `G2`); ✔ `GraphIndex` synchron und nur lesend (graph `G4`); ✔ `SourceScope` (`AllSources`, `AllowedSources`) statt `seq_no` (graph `G5`) | `crates/contextra-graph/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
@@ -140,3 +140,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/crypto-s6` | `Vfs::write_atomic_private` neu (Standard: `Io(Unsupported)`, fail-closed); `Arc<T>` leitet weiter | D-123 |
 | 09.12.2026 | `plan/store-s2` | Gegenstück `store` Schritt 2 (`V3E`): `CommitApplier::apply_batch`/`freeze_at` im Store-Pfad über `vectors_survive_close_reopen` und `two_collections_keep_both_hnsw` belegt | D-127, ST-02, ST-13 |
 | 10.12.2026 | `store WPS-03` | `CommitApplier::restore(&FrozenViews)` ohne Default (E-5); `NoopCommitApplier` ausdrücklich ohne Wirkung; Doku-Beispiel ergänzt | E-5, SB-01 |
+| 10.12.2026 | `HEAD` | Gegenstück graph `G5`: `GraphIndex` liest über `&dyn SourceScope` statt `seq_no`; `AllowedSources` lässt Kanten ohne Herkunft nicht zu | D-150 |

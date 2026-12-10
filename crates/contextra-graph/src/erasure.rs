@@ -50,30 +50,14 @@ impl GraphScanner {
         let canary = CsrGraph::new();
         // Literal passt zu beiden `DocId`-Breiten (u64 und `docid-128`).
         let canary_doc = DocId::new(0xFFFF_FFFE);
-        {
-            let mut inner = canary.inner_write();
-            let idx_a = inner.get_or_create_index(EntityId::new(1));
-            let idx_b = inner.get_or_create_index(EntityId::new(2));
-            Arc::make_mut(&mut inner.doc_to_edges)
-                .entry(canary_doc)
-                .or_default()
-                .insert((EntityId::new(1), EntityId::new(2)));
-            inner.pending_edges.push_edge(
-                idx_a,
-                crate::csr::types::EdgePayload {
-                    target: idx_b,
-                    weight: 1.0,
-                    tx_valid_from: None,
-                    tx_valid_to: None,
-                    business_valid_from: None,
-                    business_valid_to: None,
-                    source_doc_id: Some(canary_doc),
-                },
-            );
-            inner.pending_edge_count += 1;
-            inner.is_dirty = true;
-            inner.publish();
-        }
+        canary.insert_edge_direct_with_validity(
+            EntityId::new(1),
+            EntityId::new(2),
+            1.0,
+            None,
+            None,
+            Some(canary_doc),
+        )?;
         // KA-01: Dieselbe Scan-Routine wie im Ziel-Scan muss das Kanarien-Dokument finden.
         let mut hits = 0u64;
         Self::scan_graph(
@@ -148,22 +132,6 @@ impl GraphScanner {
                 }
             }
         }
-
-        for ((tx_id, from_ent), edges) in inner.staged_edges.iter() {
-            for (pos, edge) in edges.iter().enumerate() {
-                if let Some(doc_id) = edge.source_doc_id {
-                    if matches(doc_id) {
-                        let key = format!(
-                            "staged_edge:{}:{}:{pos}:{}",
-                            tx_id.inner(),
-                            from_ent.inner(),
-                            doc_id.inner()
-                        );
-                        sink(*blake3::hash(key.as_bytes()).as_bytes());
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -229,129 +197,24 @@ impl GraphErasure {
         {
             let mut inner = self.graph.inner_write();
 
-            // 1. doc_to_edges bereinigen & zugehörige Kanten für CSR-Tombstoning vormerken
+            // 1. Herkunftsindex bereinigen.
             let matching_docs: Vec<DocId> = inner
                 .doc_to_edges
                 .keys()
                 .copied()
                 .filter(|d| matches(*d))
                 .collect();
-            let mut tombstoned_pairs: Vec<(EntityId, EntityId)> = Vec::new();
             if !matching_docs.is_empty() {
                 let d2e = Arc::make_mut(&mut inner.doc_to_edges);
                 for doc_id in matching_docs {
-                    if let Some(pairs) = d2e.remove(&doc_id) {
-                        tombstoned_pairs.extend(pairs);
-                    }
-                }
-            }
-            for (from, to) in tombstoned_pairs {
-                if let (Some(&f_idx), Some(&t_idx)) =
-                    (inner.id_map.get(&from), inner.id_map.get(&to))
-                {
-                    if Arc::make_mut(&mut inner.tombstoned_edges).insert((f_idx, t_idx)) {
-                        units_committed = units_committed.saturating_add(1);
-                        bytes_freed = bytes_freed.saturating_add(edge_bytes);
-                        inner.is_dirty = true;
-                    }
+                    d2e.remove(&doc_id);
                 }
             }
 
-            // 2. Direkte CSR-Kanten mit passender source_doc_id tombstonen
-            let mut csr_tombstones = Vec::new();
-            let node_count = inner.offsets.len().saturating_sub(1);
-            for f_idx in 0..node_count {
-                let start = inner.offsets.get(f_idx).copied().unwrap_or(0);
-                let end = inner.offsets.get(f_idx + 1).copied().unwrap_or(0);
-                for j in start..end {
-                    if let Some(doc_id) = inner.source_doc_id_at(j) {
-                        if matches(doc_id) {
-                            if let Some(&t_idx) = inner.targets.get(j) {
-                                csr_tombstones.push((f_idx, t_idx));
-                            }
-                        }
-                    }
-                }
-            }
-            if !csr_tombstones.is_empty() {
-                let mut inserted = 0u64;
-                {
-                    let tombstones = Arc::make_mut(&mut inner.tombstoned_edges);
-                    for pair in csr_tombstones {
-                        if tombstones.insert(pair) {
-                            inserted = inserted.saturating_add(1);
-                        }
-                    }
-                }
-                if inserted > 0 {
-                    units_committed = units_committed.saturating_add(inserted);
-                    bytes_freed = bytes_freed.saturating_add(inserted.saturating_mul(edge_bytes));
-                    inner.is_dirty = true;
-                }
-            }
-
-            // 3. Unkompaktierte pending_edges bereinigen
-            let pending_nodes: Vec<usize> = inner
-                .pending_edges
-                .iter()
-                .filter_map(|(from_idx, edges)| {
-                    if edges.iter().any(|e| e.source_doc_id.is_some_and(matches)) {
-                        Some(from_idx)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            for from_idx in pending_nodes {
-                if let Some(edges) = inner.pending_edges.get_mut_list(from_idx) {
-                    let before = edges.len();
-                    edges.retain(|e| !e.source_doc_id.is_some_and(matches));
-                    let removed_edges = before.saturating_sub(edges.len());
-                    let removed = removed_edges as u64;
-                    if removed > 0 {
-                        units_committed = units_committed.saturating_add(removed);
-                        bytes_freed =
-                            bytes_freed.saturating_add(removed.saturating_mul(edge_bytes));
-                        inner.pending_edge_count =
-                            inner.pending_edge_count.saturating_sub(removed_edges);
-                        inner.is_dirty = true;
-                    }
-                }
-            }
-
-            // 4. Gestagede edges bereinigen
-            let staged_keys: Vec<(contextra_types::TxId, EntityId)> = inner
-                .staged_edges
-                .iter()
-                .filter_map(|(&k, edges)| {
-                    if edges.iter().any(|e| e.source_doc_id.is_some_and(matches)) {
-                        Some(k)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if !staged_keys.is_empty() {
-                let staged = Arc::make_mut(&mut inner.staged_edges);
-                for key in staged_keys {
-                    if let Some(edges) = staged.get_mut(&key) {
-                        let before = edges.len();
-                        edges.retain(|e| !e.source_doc_id.is_some_and(matches));
-                        let removed = before.saturating_sub(edges.len()) as u64;
-                        if removed > 0 {
-                            units_committed = units_committed.saturating_add(removed);
-                            bytes_freed =
-                                bytes_freed.saturating_add(removed.saturating_mul(edge_bytes));
-                        }
-                        if edges.is_empty() {
-                            staged.remove(&key);
-                        }
-                    }
-                }
-            }
-
-            // 5. Kompaktierung entfernt physisch getombstonete Kanten aus den CSR-Arrays
-            inner.compact();
+            // 2. Kanten mit passender Herkunft physisch entfernen (CSR und Pending, `D-150`).
+            let removed = inner.retain_edges(|_, e| !e.source_doc_id.is_some_and(matches)) as u64;
+            units_committed = units_committed.saturating_add(removed);
+            bytes_freed = bytes_freed.saturating_add(removed.saturating_mul(edge_bytes));
             inner.publish();
         }
 
@@ -562,7 +425,6 @@ mod tests {
 
     async fn graph_erasure_removes_edges_and_passes_scanner_body() {
         let graph = Arc::new(CsrGraph::new());
-        let tx = TxId::new(1);
         let doc1 = DocId::new(42);
         let doc2 = DocId::new(99);
         let e1 = EntityId::new(1);
@@ -570,26 +432,22 @@ mod tests {
         let e3 = EntityId::new(3);
 
         graph
-            .add_entity(tx, contextra_types::Entity::new(e1, "A", "T"))
-            .await
+            .add_entity(contextra_types::Entity::new(e1, "A", "T"))
             .expect("e1");
         graph
-            .add_entity(tx, contextra_types::Entity::new(e2, "B", "T"))
-            .await
+            .add_entity(contextra_types::Entity::new(e2, "B", "T"))
             .expect("e2");
         graph
-            .add_entity(tx, contextra_types::Entity::new(e3, "C", "T"))
-            .await
+            .add_entity(contextra_types::Entity::new(e3, "C", "T"))
             .expect("e3");
 
         let mut edge1 = contextra_types::Edge::new(e1, e2, "rel");
         edge1.source_doc_id = Some(doc1);
-        graph.add_edge(tx, edge1).await.expect("edge1");
+        graph.add_edge(edge1).expect("edge1");
 
         let mut edge2 = contextra_types::Edge::new(e2, e3, "rel");
         edge2.source_doc_id = Some(doc2);
-        graph.add_edge(tx, edge2).await.expect("edge2");
-        graph.commit(tx);
+        graph.add_edge(edge2).expect("edge2");
         graph.compact();
 
         let layer = GraphErasure::new(Arc::clone(&graph));
@@ -635,5 +493,13 @@ mod tests {
         assert_eq!(after.remaining(), 0);
         assert!(graph.edges_for_doc(doc1).is_empty());
         assert_eq!(graph.edges_for_doc(doc2).len(), 1);
+        // D-150: physisch entfernt, nicht nur ausgeblendet.
+        assert_eq!(
+            graph.edge_count(),
+            1,
+            "nur die Kante von doc2 bleibt physisch"
+        );
+        assert!(graph.neighbors(e1).is_empty());
+        assert_eq!(graph.neighbors(e2), vec![e3]);
     }
 }

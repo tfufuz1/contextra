@@ -6,7 +6,7 @@
 use super::super::*;
 use crate::csr::inner::GraphInner;
 use crate::csr::types::CsrGraphConfig;
-use contextra_types::{DocId, Edge, Entity, EntityId, TxId};
+use contextra_types::{DocId, Edge, Entity, EntityId};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -18,25 +18,18 @@ fn test_rcu_snapshot_isolation_no_torn_reads() {
 
 async fn test_rcu_snapshot_isolation_no_torn_reads_body() {
     let graph = Arc::new(CsrGraph::new());
-    let tx = TxId::new(1);
 
     for i in 1..=500 {
         graph
-            .add_entity(tx, Entity::new(EntityId::new(i), format!("N{i}"), "Type"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Type"))
             .unwrap();
     }
     for i in 1..500 {
         graph
             .as_ref()
-            .add_edge(
-                tx,
-                Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel").with_weight(1.0),
-            )
-            .await
+            .add_edge(Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel").with_weight(1.0))
             .unwrap();
     }
-    graph.commit(tx);
 
     // Reader acquires point-in-time RCU snapshot BEFORE compaction
     let snapshot_v1 = graph.inner_read();
@@ -50,24 +43,17 @@ async fn test_rcu_snapshot_isolation_no_torn_reads_body() {
     );
 
     // Mutate graph with additional transaction
-    let tx2 = TxId::new(2);
     for i in 501..=1000 {
         graph
-            .add_entity(tx2, Entity::new(EntityId::new(i), format!("N{i}"), "Type"))
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Type"))
             .unwrap();
     }
     for i in 500..1000 {
         graph
             .as_ref()
-            .add_edge(
-                tx2,
-                Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel").with_weight(1.0),
-            )
-            .await
+            .add_edge(Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel").with_weight(1.0))
             .unwrap();
     }
-    graph.commit(tx2);
     graph.compact(); // Trigger full CSR compaction
 
     // Snapshot held by v1 MUST remain isolated on v1 state without torn reads
@@ -104,17 +90,11 @@ async fn test_rcu_concurrent_readers_never_block_during_compaction_body() {
         ..Default::default()
     }));
 
-    let setup_tx = TxId::new(1);
     for i in 1..=200 {
         graph
-            .add_entity(
-                setup_tx,
-                Entity::new(EntityId::new(i), format!("N{i}"), "Node"),
-            )
-            .await
+            .add_entity(Entity::new(EntityId::new(i), format!("N{i}"), "Node"))
             .unwrap();
     }
-    graph.commit(setup_tx);
 
     // Reader und Writer laufen echt parallel. Geprüft wird Fortschritt und Fehlerfreiheit,
     // keine Latenz: Wanduhr-Schwellen sind auf geteilten Rechnern nicht deterministisch.
@@ -141,15 +121,12 @@ async fn test_rcu_concurrent_readers_never_block_during_compaction_body() {
 
     const WRITES: u64 = 200;
     for iter in 1..=WRITES {
-        let tx = TxId::new(10 + iter);
         let src = EntityId::new((iter % 150) + 1);
         let dst = EntityId::new(((iter * 3) % 150) + 1);
         graph
             .as_ref()
-            .add_edge(tx, Edge::new(src, dst, "link").with_weight(0.9))
-            .await
+            .add_edge(Edge::new(src, dst, "link").with_weight(0.9))
             .unwrap();
-        graph.commit(tx);
         graph.compact_within_budget();
     }
     stop.store(true, Ordering::Release);
@@ -171,23 +148,12 @@ fn test_ppr_read_contract_stub() {
 
 async fn test_ppr_read_contract_stub_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
     let id1 = EntityId::new(1);
     let id2 = EntityId::new(2);
 
-    graph
-        .add_entity(tx, Entity::new(id1, "P1", "Person"))
-        .await
-        .unwrap();
-    graph
-        .add_entity(tx, Entity::new(id2, "P2", "Person"))
-        .await
-        .unwrap();
-    graph
-        .add_edge(tx, Edge::new(id1, id2, "knows"))
-        .await
-        .unwrap();
-    graph.commit(tx);
+    graph.add_entity(Entity::new(id1, "P1", "Person")).unwrap();
+    graph.add_entity(Entity::new(id2, "P2", "Person")).unwrap();
+    graph.add_edge(Edge::new(id1, id2, "knows")).unwrap();
 
     // PPR contract: inner_read() returns point-in-time immutable Guard<Arc<GraphInner>>
     let snapshot = graph.inner_read();
@@ -216,7 +182,6 @@ fn test_source_doc_id_provenance_and_compact_isolation() {
 
 async fn test_source_doc_id_provenance_and_compact_isolation_body() {
     let graph = Arc::new(CsrGraph::new());
-    let tx = TxId::new(1);
 
     let id1 = EntityId::new(10);
     let id2 = EntityId::new(20);
@@ -237,30 +202,12 @@ async fn test_source_doc_id_provenance_and_compact_isolation_body() {
 
     // Edge 10 -> 20 from doc100
     graph
-        .insert_edge_direct_with_bitemporal_validity(
-            id1,
-            id2,
-            1.0,
-            Some(tx),
-            None,
-            None,
-            None,
-            Some(doc100),
-        )
+        .insert_edge_direct_with_validity(id1, id2, 1.0, None, None, Some(doc100))
         .unwrap();
 
     // Edge 20 -> 30 from doc200
     graph
-        .insert_edge_direct_with_bitemporal_validity(
-            id2,
-            id3,
-            1.0,
-            Some(tx),
-            None,
-            None,
-            None,
-            Some(doc200),
-        )
+        .insert_edge_direct_with_validity(id2, id3, 1.0, None, None, Some(doc200))
         .unwrap();
 
     // Before compact

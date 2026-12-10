@@ -1,315 +1,319 @@
 // ANCHOR[contextra-graph:SRC-CSR-GRAPH-INDEX-MUTATIONS-001]
-//! Schreibmethoden von `CsrGraph` (Anwenden; nicht Teil des lesenden `GraphIndex`-Ports, graph `G4`).
+//! Schreibseite von `CsrGraph`: atomare Batches (graph `G5`, `D-150`).
 //!
 //! # Zweck
-//! Ermöglicht das transaktionale Hinzufügen und Entfernen von Kanten und Entitäten.
+//! Ein [`GraphBatch`] wird mit [`CsrGraph::apply`] ganz oder gar nicht übernommen und mit
+//! einem einzigen `publish()` sichtbar (`I-GRA-3`). Der Graph führt kein Staging und keine
+//! eigenen Transaktionen: Die Atomarität eines Commits liefert der Aufrufer (ab `G7` der
+//! `CommitApplier`), Sichtbarkeit entscheidet beim Lesen der `SourceScope`.
 
-use std::sync::atomic::Ordering;
+use ahash::AHashSet as HashSet;
 
-use contextra_types::{ContextraError, Entity, EntityId, Result, TxId};
+use contextra_types::{ContextraError, Edge, Entity, EntityId, Result};
 
 use super::super::graph_write::CsrGraph;
-use super::super::inner::sentinel_entity;
-use super::super::types::{
-    EdgePayload, PersistedEdgePayload, StagedEdgePayload, GRAPH_ENTITY_DELETED_PREFIX,
-    GRAPH_ENTITY_PREFIX,
-};
-use super::super::visibility::is_suspicious_tx_id;
-use super::collect_entity_incident_edges;
+use super::super::inner::{sentinel_entity, GraphInner};
+use super::super::types::{EdgePayload, InternalIndex};
 
-fn validate_tx_id_heuristic(tx: TxId, op_name: &str) {
-    debug_assert!(
-        tx != TxId::INVALID && tx.is_valid_origin(),
-        "TxId {} verletzt AGT-GRAPH-001 Origin-Invariante — Sentinel TxId(0) oder Wall-Clock-abgeleitete IDs korrumpieren rollback_to_tx()-Kausalordnung",
-        tx
-    );
-    if is_suspicious_tx_id(tx) {
-        tracing::warn!(
-            tx_id = tx.inner(),
-            hint = if tx == TxId::INVALID { "Sentinel TxId(0)" } else { "Wall-Clock-ns-Bereich" },
-            "AGT-GRAPH-001: Verdächtiger oder unallozierter TxId in {} (weder im plausiblen next_tx-Bereich noch im INTERNAL_BASE-Bereich [u64::MAX - 1_000_000]) — \
-             möglicherweise unalloziert oder aus Wall-Clock-Nanosekunden abgeleitet.",
-            op_name
-        );
-    }
+/// Eine Änderung in einem [`GraphBatch`].
+#[derive(Debug, Clone)]
+pub(crate) enum GraphOp {
+    UpsertEntity(Entity),
+    AddEdge(Edge),
+    RemoveEdge(EntityId, EntityId),
+    RemoveEntity(EntityId),
 }
 
-impl CsrGraph {
-    /// Entfernt eine Entität samt aller ein- und ausgehenden Kanten und schreibt
-    /// bei angebundenem Storage den Löschmarker. Unbekannte Entitäten sind ein No-op.
-    pub async fn remove_entity(&self, tx: TxId, entity: EntityId) -> Result<()> {
-        let (target_idx, outgoing_targets, incoming_sources) = {
-            let inner = self.inner_read();
-            let idx = match inner.id_map.get(&entity) {
-                Some(&i) => i,
-                None => return Ok(()),
-            };
-            let (outgoing, incoming) = collect_entity_incident_edges(&inner, idx);
-            (idx, outgoing, incoming)
-        };
+/// Geordnete Folge von Graph-Änderungen, die atomar übernommen wird.
+#[derive(Debug, Clone, Default)]
+pub struct GraphBatch {
+    pub(crate) ops: Vec<GraphOp>,
+}
 
-        for to_id in outgoing_targets {
-            self.remove_edge(tx, entity, to_id).await?;
-        }
-        for from_id in incoming_sources {
-            self.remove_edge(tx, from_id, entity).await?;
-        }
+impl GraphBatch {
+    /// Leerer Batch.
+    pub fn new() -> Self {
+        Self::default()
+    }
 
-        {
-            let mut inner = self.inner_write();
-            inner.id_map.remove(&entity);
-            if let Some(slot) = inner.entities.get_mut(target_idx) {
-                *slot = sentinel_entity();
+    /// Legt eine Entität an oder ersetzt sie.
+    pub fn upsert_entity(&mut self, entity: Entity) -> &mut Self {
+        self.ops.push(GraphOp::UpsertEntity(entity));
+        self
+    }
+
+    /// Fügt eine gerichtete Kante hinzu; Herkunft und Geschäftszeit kommen aus `edge`.
+    pub fn add_edge(&mut self, edge: Edge) -> &mut Self {
+        self.ops.push(GraphOp::AddEdge(edge));
+        self
+    }
+
+    /// Entfernt alle Kanten `from → to` physisch.
+    pub fn remove_edge(&mut self, from: EntityId, to: EntityId) -> &mut Self {
+        self.ops.push(GraphOp::RemoveEdge(from, to));
+        self
+    }
+
+    /// Entfernt eine Entität samt ein- und ausgehender Kanten physisch.
+    pub fn remove_entity(&mut self, entity: EntityId) -> &mut Self {
+        self.ops.push(GraphOp::RemoveEntity(entity));
+        self
+    }
+
+    /// Prüft alle Änderungen, bevor irgendetwas übernommen oder geschrieben wird.
+    pub(crate) fn validate(&self) -> Result<()> {
+        for op in &self.ops {
+            if let GraphOp::AddEdge(edge) = op {
+                if !edge.weight.is_finite() || edge.weight < 0.0 {
+                    return Err(ContextraError::InvalidInput(
+                        format!(
+                            "Invalid edge weight {}: weight must be finite and non-negative",
+                            edge.weight
+                        )
+                        .into(),
+                    ));
+                }
             }
-            inner.is_dirty = true;
-            inner.publish();
         }
-
-        if let Some(ref storage) = self.storage {
-            let entity_key = [GRAPH_ENTITY_PREFIX, entity.as_bytes().as_slice()].concat();
-            storage.delete(tx, &entity_key).await?;
-
-            let deleted_key = [GRAPH_ENTITY_DELETED_PREFIX, entity.as_bytes().as_slice()].concat();
-            storage
-                .put(tx, &deleted_key, &tx.inner().to_le_bytes())
-                .await?;
-        }
-
-        self.commit(tx);
         Ok(())
     }
 }
 
-impl CsrGraph {
-    /// Stellt eine Entität für `tx` bereit; sichtbar nach [`CsrGraph::commit`].
-    /// Mit angebundenem Storage wird sie zusätzlich persistiert.
-    pub async fn add_entity(&self, tx: TxId, entity: Entity) -> Result<()> {
-        validate_tx_id_heuristic(tx, "add_entity");
-        {
-            let mut inner = self.inner_write();
-            std::sync::Arc::make_mut(&mut inner.staged_entities)
-                .insert((tx, entity.id), entity.clone());
-            inner.publish();
-        }
+/// Vorgemerkte physische Entfernungen innerhalb eines Batches.
+#[derive(Default)]
+struct Removals {
+    edges: HashSet<(InternalIndex, InternalIndex)>,
+    nodes: HashSet<InternalIndex>,
+}
 
-        if let Some(ref storage) = self.storage {
-            self.persist_entity(storage.as_ref(), tx, &entity).await?;
-        }
-        Ok(())
+impl Removals {
+    fn is_empty(&self) -> bool {
+        self.edges.is_empty() && self.nodes.is_empty()
     }
 
-    /// Stellt eine gerichtete Kante für `tx` bereit; sichtbar nach [`CsrGraph::commit`].
+    fn touches(&self, from: InternalIndex, to: InternalIndex) -> bool {
+        self.edges.contains(&(from, to)) || self.nodes.contains(&from) || self.nodes.contains(&to)
+    }
+
+    /// Entfernt alle vorgemerkten Kanten physisch und leert die Vormerkung.
+    fn flush(&mut self, inner: &mut GraphInner) {
+        if self.is_empty() {
+            return;
+        }
+        let removals = std::mem::take(self);
+        inner.retain_edges(|from, edge| !removals.touches(from, edge.target));
+    }
+}
+
+fn upsert_entity(inner: &mut GraphInner, entity: Entity) {
+    let idx = inner.get_or_create_index(entity.id);
+    if idx >= inner.entities.len() {
+        inner.entities.resize(idx + 1, sentinel_entity());
+    }
+    if let Some(slot) = inner.entities.get_mut(idx) {
+        *slot = entity;
+    }
+    inner.is_dirty = true;
+}
+
+fn add_edge(inner: &mut GraphInner, removals: &mut Removals, edge: Edge) {
+    let from_idx = inner.get_or_create_index(edge.from);
+    let to_idx = inner.get_or_create_index(edge.to);
+    // Eine Kante nach ihrer Entfernung im selben Batch darf nicht mit entfernt werden.
+    if removals.touches(from_idx, to_idx) {
+        removals.flush(inner);
+    }
+    if let Some(doc_id) = edge.source_doc_id {
+        std::sync::Arc::make_mut(&mut inner.doc_to_edges)
+            .entry(doc_id)
+            .or_default()
+            .insert((edge.from, edge.to));
+    }
+    inner.add_to_out_weight_sum(from_idx, edge.weight);
+    inner.pending_edges.push_edge(
+        from_idx,
+        EdgePayload {
+            target: to_idx,
+            weight: edge.weight,
+            business_valid_from: edge.business_valid_from,
+            business_valid_to: edge.business_valid_to,
+            source_doc_id: edge.source_doc_id,
+        },
+    );
+    inner.pending_edge_count += 1;
+    inner.is_dirty = true;
+}
+
+fn remove_entity(inner: &mut GraphInner, removals: &mut Removals, entity: EntityId) {
+    let Some(idx) = inner.id_map.get(&entity).copied() else {
+        return;
+    };
+    // Ohne `id_map`-Eintrag gilt die Entität als entfernt (`is_entity_deleted`); ein späteres
+    // Wiederanlegen erhält einen neuen Index.
+    inner.id_map.remove(&entity);
+    if let Some(slot) = inner.entities.get_mut(idx) {
+        *slot = sentinel_entity();
+    }
+    removals.nodes.insert(idx);
+    inner.is_dirty = true;
+}
+
+impl CsrGraph {
+    /// Übernimmt `batch` atomar: Bei einem Fehler bleibt der veröffentlichte Stand unverändert,
+    /// sonst wird er mit genau einem `publish()` ersetzt.
     ///
     /// # Errors
-    /// `InvalidInput` bei nicht endlichem oder negativem Gewicht.
-    pub async fn add_edge(&self, tx: TxId, edge: contextra_types::Edge) -> Result<()> {
-        validate_tx_id_heuristic(tx, "add_edge");
-        if !edge.weight.is_finite() || edge.weight < 0.0 {
-            return Err(ContextraError::InvalidInput(
-                format!(
-                    "Invalid edge weight {}: weight must be finite and non-negative",
-                    edge.weight
-                )
-                .into(),
-            ));
+    /// `InvalidInput` bei nicht endlichem oder negativem Kantengewicht.
+    pub fn apply(&self, batch: GraphBatch) -> Result<()> {
+        batch.validate()?;
+        if batch.ops.is_empty() {
+            return Ok(());
         }
-
-        let tx_valid_from = edge.tx_valid_from.or(Some(tx));
-
-        {
-            let mut inner = self.inner_write();
-            std::sync::Arc::make_mut(&mut inner.staged_edges)
-                .entry((tx, edge.from))
-                .or_default()
-                .push(StagedEdgePayload {
-                    target: edge.to,
-                    weight: edge.weight,
-                    tx_valid_from,
-                    tx_valid_to: edge.tx_valid_to,
-                    business_valid_from: edge.business_valid_from,
-                    business_valid_to: edge.business_valid_to,
-                    source_doc_id: edge.source_doc_id,
-                });
-            inner.publish();
-        }
-
-        if let Some(ref storage) = self.storage {
-            let payload = PersistedEdgePayload {
-                weight: edge.weight,
-                business_valid_from: edge.business_valid_from,
-                business_valid_to: edge.business_valid_to,
-                source_doc_id: edge.source_doc_id,
-            };
-            self.persist_edge(storage.as_ref(), tx, &edge.from, &edge.to, &payload)
-                .await?;
-        }
-        Ok(())
-    }
-
-    /// Übernimmt die bereitgestellten Änderungen von `tx` und veröffentlicht den Snapshot.
-    pub fn commit(&self, tx: TxId) {
-        validate_tx_id_heuristic(tx, "commit");
         let mut inner = self.inner_write();
-
-        commit_staged_entities(&mut inner, tx);
-        commit_staged_edges(&mut inner, tx);
-        commit_staged_removals(&mut inner, tx);
-
+        let mut removals = Removals::default();
+        for op in batch.ops {
+            match op {
+                GraphOp::UpsertEntity(entity) => upsert_entity(&mut inner, entity),
+                GraphOp::AddEdge(edge) => add_edge(&mut inner, &mut removals, edge),
+                GraphOp::RemoveEdge(from, to) => {
+                    if let (Some(&f), Some(&t)) = (inner.id_map.get(&from), inner.id_map.get(&to)) {
+                        removals.edges.insert((f, t));
+                    }
+                }
+                GraphOp::RemoveEntity(entity) => remove_entity(&mut inner, &mut removals, entity),
+            }
+        }
+        removals.flush(&mut inner);
         if inner.pending_edge_count >= self.config.rebuild_threshold {
             inner.compact();
         }
         inner.publish();
-
-        self.last_tx_id.fetch_max(tx.inner(), Ordering::SeqCst);
-    }
-
-    /// Stellt das Entfernen der Kante `from → to` für `tx` bereit.
-    pub async fn remove_edge(&self, tx: TxId, from: EntityId, to: EntityId) -> Result<()> {
-        validate_tx_id_heuristic(tx, "remove_edge");
-        {
-            let mut inner = self.inner_write();
-            std::sync::Arc::make_mut(&mut inner.staged_removals)
-                .entry(tx)
-                .or_default()
-                .push((from, to));
-            inner.publish();
-        }
-        if let Some(ref storage) = self.storage {
-            self.delete_edge_persistence(storage.as_ref(), tx, &from, &to)
-                .await?;
-        }
         Ok(())
     }
 
-    /// Verwirft die bereitgestellten Änderungen von `tx`.
-    pub fn rollback(&self, tx: TxId) {
-        let mut inner = self.inner_write();
-        if !inner.staged_entities.is_empty() {
-            std::sync::Arc::make_mut(&mut inner.staged_entities).retain(|&(t, _), _| t != tx);
-        }
-        if !inner.staged_edges.is_empty() {
-            std::sync::Arc::make_mut(&mut inner.staged_edges).retain(|&(t, _), _| t != tx);
-        }
-        if inner.staged_removals.contains_key(&tx) {
-            std::sync::Arc::make_mut(&mut inner.staged_removals).remove(&tx);
-        }
-        inner.publish();
+    /// Legt eine Entität an oder ersetzt sie (Batch mit einer Änderung).
+    pub fn add_entity(&self, entity: Entity) -> Result<()> {
+        let mut batch = GraphBatch::new();
+        batch.upsert_entity(entity);
+        self.apply(batch)
     }
-}
 
-fn commit_staged_entities(inner: &mut super::super::inner::GraphInner, tx: TxId) {
-    if inner.staged_entities.is_empty() {
-        return;
+    /// Fügt eine gerichtete Kante hinzu (Batch mit einer Änderung).
+    ///
+    /// # Errors
+    /// `InvalidInput` bei nicht endlichem oder negativem Gewicht.
+    pub fn add_edge(&self, edge: Edge) -> Result<()> {
+        let mut batch = GraphBatch::new();
+        batch.add_edge(edge);
+        self.apply(batch)
     }
-    let mut tx_entities = Vec::new();
-    std::sync::Arc::make_mut(&mut inner.staged_entities).retain(|&(t, id), entity| {
-        if t == tx {
-            tx_entities.push((id, entity.clone()));
-            false
-        } else {
-            true
-        }
-    });
-    if !tx_entities.is_empty() {
-        tx_entities.sort_by_key(|(id, _)| *id);
-        for (id, entity) in tx_entities {
-            let idx = inner.get_or_create_index(id);
-            if idx >= inner.entities.len() {
-                inner.entities.resize(idx + 1, sentinel_entity());
-            }
-            if let Some(slot) = inner.entities.get_mut(idx) {
-                *slot = entity;
-            }
-        }
-        inner.is_dirty = true;
-    }
-}
 
-fn commit_staged_edges(inner: &mut super::super::inner::GraphInner, tx: TxId) {
-    if inner.staged_edges.is_empty() {
-        return;
+    /// Entfernt alle Kanten `from → to` physisch (Batch mit einer Änderung).
+    pub fn remove_edge(&self, from: EntityId, to: EntityId) -> Result<()> {
+        let mut batch = GraphBatch::new();
+        batch.remove_edge(from, to);
+        self.apply(batch)
     }
-    let mut tx_edges = Vec::new();
-    std::sync::Arc::make_mut(&mut inner.staged_edges).retain(|&(t, from_id), edges| {
-        if t == tx {
-            tx_edges.push((from_id, std::mem::take(edges)));
-            false
-        } else {
-            true
-        }
-    });
-    if !tx_edges.is_empty() {
-        tx_edges.sort_by_key(|(from_id, _)| *from_id);
-        for (from_id, edges) in tx_edges {
-            let from_idx = inner.get_or_create_index(from_id);
-            let mut converted_edges = Vec::with_capacity(edges.len());
-            for edge in edges {
-                let to_idx = inner.get_or_create_index(edge.target);
-                if let Some(doc_id) = edge.source_doc_id {
-                    std::sync::Arc::make_mut(&mut inner.doc_to_edges)
-                        .entry(doc_id)
-                        .or_default()
-                        .insert((from_id, edge.target));
-                }
-                converted_edges.push(EdgePayload {
-                    target: to_idx,
-                    weight: edge.weight,
-                    tx_valid_from: edge.tx_valid_from,
-                    tx_valid_to: edge.tx_valid_to,
-                    business_valid_from: edge.business_valid_from,
-                    business_valid_to: edge.business_valid_to,
-                    source_doc_id: edge.source_doc_id,
-                });
-            }
-            let count = converted_edges.len();
-            for edge in converted_edges {
-                inner.add_to_out_weight_sum(from_idx, edge.weight);
-                inner.pending_edges.push_edge(from_idx, edge);
-            }
-            inner.pending_edge_count += count;
-        }
-        inner.is_dirty = true;
-    }
-}
 
-fn commit_staged_removals(inner: &mut super::super::inner::GraphInner, tx: TxId) {
-    if !inner.staged_removals.contains_key(&tx) {
-        return;
-    }
-    if let Some(tx_removals) = std::sync::Arc::make_mut(&mut inner.staged_removals).remove(&tx) {
-        for (from_id, to_id) in tx_removals {
-            let from_idx = inner.id_map.get(&from_id).copied();
-            let to_idx = inner.id_map.get(&to_id).copied();
-            if let (Some(f_idx), Some(t_idx)) = (from_idx, to_idx) {
-                if let Some(pending) = inner.pending_edges.get_mut(&f_idx) {
-                    pending.retain(|edge| edge.target != t_idx);
-                }
-                std::sync::Arc::make_mut(&mut inner.tombstoned_edges).insert((f_idx, t_idx));
-                inner.is_dirty = true;
-                inner.recompute_node_out_weight_sum(f_idx);
-            }
-        }
+    /// Entfernt eine Entität samt Kanten physisch (Batch mit einer Änderung).
+    /// Unbekannte Entitäten sind ein No-op.
+    pub fn remove_entity(&self, entity: EntityId) -> Result<()> {
+        let mut batch = GraphBatch::new();
+        batch.remove_entity(entity);
+        self.apply(batch)
     }
 }
 
 #[cfg(test)]
 impl CsrGraph {
     /// Testhelfer: Kante in beide Richtungen mit demselben Label.
-    pub(crate) async fn add_bidirectional(
+    pub(crate) fn add_bidirectional(
         &self,
-        tx: TxId,
         from: EntityId,
         to: EntityId,
         label: &str,
     ) -> Result<()> {
-        self.add_edge(tx, contextra_types::Edge::new(from, to, label))
-            .await?;
-        self.add_edge(tx, contextra_types::Edge::new(to, from, label))
-            .await
+        let mut batch = GraphBatch::new();
+        batch
+            .add_edge(Edge::new(from, to, label))
+            .add_edge(Edge::new(to, from, label));
+        self.apply(batch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contextra_types::Entity;
+    use std::sync::Arc;
+
+    fn graph_mit_knoten(ids: &[u64]) -> CsrGraph {
+        let graph = CsrGraph::new();
+        let mut batch = GraphBatch::new();
+        for &id in ids {
+            batch.upsert_entity(Entity::new(EntityId::new(id), "N", "T"));
+        }
+        graph.apply(batch).unwrap(); // unwrap
+        graph
     }
 
-    /// Testhelfer: höchste bisher bestätigte Transaktion.
-    pub(crate) fn last_committed_tx(&self) -> TxId {
-        TxId::new(self.last_tx_id.load(std::sync::atomic::Ordering::SeqCst))
+    #[test]
+    fn ungueltiger_batch_veroeffentlicht_nichts() {
+        let graph = graph_mit_knoten(&[1, 2]);
+        let vorher = graph.inner_read();
+        let mut batch = GraphBatch::new();
+        batch
+            .add_edge(Edge::new(EntityId::new(1), EntityId::new(2), "ok"))
+            .add_edge(Edge::new(EntityId::new(2), EntityId::new(1), "bad").with_weight(f32::NAN));
+        assert!(graph.apply(batch).is_err());
+        assert!(
+            Arc::ptr_eq(&vorher, &graph.inner_read()),
+            "kein publish bei Fehler"
+        );
+        assert_eq!(graph.edge_count(), 0);
+    }
+
+    #[test]
+    fn batch_veroeffentlicht_genau_einmal() {
+        let graph = graph_mit_knoten(&[1, 2, 3]);
+        let vorher = graph.inner_read();
+        let mut batch = GraphBatch::new();
+        batch
+            .add_edge(Edge::new(EntityId::new(1), EntityId::new(2), "a"))
+            .add_edge(Edge::new(EntityId::new(2), EntityId::new(3), "b"));
+        graph.apply(batch).unwrap(); // unwrap
+                                     // Der alte Snapshot bleibt unverändert: beide Kanten erscheinen gemeinsam.
+        assert_eq!(vorher.pending_edge_count + vorher.targets.len(), 0);
+        assert_eq!(graph.edge_count(), 2);
+    }
+
+    #[test]
+    fn entfernen_und_neu_anlegen_im_selben_batch() {
+        let graph = graph_mit_knoten(&[1, 2]);
+        graph
+            .add_edge(Edge::new(EntityId::new(1), EntityId::new(2), "alt").with_weight(0.5))
+            .unwrap(); // unwrap
+        let mut batch = GraphBatch::new();
+        batch
+            .remove_edge(EntityId::new(1), EntityId::new(2))
+            .add_edge(Edge::new(EntityId::new(1), EntityId::new(2), "neu").with_weight(0.9));
+        graph.apply(batch).unwrap(); // unwrap
+        assert_eq!(graph.edge_count(), 1, "alte Kante physisch entfernt");
+        let w = graph.neighbors_with_weights(EntityId::new(1));
+        assert_eq!(w, vec![(EntityId::new(2), 0.9)]);
+    }
+
+    #[test]
+    fn entfernte_entitaet_verliert_kanten() {
+        let graph = graph_mit_knoten(&[1, 2, 3]);
+        graph
+            .add_bidirectional(EntityId::new(1), EntityId::new(2), "r")
+            .unwrap(); // unwrap
+        graph
+            .add_edge(Edge::new(EntityId::new(2), EntityId::new(3), "r"))
+            .unwrap(); // unwrap
+        graph.remove_entity(EntityId::new(2)).unwrap(); // unwrap
+        assert_eq!(graph.edge_count(), 0);
+        assert!(graph.neighbors(EntityId::new(1)).is_empty());
     }
 }

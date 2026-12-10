@@ -51,40 +51,32 @@ fn test_ppr_hand_calculated_diamond_4_nodes() {
 
 async fn test_ppr_hand_calculated_diamond_4_nodes_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(101);
 
     for id in 1..=4 {
         graph
-            .add_entity(
-                tx,
-                Entity::new(EntityId::new(id), format!("Entity_{id}"), "Node"),
-            )
-            .await
+            .add_entity(Entity::new(
+                EntityId::new(id),
+                format!("Entity_{id}"),
+                "Node",
+            ))
             .expect("Entity addition must succeed");
     }
 
     graph
-        .add_edge(tx, Edge::new(EntityId::new(1), EntityId::new(2), "rel"))
-        .await
+        .add_edge(Edge::new(EntityId::new(1), EntityId::new(2), "rel"))
         .expect("Edge addition must succeed");
     graph
-        .add_edge(tx, Edge::new(EntityId::new(1), EntityId::new(3), "rel"))
-        .await
+        .add_edge(Edge::new(EntityId::new(1), EntityId::new(3), "rel"))
         .expect("Edge addition must succeed");
     graph
-        .add_edge(tx, Edge::new(EntityId::new(2), EntityId::new(4), "rel"))
-        .await
+        .add_edge(Edge::new(EntityId::new(2), EntityId::new(4), "rel"))
         .expect("Edge addition must succeed");
     graph
-        .add_edge(tx, Edge::new(EntityId::new(3), EntityId::new(4), "rel"))
-        .await
+        .add_edge(Edge::new(EntityId::new(3), EntityId::new(4), "rel"))
         .expect("Edge addition must succeed");
     graph
-        .add_edge(tx, Edge::new(EntityId::new(4), EntityId::new(1), "rel"))
-        .await
+        .add_edge(Edge::new(EntityId::new(4), EntityId::new(1), "rel"))
         .expect("Edge addition must succeed");
-
-    graph.commit(tx);
 
     let alpha = 0.80f32;
     let config = PprConfig {
@@ -231,22 +223,21 @@ fn test_ppr_differential_against_power_iteration_fixed_seeds() {
 async fn test_ppr_differential_against_power_iteration_fixed_seeds_body() {
     let test_seeds: [u64; 3] = [0xDEADBEEF, 0x12345678, 0xCAFEBABE];
 
-    for (test_idx, &rng_seed) in test_seeds.iter().enumerate() {
+    for &rng_seed in test_seeds.iter() {
         let mut rng = FixedLcg::new(rng_seed);
         let num_nodes = 20 + (rng.next_range(15)); // 20 bis 34 Knoten
         let num_edges = num_nodes * 2;
 
         let mut adj = vec![Vec::new(); num_nodes];
         let graph = CsrGraph::new();
-        let tx = TxId::new((test_idx + 1) as u64);
 
         for id in 0..num_nodes {
             graph
-                .add_entity(
-                    tx,
-                    Entity::new(EntityId::new((id + 1) as u64), format!("N{id}"), "Node"),
-                )
-                .await
+                .add_entity(Entity::new(
+                    EntityId::new((id + 1) as u64),
+                    format!("N{id}"),
+                    "Node",
+                ))
                 .expect("Add entity must succeed");
         }
 
@@ -256,20 +247,14 @@ async fn test_ppr_differential_against_power_iteration_fixed_seeds_body() {
             if u != v && !at(&adj, u).contains(&v) {
                 at_mut(&mut adj, u).push(v);
                 graph
-                    .add_edge(
-                        tx,
-                        Edge::new(
-                            EntityId::new((u + 1) as u64),
-                            EntityId::new((v + 1) as u64),
-                            "link",
-                        ),
-                    )
-                    .await
+                    .add_edge(Edge::new(
+                        EntityId::new((u + 1) as u64),
+                        EntityId::new((v + 1) as u64),
+                        "link",
+                    ))
                     .expect("Add edge must succeed");
             }
         }
-
-        graph.commit(tx);
 
         let seed_idx = rng.next_range(num_nodes);
         let seed_entity = EntityId::new((seed_idx + 1) as u64);

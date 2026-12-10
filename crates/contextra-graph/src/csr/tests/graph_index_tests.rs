@@ -6,6 +6,7 @@
 use super::super::*;
 use super::basic_tests::setup_test_graph;
 use crate::csr::types::{CsrGraphConfig, PersistedEdgePayload, MAX_VISITED_NODES};
+use contextra_ports::AllSources;
 use contextra_ports::StorageEngine;
 use contextra_types::{ContextraError, Edge, Entity, EntityId, TxId};
 use std::sync::Arc;
@@ -61,7 +62,7 @@ async fn test_insert_entity_direct_and_edge_direct_CASE_and_boundaries_body() {
     assert!(!graph.entity_exists(EntityId::new(999)));
 
     graph
-        .insert_edge_direct_with_validity(id1, id2, 1.5, Some(TxId::new(5)), Some(TxId::new(50)))
+        .insert_edge_direct_with_validity(id1, id2, 1.5, None, None, None)
         .unwrap(); // unwrap allowed
 
     assert_eq!(graph.edge_count(), 1);
@@ -219,7 +220,7 @@ async fn test_traverse_at_time_CASE_saturating_max_hops_body() {
 
     // Traverse with max_hops 100 (should saturate safely to MAX_TRAVERSAL_HOPS=3 without panic/OOM)
     let results = graph
-        .traverse_bitemporal(EntityId::new(1), 100, TxId::new(100), None)
+        .traverse_scoped(EntityId::new(1), 100, &AllSources, None)
         .unwrap(); // unwrap allowed
 
     assert!(!results.is_empty());
@@ -241,7 +242,7 @@ async fn test_traverse_CASE_exceeds_max_hops_returns_invalid_input_body() {
     assert!(matches!(err, ContextraError::InvalidInput(_)));
 
     let err_time = graph
-        .traverse_bitemporal(EntityId::new(1), 101, TxId::new(100), None)
+        .traverse_scoped(EntityId::new(1), 101, &AllSources, None)
         .unwrap_err();
     assert!(matches!(err_time, ContextraError::InvalidInput(_)));
 }
@@ -321,10 +322,8 @@ proptest::proptest! {
             // Invariant 3: final offset must match targets length
             proptest::prop_assert_eq!(*inner.offsets.last().unwrap(), inner.targets.len()); // unwrap
 
-            // Invariant 4: parallel arrays (targets, weights, tx_valid_froms, tx_valid_tos, business_valid_froms, business_valid_tos, source_doc_ids) must have equal lengths
+            // Invariant 4: parallel arrays (targets, weights, business_valid_froms, business_valid_tos, source_doc_ids) must have equal lengths
             proptest::prop_assert_eq!(inner.targets.len(), inner.weights.len());
-            proptest::prop_assert_eq!(inner.targets.len(), inner.tx_valid_froms.len());
-            proptest::prop_assert_eq!(inner.targets.len(), inner.tx_valid_tos.len());
             proptest::prop_assert_eq!(inner.targets.len(), inner.business_valid_froms.len());
             proptest::prop_assert_eq!(inner.targets.len(), inner.business_valid_tos.len());
             proptest::prop_assert_eq!(inner.targets.len(), inner.source_doc_ids.len());
@@ -342,40 +341,31 @@ fn test_bitemporal_independent_axis_evaluation() {
 
 async fn test_bitemporal_independent_axis_evaluation_body() {
     let graph = CsrGraph::new();
-    let tx1 = TxId::new(1);
     let id1 = EntityId::new(1);
     let id2 = EntityId::new(2);
 
     graph
-        .add_entity(tx1, Entity::new(id1, "ContractNode1", "Company"))
-        .await
+        .add_entity(Entity::new(id1, "ContractNode1", "Company"))
         .unwrap(); // unwrap
     graph
-        .add_entity(tx1, Entity::new(id2, "ContractNode2", "Vendor"))
-        .await
+        .add_entity(Entity::new(id2, "ContractNode2", "Vendor"))
         .unwrap(); // unwrap
 
-    let bitemporal_edge = Edge::new(id1, id2, "contract_valid")
-        .with_tx_validity(Some(TxId::new(10)), Some(TxId::new(100)))
-        .with_business_validity(Some(1000), Some(2000));
+    let bitemporal_edge =
+        Edge::new(id1, id2, "contract_valid").with_business_validity(Some(1000), Some(2000));
 
-    graph.add_edge(tx1, bitemporal_edge).await.unwrap(); // unwrap
-    graph.commit(tx1); // unwrap
+    graph.add_edge(bitemporal_edge).unwrap(); // unwrap
 
     async fn verify_bitemporal_assertions(g: &CsrGraph, id1: EntityId, id2: EntityId, label: &str) {
         // Case 1: System valid (tx=50), Business invalid (500 < 1000) -> NOT visible
-        let res1 = g
-            .traverse_bitemporal(id1, 1, TxId::new(50), Some(500))
-            .unwrap(); // unwrap
+        let res1 = g.traverse_scoped(id1, 1, &AllSources, Some(500)).unwrap(); // unwrap
         assert!(
             res1.is_empty(),
             "[{label}] Edge must NOT be visible before business validity start (500 < 1000)"
         );
 
         // Case 2: System valid (tx=50), Business valid (1000 <= 1500 < 2000) -> VISIBLE
-        let res2 = g
-            .traverse_bitemporal(id1, 1, TxId::new(50), Some(1500))
-            .unwrap(); // unwrap
+        let res2 = g.traverse_scoped(id1, 1, &AllSources, Some(1500)).unwrap(); // unwrap
         assert_eq!(
             res2.len(),
             1,
@@ -384,34 +374,14 @@ async fn test_bitemporal_independent_axis_evaluation_body() {
         assert_eq!(res2[0].0, id2);
 
         // Case 3: System valid (tx=50), Business expired (2500 >= 2000) -> NOT visible
-        let res3 = g
-            .traverse_bitemporal(id1, 1, TxId::new(50), Some(2500))
-            .unwrap(); // unwrap
+        let res3 = g.traverse_scoped(id1, 1, &AllSources, Some(2500)).unwrap(); // unwrap
         assert!(
             res3.is_empty(),
             "[{label}] Edge must NOT be visible after business validity end (2500 >= 2000)"
         );
 
-        // Case 4: Business valid (1500), System before valid (5 < 10) -> NOT visible
-        let res4 = g
-            .traverse_bitemporal(id1, 1, TxId::new(5), Some(1500))
-            .unwrap(); // unwrap
-        assert!(
-            res4.is_empty(),
-            "[{label}] Edge must NOT be visible before system validity start (5 < 10)"
-        );
-
-        // Case 5: Business valid (1500), System expired (150 >= 100) -> NOT visible
-        let res5 = g
-            .traverse_bitemporal(id1, 1, TxId::new(150), Some(1500))
-            .unwrap(); // unwrap
-        assert!(
-            res5.is_empty(),
-            "[{label}] Edge must NOT be visible after system validity end (150 >= 100)"
-        );
-
         // Case 6: System valid (tx=50), Business filter omitted (None) -> VISIBLE
-        let res6 = g.traverse_bitemporal(id1, 1, TxId::new(50), None).unwrap(); // unwrap
+        let res6 = g.traverse_scoped(id1, 1, &AllSources, None).unwrap(); // unwrap
         assert_eq!(
             res6.len(),
             1,
@@ -425,63 +395,6 @@ async fn test_bitemporal_independent_axis_evaluation_body() {
     // 2. Compact graph and verify CSR array path
     graph.compact();
     verify_bitemporal_assertions(&graph, id1, id2, "compacted_csr").await;
-}
-
-// ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-012]
-#[test]
-fn test_bitemporal_regression_pure_tx_time_unchanged() {
-    crate::test_doubles::block_on(test_bitemporal_regression_pure_tx_time_unchanged_body())
-}
-
-async fn test_bitemporal_regression_pure_tx_time_unchanged_body() {
-    let graph = CsrGraph::new();
-    let tx = TxId::new(1);
-    let id1 = EntityId::new(1);
-    let id2 = EntityId::new(2);
-
-    graph
-        .add_entity(tx, Entity::new(id1, "N1", "T"))
-        .await
-        .unwrap(); // unwrap
-    graph
-        .add_entity(tx, Entity::new(id2, "N2", "T"))
-        .await
-        .unwrap(); // unwrap
-
-    // Pure transaction-time edge (no business time set)
-    let pure_tx_edge = Edge::new(id1, id2, "pure_tx_rel")
-        .with_tx_validity(Some(TxId::new(10)), Some(TxId::new(100)));
-
-    graph.add_edge(tx, pure_tx_edge).await.unwrap(); // unwrap
-    graph.commit(tx); // unwrap
-
-    // Before tx_valid_from (9 < 10) -> NOT visible regardless of business_as_of
-    assert!(graph
-        .traverse_bitemporal(id1, 1, TxId::new(9), Some(999999))
-        .unwrap()
-        .is_empty());
-
-    // At tx_valid_from (10) -> VISIBLE regardless of business_as_of
-    let res_tx = graph
-        .traverse_bitemporal(id1, 1, TxId::new(10), Some(999999))
-        .unwrap();
-    assert_eq!(res_tx.len(), 1);
-
-    // Standard traverse_at_time call
-    let res_time = graph
-        .traverse_bitemporal(id1, 1, TxId::new(50), None)
-        .unwrap();
-    assert_eq!(res_time.len(), 1);
-
-    // Compact and re-verify
-    graph.compact();
-    assert_eq!(
-        graph
-            .traverse_bitemporal(id1, 1, TxId::new(50), Some(12345))
-            .unwrap()
-            .len(),
-        1
-    );
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-013]
@@ -498,22 +411,18 @@ async fn test_hub_node_bfs_capped_at_max_visited_nodes_body() -> contextra_types
     });
     let start = EntityId::new(1);
     let hub = EntityId::new(2);
-    let tx = TxId::new(1);
 
     graph.insert_entity_direct(Entity::new(start, "StartNode", "Type"))?;
     graph.insert_entity_direct(Entity::new(hub, "HubNode", "Supernode"))?;
-    graph.add_edge(tx, Edge::new(start, hub, "to_hub")).await?;
+    graph.add_edge(Edge::new(start, hub, "to_hub"))?;
 
     // Mehr Blätter als der Besuchsdeckel zulässt. Ein Commit für alle Kanten, weil
     // Einzelpublikation am Hub je Kante die gesamte Adjazenzliste kopiert (O(deg²)).
     for i in 0..(MAX_VISITED_NODES + 500) {
         let leaf = EntityId::new(3 + i as u64);
         graph.insert_entity_direct(Entity::new(leaf, "Leaf", "Type"))?;
-        graph
-            .add_edge(tx, Edge::new(hub, leaf, "to_leaf").with_weight(0.9))
-            .await?;
+        graph.add_edge(Edge::new(hub, leaf, "to_leaf").with_weight(0.9))?;
     }
-    graph.commit(tx);
     graph.compact();
 
     let results = graph.traverse(start, 2)?;
@@ -544,15 +453,15 @@ async fn test_csr_is_entity_deleted_returns_false_for_live_entity_body() {
     let tx = TxId::new(1);
     for id in [entity_live, entity_deleted] {
         graph
-            .add_entity(tx, Entity::new(id, "E", "Type"))
+            .apply_persisted(storage.as_ref(), tx, {
+                let mut b = crate::GraphBatch::new();
+                b.upsert_entity(Entity::new(id, "E", "Type"));
+                b
+            })
             .await
             .unwrap();
     }
-    graph.commit(tx);
-    graph
-        .remove_entity(TxId::new(2), entity_deleted)
-        .await
-        .unwrap();
+    graph.remove_entity(entity_deleted).unwrap();
 
     // Angelegt und entfernt -> gelöscht
     assert!(graph.is_entity_deleted(entity_deleted));

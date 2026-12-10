@@ -587,6 +587,18 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 - **Reversibilität.** mittel (Stage-Dateien sind ohne Formatwechsel ersetzbar).
 - **Auswirkung.** WP `V4`/`F3.4` (Store WPS-10). Offen: physisches Entfernen der Generation `g`, Umschlüsseln der Vektor-/Text-Sichten (Engine), Befund `SB-24`.
 
+### D-150 Graph-Sichtbarkeit nur über Scope und Kanten-Herkunft (Graph, 2026-12-10)
+
+`E ✔ · C ◐ · T ◐ · M –`
+
+- **Entscheidung.** Graph-Sichtbarkeit nur über QueryScope.allowed und Kanten-Herkunft (source: DocId). Der Graph führt keine eigenen Tombstones und keine TxId-Fenster; tx_valid_from/to, tombstoned_edges, visibility.rs und die AGT-GRAPH-001-Heuristik entfallen. Zurückgezogene Kanten bleiben bis zur Kompaktierung physisch, sind aber unsichtbar; physisch entfernt wird über GraphErasure (D-34). Business-Zeitfenster bleiben.
+- **Ersetzt/präzisiert.** Präzisiert `D-72` und `E-53` für das Graph-Signal; entscheidet graph `PLAN.md` §5.3; behebt `GX-2` (Staging im Snapshot) und `GX-3` (TxId-Sichtbarkeit).
+- **Begründung.** Ein Index ist eine abgeleitete Sicht (SPEC §6.9); eine zweite, eigene Sichtbarkeitslogik im Graph widerspricht dem Scope des Lesepfads und lief bereits auseinander. Der Port `GraphIndex` nimmt einen `SourceScope` (`AllSources`, `AllowedSources`); Mutationen laufen als `GraphBatch` mit genau einem `publish`.
+- **Verworfen.** `CommitSeq`-Fenster je Kante (zweiter Sichtbarkeitsstand neben dem Scope); Beibehalten der Tombstones bis zur Kompaktierung.
+- **Gate / Rückfall.** `tests/arch/tests/graph_entfernung.rs` `g5_graph_sichtbarkeit_ohne_txid` (`I-GRA-5`), Konformitätsfall `source_scope` in `contextra-testkit` mit Mutante `ScopeBlindGraphIndex`. Rückfall: keiner.
+- **Reversibilität.** mittel (Port-Signatur und Batch-API).
+- **Auswirkung.** WP `F3.7` (graph `G5`), Partner `contextra-ports`, `contextra-testkit`, `tests/arch`. Der Persistenz-Adapter (`graph_persist.rs`) schreibt bis `G7` weiter über `StorageEngine` mit `TxId`.
+
 ---
 
 ## 1m. Supersede-Liste (ältere Einträge mit neuem Status)

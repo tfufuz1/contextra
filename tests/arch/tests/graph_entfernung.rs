@@ -342,3 +342,66 @@ fn g4_selbsttest_async_spuren() {
     );
     assert!(async_spuren("// async BoxFuture tokio\nfn a(&self) -> usize { 1 }").is_empty());
 }
+
+/// Dateien, in denen `TxId` als Schreib-Transaktion des Speichers erlaubt bleibt (`I-GRA-5`).
+/// Der Persistenz-Adapter schreibt über `StorageEngine` (bis `G7`); das Test-Double ebenso.
+const TXID_ERLAUBT: [&str; 2] = ["graph_persist.rs", "test_doubles.rs"];
+
+/// Schneidet Testmodule (`#[cfg(test)] mod …`) ab und entfernt Kommentare und Zeichenketten.
+fn produktionscode(src: &str) -> String {
+    let code = strip_comments_and_strings(src);
+    let ende = code
+        .match_indices("#[cfg(test)]")
+        .find(|(i, m)| {
+            code.get(i + m.len()..)
+                .is_some_and(|rest| rest.trim_start().starts_with("mod "))
+        })
+        .map_or(code.len(), |(i, _)| i);
+    code.get(..ende).unwrap_or_default().to_string()
+}
+
+/// `I-GRA-5` (graph `G5`, `D-150`): keine Sichtbarkeitsentscheidung im Graph nutzt `TxId`.
+#[test]
+fn g5_graph_sichtbarkeit_ohne_txid() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-graph/src");
+    let mut dateien = Vec::new();
+    rs_dateien(&root, &mut dateien);
+    if dateien.is_empty() {
+        return Err(format!("keine Quellen unter {}", root.display()));
+    }
+    let mut verstoesse = Vec::new();
+    for pfad in dateien {
+        let name = pfad
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        // Nur relativ zur Wurzel prüfen: der Wurzelpfad selbst enthält `tests/arch`.
+        let relativ = pfad.strip_prefix(&root).unwrap_or(&pfad);
+        let ist_testdatei = relativ.components().any(|c| c.as_os_str() == "tests");
+        if ist_testdatei || TXID_ERLAUBT.contains(&name) {
+            continue;
+        }
+        let src = std::fs::read_to_string(&pfad).map_err(|e| format!("{}: {e}", pfad.display()))?;
+        if produktionscode(&src).contains("TxId") {
+            verstoesse.push(pfad.display().to_string());
+        }
+    }
+    if verstoesse.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "I-GRA-5 verletzt (graph G5, D-150): {verstoesse:#?}"
+        ))
+    }
+}
+
+#[test]
+fn g5_selbsttest_produktionscode() {
+    assert!(produktionscode("fn a(t: TxId) {}").contains("TxId"));
+    assert!(
+        !produktionscode("// TxId\nfn a() {}\n#[cfg(test)]\nmod tests { use TxId; }")
+            .contains("TxId")
+    );
+    // `#[cfg(test)]` an einer Funktion schneidet nicht ab.
+    assert!(produktionscode("#[cfg(test)]\nfn h() {}\nfn a(t: TxId) {}").contains("TxId"));
+}

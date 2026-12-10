@@ -107,7 +107,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- |
 | `contextra-store` | Matrix und Kanarien (testkit Schritt 1–2) | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-ports` | übernimmt Vertragstests (testkit Schritt 3) | `crates/contextra-ports/PLAN.md` §14 |
-| `contextra-graph` | Konformanz `GraphIndex` ohne `CommunityResolver` (✔ graph `G2`), ✔ `in_memory_graph` synchron, Konformanzsuite synchron mit Mutant-Selbsttest (graph `G4`) | `crates/contextra-graph/PLAN.md` §14 |
+| `contextra-graph` | Konformanz `GraphIndex` ohne `CommunityResolver` (✔ graph `G2`), ✔ `in_memory_graph` synchron, Konformanzsuite synchron mit Mutant-Selbsttest (graph `G4`); Fall `source_scope` mit Mutante `ScopeBlindGraphIndex`, Double filtert nach Herkunft (graph `G5`) | `crates/contextra-graph/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
@@ -116,3 +116,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-145 |
 | 09.12.2026 | `plan/store-s1` | Gegenstück `store` Schritt 1 (`V0`): `T-13`/`T-SCAN-1` Rot-Tests und `MFW5`-Golden-Fixtures in `contextra-store` verankert | D-145, D-102 |
 | 09.12.2026 | `plan/crypto-s6` | `CrashVfs`/`FaultVfs`: `write_atomic_private` leitet auf `write_atomic` (Rechte nicht simuliert) | D-123 |
+| 10.12.2026 | `HEAD` | Gegenstück graph `G5`: Konformanzfall `source_scope` (Rot-Probe durch Mutante), `in_memory_graph` liest über `SourceScope` | D-150 |

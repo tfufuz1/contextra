@@ -7,24 +7,19 @@ use crate::support::value;
 use ahash::AHashMap as HashMap;
 use contextra_graph::CsrGraph;
 use contextra_ports::GraphIndex;
-use contextra_types::{Edge, Entity, EntityId, PprConfig, TxId};
+use contextra_types::{Edge, Entity, EntityId, PprConfig};
 
 /// Helper function to create a graph entity with standard naming
-async fn add_node(graph: &CsrGraph, tx: TxId, id: u64, name: &str) {
+fn add_node(graph: &CsrGraph, id: u64, name: &str) {
     graph
-        .add_entity(tx, Entity::new(EntityId::new(id), name, "Node"))
-        .await
+        .add_entity(Entity::new(EntityId::new(id), name, "Node"))
         .expect("Failed to add entity");
 }
 
 /// Helper function to add a directed edge with weight 1.0
-async fn add_edge(graph: &CsrGraph, tx: TxId, src: u64, dst: u64) {
+fn add_edge(graph: &CsrGraph, src: u64, dst: u64) {
     graph
-        .add_edge(
-            tx,
-            Edge::new(EntityId::new(src), EntityId::new(dst), "link").with_weight(1.0),
-        )
-        .await
+        .add_edge(Edge::new(EntityId::new(src), EntityId::new(dst), "link").with_weight(1.0))
         .expect("Failed to add edge");
 }
 
@@ -36,30 +31,27 @@ fn test_ppr_graph_1_single_dangling_node() {
 
 async fn test_ppr_graph_1_single_dangling_node_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     // 10 nodes total
     for i in 1..=10 {
-        add_node(&graph, tx, i, &format!("Node_{i}")).await;
+        add_node(&graph, i, &format!("Node_{i}"));
     }
 
     // Well-connected 9-node core (1..=9): cycle + cross edges
     for i in 1..=9 {
         let next = if i == 9 { 1 } else { i + 1 };
-        add_edge(&graph, tx, i, next).await;
+        add_edge(&graph, i, next);
     }
     // Cross edges in core
-    add_edge(&graph, tx, 1, 3).await;
-    add_edge(&graph, tx, 3, 7).await;
-    add_edge(&graph, tx, 5, 2).await;
-    add_edge(&graph, tx, 8, 4).await;
+    add_edge(&graph, 1, 3);
+    add_edge(&graph, 3, 7);
+    add_edge(&graph, 5, 2);
+    add_edge(&graph, 8, 4);
 
     // Edges pointing INTO Node 10 (Single Dangling Node, out-degree = 0)
-    add_edge(&graph, tx, 1, 10).await;
-    add_edge(&graph, tx, 5, 10).await;
-    add_edge(&graph, tx, 9, 10).await;
-
-    graph.commit(tx);
+    add_edge(&graph, 1, 10);
+    add_edge(&graph, 5, 10);
+    add_edge(&graph, 9, 10);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -132,28 +124,25 @@ fn test_ppr_graph_2_extreme_90_percent_dangling_nodes() {
 
 async fn test_ppr_graph_2_extreme_90_percent_dangling_nodes_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     // 20 nodes total: 18 dangling nodes (3..=20, 90%), only 2 nodes (1, 2) have outgoing edges
     for i in 1..=20 {
-        add_node(&graph, tx, i, &format!("Node_{i}")).await;
+        add_node(&graph, i, &format!("Node_{i}"));
     }
 
     // Nodes 1 and 2 form connected core
-    add_edge(&graph, tx, 1, 2).await;
-    add_edge(&graph, tx, 2, 1).await;
+    add_edge(&graph, 1, 2);
+    add_edge(&graph, 2, 1);
 
     // Node 1 points to dangling nodes 3..=11
     for i in 3..=11 {
-        add_edge(&graph, tx, 1, i).await;
+        add_edge(&graph, 1, i);
     }
 
     // Node 2 points to dangling nodes 12..=20
     for i in 12..=20 {
-        add_edge(&graph, tx, 2, i).await;
+        add_edge(&graph, 2, i);
     }
-
-    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -217,26 +206,23 @@ fn test_ppr_graph_3_group_of_dangling_nodes() {
 
 async fn test_ppr_graph_3_group_of_dangling_nodes_body() {
     let graph = CsrGraph::new();
-    let tx = TxId::new(1);
 
     // 12 nodes total: 9 core nodes (1..=9), 3 connected group dangling nodes (10, 11, 12)
     for i in 1..=12 {
-        add_node(&graph, tx, i, &format!("Node_{i}")).await;
+        add_node(&graph, i, &format!("Node_{i}"));
     }
 
     // Core 1..=9 cycle
     for i in 1..=9 {
         let next = if i == 9 { 1 } else { i + 1 };
-        add_edge(&graph, tx, i, next).await;
+        add_edge(&graph, i, next);
     }
 
     // Group of dangling nodes: Nodes 10, 11, 12 have NO outgoing edges.
     // Core feeds into group
-    add_edge(&graph, tx, 3, 10).await;
-    add_edge(&graph, tx, 6, 11).await;
-    add_edge(&graph, tx, 9, 12).await;
-
-    graph.commit(tx);
+    add_edge(&graph, 3, 10);
+    add_edge(&graph, 6, 11);
+    add_edge(&graph, 9, 12);
 
     let config = PprConfig {
         damping_factor: 0.85,

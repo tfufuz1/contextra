@@ -25,40 +25,13 @@ async fn test_golden_ppr_chain_star_clusters_sinks_body() {
         g_chain.insert_entity_direct(create_entity(i)).unwrap();
     }
     g_chain
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(1),
-            EntityId::new(2),
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(1), EntityId::new(2), 1.0, None, None, None)
         .unwrap();
     g_chain
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(2),
-            EntityId::new(3),
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(2), EntityId::new(3), 1.0, None, None, None)
         .unwrap();
     g_chain
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(3),
-            EntityId::new(4),
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(3), EntityId::new(4), 1.0, None, None, None)
         .unwrap();
     g_chain.compact_within_budget();
 
@@ -80,12 +53,10 @@ async fn test_golden_ppr_chain_star_clusters_sinks_body() {
     }
     for leaf in 2..=4 {
         g_star
-            .insert_edge_direct_with_bitemporal_validity(
+            .insert_edge_direct_with_validity(
                 EntityId::new(1),
                 EntityId::new(leaf),
                 1.0,
-                None,
-                None,
                 None,
                 None,
                 None,
@@ -109,64 +80,19 @@ async fn test_golden_ppr_chain_star_clusters_sinks_body() {
         g_clusters.insert_entity_direct(create_entity(i)).unwrap();
     }
     g_clusters
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(1),
-            EntityId::new(2),
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(1), EntityId::new(2), 1.0, None, None, None)
         .unwrap();
     g_clusters
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(2),
-            EntityId::new(1),
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(2), EntityId::new(1), 1.0, None, None, None)
         .unwrap();
     g_clusters
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(3),
-            EntityId::new(4),
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(3), EntityId::new(4), 1.0, None, None, None)
         .unwrap();
     g_clusters
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(4),
-            EntityId::new(3),
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(4), EntityId::new(3), 1.0, None, None, None)
         .unwrap();
     g_clusters
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(2),
-            EntityId::new(3),
-            0.1,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(2), EntityId::new(3), 0.1, None, None, None)
         .unwrap();
     g_clusters.compact_within_budget();
 
@@ -187,16 +113,7 @@ async fn test_golden_ppr_chain_star_clusters_sinks_body() {
     g_sink.insert_entity_direct(create_entity(1)).unwrap();
     g_sink.insert_entity_direct(create_entity(2)).unwrap();
     g_sink
-        .insert_edge_direct_with_bitemporal_validity(
-            EntityId::new(1),
-            EntityId::new(2),
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        .insert_edge_direct_with_validity(EntityId::new(1), EntityId::new(2), 1.0, None, None, None)
         .unwrap();
     g_sink.compact_within_budget();
 
@@ -222,75 +139,42 @@ async fn test_ppr_edge_cases_handling_body() {
     g.insert_entity_direct(e1).unwrap();
     g.insert_entity_direct(e2).unwrap();
 
-    let res_nan = g.insert_edge_direct_with_bitemporal_validity(
+    let res_nan = g.insert_edge_direct_with_validity(
         EntityId::new(1),
         EntityId::new(2),
         f32::NAN,
         None,
         None,
         None,
-        None,
-        None,
     );
     assert!(res_nan.is_err());
 
-    let res_inf = g.insert_edge_direct_with_bitemporal_validity(
+    let res_inf = g.insert_edge_direct_with_validity(
         EntityId::new(1),
         EntityId::new(2),
         f32::INFINITY,
         None,
         None,
         None,
-        None,
-        None,
     );
     assert!(res_inf.is_err());
 
-    let res_neg = g.insert_edge_direct_with_bitemporal_validity(
+    let res_neg = g.insert_edge_direct_with_validity(
         EntityId::new(1),
         EntityId::new(2),
         -0.5,
         None,
         None,
         None,
-        None,
-        None,
     );
     assert!(res_neg.is_err());
 
-    g.insert_edge_direct_with_bitemporal_validity(
-        EntityId::new(1),
-        EntityId::new(1),
-        1.0,
-        None,
-        None,
-        None,
-        None,
-        None,
-    )
-    .unwrap();
-    g.insert_edge_direct_with_bitemporal_validity(
-        EntityId::new(1),
-        EntityId::new(2),
-        0.5,
-        None,
-        None,
-        None,
-        None,
-        None,
-    )
-    .unwrap();
-    g.insert_edge_direct_with_bitemporal_validity(
-        EntityId::new(1),
-        EntityId::new(2),
-        0.5,
-        None,
-        None,
-        None,
-        None,
-        None,
-    )
-    .unwrap();
+    g.insert_edge_direct_with_validity(EntityId::new(1), EntityId::new(1), 1.0, None, None, None)
+        .unwrap();
+    g.insert_edge_direct_with_validity(EntityId::new(1), EntityId::new(2), 0.5, None, None, None)
+        .unwrap();
+    g.insert_edge_direct_with_validity(EntityId::new(1), EntityId::new(2), 0.5, None, None, None)
+        .unwrap();
     g.compact_within_budget();
 
     let inner = g.inner_read();

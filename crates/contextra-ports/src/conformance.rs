@@ -15,7 +15,7 @@ pub mod check {
         ContextSegment, EmbeddingProvider, LlmTextGenerator, LlmTextGeneratorStreaming,
         TextEmbeddingEngine,
     };
-    use crate::graph_index::GraphIndex;
+    use crate::graph_index::{AllSources, GraphIndex};
     use crate::lifecycle::{
         ContextPreparer, GroundingAssessment, GroundingValidator, ResponseGroundingValidator,
     };
@@ -67,8 +67,8 @@ pub mod check {
 
     /// Verifies that [`GraphIndex`] methods can be invoked.
     pub fn assert_graph_index_contract<T: GraphIndex>(t: &T, e1: EntityId, e2: EntityId) {
-        drop(t.traverse_at(e1, 2, 0));
-        drop(t.multi_traverse_at(&[e1, e2], 2, 0));
+        drop(t.traverse_at(e1, 2, &AllSources));
+        drop(t.multi_traverse_at(&[e1, e2], 2, &AllSources));
         drop(t.stats());
     }
 

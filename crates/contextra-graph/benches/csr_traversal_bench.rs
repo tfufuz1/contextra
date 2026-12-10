@@ -17,7 +17,7 @@ use contextra_graph::csr::CsrGraph;
 use contextra_graph::csr::CsrGraphConfig;
 use contextra_graph::test_doubles::block_on;
 use contextra_types::{Edge, PprAlgorithm, PprConfig};
-use contextra_types::{Entity, EntityId, TxId};
+use contextra_types::{Entity, EntityId};
 use criterion::{black_box, criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
 use std::sync::Arc;
 
@@ -38,7 +38,6 @@ fn build_test_graph(n_nodes: usize, n_edges: usize) -> Arc<CsrGraph> {
                 ))
                 .unwrap();
         }
-        let tx = TxId::new(1);
         let mut seed = 42u64;
         for _ in 0..n_edges {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -48,7 +47,6 @@ fn build_test_graph(n_nodes: usize, n_edges: usize) -> Arc<CsrGraph> {
             graph
                 .as_ref()
                 .add_edge(
-                    tx,
                     contextra_types::Edge::new(
                         EntityId::new(src as u64),
                         EntityId::new(dst as u64),
@@ -56,10 +54,8 @@ fn build_test_graph(n_nodes: usize, n_edges: usize) -> Arc<CsrGraph> {
                     )
                     .with_weight(1.0),
                 )
-                .await
                 .unwrap();
         }
-        graph.commit(tx);
         graph.compact();
     });
     graph
@@ -72,7 +68,6 @@ fn build_test_graph_with_pending(
 ) -> Arc<CsrGraph> {
     let graph = build_test_graph(n_nodes, n_edges);
     block_on(async {
-        let tx = TxId::new(999_999);
         let mut seed = 12345u64;
         for _ in 0..pending_count {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -82,7 +77,6 @@ fn build_test_graph_with_pending(
             graph
                 .as_ref()
                 .add_edge(
-                    tx,
                     contextra_types::Edge::new(
                         EntityId::new(src as u64),
                         EntityId::new(dst as u64),
@@ -90,10 +84,8 @@ fn build_test_graph_with_pending(
                     )
                     .with_weight(1.0),
                 )
-                .await
                 .unwrap();
         }
-        graph.commit(tx);
         // Crucial: do NOT call compact() here so pending edges remain in pending_edges delta buffer.
     });
     graph
@@ -155,7 +147,6 @@ fn build_hub(degree: u64) -> CsrGraph {
         ..Default::default()
     });
     block_on(async {
-        let tx = TxId::new(1);
         for i in 0..degree + 2 {
             graph
                 .insert_entity_direct(Entity::new(EntityId::new(i), "N", "Node"))
@@ -163,9 +154,8 @@ fn build_hub(degree: u64) -> CsrGraph {
         }
         for (src, dst) in std::iter::once((0, 1)).chain((2..degree + 2).map(|leaf| (1, leaf))) {
             let edge = Edge::new(EntityId::new(src), EntityId::new(dst), "link");
-            graph.add_edge(tx, edge).await.unwrap();
+            graph.add_edge(edge).unwrap();
         }
-        graph.commit(tx);
         graph.compact();
     });
     graph
@@ -184,26 +174,22 @@ fn bench_mutation_and_compaction(c: &mut Criterion) {
                         ..Default::default()
                     });
                     block_on(async {
-                        let tx = TxId::new(1);
                         for i in 0..10_000u64 {
                             let edge = Edge::new(
                                 EntityId::new(i),
                                 EntityId::new((i + 1) % 10_000),
                                 "link",
                             );
-                            graph.add_edge(tx, edge).await.unwrap();
+                            graph.add_edge(edge).unwrap();
                         }
-                        graph.commit(tx);
                         graph.compact();
                     });
                     graph
                 },
                 |graph| {
                     block_on(async {
-                        let tx = TxId::new(2);
                         let edge = Edge::new(EntityId::new(7), EntityId::new(5_000), "new");
-                        graph.add_edge(tx, edge).await.unwrap();
-                        graph.commit(tx);
+                        graph.add_edge(edge).unwrap();
                     });
                     graph
                 },

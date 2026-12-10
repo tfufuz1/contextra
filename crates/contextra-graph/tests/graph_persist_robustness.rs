@@ -311,21 +311,16 @@ fn ppr_liest_loeschzustand_ohne_speicherzugriff() {
 
         let storage = MockStorage::new();
         let graph = CsrGraph::with_storage(Arc::new(storage.clone()));
-        let tx = TxId::new(1);
         for id in [1, 2] {
             graph
-                .add_entity(tx, Entity::new(EntityId::new(id), "A", "Node"))
-                .await
+                .add_entity(Entity::new(EntityId::new(id), "A", "Node"))
                 .expect("add_entity");
         }
         graph
-            .add_edge(tx, Edge::new(EntityId::new(1), EntityId::new(2), "rel"))
-            .await
+            .add_edge(Edge::new(EntityId::new(1), EntityId::new(2), "rel"))
             .expect("add_edge");
-        graph.commit(tx);
         graph
-            .remove_entity(TxId::new(2), EntityId::new(2))
-            .await
+            .remove_entity(EntityId::new(2))
             .expect("remove_entity");
 
         storage

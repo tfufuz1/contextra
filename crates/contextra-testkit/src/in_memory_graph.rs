@@ -11,7 +11,7 @@
 //! - **Traversierung:** Breitensuche (BFS) mit exponentiellem Dämpfungsfaktor (`* 0.8 * edge.weight`).
 //! - **Transaktionales Staging:** Isolierung unbestätigter Graph-Operationen über `TxId`.
 
-use contextra_ports::{GraphIndex, GraphIndexStats};
+use contextra_ports::{AllSources, GraphIndex, GraphIndexStats, SourceScope};
 use contextra_types::{Edge, Entity, EntityId, PprConfig, Result, TxId};
 use parking_lot::RwLock;
 use std::collections::{BTreeMap, BTreeSet};
@@ -164,6 +164,16 @@ impl InMemoryGraphIndex {
     /// Folgescore `score * 0.8 * edge.weight`; je Knoten zählt das Maximum; Ergebnis
     /// absteigend nach Score.
     pub fn traverse(&self, start_node: EntityId, max_hops: usize) -> Vec<(EntityId, f32)> {
+        self.traverse_scoped(start_node, max_hops, &AllSources)
+    }
+
+    /// Wie [`Self::traverse`], aber nur über Kanten, deren Herkunft `scope` erlaubt (`D-150`).
+    fn traverse_scoped(
+        &self,
+        start_node: EntityId,
+        max_hops: usize,
+        scope: &dyn SourceScope,
+    ) -> Vec<(EntityId, f32)> {
         let edges = self.edges.read();
         let mut visited: BTreeMap<EntityId, f32> = BTreeMap::new();
         let mut frontier = vec![(start_node, 1.0f32)];
@@ -171,7 +181,7 @@ impl InMemoryGraphIndex {
             let mut next = Vec::new();
             for (curr, score) in frontier {
                 for ((from, to), edge) in edges.iter() {
-                    if *from != curr {
+                    if *from != curr || !scope.allows(edge.source_doc_id) {
                         continue;
                     }
                     let next_score = score * 0.8 * edge.weight;
@@ -195,8 +205,18 @@ impl InMemoryGraphIndex {
     ///
     /// Referenz für Tests, nicht für Leistung: Kantengewichte werden je Quelle normiert,
     /// Masse aus Knoten ohne Ausgangskante fließt an die Seeds zurück.
-    fn page_rank(&self, seeds: &[EntityId], config: &PprConfig) -> Vec<(EntityId, f32)> {
-        let edges = self.edges.read();
+    fn page_rank(
+        &self,
+        seeds: &[EntityId],
+        config: &PprConfig,
+        scope: &dyn SourceScope,
+    ) -> Vec<(EntityId, f32)> {
+        let guard = self.edges.read();
+        let edges: BTreeMap<(EntityId, EntityId), &Edge> = guard
+            .iter()
+            .filter(|(_, e)| scope.allows(e.source_doc_id))
+            .map(|(k, e)| (*k, e))
+            .collect();
         let mut knoten: BTreeSet<EntityId> = seeds.iter().copied().collect();
         for (from, to) in edges.keys() {
             knoten.insert(*from);
@@ -248,24 +268,24 @@ impl InMemoryGraphIndex {
 }
 
 // ANCHOR[contextra-testkit:IN-MEM-GRAPH-TRAIT-IMPL-001]
-/// Lesender Port; `seq_no` wird ignoriert, das Double kennt nur den bestätigten Stand.
+/// Lesender Port; Sichtbarkeit nur über den Herkunfts-Scope (`D-150`).
 impl GraphIndex for InMemoryGraphIndex {
     fn traverse_at(
         &self,
         start_node: EntityId,
         max_hops: usize,
-        _seq_no: u64,
+        scope: &dyn SourceScope,
     ) -> Result<Vec<(EntityId, f32)>> {
-        Ok(self.traverse(start_node, max_hops))
+        Ok(self.traverse_scoped(start_node, max_hops, scope))
     }
 
     fn personalized_page_rank_at(
         &self,
         seed_nodes: &[EntityId],
         config: &PprConfig,
-        _seq_no: u64,
+        scope: &dyn SourceScope,
     ) -> Result<Vec<(EntityId, f32)>> {
-        Ok(self.page_rank(seed_nodes, config))
+        Ok(self.page_rank(seed_nodes, config, scope))
     }
 
     fn stats(&self) -> Result<GraphIndexStats> {

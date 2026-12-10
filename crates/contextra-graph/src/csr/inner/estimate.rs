@@ -5,7 +5,7 @@
 
 use ahash::AHashSet as HashSet;
 
-use contextra_types::{DocId, Entity, EntityId, TxId};
+use contextra_types::{DocId, Entity, EntityId};
 
 use super::super::types::EdgePayload;
 use super::GraphInner;
@@ -46,34 +46,6 @@ impl GraphInner {
         };
         p += table_bytes::<EntityId, usize>(cap);
 
-        let cap = if presized {
-            self.staged_entities.len()
-        } else {
-            self.staged_entities.capacity()
-        };
-        p += table_bytes::<(TxId, EntityId), Entity>(cap);
-
-        let cap = if presized {
-            self.staged_edges.len()
-        } else {
-            self.staged_edges.capacity()
-        };
-        p += table_bytes::<(TxId, EntityId, EntityId), EdgePayload>(cap);
-
-        let cap = if presized {
-            self.staged_removals.len()
-        } else {
-            self.staged_removals.capacity()
-        };
-        p += table_bytes::<(TxId, EntityId, EntityId), ()>(cap);
-
-        let cap = if presized {
-            self.tombstoned_edges.len()
-        } else {
-            self.tombstoned_edges.capacity()
-        };
-        p += table_bytes::<(EntityId, EntityId), ()>(cap);
-
         p
     }
 
@@ -103,16 +75,6 @@ impl GraphInner {
             self.weights.len()
         } else {
             self.weights.capacity()
-        });
-        p += vec_bytes::<TxId>(if presized {
-            self.tx_valid_froms.len()
-        } else {
-            self.tx_valid_froms.capacity()
-        });
-        p += vec_bytes::<TxId>(if presized {
-            self.tx_valid_tos.len()
-        } else {
-            self.tx_valid_tos.capacity()
         });
         p += vec_bytes::<i64>(if presized {
             self.business_valid_froms.len()

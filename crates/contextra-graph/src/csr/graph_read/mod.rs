@@ -16,7 +16,6 @@ impl CsrGraph {
         let num_nodes = snapshot.reverse_map.len();
         if !snapshot.is_dirty
             && snapshot.pending_edges.is_empty()
-            && snapshot.tombstoned_edges.is_empty()
             && snapshot.offsets.len() == num_nodes + 1
         {
             return;
@@ -25,10 +24,7 @@ impl CsrGraph {
 
         let mut inner = self.inner_write();
         let num_nodes = inner.reverse_map.len();
-        if inner.is_dirty
-            || !inner.pending_edges.is_empty()
-            || !inner.tombstoned_edges.is_empty()
-            || inner.offsets.len() != num_nodes + 1
+        if inner.is_dirty || !inner.pending_edges.is_empty() || inner.offsets.len() != num_nodes + 1
         {
             inner.compact();
             inner.publish();
@@ -41,7 +37,6 @@ impl CsrGraph {
         let num_nodes = snapshot.reverse_map.len();
         let is_needed = snapshot.is_dirty
             || !snapshot.pending_edges.is_empty()
-            || !snapshot.tombstoned_edges.is_empty()
             || snapshot.offsets.len() != num_nodes + 1;
 
         if !is_needed {
@@ -74,100 +69,35 @@ impl CsrGraph {
         self.compact();
     }
 
-    /// Ausgehende Nachbarn eines Knotens mit Kantengewicht (CSR und Pending, ohne Tombstones).
+    /// Ausgehende Nachbarn eines Knotens mit Kantengewicht (CSR und Pending).
     ///
     /// Leer für unbekannte oder gelöschte Knoten; jeder Nachbar erscheint höchstens einmal.
     pub fn neighbors_with_weights(&self, node: EntityId) -> Vec<(EntityId, f32)> {
         let inner = self.inner_read();
-        let node_idx = match inner.id_map.get(&node) {
-            Some(&idx) => idx,
-            None => return Vec::new(),
+        let Some(&node_idx) = inner.id_map.get(&node) else {
+            return Vec::new();
         };
         if inner.entity_at(node_idx).is_none() {
             return Vec::new();
         }
-
-        let mut result = Vec::new();
         let mut seen = ahash::AHashSet::new();
-
-        for (_, neighbor_idx, weight) in inner.csr_edges(node_idx) {
-            if !inner.tombstoned_edges.contains(&(node_idx, neighbor_idx))
-                && inner.entity_at(neighbor_idx).is_some()
-            {
-                if let Some(&id) = inner.reverse_map.get(neighbor_idx) {
-                    if seen.insert(id) {
-                        result.push((id, weight));
-                    }
-                }
-            }
-        }
-
-        if let Some(pending) = inner.pending_edges.get(&node_idx) {
-            for edge in pending {
-                let neighbor_idx = edge.target;
-                if !inner.tombstoned_edges.contains(&(node_idx, neighbor_idx))
-                    && inner.entity_at(neighbor_idx).is_some()
-                {
-                    if let Some(&id) = inner.reverse_map.get(neighbor_idx) {
-                        if seen.insert(id) {
-                            result.push((id, edge.weight));
-                        }
-                    }
-                }
-            }
-        }
-
-        result
+        inner
+            .node_edges(node_idx)
+            .into_iter()
+            .filter(|edge| inner.entity_at(edge.target).is_some())
+            .filter_map(|edge| {
+                let id = *inner.reverse_map.get(edge.target)?;
+                seen.insert(id).then_some((id, edge.weight))
+            })
+            .collect()
     }
 
-    /// Direkte Nachbarn (CSR und Pending) ohne Tombstones und gelöschte Ziele.
+    /// Direkte Nachbarn (CSR und Pending) ohne gelöschte Ziele.
     pub fn neighbors(&self, start: EntityId) -> Vec<EntityId> {
-        let inner = self.inner_read();
-        let start_idx = match inner.id_map.get(&start) {
-            Some(&idx) => idx,
-            None => return Vec::new(),
-        };
-        if inner.entity_at(start_idx).is_none() {
-            return Vec::new();
-        }
-
-        let mut seen: ahash::AHashSet<EntityId> = ahash::AHashSet::new();
-        let mut neighbors: Vec<EntityId> = Vec::new();
-
-        let mut push_if_new = |id: EntityId| {
-            if seen.insert(id) {
-                neighbors.push(id);
-            }
-        };
-
-        if start_idx < inner.offsets.len() - 1 {
-            let start_e = inner.offsets.get(start_idx).copied().unwrap_or(0);
-            let end_e = inner.offsets.get(start_idx + 1).copied().unwrap_or(0);
-            for edge_idx in start_e..end_e {
-                if let Some(&neighbor_idx) = inner.targets.get(edge_idx) {
-                    if !inner.tombstoned_edges.contains(&(start_idx, neighbor_idx))
-                        && inner.entity_at(neighbor_idx).is_some()
-                    {
-                        if let Some(&id) = inner.reverse_map.get(neighbor_idx) {
-                            push_if_new(id);
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(pending) = inner.pending_edges.get(&start_idx) {
-            for edge in pending {
-                let neighbor_idx = edge.target;
-                if !inner.tombstoned_edges.contains(&(start_idx, neighbor_idx))
-                    && inner.entity_at(neighbor_idx).is_some()
-                {
-                    if let Some(&id) = inner.reverse_map.get(neighbor_idx) {
-                        push_if_new(id);
-                    }
-                }
-            }
-        }
-        neighbors
+        self.neighbors_with_weights(start)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
     }
 
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-READ-MOD-002]
@@ -200,8 +130,6 @@ impl CsrGraph {
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-READ-MOD-004]
     pub fn edge_count(&self) -> usize {
         let inner = self.inner_read();
-        inner.targets.len()
-            + inner.pending_edge_count
-            + inner.staged_edges.values().map(|v| v.len()).sum::<usize>()
+        inner.targets.len() + inner.pending_edge_count
     }
 }
