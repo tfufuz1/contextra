@@ -160,6 +160,11 @@ impl ManifestState {
         self.applied_seq
     }
 
+    /// `applied_seq` des letzten `FusedFlush` mit Artefakten (obere Schranke der Segmentkette).
+    pub(crate) fn artifacts_seq(&self) -> CommitSeq {
+        self.artifacts_seq
+    }
+
     pub(crate) fn latest_artifacts(&self) -> &FusedFlushArtifacts {
         &self.latest_artifacts
     }

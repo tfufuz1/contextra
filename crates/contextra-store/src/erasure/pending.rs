@@ -12,6 +12,8 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, Notify};
 
 const PDL_MAGIC: &[u8; 8] = b"CTXPDL01";
+use crate::file_lease::{FileLeaseRegistry, LeaseCheck};
+
 const PDL_FILE_NAME: &str = "pending-delete.list";
 
 /// Verwaltet die durabel persistierte Liste ausstehender Dateilöschungen.
@@ -22,6 +24,8 @@ pub(crate) struct PendingDelete {
     state: Mutex<PendingState>,
     notify: Arc<Notify>,
     retry_limit: u32,
+    /// Sicherungs-Leases (`W-90`): geleaste Pfade bleiben ausstehend.
+    leases: Arc<FileLeaseRegistry>,
 }
 
 struct PendingState {
@@ -73,7 +77,13 @@ impl PendingDelete {
             }),
             notify: Arc::new(Notify::new()),
             retry_limit,
+            leases: Arc::new(FileLeaseRegistry::new()),
         })
+    }
+
+    /// Register der Sicherungs-Leases, das vor jedem Löschen geprüft wird (`W-90`).
+    pub fn leases(&self) -> &Arc<FileLeaseRegistry> {
+        &self.leases
     }
 
     pub fn notify_handle(&self) -> Arc<Notify> {
@@ -217,6 +227,11 @@ impl PendingDelete {
 
         for rel in &snapshot {
             let full = self.to_absolute(rel);
+            // `Pending { blocker: Lease }`: unter einer laufenden Sicherung nicht löschen.
+            if self.leases.check_erase(&full) == LeaseCheck::PendingBackupLease {
+                had_error = true;
+                continue;
+            }
             match self.io.remove_file(&full).await {
                 Ok(()) | Err(contextra_types::ContextraError::NotFound(_)) => {
                     removed_rel.push(rel.clone());

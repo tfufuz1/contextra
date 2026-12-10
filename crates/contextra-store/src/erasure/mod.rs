@@ -1779,7 +1779,9 @@ impl StoreErasureKernel {
         cx: &PurgeCx<'_>,
     ) -> Result<(u64, u64), ErasureError> {
         let keys = Arc::new(scope.keys.clone());
-        let cost = purge_segments::erase_segments_cost(deps, &keys).await?;
+        // Gate-Stand einmal für Kosten und Neuschreiben (Bündelung `D-99` Nr. 2).
+        let gate = self.gate.snapshot();
+        let cost = purge_segments::erase_segments_cost(deps, &keys, &gate).await?;
         if cost == 0 {
             return Ok((0, 0));
         }
@@ -1799,7 +1801,7 @@ impl StoreErasureKernel {
         if cx.cancel.is_cancelled() {
             return Err(ErasureError::Cancelled);
         }
-        purge_segments::erase_segments(deps, keys, &self.pending).await
+        purge_segments::erase_segments(deps, keys, gate, &self.pending).await
     }
 
     /// Prüft, ob in `quarantine/` oder `wal.quarantine/` noch nicht abgelaufene Dateien liegen (`D-91`).

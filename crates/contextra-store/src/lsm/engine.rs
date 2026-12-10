@@ -174,6 +174,12 @@ impl LsmStorage {
         self.erasure.register_collapse(id, entries).await
     }
 
+    /// Register der Sicherungs-Leases (`W-90`). Eine Sicherung hält je gelesener Datei einen
+    /// [`crate::file_lease::FileLeaseGuard`]; Löschungen dieser Pfade bleiben bis zum Drop aus.
+    pub fn file_leases(&self) -> Arc<crate::file_lease::FileLeaseRegistry> {
+        Arc::clone(self.erasure.pending_ref().leases())
+    }
+
     /// Notify handle fired while pending-delete paths remain.
     pub fn erasure_pending_delete_notify(&self) -> Arc<tokio::sync::Notify> {
         self.erasure.pending_delete_notify()
