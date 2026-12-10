@@ -276,6 +276,11 @@ impl CommitApplier for SlotRecorder {
         Ok(())
     }
 
+    fn restore(&self, _views: &contextra_ports::FrozenViews) -> contextra_types::Result<()> {
+        // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
+        Ok(())
+    }
+
     fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
         Ok(FrozenViews {
             seq,
@@ -739,6 +744,11 @@ impl CommitApplier for OpsRecorder {
         Ok(())
     }
 
+    fn restore(&self, _views: &contextra_ports::FrozenViews) -> contextra_types::Result<()> {
+        // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
+        Ok(())
+    }
+
     fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
         Ok(FrozenViews {
             seq,
@@ -801,6 +811,11 @@ impl CommitApplier for RejectingApplier {
             op_index: 0,
             reason: "Test".into(),
         })
+    }
+
+    fn restore(&self, _views: &contextra_ports::FrozenViews) -> contextra_types::Result<()> {
+        // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
+        Ok(())
     }
 
     fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
@@ -949,6 +964,11 @@ impl CommitApplier for TwoHnswApplier {
         Ok(())
     }
 
+    fn restore(&self, _views: &contextra_ports::FrozenViews) -> contextra_types::Result<()> {
+        // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
+        Ok(())
+    }
+
     fn freeze_at(&self, seq: CommitSeq) -> contextra_types::Result<FrozenViews> {
         let view = |col: u32| contextra_ports::FrozenCollectionView {
             tenant: tenant(),
@@ -1055,6 +1075,11 @@ impl CommitApplier for VectorApplier {
                 guard.push((*slot, *dim, values.clone()));
             }
         }
+        Ok(())
+    }
+
+    fn restore(&self, _views: &contextra_ports::FrozenViews) -> contextra_types::Result<()> {
+        // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
         Ok(())
     }
 

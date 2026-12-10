@@ -770,6 +770,105 @@ pub fn decode_csg2_vis(
     Ok((hdr, out))
 }
 
+/// Prüft die äußeren Merkmale eines Segments gegen seinen Manifest-Verweis (Länge, BLAKE3-Präfix,
+/// Art und Collection im Header). So fällt eine vertauschte oder fremde Datei typisiert auf.
+fn check_segment_ref(seg: &crate::manifest::SegmentRef, bytes: &Bytes) -> Result<()> {
+    let file = seg.file.as_str();
+    if u64::try_from(bytes.len()) != Ok(seg.len) {
+        return Err(corrupt(file, 0, "length differs from manifest SegmentRef"));
+    }
+    let reader = Csg2Reader::open(bytes.clone(), file)?;
+    if reader.blake3_prefix() != seg.blake3_prefix {
+        return Err(corrupt(
+            file,
+            0,
+            "blake3 prefix differs from manifest SegmentRef",
+        ));
+    }
+    let h = reader.header();
+    if h.kind != seg.kind || h.tenant != seg.tenant || h.col != seg.col || h.gen != seg.gen {
+        return Err(corrupt(
+            file,
+            0,
+            "header identity differs from manifest SegmentRef",
+        ));
+    }
+    Ok(())
+}
+
+/// Liest alle Segmente eines `FusedFlush` und setzt daraus die eingefrorenen Sichten bei `seq`
+/// zusammen (WPS-03, §3.4). Jeder Lese-, Prüf- oder Dekodierfehler ist ein typisierter
+/// `SegmentCorrupt`/I/O-Fehler; das Öffnen bricht dann ab (fail-closed, keine stille Lücke).
+///
+/// `next_slot` ergibt sich aus dem höchsten Slot der Sichtbarkeitstabelle, die jeden vergebenen
+/// Slot enthält. `hnsw_snapshot` bleibt leer; der Graph wird aus den Vektoren abgeleitet.
+pub(crate) async fn load_frozen_views(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &std::path::Path,
+    segments: &[crate::manifest::SegmentRef],
+    seq: CommitSeq,
+    key_manager: Option<&KeyManager>,
+) -> Result<contextra_ports::FrozenViews> {
+    use contextra_ports::FrozenCollectionView;
+    use std::collections::BTreeMap;
+
+    let mut cols: BTreeMap<(TenantId, CatalogColId, GenerationId), FrozenCollectionView> =
+        BTreeMap::new();
+    let mut postings: BTreeMap<
+        (TenantId, CatalogColId, GenerationId),
+        BTreeMap<String, Vec<SlotCount>>,
+    > = BTreeMap::new();
+    for seg in segments {
+        let bytes = Bytes::from(io.read(&data_dir.join(&seg.file)).await?);
+        check_segment_ref(seg, &bytes)?;
+        let key = (seg.tenant, seg.col, seg.gen);
+        let view = cols.entry(key).or_insert_with(|| FrozenCollectionView {
+            tenant: seg.tenant,
+            col: seg.col,
+            gen: seg.gen,
+            next_slot: 0,
+            vectors: Vec::new(),
+            text_postings: Vec::new(),
+            doc_lengths: Vec::new(),
+            vis_entries: Vec::new(),
+            hnsw_snapshot: None,
+        });
+        match seg.kind {
+            Csg2Kind::Vector => {
+                let (_, v) = decode_csg2_vector(bytes, &seg.file, key_manager)?;
+                view.vectors.extend(v);
+            }
+            Csg2Kind::Text => {
+                let (_, dl, p) = decode_csg2_text(bytes, &seg.file, key_manager)?;
+                view.doc_lengths.extend(dl);
+                let acc = postings.entry(key).or_default();
+                for (term, list) in p {
+                    acc.entry(term).or_default().extend(list);
+                }
+            }
+            Csg2Kind::Vis => {
+                let (_, v) = decode_csg2_vis(bytes, &seg.file, key_manager)?;
+                for (slot, _, _) in &v {
+                    view.next_slot = view.next_slot.max(slot.as_u32().saturating_add(1));
+                }
+                view.vis_entries.extend(v);
+            }
+        }
+    }
+    for (key, view) in &mut cols {
+        if let Some(p) = postings.remove(key) {
+            view.text_postings = p.into_iter().collect();
+        }
+        view.vectors.sort_by_key(|e| e.0);
+        view.doc_lengths.sort_by_key(|e| e.0);
+        view.vis_entries.sort_by_key(|e| e.0);
+    }
+    Ok(contextra_ports::FrozenViews {
+        seq,
+        collections: cols.into_values().collect(),
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {

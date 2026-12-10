@@ -47,6 +47,11 @@ async fn t_13_restart_equivalence_after_abrupt_drop() {
             }
             Ok(())
         }
+        fn restore(&self, _views: &contextra_ports::FrozenViews) -> contextra_types::Result<()> {
+            // Testapplier ohne Segmentstand: Restore bewusst ohne Wirkung.
+            Ok(())
+        }
+
         fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
             Ok(FrozenViews {
                 seq,

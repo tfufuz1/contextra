@@ -289,3 +289,7 @@ Referenzmodell aus `contextra-testkit` für Dokumentoperationen; Property-Tests 
 ## 13. Definition of Done je AP
 
 Test zuerst rot belegt und im PR-Bericht verlinkt; danach grün auf drei OS; Clippy-Gate `-F` ohne Ausnahmen (R-1); keine neuen `pub fn` ohne Eintrag in `API.md`; `PLAN.md` §3 (Statusmarker `D-107`) und §15 (Änderungsprotokoll) aktualisiert; betroffene Befunde in `docs/fehlerinventar.md` mit Status und Commit geschlossen; Gegenstück-Crate im eigenen `PLAN.md` §14 referenziert.
+
+## Änderungsprotokoll (Nachträge)
+
+- 2026-12-10 (Store WPS-03): `EngineApplier::restore` neu, Gegenstück zum Port `CommitApplier::restore`. Stellt Sichtbarkeit, Vektoren und Text-Tail (aus Postings, Tokenreihenfolge entfällt) her und setzt `applied_seq`. Nicht aus Segmenten: Dokument-Manifeste, ACL-Bitmaps, `tainted` (KV-Bestand, Engine-Schritt 2).
