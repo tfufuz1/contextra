@@ -8,7 +8,9 @@ use tempfile::tempdir;
 #[test]
 fn passphrase_is_never_serialized() {
     let config = LsmConfig {
-        encryption_passphrase: Some("top-secret".to_string()),
+        encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+            "top-secret".to_string(),
+        ))),
         ..Default::default()
     };
     let json = serde_json::to_string(&config).unwrap();

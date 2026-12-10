@@ -2,7 +2,7 @@
 //!
 //! Aufbau (94 Byte): `b"CKH1" | kdf_id:u8 | m_kib:u32le | t:u32le | p:u8 | salt[16] | nonce[12]
 //! | wrapped_dek[48] | crc32:u32le`. Die Felder bis einschließlich `salt` sind AAD der Umhüllung,
-//! `crc32` deckt alle vorherigen 90 Byte. Geschrieben wird nur über `Vfs::write_atomic`.
+//! `crc32` deckt alle vorherigen 90 Byte. Geschrieben wird nur über `Vfs::write_atomic_private` (0600, `D-123`).
 
 use std::path::Path;
 
@@ -177,7 +177,7 @@ impl KeyManager {
     pub fn create(
         vfs: &dyn Vfs,
         dir: &Path,
-        passphrase: SecretString,
+        passphrase: &SecretString,
         params: &KdfParams,
     ) -> Result<Self> {
         let path = dir.join(KEYS_FILE);
@@ -188,8 +188,8 @@ impl KeyManager {
         }
         let mut dek = Zeroizing::new([0u8; 32]);
         rand::rngs::OsRng.fill_bytes(dek.as_mut_slice());
-        let file = seal_file(&dek, &passphrase, params)?;
-        vfs.write_atomic(&path, &file)?;
+        let file = seal_file(&dek, passphrase, params)?;
+        vfs.write_atomic_private(&path, &file)?;
         Self::from_key(dek)
     }
 
@@ -218,7 +218,7 @@ impl KeyManager {
         let (bytes, parsed) = read_parsed(vfs, &path)?;
         let dek = unwrap_with_passphrase(&bytes, &parsed, old)?;
         let file = seal_file(&dek, &new, &parsed.params)?;
-        vfs.write_atomic(&path, &file)?;
+        vfs.write_atomic_private(&path, &file)?;
         Ok(())
     }
 }

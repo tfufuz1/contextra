@@ -203,7 +203,7 @@ async fn bit_flip_mid_segment_fails_open_and_torn_end_is_cut() {
 async fn encrypted_store_refuses_plaintext_mfw4_segment() {
     let dir = tempdir().unwrap();
     let encrypted = || LsmConfig {
-        encryption_passphrase: Some("passphrase".to_string()),
+        encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new("passphrase".to_string()))),
         ..config(dir.path())
     };
     drop(LsmStorage::new(encrypted()).await.unwrap());

@@ -18,13 +18,9 @@ async fn test_temp_file_naming_pattern_and_determinism() {
         ..Default::default()
     };
 
-    // Trigger SALT creation via LsmStorage::open
     let storage = LsmStorage::open(config.clone())
         .await
         .expect("open storage");
-
-    let salt_path = db_path.join("SALT");
-    assert!(salt_path.exists(), "SALT file must be created");
 
     // Test MANIFEST rollover temp file naming
     let manifest_path = db_path.join("MANIFEST");
@@ -40,47 +36,11 @@ async fn test_temp_file_naming_pattern_and_determinism() {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
         assert!(
-            !name_str.starts_with("SALT.tmp."),
-            "No lingering temporary SALT file expected: {}",
-            name_str
-        );
-        assert!(
             !name_str.starts_with("MANIFEST.new."),
             "No lingering temporary MANIFEST file expected: {}",
             name_str
         );
     }
-
-    let _ = storage.close().await;
-}
-
-#[tokio::test]
-async fn test_temp_file_naming_collision_retry() {
-    let dir = tempdir().expect("tempdir");
-    let db_path = dir.path().to_path_buf();
-    let pid = std::process::id();
-
-    // Pre-create collision files for counters 1 and 2
-    for c in 1..=2 {
-        let collision_tmp = db_path.join(format!("SALT.tmp.{}.{}", pid, c));
-        fs::create_dir_all(&db_path).await.expect("create dir");
-        fs::write(&collision_tmp, b"existing collision file")
-            .await
-            .expect("pre-create collision temp file");
-    }
-
-    let config = LsmConfig {
-        path: db_path.clone(),
-        ..Default::default()
-    };
-
-    // LsmStorage::open should hit AlreadyExists on counters 1 and 2, retry with counter 3, and succeed!
-    let storage = LsmStorage::open(config)
-        .await
-        .expect("LsmStorage::open must handle AlreadyExists by retrying with next counter");
-
-    let salt_path = db_path.join("SALT");
-    assert!(salt_path.exists(), "SALT file must be created on retry");
 
     let _ = storage.close().await;
 }

@@ -262,7 +262,9 @@ async fn t_enc_1_encrypted_store_segments_contain_no_plaintext_terms() {
     let dir = tempdir().unwrap();
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
-        encryption_passphrase: Some("super-secret-passphrase-123".to_string()),
+        encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+            "super-secret-passphrase-123".to_string(),
+        ))),
         ..Default::default()
     };
     let applier = Arc::new(RecordingVectorApplier::default());

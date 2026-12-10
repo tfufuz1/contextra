@@ -27,9 +27,10 @@ pub struct LsmConfig {
     pub tx_timeout: Duration,
     /// Configuration for background compaction.
     pub compaction: CompactionConfig,
-    /// Wird nie serialisiert (`DEC-14`).
-    #[serde(skip_serializing)]
-    pub encryption_passphrase: Option<String>,
+    /// Passphrase für `keys.hdr` (WPS-09, `D-63`); weder serialisiert noch deserialisiert
+    /// (`DEC-14`). `SecretString` überschreibt den Inhalt beim Freigeben (SPEC R-2).
+    #[serde(skip)]
+    pub encryption_passphrase: Option<std::sync::Arc<contextra_crypto::SecretString>>,
     /// Sammelfenster des WAL-Flushers im LSM-Pfad in Mikrosekunden (WP-S10).
     /// `Some(0)` (Default): kein Warten auf leeren Kanal, nur `try_recv`-Drain.
     /// `None`: Default von `WalFlusherConfig` (100 us).
