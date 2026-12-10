@@ -101,6 +101,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-sys` | Gate `sync_all` (arch Schritt 2) | `crates/contextra-sys/PLAN.md` §14 |
 | `contextra-types` | Gate `class()` (arch Schritt 5) | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-crypto` | R-2-Typliste | `crates/contextra-crypto/PLAN.md` §14 |
+| `contextra-graph` | Gates `clippy.toml` (graph `G0`), Entfernung (`G1`, `G2`), `default-members` und `I-GRA-4` (`G4`) | `crates/contextra-graph/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 

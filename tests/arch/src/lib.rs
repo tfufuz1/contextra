@@ -1129,6 +1129,51 @@ pub fn check_schluesseltypen(root: &Path) -> Vec<String> {
     out
 }
 
+/// Findet `#[allow(…)]`/`#![allow(…)]` im Produktionscode einer Quelldatei (`VEC-WP-01`).
+/// Ausgenommen ist ein `allow`, dem unmittelbar `#[cfg(test)]` vorangeht (Testmodul-Deklaration).
+/// Liefert die 1-basierten Zeilennummern der Verstöße.
+pub fn check_allow_quelle(src: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut vorher_cfg_test = false;
+    for (i, zeile) in src.lines().enumerate() {
+        let t = zeile.trim_start();
+        if t.starts_with("//") || t.is_empty() {
+            continue;
+        }
+        let ist_allow = t.starts_with("#[allow(") || t.starts_with("#![allow(");
+        if ist_allow && !vorher_cfg_test {
+            out.push(i.saturating_add(1));
+        }
+        // Mehrere Attribute hintereinander unter `#[cfg(test)]` bleiben ausgenommen.
+        vorher_cfg_test = t.starts_with("#[cfg(test)]") || (ist_allow && vorher_cfg_test);
+    }
+    out
+}
+
+/// Gate „kein `#[allow]` im Produktionscode“ für ein Crate-`src`-Verzeichnis (`VEC-WP-01`).
+/// Dateien `tests.rs` und `*_tests.rs` sind Testmodule und ausgenommen.
+pub fn check_kein_allow(root: &Path, crate_src: &str) -> Vec<String> {
+    let mut dateien = Vec::new();
+    collect_rs_files(&root.join(crate_src), &mut dateien);
+    dateien.sort();
+    let mut out = Vec::new();
+    for pfad in dateien {
+        let stamm = pfad.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if stamm == "tests" || stamm.ends_with("_tests") {
+            continue;
+        }
+        match fs::read_to_string(&pfad) {
+            Ok(src) => out.extend(
+                check_allow_quelle(&src)
+                    .into_iter()
+                    .map(|z| format!("{}:{z}: #[allow] im Produktionscode", pfad.display())),
+            ),
+            Err(e) => out.push(format!("{}: nicht lesbar: {e}", pfad.display())),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
