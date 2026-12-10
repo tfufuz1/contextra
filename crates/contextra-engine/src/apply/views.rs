@@ -72,23 +72,34 @@ impl CollectionView {
         (retired as f64) / (total as f64)
     }
 
-    /// Erzeugt eine eingefrorene Kopie dieser Collection-Sicht bei `seq` für V4-Flush (`freeze_at`).
-    pub(crate) fn freeze(&self, seq: CommitSeq) -> FrozenCollectionView {
+    /// Erzeugt eine eingefrorene Kopie dieser Collection-Sicht bei `seq` für V4-Flush.
+    ///
+    /// `since = None`: Vollstand (`freeze_at`). `since = Some(s)`: nur das Delta `(s, seq]`
+    /// (`freeze_delta`, WPS-04): Nutzdaten der in `(s, seq]` eingefügten Slots und die
+    /// Sichtbarkeitseinträge der darin eingefügten oder zurückgezogenen Slots.
+    pub(crate) fn freeze(&self, seq: CommitSeq, since: Option<CommitSeq>) -> FrozenCollectionView {
         let next_slot = self.next_slot.load(Ordering::Acquire);
-        let vis_entries = self.vis.snapshot_entries(seq, next_slot);
+        let after_since = |s: CommitSeq| since.is_none_or(|b| s > b);
+        let mut vis_entries = self.vis.snapshot_entries(seq, next_slot);
+        vis_entries.retain(|(_, ins, ret)| after_since(*ins) || ret.is_some_and(after_since));
+        let in_view = |slot: ChunkSlot| {
+            self.vis
+                .ins(slot)
+                .is_some_and(|i| i <= seq && after_since(i))
+        };
         let st = self.state.read();
 
         let vectors: Vec<(ChunkSlot, u32, Vec<f32>)> = st
             .vec_tail
             .iter()
-            .filter(|(&slot, _)| self.vis.ins(slot).is_some_and(|i| i <= seq))
+            .filter(|(&slot, _)| in_view(slot))
             .map(|(&slot, (dim, vals))| (slot, *dim, vals.clone()))
             .collect();
 
         let mut postings_map: BTreeMap<String, Vec<(ChunkSlot, u32)>> = BTreeMap::new();
         let mut doc_lengths: Vec<(ChunkSlot, u32)> = Vec::new();
         for (&slot, tokens) in &st.text_tail {
-            if !self.vis.ins(slot).is_some_and(|i| i <= seq) {
+            if !in_view(slot) {
                 continue;
             }
             let len_u32 = u32::try_from(tokens.len()).unwrap_or(u32::MAX);

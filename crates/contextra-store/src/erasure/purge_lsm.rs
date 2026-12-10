@@ -454,7 +454,7 @@ async fn erase_wal_cut_inner(
         let _flush_lock = deps.flush_mutex.lock().await;
         let barrier = deps
             .pipeline
-            .flush_barrier()
+            .flush_barrier(crate::lsm::actor::ViewFreeze::Skip)
             .await
             .map_err(|e| ErasureError::Io(e.to_string()))?;
 

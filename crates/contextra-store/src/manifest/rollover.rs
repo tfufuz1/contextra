@@ -129,13 +129,7 @@ impl Manifest {
             if let Some(cp) = state_snapshot.wal_checkpoint_v5() {
                 extra.push(crate::manifest::ManifestEntry::WalCheckpointV5(cp));
             }
-            if state_snapshot.applied_seq() > contextra_types::CommitSeq::ZERO {
-                extra.push(crate::manifest::ManifestEntry::FusedFlush {
-                    applied_seq: state_snapshot.applied_seq(),
-                    sst_files: Vec::new(),
-                    artifacts: state_snapshot.latest_artifacts().clone(),
-                });
-            }
+            extra.extend(state_snapshot.rollover_fused_entries());
             if !extra.is_empty() {
                 header.extend_from_slice(&super::entry::encode_batch_frame(&extra)?);
             }
@@ -335,6 +329,41 @@ mod cancel_tests {
         assert!(
             !acknowledged || has_b,
             "bestätigter Append nach abgebrochenem Rollover verloren"
+        );
+    }
+
+    /// WPS-04: Rollover nach einem Purge-Eintrag ohne Segmente darf die alte Segmentkette nicht
+    /// zum vollständigen Stand bei `applied_seq` machen (sonst fehlten beim Restore Commits).
+    #[tokio::test]
+    async fn rollover_keeps_segment_state_behind_applied_seq() {
+        use crate::manifest::{state::ManifestState, FusedFlushArtifacts};
+        use contextra_types::CommitSeq;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("MANIFEST");
+        let manifest = Manifest::open(&path).await.expect("open");
+        let arts = FusedFlushArtifacts {
+            time_index_file: Some("time_index-5.bin".into()),
+            ..Default::default()
+        };
+        for (seq, a) in [(5, arts.clone()), (7, FusedFlushArtifacts::default())] {
+            manifest
+                .append(&ManifestEntry::FusedFlush {
+                    applied_seq: CommitSeq::from_wire(seq),
+                    sst_files: Vec::new(),
+                    artifacts: a,
+                })
+                .await
+                .expect("append");
+        }
+        manifest.rollover().await.expect("rollover");
+        let st = ManifestState::from_entries(&Manifest::load(&path).await.expect("load"))
+            .expect("state");
+        assert_eq!(st.applied_seq(), CommitSeq::from_wire(7));
+        assert_eq!(st.latest_artifacts(), &arts);
+        assert_eq!(
+            st.restorable_views_seq(),
+            None,
+            "Segmentstand 5 gilt nach Rollover fälschlich als Stand 7"
         );
     }
 }

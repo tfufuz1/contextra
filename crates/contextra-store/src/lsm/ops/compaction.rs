@@ -6,6 +6,7 @@ use super::super::guard::LsmState;
 use super::super::{MemTable, SstableBuilder, SstableReader};
 use crate::compaction::{retain_key_versions_with_horizon, OutputGuard};
 use crate::erasure::pending::PendingDelete;
+use crate::lsm::actor::ViewFreeze;
 use crate::wal::mfw5::WalCheckpoint;
 use bytes::Bytes;
 use contextra_ports::gate::ReadGate;
@@ -66,7 +67,23 @@ pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
             return Ok(());
         }
 
-        let barrier = storage.pipeline.flush_barrier().await?;
+        // WPS-04: Liegt ein vollständiger Segmentstand `S` vor, friert der Applier nur `(S, cut]`
+        // ein und die neuen Segmente werden an die Kette gehängt. Sonst beginnt eine neue Kette
+        // mit dem Vollstand (erster Flush, oder ein Purge hat `applied_seq` vorgeschoben).
+        let chain_base = {
+            let st = storage.manifest.state_snapshot().await;
+            match st.restorable_views_seq() {
+                Some(s) => ChainBase {
+                    artifacts: st.latest_artifacts().clone(),
+                    since: Some(s),
+                },
+                None => ChainBase::default(),
+            }
+        };
+        let views = chain_base
+            .since
+            .map_or(ViewFreeze::Full, ViewFreeze::DeltaSince);
+        let barrier = storage.pipeline.flush_barrier(views).await?;
         if let Some(ref sealed_path) = barrier.sealed_wal_path {
             storage
                 .sealed_wal_paths
@@ -93,6 +110,7 @@ pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
                 &time_index_bytes,
                 &actor_state_bytes,
                 &frozen_views,
+                &chain_base,
             )
             .await?;
             let _catalog_lock = storage.catalog_mutex.lock().await;
@@ -126,6 +144,7 @@ pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
             time_index_bytes,
             actor_state_bytes,
             frozen_views,
+            chain_base,
         )
         .await;
 
@@ -144,17 +163,38 @@ pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
     .await
 }
 
+/// Schreibt die Neben-Artefakte eines Flushs und liefert die neue Segmentkette (WPS-04).
+///
+/// `frozen_views` ist das Delta seit `chain_base` (bzw. der Vollstand, wenn `chain_base` leer
+/// ist). Die neuen Segmente werden an die Kette angehängt; danach führt
+/// [`merge_segment_chains`] zu lange Ketten zusammen. Alle Dateien sind vor dem Manifest-Eintrag
+/// durabel (`write_atomic`); stürzt der Prozess davor ab, sind sie Waisen für die Open-Inventur.
+/// Segmentstand, an den ein Flush anknüpft (WPS-04).
+#[derive(Default)]
+struct ChainBase {
+    /// Artefakte des letzten `FusedFlush` (leer bei neuer Kette).
+    artifacts: crate::manifest::FusedFlushArtifacts,
+    /// `Some(S)`: Die Kette bildet den vollständigen Stand bis `S` ab; der Flush schreibt nur
+    /// `(S, cut]` und hängt an. `None`: neue Kette aus dem Vollstand.
+    since: Option<CommitSeq>,
+}
+
 async fn write_fused_artifacts(
     ctx: &FlushCtx,
     cut_seq: CommitSeq,
     time_index_bytes: &[u8],
     actor_state_bytes: &[u8],
     frozen_views: &contextra_ports::FrozenViews,
+    chain_base: &ChainBase,
 ) -> Result<crate::manifest::FusedFlushArtifacts> {
     let storage = &ctx.deps;
     let io = storage.io.clone();
     let seq_val = cut_seq.as_u64();
-    let mut artifacts = crate::manifest::FusedFlushArtifacts::default();
+    let mut artifacts = crate::manifest::FusedFlushArtifacts {
+        segments: chain_base.artifacts.segments.clone(),
+        hnsw_snapshots: chain_base.artifacts.hnsw_snapshots.clone(),
+        ..Default::default()
+    };
 
     if !time_index_bytes.is_empty() {
         let name = format!("time_index-{seq_val:020}.bin");
@@ -170,47 +210,274 @@ async fn write_fused_artifacts(
         artifacts.actor_state_file = Some(name);
     }
 
-    if !frozen_views.collections.is_empty() {
-        let vis_bytes = crate::vis_table::encode_vis_table_snapshot(&frozen_views.collections)?;
-        let vis_name = format!("vis_table-{seq_val:020}.bin");
-        io.write_atomic(&storage.data_dir.join(&vis_name), vis_bytes)
+    let max_part = crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES;
+    let km = storage.key_manager.as_deref();
+    for full_or_delta in &frozen_views.collections {
+        let restricted = chain_base
+            .since
+            .map(|s| restrict_to_delta(full_or_delta, s, cut_seq));
+        let col = restricted.as_ref().unwrap_or(full_or_delta);
+        let gated_slots = gated_slots_at_freeze(ctx.erasure.gate_ref(), col);
+        for (lo, hi) in segment_slot_ranges(col, max_part) {
+            write_collection_segments(
+                &io,
+                &storage.data_dir,
+                seq_val,
+                col,
+                (lo, hi),
+                &gated_slots,
+                km,
+                &mut artifacts.segments,
+            )
             .await?;
-        artifacts.vis_table_file = Some(vis_name);
+        }
 
-        let max_part = crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES;
-        let km = storage.key_manager.as_deref();
-
-        for col in &frozen_views.collections {
-            let gated_slots = gated_slots_at_freeze(ctx.erasure.gate_ref(), col);
-            for (lo, hi) in segment_slot_ranges(col, max_part) {
-                write_collection_segments(
-                    &io,
-                    &storage.data_dir,
-                    seq_val,
-                    col,
-                    (lo, hi),
-                    &gated_slots,
-                    km,
-                    &mut artifacts.segments,
-                )
+        if let Some((covered, ref hnsw_bytes)) = col.hnsw_snapshot {
+            let prefix = format!(
+                "hnsw-t{}-c{}-g{}-",
+                col.tenant.as_u64(),
+                col.col.as_u32(),
+                col.gen.as_u64()
+            );
+            let name = format!("{prefix}s{seq_val:020}.bin");
+            io.write_atomic(&storage.data_dir.join(&name), hnsw_bytes.to_vec())
                 .await?;
-            }
-
-            if let Some((covered, ref hnsw_bytes)) = col.hnsw_snapshot {
-                let name = format!(
-                    "hnsw-t{}-c{}-g{}-s{seq_val:020}.bin",
-                    col.tenant.as_u64(),
-                    col.col.as_u32(),
-                    col.gen.as_u64()
-                );
-                io.write_atomic(&storage.data_dir.join(&name), hnsw_bytes.to_vec())
-                    .await?;
-                artifacts.hnsw_snapshots.push((covered, name));
-            }
+            // Ein neuer Snapshot ersetzt den älteren derselben Collection-Generation.
+            artifacts
+                .hnsw_snapshots
+                .retain(|(_, f)| !f.starts_with(&prefix));
+            artifacts.hnsw_snapshots.push((covered, name));
         }
     }
 
+    // Während ein Löschauftrag sperrt, wird nicht zusammengeführt: Das Umschreiben kopierte
+    // sonst Nutzbytes gesperrter Slots in neue Dateien (`D-99`). Die Kette wartet einen Flush.
+    if !ctx.erasure.gate_ref().is_active() {
+        artifacts.segments = merge_segment_chains(
+            &io,
+            &storage.data_dir,
+            seq_val,
+            km,
+            std::mem::take(&mut artifacts.segments),
+            max_part,
+        )
+        .await?;
+    }
+
     Ok(artifacts)
+}
+
+/// Schneidet eine eingefrorene Sicht auf die Änderungen in `(since, cut]` zu (WPS-04).
+///
+/// Maßgeblich sind die Sequenzen der Sichtbarkeitseinträge: Ein Slot gehört zum Delta, wenn er
+/// in `(since, cut]` eingefügt oder zurückgezogen wurde; Nutzdaten (Vektor, Text) nur bei
+/// Einfügung im Delta. So bleibt die Platten-I/O auch dann proportional zum Delta, wenn der
+/// Applier statt [`CommitApplier::freeze_delta`] den Vollstand liefert (Port-Standard).
+///
+/// [`CommitApplier::freeze_delta`]: contextra_ports::CommitApplier::freeze_delta
+fn restrict_to_delta(
+    col: &contextra_ports::FrozenCollectionView,
+    since: CommitSeq,
+    cut: CommitSeq,
+) -> contextra_ports::FrozenCollectionView {
+    use contextra_types::ChunkSlot;
+    let changed = |s: CommitSeq| s > since && s <= cut;
+    let mut new_slots: std::collections::BTreeSet<ChunkSlot> = std::collections::BTreeSet::new();
+    let vis_entries = col
+        .vis_entries
+        .iter()
+        .filter(|(slot, ins, ret)| {
+            if changed(*ins) {
+                new_slots.insert(*slot);
+                true
+            } else {
+                ret.is_some_and(changed)
+            }
+        })
+        .copied()
+        .collect();
+    let text_postings = col
+        .text_postings
+        .iter()
+        .filter_map(|(term, list)| {
+            let l: Vec<_> = list
+                .iter()
+                .filter(|(s, _)| new_slots.contains(s))
+                .copied()
+                .collect();
+            (!l.is_empty()).then(|| (term.clone(), l))
+        })
+        .collect();
+    contextra_ports::FrozenCollectionView {
+        tenant: col.tenant,
+        col: col.col,
+        gen: col.gen,
+        next_slot: col.next_slot,
+        vectors: col
+            .vectors
+            .iter()
+            .filter(|(s, _, _)| new_slots.contains(s))
+            .cloned()
+            .collect(),
+        text_postings,
+        doc_lengths: col
+            .doc_lengths
+            .iter()
+            .filter(|(s, _)| new_slots.contains(s))
+            .copied()
+            .collect(),
+        vis_entries,
+        hnsw_snapshot: col.hnsw_snapshot.clone(),
+    }
+}
+
+/// Höchstzahl Segmente je Collection-Generation und Art, bevor zusammengeführt wird
+/// (WPS-04, Startwert ohne Messung, `D-117`).
+pub(crate) const MAX_SEGMENT_CHAIN: usize = 8;
+/// Anzahl benachbarter Segmente, die ein Zusammenführen zu einem verschmilzt (Startwert).
+pub(crate) const SEGMENT_MERGE_FACTOR: usize = 4;
+
+/// Führt je `(tenant, col, gen, kind)` Ketten über [`MAX_SEGMENT_CHAIN`] zusammen (WPS-04).
+///
+/// Gewählt wird jeweils das Fenster aus [`SEGMENT_MERGE_FACTOR`] in der Kette benachbarten
+/// Segmenten mit der kleinsten Summe, sofern sie `max_part` nicht übersteigt (größengestuft:
+/// kleine, junge Deltas verschmelzen zuerst, große Segmente werden selten umgeschrieben).
+/// Nur benachbarte Segmente: Sonst änderte sich, welcher Eintrag je Slot zuletzt gilt.
+/// Das Ergebnis ersetzt das Fenster an der Position seines ältesten Segments.
+async fn merge_segment_chains(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &std::path::Path,
+    seq_val: u64,
+    km: Option<&contextra_crypto::KeyManager>,
+    mut segments: Vec<crate::manifest::SegmentRef>,
+    max_part: u64,
+) -> Result<Vec<crate::manifest::SegmentRef>> {
+    let mut merge_no = 0u32;
+    loop {
+        let Some(window) = pick_merge_window(&segments, max_part) else {
+            return Ok(segments);
+        };
+        let merged = merge_window(io, data_dir, seq_val, merge_no, km, &segments, &window).await?;
+        merge_no = merge_no.saturating_add(1);
+        let first = window.first().copied().unwrap_or(0);
+        let mut rebuilt = Vec::with_capacity(segments.len());
+        for (i, seg) in segments.into_iter().enumerate() {
+            if i == first {
+                rebuilt.push(merged.clone());
+            }
+            if !window.contains(&i) {
+                rebuilt.push(seg);
+            }
+        }
+        segments = rebuilt;
+    }
+}
+
+/// Indizes (aufsteigend) des zu verschmelzenden Fensters oder `None`.
+fn pick_merge_window(
+    segments: &[crate::manifest::SegmentRef],
+    max_part: u64,
+) -> Option<Vec<usize>> {
+    type ChainKey = (u64, u32, u64, u8);
+    let mut chains: BTreeMap<ChainKey, Vec<usize>> = BTreeMap::new();
+    for (i, s) in segments.iter().enumerate() {
+        chains
+            .entry((
+                s.tenant.as_u64(),
+                s.col.as_u32(),
+                s.gen.as_u64(),
+                s.kind as u8,
+            ))
+            .or_default()
+            .push(i);
+    }
+    let mut best: Option<(u64, Vec<usize>)> = None;
+    for idx in chains.values() {
+        if idx.len() <= MAX_SEGMENT_CHAIN {
+            continue;
+        }
+        for w in idx.windows(SEGMENT_MERGE_FACTOR) {
+            let sum = w
+                .iter()
+                .filter_map(|&i| segments.get(i))
+                .fold(0u64, |a, s| a.saturating_add(s.len));
+            let better = best.as_ref().is_none_or(|(b, _)| sum < *b);
+            if sum <= max_part && better {
+                best = Some((sum, w.to_vec()));
+            }
+        }
+    }
+    best.map(|(_, w)| w)
+}
+
+/// Liest die Segmente des Fensters, setzt sie slotweise zusammen und schreibt sie als ein
+/// neues Segment derselben Art durabel. Liefert den neuen Verweis.
+async fn merge_window(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &std::path::Path,
+    seq_val: u64,
+    merge_no: u32,
+    km: Option<&contextra_crypto::KeyManager>,
+    segments: &[crate::manifest::SegmentRef],
+    window: &[usize],
+) -> Result<crate::manifest::SegmentRef> {
+    use crate::csg2::Csg2Kind;
+    let parts: Vec<&crate::manifest::SegmentRef> =
+        window.iter().filter_map(|&i| segments.get(i)).collect();
+    let Some(head) = parts.first().copied() else {
+        return Err(ContextraError::Internal("leeres Merge-Fenster".into()));
+    };
+    let mut acc = crate::csg2::ViewAccumulator::default();
+    for seg in &parts {
+        let bytes = crate::csg2::read_checked_segment(io, data_dir, seg).await?;
+        acc.add_segment(seg.kind, bytes, &seg.file, km)?;
+    }
+    let none = std::collections::BTreeSet::new();
+    let (tenant, col, gen) = (head.tenant, head.col, head.gen);
+    let (bytes, tag, blake3_prefix) = match head.kind {
+        Csg2Kind::Vector => {
+            let (b, _, p) =
+                crate::csg2::encode_csg2_vector(tenant, col, gen, &acc.vectors(), &none, km)?;
+            (b, "vec", p)
+        }
+        Csg2Kind::Text => {
+            let (b, _, p) = crate::csg2::encode_csg2_text(
+                tenant,
+                col,
+                gen,
+                &acc.doc_lengths(),
+                &acc.postings(),
+                &none,
+                km,
+            )?;
+            (b, "txt", p)
+        }
+        Csg2Kind::Vis => {
+            let (b, _, p) = crate::csg2::encode_csg2_vis(tenant, col, gen, &acc.vis(), km)?;
+            (b, "vis", p)
+        }
+    };
+    let slot_lo = parts.iter().map(|s| s.slot_lo).min().unwrap_or(0);
+    let slot_hi = parts.iter().map(|s| s.slot_hi).max().unwrap_or(0);
+    let file = format!(
+        "{tag}-t{}-c{}-g{}-s{seq_val:020}-l{slot_lo:010}-m{merge_no:04}.csg",
+        tenant.as_u64(),
+        col.as_u32(),
+        gen.as_u64()
+    );
+    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    io.write_atomic(&data_dir.join(&file), bytes).await?;
+    Ok(crate::manifest::SegmentRef {
+        kind: head.kind,
+        tenant,
+        col,
+        gen,
+        slot_lo,
+        slot_hi,
+        file,
+        blake3_prefix,
+        len,
+    })
 }
 
 /// Geschätzte Bytes je Slot über alle Segmentarten (Grundlage der Dateiaufteilung, `D-98`).
@@ -380,6 +647,7 @@ async fn build_and_commit_flush_sstable(
     time_index_bytes: Vec<u8>,
     actor_state_bytes: Vec<u8>,
     frozen_views: contextra_ports::FrozenViews,
+    chain_base: ChainBase,
 ) -> Result<()> {
     let storage = &ctx.deps;
     let floor_seq = storage.snapshot_registry.min_active_seqno();
@@ -452,6 +720,7 @@ async fn build_and_commit_flush_sstable(
         &time_index_bytes,
         &actor_state_bytes,
         &frozen_views,
+        &chain_base,
     )
     .await?;
 

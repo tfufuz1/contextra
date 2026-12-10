@@ -174,7 +174,73 @@ impl ManifestState {
         .then_some(self.applied_seq)
     }
 
+    /// `FusedFlush`-Einträge, die diesen Zustand nach einem Rollover exakt wiederherstellen.
+    ///
+    /// Die Artefakte tragen ihren eigenen Stand (`artifacts_seq`); liegt `applied_seq` dahinter
+    /// (Purge ohne Segmente), folgt ein Eintrag ohne Artefakte. Ein einziger Eintrag mit
+    /// `applied_seq` machte die Segmentkette fälschlich zum vollständigen Stand (WPS-04).
+    pub(crate) fn rollover_fused_entries(&self) -> Vec<ManifestEntry> {
+        let mut out = Vec::new();
+        if self.latest_artifacts != FusedFlushArtifacts::default() {
+            out.push(ManifestEntry::FusedFlush {
+                applied_seq: self.artifacts_seq,
+                sst_files: Vec::new(),
+                artifacts: self.latest_artifacts.clone(),
+            });
+        }
+        let covered = !out.is_empty() && self.artifacts_seq == self.applied_seq;
+        if self.applied_seq > CommitSeq::ZERO && !covered {
+            out.push(ManifestEntry::FusedFlush {
+                applied_seq: self.applied_seq,
+                sst_files: Vec::new(),
+                artifacts: FusedFlushArtifacts::default(),
+            });
+        }
+        out
+    }
+
     pub(crate) fn snapshot_frame(&self) -> Result<Vec<u8>> {
         super::entry::encode_snapshot_frame(&self.live, &self.dead, &self.rollbacks, self.wal_hwm)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod rollover_tests {
+    use super::*;
+
+    fn arts() -> FusedFlushArtifacts {
+        FusedFlushArtifacts {
+            time_index_file: Some("time_index-5.bin".into()),
+            ..Default::default()
+        }
+    }
+
+    fn fused(seq: u64, artifacts: FusedFlushArtifacts) -> ManifestEntry {
+        ManifestEntry::FusedFlush {
+            applied_seq: CommitSeq::from_wire(seq),
+            sst_files: Vec::new(),
+            artifacts,
+        }
+    }
+
+    /// Rollover darf einen hinter `applied_seq` liegenden Segmentstand nicht restorable machen.
+    #[test]
+    fn rollover_keeps_artifacts_seq_behind_applied_seq() {
+        let st =
+            ManifestState::from_entries(&[fused(5, arts()), fused(7, Default::default())]).unwrap();
+        assert_eq!(st.restorable_views_seq(), None);
+        let again = ManifestState::from_entries(&st.rollover_fused_entries()).unwrap();
+        assert_eq!(again.restorable_views_seq(), None);
+        assert_eq!(again.applied_seq(), CommitSeq::from_wire(7));
+        assert_eq!(again.latest_artifacts(), &arts());
+    }
+
+    #[test]
+    fn rollover_keeps_restorable_state() {
+        let st = ManifestState::from_entries(&[fused(5, arts())]).unwrap();
+        let again = ManifestState::from_entries(&st.rollover_fused_entries()).unwrap();
+        assert_eq!(again.restorable_views_seq(), Some(CommitSeq::from_wire(5)));
+        assert_eq!(st.rollover_fused_entries().len(), 1);
     }
 }
