@@ -191,3 +191,53 @@ fn g2_graph_pub_fn_sperrklinke() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// `bincode` (`RUSTSEC-2025-0141`) und `arc-swap` entfallen im Graph (graph `G3`, `D-33`, `D-134`).
+const G3_VERBOTENE_ABHAENGIGKEITEN: [&str; 2] = ["bincode", "arc-swap"];
+
+/// Liefert die verbotenen Abhängigkeiten aus den `[dependencies]`-Abschnitten eines Manifests.
+fn verbotene_abhaengigkeiten(manifest: &str) -> Vec<&'static str> {
+    let mut in_deps = false;
+    let mut treffer = Vec::new();
+    for zeile in manifest.lines().map(str::trim) {
+        if zeile.starts_with('[') {
+            in_deps = zeile == "[dependencies]" || zeile == "[dev-dependencies]";
+            continue;
+        }
+        if !in_deps {
+            continue;
+        }
+        let name = zeile.split(['=', ' ', '.']).next().unwrap_or("");
+        for dep in G3_VERBOTENE_ABHAENGIGKEITEN {
+            if name == dep && !treffer.contains(&dep) {
+                treffer.push(dep);
+            }
+        }
+    }
+    treffer
+}
+
+#[test]
+fn g3_graph_ohne_bincode_und_arc_swap() -> Result<(), String> {
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-graph/Cargo.toml");
+    let src = std::fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
+    let treffer = verbotene_abhaengigkeiten(&src);
+    if treffer.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "contextra-graph hängt ab von {treffer:?} (graph G3)"
+        ))
+    }
+}
+
+#[test]
+fn g3_selbsttest_abhaengigkeitssuche() {
+    let probe = "[dependencies]\nbincode = { workspace = true }\narc-swap = \"1.7\"\n[features]\nbincode = []\n";
+    assert_eq!(
+        verbotene_abhaengigkeiten(probe),
+        vec!["bincode", "arc-swap"]
+    );
+    assert!(verbotene_abhaengigkeiten("[features]\nbincode = []\n").is_empty());
+}

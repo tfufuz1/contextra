@@ -63,6 +63,7 @@ impl CsrGraph {
                 *slot = sentinel_entity();
             }
             inner.is_dirty = true;
+            inner.publish();
         }
 
         if let Some(ref storage) = self.storage {
@@ -91,6 +92,7 @@ pub(crate) fn add_entity_impl<'a>(
             let mut inner = graph.inner_write();
             std::sync::Arc::make_mut(&mut inner.staged_entities)
                 .insert((tx, entity.id), entity.clone());
+            inner.publish();
         }
 
         if let Some(ref storage) = graph.storage {
@@ -133,13 +135,12 @@ pub(crate) fn add_edge_impl<'a>(
                     business_valid_to: edge.business_valid_to,
                     source_doc_id: edge.source_doc_id,
                 });
+            inner.publish();
         }
 
         if let Some(ref storage) = graph.storage {
             let payload = PersistedEdgePayload {
                 weight: edge.weight,
-                tx_valid_from,
-                tx_valid_to: edge.tx_valid_to,
                 business_valid_from: edge.business_valid_from,
                 business_valid_to: edge.business_valid_to,
                 source_doc_id: edge.source_doc_id,
@@ -164,6 +165,7 @@ pub(crate) fn commit_impl<'a>(graph: &'a CsrGraph, tx: TxId) -> BoxFuture<'a, Re
         if inner.pending_edge_count >= graph.config.rebuild_threshold {
             inner.compact();
         }
+        inner.publish();
 
         graph.last_tx_id.fetch_max(tx.inner(), Ordering::SeqCst);
         Ok(())
@@ -184,6 +186,7 @@ pub(crate) fn remove_edge_impl<'a>(
                 .entry(tx)
                 .or_default()
                 .push((from, to));
+            inner.publish();
         }
         if let Some(ref storage) = graph.storage {
             graph

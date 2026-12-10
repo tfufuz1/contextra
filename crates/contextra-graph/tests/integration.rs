@@ -9,6 +9,8 @@
     clippy::cast_sign_loss
 )]
 
+#[path = "codec_g3.rs"]
+mod codec_g3;
 #[path = "dangling_nodes_audit_test.rs"]
 mod dangling_nodes_audit_test;
 #[path = "delta_equivalence.rs"]

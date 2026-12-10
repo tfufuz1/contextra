@@ -49,3 +49,13 @@ slow-timeout = { period = "120s", terminate-after = 4 }
 [[profile.ci.overrides]]
 filter = 'test(test_compaction_stress_and_gc) | test(test_sstable_truncation_all_byte_positions) | test(test_sstable_bitflip_all_byte_positions) | test(prop_compaction_overlap_scan_and_tombstone) | test(prop_model_based_mvcc_flush_simulation) | test(prop_model_based_lsm_simulation)'
 slow-timeout = { period = "120s", terminate-after = 4 }
+
+# Graph `G3`: Stresstest Schreiber/Leser (`I-GRA-3`) läuft exklusiv, damit der Leser-Thread
+# echte Nebenläufigkeit sieht und andere Tests nicht ausbremst.
+[[profile.default.overrides]]
+filter = 'test(g3_stress_publish_1000)'
+test-group = 'heavy'
+
+[[profile.ci.overrides]]
+filter = 'test(g3_stress_publish_1000)'
+test-group = 'heavy'

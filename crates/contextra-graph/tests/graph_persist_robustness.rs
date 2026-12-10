@@ -8,6 +8,9 @@
 
 use crate::support::at_mut;
 use bytes::Bytes;
+use contextra_graph::codec::{
+    decode_edge_payload, decode_entity, encode_edge_payload, encode_entity,
+};
 use contextra_graph::csr::{CsrGraph, PersistedEdgePayload};
 use contextra_ports::{BoxFuture, StorageEngine, StorageStats};
 use contextra_types::{Entity, EntityId, Result as ContextraResult, TxId};
@@ -172,12 +175,12 @@ impl StorageEngine for MockStorage {
 }
 
 #[tokio::test]
-async fn test_load_from_storage_handles_corrupt_entity_bincode() {
+async fn test_load_from_storage_handles_corrupt_entity_record() {
     let storage = MockStorage::new();
 
     // Insert a valid entity
     let entity = Entity::new(EntityId::new(1), "Alice", "Person");
-    let valid_bytes = bincode::serialize(&entity).unwrap();
+    let valid_bytes = encode_entity(&entity).unwrap();
     storage.insert(b"__graph:entity:1", &valid_bytes);
 
     // Insert a corrupted entity (random garbage bytes)
@@ -198,19 +201,17 @@ async fn test_load_from_storage_handles_corrupt_edge_key() {
     // 1. Valid entity
     let e1 = Entity::new(EntityId::new(1), "E1", "Node");
     let e2 = Entity::new(EntityId::new(2), "E2", "Node");
-    storage.insert(b"__graph:entity:1", &bincode::serialize(&e1).unwrap());
-    storage.insert(b"__graph:entity:2", &bincode::serialize(&e2).unwrap());
+    storage.insert(b"__graph:entity:1", &encode_entity(&e1).unwrap());
+    storage.insert(b"__graph:entity:2", &encode_entity(&e2).unwrap());
 
     // 2. Corrupt edge key (non-UTF8 or missing colon)
     let payload = PersistedEdgePayload {
         weight: 1.0,
-        tx_valid_from: None,
-        tx_valid_to: None,
         business_valid_from: None,
         business_valid_to: None,
         source_doc_id: None,
     };
-    let payload_bytes = bincode::serialize(&payload).unwrap();
+    let payload_bytes = encode_edge_payload(&payload);
 
     // Missing colon separator
     storage.insert(b"__graph:edge:1and2withoutcolon", &payload_bytes);
@@ -218,8 +219,13 @@ async fn test_load_from_storage_handles_corrupt_edge_key() {
     // Invalid UTF-8 key
     storage.insert(b"__graph:edge:\xff\xfe:2", &payload_bytes);
 
-    // Invalid edge key should either return an error or skip invalid key gracefully without panicking
-    let _ = CsrGraph::load_from_storage(&storage).await;
+    // Ungültige Keys werden gezählt und als Fehler gemeldet, nie still übersprungen (graph `G3`).
+    let res = CsrGraph::load_from_storage(&storage).await;
+    assert!(
+        matches!(res, Err(contextra_types::ContextraError::SegmentCorrupt(_))),
+        "{:?}",
+        res.err()
+    );
 }
 
 #[tokio::test]
@@ -228,8 +234,8 @@ async fn test_load_from_storage_handles_truncated_and_legacy_edge_payloads() {
 
     let e1 = Entity::new(EntityId::new(10), "N10", "Node");
     let e2 = Entity::new(EntityId::new(20), "N20", "Node");
-    storage.insert(b"__graph:entity:10", &bincode::serialize(&e1).unwrap());
-    storage.insert(b"__graph:entity:20", &bincode::serialize(&e2).unwrap());
+    storage.insert(b"__graph:entity:10", &encode_entity(&e1).unwrap());
+    storage.insert(b"__graph:entity:20", &encode_entity(&e2).unwrap());
 
     // 1. Truncated edge payload (e.g. only 2 bytes instead of struct)
     storage.insert(b"__graph:edge:10:20", b"\x01\x02");
@@ -242,7 +248,7 @@ async fn test_load_from_storage_handles_truncated_and_legacy_edge_payloads() {
 #[tokio::test]
 async fn test_bit_flip_fuzz_simulation_on_serialized_payloads() {
     let entity = Entity::new(EntityId::new(50), "ReliabilityTest", "Component");
-    let serialized = bincode::serialize(&entity).unwrap();
+    let serialized = encode_entity(&entity).unwrap();
 
     // Flip each bit in the serialized payload
     for byte_idx in 0..serialized.len() {
@@ -251,26 +257,24 @@ async fn test_bit_flip_fuzz_simulation_on_serialized_payloads() {
             *at_mut(&mut mutated, byte_idx) ^= 1 << bit;
 
             // Deserialization must either succeed (yielding an Entity) or return an Err, never panic
-            let _ = bincode::deserialize::<Entity>(&mutated);
+            let _ = decode_entity(&mutated);
         }
     }
 
     let payload = PersistedEdgePayload {
         weight: 2.5,
-        tx_valid_from: Some(TxId::new(100)),
-        tx_valid_to: None,
         business_valid_from: Some(1700000000),
         business_valid_to: None,
         source_doc_id: None,
     };
-    let edge_bytes = bincode::serialize(&payload).unwrap();
+    let edge_bytes = encode_edge_payload(&payload);
 
     for byte_idx in 0..edge_bytes.len() {
         for bit in 0..8 {
             let mut mutated = edge_bytes.clone();
             *at_mut(&mut mutated, byte_idx) ^= 1 << bit;
 
-            let _ = bincode::deserialize::<PersistedEdgePayload>(&mutated);
+            let _ = decode_edge_payload(&mutated);
         }
     }
 }

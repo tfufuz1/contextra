@@ -13,7 +13,7 @@ use std::sync::Arc;
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-001]
 #[tokio::test]
 #[allow(non_snake_case)]
-async fn test_set_storage_and_with_config_and_storage_CASE_initialization() {
+async fn test_with_config_and_storage_CASE_initialization() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     let storage: Arc<dyn StorageEngine> = Arc::new(InMemoryStorageEngine::new());
@@ -22,14 +22,9 @@ async fn test_set_storage_and_with_config_and_storage_CASE_initialization() {
         rebuild_threshold: 50,
         ..Default::default()
     };
-    let mut graph = CsrGraph::with_config_and_storage(config, storage.clone());
+    let graph = CsrGraph::with_config_and_storage(config, storage.clone());
     assert!(graph.storage.is_some());
-
-    // Replace storage via set_storage
-    let storage2: Arc<dyn StorageEngine> = Arc::new(InMemoryStorageEngine::new());
-
-    graph.set_storage(storage2);
-    assert!(graph.storage.is_some());
+    assert_eq!(graph.config.rebuild_threshold, 50);
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-002]
@@ -76,8 +71,6 @@ async fn test_persist_entity_edge_delete_persistence_CASE_direct_calls() {
     let entity = Entity::new(id1, "P1", "Person");
     let payload = PersistedEdgePayload {
         weight: 0.9,
-        tx_valid_from: Some(TxId::new(1)),
-        tx_valid_to: None,
         business_valid_from: None,
         business_valid_to: None,
         source_doc_id: None,
@@ -103,35 +96,56 @@ async fn test_persist_entity_edge_delete_persistence_CASE_direct_calls() {
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-004]
 #[tokio::test]
 #[allow(non_snake_case)]
-async fn test_load_from_storage_CASE_legacy_f32_weight_and_invalid_key() {
+async fn test_load_from_storage_CASE_legacy_f32_weight_is_incompatible() {
     use crate::test_doubles::InMemoryStorageEngine;
 
-    let storage = InMemoryStorageEngine::new(); // unwrap allowed
-
+    // Altformat (bincode-`f32`, 4 Byte) wird nicht mehr gelesen (`D-33`, graph `G3`).
+    let storage = InMemoryStorageEngine::new();
     let tx = TxId::new(1);
+    storage
+        .put(tx, b"__graph:edge:1:2", &0.75f32.to_le_bytes())
+        .await
+        .unwrap(); // unwrap allowed
+    storage.commit(tx).await.unwrap(); // unwrap allowed
 
-    // Put legacy f32 edge payload
-    let legacy_key = b"__graph:edge:1:2";
-    let legacy_val = bincode::serialize(&0.75f32).unwrap(); // unwrap allowed
-    storage.put(tx, legacy_key, &legacy_val).await.unwrap(); // unwrap allowed
+    let err = CsrGraph::load_from_storage(&storage).await.err();
+    assert!(
+        matches!(
+            err,
+            Some(contextra_types::ContextraError::UnsupportedStoreVersion { .. })
+        ),
+        "{err:?}"
+    );
+}
 
-    // Put invalid key (missing colon delimiter)
-    let invalid_key = b"__graph:edge:invalidkeywithoutcolon";
+// ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-004b]
+#[tokio::test]
+#[allow(non_snake_case)]
+async fn test_load_from_storage_CASE_invalid_key_is_counted_not_skipped() {
+    use crate::test_doubles::InMemoryStorageEngine;
+
+    let storage = InMemoryStorageEngine::new();
+    let tx = TxId::new(1);
     let payload = PersistedEdgePayload {
         weight: 1.0,
-        tx_valid_from: None,
-        tx_valid_to: None,
         business_valid_from: None,
         business_valid_to: None,
         source_doc_id: None,
     };
-    let payload_val = bincode::serialize(&payload).unwrap(); // unwrap allowed
-    storage.put(tx, invalid_key, &payload_val).await.unwrap(); // unwrap allowed
-
+    let bytes = crate::codec::encode_edge_payload(&payload);
+    storage.put(tx, b"__graph:edge:1:2", &bytes).await.unwrap(); // unwrap allowed
+    storage
+        .put(tx, b"__graph:edge:invalidkeywithoutcolon", &bytes)
+        .await
+        .unwrap(); // unwrap allowed
     storage.commit(tx).await.unwrap(); // unwrap allowed
 
-    let loaded_graph = CsrGraph::load_from_storage(&storage).await.unwrap(); // unwrap allowed
-    assert_eq!(loaded_graph.edge_count(), 1);
+    match CsrGraph::load_from_storage(&storage).await {
+        Err(contextra_types::ContextraError::SegmentCorrupt(d)) => {
+            assert!(d.reason.starts_with("1 defekte"), "{}", d.reason);
+        }
+        other => panic!("SegmentCorrupt erwartet, war {:?}", other.err()),
+    }
 }
 
 #[derive(Clone)]
@@ -240,24 +254,15 @@ async fn test_pagerank_CASE_empty_graph_and_isolated_node() {
 fn test_serialization_roundtrip_CASE_persisted_edge_payload() {
     let payload = PersistedEdgePayload {
         weight: 0.825,
-        tx_valid_from: Some(TxId::new(10)),
-        tx_valid_to: Some(TxId::new(20)),
         business_valid_from: Some(1000),
         business_valid_to: Some(2000),
         source_doc_id: None,
     };
 
-    let serialized = bincode::serialize(&payload).unwrap(); // unwrap allowed
-    let deserialized: PersistedEdgePayload = bincode::deserialize(&serialized).unwrap(); // unwrap allowed
+    let serialized = crate::codec::encode_edge_payload(&payload);
+    let deserialized = crate::codec::decode_edge_payload(&serialized).unwrap(); // unwrap allowed
 
-    assert!((payload.weight - deserialized.weight).abs() < f32::EPSILON);
-    assert_eq!(payload.tx_valid_from, deserialized.tx_valid_from);
-    assert_eq!(payload.tx_valid_to, deserialized.tx_valid_to);
-    assert_eq!(
-        payload.business_valid_from,
-        deserialized.business_valid_from
-    );
-    assert_eq!(payload.business_valid_to, deserialized.business_valid_to);
+    assert_eq!(payload, deserialized);
 }
 
 proptest::proptest! {

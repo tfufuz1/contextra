@@ -51,6 +51,8 @@ impl CsrGraph {
             }
         }
 
+        inner.publish();
+
         let mut affected_node_ids: Vec<EntityId> = affected_nodes_set.into_iter().collect();
         affected_node_ids.sort();
 

@@ -1,14 +1,15 @@
 //! Schreib- und Mutationsoperationen auf der CSR-Graphstruktur.
 //!
 //! # Zweck
-//! Definiert den Haupttyp `CsrGraph` und synchronisiert parallele Modifikationen über Mutexe.
+//! Definiert den Haupttyp `CsrGraph` mit Schreiber/Leser-Modell (PLAN §5.2, graph `G3`):
+//! `writer` hält den zuletzt veröffentlichten Stand und serialisiert Schreiber; `published`
+//! hält den Snapshot für Leser. Lock-Reihenfolge strikt `writer` → `published`.
 
 pub mod edge_mutation;
 pub mod entity;
 pub mod tombstone;
 
-use arc_swap::ArcSwap;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
@@ -21,8 +22,10 @@ use super::types::CsrGraphConfig;
 // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-001]
 pub struct CsrGraph {
     pub config: CsrGraphConfig,
-    pub inner: Arc<ArcSwap<GraphInner>>,
-    pub write_state: Arc<Mutex<GraphInner>>,
+    /// Schreiber-Lock; Inhalt ist identisch mit dem zuletzt veröffentlichten Snapshot.
+    writer: Mutex<Arc<GraphInner>>,
+    /// Veröffentlichter, unveränderlicher Snapshot. Leser klonen nur den `Arc`.
+    published: RwLock<Arc<GraphInner>>,
     pub storage: Option<Arc<dyn StorageEngine>>,
     pub last_tx_id: AtomicU64,
 }
@@ -38,8 +41,8 @@ impl CsrGraph {
         let initial = Arc::new(GraphInner::new());
         Self {
             config,
-            inner: Arc::new(ArcSwap::from(initial.clone())),
-            write_state: Arc::new(Mutex::new((*initial).clone())),
+            writer: Mutex::new(Arc::clone(&initial)),
+            published: RwLock::new(initial),
             storage: None,
             last_tx_id: AtomicU64::new(0),
         }
@@ -58,8 +61,8 @@ impl CsrGraph {
         let initial = Arc::new(GraphInner::new());
         Self {
             config,
-            inner: Arc::new(ArcSwap::from(initial.clone())),
-            write_state: Arc::new(Mutex::new((*initial).clone())),
+            writer: Mutex::new(Arc::clone(&initial)),
+            published: RwLock::new(initial),
             storage: Some(storage),
             last_tx_id: AtomicU64::new(0),
         }
@@ -87,21 +90,21 @@ impl CsrGraph {
         contextra_ports::GraphIndex::rollback_to_tx(self, tx_id)
     }
 
-    pub fn inner_read(&self) -> arc_swap::Guard<Arc<GraphInner>> {
-        self.inner.load()
+    /// Aktueller Snapshot; der Lese-Lock wird nur für `Arc::clone` gehalten.
+    pub fn inner_read(&self) -> Arc<GraphInner> {
+        Arc::clone(&self.published.read())
     }
 
+    /// Beginnt einen Schreib-Batch auf einer Arbeitskopie. Sichtbar wird er nur durch
+    /// [`InnerWriteGuard::publish`]; ohne `publish` wird er beim `Drop` verworfen (`I-GRA-3`).
     pub(crate) fn inner_write(&self) -> InnerWriteGuard<'_> {
+        let writer = self.writer.lock();
+        let work = GraphInner::clone(&writer);
         InnerWriteGuard {
-            guard: self.write_state.lock(),
-            arc_swap: &self.inner,
-            changed: false,
+            writer,
+            work,
+            published: &self.published,
         }
-    }
-
-    // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-008]
-    pub fn set_storage(&mut self, storage: Arc<dyn StorageEngine>) {
-        self.storage = Some(storage);
     }
 
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-009]

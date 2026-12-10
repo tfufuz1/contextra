@@ -72,6 +72,7 @@ impl GraphScanner {
             );
             inner.pending_edge_count += 1;
             inner.is_dirty = true;
+            inner.publish();
         }
         // KA-01: Dieselbe Scan-Routine wie im Ziel-Scan muss das Kanarien-Dokument finden.
         let mut hits = 0u64;
@@ -351,6 +352,7 @@ impl GraphErasure {
 
             // 5. Kompaktierung entfernt physisch getombstonete Kanten aus den CSR-Arrays
             inner.compact();
+            inner.publish();
         }
 
         if broad {
