@@ -1323,6 +1323,18 @@ impl ErasureKernel for StoreErasureKernel {
                 )
             };
 
+            // Ausstehende Dateilöschungen können Nutzdaten außerhalb jeder Scanner-Sicht
+            // tragen (alte Segmente/SSTables nach dem Manifest-Wechsel): nie `Sealed`, solange
+            // die Liste nicht leer ist (WPS-06). Ein Versuch, sie abzuarbeiten, geht voraus.
+            if self.pending.has_outstanding().await {
+                self.pending.drain_pending().await?;
+                if self.pending.has_outstanding().await {
+                    return Err(ErasureError::Io(
+                        "seal: file deletions still pending".into(),
+                    ));
+                }
+            }
+
             let mut witness_by_layer: BTreeMap<(u8, String), &LayerWitness> = BTreeMap::new();
             for wit in w {
                 let (tag, name) = layer_sort_key(wit.witness_layer());

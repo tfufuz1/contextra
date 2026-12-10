@@ -254,3 +254,338 @@ async fn erase_document_purges_vector_and_text_segments() {
         Some(((VICTIM + 1) * DIM) as f32)
     );
 }
+
+// ---------------------------------------------------------------------------
+// WPS-06 Crash-Matrix: Neuschreiben → Manifest → Unlink → `sync_dir`, ENOSPC.
+// ---------------------------------------------------------------------------
+
+use contextra_ports::vfs::{Vfs, VfsFile, VfsOpenOptions};
+use contextra_store::{RealFs, StoreEnv, StoreIo};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+/// Fehlerstelle im G3-Neuschreiben (fail-stop, danach Crash per `drop` ohne `close`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum SegFault {
+    Off = 0,
+    /// `write_atomic` der Ersatzdatei meldet ENOSPC.
+    NoSpaceOnRewrite = 1,
+    /// Ersatzdateien liegen vor, der Manifest-Append scheitert.
+    BeforeManifest = 2,
+    /// Manifest ist durabel, das Löschen der alten Segmente scheitert.
+    BeforeUnlink = 3,
+    /// Alte Segmente sind gelöscht, `sync_dir` danach scheitert.
+    BeforeSyncDir = 4,
+}
+
+fn is_rewrite(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(".csg") && n.contains("-x"))
+}
+
+fn injected(kind: std::io::ErrorKind, what: &str) -> contextra_types::ContextraError {
+    contextra_types::ContextraError::Io(std::io::Error::new(kind, format!("injected: {what}")))
+}
+
+/// RealFs mit Fehlerstellen, die erst nach der ersten Ersatzdatei scharf werden.
+#[derive(Default)]
+struct SegFaultVfs {
+    inner: RealFs,
+    fault: AtomicU8,
+    /// Eine Ersatzdatei wurde geschrieben (bzw. ihr Schreiben versucht).
+    rewrite_seen: Arc<AtomicBool>,
+    /// Ein altes Segment wurde gelöscht.
+    unlinked: AtomicBool,
+    /// Die Fehlerstelle wurde erreicht.
+    hit: Arc<AtomicBool>,
+}
+
+impl SegFaultVfs {
+    fn fault(&self) -> u8 {
+        self.fault.load(Ordering::SeqCst)
+    }
+    fn arm(&self, f: SegFault) {
+        self.rewrite_seen.store(false, Ordering::SeqCst);
+        self.unlinked.store(false, Ordering::SeqCst);
+        self.hit.store(false, Ordering::SeqCst);
+        self.fault.store(f as u8, Ordering::SeqCst);
+    }
+    fn after_rewrite(&self, f: SegFault) -> bool {
+        self.fault() == f as u8 && self.rewrite_seen.load(Ordering::SeqCst)
+    }
+}
+
+struct FailingManifest {
+    inner: Box<dyn VfsFile>,
+    fail: Arc<AtomicBool>,
+    hit: Arc<AtomicBool>,
+}
+
+impl FailingManifest {
+    fn check(&self) -> std::io::Result<()> {
+        if self.fail.load(Ordering::SeqCst) {
+            self.hit.store(true, Ordering::SeqCst);
+            return Err(std::io::Error::other("injected: manifest append"));
+        }
+        Ok(())
+    }
+}
+
+impl VfsFile for FailingManifest {
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+        self.inner.read_at(buf, offset)
+    }
+    fn write_at(&self, buf: &[u8], offset: u64) -> std::io::Result<usize> {
+        self.check()?;
+        self.inner.write_at(buf, offset)
+    }
+    fn set_len(&self, len: u64) -> std::io::Result<()> {
+        self.inner.set_len(len)
+    }
+    fn len(&self) -> std::io::Result<u64> {
+        self.inner.len()
+    }
+    fn sync_data(&self) -> std::io::Result<()> {
+        self.check()?;
+        self.inner.sync_data()
+    }
+    fn sync_all(&self) -> std::io::Result<()> {
+        self.check()?;
+        self.inner.sync_all()
+    }
+}
+
+/// Teilt „Manifest scharf“ mit den geöffneten Manifest-Handles.
+struct SharedVfs {
+    vfs: SegFaultVfs,
+    manifest_fail: Arc<AtomicBool>,
+}
+
+impl Vfs for SharedVfs {
+    fn open(
+        &self,
+        path: &Path,
+        opts: &VfsOpenOptions,
+    ) -> contextra_types::Result<Box<dyn VfsFile>> {
+        let file = self.vfs.inner.open(path, opts)?;
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("MANIFEST"))
+        {
+            return Ok(Box::new(FailingManifest {
+                inner: file,
+                fail: Arc::clone(&self.manifest_fail),
+                hit: Arc::clone(&self.vfs.hit),
+            }));
+        }
+        Ok(file)
+    }
+    fn read(&self, path: &Path) -> contextra_types::Result<Vec<u8>> {
+        self.vfs.inner.read(path)
+    }
+    fn write_atomic(&self, path: &Path, data: &[u8]) -> contextra_types::Result<()> {
+        if is_rewrite(path) {
+            self.vfs.rewrite_seen.store(true, Ordering::SeqCst);
+            if self.vfs.fault() == SegFault::NoSpaceOnRewrite as u8 {
+                self.vfs.hit.store(true, Ordering::SeqCst);
+                return Err(injected(std::io::ErrorKind::StorageFull, "rewrite ENOSPC"));
+            }
+            if self.vfs.fault() == SegFault::BeforeManifest as u8 {
+                self.manifest_fail.store(true, Ordering::SeqCst);
+            }
+        }
+        self.vfs.inner.write_atomic(path, data)
+    }
+    fn create_dir_all(&self, path: &Path) -> contextra_types::Result<()> {
+        self.vfs.inner.create_dir_all(path)
+    }
+    fn remove_file(&self, path: &Path) -> contextra_types::Result<()> {
+        if path.extension().is_some_and(|e| e == "csg") {
+            if self.vfs.after_rewrite(SegFault::BeforeUnlink) {
+                self.vfs.hit.store(true, Ordering::SeqCst);
+                return Err(injected(std::io::ErrorKind::Other, "unlink old segment"));
+            }
+            self.vfs.unlinked.store(true, Ordering::SeqCst);
+        }
+        self.vfs.inner.remove_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> contextra_types::Result<()> {
+        self.vfs.inner.rename(from, to)
+    }
+    fn read_dir(&self, path: &Path) -> contextra_types::Result<Vec<PathBuf>> {
+        self.vfs.inner.read_dir(path)
+    }
+    fn exists(&self, path: &Path) -> contextra_types::Result<bool> {
+        self.vfs.inner.exists(path)
+    }
+    fn len(&self, path: &Path) -> contextra_types::Result<u64> {
+        self.vfs.inner.len(path)
+    }
+    fn set_readonly(&self, path: &Path) -> contextra_types::Result<()> {
+        self.vfs.inner.set_readonly(path)
+    }
+    fn list_dir(&self, path: &Path) -> contextra_types::Result<Vec<String>> {
+        self.vfs.inner.list_dir(path)
+    }
+    fn sync_dir(&self, path: &Path) -> contextra_types::Result<()> {
+        if self.vfs.after_rewrite(SegFault::BeforeSyncDir)
+            && self.vfs.unlinked.load(Ordering::SeqCst)
+        {
+            self.vfs.hit.store(true, Ordering::SeqCst);
+            return Err(injected(std::io::ErrorKind::Other, "sync_dir after unlink"));
+        }
+        self.vfs.inner.sync_dir(path)
+    }
+}
+
+/// Wie [`drive_purge`], liefert aber den ersten Fehler statt zu paniken.
+async fn try_purge(storage: &LsmStorage, id: ErasureId) -> Result<(), ErasureError> {
+    let kernel = storage.erasure_kernel();
+    let reader = kernel.privileged_reader(id)?;
+    let clock = SystemClock::new();
+    let progress = Progress {
+        kernel: kernel.as_ref(),
+        id,
+    };
+    let mut cursor = None;
+    loop {
+        let cx = PurgeCx {
+            erasure_id: id,
+            clock: &clock,
+            cancel: &NoCancel,
+            budget: &FreeBudget,
+            cursor: cursor.take(),
+            reader: reader.as_ref(),
+            progress: &progress,
+            max_units: 4,
+        };
+        let out = kernel.purge_store(id, &cx).await?;
+        if out.progress.cursor.is_none() {
+            return Ok(());
+        }
+        cursor = out.progress.cursor;
+    }
+}
+
+async fn run_seg_crash_case(fault: SegFault) {
+    let dir = tempdir().unwrap();
+    let shared = Arc::new(SharedVfs {
+        vfs: SegFaultVfs::default(),
+        manifest_fail: Arc::default(),
+    });
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        env: StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>)),
+        ..Default::default()
+    };
+    let store = LsmStorage::open_with_applier(cfg.clone(), Arc::new(DeltaApplier::default()))
+        .await
+        .unwrap();
+    setup(&store).await;
+    put_chunks(&store, 0, VICTIM).await;
+    put_canary(&store).await;
+    store.force_flush().await.unwrap();
+    put_chunks(&store, VICTIM + 1, 10).await;
+    store.force_flush().await.unwrap();
+
+    let kernel = store.erasure_kernel();
+    let id = ErasureId([0x16; 16]);
+    let (req, scope) = victim_scope(id);
+    kernel.accept(&req, &scope).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+
+    shared.vfs.arm(fault);
+    let res = try_purge(&store, id).await;
+    assert!(
+        shared.vfs.hit.load(Ordering::SeqCst),
+        "{fault:?}: Fehlerstelle nicht erreicht"
+    );
+    let err = res.expect_err("Purge muss am Fehler scheitern");
+    if fault == SegFault::NoSpaceOnRewrite {
+        assert!(
+            matches!(err, ErasureError::InsufficientSpace { .. }),
+            "ENOSPC muss als InsufficientSpace (Pending NoSpace) melden: {err:?}"
+        );
+    }
+    let state = kernel.status(id).unwrap().state;
+    assert!(
+        !matches!(
+            state,
+            contextra_types::ErasureState::Sealed | contextra_types::ErasureState::Completed
+        ),
+        "{fault:?}: Job darf nach dem Fehler nicht versiegelt sein ({state:?})"
+    );
+    // Crash: drop ohne close.
+    drop(kernel);
+    drop(store);
+    shared.vfs.arm(SegFault::Off);
+    shared.manifest_fail.store(false, Ordering::SeqCst);
+
+    let applier = Arc::new(DeltaApplier::default());
+    let store = LsmStorage::open_with_applier(cfg, applier.clone())
+        .await
+        .unwrap();
+    let kernel = store.erasure_kernel();
+    let receipt = kernel.accept(&req, &scope).await.unwrap();
+    assert!(receipt.existing);
+    try_purge(&store, id).await.unwrap();
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            let w = s
+                .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                .unwrap();
+            assert_eq!(w.remaining(), 0, "{fault:?}: Rest in {}", w.layer());
+            w
+        })
+        .collect();
+    let seal = kernel.seal(id, &witnesses).await.unwrap();
+    assert!(seal.guarantee.purged);
+    kernel.complete(id).await.unwrap();
+
+    // Sichten nach Reopen: Nachbar unverändert.
+    let seq = *applier.applied.lock().unwrap();
+    let full = applier.freeze_at(CommitSeq::from_wire(seq)).unwrap();
+    let col = full.collections.first().unwrap();
+    let neighbor = col
+        .vectors
+        .iter()
+        .find(|(s, _, _)| *s == ChunkSlot(VICTIM + 1))
+        .expect("Nachbar-Vektor fehlt");
+    assert_eq!(
+        neighbor.2.first().copied(),
+        Some(((VICTIM + 1) * DIM) as f32)
+    );
+    drop(kernel);
+    store.close().await.unwrap();
+    drop(store);
+
+    let hits = files_containing(dir.path(), CANARY.as_bytes());
+    assert!(hits.is_empty(), "{fault:?}: Canary nach Purged in {hits:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seg_rewrite_enospc_is_pending_never_sealed() {
+    run_seg_crash_case(SegFault::NoSpaceOnRewrite).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seg_crash_between_rewrite_and_manifest_resumes() {
+    run_seg_crash_case(SegFault::BeforeManifest).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seg_crash_between_manifest_and_unlink_resumes() {
+    run_seg_crash_case(SegFault::BeforeUnlink).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seg_crash_between_unlink_and_sync_dir_resumes() {
+    run_seg_crash_case(SegFault::BeforeSyncDir).await;
+}
