@@ -26,6 +26,8 @@ exclude = [
     "crates/contextra-gui",
 ]
 default-members = [
+    # contextra-mcp und contextra-cli: vorübergehend draußen, bis sie auf die
+    # neue Fassade (D-141) portiert sind (Befund FA-01).
     "crates/contextra-sys",
     "crates/contextra-simd",
     "crates/contextra-types",
@@ -36,11 +38,9 @@ default-members = [
     "crates/contextra-store",
     "crates/contextra-checkpoint",
     "crates/contextra-engine",
-    "crates/contextra-mcp",
     "crates/contextra",
     "crates/contextra-testkit",
     "crates/contextra-graph",
-    "crates/contextra-cli",
     "crates/contextra-ingest",
     "tests/arch",
 ]

@@ -27,16 +27,16 @@
 
 Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-Dateien, **3703** Zeilen gesamt, davon **1458** unter `src/`, **34** `pub fn`. 13 Testdateien.
 
-**Module:** `agent_memory.rs`, `boot.rs`, `builder.rs`, `lib.rs`, `query_rewriter.rs`
+**Module:** `builder.rs`, `lib.rs`
 
 **Fähigkeiten** (Statusmarker nach `D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| Builder | ✔ | ◐ | ◐ | – | `builder.rs` |
+| Builder | ✔ | ✔ | ✔ | – | `builder.rs` über `EngineConfig::at_path` |
 | Provider-Fabrik aufrufen | ✔ | ✗ | ✗ | – | `cli` macht es heute |
-| ≤ 20 Methoden auf `Contextra` | ✔ | ✗ | ✗ | – | Zählung `pub fn` 34 im Crate |
-| ohne `query_rewriter` | ✔ | ✗ | – | – | `W-132` |
+| ≤ 20 Methoden auf `Contextra` | ✔ | ✔ | ✗ | – | 6 `pub fn` auf `Contextra`, Arch-Gate fehlt |
+| ohne `query_rewriter` | ✔ | ✔ | – | – | `W-132`, entfernt |
 
 ## 4. Abhängigkeiten
 
@@ -125,3 +125,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-141 |
+| 10.12.2026 | – | Fassade auf V3E-Engine-API neu (Kompilierfehler nach Engine-Umbau); `agent_memory`, `boot`, `query_rewriter` und Alt-Integrationstests entfernt; mcp/cli aus `default-members` (`FA-01`) | D-141, W-132 |

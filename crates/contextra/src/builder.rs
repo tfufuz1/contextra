@@ -1,449 +1,134 @@
-// FILE-CONTEXT
-// ZWECK: Contextra Composition Root Builder (Ring 4).
-// INVARIANTEN: Zero-panic in production code; orchestriert Subsystem-Konfiguration ohne Geschäftslogik.
-
-//! # Modul: Contextra Composition Root Builder (Ring 4)
+//! # Modul: builder
 //!
-//! Dieses Modul stellt den zentralen Builder (`ContextraBuilder`) zur Verfügung, welcher als
-//! **Composition Root** dient: Hier fließen alle Subsysteme (Speicher, Lizenzprüfung, Verschlüsselung,
-//! Embedding-Engine, Performance-Profile) zusammen und werden initial verdrahtet.
+//! **Zweck:** Konfiguration und Start einer [`Contextra`]-Instanz (Composition Root, `D-141`).
 //!
-//! ## Ring-Zugehörigkeit
-//! - **Ring 4 (Fassade)**: Enthält selbst **keine Geschäftslogik**, sondern orchestriert
-//!   ausschließlich die Konfiguration und Übergabe von Parametern an `contextra-engine` (Ring 3).
-//!
-//! ## Wichtigste Typen
-//! - [`EncryptionMode`]: Steuert, ob und wie Daten im Ruhezustand (Data-at-Rest) verschlüsselt werden.
-//! - [`ContextraConfigExt`]: Hilfstraiterweiterung für Konfigurationsabfragen bezüglich Verschlüsselung.
-//! - [`ContextraBuilder`]: Die fluide Builder-Struktur zur Konstruktion einer lauffähigen Datenbank.
-//!
-//! ## Entwurfs- & Sicherheitsrichtlinien
-//! - **Zero-Panic-Doktrin**: Keine unkontrollierten Panics im Produktionscode (`unwrap` / `expect` verboten).
-//!   Fehler werden als typisierte [`ContextraError`]-Werte zurückgegeben.
-//! - **Sichere Geheimnisverwaltung**: Passphrasen werden umgehend in [`Zeroizing<String>`] gekapselt,
-//!   sodass ihr Speicherbereich beim Verlassen des Gültigkeitsbereichs mit Nullen überschrieben wird.
-//!   Zudem wird in Debug-Ausgaben der Platzhalter `[REDACTED]` ausgegeben.
-//! - **Lizenzprüfung**: Wurde vollständig entfernt. Die Instanziierung erfolgt lizenzfrei im direkten Durchlauf.
+//! Der Builder sammelt nur, was die Fassade wirklich braucht: Datenverzeichnis,
+//! optionale Passphrase, Durability-Modus und Löschkonfiguration. Alles Weitere
+//! liegt in der Engine.
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
 
-use contextra_engine::{Contextra, ContextraConfig, EmbeddingBackend};
-use contextra_ports::TextEmbeddingEngine;
-use contextra_types::error::ContextraError;
-use contextra_types::DistanceMetric;
+use contextra_engine::{DurabilityMode, Engine, EngineConfig, ErasureConfig};
+use contextra_types::{ContextraError, TenantId};
 use zeroize::Zeroizing;
 
-// ANCHOR[contextra:BLD-001]
-/// Konfiguration der Speicherverschlüsselung (Encryption at Rest) für persistente Datenbankschichten.
-///
-/// Bestimmt, ob Schreib-Lese-Operationen auf Festplatte (LSM-Tree, WAL = Write-Ahead-Log)
-/// über AES-GCM-SIV verschlüsselt werden.
-#[derive(Clone)]
-pub enum EncryptionMode {
-    /// Storage is encrypted using a key derived from a passphrase.
-    Passphrase(Zeroizing<String>),
-    /// Storage is explicitly unencrypted.
-    Unencrypted,
-}
+use crate::Contextra;
 
-impl std::fmt::Debug for EncryptionMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Passphrase(_) => f.debug_tuple("Passphrase").field(&"[REDACTED]").finish(),
-            Self::Unencrypted => write!(f, "Unencrypted"),
-        }
-    }
-}
-
-// ANCHOR[contextra:BLD-002]
-/// Erweiterungstraits für [`ContextraConfig`] zur Abfrage des Verschlüsselungsstatus.
-pub trait ContextraConfigExt {
-    /// Returns `true` if storage encryption is configured with a non-empty passphrase.
-    fn is_encrypted(&self) -> bool;
-    /// Returns the durable erasure configuration.
-    fn erasure_config(&self) -> &contextra_engine::erasure::ErasureConfig;
-    /// Replaces the durable erasure configuration.
-    fn set_erasure_config(&mut self, config: contextra_engine::erasure::ErasureConfig);
-}
-
-impl ContextraConfigExt for ContextraConfig {
-    fn is_encrypted(&self) -> bool {
-        self.encryption_passphrase
-            .as_ref()
-            .is_some_and(|pass| !pass.is_empty())
-    }
-
-    fn erasure_config(&self) -> &contextra_engine::erasure::ErasureConfig {
-        &self.erasure
-    }
-
-    fn set_erasure_config(&mut self, config: contextra_engine::erasure::ErasureConfig) {
-        self.erasure = config;
-    }
-}
-
-// ANCHOR[contextra:BLD-003]
-/// Ein Builder zur flexiblen Konfiguration und Instanziierung der Datenbank [`Contextra`].
-///
-/// `ContextraBuilder` fungiert als primärer Einstiegspunkt (Composition Root) in Ring 4.
-/// Er sammelt alle Einstellungen (Pfade, Vektordimensionen, Metriken, Lizenzen) und baut
-/// bei [`ContextraBuilder::build`] die vollständige Engine zusammen.
+/// Builder für [`Contextra`].
 pub struct ContextraBuilder {
-    storage_path: PathBuf,
-    config: ContextraConfig,
-    encryption_mode: Option<EncryptionMode>,
-    encryption_error: Option<String>,
-    embedder: Option<Arc<dyn TextEmbeddingEngine>>,
+    path: PathBuf,
+    passphrase: Option<Zeroizing<String>>,
+    durability: Option<DurabilityMode>,
+    erasure: ErasureConfig,
+    tenant: TenantId,
 }
 
 impl std::fmt::Debug for ContextraBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ContextraBuilder")
-            .field("storage_path", &self.storage_path)
-            .field("config", &self.config)
-            .field("encryption_mode", &self.encryption_mode)
-            .field(
-                "embedder",
-                &self.embedder.as_ref().map(|_| "<dyn TextEmbeddingEngine>"),
-            )
-            .finish()
-    }
-}
-
-impl Clone for ContextraBuilder {
-    fn clone(&self) -> Self {
-        Self {
-            storage_path: self.storage_path.clone(),
-            config: self.config.clone(),
-            encryption_mode: self.encryption_mode.clone(),
-            encryption_error: self.encryption_error.clone(),
-            embedder: self.embedder.clone(),
-        }
+            .field("path", &self.path)
+            .field("encrypted", &self.passphrase.is_some())
+            .field("durability", &self.durability)
+            .field("tenant", &self.tenant)
+            .finish_non_exhaustive()
     }
 }
 
 impl ContextraBuilder {
-    // ANCHOR[contextra:BLD-004]
-    /// Erzeugt einen neuen `ContextraBuilder` mit der angegebenen Vektordimension.
-    ///
-    /// # Parameter
-    /// - `dimension`: Anzahl der Dimensionen für Vektoren (z. B. 768).
-    ///
-    /// # Standardwerte
-    /// - Speicherpfad: `./contextra_data`
-    /// - Verschlüsselung: Uninitialisiert (wird bei `build` gewarnt oder auf unverschlüsselt gesetzt)
-    pub fn new(dimension: usize) -> Self {
+    /// Builder für das Datenverzeichnis `path`, unverschlüsselt, Tenant [`TenantId::SYSTEM`].
+    pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
-            storage_path: PathBuf::from("./contextra_data"),
-            config: ContextraConfig {
-                dimension,
-                ..Default::default()
-            },
-            encryption_mode: None,
-            encryption_error: None,
-            embedder: None,
+            path: path.into(),
+            passphrase: None,
+            durability: None,
+            erasure: ErasureConfig::default(),
+            tenant: TenantId::SYSTEM,
         }
     }
 
-    // ANCHOR[contextra:BLD-005]
-    /// Setzt das Speicherverzeichnis für die Datenbankdateien (LSM-SSTables, WAL, Indizes).
-    ///
-    /// # Parameter
-    /// - `path`: Pfad im Dateisystem (z. B. `/var/lib/contextra` oder `./data`).
-    pub fn with_storage_path(mut self, path: impl Into<PathBuf>) -> Self {
-        self.storage_path = path.into();
+    /// Verschlüsselung im Ruhezustand mit dieser Passphrase (leer wird beim `build` abgelehnt).
+    pub fn with_encryption_passphrase(mut self, passphrase: impl Into<String>) -> Self {
+        self.passphrase = Some(Zeroizing::new(passphrase.into()));
         self
     }
 
-    /// Configures durable erasure scheduling.
-    pub fn erasure_config(mut self, config: contextra_engine::erasure::ErasureConfig) -> Self {
-        self.config.erasure = config;
+    /// Durability-Modus des WAL; ohne Aufruf gilt der Store-Default.
+    pub fn with_durability(mut self, mode: DurabilityMode) -> Self {
+        self.durability = Some(mode);
         self
     }
 
-    // ANCHOR[contextra:BLD-006]
-    /// Begrenzt die maximale Anzahl an Vektorelementen im Index.
-    ///
-    /// # Parameter
-    /// - `max_elements`: Maximalwert (z. B. 100_000).
-    pub fn with_max_elements(mut self, max_elements: usize) -> Self {
-        self.config.max_elements = max_elements;
+    /// Konfiguration des Löschpfads (`erase`).
+    pub fn with_erasure_config(mut self, config: ErasureConfig) -> Self {
+        self.erasure = config;
         self
     }
 
-    // ANCHOR[contextra:BLD-007]
-    /// Legt die Distanzmetrik für die Ähnlichkeitssuche fest.
-    ///
-    /// # Parameter
-    /// - `metric`: Metrik wie Kosinus-Ähnlichkeit (`Cosine`), Euklidischer Abstand (`Euclidean`) oder Skalarprodukt (`DotProduct`).
-    pub fn with_distance_metric(mut self, metric: DistanceMetric) -> Self {
-        self.config.distance_metric = metric;
+    /// Tenant, unter dem alle Collections dieser Instanz liegen.
+    pub fn with_tenant(mut self, tenant: TenantId) -> Self {
+        self.tenant = tenant;
         self
     }
 
-    // ANCHOR[contextra:BLD-008]
-    /// Konfiguriert den Verschlüsselungsmodus explizit.
+    /// Prüft die Konfiguration und öffnet die Engine.
     ///
-    /// Validiert bei Passphrasen sofort, dass diese nicht leer sind oder nur aus Leerzeichen bestehen.
-    /// Leere Passphrasen merken einen Fehler für [`ContextraBuilder::build`] vor (Fail-Closed).
-    pub fn with_encryption(mut self, mode: EncryptionMode) -> Self {
-        match &mode {
-            EncryptionMode::Passphrase(secret) => {
-                if secret.is_empty() || secret.trim().is_empty() {
-                    self.encryption_error =
-                        Some("Encryption passphrase cannot be empty".to_string());
-                    return self;
-                }
-            }
-            EncryptionMode::Unencrypted => {}
-        }
-        self.encryption_mode = Some(mode);
-        self.config.encryption_passphrase = None;
-        self.encryption_error = None;
-        self
-    }
-
-    // ANCHOR[contextra:BLD-009]
-    /// Bequeme Methode zum Setzen einer Passphrase für die Speicherverschlüsselung.
-    ///
-    /// Kapselt die Passphrase direkt in einem [`Zeroizing<String>`], um Rückstände im Speicher
-    /// zu minimieren.
-    pub fn with_encryption_passphrase(self, passphrase: impl Into<String>) -> Self {
-        let secret = Zeroizing::new(passphrase.into());
-        self.with_encryption(EncryptionMode::Passphrase(secret))
-    }
-
-    // ANCHOR[contextra:BLD-010]
-    /// Prüft, ob der Builder aktuell auf verschlüsselten Modus mit Passphrase eingestellt ist.
-    pub fn is_encrypted(&self) -> bool {
-        matches!(self.encryption_mode, Some(EncryptionMode::Passphrase(_)))
-    }
-
-    // ANCHOR[contextra:BLD-011]
-    /// Wählt das Backend für Text-Embeddings (z. B. intern via Candle oder externer Dienst).
-    pub fn with_embedding_backend(mut self, backend: EmbeddingBackend) -> Self {
-        self.config.embedding_backend = backend;
-        self
-    }
-
-    // ANCHOR[contextra:BLD-012]
-    /// Konfiguriert die automatische Hintergrund-Konsolidierung (Memory Consolidation) von Erinnerungen.
-    ///
-    /// # Parameter
-    /// - `enabled`: Schaltet den periodischen Konsolidierungs-Hintergrundtask an oder aus.
-    /// - `interval`: Zeitintervall zwischen zwei Konsolidierungsläufen.
-    pub fn with_consolidation(mut self, enabled: bool, interval: Duration) -> Self {
-        self.config.consolidation_enabled = enabled;
-        self.config.consolidation_interval = interval;
-        self
-    }
-
-    // ANCHOR[contextra:BLD-013]
-    /// Bindet eine benutzerdefinierte Implementierung des [`TextEmbeddingEngine`]-Ports ein.
-    pub fn with_embedder(mut self, embedder: Arc<dyn TextEmbeddingEngine>) -> Self {
-        self.embedder = Some(embedder);
-        self
-    }
-
-    // ANCHOR[contextra:BLD-017]
-    /// Überschreibt die Konfiguration vollständig mit einer bestehenden [`ContextraConfig`].
-    ///
-    /// Überträgt auch eventuell in `config` enthaltene Passphrasen in den abgesicherten `EncryptionMode`.
-    pub fn with_config(mut self, mut config: ContextraConfig) -> Self {
-        if let Some(passphrase) = config.encryption_passphrase.take() {
-            if !passphrase.is_empty() && !passphrase.trim().is_empty() {
-                let secret = Zeroizing::new(passphrase);
-                self.encryption_mode = Some(EncryptionMode::Passphrase(secret));
-            } else {
-                self.encryption_error = Some("Encryption passphrase cannot be empty".to_string());
-            }
-        }
-        self.config = config;
-        self.config.encryption_passphrase = None;
-        self
-    }
-
-    // ANCHOR[contextra:BLD-018]
-    /// Baut und initialisiert die [`Contextra`]-Datenbankinstanz asynchron.
-    ///
-    /// # Ablauf von `build`:
-    /// 1. **Vorabprüfung**: Prüfe, ob frühere Fehler (z. B. leere Passphrase) vorliegen.
-    /// 2. **Verschlüsselung konfigurieren**: Passphrase aus dem `EncryptionMode` in die Laufzeitkonfiguration übertragen.
-    /// 3. **Instanziierung**: Direkter Aufruf von `Contextra::open_with_config` mit Pfad und Konfiguration.
-    /// 4. **Embedder anhängen**: Falls ein benutzerdefinierter Text-Embedder hinterlegt wurde, diesen registrieren.
-    ///
-    /// # Fehlerfälle
-    /// - [`ContextraError::InvalidInput`]: Leere Passphrase.
-    /// - [`ContextraError::Io`]: Dateisystem- oder Speicherinitialisierungsfehler.
+    /// # Fehler
+    /// - `InvalidInput` bei leerem Pfad oder leerer Passphrase.
+    /// - Alle Fehler aus `Engine::open` unverändert (I/O, Sperre, Korruption).
     pub async fn build(self) -> Result<Contextra, ContextraError> {
-        if let Some(ref err_msg) = self.encryption_error {
-            return Err(ContextraError::invalid_input(err_msg.clone()));
+        if self.path.as_os_str().is_empty() {
+            return Err(ContextraError::InvalidInput(
+                "storage path must not be empty".into(),
+            ));
         }
-
-        let mut config_for_open = self.config.clone();
-
-        match &self.encryption_mode {
-            Some(EncryptionMode::Passphrase(secret)) => {
-                if secret.is_empty() || secret.trim().is_empty() {
-                    return Err(ContextraError::invalid_input(
-                        "Encryption passphrase cannot be empty",
-                    ));
-                }
-                config_for_open.encryption_passphrase = Some(secret.as_str().to_string());
-            }
-            Some(EncryptionMode::Unencrypted) => {
-                config_for_open.encryption_passphrase = None;
-            }
-            None => {
-                tracing::warn!(
-                    "Contextra started in implicit unencrypted mode; explicit EncryptionMode selection will be required in a future version"
-                );
-                config_for_open.encryption_passphrase = None;
-            }
+        let mut config = EngineConfig::at_path(self.path);
+        config.erasure = self.erasure;
+        if let Some(mode) = self.durability {
+            config = config.with_durability(mode);
         }
-
-        // ── Startsequenz B0–B9 (INV-BOOT-1, INV-WIRING-2, REQ-FAC-005) ─────────────
-        crate::boot::execute_boot_sequence(
-            &self.storage_path,
-            config_for_open.dimension,
-            self.encryption_mode.is_some(),
-            self.encryption_error.is_some(),
-        )?;
-
-        let instance = Contextra::open_with_config(&self.storage_path, config_for_open).await?;
-
-        if let Some(embedder) = self.embedder {
-            Ok(instance.with_embedder(embedder).await)
-        } else {
-            Ok(instance)
+        if let Some(passphrase) = self.passphrase {
+            if passphrase.is_empty() {
+                return Err(ContextraError::InvalidInput(
+                    "encryption passphrase must not be empty".into(),
+                ));
+            }
+            config = config.with_passphrase(passphrase.to_string());
         }
-    }
-}
-
-impl Default for ContextraBuilder {
-    fn default() -> Self {
-        Self::new(768)
+        let engine = Engine::open(config).await?;
+        Ok(Contextra {
+            engine,
+            tenant: self.tenant,
+        })
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
-    // ANCHOR[contextra:TEST-BLD-001]
-    // Prüft, ob der Builder mit den erwarteten Default-Werten (Dimension 768, Standardpfad, keine Verschlüsselung) startet.
     #[test]
-    fn test_builder_defaults() {
-        let builder = ContextraBuilder::default();
-        assert_eq!(builder.config.dimension, 768);
-        assert_eq!(builder.storage_path, PathBuf::from("./contextra_data"));
-        assert!(builder.embedder.is_none());
-        assert!(!builder.is_encrypted());
+    fn debug_redacts_passphrase() {
+        let b = ContextraBuilder::new("/tmp/x").with_encryption_passphrase("geheim");
+        let s = format!("{b:?}");
+        assert!(!s.contains("geheim"), "{s}");
+        assert!(s.contains("encrypted: true"), "{s}");
     }
 
-    // ANCHOR[contextra:TEST-BLD-002]
-    // Prüft das Setzen von benutzerdefinierten Parametern (Dimension, Pfad, Max-Elemente, Metrik, Passphrase, Konsolidierung).
-    #[test]
-    fn test_builder_custom_configuration() {
-        let builder = ContextraBuilder::new(128)
-            .with_storage_path("/tmp/test_contextra")
-            .with_max_elements(50000)
-            .with_distance_metric(DistanceMetric::Euclidean)
-            .with_encryption_passphrase("secret_pass")
-            .with_consolidation(false, Duration::from_secs(300));
-
-        assert_eq!(builder.config.dimension, 128);
-        assert_eq!(builder.storage_path, PathBuf::from("/tmp/test_contextra"));
-        assert_eq!(builder.config.max_elements, 50000);
-        assert_eq!(builder.config.distance_metric, DistanceMetric::Euclidean);
-        assert!(builder.is_encrypted());
-        assert!(!builder.config.consolidation_enabled);
-        assert_eq!(
-            builder.config.consolidation_interval,
-            Duration::from_secs(300)
-        );
-    }
-
-    // ANCHOR[contextra:TEST-BLD-003]
-    // Verifiziert die Maskierung von Passphrasen ([REDACTED]) in Debug-Ausgaben von EncryptionMode und ContextraBuilder.
-    #[test]
-    fn test_encryption_passphrase_redaction() {
-        let secret_str = "super_secret_master_key_12345";
-        let mode = EncryptionMode::Passphrase(Zeroizing::new(secret_str.to_string()));
-        let debug_mode_output = format!("{:?}", mode);
-        assert!(!debug_mode_output.contains(secret_str));
-        assert!(debug_mode_output.contains("[REDACTED]"));
-
-        let builder = ContextraBuilder::new(256).with_encryption_passphrase(secret_str);
-        let debug_builder_output = format!("{:?}", builder);
-        assert!(!debug_builder_output.contains(secret_str));
-        assert!(debug_builder_output.contains("[REDACTED]"));
-    }
-
-    // ANCHOR[contextra:TEST-BLD-004]
-    // Stellt sicher, dass leere oder reine Whitespace-Passphrasen beim Bauen abgelehnt werden.
     #[tokio::test]
-    async fn test_empty_passphrase_rejected() {
-        let res = ContextraBuilder::new(4)
+    async fn empty_passphrase_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = ContextraBuilder::new(dir.path())
             .with_encryption_passphrase("")
             .build()
-            .await;
-        assert!(res.is_err());
-        if let Err(ContextraError::InvalidInput(msg)) = res {
-            assert!(msg.contains("cannot be empty"));
-        } else {
-            panic!("Expected InvalidInput error for empty passphrase");
-        }
-
-        let res_ws = ContextraBuilder::new(4)
-            .with_encryption(EncryptionMode::Passphrase(Zeroizing::new(
-                "   ".to_string(),
-            )))
-            .build()
-            .await;
-        assert!(res_ws.is_err());
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
     }
 
-    // ANCHOR[contextra:TEST-BLD-005]
-    // Prüft, dass der explizit unverschlüsselte Modus korrekt initialisiert werden kann.
     #[tokio::test]
-    async fn test_explicit_unencrypted_mode() -> Result<(), Box<dyn std::error::Error>> {
-        let tmp_path =
-            std::env::temp_dir().join(format!("contextra_unencrypted_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp_path);
-
-        let builder = ContextraBuilder::new(4)
-            .with_storage_path(&tmp_path)
-            .with_encryption(EncryptionMode::Unencrypted);
-
-        assert!(!builder.is_encrypted());
-
-        let db = builder.build().await?;
-        assert_eq!(db.len().await?, 0);
-
-        let _ = std::fs::remove_dir_all(&tmp_path);
-        Ok(())
-    }
-
-    // ANCHOR[contextra:TEST-BLD-006]
-    // Testet einen vollständigen Durchlauf von Instanzerstellung, Initialisierung und Ressourcenfreigabe.
-    #[tokio::test]
-    async fn test_builder_build_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
-        let tmp_path =
-            std::env::temp_dir().join(format!("contextra_builder_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp_path);
-
-        let db = ContextraBuilder::new(4)
-            .with_storage_path(&tmp_path)
-            .with_distance_metric(DistanceMetric::Cosine)
-            .build()
-            .await?;
-
-        assert_eq!(db.len().await?, 0);
-        let _ = std::fs::remove_dir_all(&tmp_path);
-        Ok(())
+    async fn empty_path_rejected() {
+        let err = ContextraBuilder::new("").build().await.err().unwrap();
+        assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
     }
 }

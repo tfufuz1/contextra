@@ -37,6 +37,9 @@ pub use collection::{
 };
 pub use commit::{DocumentWrite, ExpectedVersion, IngestChunk, WriteOutcome};
 pub use contextra_store::lsm::DurabilityMode;
+pub use contextra_store::record::{
+    ChunkRecord, DocumentManifest, ManifestSource, MetadataScalar, RecordFlags,
+};
 pub use engine::{Engine, EngineConfig};
 pub use erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate};
 pub use packer::{PackCandidate, PackOrder, RecallContext, RecallEvidence, RecallOptions};

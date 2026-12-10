@@ -1,204 +1,171 @@
-// FILE-CONTEXT
-// ZWECK: Contextra Primary Facade & Composition Root (Ring 4).
-// INVARIANTEN: #![forbid(unsafe_code)]; <= 20 pub fn; zero direct dependencies on Ring 0/1 internal crates.
-
-//! # Modul: Contextra Primary Facade & Composition Root (Ring 4)
+//! # Contextra — Fassade (Ring 4, Klasse C)
 //!
-//! Dieses Modul bildet die oberste Einstiegsebene (Fassade bzw. Composition Root)
-//! des Gesamtsystems **Contextra** innerhalb der Architektur (Ring 4).
+//! Composition Root nach `D-141`: Die Fassade öffnet die [`Engine`] und reicht
+//! Collections als [`CollectionHandle`] heraus. Schreiben, Suchen, Recall und
+//! Löschen laufen ausschließlich über die Engine-API (`CollectionHandle::{insert,
+//! upsert, delete, get, search, recall, erase, explain}`); die Fassade hat keine
+//! eigene Datenlogik.
 //!
-//! ## Zweck & Architektur
-//! Die Fassade dient als zentrale Abstraktions- und Konfigurationsschicht für anwendende
-//! Systeme (wie z. B. `contextra-mcp` oder externe SDKs/Applikationen). Sie verbirgt die
-//! interne Komplexität der tieferen Schichten (Ring 0 bis 3) und stellt eine einheitliche,
-//! ergonomische Programmierschnittstelle (API = Application Programming Interface) bereit.
+//! ## Invarianten
+//! - `#![forbid(unsafe_code)]`, keine Panics im Produktionscode.
+//! - Fehler aus Store und Engine werden unverändert als [`ContextraError`] weitergereicht.
+//! - Alle Collections einer Instanz liegen unter genau einem Tenant (Builder, Default
+//!   [`TenantId::SYSTEM`]).
 //!
-//! ## Ring-Zugehörigkeit & Abhängigkeiten
-//! - **Ring 4 (Fassade)**: Greift als Composition Root auf Teilsysteme wie `contextra-engine` (Ring 3),
-//!   `contextra-types` und `contextra-ports` zu.
-//! - **Keine zyklischen Abhängigkeiten**: Höhere Ringe hängen von niederen Ringen ab, nie umgekehrt.
-//! - **Eingebunden von**: `contextra-mcp` (Model Context Protocol Adapter für LLM-Agenten).
-//!
-//! ## Kernkonzepte & wichtigste Typen
-//! - [`ContextraBuilder`]: Konfiguriert Speicherpfade, Vektordimensionen, Verschlüsselung, Lizenzprüfung
-//!   und Profile vor dem Start der Datenbankinstanz.
-//! - [`Contextra`]: Die eigentliche Datenbankinstanz zur Verwaltung von Collections (Dokumentensammlungen),
-//!   Vektorindizes und Volltextindizes.
-//! - [`AgentMemory`]: Eine agentenzentrierte High-Level-Abstraktion mit `remember()`, `recall()`, `forget()`
-//!   und Wissensgraphen-Relationen (`relate()`).
-//! - [`LlmQueryRewriter`]: LLM-gestützte Umformulierung von Suchanfragen für mehrstufiges Retrieval.
-//!
-//! ## Sicherheits- und Entwurfs-Invarianten
-//! - **Kein Unsafe**: Striktes `#![forbid(unsafe_code)]` garantiert Speichersicherheit zur Compile-Zeit.
-//! - **Kein Panik-Zustand**: Fehler werden strikt über den Ergebnistyp [`Result`] bzw. [`ContextraError`]
-//!   nach oben gereicht (Fail-Closed-Prinzip).
-//! - **Entkopplung**: Zeit-, Zufalls- und ID-Generierungsoperationen erfolgen deterministisch über Ports.
+//! ## Beispiel
+//! ```no_run
+//! # async fn run() -> Result<(), contextra::ContextraError> {
+//! let db = contextra::open("./meine_db").await?;
+//! let name = contextra::CollectionName::try_new("notizen".to_string())?;
+//! let col = db.create_collection(name, 384, b"modell-v1").await?;
+//! # let _ = col;
+//! db.close().await
+//! # }
+//! ```
 
 #![forbid(unsafe_code)]
 
-pub mod agent_memory;
-pub mod boot;
 pub mod builder;
-pub mod query_rewriter;
 
-pub use agent_memory::{AgentMemory, Memory, MemoryId};
-pub use builder::{ContextraBuilder, ContextraConfigExt, EncryptionMode};
-pub use contextra_engine::collection::EmbeddingFingerprint;
-pub use contextra_engine::erasure::{EraseHandle, EraseOptions, ErasePlanSummary, ErasureConfig};
+use std::path::PathBuf;
+
+pub use builder::ContextraBuilder;
 pub use contextra_engine::{
-    chunker, ChunkWrite, Collection, CollectionConfig, Contextra, ContextraConfig, ContextraStats,
-    Document, DurabilityMode, EmbeddingBackend, SearchResult,
+    BulkOutcome, ChunkRecord, CollectionHandle, DegradePolicy, DocumentManifest, DocumentWrite,
+    DurabilityMode, Engine, EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ExpectedVersion,
+    ExplainResponse, HydratedHit, IngestChunk, LoadedDocument, ManifestSource, MetadataScalar,
+    Principal, RecallContext, RecallEvidence, RecallOptions, RecordFlags, ScopeOpts, SearchQuery,
+    SearchResponse, WriteOutcome,
 };
-pub use contextra_ports::{DriftStatusProvider, TextEmbeddingEngine};
-pub use contextra_types::error::ContextraError;
-pub use contextra_types::types::domain::{DocId, ScoredDocument};
-pub use contextra_types::DistanceMetric;
-pub use contextra_types::{
-    AwaitLevel, EraseTarget, ErasureException, ErasureId, ErasurePolicy, ErasureReason,
-    ErasureState, ErasureStatus, Guarantee, ReinsertPolicy,
-};
-pub use query_rewriter::LlmQueryRewriter;
+pub use contextra_types::{CollectionName, ContextraError, DocKey, TenantId};
 
-// ANCHOR[contextra:LIB-001]
-/// Erzeugt einen neuen [`ContextraBuilder`] zur Konfiguration und Instanziierung der Datenbank [`Contextra`].
-///
-/// # Parameter
-/// - `dimension`: Die Anzahl der Dimensionen (z. B. 384, 768, 1536) für die Vektoreinbettungen (Embeddings).
-///
-/// # Rückgabe
-/// Gibt einen vorinitialisierten [`ContextraBuilder`] mit Standardeinstellungen zurück.
-///
-/// # Ablauf von `builder`:
-/// 1. Übernahme der gewünschten Vektordimension (`dimension`).
-/// 2. Initialisierung des Builders mit Default-Parametern (Speicherpfad `./contextra_data`).
-/// 3. Rückgabe der Builder-Instanz zur methodenweisen Weiterkonfiguration.
-///
-/// # Vorbedingungen
-/// - `dimension` muss größer als 0 sein (wird bei Vektorerzeugung tieferer Schichten validiert).
-///
-/// # Nebenwirkungen
-/// - Keine I/O- oder Speicher-Nebenwirkungen; reine Allokation auf dem Stack.
-///
-/// # Beispiel
-/// ```ignore
-/// use contextra::builder;
-///
-/// let b = builder(768);
-/// ```
-pub fn builder(dimension: usize) -> ContextraBuilder {
-    ContextraBuilder::new(dimension)
+/// Geöffnete Contextra-Instanz.
+pub struct Contextra {
+    engine: Engine,
+    tenant: TenantId,
 }
 
-// ANCHOR[contextra:LIB-002]
-/// Öffnet oder erstellt eine [`Contextra`]-Datenbankinstanz am angegebenen Dateisystempfad mit Standardkonfiguration.
-///
-/// Verwendet standardmäßig eine Vektordimension von 768.
-///
-/// # Parameter
-/// - `path`: Dateipfad zum Datenbankverzeichnis (wird bei Bedarf erstellt).
-///
-/// # Rückgabe
-/// - `Ok(Contextra)`: Vollständig initialisierte Datenbankinstanz.
-/// - `Err(ContextraError)`: Fehler bei Dateisystem-I/O, Berechtigungen oder Datenbankkorruption.
-///
-/// # Ablauf von `open`:
-/// 1. Erzeugung eines Builders mit Standard-Vektordimension 768.
-/// 2. Zuweisung des Zielpfads im Dateisystem (`with_storage_path`).
-/// 3. Asynchroner Aufruf von `build().await` (Initialisierung des LSM-Speichers, WAL, Lockfiles).
-///
-/// # Vorbedingungen
-/// - Das übergeordnete Verzeichnis muss im Dateisystem existieren und beschreibbar sein.
-///
-/// # Nachbedingungen
-/// - Bei Erfolg existiert das Verzeichnis mit den initialisierten LSM- und WAL-Strukturen.
-/// - Exklusiver Schreibzugriff wird über ein Sperrfile (`LOCK`) abgesichert.
-///
-/// # Nebenwirkungen
-/// - Führt asynchrones Dateisystem-I/O aus (Verzeichniserstellung, Dateizugriff, Locks).
-///
-/// # Fehlerfälle
-/// - [`ContextraError::Io`]: Dateisystemfehler (z. B. Pfad nicht schreibbar).
-/// - [`ContextraError::LockConflict`]: Ein anderer Prozess hält bereits die Datenbanksperre.
-///
-/// # Beispiel
-/// ```ignore
-/// # async fn run() -> Result<(), contextra::ContextraError> {
-/// let db = contextra::open("./meine_db").await?;
-/// # Ok(())
-/// # }
-/// ```
-pub async fn open(path: impl AsRef<std::path::Path>) -> Result<Contextra, ContextraError> {
-    builder(768).with_storage_path(path.as_ref()).build().await
+impl Contextra {
+    /// Tenant dieser Instanz.
+    pub fn tenant(&self) -> TenantId {
+        self.tenant
+    }
+
+    /// Legt eine Collection an und bindet Dimension und Embedding-Fingerprint.
+    ///
+    /// `dim == 0` legt eine reine Text-Collection ohne Fingerprint an.
+    pub async fn create_collection(
+        &self,
+        name: CollectionName,
+        dim: u32,
+        fingerprint: &[u8],
+    ) -> Result<CollectionHandle, ContextraError> {
+        self.engine
+            .create_collection(self.tenant, name, dim, fingerprint)
+            .await
+    }
+
+    /// Öffnet eine bestehende Collection (`NotFound`, wenn sie fehlt).
+    pub async fn collection(
+        &self,
+        name: &CollectionName,
+    ) -> Result<CollectionHandle, ContextraError> {
+        self.engine.collection(self.tenant, name).await
+    }
+
+    /// Namen aller Collections dieses Tenants.
+    pub async fn collections(&self) -> Result<Vec<CollectionName>, ContextraError> {
+        self.engine.collections(self.tenant).await
+    }
+
+    /// Zugriff auf die Engine für Verwaltungsaufgaben.
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    /// Schließt die Instanz; erst nach `Ok` sind alle Daten dauerhaft und die Sperre frei.
+    pub async fn close(self) -> Result<(), ContextraError> {
+        self.engine.close().await
+    }
 }
 
-// ANCHOR[contextra:LIB-003]
-/// Öffnet oder erstellt eine [`Contextra`]-Datenbankinstanz mit einer explizit übergebenen Konfiguration.
-///
-/// # Parameter
-/// - `path`: Dateipfad zum Datenbankverzeichnis.
-/// - `config`: Detaillierte Konfiguration ([`ContextraConfig`]) u. a. mit Vektordimension, Speichergrenzen und Tuning-Parametern.
-///
-/// # Rückgabe
-/// - `Ok(Contextra)`: Bereitgestellte Datenbankinstanz.
-/// - `Err(ContextraError)`: Konfigurationskonflikt oder I/O-Fehler.
-///
-/// # Ablauf von `open_with_config`:
-/// 1. Entnahme der Dimension aus der übergebenen `config` (`config.dimension`).
-/// 2. Konfiguration des Pfades (`with_storage_path`) und Übernahme der gesamten `config`.
-/// 3. Validierung und asynchrones Hochfahren des Datenbanksystems (`build().await`).
-///
-/// # Vorbedingungen
-/// - `path` muss ein gültiger Dateipfad sein.
-/// - `config` muss in sich konsistente Parameter enthalten.
-///
-/// # Nachbedingungen
-/// - Die Datenbank läuft mit den spezifizierten Parametern.
-///
-/// # Nebenwirkungen
-/// - Asynchrones Dateisystem-I/O über die VFS-Abstraktionsschicht.
-///
-/// # Fehlerfälle
-/// - I/O-Fehler, Lock-Kollisionen oder ungültige Konfigurationswerte.
-pub async fn open_with_config(
-    path: impl AsRef<std::path::Path>,
-    config: ContextraConfig,
-) -> Result<Contextra, ContextraError> {
-    builder(config.dimension)
-        .with_storage_path(path.as_ref())
-        .with_config(config)
-        .build()
-        .await
+/// Builder für das Datenverzeichnis `path`.
+pub fn builder(path: impl Into<PathBuf>) -> ContextraBuilder {
+    ContextraBuilder::new(path)
+}
+
+/// Öffnet oder erstellt eine unverschlüsselte Instanz mit Standardkonfiguration.
+pub async fn open(path: impl Into<PathBuf>) -> Result<Contextra, ContextraError> {
+    builder(path).build().await
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
 
-    // ANCHOR[contextra:TEST-LIB-001]
-    // Prüft die drei primären Fassaden-Einstiegspunkte (open, open_with_config, builder) auf korrekte Initialisierung einer leeren Datenbank.
+    fn name(s: &str) -> CollectionName {
+        CollectionName::try_new(s.to_string()).unwrap()
+    }
+
+    fn write(col: &CollectionName, key: &str, text: &str) -> DocumentWrite {
+        DocumentWrite {
+            collection: col.clone(),
+            doc_key: DocKey::try_new(key.as_bytes().to_vec()).unwrap(),
+            chunks: vec![IngestChunk {
+                chunk_index: 0,
+                section_id: "s0".to_string(),
+                text: text.to_string(),
+                vector: Some(vec![1.0, 0.0, 0.0, 0.0]),
+                metadata: BTreeMap::new(),
+                flags: RecordFlags::new(false, 0),
+            }],
+            source: ManifestSource {
+                uri: format!("mem://{key}"),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: BTreeSet::new(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: b"fp".to_vec(),
+            ingested_at_ms: 0,
+        }
+    }
+
     #[tokio::test]
-    async fn test_facade_open_and_builder_entrypoints() -> Result<(), Box<dyn std::error::Error>> {
-        let base_tmp =
-            std::env::temp_dir().join(format!("contextra_facade_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base_tmp);
+    async fn open_create_write_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let col = name("notizen");
+        {
+            let db = open(dir.path()).await.unwrap();
+            assert!(db.collections().await.unwrap().is_empty());
+            let handle = db.create_collection(col.clone(), 4, b"fp").await.unwrap();
+            let out = handle.upsert(write(&col, "a", "hallo welt")).await.unwrap();
+            assert!(matches!(out, WriteOutcome::Committed { .. }), "{out:?}");
+            db.close().await.unwrap();
+        }
+        let db = open(dir.path()).await.unwrap();
+        assert_eq!(db.collections().await.unwrap(), vec![col.clone()]);
+        let handle = db.collection(&col).await.unwrap();
+        let doc = handle
+            .get(
+                &DocKey::try_new(b"a".to_vec()).unwrap(),
+                &Principal::for_tenant(db.tenant()),
+                ScopeOpts::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(doc.chunks.len(), 1);
+        db.close().await.unwrap();
+    }
 
-        let db1_path = base_tmp.join("db1");
-        let db1 = open(&db1_path).await?;
-        assert_eq!(db1.len().await?, 0);
-
-        let config = ContextraConfig {
-            dimension: 16,
-            ..Default::default()
-        };
-        let db2_path = base_tmp.join("db2");
-        let db2 = open_with_config(&db2_path, config).await?;
-        assert_eq!(db2.len().await?, 0);
-
-        let db3_path = base_tmp.join("db3");
-        let db3 = builder(32).with_storage_path(&db3_path).build().await?;
-        assert_eq!(db3.len().await?, 0);
-
-        let _ = std::fs::remove_dir_all(&base_tmp);
-        Ok(())
+    #[tokio::test]
+    async fn missing_collection_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(dir.path()).await.unwrap();
+        let err = db.collection(&name("fehlt")).await.err().unwrap();
+        assert!(matches!(err, ContextraError::NotFound(_)), "{err:?}");
+        db.close().await.unwrap();
     }
 }
