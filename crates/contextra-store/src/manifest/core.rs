@@ -642,8 +642,9 @@ impl Manifest {
         }
 
         // Legacy WAL-Header (MFW2/3/4) strikt ablehnen ohne Veränderung (`D-92`).
+        // Nur den Header lesen: das ganze Segment zu laden kostete RSS in WAL-Größe (WPS-08).
         for wal_path in &wal_paths {
-            let raw = io.read(wal_path).await?;
+            let raw = crate::wal::mfw5::read_segment_header(io, wal_path)?;
             if let Some(magic) = raw.get(..4) {
                 if magic == b"MFW2" || magic == b"MFW3" || magic == b"MFW4" {
                     let label = String::from_utf8_lossy(magic);

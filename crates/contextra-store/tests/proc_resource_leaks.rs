@@ -10,7 +10,8 @@
 )]
 mod support;
 
-use contextra_ports::StorageEngine;
+use bytes::Bytes;
+use contextra_ports::{CommitOutcome, CommitRequest, NoopCommitApplier, StagedOp, StorageEngine};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{Result, TxId};
 use tempfile::TempDir;
@@ -116,4 +117,132 @@ async fn test_memory_rss_footprint_under_continuous_load() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Spitzen-RSS des eigenen Prozesses (`VmHWM` aus `/proc/self/status`, entspricht `ru_maxrss`) in Bytes.
+fn peak_rss_bytes() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let kib: u64 = status
+        .lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .and_then(|v| v.split_whitespace().next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    kib * 1024
+}
+
+const RSS_CHILD_ENV: &str = "CONTEXTRA_REPLAY_RSS_CHILD_DIR";
+/// WAL-Umfang für T-REPLAY-RSS-1 (PLAN WPS-08); 1 GiB über `CONTEXTRA_REPLAY_RSS_MIB`.
+#[allow(clippy::disallowed_methods)] // Teststeuerung über die Umgebung, nicht Kernlogik.
+fn replay_rss_wal_mib() -> u64 {
+    match std::env::var("CONTEXTRA_REPLAY_RSS_MIB") {
+        Ok(s) => s.parse().expect("CONTEXTRA_REPLAY_RSS_MIB ist keine Zahl"),
+        Err(_) => 256,
+    }
+}
+const REPLAY_RSS_BUDGET_MB: u64 = 64;
+
+/// Kindprozess: öffnet den Store mit 64 MiB Budget und meldet den RSS-Zuwachs des Open.
+#[test]
+#[ignore = "nur als Kindprozess von t_replay_rss_1 aufgerufen"]
+#[allow(clippy::disallowed_methods)] // Verzeichnis vom Elternprozess.
+fn t_replay_rss_1_child() {
+    let Ok(dir) = std::env::var(RSS_CHILD_ENV) else {
+        return;
+    };
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let before = peak_rss_bytes();
+    let frames = rt.block_on(async {
+        let cfg = LsmConfig {
+            path: dir.into(),
+            max_ram_mb: REPLAY_RSS_BUDGET_MB,
+            ..Default::default()
+        };
+        let store = LsmStorage::open_with_applier(cfg, std::sync::Arc::new(NoopCommitApplier))
+            .await
+            .expect("Open mit Replay");
+        let frames = store.open_report().frames_replayed;
+        drop(store);
+        frames
+    });
+    let after = peak_rss_bytes();
+    println!("REPLAY_RSS frames={frames} before={before} after={after}");
+}
+
+/// T-REPLAY-RSS-1 (WPS-08, I-STO-12): Replay eines großen WALs bleibt unter 64 MiB RSS-Zuwachs.
+#[test]
+fn t_replay_rss_1_streaming_replay_bounded() {
+    let mib = replay_rss_wal_mib();
+    let tmp = TempDir::new().unwrap();
+    let value_len = 256 * 1024usize;
+    let commits = mib * 4;
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        // Schreiben ohne Flush: Memtable und Budget groß genug, damit das WAL vollständig liegen bleibt.
+        let cfg = LsmConfig {
+            path: tmp.path().to_path_buf(),
+            memtable_size_limit: usize::try_from(mib * 2 * 1024 * 1024).unwrap(),
+            max_ram_mb: mib * 8,
+            ..Default::default()
+        };
+        let store = LsmStorage::open_with_applier(cfg, std::sync::Arc::new(NoopCommitApplier))
+            .await
+            .unwrap();
+        for i in 0..commits {
+            let out = store
+                .submit_commit(CommitRequest::SubmitBatch {
+                    ops: vec![StagedOp::KvPut {
+                        key: Bytes::from(format!("rss:{i:06}")),
+                        value: Bytes::from(vec![(i % 251) as u8; value_len]),
+                    }],
+                })
+                .await;
+            assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+        }
+        drop(store);
+    });
+    drop(rt);
+
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "t_replay_rss_1_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(RSS_CHILD_ENV, tmp.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "Kindprozess fehlgeschlagen: {stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line = stdout
+        .lines()
+        .find(|l| l.starts_with("REPLAY_RSS "))
+        .expect("Messzeile fehlt");
+    let field = |name: &str| -> u64 {
+        line.split_whitespace()
+            .find_map(|kv| kv.strip_prefix(name))
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let (frames, before, after) = (field("frames="), field("before="), field("after="));
+    let delta_mib = after.saturating_sub(before) / (1024 * 1024);
+    println!("T-REPLAY-RSS-1: WAL {mib} MiB, Frames {frames}, RSS-Delta {delta_mib} MiB");
+    assert!(
+        frames >= commits,
+        "nicht alle Frames nachgespielt: {frames} < {commits}"
+    );
+    assert!(
+        delta_mib < 64,
+        "Replay-RSS-Delta {delta_mib} MiB ≥ 64 MiB bei {mib} MiB WAL"
+    );
 }

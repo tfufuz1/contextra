@@ -32,12 +32,12 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 # Wanduhr-Durchsatz- und Latenzmessungen (BX-04..08, BX-20): laufen exklusiv in `heavy`,
 # damit parallele Tests keine fsync-/CPU-Last beimessen.
 [[profile.default.overrides]]
-filter = 'test(test_group_commit_latency_benchmark_zero_wait) | test(test_observer_fail_open_timeout_deregistration) | test(test_observer_fail_open_timeout_and_latency_unaffected) | test(test_shutdown_drop_does_not_block) | test(test_campaign_observer_blocking_fail_open_stress) | test(test_wal_recovery_linear_throughput_no_runtime_stall) | test(proof_concurrent_flush_and_truncate_no_panic)'
+filter = 'test(test_group_commit_latency_benchmark_zero_wait) | test(test_observer_fail_open_timeout_deregistration) | test(test_observer_fail_open_timeout_and_latency_unaffected) | test(test_shutdown_drop_does_not_block) | test(test_campaign_observer_blocking_fail_open_stress) | test(test_wal_recovery_linear_throughput_no_runtime_stall) | test(proof_concurrent_flush_and_truncate_no_panic) | test(t_replay_rss_1_streaming_replay_bounded)'
 test-group = 'heavy'
 threads-required = "num-cpus"
 
 [[profile.ci.overrides]]
-filter = 'test(test_group_commit_latency_benchmark_zero_wait) | test(test_observer_fail_open_timeout_deregistration) | test(test_observer_fail_open_timeout_and_latency_unaffected) | test(test_shutdown_drop_does_not_block) | test(test_campaign_observer_blocking_fail_open_stress) | test(test_wal_recovery_linear_throughput_no_runtime_stall) | test(proof_concurrent_flush_and_truncate_no_panic)'
+filter = 'test(test_group_commit_latency_benchmark_zero_wait) | test(test_observer_fail_open_timeout_deregistration) | test(test_observer_fail_open_timeout_and_latency_unaffected) | test(test_shutdown_drop_does_not_block) | test(test_campaign_observer_blocking_fail_open_stress) | test(test_wal_recovery_linear_throughput_no_runtime_stall) | test(proof_concurrent_flush_and_truncate_no_panic) | test(t_replay_rss_1_streaming_replay_bounded)'
 test-group = 'heavy'
 threads-required = "num-cpus"
 
