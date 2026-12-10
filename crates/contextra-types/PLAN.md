@@ -142,7 +142,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-infer-http` | Typ `ModelFingerprint` | `crates/contextra-infer-http/PLAN.md` §14 |
 | `contextra-arch-tests` | types Schritt 1 | `tests/arch/PLAN.md` §14 |
 | `contextra-ingest` | keine Änderung nötig | `crates/contextra-ingest/PLAN.md` §14 |
-| `contextra-graph` | `GraphTraversalStrategy::PathRag` entfällt (graph `G2`) | `crates/contextra-graph/PLAN.md` §14 |
+| `contextra-graph` | ✔ `GraphTraversalStrategy::PathRag` entfernt (graph `G2`) | `crates/contextra-graph/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 

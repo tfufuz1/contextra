@@ -15,8 +15,7 @@ use contextra_types::{ContextraError, Entity, EntityId, Result, TxId};
 
 use super::graph_write::CsrGraph;
 use super::types::{
-    PersistedEdgePayload, GRAPH_COMMUNITY_PREFIX, GRAPH_EDGE_PREFIX, GRAPH_ENTITY_DELETED_PREFIX,
-    GRAPH_ENTITY_PREFIX,
+    PersistedEdgePayload, GRAPH_EDGE_PREFIX, GRAPH_ENTITY_DELETED_PREFIX, GRAPH_ENTITY_PREFIX,
 };
 
 impl CsrGraph {
@@ -242,29 +241,9 @@ impl CsrGraph {
             }
         }
 
-        // 3. Communities laden
-        let community_entries = storage.scan_prefix(GRAPH_COMMUNITY_PREFIX).await?;
-        let mut community_count = 0usize;
-        {
-            let mut inner = graph.inner_write();
-            inner.communities_loaded = true;
-            for (raw_key, raw_value) in community_entries {
-                if let Some(key_payload) = raw_key.get(GRAPH_COMMUNITY_PREFIX.len()..) {
-                    if let Ok(key_str) = std::str::from_utf8(key_payload) {
-                        let eid = EntityId::from(key_str);
-                        if let Ok(comm_id) = serde_json::from_slice::<u64>(&raw_value) {
-                            std::sync::Arc::make_mut(&mut inner.communities).insert(eid, comm_id);
-                            community_count += 1;
-                        }
-                    }
-                }
-            }
-        }
-
         tracing::info!(
             entities = entity_count,
             edges = edge_count,
-            communities = community_count,
             last_tx = graph.last_tx_id.load(Ordering::SeqCst),
             "Graph aus Storage geladen und kompaktiert"
         );

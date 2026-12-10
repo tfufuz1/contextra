@@ -33,60 +33,7 @@ pub enum GraphError {
     #[error("Budget exhausted: {0}")]
     BudgetExhausted(String),
 
-    /// Specific graph mutation error.
-    #[error("Mutation error: {0}")]
-    Mutation(#[from] GraphMutationError),
-
     /// Internal unexpected error.
     #[error("Internal graph error: {0}")]
-    Internal(String),
-}
-
-/// Detailed errors occurring during graph mutations.
-#[derive(Debug, Clone, PartialEq, Error)]
-#[non_exhaustive]
-pub enum GraphMutationError {
-    /// Lock acquisition timed out.
-    #[error("Lock acquisition timed out: {0}")]
-    LockAcquisitionTimeout(String),
-
-    /// Invalid role binding for hyperedge.
-    #[error("Invalid role binding: {0}")]
-    RoleBindingInvalid(String),
-
-    /// Epoch reclamation pending.
-    #[error("Epoch reclamation pending for epoch: {0}")]
-    EpochReclamationPending(u64),
-
-    /// Insufficient participants for hyperedge creation.
-    #[error(
-        "Insufficient participants for hyperedge: expected at least {expected}, found {found}"
-    )]
-    InsufficientParticipants {
-        /// Expected minimum participants.
-        expected: usize,
-        /// Actual found participants.
-        found: usize,
-    },
-
-    /// Hyperedge was not found.
-    #[error("Hyperedge not found: {0}")]
-    HyperedgeNotFound(u64),
-
-    /// Invalid hyperedge weight.
-    #[error("Invalid hyperedge weight {weight}: {reason}")]
-    InvalidWeight {
-        /// Weight value provided.
-        weight: f32,
-        /// Reason why weight is invalid.
-        reason: String,
-    },
-
-    /// Duplicate hyperedge ID.
-    #[error("Duplicate hyperedge ID: {0}")]
-    DuplicateHyperEdgeId(u64),
-
-    /// Internal mutation failure.
-    #[error("Internal graph mutation error: {0}")]
     Internal(String),
 }

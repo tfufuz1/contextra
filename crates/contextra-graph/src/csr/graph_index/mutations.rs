@@ -62,7 +62,6 @@ impl CsrGraph {
             if let Some(slot) = inner.entities.get_mut(target_idx) {
                 *slot = sentinel_entity();
             }
-            std::sync::Arc::make_mut(&mut inner.communities).remove(&entity);
             inner.is_dirty = true;
         }
 

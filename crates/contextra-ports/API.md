@@ -22,7 +22,7 @@ Alle Workspace-Crates oberhalb von `contextra-types` konsumieren `contextra-port
 | `vfs` | `Vfs`, `VfsFile`, `VfsOpenOptions`, `VerifiedVia` | Crash-konsistentes `write_atomic` + `sync_dir`. **SOLL (`R-4`, `F1.3`):** `DirSyncUnavailable` auf Windows Tier 2 propagieren (kein stilles `Ok(())`) | **SOLL-Upgrade `R-4`** |
 | `vector_index` | `VectorIndex`, `VectorIndexStats` | Snapshot-isolierte Suche (`search_at`) + `compact` | Aktiv |
 | `text_index` | `TextIndex`, `TextIndexStats` | Snapshot-isolierte BM25-Suche (`search_at`) | Aktiv |
-| `graph_index`, `graph` | `GraphIndex`, `GraphIndexStats`, `GraphCollectionMutation`, `HyperEdgeId`, `RoleBinding`, `RoleId`, `GraphMutationError` | `commit` post-durable; `rollback_to_tx` | Aktiv |
+| `graph_index` | `GraphIndex`, `GraphIndexStats` | `commit` post-durable; `rollback_to_tx` | Aktiv |
 | `env` / `clock` / `rng` / `id_gen` / `metrics` | `Clock`, `SystemClock`, `Rng`, `IdGen`, `MetricsSink`, `InMemoryMetricsSink` | Deterministische Testbarkeit (`R-3`: keine globale Zeit/Zufall im Produktionspfad) | Aktiv |
 | `inference` / `embedding` / `reranker` / `query_rewriter` | `EmbeddingProvider`, `TextEmbeddingEngine`, `LlmTextGenerator`, `Reranker`, `QueryRewriter` | Async via `BoxFuture` | Aktiv (`R3.2`) |
 | `checkpoint` / `lifecycle` / `observability` | Checkpoint-, Lifecycle- & Observability-Traits | `Send + Sync` | Aktiv |

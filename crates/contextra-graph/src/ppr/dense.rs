@@ -34,12 +34,7 @@ pub(crate) fn collect_valid_seeds(
     !ctx.valid_seeds.is_empty()
 }
 
-fn compute_node_out_weight_sum(
-    inner: &GraphInner,
-    i: usize,
-    n: usize,
-    deleted_nodes: &DeletedView,
-) -> f32 {
+fn compute_node_out_weight_sum(inner: &GraphInner, i: usize, deleted_nodes: &DeletedView) -> f32 {
     let start = if i < inner.offsets.len() - 1 {
         inner.offsets.get(i).copied().unwrap_or(0)
     } else {
@@ -103,7 +98,7 @@ pub(crate) fn compute_out_weight_sums(
                     *slot = 0.0;
                 }
             } else if let Some(slot) = ctx.out_weight_sums.get_mut(i) {
-                *slot = compute_node_out_weight_sum(inner, i, n, deleted_nodes);
+                *slot = compute_node_out_weight_sum(inner, i, deleted_nodes);
             }
         }
     }

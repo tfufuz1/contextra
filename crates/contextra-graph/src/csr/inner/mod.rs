@@ -5,10 +5,9 @@
 
 pub mod compaction;
 pub mod cow;
-pub mod cow_map;
 pub mod estimate;
 
-use ahash::{AHashMap as HashMap, AHashSet as HashSet};
+use ahash::AHashSet as HashSet;
 use arc_swap::ArcSwap;
 use std::sync::Arc;
 
@@ -17,7 +16,6 @@ use contextra_types::{DocId, Entity, EntityId, TxId};
 use super::types::{InternalIndex, StagedEdgePayload};
 
 pub use cow::{CowIdMap, CowPendingEdges, CowVec};
-pub use cow_map::{CowSetMap, CowShardMap};
 pub use estimate::MemoryEstimate;
 
 #[derive(Clone)]
@@ -26,8 +24,6 @@ pub struct GraphInner {
     pub(crate) id_map: CowIdMap,
     pub(crate) reverse_map: CowVec<EntityId>,
     pub(crate) entities: CowVec<Entity>,
-    pub(crate) communities: Arc<HashMap<EntityId, u64>>,
-    pub(crate) communities_loaded: bool,
 
     pub(crate) offsets: Arc<Vec<usize>>,
     pub(crate) targets: Arc<Vec<InternalIndex>>,
@@ -48,7 +44,6 @@ pub struct GraphInner {
     pub(crate) tombstoned_edges: Arc<HashSet<(InternalIndex, InternalIndex)>>,
     pub(crate) pending_edge_count: usize,
     pub(crate) is_dirty: bool,
-
 }
 
 #[inline]
@@ -69,8 +64,6 @@ impl GraphInner {
             id_map: CowIdMap::new(),
             reverse_map: CowVec::new(),
             entities: CowVec::new(),
-            communities: Arc::new(HashMap::new()),
-            communities_loaded: false,
             offsets: Arc::new(vec![0]),
             targets: Arc::new(Vec::new()),
             weights: Arc::new(Vec::new()),

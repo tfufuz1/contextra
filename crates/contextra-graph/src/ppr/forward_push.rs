@@ -17,7 +17,6 @@ pub(crate) fn push_mass_to_neighbors(
     w_u: f32,
     deleted_nodes: &DeletedView,
     r: &mut BTreeMap<usize, f32>,
-    n: usize,
 ) {
     let offsets = &inner.offsets;
     let targets = &inner.targets;
@@ -91,7 +90,6 @@ fn select_best_push_candidate(
 
 struct ForwardPushLoopArgs<'a> {
     inner: &'a GraphInner,
-    n: usize,
     alpha: f32,
     epsilon: f32,
     max_push_steps: usize,
@@ -129,7 +127,7 @@ fn run_forward_push_loop(
         }
 
         if w_u > 0.0 {
-            push_mass_to_neighbors(args.inner, u, push_mass, w_u, args.deleted_nodes, r, args.n);
+            push_mass_to_neighbors(args.inner, u, push_mass, w_u, args.deleted_nodes, r);
         } else {
             let seed_share = push_mass / seed_count;
             for &s in &args.ctx.valid_seeds {
@@ -217,7 +215,6 @@ pub(crate) fn forward_push_ppr(
 
     let loop_args = ForwardPushLoopArgs {
         inner,
-        n,
         alpha,
         epsilon,
         max_push_steps,

@@ -4,7 +4,7 @@
 //! Erzeugt zufällige Mutationssequenzen und prüft die topologische Integrität kontinuierlich.
 
 use ahash::AHashSet as HashSet;
-use contextra_graph::{CsrGraph, PathGraph};
+use contextra_graph::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{DocId, Edge, Entity, EntityId, TxId};
 use proptest::prelude::*;
