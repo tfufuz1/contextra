@@ -175,8 +175,18 @@ pub fn kv_key(tenant: TenantId, collection: &str, doc: DocId) -> Vec<u8> {
     let mut k = tenant.as_u64().to_be_bytes().to_vec();
     k.extend_from_slice(&(collection.len() as u64).to_be_bytes());
     k.extend_from_slice(collection.as_bytes());
-    k.extend_from_slice(&u128::from(doc.0).to_be_bytes());
+    k.extend_from_slice(&doc_bytes(doc));
     k
+}
+
+/// `DocId` ist je nach Feature `docid-128` ein `u64` oder `u128`; die Konversion ist
+/// nur in der 128-Bit-Variante überflüssig.
+#[allow(
+    clippy::useless_conversion,
+    reason = "Breite von DocId hängt vom Feature docid-128 ab"
+)]
+fn doc_bytes(doc: DocId) -> [u8; 16] {
+    u128::from(doc.0).to_be_bytes()
 }
 
 type DocKey = (TenantId, String, DocId);
