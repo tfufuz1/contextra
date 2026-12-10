@@ -378,7 +378,7 @@ impl HnswIndex {
     /// Uses an internal, non-cryptographic, reproducible default RNG seeded with `DEFAULT_LAYER_SEED`
     /// and a deterministic [`MonotonicCounterClock`].
     pub fn try_new(config: HnswConfig) -> Result<Self> {
-        let rng = std::sync::Arc::new(crate::types::SeededRng::new(DEFAULT_LAYER_SEED));
+        let rng = std::sync::Arc::new(crate::types::layer_rng(DEFAULT_LAYER_SEED));
         Self::try_new_with_rng(config, rng)
     }
 
@@ -391,7 +391,7 @@ impl HnswIndex {
         let compute_pool = config.compute_pool.clone().unwrap_or_default();
         let ml = 1.0 / (config.m as f64).ln();
         let rng: std::sync::Arc<dyn crate::types::Rng> =
-            std::sync::Arc::new(crate::types::SeededRng::new(DEFAULT_LAYER_SEED));
+            std::sync::Arc::new(crate::types::layer_rng(DEFAULT_LAYER_SEED));
         let clock: std::sync::Arc<dyn crate::types::Clock> =
             std::sync::Arc::new(super::clock::MonotonicCounterClock::default());
 

@@ -227,3 +227,22 @@ fn vec_wp01_allow_gate_erkennt_verstoesse() {
         "fn a() {}\n#[cfg(test)]\n#[allow(clippy::unwrap_used)]\nmod tests;\n// #[allow(x)]\n";
     assert!(pruefe(gut).is_empty());
 }
+
+/// VEC-WP-10: `contextra-vector` definiert keine eigenen Port-Typen. Die Liste schrumpft je Teilschritt.
+const VEC_PORT_AUSSTEHEND: &[&str] = &["DocId", "TxId"];
+
+#[test]
+fn vec_wp10_no_local_port_types() {
+    let v = contextra_arch_tests::check_vec_port_typen(&workspace_root(), VEC_PORT_AUSSTEHEND);
+    assert!(v.is_empty(), "Port-Typ-Verstöße:\n{}", v.join("\n"));
+}
+
+/// R-12: Das Gate erkennt lokale Definitionen und ignoriert Namensverlängerungen.
+#[test]
+fn vec_wp10_port_typ_gate_erkennt_verstoesse() {
+    use contextra_arch_tests::{check_port_typ_quelle as pruefe, VEC_PORT_TYPEN};
+    let schlecht = "pub trait Clock: Send {\n}\npub struct DocId(pub u64);\nstruct TxId;\n";
+    assert_eq!(pruefe(schlecht, VEC_PORT_TYPEN).len(), 3);
+    let gut = "pub use contextra_ports::Clock;\npub struct ClockGuard;\nstruct DocIdMap {}\n";
+    assert!(pruefe(gut, VEC_PORT_TYPEN).is_empty());
+}

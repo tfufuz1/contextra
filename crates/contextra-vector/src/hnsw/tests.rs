@@ -37,16 +37,16 @@ async fn test_hnsw_topology_and_search_determinism() {
         .build()
         .expect("valid config");
 
-    let rng1 = std::sync::Arc::new(crate::types::SeededRng::new(seed));
-    let rng2 = std::sync::Arc::new(crate::types::SeededRng::new(seed));
+    let rng1 = std::sync::Arc::new(crate::types::layer_rng(seed));
+    let rng2 = std::sync::Arc::new(crate::types::layer_rng(seed));
 
     let idx1 = HnswIndex::try_new_with_rng(config.clone(), rng1).expect("idx1 creation");
     let idx2 = HnswIndex::try_new_with_rng(config, rng2).expect("idx2 creation");
 
-    let sm = crate::types::SeededRng::new(1001);
+    let sm = crate::types::layer_rng(1001);
     let mut vecs = Vec::with_capacity(n);
     for _ in 0..n {
-        let v: Vec<f32> = (0..dim).map(|_| sm.next_f64() as f32).collect();
+        let v: Vec<f32> = (0..dim).map(|_| sm.next_unit_f64() as f32).collect();
         vecs.push(v);
     }
 
@@ -74,7 +74,7 @@ async fn test_hnsw_topology_and_search_determinism() {
     );
 
     // 2. Verify search results are bitwise/identical
-    let query: Vec<f32> = (0..dim).map(|_| sm.next_f64() as f32).collect();
+    let query: Vec<f32> = (0..dim).map(|_| sm.next_unit_f64() as f32).collect();
     let res1 = idx1.search_core(&query, 10).await.expect("idx1 search");
     let res2 = idx2.search_core(&query, 10).await.expect("idx2 search");
 

@@ -1174,6 +1174,71 @@ pub fn check_kein_allow(root: &Path, crate_src: &str) -> Vec<String> {
     out
 }
 
+/// Port-Typen, die `contextra-vector` nicht selbst definieren darf (`VEC-WP-10`).
+pub const VEC_PORT_TYPEN: &[(&str, &str)] = &[
+    ("trait", "Clock"),
+    ("trait", "Rng"),
+    ("trait", "MetricsSink"),
+    ("struct", "SeededRng"),
+    ("struct", "NoopMetricsSink"),
+    ("trait", "Maintain"),
+    ("struct", "DocId"),
+    ("struct", "TxId"),
+];
+
+/// Findet Definitionen `pub? trait|struct <Name>` aus `namen` in einem Quelltext.
+pub fn check_port_typ_quelle(src: &str, namen: &[(&str, &str)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for zeile in src.lines() {
+        let t = zeile.trim_start();
+        let t = t
+            .strip_prefix("pub(crate) ")
+            .or_else(|| t.strip_prefix("pub "))
+            .unwrap_or(t);
+        for (art, name) in namen {
+            let Some(rest) = t.strip_prefix(art).and_then(|r| r.strip_prefix(' ')) else {
+                continue;
+            };
+            let folgt = rest.strip_prefix(name).and_then(|r| r.chars().next());
+            if matches!(folgt, Some(' ' | ':' | '(' | '{' | ';' | '<')) {
+                out.push(format!("{art} {name}"));
+            }
+        }
+    }
+    out
+}
+
+/// Gate `no_local_port_types` für `contextra-vector`; `ausstehend` darf nur schrumpfen
+/// (ein Eintrag ohne Treffer ist rot).
+pub fn check_vec_port_typen(root: &Path, ausstehend: &[&str]) -> Vec<String> {
+    let mut dateien = Vec::new();
+    collect_rs_files(&root.join("crates/contextra-vector/src"), &mut dateien);
+    dateien.sort();
+    let mut gefunden: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for pfad in dateien {
+        let Ok(src) = fs::read_to_string(&pfad) else {
+            out.push(format!("{}: nicht lesbar", pfad.display()));
+            continue;
+        };
+        for v in check_port_typ_quelle(production_prefix(&src), VEC_PORT_TYPEN) {
+            let name = v.split(' ').nth(1).unwrap_or("").to_string();
+            if !ausstehend.contains(&name.as_str()) {
+                out.push(format!("{}: lokale Port-Definition `{v}`", pfad.display()));
+            }
+            gefunden.push(name);
+        }
+    }
+    for a in ausstehend {
+        if !gefunden.iter().any(|g| g == a) {
+            out.push(format!(
+                "Ausnahme `{a}` hat keinen Treffer mehr; aus der Liste streichen"
+            ));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

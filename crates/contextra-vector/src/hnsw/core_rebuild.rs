@@ -82,7 +82,7 @@ impl HnswIndexCore {
     /// Ports (`Rng` aus `contextra-ports`) bezogen werden. Diese Methode bezieht den
     /// Pseudozufallswert direkt ueber `self.cold.rng.read()`.
     pub(super) fn random_layer(&self) -> usize {
-        let r = self.cold.rng.next_f64();
+        let r = self.cold.rng.next_unit_f64();
         let r_clamped = r.max(f64::from(f32::EPSILON));
         let layer_f64 = (-r_clamped.ln() * self.hot.ml).max(0.0);
         let layer = crate::casting::f64_to_usize(layer_f64).unwrap_or(32);
@@ -1597,30 +1597,11 @@ impl HnswIndex {
     }
 }
 
-impl crate::types::Maintain for HnswIndex {
-    fn compact(&self) -> crate::error::Result<()> {
-        self.inner
-            .rebuild_sync()
-            .map_err(|e| crate::error::VectorError::Index(e.to_string()))?;
-        if !self.verify_full_connectivity() {
-            return Err(crate::error::VectorError::ConnectivityDegraded {
-                deleted_ratio: self.deleted_ratio(),
-            });
-        }
-        Ok(())
-    }
-
-    fn is_rebuild_required(&self) -> bool {
-        self.is_rebuild_required()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hnsw::config::HnswConfig;
     use crate::types::Clock;
-    use crate::types::SeededRng;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
 
@@ -1661,7 +1642,7 @@ mod tests {
                 ef_construction: 16,
                 ..Default::default()
             };
-            let rng: Arc<dyn crate::types::Rng> = Arc::new(SeededRng::new(seed));
+            let rng: Arc<dyn crate::types::Rng> = Arc::new(crate::types::layer_rng(seed));
             let index = HnswIndex::try_new_with_rng(config, rng)?;
 
             for i in 1..=20 {
@@ -1713,7 +1694,7 @@ mod tests {
             backoff_base_delay: std::time::Duration::from_millis(500),
             ..Default::default()
         };
-        let rng: Arc<dyn crate::types::Rng> = Arc::new(SeededRng::new(42));
+        let rng: Arc<dyn crate::types::Rng> = Arc::new(crate::types::layer_rng(42));
         let index = HnswIndex::try_new_with_rng_and_clock(config, rng, clock.clone())
             .expect("index creation succeeds");
 

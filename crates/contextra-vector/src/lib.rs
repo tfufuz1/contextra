@@ -49,5 +49,5 @@ pub use index::{SearchRequest, VectorIndex, DEFAULT_FLAT_THRESHOLD};
 pub use persistence::{HnswHeader, HnswHeaderFields, MmapIndex};
 pub use quantize::ScalarQuantizer;
 pub use types::{
-    Clock, DistanceMetric, DocId, Maintain, MetricsSink, Rng, ScoredDocument, SeededRng, TxId,
+    layer_rng, Clock, DistanceMetric, DocId, MetricsSink, Rng, ScoredDocument, SeededRng, TxId,
 };

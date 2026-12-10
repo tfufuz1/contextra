@@ -130,92 +130,18 @@ pub const MAX_SEARCH_K: usize = 10_000;
 /// Bitmaske für Tombstone-Markierung in Sequenznummern.
 pub const TOMBSTONE_BIT: u64 = 1 << 63;
 
-/// Trait für Zeitabfragen ohne Abhängigkeit von `contextra-ports`.
-pub trait Clock: Send + Sync {
-    /// Liefert die aktuelle Zeit in Unix-Nanosekunden.
-    fn now_unix_nanos(&self) -> u64;
-    /// Liefert einen monoton steigenden Nanosekunden-Zähler.
-    fn monotonic_nanos(&self) -> u64;
-}
+pub use contextra_ports::{Clock, MetricsSink, NoopMetricsSink, Rng, SeededRng};
 
-/// Trait für deterministische Zufallszahlen im Vektorindex.
-pub trait Rng: Send + Sync {
-    /// Liefert ein zufälliges `u64`.
-    fn next_u64(&self) -> u64;
-    /// Liefert ein gleichverteiltes `f64` im Intervall `[0.0, 1.0)`.
-    fn next_f64(&self) -> f64;
-}
+/// SplitMix64-Inkrement (goldener Schnitt), identisch in `contextra_ports::SeededRng`.
+const SPLITMIX_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 
-/// Einfacher deterministischer SplitMix64 RNG.
-#[derive(Debug)]
-pub struct SeededRng {
-    state: std::sync::atomic::AtomicU64,
-}
-
-impl SeededRng {
-    /// Erstellt einen neuen Generator mit Seed.
-    pub fn new(seed: u64) -> Self {
-        Self {
-            state: std::sync::atomic::AtomicU64::new(if seed == 0 {
-                0x9E3779B97F4A7C15
-            } else {
-                seed
-            }),
-        }
-    }
-}
-
-impl Rng for SeededRng {
-    fn next_u64(&self) -> u64 {
-        let mut z = self
-            .state
-            .fetch_add(0x9E3779B97F4A7C15, std::sync::atomic::Ordering::Relaxed);
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
-        z ^ (z >> 31)
-    }
-
-    fn next_f64(&self) -> f64 {
-        (self.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
-    }
-}
-
-/// Trait zur Metrik-Erfassung.
-pub trait MetricsSink: Send + Sync {
-    /// Zählt ein Ereignis hoch.
-    fn record_counter(
-        &self,
-        name: &'static str,
-        value: u64,
-        labels: &[(&'static str, &'static str)],
-    );
-    /// Zeichnet eine Histogramm-Messung auf.
-    fn record_histogram(
-        &self,
-        name: &'static str,
-        value: f64,
-        labels: &[(&'static str, &'static str)],
-    );
-
-    /// Gauge-Metrik (Standard: keine Ausgabe).
-    fn record_gauge(&self, _name: &str, _value: f64, _labels: &[(&str, &str)]) {}
-}
-
-/// No-Op Metriksink für Standardbetrieb ohne Telemetrie.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct NoopMetricsSink;
-
-impl MetricsSink for NoopMetricsSink {
-    fn record_counter(&self, _: &'static str, _: u64, _: &[(&'static str, &'static str)]) {}
-    fn record_histogram(&self, _: &'static str, _: f64, _: &[(&'static str, &'static str)]) {}
-}
-
-/// Neutraler Wartungs-Trait für Speicherfreigaben und Kompaktierung (SPEC §6.1).
-pub trait Maintain: Send + Sync {
-    /// Führt physische Bereinigung und Slot-Freigaben durch.
-    fn compact(&self) -> crate::error::Result<()>;
-    /// Prüft den Rebuild- bzw. Reorganisationsbedarf.
-    fn is_rebuild_required(&self) -> bool;
+/// Zufallsquelle für die HNSW-Ebenenwahl mit der bisherigen Folge des Vector-Crates (`VEC-WP-10`).
+///
+/// `contextra_ports::SeededRng::new(s)` liefert zuerst `mix(s + γ)`, der frühere lokale Generator
+/// `mix(s)` (Seed 0 wurde auf γ abgebildet). Die Verschiebung um −γ hält Ebenen und Recall bitgleich.
+pub fn layer_rng(seed: u64) -> SeededRng {
+    let start = if seed == 0 { SPLITMIX_GAMMA } else { seed };
+    SeededRng::new(start.wrapping_sub(SPLITMIX_GAMMA))
 }
 
 /// Laufzeitstatistik eines Vektorindex (lokale Form, Abbildung auf den Port in `compat`).
@@ -240,5 +166,23 @@ impl TxId {
     #[inline]
     pub fn inner(&self) -> u64 {
         self.0
+    }
+}
+
+#[cfg(test)]
+mod rng_golden_tests {
+    use super::*;
+
+    /// VEC-WP-10: Die Ebenenwahl des HNSW hängt an dieser Folge (SplitMix64).
+    /// Der Umstieg auf `contextra_ports::Rng` darf sie nicht verschieben.
+    #[test]
+    fn layer_rng_folge_unveraendert() {
+        let r = layer_rng(42);
+        assert_eq!(r.next_u64(), 0xa759_ea27_d472_7622);
+        assert_eq!(r.next_u64(), 0xbdd7_3226_2feb_6e95);
+        assert_eq!(r.next_u64(), 0x28ef_e333_b266_f103);
+        let r0 = layer_rng(0);
+        assert_eq!(r0.next_u64(), 0xe220_a839_7b1d_cdaf);
+        assert_eq!(r0.next_u64(), 0x6e78_9e6a_a1b9_65f4);
     }
 }
