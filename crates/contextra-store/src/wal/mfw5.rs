@@ -1132,6 +1132,44 @@ pub fn list_mfw5_segments(io: &crate::io_seam::StoreIo, dir: &Path) -> Result<Ve
     Ok(out)
 }
 
+/// Liest höchstens die ersten `MFW5_HEADER_LEN` Bytes eines Segments (kürzer bei kurzer Datei).
+fn read_segment_header(io: &crate::io_seam::StoreIo, path: &Path) -> Result<Vec<u8>> {
+    let file = io
+        .vfs()
+        .open(path, &contextra_ports::VfsOpenOptions::read_only())?;
+    let len = usize::try_from(file.len()?.min(MFW5_HEADER_LEN as u64)).unwrap_or(0);
+    let mut buf = vec![0u8; len];
+    vfs_read_exact_at(&*file, 0, &mut buf)?;
+    Ok(buf)
+}
+
+/// Läuft über die Längenfelder der ersten `frames` Frames und liefert (Ende, Dateilänge).
+fn frames_end_offset(
+    io: &crate::io_seam::StoreIo,
+    path: &Path,
+    overhead: u64,
+    frames: u64,
+) -> Result<(u64, u64)> {
+    let file = io
+        .vfs()
+        .open(path, &contextra_ports::VfsOpenOptions::read_only())?;
+    let len = file.len()?;
+    let mut pos = MFW5_HEADER_LEN as u64;
+    let mut seen = 0u64;
+    let mut head = [0u8; 8];
+    while seen < frames && pos.saturating_add(8) <= len {
+        vfs_read_exact_at(&*file, pos, &mut head)?;
+        let [_, _, _, _, l0, l1, l2, l3] = head;
+        let frame_len = overhead.saturating_add(u64::from(u32::from_le_bytes([l0, l1, l2, l3])));
+        if pos.saturating_add(frame_len) > len {
+            break;
+        }
+        pos = pos.saturating_add(frame_len);
+        seen = seen.saturating_add(1);
+    }
+    Ok((pos, len))
+}
+
 /// Liest gültige `MFW5`-Frames eines Segments **rein lesend** im 1-MiB-Streaming (`I-9`, `K-51`)
 /// und liefert das letzte beobachtete AEAD-Tag (`[0u8; 16]` im Klartext).
 pub fn scan_segment_readonly<F>(
@@ -1327,7 +1365,8 @@ pub fn inspect_wal_dir(
     let mut results = Vec::with_capacity(segments.len());
     for (seg_id, path) in segments {
         let mut frames_ok = 0u64;
-        let raw_bytes = match io.vfs().read(&path) {
+        // SB-10: nur den Header lesen; die Frames streamt `scan_segment_readonly` in 1-MiB-Stücken.
+        let raw_bytes = match read_segment_header(io, &path) {
             Ok(b) => b,
             Err(err) => {
                 results.push(WalSegmentInspection {
@@ -1359,26 +1398,13 @@ pub fn inspect_wal_dir(
             frames_ok = frames_ok.saturating_add(1);
             Ok(true)
         });
-        // Prüfe rein lesend, ob am Ende noch unvollständige Tail-Bytes stehen:
-        let mut pos = MFW5_HEADER_LEN;
-        let overhead: usize = if hdr.is_encrypted() { 40 } else { 16 };
-        let mut decoded_frames = 0u64;
-        while pos.saturating_add(8) <= raw_bytes.len() && decoded_frames < frames_ok {
-            let Some(len_bytes) = raw_bytes.get(pos + 4..pos + 8) else {
-                break;
-            };
-            let Some(len_arr) = len_bytes.first_chunk::<4>() else {
-                break;
-            };
-            let payload_len = u32::from_le_bytes(*len_arr) as usize;
-            let frame_len = overhead.saturating_add(payload_len);
-            if pos.saturating_add(frame_len) > raw_bytes.len() {
-                break;
-            }
-            pos = pos.saturating_add(frame_len);
-            decoded_frames = decoded_frames.saturating_add(1);
-        }
-        let has_trailing_bytes = pos < raw_bytes.len();
+        // Prüfe rein lesend, ob hinter dem letzten gültigen Frame noch Tail-Bytes stehen
+        // (je Frame nur der 8-Byte-Kopf, SB-10).
+        let overhead: u64 = if hdr.is_encrypted() { 40 } else { 16 };
+        let has_trailing_bytes = match frames_end_offset(io, &path, overhead, frames_ok) {
+            Ok((end, len)) => end < len,
+            Err(_) => true,
+        };
         match scan_res {
             Ok(_last_tag) => {
                 results.push(WalSegmentInspection {

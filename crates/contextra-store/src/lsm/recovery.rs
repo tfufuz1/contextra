@@ -555,7 +555,12 @@ impl LsmStorage {
             memory_limit: max_ram_bytes,
         };
         let resource_tracker = Arc::new(ResourceTracker::new(budget_config));
-        let replay_flush_threshold = budget_ledger.write_share_bytes().max(64 * 1024);
+        // WPS-08: höchstens die Hälfte des Budgets im Replay-RAM, damit ein großer letzter
+        // Batch nach dem letzten Zwischen-Flush noch hineinpasst.
+        let replay_flush_threshold = budget_ledger
+            .write_share_bytes()
+            .min(max_ram_bytes / 2)
+            .max(64 * 1024);
 
         // Lade persistierten TimeIndex (aus Manifest-Eintrag oder time_index.bin); Fehler nie still verwerfen.
         let mut time_index = TimeIndex::new();
@@ -732,15 +737,7 @@ impl LsmStorage {
                                     );
                                 }
                             }
-                            _ => apply_batch_to_memtable(
-                                &replay_memtable,
-                                &contextra_ports::DurableBatch {
-                                    commit_seq: batch.commit_seq,
-                                    commit_unix_ms: batch.commit_unix_ms,
-                                    ops: vec![op.clone()],
-                                    applied_bytes: 0,
-                                },
-                            ),
+                            _ => super::actor::apply_op_to_memtable(&replay_memtable, op, seq_val),
                         }
                     }
                 } else {
@@ -831,8 +828,16 @@ impl LsmStorage {
             budget_ledger.add_memtable_bytes(remaining_mem_bytes);
             // Replay-Daten liegen schon im RAM und dürfen nicht verworfen werden;
             // eine Budgetüberschreitung wird sichtbar gemacht statt verschluckt.
-            if let Err(e) = resource_tracker.consume_memory(remaining_mem_bytes) {
-                tracing::warn!(error = %e, bytes = remaining_mem_bytes, "Replay-MemTable überschreitet das Speicherbudget");
+            // WPS-08 (SB-08): fail-closed statt `warn!`. Nach den Zwischen-Flushes ist der Rest
+            // kleiner als die Schwelle; ein Treffer hier heißt, die Konfiguration passt nicht.
+            if resource_tracker
+                .consume_memory(remaining_mem_bytes)
+                .is_err()
+            {
+                return Err(ContextraError::ReplayBudgetExceeded {
+                    needed: remaining_mem_bytes,
+                    limit: max_ram_bytes,
+                });
             }
         }
 
