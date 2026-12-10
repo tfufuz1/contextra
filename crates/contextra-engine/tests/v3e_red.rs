@@ -80,7 +80,7 @@ async fn vectors_survive_close_reopen() {
             .await
             .unwrap();
         let col = engine
-            .create_collection(tenant, name.clone(), 4)
+            .create_collection(tenant, name.clone(), 4, b"fp-v1")
             .await
             .unwrap();
         let out = col
@@ -123,7 +123,7 @@ async fn st36_lost_update_rejected() {
         .await
         .unwrap();
     let col = engine
-        .create_collection(tenant, name.clone(), 2)
+        .create_collection(tenant, name.clone(), 2, b"fp-v1")
         .await
         .unwrap();
 
@@ -163,7 +163,7 @@ async fn delete_document_removes_every_chunk_across_restart() {
             .await
             .unwrap();
         let col = engine
-            .create_collection(tenant, name.clone(), 2)
+            .create_collection(tenant, name.clone(), 2, b"fp-v1")
             .await
             .unwrap();
         col.insert(make_write(
@@ -209,7 +209,7 @@ async fn get_and_explain_hidden_doc_is_not_found() {
         .await
         .unwrap();
     let col = engine
-        .create_collection(tenant, name.clone(), 2)
+        .create_collection(tenant, name.clone(), 2, b"fp-v1")
         .await
         .unwrap();
     col.insert(make_write(
@@ -259,7 +259,10 @@ async fn bm25_scores_independent_of_hidden_docs() {
     let e1 = Engine::open(EngineConfig::new(lsm_cfg(dir1.path())))
         .await
         .unwrap();
-    let c1 = e1.create_collection(tenant, name.clone(), 2).await.unwrap();
+    let c1 = e1
+        .create_collection(tenant, name.clone(), 2, b"fp-v1")
+        .await
+        .unwrap();
     c1.insert(make_write(
         &name,
         "pub-1",
@@ -273,7 +276,10 @@ async fn bm25_scores_independent_of_hidden_docs() {
     let e2 = Engine::open(EngineConfig::new(lsm_cfg(dir2.path())))
         .await
         .unwrap();
-    let c2 = e2.create_collection(tenant, name.clone(), 2).await.unwrap();
+    let c2 = e2
+        .create_collection(tenant, name.clone(), 2, b"fp-v1")
+        .await
+        .unwrap();
     c2.insert(make_write(
         &name,
         "pub-1",
@@ -319,7 +325,7 @@ async fn erase_and_recall_and_reembed_e2e() {
         .await
         .unwrap();
     let col = engine
-        .create_collection(tenant, name.clone(), 2)
+        .create_collection(tenant, name.clone(), 2, b"fp-v1")
         .await
         .unwrap();
 
@@ -348,7 +354,7 @@ async fn erase_and_recall_and_reembed_e2e() {
     // Atomares Reembed-Fingerprint-Binding (AP-11): gleicher Fingerprint idempotent,
     // abweichender Fingerprint wird als ModelMismatch abgewiesen.
     let seq = col
-        .reembed_bind_fingerprint(2, b"default-fp".to_vec())
+        .reembed_bind_fingerprint(2, b"fp-v1".to_vec())
         .await
         .unwrap();
     assert!(seq.as_u64() > 0);
