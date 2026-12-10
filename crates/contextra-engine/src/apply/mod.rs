@@ -25,6 +25,21 @@ pub struct EngineApplier {
 }
 
 impl EngineApplier {
+    /// `Err`, solange `seq` noch nicht angewendet ist (Vertrag von `freeze_at`/`freeze_delta`).
+    fn ensure_applied(&self, seq: CommitSeq) -> Result<()> {
+        let applied = self.applied_seq.load(Ordering::Acquire);
+        if applied < seq.as_u64() {
+            return Err(ContextraError::Internal(
+                format!(
+                    "freeze({}): Applier erst bei applied_seq={applied}",
+                    seq.as_u64()
+                )
+                .into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self {
             views: RwLock::new(BTreeMap::new()),
@@ -208,18 +223,19 @@ impl CommitApplier for EngineApplier {
     }
 
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
-        let applied = self.applied_seq.load(Ordering::Acquire);
-        if applied < seq.as_u64() {
-            return Err(ContextraError::Internal(
-                format!(
-                    "freeze_at({}): Applier erst bei applied_seq={applied}",
-                    seq.as_u64()
-                )
-                .into(),
-            ));
-        }
+        self.ensure_applied(seq)?;
         let views: Vec<Arc<CollectionView>> = self.views.read().values().cloned().collect();
-        let collections = views.into_iter().map(|v| v.freeze(seq)).collect();
+        let collections = views.into_iter().map(|v| v.freeze(seq, None)).collect();
+        Ok(FrozenViews { seq, collections })
+    }
+
+    fn freeze_delta(&self, since: CommitSeq, seq: CommitSeq) -> Result<FrozenViews> {
+        self.ensure_applied(seq)?;
+        let views: Vec<Arc<CollectionView>> = self.views.read().values().cloned().collect();
+        let collections = views
+            .into_iter()
+            .map(|v| v.freeze(seq, Some(since)))
+            .collect();
         Ok(FrozenViews { seq, collections })
     }
 
@@ -282,4 +298,88 @@ fn parse_manifest_key(key: &[u8]) -> Option<(TenantId, CatalogColId, DocKey)> {
     let dk_bytes = after_c.get(dm_pos.saturating_add(4)..)?;
     let doc_key = DocKey::try_new(dk_bytes.to_vec()).ok()?;
     Some((tenant, col, doc_key))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod freeze_delta_tests {
+    use super::*;
+    use bytes::Bytes;
+    use contextra_types::ChunkSlot;
+
+    fn batch(seq: u64, ops: Vec<WalOp>) -> DurableBatch {
+        DurableBatch {
+            commit_seq: CommitSeq::from_wire(seq),
+            commit_unix_ms: seq,
+            ops,
+            applied_bytes: 0,
+        }
+    }
+
+    fn put(slot: u32) -> Vec<WalOp> {
+        vec![
+            WalOp::PutRecord {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                gen: GenerationId(0),
+                slot: ChunkSlot(slot),
+                record_bytes: Bytes::from_static(b"x"),
+            },
+            WalOp::PutVector {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                slot: ChunkSlot(slot),
+                dim: 2,
+                values: vec![slot as f32, 1.0],
+            },
+        ]
+    }
+
+    /// WPS-04: `freeze_delta(s, seq)` liefert nur Nutzdaten neuer Slots und Sichtbarkeit
+    /// neu eingefügter oder zurückgezogener Slots.
+    #[test]
+    fn freeze_delta_contains_only_changes_since() {
+        let a = EngineApplier::new();
+        a.apply_batch(&batch(1, put(0))).unwrap();
+        a.apply_batch(&batch(2, put(1))).unwrap();
+        a.apply_batch(&batch(
+            3,
+            vec![WalOp::Retire {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                gen: GenerationId(0),
+                slot: ChunkSlot(0),
+            }],
+        ))
+        .unwrap();
+
+        let d = a
+            .freeze_delta(CommitSeq::from_wire(2), CommitSeq::from_wire(3))
+            .unwrap();
+        let c = &d.collections[0];
+        assert!(c.vectors.is_empty(), "kein neuer Slot in (2,3]");
+        assert_eq!(
+            c.vis_entries,
+            vec![(
+                ChunkSlot(0),
+                CommitSeq::from_wire(1),
+                Some(CommitSeq::from_wire(3))
+            )]
+        );
+        assert_eq!(c.next_slot, 2);
+
+        let d = a
+            .freeze_delta(CommitSeq::from_wire(1), CommitSeq::from_wire(3))
+            .unwrap();
+        let c = &d.collections[0];
+        assert_eq!(c.vectors.len(), 1);
+        assert_eq!(c.vectors[0].0, ChunkSlot(1));
+        assert_eq!(c.vis_entries.len(), 2);
+
+        let full = a.freeze_at(CommitSeq::from_wire(3)).unwrap();
+        assert_eq!(full.collections[0].vectors.len(), 2);
+        assert!(a
+            .freeze_delta(CommitSeq::from_wire(3), CommitSeq::from_wire(4))
+            .is_err());
+    }
 }

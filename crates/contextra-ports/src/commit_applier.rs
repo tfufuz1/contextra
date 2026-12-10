@@ -365,6 +365,24 @@ pub trait CommitApplier: Send + Sync {
     /// `Err`, solange `seq` noch nicht angewendet ist.
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews>;
 
+    /// Friert nur die Änderungen in `(since, seq]` ein (Delta-Flush, `V4`, WPS-04).
+    ///
+    /// Das Ergebnis enthält je Collection mindestens:
+    /// - Vektoren, Postings und `doc_lengths` aller Slots mit Einfüge-Sequenz in `(since, seq]`,
+    /// - `vis_entries` aller Slots, deren Einfüge- **oder** Retire-Sequenz in `(since, seq]` liegt
+    ///   (vollständiger Eintrag mit dem Stand bei `seq`),
+    /// - `next_slot` beim Stand `seq`.
+    ///
+    /// Der Store legt die Deltas als Segmentkette ab und setzt sie beim Öffnen slotweise
+    /// zusammen; ein späterer Eintrag für denselben Slot ersetzt einen früheren. Eine Obermenge
+    /// des Deltas ist daher immer korrekt, nur teurer. Der Standard liefert deshalb den
+    /// Vollstand über [`Self::freeze_at`]; Implementierungen mit großem Bestand sollen ihn
+    /// überschreiben, damit Flush-I/O proportional zum Delta bleibt (SB-03).
+    fn freeze_delta(&self, _since: CommitSeq, seq: CommitSeq) -> Result<FrozenViews> {
+        // Standard: Der Vollstand ist eine gültige Obermenge des Deltas.
+        self.freeze_at(seq)
+    }
+
     /// Setzt die Sichten beim Öffnen auf den persistierten Segmentstand `views.seq` (`V4`, WPS-03).
     ///
     /// Der Store ruft `restore` höchstens einmal je Open auf, vor dem ersten `apply_batch`,

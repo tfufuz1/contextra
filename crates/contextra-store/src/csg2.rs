@@ -796,12 +796,103 @@ fn check_segment_ref(seg: &crate::manifest::SegmentRef, bytes: &Bytes) -> Result
     Ok(())
 }
 
-/// Liest alle Segmente eines `FusedFlush` und setzt daraus die eingefrorenen Sichten bei `seq`
-/// zusammen (WPS-03, §3.4). Jeder Lese-, Prüf- oder Dekodierfehler ist ein typisierter
-/// `SegmentCorrupt`/I/O-Fehler; das Öffnen bricht dann ab (fail-closed, keine stille Lücke).
+/// Liest ein Segment und prüft es gegen seinen Manifest-Verweis (Länge, BLAKE3-Präfix, Identität).
+pub(crate) async fn read_checked_segment(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &std::path::Path,
+    seg: &crate::manifest::SegmentRef,
+) -> Result<Bytes> {
+    let bytes = Bytes::from(io.read(&data_dir.join(&seg.file)).await?);
+    check_segment_ref(seg, &bytes)?;
+    Ok(bytes)
+}
+
+/// Setzt die Sichten einer Collection-Generation aus einer Segmentkette zusammen (WPS-04).
 ///
-/// `next_slot` ergibt sich aus dem höchsten Slot der Sichtbarkeitstabelle, die jeden vergebenen
-/// Slot enthält. `hnsw_snapshot` bleibt leer; der Graph wird aus den Vektoren abgeleitet.
+/// Segmente kommen in Kettenreihenfolge (alt → neu). Je Slot gilt der zuletzt gesehene Eintrag:
+/// Ein Delta-Segment überschreibt so etwa den Sichtbarkeitseintrag eines älteren Slots, der
+/// inzwischen zurückgezogen wurde. Postings gelten je `(Term, Slot)`.
+#[derive(Default)]
+pub(crate) struct ViewAccumulator {
+    vectors: std::collections::BTreeMap<ChunkSlot, (u32, Vec<f32>)>,
+    doc_lengths: std::collections::BTreeMap<ChunkSlot, u32>,
+    postings: std::collections::BTreeMap<String, std::collections::BTreeMap<ChunkSlot, u32>>,
+    vis: std::collections::BTreeMap<ChunkSlot, (CommitSeq, Option<CommitSeq>)>,
+}
+
+impl ViewAccumulator {
+    /// Dekodiert ein geprüftes Segment und übernimmt seine Einträge (spätere gewinnen).
+    pub(crate) fn add_segment(
+        &mut self,
+        kind: Csg2Kind,
+        bytes: Bytes,
+        file: &str,
+        key_manager: Option<&KeyManager>,
+    ) -> Result<()> {
+        match kind {
+            Csg2Kind::Vector => {
+                let (_, v) = decode_csg2_vector(bytes, file, key_manager)?;
+                for (slot, dim, values) in v {
+                    self.vectors.insert(slot, (dim, values));
+                }
+            }
+            Csg2Kind::Text => {
+                let (_, dl, p) = decode_csg2_text(bytes, file, key_manager)?;
+                self.doc_lengths.extend(dl);
+                for (term, list) in p {
+                    self.postings.entry(term).or_default().extend(list);
+                }
+            }
+            Csg2Kind::Vis => {
+                let (_, v) = decode_csg2_vis(bytes, file, key_manager)?;
+                for (slot, ins, ret) in v {
+                    self.vis.insert(slot, (ins, ret));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Slot-geordnete Vektoren.
+    pub(crate) fn vectors(&self) -> Vec<VectorEntry> {
+        self.vectors
+            .iter()
+            .map(|(s, (d, v))| (*s, *d, v.clone()))
+            .collect()
+    }
+
+    /// Slot-geordnete Dokumentlängen.
+    pub(crate) fn doc_lengths(&self) -> Vec<SlotCount> {
+        self.doc_lengths.iter().map(|(s, l)| (*s, *l)).collect()
+    }
+
+    /// Term-geordnete Postings mit slot-geordneten Listen.
+    pub(crate) fn postings(&self) -> Vec<TermPostings> {
+        self.postings
+            .iter()
+            .map(|(t, l)| (t.clone(), l.iter().map(|(s, c)| (*s, *c)).collect()))
+            .collect()
+    }
+
+    /// Slot-geordnete Sichtbarkeitseinträge.
+    pub(crate) fn vis(&self) -> Vec<VisEntry> {
+        self.vis.iter().map(|(s, (i, r))| (*s, *i, *r)).collect()
+    }
+
+    /// Höchster Slot der Sichtbarkeitstabelle + 1 (jeder vergebene Slot hat einen Eintrag).
+    fn next_slot(&self) -> u32 {
+        self.vis
+            .keys()
+            .next_back()
+            .map_or(0, |s| s.as_u32().saturating_add(1))
+    }
+}
+
+/// Liest die Segmentkette des letzten `FusedFlush` und setzt daraus die eingefrorenen Sichten
+/// bei `seq` zusammen (WPS-03/04, §3.4). Jeder Lese-, Prüf- oder Dekodierfehler ist ein
+/// typisierter `SegmentCorrupt`/I/O-Fehler; das Öffnen bricht dann ab (fail-closed).
+///
+/// `hnsw_snapshot` bleibt leer; der Graph wird aus den Vektoren abgeleitet.
 pub(crate) async fn load_frozen_views(
     io: &crate::io_seam::StoreIo,
     data_dir: &std::path::Path,
@@ -812,61 +903,29 @@ pub(crate) async fn load_frozen_views(
     use contextra_ports::FrozenCollectionView;
     use std::collections::BTreeMap;
 
-    let mut cols: BTreeMap<(TenantId, CatalogColId, GenerationId), FrozenCollectionView> =
+    let mut cols: BTreeMap<(TenantId, CatalogColId, GenerationId), ViewAccumulator> =
         BTreeMap::new();
-    let mut postings: BTreeMap<
-        (TenantId, CatalogColId, GenerationId),
-        BTreeMap<String, Vec<SlotCount>>,
-    > = BTreeMap::new();
     for seg in segments {
-        let bytes = Bytes::from(io.read(&data_dir.join(&seg.file)).await?);
-        check_segment_ref(seg, &bytes)?;
-        let key = (seg.tenant, seg.col, seg.gen);
-        let view = cols.entry(key).or_insert_with(|| FrozenCollectionView {
-            tenant: seg.tenant,
-            col: seg.col,
-            gen: seg.gen,
-            next_slot: 0,
-            vectors: Vec::new(),
-            text_postings: Vec::new(),
-            doc_lengths: Vec::new(),
-            vis_entries: Vec::new(),
+        let bytes = read_checked_segment(io, data_dir, seg).await?;
+        cols.entry((seg.tenant, seg.col, seg.gen))
+            .or_default()
+            .add_segment(seg.kind, bytes, &seg.file, key_manager)?;
+    }
+    let collections = cols
+        .into_iter()
+        .map(|((tenant, col, gen), acc)| FrozenCollectionView {
+            tenant,
+            col,
+            gen,
+            next_slot: acc.next_slot(),
+            vectors: acc.vectors(),
+            text_postings: acc.postings(),
+            doc_lengths: acc.doc_lengths(),
+            vis_entries: acc.vis(),
             hnsw_snapshot: None,
-        });
-        match seg.kind {
-            Csg2Kind::Vector => {
-                let (_, v) = decode_csg2_vector(bytes, &seg.file, key_manager)?;
-                view.vectors.extend(v);
-            }
-            Csg2Kind::Text => {
-                let (_, dl, p) = decode_csg2_text(bytes, &seg.file, key_manager)?;
-                view.doc_lengths.extend(dl);
-                let acc = postings.entry(key).or_default();
-                for (term, list) in p {
-                    acc.entry(term).or_default().extend(list);
-                }
-            }
-            Csg2Kind::Vis => {
-                let (_, v) = decode_csg2_vis(bytes, &seg.file, key_manager)?;
-                for (slot, _, _) in &v {
-                    view.next_slot = view.next_slot.max(slot.as_u32().saturating_add(1));
-                }
-                view.vis_entries.extend(v);
-            }
-        }
-    }
-    for (key, view) in &mut cols {
-        if let Some(p) = postings.remove(key) {
-            view.text_postings = p.into_iter().collect();
-        }
-        view.vectors.sort_by_key(|e| e.0);
-        view.doc_lengths.sort_by_key(|e| e.0);
-        view.vis_entries.sort_by_key(|e| e.0);
-    }
-    Ok(contextra_ports::FrozenViews {
-        seq,
-        collections: cols.into_values().collect(),
-    })
+        })
+        .collect();
+    Ok(contextra_ports::FrozenViews { seq, collections })
 }
 
 #[cfg(test)]

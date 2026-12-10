@@ -107,12 +107,24 @@ pub struct ActorInit {
     pub faults: crate::wal::WalFaults,
 }
 
+/// Welche Sichten die `FlushBarrier` einfriert (WPS-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewFreeze {
+    /// Vollstand über [`CommitApplier::freeze_at`] (erster Flush oder neue Kette).
+    Full,
+    /// Nur Änderungen in `(since, cut_seq]` über [`CommitApplier::freeze_delta`].
+    DeltaSince(CommitSeq),
+    /// Keine Sichten (Purge-Pfad schreibt keine Segmente).
+    Skip,
+}
+
 enum WriterCmd {
     Commit {
         req: CommitRequest,
         reply: oneshot::Sender<CommitOutcome>,
     },
     FlushBarrier {
+        views: ViewFreeze,
         reply: oneshot::Sender<Result<FlushBarrierSnapshot>>,
     },
     SetReadOnlyDegraded {
@@ -131,6 +143,7 @@ enum ApplierMsg {
     },
     FlushBarrier {
         cut_seq: CommitSeq,
+        views: ViewFreeze,
         actor_state_bytes: Vec<u8>,
         wal_checkpoint: WalCheckpoint,
         sealed_wal_path: Option<PathBuf>,
@@ -310,10 +323,13 @@ impl Mfw5PipelineHandle {
     }
 
     /// Synchronisiert eine `FlushBarrier` durch WAL-Writer -> Applier (`V4`, `D-80`).
-    pub async fn flush_barrier(&self) -> Result<FlushBarrierSnapshot> {
+    pub async fn flush_barrier(&self, views: ViewFreeze) -> Result<FlushBarrierSnapshot> {
         let (reply_tx, reply_rx) = oneshot::channel();
         self.tx
-            .send(WriterCmd::FlushBarrier { reply: reply_tx })
+            .send(WriterCmd::FlushBarrier {
+                views,
+                reply: reply_tx,
+            })
             .await
             .map_err(|_| ContextraError::Poisoned {
                 cause: decode_poison_code(self.poisoned_code.load(Ordering::Acquire)),
@@ -971,7 +987,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
             WriterCmd::SetReadOnlyDegraded { degraded } => {
                 ctx.read_only_degraded.store(degraded, Ordering::Release);
             }
-            WriterCmd::FlushBarrier { reply } => {
+            WriterCmd::FlushBarrier { views, reply } => {
                 if let Err(e) = ensure_unpoisoned(&ctx.poisoned_code) {
                     send_reply(reply, Err(e));
                     continue;
@@ -1003,6 +1019,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     .apply_tx
                     .send(ApplierMsg::FlushBarrier {
                         cut_seq,
+                        views,
                         actor_state_bytes,
                         wal_checkpoint,
                         sealed_wal_path: sealed,
@@ -1292,7 +1309,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                         CommitOutcome::Rejected(ContextraError::Poisoned { cause }),
                                     );
                                 }
-                                WriterCmd::FlushBarrier { reply } => {
+                                WriterCmd::FlushBarrier { reply, .. } => {
                                     send_reply(reply, Err(ContextraError::Poisoned { cause }));
                                 }
                                 WriterCmd::Shutdown { reply } => {
@@ -1363,6 +1380,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
             }
             ApplierMsg::FlushBarrier {
                 cut_seq,
+                views,
                 actor_state_bytes,
                 wal_checkpoint,
                 sealed_wal_path,
@@ -1384,17 +1402,23 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     }
                 };
                 let res = ctx.time_index.read().encode().and_then(|ti_bytes| {
-                    ctx.applier
-                        .freeze_at(cut_seq)
-                        .map(|frozen_views| FlushBarrierSnapshot {
-                            cut_seq,
-                            memtable: frozen_mem,
-                            time_index_bytes: ti_bytes,
-                            actor_state_bytes,
-                            frozen_views,
-                            wal_checkpoint,
-                            sealed_wal_path,
-                        })
+                    let frozen = match views {
+                        ViewFreeze::Full => ctx.applier.freeze_at(cut_seq),
+                        ViewFreeze::DeltaSince(since) => ctx.applier.freeze_delta(since, cut_seq),
+                        ViewFreeze::Skip => Ok(FrozenViews {
+                            seq: cut_seq,
+                            collections: Vec::new(),
+                        }),
+                    };
+                    frozen.map(|frozen_views| FlushBarrierSnapshot {
+                        cut_seq,
+                        memtable: frozen_mem,
+                        time_index_bytes: ti_bytes,
+                        actor_state_bytes,
+                        frozen_views,
+                        wal_checkpoint,
+                        sealed_wal_path,
+                    })
                 });
                 send_reply(reply, res);
             }

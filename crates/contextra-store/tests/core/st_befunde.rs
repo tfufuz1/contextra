@@ -1148,7 +1148,7 @@ async fn vectors_survive_close_reopen() {
     }
 
     // Neustart nach sauberem `close()`: Manifest liefert die geflushten Segmente
-    // (da `close()` selbst flusht, liegen beide Vektoren in `.vseg` + `vis_table`).
+    // (da `close()` selbst flusht, liegen beide Vektoren in Vektor- und vis-Segmenten).
     let applier_after_close = Arc::new(VectorApplier::default());
     let s2 = LsmStorage::open_with_applier(cfg(dir.path()), applier_after_close.clone())
         .await
@@ -1162,8 +1162,8 @@ async fn vectors_survive_close_reopen() {
         "ST-02: persisted vector segments must survive close/reopen"
     );
     assert!(
-        artifacts_after.vis_table_file.is_some(),
-        "ST-02: persisted vis_table_file must survive close/reopen"
+        artifacts_after.vis_table_file.is_none(),
+        "WPS-04: kein Voll-vis_table-Schnappschuss mehr; Sichtbarkeit liegt in vis-Segmenten"
     );
     for seg in &artifacts_after.segments {
         let meta = std::fs::metadata(dir.path().join(&seg.file))
