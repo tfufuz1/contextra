@@ -164,28 +164,35 @@ impl Default for ChunkingConfig {
 
 impl ChunkingConfig {
     /// Erzeugt einen deterministischen BLAKE3-Fingerprint der Konfiguration (Hex-String).
-    pub fn fingerprint(&self) -> String {
-        let json = serde_json::to_vec(self).unwrap_or_default();
+    ///
+    /// # Errors
+    /// `IngestError::Chunking`, wenn die Konfiguration nicht serialisierbar ist; ein
+    /// Fingerprint über leere Bytes würde verschiedene Konfigurationen gleichsetzen.
+    pub fn fingerprint(&self) -> Result<String, crate::error::IngestError> {
+        let json = serde_json::to_vec(self).map_err(|e| crate::error::IngestError::Chunking {
+            detail: format!("ChunkingConfig nicht serialisierbar: {e}"),
+        })?;
         let mut hasher = Hasher::new();
         hasher.update(&json);
-        hasher.finalize().to_hex().to_string()
+        Ok(hasher.finalize().to_hex().to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
     fn test_chunking_config_fingerprint() {
         let cfg1 = ChunkingConfig::default();
         let cfg2 = ChunkingConfig::default();
-        assert_eq!(cfg1.fingerprint(), cfg2.fingerprint());
+        assert_eq!(cfg1.fingerprint().unwrap(), cfg2.fingerprint().unwrap());
 
         let cfg3 = ChunkingConfig {
             max_tokens: 256,
             ..Default::default()
         };
-        assert_ne!(cfg1.fingerprint(), cfg3.fingerprint());
+        assert_ne!(cfg1.fingerprint().unwrap(), cfg3.fingerprint().unwrap());
     }
 }

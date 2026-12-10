@@ -45,12 +45,10 @@ pub fn format_a1_range(
 
     let first_rel_col = active_cols
         .first()
-        .and_then(|&c| u32::try_from(c).ok())
-        .unwrap_or(0);
+        .map_or(0, |&c| u32::try_from(c).unwrap_or(u32::MAX));
     let last_rel_col = active_cols
         .last()
-        .and_then(|&c| u32::try_from(c).ok())
-        .unwrap_or(0);
+        .map_or(0, |&c| u32::try_from(c).unwrap_or(u32::MAX));
 
     let start_col_idx = origin_col.saturating_add(first_rel_col);
     let end_col_idx = origin_col.saturating_add(last_rel_col);

@@ -145,7 +145,6 @@ fn strip_tex_comments(input: &str) -> String {
     clean
 }
 
-#[allow(clippy::indexing_slicing)]
 fn parse_tex_heading(line: &str) -> Option<(u8, String)> {
     let commands = [
         ("\\chapter*{", 1u8),

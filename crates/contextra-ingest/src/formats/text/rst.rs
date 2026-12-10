@@ -18,7 +18,7 @@ use crate::format::FormatId;
 use crate::ir::{BlockKind, DocumentIr, Locator, Table};
 
 /// Extrahiert reStructuredText (Rst) Dokumente.
-#[allow(clippy::indexing_slicing, clippy::cast_possible_truncation)]
+#[allow(clippy::cast_possible_truncation)]
 pub fn parse_rst(text: &str) -> DocumentIr {
     let mut ir = DocumentIr::new(FormatId::Rst);
 

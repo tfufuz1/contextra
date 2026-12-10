@@ -351,17 +351,9 @@ fn test_contract_8_stubs_return_unsupported_and_fuzz_support_panics_free() {
         filename: None,
     };
 
-    #[cfg(not(feature = "fmt-pptx"))]
-    {
-        let err = reg.extract(FormatId::Pptx, b"dummy", &ctx).unwrap_err();
-        assert!(matches!(err, IngestError::UnsupportedFormat { .. }));
-    }
-    #[cfg(feature = "fmt-pptx")]
-    {
-        // Wenn fmt-pptx aktiv ist, führt dummy byte input zu Corrupt/Limit
-        let err = reg.extract(FormatId::Pptx, b"dummy", &ctx).unwrap_err();
-        assert!(matches!(err, IngestError::Corrupt { .. }));
-    }
+    // PPTX ist vor 1.0 entfernt (PLAN §2): immer typisiert abgelehnt.
+    let err = reg.extract(FormatId::Pptx, b"dummy", &ctx).unwrap_err();
+    assert!(matches!(err, IngestError::UnsupportedFormat { .. }));
 
     // Fuzz support muss für beliebige Bytes panikfrei sein
     contextra_ingest::fuzz_support::run(FormatId::Txt, b"random noise 12345");

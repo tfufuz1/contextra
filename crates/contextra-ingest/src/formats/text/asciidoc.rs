@@ -18,7 +18,6 @@ use crate::format::FormatId;
 use crate::ir::{BlockKind, DocumentIr, Locator, Table};
 
 /// Extrahiert AsciiDoc Dokumente.
-#[allow(clippy::indexing_slicing)]
 pub fn parse_asciidoc(text: &str) -> DocumentIr {
     let mut ir = DocumentIr::new(FormatId::AsciiDoc);
 

@@ -69,6 +69,6 @@ proptest! {
 
         let mut reader = std::io::Cursor::new(&data);
         let _ = detect_reader(&mut reader, &hints);
-        prop_assert!(reader.position() as usize <= MAX_DETECT_BYTES);
+        prop_assert!(reader.position() <= u64::try_from(MAX_DETECT_BYTES).unwrap_or(u64::MAX));
     }
 }

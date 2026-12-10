@@ -73,7 +73,7 @@ fn create_test_pdf(
 
         let content = Content { operations: ops };
 
-        let content_bytes = content.encode().unwrap_or_default();
+        let content_bytes = content.encode().expect("PDF-Content kodierbar");
         let content_id = doc.add_object(Stream::new(dictionary! {}, content_bytes));
 
         let page_id = doc.add_object(dictionary! {

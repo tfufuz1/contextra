@@ -1,3 +1,9 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 //! Invarianten-Test: `INV-INGEST-NO-ARCHIVE-BOMB-1`
 //!
 //! Stellt sicher, dass ZIP-, XML- und Archiv-Dekomprimierung strikt geschützt ist gegen:
@@ -14,7 +20,7 @@ use contextra_ingest::limits::IngestLimits;
 use contextra_ingest::safe::archive::{validate_archive_entry_path, validate_zip_archive};
 use contextra_ingest::safe::xml::parse_xml;
 use std::io::Cursor;
-use zip::write::FileOptions;
+use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 // ANCHOR[contextra-ingest:TST-0454]
@@ -57,7 +63,8 @@ fn test_inv_ingest_no_archive_bomb_compression_ratio() {
     let mut buf = Vec::new();
     {
         let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-        let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let options =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         writer.start_file("bomb.txt", options).unwrap();
         // 1 MiB Nullen komprimiert sehr stark (nahezu 1000:1)
         let zeroes = vec![0u8; 1024 * 1024];
@@ -84,7 +91,7 @@ fn test_inv_ingest_no_archive_bomb_total_decompressed_bytes() {
     let mut buf = Vec::new();
     {
         let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-        let options = FileOptions::default();
+        let options = SimpleFileOptions::default();
         writer.start_file("data1.txt", options).unwrap();
         std::io::Write::write_all(&mut writer, &[b'A'; 2000]).unwrap();
         writer.start_file("data2.txt", options).unwrap();
