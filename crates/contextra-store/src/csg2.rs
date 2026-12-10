@@ -715,7 +715,7 @@ pub fn encode_csg2_vis(
     for (slot, ins, ret) in entries {
         payload.extend_from_slice(&slot.as_u32().to_le_bytes());
         payload.extend_from_slice(&ins.as_u64().to_le_bytes());
-        let ret_wire = ret.map_or(u64::MAX, CommitSeq::as_u64);
+        let ret_wire = crate::vis_table::ret_to_wire(*ret);
         payload.extend_from_slice(&ret_wire.to_le_bytes());
     }
 
@@ -760,11 +760,11 @@ pub fn decode_csg2_vis(
     for _ in 0..count {
         let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
         pos += 4;
-        let ins = CommitSeq::from_wire(read_u64(&payload, pos, file, 0)?);
+        let ins = crate::vis_table::ins_from_wire(read_u64(&payload, pos, file, 0)?);
         pos += 8;
         let ret_wire = read_u64(&payload, pos, file, 0)?;
         pos += 8;
-        let ret = (ret_wire != u64::MAX).then_some(CommitSeq::from_wire(ret_wire));
+        let ret = crate::vis_table::ret_from_wire(ret_wire);
         out.push((slot, ins, ret));
     }
     Ok((hdr, out))
