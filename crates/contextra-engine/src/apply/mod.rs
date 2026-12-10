@@ -57,6 +57,34 @@ impl EngineApplier {
         self.views.read().get(&(tenant, col)).cloned()
     }
 
+    /// Lädt Manifeste und ACL-Bitmaps einer Collection aus dem KV-Bestand neu.
+    ///
+    /// `restore` stellt aus Segmenten nur Sichtbarkeit, Vektoren und Text her; Manifeste
+    /// liegen im KV. Der KV-Stand nach dem Öffnen enthält auch das WAL nach `S` und ist
+    /// deshalb maßgeblich: vorhandene Einträge werden ersetzt, nicht ergänzt.
+    pub(crate) fn reload_manifests(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        manifests: Vec<(DocKey, DocumentManifest)>,
+    ) {
+        let Some(view) = self.view(tenant, col) else {
+            return;
+        };
+        let mut st = view.state.write();
+        st.manifests.clear();
+        st.acl_by_label.clear();
+        st.no_acl.clear();
+        for (doc_key, manifest) in manifests {
+            st.index_manifest(doc_key, manifest);
+        }
+    }
+
+    /// Alle `(TenantId, CatalogColId)` mit einer Sicht.
+    pub(crate) fn view_ids(&self) -> Vec<(TenantId, CatalogColId)> {
+        self.views.read().keys().copied().collect()
+    }
+
     pub(crate) fn get_or_create_view(
         &self,
         tenant: TenantId,
@@ -185,26 +213,7 @@ impl CommitApplier for EngineApplier {
                         }
                     })?;
                     let view = self.get_or_create_view(*tenant, *col, manifest.gen);
-                    let mut st = view.state.write();
-                    // Alte ACL-Zuordnungen für die betroffenen Slots bereinigen und neu setzen
-                    for &slot in &manifest.chunk_slots {
-                        let raw = slot.as_u32();
-                        st.no_acl.remove(raw);
-                        for bm in st.acl_by_label.values_mut() {
-                            bm.remove(raw);
-                        }
-                        if manifest.acl_labels.is_empty() {
-                            st.no_acl.insert(raw);
-                        } else {
-                            for label in &manifest.acl_labels {
-                                st.acl_by_label
-                                    .entry(label.clone())
-                                    .or_default()
-                                    .insert(raw);
-                            }
-                        }
-                    }
-                    st.manifests.insert(doc_key.clone(), manifest);
+                    view.state.write().index_manifest(doc_key.clone(), manifest);
                 }
                 WalOp::KvDelete { key } => {
                     // Manifest-Schlüssel: t:{tenant}:c:{col}:dm:{doc_key}

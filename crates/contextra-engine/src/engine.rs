@@ -6,11 +6,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use bytes::Bytes;
+
 use contextra_crypto::InstallKey;
 use contextra_ports::{CommitOutcome, CommitRequest};
+use contextra_store::record::{
+    catalog_key, decode_catalog_key, decode_manifest_key, manifest_prefix, DocumentManifest,
+};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::{
-    CatalogColId, CollectionName, ContextraError, GenerationId, Result, TenantId,
+    CatalogColId, CollectionName, ContextraError, GenerationId, Result, TenantId, TxId,
 };
 use parking_lot::RwLock;
 
@@ -67,6 +72,7 @@ impl Engine {
         )
         .await?;
         let storage = Arc::new(storage);
+        reload_manifests(&storage, &applier).await?;
         let erasure_gate = Arc::new(ErasureGate::new());
 
         Ok(Self {
@@ -78,108 +84,116 @@ impl Engine {
         })
     }
 
-    /// Legt eine Collection über `CommitRequest::CreateCollection` an und liefert
-    /// ein `CollectionHandle`.
+    /// Legt eine Collection an oder öffnet sie, falls sie schon existiert, und bindet
+    /// den Embedding-Fingerprint (`D-48`, `D-97` Nr. 1).
+    ///
+    /// Die `CatalogColId` vergibt der Store-Aktor; die Engine liest sie nach dem Commit
+    /// aus dem Katalog, statt sie selbst zu zählen. Mit `expected_dim == 0` entsteht eine
+    /// Collection ohne Vektorsicht (reiner Volltext).
+    ///
+    /// # Errors
+    ///
+    /// - [`ContextraError::ModelMismatch`], wenn ein anderer Fingerprint oder eine andere
+    ///   Dimension gebunden ist.
+    /// - [`ContextraError::DurabilityOutcomeUnknown`], wenn der Store den Ausgang eines
+    ///   Commits nicht kennt.
+    /// - Store-Fehler beim Commit oder beim Lesen des Katalogs.
     pub async fn create_collection(
         &self,
         tenant: TenantId,
         name: CollectionName,
         expected_dim: u32,
+        fingerprint: &[u8],
     ) -> Result<CollectionHandle> {
-        let outcome = self
-            .storage
-            .submit_commit(CommitRequest::CreateCollection {
-                tenant,
-                name: name.clone(),
-            })
-            .await;
-        let _receipt = match outcome {
-            CommitOutcome::Committed(r) => r,
-            CommitOutcome::Rejected(e) => return Err(e),
-            CommitOutcome::DurabilityOutcomeUnknown { .. } => {
-                return Err(ContextraError::Internal(
-                    "DurabilityOutcomeUnknown during create_collection".into(),
-                ));
-            }
-        };
-
-        let col = {
-            let guard = self.collections.read();
-            let next_id = (guard.len() as u32).saturating_add(1);
-            CatalogColId(next_id)
-        };
+        commit_catalog(
+            self.storage
+                .submit_commit(CommitRequest::CreateCollection {
+                    tenant,
+                    name: name.clone(),
+                })
+                .await,
+        )?;
+        let col = self.read_col_id(tenant, &name).await?.ok_or_else(|| {
+            ContextraError::Internal("catalog entry missing after CreateCollection".into())
+        })?;
 
         if expected_dim > 0 {
-            let bind_outcome = self
-                .storage
-                .submit_commit(CommitRequest::BindFingerprint {
-                    tenant,
-                    col,
-                    dim: expected_dim,
-                    fingerprint_bytes: b"default-fp".as_slice().into(),
-                })
-                .await;
-            match bind_outcome {
-                CommitOutcome::Committed(_) => {}
-                CommitOutcome::Rejected(e) => return Err(e),
-                CommitOutcome::DurabilityOutcomeUnknown { .. } => {
-                    return Err(ContextraError::Internal(
-                        "DurabilityOutcomeUnknown during bind_fingerprint".into(),
-                    ));
-                }
-            }
+            commit_catalog(
+                self.storage
+                    .submit_commit(CommitRequest::BindFingerprint {
+                        tenant,
+                        col,
+                        dim: expected_dim,
+                        fingerprint_bytes: Bytes::copy_from_slice(fingerprint),
+                    })
+                    .await,
+            )?;
         }
-
-        {
-            let mut guard = self.collections.write();
-            guard.insert((tenant, name.clone()), CollectionMeta { col, expected_dim });
-        }
-
-        // Sicherstellen, dass die View im Applier existiert.
-        if self.applier.view(tenant, col).is_none() {
-            let _ = self
-                .applier
-                .get_or_create_view(tenant, col, GenerationId(0));
-        }
-
-        Ok(CollectionHandle {
-            tenant,
-            col,
-            name,
-            expected_dim,
-            storage: Arc::clone(&self.storage),
-            applier: Arc::clone(&self.applier),
-            erasure_gate: Arc::clone(&self.erasure_gate),
-            install_key: Arc::clone(&self.install_key),
-        })
+        self.collections
+            .write()
+            .insert((tenant, name.clone()), CollectionMeta { col, expected_dim });
+        Ok(self.handle(tenant, col, name, expected_dim))
     }
 
     /// Liefert ein `CollectionHandle` für eine bereits angelegte Collection.
-    pub fn collection(&self, tenant: TenantId, name: &CollectionName) -> Result<CollectionHandle> {
-        let meta = {
-            let guard = self.collections.read();
-            guard.get(&(tenant, name.clone())).cloned()
+    ///
+    /// Ohne Eintrag im Zwischenspeicher (z. B. nach Neustart) liest die Engine Id und
+    /// gebundene Dimension aus dem Store-Katalog.
+    ///
+    /// # Errors
+    ///
+    /// - [`ContextraError::NotFound`], wenn die Collection nicht existiert.
+    /// - [`ContextraError::Serialization`], wenn der Fingerprint-Eintrag nicht lesbar ist.
+    /// - Store-Fehler beim Lesen.
+    pub async fn collection(
+        &self,
+        tenant: TenantId,
+        name: &CollectionName,
+    ) -> Result<CollectionHandle> {
+        let cached = self
+            .collections
+            .read()
+            .get(&(tenant, name.clone()))
+            .cloned();
+        let meta = match cached {
+            Some(meta) => meta,
+            None => {
+                let col = self.read_col_id(tenant, name).await?.ok_or_else(|| {
+                    ContextraError::NotFound(
+                        format!("collection not found: {}", name.as_str()).into(),
+                    )
+                })?;
+                let expected_dim = self.read_bound_dim(tenant, col).await?;
+                let meta = CollectionMeta { col, expected_dim };
+                self.collections
+                    .write()
+                    .insert((tenant, name.clone()), meta.clone());
+                meta
+            }
         };
-        let Some(meta) = meta else {
-            return Err(ContextraError::NotFound(
-                format!("collection not found: {}", name.as_str()).into(),
-            ));
-        };
-
-        Ok(CollectionHandle {
-            tenant,
-            col: meta.col,
-            name: name.clone(),
-            expected_dim: meta.expected_dim,
-            storage: Arc::clone(&self.storage),
-            applier: Arc::clone(&self.applier),
-            erasure_gate: Arc::clone(&self.erasure_gate),
-            install_key: Arc::clone(&self.install_key),
-        })
+        Ok(self.handle(tenant, meta.col, name.clone(), meta.expected_dim))
     }
 
-    /// Erzeugt ein `CollectionHandle` direkt über eine bekannte `(TenantId, CatalogColId)`
-    /// (z. B. nach Neustart).
+    /// Listet die Collections eines Mandanten in Namensordnung aus dem Store-Katalog.
+    ///
+    /// # Errors
+    ///
+    /// Store-Fehler beim Lesen des Katalogs.
+    pub async fn collections(&self, tenant: TenantId) -> Result<Vec<CollectionName>> {
+        let prefix = format!("t:{}:cat:", tenant.as_u64());
+        let pairs = self
+            .storage
+            .scan_prefix_tracked(TxId::new(0), prefix.as_bytes())
+            .await?;
+        Ok(pairs
+            .iter()
+            .filter_map(|(key, _)| decode_catalog_key(key))
+            .filter(|(t, _)| *t == tenant)
+            .map(|(_, name)| name)
+            .collect())
+    }
+
+    /// Erzeugt ein `CollectionHandle` direkt über eine bekannte `(TenantId, CatalogColId)`.
     pub fn collection_by_id(
         &self,
         tenant: TenantId,
@@ -187,9 +201,19 @@ impl Engine {
         name: CollectionName,
         expected_dim: u32,
     ) -> CollectionHandle {
+        self.handle(tenant, col, name, expected_dim)
+    }
+
+    fn handle(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        name: CollectionName,
+        expected_dim: u32,
+    ) -> CollectionHandle {
         if self.applier.view(tenant, col).is_none() {
-            let _ = self
-                .applier
+            // Legt nur die leere Sicht an; der Rückgabewert (die Sicht selbst) wird hier nicht gebraucht.
+            self.applier
                 .get_or_create_view(tenant, col, GenerationId(0));
         }
         CollectionHandle {
@@ -202,6 +226,48 @@ impl Engine {
             erasure_gate: Arc::clone(&self.erasure_gate),
             install_key: Arc::clone(&self.install_key),
         }
+    }
+
+    async fn read_col_id(
+        &self,
+        tenant: TenantId,
+        name: &CollectionName,
+    ) -> Result<Option<CatalogColId>> {
+        let Some(value) = self
+            .storage
+            .get_tracked(TxId::new(0), &catalog_key(tenant, name.as_str()))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let raw = <[u8; 4]>::try_from(value.as_ref()).map_err(|_| {
+            ContextraError::Serialization("catalog entry is not a 4-byte collection id".into())
+        })?;
+        Ok(Some(CatalogColId(u32::from_le_bytes(raw))))
+    }
+
+    /// Gebundene Dimension aus `t:{tenant}:c:{col}:fp` (Wert: `dim` u32 LE, dann Fingerprint).
+    /// Fehlt der Eintrag, hat die Collection keine Vektorsicht (`0`).
+    async fn read_bound_dim(&self, tenant: TenantId, col: CatalogColId) -> Result<u32> {
+        // Schlüsselformat gespiegelt aus `contextra_store::lsm::catalog_state::fingerprint_key`
+        // (dort `pub(crate)`); Anfrage auf Veröffentlichung in `docs/fehlerinventar.md`.
+        let key = format!("t:{}:c:{}:fp", tenant.as_u64(), col.as_u32());
+        let Some(value) = self
+            .storage
+            .get_tracked(TxId::new(0), key.as_bytes())
+            .await?
+        else {
+            return Ok(0);
+        };
+        let raw = match value.get(..4).map(<[u8; 4]>::try_from) {
+            Some(Ok(raw)) => raw,
+            _ => {
+                return Err(ContextraError::Serialization(
+                    "fingerprint entry too short".into(),
+                ))
+            }
+        };
+        Ok(u32::from_le_bytes(raw))
     }
 
     /// Liefert den zugrundeliegenden `EngineApplier`.
@@ -222,5 +288,40 @@ impl Engine {
     /// Schließt die Engine sauber.
     pub async fn close(self) -> Result<()> {
         self.storage.close().await
+    }
+}
+
+/// Füllt Manifeste und ACL-Bitmaps aller Sichten aus dem KV-Bestand (Gegenstück zu
+/// `EngineApplier::restore`, das sie aus Segmenten nicht herstellt).
+///
+/// Ohne diesen Schritt wäre nach einem sauberen `close` jedes Dokument unsichtbar,
+/// weil der Store dann ohne WAL-Replay bis zum Segmentstand öffnet.
+async fn reload_manifests(storage: &LsmStorage, applier: &EngineApplier) -> Result<()> {
+    for (tenant, col) in applier.view_ids() {
+        let pairs = storage
+            .scan_prefix_tracked(TxId::new(0), &manifest_prefix(tenant, col))
+            .await?;
+        let mut manifests = Vec::with_capacity(pairs.len());
+        for (key, value) in &pairs {
+            let Some((_, _, doc_key)) = decode_manifest_key(key) else {
+                return Err(ContextraError::Serialization(
+                    "unreadable document manifest key".into(),
+                ));
+            };
+            manifests.push((doc_key, DocumentManifest::decode(value)?));
+        }
+        applier.reload_manifests(tenant, col, manifests);
+    }
+    Ok(())
+}
+
+/// Bildet das Ergebnis eines Katalog-Commits ab; der Beleg selbst wird nicht gebraucht.
+fn commit_catalog(outcome: CommitOutcome) -> Result<()> {
+    match outcome {
+        CommitOutcome::Committed(_) => Ok(()),
+        CommitOutcome::Rejected(e) => Err(e),
+        CommitOutcome::DurabilityOutcomeUnknown { reason } => {
+            Err(ContextraError::DurabilityOutcomeUnknown { reason })
+        }
     }
 }

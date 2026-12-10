@@ -30,6 +30,30 @@ pub(crate) struct CollectionViewState {
     pub(crate) supersedes: BTreeMap<DocKey, Vec<DocKey>>,
 }
 
+impl CollectionViewState {
+    /// Übernimmt ein Manifest und setzt die ACL-Zuordnung seiner Slots neu (`D-54`).
+    pub(crate) fn index_manifest(&mut self, doc_key: DocKey, manifest: DocumentManifest) {
+        for &slot in &manifest.chunk_slots {
+            let raw = slot.as_u32();
+            self.no_acl.remove(raw);
+            for bm in self.acl_by_label.values_mut() {
+                bm.remove(raw);
+            }
+            if manifest.acl_labels.is_empty() {
+                self.no_acl.insert(raw);
+            } else {
+                for label in &manifest.acl_labels {
+                    self.acl_by_label
+                        .entry(label.clone())
+                        .or_default()
+                        .insert(raw);
+                }
+            }
+        }
+        self.manifests.insert(doc_key, manifest);
+    }
+}
+
 /// Abgeleitete Sicht einer Collection-Generation.
 pub(crate) struct CollectionView {
     pub(crate) tenant: TenantId,

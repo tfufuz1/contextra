@@ -293,3 +293,4 @@ Test zuerst rot belegt und im PR-Bericht verlinkt; danach grün auf drei OS; Cli
 ## Änderungsprotokoll (Nachträge)
 
 - 2026-12-10 (Store WPS-03): `EngineApplier::restore` neu, Gegenstück zum Port `CommitApplier::restore`. Stellt Sichtbarkeit, Vektoren und Text-Tail (aus Postings, Tokenreihenfolge entfällt) her und setzt `applied_seq`. Nicht aus Segmenten: Dokument-Manifeste, ACL-Bitmaps, `tainted` (KV-Bestand, Engine-Schritt 2).
+- 2026-12-10 (`EN-01`, `EN-02`): `Engine::create_collection(tenant, name, dim, fingerprint)` liest die `CatalogColId` aus dem Store-Katalog statt sie lokal zu zählen und bindet den echten Fingerprint; `Engine::collection` ist `async` und fällt auf den Katalog zurück; neu `Engine::collections`. `Engine::open` lädt Manifeste und ACL-Bitmaps aus dem KV-Bestand (`EngineApplier::reload_manifests`), schließt damit den „Engine-Schritt 2“ aus WPS-03 bis auf `tainted` (`EN-03`). Tests `tests/catalog.rs`.
