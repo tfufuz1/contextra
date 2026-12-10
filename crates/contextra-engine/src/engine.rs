@@ -38,6 +38,29 @@ impl EngineConfig {
             erasure: ErasureConfig::default(),
         }
     }
+
+    /// Standardkonfiguration für das Datenverzeichnis `path`.
+    ///
+    /// Einstieg für die Fassade (`D-141`), die `contextra-store` nicht direkt kennt.
+    pub fn at_path(path: impl Into<std::path::PathBuf>) -> Self {
+        Self::new(LsmConfig {
+            path: path.into(),
+            ..LsmConfig::default()
+        })
+    }
+
+    /// Aktiviert die Verschlüsselung im Ruhezustand mit der Passphrase.
+    pub fn with_passphrase(mut self, passphrase: String) -> Self {
+        self.lsm.encryption_passphrase =
+            Some(Arc::new(contextra_crypto::SecretString::new(passphrase)));
+        self
+    }
+
+    /// Setzt den Durability-Modus des WAL.
+    pub fn with_durability(mut self, mode: contextra_store::lsm::DurabilityMode) -> Self {
+        self.lsm.durability_mode = mode;
+        self
+    }
 }
 
 #[derive(Debug, Clone)]
