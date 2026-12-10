@@ -23,15 +23,16 @@ use crate::wal::mfw5::{
 };
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
-use contextra_ports::gate::ReadGate;
+use contextra_ports::gate::{RangeGate, ReadGate};
 use contextra_ports::{
     Clock, CommitApplier, CommitOutcome, CommitRequest, DurableBatch, FrozenViews, Rng, StagedOp,
     WalOp,
 };
 use contextra_types::{
-    CatalogColId, ChunkSlot, CommitSeq, ContextraError, DurabilityMode, ModelMismatchDetail,
-    PoisonCauseKind, Result, TenantId, TOMBSTONE_BIT,
+    CatalogColId, ChunkSlot, CommitSeq, ContextraError, DocKey, DurabilityMode, GenerationId,
+    ModelMismatchDetail, PoisonCauseKind, Result, TenantId, TOMBSTONE_BIT,
 };
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -135,9 +136,27 @@ enum WriterCmd {
     SetReadOnlyDegraded {
         degraded: bool,
     },
+    /// Stand einer Collection für Phase A von `compact` (WPS-10).
+    StageInfo {
+        tenant: TenantId,
+        col: CatalogColId,
+        reply: oneshot::Sender<Result<StageInfo>>,
+    },
     Shutdown {
         reply: oneshot::Sender<Result<()>>,
     },
+}
+
+/// Stand einer Collection im Aktor zum Zeitpunkt der Anfrage (WPS-10).
+#[derive(Debug, Clone)]
+pub(crate) struct StageInfo {
+    /// Letzte zugelassene Mutation der Collection; nach einem Neustart höchstens die
+    /// Start-Seq des Aktors.
+    pub last_mutation: CommitSeq,
+    /// Aktive Generation.
+    pub generation: GenerationId,
+    /// Vorhandene Dokumente mit ihrer Version.
+    pub docs: Vec<(DocKey, u64)>,
 }
 
 enum ApplierMsg {
@@ -153,6 +172,11 @@ enum ApplierMsg {
         wal_checkpoint: WalCheckpoint,
         sealed_wal_path: Option<PathBuf>,
         reply: oneshot::Sender<Result<FlushBarrierSnapshot>>,
+    },
+    /// Antwort auf [`WriterCmd::StageInfo`] nach allen zuvor gesendeten Batches.
+    StageBarrier {
+        info: StageInfo,
+        reply: oneshot::Sender<Result<StageInfo>>,
     },
     Shutdown {
         reply: oneshot::Sender<Result<()>>,
@@ -280,6 +304,8 @@ impl Mfw5PipelineHandle {
             boot_random,
             frame_counter: 0,
             catalog: init.initial_catalog_state,
+            col_mutation: BTreeMap::new(),
+            mutation_floor: init.initial_seq,
             gate: init.gate,
             io: init.io,
             cancel: init.spawner.cancel_token(),
@@ -344,6 +370,28 @@ impl Mfw5PipelineHandle {
         reply_rx.await.map_err(|_| ContextraError::Poisoned {
             cause: decode_poison_code(self.poisoned_code.load(Ordering::Acquire)),
         })?
+    }
+
+    /// Fragt den Stand einer Collection ab (Phase A von `compact`, WPS-10). Bei Erfolg ist
+    /// `visible_seq >= last_mutation`.
+    pub(crate) async fn stage_info(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+    ) -> Result<StageInfo> {
+        let poisoned = || ContextraError::Poisoned {
+            cause: decode_poison_code(self.poisoned_code.load(Ordering::Acquire)),
+        };
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.tx
+            .send(WriterCmd::StageInfo {
+                tenant,
+                col,
+                reply: reply_tx,
+            })
+            .await
+            .map_err(|_| poisoned())?;
+        reply_rx.await.map_err(|_| poisoned())?
     }
 
     /// Setzt/entfernt `ReadOnlyDegraded` (z. B. nach ENOSPC bei Flush/Compaction, `I-8`, `R-10`).
@@ -527,6 +575,12 @@ struct WalWriterActorCtx {
     boot_random: [u8; 8],
     frame_counter: u32,
     catalog: CatalogState,
+    /// Letzte zugelassene Mutation je Collection (WPS-10). Nicht persistiert: Nach einem
+    /// Neustart gilt für jede Collection [`Self::mutation_floor`], Stages aus einem früheren
+    /// Lauf sind damit ungültig.
+    col_mutation: BTreeMap<(TenantId, CatalogColId), CommitSeq>,
+    /// Start-Seq des Aktors; Untergrenze für [`Self::col_mutation`].
+    mutation_floor: CommitSeq,
     gate: Arc<StoreGate>,
     io: crate::io_seam::StoreIo,
     #[cfg(feature = "fault-injection")]
@@ -540,6 +594,18 @@ impl WalWriterActorCtx {
 
     fn is_poisoned(&self) -> bool {
         self.poisoned_code.load(Ordering::Acquire) != 0
+    }
+
+    fn stage_info(&self, tenant: TenantId, col: CatalogColId) -> Result<StageInfo> {
+        let meta = self
+            .catalog
+            .col(tenant, col)
+            .ok_or_else(|| col_not_found(tenant, col))?;
+        Ok(StageInfo {
+            last_mutation: last_mutation(&self.col_mutation, self.mutation_floor, tenant, col),
+            generation: meta.generation,
+            docs: self.catalog.present_docs(tenant, col),
+        })
     }
 
     /// Validiert & übersetzt einen `CommitRequest` VOR Eintritt in den Schreibpuffer (`D-89`, `D-90`, `D-97`).
@@ -626,16 +692,36 @@ impl WalWriterActorCtx {
                 new_gen,
                 new_next_slot,
                 rewritten_manifests,
+                expected_mutation,
             } => {
                 let cur_gen = txn
                     .state()
                     .col(tenant, col)
                     .ok_or_else(|| col_not_found(tenant, col))?
                     .generation;
-                if new_gen <= cur_gen {
+                if cur_gen.as_u64().checked_add(1) != Some(new_gen.as_u64()) {
                     return Err(ContextraError::invalid_input(format!(
-                        "CompactCutover new_gen ({new_gen}) must be > current ({cur_gen})"
+                        "CompactCutover new_gen ({new_gen}) must be current + 1 ({cur_gen} + 1)"
                     )));
+                }
+                // WPS-10: Phase A hat die Datensätze am Stand `expected_mutation` kopiert;
+                // jede spätere Mutation (Chunk, Retire, Manifest) fehlte in `new_gen`.
+                // Feldweise: `txn` leiht `self.catalog` exklusiv.
+                let last = last_mutation(&self.col_mutation, self.mutation_floor, tenant, col);
+                if last != expected_mutation {
+                    return Err(ContextraError::Conflict(format!(
+                        "CompactCutover t:{}:c:{} stale: collection changed at {last}, stage based on {expected_mutation}",
+                        tenant.as_u64(),
+                        col.as_u32()
+                    ).into()));
+                }
+                // Ein laufender Erasure-Auftrag auf der Collection verwirft die Stage: Sie
+                // kann Kopien der zu löschenden Datensätze unter neuen Schlüsseln enthalten.
+                if !matches!(
+                    self.gate.check_prefix(&col_prefix(tenant, col)),
+                    RangeGate::EntirelyOpen
+                ) {
+                    return Err(ContextraError::Erased);
                 }
                 for (doc_key, expected_version, manifest_bytes) in rewritten_manifests {
                     push(
@@ -794,6 +880,11 @@ impl WalWriterActorCtx {
         self.next_seq = commit_seq
             .next()
             .ok_or_else(|| ContextraError::InvalidSequenceNumber(commit_seq.as_u64()))?;
+        for op in &concrete_ops {
+            if let Some(key) = op_collection(op) {
+                self.col_mutation.insert(key, commit_seq);
+            }
+        }
         let now_ms = self.clock.now_unix_nanos() / 1_000_000;
         let commit_unix_ms = now_ms.max(self.last_unix_ms);
         self.last_unix_ms = commit_unix_ms;
@@ -881,6 +972,48 @@ fn reject_system_key(key: &[u8]) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Präfix aller Schlüssel einer Collection: `t:{tenant}:c:{col}:`.
+pub(crate) fn col_prefix(tenant: TenantId, col: CatalogColId) -> Vec<u8> {
+    format!("t:{}:c:{}:", tenant.as_u64(), col.as_u32()).into_bytes()
+}
+
+/// Letzte zugelassene Mutation einer Collection, mindestens `floor` (WPS-10).
+fn last_mutation(
+    col_mutation: &BTreeMap<(TenantId, CatalogColId), CommitSeq>,
+    floor: CommitSeq,
+    tenant: TenantId,
+    col: CatalogColId,
+) -> CommitSeq {
+    col_mutation.get(&(tenant, col)).copied().unwrap_or(floor)
+}
+
+/// Collection, die eine Operation verändert (WPS-10); `None` für Schlüssel außerhalb
+/// von `t:{tenant}:c:{col}:` (Katalog, freie Nutzerschlüssel).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: None heißt \"Schlüssel ohne Collection-Präfix\", der Parsefehler trägt keine weitere Information"
+)]
+fn op_collection(op: &WalOp) -> Option<(TenantId, CatalogColId)> {
+    if let WalOp::PutVector { tenant, col, .. } = op {
+        return Some((*tenant, *col));
+    }
+    let key = crate::record::wal_op_key(op)?;
+    let (tenant, rest) = split_decimal(key.strip_prefix(b"t:")?)?;
+    let (col, _) = split_decimal(rest.strip_prefix(b"c:")?)?;
+    Some((TenantId(tenant), CatalogColId(u32::try_from(col).ok()?)))
+}
+
+/// Liest eine Dezimalzahl bis zum nächsten `:` und liefert den Rest danach.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: None heißt \"Schlüssel ohne Collection-Präfix\", der Parsefehler trägt keine weitere Information"
+)]
+fn split_decimal(bytes: &[u8]) -> Option<(u64, &[u8])> {
+    let end = bytes.iter().position(|b| *b == b':')?;
+    let num = std::str::from_utf8(bytes.get(..end)?).ok()?.parse().ok()?;
+    Some((num, bytes.get(end + 1..)?))
 }
 
 fn col_not_found(tenant: TenantId, col: CatalogColId) -> ContextraError {
@@ -1094,6 +1227,24 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
             }
             WriterCmd::SetReadOnlyDegraded { degraded } => {
                 ctx.read_only_degraded.store(degraded, Ordering::Release);
+            }
+            WriterCmd::StageInfo { tenant, col, reply } => {
+                match ensure_unpoisoned(&ctx.poisoned_code)
+                    .and_then(|()| ctx.stage_info(tenant, col))
+                {
+                    // Über den Applier beantworten: Er arbeitet der Reihe nach, bei der Antwort
+                    // ist jeder zuvor zugelassene Batch sichtbar (`visible >= last_mutation`).
+                    // Ist der Applier beendet, sieht der Aufrufer den geschlossenen Kanal.
+                    Ok(info) => {
+                        if ctx
+                            .apply_tx
+                            .send(ApplierMsg::StageBarrier { info, reply })
+                            .await
+                            .is_err()
+                        {}
+                    }
+                    Err(e) => send_reply(reply, Err(e)),
+                }
             }
             WriterCmd::FlushBarrier { views, reply } => {
                 if let Err(e) = ensure_unpoisoned(&ctx.poisoned_code) {
@@ -1379,6 +1530,9 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                     return;
                                 }
                                 WriterCmd::SetReadOnlyDegraded { .. } => {}
+                                WriterCmd::StageInfo { reply, .. } => {
+                                    send_reply(reply, Err(ContextraError::Poisoned { cause }));
+                                }
                             }
                         }
                         continue;
@@ -1439,6 +1593,9 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
             ApplierMsg::Shutdown { reply } => {
                 send_reply(reply, Ok(()));
                 break;
+            }
+            ApplierMsg::StageBarrier { info, reply } => {
+                send_reply(reply, ensure_unpoisoned(&ctx.poisoned_code).map(|()| info));
             }
             ApplierMsg::FlushBarrier {
                 cut_seq,

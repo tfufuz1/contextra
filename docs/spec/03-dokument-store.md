@@ -35,6 +35,8 @@ Ziele `Document | Collection | Tenant`:
 1. *Phase A (Hintergrund, blockiert Writer nicht):* An Snapshot `S_base` schreibt `compact()` für alle lebenden Slots `< next_slot(S_base)` kompaktierte Vektor-/Text-Segmente, `VisTable`, HNSW sowie die Abbildung `old_to_new: Vec<u32>` der Generation `g + 1`.
 2. *Phase B (`CompactCutover`-Barriere in der WAL-Writer → Applier-Pipeline für das Delta `(S_base, S_cut]`):* Überträgt Delta-Retires (`< next_slot(S_base)`) und Delta-Inserts (`>= next_slot(S_base)`) dicht nach `g + 1`, schreibt die lebenden Dokument-Manifeste der Collection mit umgeschlüsselten `chunk_slots` (`gen = g + 1`) und aktiviert `g + 1` atomar in **einem** Manifest-Eintrag (`applied_seq = S_cut`). Alte Segmentdateien der Generation `g` werden nach Drop des letzten `Arc<CollectionView>`/`SealedMap` entfernt.
 
+**Store-Protokoll und Absturzverhalten (`D-149`).** Phase A schreibt die referenzierten Datensätze unter `g + 1`-Schlüsseln in eine Stage-SST (`fsync`, `ManifestEntry::Add`). Der `CompactCutover`-Frame ist der einzige Umschaltpunkt; der Aktor weist ihn ab, wenn sich die Collection seit `S_base` geändert hat (`Conflict`) oder ein Erasure-Auftrag sie berührt (`Erased`). Absturz vor dem dauerhaften Frame: Beim Öffnen gilt `g`; SSTs, deren Schlüssel alle einer Generation über der aktiven angehören, werden ausgetragen und gelöscht. Absturz danach: Das Replay stellt `g + 1` aus Frame und Stage-SST her. Die Delta-Übertragung `(S_base, S_cut]` entfällt im Store; der Aufrufer wiederholt nach `Conflict`.
+
 ### 5.5 Garantiegrenze der Löschung (`D-101`, einzige Fassung)
 
 1. **`delete`** ist Retire: ab der `CommitSeq` in allen Signalen unsichtbar; die Bytes bleiben physisch vorhanden, bis `erase` oder `compact()` sie entfernt.

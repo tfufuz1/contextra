@@ -46,6 +46,8 @@ pub(crate) struct StoreDeps {
     pub wal_anchor: Arc<parking_lot::Mutex<(u32, [u8; 16])>>,
     pub segment_counter: Arc<std::sync::atomic::AtomicU64>,
     pub quarantine_retention: std::time::Duration,
+    /// Gestagete SSTs eines laufenden Generationswechsels (WPS-10).
+    pub staged_ssts: Arc<crate::lsm::ops::cutover::StagedSsts>,
     /// Spawner für abbruchsichere Commit-Abschnitte.
     pub spawner: crate::lsm::lifetime::StoreSpawner,
 }
@@ -64,7 +66,7 @@ pub(crate) async fn finish<T>(
 ///
 /// `catalog_mutex` wird bis nach der Entsorgung gehalten: Ein nachfolgender Tick sieht den
 /// Tausch damit erst, wenn die alte Datei gelöscht oder in der Pending-Liste vermerkt ist.
-async fn commit_swap(
+pub(crate) async fn commit_swap(
     deps: StoreDeps,
     pending: Arc<PendingDelete>,
     old: Arc<SstableReader>,

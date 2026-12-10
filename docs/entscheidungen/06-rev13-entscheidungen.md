@@ -575,6 +575,18 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 - **Reversibilität.** leicht.
 - **Auswirkung.** WP `V1`, `F2.5`, `F3.x`, `F4.1`.
 
+### D-149 `compact` Phase A/B: Stage-SST, Zulassung über Mutationsstand, Waisen beim Öffnen (Store, 2026-12-10)
+
+`E ✔ · C ✔ · T ◐ · M –`
+
+- **Entscheidung.** Ohne neues Plattenformat (`store_format` bleibt 7). Phase A schreibt die von Manifesten referenzierten Datensätze am Snapshot `S_base` dicht nummeriert unter `g + 1`-Schlüsseln in eine SST (`*.stage.sst`, Einträge mit Seq 0, damit der Replay-Stand ST-01 nicht steigt) und meldet sie über `ManifestEntry::Add` an. Phase B ist **ein** `CompactCutover`-Frame (umgeschlüsselte Manifeste + Generationsschlüssel). Der Aktor lässt ihn nur zu, wenn `expected_mutation` gleich der letzten Mutation der Collection ist und kein Erasure-Auftrag die Collection berührt; sonst `Conflict` bzw. `Erased`. Phase A und Frame laufen unter `flush_mutex`. Beim Öffnen werden SSTs, deren Schlüssel alle einer Generation über der des Katalogs angehören, aus dem Manifest ausgetragen und gelöscht; `*.stage.*`-Dateien ohne Manifesteintrag ebenso.
+- **Ersetzt/präzisiert.** Präzisiert `D-86` (Crash-Reihenfolge) und SPEC §5.4; ersetzt den Vorschlag `GenStage`/`GenActivate` aus `crates/contextra-store/PLAN.md` WPS-10.
+- **Begründung.** Ein Frame ist der einzige Umschaltpunkt: vor ihm ist die Stage eine erkennbare Waise, nach ihm stellt das Replay `g + 1` aus Frame und Stage her. Zwei neue Manifest-Einträge hätten einen Formatwechsel und einen zweiten Umschaltpunkt bedeutet.
+- **Verworfen.** Delta-Übertragung `(S_base, S_cut]` im Store (Zulassung weist stattdessen ab, der Aufrufer wiederholt); Stage-Marker im Frame (Formatänderung).
+- **Gate / Rückfall.** `tests/fault/gen_cutover.rs` (T-CUT-1…3, veralteter Stand), `s2_live_state_equals_replay_state` mit Cutover über den Treiber. Rückfall: keiner.
+- **Reversibilität.** mittel (Stage-Dateien sind ohne Formatwechsel ersetzbar).
+- **Auswirkung.** WP `V4`/`F3.4` (Store WPS-10). Offen: physisches Entfernen der Generation `g`, Umschlüsseln der Vektor-/Text-Sichten (Engine), Befund `SB-24`.
+
 ---
 
 ## 1m. Supersede-Liste (ältere Einträge mit neuem Status)
