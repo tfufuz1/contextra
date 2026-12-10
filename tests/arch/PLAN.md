@@ -77,6 +77,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 5 | `F1.3` | Gate `class()` ohne Wildcard (Gegenstück `types` Schritt 1); Netz-Typen in `mcp` | Rot-Probe | grün | S | 0 % |
 | 6 | `F1.1` | ✔ Gate „nur eine `clippy.toml`“ (`tests/clippy_konfig.rs`, Gegenstück graph `G0`, `GX-1`) | Rot-Probe: leere `crates/contextra-graph/clippy.toml` (danach wieder gelöscht) | grün mit Selbsttest | S | 0 % |
 | 7 | `F1.7` | ✔ Gate „entfallene Graph-Symbole draußen“ (`tests/graph_entfernung.rs`, Gegenstück graph `G1`) | Rot-Probe: `HyperEdge` in `engine/src/lib.rs` | grün mit Selbsttest | S | 0 % |
+| 8 | `F1.7` | ✔ Gates `g2_entfallene_graph_module_fehlen`, `g2_graph_pub_fn_sperrklinke` (graph `G2`) | rot vor dem Rückbau; Rot-Probe `pub fn` in `arc_slice.rs` | grün | S | 0 % |
 
 ## 11. Teststrategie
 
@@ -114,3 +115,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 2: R-2-Typliste `SCHLUESSELTYPEN` mit Gate und Selbsttest | D-131 |
 | 10.12.2026 | `2a8ed41d6` | Schritt 6: Gate `g0_nur_eine_clippy_konfiguration` mit Selbsttest (graph `G0`) | D-93 |
 | 10.12.2026 | `HEAD` | Schritt 7: Gate `g1_entfallene_graph_symbole_bleiben_draussen` (graph `G1`) | D-134 |
+| 10.12.2026 | `HEAD` | Schritt 8: G2-Gates; Pfadfilter relativ zum Crate (Rot-Probe deckte Fehler auf) | D-134 |

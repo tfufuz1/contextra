@@ -1,9 +1,8 @@
 //! Eigenständiges Beispiel für `contextra-graph` (M10).
 //!
-//! Zeigt den autarken Einsatz des CSR-Graphen für Traversierung und Pfadsuche
+//! Zeigt den autarken Einsatz des CSR-Graphen für Traversierung
 //! ohne externe Server, Dateisysteme oder höhere Ringe.
 
-use contextra_graph::path_rag::PathRAGEngine;
 use contextra_graph::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
@@ -51,14 +50,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let neighbors = graph.neighbors(e_rust).await?;
     println!("Direkte Nachbarn von Rust: {neighbors:?}");
 
-    // 5. PathRAG Multi-Hop Pfadsuche
-    let engine = PathRAGEngine::new(graph, 3, 0.01);
-    if let Some(path) = engine.find_path(e_rust, e_rag) {
-        println!("Pfad gefunden: {:?}", path.nodes);
-        println!("Konfidenz: {:.4}", path.confidence);
-    } else {
-        println!("Kein Pfad gefunden.");
-    }
+    // 5. Multi-Hop-Traversierung (BFS mit Score-Abfall)
+    let reachable = graph.traverse(e_rust, 3).await?;
+    println!("Erreichbar ab Rust (3 Hops): {reachable:?}");
 
     Ok(())
 }

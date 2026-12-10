@@ -151,6 +151,43 @@ fn g2_entfallene_graph_module_fehlen() -> Result<(), String> {
     if verstoesse.is_empty() {
         Ok(())
     } else {
-        Err(format!("entfallene Graph-Module (D-134, graph G2): {verstoesse:#?}"))
+        Err(format!(
+            "entfallene Graph-Module (D-134, graph G2): {verstoesse:#?}"
+        ))
     }
+}
+
+/// Sperrklinke für die öffentliche Oberfläche von `contextra-graph` (graph `G2`, `GX-8`).
+/// Gemessen nach `G2`: 100. Ziel nach `G4`: höchstens 60. Nur senken, nie anheben.
+const GRAPH_PUB_FN_MAX: usize = 100;
+
+fn zaehle_pub_fn(src: &str) -> usize {
+    strip_comments_and_strings(src)
+        .lines()
+        .map(str::trim_start)
+        .filter(|z| z.starts_with("pub fn ") || z.starts_with("pub async fn "))
+        .count()
+}
+
+#[test]
+fn g2_graph_pub_fn_sperrklinke() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-graph/src");
+    let mut dateien = Vec::new();
+    rs_dateien(&root, &mut dateien);
+    let mut summe = 0;
+    for datei in &dateien {
+        let rel = datei.strip_prefix(&root).map_err(|e| e.to_string())?;
+        if rel.components().any(|c| c.as_os_str() == "tests") {
+            continue;
+        }
+        let src = std::fs::read_to_string(datei)
+            .map_err(|e| format!("{} nicht lesbar: {e}", datei.display()))?;
+        summe += zaehle_pub_fn(&src);
+    }
+    if summe > GRAPH_PUB_FN_MAX {
+        return Err(format!(
+            "contextra-graph hat {summe} pub fn, erlaubt {GRAPH_PUB_FN_MAX} (GX-8)"
+        ));
+    }
+    Ok(())
 }

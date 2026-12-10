@@ -681,36 +681,6 @@ async fn test_graph_operation_sequence_txid_determinism() {
     assert_eq!(edge1, edge2);
 }
 
-// ANCHOR[contextra-graph:SRC-CSR-TESTS-BASIC-TESTS-018]
-#[tokio::test]
-async fn test_get_communities_batch_api() {
-    let graph = CsrGraph::new();
-    let assignments = vec![
-        crate::CommunityAssignment {
-            entity_id: EntityId::new(1),
-            community_id: 100,
-            hyperedges_included: false,
-        },
-        crate::CommunityAssignment {
-            entity_id: EntityId::new(2),
-            community_id: 200,
-            hyperedges_included: false,
-        },
-    ];
-
-    graph.set_communities_batch(&assignments);
-
-    let map = graph
-        .get_communities_batch(&[EntityId::new(1), EntityId::new(2), EntityId::new(3)])
-        .await
-        .unwrap(); // unwrap
-
-    assert_eq!(map.len(), 2);
-    assert_eq!(map.get(&EntityId::new(1)), Some(&100));
-    assert_eq!(map.get(&EntityId::new(2)), Some(&200));
-    assert_eq!(map.get(&EntityId::new(3)), None);
-}
-
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-BASIC-TESTS-019]
 #[tokio::test]
 async fn test_neighbors_api() {

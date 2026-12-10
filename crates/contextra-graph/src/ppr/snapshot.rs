@@ -81,8 +81,6 @@ pub(crate) fn compute_ppr_at(
     snapshot.id_map = inner.id_map.clone();
     snapshot.reverse_map = inner.reverse_map.clone();
     snapshot.entities = inner.entities.clone();
-    snapshot.communities = inner.communities.clone();
-    snapshot.communities_loaded = inner.communities_loaded;
 
     let mut pending_count = 0;
 

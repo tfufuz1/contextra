@@ -152,15 +152,6 @@ impl GraphIndex for CsrGraph {
         })
     }
 
-    fn path_rag_at<'a>(
-        &'a self,
-        start_nodes: &'a [EntityId],
-        max_hops: usize,
-        seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        self.path_rag_at(start_nodes, max_hops, seq_no)
-    }
-
     fn traverse_at<'a>(
         &'a self,
         start_node: EntityId,

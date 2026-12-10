@@ -129,7 +129,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-store` | `CommitApplier` wird vom Applier-Task gerufen | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-testkit` | gibt sie ab (ports Schritt 2) | `crates/contextra-testkit/PLAN.md` §14 |
 | `contextra-infer-http` | `Reranker`-Trait (ports Schritt 4) | `crates/contextra-infer-http/PLAN.md` §14 |
-| `contextra-graph` | gibt `GraphCollectionMutation`, `CommunityResolver`, `path_rag_at` ab (graph `G2`); `GraphIndex` synchron (graph `G4`) | `crates/contextra-graph/PLAN.md` §14 |
+| `contextra-graph` | ✔ `GraphCollectionMutation`, `CommunityResolver`, `path_rag_at` entfernt (graph `G2`); `GraphIndex` synchron (graph `G4`) | `crates/contextra-graph/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 

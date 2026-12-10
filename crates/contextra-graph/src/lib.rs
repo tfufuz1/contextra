@@ -45,7 +45,7 @@ pub use contextra_types::EntityId;
 pub use csr::CsrGraph;
 pub use erasure::{GraphErasure, GraphScanner};
 pub use error::GraphError as Error;
-pub use error::{GraphError, GraphMutationError, Result};
+pub use error::{GraphError, Result};
 pub use ppr::{DeletedView, PprContext};
 
 /// Kompiliert und führt das README-Beispiel als Doctest aus.

@@ -4,7 +4,6 @@
 //! Schätzt Heap- und Peak-Speicherverbrauch für Indexe, Arrays und Kompaktierungsläufe.
 
 use ahash::AHashSet as HashSet;
-use std::sync::Arc;
 
 use contextra_types::{DocId, Entity, EntityId, TxId};
 
@@ -46,13 +45,6 @@ impl GraphInner {
             self.id_map.capacity()
         };
         p += table_bytes::<EntityId, usize>(cap);
-
-        let cap = if presized {
-            self.communities.len()
-        } else {
-            self.communities.capacity()
-        };
-        p += table_bytes::<EntityId, u64>(cap);
 
         let cap = if presized {
             self.staged_entities.len()
