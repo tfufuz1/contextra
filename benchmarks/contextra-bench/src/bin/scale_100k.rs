@@ -2,7 +2,7 @@
 // STAND: 2026-09-30
 // ZWECK: Skalierungs-Benchmark fuer 100.000 Dokumente zur Messung von Einfügerat, Suchlatenz und RSS-Speicher
 
-use contextra_engine::{Contextra, ContextraConfig};
+use contextra_bench::engine_harness::BenchStore;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -212,24 +212,11 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     let mut prng = SimplePrng::new(seed);
     let temp_dir = create_bench_tempdir()?;
 
-    let db_cfg = ContextraConfig {
-        dimension: dim,
-        ..Default::default()
-    };
-
-    let db = match Contextra::open_with_config(temp_dir.path(), db_cfg).await {
-        Ok(db) => db,
-        Err(e) => {
-            output.error = Some(format!("Failed to open Contextra DB: {}", e));
-            write_output(&output, &out_path)?;
-            return Err(e.into());
-        }
-    };
-
-    let col = match db.collection("scale_100k_col").await {
+    let dim_u32 = u32::try_from(dim)?;
+    let col = match BenchStore::open(temp_dir.path(), "scale_100k_col", dim_u32).await {
         Ok(col) => col,
         Err(e) => {
-            output.error = Some(format!("Failed to open collection: {}", e));
+            output.error = Some(format!("Failed to open Contextra store: {}", e));
             write_output(&output, &out_path)?;
             return Err(e.into());
         }
@@ -249,12 +236,10 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             let doc_num = current_docs + i + 1;
             let doc_id = format!("doc_{}", doc_num);
             let vec = prng.next_vector(dim);
-            let metadata = serde_json::json!({
-                "title": format!("Document {}", doc_num),
-                "text": format!("Synthetic text body for document number {}", doc_num),
-            });
+            let text =
+                format!("Document {doc_num}\nSynthetic text body for document number {doc_num}");
 
-            if let Err(e) = col.insert(&doc_id, &vec, Some(metadata)).await {
+            if let Err(e) = col.insert(&doc_id, &vec, text).await {
                 insert_err = Some(e);
                 break;
             }
@@ -285,7 +270,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             let q_vec = query_prng.next_vector(dim);
             #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
             let q_start = Instant::now();
-            let res = col.query().embedding(&q_vec).k(10).execute().await;
+            let res = col.search(None, Some(&q_vec), 10).await;
             let q_duration = q_start.elapsed();
 
             match res {

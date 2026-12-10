@@ -11,8 +11,7 @@
 //! Die Fusion nutzt die produktive API `contextra_engine::search::fusion::fuse_weighted`
 //! (`D-135`).
 
-use contextra_engine::search::fusion::{fuse_weighted, FusedHit, SignalHit, WeightedSignal};
-use contextra_types::ChunkSlot;
+use contextra_engine::search::fusion::{fuse_weighted, FusedHit, WeightedSignal};
 use serde::{Deserialize, Serialize};
 
 use crate::metrics::AggregateMetrics;
@@ -70,26 +69,28 @@ pub fn fuse_via_engine_weighted_rrf(signals: &[WeightedSignal<'_>], k: usize) ->
 #[allow(clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
+    use contextra_engine::search::fusion::SignalHit;
+    use contextra_types::ChunkSlot;
 
     #[test]
     fn test_matrix_weighted_rrf_uses_engine_fusion() {
         let s1 = [
             SignalHit {
-                slot: ChunkSlot::new(1),
+                slot: ChunkSlot(1),
                 score: 0.9,
             },
             SignalHit {
-                slot: ChunkSlot::new(2),
+                slot: ChunkSlot(2),
                 score: 0.5,
             },
         ];
         let s2 = [
             SignalHit {
-                slot: ChunkSlot::new(2),
+                slot: ChunkSlot(2),
                 score: 0.8,
             },
             SignalHit {
-                slot: ChunkSlot::new(3),
+                slot: ChunkSlot(3),
                 score: 0.4,
             },
         ];
@@ -108,6 +109,6 @@ mod tests {
             10,
         );
         assert_eq!(fused.len(), 3);
-        assert_eq!(fused[0].slot, ChunkSlot::new(2));
+        assert_eq!(fused[0].slot, ChunkSlot(2));
     }
 }

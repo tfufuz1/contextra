@@ -3,7 +3,7 @@
 // ZWECK: Reproduzierbarer Benchmark-Harness für Retrieval-Qualität & LongMemEval / LoCoMo Regressions-Suite mit echten Embeddings
 // INVARIANTEN: Standalone, reproduzierbar, synthetischer Korpus mit Ground-Truth-Annotationen.
 
-use contextra_engine::{Contextra, ContextraConfig};
+use contextra_bench::engine_harness::BenchStore;
 use contextra_types::Result;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -606,68 +606,46 @@ async fn run_scenario_a(
     docs: &[SyntheticDocument],
     queries: &[GroundTruthQuery],
 ) -> Result<ScenarioComparison> {
-    let db_cfg = ContextraConfig {
-        dimension: 768,
-        ..Default::default()
-    };
-
     // 1. Evaluate WITHOUT Context Prefix (Baseline)
     let baseline_retrieved = {
         let temp_dir = TempDir::new()?;
-        let db = Contextra::open_with_config(temp_dir.path(), db_cfg.clone()).await?;
-        let col = db.collection("baseline_prefix_test").await?;
+        let col = BenchStore::open(temp_dir.path(), "baseline_prefix_test", 768).await?;
 
         for doc in docs {
-            let metadata = serde_json::json!({
-                "title": doc.title,
-                "text": doc.raw_content,
-            });
-            col.insert(&doc.id, &doc.embedding, Some(metadata)).await?;
+            let text = format!("{}\n{}", doc.title, doc.raw_content);
+            col.insert(&doc.id, &doc.embedding, text).await?;
         }
 
         let mut retrieved_all = Vec::with_capacity(queries.len());
         for q in queries {
-            let res = col
-                .query()
-                .text(&q.query_text)
-                .embedding(&q.query_embedding)
-                .k(5)
-                .execute()
+            let ids = col
+                .search(Some(&q.query_text), Some(&q.query_embedding), 5)
                 .await?;
-            let ids: Vec<String> = res.into_iter().map(|r| r.id).collect();
             retrieved_all.push(ids);
         }
+        col.close().await?;
         retrieved_all
     };
 
     // 2. Evaluate WITH Context Prefix
     let prefix_retrieved = {
         let temp_dir = TempDir::new()?;
-        let db = Contextra::open_with_config(temp_dir.path(), db_cfg.clone()).await?;
-        let col = db.collection("context_prefix_test").await?;
+        let col = BenchStore::open(temp_dir.path(), "context_prefix_test", 768).await?;
 
         for doc in docs {
             let prefixed_text = format!("{}{}", doc.context_prefix, doc.raw_content);
-            let metadata = serde_json::json!({
-                "title": doc.title,
-                "text": prefixed_text,
-                "has_context_prefix": true,
-            });
-            col.insert(&doc.id, &doc.embedding, Some(metadata)).await?;
+            let text = format!("{}\n{}", doc.title, prefixed_text);
+            col.insert(&doc.id, &doc.embedding, text).await?;
         }
 
         let mut retrieved_all = Vec::with_capacity(queries.len());
         for q in queries {
-            let res = col
-                .query()
-                .text(&q.query_text)
-                .embedding(&q.query_embedding)
-                .k(5)
-                .execute()
+            let ids = col
+                .search(Some(&q.query_text), Some(&q.query_embedding), 5)
                 .await?;
-            let ids: Vec<String> = res.into_iter().map(|r| r.id).collect();
             retrieved_all.push(ids);
         }
+        col.close().await?;
         retrieved_all
     };
 
