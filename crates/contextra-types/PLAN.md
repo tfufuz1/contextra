@@ -109,7 +109,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 1 | `F1.3` | `ErrorClass` und `class()` in `error.rs`; Zuordnung nach `D-110` (`Conflict(Box<str>)` Zeile 337 → `Conflict`) | `error_class_covers_all_variants` (rot: Funktion fehlt) | Test grün, Arch-Gate kein `_ =>` | S | 0 % |
 | 2 | `V1` | `ProvenanceRecord` aus `contextra-rank` übernehmen | `provenance_roundtrip` in `types/tests` (rot: Typ fehlt) | `rank` re-exportiert nur noch | S | 0 % |
 | 3 | `F1.5` | `ConfigFingerprint` und `sha2` entfernen (nach `F1.8`/`V1`, wenn Nutzer weg sind) | `cargo tree -p contextra-types -e normal | rg sha2` leer (rot: vorhanden) | keine `sha2`-Kante | S | 90 % |
-| 4 | `F1.5` | `bincode` aus `error.rs`, `error_dto.rs` durch `serde_json` ersetzen | Roundtrip-Test `error_dto` mit `serde_json` (rot: API fehlt) | `cargo deny` ohne `bincode` | S | 50 % |
+| 4 | `F1.5` | ✔ `bincode` aus `error.rs`, `error_dto.rs` durch `serde_json` ersetzen | Roundtrip-Test `error_dto` mit `serde_json` (rot: API fehlt) | `cargo deny` ohne `bincode` | S | 50 % |
 | 5 | `F1.5` | Feature `docid-128` und `auto-extraction-opt-out` entfernen | Build mit `--all-features` ohne `u128`-Zweig (rot: Feature existiert) | Feature-Liste leer | S | 100 % |
 
 ## 11. Teststrategie
@@ -150,3 +150,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-126 |
 | 09.12.2026 | `84f79ae2f` | Schritt 1: `ErrorClass` und `class()` (ohne Wildcard), `retryable()` nur `Overloaded`; Test `error_class_suite` | D-110 |
+| 10.12.2026 | `HEAD` | Schritt 4: Variante `ContextraError::Bincode` und Abhängigkeit `bincode` entfernt (auch aus Tests); Golden-Tests der Kennungen auf JSON; Arch-Gate `f15_types_ohne_bincode` (rot vorher). `text` behält eigenes `bincode` bis `text` `F1.5` | D-126 |

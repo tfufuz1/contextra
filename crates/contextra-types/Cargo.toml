@@ -22,7 +22,6 @@ auto-extraction-opt-out = []
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-bincode = { workspace = true }
 ahash = { workspace = true, features = ["serde"] }
 blake3 = { workspace = true }
 sha2 = "0.10"

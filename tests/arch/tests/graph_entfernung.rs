@@ -232,6 +232,20 @@ fn g3_graph_ohne_bincode_und_arc_swap() -> Result<(), String> {
     }
 }
 
+/// types `F1.5` Schritt 4 (`D-126`, `W-53`): `contextra-types` ohne `bincode`, auch nicht in Tests.
+#[test]
+fn f15_types_ohne_bincode() -> Result<(), String> {
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-types/Cargo.toml");
+    let src = std::fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
+    let treffer = verbotene_abhaengigkeiten(&src);
+    if treffer.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("contextra-types hängt ab von {treffer:?} (types F1.5)"))
+    }
+}
+
 #[test]
 fn g3_selbsttest_abhaengigkeitssuche() {
     let probe = "[dependencies]\nbincode = { workspace = true }\narc-swap = \"1.7\"\n[features]\nbincode = []\n";
