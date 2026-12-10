@@ -2,7 +2,7 @@
 //!
 //! Buendelt Lese-, Schreib-, Wartungs- und Kompaktierungsoperationen.
 
-pub(super) mod compaction;
+pub(crate) mod compaction;
 mod maintenance;
 pub(super) mod read;
 mod write;

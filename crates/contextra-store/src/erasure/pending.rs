@@ -188,6 +188,21 @@ impl PendingDelete {
         self.drain_pending().await
     }
 
+    /// Ob noch Einträge auf ihre Löschung warten (`seal` verweigert dann, WPS-06).
+    pub async fn has_outstanding(&self) -> bool {
+        !self.state.lock().await.entries.is_empty()
+    }
+
+    /// Ob einer der Pfade noch in der Liste steht, also physisch oder per `sync_dir` nicht
+    /// bestätigt entfernt ist.
+    pub async fn any_outstanding(&self, paths: &[PathBuf]) -> bool {
+        let st = self.state.lock().await;
+        paths.iter().any(|p| {
+            p.strip_prefix(&self.data_dir)
+                .is_ok_and(|r| st.entries.contains(r.to_string_lossy().as_ref()))
+        })
+    }
+
     /// Versucht, alle aktuell in der Liste stehenden Dateien physisch zu entfernen.
     pub async fn drain_pending(&self) -> Result<u32, ErasureError> {
         let mut st = self.state.lock().await;

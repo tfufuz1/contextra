@@ -231,7 +231,17 @@ async fn erase_segments_inner(
             deps.io
                 .write_atomic(&deps.data_dir.join(&file), bytes)
                 .await
-                .map_err(io_err)?;
+                .map_err(|e| {
+                    // ENOSPC ist kein Defekt, sondern `Pending { blocker: NoSpace }` (WPS-06).
+                    if crate::lsm::ops::compaction::is_enospc_error(&e) {
+                        ErasureError::InsufficientSpace {
+                            needed: len,
+                            available: 0,
+                        }
+                    } else {
+                        io_err(e)
+                    }
+                })?;
             freed = freed.saturating_add(seg.len.saturating_sub(len));
             slots_done =
                 slots_done.saturating_add(u64::try_from(rw.erased.len()).unwrap_or(u64::MAX));
@@ -266,6 +276,13 @@ async fn erase_segments_inner(
             .remove_after_commit(&obsolete)
             .await
             .map_err(|e| ErasureError::Io(format!("segment cleanup: {e}")))?;
+        // Die alten Dateien tragen noch die Nutzdaten: Phase erst fertig, wenn sie samt
+        // `sync_dir` entfernt sind; sonst wiederholbarer Fehler statt stillem Erfolg.
+        if pending.any_outstanding(&obsolete).await {
+            return Err(ErasureError::Io(
+                "segment cleanup: old segments still pending deletion".into(),
+            ));
+        }
         Ok((slots_done, freed))
     })
     .await
