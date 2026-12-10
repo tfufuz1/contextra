@@ -58,6 +58,19 @@ impl OllamaEmbedder {
         }
     }
 
+    /// Übernimmt einen fertig konfigurierten Client (Audit-Sink, Policy; Provider-Fabrik).
+    pub fn from_client(client: OllamaClient, model: impl Into<String>) -> Self {
+        let model = model.into();
+        let expected_dimension = known_dimension(&model);
+        Self {
+            client,
+            model,
+            concurrency: 8,
+            expected_dimension,
+            observed_dimension: Arc::new(Mutex::new(None)),
+        }
+    }
+
     pub fn with_defaults() -> Self {
         Self::new(DEFAULT_BASE_URL, DEFAULT_EMBED_MODEL)
     }

@@ -29,6 +29,8 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 regex = "1.13"
 thiserror = { workspace = true }
+# Provider-Fingerabdruck (D-138); bereits Workspace-Abhängigkeit.
+blake3 = { workspace = true }
 
 # HTTP stack dependencies
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"], optional = true }
