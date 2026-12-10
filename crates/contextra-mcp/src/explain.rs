@@ -82,16 +82,33 @@ impl McpServer {
             "default"
         };
 
-        let col = self.db.collection(col_name).await.map_err(McpError::from)?;
-        let doc_opt = col.get(id).await.map_err(McpError::from)?;
+        let doc_opt = match self.find_collection(col_name).await? {
+            None => None,
+            Some(col) => match col
+                .get(
+                    &crate::store_access::doc_key(id)?,
+                    &self.principal(),
+                    contextra::ScopeOpts::default(),
+                )
+                .await
+            {
+                Ok(doc) => Some(doc),
+                Err(contextra::ContextraError::NotFound(_)) => None,
+                Err(e) => return Err(McpError::from(e)),
+            },
+        };
 
         let (provenance_opt, explanation) = match doc_opt {
             Some(doc) => {
+                // Provenienz liegt als JSON-Text in den Metadaten des ersten Chunks.
                 let prov_opt: Option<ProvenanceRecord> = doc
-                    .metadata
-                    .as_ref()
-                    .and_then(|m| m.get("provenance"))
-                    .and_then(|p| serde_json::from_value(p.clone()).ok());
+                    .chunks
+                    .first()
+                    .and_then(|c| c.metadata.get("provenance"))
+                    .and_then(|p| match p {
+                        contextra::MetadataScalar::Str(s) => serde_json::from_str(s).ok(),
+                        _ => None,
+                    });
 
                 let expl = match &prov_opt {
                     Some(prov) => prov.explain_human_readable(),
@@ -126,7 +143,6 @@ mod tests {
     use super::*;
     use crate::protocol::JsonRpcRequest;
     use crate::sandbox::{McpSandbox, SandboxPolicy};
-    use contextra::Contextra;
     use contextra_ports::BoxFuture;
     use serde_json::json;
     use std::sync::Arc;
@@ -164,9 +180,8 @@ mod tests {
 
     async fn create_explain_test_server() -> (Arc<McpServer>, TempDir) {
         let tmp = TempDir::new().expect("temp dir");
-        let db = Contextra::open(tmp.path()).await.expect("open db");
-        let collection = db.collection("default").await.expect("collection");
-        let dim = collection.dimension();
+        let db = contextra::open(tmp.path()).await.expect("open db");
+        let dim = 384;
         let embedder = Arc::new(MockEmbedder { dimension: dim });
         let policy = SandboxPolicy {
             allow_db_reads: true,

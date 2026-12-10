@@ -54,9 +54,8 @@ impl contextra_ports::EmbeddingProvider for MockEmbedder {
 
 async fn create_test_server() -> (Arc<McpServer>, TempDir) {
     let tmp = TempDir::new().expect("temp dir");
-    let db = Contextra::open(tmp.path()).await.expect("open db");
-    let col = db.collection("default").await.expect("collection");
-    let dim = col.dimension();
+    let db = contextra::open(tmp.path()).await.expect("open db");
+    let dim = 384;
 
     let policy = SandboxPolicy {
         allow_db_reads: true,
@@ -77,7 +76,7 @@ async fn create_test_server() -> (Arc<McpServer>, TempDir) {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_server_constructors_and_builder_options() {
     let tmp = TempDir::new().expect("temp dir");
-    let db = Arc::new(Contextra::open(tmp.path()).await.expect("open db"));
+    let db = Arc::new(contextra::open(tmp.path()).await.expect("open db"));
     let embedder = Arc::new(MockEmbedder::new(128));
 
     // 1. McpServer::new default constructor

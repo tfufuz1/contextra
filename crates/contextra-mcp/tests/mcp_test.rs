@@ -51,9 +51,8 @@ impl contextra_ports::EmbeddingProvider for MockEmbedder {
 
 async fn setup_app() -> (McpServer, TempDir) {
     let tmp = TempDir::new().expect("temp dir");
-    let db = Contextra::open(tmp.path()).await.expect("open db");
-    let collection = db.collection("my_docs").await.expect("collection");
-    let dim = collection.dimension();
+    let db = contextra::open(tmp.path()).await.expect("open db");
+    let dim = 384;
     let embedder = Arc::new(MockEmbedder { dimension: dim });
     let server =
         McpServer::with_write_permission(Arc::new(db), embedder, true).expect("server new");
@@ -63,9 +62,8 @@ async fn setup_app() -> (McpServer, TempDir) {
 #[tokio::test]
 async fn test_sandbox_policy_enforcement() {
     let tmp = TempDir::new().expect("temp dir");
-    let db = Contextra::open(tmp.path()).await.expect("open db");
-    let collection = db.collection("my_docs").await.expect("collection");
-    let dim = collection.dimension();
+    let db = contextra::open(tmp.path()).await.expect("open db");
+    let dim = 384;
     let embedder = Arc::new(MockEmbedder { dimension: dim });
 
     // Restrictive policy: DB writes denied
@@ -497,17 +495,10 @@ async fn test_mcp_insert_multi_chunk_document() {
     assert_eq!(insert_res["ok"], true);
     assert_eq!(insert_res["id"], "doc_multi");
 
-    let chunks_inserted = insert_res["chunks_inserted"].as_u64().unwrap();
-    assert!(
-        chunks_inserted > 1,
-        "Expected document to be split into multiple chunks, got {chunks_inserted}"
-    );
+    // Ohne Chunker-Kante (`FA-03`) wird ein Dokument als genau ein Chunk geschrieben.
+    assert_eq!(insert_res["chunks_inserted"], 1);
+    assert_eq!(insert_res["chunk_ids"], json!(["doc_multi"]));
 
-    let chunk_ids = insert_res["chunk_ids"].as_array().unwrap();
-    assert_eq!(chunk_ids.len() as u64, chunks_inserted);
-    assert_eq!(chunk_ids[0], "doc_multi:chunk:0");
-
-    // Retrieve chunk 0 via contextra_get
     let req_get = JsonRpcRequest {
         jsonrpc: "2.0".to_string(),
         id: Some(json!(11)),
@@ -515,7 +506,7 @@ async fn test_mcp_insert_multi_chunk_document() {
         params: json!({
             "name": "contextra_get",
             "arguments": {
-                "id": "doc_multi:chunk:0",
+                "id": "doc_multi",
                 "collection": "my_docs"
             }
         }),
@@ -524,11 +515,11 @@ async fn test_mcp_insert_multi_chunk_document() {
     let get_response = server.handle(req_get).await;
     let get_val = serde_json::to_value(&get_response).unwrap();
     let get_text = get_val["result"]["content"][0]["text"].as_str().unwrap();
-    let chunk_doc: serde_json::Value = serde_json::from_str(get_text).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(get_text).unwrap();
 
-    assert_eq!(chunk_doc["metadata"]["source_id"], "doc_multi");
-    assert_eq!(chunk_doc["metadata"]["department"], "R&D");
-    assert_eq!(chunk_doc["metadata"]["chunk_index"], 0);
+    assert_eq!(doc["metadata"]["source_id"], "doc_multi");
+    assert_eq!(doc["metadata"]["department"], "R&D");
+    assert_eq!(doc["metadata"]["text"], markdown_doc.as_str());
 }
 
 #[tokio::test]
@@ -569,15 +560,9 @@ async fn test_mcp_insert_large_document_over_2000_tokens() {
     assert_eq!(insert_res["ok"], true);
     assert_eq!(insert_res["id"], "large_doc_2000");
 
-    let chunks_inserted = insert_res["chunks_inserted"].as_u64().unwrap();
-    assert!(
-        chunks_inserted >= 5,
-        "Expected large >2000 token doc to produce at least 5 chunks, got {chunks_inserted}"
-    );
-
-    let chunk_ids = insert_res["chunk_ids"].as_array().unwrap();
-    assert_eq!(chunk_ids.len() as u64, chunks_inserted);
-    assert_eq!(chunk_ids[0], "large_doc_2000:chunk:0");
+    // Ohne Chunker-Kante (`FA-03`): ein Chunk, der Volltext bleibt vollständig erhalten.
+    assert_eq!(insert_res["chunks_inserted"], 1);
+    assert_eq!(insert_res["chunk_ids"], json!(["large_doc_2000"]));
 }
 
 #[tokio::test]
@@ -665,9 +650,8 @@ async fn test_mcp_prompt_injection_quarantine_modes_integration() {
     use contextra_mcp::{PromptInjectionGuard, QuarantinePolicy, SecurityAuditLogger};
 
     let tmp = TempDir::new().expect("temp dir");
-    let db = Contextra::open(tmp.path()).await.expect("open db");
-    let collection = db.collection("my_docs").await.expect("collection");
-    let dim = collection.dimension();
+    let db = contextra::open(tmp.path()).await.expect("open db");
+    let dim = 384;
     let embedder = Arc::new(MockEmbedder { dimension: dim });
 
     // 1. Escalate mode setup

@@ -50,9 +50,8 @@ impl contextra_ports::EmbeddingProvider for MockEmbedder {
 
 async fn create_test_server() -> (Arc<McpServer>, TempDir) {
     let tmp = TempDir::new().expect("temp dir");
-    let db = Contextra::open(tmp.path()).await.expect("open db");
-    let col = db.collection("default").await.expect("collection");
-    let dim = col.dimension();
+    let db = contextra::open(tmp.path()).await.expect("open db");
+    let dim = 384;
 
     let policy = SandboxPolicy {
         allow_db_reads: true,
@@ -242,7 +241,7 @@ async fn test_crud_drop_collection_preflight_and_tenant_origin() {
     };
     let _ = server.handle(req_create).await;
 
-    // 5. Successful drop collection with configured tenant and key
+    // 5. Bestätigter Drop mit Server-Tenant: ohne Engine-Gegenstück ehrlich abgewiesen (`FA-01`)
     let req_ok = JsonRpcRequest {
         jsonrpc: "2.0".to_string(),
         id: Some(json!(34)),
@@ -258,10 +257,10 @@ async fn test_crud_drop_collection_preflight_and_tenant_origin() {
     };
     let resp_ok = server.handle(req_ok).await;
     let res = resp_ok.result.unwrap();
-    assert_ne!(res["isError"], true);
+    assert_eq!(res["isError"], true);
     let text = res["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("\"ok\":true"));
-    assert!(text.contains("\"deleted\":true"));
+    assert!(text.contains("Capability unsupported: mcp.drop_collection"));
+    assert!(text.contains("col_to_drop"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -324,7 +323,18 @@ async fn test_crud_handle_delete_boundaries_and_semantics() {
         .unwrap()
         .contains("id length exceeds limit"));
 
-    // 4. Successful single delete
+    // 4. Successful single delete (vorher anlegen)
+    let req_insert = JsonRpcRequest {
+        jsonrpc: "2.0".to_string(),
+        id: Some(json!(43)),
+        method: "tools/call".to_string(),
+        params: json!({
+            "name": "contextra_insert",
+            "arguments": { "id": "doc1", "text": "zu löschen" }
+        }),
+    };
+    let resp_insert = server.handle(req_insert).await;
+    assert_ne!(resp_insert.result.unwrap()["isError"], true);
     let req_ok = JsonRpcRequest {
         jsonrpc: "2.0".to_string(),
         id: Some(json!(44)),

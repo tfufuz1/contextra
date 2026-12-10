@@ -9,7 +9,6 @@
 #[cfg(test)]
 use crate::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::McpServer;
-use contextra::Contextra;
 use contextra_ports::BoxFuture;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -58,9 +57,8 @@ async fn create_mock_server_with_write_and_egress(
 ) -> (Arc<McpServer>, TempDir) {
     use crate::sandbox::{McpSandbox, SandboxPolicy};
     let tmp = TempDir::new().expect("temp dir"); // expect
-    let db = Contextra::open(tmp.path()).await.expect("open db"); // expect
-    let collection = db.collection("default").await.expect("collection"); // expect
-    let dim = collection.dimension();
+    let db = contextra::open(tmp.path()).await.expect("open db"); // expect
+    let dim = 384;
     let embedder = Arc::new(MockEmbedder { dimension: dim });
     let policy = SandboxPolicy {
         allow_db_reads: true,
@@ -575,6 +573,11 @@ async fn test_inv_no_forbidden_phrases() {
     }
 
     // 2. Verify single doc delete returns clean deletion object without residual keys
+    let insert_req = make_request(
+        "contextra_insert",
+        json!({ "collection": "default", "id": "dummy_check_id", "text": "x" }),
+    );
+    let _ = server.handle(insert_req).await;
     let delete_req = make_request(
         "contextra_delete",
         json!({

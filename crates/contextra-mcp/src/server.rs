@@ -30,7 +30,7 @@ pub struct McpServer {
     pub tenant_id: Option<TenantId>,
     /// Erase tools are opt-in and default to disabled.
     pub allow_erase: bool,
-    pub(crate) fingerprint: Option<contextra::EmbeddingFingerprint>,
+    pub(crate) fingerprint: Option<Vec<u8>>,
 }
 
 impl McpServer {
