@@ -9,8 +9,12 @@ use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
 
 // ANCHOR[contextra-graph:TESTS-INTEGRATION-GRAPH-001]
-#[tokio::test]
-async fn test_graph_integration_pipeline() {
+#[test]
+fn test_graph_integration_pipeline() {
+    contextra_graph::test_doubles::block_on(test_graph_integration_pipeline_body())
+}
+
+async fn test_graph_integration_pipeline_body() {
     let graph = CsrGraph::new();
     let tx1 = TxId::new(400);
 
@@ -31,13 +35,10 @@ async fn test_graph_integration_pipeline() {
     graph.add_edge(tx1, edge_b).await.expect("valid edge");
 
     // 3. Commit
-    graph.commit(tx1).await.expect("commit");
+    graph.commit(tx1);
 
     // 4. Validate Traversal
-    let results = graph
-        .traverse(EntityId::new(10), 1)
-        .await
-        .expect("traverse");
+    let results = graph.traverse(EntityId::new(10), 1).expect("traverse");
 
     assert_eq!(results.len(), 2);
     // Highest weight should be first (ChildA / 20)
@@ -52,8 +53,12 @@ async fn test_graph_integration_pipeline() {
 }
 
 // ANCHOR[contextra-graph:TESTS-INTEGRATION-GRAPH-002]
-#[tokio::test]
-async fn test_temporal_graph_time_travel() {
+#[test]
+fn test_temporal_graph_time_travel() {
+    contextra_graph::test_doubles::block_on(test_temporal_graph_time_travel_body())
+}
+
+async fn test_temporal_graph_time_travel_body() {
     let graph = CsrGraph::new();
     let tx1 = TxId::new(1);
     let tx2 = TxId::new(100);
@@ -72,26 +77,28 @@ async fn test_temporal_graph_time_travel() {
     let edge_ab =
         Edge::new(EntityId::new(1), EntityId::new(2), "knows").with_validity(Some(tx1), Some(tx2));
     graph.add_edge(tx1, edge_ab).await.unwrap();
-    graph.commit(tx1).await.unwrap();
+    graph.commit(tx1);
 
     // Bei as_of=tx1: Kante sichtbar
     let res1 = graph
-        .traverse_at_time(EntityId::new(1), 1, tx1)
-        .await
+        .traverse_bitemporal(EntityId::new(1), 1, tx1, None)
         .unwrap();
     assert!(!res1.is_empty(), "Kante muss bei as_of=tx1 sichtbar sein");
 
     // Bei as_of=tx2: Kante NICHT sichtbar (valid_to=tx2 exklusiv)
     let res2 = graph
-        .traverse_at_time(EntityId::new(1), 1, tx2)
-        .await
+        .traverse_bitemporal(EntityId::new(1), 1, tx2, None)
         .unwrap();
     assert!(res2.is_empty(), "Kante muss bei as_of=tx2 abgelaufen sein");
 }
 
 // ANCHOR[contextra-graph:TESTS-INTEGRATION-GRAPH-003]
-#[tokio::test]
-async fn test_bitemporal_graph_time_travel_integration() {
+#[test]
+fn test_bitemporal_graph_time_travel_integration() {
+    contextra_graph::test_doubles::block_on(test_bitemporal_graph_time_travel_integration_body())
+}
+
+async fn test_bitemporal_graph_time_travel_integration_body() {
     let graph = CsrGraph::new();
     let tx1 = TxId::new(1);
     let id_company = EntityId::new(100);
@@ -113,27 +120,24 @@ async fn test_bitemporal_graph_time_travel_integration() {
         .with_business_validity(Some(1672531200000), Some(1767139200000));
 
     graph.add_edge(tx1, contract_edge).await.unwrap();
-    graph.commit(tx1).await.unwrap();
+    graph.commit(tx1);
 
     // 1. System time tx1, Business time in 2022 (before contract) -> NOT visible
     let res_2022 = graph
-        .traverse_at_bitemporal(id_company, 1, tx1, Some(1640995200000))
-        .await
+        .traverse_bitemporal(id_company, 1, tx1, Some(1640995200000))
         .unwrap();
     assert!(res_2022.is_empty(), "Contract not yet effective in 2022");
 
     // 2. System time tx1, Business time in 2024 (during contract) -> VISIBLE
     let res_2024 = graph
-        .traverse_at_bitemporal(id_company, 1, tx1, Some(1704067200000))
-        .await
+        .traverse_bitemporal(id_company, 1, tx1, Some(1704067200000))
         .unwrap();
     assert_eq!(res_2024.len(), 1, "Contract active in 2024");
     assert_eq!(at(&res_2024, 0).0, id_contractor);
 
     // 3. System time tx1, Business time in 2026 (after contract) -> NOT visible
     let res_2026 = graph
-        .traverse_at_bitemporal(id_company, 1, tx1, Some(1767225600000))
-        .await
+        .traverse_bitemporal(id_company, 1, tx1, Some(1767225600000))
         .unwrap();
     assert!(res_2026.is_empty(), "Contract expired in 2026");
 }

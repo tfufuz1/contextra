@@ -7,18 +7,15 @@
 use super::super::graph_write::CsrGraph;
 use ahash::{AHashMap as HashMap, AHashSet as HashSet};
 use contextra_types::EntityId;
-use contextra_types::Result;
 
 impl CsrGraph {
-    pub async fn pagerank(
+    pub fn pagerank(
         &self,
         damping_factor: f32,
         max_iterations: usize,
         tolerance: f32,
     ) -> HashMap<EntityId, f32> {
-        if let Err(err) = self.compact_async().await {
-            tracing::warn!(error = %err, "compact_async failed during pagerank compaction");
-        }
+        self.compact_within_budget();
         let inner = self.inner_read();
         let n = inner.reverse_map.len();
         if n == 0 {
@@ -90,49 +87,44 @@ impl CsrGraph {
         result
     }
 
-    pub async fn get_deleted_node_indices(&self) -> Result<HashSet<usize>> {
-        if self.storage.is_none() {
-            return Ok(HashSet::new());
-        }
-        let entity_ids: Vec<(usize, EntityId)> = {
-            let inner = self.inner_read();
-            inner.reverse_map.iter().copied().enumerate().collect()
-        };
-        let mut deleted_indices = HashSet::new();
-        for (idx, entity_id) in entity_ids {
-            if self.is_entity_deleted(entity_id).await? {
-                deleted_indices.insert(idx);
-            }
-        }
-        Ok(deleted_indices)
+    /// Indizes gelöschter Knoten: `id_map` zeigt für ihre Kennung nicht mehr auf sie.
+    ///
+    /// Reine RAM-Sicht (`I-GRA-4`); Platzhalter-Knoten aus Kanten ohne Entität gelten
+    /// nicht als gelöscht.
+    pub(crate) fn deleted_view(&self) -> crate::DeletedView {
+        let inner = self.inner_read();
+        let geloescht: HashSet<usize> = inner
+            .reverse_map
+            .iter()
+            .enumerate()
+            .filter(|(idx, id)| inner.id_map.get(id) != Some(idx))
+            .map(|(idx, _)| idx)
+            .collect();
+        crate::DeletedView::from_nodes(geloescht)
     }
 
-    pub async fn deleted_view(&self) -> Result<crate::DeletedView> {
-        Ok(crate::DeletedView::from_nodes(
-            self.get_deleted_node_indices().await?,
-        ))
-    }
-
-    pub async fn personalized_page_rank_with_context_async(
+    /// Personalized PageRank auf dem aktuellen Snapshot mit wiederverwendbarem Arbeitsspeicher.
+    pub fn personalized_page_rank_with_context(
         &self,
         seed_nodes: &[EntityId],
         config: &contextra_types::PprConfig,
         ctx: &mut crate::PprContext,
-    ) -> Result<Vec<(EntityId, f32)>> {
-        let deleted_view = self.deleted_view().await?;
-        if let Err(err) = self.compact_async().await {
-            tracing::warn!(
-                error = %err,
-                "compact_async failed during personalized_page_rank_with_context_async compaction"
-            );
-        }
+    ) -> Vec<(EntityId, f32)> {
+        let deleted_view = self.deleted_view();
+        self.compact_within_budget();
         let inner = self.inner_read();
-        Ok(crate::ppr::compute_ppr_with_context(
-            &inner,
-            seed_nodes,
-            config,
-            &deleted_view,
-            ctx,
-        ))
+        crate::ppr::compute_ppr_with_context(&inner, seed_nodes, config, &deleted_view, ctx)
+    }
+
+    /// Personalized PageRank auf dem aktuellen Snapshot.
+    pub fn personalized_page_rank(
+        &self,
+        seed_nodes: &[EntityId],
+        config: &contextra_types::PprConfig,
+    ) -> Vec<(EntityId, f32)> {
+        let deleted_view = self.deleted_view();
+        self.compact_within_budget();
+        let inner = self.inner_read();
+        crate::ppr::compute_ppr(&inner, seed_nodes, config, &deleted_view)
     }
 }

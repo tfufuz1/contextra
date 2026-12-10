@@ -43,7 +43,7 @@ impl<T: Clone> Default for CowVec<T> {
 }
 
 impl<T: Clone> CowVec<T> {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             root: Vec::new(),
             len: 0,
@@ -51,18 +51,18 @@ impl<T: Clone> CowVec<T> {
     }
 
     #[inline]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.len
     }
 
     #[allow(dead_code)]
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
 
     #[inline]
-    pub fn get(&self, idx: usize) -> Option<&T> {
+    pub(crate) fn get(&self, idx: usize) -> Option<&T> {
         if idx >= self.len {
             return None;
         }
@@ -76,7 +76,7 @@ impl<T: Clone> CowVec<T> {
     }
 
     #[inline]
-    pub fn get_mut(&mut self, idx: usize) -> Option<&mut T> {
+    pub(crate) fn get_mut(&mut self, idx: usize) -> Option<&mut T> {
         if idx >= self.len {
             return None;
         }
@@ -88,7 +88,7 @@ impl<T: Clone> CowVec<T> {
         leaf_vec.get_mut(leaf)
     }
 
-    pub fn push(&mut self, val: T) {
+    pub(crate) fn push(&mut self, val: T) {
         let idx = self.len;
         let top = idx >> TOP_SHIFT;
         let mid = (idx >> LEAF_SHIFT) & MID_MASK;
@@ -110,7 +110,7 @@ impl<T: Clone> CowVec<T> {
         self.len += 1;
     }
 
-    pub fn resize(&mut self, new_len: usize, val: T) {
+    pub(crate) fn resize(&mut self, new_len: usize, val: T) {
         if new_len <= self.len {
             self.truncate(new_len);
             return;
@@ -121,7 +121,7 @@ impl<T: Clone> CowVec<T> {
         }
     }
 
-    pub fn truncate(&mut self, new_len: usize) {
+    pub(crate) fn truncate(&mut self, new_len: usize) {
         if new_len >= self.len {
             return;
         }
@@ -146,12 +146,12 @@ impl<T: Clone> CowVec<T> {
         self.len = new_len;
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.root.clear();
         self.len = 0;
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
         self.root
             .iter()
             .flat_map(|mid| mid.iter())
@@ -159,7 +159,7 @@ impl<T: Clone> CowVec<T> {
     }
 
     #[inline]
-    pub fn capacity(&self) -> usize {
+    pub(crate) fn capacity(&self) -> usize {
         self.root
             .iter()
             .flat_map(|mid| mid.iter())
@@ -221,7 +221,7 @@ impl Default for CowIdMap {
 }
 
 impl CowIdMap {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             root: std::array::from_fn(|_| None),
             len: 0,
@@ -229,17 +229,17 @@ impl CowIdMap {
     }
 
     #[inline]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.len
     }
 
     #[inline]
-    pub fn get(&self, key: &EntityId) -> Option<&InternalIndex> {
+    pub(crate) fn get(&self, key: &EntityId) -> Option<&InternalIndex> {
         let (top, sub) = shard_coords(key.inner());
         self.root.get(top)?.as_ref()?.get(sub)?.as_ref()?.get(key)
     }
 
-    pub fn insert(&mut self, key: EntityId, value: InternalIndex) -> Option<InternalIndex> {
+    pub(crate) fn insert(&mut self, key: EntityId, value: InternalIndex) -> Option<InternalIndex> {
         let (top, sub) = shard_coords(key.inner());
         // `shard_coords` liefert nur Werte < 32: die `None`-Zweige sind unerreichbar.
         let sub_arc = self
@@ -256,7 +256,7 @@ impl CowIdMap {
         prev
     }
 
-    pub fn remove(&mut self, key: &EntityId) -> Option<InternalIndex> {
+    pub(crate) fn remove(&mut self, key: &EntityId) -> Option<InternalIndex> {
         let (top, sub) = shard_coords(key.inner());
         let sub_arc = self.root.get_mut(top)?.as_mut()?;
         if !sub_arc.get(sub)?.as_ref()?.contains_key(key) {
@@ -272,7 +272,7 @@ impl CowIdMap {
     }
 
     #[inline]
-    pub fn capacity(&self) -> usize {
+    pub(crate) fn capacity(&self) -> usize {
         self.root
             .iter()
             .flatten()
@@ -310,7 +310,7 @@ impl Default for CowPendingEdges {
 }
 
 impl CowPendingEdges {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             root: std::array::from_fn(|_| None),
             node_count: 0,
@@ -318,17 +318,17 @@ impl CowPendingEdges {
     }
 
     #[inline]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.node_count
     }
 
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.node_count == 0
     }
 
     #[inline]
-    pub fn get(&self, key: &InternalIndex) -> Option<&Vec<EdgePayload>> {
+    pub(crate) fn get(&self, key: &InternalIndex) -> Option<&Vec<EdgePayload>> {
         let (top, sub) = shard_coords(*key as u64);
         self.root
             .get(top)?
@@ -339,7 +339,7 @@ impl CowPendingEdges {
             .map(|arc| arc.as_ref())
     }
 
-    pub fn push_edge(&mut self, from: InternalIndex, edge: EdgePayload) {
+    pub(crate) fn push_edge(&mut self, from: InternalIndex, edge: EdgePayload) {
         let (top, sub) = shard_coords(from as u64);
         let Some(slot) = self.root.get_mut(top) else {
             return;
@@ -360,12 +360,12 @@ impl CowPendingEdges {
         }
     }
 
-    pub fn get_mut(&mut self, from: &InternalIndex) -> Option<&mut Vec<EdgePayload>> {
+    pub(crate) fn get_mut(&mut self, from: &InternalIndex) -> Option<&mut Vec<EdgePayload>> {
         self.get_mut_list(*from)
     }
 
     #[inline]
-    pub fn capacity(&self) -> usize {
+    pub(crate) fn capacity(&self) -> usize {
         self.root
             .iter()
             .flatten()
@@ -374,7 +374,7 @@ impl CowPendingEdges {
             .sum()
     }
 
-    pub fn get_mut_list(&mut self, from: InternalIndex) -> Option<&mut Vec<EdgePayload>> {
+    pub(crate) fn get_mut_list(&mut self, from: InternalIndex) -> Option<&mut Vec<EdgePayload>> {
         let (top, sub) = shard_coords(from as u64);
         self.get(&from)?;
         let sub_arc = self.root.get_mut(top)?.as_mut()?;
@@ -384,14 +384,14 @@ impl CowPendingEdges {
         Some(Arc::make_mut(list_arc))
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         for slot in &mut self.root {
             *slot = None;
         }
         self.node_count = 0;
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (InternalIndex, &Vec<EdgePayload>)> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (InternalIndex, &Vec<EdgePayload>)> {
         self.root
             .iter()
             .flatten()
@@ -400,7 +400,7 @@ impl CowPendingEdges {
             .flat_map(|shard| shard.iter().map(|(&k, v)| (k, v.as_ref())))
     }
 
-    pub fn values(&self) -> impl Iterator<Item = &Vec<EdgePayload>> {
+    pub(crate) fn values(&self) -> impl Iterator<Item = &Vec<EdgePayload>> {
         self.iter().map(|(_, v)| v)
     }
 }

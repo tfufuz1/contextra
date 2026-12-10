@@ -11,8 +11,12 @@ use contextra_types::{Edge, Entity, EntityId, TxId};
 use std::sync::Arc;
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-001]
-#[tokio::test]
-async fn test_remove_edge_uncompacted_and_compacted() {
+#[test]
+fn test_remove_edge_uncompacted_and_compacted() {
+    crate::test_doubles::block_on(test_remove_edge_uncompacted_and_compacted_body())
+}
+
+async fn test_remove_edge_uncompacted_and_compacted_body() {
     let graph = CsrGraph::new();
     let tx1 = TxId::new(1);
     let id_a = EntityId::new(1);
@@ -30,31 +34,35 @@ async fn test_remove_edge_uncompacted_and_compacted() {
         .add_edge(tx1, Edge::new(id_a, id_b, "rel"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx1).await.unwrap(); // unwrap
+    graph.commit(tx1); // unwrap
 
-    assert!(graph.neighbors(id_a).await.unwrap().contains(&id_b)); // unwrap
+    assert!(graph.neighbors(id_a).contains(&id_b)); // unwrap
 
     // Remove edge in tx2
     let tx2 = TxId::new(2);
     graph.remove_edge(tx2, id_a, id_b).await.unwrap(); // unwrap
-    graph.commit(tx2).await.unwrap(); // unwrap
+    graph.commit(tx2); // unwrap
 
     assert!(
-        !graph.neighbors(id_a).await.unwrap().contains(&id_b), // unwrap
+        !graph.neighbors(id_a).contains(&id_b), // unwrap
         "Edge A->B should not exist after remove_edge commit"
     );
 
     // Compact graph and verify edge remains removed
     graph.compact();
     assert!(
-        !graph.neighbors(id_a).await.unwrap().contains(&id_b), // unwrap
+        !graph.neighbors(id_a).contains(&id_b), // unwrap
         "Edge A->B should remain removed after compact"
     );
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-002]
-#[tokio::test]
-async fn test_add_bidirectional() {
+#[test]
+fn test_add_bidirectional() {
+    crate::test_doubles::block_on(test_add_bidirectional_body())
+}
+
+async fn test_add_bidirectional_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
     let id_a = EntityId::new(1);
@@ -72,18 +80,22 @@ async fn test_add_bidirectional() {
         .add_bidirectional(tx, id_a, id_b, "knows")
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
-    let n_a = graph.neighbors(id_a).await.unwrap(); // unwrap
-    let n_b = graph.neighbors(id_b).await.unwrap(); // unwrap
+    let n_a = graph.neighbors(id_a); // unwrap
+    let n_b = graph.neighbors(id_b); // unwrap
 
     assert!(n_a.contains(&id_b), "neighbors(A) must contain B");
     assert!(n_b.contains(&id_a), "neighbors(B) must contain A");
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-003]
-#[tokio::test]
-async fn test_pagerank_linear_chain() {
+#[test]
+fn test_pagerank_linear_chain() {
+    crate::test_doubles::block_on(test_pagerank_linear_chain_body())
+}
+
+async fn test_pagerank_linear_chain_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -103,9 +115,9 @@ async fn test_pagerank_linear_chain() {
         .add_edge(tx, Edge::new(EntityId::new(2), EntityId::new(3), "edge"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
-    let ranks = graph.pagerank(0.85, 100, 1e-6).await;
+    let ranks = graph.pagerank(0.85, 100, 1e-6);
     assert_eq!(ranks.len(), 3);
 
     let r1 = ranks[&EntityId::new(1)];
@@ -124,8 +136,12 @@ async fn test_pagerank_linear_chain() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-004]
-#[tokio::test]
-async fn test_traverse_handles_cycles_without_infinite_loop() {
+#[test]
+fn test_traverse_handles_cycles_without_infinite_loop() {
+    crate::test_doubles::block_on(test_traverse_handles_cycles_without_infinite_loop_body())
+}
+
+async fn test_traverse_handles_cycles_without_infinite_loop_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
     let id_a = EntityId::from_key("node_a").expect("test: non-empty key must succeed"); // expect
@@ -149,10 +165,10 @@ async fn test_traverse_handles_cycles_without_infinite_loop() {
         .add_edge(tx, Edge::new(id_b, id_a, "relates"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     // traverse with max_hops=10 (capped by MAX_TRAVERSAL_HOPS internal logic)
-    let results = graph.traverse(id_a, 10).await.unwrap(); // unwrap
+    let results = graph.traverse(id_a, 10).unwrap(); // unwrap
 
     // Must return finite results without duplicates
     let ids: Vec<_> = results.iter().map(|(id, _)| *id).collect();
@@ -167,8 +183,12 @@ async fn test_traverse_handles_cycles_without_infinite_loop() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-005]
-#[tokio::test]
-async fn test_node_budgeted_cyclic_traversal_termination() {
+#[test]
+fn test_node_budgeted_cyclic_traversal_termination() {
+    crate::test_doubles::block_on(test_node_budgeted_cyclic_traversal_termination_body())
+}
+
+async fn test_node_budgeted_cyclic_traversal_termination_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(42);
 
@@ -191,9 +211,9 @@ async fn test_node_budgeted_cyclic_traversal_termination() {
             .await
             .unwrap();
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
-    let results = graph.traverse(nodes[0], 100).await.unwrap();
+    let results = graph.traverse(nodes[0], 100).unwrap();
     assert!(
         !results.is_empty(),
         "Traversal must discover reachable cyclic neighbors"
@@ -217,8 +237,12 @@ async fn test_node_budgeted_cyclic_traversal_termination() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-006]
-#[tokio::test]
-async fn test_multi_traverse_keeps_highest_score_per_entity() {
+#[test]
+fn test_multi_traverse_keeps_highest_score_per_entity() {
+    crate::test_doubles::block_on(test_multi_traverse_keeps_highest_score_per_entity_body())
+}
+
+async fn test_multi_traverse_keeps_highest_score_per_entity_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
     let id_a = EntityId::from_key("node_a").expect("test: non-empty key must succeed"); // expect
@@ -248,9 +272,10 @@ async fn test_multi_traverse_keeps_highest_score_per_entity() {
         .add_edge(tx, Edge::new(id_b, id_c, "relates").with_weight(0.7))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
-    let results = graph.multi_traverse(&[id_a, id_b], 1).await.unwrap(); // unwrap
+    let results =
+        contextra_ports::GraphIndex::multi_traverse_at(&graph, &[id_a, id_b], 1, u64::MAX).unwrap(); // unwrap
     let c_score = results.iter().find(|(id, _)| *id == id_c).map(|(_, s)| *s);
 
     assert!(c_score.is_some(), "Node C must be in traversal results");
@@ -262,8 +287,12 @@ async fn test_multi_traverse_keeps_highest_score_per_entity() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-006]
-#[tokio::test]
-async fn test_concurrent_add_edge() {
+#[test]
+fn test_concurrent_add_edge() {
+    crate::test_doubles::block_on(test_concurrent_add_edge_body())
+}
+
+async fn test_concurrent_add_edge_body() {
     let graph = Arc::new(CsrGraph::new());
     let tx0 = TxId::new(1);
 
@@ -283,28 +312,31 @@ async fn test_concurrent_add_edge() {
             .await
             .unwrap(); // unwrap
     }
-    graph.commit(tx0).await.unwrap(); // unwrap
+    graph.commit(tx0); // unwrap
 
     let mut handles = Vec::new();
 
     for i in 1..=20 {
         let g = graph.clone();
-        let handle = tokio::spawn(async move {
-            let tx = TxId::new(100 + i);
-            let target = EntityId::new(i);
-            GraphIndex::add_edge(g.as_ref(), tx, Edge::new(center_id, target, "connect"))
-                .await
-                .unwrap(); // unwrap
-            g.commit(tx).await.unwrap(); // unwrap
+        let handle = std::thread::spawn(move || {
+            crate::test_doubles::block_on(async move {
+                let tx = TxId::new(100 + i);
+                let target = EntityId::new(i);
+                g.as_ref()
+                    .add_edge(tx, Edge::new(center_id, target, "connect"))
+                    .await
+                    .unwrap(); // unwrap
+                g.commit(tx); // unwrap
+            })
         });
         handles.push(handle);
     }
 
     for h in handles {
-        h.await.unwrap(); // unwrap
+        h.join().unwrap(); // unwrap
     }
 
-    let neighbors = graph.neighbors(center_id).await.unwrap(); // unwrap
+    let neighbors = graph.neighbors(center_id); // unwrap
     assert_eq!(
         neighbors.len(),
         20,
@@ -313,8 +345,12 @@ async fn test_concurrent_add_edge() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-007]
-#[tokio::test]
-async fn test_staged_edges_invisible_to_concurrent_readers() {
+#[test]
+fn test_staged_edges_invisible_to_concurrent_readers() {
+    crate::test_doubles::block_on(test_staged_edges_invisible_to_concurrent_readers_body())
+}
+
+async fn test_staged_edges_invisible_to_concurrent_readers_body() {
     let graph = CsrGraph::new();
     let tx_a = TxId::new(10);
     let id_1 = EntityId::new(1);
@@ -335,17 +371,17 @@ async fn test_staged_edges_invisible_to_concurrent_readers() {
         .unwrap(); // unwrap
 
     // Concurrent read (no TxId context): neighbors(1) must NOT include node 2
-    let n_before = graph.neighbors(id_1).await.unwrap(); // unwrap
+    let n_before = graph.neighbors(id_1); // unwrap
     assert!(
         !n_before.contains(&id_2),
         "Uncommitted staged edge must not be visible to readers"
     );
 
     // Tx A commits
-    graph.commit(tx_a).await.unwrap(); // unwrap
+    graph.commit(tx_a); // unwrap
 
     // Second read: neighbors(1) MUST include node 2
-    let n_after = graph.neighbors(id_1).await.unwrap(); // unwrap
+    let n_after = graph.neighbors(id_1); // unwrap
     assert!(
         n_after.contains(&id_2),
         "Committed edge must be visible to readers"
@@ -353,8 +389,12 @@ async fn test_staged_edges_invisible_to_concurrent_readers() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-008]
-#[tokio::test]
-async fn test_graph_edges_survive_storage_roundtrip() {
+#[test]
+fn test_graph_edges_survive_storage_roundtrip() {
+    crate::test_doubles::block_on(test_graph_edges_survive_storage_roundtrip_body())
+}
+
+async fn test_graph_edges_survive_storage_roundtrip_body() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
@@ -374,13 +414,13 @@ async fn test_graph_edges_survive_storage_roundtrip() {
         .add_edge(tx, Edge::new(id_a, id_b, "knows"))
         .await
         .unwrap(); // unwrap allowed
-    graph.commit(tx).await.unwrap(); // unwrap allowed
+    graph.commit(tx); // unwrap allowed
     storage.commit(tx).await.unwrap(); // unwrap allowed
     storage.flush().await.unwrap(); // unwrap allowed
     drop(graph);
 
     let graph2 = CsrGraph::load_from_storage(storage.as_ref()).await.unwrap(); // unwrap allowed
-    let neighbors = graph2.traverse(id_a, 1).await.unwrap(); // unwrap allowed
+    let neighbors = graph2.traverse(id_a, 1).unwrap(); // unwrap allowed
     assert!(
         !neighbors.is_empty(),
         "Kante muss storage-roundtrip überleben"
@@ -389,8 +429,12 @@ async fn test_graph_edges_survive_storage_roundtrip() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-009]
-#[tokio::test]
-async fn test_csr_graph_traverse_at_filtering() {
+#[test]
+fn test_csr_graph_traverse_at_filtering() {
+    crate::test_doubles::block_on(test_csr_graph_traverse_at_filtering_body())
+}
+
+async fn test_csr_graph_traverse_at_filtering_body() {
     let graph = CsrGraph::new();
     let id1 = EntityId::new(1);
     let id2 = EntityId::new(2);
@@ -414,7 +458,7 @@ async fn test_csr_graph_traverse_at_filtering() {
         .add_edge(tx1, Edge::new(id1, id2, "rel1"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx1).await.unwrap(); // unwrap
+    graph.commit(tx1); // unwrap
 
     // Tx 2: Add edge 2->3
     let tx2 = TxId::new(2);
@@ -422,10 +466,10 @@ async fn test_csr_graph_traverse_at_filtering() {
         .add_edge(tx2, Edge::new(id2, id3, "rel2"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx2).await.unwrap(); // unwrap
+    graph.commit(tx2); // unwrap
 
     // traverse_at seq 1: 1->2 visible, but edge 2->3 (tx2) NOT visible
-    let res_seq1 = graph.traverse_at(id1, 2, 1).await.unwrap(); // unwrap
+    let res_seq1 = graph.traverse_at(id1, 2, 1).unwrap(); // unwrap
     let ids_seq1: Vec<_> = res_seq1.iter().map(|(id, _)| id.inner()).collect();
     assert!(ids_seq1.contains(&2), "seq 1 traverse must include node 2");
     assert!(
@@ -434,27 +478,31 @@ async fn test_csr_graph_traverse_at_filtering() {
     );
 
     // traverse_at seq 2: both 1->2 and 2->3 visible
-    let res_seq2 = graph.traverse_at(id1, 2, 2).await.unwrap(); // unwrap
+    let res_seq2 = graph.traverse_at(id1, 2, 2).unwrap(); // unwrap
     let ids_seq2: Vec<_> = res_seq2.iter().map(|(id, _)| id.inner()).collect();
     assert!(ids_seq2.contains(&2), "seq 2 traverse must include node 2");
     assert!(ids_seq2.contains(&3), "seq 2 traverse must include node 3");
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-010]
-#[tokio::test]
-async fn test_last_tx_id_tracking() {
+#[test]
+fn test_last_tx_id_tracking() {
+    crate::test_doubles::block_on(test_last_tx_id_tracking_body())
+}
+
+async fn test_last_tx_id_tracking_body() {
     let graph = CsrGraph::new();
-    assert_eq!(graph.last_tx_id().await.unwrap(), TxId(0)); // unwrap
+    assert_eq!(graph.last_committed_tx(), TxId(0)); // unwrap
 
     let tx1 = TxId::new(5);
     graph
         .add_entity(tx1, Entity::new(EntityId::new(1), "E1", "T"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx1).await.unwrap(); // unwrap
+    graph.commit(tx1); // unwrap
 
     assert_eq!(
-        graph.last_tx_id().await.unwrap(), // unwrap
+        graph.last_committed_tx(), // unwrap
         TxId(5),
         "last_tx_id should be updated to 5 after committing Tx 5"
     );
@@ -464,18 +512,22 @@ async fn test_last_tx_id_tracking() {
         .add_entity(tx2, Entity::new(EntityId::new(2), "E2", "T"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx2).await.unwrap(); // unwrap
+    graph.commit(tx2); // unwrap
 
     assert_eq!(
-        graph.last_tx_id().await.unwrap(), // unwrap
+        graph.last_committed_tx(), // unwrap
         TxId(12),
         "last_tx_id should be updated to 12 after committing Tx 12"
     );
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-011]
-#[tokio::test]
-async fn test_traverse_at_time_exact_boundary_off_by_one() {
+#[test]
+fn test_traverse_at_time_exact_boundary_off_by_one() {
+    crate::test_doubles::block_on(test_traverse_at_time_exact_boundary_off_by_one_body())
+}
+
+async fn test_traverse_at_time_exact_boundary_off_by_one_body() {
     let graph = CsrGraph::new();
     let tx_setup = TxId::new(1);
     let id1 = EntityId::new(1);
@@ -495,21 +547,27 @@ async fn test_traverse_at_time_exact_boundary_off_by_one() {
         Edge::new(id1, id2, "valid_rel").with_validity(Some(TxId::new(10)), Some(valid_until));
 
     graph.add_edge(tx_setup, edge).await.unwrap(); // unwrap
-    graph.commit(tx_setup).await.unwrap(); // unwrap
+    graph.commit(tx_setup); // unwrap
 
     // 1. Before valid_from (< 10) -> Should NOT return edge
-    let res_before = graph.traverse_at_time(id1, 1, TxId::new(9)).await.unwrap(); // unwrap
+    let res_before = graph
+        .traverse_bitemporal(id1, 1, TxId::new(9), None)
+        .unwrap(); // unwrap
     assert!(
         res_before.is_empty(),
         "Edge must not be valid before valid_from (9 < 10)"
     );
 
     // 2. Exactly at valid_from (10) -> MUST return edge
-    let res_from = graph.traverse_at_time(id1, 1, TxId::new(10)).await.unwrap(); // unwrap
+    let res_from = graph
+        .traverse_bitemporal(id1, 1, TxId::new(10), None)
+        .unwrap(); // unwrap
     assert_eq!(res_from.len(), 1, "Edge must be valid at valid_from (10)");
 
     // 3. One step before valid_to (valid_until - 1 = 99) -> MUST return edge
-    let res_before_to = graph.traverse_at_time(id1, 1, TxId::new(99)).await.unwrap(); // unwrap
+    let res_before_to = graph
+        .traverse_bitemporal(id1, 1, TxId::new(99), None)
+        .unwrap(); // unwrap
     assert_eq!(
         res_before_to.len(),
         1,
@@ -517,7 +575,9 @@ async fn test_traverse_at_time_exact_boundary_off_by_one() {
     );
 
     // 4. Exactly at valid_to (valid_until = 100) -> MUST NOT return edge
-    let res_at_to = graph.traverse_at_time(id1, 1, valid_until).await.unwrap(); // unwrap
+    let res_at_to = graph
+        .traverse_bitemporal(id1, 1, valid_until, None)
+        .unwrap(); // unwrap
     assert!(
         res_at_to.is_empty(),
         "Edge must NOT be valid at exact valid_to boundary (100)"
@@ -525,8 +585,7 @@ async fn test_traverse_at_time_exact_boundary_off_by_one() {
 
     // 5. After valid_to (101) -> MUST NOT return edge
     let res_after_to = graph
-        .traverse_at_time(id1, 1, TxId::new(101))
-        .await
+        .traverse_bitemporal(id1, 1, TxId::new(101), None)
         .unwrap(); // unwrap
     assert!(
         res_after_to.is_empty(),
@@ -536,14 +595,18 @@ async fn test_traverse_at_time_exact_boundary_off_by_one() {
     // 6. Test compacted CSR path boundary behavior
     graph.compact();
 
-    let res_compact_valid = graph.traverse_at_time(id1, 1, TxId::new(99)).await.unwrap(); // unwrap
+    let res_compact_valid = graph
+        .traverse_bitemporal(id1, 1, TxId::new(99), None)
+        .unwrap(); // unwrap
     assert_eq!(
         res_compact_valid.len(),
         1,
         "Compacted edge must be valid at 99"
     );
 
-    let res_compact_invalid = graph.traverse_at_time(id1, 1, valid_until).await.unwrap(); // unwrap
+    let res_compact_invalid = graph
+        .traverse_bitemporal(id1, 1, valid_until, None)
+        .unwrap(); // unwrap
     assert!(
         res_compact_invalid.is_empty(),
         "Compacted edge must NOT be valid at 100"
@@ -551,8 +614,12 @@ async fn test_traverse_at_time_exact_boundary_off_by_one() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-012]
-#[tokio::test]
-async fn test_traverse_at_time_unbounded_validity() {
+#[test]
+fn test_traverse_at_time_unbounded_validity() {
+    crate::test_doubles::block_on(test_traverse_at_time_unbounded_validity_body())
+}
+
+async fn test_traverse_at_time_unbounded_validity_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
     let id1 = EntityId::new(1);
@@ -569,11 +636,10 @@ async fn test_traverse_at_time_unbounded_validity() {
 
     let edge = Edge::new(id1, id2, "always_valid");
     graph.add_edge(tx, edge).await.unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     let res = graph
-        .traverse_at_time(id1, 1, TxId::new(500))
-        .await
+        .traverse_bitemporal(id1, 1, TxId::new(500), None)
         .unwrap(); // unwrap
     assert_eq!(
         res.len(),
@@ -588,8 +654,7 @@ proptest::proptest! {
     fn test_prop_add_edge_rollback_no_index_growth(
         edge_specs in proptest::collection::vec((1u64..1000, 1001u64..2000), 10..100)
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap(); // unwrap
-        let res: std::result::Result<(), proptest::test_runner::TestCaseError> = rt.block_on(async {
+        let res: std::result::Result<(), proptest::test_runner::TestCaseError> = crate::test_doubles::block_on(async {
             let graph = CsrGraph::new();
             let initial_id_len = graph.inner_read().id_map.len();
             let initial_rev_len = graph.inner_read().reverse_map.len();
@@ -598,7 +663,7 @@ proptest::proptest! {
                 let tx = TxId::new(i as u64 + 1);
                 let edge = Edge::new(EntityId::new(from_val), EntityId::new(to_val), "rel");
                 let _ = graph.add_edge(tx, edge).await;
-                let _ = graph.rollback(tx).await;
+                graph.rollback(tx);
 
                 let inner = graph.inner_read();
                 proptest::prop_assert_eq!(inner.id_map.len(), initial_id_len);
@@ -632,8 +697,7 @@ proptest::proptest! {
         hops in 0usize..5,
         as_of in 0u64..150u64,
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap(); // unwrap
-        let res: std::result::Result<(), proptest::test_runner::TestCaseError> = rt.block_on(async {
+        let res: std::result::Result<(), proptest::test_runner::TestCaseError> = crate::test_doubles::block_on(async {
             let graph = CsrGraph::new();
             let tx = TxId::new(1);
 
@@ -650,10 +714,10 @@ proptest::proptest! {
                     .with_validity(Some(TxId::new(vf)), Some(TxId::new(vt)));
                 let _ = graph.add_edge(tx, edge).await;
             }
-            let _ = graph.commit(tx).await;
+            graph.commit(tx);
 
             let start = EntityId::new((start_idx % node_count) as u64 + 1);
-            let _res = graph.traverse_at_time(start, hops, TxId::new(as_of)).await;
+            let _res = graph.traverse_bitemporal(start, hops, TxId::new(as_of), None);
             Ok(())
         });
         res?;
@@ -682,12 +746,8 @@ fn test_prop_csr_graph_traverse_at_consistency() {
     );
 
     proptest!(ProptestConfig::with_cases(20), |(ops in op_strategy)| {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap(); // unwrap
 
-        rt.block_on(async {
+        crate::test_doubles::block_on(async {
             let graph = CsrGraph::new();
             let mut current_tx = 1u64;
             let mut tx_checkpoints = Vec::new();
@@ -707,7 +767,8 @@ fn test_prop_csr_graph_traverse_at_consistency() {
                         let _ = graph.remove_edge(tx, EntityId::new(from), EntityId::new(to)).await;
                     }
                 }
-                if graph.commit(tx).await.is_ok() {
+                graph.commit(tx);
+                {
                     tx_checkpoints.push(current_tx);
                     current_tx += 1;
                 }
@@ -764,7 +825,7 @@ fn test_prop_csr_graph_traverse_at_consistency() {
 
                 // Check traverse_at for each active node
                 for &start in &entities {
-                    let res = graph.traverse_at(EntityId::new(start), 1, target_seq).await.unwrap(); // unwrap
+                    let res = graph.traverse_at(EntityId::new(start), 1, target_seq).unwrap(); // unwrap
                     let actual_neighbors: ahash::AHashSet<_> = res.into_iter().map(|(id, _)| id.inner()).collect();
 
                     let expected_neighbors: ahash::AHashSet<_> = active_edges
@@ -782,9 +843,14 @@ fn test_prop_csr_graph_traverse_at_consistency() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-PERSISTENCE-TESTS-017]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_compact_async_CASE_dirty_and_clean_states() {
+fn test_compact_async_CASE_dirty_and_clean_states() {
+    crate::test_doubles::block_on(test_compact_async_CASE_dirty_and_clean_states_body())
+}
+
+#[allow(non_snake_case)]
+async fn test_compact_async_CASE_dirty_and_clean_states_body() {
     let graph = Arc::new(CsrGraph::new());
     let tx = TxId::new(1);
 
@@ -797,24 +863,22 @@ async fn test_compact_async_CASE_dirty_and_clean_states() {
         .add_entity(tx, Entity::new(EntityId::new(2), "B", "T"))
         .await
         .unwrap(); // unwrap allowed
-    GraphIndex::add_edge(
-        graph.as_ref(),
-        tx,
-        Edge::new(EntityId::new(1), EntityId::new(2), "rel"),
-    )
-    .await
-    .unwrap(); // unwrap allowed
-    graph.commit(tx).await.unwrap(); // unwrap allowed
+    graph
+        .as_ref()
+        .add_edge(tx, Edge::new(EntityId::new(1), EntityId::new(2), "rel"))
+        .await
+        .unwrap(); // unwrap allowed
+    graph.commit(tx); // unwrap allowed
 
     assert!(graph.inner_read().is_dirty);
 
     // compact_async on dirty graph
-    graph.compact_async().await.unwrap(); // unwrap allowed
+    graph.compact_within_budget(); // unwrap allowed
 
     assert!(!graph.inner_read().is_dirty);
     assert_eq!(graph.inner_read().targets.len(), 1);
 
     // compact_async no-op on clean graph
-    graph.compact_async().await.unwrap(); // unwrap allowed
+    graph.compact_within_budget(); // unwrap allowed
     assert!(!graph.inner_read().is_dirty);
 }

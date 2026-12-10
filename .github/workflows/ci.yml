@@ -69,6 +69,35 @@ jobs:
           RUSTFLAGS: --cfg loom
         run: cargo test -p contextra-testkit --locked --release --test loom_erasure
 
+  # Graph G4 (I-GRA-1): Der Graph ist optional und standardmäßig aus. Die Engine baut
+  # mit und ohne Feature `graph`; das Produkt-Binary hängt nie normal am Graphen.
+  graph-feature-matrix:
+    name: Graph optional (${{ matrix.graph }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        graph: [ohne, mit]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine ohne Graph
+        if: matrix.graph == 'ohne'
+        run: cargo check -p contextra-engine --all-targets --locked
+      - name: Engine mit Graph
+        if: matrix.graph == 'mit'
+        run: |
+          cargo check -p contextra-engine --features graph --all-targets --locked
+          cargo test -p contextra-graph --locked
+      - name: I-GRA-1 Binary ohne contextra-graph
+        if: matrix.graph == 'ohne'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if cargo tree -p contextra-cli -e normal --locked | grep -q 'contextra-graph'; then
+            echo "contextra-graph im normalen Abhängigkeitsbaum von contextra-cli (I-GRA-1)" >&2
+            exit 1
+          fi
+
   # F-17: ignorierte Tests bleiben sichtbar, blockieren aber nicht.
   ignored-tests:
     name: Ignorierte Tests (nicht blockierend)

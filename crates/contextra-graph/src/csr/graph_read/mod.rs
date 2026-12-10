@@ -5,7 +5,7 @@
 
 pub mod pagerank;
 
-use contextra_types::{EntityId, Result};
+use contextra_types::EntityId;
 
 use super::graph_write::CsrGraph;
 
@@ -35,7 +35,8 @@ impl CsrGraph {
         }
     }
 
-    pub async fn compact_async(&self) -> Result<()> {
+    /// Kompaktiert, wenn nötig und das Speicherbudget es erlaubt; sonst nur eine Warnung.
+    pub fn compact_within_budget(&self) {
         let snapshot = self.inner_read();
         let num_nodes = snapshot.reverse_map.len();
         let is_needed = snapshot.is_dirty
@@ -44,15 +45,15 @@ impl CsrGraph {
             || snapshot.offsets.len() != num_nodes + 1;
 
         if !is_needed {
-            return Ok(());
+            return;
         }
 
         if let Some(ref tracker) = self.config.resource_tracker {
             if !tracker.has_memory_capacity() {
                 tracing::warn!(
-                    "compact_async deferred due to global ResourceTracker memory budget exhaustion"
+                    "compact_within_budget deferred due to global ResourceTracker memory budget exhaustion"
                 );
-                return Ok(());
+                return;
             }
         }
 
@@ -64,14 +65,13 @@ impl CsrGraph {
                 tracing::warn!(
                     estimated_peak_mb = estimated_peak_bytes / (1024 * 1024),
                     max_compaction_peak_memory_mb = max_mb,
-                    "compact_async deferred due to compaction memory budget constraint"
+                    "compact_within_budget deferred due to compaction memory budget constraint"
                 );
-                return Ok(());
+                return;
             }
         }
 
         self.compact();
-        Ok(())
     }
 
     /// Ausgehende Nachbarn eines Knotens mit Kantengewicht (CSR und Pending, ohne Tombstones).
@@ -120,14 +120,15 @@ impl CsrGraph {
         result
     }
 
-    pub async fn neighbors(&self, start: EntityId) -> Result<Vec<EntityId>> {
+    /// Direkte Nachbarn (CSR und Pending) ohne Tombstones und gelöschte Ziele.
+    pub fn neighbors(&self, start: EntityId) -> Vec<EntityId> {
         let inner = self.inner_read();
         let start_idx = match inner.id_map.get(&start) {
             Some(&idx) => idx,
-            None => return Ok(Vec::new()),
+            None => return Vec::new(),
         };
         if inner.entity_at(start_idx).is_none() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
 
         let mut seen: ahash::AHashSet<EntityId> = ahash::AHashSet::new();
@@ -166,7 +167,7 @@ impl CsrGraph {
                 }
             }
         }
-        Ok(neighbors)
+        neighbors
     }
 
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-READ-MOD-002]
@@ -190,12 +191,10 @@ impl CsrGraph {
 
     /// Prüft den Lösch-Marker im Speicher. Ein Lesefehler wird gemeldet und nie
     /// als „lebt“ gedeutet (D-93): sonst würde eine gelöschte Entität sichtbar.
-    pub async fn is_entity_deleted(&self, entity: EntityId) -> Result<bool> {
-        if let Some(storage) = &self.storage {
-            let key = format!("graph:entity:deleted:{}", entity.0);
-            return Ok(storage.get(key.as_bytes()).await?.is_some());
-        }
-        Ok(false)
+    /// `true`, wenn `entity` angelegt und wieder entfernt wurde (RAM-Sicht, ohne I/O).
+    pub fn is_entity_deleted(&self, entity: EntityId) -> bool {
+        let inner = self.inner_read();
+        inner.id_map.get(&entity).is_none() && inner.reverse_map.iter().any(|id| *id == entity)
     }
 
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-READ-MOD-004]

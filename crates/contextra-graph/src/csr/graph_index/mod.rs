@@ -1,15 +1,12 @@
 // ANCHOR[contextra-graph:SRC-CSR-GRAPH-INDEX-MOD-001]
-//! Port-Implementierung des `GraphIndex`-Traits für den CSR-Graphen.
+//! Implementierung des lesenden, synchronen `GraphIndex`-Ports (`I-GRA-4`).
 //!
-//! # Zweck
-//! Trennt Lese- (Traversierungs-) und Schreib- (Mutations-) Methoden der Schnittstelle logisch auf.
+//! Schreiben (`mutations`) und Traversierung (`traversal`) sind inhärente Methoden von `CsrGraph`.
 
 pub mod mutations;
 pub mod traversal;
 
-use std::sync::atomic::Ordering;
-
-use contextra_ports::{BoxFuture, GraphIndex, GraphIndexStats};
+use contextra_ports::{GraphIndex, GraphIndexStats};
 use contextra_types::{ContextraError, Entity, EntityId, PprConfig, Result, TxId};
 
 use super::graph_write::CsrGraph;
@@ -88,197 +85,62 @@ impl Default for CsrGraph {
 }
 
 impl GraphIndex for CsrGraph {
-    fn add_entity<'a>(&'a self, tx: TxId, entity: Entity) -> BoxFuture<'a, Result<()>> {
-        mutations::add_entity_impl(self, tx, entity)
-    }
-
-    fn add_edge<'a>(&'a self, tx: TxId, edge: contextra_types::Edge) -> BoxFuture<'a, Result<()>> {
-        mutations::add_edge_impl(self, tx, edge)
-    }
-
-    fn personalized_page_rank<'a>(
-        &'a self,
-        seed_nodes: &'a [EntityId],
-        config: &'a PprConfig,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        Box::pin(async move {
-            let deleted_view = self.deleted_view().await?;
-            if let Err(err) = self.compact_async().await {
-                tracing::warn!(
-                    error = %err,
-                    "compact_async failed during personalized_page_rank compaction"
-                );
-            }
-            let inner = self.inner_read();
-            Ok(crate::ppr::compute_ppr(
-                &inner,
-                seed_nodes,
-                config,
-                &deleted_view,
-            ))
-        })
-    }
-
-    fn personalized_page_rank_at<'a>(
-        &'a self,
-        seed_nodes: &'a [EntityId],
-        config: &'a PprConfig,
-        seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        Box::pin(async move {
-            let as_of_tx = TxId::new(seq_no);
-            if is_suspicious_tx_id(as_of_tx) {
-                tracing::warn!(
-                    tx_id = seq_no,
-                    hint = if as_of_tx == TxId::INVALID { "Sentinel TxId(0)" } else { "Wall-Clock-ns-Bereich" },
-                    "AGT-GRAPH-001: Verdächtiger oder unallozierter seq_no in personalized_page_rank_at"
-                );
-            }
-            let deleted_view = self.deleted_view().await?;
-            if let Err(err) = self.compact_async().await {
-                tracing::warn!(
-                    error = %err,
-                    "compact_async failed during personalized_page_rank_at compaction"
-                );
-            }
-            let inner = self.inner_read();
-            Ok(crate::ppr::snapshot::compute_ppr_at(
-                &inner,
-                seed_nodes,
-                config,
-                &deleted_view,
-                as_of_tx,
-            ))
-        })
-    }
-
-    fn traverse_at<'a>(
-        &'a self,
+    fn traverse_at(
+        &self,
         start_node: EntityId,
         max_hops: usize,
         seq_no: u64,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        Box::pin(async move {
-            self.traverse_at_time(start_node, max_hops, TxId::new(seq_no))
-                .await
-        })
+    ) -> Result<Vec<(EntityId, f32)>> {
+        self.traverse_bitemporal(start_node, max_hops, TxId::new(seq_no), None)
     }
 
-    fn traverse_at_time<'a>(
-        &'a self,
-        start: EntityId,
-        max_hops: usize,
-        as_of: TxId,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        Box::pin(async move {
-            self.traverse_at_bitemporal(start, max_hops, as_of, None)
-                .await
-        })
+    fn personalized_page_rank_at(
+        &self,
+        seed_nodes: &[EntityId],
+        config: &PprConfig,
+        seq_no: u64,
+    ) -> Result<Vec<(EntityId, f32)>> {
+        let as_of_tx = TxId::new(seq_no);
+        if is_suspicious_tx_id(as_of_tx) {
+            tracing::warn!(
+                tx_id = seq_no,
+                hint = if as_of_tx == TxId::INVALID { "Sentinel TxId(0)" } else { "Wall-Clock-ns-Bereich" },
+                "AGT-GRAPH-001: Verdächtiger oder unallozierter seq_no in personalized_page_rank_at"
+            );
+        }
+        let deleted_view = self.deleted_view();
+        self.compact_within_budget();
+        let inner = self.inner_read();
+        Ok(crate::ppr::snapshot::compute_ppr_at(
+            &inner,
+            seed_nodes,
+            config,
+            &deleted_view,
+            as_of_tx,
+        ))
     }
 
-    fn traverse_at_bitemporal<'a>(
-        &'a self,
-        start: EntityId,
-        max_hops: usize,
-        as_of_tx: TxId,
-        as_of_business: Option<i64>,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        traversal::traverse_at_bitemporal_impl(self, start, max_hops, as_of_tx, as_of_business)
-    }
+    fn stats(&self) -> Result<GraphIndexStats> {
+        let inner = self.inner_read();
+        let num_entities = inner
+            .entities
+            .iter()
+            .filter(|e| e.id != EntityId::new(0))
+            .count();
+        let num_edges = inner.targets.len()
+            + inner.pending_edge_count
+            + inner.staged_edges.values().map(|v| v.len()).sum::<usize>();
 
-    fn traverse<'a>(
-        &'a self,
-        start: EntityId,
-        max_hops: usize,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        traversal::traverse_impl(self, start, max_hops)
-    }
+        let mem = (inner.reverse_map.len() * std::mem::size_of::<EntityId>())
+            + (inner.entities.len() * std::mem::size_of::<Entity>())
+            + (inner.offsets.len() * std::mem::size_of::<usize>())
+            + (inner.targets.len() * std::mem::size_of::<usize>())
+            + (inner.weights.len() * std::mem::size_of::<f32>());
 
-    fn commit<'a>(&'a self, tx: TxId) -> BoxFuture<'a, Result<()>> {
-        mutations::commit_impl(self, tx)
-    }
-
-    fn remove_edge<'a>(
-        &'a self,
-        tx: TxId,
-        from: EntityId,
-        to: EntityId,
-    ) -> BoxFuture<'a, Result<()>> {
-        mutations::remove_edge_impl(self, tx, from, to)
-    }
-
-    fn add_bidirectional<'a>(
-        &'a self,
-        tx: TxId,
-        from: EntityId,
-        to: EntityId,
-        label: &'a str,
-    ) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            self.add_edge(tx, contextra_types::Edge::new(from, to, label))
-                .await?;
-            self.add_edge(tx, contextra_types::Edge::new(to, from, label))
-                .await?;
-            Ok(())
-        })
-    }
-
-    fn neighbors<'a>(&'a self, start: EntityId) -> BoxFuture<'a, Result<Vec<EntityId>>> {
-        Box::pin(async move { self.neighbors(start).await })
-    }
-
-    fn rollback<'a>(&'a self, tx: TxId) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let mut inner = self.inner_write();
-            if !inner.staged_entities.is_empty() {
-                std::sync::Arc::make_mut(&mut inner.staged_entities).retain(|&(t, _), _| t != tx);
-            }
-            if !inner.staged_edges.is_empty() {
-                std::sync::Arc::make_mut(&mut inner.staged_edges).retain(|&(t, _), _| t != tx);
-            }
-            if inner.staged_removals.contains_key(&tx) {
-                std::sync::Arc::make_mut(&mut inner.staged_removals).remove(&tx);
-            }
-            inner.publish();
-            Ok(())
-        })
-    }
-
-    fn rollback_to_tx<'a>(&'a self, _tx_id: TxId) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move { Ok(()) })
-    }
-
-    fn last_tx_id<'a>(&'a self) -> BoxFuture<'a, Result<TxId>> {
-        Box::pin(async move { Ok(TxId::new(self.last_tx_id.load(Ordering::SeqCst))) })
-    }
-
-    fn len<'a>(&'a self) -> BoxFuture<'a, usize> {
-        Box::pin(async move { self.entity_count() })
-    }
-
-    fn stats<'a>(&'a self) -> BoxFuture<'a, Result<GraphIndexStats>> {
-        Box::pin(async move {
-            let inner = self.inner_read();
-            let num_entities = inner
-                .entities
-                .iter()
-                .filter(|e| e.id != EntityId::new(0))
-                .count();
-            let num_edges = inner.targets.len()
-                + inner.pending_edge_count
-                + inner.staged_edges.values().map(|v| v.len()).sum::<usize>();
-
-            let mem = (inner.reverse_map.len() * std::mem::size_of::<EntityId>())
-                + (inner.entities.len() * std::mem::size_of::<Entity>())
-                + (inner.offsets.len() * std::mem::size_of::<usize>())
-                + (inner.targets.len() * std::mem::size_of::<usize>())
-                + (inner.weights.len() * std::mem::size_of::<f32>());
-
-            Ok(GraphIndexStats {
-                num_entities,
-                num_edges,
-                memory_usage_bytes: mem,
-            })
+        Ok(GraphIndexStats {
+            num_entities,
+            num_edges,
+            memory_usage_bytes: mem,
         })
     }
 }

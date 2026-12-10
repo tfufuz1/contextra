@@ -13,15 +13,19 @@ fn create_entity(id: u64) -> Entity {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-GOLDEN-TESTS-001]
-#[tokio::test]
-async fn test_golden_ppr_chain_star_clusters_sinks() {
+#[test]
+fn test_golden_ppr_chain_star_clusters_sinks() {
+    crate::test_doubles::block_on(test_golden_ppr_chain_star_clusters_sinks_body())
+}
+
+async fn test_golden_ppr_chain_star_clusters_sinks_body() {
     // 1. Chain Graph: 1 -> 2 -> 3 -> 4
     let g_chain = Arc::new(CsrGraph::new());
     for i in 1..=4 {
         g_chain.insert_entity_direct(create_entity(i)).unwrap();
     }
     g_chain
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(1),
             EntityId::new(2),
             1.0,
@@ -30,13 +34,10 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
     g_chain
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(2),
             EntityId::new(3),
             1.0,
@@ -45,13 +46,10 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
     g_chain
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(3),
             EntityId::new(4),
             1.0,
@@ -60,12 +58,9 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
-    g_chain.compact_async().await.unwrap();
+    g_chain.compact_within_budget();
 
     let inner_chain = g_chain.inner_read();
     let config = PprConfig::default();
@@ -85,7 +80,7 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
     }
     for leaf in 2..=4 {
         g_star
-            .add_edge(
+            .insert_edge_direct_with_bitemporal_validity(
                 EntityId::new(1),
                 EntityId::new(leaf),
                 1.0,
@@ -94,13 +89,10 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
                 None,
                 None,
                 None,
-                None,
-                None,
             )
-            .await
             .unwrap();
     }
-    g_star.compact_async().await.unwrap();
+    g_star.compact_within_budget();
 
     let inner_star = g_star.inner_read();
     let ppr_star = compute_ppr(&inner_star, &[EntityId::new(1)], &config, &view);
@@ -117,7 +109,7 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
         g_clusters.insert_entity_direct(create_entity(i)).unwrap();
     }
     g_clusters
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(1),
             EntityId::new(2),
             1.0,
@@ -126,13 +118,10 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
     g_clusters
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(2),
             EntityId::new(1),
             1.0,
@@ -141,13 +130,10 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
     g_clusters
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(3),
             EntityId::new(4),
             1.0,
@@ -156,13 +142,10 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
     g_clusters
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(4),
             EntityId::new(3),
             1.0,
@@ -171,13 +154,10 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
     g_clusters
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(2),
             EntityId::new(3),
             0.1,
@@ -186,12 +166,9 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
-    g_clusters.compact_async().await.unwrap();
+    g_clusters.compact_within_budget();
 
     let inner_clusters = g_clusters.inner_read();
     let ppr_clusters = compute_ppr(&inner_clusters, &[EntityId::new(1)], &config, &view);
@@ -210,7 +187,7 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
     g_sink.insert_entity_direct(create_entity(1)).unwrap();
     g_sink.insert_entity_direct(create_entity(2)).unwrap();
     g_sink
-        .add_edge(
+        .insert_edge_direct_with_bitemporal_validity(
             EntityId::new(1),
             EntityId::new(2),
             1.0,
@@ -219,12 +196,9 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
             None,
             None,
             None,
-            None,
-            None,
         )
-        .await
         .unwrap();
-    g_sink.compact_async().await.unwrap();
+    g_sink.compact_within_budget();
 
     let inner_sink = g_sink.inner_read();
     let ppr_sink = compute_ppr(&inner_sink, &[EntityId::new(1)], &config, &view);
@@ -236,63 +210,55 @@ async fn test_golden_ppr_chain_star_clusters_sinks() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-GOLDEN-TESTS-002]
-#[tokio::test]
-async fn test_ppr_edge_cases_handling() {
+#[test]
+fn test_ppr_edge_cases_handling() {
+    crate::test_doubles::block_on(test_ppr_edge_cases_handling_body())
+}
+
+async fn test_ppr_edge_cases_handling_body() {
     let g = Arc::new(CsrGraph::new());
     let e1 = create_entity(1);
     let e2 = create_entity(2);
     g.insert_entity_direct(e1).unwrap();
     g.insert_entity_direct(e2).unwrap();
 
-    let res_nan = g
-        .add_edge(
-            EntityId::new(1),
-            EntityId::new(2),
-            f32::NAN,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await;
+    let res_nan = g.insert_edge_direct_with_bitemporal_validity(
+        EntityId::new(1),
+        EntityId::new(2),
+        f32::NAN,
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
     assert!(res_nan.is_err());
 
-    let res_inf = g
-        .add_edge(
-            EntityId::new(1),
-            EntityId::new(2),
-            f32::INFINITY,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await;
+    let res_inf = g.insert_edge_direct_with_bitemporal_validity(
+        EntityId::new(1),
+        EntityId::new(2),
+        f32::INFINITY,
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
     assert!(res_inf.is_err());
 
-    let res_neg = g
-        .add_edge(
-            EntityId::new(1),
-            EntityId::new(2),
-            -0.5,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await;
+    let res_neg = g.insert_edge_direct_with_bitemporal_validity(
+        EntityId::new(1),
+        EntityId::new(2),
+        -0.5,
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
     assert!(res_neg.is_err());
 
-    g.add_edge(
+    g.insert_edge_direct_with_bitemporal_validity(
         EntityId::new(1),
         EntityId::new(1),
         1.0,
@@ -301,12 +267,9 @@ async fn test_ppr_edge_cases_handling() {
         None,
         None,
         None,
-        None,
-        None,
     )
-    .await
     .unwrap();
-    g.add_edge(
+    g.insert_edge_direct_with_bitemporal_validity(
         EntityId::new(1),
         EntityId::new(2),
         0.5,
@@ -315,12 +278,9 @@ async fn test_ppr_edge_cases_handling() {
         None,
         None,
         None,
-        None,
-        None,
     )
-    .await
     .unwrap();
-    g.add_edge(
+    g.insert_edge_direct_with_bitemporal_validity(
         EntityId::new(1),
         EntityId::new(2),
         0.5,
@@ -329,12 +289,9 @@ async fn test_ppr_edge_cases_handling() {
         None,
         None,
         None,
-        None,
-        None,
     )
-    .await
     .unwrap();
-    g.compact_async().await.unwrap();
+    g.compact_within_budget();
 
     let inner = g.inner_read();
     let config = PprConfig::default();

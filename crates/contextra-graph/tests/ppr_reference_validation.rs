@@ -44,8 +44,12 @@ use contextra_types::{Edge, Entity, EntityId, PprAlgorithm, PprConfig, TxId};
 ///   => p_3 = 0.8 * 0.5 * (25 / 61) = 10 / 61 ≈ 0.16393443
 ///   => p_4 = 0.64 * (25 / 61) = 16 / 61 ≈ 0.26229508
 ///   Summe: (25 + 10 + 10 + 16) / 61 = 61 / 61 = 1.00000000
-#[tokio::test]
-async fn test_ppr_hand_calculated_diamond_4_nodes() {
+#[test]
+fn test_ppr_hand_calculated_diamond_4_nodes() {
+    contextra_graph::test_doubles::block_on(test_ppr_hand_calculated_diamond_4_nodes_body())
+}
+
+async fn test_ppr_hand_calculated_diamond_4_nodes_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(101);
 
@@ -80,7 +84,7 @@ async fn test_ppr_hand_calculated_diamond_4_nodes() {
         .await
         .expect("Edge addition must succeed");
 
-    graph.commit(tx).await.expect("Commit must succeed");
+    graph.commit(tx);
 
     let alpha = 0.80f32;
     let config = PprConfig {
@@ -91,10 +95,7 @@ async fn test_ppr_hand_calculated_diamond_4_nodes() {
         warn_on_non_convergence: true,
     };
 
-    let results = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .expect("PPR execution must succeed");
+    let results = graph.personalized_page_rank(&[EntityId::new(1)], &config);
 
     let score_map: HashMap<EntityId, f32> = results.into_iter().collect();
 
@@ -220,8 +221,14 @@ impl FixedLcg {
 }
 
 /// Differentialtest: CsrGraph Dense PPR gegen die unabhängige Power-Iteration Referenz.
-#[tokio::test]
-async fn test_ppr_differential_against_power_iteration_fixed_seeds() {
+#[test]
+fn test_ppr_differential_against_power_iteration_fixed_seeds() {
+    contextra_graph::test_doubles::block_on(
+        test_ppr_differential_against_power_iteration_fixed_seeds_body(),
+    )
+}
+
+async fn test_ppr_differential_against_power_iteration_fixed_seeds_body() {
     let test_seeds: [u64; 3] = [0xDEADBEEF, 0x12345678, 0xCAFEBABE];
 
     for (test_idx, &rng_seed) in test_seeds.iter().enumerate() {
@@ -262,7 +269,7 @@ async fn test_ppr_differential_against_power_iteration_fixed_seeds() {
             }
         }
 
-        graph.commit(tx).await.expect("Commit must succeed");
+        graph.commit(tx);
 
         let seed_idx = rng.next_range(num_nodes);
         let seed_entity = EntityId::new((seed_idx + 1) as u64);
@@ -282,10 +289,7 @@ async fn test_ppr_differential_against_power_iteration_fixed_seeds() {
             warn_on_non_convergence: false,
         };
 
-        let results = graph
-            .personalized_page_rank(&[seed_entity], &config)
-            .await
-            .expect("PPR execution must succeed");
+        let results = graph.personalized_page_rank(&[seed_entity], &config);
 
         let result_map: HashMap<EntityId, f32> = results.into_iter().collect();
 

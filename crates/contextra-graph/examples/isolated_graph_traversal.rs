@@ -4,11 +4,13 @@
 //! ohne externe Server, Dateisysteme oder höhere Ringe.
 
 use contextra_graph::CsrGraph;
-use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    contextra_graph::test_doubles::block_on(run())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("=== Contextra Graph: Autarker Baustein ===");
 
     // 1. In-Memory CSR Graph instanziieren
@@ -44,14 +46,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .add_edge(tx, Edge::new(e_systems, e_rag, "powers").with_weight(0.85))
         .await?;
 
-    graph.commit(tx).await?;
+    graph.commit(tx);
 
     // 4. Traversierung ausführen
-    let neighbors = graph.neighbors(e_rust).await?;
+    let neighbors = graph.neighbors(e_rust);
     println!("Direkte Nachbarn von Rust: {neighbors:?}");
 
     // 5. Multi-Hop-Traversierung (BFS mit Score-Abfall)
-    let reachable = graph.traverse(e_rust, 3).await?;
+    let reachable = graph.traverse(e_rust, 3)?;
     println!("Erreichbar ab Rust (3 Hops): {reachable:?}");
 
     Ok(())

@@ -203,14 +203,6 @@ fuzz_target!(|input: FuzzInput| {
 
     // 3. Whole-graph storage reconstruction via CsrGraph::load_from_storage
     let storage = FuzzStorage::new(input.raw_entries);
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build();
-
-    if let Ok(runtime) = rt {
-        runtime.block_on(async {
-            // Must never panic on arbitrary malformed bytes in storage
-            let _ = CsrGraph::load_from_storage(&storage).await;
-        });
-    }
+    // Must never panic on arbitrary malformed bytes in storage
+    let _ = contextra_graph::test_doubles::block_on(CsrGraph::load_from_storage(&storage));
 });

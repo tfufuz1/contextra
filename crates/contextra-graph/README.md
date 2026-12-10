@@ -34,8 +34,8 @@ use contextra_graph::csr::CsrGraph;
 use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
 
-# #[tokio::main(flavor = "current_thread")]
-# async fn main() -> contextra_types::Result<()> {
+# fn main() -> contextra_types::Result<()> {
+# contextra_graph::test_doubles::block_on(async {
 // 1. Graph instanziieren
 let graph = CsrGraph::new();
 let tx = TxId::new(1);
@@ -46,10 +46,11 @@ let e2 = EntityId::new(200);
 graph.add_entity(tx, Entity::new(e1, "Concept A", "Concept")).await?;
 graph.add_entity(tx, Entity::new(e2, "Concept B", "Concept")).await?;
 graph.add_edge(tx, Edge::new(e1, e2, "relates").with_weight(0.9)).await?;
-graph.commit(tx).await?;
+graph.commit(tx);
 
-// 3. Traversierung & BFS
-assert!(!graph.traverse(e1, 2).await?.is_empty());
+// 3. Lesen über den synchronen Port (`I-GRA-4`): Stand der Transaktion 1
+assert!(!graph.traverse_at(e1, 2, 1)?.is_empty());
 # Ok(())
+# })
 # }
 ```

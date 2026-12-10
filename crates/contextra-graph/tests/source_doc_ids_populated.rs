@@ -9,8 +9,12 @@ use contextra_types::{DocId, Edge, Entity, EntityId, TxId};
 use std::sync::Arc;
 
 // ANCHOR[contextra-graph:TESTS-SOURCE-DOC-IDS-POPULATED-001]
-#[tokio::test]
-async fn proof_source_doc_ids_set_after_compact() {
+#[test]
+fn proof_source_doc_ids_set_after_compact() {
+    contextra_graph::test_doubles::block_on(proof_source_doc_ids_set_after_compact_body())
+}
+
+async fn proof_source_doc_ids_set_after_compact_body() {
     let graph = Arc::new(CsrGraph::new());
     let tx = TxId::new(1);
 
@@ -31,11 +35,9 @@ async fn proof_source_doc_ids_set_after_compact() {
         let id_b = EntityId::new(i + 1);
         let doc_id = DocId::from(i + 100);
         let edge = Edge::new(id_a, id_b, "relates").with_source_doc_id(doc_id);
-        GraphIndex::add_edge(graph.as_ref(), tx, edge)
-            .await
-            .unwrap();
+        graph.as_ref().add_edge(tx, edge).await.unwrap();
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     // Compact to populate CSR array source_doc_ids
     graph.compact();
@@ -60,8 +62,12 @@ async fn proof_source_doc_ids_set_after_compact() {
 }
 
 // ANCHOR[contextra-graph:TESTS-SOURCE-DOC-IDS-POPULATED-002]
-#[tokio::test]
-async fn proof_source_doc_ids_empty_before_first_compact() {
+#[test]
+fn proof_source_doc_ids_empty_before_first_compact() {
+    contextra_graph::test_doubles::block_on(proof_source_doc_ids_empty_before_first_compact_body())
+}
+
+async fn proof_source_doc_ids_empty_before_first_compact_body() {
     let graph = Arc::new(CsrGraph::new());
     let tx = TxId::new(1);
     let id_a = EntityId::new(1);
@@ -78,10 +84,8 @@ async fn proof_source_doc_ids_empty_before_first_compact() {
         .unwrap();
 
     let edge = Edge::new(id_a, id_b, "relates").with_source_doc_id(doc_id);
-    GraphIndex::add_edge(graph.as_ref(), tx, edge)
-        .await
-        .unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.as_ref().add_edge(tx, edge).await.unwrap();
+    graph.commit(tx);
 
     // KNOWN: source_doc_ids erst nach compact() befüllt
     // Before compact(), the uncompacted pending_edges buffer contains the payload,
@@ -97,8 +101,14 @@ async fn proof_source_doc_ids_empty_before_first_compact() {
 }
 
 // ANCHOR[contextra-graph:TESTS-SOURCE-DOC-IDS-POPULATED-003]
-#[tokio::test]
-async fn proof_source_doc_ids_consistent_after_multiple_compacts() {
+#[test]
+fn proof_source_doc_ids_consistent_after_multiple_compacts() {
+    contextra_graph::test_doubles::block_on(
+        proof_source_doc_ids_consistent_after_multiple_compacts_body(),
+    )
+}
+
+async fn proof_source_doc_ids_consistent_after_multiple_compacts_body() {
     let graph = Arc::new(CsrGraph::new());
 
     // Phase 1: 50 edges, then compact
@@ -115,11 +125,9 @@ async fn proof_source_doc_ids_consistent_after_multiple_compacts() {
     for i in 0..50u64 {
         let edge = Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel1")
             .with_source_doc_id(DocId::from(i + 1000));
-        GraphIndex::add_edge(graph.as_ref(), tx1, edge)
-            .await
-            .unwrap();
+        graph.as_ref().add_edge(tx1, edge).await.unwrap();
     }
-    graph.commit(tx1).await.unwrap();
+    graph.commit(tx1);
     graph.compact();
 
     // Verify first 50 edges
@@ -144,11 +152,9 @@ async fn proof_source_doc_ids_consistent_after_multiple_compacts() {
     for i in 50..100u64 {
         let edge = Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel2")
             .with_source_doc_id(DocId::from(i + 1000));
-        GraphIndex::add_edge(graph.as_ref(), tx2, edge)
-            .await
-            .unwrap();
+        graph.as_ref().add_edge(tx2, edge).await.unwrap();
     }
-    graph.commit(tx2).await.unwrap();
+    graph.commit(tx2);
     graph.compact();
 
     // Verify all 100 edges after second compact

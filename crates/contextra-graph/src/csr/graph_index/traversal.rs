@@ -7,7 +7,6 @@
 use ahash::AHashMap as HashMap;
 use std::collections::VecDeque;
 
-use contextra_ports::BoxFuture;
 use contextra_types::{EntityId, Result, TxId};
 
 use super::super::graph_write::CsrGraph;
@@ -15,16 +14,18 @@ use super::super::inner::GraphInner;
 use super::super::types::{InternalIndex, MAX_TRAVERSAL_HOPS, MAX_VISITED_NODES, SCORE_DECAY};
 use super::super::visibility::is_edge_visible_bitemporal;
 
-pub(crate) fn traverse_at_bitemporal_impl<'a>(
-    graph: &'a CsrGraph,
-    start: EntityId,
-    max_hops: usize,
-    as_of_tx: TxId,
-    as_of_business: Option<i64>,
-) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-    Box::pin(async move {
+impl CsrGraph {
+    /// Breitensuche auf dem Stand `as_of_tx`, optional zusätzlich zur Geschäftszeit
+    /// `as_of_business` gefiltert.
+    pub fn traverse_bitemporal(
+        &self,
+        start: EntityId,
+        max_hops: usize,
+        as_of_tx: TxId,
+        as_of_business: Option<i64>,
+    ) -> Result<Vec<(EntityId, f32)>> {
         super::validate_traversal_params(max_hops)?;
-        let inner = graph.inner_read();
+        let inner = self.inner_read();
         let start_idx = match inner.id_map.get(&start) {
             Some(&idx) => idx,
             None => return Ok(Vec::new()),
@@ -42,17 +43,15 @@ pub(crate) fn traverse_at_bitemporal_impl<'a>(
         Ok(collect_and_sort_traversal_results(
             &inner, start_idx, visited,
         ))
-    })
-}
+    }
 
-pub(crate) fn traverse_impl<'a>(
-    graph: &'a CsrGraph,
-    start: EntityId,
-    max_hops: usize,
-) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-    Box::pin(async move {
+    /// Breitensuche über alle Kanten ohne Sichtbarkeitsfilter; absteigend nach Score.
+    ///
+    /// # Errors
+    /// `InvalidInput`, wenn `max_hops` über 100 liegt.
+    pub fn traverse(&self, start: EntityId, max_hops: usize) -> Result<Vec<(EntityId, f32)>> {
         super::validate_traversal_params(max_hops)?;
-        let inner = graph.inner_read();
+        let inner = self.inner_read();
         let start_idx = match inner.id_map.get(&start) {
             Some(&idx) => idx,
             None => return Ok(Vec::new()),
@@ -69,7 +68,7 @@ pub(crate) fn traverse_impl<'a>(
         Ok(collect_and_sort_traversal_results(
             &inner, start_idx, visited,
         ))
-    })
+    }
 }
 
 fn collect_and_sort_traversal_results(

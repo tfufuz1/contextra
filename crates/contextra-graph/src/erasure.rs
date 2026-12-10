@@ -447,7 +447,7 @@ mod tests {
             PrivilegedRead, ProgressSink, PurgeCx, ResolvedScope,
         },
         scanner::ScanTechnique,
-        GraphIndex, SystemClock,
+        SystemClock,
     };
     use contextra_types::{EraseTarget, ErasureError, ErasureId, TargetKind, TenantId, TxId};
 
@@ -555,8 +555,12 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn graph_erasure_removes_edges_and_passes_scanner() {
+    #[test]
+    fn graph_erasure_removes_edges_and_passes_scanner() {
+        crate::test_doubles::block_on(graph_erasure_removes_edges_and_passes_scanner_body())
+    }
+
+    async fn graph_erasure_removes_edges_and_passes_scanner_body() {
         let graph = Arc::new(CsrGraph::new());
         let tx = TxId::new(1);
         let doc1 = DocId::new(42);
@@ -580,16 +584,12 @@ mod tests {
 
         let mut edge1 = contextra_types::Edge::new(e1, e2, "rel");
         edge1.source_doc_id = Some(doc1);
-        <CsrGraph as GraphIndex>::add_edge(&graph, tx, edge1)
-            .await
-            .expect("edge1");
+        graph.add_edge(tx, edge1).await.expect("edge1");
 
         let mut edge2 = contextra_types::Edge::new(e2, e3, "rel");
         edge2.source_doc_id = Some(doc2);
-        <CsrGraph as GraphIndex>::add_edge(&graph, tx, edge2)
-            .await
-            .expect("edge2");
-        graph.commit(tx).await.expect("commit");
+        graph.add_edge(tx, edge2).await.expect("edge2");
+        graph.commit(tx);
         graph.compact();
 
         let layer = GraphErasure::new(Arc::clone(&graph));

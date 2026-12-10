@@ -29,8 +29,12 @@ async fn add_edge(graph: &CsrGraph, tx: TxId, src: u64, dst: u64) {
 }
 
 // ANCHOR[contextra-graph:TESTS-DANGLING-NODES-AUDIT-TEST-001]
-#[tokio::test]
-async fn test_ppr_graph_1_single_dangling_node() {
+#[test]
+fn test_ppr_graph_1_single_dangling_node() {
+    contextra_graph::test_doubles::block_on(test_ppr_graph_1_single_dangling_node_body())
+}
+
+async fn test_ppr_graph_1_single_dangling_node_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -55,7 +59,7 @@ async fn test_ppr_graph_1_single_dangling_node() {
     add_edge(&graph, tx, 5, 10).await;
     add_edge(&graph, tx, 9, 10).await;
 
-    graph.commit(tx).await.expect("Commit failed");
+    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -66,10 +70,7 @@ async fn test_ppr_graph_1_single_dangling_node() {
     };
 
     let seed = EntityId::new(1);
-    let results = graph
-        .personalized_page_rank(&[seed], &config)
-        .await
-        .expect("PPR execution failed");
+    let results = graph.personalized_page_rank(&[seed], &config);
 
     println!("=== GRAPH 1: SINGLE DANGLING NODE (10 Nodes, Node 10 Dangling) ===");
     let mut total_mass = 0.0f32;
@@ -122,8 +123,14 @@ async fn test_ppr_graph_1_single_dangling_node() {
 }
 
 // ANCHOR[contextra-graph:TESTS-DANGLING-NODES-AUDIT-TEST-002]
-#[tokio::test]
-async fn test_ppr_graph_2_extreme_90_percent_dangling_nodes() {
+#[test]
+fn test_ppr_graph_2_extreme_90_percent_dangling_nodes() {
+    contextra_graph::test_doubles::block_on(
+        test_ppr_graph_2_extreme_90_percent_dangling_nodes_body(),
+    )
+}
+
+async fn test_ppr_graph_2_extreme_90_percent_dangling_nodes_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -146,7 +153,7 @@ async fn test_ppr_graph_2_extreme_90_percent_dangling_nodes() {
         add_edge(&graph, tx, 2, i).await;
     }
 
-    graph.commit(tx).await.expect("Commit failed");
+    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -157,10 +164,7 @@ async fn test_ppr_graph_2_extreme_90_percent_dangling_nodes() {
     };
 
     let seed = EntityId::new(1);
-    let results = graph
-        .personalized_page_rank(&[seed], &config)
-        .await
-        .expect("PPR execution failed");
+    let results = graph.personalized_page_rank(&[seed], &config);
 
     println!("\n=== GRAPH 2: EXTREME 90% DANGLING NODES (20 Nodes, 18 Dangling) ===");
     let mut total_mass = 0.0f32;
@@ -206,8 +210,12 @@ async fn test_ppr_graph_2_extreme_90_percent_dangling_nodes() {
 }
 
 // ANCHOR[contextra-graph:TESTS-DANGLING-NODES-AUDIT-TEST-003]
-#[tokio::test]
-async fn test_ppr_graph_3_group_of_dangling_nodes() {
+#[test]
+fn test_ppr_graph_3_group_of_dangling_nodes() {
+    contextra_graph::test_doubles::block_on(test_ppr_graph_3_group_of_dangling_nodes_body())
+}
+
+async fn test_ppr_graph_3_group_of_dangling_nodes_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -228,7 +236,7 @@ async fn test_ppr_graph_3_group_of_dangling_nodes() {
     add_edge(&graph, tx, 6, 11).await;
     add_edge(&graph, tx, 9, 12).await;
 
-    graph.commit(tx).await.expect("Commit failed");
+    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -239,10 +247,7 @@ async fn test_ppr_graph_3_group_of_dangling_nodes() {
     };
 
     let seed = EntityId::new(1);
-    let results = graph
-        .personalized_page_rank(&[seed], &config)
-        .await
-        .expect("PPR execution failed");
+    let results = graph.personalized_page_rank(&[seed], &config);
 
     println!(
         "\n=== GRAPH 3: GROUP OF DANGLING NODES (12 Nodes, Nodes 10,11,12 Dangling Group) ==="

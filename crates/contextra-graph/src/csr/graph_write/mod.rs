@@ -21,13 +21,13 @@ use super::types::CsrGraphConfig;
 
 // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-001]
 pub struct CsrGraph {
-    pub config: CsrGraphConfig,
+    pub(crate) config: CsrGraphConfig,
     /// Schreiber-Lock; Inhalt ist identisch mit dem zuletzt veröffentlichten Snapshot.
     writer: Mutex<Arc<GraphInner>>,
     /// Veröffentlichter, unveränderlicher Snapshot. Leser klonen nur den `Arc`.
     published: RwLock<Arc<GraphInner>>,
-    pub storage: Option<Arc<dyn StorageEngine>>,
-    pub last_tx_id: AtomicU64,
+    pub(crate) storage: Option<Arc<dyn StorageEngine>>,
+    pub(crate) last_tx_id: AtomicU64,
 }
 
 impl CsrGraph {
@@ -66,28 +66,6 @@ impl CsrGraph {
             storage: Some(storage),
             last_tx_id: AtomicU64::new(0),
         }
-    }
-
-    // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-007]
-    /// Delegiert an [`GraphIndex::personalized_page_rank_at`].
-    pub fn personalized_page_rank_at<'a>(
-        &'a self,
-        seed_nodes: &'a [contextra_types::EntityId],
-        config: &'a contextra_types::PprConfig,
-        seq_no: u64,
-    ) -> contextra_ports::BoxFuture<
-        'a,
-        contextra_types::Result<Vec<(contextra_types::EntityId, f32)>>,
-    > {
-        contextra_ports::GraphIndex::personalized_page_rank_at(self, seed_nodes, config, seq_no)
-    }
-
-    /// Delegiert an [`GraphIndex::rollback_to_tx`].
-    pub fn rollback_to_tx<'a>(
-        &'a self,
-        tx_id: contextra_types::TxId,
-    ) -> contextra_ports::BoxFuture<'a, contextra_types::Result<()>> {
-        contextra_ports::GraphIndex::rollback_to_tx(self, tx_id)
     }
 
     /// Aktueller Snapshot; der Lese-Lock wird nur für `Arc::clone` gehalten.

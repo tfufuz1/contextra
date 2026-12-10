@@ -64,8 +64,12 @@ fn get_stats() -> (u64, u64) {
 use std::sync::Arc;
 
 // ANCHOR[contextra-graph:TESTS-PPR-ALLOC-TEST-001]
-#[tokio::test]
-async fn test_ppr_alloc_reduction_100k_nodes() {
+#[test]
+fn test_ppr_alloc_reduction_100k_nodes() {
+    contextra_graph::test_doubles::block_on(test_ppr_alloc_reduction_100k_nodes_body())
+}
+
+async fn test_ppr_alloc_reduction_100k_nodes_body() {
     const NUM_NODES: usize = 100_000;
 
     let graph = Arc::new(CsrGraph::new());
@@ -83,7 +87,6 @@ async fn test_ppr_alloc_reduction_100k_nodes() {
         let dst = EntityId::new((i + 1) as u64);
         graph
             .insert_edge_direct(src, dst, 1.0)
-            .await
             .expect("insert edge");
     }
 
@@ -101,20 +104,14 @@ async fn test_ppr_alloc_reduction_100k_nodes() {
     // --- First run (fresh PprContext) ---
     let mut ctx = PprContext::new();
     reset_stats();
-    let res1 = graph
-        .personalized_page_rank_with_context_async(&[seed], &config, &mut ctx)
-        .await
-        .unwrap();
+    let res1 = graph.personalized_page_rank_with_context(&[seed], &config, &mut ctx);
     let (allocs_run1, bytes_run1) = get_stats();
 
     println!("Run 1 Allocs: {allocs_run1}, Bytes: {bytes_run1}");
 
     // --- Second run (reusing PprContext) ---
     reset_stats();
-    let res2 = graph
-        .personalized_page_rank_with_context_async(&[seed], &config, &mut ctx)
-        .await
-        .unwrap();
+    let res2 = graph.personalized_page_rank_with_context(&[seed], &config, &mut ctx);
     let (allocs_run2, bytes_run2) = get_stats();
 
     println!("Run 2 Allocs: {allocs_run2}, Bytes: {bytes_run2}");

@@ -24,12 +24,8 @@ proptest! {
         delete_edges in proptest::collection::vec((0usize..20, 0usize..20), 0..10),
         delete_nodes in proptest::collection::vec(0usize..20, 0..5),
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
 
-        rt.block_on(async {
+        contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
             let tx1 = TxId::new(1);
 
@@ -47,15 +43,13 @@ proptest! {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
                 if src != dst {
-                    let _ = GraphIndex::add_edge(
-                        graph.as_ref(),
-                        tx1,
+                    let _ = graph.as_ref().add_edge(tx1,
                         Edge::new(src, dst, "relates").with_weight(1.0),
                     )
                     .await;
                 }
             }
-            graph.commit(tx1).await.unwrap();
+            graph.commit(tx1);
 
             // 3. Kanten / Knoten löschen (Tombstones)
             let tx2 = TxId::new(2);
@@ -73,7 +67,7 @@ proptest! {
                 let _ = graph.remove_entity(tx2, node_id).await;
                 removed_nodes.insert(node_id);
             }
-            graph.commit(tx2).await.unwrap();
+            graph.commit(tx2);
 
             // 4. Compact ausführen
             graph.compact();
@@ -85,7 +79,7 @@ proptest! {
                     continue;
                 }
 
-                let neighbors = graph.neighbors(src).await.unwrap();
+                let neighbors = graph.neighbors(src);
                 let weighted_neighbors = graph.neighbors_with_weights(src);
 
                 for dst in &neighbors {
@@ -130,12 +124,8 @@ proptest! {
         num_nodes in 2u64..15u64,
         edge_specs in proptest::collection::vec((0usize..15, 0usize..15, 0.0f32..1000.0f32), 1..30),
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
 
-        rt.block_on(async {
+        contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
             let tx = TxId::new(1);
 
@@ -150,15 +140,13 @@ proptest! {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
                 if src != dst {
-                    let _ = GraphIndex::add_edge(
-                        graph.as_ref(),
-                        tx,
+                    let _ = graph.as_ref().add_edge(tx,
                         Edge::new(src, dst, "rel").with_weight(weight),
                     )
                     .await;
                 }
             }
-            graph.commit(tx).await.unwrap();
+            graph.commit(tx);
             graph.compact();
 
             for i in 1..=num_nodes {
@@ -192,12 +180,8 @@ proptest! {
     fn prop_3_source_doc_ids_not_none_after_compact(
         num_edges in 1usize..30usize,
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
 
-        rt.block_on(async {
+        contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
             let tx = TxId::new(1);
 
@@ -218,13 +202,13 @@ proptest! {
                     .unwrap();
 
                 let edge = Edge::new(src, dst, "link").with_source_doc_id(doc_id);
-                GraphIndex::add_edge(graph.as_ref(), tx, edge)
+                graph.as_ref().add_edge(tx, edge)
                     .await
                     .unwrap();
 
                 inserted_edges.push((src, dst, doc_id));
             }
-            graph.commit(tx).await.unwrap();
+            graph.commit(tx);
 
             graph.compact();
 
@@ -263,12 +247,8 @@ proptest! {
         num_nodes in 2u64..20u64,
         edge_specs in proptest::collection::vec((0usize..20, 0usize..20, 0.1f32..10.0f32), 1..40),
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
 
-        rt.block_on(async {
+        contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
             let tx = TxId::new(1);
 
@@ -283,15 +263,13 @@ proptest! {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
                 if src != dst {
-                    let _ = GraphIndex::add_edge(
-                        graph.as_ref(),
-                        tx,
+                    let _ = graph.as_ref().add_edge(tx,
                         Edge::new(src, dst, "rel").with_weight(weight),
                     )
                     .await;
                 }
             }
-            graph.commit(tx).await.unwrap();
+            graph.commit(tx);
 
             // 1. Erstes compact()
             graph.compact();
@@ -302,7 +280,7 @@ proptest! {
             let mut adj_1 = Vec::new();
             for i in 1..=num_nodes {
                 let src = EntityId::new(i);
-                let neighbors = graph.neighbors(src).await.unwrap();
+                let neighbors = graph.neighbors(src);
                 let weighted = graph.neighbors_with_weights(src);
                 adj_1.push((src, neighbors, weighted));
             }
@@ -316,7 +294,7 @@ proptest! {
             let mut adj_2 = Vec::new();
             for i in 1..=num_nodes {
                 let src = EntityId::new(i);
-                let neighbors = graph.neighbors(src).await.unwrap();
+                let neighbors = graph.neighbors(src);
                 let weighted = graph.neighbors_with_weights(src);
                 adj_2.push((src, neighbors, weighted));
             }
@@ -337,12 +315,8 @@ proptest! {
         num_nodes in 1u64..25u64,
         edge_specs in proptest::collection::vec((0usize..25, 0usize..25), 0..30),
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
 
-        rt.block_on(async {
+        contextra_graph::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
             let tx = TxId::new(1);
 
@@ -357,15 +331,13 @@ proptest! {
                 let src = EntityId::new((src_idx % num_nodes as usize) as u64 + 1);
                 let dst = EntityId::new((dst_idx % num_nodes as usize) as u64 + 1);
                 if src != dst {
-                    let _ = GraphIndex::add_edge(
-                        graph.as_ref(),
-                        tx,
+                    let _ = graph.as_ref().add_edge(tx,
                         Edge::new(src, dst, "rel"),
                     )
                     .await;
                 }
             }
-            graph.commit(tx).await.unwrap();
+            graph.commit(tx);
 
             let count_before = graph.entity_count();
             graph.compact();

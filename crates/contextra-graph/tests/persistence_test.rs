@@ -11,8 +11,12 @@ use contextra_types::{Edge, Entity, EntityId, TxId};
 use std::sync::Arc;
 
 // ANCHOR[contextra-graph:TESTS-PERSISTENCE-TEST-001]
-#[tokio::test]
-async fn test_graph_survives_restart() {
+#[test]
+fn test_graph_survives_restart() {
+    contextra_graph::test_doubles::block_on(test_graph_survives_restart_body())
+}
+
+async fn test_graph_survives_restart_body() {
     let storage = Arc::new(InMemoryStorageEngine::new());
 
     // Phase 1: Graph öffnen, Daten einfügen, committen
@@ -46,7 +50,7 @@ async fn test_graph_survives_restart() {
             )
             .await
             .unwrap();
-        graph.commit(tx).await.unwrap();
+        graph.commit(tx);
         storage.commit(tx).await.unwrap();
     }
 
@@ -58,7 +62,6 @@ async fn test_graph_survives_restart() {
 
         let results = loaded_graph
             .traverse(EntityId::from("kunde_mueller"), 1)
-            .await
             .unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(at(&results, 0).0, EntityId::from("produkt_123"));
@@ -66,8 +69,12 @@ async fn test_graph_survives_restart() {
 }
 
 // ANCHOR[contextra-graph:TESTS-PERSISTENCE-TEST-002]
-#[tokio::test]
-async fn test_graph_survives_reload() {
+#[test]
+fn test_graph_survives_reload() {
+    contextra_graph::test_doubles::block_on(test_graph_survives_reload_body())
+}
+
+async fn test_graph_survives_reload_body() {
     let storage = Arc::new(InMemoryStorageEngine::new());
 
     let storage = storage.clone();
@@ -90,7 +97,7 @@ async fn test_graph_survives_reload() {
         )
         .await
         .unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
     storage.commit(tx).await.unwrap();
 
     // Graph neu laden (simuliert Neustart)
@@ -107,7 +114,7 @@ async fn test_graph_survives_reload() {
     assert_eq!(graph2.edge_count(), 1, "Geladener Graph muss 1 Edge haben");
 
     // Traversal muss Ergebnis liefern
-    let results = graph2.traverse(EntityId::from("A"), 2).await.unwrap();
+    let results = graph2.traverse(EntityId::from("A"), 2).unwrap();
     assert!(
         !results.is_empty(),
         "Graph muss nach Reload traversierbar sein"
@@ -120,8 +127,12 @@ async fn test_graph_survives_reload() {
 }
 
 // ANCHOR[contextra-graph:TESTS-PERSISTENCE-TEST-003]
-#[tokio::test]
-async fn edges_survive_restart() {
+#[test]
+fn edges_survive_restart() {
+    contextra_graph::test_doubles::block_on(edges_survive_restart_body())
+}
+
+async fn edges_survive_restart_body() {
     let storage = Arc::new(InMemoryStorageEngine::new());
     let graph = CsrGraph::with_storage(storage.clone());
     let tx = TxId::new(1);
@@ -140,11 +151,11 @@ async fn edges_survive_restart() {
         .add_edge(tx, Edge::new(id_a, id_b, "relates"))
         .await
         .unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
     storage.commit(tx).await.unwrap();
 
     // Simuliere Neustart: neuer Graph aus derselben Storage
     let graph2 = CsrGraph::load_from_storage(storage.as_ref()).await.unwrap();
-    let neighbors = graph2.neighbors(id_a).await.unwrap();
+    let neighbors = graph2.neighbors(id_a);
     assert!(neighbors.contains(&id_b), "Kante nicht persistiert!");
 }

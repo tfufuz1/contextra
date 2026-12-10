@@ -8,8 +8,14 @@ use contextra_types::{Entity, EntityId, ResourceBudget, ResourceTracker};
 use std::sync::Arc;
 
 // ANCHOR[contextra-graph:TESTS-IP08-RESOURCE-TRACKER-TEST-001]
-#[tokio::test]
-async fn test_compact_async_resource_tracker_budget_exhaustion() {
+#[test]
+fn test_compact_async_resource_tracker_budget_exhaustion() {
+    contextra_graph::test_doubles::block_on(
+        test_compact_async_resource_tracker_budget_exhaustion_body(),
+    )
+}
+
+async fn test_compact_async_resource_tracker_budget_exhaustion_body() {
     // 1. Create a ResourceTracker with 100 bytes memory limit
     let budget = ResourceBudget { memory_limit: 100 };
     let tracker = Arc::new(ResourceTracker::new(budget));
@@ -34,21 +40,20 @@ async fn test_compact_async_resource_tracker_budget_exhaustion() {
 
     graph
         .insert_edge_direct(EntityId::from("entity_1"), EntityId::from("entity_2"), 1.0)
-        .await
         .unwrap();
 
     // Verify edge count reflects pending edge before compact
     assert_eq!(graph.edge_count(), 1);
 
     // 4. Call compact_async - should be deferred because ResourceTracker is exhausted
-    graph.compact_async().await.unwrap();
+    graph.compact_within_budget();
 
     // 5. Release memory in ResourceTracker so it has capacity again
     tracker.release_memory(50);
     assert!(tracker.has_memory_capacity());
 
     // 6. Call compact_async - should now succeed and compact
-    graph.compact_async().await.unwrap();
+    graph.compact_within_budget();
 
     assert_eq!(graph.edge_count(), 1);
 }

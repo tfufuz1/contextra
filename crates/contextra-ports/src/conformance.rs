@@ -66,11 +66,10 @@ pub mod check {
     }
 
     /// Verifies that [`GraphIndex`] methods can be invoked.
-    pub fn assert_graph_index_contract<T: GraphIndex>(t: &T, tx: TxId, e1: EntityId, e2: EntityId) {
-        drop(t.remove_edge(tx, e1, e2));
-        drop(t.add_bidirectional(tx, e1, e2, "rel"));
-        drop(t.multi_traverse(&[e1, e2], 2));
+    pub fn assert_graph_index_contract<T: GraphIndex>(t: &T, e1: EntityId, e2: EntityId) {
+        drop(t.traverse_at(e1, 2, 0));
         drop(t.multi_traverse_at(&[e1, e2], 2, 0));
+        drop(t.stats());
     }
 
     /// Verifies that [`GroundingValidator`], [`ResponseGroundingValidator`], and [`ContextPreparer`] can be invoked.

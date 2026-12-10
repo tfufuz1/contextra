@@ -1,12 +1,11 @@
 // ANCHOR[contextra-graph:SRC-CSR-GRAPH-INDEX-MUTATIONS-001]
-//! Mutationsmethoden des `GraphIndex`-Ports auf `CsrGraph`.
+//! Schreibmethoden von `CsrGraph` (Anwenden; nicht Teil des lesenden `GraphIndex`-Ports, graph `G4`).
 //!
 //! # Zweck
 //! Ermöglicht das transaktionale Hinzufügen und Entfernen von Kanten und Entitäten.
 
 use std::sync::atomic::Ordering;
 
-use contextra_ports::{BoxFuture, GraphIndex};
 use contextra_types::{ContextraError, Entity, EntityId, Result, TxId};
 
 use super::super::graph_write::CsrGraph;
@@ -50,10 +49,10 @@ impl CsrGraph {
         };
 
         for to_id in outgoing_targets {
-            GraphIndex::remove_edge(self, tx, entity, to_id).await?;
+            self.remove_edge(tx, entity, to_id).await?;
         }
         for from_id in incoming_sources {
-            GraphIndex::remove_edge(self, tx, from_id, entity).await?;
+            self.remove_edge(tx, from_id, entity).await?;
         }
 
         {
@@ -76,38 +75,34 @@ impl CsrGraph {
                 .await?;
         }
 
-        GraphIndex::commit(self, tx).await?;
+        self.commit(tx);
         Ok(())
     }
 }
 
-pub(crate) fn add_entity_impl<'a>(
-    graph: &'a CsrGraph,
-    tx: TxId,
-    entity: Entity,
-) -> BoxFuture<'a, Result<()>> {
-    Box::pin(async move {
+impl CsrGraph {
+    /// Stellt eine Entität für `tx` bereit; sichtbar nach [`CsrGraph::commit`].
+    /// Mit angebundenem Storage wird sie zusätzlich persistiert.
+    pub async fn add_entity(&self, tx: TxId, entity: Entity) -> Result<()> {
         validate_tx_id_heuristic(tx, "add_entity");
         {
-            let mut inner = graph.inner_write();
+            let mut inner = self.inner_write();
             std::sync::Arc::make_mut(&mut inner.staged_entities)
                 .insert((tx, entity.id), entity.clone());
             inner.publish();
         }
 
-        if let Some(ref storage) = graph.storage {
-            graph.persist_entity(storage.as_ref(), tx, &entity).await?;
+        if let Some(ref storage) = self.storage {
+            self.persist_entity(storage.as_ref(), tx, &entity).await?;
         }
         Ok(())
-    })
-}
+    }
 
-pub(crate) fn add_edge_impl<'a>(
-    graph: &'a CsrGraph,
-    tx: TxId,
-    edge: contextra_types::Edge,
-) -> BoxFuture<'a, Result<()>> {
-    Box::pin(async move {
+    /// Stellt eine gerichtete Kante für `tx` bereit; sichtbar nach [`CsrGraph::commit`].
+    ///
+    /// # Errors
+    /// `InvalidInput` bei nicht endlichem oder negativem Gewicht.
+    pub async fn add_edge(&self, tx: TxId, edge: contextra_types::Edge) -> Result<()> {
         validate_tx_id_heuristic(tx, "add_edge");
         if !edge.weight.is_finite() || edge.weight < 0.0 {
             return Err(ContextraError::InvalidInput(
@@ -122,7 +117,7 @@ pub(crate) fn add_edge_impl<'a>(
         let tx_valid_from = edge.tx_valid_from.or(Some(tx));
 
         {
-            let mut inner = graph.inner_write();
+            let mut inner = self.inner_write();
             std::sync::Arc::make_mut(&mut inner.staged_edges)
                 .entry((tx, edge.from))
                 .or_default()
@@ -138,63 +133,68 @@ pub(crate) fn add_edge_impl<'a>(
             inner.publish();
         }
 
-        if let Some(ref storage) = graph.storage {
+        if let Some(ref storage) = self.storage {
             let payload = PersistedEdgePayload {
                 weight: edge.weight,
                 business_valid_from: edge.business_valid_from,
                 business_valid_to: edge.business_valid_to,
                 source_doc_id: edge.source_doc_id,
             };
-            graph
-                .persist_edge(storage.as_ref(), tx, &edge.from, &edge.to, &payload)
+            self.persist_edge(storage.as_ref(), tx, &edge.from, &edge.to, &payload)
                 .await?;
         }
         Ok(())
-    })
-}
+    }
 
-pub(crate) fn commit_impl<'a>(graph: &'a CsrGraph, tx: TxId) -> BoxFuture<'a, Result<()>> {
-    Box::pin(async move {
+    /// Übernimmt die bereitgestellten Änderungen von `tx` und veröffentlicht den Snapshot.
+    pub fn commit(&self, tx: TxId) {
         validate_tx_id_heuristic(tx, "commit");
-        let mut inner = graph.inner_write();
+        let mut inner = self.inner_write();
 
         commit_staged_entities(&mut inner, tx);
         commit_staged_edges(&mut inner, tx);
         commit_staged_removals(&mut inner, tx);
 
-        if inner.pending_edge_count >= graph.config.rebuild_threshold {
+        if inner.pending_edge_count >= self.config.rebuild_threshold {
             inner.compact();
         }
         inner.publish();
 
-        graph.last_tx_id.fetch_max(tx.inner(), Ordering::SeqCst);
-        Ok(())
-    })
-}
+        self.last_tx_id.fetch_max(tx.inner(), Ordering::SeqCst);
+    }
 
-pub(crate) fn remove_edge_impl<'a>(
-    graph: &'a CsrGraph,
-    tx: TxId,
-    from: EntityId,
-    to: EntityId,
-) -> BoxFuture<'a, Result<()>> {
-    Box::pin(async move {
+    /// Stellt das Entfernen der Kante `from → to` für `tx` bereit.
+    pub async fn remove_edge(&self, tx: TxId, from: EntityId, to: EntityId) -> Result<()> {
         validate_tx_id_heuristic(tx, "remove_edge");
         {
-            let mut inner = graph.inner_write();
+            let mut inner = self.inner_write();
             std::sync::Arc::make_mut(&mut inner.staged_removals)
                 .entry(tx)
                 .or_default()
                 .push((from, to));
             inner.publish();
         }
-        if let Some(ref storage) = graph.storage {
-            graph
-                .delete_edge_persistence(storage.as_ref(), tx, &from, &to)
+        if let Some(ref storage) = self.storage {
+            self.delete_edge_persistence(storage.as_ref(), tx, &from, &to)
                 .await?;
         }
         Ok(())
-    })
+    }
+
+    /// Verwirft die bereitgestellten Änderungen von `tx`.
+    pub fn rollback(&self, tx: TxId) {
+        let mut inner = self.inner_write();
+        if !inner.staged_entities.is_empty() {
+            std::sync::Arc::make_mut(&mut inner.staged_entities).retain(|&(t, _), _| t != tx);
+        }
+        if !inner.staged_edges.is_empty() {
+            std::sync::Arc::make_mut(&mut inner.staged_edges).retain(|&(t, _), _| t != tx);
+        }
+        if inner.staged_removals.contains_key(&tx) {
+            std::sync::Arc::make_mut(&mut inner.staged_removals).remove(&tx);
+        }
+        inner.publish();
+    }
 }
 
 fn commit_staged_entities(inner: &mut super::super::inner::GraphInner, tx: TxId) {
@@ -289,5 +289,27 @@ fn commit_staged_removals(inner: &mut super::super::inner::GraphInner, tx: TxId)
                 inner.recompute_node_out_weight_sum(f_idx);
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl CsrGraph {
+    /// Testhelfer: Kante in beide Richtungen mit demselben Label.
+    pub(crate) async fn add_bidirectional(
+        &self,
+        tx: TxId,
+        from: EntityId,
+        to: EntityId,
+        label: &str,
+    ) -> Result<()> {
+        self.add_edge(tx, contextra_types::Edge::new(from, to, label))
+            .await?;
+        self.add_edge(tx, contextra_types::Edge::new(to, from, label))
+            .await
+    }
+
+    /// Testhelfer: höchste bisher bestätigte Transaktion.
+    pub(crate) fn last_committed_tx(&self) -> TxId {
+        TxId::new(self.last_tx_id.load(std::sync::atomic::Ordering::SeqCst))
     }
 }

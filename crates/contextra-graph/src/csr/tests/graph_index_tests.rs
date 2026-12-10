@@ -6,14 +6,19 @@
 use super::super::*;
 use super::basic_tests::setup_test_graph;
 use crate::csr::types::{CsrGraphConfig, PersistedEdgePayload, MAX_VISITED_NODES};
-use contextra_ports::{GraphIndex, StorageEngine};
+use contextra_ports::StorageEngine;
 use contextra_types::{ContextraError, Edge, Entity, EntityId, TxId};
 use std::sync::Arc;
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-001]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_with_config_and_storage_CASE_initialization() {
+fn test_with_config_and_storage_CASE_initialization() {
+    crate::test_doubles::block_on(test_with_config_and_storage_CASE_initialization_body())
+}
+
+#[allow(non_snake_case)]
+async fn test_with_config_and_storage_CASE_initialization_body() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     let storage: Arc<dyn StorageEngine> = Arc::new(InMemoryStorageEngine::new());
@@ -28,9 +33,16 @@ async fn test_with_config_and_storage_CASE_initialization() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-002]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_insert_entity_direct_and_edge_direct_CASE_and_boundaries() {
+fn test_insert_entity_direct_and_edge_direct_CASE_and_boundaries() {
+    crate::test_doubles::block_on(
+        test_insert_entity_direct_and_edge_direct_CASE_and_boundaries_body(),
+    )
+}
+
+#[allow(non_snake_case)]
+async fn test_insert_entity_direct_and_edge_direct_CASE_and_boundaries_body() {
     let graph = Arc::new(CsrGraph::new());
 
     let id1 = EntityId::new(10);
@@ -50,16 +62,22 @@ async fn test_insert_entity_direct_and_edge_direct_CASE_and_boundaries() {
 
     graph
         .insert_edge_direct_with_validity(id1, id2, 1.5, Some(TxId::new(5)), Some(TxId::new(50)))
-        .await
         .unwrap(); // unwrap allowed
 
     assert_eq!(graph.edge_count(), 1);
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-003]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_persist_entity_edge_delete_persistence_CASE_direct_calls() {
+fn test_persist_entity_edge_delete_persistence_CASE_direct_calls() {
+    crate::test_doubles::block_on(
+        test_persist_entity_edge_delete_persistence_CASE_direct_calls_body(),
+    )
+}
+
+#[allow(non_snake_case)]
+async fn test_persist_entity_edge_delete_persistence_CASE_direct_calls_body() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     let storage = InMemoryStorageEngine::new(); // unwrap allowed
@@ -94,9 +112,16 @@ async fn test_persist_entity_edge_delete_persistence_CASE_direct_calls() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-004]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_load_from_storage_CASE_legacy_f32_weight_is_incompatible() {
+fn test_load_from_storage_CASE_legacy_f32_weight_is_incompatible() {
+    crate::test_doubles::block_on(
+        test_load_from_storage_CASE_legacy_f32_weight_is_incompatible_body(),
+    )
+}
+
+#[allow(non_snake_case)]
+async fn test_load_from_storage_CASE_legacy_f32_weight_is_incompatible_body() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     // Altformat (bincode-`f32`, 4 Byte) wird nicht mehr gelesen (`D-33`, graph `G3`).
@@ -119,9 +144,16 @@ async fn test_load_from_storage_CASE_legacy_f32_weight_is_incompatible() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-004b]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_load_from_storage_CASE_invalid_key_is_counted_not_skipped() {
+fn test_load_from_storage_CASE_invalid_key_is_counted_not_skipped() {
+    crate::test_doubles::block_on(
+        test_load_from_storage_CASE_invalid_key_is_counted_not_skipped_body(),
+    )
+}
+
+#[allow(non_snake_case)]
+async fn test_load_from_storage_CASE_invalid_key_is_counted_not_skipped_body() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     let storage = InMemoryStorageEngine::new();
@@ -148,43 +180,20 @@ async fn test_load_from_storage_CASE_invalid_key_is_counted_not_skipped() {
     }
 }
 
-#[derive(Clone)]
-struct LogCaptureLayer(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
-    fn on_event(
-        &self,
-        event: &tracing::Event<'_>,
-        _ctx: tracing_subscriber::layer::Context<'_, S>,
-    ) {
-        let mut visitor = StringVisitor(String::new());
-        event.record(&mut visitor);
-        self.0.lock().unwrap().push(visitor.0); // unwrap
-    }
-}
-
-struct StringVisitor(String);
-impl tracing::field::Visit for StringVisitor {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.0.push_str(&format!("{}={:?} ", field.name(), value));
-    }
-}
-
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-005]
-#[tokio::test]
-async fn test_traverse_max_hops_exceeded_emits_warning() {
-    use tracing_subscriber::layer::SubscriberExt;
+#[test]
+fn test_traverse_max_hops_exceeded_emits_warning() {
+    crate::test_doubles::block_on(test_traverse_max_hops_exceeded_emits_warning_body())
+}
 
-    let logs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let capture_layer = LogCaptureLayer(logs.clone());
-    let subscriber = tracing_subscriber::registry().with(capture_layer);
-    let _guard = tracing::subscriber::set_default(subscriber);
+async fn test_traverse_max_hops_exceeded_emits_warning_body() {
+    crate::test_log::start();
 
     let graph = setup_test_graph().await;
 
-    let _ = graph.traverse(EntityId::new(1), 5).await.unwrap(); // unwrap
+    let _ = graph.traverse(EntityId::new(1), 5).unwrap(); // unwrap
 
-    let captured = logs.lock().unwrap(); // unwrap
+    let captured = crate::test_log::take();
     let warning_found = captured.iter().any(|msg| {
         msg.contains("exceeds internal cap MAX_TRAVERSAL_HOPS")
             && msg.contains("requested_max_hops=5")
@@ -193,20 +202,24 @@ async fn test_traverse_max_hops_exceeded_emits_warning() {
     assert!(
         warning_found,
         "Expected warning log when max_hops > MAX_TRAVERSAL_HOPS, got: {:?}",
-        *captured
+        captured
     );
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-006]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_traverse_at_time_CASE_saturating_max_hops() {
+fn test_traverse_at_time_CASE_saturating_max_hops() {
+    crate::test_doubles::block_on(test_traverse_at_time_CASE_saturating_max_hops_body())
+}
+
+#[allow(non_snake_case)]
+async fn test_traverse_at_time_CASE_saturating_max_hops_body() {
     let graph = setup_test_graph().await;
 
     // Traverse with max_hops 100 (should saturate safely to MAX_TRAVERSAL_HOPS=3 without panic/OOM)
     let results = graph
-        .traverse_at_time(EntityId::new(1), 100, TxId::new(100))
-        .await
+        .traverse_bitemporal(EntityId::new(1), 100, TxId::new(100), None)
         .unwrap(); // unwrap allowed
 
     assert!(!results.is_empty());
@@ -214,27 +227,36 @@ async fn test_traverse_at_time_CASE_saturating_max_hops() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-007]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_traverse_CASE_exceeds_max_hops_returns_invalid_input() {
+fn test_traverse_CASE_exceeds_max_hops_returns_invalid_input() {
+    crate::test_doubles::block_on(test_traverse_CASE_exceeds_max_hops_returns_invalid_input_body())
+}
+
+#[allow(non_snake_case)]
+async fn test_traverse_CASE_exceeds_max_hops_returns_invalid_input_body() {
     let graph = setup_test_graph().await;
 
-    let err = graph.traverse(EntityId::new(1), 101).await.unwrap_err();
+    let err = graph.traverse(EntityId::new(1), 101).unwrap_err();
     assert!(matches!(err, ContextraError::InvalidInput(_)));
 
     let err_time = graph
-        .traverse_at_time(EntityId::new(1), 101, TxId::new(100))
-        .await
+        .traverse_bitemporal(EntityId::new(1), 101, TxId::new(100), None)
         .unwrap_err();
     assert!(matches!(err_time, ContextraError::InvalidInput(_)));
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-008]
-#[tokio::test]
+#[test]
 #[allow(non_snake_case)]
-async fn test_pagerank_CASE_empty_graph_and_isolated_node() {
+fn test_pagerank_CASE_empty_graph_and_isolated_node() {
+    crate::test_doubles::block_on(test_pagerank_CASE_empty_graph_and_isolated_node_body())
+}
+
+#[allow(non_snake_case)]
+async fn test_pagerank_CASE_empty_graph_and_isolated_node_body() {
     let empty_graph = CsrGraph::new();
-    let ranks_empty = empty_graph.pagerank(0.85, 100, 1e-6).await;
+    let ranks_empty = empty_graph.pagerank(0.85, 100, 1e-6);
     assert!(ranks_empty.is_empty());
 
     let iso_graph = CsrGraph::new();
@@ -242,7 +264,7 @@ async fn test_pagerank_CASE_empty_graph_and_isolated_node() {
         .insert_entity_direct(Entity::new(EntityId::new(1), "Iso", "Type"))
         .unwrap(); // unwrap allowed
 
-    let ranks_iso = iso_graph.pagerank(0.85, 100, 1e-6).await;
+    let ranks_iso = iso_graph.pagerank(0.85, 100, 1e-6);
     assert_eq!(ranks_iso.len(), 1);
     let rank = ranks_iso[&EntityId::new(1)];
     assert!((rank - 1.0).abs() < 1e-4);
@@ -272,8 +294,7 @@ proptest::proptest! {
         node_count in 1..=30usize,
         edge_pairs in proptest::collection::vec((0..30usize, 0..30usize, 0.1f32..2.0f32), 1..100)
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let res: std::result::Result<(), proptest::test_runner::TestCaseError> = rt.block_on(async {
+        let res: std::result::Result<(), proptest::test_runner::TestCaseError> = crate::test_doubles::block_on(async {
             let graph = Arc::new(CsrGraph::new());
             for i in 0..node_count {
                 graph.insert_entity_direct(Entity::new(EntityId::new(i as u64 + 1), format!("N{i}"), "Type")).unwrap(); // unwrap
@@ -282,7 +303,7 @@ proptest::proptest! {
             for (src, dst, w) in edge_pairs {
                 let src_id = EntityId::new((src % node_count) as u64 + 1);
                 let dst_id = EntityId::new((dst % node_count) as u64 + 1);
-                graph.insert_edge_direct(src_id, dst_id, w).await.unwrap(); // unwrap
+                graph.insert_edge_direct(src_id, dst_id, w).unwrap(); // unwrap
             }
 
             graph.compact();
@@ -314,8 +335,12 @@ proptest::proptest! {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-011]
-#[tokio::test]
-async fn test_bitemporal_independent_axis_evaluation() {
+#[test]
+fn test_bitemporal_independent_axis_evaluation() {
+    crate::test_doubles::block_on(test_bitemporal_independent_axis_evaluation_body())
+}
+
+async fn test_bitemporal_independent_axis_evaluation_body() {
     let graph = CsrGraph::new();
     let tx1 = TxId::new(1);
     let id1 = EntityId::new(1);
@@ -335,13 +360,12 @@ async fn test_bitemporal_independent_axis_evaluation() {
         .with_business_validity(Some(1000), Some(2000));
 
     graph.add_edge(tx1, bitemporal_edge).await.unwrap(); // unwrap
-    graph.commit(tx1).await.unwrap(); // unwrap
+    graph.commit(tx1); // unwrap
 
     async fn verify_bitemporal_assertions(g: &CsrGraph, id1: EntityId, id2: EntityId, label: &str) {
         // Case 1: System valid (tx=50), Business invalid (500 < 1000) -> NOT visible
         let res1 = g
-            .traverse_at_bitemporal(id1, 1, TxId::new(50), Some(500))
-            .await
+            .traverse_bitemporal(id1, 1, TxId::new(50), Some(500))
             .unwrap(); // unwrap
         assert!(
             res1.is_empty(),
@@ -350,8 +374,7 @@ async fn test_bitemporal_independent_axis_evaluation() {
 
         // Case 2: System valid (tx=50), Business valid (1000 <= 1500 < 2000) -> VISIBLE
         let res2 = g
-            .traverse_at_bitemporal(id1, 1, TxId::new(50), Some(1500))
-            .await
+            .traverse_bitemporal(id1, 1, TxId::new(50), Some(1500))
             .unwrap(); // unwrap
         assert_eq!(
             res2.len(),
@@ -362,8 +385,7 @@ async fn test_bitemporal_independent_axis_evaluation() {
 
         // Case 3: System valid (tx=50), Business expired (2500 >= 2000) -> NOT visible
         let res3 = g
-            .traverse_at_bitemporal(id1, 1, TxId::new(50), Some(2500))
-            .await
+            .traverse_bitemporal(id1, 1, TxId::new(50), Some(2500))
             .unwrap(); // unwrap
         assert!(
             res3.is_empty(),
@@ -372,8 +394,7 @@ async fn test_bitemporal_independent_axis_evaluation() {
 
         // Case 4: Business valid (1500), System before valid (5 < 10) -> NOT visible
         let res4 = g
-            .traverse_at_bitemporal(id1, 1, TxId::new(5), Some(1500))
-            .await
+            .traverse_bitemporal(id1, 1, TxId::new(5), Some(1500))
             .unwrap(); // unwrap
         assert!(
             res4.is_empty(),
@@ -382,8 +403,7 @@ async fn test_bitemporal_independent_axis_evaluation() {
 
         // Case 5: Business valid (1500), System expired (150 >= 100) -> NOT visible
         let res5 = g
-            .traverse_at_bitemporal(id1, 1, TxId::new(150), Some(1500))
-            .await
+            .traverse_bitemporal(id1, 1, TxId::new(150), Some(1500))
             .unwrap(); // unwrap
         assert!(
             res5.is_empty(),
@@ -391,10 +411,7 @@ async fn test_bitemporal_independent_axis_evaluation() {
         );
 
         // Case 6: System valid (tx=50), Business filter omitted (None) -> VISIBLE
-        let res6 = g
-            .traverse_at_bitemporal(id1, 1, TxId::new(50), None)
-            .await
-            .unwrap(); // unwrap
+        let res6 = g.traverse_bitemporal(id1, 1, TxId::new(50), None).unwrap(); // unwrap
         assert_eq!(
             res6.len(),
             1,
@@ -411,8 +428,12 @@ async fn test_bitemporal_independent_axis_evaluation() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-012]
-#[tokio::test]
-async fn test_bitemporal_regression_pure_tx_time_unchanged() {
+#[test]
+fn test_bitemporal_regression_pure_tx_time_unchanged() {
+    crate::test_doubles::block_on(test_bitemporal_regression_pure_tx_time_unchanged_body())
+}
+
+async fn test_bitemporal_regression_pure_tx_time_unchanged_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
     let id1 = EntityId::new(1);
@@ -432,32 +453,31 @@ async fn test_bitemporal_regression_pure_tx_time_unchanged() {
         .with_tx_validity(Some(TxId::new(10)), Some(TxId::new(100)));
 
     graph.add_edge(tx, pure_tx_edge).await.unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     // Before tx_valid_from (9 < 10) -> NOT visible regardless of business_as_of
     assert!(graph
-        .traverse_at_bitemporal(id1, 1, TxId::new(9), Some(999999))
-        .await
+        .traverse_bitemporal(id1, 1, TxId::new(9), Some(999999))
         .unwrap()
         .is_empty());
 
     // At tx_valid_from (10) -> VISIBLE regardless of business_as_of
     let res_tx = graph
-        .traverse_at_bitemporal(id1, 1, TxId::new(10), Some(999999))
-        .await
+        .traverse_bitemporal(id1, 1, TxId::new(10), Some(999999))
         .unwrap();
     assert_eq!(res_tx.len(), 1);
 
     // Standard traverse_at_time call
-    let res_time = graph.traverse_at_time(id1, 1, TxId::new(50)).await.unwrap();
+    let res_time = graph
+        .traverse_bitemporal(id1, 1, TxId::new(50), None)
+        .unwrap();
     assert_eq!(res_time.len(), 1);
 
     // Compact and re-verify
     graph.compact();
     assert_eq!(
         graph
-            .traverse_at_bitemporal(id1, 1, TxId::new(50), Some(12345))
-            .await
+            .traverse_bitemporal(id1, 1, TxId::new(50), Some(12345))
             .unwrap()
             .len(),
         1
@@ -465,8 +485,12 @@ async fn test_bitemporal_regression_pure_tx_time_unchanged() {
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-013]
-#[tokio::test]
-async fn test_hub_node_bfs_capped_at_max_visited_nodes() -> contextra_types::Result<()> {
+#[test]
+fn test_hub_node_bfs_capped_at_max_visited_nodes() -> contextra_types::Result<()> {
+    crate::test_doubles::block_on(test_hub_node_bfs_capped_at_max_visited_nodes_body())
+}
+
+async fn test_hub_node_bfs_capped_at_max_visited_nodes_body() -> contextra_types::Result<()> {
     // Hohe rebuild_threshold: genau eine Kompaktierung nach dem Aufbau.
     let graph = CsrGraph::with_config(CsrGraphConfig {
         rebuild_threshold: 2_000_000,
@@ -478,19 +502,21 @@ async fn test_hub_node_bfs_capped_at_max_visited_nodes() -> contextra_types::Res
 
     graph.insert_entity_direct(Entity::new(start, "StartNode", "Type"))?;
     graph.insert_entity_direct(Entity::new(hub, "HubNode", "Supernode"))?;
-    GraphIndex::add_edge(&graph, tx, Edge::new(start, hub, "to_hub")).await?;
+    graph.add_edge(tx, Edge::new(start, hub, "to_hub")).await?;
 
     // Mehr Blätter als der Besuchsdeckel zulässt. Ein Commit für alle Kanten, weil
     // Einzelpublikation am Hub je Kante die gesamte Adjazenzliste kopiert (O(deg²)).
     for i in 0..(MAX_VISITED_NODES + 500) {
         let leaf = EntityId::new(3 + i as u64);
         graph.insert_entity_direct(Entity::new(leaf, "Leaf", "Type"))?;
-        GraphIndex::add_edge(&graph, tx, Edge::new(hub, leaf, "to_leaf").with_weight(0.9)).await?;
+        graph
+            .add_edge(tx, Edge::new(hub, leaf, "to_leaf").with_weight(0.9))
+            .await?;
     }
-    graph.commit(tx).await?;
+    graph.commit(tx);
     graph.compact();
 
-    let results = graph.traverse(start, 2).await?;
+    let results = graph.traverse(start, 2)?;
 
     // Besuchsdeckel schließt den Startknoten ein, die Ergebnisliste nicht.
     assert_eq!(results.len(), MAX_VISITED_NODES - 1);
@@ -498,8 +524,12 @@ async fn test_hub_node_bfs_capped_at_max_visited_nodes() -> contextra_types::Res
 }
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-016]
-#[tokio::test]
-async fn test_csr_is_entity_deleted_returns_false_for_live_entity() {
+#[test]
+fn test_csr_is_entity_deleted_returns_false_for_live_entity() {
+    crate::test_doubles::block_on(test_csr_is_entity_deleted_returns_false_for_live_entity_body())
+}
+
+async fn test_csr_is_entity_deleted_returns_false_for_live_entity_body() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
@@ -507,20 +537,25 @@ async fn test_csr_is_entity_deleted_returns_false_for_live_entity() {
     let entity_live = EntityId::new(10);
     let entity_deleted = EntityId::new(20);
 
-    // No storage marker exists for entity_live -> returns false
-    assert!(!graph.is_entity_deleted(entity_live).await.unwrap());
+    // Nie angelegt -> nicht gelöscht
+    assert!(!graph.is_entity_deleted(entity_live));
 
-    // Put deletion tombstone key in LSM storage for entity_deleted
+    // entity_live und entity_deleted anlegen, entity_deleted wieder entfernen
     let tx = TxId::new(1);
-    let tombstone_key = format!("graph:entity:deleted:{}", entity_deleted.0);
-    storage
-        .put(tx, tombstone_key.as_bytes(), b"deleted")
+    for id in [entity_live, entity_deleted] {
+        graph
+            .add_entity(tx, Entity::new(id, "E", "Type"))
+            .await
+            .unwrap();
+    }
+    graph.commit(tx);
+    graph
+        .remove_entity(TxId::new(2), entity_deleted)
         .await
         .unwrap();
-    storage.commit(tx).await.unwrap();
 
-    // Marker exists -> returns true
-    assert!(graph.is_entity_deleted(entity_deleted).await.unwrap());
+    // Angelegt und entfernt -> gelöscht
+    assert!(graph.is_entity_deleted(entity_deleted));
     // Live entity still returns false
-    assert!(!graph.is_entity_deleted(entity_live).await.unwrap());
+    assert!(!graph.is_entity_deleted(entity_live));
 }

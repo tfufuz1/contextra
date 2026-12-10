@@ -11,8 +11,8 @@
 //! - **Traversierung:** Breitensuche (BFS) mit exponentiellem Dämpfungsfaktor (`* 0.8 * edge.weight`).
 //! - **Transaktionales Staging:** Isolierung unbestätigter Graph-Operationen über `TxId`.
 
-use contextra_ports::{BoxFuture, GraphIndex, GraphIndexStats};
-use contextra_types::{Edge, Entity, EntityId, Result, TxId};
+use contextra_ports::{GraphIndex, GraphIndexStats};
+use contextra_types::{Edge, Entity, EntityId, PprConfig, Result, TxId};
 use parking_lot::RwLock;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -69,183 +69,212 @@ impl InMemoryGraphIndex {
     pub fn new() -> Self {
         Self::default()
     }
-}
 
-// ANCHOR[contextra-testkit:IN-MEM-GRAPH-TRAIT-IMPL-001]
-impl GraphIndex for InMemoryGraphIndex {
-    /// Stellt das Hinzufügen einer Entität im Transaktionskontext bereit.
-    fn add_entity<'a>(&'a self, tx: TxId, entity: Entity) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let mut staged = self.staged.write();
-            staged
-                .entry(tx)
-                .or_default()
-                .push(StagedGraphOp::AddEntity(entity));
-            Ok(())
-        })
+    /// Baut einen bestätigten Graphen aus Entitäten und Kanten (Transaktion 1).
+    pub fn from_parts(entities: &[Entity], edges: &[Edge]) -> Self {
+        let graph = Self::new();
+        let tx = TxId::new(1);
+        for e in entities {
+            graph.add_entity(tx, e.clone());
+        }
+        for e in edges {
+            graph.add_edge(tx, e.clone());
+        }
+        graph.commit(tx);
+        graph
     }
 
-    /// Stellt das Hinzufügen einer gerichteten Kante im Transaktionskontext bereit.
-    fn add_edge<'a>(&'a self, tx: TxId, edge: Edge) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let mut staged = self.staged.write();
-            staged
-                .entry(tx)
-                .or_default()
-                .push(StagedGraphOp::AddEdge(edge));
-            Ok(())
-        })
+    /// Merkt das Hinzufügen einer Entität für die Transaktion `tx` vor.
+    pub fn add_entity(&self, tx: TxId, entity: Entity) {
+        self.stage(tx, StagedGraphOp::AddEntity(entity));
     }
 
-    /// Stellt das Entfernen einer Kante im Transaktionskontext bereit.
-    fn remove_edge<'a>(
-        &'a self,
-        tx: TxId,
-        from: EntityId,
-        to: EntityId,
-    ) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let mut staged = self.staged.write();
-            staged
-                .entry(tx)
-                .or_default()
-                .push(StagedGraphOp::RemoveEdge { from, to });
-            Ok(())
-        })
+    /// Merkt das Hinzufügen einer gerichteten Kante für die Transaktion `tx` vor.
+    pub fn add_edge(&self, tx: TxId, edge: Edge) {
+        self.stage(tx, StagedGraphOp::AddEdge(edge));
     }
 
-    /// Bestätigt alle ausstehenden Operationen der Transaktion `tx`.
-    ///
-    /// **Ablauf:**
-    /// 1. Entnimmt Staging-Operationen für `tx`.
-    /// 2. Wendet Knoten- und Kantenänderungen deterministisch auf `entities` und `edges` an.
-    /// 3. Aktualisiert `last_tx`.
-    fn commit<'a>(&'a self, tx: TxId) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let ops = {
-                let mut staged = self.staged.write();
-                staged.remove(&tx)
-            };
+    /// Merkt das Entfernen einer Kante für die Transaktion `tx` vor.
+    pub fn remove_edge(&self, tx: TxId, from: EntityId, to: EntityId) {
+        self.stage(tx, StagedGraphOp::RemoveEdge { from, to });
+    }
 
-            if let Some(ops) = ops {
-                let mut entities = self.entities.write();
-                let mut edges = self.edges.write();
-                for op in ops {
-                    match op {
-                        StagedGraphOp::AddEntity(e) => {
-                            entities.insert(e.id, e);
-                        }
-                        StagedGraphOp::AddEdge(e) => {
-                            edges.insert((e.from, e.to), e);
-                        }
-                        StagedGraphOp::RemoveEdge { from, to } => {
-                            edges.remove(&(from, to));
-                        }
-                    }
+    fn stage(&self, tx: TxId, op: StagedGraphOp) {
+        self.staged.write().entry(tx).or_default().push(op);
+    }
+
+    /// Wendet die vorgemerkten Operationen von `tx` deterministisch an.
+    pub fn commit(&self, tx: TxId) {
+        let Some(ops) = self.staged.write().remove(&tx) else {
+            return;
+        };
+        let mut entities = self.entities.write();
+        let mut edges = self.edges.write();
+        for op in ops {
+            match op {
+                StagedGraphOp::AddEntity(e) => {
+                    entities.insert(e.id, e);
                 }
-                *self.last_tx.write() = tx;
+                StagedGraphOp::AddEdge(e) => {
+                    edges.insert((e.from, e.to), e);
+                }
+                StagedGraphOp::RemoveEdge { from, to } => {
+                    edges.remove(&(from, to));
+                }
             }
-            Ok(())
-        })
+        }
+        *self.last_tx.write() = tx;
     }
 
-    /// Verwirft die unbestätigten Graph-Änderungen der Transaktion `tx`.
-    fn rollback<'a>(&'a self, tx: TxId) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            self.staged.write().remove(&tx);
-            Ok(())
-        })
+    /// Verwirft die vorgemerkten Operationen von `tx`.
+    pub fn rollback(&self, tx: TxId) {
+        self.staged.write().remove(&tx);
     }
 
-    /// Setzt alle offenen Staging-Puffer zurück.
-    fn rollback_to_tx<'a>(&'a self, _tx_id: TxId) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            self.staged.write().clear();
-            Ok(())
-        })
+    /// Letzte bestätigte Transaktion.
+    pub fn last_tx_id(&self) -> TxId {
+        *self.last_tx.read()
     }
 
-    /// Liefert die ID der letzten bestätigten Transaktion.
-    fn last_tx_id<'a>(&'a self) -> BoxFuture<'a, Result<TxId>> {
-        Box::pin(async move { Ok(*self.last_tx.read()) })
+    /// Anzahl bestätigter Entitäten.
+    pub fn len(&self) -> usize {
+        self.entities.read().len()
+    }
+
+    /// `true`, wenn keine Entität bestätigt ist.
+    pub fn is_empty(&self) -> bool {
+        self.entities.read().is_empty()
     }
 
     // ANCHOR[contextra-testkit:IN-MEM-GRAPH-NEIGHBORS-001]
-    /// Liefert alle ausgehenden Nachbarknoten eines Startknotens.
-    fn neighbors<'a>(&'a self, start_node: EntityId) -> BoxFuture<'a, Result<Vec<EntityId>>> {
-        Box::pin(async move {
-            let edges = self.edges.read();
-            let mut result = BTreeSet::new();
-            for ((from, to), _) in edges.iter() {
-                if *from == start_node {
-                    result.insert(*to);
-                }
-            }
-            Ok(result.into_iter().collect())
-        })
+    /// Alle ausgehenden Nachbarn eines Knotens, aufsteigend sortiert.
+    pub fn neighbors(&self, start_node: EntityId) -> Vec<EntityId> {
+        let edges = self.edges.read();
+        let result: BTreeSet<EntityId> = edges
+            .keys()
+            .filter(|(from, _)| *from == start_node)
+            .map(|(_, to)| *to)
+            .collect();
+        result.into_iter().collect()
     }
 
     // ANCHOR[contextra-testkit:IN-MEM-GRAPH-TRAVERSE-001]
-    /// Führt eine gewichtete Breitensuche (BFS) ab `start_node` bis zu `max_hops` durch.
+    /// Gewichtete Breitensuche ab `start_node` über höchstens `max_hops` Kanten.
     ///
-    /// **Ablauf:**
-    /// 1. Startet mit Score 1.0 am Startknoten.
-    /// 2. Iteriert bis zu `max_hops` Mal über die aktuelle Front (`current_frontier`).
-    /// 3. Berechnet Folgescores: `next_score = score * 0.8 * edge.weight`.
-    /// 4. Merkt sich in `visited` für jeden Knoten den maximalen erreichten Score.
-    /// 5. Sortiert gefundene Knoten absteigend nach Score.
-    fn traverse<'a>(
-        &'a self,
-        start_node: EntityId,
-        max_hops: usize,
-    ) -> BoxFuture<'a, Result<Vec<(EntityId, f32)>>> {
-        Box::pin(async move {
-            let edges = self.edges.read();
-            let mut visited = BTreeMap::new();
-            let mut current_frontier = vec![(start_node, 1.0f32)];
-
-            for _hop in 0..max_hops {
-                let mut next_frontier = Vec::new();
-                for (curr, score) in current_frontier {
-                    for ((from, to), edge) in edges.iter() {
-                        if *from == curr {
-                            let next_score = score * 0.8 * edge.weight;
-                            if !visited.contains_key(to)
-                                || visited.get(to).copied().unwrap_or(0.0) < next_score
-                            {
-                                visited.insert(*to, next_score);
-                                next_frontier.push((*to, next_score));
-                            }
-                        }
+    /// Folgescore `score * 0.8 * edge.weight`; je Knoten zählt das Maximum; Ergebnis
+    /// absteigend nach Score.
+    pub fn traverse(&self, start_node: EntityId, max_hops: usize) -> Vec<(EntityId, f32)> {
+        let edges = self.edges.read();
+        let mut visited: BTreeMap<EntityId, f32> = BTreeMap::new();
+        let mut frontier = vec![(start_node, 1.0f32)];
+        for _hop in 0..max_hops {
+            let mut next = Vec::new();
+            for (curr, score) in frontier {
+                for ((from, to), edge) in edges.iter() {
+                    if *from != curr {
+                        continue;
+                    }
+                    let next_score = score * 0.8 * edge.weight;
+                    if visited.get(to).is_none_or(|old| *old < next_score) {
+                        visited.insert(*to, next_score);
+                        next.push((*to, next_score));
                     }
                 }
-                if next_frontier.is_empty() {
-                    break;
-                }
-                current_frontier = next_frontier;
             }
-
-            let mut results: Vec<(EntityId, f32)> = visited.into_iter().collect();
-            results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            Ok(results)
-        })
+            if next.is_empty() {
+                break;
+            }
+            frontier = next;
+        }
+        let mut results: Vec<(EntityId, f32)> = visited.into_iter().collect();
+        results.sort_by(|a, b| b.1.total_cmp(&a.1));
+        results
     }
 
-    /// Gibt die Gesamtzahl der bestätigten Entitäten zurück.
-    fn len<'a>(&'a self) -> BoxFuture<'a, usize> {
-        Box::pin(async move { self.entities.read().len() })
+    /// Personalized PageRank per Power-Iteration über die bestätigten Kanten.
+    ///
+    /// Referenz für Tests, nicht für Leistung: Kantengewichte werden je Quelle normiert,
+    /// Masse aus Knoten ohne Ausgangskante fließt an die Seeds zurück.
+    fn page_rank(&self, seeds: &[EntityId], config: &PprConfig) -> Vec<(EntityId, f32)> {
+        let edges = self.edges.read();
+        let mut knoten: BTreeSet<EntityId> = seeds.iter().copied().collect();
+        for (from, to) in edges.keys() {
+            knoten.insert(*from);
+            knoten.insert(*to);
+        }
+        if seeds.is_empty() {
+            return Vec::new();
+        }
+        let seed_mass = 1.0 / seeds.len() as f32;
+        let mut out_sum: BTreeMap<EntityId, f32> = BTreeMap::new();
+        for ((from, _), e) in edges.iter() {
+            *out_sum.entry(*from).or_default() += e.weight;
+        }
+        let d = config.damping_factor;
+        let mut rank: BTreeMap<EntityId, f32> = seeds.iter().map(|s| (*s, seed_mass)).collect();
+        for _ in 0..config.max_iterations {
+            let mut next: BTreeMap<EntityId, f32> = BTreeMap::new();
+            let mut dangling = 0.0f32;
+            for (id, r) in &rank {
+                match out_sum.get(id) {
+                    Some(sum) if *sum > 0.0 => {
+                        for ((_, to), e) in edges.iter().filter(|((from, _), _)| from == id) {
+                            *next.entry(*to).or_default() += d * r * e.weight / sum;
+                        }
+                    }
+                    _ => dangling += d * r,
+                }
+            }
+            for s in seeds {
+                *next.entry(*s).or_default() += (1.0 - d + dangling) * seed_mass;
+            }
+            let delta: f32 = knoten
+                .iter()
+                .map(|k| {
+                    (next.get(k).copied().unwrap_or(0.0) - rank.get(k).copied().unwrap_or(0.0))
+                        .abs()
+                })
+                .sum();
+            rank = next;
+            if delta < config.convergence_epsilon {
+                break;
+            }
+        }
+        let mut results: Vec<(EntityId, f32)> =
+            rank.into_iter().filter(|(_, r)| *r > 0.0).collect();
+        results.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        results
+    }
+}
+
+// ANCHOR[contextra-testkit:IN-MEM-GRAPH-TRAIT-IMPL-001]
+/// Lesender Port; `seq_no` wird ignoriert, das Double kennt nur den bestätigten Stand.
+impl GraphIndex for InMemoryGraphIndex {
+    fn traverse_at(
+        &self,
+        start_node: EntityId,
+        max_hops: usize,
+        _seq_no: u64,
+    ) -> Result<Vec<(EntityId, f32)>> {
+        Ok(self.traverse(start_node, max_hops))
     }
 
-    /// Liefert statistische Kennzahlen zum In-Memory-Graphindex.
-    fn stats<'a>(&'a self) -> BoxFuture<'a, Result<GraphIndexStats>> {
-        Box::pin(async move {
-            let num_entities = self.entities.read().len();
-            let num_edges = self.edges.read().len();
-            Ok(GraphIndexStats {
-                num_entities,
-                num_edges,
-                memory_usage_bytes: (num_entities + num_edges) * 64,
-            })
+    fn personalized_page_rank_at(
+        &self,
+        seed_nodes: &[EntityId],
+        config: &PprConfig,
+        _seq_no: u64,
+    ) -> Result<Vec<(EntityId, f32)>> {
+        Ok(self.page_rank(seed_nodes, config))
+    }
+
+    fn stats(&self) -> Result<GraphIndexStats> {
+        let num_entities = self.entities.read().len();
+        let num_edges = self.edges.read().len();
+        Ok(GraphIndexStats {
+            num_entities,
+            num_edges,
+            memory_usage_bytes: (num_entities + num_edges) * 64,
         })
     }
 }

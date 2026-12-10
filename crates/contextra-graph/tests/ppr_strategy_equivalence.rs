@@ -8,8 +8,14 @@ use contextra_ports::graph_index::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, PprAlgorithm, PprConfig, TxId};
 
 // ANCHOR[contextra-graph:TESTS-PPR-STRATEGY-EQUIVALENCE-001]
-#[tokio::test]
-async fn test_ppr_strategy_top_k_equivalence_and_tie_breaking() {
+#[test]
+fn test_ppr_strategy_top_k_equivalence_and_tie_breaking() {
+    contextra_graph::test_doubles::block_on(
+        test_ppr_strategy_top_k_equivalence_and_tie_breaking_body(),
+    )
+}
+
+async fn test_ppr_strategy_top_k_equivalence_and_tie_breaking_body() {
     let graph = CsrGraph::new();
 
     // Create a 4-node ring graph: 1 -> 2 -> 3 -> 4 -> 1
@@ -58,7 +64,7 @@ async fn test_ppr_strategy_top_k_equivalence_and_tie_breaking() {
     graph.add_edge(tx, edge5).await.expect("add_edge");
     graph.add_edge(tx, edge6).await.expect("add_edge");
 
-    graph.commit(tx).await.expect("commit");
+    graph.commit(tx);
 
     let cfg_fp = PprConfig {
         algorithm: PprAlgorithm::ForwardPush,
@@ -74,14 +80,8 @@ async fn test_ppr_strategy_top_k_equivalence_and_tie_breaking() {
 
     let seeds = vec![e1];
 
-    let results_fp = graph
-        .personalized_page_rank(&seeds, &cfg_fp)
-        .await
-        .expect("ppr fp");
-    let results_pi = graph
-        .personalized_page_rank(&seeds, &cfg_pi)
-        .await
-        .expect("ppr pi");
+    let results_fp = graph.personalized_page_rank(&seeds, &cfg_fp);
+    let results_pi = graph.personalized_page_rank(&seeds, &cfg_pi);
 
     assert!(!results_fp.is_empty(), "FP results non-empty");
     assert_eq!(results_fp.len(), results_pi.len(), "Same result count");

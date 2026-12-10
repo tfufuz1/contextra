@@ -18,6 +18,3 @@ pub use types::{
     CsrEdge, CsrGraphConfig, EdgeType, PersistedEdgePayload, MAX_TRAVERSAL_HOPS, MAX_VISITED_NODES,
     SCORE_DECAY,
 };
-pub use visibility::{
-    is_edge_visible, is_edge_visible_bitemporal, is_edge_visible_business, is_suspicious_tx_id,
-};

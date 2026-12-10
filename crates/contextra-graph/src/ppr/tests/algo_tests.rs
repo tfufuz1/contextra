@@ -5,12 +5,15 @@
 
 use super::super::*;
 use crate::csr::CsrGraph;
-use contextra_ports::GraphIndex;
 use contextra_types::{Edge, Entity, EntityId, TxId};
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-001]
-#[tokio::test]
-async fn test_ppr_context_reuse_when_graph_grows() {
+#[test]
+fn test_ppr_context_reuse_when_graph_grows() {
+    crate::test_doubles::block_on(test_ppr_context_reuse_when_graph_grows_body())
+}
+
+async fn test_ppr_context_reuse_when_graph_grows_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -26,16 +29,13 @@ async fn test_ppr_context_reuse_when_graph_grows() {
         .add_edge(tx, Edge::new(EntityId::new(1), EntityId::new(2), "link"))
         .await
         .unwrap(); // unwrap allowed
-    graph.commit(tx).await.unwrap(); // unwrap allowed
+    graph.commit(tx); // unwrap allowed
 
     let mut ctx = PprContext::new();
     let config = PprConfig::default();
 
     // Call 1 on small graph (n=2)
-    let res1 = graph
-        .personalized_page_rank_with_context_async(&[EntityId::new(1)], &config, &mut ctx)
-        .await
-        .unwrap();
+    let res1 = graph.personalized_page_rank_with_context(&[EntityId::new(1)], &config, &mut ctx);
     assert_eq!(res1.len(), 2);
 
     // Add 3 more nodes to expand graph to n=5
@@ -53,20 +53,14 @@ async fn test_ppr_context_reuse_when_graph_grows() {
             .await
             .unwrap(); // unwrap allowed
     }
-    graph.commit(tx2).await.unwrap(); // unwrap allowed
+    graph.commit(tx2); // unwrap allowed
 
     // Call 2 reusing same ctx on grown graph (n=5)
-    let res2 = graph
-        .personalized_page_rank_with_context_async(&[EntityId::new(1)], &config, &mut ctx)
-        .await
-        .unwrap();
+    let res2 = graph.personalized_page_rank_with_context(&[EntityId::new(1)], &config, &mut ctx);
     assert_eq!(res2.len(), 5);
 
     // Verify result matches fresh execution without context pollution
-    let fresh_res = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap allowed
+    let fresh_res = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap allowed
 
     assert_eq!(res2.len(), fresh_res.len());
     for (a, b) in res2.iter().zip(fresh_res.iter()) {
@@ -76,8 +70,12 @@ async fn test_ppr_context_reuse_when_graph_grows() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-002]
-#[tokio::test]
-async fn test_ppr_analytical_5_node_ring() {
+#[test]
+fn test_ppr_analytical_5_node_ring() {
+    crate::test_doubles::block_on(test_ppr_analytical_5_node_ring_body())
+}
+
+async fn test_ppr_analytical_5_node_ring_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -109,7 +107,7 @@ async fn test_ppr_analytical_5_node_ring() {
         .add_edge(tx, Edge::new(EntityId::new(5), EntityId::new(1), "next"))
         .await
         .unwrap(); // unwrap allowed
-    graph.commit(tx).await.unwrap(); // unwrap allowed
+    graph.commit(tx); // unwrap allowed
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -120,10 +118,7 @@ async fn test_ppr_analytical_5_node_ring() {
     };
 
     let seed = EntityId::new(1);
-    let results = graph
-        .personalized_page_rank(&[seed], &config)
-        .await
-        .unwrap(); // unwrap allowed
+    let results = graph.personalized_page_rank(&[seed], &config); // unwrap allowed
 
     assert_eq!(results.len(), 5);
 
@@ -153,8 +148,12 @@ async fn test_ppr_analytical_5_node_ring() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-003]
-#[tokio::test]
-async fn test_ppr_handles_sink_node_correctly() {
+#[test]
+fn test_ppr_handles_sink_node_correctly() {
+    crate::test_doubles::block_on(test_ppr_handles_sink_node_correctly_body())
+}
+
+async fn test_ppr_handles_sink_node_correctly_body() {
     // Graph: A (1) -> B (2), B has NO outgoing edge (Sink), C (3) -> A (1)
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
@@ -186,13 +185,10 @@ async fn test_ppr_handles_sink_node_correctly() {
         .add_edge(tx, Edge::new(id_c, id_a, "link"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     let config = PprConfig::default();
-    let results = graph
-        .personalized_page_rank(&[id_a], &config)
-        .await
-        .unwrap(); // unwrap
+    let results = graph.personalized_page_rank(&[id_a], &config); // unwrap
 
     let total_mass: f32 = results.iter().map(|(_, score)| score).sum();
     assert!(
@@ -209,8 +205,14 @@ async fn test_ppr_handles_sink_node_correctly() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-004]
-#[tokio::test]
-async fn test_ppr_per_iteration_mass_conservation_dangling_and_isolated() {
+#[test]
+fn test_ppr_per_iteration_mass_conservation_dangling_and_isolated() {
+    crate::test_doubles::block_on(
+        test_ppr_per_iteration_mass_conservation_dangling_and_isolated_body(),
+    )
+}
+
+async fn test_ppr_per_iteration_mass_conservation_dangling_and_isolated_body() {
     // Graph with multiple dangling nodes and isolated components
     // Core: 1 -> 2 -> 3 (3 is dangling)
     // Secondary: 4 -> 5, 4 -> 6 (5 and 6 are dangling)
@@ -241,7 +243,7 @@ async fn test_ppr_per_iteration_mass_conservation_dangling_and_isolated() {
         .add_edge(tx, Edge::new(EntityId::new(4), EntityId::new(6), "edge"))
         .await
         .unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     let inner = graph.inner_read();
     let seed = EntityId::new(1);
@@ -343,8 +345,12 @@ async fn test_ppr_per_iteration_mass_conservation_dangling_and_isolated() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-005]
-#[tokio::test]
-async fn test_ppr_dangling_node_mass_conservation() {
+#[test]
+fn test_ppr_dangling_node_mass_conservation() {
+    crate::test_doubles::block_on(test_ppr_dangling_node_mass_conservation_body())
+}
+
+async fn test_ppr_dangling_node_mass_conservation_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -364,13 +370,10 @@ async fn test_ppr_dangling_node_mass_conservation() {
         .add_edge(tx, Edge::new(EntityId::new(2), EntityId::new(3), "edge"))
         .await
         .unwrap(); // unwrap allowed
-    graph.commit(tx).await.unwrap(); // unwrap allowed
+    graph.commit(tx); // unwrap allowed
 
     let config = PprConfig::default();
-    let results = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap allowed
+    let results = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap allowed
 
     let sum: f32 = results.iter().map(|(_, score)| score).sum();
     assert!(
@@ -380,8 +383,12 @@ async fn test_ppr_dangling_node_mass_conservation() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-006]
-#[tokio::test]
-async fn test_ppr_bit_identical_determinism() {
+#[test]
+fn test_ppr_bit_identical_determinism() {
+    crate::test_doubles::block_on(test_ppr_bit_identical_determinism_body())
+}
+
+async fn test_ppr_bit_identical_determinism_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -416,17 +423,11 @@ async fn test_ppr_bit_identical_determinism() {
         .add_edge(tx, Edge::new(EntityId::new(5), EntityId::new(6), "rel"))
         .await
         .unwrap(); // unwrap allowed
-    graph.commit(tx).await.unwrap(); // unwrap allowed
+    graph.commit(tx); // unwrap allowed
 
     let config = PprConfig::default();
-    let run1 = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap allowed
-    let run2 = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap allowed
+    let run1 = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap allowed
+    let run2 = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap allowed
 
     assert_eq!(run1.len(), run2.len());
     for (a, b) in run1.iter().zip(run2.iter()) {
@@ -440,8 +441,12 @@ async fn test_ppr_bit_identical_determinism() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-007]
-#[tokio::test]
-async fn test_ppr_single_node_no_edges() {
+#[test]
+fn test_ppr_single_node_no_edges() {
+    crate::test_doubles::block_on(test_ppr_single_node_no_edges_body())
+}
+
+async fn test_ppr_single_node_no_edges_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
     let seed = EntityId::new(42);
@@ -450,13 +455,10 @@ async fn test_ppr_single_node_no_edges() {
         .add_entity(tx, Entity::new(seed, "SoleNode", "Node"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     let config = PprConfig::default();
-    let results = graph
-        .personalized_page_rank(&[seed], &config)
-        .await
-        .unwrap(); // unwrap
+    let results = graph.personalized_page_rank(&[seed], &config); // unwrap
 
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].0, seed);
@@ -464,8 +466,12 @@ async fn test_ppr_single_node_no_edges() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-008]
-#[tokio::test]
-async fn test_ppr_isolated_nodes_handling() {
+#[test]
+fn test_ppr_isolated_nodes_handling() {
+    crate::test_doubles::block_on(test_ppr_isolated_nodes_handling_body())
+}
+
+async fn test_ppr_isolated_nodes_handling_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -481,13 +487,10 @@ async fn test_ppr_isolated_nodes_handling() {
         .add_edge(tx, Edge::new(EntityId::new(1), EntityId::new(2), "link"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     let config = PprConfig::default();
-    let results = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap
+    let results = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap
 
     assert!(!results.is_empty());
     for (_, rank) in &results {
@@ -503,8 +506,12 @@ async fn test_ppr_isolated_nodes_handling() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-009]
-#[tokio::test]
-async fn test_ppr_self_loop_handling() {
+#[test]
+fn test_ppr_self_loop_handling() {
+    crate::test_doubles::block_on(test_ppr_self_loop_handling_body())
+}
+
+async fn test_ppr_self_loop_handling_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -526,13 +533,10 @@ async fn test_ppr_self_loop_handling() {
         .add_edge(tx, Edge::new(EntityId::new(1), EntityId::new(2), "link"))
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     let config = PprConfig::default();
-    let results = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap
+    let results = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap
 
     assert_eq!(results.len(), 2);
     for (_, rank) in &results {
@@ -543,8 +547,12 @@ async fn test_ppr_self_loop_handling() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-010]
-#[tokio::test]
-async fn test_ppr_duplicate_multi_edges_deterministic() {
+#[test]
+fn test_ppr_duplicate_multi_edges_deterministic() {
+    crate::test_doubles::block_on(test_ppr_duplicate_multi_edges_deterministic_body())
+}
+
+async fn test_ppr_duplicate_multi_edges_deterministic_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -579,17 +587,11 @@ async fn test_ppr_duplicate_multi_edges_deterministic() {
         )
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     let config = PprConfig::default();
-    let res1 = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap
-    let res2 = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap
+    let res1 = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap
+    let res2 = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap
 
     assert_eq!(res1.len(), res2.len());
     for (a, b) in res1.iter().zip(res2.iter()) {
@@ -599,8 +601,12 @@ async fn test_ppr_duplicate_multi_edges_deterministic() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-011]
-#[tokio::test]
-async fn test_ppr_exact_score_tie_breaking_by_entity_id() {
+#[test]
+fn test_ppr_exact_score_tie_breaking_by_entity_id() {
+    crate::test_doubles::block_on(test_ppr_exact_score_tie_breaking_by_entity_id_body())
+}
+
+async fn test_ppr_exact_score_tie_breaking_by_entity_id_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -633,13 +639,10 @@ async fn test_ppr_exact_score_tie_breaking_by_entity_id() {
         )
         .await
         .unwrap(); // unwrap
-    graph.commit(tx).await.unwrap(); // unwrap
+    graph.commit(tx); // unwrap
 
     let config = PprConfig::default();
-    let results = graph
-        .personalized_page_rank(&[EntityId::new(1)], &config)
-        .await
-        .unwrap(); // unwrap
+    let results = graph.personalized_page_rank(&[EntityId::new(1)], &config); // unwrap
 
     let rank_10 = results
         .iter()
@@ -682,8 +685,7 @@ proptest::proptest! {
         damping in 0.1f32..0.99f32,
         max_iters in 1..=50u32,
     ) {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap(); // unwrap
-        let res: Result<(), proptest::test_runner::TestCaseError> = rt.block_on(async {
+        let res: Result<(), proptest::test_runner::TestCaseError> = crate::test_doubles::block_on(async {
             let graph = CsrGraph::new();
             let tx = TxId::new(1);
 
@@ -702,7 +704,7 @@ proptest::proptest! {
                     .await
                     .unwrap(); // unwrap
             }
-            graph.commit(tx).await.unwrap(); // unwrap
+            graph.commit(tx); // unwrap
 
             let actual_seed = EntityId::new((seed_idx % node_count) as u64 + 1);
             let config = PprConfig {
@@ -715,8 +717,7 @@ proptest::proptest! {
 
             let results = graph
                 .personalized_page_rank(&[actual_seed], &config)
-                .await
-                .unwrap(); // unwrap
+                ; // unwrap
 
             let total_mass: f32 = results.iter().map(|(_, r)| r).sum();
             proptest::prop_assert!(
@@ -732,33 +733,15 @@ proptest::proptest! {
     }
 }
 
-#[derive(Clone)]
-#[allow(dead_code)] // Test utility for tracing log capture assertions
-struct LogCaptureLayer(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
-    fn on_event(
-        &self,
-        event: &tracing::Event<'_>,
-        _ctx: tracing_subscriber::layer::Context<'_, S>,
-    ) {
-        let mut visitor = StringVisitor(String::new());
-        event.record(&mut visitor);
-        self.0.lock().unwrap().push(visitor.0); // unwrap allowed
-    }
-}
-
-#[allow(dead_code)] // Test utility visitor for tracing log capture assertions
-struct StringVisitor(String);
-impl tracing::field::Visit for StringVisitor {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.0.push_str(&format!("{}={:?} ", field.name(), value));
-    }
-}
-
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-017]
-#[tokio::test]
-async fn test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push() {
+#[test]
+fn test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push() {
+    crate::test_doubles::block_on(
+        test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push_body(),
+    )
+}
+
+async fn test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -776,7 +759,7 @@ async fn test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push() {
         .add_edge(tx, Edge::new(EntityId::new(2), EntityId::new(3), "edge"))
         .await
         .unwrap();
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -806,8 +789,14 @@ async fn test_auto_ppr_cost_model_few_seeds_small_graph_selects_forward_push() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-018]
-#[tokio::test]
-async fn test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push() {
+#[test]
+fn test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push() {
+    crate::test_doubles::block_on(
+        test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push_body(),
+    )
+}
+
+async fn test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -831,7 +820,7 @@ async fn test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push() {
             .await
             .unwrap();
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -852,8 +841,14 @@ async fn test_auto_ppr_cost_model_few_seeds_large_graph_selects_forward_push() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-019]
-#[tokio::test]
-async fn test_auto_ppr_cost_model_dense_graph_selects_power_iteration() {
+#[test]
+fn test_auto_ppr_cost_model_dense_graph_selects_power_iteration() {
+    crate::test_doubles::block_on(
+        test_auto_ppr_cost_model_dense_graph_selects_power_iteration_body(),
+    )
+}
+
+async fn test_auto_ppr_cost_model_dense_graph_selects_power_iteration_body() {
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
@@ -881,7 +876,7 @@ async fn test_auto_ppr_cost_model_dense_graph_selects_power_iteration() {
             }
         }
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,
@@ -902,8 +897,12 @@ async fn test_auto_ppr_cost_model_dense_graph_selects_power_iteration() {
 }
 
 // ANCHOR[contextra-graph:SRC-PPR-TESTS-ALGO-TESTS-020]
-#[tokio::test]
-async fn test_auto_ppr_cost_model_crossover_boundary() {
+#[test]
+fn test_auto_ppr_cost_model_crossover_boundary() {
+    crate::test_doubles::block_on(test_auto_ppr_cost_model_crossover_boundary_body())
+}
+
+async fn test_auto_ppr_cost_model_crossover_boundary_body() {
     // Test proving decision adheres strictly to cost model instead of fixed 100 seed threshold.
     // Case A: 150 seeds (seed_count > 100 legacy threshold)
     // Graph: N = 500, |E| = 500, max_iters = 100
@@ -930,7 +929,7 @@ async fn test_auto_ppr_cost_model_crossover_boundary() {
             .await
             .unwrap();
     }
-    graph.commit(tx).await.unwrap();
+    graph.commit(tx);
 
     let config = PprConfig {
         damping_factor: 0.85,

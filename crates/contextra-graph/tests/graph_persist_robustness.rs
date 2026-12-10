@@ -13,7 +13,7 @@ use contextra_graph::codec::{
 };
 use contextra_graph::csr::{CsrGraph, PersistedEdgePayload};
 use contextra_ports::{BoxFuture, StorageEngine, StorageStats};
-use contextra_types::{Entity, EntityId, Result as ContextraResult, TxId};
+use contextra_types::{Edge, Entity, EntityId, Result as ContextraResult, TxId};
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
 use std::ops::Bound;
@@ -174,8 +174,14 @@ impl StorageEngine for MockStorage {
     }
 }
 
-#[tokio::test]
-async fn test_load_from_storage_handles_corrupt_entity_record() {
+#[test]
+fn test_load_from_storage_handles_corrupt_entity_record() {
+    contextra_graph::test_doubles::block_on(
+        test_load_from_storage_handles_corrupt_entity_record_body(),
+    )
+}
+
+async fn test_load_from_storage_handles_corrupt_entity_record_body() {
     let storage = MockStorage::new();
 
     // Insert a valid entity
@@ -194,8 +200,12 @@ async fn test_load_from_storage_handles_corrupt_entity_record() {
     );
 }
 
-#[tokio::test]
-async fn test_load_from_storage_handles_corrupt_edge_key() {
+#[test]
+fn test_load_from_storage_handles_corrupt_edge_key() {
+    contextra_graph::test_doubles::block_on(test_load_from_storage_handles_corrupt_edge_key_body())
+}
+
+async fn test_load_from_storage_handles_corrupt_edge_key_body() {
     let storage = MockStorage::new();
 
     // 1. Valid entity
@@ -228,8 +238,14 @@ async fn test_load_from_storage_handles_corrupt_edge_key() {
     );
 }
 
-#[tokio::test]
-async fn test_load_from_storage_handles_truncated_and_legacy_edge_payloads() {
+#[test]
+fn test_load_from_storage_handles_truncated_and_legacy_edge_payloads() {
+    contextra_graph::test_doubles::block_on(
+        test_load_from_storage_handles_truncated_and_legacy_edge_payloads_body(),
+    )
+}
+
+async fn test_load_from_storage_handles_truncated_and_legacy_edge_payloads_body() {
     let storage = MockStorage::new();
 
     let e1 = Entity::new(EntityId::new(10), "N10", "Node");
@@ -245,8 +261,14 @@ async fn test_load_from_storage_handles_truncated_and_legacy_edge_payloads() {
     assert!(res.is_err());
 }
 
-#[tokio::test]
-async fn test_bit_flip_fuzz_simulation_on_serialized_payloads() {
+#[test]
+fn test_bit_flip_fuzz_simulation_on_serialized_payloads() {
+    contextra_graph::test_doubles::block_on(
+        test_bit_flip_fuzz_simulation_on_serialized_payloads_body(),
+    )
+}
+
+async fn test_bit_flip_fuzz_simulation_on_serialized_payloads_body() {
     let entity = Entity::new(EntityId::new(50), "ReliabilityTest", "Component");
     let serialized = encode_entity(&entity).unwrap();
 
@@ -279,31 +301,42 @@ async fn test_bit_flip_fuzz_simulation_on_serialized_payloads() {
     }
 }
 
-/// D-93 (GX-1): Ein Lesefehler beim Prüfen des Lösch-Markers darf nicht als
-/// „Entität lebt“ gelten. PPR muss den Fehler melden, statt eine gelöschte
-/// Entität womöglich wieder sichtbar zu machen.
-#[tokio::test]
-async fn ppr_meldet_speicherfehler_beim_loeschmarker() {
-    use contextra_ports::GraphIndex;
-    use contextra_types::PprConfig;
+/// D-93 (GX-1), I-GRA-4: Der Löschzustand stammt aus dem RAM, nicht aus dem Speicher.
+/// Auch wenn jedes `get` fehlschlägt, rechnet PPR und macht die entfernte Entität
+/// nicht wieder sichtbar.
+#[test]
+fn ppr_liest_loeschzustand_ohne_speicherzugriff() {
+    contextra_graph::test_doubles::block_on(async {
+        use contextra_types::PprConfig;
 
-    let storage = MockStorage::new();
-    let graph = CsrGraph::with_storage(Arc::new(storage.clone()));
-    let tx = TxId::new(1);
-    graph
-        .add_entity(tx, Entity::new(EntityId::new(1), "A", "Node"))
-        .await
-        .expect("add_entity");
-    graph.commit(tx).await.expect("commit");
+        let storage = MockStorage::new();
+        let graph = CsrGraph::with_storage(Arc::new(storage.clone()));
+        let tx = TxId::new(1);
+        for id in [1, 2] {
+            graph
+                .add_entity(tx, Entity::new(EntityId::new(id), "A", "Node"))
+                .await
+                .expect("add_entity");
+        }
+        graph
+            .add_edge(tx, Edge::new(EntityId::new(1), EntityId::new(2), "rel"))
+            .await
+            .expect("add_edge");
+        graph.commit(tx);
+        graph
+            .remove_entity(TxId::new(2), EntityId::new(2))
+            .await
+            .expect("remove_entity");
 
-    storage
-        .fail_get
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-    let result = graph
-        .personalized_page_rank(&[EntityId::new(1)], &PprConfig::default())
-        .await;
-    assert!(
-        result.is_err(),
-        "Speicherfehler beim Lösch-Marker muss gemeldet werden, war: {result:?}"
-    );
+        storage
+            .fail_get
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let result = graph
+            .personalized_page_rank(&[EntityId::new(1), EntityId::new(2)], &PprConfig::default());
+        assert!(result.iter().any(|(id, _)| *id == EntityId::new(1)));
+        assert!(
+            result.iter().all(|(id, _)| *id != EntityId::new(2)),
+            "entfernte Entität darf nicht wieder auftauchen: {result:?}"
+        );
+    });
 }
