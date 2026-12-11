@@ -110,7 +110,15 @@ pub fn estimate_tokens(text: &str, chars_per_token: f64) -> usize {
     } else {
         3.0
     };
-    ((chars as f64) / cpt).ceil().max(1.0) as usize
+    sat_usize(((chars as f64) / cpt).ceil().max(1.0))
+}
+
+/// Wandelt einen Token- oder Zeichenschätzwert in `usize`. Der `as`-Cast ist in Rust
+/// sättigend definiert (NaN und negative Werte → 0, zu große → `usize::MAX`), daher
+/// ohne Panic und ohne Wraparound; die Lints melden nur die gewollte Rundung.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn sat_usize(x: f64) -> usize {
+    x as usize
 }
 
 /// Entfernt Steuerzeichen (außer `\n` und `\t`), deterministisch.
@@ -227,7 +235,7 @@ pub fn pack_recall(
     });
 
     // 3 % Sicherheitsmarge auf dem Budget.
-    let effective_budget = ((opts.budget_tokens as f64) * 0.97).floor() as usize;
+    let effective_budget = sat_usize(((opts.budget_tokens as f64) * 0.97).floor());
     let mut used_tokens: usize = 0;
     let mut selected: Vec<(PackCandidate, String, usize)> = Vec::new();
 
@@ -238,9 +246,11 @@ pub fn pack_recall(
         } else if selected.is_empty() {
             // Fortschrittsgarantie: mindestens ein Einzelblock wird aufgenommen,
             // bei Bedarf auf Satzfenster gekürzt.
-            let max_chars = ((effective_budget.max(1) as f64) * opts.chars_per_token)
-                .floor()
-                .max(1.0) as usize;
+            let max_chars = sat_usize(
+                ((effective_budget.max(1) as f64) * opts.chars_per_token)
+                    .floor()
+                    .max(1.0),
+            );
             let trimmed = trim_to_sentence_window(&clean, max_chars);
             let trimmed_tokens = estimate_tokens(&trimmed, opts.chars_per_token).max(1);
             used_tokens += trimmed_tokens;
@@ -248,7 +258,7 @@ pub fn pack_recall(
         } else {
             let remaining = effective_budget.saturating_sub(used_tokens);
             if remaining >= 16 {
-                let max_chars = ((remaining as f64) * opts.chars_per_token).floor() as usize;
+                let max_chars = sat_usize(((remaining as f64) * opts.chars_per_token).floor());
                 let trimmed = trim_to_sentence_window(&clean, max_chars);
                 let trimmed_tokens = estimate_tokens(&trimmed, opts.chars_per_token).max(1);
                 if used_tokens + trimmed_tokens <= effective_budget && !trimmed.is_empty() {
