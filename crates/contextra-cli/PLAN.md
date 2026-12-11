@@ -8,7 +8,7 @@
 | Crate | `contextra-cli` (`crates/contextra-cli`) |
 | Ring/Klasse | 4 / C |
 | Disposition | ausbauen (`D-143`) |
-| Stand | 08.12.2026, `HEAD ec076072c` |
+| Stand | 11.12.2026, `HEAD 50a3ef406` (Übergabe: `UEBERGABE.md`) |
 | Reifegrad | Grundgerüst (`gui`, `mcp`) |
 | Entscheidungen | D-143, D-141, D-144, D-147 |
 | Befunde | `BX-01`, `W-89` |
@@ -25,7 +25,9 @@ Binary `contextra`: Unterbefehle für Menschen (CLI) und Agenten (`mcp`), Worker
 
 ## 3. Ist-Stand
 
-Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **3** Rust-Dateien, **378** Zeilen gesamt, davon **378** unter `src/`, **2** `pub fn`. keine Testdateien im Crate; Abnahme über `tests/e2e`.
+Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **3** Rust-Dateien, **345** Zeilen gesamt, davon **345** unter `src/`, **2** `pub fn`. keine Testdateien im Crate; Abnahme über `tests/e2e`.
+
+**Stand 11.12.2026 (`FA-01`):** `src/mcp.rs` nutzt die neue Fassade (`contextra::open`); `cargo build --release --locked -p contextra-cli` ist grün. Der Crate liegt weiter außerhalb von `default-members` (Grund: `FA-05` in `contextra-mcp`). Der Start-Abgleich gegen gebundene Fingerprints fehlt bis `FA-02`. Die Kante `cli → infer-http` besteht noch (Schritt 1).
 
 **Module:** `src/lib.rs` (Zeilen 38–58: Befehle `gui`, `mcp`), `src/main.rs`
 
@@ -33,7 +35,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **3** Rust-D
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| `mcp` | ✔ | ✔ | ◐ | – | `E2E-1` |
+| `mcp` | ✔ | ✔ | ◐ | – | `E2E-1`; baut wieder (`FA-01`), Fingerprint-Abgleich beim Start fehlt (`FA-02`) |
 | `ingest`, `search --json`, `delete`, `doctor` | ✔ | ✗ | ✗ | – | `BX-01` |
 | `ingest-worker` | ✔ | ✗ | ✗ | – | `F2.1` |
 | ohne `gui`-Feature | ✔ | ✗ | – | – | `F1.9` |
@@ -92,7 +94,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
-| `E2E-0`…`E2E-3` | `cargo test -p contextra-e2e --features acceptance` | grün | rot (`BX-01`) |
+| `E2E-0`…`E2E-3` | `cargo test -p contextra-e2e --features acceptance` | grün | rot (`BX-01`; `E2E-1` zusätzlich `FA-03`, `E2E-2` zusätzlich `FA-04`); Binary baut seit `50a3ef406` |
+| Release-Build | `cargo build --release --locked -p contextra-cli` | grün | grün (11.12.2026) |
 
 ## 13. Risiken und Rückfall
 
@@ -105,7 +108,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
 | `contextra` | baut nur über `ContextraBuilder` (cli Schritt 1) | `crates/contextra/PLAN.md` §14 |
-| `contextra-mcp` | Unterbefehl `mcp` mit `--allow-write`/`--allow-erase` | `crates/contextra-mcp/PLAN.md` §14 |
+| `contextra-mcp` | Unterbefehl `mcp` mit `--allow-write`/`--allow-erase`; Fingerprint-Bytes `anbieter:modell:dim` über `with_embedding_fingerprint` | `crates/contextra-mcp/PLAN.md` §14 |
+| `contextra-engine` (über `contextra`) | Start-Abgleich braucht Lesezugriff auf den gebundenen Fingerprint (`FA-02`) | `crates/contextra-engine/PLAN.md` Änderungsprotokoll |
 | `contextra-ingest` | `ingest-worker` (cli Schritt 3) | `crates/contextra-ingest/PLAN.md` §14 |
 | `contextra-gui` | Feature `gui` entfällt (cli Schritt 4) | `crates/contextra-gui/PLAN.md` §14 |
 | `contextra-e2e` | Binary-Vertrag (cli Schritt 2) | `tests/e2e/PLAN.md` §14 |

@@ -31,7 +31,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **2** Rust-D
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| `E2E-0`…`E2E-3` als Tests | ✔ | ✔ | ✗ | – | rot (`BX-01`) |
+| `E2E-0`…`E2E-3` als Tests | ✔ | ✔ | ✗ | – | rot (`BX-01`); Release-Binary baut wieder seit `50a3ef406` (`FA-01`), Lauf noch nicht ausgeführt |
 | CI-Job | ✔ | ✗ | ✗ | – | `F0.5` |
 
 ## 4. Abhängigkeiten
@@ -81,7 +81,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
-| `E2E-0`…`E2E-3` | `cargo test -p contextra-e2e --features acceptance --locked` | grün | rot |
+| `E2E-0`…`E2E-3` | `cargo test -p contextra-e2e --features acceptance --locked` | grün | rot; erwartete Ursachen: `E2E-0`/`E2E-3` fehlende Befehle `ingest`/`search`/`delete` (`BX-01`), `E2E-1` Ein-Chunk-Schreiben in mcp (`FA-03`), `E2E-2` `backfill_pending` mit Embedder nicht unterstützt (`FA-04`) |
 
 ## 13. Risiken und Rückfall
 
@@ -95,9 +95,11 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- |
 | `contextra-cli` | prüft den Vertrag (e2e Schritt 1) | `crates/contextra-cli/PLAN.md` §14 |
 | `contextra-infer-http` | `FakeOllama` für `E2E-2` | `crates/contextra-infer-http/PLAN.md` §14 |
+| `contextra-mcp` | `E2E-1` braucht Chunking (`FA-03`), `E2E-2` braucht Nachholen mit Embedder (`FA-04`) | `crates/contextra-mcp/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-147 |
+| 11.12.2026 | `50a3ef406` | Blocker „Binary baut nicht“ behoben (`cli` auf neue Fassade). Abnahme selbst noch nicht gelaufen; erwartete Rotursachen in §12 | FA-01 |
