@@ -5,27 +5,29 @@
 
 // FILE-CONTEXT
 // ZWECK: Key separation and cryptographic edge cases test suite for contextra-crypto.
-// INVARIANTEN: HMAC integrity key and encryption key derived from same passphrase/salt must be distinct.
+// INVARIANTEN: Master key and per-file sub-keys derived from the same passphrase/salt must be distinct.
 // NICHT-OFFENSICHTLICH: Handles extreme passphrase lengths, unicode, truncated ciphertexts, and 100MB payloads without panics.
 // STAND: TS:2026-08-31T21:13:05Z (SESSION: 8427f167)
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use contextra_crypto::CryptoKey;
+use contextra_crypto::KeyManager;
 
 #[test]
-fn test_key_separation_encryption_vs_hmac() {
-    let passphrase = "master-passphrase-for-key-separation";
-    let salt = b"salt-domain-sep-12345678";
-    let km = CryptoKey::try_new(passphrase, salt).expect("CryptoKey try_new");
+fn test_key_separation_master_vs_file_key() {
+    let km = KeyManager::try_new(
+        "master-passphrase-for-key-separation",
+        b"salt-domain-sep-12345678",
+    )
+    .expect("KeyManager try_new");
+    let file_km = km
+        .derive_file_key(b"segment-0001")
+        .expect("derive_file_key");
 
-    let enc_key_bytes = km.export_dek();
-    let hmac_key_bytes = km.integrity_key().expect("integrity_key derivation");
-
-    assert_ne!(
-        enc_key_bytes.as_slice(),
-        &hmac_key_bytes,
-        "CRITICAL Cryptographic Failure: Encryption Key and HMAC Integrity Key MUST be distinct!"
+    let (ct, nonce) = km.encrypt_auto_nonce(b"payload").expect("encrypt master");
+    assert!(
+        file_km.decrypt_auto_nonce(&ct, &nonce).is_err(),
+        "Teilschlüssel darf Daten des Hauptschlüssels nicht entschlüsseln"
     );
 }
 
@@ -34,7 +36,7 @@ fn test_passphrase_length_variations() {
     let salt = b"standard-salt";
 
     // Single character passphrase
-    let km_short = CryptoKey::try_new("a", salt).expect("short passphrase");
+    let km_short = KeyManager::try_new("a", salt).expect("short passphrase");
     let (ct_short, nonce_short) = km_short
         .encrypt_auto_nonce(b"hello")
         .expect("encrypt short");
@@ -45,7 +47,7 @@ fn test_passphrase_length_variations() {
 
     // Very long passphrase (> 1000 chars)
     let long_passphrase = "a".repeat(2000);
-    let km_long = CryptoKey::try_new(&long_passphrase, salt).expect("long passphrase");
+    let km_long = KeyManager::try_new(&long_passphrase, salt).expect("long passphrase");
     let (ct_long, nonce_long) = km_long.encrypt_auto_nonce(b"hello").expect("encrypt long");
     let dec_long = km_long
         .decrypt_auto_nonce(&ct_long, &nonce_long)
@@ -54,7 +56,7 @@ fn test_passphrase_length_variations() {
 
     // Unicode passphrase
     let unicode_pass = "🔒SicherheitsSchlüssel🔑-Passphrase-üöä-😀";
-    let km_uni = CryptoKey::try_new(unicode_pass, salt).expect("unicode passphrase");
+    let km_uni = KeyManager::try_new(unicode_pass, salt).expect("unicode passphrase");
     let (ct_uni, nonce_uni) = km_uni
         .encrypt_auto_nonce(b"hello unicode")
         .expect("encrypt unicode");
@@ -66,8 +68,8 @@ fn test_passphrase_length_variations() {
 
 #[test]
 fn test_decryption_wrong_key_fails() {
-    let km1 = CryptoKey::try_new("correct-passphrase", b"salt").expect("km1");
-    let km2 = CryptoKey::try_new("wrong-passphrase", b"salt").expect("km2");
+    let km1 = KeyManager::try_new("correct-passphrase", b"salt").expect("km1");
+    let km2 = KeyManager::try_new("wrong-passphrase", b"salt").expect("km2");
 
     let (ct, nonce) = km1.encrypt_auto_nonce(b"sensitive data").expect("encrypt");
     let res = km2.decrypt_auto_nonce(&ct, &nonce);
@@ -79,7 +81,7 @@ fn test_decryption_wrong_key_fails() {
 
 #[test]
 fn test_decryption_truncated_ciphertext_fails() {
-    let km = CryptoKey::try_new("passphrase", b"salt").expect("km");
+    let km = KeyManager::try_new("passphrase", b"salt").expect("km");
     let (ct, nonce) = km
         .encrypt_auto_nonce(b"sensitive data payload")
         .expect("encrypt");
@@ -92,7 +94,7 @@ fn test_decryption_truncated_ciphertext_fails() {
 
 #[test]
 fn test_zero_byte_plaintext() {
-    let km = CryptoKey::try_new("passphrase", b"salt").expect("km");
+    let km = KeyManager::try_new("passphrase", b"salt").expect("km");
     let empty_payload = b"";
     let (ct, nonce) = km.encrypt_auto_nonce(empty_payload).expect("encrypt empty");
     assert_eq!(
@@ -107,7 +109,7 @@ fn test_zero_byte_plaintext() {
 
 #[test]
 fn test_large_100mb_payload_roundtrip() {
-    let km = CryptoKey::try_new("passphrase-100mb", b"salt-100mb-123456").expect("km");
+    let km = KeyManager::try_new("passphrase-100mb", b"salt-100mb-123456").expect("km");
     let payload_size = 100 * 1024 * 1024; // 100 MB
     let mut large_payload = vec![0u8; payload_size];
     for (i, byte) in large_payload.iter_mut().enumerate() {
@@ -129,11 +131,15 @@ fn test_passphrase_reuse_behavior() {
     let pass = "reused-password";
     let salt = b"same-salt";
 
-    let km1 = CryptoKey::try_new(pass, salt).expect("km1");
-    let km2 = CryptoKey::try_new(pass, salt).expect("km2");
+    let km1 = KeyManager::try_new(pass, salt).expect("km1");
+    let km2 = KeyManager::try_new(pass, salt).expect("km2");
 
-    // Key bytes are deterministic for same passphrase and salt
-    assert_eq!(km1.export_dek(), km2.export_dek());
+    // Same passphrase and salt yield the same key: km2 decrypts what km1 encrypted.
+    let (ct0, nonce0) = km1.encrypt_auto_nonce(b"probe").expect("ct0");
+    assert_eq!(
+        km2.decrypt_auto_nonce(&ct0, &nonce0).expect("dec0"),
+        b"probe"
+    );
 
     // However, nonces generated are non-deterministic (OsRng)
     let (ct1, nonce1) = km1.encrypt_auto_nonce(b"data").expect("ct1");
@@ -148,7 +154,7 @@ fn test_passphrase_reuse_behavior() {
 
 #[test]
 fn test_unicode_file_id_derivation() {
-    let km = CryptoKey::try_new("passphrase", b"salt").expect("km");
+    let km = KeyManager::try_new("passphrase", b"salt").expect("km");
     let unicode_file_id = "pfad/zur/datenbank_🔒_001.sst";
     let sub_km = km
         .derive_file_key(unicode_file_id.as_bytes())
@@ -163,7 +169,7 @@ fn test_unicode_file_id_derivation() {
 fn test_extremely_large_passphrase_100k_chars() {
     let large_passphrase = "x".repeat(100_000);
     let salt = b"salt-for-100k-passphrase";
-    let km = CryptoKey::try_new(&large_passphrase, salt).expect("100k passphrase try_new");
+    let km = KeyManager::try_new(&large_passphrase, salt).expect("100k passphrase try_new");
 
     let (ct, nonce) = km
         .encrypt_auto_nonce(b"100k pass payload")

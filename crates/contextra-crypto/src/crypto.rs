@@ -51,9 +51,8 @@ use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use rand::RngCore;
 use sha2::Sha256;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::OnceLock;
-use zeroize::{Zeroize, Zeroizing};
+use std::sync::atomic::{AtomicU64, Ordering};
+use zeroize::Zeroizing;
 
 /// HKDF-SHA256 expand helper.
 pub fn hkdf_expand(prk: &[u8], info: &[u8], out: &mut [u8]) -> Result<()> {
@@ -231,8 +230,7 @@ pub struct KeysHeader {
 
 pub struct KeyManager {
     key: Zeroizing<[u8; 32]>,
-    wiped: AtomicBool,
-    cipher_cache: OnceLock<Aes256GcmSiv>,
+    cipher: Aes256GcmSiv,
     nonce_prefix: [u8; 4],
     nonce_counter: AtomicU64,
 }
@@ -302,39 +300,21 @@ impl KeyManager {
     pub(crate) fn from_key(key_raw: Zeroizing<[u8; 32]>) -> Result<Self> {
         let cipher = Aes256GcmSiv::new_from_slice(&*key_raw)
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
-        let cipher_cache = OnceLock::from(cipher);
 
         let mut nonce_prefix = [0u8; 4];
         rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
 
         Ok(Self {
             key: key_raw,
-            wiped: AtomicBool::new(false),
-            cipher_cache,
+            cipher,
             nonce_prefix,
             nonce_counter: AtomicU64::new(1),
         })
     }
 
-    fn ensure_not_wiped(&self) -> Result<()> {
-        if self.wiped.load(Ordering::Acquire) {
-            return Err(CryptoError::Crypto("KeyManager has been wiped".to_string()));
-        }
-        Ok(())
-    }
-
-    /// Creates a new KeyManager with a cryptographically secure random salt.
-    pub fn try_new_random_salt(passphrase: &str) -> Result<(Self, [u8; 32])> {
-        let mut salt = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut salt);
-        let km = Self::try_new(passphrase, &salt)?;
-        Ok((km, salt))
-    }
-
     /// Derives a sub-key for a specific file or logical stream.
     /// This prevents nonce-reuse when multiple files use the same master key.
     pub fn derive_file_key(&self, file_id: &[u8]) -> Result<Self> {
-        self.ensure_not_wiped()?;
         if file_id.is_empty() {
             return Err(CryptoError::InvalidInput(
                 "file_id cannot be empty".to_string(),
@@ -365,47 +345,12 @@ impl KeyManager {
         hk.expand(&info, &mut *sub_key)
             .map_err(|e| CryptoError::Crypto(format!("HKDF sub-key expansion failed: {}", e)))?;
 
-        let cipher = Aes256GcmSiv::new_from_slice(&*sub_key)
-            .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
-        let cipher_cache = OnceLock::from(cipher);
-
-        let mut nonce_prefix = [0u8; 4];
-        rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
-
-        Ok(Self {
-            key: sub_key,
-            wiped: AtomicBool::new(false),
-            cipher_cache,
-            nonce_prefix,
-            nonce_counter: AtomicU64::new(1),
-        })
-    }
-
-    /// Derives an integrity key for HMAC-SHA256.
-    pub fn integrity_key(&self) -> Result<[u8; 32]> {
-        self.ensure_not_wiped()?;
-        let hk = Hkdf::<Sha256>::from_prk(&*self.key)
-            .map_err(|_| CryptoError::Crypto("Invalid PRK length".to_string()))?;
-        let mut key = [0u8; 32];
-        hk.expand(b"contextra-hmac-sha256-key", &mut key)
-            .map_err(|e| CryptoError::Crypto(format!("HKDF integrity expansion failed: {}", e)))?;
-        Ok(key)
-    }
-
-    /// Internal accessor for instance-bound cached AES-256-GCM-SIV cipher.
-    fn cipher(&self) -> Result<&Aes256GcmSiv> {
-        self.ensure_not_wiped()?;
-        // Der Cipher wird in jedem Konstruktor gesetzt und nur von `wipe` entfernt;
-        // nach `wipe` bricht bereits `ensure_not_wiped` ab.
-        self.cipher_cache
-            .get()
-            .ok_or_else(|| CryptoError::Crypto("Aes256GcmSiv cipher not initialised".to_string()))
+        Self::from_key(sub_key)
     }
 
     /// Encrypts a block of data with a deterministically generated 12-byte nonce.
     /// Returns the ciphertext and the full 12-byte nonce used.
     pub fn encrypt_auto_nonce(&self, data: &[u8]) -> Result<(Vec<u8>, [u8; 12])> {
-        self.ensure_not_wiped()?;
         let counter_val = self
             .nonce_counter
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
@@ -426,7 +371,7 @@ impl KeyManager {
         nonce_bytes[0..4].copy_from_slice(&self.nonce_prefix);
         nonce_bytes[4..12].copy_from_slice(&counter_val.to_be_bytes());
 
-        let cipher = self.cipher()?;
+        let cipher = &self.cipher;
         let nonce = Nonce::from_slice(&nonce_bytes);
         let ciphertext = cipher
             .encrypt(nonce, data)
@@ -437,8 +382,7 @@ impl KeyManager {
 
     /// Decrypts a block of data using a full 12-byte nonce.
     pub fn decrypt_auto_nonce(&self, ciphertext: &[u8], nonce_bytes: &[u8; 12]) -> Result<Vec<u8>> {
-        self.ensure_not_wiped()?;
-        let cipher = self.cipher()?;
+        let cipher = &self.cipher;
         let nonce = Nonce::from_slice(nonce_bytes);
         cipher
             .decrypt(nonce, ciphertext)
@@ -452,8 +396,7 @@ impl KeyManager {
         aad: &[u8],
         plaintext: &[u8],
     ) -> Result<(Vec<u8>, [u8; 16])> {
-        self.ensure_not_wiped()?;
-        let cipher = self.cipher()?;
+        let cipher = &self.cipher;
         let nonce = Nonce::from_slice(nonce_bytes);
         let mut buf = plaintext.to_vec();
         let tag = cipher
@@ -474,8 +417,7 @@ impl KeyManager {
         ciphertext: &[u8],
         tag_bytes: &[u8; 16],
     ) -> Result<Vec<u8>> {
-        self.ensure_not_wiped()?;
-        let cipher = self.cipher()?;
+        let cipher = &self.cipher;
         let nonce = Nonce::from_slice(nonce_bytes);
         let tag = Tag::from_slice(tag_bytes);
         let mut buf = ciphertext.to_vec();
@@ -483,19 +425,6 @@ impl KeyManager {
             .decrypt_in_place_detached(nonce, aad, &mut buf, tag)
             .map_err(|e| CryptoError::Crypto(format!("AEAD decryption failed: {e}")))?;
         Ok(buf)
-    }
-
-    /// Emergency Trigger: Explicitly wipes the key from memory and clears cipher cache.
-    pub fn emergency_wipe(&mut self) {
-        self.wiped.store(true, Ordering::Release);
-        self.key.zeroize();
-        self.cipher_cache.take();
-        self.nonce_counter.store(0, Ordering::SeqCst);
-    }
-
-    /// Exports the 32-byte raw Data Encryption Key (DEK) wrapped in [`Zeroizing<Vec<u8>>`].
-    pub fn export_dek(&self) -> Zeroizing<Vec<u8>> {
-        Zeroizing::new(self.key.to_vec())
     }
 
     /// Provides access to the key bytes ONLY during testing.
@@ -569,40 +498,6 @@ mod tests {
         // Decryption must still work with the correct sub-key
         let dec1 = km_file1.decrypt_auto_nonce(&enc1, &n1).expect("dec1"); // expect
         assert_eq!(data, dec1.as_slice());
-    }
-
-    #[test]
-    fn test_random_salt_generates_unique_keys() {
-        let (km1, salt1) = KeyManager::try_new_random_salt("password").unwrap(); // unwrap
-        let (km2, salt2) = KeyManager::try_new_random_salt("password").unwrap(); // unwrap
-
-        // Salts should be different
-        assert_ne!(salt1, salt2);
-
-        // Derived keys for same password should be different
-        assert_ne!(km1.key, km2.key);
-    }
-
-    #[test]
-    fn test_key_manager_emergency_wipe() {
-        let mut km = KeyManager::try_new("password", b"salt").unwrap(); // unwrap
-
-        // Ensure key is not zero initially
-        assert_ne!(km.inspect_key_bytes_for_test(), &[0u8; 32]);
-
-        km.emergency_wipe();
-
-        // Ensure key is zero after wipe, and wiped KeyManager fails closed
-        assert_eq!(km.inspect_key_bytes_for_test(), &[0u8; 32]);
-        assert!(matches!(
-            km.encrypt_auto_nonce(b"msg"),
-            Err(CryptoError::Crypto(_))
-        ));
-        assert!(matches!(km.integrity_key(), Err(CryptoError::Crypto(_))));
-        assert!(matches!(
-            km.derive_file_key(b"f1"),
-            Err(CryptoError::Crypto(_))
-        ));
     }
 
     #[test]
@@ -690,7 +585,7 @@ mod tests {
 
     #[test]
     fn test_key_manager_debug_redacts_key() {
-        let (km, _) = KeyManager::try_new_random_salt("test-passphrase").unwrap(); // unwrap
+        let km = KeyManager::try_new("test-passphrase", b"salt").unwrap(); // unwrap
         let debug_str = format!("{km:?}");
         assert!(!debug_str.contains("test-passphrase"));
         assert!(debug_str.contains("REDACTED"));
@@ -812,12 +707,6 @@ mod tests {
     }
 
     #[test]
-    fn test_try_new_random_salt_empty_passphrase() {
-        let res = KeyManager::try_new_random_salt("");
-        assert!(matches!(res, Err(CryptoError::InvalidInput(_))));
-    }
-
-    #[test]
     fn test_decrypt_too_short_ciphertext() {
         let km = KeyManager::try_new("passphrase", b"salt").expect("km"); // expect
         let nonce = [0u8; 12];
@@ -849,28 +738,6 @@ mod tests {
         );
     }
 
-    // ANCHOR[TEST:CRY-001] STATUS:DONE (TS:2026-08-31T21:13:05Z) (SESSION:8427f167) — Nonce-Uniqueness verification bei paralleler Verschlüsselung
-    // REVIEW-PASS[1/3] STATUS:PASS (ID: TEST:CRY-001) (TS: 2026-08-30T19:00:00Z) (SESSION: b8e4f1a2)
-    // PRÜFER-KONTEXT: FRESH
-    // BEFUND: Parallel encryption nonce uniqueness verified across concurrent threads.
-    // REVIEW-PASS[2/3] STATUS:PASS (ID: TEST:CRY-001) (TS: 2026-08-30T19:05:00Z) (SESSION: c9f5e2b3)
-    // PRÜFER-KONTEXT: FRESH
-    // BEFUND: Independent review pass verified no duplicate nonces generated.
-    // REVIEW-PASS[3/3] STATUS:PASS (ID: TEST:CRY-001) (TS: 2026-08-31T21:13:05Z) (SESSION: 8427f167)
-    // PRÜFER-KONTEXT: FRESH
-    // BEFUND: Security review pass re-verified 100k parallel nonces without duplication.
-    // REVIEW-PASS[4/3] STATUS:PASS (ID: TEST:CRY-001) (TS: 2026-09-01T23:15:00Z) (SESSION: 88a840fb)
-    // PRÜFER-KONTEXT: FRESH
-    // BEFUND: Re-verified 100k parallel nonces uniqueness in full crate audit.
-    // REVIEW-PASS[5/3] STATUS:PASS (ID: TEST:CRY-001) (TS: 2026-09-02T08:16:22Z) (SESSION: 881ec05e)
-    // PRÜFER-KONTEXT: FRESH
-    // BEFUND: Re-verified zero-panic, zero-unsafe, and 85/85 tests green in contextra-crypto audit session.
-    // REVIEW-PASS[6/3] STATUS:PASS (ID: TEST:CRY-001) (TS: 2026-09-06T11:17:31Z) (SESSION: 8157a40e)
-    // PRÜFER-KONTEXT: FRESH
-    // BEFUND: Re-verified zero-panic, zero-unsafe, and full Tier-1 audit pass in contextra-crypto depth-audit session.
-    // REVIEW-PASS[7/3] STATUS:PASS (ID: TEST:CRY-001) (TS: 2026-09-10T19:35:00Z) (SESSION: b434cc40)
-    // PRÜFER-KONTEXT: FRESH
-    // BEFUND: Verified AES-256-GCM-SIV nonce uniqueness, HKDF domain separation, and zero-unsafe invariants in contextra-security audit session.
     #[test]
     fn test_befund_1_nonce_uniqueness_and_envelope_format() {
         let km = KeyManager::try_new("nonce-uniqueness-secret", b"salt-123456").expect("km");

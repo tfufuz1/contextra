@@ -27,5 +27,3 @@ mod nonce_stress;
 mod rfc_vectors;
 #[path = "secret_passphrase.rs"]
 mod secret_passphrase;
-#[path = "wal_completeness_tests.rs"]
-mod wal_completeness_tests;

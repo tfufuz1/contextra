@@ -9,7 +9,7 @@
 // NICHT-OFFENSICHTLICH: Uses Birthday Paradox math calculation: p ~ 1 - exp(-n^2 / (2 * 2^64)) for 64-bit OsRng suffix.
 // STAND: TS:2026-08-30T19:35:00Z (SESSION: 20260830)
 
-use contextra_crypto::CryptoKey;
+use contextra_crypto::KeyManager;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +20,8 @@ async fn test_1m_nonce_uniqueness_stress() {
     const NONCES_PER_THREAD: usize = TOTAL_NONCES / NUM_THREADS;
 
     let km = Arc::new(
-        CryptoKey::try_new("nonce-stress-passphrase", b"salt-stress-9999").expect("CryptoKey init"),
+        KeyManager::try_new("nonce-stress-passphrase", b"salt-stress-9999")
+            .expect("KeyManager init"),
     );
     let nonces_set = Arc::new(Mutex::new(HashSet::with_capacity(TOTAL_NONCES)));
 
@@ -83,7 +84,7 @@ fn test_multi_instance_prefix_isolation() {
     let mut prefixes = HashSet::new();
 
     for _ in 0..INSTANCES {
-        let km = CryptoKey::try_new("passphrase", b"salt").expect("CryptoKey init");
+        let km = KeyManager::try_new("passphrase", b"salt").expect("KeyManager init");
         let (_, nonce) = km.encrypt_auto_nonce(b"test").expect("encrypt");
         let prefix = [nonce[0], nonce[1], nonce[2], nonce[3]];
         prefixes.insert(prefix);
