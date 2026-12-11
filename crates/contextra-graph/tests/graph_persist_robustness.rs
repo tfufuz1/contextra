@@ -310,7 +310,7 @@ fn ppr_liest_loeschzustand_ohne_speicherzugriff() {
         use contextra_types::PprConfig;
 
         let storage = MockStorage::new();
-        let graph = CsrGraph::with_storage(Arc::new(storage.clone()));
+        let graph = CsrGraph::new();
         for id in [1, 2] {
             graph
                 .add_entity(Entity::new(EntityId::new(id), "A", "Node"))

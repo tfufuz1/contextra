@@ -159,31 +159,31 @@ async fn test_ppr_ignores_deleted_entities_body() {
     use std::sync::Arc;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
-    let graph = CsrGraph::with_storage(storage.clone());
+    let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
     let id_a = EntityId::new(1);
     let id_b = EntityId::new(2);
     let id_c = EntityId::new(3);
 
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_a, "Node A", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_b, "Node B", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_c, "Node C", "Type"));
             b
@@ -192,16 +192,16 @@ async fn test_ppr_ignores_deleted_entities_body() {
         .unwrap();
 
     // A -> B -> C
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.add_edge(Edge::new(id_a, id_b, "link"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.add_edge(Edge::new(id_b, id_c, "link"));
             b
@@ -241,7 +241,7 @@ async fn test_ppr_phantom_node_no_rank_mass_body() {
     use std::sync::Arc;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
-    let graph = CsrGraph::with_storage(storage.clone());
+    let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
     let id_a = EntityId::new(1);
@@ -249,32 +249,32 @@ async fn test_ppr_phantom_node_no_rank_mass_body() {
     let id_c = EntityId::new(3);
     let id_d = EntityId::new(4);
 
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_a, "Node A", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_phantom_b, "Phantom B", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_c, "Node C", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_d, "Node D", "Type"));
             b
@@ -283,24 +283,24 @@ async fn test_ppr_phantom_node_no_rank_mass_body() {
         .unwrap();
 
     // A -> B, C -> B, D -> B (Phantom B has many incoming edges)
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.add_edge(Edge::new(id_a, id_phantom_b, "in1"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.add_edge(Edge::new(id_c, id_phantom_b, "in2"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.add_edge(Edge::new(id_d, id_phantom_b, "in3"));
             b
@@ -308,8 +308,8 @@ async fn test_ppr_phantom_node_no_rank_mass_body() {
         .await
         .unwrap();
     // A -> C
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.add_edge(Edge::new(id_a, id_c, "link"));
             b
@@ -366,30 +366,30 @@ async fn test_deleted_view_tombstone_filtering_all_entry_points_body() {
     use std::sync::Arc;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
-    let graph = CsrGraph::with_storage(storage.clone());
+    let graph = CsrGraph::new();
     let tx = TxId::new(1);
 
     let id_a = EntityId::new(10);
     let id_b = EntityId::new(20);
 
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_a, "Node A", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.upsert_entity(Entity::new(id_b, "Node B", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = crate::GraphBatch::new();
             b.add_edge(Edge::new(id_a, id_b, "link"));
             b

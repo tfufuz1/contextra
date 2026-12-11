@@ -40,8 +40,8 @@ fn edge_set(graph: &CsrGraph) -> BTreeSet<EdgeKey> {
 fn persist(graph: &CsrGraph, storage: &InMemoryStorageEngine, tx: u64, batch: GraphBatch) {
     block_on(async {
         let tx = TxId::new(tx);
-        graph
-            .apply_persisted(storage, tx, batch)
+        storage
+            .commit_batch(graph, tx, batch)
             .await
             .expect("apply_persisted"); // expect
         storage.commit(tx).await.expect("commit"); // expect
@@ -202,4 +202,74 @@ proptest! {
             prop_assert_eq!(edge_set(&reload(&storage)), edge_set(&graph));
         }
     }
+}
+
+/// `GX-11`: `encode` ändert den Graphen nicht; sichtbar wird der Batch erst mit `apply` nach
+/// dem Commit. Ein Commit ohne `apply` ist beim Neuladen trotzdem vollständig da.
+#[test]
+fn apply_after_commit_only() {
+    let graph = CsrGraph::new();
+    let storage = InMemoryStorageEngine::new();
+    let mut batch = GraphBatch::new();
+    batch
+        .upsert_entity(Entity::new(EntityId::new(1), "a", "T"))
+        .upsert_entity(Entity::new(EntityId::new(2), "b", "T"))
+        .add_edge(sourced(1, 2, Some(7), 0.5));
+
+    let ops = batch.encode(&graph).expect("encode"); // expect
+    assert_eq!(ops.len(), 3);
+    assert_eq!(graph.entity_count(), 0, "encode darf nichts anwenden");
+    assert_eq!(graph.edge_count(), 0);
+
+    block_on(async {
+        let tx = TxId::new(1);
+        for op in ops {
+            match op {
+                GraphKvOp::Put { key, value } => storage.put(tx, &key, &value).await,
+                GraphKvOp::Delete { key } => storage.delete(tx, &key).await,
+            }
+            .expect("write"); // expect
+        }
+        storage.commit(tx).await.expect("commit"); // expect
+    });
+    assert_eq!(graph.edge_count(), 0, "Commit allein ändert den RAM nicht");
+    assert_eq!(reload(&storage).edge_count(), 1);
+
+    graph.apply(batch).expect("apply"); // expect
+    assert_eq!(edge_set(&graph), edge_set(&reload(&storage)));
+}
+
+/// Ein ungültiger Batch liefert keine Schreiboperationen.
+#[test]
+fn encode_rejects_invalid_batch() {
+    let graph = CsrGraph::new();
+    let mut batch = GraphBatch::new();
+    batch.add_edge(sourced(0, 1, None, 1.0));
+    assert!(batch.encode(&graph).is_err());
+}
+
+/// `RemoveEntity` löscht die Entität und alle Kanten-Identitäten, auch frühere im Batch.
+#[test]
+fn encode_remove_entity_deletes_all_identities() {
+    let graph = CsrGraph::new();
+    let storage = InMemoryStorageEngine::new();
+    let mut batch = GraphBatch::new();
+    batch
+        .upsert_entity(Entity::new(EntityId::new(1), "a", "T"))
+        .upsert_entity(Entity::new(EntityId::new(2), "b", "T"))
+        .upsert_entity(Entity::new(EntityId::new(3), "c", "T"))
+        .add_edge(sourced(1, 2, Some(10), 0.5))
+        .add_edge(sourced(3, 1, None, 0.5));
+    persist(&graph, &storage, 1, batch);
+
+    let mut removal = GraphBatch::new();
+    removal
+        .add_edge(sourced(2, 1, Some(11), 0.5))
+        .remove_entity(EntityId::new(1));
+    persist(&graph, &storage, 2, removal);
+
+    let loaded = reload(&storage);
+    assert_eq!(loaded.edge_count(), 0);
+    assert!(!loaded.entity_exists(EntityId::new(1)));
+    assert_eq!(edge_set(&loaded), edge_set(&graph));
 }

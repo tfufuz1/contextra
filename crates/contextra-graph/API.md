@@ -21,38 +21,26 @@ Concurrency: `CsrGraph: Send + Sync`; Reads lock-frei (`ArcSwap`); Writes serial
 
 | Symbol | Signatur / Verhalten (IST → SOLL) | Vor-/Nachbedingung & Fehler | Konsument |
 |---|---|---|---|
-| `CsrGraph::{new, with_config, with_storage, with_config_and_storage}` | Konstruktoren; kein I/O | – | E, Et |
-| `CsrGraph::load_from_storage` | `async fn<S: StorageEngine + ?Sized>(&S) -> contextra_types::Result<Self>` | **IST:** lädt Entities, Edges, Tombstones, Communities (nicht Hyperedges/Cascade-Queue); scannt `b""`. **SOLL (`DEC-07`):** `load_core` + `load_from_storage_with_config` mit `key_prefix` & Hyperedge-Reload | E |
-| `set_storage(&mut self, Arc<dyn StorageEngine>)` · `storage(&self)` | `&mut` vor `Arc`-Teilung | Keine I/O | E |
-| `inner_read(&self) -> arc_swap::Guard<Arc<GraphInner>>` | Lock-freier Snapshot | **SOLL (`DEC-03`, `R-03b`):** enthält ausschließlich committeten Zustand (Staging getrennt) | intern, Et |
-| `compact(&self)` · `async compact_async(&self) -> Result<()>` | Kompaktiert Delta + Tombstones in `CsrBase` | Peak-Limit über `CsrGraphConfig::max_compaction_peak_memory_mb` | E |
-| `remove_entity(&self, TxId, EntityId) -> Result<()>` (inhärente Methode) | **IST:** committet implizit `tx`. **SOLL (`DEC-05`):** stage-only (Aufrufer committet danach) | `ContextraError` | E |
-| `tombstone_hyperedge(HyperEdgeId, TxId) -> bool` | Idempotent in-memory; **SOLL (`DEC-10`):** `persist_hyperedge_tombstone` | `bool` | E (`hyperedge_worker.rs`) |
-| `persist_hyperedge(TxId, &HyperEdge)` · `insert_hyperedge` · `get_hyperedge` · `hyperedges_for_*` | Hyperedge-CRUD | **SOLL (`DEC-07`):** kanonischer Key `{prefix}__graph:hyperedge:{id:016x}` | E (`db_transaction_commit.rs`) |
-| `enqueue_cascade_deferred` · `process_cascade_queue(batch, TxId)` | **SOLL (`DEC-10`):** Peek → Tombstone+Persist → Queue-Delete → Ack | Fehler propagieren | Et |
-| `pub`-Felder (`config, inner, write_state, storage, last_tx_id, cascade_queue, …`) | **IST:** `pub`. **SOLL (`DEC-13`):** `pub(crate)` + Accessors | – | Et |
-| `impl GraphIndex`, `impl GraphCollectionMutation`, `impl path_rag::PathGraph` | Trait-Implementierungen (§2.2) | `rollback_to_tx` **SOLL (`DEC-06`):** echte Semantik statt No-op | E, Et |
+| `CsrGraph::{new, with_config}` | Konstruktoren; kein I/O | – | E, Et |
+| `CsrGraph::load_from_storage` | `async fn<S: StorageEngine + ?Sized>(&S) -> Result<Self>` | Einziger Speicherzugriff des Crates; defekte Datensätze → `SegmentCorrupt` | E |
+| `GraphBatch::{new, upsert_entity, add_edge, remove_edge, remove_entity}` | Sammelt Änderungen | – | E |
+| `GraphBatch::encode(&self, &CsrGraph) -> Result<Vec<GraphKvOp>>` | Prüft und kodiert ohne Seiteneffekt | `InvalidInput` (reservierte ID 0, Quelle `DocId(0)`, ungültiges Gewicht) | E |
+| `CsrGraph::apply(&self, GraphBatch) -> Result<()>` | Übernimmt den Batch mit genau einem `publish` | Erst **nach** dem Commit der `encode`-Operationen aufrufen (`GX-11`) | E |
+| `GraphKvOp::{Put, Delete}` | Schreiboperation auf `__graph:*` | – | E |
+| `add_entity`, `add_edge`, `remove_edge`, `remove_entity` | Ein-Op-Batch über `apply`; nur RAM | – | E, Et |
+| `inner_read(&self) -> Arc<GraphInner>` | Veröffentlichter Snapshot | – | intern, Et |
+| `compact`, `compact_within_budget` | Führt Pending in die CSR-Basis | Peak-Limit `CsrGraphConfig::max_compaction_peak_memory_mb` | E |
+| `traverse`, `traverse_scoped`, `pagerank`, `personalized_page_rank*` | Lesepfad, totale Ordnung `(score desc, EntityId asc)` (`I-GRA-2`) | `SourceScope` entscheidet die Sichtbarkeit (`D-150`) | E |
+| `impl GraphIndex` | Trait-Vertrag aus `contextra-ports` | – | E |
 
-### 2.2 Trait-Vertrag (`contextra-ports::GraphIndex` & `GraphCollectionMutation`)
-- `add_entity`, `add_edge`, `remove_edge`: Validierung (`finite && >= 0` → `InvalidInput`) → Storage-Put/Delete → Staging.
-- `commit(tx)`: Post-durable, idempotent; veröffentlicht Delta im Snapshot (`DEC-03`, `DEC-04`), aktualisiert `last_tx_id` erst nach Publikation.
-- `rollback(tx)` / `rollback_to_tx(tx)`: Verwirft Staging (und bereinigt ab `t` gemäß `DEC-06`).
-- `traverse*`: `MAX_TRAVERSAL_HOPS = 3`, `MAX_VISITED_NODES = 10_000`, `SCORE_DECAY = 0.7`; **SOLL (`DEC-08`):** totale Ordnung `(score desc, EntityId asc)`.
-- `personalized_page_rank(_at)`: **SOLL (`R-03a`, `F3.1/F3.3`):** Zero-Copy-Snapshot-View ohne `GraphInner::new()` + `compact()` je Query.
-- `GraphCollectionMutation::relate_n_ary`: Atomare ID-Vergabe (`AtomicU64 next_hyperedge_id`, `DEC-11`).
+### 2.2 Schreibweg (§5.2 PLAN)
+`encode` → Operationen in den Commit des Aufrufers → Commit dauerhaft → `apply`. Scheitert der Commit, bleibt der Graph unverändert. Der Graph schreibt nie selbst.
 
-### 2.3 Produktive Module vs. Rückbau-Kandidaten (`D-33` / `D-34`)
-**Produktive Module (bleiben):**
-- `csr`: `CsrGraph`, `GraphInner`, `CsrGraphConfig`, `CsrEdge`, `EdgeType`, `PersistedEdgePayload`, `MemoryEstimate`, `MAX_*`, `SCORE_DECAY`, Sichtbarkeits-Helfer.
-- `hyperedge`: `HyperEdge`, `HyperEdgeId`, `HyperEdgeView`, `RoleBinding`, `RoleId`, `ConsolidationNodesGuard` (Ordnungs-Token, kein Lock), `HYPEREDGE_PREFIX`, `HYPEREDGE_BY_ENTITY_PREFIX`.
-- `cascade`: `cascade_invalidate_edges_for_superseded_doc`, `cascade_invalidate_hyperedges_for_superseded_doc`, `topological_sort_hyperedge_closure`, `MAX_HYPEREDGE_CASCADE_FANOUT = 1_000`.
-- `community`: `detect_communities`, `CommunityDetectionConfig`, `CommunityAssignment`, `StarExpansionIterator`, `VirtualHyperedgeNode`.
-- `ppr`: `PprContext`, `DeletedView` (Zero-Copy-Snapshot-PPR in `F3.1/F3.3`).
-- `path_rag`: `GraphPath`, `PathGraph`, `PathRAGConfig`, `PathRAGEngine`.
-- `percolation`: `compute_percolation_health`, `should_trigger_rebonding`, `find_rebonding_candidates`, `PercolationConfig` (`graph-connectivity-health`).
-- `arc_slice`, `error` (`GraphError`, `GraphMutationError`, `Result`, `impl From<GraphError> for ContextraError`), `erasure` (`GraphErasure`).
-
-Die Rückbau-Kandidaten aus `D-33` sowie `path_rag::k_path`, `GraphIndexExt` und die ungenutzten Cascade-/Kosten-/Interner-Typen sind entfernt.
+### 2.3 Module
+- `csr`: `CsrGraph`, `GraphBatch`, `GraphKvOp`, `GraphInner`, `CsrGraphConfig`, `MemoryEstimate`, Kantentypen.
+- `ppr`: `PprContext`, `DeletedView`.
+- `erasure`: `GraphErasure` (`erase_ops` liefert Löschschlüssel der Kanten eines Dokuments und der dadurch kantenlosen Entitäten; `purge` entfernt im RAM; `on_gate` ohne eigenen Zustand, `gated` setzt der Aufrufer über `SourceScope` durch) und `GraphScanner` (prüft den RAM).
+- `codec` (`CGE3`, `CGP3`), `error` (`GraphError`, `Result`).
 
 ### 2.4 Feature-Flags (`Cargo.toml`)
 - `default = []`.

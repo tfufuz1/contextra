@@ -3,6 +3,7 @@
 //! Replaces internal dev-dependency on `contextra-testkit` with self-contained
 //! implementations compatible with `contextra_ports::StorageEngine`.
 
+use crate::{CsrGraph, GraphBatch, GraphKvOp};
 use contextra_ports::{BoxFuture, StorageEngine, StorageStats};
 use contextra_types::{Result, TxId};
 use parking_lot::RwLock;
@@ -21,6 +22,22 @@ impl InMemoryStorageEngine {
     /// Creates a new empty `InMemoryStorageEngine`.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Schreibweg des Aufrufers (§5.2): `encode` → Schlüssel schreiben → Commit → `apply`.
+    /// Scheitert ein Schritt, bleibt der Graph unverändert.
+    ///
+    /// # Errors
+    /// Fehler aus `encode`, dem Speicher oder `apply`.
+    pub async fn commit_batch(&self, graph: &CsrGraph, tx: TxId, batch: GraphBatch) -> Result<()> {
+        for op in batch.encode(graph)? {
+            match op {
+                GraphKvOp::Put { key, value } => self.put(tx, &key, &value).await?,
+                GraphKvOp::Delete { key } => self.delete(tx, &key).await?,
+            }
+        }
+        self.commit(tx).await?;
+        graph.apply(batch)
     }
 }
 

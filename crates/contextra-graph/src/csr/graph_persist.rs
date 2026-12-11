@@ -1,15 +1,15 @@
 // ANCHOR[contextra-graph:SRC-CSR-GRAPH-PERSIST-001]
-//! Persistenz-Hilfsmethoden für CsrGraph.
+//! Schlüsselraum des Graphen: Kodieren von Batches und Laden beim Start.
 //!
 //! # Ring-0 Reinheit (R-03)
-//! `contextra-graph` besitzt keine eigene Storage-Anbindung oder Dateisystem-I/O.
-//! Alle Persistenzinteraktionen erfolgen entkoppelt über den `StorageEngine`-Trait
-//! aus `contextra-ports`.
+//! Der Graph schreibt nie selbst (§5.2, `GX-11`): [`GraphBatch::encode`] liefert die
+//! Operationen, der Aufrufer schreibt sie in seinen Commit. Nur das Laden liest über den
+//! `StorageEngine`-Trait aus `contextra-ports`.
 
-use ahash::AHashSet as HashSet;
+use std::collections::BTreeSet;
 
 use contextra_ports::StorageEngine;
-use contextra_types::{ContextraError, DocId, EntityId, Result, SegmentCorruptDetail, TxId};
+use contextra_types::{ContextraError, DocId, EntityId, Result, SegmentCorruptDetail};
 
 use crate::codec::{self, CodecError};
 
@@ -18,10 +18,10 @@ use super::graph_write::CsrGraph;
 use super::types::{PersistedEdgePayload, GRAPH_EDGE_PREFIX, GRAPH_ENTITY_PREFIX};
 
 /// Identität einer Kante: `(from, to, source)` (§5.3, `GX-12`).
-type EdgeIdentity = (EntityId, EntityId, Option<DocId>);
+pub(crate) type EdgeIdentity = (EntityId, EntityId, Option<DocId>);
 
 /// Schlüssel `__graph:edge:{from}:{to}:{source|-}`; IDs dezimal.
-fn edge_key((from, to, source): EdgeIdentity) -> Vec<u8> {
+pub(crate) fn edge_key((from, to, source): EdgeIdentity) -> Vec<u8> {
     let source = source.map_or_else(|| "-".to_owned(), |d| d.inner().to_string());
     let mut key = GRAPH_EDGE_PREFIX.to_vec();
     key.extend_from_slice(format!("{}:{}:{source}", from.inner(), to.inner()).as_bytes());
@@ -57,71 +57,98 @@ fn parse_edge_key(raw_key: &[u8]) -> std::result::Result<EdgeIdentity, Box<str>>
     Ok((from, to, source))
 }
 
-impl CsrGraph {
-    /// Persistiert `batch` in `tx` und übernimmt ihn danach atomar in den Speicher.
+/// Eine Schreiboperation auf den Schlüsselraum des Graphen. Der Aufrufer schreibt sie in
+/// seinen Commit (ab `G7` der `CommitApplier`); erst danach wird der Batch angewendet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GraphKvOp {
+    /// Schlüssel anlegen oder überschreiben.
+    Put {
+        /// Vollständiger Schlüssel inkl. `__graph:`-Präfix.
+        key: Vec<u8>,
+        /// Kodierter Wert (`CGE3` oder `CGP3`).
+        value: Vec<u8>,
+    },
+    /// Schlüssel löschen.
+    Delete {
+        /// Vollständiger Schlüssel inkl. `__graph:`-Präfix.
+        key: Vec<u8>,
+    },
+}
+
+pub(crate) fn entity_key(id: EntityId) -> Vec<u8> {
+    [GRAPH_ENTITY_PREFIX, id.as_bytes().as_slice()].concat()
+}
+
+/// Löschoperation für eine Kante.
+pub(crate) fn delete_edge_op(identity: EdgeIdentity) -> GraphKvOp {
+    GraphKvOp::Delete {
+        key: edge_key(identity),
+    }
+}
+
+impl GraphBatch {
+    /// Prüft den Batch und liefert die Schreiboperationen. Ändert den Graphen nicht.
     ///
-    /// Reihenfolge: prüfen → schreiben → `apply`. Schlägt das Schreiben fehl, bleibt der
-    /// veröffentlichte Graph unverändert; der Aufrufer verwirft dann `tx`. Ab `G7` ersetzt
-    /// der `CommitApplier` diesen Adapter (`D-118`).
+    /// Reihenfolge beim Aufrufer (§5.2, `GX-11`): `encode` → Commit dauerhaft →
+    /// [`CsrGraph::apply`]. Scheitert der Commit, bleibt der Graph unverändert. `view` muss
+    /// der Stand sein, auf den der Batch danach angewendet wird (ein Schreiber).
     ///
     /// # Errors
-    /// `InvalidInput` bei ungültiger Kante; Fehler des Storage.
-    pub async fn apply_persisted<S: StorageEngine + ?Sized>(
-        &self,
-        storage: &S,
-        tx: TxId,
-        batch: GraphBatch,
-    ) -> Result<()> {
-        batch.validate()?;
-        for (pos, op) in batch.ops.iter().enumerate() {
-            let earlier = batch.ops.get(..pos).unwrap_or_default();
+    /// `InvalidInput` bei ungültiger Kante oder Entität; Kodierfehler.
+    pub fn encode(&self, view: &CsrGraph) -> Result<Vec<GraphKvOp>> {
+        self.validate()?;
+        let mut ops = Vec::with_capacity(self.ops.len());
+        for (pos, op) in self.ops.iter().enumerate() {
+            let earlier = self.ops.get(..pos).unwrap_or_default();
             match op {
-                GraphOp::UpsertEntity(entity) => {
-                    let key = [GRAPH_ENTITY_PREFIX, entity.id.as_bytes().as_slice()].concat();
-                    storage
-                        .put(tx, &key, &codec::encode_entity(entity)?)
-                        .await?;
-                }
-                GraphOp::AddEdge(edge) => {
-                    let payload = PersistedEdgePayload {
+                GraphOp::UpsertEntity(entity) => ops.push(GraphKvOp::Put {
+                    key: entity_key(entity.id),
+                    value: codec::encode_entity(entity)?,
+                }),
+                GraphOp::AddEdge(edge) => ops.push(GraphKvOp::Put {
+                    key: edge_key((edge.from, edge.to, edge.source_doc_id)),
+                    value: codec::encode_edge_payload(&PersistedEdgePayload {
                         weight: edge.weight,
                         business_valid_from: edge.business_valid_from,
                         business_valid_to: edge.business_valid_to,
                         source_doc_id: edge.source_doc_id,
-                    };
-                    let key = edge_key((edge.from, edge.to, edge.source_doc_id));
-                    storage
-                        .put(tx, &key, &codec::encode_edge_payload(&payload))
-                        .await?;
-                }
+                    }),
+                }),
                 GraphOp::RemoveEdge(from, to) => {
                     let hit = |f: EntityId, t: EntityId| f == *from && t == *to;
-                    for identity in self.edge_identities(hit, earlier) {
-                        storage.delete(tx, &edge_key(identity)).await?;
-                    }
+                    ops.extend(
+                        view.edge_identities(hit, earlier)
+                            .into_iter()
+                            .map(delete_edge_op),
+                    );
                 }
                 GraphOp::RemoveEntity(entity) => {
-                    let key = [GRAPH_ENTITY_PREFIX, entity.as_bytes().as_slice()].concat();
-                    storage.delete(tx, &key).await?;
+                    ops.push(GraphKvOp::Delete {
+                        key: entity_key(*entity),
+                    });
                     let hit = |f: EntityId, t: EntityId| f == *entity || t == *entity;
-                    for identity in self.edge_identities(hit, earlier) {
-                        storage.delete(tx, &edge_key(identity)).await?;
-                    }
+                    ops.extend(
+                        view.edge_identities(hit, earlier)
+                            .into_iter()
+                            .map(delete_edge_op),
+                    );
                 }
             }
         }
-        self.apply(batch)
+        Ok(ops)
     }
+}
 
-    /// Identitäten aller Kanten mit `hit(from, to)`: im veröffentlichten Stand und in `earlier`.
-    /// Doppelte Löschungen bereits entfernter Kanten sind harmlos.
+impl CsrGraph {
+    /// Identitäten aller Kanten mit `hit(from, to)`: im veröffentlichten Stand und in `earlier`,
+    /// sortiert für deterministische Schreibfolgen. Doppelte Löschungen sind harmlos.
     fn edge_identities(
         &self,
         hit: impl Fn(EntityId, EntityId) -> bool,
         earlier: &[GraphOp],
-    ) -> HashSet<EdgeIdentity> {
+    ) -> BTreeSet<EdgeIdentity> {
         let inner = self.inner_read();
-        let mut edges = HashSet::new();
+        let mut edges = BTreeSet::new();
         for (i, &from) in inner.reverse_map.iter().enumerate() {
             for edge in inner.node_edges(i) {
                 if let Some(&to) = inner.reverse_map.get(edge.target) {

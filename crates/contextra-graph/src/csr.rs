@@ -13,6 +13,7 @@ pub(crate) mod visibility;
 mod tests;
 
 pub use graph_index::mutations::GraphBatch;
+pub use graph_persist::GraphKvOp;
 pub use graph_write::CsrGraph;
 pub use inner::{GraphInner, MemoryEstimate};
 pub use types::{
