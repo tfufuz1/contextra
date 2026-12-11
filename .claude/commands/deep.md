@@ -19,4 +19,4 @@ Danach wie `/st`:
 6. `tools/cc/gate.sh fast`, `tools/cc/gate.sh lint`, `tools/cc/gate.sh arch`.
 7. Bericht: geändert, geprüft, **nicht** geprüft, offen.
 
-Keine Subagenten. Nach zwei gescheiterten Versuchen anhalten und die Ursache in drei Zeilen melden.
+Keine Delegation an `impl` (zu riskant für diesen Pfad); `scout` und `gate` sind erlaubt. Nach zwei gescheiterten Versuchen anhalten und die Ursache in drei Zeilen melden.
