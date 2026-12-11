@@ -4,28 +4,24 @@
 //! # Zweck
 //! Bietet klassische Matrixmultiplikation für kleine oder dicht vernetzte Teilgraphen.
 
-use super::types::{DeletedView, PprContext};
-use crate::csr::GraphInner;
+use super::types::PprContext;
+use super::view::ScopedView;
 use ahash::AHashSet as HashSet;
 use contextra_types::{EntityId, PprConfig};
 
 pub(crate) fn collect_valid_seeds(
-    inner: &GraphInner,
+    view: &ScopedView<'_>,
     seed_nodes: &[EntityId],
-    deleted_nodes: &DeletedView,
     ctx: &mut PprContext,
 ) -> bool {
+    let inner = view.inner;
     let n = inner.reverse_map.len();
     ctx.valid_seeds.clear();
     let mut seen_seeds = HashSet::new();
 
     for &seed in seed_nodes {
         if let Some(&idx) = inner.id_map.get(&seed) {
-            if idx < n
-                && !deleted_nodes.contains(idx)
-                && inner.entity_at(idx).is_some()
-                && seen_seeds.insert(idx)
-            {
+            if idx < n && view.is_live(idx) && seen_seeds.insert(idx) {
                 ctx.valid_seeds.push(idx);
             }
         }
@@ -34,96 +30,31 @@ pub(crate) fn collect_valid_seeds(
     !ctx.valid_seeds.is_empty()
 }
 
-fn compute_node_out_weight_sum(inner: &GraphInner, i: usize, deleted_nodes: &DeletedView) -> f32 {
-    let start = if i < inner.offsets.len() - 1 {
-        inner.offsets.get(i).copied().unwrap_or(0)
-    } else {
-        0
-    };
-    let end = if i < inner.offsets.len() - 1 {
-        inner.offsets.get(i + 1).copied().unwrap_or(0)
-    } else {
-        0
-    };
-
-    let mut sum = 0.0f32;
-    for edge_idx in start..end {
-        if let (Some(&target), Some(&weight)) =
-            (inner.targets.get(edge_idx), inner.weights.get(edge_idx))
-        {
-            if !deleted_nodes.contains(target) && inner.entity_at(target).is_some() && weight > 0.0
-            {
-                sum += weight;
-            }
-        }
-    }
-
-    if let Some(pending) = inner.pending_edges.get(&i) {
-        for edge in pending {
-            let target = edge.target;
-            if !deleted_nodes.contains(target)
-                && inner.entity_at(target).is_some()
-                && edge.weight > 0.0
-            {
-                sum += edge.weight;
-            }
-        }
-    }
-
-    sum
-}
-
-pub(crate) fn compute_out_weight_sums(
-    inner: &GraphInner,
-    n: usize,
-    deleted_nodes: &DeletedView,
-    ctx: &mut PprContext,
-) {
+/// Füllt `ctx.out_weight_sums` mit den sichtbaren Ausgangsgewichten; tote Knoten haben 0.
+pub(crate) fn compute_out_weight_sums(view: &ScopedView<'_>, n: usize, ctx: &mut PprContext) {
     if ctx.out_weight_sums.len() < n {
         ctx.out_weight_sums.resize(n, 0.0);
     }
-    if deleted_nodes.is_empty() && inner.out_weight_sums.len() >= n {
-        for (dst, &src) in ctx
-            .out_weight_sums
-            .iter_mut()
-            .zip(inner.out_weight_sums.iter())
-            .take(n)
-        {
-            *dst = src;
-        }
-    } else {
-        for i in 0..n {
-            if deleted_nodes.contains(i) || inner.entity_at(i).is_none() {
-                if let Some(slot) = ctx.out_weight_sums.get_mut(i) {
-                    *slot = 0.0;
-                }
-            } else if let Some(slot) = ctx.out_weight_sums.get_mut(i) {
-                *slot = compute_node_out_weight_sum(inner, i, deleted_nodes);
-            }
-        }
-    }
-    for i in 0..n {
-        if deleted_nodes.contains(i) || inner.entity_at(i).is_none() {
-            if let Some(slot) = ctx.out_weight_sums.get_mut(i) {
-                *slot = 0.0;
-            }
-        }
+    let precomputed = view.precomputed_sums();
+    for (i, slot) in ctx.out_weight_sums.iter_mut().enumerate().take(n) {
+        *slot = if !view.is_live(i) {
+            0.0
+        } else if let Some(sums) = precomputed {
+            sums.get(i).copied().unwrap_or(0.0)
+        } else {
+            view.out_weight_sum(i)
+        };
     }
 }
 
 pub(crate) fn distribute_dense_ranks(
-    inner: &GraphInner,
+    view: &ScopedView<'_>,
     n: usize,
     damping: f32,
-    deleted_nodes: &DeletedView,
     ctx: &mut PprContext,
 ) {
-    let offsets = &inner.offsets;
-    let targets = &inner.targets;
-    let weights = &inner.weights;
-
     for i in 0..n {
-        if deleted_nodes.contains(i) {
+        if view.deleted.contains(i) {
             if let Some(slot) = ctx.next_ranks.get_mut(i) {
                 *slot = 0.0;
             }
@@ -133,54 +64,20 @@ pub(crate) fn distribute_dense_ranks(
         let r_i = ctx.ranks.get(i).copied().unwrap_or(0.0);
         if sum_w > 0.0 && r_i > 0.0 {
             let share = damping * r_i / sum_w;
-            let start = if i < offsets.len() - 1 {
-                offsets.get(i).copied().unwrap_or(0)
-            } else {
-                0
-            };
-            let end = if i < offsets.len() - 1 {
-                offsets.get(i + 1).copied().unwrap_or(0)
-            } else {
-                0
-            };
-
-            for edge_idx in start..end {
-                if let (Some(&target), Some(&weight)) =
-                    (targets.get(edge_idx), weights.get(edge_idx))
-                {
-                    if !deleted_nodes.contains(target)
-                        && inner.entity_at(target).is_some()
-                        && weight > 0.0
-                    {
-                        if let Some(slot) = ctx.next_ranks.get_mut(target) {
-                            *slot += share * weight;
-                        }
-                    }
+            let next_ranks = &mut ctx.next_ranks;
+            view.for_each_edge(i, |target, weight| {
+                if let Some(slot) = next_ranks.get_mut(target) {
+                    *slot += share * weight;
                 }
-            }
-
-            if let Some(pending) = inner.pending_edges.get(&i) {
-                for edge in pending {
-                    let target = edge.target;
-                    if !deleted_nodes.contains(target)
-                        && inner.entity_at(target).is_some()
-                        && edge.weight > 0.0
-                    {
-                        if let Some(slot) = ctx.next_ranks.get_mut(target) {
-                            *slot += share * edge.weight;
-                        }
-                    }
-                }
-            }
+            });
         }
     }
 }
 
 fn run_dense_power_iteration(
-    inner: &GraphInner,
+    view: &ScopedView<'_>,
     n: usize,
     config: &PprConfig,
-    deleted_nodes: &DeletedView,
     ctx: &mut PprContext,
 ) {
     let damping = if config.damping_factor.is_nan()
@@ -211,8 +108,8 @@ fn run_dense_power_iteration(
 
         let mut dangling_sum = 0.0f32;
         for i in 0..n {
-            if !deleted_nodes.contains(i)
-                && inner.entity_at(i).is_none()
+            if !view.deleted.contains(i)
+                && view.inner.entity_at(i).is_none()
                 && ctx.out_weight_sums.get(i).copied() == Some(0.0)
             {
                 if let Some(&r) = ctx.ranks.get(i) {
@@ -228,7 +125,7 @@ fn run_dense_power_iteration(
             }
         }
 
-        distribute_dense_ranks(inner, n, damping, deleted_nodes, ctx);
+        distribute_dense_ranks(view, n, damping, ctx);
 
         let diff: f32 = match (ctx.ranks.get(..n), ctx.next_ranks.get(..n)) {
             (Some(r1), Some(r2)) => r1.iter().zip(r2.iter()).map(|(a, b)| (a - b).abs()).sum(),
@@ -257,16 +154,15 @@ fn run_dense_power_iteration(
 }
 
 fn extract_dense_results(
-    inner: &GraphInner,
+    view: &ScopedView<'_>,
     n: usize,
-    deleted_nodes: &DeletedView,
     ctx: &mut PprContext,
 ) -> Vec<(EntityId, f32)> {
     let sum: f32 = match ctx.ranks.get(..n) {
         Some(slice) => slice
             .iter()
             .enumerate()
-            .filter(|(idx, _)| !deleted_nodes.contains(*idx))
+            .filter(|(idx, _)| !view.deleted.contains(*idx))
             .map(|(_, &r)| r)
             .sum(),
         None => 0.0,
@@ -276,7 +172,7 @@ fn extract_dense_results(
         let norm_denom = sum.max(f32::EPSILON);
         if let Some(slice) = ctx.ranks.get_mut(..n) {
             for (idx, r) in slice.iter_mut().enumerate() {
-                if !deleted_nodes.contains(idx) {
+                if !view.deleted.contains(idx) {
                     *r /= norm_denom;
                 } else {
                     *r = 0.0;
@@ -288,8 +184,8 @@ fn extract_dense_results(
     let mut results = Vec::new();
     if let Some(slice) = ctx.ranks.get(..n) {
         for (idx, &rank) in slice.iter().enumerate() {
-            if !deleted_nodes.contains(idx) && rank > 0.0 && inner.entity_at(idx).is_some() {
-                if let Some(&id) = inner.reverse_map.get(idx) {
+            if !view.deleted.contains(idx) && rank > 0.0 && view.inner.entity_at(idx).is_some() {
+                if let Some(&id) = view.inner.reverse_map.get(idx) {
                     results.push((id, rank));
                 }
             }
@@ -303,20 +199,19 @@ fn extract_dense_results(
 }
 
 pub(crate) fn compute_ppr_dense(
-    inner: &GraphInner,
+    view: &ScopedView<'_>,
     seed_nodes: &[EntityId],
     config: &PprConfig,
-    deleted_nodes: &DeletedView,
     ctx: &mut PprContext,
 ) -> Vec<(EntityId, f32)> {
-    let n = inner.reverse_map.len();
+    let n = view.inner.reverse_map.len();
     if n == 0 || seed_nodes.is_empty() {
         return Vec::new();
     }
 
     ctx.prepare(n);
 
-    if !collect_valid_seeds(inner, seed_nodes, deleted_nodes, ctx) {
+    if !collect_valid_seeds(view, seed_nodes, ctx) {
         return Vec::new();
     }
 
@@ -328,7 +223,7 @@ pub(crate) fn compute_ppr_dense(
         }
     }
 
-    compute_out_weight_sums(inner, n, deleted_nodes, ctx);
-    run_dense_power_iteration(inner, n, config, deleted_nodes, ctx);
-    extract_dense_results(inner, n, deleted_nodes, ctx)
+    compute_out_weight_sums(view, n, ctx);
+    run_dense_power_iteration(view, n, config, ctx);
+    extract_dense_results(view, n, ctx)
 }

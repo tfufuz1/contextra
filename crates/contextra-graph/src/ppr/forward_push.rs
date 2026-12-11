@@ -5,56 +5,21 @@
 //! Ermöglicht hochgradig lokalisierte Diffusionsberechnungen mit sublinearer Laufzeitkomplexität.
 
 use super::dense::{collect_valid_seeds, compute_out_weight_sums};
-use super::types::{DeletedView, PprContext};
-use crate::csr::GraphInner;
+use super::types::PprContext;
+use super::view::ScopedView;
 use contextra_types::{EntityId, PprConfig};
 use std::collections::BTreeMap;
 
-pub(crate) fn push_mass_to_neighbors(
-    inner: &GraphInner,
+fn push_mass_to_neighbors(
+    view: &ScopedView<'_>,
     u: usize,
     push_mass: f32,
     w_u: f32,
-    deleted_nodes: &DeletedView,
     r: &mut BTreeMap<usize, f32>,
 ) {
-    let offsets = &inner.offsets;
-    let targets = &inner.targets;
-    let weights = &inner.weights;
-
-    let start = if u < offsets.len() - 1 {
-        offsets.get(u).copied().unwrap_or(0)
-    } else {
-        0
-    };
-    let end = if u < offsets.len() - 1 {
-        offsets.get(u + 1).copied().unwrap_or(0)
-    } else {
-        0
-    };
-
-    for edge_idx in start..end {
-        if let (Some(&target), Some(&weight)) = (targets.get(edge_idx), weights.get(edge_idx)) {
-            if !deleted_nodes.contains(target) && inner.entity_at(target).is_some() && weight > 0.0
-            {
-                let share = push_mass * (weight / w_u);
-                *r.entry(target).or_insert(0.0) += share;
-            }
-        }
-    }
-
-    if let Some(pending) = inner.pending_edges.get(&u) {
-        for edge in pending {
-            let target = edge.target;
-            if !deleted_nodes.contains(target)
-                && inner.entity_at(target).is_some()
-                && edge.weight > 0.0
-            {
-                let share = push_mass * (edge.weight / w_u);
-                *r.entry(target).or_insert(0.0) += share;
-            }
-        }
-    }
+    view.for_each_edge(u, |target, weight| {
+        *r.entry(target).or_insert(0.0) += push_mass * (weight / w_u);
+    });
 }
 
 fn select_best_push_candidate(
@@ -89,11 +54,10 @@ fn select_best_push_candidate(
 }
 
 struct ForwardPushLoopArgs<'a> {
-    inner: &'a GraphInner,
+    view: &'a ScopedView<'a>,
     alpha: f32,
     epsilon: f32,
     max_push_steps: usize,
-    deleted_nodes: &'a DeletedView,
     ctx: &'a PprContext,
 }
 
@@ -127,7 +91,7 @@ fn run_forward_push_loop(
         }
 
         if w_u > 0.0 {
-            push_mass_to_neighbors(args.inner, u, push_mass, w_u, args.deleted_nodes, r);
+            push_mass_to_neighbors(args.view, u, push_mass, w_u, r);
         } else {
             let seed_share = push_mass / seed_count;
             for &s in &args.ctx.valid_seeds {
@@ -140,9 +104,8 @@ fn run_forward_push_loop(
 }
 
 fn extract_push_results(
-    inner: &GraphInner,
+    view: &ScopedView<'_>,
     mut p: BTreeMap<usize, f32>,
-    deleted_nodes: &DeletedView,
 ) -> Vec<(EntityId, f32)> {
     let total_sum: f32 = p.values().sum();
     if total_sum > 0.0 {
@@ -153,8 +116,8 @@ fn extract_push_results(
 
     let mut results = Vec::new();
     for (idx, rank) in p {
-        if !deleted_nodes.contains(idx) && rank > 0.0 && inner.entity_at(idx).is_some() {
-            if let Some(&id) = inner.reverse_map.get(idx) {
+        if rank > 0.0 && view.is_live(idx) {
+            if let Some(&id) = view.inner.reverse_map.get(idx) {
                 results.push((id, rank));
             }
         }
@@ -167,22 +130,21 @@ fn extract_push_results(
 }
 
 pub(crate) fn forward_push_ppr(
-    inner: &GraphInner,
+    view: &ScopedView<'_>,
     seed_nodes: &[EntityId],
     config: &PprConfig,
-    deleted_nodes: &DeletedView,
     ctx: &mut PprContext,
 ) -> Vec<(EntityId, f32)> {
-    let n = inner.reverse_map.len();
+    let n = view.inner.reverse_map.len();
     if n == 0 || seed_nodes.is_empty() {
         return Vec::new();
     }
 
-    if !collect_valid_seeds(inner, seed_nodes, deleted_nodes, ctx) {
+    if !collect_valid_seeds(view, seed_nodes, ctx) {
         return Vec::new();
     }
 
-    compute_out_weight_sums(inner, n, deleted_nodes, ctx);
+    compute_out_weight_sums(view, n, ctx);
 
     let alpha = if config.damping_factor.is_nan()
         || config.damping_factor <= 0.0
@@ -211,11 +173,10 @@ pub(crate) fn forward_push_ppr(
     }
 
     let loop_args = ForwardPushLoopArgs {
-        inner,
+        view,
         alpha,
         epsilon,
         max_push_steps,
-        deleted_nodes,
         ctx,
     };
 
@@ -229,5 +190,5 @@ pub(crate) fn forward_push_ppr(
         );
     }
 
-    extract_push_results(inner, p, deleted_nodes)
+    extract_push_results(view, p)
 }

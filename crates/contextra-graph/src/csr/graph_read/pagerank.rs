@@ -15,7 +15,7 @@ impl CsrGraph {
         max_iterations: usize,
         tolerance: f32,
     ) -> HashMap<EntityId, f32> {
-        self.compact_within_budget();
+        // Kein `compact`: Leser nehmen nie `writer` (`I-GRA-7`); Pending-Kanten zählen mit.
         let inner = self.inner_read();
         let n = inner.reverse_map.len();
         if n == 0 {
@@ -25,14 +25,14 @@ impl CsrGraph {
         let mut ranks = vec![1.0 / (n as f32); n];
         let d = damping_factor;
 
-        let mut out_degree = vec![0usize; n];
-        for (i, deg) in out_degree.iter_mut().enumerate().take(n) {
-            if i < inner.offsets.len() - 1 {
-                let s = inner.offsets.get(i).copied().unwrap_or(0);
-                let e = inner.offsets.get(i + 1).copied().unwrap_or(0);
-                *deg = e.saturating_sub(s);
-            }
-        }
+        let targets_of = |i: usize| {
+            let pending = inner.pending_edges.get(&i).into_iter().flatten();
+            inner
+                .csr_edges(i)
+                .map(|(_, target, _)| target)
+                .chain(pending.map(|edge| edge.target))
+        };
+        let out_degree: Vec<usize> = (0..n).map(|i| targets_of(i).count()).collect();
 
         for _iter in 0..max_iterations {
             let mut next_ranks = vec![(1.0 - d) / (n as f32); n];
@@ -51,13 +51,9 @@ impl CsrGraph {
                 if deg > 0 {
                     let r_i = ranks.get(i).copied().unwrap_or(0.0);
                     let share = d * r_i / (deg as f32);
-                    let start = inner.offsets.get(i).copied().unwrap_or(0);
-                    let end = inner.offsets.get(i + 1).copied().unwrap_or(0);
-                    for edge_idx in start..end {
-                        if let Some(&target) = inner.targets.get(edge_idx) {
-                            if let Some(slot) = next_ranks.get_mut(target) {
-                                *slot += share;
-                            }
+                    for target in targets_of(i) {
+                        if let Some(slot) = next_ranks.get_mut(target) {
+                            *slot += share;
                         }
                     }
                 }
@@ -111,9 +107,9 @@ impl CsrGraph {
         ctx: &mut crate::PprContext,
     ) -> Vec<(EntityId, f32)> {
         let deleted_view = self.deleted_view();
-        self.compact_within_budget();
         let inner = self.inner_read();
-        crate::ppr::compute_ppr_with_context(&inner, seed_nodes, config, &deleted_view, ctx)
+        let view = crate::ppr::ScopedView::new(&inner, None, &deleted_view);
+        crate::ppr::compute_ppr_with_context(&view, seed_nodes, config, ctx)
     }
 
     /// Personalized PageRank auf dem aktuellen Snapshot.
@@ -123,7 +119,6 @@ impl CsrGraph {
         config: &contextra_types::PprConfig,
     ) -> Vec<(EntityId, f32)> {
         let deleted_view = self.deleted_view();
-        self.compact_within_budget();
         let inner = self.inner_read();
         crate::ppr::compute_ppr(&inner, seed_nodes, config, &deleted_view)
     }

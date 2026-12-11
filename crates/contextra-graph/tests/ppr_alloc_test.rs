@@ -13,6 +13,7 @@
 //! Runs as its own test binary and must stay its only test: the counters are process-wide.
 
 use contextra_graph::{CsrGraph, PprContext};
+use contextra_ports::{AllSources, GraphIndex};
 use contextra_types::{Entity, EntityId, PprConfig};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -138,5 +139,19 @@ async fn test_ppr_alloc_reduction_100k_nodes_body() {
     assert!(
         allocs_run1 <= 20,
         "First PPR run on 100,000 nodes must perform O(1) buffer allocations <= 20, got {allocs_run1}"
+    );
+
+    // 4. Scope-Fall über den Port (`I-GRA-6`, `GX-16`): keine Kopie des Graphen, also eine
+    //    feste Zahl Puffer statt einer Allokation je Knoten oder Kante.
+    reset_stats();
+    let scoped = graph
+        .personalized_page_rank_at(&[seed], &config, &AllSources)
+        .expect("ppr");
+    let (allocs_scoped, bytes_scoped) = get_stats();
+    println!("Scoped Allocs: {allocs_scoped}, Bytes: {bytes_scoped}");
+    assert_eq!(scoped.len(), res1.len());
+    assert!(
+        allocs_scoped <= 20,
+        "Scoped PPR must not copy the graph: <= 20 allocations, got {allocs_scoped}"
     );
 }

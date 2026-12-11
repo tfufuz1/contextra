@@ -29,7 +29,7 @@ Concurrency: `CsrGraph: Send + Sync`; Reads lock-frei (`ArcSwap`); Writes serial
 | `GraphKvOp::{Put, Delete}` | Schreiboperation auf `__graph:*` | – | E |
 | `add_entity`, `add_edge`, `remove_edge`, `remove_entity` | Ein-Op-Batch über `apply`; nur RAM | – | E, Et |
 | `inner_read(&self) -> Arc<GraphInner>` | Veröffentlichter Snapshot | – | intern, Et |
-| `compact`, `compact_within_budget` | Führt Pending in die CSR-Basis | Peak-Limit `CsrGraphConfig::max_compaction_peak_memory_mb` | E |
+| `compact`, `compact_within_budget` | Führt Pending in die CSR-Basis (Wartung; Lesepfade kompaktieren nie, `I-GRA-7`) | Peak-Limit `CsrGraphConfig::max_compaction_peak_memory_mb` | E |
 | `traverse`, `traverse_scoped`, `pagerank`, `personalized_page_rank*` | Lesepfad, totale Ordnung `(score desc, EntityId asc)` (`I-GRA-2`) | `SourceScope` entscheidet die Sichtbarkeit (`D-150`) | E |
 | `impl GraphIndex` | Trait-Vertrag aus `contextra-ports` | – | E |
 

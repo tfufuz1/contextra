@@ -7,3 +7,4 @@
 mod algo_tests;
 mod context_tests;
 mod golden_tests;
+mod scoped_view_tests;
