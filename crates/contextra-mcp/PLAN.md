@@ -103,7 +103,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
-| `E2E-1` | Release-Binary | grün | Stand `search` |
+| `E2E-1` | Release-Binary | grün | rot erwartet: Ein-Chunk-Schreiben (`FA-03`), Test verlangt ≥ 3 Chunks; Binary baut seit `50a3ef406` |
 | Kein Netzwerk | `tests/arch` | 0 Socket-Typen | neu |
 
 ## 13. Risiken und Rückfall
@@ -116,7 +116,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
-| `contextra-cli` | `ServerOptions` (mcp Schritt 2) | `crates/contextra-cli/PLAN.md` §14 |
+| `contextra-cli` | `ServerOptions` (mcp Schritt 2); liefert Fingerprint-Bytes `anbieter:modell:dim`, ruft `backfill_pending` beim Start mit `--allow-write` | `crates/contextra-cli/PLAN.md` §14 |
 | `contextra` | Tools rufen nur die Fassade | `crates/contextra/PLAN.md` §14 |
 | `contextra-rank` | Kante entfällt (mcp Schritt 5) | `crates/contextra-rank/PLAN.md` §14 |
 | `contextra-types` | Fehler über `ErrorClass` (mcp Schritt 3) | `crates/contextra-types/PLAN.md` §14 |
@@ -127,3 +127,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-142 |
 | 10.12.2026 | `15b2aa8a7` | Portierung auf V3E-API (`CollectionHandle`), Lücken als `CapabilityUnsupported`; Ein-Chunk-Schreiben, Dokument- und Treffertext unter `metadata.text` für den Guard | FA-01…FA-05 |
+| 11.12.2026 | `50a3ef406` | Partner `cli` portiert, baut wieder. `cargo test -p contextra-mcp`: 102/103 grün, rot nur `FA-05` (Wanduhr-Test). Deshalb bleiben `mcp`/`cli` außerhalb von `default-members`. Mit Embedder meldet `backfill_pending` beim Start `CapabilityUnsupported` (nur `warn!` im CLI, `FA-04`) | FA-01, FA-04, FA-05 |

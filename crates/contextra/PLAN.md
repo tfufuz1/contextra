@@ -126,3 +126,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-141 |
 | 10.12.2026 | – | Fassade auf V3E-Engine-API neu (Kompilierfehler nach Engine-Umbau); `agent_memory`, `boot`, `query_rewriter` und Alt-Integrationstests entfernt; mcp/cli aus `default-members` (`FA-01`) | D-141, W-132 |
+| 11.12.2026 | `50a3ef406` | Alle Nutzer (`mcp`, `cli`, Bench) auf der neuen Fassade; `cli` öffnet nur über `contextra::open`. Offen für die Fassade: Lesezugriff auf den gebundenen Fingerprint durchreichen, sobald die Engine ihn hat (`FA-02`); Provider-Fabrik im Builder (Schritt 1) | D-141, FA-01, FA-02 |
