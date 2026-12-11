@@ -309,8 +309,9 @@ async fn t_flush_1_flush_cost_scales_with_delta() {
     );
 }
 
-/// T-FLUSH-2: 24 kleine Flushes, jeder mit neuen Chunks und einem Retire eines alten Slots:
-/// je Art höchstens 8 Segmente, Sichten nach Reopen unverändert.
+/// T-FLUSH-2 (Q8): Der Flush führt nie zusammen. Mit pausiertem Job wächst die Kette über 8
+/// (Zähler bleibt 0); der Job (`force_segment_merge`, derselbe Pfad wie die Schleife) bringt sie
+/// auf höchstens 8, die Sichten nach Reopen bleiben unverändert.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn t_flush_2_chain_merge_keeps_chain_le_8() {
     let dir = tempdir().unwrap();
@@ -322,6 +323,7 @@ async fn t_flush_2_chain_merge_keeps_chain_le_8() {
     let store = LsmStorage::open_with_applier(cfg.clone(), applier.clone())
         .await
         .unwrap();
+    store.set_segment_merge_paused(true);
     setup(&store).await;
     let mut next = 0u32;
     for round in 0..24u32 {
@@ -332,15 +334,32 @@ async fn t_flush_2_chain_merge_keeps_chain_le_8() {
             retire(&store, round * 3).await;
         }
         store.force_flush().await.unwrap();
-        let files = csg_files(dir.path());
-        for tag in ["vec-", "txt-", "vis-"] {
-            let n = files.keys().filter(|f| f.starts_with(tag)).count();
-            assert!(
-                n <= 8,
-                "T-FLUSH-2: Kette {tag} hat nach Flush {round} {n} Segmente: {:?}",
-                files.keys().collect::<BTreeSet<_>>()
-            );
-        }
+    }
+    let files = csg_files(dir.path());
+    for tag in ["vec-", "txt-", "vis-"] {
+        let n = files.keys().filter(|f| f.starts_with(tag)).count();
+        assert!(
+            n > 8,
+            "T-FLUSH-2: Flush darf nicht zusammenführen, {tag} hat nur {n}"
+        );
+    }
+    assert_eq!(
+        store.merged_segment_windows(),
+        0,
+        "kein Merge im Flush-Pfad"
+    );
+
+    store.set_segment_merge_paused(false);
+    assert!(store.force_segment_merge().await.unwrap() > 0);
+    assert_eq!(store.failed_segment_merges(), 0);
+    let files = csg_files(dir.path());
+    for tag in ["vec-", "txt-", "vis-"] {
+        let n = files.keys().filter(|f| f.starts_with(tag)).count();
+        assert!(
+            n <= 8,
+            "T-FLUSH-2: Kette {tag} hat nach dem Merge {n} Segmente: {:?}",
+            files.keys().collect::<BTreeSet<_>>()
+        );
     }
     let seq = *applier.applied.lock().unwrap();
     let expected = applier.freeze_at(CommitSeq::from_wire(seq)).unwrap();

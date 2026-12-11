@@ -1054,6 +1054,10 @@ impl LsmStorage {
         let flush_ctx = super::ops::compaction::FlushCtx {
             deps: store_deps,
             erasure: Arc::clone(&erasure),
+            merge: Arc::new(super::ops::segment_merge::MergeJob::new(
+                config.compaction.max_io_bytes_per_second.unwrap_or(0),
+                Arc::clone(&clock_lock),
+            )),
         };
 
         let storage = Self {
@@ -1097,6 +1101,10 @@ impl LsmStorage {
             storage.flush_ctx.clone(),
             Arc::clone(&storage.flush_notify),
             Arc::clone(&storage.health),
+            spawner.cancel_token(),
+        ));
+        spawner.spawn(super::ops::segment_merge::run_merge_loop(
+            storage.flush_ctx.clone(),
             spawner.cancel_token(),
         ));
 

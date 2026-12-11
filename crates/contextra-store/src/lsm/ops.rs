@@ -6,6 +6,7 @@ pub(crate) mod compaction;
 pub mod cutover;
 mod maintenance;
 pub(super) mod read;
+pub(crate) mod segment_merge;
 mod write;
 
 use super::*;
