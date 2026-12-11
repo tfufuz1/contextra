@@ -250,10 +250,18 @@ impl CommitApplier for EngineApplier {
                     slot,
                     record_bytes,
                 } => {
+                    // Erst dekodieren, dann die Sicht ändern: ein defekter Datensatz bricht
+                    // den Batch ab, statt den Slot ohne Text und Taint sichtbar zu machen (EN-7).
+                    let rec =
+                        ChunkRecord::decode(record_bytes).map_err(|e| ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason: format!("ungültiger ChunkRecord im WAL: {e}").into(),
+                        })?;
                     let view = self.get_or_create_view(*tenant, *col, *gen);
                     view.observe_slot(*slot);
                     view.total_slots.fetch_add(1, Ordering::AcqRel);
-                    if let Ok(rec) = ChunkRecord::decode(record_bytes) {
+                    {
                         let tokens = tokenize_deterministic(&rec.text);
                         let mut st = view.state.write();
                         if rec.flags.tainted {
@@ -316,7 +324,13 @@ impl CommitApplier for EngineApplier {
                 }
                 WalOp::KvDelete { key } => {
                     // Manifest-Schlüssel: t:{tenant}:c:{col}:dm:{doc_key}
-                    if let Some((tenant, col, doc_key)) = parse_manifest_key(key) {
+                    let parsed =
+                        parse_manifest_key(key).map_err(|reason| ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason,
+                        })?;
+                    if let Some((tenant, col, doc_key)) = parsed {
                         if let Some(view) = self.view(tenant, col) {
                             view.state.write().manifests.remove(&doc_key);
                         }
@@ -392,20 +406,118 @@ impl CommitApplier for EngineApplier {
 }
 
 /// Parst `t:{tenant}:c:{col}:dm:{doc_key}` ohne Panic.
-fn parse_manifest_key(key: &[u8]) -> Option<(TenantId, CatalogColId, DocKey)> {
-    let rest = key.strip_prefix(b"t:")?;
-    let c_pos = rest.windows(3).position(|w| w == b":c:")?;
-    let tenant_str = std::str::from_utf8(rest.get(..c_pos)?).ok()?;
-    let tenant = TenantId::try_new(tenant_str.parse::<u64>().ok()?).ok()?;
+///
+/// `Ok(None)`: Der Schlüssel ist kein Manifest-Schlüssel (andere KV-Daten).
+/// `Err`: Er hat die Manifest-Form, ist aber nicht lesbar; das ist ein defekter
+/// WAL-Inhalt und wird nicht still übergangen (`D-93`, EN-7).
+fn parse_manifest_key(
+    key: &[u8],
+) -> std::result::Result<Option<(TenantId, CatalogColId, DocKey)>, Box<str>> {
+    let Some(rest) = key.strip_prefix(b"t:") else {
+        return Ok(None);
+    };
+    let Some(c_pos) = rest.windows(3).position(|w| w == b":c:") else {
+        return Ok(None);
+    };
+    let (Some(tenant_raw), Some(after_c)) =
+        (rest.get(..c_pos), rest.get(c_pos.saturating_add(3)..))
+    else {
+        return Ok(None);
+    };
+    let Some(dm_pos) = after_c.windows(4).position(|w| w == b":dm:") else {
+        return Ok(None);
+    };
+    let (Some(col_raw), Some(dk_bytes)) = (
+        after_c.get(..dm_pos),
+        after_c.get(dm_pos.saturating_add(4)..),
+    ) else {
+        return Ok(None);
+    };
+    // Nicht-numerische Teile: anderer Schlüssel (z. B. Katalogname mit `:c:`), kein Fehler.
+    let (Some(tenant_id), Some(col_id)) = (parse_ascii_u64(tenant_raw), parse_ascii_u64(col_raw))
+    else {
+        return Ok(None);
+    };
+    let bad =
+        |what: &str| -> Box<str> { format!("Manifest-Schlüssel mit ungültigem {what}").into() };
+    // Die 0 ist `TenantId::SYSTEM` und gültig; `try_new` lehnt sie nur für Benutzer ab.
+    let tenant = if tenant_id == 0 {
+        TenantId::SYSTEM
+    } else {
+        TenantId::try_new(tenant_id).map_err(|_| bad("Mandanten"))?
+    };
+    let col = u32::try_from(col_id).map_err(|_| bad("Collection-Id"))?;
+    let doc_key = DocKey::try_new(dk_bytes.to_vec()).map_err(|_| bad("DocKey"))?;
+    Ok(Some((tenant, CatalogColId(col), doc_key)))
+}
 
-    let after_c = rest.get(c_pos.saturating_add(3)..)?;
-    let dm_pos = after_c.windows(4).position(|w| w == b":dm:")?;
-    let col_str = std::str::from_utf8(after_c.get(..dm_pos)?).ok()?;
-    let col = CatalogColId(col_str.parse::<u32>().ok()?);
+/// Dezimalzahl aus ASCII-Ziffern; `None` bei leerer Eingabe, Fremdzeichen oder Überlauf.
+fn parse_ascii_u64(raw: &[u8]) -> Option<u64> {
+    if raw.is_empty() {
+        return None;
+    }
+    raw.iter().try_fold(0u64, |acc, &b| {
+        let digit = u64::from(b.checked_sub(b'0').filter(|d| *d <= 9)?);
+        acc.checked_mul(10)?.checked_add(digit)
+    })
+}
 
-    let dk_bytes = after_c.get(dm_pos.saturating_add(4)..)?;
-    let doc_key = DocKey::try_new(dk_bytes.to_vec()).ok()?;
-    Some((tenant, col, doc_key))
+/// Gültiger, kodierter `ChunkRecord` für Applier-Tests.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn test_record_bytes() -> bytes::Bytes {
+    let rec = ChunkRecord {
+        doc_key: DocKey::try_new(b"d".to_vec()).unwrap(),
+        chunk_index: 0,
+        section_id: String::new(),
+        flags: contextra_store::record::RecordFlags::new(false, 0),
+        metadata: BTreeMap::new(),
+        text: "x".to_owned(),
+    };
+    bytes::Bytes::from(rec.encode().unwrap())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod decode_tests {
+    use super::*;
+
+    #[test]
+    fn corrupt_record_is_not_skipped() {
+        let applier = EngineApplier::new();
+        let batch = DurableBatch {
+            commit_seq: CommitSeq::from_wire(1),
+            commit_unix_ms: 1,
+            ops: vec![WalOp::PutRecord {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                gen: GenerationId(0),
+                slot: contextra_types::ChunkSlot(0),
+                record_bytes: bytes::Bytes::from_static(b"x"),
+            }],
+            applied_bytes: 0,
+        };
+        let err = applier.apply_batch(&batch).unwrap_err();
+        assert_eq!(err.op_index, 0);
+        // Die Sicht bleibt unberührt.
+        assert!(applier.view(TenantId::SYSTEM, CatalogColId(1)).is_none());
+    }
+
+    #[test]
+    fn manifest_key_parsing_separates_foreign_from_corrupt() {
+        let ok = parse_manifest_key(b"t:3:c:4:dm:doc").unwrap().unwrap();
+        assert_eq!((ok.0.as_u64(), ok.1.as_u32()), (3, 4));
+        // Fremde Schlüssel sind kein Fehler.
+        assert!(parse_manifest_key(b"t:3:c:4:fp").unwrap().is_none());
+        assert!(parse_manifest_key(b"t:3:cat:x:c:1:dm:y").unwrap().is_none());
+        assert!(parse_manifest_key(b"t:99999999999999999999:c:1:dm:y")
+            .unwrap()
+            .is_none());
+        // Manifest-Form mit verbotenem Inhalt ist ein Fehler.
+        let sys = parse_manifest_key(b"t:0:c:1:dm:y").unwrap().unwrap();
+        assert_eq!(sys.0, TenantId::SYSTEM);
+        assert!(parse_manifest_key(b"t:1:c:4294967296:dm:y").is_err());
+    }
 }
 
 #[cfg(test)]
@@ -431,7 +543,7 @@ mod freeze_delta_tests {
                 col: CatalogColId(1),
                 gen: GenerationId(0),
                 slot: ChunkSlot(slot),
-                record_bytes: Bytes::from_static(b"x"),
+                record_bytes: test_record_bytes(),
             },
             WalOp::PutVector {
                 tenant: TenantId::SYSTEM,
