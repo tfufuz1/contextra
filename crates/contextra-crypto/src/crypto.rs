@@ -222,7 +222,7 @@ impl std::fmt::Debug for SecretString {
 /// Reine Rechengröße im Speicher; das Plattenformat von `keys.hdr` liegt in `keys_file.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeysHeader {
-    /// Zufälliges Salt (mindestens 8 Byte, siehe [`KeyManager::try_new_argon2id`]).
+    /// Zufälliges Salt (mindestens 8 Byte, siehe [`KeyManager::open`]).
     pub salt: Vec<u8>,
     /// Argon2id-Kosten.
     pub params: KdfParams,
@@ -263,8 +263,9 @@ impl KeyManager {
 
     /// Leitet den Schlüssel per HKDF-SHA256 ab, **ohne** Stretching.
     ///
-    /// Nur für Material mit voller Entropie (Tests, Zufallsschlüssel). Passphrasen laufen über
-    /// [`Self::try_new_argon2id`] (AU-S01): HKDF kostet je Rateversuch nur eine HMAC-Auswertung.
+    /// Nur für Tests, Benches und Golden-Fixtures (Feature `test-utils`, nie im Release):
+    /// HKDF kostet je Rateversuch nur eine HMAC-Auswertung. Produktion öffnet über [`Self::open`].
+    #[cfg(any(test, feature = "test-utils"))]
     pub fn try_new(passphrase: &str, salt: &[u8]) -> Result<Self> {
         if passphrase.is_empty() {
             return Err(CryptoError::InvalidInput(
@@ -291,9 +292,9 @@ impl KeyManager {
 
     /// Leitet den Schlüssel aus einer Passphrase per Argon2id (RFC 9106) ab (AU-S01).
     ///
-    /// Die Kosten stehen in `params` (Datei `KDF` im Datenverzeichnis); sie werden vorher auf
-    /// feste Grenzen geprüft, damit eine manipulierte Datei keinen Speicher-DoS auslöst.
-    pub fn try_new_argon2id(passphrase: &str, salt: &[u8], params: &KdfParams) -> Result<Self> {
+    /// Die Kosten stehen in `params` (aus `keys.hdr`); sie werden vorher auf feste Grenzen
+    /// geprüft, damit eine manipulierte Datei keinen Speicher-DoS auslöst.
+    fn try_new_argon2id(passphrase: &str, salt: &[u8], params: &KdfParams) -> Result<Self> {
         Self::from_key(derive_argon2id_key(passphrase, salt, params)?)
     }
 
@@ -328,7 +329,7 @@ impl KeyManager {
         }
         let file_id_len = u32::try_from(file_id.len())
             .map_err(|_| CryptoError::InvalidLength("file_id exceeds u32 length".to_string()))?;
-        // Since self.key is already derived via HKDF in try_new, it is a high-entropy PRK.
+        // self.key is 32 bytes of full entropy (Argon2id output or wrapped DEK), so it is a valid PRK.
         // We use HKDF-Expand with a domain-separating prefix to derive a per-file key.
         let hk = Hkdf::<Sha256>::from_prk(&*self.key)
             .map_err(|_| CryptoError::Crypto("Invalid PRK length".to_string()))?;

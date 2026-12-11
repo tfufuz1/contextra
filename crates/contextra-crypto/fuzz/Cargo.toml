@@ -15,7 +15,7 @@ arbitrary = { version = "1.4", features = ["derive"] }
 contextra-types = { path = "../../contextra-types" }
 contextra-ports = { path = "../../contextra-ports" }
 contextra-testkit = { path = "../../contextra-testkit" }
-contextra-crypto = { path = ".." }
+contextra-crypto = { path = "..", features = ["test-utils"] }
 
 [[bin]]
 name = "decrypt_fuzz"

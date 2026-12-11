@@ -29,8 +29,13 @@ zeroize = { version = "1.8.2", features = ["zeroize_derive"] }
 
 [features]
 default = []
+# Nur für Tests, Benches und Fuzzing: `KeyManager::try_new` (HKDF ohne Stretching, Golden-Fixtures).
+# Darf nie in den Release-Baum von `contextra` gelangen (CI: Release Feature Boundary).
+test-utils = []
 
 [dev-dependencies]
+# Selbstreferenz: aktiviert `test-utils` nur für Tests, Benches und Beispiele dieser Crate.
+contextra-crypto = { path = ".", features = ["test-utils"] }
 contextra-testkit = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["full", "test-util"] }
