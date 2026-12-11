@@ -28,9 +28,9 @@ Orchestriert Dokumentoperationen und Abruf: Vorbereitung eines atomaren Commits,
 | --- | --- | --- | --- | --- |
 | `insert`/`upsert`/`delete` als ein Commit | ✔ | ✔ | ✔ | – |
 | `ChunkSlotRef`, Aktor löst auf (Wurzel RF-3, Option A) | ✔ | ✔ | ✔ | – |
-| `QueryScope`, ACL und Ersetzung vor Top-k | ✔ | ◐ | ◐ | – |
+| `QueryScope`, ACL, Mandant und Ersetzung vor Top-k | ✔ | ✔ | ✔ | – |
 | Taint vor Top-k, auch nach Neustart | ✔ | ✗ | ✗ | – |
-| Dauerhafte Löschsperre | ✔ | ✗ | ✗ | – |
+| Dauerhafte Löschsperre | ✔ | ✗ (`Slots` abgelehnt) | ◐ | – |
 | Vektor- und Textsignal | ✔ | ◐ linear über RAM-Tails | ✔ | ✗ |
 | Metadaten- und Zeitfilter | ✔ | ✗ (`build_scope(.., None, ..)`) | ✗ | – |
 | Compaction-Auslöser (`D-95`) | ✔ | ✗ | ✗ | – |
@@ -140,7 +140,7 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 | Gate | Schwelle | Status |
 | --- | --- | --- |
 | `cargo test -p contextra-engine --locked` | grün | rot (drei Targets) |
-| EN-1 bis EN-6 als Regressionstests | grün | fehlen |
+| EN-1 bis EN-6 als Regressionstests | grün | EN-1 (Ablehnung), EN-2, EN-4, EN-5, EN-6 grün (`tests/en_regressions.rs`, `commit::tests`); EN-3 fehlt |
 | Insert-p99 10k vs. 100k | ≤ 1,5 × | nicht gemessen |
 | Hybrid 100k × 384 | p50 ≤ 2 ms, p99 ≤ 8 ms | nicht gemessen |
 | `pub fn` | ≤ 150 | 58 |
@@ -171,6 +171,8 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das gehört zum ersten Code-Commit (Schritt 1 bis 3).
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11: Sofortschritte aus §10 umgesetzt. Schritt 1 (erster Teil): `EraseTarget::Slots` → `CapabilityUnsupported`, Löschkern-Anbindung offen. Schritt 2: Mandantenprüfung in `build_scope` (`NotFound`); `collection_by_id` bleibt bis Schritt 13 `pub`. Schritt 4: `validate_query` (`k` in `1..=MAX_SEARCH_K`, Dimension, auch `recall.candidate_k` über `search`), `saturating_mul` in `signals.rs`; ein Proptest über `k` steht noch aus, abgedeckt sind Grenzwerte. Schritt 5: `CommitOutcome::into_result` statt drei eigener Abbildungen (`commit_catalog` entfällt). Nebenbei: Casts im Packer über `sat_usize`. Clippy bleibt rot nur durch EN-7 (Schritt 6) und `retired_ratio` (Schritt 12). Befunde in `docs/fehlerinventar.md` eingetragen.
 
 - 2026-12-11: Neufassung nach Wurzel-PLAN Rev. 2 in den 15 Pflichtabschnitten. Befunde EN-1…EN-9, davon EN-1…EN-4 und EN-6 per temporärem Test reproduziert. Die AP-Gliederung der Vorfassung ist durch die Schritte in §10 ersetzt.
 

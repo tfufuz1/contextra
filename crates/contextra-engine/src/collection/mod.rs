@@ -7,12 +7,12 @@
 use std::sync::Arc;
 
 use contextra_crypto::InstallKey;
-use contextra_ports::{CommitOutcome, CommitRequest};
+use contextra_ports::CommitRequest;
 use contextra_store::record::{manifest_key, record_key, ChunkRecord, DocumentManifest};
 use contextra_store::LsmStorage;
 use contextra_types::{
     CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, GenerationId,
-    Result, TenantId, TxId,
+    Result, TenantId, TxId, MAX_SEARCH_K,
 };
 
 use crate::apply::EngineApplier;
@@ -282,8 +282,10 @@ impl CollectionHandle {
     /// Führt die Hybrid-Suche über genau einen `QueryScope` aus:
     /// Pin → Scope → `rayon::join(Vector, Text)` → `fuse_weighted` → 1× `hydrate_once`.
     pub async fn search(&self, query: SearchQuery) -> Result<SearchResponse> {
+        self.validate_query(&query)?;
         let scope = self.build_scope(&query.principal, None, query.scope_opts)?;
-        let candidate_k = (query.k.saturating_mul(4)).max(50);
+        // k ≤ MAX_SEARCH_K, daher kein Überlauf; saturating nur als zweite Linie.
+        let candidate_k = query.k.saturating_mul(4).max(50);
 
         let (scope, fused, degraded) = tokio::task::spawn_blocking(move || -> Result<_> {
             scope.check_not_expired()?;
@@ -394,13 +396,12 @@ impl CollectionHandle {
                     affected_slots: slots.len(),
                 })
             }
-            EraseTarget::Slots { slots } => {
-                self.erasure_gate.block_slots(self.tenant, self.col, &slots);
-                Ok(EraseOutcome {
-                    stage: EraseStage::Gated,
-                    affected_slots: slots.len(),
-                })
-            }
+            // EN-1: Ohne Anbindung an den Löschkern des Stores wäre die Sperre nur im RAM
+            // und nach einem Neustart verloren. Lieber ablehnen als `Gated` zusagen.
+            EraseTarget::Slots { .. } => Err(ContextraError::capability_unsupported(
+                "erase.slots",
+                "Slot-Löschung ist erst mit dem Löschkern des Stores dauerhaft (EN-1)",
+            )),
         }
     }
 
@@ -434,16 +435,33 @@ impl CollectionHandle {
                 fingerprint_bytes: new_fingerprint_bytes.into(),
             })
             .await;
-        match outcome {
-            CommitOutcome::Committed(receipt) => {
-                self.wait_visible(receipt.seq).await?;
-                Ok(receipt.seq)
-            }
-            CommitOutcome::Rejected(e) => Err(e),
-            CommitOutcome::DurabilityOutcomeUnknown { .. } => Err(ContextraError::Internal(
-                "DurabilityOutcomeUnknown during reembed_bind_fingerprint".into(),
-            )),
+        let seq = outcome.into_result()?;
+        self.wait_visible(seq).await?;
+        Ok(seq)
+    }
+
+    /// Prüft `k` und die Anfragedimension vor jeder Arbeit (`EN-4`, `EN-6`, `I-ENG-11`).
+    fn validate_query(&self, query: &SearchQuery) -> Result<()> {
+        if query.k == 0 || query.k > MAX_SEARCH_K {
+            return Err(ContextraError::InvalidInput(
+                format!("k={} außerhalb 1..={MAX_SEARCH_K}", query.k).into(),
+            ));
         }
+        // `expected_dim == 0`: Dimension noch nicht gebunden (späte Bindung), keine Prüfung.
+        if let Some(v) = query.vector.as_ref().filter(|_| self.expected_dim > 0) {
+            let dim_ok = u32::try_from(v.len()).is_ok_and(|d| d == self.expected_dim);
+            if !dim_ok || v.is_empty() {
+                return Err(ContextraError::InvalidInput(
+                    format!(
+                        "Anfragedimension {} passt nicht zur Collection ({})",
+                        v.len(),
+                        self.expected_dim
+                    )
+                    .into(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Baut einen `QueryScope` für diese Collection.
@@ -453,6 +471,11 @@ impl CollectionHandle {
         filter_allowed: Option<&roaring::RoaringBitmap>,
         opts: ScopeOpts,
     ) -> Result<QueryScope> {
+        // I-ENG-9: Der Handle besitzt den Mandanten; ein fremder Principal sieht nichts
+        // und erfährt auch nicht, ob die Collection existiert (`EN-2`).
+        if principal.tenant != self.tenant {
+            return Err(ContextraError::NotFound("collection".into()));
+        }
         let pin = self.storage.pin_current();
         let view = self.applier.view(self.tenant, self.col).unwrap_or_else(|| {
             self.applier
