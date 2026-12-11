@@ -1,7 +1,7 @@
 //! Modul
 //!
 //! # Zweck & Architektur
-//! Komponente des  Subsystems (Ring 4 Adapter-Schicht).
+//! Komponente von `contextra-ingest` (Ring 2).
 //! Stellt Parser-, Extraktions- oder Hilfsfunktionen fuer die strukturierte Dokumentverarbeitung bereit.
 //!
 //! # Invarianten
@@ -19,93 +19,6 @@ use crate::extractor::ResourceBudget;
 use crate::limits::IngestLimits;
 use std::io::{Cursor, Read, Seek};
 use zip::ZipArchive;
-
-/// Sichere ZIP-Archiv-Hülle zur lesenden Extraktion von ZIP-Einträgen.
-pub struct SafeZipReader<'a> {
-    archive: ZipArchive<Cursor<&'a [u8]>>,
-}
-
-impl<'a> SafeZipReader<'a> {
-    /// Erstellt einen neuen `SafeZipReader` aus Eingabe-Bytes.
-    pub fn new(bytes: &'a [u8]) -> Result<Self, IngestError> {
-        let cursor = Cursor::new(bytes);
-        let archive = ZipArchive::new(cursor).map_err(|e| IngestError::Corrupt {
-            format: None,
-            detail: format!("Ungültiges ZIP-Archiv: {e}"),
-        })?;
-
-        Ok(Self { archive })
-    }
-
-    /// Liest den gesamten Inhalt der angegebenen Datei im Archiv und verbucht entkomprimierte Bytes.
-    pub fn read_file(
-        &mut self,
-        name: &str,
-        budget: &ResourceBudget,
-    ) -> Result<Vec<u8>, IngestError> {
-        let mut zip_file = match self.archive.by_name(name) {
-            Ok(file) => file,
-            Err(zip::result::ZipError::FileNotFound) => {
-                return Err(IngestError::Corrupt {
-                    format: None,
-                    detail: format!("Datei '{name}' im ZIP-Archiv nicht gefunden"),
-                });
-            }
-            Err(e) => {
-                return Err(IngestError::Corrupt {
-                    format: None,
-                    detail: format!("Fehler beim Öffnen von '{name}' im ZIP-Archiv: {e}"),
-                });
-            }
-        };
-
-        let mut result = Vec::new();
-        let mut chunk = [0u8; 8192];
-        loop {
-            let bytes_read = match zip_file.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) => {
-                    return Err(IngestError::Corrupt {
-                        format: None,
-                        detail: format!("Fehler beim Lesen von '{name}': {e}"),
-                    });
-                }
-            };
-
-            budget.charge_decompressed(bytes_read as u64)?;
-            result.extend_from_slice(chunk.get(..bytes_read).ok_or_else(|| {
-                IngestError::Corrupt {
-                    format: None,
-                    detail: "Slicing-Fehler beim Pufferzugriff".into(),
-                }
-            })?);
-        }
-
-        Ok(result)
-    }
-
-    /// Prüft, ob eine Datei unter dem Namen im Archiv existiert.
-    pub fn contains_file(&mut self, name: &str) -> bool {
-        self.archive.by_name(name).is_ok()
-    }
-
-    /// Gibt eine Liste aller Dateipfade im Archiv zurück.
-    pub fn file_names(&mut self) -> Vec<String> {
-        let mut names = Vec::new();
-        for i in 0..self.archive.len() {
-            // Unlesbare Einträge und nicht dekodierbare Namen werden übersprungen.
-            if let Ok(name) = self
-                .archive
-                .by_index_raw(i)
-                .and_then(|f| f.name().map(|n| n.into_owned()))
-            {
-                names.push(name);
-            }
-        }
-        names
-    }
-}
 
 /// Safe Zip archive reader enforcing resource limits (z. B. für OPC / DOCX / PPTX).
 #[derive(Debug)]

@@ -1,39 +1,19 @@
 //! Zentrales Chunking-Modul fuer strukturbewusste Dokumentzerlegung.
 //!
 //! # Zweck & Architektur
-//! Gehoert zur Segmentierungsschicht (Ring 4) in `contextra-ingest`.
-//! Zerlegt die hierarchische `DocumentIr` in semantisch zusammenhaengende,
-//! budgetierte Einheiten (Chunks) fuer Embeddings und Volltext-Indexierung.
-//!
-// FILE-CONTEXT
-// ZWECK: Root-Modul für Chunking-Strategien und Infrastructure (WP M3).
-// INVARIANTEN: Zero-Panic, deterministisch.
-// STAND: TS:2026-10-31T00:00:00Z
+//! Zerlegt die `DocumentIr` in Chunks für Embedding und Volltext. Drei Strategien
+//! decken die 1.0-Formate ab: `prose` (Text, Markdown, DOCX), `paged` (PDF) und
+//! `email` (EML, MBOX). Formate ohne eigene Strategie fallen auf `prose` zurück.
 
 pub mod common;
 pub mod config;
-pub mod fallback;
+pub mod email;
 pub mod meta;
-pub mod stubs;
+pub mod paged;
+pub mod prose;
 pub mod types;
 
 pub use types::{ContextChunk, ContextChunkLink, DocId};
-
-pub mod email {
-    pub use crate::chunking::stubs::EmailChunker;
-}
-pub mod paged {
-    pub use crate::chunking::stubs::PagedChunker;
-}
-pub mod prose {
-    pub use crate::chunking::stubs::ProseChunker;
-}
-pub mod structured {
-    pub use crate::chunking::stubs::StructuredChunker;
-}
-pub mod tabular {
-    pub use crate::chunking::stubs::TabularChunker;
-}
 
 use crate::canonical::CanonicalText;
 use crate::chunking::config::ChunkingConfig;
@@ -81,9 +61,7 @@ pub fn draft_document(
 
     let chunker: Box<dyn IrChunker> = match strategy {
         ChunkStrategy::Prose => Box::new(prose::ProseChunker),
-        ChunkStrategy::Tabular => Box::new(tabular::TabularChunker),
         ChunkStrategy::Paged => Box::new(paged::PagedChunker),
-        ChunkStrategy::Structured => Box::new(structured::StructuredChunker),
         ChunkStrategy::Email => Box::new(email::EmailChunker),
     };
 

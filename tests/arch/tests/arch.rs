@@ -148,6 +148,59 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
     Ok(())
 }
 
+/// `contextra-ingest` PLAN Schritt 6 (IG-10, IG-11): ein Chunker-Baum ohne Nicht-1.0-Strategien,
+/// ein ZIP-Leser, keine `#[path]`-Umleitung.
+#[test]
+fn ig10_ingest_rueckbau_bleibt_absent() -> Result<(), String> {
+    let root = workspace_root();
+    let ingest = root.join("crates/contextra-ingest");
+    for path in [
+        "src/chunking/stubs.rs",
+        "src/chunking/fallback.rs",
+        "src/chunking/tabular",
+        "src/chunking/structured",
+        "tests/ole_support",
+        "tests/chunk_tabular_tests.rs",
+        "tests/chunk_structured_tests.rs",
+        "MODULE.md",
+    ] {
+        assert!(
+            !ingest.join(path).exists(),
+            "Entfernter Pfad contextra-ingest/{path} darf nicht existieren (IG-10)"
+        );
+    }
+    let mut stack = vec![ingest.join("src")];
+    while let Some(dir) = stack.pop() {
+        let entries =
+            std::fs::read_dir(&dir).map_err(|e| format!("{} nicht lesbar: {e}", dir.display()))?;
+        for entry in entries {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("{} nicht lesbar: {e}", path.display()))?;
+            for symbol in [
+                "#[path",
+                "SafeZipReader",
+                "FallbackChunker",
+                "TabularChunker",
+                "StructuredChunker",
+                "ChunkStrategy::Tabular",
+                "ChunkStrategy::Structured",
+            ] {
+                assert!(
+                    !text.contains(symbol),
+                    "{symbol} in {} (IG-10)",
+                    path.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// SPEC R-3, `contextra-crypto` PLAN Schritt 8: `OsRng` nur für Schlüsselmaterial in der Allowlist.
 #[test]
 fn r3_osrng_nur_in_allowlist() -> Result<(), String> {

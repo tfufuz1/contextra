@@ -1,7 +1,7 @@
 //! Satzgrenzen-Erkennung (Sentence Boundary Detection) fuer Textzerlegung.
 //!
 //! # Zweck & Architektur
-//! Gehoert zur Segmentierungsschicht (Ring 4) in `contextra-ingest`.
+//! Gehoert zur Segmentierungsschicht (Ring 2) in `contextra-ingest`.
 //! Zerlegt die hierarchische `DocumentIr` in semantisch zusammenhaengende,
 //! budgetierte Einheiten (Chunks) fuer Embeddings und Volltext-Indexierung.
 //!

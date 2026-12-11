@@ -1,7 +1,7 @@
 //! E-Mail-spezifisches Chunking fuer Header, Body und Anhaenge.
 //!
 //! # Zweck & Architektur
-//! Gehoert zur Segmentierungsschicht (Ring 4) in `contextra-ingest`.
+//! Gehoert zur Segmentierungsschicht (Ring 2) in `contextra-ingest`.
 //! Zerlegt die hierarchische `DocumentIr` in semantisch zusammenhaengende,
 //! budgetierte Einheiten (Chunks) fuer Embeddings und Volltext-Indexierung.
 //!
@@ -455,17 +455,8 @@ fn determine_attachment_strategy(filename: &str, mime: Option<&str>) -> ChunkStr
     }
 
     if let Some(mime_str) = mime {
-        if mime_str.contains("csv")
-            || mime_str.contains("spreadsheet")
-            || mime_str.contains("excel")
-        {
-            return ChunkStrategy::Tabular;
-        }
         if mime_str.contains("pdf") {
             return ChunkStrategy::Paged;
-        }
-        if mime_str.contains("json") || mime_str.contains("yaml") || mime_str.contains("xml") {
-            return ChunkStrategy::Structured;
         }
     }
 

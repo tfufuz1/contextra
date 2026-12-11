@@ -1,7 +1,7 @@
 //! Criterion-Benchmark-Suite für contextra-ingest (SPEC v4.0 B8, Gate G6).
 //!
-//! Benchmarkt Parsing, Extraktion und Chunking für Text/Markdown,
-//! Tabellendaten (CSV) und strukturierte Daten (JSON).
+//! Benchmarkt Extraktion und Chunking für Markdown. PDF folgt mit PLAN §12
+//! (Ingest PDF-Text).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -49,70 +49,5 @@ Das Chunking erfolgt strukturbewusst unter Berücksichtigung von Dokumenthierarc
     });
 }
 
-fn bench_csv_table_ingest(c: &mut Criterion) {
-    let registry = ExtractorRegistry::with_defaults();
-    let config = IngestConfig::default();
-
-    let mut csv_data = String::from("id,name,role,department,score\n");
-    for i in 0..100 {
-        csv_data.push_str(&format!("{i},Mitarbeiter_{i},Engineer,F&E,{}.5\n", i % 10));
-    }
-
-    c.bench_function("bm_ingest_csv_table", |b| {
-        b.iter(|| {
-            let req = IngestRequest {
-                bytes: csv_data.as_bytes(),
-                filename: Some("personal.csv"),
-                mime: Some("text/csv"),
-                format_override: Some(FormatId::Csv),
-                doc_id: DocId::new(2),
-            };
-            let out = ingest(black_box(&req), black_box(&config), black_box(&registry)).unwrap();
-            black_box(out);
-        });
-    });
-}
-
-fn bench_json_structured_ingest(c: &mut Criterion) {
-    let registry = ExtractorRegistry::with_defaults();
-    let config = IngestConfig::default();
-
-    let json_data = r#"{
-        "projekt": "Contextra",
-        "version": "4.0",
-        "bausteine": [
-            {"name": "contextra-types", "ring": 0},
-            {"name": "contextra-store", "ring": 1},
-            {"name": "contextra-vector", "ring": 2},
-            {"name": "contextra-text", "ring": 2},
-            {"name": "contextra-ingest", "ring": 4}
-        ],
-        "parameter": {
-            "max_tokens": 512,
-            "min_tokens": 64,
-            "overlap": 32
-        }
-    }"#;
-
-    c.bench_function("bm_ingest_json_structured", |b| {
-        b.iter(|| {
-            let req = IngestRequest {
-                bytes: json_data.as_bytes(),
-                filename: Some("config.json"),
-                mime: Some("application/json"),
-                format_override: Some(FormatId::Json),
-                doc_id: DocId::new(3),
-            };
-            let out = ingest(black_box(&req), black_box(&config), black_box(&registry)).unwrap();
-            black_box(out);
-        });
-    });
-}
-
-criterion_group!(
-    benches,
-    bench_markdown_ingest,
-    bench_csv_table_ingest,
-    bench_json_structured_ingest
-);
+criterion_group!(benches, bench_markdown_ingest);
 criterion_main!(benches);
