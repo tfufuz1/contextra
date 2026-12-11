@@ -32,3 +32,5 @@ mod pub_fn_budget_suite;
 mod serde_roundtrips_suite;
 #[path = "tenant_scope_isolation.rs"]
 mod tenant_scope_isolation;
+#[path = "wire_contract_suite.rs"]
+mod wire_contract_suite;
