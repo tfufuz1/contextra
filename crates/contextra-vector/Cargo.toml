@@ -28,6 +28,9 @@ zeroize = "1.8"
 thiserror = { workspace = true }
 blake3 = { workspace = true }
 
+[target.'cfg(contextra_loom)'.dependencies]
+loom = "0.7"
+
 [features]
 default = ["mmap"]
 # Speicherabbildung über `contextra-sys`; ohne Feature wird die Datei in den Heap gelesen.
@@ -69,6 +72,14 @@ path = "tests/integration.rs"
 [[test]]
 name = "concurrency_quantizer_test"
 path = "tests/concurrency_quantizer_test.rs"
+
+[[test]]
+name = "loom_publish"
+path = "tests/loom_publish.rs"
+
+[[test]]
+name = "reader_writer"
+path = "tests/reader_writer.rs"
 
 [[test]]
 name = "flat_recall"

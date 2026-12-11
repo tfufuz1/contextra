@@ -6,12 +6,14 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use roaring::RoaringBitmap;
 
 use crate::error::{Result, VectorError};
 use crate::flat::FlatIndex;
 use crate::hnsw::{HnswConfig, HnswIndex};
+use crate::publish::PublishCell;
 use crate::types::{ChunkSlot, DistanceMetric};
 
 /// Standard-Umschaltgrenze zwischen reinem Flat-Scan und HNSW+Tail (SPEC §8.3, `E-V1`).
@@ -132,41 +134,170 @@ pub fn parse_segment_header(bytes: &[u8]) -> Result<SegmentHeader> {
     })
 }
 
-/// Einheitlicher Vektorindex mit Flat-Grundpfad und optionalem HNSW-Präfix.
+/// Unveränderlicher Stand des Index: Flat-Daten, HNSW-Beschleuniger und abgedeckte Slots.
 ///
-/// - Bis `flat_threshold`: reiner exakter `FlatIndex`-Scan (`I-VEC-2`).
-/// - Darüber: `HNSW([0, covered)) ∪ Flat(tail)` — `insert` schreibt nur in den
-///   Flat-Tail und wartet nie auf HNSW.
-/// - `search(&self, ...)` verändert keinen Zustand (`I-VEC-3`).
-pub struct VectorIndex {
+/// Ein `View` ist entweder der Arbeitsstand des [`VectorWriter`] oder ein veröffentlichter
+/// Snapshot hinter [`PublishCell`]. `clone` kopiert nur Zeiger (`FlatIndex` teilt Seiten).
+#[derive(Clone)]
+struct View {
     flat: Option<FlatIndex>,
-    hnsw: Option<HnswIndex>,
-    covered_slots: RoaringBitmap,
-    slot_order: Vec<ChunkSlot>,
+    hnsw: Option<Arc<HnswIndex>>,
+    /// Vom HNSW abgedeckte Slots dieses Standes. Slots, die der Graph erst nach dem
+    /// Snapshot aufnimmt, bleiben für den Snapshot im Flat-Tail (`allowed & covered`).
+    covered: Arc<RoaringBitmap>,
     flat_threshold: usize,
-    metric: DistanceMetric,
-    dimension: Option<usize>,
-    rebuilt_on_open: bool,
 }
 
-impl VectorIndex {
-    /// Erzeugt einen neuen `VectorIndex` mit gegebener Metrik und Umschaltgrenze.
-    pub fn new(metric: DistanceMetric, flat_threshold: usize) -> Self {
+impl View {
+    fn empty(flat_threshold: usize) -> Self {
         Self {
             flat: None,
             hnsw: None,
-            covered_slots: RoaringBitmap::new(),
-            slot_order: Vec::new(),
+            covered: Arc::new(RoaringBitmap::new()),
             flat_threshold,
-            metric,
-            dimension: None,
-            rebuilt_on_open: false,
         }
     }
 
-    /// Erzeugt einen `VectorIndex` mit der Standard-Umschaltgrenze [`DEFAULT_FLAT_THRESHOLD`].
-    pub fn with_default_threshold(metric: DistanceMetric) -> Self {
-        Self::new(metric, DEFAULT_FLAT_THRESHOLD)
+    fn len(&self) -> usize {
+        self.flat.as_ref().map_or(0, FlatIndex::len)
+    }
+
+    /// Rein lesende Suche (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
+    ///
+    /// - Wenn `len() <= flat_threshold` oder `|allowed| <= flat_threshold` oder kein
+    ///   HNSW-Präfix aktiv ist: exakter `FlatIndex`-Scan.
+    /// - Sonst: `HNSW([0, covered)) ∪ Flat(tail)` mit exakter Vereinigung.
+    fn search(&self, req: &SearchRequest<'_>) -> Result<Vec<(ChunkSlot, f32)>> {
+        let Some(ref flat) = self.flat else {
+            return Ok(Vec::new());
+        };
+        if req.k == 0 || req.allowed.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
+        let use_hnsw = self.len() > self.flat_threshold
+            && allowed_count > self.flat_threshold
+            && !self.covered.is_empty()
+            && self.hnsw.is_some();
+
+        if !use_hnsw {
+            return flat.search(req.query, req.k, req.allowed);
+        }
+
+        let Some(ref hnsw) = self.hnsw else {
+            return flat.search(req.query, req.k, req.allowed);
+        };
+
+        let allowed_hnsw = req.allowed & &*self.covered;
+        let allowed_tail = req.allowed - &*self.covered;
+
+        let mut merged: BTreeMap<ChunkSlot, f32> = BTreeMap::new();
+
+        if !allowed_hnsw.is_empty() {
+            let hnsw_hits = hnsw.search_allowed_sync(req.query, req.k, &allowed_hnsw, req.ef)?;
+            for (slot, dist) in hnsw_hits {
+                if req.allowed.contains(slot.0) {
+                    merged
+                        .entry(slot)
+                        .and_modify(|d| {
+                            if dist.total_cmp(d).is_lt() {
+                                *d = dist;
+                            }
+                        })
+                        .or_insert(dist);
+                }
+            }
+        }
+
+        if !allowed_tail.is_empty() {
+            let tail_hits = flat.search(req.query, req.k, &allowed_tail)?;
+            for (slot, dist) in tail_hits {
+                if req.allowed.contains(slot.0) {
+                    merged
+                        .entry(slot)
+                        .and_modify(|d| {
+                            if dist.total_cmp(d).is_lt() {
+                                *d = dist;
+                            }
+                        })
+                        .or_insert(dist);
+                }
+            }
+        }
+
+        let mut results: Vec<(ChunkSlot, f32)> = merged.into_iter().collect();
+        results.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        results.truncate(req.k);
+
+        // Exakter Rückfall, falls der Graph-Pfad bei selektivem Filter < k Treffer liefert
+        let expected_min = req.k.min(allowed_count);
+        if results.len() < expected_min {
+            return flat.search(req.query, req.k, req.allowed);
+        }
+        Ok(results)
+    }
+}
+
+/// Lesender Zugriff auf den zuletzt veröffentlichten Stand (`PLAN` §5.2).
+///
+/// Klonbar, `Send + Sync`; jede Suche arbeitet auf genau einem Snapshot (`I-VEC-6`).
+#[derive(Clone)]
+pub struct VectorReader {
+    published: PublishCell<View>,
+}
+
+impl VectorReader {
+    /// Sucht im aktuell veröffentlichten Snapshot (`I-VEC-1`…`I-VEC-3`, `I-VEC-6`).
+    pub fn search(&self, req: &SearchRequest<'_>) -> Result<Vec<(ChunkSlot, f32)>> {
+        self.published.load().search(req)
+    }
+
+    /// Anzahl der Vektoren im veröffentlichten Snapshot.
+    pub fn len(&self) -> usize {
+        self.published.load().len()
+    }
+
+    /// `true`, wenn der veröffentlichte Snapshot leer ist.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// Einziger Schreiber eines Vektorindex (`PLAN` §5.2).
+///
+/// Änderungen landen im Arbeitsstand und werden erst mit [`Self::publish`] für alle
+/// [`VectorReader`] sichtbar. `insert` schreibt nur in den Flat-Tail und wartet nie auf HNSW.
+pub struct VectorWriter {
+    work: View,
+    published: PublishCell<View>,
+    /// Einfügereihenfolge neuer Slots; bestimmt, welche Slots `build_hnsw_prefix` zuerst abdeckt.
+    slot_order: Vec<ChunkSlot>,
+    metric: DistanceMetric,
+}
+
+impl VectorWriter {
+    /// Erzeugt einen leeren Schreiber mit gegebener Metrik und Umschaltgrenze.
+    pub fn new(metric: DistanceMetric, flat_threshold: usize) -> Self {
+        let work = View::empty(flat_threshold);
+        Self {
+            published: PublishCell::new(work.clone()),
+            work,
+            slot_order: Vec::new(),
+            metric,
+        }
+    }
+
+    /// Neuer Leser auf den veröffentlichten Stand dieses Schreibers.
+    pub fn reader(&self) -> VectorReader {
+        VectorReader {
+            published: self.published.clone(),
+        }
+    }
+
+    /// Veröffentlicht den Arbeitsstand atomar für alle Leser (`I-VEC-6`).
+    pub fn publish(&self) {
+        self.published.store(self.work.clone());
     }
 
     /// Fügt einen Vektor in den Flat-Pfad / Tail ein. Wartet niemals auf HNSW.
@@ -176,19 +307,13 @@ impl VectorIndex {
                 "Vector dimension must be > 0".into(),
             ));
         }
-        let flat = match self.flat.as_mut() {
+        let flat = match self.work.flat.as_mut() {
             Some(f) => f,
-            None => {
-                let dim = vector.len();
-                let f = FlatIndex::new(dim, self.metric)?;
-                self.dimension = Some(dim);
-                self.flat = Some(f);
-                self.flat
-                    .as_mut()
-                    .ok_or_else(|| VectorError::Index("FlatIndex initialization failed".into()))?
-            }
+            None => self
+                .work
+                .flat
+                .insert(FlatIndex::new(vector.len(), self.metric)?),
         };
-
         let is_new = flat.get_raw_vector(slot).is_none();
         flat.insert(slot, vector)?;
         if is_new {
@@ -199,9 +324,11 @@ impl VectorIndex {
 
     /// Markiert `slot` im HNSW-Beschleuniger als gelöscht und löst ab der Schwelle
     /// (`HNSW_REBUILD_DELETION_RATIO` = 20 %) den Neuaufbau aus (`I-VEC-4`).
+    ///
+    /// Wirkt sofort auf den gemeinsam genutzten Graphen; Sichtbarkeit regelt ohnehin `allowed`.
     pub fn delete(&mut self, slot: ChunkSlot) -> Result<()> {
-        if self.covered_slots.contains(slot.0) {
-            if let Some(ref hnsw) = self.hnsw {
+        if self.work.covered.contains(slot.0) {
+            if let Some(ref hnsw) = self.work.hnsw {
                 hnsw.delete_sync(slot)?;
             }
         }
@@ -210,60 +337,54 @@ impl VectorIndex {
 
     /// Baut den HNSW-Beschleuniger für die ersten `count` eingefügten Vektoren auf
     /// bzw. erweitert die Abdeckung bis `count`.
+    ///
+    /// Bereits veröffentlichte Snapshots behalten ihr altes `covered` und finden neu
+    /// aufgenommene Slots weiter über den Flat-Tail.
     pub fn build_hnsw_prefix(&mut self, count: usize) -> Result<()> {
-        let Some(ref flat) = self.flat else {
+        let Some(ref flat) = self.work.flat else {
             return Ok(());
         };
-        let Some(dim) = self.dimension else {
-            return Ok(());
-        };
-
         let target = count.min(self.slot_order.len());
         if target == 0 {
             return Ok(());
         }
-
-        let hnsw = match self.hnsw.as_ref() {
+        let hnsw = match self.work.hnsw.as_ref() {
             Some(h) => h,
-            None => {
-                let config = HnswConfig {
-                    dimension: dim,
+            None => self
+                .work
+                .hnsw
+                .insert(Arc::new(HnswIndex::try_new(HnswConfig {
+                    dimension: flat.dimension(),
                     distance_metric: self.metric,
                     ..HnswConfig::default()
-                };
-                let h = HnswIndex::try_new(config)?;
-                self.hnsw = Some(h);
-                self.hnsw
-                    .as_ref()
-                    .ok_or_else(|| VectorError::Index("HnswIndex initialization failed".into()))?
-            }
+                })?)),
         };
-
+        let covered = Arc::make_mut(&mut self.work.covered);
         for &slot in self.slot_order.iter().take(target) {
-            if self.covered_slots.contains(slot.0) {
+            if covered.contains(slot.0) {
                 continue;
             }
             if let Some(vec_data) = flat.get_raw_vector(slot) {
                 hnsw.insert_sync(slot, vec_data)?;
-                self.covered_slots.insert(slot.0);
+                covered.insert(slot.0);
             }
         }
         Ok(())
     }
 
-    /// Anzahl der bereits vom HNSW-Präfix abgedeckten Vektoren.
+    /// Anzahl der im Arbeitsstand vom HNSW-Präfix abgedeckten Vektoren.
     #[inline]
     pub fn hnsw_covered(&self) -> usize {
-        usize::try_from(self.covered_slots.len()).unwrap_or(usize::MAX)
+        usize::try_from(self.work.covered.len()).unwrap_or(usize::MAX)
     }
 
-    /// Gesamtanzahl gespeicherter Vektoren.
+    /// Anzahl der Vektoren im Arbeitsstand.
     #[inline]
     pub fn len(&self) -> usize {
-        self.flat.as_ref().map_or(0, FlatIndex::len)
+        self.work.len()
     }
 
-    /// `true`, wenn noch kein Vektor eingefügt wurde.
+    /// `true`, wenn der Arbeitsstand leer ist.
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -272,13 +393,12 @@ impl VectorIndex {
     /// Aktuelle Umschaltgrenze `flat_threshold`.
     #[inline]
     pub fn flat_threshold(&self) -> usize {
-        self.flat_threshold
+        self.work.flat_threshold
     }
 
-    /// `true`, falls beim Öffnen eines Segments ein Neuaufbau nötig war.
-    #[inline]
-    pub fn was_rebuilt_on_open(&self) -> bool {
-        self.rebuilt_on_open
+    /// Sucht im Arbeitsstand (inklusive unveröffentlichter Änderungen).
+    pub fn search(&self, req: &SearchRequest<'_>) -> Result<Vec<(ChunkSlot, f32)>> {
+        self.work.search(req)
     }
 
     /// Persistiert das Vektorsegment atomar über `contextra-sys` (kein eigenes `sync_all`).
@@ -286,7 +406,7 @@ impl VectorIndex {
     /// EIO/ENOSPC-Fehler aus `contextra-sys` werden unverändert an den Flush zurückgegeben.
     pub fn flush_segment(&self, dir: &Path, segment_id: u64) -> Result<PathBuf> {
         let dest = dir.join(format!("vec_seg_{segment_id:08}.bin"));
-        let dim = self.dimension.unwrap_or(0);
+        let dim = self.work.flat.as_ref().map_or(0, FlatIndex::dimension);
         let dim_u32 =
             u32::try_from(dim).map_err(|_| VectorError::Index("Dimension overflows u32".into()))?;
         let metric_tag: u8 = match self.metric {
@@ -297,7 +417,7 @@ impl VectorIndex {
 
         let mut payload = Vec::new();
         let mut count: u64 = 0;
-        if let Some(ref flat) = self.flat {
+        if let Some(ref flat) = self.work.flat {
             for &slot in &self.slot_order {
                 if let Some(vec_data) = flat.get_raw_vector(slot) {
                     payload.extend_from_slice(&slot.0.to_le_bytes());
@@ -325,7 +445,7 @@ impl VectorIndex {
         Ok(dest)
     }
 
-    /// Öffnet ein zuvor per [`Self::flush_segment`] geschriebenes Segment ohne HNSW-Neuaufbau.
+    /// Öffnet ein zuvor per [`VectorIndex::flush_segment`] geschriebenes Segment ohne HNSW-Neuaufbau.
     pub fn open_segment(dir: &Path, segment_id: u64, flat_threshold: usize) -> Result<Self> {
         let path = dir.join(format!("vec_seg_{segment_id:08}.bin"));
         let file = std::fs::File::open(&path)
@@ -394,83 +514,82 @@ impl VectorIndex {
             index.insert(ChunkSlot(slot_u32), &vec_buf)?;
         }
 
-        index.rebuilt_on_open = false;
         Ok(index)
     }
+}
 
-    /// Rein lesende Suche (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
-    ///
-    /// - Wenn `len() <= flat_threshold` oder `|allowed| <= flat_threshold` oder kein
-    ///   HNSW-Präfix aktiv ist: exakter `FlatIndex`-Scan.
-    /// - Sonst: `HNSW([0, covered)) ∪ Flat(tail)` mit exakter Vereinigung.
+/// Einfache Fassade für Tests, Beispiele und Benchmarks: ein Schreiber, der nach jeder
+/// Änderung selbst sucht (`PLAN` §5.2). Nebenläufige Leser nutzen [`VectorWriter::reader`].
+pub struct VectorIndex {
+    writer: VectorWriter,
+}
+
+impl VectorIndex {
+    /// Erzeugt einen neuen `VectorIndex` mit gegebener Metrik und Umschaltgrenze.
+    pub fn new(metric: DistanceMetric, flat_threshold: usize) -> Self {
+        Self {
+            writer: VectorWriter::new(metric, flat_threshold),
+        }
+    }
+
+    /// Erzeugt einen `VectorIndex` mit der Standard-Umschaltgrenze [`DEFAULT_FLAT_THRESHOLD`].
+    pub fn with_default_threshold(metric: DistanceMetric) -> Self {
+        Self::new(metric, DEFAULT_FLAT_THRESHOLD)
+    }
+
+    /// Siehe [`VectorWriter::insert`].
+    pub fn insert(&mut self, slot: ChunkSlot, vector: &[f32]) -> Result<()> {
+        self.writer.insert(slot, vector)
+    }
+
+    /// Siehe [`VectorWriter::delete`].
+    pub fn delete(&mut self, slot: ChunkSlot) -> Result<()> {
+        self.writer.delete(slot)
+    }
+
+    /// Siehe [`VectorWriter::build_hnsw_prefix`].
+    pub fn build_hnsw_prefix(&mut self, count: usize) -> Result<()> {
+        self.writer.build_hnsw_prefix(count)
+    }
+
+    /// Anzahl der bereits vom HNSW-Präfix abgedeckten Vektoren.
+    #[inline]
+    pub fn hnsw_covered(&self) -> usize {
+        self.writer.hnsw_covered()
+    }
+
+    /// Gesamtanzahl gespeicherter Vektoren.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.writer.len()
+    }
+
+    /// `true`, wenn noch kein Vektor eingefügt wurde.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.writer.is_empty()
+    }
+
+    /// Aktuelle Umschaltgrenze `flat_threshold`.
+    #[inline]
+    pub fn flat_threshold(&self) -> usize {
+        self.writer.flat_threshold()
+    }
+
+    /// Persistiert das Vektorsegment, siehe [`VectorWriter::flush_segment`].
+    pub fn flush_segment(&self, dir: &Path, segment_id: u64) -> Result<PathBuf> {
+        self.writer.flush_segment(dir, segment_id)
+    }
+
+    /// Öffnet ein Segment ohne HNSW-Neuaufbau, siehe [`VectorWriter::open_segment`].
+    pub fn open_segment(dir: &Path, segment_id: u64, flat_threshold: usize) -> Result<Self> {
+        Ok(Self {
+            writer: VectorWriter::open_segment(dir, segment_id, flat_threshold)?,
+        })
+    }
+
+    /// Rein lesende Suche im aktuellen Stand (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
     pub fn search(&self, req: &SearchRequest<'_>) -> Result<Vec<(ChunkSlot, f32)>> {
-        let Some(ref flat) = self.flat else {
-            return Ok(Vec::new());
-        };
-        if req.k == 0 || req.allowed.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
-        let use_hnsw = self.len() > self.flat_threshold
-            && allowed_count > self.flat_threshold
-            && !self.covered_slots.is_empty()
-            && self.hnsw.is_some();
-
-        if !use_hnsw {
-            return flat.search(req.query, req.k, req.allowed);
-        }
-
-        let Some(ref hnsw) = self.hnsw else {
-            return flat.search(req.query, req.k, req.allowed);
-        };
-
-        let allowed_hnsw = req.allowed & &self.covered_slots;
-        let allowed_tail = req.allowed - &self.covered_slots;
-
-        let mut merged: BTreeMap<ChunkSlot, f32> = BTreeMap::new();
-
-        if !allowed_hnsw.is_empty() {
-            let hnsw_hits = hnsw.search_allowed_sync(req.query, req.k, &allowed_hnsw, req.ef)?;
-            for (slot, dist) in hnsw_hits {
-                if req.allowed.contains(slot.0) {
-                    merged
-                        .entry(slot)
-                        .and_modify(|d| {
-                            if dist.total_cmp(d).is_lt() {
-                                *d = dist;
-                            }
-                        })
-                        .or_insert(dist);
-                }
-            }
-        }
-
-        if !allowed_tail.is_empty() {
-            let tail_hits = flat.search(req.query, req.k, &allowed_tail)?;
-            for (slot, dist) in tail_hits {
-                if req.allowed.contains(slot.0) {
-                    merged
-                        .entry(slot)
-                        .and_modify(|d| {
-                            if dist.total_cmp(d).is_lt() {
-                                *d = dist;
-                            }
-                        })
-                        .or_insert(dist);
-                }
-            }
-        }
-
-        let mut results: Vec<(ChunkSlot, f32)> = merged.into_iter().collect();
-        results.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        results.truncate(req.k);
-
-        // Exakter Rückfall, falls der Graph-Pfad bei selektivem Filter < k Treffer liefert
-        let expected_min = req.k.min(allowed_count);
-        if results.len() < expected_min {
-            return flat.search(req.query, req.k, req.allowed);
-        }
-        Ok(results)
+        self.writer.search(req)
     }
 }

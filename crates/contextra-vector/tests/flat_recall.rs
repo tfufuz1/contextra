@@ -352,9 +352,10 @@ fn restart_without_rebuild() {
     // Neustart: Segment laden ohne Neuaufbau
     let reopened = VectorIndex::open_segment(dir.path(), 1, 50).expect("open_segment");
     assert_eq!(reopened.len(), n);
-    assert!(
-        !reopened.was_rebuilt_on_open(),
-        "Kaltstart darf keinen Neuaufbau auslösen"
+    assert_eq!(
+        reopened.hnsw_covered(),
+        0,
+        "Kaltstart darf keinen HNSW-Neuaufbau auslösen"
     );
 
     let after = reopened.search(&req).expect("search after reopen");

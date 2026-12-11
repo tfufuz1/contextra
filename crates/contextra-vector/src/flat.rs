@@ -7,6 +7,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::sync::Arc;
 
 use roaring::RoaringBitmap;
 
@@ -18,187 +19,52 @@ use crate::error::{Result, VectorError};
 use crate::quantize::ScalarQuantizer;
 use crate::types::{ChunkSlot, DistanceMetric};
 
-/// Leer-Sentinel in der dichten Slot-Tabelle (`slot_to_pos`).
-const EMPTY_POS: u32 = u32::MAX;
+/// Slots je Seite. Eine Seite ist die Einheit für Copy-on-Write: ein Snapshot teilt alle Seiten,
+/// der Schreiber kopiert höchstens die Seite, die ein Leser noch hält (SPEC §6.9, `PLAN` §5.3).
+pub const PAGE_SLOTS: usize = 128;
 
-/// Kompakte 8-Bit-quantisierte Vektoren (SQ8) in einem zusammenhängenden Puffer.
+/// Größter erlaubter Abstand eines neuen Slots hinter dem bisher höchsten Slot. Schützt vor
+/// unbegrenzter Allokation durch einen fehlerhaften Slot (gleiche Grenze wie die HNSW-Slot-Tabelle).
+pub const MAX_SLOT_GAP: u32 = 1 << 20;
+
+/// Eine Seite fester Größe: SQ8-Codes und `f32`-Rohvektoren für `PAGE_SLOTS` aufeinanderfolgende Slots.
 #[derive(Debug, Clone)]
-pub struct Sq8Codes {
-    dimension: usize,
-    quantizer: ScalarQuantizer,
-    /// Zusammenhängender Puffer: Position `pos` liegt bei `pos * dimension .. (pos + 1) * dimension`.
+struct Page {
     codes: Vec<u8>,
-    /// Anzahl gespeicherter Vektoren.
-    count: usize,
+    raw: Vec<f32>,
+    /// Bit `i` gesetzt ⇔ Slot `page_start + i` trägt einen Vektor.
+    present: u128,
 }
 
-impl Sq8Codes {
-    /// Erzeugt einen neuen SQ8-Code-Speicher mit Standardbereich `[-1.0, 1.0]`
-    /// (geeignet für L2-normalisierte Embeddings).
-    pub fn new(dimension: usize) -> Result<Self> {
-        if dimension == 0 {
-            return Err(VectorError::InvalidInput(
-                "FlatIndex dimension must be greater than 0".into(),
-            ));
+impl Page {
+    fn new(dimension: usize) -> Self {
+        Self {
+            codes: vec![0; PAGE_SLOTS.saturating_mul(dimension)],
+            raw: vec![0.0; PAGE_SLOTS.saturating_mul(dimension)],
+            present: 0,
         }
-        let low = vec![-1.0f32; dimension];
-        let high = vec![1.0f32; dimension];
-        let samples: [&[f32]; 2] = [&low, &high];
-        let quantizer = ScalarQuantizer::try_train(&samples, dimension)?;
-        Ok(Self {
-            dimension,
-            quantizer,
-            codes: Vec::new(),
-            count: 0,
-        })
     }
 
-    /// Erzeugt einen SQ8-Code-Speicher mit einem bereits kalibrierten `ScalarQuantizer`.
-    pub fn with_quantizer(dimension: usize, quantizer: ScalarQuantizer) -> Result<Self> {
-        if dimension == 0 {
-            return Err(VectorError::InvalidInput(
-                "FlatIndex dimension must be greater than 0".into(),
-            ));
-        }
-        if quantizer.mins().len() != dimension {
-            return Err(VectorError::DimensionMismatch {
-                expected: dimension,
-                actual: quantizer.mins().len(),
-            });
-        }
-        Ok(Self {
-            dimension,
-            quantizer,
-            codes: Vec::new(),
-            count: 0,
-        })
-    }
-
-    /// Quantisiert `vector` und hängt den SQ8-Code hinten an. Gibt die neue Position zurück.
-    pub fn push(&mut self, vector: &[f32]) -> Result<usize> {
-        let code = self.quantizer.quantize(vector)?;
-        let pos = self.count;
-        self.codes.extend_from_slice(&code);
-        self.count = self.count.saturating_add(1);
-        Ok(pos)
-    }
-
-    /// Überschreibt den SQ8-Code an einer bestehenden Position `pos`.
-    pub fn set(&mut self, pos: usize, vector: &[f32]) -> Result<()> {
-        let code = self.quantizer.quantize(vector)?;
-        let start = pos
-            .checked_mul(self.dimension)
-            .ok_or_else(|| VectorError::Index("Sq8Codes offset overflow".into()))?;
-        let end = start
-            .checked_add(self.dimension)
-            .ok_or_else(|| VectorError::Index("Sq8Codes offset overflow".into()))?;
-        let slice = self
-            .codes
-            .get_mut(start..end)
-            .ok_or_else(|| VectorError::Index("Sq8Codes position out of bounds".into()))?;
-        slice.copy_from_slice(&code);
-        Ok(())
-    }
-
-    /// Liefert den SQ8-Code an Position `pos`.
     #[inline]
-    pub fn get(&self, pos: usize) -> Option<&[u8]> {
-        let start = pos.checked_mul(self.dimension)?;
-        let end = start.checked_add(self.dimension)?;
-        self.codes.get(start..end)
-    }
-
-    /// Quantisiert einen Anfragevektor mit demselben Quantisierer.
-    #[inline]
-    pub fn quantize_query(&self, query: &[f32]) -> Result<Vec<u8>> {
-        self.quantizer.quantize(query)
-    }
-
-    /// Anzahl gespeicherter Codes.
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.count
-    }
-
-    /// `true`, wenn keine Codes gespeichert sind.
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.count == 0
-    }
-
-    /// Dimension der gespeicherten Vektoren.
-    #[inline]
-    pub fn dimension(&self) -> usize {
-        self.dimension
+    fn has(&self, off: usize) -> bool {
+        off < PAGE_SLOTS && (self.present >> off) & 1 == 1
     }
 }
 
-/// Roh-`f32`-Vektorspeicher für das exakte Rescoring (im RAM oder per `mmap`).
-#[derive(Debug, Clone)]
-pub struct MmapF32 {
-    dimension: usize,
-    data: Vec<f32>,
-    count: usize,
+/// Zerlegt einen Slot in (Seite, Versatz in der Seite).
+#[inline]
+fn locate(slot: u32) -> Option<(usize, usize)> {
+    let Ok(idx) = usize::try_from(slot) else {
+        return None;
+    };
+    Some((idx / PAGE_SLOTS, idx % PAGE_SLOTS))
 }
 
-impl MmapF32 {
-    /// Erzeugt einen neuen Roh-`f32`-Speicher im RAM.
-    pub fn new(dimension: usize) -> Result<Self> {
-        if dimension == 0 {
-            return Err(VectorError::InvalidInput(
-                "MmapF32 dimension must be greater than 0".into(),
-            ));
-        }
-        Ok(Self {
-            dimension,
-            data: Vec::new(),
-            count: 0,
-        })
-    }
-
-    /// Hängt einen validierten `f32`-Vektor an und liefert seine Position.
-    pub fn push(&mut self, vector: &[f32]) -> Result<usize> {
-        if vector.len() != self.dimension {
-            return Err(VectorError::DimensionMismatch {
-                expected: self.dimension,
-                actual: vector.len(),
-            });
-        }
-        let pos = self.count;
-        self.data.extend_from_slice(vector);
-        self.count = self.count.saturating_add(1);
-        Ok(pos)
-    }
-
-    /// Überschreibt den `f32`-Vektor an Position `pos`.
-    pub fn set(&mut self, pos: usize, vector: &[f32]) -> Result<()> {
-        if vector.len() != self.dimension {
-            return Err(VectorError::DimensionMismatch {
-                expected: self.dimension,
-                actual: vector.len(),
-            });
-        }
-        let start = pos
-            .checked_mul(self.dimension)
-            .ok_or_else(|| VectorError::Index("MmapF32 offset overflow".into()))?;
-        let end = start
-            .checked_add(self.dimension)
-            .ok_or_else(|| VectorError::Index("MmapF32 offset overflow".into()))?;
-        let slice = self
-            .data
-            .get_mut(start..end)
-            .ok_or_else(|| VectorError::Index("MmapF32 position out of bounds".into()))?;
-        slice.copy_from_slice(vector);
-        Ok(())
-    }
-
-    /// Liefert den `f32`-Vektor an Position `pos`.
-    #[inline]
-    pub fn get(&self, pos: usize) -> Option<&[f32]> {
-        let start = pos.checked_mul(self.dimension)?;
-        let end = start.checked_add(self.dimension)?;
-        self.data.get(start..end)
-    }
+/// Bereich `off * dim .. (off + 1) * dim` innerhalb einer Seite.
+#[inline]
+fn span(off: usize, dimension: usize) -> Option<std::ops::Range<usize>> {
+    let start = off.checked_mul(dimension)?;
+    Some(start..start.checked_add(dimension)?)
 }
 
 /// Max-Heap-Eintrag für die begrenzte Top-`rescore_k`-Vorauswahl.
@@ -206,7 +72,6 @@ impl MmapF32 {
 struct HeapCandidate {
     distance: f32,
     slot: u32,
-    pos: usize,
 }
 
 impl PartialEq for HeapCandidate {
@@ -231,27 +96,35 @@ impl Ord for HeapCandidate {
     }
 }
 
-/// Exakter Flat-Index über SQ8-Codes mit optionalem `f32`-Rescoring (SPEC §8.3).
+/// Exakter Flat-Index über SQ8-Codes mit `f32`-Rescoring (SPEC §8.3).
+///
+/// Adressiert direkt über den Slot (Seite = `slot / PAGE_SLOTS`), ohne Positionstabelle.
+/// `clone` ist billig (nur Seitenzeiger) und liefert einen unveränderlichen Snapshot für Leser.
 #[derive(Debug, Clone)]
 pub struct FlatIndex {
-    /// SQ8-quantisierte Codes für schnellen Grobscan.
-    pub codes: Sq8Codes,
-    /// Optionale `f32`-Rohvektoren für exaktes Rescoring der Top `max(2·k, 64)`.
-    pub raw: Option<MmapF32>,
+    dimension: usize,
     metric: DistanceMetric,
-    /// Dichte Abbildung `slot.0 -> Position` in `codes`/`raw` (`EMPTY_POS` = unbelegt).
-    slot_to_pos: Vec<u32>,
+    quantizer: Arc<ScalarQuantizer>,
+    pages: Vec<Option<Arc<Page>>>,
+    len: usize,
+    /// Eins hinter dem höchsten belegten Slot (`0` bei leerem Index).
+    next_slot: u32,
 }
 
 impl FlatIndex {
-    /// Erzeugt einen neuen `FlatIndex` mit SQ8-Codes und `f32`-Rescoring.
+    /// Erzeugt einen neuen `FlatIndex`. Der SQ8-Bereich ist `[-1, 1]` je Dimension
+    /// (passend für L2-normalisierte Embeddings; Kalibrierung auf Daten folgt in `VEC-WP-20`).
     pub fn new(dimension: usize, metric: DistanceMetric) -> Result<Self> {
-        Ok(Self {
-            codes: Sq8Codes::new(dimension)?,
-            raw: Some(MmapF32::new(dimension)?),
-            metric,
-            slot_to_pos: Vec::new(),
-        })
+        if dimension == 0 {
+            return Err(VectorError::InvalidInput(
+                "FlatIndex dimension must be greater than 0".into(),
+            ));
+        }
+        let low = vec![-1.0f32; dimension];
+        let high = vec![1.0f32; dimension];
+        let samples: [&[f32]; 2] = [&low, &high];
+        let quantizer = ScalarQuantizer::try_train(&samples, dimension)?;
+        Self::with_quantizer(dimension, metric, quantizer)
     }
 
     /// Erzeugt einen `FlatIndex` mit vorgegebenem `ScalarQuantizer`.
@@ -260,79 +133,98 @@ impl FlatIndex {
         metric: DistanceMetric,
         quantizer: ScalarQuantizer,
     ) -> Result<Self> {
+        if dimension == 0 {
+            return Err(VectorError::InvalidInput(
+                "FlatIndex dimension must be greater than 0".into(),
+            ));
+        }
+        if quantizer.mins().len() != dimension {
+            return Err(VectorError::DimensionMismatch {
+                expected: dimension,
+                actual: quantizer.mins().len(),
+            });
+        }
         Ok(Self {
-            codes: Sq8Codes::with_quantizer(dimension, quantizer)?,
-            raw: Some(MmapF32::new(dimension)?),
+            dimension,
             metric,
-            slot_to_pos: Vec::new(),
+            quantizer: Arc::new(quantizer),
+            pages: Vec::new(),
+            len: 0,
+            next_slot: 0,
         })
     }
 
     /// Fügt einen Vektor für `slot` ein (oder überschreibt ihn bei erneutem Aufruf).
     ///
-    /// Prüft Dimension und NaN/Inf (`InvalidInput`), bevor Daten gespeichert werden.
+    /// Prüft Dimension, NaN/Inf und den Slot-Abstand ([`MAX_SLOT_GAP`]), bevor Daten
+    /// gespeichert werden. Eine von einem Snapshot geteilte Seite wird vorher kopiert.
     pub fn insert(&mut self, slot: ChunkSlot, vector: &[f32]) -> Result<()> {
-        if vector.len() != self.codes.dimension() {
+        if vector.len() != self.dimension {
             return Err(VectorError::DimensionMismatch {
-                expected: self.codes.dimension(),
+                expected: self.dimension,
                 actual: vector.len(),
             });
         }
         validate_vector(vector)?;
-
-        let slot_idx = usize::try_from(slot.0)
-            .map_err(|_| VectorError::Index("ChunkSlot overflows usize".into()))?;
-
-        if let Some(&existing_pos) = self.slot_to_pos.get(slot_idx) {
-            if existing_pos != EMPTY_POS {
-                let pos = usize::try_from(existing_pos)
-                    .map_err(|_| VectorError::Index("Position overflows usize".into()))?;
-                self.codes.set(pos, vector)?;
-                if let Some(ref mut raw) = self.raw {
-                    raw.set(pos, vector)?;
-                }
-                return Ok(());
-            }
+        if slot.0 > self.next_slot.saturating_add(MAX_SLOT_GAP) {
+            return Err(VectorError::InvalidInput(format!(
+                "slot {} liegt mehr als {MAX_SLOT_GAP} hinter dem höchsten Slot {}",
+                slot.0, self.next_slot
+            )));
         }
+        let (page_idx, off) =
+            locate(slot.0).ok_or_else(|| VectorError::Index("ChunkSlot overflows usize".into()))?;
+        let range = span(off, self.dimension)
+            .ok_or_else(|| VectorError::Index("FlatIndex offset overflow".into()))?;
+        let code = self.quantizer.quantize(vector)?;
 
-        let pos = self.codes.push(vector)?;
-        if let Some(ref mut raw) = self.raw {
-            let raw_pos = raw.push(vector)?;
-            if raw_pos != pos {
-                return Err(VectorError::Index(
-                    "FlatIndex codes and raw storage out of sync".into(),
-                ));
-            }
+        if page_idx >= self.pages.len() {
+            self.pages.resize(page_idx.saturating_add(1), None);
         }
-
-        let pos_u32 = u32::try_from(pos)
-            .map_err(|_| VectorError::Index("FlatIndex capacity exceeds u32::MAX".into()))?;
-        if slot_idx >= self.slot_to_pos.len() {
-            self.slot_to_pos
-                .resize(slot_idx.saturating_add(1), EMPTY_POS);
+        let dimension = self.dimension;
+        let entry = self
+            .pages
+            .get_mut(page_idx)
+            .ok_or_else(|| VectorError::Index("FlatIndex page missing".into()))?;
+        let page = Arc::make_mut(entry.get_or_insert_with(|| Arc::new(Page::new(dimension))));
+        page.codes
+            .get_mut(range.clone())
+            .ok_or_else(|| VectorError::Index("FlatIndex code range out of bounds".into()))?
+            .copy_from_slice(&code);
+        page.raw
+            .get_mut(range)
+            .ok_or_else(|| VectorError::Index("FlatIndex raw range out of bounds".into()))?
+            .copy_from_slice(vector);
+        if !page.has(off) {
+            page.present |= 1u128 << off;
+            self.len = self.len.saturating_add(1);
         }
-        if let Some(entry) = self.slot_to_pos.get_mut(slot_idx) {
-            *entry = pos_u32;
-        }
+        self.next_slot = self.next_slot.max(slot.0.saturating_add(1));
         Ok(())
     }
 
     /// Anzahl gespeicherter Vektoren.
     #[inline]
     pub fn len(&self) -> usize {
-        self.codes.len()
+        self.len
     }
 
     /// `true`, wenn der Index leer ist.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.codes.is_empty()
+        self.len == 0
+    }
+
+    /// Eins hinter dem höchsten belegten Slot (`0` bei leerem Index).
+    #[inline]
+    pub fn next_slot(&self) -> u32 {
+        self.next_slot
     }
 
     /// Dimension der gespeicherten Vektoren.
     #[inline]
     pub fn dimension(&self) -> usize {
-        self.codes.dimension()
+        self.dimension
     }
 
     /// Distanzmetrik dieses Index.
@@ -341,26 +233,24 @@ impl FlatIndex {
         self.metric
     }
 
+    #[inline]
+    fn page_of(&self, slot: u32) -> Option<(&Page, usize)> {
+        let (page_idx, off) = locate(slot)?;
+        let page = self.pages.get(page_idx)?.as_deref()?;
+        page.has(off).then_some((page, off))
+    }
+
     /// Liefert den gespeicherten `f32`-Rohvektor für `slot`, falls vorhanden.
     #[inline]
     pub fn get_raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
-        let Ok(slot_idx) = usize::try_from(slot.0) else {
-            return None;
-        };
-        let &pos_u32 = self.slot_to_pos.get(slot_idx)?;
-        if pos_u32 == EMPTY_POS {
-            return None;
-        }
-        let Ok(pos) = usize::try_from(pos_u32) else {
-            return None;
-        };
-        self.raw.as_ref()?.get(pos)
+        let (page, off) = self.page_of(slot.0)?;
+        page.raw.get(span(off, self.dimension)?)
     }
 
     /// Exakte Suche über alle erlaubten Slots in `allowed` (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
     ///
     /// 1. Grobscan über SQ8-Codes für alle `slot ∈ allowed` → Top `max(2·k, 64)`.
-    /// 2. Falls `raw` vorhanden: exaktes `f32`-Rescoring dieser Kandidaten.
+    /// 2. Exaktes `f32`-Rescoring dieser Kandidaten.
     /// 3. Deterministische Sortierung nach `(distance, slot)`.
     pub fn search(
         &self,
@@ -368,9 +258,9 @@ impl FlatIndex {
         k: usize,
         allowed: &RoaringBitmap,
     ) -> Result<Vec<(ChunkSlot, f32)>> {
-        if query.len() != self.codes.dimension() {
+        if query.len() != self.dimension {
             return Err(VectorError::DimensionMismatch {
-                expected: self.codes.dimension(),
+                expected: self.dimension,
                 actual: query.len(),
             });
         }
@@ -380,36 +270,27 @@ impl FlatIndex {
             return Ok(Vec::new());
         }
 
-        let q_code = self.codes.quantize_query(query)?;
+        let q_code = self.quantizer.quantize(query)?;
         let rescore_k = k.saturating_mul(2).max(64);
         let mut heap: BinaryHeap<HeapCandidate> =
             BinaryHeap::with_capacity(rescore_k.saturating_add(1));
 
         for slot in allowed.iter() {
-            let Ok(slot_idx) = usize::try_from(slot) else {
-                continue;
-            };
-            let Some(&pos_u32) = self.slot_to_pos.get(slot_idx) else {
+            if slot >= self.next_slot {
                 // `RoaringBitmap` ist aufsteigend sortiert: größere Slots existieren hier nicht.
                 break;
-            };
-            if pos_u32 == EMPTY_POS {
-                continue;
             }
-            let Ok(pos) = usize::try_from(pos_u32) else {
+            let Some((page, off)) = self.page_of(slot) else {
                 continue;
             };
-            let Some(code) = self.codes.get(pos) else {
+            let Some(code) = span(off, self.dimension).and_then(|r| page.codes.get(r)) else {
                 continue;
             };
 
-            let approx_dist = self.sq8_distance(&q_code, code)?;
             let cand = HeapCandidate {
-                distance: approx_dist,
+                distance: self.sq8_distance(&q_code, code)?,
                 slot,
-                pos,
             };
-
             if heap.len() < rescore_k {
                 heap.push(cand);
             } else if let Some(&worst) = heap.peek() {
@@ -421,16 +302,10 @@ impl FlatIndex {
         }
 
         let mut candidates: Vec<(ChunkSlot, f32)> = Vec::with_capacity(heap.len());
-        if let Some(ref raw) = self.raw {
-            for cand in heap {
-                if let Some(raw_vec) = raw.get(cand.pos) {
-                    let exact_dist = compute_distance_trusted(query, raw_vec, self.metric)?;
-                    candidates.push((ChunkSlot(cand.slot), exact_dist));
-                }
-            }
-        } else {
-            for cand in heap {
-                candidates.push((ChunkSlot(cand.slot), cand.distance));
+        for cand in heap {
+            let slot = ChunkSlot(cand.slot);
+            if let Some(raw_vec) = self.get_raw_vector(slot) {
+                candidates.push((slot, compute_distance_trusted(query, raw_vec, self.metric)?));
             }
         }
 
