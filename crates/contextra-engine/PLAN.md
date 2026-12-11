@@ -29,7 +29,7 @@ Orchestriert Dokumentoperationen und Abruf: Vorbereitung eines atomaren Commits,
 | `insert`/`upsert`/`delete` als ein Commit | ✔ | ✔ | ✔ | – |
 | `ChunkSlotRef`, Aktor löst auf (Wurzel RF-3, Option A) | ✔ | ✔ | ✔ | – |
 | `QueryScope`, ACL, Mandant und Ersetzung vor Top-k | ✔ | ✔ | ✔ | – |
-| Taint vor Top-k, auch nach Neustart | ✔ | ✗ | ✗ | – |
+| Taint vor Top-k, auch nach Neustart | ✔ | ✔ | ✔ | – |
 | Dauerhafte Löschsperre | ✔ | ✗ (`Slots` abgelehnt) | ◐ | – |
 | Vektor- und Textsignal | ✔ | ◐ linear über RAM-Tails | ✔ | ✗ |
 | Metadaten- und Zeitfilter | ✔ | ✗ (`build_scope(.., None, ..)`) | ✗ | – |
@@ -172,6 +172,8 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das gehört zum ersten Code-Commit (Schritt 1 bis 3).
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11: Schritt 3 (EN-3). `Engine::open` liest je Collection die `ChunkRecord`s der aktuellen Generation per Präfix-Scan und übergibt die Taint-Bitmap an `EngineApplier::reload_manifests`, das sie wie Manifeste und ACL ersetzt (KV-Stand nach dem Öffnen ist maßgeblich). Variante A ohne Formatänderung. Kosten: ein Scan und Dekodieren aller Datensätze beim Öffnen, nicht gemessen. Test `taint_excluded_before_topk_after_reopen` (vorher rot: 0 statt 1 Treffer nach Neustart).
 
 - 2026-12-11: Schritt 6 (EN-7). Der Applier bricht bei defektem `ChunkRecord` mit `ApplyInvariantViolation` ab, bevor er die Sicht ändert. `parse_manifest_key` liefert `Result<Option<_>>`: fremde Schlüssel `None`, Manifest-Form mit unzulässigem Inhalt `Err`. Die Hydration meldet fehlende oder defekte Datensätze sichtbarer Slots als Fehler. Dabei gefunden und behoben (EN-10): `TenantId::try_new(0)` lehnt `SYSTEM` ab, daher hat `KvDelete` Manifeste des System-Mandanten nie aus der Sicht entfernt. Tests `decode_tests::*`; Applier-Tests nutzen gültige Datensätze (`test_record_bytes`). Clippy der Engine ist nur noch durch `retired_ratio` (Schritt 12) rot.
 

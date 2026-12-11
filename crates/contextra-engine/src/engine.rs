@@ -11,7 +11,8 @@ use bytes::Bytes;
 use contextra_crypto::InstallKey;
 use contextra_ports::CommitRequest;
 use contextra_store::record::{
-    catalog_key, decode_catalog_key, decode_manifest_key, manifest_prefix, DocumentManifest,
+    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_prefix,
+    record_prefix, ChunkRecord, DocumentManifest,
 };
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::{
@@ -331,7 +332,39 @@ async fn reload_manifests(storage: &LsmStorage, applier: &EngineApplier) -> Resu
             };
             manifests.push((doc_key, DocumentManifest::decode(value)?));
         }
-        applier.reload_manifests(tenant, col, manifests);
+        let tainted = load_tainted(storage, applier, tenant, col).await?;
+        applier.reload_manifests(tenant, col, manifests, tainted);
     }
     Ok(())
+}
+
+/// Liest die Taint-Markierung aller Datensätze der aktuellen Generation (EN-3).
+///
+/// `restore` stellt `tainted` aus Segmenten nicht her. Ohne diesen Schritt griffe der
+/// Taint-Filter nach einem Neustart erst in der Hydration, also nach Top-k (`I-ENG-4`).
+/// Ein Präfix-Scan je Collection; Kosten O(Datensätze) einmal beim Öffnen.
+async fn load_tainted(
+    storage: &LsmStorage,
+    applier: &EngineApplier,
+    tenant: TenantId,
+    col: CatalogColId,
+) -> Result<roaring::RoaringBitmap> {
+    let mut tainted = roaring::RoaringBitmap::new();
+    let Some(view) = applier.view(tenant, col) else {
+        return Ok(tainted);
+    };
+    let pairs = storage
+        .scan_prefix_tracked(TxId::new(0), &record_prefix(tenant, col, view.gen))
+        .await?;
+    for (key, value) in &pairs {
+        let Some((_, _, _, slot)) = decode_record_key(key) else {
+            return Err(ContextraError::Serialization(
+                "unreadable chunk record key".into(),
+            ));
+        };
+        if ChunkRecord::decode(value)?.flags.tainted {
+            tainted.insert(slot.as_u32());
+        }
+    }
+    Ok(tainted)
 }
