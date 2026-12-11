@@ -50,15 +50,15 @@ impl GraphIndex for CsrGraph {
         config: &PprConfig,
         scope: &dyn SourceScope,
     ) -> Result<Vec<(EntityId, f32)>> {
+        // Nur der veröffentlichte Stand, kein `compact`: Leser nehmen nie `writer` (`I-GRA-7`).
         let deleted_view = self.deleted_view();
-        self.compact_within_budget();
         let inner = self.inner_read();
-        Ok(crate::ppr::snapshot::compute_ppr_at(
-            &inner,
+        let view = crate::ppr::ScopedView::new(&inner, Some(scope), &deleted_view);
+        Ok(crate::ppr::compute_ppr_with_context(
+            &view,
             seed_nodes,
             config,
-            &deleted_view,
-            scope,
+            &mut crate::PprContext::new(),
         ))
     }
 

@@ -20,7 +20,7 @@ use super::types::CsrGraphConfig;
 pub struct CsrGraph {
     pub(crate) config: CsrGraphConfig,
     /// Schreiber-Lock; Inhalt ist identisch mit dem zuletzt veröffentlichten Snapshot.
-    writer: Mutex<Arc<GraphInner>>,
+    pub(crate) writer: Mutex<Arc<GraphInner>>,
     /// Veröffentlichter, unveränderlicher Snapshot. Leser klonen nur den `Arc`.
     published: RwLock<Arc<GraphInner>>,
 }
