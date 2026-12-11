@@ -34,7 +34,7 @@ Orchestriert Dokumentoperationen und Abruf: Vorbereitung eines atomaren Commits,
 | Vektor- und Textsignal | ✔ | ◐ linear über RAM-Tails | ✔ | ✗ |
 | Metadaten- und Zeitfilter | ✔ | ✗ (`build_scope(.., None, ..)`) | ✗ | – |
 | Compaction-Auslöser (`D-95`) | ✔ | ✗ | ✗ | – |
-| Testsuite | – | – | ✗ drei Targets rot | – |
+| Testsuite | – | – | ✔ Build grün; 39 Dateien in Ratsche `ENGINE_TEST_PORTIERUNG` | – |
 
 **Befunde.** EN-1 bis EN-4 wurden mit einem temporären Test gegen den HEAD reproduziert (Ausgaben in Klammern); der Test ist nicht eingecheckt, Schritt 1 bis 4 legen ihn dauerhaft an.
 
@@ -121,6 +121,7 @@ Ein Schritt = ein Commit auf `main`; Test zuerst.
 | 5 | P1.2 | EN-5: `map_commit_outcome` reicht die Variante durch | `commit_outcome_unknown_keeps_class` | Fehlerklasse `OutcomeUnknown` | S |
 | 6 | P1 | EN-7: keine verschluckten Dekodierfehler | `corrupt_record_is_not_skipped` | `D-93`-Gate grün | S |
 | 7 | P0.2 | Testtriage nach Wurzel-Anhang C (RF-6): rote Module aus `integration` nehmen, Ratschenliste, `document_lifecycle` und `supersedes_semantics` portieren (Regeln `E-53` **nicht** löschen) | `cargo test -p contextra-engine --locked` | Build grün, Liste vollständig | M |
+| 7a | `E-53`, `GX-10` | Schreibpfad für Ersetzungs-Links: `link_supersedes`/`unlink_supersedes` als KV-Einträge im selben Commit, `EngineApplier` pflegt `supersedes`, Laden in `Engine::open`, Gültigkeit ab `seq` des Links. Neues KV-Schlüsselformat, daher Rückfrage vor Umsetzung | `supersedes_semantics.rs` portieren (rot: keine Link-API) | Datei aus der Ratsche, Regeln 1–4 Ende-zu-Ende grün | M |
 | 8 | P1.4, P1.5 | Klassen C (Crash) und T portieren, `one_fsync_per_document` | je Datei der Nachfolgetest | Liste ohne C und T | L |
 | 9 | RP-1, RP-3 | EN-9: Kanten und `filter.rs` entfernen; Filterfälle vorher nach `types` | Lint `unused_crate_dependencies` | grün | S |
 | 10 | P2.5 | `SearchQuery.filter: Option<FilterExpr>` vor Score anwenden | `filter_applies_before_topk` | grün | M |
@@ -172,6 +173,8 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das gehört zum ersten Code-Commit (Schritt 1 bis 3).
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11: Schritt 7 (Testtriage, Wurzel P0.2/RF-6). `integration` bindet nur noch die zwei kompilierenden Module ein; die 38 übrigen und `supersedes_semantics.rs` stehen mit Klasse und Ziel-WP in der Ratsche `ENGINE_TEST_PORTIERUNG` (`tests/arch/tests/engine_test_portierung.rs`, nur sinkend, Obergrenze 39, Rot-Probe gelaufen). Keine Testdatei gelöscht. `document_lifecycle` auf `Engine`/`CollectionHandle` portiert (Löschen über Neustart, Alles-oder-nichts beim Ersetzen, `get` liest den letzten Stand); die zwei `SUPERSEDES`-Fälle daraus gehören zu 7a. Dabei SPEC-Verstoß behoben: `compute_superseded_slots` verlangte eine sichtbare (ACL-gefilterte) Quelle und widersprach so §8.7 Regeln 2 und 3; die Funktion nimmt keine Sichtbarkeit mehr. Regeln 1–3 als Unit-Tests in `search::supersede`, Regel 4 ist `include_superseded` im Scope. Neu Schritt 7a: Link-Schreibpfad fehlt ganz (`supersedes` hat keinen Schreiber), braucht ein KV-Schlüsselformat (Rückfrage). Vorbefund außerhalb des Schritts: `d94_from_wire_allowlist_gilt` meldet `collection/mod.rs:181` und `search/scope.rs:93` (seit `4f76d283d`).
 
 - 2026-12-11: Schritt 3 (EN-3). `Engine::open` liest je Collection die `ChunkRecord`s der aktuellen Generation per Präfix-Scan und übergibt die Taint-Bitmap an `EngineApplier::reload_manifests`, das sie wie Manifeste und ACL ersetzt (KV-Stand nach dem Öffnen ist maßgeblich). Variante A ohne Formatänderung. Kosten: ein Scan und Dekodieren aller Datensätze beim Öffnen, nicht gemessen. Test `taint_excluded_before_topk_after_reopen` (vorher rot: 0 statt 1 Treffer nach Neustart).
 
