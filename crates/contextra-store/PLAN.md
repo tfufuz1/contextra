@@ -37,14 +37,14 @@ Zählung am HEAD: 89 Dateien und 41 542 Zeilen in `src/`, 26 249 Zeilen `tests/`
 | Replay-Budget, Streaming | ✔ | ✔ | ✔ | ✔ | Stand 10.12.: 35 MiB RSS-Delta bei 256 MiB WAL |
 | `keys.hdr`, AEAD abgeleiteter Dateien | ✔ | ✔ | ✔ | ✗ | SST-Metadaten Klartext (`SB-22`); Argon2id nicht gemessen |
 | `compact` Phase B (`D-149`) | ✔ | ◐ | ✔ | – | Generation `g` bleibt liegen (`SB-24`) |
-| RAM-Budget des Block-Cache | ✔ | ✗ | ✗ | – | siehe V-2 |
+| RAM-Budget des Block-Cache | ✔ | ✔ | ✔ | ◐ | 25 % von `max_ram_mb` (SPEC §11), Schritt 2 |
 | Altpfad entfernt | ✔ | ✗ | ✗ | – | `commit_internal`, `txn/buffer.rs` |
 | API ≤ 250 `pub fn` | ✔ | ✗ | ✗ | – | 483 |
 
 **Befunde dieser Revision:**
 
 - **V-1 Layout-Widerspruch `CSG2`-Vektor.** `encode_csg2_vector` (`csg2.rs:453`) schreibt je Slot `slot | dim | len | f32…`. Es gibt keine SQ8-Region, keine feste Zeilenbreite und kein `has_vector`-Bitmap. Der Doku-Kommentar an `Csg2Kind::Vector` und der `vector`-Plan (dort „CSG2 hat SQ8 und f32“) nehmen das Gegenteil an. Folge: Zero-copy-Scan und `VectorSource::Segment` sind mit dem Ist-Format nicht baubar. Entscheidung vor `Q3` (Formatänderung, Rückfrage).
-- **V-2 `SB-19` bestätigt.** `lsm/recovery.rs:447` übergibt fest `64` MiB, `sstable/block_cache.rs:358` klemmt auf mindestens 512 MiB. `max_ram_mb` wirkt nicht.
+- **V-2 (erledigt 11.12., Schritt 2) `SB-19` bestätigt.** `lsm/recovery.rs:447` übergibt fest `64` MiB, `sstable/block_cache.rs:358` klemmt auf mindestens 512 MiB. `max_ram_mb` wirkt nicht.
 - **V-3 (erledigt 11.12., Schritt 1) Zwei Tests messen prozessweite Größen** und waren im parallelen `cargo test` rot, einzeln 3 von 3 grün: `proc_resource_leaks::test_file_descriptor_leak_on_repeated_open_close` (Baseline 21, Ende 12: der Betrag der Differenz zählt auch **weniger** Deskriptoren als Leck) und `differential::…memory_pressure_large_values` (RSS aus `/proc/self/statm` bei parallelen Nachbartests). Beide gehören in die nextest-Gruppe `heavy` oder in einen Kindprozess.
 - **V-4** Die 19 Tests des Targets `fault` laufen nur mit `--features fault-injection`; ein nacktes `cargo test` überspringt sie still.
 - **V-5** `lsm/recovery.rs` hat 1 041 Zeilen, davon `open_full` ab Zeile 196 (rund 845 Zeilen). Sieben Konstruktoren (`recovery.rs:159–196`, `engine.rs:78–97`).
@@ -165,7 +165,7 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 | `cargo test -p contextra-store --locked` | grün | V-3 behoben; `differential` und `proc_resource_leaks` 3× parallel grün |
 | Target `fault` mit Feature | grün | 19/19 |
 | `fsync` je Batch | ≤ 1 | nicht gemessen |
-| Block-Cache im Budget | ≤ Budget | rot |
+| Block-Cache im Budget | ≤ Budget | grün (`block_cache_respects_budget`) |
 | `SYNC_AUSNAHMEN` Store | 9 → 0 | offen |
 | `pub fn` | ≤ 250 | 483 |
 | Kaltstart 100k, `open_close` ≤ 5 ms, `range_scan` ≤ 1,2 × `redb` | Ziel mit Messgate (`D-117`) | nicht gemessen |
@@ -196,6 +196,8 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 | `contextra-testkit` | Crash-Matrix-Tabelle | `crates/contextra-testkit/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11 Schritt 2 (V-2/`SB-19`): `create_block_cache_with_shards` ohne 512-MiB-Boden und ohne 8-GiB-Deckel; Recovery übergibt 25 % von `max_ram_mb` (SPEC §11). Neu `BlockCache::capacity_bytes`, Test `block_cache_respects_budget`. `sstable_bench` vorher/nachher (3 s, Maschine parallel belastet, nur Hinweis): `point_lookup_with_cache` 1,50→1,27 µs, `multi_get_at_k10` 19,9→8,8 µs, `get_x10` 34,0→33,4 µs (Criterion meldet +23 % gegen eine verrauschte Basis). Baselines nicht geändert. Replay-RSS-Wachstum aus `SB-19` (offene L0-Reader) bleibt offen.
 
 - 2026-12-11 Schritt 1 (V-3): `proc_resource_leaks` serialisiert alle Tests über `PROCESS_METRICS` (auch `t_replay_rss_1`, dessen Kindprozess Pipes hält); der FD-Assert zählt nur Zuwachs. `differential_redb_under_memory_pressure_large_values` führt den Proptest-Körper allein in einem Kindprozess aus. Grenzwerte unverändert. Unter nextest ohnehin je Test ein Prozess, keine Gruppenänderung nötig.
 

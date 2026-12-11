@@ -251,3 +251,18 @@ async fn test_wal_uuid_sidecar_cleaned_up_on_startup() {
         );
     }
 }
+
+/// `SB-19` (PLAN Schritt 2): Der Block-Cache bekommt seinen Anteil aus `max_ram_mb`
+/// (SPEC §11: 25 %), ohne feste Untergrenze darüber.
+#[tokio::test]
+async fn block_cache_respects_budget() {
+    let tmp = TempDir::new().expect("temp dir");
+    let config = LsmConfig {
+        path: tmp.path().to_path_buf(),
+        max_ram_mb: 64,
+        ..Default::default()
+    };
+    let storage = LsmStorage::new(config).await.expect("open");
+    let capacity = storage.block_cache_for_test().capacity_bytes();
+    assert_eq!(capacity, 16 * 1024 * 1024, "Block-Cache = 25 % von 64 MiB");
+}
