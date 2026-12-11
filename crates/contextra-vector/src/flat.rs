@@ -5,12 +5,13 @@
 //! über 8-Bit-quantisierte Codes (SQ8) und berechnet für die Top `max(2·k, 64)`
 //! Kandidaten die exakte `f32`-Distanz nach.
 //!
-//! **SQ8 je Vektor (`F08`, `VEC-WP-20`).** Jeder Vektor trägt eine eigene affine Kalibrierung
+//! **SQ8 je Vektor (`F08`, `VEC-WP-20`/`21`).** Jeder Vektor trägt eine eigene affine Kalibrierung
 //! `x̂ᵢ = lo + step · cᵢ` mit `lo = min x`, `step = (max x − min x)/255`. Es gibt keinen globalen
-//! Bereich, der geclippt werden könnte, und keine Drift. Der Grobscan rechnet asymmetrisch:
-//! die Anfrage bleibt `f32`, nur die gespeicherten Vektoren sind quantisiert. Damit gilt
-//! `q·x̂ = lo·Σq + step·Σ qᵢcᵢ` ohne Offset-Fehler. Fehlerschranke je Komponente: `|xᵢ − x̂ᵢ| ≤ step/2`,
-//! also `|q·x − q·x̂| ≤ ‖q‖₁ · step/2`. Die Codes liegen nur im Speicher (die Persistenz speichert
+//! Bereich, der geclippt werden könnte, und keine Drift. Die Anfrage wird ebenso quantisiert
+//! (`q̂ = a + t·d`). Das Skalarprodukt `q̂·x̂` ergibt sich aus `Σ dᵢcᵢ` (SIMD-`u8`-Kernel) plus
+//! Zero-Point-Korrektur über `Σc`, `Σd`. Fehlerschranke:
+//! `|q·x − q̂·x̂| ≤ (‖q‖₁·s + ‖x‖₁·t + n·s·t/2)/2`; das `f32`-Rescoring der Top `max(2·k, 64)`
+//! macht die Rangfolge exakt. Die Codes liegen nur im Speicher (die Persistenz speichert
 //! Roh-`f32`), eine Formatänderung auf der Platte entfällt.
 
 use std::cmp::Ordering;
@@ -19,7 +20,7 @@ use std::sync::Arc;
 
 use roaring::RoaringBitmap;
 
-use crate::distance::{compute_distance_trusted, validate_vector};
+use crate::distance::{compute_distance_trusted, try_dot_product_u8, validate_vector};
 use crate::error::{Result, VectorError};
 use crate::types::{ChunkSlot, DistanceMetric};
 
@@ -36,6 +37,8 @@ pub const MAX_SLOT_GAP: u32 = 1 << 20;
 struct Sq8Params {
     lo: f32,
     step: f32,
+    /// `Σ cᵢ` (Offset-Korrektur im Integer-Skalarprodukt).
+    csum: f32,
     /// `‖x̂‖²` der Rekonstruktion (für Euklid und Kosinus im Grobscan).
     norm_sq: f32,
 }
@@ -53,59 +56,82 @@ fn quantize_into(vector: &[f32], out: &mut [u8]) -> Sq8Params {
     let step = (hi - lo) / 255.0;
     let inv = if step > 0.0 { 1.0 / step } else { 0.0 };
     let mut norm_sq = 0.0f32;
+    let mut csum = 0u32;
     for (c, &x) in out.iter_mut().zip(vector) {
         // Wertebereich durch `lo`/`hi` begrenzt; `clamp` fängt Rundung ab.
         let code = ((x - lo) * inv).round().clamp(0.0, 255.0);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let code = code as u8;
         *c = code;
+        csum = csum.saturating_add(u32::from(code));
         let r = lo + step * f32::from(code);
         norm_sq += r * r;
     }
-    Sq8Params { lo, step, norm_sq }
+    #[allow(clippy::cast_precision_loss)]
+    let csum = csum as f32;
+    Sq8Params {
+        lo,
+        step,
+        csum,
+        norm_sq,
+    }
 }
 
-/// Grobdistanz zwischen `f32`-Anfrage und SQ8-Vektor (kleiner = besser).
+/// Anfrage für den Grobscan: ebenfalls affin quantisiert, dazu die exakte Norm.
+#[derive(Debug, Default)]
+struct Query {
+    code: Vec<u8>,
+    params: Sq8Params,
+    /// `n` als `f32` (Offset-Term `n · lo_q · lo_x`).
+    n: f32,
+    /// Exaktes `‖q‖²`.
+    norm_sq: f32,
+}
+
+impl Query {
+    fn prepare(&mut self, query: &[f32]) {
+        self.code.clear();
+        self.code.resize(query.len(), 0);
+        self.params = quantize_into(query, &mut self.code);
+        #[allow(clippy::cast_precision_loss)]
+        let n = query.len() as f32;
+        self.n = n;
+        self.norm_sq = query.iter().map(|x| x * x).sum();
+    }
+}
+
+/// Grobdistanz zwischen quantisierter Anfrage und SQ8-Vektor (kleiner = besser).
+///
+/// `q̂·x̂ = n·a·b + a·s·Σc + t·b·Σd + t·s·Σdᵢcᵢ` mit `q̂ = a + t·d`, `x̂ = b + s·c`; nur `Σdᵢcᵢ`
+/// läuft über den SIMD-Kernel (`u8`×`u8`, `u32`-Akkumulator).
 #[inline]
-fn sq8_distance(metric: DistanceMetric, query: &Query, code: &[u8], p: Sq8Params) -> f32 {
-    let qc = dot_f32_u8(query.vector, code);
-    let dot = p.lo * query.sum + p.step * qc;
-    match metric {
-        DistanceMetric::Euclidean => query.norm_sq - 2.0 * dot + p.norm_sq,
+fn sq8_distance(metric: DistanceMetric, q: &Query, code: &[u8], x: Sq8Params) -> Result<f32> {
+    let qp = q.params;
+    #[allow(clippy::cast_precision_loss)]
+    let dc = try_dot_product_u8(&q.code, code)? as f32;
+    let dot = q.n * qp.lo * x.lo
+        + qp.lo * x.step * x.csum
+        + qp.step * x.lo * qp.csum
+        + qp.step * x.step * dc;
+    Ok(match metric {
+        DistanceMetric::Euclidean => q.norm_sq - 2.0 * dot + x.norm_sq,
         DistanceMetric::DotProduct => -dot,
         DistanceMetric::Cosine => {
-            let denom = (query.norm_sq * p.norm_sq).sqrt();
+            let denom = (q.norm_sq * x.norm_sq).sqrt();
             if denom <= f32::EPSILON {
                 1.0
             } else {
                 1.0 - dot / denom
             }
         }
-    }
+    })
 }
 
-/// `Σ qᵢ·cᵢ` mit acht unabhängigen Akkumulatoren, damit der Compiler vektorisiert
-/// (eine einzelne `f32`-Summe darf er wegen der Rundungsreihenfolge nicht umordnen).
-#[inline]
-fn dot_f32_u8(q: &[f32], c: &[u8]) -> f32 {
-    const LANES: usize = 8;
-    let mut acc = [0.0f32; LANES];
-    let (qs, qr) = (q.chunks_exact(LANES), q.chunks_exact(LANES).remainder());
-    let (cs, cr) = (c.chunks_exact(LANES), c.chunks_exact(LANES).remainder());
-    for (qa, ca) in qs.zip(cs) {
-        for ((a, &x), &y) in acc.iter_mut().zip(qa).zip(ca) {
-            *a += x * f32::from(y);
-        }
-    }
-    let tail: f32 = qr.iter().zip(cr).map(|(&x, &y)| x * f32::from(y)).sum();
-    acc.iter().sum::<f32>() + tail
-}
-
-/// Vorberechnete Größen der Anfrage für den Grobscan.
-struct Query<'a> {
-    vector: &'a [f32],
-    sum: f32,
-    norm_sq: f32,
+/// Wiederverwendbarer Arbeitsspeicher für [`FlatIndex::search_into`] (Anfrage-Codes, Heap).
+#[derive(Debug, Default)]
+pub struct FlatScratch {
+    query: Query,
+    heap: BinaryHeap<HeapCandidate>,
 }
 
 /// Eine Seite fester Größe: SQ8-Codes und `f32`-Rohvektoren für `PAGE_SLOTS` aufeinanderfolgende Slots.
@@ -340,6 +366,24 @@ impl FlatIndex {
         k: usize,
         allowed: &RoaringBitmap,
     ) -> Result<Vec<(ChunkSlot, f32)>> {
+        let mut out = Vec::new();
+        self.search_into(query, k, allowed, &mut FlatScratch::default(), &mut out)?;
+        Ok(out)
+    }
+
+    /// Wie [`Self::search`], schreibt aber nach `out` und nutzt `scratch` wieder.
+    ///
+    /// Mit wiederverwendetem `scratch` und `out` allokiert die Suche im eingeschwungenen
+    /// Zustand nicht (`VEC-WP-21`).
+    pub fn search_into(
+        &self,
+        query: &[f32],
+        k: usize,
+        allowed: &RoaringBitmap,
+        scratch: &mut FlatScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        out.clear();
         if query.len() != self.dimension {
             return Err(VectorError::DimensionMismatch {
                 expected: self.dimension,
@@ -349,17 +393,14 @@ impl FlatIndex {
         validate_vector(query)?;
 
         if k == 0 || allowed.is_empty() || self.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
 
-        let q = Query {
-            vector: query,
-            sum: query.iter().sum(),
-            norm_sq: query.iter().map(|x| x * x).sum(),
-        };
+        let FlatScratch { query: q, heap } = scratch;
+        q.prepare(query);
         let rescore_k = k.saturating_mul(2).max(64);
-        let mut heap: BinaryHeap<HeapCandidate> =
-            BinaryHeap::with_capacity(rescore_k.saturating_add(1));
+        heap.clear();
+        heap.reserve(rescore_k.saturating_add(1));
 
         for slot in allowed.iter() {
             if slot >= self.next_slot {
@@ -377,7 +418,7 @@ impl FlatIndex {
             };
 
             let cand = HeapCandidate {
-                distance: sq8_distance(self.metric, &q, code, params),
+                distance: sq8_distance(self.metric, q, code, params)?,
                 slot,
             };
             if heap.len() < rescore_k {
@@ -390,17 +431,18 @@ impl FlatIndex {
             }
         }
 
-        let mut candidates: Vec<(ChunkSlot, f32)> = Vec::with_capacity(heap.len());
-        for cand in heap {
+        out.reserve(heap.len());
+        for cand in heap.drain() {
             let slot = ChunkSlot(cand.slot);
             if let Some(raw_vec) = self.get_raw_vector(slot) {
-                candidates.push((slot, compute_distance_trusted(query, raw_vec, self.metric)?));
+                out.push((slot, compute_distance_trusted(query, raw_vec, self.metric)?));
             }
         }
 
-        candidates.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        candidates.truncate(k);
-        Ok(candidates)
+        // `sort_unstable_by` allokiert nicht; der Schlüssel `(distance, slot)` ist eindeutig.
+        out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        out.truncate(k);
+        Ok(())
     }
 }
 
@@ -422,19 +464,24 @@ mod sq8_tests {
             let qv: Vec<f32> = (0..dim).map(|i| f(i * 3 + 1, seed + 7)).collect();
             let mut code = vec![0u8; dim];
             let p = quantize_into(&x, &mut code);
-            let q = Query {
-                vector: &qv,
-                sum: qv.iter().sum(),
-                norm_sq: qv.iter().map(|v| v * v).sum(),
-            };
+            let mut q = Query::default();
+            q.prepare(&qv);
             let exact_dot: f32 = qv.iter().zip(&x).map(|(a, b)| a * b).sum();
             let l1: f32 = qv.iter().map(|v| v.abs()).sum();
-            let bound = l1 * p.step / 2.0 * 1.001 + 1e-3;
-            let dot_err =
-                (-sq8_distance(DistanceMetric::DotProduct, &q, &code, p) - exact_dot).abs();
+            let x_l1: f32 = x.iter().map(|v| v.abs()).sum();
+            // Fehler aus beiden Quantisierungen plus Produkt der Rundungsfehler.
+            let bound = (l1 * p.step
+                + x_l1 * q.params.step
+                + qv.len() as f32 * p.step * q.params.step / 2.0)
+                / 2.0
+                * 1.001
+                + 1e-3;
+            let dot_err = (-sq8_distance(DistanceMetric::DotProduct, &q, &code, p).unwrap()
+                - exact_dot)
+                .abs();
             assert!(dot_err <= bound, "dot {dot_err} > {bound}");
             let exact_cos = compute_distance_trusted(&qv, &x, DistanceMetric::Cosine).unwrap();
-            let cos = sq8_distance(DistanceMetric::Cosine, &q, &code, p);
+            let cos = sq8_distance(DistanceMetric::Cosine, &q, &code, p).unwrap();
             assert!((cos - exact_cos).abs() < 0.01, "cos {cos} vs {exact_cos}");
         }
     }

@@ -11,6 +11,7 @@
     clippy::cast_possible_truncation
 )]
 
+use contextra_vector::flat::{FlatIndex, FlatScratch};
 use contextra_vector::types::{ChunkSlot, DistanceMetric};
 use contextra_vector::{SearchRequest, VectorIndex};
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
@@ -71,6 +72,22 @@ fn bench_vector_index(c: &mut Criterion) {
                 flat.search(&SearchRequest::new(&queries[qi], 10, &all))
                     .expect("s"),
             )
+        })
+    });
+
+    // B-8: roher Flat-Scan mit wiederverwendetem Scratch (0 Allokationen, `VEC-WP-21`).
+    let mut raw = FlatIndex::new(DIM, DistanceMetric::Cosine).expect("flat");
+    for (i, v) in unit_vectors(n, 7).iter().enumerate() {
+        raw.insert(ChunkSlot(i as u32), v).expect("insert");
+    }
+    let mut scratch = FlatScratch::default();
+    let mut out = Vec::new();
+    group.bench_function(BenchmarkId::new("flat_20k_384_scratch", n), |b| {
+        b.iter(|| {
+            qi = (qi + 1) % queries.len();
+            raw.search_into(&queries[qi], 10, &all, &mut scratch, &mut out)
+                .expect("s");
+            black_box(&out);
         })
     });
 
