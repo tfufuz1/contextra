@@ -44,6 +44,7 @@ tokio-util = { version = "0.7.18", features = ["rt"] }
 
 
 [dev-dependencies]
+contextra-crypto = { workspace = true, features = ["test-utils"] }
 contextra-testkit = { workspace = true }
 libc = "0.2"
 serde_json = { workspace = true }
