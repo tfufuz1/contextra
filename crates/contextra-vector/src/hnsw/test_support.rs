@@ -17,12 +17,6 @@ use super::types::HnswIndex;
 const TEST_SLOT_LIMIT: u32 = 1 << 20;
 
 impl HnswIndex {
-    /// Markiert `id` als gelöscht und repariert die Nachbarn, ohne einen Neuaufbau zu starten.
-    pub(crate) fn retire_for_test(&self, id: ChunkSlot) -> Result<()> {
-        let _guard = self.inner.hot.write_mutex.lock();
-        self.inner.do_delete(id)
-    }
-
     /// Ungefilterte Suche (alle Test-Slots `< 2^20` erlaubt, auch mmap-Knoten); Ergebnis
     /// `(slot, distance)`. Nicht `RoaringBitmap::full()`: das legt ~512 MiB Container an.
     pub(crate) fn search_for_test(&self, query: &[f32], k: usize) -> Result<Vec<(ChunkSlot, f32)>> {

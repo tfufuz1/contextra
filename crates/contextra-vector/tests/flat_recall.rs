@@ -181,7 +181,7 @@ fn search_does_not_copy_seq_log() {
     }
 
     // HNSW deckt [0, 5) ab, Tail enthält [5, 10)
-    index.build_hnsw_prefix(5).expect("build_hnsw_prefix");
+    index.build_hnsw_upto(5).expect("build_hnsw_upto");
     assert_eq!(index.hnsw_covered(), 5);
 
     let mut q = vec![0.0f32; dim];
@@ -221,7 +221,7 @@ fn recall_after_20pct_delete_ge_095() {
         index.insert(ChunkSlot(slot), v).expect("insert");
         allowed.insert(slot);
     }
-    index.build_hnsw_prefix(n).expect("build_hnsw_prefix");
+    index.build_hnsw_upto(n as u32).expect("build_hnsw_upto");
 
     // 20 % der Vektoren löschen (jeden 5. Slot)
     for i in (0..n).step_by(5) {
@@ -278,7 +278,7 @@ fn filtered_1pct_recall() {
     for (i, v) in vectors.iter().enumerate() {
         index.insert(ChunkSlot(i as u32), v).expect("insert");
     }
-    index.build_hnsw_prefix(n).expect("build_hnsw_prefix");
+    index.build_hnsw_upto(n as u32).expect("build_hnsw_upto");
 
     // 1 %-Filter: nur 20 von 2 000 Slots sind erlaubt (|allowed| = 20 <= flat_threshold = 200)
     let mut allowed = RoaringBitmap::new();
@@ -340,7 +340,7 @@ fn restart_without_rebuild() {
         index.insert(ChunkSlot(i as u32), v).expect("insert");
         allowed.insert(i as u32);
     }
-    index.build_hnsw_prefix(150).expect("build_hnsw_prefix");
+    index.build_hnsw_upto(150).expect("build_hnsw_upto");
 
     let q = &vectors[42];
     let req = SearchRequest::new(q, 5, &allowed);

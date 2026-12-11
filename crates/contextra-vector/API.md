@@ -16,8 +16,9 @@
 Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
 
 - **Kern (`hnsw`, `persistence`, `quantize`, `acorn`, `distance`, `error`):**
-  - `VectorConfig` (`metric`, `flat_threshold`, `tail_limit`), `InsertOutcome` (`Inserted`/`TailFull`), `VectorStats` (`len`, `covered`, `tail_len`).
-  - `VectorWriter` (einziger Schreiber, `publish`), `VectorReader` (klonbar, `Send + Sync`, sucht auf dem veröffentlichten Snapshot), `VectorIndex` (Fassade für Tests und Beispiele), `FlatIndex`, `SearchRequest`, `publish::PublishCell`.
+  - `VectorConfig` (`metric`, `flat_threshold`, `tail_limit`, `build_seed`), `InsertOutcome` (`Inserted`/`TailFull`), `VectorStats` (`len`, `covered`, `tail_len`).
+  - `BuildJob` (`run(&AtomicBool)`, rein, deterministisch je `build_seed`), `BuiltGraph`, `PublishOutcome` (`Published`/`Stale`).
+  - `VectorWriter` (einziger Schreiber: `insert`, `retire`, `plan_build`, `build_job`, `publish_build`, `publish`), `VectorReader` (klonbar, `Send + Sync`, sucht auf dem veröffentlichten Snapshot), `VectorIndex` (Fassade für Tests und Beispiele), `FlatIndex`, `SearchRequest`, `publish::PublishCell`.
   - `HnswIndex`, `HnswConfig` (impl `VectorIndex` unter `ports-compat`, `Send + Sync`; `D-35`: RCU-Umbau nur nach ≥ 8-Kern-Contention-Nachweis).
   - `N9-VECTOR-1`: `HnswConfig::validate()` lehnt `m > 127` mit `InvalidInput` ab (Nachbarzähler der Arena sind `u8`), der Builder klemmt `m` auf `4..=127`; `apply_insert` liefert `Result<()>` und hängt bei Fehlern keinen Knoten an.
   - `MmapIndex`, `HnswHeader` (versioniertes Snapshot-Format; durable Schreiben via `tmp → fsync → rename → sync_dir`).

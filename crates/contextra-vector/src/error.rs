@@ -142,6 +142,10 @@ pub enum VectorError {
     /// Verzeichnis-Synchronisation auf dieser Plattform/diesem Dateisystem nicht verfügbar (D-10).
     #[error("directory sync unavailable: {0}")]
     DirSyncUnavailable(String),
+
+    /// Ein Hintergrundjob wurde über sein `cancel`-Flag abgebrochen; der alte Stand bleibt aktiv.
+    #[error("cancelled")]
+    Cancelled,
 }
 
 /// Standard-Ergebnistyp von `contextra-vector`.

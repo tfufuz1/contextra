@@ -6,15 +6,17 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use roaring::RoaringBitmap;
 
 use crate::error::{Result, VectorError};
 use crate::flat::FlatIndex;
+use crate::hnsw::types::DEFAULT_LAYER_SEED;
 use crate::hnsw::{HnswConfig, HnswIndex};
 use crate::publish::PublishCell;
-use crate::types::{ChunkSlot, DistanceMetric};
+use crate::types::{layer_rng, ChunkSlot, DistanceMetric};
 
 /// Standard-Umschaltgrenze zwischen reinem Flat-Scan und HNSW+Tail (SPEC §8.3, `E-V1`).
 pub const DEFAULT_FLAT_THRESHOLD: usize = 20_000;
@@ -32,6 +34,8 @@ pub struct VectorConfig {
     /// Größte Tail-Länge oberhalb von `flat_threshold`; darüber liefert `insert`
     /// [`InsertOutcome::TailFull`] (Rückstau, `D-55`).
     pub tail_limit: usize,
+    /// Seed für die Ebenenwahl im [`BuildJob`]; gleiche Eingabe + Seed ⇒ gleicher Graph.
+    pub build_seed: u64,
 }
 
 impl VectorConfig {
@@ -41,6 +45,7 @@ impl VectorConfig {
             metric,
             flat_threshold: DEFAULT_FLAT_THRESHOLD,
             tail_limit: DEFAULT_TAIL_LIMIT,
+            build_seed: DEFAULT_LAYER_SEED,
         }
     }
 }
@@ -65,6 +70,87 @@ pub struct VectorStats {
     pub covered: u32,
     /// Vektoren mit Slot `>= covered`.
     pub tail_len: usize,
+    /// Im HNSW als gelöscht markierte Knoten (Retire nach dem Aufbau, `I-VEC-4`).
+    pub retired_in_graph: usize,
+}
+
+/// Ergebnis von [`VectorWriter::publish_build`].
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublishOutcome {
+    /// Der neue Graph ist aktiv und für alle Leser veröffentlicht.
+    Published,
+    /// Der Graph passt nicht mehr zum Schreiber (anderer Aufbau veröffentlicht oder ein
+    /// Slot der Eingabe überschrieben); nichts geändert, neu planen.
+    Stale,
+}
+
+/// Reiner CPU-Job für den HNSW-Aufbau über `[0, upto)` (`PLAN` §5.3).
+///
+/// Hält einen Snapshot der Eingabe (geteilte Flat-Seiten), kein I/O, keine Wanduhr.
+/// Ergebnis deterministisch für `(Eingabe, build_seed)`. Läuft auf dem Rechen-Pool der Engine.
+pub struct BuildJob {
+    flat: FlatIndex,
+    upto: u32,
+    retired: RoaringBitmap,
+    metric: DistanceMetric,
+    seed: u64,
+    generation: u64,
+    rewrite_seq: u64,
+}
+
+/// Prüfintervall für das `cancel`-Flag in [`BuildJob::run`].
+const CANCEL_CHECK_INTERVAL: usize = 64;
+
+impl BuildJob {
+    /// Baut den Graphen aus den Roh-`f32` aller nicht zurückgezogenen Slots `< upto`.
+    ///
+    /// Prüft `cancel` alle [`CANCEL_CHECK_INTERVAL`] Vektoren; ein Abbruch liefert
+    /// [`VectorError::Cancelled`] und lässt den Schreiber unverändert.
+    pub fn run(self, cancel: &AtomicBool) -> Result<BuiltGraph> {
+        let hnsw = HnswIndex::try_new_with_rng(
+            HnswConfig {
+                dimension: self.flat.dimension(),
+                distance_metric: self.metric,
+                ..HnswConfig::default()
+            },
+            Arc::new(layer_rng(self.seed)),
+        )?;
+        let input = self
+            .flat
+            .slots_from(0)
+            .take_while(|&slot| slot < self.upto)
+            .filter(|&slot| !self.retired.contains(slot));
+        for (i, slot) in input.enumerate() {
+            if i % CANCEL_CHECK_INTERVAL == 0 && cancel.load(Ordering::Relaxed) {
+                return Err(VectorError::Cancelled);
+            }
+            if let Some(vector) = self.flat.get_raw_vector(ChunkSlot(slot)) {
+                hnsw.insert_sync(ChunkSlot(slot), vector)?;
+            }
+        }
+        Ok(BuiltGraph {
+            hnsw,
+            upto: self.upto,
+            retired: self.retired,
+            generation: self.generation,
+            rewrite_seq: self.rewrite_seq,
+        })
+    }
+
+    /// Obere Grenze (exklusiv) der Eingabe.
+    pub fn upto(&self) -> u32 {
+        self.upto
+    }
+}
+
+/// Fertiger Graph aus [`BuildJob::run`]; wird über [`VectorWriter::publish_build`] aktiv.
+pub struct BuiltGraph {
+    hnsw: HnswIndex,
+    upto: u32,
+    retired: RoaringBitmap,
+    generation: u64,
+    rewrite_seq: u64,
 }
 
 /// Suchanfrage für [`VectorIndex::search`] (abgestimmt mit `contextra-engine`).
@@ -196,6 +282,7 @@ struct View {
     covered: u32,
     /// Vektoren mit Slot `>= covered`.
     tail_len: usize,
+    retired_in_graph: usize,
     flat_threshold: usize,
 }
 
@@ -206,6 +293,7 @@ impl View {
             hnsw: None,
             covered: 0,
             tail_len: 0,
+            retired_in_graph: 0,
             flat_threshold,
         }
     }
@@ -219,6 +307,7 @@ impl View {
             len: self.len(),
             covered: self.covered,
             tail_len: self.tail_len,
+            retired_in_graph: self.retired_in_graph,
         }
     }
 
@@ -339,6 +428,13 @@ pub struct VectorWriter {
     work: View,
     published: PublishCell<View>,
     config: VectorConfig,
+    /// Zurückgezogene Slots (Retire); ein neuer Aufbau lässt sie aus.
+    retired: RoaringBitmap,
+    /// Zählt veröffentlichte Aufbauten; ein `BuiltGraph` mit anderer Generation ist veraltet.
+    generation: u64,
+    /// Zählt Überschreibungen bestehender Slots; ändert sich der Zähler während eines
+    /// Aufbaus, passt dessen Eingabe nicht mehr.
+    rewrite_seq: u64,
 }
 
 impl VectorWriter {
@@ -349,6 +445,9 @@ impl VectorWriter {
             published: PublishCell::new(work.clone()),
             work,
             config,
+            retired: RoaringBitmap::new(),
+            generation: 0,
+            rewrite_seq: 0,
         }
     }
 
@@ -389,6 +488,10 @@ impl VectorWriter {
                 .insert(FlatIndex::new(vector.len(), self.config.metric)?),
         };
         let is_new = flat.get_raw_vector(slot).is_none();
+        if !is_new || slot.0 < flat.next_slot() {
+            // Kein reines Anhängen: ein laufender Aufbau könnte diesen Slot schon gelesen haben.
+            self.rewrite_seq = self.rewrite_seq.wrapping_add(1);
+        }
         if is_new
             && flat.len() >= self.config.flat_threshold
             && self.work.tail_len >= self.config.tail_limit
@@ -402,54 +505,97 @@ impl VectorWriter {
         Ok(InsertOutcome::Inserted)
     }
 
-    /// Markiert `slot` im HNSW-Beschleuniger als gelöscht und löst ab der Schwelle
-    /// (`HNSW_REBUILD_DELETION_RATIO` = 20 %) den Neuaufbau aus (`I-VEC-4`).
+    /// Zieht `slot` zurück (Retire): reine Graph-Buchführung, Sichtbarkeit regelt `allowed`.
     ///
-    /// Wirkt sofort auf den gemeinsam genutzten Graphen; Sichtbarkeit regelt ohnehin `allowed`.
-    pub fn delete(&mut self, slot: ChunkSlot) -> Result<()> {
-        if slot.0 < self.work.covered {
-            if let Some(ref hnsw) = self.work.hnsw {
-                hnsw.delete_sync(slot)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Nimmt die nächsten Tail-Vektoren in Slot-Reihenfolge in den HNSW auf, bis `count`
-    /// Vektoren abgedeckt sind, und schiebt die Präfixgrenze `covered` dahinter.
-    ///
-    /// Bereits veröffentlichte Snapshots behalten ihre alte Grenze und finden neu
-    /// aufgenommene Slots weiter über den Flat-Tail.
-    pub fn build_hnsw_prefix(&mut self, count: usize) -> Result<()> {
-        let Some(ref flat) = self.work.flat else {
-            return Ok(());
-        };
-        let missing = count.saturating_sub(self.hnsw_covered());
-        if missing == 0 {
+    /// Liegt der Slot im Graphen, wird der Knoten markiert und seine Nachbarn repariert;
+    /// es gibt keinen Neuaufbau im Aufruf. Ab 20 % gelöschter Knoten liefert
+    /// [`Self::plan_build`] einen Aufbau (`I-VEC-4`). Wiederholtes Retire ist wirkungslos.
+    pub fn retire(&mut self, slot: ChunkSlot) -> Result<()> {
+        if !self.retired.insert(slot.0) {
             return Ok(());
         }
-        let hnsw = match self.work.hnsw.as_ref() {
-            Some(h) => h,
-            None => self
+        let in_graph = slot.0 < self.work.covered
+            && self
                 .work
-                .hnsw
-                .insert(Arc::new(HnswIndex::try_new(HnswConfig {
-                    dimension: flat.dimension(),
-                    distance_metric: self.config.metric,
-                    ..HnswConfig::default()
-                })?)),
-        };
-        for slot in flat.slots_from(self.work.covered).take(missing) {
-            if let Some(vec_data) = flat.get_raw_vector(ChunkSlot(slot)) {
-                hnsw.insert_sync(ChunkSlot(slot), vec_data)?;
-                self.work.covered = slot.saturating_add(1);
-                self.work.tail_len = self.work.tail_len.saturating_sub(1);
-            }
+                .flat
+                .as_ref()
+                .is_some_and(|flat| flat.get_raw_vector(slot).is_some());
+        if let (true, Some(hnsw)) = (in_graph, self.work.hnsw.as_ref()) {
+            hnsw.retire_sync(slot)?;
+            self.work.retired_in_graph = self.work.retired_in_graph.saturating_add(1);
         }
         Ok(())
     }
 
-    /// Anzahl der im Arbeitsstand vom HNSW-Präfix abgedeckten Vektoren.
+    /// Plant einen Aufbau über alle Slots, wenn der Tail die halbe Grenze erreicht hat
+    /// (oberhalb `flat_threshold`) oder der Graph 20 % gelöschte Knoten trägt.
+    pub fn plan_build(&self) -> Option<BuildJob> {
+        let flat = self.work.flat.as_ref()?;
+        let tail_due = flat.len() > self.config.flat_threshold
+            && self.work.tail_len > 0
+            && self.work.tail_len >= self.config.tail_limit / 2;
+        let repair_due = self
+            .work
+            .hnsw
+            .as_ref()
+            .is_some_and(|hnsw| hnsw.is_rebuild_required());
+        if tail_due || repair_due {
+            self.build_job(flat.next_slot())
+        } else {
+            None
+        }
+    }
+
+    /// Aufbau über `[0, upto)` unabhängig von den Schwellen (Tests, Fassade, erzwungener
+    /// Aufbau). `None`, wenn keine Daten vorliegen.
+    pub fn build_job(&self, upto: u32) -> Option<BuildJob> {
+        let flat = self.work.flat.as_ref()?;
+        let upto = upto.min(flat.next_slot());
+        if upto == 0 {
+            return None;
+        }
+        Some(BuildJob {
+            flat: flat.clone(),
+            upto,
+            retired: self.retired.clone(),
+            metric: self.config.metric,
+            seed: self.config.build_seed,
+            generation: self.generation,
+            rewrite_seq: self.rewrite_seq,
+        })
+    }
+
+    /// Übernimmt einen fertigen Graphen und veröffentlicht ihn atomar (`I-VEC-6`).
+    ///
+    /// Slots ab `upto`, die während des Aufbaus dazukamen, bleiben im Tail. Retires seit
+    /// dem Planen werden im neuen Graphen nachgetragen. Ein veralteter Graph ändert nichts.
+    pub fn publish_build(&mut self, built: BuiltGraph) -> Result<PublishOutcome> {
+        if built.generation != self.generation || built.rewrite_seq != self.rewrite_seq {
+            return Ok(PublishOutcome::Stale);
+        }
+        let Some(ref flat) = self.work.flat else {
+            return Ok(PublishOutcome::Stale);
+        };
+        let mut late_retires = self.retired.clone();
+        late_retires -= &built.retired;
+        late_retires.remove_range(built.upto..);
+        let mut retired_in_graph = 0usize;
+        for slot in late_retires {
+            if flat.get_raw_vector(ChunkSlot(slot)).is_some() {
+                built.hnsw.retire_sync(ChunkSlot(slot))?;
+                retired_in_graph = retired_in_graph.saturating_add(1);
+            }
+        }
+        self.work.tail_len = flat.slots_from(built.upto).count();
+        self.work.covered = built.upto;
+        self.work.retired_in_graph = retired_in_graph;
+        self.work.hnsw = Some(Arc::new(built.hnsw));
+        self.generation = self.generation.wrapping_add(1);
+        self.publish();
+        Ok(PublishOutcome::Published)
+    }
+
+    /// Anzahl der im Arbeitsstand vom HNSW-Präfix abgedeckten Vektoren (inklusive Retires).
     #[inline]
     pub fn hnsw_covered(&self) -> usize {
         self.work.len().saturating_sub(self.work.tail_len)
@@ -559,6 +705,7 @@ impl VectorWriter {
             metric: header.metric,
             flat_threshold,
             tail_limit: usize::MAX,
+            ..VectorConfig::new(header.metric)
         });
         let dim = usize::try_from(header.dimension)
             .map_err(|_| VectorError::Index("Segment dimension overflows usize".into()))?;
@@ -629,9 +776,9 @@ impl VectorIndex {
     pub fn new(metric: DistanceMetric, flat_threshold: usize) -> Self {
         Self {
             writer: VectorWriter::new(VectorConfig {
-                metric,
                 flat_threshold,
                 tail_limit: usize::MAX,
+                ..VectorConfig::new(metric)
             }),
         }
     }
@@ -651,14 +798,36 @@ impl VectorIndex {
         }
     }
 
-    /// Siehe [`VectorWriter::delete`].
+    /// Zieht `slot` zurück und baut den Graphen im Aufruf neu, sobald 20 % der Knoten
+    /// gelöscht sind (`I-VEC-4`). Produktiv plant die Engine diesen Aufbau im Hintergrund.
     pub fn delete(&mut self, slot: ChunkSlot) -> Result<()> {
-        self.writer.delete(slot)
+        self.writer.retire(slot)?;
+        let repair_due = self
+            .writer
+            .work
+            .hnsw
+            .as_ref()
+            .is_some_and(|hnsw| hnsw.is_rebuild_required());
+        if repair_due {
+            self.build_hnsw_upto(self.writer.work.covered)?;
+        }
+        Ok(())
     }
 
-    /// Siehe [`VectorWriter::build_hnsw_prefix`].
-    pub fn build_hnsw_prefix(&mut self, count: usize) -> Result<()> {
-        self.writer.build_hnsw_prefix(count)
+    /// Baut den Graphen im Aufruf über `[0, upto)` und veröffentlicht ihn.
+    pub fn build_hnsw_upto(&mut self, upto: u32) -> Result<()> {
+        let Some(job) = self.writer.build_job(upto) else {
+            return Ok(());
+        };
+        match self
+            .writer
+            .publish_build(job.run(&AtomicBool::new(false))?)?
+        {
+            PublishOutcome::Published => Ok(()),
+            PublishOutcome::Stale => Err(VectorError::Conflict(
+                "Aufbau veraltet trotz exklusivem Schreiber".into(),
+            )),
+        }
     }
 
     /// Anzahl der bereits vom HNSW-Präfix abgedeckten Vektoren.

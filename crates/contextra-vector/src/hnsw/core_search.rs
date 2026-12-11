@@ -396,18 +396,12 @@ impl HnswIndex {
         self.inner.do_insert(id, embedding, 1)
     }
 
-    /// Synchroner Delete-Pfad für `VectorIndex` mit automatischem Neuaufbau ab
-    /// `HNSW_REBUILD_DELETION_RATIO` (20 %, SPEC §8.3, `I-VEC-4`).
-    pub(crate) fn delete_sync(&self, id: ChunkSlot) -> Result<()> {
+    /// Markiert `id` als gelöscht und repariert die Nachbarn, ohne einen Neuaufbau zu starten.
+    /// Den Neuaufbau plant der Aufrufer (`VectorWriter::plan_build`, `I-VEC-4`).
+    pub(crate) fn retire_sync(&self, id: ChunkSlot) -> Result<()> {
         self.ensure_valid_config()?;
-        {
-            let _guard = self.inner.hot.write_mutex.lock();
-            self.inner.do_delete(id)?;
-        }
-        if self.inner.is_rebuild_required() {
-            self.inner.rebuild_sync()?;
-        }
-        Ok(())
+        let _guard = self.inner.hot.write_mutex.lock();
+        self.inner.do_delete(id)
     }
 
     /// Synchrone, rein lesende Suche mit `allowed: &RoaringBitmap` (Ring 0, `I-VEC-1`, `I-VEC-3`).

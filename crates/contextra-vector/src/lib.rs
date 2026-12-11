@@ -45,8 +45,8 @@ pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, Vecto
 pub use flat::FlatIndex;
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{
-    InsertOutcome, SearchRequest, VectorConfig, VectorIndex, VectorReader, VectorStats,
-    VectorWriter, DEFAULT_FLAT_THRESHOLD, DEFAULT_TAIL_LIMIT,
+    BuildJob, BuiltGraph, InsertOutcome, PublishOutcome, SearchRequest, VectorConfig, VectorIndex,
+    VectorReader, VectorStats, VectorWriter, DEFAULT_FLAT_THRESHOLD, DEFAULT_TAIL_LIMIT,
 };
 pub use persistence::{HnswHeader, HnswHeaderFields, MmapIndex};
 pub use quantize::ScalarQuantizer;
