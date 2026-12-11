@@ -17,8 +17,8 @@ use anyhow::Result;
 use std::sync::atomic::AtomicBool;
 
 use contextra_types::ChunkSlot;
-use contextra_vector::DistanceMetric;
 use contextra_vector::index::{SearchRequest, VectorConfig, VectorWriter};
+use contextra_vector::DistanceMetric;
 use contextra_vector::RoaringBitmap;
 use hdrhistogram::Histogram;
 use rand::rngs::StdRng;

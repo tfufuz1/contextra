@@ -15,8 +15,8 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Instant;
 
-use anyhow::{Context, Result};
 use crate::engine_harness::BenchStore;
+use anyhow::{Context, Result};
 use hdrhistogram::Histogram;
 use serde::{Deserialize, Serialize};
 
@@ -307,7 +307,6 @@ pub async fn run_beir_eval(
 
         let elapsed_us = start.elapsed().as_micros() as u64;
         let _ = hist.record(elapsed_us.max(1));
-
 
         ndcg_sum += ndcg_at_k(&retrieved_ids, &relevant_set, 10);
         recall_sum += recall_at_k(&retrieved_ids, &relevant_set, 10);

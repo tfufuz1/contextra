@@ -582,6 +582,16 @@ impl VectorWriter {
         Ok(PublishOutcome::Published)
     }
 
+    /// Gespeicherter `f32`-Rohvektor von `slot` im Arbeitsstand (zum Umschlüsseln und Einfrieren).
+    pub fn raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
+        self.work.flat.as_ref()?.get_raw_vector(slot)
+    }
+
+    /// Belegte Slots des Arbeitsstandes in aufsteigender Reihenfolge.
+    pub fn slots(&self) -> impl Iterator<Item = u32> + '_ {
+        self.work.flat.iter().flat_map(|flat| flat.slots_from(0))
+    }
+
     /// Anzahl der im Arbeitsstand vom HNSW-Präfix abgedeckten Vektoren (inklusive Retires).
     #[inline]
     pub fn hnsw_covered(&self) -> usize {
