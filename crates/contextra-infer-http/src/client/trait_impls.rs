@@ -18,7 +18,6 @@ impl contextra_ports::LlmTextGeneratorStreaming for OllamaClient {
     fn generate_stream<'a>(
         &'a self,
         prompt: &'a str,
-        _config: &'a contextra_types::ConfigFingerprint,
     ) -> contextra_ports::BoxStream<'a, contextra_types::Result<String>> {
         let (tx, rx) = tokio::sync::mpsc::channel::<contextra_types::Result<String>>(32);
         let client = self.clone();

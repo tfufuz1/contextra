@@ -49,7 +49,7 @@ Zählung am HEAD `dd639cc` (`find`, `wc -l`, `grep`): **28** Dateien unter `src/
 
 **Bekannte Defekte und Abweichungen:**
 
-- `ConfigFingerprint` (`misc.rs:525`, SHA-256) hat **noch Nutzer**: `ports/src/embedding.rs:158` (Methodensignatur), `infer-http/src/client/trait_impls.rs:21` und dessen Tests. Die Annahme der Fassung vom 08.12., alle Nutzer entfielen mit `D-135`/`D-140`, stimmt nicht. Entfernung ist deshalb ein Kantenschritt über drei Crates.
+- `ConfigFingerprint` (`misc.rs:525`, SHA-256) hat außerhalb von `types` nur noch den Testnutzer `engine/tests/openie_determinism_and_provenance.rs`; `ports` und `infer-http` sind gelöst (ports Schritt 5). Die Annahme der Fassung vom 08.12., alle Nutzer entfielen mit `D-135`/`D-140`, stimmt nicht. Entfernung ist deshalb ein Kantenschritt über drei Crates.
 - Zwei Kennungsmodule: `ids.rs` (Seq, Slot, Referenzen) und `types/domain/ids.rs` (`DocId`, `TenantId`, `CollectionId`). Das ist historisch, nicht entschieden. Zusammenlegung nur mit eigenem Beleg (kein Format betroffen).
 - `lib.rs` trägt mehrere `#[allow(deprecated)]`.
 - Feature `docid-128` beruft sich auf „ADR-082“, das kein Registereintrag ist (`W-76`).
@@ -197,7 +197,7 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
-| `contextra-ports` | muss `ConfigFingerprint` aus `EmbeddingProvider` lösen (Schritt 6) | `crates/contextra-ports/PLAN.md` §14 |
+| `contextra-ports` | ✔ `ConfigFingerprint` aus `generate_stream` gelöst (ports Schritt 5) | `crates/contextra-ports/PLAN.md` §14 |
 | `contextra-infer-http` | gleiche Ablösung, Typ `ModelFingerprint` bleibt | `crates/contextra-infer-http/PLAN.md` §14 |
 | `contextra-engine` | nutzt `MAX_SEARCH_K` und `validate()` (Schritt 3 ✔, Engine Schritt 4) | `crates/contextra-engine/PLAN.md` §14 |
 | `contextra-store`, `contextra-graph` | Umstellung ihrer Binärleser auf `ByteReader` (Schritt 7) | `crates/contextra-store/PLAN.md` §14, `crates/contextra-graph/PLAN.md` §14 |
@@ -215,3 +215,4 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | 10.12.2026 | `HEAD` | Schritt 4 (alt): Variante `ContextraError::Bincode` und Abhängigkeit `bincode` entfernt; Golden-Tests der Kennungen auf JSON; Arch-Gate `f15_types_ohne_bincode`. `text` behält eigenes `bincode` bis `text` `F1.5` | D-126 |
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt; `ProvenanceRecord` als erledigt geführt; Annahme „`ConfigFingerprint` hat keine Nutzer“ korrigiert (`ports`, `infer-http`); neue Schritte `RP-5` (`MAX_QUERY_K`), `RP-1` (`bytes`), `RP-7` (Codec in `types`), `RP-4` (`pub fn` ≤ 150); Schrittnummern neu vergeben, alte 3/4/5 → 6/✔/5 | D-126, Wurzel-PLAN Rev. 2 |
 | 11.12.2026 | `566f32ff2` | Schritt 3: `HybridQuery::validate()` gegen vorhandenes `MAX_SEARCH_K`, `build()` prüft (Plan korrigiert: kein zweites `MAX_QUERY_K`, kein `MAX_CANDIDATE_FACTOR` ohne Verbraucher); Schritt 4: `bytes` entfernt | D-126, Engine-PLAN §14 |
+| 11.12.2026 | `HEAD` | Gegenstück ports Schritt 5 (`F1.5`): `LlmTextGeneratorStreaming::generate_stream` ohne `ConfigFingerprint` (`ports`, `infer-http`) | RP-4 |

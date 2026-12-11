@@ -181,3 +181,4 @@ Die CLI hängt heute direkt am Client; die Umstellung läuft über `contextra` (
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-138 |
 | 10.12.2026 | `787b54087` | Schritte 1 und 2: `factory.rs` (Fabrik, Fingerprint, Fehlerklassen `is_retryable`), Loopback-Default; Tests `tests/factory.rs` | D-138, D-125 |
 | 10.12.2026 | `2d1f30338` | Schritt 3: LLM-Module samt Tests, Bench-Fall und `Local*`-Hilfstypen entfernt; Arch-Entfernungsliste (`tests/arch`) steht aus (fremdes Eigentum) | D-138, W-50 |
+| 11.12.2026 | `HEAD` | Gegenstück ports Schritt 5 (`F1.5`): `generate_stream` ohne `ConfigFingerprint`-Parameter, Test angepasst | RP-4 |
