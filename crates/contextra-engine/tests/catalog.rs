@@ -2,6 +2,13 @@
 //!
 //! Rot vor der Korrektur, weil `Engine::create_collection` die Id lokal als `len() + 1`
 //! vergab und `Engine::collection` nur einen flüchtigen Zwischenspeicher kannte.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 

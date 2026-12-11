@@ -10,7 +10,12 @@
 //! | `tx_fault_injection` | `t_out_wal_fsync_eio_is_outcome_unknown_and_poisons` (`T-OUT-1…4`) |
 //! | `tx_recovery_and_erasure` | `erase_document_survives_restart` |
 //! | `multi_index_transaction` | `one_commit_updates_every_view` (I-5) |
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 mod support;
 

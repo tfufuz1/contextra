@@ -173,8 +173,8 @@ fn fsclass_tmpfs_wird_ueber_statfs_erkannt() {
 #[test]
 fn fsclass_cloud_muster_ist_zweite_stufe() {
     use contextra_sys::{classify_filesystem, SysFsClass};
-    let dir = tempfile::tempdir_in(std::env::current_dir().unwrap_or_default());
-    let Ok(dir) = dir else { return };
+    let cwd = std::env::current_dir().expect("Arbeitsverzeichnis lesbar");
+    let dir = tempfile::tempdir_in(cwd).expect("Testverzeichnis anlegbar");
     let p = dir.path().join("Dropbox").join("daten");
     assert_eq!(classify_filesystem(&p), SysFsClass::CloudSync);
 }

@@ -178,7 +178,7 @@ impl CollectionHandle {
         let write_outcome = map_commit_outcome(outcome, manifest.version.saturating_add(1))?;
         let seq = match write_outcome {
             WriteOutcome::Committed { seq, .. } => seq,
-            WriteOutcome::Unchanged { .. } => CommitSeq::from_wire(0),
+            WriteOutcome::Unchanged { .. } => CommitSeq::ZERO,
         };
         self.wait_visible(seq).await?;
         Ok(seq)

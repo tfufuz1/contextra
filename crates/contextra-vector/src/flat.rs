@@ -60,14 +60,21 @@ fn quantize_into(vector: &[f32], out: &mut [u8]) -> Sq8Params {
     for (c, &x) in out.iter_mut().zip(vector) {
         // Wertebereich durch `lo`/`hi` begrenzt; `clamp` fängt Rundung ab.
         let code = ((x - lo) * inv).round().clamp(0.0, 255.0);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "auf 0..=255 geklemmt und gerundet, der Cast ist exakt"
+        )]
         let code = code as u8;
         *c = code;
         csum = csum.saturating_add(u32::from(code));
         let r = lo + step * f32::from(code);
         norm_sq += r * r;
     }
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "SQ8-Korrekturterm, Rundung im f32-Fehlerbudget"
+    )]
     let csum = csum as f32;
     Sq8Params {
         lo,
@@ -93,7 +100,7 @@ impl Query {
         self.code.clear();
         self.code.resize(query.len(), 0);
         self.params = quantize_into(query, &mut self.code);
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss, reason = "Dimension < 2^24, in f32 exakt")]
         let n = query.len() as f32;
         self.n = n;
         self.norm_sq = query.iter().map(|x| x * x).sum();
@@ -107,7 +114,10 @@ impl Query {
 #[inline]
 fn sq8_distance(metric: DistanceMetric, q: &Query, code: &[u8], x: Sq8Params) -> Result<f32> {
     let qp = q.params;
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "Grobdistanz, Rundung im f32-Fehlerbudget"
+    )]
     let dc = try_dot_product_u8(&q.code, code)? as f32;
     let dot = q.n * qp.lo * x.lo
         + qp.lo * x.step * x.csum
