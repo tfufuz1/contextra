@@ -159,3 +159,49 @@ async fn search_wrong_dim_is_rejected() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+/// `EN-3` / `I-ENG-4`: Taint wirkt vor Top-k, auch nach einem Neustart.
+///
+/// `t1` (tainted) liegt näher an der Anfrage als `c1`. Greift der Filter erst nach
+/// Top-k, liefert `k = 1` keinen Treffer statt `c1`.
+#[tokio::test]
+async fn taint_excluded_before_topk_after_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    };
+    let name = CollectionName::try_new("en".to_string()).unwrap();
+
+    async fn top1(col: &CollectionHandle) -> Vec<DocKey> {
+        let mut q = SearchQuery::new(TenantId::SYSTEM, 1);
+        q.vector = Some(vec![1.0, 0.0]);
+        let res = col.search(q).await.unwrap();
+        res.hits.into_iter().map(|h| h.doc_key).collect()
+    }
+
+    {
+        let engine = Engine::open(EngineConfig::new(cfg.clone())).await.unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 2, b"fp-v1")
+            .await
+            .unwrap();
+        let mut tainted = write(&name, "t1", "tainted chunk", vec![1.0, 0.0]);
+        if let Some(c) = tainted.chunks.first_mut() {
+            c.flags = RecordFlags::new(true, 1);
+        }
+        col.insert(tainted).await.unwrap();
+        col.insert(write(&name, "c1", "clean chunk", vec![0.8, 0.6]))
+            .await
+            .unwrap();
+        assert_eq!(top1(&col).await, vec![doc_key("c1")], "vor Neustart");
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    let engine = Engine::open(EngineConfig::new(cfg)).await.unwrap();
+    let col = engine.collection(TenantId::SYSTEM, &name).await.unwrap();
+    assert_eq!(top1(&col).await, vec![doc_key("c1")], "nach Neustart");
+    drop(col);
+    engine.close().await.unwrap();
+}

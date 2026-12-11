@@ -15,6 +15,7 @@ use contextra_types::{
     CatalogColId, CommitSeq, ContextraError, DocKey, GenerationId, Result, TenantId,
 };
 use parking_lot::RwLock;
+use roaring::RoaringBitmap;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -59,7 +60,7 @@ impl EngineApplier {
         self.views.read().get(&(tenant, col)).cloned()
     }
 
-    /// Lädt Manifeste und ACL-Bitmaps einer Collection aus dem KV-Bestand neu.
+    /// Lädt Manifeste, ACL- und Taint-Bitmaps einer Collection aus dem KV-Bestand neu.
     ///
     /// `restore` stellt aus Segmenten nur Sichtbarkeit, Vektoren und Text her; Manifeste
     /// liegen im KV. Der KV-Stand nach dem Öffnen enthält auch das WAL nach `S` und ist
@@ -69,6 +70,7 @@ impl EngineApplier {
         tenant: TenantId,
         col: CatalogColId,
         manifests: Vec<(DocKey, DocumentManifest)>,
+        tainted: RoaringBitmap,
     ) {
         let Some(view) = self.view(tenant, col) else {
             return;
@@ -77,6 +79,7 @@ impl EngineApplier {
         st.manifests.clear();
         st.acl_by_label.clear();
         st.no_acl.clear();
+        st.tainted = tainted;
         for (doc_key, manifest) in manifests {
             st.index_manifest(doc_key, manifest);
         }
