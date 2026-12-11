@@ -50,7 +50,7 @@ async fn seed(s: &LsmStorage) {
     let chunk = || StagedOp::PutChunk {
         tenant: tenant(),
         col: COL,
-        record_bytes: Bytes::from_static(b"x"),
+        record_bytes: super::test_record_bytes(),
         vector: None,
     };
     let manifest = StagedDocumentManifest {

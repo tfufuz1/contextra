@@ -5,7 +5,7 @@
 
 use contextra_store::record::{record_key, ChunkRecord};
 use contextra_store::LsmStorage;
-use contextra_types::{ChunkSlot, DocKey, Result, TxId};
+use contextra_types::{ChunkSlot, ContextraError, DocKey, Result, TxId};
 
 use crate::search::fusion::FusedHit;
 use crate::search::scope::QueryScope;
@@ -57,12 +57,14 @@ pub async fn hydrate_once(
     let mut results = Vec::with_capacity(filtered.len());
 
     for (hit, maybe_bytes) in filtered.into_iter().zip(raw_values.into_iter()) {
-        let Some(bytes) = maybe_bytes else {
-            continue;
-        };
-        let Ok(record) = ChunkRecord::decode(&bytes) else {
-            continue;
-        };
+        // Ein im Scope sichtbarer Slot ohne lesbaren Datensatz ist ein Invariantenbruch,
+        // kein leerer Treffer (`D-93`, EN-7).
+        let bytes = maybe_bytes.ok_or_else(|| {
+            ContextraError::Internal(
+                format!("sichtbarer Slot {} ohne ChunkRecord", hit.slot.0).into(),
+            )
+        })?;
+        let record = ChunkRecord::decode(&bytes)?;
         let is_tainted = record.flags.tainted || state.tainted.contains(hit.slot.0);
         if scope.exclude_tainted && is_tainted {
             continue;

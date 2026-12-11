@@ -48,6 +48,7 @@ Orchestriert Dokumentoperationen und Abruf: Vorbereitung eines atomaren Commits,
 | EN-6 | P1 | Falsche Anfragedimension liefert still 0 Treffer mit `degraded=false` (reproduziert). | `search/signals.rs` |
 | EN-7 | P2 | Dekodierfehler werden verschluckt: `if let Ok(rec)` im Applier, `else { continue }` in der Hydration, `.ok()` in `parse_manifest_key`. Verstoß gegen `D-93`. | `apply/mod.rs`, `search/hydrate.rs` |
 | EN-8 | P2 | Hydration liest je Treffer einzeln statt mit einem `multi_get_at`; Textsignal ist O(erlaubte Slots × Terme × Tokens) und läuft unter dem Sicht-Lock. | `search/hydrate.rs`, `signals.rs` |
+| EN-10 | P1 | ✔ behoben: `parse_manifest_key` verwarf Mandant 0 (`SYSTEM`), Manifeste blieben nach `delete` in der Sicht. | `apply/mod.rs` |
 | EN-9 | P2 | Ungenutzt: Kanten `checkpoint`, `text`, `vector`, `tracing`; `filter.rs` (429 Zeilen) ohne Nutzer; `compact_retired_ratio` ohne Wirkung. | Wurzel `RP-1`, `RP-3` |
 
 ## 4. Abhängigkeiten
@@ -171,6 +172,8 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das gehört zum ersten Code-Commit (Schritt 1 bis 3).
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11: Schritt 6 (EN-7). Der Applier bricht bei defektem `ChunkRecord` mit `ApplyInvariantViolation` ab, bevor er die Sicht ändert. `parse_manifest_key` liefert `Result<Option<_>>`: fremde Schlüssel `None`, Manifest-Form mit unzulässigem Inhalt `Err`. Die Hydration meldet fehlende oder defekte Datensätze sichtbarer Slots als Fehler. Dabei gefunden und behoben (EN-10): `TenantId::try_new(0)` lehnt `SYSTEM` ab, daher hat `KvDelete` Manifeste des System-Mandanten nie aus der Sicht entfernt. Tests `decode_tests::*`; Applier-Tests nutzen gültige Datensätze (`test_record_bytes`). Clippy der Engine ist nur noch durch `retired_ratio` (Schritt 12) rot.
 
 - 2026-12-11: Sofortschritte aus §10 umgesetzt. Schritt 1 (erster Teil): `EraseTarget::Slots` → `CapabilityUnsupported`, Löschkern-Anbindung offen. Schritt 2: Mandantenprüfung in `build_scope` (`NotFound`); `collection_by_id` bleibt bis Schritt 13 `pub`. Schritt 4: `validate_query` (`k` in `1..=MAX_SEARCH_K`, Dimension, auch `recall.candidate_k` über `search`), `saturating_mul` in `signals.rs`; ein Proptest über `k` steht noch aus, abgedeckt sind Grenzwerte. Schritt 5: `CommitOutcome::into_result` statt drei eigener Abbildungen (`commit_catalog` entfällt). Nebenbei: Casts im Packer über `sat_usize`. Clippy bleibt rot nur durch EN-7 (Schritt 6) und `retired_ratio` (Schritt 12). Befunde in `docs/fehlerinventar.md` eingetragen.
 
