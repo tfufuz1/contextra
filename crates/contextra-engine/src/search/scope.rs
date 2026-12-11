@@ -123,8 +123,7 @@ impl QueryScope {
 
             // 6. SUPERSEDES-Ausschluss vor Top-k (E-53).
             if !opts.include_superseded {
-                let superseded =
-                    compute_superseded_slots(&state.manifests, &state.supersedes, &allowed);
+                let superseded = compute_superseded_slots(&state.manifests, &state.supersedes);
                 allowed -= &superseded;
             }
         }

@@ -53,10 +53,6 @@ name = "document_lifecycle"
 path = "tests/document_lifecycle.rs"
 
 [[test]]
-name = "supersedes_semantics"
-path = "tests/supersedes_semantics.rs"
-
-[[test]]
 name = "v3e_red"
 path = "tests/v3e_red.rs"
 

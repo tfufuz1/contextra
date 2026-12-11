@@ -116,6 +116,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `3a055b970` | Schritt 2: Gate `d109_kein_sync_all_ausserhalb_sys` mit Rot-Probe (Unit-Test) und `SYNC_AUSNAHMEN` | D-109 |
 | 09.12.2026 | `3a055b970` | Gegenstück crypto Schritt 2: R-2-Typliste `SCHLUESSELTYPEN` mit Gate und Selbsttest | D-131 |
 | 10.12.2026 | `2a8ed41d6` | Schritt 6: Gate `g0_nur_eine_clippy_konfiguration` mit Selbsttest (graph `G0`) | D-93 |
+| 11.12.2026 | `234c11d04` | Gegenstück engine Schritt 7: Ratsche `ENGINE_TEST_PORTIERUNG` (`tests/engine_test_portierung.rs`) mit Rot-Probe; jede Engine-Testdatei ist Ziel, Modul von `integration` oder gelistet; Liste nur sinkend | RF-6 |
 | 10.12.2026 | `HEAD` | Schritt 9: Gates graph `G4` | D-134 |
 | 10.12.2026 | `HEAD` | Schritt 7: Gate `g1_entfallene_graph_symbole_bleiben_draussen` (graph `G1`) | D-134 |
 | 10.12.2026 | `HEAD` | Schritt 8: G2-Gates; Pfadfilter relativ zum Crate (Rot-Probe deckte Fehler auf) | D-134 |
