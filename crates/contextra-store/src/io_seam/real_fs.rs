@@ -219,15 +219,16 @@ impl Vfs for RealFs {
         Ok(res)
     }
 
+    /// Delegiert an den einzigen Verzeichnis-Sync [`contextra_sys::sync_dir`] (RP-8 8.3, B-9);
+    /// Windows meldet dort planmäßig `UnsupportedOnPlatform`, das hier als Erfolg gilt.
     fn sync_dir(&self, path: &Path) -> Result<()> {
-        let f = std::fs::File::open(path).map_err(|e| {
+        contextra_sys::sync_dir(path).map(drop).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 ContextraError::NotFound(path.display().to_string().into())
             } else {
                 ContextraError::Io(e)
             }
-        })?;
-        f.sync_all().map_err(ContextraError::Io)
+        })
     }
 }
 
@@ -298,5 +299,20 @@ impl VfsFile for RealFsFile {
 
     fn sync_all(&self) -> std::io::Result<()> {
         self.file.sync_all()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// RP-8 8.3: Nach der Delegation an `contextra_sys::sync_dir` bleibt ein fehlendes
+    /// Verzeichnis `NotFound`, ein vorhandenes wird ohne Fehler synchronisiert.
+    #[test]
+    fn real_fs_sync_dir_delegates_and_keeps_notfound() {
+        let d = tempfile::tempdir().unwrap();
+        RealFs.sync_dir(d.path()).unwrap();
+        let err = RealFs.sync_dir(&d.path().join("fehlt")).unwrap_err();
+        assert!(matches!(err, ContextraError::NotFound(_)), "{err:?}");
     }
 }

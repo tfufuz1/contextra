@@ -471,6 +471,10 @@ impl DurabilityState {
             self.poisoned.store(true, Ordering::Release);
         }
     }
+    /// Vergiftet den Zustand bedingungslos (Sync-Fehler außerhalb von [`DurableError`]).
+    pub(crate) fn poison(&self) {
+        self.poisoned.store(true, Ordering::Release);
+    }
     /// Zurücksetzen nach erfolgreichem Neuladen.
     pub fn clear(&self) {
         self.poisoned.store(false, Ordering::Release);

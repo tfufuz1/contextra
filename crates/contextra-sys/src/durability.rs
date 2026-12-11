@@ -31,6 +31,7 @@ use std::fs::File;
 use std::io::{Error as IoError, ErrorKind, Result as IoResult, Write};
 use std::path::Path;
 
+use crate::dir::{sync_dir, DirSyncStatus};
 use crate::error::{Error, Result};
 
 #[cfg(test)]
@@ -161,67 +162,6 @@ fn raw_os_sync_file(_file: &File, _metadata_changed: bool) -> Result<()> {
 /// Flasht Dateiinhalt und optional Metadaten auf den physischen Datenträger gemäß den Garantien der Zielplattform.
 pub fn durable_flush_file(file: &File, metadata_changed: bool) -> IoResult<()> {
     raw_os_sync_file(file, metadata_changed).map_err(Into::into)
-}
-
-// ANCHOR[contextra-sys:DUR-FLUSH-DIR-001]
-/// Flasht den Verzeichniseintrag (übergeordnetes Verzeichnis) einer neu erstellten oder umbenannten Datei.
-pub fn durable_flush_dir(path: &Path) -> IoResult<()> {
-    #[cfg(unix)]
-    {
-        let dir = File::open(path)?;
-        durable_flush_file(&dir, true)
-    }
-
-    #[cfg(windows)]
-    {
-        let _ = path;
-        Ok(())
-    }
-
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = path;
-        Err(IoError::new(
-            ErrorKind::Unsupported,
-            "durable_flush_dir is not supported on this target architecture (fail-closed)",
-        ))
-    }
-}
-
-/// Ergebnis eines plattformbewussten Verzeichnis-Syncs (`R-4`, `D-84`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DirSyncStatus {
-    /// Verzeichnis-Metadaten wurden physisch synchronisiert.
-    Synced,
-    /// Die Plattform unterstützt kein Verzeichnis-`fsync` (Windows + `MoveFileExW`).
-    UnsupportedOnPlatform,
-}
-
-/// Synchronisiert ein Verzeichnis und unterscheidet `Synced` vs. `UnsupportedOnPlatform` (`D-84`).
-///
-/// Ein echter I/O-Fehler (`Err`) bedeutet echten Fehler (Poison), während Windows planmäßig
-/// `Ok(DirSyncStatus::UnsupportedOnPlatform)` liefert ohne zu vergiften.
-pub fn sync_dir(path: &Path) -> IoResult<DirSyncStatus> {
-    #[cfg(unix)]
-    {
-        durable_flush_dir(path)?;
-        Ok(DirSyncStatus::Synced)
-    }
-
-    #[cfg(windows)]
-    {
-        let _ = path;
-        Ok(DirSyncStatus::UnsupportedOnPlatform)
-    }
-
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = path;
-        Err(IoError::new(
-            ErrorKind::Unsupported,
-            "sync_dir is not supported on this target architecture (fail-closed)",
-        ))
-    }
 }
 
 /// Benennt `src` atomar nach `dst` um (`MoveFileExW` mit `WRITE_THROUGH` unter Windows, `D-84`).
@@ -468,29 +408,6 @@ mod tests {
     }
 
     #[test]
-    fn test_durable_flush_dir() -> IoResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let test_subdir = temp_dir.join(format!(
-            "contextra_sys_durability_dir_{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&test_subdir)?;
-
-        let file_path = test_subdir.join("data.txt");
-        {
-            let mut file = File::create(&file_path)?;
-            write_all_durable(&mut file, b"test payload")?;
-            durable_flush_file(&file, true)?;
-        }
-
-        durable_flush_dir(&test_subdir)?;
-
-        let _ = std::fs::remove_file(file_path);
-        let _ = std::fs::remove_dir(test_subdir);
-        Ok(())
-    }
-
-    #[test]
     fn test_write_all_durable_empty_buffer() -> IoResult<()> {
         let temp_dir = std::env::temp_dir();
         let file_path = temp_dir.join(format!(
@@ -521,23 +438,6 @@ mod tests {
 
         let _ = std::fs::remove_file(file_path);
         Ok(())
-    }
-
-    #[test]
-    fn test_durable_flush_dir_nonexistent_path() {
-        let nonexistent = std::path::Path::new("/nonexistent_path_contextra_sys_test_12345");
-        #[cfg(unix)]
-        {
-            assert_eq!(
-                durable_flush_dir(nonexistent).err().map(|e| e.kind()),
-                Some(ErrorKind::NotFound)
-            );
-        }
-        #[cfg(windows)]
-        {
-            let res = durable_flush_dir(nonexistent);
-            assert!(res.is_ok());
-        }
     }
 
     // ANCHOR[contextra-sys:INV-SYS-FSYNC-1-TEST-001]
