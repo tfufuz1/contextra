@@ -19,7 +19,7 @@
 // NICHT-OFFENSICHTLICH: metadata signal weight ist in FusionWeights reserviert und liefert via pub fn metadata() 0.0 zurück.
 // SIEHE AUCH: rules/tag_taxonomy.md, DECISIONS.md (ADR-021)
 
-use super::domain::{DocId, EntityId, MemoryType, PprConfig};
+use super::domain::{DocId, EntityId, MemoryType, PprConfig, MAX_SEARCH_K};
 use super::filter::FilterExpr;
 use crate::error::{ContextraError, Result};
 use serde::{Deserialize, Serialize};
@@ -477,6 +477,25 @@ impl HybridQuery {
     pub fn builder() -> HybridQueryBuilder {
         HybridQueryBuilder::default()
     }
+
+    /// Prüft die Eingabegrenzen der Anfrage (I-TYP-5, Wurzel `RP-5`/`B-8`).
+    ///
+    /// Die Grenze sitzt am Typ, damit kein Aufrufer ein unbegrenztes `k` in die Engine trägt.
+    ///
+    /// Die Felder sind öffentlich; wer eine `HybridQuery` per Literal oder Deserialisierung
+    /// erzeugt oder `k` nachträglich ändert, ruft `validate()` vor der Ausführung.
+    ///
+    /// # Errors
+    /// `InvalidInput`, wenn `k == 0` oder `k > MAX_SEARCH_K`.
+    pub fn validate(&self) -> Result<()> {
+        if self.k == 0 || self.k > MAX_SEARCH_K {
+            return Err(ContextraError::invalid_input(format!(
+                "k muss zwischen 1 und {MAX_SEARCH_K} liegen, ist {}",
+                self.k
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Builder for HybridQuery to improve DX.
@@ -609,9 +628,10 @@ impl HybridQueryBuilder {
     /// Builds the `HybridQuery` instance.
     ///
     /// # Errors
-    /// Returns `Err` if query parameters or fusion weights fail validation.
+    /// `InvalidInput`, wenn [`HybridQuery::validate`] die Anfrage ablehnt (`k` außerhalb
+    /// `1..=MAX_SEARCH_K`).
     pub fn build(self) -> Result<HybridQuery> {
-        Ok(HybridQuery {
+        let query = HybridQuery {
             text_query: self.text_query,
             vector_query: self.vector_query,
             graph_start_node: self.graph_start_node,
@@ -628,7 +648,9 @@ impl HybridQueryBuilder {
             has_reranker: false,
             on_signal_failure: self.on_signal_failure,
             k: self.k.unwrap_or(10),
-        })
+        };
+        query.validate()?;
+        Ok(query)
     }
 }
 

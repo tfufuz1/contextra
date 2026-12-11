@@ -184,7 +184,7 @@ Reihenfolge: 6, 7, 1, 2, 8, 3, 9, 4, 10. Die Schritte 6 und 7 hängen von nichts
 | `contextra-cli` | `serve`/`ServerOptions`, `--allow-erase`, Umgebungswerte, Fingerprint-Bytes (Schritte 2, 7) | `crates/contextra-cli/PLAN.md` §14 |
 | `contextra` | Schreiben mit Chunker, `recall`, Nachholen (`FA-04`), `close()`, Erkennung als Re-Export (Schritte 4, 8, 9, 10) | `crates/contextra/PLAN.md` §14 |
 | `contextra-ingest` | reine Erkennungsfunktion für Injection-Muster (Schritt 9) | `crates/contextra-ingest/PLAN.md` §14 |
-| `contextra-types` | `ErrorClass`, `MAX_QUERY_K` bzw. `MAX_SEARCH_K` (Schritt 3) | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-types` | `ErrorClass`, `MAX_SEARCH_K` und `HybridQuery::validate()` (Schritt 3 ✔) | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-engine` | Löschstufen und Collection-Löschung über die Fassade (Schritt 10) | `crates/contextra-engine/PLAN.md` §14 |
 | `contextra-e2e` | `E2E-1` (`FA-03`), `E2E-2` (`FA-04`) | `tests/e2e/PLAN.md` §14 |
 
