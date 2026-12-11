@@ -22,7 +22,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 ahash = { workspace = true, features = ["serde"] }
 blake3 = { workspace = true }
-sha2 = "0.10"
 
 [dev-dependencies]
 proptest = "1.4"

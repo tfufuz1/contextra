@@ -16,7 +16,7 @@ use contextra_engine::collection::crud::{
 #[cfg(feature = "entity-extraction")]
 use contextra_engine::extraction::extract_triples;
 use contextra_ports::{BoxFuture, LlmTextGenerator, TextEmbeddingEngine};
-use contextra_types::{ConfigFingerprint, Result};
+use contextra_types::Result;
 #[cfg(feature = "entity-extraction")]
 use contextra_types::{DocId, EntityId};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -93,14 +93,6 @@ async fn test_openie_extraction_determinism() {
             "OpenIE extraction must be strictly deterministic given identical input and generator"
         );
     }
-
-    // Verify model fingerprint consistency
-    let fp1 = ConfigFingerprint::new("llama-3.2-3b", "Q4_K_M", "extract_prompt_v1", 0.0);
-    let fp2 = ConfigFingerprint::new("llama-3.2-3b", "Q4_K_M", "extract_prompt_v1", 0.0);
-    assert_eq!(
-        fp1, fp2,
-        "Config fingerprints must match for identical extraction settings"
-    );
 }
 
 // ANCHOR[contextra-engine:TST28-002]

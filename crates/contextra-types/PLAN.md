@@ -9,7 +9,7 @@
 | Ring/Klasse | 0 / B (Fundament mit Typvertrag) |
 | Disposition | umbauen (`D-126`) |
 | Stand | 11.12.2026, `HEAD dd639cc` (Revision 2, ersetzt die Fassung vom 08.12.2026) |
-| Reifegrad | stabil im Kern; Altlasten: `sha2`/`ConfigFingerprint`, Features `docid-128` und `auto-extraction-opt-out`, ungenutztes `bytes`, keine Eingabegrenze für `k` |
+| Reifegrad | stabil im Kern; offen: Binär-Codec (Schritt 7), `pub fn`-Abbau (Schritt 8) |
 | Entscheidungen | D-126, D-110, D-111, D-77, D-94, D-151 (offen, RF-1) |
 | Befunde | `W-53`, `W-76`, `AU-S02`, Wurzel-Plan `B-8` (Überlauf `candidate_k`), `RP-1`, `RP-5`, `RP-7` |
 | SPEC | §3.1, §4 R-1, R-6, R-9, §5.1 |
@@ -40,7 +40,7 @@ Zählung am HEAD `dd639cc` (`find`, `wc -l`, `grep`): **28** Dateien unter `src/
 | `ErrorClass` + `class()` + `retryable()` | ✔ | ✔ | ✔ | – | `error.rs:612…655`, Test `error_class_suite` |
 | ohne `bincode` | ✔ | ✔ | ✔ | – | Abhängigkeit entfernt (Fassung 10.12.); `text` und `graph` führen eigenes `bincode` (P7.6) |
 | `ProvenanceRecord` hier | ✔ | ✔ | ◐ | – | `provenance.rs` (300 Zeilen), Re-Export in `lib.rs`; Roundtrip-Test nicht gefunden |
-| ohne `sha2` | ✔ | ✗ | ✗ | – | `sha2 = "0.10"` in `Cargo.toml`; Nutzung nur `types/domain/misc.rs:533` (`ConfigFingerprint::new`) |
+| ohne `sha2` | ✔ | ✔ | ✔ | – | `ConfigFingerprint` und `sha2` entfernt (Schritt 6); `cargo tree -p contextra-types -e normal \| rg sha2` leer |
 | `DocId` fest `u64` | ✔ | ✔ | ✔ | – | Feature `docid-128` entfernt (Schritt 5), auch in `text`, `store`, `graph`; `DocIdWidth::current()` fest `Bit64`, `Bit128` bleibt nur zum Lesen alter Schemata |
 | Feature `auto-extraction-opt-out` entfernt | ✔ | ✔ | ✔ | – | entfernt (Schritt 5); Engine-Tests ohne `cfg!`-Zweige |
 | ohne `bytes` | ✔ | ✔ | ✔ | – | entfernt (Schritt 4); Probe `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-types --lib` grün |
@@ -59,7 +59,7 @@ Zählung am HEAD `dd639cc` (`find`, `wc -l`, `grep`): **28** Dateien unter `src/
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
 | intern | – | – | Ring 0, Wurzel (I-TYP-4) |
-| extern | `thiserror`, `serde`, `serde_json`, `ahash`, `blake3`, `sha2` | ohne `sha2`, ohne `bytes` | R-7, R-8, Wurzel `RP-1` |
+| extern | `thiserror`, `serde`, `serde_json`, `ahash`, `blake3` | erreicht | R-7, R-8, Wurzel `RP-1` |
 | dev | `proptest`, `criterion` | wie heute | Codec-Proptests, Bench |
 
 `ahash` ist im Ziel erlaubt (kein `std::HashMap` in Entscheidungslogik, R-3).
@@ -153,12 +153,12 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | 3 | `RP-5` | ✔ `HybridQuery::validate()` gegen `MAX_SEARCH_K`, `build()` ruft es auf | `hybrid_query_rejects_huge_k` | erledigt (11.12.); Engine-Übernahme im Engine-PLAN Schritt 4 | S | 0 % |
 | 4 | `RP-1` | ✔ `bytes` entfernt, Doku `lib.rs:18` korrigiert | Lint-Probe (war rot: `bytes`) | erledigt (11.12.) | S | 0 % |
 | 5 | `F1.5` | ✔ `docid-128` und `auto-extraction-opt-out` entfernt; `schema.rs` ohne `cfg!` | `--all-features`-Build ohne `u128`-Zweig | erledigt (11.12.) | S | 100 % der Zweige |
-| 6 | `F1.5` | **Kantenschritt:** `ConfigFingerprint` aus `ports/embedding.rs` (Signatur `158`) und `infer-http` (`trait_impls.rs:21`, Tests `1532…1586`) lösen, danach in `types` löschen, danach `sha2` entfernen | `cargo tree -p contextra-types -e normal \| rg sha2` leer (rot: vorhanden) | keine `sha2`-Kante, `ports`/`infer-http` bauen | M | 90 % |
+| 6 | `F1.5` | ✔ **Kantenschritt:** `ConfigFingerprint` aus `ports/embedding.rs` (Signatur `158`) und `infer-http` (`trait_impls.rs:21`, Tests `1532…1586`) lösen, danach in `types` löschen, danach `sha2` entfernen | `cargo tree -p contextra-types -e normal \| rg sha2` leer | erledigt (11.12.) | M | 90 % |
 | 7 | `RP-7` | `codec.rs`: `ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`, `CodecFault` | Unit- und Proptests, `byte_reader_never_panics`, Fuzz `fuzz_byte_reader` (rot: Modul fehlt) | Fuzz ≥ 10 Min. ohne Panic; Umstellung der Formate erfolgt in `store`/`graph` | M | 0 % |
 | 8 | `RP-4` | toter Code in `types` (Compiler-Methode: `pub` verengen, `dead_code` lesen), Zusammenlegung der zwei `ids`-Module nur bei Beleg | `cargo check --workspace --all-targets` zeigt Brüche | `pub fn` ≤ 150 (Zähltest) | M | – |
 | 9 | `V1` | Test `provenance_roundtrip` und Golden für `ErrorDto`-JSON (Draht stabil) | – | grün | S | 0 % |
 
-**Reihenfolge:** 6 (kleiner); 6 erst nach Abstimmung mit `ports`/`infer-http`; 7 vor der Codec-Umstellung im `store` (Wurzel `P5`, `RP-7`); 8 zuletzt.
+**Reihenfolge:** 7 vor der Codec-Umstellung im `store` (Wurzel `P5`, `RP-7`); 8 zuletzt.
 
 ## 11. Teststrategie
 
@@ -175,7 +175,7 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | --- | --- | --- | --- |
 | Fehlergröße | `const assert` | ≤ 24 B | ✔ |
 | `ErrorClass` total | `tests/arch` | kein `_ =>` | ✔ (Test), Arch-Gate neu |
-| Abhängigkeiten | `cargo tree -p contextra-types -e normal` | ohne `bincode`, `sha2`, `bytes` | rot bis Schritt 6 |
+| Abhängigkeiten | `cargo tree -p contextra-types -e normal` | ohne `bincode`, `sha2`, `bytes` | ✔ |
 | Ungenutzte Abhängigkeiten | `tools/cc/unused_deps.sh` (Wurzel `RP-1`) | Liste leer | ✔ (`bytes` entfernt) |
 | Eingabegrenze | `hybrid_query_rejects_huge_k` | grün | ✔ |
 | `pub fn`-Zähltest | Zähltest | ≤ 150 | 203, rot |
@@ -216,3 +216,4 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | 11.12.2026 | `566f32ff2` | Schritt 3: `HybridQuery::validate()` gegen vorhandenes `MAX_SEARCH_K`, `build()` prüft (Plan korrigiert: kein zweites `MAX_QUERY_K`, kein `MAX_CANDIDATE_FACTOR` ohne Verbraucher); Schritt 4: `bytes` entfernt | D-126, Engine-PLAN §14 |
 | 11.12.2026 | `HEAD` | Gegenstück ports Schritt 5 (`F1.5`): `LlmTextGeneratorStreaming::generate_stream` ohne `ConfigFingerprint` (`ports`, `infer-http`) | RP-4 |
 | 11.12.2026 | `HEAD` | Schritt 5: Features `docid-128` und `auto-extraction-opt-out` entfernt (types, text, store, graph, Engine-/Testkit-Tests); toter Test `docid_128_tombstone_resolution` gelöscht; Plattenformate unverändert (graph-Codec schreibt weiter 16 Byte) | D-126, I-TYP-3 |
+| 11.12.2026 | `HEAD` | Schritt 6: `ConfigFingerprint` und `sha2` entfernt (letzter Nutzer: ein nicht eingebundener Engine-Test, Befund `EN-ORPHAN-1`) | D-135, D-140 |

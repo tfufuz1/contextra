@@ -81,24 +81,6 @@ fn test_cache_directive_variants_and_serde() {
 }
 
 #[test]
-/// Prüft Konstruktion und Extraktion von Werten aus `ConfigFingerprint`.
-fn test_config_fingerprint_builder_and_extractors() {
-    let fp =
-        ConfigFingerprint::new("model_a", "Q8_0", "template_content", 0.7).with_threshold(0.85);
-
-    assert_eq!(fp.model_id, "model_a");
-    assert_eq!(fp.quantization, "Q8_0");
-    assert_eq!(fp.temperature(), 0.7);
-    assert_eq!(fp.threshold(), 0.85);
-
-    let fp_def = ConfigFingerprint::default();
-    assert_eq!(fp_def.model_id, "default");
-    assert_eq!(fp_def.quantization, "F16");
-    assert_eq!(fp_def.temperature(), 0.0);
-    assert_eq!(fp_def.threshold(), 0.0);
-}
-
-#[test]
 /// Prüft verschachtelte Token-Reservierungen und die selektive Rückerstattung beim Verwerfen.
 fn test_token_budget_reservations_and_concurrent_drops() {
     let budget = TokenBudget::new(2000, 200);
@@ -143,18 +125,6 @@ fn test_resource_tracker_and_budget_backpressure() {
 }
 
 proptest! {
-    #[test]
-        /// Property-Test: Bit-exakter Erhalt von Temperatur und Schwellenwerten in `ConfigFingerprint`.
-    fn prop_config_fingerprint_bit_exact_floats(temp in proptest::num::f32::ANY, thresh in proptest::num::f32::ANY) {
-        let fp = ConfigFingerprint::new("m", "q", "t", temp).with_threshold(thresh);
-        if !temp.is_nan() {
-            prop_assert_eq!(fp.temperature(), temp);
-        }
-        if !thresh.is_nan() {
-            prop_assert_eq!(fp.threshold(), thresh);
-        }
-    }
-
     #[test]
         /// Property-Test: Vollständiger Serde-Roundtrip für `ModelFingerprint`.
     fn prop_model_fingerprint_serde_roundtrip(hash in prop::array::uniform32(proptest::num::u8::ANY), model in "\\PC*", quant in "\\PC*") {

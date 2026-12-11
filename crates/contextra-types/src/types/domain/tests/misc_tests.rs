@@ -1,4 +1,4 @@
-//! Unittests für Graph-Entitäten, Edges, WorkflowState und ConfigFingerprint.
+//! Unittests für Graph-Entitäten, Edges und WorkflowState.
 //! Stellt sicher, dass Serialisierungen und Invarianten intakt bleiben.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
