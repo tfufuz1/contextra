@@ -11,7 +11,7 @@ BENCHMARK_EVIDENCE_ANALYSE_2026-11-28.md / IMPLEMENTIERUNGSPLAN_VERIFIKATION_UND
   python3 contextra_bench_all.py --profil smoke        # Funktionstest der Pipeline (Minuten bis ~1 h; ohne deep)
   python3 contextra_bench_all.py --profil max          # maximale Tiefe
   python3 contextra_bench_all.py --list                # Plan zeigen, nichts ausfuehren
-  python3 contextra_bench_all.py --gruppen setup,stress --only mvcc,store
+  python3 contextra_bench_all.py --gruppen setup,stress --only store,engine
   python3 contextra_bench_all.py --data-dir /mnt/nvme/bench --tune        # echtes Blockgeraet, Governor/Swap
   python3 contextra_bench_all.py --resume evidence/bench-...
   python3 contextra_bench_all.py --vergleich evidence/bench-A evidence/bench-B     # Exit 1 bei Regression
@@ -21,7 +21,7 @@ Gruppen (Reihenfolge = Ausfuehrung):
            Dateisystem + fsync-Probe, memlock, dirty/Lock-Hash)
   build    jedes Bench-Ziel einzeln bauen (Zeit, CPU, Spitzen-RSS); Fehler bleiben isoliert
   check    fmt, clippy, cargo-deny, cargo-audit, unsafe-Inventar, Panic-Flaeche, strace-Nachweis des fsync-Syscalls
-  stress   Tests im Release-Modus je Crate (zuerst die Kern-Crates mvcc/store/vector/simd/graph/sys/db/engine),
+  stress   Tests im Release-Modus je Crate (zuerst die Kern-Crates store/engine/vector/simd/graph/sys),
            par/threads=1/2xCPU + --include-ignored; required-features werden aktiviert; Flake-/Hang-/Crash-Erkennung
   bench    jedes Criterion-Ziel mit Zeitbudget, Teilergebnissen, adaptiver Wiederholung (CV>30 % -> 5 Laeufe);
            Median, Min, MAD, CV; Plausibilitaetspruefung (No-Op-Sync, Setup-dominiert, nur-Zeit-statt-Recall)
@@ -172,14 +172,14 @@ BUDGETS = {
     "binary_edge_regression": dict(timeout_min=90),
     "harness_scale": dict(timeout_min=120, mem_limit_gib=6),
 }
-STRESS_PRIORITY = ["mvcc", "store", "vector", "simd", "graph", "sys", "db", "engine"]  # zuerst, da bisher PENDING
+STRESS_PRIORITY = ["store", "engine", "vector", "simd", "graph", "sys", "text", "types"]  # Kern-Crates zuerst (mvcc/db existieren seit der Verschmelzung nicht mehr)
 CORE_STRESS = set(STRESS_PRIORITY)
-LOOM_CRITICAL = ("mvcc", "store", "engine", "graph")  # ohne Loom-Targets = gemeldete Luecke
-TSAN_CRATES = ("store", "engine", "mvcc", "vector", "graph")
-ASAN_EXTRA_CRATES = ("store", "mvcc", "vector")
+LOOM_CRITICAL = ("store", "engine", "testkit")  # ohne Loom-Targets = gemeldete Luecke
+TSAN_CRATES = ("store", "engine", "vector", "graph")
+ASAN_EXTRA_CRATES = ("store", "vector")
 MIRI_EXTRA_CRATES = ("store",)
 UNSAFE_ISLANDS = {"contextra-simd", "contextra-sys"}
-DURABILITY_CRATES = {"durable-fs", "store", "sys", "checkpoint", "engine", "db"}
+DURABILITY_CRATES = {"store", "sys", "checkpoint", "engine"}
 LOAD_PER_CPU_MAX = 0.25
 FSYNC_MIN_US = 20.0
 NOISY_CV = 30.0
@@ -4073,7 +4073,7 @@ def main() -> int:
     ap.add_argument("--budget-file", help="Zeitbudgets je Bench-Ziel (TOML ab Python 3.11, sonst JSON)")
     ap.add_argument("--no-fix-manifests", action="store_true", help="fehlendes `harness = false` NICHT voruebergehend ergaenzen")
     ap.add_argument("--min-queries", type=int, default=200, help="Mindestzahl Abfragen im Retrieval-Harness")
-    ap.add_argument("--core-stress-runs", type=int, help="Mindest-Stresslaeufe fuer mvcc/store/vector/simd/graph/sys/db/engine (Standard je Profil)")
+    ap.add_argument("--core-stress-runs", type=int, help="Mindest-Stresslaeufe fuer store/engine/vector/simd/graph/sys (Standard je Profil)")
     ap.add_argument("--include-ignored", action="store_true", help="ignorierte Tests auch in laptop/eco/smoke ausfuehren")
     ap.add_argument("--stress-runs", type=int, help="Stresslaeufe je Crate ueberschreiben (z. B. 20)")
     ap.add_argument("--loom-preemptions", type=int, help="LOOM_MAX_PREEMPTIONS (Standard je Profil)")
