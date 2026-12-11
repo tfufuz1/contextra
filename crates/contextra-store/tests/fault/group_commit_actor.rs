@@ -174,3 +174,120 @@ async fn torn_write_tail_is_cut_and_never_acked() {
         reopened.close().await.expect("close");
     }
 }
+
+/// Applier, der nach dem Scharfschalten genau den nächsten Batch anhält, bis der Test
+/// ihn freigibt. Hält den Applier-Task hinter einer dauerhaften Gruppe fest.
+struct HoldingApplier {
+    armed: std::sync::atomic::AtomicBool,
+    entered: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl contextra_ports::CommitApplier for HoldingApplier {
+    fn apply_batch(
+        &self,
+        _batch: &contextra_ports::DurableBatch,
+    ) -> Result<(), contextra_ports::ApplyInvariantViolation> {
+        if self.armed.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            if let Some(tx) = self.entered.lock().expect("lock").take() {
+                tx.send(()).expect("entered");
+            }
+            self.release.lock().expect("lock").recv().expect("release");
+        }
+        Ok(())
+    }
+
+    fn restore(&self, _views: &contextra_ports::FrozenViews) -> contextra_types::Result<()> {
+        Ok(())
+    }
+
+    fn freeze_at(
+        &self,
+        seq: contextra_types::CommitSeq,
+    ) -> contextra_types::Result<contextra_ports::FrozenViews> {
+        Ok(contextra_ports::FrozenViews {
+            seq,
+            collections: Vec::new(),
+        })
+    }
+}
+
+/// `SB-23`/Schritt 6: Eine Gruppe, deren `fsync` gelungen ist, wird `Committed` quittiert,
+/// auch wenn die Folgegruppe ausfällt, bevor der Applier sie publiziert hat.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn durable_group_reports_committed_when_next_fails() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let applier = Arc::new(HoldingApplier {
+        armed: std::sync::atomic::AtomicBool::new(false),
+        entered: std::sync::Mutex::new(Some(entered_tx)),
+        release: std::sync::Mutex::new(release_rx),
+    });
+    let store = Arc::new(
+        LsmStorage::open_with_applier(cfg.clone(), applier.clone())
+            .await
+            .expect("open"),
+    );
+    assert!(matches!(
+        store.submit_commit(create("base")).await,
+        CommitOutcome::Committed(_)
+    ));
+
+    // A: dauerhaft, hält den Applier-Task fest.
+    applier
+        .armed
+        .store(true, std::sync::atomic::Ordering::Release);
+    let a = {
+        let s = Arc::clone(&store);
+        tokio::spawn(async move { s.submit_commit(create("a")).await })
+    };
+    tokio::task::spawn_blocking(move || entered_rx.recv().expect("applier hält"))
+        .await
+        .expect("join");
+
+    // B: eigener Append (Nr. 1, kurz gehalten), danach C: Append Nr. 2 schlägt fehl.
+    let latch = Latch::new();
+    let _hold = store
+        .faults()
+        .arm(TxMatch::Nth(1), Action::Block(latch.clone()));
+    let _fail = store
+        .faults()
+        .arm(TxMatch::Nth(2), Action::Fail(std::io::ErrorKind::Other));
+    let b = {
+        let s = Arc::clone(&store);
+        tokio::spawn(async move { s.submit_commit(create("b")).await })
+    };
+    latch.entered().await;
+    let c = {
+        let s = Arc::clone(&store);
+        tokio::spawn(async move { s.submit_commit(create("c")).await })
+    };
+    latch.release();
+    let c = c.await.expect("join");
+    assert!(
+        !matches!(c, CommitOutcome::Committed(_)),
+        "C darf nicht quittiert sein: {c:?}"
+    );
+    assert!(store.is_poisoned(), "C muss den Store vergiften");
+
+    release_tx.send(()).expect("release");
+    let a = a.await.expect("join");
+    let b = b.await.expect("join");
+    assert!(matches!(a, CommitOutcome::Committed(_)), "A: {a:?}");
+    assert!(matches!(b, CommitOutcome::Committed(_)), "B: {b:?}");
+
+    drop(store);
+    let reopened = LsmStorage::open(cfg).await.expect("reopen");
+    for name in ["base", "a", "b"] {
+        assert!(
+            exists(&reopened, name).await,
+            "{name}: quittiert, aber verloren"
+        );
+    }
+    reopened.close().await.expect("close");
+}

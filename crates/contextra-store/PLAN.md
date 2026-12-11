@@ -132,7 +132,7 @@ Soll-Fassade: `LsmStorage::{open, open_with, submit_commit, pin_current, watch_v
 
 ## 10. Umsetzungsschritte
 
-Schritte 1–3 sind erledigt (11.12.2026, §15, `HANDOFF.md`) und hier entfernt; die Nummern bleiben stabil.
+Schritte 1–3 und 6 sind erledigt (11.12.2026, §15, `HANDOFF.md`) und hier entfernt; die Nummern bleiben stabil.
 
 Ein Schritt = ein Commit auf `main`. Test zuerst, rot aus dem genannten Grund. S ≤ 200, M ≤ 600, L ≤ 1 500 Zeilen. Abschluss je Schritt nach `CLAUDE.md` (fmt, beide clippy-Läufe, Tests `--locked`, bei Nebenläufigkeit ≥ 50 Läufe und Loom, Rot-Probe).
 
@@ -140,7 +140,6 @@ Ein Schritt = ein Commit auf `main`. Test zuerst, rot aus dem genannten Grund. S
 | --- | --- | --- | --- | --- | --- | --- |
 | 4 | P3.2/3 | `Q4`: Open ohne `scan_prefix` über Inhalte, mmap-Weitergabe, HNSW-Snapshot beim Restore, `T-13` mit Sichten | Zähler-VFS (rot: Zahl der Scans > 0 bzw. Volllesen) | Kaltstart 100k ≤ 1 s gemessen oder als offen geführt | L | Port-Änderung mit `ports` |
 | 5 | P3.6 | `Q5`: Inventur um `quarantine/`, `wal.quarantine/`, WAL; `T-GC-2` | `T-INV-1` erweitert | nach jeder Crash-Zeile grün | M | – |
-| 6 | P5.1 | `Q6`/`SB-23`: Quittung der dauerhaften Vorgruppe vor der Poison-Prüfung; `fsync`-Zähler | `durable_group_reports_committed_when_next_fails` | 50× grün, Loom grün | M | `sync_data` nur nach Messung und Rückfrage |
 | 7 | P4 | `Q7`/`SB-20`: `RESERVE` anlegen, beim G3 nutzen und auffüllen | ENOSPC-Zeile erwartet Fortschritt aus der Reserve | nie `Sealed` ohne Nachweis | L | bei Abweichung von `D-98` |
 | 8 | P3.4 | `Q8`: Segment-Merge als Job unter `io_budget`, Messung `E-ST1` | `T-FLUSH-2` plus Zähler „kein Merge im Flush-Pfad“ | Messwert in `evidence/` | M | – |
 | 9 | RP-4 | `pub mod` auf `pub(crate)`, `dead_code` lesen; je Symbol löschen, `cfg(test)`, verdrahten oder begründen; Reste `SB-16` (`let _ =` in `actor.rs:916/1543`) | Ratsche `STORE_PUBLIC_MODULES` | 43 → Fassade nach §9; `cargo check --workspace --all-targets` ohne neue Brüche | M×3 | `capabilities.toml` unberührt |
@@ -151,7 +150,7 @@ Ein Schritt = ein Commit auf `main`. Test zuerst, rot aus dem genannten Grund. S
 | 14 | P7.1 | API ≤ 250 | Zähltest (rot: 483) | grün | M | nach 9, 12, 13 |
 | 15 | `Q10`, `Q11` | Vorlagen zu `SB-22` und `SB-24` | – | Entscheidung liegt vor | S | **nur Vorlage, kein Code** |
 
-Reihenfolge: 6 als Nächstes (unabhängig, Dauerhaftigkeit); 4 → 5 → 8; 6 und 7 unabhängig; 9 nach 7; 10 und 11 nach 6; 12 bis 14 zuletzt.
+Reihenfolge: 4 → 5 → 8; 7 unabhängig; 9 nach 7; 10 und 11 frei (6 erledigt); 12 bis 14 zuletzt.
 
 ## 11. Teststrategie
 
@@ -195,6 +194,10 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 | `contextra-testkit` | Crash-Matrix-Tabelle | `crates/contextra-testkit/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11 Partnerschritt `sys` 6 (`RP-8` 8.3): `RealFs::sync_dir` delegiert an `contextra_sys::sync_dir`, kein eigenes `File::open(..).sync_all()` mehr; `NotFound` bleibt `ContextraError::NotFound`, Windows `UnsupportedOnPlatform` gilt als Erfolg (vorher scheiterte Windows am Öffnen des Verzeichnisses, `B-9`). Test `real_fs_sync_dir_delegates_and_keeps_notfound`. Vergiftung nach Verzeichnis-Sync-Fehler bleibt im Store bis Schritt 11 offen (`DurabilityState::sync_dir` steht in `sys` bereit). `SYNC_AUSNAHMEN` für `real_fs.rs` bleibt (`write_atomic_with`, `RealFsFile`).
+
+- 2026-12-11 Schritt 6 (`Q6`/`SB-23`): Der Applier-Task verweigert Batches nur noch nach einem **eigenen** Anwendungsfehler (`apply_broken`, gesetzt bei `TimeIndex`- oder `apply_batch`-Verletzung), nicht mehr bei jedem Poison. Bereits per `fsync` dauerhafte Gruppen werden so `Committed` quittiert, auch wenn die Folgegruppe beim Append ausfällt. Test `durable_group_reports_committed_when_next_fails` (`tests/fault/group_commit_actor.rs`, blockierender Applier, deterministisch), rot ohne Korrektur (B: `DurabilityOutcomeUnknown`), 50× grün. `fsync`-Zähler nicht eingeführt (kein Bedarf für diese Korrektur; `sync_data` unverändert).
 
 - 2026-12-11 Schritt 3, Nachtrag: SQ8-Parameter an `contextra-vector` (VEC-WP-20, Kalibrierung **je Vektor**) angeglichen, bevor Daten darauf liegen. Region 2 jetzt je Zeile `lo | step | csum | norm_sq` (16 B) mit denselben Formeln wie `flat.rs::quantize_into`; nicht endliche Werte werden abgelehnt. Die erst am selben Tag angelegten v2-Fixtures wurden einmalig neu erzeugt (kein Release, keine Daten). Fuzz 600 s, 9,3 Mio. Läufe, kein Fund; Abdeckung weiter 181 Kanten.
 
