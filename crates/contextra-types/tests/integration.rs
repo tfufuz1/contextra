@@ -16,6 +16,8 @@ mod error_dto_and_schema_suite;
 mod filter_expressions_suite;
 #[path = "golden_bytes_suite.rs"]
 mod golden_bytes_suite;
+#[path = "hybrid_query_limits_suite.rs"]
+mod hybrid_query_limits_suite;
 #[path = "importance_decay_suite.rs"]
 mod importance_decay_suite;
 #[path = "model_fingerprint_and_schema_suite.rs"]

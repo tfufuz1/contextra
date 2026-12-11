@@ -161,7 +161,7 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
 | `contextra-store` | Löschkern (Schritt 1), `compact_collection` (12), Altpfad blockiert durch diese Tests (7, 8) | `crates/contextra-store/PLAN.md` §14 |
-| `contextra-types` | `MAX_SEARCH_K` (existiert, Schritt 4); der `types`-Plan plant `MAX_QUERY_K`, das ist zusammenzulegen | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-types` | `MAX_SEARCH_K` (Schritt 4) und `HybridQuery::validate()` (types Schritt 3 ✔, zusammengelegt) | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-vector`, `contextra-text` | Anschluss (14) | jeweils §14 |
 | `contextra-ports` | synchrone Index-Traits (14) | `crates/contextra-ports/PLAN.md` §14 |
 | `contextra-crypto` | `InstallKey`, `SecretString`: `with_passphrase(String)` auf `SecretString` umstellen | `crates/contextra-crypto/PLAN.md` §14 |
