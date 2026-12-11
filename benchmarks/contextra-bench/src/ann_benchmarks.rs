@@ -14,9 +14,12 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::Result;
-use contextra_ports::VectorIndex;
-use contextra_types::{DistanceMetric, DocId, TxId};
-use contextra_vector::{HnswConfig, HnswIndex};
+use std::sync::atomic::AtomicBool;
+
+use contextra_types::ChunkSlot;
+use contextra_vector::DistanceMetric;
+use contextra_vector::index::{SearchRequest, VectorConfig, VectorWriter};
+use contextra_vector::RoaringBitmap;
 use hdrhistogram::Histogram;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -167,28 +170,37 @@ pub async fn run_ann_benchmark(
     let mut max_recall = 0.0f64;
     let mut overall_hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)?;
 
+    // Ein Aufbau für alle `ef`-Werte: Flat-Tail füllen, HNSW-Präfix über alle Slots bauen und
+    // veröffentlichen (Weg der Engine, `VectorWriter` + `BuildJob`). `m` und `ef_construction`
+    // sind im Index fest (`HnswConfig::default`); die Parameter bleiben für die Ergebnisbeschriftung.
+    let _ = (m, ef_construction);
+    let mut writer = VectorWriter::new(VectorConfig {
+        metric: DistanceMetric::Euclidean,
+        flat_threshold: 1_000,
+        tail_limit: n_vectors.saturating_add(1),
+        build_seed: 42,
+    });
+    for (idx, vec) in base_vectors.iter().enumerate() {
+        let slot = ChunkSlot(u32::try_from(idx)?);
+        let _ = writer.insert(slot, vec)?;
+    }
+    let upto = u32::try_from(n_vectors)?;
+    let job = writer
+        .build_job(upto)
+        .ok_or_else(|| anyhow::anyhow!("kein Aufbau: leerer Bestand"))?;
+    let build_start = Instant::now();
+    let built = job.run(&AtomicBool::new(false))?;
+    let build_secs = build_start.elapsed().as_secs_f64();
+    let outcome = writer.publish_build(built)?;
+    println!(
+        "  HNSW-Aufbau: {build_secs:.2} s, Ergebnis {outcome:?}, abgedeckt {}",
+        writer.hnsw_covered()
+    );
+    let reader = writer.reader();
+    let mut allowed = RoaringBitmap::new();
+    allowed.insert_range(0..upto);
+
     for &ef in ef_search_values {
-        let config = HnswConfig {
-            dimension,
-            max_elements: n_vectors + 100,
-            m,
-            ef_construction,
-            ef_search: ef,
-            distance_metric: contextra_vector::DistanceMetric::Euclidean,
-            ..Default::default()
-        };
-
-        let index = HnswIndex::try_new(config)?;
-        // Eine Transaktion fasst hoechstens 10 000 vorgemerkte Operationen.
-        for (chunk_no, chunk) in base_vectors.chunks(5_000).enumerate() {
-            let tx = TxId(chunk_no as u64 + 1);
-            for (offset, vec) in chunk.iter().enumerate() {
-                let idx = chunk_no * 5_000 + offset;
-                index.insert(tx, DocId::new(idx as u64), vec).await?;
-            }
-            index.commit(tx).await?;
-        }
-
         let mut ef_hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)?;
         let mut total_recall = 0.0f64;
 
@@ -196,7 +208,7 @@ pub async fn run_ann_benchmark(
 
         for (q_idx, q) in query_vectors.iter().enumerate() {
             let q_start = Instant::now();
-            let results = index.search(q, k).await?;
+            let results = reader.search(&SearchRequest::new(q, k, &allowed).with_ef(ef))?;
             let elapsed_us = q_start.elapsed().as_micros() as u64;
 
             let _ = ef_hist.record(elapsed_us.max(1));
@@ -205,7 +217,7 @@ pub async fn run_ann_benchmark(
             #[allow(clippy::cast_possible_truncation)]
             let retrieved_ids: Vec<u64> = results
                 .into_iter()
-                .map(|r| r.doc_id.inner() as u64)
+                .map(|(slot, _)| u64::from(slot.0))
                 .collect();
             let rec = recall_at_k(&retrieved_ids, &ground_truth[q_idx], k);
             total_recall += rec;
