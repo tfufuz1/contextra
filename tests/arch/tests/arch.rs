@@ -136,6 +136,9 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
         "crates/contextra-sys/src/mlock.rs",
         "crates/contextra-ports/src/license.rs",
         "crates/contextra-ports/src/plugin.rs",
+        // ports PLAN Schritt 3 (F1.8): LLM-Ports entfallen (D-61, W-131).
+        "crates/contextra-ports/src/query_rewriter.rs",
+        "crates/contextra-ports/src/report_signer.rs",
         "crates/contextra-crypto/src/wal_crypto.rs",
         "crates/contextra-crypto/src/wal_completeness.rs",
         "crates/contextra-crypto/tests/wal_completeness_tests.rs",

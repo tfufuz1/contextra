@@ -23,7 +23,7 @@ Durch die Verwendung von Ports existieren keine direkten Abhängigkeiten zwische
 - **`fs`:** Virtuelles Dateisystem (`Vfs`, `VfsFile`, `VfsOpenOptions`, `VerifiedVia`). Sub-Prelude: `contextra_ports::fs::prelude::*`.
 - **`storage`:** Key-Value- und LSM-Speicherabstraktionen (`StorageEngine`, `KvPrefixStore`, `BlockCache`).
 - **`index`:** Vektor-, Volltext- und Graph-Indizes (`VectorIndex`, `TextIndex`, `GraphIndex`). Sub-Prelude: `contextra_ports::index::prelude::*`.
-- **`inference`:** Modell-, Embedding- und Reranker-Ports (`TextEmbeddingEngine`, `EmbeddingProvider`, `Reranker`, `QueryRewriter`). Sub-Prelude: `contextra_ports::inference::prelude::*`.
+- **`inference`:** Modell-, Embedding- und Reranker-Ports (`TextEmbeddingEngine`, `EmbeddingProvider`, `Reranker`). Sub-Prelude: `contextra_ports::inference::prelude::*`.
 - **`policy`:** Governance- und Autorisierungsports (`LicenseGate`, `EgressPolicy`, `EgressDecision`). Sub-Prelude: `contextra_ports::policy::prelude::*`.
 
 ## Einbettungsbeispiel

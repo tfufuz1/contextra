@@ -21,7 +21,7 @@ Schnittstellen (Traits) zwischen Ringen: Zeit (`Clock`), Zufall (`Rng`), Dateisy
 **Nicht Aufgabe dieses Crates:**
 
 - Vertragstests und Mocks (liegen in `contextra-testkit`)
-- LLM-Ports `QueryRewriter`, `ReportSigner` (entfallen, Schritt 3)
+- LLM-Ports `QueryRewriter`, `ReportSigner` (entfernt, Schritt 3)
 - Laufzeit-Typen von `tokio`
 - Implementierungen außer `NoopCommitApplier` und der Blanket-Impls für `Arc<T>`
 
@@ -41,15 +41,14 @@ Zählung am HEAD `dd639cc`: **30** Dateien unter `src/`, **5 360** Zeilen `src`,
 | `VectorIndex`/`TextIndex` synchron (`D-72`) | ✔ | ✗ | – | – | **beide `async fn` (AFIT)** mit `TxId`, `commit`, `rollback`, `rollback_to_tx`, `last_tx_id`, `search_at`; widerspricht `D-72`, `D-68` (I-7: kein eigenes Versionsprotokoll) |
 | `StorageEngine` nur lesend | ✔ | ✗ | – | – | 27 Methoden, darunter `put`, `put_batch`, `delete_*`, `commit`, `rollback`, `rollback_to_tx`, `last_tx_id`, `pin_checkpoint`, `supports_ssi_tracking`, `get_tracked` (SSI entfiel mit `D-83`) |
 | `Reranker` | ✔ | ✔ | ◐ | – | `reranker.rs` (32), `BoxFuture`-Signatur (dyn-kompatibel) |
-| ohne LLM-Ports | ✔ | ✗ | – | – | `query_rewriter.rs` (46) und `report_signer.rs` (130) vorhanden; sie werden nur in `lib.rs` und `inference.rs` gelistet, **kein Nutzer außerhalb** |
+| ohne LLM-Ports | ✔ | ✔ | ✔ | – | Schritt 3: Dateien entfernt; `tests/arch` `wp1_abgeschlossene_entfernungen_bleiben_absent` |
 | `Vfs::write_atomic[_private]`, `sync_dir` | ✔ | ✔ | ◐ | – | `vfs.rs:243/255/378`; Durable-Semantik liegt in `store`/`sys` (Wurzel `RP-8`) |
-| Abhängigkeiten ohne Ballast | ✔ | ✗ | – | – | `ahash` hat 0 Treffer im `src` |
+| Abhängigkeiten ohne Ballast | ✔ | ✔ | ✔ | – | Schritt 4: `ahash` entfernt; `cargo rustc -p contextra-ports --lib -- -D unused_crate_dependencies` grün |
 
 **Bekannte Defekte und Abweichungen:**
 
 - **`VectorIndex`/`TextIndex` sind das alte Transaktionsmodell.** `InvertedIndex` (`text`) und `HnswIndex`-Adapter, drei Testkit-Attrappen und ein Engine-Testmock implementieren sie. Die Engine nutzt sie **nicht** mehr (Signale laufen über `EngineApplier`, Wurzel §3.2). Ein neuer Trait-Entwurf ohne `TxId` ist Voraussetzung für den Anschluss in Wurzel `P8.4`.
 - `StorageEngine` mischt Lese- und Schreib-API. Solange `text`, `graph`, `checkpoint` und `tenant_codec` schreiben, bleibt sie; Aufteilung ist Wurzel `RP-9`.
-- `report_signer.rs` beschreibt signierte Berichte aus fremdem Namensraum; signierte Löschbeweise sind Nicht-Ziel (`D-61`, `W-131`).
 - `ConfigFingerprint` steht in der Signatur von `EmbeddingProvider` (`embedding.rs:158`); `types` will ihn entfernen (siehe `types`-PLAN Schritt 6).
 - Doku-Typo der Fassung 08.12.: `Reranker` ist **nicht** `async fn`, sondern `BoxFuture`. Das ist Absicht (dyn-Kompatibilität), Schritt 4 entfällt in der alten Form.
 
@@ -58,7 +57,7 @@ Zählung am HEAD `dd639cc`: **30** Dateien unter `src/`, **5 360** Zeilen `src`,
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
 | intern | `contextra-types` | `contextra-types` | – |
-| extern | `blake3`, `futures-util`, `bytes`, `serde`, `serde_json`, `ahash`, `thiserror` | ohne `ahash` | Wurzel `RP-1` (Lint `unused_crate_dependencies`) |
+| extern | `blake3`, `futures-util`, `bytes`, `serde`, `serde_json`, `thiserror` | unverändert | Wurzel `RP-1` (Lint `unused_crate_dependencies`) |
 | dev | `proptest`, `tokio` (`rt`, `macros`) | wie heute | `tokio` nur als dev-Abhängigkeit, I-PORT-1 |
 | Nutzer | fast alle Crates | unverändert | – |
 
@@ -119,7 +118,7 @@ Keine Plattenformate. `DurableBatch` ist die In-Memory-Sicht eines `MFW5`-Frames
 
 ## 9. Öffentliche API
 
-Ziel: Traits und ihre Datentypen; ≤ 50 `pub fn` (HEAD 37, erreicht, Zähltest sichert das). Entfallen: `QueryRewriter`, `ReportSigner`, `TxId`-Methoden der Index-Traits, Schreibmethoden von `StorageEngine`, `supports_ssi_tracking`, `*_tracked`. `API.md` ist generiert (Rang 6).
+Ziel: Traits und ihre Datentypen; ≤ 50 `pub fn` (HEAD 37, erreicht, Zähltest sichert das). Entfallen (offen): `TxId`-Methoden der Index-Traits, Schreibmethoden von `StorageEngine`, `supports_ssi_tracking`, `*_tracked`. `API.md` ist generiert (Rang 6).
 
 ## 10. Umsetzungsschritte
 
@@ -129,14 +128,14 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `V3E` | ✔ Doku-Vertrag `CommitApplier` | Doc-Test `commit_applier::CommitApplier` | erledigt | S | 0 % |
 | 2 | `F1.3` | ✔ Vertragstests und Features nach `testkit` | `ports_ohne_testfeatures_und_vertragsmodule` | erledigt (`19d03dde0`) | M | 100 % |
-| 3 | `F1.8` | `query_rewriter.rs`, `report_signer.rs` und ihre Re-Exporte (`lib.rs`, `inference.rs`, `prelude`) entfernen | `tests/arch` `wp1_abgeschlossene_entfernungen_bleiben_absent` um beide Dateien erweitern (rot: Dateien vorhanden) | Dateien weg, Workspace baut | S | 100 % (176 Zeilen) |
-| 4 | `RP-1` | `ahash` aus `[dependencies]` entfernen | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-ports --lib` (rot: `ahash`) | Lint grün | S | 0 % |
+| 3 | `F1.8` | ✔ `query_rewriter.rs`, `report_signer.rs` und ihre Re-Exporte (`lib.rs`, `inference.rs`, `prelude`) entfernen | `tests/arch` `wp1_abgeschlossene_entfernungen_bleiben_absent` um beide Dateien erweitern (rot: Dateien vorhanden) | erledigt | S | 100 % (176 Zeilen) |
+| 4 | `RP-1` | ✔ `ahash` aus `[dependencies]` entfernen | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-ports --lib` (rot: `ahash`) | erledigt; Prüfung per `cargo rustc … -- -D unused_crate_dependencies`, da `RUSTFLAGS` auch Abhängigkeiten trifft | S | 0 % |
 | 5 | `F1.5` | `ConfigFingerprint` aus `EmbeddingProvider::…(config: &ConfigFingerprint)` lösen (Koordination mit `types` Schritt 6 und `infer-http`) | Arch-/Compile-Test: Signatur ohne `ConfigFingerprint` (rot: Signatur nutzt ihn) | `ports` und `infer-http` bauen ohne den Typ | S | – |
 | 6 | `P8.1` | `VectorIndex` und `TextIndex` synchron und ohne `TxId`/`commit`/`rollback`/`last_tx_id` neu schneiden; `GraphIndex` bleibt. **Vorbedingung:** Engine-PLAN legt Typen fest; Rückfrage RF-10 beantwortet | Arch-Test: kein `async fn`, kein `TxId` in `vector_index.rs`/`text_index.rs`, kein `block_on` (rot: vorhanden) | `testkit`, `vector`, `text` angepasst; alte Methoden gelöscht | L | ~40 % von 654 Zeilen |
 | 7 | `RP-9` | `StorageEngine` aufteilen: Lese-API bleibt, Schreib-API und `*_tracked`/`supports_ssi_tracking` entfallen. **Vorbedingungen:** `text` schreibt über den Applier (`F2.4`), `graph` hinter Feature, `checkpoint` liest nur, Attrappen zusammengeführt (`RP-6`) | Arch-Zähler „Aufrufer von `put`/`commit` außerhalb `store`/`testkit` = 0“ (rot: Aufrufer in `text`, `checkpoint`, `graph`) | `StorageEngine` ohne Schreibmethoden | L | ≥ 120 Zeilen |
 | 8 | `F3.3` | `Reranker` bleibt `BoxFuture`; Mock-Compile-Test in `testkit` | Compile-Test (rot: Mock fehlt) | `infer-http` implementiert ihn (Partner-Plan) | S | 0 % |
 
-**Reihenfolge:** 3, 4 sofort; 5 nach `types` Schritt 6; 6 in Wurzel-Phase `P8.1` (nach `V1`, `F2.4`, `F3.4`); 7 nach `P8.4` (Wurzel §8.1); 8 mit `infer-http`.
+**Reihenfolge:** 3, 4 erledigt; 5 nach `types` Schritt 6; 6 in Wurzel-Phase `P8.1` (nach `V1`, `F2.4`, `F3.4`); 7 nach `P8.4` (Wurzel §8.1); 8 mit `infer-http`.
 
 ## 11. Teststrategie
 
@@ -151,8 +150,8 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | --- | --- | --- | --- |
 | Ring-0 ohne `tokio` | `tests/arch` `ring_regeln_gelten` | 0 Verstöße | ✔ |
 | Test-Features nicht im Release-Baum | CI-Prüfung `cargo tree` | 0 | ✔ |
-| Ungenutzte Abhängigkeiten | `tools/cc/unused_deps.sh` | Liste leer | rot (`ahash`) |
-| LLM-Ports entfernt | `tests/arch` | Dateien absent | rot bis Schritt 3 |
+| Ungenutzte Abhängigkeiten | `cargo rustc -p contextra-ports --lib -- -D unused_crate_dependencies` | Liste leer | ✔ |
+| LLM-Ports entfernt | `tests/arch` | Dateien absent | ✔ |
 | Index-Traits synchron | `tests/arch` | kein `async`, kein `TxId` | rot bis Schritt 6 |
 | `pub fn` | Zähltest | ≤ 50 | ✔ (37) |
 
@@ -191,3 +190,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 10.12.2026 | `HEAD` | Gegenstück graph `G5`: `GraphIndex` über `&dyn SourceScope` | D-150 |
 | 10.12.2026 | `HEAD` | Schritt 2 (`F1.3`): Vertragsmodule und Features nach `testkit`; `mint_witness_for_testkit` entfernt | D-127, R-12 |
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt (37 `pub fn`, Zielwert erreicht); `VectorIndex`/`TextIndex` als noch asynchron mit `TxId` erkannt (neuer Schritt 6); `StorageEngine`-Schreib-API und SSI-Reste als Rückbau (Schritt 7, `RP-9`); `ahash` unbenutzt (Schritt 4); `ConfigFingerprint` in `EmbeddingProvider` (Schritt 5); alter Schritt 4 (`Reranker` als `async fn`) korrigiert: `BoxFuture` bleibt | D-127, Wurzel-PLAN Rev. 2 |
+| 11.12.2026 | `HEAD` | Schritt 3 (`F1.8`): `QueryRewriter`/`ReportSigner` entfernt, Arch-Gate erweitert; Schritt 4 (`RP-1`): `ahash` entfernt | D-61, W-131, RP-1 |

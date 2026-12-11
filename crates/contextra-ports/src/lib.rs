@@ -49,15 +49,12 @@ pub mod embedding;
 pub mod graph_index;
 /// Unique ID generator port trait and atomic implementation.
 pub mod id_gen;
-/// Key-value prefix store traits and types.
 /// Grounding validator traits and context preparer contracts.
 pub mod lifecycle;
 /// Metrics reporting port trait.
 pub mod metrics;
 /// Observability and lifecycle re-exports.
 pub mod observability;
-/// QueryRewriter port trait for multi-step retrieval sub-query generation.
-pub mod query_rewriter;
 /// Reranker port trait for cross-encoder post-retrieval ranking.
 pub mod reranker;
 /// Random number generator port trait and SplitMix64 implementation.
@@ -79,7 +76,7 @@ pub mod env;
 pub mod fs;
 /// Indexing subsystem abstractions (VectorIndex, TextIndex, GraphIndex) with sub-prelude.
 pub mod index;
-/// Inference subsystem abstractions (Embedding, Reranker, QueryRewriter) with sub-prelude.
+/// Inference subsystem abstractions (Embedding, Reranker) with sub-prelude.
 pub mod inference;
 /// Policy subsystem abstractions (`EgressPolicy`) with sub-prelude.
 pub mod policy;
@@ -93,7 +90,6 @@ pub use id_gen::*;
 pub use lifecycle::*;
 pub use metrics::*;
 pub use observability::*;
-pub use query_rewriter::*;
 pub use reranker::*;
 pub use rng::*;
 pub use scanner::{LayerScanner, LayerWitness, ScanSession, ScanTechnique, WitnessLayer};
@@ -119,7 +115,6 @@ mod dyn_safety {
     fn _assert_dyn_rng(_: Option<&dyn Rng>) {}
     fn _assert_dyn_id_gen(_: Option<&dyn IdGen>) {}
     fn _assert_dyn_reranker(_: Option<&dyn Reranker>) {}
-    fn _assert_dyn_query_rewriter(_: Option<&dyn QueryRewriter>) {}
     fn _assert_dyn_layer_scanner(_: Option<&dyn LayerScanner>) {}
     fn _assert_dyn_read_gate(_: Option<&dyn ReadGate>) {}
     fn _assert_dyn_erasure_layer(_: Option<&dyn ErasureLayer>) {}
@@ -179,7 +174,6 @@ mod dyn_safety {
         _assert_dyn_rng(None);
         _assert_dyn_id_gen(None);
         _assert_dyn_reranker(None);
-        _assert_dyn_query_rewriter(None);
         _assert_dyn_layer_scanner(None);
         _assert_dyn_read_gate(None);
         _assert_dyn_erasure_layer(None);
@@ -197,7 +191,6 @@ mod dyn_safety {
 pub mod erasure;
 pub mod gate;
 pub mod observer;
-pub mod report_signer;
 
 pub use erasure::{
     compute_plan_hash, AcceptReceipt, Cancel, DocScope, EraseRequest, ErasureKernel, ErasureLayer,
@@ -206,4 +199,3 @@ pub use erasure::{
 };
 pub use gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
 pub use observer::{ErasureEvent, ErasureObserver, ObservedPhase, ObserverError, TargetKind};
-pub use report_signer::ReportSigner;

@@ -9,7 +9,7 @@
 > Fakten zur externen Schnittstelle leben hier; interne Architektur in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `STATUS.md`.
 
 ## 1. Verantwortung & Non-Goals
-- **Verantwortung:** Ring 0 / Klasse B. Kanonische, `dyn`-kompatible Port-Traits (`BoxFuture`, `BoxStream`) für Speicher (`StorageEngine`), Dateisystem (`Vfs`, `VfsFile`), Indizes (`VectorIndex`, `TextIndex`, `GraphIndex`, `GraphCollectionMutation`), Löschkette (`ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner` auf `ResolvedScope`), Umgebung (`Clock`, `Rng`, `IdGen`, `MetricsSink`, `ResourceTracker`), Inferenz (`EmbeddingProvider`, `Reranker`, `QueryRewriter`), Checkpoint und Lifecycle.
+- **Verantwortung:** Ring 0 / Klasse B. Kanonische, `dyn`-kompatible Port-Traits (`BoxFuture`, `BoxStream`) für Speicher (`StorageEngine`), Dateisystem (`Vfs`, `VfsFile`), Indizes (`VectorIndex`, `TextIndex`, `GraphIndex`, `GraphCollectionMutation`), Löschkette (`ErasureKernel`, `ErasureLayer`, `ReadGate`, `LayerScanner` auf `ResolvedScope`), Umgebung (`Clock`, `Rng`, `IdGen`, `MetricsSink`, `ResourceTracker`), Inferenz (`EmbeddingProvider`, `Reranker`), Checkpoint und Lifecycle.
 - **Non-Goals:** Keine konkreten Implementierungen (außer `SystemClock`, `SplitMix64Rng`, `AtomicIdGen`, `InMemoryMetricsSink`), kein `tokio`, kein `unsafe` (`#![forbid(unsafe_code)]`), kein `LicenseGate`/`FeatureRing` (`D-31`), keine Behörden-Compliance-/Ledger-Ports (`LedgerSink`, `LedgerAnchor`, `D-34` Rev. 6).
 
 ## 2. Exporte (Public Surface)
@@ -24,7 +24,7 @@ Alle Workspace-Crates oberhalb von `contextra-types` konsumieren `contextra-port
 | `text_index` | `TextIndex`, `TextIndexStats` | Snapshot-isolierte BM25-Suche (`search_at`) | Aktiv |
 | `graph_index` | `GraphIndex`, `GraphIndexStats` | `commit` post-durable; `rollback_to_tx` | Aktiv |
 | `env` / `clock` / `rng` / `id_gen` / `metrics` | `Clock`, `SystemClock`, `Rng`, `IdGen`, `MetricsSink`, `InMemoryMetricsSink` | Deterministische Testbarkeit (`R-3`: keine globale Zeit/Zufall im Produktionspfad) | Aktiv |
-| `inference` / `embedding` / `reranker` / `query_rewriter` | `EmbeddingProvider`, `TextEmbeddingEngine`, `LlmTextGenerator`, `Reranker`, `QueryRewriter` | Async via `BoxFuture` | Aktiv (`R3.2`) |
+| `inference` / `embedding` / `reranker` | `EmbeddingProvider`, `TextEmbeddingEngine`, `LlmTextGenerator`, `Reranker` | Async via `BoxFuture` | Aktiv (`R3.2`) |
 | `checkpoint` / `lifecycle` / `observability` | Checkpoint-, Lifecycle- & Observability-Traits | `Send + Sync` | Aktiv |
 | `conformance` | Trait-Conformance-Assertions (`#[cfg(any(feature = "contract-tests", feature = "conformance"))]`) | Nur Test-/Conformance-Builds | Aktiv |
 | `license` / `policy` / `plugin` | `LicenseGate`, `FeatureRing`, `AuthorizedRing`, `PluginCapability` | **IST:** `FeatureRing::Sovereign` bricht `PerformanceProfile::Compliance` (`D-31`) | **SOLL (`D-31`, `F1.1`):** `license.rs` & Lizenz-Checks in `plugin.rs` entfernen (`VectorDeleteMode` nach `vector_index` verschieben) |
@@ -35,7 +35,7 @@ Alle Workspace-Crates oberhalb von `contextra-types` konsumieren `contextra-port
 
 ## 4. Importe (Externe Abhängigkeiten & Annahmen)
 - `contextra-types`: Kanonische IDs, DTOs, `ContextraError`, `Result`. Annahme: `ContextraError` ≤ 24 B (`R-6`).
-- Dritt-Crates: `bytes`, `blake3`, `futures-util`, `serde`, `serde_json`, `ahash`, `thiserror`.
+- Dritt-Crates: `bytes`, `blake3`, `futures-util`, `serde`, `serde_json`, `thiserror`.
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 - **Breaking für alle Downstream-Crates:** Jede Änderung an Trait-Signaturen (z. B. `StorageEngine::scan*` in `S-05`) erfordert gleichzeitigen Update aller Implementierer (`store`, `engine`, `testkit`) und `cargo check --workspace --locked`.
