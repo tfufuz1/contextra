@@ -30,7 +30,7 @@ Zählung am HEAD: 89 Dateien und 41 542 Zeilen in `src/`, 26 249 Zeilen `tests/`
 | --- | --- | --- | --- | --- | --- |
 | `MFW5`, Aktor, ein Handle je Segment | ✔ | ✔ | ✔ | ✗ | `fsync`-Gate und `sync_data`-Frage offen |
 | `CSG2`-Container, Delta-Flush, Kette ≤ 8 | ✔ | ✔ | ✔ | ✗ | Merge läuft inline im Flush |
-| `CSG2`-Vektorlayout SQ8 + f32 | ✔ | ✗ | ✗ | – | siehe V-1 |
+| `CSG2`-Vektorlayout SQ8 + f32 | ✔ | ✔ | ✔ | – | v2, Schritt 3; Golden `csg2_v2_*` |
 | Restore aus Segmenten (`restore(&FrozenViews)`) | ✔ | ◐ | ✔ | ✗ | voller Heap-Aufbau, kein mmap |
 | GC abgeleiteter Dateien, `D-99` | ✔ | ✔ | ✔ | – | Quarantäne- und WAL-Klassen fehlen in der Inventur |
 | G3-Neuschreiben der Segmente, Leases | ✔ | ✔ | ✔ | – | `RESERVE` fehlt (`SB-20`) |
@@ -43,7 +43,7 @@ Zählung am HEAD: 89 Dateien und 41 542 Zeilen in `src/`, 26 249 Zeilen `tests/`
 
 **Befunde dieser Revision:**
 
-- **V-1 Layout-Widerspruch `CSG2`-Vektor.** `encode_csg2_vector` (`csg2.rs:453`) schreibt je Slot `slot | dim | len | f32…`. Es gibt keine SQ8-Region, keine feste Zeilenbreite und kein `has_vector`-Bitmap. Der Doku-Kommentar an `Csg2Kind::Vector` und der `vector`-Plan (dort „CSG2 hat SQ8 und f32“) nehmen das Gegenteil an. Folge: Zero-copy-Scan und `VectorSource::Segment` sind mit dem Ist-Format nicht baubar. Entscheidung vor `Q3` (Formatänderung, Rückfrage).
+- **V-1 (erledigt 11.12., Schritt 3, Entscheidung Nutzer: feste Zeilenbreite) Layout-Widerspruch `CSG2`-Vektor.** `encode_csg2_vector` (`csg2.rs:453`) schreibt je Slot `slot | dim | len | f32…`. Es gibt keine SQ8-Region, keine feste Zeilenbreite und kein `has_vector`-Bitmap. Der Doku-Kommentar an `Csg2Kind::Vector` und der `vector`-Plan (dort „CSG2 hat SQ8 und f32“) nehmen das Gegenteil an. Folge: Zero-copy-Scan und `VectorSource::Segment` sind mit dem Ist-Format nicht baubar. Entscheidung vor `Q3` (Formatänderung, Rückfrage).
 - **V-2 (erledigt 11.12., Schritt 2) `SB-19` bestätigt.** `lsm/recovery.rs:447` übergibt fest `64` MiB, `sstable/block_cache.rs:358` klemmt auf mindestens 512 MiB. `max_ram_mb` wirkt nicht.
 - **V-3 (erledigt 11.12., Schritt 1) Zwei Tests messen prozessweite Größen** und waren im parallelen `cargo test` rot, einzeln 3 von 3 grün: `proc_resource_leaks::test_file_descriptor_leak_on_repeated_open_close` (Baseline 21, Ende 12: der Betrag der Differenz zählt auch **weniger** Deskriptoren als Leck) und `differential::…memory_pressure_large_values` (RSS aus `/proc/self/statm` bei parallelen Nachbartests). Beide gehören in die nextest-Gruppe `heavy` oder in einen Kindprozess.
 - **V-4** Die 19 Tests des Targets `fault` laufen nur mit `--features fault-injection`; ein nacktes `cargo test` überspringt sie still.
@@ -175,7 +175,7 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 
 | Risiko | Wirkung | Rückfall |
 | --- | --- | --- |
-| `CSG2` v1 friert ohne SQ8 ein | Migrationspflicht ab 1.0 | Schritt 3 vor jedem Release |
+| `CSG2` v1 friert ohne SQ8 ein | Migrationspflicht ab 1.0 | erledigt: v2 seit Schritt 3; v1-Segmente lehnt der Leser ab (Datenverzeichnisse vor dem 11.12. neu aufbauen) |
 | Kleinerer Block-Cache verlangsamt Lesen | Bench-Regress | Budget-Default messen, Wert konfigurierbar |
 | Codec-Umstellung ändert Bytes | Datenverlust | Golden aus altem Code, Revert je Format |
 | Umstellung auf `sys` ändert `fsync`-Reihenfolge | Verlust bei Crash | Crash-Matrix zuerst, ein Pfad je Commit |
@@ -196,6 +196,8 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 | `contextra-testkit` | Crash-Matrix-Tabelle | `crates/contextra-testkit/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11 Schritt 3 (V-1/`Q3`, Nutzerfreigabe für feste Zeilenbreite): `CSG2_VERSION` 1→2. Vektor-Nutzlast dicht über `[slot_lo, slot_hi)`: `has_vector`-Bitmap, SQ8-Parameter (`min`/`max` je Dimension), SQ8-Codes, f32-Region, je 64 B ausgerichtet (`VectorLayout`). Encoder lehnt gemischte Dimensionen und doppelte Slots ab; Decoder prüft Länge, Bitmap gegen `count` und Bits jenseits `rows`. v1-Segmente: `UnsupportedStoreVersion` (keine Migration, vor 1.0). Golden `csg2_v2_{vec,txt,vis}_{plain,aead}.csg` mit `CHECKSUMS.blake3`, Klartext-Schreiber byte-identisch geprüft. `fuzz_csg2_decode` 601 s, 1,16 Mio. Läufe, kein Fund; Abdeckung nur 181 Kanten (Footer-BLAKE3 blockt), Fuzzer mit gültigem Rahmen offen. Partner `contextra-vector` §14 angepasst.
 
 - 2026-12-11 Schritt 2 (V-2/`SB-19`): `create_block_cache_with_shards` ohne 512-MiB-Boden und ohne 8-GiB-Deckel; Recovery übergibt 25 % von `max_ram_mb` (SPEC §11). Neu `BlockCache::capacity_bytes`, Test `block_cache_respects_budget`. `sstable_bench` vorher/nachher (3 s, Maschine parallel belastet, nur Hinweis): `point_lookup_with_cache` 1,50→1,27 µs, `multi_get_at_k10` 19,9→8,8 µs, `get_x10` 34,0→33,4 µs (Criterion meldet +23 % gegen eine verrauschte Basis). Baselines nicht geändert. Replay-RSS-Wachstum aus `SB-19` (offene L0-Reader) bleibt offen.
 

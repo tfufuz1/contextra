@@ -11,6 +11,10 @@
 //! - Body: Blöcke, jeweils 64-Byte-ausgerichtet, CRC32 je Block im Footer-Index (`R-8`).
 //! - Footer: `block_index[(offset:u64, len:u32, crc32:u32)]` | `blake3[32]` über Header+Index
 //!   | `footer_len:u32` | `"CSGE"`
+//!
+//! Version 2 (`CSG2_VERSION`): Vektor-Nutzlast mit fester Zeilenbreite (siehe `VectorLayout`).
+//! Version 1 (variable Vektorzeilen) wird mit `UnsupportedStoreVersion` abgelehnt.
+//! Golden-Fixtures: `tests/fixtures/golden/csg2_v2_*`.
 
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
@@ -34,7 +38,8 @@ pub const CSG2_MAGIC: &[u8; 4] = b"CSG2";
 /// Magic-Bytes am Dateiende.
 pub const CSG2_END_MAGIC: &[u8; 4] = b"CSGE";
 /// Aktuelle Container-Version.
-pub const CSG2_VERSION: u8 = 1;
+/// v2: Vektor-Nutzlast mit fester Zeilenbreite, Bitmap, SQ8 und f32 (V-1); v1 wird abgelehnt.
+pub const CSG2_VERSION: u8 = 2;
 /// Feste Header-Größe in Bytes.
 pub const CSG2_HEADER_LEN: usize = 64;
 /// Standard-Blockgröße (64 KiB).
@@ -450,15 +455,87 @@ impl Csg2Reader {
     }
 }
 
+/// Ausrichtung der Regionen in der Vektor-Nutzlast (wie die Blöcke, `R-8`).
+const VECTOR_REGION_ALIGN: usize = 64;
+
+fn align_up(n: usize) -> Option<usize> {
+    n.checked_add(VECTOR_REGION_ALIGN - 1)
+        .map(|v| v / VECTOR_REGION_ALIGN * VECTOR_REGION_ALIGN)
+}
+
+/// Feste Zeilenbreite der Vektor-Nutzlast (`CSG2` v2, Store PLAN Schritt 3, V-1).
+///
+/// Die Nutzlast deckt die Slots `[slot_lo, slot_hi)` dicht ab (`rows = slot_hi - slot_lo`).
+/// Zeile `r` gehört zu Slot `slot_lo + r`. Jede Region beginnt 64-Byte-ausgerichtet
+/// relativ zum Nutzlast-Anfang, Lücken sind mit Nullen gefüllt:
+///
+/// 1. `has_vector`: Bitmap, `ceil(rows / 8)` Bytes, Bit `r % 8` von Byte `r / 8`.
+/// 2. SQ8-Parameter: `dim` × `min:f32le`, dann `dim` × `max:f32le`.
+/// 3. SQ8-Codes: `rows × dim` Bytes, `code = round((v - min) · 255 / (max - min))`.
+/// 4. f32-Werte: `rows × dim` × `f32le`.
+///
+/// Zeilen ohne Vektor (Lücke oder `D-99`-gesperrter Slot) haben Bit 0 und nur Nullen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct VectorLayout {
+    rows: usize,
+    dim: usize,
+    params_off: usize,
+    codes_off: usize,
+    f32_off: usize,
+    total: usize,
+}
+
+impl VectorLayout {
+    fn new(rows: usize, dim: usize) -> Option<Self> {
+        let bitmap_len = rows.div_ceil(8);
+        let params_off = align_up(bitmap_len)?;
+        let codes_off = align_up(params_off.checked_add(dim.checked_mul(8)?)?)?;
+        let cells = rows.checked_mul(dim)?;
+        let f32_off = align_up(codes_off.checked_add(cells)?)?;
+        let total = f32_off.checked_add(cells.checked_mul(4)?)?;
+        Some(Self {
+            rows,
+            dim,
+            params_off,
+            codes_off,
+            f32_off,
+            total,
+        })
+    }
+}
+
+/// Untere Grenze der Spanne `max - min` je Dimension (wie `contextra-vector`).
+const SQ8_MIN_RANGE: f32 = 1e-6;
+
+fn sq8_code(v: f32, min: f32, max: f32) -> u8 {
+    let range = (max - min).max(SQ8_MIN_RANGE);
+    let scaled = ((v - min) * 255.0 / range).round().clamp(0.0, 255.0);
+    // `scaled` liegt nach `clamp` in 0..=255.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let code = scaled as u8;
+    code
+}
+
+fn put_f32(buf: &mut [u8], off: usize, v: f32) -> Result<()> {
+    buf.get_mut(off..off + 4)
+        .ok_or_else(|| ContextraError::Serialization("CSG2 vector layout overflow".into()))?
+        .copy_from_slice(&v.to_le_bytes());
+    Ok(())
+}
+
 /// Kodiert Vektoren eines Deltas in einen `CSG2`-Vektorcontainer (beachtet `gated_slots`, `D-99`).
+///
+/// Alle nicht gesperrten Vektoren müssen dieselbe Dimension haben und `values.len() == dim`.
+/// Layout der Nutzlast siehe [`VectorLayout`].
 pub fn encode_csg2_vector(
     tenant: TenantId,
     col: CatalogColId,
     gen: GenerationId,
-    vectors: &[(ChunkSlot, u32, Vec<f32>)],
+    vectors: &[VectorEntry],
     gated_slots: &BTreeSet<ChunkSlot>,
     key_manager: Option<&KeyManager>,
 ) -> Result<(Vec<u8>, Csg2Header, [u8; 8])> {
+    let ser = |m: &str| ContextraError::Serialization(m.to_owned().into());
     let slot_lo = vectors
         .iter()
         .map(|(s, _, _)| s.as_u32())
@@ -469,25 +546,57 @@ pub fn encode_csg2_vector(
         .map(|(s, _, _)| s.as_u32().saturating_add(1))
         .max()
         .unwrap_or(slot_lo);
-    let dim = vectors.first().map_or(0, |(_, d, _)| *d);
+    let live: Vec<&VectorEntry> = vectors
+        .iter()
+        .filter(|(s, _, _)| !gated_slots.contains(s))
+        .collect();
+    let dim = live.first().map_or(0, |(_, d, _)| *d);
+    let dim_usize = usize::try_from(dim).map_err(|_| ser("vector dim overflow"))?;
+    for (_, d, vals) in &live {
+        if *d != dim || vals.len() != dim_usize {
+            return Err(ser("CSG2 vector segment needs one fixed dimension"));
+        }
+    }
+    let rows = usize::try_from(slot_hi - slot_lo).map_err(|_| ser("vector rows overflow"))?;
+    let layout = VectorLayout::new(rows, dim_usize).ok_or_else(|| ser("vector layout overflow"))?;
 
-    let mut payload = Vec::new();
-    let count = u32::try_from(vectors.len())
-        .map_err(|_| ContextraError::Serialization("vector count overflow".into()))?;
-    payload.extend_from_slice(&count.to_le_bytes());
-    for (slot, d, vals) in vectors {
-        payload.extend_from_slice(&slot.as_u32().to_le_bytes());
-        if gated_slots.contains(slot) {
-            // D-99: gesperrter Slot schreibt 0 Nutzbytes (Null-Dimension/leere Werte).
-            payload.extend_from_slice(&0u32.to_le_bytes());
-        } else {
-            payload.extend_from_slice(&d.to_le_bytes());
-            let vlen = u32::try_from(vals.len())
-                .map_err(|_| ContextraError::Serialization("vector len overflow".into()))?;
-            payload.extend_from_slice(&vlen.to_le_bytes());
-            for &v in vals {
-                payload.extend_from_slice(&v.to_le_bytes());
-            }
+    // SQ8-Parameter je Dimension über alle Vektoren des Segments.
+    let mut mins = vec![f32::INFINITY; dim_usize];
+    let mut maxs = vec![f32::NEG_INFINITY; dim_usize];
+    for (_, _, vals) in &live {
+        for ((v, lo), hi) in vals.iter().zip(mins.iter_mut()).zip(maxs.iter_mut()) {
+            *lo = lo.min(*v);
+            *hi = hi.max(*v);
+        }
+    }
+    if live.is_empty() {
+        mins.fill(0.0);
+        maxs.fill(0.0);
+    }
+
+    let mut payload = vec![0u8; layout.total];
+    for (i, (lo, hi)) in mins.iter().zip(&maxs).enumerate() {
+        put_f32(&mut payload, layout.params_off + i * 4, *lo)?;
+        put_f32(&mut payload, layout.params_off + (dim_usize + i) * 4, *hi)?;
+    }
+    let mut count = 0u32;
+    for (slot, _, vals) in &live {
+        let row = usize::try_from(slot.as_u32() - slot_lo).map_err(|_| ser("row overflow"))?;
+        let bit = payload
+            .get_mut(row / 8)
+            .ok_or_else(|| ser("vector bitmap overflow"))?;
+        if *bit & (1 << (row % 8)) != 0 {
+            return Err(ser("duplicate slot in CSG2 vector segment"));
+        }
+        *bit |= 1 << (row % 8);
+        count += 1;
+        let cell = row * dim_usize;
+        for (i, ((v, lo), hi)) in vals.iter().zip(&mins).zip(&maxs).enumerate() {
+            let code = payload
+                .get_mut(layout.codes_off + cell + i)
+                .ok_or_else(|| ser("vector code overflow"))?;
+            *code = sq8_code(*v, *lo, *hi);
+            put_f32(&mut payload, layout.f32_off + (cell + i) * 4, *v)?;
         }
     }
 
@@ -510,7 +619,9 @@ pub fn encode_csg2_vector(
     Ok((bytes, final_hdr, prefix))
 }
 
-/// Dekodiert einen `CSG2`-Vektorcontainer zurück in `(ChunkSlot, dim, Vec<f32>)`.
+/// Dekodiert einen `CSG2`-Vektorcontainer zurück in `(ChunkSlot, dim, Vec<f32>)`, aufsteigend nach Slot.
+///
+/// Prüft Nutzlastlänge, Bitmap gegen `count` und Bits außerhalb von `rows`.
 pub fn decode_csg2_vector(
     bytes: Bytes,
     file: &str,
@@ -522,31 +633,50 @@ pub fn decode_csg2_vector(
         return Err(corrupt(file, 0, "expected Vector CSG2 segment"));
     }
     let payload = reader.read_all_payload(key_manager)?;
-    if payload.is_empty() {
-        return Ok((hdr, Vec::new()));
+    let rows = hdr
+        .slot_hi
+        .checked_sub(hdr.slot_lo)
+        .ok_or_else(|| corrupt(file, 0, "slot_hi < slot_lo"))
+        .and_then(|r| usize::try_from(r).map_err(|_| corrupt(file, 0, "rows overflow")))?;
+    let dim = usize::try_from(hdr.dim).map_err(|_| corrupt(file, 0, "dim overflow"))?;
+    let layout =
+        VectorLayout::new(rows, dim).ok_or_else(|| corrupt(file, 0, "vector layout overflow"))?;
+    if payload.len() != layout.total {
+        return Err(corrupt(file, 0, "vector payload length mismatch"));
     }
-    let mut pos = 0usize;
-    let count = read_u32(&payload, pos, file, 0)?;
-    pos += 4;
-    let mut out = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
-    for _ in 0..count {
-        let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
-        pos += 4;
-        let d = read_u32(&payload, pos, file, 0)?;
-        pos += 4;
-        if d == 0 {
+    let bitmap = payload
+        .get(..rows.div_ceil(8))
+        .ok_or_else(|| corrupt(file, 0, "vector bitmap truncated"))?;
+    let set_bits: u32 = bitmap.iter().map(|b| b.count_ones()).sum();
+    if set_bits != hdr.count {
+        return Err(corrupt(file, 0, "vector bitmap disagrees with count"));
+    }
+    let mut out = Vec::with_capacity(usize::try_from(hdr.count).unwrap_or(0));
+    for row in 0..layout.rows {
+        let byte = bitmap.get(row / 8).copied().unwrap_or(0);
+        if byte & (1 << (row % 8)) == 0 {
             continue;
         }
-        let vlen = usize::try_from(read_u32(&payload, pos, file, 0)?)
-            .map_err(|_| corrupt(file, 0, "vlen overflow"))?;
-        pos += 4;
-        let mut vals = Vec::with_capacity(vlen);
-        for _ in 0..vlen {
-            let bits = read_u32(&payload, pos, file, 0)?;
-            pos += 4;
-            vals.push(f32::from_le_bytes(bits.to_le_bytes()));
-        }
-        out.push((slot, d, vals));
+        let start = layout.f32_off + row * dim * 4;
+        let cells = payload
+            .get(start..start + dim * 4)
+            .ok_or_else(|| corrupt(file, 0, "vector row out of bounds"))?;
+        let vals = cells
+            .chunks_exact(4)
+            .map(|c| <[u8; 4]>::try_from(c).map(f32::from_le_bytes))
+            .collect::<std::result::Result<Vec<f32>, _>>()
+            .map_err(|_| corrupt(file, 0, "vector cell truncated"))?;
+        let slot = u32::try_from(row)
+            .map_err(|_| corrupt(file, 0, "slot overflow"))?
+            .checked_add(hdr.slot_lo)
+            .ok_or_else(|| corrupt(file, 0, "slot overflow"))?;
+        out.push((ChunkSlot(slot), hdr.dim, vals));
+    }
+    if bitmap
+        .last()
+        .is_some_and(|b| rows % 8 != 0 && (b >> (rows % 8)) != 0)
+    {
+        return Err(corrupt(file, 0, "vector bitmap bit beyond slot range"));
     }
     Ok((hdr, out))
 }
