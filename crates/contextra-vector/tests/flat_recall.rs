@@ -365,3 +365,59 @@ fn restart_without_rebuild() {
         "Top-1-Treffer muss nach Kaltstart identisch sein"
     );
 }
+
+/// Exakte Distanz in `f32` als Referenz (gleiche Semantik wie der Crate: kleiner = besser).
+fn reference_distance(metric: DistanceMetric, a: &[f32], b: &[f32]) -> f32 {
+    match metric {
+        DistanceMetric::Cosine => cosine_distance_f32(a, b),
+        DistanceMetric::Euclidean => a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum(),
+        DistanceMetric::DotProduct => -a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>(),
+    }
+}
+
+/// F08: Daten mit Mittelwert ≠ 0 und Normen 0,1…50 (nicht normalisiert). Unter einer festen
+/// Kalibrierung `[-1, 1]` würden die Codes geclippt und der Grobscan verzerrt.
+#[test]
+fn flat_recall_offset_unnormalized() {
+    let dim = 64usize;
+    let n = 4_000usize;
+    let base = generate_clustered_fixture(n + 50, dim, 40, 0x0F08_0F08_0F08_0F08);
+    let scale = |i: usize| 0.1 + (i % 500) as f32 * 0.1; // 0,1 … 50
+    let shifted: Vec<Vec<f32>> = base
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let s = scale(i.wrapping_mul(7919));
+            v.iter().map(|x| (x + 0.4) * s).collect()
+        })
+        .collect();
+    let (data, queries) = shifted.split_at(n);
+    let k = 10usize;
+    for metric in [
+        DistanceMetric::Cosine,
+        DistanceMetric::Euclidean,
+        DistanceMetric::DotProduct,
+    ] {
+        let mut index = FlatIndex::new(dim, metric).expect("FlatIndex::new");
+        for (i, v) in data.iter().enumerate() {
+            index.insert(ChunkSlot(i as u32), v).expect("insert");
+        }
+        let allowed: RoaringBitmap = (0..n as u32).collect();
+        let mut hits = 0usize;
+        for q in queries {
+            let mut truth: Vec<(u32, f32)> = data
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (i as u32, reference_distance(metric, q, v)))
+                .collect();
+            truth.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+            let got = index.search(q, k, &allowed).expect("search");
+            hits += got
+                .iter()
+                .filter(|(s, _)| truth[..k].iter().any(|(t, _)| *t == s.0))
+                .count();
+        }
+        let recall = hits as f64 / (queries.len() * k) as f64;
+        assert!(recall >= 0.99, "{metric:?}: Recall@10 = {recall}");
+    }
+}
