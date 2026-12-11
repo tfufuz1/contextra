@@ -78,8 +78,10 @@ pub fn run_vector_signal(
         };
     }
 
-    let mut hits: Vec<SignalHit> =
-        Vec::with_capacity(searchable.len().min((candidate_k * 2) as u64) as usize);
+    let mut hits: Vec<SignalHit> = Vec::with_capacity(
+        usize::try_from(searchable.len())
+            .map_or(candidate_k, |n| n.min(candidate_k.saturating_mul(2))),
+    );
     for slot_id in searchable.iter() {
         let slot = ChunkSlot(slot_id);
         if let Some((_dim, vec)) = state.vec_tail.get(&slot) {

@@ -7,7 +7,7 @@ pub mod prepare;
 
 use contextra_ports::{CommitOutcome, CommitRequest};
 use contextra_store::record::{ManifestSource, MetadataScalar, RecordFlags, UpsertPlan};
-use contextra_types::{CollectionName, CommitSeq, ContextraError, DocKey, Result};
+use contextra_types::{CollectionName, CommitSeq, DocKey, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Maximal zulässige Anzahl an ACL-Labels je Dokument (`SPEC §5.1`, `D-54`).
@@ -67,18 +67,36 @@ pub(crate) struct PreparedCommit {
 }
 
 /// Bildet ein [`CommitOutcome`] des Store-Aktors auf ein Engine-[`WriteOutcome`] ab (`D-89`).
+///
+/// `DurabilityOutcomeUnknown` bleibt als eigene Fehlerklasse erhalten (`EN-5`): Der
+/// Aufrufer muss den Zustand unter einem neuen Pin prüfen, statt blind zu wiederholen.
 pub(crate) fn map_commit_outcome(
     outcome: CommitOutcome,
     next_version: u64,
 ) -> Result<WriteOutcome> {
-    match outcome {
-        CommitOutcome::Committed(receipt) => Ok(WriteOutcome::Committed {
-            seq: receipt.seq,
-            version: next_version,
-        }),
-        CommitOutcome::Rejected(err) => Err(err),
-        CommitOutcome::DurabilityOutcomeUnknown { .. } => Err(ContextraError::Internal(
-            "DurabilityOutcomeUnknown: Dokumentstatus über get unter neuem Pin prüfen".into(),
-        )),
+    let seq = outcome.into_result()?;
+    Ok(WriteOutcome::Committed {
+        seq,
+        version: next_version,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contextra_types::ContextraError;
+
+    #[test]
+    fn commit_outcome_unknown_keeps_class() {
+        let res = map_commit_outcome(
+            CommitOutcome::DurabilityOutcomeUnknown {
+                reason: "fsync".into(),
+            },
+            2,
+        );
+        assert!(
+            matches!(res, Err(ContextraError::DurabilityOutcomeUnknown { .. })),
+            "{res:?}"
+        );
     }
 }

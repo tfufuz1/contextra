@@ -63,3 +63,7 @@ path = "tests/v3e_red.rs"
 [[test]]
 name = "catalog"
 path = "tests/catalog.rs"
+
+[[test]]
+name = "en_regressions"
+path = "tests/en_regressions.rs"

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 
 use contextra_crypto::InstallKey;
-use contextra_ports::{CommitOutcome, CommitRequest};
+use contextra_ports::CommitRequest;
 use contextra_store::record::{
     catalog_key, decode_catalog_key, decode_manifest_key, manifest_prefix, DocumentManifest,
 };
@@ -128,29 +128,27 @@ impl Engine {
         expected_dim: u32,
         fingerprint: &[u8],
     ) -> Result<CollectionHandle> {
-        commit_catalog(
-            self.storage
-                .submit_commit(CommitRequest::CreateCollection {
-                    tenant,
-                    name: name.clone(),
-                })
-                .await,
-        )?;
+        self.storage
+            .submit_commit(CommitRequest::CreateCollection {
+                tenant,
+                name: name.clone(),
+            })
+            .await
+            .into_result()?;
         let col = self.read_col_id(tenant, &name).await?.ok_or_else(|| {
             ContextraError::Internal("catalog entry missing after CreateCollection".into())
         })?;
 
         if expected_dim > 0 {
-            commit_catalog(
-                self.storage
-                    .submit_commit(CommitRequest::BindFingerprint {
-                        tenant,
-                        col,
-                        dim: expected_dim,
-                        fingerprint_bytes: Bytes::copy_from_slice(fingerprint),
-                    })
-                    .await,
-            )?;
+            self.storage
+                .submit_commit(CommitRequest::BindFingerprint {
+                    tenant,
+                    col,
+                    dim: expected_dim,
+                    fingerprint_bytes: Bytes::copy_from_slice(fingerprint),
+                })
+                .await
+                .into_result()?;
         }
         self.collections
             .write()
@@ -336,15 +334,4 @@ async fn reload_manifests(storage: &LsmStorage, applier: &EngineApplier) -> Resu
         applier.reload_manifests(tenant, col, manifests);
     }
     Ok(())
-}
-
-/// Bildet das Ergebnis eines Katalog-Commits ab; der Beleg selbst wird nicht gebraucht.
-fn commit_catalog(outcome: CommitOutcome) -> Result<()> {
-    match outcome {
-        CommitOutcome::Committed(_) => Ok(()),
-        CommitOutcome::Rejected(e) => Err(e),
-        CommitOutcome::DurabilityOutcomeUnknown { reason } => {
-            Err(ContextraError::DurabilityOutcomeUnknown { reason })
-        }
-    }
 }
