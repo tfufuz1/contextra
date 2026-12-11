@@ -16,14 +16,10 @@
 # der Loeschbeweis liegt bei der Loeschkette (G4, contextra-store/src/erasure).
 #   cargo mutants --config mutants-guarantees.toml -p contextra-crypto \
 #     -f "crates/contextra-crypto/src/crypto.rs" \
-#     -f "crates/contextra-crypto/src/wal_crypto.rs" \
 #     -o target/mutants-g2
 #
-# G3 (Audit): HMAC-Kettenpruefung des WAL. Das fruehere Modul audit_chain.rs existiert
-# nicht mehr; die Kettenpruefung liegt in wal_completeness.rs.
-#   cargo mutants --config mutants-guarantees.toml -p contextra-crypto \
-#     -f "crates/contextra-crypto/src/wal_completeness.rs" \
-#     -o target/mutants-g3
+# G3 (Audit): entfallen. Die WAL-Kettenpruefung liegt mit MFW5 im store (AAD-Verkettung);
+# wal_completeness.rs ist entfernt (crypto PLAN Schritt 6).
 #
 # G4 (Loeschkette: Gate, Erase-Filter, Zustandsfolge, KeyScope). Ziel: Score 100 % —
 # jeder ueberlebende Mutant ist ein fehlender Test (docs/erasure/13 §10).

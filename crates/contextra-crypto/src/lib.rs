@@ -1,5 +1,5 @@
 // FILE-CONTEXT
-// ZWECK: Contextra cryptographic kernel - Layer 1 crate for AEAD block encryption, HKDF key derivation, and WAL integrity.
+// ZWECK: Contextra cryptographic kernel - Layer 1 crate for AEAD block encryption, HKDF key derivation, and ledger MAC.
 // INVARIANTEN: Cryptographic primitives strictly isolated to this crate. All key operations zeroized on drop. Lock-free & I/O-free in src/.
 // NICHT-OFFENSICHTLICH: KeyManager uses AES-256-GCM-SIV with OsRng 8-byte random suffix + 4-byte prefix to prevent nonce-reuse key leakage.
 // HOTSPOTS: [1-25]
@@ -37,10 +37,7 @@ pub mod crypto;
 pub mod error;
 pub mod install;
 pub mod keys_file;
-pub mod wal_completeness;
 
-pub use crypto::KeyManager as CryptoKey;
 pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager, KeysHeader, SecretString};
 pub use error::{CryptoError, Result};
 pub use install::InstallKey;
-pub use wal_completeness::verify_wal_chain_completeness;
