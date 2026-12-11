@@ -151,6 +151,35 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
     Ok(())
 }
 
+/// `contextra-ports` PLAN Schritt 5 (F1.5): kein Port trägt `ConfigFingerprint` in seiner Signatur;
+/// der Typ entfällt danach in `contextra-types`.
+#[test]
+fn f15_ports_ohne_config_fingerprint() -> Result<(), String> {
+    let src = workspace_root().join("crates/contextra-ports/src");
+    let mut treffer = Vec::new();
+    let mut stapel = vec![src];
+    while let Some(dir) = stapel.pop() {
+        let eintraege =
+            std::fs::read_dir(&dir).map_err(|e| format!("{} nicht lesbar: {e}", dir.display()))?;
+        for eintrag in eintraege {
+            let pfad = eintrag.map_err(|e| e.to_string())?.path();
+            if pfad.is_dir() {
+                stapel.push(pfad);
+            } else if pfad.extension().is_some_and(|x| x == "rs") {
+                let inhalt = std::fs::read_to_string(&pfad).map_err(|e| e.to_string())?;
+                if inhalt.contains("ConfigFingerprint") {
+                    treffer.push(pfad.display().to_string());
+                }
+            }
+        }
+    }
+    if treffer.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("ConfigFingerprint in ports (F1.5): {treffer:?}"))
+    }
+}
+
 /// `contextra-ingest` PLAN Schritt 6 (IG-10, IG-11): ein Chunker-Baum ohne Nicht-1.0-Strategien,
 /// ein ZIP-Leser, keine `#[path]`-Umleitung.
 #[test]

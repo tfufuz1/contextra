@@ -1529,7 +1529,6 @@ async fn test_system_instruction_preserves_injection_guard(
 #[cfg(feature = "ports-compat")]
 async fn test_llm_text_generator_streaming_ollama_mock() {
     use contextra_ports::{LlmTextGenerator, LlmTextGeneratorStreaming};
-    use contextra_types::ConfigFingerprint;
     use futures_util::StreamExt;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1583,13 +1582,12 @@ async fn test_llm_text_generator_streaming_ollama_mock() {
     });
 
     let client = OllamaClient::new(server_url);
-    let cfg = ConfigFingerprint::default();
 
     let sync_resp = LlmTextGenerator::generate(&client, "Test prompt")
         .await
         .unwrap();
 
-    let mut stream = client.generate_stream("Test prompt", &cfg);
+    let mut stream = client.generate_stream("Test prompt");
     let mut assembled = String::new();
     while let Some(chunk_res) = stream.next().await {
         let chunk = chunk_res.unwrap();

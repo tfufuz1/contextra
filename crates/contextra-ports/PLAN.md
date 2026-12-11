@@ -49,7 +49,6 @@ Zählung am HEAD `dd639cc`: **30** Dateien unter `src/`, **5 360** Zeilen `src`,
 
 - **`VectorIndex`/`TextIndex` sind das alte Transaktionsmodell.** `InvertedIndex` (`text`) und `HnswIndex`-Adapter, drei Testkit-Attrappen und ein Engine-Testmock implementieren sie. Die Engine nutzt sie **nicht** mehr (Signale laufen über `EngineApplier`, Wurzel §3.2). Ein neuer Trait-Entwurf ohne `TxId` ist Voraussetzung für den Anschluss in Wurzel `P8.4`.
 - `StorageEngine` mischt Lese- und Schreib-API. Solange `text`, `graph`, `checkpoint` und `tenant_codec` schreiben, bleibt sie; Aufteilung ist Wurzel `RP-9`.
-- `ConfigFingerprint` steht in der Signatur von `EmbeddingProvider` (`embedding.rs:158`); `types` will ihn entfernen (siehe `types`-PLAN Schritt 6).
 - Doku-Typo der Fassung 08.12.: `Reranker` ist **nicht** `async fn`, sondern `BoxFuture`. Das ist Absicht (dyn-Kompatibilität), Schritt 4 entfällt in der alten Form.
 
 ## 4. Abhängigkeiten
@@ -130,12 +129,12 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 2 | `F1.3` | ✔ Vertragstests und Features nach `testkit` | `ports_ohne_testfeatures_und_vertragsmodule` | erledigt (`19d03dde0`) | M | 100 % |
 | 3 | `F1.8` | ✔ `query_rewriter.rs`, `report_signer.rs` und ihre Re-Exporte (`lib.rs`, `inference.rs`, `prelude`) entfernen | `tests/arch` `wp1_abgeschlossene_entfernungen_bleiben_absent` um beide Dateien erweitern (rot: Dateien vorhanden) | erledigt | S | 100 % (176 Zeilen) |
 | 4 | `RP-1` | ✔ `ahash` aus `[dependencies]` entfernen | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-ports --lib` (rot: `ahash`) | erledigt; Prüfung per `cargo rustc … -- -D unused_crate_dependencies`, da `RUSTFLAGS` auch Abhängigkeiten trifft | S | 0 % |
-| 5 | `F1.5` | `ConfigFingerprint` aus `EmbeddingProvider::…(config: &ConfigFingerprint)` lösen (Koordination mit `types` Schritt 6 und `infer-http`) | Arch-/Compile-Test: Signatur ohne `ConfigFingerprint` (rot: Signatur nutzt ihn) | `ports` und `infer-http` bauen ohne den Typ | S | – |
+| 5 | `F1.5` | ✔ `ConfigFingerprint` aus `LlmTextGeneratorStreaming::generate_stream` gelöst (Rev. 2 nannte irrtümlich `EmbeddingProvider`); Re-Export entfernt | `tests/arch` `f15_ports_ohne_config_fingerprint` | erledigt; `ports`, `testkit`, `infer-http` bauen ohne den Typ | S | – |
 | 6 | `P8.1` | `VectorIndex` und `TextIndex` synchron und ohne `TxId`/`commit`/`rollback`/`last_tx_id` neu schneiden; `GraphIndex` bleibt. **Vorbedingung:** Engine-PLAN legt Typen fest; Rückfrage RF-10 beantwortet | Arch-Test: kein `async fn`, kein `TxId` in `vector_index.rs`/`text_index.rs`, kein `block_on` (rot: vorhanden) | `testkit`, `vector`, `text` angepasst; alte Methoden gelöscht | L | ~40 % von 654 Zeilen |
 | 7 | `RP-9` | `StorageEngine` aufteilen: Lese-API bleibt, Schreib-API und `*_tracked`/`supports_ssi_tracking` entfallen. **Vorbedingungen:** `text` schreibt über den Applier (`F2.4`), `graph` hinter Feature, `checkpoint` liest nur, Attrappen zusammengeführt (`RP-6`) | Arch-Zähler „Aufrufer von `put`/`commit` außerhalb `store`/`testkit` = 0“ (rot: Aufrufer in `text`, `checkpoint`, `graph`) | `StorageEngine` ohne Schreibmethoden | L | ≥ 120 Zeilen |
 | 8 | `F3.3` | `Reranker` bleibt `BoxFuture`; Mock-Compile-Test in `testkit` | Compile-Test (rot: Mock fehlt) | `infer-http` implementiert ihn (Partner-Plan) | S | 0 % |
 
-**Reihenfolge:** 3, 4 erledigt; 5 nach `types` Schritt 6; 6 in Wurzel-Phase `P8.1` (nach `V1`, `F2.4`, `F3.4`); 7 nach `P8.4` (Wurzel §8.1); 8 mit `infer-http`.
+**Reihenfolge:** 3, 4, 5 erledigt; 6 in Wurzel-Phase `P8.1` (nach `V1`, `F2.4`, `F3.4`); 7 nach `P8.4` (Wurzel §8.1); 8 mit `infer-http`.
 
 ## 11. Teststrategie
 
@@ -168,7 +167,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
-| `contextra-types` | `ConfigFingerprint`-Entfernung (Schritt 5) | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-types` | ✔ `ports` nutzt `ConfigFingerprint` nicht mehr (Schritt 5); Löschen des Typs bleibt `types` Schritt 6 | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-engine` | Index-Trait-Typen (Schritt 6), `CommitApplier` | `crates/contextra-engine/PLAN.md` §14 |
 | `contextra-store` | ruft `CommitApplier`; verliert Schreib-API des Ports (Schritt 7) | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-testkit` | Attrappen und Konformanz folgen dem Neuschnitt (Schritt 6, 7) | `crates/contextra-testkit/PLAN.md` §14 |
@@ -191,3 +190,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 10.12.2026 | `HEAD` | Schritt 2 (`F1.3`): Vertragsmodule und Features nach `testkit`; `mint_witness_for_testkit` entfernt | D-127, R-12 |
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt (37 `pub fn`, Zielwert erreicht); `VectorIndex`/`TextIndex` als noch asynchron mit `TxId` erkannt (neuer Schritt 6); `StorageEngine`-Schreib-API und SSI-Reste als Rückbau (Schritt 7, `RP-9`); `ahash` unbenutzt (Schritt 4); `ConfigFingerprint` in `EmbeddingProvider` (Schritt 5); alter Schritt 4 (`Reranker` als `async fn`) korrigiert: `BoxFuture` bleibt | D-127, Wurzel-PLAN Rev. 2 |
 | 11.12.2026 | `HEAD` | Schritt 3 (`F1.8`): `QueryRewriter`/`ReportSigner` entfernt, Arch-Gate erweitert; Schritt 4 (`RP-1`): `ahash` entfernt | D-61, W-131, RP-1 |
+| 11.12.2026 | `HEAD` | Schritt 5 (`F1.5`): `generate_stream(prompt)` ohne `ConfigFingerprint`, Re-Export entfernt; Gegenstücke `infer-http`, `testkit`; Arch-Gate `f15_ports_ohne_config_fingerprint` | RP-4 |

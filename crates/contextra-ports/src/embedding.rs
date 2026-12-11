@@ -1,5 +1,5 @@
 use super::BoxFuture;
-use crate::{ConfigFingerprint, ModelFingerprint, TenantId};
+use crate::{ModelFingerprint, TenantId};
 use thiserror::Error;
 
 /// Representation of a context segment passed to context-aware text generation.
@@ -151,11 +151,10 @@ pub trait LlmTextGenerator: Send + Sync + 'static {
 
 /// Abstract contract for streaming LLM text generation (token by token / chunk by chunk).
 pub trait LlmTextGeneratorStreaming: LlmTextGenerator {
-    /// Generates text stream for a given prompt using an LLM configuration.
+    /// Generates a text stream for a given prompt; the model comes from the provider configuration.
     fn generate_stream<'a>(
         &'a self,
         prompt: &'a str,
-        config: &'a ConfigFingerprint,
     ) -> super::BoxStream<'a, crate::Result<String>>;
 }
 

@@ -100,8 +100,7 @@ pub mod check {
         let _ = t.embedding_dim();
         let fut: BoxFuture<'_, Result<String>> = t.generate_text("prompt");
         drop(fut);
-        let cfg = Default::default();
-        let stream: BoxStream<'_, Result<String>> = t.generate_stream("prompt", &cfg);
+        let stream: BoxStream<'_, Result<String>> = t.generate_stream("prompt");
         drop(stream);
         drop(t.generate_with_context(tenant, seg));
     }
