@@ -18,15 +18,9 @@ contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 bytes = { workspace = true }
 contextra-store = { workspace = true }
-contextra-vector = { workspace = true }
-contextra-text = { workspace = true }
-contextra-checkpoint = { workspace = true }
 contextra-crypto = { workspace = true }
-contextra-graph = { workspace = true, optional = true }
-serde_json = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
-tracing = { workspace = true }
 parking_lot = { workspace = true }
 rayon = "1"
 roaring = { workspace = true }
@@ -38,11 +32,6 @@ tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile = { workspace = true }
 proptest = "1.4"
 loom = "0.7"
-
-[features]
-default = []
-graph = ["dep:contextra-graph"]
-background-maintenance = []
 
 [[test]]
 name = "integration"

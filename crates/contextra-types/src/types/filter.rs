@@ -17,7 +17,14 @@
 // NICHT-OFFENSICHTLICH: Legacy MetadataFilter aus contextra-engine konvertiert verlustfrei in FilterExpr.
 // SIEHE AUCH: rules/tag_taxonomy.md, DECISIONS.md
 
+use crate::{ContextraError, Result};
 use serde::{Deserialize, Serialize};
+
+/// Maximale Verschachtelungstiefe eines Filterausdrucks (Schutz vor Stack-Überlauf).
+pub const MAX_FILTER_DEPTH: usize = 16;
+
+/// Maximale Knotenzahl eines Filterausdrucks (Schutz vor unbegrenzter Allokation).
+pub const MAX_FILTER_NODES: usize = 128;
 
 /// Metadata filter expressions for pre/post filtering.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,6 +119,36 @@ fn compare_values(a: &serde_json::Value, b: &serde_json::Value) -> Option<std::c
 }
 
 impl FilterExpr {
+    /// Prüft Tiefe (`MAX_FILTER_DEPTH`) und Knotenzahl (`MAX_FILTER_NODES`).
+    ///
+    /// # Errors
+    /// `InvalidInput`, wenn eine der Grenzen überschritten ist.
+    pub fn validate_bounds(&self) -> Result<()> {
+        fn walk(expr: &FilterExpr, depth: usize, nodes: &mut usize) -> Result<()> {
+            *nodes = nodes.saturating_add(1);
+            if *nodes > MAX_FILTER_NODES {
+                return Err(ContextraError::invalid_input(format!(
+                    "Filter node count exceeds maximum allowed limit of {MAX_FILTER_NODES}"
+                )));
+            }
+            if depth > MAX_FILTER_DEPTH {
+                return Err(ContextraError::invalid_input(format!(
+                    "Filter depth exceeds maximum allowed limit of {MAX_FILTER_DEPTH}"
+                )));
+            }
+            let next = depth.saturating_add(1);
+            match expr {
+                FilterExpr::And(l, r) | FilterExpr::Or(l, r) => {
+                    walk(l, next, nodes)?;
+                    walk(r, next, nodes)
+                }
+                FilterExpr::Not(inner) => walk(inner, next, nodes),
+                _ => Ok(()),
+            }
+        }
+        walk(self, 1, &mut 0)
+    }
+
     /// Evaluates the filter expression against a JSON metadata object.
     pub fn evaluate(&self, metadata: &serde_json::Value) -> bool {
         match self {
@@ -201,6 +238,23 @@ impl FilterExpr {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn validate_bounds_limits_depth_and_nodes() {
+        let leaf = || FilterExpr::Exists { field: "a".into(), exists: true };
+        let mut deep = leaf();
+        for _ in 0..MAX_FILTER_DEPTH - 1 {
+            deep = FilterExpr::Not(Box::new(deep));
+        }
+        assert!(deep.validate_bounds().is_ok());
+        assert!(FilterExpr::Not(Box::new(deep)).validate_bounds().is_err());
+
+        let mut wide = leaf();
+        for _ in 0..MAX_FILTER_NODES {
+            wide = FilterExpr::And(Box::new(wide), Box::new(leaf()));
+        }
+        assert!(wide.validate_bounds().is_err());
+    }
 
     #[test]
     fn test_filter_serialization() {
