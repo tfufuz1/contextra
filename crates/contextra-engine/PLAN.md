@@ -116,7 +116,7 @@ Ein Schritt = ein Commit auf `main`; Test zuerst.
 | 1 | P4 | EN-1: sofort `EraseTarget::Slots` ablehnen; danach Löschkern des Stores anbinden und Stufen `retired, gated, purging, purged` melden | `erase_survives_reopen` (rot: Inhalt wieder da) | Neustart-Test grün; keine Stufe ohne Dauerhaftigkeit | S + L |
 | 2 | P2.1 | EN-2: Mandantenprüfung in `build_scope`; `collection_by_id` `pub(crate)` | `foreign_principal_sees_nothing` | `get`, `explain`, `search` grün | S |
 | 3 | P2.1 | EN-3: Taint beim Öffnen rekonstruieren | `taint_excluded_before_topk_after_reopen` (rot: 0 Treffer) | grün vor und nach Neustart | M |
-| 4 | RP-5, P2.8 | EN-4, EN-6: `MAX_QUERY_K` aus `types`, Dimensionsprüfung, `saturating_*`, auch `recall.candidate_k` | beide Tests aus §7 | Proptest über `k` grün | S |
+| 4 | RP-5, P2.8 | EN-4, EN-6: vorhandenes `contextra_types::MAX_SEARCH_K` (1 000; kein zweites `MAX_QUERY_K` anlegen), Dimensionsprüfung, `saturating_*`, auch `recall.candidate_k` | beide Tests aus §7 | Proptest über `k` grün | S |
 | 5 | P1.2 | EN-5: `map_commit_outcome` reicht die Variante durch | `commit_outcome_unknown_keeps_class` | Fehlerklasse `OutcomeUnknown` | S |
 | 6 | P1 | EN-7: keine verschluckten Dekodierfehler | `corrupt_record_is_not_skipped` | `D-93`-Gate grün | S |
 | 7 | P0.2 | Testtriage nach Wurzel-Anhang C (RF-6): rote Module aus `integration` nehmen, Ratschenliste, `document_lifecycle` und `supersedes_semantics` portieren (Regeln `E-53` **nicht** löschen) | `cargo test -p contextra-engine --locked` | Build grün, Liste vollständig | M |
@@ -159,7 +159,7 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
 | `contextra-store` | Löschkern (Schritt 1), `compact_collection` (12), Altpfad blockiert durch diese Tests (7, 8) | `crates/contextra-store/PLAN.md` §14 |
-| `contextra-types` | `MAX_QUERY_K` und `validate` (4) | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-types` | `MAX_SEARCH_K` (existiert, Schritt 4); der `types`-Plan plant `MAX_QUERY_K`, das ist zusammenzulegen | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-vector`, `contextra-text` | Anschluss (14) | jeweils §14 |
 | `contextra-ports` | synchrone Index-Traits (14) | `crates/contextra-ports/PLAN.md` §14 |
 | `contextra-crypto` | `InstallKey`, `SecretString`: `with_passphrase(String)` auf `SecretString` umstellen | `crates/contextra-crypto/PLAN.md` §14 |
