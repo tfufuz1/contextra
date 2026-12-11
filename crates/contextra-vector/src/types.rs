@@ -1,15 +1,11 @@
-//! `types` — Lokale Typ- und Traitabstraktionen für Vektorsuche und Indexierung (Klasse A).
+//! `types` — Typ- und Traitabstraktionen für Vektorsuche und Indexierung (Klasse A).
 //!
 //! # Zweck
-//! Stellt sicher, dass `contextra-vector` als autarker Baustein ohne interne Abhängigkeiten
-//! zu `contextra-ports` oder `contextra-types` funktioniert (SPEC v4.0 §4, B1–B4).
-//! Bei aktiviertem transitionalen Feature `ports-compat` stehen verlustfreie Konvertierungen
-//! zu den Workspace-Typen bereit.
+//! Bündelt die vom Crate genutzten Workspace-Typen (`ChunkSlot`, Port-Traits `Clock`/`Rng`/
+//! `MetricsSink` aus `contextra-ports`) und die crate-eigenen Such- und Metriktypen.
 
 /// Dichter Chunk-Slot-Bezeichner innerhalb einer Collection-Generation (SPEC §6.9).
 pub use contextra_types::ChunkSlot;
-
-pub use contextra_types::TxId;
 
 /// Rohwert eines `doc_id`-Felds (u64, Plattenformat) als `ChunkSlot`.
 /// `None`, wenn der Wert den dichten 32-Bit-Slotraum verlässt.

@@ -378,8 +378,19 @@ impl HnswIndex {
         Ok((final_results, state_machine.stats()))
     }
 
+    /// Fehler, falls der Index mit ungültiger Konfiguration (veraltetes `HnswIndex::new`) erzeugt wurde.
+    fn ensure_valid_config(&self) -> Result<()> {
+        match self.inner.cold.validation_error {
+            Some(ref err) => Err(VectorError::InvalidInput(format!(
+                "Invalid index configuration: {err}"
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// Synchroner Insert-Pfad für `VectorIndex` (Ring 0, ohne `.await`).
     pub(crate) fn insert_sync(&self, id: ChunkSlot, embedding: &[f32]) -> Result<()> {
+        self.ensure_valid_config()?;
         crate::distance::validate_vector(embedding)?;
         let _guard = self.inner.hot.write_mutex.lock();
         self.inner.do_insert(id, embedding, 1)
@@ -388,6 +399,7 @@ impl HnswIndex {
     /// Synchroner Delete-Pfad für `VectorIndex` mit automatischem Neuaufbau ab
     /// `HNSW_REBUILD_DELETION_RATIO` (20 %, SPEC §8.3, `I-VEC-4`).
     pub(crate) fn delete_sync(&self, id: ChunkSlot) -> Result<()> {
+        self.ensure_valid_config()?;
         {
             let _guard = self.inner.hot.write_mutex.lock();
             self.inner.do_delete(id)?;
@@ -406,11 +418,7 @@ impl HnswIndex {
         allowed: &roaring::RoaringBitmap,
         ef: Option<usize>,
     ) -> Result<Vec<(crate::types::ChunkSlot, f32)>> {
-        if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(VectorError::InvalidInput(format!(
-                "Invalid index configuration: {err}"
-            )));
-        }
+        self.ensure_valid_config()?;
         if query.len() != self.inner.cold.config.dimension {
             return Err(VectorError::DimensionMismatch {
                 expected: self.inner.cold.config.dimension,
@@ -432,6 +440,9 @@ impl HnswIndex {
             crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
         let ctx = view.ctx();
         let deleted = view.deleted();
+
+        #[cfg(test)]
+        self.inner.hot.run_before_traversal_hook();
 
         for layer in (1..=max_layer).rev() {
             let res = self.inner.traverse(

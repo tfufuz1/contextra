@@ -247,8 +247,6 @@ impl HnswHotCore {
 pub struct HnswColdCore {
     pub config: HnswConfig,
     pub validation_error: Option<String>,
-    #[cfg(test)]
-    pub tx_buffer: super::staging::VectorTxBuffer,
     pub quantizer: RwLock<Option<crate::quantize::ScalarQuantizer>>,
     pub sq8_bias: RwLock<Sq8Bias>,
     pub mmap_index: RwLock<Option<crate::persistence::MmapIndex>>,
@@ -333,8 +331,6 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config,
                     validation_error: None,
-                    #[cfg(test)]
-                    tx_buffer: super::staging::VectorTxBuffer::new(),
                     quantizer: RwLock::new(None),
                     sq8_bias: RwLock::new(Sq8Bias::default()),
                     mmap_index: RwLock::new(None),
@@ -419,8 +415,6 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config,
                     validation_error,
-                    #[cfg(test)]
-                    tx_buffer: super::staging::VectorTxBuffer::new(),
                     quantizer: RwLock::new(None),
                     sq8_bias: RwLock::new(Sq8Bias::default()),
                     mmap_index: RwLock::new(None),

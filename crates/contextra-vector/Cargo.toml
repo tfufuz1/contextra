@@ -21,10 +21,8 @@ contextra-ports = { workspace = true }
 contextra-sys = { workspace = true }
 ahash = { workspace = true }
 parking_lot = { workspace = true }
-rand = { workspace = true }
 roaring = { workspace = true }
 tracing = { workspace = true }
-memmap2 = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 zeroize = "1.8"
 thiserror = { workspace = true }
@@ -32,9 +30,11 @@ blake3 = { workspace = true }
 
 [features]
 default = ["mmap"]
-mmap = ["dep:memmap2"]
+# Speicherabbildung über `contextra-sys`; ohne Feature wird die Datei in den Heap gelesen.
+mmap = []
 
 [dev-dependencies]
+rand = { workspace = true }
 tokio = { workspace = true, features = ["full", "test-util"] }
 criterion = "0.5"
 tempfile = "3"

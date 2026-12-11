@@ -5,7 +5,6 @@ use crate::types::ChunkSlot;
 use crate::types::DistanceMetric;
 use crate::types::MetricsSink;
 use crate::types::Rng;
-use crate::types::TxId;
 use parking_lot::Mutex;
 use std::sync::Arc;
 
@@ -50,14 +49,11 @@ fn test_hnsw_topology_and_search_determinism() {
         vecs.push(v);
     }
 
-    let tx = TxId::new(1);
     for (i, v) in vecs.iter().enumerate() {
         let doc_id = ChunkSlot(i as u32 + 1);
-        idx1.insert_core(tx, doc_id, v).expect("idx1 insert");
-        idx2.insert_core(tx, doc_id, v).expect("idx2 insert");
+        idx1.insert_sync(doc_id, v).expect("idx1 insert");
+        idx2.insert_sync(doc_id, v).expect("idx2 insert");
     }
-    idx1.commit_core(tx).expect("idx1 commit");
-    idx2.commit_core(tx).expect("idx2 commit");
 
     // 1. Verify exact layer assignments (topology) across all documents
     let docs_and_layers1 = idx1.all_doc_ids_and_layers();
@@ -75,16 +71,16 @@ fn test_hnsw_topology_and_search_determinism() {
 
     // 2. Verify search results are bitwise/identical
     let query: Vec<f32> = (0..dim).map(|_| sm.next_unit_f64() as f32).collect();
-    let res1 = idx1.search_core(&query, 10).expect("idx1 search");
-    let res2 = idx2.search_core(&query, 10).expect("idx2 search");
+    let res1 = idx1.search_for_test(&query, 10).expect("idx1 search");
+    let res2 = idx2.search_for_test(&query, 10).expect("idx2 search");
 
     assert_eq!(res1.len(), res2.len());
     for (r1, r2) in res1.iter().zip(res2.iter()) {
-        assert_eq!(r1.doc_id, r2.doc_id);
+        assert_eq!(r1.0, r2.0);
         assert_eq!(
-            r1.score.to_bits(),
-            r2.score.to_bits(),
-            "Search scores must match identically"
+            r1.1.to_bits(),
+            r2.1.to_bits(),
+            "Search distances must match identically"
         );
     }
 }
@@ -152,8 +148,7 @@ fn test_invalid_config_error() {
     };
     #[allow(deprecated)]
     let index = HnswIndex::new(config);
-    let tx = TxId::new(1);
-    let result = index.insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0]);
+    let result = index.insert_sync(ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0]);
     assert!(result.is_err());
     let err_msg = format!("{}", result.unwrap_err());
     assert!(err_msg.contains("Invalid index configuration"));
@@ -163,41 +158,37 @@ fn test_invalid_config_error() {
 #[test]
 fn test_insert_and_search() {
     let index = HnswIndex::try_new(test_config(4)).unwrap();
-    let tx = TxId::new(1);
 
     index
-        .insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
+        .insert_sync(ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
         .expect("insert 1");
     index
-        .insert_core(tx, ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
+        .insert_sync(ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
         .expect("insert 2");
     index
-        .insert_core(tx, ChunkSlot(3u32), &[0.9, 0.1, 0.0, 0.0])
+        .insert_sync(ChunkSlot(3u32), &[0.9, 0.1, 0.0, 0.0])
         .expect("insert 3");
-    index.commit_core(tx).expect("commit");
 
-    let results = index.search_core(&[1.0, 0.0, 0.0, 0.0], 2).expect("search");
+    let results = index
+        .search_for_test(&[1.0, 0.0, 0.0, 0.0], 2)
+        .expect("search");
     assert!(!results.is_empty());
-    assert_eq!(results[0].doc_id, ChunkSlot(1u32));
+    assert_eq!(results[0].0, ChunkSlot(1u32));
 }
 
 #[test]
 fn test_delete() {
     let index = HnswIndex::try_new(test_config(4)).unwrap();
 
-    let tx1 = TxId::new(1);
     index
-        .insert_core(tx1, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
+        .insert_sync(ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
         .expect("insert");
-    index.commit_core(tx1).expect("commit");
 
-    assert_eq!(index.len_core(), 1);
+    assert_eq!(index.live_len(), 1);
 
-    let tx2 = TxId::new(2);
-    index.delete_core(tx2, ChunkSlot(1u32)).expect("delete");
-    index.commit_core(tx2).expect("commit");
+    index.retire_for_test(ChunkSlot(1u32)).expect("delete");
 
-    assert_eq!(index.len_core(), 0);
+    assert_eq!(index.live_len(), 0);
 }
 
 type MetricCounterEntry = (String, u64, Vec<(String, String)>);
@@ -244,11 +235,9 @@ fn test_hnsw_rebuild_metrics_duration() {
         .expect("valid config")
         .with_metrics_sink(sink.clone());
 
-    let tx = TxId::new(1);
     index
-        .insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
+        .insert_sync(ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
         .expect("insert");
-    index.commit_core(tx).expect("commit");
 
     index.rebuild().expect("rebuild must succeed");
 
@@ -288,22 +277,18 @@ fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
         .with_metrics_sink(sink.clone())
         .with_clock(clock.clone());
 
-    let tx1 = TxId::new(1);
     index
-        .insert_core(tx1, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
+        .insert_sync(ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
         .expect("insert 1");
     index
-        .insert_core(tx1, ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
+        .insert_sync(ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
         .expect("insert 2");
-    index.commit_core(tx1).expect("commit 1");
 
     // Artificially induce high deletion rate (> 10%)
-    let tx2 = TxId::new(2);
-    index.delete_core(tx2, ChunkSlot(1u32)).expect("delete 1");
-    index.commit_core(tx2).expect("commit 2");
+    index.retire_for_test(ChunkSlot(1u32)).expect("delete 1");
 
     assert!(
-        index.is_rebuild_required_core(),
+        index.is_rebuild_required(),
         "rebuild must be required due to high deletion ratio"
     );
 
@@ -387,11 +372,9 @@ fn test_config_rejects_m_beyond_u8_layer_counts() {
 #[test]
 fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
     let index = HnswIndex::try_new(test_config(4)).expect("index");
-    let tx = TxId::new(1);
     index
-        .insert_core(tx, ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
+        .insert_sync(ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
         .expect("insert");
-    index.commit_core(tx).expect("commit");
 
     // An extra arena slot without a RAM node lets arena slot and RAM index diverge.
     index
@@ -401,11 +384,7 @@ fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
         .allocate_node(0, index.inner.cold.config.m, &[Vec::new()])
         .expect("extra slot");
 
-    let tx = TxId::new(2);
-    index
-        .insert_core(tx, ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
-        .expect("stage");
-    let result = index.commit_core(tx);
+    let result = index.insert_sync(ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0]);
 
     assert!(
         matches!(result, Err(VectorError::Index(_))),
@@ -418,23 +397,17 @@ fn test_insert_surfaces_arena_slot_mismatch_without_appending() {
 #[test]
 fn test_delete_then_insert_keeps_ram_idx_and_doc_id_consistent() {
     let index = HnswIndex::try_new(test_config(4)).expect("index");
-    let tx = TxId::new(1);
     for i in 1..=8u64 {
         index
-            .insert_core(tx, ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
+            .insert_sync(ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
             .expect("insert");
     }
-    index.commit_core(tx).expect("commit");
 
-    let tx = TxId::new(2);
-    index.delete_core(tx, ChunkSlot(3u32)).expect("delete");
-    index.commit_core(tx).expect("commit delete");
+    index.retire_for_test(ChunkSlot(3u32)).expect("delete");
 
-    let tx = TxId::new(3);
     index
-        .insert_core(tx, ChunkSlot(9u32), &[9.0, 1.0, 0.0, 0.0])
+        .insert_sync(ChunkSlot(9u32), &[9.0, 1.0, 0.0, 0.0])
         .expect("insert");
-    index.commit_core(tx).expect("commit insert");
 
     let nodes = index.inner.hot.nodes.read();
     for (doc, idx) in index.inner.hot.doc_to_node.read().iter() {
@@ -452,17 +425,11 @@ fn test_rebuild_cannot_renumber_nodes_during_search() {
     config.rebuild_threshold = 0.0; // no automatic background rebuild
     let index = std::sync::Arc::new(HnswIndex::try_new(config).expect("index"));
     for i in 0..64u64 {
-        let tx = TxId::new(i + 1);
         let v = [i as f32, 1.0, 0.0, 0.0];
-        index
-            .insert_core(tx, ChunkSlot(i as u32), &v)
-            .expect("insert");
-        index.commit_core(tx).expect("commit");
+        index.insert_sync(ChunkSlot(i as u32), &v).expect("insert");
     }
     for i in 0..48u64 {
-        let tx = TxId::new(100 + i);
-        index.delete_core(tx, ChunkSlot(i as u32)).expect("delete");
-        index.commit_core(tx).expect("commit delete");
+        index.retire_for_test(ChunkSlot(i as u32)).expect("delete");
     }
 
     let (rebuild_tx, rebuild_rx) = std::sync::mpsc::channel();
@@ -497,22 +464,18 @@ fn test_filtered_search_resolves_mmap_and_ram_candidates() {
     let path = dir.path().join("n9v3.hnsw");
     let saved = HnswIndex::try_new(test_config(4)).expect("index");
     for i in 0..20u64 {
-        let tx = TxId::new(i + 1);
         saved
-            .insert_core(tx, ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
+            .insert_sync(ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
             .expect("insert");
-        saved.commit_core(tx).expect("commit");
     }
     saved.save(&path).expect("save");
 
     let index = HnswIndex::try_new(test_config(4)).expect("index");
     index.load_mmap(&path).expect("load mmap");
     for i in 100..103u64 {
-        let tx = TxId::new(i);
         index
-            .insert_core(tx, ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
+            .insert_sync(ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
             .expect("insert ram");
-        index.commit_core(tx).expect("commit ram");
     }
 
     let only_mmap_doc = |d: ChunkSlot| d == ChunkSlot(5u32);
@@ -557,11 +520,9 @@ fn lock_test_index(dir: &std::path::Path) -> Arc<HnswIndex> {
     let path = dir.join("v04.hnsw");
     let saved = HnswIndex::try_new(test_config(4)).expect("index");
     for i in 0..32u64 {
-        let tx = TxId::new(i + 1);
         saved
-            .insert_core(tx, ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
+            .insert_sync(ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
             .expect("insert");
-        saved.commit_core(tx).expect("commit");
     }
     saved.save(&path).expect("save");
     let index = Arc::new(HnswIndex::try_new(test_config(4)).expect("index"));
@@ -592,7 +553,7 @@ fn test_search_does_not_relock_mmap_while_writer_waits() {
             tx.send(queue_writer(&probe, |i| &i.inner.cold.mmap_index))
                 .expect("send");
         }));
-        let hits = (index.search_core(&[3.0, 1.0, 0.0, 0.0], 3)).expect("search");
+        let hits = (index.search_for_test(&[3.0, 1.0, 0.0, 0.0], 3)).expect("search");
         assert_eq!(hits.len(), 3);
         rx.recv().expect("hook ran").join().expect("writer");
     });
@@ -665,9 +626,9 @@ fn test_insert_traversal_does_not_relock_while_writer_waits() {
             tx.send(queue_writer(&probe, |i| &i.inner.hot.nodes))
                 .expect("send");
         }));
-        let tx_id = TxId::new(100);
-        (index.insert_core(tx_id, ChunkSlot(100u32), &[100.0, 1.0, 0.0, 0.0])).expect("stage");
-        (index.commit_core(tx_id)).expect("commit");
+        index
+            .insert_sync(ChunkSlot(100u32), &[100.0, 1.0, 0.0, 0.0])
+            .expect("insert");
         rx.recv().expect("hook ran").join().expect("writer");
     });
 }
@@ -675,7 +636,6 @@ fn test_insert_traversal_does_not_relock_while_writer_waits() {
 #[test]
 fn insert_nan_rejected() {
     let index = HnswIndex::try_new(test_config(4)).expect("index");
-    let tx = TxId::new(1);
 
     let invalid_vectors: &[(&str, [f32; 4])] = &[
         ("NaN", [1.0, f32::NAN, 0.0, 0.0]),
@@ -685,11 +645,11 @@ fn insert_nan_rejected() {
 
     for &(label, vec) in invalid_vectors {
         let err = index
-            .insert_core(tx, ChunkSlot(1u32), &vec)
-            .expect_err("insert_core muss NaN/Inf ablehnen");
+            .insert_sync(ChunkSlot(1u32), &vec)
+            .expect_err("insert_sync muss NaN/Inf ablehnen");
         assert!(
             matches!(err, VectorError::InvalidInput(_)),
-            "insert_core ({label}): erwartet InvalidInput, erhalten: {err:?}"
+            "insert_sync ({label}): erwartet InvalidInput, erhalten: {err:?}"
         );
 
         let err = index
@@ -721,12 +681,7 @@ fn insert_nan_rejected() {
 #[test]
 fn test_far_slot_rejected_before_mutation() {
     let index = HnswIndex::try_new(test_config(4)).expect("index");
-    let tx = TxId::new(1);
-    let res = index.insert_core(tx, ChunkSlot(u32::MAX), &[1.0, 0.0, 0.0, 0.0]);
-    let res = match res {
-        Ok(()) => index.commit_core(tx),
-        Err(e) => Err(e),
-    };
+    let res = index.insert_sync(ChunkSlot(u32::MAX), &[1.0, 0.0, 0.0, 0.0]);
     assert!(matches!(res, Err(VectorError::InvalidInput(_))), "{res:?}");
     assert!(index.inner.hot.nodes.read().is_empty());
     assert!(index.inner.hot.doc_to_node.read().is_empty());
