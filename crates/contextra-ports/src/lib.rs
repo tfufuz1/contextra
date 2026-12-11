@@ -36,6 +36,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Type alias for a pinned, heap-allocated `Stream` that is `Send` and dyn-compatible.
 pub type BoxStream<'a, T> = Pin<Box<dyn futures_util::stream::Stream<Item = T> + Send + 'a>>;
 
+/// Backup-Port für konsistente Dateimengen eines Stores.
+pub mod backup;
 /// Checkpoint and snapshot traits.
 pub mod checkpoint;
 /// Clock port trait and system time implementation.
@@ -81,6 +83,7 @@ pub mod inference;
 /// Policy subsystem abstractions (`EgressPolicy`) with sub-prelude.
 pub mod policy;
 
+pub use backup::{BackupFile, BackupLease, BackupSet, BackupSource};
 pub use checkpoint::*;
 pub use clock::*;
 pub use commit_applier::*;
@@ -126,6 +129,7 @@ mod dyn_safety {
     fn _assert_dyn_erasure_observer(_: Option<&dyn ErasureObserver>) {}
     fn _assert_dyn_vfs(_: Option<&dyn Vfs>) {}
     fn _assert_dyn_egress_policy(_: Option<&dyn crate::policy::EgressPolicy>) {}
+    fn _assert_dyn_backup_source(_: Option<&dyn BackupSource>) {}
 
     #[test]
     fn test_ports_reexport_type_id_equality() {
@@ -185,6 +189,7 @@ mod dyn_safety {
         _assert_dyn_erasure_observer(None);
         _assert_dyn_vfs(None);
         _assert_dyn_egress_policy(None);
+        _assert_dyn_backup_source(None);
     }
 }
 

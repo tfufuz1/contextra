@@ -40,6 +40,7 @@ Zählung am HEAD `dd639cc`: **30** Dateien unter `src/`, **5 360** Zeilen `src`,
 | `GraphIndex` synchron, nur lesend, `SourceScope` | ✔ | ✔ | ✔ | – | `graph_index.rs` (173); graph `G4`/`G5` |
 | `VectorIndex`/`TextIndex` synchron (`D-72`) | ✔ | ✗ | – | – | **beide `async fn` (AFIT)** mit `TxId`, `commit`, `rollback`, `rollback_to_tx`, `last_tx_id`, `search_at`; widerspricht `D-72`, `D-68` (I-7: kein eigenes Versionsprotokoll) |
 | `StorageEngine` nur lesend | ✔ | ✗ | – | – | 27 Methoden, darunter `put`, `put_batch`, `delete_*`, `commit`, `rollback`, `rollback_to_tx`, `last_tx_id`, `pin_checkpoint`, `supports_ssi_tracking`, `get_tracked` (SSI entfiel mit `D-83`) |
+| `BackupSource` (`begin_backup` → `BackupSet` mit `BackupLease`), synchron | ✔ | ✔ | ✔ | – | `backup.rs`; Konformanz `testkit/tests/backup_source_contract.rs` mit Attrappe; Store-Implementierung offen (checkpoint Schritt 4) |
 | `Reranker` | ✔ | ✔ | ◐ | – | `reranker.rs` (32), `BoxFuture`-Signatur (dyn-kompatibel) |
 | ohne LLM-Ports | ✔ | ✔ | ✔ | – | Schritt 3: Dateien entfernt; `tests/arch` `wp1_abgeschlossene_entfernungen_bleiben_absent` |
 | `Vfs::write_atomic[_private]`, `sync_dir` | ✔ | ✔ | ◐ | – | `vfs.rs:243/255/378`; Durable-Semantik liegt in `store`/`sys` (Wurzel `RP-8`) |
@@ -175,7 +176,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | `contextra-text` | implementiert den neuen synchronen `TextIndex` (Schritt 6) | `crates/contextra-text/PLAN.md` §14 |
 | `contextra-infer-http` | `EmbeddingProvider`, `Reranker` | `crates/contextra-infer-http/PLAN.md` §14 |
 | `contextra-graph` | ✔ `SourceScope`, `GraphIndex` synchron | `crates/contextra-graph/PLAN.md` §14 |
-| `contextra-checkpoint` | schreibt seit checkpoint-Schritt 3 (11.12.2026) nicht mehr über `StorageEngine` (Aufrufer von `put`/`commit`, `rollback_to_tx`, `CheckpointCoordinator` dort 0); braucht `BackupSource` (checkpoint-Schritt 4) | `crates/contextra-checkpoint/PLAN.md` §14 |
+| `contextra-checkpoint` | schreibt seit checkpoint-Schritt 3 (11.12.2026) nicht mehr über `StorageEngine` (Aufrufer von `put`/`commit`, `rollback_to_tx`, `CheckpointCoordinator` dort 0); ✔ `BackupSource` im Port, synchron (Port-Regel 1) statt `BoxFuture` wie im checkpoint-Entwurf; Store-Implementierung über `file_leases()` offen | `crates/contextra-checkpoint/PLAN.md` §14 |
 | `contextra-crypto` | nutzt `Vfs::write_atomic_private` (fail-closed ohne Override, `D-123`) | `crates/contextra-crypto/PLAN.md` §14 |
 | `contextra-arch-tests` | Arch-Gates aus Schritt 3 und 5 (✔), 6, 7 | `tests/arch/PLAN.md` §14 |
 
@@ -193,3 +194,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt (37 `pub fn`, Zielwert erreicht); `VectorIndex`/`TextIndex` als noch asynchron mit `TxId` erkannt (neuer Schritt 6); `StorageEngine`-Schreib-API und SSI-Reste als Rückbau (Schritt 7, `RP-9`); `ahash` unbenutzt (Schritt 4); `ConfigFingerprint` in `EmbeddingProvider` (Schritt 5); alter Schritt 4 (`Reranker` als `async fn`) korrigiert: `BoxFuture` bleibt | D-127, Wurzel-PLAN Rev. 2 |
 | 11.12.2026 | `HEAD` | Schritt 3 (`F1.8`): `QueryRewriter`/`ReportSigner` entfernt, Arch-Gate erweitert; Schritt 4 (`RP-1`): `ahash` entfernt | D-61, W-131, RP-1 |
 | 11.12.2026 | `HEAD` | Schritt 5 (`F1.5`): `generate_stream(prompt)` ohne `ConfigFingerprint`, Re-Export entfernt; Gegenstücke `infer-http`, `testkit`; Arch-Gate `f15_ports_ohne_config_fingerprint` | RP-4 |
+| 11.12.2026 | `HEAD` | Port `BackupSource` mit `BackupSet`, `BackupFile`, `BackupLease` (Drop gibt frei); synchron nach Port-Regel 1 (`D-72`), da Store-Seite `pin_current`/`file_leases().acquire` synchron sind; Konformanztest mit Attrappe in `testkit` | D-137, W-90, D-72 |
