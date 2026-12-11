@@ -17,6 +17,25 @@ pub struct IntervalResult {
     pub search_p95_ns: u64,
     pub search_p99_ns: u64,
     pub rss_bytes: u64,
+    /// Wartezeit bis der Hintergrund-HNSW-Aufbau die Suchlatenz stabilisiert hat (Sekunden).
+    #[serde(default)]
+    pub settle_secs: f64,
+    /// Latenz hat sich innerhalb der Wartezeit stabilisiert (sonst ist p50 nicht belastbar).
+    #[serde(default)]
+    pub settled: bool,
+    /// Recall@10 gegen exakten Kosinus-Scan über alle bisher eingefügten Vektoren.
+    #[serde(default)]
+    pub recall_at_10: f64,
+}
+
+fn cosine_dist(a: &[f32], b: &[f32]) -> f64 {
+    let (mut d, mut na, mut nb) = (0f64, 0f64, 0f64);
+    for (x, y) in a.iter().zip(b) {
+        d += f64::from(*x) * f64::from(*y);
+        na += f64::from(*x) * f64::from(*x);
+        nb += f64::from(*y) * f64::from(*y);
+    }
+    1.0 - d / (na.sqrt() * nb.sqrt()).max(1e-12)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -223,6 +242,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let mut current_docs = 0u64;
+    let mut all_vecs: Vec<Vec<f32>> = Vec::new();
 
     while current_docs < total_docs {
         let target_docs = (current_docs + step_size).min(total_docs);
@@ -236,6 +256,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             let doc_num = current_docs + i + 1;
             let doc_id = format!("doc_{}", doc_num);
             let vec = prng.next_vector(dim);
+            all_vecs.push(vec.clone());
             let text =
                 format!("Document {doc_num}\nSynthetic text body for document number {doc_num}");
 
@@ -260,6 +281,23 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             docs_to_insert as f64
         };
+
+        // Einschwingen: der HNSW-Aufbau läuft im Hintergrund und wird von der Suche angestoßen.
+        // Gemessen wird erst, wenn die Engine meldet: kein Aufbau läuft oder ist fällig.
+        #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+        let settle_start = Instant::now();
+        let mut settled = false;
+        let mut probe_prng = SimplePrng::new(seed ^ 0x005e_771e);
+        while settle_start.elapsed().as_secs() < 600 {
+            let q = probe_prng.next_vector(dim);
+            col.search(None, Some(&q), 10).await?;
+            if col.vector_index_idle() {
+                settled = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        let settle_secs = settle_start.elapsed().as_secs_f64();
 
         // Measure search latencies over configured query iterations
         let mut query_latencies_ns = Vec::with_capacity(num_queries);
@@ -307,6 +345,32 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or(0);
         let rss = read_rss_bytes();
 
+        // Recall@10 gegen exakten Scan (20 Anfragen).
+        let mut rec_prng = SimplePrng::new(seed ^ 0x7ec0);
+        let (mut hit, mut tot) = (0usize, 0usize);
+        for _ in 0..20 {
+            let q = rec_prng.next_vector(dim);
+            let mut exact: Vec<(f64, usize)> = all_vecs
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (cosine_dist(&q, v), i + 1))
+                .collect();
+            exact.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let truth: std::collections::BTreeSet<String> = exact
+                .iter()
+                .take(10)
+                .map(|(_, i)| format!("doc_{i}"))
+                .collect();
+            let got = col.search(None, Some(&q), 10).await?;
+            hit += got.iter().filter(|k| truth.contains(*k)).count();
+            tot += truth.len();
+        }
+        let recall_at_10 = if tot == 0 {
+            0.0
+        } else {
+            hit as f64 / tot as f64
+        };
+
         output.intervals.push(IntervalResult {
             docs_inserted: current_docs,
             insert_rate_docs_per_sec: insert_rate,
@@ -314,18 +378,24 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             search_p95_ns: p95_ns,
             search_p99_ns: p99_ns,
             rss_bytes: rss,
+            settle_secs,
+            settled,
+            recall_at_10,
         });
         write_output(&output, &out_path)?;
 
         println!(
-            "[{}/{} docs] Insert: {:.1} docs/s | Search p50: {} ns, p95: {} ns, p99: {} ns | RSS: {} MB",
+            "[{}/{} docs] Insert: {:.1} docs/s | Search p50: {} ns, p95: {} ns, p99: {} ns | RSS: {} MB | settle {:.0}s ({}) | recall@10 {:.3}",
             current_docs,
             total_docs,
             insert_rate,
             p50_ns,
             p95_ns,
             p99_ns,
-            rss / (1024 * 1024)
+            rss / (1024 * 1024),
+            settle_secs,
+            if settled { "ok" } else { "NICHT stabil" },
+            recall_at_10
         );
     }
 

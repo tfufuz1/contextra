@@ -1708,8 +1708,15 @@ def post_scale(step: Step, text: str, ctx: Ctx, run: int) -> None:
         last = iv[-1]
         step.metrics.update(docs_reached=last["docs_inserted"], insert_rate_last=last["insert_rate_docs_per_sec"],
                             search_p50_ns_last=last["search_p50_ns"], search_p99_ns_last=last["search_p99_ns"],
-                            rss_mb_last=round(last["rss_bytes"] / 1048576, 1))
+                            rss_mb_last=round(last["rss_bytes"] / 1048576, 1),
+                            recall_at_10_last=last.get("recall_at_10"), settle_secs_last=last.get("settle_secs"))
+    # Exaktheit (D-38): eine Latenz vor dem Einschwingen des HNSW-Aufbaus ist keine Messung.
+    unstable = [x["docs_inserted"] for x in iv if x.get("settled") is False]
+    if unstable:
+        step.force_fail = True
     step.detail = f"{len(iv)} Intervalle, erreicht={step.metrics.get('docs_reached')}"
+    if unstable:
+        step.detail += f" | Index nicht eingeschwungen bei {unstable}: Latenzen nicht belastbar"
     if d.get("aborted_at_docs") or d.get("error"):
         step.force_fail = True
         step.detail += f" | ABBRUCH bei {d.get('aborted_at_docs')}: {d.get('error')}"
