@@ -865,8 +865,8 @@ proptest! {
 
 proptest! {
     #![proptest_config(ProptestConfig { max_shrink_iters: 8, ..ProptestConfig::with_cases(2) })]
-    #[test]
-    fn differential_redb_under_memory_pressure_large_values(
+    /// Körper von `differential_redb_under_memory_pressure_large_values`; läuft nur im Kindprozess.
+    fn prop_memory_pressure_large_values(
         ops in prop::collection::vec(op_strategy_large(), large_op_count()).prop_map(Ops)
     ) {
         let rt = tokio::runtime::Runtime::new().map_err(|e| TestCaseError::fail(e.to_string()))?;
@@ -875,6 +875,32 @@ proptest! {
             run_differential_with_config(ops.0, 8192, true).await
         })?;
     }
+}
+
+const ISOLATED_CHILD_ENV: &str = "CONTEXTRA_DIFFERENTIAL_ISOLATED_CHILD";
+
+/// Der RSS-Assert misst `/proc/self/statm` prozessweit. Damit parallele Nachbartests in
+/// `cargo test` nicht mitgezählt werden, läuft der Körper allein in einem Kindprozess
+/// (V-3, PLAN `contextra-store` Schritt 1). Grenzwerte bleiben unverändert.
+#[test]
+#[allow(clippy::disallowed_methods)] // Teststeuerung über die Umgebung, nicht Kernlogik.
+fn differential_redb_under_memory_pressure_large_values() {
+    if std::env::var_os(ISOLATED_CHILD_ENV).is_some() {
+        prop_memory_pressure_large_values();
+        return;
+    }
+    let exe = std::env::current_exe().expect("Pfad des Testbinaries");
+    let status = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "redb_operation_sequence::differential_redb_under_memory_pressure_large_values",
+            "--test-threads=1",
+            "--nocapture",
+        ])
+        .env(ISOLATED_CHILD_ENV, "1")
+        .status()
+        .expect("Kindprozess starten");
+    assert!(status.success(), "Kindprozess fehlgeschlagen: {status}");
 }
 
 /// Tests serializability and state equivalence under 4 concurrent writer tasks
