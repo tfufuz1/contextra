@@ -175,7 +175,8 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | `contextra-infer-http` | `EmbeddingProvider`, `Reranker` | `crates/contextra-infer-http/PLAN.md` §14 |
 | `contextra-graph` | ✔ `SourceScope`, `GraphIndex` synchron | `crates/contextra-graph/PLAN.md` §14 |
 | `contextra-checkpoint` | schreibt seit checkpoint-Schritt 3 (11.12.2026) nicht mehr über `StorageEngine` (Aufrufer von `put`/`commit`, `rollback_to_tx`, `CheckpointCoordinator` dort 0); braucht `BackupSource` (checkpoint-Schritt 4) | `crates/contextra-checkpoint/PLAN.md` §14 |
-| `contextra-arch-tests` | Arch-Gates aus Schritt 3, 6, 7 | `tests/arch/PLAN.md` §14 |
+| `contextra-crypto` | nutzt `Vfs::write_atomic_private` (fail-closed ohne Override, `D-123`) | `crates/contextra-crypto/PLAN.md` §14 |
+| `contextra-arch-tests` | Arch-Gates aus Schritt 3 und 5 (✔), 6, 7 | `tests/arch/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
