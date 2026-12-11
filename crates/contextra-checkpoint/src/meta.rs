@@ -1,14 +1,13 @@
 //! # Checkpoint-Metadaten und Zustandsmodelle
 //!
-//! Dieses Modul definiert die Datenstrukturen für benannte Checkpoints und transaktionale Agenten-Zustände.
+//! Dieses Modul definiert die Metadaten benannter Checkpoints (Übergang bis PLAN-Schritt 5).
 //!
 //! ## Ring & Rolle
 //! Gehört zu **Ring 1 (Persistenz)**. Definiert die serialisierbaren Metadatenstrukturen für persistente Checkpoints
-//! (`CheckpointMeta`) sowie transaktionale Zwischenzustände (`StateCheckpoint`).
+//! (`CheckpointMeta`).
 //!
 //! ## Hauptkomponenten
 //! - [`CheckpointMeta`]: Enthält Name, Mandanten-Collection-ID, LSM-Sequenznummer, Transaktions-ID und Freiform-Metadaten.
-//! - [`StateCheckpoint`]: Minimaler Transaktions-Snapshot mit Zeitstempel und optionalem Namespace.
 //! - [`validate_identifier`]: Validierungsfunktion für sichere String-Bezeichner.
 
 use contextra_types::{ContextraError, Result, TxId, WorkflowState};
@@ -97,25 +96,6 @@ impl CheckpointMeta {
     }
 }
 
-// ANCHOR[contextra-checkpoint:STATE-001]
-/// Point-in-Time Checkpoint für einen Agenten-Schritt oder eine Transaktionsgrenze.
-///
-/// # Zweck
-/// Repräsentiert einen leichten Transaktions-Zwischenstand zur Laufzeit, z. B. während
-/// mehrstufiger Agenten-Schleifen.
-///
-/// # Felder
-/// - `tx_id`: Transaktions-ID des Zwischenschritts.
-/// - `timestamp_ms`: Monotoner Zeitstempel in Millisekunden (über injected Clock-Port generiert).
-/// - `namespace`: Optionaler logischer Namensraum zur Isolation von Workflows.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct StateCheckpoint {
-    pub tx_id: TxId,
-    pub timestamp_ms: u64,
-    #[serde(default)]
-    pub namespace: Option<String>,
-}
-
 #[cfg(test)]
 #[allow(
     clippy::expect_used,
@@ -152,37 +132,6 @@ mod tests {
         assert_eq!(deserialized.tx_id, TxId::new(1001));
         assert_eq!(deserialized.metadata["step"], 42);
         assert_eq!(deserialized.created_at, 1690000000);
-    }
-
-    // Prüft die fehlerfreie JSON-Serialisierung und -Deserialisierung von StateCheckpoint mit Namespace.
-    #[allow(non_snake_case)]
-    #[test]
-    fn state_checkpoint_CASE_serialization_roundtrip() {
-        let cp = StateCheckpoint {
-            tx_id: TxId::new(888),
-            timestamp_ms: 1700000000123,
-            namespace: Some("test_ns".to_string()),
-        };
-
-        let json = serde_json::to_string(&cp).expect("// expect #[cfg(test)]");
-        let deserialized: StateCheckpoint =
-            serde_json::from_str(&json).expect("// expect #[cfg(test)]");
-
-        assert_eq!(deserialized.tx_id, TxId::new(888));
-        assert_eq!(deserialized.timestamp_ms, 1700000000123);
-        assert_eq!(deserialized.namespace, Some("test_ns".to_string()));
-    }
-
-    // Prüft die Rückwärtskompatibilität beim Deserialisieren alter JSON-Zustände ohne Namespace-Feld.
-    #[test]
-    fn state_checkpoint_deserializes_legacy_json_without_namespace() {
-        let legacy_json = r#"{"tx_id": 999, "timestamp_ms": 1700000000000}"#;
-        let deserialized: StateCheckpoint = serde_json::from_str(legacy_json)
-            .expect("Legacy JSON without namespace must deserialize");
-
-        assert_eq!(deserialized.tx_id, TxId::new(999));
-        assert_eq!(deserialized.timestamp_ms, 1700000000000);
-        assert_eq!(deserialized.namespace, None);
     }
 
     // Prüft die korrekte Ableitung eines WorkflowState aus CheckpointMeta inklusive deterministischem Graph-Hash.

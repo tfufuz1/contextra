@@ -8,8 +8,8 @@
 | Crate | `contextra-checkpoint` (`crates/contextra-checkpoint`) |
 | Ring/Klasse | 1 / B |
 | Disposition | umbauen (`D-137`) |
-| Stand | 11.12.2026, `HEAD fefea00` |
-| Messbasis | `cargo test -p contextra-checkpoint --locked`: 131 bestanden (Rust **1.97.0**; 1.89.0 nicht ladbar) |
+| Stand | 11.12.2026, nach Schritt 3 |
+| Messbasis | `cargo test -p contextra-checkpoint --locked`: 24 bestanden (vor Schritt 3: 131, davon 107 für den gelöschten Rückroll-Pfad) |
 | Entscheidungen | D-109, D-137, D-92, D-93 |
 | Befunde | CK-1…CK-7; `W-73`, `W-90`; Wurzel `RF-5`, `RP-1`, `RP-2`, `RP-8`, P7.5 |
 | SPEC | §6.7, §9.4, §4 R-3, R-4 |
@@ -22,18 +22,18 @@
 
 ## 3. Ist-Stand
 
-5 435 Zeilen in `src/` (davon `store/tests.rs` 937 eingebunden; die nicht eingebundenen Duplikate sind seit Schritt 1 gelöscht), 101 `pub fn`.
+1115 Zeilen in `src/`, 5 `pub fn` (vor Schritt 3: 5 435 Zeilen, 101 `pub fn`).
 
-**Das Crate ist heute keine Sicherung.** Es verwaltet logische Checkpoints (Pin einer Sequenz plus Metadaten im KV) und will zu ihnen zurückrollen. Außerhalb des Crates gibt es keinen Aufrufer; die Kante der Engine ist ungenutzt.
+**Das Crate ist noch keine Sicherung.** Seit Schritt 3 (RF-5: behalten, umbauen) ist das logische Zurückrollen gelöscht; übrig sind `CheckpointManifest`/`CheckpointMeta` und der Hardlink-Klon (CK-4) bis Schritt 5. Außerhalb des Crates gibt es keinen Aufrufer; die Kante der Engine ist ungenutzt.
 
 | ID | Sev | Befund | Beleg |
 | --- | --- | --- | --- |
-| CK-1 | P0 | **Zurückrollen funktioniert auf dem echten Store nicht.** `LsmStorage::rollback_to_tx` liefert für jedes Ziel unter der aktuellen `CommitSeq` einen Fehler (append-only `MFW5`). Der Pfad in `store.rs:806` und die Waisen-Wiederherstellung (`:918`) können nur gegen Attrappen gelingen. | `store/src/lsm/ops/maintenance.rs:15–23` |
-| CK-2 | P1 | Produktionscode legt `{namespace}_orphaned_checkpoints.json` **relativ zum Arbeitsverzeichnis** an; der Namespace geht ungeprüft in den Pfad. Der Testlauf hinterlässt 13 solche Dateien im Crate-Ordner (nur durch `.gitignore` unsichtbar). | `store.rs:288, 312, 350`; `guard.rs:178, 305` |
-| CK-3 | P1 | Statusdateien werden mit `std::fs::write` geschrieben (nicht atomar, nicht dauerhaft, R-4); die globale Variante liegt unter `temp_dir()`. | `orphan.rs:89, 251, 425` |
+| CK-1 | ~~P0~~ erledigt (Schritt 3) | **Zurückrollen funktioniert auf dem echten Store nicht.** `LsmStorage::rollback_to_tx` liefert für jedes Ziel unter der aktuellen `CommitSeq` einen Fehler (append-only `MFW5`). Der Pfad in `store.rs:806` und die Waisen-Wiederherstellung (`:918`) können nur gegen Attrappen gelingen. | `store/src/lsm/ops/maintenance.rs:15–23` |
+| CK-2 | ~~P1~~ erledigt (Schritt 3) | Produktionscode legt `{namespace}_orphaned_checkpoints.json` **relativ zum Arbeitsverzeichnis** an; der Namespace geht ungeprüft in den Pfad. Der Testlauf hinterlässt 13 solche Dateien im Crate-Ordner (nur durch `.gitignore` unsichtbar). | `store.rs:288, 312, 350`; `guard.rs:178, 305` |
+| CK-3 | ~~P1~~ erledigt (Schritt 3) | Statusdateien werden mit `std::fs::write` geschrieben (nicht atomar, nicht dauerhaft, R-4); die globale Variante liegt unter `temp_dir()`. | `orphan.rs:89, 251, 425` |
 | CK-4 | P1 | `hardlink_cloner.rs` (688 Zeilen) klont nur SSTs per Hardlink mit eigenem `sync_all`: kein Manifest, kein WAL, keine Segmente, kein `keys.hdr`. Das Ergebnis ist kein öffnbarer Store (aus dem Funktionsumfang abgeleitet, nicht ausgeführt). | `hardlink_cloner.rs`, `store.rs:947` |
-| CK-5 | P2 | Metadaten werden über `put`/`commit` des Altpfads geschrieben; blockiert `RP-9`. | `store.rs:228` |
-| CK-6 | P2 | Veraltete globale Orphan-API wird weiter exportiert; `clear_orphaned_checkpoint` ist ein leerer Stub. | `lib.rs`, `orphan.rs:631` |
+| CK-5 | ~~P2~~ entfallen (Schritt 3) | Metadaten werden über `put`/`commit` des Altpfads geschrieben; blockiert `RP-9`. | `store.rs:228` |
+| CK-6 | ~~P2~~ erledigt (Schritt 3) | Veraltete globale Orphan-API wird weiter exportiert; `clear_orphaned_checkpoint` ist ein leerer Stub. | `lib.rs`, `orphan.rs:631` |
 | CK-7 | ~~P3~~ erledigt | Verwaiste Testdateien gelöscht (Duplikate der eingebetteten Tests), `bytes` nur noch dev. | Schritt 1 |
 
 ## 4. Abhängigkeiten
@@ -41,7 +41,7 @@
 | Richtung | Am HEAD | Ziel |
 | --- | --- | --- |
 | intern | `types`, `ports` | `types`, `ports`, `sys` |
-| extern | `bytes`, `tokio`, `tracing`, `serde`, `serde_json`, `parking_lot`, `blake3` | ohne `bytes`, ohne `parking_lot`, falls nach dem Rückbau ungenutzt |
+| extern | `tokio`, `tracing`, `serde`, `serde_json`, `blake3` (`bytes`, `parking_lot` entfernt) | ohne `bytes`, ohne `parking_lot`, falls nach dem Rückbau ungenutzt |
 | Nutzer | `engine` (nur Manifest) | Fassade/CLI für `backup` und `restore` |
 
 `checkpoint` ist Ring 1 und darf `store` nicht kennen. Die Dateiliste und die Lease kommen deshalb über einen Port.
@@ -99,13 +99,13 @@ Garantiegrenze: Kopien außerhalb des Datenverzeichnisses erfasst `erase` nicht.
 | Nr. | Wurzel | Schritt | Test zuerst | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
 | 1 | RP-2, RP-1 | ✅ erledigt 11.12.2026 | – | – | S |
-| 2 | P7.5 | CK-2, CK-3: sofort keine CWD-Pfade mehr (Pfad wird Pflichtargument); entfällt ganz, wenn Schritt 3 direkt folgt | `no_file_in_cwd` | Testlauf hinterlässt nichts | S |
-| 3 | P7.5 | CK-1, CK-6: logisches Zurückrollen, `CheckpointGuard`, Orphan-Registry löschen (Entscheidungs-ID im Fehlerinventar nennen) | `rollback_to_tx_is_unsupported` als Beleg im Store | `src` ohne `rollback_to_tx` | L (nur Löschen) |
+| 2 | P7.5 | ✅ entfallen, Schritt 3 folgte direkt (Testlauf hinterlässt keine Datei mehr) | – | – | S |
+| 3 | P7.5 | ✅ erledigt 11.12.2026 (RF-5 im Fehlerinventar; Beleg `store` `test_rollback_to_tx_rejects_past_commit_seq_on_append_only_mfw5`) | – | – | L |
 | 4 | `D-137` | `BackupSource` in `ports`, Implementierung im Store mit `file_leases()` | Konformanztest mit Attrappe | Port abgenommen | M |
 | 5 | RP-8 (8.6) | `backup`/`restore` über `sys`, `hardlink_cloner.rs` löschen | Tests aus §7 | `SYNC_AUSNAHMEN` ohne diesen Eintrag | L |
 | 6 | P1/E2E | CLI-Befehle `backup`/`restore` mit Gegenstück `contextra-cli` | `backup_restore_same_search_results` | E2E grün | M |
 
-Voraussetzung: RF-5 vor Schritt 3. Wird „entfernen“ entschieden, bleiben nur Austragen aus `members`, `capabilities.toml` (Rückfrage) und Engine-Manifest.
+RF-5 ist entschieden: behalten und umbauen (11.12.2026).
 
 ## 11. Teststrategie
 
@@ -115,10 +115,10 @@ Crash-Tests mit `testkit::CrashVfs`, Roundtrip gegen den **echten** `LsmStorage`
 
 | Gate | Schwelle | Status |
 | --- | --- | --- |
-| Tests | grün | 131/131 gegen Attrappen |
+| Tests | grün | 24/24 |
 | Sicherung/Wiederherstellung gegen echten Store | grün | existiert nicht |
 | Eigener `sync_all` | 0 | `hardlink_cloner.rs` |
-| `pub fn` | ≤ 20 | 101 |
+| `pub fn` | ≤ 20 | 5 |
 
 ## 13. Risiken und Rückfall
 
@@ -144,6 +144,8 @@ Crash-Tests mit `testkit::CrashVfs`, Roundtrip gegen den **echten** `LsmStorage`
 - 2026-12-11: Neufassung nach Wurzel-PLAN Rev. 2. Befunde CK-1…CK-7; Zielbild auf echte Sicherung über einen Port umgestellt, logisches Zurückrollen entfällt.
 
 - 2026-12-11: Schritt 1 (CK-7): `src/{guard,meta,orphan}/tests.rs` gelöscht (Testnamen deckungsgleich mit den eingebetteten Modulen), `bytes` nach `dev-dependencies`. 131/131 grün.
+
+- 2026-12-11: Schritte 2+3 (CK-1, CK-2, CK-3, CK-5, CK-6): RF-5 „behalten, umbauen“ entschieden. `store.rs`, `guard.rs`, `orphan.rs`, `StateCheckpoint`, 12 Testdateien, Bench und Beispiel gelöscht; `parking_lot`, `criterion` entfernt. README/API.md neu. 24/24 grün, keine Datei im Arbeitsverzeichnis.
 
 ### Frühere Einträge (unverändert übernommen)
 

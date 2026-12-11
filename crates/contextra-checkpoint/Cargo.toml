@@ -25,20 +25,12 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-parking_lot = { workspace = true }
 blake3 = { workspace = true }
 
 [dev-dependencies]
-bytes = { workspace = true }
-serde_json = { workspace = true }
 tempfile = { workspace = true }
 proptest = "1.4"
-criterion = { version = "0.5", features = ["async_tokio"] }
 contextra-testkit = { version = "0.1.0", path = "../contextra-testkit" }
-
-[[bench]]
-name = "checkpoint_bench"
-harness = false
 
 [[test]]
 name = "integration"
