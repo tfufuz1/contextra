@@ -164,6 +164,7 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 | `contextra-ports` | synchrone Index-Traits (14) | `crates/contextra-ports/PLAN.md` §14 |
 | `contextra-crypto` | `InstallKey`, `SecretString`: `with_passphrase(String)` auf `SecretString` umstellen | `crates/contextra-crypto/PLAN.md` §14 |
 | `contextra`, `contextra-mcp` | neue Fehler (`NotFound`, `InvalidInput`), Löschstufen | jeweils §14 |
+| `contextra-ingest` | einziger Chunker liefert `section_id` und `heading_path` | `crates/contextra-ingest/PLAN.md` §14 |
 
 Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das gehört zum ersten Code-Commit (Schritt 1 bis 3).
 

@@ -7,141 +7,206 @@
 | --- | --- |
 | Crate | `contextra-ingest` (`crates/contextra-ingest`) |
 | Ring/Klasse | 2 / A |
-| Disposition | umbauen und in den Workspace aufnehmen (`D-139`) |
-| Stand | 08.12.2026, `HEAD ec076072c` |
-| Reifegrad | Workspace-Member, baut und testet mit allen 1.0-Features (Schritt 1) |
-| Entscheidungen | D-139, D-50, D-61, E-57 |
-| Befunde | `W-39`, `W-64`, `W-65`, `W-78`, `BX-01` |
-| SPEC | §7.2, §7.3, §10.4 |
+| Disposition | umbauen (`D-139`) |
+| Stand | 11.12.2026, `HEAD 246e8fd` |
+| Messbasis | Rust 1.97.0 statt des gepinnten 1.89.0 (Download im Prüfumfeld gesperrt). `cargo test --features all-formats` grün. IG-1 und IG-4 mit einem Wegwerf-Programm nachgestellt (Release-Build, nicht eingecheckt). Nicht ausgeführt: Fuzz, Benchmarks, Windows/macOS. |
+| Reifegrad | Extraktion läuft; kein Abnehmer im Workspace; Ressourcengrenzen und Chunker weichen von SPEC §7.2/§7.3 ab |
+| Entscheidungen | D-139, D-50, D-51, D-61, E-57 |
+| Befunde | `W-124`, `BX-01`, `FA-03`, `A-19`, IG-1…IG-11 |
+| SPEC | §7.2, §7.3 |
 
 ## 2. Zweck und Abgrenzung
 
-Dateien lesen, Text und Struktur extrahieren (Text, PDF, DOCX, E-Mail), normalisieren, in Chunks schneiden (einziger Chunker). Parser fremder Binärformate laufen im Worker-Prozess `contextra ingest-worker`.
+Aus Dateibytes werden deterministisch Chunks: Format erkennen, Text und Struktur extrahieren (Text, PDF, DOCX, E-Mail), normalisieren, schneiden. Das Crate besitzt den **einzigen** Chunker und den Protokollteil des Worker-Prozesses `contextra ingest-worker`.
 
 **Nicht Aufgabe dieses Crates:**
 
-- Embedding (Engine/`infer-http`)
-- Schreiben in den Store
-- HTML, MSG, Office-Tabellen, Präsentationen, ODF, OLE vor 1.0
+- Dateisystem, Verzeichnislauf, Fortschritt, Fehlerliste, Wiederaufnahme (Fassade und CLI)
+- Embedding, Schreiben in den Store
+- Prompt-Injection-Markierung: Der Guard liegt in `mcp`, eine Kante dorthin ist verboten. Die Fassade ruft ihn auf den fertigen Chunks auf.
+- HTML, MSG, Tabellenkalkulation, Präsentationen, ODF, OLE vor 1.0
 - Sandbox (nach 1.0)
 
 ## 3. Ist-Stand
 
-Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **122** Rust-Dateien, **29792** Zeilen gesamt, davon **21039** unter `src/`, **151** `pub fn`. 28 Testdateien, 1 Bench, Fuzz vorhanden.
+53 Dateien, 13 983 Zeilen unter `src/`, 111 `pub fn`, 21 Rust-Dateien unter `tests/`, 8 Fuzz-Targets (eigener Workspace ohne Lockfile).
 
-**Module:** Features `fmt-text`, `fmt-web`, `fmt-docx`, `fmt-pptx`, `fmt-odf`, `fmt-sheets`, `fmt-pdf`, `fmt-ole`, `fmt-email`, `fmt-structured`, `zip-container`, `xml`, `all-formats`
-
-**Fähigkeiten** (Statusmarker nach `D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
+**Fähigkeiten** (`D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| Baut im Workspace | ✔ | ✔ | ✔ | – | Member und `default-members`; `cargo test -p contextra-ingest --locked` grün mit Default, `all-formats` und `--no-default-features` |
-| Text-Formate | ✔ | ◐ | ✔ | ✗ | Archivcode; Tests grün, Zero-Panic-Gate ohne `allow` |
-| PDF/DOCX/E-Mail | ✔ | ◐ | ◐ | ✗ | Archivcode baut mit `zip 9`/`lopdf 0.42`/`mail-parser 0.11`; Fixture-Tests grün, `E2E-0` offen (Schritt 3) |
-| Worker-Prozess mit Limits | ✔ | ✗ | ✗ | – | `D-139` |
-| Chunker strukturorientiert | ✔ | ◐ | ✗ | – | Archiv `chunking/prose`; Engine hat eigenen |
+| Baut im Workspace | ✔ | ✔ | ✔ | – | Member und `default-members` |
+| Text, PDF, DOCX, E-Mail | ✔ | ◐ | ◐ | ✗ | `formats/`; PDF ohne Speichergrenze (IG-1) |
+| Grenzen nach SPEC §7.2 | ✔ | ◐ | ◐ | – | IG-2, IG-3 |
+| Normalisierung NFC, Sprache | ✔ | ✗ | ✗ | – | nur Steuerzeichenfilter (`canonical.rs`) |
+| Chunker v1 (Wörter, `heading_path`, `section_id`) | ✔ | ✗ | ✗ | ✗ | IG-4, IG-5 |
+| Worker-Prozess | ✔ | ✗ | ✗ | – | kein Modul |
+| PII-Markierung (Feature `pii`) | ✔ | ✗ | ✗ | – | `D-50` |
+| Abnehmer im Workspace | ✔ | ✗ | ✗ | – | kein Crate hängt davon ab (`FA-03`) |
 
-**Bekannte Defekte und Abweichungen:**
+**Befunde** (Sev: P1 Sicherheit/Datenverlust, P2 falsches Verhalten, P3 Wartbarkeit):
 
-- Keine `types`-Kante im Manifest: erst mit Schritt 2 (Chunk-Typen aus `types`), eine Abhängigkeit ohne Nutzer wäre tot.
-- `FormatId` kennt weiter alle Archivformate; nicht registrierte liefern typisiert `UnsupportedFormat`.
-- `cargo deny check advisories` rot: `ttf-parser` (unmaintained, über `lopdf 0.42`) und `serde_json` (Workspace); Anfragen in `docs/fehlerinventar.md` §5.
-- Fuzz-Workspace `fuzz/` hat kein Lockfile und baut noch nicht in CI (Schritt 5).
+| ID | Sev | Befund | Beleg |
+| --- | --- | --- | --- |
+| IG-1 | P1 | Eine PDF von 612 KB (ein Flate-Stream mit 600 MiB) treibt den Prozess auf 1,34 GB RSS, bevor „kein Text“ gemeldet wird. `max_decompressed_bytes` gilt für PDF nicht. | `formats/pdf/mod.rs` (`load_mem`, `extract_text`); Probe |
+| IG-2 | P2 | `validate_zip_archive` (Verhältnis, Pfade, Eintragszahl) hat keinen Produktionsaufrufer. `SafeArchive::new` prüft nur eine fest eingebaute Zahl 10 000 und ignoriert `IngestLimits`; `max_compression_ratio` wirkt nie. Entkomprimierte Bytes werden vor dem Lesen nach deklarierter Größe verbucht; `zip` weist gefälschte Größen ab (geprüft). | `safe/archive.rs`, `safe/opc.rs` |
+| IG-3 | P2 | Startwerte weichen von SPEC §7.2 ab: Eingabe 16 MiB statt 256, entpackt 128 MiB statt 1 GiB, Tiefe 3 statt 8, Chunks 4 096 statt 50 000. Die SPEC widerspricht sich selbst: Eingabe 256 MiB, Worker-Rahmen höchstens 64 MiB. | `limits.rs`, `docs/spec/04-ingest-abruf.md` |
+| IG-4 | P2 | Fensterbreite = `hard_limit × 4` Zeichen. Bei CJK (1 Zeichen = 1 geschätztes Token) entstehen Chunks mit 2 457 Token bei Obergrenze 614. | `chunking/prose/split.rs`, `paged/page.rs`; Probe |
+| IG-5 | P2 | Chunker misst geschätzte Token (512/50, 20 % Überlappung) statt Wörter nach UAX #29 (300/450/60, 40 Wörter). Es gibt `breadcrumb`-Text statt `heading_path`, keine `section_id`; die Engine erwartet beides (`IngestChunk.section_id`). | `chunking/config.rs`, `meta.rs` |
+| IG-6 | P2 | `draft_block_range` findet Positionen per `canon.text.find`: Wiederholt sich ein Absatz, zeigt der Beleg auf die erste Fundstelle. Geteilte Codeblöcke tragen alle die Spanne des ganzen Blocks. | `chunking/mod.rs`, `prose/split.rs` |
+| IG-7 | P2 | Verschluckte Fehler: nicht dekodierbarer XML-Text wird verlustbehaftet übernommen; defekte `docProps/core.xml` verschwindet ohne Warnung. | `safe/xml.rs`, `formats/docx/mod.rs` |
+| IG-8 | P2 | `catch_unwind` ist die einzige Isolation. Die Profile `release-dist`/`release-abort` bauen mit `panic = "abort"`; Stapelüberlauf und Speichermangel fängt es nie. | `registry.rs`, Wurzel-`Cargo.toml` |
+| IG-9 | P3 | Eigene Typen `DocId`, `ContextChunk` neben denen in `types`; `types`-Kante laut `capabilities.toml` erlaubt, nicht genutzt. | `chunking/types.rs` |
+| IG-10 | P3 | Fünf Chunk-Strategien, davon `Tabular` und `Structured` ohne 1.0-Format; Strategiemodule werden per `#[path]` aus `stubs.rs` geladen; zwei Typen `ProseChunker`; zwei ZIP-Leser (`SafeZipReader` ohne Aufrufer); `FallbackChunker` nur im Test. | `chunking/`, `safe/archive.rs` |
+| IG-11 | P3 | Kopfkommentare nennen Ring 4 und „kein `types`“; `README.md` und `MODULE.md` beschreiben „~30 Formate“; `tests/ole_support/` ohne Nutzer. | `lib.rs`, `README.md`, `MODULE.md` |
+
+Weiter offen aus `docs/fehlerinventar.md` §5: `ttf-parser` (unmaintained, über `lopdf`) und das `serde_json`-Update.
 
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | – (baut nicht) | `types` | Chunk-Typen |
-| Nutzer | – | `contextra` (Feature `ingest`), `cli` (`ingest-worker`) | `D-141`, `D-143` |
+| intern | – | `types` | `ContextraError`, `ErrorClass` |
+| Nutzer | – | `contextra` (Feature `ingest`) | `D-141`; `cli` erreicht den Worker über die Fassade |
 
-**Externe Abhängigkeiten:** 1.0: `lopdf` (≥ 0.42, RUSTSEC-2026-0187), `zip` (≥ 9.0.5, RUSTSEC-2026-0367 ff.), `quick-xml`, `mail-parser`, `encoding_rs`, `unicode-segmentation`. `csv` entfällt mit `fmt-sheets` (kein Nutzer). Entfallen: `html5ever`, `markup5ever_rcdom`, `calamine`, `cfb`, `yaml-rust2`.
+**Extern:** `serde`, `serde_json`, `thiserror`, `blake3`, `unicode-segmentation`; je Feature `lopdf`, `zip`, `quick-xml`, `mail-parser`, `encoding_rs`. Neu: `unicode-normalization` (NFC, SPEC §7.2).
+
+**Kantenfrage:** `capabilities.toml` erlaubt `cli` → `ingest` nicht. Der Unterbefehl `ingest-worker` ruft deshalb eine Funktion der Fassade auf, die an `contextra_ingest::worker::serve` weiterreicht.
 
 ## 5. Zielarchitektur
 
 ```
-contextra-ingest/src/
-  detect.rs     Formaterkennung (Magic Bytes, Endung)
-  limits.rs     IngestLimits (SPEC §7.2)
-  formats/      text.rs, pdf.rs, docx.rs, email.rs  -> Ir (Blöcke mit Überschrift, Absatz, Tabelle, Seite)
+src/
+  lib.rs        chunk_document(), IngestLimits, ChunkConfig
+  detect.rs     Magic Bytes + Endung
+  limits.rs     ein Satz Grenzen, ein Budget (&mut, ohne Atomics)
+  formats/      text.rs, pdf.rs, docx/, email/  -> DocumentIr
+  safe/         zip.rs (ein Leser), xml.rs (ein Leser)
   normalize.rs  NFC, Steuerzeichen, Sprache de|en|und
-  chunk.rs      chunk(&Ir, &ChunkConfig) -> Vec<Chunk>  (rein, deterministisch, SPEC §7.3)
-  worker.rs     Protokoll: Anfrage = u32 LE Länge + JSON {format, bytes_len} + Bytes; Antwort = u32 LE + JSON Ir | Fehler
+  chunk.rs      chunk(&DocumentIr, &ChunkConfig) -> Vec<Chunk>
+  worker.rs     serve(reader, writer), call(child, request)
 ```
-Worker: ein Dokument je Aufruf; Eltern-Prozess setzt Zeit (60 s) und Speicher (512 MiB, Unix `setrlimit`) und erhält nie den Pfad des Datenverzeichnisses im Kind.
+
+Regeln:
+
+1. **Grenze vor Arbeit.** Jede Grenze wird geprüft, bevor der Speicher belegt wird. Für PDF heißt das: Streams werden mit begrenztem Leser entpackt, oder die Extraktion läuft ausschließlich im Worker mit `RLIMIT_AS`. Schritt 2 setzt beides: Vorprüfung der Stream-Größen und Worker.
+2. **Binärformate nie im Hauptprozess.** PDF, DOCX und E-Mail gehen nur über den Worker; Text läuft direkt. Die Fassade bietet keinen Weg daran vorbei.
+3. **Ein Chunker, eine Einheit (Wörter).** Eine harte Obergrenze gilt für jeden Chunk, auch ohne Wortzwischenräume: Danach wird an Graphemgrenzen geteilt, und Schriften ohne Leerzeichen zählen nach UAX #29 je Wortsegment.
+4. **Spannen entstehen beim Schneiden**, nie durch nachträgliche Textsuche.
+5. **Löschen vor Bauen.** `Tabular`/`Structured`, `stubs.rs`, `fallback.rs`, `SafeZipReader`, `ResourceBudget`-Atomics entfallen.
+
+Ablauf im Worker:
+
+```
+Eltern: Anfrage (Länge u32 LE ≤ 64 MiB, JSON-Kopf, Bytes) -> stdin
+Kind:   setrlimit, extract, Antwort (Länge u32 LE, JSON DocumentIr | Fehler) -> stdout
+Eltern: Zeitlimit 60 s; bei Ablauf kill + wait; Rahmenlänge vor Allokation prüfen
+```
 
 ## 6. Datenformate und Persistenz
 
-Keine Plattenformate. `chunk_cfg_version` wird mit dem Dokument gespeichert (Engine); eine Änderung von `ChunkConfig` erhöht sie (SPEC §7.3).
+Keine Plattendateien. Zwei Werte wirken wie Formate, weil die Engine sie speichert:
+
+- `chunk_cfg_version` (Start 1): Jede Änderung, die Chunk-Grenzen verschiebt, erhöht sie (SPEC §7.3). Golden-Tests frieren die Grenzen ein.
+- `section_id`: deterministisch aus `heading_path` und laufender Nummer gleicher Pfade; höchstens `u16::MAX` Bytes (Grenze in `store/src/record.rs`).
+
+Das Worker-Protokoll ist nicht persistent; Eltern und Kind sind dasselbe Binary.
 
 ## 7. Fehlerverhalten
 
-| Fall | Verhalten | Beleg (Test) |
+| Fall | Verhalten | Test |
 | --- | --- | --- |
-| Parser-Absturz im Worker | nur dieses Dokument scheitert, Eintrag in Fehlerliste | Worker-Kill-Test |
-| Grenze überschritten | `LimitExceeded`, nichts geschrieben | Unit-Tests je Grenze |
-| Abbruch durch Nutzer | laufender Worker wird beendet; kein Commit | `E2E-3` |
-| EIO beim Lesen der Quelle | Fehlerliste, Lauf geht weiter | Unit-Test |
+| Grenze überschritten | `LimitExceeded { kind }`, kein Teilergebnis | je Grenze ein Test |
+| Worker stirbt (Signal, OOM, Abort) | Fehler für dieses Dokument | `worker_killed_marks_document_failed` |
+| Zeitlimit | Kind wird beendet **und** eingesammelt | `worker_timeout_reaps_child` |
+| Antwort kaputt oder zu lang | `Protocol`, keine Allokation nach Fremdlänge | `oversized_frame_rejected` |
+| Verschlüsselt, ohne Text | `Encrypted`, `NoExtractableText` | vorhanden |
+| Teil defekt (Anhang, Seite, Metadaten) | Warnung im Ergebnis, nie still | `broken_core_xml_warns` |
+| Panik im Textpfad | `ParserPanic` (nur bei `panic = "unwind"`) | vorhanden |
 
 ## 8. Invarianten und Garantiegrenzen
 
-1. **I-ING-1** `chunk` ist deterministisch (Golden-Tests).
-2. **I-ING-2** Jeder Chunk trägt `heading_path` (≤ 6 Ebenen) und `section_id`.
-3. **I-ING-3** Der Worker sieht keinen Pfad des Datenverzeichnisses.
-4. **I-ING-4** Jeder Parser hat ein Fuzz-Target, das in CI baut.
+1. **I-ING-1** Gleiche Bytes und gleiche `ChunkConfig` ⇒ gleiche Chunks.
+2. **I-ING-2** Kein Chunk überschreitet die Wort-Obergrenze, für jede Schrift.
+3. **I-ING-3** Jeder Chunk trägt `heading_path` (≤ 6) und `section_id`; seine Spanne zeigt auf seinen Text.
+4. **I-ING-4** Binärformate werden nur im Worker geparst; der Worker erhält Bytes, nie einen Pfad.
+5. **I-ING-5** Verworfener Inhalt erzeugt eine Warnung.
 
-**Garantiegrenze:** Der Worker isoliert Abstürze, nicht die Ausnutzung von Parserfehlern (SPEC §7.2, `W-124`).
+**Garantiegrenzen:** Der Worker isoliert Abstürze und Speicherexplosionen, nicht die Ausnutzung eines Parserfehlers (`W-124`). Unter Windows gilt nur das Zeitlimit, kein Speicherlimit. Unsichtbarer PDF-Text (Render-Modus 3, weiß auf weiß) wird nicht erkannt.
 
 ## 9. Öffentliche API
 
-`detect`, `extract(bytes, format, limits) -> Result<Ir>`, `chunk`, `ChunkConfig`, `worker::{serve, call}`. Ziel ≤ 60 `pub fn` (HEAD 151).
+```rust
+pub fn chunk_document(req: &IngestRequest<'_>, cfg: &IngestConfig) -> Result<IngestOutput, IngestError>;
+pub struct Chunk { pub index: u32, pub section_id: String, pub heading_path: Vec<String>,
+                   pub page: Option<u32>, pub span: Range<usize>, pub text: String }
+pub mod worker { pub fn serve<R: Read, W: Write>(r: R, w: W) -> Result<(), IngestError>;
+                 pub fn call(exe: &Path, req: &IngestRequest<'_>, limits: &IngestLimits)
+                     -> Result<IngestOutput, IngestError>; }
+```
+
+Alle übrigen Module werden `pub(crate)`. Ziel höchstens 15 `pub fn` (HEAD 111). `setrlimit` braucht `unsafe` und kommt deshalb aus `contextra-sys`; da `ingest` nicht von `sys` abhängen darf, übergibt die Fassade eine Funktion „Kindprozess begrenzen“ an `worker::call` (Parameter, kein neuer Port).
 
 ## 10. Umsetzungsschritte
 
-Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot aus dem genannten Grund; danach die einfachste korrekte Umsetzung. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „Rückbau“ = Anteil gelöschter Zeilen.
+Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
-| Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | `F0.6` | Member machen: Metadaten Ring 2, Kante `types`, nur Text-Abhängigkeiten (`encoding_rs`, `unicode-segmentation`, `csv`) in `[workspace.dependencies]`; Nicht-1.0-Formate und ihre Features entfernen | `cargo build -p contextra-ingest --locked` (rot: Abhängigkeiten fehlen) | baut, Tests der Text-Formate grün | L | 50 % |
-| 2 | `F0.4` | `chunk.rs` als einziger Chunker (Gegenstück `engine` Schritt 7) | Golden-Tests Chunker (rot: Engine-Chunker liefert andere Grenzen) | Golden grün | M | 0 % |
-| 3 | `F2.1` | PDF, DOCX, E-Mail mit Abhängigkeiten `lopdf`, `zip`, `quick-xml`, `mail-parser` | Fixtures je Format (rot: Feature fehlt im Build) | `E2E-0` mit PDF/DOCX | L | 10 % |
-| 4 | `F2.1` | Worker-Protokoll und Limits (Gegenstück `cli` Schritt 3) | `worker_killed_marks_document_failed` (rot) | grün auf drei OS | M | 0 % |
-| 5 | `F2.1` | Fuzz-Targets je Parser in CI bauen | CI-Job `fuzz-build` (rot) | baut | S | 0 % |
+Erledigt: 1 (`F0.6`) Member, nur 1.0-Formate, Zero-Panic ohne `allow`.
+
+| Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe |
+| --- | --- | --- | --- | --- | --- |
+| 6 | `F0.6` | Rückbau (IG-10, IG-11): ungenutzte Chunker, Leser und Hilfstests löschen, `#[path]` auflösen, Doku berichtigen | Verhaltenstests vorab grün; Arch-Entfernungsliste (rot: Symbole vorhanden) | netto weniger Zeilen, Tests grün | L |
+| 2 | `F0.4` | Chunker v1 in `chunk.rs` (IG-4, IG-5, IG-6): Wörter, `heading_path`, `section_id`, echte Spannen; `engine/src/chunker` existiert nicht mehr | `cjk_chunk_respects_max` (rot: 2 457 Token), `repeated_paragraph_span` (rot: erste Fundstelle) | Golden grün, `chunk_cfg_version = 1` | L |
+| 7 | `F0.6` | `types`-Kante, `DocId`/`ContextChunk` ersetzen (IG-9), `IngestError -> ContextraError` mit `ErrorClass` | Übersetzungstest je Variante (rot: fehlt) | keine Doppeltypen | M |
+| 8 | `F2.1` | Grenzen (IG-1, IG-2, IG-3, IG-7): ein ZIP-Leser mit allen Limits, PDF-Stream-Vorprüfung, Warnungen statt `if let Ok` | `pdf_flate_bomb_is_limit_error` (rot: `NoExtractableText` nach 1,3 GB), `zip_ratio_enforced` (rot: angenommen) | Grenzwerte nach SPEC oder Registeränderung freigegeben | M |
+| 4 | `F2.1` | Worker-Protokoll (IG-8) mit Zeit- und Speicherlimit | `worker_killed_marks_document_failed`, `worker_timeout_reaps_child` (rot: Modul fehlt) | grün auf drei OS | M |
+| 9 | `F2.1` | Normalisierung NFC und Sprache `de\|en\|und`; Feature `pii` mit Prüfziffern | `nfc_and_nfd_give_same_chunks` (rot), IBAN/Luhn-Tabellentest (rot) | SPEC §7.2 erfüllt | M |
+| 5 | `F2.1` | Fuzz-Lockfile, nur Targets der vorhandenen Parser, CI baut sie | CI-Job `fuzz-build` (rot: fehlt) | baut | S |
+| 3 | `F2.1` | Abnahme PDF/DOCX über die Fassade | `E2E-0` (rot: `BX-01`) | grün | S |
+
+Reihenfolge: 6, 2, 7, 8, 4, 9, 5, 3. Schritt 8 (IG-1) muss vor jedem Anschluss an `mcp` oder `cli` liegen. Die Nummern 1 bis 5 behalten ihre Bedeutung, weil andere Pläne sie nennen.
 
 ## 11. Teststrategie
 
-- Golden-Tests Chunker und Extraktion.
-- Fuzz je Parser (Build in CI, Laufzeit nightly).
-- Worker-Kill-Test.
-- Bench Ingest ohne Embedding.
+- Golden-Tests für Chunk-Grenzen je Format.
+- Property-Tests: Obergrenze je Chunk über beliebige Unicode-Eingaben; Spanne zeigt auf den Text; Determinismus.
+- Bomben-Tests mit kleinen Grenzen (Sekunden statt Gigabytes).
+- Worker-Tests mit einem Test-Binary, das absichtlich abstürzt, hängt oder Müll sendet.
+- Fuzz: Build in CI, Laufzeit nächtlich.
 
 ## 12. Gates und Messungen
 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
-| Ingest Markdown | Bench R1 | ≥ 2 000 Chunks/s (Ziel) | ungemessen |
-| Ingest PDF-Text | Bench R1 | ≥ 200 Seiten/s (Ziel) | ungemessen |
-| `E2E-0` | Release-Binary | grün | rot (`BX-01`) |
+| Tests | `cargo test -p contextra-ingest --locked --features all-formats` | grün | grün (1.97.0) |
+| Bombe | Schritt 8, einmal ohne Prüfung rot laufen lassen (R-12) | `LimitExceeded` | rot (IG-1) |
+| Ingest Markdown | Bench auf R1 | ≥ 2 000 Chunks/s (Ziel) | ungemessen |
+| Ingest PDF-Text | Bench auf R1 | ≥ 200 Seiten/s (Ziel) | ungemessen |
+| `E2E-0` | Release-Binary | grün | nicht ausgeführt |
+| Advisories | `cargo deny check advisories` | grün | rot laut Inventar §5, nicht nachgeprüft |
 
 ## 13. Risiken und Rückfall
 
 | Risiko | Wirkung | Rückfall |
 | --- | --- | --- |
-| `lopdf` scheitert an realen PDFs | Fehlerliste wächst | Fehlerquote im Pilot messen; Alternative nur per Registereintrag |
-| Worker auf Windows ohne Speicherlimit | Speicherexplosion möglich | Zeitlimit; Job Object nach 1.0 |
+| `lopdf` erlaubt keine Vorprüfung der Stream-Größe | IG-1 nur durch Worker-Limit gedeckt | PDF nur unter Unix freigeben, bis ein Job Object existiert |
+| Neue Chunk-Grenzen ändern Bestände | Neu-Chunking beim nächsten `upsert` | vor 1.0 gewollt (`D-92`) |
+| Worker-Start je Datei bremst | Durchsatz sinkt | messen; erst dann Wiederverwendung je N Dokumente |
+| Grenzen nach SPEC (1 GiB entpackt) über Worker-Limit 512 MiB | Abbruch durch OOM statt typisiertem Fehler | Registereintrag mit abgestimmten Werten |
 
 ## 14. Offene Abhängigkeiten zu anderen Crates
 
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
-| `contextra-engine` | einziger Chunker (ingest Schritt 2) | `crates/contextra-engine/PLAN.md` §14 |
-| `contextra` | Nutzer `contextra` über Feature | `crates/contextra/PLAN.md` §14 |
-| `contextra-cli` | Worker-Protokoll (ingest Schritt 4) | `crates/contextra-cli/PLAN.md` §14 |
-| `contextra-types` | Chunk- und Kennungstypen | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-engine` | `IngestChunk.section_id` wird aus `Chunk.section_id` gefüllt; `heading_path` für Packer und BM25-Feld (Schritt 2) | `crates/contextra-engine/PLAN.md` §14 |
+| `contextra` | Feature `ingest`, Weiterreichen von `worker::serve`, Prozessbegrenzung, Guard-Aufruf (Schritte 2, 4) | `crates/contextra/PLAN.md` §14 |
+| `contextra-cli` | `ingest-worker` und `ingest` über die Fassade (Schritt 4) | `crates/contextra-cli/PLAN.md` §14 |
+| `contextra-types` | `ContextraError`, `ErrorClass`, Kennungen (Schritt 7) | `crates/contextra-types/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 11.12.2026 | `246e8fd` | Implementierungsspezifikation neu gefasst: Befunde IG-1…IG-11, Schritte 6…9, Reihenfolge; Gegenzeilen in `engine` und `types` §14; kein Code geändert | D-139, D-50 |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-139 |
-| 10.12.2026 | `bf3383491` | Schritt 1 (`F0.6`): Member, Ring 2, Nicht-1.0-Formate samt Tests und Fuzz-Targets entfernt; `zip`/`lopdf` auf gepatchte Versionen (API `name() -> Result`); verschluckte Fehler (`.ok()`, `unwrap_or_default`) und alle `allow(indexing_slicing)` im Produktionscode beseitigt. Abweichung: PDF/DOCX/E-Mail-Abhängigkeiten schon hier, weil Cargo `workspace = true` auch für inaktive optionale Abhängigkeiten auflösen muss | D-139, D-108 |
+| 10.12.2026 | `bf3383491` | Schritt 1 (`F0.6`): Member, Ring 2, Nicht-1.0-Formate samt Tests und Fuzz-Targets entfernt; `zip`/`lopdf` auf gepatchte Versionen; verschluckte Fehler und `allow(indexing_slicing)` im Produktionscode beseitigt | D-139, D-108 |
