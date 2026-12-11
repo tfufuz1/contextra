@@ -196,13 +196,18 @@ impl CollectionHandle {
         let scope = self.build_scope(principal, None, opts)?;
         scope.check_not_expired()?;
 
-        let manifest = {
-            let state = scope.view.state.read();
-            state.manifests.get(doc_key).cloned()
-        };
-        let Some(manifest) = manifest else {
+        // Manifest am Snapshot des Scopes lesen, nicht aus der Sicht: Die Sicht trägt evtl.
+        // schon das Manifest eines späteren Commits, dessen neue Slots unter `scope.seq`
+        // noch unsichtbar sind; `get` meldete dann während eines `upsert` `NotFound`.
+        let m_key = manifest_key(self.tenant, self.col, doc_key);
+        let Some(raw_manifest) = self
+            .storage
+            .get_at_seq_tracked(TxId::new(0), &m_key, scope.seq.as_u64())
+            .await?
+        else {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         };
+        let manifest = DocumentManifest::decode(&raw_manifest)?;
 
         if !principal.allows(&manifest.acl_labels) {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));

@@ -80,60 +80,6 @@ const ENGINE_TEST_PORTIERUNG: &[Eintrag] = &[
         seit: "2026-12-11",
     },
     Eintrag {
-        datei: "commit_crash_consistency.rs",
-        klasse: 'C',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
-        datei: "engine_commit_crash_points.rs",
-        klasse: 'C',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
-        datei: "engine_recovery_crash_windows.rs",
-        klasse: 'C',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
-        datei: "v0_red_hypotheses.rs",
-        klasse: 'C',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
-        datei: "invariant_isolation.rs",
-        klasse: 'T',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
-        datei: "snapshot_isolation_fcw.rs",
-        klasse: 'T',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
-        datei: "tx_fault_injection.rs",
-        klasse: 'T',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
-        datei: "tx_recovery_and_erasure.rs",
-        klasse: 'T',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
-        datei: "multi_index_transaction.rs",
-        klasse: 'T',
-        ziel: "engine Schritt 8",
-        seit: "2026-12-11",
-    },
-    Eintrag {
         datei: "query_builder_scope_acorn.rs",
         klasse: 'S',
         ziel: "P2",
@@ -256,7 +202,7 @@ const ENGINE_TEST_PORTIERUNG: &[Eintrag] = &[
 ];
 
 /// Obergrenze der Liste (Ratsche). Nach jeder Portierung senken, nie anheben.
-const OBERGRENZE: usize = 39;
+const OBERGRENZE: usize = 30;
 
 fn tests_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-engine/tests")

@@ -122,3 +122,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 10.12.2026 | `HEAD` | Schritt 8: G2-Gates; Pfadfilter relativ zum Crate (Rot-Probe deckte Fehler auf) | D-134 |
 | 10.12.2026 | `HEAD` | Schritt 10: Gate graph `G5` (`I-GRA-5`); Rot-Probe zeigte zunächst einen Fehler im Gate (Wurzelpfad enthält `tests/`), korrigiert | D-150 |
 | 11.12.2026 | `9bc4ebacf` | Schritt 4: Gate Fassade (`tests/fassade.rs`, I-FAS-1, I-FAS-2); rot mit `contextra-cli → contextra-infer-http`, Selbsttest | D-141 |
+| 11.12.2026 | `HEAD` | Ratsche `ENGINE_TEST_PORTIERUNG` 39 → 30 (Klassen C und T der Engine portiert) | P0.2 |
