@@ -1,7 +1,7 @@
 //! Modul
 //!
 //! # Zweck & Architektur
-//! Komponente des  Subsystems (Ring 4 Adapter-Schicht).
+//! Komponente von `contextra-ingest` (Ring 2).
 //! Stellt Parser-, Extraktions- oder Hilfsfunktionen fuer die strukturierte Dokumentverarbeitung bereit.
 //!
 //! # Invarianten
@@ -57,9 +57,7 @@ pub enum FormatId {
 #[non_exhaustive]
 pub enum ChunkStrategy {
     Prose,
-    Tabular,
     Paged,
-    Structured,
     Email,
 }
 
@@ -214,19 +212,10 @@ impl FormatId {
         }
     }
 
-    /// Standard-Chunking-Strategie für ein Format.
+    /// Standard-Chunking-Strategie für ein Format; alles ohne eigene Strategie ist `Prose`.
     pub fn default_strategy(self) -> ChunkStrategy {
         match self {
             FormatId::Pdf | FormatId::Pptx | FormatId::Odp | FormatId::Ppt => ChunkStrategy::Paged,
-            FormatId::Xlsx
-            | FormatId::Xls
-            | FormatId::Xlsb
-            | FormatId::Ods
-            | FormatId::Csv
-            | FormatId::Tsv => ChunkStrategy::Tabular,
-            FormatId::Json | FormatId::Jsonl | FormatId::Xml | FormatId::Yaml | FormatId::Toml => {
-                ChunkStrategy::Structured
-            }
             FormatId::Eml | FormatId::Mbox | FormatId::Msg => ChunkStrategy::Email,
             _ => ChunkStrategy::Prose,
         }
@@ -242,8 +231,7 @@ mod tests {
         assert_eq!(FormatId::from_extension("md"), Some(FormatId::Markdown));
         assert_eq!(FormatId::from_extension(".PDF"), Some(FormatId::Pdf));
         assert_eq!(FormatId::Pdf.default_strategy(), ChunkStrategy::Paged);
-        assert_eq!(FormatId::Csv.default_strategy(), ChunkStrategy::Tabular);
-        assert_eq!(FormatId::Json.default_strategy(), ChunkStrategy::Structured);
+        assert_eq!(FormatId::Csv.default_strategy(), ChunkStrategy::Prose);
         assert_eq!(FormatId::Eml.default_strategy(), ChunkStrategy::Email);
         assert_eq!(FormatId::Txt.default_strategy(), ChunkStrategy::Prose);
     }

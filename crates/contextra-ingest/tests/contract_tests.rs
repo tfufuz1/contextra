@@ -18,10 +18,9 @@
 
 use contextra_ingest::canonical::sanitize_text;
 use contextra_ingest::chunking::config::ChunkingConfig;
-use contextra_ingest::chunking::fallback::FallbackChunker;
 use contextra_ingest::chunking::prose::ProseChunker;
 use contextra_ingest::chunking::types::DocId;
-use contextra_ingest::chunking::IrChunker;
+use contextra_ingest::chunking::{draft_document, IrChunker};
 use contextra_ingest::error::IngestError;
 use contextra_ingest::extractor::{DocumentExtractor, ExtractContext};
 use contextra_ingest::format::{ChunkStrategy, FormatId};
@@ -104,8 +103,7 @@ fn test_contract_1_format_id_consistency() {
         let strategy = fmt.default_strategy();
         match fmt {
             FormatId::Pdf => assert_eq!(strategy, ChunkStrategy::Paged),
-            FormatId::Xlsx => assert_eq!(strategy, ChunkStrategy::Tabular),
-            FormatId::Json => assert_eq!(strategy, ChunkStrategy::Structured),
+            FormatId::Xlsx | FormatId::Json => assert_eq!(strategy, ChunkStrategy::Prose),
             FormatId::Eml => assert_eq!(strategy, ChunkStrategy::Email),
             _ => {}
         }
@@ -286,12 +284,10 @@ fn test_contract_6_error_mapping() {
 }
 
 // ANCHOR[contextra-ingest:TST-0350]
-// Testet die Funktionsfaehigkeit von `test_contract_7_fallback_chunker_markdown_chunker_equality`.
+// Testet die Funktionsfaehigkeit von `test_contract_7_format_without_strategy_falls_back_to_prose`.
 #[test]
-fn test_contract_7_fallback_chunker_markdown_chunker_equality() {
-    let _markdown = "# Section 1\nFirst paragraph text.\n## Section 2\nSecond paragraph text.";
-
-    let mut ir = DocumentIr::new(FormatId::Markdown);
+fn test_contract_7_format_without_strategy_falls_back_to_prose() {
+    let mut ir = DocumentIr::new(FormatId::Json);
     ir.push(
         BlockKind::Heading {
             level: 1,
@@ -325,7 +321,7 @@ fn test_contract_7_fallback_chunker_markdown_chunker_equality() {
     cfg.max_tokens = 512;
     cfg.min_tokens = 0;
 
-    let fallback_drafts = FallbackChunker.draft(&ir, &canon, &cfg).unwrap();
+    let fallback_drafts = draft_document(&ir, &canon, &cfg).unwrap();
     let prose_drafts = ProseChunker.draft(&ir, &canon, &cfg).unwrap();
 
     assert_eq!(fallback_drafts.len(), prose_drafts.len());

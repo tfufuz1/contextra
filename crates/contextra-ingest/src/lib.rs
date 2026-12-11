@@ -1,19 +1,15 @@
-//! Modul
+//! `contextra-ingest`: aus Dateibytes deterministisch Chunks (Ring 2, `D-139`).
 //!
-//! # Zweck & Architektur
-//! Komponente des  Subsystems (Ring 4 Adapter-Schicht).
-//! Stellt Parser-, Extraktions- oder Hilfsfunktionen fuer die strukturierte Dokumentverarbeitung bereit.
+//! Format erkennen (`detect`), Text und Struktur extrahieren (`formats`: Text, PDF,
+//! DOCX, E-Mail), kanonisieren (`canonical`) und schneiden (`chunking`). Das Crate
+//! besitzt den einzigen Chunker des Workspace. Zielbild und offene Schritte stehen
+//! in `PLAN.md`.
 //!
 //! # Invarianten
-//! - Zero-Panic: Alle Operationen sind defensiv aufgebaut.
-//! - Fail-Closed: Fehlerhafte oder unvollstaendige Daten fuehren zu typisierten Fehlern.
-//! - Kein externer I/O ueber Netzwerk oder unkontrollierte Dateisystempfade.
+//! - Kein `unsafe`, kein Panic im Produktionscode, kein I/O außer den übergebenen Bytes.
+//! - Gleiche Bytes und gleiche Konfiguration ergeben gleiche Chunks.
 
 #![forbid(unsafe_code)]
-// FILE-CONTEXT
-// ZWECK: Root-Modul von contextra-ingest (Adapter-Crate für Format-Extraktion und Chunking).
-// INVARIANTEN: Zero-Panic, deterministisch, kein I/O nach außen, #![forbid(unsafe_code)].
-// STAND: TS:2026-10-31T00:00:00Z
 
 pub mod canonical;
 pub mod chunking;

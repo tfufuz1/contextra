@@ -1,7 +1,7 @@
 //! Konfiguration der Chunking-Parameter (Groesse, Overlap, Min-Groesse).
 //!
 //! # Zweck & Architektur
-//! Gehoert zur Segmentierungsschicht (Ring 4) in `contextra-ingest`.
+//! Gehoert zur Segmentierungsschicht (Ring 2) in `contextra-ingest`.
 //! Zerlegt die hierarchische `DocumentIr` in semantisch zusammenhaengende,
 //! budgetierte Einheiten (Chunks) fuer Embeddings und Volltext-Indexierung.
 //!
@@ -29,9 +29,7 @@ pub struct ChunkingConfig {
     pub split_levels: Vec<u8>,
 
     pub prose: ProseOptions,
-    pub tabular: TabularOptions,
     pub paged: PagedOptions,
-    pub structured: StructuredOptions,
     pub email: EmailOptions,
 }
 
@@ -55,38 +53,6 @@ impl Default for ProseOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-// ANCHOR[contextra-ingest:CHK-0206]
-// enum `TabularMode` fuer Konfiguration der Chunking-Parameter (Groesse, Overlap, Min-Groesse).
-pub enum TabularMode {
-    Auto,
-    RowGroups,
-    RecordRows,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-// ANCHOR[contextra-ingest:CHK-0207]
-// struct `TabularOptions` fuer Konfiguration der Chunking-Parameter (Groesse, Overlap, Min-Groesse).
-pub struct TabularOptions {
-    pub mode: TabularMode,
-    pub wide_table_cols: u32,
-    pub skip_empty_rows: bool,
-    pub drop_empty_columns: bool,
-}
-
-impl Default for TabularOptions {
-    fn default() -> Self {
-        Self {
-            mode: TabularMode::Auto,
-            wide_table_cols: 12,
-            skip_empty_rows: true,
-            drop_empty_columns: true,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 // ANCHOR[contextra-ingest:CHK-0208]
@@ -103,24 +69,6 @@ impl Default for PagedOptions {
             merge_small_pages: true,
             join_cross_page_paragraphs: false,
             notes_with_slide: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-// ANCHOR[contextra-ingest:CHK-0209]
-// struct `StructuredOptions` fuer Konfiguration der Chunking-Parameter (Groesse, Overlap, Min-Groesse).
-pub struct StructuredOptions {
-    pub group_depth: u32,
-    pub batch_small_records: bool,
-}
-
-impl Default for StructuredOptions {
-    fn default() -> Self {
-        Self {
-            group_depth: 2,
-            batch_small_records: true,
         }
     }
 }
@@ -154,9 +102,7 @@ impl Default for ChunkingConfig {
             include_breadcrumbs: true,
             split_levels: vec![1, 2, 3],
             prose: ProseOptions::default(),
-            tabular: TabularOptions::default(),
             paged: PagedOptions::default(),
-            structured: StructuredOptions::default(),
             email: EmailOptions::default(),
         }
     }

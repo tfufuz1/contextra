@@ -29,7 +29,7 @@ Aus Dateibytes werden deterministisch Chunks: Format erkennen, Text und Struktur
 
 ## 3. Ist-Stand
 
-53 Dateien, 13 983 Zeilen unter `src/`, 111 `pub fn`, 21 Rust-Dateien unter `tests/`, 8 Fuzz-Targets (eigener Workspace ohne Lockfile).
+Nach Schritt 6: 12 198 Zeilen unter `src/`, 102 `pub fn`, 16 Testdateien unter `tests/`, 8 Fuzz-Targets (eigener Workspace ohne Lockfile). Chunk-Strategien: `prose`, `paged`, `email`.
 
 **Fähigkeiten** (`D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
 
@@ -57,8 +57,8 @@ Aus Dateibytes werden deterministisch Chunks: Format erkennen, Text und Struktur
 | IG-7 | P2 | Verschluckte Fehler: nicht dekodierbarer XML-Text wird verlustbehaftet übernommen; defekte `docProps/core.xml` verschwindet ohne Warnung. | `safe/xml.rs`, `formats/docx/mod.rs` |
 | IG-8 | P2 | `catch_unwind` ist die einzige Isolation. Die Profile `release-dist`/`release-abort` bauen mit `panic = "abort"`; Stapelüberlauf und Speichermangel fängt es nie. | `registry.rs`, Wurzel-`Cargo.toml` |
 | IG-9 | P3 | Eigene Typen `DocId`, `ContextChunk` neben denen in `types`; `types`-Kante laut `capabilities.toml` erlaubt, nicht genutzt. | `chunking/types.rs` |
-| IG-10 | P3 | Fünf Chunk-Strategien, davon `Tabular` und `Structured` ohne 1.0-Format; Strategiemodule werden per `#[path]` aus `stubs.rs` geladen; zwei Typen `ProseChunker`; zwei ZIP-Leser (`SafeZipReader` ohne Aufrufer); `FallbackChunker` nur im Test. | `chunking/`, `safe/archive.rs` |
-| IG-11 | P3 | Kopfkommentare nennen Ring 4 und „kein `types`“; `README.md` und `MODULE.md` beschreiben „~30 Formate“; `tests/ole_support/` ohne Nutzer. | `lib.rs`, `README.md`, `MODULE.md` |
+| IG-10 | P3 | **behoben (Schritt 6)** · Fünf Chunk-Strategien, davon `Tabular` und `Structured` ohne 1.0-Format; Strategiemodule werden per `#[path]` aus `stubs.rs` geladen; zwei Typen `ProseChunker`; zwei ZIP-Leser (`SafeZipReader` ohne Aufrufer); `FallbackChunker` nur im Test. | `chunking/`, `safe/archive.rs` |
+| IG-11 | P3 | **behoben (Schritt 6)** · Kopfkommentare nennen Ring 4 und „kein `types`“; `README.md` und `MODULE.md` beschreiben „~30 Formate“; `tests/ole_support/` ohne Nutzer. | `lib.rs`, `README.md`, `MODULE.md` |
 
 Weiter offen aus `docs/fehlerinventar.md` §5: `ttf-parser` (unmaintained, über `lopdf`) und das `serde_json`-Update.
 
@@ -151,11 +151,10 @@ Dazu `pub fn detect_injection(text: &str) -> bool`. Alle übrigen Module werden 
 
 Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
-Erledigt: 1 (`F0.6`) Member, nur 1.0-Formate, Zero-Panic ohne `allow`.
+Erledigt: 1 (`F0.6`) Member, nur 1.0-Formate, Zero-Panic ohne `allow`; 6 (`F0.6`) Rückbau IG-10/IG-11, Arch-Test `ig10_ingest_rueckbau_bleibt_absent`.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
-| 6 | `F0.6` | Rückbau (IG-10, IG-11): ungenutzte Chunker, Leser und Hilfstests löschen, `#[path]` auflösen, Doku berichtigen | Verhaltenstests vorab grün; Arch-Entfernungsliste (rot: Symbole vorhanden) | netto weniger Zeilen, Tests grün | L |
 | 2 | `F0.4` | Chunker v1 in `chunk.rs` (IG-4, IG-5, IG-6): Wörter, `heading_path`, `section_id`, echte Spannen; `engine/src/chunker` existiert nicht mehr | `cjk_chunk_respects_max` (rot: 2 457 Token), `repeated_paragraph_span` (rot: erste Fundstelle) | Golden grün, `chunk_cfg_version = 1` | L |
 | 7 | `F0.6` | `types`-Kante, `DocId`/`ContextChunk` ersetzen (IG-9), `IngestError -> ContextraError` mit `ErrorClass` | Übersetzungstest je Variante (rot: fehlt) | keine Doppeltypen | M |
 | 8 | `F2.1` | Grenzen (IG-1, IG-2, IG-3, IG-7): ein ZIP-Leser mit allen Limits, PDF-Stream-Vorprüfung, Warnungen statt `if let Ok` | `pdf_flate_bomb_is_limit_error` (rot: `NoExtractableText` nach 1,3 GB), `zip_ratio_enforced` (rot: angenommen) | Grenzwerte nach SPEC oder Registeränderung freigegeben | M |
@@ -164,7 +163,7 @@ Erledigt: 1 (`F0.6`) Member, nur 1.0-Formate, Zero-Panic ohne `allow`.
 | 5 | `F2.1` | Fuzz-Lockfile, nur Targets der vorhandenen Parser, CI baut sie | CI-Job `fuzz-build` (rot: fehlt) | baut | S |
 | 3 | `F2.1` | Abnahme PDF/DOCX über die Fassade | `E2E-0` (rot: `BX-01`) | grün | S |
 
-Reihenfolge: 6, 2, 7, 8, 4, 9, 5, 3. Schritt 8 (IG-1) muss vor jedem Anschluss an `mcp` oder `cli` liegen. Die Nummern 1 bis 5 behalten ihre Bedeutung, weil andere Pläne sie nennen.
+Reihenfolge: 2, 7, 8, 4, 9, 5, 3. Schritt 8 (IG-1) muss vor jedem Anschluss an `mcp` oder `cli` liegen. Die Nummern 1 bis 5 behalten ihre Bedeutung, weil andere Pläne sie nennen.
 
 ## 11. Teststrategie
 
@@ -210,4 +209,5 @@ Reihenfolge: 6, 2, 7, 8, 4, 9, 5, 3. Schritt 8 (IG-1) muss vor jedem Anschluss a
 | --- | --- | --- | --- |
 | 11.12.2026 | `246e8fd` | Implementierungsspezifikation neu gefasst: Befunde IG-1…IG-11, Schritte 6…9, Reihenfolge; Gegenzeilen in `engine` und `types` §14; kein Code geändert | D-139, D-50 |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-139 |
+| 11.12.2026 | – | Schritt 6 (`F0.6`): `Tabular`/`Structured`-Chunker samt Optionen, `stubs.rs` mit `#[path]`, `FallbackChunker`, `SafeZipReader`, `tests/ole_support`, Strukturfixtures, CSV/JSON-Benches und `MODULE.md` entfernt; Formate ohne Strategie fallen auf `prose`; Kopfkommentare Ring 2; `README.md` neu (netto −3 000 Zeilen) | D-139 |
 | 10.12.2026 | `bf3383491` | Schritt 1 (`F0.6`): Member, Ring 2, Nicht-1.0-Formate samt Tests und Fuzz-Targets entfernt; `zip`/`lopdf` auf gepatchte Versionen; verschluckte Fehler und `allow(indexing_slicing)` im Produktionscode beseitigt | D-139, D-108 |
