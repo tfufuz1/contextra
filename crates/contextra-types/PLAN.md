@@ -205,6 +205,7 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | `contextra-mcp` | `ErrorClass`, `MAX_QUERY_K` für Eingabeprüfung | `crates/contextra-mcp/PLAN.md` §14 |
 | `contextra-arch-tests` | Arch-Gates `ErrorClass` total, Codec-Regel („keine neue `*Reader`/`*Cursor`-Struktur über Bytes außerhalb `types`“) | `tests/arch/PLAN.md` §14 |
 | `contextra-graph` | ✔ `GraphTraversalStrategy::PathRag` entfernt | `crates/contextra-graph/PLAN.md` §14 |
+| `contextra-ingest` | `ContextraError`, `ErrorClass`, Kennungen (ingest Schritt 7) | `crates/contextra-ingest/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
