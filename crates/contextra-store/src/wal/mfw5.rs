@@ -76,6 +76,12 @@ pub struct OpenReport {
     pub segments_loaded: u64,
     /// Beim Start entfernte verwaiste abgeleitete Dateien (WPS-05, §3.1).
     pub orphan_derived_deleted: u64,
+    /// Beim Start entfernte WAL-Segmente unter dem Checkpoint (Rest eines Absturzes zwischen
+    /// Manifest und Unlink, `I-STO-7`).
+    pub stale_wal_deleted: u64,
+    /// Dateien in `quarantine/` und `wal.quarantine/` beim Start. Sie bleiben liegen und
+    /// blockieren `Sealed` bis zum Fristablauf (`D-91`).
+    pub quarantine_files: u64,
 }
 
 impl Default for OpenReport {
@@ -88,6 +94,8 @@ impl Default for OpenReport {
             visible_seq: CommitSeq::ZERO,
             segments_loaded: 0,
             orphan_derived_deleted: 0,
+            stale_wal_deleted: 0,
+            quarantine_files: 0,
         }
     }
 }
