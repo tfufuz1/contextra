@@ -411,12 +411,9 @@ name = "contextra-checkpoint"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "bytes",
  "contextra-ports",
  "contextra-testkit",
  "contextra-types",
- "criterion",
- "parking_lot",
  "proptest",
  "serde",
  "serde_json",
@@ -691,7 +688,6 @@ version = "0.1.0"
 dependencies = [
  "ahash",
  "blake3",
- "bytes",
  "criterion",
  "proptest",
  "serde",
