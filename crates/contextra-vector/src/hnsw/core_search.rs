@@ -405,13 +405,17 @@ impl HnswIndex {
     }
 
     /// Synchrone, rein lesende Suche mit `allowed: &RoaringBitmap` (Ring 0, `I-VEC-1`, `I-VEC-3`).
+    ///
+    /// Pre-Filter über die ACORN-Traversierung ([`HnswIndex::search_acorn`]); Strahlbreite
+    /// `max(ef.unwrap_or(ef_search), k)`. Weniger als `k` Treffer heißt Unterfüllung, den
+    /// exakten Rückfall entscheidet die Fassade (`D-122`).
     pub(crate) fn search_allowed_sync(
         &self,
         query: &[f32],
         k: usize,
         allowed: &roaring::RoaringBitmap,
         ef: Option<usize>,
-    ) -> Result<Vec<(crate::types::ChunkSlot, f32)>> {
+    ) -> Result<Vec<(ChunkSlot, f32)>> {
         self.ensure_valid_config()?;
         if query.len() != self.inner.cold.config.dimension {
             return Err(VectorError::DimensionMismatch {
@@ -424,90 +428,8 @@ impl HnswIndex {
         if k == 0 || allowed.is_empty() {
             return Ok(Vec::new());
         }
-
-        let view = self.inner.read_view()?;
-        let mut ep = view.entry_points();
-        if ep.is_empty() {
-            return Ok(Vec::new());
-        }
-        let max_layer =
-            crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
-        let ctx = view.ctx();
-        let deleted = view.deleted();
-
-        #[cfg(test)]
-        self.inner.hot.run_before_traversal_hook();
-
-        for layer in (1..=max_layer).rev() {
-            let res = self.inner.traverse(
-                &ctx,
-                deleted,
-                SearchQuery {
-                    f32: query,
-                    sq8: None,
-                },
-                &ep,
-                1,
-                layer,
-            )?;
-            if let Some(best) = res.first() {
-                ep = vec![best.index];
-            }
-        }
-
-        if let Some(ram_ep) = self.inner.hot.get_ram_entry_point() {
-            if !ep.contains(&ram_ep) {
-                ep.push(ram_ep);
-            }
-        }
-
-        let ef_search = ef.unwrap_or(self.inner.cold.config.ef_search).max(k);
-        let candidates = self.inner.traverse(
-            &ctx,
-            deleted,
-            SearchQuery {
-                f32: query,
-                sq8: None,
-            },
-            &ep,
-            ef_search,
-            0,
-        )?;
-
-        let nodes = view.nodes();
-        let mmap_node_count = view.mmap_node_count();
-        let mut results = Vec::with_capacity(k);
-
-        for c in candidates {
-            let ram_node = match c.index.checked_sub(mmap_node_count) {
-                Some(ram_idx) => Some(nodes.get(ram_idx).ok_or_else(|| {
-                    VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
-                })?),
-                None => None,
-            };
-            if ram_node.is_some_and(|node| node.committed_tx == 0) {
-                continue;
-            }
-            if deleted.contains(c.index as u64) {
-                continue;
-            }
-            let doc_id = match ram_node {
-                Some(node) => node.doc_id,
-                None => self.inner.resolve_doc_id(c.index, &ctx)?,
-            };
-            let slot_u32 = doc_id.as_u32();
-            if !allowed.contains(slot_u32) {
-                continue;
-            }
-            results.push((crate::types::ChunkSlot(slot_u32), c.distance));
-            if results.len() >= k {
-                break;
-            }
-        }
-
-        results.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        results.truncate(k);
-        Ok(results)
+        let ef = ef.unwrap_or(self.inner.cold.config.ef_search);
+        self.search_acorn(query, k, ef, &|slot: ChunkSlot| allowed.contains(slot.0))
     }
 }
 
