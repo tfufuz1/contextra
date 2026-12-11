@@ -599,6 +599,18 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 - **Reversibilität.** mittel (Port-Signatur und Batch-API).
 - **Auswirkung.** WP `F3.7` (graph `G5`), Partner `contextra-ports`, `contextra-testkit`, `tests/arch`. Der Persistenz-Adapter (`graph_persist.rs`) schreibt bis `G7` weiter über `StorageEngine` mit `TxId`.
 
+### D-152 Schlüsselzufall nur aus `OsRng`, Allowlist statt `Rng`-Port (Crypto, 2026-12-11)
+
+`E ✔ · C ✔ · T ✔ · M –`
+
+- **Entscheidung.** Zufall für Schlüsselmaterial (Salt, DEK, Nonce-Präfix, `install.key`, Löschschlüssel) stammt direkt aus dem Betriebssystem (`rand::rngs::OsRng`), nie aus dem deterministischen `Rng`-Port. Erlaubt ist das nur in `crates/contextra-crypto/src/{crypto, keys_file, install}.rs` und `crates/contextra-store/src/key_source.rs` (`OsKeyMaterialSource`, fail-closed). Scheitert die Entropiequelle, gibt es einen Fehler, keinen Rückfall auf schwachen Zufall.
+- **Ersetzt/präzisiert.** Präzisiert SPEC §4 R-3 (Zufall nur über `Rng`) um eine benannte Ausnahme; setzt `crates/contextra-crypto/PLAN.md` Schritt 8 um.
+- **Begründung.** Ein deterministischer, in Tests seedbarer `Rng` darf nie Schlüssel erzeugen: ein reproduzierbarer Seed macht Schlüssel vorhersagbar. Die Ausnahme ist als Liste festgeschrieben, damit sie kein Schlupfloch für weitere Nichtdeterminismen wird. Tests mit festen Schlüsseln nutzen `KeyManager::from_key` bzw. `try_new` (Feature `test-utils`) und Golden-Vektoren.
+- **Verworfen.** Schlüsselzufall über den `Rng`-Port (vorhersagbar unter Testseeds); eigener `KeyRng`-Port in `ports` (zweiter Port ohne zweiten Anwendungsfall, `KeyMaterialSource` im `store` deckt den Löschkern ab).
+- **Gate / Rückfall.** `tests/arch` `r3_osrng_nur_in_allowlist` (`OSRNG_ALLOWLIST`; weitere Fundstelle oder Eintrag ohne Treffer ist rot) mit Selbsttest `r3_osrng_gate_erkennt_verstoesse_und_veraltete_eintraege`. Rückfall: keiner.
+- **Reversibilität.** hoch (Liste im Arch-Test).
+- **Auswirkung.** `contextra-crypto` (I-CRY-6), `contextra-store` (`key_source.rs`), `tests/arch`.
+
 ---
 
 ## 1m. Supersede-Liste (ältere Einträge mit neuem Status)
