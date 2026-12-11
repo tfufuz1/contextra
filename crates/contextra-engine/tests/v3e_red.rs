@@ -365,12 +365,15 @@ async fn erase_and_recall_and_reembed_e2e() {
 
     // Erase sperrt und retired das Dokument (AP-13).
     let erase_out = col
-        .erase(EraseTarget::Document {
-            doc_key: doc_key("d1"),
-        })
+        .erase(
+            EraseTarget::Document {
+                doc_key: doc_key("d1"),
+            },
+            contextra_types::AwaitLevel::Gated,
+        )
         .await
         .unwrap();
-    assert_eq!(erase_out.stage, EraseStage::Retired);
+    assert_eq!(erase_out.stage, EraseStage::Gated);
     assert_eq!(erase_out.affected_slots, 1);
 
     engine.close().await.unwrap();

@@ -1,0 +1,163 @@
+//! Treiber für den Löschkern des Stores (`ErasureKernel`, SPEC §5.3, §5.5; engine Schritt 1).
+//!
+//! Ablauf je Auftrag: `accept` (Plan dauerhaft im Journal) → `publish_gate` (Store-Lesesperre
+//! dauerhaft) → `purge_store` bis der Cursor leer ist → Scanner-Nachweise → `seal` →
+//! `complete`. Jeder Schritt kehrt erst nach dem Journal-`fsync` zurück; ein Absturz
+//! dazwischen hinterlässt einen offenen Auftrag, den der Kern beim Öffnen wieder lädt.
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use contextra_ports::erasure::{
+    Cancel, EraseRequest, ErasureError, IoBudget, IoClass, KeyPattern, KeyScope, LayerProgress,
+    PressureHint, ProgressSink, PurgeCx, ResolvedScope, Verdict,
+};
+use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
+use contextra_ports::{BoxFuture, ErasureKernel};
+use contextra_store::LsmStorage;
+use contextra_types::{
+    CommitSeq, ContextraError, EraseTarget as PortTarget, ErasureId, ErasurePolicy, ErasureReason,
+    RequestContext, Result, TargetKind, TenantId, TxId,
+};
+
+/// Einheiten je `purge_store`-Aufruf; klein genug, damit der Fortschritt oft dauerhaft wird.
+const PURGE_UNITS_PER_TICK: usize = 64;
+
+/// Abbruch ist für einen synchron erwarteten `erase(…, Purged)` nicht vorgesehen: Der
+/// Aufrufer wartet auf das Ergebnis. Ein Absturz setzt über den Journal-Cursor fort.
+struct NeverCancel;
+
+impl Cancel for NeverCancel {
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+    fn cancelled(&self) -> BoxFuture<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
+/// Ungedrosseltes Budget: Der Aufrufer hat `Purged` ausdrücklich angefordert und wartet.
+/// Die Drossel für Hintergrund-Purge (§9.1) gehört zum Auftrags-Worker, nicht hierher.
+struct Unthrottled;
+
+impl IoBudget for Unthrottled {
+    fn acquire(&self, _: IoClass, _: u64) -> BoxFuture<'_, std::result::Result<(), ErasureError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn pressure(&self) -> PressureHint {
+        PressureHint::Normal
+    }
+}
+
+/// Leitet Fortschritt dauerhaft an das Journal des Kerns weiter.
+struct JournalProgress<'a> {
+    kernel: &'a dyn ErasureKernel,
+    id: ErasureId,
+}
+
+impl ProgressSink for JournalProgress<'_> {
+    fn record<'a>(
+        &'a self,
+        layer: &'a WitnessLayer,
+        p: &'a LayerProgress,
+    ) -> BoxFuture<'a, std::result::Result<(), ErasureError>> {
+        self.kernel.record_layer(self.id, layer, p)
+    }
+}
+
+/// Eindeutige, deterministische Auftrags-ID: die `CommitSeq` des Retire-Commits ist global
+/// eindeutig; der Mandant trennt zusätzlich (kein Zufall, kein `Clock`).
+pub(crate) fn erasure_id(tenant: TenantId, retire_seq: CommitSeq) -> ErasureId {
+    let mut id = [0u8; 16];
+    let (hi, lo) = id.split_at_mut(8);
+    hi.copy_from_slice(&tenant.as_u64().to_be_bytes());
+    lo.copy_from_slice(&retire_seq.as_u64().to_be_bytes());
+    ErasureId(id)
+}
+
+/// Ergebnis eines Kern-Laufs.
+pub(crate) enum KernelOutcome {
+    /// Alle Schichten ohne Rest, Auftrag `Completed`.
+    Purged,
+    /// Versiegelt, aber mit Rest oder herabgestufter Garantie; der Auftrag bleibt offen.
+    Purging,
+}
+
+/// Führt einen Dokument-Löschauftrag über den Kern bis `Completed`.
+///
+/// `keys` sind die rohen Store-Schlüssel (Datensätze aller Slots und Manifest).
+///
+/// # Fehler
+/// Journal-, I/O- oder Zustandsfehler des Kerns als [`ContextraError`].
+pub(crate) async fn purge_document(
+    storage: &LsmStorage,
+    id: ErasureId,
+    tenant: TenantId,
+    target: PortTarget,
+    keys: Vec<Bytes>,
+) -> Result<KernelOutcome> {
+    let patterns = keys
+        .into_iter()
+        .map(|k| (KeyPattern::Exact(k.to_vec()), Verdict::In))
+        .collect();
+    let scope = ResolvedScope::new(
+        id,
+        TargetKind::Document,
+        &target,
+        KeyScope::new(patterns)?,
+        vec![],
+        0,
+    );
+    let req = EraseRequest {
+        id,
+        target,
+        reason: ErasureReason::UserRequest,
+        policy: ErasurePolicy::default(),
+    };
+
+    let kernel: Arc<dyn ErasureKernel> = storage.erasure_kernel();
+    kernel.accept(&req, &scope).await?;
+    kernel.publish_gate(id).await?;
+
+    let clock = storage.clock();
+    let reader = kernel.privileged_reader(id)?;
+    let progress = JournalProgress {
+        kernel: kernel.as_ref(),
+        id,
+    };
+    let mut cursor = None;
+    loop {
+        let cx = PurgeCx {
+            erasure_id: id,
+            clock: clock.as_ref(),
+            cancel: &NeverCancel,
+            budget: &Unthrottled,
+            cursor: cursor.take(),
+            reader: reader.as_ref(),
+            progress: &progress,
+            max_units: PURGE_UNITS_PER_TICK,
+        };
+        let out = kernel.purge_store(id, &cx).await?;
+        match out.progress.cursor {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    drop(reader);
+
+    let ctx = RequestContext::new(tenant, TxId(0));
+    let mut witnesses = Vec::new();
+    for scanner in kernel.store_scanners() {
+        let w = scanner
+            .scan(&ctx, &scope, ScanTechnique::Structural, clock.as_ref())
+            .map_err(|e| ContextraError::Internal(format!("Scanner: {e}").into()))?;
+        witnesses.push(w);
+    }
+    let clean = witnesses.iter().all(|w| w.remaining() == 0);
+    let seal = kernel.seal(id, &witnesses).await?;
+    if !(clean && seal.guarantee.purged) {
+        return Ok(KernelOutcome::Purging);
+    }
+    kernel.complete(id).await?;
+    Ok(KernelOutcome::Purged)
+}

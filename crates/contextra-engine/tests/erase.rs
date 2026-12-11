@@ -1,0 +1,148 @@
+//! `erase` über den Löschkern des Stores (engine `PLAN.md` Schritt 1, `EN-1`, SPEC §5.5).
+//!
+//! Stufen nach `D-101`: `retired` (Retire-Commit), `gated` (für alle Lesewege unsichtbar,
+//! auch nach Neustart), `purged` (Bytes aus allen aktiven Dateien entfernt, belegt durch
+//! Scanner-Nachweise).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use contextra_engine::{EraseStage, EraseTarget, ExpectedVersion};
+use contextra_types::{AwaitLevel, ChunkSlot, ContextraError};
+use support::*;
+
+const CANARY: &str = "zzcanary4711";
+
+fn files_containing(dir: &std::path::Path, needle: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if std::fs::read(&p)
+                .unwrap()
+                .windows(needle.len())
+                .any(|w| w == needle)
+            {
+                out.push(p.display().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// `EN-1`: Eine Slot-Löschung bleibt nach dem Neustart wirksam (früher nur RAM-Sperre).
+#[tokio::test]
+async fn erase_slots_survives_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (engine, col) = open_with(disk_cfg(dir.path())).await;
+        col.insert(write("doc", "teil", 3, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        let out = col
+            .erase(
+                EraseTarget::Slots {
+                    slots: vec![ChunkSlot(0)],
+                },
+                AwaitLevel::Gated,
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.stage, EraseStage::Gated);
+        assert_eq!(out.affected_slots, 1);
+        assert_eq!(texts(&col, "doc").await.unwrap(), ["teil 1", "teil 2"]);
+        drop(col);
+        engine.close().await.unwrap();
+    }
+    let (engine, col) = reopen(disk_cfg(dir.path())).await;
+    assert_eq!(texts(&col, "doc").await.unwrap(), ["teil 1", "teil 2"]);
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// Eine Slot-Löschung auf einen nicht lebenden Slot wird abgewiesen und sperrt nichts.
+#[tokio::test]
+async fn erase_dead_slot_is_rejected_and_blocks_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write("doc", "teil", 2, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    let res = col
+        .erase(
+            EraseTarget::Slots {
+                slots: vec![ChunkSlot(99)],
+            },
+            AwaitLevel::Gated,
+        )
+        .await;
+    assert!(
+        matches!(res, Err(ContextraError::InvalidInput(_))),
+        "{res:?}"
+    );
+    assert_eq!(texts(&col, "doc").await.unwrap().len(), 2);
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// `erase(Document, Purged)`: Die Bytes sind aus allen Dateien des Stores entfernt, der
+/// Nachbar bleibt unberührt, nach dem Neustart ist nichts mehr auffindbar.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_document_purged_removes_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (engine, col) = open_with(disk_cfg(dir.path())).await;
+        col.insert(write("doc", CANARY, 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        col.insert(write("keep", "nachbar", 1, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        let out = col
+            .erase(
+                EraseTarget::Document {
+                    doc_key: key("doc"),
+                },
+                AwaitLevel::Purged,
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.stage, EraseStage::Purged);
+        assert_eq!(out.affected_slots, 2);
+        drop(col);
+        engine.close().await.unwrap();
+    }
+    let hits = files_containing(dir.path(), CANARY.as_bytes());
+    assert!(hits.is_empty(), "Canary nach Purged in {hits:?}");
+    let (engine, col) = reopen(disk_cfg(dir.path())).await;
+    assert!(texts(&col, "doc").await.is_none());
+    assert_eq!(texts(&col, "keep").await.unwrap(), ["nachbar 0"]);
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// `AwaitLevel::Accepted` meldet ehrlich `retired`: Nur der Retire-Commit ist dauerhaft.
+#[tokio::test]
+async fn erase_accepted_reports_retired() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write("doc", "teil", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    let out = col
+        .erase(
+            EraseTarget::Document {
+                doc_key: key("doc"),
+            },
+            AwaitLevel::Accepted,
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.stage, EraseStage::Retired);
+    assert!(texts(&col, "doc").await.is_none());
+    drop(col);
+    engine.close().await.unwrap();
+}

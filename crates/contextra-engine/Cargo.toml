@@ -71,3 +71,7 @@ path = "tests/commit_crash.rs"
 [[test]]
 name = "commit_semantics"
 path = "tests/commit_semantics.rs"
+
+[[test]]
+name = "erase"
+path = "tests/erase.rs"

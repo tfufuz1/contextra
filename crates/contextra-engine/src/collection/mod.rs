@@ -7,18 +7,18 @@
 use std::sync::Arc;
 
 use contextra_crypto::InstallKey;
-use contextra_ports::CommitRequest;
+use contextra_ports::{CommitRequest, StagedOp};
 use contextra_store::record::{manifest_key, record_key, ChunkRecord, DocumentManifest};
 use contextra_store::LsmStorage;
 use contextra_types::{
-    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, GenerationId,
-    Result, TenantId, TxId, MAX_SEARCH_K,
+    AwaitLevel, CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey,
+    EraseTarget as PortEraseTarget, ErrorClass, GenerationId, Result, TenantId, TxId, MAX_SEARCH_K,
 };
 
 use crate::apply::EngineApplier;
 use crate::commit::prepare::{prepare_delete, prepare_write};
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
-use crate::erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureGate};
+use crate::erasure::{kernel, EraseOutcome, EraseStage, EraseTarget, ErasureGate};
 use crate::packer::{pack_recall, PackCandidate, RecallContext, RecallOptions};
 use crate::search::{
     fuse_weighted, hydrate_once, run_signals_parallel, DegradePolicy, HydratedHit, Principal,
@@ -373,41 +373,130 @@ impl CollectionHandle {
         pack_recall(&candidates, &opts, &self.install_key, response.degraded)
     }
 
-    /// Engine-seitige Löschkette (`AP-13`):
-    /// 1. G1-Gate sofort sperren (unsichtbar auch für ältere Snapshots).
-    /// 2. Bei `EraseTarget::Document` über `delete` im Store retiren.
-    pub async fn erase(&self, target: EraseTarget) -> Result<EraseOutcome> {
+    /// Löscht ein Dokument oder einzelne Slots bis zur Stufe `level` (SPEC §5.5, `D-101`).
+    ///
+    /// 1. `Retire` (+ `DeleteManifest`) als **ein** Commit; dauerhaft vor jeder Meldung.
+    ///    Damit ist der Inhalt auch nach einem Neustart unsichtbar (`EN-1`).
+    /// 2. `Gated`: Die G1-Sperre deckt zusätzlich ältere, noch gepinnte Snapshots ab. Nach
+    ///    einem Neustart gibt es keine älteren Snapshots, das Retire genügt.
+    /// 3. `Purged` (nur Dokumente): Auftrag an den Löschkern des Stores bis `Completed`.
+    ///
+    /// `AwaitLevel::Accepted` meldet `retired`, weil dann nur Schritt 1 erledigt ist.
+    ///
+    /// # Fehler
+    /// `NotFound` für ein unbekanntes Dokument, `InvalidInput` für nicht lebende Slots,
+    /// `CapabilityUnsupported` für `Slots` mit `Purged`, sonst Commit- und Kernfehler.
+    pub async fn erase(&self, target: EraseTarget, level: AwaitLevel) -> Result<EraseOutcome> {
         match target {
-            EraseTarget::Document { doc_key } => {
-                let existing_manifest = self.read_existing_manifest_under_pin(&doc_key).await?;
-                let Some(manifest) = existing_manifest else {
-                    return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
-                };
-                let slots = manifest.chunk_slots.clone();
-                // G1-Gate sofort sperren.
-                self.erasure_gate.block_slots(self.tenant, self.col, &slots);
-
-                // Retire + DeleteManifest committen.
-                let request = prepare_delete(self.tenant, self.col, doc_key, &manifest);
-                let outcome = self.storage.submit_commit(request).await;
-                let write_outcome =
-                    map_commit_outcome(outcome, manifest.version.saturating_add(1))?;
-                if let WriteOutcome::Committed { seq, .. } = write_outcome {
-                    self.wait_visible(seq).await?;
-                }
-
-                Ok(EraseOutcome {
-                    stage: EraseStage::Retired,
-                    affected_slots: slots.len(),
-                })
-            }
-            // EN-1: Ohne Anbindung an den Löschkern des Stores wäre die Sperre nur im RAM
-            // und nach einem Neustart verloren. Lieber ablehnen als `Gated` zusagen.
-            EraseTarget::Slots { .. } => Err(ContextraError::capability_unsupported(
-                "erase.slots",
-                "Slot-Löschung ist erst mit dem Löschkern des Stores dauerhaft (EN-1)",
-            )),
+            EraseTarget::Document { doc_key } => self.erase_document(doc_key, level).await,
+            EraseTarget::Slots { slots } => self.erase_slots(slots, level).await,
         }
+    }
+
+    async fn erase_document(&self, doc_key: DocKey, level: AwaitLevel) -> Result<EraseOutcome> {
+        let Some(manifest) = self.read_existing_manifest_under_pin(&doc_key).await? else {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        };
+        let slots = manifest.chunk_slots.clone();
+        let gen = self.current_gen();
+        let request = prepare_delete(self.tenant, self.col, doc_key.clone(), &manifest);
+        let seq = self
+            .commit_erase_retire(request, &slots, manifest.version.saturating_add(1), level)
+            .await?;
+        let stage = match level {
+            AwaitLevel::Accepted => EraseStage::Retired,
+            AwaitLevel::Gated => EraseStage::Gated,
+            AwaitLevel::Purged => {
+                let mut keys: Vec<_> = slots
+                    .iter()
+                    .map(|&s| record_key(self.tenant, self.col, gen, s))
+                    .collect();
+                keys.push(manifest_key(self.tenant, self.col, &doc_key));
+                let target = PortEraseTarget::Document {
+                    tenant: self.tenant,
+                    collection: self.name.as_str().to_string(),
+                    key: hex_key(&doc_key),
+                };
+                let id = kernel::erasure_id(self.tenant, seq);
+                match kernel::purge_document(&self.storage, id, self.tenant, target, keys).await? {
+                    kernel::KernelOutcome::Purged => EraseStage::Purged,
+                    kernel::KernelOutcome::Purging => EraseStage::Purging,
+                }
+            }
+        };
+        Ok(EraseOutcome {
+            stage,
+            affected_slots: slots.len(),
+        })
+    }
+
+    async fn erase_slots(&self, slots: Vec<ChunkSlot>, level: AwaitLevel) -> Result<EraseOutcome> {
+        if level == AwaitLevel::Purged {
+            return Err(ContextraError::capability_unsupported(
+                "erase.slots.purged",
+                "Der Löschkern hat kein Slot-Ziel; Slots sind höchstens bis `gated` löschbar",
+            ));
+        }
+        let ops = slots
+            .iter()
+            .map(|&slot| StagedOp::Retire {
+                tenant: self.tenant,
+                col: self.col,
+                slot,
+            })
+            .collect();
+        self.commit_erase_retire(CommitRequest::SubmitBatch { ops }, &slots, 0, level)
+            .await?;
+        Ok(EraseOutcome {
+            stage: if level == AwaitLevel::Accepted {
+                EraseStage::Retired
+            } else {
+                EraseStage::Gated
+            },
+            affected_slots: slots.len(),
+        })
+    }
+
+    /// Committet das Retire und wartet auf Sichtbarkeit. Ab `Gated` wird vorher die G1-Sperre
+    /// gesetzt (für gepinnte ältere Snapshots); scheitert der Commit, wird sie wieder gelöst,
+    /// damit eine abgewiesene Löschung nichts sperrt.
+    async fn commit_erase_retire(
+        &self,
+        request: CommitRequest,
+        slots: &[ChunkSlot],
+        next_version: u64,
+        level: AwaitLevel,
+    ) -> Result<CommitSeq> {
+        let gate = level != AwaitLevel::Accepted;
+        if gate {
+            self.erasure_gate.block_slots(self.tenant, self.col, slots);
+        }
+        let outcome = self.storage.submit_commit(request).await;
+        let seq = match map_commit_outcome(outcome, next_version) {
+            Ok(WriteOutcome::Committed { seq, .. }) => seq,
+            Ok(WriteOutcome::Unchanged { .. }) => {
+                return Err(ContextraError::Internal(
+                    "Retire-Commit ohne Änderung gemeldet".into(),
+                ))
+            }
+            Err(e) => {
+                // Bei `DurabilityOutcomeUnknown` bleibt die Sperre: Der Retire kann
+                // dauerhaft sein, Sperren ist die sichere Seite.
+                if gate && !matches!(e.class(), ErrorClass::OutcomeUnknown) {
+                    self.erasure_gate
+                        .unblock_slots(self.tenant, self.col, slots);
+                }
+                return Err(e);
+            }
+        };
+        self.wait_visible(seq).await?;
+        Ok(seq)
+    }
+
+    fn current_gen(&self) -> GenerationId {
+        self.applier
+            .view(self.tenant, self.col)
+            .map_or(GenerationId(0), |v| v.gen)
     }
 
     /// Bulk-Upsert (`AP-11`): Folge von Einzel-Dokument-Commits (Atomarität bleibt
@@ -525,4 +614,17 @@ impl CollectionHandle {
             })?;
         }
     }
+}
+
+/// Hex-Darstellung des Dokumentschlüssels für das Journal-Ziel: verlustfrei auch für
+/// Schlüssel, die kein UTF-8 sind.
+fn hex_key(doc_key: &DocKey) -> String {
+    let mut out = String::with_capacity(doc_key.as_bytes().len() * 2);
+    for b in doc_key.as_bytes() {
+        for nibble in [b >> 4, b & 0x0f] {
+            // `nibble < 16`, daher liefert `from_digit` immer ein Zeichen.
+            out.push(char::from_digit(u32::from(nibble), 16).unwrap_or('0'));
+        }
+    }
+    out
 }
