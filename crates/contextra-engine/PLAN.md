@@ -125,6 +125,7 @@ Ein Schritt = ein Commit auf `main`; Test zuerst.
 | 10 | P2.5 | `SearchQuery.filter: Option<FilterExpr>` vor Score anwenden | `filter_applies_before_topk` | grün | M |
 | 11 | P2 | EN-8: `multi_get_at`; Scoring nicht unter dem Schreib-Lock halten (Messung zuerst) | Zähler über Attrappe | 1 Aufruf je Suche | M |
 | 12 | P1.3 | `D-95`: `retired_ratio` verdrahten (`compact_collection`) oder per Registereintrag zurückstellen | `compaction_triggers_at_retired_ratio` | Entscheidung dokumentiert | M |
+| 12a | `FA-02` | Lesezugriff auf gebundenen Fingerprint und Dimension (`CollectionHandle::bound_fingerprint`), Wunsch von `cli`/`mcp` | `bound_fingerprint_survives_reopen` | Fassade nutzt ihn | S |
 | 13 | P7.2 | API verdichten | Zähltest | ≤ 150 | M |
 | 14 | P8.4 | HNSW und invertierten Index anschließen, ohne eigene Tombstones; vorher Teilplan mit `vector` und `text` | Differenzialtest gegen Flat-Scan, `hnsw_catches_up_without_blocking_commit` | Bench-Ziele gemessen | L |
 
