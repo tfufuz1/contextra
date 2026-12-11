@@ -4,10 +4,158 @@ use super::vis_table::VisTable;
 use contextra_ports::FrozenCollectionView;
 use contextra_store::record::DocumentManifest;
 use contextra_types::{CatalogColId, ChunkSlot, CommitSeq, DocKey, GenerationId, TenantId};
+use contextra_vector::index::{VectorConfig, VectorReader, VectorWriter};
+use contextra_vector::DistanceMetric;
 use parking_lot::RwLock;
 use roaring::RoaringBitmap;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+
+/// Ab dieser Vektorzahl baut ein Hintergrundjob den HNSW; darunter sucht der Index exakt (Flat).
+const HNSW_MIN_VECTORS: usize = 20_000;
+/// Untergrenze des ungedeckten Tails, ab der ein Neuaufbau geplant wird.
+const HNSW_MIN_TAIL: usize = 8_192;
+
+/// Vektorindex einer Collection-Sicht: Flat-Tail plus nachgeführter HNSW (`P8.4`, `I-19`, `I-20`).
+///
+/// Der Applier schreibt nur in den Flat-Tail und wartet nie auf den Graphen. Ein Hintergrundjob
+/// baut den HNSW aus einem Snapshot des Tails und veröffentlicht ihn atomar. Bis dahin (und für
+/// den Tail danach) sucht der Index exakt, `HNSW([0,covered)) ∪ Flat([covered,next))`.
+pub(crate) struct VectorState {
+    writer: VectorWriter,
+    reader: VectorReader,
+    /// Der Arbeitsstand enthält Änderungen, die der Leser noch nicht sieht.
+    dirty: bool,
+    /// Ein Aufbaujob läuft; es läuft nie mehr als einer je Sicht.
+    building: bool,
+    /// Vektorzahl, ab der ein HNSW gebaut wird.
+    min_vectors: usize,
+    /// Untergrenze des ungedeckten Tails für einen Neuaufbau.
+    min_tail: usize,
+}
+
+impl Default for VectorState {
+    fn default() -> Self {
+        Self::with_thresholds(HNSW_MIN_VECTORS, HNSW_MIN_TAIL)
+    }
+}
+
+impl VectorState {
+    fn with_thresholds(min_vectors: usize, min_tail: usize) -> Self {
+        let mut config = VectorConfig::new(DistanceMetric::Cosine);
+        config.flat_threshold = min_vectors;
+        // Der Applier darf keinen Vektor ablehnen: der Tail wächst unbegrenzt, den Rückstau
+        // regelt der Aufbauplan (`due`), nicht `TailFull`.
+        config.tail_limit = usize::MAX;
+        let writer = VectorWriter::new(config);
+        let reader = writer.reader();
+        Self {
+            writer,
+            reader,
+            dirty: false,
+            building: false,
+            min_vectors,
+            min_tail,
+        }
+    }
+
+    /// Legt den Vektor von `slot` im Tail ab.
+    pub(crate) fn put(&mut self, slot: ChunkSlot, values: &[f32]) -> Result<(), String> {
+        self.writer
+            .insert(slot, values)
+            .map(|_| ())
+            .map_err(|e| e.to_string())?;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Zieht `slot` im Graphen zurück (Sichtbarkeit regelt `allowed`).
+    pub(crate) fn retire(&mut self, slot: ChunkSlot) -> Result<(), String> {
+        self.writer.retire(slot).map_err(|e| e.to_string())?;
+        self.dirty = true;
+        Ok(())
+    }
+
+    pub(crate) fn raw(&self, slot: ChunkSlot) -> Option<&[f32]> {
+        self.writer.raw_vector(slot)
+    }
+
+    pub(crate) fn slots(&self) -> impl Iterator<Item = u32> + '_ {
+        self.writer.slots()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.writer.len()
+    }
+
+    /// Anzahl der vom HNSW abgedeckten Vektoren im Arbeitsstand.
+    #[cfg(test)]
+    pub(crate) fn hnsw_covered(&self) -> usize {
+        self.writer.hnsw_covered()
+    }
+
+    pub(crate) fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// Macht den Arbeitsstand für Leser sichtbar.
+    pub(crate) fn publish(&mut self) {
+        if self.dirty {
+            self.writer.publish();
+            self.dirty = false;
+        }
+    }
+
+    /// Leser auf den zuletzt veröffentlichten Stand.
+    pub(crate) fn reader(&self) -> VectorReader {
+        self.reader.clone()
+    }
+
+    /// Ein Neuaufbau ist fällig: genug Vektoren, kein Job in Arbeit, ungedeckter Tail groß genug.
+    fn due(&self) -> bool {
+        let len = self.writer.len();
+        let covered = self.writer.hnsw_covered();
+        let tail = len.saturating_sub(covered);
+        !self.building && len >= self.min_vectors && tail >= self.min_tail.max(covered / 2)
+    }
+}
+
+/// Plant bei Bedarf einen HNSW-Aufbau und führt ihn auf dem Blocking-Pool aus (`I-19`).
+///
+/// Ohne Tokio-Laufzeit (reiner Sync-Test) bleibt es beim exakten Flat-Scan. Ein fehlgeschlagener
+/// oder veralteter Aufbau ändert nichts: der Flat-Pfad liefert weiter exakte Treffer.
+pub(crate) fn maybe_spawn_hnsw_build(view: &Arc<CollectionView>) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let job = {
+        let mut st = view.state.write();
+        if !st.vectors.due() {
+            return;
+        }
+        let upto = view.next_slot.load(Ordering::Acquire);
+        let Some(job) = st.vectors.writer.build_job(upto) else {
+            return;
+        };
+        st.vectors.building = true;
+        job
+    };
+    let view = Arc::clone(view);
+    drop(handle.spawn_blocking(move || {
+        let built = job.run(&AtomicBool::new(false));
+        let mut st = view.state.write();
+        st.vectors.building = false;
+        match built {
+            Ok(graph) => match st.vectors.writer.publish_build(graph) {
+                Ok(_) => st.vectors.dirty = false,
+                Err(e) => tracing::error!(error = %e, "HNSW-Veröffentlichung fehlgeschlagen"),
+            },
+            Err(e) => tracing::error!(error = %e, "HNSW-Aufbau fehlgeschlagen"),
+        }
+    }));
+}
 
 /// Veränderliche Sekundärsichten einer [`CollectionView`] (Single-Writer durch Applier-Task).
 #[derive(Default)]
@@ -20,8 +168,8 @@ pub(crate) struct CollectionViewState {
     pub(crate) acl_by_label: BTreeMap<String, RoaringBitmap>,
     /// Slots ohne ACL-Label (für jeden Principal sichtbar, `D-54`).
     pub(crate) no_acl: RoaringBitmap,
-    /// Vektor-Tail im RAM (`slot -> (dim, f32-Vektor)`).
-    pub(crate) vec_tail: BTreeMap<ChunkSlot, (u32, Vec<f32>)>,
+    /// Vektorindex (Flat-Tail plus HNSW im Hintergrund).
+    pub(crate) vectors: VectorState,
     /// Text-Tail im RAM (`slot -> deterministisch tokenisierte Terme`).
     pub(crate) text_tail: BTreeMap<ChunkSlot, Vec<String>>,
     /// Aktuelle Dokument-Manifeste (`doc_key -> DocumentManifest`).
@@ -104,10 +252,15 @@ impl CollectionView {
         let st = self.state.read();
 
         let vectors: Vec<(ChunkSlot, u32, Vec<f32>)> = st
-            .vec_tail
-            .iter()
-            .filter(|(&slot, _)| in_view(slot))
-            .map(|(&slot, (dim, vals))| (slot, *dim, vals.clone()))
+            .vectors
+            .slots()
+            .map(ChunkSlot)
+            .filter(|&slot| in_view(slot))
+            .filter_map(|slot| {
+                let vals = st.vectors.raw(slot)?;
+                let dim = u32::try_from(vals.len()).unwrap_or(u32::MAX);
+                Some((slot, dim, vals.to_vec()))
+            })
             .collect();
 
         let mut postings_map: BTreeMap<String, Vec<(ChunkSlot, u32)>> = BTreeMap::new();
@@ -152,4 +305,134 @@ pub(crate) fn tokenize_deterministic(text: &str) -> Vec<String> {
         .filter(|s| !s.is_empty())
         .map(str::to_lowercase)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contextra_types::{CatalogColId, GenerationId, TenantId};
+    use contextra_vector::index::SearchRequest;
+    use contextra_vector::RoaringBitmap;
+
+    const DIM: usize = 16;
+
+    /// Deterministische Pseudovektoren (xorshift), keine Zeit und kein Zufall aus der Umgebung.
+    fn vector(i: u32) -> Vec<f32> {
+        let mut x = u64::from(i).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        (0..DIM)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (f32::from(u16::try_from(x % 2000).unwrap_or(0)) / 1000.0) - 1.0
+            })
+            .collect()
+    }
+
+    const MIN_VECTORS: u32 = 600;
+
+    fn view() -> Arc<CollectionView> {
+        let v = Arc::new(CollectionView::new(
+            TenantId(1),
+            CatalogColId(1),
+            GenerationId(1),
+        ));
+        v.state.write().vectors =
+            VectorState::with_thresholds(usize::try_from(MIN_VECTORS).unwrap_or(0), 100);
+        v
+    }
+
+    fn fill(view: &Arc<CollectionView>, n: u32) {
+        for i in 0..n {
+            let mut st = view.state.write();
+            st.vectors.put(ChunkSlot(i), &vector(i)).unwrap();
+            st.has_vector.insert(i);
+            view.observe_slot(ChunkSlot(i));
+        }
+    }
+
+    /// I-19: Der Aufbau läuft im Hintergrund; Schreiben und Suchen bleiben währenddessen möglich.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn hnsw_catches_up_without_blocking_commit() {
+        let v = view();
+        fill(&v, MIN_VECTORS + 100);
+        maybe_spawn_hnsw_build(&v);
+        assert!(v.state.read().vectors.building, "Job muss geplant sein");
+        // Weiter schreiben, während der Job läuft.
+        fill_range(&v, MIN_VECTORS + 100, 50);
+        for _ in 0..600 {
+            if v.state.read().vectors.hnsw_covered() > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let st = v.state.read();
+        assert!(
+            st.vectors.hnsw_covered() >= usize::try_from(MIN_VECTORS).unwrap_or(0),
+            "HNSW nicht veröffentlicht"
+        );
+        assert!(!st.vectors.building);
+    }
+
+    fn fill_range(view: &Arc<CollectionView>, from: u32, n: u32) {
+        for i in from..from + n {
+            let mut st = view.state.write();
+            st.vectors.put(ChunkSlot(i), &vector(i)).unwrap();
+            st.has_vector.insert(i);
+        }
+    }
+
+    /// Differenzialtest: HNSW ∪ Flat findet gegenüber dem exakten Scan fast alle Top-10.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn hnsw_union_flat_matches_exact_scan() {
+        let v = view();
+        let n = MIN_VECTORS + 500;
+        fill(&v, n);
+        maybe_spawn_hnsw_build(&v);
+        for _ in 0..600 {
+            if v.state.read().vectors.hnsw_covered() > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        // Tail oberhalb des Präfixes: noch nicht im Graphen.
+        fill_range(&v, n, 200);
+        let total = n + 200;
+        let mut allowed = RoaringBitmap::new();
+        allowed.insert_range(0..total);
+        let reader = {
+            let mut st = v.state.write();
+            st.vectors.publish();
+            st.vectors.reader()
+        };
+        let mut hit = 0usize;
+        let queries = 20u32;
+        for q in 0..queries {
+            let query = vector(1_000_000 + q);
+            let got = reader
+                .search(&SearchRequest::new(&query, 10, &allowed).with_ef(200))
+                .unwrap();
+            let mut exact: Vec<(u32, f32)> = (0..total)
+                .map(|i| {
+                    let d = cosine_distance(&query, &vector(i));
+                    (i, d)
+                })
+                .collect();
+            exact.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let truth: Vec<u32> = exact.iter().take(10).map(|e| e.0).collect();
+            hit += got.iter().filter(|(s, _)| truth.contains(&s.0)).count();
+        }
+        let recall = f64::from(u32::try_from(hit).unwrap_or(0)) / f64::from(queries * 10);
+        assert!(recall >= 0.9, "Recall@10 {recall} < 0.9");
+    }
+
+    fn cosine_distance(a: &[f32], b: &[f32]) -> f32 {
+        let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
+        for (x, y) in a.iter().zip(b) {
+            dot += x * y;
+            na += x * x;
+            nb += y * y;
+        }
+        1.0 - dot / (na.sqrt() * nb.sqrt())
+    }
 }

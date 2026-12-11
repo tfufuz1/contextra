@@ -191,9 +191,13 @@ fn rekey_view(
             for (&from, &to) in prev.chunk_slots.iter().zip(&manifest.chunk_slots) {
                 new.observe_slot(to);
                 new.total_slots.fetch_add(1, Ordering::AcqRel);
-                if let Some(v) = old_st.vec_tail.get(&from) {
+                if let Some(v) = old_st.vectors.raw(from) {
                     st.has_vector.insert(to.as_u32());
-                    st.vec_tail.insert(to, v.clone());
+                    // Fehler nur bei Dimensionswechsel innerhalb einer Collection; dann fehlt der
+                    // Vektor im neuen Index und `has_vector` bleibt aus.
+                    if st.vectors.put(to, v).is_err() {
+                        st.has_vector.remove(to.as_u32());
+                    }
                 }
                 if let Some(t) = old_st.text_tail.get(&from) {
                     st.text_tail.insert(to, t.clone());
@@ -294,9 +298,19 @@ impl CommitApplier for EngineApplier {
                             .into(),
                         });
                     };
-                    let mut st = view.state.write();
-                    st.has_vector.insert(slot.as_u32());
-                    st.vec_tail.insert(*slot, (*dim, values.clone()));
+                    {
+                        let mut st = view.state.write();
+                        // Der Vektor wird erst nach erfolgreichem Einfügen als vorhanden markiert.
+                        st.vectors.put(*slot, values).map_err(|reason| {
+                            ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: format!("PutVector (dim {dim}) abgelehnt: {reason}").into(),
+                            }
+                        })?;
+                        st.has_vector.insert(slot.as_u32());
+                    }
+                    views::maybe_spawn_hnsw_build(&view);
                 }
                 WalOp::Retire {
                     tenant,
@@ -307,6 +321,13 @@ impl CommitApplier for EngineApplier {
                     let view = self.get_or_create_view(*tenant, *col, *gen);
                     view.vis.record_retire(*slot, seq);
                     view.retired_slots.fetch_add(1, Ordering::AcqRel);
+                    view.state.write().vectors.retire(*slot).map_err(|reason| {
+                        ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason: format!("Retire im Vektorindex abgelehnt: {reason}").into(),
+                        }
+                    })?;
                 }
                 WalOp::PutManifest {
                     tenant,
@@ -385,8 +406,12 @@ impl CommitApplier for EngineApplier {
             }
             let mut st = view.state.write();
             for (slot, dim, values) in &c.vectors {
+                st.vectors.put(*slot, values).map_err(|e| {
+                    ContextraError::Internal(
+                        format!("restore: Vektor (dim {dim}) abgelehnt: {e}").into(),
+                    )
+                })?;
                 st.has_vector.insert(slot.as_u32());
-                st.vec_tail.insert(*slot, (*dim, values.clone()));
             }
             // Postings tragen nur Term und Häufigkeit; die Tokenreihenfolge ist für BM25 ohne
             // Belang, die Termmenge je Slot wird daraus vollständig wiederhergestellt.
@@ -401,6 +426,8 @@ impl CommitApplier for EngineApplier {
             for &(slot, _) in &c.doc_lengths {
                 st.text_tail.entry(slot).or_default();
             }
+            drop(st);
+            views::maybe_spawn_hnsw_build(&view);
         }
         self.applied_seq
             .store(frozen.seq.as_u64(), Ordering::Release);
@@ -604,8 +631,8 @@ mod freeze_delta_tests {
         assert!(v.vis.visible(ChunkSlot(1), seq));
         assert!(!v.vis.visible(ChunkSlot(2), seq));
         let st = v.state.read();
-        assert_eq!(st.vec_tail.get(&ChunkSlot(1)).unwrap().1, vec![2.0, 1.0]);
-        assert_eq!(st.vec_tail.len(), 2);
+        assert_eq!(st.vectors.raw(ChunkSlot(1)).unwrap(), [2.0, 1.0]);
+        assert_eq!(st.vectors.len(), 2);
         assert!(st.no_acl.contains(1));
         assert_eq!(st.manifests.len(), 1);
     }

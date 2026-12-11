@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use contextra_types::{ChunkSlot, DistanceMetric};
-use roaring::RoaringBitmap;
+use contextra_types::ChunkSlot;
+use contextra_vector::index::SearchRequest;
 
 use crate::apply::views::tokenize_deterministic;
 use crate::search::fusion::SignalHit;
@@ -67,8 +67,14 @@ pub fn run_vector_signal(
         };
     }
 
-    let state = scope.view.state.read();
-    let searchable: RoaringBitmap = &scope.allowed & &state.has_vector;
+    // Leser und Sichtbarkeitsmenge unter kurzem Lock holen; die Suche selbst läuft ohne Lock.
+    let (reader, searchable) = {
+        let mut state = scope.view.state.upgradable_read();
+        if state.vectors.is_dirty() {
+            state.with_upgraded(|st| st.vectors.publish());
+        }
+        (state.vectors.reader(), &scope.allowed & &state.has_vector)
+    };
     let degraded = searchable.len() < scope.allowed.len();
 
     if searchable.is_empty() {
@@ -78,31 +84,24 @@ pub fn run_vector_signal(
         };
     }
 
-    let mut hits: Vec<SignalHit> = Vec::with_capacity(
-        usize::try_from(searchable.len())
-            .map_or(candidate_k, |n| n.min(candidate_k.saturating_mul(2))),
-    );
-    for slot_id in searchable.iter() {
-        let slot = ChunkSlot(slot_id);
-        if let Some((_dim, vec)) = state.vec_tail.get(&slot) {
-            if vec.len() == q.len() {
-                let score = similarity_score(q, vec, DistanceMetric::Cosine);
-                hits.push(SignalHit { slot, score });
+    let request = SearchRequest::new(q, candidate_k, &searchable);
+    let hits = match reader.search(&request) {
+        Ok(found) => found
+            .into_iter()
+            .map(|(slot, distance)| SignalHit {
+                slot,
+                // Kosinusdistanz → Ähnlichkeit; größer ist besser (wie das Textsignal).
+                score: 1.0 - f64::from(distance),
+            })
+            .collect(),
+        // Falsche Dimension oder ungültiger Vektor: kein Treffer, Signal als degradiert melden.
+        Err(_) => {
+            return SignalOutput {
+                hits: Vec::new(),
+                degraded: true,
             }
         }
-    }
-
-    let cmp = |a: &SignalHit, b: &SignalHit| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| a.slot.0.cmp(&b.slot.0))
     };
-    if hits.len() > candidate_k {
-        let nth = candidate_k.saturating_sub(1);
-        hits.select_nth_unstable_by(nth, cmp);
-        hits.truncate(candidate_k);
-    }
-    hits.sort_unstable_by(cmp);
 
     SignalOutput { hits, degraded }
 }
@@ -207,41 +206,5 @@ pub fn run_text_signal(
     SignalOutput {
         hits,
         degraded: false,
-    }
-}
-
-fn similarity_score(a: &[f32], b: &[f32], metric: DistanceMetric) -> f64 {
-    match metric {
-        DistanceMetric::Cosine => {
-            let mut dot = 0.0_f64;
-            let mut na = 0.0_f64;
-            let mut nb = 0.0_f64;
-            for (&x, &y) in a.iter().zip(b.iter()) {
-                let xf = f64::from(x);
-                let yf = f64::from(y);
-                dot += xf * yf;
-                na += xf * xf;
-                nb += yf * yf;
-            }
-            let denom = (na.sqrt() * nb.sqrt()).max(1e-12);
-            dot / denom
-        }
-        DistanceMetric::DotProduct => a
-            .iter()
-            .zip(b.iter())
-            .map(|(&x, &y)| f64::from(x) * f64::from(y))
-            .sum(),
-        DistanceMetric::Euclidean => {
-            let dist_sq: f64 = a
-                .iter()
-                .zip(b.iter())
-                .map(|(&x, &y)| {
-                    let d = f64::from(x) - f64::from(y);
-                    d * d
-                })
-                .sum();
-            -dist_sq.sqrt()
-        }
-        _ => 0.0,
     }
 }

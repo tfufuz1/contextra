@@ -476,6 +476,7 @@ dependencies = [
  "contextra-store",
  "contextra-testkit",
  "contextra-types",
+ "contextra-vector",
  "loom",
  "parking_lot",
  "proptest",
@@ -484,6 +485,7 @@ dependencies = [
  "serde",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
