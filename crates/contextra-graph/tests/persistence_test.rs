@@ -22,10 +22,10 @@ async fn test_graph_survives_restart_body() {
     // Phase 1: Graph öffnen, Daten einfügen, committen
     {
         let storage = storage.clone();
-        let graph = CsrGraph::with_storage(storage.clone());
+        let graph = CsrGraph::new();
         let tx = TxId::new(1);
-        graph
-            .apply_persisted(storage.as_ref(), tx, {
+        storage
+            .commit_batch(&graph, tx, {
                 let mut b = contextra_graph::GraphBatch::new();
                 b.upsert_entity(Entity::new(
                     EntityId::from("kunde_mueller"),
@@ -36,8 +36,8 @@ async fn test_graph_survives_restart_body() {
             })
             .await
             .unwrap();
-        graph
-            .apply_persisted(storage.as_ref(), tx, {
+        storage
+            .commit_batch(&graph, tx, {
                 let mut b = contextra_graph::GraphBatch::new();
                 b.upsert_entity(Entity::new(
                     EntityId::from("produkt_123"),
@@ -48,8 +48,8 @@ async fn test_graph_survives_restart_body() {
             })
             .await
             .unwrap();
-        graph
-            .apply_persisted(storage.as_ref(), tx, {
+        storage
+            .commit_batch(&graph, tx, {
                 let mut b = contextra_graph::GraphBatch::new();
                 b.add_edge(
                     Edge::new(
@@ -93,25 +93,25 @@ async fn test_graph_survives_reload_body() {
 
     // Entitäten und Kanten einfügen
     let tx = TxId::new(1);
-    let graph = CsrGraph::with_storage(storage.clone());
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    let graph = CsrGraph::new();
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
             b.upsert_entity(Entity::new(EntityId::from("A"), "Doc A", "Doc"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
             b.upsert_entity(Entity::new(EntityId::from("B"), "Doc B", "Doc"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
             b.add_edge(
                 Edge::new(EntityId::from("A"), EntityId::from("B"), "related").with_weight(0.9),
@@ -156,29 +156,29 @@ fn edges_survive_restart() {
 
 async fn edges_survive_restart_body() {
     let storage = Arc::new(InMemoryStorageEngine::new());
-    let graph = CsrGraph::with_storage(storage.clone());
+    let graph = CsrGraph::new();
     let tx = TxId::new(1);
     let id_a = EntityId::from("id_a");
     let id_b = EntityId::from("id_b");
 
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
             b.upsert_entity(Entity::new(id_a, "Node A", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
             b.upsert_entity(Entity::new(id_b, "Node B", "Type"));
             b
         })
         .await
         .unwrap();
-    graph
-        .apply_persisted(storage.as_ref(), tx, {
+    storage
+        .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
             b.add_edge(Edge::new(id_a, id_b, "relates"));
             b

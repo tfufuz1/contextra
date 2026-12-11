@@ -10,7 +10,7 @@
 | Disposition | behalten, optional, Default aus (`D-134`) |
 | Stand | 11.12.2026, `HEAD f8b5c2f` (Revision 2, ersetzt die Fassung vom 10.12.2026) |
 | Messbasis | `cargo test -p contextra-graph --locked`: 136 bestanden, 0 rot. Zero-Panic-Clippy (`-F`) auf lib: grün. Rust **1.97.0** (gepinnte 1.89.0 nicht ladbar). `clippy -D warnings` mit 1.97.0 bricht an neuen Lints in `contextra-types` ab und ist für dieses Crate **nicht bewertet** |
-| Reifegrad | H1 (Rückbau, Kodierer, synchroner Port, Sichtbarkeit) fertig; Persistenz und Löschung **nicht korrekt** (`GX-11`…`GX-13`) |
+| Reifegrad | H1 (Rückbau, Kodierer, synchroner Port, Sichtbarkeit) fertig; Persistenz und Löschung korrekt (`G5a`…`G5c`); offen `GX-4`, `GX-16`, `GX-17` |
 | Entscheidungen | D-33, D-34, D-45, D-58, D-64, D-72, D-73, D-134, D-150 |
 | Befunde | `GX-4`, `GX-11`…`GX-19`, `AU-N06`, `AU-N07` |
 | SPEC | §3.1, §4, §6.9, §8.7, §11 |
@@ -29,10 +29,10 @@ Beleg: **[P]** mit temporärer Probe ausgeführt (nicht eingecheckt) · **[C]** 
 
 | ID | Sev | Befund | Beleg |
 | --- | --- | --- | --- |
-| `GX-11` | P1 | **RAM wird vor dem Commit veröffentlicht.** `apply_persisted` puffert in `tx` und ruft danach sofort `apply`. Verwirft der Aufrufer `tx`, behält der Graph die Änderung bis zum Neustart. | [P] 2 Kanten im RAM vor `commit`; `csr/graph_persist.rs` |
+| `GX-11` | erledigt (`G5c`), P1 | **RAM wird vor dem Commit veröffentlicht.** `apply_persisted` puffert in `tx` und ruft danach sofort `apply`. Verwirft der Aufrufer `tx`, behält der Graph die Änderung bis zum Neustart. | [P] 2 Kanten im RAM vor `commit`; `csr/graph_persist.rs` |
 | `GX-12` | erledigt (`G5b`), P1 | **Persistenz verliert parallele Kanten und Herkunft.** Schlüssel ist nur `__graph:edge:{from}:{to}`, der RAM hält aber mehrere Kanten je Paar. Zwei Dokumente 10 und 11 mit derselben Kante: nach Neuladen 1 Kante, Dokument 10 verschwunden. Folge: andere Sichtbarkeit (`D-150`) nach Neustart, und das Löschen von Dokument 11 entfernt auch die Aussage von Dokument 10. | [P] |
-| `GX-13` | P1 | **Löschung wirkt nur im RAM.** `GraphErasure::purge_sync` fasst keine `__graph:*`-Schlüssel an; `load_from_storage` bringt die gelöschten Kanten zurück. `GraphScanner` durchsucht nur den RAM und kann das nicht bemerken. | [C] `erasure.rs` |
-| `GX-14` | P2 | **Stufe `gated` ist wirkungslos.** `on_gate` merkt sich Dokumente, aber kein Lesepfad fragt danach (`is_doc_gated` ist `cfg(test)`). Zwischen Gate und Purge liefert `AllSources` die Kanten. | [C] |
+| `GX-13` | erledigt (`G5c`), P1 | **Löschung wirkt nur im RAM.** `GraphErasure::purge_sync` fasst keine `__graph:*`-Schlüssel an; `load_from_storage` bringt die gelöschten Kanten zurück. `GraphScanner` durchsucht nur den RAM und kann das nicht bemerken. | [C] `erasure.rs` |
+| `GX-14` | erledigt (`G5c`), P2 | **Stufe `gated` ist wirkungslos.** `on_gate` merkt sich Dokumente, aber kein Lesepfad fragt danach (`is_doc_gated` ist `cfg(test)`). Zwischen Gate und Purge liefert `AllSources` die Kanten. | [C] |
 | `GX-15` | erledigt (`G5a`), P2 | **Traversierung nicht deterministisch.** Sortierung nur nach Score (`partial_cmp`), Eingabe aus `ahash`-Map. 20 Aufrufe bei Gleichstand: 20 Reihenfolgen. Verletzt `I-GRA-2` und R-3. | [P] `csr/graph_index/traversal.rs` |
 | `GX-16` | P2 | **PPR kopiert je Anfrage den ganzen Graphen.** `compute_ppr_at` baut ein neues `GraphInner` aus allen sichtbaren Kanten und kompaktiert es, auch unter `AllSources`. Widerspricht `I-GRA-6`. | [C] `ppr/snapshot.rs` |
 | `GX-17` | P2 | **Lesepfad schreibt.** `personalized_page_rank_at` ruft `compact_within_budget`, nimmt also den Schreiber-Lock. Leser warten auf Schreiber (gegen §5.2). Der Aufruf ist nutzlos, weil `GX-16` ohnehin neu kompaktiert. | [C] |
@@ -130,7 +130,7 @@ Die Schlüsseländerung aus §5.3 ändert das Layout auf der Platte. Da das Feat
 | `I-GRA-6` | PPR alloziert nicht proportional zur Kantenzahl | verletzt (`GX-16`) |
 | `I-GRA-7` | Locks sind Blatt-Locks, Leser nehmen nie `writer` | teils verletzt (`GX-17`) |
 | `I-GRA-8` (neu) | `load(persist(batches))` ist kantengleich mit dem RAM-Stand | grün (`G5b`, Proptest `reload_matches_ram`) |
-| `I-GRA-9` (neu) | Nach `purge` + Commit der Löschoperationen liefert ein Neuladen keine Kante des Dokuments | verletzt (`GX-13`) |
+| `I-GRA-9` (neu) | Nach `purge` + Commit der Löschoperationen liefert ein Neuladen keine Kante des Dokuments | grün (`purge_then_reload_has_no_edges`) |
 
 Garantiegrenze: Der Graph löscht nur seine eigene Sicht und liefert die Löschschlüssel. Physisch aus Dateien entfernt allein der Store (`erase`). Entitätsnamen können personenbezogen sein; eine Entität ohne verbleibende Kante wird mit der Löschung entfernt (heute nicht, Teil von Schritt 3).
 
@@ -161,14 +161,14 @@ Rückbauziel: Schritte 1–4 sind netto negativ in Zeilen (Wegfall `storage`-Ada
 
 - Bestand behalten (`ppr_*`, CSR-Proptests, Kodierer-, Persistenz- und Erasure-Tests).
 - Neu: Roundtrip-Proptest `I-GRA-8` über zufällige Batchfolgen **mit** Neuladen (genau das fehlte, deshalb blieb `GX-12` unentdeckt); Löschen-dann-Neuladen; Ordnungs-Property; Stresstest Schreiber + PPR-Leser (`heavy`, 30 Läufe).
-- Die `test_doubles::InMemoryStorageEngine` ignoriert `rollback` (Schreiben wirkt sofort). Sie wird mit Schritt 3 durch eine einfache Schlüssel-Map ersetzt; Rollback-Semantik wird nicht an Attrappen getestet.
+- Die `test_doubles::InMemoryStorageEngine` ist eine Schlüssel-Map; `rollback` ist wirkungslos. Seit `G5c` schreibt der Graph nicht mehr selbst, die Attrappe dient nur Laden und der Testhilfe `commit_batch`. Rollback-Semantik wird nicht an Attrappen getestet.
 - Kein Loom: keine eigene Atomics-Logik.
 
 ## 12. Gates und Messungen
 
 | Gate | Befehl / Schwelle | Status |
 | --- | --- | --- |
-| Tests | `cargo test -p contextra-graph --locked` | 145/145 |
+| Tests | `cargo test -p contextra-graph --locked` | 149/149 |
 | Zero-Panic | Clippy `-F` aus `CLAUDE.md`, lib | grün (1.97.0) |
 | Entfernung und Port | `tests/arch/tests/graph_entfernung.rs` | Teil des Arch-Laufs |
 | Release-Baum | `cargo tree -p contextra-cli -e normal` ohne `contextra-graph` | CI-Job `graph-feature-matrix`, lokal nicht geprüft |
@@ -181,7 +181,7 @@ Nicht ausgeführt in dieser Revision: Fuzz, Benches, `cargo deny`, Engine mit `-
 
 | Risiko | Wirkung | Gegenmaßnahme |
 | --- | --- | --- |
-| Arbeit an einem abgeschalteten Feature | Zeit fehlt beim 1.0-Pfad | Schritte 1–4 erst nach den P0/P1-Paketen der Wurzel; bis dahin gilt: Feature nicht einschalten, solange `GX-12`/`GX-13` offen |
+| Arbeit an einem abgeschalteten Feature | Zeit fehlt beim 1.0-Pfad | Schritte 1–4 erst nach den P0/P1-Paketen der Wurzel; bis dahin gilt: Feature nicht einschalten, solange `GX-16`/`GX-17` offen |
 | PPR über Sicht verändert Scores | andere Rangfolge | Golden aus heutigem Code vor Schritt 4 |
 | Schlüsselwechsel | unlesbare Testbestände | keine Releases mit Feature; `SegmentCorrupt` statt stillem Lesen |
 | `G7` verfehlt den Eval-Gewinn | Crate ohne Nutzen | dann entfernen; Entscheidung per Register |
@@ -203,6 +203,7 @@ Engine (ohne eigene Zeile, solange der Engine-Plan den Graph nicht führt): `Que
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 11.12.2026 | `HEAD` | `G5c`: `GraphBatch::encode(&view) -> Vec<GraphKvOp>` prüft und kodiert ohne Seiteneffekt; Aufrufer: `encode` → Commit → `apply` (`GX-11`). Entfernt: `apply_persisted`, Feld `storage`, `with_storage`, `with_config_and_storage`; `StorageEngine` nur noch in `load_from_storage`. `GraphErasure::erase_ops` liefert Löschschlüssel der Kanten und der dadurch kantenlosen Entitäten, `purge` vergisst diese Entitäten auch im RAM (`GX-13`, §8). Gate-Zustand entfernt, `on_gate` liefert `Ok` (`GX-14`). Abweichung: `GraphScanner` prüft weiter nur den RAM; die Plattenschlüssel prüft der Store-Scanner, sonst bräuchte der Graph wieder einen Speicherport. Tests zuerst rot: `purge_then_reload_has_no_edges` (`I-GRA-9`), `apply_after_commit_only`; dazu `encode_rejects_invalid_batch`, `encode_remove_entity_deletes_all_identities`. Testhilfe `InMemoryStorageEngine::commit_batch`. 149 Tests grün | D-150, D-118 |
 | 11.12.2026 | `HEAD` | `G5b` (RG-1 freigegeben): Kantenidentität `(from, to, source)`; gleiche Quelle ersetzt ihre Kante (ein Umbaulauf je Batch, `keep_newest_per_identity`); Schlüssel `__graph:edge:{from}:{to}:{source\|-}` mit strengem Parser (vorher hashte `EntityId::from(&str)` ungültige Segmente still), Quelle Schlüssel ≠ Payload → `SegmentCorrupt`; `RemoveEdge`/`RemoveEntity` löschen jede Identität; Quelle `DocId(0)` abgewiesen; Altmarker `graph:entity:deleted:` samt Lesepfad entfernt; Einzelhelfer `persist_*` in `apply_persisted` aufgegangen, ihr Test ohne Zusicherung gelöscht. Tests zuerst rot: `reload_keeps_parallel_edges_by_source`, `same_source_replaces_own_edge`, `reserved_source_doc_id_is_rejected`, `legacy_two_segment_key_is_corrupt`, `key_source_must_match_payload`, Proptest `reload_matches_ram` (`I-GRA-8`). 145 Tests grün | D-150 |
 | 11.12.2026 | `HEAD` | `G5a`: totale Ordnung `total_cmp` + `EntityId` in Traversierung, Forward-Push und Dense-PPR (`GX-15`, Test `traverse_ties_are_stable` rot vorher: Gleichstände ungeordnet); Budget sättigend (`GX-18`, `huge_budget_config_no_panic` rot vorher: Überlauf-Panic); `EntityId(0)` in `GraphBatch::validate` abgewiesen (`GX-19`, `reserved_entity_id_is_rejected`). `tests/source_doc_ids_populated.rs` nutzte ID 0 und beginnt jetzt bei 1. 140 Tests grün | D-150 |
 | 11.12.2026 | `f8b5c2f` | Revision 2: Baseline gebaut (136 Tests); neue Befunde `GX-11`…`GX-19`, davon `GX-11`, `GX-12`, `GX-15` per Probe bestätigt; Schritte `G5a`…`G6a` vor `G6` eingeschoben; Rückfrage RG-1 | D-134, D-150 |

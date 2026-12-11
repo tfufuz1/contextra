@@ -191,17 +191,9 @@ fn add_edge(inner: &mut GraphInner, removals: &mut Removals, edge: Edge) {
 }
 
 fn remove_entity(inner: &mut GraphInner, removals: &mut Removals, entity: EntityId) {
-    let Some(idx) = inner.id_map.get(&entity).copied() else {
-        return;
-    };
-    // Ohne `id_map`-Eintrag gilt die Entität als entfernt (`is_entity_deleted`); ein späteres
-    // Wiederanlegen erhält einen neuen Index.
-    inner.id_map.remove(&entity);
-    if let Some(slot) = inner.entities.get_mut(idx) {
-        *slot = sentinel_entity();
+    if let Some(idx) = inner.forget_entity(entity) {
+        removals.nodes.insert(idx);
     }
-    removals.nodes.insert(idx);
-    inner.is_dirty = true;
 }
 
 impl CsrGraph {

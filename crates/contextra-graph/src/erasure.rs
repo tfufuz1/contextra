@@ -1,7 +1,6 @@
 //! Schlanke, deterministische Erasure-Schicht für den CSR-Graphen (`D-34` Rev. 6, `E-34`).
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use contextra_ports::{
@@ -10,9 +9,9 @@ use contextra_ports::{
     BoxFuture, LayerError,
 };
 use contextra_types::{DocId, EntityId, LayerErrorKind, LayerProgress, RequestContext, Result};
-use parking_lot::RwLock;
 
-use crate::csr::CsrGraph;
+use crate::csr::graph_persist::{delete_edge_op, entity_key, EdgeIdentity, GraphKvOp};
+use crate::csr::{CsrGraph, GraphInner};
 
 /// Scanner für den CSR-Graphen zur Verifikation vollständiger Dokumenten- und Collection-Löschung.
 #[derive(Clone)]
@@ -152,30 +151,76 @@ impl LayerScanner for GraphScanner {
     }
 }
 
-/// Erasure-Layer-Implementierung für [`CsrGraph`] (`tombstone` + `compact` + Hyperedge-Purge).
+/// Erasure-Layer für [`CsrGraph`] (`D-34`, `D-150`).
+///
+/// Garantiegrenze (PLAN §8): Der Graph entfernt nur seine eigene Sicht im RAM und liefert
+/// mit [`GraphErasure::erase_ops`] die Löschschlüssel; physisch aus Dateien entfernt allein
+/// der Store (`erase`). Sperren (`gated`) setzt der Aufrufer über den `SourceScope` durch
+/// (§5.5, `GX-14`); der Graph führt dafür keinen eigenen Zustand.
 pub struct GraphErasure {
     graph: Arc<CsrGraph>,
     scanner: GraphScanner,
-    gated_docs: Arc<RwLock<BTreeSet<DocId>>>,
-    gated_all: Arc<AtomicBool>,
+}
+
+/// Was eine Löschung im Graphen entfernt.
+struct ErasePlan {
+    /// Kanten mit passender Herkunft.
+    edges: Vec<EdgeIdentity>,
+    /// Entitäten, die danach keine Kante mehr haben (Namen können personenbezogen sein).
+    orphans: Vec<EntityId>,
+}
+
+impl ErasePlan {
+    fn of(inner: &GraphInner, matches: impl Fn(DocId) -> bool) -> Self {
+        let mut edges = Vec::new();
+        let mut touched = BTreeSet::new();
+        let mut alive = BTreeSet::new();
+        let id_at = |idx: usize| inner.reverse_map.get(idx).copied();
+        for from_idx in 0..inner.reverse_map.len() {
+            for edge in inner.node_edges(from_idx) {
+                if edge.source_doc_id.is_some_and(&matches) {
+                    if let (Some(from), Some(to)) = (id_at(from_idx), id_at(edge.target)) {
+                        edges.push((from, to, edge.source_doc_id));
+                    }
+                    touched.extend([from_idx, edge.target]);
+                } else {
+                    alive.extend([from_idx, edge.target]);
+                }
+            }
+        }
+        let orphans = touched
+            .difference(&alive)
+            .filter_map(|&idx| id_at(idx))
+            .filter(|id| inner.id_map.get(id).is_some())
+            .collect();
+        Self { edges, orphans }
+    }
 }
 
 impl GraphErasure {
     /// Erzeugt eine neue [`GraphErasure`]-Instanz für den gegebenen Graphen.
     pub fn new(graph: Arc<CsrGraph>) -> Self {
         let scanner = GraphScanner::new(Arc::clone(&graph));
-        Self {
-            graph,
-            scanner,
-            gated_docs: Arc::new(RwLock::new(BTreeSet::new())),
-            gated_all: Arc::new(AtomicBool::new(false)),
-        }
+        Self { graph, scanner }
     }
 
-    /// Prüft, ob ein Dokument aktuell über G1 im RAM als gelöscht markiert ist.
-    #[cfg(test)]
-    pub(crate) fn is_doc_gated(&self, doc_id: DocId) -> bool {
-        self.gated_all.load(Ordering::Acquire) || self.gated_docs.read().contains(&doc_id)
+    /// Löschoperationen für `scope` auf dem aktuellen Stand: alle Kanten der Ziel-Dokumente
+    /// und die Entitäten, die dadurch kantenlos werden. Der Aufrufer schreibt sie in seinen
+    /// Commit, **bevor** er [`ErasureLayer::purge`] aufruft; nach dem Purge sind die Kanten
+    /// im RAM nicht mehr auffindbar (`I-GRA-9`).
+    pub fn erase_ops(&self, scope: &ResolvedScope) -> Vec<GraphKvOp> {
+        let (broad, target_docs) = extract_scope_docs(scope);
+        let plan = ErasePlan::of(&self.graph.inner_read(), |d| {
+            broad || target_docs.contains(&d)
+        });
+        let entities = plan.orphans.into_iter().map(|id| GraphKvOp::Delete {
+            key: entity_key(id),
+        });
+        plan.edges
+            .into_iter()
+            .map(delete_edge_op)
+            .chain(entities)
+            .collect()
     }
 
     fn layer_error(kind: LayerErrorKind, detail: &'static str) -> LayerError {
@@ -191,44 +236,33 @@ impl GraphErasure {
         let matches = |doc: DocId| broad || target_docs.contains(&doc);
         let edge_bytes = std::mem::size_of::<(u32, u32, f32)>() as u64;
 
-        let mut units_committed = 0u64;
-        let mut bytes_freed = 0u64;
+        let mut inner = self.graph.inner_write();
+        let orphans = ErasePlan::of(&inner, matches).orphans;
 
-        {
-            let mut inner = self.graph.inner_write();
-
-            // 1. Herkunftsindex bereinigen.
-            let matching_docs: Vec<DocId> = inner
-                .doc_to_edges
-                .keys()
-                .copied()
-                .filter(|d| matches(*d))
-                .collect();
-            if !matching_docs.is_empty() {
-                let d2e = Arc::make_mut(&mut inner.doc_to_edges);
-                for doc_id in matching_docs {
-                    d2e.remove(&doc_id);
-                }
-            }
-
-            // 2. Kanten mit passender Herkunft physisch entfernen (CSR und Pending, `D-150`).
-            let removed = inner.retain_edges(|_, e| !e.source_doc_id.is_some_and(matches)) as u64;
-            units_committed = units_committed.saturating_add(removed);
-            bytes_freed = bytes_freed.saturating_add(removed.saturating_mul(edge_bytes));
-            inner.publish();
-        }
-
-        if broad {
-            self.gated_all.store(false, Ordering::Release);
-            self.gated_docs.write().clear();
-        } else if !target_docs.is_empty() {
-            let mut gated = self.gated_docs.write();
-            for doc in &target_docs {
-                gated.remove(doc);
+        // 1. Herkunftsindex bereinigen.
+        let matching_docs: Vec<DocId> = inner
+            .doc_to_edges
+            .keys()
+            .copied()
+            .filter(|d| matches(*d))
+            .collect();
+        if !matching_docs.is_empty() {
+            let d2e = Arc::make_mut(&mut inner.doc_to_edges);
+            for doc_id in matching_docs {
+                d2e.remove(&doc_id);
             }
         }
 
-        (units_committed, bytes_freed)
+        // 2. Kanten mit passender Herkunft physisch entfernen (CSR und Pending, `D-150`).
+        let removed = inner.retain_edges(|_, e| !e.source_doc_id.is_some_and(matches)) as u64;
+
+        // 3. Kantenlos gewordene Entitäten vergessen (PLAN §8).
+        for id in orphans {
+            inner.forget_entity(id);
+        }
+        inner.publish();
+
+        (removed, removed.saturating_mul(edge_bytes))
     }
 }
 
@@ -237,20 +271,13 @@ impl ErasureLayer for GraphErasure {
         WitnessLayer::CsrGraph
     }
 
+    /// Kein eigener Zustand: Gesperrte Dokumente nimmt der Aufrufer aus dem `SourceScope`
+    /// (`QueryScope.allowed`, §5.5, `GX-14`).
     fn on_gate<'a>(
         &'a self,
-        scope: &'a ResolvedScope,
+        _scope: &'a ResolvedScope,
     ) -> BoxFuture<'a, std::result::Result<(), LayerError>> {
-        Box::pin(async move {
-            let (broad, target_docs) = extract_scope_docs(scope);
-            if broad {
-                self.gated_all.store(true, Ordering::Release);
-            }
-            if !target_docs.is_empty() {
-                self.gated_docs.write().extend(target_docs);
-            }
-            Ok(())
-        })
+        Box::pin(async { Ok(()) })
     }
 
     fn purge<'a>(
@@ -463,8 +490,6 @@ mod tests {
         assert!(before.remaining() > 0);
 
         layer.on_gate(&scope).await.expect("on_gate");
-        assert!(layer.is_doc_gated(doc1));
-        assert!(!layer.is_doc_gated(doc2));
 
         let cancel = NoCancel;
         let budget = NoBudget;
@@ -483,7 +508,6 @@ mod tests {
         let outcome = layer.purge(&scope, &cx).await.expect("purge");
         assert!(outcome.units_committed >= 1);
         assert!(outcome.bytes_freed > 0);
-        assert!(!layer.is_doc_gated(doc1));
 
         let after = layer
             .scanner()
@@ -501,5 +525,72 @@ mod tests {
         );
         assert!(graph.neighbors(e1).is_empty());
         assert_eq!(graph.neighbors(e2), vec![e3]);
+    }
+
+    /// `I-GRA-9`: Nach `erase_ops` → Commit → `purge` liefert ein Neuladen keine Kante des
+    /// Dokuments, und eine dadurch kantenlose Entität ist weder im RAM noch auf der Platte.
+    #[test]
+    fn purge_then_reload_has_no_edges() {
+        crate::test_doubles::block_on(purge_then_reload_has_no_edges_body())
+    }
+
+    async fn purge_then_reload_has_no_edges_body() {
+        use crate::test_doubles::InMemoryStorageEngine;
+        use contextra_ports::StorageEngine;
+
+        let storage = InMemoryStorageEngine::new();
+        let graph = Arc::new(CsrGraph::new());
+        let (doc1, doc2) = (DocId::new(42), DocId::new(99));
+        let [e1, e2, e3] = [1, 2, 3].map(EntityId::new);
+        let mut batch = crate::GraphBatch::new();
+        for id in [e1, e2, e3] {
+            batch.upsert_entity(contextra_types::Entity::new(id, "X", "T"));
+        }
+        for (from, to, doc) in [(e1, e2, doc1), (e2, e3, doc2)] {
+            let mut edge = contextra_types::Edge::new(from, to, "rel");
+            edge.source_doc_id = Some(doc);
+            batch.add_edge(edge);
+        }
+        storage
+            .commit_batch(&graph, TxId::new(1), batch)
+            .await
+            .expect("commit_batch");
+
+        let layer = GraphErasure::new(Arc::clone(&graph));
+        let scope = doc_scope(doc1);
+        let tx = TxId::new(2);
+        for op in layer.erase_ops(&scope) {
+            match op {
+                GraphKvOp::Delete { key } => storage.delete(tx, &key).await.expect("delete"),
+                GraphKvOp::Put { .. } => panic!("Löschung darf nichts schreiben"),
+            }
+        }
+        storage.commit(tx).await.expect("commit");
+
+        let clock = SystemClock::new();
+        let (cancel, budget, reader, progress) = (NoCancel, NoBudget, NoReader, NoProgress);
+        let cx = PurgeCx {
+            erasure_id: scope.id,
+            clock: &clock,
+            cancel: &cancel,
+            budget: &budget,
+            reader: &reader,
+            progress: &progress,
+            cursor: None,
+            max_units: 128,
+        };
+        layer.purge(&scope, &cx).await.expect("purge");
+
+        let loaded = CsrGraph::load_from_storage(&storage).await.expect("reload");
+        for g in [graph.as_ref(), &loaded] {
+            assert!(g.edges_for_doc(doc1).is_empty());
+            assert_eq!(g.edges_for_doc(doc2).len(), 1);
+            assert_eq!(g.edge_count(), 1);
+            assert!(
+                !g.entity_exists(e1),
+                "kantenlose Entität bleibt nicht zurück"
+            );
+            assert!(g.entity_exists(e2) && g.entity_exists(e3));
+        }
     }
 }

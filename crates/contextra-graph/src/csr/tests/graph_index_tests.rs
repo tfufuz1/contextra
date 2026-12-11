@@ -13,23 +13,12 @@ use std::sync::Arc;
 
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-001]
 #[test]
-#[allow(non_snake_case)]
-fn test_with_config_and_storage_CASE_initialization() {
-    crate::test_doubles::block_on(test_with_config_and_storage_CASE_initialization_body())
-}
-
-#[allow(non_snake_case)]
-async fn test_with_config_and_storage_CASE_initialization_body() {
-    use crate::test_doubles::InMemoryStorageEngine;
-
-    let storage: Arc<dyn StorageEngine> = Arc::new(InMemoryStorageEngine::new());
-
+fn with_config_keeps_rebuild_threshold() {
     let config = CsrGraphConfig {
         rebuild_threshold: 50,
         ..Default::default()
     };
-    let graph = CsrGraph::with_config_and_storage(config, storage.clone());
-    assert!(graph.storage.is_some());
+    let graph = CsrGraph::with_config(config);
     assert_eq!(graph.config.rebuild_threshold, 50);
 }
 
@@ -401,7 +390,7 @@ async fn test_csr_is_entity_deleted_returns_false_for_live_entity_body() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
-    let graph = CsrGraph::with_storage(storage.clone());
+    let graph = CsrGraph::new();
     let entity_live = EntityId::new(10);
     let entity_deleted = EntityId::new(20);
 
@@ -411,8 +400,8 @@ async fn test_csr_is_entity_deleted_returns_false_for_live_entity_body() {
     // entity_live und entity_deleted anlegen, entity_deleted wieder entfernen
     let tx = TxId::new(1);
     for id in [entity_live, entity_deleted] {
-        graph
-            .apply_persisted(storage.as_ref(), tx, {
+        storage
+            .commit_batch(&graph, tx, {
                 let mut b = crate::GraphBatch::new();
                 b.upsert_entity(Entity::new(id, "E", "Type"));
                 b

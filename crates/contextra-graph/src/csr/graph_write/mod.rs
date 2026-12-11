@@ -11,7 +11,6 @@ pub mod entity;
 use parking_lot::{Mutex, RwLock};
 use std::sync::Arc;
 
-use contextra_ports::StorageEngine;
 use contextra_types::{DocId, EntityId};
 
 use super::inner::{GraphInner, InnerWriteGuard, MemoryEstimate};
@@ -24,7 +23,6 @@ pub struct CsrGraph {
     writer: Mutex<Arc<GraphInner>>,
     /// Veröffentlichter, unveränderlicher Snapshot. Leser klonen nur den `Arc`.
     published: RwLock<Arc<GraphInner>>,
-    pub(crate) storage: Option<Arc<dyn StorageEngine>>,
 }
 
 impl CsrGraph {
@@ -40,26 +38,6 @@ impl CsrGraph {
             config,
             writer: Mutex::new(Arc::clone(&initial)),
             published: RwLock::new(initial),
-            storage: None,
-        }
-    }
-
-    // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-004]
-    pub fn with_storage(storage: Arc<dyn StorageEngine>) -> Self {
-        Self::with_config_and_storage(CsrGraphConfig::default(), storage)
-    }
-
-    // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-005]
-    pub fn with_config_and_storage(
-        config: CsrGraphConfig,
-        storage: Arc<dyn StorageEngine>,
-    ) -> Self {
-        let initial = Arc::new(GraphInner::new());
-        Self {
-            config,
-            writer: Mutex::new(Arc::clone(&initial)),
-            published: RwLock::new(initial),
-            storage: Some(storage),
         }
     }
 
@@ -78,11 +56,6 @@ impl CsrGraph {
             work,
             published: &self.published,
         }
-    }
-
-    // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-009]
-    pub fn storage(&self) -> Option<Arc<dyn StorageEngine>> {
-        self.storage.clone()
     }
 
     // ANCHOR[contextra-graph:SRC-CSR-GRAPH-WRITE-MOD-010]

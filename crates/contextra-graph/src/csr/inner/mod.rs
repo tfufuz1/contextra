@@ -92,6 +92,18 @@ impl GraphInner {
             .map(|(edge_idx, (&target, &weight))| (edge_idx, target, weight))
     }
 
+    /// Vergisst die Entität: Ohne `id_map`-Eintrag gilt sie als entfernt
+    /// (`is_entity_deleted`); ein späteres Wiederanlegen erhält einen neuen Index. Die Kanten
+    /// des Index entfernt der Aufrufer. Liefert den alten Index, falls die Entität bekannt war.
+    pub(crate) fn forget_entity(&mut self, entity: EntityId) -> Option<InternalIndex> {
+        let idx = self.id_map.remove(&entity)?;
+        if let Some(slot) = self.entities.get_mut(idx) {
+            *slot = sentinel_entity();
+        }
+        self.is_dirty = true;
+        Some(idx)
+    }
+
     /// Gibt es schon eine Kante mit der Identität `(from, to, source)` (§5.3, `GX-12`)?
     pub(crate) fn has_edge_identity(
         &self,

@@ -4,7 +4,6 @@
 //! Testet das Replay von Transaktionslogs und die Wiederherstellung persistierter Zustände.
 
 use super::super::*;
-use crate::csr::types::CsrGraphConfig;
 use contextra_ports::{AllSources, GraphIndex, StorageEngine};
 use contextra_types::{Edge, Entity, EntityId, TxId};
 use std::sync::Arc;
@@ -295,7 +294,7 @@ async fn test_graph_edges_survive_storage_roundtrip_body() {
     use crate::test_doubles::InMemoryStorageEngine;
 
     let storage = Arc::new(InMemoryStorageEngine::new());
-    let graph = CsrGraph::with_config_and_storage(CsrGraphConfig::default(), storage.clone());
+    let graph = CsrGraph::new();
     let tx = TxId::new(1);
     let id_a = EntityId::from_key("alice").unwrap(); // unwrap allowed
     let id_b = EntityId::from_key("bob").unwrap(); // unwrap allowed
@@ -304,10 +303,7 @@ async fn test_graph_edges_survive_storage_roundtrip_body() {
         .upsert_entity(Entity::new(id_a, "alice", "Person"))
         .upsert_entity(Entity::new(id_b, "bob", "Person"))
         .add_edge(Edge::new(id_a, id_b, "knows"));
-    graph
-        .apply_persisted(storage.as_ref(), tx, batch)
-        .await
-        .unwrap(); // unwrap allowed
+    storage.commit_batch(&graph, tx, batch).await.unwrap(); // unwrap allowed
     storage.commit(tx).await.unwrap(); // unwrap allowed
     storage.flush().await.unwrap(); // unwrap allowed
     drop(graph);

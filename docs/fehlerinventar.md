@@ -513,6 +513,7 @@ Audit F-16 (Qualität der `SAFETY`-Kommentare), F-25, F-32; Spez. D-01…D-05, D
 - `GX-11`…`GX-19` (neu, 2026-12-11): Befunde aus `crates/contextra-graph/PLAN.md` §3 (Revision 2). Arbeitspakete: `G5b` (`GX-12`), `G5c` (`GX-11`, `GX-13`, `GX-14`), `G6a` (`GX-16`, `GX-17`), `G6` (`GX-4`).
 - `GX-15`, `GX-18`, `GX-19` (erledigt 2026-12-11, `G5a`): Traversierung und PPR ordnen total mit `total_cmp` und `EntityId` (`I-GRA-2`, Test `traverse_ties_are_stable`); Budgetrechnung sättigend (`huge_budget_config_no_panic`); `EntityId(0)` wird als `InvalidInput` abgewiesen (`reserved_entity_id_is_rejected`).
 - `GX-12` (erledigt 2026-12-11, `G5b`, RG-1): Kantenidentität `(from, to, source)`, Schlüssel `__graph:edge:{from}:{to}:{source|-}`; Roundtrip-Proptest `reload_matches_ram` (`I-GRA-8`).
+- `GX-11`, `GX-13`, `GX-14` (erledigt 2026-12-11, `G5c`): `GraphBatch::encode` ohne Seiteneffekt, `apply` erst nach Commit, Speicheradapter entfernt; `GraphErasure::erase_ops` liefert Löschschlüssel (Kanten und kantenlose Entitäten), Test `purge_then_reload_has_no_edges` (`I-GRA-9`); Gate-Zustand entfernt. Offen: `GraphScanner` prüft nur den RAM, Plattenschlüssel deckt der Store-Scanner ab.
 
 ## 5. Anfragen (append-only)
 
