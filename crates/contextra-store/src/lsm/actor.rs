@@ -1586,6 +1586,10 @@ struct ApplierTaskCtx {
 }
 
 async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCtx) {
+    // `SB-23`: Nur ein eigener Anwendungsfehler macht weitere Batches unanwendbar. Ein
+    // späterer WAL-Fehler des Writers vergiftet zwar den Store, ändert aber nichts daran,
+    // dass bereits übergebene Batches dauerhaft sind; sie werden angewendet und quittiert.
+    let mut apply_broken = false;
     while let Some(msg) = rx.recv().await {
         match msg {
             ApplierMsg::Shutdown { reply } => {
@@ -1640,11 +1644,11 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                 reservation,
                 reply,
             } => {
-                if ctx.poisoned_code.load(Ordering::Acquire) != 0 {
+                if apply_broken {
                     send_reply(
                         reply,
                         CommitOutcome::DurabilityOutcomeUnknown {
-                            reason: "store poisoned prior to applier step".into(),
+                            reason: "applier state broken by an earlier batch".into(),
                         },
                     );
                     continue;
@@ -1668,6 +1672,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     .record(batch.commit_unix_ms, batch.commit_seq)
                 {
                     poison_once(&ctx.poisoned_code, PoisonCauseKind::ApplyInvariantViolated);
+                    apply_broken = true;
                     send_reply(
                         reply,
                         CommitOutcome::DurabilityOutcomeUnknown {
@@ -1681,6 +1686,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                 // Schritt 3b (`I-5`, `D-90`): CommitApplier::apply_batch synchron aufrufen.
                 if let Err(violation) = ctx.applier.apply_batch(&batch) {
                     poison_once(&ctx.poisoned_code, PoisonCauseKind::ApplyInvariantViolated);
+                    apply_broken = true;
                     send_reply(
                         reply,
                         CommitOutcome::DurabilityOutcomeUnknown {
