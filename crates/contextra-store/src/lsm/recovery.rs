@@ -72,6 +72,56 @@ async fn open_or_create_keys(
     Ok(km)
 }
 
+/// Entfernt WAL-Segmente mit `id < min_replay_seg_id` und nimmt sie aus `segments` heraus.
+///
+/// Best-effort: Die Segmente sind für den Replay ohnehin ohne Wirkung, ein Fehler darf das
+/// Öffnen nicht verhindern. Was liegen bleibt, räumt der nächste Flush
+/// (`cleanup_obsolete_artifacts`). Gezählt werden nur tatsächlich entfernte Dateien; das
+/// Verzeichnis wird danach einmal synchronisiert.
+async fn remove_stale_wal_segments(
+    store_io: &crate::io_seam::StoreIo,
+    dir: &std::path::Path,
+    segments: &mut Vec<(u32, std::path::PathBuf)>,
+    min_replay_seg_id: u32,
+) -> u64 {
+    let (stale, keep): (Vec<_>, Vec<_>) = std::mem::take(segments)
+        .into_iter()
+        .partition(|(id, _)| *id < min_replay_seg_id);
+    *segments = keep;
+    let mut removed = 0u64;
+    for (_, path) in &stale {
+        match store_io.remove_file(path).await {
+            Ok(()) => removed = removed.saturating_add(1),
+            Err(e) => tracing::warn!("Open-Inventur: WAL-Segment {path:?} nicht entfernt: {e}"),
+        }
+    }
+    if removed > 0 {
+        if let Err(e) = store_io.sync_dir(dir).await {
+            tracing::warn!("Open-Inventur: sync_dir nach WAL-Aufräumen fehlgeschlagen: {e}");
+        }
+    }
+    removed
+}
+
+/// Zählt Dateien in `quarantine/` und `wal.quarantine/` (fehlende Verzeichnisse zählen 0).
+fn count_quarantine_files(
+    store_io: &crate::io_seam::StoreIo,
+    dir: &std::path::Path,
+) -> Result<u64> {
+    let mut total = 0u64;
+    for sub in ["quarantine", "wal.quarantine"] {
+        match store_io.vfs().list_dir(&dir.join(sub)) {
+            Ok(names) => {
+                total = total.saturating_add(u64::try_from(names.len()).unwrap_or(u64::MAX))
+            }
+            Err(ContextraError::NotFound(_)) => {}
+            Err(ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(total)
+}
+
 pub(super) async fn directory_is_pristine(
     store_io: &crate::io_seam::StoreIo,
     path: &std::path::Path,
@@ -540,8 +590,18 @@ impl LsmStorage {
             time_index = TimeIndex::from_decoded(decoded)?;
         }
 
-        let wal_segments = list_mfw5_segments(&store_io, &config.path)?;
+        let mut wal_segments = list_mfw5_segments(&store_io, &config.path)?;
         let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
+        // I-STO-7: Segmente unter dem Checkpoint stammen aus einem Absturz zwischen Manifest
+        // und Unlink; der Replay überspringt sie ohnehin, also gleich entfernen.
+        let stale_wal_deleted = remove_stale_wal_segments(
+            &store_io,
+            &config.path,
+            &mut wal_segments,
+            min_replay_seg_id,
+        )
+        .await;
+        let quarantine_files = count_quarantine_files(&store_io, &config.path)?;
         let mut current_tag = wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag);
         let sst_hwm = crate::manifest::wire_seq_to_commit(max_sst_seq);
         let base_checkpoint_seq = wal_checkpoint_v5
@@ -552,6 +612,8 @@ impl LsmStorage {
 
         let mut open_report = OpenReport {
             orphan_derived_deleted,
+            stale_wal_deleted,
+            quarantine_files,
             ..OpenReport::default()
         };
         let mut replay_memtable = MemTable::new();

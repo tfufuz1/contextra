@@ -5,7 +5,8 @@
 //! - `T-GC-1`: Verzeichnisgröße bleibt über N Flushes bei konstantem Bestand begrenzt (`SB-03`).
 //! - `T-GATE-1`: G1-gesperrter Slot schreibt keine Nutzbytes in Segmente (`SB-05`, `D-99`).
 //! - `T-ENC-1`: Abgeleitete Dateien enthalten in verschlüsselten Stores keinen Klartext (`SB-07`, E-2).
-//! - `T-INV-1`: Verwaiste abgeleitete Dateien werden beim Öffnen bereinigt (`I-STO-7`).
+//! - `T-INV-1`: Verwaiste abgeleitete Dateien, überholte WAL-Segmente und Quarantäne-Inhalt werden
+//!   beim Öffnen inventarisiert (`I-STO-7`, `D-91`).
 
 use bytes::Bytes;
 use contextra_ports::{
@@ -386,6 +387,59 @@ async fn t_inv_1_data_dir_inventory_cleans_orphan_derived_files() {
         !orphan.exists(),
         "T-INV-1: verwaiste abgeleitete Datei muss beim Öffnen gelöscht werden"
     );
+}
+
+/// T-INV-1 (WAL): Ein WAL-Segment unter dem Checkpoint (Absturz zwischen Manifest und Unlink)
+/// verschwindet beim Öffnen, nicht erst beim nächsten Flush. Der Report zählt es.
+#[tokio::test]
+async fn t_inv_1_open_removes_wal_segments_below_checkpoint() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    {
+        let store = LsmStorage::open(cfg.clone()).await.unwrap();
+        seed_one_chunk_and_flush(&store).await;
+        store.close().await.unwrap();
+    }
+    let stale = dir.path().join("wal_000001.wal");
+    assert!(!stale.exists(), "Vorbedingung: Segment 1 schon abgeräumt");
+    std::fs::write(&stale, b"Rest eines abgebrochenen Laufs").unwrap();
+
+    let reopened = LsmStorage::open(cfg).await.unwrap();
+    assert!(
+        !stale.exists(),
+        "T-INV-1: WAL-Segment unter dem Checkpoint muss beim Öffnen entfernt werden"
+    );
+    assert_eq!(reopened.open_report().stale_wal_deleted, 1);
+    reopened.close().await.unwrap();
+}
+
+/// T-INV-1 (Quarantäne): Inhalt von `quarantine/` und `wal.quarantine/` wird nie still
+/// gelöscht, aber im `OpenReport` gezählt (`D-91`: sichtbar für `status`/`doctor`).
+#[tokio::test]
+async fn t_inv_1_open_reports_quarantine_files() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    LsmStorage::open(cfg.clone())
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    for sub in ["quarantine", "wal.quarantine"] {
+        std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+        std::fs::write(dir.path().join(sub).join("beweis.bin"), b"canary").unwrap();
+    }
+    let reopened = LsmStorage::open(cfg).await.unwrap();
+    assert_eq!(reopened.open_report().quarantine_files, 2);
+    assert!(dir.path().join("quarantine/beweis.bin").exists());
+    assert!(dir.path().join("wal.quarantine/beweis.bin").exists());
+    reopened.close().await.unwrap();
 }
 
 /// Legt Collection, Fingerprint und einen Chunk an und erzwingt einen Flush.
