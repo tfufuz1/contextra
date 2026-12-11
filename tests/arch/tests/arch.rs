@@ -3,8 +3,8 @@
 
 use contextra_arch_tests::{
     check_capabilities, check_d93_expect_reasons, check_d94_seq_rules, check_layering,
-    check_store_env_injection, check_sync_ausserhalb_sys, check_unsafe, load_crates,
-    SYNC_AUSNAHMEN,
+    check_osrng_allowlist, check_store_env_injection, check_sync_ausserhalb_sys, check_unsafe,
+    load_crates, OSRNG_ALLOWLIST, SYNC_AUSNAHMEN,
 };
 use std::path::PathBuf;
 
@@ -145,6 +145,20 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
             "Verworfener Pfad {deprecated_path} darf nicht existieren (WP-1)"
         );
     }
+    Ok(())
+}
+
+/// SPEC R-3, `contextra-crypto` PLAN Schritt 8: `OsRng` nur für Schlüsselmaterial in der Allowlist.
+#[test]
+fn r3_osrng_nur_in_allowlist() -> Result<(), String> {
+    let root = workspace_root();
+    let crates = load_crates(&root)?;
+    let violations = check_osrng_allowlist(&root, &crates, OSRNG_ALLOWLIST);
+    assert!(
+        violations.is_empty(),
+        "R-3 Verstöße:\n{}",
+        violations.join("\n")
+    );
     Ok(())
 }
 

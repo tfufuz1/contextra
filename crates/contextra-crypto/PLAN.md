@@ -41,7 +41,7 @@ Zählung am HEAD `dd639cc`: **6** Dateien unter `src/` (`crypto.rs` 993, `keys_f
 | `keys.hdr` als einzige Schlüsselquelle | ✔ | ◐ | ✔ | – | `keys_file.rs`: `create`/`unlock`/`change_passphrase`, `CrashVfs`-Test; `store/lsm/recovery.rs` liest `keys.hdr` ohne Schreibzugriff beim Öffnen; alte `SALT`/`KDF`-Dateien nur noch im Kommentar (Wurzel `P6.1`) |
 | Passphrase als `SecretString` | ✔ | ◐ | ✔ | – | `LsmConfig::encryption_passphrase: Option<Arc<SecretString>>`; `engine` ruft `SecretString::new(passphrase)`; **`SecretString::new(String)` und `try_new(&str, salt)`/`try_new_argon2id(&str, …)` bleiben** (Nutzer: `store/src/{csg2, sealed_blob, wal/mfw5}.rs` und Tests, Produktionsanteil zu prüfen) |
 | `InstallKey` | ✔ | ✔ | ◐ | – | `install.rs` (76); Rechte 0600 über `Vfs::write_atomic_private` (Unix-Test grün); Windows-ACL-Test nicht ausgeführt |
-| Zufall nur über `Rng`-Port (R-3) | ✔ | ✗ | – | – | `rand::rngs::OsRng` direkt in `crypto.rs:308` (Nonce-Präfix), `keys_file.rs:159/160/190` (Salt, Nonce, DEK), `install.rs`; bewusst nicht deterministisch, aber **nicht als Ausnahme im `tests/arch` geführt** (zu prüfen) |
+| Zufall nur über `Rng`-Port (R-3) | ✔ | ✔ | ✔ | – | `OsRng` nur für Schlüsselmaterial: `crypto.rs` (Nonce-Präfix), `keys_file.rs` (Salt, Nonce, DEK), `install.rs`, zusätzlich `store/src/key_source.rs` (`OsKeyMaterialSource`, Löschkern); Gate `tests/arch` `r3_osrng_nur_in_allowlist` (Schritt 8); Register-Eintrag offen |
 | Konstantzeit-Vergleich | ✔ | ✔ | ✔ | – | AEAD-Tag-Prüfung in `aes-gcm-siv`; `subtle` entfallen (Schritt 6) |
 | Test-Hilfen nicht im Release | ✔ | ✔ | ✔ | – | `inspect_key_bytes_for_test` ist `#[cfg(test)]`; `export_dek`/`emergency_wipe` entfernt (Schritt 6) |
 
@@ -110,7 +110,7 @@ Schlüsseltypen: kein `Clone`, `Default`, `Serialize`; `Debug` geschwärzt (R-2,
 3. **I-CRY-3** Jeder `MFW5`-Frame ist an seinen Vorgänger gebunden (Verkettung über AAD; Umsetzung im `store`, hier nur Primitive mit AAD-Parameter).
 4. **I-CRY-4** Argon2id-Parameter stehen in `keys.hdr`, nie implizit.
 5. **I-CRY-5** Nonce-Eindeutigkeit: (Präfix, Zähler) wiederholt sich je Schlüssel nie; Zählerüberlauf ist Fehler (R-1, R-9).
-6. **I-CRY-6** Schlüsselzufall stammt nur aus `OsRng` (Allowlist in `tests/arch`, siehe Kap. 5).
+6. **I-CRY-6** Schlüsselzufall stammt nur aus `OsRng` (Allowlist `OSRNG_ALLOWLIST` in `tests/arch`, siehe Kap. 5; enthält auch `store/src/key_source.rs`).
 7. **I-CRY-7** Kein Test-Hook im Release-API (`*_for_test` nur `#[cfg(test)]`).
 
 **Garantiegrenze:** Schutz gegen forensische Datenträgeranalyse nur mit aktivierter Verschlüsselung und Vernichtung des Schlüssels für den **ganzen Store** (SPEC §5.5 Nr. 4). Vektoren gelten als Klartext (`D-125`, I-17). Derivate (`.csg`-Segmente, Indexe) sind erst mit `T-ENC-1` (Wurzel `P3.7`, RF-9) im Verschlüsselungsumfang belegt.
@@ -132,7 +132,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 5 ◐ | `F1.6` | Ableitungszeit messen | Bench `argon2id_derive` | **R1 offen**: Entwicklungsrechner 0,78 s; Ziel ≤ 1 s (Wurzel `P6.3`), sonst m = 32 MiB | S | 0 % |
 | 6 ✔ | `RP-4` | **Tote Oberfläche entfernen:** `wal_completeness.rs`, `verify_wal_chain_completeness`, `subtle`-Abhängigkeit, Testdatei und `API.md`-Zeilen; `integrity_key`, `export_dek`, `emergency_wipe`, `try_new_random_salt`, `CryptoKey`-Alias nach Compiler-Lauf (`pub` → `pub(crate)`, `dead_code`) prüfen und löschen oder `#[cfg(test)]` | `tests/arch` Entfernungsliste um `wal_completeness` erweitern (rot: Datei vorhanden); `cargo check --workspace --all-targets` zeigt Brüche | Symbole weg oder `cfg(test)`, Store baut | S | ca. 150 Zeilen `src` + 1 Testdatei |
 | 7 | `F1.6` | **`&str`-Konstruktoren entfernen:** `try_new(&str, salt)` und `try_new_argon2id(&str, …)` durch `open(SecretString, &KeysHeader)` bzw. `from_key` ersetzen; `store`-Nutzer (`csg2.rs`, `sealed_blob.rs`, `wal/mfw5.rs`, Bench und Tests) auf `open`/Fixture-Schlüssel umstellen; `SecretString::new(String)` bleibt, Konstruktion aus Config | Compile-Test: `KeyManager::try_new(&str, …)` kompiliert nicht mehr (rot: kompiliert); Arch-Typliste R-2 | Store-Tests grün, Golden-Fixtures byte-identisch (I-21) | M | ca. 60 Zeilen `crypto`, Anpassungen im `store` |
-| 8 | `F1.6` | **Zufall-Allowlist (R-3):** `tests/arch` listet `OsRng` nur in `crypto/src/{crypto, keys_file, install}.rs`; Register-Eintrag (neuer `D-151+`) | Arch-Test rot, wenn `OsRng` in einer weiteren Datei vorkommt (Rot-Probe R-12) | Gate grün | S | 0 % |
+| 8 ◐ | `F1.6` | **Zufall-Allowlist (R-3):** `tests/arch` listet `OsRng` nur in `crypto/src/{crypto, keys_file, install}.rs`; Register-Eintrag (neuer `D-151+`) | Arch-Test rot, wenn `OsRng` in einer weiteren Datei vorkommt (Rot-Probe R-12) | Gate grün | S | 0 % |
 | 9 | `F1.6` | Prozessnotizen („BEFUND: Re-verified …“) in `crypto.rs:867…873` entfernen; `crypto.rs` nur dann aufteilen, wenn nach Schritt 6/7 > 600 Zeilen bleiben | Zeilenzahl-Zähler | `crypto.rs` ohne Audit-Kommentare | S | ca. 10 Zeilen |
 | 10 | `F1.6` (`P6.1`) | `SALT`/`KDF`-Reste im `store` (Kommentar `recovery.rs:45`) und alte Dateinamen aus Doku entfernen; Test: Store ohne `keys.hdr` mit Verschlüsselung wird abgelehnt (`D-92`) | Ablehnungs-Fixture (rot, falls Altpfad existiert) | `T-ENC-2` grün | S | – |
 | 11 | `F0.5` | Windows/macOS: ACL-Test für `install.key`/`keys.hdr` auf Runnern ausführen | CI-Job rot ohne Runner | Test grün auf drei OS | S | 0 % |
@@ -156,7 +156,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | R-2 Typliste | `tests/arch` (`r2_schluesseltypen_…`) | 0 Verstöße | ✔ (`KeyManager`, `SecretString`, `InstallKey`) |
 | Argon2id | `cargo bench -p contextra-crypto -- argon2id_derive` auf R1 | ≤ 1 s, sonst m = 32 MiB | Entwicklungsrechner 0,78 s; R1 offen |
 | Entfernungsliste | `tests/arch` `wp1_abgeschlossene_entfernungen_bleiben_absent` | `WalHmac`, `wal_completeness` absent | ✔ (Rot-Probe vor Schritt 6) |
-| `OsRng`-Allowlist | `tests/arch` (neu) | nur 3 Dateien | neu |
+| `OsRng`-Allowlist | `tests/arch` `r3_osrng_nur_in_allowlist` | nur Allowlist (4 Dateien), veraltete Einträge rot | ✔ (Rot-Probe: `key_source.rs` gefunden) |
 | Ungenutzte Abhängigkeiten | `tools/cc/unused_deps.sh` | Liste leer | grün erwartet nach Schritt 6 (`subtle`) |
 | Fuzz | `decrypt_fuzz` | ≥ 10 Min. ohne Panic | vorhanden |
 | `pub fn` | Zähltest | ≤ 25 | 21 nach Schritt 6 |
@@ -196,3 +196,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 09.12.2026 | `plan/crypto-s6` | Schritt 3 Rest: `InstallKey` über `Vfs::write_atomic_private` | D-123 |
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt (1 518 Zeilen, 26 `pub fn`); `store` übergibt Passphrase bereits als `Arc<SecretString>`, Defekt der Vorfassung geschlossen; neu: tote Oberfläche (`wal_completeness`, `integrity_key`, `export_dek` …, Schritt 6), `&str`-Konstruktoren (Schritt 7), `OsRng`-Allowlist als R-3-Ausnahme (Schritt 8), Prozessnotizen (Schritt 9), `SALT`/`KDF`-Reste (Schritt 10), Windows-/macOS-Test (Schritt 11), Verschlüsselungsumfang Derivate (Schritt 12); Klarstellung: `sha2` bleibt hier (HKDF/HMAC) | D-131, Wurzel-PLAN Rev. 2 |
 | 11.12.2026 | – | Schritt 6: tote Oberfläche entfernt (`wal_completeness`, `subtle`, `integrity_key`, `export_dek`, `emergency_wipe`, `try_new_random_salt`, `CryptoKey`); `KeyManager` ohne `wiped`/`OnceLock`, `derive_file_key` über `from_key`; Prozessnotizen `REVIEW-PASS/BEFUND` aus `crypto.rs` entfernt (Schritt 9 Kommentarteil); `src` 1 312 Zeilen, `crypto.rs` 860, 21 `pub fn` | RP-4 |
+| 11.12.2026 | – | Schritt 8 (Gate): `check_osrng_allowlist` mit Selbsttest; Rot-Probe fand `store/src/key_source.rs` (legitime Schlüsselquelle des Löschkerns) → in die Allowlist aufgenommen. Register-Eintrag (`D-151+`) offen, braucht Freigabe. Nebenbei: `tests/arch/src/lib.rs` Clippy `items_after_test_module` behoben | R-3 |
