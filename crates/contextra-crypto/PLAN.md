@@ -9,7 +9,7 @@
 | Ring/Klasse | 0 / A |
 | Disposition | umbauen (`D-131`); Kern fertig, jetzt Restaufräumen und Messung |
 | Stand | 11.12.2026, `HEAD dd639cc` (Revision 2, ersetzt die Fassung vom 08.12.2026) |
-| Reifegrad | Kern vorhanden und getestet; offen: Argon2id auf R1, Register-Eintrag R-3, Aufteilung `crypto.rs` |
+| Reifegrad | Kern vorhanden und getestet; offen: Argon2id auf R1, Register-Eintrag R-3 |
 | Entscheidungen | D-131, D-63, D-92, D-123, D-125, D-151 (offen, RF-1) |
 | Befunde | `W-58`, `AU-S02b`, Wurzel `P6` (`F1.6`), `RP-4`, `RP-1` |
 | SPEC | §3.1, §6.8, §4 R-2, R-3, R-7, R-8 |
@@ -49,7 +49,7 @@ Zählung am HEAD `dd639cc`: **6** Dateien unter `src/` (`crypto.rs` 993, `keys_f
 
 - ~~Tote Oberfläche~~ (Schritt 6 erledigt): `wal_completeness`, `integrity_key`, `export_dek`, `emergency_wipe` (samt `wiped`-Flag und `OnceLock`-Cipher), `try_new_random_salt`, `CryptoKey`-Alias entfernt; Store baut unverändert.
 - `API.md` nennt noch `WalHmac`, `IntegrityVerifier` und `MFW3` (generiert, Rang 6; bei nächstem Lauf neu erzeugen).
-- Kopfkommentare in `crypto.rs:867…873` („BEFUND: Re-verified … audit session“) sind Prozessnotizen im Produktionscode, kein Beleg; entfernen.
+- ~~Prozessnotizen im Code~~ (Schritt 9 erledigt).
 - `sha2` ist hier **legitim** (HKDF-SHA256, HMAC-SHA256); die Wurzel-Regel „`sha2` entfernen“ (`P7.6`) betrifft `types`, nicht `crypto`. Zu klären im Register (`R-7`): welche `sha2`-Nutzung bleibt gewollt.
 - `crc32fast` wird nur für `keys.hdr` genutzt (CRC-32, passend zu R-8).
 - Argon2id ist nicht auf R1 gemessen; Parameter (64 MiB, t = 3, p = 1) sind Startwerte (`D-117`).
@@ -133,7 +133,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 6 ✔ | `RP-4` | **Tote Oberfläche entfernen:** `wal_completeness.rs`, `verify_wal_chain_completeness`, `subtle`-Abhängigkeit, Testdatei und `API.md`-Zeilen; `integrity_key`, `export_dek`, `emergency_wipe`, `try_new_random_salt`, `CryptoKey`-Alias nach Compiler-Lauf (`pub` → `pub(crate)`, `dead_code`) prüfen und löschen oder `#[cfg(test)]` | `tests/arch` Entfernungsliste um `wal_completeness` erweitern (rot: Datei vorhanden); `cargo check --workspace --all-targets` zeigt Brüche | Symbole weg oder `cfg(test)`, Store baut | S | ca. 150 Zeilen `src` + 1 Testdatei |
 | 7 ✔ | `F1.6` | **`&str`-Konstruktoren entfernen:** `try_new(&str, salt)` und `try_new_argon2id(&str, …)` durch `open(SecretString, &KeysHeader)` bzw. `from_key` ersetzen; `store`-Nutzer (`csg2.rs`, `sealed_blob.rs`, `wal/mfw5.rs`, Bench und Tests) auf `open`/Fixture-Schlüssel umstellen; `SecretString::new(String)` bleibt, Konstruktion aus Config | Compile-Test: `KeyManager::try_new(&str, …)` kompiliert nicht mehr (rot: kompiliert); Arch-Typliste R-2 | Store-Tests grün, Golden-Fixtures byte-identisch (I-21) | M | ca. 60 Zeilen `crypto`, Anpassungen im `store` |
 | 8 ◐ | `F1.6` | **Zufall-Allowlist (R-3):** `tests/arch` listet `OsRng` nur in `crypto/src/{crypto, keys_file, install}.rs`; Register-Eintrag (neuer `D-151+`) | Arch-Test rot, wenn `OsRng` in einer weiteren Datei vorkommt (Rot-Probe R-12) | Gate grün | S | 0 % |
-| 9 | `F1.6` | Prozessnotizen („BEFUND: Re-verified …“) in `crypto.rs:867…873` entfernen; `crypto.rs` nur dann aufteilen, wenn nach Schritt 6/7 > 600 Zeilen bleiben | Zeilenzahl-Zähler | `crypto.rs` ohne Audit-Kommentare | S | ca. 10 Zeilen |
+| 9 ✔ | `F1.6` | Prozessnotizen („BEFUND: Re-verified …“) in `crypto.rs:867…873` entfernen; `crypto.rs` nur dann aufteilen, wenn nach Schritt 6/7 > 600 Zeilen bleiben | Zeilenzahl-Zähler | `crypto.rs` ohne Audit-Kommentare | S | ca. 10 Zeilen |
 | 10 | `F1.6` (`P6.1`) | `SALT`/`KDF`-Reste im `store` (Kommentar `recovery.rs:45`) und alte Dateinamen aus Doku entfernen; Test: Store ohne `keys.hdr` mit Verschlüsselung wird abgelehnt (`D-92`) | Ablehnungs-Fixture (rot, falls Altpfad existiert) | `T-ENC-2` grün | S | – |
 | 11 | `F0.5` | Windows/macOS: ACL-Test für `install.key`/`keys.hdr` auf Runnern ausführen | CI-Job rot ohne Runner | Test grün auf drei OS | S | 0 % |
 | 12 | `P3.7` | Verschlüsselungsumfang abgeleiteter Dateien (RF-9): `crypto` stellt `derive_file_key(file_id)` bereit; Nutzer: `store` (Segmente) | `T-ENC-1` (keine Klartextterme in `.csg`) | grün | M | 0 % |
@@ -198,3 +198,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 11.12.2026 | – | Schritt 6: tote Oberfläche entfernt (`wal_completeness`, `subtle`, `integrity_key`, `export_dek`, `emergency_wipe`, `try_new_random_salt`, `CryptoKey`); `KeyManager` ohne `wiped`/`OnceLock`, `derive_file_key` über `from_key`; Prozessnotizen `REVIEW-PASS/BEFUND` aus `crypto.rs` entfernt (Schritt 9 Kommentarteil); `src` 1 312 Zeilen, `crypto.rs` 860, 21 `pub fn` | RP-4 |
 | 11.12.2026 | – | Schritt 8 (Gate): `check_osrng_allowlist` mit Selbsttest; Rot-Probe fand `store/src/key_source.rs` (legitime Schlüsselquelle des Löschkerns) → in die Allowlist aufgenommen. Register-Eintrag (`D-151+`) offen, braucht Freigabe. Nebenbei: `tests/arch/src/lib.rs` Clippy `items_after_test_module` behoben | R-3 |
 | 11.12.2026 | – | Schritt 7: Befund am Code: alle `try_new`-Aufrufer außerhalb von `crypto` sind Testcode. `try_new` bleibt byte-identisch (Golden-Fixtures `format_golden_compat`, `csg2_format` grün), aber nur unter `cfg(any(test, feature = "test-utils"))`; `store` aktiviert das Feature nur als dev-dependency, Fuzz-Crate ebenso; `try_new_argon2id` privat. Statt Compile-fail-Doctest (Feature-Vereinigung macht ihn wirkungslos) prüft die CI `Release Feature Boundary` jetzt auch `test-utils` (Rot-Probe mit `--features contextra-crypto/test-utils`) | F1.6 |
+| 11.12.2026 | – | Schritt 9: restliche Prozessnotizen (`STAND`/`SESSION`/`ANCHOR`/`REVIEW-PASS`/`AI-NOTE`) entfernt; Kopf von `crypto.rs` und `lib.rs` sachlich korrigiert (Nonce-Suffix ist Zähler, `KDF`-Datei → `keys.hdr`, Nutzerliste). Keine Aufteilung: Produktionsteil von `crypto.rs` ≈ 420 Zeilen (< 600) | F1.6 |

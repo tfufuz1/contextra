@@ -6,7 +6,6 @@
 // FILE-CONTEXT
 // ZWECK: Nonce reuse demonstration and mitigation verification suite.
 // INVARIANTEN: Unique random nonces generated per encrypt_auto_nonce call even across identical KeyManager instances.
-// STAND: TS:2026-08-31T21:13:05Z (SESSION: 8427f167)
 
 use contextra_crypto::crypto::KeyManager;
 

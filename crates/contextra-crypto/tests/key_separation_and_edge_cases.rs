@@ -7,7 +7,6 @@
 // ZWECK: Key separation and cryptographic edge cases test suite for contextra-crypto.
 // INVARIANTEN: Master key and per-file sub-keys derived from the same passphrase/salt must be distinct.
 // NICHT-OFFENSICHTLICH: Handles extreme passphrase lengths, unicode, truncated ciphertexts, and 100MB payloads without panics.
-// STAND: TS:2026-08-31T21:13:05Z (SESSION: 8427f167)
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

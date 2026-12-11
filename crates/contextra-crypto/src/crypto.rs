@@ -1,44 +1,19 @@
-//! # Haupt-Verschlüsselungs- und Schlüsselverwaltungskomponente (`crypto.rs`)
+//! # Schlüsselverwaltung und AEAD (`crypto.rs`)
 //!
-//! Stellt den zentralen [`KeyManager`] bereit, der Master-Schlüssel verwaltet,
-//! dateispezifische Unterschlüssel ableitet und AEAD-Operationen durchführt.
+//! [`KeyManager`] hält einen 32-Byte-Schlüssel (Argon2id-Ausgabe oder entpackter DEK aus
+//! `keys.hdr`), leitet per HKDF-Expand Teilschlüssel je Datei ab ([`KeyManager::derive_file_key`])
+//! und verschlüsselt mit AES-256-GCM-SIV (RFC 8452, robust gegen Nonce-Missbrauch).
+//!
+//! ## Nonce-Aufbau (`encrypt_auto_nonce`)
+//! - 4 Byte Präfix, einmal je Instanz aus `OsRng` (R-3-Ausnahme, Allowlist in `tests/arch`).
+//! - 8 Byte Zähler (big-endian), atomar je Aufruf erhöht; Überlauf ist ein Fehler, keine Wiederholung.
+//!
+//! `encrypt_with_nonce_and_aad` nimmt Nonce und AAD vom Aufrufer (`MFW5`-Frames im `store`);
+//! Eindeutigkeit und Verkettung verantwortet dort der Aufrufer.
 //!
 //! ## Invarianten
-//! - Pro Datei/Segment wird via HKDF-Expand ein isolierter Teilschlüssel generiert.
-//! - Nonces bestehen aus Präfix und Zufalls-Suffix, um Nonce-Reuse auszuschließen.
-//! - Bei Speicherfreigabe (`Drop`) werden alle Schlüsselmaterialien genullt (`Zeroize`).
-//! - Strikte Panic-Freiheit in allen Produktionspfaden.
-
-// FILE-CONTEXT
-// ZWECK: Key Management and AES-256-GCM-SIV authenticated encryption for Contextra data structures.
-// INVARIANTEN: Nonce prefix (4 bytes) + monotonic counter suffix (8 bytes) per encrypt_auto_nonce call. HKDF-Expand per file_id.
-// NICHT-OFFENSICHTLICH: AES-256-GCM-SIV provides nonce-misuse resistance (RFC 8452). Keys zeroized on drop. Lock-free & I/O-free.
-// HOTSPOTS: [50-150]
-// STAND: TS:2026-08-31T21:13:05Z (SESSION: 8427f167)
-//
-// Encryption utilities for Contextra.
-//!
-//! Implements AES-256-GCM-SIV encryption and HKDF-SHA256 key derivation.
-//!
-//! # Nonce Design
-//!
-//! The **only** public encryption entry-point is [`KeyManager::encrypt_auto_nonce`],
-//! which generates a collision-resistant 12-byte nonce composed of:
-//! - 4 bytes: random `nonce_prefix` generated once per `KeyManager` instance via `OsRng`.
-//! - 8 bytes: big-endian u64 sequence counter suffix incremented atomically per encryption call.
-//!
-//! Per-file key isolation via [`KeyManager::derive_file_key`] (HKDF-Expand) ensures
-//! that even if two instances share a nonce counter value, they operate on
-//! cryptographically independent keys, making (key, nonce) collisions impossible.
-//!
-// AI-NOTE[BOUNDARY-MISSING][RESOLVED] AGT-CRYPTO-001: The former `encrypt(&self, data, nonce_val: u64)`
-// method has been removed (2026-08-24). It had zero callers (verified workspace-wide via
-// `grep -rn ".encrypt("`) and posed a latent nonce-reuse risk: callers could supply an
-// arbitrary u64 without any uniqueness guarantee. The ONLY safe encryption path is
-// `encrypt_auto_nonce`, which is enforced by this removal. No corresponding `decrypt(u64)`
-// existed, so the removed method could not even form a valid round-trip from outside the crate.
-// KONTEXT: crates/contextra-crypto/src/crypto.rs — resolved by removal, no callers.
-// ID: AGT-CRYPTO-001
+//! - Schlüssel liegen in `Zeroizing` und werden beim `Drop` genullt; `Debug` schwärzt sie.
+//! - Kein I/O, keine Locks, kein Panic im Produktionspfad.
 
 #![forbid(unsafe_code)]
 
@@ -71,13 +46,11 @@ pub fn ledger_mac(key: &[u8], bytes: &[u8]) -> Result<[u8; 32]> {
     Ok(mac.finalize().into_bytes().into())
 }
 
-/// Manager for encryption keys and block encryption.
-// ANCHOR[contextra-crypto:CRY-002]
 /// Zentraler kryptographischer Schlüsselmanager für symmetrische Verschlüsselung.
 ///
 /// Hält den Master-Key im RAM, leitet per HKDF-Expand datei- und mandantenspezifische
 /// Teilschlüssel ab und kapselt symmetrische AEAD-Ver- und Entschlüsselung.
-/// Parameter der Passphrase-Ableitung (AU-S01), im Klartext als Datei `KDF` abgelegt.
+/// Parameter der Passphrase-Ableitung (AU-S01), im Klartext in `keys.hdr` abgelegt (I-CRY-4).
 ///
 /// Format (20 Byte): `b"CKDF"`, Version `1`, Algorithmus `1` (Argon2id), 2 Byte reserviert (0),
 /// danach `m_kib`, `t_cost`, `p_cost` je als `u32` little-endian.
@@ -811,8 +784,6 @@ mod tests {
             "All 100,000 nonces generated in parallel MUST be distinct"
         );
     }
-
-    // REVIEW-PASS[8/3] STATUS:PASS (ID: AGT-CRYPTO-81653b64) (TS: 2026-09-13T01:35:00Z) (SESSION: dd990e1d) (PRÜFER-KONTEXT: FRESH)
 }
 
 #[cfg(test)]
