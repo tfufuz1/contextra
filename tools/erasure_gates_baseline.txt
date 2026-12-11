@@ -1,6 +1,2 @@
 # Altlasten bei Einführung der Gates (2026-11-27). Darf nur schrumpfen.
-G-3 crates/contextra-engine/src/collection/crud/kv.rs 3
-G-3 crates/contextra-engine/src/collection/crud/read.rs 2
-G-3 crates/contextra-engine/src/collection/crud/update.rs 1
-G-3 crates/contextra-engine/src/contextra_impl/crud.rs 10
 # Mit der Engine-Loeschkette (PR #6090) nach main gelangt; offene Pruefung.
