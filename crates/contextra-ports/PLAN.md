@@ -171,7 +171,8 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | `contextra-engine` | Index-Trait-Typen (Schritt 6), `CommitApplier` | `crates/contextra-engine/PLAN.md` §14 |
 | `contextra-store` | ruft `CommitApplier`; verliert Schreib-API des Ports (Schritt 7) | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-testkit` | Attrappen und Konformanz folgen dem Neuschnitt (Schritt 6, 7) | `crates/contextra-testkit/PLAN.md` §14 |
-| `contextra-vector`, `contextra-text` | implementieren die neuen Index-Traits | `crates/contextra-vector/PLAN.md` §14, `crates/contextra-text/PLAN.md` §14 |
+| `contextra-vector` | implementiert den neuen `VectorIndex` (Schritt 6) | `crates/contextra-vector/PLAN.md` §14 |
+| `contextra-text` | implementiert den neuen synchronen `TextIndex` (Schritt 6) | `crates/contextra-text/PLAN.md` §14 |
 | `contextra-infer-http` | `EmbeddingProvider`, `Reranker` | `crates/contextra-infer-http/PLAN.md` §14 |
 | `contextra-graph` | ✔ `SourceScope`, `GraphIndex` synchron | `crates/contextra-graph/PLAN.md` §14 |
 | `contextra-checkpoint` | schreibt seit checkpoint-Schritt 3 (11.12.2026) nicht mehr über `StorageEngine` (Aufrufer von `put`/`commit`, `rollback_to_tx`, `CheckpointCoordinator` dort 0); braucht `BackupSource` (checkpoint-Schritt 4) | `crates/contextra-checkpoint/PLAN.md` §14 |
