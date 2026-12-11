@@ -63,3 +63,11 @@ path = "tests/catalog.rs"
 [[test]]
 name = "en_regressions"
 path = "tests/en_regressions.rs"
+
+[[test]]
+name = "commit_crash"
+path = "tests/commit_crash.rs"
+
+[[test]]
+name = "commit_semantics"
+path = "tests/commit_semantics.rs"

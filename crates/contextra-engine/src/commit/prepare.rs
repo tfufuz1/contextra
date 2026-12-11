@@ -197,17 +197,6 @@ pub(crate) fn prepare_write(
                 slot_refs.push(ChunkSlotRef::New(idx_u32));
             }
 
-            // Alte Slots retiren
-            if let Some(prev) = existing {
-                for &old_slot in &prev.chunk_slots {
-                    ops.push(StagedOp::Retire {
-                        tenant,
-                        col,
-                        slot: old_slot,
-                    });
-                }
-            }
-
             let staged = StagedDocumentManifest {
                 content_hash,
                 chunk_slots: slot_refs,
@@ -224,6 +213,18 @@ pub(crate) fn prepare_write(
                 doc_key: write.doc_key.clone(),
                 manifest_bytes: Bytes::from(staged.encode()?),
             });
+            // Alte Slots erst nach dem Manifest retiren: Der Store prüft die Ops der Reihe
+            // nach, so entscheidet die FCW-Bedingung zuerst und ein verlorenes Rennen endet
+            // als `Conflict` statt als `InvalidInput` für einen schon retirten Slot (ST-36).
+            if let Some(prev) = existing {
+                for &old_slot in &prev.chunk_slots {
+                    ops.push(StagedOp::Retire {
+                        tenant,
+                        col,
+                        slot: old_slot,
+                    });
+                }
+            }
 
             Ok(Some(PreparedCommit {
                 request: CommitRequest::SubmitBatch { ops },
@@ -234,22 +235,23 @@ pub(crate) fn prepare_write(
     }
 }
 
-/// Bereitet ein atomares `delete` eines Dokuments vor: `Retire` für alle Chunks + `DeleteManifest` (`SPEC §5.2`).
+/// Bereitet ein atomares `delete` eines Dokuments vor: `DeleteManifest` + `Retire` für alle Chunks (`SPEC §5.2`).
 pub(crate) fn prepare_delete(
     tenant: TenantId,
     col: CatalogColId,
     doc_key: DocKey,
     existing: &DocumentManifest,
 ) -> CommitRequest {
+    // Manifest zuerst, damit die FCW-Bedingung vor den Retires entscheidet (ST-36).
     let mut ops = Vec::with_capacity(existing.chunk_slots.len() + 1);
-    for &slot in &existing.chunk_slots {
-        ops.push(StagedOp::Retire { tenant, col, slot });
-    }
     ops.push(StagedOp::DeleteManifest {
         tenant,
         col,
         expected_version: existing.version,
         doc_key,
     });
+    for &slot in &existing.chunk_slots {
+        ops.push(StagedOp::Retire { tenant, col, slot });
+    }
     CommitRequest::SubmitBatch { ops }
 }
