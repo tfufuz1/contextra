@@ -16,7 +16,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use contextra_engine::{Contextra, ContextraConfig};
+use crate::engine_harness::BenchStore;
 use hdrhistogram::Histogram;
 use serde::{Deserialize, Serialize};
 
@@ -272,46 +272,26 @@ pub async fn run_beir_eval(
     dataset_name: &str,
     use_hybrid: bool,
 ) -> Result<BeirMetrics> {
-    let db_cfg = ContextraConfig {
-        dimension: 768,
-        ..Default::default()
-    };
-
-    let db = Contextra::open_with_config(db_path, db_cfg).await?;
-    let col = db.collection(&format!("beir_{}", dataset_name)).await?;
-
-    // Die Collection verlangt einen Nicht-Null-Vektor. Er ist fuer alle Dokumente gleich und wird
-    // bei der reinen Textsuche nicht abgefragt.
-    let mut dummy_vec = vec![0.0f32; 768];
-    if let Some(first) = dummy_vec.first_mut() {
-        *first = 1.0;
-    }
     if use_hybrid {
         anyhow::bail!(
             "Hybrid-Evaluation braucht echte Embeddings; Platzhaltervektoren messen nichts"
         );
     }
-    let mut batch = Vec::new();
-
+    // Die Collection verlangt einen Nicht-Null-Vektor. Er ist für alle Dokumente gleich und wird
+    // bei der reinen Textsuche nicht abgefragt.
+    const DIM: u32 = 8;
+    let store = BenchStore::open(db_path, &format!("beir_{dataset_name}"), DIM).await?;
+    let mut dummy_vec = vec![0.0f32; DIM as usize];
+    if let Some(first) = dummy_vec.first_mut() {
+        *first = 1.0;
+    }
     for doc in corpus {
         let content = if doc.title.is_empty() {
             doc.text.clone()
         } else {
             format!("{} {}", doc.title, doc.text)
         };
-        let metadata = serde_json::json!({
-            "title": doc.title,
-            "text": content,
-        });
-        batch.push((doc.id.clone(), dummy_vec.clone(), Some(metadata)));
-
-        if batch.len() >= 100 {
-            col.insert_many(&batch).await?;
-            batch.clear();
-        }
-    }
-    if !batch.is_empty() {
-        col.insert_many(&batch).await?;
+        store.insert(&doc.id, &dummy_vec, content).await?;
     }
 
     let mut hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)?;
@@ -323,12 +303,11 @@ pub async fn run_beir_eval(
         let relevant_set: HashSet<String> = q.relevant_docs.iter().cloned().collect();
         let start = Instant::now();
 
-        let search_res = col.query().text(&q.query).k(100).execute().await?;
+        let retrieved_ids = store.search(Some(&q.query), None, 100).await?;
 
         let elapsed_us = start.elapsed().as_micros() as u64;
         let _ = hist.record(elapsed_us.max(1));
 
-        let retrieved_ids: Vec<String> = search_res.into_iter().map(|r| r.id).collect();
 
         ndcg_sum += ndcg_at_k(&retrieved_ids, &relevant_set, 10);
         recall_sum += recall_at_k(&retrieved_ids, &relevant_set, 10);
