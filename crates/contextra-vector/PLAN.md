@@ -353,78 +353,15 @@ Regeln: Teildateien je Slot-Bereich mit ≤ 64 MiB (`D-98`). Für G1-gesperrte S
 
 **Größen:** S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen (wie `PLAN` §10). „Rückbau“ ist der Anteil gelöschter Zeilen. Ein Arbeitspaket entspricht einem PR (direkt auf `main`, Git-Workflow in `CLAUDE.md`). Nach jedem Schritt `PLAN.md` §3 und §15 aktualisieren. Das Feld **Modell** folgt dem Routing in `CLAUDE.md`.
 
-### Welle 0 — Baseline und Hygiene (vor allem anderen)
+**Erledigt (Details in §15 und `HANDOFF.md`, hier nicht mehr gelistet):** WP-00, WP-01, WP-10, WP-11, WP-12, WP-13, WP-14, WP-20.
 
-#### VEC-WP-00 Baseline und Test-Reaktivierung · M · Modell `/deep` · Befund `F01`
+### Welle 2 — Suchpfade (`V1`, `F3.4`), offene Pakete
 
-- **Ziel.** Alle Tests laufen in der CI oder sind begründet entfernt.
-- **Test zuerst.** Skript `tools/check_test_registration.py` mit `--self-test`: rot, solange eine Datei in `tests/*.rs` weder als `[[test]]` registriert noch in einer Ausschlussliste mit Begründung steht.
-- **Schritte.**
-  1. Baseline ausführen und festhalten: `cargo fmt`, beide `clippy`-Läufe, `cargo test -p contextra-vector --locked`, `cargo check --workspace --locked` (bestätigt/widerlegt `F09`-Engine-Bruch, `F09`-Clippy).
-  2. `autotests = false` entfernen (bevorzugt), damit neue Dateien automatisch laufen. Dateien mit `required-features` oder Sonderpfaden bleiben explizit.
-  3. Triage der 50 Dateien in drei Gruppen: (a) läuft grün ⇒ behalten. (b) rot, weil Code oder Test veraltet ⇒ reparieren, Test nie abschwächen. (c) gehört zu entfernten Pfaden (`vector_candidate_stream`, `hnsw_scanner_purge_test`, `header_v4_migration_test`, Teilaufbau-Tests) ⇒ löschen mit Eintrag in `docs/fehlerinventar.md`.
-  4. Langläufer in `.config/nextest.toml` Gruppe `heavy`.
-- **Fertig, wenn.** Skript grün, `-- --list` zählt je Datei ≥ 1 Test, jede Löschung ist begründet, Baseline-Bericht liegt in `evidence/`.
-- **Risiko.** Viele rote Tests auf einmal. Die Triage-Liste ist das Ergebnis, nicht das Hindernis. Nicht anheben von Grenzwerten, nicht `#[ignore]` ohne Inventar-Eintrag.
+#### VEC-WP-21 Flat-Scan: Rest Block-Scan und Gate B-8 · S · Modell Sonnet low · Gate B-8
 
-#### VEC-WP-01 Lint- und Regel-Gate des Crates · S · Modell Sonnet low · Befund `F09`, `F11`
-
-- **Test zuerst.** `cargo clippy -p contextra-vector --lib --locked -- -F clippy::disallowed_methods` rot wegen `SystemClock` (`types.rs`). **Korrektur (WP-01):** Der `-F`-Lauf ist so nicht erfüllbar, weil Clippy `-F` auch auf Workspace-Pfadabhängigkeiten anwendet; `contextra-simd` (`dispatch.rs:224`) und `contextra-types` (`narrow.rs:11`) brechen mit E0453 ab. Ersatz: `-D clippy::disallowed_methods -D clippy::disallowed_types` plus Arch-Gate `vec_wp01_kein_allow_im_produktionscode` (ohne `allow` im Crate ist `-D` dort gleich streng wie `-F`).
-- **Umsetzung.** Alle `#[allow(...)]` im Produktionscode auflisten und auflösen oder im Inventar begründen. `fixed_hasher.rs` prüfen (`std::collections::HashSet`). Ausnahmen für `tokio` (nur Dev) in `tests/arch` unverändert.
-- **Fertig, wenn.** Zero-Panic-Gate und `-F`-Lauf grün, keine `allow` mehr im `src`-Produktionscode außer begründeten Casts. **Erledigt** (10.12.2026): Produktionscode ohne `#[allow]`; die zwei geprüften Float→`usize`-Casts in `casting.rs` tragen `#[expect(…, reason)]`.
-
-### Welle 1 — Kernmodell und Nebenläufigkeit (`V1`)
-
-#### VEC-WP-10 Port-Typen übernehmen, `ChunkSlot` als Schlüssel · L · Modell `/deep` · Befund `F09`
-
-- **Test zuerst.** `no_local_port_types`: `rg` in `tests/arch`-Stil prüft, dass `src` kein eigenes `Clock`, `Rng`, `MetricsSink`, `DocId`, `TxId` definiert (rot).
-- **Umsetzung.** Lokale Typen entfernen, `contextra_ports::{Clock, Rng, MetricsSink}` und `contextra_types::ChunkSlot` nutzen. Der Graph indiziert Knoten über `ChunkSlot` (dichte Tabelle `slot → node` statt `doc_to_node`-Map). `SystemClock` entfällt. Tests nutzen `testkit::ManualClock`.
-- **Fertig, wenn.** Keine `DocId`-Konvertierung an der Fassade, `rg "SystemTime|Instant::now" src` leer, alle Graph-Tests (aus WP-00) grün, Recall-Bench unverändert (Baseline `baseline_recall.json`).
-- **Abhängigkeit.** WP-00. **Rückbau.** ca. 15 %.
-
-#### VEC-WP-11 Synchroner Ring-0-Kern, Altpfade entfernen · M · Modell `/deep` · Befund `F09`
-
-- **Test zuerst.** `arch`-Gate: kein `async fn`, kein `.await`, kein `block_on` in `src` (rot wegen `insert_core`, `search_core`, `search_filtered_core`).
-- **Umsetzung.** Entfernen: `insert_core`, `search_core`, `VectorTxBuffer`/`staging.rs`, `TxId`-Staging, `deprecated remove_with_graph_repair`-Weiterleitung (Logik in `repair.rs`), `rebuild_region(_sync)`, `Maintain`, `#[allow(dead_code)]`-Blöcke. ACORN-Traversierung wird synchron (siehe WP-22).
-- **Fertig, wenn.** Gate grün, `pub fn` ≤ 200 (Zwischenziel), Engine-Tests, die diese Pfade nutzten, sind auf die neue Fassade umgestellt oder zusammen mit der Engine-`PLAN` gemeldet.
-- **Abhängigkeit.** WP-10. **Rückbau.** ca. 35 %.
-
-#### VEC-WP-12 `VectorReader`/`VectorWriter` und atomare Veröffentlichung · L · Modell `/deep` · Befund `F06`
-
-- **Test zuerst.** `reader_sees_old_or_new_never_mixed` (Loom `L-VEC-1`) und `search_takes_shared_ref` (Compile-Test: `search` auf `Arc<VectorReader>` aus mehreren Threads). Beide rot, weil `&mut self` und kein Publikationspunkt.
-- **Umsetzung.** Aufteilung nach §5.2/§5.3. `Published` hinter `RwLock<Arc<_>>`. Lock-Rang in SPEC-R-5-Tabelle (Eintrag im Store-Plan, `debug_assertions`-Prüfung). `VectorIndex` bleibt als Test-/Beispiel-Fassade.
-- **Fertig, wenn.** Loom grün, 8 Leser + 1 Schreiber + 1 Publish im Stresstest ohne verlorene/doppelte Treffer, `Send + Sync` per `static_assertions`.
-- **Abhängigkeit.** WP-10, WP-11.
-
-#### VEC-WP-13 Tail-Grenze, `covered` als Präfix, Backpressure · M · Modell Sonnet low · Befund `F07`
-
-- **Test zuerst.** `insert_returns_tail_full_at_limit` und `covered_is_prefix_semantics` (rot: kein Limit, `RoaringBitmap`-Semantik).
-- **Umsetzung.** `covered: u32` statt Bitmap/`slot_order`. `tail_limit` (Default 8 192, aus Konfiguration). `InsertOutcome::TailFull` oder Fehlervariante am Ende von `VectorError`, damit der Applier Backpressure (`D-55`) auslösen kann. Lücken im Slot-Raum (`has_vector = false`) bleiben erlaubt.
-- **Fertig, wenn.** Tests grün, `stats().tail_len` stimmt, Speicher je Slot ohne `slot_order`.
-- **Abhängigkeit.** WP-12. **Rückfrage.** `E-5`.
-
-#### VEC-WP-14 Hintergrund-`BuildJob` und Veröffentlichung · L · Modell `/deep` · Befund `F03`, `F06`
-
-- **Test zuerst.** `build_job_publishes_without_blocking_insert`, `build_abort_keeps_old_graph`, `build_job_deterministic_for_seed` (alle rot: kein Job).
-- **Umsetzung.** `plan_build` löst aus bei `len > flat_threshold` und `tail_len ≥ tail_limit/2` (Parameter über `E-V1`). `BuildJob::run` ist rein und prüft `cancel` in der Schleife. `publish` übernimmt den inzwischen gewachsenen Tail. `build_hnsw_prefix` entfällt. Zeit und Zufall nur über Ports (Backoff-Zähler über `Clock`).
-- **Fertig, wenn.** T-18 (Übergang Flat → HNSW unter Last) grün, Insert-p99 10k vs. 100k ≤ 1,5×, Abbruchtest grün.
-- **Abhängigkeit.** WP-12, WP-13.
-
-### Welle 2 — Suchpfade (`V1`, `F3.4`)
-
-#### VEC-WP-20 SQ8-Kalibrierung und korrekte Quantisierungsdistanz · M · Modell `/deep` · Befund `F08`
-
-- **Test zuerst.** `flat_recall_offset_unnormalized` und `sq8_cosine_matches_reference_within_bound` (rot, falls Hypothese `F08` zutrifft).
-- **Umsetzung.** `Sq8Params` aus den ersten `n_cal` Vektoren oder aus Konfiguration, danach fix und im Segment gespeichert (`QPARAMS`, `E-3`). Distanz in der Codes-Domäne mit Zero-Point-Korrektur oder Dequantisierung im Kernel (`simd`). Drift-Prüfung `calculate_vector_drift` als einziger Pfad, `deprecated`-Variante weg. Bei Drift: Hinweis an den Writer, Neukalibrierung nur über Neuaufbau des Segments.
-- **Fertig, wenn.** Recall@10 ≥ 0,99 im Flat-Pfad auf allen drei Metriken und Datenarten, Fehlerschranke dokumentiert (`I-VEC-2`).
-- **Abhängigkeit.** WP-10. **Partner.** `simd`-WP.
-
-#### VEC-WP-21 Flat-Scan: Dichte, Block-Scan, 0 Allokationen · M · Modell Sonnet low · Gate B-8
-
-- **Test zuerst.** `flat_search_zero_alloc_steady_state` (dhat) und Bench `flat_20k_384` mit Schwelle p50 ≤ 1 ms (rot gegen heutigen Stand, Messung auf R1).
-- **Umsetzung.** Bei dichtem Slot-Raum `pos = slot − slot_lo`, `slot_to_pos` nur bei Lücken. Scan in Blöcken über `allowed ∩ PRESENT` (Roaring-Iteration pro Container). `SearchScratch` hält Heap, Kandidaten und Query-Code wieder. Top-`rescore_k` per begrenztem Heap, Rescoring ohne Zwischenkopien.
-- **Fertig, wenn.** Gate B-8 gemessen und in `evidence/` abgelegt, 0 Allokationen im Steady State.
-- **Abhängigkeit.** WP-20, WP-12.
+- **Stand.** `u8`-SIMD-Grobscan, `FlatScratch`/`search_into` und `flat_search_zero_alloc_steady_state` sind erledigt (§15, 11.12.2026).
+- **Offen.** Scan blockweise über `allowed ∩ present` (je Roaring-Container bzw. je Seite statt `allowed.iter()` + `page_of`); Bench `flat_20k_384_scratch` auf R1 messen, p50 ≤ 1 ms, Ergebnis in `evidence/`.
+- **Abhängigkeit.** keine.
 
 #### VEC-WP-22 ACORN in die Fassade und Umschaltlogik · M · Modell `/deep` · Befund `F05`
 
@@ -533,14 +470,13 @@ Regeln: Teildateien je Slot-Bereich mit ≤ 64 MiB (`D-98`). Für G1-gesperrte S
 
 | Welle | Pakete | Ergebnis | Parallelisierbar |
 | --- | --- | --- | --- |
-| 0 | WP-00, WP-01 | Baseline, alle Tests sichtbar | WP-01 nach WP-00 |
-| 1 | WP-10 → WP-11 → WP-12 → WP-13 → WP-14 | Kernmodell, Nebenläufigkeit, Hintergrundaufbau | nur nacheinander |
-| 2 | WP-20, WP-21, WP-22, WP-23, WP-24 | Suchpfade nach Vertrag | WP-20 ∥ WP-23 ∥ WP-24, dann WP-21, WP-22 |
+| 0, 1 | erledigt | – | – |
+| 2 | WP-21 (Rest), WP-22, WP-23, WP-24 | Suchpfade nach Vertrag | alle parallel möglich |
 | 3 | WP-30, WP-31, WP-32 | Löschen, Neuaufbau, physisches Entfernen | WP-30 ∥ WP-40 möglich |
 | 4 | WP-40 → WP-41 → WP-42 → WP-43 → WP-44 | Persistenz nach SPEC §6.9 | WP-40 früh startbar |
 | 5 | WP-50, WP-51, WP-52, WP-53 | Gates, Messung, Abbau | WP-50 ∥ WP-51 |
 
-**Kritischer Pfad:** WP-00 → 10 → 11 → 12 → 13 → 14 → 22 → 31 und parallel WP-40 → 41 → 42 → 43. `V4` (Persistenz) hängt am Store (`FrozenViews`, Manifest). Abstimmung vor WP-41.
+**Kritischer Pfad:** WP-22 → 31 und parallel WP-40 → 41 → 42 → 43. `V4` (Persistenz) hängt am Store (`FrozenViews`, Manifest). Abstimmung vor WP-41.
 
 ---
 
@@ -626,12 +562,12 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 | `VEC-F11` API und Doku | P2 | WP-53 |
 | `VEC-F12` `compact`/`erase`-Schnittstellen | P2 | WP-32 |
 
-## 13. Reihenfolge nach Revision 2 (nächste offene Schritte)
+## 13. Reihenfolge (nächste offene Schritte, Stand 11.12.2026 16:15)
 
-1. **Erledigt 11.12.2026:** `rand` nach `[dev-dependencies]` (`RP-1`); `memmap2`-Direktnutzung auf `sys::mmap_readonly` umstellen (Test: `persistence/mmap.rs` ohne `memmap2`); `hnsw/vector_index_impl.rs` und `hnsw/staging.rs` samt `TxId` löschen, `clock.rs`/`batch.rs` prüfen (Rest WP-11/F09).
-2. **WP-12 → WP-13 → WP-14** (Reader/Writer, `covered` als Präfix, Hintergrund-`BuildJob`); Voraussetzung für Wurzel `P8.4`.
-3. **WP-20 (F08)** vor jeder Flat-Messung; **WP-30/31** (kein Inline-`rebuild_sync`).
-4. **E-3 klären**, dann WP-40…44 gegen `CSG2` statt `VSEG` v2.
+1. **WP-22** ACORN in `VectorReader::search` (Pre-Filter statt Post-Filter), danach **WP-31** (Neuaufbau-Planung mit Backoff über `Clock`, baut auf `plan_build`/`BuildJob` aus WP-14) und **WP-30** (Reparatur nach `D-122`, `rebuild_sync` im `HnswIndex` entfernen).
+2. **WP-23**, **WP-24**, **WP-21-Rest** (B-8 auf R1).
+3. **WP-32** (physisches Entfernen, `compact_into`).
+4. **E-3 klären**, dann WP-40…44 gegen `CSG2`; **E-4 klären**, dann WP-50. WP-51…53 zuletzt.
 5. Wurzel `P7.4` (`F3.4`): `partial_rebuild.rs`, `compat/`-Reste per Arch-Test absent.
 
 ## 14. Kanten zu Partner-Crates
