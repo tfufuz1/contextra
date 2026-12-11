@@ -144,21 +144,23 @@ Suche in jedem berührten Bereich aktiv nach Verbesserungen: doppelter Code, unn
 
 - Erst mit `grep`/`rg` suchen, dann nur die nötigen Zeilenbereiche lesen.
 - Lange Ausgaben in eine Datei umleiten und filtern.
-- Keine Subagenten.
+- Breite Suche und Gate-Läufe an die Haiku-Agenten `scout` bzw. `gate` geben; nur deren Zusammenfassung landet im Kontext.
 - Cargo kurz halten: `cargo check --workspace --locked --message-format=short`, `cargo clippy … --message-format=short`, Tests mit `-q` oder `cargo nextest run <filter>`, bei Fehlern nur `2>&1 | head -60`.
 - Vor dem Lesen eines Befunds im Code `docs/fehlerinventar.md` nach der ID suchen (`rg "ST-08"`), statt die ganze Datei zu öffnen.
 - Zwischen unabhängigen Aufgaben `/clear` nutzen; vor einem langen Lauf gezielt `/compact <Fokus>` verwenden.
 
 ## Modell- und Effort-Routing
 
-- **Haiku** (`/mini`, `/gate`, `/wrap`): höchstens 1 Datei und etwa 30 Zeilen, ohne neue Logik (Tippfehler, Umbenennung, Doku-Zeile, Kommentar).
+**Planer/Umsetzer:** Die Hauptsitzung (Sonnet 5.5, `low`) plant und schreibt keinen Produktionscode. Umsetzung über den Agenten `impl` (Haiku 5.5, `medium`, isolierter Kontext, ohne CLAUDE.md, mit Skill `rust-rules`), Übergabe nach Skill `brief`. `impl` bekommt nie `store`/txn/WAL/Loom/`unsafe`/Locks oder mehr als 3 Dateien; dafür `/deep`. PLAN.md-Schritte über Skill `/plan-step <crate>`.
+
+- **Haiku** (Agent `impl` über `/mini`; Agent `gate` über `/gate`; `/wrap`): bei `/mini` höchstens 1 Datei und etwa 30 Zeilen, ohne neue Logik (Tippfehler, Umbenennung, Doku-Zeile, Kommentar).
 - **Sonnet mit `low`** (`/st <ID>`): Standard für Befunde und für einen `PLAN.md`-Schritt der Größe S oder M.
 - **`/deep <ID>`** (Sonnet, `medium`): unbekannte Ursache, Nebenläufigkeit, WAL/MVCC, Loom, mehr als 3 Dateien oder ein `PLAN.md`-Schritt der Größe L (z. B. `V3E`). Beginnt mit einem Plan.
 - Nach zwei gescheiterten Versuchen anhalten, Ursache in drei Zeilen melden, `/deep` empfehlen.
-- Die Commands liegen in `.claude/commands/`.
+- Commands in `.claude/commands/`, Agenten in `.claude/agents/`, Skills in `.claude/skills/`, Hook-Skripte in `.claude/hooks/`.
 
 ## Token-Budget
 
 - `tools/cc/lookup.sh <ID>` und `tools/cc/spec.sh <Nr>` statt Volllektüre von `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `docs/fehlerinventar.md`.
 - Keine dieser Dateien vollständig laden. Große Dateien nur per `rg -n` und `sed -n a,bp`.
-- `/clear` zwischen Aufgaben. Keine Subagenten.
+- `/clear` zwischen Aufgaben. Nur die Agenten `scout`, `impl`, `gate` (`.claude/agents/`), keine Verschachtelung.

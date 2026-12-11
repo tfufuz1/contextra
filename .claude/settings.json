@@ -31,7 +31,12 @@
       "Bash(tools/cc/*:*)",
       "mcp__contextra-local-dev__contextra_dev_status",
       "mcp__contextra-local-dev__contextra_dev_search",
-      "mcp__contextra-local-dev__contextra_dev_ask"
+      "mcp__contextra-local-dev__contextra_dev_ask",
+      "Bash(sed -n:*)",
+      "Bash(tools/cc/lookup.sh:*)",
+      "Bash(tools/cc/spec.sh:*)",
+      "Bash(tools/cc/gate.sh:*)",
+      "Bash(git grep:*)"
     ],
     "ask": [
       "Edit(./docs/SPEC.md)",
@@ -50,8 +55,7 @@
       "Read(**/.wal_integrity_key)",
       "Read(./target/**)",
       "Read(./Cargo.lock)",
-      "Agent",
-      "Task"
+      "Read(./target-vec/**)"
     ]
   },
   "enabledMcpjsonServers": [],
@@ -62,11 +66,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && cargo fmt --all",
-            "timeout": 120
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/fmt-file.sh",
+            "timeout": 30
           }
         ]
       }
     ]
+  },
+  "model": "claude-sonnet-5-5",
+  "effortLevel": "low",
+  "env": {
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
   }
 }
