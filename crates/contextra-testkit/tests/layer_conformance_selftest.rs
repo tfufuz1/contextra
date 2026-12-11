@@ -155,7 +155,7 @@ mod kernel {
             1
         );
 
-        let dirty = mint_witness_for_tests(layer.clone(), 1, 1, ScanTechnique::Structural);
+        let dirty = mint_witness_for_tests(layer.clone(), 1, 1, ScanTechnique::Structural).unwrap();
         assert!(kernel.seal(id, &[dirty]).await.is_err());
         assert!(gate.check(b"k/1").is_blocked());
         let state = kernel

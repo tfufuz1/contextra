@@ -34,7 +34,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **36** Rust-
 | `CrashVfs`/`FaultVfs` | ✔ | ✔ | ✔ | – | – |
 | Referenzmodell | ✔ | ✔ | ◐ | – | – |
 | Crash-Matrix als Tabelle | ✔ | ✗ | ✗ | – | `crash_matrix.rs` neu |
-| Port-Vertragstests | ✔ | ✗ | ✗ | – | aus `ports` |
+| Port-Vertragstests | ✔ | ✔ | ◐ | – | `contract/` aus `ports` übernommen (ports Schritt 2); Lauf gegen Store-Impl offen (Schritt 3) |
 | Scanner-Positivkontrolle | ✔ | ✗ | ✗ | – | `D-102` |
 
 ## 4. Abhängigkeiten
@@ -117,3 +117,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/store-s1` | Gegenstück `store` Schritt 1 (`V0`): `T-13`/`T-SCAN-1` Rot-Tests und `MFW5`-Golden-Fixtures in `contextra-store` verankert | D-145, D-102 |
 | 09.12.2026 | `plan/crypto-s6` | `CrashVfs`/`FaultVfs`: `write_atomic_private` leitet auf `write_atomic` (Rechte nicht simuliert) | D-123 |
 | 10.12.2026 | `HEAD` | Gegenstück graph `G5`: Konformanzfall `source_scope` (Rot-Probe durch Mutante), `in_memory_graph` liest über `SourceScope` | D-150 |
+| 10.12.2026 | `HEAD` | Gegenstück ports Schritt 2: `contract::{conformance, seal}` übernommen; `mint_witness_for_tests` prägt über `LayerScanner::scan` statt Port-Feature `testkit` und liefert `Result` | D-127 |

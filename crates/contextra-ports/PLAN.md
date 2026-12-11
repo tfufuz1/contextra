@@ -28,7 +28,7 @@ Schnittstellen (Traits) zwischen Ringen: Zeit (`Clock`), Zufall (`Rng`), Dateisy
 
 Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **36** Rust-Dateien, **7657** Zeilen gesamt, davon **6801** unter `src/`, **71** `pub fn`. 1 Testdatei, kein Bench, kein Fuzz.
 
-**Module:** `checkpoint.rs`, `clock.rs`, `commit_applier.rs`, `conformance.rs`, `contract_tests.rs`, `embedding.rs`, `env.rs`, `erasure.rs`, `fs.rs`, `gate.rs`, `graph.rs`, `graph_index.rs`, `id_gen.rs`, `index.rs`, `inference.rs`, `lifecycle.rs`, `metrics.rs`, `observability.rs`, `observer.rs`, `policy.rs`, `query_rewriter.rs`, `report_signer.rs`, `reranker.rs`, `rng.rs`, `scanner/`, `seal.rs`, `storage.rs`, `text_index.rs`, `vector_index.rs`, `vfs.rs`
+**Module:** `checkpoint.rs`, `clock.rs`, `commit_applier.rs`, `embedding.rs`, `env.rs`, `erasure.rs`, `fs.rs`, `gate.rs`, `graph.rs`, `graph_index.rs`, `id_gen.rs`, `index.rs`, `inference.rs`, `lifecycle.rs`, `metrics.rs`, `observability.rs`, `observer.rs`, `policy.rs`, `query_rewriter.rs`, `report_signer.rs`, `reranker.rs`, `rng.rs`, `scanner/`, `storage.rs`, `text_index.rs`, `vector_index.rs`, `vfs.rs`
 
 **Fähigkeiten** (Statusmarker nach `D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
 
@@ -37,7 +37,7 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **36** Rust-
 | `CommitApplier`, `DurableBatch`, `CommitOutcome` | ✔ | ✔ | ✔ | – | `commit_applier.rs` (Vertrag im Trait-Doc, Doc-Test `commit_applier::CommitApplier`, Schritt 1); einzige Impl außerhalb `store`: `NoopCommitApplier` |
 | Synchrone Index-Traits | ✔ | ◐ | ◐ | – | `vector_index.rs`, `text_index.rs`, `graph_index.rs` (`D-72`) |
 | `EmbeddingProvider` async ohne `tokio` | ✔ | ◐ | ◐ | – | `embedding.rs` |
-| Vertragstests in `testkit` | ✔ | ✗ | ✗ | – | `conformance.rs`, `contract_tests.rs` noch hier |
+| Vertragstests in `testkit` | ✔ | ✔ | ✔ | – | Schritt 2: `testkit::contract::{conformance, seal}`; kein `[features]` mehr (`tests/arch` `ports_ohne_testfeatures_und_vertragsmodule`) |
 | ohne LLM-Ports | ✔ | ✗ | – | – | `query_rewriter.rs`, `report_signer.rs` vorhanden |
 
 **Bekannte Defekte und Abweichungen:**
@@ -113,7 +113,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
 | Ring-0 ohne `tokio` | `tests/arch` `ring_regeln_gelten` | 0 Verstöße | ✔ |
-| Test-Features nicht im Release-Baum | CI-Prüfung `cargo tree` | 0 | rot bis Schritt 2 |
+| Test-Features nicht im Release-Baum | CI-Prüfung `cargo tree` | 0 | ✔ (Schritt 2) |
 
 ## 13. Risiken und Rückfall
 
@@ -141,3 +141,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/store-s2` | Gegenstück `store` Schritt 2 (`V3E`): `CommitApplier::apply_batch`/`freeze_at` im Store-Pfad über `vectors_survive_close_reopen` und `two_collections_keep_both_hnsw` belegt | D-127, ST-02, ST-13 |
 | 10.12.2026 | `store WPS-03` | `CommitApplier::restore(&FrozenViews)` ohne Default (E-5); `NoopCommitApplier` ausdrücklich ohne Wirkung; Doku-Beispiel ergänzt | E-5, SB-01 |
 | 10.12.2026 | `HEAD` | Gegenstück graph `G5`: `GraphIndex` liest über `&dyn SourceScope` statt `seq_no`; `AllowedSources` lässt Kanten ohne Herkunft nicht zu | D-150 |
+| 10.12.2026 | `HEAD` | Schritt 2 (`F1.3`): `conformance.rs`, `seal.rs` nach `contextra-testkit::contract`; Features `conformance`, `contract-tests`, `testkit`, `stage2` entfernt; `mint_witness_for_testkit` entfernt (Testkit prägt über `LayerScanner::scan`, INV-WITNESS-MINT-1 ohne Ausnahme). `contract_tests.rs` nicht übernommen: kein Aufrufer, hinter dem Feature nicht kompilierbar, doppelt zu `testkit::conformance::run_*_suite`. `conformance::assert_visitor_methods` entfällt (prüfte serde, keinen Port). Rot vorher: `ports_ohne_testfeatures_und_vertragsmodule` und `d109_kein_sync_all_ausserhalb_sys` (B-9). | D-127, R-12 |

@@ -42,8 +42,6 @@ pub mod checkpoint;
 pub mod clock;
 /// Synchroner Kernel-Port `CommitApplier` und `MFW5`-Vertragstypen (`V3`).
 pub mod commit_applier;
-/// Trait conformance assertions and wiring verification matrix.
-pub mod conformance;
 /// Embedding provider and LLM generation traits.
 pub mod embedding;
 /// Graph mutation and CSR traversal port traits.
@@ -89,7 +87,6 @@ pub mod policy;
 pub use checkpoint::*;
 pub use clock::*;
 pub use commit_applier::*;
-pub use conformance::*;
 pub use embedding::*;
 pub use graph_index::*;
 pub use id_gen::*;
@@ -104,17 +101,6 @@ pub use storage::*;
 pub use text_index::*;
 pub use vector_index::*;
 pub use vfs::*;
-
-/// Generic contract tests for port implementers.
-#[cfg(any(feature = "contract-tests", feature = "conformance"))]
-#[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::type_complexity,
-    clippy::io_other_error
-)]
-pub mod contract_tests;
 
 pub use metrics::{
     HistogramSnapshot, InMemoryMetricsSink, MetricKey, MetricSnapshot, NoopMetricsSink,
@@ -212,8 +198,6 @@ pub mod erasure;
 pub mod gate;
 pub mod observer;
 pub mod report_signer;
-#[cfg(feature = "stage2")]
-pub mod seal;
 
 pub use erasure::{
     compute_plan_hash, AcceptReceipt, Cancel, DocScope, EraseRequest, ErasureKernel, ErasureLayer,
@@ -223,5 +207,3 @@ pub use erasure::{
 pub use gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
 pub use observer::{ErasureEvent, ErasureObserver, ObservedPhase, ObserverError, TargetKind};
 pub use report_signer::ReportSigner;
-#[cfg(feature = "stage2")]
-pub use seal::{Envelope, RecordSealer, SealCtx};

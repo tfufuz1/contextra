@@ -2,13 +2,12 @@
 //!
 //! Retained behind `cfg(feature = "stage2")` until Stage-2 implementation.
 
-use crate::erasure::KeyScope;
-use crate::BoxFuture;
-use serde::{Deserialize, Serialize};
+use contextra_ports::erasure::KeyScope;
+use contextra_ports::BoxFuture;
 use std::fmt;
 
 /// Sealing context containing metadata and epoch tokens for envelope creation.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SealCtx {
     /// Epoch sequence or slot identifier.
     pub epoch: u64,
@@ -28,7 +27,7 @@ impl fmt::Debug for SealCtx {
 }
 
 /// Sealed record envelope containing encrypted ciphertext and tag.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Envelope {
     payload: Vec<u8>,
 }
