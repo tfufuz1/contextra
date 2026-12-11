@@ -1,7 +1,9 @@
 //! # Contextra — Fassade (Ring 4, Klasse C)
 //!
-//! Composition Root nach `D-141`: Die Fassade öffnet die [`Engine`] und reicht
-//! Collections als [`CollectionHandle`] heraus. Schreiben, Suchen, Recall und
+//! Composition Root nach `D-141`: Die Fassade baut den Embedding-Provider über die
+//! Fabrik (Feature `http-embeddings`), öffnet die [`Engine`] und reicht Collections
+//! als [`CollectionHandle`] heraus. `cli` und `mcp` haben keine Kante zu Engine,
+//! Store oder `infer-http` (I-FAS-1). Schreiben, Suchen, Recall und
 //! Löschen laufen ausschließlich über die Engine-API (`CollectionHandle::{insert,
 //! upsert, delete, get, search, recall, erase, explain}`); die Fassade hat keine
 //! eigene Datenlogik.
@@ -26,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 pub mod builder;
+pub mod provider;
 
 use std::path::PathBuf;
 
@@ -38,17 +41,24 @@ pub use contextra_engine::{
     SearchResponse, WriteOutcome,
 };
 pub use contextra_types::{CollectionName, ContextraError, DocKey, TenantId};
+pub use provider::ProviderStatus;
 
 /// Geöffnete Contextra-Instanz.
 pub struct Contextra {
     engine: Engine,
     tenant: TenantId,
+    provider: ProviderStatus,
 }
 
 impl Contextra {
     /// Tenant dieser Instanz.
     pub fn tenant(&self) -> TenantId {
         self.tenant
+    }
+
+    /// Embedding-Provider, wie er beim Öffnen gebaut wurde.
+    pub fn provider(&self) -> &ProviderStatus {
+        &self.provider
     }
 
     /// Legt eine Collection an und bindet Dimension und Embedding-Fingerprint.

@@ -34,15 +34,15 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
 | Builder | ✔ | ✔ | ✔ | – | `builder.rs` über `EngineConfig::at_path` |
-| Provider-Fabrik aufrufen | ✔ | ✗ | ✗ | – | `cli` macht es heute |
-| ≤ 20 Methoden auf `Contextra` | ✔ | ✔ | ✗ | – | 6 `pub fn` auf `Contextra`, Arch-Gate fehlt |
+| Provider-Fabrik aufrufen | ✔ | ✔ | ✔ | – | `provider.rs`, `ContextraBuilder::with_provider`, Feature `http-embeddings` (an); `ProviderStatus` |
+| ≤ 20 Methoden auf `Contextra` | ✔ | ✔ | ✔ | – | 7 `pub fn` auf `Contextra`, Gate `tests/arch/tests/fassade.rs` |
 | ohne `query_rewriter` | ✔ | ✔ | – | – | `W-132`, entfernt |
 
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | `engine`, `ports`, `types` | `engine`, `ports`, `types`, `infer-http` (Feature `http-embeddings`, an), `ingest` (Feature `ingest`) | `D-141` |
+| intern | `engine`, `infer-http` (Feature `http-embeddings`), `ports`, `types` | `engine`, `ports`, `types`, `infer-http` (Feature `http-embeddings`, an), `ingest` (Feature `ingest`) | `D-141` |
 | Nutzer | `cli`, `mcp`, `gui` | `cli`, `mcp` | `D-144` |
 
 ## 5. Zielarchitektur
@@ -87,7 +87,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `F0.2` | Builder ruft `contextra_infer_http::build` (Gegenstück `infer-http` Schritt 1); `cli` verliert die Kante | Arch-Gate Fassadenkanten (rot: `cli → infer-http`) | `E2E-2` grün | M | 10 % |
+| 1 ◐ | `F0.2` | Builder ruft `contextra_infer_http::build` (Gegenstück `infer-http` Schritt 1); `cli` verliert die Kante | Arch-Gate Fassadenkanten (rot: `cli → infer-http`) | `E2E-2` grün | M | 10 % |
 | 2 | `F0.4` | `ingest`-Methode hinter Feature `ingest` | `contextra_ingest_text_folder` (rot) | `E2E-0` Text grün | M | 0 % |
 | 3 | `F1.8` | `query_rewriter.rs` entfernen; Methoden nach `admin()` verschieben | Arch-Gate `pub fn` ≤ 20 (rot: 34) | grün | M | 40 % |
 
@@ -100,7 +100,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
-| Fassadengröße | `tests/arch` | ≤ 20 `pub fn` auf `Contextra` | rot |
+| Fassadengröße | `tests/arch/tests/fassade.rs` | ≤ 20 `pub fn` auf `Contextra` | ✔ |
+| Fassadenkanten (I-FAS-1) | `tests/arch/tests/fassade.rs` | `cli`, `mcp` ohne `engine`, `store`, `infer-http` | ✔ |
 | Test-Features nicht im Release-Baum | CI | 0 | ✔ |
 
 ## 13. Risiken und Rückfall
@@ -127,3 +128,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-141 |
 | 10.12.2026 | – | Fassade auf V3E-Engine-API neu (Kompilierfehler nach Engine-Umbau); `agent_memory`, `boot`, `query_rewriter` und Alt-Integrationstests entfernt; mcp/cli aus `default-members` (`FA-01`) | D-141, W-132 |
 | 11.12.2026 | `50a3ef406` | Alle Nutzer (`mcp`, `cli`, Bench) auf der neuen Fassade; `cli` öffnet nur über `contextra::open`. Offen für die Fassade: Lesezugriff auf den gebundenen Fingerprint durchreichen, sobald die Engine ihn hat (`FA-02`); Provider-Fabrik im Builder (Schritt 1) | D-141, FA-01, FA-02 |
+| 11.12.2026 | `9bc4ebacf` | Schritt 1 (Code, Tests; `E2E-2` noch nicht gelaufen): Builder ruft `contextra_infer_http::factory::build` (`with_provider`, `ProviderStatus`); Konfigurationsfehler → `InvalidInput`, vorübergehend unerreichbar → degradiert. Fingerprint ist jetzt der `D-138`-Digest statt `anbieter:modell:dim`. `cli` ohne Kanten `infer-http`, `ports`; Gate Fassade (I-FAS-1, I-FAS-2). Totes Feature `embedded` entfernt | D-141, D-138 |

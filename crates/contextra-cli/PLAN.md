@@ -57,7 +57,7 @@ Binary `contextra`: Argumente und Umgebung lesen, die Fassade oder den MCP-Serve
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | `contextra`, `infer-http`, `mcp`, `ports` | `contextra`, `mcp` | `D-141`, Register Teil 9 |
+| intern | `contextra`, `mcp` | `contextra`, `mcp` | `D-141`, Register Teil 9 |
 | Nutzer | Endnutzer, MCP-Clients, `tests/e2e` (als Prozess) | – | – |
 
 **Extern:** `tokio`, `tracing`, `tracing-subscriber`. Neu höchstens eine Funktion für Standardpfade: selbst aus `XDG_DATA_HOME`/`HOME`/`APPDATA` lesen, keine Crate `dirs`. Kein Argumentparser (`D-143`).
@@ -126,7 +126,7 @@ Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 50
 | 4 | `F1.9` | CL-6: `gui`-Befehl und `GuiArgs` löschen | `gui_is_unknown_command` (rot) | nur noch `mcp` im Parser | S |
 | 7 | `F0.2` | CL-9: `mcp`/`cli` in `default-members` (Wurzelplan P0.7) | `cargo test --locked` ohne `--workspace` enthält beide (rot) | grün, `FA-05` mehrfach geprüft | S |
 | 8 | `F0.2` | CL-1: Dimension erst beim ersten Vektor binden (mit Fassade und Engine) | `degraded_collection_accepts_vectors_later` (rot: Dimensionsfehler) | Rückfrage beantwortet, grün | M |
-| 1 | `F0.2` | CL-2, CL-3: Provider über `ContextraBuilder`; Kanten `infer-http`, `ports` entfallen | `remote_url_is_startup_error` (rot: Exit 0), Arch-Gate Kanten (rot) | `E2E-2` bis auf `FA-04` | M |
+| 1 ◐ | `F0.2` | CL-2, CL-3: Provider über `ContextraBuilder`; Kanten `infer-http`, `ports` entfallen | `remote_url_is_startup_error` (rot: Exit 0), Arch-Gate Kanten (rot) | `E2E-2` bis auf `FA-04` | M |
 | 2 | `F0.4` | `ingest`, `search --json`, `delete`, `doctor`; CL-7, CL-8; Exit-Codes | `E2E-0` Text (rot: `BX-01`), `exit_code_per_class` (rot) | `E2E-0`, `E2E-3` grün auf Linux | L |
 | 3 | `F2.1` | `ingest-worker` | Worker-Kill-Test (rot) | grün auf drei OS | S |
 | 9 | `F1.8` | `mcp` über `serve`/`ServerOptions`, `--allow-erase` | `allow_erase_lists_erase_tools` (rot) | grün | S |
@@ -176,3 +176,4 @@ Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und d
 | 11.12.2026 | `1dbf2ed` | Implementierungsspezifikation neu gefasst: Befunde CL-1…CL-9, Schritte 6…9; Gegenzeile in `engine` §14; kein Code geändert | D-143, D-141 |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-143 |
 | 11.12.2026 | `d30be6a5f` | `src/mcp.rs` auf neue Fassade portiert; Start-Abgleich der Fingerprints entfällt bis `FA-02` | D-141, FA-01 |
+| 11.12.2026 | `9bc4ebacf` | Schritt 1 (Code, Tests; `E2E-2` noch nicht gelaufen): `mcp.rs` baut nur `ProviderConfig` und öffnet über `ContextraBuilder::with_provider`; Kanten `infer-http`, `ports` entfernt; Egress-Verstoß ist Startfehler (CL-2), Fingerprint aus der Fabrik (CL-3) | D-141, D-138 |

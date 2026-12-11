@@ -23,9 +23,7 @@ default = []
 
 [dependencies]
 contextra = { workspace = true }
-contextra-infer-http = { workspace = true }
 contextra-mcp = { workspace = true }
-contextra-ports = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

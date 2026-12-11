@@ -366,6 +366,7 @@ name = "contextra"
 version = "0.1.0"
 dependencies = [
  "contextra-engine",
+ "contextra-infer-http",
  "contextra-ports",
  "contextra-types",
  "tempfile",
@@ -429,9 +430,7 @@ name = "contextra-cli"
 version = "0.1.0"
 dependencies = [
  "contextra",
- "contextra-infer-http",
  "contextra-mcp",
- "contextra-ports",
  "tokio",
  "tracing",
  "tracing-subscriber",
