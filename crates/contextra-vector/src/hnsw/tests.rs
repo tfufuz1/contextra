@@ -307,12 +307,14 @@ fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
         "rebuild must be required due to high deletion ratio"
     );
 
-    // Commit 2 already started a background rebuild. While it runs, an explicit
-    // `rebuild()` is a silent no-op, so wait for it and then leave its cooldown.
-    while index.rebuild_count() == 0 || index.rebuild_status() == RebuildStatus::Running {
-        std::thread::yield_now();
-    }
-    clock.advance_nanos(1_000_000_000);
+    // E-2 (VEC-WP-11): Der Commit startet keinen Rebuild, die Engine plant ihn.
+    // Früher wartete der Test hier auf einen Hintergrund-Rebuild und hing endlos (B-10).
+    assert_eq!(
+        index.rebuild_count(),
+        0,
+        "commit must not start a rebuild (E-2)"
+    );
+    assert_ne!(index.rebuild_status(), RebuildStatus::Running);
 
     // First rebuild attempt -> succeeds
     index.rebuild().expect("first rebuild must succeed");
