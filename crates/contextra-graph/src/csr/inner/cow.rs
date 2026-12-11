@@ -9,14 +9,16 @@
 //! - `CowVec::get` / `get_mut` / `push`: O(1) (klont maximal einen 64-Element-Blattblock)
 //! - `CowIdMap::clone`: O(1) (32 `Arc`-Clones)
 //! - `CowIdMap::get` / `insert`: O(1) (klont maximal 1 von 1024 Shards)
-//! - `CowPendingEdges::clone`: O(1) (32 `Arc`-Clones)
-//! - `CowPendingEdges::get` / `push_edge`: O(1) (klont maximal 1 Shard + 1 Knoten-Kantenliste)
+//! - `CowPendingEdges::clone`: O(N / 4096) wie `CowVec`
+//! - `CowPendingEdges::get` / `push_edge`: O(1) (klont maximal 1 Block mit 64 Listenzeigern + 1 Knoten-Kantenliste)
+//! - `CowDocEdges::insert` / `remove`: O(1) amortisiert (klont maximal 1 Shard + die Kantenmenge
+//!   eines Dokuments); vorher kopierte jede Kante mit Quelle die ganze Tabelle (`GX-4`)
 
 #[cfg(test)]
 use std::ops::{Index, IndexMut};
 use std::sync::Arc;
 
-use contextra_types::EntityId;
+use contextra_types::{DocId, EntityId};
 
 use super::super::types::{EdgePayload, InternalIndex};
 
@@ -240,16 +242,8 @@ impl CowIdMap {
     }
 
     pub(crate) fn insert(&mut self, key: EntityId, value: InternalIndex) -> Option<InternalIndex> {
-        let (top, sub) = shard_coords(key.inner());
-        // `shard_coords` liefert nur Werte < 32: die `None`-Zweige sind unerreichbar.
-        let sub_arc = self
-            .root
-            .get_mut(top)?
-            .get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
-        let shard_arc = Arc::make_mut(sub_arc)
-            .get_mut(sub)?
-            .get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
-        let prev = Arc::make_mut(shard_arc).insert(key, value);
+        // `shard_coords` liefert nur Werte < 32: der `None`-Zweig ist unerreichbar.
+        let prev = shard_mut(&mut self.root, key.inner())?.insert(key, value);
         if prev.is_none() {
             self.len += 1;
         }
@@ -293,30 +287,23 @@ impl Index<&EntityId> for CowIdMap {
     }
 }
 
-/// Zweistufig geshardete Copy-on-Write-Map für `pending_edges` (`InternalIndex -> Vec<EdgePayload>`).
+/// Copy-on-Write-Liste der Pending-Kanten je Quellknoten (`pending_edges`).
 ///
-/// Jeder Knoten besitzt seine eigene `Arc<Vec<EdgePayload>>`-Liste, sodass `push_edge` nur
-/// genau einen von 1024 Shards und genau die Kantenliste des betroffenen Quellknotens klont.
-#[derive(Clone, Debug)]
+/// Dicht über den Knotenindex in einem [`CowVec`] abgelegt; jede Kantenliste liegt hinter
+/// einem eigenen `Arc`. `push_edge` klont höchstens einen Block von 64 Listenzeigern und die
+/// Liste des Quellknotens, unabhängig von der Zahl der Pending-Knoten (`GX-4`).
+#[derive(Clone, Debug, Default)]
 pub struct CowPendingEdges {
-    root: ShardTree<ahash::AHashMap<InternalIndex, Arc<Vec<EdgePayload>>>>,
+    lists: CowVec<Option<Arc<Vec<EdgePayload>>>>,
     node_count: usize,
-}
-
-impl Default for CowPendingEdges {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl CowPendingEdges {
     pub(crate) fn new() -> Self {
-        Self {
-            root: std::array::from_fn(|_| None),
-            node_count: 0,
-        }
+        Self::default()
     }
 
+    /// Zahl der Knoten mit mindestens einer Pending-Kante.
     #[inline]
     pub(crate) fn len(&self) -> usize {
         self.node_count
@@ -329,35 +316,133 @@ impl CowPendingEdges {
 
     #[inline]
     pub(crate) fn get(&self, key: &InternalIndex) -> Option<&Vec<EdgePayload>> {
-        let (top, sub) = shard_coords(*key as u64);
+        self.lists.get(*key)?.as_deref()
+    }
+
+    pub(crate) fn push_edge(&mut self, from: InternalIndex, edge: EdgePayload) {
+        if self.lists.len() <= from {
+            self.lists.resize(from + 1, None);
+        }
+        let Some(slot) = self.lists.get_mut(from) else {
+            return;
+        };
+        if slot.is_none() {
+            self.node_count += 1;
+        }
+        Arc::make_mut(slot.get_or_insert_with(|| Arc::new(Vec::with_capacity(4)))).push(edge);
+    }
+
+    /// Belegte Zeigerplätze (für die Speicherschätzung).
+    #[inline]
+    pub(crate) fn capacity(&self) -> usize {
+        self.lists.len()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    /// Knoten mit Pending-Kanten in aufsteigender Indexfolge.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (InternalIndex, &Vec<EdgePayload>)> {
+        self.lists
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, list)| list.as_deref().map(|edges| (idx, edges)))
+    }
+
+    pub(crate) fn values(&self) -> impl Iterator<Item = &Vec<EdgePayload>> {
+        self.iter().map(|(_, v)| v)
+    }
+}
+
+/// Veränderlicher Zugriff auf den Shard für `raw_key`; legt fehlende Ebenen an und klont nur
+/// geteilte Ebenen auf dem Pfad (Copy-on-Write).
+fn shard_mut<M: Clone + Default>(root: &mut ShardTree<M>, raw_key: u64) -> Option<&mut M> {
+    let (top, sub) = shard_coords(raw_key);
+    let sub_arc = root
+        .get_mut(top)?
+        .get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
+    let shard_arc = Arc::make_mut(sub_arc)
+        .get_mut(sub)?
+        .get_or_insert_with(|| Arc::new(M::default()));
+    Some(Arc::make_mut(shard_arc))
+}
+
+/// Kanten `(von, nach)` eines Dokuments.
+pub type DocEdgeSet = ahash::AHashSet<(EntityId, EntityId)>;
+
+/// Geshardete Copy-on-Write-Map `DocId -> Kantenmenge` (Herkunftsindex).
+///
+/// Jede Kantenmenge liegt hinter einem eigenen `Arc`: Eine neue Kante klont höchstens einen
+/// von 1024 Shards und die Menge ihres Dokuments, nie die Mengen anderer Dokumente.
+#[derive(Clone, Debug)]
+pub struct CowDocEdges {
+    root: ShardTree<ahash::AHashMap<DocId, Arc<DocEdgeSet>>>,
+    len: usize,
+}
+
+impl Default for CowDocEdges {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CowDocEdges {
+    pub(crate) fn new() -> Self {
+        Self {
+            root: std::array::from_fn(|_| None),
+            len: 0,
+        }
+    }
+
+    /// Zahl der Dokumente mit mindestens einer Kante.
+    #[inline]
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+
+    pub(crate) fn get(&self, doc: &DocId) -> Option<&DocEdgeSet> {
+        let (top, sub) = shard_coords(doc.inner());
         self.root
             .get(top)?
             .as_ref()?
             .get(sub)?
             .as_ref()?
-            .get(key)
-            .map(|arc| arc.as_ref())
+            .get(doc)
+            .map(|set| set.as_ref())
     }
 
-    pub(crate) fn push_edge(&mut self, from: InternalIndex, edge: EdgePayload) {
-        let (top, sub) = shard_coords(from as u64);
-        let Some(slot) = self.root.get_mut(top) else {
+    pub(crate) fn insert(&mut self, doc: DocId, edge: (EntityId, EntityId)) {
+        let Some(shard) = shard_mut(&mut self.root, doc.inner()) else {
             return;
         };
-        let sub_arc = slot.get_or_insert_with(|| Arc::new(std::array::from_fn(|_| None)));
-        let Some(shard_slot) = Arc::make_mut(sub_arc).get_mut(sub) else {
-            return;
-        };
-        let shard_arc = shard_slot.get_or_insert_with(|| Arc::new(ahash::AHashMap::new()));
-        let shard = Arc::make_mut(shard_arc);
-        let is_new = !shard.contains_key(&from);
-        let list_arc = shard
-            .entry(from)
-            .or_insert_with(|| Arc::new(Vec::with_capacity(4)));
-        Arc::make_mut(list_arc).push(edge);
-        if is_new {
-            self.node_count += 1;
+        let set = shard.entry(doc).or_insert_with(|| {
+            self.len += 1;
+            Arc::new(DocEdgeSet::new())
+        });
+        Arc::make_mut(set).insert(edge);
+    }
+
+    /// Entfernt das Dokument samt Kantenmenge; `true`, wenn es vorhanden war.
+    pub(crate) fn remove(&mut self, doc: &DocId) -> bool {
+        if self.get(doc).is_none() {
+            return false;
         }
+        let removed =
+            shard_mut(&mut self.root, doc.inner()).is_some_and(|s| s.remove(doc).is_some());
+        if removed {
+            self.len -= 1;
+        }
+        removed
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (DocId, &DocEdgeSet)> {
+        self.root
+            .iter()
+            .flatten()
+            .flat_map(|sub| sub.iter())
+            .flatten()
+            .flat_map(|shard| shard.iter().map(|(&k, v)| (k, v.as_ref())))
     }
 
     #[inline]
@@ -369,24 +454,66 @@ impl CowPendingEdges {
             .map(|shard| shard.capacity())
             .sum()
     }
+}
 
-    pub(crate) fn clear(&mut self) {
-        for slot in &mut self.root {
-            *slot = None;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn payload(target: InternalIndex) -> EdgePayload {
+        EdgePayload {
+            target,
+            weight: 1.0,
+            business_valid_from: None,
+            business_valid_to: None,
+            source_doc_id: None,
         }
-        self.node_count = 0;
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (InternalIndex, &Vec<EdgePayload>)> {
-        self.root
+    /// `GX-4`: Eine Einfügung in einen geteilten Stand kopiert nur die Liste des Quellknotens.
+    #[test]
+    fn push_edge_teilt_fremde_listen_mit_dem_snapshot() {
+        let mut pending = CowPendingEdges::new();
+        for node in 0..200 {
+            pending.push_edge(node, payload(node));
+        }
+        let snapshot = pending.clone();
+        pending.push_edge(3, payload(7));
+
+        assert_eq!(pending.get(&3).map(Vec::len), Some(2));
+        assert_eq!(snapshot.get(&3).map(Vec::len), Some(1));
+        for node in [0, 4, 63, 64, 199] {
+            let (Some(a), Some(b)) = (pending.lists.get(node), snapshot.lists.get(node)) else {
+                panic!("Liste {node} fehlt");
+            };
+            let (Some(a), Some(b)) = (a, b) else {
+                panic!("Liste {node} leer");
+            };
+            assert!(Arc::ptr_eq(a, b), "Liste {node} wurde kopiert");
+        }
+        assert_eq!(pending.len(), 200);
+        assert_eq!(
+            pending.iter().map(|(i, _)| i).take(3).collect::<Vec<_>>(),
+            [0, 1, 2]
+        );
+    }
+
+    /// `GX-4`: Eine Einfügung für ein Dokument kopiert nicht die Kantenmengen anderer Dokumente.
+    #[test]
+    fn doc_edges_insert_teilt_fremde_mengen() {
+        let mut docs = CowDocEdges::new();
+        for d in 1..=50u64 {
+            docs.insert(DocId::new(d), (EntityId::new(d), EntityId::new(d + 1)));
+        }
+        let snapshot = docs.clone();
+        docs.insert(DocId::new(1), (EntityId::new(9), EntityId::new(10)));
+        assert_eq!(docs.get(&DocId::new(1)).map(|s| s.len()), Some(2));
+        assert_eq!(snapshot.get(&DocId::new(1)).map(|s| s.len()), Some(1));
+        let shared = docs
             .iter()
-            .flatten()
-            .flat_map(|sub| sub.iter())
-            .flatten()
-            .flat_map(|shard| shard.iter().map(|(&k, v)| (k, v.as_ref())))
-    }
-
-    pub(crate) fn values(&self) -> impl Iterator<Item = &Vec<EdgePayload>> {
-        self.iter().map(|(_, v)| v)
+            .filter(|(d, _)| *d != DocId::new(1))
+            .filter(|(d, set)| snapshot.get(d).is_some_and(|s| std::ptr::eq(s, *set)))
+            .count();
+        assert_eq!(shared, 49);
     }
 }

@@ -143,8 +143,7 @@ impl GraphInner {
 
     /// Leitet `doc_to_edges` neu aus den CSR-Arrays ab (nach physischem Entfernen).
     fn rebuild_doc_to_edges(&mut self) {
-        let mut map: ahash::AHashMap<DocId, ahash::AHashSet<(EntityId, EntityId)>> =
-            ahash::AHashMap::new();
+        let mut map = super::CowDocEdges::new();
         for i in 0..self.reverse_map.len() {
             let Some(&from) = self.reverse_map.get(i) else {
                 continue;
@@ -153,10 +152,10 @@ impl GraphInner {
                 if let (Some(doc), Some(&to)) =
                     (self.source_doc_id_at(j), self.reverse_map.get(target))
                 {
-                    map.entry(doc).or_default().insert((from, to));
+                    map.insert(doc, (from, to));
                 }
             }
         }
-        self.doc_to_edges = std::sync::Arc::new(map);
+        self.doc_to_edges = map;
     }
 }

@@ -53,6 +53,9 @@ pub const MAX_VISITED_NODES: usize = 10_000;
 #[derive(Debug, Clone)]
 // ANCHOR[contextra-graph:SRC-CSR-TYPES-008]
 pub struct CsrGraphConfig {
+    /// Mindestzahl Pending-Kanten vor einer Kompaktierung. Tatsächlich kompaktiert wird erst
+    /// ab `max(rebuild_threshold, Basiskanten / 8)`, damit die Kosten je Kante amortisiert
+    /// konstant bleiben (`AU-N06`, `GX-4`).
     pub rebuild_threshold: usize,
     pub max_compaction_peak_memory_mb: Option<usize>,
     pub resource_tracker: Option<Arc<ResourceTracker>>,
@@ -61,7 +64,7 @@ pub struct CsrGraphConfig {
 impl Default for CsrGraphConfig {
     fn default() -> Self {
         Self {
-            rebuild_threshold: 1000,
+            rebuild_threshold: 4_096,
             max_compaction_peak_memory_mb: Some(1024),
             resource_tracker: None,
         }

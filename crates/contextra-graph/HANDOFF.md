@@ -11,7 +11,7 @@ Für die nächsten Implementierer. Normativ bleiben SPEC, Register (`D-134`, `D-
 | `G4` | `GraphIndex` synchron und nur lesend, kein `tokio`, nicht in `default-members` | `856371b1a` |
 | `G5` | Sichtbarkeit nur über `SourceScope` (`D-150`), `GraphBatch` statt Staging | `cd649d81c` |
 
-Nächster Schritt: **`G6`** (`PLAN.md` §10 Zeile 7): Profil `GX-4`, COW je Adjazenzliste, Bench `binary_edge_insert` zuerst.
+`G6` erledigt bis auf die Einzel-`apply`-Kosten (`PLAN.md` §3 `GX-4`). Nächster Schritt: **`G7`** (Wiedereinstieg), braucht Eval und eine Rückfrage zum Plattenformat.
 
 ## 2. Modell in fünf Sätzen
 

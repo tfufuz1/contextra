@@ -93,7 +93,7 @@ impl GraphScanner {
         let matches = |doc: DocId| detect(doc, broad, target_docs);
         let inner = graph.inner_read();
 
-        for (&doc_id, edges) in inner.doc_to_edges.iter() {
+        for (doc_id, edges) in inner.doc_to_edges.iter() {
             if matches(doc_id) {
                 for &(from, to) in edges {
                     let key = format!(
@@ -242,15 +242,12 @@ impl GraphErasure {
         // 1. Herkunftsindex bereinigen.
         let matching_docs: Vec<DocId> = inner
             .doc_to_edges
-            .keys()
-            .copied()
+            .iter()
+            .map(|(doc, _)| doc)
             .filter(|d| matches(*d))
             .collect();
-        if !matching_docs.is_empty() {
-            let d2e = Arc::make_mut(&mut inner.doc_to_edges);
-            for doc_id in matching_docs {
-                d2e.remove(&doc_id);
-            }
+        for doc_id in matching_docs {
+            inner.doc_to_edges.remove(&doc_id);
         }
 
         // 2. Kanten mit passender Herkunft physisch entfernen (CSR und Pending, `D-150`).
