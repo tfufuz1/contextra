@@ -68,50 +68,6 @@ async fn test_insert_entity_direct_and_edge_direct_CASE_and_boundaries_body() {
     assert_eq!(graph.edge_count(), 1);
 }
 
-// ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-003]
-#[test]
-#[allow(non_snake_case)]
-fn test_persist_entity_edge_delete_persistence_CASE_direct_calls() {
-    crate::test_doubles::block_on(
-        test_persist_entity_edge_delete_persistence_CASE_direct_calls_body(),
-    )
-}
-
-#[allow(non_snake_case)]
-async fn test_persist_entity_edge_delete_persistence_CASE_direct_calls_body() {
-    use crate::test_doubles::InMemoryStorageEngine;
-
-    let storage = InMemoryStorageEngine::new(); // unwrap allowed
-
-    let graph = CsrGraph::new();
-    let tx = TxId::new(10);
-    let id1 = EntityId::new(1);
-    let id2 = EntityId::new(2);
-    let entity = Entity::new(id1, "P1", "Person");
-    let payload = PersistedEdgePayload {
-        weight: 0.9,
-        business_valid_from: None,
-        business_valid_to: None,
-        source_doc_id: None,
-    };
-
-    // Persist entity & edge directly
-    graph.persist_entity(&storage, tx, &entity).await.unwrap(); // unwrap allowed
-    graph
-        .persist_edge(&storage, tx, &id1, &id2, &payload)
-        .await
-        .unwrap(); // unwrap allowed
-    storage.commit(tx).await.unwrap(); // unwrap allowed
-
-    // Delete edge persistence
-    let tx2 = TxId::new(11);
-    graph
-        .delete_edge_persistence(&storage, tx2, &id1, &id2)
-        .await
-        .unwrap(); // unwrap allowed
-    storage.commit(tx2).await.unwrap(); // unwrap allowed
-}
-
 // ANCHOR[contextra-graph:SRC-CSR-TESTS-GRAPH-INDEX-TESTS-004]
 #[test]
 #[allow(non_snake_case)]
@@ -129,7 +85,7 @@ async fn test_load_from_storage_CASE_legacy_f32_weight_is_incompatible_body() {
     let storage = InMemoryStorageEngine::new();
     let tx = TxId::new(1);
     storage
-        .put(tx, b"__graph:edge:1:2", &0.75f32.to_le_bytes())
+        .put(tx, b"__graph:edge:1:2:-", &0.75f32.to_le_bytes())
         .await
         .unwrap(); // unwrap allowed
     storage.commit(tx).await.unwrap(); // unwrap allowed
@@ -166,7 +122,10 @@ async fn test_load_from_storage_CASE_invalid_key_is_counted_not_skipped_body() {
         source_doc_id: None,
     };
     let bytes = crate::codec::encode_edge_payload(&payload);
-    storage.put(tx, b"__graph:edge:1:2", &bytes).await.unwrap(); // unwrap allowed
+    storage
+        .put(tx, b"__graph:edge:1:2:-", &bytes)
+        .await
+        .unwrap(); // unwrap allowed
     storage
         .put(tx, b"__graph:edge:invalidkeywithoutcolon", &bytes)
         .await

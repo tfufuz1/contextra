@@ -9,7 +9,7 @@
 use ahash::AHashSet as HashSet;
 
 use contextra_ports::StorageEngine;
-use contextra_types::{ContextraError, Entity, EntityId, Result, SegmentCorruptDetail, TxId};
+use contextra_types::{ContextraError, DocId, EntityId, Result, SegmentCorruptDetail, TxId};
 
 use crate::codec::{self, CodecError};
 
@@ -17,61 +17,47 @@ use super::graph_index::mutations::{GraphBatch, GraphOp};
 use super::graph_write::CsrGraph;
 use super::types::{PersistedEdgePayload, GRAPH_EDGE_PREFIX, GRAPH_ENTITY_PREFIX};
 
-/// Lösch-Marker älterer Graph-Stände. Wird nur noch gelesen: Entfernen ist heute physisch
-/// (`D-150`), alte Marker dürfen gelöschte Entitäten aber nicht wiederbeleben.
-const LEGACY_ENTITY_DELETED_PREFIX: &[u8] = b"graph:entity:deleted:";
+/// Identität einer Kante: `(from, to, source)` (§5.3, `GX-12`).
+type EdgeIdentity = (EntityId, EntityId, Option<DocId>);
+
+/// Schlüssel `__graph:edge:{from}:{to}:{source|-}`; IDs dezimal.
+fn edge_key((from, to, source): EdgeIdentity) -> Vec<u8> {
+    let source = source.map_or_else(|| "-".to_owned(), |d| d.inner().to_string());
+    let mut key = GRAPH_EDGE_PREFIX.to_vec();
+    key.extend_from_slice(format!("{}:{}:{source}", from.inner(), to.inner()).as_bytes());
+    key
+}
+
+/// Zerlegt einen Kantenschlüssel streng; Altschlüssel mit zwei Segmenten sind ungültig.
+/// Der Fehler nennt den Grund für den `SegmentCorrupt`-Bericht.
+fn parse_edge_key(raw_key: &[u8]) -> std::result::Result<EdgeIdentity, Box<str>> {
+    let bad = |what: &str| -> Box<str> { format!("ungültiger Kanten-Key: {what}").into() };
+    let payload = raw_key
+        .get(GRAPH_EDGE_PREFIX.len()..)
+        .ok_or_else(|| bad("zu kurz"))?;
+    let payload = std::str::from_utf8(payload).map_err(|_| bad("kein UTF-8"))?;
+    let mut parts = payload.split(':');
+    let mut id = |name: &str| -> std::result::Result<u64, Box<str>> {
+        parts
+            .next()
+            .ok_or_else(|| bad(name))?
+            .parse()
+            .map_err(|_| bad(name))
+    };
+    let from = EntityId::new(id("from")?);
+    let to = EntityId::new(id("to")?);
+    let source = match parts.next() {
+        Some("-") => None,
+        Some(raw) => Some(DocId::new(raw.parse().map_err(|_| bad("source"))?)),
+        None => return Err(bad("source fehlt (Altformat)")),
+    };
+    if parts.next().is_some() {
+        return Err(bad("zu viele Segmente"));
+    }
+    Ok((from, to, source))
+}
 
 impl CsrGraph {
-    /// Persistiert eine einzelne Entity in den übergebenen Storage.
-    pub(crate) async fn persist_entity<S: StorageEngine + ?Sized>(
-        &self,
-        storage: &S,
-        tx: TxId,
-        entity: &Entity,
-    ) -> Result<()> {
-        let key = [GRAPH_ENTITY_PREFIX, entity.id.as_bytes().as_slice()].concat();
-        let value = codec::encode_entity(entity)?;
-        storage.put(tx, &key, &value).await
-    }
-
-    /// Persistiert eine einzelne Edge in den übergebenen Storage.
-    pub(crate) async fn persist_edge<S: StorageEngine + ?Sized>(
-        &self,
-        storage: &S,
-        tx: TxId,
-        from: &EntityId,
-        to: &EntityId,
-        payload: &PersistedEdgePayload,
-    ) -> Result<()> {
-        let key = [
-            GRAPH_EDGE_PREFIX,
-            from.as_bytes().as_slice(),
-            b":",
-            to.as_bytes().as_slice(),
-        ]
-        .concat();
-        let value = codec::encode_edge_payload(payload);
-        storage.put(tx, &key, &value).await
-    }
-
-    /// Löscht eine einzelne Edge aus dem übergebenen Storage.
-    pub(crate) async fn delete_edge_persistence<S: StorageEngine + ?Sized>(
-        &self,
-        storage: &S,
-        tx: TxId,
-        from: &EntityId,
-        to: &EntityId,
-    ) -> Result<()> {
-        let key = [
-            GRAPH_EDGE_PREFIX,
-            from.as_bytes().as_slice(),
-            b":",
-            to.as_bytes().as_slice(),
-        ]
-        .concat();
-        storage.delete(tx, &key).await
-    }
-
     /// Persistiert `batch` in `tx` und übernimmt ihn danach atomar in den Speicher.
     ///
     /// Reihenfolge: prüfen → schreiben → `apply`. Schlägt das Schreiben fehl, bleibt der
@@ -79,7 +65,7 @@ impl CsrGraph {
     /// der `CommitApplier` diesen Adapter (`D-118`).
     ///
     /// # Errors
-    /// `InvalidInput` bei ungültigem Kantengewicht; Fehler des Storage.
+    /// `InvalidInput` bei ungültiger Kante; Fehler des Storage.
     pub async fn apply_persisted<S: StorageEngine + ?Sized>(
         &self,
         storage: &S,
@@ -88,8 +74,14 @@ impl CsrGraph {
     ) -> Result<()> {
         batch.validate()?;
         for (pos, op) in batch.ops.iter().enumerate() {
+            let earlier = batch.ops.get(..pos).unwrap_or_default();
             match op {
-                GraphOp::UpsertEntity(entity) => self.persist_entity(storage, tx, entity).await?,
+                GraphOp::UpsertEntity(entity) => {
+                    let key = [GRAPH_ENTITY_PREFIX, entity.id.as_bytes().as_slice()].concat();
+                    storage
+                        .put(tx, &key, &codec::encode_entity(entity)?)
+                        .await?;
+                }
                 GraphOp::AddEdge(edge) => {
                     let payload = PersistedEdgePayload {
                         weight: edge.weight,
@@ -97,19 +89,23 @@ impl CsrGraph {
                         business_valid_to: edge.business_valid_to,
                         source_doc_id: edge.source_doc_id,
                     };
-                    self.persist_edge(storage, tx, &edge.from, &edge.to, &payload)
+                    let key = edge_key((edge.from, edge.to, edge.source_doc_id));
+                    storage
+                        .put(tx, &key, &codec::encode_edge_payload(&payload))
                         .await?;
                 }
                 GraphOp::RemoveEdge(from, to) => {
-                    self.delete_edge_persistence(storage, tx, from, to).await?;
+                    let hit = |f: EntityId, t: EntityId| f == *from && t == *to;
+                    for identity in self.edge_identities(hit, earlier) {
+                        storage.delete(tx, &edge_key(identity)).await?;
+                    }
                 }
                 GraphOp::RemoveEntity(entity) => {
                     let key = [GRAPH_ENTITY_PREFIX, entity.as_bytes().as_slice()].concat();
                     storage.delete(tx, &key).await?;
-                    let earlier = batch.ops.get(..pos).unwrap_or_default();
-                    for (from, to) in self.incident_edges(*entity, earlier) {
-                        self.delete_edge_persistence(storage, tx, &from, &to)
-                            .await?;
+                    let hit = |f: EntityId, t: EntityId| f == *entity || t == *entity;
+                    for identity in self.edge_identities(hit, earlier) {
+                        storage.delete(tx, &edge_key(identity)).await?;
                     }
                 }
             }
@@ -117,30 +113,28 @@ impl CsrGraph {
         self.apply(batch)
     }
 
-    /// Alle Kanten, die `entity` berühren: im veröffentlichten Stand und in `earlier`.
-    fn incident_edges(
+    /// Identitäten aller Kanten mit `hit(from, to)`: im veröffentlichten Stand und in `earlier`.
+    /// Doppelte Löschungen bereits entfernter Kanten sind harmlos.
+    fn edge_identities(
         &self,
-        entity: EntityId,
+        hit: impl Fn(EntityId, EntityId) -> bool,
         earlier: &[GraphOp],
-    ) -> HashSet<(EntityId, EntityId)> {
+    ) -> HashSet<EdgeIdentity> {
         let inner = self.inner_read();
         let mut edges = HashSet::new();
-        for i in 0..inner.reverse_map.len() {
-            let Some(&from) = inner.reverse_map.get(i) else {
-                continue;
-            };
+        for (i, &from) in inner.reverse_map.iter().enumerate() {
             for edge in inner.node_edges(i) {
                 if let Some(&to) = inner.reverse_map.get(edge.target) {
-                    if from == entity || to == entity {
-                        edges.insert((from, to));
+                    if hit(from, to) {
+                        edges.insert((from, to, edge.source_doc_id));
                     }
                 }
             }
         }
         for op in earlier {
             if let GraphOp::AddEdge(edge) = op {
-                if edge.from == entity || edge.to == entity {
-                    edges.insert((edge.from, edge.to));
+                if hit(edge.from, edge.to) {
+                    edges.insert((edge.from, edge.to, edge.source_doc_id));
                 }
             }
         }
@@ -150,17 +144,6 @@ impl CsrGraph {
     /// Lädt den kompletten Graph-Zustand aus dem Storage (beim Startup).
     pub async fn load_from_storage<S: StorageEngine + ?Sized>(storage: &S) -> Result<Self> {
         let graph = Self::new();
-
-        // 0. Deleted Entities (Tombstones) laden
-        let deleted_entries = storage.scan_prefix(LEGACY_ENTITY_DELETED_PREFIX).await?;
-        let mut deleted_entity_ids = HashSet::new();
-        for (raw_key, _) in deleted_entries {
-            if let Some(key_payload) = raw_key.get(LEGACY_ENTITY_DELETED_PREFIX.len()..) {
-                if let Ok(key_str) = std::str::from_utf8(key_payload) {
-                    deleted_entity_ids.insert(EntityId::from(key_str));
-                }
-            }
-        }
 
         // Defekte Datensätze werden gezählt und am Ende als ein Fehler gemeldet, nie ausgelassen.
         let mut defekt = DefektZaehler::default();
@@ -172,24 +155,28 @@ impl CsrGraph {
             let Some(entity) = defekt.pruefe(codec::decode_entity(&raw_value))? else {
                 continue;
             };
-            if deleted_entity_ids.contains(&entity.id) {
-                continue;
-            }
             graph.load_entity_direct(entity)?;
             entity_count += 1;
         }
 
-        // 2. Edges laden (`CGP3`); Key-Format: "__graph:edge:{from_id}:{to_id}"
+        // 2. Edges laden (`CGP3`); Key-Format: "__graph:edge:{from}:{to}:{source|-}"
         let edge_entries = storage.scan_prefix(GRAPH_EDGE_PREFIX).await?;
         let mut edge_count = 0usize;
         for (raw_key, raw_value) in edge_entries {
             let Some(p) = defekt.pruefe(codec::decode_edge_payload(&raw_value))? else {
                 continue;
             };
-            let Some((from_id, to_id)) = parse_edge_key(&raw_key) else {
-                defekt.zaehle("ungültiger Kanten-Key".into());
-                continue;
+            let (from_id, to_id, source) = match parse_edge_key(&raw_key) {
+                Ok(identity) => identity,
+                Err(grund) => {
+                    defekt.zaehle(grund);
+                    continue;
+                }
             };
+            if source != p.source_doc_id {
+                defekt.zaehle("Quelle im Kanten-Key passt nicht zum Payload".into());
+                continue;
+            }
             graph.load_edge_direct(
                 from_id,
                 to_id,
@@ -214,16 +201,6 @@ impl CsrGraph {
         );
         Ok(graph)
     }
-}
-
-/// Zerlegt `__graph:edge:{from}:{to}` in zwei `EntityId`.
-fn parse_edge_key(raw_key: &[u8]) -> Option<(EntityId, EntityId)> {
-    let payload = std::str::from_utf8(raw_key.get(GRAPH_EDGE_PREFIX.len()..)?);
-    let (from, to) = match payload {
-        Ok(p) => p.split_once(':')?,
-        Err(_) => return None,
-    };
-    Some((EntityId::from(from), EntityId::from(to)))
 }
 
 /// Zählt defekte Datensätze; Altformate brechen sofort mit `UnsupportedStoreVersion` ab.

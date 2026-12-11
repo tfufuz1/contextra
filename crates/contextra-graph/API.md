@@ -69,13 +69,9 @@ Die Rückbau-Kandidaten aus `D-33` sowie `path_rag::k_path`, `GraphIndexExt` und
 | Dritt-Crates | `parking_lot`, `arc-swap`, `ahash`, `serde`, `serde_json`, `blake3`, `bytes`, `tracing`, `thiserror`; `bincode` (**SOLL `R-7` / `F1.1`:** durch expliziten Binär-Codec ersetzen, `RUSTSEC-2025-0141`) | `--locked` über `Cargo.lock` |
 
 ## 4. Persistenz-Schlüsselformat (extern bindend)
-- `__graph:entity:{dec(EntityId)}` → `Entity` (Binär-Codec)
-- `__graph:edge:{dec(from)}:{dec(to)}` → `PersistedEdgePayload`
-- `graph:entity:deleted:{dec(id)}` → `u64 LE` (TxId)
-- `__graph:community:{dec(id)}` → `json(u64)`
-- `__graph:hyperedge:{id:016x}` → `HyperEdge::serialize()` (`DEC-07` kanonisch; Legacy-Dezimal-Key lesbar)
-- `__graph:hyperedge_by_entity:…`, `__graph:cascade_queue:{doc:016x}:{he:016x}`
-- **SOLL (`DEC-07`):** `CsrGraphConfig.key_prefix: Vec<u8>` (Default leer = byte-identisch, keine Migration).
+- `__graph:entity:{dec(EntityId)}` → `CGE3` (`codec::encode_entity`)
+- `__graph:edge:{dec(from)}:{dec(to)}:{dec(source)|-}` → `CGP3` (`codec::encode_edge_payload`); Kantenidentität `(from, to, source)` (graph `G5b`, RG-1). Die Quelle im Schlüssel muss zum Payload passen; Schlüssel mit zwei Segmenten (Altformat) und unlesbare Segmente zählen als defekt → `SegmentCorrupt`.
+- `EntityId(0)` und Quelle `DocId(0)` sind reserviert und werden als `InvalidInput` abgewiesen.
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 - **Breaking für `contextra-engine`:** Tier-A-Signaturen (§2.1–§2.2), `GraphIndex`/`GraphCollectionMutation`-Semantik, Schlüsselformat (§4), Feature-Namen. Pflicht: `cargo check --workspace --locked`.

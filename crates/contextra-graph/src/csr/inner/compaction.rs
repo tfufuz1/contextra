@@ -59,6 +59,15 @@ impl GraphInner {
     /// Liefert die Zahl der physisch entfernten Kanten. Danach gibt es keine Pending-Kanten
     /// mehr, und die Ausgangsgewichtssummen sind neu berechnet.
     pub(crate) fn retain_edges(&mut self, keep: impl Fn(usize, &EdgePayload) -> bool) -> usize {
+        self.rebuild_edges(|i, edges| edges.retain(|edge| keep(i, edge)))
+    }
+
+    /// Baut die CSR-Arrays neu; `filter(von, kanten)` darf die Kanten eines Knotens kürzen.
+    /// Die Kanten kommen in Einfügereihenfolge an (CSR, dann Pending), die neueste zuletzt.
+    pub(crate) fn rebuild_edges(
+        &mut self,
+        mut filter: impl FnMut(usize, &mut Vec<EdgePayload>),
+    ) -> usize {
         let num_nodes = self.reverse_map.len();
         let capacity = self.targets.len() + self.pending_edge_count;
         let mut offsets = Vec::with_capacity(num_nodes + 1);
@@ -73,7 +82,7 @@ impl GraphInner {
         for i in 0..num_nodes {
             let mut node_edges = self.node_edges(i);
             let before = node_edges.len();
-            node_edges.retain(|edge| keep(i, edge));
+            filter(i, &mut node_edges);
             removed += before - node_edges.len();
             node_edges.sort_by_key(|e| e.target);
             for edge in node_edges {
