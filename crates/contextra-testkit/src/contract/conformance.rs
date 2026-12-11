@@ -8,23 +8,23 @@
 /// Trait contract verification routines ensuring all trait methods are syntactically
 /// and semantically valid in generic contexts.
 pub mod check {
-    use crate::checkpoint::{Checkpoint, CheckpointCoordinator};
+    use contextra_ports::checkpoint::{Checkpoint, CheckpointCoordinator};
     #[allow(deprecated)]
-    use crate::embedding::TextGenerator;
-    use crate::embedding::{
+    use contextra_ports::embedding::TextGenerator;
+    use contextra_ports::embedding::{
         ContextSegment, EmbeddingProvider, LlmTextGenerator, LlmTextGeneratorStreaming,
         TextEmbeddingEngine,
     };
-    use crate::graph_index::GraphIndex;
-    use crate::lifecycle::{
+    use contextra_ports::graph_index::{AllSources, GraphIndex};
+    use contextra_ports::lifecycle::{
         ContextPreparer, GroundingAssessment, GroundingValidator, ResponseGroundingValidator,
     };
-    use crate::observability::DriftStatusProvider;
-    use crate::reranker::Reranker;
-    use crate::storage::StorageEngine;
-    use crate::text_index::{SegmentSynthesizer, TextIndex};
-    use crate::vector_index::{HybridSearchProvider, VectorIndex};
-    use crate::{
+    use contextra_ports::observability::DriftStatusProvider;
+    use contextra_ports::reranker::Reranker;
+    use contextra_ports::storage::StorageEngine;
+    use contextra_ports::text_index::{SegmentSynthesizer, TextIndex};
+    use contextra_ports::vector_index::{HybridSearchProvider, VectorIndex};
+    use contextra_ports::{
         BoxFuture, BoxStream, ContextChunk, DocId, EntityId, RequestContext, RerankResult, Result,
         TenantId, TokenBudget, TxId, WorkflowState,
     };
@@ -40,13 +40,9 @@ pub mod check {
     }
 
     /// Verifies that [`CheckpointCoordinator`] methods can be invoked in generic contexts.
-    pub async fn assert_checkpoint_coordinator_contract<T: CheckpointCoordinator>(
-        t: &T,
-        tx: TxId,
-        metadata: serde_json::Value,
-    ) {
+    pub async fn assert_checkpoint_coordinator_contract<T: CheckpointCoordinator>(t: &T, tx: TxId) {
         drop(
-            t.create_named_checkpoint("name", "coll", 0, tx, metadata)
+            t.create_named_checkpoint("name", "coll", 0, tx, Default::default())
                 .await,
         );
         drop(t.restore_named_checkpoint("name").await);
@@ -66,16 +62,10 @@ pub mod check {
     }
 
     /// Verifies that [`GraphIndex`] methods can be invoked.
-    pub fn assert_graph_index_contract<T: GraphIndex>(
-        t: &T,
-        tx: TxId,
-        e1: EntityId,
-        e2: EntityId,
-    ) {
-        drop(t.remove_edge(tx, e1, e2));
-        drop(t.add_bidirectional(tx, e1, e2, "rel"));
-        drop(t.multi_traverse(&[e1, e2], 2));
-        drop(t.multi_traverse_at(&[e1, e2], 2, 0));
+    pub fn assert_graph_index_contract<T: GraphIndex>(t: &T, e1: EntityId, e2: EntityId) {
+        drop(t.traverse_at(e1, 2, &AllSources));
+        drop(t.multi_traverse_at(&[e1, e2], 2, &AllSources));
+        drop(t.stats());
     }
 
     /// Verifies that [`GroundingValidator`], [`ResponseGroundingValidator`], and [`ContextPreparer`] can be invoked.
@@ -156,19 +146,19 @@ pub mod check {
         drop(t.scan_bounded(Bound::Included(key), Bound::Excluded(key), 10, None));
     }
 
-    /// Verifies that [`crate::vfs::VfsFile`] methods can be invoked in generic contexts.
-    pub fn assert_vfs_file_contract<F: crate::vfs::VfsFile>(f: &F, buf: &mut [u8]) {
+    /// Verifies that [`contextra_ports::vfs::VfsFile`] methods can be invoked in generic contexts.
+    pub fn assert_vfs_file_contract<F: contextra_ports::vfs::VfsFile>(f: &F, buf: &mut [u8]) {
         drop(f.write_at(buf, 0));
         drop(f.set_len(0));
         drop(f.sync_data());
         drop(f.sync_all());
     }
 
-    /// Verifies that [`crate::gate::ReadGate`] methods can be invoked in generic contexts.
-    pub fn assert_read_gate_contract<G: crate::gate::ReadGate>(
+    /// Verifies that [`contextra_ports::gate::ReadGate`] methods can be invoked in generic contexts.
+    pub fn assert_read_gate_contract<G: contextra_ports::gate::ReadGate>(
         g: &G,
         raw_key: &[u8],
-        seq: crate::Seq,
+        seq: contextra_ports::Seq,
         tenant: TenantId,
         doc: DocId,
     ) {
@@ -182,13 +172,12 @@ pub mod check {
         let _ = g.gated_seq(raw_key);
     }
 
-    /// Verifies that [`crate::seal::RecordSealer`] methods can be invoked under `stage2`.
-    #[cfg(feature = "stage2")]
-    pub fn assert_seal_contract<S: crate::seal::RecordSealer>(
+    /// Verifies that [`crate::contract::seal::RecordSealer`] methods can be invoked under `stage2`.
+    pub fn assert_seal_contract<S: crate::contract::seal::RecordSealer>(
         s: &S,
-        ctx: &crate::seal::SealCtx,
+        ctx: &crate::contract::seal::SealCtx,
         key: &[u8],
-        scope: &crate::erasure::KeyScope,
+        scope: &contextra_ports::erasure::KeyScope,
     ) {
         drop(s.seal(ctx, key, b"plain"));
         drop(s.open(key, b"env"));
@@ -196,17 +185,17 @@ pub mod check {
         drop(s.make_slots_durable());
     }
 
-    /// Verifies that [`crate::erasure::ErasureLayer`] and [`crate::erasure::ErasureKernel`] methods can be invoked.
+    /// Verifies that [`contextra_ports::erasure::ErasureLayer`] and [`contextra_ports::erasure::ErasureKernel`] methods can be invoked.
     pub fn assert_erasure_contract<
-        E: crate::erasure::ErasureLayer,
-        K: crate::erasure::ErasureKernel,
+        E: contextra_ports::erasure::ErasureLayer,
+        K: contextra_ports::erasure::ErasureKernel,
     >(
         e: &E,
         k: &K,
-        scope: &crate::erasure::ResolvedScope,
-        cx: &crate::erasure::PurgeCx<'_>,
-        req: &crate::erasure::EraseRequest,
-        id: crate::ErasureId,
+        scope: &contextra_ports::erasure::ResolvedScope,
+        cx: &contextra_ports::erasure::PurgeCx<'_>,
+        req: &contextra_ports::erasure::EraseRequest,
+        id: contextra_ports::ErasureId,
     ) {
         drop(e.layer());
         drop(e.on_gate(scope));
@@ -224,49 +213,12 @@ pub mod check {
         drop(k.store_scanners());
     }
 
-    /// Verifies dynamic object-safety and evaluation conformance of [`crate::policy::EgressPolicy`].
-    pub fn assert_egress_policy_contract<T: crate::policy::EgressPolicy>(
+    /// Verifies dynamic object-safety and evaluation conformance of [`contextra_ports::policy::EgressPolicy`].
+    pub fn assert_egress_policy_contract<T: contextra_ports::policy::EgressPolicy>(
         t: &T,
         ctx: &RequestContext,
         payload: &str,
     ) {
         drop(t.evaluate(ctx, payload));
-    }
-
-    /// Internal visitor conformance verification for KV deserialization.
-    pub fn assert_visitor_methods() {
-        use serde::de::Visitor;
-        struct TestVisitor;
-        impl<'de> Visitor<'de> for TestVisitor {
-            type Value = ();
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                write!(formatter, "test")
-            }
-            fn visit_bytes<E>(self, _v: &[u8]) -> std::result::Result<Self::Value, E> {
-                Ok(())
-            }
-            fn visit_byte_buf<E>(self, _v: Vec<u8>) -> std::result::Result<Self::Value, E> {
-                Ok(())
-            }
-            fn visit_seq<A>(self, _seq: A) -> std::result::Result<Self::Value, A::Error>
-            where
-                A: serde::de::SeqAccess<'de>,
-            {
-                Ok(())
-            }
-        }
-        drop(TestVisitor.visit_bytes::<serde::de::value::Error>(&[]));
-        drop(TestVisitor.visit_byte_buf::<serde::de::value::Error>(vec![]));
-        let _ = "deserialize_bytes";
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::check::*;
-
-    #[test]
-    fn test_trait_conformance_compiles() {
-        assert_visitor_methods();
     }
 }

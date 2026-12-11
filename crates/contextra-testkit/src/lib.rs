@@ -40,6 +40,8 @@
 // ANCHOR[contextra-testkit:MOD-CONFORMANCE-001]
 /// Modul mit standardisierten Konformitätsprüfsuiten für Contextra-Port-Traits.
 pub mod conformance;
+/// Vertragsprüfungen für Port-Implementierungen (aus `contextra-ports`, F1.3).
+pub mod contract;
 
 /// Absturzfähiges Dateisystem und systematische Crash-Schleife.
 #[cfg(feature = "erasure-conformance")]
@@ -127,40 +129,70 @@ pub use mocks::*;
 pub use reference_model::{RefOp, ReferenceModel};
 
 // ANCHOR[contextra-testkit:MINT-WITNESS-001]
-/// Hilfsfunktion zum Erzeugen eines synthetischen [`contextra_ports::scanner::LayerWitness`].
+/// Erzeugt einen synthetischen [`contextra_ports::scanner::LayerWitness`] für Tests.
 ///
-/// **Zweck:** Ermöglicht Testsuiten das Instanziieren von Bereinigungs- und Scan-Zeugen
-/// (Witnesses), ohne echte Platten-Scans oder kryptografische Prüfungen durchführen zu müssen.
+/// Läuft über den öffentlichen Prägepfad (`LayerScanner::scan` → `ScanSession::finish`),
+/// nicht über einen Test-Feature-Schalter in `contextra-ports` (I-PORT-3, INV-WITNESS-MINT-1).
+/// Der Scanner meldet `scanned` Einheiten, davon `remaining` als Restbestand, und eine
+/// bestandene Positivkontrolle. Die Messzeit kommt aus einer `ManualClock` bei 0.
 ///
-/// **Ablauf:**
-/// 1. Überführt das übergebene Layer-Argument in ein `WitnessLayer`.
-/// 2. Ruft die interne Port-Funktion `mint_witness_for_testkit` mit synthetischen Werten
-///    (fixer Hash `[0xFE; 32]`, Sequenznummer `0`) auf.
-///
-/// **Vorbedingungen:** Nur aktiv unter dem Feature-Flag `erasure-conformance`.
-/// **Rückgabe:** Ein fertig initialisiertes `LayerWitness`-Objekt.
-///
-/// # Beispiel
-/// ```rust,ignore
-/// use contextra_testkit::mint_witness_for_tests;
-/// use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
-///
-/// let witness = mint_witness_for_tests(WitnessLayer::Wal, 100, 0, ScanTechnique::FullScan);
-/// assert_eq!(witness.scanned_keys(), 100);
-/// ```
+/// # Fehler
+/// Wie `ScanSession::finish`, etwa `scanned == 0` bei aktiver Messart.
 #[cfg(feature = "erasure-conformance")]
 pub fn mint_witness_for_tests(
     layer: impl Into<contextra_ports::scanner::WitnessLayer>,
     scanned: u64,
     remaining: u64,
     technique: contextra_ports::scanner::ScanTechnique,
-) -> contextra_ports::scanner::LayerWitness {
-    contextra_ports::scanner::mint_witness_for_testkit(
-        layer.into(),
+) -> contextra_types::Result<contextra_ports::scanner::LayerWitness> {
+    use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
+
+    struct SyntheticScanner {
+        layer: WitnessLayer,
+        scanned: u64,
+        remaining: u64,
+    }
+
+    impl LayerScanner for SyntheticScanner {
+        fn layer(&self) -> WitnessLayer {
+            self.layer.clone()
+        }
+
+        fn scan_units(
+            &self,
+            session: &mut ScanSession,
+            _ctx: &contextra_types::RequestContext,
+            _scope: &contextra_ports::erasure::ResolvedScope,
+        ) -> contextra_types::Result<()> {
+            session.record_control_match();
+            for i in 0..self.scanned {
+                let mut unit = [0xFE; 32];
+                unit[..8].copy_from_slice(&i.to_le_bytes());
+                session.record_unit(unit, i < self.remaining);
+            }
+            Ok(())
+        }
+    }
+
+    let tenant = contextra_types::TenantId::try_new(1)?;
+    let target = contextra_types::EraseTarget::Tenant { tenant };
+    let keys = contextra_ports::KeyScope::new(vec![(
+        contextra_ports::KeyPattern::Prefix(b"t:1:".to_vec()),
+        contextra_ports::Verdict::In,
+    )])?;
+    let scope = contextra_ports::ResolvedScope::new(
+        contextra_types::ErasureId::new([0xFE; 16]),
+        target.kind(),
+        &target,
+        keys,
+        Vec::new(),
+        0,
+    );
+    let ctx = contextra_types::RequestContext::new(tenant, contextra_types::TxId(0));
+    let scanner = SyntheticScanner {
+        layer: layer.into(),
         scanned,
         remaining,
-        technique,
-        [0xFE; 32],
-        0,
-    )
+    };
+    scanner.scan(&ctx, &scope, technique, &ManualClock::new(0))
 }

@@ -112,16 +112,3 @@ impl LayerWitness {
         self.measured_at
     }
 }
-
-/// Hilfsfunktion zur Witness-Erzeugung ausschließlich für Testzwecke (`testkit`-Feature).
-#[cfg(any(test, feature = "testkit"))]
-pub fn mint_witness_for_testkit(
-    layer: WitnessLayer,
-    scanned: u64,
-    remaining: u64,
-    technique: ScanTechnique,
-    digest: [u8; 32],
-    measured_at: u64,
-) -> LayerWitness {
-    LayerWitness::new(layer, scanned, remaining, technique, digest, measured_at)
-}
