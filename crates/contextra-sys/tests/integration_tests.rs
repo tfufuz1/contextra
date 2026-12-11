@@ -12,9 +12,8 @@ use std::io::{Read, Write};
 use tempfile::tempdir;
 
 use contextra_sys::{
-    durable_flush_dir, durable_flush_file, ensure_fd_limit, mmap_readonly, set_fd_limit,
-    set_restrictive_file_acl, verify_file_acl_owner_only, write_all_durable, DurableFile, Error,
-    SealedFile, SealedMap,
+    durable_flush_file, ensure_fd_limit, mmap_readonly, set_fd_limit, set_restrictive_file_acl,
+    verify_file_acl_owner_only, write_all_durable, DurableFile, Error, SealedFile, SealedMap,
 };
 
 #[test]
@@ -45,7 +44,7 @@ fn test_durability_file_and_directory_lifecycle() {
     }
 
     // Test directory flush
-    durable_flush_dir(dir.path()).expect("durable flush directory");
+    contextra_sys::sync_dir(dir.path()).expect("sync directory");
 }
 
 #[test]
