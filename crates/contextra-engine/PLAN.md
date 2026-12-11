@@ -49,7 +49,7 @@ Orchestriert Dokumentoperationen und Abruf: Vorbereitung eines atomaren Commits,
 | EN-7 | P2 | Dekodierfehler werden verschluckt: `if let Ok(rec)` im Applier, `else { continue }` in der Hydration, `.ok()` in `parse_manifest_key`. Verstoß gegen `D-93`. | `apply/mod.rs`, `search/hydrate.rs` |
 | EN-8 | P2 | Hydration liest je Treffer einzeln statt mit einem `multi_get_at`; Textsignal ist O(erlaubte Slots × Terme × Tokens) und läuft unter dem Sicht-Lock. | `search/hydrate.rs`, `signals.rs` |
 | EN-10 | P1 | ✔ behoben: `parse_manifest_key` verwarf Mandant 0 (`SYSTEM`), Manifeste blieben nach `delete` in der Sicht. | `apply/mod.rs` |
-| EN-9 | P2 | Ungenutzt: Kanten `checkpoint`, `text`, `vector`, `tracing`; `filter.rs` (429 Zeilen) ohne Nutzer; `compact_retired_ratio` ohne Wirkung. | Wurzel `RP-1`, `RP-3` |
+| EN-9 | P2 | ✔ behoben (Schritt 9). Ungenutzt war: Kanten `checkpoint`, `text`, `vector`, `tracing`; `filter.rs` (429 Zeilen) ohne Nutzer; `compact_retired_ratio` ohne Wirkung. | Wurzel `RP-1`, `RP-3` |
 
 ## 4. Abhängigkeiten
 
@@ -123,7 +123,7 @@ Ein Schritt = ein Commit auf `main`; Test zuerst.
 | 7 | P0.2 | Testtriage nach Wurzel-Anhang C (RF-6): rote Module aus `integration` nehmen, Ratschenliste, `document_lifecycle` und `supersedes_semantics` portieren (Regeln `E-53` **nicht** löschen) | `cargo test -p contextra-engine --locked` | Build grün, Liste vollständig | M |
 | 7a | `E-53`, `GX-10` | Schreibpfad für Ersetzungs-Links: `link_supersedes`/`unlink_supersedes` als KV-Einträge im selben Commit, `EngineApplier` pflegt `supersedes`, Laden in `Engine::open`, Gültigkeit ab `seq` des Links. Neues KV-Schlüsselformat, daher Rückfrage vor Umsetzung | `supersedes_semantics.rs` portieren (rot: keine Link-API) | Datei aus der Ratsche, Regeln 1–4 Ende-zu-Ende grün | M |
 | 8 | P1.4, P1.5 | Klassen C (Crash) und T portieren, `one_fsync_per_document` | je Datei der Nachfolgetest | Liste ohne C und T | L ✔ 2026-12-11 |
-| 9 | RP-1, RP-3 | EN-9: Kanten und `filter.rs` entfernen; Filterfälle vorher nach `types` | Lint `unused_crate_dependencies` | grün | S |
+| 9 | RP-1, RP-3 | EN-9: Kanten und `filter.rs` entfernen; Filterfälle vorher nach `types` | Lint `unused_crate_dependencies` | grün | S ✔ 2026-12-11 |
 | 10 | P2.5 | `SearchQuery.filter: Option<FilterExpr>` vor Score anwenden | `filter_applies_before_topk` | grün | M |
 | 11 | P2 | EN-8: `multi_get_at`; Scoring nicht unter dem Schreib-Lock halten (Messung zuerst) | Zähler über Attrappe | 1 Aufruf je Suche | M |
 | 12 | P1.3 | `D-95`: `retired_ratio` verdrahten (`compact_collection`) oder per Registereintrag zurückstellen | `compaction_triggers_at_retired_ratio` | Entscheidung dokumentiert | M |
@@ -174,6 +174,8 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das gehört zum ersten Code-Commit (Schritt 1 bis 3).
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11: Schritt 9 (EN-9). `src/filter.rs` entfernt (kein Nutzer; `MetadataFilter`, `FilterOp`, `extract_memory_type` waren tot). Die Grenzprüfung lebt jetzt als `FilterExpr::validate_bounds` samt `MAX_FILTER_DEPTH`/`MAX_FILTER_NODES` in `contextra-types` (Test `validate_bounds_limits_depth_and_nodes`), Schritt 10 ruft sie auf. `Cargo.toml`: Kanten `checkpoint`, `text`, `vector`, `graph`, `tracing` und `serde_json` sowie die Features `graph` und `background-maintenance` entfernt (ohne Code). `text` und `vector` kommen mit Schritt 14 zurück. `capabilities.toml` bleibt unverändert (`may_depend_on` ist eine Obergrenze; Anpassung braucht Rückfrage). Die nicht kompilierten Altdateien in `tests/` (Ratsche) nutzen weiter `vector`/`graph`; sie müssen beim Portieren die Kante neu begründen. Ein Lint `unused_crate_dependencies` ist nicht eingeschaltet; die Prüfung war manuell per `rg` je Abhängigkeit. `check`, `clippy -D warnings` (engine, types) und alle Engine- und Arch-Tests grün.
 
 - 2026-12-11 (Gate `erasure_gates`): G-2 bei `erasure/mod.rs` `blocked_bitmap` behoben. Der fehlende Eintrag heißt fachlich „nichts gesperrt“, daher jetzt ausdrücklich `map_or_else(RoaringBitmap::new, …)` statt `unwrap_or_default()`; Verhalten unverändert. Die G-3-Baseline (`crud/kv.rs`, `crud/read.rs`, `crud/update.rs`, `contextra_impl/crud.rs`, 16 Altlasten) war veraltet und ist auf 0 gesenkt (Ratsche).
 

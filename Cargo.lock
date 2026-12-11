@@ -471,25 +471,19 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "bytes",
- "contextra-checkpoint",
  "contextra-crypto",
- "contextra-graph",
  "contextra-ports",
  "contextra-store",
  "contextra-testkit",
- "contextra-text",
  "contextra-types",
- "contextra-vector",
  "loom",
  "parking_lot",
  "proptest",
  "rayon",
  "roaring",
  "serde",
- "serde_json",
  "tempfile",
  "tokio",
- "tracing",
 ]
 
 [[package]]

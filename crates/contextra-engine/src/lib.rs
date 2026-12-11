@@ -27,7 +27,6 @@ pub mod collection;
 pub mod commit;
 pub mod engine;
 pub mod erasure;
-pub mod filter;
 pub mod metrics_names;
 pub mod packer;
 pub mod search;

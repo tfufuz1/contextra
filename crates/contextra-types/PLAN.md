@@ -209,6 +209,7 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 11.12.2026 | `HEAD` | Engine-Schritt 9: `FilterExpr::validate_bounds` mit `MAX_FILTER_DEPTH`/`MAX_FILTER_NODES` aus `contextra-engine/src/filter.rs` übernommen; Test `validate_bounds_limits_depth_and_nodes` | EN-9 |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-126 |
 | 09.12.2026 | `84f79ae2f` | Schritt 1: `ErrorClass` und `class()` (ohne Wildcard), `retryable()` nur `Overloaded`; Test `error_class_suite` | D-110 |
 | 10.12.2026 | `HEAD` | Schritt 4 (alt): Variante `ContextraError::Bincode` und Abhängigkeit `bincode` entfernt; Golden-Tests der Kennungen auf JSON; Arch-Gate `f15_types_ohne_bincode`. `text` behält eigenes `bincode` bis `text` `F1.5` | D-126 |
