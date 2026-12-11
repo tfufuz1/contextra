@@ -327,6 +327,11 @@ impl BlockCache {
         self.shards.iter().map(|s| s.current_bytes()).sum()
     }
 
+    /// Gesamtkapazität aller Shards in Bytes (Obergrenze von [`Self::current_bytes`]).
+    pub fn capacity_bytes(&self) -> usize {
+        self.shards.iter().map(|s| s.capacity_bytes()).sum()
+    }
+
     /// Evicts all cached blocks belonging to `file_id` across all shards.
     pub fn evict_file(&self, file_id: u64) {
         for shard in &self.shards {
@@ -349,15 +354,16 @@ pub fn create_block_cache(capacity_mb: usize) -> Arc<BlockCache> {
 }
 
 /// Creates a new block cache instance with configurable shard count. Capacity is in MB.
+///
+/// Die Gesamtkapazität ist genau `capacity_mb` (gleich auf die Shards verteilt, Rest
+/// abgerundet); es gibt keine Untergrenze, damit das RAM-Budget gilt (`SB-19`).
 pub fn create_block_cache_with_shards(capacity_mb: usize, num_shards: usize) -> Arc<BlockCache> {
     let num_shards = num_shards.max(1);
-    // Enforce a minimum total block cache floor of 512 MB to ensure realistic working set coverage
-    // and prevent severe cache thrashing on production / benchmark random-read workloads.
-    let total_bytes = capacity_mb
-        .saturating_mul(1024 * 1024)
-        .clamp(512 * 1024 * 1024, 8 * 1024 * 1024 * 1024);
-    let per_shard_bytes = (total_bytes / num_shards).max(64 * 1024);
-    Arc::new(BlockCache::new_with_shards(per_shard_bytes, num_shards))
+    let total_bytes = capacity_mb.saturating_mul(1024 * 1024);
+    Arc::new(BlockCache::new_with_shards(
+        total_bytes / num_shards,
+        num_shards,
+    ))
 }
 
 /// Block size for SSTable data blocks (4KB).

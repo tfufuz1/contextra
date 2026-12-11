@@ -444,7 +444,9 @@ impl LsmStorage {
         }
 
         sst_files.sort();
-        let block_cache = create_block_cache_with_shards(64, config.block_cache_shards);
+        // SPEC §11 (`ResourceBudget`): Block-Cache erhält 25 % von `max_ram_mb` (`SB-19`).
+        let block_cache_mb = usize::try_from(config.max_ram_mb / 4).unwrap_or(usize::MAX);
+        let block_cache = create_block_cache_with_shards(block_cache_mb, config.block_cache_shards);
         let mut sstables_vec = Vec::new();
         let mut max_sst_seq = 0u64;
         let mut initial_state = super::catalog_state::CatalogState::default();
