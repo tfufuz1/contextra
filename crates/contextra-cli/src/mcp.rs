@@ -1,120 +1,60 @@
-//! `contextra mcp`: Provider-Fabrik (`D-48`) und Start des Stdio-Servers.
+//! `contextra mcp`: Provider-Konfiguration auflösen und Stdio-Server starten.
+//!
+//! Die Provider-Fabrik (`D-48`, `D-138`) ruft die Fassade auf; die CLI liefert nur die
+//! Konfiguration aus Argumenten und Umgebung (I-FAS-1, keine Kante zu `infer-http`).
 
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
 
-use contextra_infer_http::{Dialect, OllamaClient, OllamaConfig, OllamaEmbedder};
+use contextra::provider::{ProviderConfig, ProviderKind};
+use contextra::ProviderStatus;
 use contextra_mcp::{McpServer, NoEmbedder};
-use contextra_ports::EmbeddingProvider;
 
 use crate::McpArgs;
 
-/// Aus Argumenten und Umgebung aufgelöste Embedder-Einstellung.
-#[derive(Debug, PartialEq, Eq)]
-struct EmbedderSetting {
-    dialect: Dialect,
-    base_url: Option<String>,
-    model: Option<String>,
-}
-
-/// Argument vor `CONTEXTRA_EMBEDDER` vor `CONTEXTRA_EMBEDDING_PROVIDER`; `None` = degradiert.
-fn resolve(
-    args: &McpArgs,
-    env: &BTreeMap<String, String>,
-) -> Result<Option<EmbedderSetting>, String> {
-    let var = |name: &str| env.get(name).filter(|v| !v.trim().is_empty()).cloned();
-    let name = args
-        .embedder
-        .clone()
-        .or_else(|| var("CONTEXTRA_EMBEDDER"))
-        .or_else(|| var("CONTEXTRA_EMBEDDING_PROVIDER"));
-    let dialect = match name.as_deref().map(str::trim) {
-        None | Some("none") => return Ok(None),
-        Some("ollama") => Dialect::Ollama,
-        Some("openai") => Dialect::OpenAi,
-        Some(other) => {
-            return Err(format!(
-                "Unbekannter Embedder '{other}' (ollama | openai | none)"
-            ))
-        }
-    };
-    Ok(Some(EmbedderSetting {
-        dialect,
-        base_url: args
-            .embed_url
-            .clone()
-            .or_else(|| var("CONTEXTRA_EMBEDDING_BASE_URL")),
-        model: args
-            .embed_model
-            .clone()
-            .or_else(|| var("CONTEXTRA_EMBEDDING_MODEL")),
-    }))
-}
-
-/// Fingerprint-Bytes, die beim Anlegen einer Collection gebunden werden (`D-48`).
-///
-/// Anbieter, Modell und Dimension; ein Wechsel eines Teils ergibt andere Bytes, und die
-/// Engine weist die Neubindung mit `ModelMismatch` ab.
-fn fingerprint_bytes(dialect: Dialect, model: &str, dim: usize) -> Vec<u8> {
-    let provider = match dialect {
-        Dialect::Ollama => "ollama",
-        Dialect::OpenAi => "openai",
-    };
-    format!("{provider}:{model}:{dim}").into_bytes()
-}
-
-/// Baut den Embedder und ermittelt die Dimension per Probe-Aufruf.
-async fn connect(
-    setting: EmbedderSetting,
-) -> Result<(Arc<dyn EmbeddingProvider>, Vec<u8>), String> {
-    let mut config = OllamaConfig {
-        dialect: setting.dialect,
-        // D-48: 10 s je Batch, höchstens eine Wiederholung.
-        request_timeout: std::time::Duration::from_secs(10),
-        max_retries: 2,
-        ..OllamaConfig::default()
-    };
-    if let Some(url) = setting.base_url {
-        config.base_url = url;
+/// Argument vor `CONTEXTRA_EMBEDDER` vor `CONTEXTRA_EMBEDDING_PROVIDER`; `none` = degradiert.
+fn resolve(args: &McpArgs, env: &BTreeMap<String, String>) -> Result<ProviderConfig, String> {
+    let mut config = ProviderConfig::from_env(env).map_err(|e| e.to_string())?;
+    if let Some(name) = &args.embedder {
+        config.kind = name.parse::<ProviderKind>().map_err(|e| e.to_string())?;
     }
-    if let Some(model) = setting.model {
-        config.model = model;
+    if let Some(url) = &args.embed_url {
+        config.base_url = Some(url.clone());
     }
-    let probe = OllamaClient::with_config(config.clone())
-        .embed(&config.model, "contextra startup probe")
-        .await
-        .map_err(|e| e.to_string())?;
-    let dim = probe.len();
-    if !probe.iter().any(|x| *x != 0.0) || !probe.iter().all(|x| x.is_finite()) {
-        return Err("Probe-Vektor ist leer, null oder nicht endlich".into());
+    if let Some(model) = &args.embed_model {
+        config.model = Some(model.clone());
     }
-    let fingerprint = fingerprint_bytes(config.dialect, &config.model, dim);
-    let embedder = OllamaEmbedder::with_config(config).with_expected_dimension(dim);
-    Ok((Arc::new(embedder), fingerprint))
+    Ok(config)
 }
 
 /// Startet den Server und blockiert bis zum Ende von stdin.
 ///
 /// # Errors
-/// Bei unbekanntem Embedder-Namen oder wenn Datenbank bzw. Transport scheitern.
+/// Bei ungültiger Provider-Konfiguration oder wenn Datenbank bzw. Transport scheitern.
 pub async fn serve(args: McpArgs, env: BTreeMap<String, String>) -> Result<(), Box<dyn Error>> {
-    let connected = match resolve(&args, &env)? {
-        Some(setting) => match connect(setting).await {
-            Ok(connected) => Some(connected),
-            Err(e) => {
-                tracing::warn!(error = %e, "Embedder nicht erreichbar, Start im degradierten Modus");
-                None
-            }
-        },
-        None => None,
+    let provider = resolve(&args, &env)?;
+    // Die Dimension bindet jede Collection beim Anlegen selbst (`D-141`). Ein Abgleich
+    // gegen bereits gebundene Fingerprints beim Start fehlt, bis die Engine ihn
+    // offenlegt (`FA-02`).
+    let db = contextra::builder(&args.data_dir)
+        .with_provider(provider)
+        .build()
+        .await?;
+    let ready = match db.provider() {
+        ProviderStatus::Ready {
+            embedder,
+            fingerprint,
+            ..
+        } => Some((Arc::clone(embedder), fingerprint.clone())),
+        ProviderStatus::Unreachable(why) => {
+            tracing::warn!(error = %why, "Embedder nicht erreichbar, Start im degradierten Modus");
+            None
+        }
+        ProviderStatus::Disabled => None,
     };
-
-    // Die Dimension bindet jede Collection beim Anlegen selbst (`D-141`); die Instanz
-    // wird deshalb in beiden Modi gleich geöffnet. Ein Abgleich gegen bereits gebundene
-    // Fingerprints beim Start fehlt, bis die Engine ihn offenlegt (`FA-02`).
-    let db = Arc::new(contextra::open(&args.data_dir).await?);
-    let server = match connected {
+    let db = Arc::new(db);
+    let server = match ready {
         Some((embedder, fingerprint)) => {
             McpServer::with_write_permission(db, embedder, args.allow_write)?
                 .with_embedding_fingerprint(fingerprint)
@@ -138,6 +78,7 @@ pub async fn serve(args: McpArgs, env: BTreeMap<String, String>) -> Result<(), B
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -157,20 +98,33 @@ mod tests {
             "CONTEXTRA_EMBEDDING_PROVIDER".to_string(),
             "ollama".to_string(),
         )]);
-        let dialect = |a: &McpArgs| resolve(a, &env).map(|s| s.map(|s| s.dialect));
-        assert_eq!(dialect(&args(None)), Ok(Some(Dialect::Ollama)));
-        assert_eq!(dialect(&args(Some("openai"))), Ok(Some(Dialect::OpenAi)));
-        assert_eq!(dialect(&args(Some("none"))), Ok(None));
-        assert!(dialect(&args(Some("onxx"))).is_err());
-        assert_eq!(resolve(&args(None), &BTreeMap::new()), Ok(None));
+        let kind = |a: &McpArgs| resolve(a, &env).map(|c| c.kind);
+        assert_eq!(kind(&args(None)), Ok(ProviderKind::Ollama));
+        assert_eq!(kind(&args(Some("openai"))), Ok(ProviderKind::OpenAi));
+        assert_eq!(kind(&args(Some("none"))), Ok(ProviderKind::None));
+        assert!(kind(&args(Some("onxx"))).is_err());
+        assert_eq!(
+            resolve(&args(None), &BTreeMap::new()).map(|c| c.kind),
+            Ok(ProviderKind::None)
+        );
     }
 
     #[test]
-    fn fingerprint_distinguishes_provider_model_and_dimension() {
-        let base = fingerprint_bytes(Dialect::Ollama, "nomic", 768);
-        assert_eq!(base, b"ollama:nomic:768".to_vec());
-        assert_ne!(base, fingerprint_bytes(Dialect::OpenAi, "nomic", 768));
-        assert_ne!(base, fingerprint_bytes(Dialect::Ollama, "bge", 768));
-        assert_ne!(base, fingerprint_bytes(Dialect::Ollama, "nomic", 384));
+    fn url_and_model_arguments_beat_env() {
+        let env = BTreeMap::from([
+            (
+                "CONTEXTRA_EMBEDDING_BASE_URL".to_string(),
+                "http://127.0.0.1:1".to_string(),
+            ),
+            (
+                "CONTEXTRA_EMBEDDING_MODEL".to_string(),
+                "env-modell".to_string(),
+            ),
+        ]);
+        let mut a = args(Some("ollama"));
+        a.embed_model = Some("arg-modell".into());
+        let config = resolve(&a, &env).unwrap();
+        assert_eq!(config.base_url.as_deref(), Some("http://127.0.0.1:1"));
+        assert_eq!(config.model.as_deref(), Some("arg-modell"));
     }
 }

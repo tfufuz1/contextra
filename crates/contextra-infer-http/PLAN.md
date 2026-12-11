@@ -60,7 +60,7 @@ HTTP-Anbindung an Embedding-Dienste (Ollama, OpenAI-kompatibel) und hinter dem F
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
 | intern | `ports`, `types` (je über Compat-Feature) | `ports`, `types` fest | Fabrik braucht beide immer |
-| Nutzer | `cli` (direkt am Client) | `contextra` ruft die Fabrik | `D-141` |
+| Nutzer | `contextra` ruft die Fabrik (seit 11.12.2026) | `contextra` ruft die Fabrik | `D-141` |
 
 **Extern:** `reqwest` 0.12 (`rustls`), `serde_json`, `tokio`, `blake3`. Entfallen: `regex`, `futures`.
 

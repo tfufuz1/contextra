@@ -14,6 +14,7 @@ ring = "4"
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 contextra-engine = { workspace = true }
+contextra-infer-http = { workspace = true, optional = true }
 zeroize = { version = "1.8.2", features = ["zeroize_derive"] }
 
 [dev-dependencies]
@@ -21,8 +22,9 @@ tokio = { workspace = true }
 tempfile = { workspace = true }
 
 [features]
-default = ["embedded"]
-embedded = []
+default = ["http-embeddings"]
+# Provider-Fabrik (`D-138`, `D-141`): Embeddings über Ollama/OpenAI-kompatibles HTTP.
+http-embeddings = ["dep:contextra-infer-http"]
 
 [lints]
 workspace = true

@@ -73,7 +73,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 1 | `F0.5` | `capabilities.toml`-Eintrag (Register Teil 9) | `capabilities_kanten_gelten` kennt `tests/arch` (rot) | grün | S | 0 % |
 | 2 | `F0.5` | Gate „kein `sync_all` außerhalb `sys`“ (Gegenstück `sys` Schritt 1) | Rot-Probe mit `checkpoint` | Ausnahmeliste dokumentiert | S | 0 % |
 | 3 | `V3E` | Gate `TxBuffer`-Nutzer außerhalb `store` (Gegenstück `engine` Schritt 3) | Rot-Probe | 0 nach `V3E` | S | 0 % |
-| 4 | `F0.2` | Gate Fassadenkanten und `pub fn` ≤ 20 (Gegenstück `contextra` Schritt 1) | Rot-Probe | grün nach `F1.8` | S | 0 % |
+| 4 | `F0.2` | ✔ Gate Fassadenkanten und `pub fn` ≤ 20 (`tests/fassade.rs`, Gegenstück `contextra` Schritt 1) | rot: `contextra-cli → contextra-infer-http`; Selbsttest `fassaden_gate_erkennt_verstoesse` | grün mit Selbsttest | S | 0 % |
 | 5 | `F1.3` | Gate `class()` ohne Wildcard (Gegenstück `types` Schritt 1); Netz-Typen in `mcp` | Rot-Probe | grün | S | 0 % |
 | 6 | `F1.1` | ✔ Gate „nur eine `clippy.toml`“ (`tests/clippy_konfig.rs`, Gegenstück graph `G0`, `GX-1`) | Rot-Probe: leere `crates/contextra-graph/clippy.toml` (danach wieder gelöscht) | grün mit Selbsttest | S | 0 % |
 | 7 | `F1.7` | ✔ Gate „entfallene Graph-Symbole draußen“ (`tests/graph_entfernung.rs`, Gegenstück graph `G1`) | Rot-Probe: `HyperEdge` in `engine/src/lib.rs` | grün mit Selbsttest | S | 0 % |
@@ -120,3 +120,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 10.12.2026 | `HEAD` | Schritt 7: Gate `g1_entfallene_graph_symbole_bleiben_draussen` (graph `G1`) | D-134 |
 | 10.12.2026 | `HEAD` | Schritt 8: G2-Gates; Pfadfilter relativ zum Crate (Rot-Probe deckte Fehler auf) | D-134 |
 | 10.12.2026 | `HEAD` | Schritt 10: Gate graph `G5` (`I-GRA-5`); Rot-Probe zeigte zunächst einen Fehler im Gate (Wurzelpfad enthält `tests/`), korrigiert | D-150 |
+| 11.12.2026 | `9bc4ebacf` | Schritt 4: Gate Fassade (`tests/fassade.rs`, I-FAS-1, I-FAS-2); rot mit `contextra-cli → contextra-infer-http`, Selbsttest | D-141 |

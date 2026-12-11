@@ -3,8 +3,9 @@
 //! **Zweck:** Konfiguration und Start einer [`Contextra`]-Instanz (Composition Root, `D-141`).
 //!
 //! Der Builder sammelt nur, was die Fassade wirklich braucht: Datenverzeichnis,
-//! optionale Passphrase, Durability-Modus und Löschkonfiguration. Alles Weitere
-//! liegt in der Engine.
+//! optionale Passphrase, Durability-Modus, Löschkonfiguration und (Feature
+//! `http-embeddings`) die Provider-Konfiguration. Alles Weitere liegt in der Engine
+//! bzw. in der Provider-Fabrik von `contextra-infer-http`.
 
 use std::path::PathBuf;
 
@@ -12,6 +13,8 @@ use contextra_engine::{DurabilityMode, Engine, EngineConfig, ErasureConfig};
 use contextra_types::{ContextraError, TenantId};
 use zeroize::Zeroizing;
 
+#[cfg(feature = "http-embeddings")]
+use crate::provider::ProviderConfig;
 use crate::Contextra;
 
 /// Builder für [`Contextra`].
@@ -21,6 +24,8 @@ pub struct ContextraBuilder {
     durability: Option<DurabilityMode>,
     erasure: ErasureConfig,
     tenant: TenantId,
+    #[cfg(feature = "http-embeddings")]
+    provider: Option<ProviderConfig>,
 }
 
 impl std::fmt::Debug for ContextraBuilder {
@@ -43,6 +48,8 @@ impl ContextraBuilder {
             durability: None,
             erasure: ErasureConfig::default(),
             tenant: TenantId::SYSTEM,
+            #[cfg(feature = "http-embeddings")]
+            provider: None,
         }
     }
 
@@ -70,10 +77,22 @@ impl ContextraBuilder {
         self
     }
 
-    /// Prüft die Konfiguration und öffnet die Engine.
+    /// Embedding-Provider über die Fabrik (`D-138`); ohne Aufruf nur Volltextsuche.
+    #[cfg(feature = "http-embeddings")]
+    pub fn with_provider(mut self, config: ProviderConfig) -> Self {
+        self.provider = Some(config);
+        self
+    }
+
+    /// Prüft die Konfiguration, baut den Provider und öffnet die Engine.
+    ///
+    /// Der Provider wird vor der Engine gebaut: Ein Konfigurationsfehler bricht ab,
+    /// bevor die Verzeichnissperre genommen ist. Ein vorübergehend nicht erreichbarer
+    /// Provider öffnet degradiert ([`ProviderStatus::Unreachable`](crate::ProviderStatus::Unreachable)).
     ///
     /// # Fehler
-    /// - `InvalidInput` bei leerem Pfad oder leerer Passphrase.
+    /// - `InvalidInput` bei leerem Pfad, leerer Passphrase oder ungültiger
+    ///   Provider-Konfiguration (unbekannt, Egress verboten, unbrauchbare Probe).
     /// - Alle Fehler aus `Engine::open` unverändert (I/O, Sperre, Korruption).
     pub async fn build(self) -> Result<Contextra, ContextraError> {
         if self.path.as_os_str().is_empty() {
@@ -81,6 +100,10 @@ impl ContextraBuilder {
                 "storage path must not be empty".into(),
             ));
         }
+        #[cfg(feature = "http-embeddings")]
+        let provider = crate::provider::connect(self.provider.as_ref()).await?;
+        #[cfg(not(feature = "http-embeddings"))]
+        let provider = crate::provider::ProviderStatus::Disabled;
         let mut config = EngineConfig::at_path(self.path);
         config.erasure = self.erasure;
         if let Some(mode) = self.durability {
@@ -98,13 +121,16 @@ impl ContextraBuilder {
         Ok(Contextra {
             engine,
             tenant: self.tenant,
+            provider,
         })
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::ProviderStatus;
 
     #[test]
     fn debug_redacts_passphrase() {
@@ -124,6 +150,62 @@ mod tests {
             .err()
             .unwrap();
         assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
+    }
+
+    /// CL-2: Ein entfernter Endpunkt ohne Freigabe ist ein Startfehler, kein stiller
+    /// degradierter Start (`D-125`).
+    #[cfg(feature = "http-embeddings")]
+    #[tokio::test]
+    async fn remote_url_is_startup_error() {
+        use crate::provider::{ProviderConfig, ProviderKind};
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = ProviderConfig::new(ProviderKind::Ollama);
+        config.base_url = Some("http://example.com:11434".into());
+        let err = ContextraBuilder::new(dir.path())
+            .with_provider(config)
+            .build()
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
+        assert_eq!(err.class(), contextra_types::ErrorClass::Input);
+    }
+
+    /// Ein nicht erreichbarer Loopback-Provider öffnet degradiert und meldet den Grund.
+    #[cfg(feature = "http-embeddings")]
+    #[tokio::test]
+    async fn unreachable_provider_opens_degraded() {
+        use crate::provider::{ProviderConfig, ProviderKind};
+        let dir = tempfile::tempdir().unwrap();
+        // Freien Port belegen und wieder freigeben: Verbindungen werden abgewiesen.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut config = ProviderConfig::new(ProviderKind::Ollama);
+        config.base_url = Some(format!("http://127.0.0.1:{port}"));
+        config.max_retries = 0;
+        let db = ContextraBuilder::new(dir.path())
+            .with_provider(config)
+            .build()
+            .await
+            .unwrap();
+        assert!(
+            matches!(db.provider(), ProviderStatus::Unreachable(_)),
+            "{:?}",
+            db.provider()
+        );
+        assert!(db.provider().ready().is_none());
+        db.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn without_provider_is_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = ContextraBuilder::new(dir.path()).build().await.unwrap();
+        assert!(matches!(db.provider(), ProviderStatus::Disabled));
+        db.close().await.unwrap();
     }
 
     #[tokio::test]
