@@ -28,7 +28,7 @@ Schlüsselverwaltung und Verschlüsselung: `KeyManager` (Argon2id → KEK, HKDF-
 
 ## 3. Ist-Stand
 
-Zählung am HEAD `dd639cc`: **6** Dateien unter `src/` (`crypto.rs` 993, `keys_file.rs` 224, `error.rs` 109, `install.rs` 76, `wal_completeness.rs` 70, `lib.rs` 46), **1 518** Zeilen `src`, **1 050** Zeilen `tests/` (10 Testdateien), 1 Bench (`crypto_benchmarks`), Fuzz-Target `decrypt_fuzz`, **26** `pub fn` (Ziel ≤ 30 erreicht). `#![forbid(unsafe_code)]`; die drei `unsafe`-Treffer im `src` sind Kommentare und das Attribut selbst. Nutzer: `store` (`csg2`, `sealed_blob`, `wal/mfw5`, `lsm/recovery`, `lsm/config`, `erasure/mod`), `engine` (`InstallKey`, `SecretString`).
+Zählung am 11.12.2026 nach Schritt 9: **5** Dateien unter `src/` (`crypto.rs` ≈ 840, davon ≈ 420 Produktion), **1 277** Zeilen `src`, **1 002** Zeilen `tests/` (9 Testdateien), 1 Bench (`crypto_benchmarks`), Fuzz-Target `decrypt_fuzz`, **20** `pub fn` (Ziel ≤ 25 erreicht). `#![forbid(unsafe_code)]`; die drei `unsafe`-Treffer im `src` sind Kommentare und das Attribut selbst. Nutzer: `store` (`csg2`, `sealed_blob`, `wal/mfw5`, `lsm/recovery`, `lsm/config`, `erasure/mod`), `engine` (`InstallKey`, `SecretString`).
 
 **Fähigkeiten** (Statusmarker nach `D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
 
@@ -121,24 +121,16 @@ Ziel: `KeyManager` (`open`, `encrypt_*`, `decrypt_*`, `derive_file_key`), `KdfPa
 
 ## 10. Umsetzungsschritte
 
-Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
+Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. Erledigte Schritte (1–4, 6–9) stehen nur noch in §15 und in `HANDOFF.md`.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 ✔ | `F1.6` | `WalHmac` entfernen | `wp1_abgeschlossene_entfernungen_bleiben_absent` | erledigt | S | 100 % |
-| 2 ✔ | `F1.6` | `SecretString`, `KeysHeader`, `KeyManager::open`; R-2-Typliste | Compile-Test | erledigt | S | 0 % |
-| 3 ✔ | `F2.3`/`D-123` | `InstallKey` mit `load_or_create`, Marker, 0600 über `write_atomic_private` | Marker- und Rechte-Tests | erledigt; Windows/macOS ungeprüft | S | 0 % |
-| 4 ✔ | `F1.6` | `keys.hdr` (`CKH1`) mit Passphrasenwechsel und Crash-Test | `CrashVfs`-Test | erledigt | M | 0 % |
 | 5 ◐ | `F1.6` | Ableitungszeit messen | Bench `argon2id_derive` | **R1 offen**: Entwicklungsrechner 0,78 s; Ziel ≤ 1 s (Wurzel `P6.3`), sonst m = 32 MiB | S | 0 % |
-| 6 ✔ | `RP-4` | **Tote Oberfläche entfernen:** `wal_completeness.rs`, `verify_wal_chain_completeness`, `subtle`-Abhängigkeit, Testdatei und `API.md`-Zeilen; `integrity_key`, `export_dek`, `emergency_wipe`, `try_new_random_salt`, `CryptoKey`-Alias nach Compiler-Lauf (`pub` → `pub(crate)`, `dead_code`) prüfen und löschen oder `#[cfg(test)]` | `tests/arch` Entfernungsliste um `wal_completeness` erweitern (rot: Datei vorhanden); `cargo check --workspace --all-targets` zeigt Brüche | Symbole weg oder `cfg(test)`, Store baut | S | ca. 150 Zeilen `src` + 1 Testdatei |
-| 7 ✔ | `F1.6` | **`&str`-Konstruktoren entfernen:** `try_new(&str, salt)` und `try_new_argon2id(&str, …)` durch `open(SecretString, &KeysHeader)` bzw. `from_key` ersetzen; `store`-Nutzer (`csg2.rs`, `sealed_blob.rs`, `wal/mfw5.rs`, Bench und Tests) auf `open`/Fixture-Schlüssel umstellen; `SecretString::new(String)` bleibt, Konstruktion aus Config | Compile-Test: `KeyManager::try_new(&str, …)` kompiliert nicht mehr (rot: kompiliert); Arch-Typliste R-2 | Store-Tests grün, Golden-Fixtures byte-identisch (I-21) | M | ca. 60 Zeilen `crypto`, Anpassungen im `store` |
-| 8 ✔ | `F1.6` | **Zufall-Allowlist (R-3):** `tests/arch` listet `OsRng` nur in `crypto/src/{crypto, keys_file, install}.rs`; Register-Eintrag (neuer `D-151+`) | Arch-Test rot, wenn `OsRng` in einer weiteren Datei vorkommt (Rot-Probe R-12) | Gate grün | S | 0 % |
-| 9 ✔ | `F1.6` | Prozessnotizen („BEFUND: Re-verified …“) in `crypto.rs:867…873` entfernen; `crypto.rs` nur dann aufteilen, wenn nach Schritt 6/7 > 600 Zeilen bleiben | Zeilenzahl-Zähler | `crypto.rs` ohne Audit-Kommentare | S | ca. 10 Zeilen |
 | 10 | `F1.6` (`P6.1`) | `SALT`/`KDF`-Reste im `store` (Kommentar `recovery.rs:45`) und alte Dateinamen aus Doku entfernen; Test: Store ohne `keys.hdr` mit Verschlüsselung wird abgelehnt (`D-92`) | Ablehnungs-Fixture (rot, falls Altpfad existiert) | `T-ENC-2` grün | S | – |
 | 11 | `F0.5` | Windows/macOS: ACL-Test für `install.key`/`keys.hdr` auf Runnern ausführen | CI-Job rot ohne Runner | Test grün auf drei OS | S | 0 % |
-| 12 | `P3.7` | Verschlüsselungsumfang abgeleiteter Dateien (RF-9): `crypto` stellt `derive_file_key(file_id)` bereit; Nutzer: `store` (Segmente) | `T-ENC-1` (keine Klartextterme in `.csg`) | grün | M | 0 % |
+| 12 | `P3.7` | Verschlüsselungsumfang abgeleiteter Dateien (RF-9): `derive_file_key(file_id)` ist in `crypto` vorhanden; offen ist die Nutzung im `store` (Segmente) | `T-ENC-1` (keine Klartextterme in `.csg`) | grün | M | 0 % |
 
-**Reihenfolge:** 6 und 8 sofort (klein, kein Format); 7 danach (berührt `store`); 5 und 11 benötigen Messgerät/Runner und laufen parallel; 12 erst nach `store` `P3`.
+**Reihenfolge:** 10 als Nächstes (sobald `store/src/lsm/recovery.rs` nicht parallel bearbeitet wird); 5 und 11 benötigen Messgerät/Runner; 12 erst nach `store` `P3`.
 
 ## 11. Teststrategie
 
@@ -157,9 +149,9 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | Argon2id | `cargo bench -p contextra-crypto -- argon2id_derive` auf R1 | ≤ 1 s, sonst m = 32 MiB | Entwicklungsrechner 0,78 s; R1 offen |
 | Entfernungsliste | `tests/arch` `wp1_abgeschlossene_entfernungen_bleiben_absent` | `WalHmac`, `wal_completeness` absent | ✔ (Rot-Probe vor Schritt 6) |
 | `OsRng`-Allowlist | `tests/arch` `r3_osrng_nur_in_allowlist` | nur Allowlist (4 Dateien), veraltete Einträge rot | ✔ (Rot-Probe: `key_source.rs` gefunden) |
-| Ungenutzte Abhängigkeiten | `tools/cc/unused_deps.sh` | Liste leer | grün erwartet nach Schritt 6 (`subtle`) |
+| Ungenutzte Abhängigkeiten | manuell (`subtle` in Schritt 6 entfernt) | Liste leer | ✔ |
 | Fuzz | `decrypt_fuzz` | ≥ 10 Min. ohne Panic | vorhanden |
-| `pub fn` | Zähltest | ≤ 25 | 21 nach Schritt 6 |
+| `pub fn` | Zähltest | ≤ 25 | 20 nach Schritt 7 (`try_new` nur `test-utils`) |
 
 ## 13. Risiken und Rückfall
 
