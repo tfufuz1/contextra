@@ -42,7 +42,7 @@ pub mod acorn;
 pub mod fixed_hasher;
 
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
-pub use flat::FlatIndex;
+pub use flat::{FlatIndex, FlatScratch};
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{
     BuildJob, BuiltGraph, InsertOutcome, PublishOutcome, SearchRequest, VectorConfig, VectorIndex,

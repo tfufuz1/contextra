@@ -88,3 +88,7 @@ path = "tests/build_job.rs"
 [[test]]
 name = "flat_recall"
 path = "tests/flat_recall.rs"
+
+[[test]]
+name = "flat_alloc"
+path = "tests/flat_alloc.rs"
