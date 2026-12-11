@@ -1,4 +1,4 @@
-# Handoff `contextra-vector` (Stand 11.12.2026, 16:15)
+# Handoff `contextra-vector` (Stand 11.12.2026, 17:00)
 
 Für den nächsten Bearbeiter, auch für mich selbst in einer neuen Sitzung. Maßgeblich bleiben `CLAUDE.md`, SPEC und Register sowie `PLAN.md`: §8 nennt die offenen Pakete, §13 die Reihenfolge, §15 das Protokoll mit Messwerten. Dieses Dokument ersetzt `UEBERGABE.md`.
 
@@ -10,6 +10,7 @@ Für den nächsten Bearbeiter, auch für mich selbst in einer neuen Sitzung. Ma�
 | `3cdedbef2` | 13 | `VectorConfig { metric, flat_threshold, tail_limit, build_seed }`, `covered: u32` als Präfix, `InsertOutcome::TailFull` als Rückstau |
 | `1fe045e42` | 14 | `plan_build` → `BuildJob::run(&AtomicBool)` → `publish_build` (`Published`/`Stale`); `retire` ohne Inline-Neuaufbau; `delete_sync` entfernt |
 | `6ebacafd9` | 20 | F08 bestätigt (Recall 0,028) und behoben: SQ8-Kalibrierung je Vektor (`lo`, `step`, `Σc`, `‖x̂‖²`) |
+| siehe `git log` | 22 | ACORN-1-Pre-Filter `HnswIndex::search_acorn` in `search_allowed_sync`; Rückfall nur bei Unterfüllung, Zähler `VectorStats::acorn_fallback_total` |
 | `a285bc251` | 21 (teilweise) | Grobscan `u8`×`u8` über den SIMD-Kernel mit Zero-Point-Korrektur; `FlatScratch` + `search_into` ohne Allokationen |
 
 Früher erledigt: WP-00, 01, 10a–c, 11 und B-10. Die Gates dazu stehen in `tests/arch` (`vec_wp*`).
@@ -44,6 +45,11 @@ Beides kommt von nicht committeten Engine-Änderungen anderer Sitzungen.
   - `tail_limit = usize::MAX`;
   - `build_hnsw_upto(upto)` baut im Aufruf;
   - `delete` = `retire` plus synchroner Neuaufbau ab 20 %. Dieser Inline-Pfad ist für die Produktion nicht gedacht; die Engine plant den Aufbau.
+- **Gefilterte Suche (`D-122`):**
+  - (A) `|allowed| ≤ flat_threshold` oder kein Präfix: exakter Flat-Scan.
+  - (B) `HnswIndex::search_acorn` (ACORN-1): nur erlaubte, lebende Knoten betreten Kandidaten- und Ergebnismenge; nicht erlaubte Nachbarn werden einmal je Anfrage 2-Hop aufgeklappt, Expansion ≤ `2·m`. Dazu exakter Tail-Scan.
+  - Weniger als `min(k, |allowed ∩ Präfix|)` Treffer ⇒ Rückfall (A), Zähler `acorn_fallback_total`.
+  - Messung (unter Last, 50k×384): ACORN schlägt Flat bei 20 %, verliert bei 5 % (2,1 vs. 0,66 ms). Die Umschaltgrenze misst `E-V3` (WP-51).
 - **SQ8 im Flat-Pfad:**
   - Codes und Parameter gibt es nur im Speicher. Persistiert werden nur Roh-`f32`, deshalb gab es keine Formatänderung.
   - Schranke im Modulkopf von `src/flat.rs`; das Rescoring der Top `max(2k, 64)` macht die Rangfolge exakt.
@@ -51,21 +57,17 @@ Beides kommt von nicht committeten Engine-Änderungen anderer Sitzungen.
 
 ## 3. Nächste Schritte (Reihenfolge laut `PLAN` §13)
 
-1. **WP-22 ACORN:**
-   - In `VectorReader::search` (`src/index.rs`) den Post-Filter auf dem HNSW-Präfix durch ACORN-Pre-Filter ersetzen (`src/acorn/`).
-   - Zähler `acorn_fallback_total`; `NaiveReferenceIndex` bleibt Referenz.
-   - Tests zuerst: `acorn_path_used_above_threshold`, `filtered_5pct_recall_ge_095`, `filtered_fallback_on_underfill_is_exact`.
-2. **WP-31:**
+1. **WP-31:**
    - Backoff für `plan_build` über den `Clock`-Port (`ManualClock` im Test).
    - Baut auf WP-14 auf, ohne neue Mechanik.
-3. **WP-30:**
+2. **WP-30:**
    - `rebuild_sync` und `is_rebuild_required` im `HnswIndex` aufräumen; Reparatur nach `D-122`.
    - `deletion_ghost_pointer_proptest` reaktivieren.
-4. **WP-23, WP-24, Rest von WP-21:**
+3. **WP-23, WP-24, Rest von WP-21:**
    - Bei WP-21 fehlt der Block-Scan über `allowed ∩ present`: Die Iteration mit `page_of` je Slot kostet allein etwa 0,24 ms bei 20k.
    - B-8 auf R1 messen und in `evidence/` ablegen.
-5. **WP-32** (`compact_into`, Zeroize).
-6. **Blockiert durch Rückfragen:**
+4. **WP-32** (`compact_into`, Zeroize).
+5. **Blockiert durch Rückfragen:**
    - WP-40…44 brauchen E-3 (Vektor-Segment in `CSG2`).
    - WP-50 braucht E-4 (Quelle der Embedding-Fixture).
 

@@ -92,3 +92,7 @@ path = "tests/flat_recall.rs"
 [[test]]
 name = "flat_alloc"
 path = "tests/flat_alloc.rs"
+
+[[test]]
+name = "acorn_filter"
+path = "tests/acorn_filter.rs"

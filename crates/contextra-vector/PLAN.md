@@ -21,7 +21,7 @@ Die fünf wichtigsten Lücken, nach Risiko geordnet:
 1. **50 von 55 Integrationstests laufen nie.** `Cargo.toml` setzt `autotests = false` und registriert nur 5 `[[test]]`. Dazu gehören `deletion_zeroize_test`, `durable_gate`, `mmap_malformed_data_test`, `recall` und `persistence_mutation_matrix_test`. Die CI sieht sie nicht (`VEC-F01`).
 2. **Persistenz erfüllt den Vertrag aus SPEC §6.9 nicht.** Das Segment `VSEG` v1 enthält nur `f32`, hat keine SQ8-Codes und keine Blockprüfsummen. Der Writer baut das ganze Payload im RAM. `open_segment` kopiert alle Vektoren auf den Heap und quantisiert sie neu. Der HNSW-Graph und `covered` gehen verloren (`VEC-F02`, `VEC-F03`).
 3. **Der Löschpfad blockiert und löscht nicht.** `VectorIndex::delete` ruft `delete_sync` und damit inline `rebuild_sync()` im Applier-Thread auf. Der `FlatIndex` behält Roh-`f32` und SQ8-Code ohne Zeroize (`VEC-F04`).
-4. **ACORN ist in der Fassade nicht verdrahtet.** `search_allowed_sync` filtert nach der Traversierung. Der selektive Fall endet im vollständigen Flat-Scan, also O(N) (`VEC-F05`).
+4. ~~**ACORN ist in der Fassade nicht verdrahtet.**~~ Behoben mit WP-22: `search_allowed_sync` traversiert mit ACORN-Pre-Filter, der Flat-Rückfall greift nur bei Unterfüllung (`VEC-F05`).
 5. **Es gibt kein Nebenläufigkeitsmodell.** `insert`, `delete` und `build_hnsw_prefix` nehmen `&mut self`. Hintergrundaufbau mit Zeigertausch und Tail-Backpressure (`D-70`) fehlen (`VEC-F06`, `VEC-F07`).
 
 Hinzu kommen eine vermutlich gebrochene Engine-Kante (`HnswErasure` existiert nicht mehr), doppelte Port-Typen samt `SystemTime::now()`, ein ungeeichter SQ8-Bereich und fehlende Gates auf echten Embeddings.
@@ -88,7 +88,7 @@ Marker nach `D-107`: E entschieden · C Code · T Test · M Messung.
 | --- | --- | --- | --- | --- | --- |
 | Flat-Scan SQ8 + Rescoring | ✔ | ◐ | ◐ | ✗ | SQ8 je Vektor (`lo`, `step`, `‖x̂‖²`), asymmetrische Grobdistanz ohne Offset (WP-20). |
 | `VectorIndex` HNSW + Tail | ✔ | ◐ | ◐ | ✗ | Union vorhanden. `VectorReader`/`VectorWriter` mit atomarem `publish` (WP-12, Loom `L-VEC-1`). `covered: u32` als Präfix, `tail_limit` mit `InsertOutcome::TailFull` (WP-13). `plan_build`/`BuildJob::run`/`publish_build` (WP-14). |
-| ACORN + exakter Rückfall | ✔ | ◐ | ◐ | ✗ | Rückfall ja, ACORN-Traversierung in der Fassade nein (`F05`). |
+| ACORN + exakter Rückfall | ✔ | ✔ | ✔ | ◐ | ACORN-1-Pre-Filter (2-Hop, Expansion ≤ `2·m`) in `search_allowed_sync`; Rückfall (A) nur bei Unterfüllung, Zähler `VectorStats::acorn_fallback_total` (WP-22). Umschaltgrenze `E-V3` offen (WP-51). |
 | Löschreparatur + Neuaufbau 20 % | ✔ | ◐ | ◐ | ✗ | Reparatur im `HnswIndex` (`retire_sync`); `VectorWriter::retire` baut nicht inline, `plan_build` plant ab 20 % (WP-14). Nur die Test-Fassade baut im Aufruf. |
 | Synchroner Kern (kein `async`/`.await`/`block_on`, kein `ComputePool`) | ✔ | ✔ | ✔ | – | WP-11 erledigt (Gate `vec_wp11_kein_async_im_kern`); Staging nur noch `cfg(test)`. |
 | Lint-/Regel-Gate (kein `allow`, keine Wanduhr) | ✔ | ✔ | ✔ | – | `F09`-Teil Clock/allow erledigt (WP-01). |
@@ -108,7 +108,7 @@ Marker nach `D-107`: E entschieden · C Code · T Test · M Messung.
 | F02 Segmentformat | **offen** | `index.rs`: `SEGMENT_MAGIC = *b"VSEG"`, `flush_segment`/`open_segment` (Zeilen 287/329) |
 | F03 Öffnen kopiert, kein HNSW | **offen** | `open_segment` kopiert in den Heap; das Scheinsignal `was_rebuilt_on_open` (konstant `false`) ist mit WP-12 entfernt, Test prüft `hnsw_covered() == 0` |
 | F04 Löschen blockiert | **teilweise** | `delete_sync` (Inline-`rebuild_sync`) entfernt; Writer-Pfad `retire` → `plan_build`. Offen: `rebuild_sync` im `HnswIndex` selbst (WP-30/31) |
-| F05 ACORN nicht in der Fassade | **offen** | `search_allowed_sync` (`core_search.rs:402`) |
+| F05 ACORN nicht in der Fassade | behoben (WP-22) | `HnswIndex::search_acorn` (`hnsw/acorn_filtered.rs`) |
 | F06/F07 Nebenläufigkeit, Tail | **erledigt** | WP-12…14: `VectorReader`, `VectorWriter`, `covered: u32`, `TailFull`, `BuildJob`. Rest: `retire` markiert im geteilten Graphen (Sichtbarkeit über `allowed`, daher kein Leserfehler) |
 | F08 SQ8-Kalibrierung | **erledigt** | Bestätigt (Kosinus-Recall@10 = 0,028 vor der Korrektur); WP-20 |
 | Engine-Kante (F09) | **veraltet** | `contextra-engine/src` nutzt `contextra_vector` nicht mehr (Wurzel §3.2); der Anschluss ist Wurzel `P8.4` |
@@ -150,6 +150,7 @@ Priorität: **P0** blockiert Korrektheit, Durability oder Löschgarantie. **P1**
 - **Beleg.** `VectorIndex::search` ruft `HnswIndex::search_allowed_sync`. Diese Funktion traversiert mit `ef` ungefiltert, wirft danach Treffer außerhalb von `allowed` weg und bricht bei `k` ab. Die ACORN-Traversierung liegt in `hnsw/acorn_filtered.rs` (async, `FilteredIndex`) bzw. `search_filtered_internal` und wird von der Fassade nicht aufgerufen. Das Modul `acorn/` wird nur von `hnsw/` und Tests gelesen.
 - **Folge.** Bei Selektivität 1–50 % und `|allowed| > flat_threshold` liefert die Traversierung zu wenige Treffer. Die Fassade fällt dann auf den vollständigen Flat-Scan über **alle** erlaubten Slots zurück (O(N)). Das verfehlt Gate „1 % ≤ 150 µs“ und `D-122` (B). `E-V3` ist nicht messbar.
 - **Nachweis.** Test `acorn_path_used_above_threshold`: Zähler am Flat-Fallback darf bei Selektivität 5 %, N = 40 000 nicht steigen.
+- **Stand.** Behoben mit WP-22 (11.12.2026); Nachweis in `tests/acorn_filter.rs` (N = 6 000, `flat_threshold` 200).
 
 ### VEC-F06 (P1) Kein Nebenläufigkeits- und Veröffentlichungsmodell
 
@@ -353,7 +354,7 @@ Regeln: Teildateien je Slot-Bereich mit ≤ 64 MiB (`D-98`). Für G1-gesperrte S
 
 **Größen:** S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen (wie `PLAN` §10). „Rückbau“ ist der Anteil gelöschter Zeilen. Ein Arbeitspaket entspricht einem PR (direkt auf `main`, Git-Workflow in `CLAUDE.md`). Nach jedem Schritt `PLAN.md` §3 und §15 aktualisieren. Das Feld **Modell** folgt dem Routing in `CLAUDE.md`.
 
-**Erledigt (Details in §15 und `HANDOFF.md`, hier nicht mehr gelistet):** WP-00, WP-01, WP-10, WP-11, WP-12, WP-13, WP-14, WP-20.
+**Erledigt (Details in §15 und `HANDOFF.md`, hier nicht mehr gelistet):** WP-00, WP-01, WP-10, WP-11, WP-12, WP-13, WP-14, WP-20, WP-22.
 
 ### Welle 2 — Suchpfade (`V1`, `F3.4`), offene Pakete
 
@@ -362,13 +363,6 @@ Regeln: Teildateien je Slot-Bereich mit ≤ 64 MiB (`D-98`). Für G1-gesperrte S
 - **Stand.** `u8`-SIMD-Grobscan, `FlatScratch`/`search_into` und `flat_search_zero_alloc_steady_state` sind erledigt (§15, 11.12.2026).
 - **Offen.** Scan blockweise über `allowed ∩ present` (je Roaring-Container bzw. je Seite statt `allowed.iter()` + `page_of`); Bench `flat_20k_384_scratch` auf R1 messen, p50 ≤ 1 ms, Ergebnis in `evidence/`.
 - **Abhängigkeit.** keine.
-
-#### VEC-WP-22 ACORN in die Fassade und Umschaltlogik · M · Modell `/deep` · Befund `F05`
-
-- **Test zuerst.** `acorn_path_used_above_threshold` (Zähler am Flat-Fallback), `filtered_5pct_recall_ge_095`, `filtered_fallback_on_underfill_is_exact` (rot: Post-Filter).
-- **Umsetzung.** `search_allowed` ersetzt den Post-Filter durch ACORN-Pre-Filter-Traversierung mit Nachfüllen bis k (`FilteredIndex`-Logik synchron). Umschaltung (A)/(B) nach `D-122`. Fallback nur bei Unterfüllung nach `ef` Pops, mit Zähler `acorn_fallback_total`. `NaiveReferenceIndex` bleibt Referenz.
-- **Fertig, wenn.** Filter 1 % ≤ 150 µs und 5 %/20 % ohne vollständigen Scan, `E-V3` liefert die Umschaltgrenze.
-- **Abhängigkeit.** WP-11, WP-14, WP-21.
 
 #### VEC-WP-23 HNSW-Suchpfad nach `D-43` nachweisen · M · Modell Sonnet low
 
@@ -562,9 +556,9 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 | `VEC-F11` API und Doku | P2 | WP-53 |
 | `VEC-F12` `compact`/`erase`-Schnittstellen | P2 | WP-32 |
 
-## 13. Reihenfolge (nächste offene Schritte, Stand 11.12.2026 16:15)
+## 13. Reihenfolge (nächste offene Schritte, Stand 11.12.2026 17:00)
 
-1. **WP-22** ACORN in `VectorReader::search` (Pre-Filter statt Post-Filter), danach **WP-31** (Neuaufbau-Planung mit Backoff über `Clock`, baut auf `plan_build`/`BuildJob` aus WP-14) und **WP-30** (Reparatur nach `D-122`, `rebuild_sync` im `HnswIndex` entfernen).
+1. **WP-31** (Neuaufbau-Planung mit Backoff über `Clock`, baut auf `plan_build`/`BuildJob` aus WP-14) und **WP-30** (Reparatur nach `D-122`, `rebuild_sync` im `HnswIndex` entfernen).
 2. **WP-23**, **WP-24**, **WP-21-Rest** (B-8 auf R1).
 3. **WP-32** (physisches Entfernen, `compact_into`).
 4. **E-3 klären**, dann WP-40…44 gegen `CSG2`; **E-4 klären**, dann WP-50. WP-51…53 zuletzt.
@@ -603,3 +597,4 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | 11.12.2026 | VEC-WP-14 | `VectorWriter::plan_build` (Tail ≥ `tail_limit/2` oberhalb `flat_threshold` oder 20 % gelöschte Knoten), `build_job(upto)`, `BuildJob::run(&AtomicBool)` baut aus Roh-`f32` über `[0, upto)` ohne Retires mit `layer_rng(build_seed)` (`VectorConfig.build_seed`), prüft `cancel` alle 64 Vektoren (`VectorError::Cancelled`, am Ende angehängt). `publish_build` prüft Generation und Überschreib-Zähler (`PublishOutcome::Stale`), trägt Retires seit dem Planen nach, lässt `[upto, now)` im Tail und veröffentlicht atomar. `delete` → `retire` ohne Inline-Neuaufbau; `HnswIndex::delete_sync` entfernt (toter Code), `retire_sync` ersetzt `retire_for_test`. `build_hnsw_prefix` entfällt (Fassade: `build_hnsw_upto`). Abweichung von §5.2: `publish()` veröffentlicht den Arbeitsstand, `publish_build(built)` den Graphen. Zuerst rot: `build_job_publishes_without_blocking_insert`, `build_abort_keeps_old_graph`, `build_job_deterministic_for_seed`, dazu `plan_build_triggers_on_half_tail`, `retire_during_build_is_applied_on_publish`, `stale_build_is_rejected` (`tests/build_job.rs`, 3× grün). Messung Insert-p99 (d = 384, letzte 5 000 Inserts, Publish alle 256): 10k 90 µs, 100k 116 µs ⇒ 1,29× (Grenze 1,5×), Einzellauf. | `F03`, `F04`, `F06`, `I-VEC-4` |
 | 11.12.2026 | VEC-WP-20 | Hypothese `F08` bestätigt: `flat_recall_offset_unnormalized` (Mittelwert ≠ 0, Normen 0,1…50, alle drei Metriken) rot mit Kosinus-Recall@10 = 0,028. Korrektur: SQ8-Kalibrierung je Vektor (`lo = min`, `step = (max−min)/255`, `‖x̂‖²`) statt fester Bereich `[-1,1]`; Grobdistanz asymmetrisch (`f32`-Anfrage × `u8`-Codes, `q·x̂ = lo·Σq + step·Σqᵢcᵢ`). Keine Kalibrierphase, keine Drift, kein Plattenformat (Codes nur im Speicher; `QPARAMS`/`E-3` entfällt für den Flat-Pfad). `FlatIndex::with_quantizer` entfernt. Schranke `|q·x − q·x̂| ≤ ‖q‖₁·step/2` dokumentiert und per `sq8_cosine_matches_reference_within_bound` geprüft. Recall@10 ≥ 0,99 auf allen Metriken. Messung Flat-Suche 20k×384 Kosinus k = 10 (Einzelrechner, 60 Läufe): vorher p50 5,5 ms; naive f32-Summe 15,7 ms; mit 8-Lane-Akkumulation 3,0…3,3 ms. Offen: Kernel nach `simd` (WP-21); Drift-API im `ScalarQuantizer` betrifft nur HNSW. | `F08`, `I-VEC-2` |
 | 11.12.2026 | VEC-WP-21 (teilweise) | Grobscan rechnet jetzt `u8`×`u8` über den SIMD-Kernel (`contextra_simd::dot_product_u8`, AVX2/VNNI per Laufzeit-Dispatch): Anfrage ebenfalls affin quantisiert, Zero-Point-Korrektur über `Σc` (je Vektor gespeichert) und `Σd`; Schranke im Modulkopf. `FlatScratch` + `FlatIndex::search_into` (Heap, Anfrage-Codes, Ausgabe wiederverwendet; `sort_unstable_by`). Test `flat_search_zero_alloc_steady_state` (zählender `GlobalAlloc` nach Muster `contextra-graph`, keine neue Abhängigkeit; Rot-Probe mit frischem Heap: 20 Allokationen) grün, alle drei Metriken. Bench `flat_20k_384_scratch` ergänzt. Messung auf Entwicklerrechner unter Last (Load 14…38, 8 Kerne): `flat_sq8_k10/20000` 3,0 ms (CI 2,8…3,2). **Gate B-8 (p50 ≤ 1 ms auf R1) nicht nachgewiesen**, offen: Messung auf R1, Block-Scan je Roaring-Container (Iteration allein ≈ 0,24 ms), Ablage in `evidence/`. | `F08`, B-8 |
+| 11.12.2026 | VEC-WP-22 | ACORN-1-Pre-Filter statt Post-Filter: `HnswIndex::search_acorn` (`hnsw/acorn_filtered.rs`) lässt auf Schicht 0 nur lebende, festgeschriebene Knoten mit `allowed` in Kandidaten- und Ergebnismenge; nicht erlaubte Nachbarn werden einmal je Anfrage über ihre Nachbarn aufgeklappt (2-Hop), Expansionsliste ≤ `2·m`; Gleichstände `(distance, slot)`. `search_allowed_sync` und `FilteredIndex for HnswIndex` (Strahl `max(ef_search,k)·γ`) nutzen denselben Kern; der alte Trait-Körper (Post-Sammlung über ungefilterten Strahl) ist entfernt. `View::search` nach `D-122`: (B) ACORN ∪ Tail, bei weniger als `min(k, |allowed ∩ Präfix|)` Rückfall (A) und `VectorStats::acorn_fallback_total` (+ `VectorIndex::stats`); BTreeMap-Mischung entfällt (Präfix und Tail disjunkt). Zuerst rot (`tests/acorn_filter.rs`): `acorn_path_used_above_threshold` (40 von 40 Rückfälle), `filtered_5pct_recall_ge_095` (60 von 60); dazu `filtered_fallback_on_underfill_is_exact`. Messung 50k×384 Kosinus, k = 10, `ef_search` 64, unter Last (Load 18…35, Einzellauf, 200 Anfragen): ungefiltert p50 0,58 ms; 20 % (10 000 erlaubt) ACORN p50 1,0 ms gegen Flat 2,3 ms; 5 % (2 500) ACORN 2,1 ms gegen Flat 0,66 ms; Recall@10 = 1,0, 0 Rückfälle. Bei niedriger Selektivität ist Flat schneller; mit `flat_threshold` 20 000 greift ACORN dort nicht. Erste Fassung mit linearer Doppelprüfung der Expansionsliste: 5 % 6,8 ms. Gate „1 % ≤ 150 µs“ nicht auf R1 gemessen, `E-V3` (WP-51) offen. Plattenformat unverändert. | `F05`, `D-122` |

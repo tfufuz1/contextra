@@ -4,9 +4,8 @@
 //! Sichtbarkeit und Snapshots liegen nicht in diesem Crate, sondern kommen
 //! ausschließlich als `&RoaringBitmap` (`allowed`) aus `QueryScope` (`I-VEC-1`).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use roaring::RoaringBitmap;
@@ -72,6 +71,10 @@ pub struct VectorStats {
     pub tail_len: usize,
     /// Im HNSW als gelöscht markierte Knoten (Retire nach dem Aufbau, `I-VEC-4`).
     pub retired_in_graph: usize,
+    /// Gefilterte Suchen, deren ACORN-Traversierung unterfüllt war und die deshalb exakt
+    /// über den Flat-Scan beantwortet wurden (`D-122` (B) → (A)). Zählt über alle Stände
+    /// eines Schreibers.
+    pub acorn_fallback_total: u64,
 }
 
 /// Ergebnis von [`VectorWriter::publish_build`].
@@ -284,6 +287,8 @@ struct View {
     tail_len: usize,
     retired_in_graph: usize,
     flat_threshold: usize,
+    /// Gemeinsamer Zähler aller Stände eines Schreibers (`clone` teilt ihn).
+    acorn_fallbacks: Arc<AtomicU64>,
 }
 
 impl View {
@@ -295,6 +300,7 @@ impl View {
             tail_len: 0,
             retired_in_graph: 0,
             flat_threshold,
+            acorn_fallbacks: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -308,14 +314,18 @@ impl View {
             covered: self.covered,
             tail_len: self.tail_len,
             retired_in_graph: self.retired_in_graph,
+            acorn_fallback_total: self.acorn_fallbacks.load(Ordering::Relaxed),
         }
     }
 
-    /// Rein lesende Suche (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
+    /// Rein lesende Suche (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`), Filterplan nach `D-122`.
     ///
-    /// - Wenn `len() <= flat_threshold` oder `|allowed| <= flat_threshold` oder kein
-    ///   HNSW-Präfix aktiv ist: exakter `FlatIndex`-Scan.
-    /// - Sonst: `HNSW([0, covered)) ∪ Flat(tail)` mit exakter Vereinigung.
+    /// - (A) `len() <= flat_threshold`, `|allowed| <= flat_threshold` oder kein HNSW-Präfix:
+    ///   exakter `FlatIndex`-Scan über `allowed`.
+    /// - (B) sonst ACORN-Pre-Filter-Traversierung über `[0, covered)` vereinigt mit dem
+    ///   exakten Flat-Scan des Tails. Liefert die Traversierung weniger als
+    ///   `min(k, |allowed ∩ [0, covered)|)` Treffer, fällt die ganze Anfrage auf (A) zurück
+    ///   und `acorn_fallback_total` steigt.
     fn search(&self, req: &SearchRequest<'_>) -> Result<Vec<(ChunkSlot, f32)>> {
         let Some(ref flat) = self.flat else {
             return Ok(Vec::new());
@@ -325,67 +335,44 @@ impl View {
         }
 
         let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
-        let use_hnsw = self.len() > self.flat_threshold
-            && allowed_count > self.flat_threshold
-            && self.covered > 0
-            && self.hnsw.is_some();
-
-        if !use_hnsw {
-            return flat.search(req.query, req.k, req.allowed);
-        }
-
-        let Some(ref hnsw) = self.hnsw else {
-            return flat.search(req.query, req.k, req.allowed);
+        let hnsw = match self.hnsw {
+            Some(ref hnsw)
+                if self.len() > self.flat_threshold
+                    && allowed_count > self.flat_threshold
+                    && self.covered > 0 =>
+            {
+                hnsw
+            }
+            _ => return flat.search(req.query, req.k, req.allowed),
         };
 
         let mut allowed_hnsw = req.allowed.clone();
         allowed_hnsw.remove_range(self.covered..);
-        let mut allowed_tail = req.allowed.clone();
-        allowed_tail.remove_range(..self.covered);
-
-        let mut merged: BTreeMap<ChunkSlot, f32> = BTreeMap::new();
+        let mut results = Vec::with_capacity(req.k.saturating_mul(2));
 
         if !allowed_hnsw.is_empty() {
-            let hnsw_hits = hnsw.search_allowed_sync(req.query, req.k, &allowed_hnsw, req.ef)?;
-            for (slot, dist) in hnsw_hits {
-                if req.allowed.contains(slot.0) {
-                    merged
-                        .entry(slot)
-                        .and_modify(|d| {
-                            if dist.total_cmp(d).is_lt() {
-                                *d = dist;
-                            }
-                        })
-                        .or_insert(dist);
-                }
+            let hits = hnsw.search_allowed_sync(req.query, req.k, &allowed_hnsw, req.ef)?;
+            let expected = usize::try_from(allowed_hnsw.len())
+                .unwrap_or(usize::MAX)
+                .min(req.k);
+            if hits.len() < expected {
+                self.acorn_fallbacks.fetch_add(1, Ordering::Relaxed);
+                return flat.search(req.query, req.k, req.allowed);
             }
+            results.extend(hits);
         }
 
+        let mut allowed_tail = allowed_hnsw;
+        allowed_tail.clear();
+        allowed_tail |= req.allowed;
+        allowed_tail.remove_range(..self.covered);
         if !allowed_tail.is_empty() {
-            let tail_hits = flat.search(req.query, req.k, &allowed_tail)?;
-            for (slot, dist) in tail_hits {
-                if req.allowed.contains(slot.0) {
-                    merged
-                        .entry(slot)
-                        .and_modify(|d| {
-                            if dist.total_cmp(d).is_lt() {
-                                *d = dist;
-                            }
-                        })
-                        .or_insert(dist);
-                }
-            }
+            results.extend(flat.search(req.query, req.k, &allowed_tail)?);
         }
 
-        let mut results: Vec<(ChunkSlot, f32)> = merged.into_iter().collect();
+        // Präfix und Tail sind disjunkt; es gibt keine Doppelten.
         results.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         results.truncate(req.k);
-
-        // Exakter Rückfall, falls der Graph-Pfad bei selektivem Filter < k Treffer liefert
-        let expected_min = req.k.min(allowed_count);
-        if results.len() < expected_min {
-            return flat.search(req.query, req.k, req.allowed);
-        }
         Ok(results)
     }
 }
@@ -840,6 +827,11 @@ impl VectorIndex {
     #[inline]
     pub fn len(&self) -> usize {
         self.writer.len()
+    }
+
+    /// Kennzahlen des Arbeitsstands (siehe [`VectorWriter::stats`]).
+    pub fn stats(&self) -> VectorStats {
+        self.writer.stats()
     }
 
     /// `true`, wenn noch kein Vektor eingefügt wurde.
