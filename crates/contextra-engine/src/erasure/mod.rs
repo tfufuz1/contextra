@@ -100,7 +100,10 @@ impl ErasureGate {
     /// Liefert eine Kopie der aktuell gesperrten Slots für `(tenant, col)`.
     pub fn blocked_bitmap(&self, tenant: TenantId, col: CatalogColId) -> RoaringBitmap {
         let guard = self.blocked.read();
-        guard.get(&(tenant, col)).cloned().unwrap_or_default()
+        // Kein Eintrag heißt: nichts gesperrt. Das ist kein Fehlerfall.
+        guard
+            .get(&(tenant, col))
+            .map_or_else(RoaringBitmap::new, Clone::clone)
     }
 
     /// Prüft, ob ein einzelner Slot gesperrt ist.
