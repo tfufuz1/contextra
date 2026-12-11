@@ -23,7 +23,7 @@ Aus Dateibytes werden deterministisch Chunks: Format erkennen, Text und Struktur
 
 - Dateisystem, Verzeichnislauf, Fortschritt, Fehlerliste, Wiederaufnahme (Fassade und CLI)
 - Embedding, Schreiben in den Store
-- Prompt-Injection-Markierung: Der Guard liegt in `mcp`, eine Kante dorthin ist verboten. Die Fassade ruft ihn auf den fertigen Chunks auf.
+- Redigieren und Richtlinien für Prompt-Injection-Funde (`mcp`). Hier liegt nur die reine Erkennung (`taint.rs`, aus `mcp/src/prompt_injection/` übernommen), weil weder Fassade noch Ingest von `mcp` abhängen dürfen.
 - HTML, MSG, Tabellenkalkulation, Präsentationen, ODF, OLE vor 1.0
 - Sandbox (nach 1.0)
 
@@ -66,12 +66,12 @@ Weiter offen aus `docs/fehlerinventar.md` §5: `ttf-parser` (unmaintained, über
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | – | `types` | `ContextraError`, `ErrorClass` |
+| intern | – | `types`; `sys` nur nach Freigabe | `ContextraError`, `ErrorClass`; Speicherlimit im Worker |
 | Nutzer | – | `contextra` (Feature `ingest`) | `D-141`; `cli` erreicht den Worker über die Fassade |
 
 **Extern:** `serde`, `serde_json`, `thiserror`, `blake3`, `unicode-segmentation`; je Feature `lopdf`, `zip`, `quick-xml`, `mail-parser`, `encoding_rs`. Neu: `unicode-normalization` (NFC, SPEC §7.2).
 
-**Kantenfrage:** `capabilities.toml` erlaubt `cli` → `ingest` nicht. Der Unterbefehl `ingest-worker` ruft deshalb eine Funktion der Fassade auf, die an `contextra_ingest::worker::serve` weiterreicht.
+**Kantenfragen:** `cli` darf nicht von `ingest` abhängen; `ingest-worker` ruft deshalb eine Funktion der Fassade, die an `worker::serve` weiterreicht. Die Kante `contextra` → `ingest` steht im Soll (Register Teil 9), aber noch nicht in `capabilities.toml`. `setrlimit` braucht `unsafe` und liegt in `contextra-sys`; weder `ingest` noch Fassade noch `cli` dürfen `sys` heute nutzen. Vorschlag: neue Kante `ingest` → `sys` (Ring 2 → Ring 0), das Kind begrenzt sich beim Start selbst. Das ändert `capabilities.toml` und braucht eine Rückfrage vor Schritt 4.
 
 ## 5. Zielarchitektur
 
@@ -145,7 +145,7 @@ pub mod worker { pub fn serve<R: Read, W: Write>(r: R, w: W) -> Result<(), Inges
                      -> Result<IngestOutput, IngestError>; }
 ```
 
-Alle übrigen Module werden `pub(crate)`. Ziel höchstens 15 `pub fn` (HEAD 111). `setrlimit` braucht `unsafe` und kommt deshalb aus `contextra-sys`; da `ingest` nicht von `sys` abhängen darf, übergibt die Fassade eine Funktion „Kindprozess begrenzen“ an `worker::call` (Parameter, kein neuer Port).
+Dazu `pub fn detect_injection(text: &str) -> bool`. Alle übrigen Module werden `pub(crate)`. Ziel höchstens 15 `pub fn` (HEAD 111).
 
 ## 10. Umsetzungsschritte
 
@@ -160,7 +160,7 @@ Erledigt: 1 (`F0.6`) Member, nur 1.0-Formate, Zero-Panic ohne `allow`.
 | 7 | `F0.6` | `types`-Kante, `DocId`/`ContextChunk` ersetzen (IG-9), `IngestError -> ContextraError` mit `ErrorClass` | Übersetzungstest je Variante (rot: fehlt) | keine Doppeltypen | M |
 | 8 | `F2.1` | Grenzen (IG-1, IG-2, IG-3, IG-7): ein ZIP-Leser mit allen Limits, PDF-Stream-Vorprüfung, Warnungen statt `if let Ok` | `pdf_flate_bomb_is_limit_error` (rot: `NoExtractableText` nach 1,3 GB), `zip_ratio_enforced` (rot: angenommen) | Grenzwerte nach SPEC oder Registeränderung freigegeben | M |
 | 4 | `F2.1` | Worker-Protokoll (IG-8) mit Zeit- und Speicherlimit | `worker_killed_marks_document_failed`, `worker_timeout_reaps_child` (rot: Modul fehlt) | grün auf drei OS | M |
-| 9 | `F2.1` | Normalisierung NFC und Sprache `de\|en\|und`; Feature `pii` mit Prüfziffern | `nfc_and_nfd_give_same_chunks` (rot), IBAN/Luhn-Tabellentest (rot) | SPEC §7.2 erfüllt | M |
+| 9 | `F2.1` | Normalisierung NFC und Sprache `de\|en\|und`; Feature `pii` mit Prüfziffern; Injection-Erkennung aus `mcp` übernehmen | `nfc_and_nfd_give_same_chunks` (rot), IBAN/Luhn-Tabellentest (rot) | SPEC §7.2 erfüllt | M |
 | 5 | `F2.1` | Fuzz-Lockfile, nur Targets der vorhandenen Parser, CI baut sie | CI-Job `fuzz-build` (rot: fehlt) | baut | S |
 | 3 | `F2.1` | Abnahme PDF/DOCX über die Fassade | `E2E-0` (rot: `BX-01`) | grün | S |
 
@@ -199,7 +199,8 @@ Reihenfolge: 6, 2, 7, 8, 4, 9, 5, 3. Schritt 8 (IG-1) muss vor jedem Anschluss a
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
 | `contextra-engine` | `IngestChunk.section_id` wird aus `Chunk.section_id` gefüllt; `heading_path` für Packer und BM25-Feld (Schritt 2) | `crates/contextra-engine/PLAN.md` §14 |
-| `contextra` | Feature `ingest`, Weiterreichen von `worker::serve`, Prozessbegrenzung, Guard-Aufruf (Schritte 2, 4) | `crates/contextra/PLAN.md` §14 |
+| `contextra` | Feature `ingest`, Weiterreichen von `worker::serve`, Re-Export der Erkennung (Schritte 2, 4, 9) | `crates/contextra/PLAN.md` §14 |
+| `contextra-mcp` | übernimmt die Erkennung statt eigener Muster (Schritt 9) | `crates/contextra-mcp/PLAN.md` §14 |
 | `contextra-cli` | `ingest-worker` und `ingest` über die Fassade (Schritt 4) | `crates/contextra-cli/PLAN.md` §14 |
 | `contextra-types` | `ContextraError`, `ErrorClass`, Kennungen (Schritt 7) | `crates/contextra-types/PLAN.md` §14 |
 
