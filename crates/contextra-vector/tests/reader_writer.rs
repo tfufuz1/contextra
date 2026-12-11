@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use contextra_vector::{
-    ChunkSlot, DistanceMetric, InsertOutcome, SearchRequest, VectorConfig, VectorReader,
-    VectorWriter,
+    ChunkSlot, DistanceMetric, InsertOutcome, PublishOutcome, SearchRequest, VectorConfig,
+    VectorReader, VectorWriter,
 };
 use roaring::RoaringBitmap;
 
@@ -19,6 +19,15 @@ fn writer(flat_threshold: usize) -> VectorWriter {
         flat_threshold,
         ..VectorConfig::new(DistanceMetric::Cosine)
     })
+}
+
+fn build(writer: &mut VectorWriter, upto: u32) {
+    let job = writer.build_job(upto).unwrap();
+    let built = job.run(&std::sync::atomic::AtomicBool::new(false)).unwrap();
+    assert_eq!(
+        writer.publish_build(built).unwrap(),
+        PublishOutcome::Published
+    );
 }
 
 fn insert(writer: &mut VectorWriter, slot: u32) -> InsertOutcome {
@@ -136,9 +145,7 @@ fn readers_see_complete_published_prefix_under_concurrent_writes() {
             assert_eq!(insert(&mut writer, slot), InsertOutcome::Inserted);
         }
         if batch % 3 == 2 {
-            writer
-                .build_hnsw_prefix(((batch + 1) * BATCH) as usize)
-                .unwrap();
+            build(&mut writer, (batch + 1) * BATCH);
         }
         writer.publish();
     }
@@ -163,7 +170,7 @@ fn insert_returns_tail_full_at_limit() {
     assert_eq!(insert(&mut writer, 8), InsertOutcome::TailFull);
     assert_eq!(writer.len(), 8);
 
-    writer.build_hnsw_prefix(8).unwrap();
+    build(&mut writer, 8);
     assert_eq!(writer.stats().tail_len, 0);
     assert_eq!(insert(&mut writer, 8), InsertOutcome::Inserted);
     assert_eq!(writer.stats().tail_len, 1);
@@ -188,12 +195,9 @@ fn covered_is_prefix_semantics() {
     for slot in (0..5).chain(10..13) {
         assert_eq!(insert(&mut writer, slot), InsertOutcome::Inserted);
     }
-    writer.build_hnsw_prefix(6).unwrap();
+    build(&mut writer, 11);
     let stats = writer.stats();
-    assert_eq!(
-        stats.covered, 11,
-        "Präfix endet hinter dem sechsten Vektor (Slot 10)"
-    );
+    assert_eq!(stats.covered, 11, "Präfix endet hinter Slot 10");
     assert_eq!(stats.tail_len, 2);
     assert_eq!(writer.hnsw_covered(), 6);
 

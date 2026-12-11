@@ -186,7 +186,7 @@ fn test_delete() {
 
     assert_eq!(index.live_len(), 1);
 
-    index.retire_for_test(ChunkSlot(1u32)).expect("delete");
+    index.retire_sync(ChunkSlot(1u32)).expect("delete");
 
     assert_eq!(index.live_len(), 0);
 }
@@ -285,7 +285,7 @@ fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
         .expect("insert 2");
 
     // Artificially induce high deletion rate (> 10%)
-    index.retire_for_test(ChunkSlot(1u32)).expect("delete 1");
+    index.retire_sync(ChunkSlot(1u32)).expect("delete 1");
 
     assert!(
         index.is_rebuild_required(),
@@ -403,7 +403,7 @@ fn test_delete_then_insert_keeps_ram_idx_and_doc_id_consistent() {
             .expect("insert");
     }
 
-    index.retire_for_test(ChunkSlot(3u32)).expect("delete");
+    index.retire_sync(ChunkSlot(3u32)).expect("delete");
 
     index
         .insert_sync(ChunkSlot(9u32), &[9.0, 1.0, 0.0, 0.0])
@@ -429,7 +429,7 @@ fn test_rebuild_cannot_renumber_nodes_during_search() {
         index.insert_sync(ChunkSlot(i as u32), &v).expect("insert");
     }
     for i in 0..48u64 {
-        index.retire_for_test(ChunkSlot(i as u32)).expect("delete");
+        index.retire_sync(ChunkSlot(i as u32)).expect("delete");
     }
 
     let (rebuild_tx, rebuild_rx) = std::sync::mpsc::channel();

@@ -82,5 +82,9 @@ name = "reader_writer"
 path = "tests/reader_writer.rs"
 
 [[test]]
+name = "build_job"
+path = "tests/build_job.rs"
+
+[[test]]
 name = "flat_recall"
 path = "tests/flat_recall.rs"

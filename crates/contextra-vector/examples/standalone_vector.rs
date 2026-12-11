@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         index.insert(ChunkSlot(slot), v)?;
         allowed.insert(slot);
     }
-    index.build_hnsw_prefix(index.len())?;
+    index.build_hnsw_upto(u32::MAX)?;
 
     let query = [1.0f32, 0.05, 0.0, 0.0];
     let hits = index.search(&SearchRequest::new(&query, 2, &allowed).with_ef(16))?;

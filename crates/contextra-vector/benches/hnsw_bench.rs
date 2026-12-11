@@ -43,7 +43,7 @@ fn build(n: usize, flat_threshold: usize, with_hnsw: bool) -> VectorIndex {
         index.insert(ChunkSlot(i as u32), v).expect("insert");
     }
     if with_hnsw {
-        index.build_hnsw_prefix(n).expect("hnsw");
+        index.build_hnsw_upto(n as u32).expect("hnsw");
     }
     index
 }
