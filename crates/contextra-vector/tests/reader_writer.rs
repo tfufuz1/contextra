@@ -1,14 +1,29 @@
-//! `VectorReader`/`VectorWriter` mit atomarer Veröffentlichung (`VEC-WP-12`, `I-VEC-6`, T-18).
+//! `VectorReader`/`VectorWriter`: atomare Veröffentlichung (`VEC-WP-12`, `I-VEC-6`, T-18),
+//! `covered` als Präfix und Tail-Grenze (`VEC-WP-13`, `D-70`).
 // Integrationstest: unwrap und Casts erlaubt
 #![allow(clippy::unwrap_used, clippy::cast_possible_truncation)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use contextra_vector::{ChunkSlot, DistanceMetric, SearchRequest, VectorReader, VectorWriter};
+use contextra_vector::{
+    ChunkSlot, DistanceMetric, InsertOutcome, SearchRequest, VectorConfig, VectorReader,
+    VectorWriter,
+};
 use roaring::RoaringBitmap;
 
 const DIM: usize = 8;
+
+fn writer(flat_threshold: usize) -> VectorWriter {
+    VectorWriter::new(VectorConfig {
+        flat_threshold,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    })
+}
+
+fn insert(writer: &mut VectorWriter, slot: u32) -> InsertOutcome {
+    writer.insert(ChunkSlot(slot), &vector_for(slot)).unwrap()
+}
 
 fn vector_for(slot: u32) -> Vec<f32> {
     (0..DIM)
@@ -26,9 +41,9 @@ fn reader_and_writer_are_send_sync() {
 
 #[test]
 fn search_takes_shared_ref() {
-    let mut writer = VectorWriter::new(DistanceMetric::Cosine, 1_000);
+    let mut writer = writer(1_000);
     for slot in 0..32u32 {
-        writer.insert(ChunkSlot(slot), &vector_for(slot)).unwrap();
+        assert_eq!(insert(&mut writer, slot), InsertOutcome::Inserted);
     }
     writer.publish();
     let reader = Arc::new(writer.reader());
@@ -54,11 +69,11 @@ fn search_takes_shared_ref() {
 
 #[test]
 fn unpublished_inserts_are_invisible_to_readers() {
-    let mut writer = VectorWriter::new(DistanceMetric::Cosine, 1_000);
-    writer.insert(ChunkSlot(0), &vector_for(0)).unwrap();
+    let mut writer = writer(1_000);
+    assert_eq!(insert(&mut writer, 0), InsertOutcome::Inserted);
     writer.publish();
     let reader = writer.reader();
-    writer.insert(ChunkSlot(1), &vector_for(1)).unwrap();
+    assert_eq!(insert(&mut writer, 1), InsertOutcome::Inserted);
 
     let mut allowed = RoaringBitmap::new();
     allowed.insert_range(0..2);
@@ -78,7 +93,7 @@ fn readers_see_complete_published_prefix_under_concurrent_writes() {
     const BATCHES: u32 = 12;
     const TOTAL: u32 = BATCH * BATCHES;
 
-    let mut writer = VectorWriter::new(DistanceMetric::Cosine, 8);
+    let mut writer = writer(8);
     let reader = writer.reader();
     let done = Arc::new(AtomicBool::new(false));
     let mut allowed = RoaringBitmap::new();
@@ -118,7 +133,7 @@ fn readers_see_complete_published_prefix_under_concurrent_writes() {
 
     for batch in 0..BATCHES {
         for slot in batch * BATCH..(batch + 1) * BATCH {
-            writer.insert(ChunkSlot(slot), &vector_for(slot)).unwrap();
+            assert_eq!(insert(&mut writer, slot), InsertOutcome::Inserted);
         }
         if batch % 3 == 2 {
             writer
@@ -130,5 +145,70 @@ fn readers_see_complete_published_prefix_under_concurrent_writes() {
     done.store(true, Ordering::Release);
     for r in readers {
         assert_eq!(r.join().unwrap(), TOTAL as usize);
+    }
+}
+
+#[test]
+fn insert_returns_tail_full_at_limit() {
+    let mut writer = VectorWriter::new(VectorConfig {
+        flat_threshold: 4,
+        tail_limit: 8,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    for slot in 0..8 {
+        assert_eq!(insert(&mut writer, slot), InsertOutcome::Inserted);
+    }
+    assert_eq!(writer.stats().tail_len, 8);
+    // Tail voll: nichts wird gespeichert, der Aufrufer muss zuerst bauen lassen (D-55).
+    assert_eq!(insert(&mut writer, 8), InsertOutcome::TailFull);
+    assert_eq!(writer.len(), 8);
+
+    writer.build_hnsw_prefix(8).unwrap();
+    assert_eq!(writer.stats().tail_len, 0);
+    assert_eq!(insert(&mut writer, 8), InsertOutcome::Inserted);
+    assert_eq!(writer.stats().tail_len, 1);
+}
+
+#[test]
+fn tail_limit_does_not_apply_below_flat_threshold() {
+    let mut writer = VectorWriter::new(VectorConfig {
+        flat_threshold: 100,
+        tail_limit: 4,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    for slot in 0..50 {
+        assert_eq!(insert(&mut writer, slot), InsertOutcome::Inserted);
+    }
+}
+
+#[test]
+fn covered_is_prefix_semantics() {
+    let mut writer = writer(1);
+    // Lücke im Slot-Raum (5..10 ohne Vektor) ist erlaubt.
+    for slot in (0..5).chain(10..13) {
+        assert_eq!(insert(&mut writer, slot), InsertOutcome::Inserted);
+    }
+    writer.build_hnsw_prefix(6).unwrap();
+    let stats = writer.stats();
+    assert_eq!(
+        stats.covered, 11,
+        "Präfix endet hinter dem sechsten Vektor (Slot 10)"
+    );
+    assert_eq!(stats.tail_len, 2);
+    assert_eq!(writer.hnsw_covered(), 6);
+
+    // Slots unterhalb von `covered` sind unveränderlich (kein Slot-Reuse, D-88).
+    assert!(writer.insert(ChunkSlot(3), &vector_for(3)).is_err());
+    assert!(writer.insert(ChunkSlot(7), &vector_for(7)).is_err());
+
+    // Präfix über HNSW, Tail über Flat: beide Seiten finden ihren Slot.
+    for slot in [2u32, 10, 12] {
+        let mut allowed = RoaringBitmap::new();
+        allowed.insert(slot);
+        let query = vector_for(slot);
+        let hits = writer
+            .search(&SearchRequest::new(&query, 1, &allowed))
+            .unwrap();
+        assert_eq!(hits.first().map(|h| h.0), Some(ChunkSlot(slot)));
     }
 }

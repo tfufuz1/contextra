@@ -247,6 +247,28 @@ impl FlatIndex {
         page.raw.get(span(off, self.dimension)?)
     }
 
+    /// Belegte Slots ab `start` in aufsteigender Reihenfolge.
+    pub fn slots_from(&self, start: u32) -> impl Iterator<Item = u32> + '_ {
+        let first_page = locate(start).map_or(usize::MAX, |(page, _)| page);
+        self.pages
+            .iter()
+            .enumerate()
+            .skip(first_page)
+            .filter_map(|(page_idx, page)| Some((page_idx, page.as_deref()?)))
+            .flat_map(|(page_idx, page)| {
+                (0..PAGE_SLOTS)
+                    .filter(|&off| page.has(off))
+                    .filter_map(move |off| {
+                        let idx = page_idx.checked_mul(PAGE_SLOTS)?.checked_add(off)?;
+                        let Ok(slot) = u32::try_from(idx) else {
+                            return None;
+                        };
+                        Some(slot)
+                    })
+            })
+            .filter(move |&slot| slot >= start)
+    }
+
     /// Exakte Suche über alle erlaubten Slots in `allowed` (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
     ///
     /// 1. Grobscan über SQ8-Codes für alle `slot ∈ allowed` → Top `max(2·k, 64)`.

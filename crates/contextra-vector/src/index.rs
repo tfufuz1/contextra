@@ -19,6 +19,54 @@ use crate::types::{ChunkSlot, DistanceMetric};
 /// Standard-Umschaltgrenze zwischen reinem Flat-Scan und HNSW+Tail (SPEC §8.3, `E-V1`).
 pub const DEFAULT_FLAT_THRESHOLD: usize = 20_000;
 
+/// Standardgrenze für den Flat-Tail oberhalb von `flat_threshold` (`D-70`, `E-5`).
+pub const DEFAULT_TAIL_LIMIT: usize = 8_192;
+
+/// Konfiguration je Collection; die Engine setzt sie (`PLAN` §10, `E-5`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VectorConfig {
+    /// Distanzmetrik.
+    pub metric: DistanceMetric,
+    /// Bis zu dieser Anzahl Vektoren sucht der Index nur exakt (Flat-Scan).
+    pub flat_threshold: usize,
+    /// Größte Tail-Länge oberhalb von `flat_threshold`; darüber liefert `insert`
+    /// [`InsertOutcome::TailFull`] (Rückstau, `D-55`).
+    pub tail_limit: usize,
+}
+
+impl VectorConfig {
+    /// Konfiguration mit den Standardgrenzen [`DEFAULT_FLAT_THRESHOLD`] und [`DEFAULT_TAIL_LIMIT`].
+    pub fn new(metric: DistanceMetric) -> Self {
+        Self {
+            metric,
+            flat_threshold: DEFAULT_FLAT_THRESHOLD,
+            tail_limit: DEFAULT_TAIL_LIMIT,
+        }
+    }
+}
+
+/// Ergebnis von [`VectorWriter::insert`].
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsertOutcome {
+    /// Der Vektor ist im Arbeitsstand gespeichert.
+    Inserted,
+    /// Nichts gespeichert: der Tail hat `tail_limit` erreicht. Der Aufrufer muss erst
+    /// einen HNSW-Aufbau veröffentlichen lassen und dann erneut einfügen (`D-55`).
+    TailFull,
+}
+
+/// Kennzahlen eines Standes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VectorStats {
+    /// Gespeicherte Vektoren.
+    pub len: usize,
+    /// Präfixgrenze: Slots `< covered` liegen im HNSW, alle anderen im Flat-Tail.
+    pub covered: u32,
+    /// Vektoren mit Slot `>= covered`.
+    pub tail_len: usize,
+}
+
 /// Suchanfrage für [`VectorIndex::search`] (abgestimmt mit `contextra-engine`).
 #[derive(Debug, Clone, Copy)]
 pub struct SearchRequest<'a> {
@@ -142,9 +190,12 @@ pub fn parse_segment_header(bytes: &[u8]) -> Result<SegmentHeader> {
 struct View {
     flat: Option<FlatIndex>,
     hnsw: Option<Arc<HnswIndex>>,
-    /// Vom HNSW abgedeckte Slots dieses Standes. Slots, die der Graph erst nach dem
-    /// Snapshot aufnimmt, bleiben für den Snapshot im Flat-Tail (`allowed & covered`).
-    covered: Arc<RoaringBitmap>,
+    /// Präfixgrenze dieses Standes: Slots `< covered` sucht der HNSW, den Rest der Flat-Tail.
+    /// Slots, die der Graph erst nach dem Snapshot aufnimmt, liegen für den Snapshot
+    /// oberhalb seiner Grenze und bleiben damit im Tail.
+    covered: u32,
+    /// Vektoren mit Slot `>= covered`.
+    tail_len: usize,
     flat_threshold: usize,
 }
 
@@ -153,13 +204,22 @@ impl View {
         Self {
             flat: None,
             hnsw: None,
-            covered: Arc::new(RoaringBitmap::new()),
+            covered: 0,
+            tail_len: 0,
             flat_threshold,
         }
     }
 
     fn len(&self) -> usize {
         self.flat.as_ref().map_or(0, FlatIndex::len)
+    }
+
+    fn stats(&self) -> VectorStats {
+        VectorStats {
+            len: self.len(),
+            covered: self.covered,
+            tail_len: self.tail_len,
+        }
     }
 
     /// Rein lesende Suche (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
@@ -178,7 +238,7 @@ impl View {
         let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
         let use_hnsw = self.len() > self.flat_threshold
             && allowed_count > self.flat_threshold
-            && !self.covered.is_empty()
+            && self.covered > 0
             && self.hnsw.is_some();
 
         if !use_hnsw {
@@ -189,8 +249,10 @@ impl View {
             return flat.search(req.query, req.k, req.allowed);
         };
 
-        let allowed_hnsw = req.allowed & &*self.covered;
-        let allowed_tail = req.allowed - &*self.covered;
+        let mut allowed_hnsw = req.allowed.clone();
+        allowed_hnsw.remove_range(self.covered..);
+        let mut allowed_tail = req.allowed.clone();
+        allowed_tail.remove_range(..self.covered);
 
         let mut merged: BTreeMap<ChunkSlot, f32> = BTreeMap::new();
 
@@ -262,6 +324,11 @@ impl VectorReader {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// Kennzahlen des veröffentlichten Snapshots.
+    pub fn stats(&self) -> VectorStats {
+        self.published.load().stats()
+    }
 }
 
 /// Einziger Schreiber eines Vektorindex (`PLAN` §5.2).
@@ -271,20 +338,17 @@ impl VectorReader {
 pub struct VectorWriter {
     work: View,
     published: PublishCell<View>,
-    /// Einfügereihenfolge neuer Slots; bestimmt, welche Slots `build_hnsw_prefix` zuerst abdeckt.
-    slot_order: Vec<ChunkSlot>,
-    metric: DistanceMetric,
+    config: VectorConfig,
 }
 
 impl VectorWriter {
-    /// Erzeugt einen leeren Schreiber mit gegebener Metrik und Umschaltgrenze.
-    pub fn new(metric: DistanceMetric, flat_threshold: usize) -> Self {
-        let work = View::empty(flat_threshold);
+    /// Erzeugt einen leeren Schreiber.
+    pub fn new(config: VectorConfig) -> Self {
+        let work = View::empty(config.flat_threshold);
         Self {
             published: PublishCell::new(work.clone()),
             work,
-            slot_order: Vec::new(),
-            metric,
+            config,
         }
     }
 
@@ -300,26 +364,42 @@ impl VectorWriter {
         self.published.store(self.work.clone());
     }
 
-    /// Fügt einen Vektor in den Flat-Pfad / Tail ein. Wartet niemals auf HNSW.
-    pub fn insert(&mut self, slot: ChunkSlot, vector: &[f32]) -> Result<()> {
+    /// Fügt einen Vektor in den Flat-Tail ein. Wartet niemals auf HNSW.
+    ///
+    /// - Slots unterhalb von `covered` sind unveränderlich (`InvalidInput`, kein Slot-Reuse `D-88`).
+    /// - Oberhalb von `flat_threshold` gilt `tail_limit`: ist der Tail voll, wird nichts
+    ///   gespeichert und [`InsertOutcome::TailFull`] geliefert.
+    pub fn insert(&mut self, slot: ChunkSlot, vector: &[f32]) -> Result<InsertOutcome> {
         if vector.is_empty() {
             return Err(VectorError::InvalidInput(
                 "Vector dimension must be > 0".into(),
             ));
+        }
+        if slot.0 < self.work.covered {
+            return Err(VectorError::InvalidInput(format!(
+                "slot {} liegt unter der HNSW-Präfixgrenze {}",
+                slot.0, self.work.covered
+            )));
         }
         let flat = match self.work.flat.as_mut() {
             Some(f) => f,
             None => self
                 .work
                 .flat
-                .insert(FlatIndex::new(vector.len(), self.metric)?),
+                .insert(FlatIndex::new(vector.len(), self.config.metric)?),
         };
         let is_new = flat.get_raw_vector(slot).is_none();
+        if is_new
+            && flat.len() >= self.config.flat_threshold
+            && self.work.tail_len >= self.config.tail_limit
+        {
+            return Ok(InsertOutcome::TailFull);
+        }
         flat.insert(slot, vector)?;
         if is_new {
-            self.slot_order.push(slot);
+            self.work.tail_len = self.work.tail_len.saturating_add(1);
         }
-        Ok(())
+        Ok(InsertOutcome::Inserted)
     }
 
     /// Markiert `slot` im HNSW-Beschleuniger als gelöscht und löst ab der Schwelle
@@ -327,7 +407,7 @@ impl VectorWriter {
     ///
     /// Wirkt sofort auf den gemeinsam genutzten Graphen; Sichtbarkeit regelt ohnehin `allowed`.
     pub fn delete(&mut self, slot: ChunkSlot) -> Result<()> {
-        if self.work.covered.contains(slot.0) {
+        if slot.0 < self.work.covered {
             if let Some(ref hnsw) = self.work.hnsw {
                 hnsw.delete_sync(slot)?;
             }
@@ -335,17 +415,17 @@ impl VectorWriter {
         Ok(())
     }
 
-    /// Baut den HNSW-Beschleuniger für die ersten `count` eingefügten Vektoren auf
-    /// bzw. erweitert die Abdeckung bis `count`.
+    /// Nimmt die nächsten Tail-Vektoren in Slot-Reihenfolge in den HNSW auf, bis `count`
+    /// Vektoren abgedeckt sind, und schiebt die Präfixgrenze `covered` dahinter.
     ///
-    /// Bereits veröffentlichte Snapshots behalten ihr altes `covered` und finden neu
+    /// Bereits veröffentlichte Snapshots behalten ihre alte Grenze und finden neu
     /// aufgenommene Slots weiter über den Flat-Tail.
     pub fn build_hnsw_prefix(&mut self, count: usize) -> Result<()> {
         let Some(ref flat) = self.work.flat else {
             return Ok(());
         };
-        let target = count.min(self.slot_order.len());
-        if target == 0 {
+        let missing = count.saturating_sub(self.hnsw_covered());
+        if missing == 0 {
             return Ok(());
         }
         let hnsw = match self.work.hnsw.as_ref() {
@@ -355,18 +435,15 @@ impl VectorWriter {
                 .hnsw
                 .insert(Arc::new(HnswIndex::try_new(HnswConfig {
                     dimension: flat.dimension(),
-                    distance_metric: self.metric,
+                    distance_metric: self.config.metric,
                     ..HnswConfig::default()
                 })?)),
         };
-        let covered = Arc::make_mut(&mut self.work.covered);
-        for &slot in self.slot_order.iter().take(target) {
-            if covered.contains(slot.0) {
-                continue;
-            }
-            if let Some(vec_data) = flat.get_raw_vector(slot) {
-                hnsw.insert_sync(slot, vec_data)?;
-                covered.insert(slot.0);
+        for slot in flat.slots_from(self.work.covered).take(missing) {
+            if let Some(vec_data) = flat.get_raw_vector(ChunkSlot(slot)) {
+                hnsw.insert_sync(ChunkSlot(slot), vec_data)?;
+                self.work.covered = slot.saturating_add(1);
+                self.work.tail_len = self.work.tail_len.saturating_sub(1);
             }
         }
         Ok(())
@@ -375,7 +452,13 @@ impl VectorWriter {
     /// Anzahl der im Arbeitsstand vom HNSW-Präfix abgedeckten Vektoren.
     #[inline]
     pub fn hnsw_covered(&self) -> usize {
-        usize::try_from(self.work.covered.len()).unwrap_or(usize::MAX)
+        self.work.len().saturating_sub(self.work.tail_len)
+    }
+
+    /// Kennzahlen des Arbeitsstandes.
+    #[inline]
+    pub fn stats(&self) -> VectorStats {
+        self.work.stats()
     }
 
     /// Anzahl der Vektoren im Arbeitsstand.
@@ -390,10 +473,10 @@ impl VectorWriter {
         self.len() == 0
     }
 
-    /// Aktuelle Umschaltgrenze `flat_threshold`.
+    /// Konfiguration dieses Schreibers.
     #[inline]
-    pub fn flat_threshold(&self) -> usize {
-        self.work.flat_threshold
+    pub fn config(&self) -> VectorConfig {
+        self.config
     }
 
     /// Sucht im Arbeitsstand (inklusive unveröffentlichter Änderungen).
@@ -409,7 +492,7 @@ impl VectorWriter {
         let dim = self.work.flat.as_ref().map_or(0, FlatIndex::dimension);
         let dim_u32 =
             u32::try_from(dim).map_err(|_| VectorError::Index("Dimension overflows u32".into()))?;
-        let metric_tag: u8 = match self.metric {
+        let metric_tag: u8 = match self.config.metric {
             DistanceMetric::Cosine => 0,
             DistanceMetric::Euclidean => 1,
             DistanceMetric::DotProduct => 2,
@@ -418,9 +501,9 @@ impl VectorWriter {
         let mut payload = Vec::new();
         let mut count: u64 = 0;
         if let Some(ref flat) = self.work.flat {
-            for &slot in &self.slot_order {
-                if let Some(vec_data) = flat.get_raw_vector(slot) {
-                    payload.extend_from_slice(&slot.0.to_le_bytes());
+            for slot in flat.slots_from(0) {
+                if let Some(vec_data) = flat.get_raw_vector(ChunkSlot(slot)) {
+                    payload.extend_from_slice(&slot.to_le_bytes());
                     for &val in vec_data {
                         payload.extend_from_slice(&val.to_le_bytes());
                     }
@@ -445,8 +528,16 @@ impl VectorWriter {
         Ok(dest)
     }
 
-    /// Öffnet ein zuvor per [`VectorIndex::flush_segment`] geschriebenes Segment ohne HNSW-Neuaufbau.
-    pub fn open_segment(dir: &Path, segment_id: u64, flat_threshold: usize) -> Result<Self> {
+    /// Öffnet ein zuvor per [`Self::flush_segment`] geschriebenes Segment ohne HNSW-Neuaufbau.
+    ///
+    /// Die Metrik stammt aus dem Segment-Header. Alle Vektoren liegen danach im Tail;
+    /// `tail_limit` greift erst für spätere Inserts.
+    pub fn open_segment(
+        dir: &Path,
+        segment_id: u64,
+        flat_threshold: usize,
+        tail_limit: usize,
+    ) -> Result<Self> {
         let path = dir.join(format!("vec_seg_{segment_id:08}.bin"));
         let file = std::fs::File::open(&path)
             .map_err(|e| VectorError::Io(format!("Failed to open segment: {e}")))?;
@@ -464,10 +555,15 @@ impl VectorWriter {
             return Err(VectorError::Io("Segment BLAKE3 checksum mismatch".into()));
         }
 
-        let mut index = Self::new(header.metric, flat_threshold);
+        let mut index = Self::new(VectorConfig {
+            metric: header.metric,
+            flat_threshold,
+            tail_limit: usize::MAX,
+        });
         let dim = usize::try_from(header.dimension)
             .map_err(|_| VectorError::Index("Segment dimension overflows usize".into()))?;
         if dim == 0 || header.vector_count == 0 {
+            index.config.tail_limit = tail_limit;
             return Ok(index);
         }
 
@@ -511,15 +607,19 @@ impl VectorWriter {
                         .map_err(|_| VectorError::Io("Invalid f32 bytes".into()))?,
                 );
             }
-            index.insert(ChunkSlot(slot_u32), &vec_buf)?;
+            // Mit `tail_limit = usize::MAX` kann hier kein `TailFull` entstehen.
+            let _inserted = index.insert(ChunkSlot(slot_u32), &vec_buf)?;
         }
 
+        index.config.tail_limit = tail_limit;
         Ok(index)
     }
 }
 
 /// Einfache Fassade für Tests, Beispiele und Benchmarks: ein Schreiber, der nach jeder
 /// Änderung selbst sucht (`PLAN` §5.2). Nebenläufige Leser nutzen [`VectorWriter::reader`].
+///
+/// Ohne Tail-Grenze: Aufrufer bauen den HNSW-Präfix selbst mit [`Self::build_hnsw_prefix`].
 pub struct VectorIndex {
     writer: VectorWriter,
 }
@@ -528,7 +628,11 @@ impl VectorIndex {
     /// Erzeugt einen neuen `VectorIndex` mit gegebener Metrik und Umschaltgrenze.
     pub fn new(metric: DistanceMetric, flat_threshold: usize) -> Self {
         Self {
-            writer: VectorWriter::new(metric, flat_threshold),
+            writer: VectorWriter::new(VectorConfig {
+                metric,
+                flat_threshold,
+                tail_limit: usize::MAX,
+            }),
         }
     }
 
@@ -539,7 +643,12 @@ impl VectorIndex {
 
     /// Siehe [`VectorWriter::insert`].
     pub fn insert(&mut self, slot: ChunkSlot, vector: &[f32]) -> Result<()> {
-        self.writer.insert(slot, vector)
+        match self.writer.insert(slot, vector)? {
+            InsertOutcome::Inserted => Ok(()),
+            InsertOutcome::TailFull => Err(VectorError::Index(
+                "Tail voll trotz unbegrenzter Fassaden-Konfiguration".into(),
+            )),
+        }
     }
 
     /// Siehe [`VectorWriter::delete`].
@@ -573,7 +682,7 @@ impl VectorIndex {
     /// Aktuelle Umschaltgrenze `flat_threshold`.
     #[inline]
     pub fn flat_threshold(&self) -> usize {
-        self.writer.flat_threshold()
+        self.writer.config().flat_threshold
     }
 
     /// Persistiert das Vektorsegment, siehe [`VectorWriter::flush_segment`].
@@ -584,7 +693,7 @@ impl VectorIndex {
     /// Öffnet ein Segment ohne HNSW-Neuaufbau, siehe [`VectorWriter::open_segment`].
     pub fn open_segment(dir: &Path, segment_id: u64, flat_threshold: usize) -> Result<Self> {
         Ok(Self {
-            writer: VectorWriter::open_segment(dir, segment_id, flat_threshold)?,
+            writer: VectorWriter::open_segment(dir, segment_id, flat_threshold, usize::MAX)?,
         })
     }
 

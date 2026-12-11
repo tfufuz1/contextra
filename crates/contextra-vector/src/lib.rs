@@ -44,7 +44,10 @@ pub mod fixed_hasher;
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
 pub use flat::FlatIndex;
 pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus, HNSW_REBUILD_DELETION_RATIO};
-pub use index::{SearchRequest, VectorIndex, VectorReader, VectorWriter, DEFAULT_FLAT_THRESHOLD};
+pub use index::{
+    InsertOutcome, SearchRequest, VectorConfig, VectorIndex, VectorReader, VectorStats,
+    VectorWriter, DEFAULT_FLAT_THRESHOLD, DEFAULT_TAIL_LIMIT,
+};
 pub use persistence::{HnswHeader, HnswHeaderFields, MmapIndex};
 pub use quantize::ScalarQuantizer;
 pub use types::{
