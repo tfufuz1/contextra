@@ -785,20 +785,11 @@ impl VectorIndex {
         }
     }
 
-    /// Zieht `slot` zurück und baut den Graphen im Aufruf neu, sobald 20 % der Knoten
-    /// gelöscht sind (`I-VEC-4`). Produktiv plant die Engine diesen Aufbau im Hintergrund.
+    /// Zieht `slot` zurück, ohne den Graphen neu zu bauen (`I-VEC-4`). Den Neuaufbau ab
+    /// 20 % gelöschter Knoten plant der Aufrufer über [`VectorWriter::plan_build`] bzw.
+    /// ruft [`Self::build_hnsw_upto`].
     pub fn delete(&mut self, slot: ChunkSlot) -> Result<()> {
-        self.writer.retire(slot)?;
-        let repair_due = self
-            .writer
-            .work
-            .hnsw
-            .as_ref()
-            .is_some_and(|hnsw| hnsw.is_rebuild_required());
-        if repair_due {
-            self.build_hnsw_upto(self.writer.work.covered)?;
-        }
-        Ok(())
+        self.writer.retire(slot)
     }
 
     /// Baut den Graphen im Aufruf über `[0, upto)` und veröffentlicht ihn.

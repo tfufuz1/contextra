@@ -96,3 +96,7 @@ path = "tests/flat_alloc.rs"
 [[test]]
 name = "acorn_filter"
 path = "tests/acorn_filter.rs"
+
+[[test]]
+name = "retire"
+path = "tests/retire.rs"
