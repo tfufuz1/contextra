@@ -118,7 +118,7 @@ impl GraphInner {
             self.doc_to_edges.capacity()
         };
         p += table_bytes::<DocId, HashSet<(EntityId, EntityId)>>(cap);
-        for set in self.doc_to_edges.values() {
+        for (_, set) in self.doc_to_edges.iter() {
             p += table_bytes::<(EntityId, EntityId), ()>(if presized {
                 set.len()
             } else {

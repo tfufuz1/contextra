@@ -9,14 +9,13 @@ pub mod compaction;
 pub mod cow;
 pub mod estimate;
 
-use ahash::AHashSet as HashSet;
 use std::sync::Arc;
 
 use contextra_types::{DocId, Entity, EntityId};
 
 use super::types::InternalIndex;
 
-pub use cow::{CowIdMap, CowPendingEdges, CowVec};
+pub use cow::{CowDocEdges, CowIdMap, CowPendingEdges, CowVec};
 pub use estimate::MemoryEstimate;
 
 #[derive(Clone)]
@@ -34,7 +33,7 @@ pub struct GraphInner {
     pub(crate) source_doc_ids: Arc<Vec<DocId>>,
     pub(crate) out_weight_sums: CowVec<f32>,
 
-    pub(crate) doc_to_edges: Arc<ahash::AHashMap<DocId, HashSet<(EntityId, EntityId)>>>,
+    pub(crate) doc_to_edges: CowDocEdges,
 
     pub(crate) pending_edges: CowPendingEdges,
     pub(crate) pending_edge_count: usize,
@@ -66,7 +65,7 @@ impl GraphInner {
             business_valid_tos: Arc::new(Vec::new()),
             source_doc_ids: Arc::new(Vec::new()),
             out_weight_sums: CowVec::new(),
-            doc_to_edges: Arc::new(ahash::AHashMap::new()),
+            doc_to_edges: CowDocEdges::new(),
             pending_edges: CowPendingEdges::new(),
             pending_edge_count: 0,
             is_dirty: false,

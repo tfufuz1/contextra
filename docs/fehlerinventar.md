@@ -89,7 +89,7 @@
 | 1.6 | `A-19` | offen | `D-139`, `D-140` | `F0.4` | `contextra-engine` S7; `contextra-ingest` S2 |
 | 1.6 | `A-20` | offen | `D-140`, `D-118` | `V3E` | `contextra-engine` S1–3 |
 | 1.6 | `Spez. P-03` | offen | `D-134` | `F3.7` | `contextra-graph` S3 |
-| 1.6 | `AU-N06` | offen | `D-134` | `F3.7` | `contextra-graph` S3 |
+| 1.6 | `AU-N06` | ✔ 2026-12-11 (graph `G6`) | `D-134` | `F3.7` | `contextra-graph` S3 |
 | 1.6 | `AU-N07` | Hypothese | `D-134` | `F3.7` | `contextra-graph` S3 |
 | 1.6 | `AU-F03` | offen | `D-134` | `F3.7` | `contextra-graph` S3 |
 | 1.6 | `AU-F06` | offen | `D-122` | `F3.4` | `contextra-bench` S4 |
@@ -503,7 +503,7 @@ Audit F-16 (Qualität der `SAFETY`-Kommentare), F-25, F-32; Spez. D-01…D-05, D
 - `GX-1` (✔ 2026-12-10, graph `G0`: eine `clippy.toml`-Quelle, Arch-Gate `clippy_konfig`; tatsächlich 108 Treffer in 32 Dateien statt nur `path_rag`/`cascade`, behoben per `ahash`; dabei D-93-Verstoß in `is_entity_deleted` gefunden und behoben) (neu, 2026-12-10, P2): `crates/contextra-graph/clippy.toml` ersetzt das Workspace-`clippy.toml` vollständig (Clippy liest nur die nächstgelegene Datei); `disallowed-types`/`disallowed-methods` greifen im Graph-Crate nicht. Am HEAD nutzen noch `path_rag/*` und `cascade.rs` `std::collections::{HashMap,HashSet}`. Lösung: eine `clippy.toml`-Quelle, Arch-Gate. Arbeitspaket: graph `G0` (`F1.1`).
 - `GX-2` (✔ behoben in graph `G5`, `D-150`; neu 2026-12-10, P2): Graph-Snapshot-Abfragen wandeln die Store-Sequenz in `TxId::new(seq_no)` (`csr/graph_index/mod.rs:129,171`), entgegen SPEC §6.9. Feature `graph` ist aus, daher ohne Wirkung auf 1.0. Arbeitspaket: graph `G5`.
 - `GX-3` (✔ behoben in graph `G5`, `D-150`; neu 2026-12-10, P3): Unbestätigte Schreibvorgänge `staged_*` liegen im veröffentlichten Leser-Snapshot (`csr/inner/mod.rs:44-46`). Arbeitspaket: graph `G5`.
-- `GX-4` (neu, 2026-12-10, P3, Hypothese): Schreib-Guard veröffentlicht beim `Drop` eine volle Kopie (`csr/inner/mod.rs:218-221`); vermutete Mitursache von `Spez. P-03`. Belegen oder verwerfen per Profil. Arbeitspaket: graph `G6`.
+- `GX-4` (neu, 2026-12-10, P3, Hypothese): Schreib-Guard veröffentlicht beim `Drop` eine volle Kopie (`csr/inner/mod.rs:218-221`); vermutete Mitursache von `Spez. P-03`. Belegen oder verwerfen per Profil. Arbeitspaket: graph `G6`. **Stand:** teilweise ✔ 2026-12-11: superlineare Ursachen (Vollkopie `doc_to_edges`, Kompaktierung alle 1 000 Kanten) behoben, Einfügen jetzt linear; Einzel-`apply` bleibt 8–20 µs/Kante (Snapshot je `apply`), `D-45` nur gebündelt annähernd erreicht (Details `crates/contextra-graph/PLAN.md` §3).
 - `GX-5` (neu, 2026-12-10, P3): Engine nutzt `contextra-graph` am HEAD nicht mehr (kein Treffer in `src`); offen bleiben Port-/Typ-Symbole `GraphCollectionMutation`, `RoleId`, `HyperEdgeId`, `CommunityResolver`, `path_rag_at`, `GraphTraversalStrategy::PathRag`. Arbeitspaket: graph `G1`/`G2` (`F1.7`). **Stand:** ✔ 2026-12-10 graph `G2`: Port-/Typ-Symbole entfernt.
 - `GX-6` (neu, 2026-12-10, P2): Reihenfolgekonflikt `F1.5` (SPEC §11 Nr. 19) vor `F1.7` (Nr. 21): `bincode` in `hyperedge.rs`, das erst `F1.7` löscht. Entscheidung: Rückfrage R1 (graph `PLAN.md` §10).
 - `GX-7` (neu, 2026-12-10, P3): `D-64` („n-äre Relationen“) und das `D-45`-Gate `hyperedge_2ary_insert` sind durch `D-134` gegenstandslos, aber nicht als ersetzt markiert. Entscheidung: Rückfrage R2. **Stand:** ✔ 2026-12-10: `D-64` und `D-45` als „teilweise ersetzt durch `D-134`“ markiert (R2 freigegeben).

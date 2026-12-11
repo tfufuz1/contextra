@@ -170,10 +170,7 @@ fn add_edge(inner: &mut GraphInner, removals: &mut Removals, edge: Edge) {
         removals.replaced = true;
     }
     if let Some(doc_id) = edge.source_doc_id {
-        std::sync::Arc::make_mut(&mut inner.doc_to_edges)
-            .entry(doc_id)
-            .or_default()
-            .insert((edge.from, edge.to));
+        inner.doc_to_edges.insert(doc_id, (edge.from, edge.to));
     }
     inner.add_to_out_weight_sum(from_idx, edge.weight);
     inner.pending_edges.push_edge(
@@ -222,7 +219,10 @@ impl CsrGraph {
             }
         }
         removals.flush(&mut inner);
-        if inner.pending_edge_count >= self.config.rebuild_threshold {
+        // Geometrische Schwelle: Jede Kompaktierung kostet O(E) und folgt frühestens nach
+        // E/8 neuen Kanten, je Kante also O(1) amortisiert (`AU-N06`).
+        let threshold = self.config.rebuild_threshold.max(inner.targets.len() / 8);
+        if inner.pending_edge_count >= threshold {
             inner.compact();
         }
         inner.publish();

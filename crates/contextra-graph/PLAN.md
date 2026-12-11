@@ -10,7 +10,7 @@
 | Disposition | behalten, optional, Default aus (`D-134`) |
 | Stand | 11.12.2026, `HEAD f8b5c2f` (Revision 2, ersetzt die Fassung vom 10.12.2026) |
 | Messbasis | `cargo test -p contextra-graph --locked`: 136 bestanden, 0 rot. Zero-Panic-Clippy (`-F`) auf lib: grün. Rust **1.97.0** (gepinnte 1.89.0 nicht ladbar). `clippy -D warnings` mit 1.97.0 bricht an neuen Lints in `contextra-types` ab und ist für dieses Crate **nicht bewertet** |
-| Reifegrad | H1 (Rückbau, Kodierer, synchroner Port, Sichtbarkeit) fertig; Persistenz und Löschung korrekt (`G5a`…`G5c`); PPR ohne Kopie, Lesepfad ohne `writer` (`G6a`); offen `GX-4` |
+| Reifegrad | H1 (Rückbau, Kodierer, synchroner Port, Sichtbarkeit) fertig; Persistenz und Löschung korrekt (`G5a`…`G5c`); PPR ohne Kopie, Lesepfad ohne `writer` (`G6a`); Einfügen linear (`G6`); offen Einzel-`apply` (`GX-4`) |
 | Entscheidungen | D-33, D-34, D-45, D-58, D-64, D-72, D-73, D-134, D-150 |
 | Befunde | `GX-4`, `GX-11`…`GX-19`, `AU-N06`, `AU-N07` |
 | SPEC | §3.1, §4, §6.9, §8.7, §11 |
@@ -38,7 +38,7 @@ Beleg: **[P]** mit temporärer Probe ausgeführt (nicht eingecheckt) · **[C]** 
 | `GX-17` | P2 | erledigt (`G6a`). **Lesepfad schreibt.** `personalized_page_rank_at` ruft `compact_within_budget`, nimmt also den Schreiber-Lock. Leser warten auf Schreiber (gegen §5.2). Der Aufruf ist nutzlos, weil `GX-16` ohnehin neu kompaktiert. | [C] |
 | `GX-18` | erledigt (`G5a`), P3 | Ungeprüfte Multiplikationen `estimated_bytes * 2`, `max_mb * 1024 * 1024` (Konfigurationswert; mit `overflow-checks` Panic, R-1/R-9). | [C] `csr/graph_read/mod.rs` |
 | `GX-19` | erledigt (`G5a`), P3 | `EntityId(0)` ist stiller Platzhalter: eine Entität mit ID 0 wird angenommen und ist danach unsichtbar. | [C] `csr/inner/mod.rs` |
-| `GX-4` | P3 | Hypothese: Arbeitskopie je Batch (`GraphInner::clone`, `Arc::make_mut` auf `doc_to_edges`) macht Einzel-Inserts superlinear. Ungemessen. | [C] |
+| `GX-4` | P3 | teilweise erledigt (`G6`). Gemessen: Superlinear waren die Vollkopie von `doc_to_edges` je Kante (mit Quelle 1 530 → 5 244 µs/Kante bei 60k → 300k) und die Kompaktierung alle 1 000 Kanten (`AU-N06`). Behoben durch `CowDocEdges`, `CowPendingEdges` über `CowVec` und die Schwelle `max(4_096, E/8)`; jetzt linear. Offen: Ein `apply` je Kante kostet wegen Snapshot-Veröffentlichung (Pfadkopien, Klon der Wurzeln) 8–20 µs; erst gebündelt (≥ 1 000 Kanten je `apply`) ≈ 1–3 µs. | [C] `csr/inner/cow.rs` |
 
 Alle `GX-11`…`GX-19` sind neu und werden im ersten Schritt ihres Pakets in `docs/fehlerinventar.md` eingetragen. Schweregrade sind relativ zum Feature: Es ist abgeschaltet und ohne Aufrufer, deshalb kein P0.
 
@@ -173,7 +173,7 @@ Rückbauziel: Schritte 1–4 sind netto negativ in Zeilen (Wegfall `storage`-Ada
 | Entfernung und Port | `tests/arch/tests/graph_entfernung.rs` | Teil des Arch-Laufs |
 | Release-Baum | `cargo tree -p contextra-cli -e normal` ohne `contextra-graph` | CI-Job `graph-feature-matrix`, lokal nicht geprüft |
 | Oberfläche | `pub fn` ≤ 60 | Sperrklinke |
-| Leistung | `binary_edge_insert` ≤ 1,5 µs/Kante | ungemessen |
+| Leistung | `binary_edge_insert` ≤ 1,5 µs/Kante | nicht erreicht: einzeln 8–20 µs, Batch 1 000 ≈ 3 µs, ein Batch ≈ 1 µs (20k/60k, gehaltener Leser, Rechner unter Last); linear 60k → 300k (`G6`) |
 
 Nicht ausgeführt in dieser Revision: Fuzz, Benches, `cargo deny`, Engine mit `--features graph`.
 
@@ -203,6 +203,7 @@ Engine (ohne eigene Zeile, solange der Engine-Plan den Graph nicht führt): `Que
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 11.12.2026 | `HEAD` | `G6`: `doc_to_edges` als `CowDocEdges` (Shard-COW, Menge je Dokument hinter `Arc`), `CowPendingEdges` dicht über `CowVec` (klont je Einfügung nur 64 Listenzeiger + 1 Liste), Kompaktierungsschwelle `max(rebuild_threshold, E/8)`, Default 4 096 (`AU-N06`). Bench `binary_edge_insert` mit Default-Schwelle, gehaltenem Leser und Variante `batch1000`; reservierte `EntityId 0` aus dem Bench entfernt. Messung siehe §3 `GX-4`; `D-45` für Einzel-`apply` nicht erreicht | D-45, D-134 |
 | 11.12.2026 | `HEAD` | `G6a`: PPR liest über `ppr::ScopedView` (CSR + Pending, Filter nach Scope, gelöschten Zielen, Platzhaltern, Gewicht ≤ 0); Ausgangsgewichtssumme unter dem Scope, vorberechnete Summen nur ohne Scope, Löschungen und Pending. `ppr/snapshot.rs` (Kopie je Anfrage) entfernt (`GX-16`). Kein `compact` mehr in `personalized_page_rank*` und `pagerank` (`GX-17`); `compact_within_budget` bleibt Wartungsaufruf. Drei Kopien der Kantenschleife in Dense/Forward-Push zu `for_each_edge` zusammengelegt. Tests: `ppr_does_not_take_writer_lock` (Rot-Probe mit `compact`: Timeout), Golden `scoped_view_matches_copy_golden` gegen den alten Kopierpfad (4 Scopes × 2 Verfahren × 3 Seeds, Toleranz 1e-5), `pagerank_reads_pending_without_compact`, `ppr_alloc` um Scope-Fall (≤ 20 Allokationen) erweitert; Rot-Probe dafür nicht ausgeführt (Altpfad kopierte je Knoten). 152 Tests grün | D-150, D-100 |
 | 11.12.2026 | `HEAD` | `G5c`: `GraphBatch::encode(&view) -> Vec<GraphKvOp>` prüft und kodiert ohne Seiteneffekt; Aufrufer: `encode` → Commit → `apply` (`GX-11`). Entfernt: `apply_persisted`, Feld `storage`, `with_storage`, `with_config_and_storage`; `StorageEngine` nur noch in `load_from_storage`. `GraphErasure::erase_ops` liefert Löschschlüssel der Kanten und der dadurch kantenlosen Entitäten, `purge` vergisst diese Entitäten auch im RAM (`GX-13`, §8). Gate-Zustand entfernt, `on_gate` liefert `Ok` (`GX-14`). Abweichung: `GraphScanner` prüft weiter nur den RAM; die Plattenschlüssel prüft der Store-Scanner, sonst bräuchte der Graph wieder einen Speicherport. Tests zuerst rot: `purge_then_reload_has_no_edges` (`I-GRA-9`), `apply_after_commit_only`; dazu `encode_rejects_invalid_batch`, `encode_remove_entity_deletes_all_identities`. Testhilfe `InMemoryStorageEngine::commit_batch`. 149 Tests grün | D-150, D-118 |
 | 11.12.2026 | `HEAD` | `G5b` (RG-1 freigegeben): Kantenidentität `(from, to, source)`; gleiche Quelle ersetzt ihre Kante (ein Umbaulauf je Batch, `keep_newest_per_identity`); Schlüssel `__graph:edge:{from}:{to}:{source\|-}` mit strengem Parser (vorher hashte `EntityId::from(&str)` ungültige Segmente still), Quelle Schlüssel ≠ Payload → `SegmentCorrupt`; `RemoveEdge`/`RemoveEntity` löschen jede Identität; Quelle `DocId(0)` abgewiesen; Altmarker `graph:entity:deleted:` samt Lesepfad entfernt; Einzelhelfer `persist_*` in `apply_persisted` aufgegangen, ihr Test ohne Zusicherung gelöscht. Tests zuerst rot: `reload_keeps_parallel_edges_by_source`, `same_source_replaces_own_edge`, `reserved_source_doc_id_is_rejected`, `legacy_two_segment_key_is_corrupt`, `key_source_must_match_payload`, Proptest `reload_matches_ram` (`I-GRA-8`). 145 Tests grün | D-150 |
