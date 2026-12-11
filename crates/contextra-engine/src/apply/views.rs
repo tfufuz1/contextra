@@ -113,6 +113,11 @@ impl VectorState {
         self.reader.clone()
     }
 
+    /// Kein Aufbau läuft und keiner ist fällig (Index eingeschwungen).
+    pub(crate) fn is_idle(&self) -> bool {
+        !self.building && !self.due()
+    }
+
     /// Ein Neuaufbau ist fällig: genug Vektoren, kein Job in Arbeit, ungedeckter Tail groß genug.
     fn due(&self) -> bool {
         let len = self.writer.len();

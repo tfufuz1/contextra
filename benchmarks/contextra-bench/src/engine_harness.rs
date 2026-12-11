@@ -105,6 +105,11 @@ impl BenchStore {
             .collect())
     }
 
+    /// Der Vektorindex ist eingeschwungen (kein HNSW-Aufbau läuft oder ist fällig).
+    pub fn vector_index_idle(&self) -> bool {
+        self.col.vector_index_idle()
+    }
+
     /// Schließt die Engine sauber.
     ///
     /// # Errors

@@ -585,6 +585,17 @@ impl CollectionHandle {
         )
     }
 
+    /// `true`, wenn der Hintergrundaufbau des Vektorindex weder läuft noch fällig ist.
+    ///
+    /// Messwerkzeuge warten damit, bis Suchlatenzen den Endzustand zeigen (`P8.4`). Die erste
+    /// Suche nach neuen Schreibzugriffen stößt einen fälligen Aufbau an.
+    #[must_use]
+    pub fn vector_index_idle(&self) -> bool {
+        self.applier
+            .view(self.tenant, self.col)
+            .is_none_or(|v| v.state.read().vectors.is_idle())
+    }
+
     async fn read_existing_manifest_under_pin(
         &self,
         doc_key: &DocKey,

@@ -75,6 +75,9 @@ pub fn run_vector_signal(
         }
         (state.vectors.reader(), &scope.allowed & &state.has_vector)
     };
+    // Der Applier läuft auf dem Store-Thread ohne Tokio-Laufzeit; den Hintergrundaufbau stößt
+    // deshalb die Suche an (sie läuft im Blocking-Pool der Laufzeit).
+    crate::apply::views::maybe_spawn_hnsw_build(&scope.view);
     let degraded = searchable.len() < scope.allowed.len();
 
     if searchable.is_empty() {
@@ -84,7 +87,9 @@ pub fn run_vector_signal(
         };
     }
 
-    let request = SearchRequest::new(q, candidate_k, &searchable);
+    // ef_search großzügig: die Kandidaten werden danach fusioniert, Recall geht vor Latenz.
+    let request = SearchRequest::new(q, candidate_k, &searchable)
+        .with_ef(candidate_k.saturating_mul(4).max(200));
     let hits = match reader.search(&request) {
         Ok(found) => found
             .into_iter()
