@@ -1066,6 +1066,55 @@ pub fn check_sync_ausserhalb_sys(
     violations
 }
 
+/// Dateien, deren Produktionscode `OsRng` nutzen darf (SPEC R-3, `contextra-crypto` PLAN Schritt 8):
+/// Schlüsselmaterial stammt nur aus dem Betriebssystem, nie aus dem deterministischen `Rng`-Port.
+/// Jede weitere Fundstelle ist rot; ein Eintrag ohne Treffer ebenfalls.
+pub const OSRNG_ALLOWLIST: &[&str] = &[
+    "crates/contextra-crypto/src/crypto.rs",
+    "crates/contextra-crypto/src/keys_file.rs",
+    "crates/contextra-crypto/src/install.rs",
+    // `OsKeyMaterialSource`: Schlüsselquelle des Löschkerns (`erasure`), fail-closed.
+    "crates/contextra-store/src/key_source.rs",
+];
+
+/// Sucht `OsRng` im Produktionscode aller Crates (ohne Kommentare, Strings und `#[cfg(test)]`-Rest).
+pub fn check_osrng_allowlist(root: &Path, crates: &[Krate], allowlist: &[&str]) -> Vec<String> {
+    let mut treffer: Vec<String> = Vec::new();
+    for krate in crates {
+        let mut files = Vec::new();
+        collect_rs_files(&krate.dir.join("src"), &mut files);
+        for file in files {
+            let rel = file
+                .strip_prefix(root)
+                .unwrap_or(&file)
+                .display()
+                .to_string();
+            if rel.contains("/tests/") || rel.ends_with("tests.rs") {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(&file) else {
+                continue;
+            };
+            if strip_comments_and_strings(production_prefix(&raw)).contains("OsRng") {
+                treffer.push(rel);
+            }
+        }
+    }
+    let mut violations: Vec<String> = treffer
+        .iter()
+        .filter(|rel| !allowlist.contains(&rel.as_str()))
+        .map(|rel| format!("{rel}: OsRng außerhalb der Allowlist (R-3)"))
+        .collect();
+    for erlaubt in allowlist {
+        if !treffer.iter().any(|rel| rel == erlaubt) {
+            violations.push(format!(
+                "{erlaubt}: Allowlist-Eintrag ohne Treffer, bitte aus OSRNG_ALLOWLIST streichen"
+            ));
+        }
+    }
+    violations
+}
+
 /// Typen mit Schlüsselmaterial (SPEC R-2, `contextra-crypto` PLAN Schritt 2): Datei und Typname.
 pub const SCHLUESSELTYPEN: &[(&str, &str)] = &[
     ("crates/contextra-crypto/src/crypto.rs", "KeyManager"),
@@ -1228,6 +1277,40 @@ pub fn check_vec_port_typen(root: &Path, ausstehend: &[&str]) -> Vec<String> {
             out.push(format!(
                 "Ausnahme `{a}` hat keinen Treffer mehr; aus der Liste streichen"
             ));
+        }
+    }
+    out
+}
+
+/// Muster, die im synchronen Ring-0-Kern verboten sind (`VEC-WP-11`).
+pub const ASYNC_MUSTER: &[&str] = &["async fn", "async move", ".await", "block_on("];
+
+/// Liefert die 1-basierten Zeilen mit `async`-Mustern; Kommentarzeilen sind ausgenommen.
+pub fn check_async_quelle(src: &str) -> Vec<usize> {
+    src.lines()
+        .enumerate()
+        .filter(|(_, zeile)| {
+            let t = zeile.trim_start();
+            !t.starts_with("//") && ASYNC_MUSTER.iter().any(|m| t.contains(m))
+        })
+        .map(|(i, _)| i.saturating_add(1))
+        .collect()
+}
+
+/// Gate „kein `async`/`.await`/`block_on`“ für ein ganzes `src`-Verzeichnis inklusive Testmodulen.
+pub fn check_kein_async(root: &Path, crate_src: &str) -> Vec<String> {
+    let mut dateien = Vec::new();
+    collect_rs_files(&root.join(crate_src), &mut dateien);
+    dateien.sort();
+    let mut out = Vec::new();
+    for pfad in dateien {
+        match fs::read_to_string(&pfad) {
+            Ok(src) => out.extend(
+                check_async_quelle(&src)
+                    .into_iter()
+                    .map(|z| format!("{}:{z}: async im Ring-0-Kern", pfad.display())),
+            ),
+            Err(e) => out.push(format!("{}: nicht lesbar: {e}", pfad.display())),
         }
     }
     out
@@ -1489,6 +1572,38 @@ may_depend_on = []
     }
 
     #[test]
+    fn r3_osrng_gate_erkennt_verstoesse_und_veraltete_eintraege() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("arch-r3-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/c1/src")).map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/Cargo.toml"),
+            "[package]\nname = \"c1\"\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/src/lib.rs"),
+            "fn f() { rand::rngs::OsRng.fill_bytes(&mut [0u8; 4]); }\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("crates/c1/src/nur_kommentar.rs"),
+            "// OsRng\n#[cfg(test)]\nfn t() { rand::rngs::OsRng; }\n",
+        )
+        .map_err(|e| e.to_string())?;
+        let crates = load_crates(&root)?;
+        let rot = check_osrng_allowlist(&root, &crates, &[]);
+        let gruen = check_osrng_allowlist(&root, &crates, &["crates/c1/src/lib.rs"]);
+        let stale =
+            check_osrng_allowlist(&root, &crates, &["crates/c1/src/lib.rs", "crates/c2/x.rs"]);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(rot.len(), 1, "nur lib.rs zählt: {rot:?}");
+        assert!(gruen.is_empty(), "{gruen:?}");
+        assert_eq!(stale.len(), 1, "veralteter Eintrag ist rot: {stale:?}");
+        Ok(())
+    }
+
+    #[test]
     fn d109_erkennt_sync_all_ausserhalb_sys_und_veraltete_ausnahmen() -> Result<(), String> {
         let root = std::env::temp_dir().join(format!("arch-d109-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -1531,38 +1646,4 @@ may_depend_on = []
         assert_eq!(stale.len(), 1, "{stale:?}");
         Ok(())
     }
-}
-
-/// Muster, die im synchronen Ring-0-Kern verboten sind (`VEC-WP-11`).
-pub const ASYNC_MUSTER: &[&str] = &["async fn", "async move", ".await", "block_on("];
-
-/// Liefert die 1-basierten Zeilen mit `async`-Mustern; Kommentarzeilen sind ausgenommen.
-pub fn check_async_quelle(src: &str) -> Vec<usize> {
-    src.lines()
-        .enumerate()
-        .filter(|(_, zeile)| {
-            let t = zeile.trim_start();
-            !t.starts_with("//") && ASYNC_MUSTER.iter().any(|m| t.contains(m))
-        })
-        .map(|(i, _)| i.saturating_add(1))
-        .collect()
-}
-
-/// Gate „kein `async`/`.await`/`block_on`“ für ein ganzes `src`-Verzeichnis inklusive Testmodulen.
-pub fn check_kein_async(root: &Path, crate_src: &str) -> Vec<String> {
-    let mut dateien = Vec::new();
-    collect_rs_files(&root.join(crate_src), &mut dateien);
-    dateien.sort();
-    let mut out = Vec::new();
-    for pfad in dateien {
-        match fs::read_to_string(&pfad) {
-            Ok(src) => out.extend(
-                check_async_quelle(&src)
-                    .into_iter()
-                    .map(|z| format!("{}:{z}: async im Ring-0-Kern", pfad.display())),
-            ),
-            Err(e) => out.push(format!("{}: nicht lesbar: {e}", pfad.display())),
-        }
-    }
-    out
 }
