@@ -99,7 +99,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `V3E` | Doku-Vertrag von `CommitApplier` präzisieren (Reihenfolge, Idempotenz beim Replay) | Doc-Test `commit_applier_contract` (rot: fehlt) | Doc-Test grün | S | 0 % |
-| 2 | `F1.3` | `conformance.rs`, `contract_tests.rs`, `seal.rs` nach `contextra-testkit::contract`; Features entfernen | `cargo tree -p contextra -e features | rg contextra-ports/` leer (rot) | Features weg, Tests laufen über `testkit` | M | 60 % |
+| 2 | `F1.3` | `conformance.rs`, `contract_tests.rs`, `seal.rs` nach `contextra-testkit::contract`; Features entfernen | `cargo tree -p contextra -e features | rg contextra-ports/` leer (rot) | Features weg, Tests laufen über `testkit` | M | 100 % (`19d03dde0`) |
 | 3 | `F1.8` | `query_rewriter.rs`, `report_signer.rs` entfernen | `tests/arch` `wp1_abgeschlossene_entfernungen_bleiben_absent` um beide Dateien erweitern (rot) | Dateien weg, Workspace baut | S | 100 % |
 | 4 | `F3.3` | `Reranker` als `async fn`-Trait | Compile-Test mit Mock in `testkit` (rot: Signatur alt) | `infer-http` implementiert ihn | S | 0 % |
 

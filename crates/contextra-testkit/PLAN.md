@@ -82,7 +82,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `V0` | `crash_matrix.rs` aus SPEC §10.3 | Meta-Test: jede Zeile hat einen Test (rot: Tabelle fehlt) | Matrix vollständig | M | 0 % |
 | 2 | `V0` | Kanarien-Fixtures mit Positivkontrolle für `T-SCAN-1` (Gegenstück `store` Schritt 7) | Scanner findet Kanarie in Fixture (rot) | grün | S | 0 % |
-| 3 | `F1.3` | Port-Vertragstests aus `ports` übernehmen (Gegenstück `ports` Schritt 2) | Vertragstests laufen gegen Store-Impl (rot: fehlen) | grün | M | 0 % |
+| 3 | `F1.3` | Port-Vertragstests aus `ports` übernehmen (Gegenstück `ports` Schritt 2) | Vertragstests laufen gegen Store-Impl (rot: fehlen) | grün | M | 50 % (Module übernommen in `19d03dde0`; Lauf gegen Store-Impl offen) |
 
 ## 11. Teststrategie
 
@@ -118,3 +118,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 09.12.2026 | `plan/crypto-s6` | `CrashVfs`/`FaultVfs`: `write_atomic_private` leitet auf `write_atomic` (Rechte nicht simuliert) | D-123 |
 | 10.12.2026 | `HEAD` | Gegenstück graph `G5`: Konformanzfall `source_scope` (Rot-Probe durch Mutante), `in_memory_graph` liest über `SourceScope` | D-150 |
 | 10.12.2026 | `HEAD` | Gegenstück ports Schritt 2: `contract::{conformance, seal}` übernommen; `mint_witness_for_tests` prägt über `LayerScanner::scan` statt Port-Feature `testkit` und liefert `Result` | D-127 |
+| 11.12.2026 | `19d03dde0` | Schritt 3 zur Hälfte: Module liegen in `contract/`; offen ist nur der Lauf von `conformance::run_*_suite` gegen die Store-Implementierung (braucht dev-Kante zu `contextra-store`, Lockfile beachten) | D-127 |

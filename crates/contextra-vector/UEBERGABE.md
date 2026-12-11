@@ -1,4 +1,4 @@
-# Übergabe `contextra-vector` (Stand 10.12.2026)
+# Übergabe `contextra-vector` (Stand 11.12.2026)
 
 Für die nächsten Implementierer. Maßgeblich bleiben `PLAN.md` (§8 Arbeitspakete, §10 Entscheidungsfragen, §15 Protokoll) und `CLAUDE.md`. Dieses Dokument ersetzt sie nicht. Es fasst zusammen, wo der Crate steht und was man wissen muss, bevor man weitermacht.
 
@@ -11,6 +11,7 @@ Für die nächsten Implementierer. Maßgeblich bleiben `PLAN.md` (§8 Arbeitspak
 | 10a/b | Port-Typen aus `contextra_ports` und `contextra_types`. Index-IDs sind `ChunkSlot` (u32). | `vec_wp10_no_local_port_types` |
 | 10c | Dichte `SlotTable` (`hnsw/slot_table.rs`) statt `BTreeMap`. Die Wachstumsgrenze `MAX_SLOT_GAP` = 2^20 wird vor jeder Mutation geprüft. | `test_far_slot_rejected_before_mutation` |
 | 11 | Der Kern ist synchron (kein `async`, `.await` oder `block_on`). `ComputePool` ist entfernt (E-2). `staging` gibt es nur noch unter `cfg(test)`. | `vec_wp11_kein_async_im_kern` und Rot-Probe |
+| B-10 | `test_hnsw_rebuild_exponential_backoff_and_alarm` hing endlos: Er wartete auf den nach WP-11 entfernten Hintergrund-Rebuild. Prüft jetzt „Commit startet keinen Rebuild“ (E-2). Suite in ≈ 30 s grün. | `d30be6a5f` |
 
 Jedes Gate liegt in `tests/arch/src/lib.rs` (Prüffunktion) und in `tests/arch/tests/arch.rs` (Test plus Rot-Probe).
 
@@ -39,6 +40,7 @@ Jedes Gate liegt in `tests/arch/src/lib.rs` (Prüffunktion) und in `tests/arch/t
   - Gleichstände deterministisch auflösen.
   - Zufall nur über `SeededRng` (`layer_rng`). Der Goldtest `layer_rng_folge_unveraendert` muss bitgleich bleiben.
 - **Plattenformat:** `doc_id` steht als u64 im Node-Record. Änderungen am Format (VSEG v2) sind erst nach E-3 erlaubt.
+- **Rebuilds plant die Engine (E-2):** Kein Test darf auf einen Rebuild nach `commit` warten; sonst hängt die Suite (B-10).
 - **Vorher kaputt, nicht durch Vector verursacht:** Tests von mcp, bench und engine, fmt und clippy von graph sowie `docs_consistency`.
 
 ## 5. Prüfbefehle
