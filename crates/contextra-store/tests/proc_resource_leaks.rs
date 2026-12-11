@@ -17,6 +17,7 @@ use contextra_types::{Result, TxId};
 use tempfile::TempDir;
 
 /// FD- und RSS-Messungen gelten prozessweit; `cargo test` liefe die Tests sonst parallel.
+/// Jeder Test dieses Binaries nimmt die Sperre, auch `t_replay_rss_1` (Kindprozess mit Pipes).
 static PROCESS_METRICS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
@@ -62,13 +63,14 @@ async fn test_file_descriptor_leak_on_repeated_open_close() -> Result<()> {
     );
 
     if baseline_fds > 0 {
-        let diff = (final_fds as isize - baseline_fds as isize).abs();
+        // Nur Zuwachs ist ein Leck; weniger Deskriptoren am Ende sind kein Fehler.
+        let growth = final_fds.saturating_sub(baseline_fds);
         assert!(
-            diff <= 5,
-            "File descriptor leak detected! Baseline: {}, Final: {}, Diff: {}",
+            growth <= 5,
+            "File descriptor leak detected! Baseline: {}, Final: {}, Growth: {}",
             baseline_fds,
             final_fds,
-            diff
+            growth
         );
     }
 
@@ -176,6 +178,7 @@ fn t_replay_rss_1_child() {
 /// T-REPLAY-RSS-1 (WPS-08, I-STO-12): Replay eines großen WALs bleibt unter 64 MiB RSS-Zuwachs.
 #[test]
 fn t_replay_rss_1_streaming_replay_bounded() {
+    let _exclusive = PROCESS_METRICS.blocking_lock();
     let mib = replay_rss_wal_mib();
     let tmp = TempDir::new().unwrap();
     let value_len = 256 * 1024usize;

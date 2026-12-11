@@ -45,7 +45,7 @@ Zählung am HEAD: 89 Dateien und 41 542 Zeilen in `src/`, 26 249 Zeilen `tests/`
 
 - **V-1 Layout-Widerspruch `CSG2`-Vektor.** `encode_csg2_vector` (`csg2.rs:453`) schreibt je Slot `slot | dim | len | f32…`. Es gibt keine SQ8-Region, keine feste Zeilenbreite und kein `has_vector`-Bitmap. Der Doku-Kommentar an `Csg2Kind::Vector` und der `vector`-Plan (dort „CSG2 hat SQ8 und f32“) nehmen das Gegenteil an. Folge: Zero-copy-Scan und `VectorSource::Segment` sind mit dem Ist-Format nicht baubar. Entscheidung vor `Q3` (Formatänderung, Rückfrage).
 - **V-2 `SB-19` bestätigt.** `lsm/recovery.rs:447` übergibt fest `64` MiB, `sstable/block_cache.rs:358` klemmt auf mindestens 512 MiB. `max_ram_mb` wirkt nicht.
-- **V-3 Zwei Tests messen prozessweite Größen** und waren im parallelen `cargo test` rot, einzeln 3 von 3 grün: `proc_resource_leaks::test_file_descriptor_leak_on_repeated_open_close` (Baseline 21, Ende 12: der Betrag der Differenz zählt auch **weniger** Deskriptoren als Leck) und `differential::…memory_pressure_large_values` (RSS aus `/proc/self/statm` bei parallelen Nachbartests). Beide gehören in die nextest-Gruppe `heavy` oder in einen Kindprozess.
+- **V-3 (erledigt 11.12., Schritt 1) Zwei Tests messen prozessweite Größen** und waren im parallelen `cargo test` rot, einzeln 3 von 3 grün: `proc_resource_leaks::test_file_descriptor_leak_on_repeated_open_close` (Baseline 21, Ende 12: der Betrag der Differenz zählt auch **weniger** Deskriptoren als Leck) und `differential::…memory_pressure_large_values` (RSS aus `/proc/self/statm` bei parallelen Nachbartests). Beide gehören in die nextest-Gruppe `heavy` oder in einen Kindprozess.
 - **V-4** Die 19 Tests des Targets `fault` laufen nur mit `--features fault-injection`; ein nacktes `cargo test` überspringt sie still.
 - **V-5** `lsm/recovery.rs` hat 1 041 Zeilen, davon `open_full` ab Zeile 196 (rund 845 Zeilen). Sieben Konstruktoren (`recovery.rs:159–196`, `engine.rs:78–97`).
 
@@ -162,7 +162,7 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 
 | Gate | Schwelle | Status am 11.12. |
 | --- | --- | --- |
-| `cargo test -p contextra-store --locked` | grün | 608/610 (V-3) |
+| `cargo test -p contextra-store --locked` | grün | V-3 behoben; `differential` und `proc_resource_leaks` 3× parallel grün |
 | Target `fault` mit Feature | grün | 19/19 |
 | `fsync` je Batch | ≤ 1 | nicht gemessen |
 | Block-Cache im Budget | ≤ Budget | rot |
@@ -196,6 +196,8 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 | `contextra-testkit` | Crash-Matrix-Tabelle | `crates/contextra-testkit/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11 Schritt 1 (V-3): `proc_resource_leaks` serialisiert alle Tests über `PROCESS_METRICS` (auch `t_replay_rss_1`, dessen Kindprozess Pipes hält); der FD-Assert zählt nur Zuwachs. `differential_redb_under_memory_pressure_large_values` führt den Proptest-Körper allein in einem Kindprozess aus. Grenzwerte unverändert. Unter nextest ohnehin je Test ein Prozess, keine Gruppenänderung nötig.
 
 - 2026-12-11 (HEAD fefea00): Neufassung als Implementierungsspezifikation nach Wurzel-PLAN Rev. 2. Ist-Stand neu gezählt, Tests ausgeführt (Rust 1.97.0), Befunde V-1…V-5, Schritte 1…15 (ersetzen die offenen WPS/Q-Schritte; WPS-00…10 bleiben als Historie unten und im Fehlerinventar).
 
