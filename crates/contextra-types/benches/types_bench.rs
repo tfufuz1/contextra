@@ -3,7 +3,8 @@
 //! Jede Messung ruft produktiven Code mit durch `black_box` verdeckten Eingaben auf.
 
 use contextra_types::{
-    DocId, FilterExpr, SeqBitTombstone, TenantRef, TokenBudget, TombstoneSemanticsCheck,
+    open_crc, seal_crc, ByteReader, ByteWriter, CodecFault, DocId, FilterExpr, SeqBitTombstone,
+    TenantRef, TokenBudget, TombstoneSemanticsCheck,
 };
 use criterion::{black_box, criterion_group, criterion_main, BatchSize, Criterion};
 use serde_json::json;
@@ -61,8 +62,47 @@ fn bench_budget(c: &mut Criterion) {
     });
 }
 
+/// Codec (Schritt 7): typischer Datensatz aus Feldern fester Breite, Text und Blob,
+/// geschrieben und gerahmt bzw. geprüft und gelesen. Nur Messung, kein Gate (D-117).
+fn write_record(blob: &[u8]) -> Result<Vec<u8>, CodecFault> {
+    let mut w = ByteWriter::with_capacity(512);
+    w.u64_le(42);
+    w.u32_le(7);
+    w.str_u16("tenant/collection/doc-key")?;
+    w.bytes_u32(blob)?;
+    Ok(seal_crc(&w.into_vec()))
+}
+
+fn read_record(framed: &[u8]) -> Result<(u64, u32, usize, usize), CodecFault> {
+    let mut r = ByteReader::new(open_crc(framed)?);
+    Ok((
+        r.u64_le()?,
+        r.u32_le()?,
+        r.str_u16()?.len(),
+        r.bytes_u32()?.len(),
+    ))
+}
+
+fn bench_codec(c: &mut Criterion) {
+    let blob = vec![0xabu8; 256];
+    c.bench_function("codec_write_seal", |b| {
+        b.iter(|| write_record(black_box(&blob)))
+    });
+    let framed = match write_record(&blob) {
+        Ok(framed) => framed,
+        Err(fault) => {
+            eprintln!("codec_open_read übersprungen: Datensatz nicht schreibbar ({fault})");
+            return;
+        }
+    };
+    c.bench_function("codec_open_read", |b| {
+        b.iter(|| read_record(black_box(&framed)))
+    });
+}
+
 criterion_group!(
     benches,
+    bench_codec,
     bench_tombstone,
     bench_ids,
     bench_filter,
