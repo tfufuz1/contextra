@@ -442,6 +442,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm-siv",
  "argon2",
+ "contextra-crypto",
  "contextra-ports",
  "contextra-testkit",
  "contextra-types",
