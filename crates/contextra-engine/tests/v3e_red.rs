@@ -9,6 +9,13 @@
 //! - `AP-13`: `erase` sperrt Slots sofort über das G1-Gate (auch für bestehende/ältere Scopes)
 //! - `AP-12`: `recall` ist byte-stabil und respektiert das Token-Budget
 //! - `AP-11`: `reembed_bind_fingerprint` schaltet atomar um
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 

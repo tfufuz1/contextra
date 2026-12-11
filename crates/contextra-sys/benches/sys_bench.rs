@@ -35,6 +35,9 @@ fn bench_durability_primitives(c: &mut Criterion) {
             } else {
                 eprintln!("INVALID: {msg}");
             }
+            // PA-37: Ungültiges Messmedium beendet den Lauf mit Code 2 (INVALID), statt
+            // falsche Werte zu messen; Bench-Code, kein Produktionspfad.
+            #[allow(clippy::exit)]
             std::process::exit(2);
         }
     };

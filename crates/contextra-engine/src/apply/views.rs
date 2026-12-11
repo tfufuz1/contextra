@@ -86,16 +86,6 @@ impl CollectionView {
         self.next_slot.fetch_max(candidate, Ordering::AcqRel);
     }
 
-    /// Anteil zurückgezogener Slots in dieser Generation (für den `compact`-Auslöser, `D-95`).
-    pub(crate) fn retired_ratio(&self) -> f64 {
-        let total = self.total_slots.load(Ordering::Acquire);
-        if total == 0 {
-            return 0.0;
-        }
-        let retired = self.retired_slots.load(Ordering::Acquire);
-        (retired as f64) / (total as f64)
-    }
-
     /// Erzeugt eine eingefrorene Kopie dieser Collection-Sicht bei `seq` für V4-Flush.
     ///
     /// `since = None`: Vollstand (`freeze_at`). `since = Some(s)`: nur das Delta `(s, seq]`

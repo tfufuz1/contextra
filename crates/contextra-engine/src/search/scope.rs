@@ -90,7 +90,7 @@ impl QueryScope {
         opts: ScopeOpts,
     ) -> Result<Self> {
         pin.check_valid()?;
-        let seq = CommitSeq::from_wire(pin.seq_no());
+        let seq = pin.commit_seq();
 
         // 1. Sichtbare Slots am CommitSeq.
         let max_slot = view.next_slot.load(std::sync::atomic::Ordering::Acquire);

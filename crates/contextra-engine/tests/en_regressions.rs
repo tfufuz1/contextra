@@ -4,6 +4,13 @@
 //! - `EN-2` / `I-ENG-9`: Ein `Principal` mit fremdem Mandanten sieht nichts.
 //! - `EN-4` / `I-ENG-11`: Zu großes `k` liefert `InvalidInput` statt Panic.
 //! - `EN-6`: Falsche Anfragedimension liefert `InvalidInput` statt stiller 0 Treffer.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 
 use std::collections::BTreeMap;
 

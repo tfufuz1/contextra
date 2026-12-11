@@ -875,6 +875,13 @@ impl SnapshotGuard {
         self.seq_no
     }
 
+    /// Typisierte `CommitSeq` dieses Snapshots. `seq_no` stammt aus `visible_seq`, das nur
+    /// mit `CommitSeq`s aus WAL-Frames veröffentlicht wird; die Rückwandlung bleibt im Store
+    /// beim `D-94`-Dekoder, Aufrufer brauchen kein `CommitSeq::from_wire`.
+    pub fn commit_seq(&self) -> contextra_types::CommitSeq {
+        crate::vis_table::ins_from_wire(self.seq_no)
+    }
+
     /// Liefert den zugeordneten Mandanten, falls angegeben.
     pub fn tenant(&self) -> Option<TenantId> {
         self.tenant
