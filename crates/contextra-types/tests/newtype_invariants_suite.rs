@@ -132,9 +132,6 @@ proptest! {
 
         budget.consume(c2);
         prop_assert_eq!(budget.consumed(), c1 + c2);
-
-        budget.refund(c1);
-        prop_assert_eq!(budget.consumed(), c2);
     }
 }
 
@@ -235,12 +232,6 @@ fn test_query_rewrite_output_methods() {
     let empty_rewrite = QueryRewriteOutput::default();
     assert!(empty_rewrite.is_empty());
 
-    let text_only = QueryRewriteOutput::text_only("keyword search");
-    assert!(!text_only.is_empty());
-    assert_eq!(text_only.text_query.as_deref(), Some("keyword search"));
-    assert!(text_only.semantic_query.is_none());
-    assert!(text_only.anchor_entities.is_empty());
-
     let full_rewrite = QueryRewriteOutput::new(
         Some("bm25".to_string()),
         Some("vector".to_string()),
@@ -254,9 +245,6 @@ fn test_query_rewrite_output_methods() {
 fn test_schema_versions_and_doc_id_width() {
     let width_default = DocIdWidth::current();
     assert_eq!(width_default, DocIdWidth::Bit64);
-
-    assert_eq!(DocIdWidth::Bit64.bytes_len(), 8);
-    assert_eq!(DocIdWidth::Bit128.bytes_len(), 16);
 
     for version in [ManifestSchemaVersion::V1, ManifestSchemaVersion::V2] {
         let byte = version.as_u8();
@@ -299,12 +287,6 @@ fn test_all_error_variant_constructors_and_helpers() {
         ContextraError::ModelLoad(ref d) if d.path == "path.gguf" && d.reason == "bad header"
     ));
 
-    let err_snap = ContextraError::snapshot_unsupported_for_signal("PPR");
-    assert!(matches!(
-        err_snap,
-        ContextraError::SnapshotUnsupportedForSignal(ref s) if &**s == "PPR"
-    ));
-
     let err_orphan = ContextraError::orphaned_vector_reference("doc_1", "vec_1");
     assert!(matches!(
         err_orphan,
@@ -333,18 +315,6 @@ fn test_all_error_variant_constructors_and_helpers() {
     assert!(matches!(
         err_chk,
         ContextraError::ChecksumMismatch(ref d) if d.path == "file.sst" && d.block_id == 3
-    ));
-
-    let err_kv = ContextraError::kv_quantization("out of bounds");
-    assert!(matches!(
-        err_kv,
-        ContextraError::KvQuantization(ref msg) if &**msg == "out of bounds"
-    ));
-
-    let err_dur = ContextraError::durability_config("sync required");
-    assert!(matches!(
-        err_dur,
-        ContextraError::DurabilityConfig(ref msg) if &**msg == "sync required"
     ));
 
     let err_link = ContextraError::cross_device_link("/a", "/b");

@@ -9,7 +9,7 @@
 | Ring/Klasse | 0 / B (Fundament mit Typvertrag) |
 | Disposition | umbauen (`D-126`) |
 | Stand | 11.12.2026, `HEAD dd639cc` (Revision 2, ersetzt die Fassung vom 08.12.2026) |
-| Reifegrad | stabil im Kern; offen: `pub fn`-Abbau (Schritt 8) |
+| Reifegrad | stabil im Kern; offen: Schritt 9 (`provenance_roundtrip`, `ErrorDto`-Golden) |
 | Entscheidungen | D-126, D-110, D-111, D-77, D-94, D-151 (offen, RF-1) |
 | Befunde | `W-53`, `W-76`, `AU-S02`, Wurzel-Plan `B-8` (Überlauf `candidate_k`), `RP-1`, `RP-5`, `RP-7` |
 | SPEC | §3.1, §4 R-1, R-6, R-9, §5.1 |
@@ -155,7 +155,7 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | 5 | `F1.5` | ✔ `docid-128` und `auto-extraction-opt-out` entfernt; `schema.rs` ohne `cfg!` | `--all-features`-Build ohne `u128`-Zweig | erledigt (11.12.) | S | 100 % der Zweige |
 | 6 | `F1.5` | ✔ **Kantenschritt:** `ConfigFingerprint` aus `ports/embedding.rs` (Signatur `158`) und `infer-http` (`trait_impls.rs:21`, Tests `1532…1586`) lösen, danach in `types` löschen, danach `sha2` entfernen | `cargo tree -p contextra-types -e normal \| rg sha2` leer | erledigt (11.12.) | M | 90 % |
 | 7 | `RP-7` | `codec.rs`: `ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`, `CodecFault` | Unit- und Proptests, `byte_reader_never_panics`, Fuzz `fuzz_byte_reader` (rot: Modul fehlt) | Fuzz ≥ 10 Min. ohne Panic; Umstellung der Formate erfolgt in `store`/`graph` | M | ✔ 100 % (Fuzz 601 s, 15,4 Mio. Läufe, 0 Panics) |
-| 8 | `RP-4` | toter Code in `types` (Compiler-Methode: `pub` verengen, `dead_code` lesen), Zusammenlegung der zwei `ids`-Module nur bei Beleg | `cargo check --workspace --all-targets` zeigt Brüche | `pub fn` ≤ 150 (Zähltest) | M | – |
+| 8 | `RP-4` | toter Code in `types` (Compiler-Methode: `pub` verengen, `dead_code` lesen), Zusammenlegung der zwei `ids`-Module nur bei Beleg | `cargo check --workspace --all-targets` zeigt Brüche | `pub fn` ≤ 150 (Zähltest) | M | ✔ 100 % (164 → 150, Gate `pub_fn_count_within_budget`) |
 | 9 | `V1` | Test `provenance_roundtrip` und Golden für `ErrorDto`-JSON (Draht stabil) | – | grün | S | 0 % |
 
 **Reihenfolge:** 7 vor der Codec-Umstellung im `store` (Wurzel `P5`, `RP-7`); 8 zuletzt.
@@ -218,3 +218,5 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | 11.12.2026 | `HEAD` | Schritt 5: Features `docid-128` und `auto-extraction-opt-out` entfernt (types, text, store, graph, Engine-/Testkit-Tests); toter Test `docid_128_tombstone_resolution` gelöscht; Plattenformate unverändert (graph-Codec schreibt weiter 16 Byte) | D-126, I-TYP-3 |
 | 11.12.2026 | `HEAD` | Schritt 6: `ConfigFingerprint` und `sha2` entfernt (letzter Nutzer: ein nicht eingebundener Engine-Test, Befund `EN-ORPHAN-1`) | D-135, D-140 |
 | 11.12.2026 | `HEAD` | Schritt 7: `codec.rs` (`ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`, `CodecFault` + Abweichung `InvalidUtf8`), `crc32fast`, `tests/codec_suite.rs`, Fuzz `fuzz_byte_reader` (601 s ohne Panic), Bench `codec_write_seal` 181 ns / `codec_open_read` 103 ns | RP-7, I-TYP-6 |
+
+| 11.12.2026 | `HEAD` | Schritt 8: 14 `pub fn` ohne Aufrufer entfernt (`is_enabled`, `strategy_for_signal`, `synthesized_from`, `explain_human_readable_with_params`, `try_reserve`, `refund`, `for_model`, `compute_u8`, `text_only`, `bytes_len`, `try_from_internal_offset`, drei Fehler-Konstruktoren; Varianten unverändert) samt Selbsttests; Zähltest ≤ 150; `ids`-Zusammenlegung ohne Beleg unterlassen; `HybridQueryBuilder`-Setter bleiben als Abfragevertrag für `V3E` | RP-4 |

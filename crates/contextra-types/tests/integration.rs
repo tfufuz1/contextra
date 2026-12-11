@@ -26,6 +26,8 @@ mod importance_decay_suite;
 mod model_fingerprint_and_schema_suite;
 #[path = "newtype_invariants_suite.rs"]
 mod newtype_invariants_suite;
+#[path = "pub_fn_budget_suite.rs"]
+mod pub_fn_budget_suite;
 #[path = "serde_roundtrips_suite.rs"]
 mod serde_roundtrips_suite;
 #[path = "tenant_scope_isolation.rs"]
