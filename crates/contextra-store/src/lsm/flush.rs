@@ -11,6 +11,35 @@ impl LsmStorage {
         self.flush().await
     }
 
+    /// Führt zu lange Segmentketten sofort zusammen (derselbe Pfad wie der Hintergrund-Job).
+    /// Liefert die Zahl ersetzter Fenster. Für Tests und Wartung.
+    #[doc(hidden)]
+    pub async fn force_segment_merge(&self) -> Result<u64> {
+        crate::lsm::ops::segment_merge::merge_pass(
+            &self.flush_ctx,
+            &self.lifetime.spawner().cancel_token(),
+        )
+        .await
+    }
+
+    /// Pausiert bzw. startet den Merge-Job (Test-Naht für `T-FLUSH-2`).
+    #[doc(hidden)]
+    pub fn set_segment_merge_paused(&self, paused: bool) {
+        self.flush_ctx.merge.set_paused(paused);
+    }
+
+    /// Anzahl ersetzter Merge-Fenster seit dem Start (Zähler für `T-FLUSH-2`).
+    #[doc(hidden)]
+    pub fn merged_segment_windows(&self) -> u64 {
+        self.flush_ctx.merge.merged_windows()
+    }
+
+    /// Fehlgeschlagene Merge-Läufe seit dem Start (Fehler werden nicht verschluckt, `Q8`).
+    #[doc(hidden)]
+    pub fn failed_segment_merges(&self) -> u64 {
+        self.flush_ctx.merge.failed_passes()
+    }
+
     /// Evaluates whether compaction should run and performs it if needed.
     /// Uses the persistent CompactionEngine instance to maintain a stable counter
     /// across calls, preventing SSTable filename collisions (audit H-3).

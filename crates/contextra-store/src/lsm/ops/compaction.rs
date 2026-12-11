@@ -46,11 +46,22 @@ fn is_enospc_io(io_err: &std::io::Error) -> bool {
 pub(crate) struct FlushCtx {
     pub(crate) deps: crate::erasure::purge_lsm::StoreDeps,
     pub(crate) erasure: Arc<crate::erasure::StoreErasureKernel>,
+    /// Hintergrund-Job für die Segmentketten (`Q8`); der Flush löst ihn nur aus.
+    pub(crate) merge: Arc<super::segment_merge::MergeJob>,
 }
 
 /// Führt eine `FlushBarrier` durch WAL-Writer -> Applier aus und schreibt die eingefrorene
 /// MemTable atomar als SSTable samt `WalCheckpointV5` und `FusedFlush` (`V4`, `I-12`).
 pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
+    let res = flush_inner(ctx).await;
+    if res.is_ok() {
+        // `Q8`: Zusammenführen ist Sache des Jobs, nicht des Flush-Pfads.
+        ctx.merge.request();
+    }
+    res
+}
+
+async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
     let storage = &ctx.deps;
     crate::lsm::lock_order::operation(async move {
         storage.pipeline.ensure_unpoisoned()?;
@@ -158,8 +169,8 @@ pub(crate) async fn flush(ctx: &FlushCtx) -> Result<()> {
 /// Schreibt die Neben-Artefakte eines Flushs und liefert die neue Segmentkette (WPS-04).
 ///
 /// `frozen_views` ist das Delta seit `chain_base` (bzw. der Vollstand, wenn `chain_base` leer
-/// ist). Die neuen Segmente werden an die Kette angehängt; danach führt
-/// [`merge_segment_chains`] zu lange Ketten zusammen. Alle Dateien sind vor dem Manifest-Eintrag
+/// ist). Die neuen Segmente werden an die Kette angehängt; zu lange Ketten führt der Job
+/// [`super::segment_merge::run_merge_loop`] später zusammen (nie im Flush, `Q8`). Alle Dateien sind vor dem Manifest-Eintrag
 /// durabel (`write_atomic`); stürzt der Prozess davor ab, sind sie Waisen für die Open-Inventur.
 /// Segmentstand, an den ein Flush anknüpft (WPS-04).
 #[derive(Default)]
@@ -274,20 +285,6 @@ pub(crate) async fn write_fused_artifacts(
         }
     }
 
-    // Während ein Löschauftrag sperrt, wird nicht zusammengeführt: Das Umschreiben kopierte
-    // sonst Nutzbytes gesperrter Slots in neue Dateien (`D-99`). Die Kette wartet einen Flush.
-    if !gate.is_active() {
-        artifacts.segments = merge_segment_chains(
-            &io,
-            &storage.data_dir,
-            seq_val,
-            km,
-            std::mem::take(&mut artifacts.segments),
-            max_part,
-        )
-        .await?;
-    }
-
     Ok(artifacts)
 }
 
@@ -353,155 +350,6 @@ fn restrict_to_delta(
         vis_entries,
         hnsw_snapshot: col.hnsw_snapshot.clone(),
     }
-}
-
-/// Höchstzahl Segmente je Collection-Generation und Art, bevor zusammengeführt wird
-/// (WPS-04, Startwert ohne Messung, `D-117`).
-pub(crate) const MAX_SEGMENT_CHAIN: usize = 8;
-/// Anzahl benachbarter Segmente, die ein Zusammenführen zu einem verschmilzt (Startwert).
-pub(crate) const SEGMENT_MERGE_FACTOR: usize = 4;
-
-/// Führt je `(tenant, col, gen, kind)` Ketten über [`MAX_SEGMENT_CHAIN`] zusammen (WPS-04).
-///
-/// Gewählt wird jeweils das Fenster aus [`SEGMENT_MERGE_FACTOR`] in der Kette benachbarten
-/// Segmenten mit der kleinsten Summe, sofern sie `max_part` nicht übersteigt (größengestuft:
-/// kleine, junge Deltas verschmelzen zuerst, große Segmente werden selten umgeschrieben).
-/// Nur benachbarte Segmente: Sonst änderte sich, welcher Eintrag je Slot zuletzt gilt.
-/// Das Ergebnis ersetzt das Fenster an der Position seines ältesten Segments.
-async fn merge_segment_chains(
-    io: &crate::io_seam::StoreIo,
-    data_dir: &std::path::Path,
-    seq_val: u64,
-    km: Option<&contextra_crypto::KeyManager>,
-    mut segments: Vec<crate::manifest::SegmentRef>,
-    max_part: u64,
-) -> Result<Vec<crate::manifest::SegmentRef>> {
-    let mut merge_no = 0u32;
-    loop {
-        let Some(window) = pick_merge_window(&segments, max_part) else {
-            return Ok(segments);
-        };
-        let merged = merge_window(io, data_dir, seq_val, merge_no, km, &segments, &window).await?;
-        merge_no = merge_no.saturating_add(1);
-        let first = window.first().copied().unwrap_or(0);
-        let mut rebuilt = Vec::with_capacity(segments.len());
-        for (i, seg) in segments.into_iter().enumerate() {
-            if i == first {
-                rebuilt.push(merged.clone());
-            }
-            if !window.contains(&i) {
-                rebuilt.push(seg);
-            }
-        }
-        segments = rebuilt;
-    }
-}
-
-/// Indizes (aufsteigend) des zu verschmelzenden Fensters oder `None`.
-fn pick_merge_window(
-    segments: &[crate::manifest::SegmentRef],
-    max_part: u64,
-) -> Option<Vec<usize>> {
-    type ChainKey = (u64, u32, u64, u8);
-    let mut chains: BTreeMap<ChainKey, Vec<usize>> = BTreeMap::new();
-    for (i, s) in segments.iter().enumerate() {
-        chains
-            .entry((
-                s.tenant.as_u64(),
-                s.col.as_u32(),
-                s.gen.as_u64(),
-                s.kind as u8,
-            ))
-            .or_default()
-            .push(i);
-    }
-    let mut best: Option<(u64, Vec<usize>)> = None;
-    for idx in chains.values() {
-        if idx.len() <= MAX_SEGMENT_CHAIN {
-            continue;
-        }
-        for w in idx.windows(SEGMENT_MERGE_FACTOR) {
-            let sum = w
-                .iter()
-                .filter_map(|&i| segments.get(i))
-                .fold(0u64, |a, s| a.saturating_add(s.len));
-            let better = best.as_ref().is_none_or(|(b, _)| sum < *b);
-            if sum <= max_part && better {
-                best = Some((sum, w.to_vec()));
-            }
-        }
-    }
-    best.map(|(_, w)| w)
-}
-
-/// Liest die Segmente des Fensters, setzt sie slotweise zusammen und schreibt sie als ein
-/// neues Segment derselben Art durabel. Liefert den neuen Verweis.
-async fn merge_window(
-    io: &crate::io_seam::StoreIo,
-    data_dir: &std::path::Path,
-    seq_val: u64,
-    merge_no: u32,
-    km: Option<&contextra_crypto::KeyManager>,
-    segments: &[crate::manifest::SegmentRef],
-    window: &[usize],
-) -> Result<crate::manifest::SegmentRef> {
-    use crate::csg2::Csg2Kind;
-    let parts: Vec<&crate::manifest::SegmentRef> =
-        window.iter().filter_map(|&i| segments.get(i)).collect();
-    let Some(head) = parts.first().copied() else {
-        return Err(ContextraError::Internal("leeres Merge-Fenster".into()));
-    };
-    let mut acc = crate::csg2::ViewAccumulator::default();
-    for seg in &parts {
-        let bytes = crate::csg2::read_checked_segment(io, data_dir, seg).await?;
-        acc.add_segment(seg.kind, bytes, &seg.file, km)?;
-    }
-    let none = std::collections::BTreeSet::new();
-    let (tenant, col, gen) = (head.tenant, head.col, head.gen);
-    let (bytes, tag, blake3_prefix) = match head.kind {
-        Csg2Kind::Vector => {
-            let (b, _, p) =
-                crate::csg2::encode_csg2_vector(tenant, col, gen, &acc.vectors(), &none, km)?;
-            (b, "vec", p)
-        }
-        Csg2Kind::Text => {
-            let (b, _, p) = crate::csg2::encode_csg2_text(
-                tenant,
-                col,
-                gen,
-                &acc.doc_lengths(),
-                &acc.postings(),
-                &none,
-                km,
-            )?;
-            (b, "txt", p)
-        }
-        Csg2Kind::Vis => {
-            let (b, _, p) = crate::csg2::encode_csg2_vis(tenant, col, gen, &acc.vis(), km)?;
-            (b, "vis", p)
-        }
-    };
-    let slot_lo = parts.iter().map(|s| s.slot_lo).min().unwrap_or(0);
-    let slot_hi = parts.iter().map(|s| s.slot_hi).max().unwrap_or(0);
-    let file = format!(
-        "{tag}-t{}-c{}-g{}-s{seq_val:020}-l{slot_lo:010}-m{merge_no:04}.csg",
-        tenant.as_u64(),
-        col.as_u32(),
-        gen.as_u64()
-    );
-    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    io.write_atomic(&data_dir.join(&file), bytes).await?;
-    Ok(crate::manifest::SegmentRef {
-        kind: head.kind,
-        tenant,
-        col,
-        gen,
-        slot_lo,
-        slot_hi,
-        file,
-        blake3_prefix,
-        len,
-    })
 }
 
 /// Geschätzte Bytes je Slot über alle Segmentarten (Grundlage der Dateiaufteilung, `D-98`).
