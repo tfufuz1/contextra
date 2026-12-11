@@ -92,6 +92,13 @@ pub async fn open_with(cfg: EngineConfig) -> (Engine, CollectionHandle) {
     (engine, col)
 }
 
+/// Öffnet einen bestehenden Store erneut und liefert die Test-Collection.
+pub async fn reopen(cfg: EngineConfig) -> (Engine, CollectionHandle) {
+    let engine = Engine::open(cfg).await.unwrap();
+    let col = engine.collection(TenantId::SYSTEM, &name()).await.unwrap();
+    (engine, col)
+}
+
 /// Chunk-Texte eines Dokuments; `None`, wenn es nicht sichtbar ist.
 pub async fn texts(col: &CollectionHandle, doc: &str) -> Option<Vec<String>> {
     match col.get(&key(doc), &principal(), ScopeOpts::default()).await {

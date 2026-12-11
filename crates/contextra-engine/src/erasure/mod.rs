@@ -3,6 +3,8 @@
 //! **Zweck:** Engine-seitige Löschkette (AP-13): G1-Sperr-Bitmap (`ErasureGate`),
 //! `EraseTarget`-Auflösung über das Manifest und `stage`-Markierung in Antworten (`D-101`).
 
+pub(crate) mod kernel;
+
 use std::collections::BTreeMap;
 
 use contextra_types::{CatalogColId, ChunkSlot, DocKey, TenantId};
@@ -30,19 +32,26 @@ impl Default for ErasureConfig {
 pub enum EraseTarget {
     /// Löscht alle Chunks eines Dokuments (aufgelöst über das Manifest).
     Document { doc_key: DocKey },
-    /// Löscht explizit benannte Chunk-Slots.
+    /// Löscht explizit benannte Chunk-Slots. Höchstens bis `Gated`; für `Purged` fehlt im
+    /// Löschkern ein Slot-Ziel (`EraseTarget` der Ports kennt nur Dokument, Collection,
+    /// Mandant).
     Slots { slots: Vec<ChunkSlot> },
 }
 
-/// Fortschrittsstufe einer Löschoperation (`D-101`).
+/// Erreichte Stufe einer Löschoperation (`D-101`, SPEC §5.5 Nr. 6). Jede Stufe ist
+/// dauerhaft, bevor sie gemeldet wird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum EraseStage {
-    /// G1-Sperre gesetzt: sofort unsichtbar für alle neuen und laufenden Scopes.
-    Gated,
-    /// Manifest und Chunks im Store als `Retire`/`DeleteManifest` committed.
+    /// `Retire` (und bei Dokumenten `DeleteManifest`) ist dauerhaft committed: ab der
+    /// `CommitSeq` unsichtbar, die Bytes liegen noch auf der Platte.
     Retired,
-    /// Kompaktierung abgeschlossen, Daten physisch bereinigt.
-    Compacted,
+    /// Für alle Lesewege unsichtbar, auch für ältere Snapshots und nach einem Neustart.
+    Gated,
+    /// Store-Auftrag versiegelt, aber noch nicht in allen Schichten ohne Rest.
+    Purging,
+    /// Aus allen aktiven Dateien entfernt, belegt durch Scanner-Nachweise (`D-102`).
+    Purged,
 }
 
 /// Ergebnis einer Löschoperation.

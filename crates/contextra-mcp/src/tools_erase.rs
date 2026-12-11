@@ -7,6 +7,7 @@
 use crate::store_access::{doc_key, unsupported};
 use crate::{protocol::McpError, server::McpServer, validation::validate_collection_name};
 use contextra::{EraseStage, EraseTarget};
+use contextra_types::AwaitLevel;
 use serde_json::{json, Value};
 
 /// Validierter Löschauftrag (nur Dokument-Scope ist ausführbar).
@@ -61,9 +62,10 @@ fn target(args: &Value) -> Result<DocumentErase<'_>, McpError> {
 
 fn stage_label(stage: EraseStage) -> &'static str {
     match stage {
-        EraseStage::Gated => "gated",
         EraseStage::Retired => "retired",
-        EraseStage::Compacted => "compacted",
+        EraseStage::Gated => "gated",
+        EraseStage::Purging => "purging",
+        EraseStage::Purged => "purged",
     }
 }
 
@@ -83,20 +85,16 @@ impl McpServer {
             ) => {}
             _ => return Err(McpError::invalid_params("invalid or missing reason")),
         }
-        match args.get("await").and_then(Value::as_str).unwrap_or("gated") {
-            "accepted" | "gated" => {}
-            "purged" => {
-                return Err(McpError::from(unsupported(
-                    "mcp.erase.purged",
-                    "die Engine bestätigt das physische Entfernen noch nicht (FA-01)",
-                )))
-            }
+        let level = match args.get("await").and_then(Value::as_str).unwrap_or("gated") {
+            "accepted" => AwaitLevel::Accepted,
+            "gated" => AwaitLevel::Gated,
+            "purged" => AwaitLevel::Purged,
             _ => {
                 return Err(McpError::invalid_params(
                     "await must be accepted, gated, or purged",
                 ))
             }
-        }
+        };
         let col = self
             .find_collection(target.collection)
             .await?
@@ -104,17 +102,20 @@ impl McpServer {
                 McpError::invalid_params(format!("collection not found: {}", target.collection))
             })?;
         let outcome = col
-            .erase(EraseTarget::Document {
-                doc_key: doc_key(target.id)?,
-            })
+            .erase(
+                EraseTarget::Document {
+                    doc_key: doc_key(target.id)?,
+                },
+                level,
+            )
             .await
             .map_err(McpError::from)?;
         Ok(json!({
             "ok": true,
             "state": stage_label(outcome.stage),
             "guarantee": stage_label(outcome.stage),
-            "gated": true,
-            "purged": outcome.stage == EraseStage::Compacted,
+            "gated": outcome.stage != EraseStage::Retired,
+            "purged": outcome.stage == EraseStage::Purged,
             "crypto_erased": false,
             "affected_slots": outcome.affected_slots,
             "exceptions": []

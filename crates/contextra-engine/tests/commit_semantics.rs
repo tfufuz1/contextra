@@ -160,13 +160,7 @@ async fn t_out_wal_fsync_eio_is_outcome_unknown_and_poisons() {
     drop(engine);
 
     let after = vfs.restart(CrashPolicy::DropUnsynced);
-    let engine = contextra_engine::Engine::open(crash_cfg(&after, dir.path()))
-        .await
-        .unwrap();
-    let col = engine
-        .collection(contextra_types::TenantId::SYSTEM, &name())
-        .await
-        .unwrap();
+    let (engine, col) = reopen(crash_cfg(&after, dir.path())).await;
     let doc = texts(&col, "doc").await;
     let hit = text_hits(&col, "neu").await.contains(&key("doc"));
     assert_eq!(
@@ -194,22 +188,19 @@ async fn erase_document_survives_restart() {
         col.insert(write("keep", "alt", 1, ExpectedVersion::Absent))
             .await
             .unwrap();
-        col.erase(EraseTarget::Document {
-            doc_key: key("doc"),
-        })
+        col.erase(
+            EraseTarget::Document {
+                doc_key: key("doc"),
+            },
+            contextra_types::AwaitLevel::Gated,
+        )
         .await
         .unwrap();
         assert!(texts(&col, "doc").await.is_none());
         drop(col);
         engine.close().await.unwrap();
     }
-    let engine = contextra_engine::Engine::open(disk_cfg(dir.path()))
-        .await
-        .unwrap();
-    let col = engine
-        .collection(contextra_types::TenantId::SYSTEM, &name())
-        .await
-        .unwrap();
+    let (engine, col) = reopen(disk_cfg(dir.path())).await;
     assert!(texts(&col, "doc").await.is_none());
     assert!(text_hits(&col, "neu").await.is_empty());
     assert_eq!(vector_hits(&col).await, vec![key("keep")]);
@@ -238,13 +229,7 @@ async fn one_commit_updates_every_view() {
         drop(col);
         engine.close().await.unwrap();
     }
-    let engine = contextra_engine::Engine::open(disk_cfg(dir.path()))
-        .await
-        .unwrap();
-    let col = engine
-        .collection(contextra_types::TenantId::SYSTEM, &name())
-        .await
-        .unwrap();
+    let (engine, col) = reopen(disk_cfg(dir.path())).await;
     assert!(texts(&col, "a").await.is_none());
     assert_eq!(text_hits(&col, "neu").await, vec![key("b")]);
     assert_eq!(vector_hits(&col).await, vec![key("b")]);

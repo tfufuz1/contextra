@@ -196,3 +196,4 @@ Reihenfolge: 6, 7, 1, 2, 8, 3, 9, 4, 10. Die Schritte 6 und 7 hängen von nichts
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-142 |
 | 10.12.2026 | `15b2aa8a7` | Portierung auf V3E-API (`CollectionHandle`), Lücken als `CapabilityUnsupported`; Ein-Chunk-Schreiben | FA-01…FA-05 |
 | 11.12.2026 | `50a3ef406` | Partner `cli` portiert, baut wieder; `mcp`/`cli` außerhalb von `default-members` | FA-01, FA-04, FA-05 |
+| 11.12.2026 | `HEAD` | Partner `engine` Schritt 1: `erase` mit `AwaitLevel`; `await=purged` freigeschaltet (Löschkern), Stufen `retired/gated/purging/purged`, `gated` aus der erreichten Stufe statt fest `true` | D-101, EN-1 |
