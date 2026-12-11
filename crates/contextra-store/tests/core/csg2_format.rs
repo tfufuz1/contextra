@@ -198,3 +198,22 @@ async fn store_format_6_with_legacy_segments_is_rejected_untouched() {
         "directory must stay bit-identical"
     );
 }
+
+/// V-1: Ein Vektorsegment hat genau eine Dimension; gemischte Längen werden abgelehnt.
+#[test]
+fn vector_mixed_dimension_is_rejected() {
+    let vectors = vec![
+        (ChunkSlot(0), 2u32, vec![1.0, 2.0]),
+        (ChunkSlot(1), 3u32, vec![1.0, 2.0, 3.0]),
+    ];
+    let err = encode_csg2_vector(
+        TenantId::SYSTEM,
+        CatalogColId(1),
+        GenerationId(1),
+        &vectors,
+        &BTreeSet::new(),
+        None,
+    )
+    .unwrap_err();
+    assert!(matches!(err, ContextraError::Serialization(_)), "{err:?}");
+}

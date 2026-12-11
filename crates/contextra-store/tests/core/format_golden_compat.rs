@@ -357,3 +357,163 @@ async fn format_golden_sstable_v4_block_corruption_is_detected() {
     };
     assert!(result.is_err());
 }
+
+// ---------------------------------------------------------------- CSG2 v2 (Store PLAN Schritt 3, V-1)
+
+use contextra_store::csg2::{
+    decode_csg2_text, decode_csg2_vector, decode_csg2_vis, encode_csg2_text, encode_csg2_vector,
+    encode_csg2_vis, SlotCount, TermPostings, VectorEntry, VisEntry,
+};
+use contextra_types::CatalogColId as Col;
+use std::collections::BTreeSet;
+
+const CSG2_TENANT: u64 = 9;
+
+/// Slot 2 ist eine Lücke, Slot 4 ist `D-99`-gesperrt (Bit 0, keine Nutzbytes).
+fn csg2_golden_vectors() -> Vec<VectorEntry> {
+    vec![
+        (ChunkSlot(0), 3, vec![0.0, -1.5, 2.25]),
+        (ChunkSlot(1), 3, vec![1.0, 0.5, -2.0]),
+        (ChunkSlot(3), 3, vec![-0.25, 3.0, 0.125]),
+        (ChunkSlot(4), 3, vec![9.0, 9.0, 9.0]),
+    ]
+}
+
+fn csg2_golden_gated() -> BTreeSet<ChunkSlot> {
+    BTreeSet::from([ChunkSlot(4)])
+}
+
+fn csg2_golden_text() -> (Vec<SlotCount>, Vec<TermPostings>) {
+    (
+        vec![(ChunkSlot(0), 5), (ChunkSlot(1), 3)],
+        vec![
+            (
+                "alpha".to_owned(),
+                vec![(ChunkSlot(0), 2), (ChunkSlot(1), 1)],
+            ),
+            ("beta".to_owned(), vec![(ChunkSlot(1), 1)]),
+        ],
+    )
+}
+
+fn csg2_golden_vis() -> Vec<VisEntry> {
+    vec![
+        (ChunkSlot(0), CommitSeq::from_wire(1), None),
+        (
+            ChunkSlot(1),
+            CommitSeq::from_wire(2),
+            Some(CommitSeq::from_wire(3)),
+        ),
+    ]
+}
+
+/// Kodiert alle `CSG2`-Golden-Segmente mit dem aktuellen Schreiber: `(Dateiname, Bytes)`.
+fn csg2_golden_encode() -> Vec<(String, Vec<u8>)> {
+    let tenant = TenantId::try_new(CSG2_TENANT).expect("tenant");
+    let km = KeyManager::try_new(PASSPHRASE, &SALT).expect("key manager");
+    let (dl, postings) = csg2_golden_text();
+    let mut out = Vec::new();
+    for (suffix, key) in [("plain", None), ("aead", Some(&km))] {
+        let (vec, _, _) = encode_csg2_vector(
+            tenant,
+            Col(1),
+            GenerationId(2),
+            &csg2_golden_vectors(),
+            &csg2_golden_gated(),
+            key,
+        )
+        .expect("vec");
+        let (txt, _, _) = encode_csg2_text(
+            tenant,
+            Col(1),
+            GenerationId(2),
+            &dl,
+            &postings,
+            &BTreeSet::new(),
+            key,
+        )
+        .expect("txt");
+        let (vis, _, _) =
+            encode_csg2_vis(tenant, Col(1), GenerationId(2), &csg2_golden_vis(), key).expect("vis");
+        out.push((format!("csg2_v2_vec_{suffix}.csg"), vec));
+        out.push((format!("csg2_v2_txt_{suffix}.csg"), txt));
+        out.push((format!("csg2_v2_vis_{suffix}.csg"), vis));
+    }
+    out
+}
+
+/// Legt fehlende `CSG2`-Fixtures an (einmalig; vorhandene Dateien bleiben unberührt).
+/// Gibt die Zeilen für `CHECKSUMS.blake3` aus (`--nocapture`).
+#[test]
+#[ignore = "nur zum einmaligen Erzeugen neuer Fixtures"]
+fn csg2_golden_generate_missing() {
+    for (name, bytes) in csg2_golden_encode() {
+        let path = golden(&name);
+        if !path.exists() {
+            std::fs::write(&path, bytes).expect("write fixture");
+        }
+        let hash = blake3::hash(&read_golden(&name)).to_hex();
+        println!("{hash}  {name}");
+    }
+}
+
+#[test]
+fn format_golden_csg2_v2_decode_plain_and_aead() {
+    let km = KeyManager::try_new(PASSPHRASE, &SALT).expect("key manager");
+    let expected_vec: Vec<VectorEntry> = csg2_golden_vectors()
+        .into_iter()
+        .filter(|(s, _, _)| !csg2_golden_gated().contains(s))
+        .collect();
+    let (dl, postings) = csg2_golden_text();
+    for (suffix, key) in [("plain", None), ("aead", Some(&km))] {
+        let name = format!("csg2_v2_vec_{suffix}.csg");
+        let (hdr, v) =
+            decode_csg2_vector(Bytes::from(read_golden(&name)), &name, key).expect(&name);
+        assert_eq!((hdr.slot_lo, hdr.slot_hi, hdr.dim, hdr.count), (0, 5, 3, 3));
+        assert_eq!(v, expected_vec, "{name}");
+
+        let name = format!("csg2_v2_txt_{suffix}.csg");
+        let (_, d, p) = decode_csg2_text(Bytes::from(read_golden(&name)), &name, key).expect(&name);
+        assert_eq!((d, p), (dl.clone(), postings.clone()), "{name}");
+
+        let name = format!("csg2_v2_vis_{suffix}.csg");
+        let (_, vis) = decode_csg2_vis(Bytes::from(read_golden(&name)), &name, key).expect(&name);
+        assert_eq!(vis, csg2_golden_vis(), "{name}");
+    }
+}
+
+/// Der Klartext-Schreiber erzeugt heute byte-identisch die Fixtures (Formatdrift fällt auf).
+#[test]
+fn format_golden_csg2_v2_plain_writer_is_byte_identical() {
+    for (name, bytes) in csg2_golden_encode() {
+        if name.ends_with("_plain.csg") {
+            assert_eq!(
+                bytes,
+                read_golden(&name),
+                "{name}: Schreiber weicht vom Format ab"
+            );
+        }
+    }
+}
+
+/// SQ8-Region der Vektor-Fixture: Parameter und Codes nach dem dokumentierten Layout.
+#[test]
+fn format_golden_csg2_v2_vector_sq8_region() {
+    let name = "csg2_v2_vec_plain.csg";
+    let reader = contextra_store::csg2::Csg2Reader::open(Bytes::from(read_golden(name)), name)
+        .expect("open");
+    let payload = reader.read_all_payload(None).expect("payload");
+    // rows = 5, dim = 3: Bitmap @0, Parameter @64, Codes @128, f32 @192.
+    assert_eq!(payload.len(), 192 + 5 * 3 * 4);
+    assert_eq!(payload[0], 0b0000_1011, "Slots 0, 1, 3 belegt");
+    let f = |off: usize| f32::from_le_bytes(payload[off..off + 4].try_into().unwrap());
+    let mins = [f(64), f(68), f(72)];
+    let maxs = [f(76), f(80), f(84)];
+    assert_eq!(mins, [-0.25, -1.5, -2.0]);
+    assert_eq!(maxs, [1.0, 3.0, 2.25]);
+    // Slot 1, Dimension 0: (1.0 - -0.25) · 255 / 1.25 = 255.
+    assert_eq!(payload[128 + 3], 255);
+    // Lücke (Slot 2) und gesperrter Slot 4: nur Nullen.
+    assert!(payload[128 + 6..128 + 9].iter().all(|&b| b == 0));
+    assert!(payload[128 + 12..128 + 15].iter().all(|&b| b == 0));
+}
