@@ -470,8 +470,11 @@ fn align_up(n: usize) -> Option<usize> {
 /// relativ zum Nutzlast-Anfang, Lücken sind mit Nullen gefüllt:
 ///
 /// 1. `has_vector`: Bitmap, `ceil(rows / 8)` Bytes, Bit `r % 8` von Byte `r / 8`.
-/// 2. SQ8-Parameter: `dim` × `min:f32le`, dann `dim` × `max:f32le`.
-/// 3. SQ8-Codes: `rows × dim` Bytes, `code = round((v - min) · 255 / (max - min))`.
+/// 2. SQ8-Parameter je Zeile (16 B): `lo:f32le | step:f32le | csum:f32le | norm_sq:f32le`.
+///    Kalibrierung je Vektor wie `contextra-vector` (`flat.rs`, `quantize_into`):
+///    `lo = min`, `step = (max - min) / 255`, `cᵢ = round((xᵢ - lo) / step)` (bei `step = 0`
+///    alle `cᵢ = 0`), `csum = Σ cᵢ`, `norm_sq = Σ (lo + step · cᵢ)²`.
+/// 3. SQ8-Codes: `rows × dim` Bytes.
 /// 4. f32-Werte: `rows × dim` × `f32le`.
 ///
 /// Zeilen ohne Vektor (Lücke oder `D-99`-gesperrter Slot) haben Bit 0 und nur Nullen.
@@ -489,7 +492,7 @@ impl VectorLayout {
     fn new(rows: usize, dim: usize) -> Option<Self> {
         let bitmap_len = rows.div_ceil(8);
         let params_off = align_up(bitmap_len)?;
-        let codes_off = align_up(params_off.checked_add(dim.checked_mul(8)?)?)?;
+        let codes_off = align_up(params_off.checked_add(rows.checked_mul(SQ8_PARAMS_LEN)?)?)?;
         let cells = rows.checked_mul(dim)?;
         let f32_off = align_up(codes_off.checked_add(cells)?)?;
         let total = f32_off.checked_add(cells.checked_mul(4)?)?;
@@ -504,16 +507,33 @@ impl VectorLayout {
     }
 }
 
-/// Untere Grenze der Spanne `max - min` je Dimension (wie `contextra-vector`).
-const SQ8_MIN_RANGE: f32 = 1e-6;
+/// Bytes der SQ8-Parameter je Zeile (`lo`, `step`, `csum`, `norm_sq`).
+const SQ8_PARAMS_LEN: usize = 16;
 
-fn sq8_code(v: f32, min: f32, max: f32) -> u8 {
-    let range = (max - min).max(SQ8_MIN_RANGE);
-    let scaled = ((v - min) * 255.0 / range).round().clamp(0.0, 255.0);
-    // `scaled` liegt nach `clamp` in 0..=255.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let code = scaled as u8;
-    code
+/// Quantisiert eine Zeile nach `codes`; liefert `[lo, step, csum, norm_sq]`.
+/// Muss mit `contextra-vector` `flat.rs::quantize_into` übereinstimmen.
+fn sq8_quantize_row(vals: &[f32], codes: &mut [u8]) -> [f32; 4] {
+    let (lo, hi) = vals
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &x| {
+            (lo.min(x), hi.max(x))
+        });
+    let step = (hi - lo) / 255.0;
+    let inv = if step > 0.0 { 1.0 / step } else { 0.0 };
+    let mut norm_sq = 0.0f32;
+    let mut csum = 0u32;
+    for (c, &x) in codes.iter_mut().zip(vals) {
+        // `clamp` hält den Wert in 0..=255.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let code = ((x - lo) * inv).round().clamp(0.0, 255.0) as u8;
+        *c = code;
+        csum = csum.saturating_add(u32::from(code));
+        let r = lo + step * f32::from(code);
+        norm_sq += r * r;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let csum = csum as f32;
+    [lo, step, csum, norm_sq]
 }
 
 fn put_f32(buf: &mut [u8], off: usize, v: f32) -> Result<()> {
@@ -560,27 +580,12 @@ pub fn encode_csg2_vector(
     let rows = usize::try_from(slot_hi - slot_lo).map_err(|_| ser("vector rows overflow"))?;
     let layout = VectorLayout::new(rows, dim_usize).ok_or_else(|| ser("vector layout overflow"))?;
 
-    // SQ8-Parameter je Dimension über alle Vektoren des Segments.
-    let mut mins = vec![f32::INFINITY; dim_usize];
-    let mut maxs = vec![f32::NEG_INFINITY; dim_usize];
-    for (_, _, vals) in &live {
-        for ((v, lo), hi) in vals.iter().zip(mins.iter_mut()).zip(maxs.iter_mut()) {
-            *lo = lo.min(*v);
-            *hi = hi.max(*v);
-        }
-    }
-    if live.is_empty() {
-        mins.fill(0.0);
-        maxs.fill(0.0);
-    }
-
     let mut payload = vec![0u8; layout.total];
-    for (i, (lo, hi)) in mins.iter().zip(&maxs).enumerate() {
-        put_f32(&mut payload, layout.params_off + i * 4, *lo)?;
-        put_f32(&mut payload, layout.params_off + (dim_usize + i) * 4, *hi)?;
-    }
     let mut count = 0u32;
     for (slot, _, vals) in &live {
+        if vals.iter().any(|v| !v.is_finite()) {
+            return Err(ser("non-finite value in CSG2 vector segment"));
+        }
         let row = usize::try_from(slot.as_u32() - slot_lo).map_err(|_| ser("row overflow"))?;
         let bit = payload
             .get_mut(row / 8)
@@ -591,11 +596,18 @@ pub fn encode_csg2_vector(
         *bit |= 1 << (row % 8);
         count += 1;
         let cell = row * dim_usize;
-        for (i, ((v, lo), hi)) in vals.iter().zip(&mins).zip(&maxs).enumerate() {
-            let code = payload
-                .get_mut(layout.codes_off + cell + i)
-                .ok_or_else(|| ser("vector code overflow"))?;
-            *code = sq8_code(*v, *lo, *hi);
+        let codes = payload
+            .get_mut(layout.codes_off + cell..layout.codes_off + cell + dim_usize)
+            .ok_or_else(|| ser("vector code overflow"))?;
+        let params = sq8_quantize_row(vals, codes);
+        for (i, p) in params.iter().enumerate() {
+            put_f32(
+                &mut payload,
+                layout.params_off + row * SQ8_PARAMS_LEN + i * 4,
+                *p,
+            )?;
+        }
+        for (i, v) in vals.iter().enumerate() {
             put_f32(&mut payload, layout.f32_off + (cell + i) * 4, *v)?;
         }
     }

@@ -641,7 +641,7 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | Partner | Stand | Zuletzt berührt |
 | --- | --- | --- |
 | `contextra-engine` | offen; Engine-`src` nutzt `contextra_vector` nicht mehr, nur 8 Engine-Tests (`HnswIndex`, `HnswConfig`, `acorn::FilteredIndex`). Anbindung in `V3E`. | – |
-| `contextra-store` | `CSG2` v2 (Store Schritt 3, 11.12.2026) hat jetzt feste Zeilenbreite: `has_vector`-Bitmap (≙ `PRESENT`), SQ8-Parameter `min`/`max` je Dimension (≙ `QPARAMS`), SQ8-Codes, f32-Region, je 64 B ausgerichtet; Layout in `store/src/csg2.rs` (`VectorLayout`). `E-3`-Rest: `VSEG` streichen. `FrozenViews`/`freeze_delta` liefern die Daten. | – |
+| `contextra-store` | `CSG2` v2 (Store Schritt 3, 11.12.2026) hat jetzt feste Zeilenbreite: `has_vector`-Bitmap (≙ `PRESENT`), SQ8-Parameter je Zeile `lo`/`step`/`csum`/`norm_sq` wie `flat.rs::quantize_into` (≙ `QPARAMS`; Formeln synchron halten), SQ8-Codes, f32-Region, je 64 B ausgerichtet; Layout in `store/src/csg2.rs` (`VectorLayout`). `E-3`-Rest: `VSEG` streichen. `FrozenViews`/`freeze_delta` liefern die Daten. | – |
 | `contextra-sys` | `memmap2` nicht mehr direkt im Crate (Typ `ReadOnlyMap` aus `sys`, §13.1); `vector/persistence/durable` wurde bereits durch `sys::durable::write_atomic_bytes` ersetzt (Wurzel `RP-8` Schritt 8.5 erledigt, Rest prüfen). | §13.1 |
 | `contextra-simd` | offen (`WP-21`). | – |
 | `contextra-ports` | `Clock`/`Rng`/`MetricsSink` aus `ports` (WP-10a erledigt). Offen: `ports::VectorIndex` (async, `TxId`) wird durch Wurzel `P8.1` neu geschnitten; `vector` implementiert den neuen synchronen Trait. | WP-10a |

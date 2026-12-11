@@ -503,17 +503,22 @@ fn format_golden_csg2_v2_vector_sq8_region() {
     let reader = contextra_store::csg2::Csg2Reader::open(Bytes::from(read_golden(name)), name)
         .expect("open");
     let payload = reader.read_all_payload(None).expect("payload");
-    // rows = 5, dim = 3: Bitmap @0, Parameter @64, Codes @128, f32 @192.
-    assert_eq!(payload.len(), 192 + 5 * 3 * 4);
+    // rows = 5, dim = 3: Bitmap @0, Parameter (16 B je Zeile) @64, Codes @192, f32 @256.
+    assert_eq!(payload.len(), 256 + 5 * 3 * 4);
     assert_eq!(payload[0], 0b0000_1011, "Slots 0, 1, 3 belegt");
     let f = |off: usize| f32::from_le_bytes(payload[off..off + 4].try_into().unwrap());
-    let mins = [f(64), f(68), f(72)];
-    let maxs = [f(76), f(80), f(84)];
-    assert_eq!(mins, [-0.25, -1.5, -2.0]);
-    assert_eq!(maxs, [1.0, 3.0, 2.25]);
-    // Slot 1, Dimension 0: (1.0 - -0.25) · 255 / 1.25 = 255.
-    assert_eq!(payload[128 + 3], 255);
-    // Lücke (Slot 2) und gesperrter Slot 4: nur Nullen.
-    assert!(payload[128 + 6..128 + 9].iter().all(|&b| b == 0));
-    assert!(payload[128 + 12..128 + 15].iter().all(|&b| b == 0));
+    // Slot 0 = [0.0, -1.5, 2.25]: lo = -1.5, step = 3.75 / 255, Codes [102, 0, 255], csum 357.
+    assert_eq!(f(64), -1.5);
+    assert_eq!(f(68), 3.75 / 255.0);
+    assert_eq!(f(72), 357.0);
+    assert_eq!(&payload[192..195], &[102, 0, 255]);
+    // Lücke (Slot 2) und gesperrter Slot 4: Parameter und Codes nur Nullen.
+    for row in [2usize, 4] {
+        assert!(payload[64 + row * 16..64 + row * 16 + 16]
+            .iter()
+            .all(|&b| b == 0));
+        assert!(payload[192 + row * 3..192 + row * 3 + 3]
+            .iter()
+            .all(|&b| b == 0));
+    }
 }
