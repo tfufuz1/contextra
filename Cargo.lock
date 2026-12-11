@@ -579,7 +579,6 @@ dependencies = [
 name = "contextra-ports"
 version = "0.1.0"
 dependencies = [
- "ahash",
  "blake3",
  "bytes",
  "contextra-types",

@@ -21,7 +21,6 @@ fault-injection = []
 [dependencies]
 contextra-types = { version = "0.1.0", path = "../contextra-types" }
 contextra-ports = { version = "0.1.0", path = "../contextra-ports" }
-bytes = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
@@ -30,6 +29,7 @@ parking_lot = { workspace = true }
 blake3 = { workspace = true }
 
 [dev-dependencies]
+bytes = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 proptest = "1.4"

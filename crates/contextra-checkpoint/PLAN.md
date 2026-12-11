@@ -22,7 +22,7 @@
 
 ## 3. Ist-Stand
 
-5 435 Zeilen in `src/` (davon `store/tests.rs` 937 eingebunden und `guard/`, `meta/`, `orphan/tests.rs` mit 531 Zeilen **nicht** eingebunden), 101 `pub fn`.
+5 435 Zeilen in `src/` (davon `store/tests.rs` 937 eingebunden; die nicht eingebundenen Duplikate sind seit Schritt 1 gelöscht), 101 `pub fn`.
 
 **Das Crate ist heute keine Sicherung.** Es verwaltet logische Checkpoints (Pin einer Sequenz plus Metadaten im KV) und will zu ihnen zurückrollen. Außerhalb des Crates gibt es keinen Aufrufer; die Kante der Engine ist ungenutzt.
 
@@ -34,7 +34,7 @@
 | CK-4 | P1 | `hardlink_cloner.rs` (688 Zeilen) klont nur SSTs per Hardlink mit eigenem `sync_all`: kein Manifest, kein WAL, keine Segmente, kein `keys.hdr`. Das Ergebnis ist kein öffnbarer Store (aus dem Funktionsumfang abgeleitet, nicht ausgeführt). | `hardlink_cloner.rs`, `store.rs:947` |
 | CK-5 | P2 | Metadaten werden über `put`/`commit` des Altpfads geschrieben; blockiert `RP-9`. | `store.rs:228` |
 | CK-6 | P2 | Veraltete globale Orphan-API wird weiter exportiert; `clear_orphaned_checkpoint` ist ein leerer Stub. | `lib.rs`, `orphan.rs:631` |
-| CK-7 | P3 | Verwaiste Testdateien und ungenutztes `bytes` im Normalbaum. | Wurzel `RP-2`, `RP-1` |
+| CK-7 | ~~P3~~ erledigt | Verwaiste Testdateien gelöscht (Duplikate der eingebetteten Tests), `bytes` nur noch dev. | Schritt 1 |
 
 ## 4. Abhängigkeiten
 
@@ -98,7 +98,7 @@ Garantiegrenze: Kopien außerhalb des Datenverzeichnisses erfasst `erase` nicht.
 
 | Nr. | Wurzel | Schritt | Test zuerst | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
-| 1 | RP-2, RP-1 | Verwaiste Testdateien abgleichen und löschen, `bytes` nach dev | Waisen-Prüfung, Lint | grün | S |
+| 1 | RP-2, RP-1 | ✅ erledigt 11.12.2026 | – | – | S |
 | 2 | P7.5 | CK-2, CK-3: sofort keine CWD-Pfade mehr (Pfad wird Pflichtargument); entfällt ganz, wenn Schritt 3 direkt folgt | `no_file_in_cwd` | Testlauf hinterlässt nichts | S |
 | 3 | P7.5 | CK-1, CK-6: logisches Zurückrollen, `CheckpointGuard`, Orphan-Registry löschen (Entscheidungs-ID im Fehlerinventar nennen) | `rollback_to_tx_is_unsupported` als Beleg im Store | `src` ohne `rollback_to_tx` | L (nur Löschen) |
 | 4 | `D-137` | `BackupSource` in `ports`, Implementierung im Store mit `file_leases()` | Konformanztest mit Attrappe | Port abgenommen | M |
@@ -142,6 +142,8 @@ Crash-Tests mit `testkit::CrashVfs`, Roundtrip gegen den **echten** `LsmStorage`
 ## 15. Änderungsprotokoll
 
 - 2026-12-11: Neufassung nach Wurzel-PLAN Rev. 2. Befunde CK-1…CK-7; Zielbild auf echte Sicherung über einen Port umgestellt, logisches Zurückrollen entfällt.
+
+- 2026-12-11: Schritt 1 (CK-7): `src/{guard,meta,orphan}/tests.rs` gelöscht (Testnamen deckungsgleich mit den eingebetteten Modulen), `bytes` nach `dev-dependencies`. 131/131 grün.
 
 ### Frühere Einträge (unverändert übernommen)
 
