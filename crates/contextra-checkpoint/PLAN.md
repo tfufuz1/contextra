@@ -52,10 +52,10 @@
 // in contextra-ports
 pub trait BackupSource: Send + Sync {
     /// Friert eine konsistente Dateimenge ein; solange die Lease lebt, löscht der Store keine davon.
-    fn begin_backup(&self) -> BoxFuture<'_, Result<BackupSet>>;
+    fn begin_backup(&self) -> Result<BackupSet>; // synchron (Port-Regel 1, D-72)
 }
 pub struct BackupSet { pub seq: CommitSeq, pub store_format: u32,
-                       pub files: Vec<BackupFile>, pub lease: Box<dyn Send> }
+                       pub files: Vec<BackupFile>, pub lease: BackupLease }
 
 // in contextra-checkpoint
 pub async fn backup(src: &dyn BackupSource, target: &Path) -> Result<BackupReport>;
@@ -101,7 +101,7 @@ Garantiegrenze: Kopien außerhalb des Datenverzeichnisses erfasst `erase` nicht.
 | 1 | RP-2, RP-1 | ✅ erledigt 11.12.2026 | – | – | S |
 | 2 | P7.5 | ✅ entfallen, Schritt 3 folgte direkt (Testlauf hinterlässt keine Datei mehr) | – | – | S |
 | 3 | P7.5 | ✅ erledigt 11.12.2026 (RF-5 im Fehlerinventar; Beleg `store` `test_rollback_to_tx_rejects_past_commit_seq_on_append_only_mfw5`) | – | – | L |
-| 4 | `D-137` | `BackupSource` in `ports`, Implementierung im Store mit `file_leases()` | Konformanztest mit Attrappe | Port abgenommen | M |
+| 4 | `D-137` | ◐ Port `BackupSource` in `ports` fertig (Konformanztest `testkit/tests/backup_source_contract.rs` grün); offen: Implementierung im Store mit `file_leases()` | Konformanztest mit Attrappe | Port abgenommen | M |
 | 5 | RP-8 (8.6) | `backup`/`restore` über `sys`, `hardlink_cloner.rs` löschen | Tests aus §7 | `SYNC_AUSNAHMEN` ohne diesen Eintrag | L |
 | 6 | P1/E2E | CLI-Befehle `backup`/`restore` mit Gegenstück `contextra-cli` | `backup_restore_same_search_results` | E2E grün | M |
 
@@ -153,3 +153,4 @@ Crash-Tests mit `testkit::CrashVfs`, Roundtrip gegen den **echten** `LsmStorage`
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-137 |
 | 09.12.2026 | `plan/store-s9` | Gegenstück `store` Schritt 9 (`F4.2`, `W-90`): `FileLeaseRegistry`/`FileLeaseGuard` in `contextra-store::file_lease` bereit (`lease_blocks_erase_as_pending` grün) | W-90, D-137 |
+| 11.12.2026 | `HEAD` | Gegenstück ports: `BackupSource` synchron in `contextra-ports::backup`, `BackupLease` statt `Box<dyn Send>`; §5 angepasst | D-137, D-72 |
