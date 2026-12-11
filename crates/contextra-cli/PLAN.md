@@ -115,3 +115,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-143 |
+| 11.12.2026 | `d30be6a5f` | `src/mcp.rs` auf neue Fassade (`contextra::open`, Fingerprint als Bytes) portiert; Start-Abgleich der Fingerprints entfällt bis `FA-02` | D-141, FA-01 |
