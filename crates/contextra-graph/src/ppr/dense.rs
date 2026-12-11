@@ -296,11 +296,8 @@ fn extract_dense_results(
         }
     }
 
-    results.sort_by(|a, b| {
-        b.1.partial_cmp(&a.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.0.cmp(&b.0))
-    });
+    // Totale Ordnung (`I-GRA-2`): Score absteigend, bei Gleichstand `EntityId` aufsteigend.
+    results.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
     results
 }

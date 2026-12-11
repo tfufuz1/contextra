@@ -63,20 +63,37 @@ impl GraphBatch {
     /// Prüft alle Änderungen, bevor irgendetwas übernommen oder geschrieben wird.
     pub(crate) fn validate(&self) -> Result<()> {
         for op in &self.ops {
-            if let GraphOp::AddEdge(edge) = op {
-                if !edge.weight.is_finite() || edge.weight < 0.0 {
-                    return Err(ContextraError::InvalidInput(
-                        format!(
-                            "Invalid edge weight {}: weight must be finite and non-negative",
-                            edge.weight
-                        )
-                        .into(),
-                    ));
+            match op {
+                GraphOp::UpsertEntity(entity) => reject_reserved_id(entity.id)?,
+                GraphOp::AddEdge(edge) => {
+                    reject_reserved_id(edge.from)?;
+                    reject_reserved_id(edge.to)?;
+                    if !edge.weight.is_finite() || edge.weight < 0.0 {
+                        return Err(ContextraError::InvalidInput(
+                            format!(
+                                "Invalid edge weight {}: weight must be finite and non-negative",
+                                edge.weight
+                            )
+                            .into(),
+                        ));
+                    }
                 }
+                GraphOp::RemoveEdge(..) | GraphOp::RemoveEntity(_) => {}
             }
         }
         Ok(())
     }
+}
+
+/// `EntityId(0)` markiert leere Plätze im Entitätsvektor (`sentinel_entity`) und ist
+/// deshalb als Nutzer-ID reserviert (`GX-19`).
+fn reject_reserved_id(id: EntityId) -> Result<()> {
+    if id == EntityId::new(0) {
+        return Err(ContextraError::InvalidInput(
+            "EntityId 0 is reserved and cannot be used".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Vorgemerkte physische Entfernungen innerhalb eines Batches.

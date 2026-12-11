@@ -54,8 +54,9 @@ impl CsrGraph {
 
         if let Some(max_mb) = self.config.max_compaction_peak_memory_mb {
             let estimated_bytes = snapshot.estimate_memory_bytes();
-            let estimated_peak_bytes = estimated_bytes * 2;
-            let max_bytes = max_mb * 1024 * 1024;
+            // Sättigend: `max_mb` ist ein Konfigurationswert und darf nicht überlaufen (`GX-18`).
+            let estimated_peak_bytes = estimated_bytes.saturating_mul(2);
+            let max_bytes = max_mb.saturating_mul(1024 * 1024);
             if estimated_peak_bytes > max_bytes {
                 tracing::warn!(
                     estimated_peak_mb = estimated_peak_bytes / (1024 * 1024),

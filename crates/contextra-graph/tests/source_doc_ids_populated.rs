@@ -1,5 +1,7 @@
 //! Verifikationstest für die lückenlose Erfassung von Quell-Dokument-IDs bei Kanten.
 //!
+//! Entitäts-IDs beginnen bei 1, weil `EntityId(0)` reserviert ist (`GX-19`).
+//!
 //! # Zweck
 //! Verhindert den Verlust von Provenienz-Informationen bei Kantenmodifikationen.
 
@@ -20,14 +22,18 @@ async fn proof_source_doc_ids_set_after_compact_body() {
     // Add 11 entities for 10 sequential edges
     for i in 0..=10 {
         graph
-            .add_entity(Entity::new(EntityId::new(i), format!("Node{i}"), "Type"))
+            .add_entity(Entity::new(
+                EntityId::new(i + 1),
+                format!("Node{i}"),
+                "Type",
+            ))
             .unwrap();
     }
 
     // Add 10 edges with distinct non-zero source_doc_ids
     for i in 0..10u64 {
-        let id_a = EntityId::new(i);
-        let id_b = EntityId::new(i + 1);
+        let id_a = EntityId::new(i + 1);
+        let id_b = EntityId::new(i + 2);
         let doc_id = DocId::from(i + 100);
         let edge = Edge::new(id_a, id_b, "relates").with_source_doc_id(doc_id);
         graph.as_ref().add_edge(edge).unwrap();
@@ -45,8 +51,8 @@ async fn proof_source_doc_ids_set_after_compact_body() {
             Some(expected_doc),
             "source_doc_ids at index {idx} must be Some({expected_doc:?}) after compact"
         );
-        let id_a = EntityId::new(i);
-        let id_b = EntityId::new(i + 1);
+        let id_a = EntityId::new(i + 1);
+        let id_b = EntityId::new(i + 2);
         assert_eq!(
             graph.source_doc_id_at(id_a, id_b),
             Some(expected_doc),
@@ -104,11 +110,15 @@ async fn proof_source_doc_ids_consistent_after_multiple_compacts_body() {
     // Phase 1: 50 edges, then compact
     for i in 0..=50 {
         graph
-            .add_entity(Entity::new(EntityId::new(i), format!("P1_Node{i}"), "Type"))
+            .add_entity(Entity::new(
+                EntityId::new(i + 1),
+                format!("P1_Node{i}"),
+                "Type",
+            ))
             .unwrap();
     }
     for i in 0..50u64 {
-        let edge = Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel1")
+        let edge = Edge::new(EntityId::new(i + 1), EntityId::new(i + 2), "rel1")
             .with_source_doc_id(DocId::from(i + 1000));
         graph.as_ref().add_edge(edge).unwrap();
     }
@@ -117,7 +127,7 @@ async fn proof_source_doc_ids_consistent_after_multiple_compacts_body() {
     // Verify first 50 edges
     for i in 0..50u64 {
         assert_eq!(
-            graph.source_doc_id_at(EntityId::new(i), EntityId::new(i + 1)),
+            graph.source_doc_id_at(EntityId::new(i + 1), EntityId::new(i + 2)),
             Some(DocId::from(i + 1000))
         );
     }
@@ -125,11 +135,15 @@ async fn proof_source_doc_ids_consistent_after_multiple_compacts_body() {
     // Phase 2: 50 additional edges, then compact
     for i in 50..=100u64 {
         graph
-            .add_entity(Entity::new(EntityId::new(i), format!("P2_Node{i}"), "Type"))
+            .add_entity(Entity::new(
+                EntityId::new(i + 1),
+                format!("P2_Node{i}"),
+                "Type",
+            ))
             .unwrap();
     }
     for i in 50..100u64 {
-        let edge = Edge::new(EntityId::new(i), EntityId::new(i + 1), "rel2")
+        let edge = Edge::new(EntityId::new(i + 1), EntityId::new(i + 2), "rel2")
             .with_source_doc_id(DocId::from(i + 1000));
         graph.as_ref().add_edge(edge).unwrap();
     }
@@ -137,8 +151,8 @@ async fn proof_source_doc_ids_consistent_after_multiple_compacts_body() {
 
     // Verify all 100 edges after second compact
     for i in 0..100u64 {
-        let id_a = EntityId::new(i);
-        let id_b = EntityId::new(i + 1);
+        let id_a = EntityId::new(i + 1);
+        let id_b = EntityId::new(i + 2);
         let expected_doc = DocId::from(i + 1000);
         assert_eq!(
             graph.source_doc_id_at(id_a, id_b),

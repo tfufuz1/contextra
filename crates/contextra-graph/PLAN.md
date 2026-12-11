@@ -23,7 +23,7 @@ Optionales Graph-Signal: CSR-Index (Compressed Sparse Row, kompakte Nachbarschaf
 
 ## 3. Ist-Stand
 
-Status: **E** · C `G0`…`G5` · T `G0`…`G5` · M –. Übergabe: `crates/contextra-graph/HANDOFF.md`.
+Status: **E** · C `G0`…`G5a` · T `G0`…`G5a` · M –. Übergabe: `crates/contextra-graph/HANDOFF.md`.
 
 Beleg: **[P]** mit temporärer Probe ausgeführt (nicht eingecheckt) · **[C]** am Code gelesen.
 
@@ -33,11 +33,11 @@ Beleg: **[P]** mit temporärer Probe ausgeführt (nicht eingecheckt) · **[C]** 
 | `GX-12` | P1 | **Persistenz verliert parallele Kanten und Herkunft.** Schlüssel ist nur `__graph:edge:{from}:{to}`, der RAM hält aber mehrere Kanten je Paar. Zwei Dokumente 10 und 11 mit derselben Kante: nach Neuladen 1 Kante, Dokument 10 verschwunden. Folge: andere Sichtbarkeit (`D-150`) nach Neustart, und das Löschen von Dokument 11 entfernt auch die Aussage von Dokument 10. | [P] |
 | `GX-13` | P1 | **Löschung wirkt nur im RAM.** `GraphErasure::purge_sync` fasst keine `__graph:*`-Schlüssel an; `load_from_storage` bringt die gelöschten Kanten zurück. `GraphScanner` durchsucht nur den RAM und kann das nicht bemerken. | [C] `erasure.rs` |
 | `GX-14` | P2 | **Stufe `gated` ist wirkungslos.** `on_gate` merkt sich Dokumente, aber kein Lesepfad fragt danach (`is_doc_gated` ist `cfg(test)`). Zwischen Gate und Purge liefert `AllSources` die Kanten. | [C] |
-| `GX-15` | P2 | **Traversierung nicht deterministisch.** Sortierung nur nach Score (`partial_cmp`), Eingabe aus `ahash`-Map. 20 Aufrufe bei Gleichstand: 20 Reihenfolgen. Verletzt `I-GRA-2` und R-3. | [P] `csr/graph_index/traversal.rs` |
+| `GX-15` | erledigt (`G5a`), P2 | **Traversierung nicht deterministisch.** Sortierung nur nach Score (`partial_cmp`), Eingabe aus `ahash`-Map. 20 Aufrufe bei Gleichstand: 20 Reihenfolgen. Verletzt `I-GRA-2` und R-3. | [P] `csr/graph_index/traversal.rs` |
 | `GX-16` | P2 | **PPR kopiert je Anfrage den ganzen Graphen.** `compute_ppr_at` baut ein neues `GraphInner` aus allen sichtbaren Kanten und kompaktiert es, auch unter `AllSources`. Widerspricht `I-GRA-6`. | [C] `ppr/snapshot.rs` |
 | `GX-17` | P2 | **Lesepfad schreibt.** `personalized_page_rank_at` ruft `compact_within_budget`, nimmt also den Schreiber-Lock. Leser warten auf Schreiber (gegen §5.2). Der Aufruf ist nutzlos, weil `GX-16` ohnehin neu kompaktiert. | [C] |
-| `GX-18` | P3 | Ungeprüfte Multiplikationen `estimated_bytes * 2`, `max_mb * 1024 * 1024` (Konfigurationswert; mit `overflow-checks` Panic, R-1/R-9). | [C] `csr/graph_read/mod.rs` |
-| `GX-19` | P3 | `EntityId(0)` ist stiller Platzhalter: eine Entität mit ID 0 wird angenommen und ist danach unsichtbar. | [C] `csr/inner/mod.rs` |
+| `GX-18` | erledigt (`G5a`), P3 | Ungeprüfte Multiplikationen `estimated_bytes * 2`, `max_mb * 1024 * 1024` (Konfigurationswert; mit `overflow-checks` Panic, R-1/R-9). | [C] `csr/graph_read/mod.rs` |
+| `GX-19` | erledigt (`G5a`), P3 | `EntityId(0)` ist stiller Platzhalter: eine Entität mit ID 0 wird angenommen und ist danach unsichtbar. | [C] `csr/inner/mod.rs` |
 | `GX-4` | P3 | Hypothese: Arbeitskopie je Batch (`GraphInner::clone`, `Arc::make_mut` auf `doc_to_edges`) macht Einzel-Inserts superlinear. Ungemessen. | [C] |
 
 Alle `GX-11`…`GX-19` sind neu und werden im ersten Schritt ihres Pakets in `docs/fehlerinventar.md` eingetragen. Schweregrade sind relativ zum Feature: Es ist abgeschaltet und ohne Aufrufer, deshalb kein P0.
@@ -123,7 +123,7 @@ Die Schlüsseländerung aus §5.3 ändert das Layout auf der Platte. Da das Feat
 | ID | Invariante | Status |
 | --- | --- | --- |
 | `I-GRA-1` | Release-`contextra-cli` enthält den Graph nicht | Gate grün |
-| `I-GRA-2` | Ordnung total: Score absteigend, `EntityId` aufsteigend, für Traversierung **und** PPR | verletzt (`GX-15`) |
+| `I-GRA-2` | Ordnung total: Score absteigend, `EntityId` aufsteigend, für Traversierung **und** PPR | grün (`G5a`) |
 | `I-GRA-3` | Veröffentlicht werden nur vollständige Batches | grün |
 | `I-GRA-4` | `GraphIndex` ohne I/O und ohne `async` | Gate grün |
 | `I-GRA-5` | Sichtbarkeit nie über `TxId` | Gate grün |
@@ -142,7 +142,7 @@ Wird `pub(crate)`: `inner_read`, `GraphInner`, `get_source_doc_id`, `insert_edge
 
 ## 10. Umsetzungsschritte
 
-`G-1`…`G5` sind erledigt (§15). Reihenfolge neu: erst Korrektheit, dann Leistung, dann Wiedereinstieg. Je Schritt: Test zuerst (rot aus dem genannten Grund), direkt auf `main`.
+`G-1`…`G5` und Schritt 1 (`G5a`) sind erledigt (§15). Reihenfolge neu: erst Korrektheit, dann Leistung, dann Wiedereinstieg. Je Schritt: Test zuerst (rot aus dem genannten Grund), direkt auf `main`.
 
 | Nr. | WP | Schritt | Test zuerst | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
@@ -168,7 +168,7 @@ Rückbauziel: Schritte 1–4 sind netto negativ in Zeilen (Wegfall `storage`-Ada
 
 | Gate | Befehl / Schwelle | Status |
 | --- | --- | --- |
-| Tests | `cargo test -p contextra-graph --locked` | 136/136 |
+| Tests | `cargo test -p contextra-graph --locked` | 140/140 |
 | Zero-Panic | Clippy `-F` aus `CLAUDE.md`, lib | grün (1.97.0) |
 | Entfernung und Port | `tests/arch/tests/graph_entfernung.rs` | Teil des Arch-Laufs |
 | Release-Baum | `cargo tree -p contextra-cli -e normal` ohne `contextra-graph` | CI-Job `graph-feature-matrix`, lokal nicht geprüft |
@@ -203,6 +203,7 @@ Engine (ohne eigene Zeile, solange der Engine-Plan den Graph nicht führt): `Que
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 11.12.2026 | `HEAD` | `G5a`: totale Ordnung `total_cmp` + `EntityId` in Traversierung, Forward-Push und Dense-PPR (`GX-15`, Test `traverse_ties_are_stable` rot vorher: Gleichstände ungeordnet); Budget sättigend (`GX-18`, `huge_budget_config_no_panic` rot vorher: Überlauf-Panic); `EntityId(0)` in `GraphBatch::validate` abgewiesen (`GX-19`, `reserved_entity_id_is_rejected`). `tests/source_doc_ids_populated.rs` nutzte ID 0 und beginnt jetzt bei 1. 140 Tests grün | D-150 |
 | 11.12.2026 | `f8b5c2f` | Revision 2: Baseline gebaut (136 Tests); neue Befunde `GX-11`…`GX-19`, davon `GX-11`, `GX-12`, `GX-15` per Probe bestätigt; Schritte `G5a`…`G6a` vor `G6` eingeschoben; Rückfrage RG-1 | D-134, D-150 |
 | 10.12.2026 | `HEAD` | `G5`: `D-150` eingetragen (R4). Port `SourceScope` (`AllSources`, `AllowedSources`) statt `seq_no`; Graph ohne Staging, Tombstones und Tx-Fenster (`GX-2`, `GX-3`); `EdgePayload` mit Business-Fenster und `source_doc_id`. Mutationen als `GraphBatch` + `apply` mit genau einem `publish`, Validierung vor jeder Änderung; Entfernen physisch über `retain_edges`; `apply_persisted` schreibt zusätzlich über `StorageEngine`. `GraphErasure::purge` entfernt Kanten physisch. Altmarker `graph:entity:deleted:` werden nur noch gelesen. Abweichung: Feld `storage` und `with_storage` bleiben bis `G7` (Persistenz-Adapter). Tests: Batch-Atomarität (Rot-Probe ohne Validierung), Scope in Traversierung und PPR, Referenzmodell-Proptest statt Tx-Fenster-Proptests; Tx-Isolationstests entfallen mit der Semantik. Arch-Gate `I-GRA-5` mit Selbsttest und Rot-Probe; Testkit-Fall `source_scope` mit Mutante | D-150 |
 | 10.12.2026 | `cd649d81c` | Offene Punkte nach `G5` in §14.1 und §13; Übergabedokument `HANDOFF.md` | D-150 |
