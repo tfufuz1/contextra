@@ -160,26 +160,24 @@ async fn test_auto_extraction_enabled_mode_creates_triples() {
 
     #[cfg(feature = "entity-extraction")]
     {
-        if cfg!(not(feature = "auto-extraction-opt-out")) {
-            assert_eq!(
-                mock_llm.call_count.load(Ordering::SeqCst),
-                1,
-                "LLM must be called once when enabled"
-            );
+        assert_eq!(
+            mock_llm.call_count.load(Ordering::SeqCst),
+            1,
+            "LLM must be called once when enabled"
+        );
 
-            col.graph_index().compact();
+        col.graph_index().compact();
 
-            let carol_id = EntityId::from_key("Carol").expect("Carol EntityId");
-            let team_id = EntityId::from_key("TeamX").expect("TeamX EntityId");
-            let expected_doc_id = DocId::from_key(doc_key).expect("DocId");
+        let carol_id = EntityId::from_key("Carol").expect("Carol EntityId");
+        let team_id = EntityId::from_key("TeamX").expect("TeamX EntityId");
+        let expected_doc_id = DocId::from_key(doc_key).expect("DocId");
 
-            let edge_doc = col.graph_index().source_doc_id_at(carol_id, team_id);
-            assert_eq!(
-                edge_doc,
-                Some(expected_doc_id),
-                "Extracted edge must carry document provenance"
-            );
-        }
+        let edge_doc = col.graph_index().source_doc_id_at(carol_id, team_id);
+        assert_eq!(
+            edge_doc,
+            Some(expected_doc_id),
+            "Extracted edge must carry document provenance"
+        );
     }
 }
 
@@ -247,27 +245,25 @@ async fn test_auto_extraction_profile_switch_affects_only_new_inserts() {
 
     #[cfg(feature = "entity-extraction")]
     {
-        if cfg!(not(feature = "auto-extraction-opt-out")) {
-            col.graph_index().compact();
+        col.graph_index().compact();
 
-            // Verify Phase 1 triple still exists
-            let eve_id = EntityId::from_key("Eve").expect("Eve EntityId");
-            let frank_id = EntityId::from_key("Frank").expect("Frank EntityId");
-            let phase1_doc = DocId::from_key("doc-phase1").expect("DocId");
-            assert_eq!(
-                col.graph_index().source_doc_id_at(eve_id, frank_id),
-                Some(phase1_doc),
-                "Existing triples from Phase 1 must remain intact after profile switch"
-            );
+        // Verify Phase 1 triple still exists
+        let eve_id = EntityId::from_key("Eve").expect("Eve EntityId");
+        let frank_id = EntityId::from_key("Frank").expect("Frank EntityId");
+        let phase1_doc = DocId::from_key("doc-phase1").expect("DocId");
+        assert_eq!(
+            col.graph_index().source_doc_id_at(eve_id, frank_id),
+            Some(phase1_doc),
+            "Existing triples from Phase 1 must remain intact after profile switch"
+        );
 
-            // Verify Phase 2 triple was NOT created
-            let grace_id = EntityId::from_key("Grace").expect("Grace EntityId");
-            let heidi_id = EntityId::from_key("Heidi").expect("Heidi EntityId");
-            assert_eq!(
-                col.graph_index().source_doc_id_at(grace_id, heidi_id),
-                None,
-                "New insert in Phase 2 under Disabled mode must not create new triples"
-            );
-        }
+        // Verify Phase 2 triple was NOT created
+        let grace_id = EntityId::from_key("Grace").expect("Grace EntityId");
+        let heidi_id = EntityId::from_key("Heidi").expect("Heidi EntityId");
+        assert_eq!(
+            col.graph_index().source_doc_id_at(grace_id, heidi_id),
+            None,
+            "New insert in Phase 2 under Disabled mode must not create new triples"
+        );
     }
 }

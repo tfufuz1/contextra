@@ -25,16 +25,11 @@ pub enum DocIdWidth {
 
 impl DocIdWidth {
     // ANCHOR[contextra-types:SCHEMA-002]
-    /// Returns the active compile-time `DocIdWidth`.
+    /// Returns the active `DocIdWidth`.
     ///
-    /// # Ablauf
-    /// Prüft zur Compile-Zeit via `cfg!(feature = "docid-128")`, welche Breite gewählt ist.
+    /// `DocId` ist fest `u64` (I-TYP-3); `Bit128` bleibt nur, damit ältere Schemata lesbar sind.
     pub fn current() -> Self {
-        if cfg!(feature = "docid-128") {
-            Self::Bit128
-        } else {
-            Self::Bit64
-        }
+        Self::Bit64
     }
 
     // ANCHOR[contextra-types:SCHEMA-003]

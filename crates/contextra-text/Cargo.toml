@@ -20,7 +20,6 @@ std = []
 inspect = []
 types-compat = ["dep:contextra-types", "dep:contextra-ports"]
 bm25f = []
-docid-128 = ["contextra-types?/docid-128"]
 
 [dependencies]
 contextra-types = { workspace = true, optional = true }

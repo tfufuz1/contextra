@@ -37,11 +37,7 @@ pub const POSTING_LIST_V2_MAGIC: &[u8; 4] = b"PL\x02\x00";
 /// Blockgröße für die Block-Max-WAND-Zerlegung (64 Postings pro Block).
 pub const BLOCK_SIZE: usize = 64;
 
-#[cfg(not(feature = "docid-128"))]
 pub type DocIdRaw = u64;
-
-#[cfg(feature = "docid-128")]
-pub type DocIdRaw = u128;
 
 // ANCHOR[contextra-text:POST-003]
 /// Metadaten eines 64er-Posting-Blocks zur Berechnung oberer BM25-Schranken in Block-Max WAND.
@@ -323,40 +319,7 @@ impl PostingList {
     }
 }
 
-#[cfg(not(feature = "docid-128"))]
 use {decode_varint as decode_docid_delta, encode_varint as encode_docid_delta};
-
-/// LEB128-Kodierung für 128-Bit-DocId-Deltas; für Werte ≤ `u64::MAX` bytegleich zu `encode_varint`.
-#[cfg(feature = "docid-128")]
-fn encode_docid_delta(mut val: u128, buf: &mut Vec<u8>) {
-    while val >= 0x80 {
-        buf.push((val & 0x7f) as u8 | 0x80);
-        val >>= 7;
-    }
-    buf.push((val & 0x7f) as u8);
-}
-
-#[cfg(feature = "docid-128")]
-fn decode_docid_delta(bytes: &[u8], offset: &mut usize) -> Result<u128, ContextraError> {
-    let mut result = 0u128;
-    let mut shift = 0u32;
-    while let Some(&byte) = bytes.get(*offset) {
-        *offset = offset.saturating_add(1);
-        let payload = u128::from(byte & 0x7f);
-        // Das 19. Byte (shift 126) darf nur noch 2 Bit tragen.
-        if shift > 126 || (shift == 126 && payload > 3) {
-            return Err(ContextraError::Storage(
-                "Varint overflow beyond 128-bit".to_string(),
-            ));
-        }
-        result |= payload << shift;
-        if (byte & 0x80) == 0 {
-            return Ok(result);
-        }
-        shift = shift.saturating_add(7);
-    }
-    Err(ContextraError::Storage("Truncated varint".to_string()))
-}
 
 fn encode_varint(mut val: u64, buf: &mut Vec<u8>) {
     while val >= 0x80 {

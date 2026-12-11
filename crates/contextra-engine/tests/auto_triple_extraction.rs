@@ -100,22 +100,20 @@ async fn test_auto_triple_extraction_default_config_creates_graph_edges() -> Res
 
     #[cfg(feature = "entity-extraction")]
     {
-        if cfg!(not(feature = "auto-extraction-opt-out")) {
-            assert_eq!(
-                mock_llm.call_count.load(Ordering::SeqCst),
-                1,
-                "AutoExtractionConfig::default() should execute LLM generation once"
-            );
+        assert_eq!(
+            mock_llm.call_count.load(Ordering::SeqCst),
+            1,
+            "AutoExtractionConfig::default() should execute LLM generation once"
+        );
 
-            let berlin_id = contextra_types::EntityId::from_key("Berlin")?;
-            let germany_id = contextra_types::EntityId::from_key("Germany")?;
-            let neighbors = col.graph_index().neighbors(berlin_id).await?;
+        let berlin_id = contextra_types::EntityId::from_key("Berlin")?;
+        let germany_id = contextra_types::EntityId::from_key("Germany")?;
+        let neighbors = col.graph_index().neighbors(berlin_id).await?;
 
-            assert!(
-                neighbors.contains(&germany_id),
-                "Graph index must contain auto-extracted relationship edge between Berlin and Germany"
-            );
-        }
+        assert!(
+            neighbors.contains(&germany_id),
+            "Graph index must contain auto-extracted relationship edge between Berlin and Germany"
+        );
     }
 
     // 2. Error path test: LLM service timeout / error must NOT fail document insertion (best-effort resilience)

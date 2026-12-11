@@ -20,7 +20,6 @@ fn test_j41_neighbor_count_u8_truncation_oracle() {
 
 #[test]
 fn test_j41_docid_u128_truncation_oracle() {
-    // Oracle: ChunkSlot can be u128 under docid-128 or u64 default.
     // Casting u128 ChunkSlot to u64 or u32 causes silent data loss.
     let doc_id_128: u128 = 0x1_0000_0000_0000_0000;
     let truncated_u64 = doc_id_128 as u64;

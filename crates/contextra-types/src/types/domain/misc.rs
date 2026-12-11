@@ -590,13 +590,8 @@ impl AutoExtractionMode {
 
 impl Default for AutoExtractionMode {
     fn default() -> Self {
-        #[cfg(not(feature = "auto-extraction-opt-out"))]
         {
             Self::Enabled
-        }
-        #[cfg(feature = "auto-extraction-opt-out")]
-        {
-            Self::Disabled
         }
     }
 }

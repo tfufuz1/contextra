@@ -19,7 +19,6 @@ default = []
 # Leere Aliase: `contextra-types`/`contextra-ports` sind Pflicht-Abhängigkeiten (F0.5).
 types-compat = []
 ports-compat = []
-docid-128 = ["contextra-types/docid-128"]
 # Exportiert die In-Memory-Test-Doubles (`test_doubles`); nicht für den Produktionspfad.
 test-utils = []
 

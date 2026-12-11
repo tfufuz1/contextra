@@ -416,9 +416,6 @@ pub(crate) fn decode_resolved_scope(blob: &[u8]) -> Result<ResolvedScope, Erasur
                 let nd = r.read_u32()? as usize;
                 let mut set = BTreeSet::new();
                 for _ in 0..nd {
-                    #[cfg(feature = "docid-128")]
-                    let doc = DocId(r.read_u128()?);
-                    #[cfg(not(feature = "docid-128"))]
                     let doc = DocId(r.read_u64()?);
                     set.insert(doc);
                 }
@@ -1027,15 +1024,6 @@ impl<'a> ByteReader<'a> {
             .try_into()
             .map_err(|_| ErasureError::Io("unexpected EOF".into()))?;
         Ok(i64::from_le_bytes(arr))
-    }
-
-    #[cfg(feature = "docid-128")]
-    pub(crate) fn read_u128(&mut self) -> Result<u128, ErasureError> {
-        let b = self.read_bytes(16)?;
-        let arr: [u8; 16] = b
-            .try_into()
-            .map_err(|_| ErasureError::Io("unexpected EOF".into()))?;
-        Ok(u128::from_le_bytes(arr))
     }
 
     pub(crate) fn read_arr32_or_16(&mut self) -> Result<[u8; 16], ErasureError> {

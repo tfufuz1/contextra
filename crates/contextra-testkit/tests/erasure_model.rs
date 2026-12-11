@@ -18,10 +18,8 @@ use std::path::Path;
 
 const LOG: &str = "/db/log";
 
-/// `.into()` ist nur ohne Feature `docid-128` eine Identität.
-#[allow(clippy::useless_conversion)]
 fn did(n: u64) -> DocId {
-    DocId(n.into())
+    DocId(n)
 }
 
 /// Eine Logzeile als Tab-Felder; Testeingaben enthalten weder Tab noch Zeilenumbruch.

@@ -252,18 +252,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                                 "forward_index_key_corrupt",
                             )
                         })?;
-                        #[cfg(not(feature = "docid-128"))]
                         let id = match raw.parse::<u64>() {
-                            Ok(id) => id,
-                            Err(_) => {
-                                return Err(Self::layer_error(
-                                    LayerErrorKind::Permanent,
-                                    "forward_index_key_corrupt",
-                                ))
-                            }
-                        };
-                        #[cfg(feature = "docid-128")]
-                        let id = match raw.parse::<u128>() {
                             Ok(id) => id,
                             Err(_) => {
                                 return Err(Self::layer_error(
@@ -454,18 +443,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                                     "legacy_document_key_corrupt",
                                 )
                             })?;
-                            #[cfg(not(feature = "docid-128"))]
                             let id = match raw_id.parse::<u64>() {
-                                Ok(v) => v,
-                                Err(_) => {
-                                    return Err(Self::layer_error(
-                                        LayerErrorKind::Permanent,
-                                        "legacy_document_key_corrupt",
-                                    ))
-                                }
-                            };
-                            #[cfg(feature = "docid-128")]
-                            let id = match raw_id.parse::<u128>() {
                                 Ok(v) => v,
                                 Err(_) => {
                                     return Err(Self::layer_error(

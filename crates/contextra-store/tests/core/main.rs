@@ -45,7 +45,7 @@ mod crash_prefix_enumeration;
 mod crash_recovery;
 mod csg2_format;
 mod determinism_injection_test;
-mod docid_128_kv_engine;
+mod docid_kv_engine;
 mod durability_mode_feature_gate;
 mod durable_pins;
 mod encryption_test;

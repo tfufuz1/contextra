@@ -47,7 +47,6 @@ impl GraphScanner {
 
     fn scan_positive_control(&self, session: &mut ScanSession) -> Result<()> {
         let canary = CsrGraph::new();
-        // Literal passt zu beiden `DocId`-Breiten (u64 und `docid-128`).
         let canary_doc = DocId::new(0xFFFF_FFFE);
         canary.insert_edge_direct_with_validity(
             EntityId::new(1),

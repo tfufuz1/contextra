@@ -93,14 +93,8 @@ fn test_manifest_schema_version_and_doc_id_width_properties() {
     assert_eq!(v2.as_u8(), 2);
     assert_eq!(v2.doc_id_width(), DocIdWidth::Bit128);
 
-    #[cfg(not(feature = "docid-128"))]
     {
         assert!(v1.is_compatible_with_current_build());
         assert!(!v2.is_compatible_with_current_build());
-    }
-    #[cfg(feature = "docid-128")]
-    {
-        assert!(!v1.is_compatible_with_current_build());
-        assert!(v2.is_compatible_with_current_build());
     }
 }

@@ -52,8 +52,7 @@ impl PartialOrd for Bm25Candidate {
     }
 }
 
-/// Verlustfreie Verbreiterung auf den Schlüssel-Typ (`u64` bzw. `u128` unter `docid-128`).
-#[allow(clippy::useless_conversion)]
+/// Verlustfreie Verbreiterung auf den Schlüssel-Typ `u128`.
 fn widen(raw: crate::posting_list::DocIdRaw) -> u128 {
     raw.into()
 }
@@ -360,15 +359,7 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                                     clippy::disallowed_methods,
                                     reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
                                 )]
-                                #[cfg(not(feature = "docid-128"))]
                                 let parsed_doc_id = suffix.parse::<u64>().ok();
-                                #[expect(
-                                    clippy::disallowed_methods,
-                                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
-                                )]
-                                #[cfg(feature = "docid-128")]
-                                let parsed_doc_id = suffix.parse::<u128>().ok();
-
                                 if let Some(doc_id_raw) = parsed_doc_id {
                                     if val_bytes.len() == 4 {
                                         let doc_id = DocId::new(doc_id_raw as _);
@@ -438,15 +429,7 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                     clippy::disallowed_methods,
                     reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
                 )]
-                #[cfg(not(feature = "docid-128"))]
                 let parsed_doc_id = doc_id_str.parse::<u64>().ok();
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
-                )]
-                #[cfg(feature = "docid-128")]
-                let parsed_doc_id = doc_id_str.parse::<u128>().ok();
-
                 if parsed_doc_id.is_some_and(|id| {
                     list.as_slice()
                         .binary_search_by_key(&id, |p| p.doc_id)

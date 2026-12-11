@@ -686,10 +686,9 @@ const TENANT: u64 = 1;
 const COLLECTION: &str = "c";
 const DIR: &str = "/layer";
 
-/// Baut eine `DocId`; `.into()` ist nur ohne Feature `docid-128` eine Identität.
-#[allow(clippy::useless_conversion)]
+/// Baut eine `DocId`.
 fn doc_id(n: u64) -> DocId {
-    DocId(n.into())
+    DocId(n)
 }
 
 /// Der Cursor ist die Dezimaldarstellung der zuletzt erledigten Mock-ID.

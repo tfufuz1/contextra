@@ -146,8 +146,6 @@ async fn test_openie_edge_provenance_source_doc_id() {
 
     #[cfg(feature = "entity-extraction")]
     {
-        // `auto-extraction-opt-out` übersteuert den Laufzeitmodus `Enabled`.
-        let active = !cfg!(feature = "auto-extraction-opt-out");
         let expected_doc_id = DocId::from_key(doc_id_str).expect("DocId from key");
         let alice_id = EntityId::from_key("Alice").expect("Alice EntityId");
         let bob_id = EntityId::from_key("Bob").expect("Bob EntityId");
@@ -158,7 +156,7 @@ async fn test_openie_edge_provenance_source_doc_id() {
         let edge_source_doc = col.graph_index().source_doc_id_at(alice_id, bob_id);
         assert_eq!(
             edge_source_doc,
-            active.then_some(expected_doc_id),
+            Some(expected_doc_id),
             "Extracted edge from Alice to Bob must carry source_doc_id equal to source document ID"
         );
     }
@@ -207,8 +205,6 @@ async fn test_openie_deletion_orphan_simulation() {
 
     #[cfg(feature = "entity-extraction")]
     {
-        // `auto-extraction-opt-out` übersteuert den Laufzeitmodus `Enabled`.
-        let active = !cfg!(feature = "auto-extraction-opt-out");
         let target_doc_id = DocId::from_key(doc_id_str).expect("DocId from key");
         let node_a = EntityId::from_key("EntityA").expect("EntityA id");
         let node_b = EntityId::from_key("EntityB").expect("EntityB id");
@@ -217,7 +213,7 @@ async fn test_openie_deletion_orphan_simulation() {
 
         // Verify edge is initially associated with target_doc_id
         let initial_src = col.graph_index().source_doc_id_at(node_a, node_b);
-        assert_eq!(initial_src, active.then_some(target_doc_id));
+        assert_eq!(initial_src, Some(target_doc_id));
 
         // Simulate document deletion
         col.delete(doc_id_str).await.expect("delete doc");
@@ -229,7 +225,7 @@ async fn test_openie_deletion_orphan_simulation() {
         let edge_src_after = col.graph_index().source_doc_id_at(node_a, node_b);
         assert_eq!(
             edge_src_after,
-            active.then_some(target_doc_id),
+            Some(target_doc_id),
             "Edge source_doc_id remains pointing to deleted doc_id"
         );
 

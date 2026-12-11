@@ -41,8 +41,8 @@ Zählung am HEAD `dd639cc` (`find`, `wc -l`, `grep`): **28** Dateien unter `src/
 | ohne `bincode` | ✔ | ✔ | ✔ | – | Abhängigkeit entfernt (Fassung 10.12.); `text` und `graph` führen eigenes `bincode` (P7.6) |
 | `ProvenanceRecord` hier | ✔ | ✔ | ◐ | – | `provenance.rs` (300 Zeilen), Re-Export in `lib.rs`; Roundtrip-Test nicht gefunden |
 | ohne `sha2` | ✔ | ✗ | ✗ | – | `sha2 = "0.10"` in `Cargo.toml`; Nutzung nur `types/domain/misc.rs:533` (`ConfigFingerprint::new`) |
-| `DocId` fest `u64` | ✔ | ◐ | ✔ | – | Feature `docid-128` mit 8 `cfg`-Zweigen in `types/domain/ids.rs`, `schema.rs:33` fragt `cfg!(feature = "docid-128")` |
-| Feature `auto-extraction-opt-out` entfernt | ✔ | ✗ | ✗ | – | `Cargo.toml`, zwei `cfg`-Zweige `misc.rs:593/597` |
+| `DocId` fest `u64` | ✔ | ✔ | ✔ | – | Feature `docid-128` entfernt (Schritt 5), auch in `text`, `store`, `graph`; `DocIdWidth::current()` fest `Bit64`, `Bit128` bleibt nur zum Lesen alter Schemata |
+| Feature `auto-extraction-opt-out` entfernt | ✔ | ✔ | ✔ | – | entfernt (Schritt 5); Engine-Tests ohne `cfg!`-Zweige |
 | ohne `bytes` | ✔ | ✔ | ✔ | – | entfernt (Schritt 4); Probe `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-types --lib` grün |
 | Eingabegrenze `k` | ✔ | ✔ | ✔ | – | `HybridQuery::validate()` gegen das vorhandene `MAX_SEARCH_K` (1 000, `misc.rs`), `build()` ruft es auf; Test `hybrid_query_limits_suite` (Schritt 3) |
 | Binär-Codec (`ByteReader`/`ByteWriter`, `seal_crc`/`open_crc`) | ✔ | ✗ | ✗ | – | fehlt; fünf handgebaute Leser in `store` und `graph` (Wurzel `RP-7`) |
@@ -52,7 +52,6 @@ Zählung am HEAD `dd639cc` (`find`, `wc -l`, `grep`): **28** Dateien unter `src/
 - `ConfigFingerprint` (`misc.rs:525`, SHA-256) hat außerhalb von `types` nur noch den Testnutzer `engine/tests/openie_determinism_and_provenance.rs`; `ports` und `infer-http` sind gelöst (ports Schritt 5). Die Annahme der Fassung vom 08.12., alle Nutzer entfielen mit `D-135`/`D-140`, stimmt nicht. Entfernung ist deshalb ein Kantenschritt über drei Crates.
 - Zwei Kennungsmodule: `ids.rs` (Seq, Slot, Referenzen) und `types/domain/ids.rs` (`DocId`, `TenantId`, `CollectionId`). Das ist historisch, nicht entschieden. Zusammenlegung nur mit eigenem Beleg (kein Format betroffen).
 - `lib.rs` trägt mehrere `#[allow(deprecated)]`.
-- Feature `docid-128` beruft sich auf „ADR-082“, das kein Registereintrag ist (`W-76`).
 - Überlauf-Risiko stromabwärts: Die Engine nutzt eigenen Builder und prüft `k` noch selbst (Engine-PLAN Schritt 4, `saturating_*`); `types` liefert Grenze und `validate()`.
 
 ## 4. Abhängigkeiten
@@ -153,13 +152,13 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | 2 | `V1` | ✔ `ProvenanceRecord` in `types` | – | erledigt; **Rest:** Test `provenance_roundtrip` ergänzen, falls er fehlt | S | 0 % |
 | 3 | `RP-5` | ✔ `HybridQuery::validate()` gegen `MAX_SEARCH_K`, `build()` ruft es auf | `hybrid_query_rejects_huge_k` | erledigt (11.12.); Engine-Übernahme im Engine-PLAN Schritt 4 | S | 0 % |
 | 4 | `RP-1` | ✔ `bytes` entfernt, Doku `lib.rs:18` korrigiert | Lint-Probe (war rot: `bytes`) | erledigt (11.12.) | S | 0 % |
-| 5 | `F1.5` | `docid-128` und `auto-extraction-opt-out` entfernen; `schema.rs` ohne `cfg!` | Build mit `--all-features` ohne `u128`-Zweig (rot: Feature existiert) | Feature-Liste leer; `ids.rs`-Zweige gelöscht | S | 100 % der Zweige |
+| 5 | `F1.5` | ✔ `docid-128` und `auto-extraction-opt-out` entfernt; `schema.rs` ohne `cfg!` | `--all-features`-Build ohne `u128`-Zweig | erledigt (11.12.) | S | 100 % der Zweige |
 | 6 | `F1.5` | **Kantenschritt:** `ConfigFingerprint` aus `ports/embedding.rs` (Signatur `158`) und `infer-http` (`trait_impls.rs:21`, Tests `1532…1586`) lösen, danach in `types` löschen, danach `sha2` entfernen | `cargo tree -p contextra-types -e normal \| rg sha2` leer (rot: vorhanden) | keine `sha2`-Kante, `ports`/`infer-http` bauen | M | 90 % |
 | 7 | `RP-7` | `codec.rs`: `ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`, `CodecFault` | Unit- und Proptests, `byte_reader_never_panics`, Fuzz `fuzz_byte_reader` (rot: Modul fehlt) | Fuzz ≥ 10 Min. ohne Panic; Umstellung der Formate erfolgt in `store`/`graph` | M | 0 % |
 | 8 | `RP-4` | toter Code in `types` (Compiler-Methode: `pub` verengen, `dead_code` lesen), Zusammenlegung der zwei `ids`-Module nur bei Beleg | `cargo check --workspace --all-targets` zeigt Brüche | `pub fn` ≤ 150 (Zähltest) | M | – |
 | 9 | `V1` | Test `provenance_roundtrip` und Golden für `ErrorDto`-JSON (Draht stabil) | – | grün | S | 0 % |
 
-**Reihenfolge:** 5 vor 6 (kleiner); 6 erst nach Abstimmung mit `ports`/`infer-http`; 7 vor der Codec-Umstellung im `store` (Wurzel `P5`, `RP-7`); 8 zuletzt.
+**Reihenfolge:** 6 (kleiner); 6 erst nach Abstimmung mit `ports`/`infer-http`; 7 vor der Codec-Umstellung im `store` (Wurzel `P5`, `RP-7`); 8 zuletzt.
 
 ## 11. Teststrategie
 
@@ -216,3 +215,4 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt; `ProvenanceRecord` als erledigt geführt; Annahme „`ConfigFingerprint` hat keine Nutzer“ korrigiert (`ports`, `infer-http`); neue Schritte `RP-5` (`MAX_QUERY_K`), `RP-1` (`bytes`), `RP-7` (Codec in `types`), `RP-4` (`pub fn` ≤ 150); Schrittnummern neu vergeben, alte 3/4/5 → 6/✔/5 | D-126, Wurzel-PLAN Rev. 2 |
 | 11.12.2026 | `566f32ff2` | Schritt 3: `HybridQuery::validate()` gegen vorhandenes `MAX_SEARCH_K`, `build()` prüft (Plan korrigiert: kein zweites `MAX_QUERY_K`, kein `MAX_CANDIDATE_FACTOR` ohne Verbraucher); Schritt 4: `bytes` entfernt | D-126, Engine-PLAN §14 |
 | 11.12.2026 | `HEAD` | Gegenstück ports Schritt 5 (`F1.5`): `LlmTextGeneratorStreaming::generate_stream` ohne `ConfigFingerprint` (`ports`, `infer-http`) | RP-4 |
+| 11.12.2026 | `HEAD` | Schritt 5: Features `docid-128` und `auto-extraction-opt-out` entfernt (types, text, store, graph, Engine-/Testkit-Tests); toter Test `docid_128_tombstone_resolution` gelöscht; Plattenformate unverändert (graph-Codec schreibt weiter 16 Byte) | D-126, I-TYP-3 |

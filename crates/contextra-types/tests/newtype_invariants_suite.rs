@@ -35,13 +35,8 @@ proptest! {
             prop_assert!(res.is_err());
         } else {
             let id = res.expect("non-empty key should derive valid DocId");
-            #[cfg(not(feature = "docid-128"))]
             {
                 let _inner: u64 = id.inner();
-            }
-            #[cfg(feature = "docid-128")]
-            {
-                let _inner: u128 = id.inner();
             }
             // Determinism check
             let id2 = DocId::from_key(&s).unwrap();
@@ -258,10 +253,7 @@ fn test_query_rewrite_output_methods() {
 /// Prüft Schemaversionen und die Bytegrößen von `DocIdWidth`.
 fn test_schema_versions_and_doc_id_width() {
     let width_default = DocIdWidth::current();
-    #[cfg(not(feature = "docid-128"))]
     assert_eq!(width_default, DocIdWidth::Bit64);
-    #[cfg(feature = "docid-128")]
-    assert_eq!(width_default, DocIdWidth::Bit128);
 
     assert_eq!(DocIdWidth::Bit64.bytes_len(), 8);
     assert_eq!(DocIdWidth::Bit128.bytes_len(), 16);

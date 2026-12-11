@@ -157,10 +157,7 @@ impl<S: StorageEngine + 'static> TextScanner<S> {
             .map_err(|_| ContextraError::Internal("Invalid legacy text key".into()))?;
         let id_raw = std::str::from_utf8(id_bytes)
             .map_err(|_| ContextraError::Internal("Invalid legacy document key".into()))?;
-        #[cfg(not(feature = "docid-128"))]
         let id = id_raw.parse::<u64>().map(|v| DocId::new(v as _));
-        #[cfg(feature = "docid-128")]
-        let id = id_raw.parse::<u128>().map(|v| DocId::new(v as _));
         let id = id.map_err(|_| ContextraError::Internal("Invalid legacy document id".into()))?;
         terms.insert(term.to_owned());
         Ok(Some(whole_collection || hit(id)))
