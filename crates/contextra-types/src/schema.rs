@@ -31,15 +31,6 @@ impl DocIdWidth {
     pub fn current() -> Self {
         Self::Bit64
     }
-
-    // ANCHOR[contextra-types:SCHEMA-003]
-    /// Returns the size in bytes of a single `DocId` value under this width.
-    pub fn bytes_len(self) -> usize {
-        match self {
-            Self::Bit64 => 8,
-            Self::Bit128 => 16,
-        }
-    }
 }
 
 // ANCHOR[contextra-types:SCHEMA-004]
@@ -113,12 +104,5 @@ mod tests {
             ManifestSchemaVersion::V2
         );
         assert!(ManifestSchemaVersion::from_u8(3).is_err());
-    }
-
-    // NOTE: Prüft Bytegrößen von 64-Bit und 128-Bit DocIdWidth.
-    #[test]
-    fn test_doc_id_width_bytes_len() {
-        assert_eq!(DocIdWidth::Bit64.bytes_len(), 8);
-        assert_eq!(DocIdWidth::Bit128.bytes_len(), 16);
     }
 }

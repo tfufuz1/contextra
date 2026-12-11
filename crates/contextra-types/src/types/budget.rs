@@ -145,37 +145,6 @@ impl TokenBudget {
         }
     }
 
-    /// Erstellt ein Budget für gängige Modelle.
-    ///
-    /// # Maintenance Note
-    /// Model name patterns use string matching. Explicit model family patterns
-    /// (e.g. `claude-4`, `claude-opus-4`, `claude-sonnet-4`, `gpt-4o-mini`) must be updated
-    /// whenever new model releases or naming conventions ship.
-    pub fn for_model(model: &str) -> Self {
-        let limit = match model {
-            m if m.contains("claude-4")
-                || m.contains("claude-opus-4")
-                || m.contains("claude-sonnet-4") =>
-            {
-                200_000
-            }
-            m if m.contains("gpt-4o-mini") => 128_000,
-            m if m.contains("gpt-4o") => 128_000,
-            m if m.contains("gpt-4") => 8_192,
-            m if m.contains("claude-3") => 200_000,
-            m if m.contains("claude-sonnet") => 200_000,
-            m if m.contains("llama3") => 8_192,
-            m if m.contains("mistral") => 32_768,
-            _ => 8_192, // sicherer Default
-        };
-        Self {
-            limit,
-            strategy: BudgetStrategy::Conservative,
-            reserved: 0,
-            consumed: AtomicUsize::new(0),
-        }
-    }
-
     /// Reserviert Token für System-Prompt und Antwort.
     pub fn with_reserved(mut self, system_tokens: usize, answer_tokens: usize) -> Self {
         self.reserved = system_tokens + answer_tokens;
@@ -255,39 +224,6 @@ impl TokenBudget {
                     amount,
                     settled: AtomicBool::new(false),
                 });
-            }
-        }
-    }
-
-    /// Tries to reserve `tokens` from the available budget before step execution.
-    ///
-    /// Returns `Err(ContextraError::Internal(...))` if available budget is 0 or less than `tokens`.
-    pub fn try_reserve(&self, tokens: usize) -> Result<()> {
-        let avail = self.available();
-        if avail == 0 || avail < tokens {
-            return Err(ContextraError::Internal(
-                format!(
-                    "Token budget exhausted before step execution (available: {}, required: {})",
-                    avail, tokens
-                )
-                .into(),
-            ));
-        }
-        self.consume(tokens);
-        Ok(())
-    }
-
-    /// Refunds `tokens` back to the available budget if execution fails or consumes less than estimated.
-    pub fn refund(&self, tokens: usize) {
-        loop {
-            let current = self.consumed.load(Ordering::Acquire);
-            let next = current.saturating_sub(tokens);
-            if self
-                .consumed
-                .compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                break;
             }
         }
     }
@@ -571,22 +507,14 @@ mod tests {
     }
 
     #[test]
-    fn test_token_budget_for_model() {
-        let b = TokenBudget::for_model("gpt-4o");
-        assert_eq!(b.limit, 128_000);
-        assert_eq!(b.strategy, BudgetStrategy::Conservative);
+    fn test_token_budget_conservative_reserved() {
+        let b = TokenBudget::new(128_000, 0).with_strategy(BudgetStrategy::Conservative);
         // 80% of 128_000 = 102_400
         assert_eq!(b.effective_limit(), 102_400);
 
         let b2 = b.with_reserved(1000, 2000);
         assert_eq!(b2.reserved, 3000);
         assert_eq!(b2.available(), 102_400 - 3000);
-
-        // Test explicit model patterns
-        assert_eq!(TokenBudget::for_model("claude-4").limit, 200_000);
-        assert_eq!(TokenBudget::for_model("claude-opus-4").limit, 200_000);
-        assert_eq!(TokenBudget::for_model("claude-sonnet-4").limit, 200_000);
-        assert_eq!(TokenBudget::for_model("gpt-4o-mini").limit, 128_000);
     }
 
     #[test]
@@ -610,10 +538,6 @@ mod tests {
         assert_eq!(default_b.limit, 8192);
         assert_eq!(default_b.reserved, 512);
         assert_eq!(default_b.consumed(), 0);
-
-        // Unknown model string falls back to 8192
-        let unknown_b = TokenBudget::for_model("custom-llm-v1");
-        assert_eq!(unknown_b.limit, 8192);
     }
 
     #[test]

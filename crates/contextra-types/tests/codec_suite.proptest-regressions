@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 08c542119b8ab2d4d4ae6290ba08f2dd5dffe9fc4dff4797205515393e06d9a8 # shrinks to buf = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 96, 230, 135, 115, 69, 18, 243, 23, 209, 62, 230, 8, 132, 27, 148, 137, 124, 170, 72, 52, 95, 185, 94, 194, 31, 139, 4, 248, 49, 179, 1, 180, 18, 129, 23, 231, 229, 94, 220, 207, 194, 210, 207, 156, 69, 217, 57], ops = [U16, U64, BytesU32, Str, U16, Str, Bytes(10158128138764546131), U8, U32, Str, U8, U8, U32, U8, U32, U16, U16, U16, U8, U64, Bytes(13532338514356735055), U16, Bytes(1569139280414089920), U64, U16, U64, Bytes(4979452950159259343), U32, U32, Bytes(63), U8]

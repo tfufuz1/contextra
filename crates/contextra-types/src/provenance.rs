@@ -7,7 +7,6 @@
 //! Verwendet `BTreeMap` statt `AHashMap`, damit die JSON-Serialisierung
 //! deterministisch bleibt (SPEC R-3).
 
-use crate::DocId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -67,52 +66,9 @@ pub struct SignalContribution {
 }
 
 impl ProvenanceRecord {
-    /// Erstellt einen `ProvenanceRecord` aus einer Liste von Quell-Dokument-IDs.
-    pub fn synthesized_from(source_doc_ids: &[DocId]) -> Self {
-        let mut signal_ranks = BTreeMap::new();
-        for (idx, id) in source_doc_ids.iter().enumerate() {
-            let rank_u32 = u32::try_from(idx.saturating_add(1)).unwrap_or(u32::MAX);
-            signal_ranks.insert(id.0.to_string(), rank_u32);
-        }
-        Self {
-            index_type: Some("consolidated".to_string()),
-            signal_ranks,
-            ..Default::default()
-        }
-    }
-
     /// Erzeugt eine prägnante, deterministische menschenlesbare Erklärung auf Deutsch.
     pub fn explain_human_readable(&self) -> String {
-        self.explain_human_readable_with_params(None, None)
-    }
-
-    /// Erzeugt eine deterministische menschenlesbare Erklärung mit optionalem
-    /// Fusionsmodus und Schwellenwert.
-    pub fn explain_human_readable_with_params(
-        &self,
-        fusion_mode: Option<&str>,
-        calibrated_threshold: Option<f32>,
-    ) -> String {
-        let base_text = format_provenance_human_readable_de(self);
-
-        let mut parts = Vec::new();
-        if let Some(mode) = fusion_mode {
-            parts.push(format!("Fusion via {mode}"));
-        }
-        if let Some(thresh) = calibrated_threshold {
-            parts.push(format!("Schwellenwert {thresh:.2}"));
-        }
-
-        if parts.is_empty() {
-            base_text
-        } else {
-            let extra = parts.join(", ");
-            if base_text.ends_with('.') {
-                format!("{base_text} {extra}.")
-            } else {
-                format!("{base_text}, {extra}.")
-            }
-        }
+        format_provenance_human_readable_de(self)
     }
 }
 

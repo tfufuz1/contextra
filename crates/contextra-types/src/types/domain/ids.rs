@@ -398,30 +398,6 @@ impl TxId {
         Self(Self::INTERNAL_BASE)
     }
 
-    /// Safely constructs an internal system TxId from an offset relative to `TxId::INTERNAL_BASE`.
-    ///
-    /// # Domain Range Separation (ADR-028)
-    /// Valid system transaction range is `[INTERNAL_BASE, u64::MAX]`.
-    /// Offsets must not cause integer overflow beyond `u64::MAX`, nor can wraparound occur
-    /// into the regular collection sequence range `[1, MAX_COLLECTION_SEQUENCE]`.
-    ///
-    /// # Errors
-    /// Returns `ContextraError::Transaction` if `INTERNAL_BASE + offset` overflows `u64::MAX`.
-    pub fn try_from_internal_offset(offset: u64) -> Result<Self> {
-        Self::INTERNAL_BASE
-            .checked_add(offset)
-            .map(Self)
-            .ok_or_else(|| {
-                ContextraError::Transaction(
-                    format!(
-                        "Internal TxId allocation offset {offset} overflows u64::MAX (INTERNAL_BASE={})",
-                        Self::INTERNAL_BASE
-                    )
-                    .into(),
-                )
-            })
-    }
-
     /// Checks if the transaction ID originates from a valid range per AGT-GRAPH-001.
     ///
     /// Returns `true` if `self.0 <= MAX_COLLECTION_SEQUENCE` (Collection sequence range)

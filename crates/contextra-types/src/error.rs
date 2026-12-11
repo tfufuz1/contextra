@@ -728,12 +728,6 @@ impl ContextraError {
         }))
     }
 
-    /// Creates a `SnapshotUnsupportedForSignal` error.
-    // ANCHOR[contextra-types:ERR-FN-SNAPSHOT_UNSUPPORTED_FOR_SIGNAL]
-    pub fn snapshot_unsupported_for_signal(strategy: impl Into<String>) -> Self {
-        Self::SnapshotUnsupportedForSignal(strategy.into().into_boxed_str())
-    }
-
     /// Creates an `OrphanedVectorReference` error.
     // ANCHOR[contextra-types:ERR-FN-ORPHANED_VECTOR_REFERENCE]
     pub fn orphaned_vector_reference(
@@ -789,18 +783,6 @@ impl ContextraError {
             path: path.into(),
             block_id,
         }))
-    }
-
-    /// Creates a `KvQuantization` error.
-    // ANCHOR[contextra-types:ERR-FN-KV_QUANTIZATION]
-    pub fn kv_quantization(msg: impl Into<String>) -> Self {
-        Self::KvQuantization(msg.into().into_boxed_str())
-    }
-
-    /// Creates a `DurabilityConfig` error.
-    // ANCHOR[contextra-types:ERR-FN-DURABILITY_CONFIG]
-    pub fn durability_config(msg: impl Into<String>) -> Self {
-        Self::DurabilityConfig(msg.into().into_boxed_str())
     }
 
     /// Creates a `CrossDeviceLink` error.

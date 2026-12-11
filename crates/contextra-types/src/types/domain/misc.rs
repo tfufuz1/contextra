@@ -504,14 +504,6 @@ pub enum AutoExtractionMode {
     Disabled,
 }
 
-impl AutoExtractionMode {
-    /// Returns `true` if auto extraction mode is enabled.
-    #[inline]
-    pub fn is_enabled(self) -> bool {
-        matches!(self, Self::Enabled)
-    }
-}
-
 impl Default for AutoExtractionMode {
     fn default() -> Self {
         {

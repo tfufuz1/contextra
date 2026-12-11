@@ -74,16 +74,6 @@ impl SignalFusionStrategies {
     pub fn uniform(strategy: FusionStrategy) -> Self {
         strategy.into()
     }
-
-    /// Returns the fusion strategy configured for a specific signal name ("vector", "text", "graph").
-    pub fn strategy_for_signal(&self, signal_name: &str) -> FusionStrategy {
-        match signal_name {
-            "vector" => self.vector,
-            "text" => self.text,
-            "graph" => self.graph,
-            _ => FusionStrategy::Rrf,
-        }
-    }
 }
 
 impl<'de> Deserialize<'de> for SignalFusionStrategies {
@@ -382,15 +372,6 @@ impl QueryRewriteOutput {
             text_query,
             semantic_query,
             anchor_entities,
-        }
-    }
-
-    /// Creates a simple text-only `QueryRewriteOutput`.
-    pub fn text_only(text: impl Into<String>) -> Self {
-        Self {
-            text_query: Some(text.into()),
-            semantic_query: None,
-            anchor_entities: Vec::new(),
         }
     }
 

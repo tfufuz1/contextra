@@ -33,8 +33,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 4. Token- und Ressourcen-Budgetierung
     let budget = TokenBudget::new(8192, 512);
-    budget.try_reserve(256)?;
-    println!("Reservierte 256 Tokens, Verfügbar: {}", budget.available());
+    budget.consume(256);
+    println!("Verbrauchte 256 Tokens, Verfügbar: {}", budget.available());
 
     // 5. Strukturierter Filterausdruck
     let filter = FilterExpr::And(

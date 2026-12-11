@@ -74,7 +74,7 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
         (ContextraError::ParseError(s("x")), C::Input),
         (ContextraError::capability_unsupported("c", "r"), C::Input),
         (
-            ContextraError::snapshot_unsupported_for_signal("s"),
+            ContextraError::SnapshotUnsupportedForSignal(s("s")),
             C::Input,
         ),
         (ContextraError::StaleRead(s("x")), C::Conflict),
@@ -87,7 +87,7 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
         (ContextraError::CommitTimeout { tx_id: 1 }, C::Internal),
         (ContextraError::KvDeleteModeConfig("x"), C::Input),
         (ContextraError::KvQuantization(s("x")), C::Internal),
-        (ContextraError::durability_config("x"), C::Input),
+        (ContextraError::DurabilityConfig(s("x")), C::Input),
         (ContextraError::Plugin(s("x")), C::Internal),
         (
             ContextraError::GraphRepairFailed(Box::new(HnswDeletionError::NodeNotFound(
