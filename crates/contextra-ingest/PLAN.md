@@ -151,7 +151,7 @@ Dazu `pub fn detect_injection(text: &str) -> bool`. Alle übrigen Module werden 
 
 Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
-Erledigt: 1 (`F0.6`) Member, nur 1.0-Formate, Zero-Panic ohne `allow`; 6 (`F0.6`) Rückbau IG-10/IG-11, Arch-Test `ig10_ingest_rueckbau_bleibt_absent`.
+Erledigte Schritte (1, 6) stehen nur in §15; die Tabelle listet ausschließlich offene Schritte.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
