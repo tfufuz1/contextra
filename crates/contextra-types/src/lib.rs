@@ -27,6 +27,8 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+/// Gemeinsamer Binär-Codec (`ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`).
+pub mod codec;
 /// Kanonischer Durability-Modus.
 pub mod durability;
 // ANCHOR[contextra-types:MOD-ERR]
@@ -80,6 +82,7 @@ pub use ids::{
 };
 pub use refs::{CollectionRef, DocKey, OperatorRef, SubjectRef, TenantRef, MAX_REF_LEN};
 
+pub use codec::{open_crc, seal_crc, ByteReader, ByteWriter, CodecFault};
 #[allow(deprecated)]
 pub use durability::DurabilityMode;
 #[allow(deprecated)]

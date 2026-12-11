@@ -4,6 +4,8 @@
 
 #[path = "campaign_r4_r10_oracle.rs"]
 mod campaign_r4_r10_oracle;
+#[path = "codec_suite.rs"]
+mod codec_suite;
 #[path = "distance_metrics_and_embeddings_suite.rs"]
 mod distance_metrics_and_embeddings_suite;
 #[path = "erasure_types.rs"]

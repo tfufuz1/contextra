@@ -1,0 +1,21 @@
+[package]
+name = "contextra-types-fuzz" # <!-- crate-ref-ignore -->
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+contextra-types = { path = ".." }
+
+[[bin]]
+name = "fuzz_byte_reader"
+path = "fuzz_targets/fuzz_byte_reader.rs"
+test = false
+doc = false
+bench = false
