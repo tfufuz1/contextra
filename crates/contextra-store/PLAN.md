@@ -5,444 +5,201 @@
 
 | Feld | Wert |
 | --- | --- |
-| Crate | `crates/contextra-store` (Ring 1, Klasse B, `store_format` 7) |
-| Basis | `main` @ `efd67bef8` (10.12.2026; Baseline Q0), SPEC MSA v5.0, Register Rev. 13 (`D-01`…`D-148`) |
-| Rang | `PLAN.md` (Rang 4, `D-106`). Widerspruch zu SPEC/Register ⇒ SPEC/Register gelten |
-| Methode | Statische Code-Analyse (`grep`, Lesen der Fundstellen) gegen SPEC §5, §6, §9, §11 und `PLAN.md`. **`cargo` ist in der Analyseumgebung nicht installiert: nichts wurde kompiliert oder ausgeführt.** Jede Befundzeile nennt die Prüfbefehle (Anhang A); sie sind vor Beginn der Arbeit zu wiederholen (`CLAUDE.md` „Verstehen“) |
-| Statuswerte | ✔ Code = am HEAD gelesen · PLAN = Aussage aus `PLAN.md`/SPEC, nicht reproduziert · Hypothese = ungeprüft |
+| Crate | `contextra-store` (`crates/contextra-store`) |
+| Ring/Klasse | 1 / B |
+| Disposition | umbauen (WAL, LSM, Aktor, Löschkern) |
+| Stand | 11.12.2026, `HEAD fefea00` (ersetzt die Fassung vom 10.12.2026; Wurzel-PLAN Rev. 2) |
+| Messbasis | `cargo test -p contextra-store --locked` mit **Rust 1.97.0** (die gepinnte 1.89.0 war nicht ladbar): 608 bestanden, 2 rot (§3). Target `fault` mit `--features fault-injection`: 19/19. Nicht ausgeführt: clippy, Loom, Fuzz, Benchmarks |
+| Entscheidungen | D-63, D-67, D-83, D-86, D-89, D-90, D-91, D-92, D-98, D-99, D-102, D-149 |
+| Befunde | `SB-19`, `SB-20`, `SB-22`, `SB-23`, `SB-24`, `SB-27`; Wurzel `RP-4`, `RP-7`, `RP-8`, `RP-9`, `RP-10` |
+| SPEC | §4 R-1, R-4, R-5, R-10, §5, §6, §6.9, §10 |
 
----
-
-### 1.1 Ergebnis der Analyse (09.12.2026)
-
-`PLAN.md` meldet alle elf Schritte als erledigt. Der Kern (MFW5, Aktor, `CatalogState`, Pins, Löschkern-Journal) ist am Code belegt. **Der verschmolzene Flush (`V4`) ist es nicht:** Der Store schreibt Vektor-, Text-, Sichtbarkeits- und HNSW-Dateien, liest sie aber nirgends, löscht sie nie und schließt sie aus der Löschkette aus. Daraus folgen drei Verstöße gegen normative Zusagen (§6.9 Start, §5.3 G3, §5.5 Nr. 3) und eine unbegrenzte Plattenbelegung.
-
-Fünf Pakete tragen den Hauptnutzen (kritischer Pfad):
-
-1. **WPS-01…WPS-06**: Segment-Lebenszyklus (Format → Lesen → Delta-Schreiben → GC → Löschschichten).
-2. **WPS-09**: Schlüsselhülle `keys.hdr` anschließen (`F1.6`, Store-Anteil) und Verschlüsselungsumfang der abgeleiteten Dateien entscheiden.
-3. **WPS-07/08**: WAL-Hot-Path (Handle je Batch) und Replay-Budget (`warn!` statt Fehler).
-4. **WPS-10**: Generationswechsel (`compact` Phase B) persistent und crashfest.
-5. **WPS-12/13**: Altpfad-Rückbau und API-Fläche (371 + 86 öffentliche Funktionen, Ziel ≤ 250).
-
-Sechs Punkte brauchen vor Beginn eine Rückfrage (§9): Formatwechsel `store_format` 7, Verschlüsselungsumfang, SPEC-Lücke §5.4, neue Fehlervariante, Port-Erweiterungen, `capabilities.toml`.
+Offene Wurzel-Rückfragen, die dieses Crate betreffen: **RF-1** (`store_format` 6 laut `spec/02` und `spec/03`, 7 im Code), **RF-7** (`sys`-API), **RF-9** (Verschlüsselungsumfang in der SPEC). Die Nutzerfreigabe der Store-Entscheidungen vom 10.12.2026 (Format 7, AEAD für abgeleitete Dateien, Cutover-Protokoll, Fehlervariante, `restore`-Port, redaktionelle Änderungen) steht im Protokoll; die SPEC ist bei Format 7 noch nicht nachgezogen.
 
 ## 2. Zweck und Abgrenzung
 
-`contextra-store` (Ring 1) ist der einzige dauerhafte Schreibpfad: `MFW5`-WAL mit Aktor und Gruppen-Commit, LSM (MemTable, SST, Compaction), Manifest, Segmentcontainer `CSG2` für die abgeleiteten Sichten, Snapshot-Pins und der Löschkern (Journal, Gate, Purge, Scanner). Nicht hier: Semantik der Sichten (BM25, HNSW, Ranking; gehört `text`/`vector`/`engine`), Checkpoints (`checkpoint`), Schlüsselhülle (`crypto`), Plattform-I/O (`sys`). `sync` wird nach Rev. 13 in den Store verschmolzen (`V3R`).
+Einziger dauerhafter Schreibpfad: `MFW5`-WAL mit Aktor und Gruppen-Commit, LSM (MemTable, SST, Compaction), Manifest, Segmentcontainer `CSG2` für abgeleitete Sichten, Snapshot-Pins, Löschkern (Journal, Gate, Purge, Scanner), Sync-Fassade.
+
+**Nicht Aufgabe:** Semantik der Sichten (BM25, HNSW, Ranking: `text`, `vector`, `engine`), Checkpoints (`checkpoint`), Schlüsselhülle (`crypto`), Plattform-I/O (`sys`).
 
 ## 3. Ist-Stand
 
-Status je Arbeitspaket (Stand Q0, Baseline 10.12.2026 am HEAD; Details im Änderungsprotokoll §15):
+Zählung am HEAD: 89 Dateien und 41 542 Zeilen in `src/`, 26 249 Zeilen `tests/`, 483 `pub`/`pub async`/`pub const fn`, 43 `pub mod` (grep). Größte Module: `lsm/actor.rs` (2 254), `txn/pins.rs` (1 934), `erasure/mod.rs` (1 902), `erasure/journal.rs` (1 900), `wal/mfw5.rs` (1 873), `txn/buffer.rs` (1 459).
 
-| WPS | Stand |
-| --- | --- |
-| 00 | Drift behoben (Q0); `HmacChainDiverged` bleibt `deprecated` (R-6) |
-| 01 | erledigt |
-| 02 | Writer, Proptest, Fuzz fertig; offen: Golden-Fixtures, vec-Layout SQ8/f32, Nonce `Präfix‖Block` (Q3) |
-| 03 | Restore über `restore(&FrozenViews)`; offen: Arch-Zähler Open-Pfad, RSS, `T-13` mit Sichten, `hnsw_snapshot` (Q4); Restore-Lücke nach Purge behoben (Q2, `SB-29`) |
-| 04 | erledigt, Merge inline statt Hintergrundjob; offen: `E-ST1` (Q8) |
-| 05 | erledigt; offen: `T-GC-2`, Quarantäne/WAL in der Inventur (Q5); D-99-Folge geprüft (Q2, `T-SEG-5`) |
-| 06 | Store-Anteil erledigt; ausgelagert `SB-20`, `SB-21` |
-| 07 | erledigt; offen: `E-ST2`, `strace`-Gate (Q6) |
-| 08 | erledigt; `SB-19` (Q9) |
-| 09 | A und B erledigt; `SB-22` (Q10), Argon2id-Messung |
-| 10 | Store-Anteil erledigt (`D-149`); `SB-24` (Q11) |
-| 11 | nicht begonnen |
-| 12 | blockiert: Engine-Tests rufen `begin_transaction` |
-| 13 | nicht begonnen |
-| 14 | nicht begonnen |
-
-### 3.1 Befunde (Soll-Ist-Abgleich)
-
-Schwere nach `docs/fehlerinventar.md`: **P0** blockiert eine Kernzusage · **P1** Korrektheit/fehlender Beleg · **P2** Qualität · **P3** Nebenbefund. Neue Kennungen `SB-xx` (Store-Befund) sind mit dem Fehlerinventar abzugleichen (`CLAUDE.md`: Befunde dort anhängen).
-
-| ID | Sev | Befund | Fundstelle (HEAD) | Soll | Status |
+| Fähigkeit | E | C | T | M | Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| **SB-01** | P0 | Kein Produktionscode liest `.vseg`/`.tseg`/`vis_table`/HNSW-Dateien. `decode_vector_segment`/`decode_text_segment` haben keinen Aufrufer außerhalb `segments.rs`; `latest_fused_artifacts()` wird nur in Tests gerufen. WAL-Segmente unter `min_replay_seg_id` werden beim Flush gelöscht ⇒ Sichten für Daten ≤ `S` sind nach Neustart nicht rekonstruierbar. | `segments.rs:199,369`; `lsm/engine.rs:117`; `lsm/ops/compaction.rs:185,205,420ff` | §6.9 „Start“: Manifest → `mmap` → Replay `> S` | ✔ Code |
-| **SB-02** | P1 | Beleg-Lücke zu `ST-02`: `vectors_survive_close_reopen` prüft nur, dass `.vseg` im Manifest steht und nichtleer ist, plus WAL-Tail-Replay. Dass Vektoren ≤ `S` im Applier nach Reopen ankommen, wird nicht assertiert (`applier_after_close` wird nie gelesen). `restart_without_rebuild` prüft nur `actor_state_file`, `time_index_file` und `ChunkSlot(2)`. | `tests/core/st_befunde.rs:1086-1160`; `tests/core/v0_red_store.rs:115-175` | `T-13` über alle Sichten | ✔ Code |
-| **SB-03** | P0 | Segmentdateien werden nie gelöscht: `SINGLETON_ARTIFACT_PREFIXES` = `time_index-`, `actor_state-`, `vis_table-` (nur `*.bin`). `vec-*.vseg`, `txt-*.tseg`, `hnsw-*.bin` wachsen je Flush. Jeder Flush schreibt die **ganze** Collection (`FrozenCollectionView` hält alle Vektoren/Postings) ⇒ Plattenbedarf O(N × Flushes). Gelöschte Inhalte bleiben in Alt-Segmenten. | `lsm/ops/compaction.rs:140-240,388-440`; `ports/src/commit_applier.rs:246-265` | §5.5 Nr. 3 (`purged` = aus **allen** aktiven Dateien entfernt) | ✔ Code |
-| **SB-04** | P1 | Löschkette kennt Segmente nicht: `WitnessLayer::{VectorSegments, TextSegments, Checkpoints, Quarantine}` sind nur im Journal-Codec kodiert; kein Scanner und kein G3-Neuschreiben im Store referenziert sie (nur `WalAllSegments` in `purge_lsm.rs`). `Sealed` für Segmentschichten ist heute nicht erreichbar oder nicht belegbar. | `erasure/journal.rs:41-112`; `erasure/purge_lsm.rs:884,988` | §5.3 G3 (1)(2), `D-98`, `D-102` | ✔ Code |
-| **SB-05** | P1 | `D-99` für Segmente nicht umgesetzt: `let gated_slots = BTreeSet::new()` ist hart leer; der Flush schreibt Nutzbytes G1-gesperrter Slots. | `lsm/ops/compaction.rs:181` | §6.9 „Eine Persistenzeinheit“ | ✔ Code |
-| **SB-06** | P1 | Schlüsselhülle nicht angeschlossen: `LsmConfig::encryption_passphrase: Option<String>` (`Clone`+`Deserialize`), Dateien `SALT`+`KDF` statt `keys.hdr`. `contextra-crypto` bietet `KeyManager::create/unlock/change_passphrase` (`keys_file.rs:177-211`) und `SecretString` (ohne `Clone`/`Serialize`). | `lsm/config.rs:32`; `lsm/recovery.rs:63-110,219-290` | §6.8 `D-63`, `F1.6`, R-2 | ✔ Code |
-| **SB-07** | P1 | Abgeleitete Dateien (`.tseg` mit Lexikon, `.vseg`, `vis_table`, `actor_state`, `time_index`, HNSW) werden ohne `KeyManager` per `write_atomic` geschrieben. In einem verschlüsselten Store liegt Text (Terme) im Klartext. Nur WAL und SST sind AEAD. | `lsm/ops/compaction.rs:153-240`; `segments.rs` (kein `KeyManager`) | §6.8 „Verschlüsselung at rest“ (Umfang nicht ausgesprochen) | ✔ Code; **Produktentscheidung offen** |
-| **SB-08** | P1 | Replay-Budget: Überschreitung wird nur mit `warn!` gemeldet (`R11-02`-Rest). Bei aktivem Erasure-Gate wird je Op ein `DurableBatch` geklont. | `lsm/recovery.rs:780-790, 670-700` | `CLAUDE.md` Anti-Pattern „nur `warn!`“; `D-90`, `D-55` | ✔ Code |
-| **SB-09** | P2 | Der Aktor öffnet das WAL-Segment in **jedem** Gruppen-Commit neu (`vfs.open` im `spawn_blocking`) und kopiert Header+Frames in ein neues `Vec`. Gate „`fsync` je Batch ≤ 1“ steht laut PLAN auf „rot bis `V3E`“, der Status ist unbelegt. | `lsm/actor.rs:1100-1235` | §6.3 Aktor, PLAN §12 | ✔ Code; Messung PLAN |
-| **SB-10** | P2 | `inspect_wal_dir` liest ganze Segmente (`vfs().read`, bis 64 MiB je Segment) statt zu streamen. | `wal/mfw5.rs:1329` | §6.3 „Einziger Replay-Pfad mit 1-MiB-Puffer“ | ✔ Code |
-| **SB-11** | P1 | Altpfad lebt: `StorageEngine` (Port) trägt `put/delete/commit/rollback(TxId)`, `*_tracked`, `supports_ssi_tracking`; `txn/buffer.rs` (1 459 Zeilen) führt `ReadSet`. Die Engine ruft `begin_transaction` an ≥ 10 Stellen und `TxBuffer` in `orphan_workers`. Der Store-Adapter `commit_internal` übersetzt bereits in `CommitRequest::SubmitBatch` (Aktorpfad, keine Parallelwahrheit). | `lsm/ops/write.rs:173-274`; `txn/buffer.rs`; `ports/src/storage.rs:113-181`; `engine/src/collection/*` | `D-83`, `D-118`: Rückbau | ✔ Code |
-| **SB-12** | P2 | Öffentliche Fläche: 371 `pub fn` + 86 `pub async fn`, 41 `pub mod`; PLAN-Ziel ≤ 250. | `src/**` | PLAN §9 | ✔ Code (Zählung §A) |
-| **SB-13** | P2 | `compact()` Phase B: Aktor-Zulassung für `CompactCutover` existiert (`actor.rs:593-610`, Test `ST-09`). Persistenz des Generationswechsels (Segmente `g+1`, Manifest `applied_seq = S_cut`, GC der Generation `g`) und das Crash-Verhalten zwischen Phase A und B sind weder im Code noch in SPEC §5.4 festgelegt. | `lsm/actor.rs:593,855,865`; `docs/spec/03-dokument-store.md` §5.4 | §5.4, `D-86` | ✔ erledigt im Store (WPS-10, `D-149`); Rest `SB-24` |
-| **SB-14** | P2 | Leistungsgates offen (Angaben aus PLAN, nicht reproduziert): `lsm_open_close` 50,5 ms (Soll ≤ 5), `range_scan` 3,83× `redb` (≤ 1,2), `MemTable Concurrent Puts` 2,89 ms (≤ 1,8, `D-41`); `AU-F14`: Recovery-Bench misst kein Replay; `C1`: `collect_sorted` hält 16 Shard-Guards. | PLAN §3/§12; `memtable.rs:509-565` | `D-42`, `D-41`, §10.2 | PLAN |
-| **SB-15** | P3 | Test-Binaries: 9 `[[test]]` (+ Unit-Tests der Lib) gegen R-9 „≤ 8 je Crate“. Zählweise von `tests/arch` ist zu prüfen. | `Cargo.toml` | R-9 | Hypothese |
-| **SB-16** | P3 | Reste: `PoisonCauseKind::HmacChainDiverged` (WAL-HMAC entfernt, `D-92`); `let _ = key_manager;` in `wal/mfw5.rs:739`; `capabilities.toml` führt `'wal-v3-hmac'` für den Store. | `lsm/actor.rs:447`; `wal/mfw5.rs:739`; `capabilities.toml:198` | `D-92` | ✔ Code |
-| **SB-17** | P3 | Dokumentationsdrift: PLAN §9 nennt `Store::open(OpenOptions) -> (Store, OpenReport)`; Code: `LsmStorage::open(LsmConfig)` + `open_report()`. PLAN §4 nennt `xxhash-rust`, `roaring`; `Cargo.toml` führt `twox-hash`, kein `roaring`. SPEC §6.4 nennt „SSTable V5 offen“; `SSTABLE_FORMAT_CURRENT` schreibt V5 (`sstable/builder.rs:365`). PLAN §3-Zählung (277 Dateien, 446 `pub fn`) weicht von der Messung ab (85 Dateien in `src/`, 457 `pub (async) fn`). | siehe Spalte | Konsistenz (R-/Gate `docs_consistency.py`) | ✔ Code |
-| **SB-18** | P1 | 43 Testdateien sind in keinem `main.rs` eingebunden und werden nie kompiliert (`tests/fault/*` 19, `tests/core/*` 24), u. a. `wal_lifecycle_crash_point_matrix`, `group_commit_test`, `wal_poison_causes`; viele zielen auf entfernte APIs (WAL-HMAC). WPS-07 setzt sie als „unverändert grün“ voraus. | `tests/fault/main.rs`, `tests/core/main.rs` | Jeder Test läuft oder ist gelöscht (Anti-Pattern „Tests ignorieren“) | ✔ Code (2026-12-10) |
+| `MFW5`, Aktor, ein Handle je Segment | ✔ | ✔ | ✔ | ✗ | `fsync`-Gate und `sync_data`-Frage offen |
+| `CSG2`-Container, Delta-Flush, Kette ≤ 8 | ✔ | ✔ | ✔ | ✗ | Merge läuft inline im Flush |
+| `CSG2`-Vektorlayout SQ8 + f32 | ✔ | ✗ | ✗ | – | siehe V-1 |
+| Restore aus Segmenten (`restore(&FrozenViews)`) | ✔ | ◐ | ✔ | ✗ | voller Heap-Aufbau, kein mmap |
+| GC abgeleiteter Dateien, `D-99` | ✔ | ✔ | ✔ | – | Quarantäne- und WAL-Klassen fehlen in der Inventur |
+| G3-Neuschreiben der Segmente, Leases | ✔ | ✔ | ✔ | – | `RESERVE` fehlt (`SB-20`) |
+| Replay-Budget, Streaming | ✔ | ✔ | ✔ | ✔ | Stand 10.12.: 35 MiB RSS-Delta bei 256 MiB WAL |
+| `keys.hdr`, AEAD abgeleiteter Dateien | ✔ | ✔ | ✔ | ✗ | SST-Metadaten Klartext (`SB-22`); Argon2id nicht gemessen |
+| `compact` Phase B (`D-149`) | ✔ | ◐ | ✔ | – | Generation `g` bleibt liegen (`SB-24`) |
+| RAM-Budget des Block-Cache | ✔ | ✗ | ✗ | – | siehe V-2 |
+| Altpfad entfernt | ✔ | ✗ | ✗ | – | `commit_internal`, `txn/buffer.rs` |
+| API ≤ 250 `pub fn` | ✔ | ✗ | ✗ | – | 483 |
 
-**Bestätigt, keine Arbeit nötig:** Lock-Ränge `lock_order.rs` = SPEC R-5; `MFW5` + 3-Wege-Tail + `Mfw5SegmentReader` (1-MiB-Chunks); `SnapshotRegistry` mit `max_pin_age`; `CompactCutover`-Zulassung; Gate-Filter-Aufrufe im Löschpfad; `test-hooks`-Funktionen hinter `cfg(any(test, feature))`; `forbid(unsafe_code)`; mmap-Muster `SealedFile::new_verified → map_readonly → Bytes::from_owner(MapOwner(Arc<SealedMap>))` (`sstable/reader.rs:246-269`), das WPS-03 wiederverwendet.
+**Befunde dieser Revision:**
+
+- **V-1 Layout-Widerspruch `CSG2`-Vektor.** `encode_csg2_vector` (`csg2.rs:453`) schreibt je Slot `slot | dim | len | f32…`. Es gibt keine SQ8-Region, keine feste Zeilenbreite und kein `has_vector`-Bitmap. Der Doku-Kommentar an `Csg2Kind::Vector` und der `vector`-Plan (dort „CSG2 hat SQ8 und f32“) nehmen das Gegenteil an. Folge: Zero-copy-Scan und `VectorSource::Segment` sind mit dem Ist-Format nicht baubar. Entscheidung vor `Q3` (Formatänderung, Rückfrage).
+- **V-2 `SB-19` bestätigt.** `lsm/recovery.rs:447` übergibt fest `64` MiB, `sstable/block_cache.rs:358` klemmt auf mindestens 512 MiB. `max_ram_mb` wirkt nicht.
+- **V-3 Zwei Tests messen prozessweite Größen** und waren im parallelen `cargo test` rot, einzeln 3 von 3 grün: `proc_resource_leaks::test_file_descriptor_leak_on_repeated_open_close` (Baseline 21, Ende 12: der Betrag der Differenz zählt auch **weniger** Deskriptoren als Leck) und `differential::…memory_pressure_large_values` (RSS aus `/proc/self/statm` bei parallelen Nachbartests). Beide gehören in die nextest-Gruppe `heavy` oder in einen Kindprozess.
+- **V-4** Die 19 Tests des Targets `fault` laufen nur mit `--features fault-injection`; ein nacktes `cargo test` überspringt sie still.
+- **V-5** `lsm/recovery.rs` hat 1 041 Zeilen, davon `open_full` ab Zeile 196 (rund 845 Zeilen). Sieben Konstruktoren (`recovery.rs:159–196`, `engine.rs:78–97`).
 
 ## 4. Abhängigkeiten
 
-Normal: `contextra-types`, `contextra-ports`, `contextra-sys`, `contextra-crypto` (erlaubte Kanten nach `capabilities.toml`); extern u. a. `bytes`, `blake3`, `crc32fast`, `parking_lot`, `twox-hash`, `ahash`, `tokio`, `serde`, `thiserror`, `tracing`. Kein `roaring`, kein `xxhash-rust` (SB-17).
+| Richtung | Am HEAD | Ziel |
+| --- | --- | --- |
+| intern | `types`, `ports`, `sys`, `crypto` | unverändert |
+| extern | `ahash`, `bytes`, `blake3`, `crc32fast`, `parking_lot`, `twox-hash`, `serde`, `tokio`, `tokio-util`, `tracing`, `thiserror`, `rand` | `rand` prüfen (nur Temp-Namen und Nonce-Präfix?) |
+| dev | `testkit`, `proptest`, `criterion`, `redb`, `tempfile`, `futures`, `libc`, `serde_json` | unverändert |
+| Features | `test-hooks`, `memory-only-storage`, `fault-injection`, `docid-128` | `docid-128` entfällt mit `types` |
 
 ## 5. Zielarchitektur
 
-#### 3.1 Dateiklassen (neue Invariante I-STO-7)
+```
+open(LsmConfig, LsmOpenOptions)
+  1 Verzeichnissperre  2 preflight (Format, keys.hdr)  3 Manifest ⇒ S, SegmentRef
+  4 Segmente prüfen    5 applier.restore               6 WAL-Frames > S  7 Inventur  8 Aktorstart
 
-Jede Datei im Datenverzeichnis gehört nach `open()` und nach jedem Flush genau einer Klasse an:
+submit_commit ─► Aktor ─► MFW5-Frame ─► 1× fsync ─► Applier ─► visible_seq
+flush ─► freeze_delta(since,S) ─► CSG2-Deltas ─► ein Manifest-Eintrag(applied_seq=S) ─► GC
+```
 
-| Klasse | Beispiele | Lebensdauer |
-| --- | --- | --- |
-| `Manifested` | `MANIFEST`, `sst-*.sst`, `*.csg`, `actor_state-*`, `time_index-*`, `hnsw-*` | solange das jüngste Manifest sie referenziert |
-| `Wal` | `wal_<id>.wal` mit `id ≥ min_replay_seg_id` | bis Checkpoint |
-| `Pending` | ersetzte Datei mit lebendem Halter (`Weak<SealedMap>`) | bis Drop + `unlink` + `sync_dir` (§9.3) |
-| `Quarantine` | `quarantine/`, `wal.quarantine/` | `D-91` |
-| `Temp` | `.{ziel}.{pid}.{n}.tmp` | beim Öffnen gelöscht (R-4) |
-| `Lock` | Sperrdatei, `keys.hdr`, `install.key`, `RESERVE` | dauerhaft |
+Zielschnitt der öffentlichen Typen:
 
-Alles andere wird beim Öffnen (a) bei **abgeleiteten** Dateien (`*.csg`, `hnsw-*`, `vis`, `actor_state`, `time_index`) gelöscht und gezählt (`OpenReport.orphan_derived_deleted`), da aus WAL/SST reproduzierbar; (b) bei SST nach `D-91` in `quarantine/` verschoben. Test: Verzeichnis-Inventur nach jeder Crash-Matrix-Zeile.
+```rust
+pub struct LsmOpenOptions {
+    pub applier: Option<Arc<dyn CommitApplier>>,
+    pub merge_operator: Option<Arc<dyn MergeOperator>>,
+    pub recovery_policy: RecoveryPolicy,
+}
+impl LsmStorage {
+    pub async fn open(config: LsmConfig) -> Result<Self>;
+    pub async fn open_with(config: LsmConfig, opts: LsmOpenOptions) -> Result<Self>;
+}
+```
 
-#### 3.3 Segmentkette und Merge
-
-Ein Flush bis `S` schreibt je Collection **ein** Delta-Segment je Art für `[prev_next_slot, next_slot)` plus ein `vis`-Delta. Das Manifest referenziert `SegmentRef { kind, tenant, col, gen, slot_lo, slot_hi, file, blake3_prefix, len }` statt Dateinamen-Strings. Eine **Segment-Compaction** (größenstufig, Faktor 4, Kettenlänge > 8 oder Segment < 1 MiB) verschmilzt Nachbarn zu einer Datei ≤ `max_rewrite_file_bytes` (64 MiB; `D-98`). Sie nutzt denselben Schreibpfad wie G3, damit „Merge = Neuschreiben ohne gesperrte Slots“ ein Code-Pfad ist.
-
-#### 3.4 Open-Reihenfolge (ersetzt `lsm/recovery.rs` Replay-Einstieg)
-
-1. Verzeichnissperre; Formatmarker (`UnsupportedStoreVersion`); `keys.hdr` (WPS-09).
-2. Manifest lesen ⇒ `S = applied_seq`, `SegmentRef`-Liste.
-3. Je Segment Header + Footer prüfen (O(1)); Blöcke erst beim ersten Zugriff (CRC). Fehler ⇒ `SegmentCorrupt { file, block }` oder Quarantäne mit Zähler, nie Auslassen.
-4. `applier.restore(RestoredViews)` **vor** dem Replay.
-5. WAL-Frames `> S`: `CatalogState` + `applier.apply_batch` + MemTable. **Frames `≤ S` dürfen nach `restore` nicht mehr durch den Applier laufen** (heute läuft alles ab `min_replay` durch, `recovery.rs:628-640`; sonst Doppelanwendung).
-6. Datei-Inventur nach §3.1; Lesefreigabe.
+`open_full` wird in die acht Phasen als private Funktionen mit eigenem Ein- und Ausgabetyp zerlegt, ohne Verhaltensänderung. Lock-Ränge bleiben nach R-5.
 
 ## 6. Datenformate und Persistenz
 
-#### 3.2 Segmentcontainer `CSG2` (Vorschlag, `store_format` 7)
+| Format | Stand | Regel |
+| --- | --- | --- |
+| `MFW5` | stabil, Golden vorhanden | nur nach Rückfrage |
+| SST V5 | stabil, Golden vorhanden | Klartext-Index in verschlüsselten Stores: `SB-22`, Formatänderung |
+| Manifest, `store_format` 7 | Code | SPEC sagt 6 (RF-1) |
+| `CSG2` Version 1 | Writer, Proptest, Fuzz | **keine Golden-Fixtures**; V-1 vor dem Einfrieren entscheiden |
+| `CSB1` (`actor_state`, `time_index`) | AEAD | ohne Golden |
 
-Heute existieren nur Schreiber; es gibt keine Leser und keine Bestandsdaten, die ein Format binden. Ein Wechsel jetzt kostet nichts und vermeidet, dass `CVSG`/`CTSG` v1 (Vollkopie, nicht blockweise geprüft, nicht zero-copy lesbar) zum Vertrag wird.
+Vorschlag zu V-1 (Entscheidung beim Nutzer): Vektor-Payload auf feste Zeilen umstellen: `has_vector`-Bitmap über `[slot_lo, slot_hi)`, dann SQ8-Region (`codes[dim] | scale:f32 | min:f32` je Slot), dann f32-Region. `ver` auf 2, Version 1 ⇒ `UnsupportedStoreVersion` (vor 1.0 keine Migration, `D-92`). Alternative: Ist-Layout als endgültig erklären, `vector` quantisiert beim Restore (kostet Kaltstartzeit, widerspricht dem Ziel B-7). Empfehlung: umstellen, solange kein Release Daten bindet.
 
-```
-Header (64 B): "CSG2" | kind:u8 (1=vec 2=txt 3=vis) | ver:u8 | flags:u8 (bit0 = AEAD) | rsv:u8
-               tenant:u64le | col:u32le | gen:u64le | slot_lo:u32le | slot_hi:u32le   // [lo, hi)
-               dim:u32le (vec, sonst 0) | count:u32le | blocks:u32le | block_size:u32le (64 KiB)
-               hdr_crc:u32le | pad bis 64
-Body:          Blöcke, 64-B-ausgerichtet, je Block crc32 im Blockindex (R-8)
-Footer:        block_index[(offset:u64, len:u32, crc32:u32)] | blake3[32] über Header+Index
-               | footer_len:u32 | "CSGE"
-```
-
-- **vec:** zwei Regionen. (1) SQ8-Region: Zeile = `codes[dim] | scale:f32 | min:f32`, dicht für alle Slots in `[lo,hi)`; (2) f32-Region (nur für Rescoring). Ein Scan berührt nur Region 1. Slots ohne Vektor (`has_vector = false`) belegen eine Nullzeile; die `has_vector`-Bitmap liegt im ersten Block. **Zero-copy ohne `unsafe`:** SQ8 ist `&[u8]`; für Rescoring dekodiert `chunks_exact(4).map(f32::from_le_bytes)` nur die Top-k-Kandidaten.
-- **txt:** Lexikon in sortierten Termblöcken (4 KiB, Präfixkodierung), Postings als Delta-Varint `(slot_gap, tf)`, `doc_lengths` als `u32le`-Array über `[lo,hi)`. Der Store liefert Container und Blockleser; Semantik (BM25) gehört `text`.
-- **vis:** nur Slots, deren `ins_seq`/`ret_seq` sich seit dem letzten Flush änderten, sortiert `(slot, ins, ret)`. Beide Werte ändern sich je Slot höchstens einmal (`NEVER` → Wert) ⇒ Gesamtvolumen beschränkt. Der Leser legt die Kette neuest→ältest übereinander.
-- **hnsw:** eine Datei je `(tenant, col, gen)`, wird als Ganzes ersetzt (abgeleitet, `covered` im Header).
-- **Verschlüsselt (Flag):** Blockweise AES-256-GCM-SIV, Nonce `file_prefix[8] ‖ block_idx[4]`, AAD `file_id ‖ block_idx`. Lesen entschlüsselt in einen Heap-Puffer (kein zero-copy). Nur wirksam, wenn die Entscheidung E-2 (§9) „verschlüsseln“ lautet.
-
-Manifest (`store_format` 7, E-1), WAL `MFW5`, SST V5 (`SSTABLE_FORMAT_CURRENT`), Hülle `CSB1` für `actor_state`/`time_index` (WPS-09 B). Jede Formatänderung braucht eine Rückfrage.
+Durability: jeder Pfad, der WAL-Segmente entfernt, sichert vorher die Sichten bis zum Schnitt als Segmente (`SB-29`, Test `T-SEG-4`).
 
 ## 7. Fehlerverhalten
 
-- Beschädigte Segmente: `SegmentCorrupt { file, block }`, fail-closed, nie Auslassen (WPS-03).
-- Replay über Budget: `ReplayBudgetExceeded { needed, limit }` statt `warn!` (E-4, WPS-08).
-- Unbekanntes oder altes Format, verschlüsselter Bestand ohne `keys.hdr`: `UnsupportedStoreVersion`, Verzeichnis bitgleich (`D-92`).
-- `fsync`-Fehler: kein zweiter `fsync`, Aktor `Poisoned`, Batch `DurabilityOutcomeUnknown` (R-10, `D-89`).
-- Löschung: ENOSPC ⇒ `Pending { blocker: NoSpace }`, ausstehender Unlink/`sync_dir` ⇒ kein `Sealed`.
+| Fall | Verhalten | Beleg |
+| --- | --- | --- |
+| `fsync`-EIO | `DurabilityOutcomeUnknown`, Aktor `Poisoned`, kein zweiter `fsync` | `T-OUT-1…4` |
+| Folgegruppe scheitert vor Publikation der dauerhaften Vorgruppe | Soll: Vorgruppe erhält `Committed`. Ist: `DurabilityOutcomeUnknown` (`SB-23`) | Test fehlt |
+| ENOSPC beim Commit | `ReadOnlyDegraded` | Fault-Matrix |
+| ENOSPC beim Purge | `Pending { blocker: NoSpace }`, nie `Sealed`; Reserve fehlt (`SB-20`) | `wps_erase_segments` |
+| Segment beschädigt | `SegmentCorrupt { file, block }`, fail-closed | `T-SEG-3` |
+| Replay über Budget | `ReplayBudgetExceeded { needed, limit }` | `T-APPLY-3` |
+| Fremdes Format, verschlüsselt ohne `keys.hdr` | `UnsupportedStoreVersion`, Verzeichnis bitgleich | `T-ENC-2` |
+| Abbruch der Aufrufer-Future | Schreiben, Anwenden, Publizieren laufen weiter | `commit_cancellation_atomicity` |
 
 ## 8. Invarianten und Garantiegrenzen
 
-| ID | Aussage | Beleg (Test) |
+| ID | Aussage | Beleg |
 | --- | --- | --- |
-| I-STO-1…6 | unverändert (PLAN §8) | vorhanden |
-| **I-STO-7** | Dateiklassen-Invariante §3.1 | `T-INV-1` Verzeichnis-Inventur nach jeder Crash-Zeile |
-| **I-STO-8** | Restore-Äquivalenz: Sichten nach `open` aus Segmenten + Tail ≡ Sichten aus reinem WAL-Replay (bitgleich über `freeze_at`) | `T-SEG-1` (Property, ≥ 256 Fälle) |
-| **I-STO-9** | Kein Segment enthält Nutzbytes eines zum Flush-Zeitpunkt G1-gesperrten Slots | `T-GATE-1` |
-| **I-STO-10** | Nach GC: Σ Segmentbytes ≤ `live_bytes × 2`; bei konstantem Bestand wächst das Datenverzeichnis über N Flushes nicht | `T-GC-1` |
-| **I-STO-11** | WAL-Pfad hält je Segment ≤ 1 offenes Handle; ≤ 1 `fsync` je Batch (+ 1 `sync_dir` je Segmentanlage) | `T-WAL-1` |
-| **I-STO-12** | `open` schlägt bei Replay-Budgetverletzung deterministisch fehl oder flusht vorher; nie nur `warn!` | `T-APPLY-3` |
+| I-STO-7 | Jede Datei gehört nach `open` und Flush zu genau einer Klasse (Manifested, Wal, Pending, Quarantine, Temp, Lock) | `T-INV-1` (Teilumfang) |
+| I-STO-8 | Restore aus Segmenten plus Tail ≡ reines Replay | `T-SEG-1`, `T-SEG-4` |
+| I-STO-9 | Kein Segment enthält Nutzbytes G1-gesperrter Slots | `T-GATE-1` |
+| I-STO-10 | Σ Segmentbytes ≤ 2 × Live-Bytes | `T-GC-1` |
+| I-STO-11 | Je Segment ≤ 1 Handle, je Batch ≤ 1 `fsync` | `T-WAL-1` (`open`-Zähler; `fsync`-Zähler offen) |
+| I-STO-12 | Replay-Budgetverletzung ist ein Fehler, nie nur `warn!` | `T-APPLY-3` |
+| I-STO-13 (neu) | Prozessspeicher des Block-Cache ≤ konfiguriertes Budget | `block_cache_respects_budget` (neu, rot) |
 
-**Lücke:** I-STO-1…6 sind im Repo nicht definiert (der Verweis „PLAN §8“ zeigte auf eine frühere Fassung dieser Datei). Nicht rekonstruiert; gemeldet im Q0-Bericht.
+`I-STO-1…6` sind im Repo nicht definiert (`SB-27`); sie werden nicht erfunden. Garantiegrenzen: `delete` ist keine physische Löschung (`D-101`); Vektoren gelten als Klartext (`D-125`); SST-Schlüsselgrenzen sind trotz Verschlüsselung lesbar (`SB-22`).
 
 ## 9. Öffentliche API
 
-Einstieg: `LsmStorage::open(LsmConfig)` bzw. `open_with_applier`, Bericht über `open_report()` (nicht `Store::open`, SB-17). Soll-Fassade und Verengung: WPS-13.
-
-### 9.1 Port-Erweiterung `contextra-ports`
-
-`ports` darf nur von `types` abhängen (`capabilities.toml`), daher keine `SealedMap` im Port, sondern `bytes::Bytes` (mmap-gestützt über `Bytes::from_owner`):
-
-```rust
-pub struct SegmentBytes { pub bytes: Bytes, pub slot_lo: u32, pub slot_hi: u32 }
-pub struct RestoredCollection {
-    pub tenant: TenantId, pub col: CatalogColId, pub gen: GenerationId, pub next_slot: u32,
-    pub vector: Vec<SegmentBytes>, pub text: Vec<SegmentBytes>, pub vis: Vec<SegmentBytes>,
-    pub hnsw: Option<(u32, SegmentBytes)>,
-}
-pub struct RestoredViews { pub applied_seq: CommitSeq, pub collections: Vec<RestoredCollection> }
-
-pub trait CommitApplier: Send + Sync {
-    fn apply_batch(&self, b: &DurableBatch) -> Result<(), ApplyInvariantViolation>;
-    fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews>;      // Wert: nur Delta, §WPS-04
-    fn restore(&self, v: RestoredViews) -> Result<(), ApplyInvariantViolation>; // NEU, ohne Default
-}
-```
-
-`restore` hat bewusst **keine** Default-Implementierung (Anti-Pattern „Stubs, die Erfolg vortäuschen“); `NoopCommitApplier` implementiert sie ausdrücklich als No-op mit Doku. `FrozenCollectionView` wird zu einem Delta: `slot_lo`, nur neue Vektoren/Postings/`doc_lengths`, `vis_changes`.
-
-Ist (WPS-03): `restore(&FrozenViews)` statt `RestoredViews`/`SegmentBytes`, siehe §15.
+Soll-Fassade: `LsmStorage::{open, open_with, submit_commit, pin_current, watch_visible_seq, resolve_time_at, multi_get_at, scan_*, flush, close, health, open_report, erasure_kernel, file_leases, discard_quarantine, set_clock, set_metrics_sink}`, `LsmConfig`, `StoreEnv` und `RealFs` (Test-Naht), `StoreErasureKernel`, `StoreErasureConfig`, `BootReport`, `inspect_wal_dir`, `repair_wal_dir`. Alles andere wird `pub(crate)`. Obergrenze 250 mit sinkender Ratsche.
 
 ## 10. Umsetzungsschritte
 
-Konventionen wie PLAN §10: ein Schritt = ein PR; Test zuerst und rot aus dem genannten Grund; Größe S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „WP“ = Zuordnung zu SPEC §11. Jeder Schritt schließt mit: `cargo fmt --check`, beide `clippy`-Läufe (`-D warnings`, Zero-Panic `-F`, `D-93`), betroffene Tests mit `--locked`, bei Nebenläufigkeit ≥ 50 Läufe + Loom, **rote Probe je neuem Gate (R-12)** im PR-Bericht, PLAN §3/§15 und §14 des Partners aktualisiert.
+Ein Schritt = ein Commit auf `main`. Test zuerst, rot aus dem genannten Grund. S ≤ 200, M ≤ 600, L ≤ 1 500 Zeilen. Abschluss je Schritt nach `CLAUDE.md` (fmt, beide clippy-Läufe, Tests `--locked`, bei Nebenläufigkeit ≥ 50 Läufe und Loom, Rot-Probe).
 
-#### WPS-00 Baseline und Dokumentationsdrift (S) — WP `V0`/Doku
+| Nr. | Wurzel | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Stopp |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | P0 | V-3: beide Messtests isolieren (Kindprozess oder Gruppe `heavy`); Deskriptor-Assert nur auf Zuwachs | vorhandene Tests im parallelen Lauf | 10 Läufe `cargo test` und `nextest` grün, Grenzwerte unverändert | S | – |
+| 2 | P0 | V-2/`SB-19`: Budget durchreichen, 512-MiB-Untergrenze entfernen oder konfigurierbar | `block_cache_respects_budget` (rot: Kapazität 512 MiB bei 64) | Kapazität = Budget; Lesebench vorher/nachher protokolliert | S | Baselines nur nach Rückfrage |
+| 3 | P3.1 | V-1/`Q3`: Vektorlayout entscheiden, umsetzen, Golden `vec`/`txt`/`vis` (Klartext und AEAD) | Golden-Roundtrip (rot: Fixtures fehlen) | Fixtures mit `CHECKSUMS.blake3`, `fuzz_csg2_decode` ≥ 10 Min. | M | **Rückfrage** |
+| 4 | P3.2/3 | `Q4`: Open ohne `scan_prefix` über Inhalte, mmap-Weitergabe, HNSW-Snapshot beim Restore, `T-13` mit Sichten | Zähler-VFS (rot: Zahl der Scans > 0 bzw. Volllesen) | Kaltstart 100k ≤ 1 s gemessen oder als offen geführt | L | Port-Änderung mit `ports` |
+| 5 | P3.6 | `Q5`: Inventur um `quarantine/`, `wal.quarantine/`, WAL; `T-GC-2` | `T-INV-1` erweitert | nach jeder Crash-Zeile grün | M | – |
+| 6 | P5.1 | `Q6`/`SB-23`: Quittung der dauerhaften Vorgruppe vor der Poison-Prüfung; `fsync`-Zähler | `durable_group_reports_committed_when_next_fails` | 50× grün, Loom grün | M | `sync_data` nur nach Messung und Rückfrage |
+| 7 | P4 | `Q7`/`SB-20`: `RESERVE` anlegen, beim G3 nutzen und auffüllen | ENOSPC-Zeile erwartet Fortschritt aus der Reserve | nie `Sealed` ohne Nachweis | L | bei Abweichung von `D-98` |
+| 8 | P3.4 | `Q8`: Segment-Merge als Job unter `io_budget`, Messung `E-ST1` | `T-FLUSH-2` plus Zähler „kein Merge im Flush-Pfad“ | Messwert in `evidence/` | M | – |
+| 9 | RP-4 | `pub mod` auf `pub(crate)`, `dead_code` lesen; je Symbol löschen, `cfg(test)`, verdrahten oder begründen; Reste `SB-16` (`let _ =` in `actor.rs:916/1543`) | Ratsche `STORE_PUBLIC_MODULES` | 43 → Fassade nach §9; `cargo check --workspace --all-targets` ohne neue Brüche | M×3 | `capabilities.toml` unberührt |
+| 10 | RP-7 | Leser auf `types`-Codec: `lsm/catalog_state`, `record`, `erasure/journal`, zuletzt `wal/mfw5` | Golden aus **altem** Code je Format | byte-identisch; WAL-Bench Abweichung ≤ 3 % | M je Format | nach `types`-Schritt 7 |
+| 11 | RP-8 | 9 Einträge `SYNC_AUSNAHMEN` einzeln auf `sys`; `RealFs` delegiert | Zähler „kein zweiter `fsync`“, Crash-Matrizen | Store ohne Ausnahme | M je Pfad | RF-7; nach `sys`-Schritt 6 |
+| 12 | RP-10 | `LsmOpenOptions`, `open_full` in Phasen, Aliase löschen | Differenzialtest über Crash-Präfixe: gleicher `OpenReport`, gleiche Sichten | ein Einstieg | L | nach 4, 5 |
+| 13 | RP-9 | Altpfad löschen: `txn/buffer.rs`, `commit_internal`, Schreibmethoden des Ports | Arch-Zähler Aufrufer außerhalb `store`/`testkit` = 0 | `TxBuffer` existiert nicht mehr; `loom_txn` grün | L | blockiert: 16 Treffer `begin_transaction` in Engine-Tests, `text`, `checkpoint` |
+| 14 | P7.1 | API ≤ 250 | Zähltest (rot: 483) | grün | M | nach 9, 12, 13 |
+| 15 | `Q10`, `Q11` | Vorlagen zu `SB-22` und `SB-24` | – | Entscheidung liegt vor | S | **nur Vorlage, kein Code** |
 
-- **Ziel:** Ausgangsstand belegen, Drift SB-17 beseitigen, Befunde SB-01…17 ins Fehlerinventar übertragen.
-- **Schritte:** Baseline laufen lassen (Anhang A, Gruppe 2) und rote Tests notieren; PLAN §3/§4/§9/§12 korrigieren (Zählweise, Deps, `LsmStorage`-Name, V5-Stand); `docs/fehlerinventar.md` um `SB-xx` ergänzen; `PoisonCauseKind::HmacChainDiverged` und `let _ = key_manager` (SB-16) entfernen bzw. als `deprecated` kennzeichnen (Enum-Varianten nur anhängen, R-6).
-- **Test zuerst:** `tools/docs_consistency.py` rot, solange PLAN §9 `Store::open` nennt.
-- **Fertig, wenn:** `docs_consistency.py` grün; Baseline-Bericht im PR.
-- **Rückfrage nötig:** SPEC §6.4 und `capabilities.toml` (geschützt) nur über §9, Punkt R-4.
-
-#### WPS-01 Rot-Tests Segment-Lebenszyklus (M) — WP `V0` → `V4`
-
-- **Ziel:** SB-01…05 als rote Tests festnageln, bevor Code ändert.
-- **Tests (jeder rot aus dem genannten Grund):**
-  - `T-SEG-1 reopen_restores_views_from_segments` — nach `force_flush` und WAL-Kürzung dazwischen liefert `freeze_at` nach Reopen dieselben Sichten; rot, weil nichts liest Segmente (SB-01). Ersetzt die Beweislast von `vectors_survive_close_reopen` (Assertion auf `applier_after_close` ergänzen).
-  - `T-GC-1 data_dir_bounded_after_n_flushes` — 20 Flushes mit konstantem Bestand: Anzahl/Bytes der `.vseg`/`.tseg`/`hnsw` ≤ 2 × Live; rot, weil nie gelöscht (SB-03).
-  - `T-GATE-1 gated_slot_has_no_payload_in_segment` — G1-gesperrter Slot, Canary-Vektor im Segment-Rohbyte-Scan; rot wegen `gated_slots = ∅` (SB-05).
-  - `T-ERASE-SEG-1 erase_document_purges_vector_and_text_segments` — rot, weil keine Schicht (SB-04).
-  - `T-ENC-1 encrypted_store_segments_contain_no_plaintext_terms` — **bedingt** auf Entscheidung E-2; solange offen `#[ignore = "E-2"]` **nicht** zulässig (Anti-Pattern „Tests ignorieren“): stattdessen als Dokumentationstest, der die aktuelle Klartext-Realität als Garantiegrenze festschreibt und bei E-2 = „verschlüsseln“ umgedreht wird.
-  - `T-INV-1 data_dir_inventory` — Dateiklassen §3.1 (zunächst rot für Orphans).
-- **Fertig, wenn:** Liste vollständig, Rotgründe im PR-Bericht. Größe M. Abhängigkeit: WPS-00.
-
-#### WPS-02 Segmentcontainer `CSG2` und Manifest-`SegmentRef` (L) — WP `V4`
-
-- **Ziel:** §3.2/§3.3 als Format; Schreiber und reiner Dekoder samt Fuzz.
-- **Änderungen:** `segments.rs` → `segments/{mod,container,vector,text,vis}.rs`; `manifest/entry.rs`: `FusedFlushArtifacts` führt `Vec<SegmentRef>`; `store_format` 6 → 7 (`manifest/entry.rs:621`); Golden-Fixtures `tests/fixtures/` je Art (Klartext + AEAD-Flag) mit `CHECKSUMS.blake3` (wie `wal_mfw5_*`); `tests/core/format_golden_compat.rs` erweitern; Fuzz-Target `fuzz_csg2_decode`.
-- **Test zuerst:** Golden-Roundtrip rot (Format existiert nicht); `UnsupportedStoreVersion` bei `store_format` 6 mit vorhandenen `.vseg` (Verzeichnis bitgleich nach Ablehnung, `D-92`).
-- **Fertig, wenn:** Encode→Decode ist identisch für ≥ 256 zufällige Segmente (proptest), jeder Blockfehler (Bitflip je Block) ergibt `SegmentCorrupt { file, block }`, Fuzz ≥ 10 Min. ohne Panic.
-- **Risiko:** Format ist Vertrag ab 1.0 (`D-111`). Rückfall: vor Merge Format von zweiter Person reviewen lassen; `ver:u8` im Header.
-- **Rückfrage nötig:** E-1 (§9). Abhängigkeit: WPS-01.
-
-#### WPS-03 Segmentleser, `restore`-Port, Open ohne Neuaufbau (L) — WP `V4`/`V3E`
-
-- **Ziel:** SB-01/02 schließen; §3.4 und §3.5.
-- **Änderungen:** `ports`: `SegmentBytes`, `RestoredViews`, `CommitApplier::restore` (ohne Default, Noop explizit); Store: `segments::reader` mit `SegmentSet::open(vfs, &[SegmentRef])` nach dem Muster `BlockSource::open` (`SealedFile` → `Bytes::from_owner`), `Weak<SealedMap>`-Register für `Pending`-Logik (§9.3); `lsm/recovery.rs`: Reihenfolge §3.4, Applier nur für Frames `> S`; `OpenReport` um `segments_loaded`, `segments_quarantined`.
-- **Test zuerst:** `T-SEG-1` (aus WPS-01) wird grün; `T-13` (`t_13_restart_equivalence_after_abrupt_drop`) um Sichten erweitern; `T-SEG-2 no_double_apply_after_restore` (Zähler im Applier: jede `CommitSeq ≤ S` genau 0×, `> S` genau 1×); `T-SEG-3 corrupt_segment_is_typed_error_or_counted_quarantine`.
-- **Fertig, wenn:** Kaltstart ohne `scan_prefix` über Collection-Inhalte (Arch-Zähler: 0 Aufrufe im Open-Pfad), RSS-Delta nach Open ≤ Manifest + Header (kein Vollladen), Loom unverändert grün.
-- **Cross-Crate:** `contextra-ports` PLAN §14 (Port), `contextra-engine` PLAN §14 (Applier-`restore`, Engine-Schritt 2 ist das Gegenstück zu `ST-02`/`ST-13`), `contextra-vector`/`-text` (Sichten über `SegmentBytes`). Ohne Engine-Gegenstück bleibt `T-SEG-1` mit Mock-Applier grün; der Produkt-Beweis ist `E2E-1` (SPEC §11 `V3E`).
-- **Rückfrage nötig:** E-5. Abhängigkeit: WPS-02.
-
-#### WPS-04 Delta-Freeze, Flush-Pipeline und Segmentkette (L) — WP `V4`
-
-- **Ziel:** SB-03 (Wachstum) und Flush-Kosten: Flush-I/O und -RAM proportional zum Delta, nicht zum Bestand.
-- **Änderungen:** `FrozenCollectionView` → Delta (§3.5); `write_fused_artifacts` schreibt je Collection ein Delta-Segment je Art + `vis`-Delta; ein einziger Manifest-Eintrag mit `applied_seq = S` (Temp → `sync_all` → `rename` → `sync_dir`, §6.9); Segment-Compaction (§3.3) als eigener Job unter `io_budget`/Compaction-Drossel (§9.1); HNSW-Snapshot nur bei Änderung von `covered`.
-- **Test zuerst:** `T-FLUSH-1 flush_cost_scales_with_delta` — 100 k Bestand, 100 neue Chunks: geschriebene Segmentbytes ≤ 10 × Delta (rot: schreibt 100 k). `T-FLUSH-2 chain_merge_keeps_chain_le_8`.
-- **Messung (Messvorbehalt `D-117`):** `E-ST1`: Flush-Dauer und Spitzen-RSS für Bestand N ∈ {10 k, 100 k, 1 M} × Delta ∈ {0,1 %, 1 %, 10 %}, Referenzhost R1; Merge-Faktor 4 und Kettenlänge 8 sind Startwerte ohne Messung.
-- **Fertig, wenn:** `T-FLUSH-*` grün, `T-SEG-1` weiter grün, Crash-Zeilen: Absturz nach Segmentschreiben vor Manifest, nach Manifest vor `sync_dir`.
-- **Cross-Crate:** `engine` (`freeze_at` liefert Delta). Abhängigkeit: WPS-03.
-
-#### WPS-05 Segment-GC, `D-99`-Sperre, Dateiklassen (M) — WP `F1.2`/`V4`
-
-- **Ziel:** SB-03 (Löschen), SB-05, I-STO-7/10.
-- **Änderungen:** `cleanup_obsolete_artifacts` (`lsm/ops/compaction.rs:~420`) von Namenspräfix-Scan auf **Mengendifferenz** „Verzeichnis − Manifest-Referenzen − Pending − Quarantäne − WAL ≥ `min_replay_seg_id`“ umstellen, über `PendingDelete` (Liste, `remove`, `sync_dir`); `gated_slots` aus `ErasureGate` zum Freeze-Zeitpunkt befüllen (`D-99`: für gesperrte Slots Nullzeile/leere Postings, `vis`-Eintrag bleibt); Open-Inventur §3.1 mit `OpenReport.orphan_derived_deleted`.
-- **Test zuerst:** `T-GC-1`, `T-GATE-1`, `T-INV-1` (aus WPS-01) werden grün; zusätzlich Windows-Semantik über `Weak`-Register: Datei mit lebendem `Arc<SealedMap>` bleibt `Pending`, wird nach Drop gelöscht (`T-GC-2`, simuliert über `StoreEnv` mit verweigerndem `unlink`).
-- **Fertig, wenn:** 50× grün; Zählertest `D-99` (Flush schreibt für gesperrte Slots 0 Nutzbytes).
-- **Abhängigkeit:** WPS-04 (Referenzmenge).
-
-#### WPS-06 Löschschichten für Segmente: G3-Neuschreiben und Scanner (L) — WP `F1.2` (Abschluss), `V4`
-
-- **Ziel:** SB-04; `Sealed` für `VectorSegments`/`TextSegments`/`Checkpoints`/`Quarantine` belegbar.
-- **Änderungen:**
-  - `LayerScanner`-Implementierungen je Schicht in `erasure/` mit Positivkontrolle über denselben Dekoder wie der Produktionsleser (`D-102`); Messart `Complete` für Schlüssel-/Slot-Prüfung.
-  - G3-Neuschreiben je Datei ≤ `max_rewrite_file_bytes` über `RESERVE`, gebündelt je `erase_rewrite_window` (5 s, `urgent` sofort); Merge aus §3.3 erledigt offene Jobs mit.
-  - HNSW bei G3 verwerfen (`covered = 0`, `D-98`), Suche fällt auf flach zurück.
-  - Lease-Kopplung: Dateien unter `FileLeaseGuard` (Checkpoint) machen den Job `Pending { blocker: Lease }` (`W-90`, vorhanden in `file_lease.rs`).
-  - `expected_layers` im Journal dynamisch aus den vorhandenen Dateiklassen (SPEC §5.3 „offene Härtungen `F1.2`“).
-- **Test zuerst:** `T-ERASE-SEG-1` (WPS-01) grün; `T-SCAN-1`-Variante je Segmentschicht (blinder Scanner erzeugt keinen Nachweis); Crash-Matrix: Absturz zwischen Neuschreiben und Unlink, zwischen Unlink und `sync_dir`; ENOSPC mit Reserve ⇒ `Pending { blocker: NoSpace }`, nie `Sealed`.
-- **Fertig, wenn:** `deletion_e2e` 3× stabil (SPEC §11 `F1.2`), keine Datei im Verzeichnis enthält nach `Purged` den Canary (Roh-Scan über alle Dateiklassen inkl. `.csg`).
-- **Abhängigkeit:** WPS-05. Gegenstück: `checkpoint` Schritt 3.
-
-#### WPS-07 WAL-Writer Hot Path (M) — WP `F3.2`/`V3E`-Gate
-
-- **Ziel:** SB-09; I-STO-11.
-- **Vorbedingung:** SB-18 für `wal_lifecycle_crash_point_matrix` und `group_commit_test` (einbinden und an die Aktor-API anpassen oder durch gleichwertige Tests ersetzen).
-- **Änderungen:** Segment-Handle (`Arc<dyn VfsFile>`) im Aktorzustand statt `open` je Gruppe; Rotation öffnet das nächste Segment, schließt das alte nach `fsync`; Puffer wiederverwenden statt `full_write` je Batch neu anlegen; `MAX_BATCH_COMMITS` (128) um Bytegrenze ergänzen (Rückstau `D-55`).
-- **Test zuerst:** `T-WAL-1 one_fsync_per_batch_one_open_per_segment` über einen zählenden `Vfs` (Seam `StoreEnv`; `examples/commit_path_counts.rs` als Testfall übernehmen): rot, weil `open` je Gruppe.
-- **Messung:** `E-ST2` `sync_all` vs. `sync_data` mit Vorbelegung des Segments (Append ändert die Größe; ob `sync_data` auf R1/ext4 gleichwertig dauerhaft ist, ist **zu messen und gegen R-4/`D-84` zu prüfen**, nicht anzunehmen). `strace -c`-Gate ≤ 1 `fsync` je Batch (PLAN §12).
-- **Fertig, wenn:** `T-WAL-1` grün; `T-OUT-1…4` und Crash-Matrix `wal_lifecycle_crash_point_matrix` unverändert grün; `group_commit_test` 50×.
-- **Risiko:** Handle-Besitz bei Poison/Shutdown. Rückfall: Handle in `Drop`-Guard, Poison schließt Handle nicht erneut (`R-4`: kein zweiter `fsync`).
-- **Stand 10.12.2026 (Code + Test):** `seg_file` im Aktorzustand (einmal je Segment geöffnet, bei Rotation/Fehler verworfen), `write_buf` wiederverwendet, `MAX_BATCH_BYTES` (8 MiB, geschätzt über `estimate_request_bytes`) neben `MAX_BATCH_COMMITS`; Schreiben in `write_wal_batch`. `T-WAL-1` (`tests/core/wps_wal_hot_path.rs`) war rot (20 `open` bei 20 Commits) und ist grün; Store-Suite 616/616 mit `--all-features`, Group-Commit-Tests 50× grün. Vorbedingung SB-18 erledigt (beide Tests prüften nur den entfernten `Wal`-Typ; Ersatz `tests/fault/group_commit_actor.rs` über `submit_commit`, 20× grün). **Offen:** Messung `E-ST2` (`sync_data` vs. `sync_all`), `strace -c`-Gate.
-
-#### WPS-08 Replay-Härtung (M) — WP `V0`/`F3.2`
-
-- **Ziel:** SB-08, SB-10; I-STO-12; Gate „Streaming-Replay 1 GiB < 64 MiB RSS“.
-- **Änderungen:** Replay-Flushschwelle `min(write_share_bytes, verbleibendes Budget / 2)`; nach der Schleife keine Budgetverletzung mehr möglich, andernfalls `Err(ContextraError::ReplayBudgetExceeded { needed: u64, limit: u64 })` (neue Variante **am Ende** anhängen, `size_of ≤ 24` bleibt, `class()` ergänzen, R-6); Gate-aktiv-Pfad ohne `DurableBatch`-Klon je Op (`apply_op_to_memtable`); `inspect_wal_dir` über `Mfw5SegmentReader` (SB-10).
-- **Test zuerst:** `T-APPLY-3 replay_over_budget_flushes_or_errors` (rot: `warn!`, Erfolg); `T-REPLAY-RSS-1` — 256 MiB WAL, Messung `ru_maxrss` im Kindprozess (Muster `proc_resource_leaks`): RSS-Delta < 64 MiB; Skalierung auf 1 GiB nur in nextest-Gruppe `heavy`.
-- **Rückfrage nötig:** E-4 (neue Variante). Unabhängig von WPS-02…06.
-
-#### WPS-09 Schlüsselhülle `keys.hdr` und Verschlüsselungsumfang (L) — WP `F1.6`
-
-- **Ziel:** SB-06, SB-07.
-- **Teil A (ohne Produktentscheidung):**
-  - `LsmConfig::encryption_passphrase` → `Option<Arc<SecretString>>`, `#[serde(skip)]` (Deserialisierung eines Geheimnisses entfällt; `Arc`, weil `SecretString` kein `Clone` hat und `LsmConfig: Clone` breit genutzt wird).
-  - `load_or_create_kdf_params`, `generate_crypto_salt*`, `SALT`/`KDF` entfernen; stattdessen `KeyManager::create` (frisches Verzeichnis) bzw. `unlock` (`keys_file.rs`); `keys.hdr` mit `write_atomic_private` (`0600`, `D-123`), Verzeichnis vorab durabel (`sync_dir`).
-  - Verschlüsselter Store ohne `keys.hdr` ⇒ `UnsupportedStoreVersion` (Ablehnungs-Fixture, Verzeichnis bitgleich); falsche Passphrase ⇒ typisierter Fehler ohne Schreiben.
-- **Teil B (nach E-2):** AEAD-Flag aus §3.2 für `.csg`, `actor_state`, `time_index`; Schlüsselableitung HKDF je Dateiklasse (R-2: Teilschlüssel ohne `Clone`).
-- **Test zuerst:** `T-ENC-2 store_without_keys_hdr_rejected` (rot: SALT/KDF-Pfad); Crash-Test zwischen Header-Schreiben und `sync_dir` (§6.8); `T-ENC-1` je nach E-2 umdrehen; `tests/arch` R-2-Typliste um den neuen Typ ergänzen.
-- **Messung:** Argon2id-Ableitung ≤ 1 s auf R1 (`F1.6`).
-- **Cross-Crate:** `crypto` Schritte 2/4 (Gegenstück laut PLAN §15), `cli`/`mcp` (Passphrase-Eingabe als `SecretString`).
-
-#### WPS-10 Generationswechsel / `compact` Phase B persistent (L) — WP `V4`/`F3.4`
-
-- **Ziel:** SB-13; SPEC §5.4 crashfest.
-- **Vorschlag zum Protokoll (SPEC-Lücke, E-3):** Zwei Manifest-Einträge statt eines Blindflugs:
-  1. `GenStage { col, new_gen, files, old_to_new_file, s_base }` — **vor** der Zulassung des `CompactCutover`-Frames durabel (Phase-A-Dateien `fsync`ed).
-  2. `CompactCutover`-Frame im WAL (vorhanden, `actor.rs:593`).
-  3. `GenActivate { col, new_gen, applied_seq = S_cut }` im nächsten Flush-Manifest.
-- **Recovery-Regeln:** Stage ohne Cutover-Frame ⇒ Stage verwerfen und Dateien GC (abgeleitet); Frame ohne `GenActivate` ⇒ Applier stellt `g+1` aus Stage-Dateien + Delta-Frames her; Frame ohne Stage ⇒ fail-stop `WalApplyFailed { seq }` (Invariantenverletzung, `D-90`). Alt-Generation `g` wird nach Drop des letzten `Arc<CollectionView>` und `GenActivate` über `Pending` gelöscht.
-- **Test zuerst:** `T-CUT-1…3` (Crash nach Phase A / nach Frame / nach Manifest) in der Crash-Matrix §10.3; Property: Live-Zustand ≡ Replay über beliebige Folgen `Insert|Retire|Cutover` (Erweiterung `proptest_model_based`).
-- **Abhängigkeit:** WPS-03, -04, -05. Auslösung (`compact_retired_ratio`, `D-95`) bleibt Engine/Applier; Startwerte ohne Messung bis `F3.4`.
-- **Stand 10.12.2026 (Code + Test, `D-149`):** Umgesetzt ohne Formatwechsel statt `GenStage`/`GenActivate`: `LsmStorage::compact_collection` (`lsm/ops/cutover.rs`) hält `flush_mutex`, holt über den Aktor den Mutationsstand (`stage_info`, Barriere über den Applier), schreibt die referenzierten Datensätze dicht unter `g + 1` in `*.stage.sst` (Seq 0, sonst überspränge das Replay nicht geflushte Frames, ST-01) und reicht `CompactCutover { expected_mutation }` ein. Der Aktor weist veraltete Stände (`Conflict`) und Collections mit Erasure-Auftrag (`Erased`) ab. Abgewiesen ⇒ Stage per `commit_swap` ausgetragen; beim Öffnen werden Waisen (Generation über Katalog) und `.stage.`-Dateien ohne Manifest gelöscht; Compaction nimmt gestagete SSTs nicht als Eingabe. Tests `tests/fault/gen_cutover.rs`: T-CUT-1 (Frame scheitert ⇒ `g`, Stage weg), T-CUT-2/3 (Neustart ohne/mit Flush, nicht geflushte `g`-Daten erhalten), veralteter Stand; `ST-09`/`ST-10` und die Property `s2_live_state_equals_replay_state` laufen über den Treiber. Offen (`SB-24`): Generation `g` physisch entfernen, Delta `(S_base, S_cut]` statt Abweisung. Engine-Seite (Sichten umschlüsseln) erledigt im `EngineApplier`, siehe Engine-`PLAN.md`.
-
-#### WPS-11 Lesepfad `D-42` und Recovery-Bench (L) — WP `F3.2`
-
-- **Ziel:** SB-14; erst messen, dann ändern (`CLAUDE.md`: Performance nur mit Messung).
-- **Reihenfolge:** (1) `AU-F14`: Bench `bench_recovery_time_1m` neu mit Kill statt `close()` (Kindprozess, `SIGKILL` nach N Commits, dann Open messen); (2) Profil `range_scan` und `lsm_open_close` auf R1 (`perf`/Flamegraph, Ablage `evidence/`); (3) Hypothesen prüfen, nicht annehmen:
-  - `range_scan`: Blockdekodierung/Allokation je Eintrag, `KvPair`-Kopien, k-Way-Merge ohne `limit`-Pushdown, `collect_sorted` hält 16 Shard-Guards (`C1`), Blockcache-Verwaltung (`E-S1` SIEVE vs. S3-FIFO).
-  - `lsm_open_close`: Manifest-Replay, SST-Öffnen samt Bloom-Laden (ggf. lazy), 64-Shard-Cache-Anlage, `DurablePins::load`, Erasure-Boot, Anlage der 128-MiB-`RESERVE` mit echten Nullbytes (nur beim ersten Öffnen zulässig; prüfen, ob sie je Open geschieht).
-- **Test zuerst:** Bench-Schwellen als rotes Gate (R-12) in `contextra-bench`; Baselines nur mit Rückfrage ändern (`.claude/settings.json`).
-- **Fertig, wenn:** §10.2-Zeilen Store grün auf R1 (`open_close ≤ 5 ms`, `range_scan ≤ 1,2×`, MemTable ≤ 1,8 ms, Kaltstart 100 k Chunks ≤ 1 s mit WPS-03). Ohne R1-Hardware bleibt der Status „Ziel mit Messgate“ (§10.6), nie „erfüllt“.
-- **Abhängigkeit:** WPS-07 (Messbasis), WPS-03 (Kaltstart).
-
-#### WPS-12 Rückbau Altpfad (L, Rückbau ≥ 60 %) — WP `V3E`/`V3R`
-
-- **Ziel:** SB-11, SB-16.
-- **Vorbedingung (hart):** `contextra-engine` Schritte 1–3: Engine schreibt nur über `submit_commit`; Arch-Gate „`TxBuffer` = 0 außerhalb `store`“ grün; `begin_transaction` ohne Aufrufer.
-- **Löschliste Store:** `txn/buffer.rs`, `TxBuffer`/`ReadSet`/`try_register_read`, `StorageEngine`-Methoden `put*/delete*/commit/rollback*` samt `supports_ssi_tracking` und `*_tracked` (Port-Änderung in `ports`), `lsm/ops/write.rs::commit_internal` und `maintenance::rollback*`, `engine/memory_only.rs` nur wenn `memory-only-storage` keine Nutzer außer Tests hat (vorher `grep` über Workspace), `lsm/validate.rs`-Reste falls nur Altpfad.
-- **Test zuerst:** Arch-Gate „Altpfad-Symbole = 0“ (rot bis Löschung); alle Tests, die nur den Altpfad prüfen, werden **gelöscht, nicht abgeschwächt**; Kernlogik-Äquivalenz bleibt über `proptest_model_based` (Orakel `redb`) und `lsm_lifecycle`.
-- **Fertig, wenn:** Testbinaries weniger, Loom `loom_txn` grün (SnapshotRegistry bleibt), `cargo deny` unverändert.
-- **Rückfrage nötig:** E-6 (`capabilities.toml` `wal-v3-hmac`).
-
-#### WPS-13 API-Fläche (M) — WP `V3R`
-
-- **Ziel:** SB-12; ≤ 250 `pub (async) fn`.
-- **Entscheidung:** Typname `LsmStorage` bleibt (Umbenennung in `Store` verursacht Churn in allen Ring-3/4-Crates ohne Nutzen); PLAN §9 wird korrigiert.
-- **Öffentliche Fassade (Soll):** `LsmStorage::{open, open_with_applier, submit_commit, pin_current, watch_visible_seq, resolve_time_at, multi_get_at, scan_*, flush, close, health, open_report, erasure_kernel, discard_quarantine, set_clock/metrics_sink}`; Port-Typen aus `ports`; `inspect_wal_dir`/`repair_wal_dir` (CLI). Alles andere `pub(crate)`: `sstable`, `manifest`, `memtable`, `compaction`, `lsm::*`-Innenleben, `io_seam`-Interna, `erasure`-Interna außer `StoreErasureKernel`/`StoreErasureConfig`/`BootReport`.
-- **Test zuerst:** Gate `tools/api_surface_gate.py` (existiert nicht, wird neu angelegt) mit sinkender Obergrenze in `.api-baseline.json` (Muster `.panic-baseline.json`/D-93: darf nur sinken), Selbsttest und rote Probe; zusätzlich kompiliert `cargo check --workspace --all-targets` als Beleg, dass Engine/Bench/CLI nur Fassade nutzen.
-- **Abhängigkeit:** WPS-12 (sonst Doppelarbeit).
-
-#### WPS-14 Test-Infrastruktur (S)
-
-- **Ziel:** SB-15; Crash-Matrix als Tabelle (`D-145`).
-- **Schritte:** Zählweise R-9 in `tests/arch` prüfen; falls 9 > 8: `proc_fd_exhaustion` + `proc_resource_leaks` zu `proc` zusammenführen (Loom-Binaries bleiben getrennt, da eigener `--cfg`); nextest-Gruppe `heavy` für Messtests (RSS, 1 GiB); Crash-Matrix-Tabelle in `contextra-testkit` um die Zeilen aus WPS-04/06/10 erweitern („jede Zeile ein Test“).
-- **Fertig, wenn:** `tests/arch` grün; Matrix-Tabelle und Testliste deckungsgleich (Gate).
-
-### 10.1 Reihenfolge und Abhängigkeiten
-
-```
-WPS-00 ──► WPS-01 ──► WPS-02 ──► WPS-03 ──► WPS-04 ──► WPS-05 ──► WPS-06
-   │                                  │                              │
-   │                                  └──────────────► WPS-10 ◄──────┘
-   ├──► WPS-07 ──► WPS-11 (auch ◄ WPS-03)
-   ├──► WPS-08                         (unabhängig)
-   ├──► WPS-09 A                       (unabhängig) ; WPS-09 B ◄ WPS-02 + E-2
-   └──► WPS-14
-Engine S1–3 ──► WPS-12 ──► WPS-13
-```
-
-- **Kritischer Pfad:** 00 → 01 → 02 → 03 → 04 → 05 → 06 → 10 (acht PRs, davon fünf L).
-- **Parallel startbar sofort nach WPS-00:** WPS-07, WPS-08, WPS-09 A, WPS-14.
-- **Blockiert durch andere Crates:** WPS-03 Produktbeweis (Engine-`restore`), WPS-06 (`checkpoint` Schritt 3), WPS-09 (`crypto` Schritte 2/4), WPS-12 (Engine Schritte 1–3).
-
-### 10.2 Entscheidungen E-1…E-6
-
-| Nr. | Frage | Empfehlung (mit Begründung) |
-| --- | --- | --- |
-| **E-1** | `store_format` 6 → 7 für `CSG2` und Manifest-`SegmentRef`? | **Ja.** Es gibt keine Leser und keine Bestandsdaten; ein späterer Wechsel wäre ab 1.0 migrationspflichtig. Kein Datenverlustrisiko. |
-| **E-2** | Sollen `.tseg` (Terme), `.vseg`, `actor_state`, `time_index`, `vis`, HNSW in verschlüsselten Stores AEAD-geschützt sein? | **Ja.** `.tseg` enthält das Lexikon (Klartextinhalt), SPEC §5.5 Nr. 4 verlangt für forensischen Schutz Verschlüsselung at rest. Kosten: kein zero-copy für verschlüsselte Stores. Alternative „Garantiegrenze dokumentieren“ ist nur zulässig, wenn README/SPEC es ausdrücklich nennen (`tools/check_wording.py`). |
-| **E-3** | SPEC §5.4 um Crash-Reihenfolge Phase A/B ergänzen (Protokoll WPS-10) und neuen `D-`Eintrag anlegen? | **Ja.** Ohne Regel ist das Verhalten zwischen Phase A und `CompactCutover` undefiniert. Geschützte Datei ⇒ Rückfrage. |
-| **E-4** | Neue Fehlervariante `ReplayBudgetExceeded { needed, limit }` (am Ende von `ContextraError`)? | **Ja.** `Storage(String)` ist nicht maschinell unterscheidbar; `size_of ≤ 24` bleibt erfüllt. |
-| **E-5** | Port-Erweiterung `CommitApplier::restore` und Delta-`FrozenViews` in `contextra-ports`? | **Ja, additiv, ohne Default.** Gegenstück Engine Schritt 2 (PLAN §14 beider Crates). |
-| **E-6** | `capabilities.toml`: `capabilities = ['wal-v3-hmac', …]` für `store` ersetzen (`mfw5-wal`, `lsm-compaction`, `crash-consistency`, `segments`); SPEC §6.4 „SST V5 offen“ korrigieren? | **Ja**, rein redaktionell; geschützte Dateien ⇒ Rückfrage. |
-
-**Entschieden 2026-12-10 (Nutzer):** E-1 Ja (`store_format` 7) · E-2 Ja (abgeleitete Dateien in verschlüsselten Stores AEAD) · E-3 Ja (SPEC §5.4 + neuer `D-`Eintrag) · E-4 Ja · E-5 Ja · E-6 Ja. Alle Pakete sind damit freigegeben.
+Reihenfolge: 1 und 2 sofort; 3 → 4 → 5 → 8; 6 und 7 unabhängig; 9 nach 7; 10 und 11 nach 6; 12 bis 14 zuletzt.
 
 ## 11. Teststrategie
 
-| Ebene | Inhalt |
-| --- | --- |
-| Rot zuerst | jeder Schritt benennt den Rotgrund; Nachweis im PR-Bericht |
-| Property | I-STO-8 (Restore ≡ Replay), Live ≡ Replay über `Insert/Retire/Cutover`, Segment-Roundtrip |
-| Crash-Matrix | Zeilen aus WPS-04 (Segment/Manifest), WPS-06 (Rewrite/Unlink/`sync_dir`, ENOSPC), WPS-10 (A/Frame/Aktivierung), WPS-09 (Header/`sync_dir`); je Zeile ein Test, danach `T-INV-1` |
-| Nebenläufigkeit | ≥ 50 Läufe bei WPS-05/06/07/10; Loom L1–L3 unverändert grün; keine neuen Locks ohne Rang in `lock_order.rs` **und** SPEC R-5 |
-| Fuzz | `CSG2`-Dekoder (neu), `MFW5`-Dekoder und SST-Leser (vorhanden) |
-| Messung | `E-ST1` (Flush-Delta), `E-ST2` (`fsync`-Variante), `E-S1` (Cache), Recovery mit Kill; Werte bleiben „Ziel mit Messgate“, bis R1 gemessen hat (`D-117`, §10.6) |
-| Gates | Zero-Panic `-F`, `D-93`, `api_surface_gate`, `docs_consistency`, `erasure_gates`, `cargo deny`; jedes neue Gate einmal absichtlich rot (R-12) |
+Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segment-Roundtrip. Crash-Matrix je Absturzpunkt (Flush, Purge, Cutover, `keys.hdr`), Restore-Tests mit `drop` ohne `close` (`close` verdeckt Lücken). Differenzial gegen `redb`. Fuzz: `MFW5`, SST, Manifest, `CSG2`. Loom `loom_gate`, `loom_txn`, `loom_sync_facade`. CI muss `fault` mit Feature ausführen (V-4).
 
 ## 12. Gates und Messungen
 
-Gates und Messvorhaben siehe §11 (Zeilen „Messung“, „Gates“); Messwerte bleiben „Ziel mit Messgate“ bis R1 (`D-117`).
-
-### 12.1 Prüfbefehle
-
-```sh
-cd crates/contextra-store/src
-
-# Gruppe 1: Befunde SB-01…SB-17
-grep -rn 'decode_vector_segment\|decode_text_segment' . | grep -v 'segments.rs'          # SB-01: leer
-grep -rn 'latest_fused_artifacts' ../../ --include=*.rs | grep -v '/tests/'              # SB-01/02
-grep -n 'SINGLETON_ARTIFACT_PREFIXES' lsm/ops/compaction.rs                              # SB-03
-grep -rn 'WitnessLayer::\(VectorSegments\|TextSegments\|Checkpoints\|Quarantine\)' . \
-  | grep -v 'erasure/journal.rs'                                                         # SB-04: leer
-grep -n 'gated_slots = ' lsm/ops/compaction.rs                                           # SB-05
-grep -rn 'encryption_passphrase\|"KDF"\|"SALT"\|keys\.hdr' . | grep -v tests             # SB-06
-grep -n 'warn!' lsm/recovery.rs | grep -i budget                                         # SB-08
-grep -n 'vfs.vfs().open' lsm/actor.rs                                                    # SB-09
-grep -rn 'vfs().read(&path)' wal/mfw5.rs                                                 # SB-10
-grep -rE '^\s*pub fn '        . | wc -l ; grep -rE '^\s*pub async fn ' . | wc -l         # SB-12: 371 / 86
-grep -rn 'HmacChainDiverged' .                                                           # SB-16
-
-# Gruppe 2: Baseline (Rust 1.89.0, --locked)
-cargo fmt --all -- --check
-cargo clippy -p contextra-store --all-targets --locked -- -D warnings
-cargo clippy --workspace --lib --bins --locked -- -F clippy::unwrap_used -F clippy::expect_used \
-  -F clippy::panic -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented -F clippy::unreachable
-cargo nextest run -p contextra-store
-RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_gate
-RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_txn
-cargo test -p contextra-arch-tests --locked
-python3 tools/docs_consistency.py
-```
+| Gate | Schwelle | Status am 11.12. |
+| --- | --- | --- |
+| `cargo test -p contextra-store --locked` | grün | 608/610 (V-3) |
+| Target `fault` mit Feature | grün | 19/19 |
+| `fsync` je Batch | ≤ 1 | nicht gemessen |
+| Block-Cache im Budget | ≤ Budget | rot |
+| `SYNC_AUSNAHMEN` Store | 9 → 0 | offen |
+| `pub fn` | ≤ 250 | 483 |
+| Kaltstart 100k, `open_close` ≤ 5 ms, `range_scan` ≤ 1,2 × `redb` | Ziel mit Messgate (`D-117`) | nicht gemessen |
+| Replay-RSS | < 64 MiB | Stand 10.12.: grün |
 
 ## 13. Risiken und Rückfall
 
-| Risiko | Wirkung | Gegenmaßnahme |
+| Risiko | Wirkung | Rückfall |
 | --- | --- | --- |
-| Segmentformat wird ohne Review Vertrag | Migrationspflicht ab 1.0 | `ver`-Feld, Fixtures, Review, Entscheidung E-1 vor WPS-02 |
-| Doppelanwendung von Frames `≤ S` nach `restore` | falsche Sichten, `WalApplyFailed` | `T-SEG-2`, Applier-Zähler |
-| `restore` ohne Engine-Gegenstück | Store grün, Produkt rot | Produktbeweis nur über `E2E-1`; PLAN-Status „T“ erst dann |
-| Delta-Kette erhöht Leseverstärkung | langsamere Suche | Merge-Schwelle messen (`E-ST1`), `vec`-Scan berührt nur SQ8-Region |
-| Verschlüsselte Segmente ohne zero-copy | Kaltstart/Suche langsamer | Heap-Puffer nur bei aktiver Verschlüsselung; Entscheidung E-2 mit Messung |
-| Handle-Besitz im Aktor (WPS-07) | Fehlerpfade bei Poison/Rotation | Crash-Matrix + `T-OUT-*`, 50× |
-| Löschkette Segmente (WPS-06) übersieht Dateiklasse | falsches `Sealed` | Roh-Scan über alle Klassen im Test, Positivkontrolle `D-102` |
-
-### 13.1 Offene Annahmen
-
-- Alle Aussagen sind statisch aus dem Quelltext abgeleitet; Kompilierung und Testläufe fehlen (siehe Kopf). Insbesondere SB-09 (Gate-Status `fsync`), SB-14 (Messwerte) und SB-15 (Zählweise R-9) sind **nicht** bestätigt.
-- Ob der Applier der Engine `freeze_at` heute als Vollkopie liefert, folgt aus dem Port-Typ (`Vec<(ChunkSlot,u32,Vec<f32>)>`); die Engine-Implementierung wurde nicht gelesen.
-- `fdatasync` statt `fsync` (WPS-07) ist keine Annahme, sondern Messgegenstand `E-ST2`.
-- Die Größenschätzungen (S/M/L) folgen PLAN §10; echte Zeilenzahlen erst nach WPS-01.
+| `CSG2` v1 friert ohne SQ8 ein | Migrationspflicht ab 1.0 | Schritt 3 vor jedem Release |
+| Kleinerer Block-Cache verlangsamt Lesen | Bench-Regress | Budget-Default messen, Wert konfigurierbar |
+| Codec-Umstellung ändert Bytes | Datenverlust | Golden aus altem Code, Revert je Format |
+| Umstellung auf `sys` ändert `fsync`-Reihenfolge | Verlust bei Crash | Crash-Matrix zuerst, ein Pfad je Commit |
+| Zerlegen von `open_full` | Recovery-Fehler | Differenzialtest, kein Verhaltenswechsel im selben Commit |
 
 ## 14. Offene Abhängigkeiten zu anderen Crates
 
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
-| `contextra-checkpoint` | Lease statt Pin, `LsmStorage::file_leases()` (checkpoint Schritt 3, WPS-06) | `crates/contextra-checkpoint/PLAN.md` §14 |
-| `contextra-crypto` | `keys.hdr`/`KeyManager`, `WalHmac` entfällt (WPS-09) | `crates/contextra-crypto/PLAN.md` §14 |
-| `contextra-ports` | `CommitApplier` (`restore`, `freeze_delta`), `StorageEngine`-Rückbau (WPS-03, WPS-12) | `crates/contextra-ports/PLAN.md` §14 |
-| `contextra-sys` | einziger Durable-Pfad (`sync_all`, `sync_dir`) | `crates/contextra-sys/PLAN.md` §14 |
-| `contextra-testkit` | Crash-Matrix und Kanarien (WPS-14) | `crates/contextra-testkit/PLAN.md` §14 |
-| `contextra-engine` | `EngineApplier::restore`, Altpfad-Rückbau (WPS-03, WPS-12) | `crates/contextra-engine/PLAN.md` §14 |
+| `contextra-vector` | Vektorlayout in `CSG2` (V-1); dortige Annahme „SQ8 vorhanden“ korrigieren | `crates/contextra-vector/PLAN.md` §14 |
+| `contextra-engine` | `restore`, Altpfad-Aufrufer in Tests (Schritt 13) | `crates/contextra-engine/PLAN.md` §14 |
+| `contextra-types` | Codec (Schritt 10), `docid-128` | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-ports` | `CommitApplier`, Rückbau der Schreib-API | `crates/contextra-ports/PLAN.md` §14 |
+| `contextra-sys` | Durable-Pfad (Schritt 11) | `crates/contextra-sys/PLAN.md` §14 |
+| `contextra-crypto` | `keys.hdr`, `derive_file_key`, `SB-22` | `crates/contextra-crypto/PLAN.md` §14 |
+| `contextra-checkpoint` | `file_leases()`, Schicht `Checkpoints` | `crates/contextra-checkpoint/PLAN.md` §14 |
+| `contextra-text` | letzter Produktionsnutzer des Altpfads | `crates/contextra-text/PLAN.md` §14 |
+| `contextra-testkit` | Crash-Matrix-Tabelle | `crates/contextra-testkit/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-11 (HEAD fefea00): Neufassung als Implementierungsspezifikation nach Wurzel-PLAN Rev. 2. Ist-Stand neu gezählt, Tests ausgeführt (Rust 1.97.0), Befunde V-1…V-5, Schritte 1…15 (ersetzen die offenen WPS/Q-Schritte; WPS-00…10 bleiben als Historie unten und im Fehlerinventar).
+
+### Frühere Einträge (unverändert übernommen)
 
 ### 15.1 Quellen der Analyse
 
