@@ -87,8 +87,9 @@ fn err(step: DurableStep) -> impl FnOnce(io::Error) -> DurableError {
 
 /// Dateisystem-Naht für Fehlerinjektion (Crash-/Fault-Harness, WP-8).
 pub trait FsOps {
-    /// Legt die Temp-Datei exklusiv an.
-    fn create_new(&self, path: &Path) -> io::Result<File>;
+    /// Legt die Temp-Datei exklusiv an. Bei `private` hat sie von Anfang an nur den Eigentümer
+    /// als Berechtigten (Unix `0600`, Windows Eigentümer-ACL), ohne Fenster mit Standardrechten.
+    fn create_new(&self, path: &Path, private: bool) -> io::Result<File>;
     /// Hook vor jedem Schreibzugriff.
     fn before_write(&self) -> io::Result<()>;
     /// `fsync` einer Datei.
@@ -108,8 +109,20 @@ pub trait FsOps {
 pub struct RealFs;
 
 impl FsOps for RealFs {
-    fn create_new(&self, path: &Path) -> io::Result<File> {
-        OpenOptions::new().write(true).create_new(true).open(path)
+    fn create_new(&self, path: &Path, private: bool) -> io::Result<File> {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let file = opts.open(path)?;
+        #[cfg(not(unix))]
+        if private {
+            crate::acl_win32::set_restrictive_file_acl(path)?;
+        }
+        Ok(file)
     }
     fn before_write(&self) -> io::Result<()> {
         Ok(())
@@ -133,17 +146,81 @@ impl FsOps for RealFs {
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Erzeugt einen prozess-, thread- und aufrufeindeutigen Temp-Pfad neben `dest`:
-/// `.{name}.{pid}.{seq}.{rand}.tmp`.
+/// Namensschema der Temp-Datei neben dem Ziel. Die Namen sind Format auf der Platte (`I-21`):
+/// Recovery erkennt verwaiste Reste daran.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TmpScheme {
+    /// `.{ziel}.{pid}.{seq}.tmp` (Standard; Vector-Index, Store-`RealFs`).
+    #[default]
+    Hidden,
+    /// `{ziel}.new.{pid}.{seq}` (Manifest: `MANIFEST.new.<pid>.<seq>`).
+    NewSuffix,
+}
+
+impl TmpScheme {
+    /// Erzeugt einen prozess- und aufrufeindeutigen Temp-Pfad neben `dest`.
+    #[must_use]
+    pub fn tmp_path(self, dest: &Path) -> PathBuf {
+        let parent = dest.parent().filter(|p| !p.as_os_str().is_empty());
+        let name = dest
+            .file_name()
+            .map_or_else(|| "index".to_string(), |s| s.to_string_lossy().into_owned());
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let tmp = match self {
+            Self::Hidden => format!(".{name}.{pid}.{seq}.tmp"),
+            Self::NewSuffix => format!("{name}.new.{pid}.{seq}"),
+        };
+        parent.map_or_else(|| PathBuf::from(&tmp), |p| p.join(&tmp))
+    }
+
+    /// Gehört `file_name` zu diesem Schema für das Ziel bzw. den Präfix `stem`?
+    fn matches(self, file_name: &str, stem: &str) -> bool {
+        match self {
+            Self::Hidden => file_name
+                .strip_prefix('.')
+                .is_some_and(|rest| rest.starts_with(stem) && file_name.ends_with(".tmp")),
+            Self::NewSuffix => file_name
+                .strip_prefix(stem)
+                .is_some_and(|rest| rest.starts_with(".new.")),
+        }
+    }
+
+    /// Entfernt verwaiste Temp-Dateien dieses Schemas zu `stem` nach einem Crash (nur reguläre
+    /// Dateien). Gibt die Anzahl zurück.
+    pub fn sweep(self, dir: &Path, stem: &str) -> io::Result<usize> {
+        let mut removed = 0;
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            if !self.matches(&entry.file_name().to_string_lossy(), stem) {
+                continue;
+            }
+            let is_regular_file = entry.file_type().map(|ft| ft.is_file()).unwrap_or(false);
+            if !is_regular_file {
+                continue;
+            }
+            std::fs::remove_file(entry.path())?;
+            removed += 1;
+        }
+        Ok(removed)
+    }
+}
+
+/// Optionen für atomares Schreiben ([`write_atomic_with`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AtomicWriteOptions {
+    /// Nur der Eigentümer darf lesen und schreiben (Unix `0600`, Windows Eigentümer-ACL);
+    /// gilt schon für die Temp-Datei und bleibt über `rename` erhalten (`D-123`).
+    pub private: bool,
+    /// Namensschema der Temp-Datei.
+    pub tmp_scheme: TmpScheme,
+}
+
+/// Erzeugt einen prozess- und aufrufeindeutigen Temp-Pfad neben `dest` im Standardschema
+/// [`TmpScheme::Hidden`]: `.{name}.{pid}.{seq}.tmp`.
 #[must_use]
 pub fn unique_tmp_path(dest: &Path) -> PathBuf {
-    let parent = dest.parent().filter(|p| !p.as_os_str().is_empty());
-    let name = dest
-        .file_name()
-        .map_or_else(|| "index".to_string(), |s| s.to_string_lossy().into_owned());
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = format!(".{name}.{}.{seq}.tmp", std::process::id());
-    parent.map_or_else(|| PathBuf::from(&tmp), |p| p.join(&tmp))
+    TmpScheme::Hidden.tmp_path(dest)
 }
 
 /// `fsync` einer Datei; einziger erlaubter Einstieg für Appends (WAL) außerhalb des Writers.
@@ -250,8 +327,19 @@ impl AtomicFileWriter<RealFs> {
 impl<F: FsOps> AtomicFileWriter<F> {
     /// Legt den Writer mit austauschbarer Dateisystem-Naht an (`create_new`).
     pub fn create_with(fs: F, dest: &Path) -> Result<Self, DurableError> {
-        let tmp = unique_tmp_path(dest);
-        let file = fs.create_new(&tmp).map_err(err(DurableStep::Create))?;
+        Self::create_with_opts(fs, dest, &AtomicWriteOptions::default())
+    }
+
+    /// Wie [`Self::create_with`], mit Rechte- und Namensoptionen.
+    pub fn create_with_opts(
+        fs: F,
+        dest: &Path,
+        opts: &AtomicWriteOptions,
+    ) -> Result<Self, DurableError> {
+        let tmp = opts.tmp_scheme.tmp_path(dest);
+        let file = fs
+            .create_new(&tmp, opts.private)
+            .map_err(err(DurableStep::Create))?;
         Ok(Self {
             fs,
             tmp,
@@ -339,29 +427,23 @@ impl<F: FsOps> Drop for AtomicFileWriter<F> {
 
 /// Schreibt `data` atomar nach `dest` (Wrapper um [`AtomicFileWriter`]).
 pub fn write_atomic_bytes(dest: &Path, data: &[u8]) -> Result<CommitReceipt, DurableError> {
-    let mut w = AtomicFileWriter::create(dest)?;
+    write_atomic_with(dest, data, &AtomicWriteOptions::default())
+}
+
+/// Schreibt `data` atomar nach `dest` mit [`AtomicWriteOptions`] (Rechte, Temp-Namensschema).
+pub fn write_atomic_with(
+    dest: &Path,
+    data: &[u8],
+    opts: &AtomicWriteOptions,
+) -> Result<CommitReceipt, DurableError> {
+    let mut w = AtomicFileWriter::create_with_opts(RealFs, dest, opts)?;
     w.write_all(data).map_err(err(DurableStep::Write))?;
     w.commit()
 }
 
 /// Entfernt verwaiste Temp-Dateien (`.{stem}*.tmp`) nach einem Crash. Gibt die Anzahl zurück.
 pub fn sweep_stale_tmp(dir: &Path, stem: &str) -> io::Result<usize> {
-    let prefix = format!(".{stem}");
-    let mut removed = 0;
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(&prefix) && name.ends_with(".tmp") {
-            let is_regular_file = entry.file_type().map(|ft| ft.is_file()).unwrap_or(false);
-            if !is_regular_file {
-                continue;
-            }
-            std::fs::remove_file(entry.path())?;
-            removed += 1;
-        }
-    }
-    Ok(removed)
+    TmpScheme::Hidden.sweep(dir, stem)
 }
 
 /// Durability-Zustand eines Index. Nach einem Sync-Fehler `poisoned` bis zum Neuladen.
@@ -431,9 +513,9 @@ mod tests {
         }
     }
     impl FsOps for Fault {
-        fn create_new(&self, p: &Path) -> io::Result<File> {
+        fn create_new(&self, p: &Path, private: bool) -> io::Result<File> {
             self.trip(DurableStep::Create)?;
-            RealFs.create_new(p)
+            RealFs.create_new(p, private)
         }
         fn before_write(&self) -> io::Result<()> {
             self.trip(DurableStep::Write)
@@ -645,8 +727,8 @@ mod tests {
     fn simulated_dir_sync_unsupported_maps_to_dir_sync_unavailable() {
         struct UnsupportedDirSyncFs(DurableStep);
         impl FsOps for UnsupportedDirSyncFs {
-            fn create_new(&self, p: &Path) -> io::Result<File> {
-                RealFs.create_new(p)
+            fn create_new(&self, p: &Path, private: bool) -> io::Result<File> {
+                RealFs.create_new(p, private)
             }
             fn before_write(&self) -> io::Result<()> {
                 Ok(())
@@ -715,5 +797,56 @@ mod tests {
         assert!(d.path().join(".idx.hnsw.dir.tmp").is_dir());
         #[cfg(unix)]
         assert!(d.path().join(".idx.hnsw.link.tmp").is_symlink());
+    }
+
+    /// Golden (I-21): beide Temp-Schemata bleiben bytegleich; `private` setzt 0600 schon an der
+    /// Temp-Datei; das Aufräumen erfasst je Schema nur die eigenen Reste.
+    #[test]
+    fn write_atomic_private_sets_0600_and_scheme() {
+        let d = tempfile::tempdir().unwrap();
+        let pid = std::process::id();
+
+        let hidden = TmpScheme::Hidden.tmp_path(&d.path().join("idx.hnsw"));
+        let name = hidden.file_name().unwrap().to_string_lossy().into_owned();
+        let prefix = format!(".idx.hnsw.{pid}.");
+        assert!(
+            name.starts_with(&prefix) && name.ends_with(".tmp"),
+            "{name}"
+        );
+        let seq = &name[prefix.len()..name.len() - ".tmp".len()];
+        assert!(seq.parse::<u64>().is_ok(), "{name}");
+
+        let manifest = TmpScheme::NewSuffix.tmp_path(&d.path().join("MANIFEST"));
+        let name = manifest.file_name().unwrap().to_string_lossy().into_owned();
+        let prefix = format!("MANIFEST.new.{pid}.");
+        assert!(name.starts_with(&prefix), "{name}");
+        assert!(name[prefix.len()..].parse::<u64>().is_ok(), "{name}");
+
+        let opts = AtomicWriteOptions {
+            private: true,
+            tmp_scheme: TmpScheme::NewSuffix,
+        };
+        let dest = d.path().join("MANIFEST");
+        let receipt = write_atomic_with(&dest, b"geheim", &opts).unwrap();
+        assert_eq!(receipt.bytes, 6);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"geheim");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dest).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        // Standard bleibt das bisherige Verhalten (Hidden, ohne Rechteeinschränkung).
+        assert_eq!(AtomicWriteOptions::default().tmp_scheme, TmpScheme::Hidden);
+        assert!(!AtomicWriteOptions::default().private);
+
+        std::fs::write(d.path().join(format!("MANIFEST.new.{pid}.7")), b"x").unwrap();
+        std::fs::write(d.path().join(".MANIFEST.1.2.tmp"), b"x").unwrap();
+        std::fs::write(d.path().join("MANIFEST.newer"), b"x").unwrap();
+        assert_eq!(TmpScheme::NewSuffix.sweep(d.path(), "MANIFEST").unwrap(), 1);
+        assert_eq!(TmpScheme::Hidden.sweep(d.path(), "MANIFEST").unwrap(), 1);
+        assert!(dest.exists());
+        assert!(d.path().join("MANIFEST.newer").exists());
     }
 }
