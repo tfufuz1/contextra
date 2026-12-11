@@ -18,7 +18,6 @@ default = []
 test-hooks = []
 memory-only-storage = []
 fault-injection = []
-docid-128 = ["contextra-types/docid-128"]
 
 [target.'cfg(contextra_loom)'.dependencies]
 loom = "0.7"

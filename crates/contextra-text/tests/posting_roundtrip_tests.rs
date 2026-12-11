@@ -125,7 +125,6 @@ fn test_posting_defensive_declared_count_exceeds_buffer() {
 }
 
 // 64-Bit-Grenze; das 128-Bit-Pendant steht in `test_v2_roundtrip_beyond_u64`.
-#[cfg(not(feature = "docid-128"))]
 #[test]
 fn test_posting_defensive_doc_id_overflow() {
     // First doc_id u64::MAX, second doc_id delta 1 -> overflow
@@ -148,7 +147,7 @@ fn test_posting_defensive_doc_id_overflow() {
     assert!(res.is_err(), "DocId overflow must fail closed");
 }
 
-/// Golden-Bytes des V2-Formats: gelten unverändert mit und ohne `docid-128`.
+/// Golden-Bytes des V2-Formats.
 #[test]
 fn test_v2_golden_bytes_are_feature_independent() {
     let list = PostingList::empty()
@@ -162,33 +161,4 @@ fn test_v2_golden_bytes_are_feature_independent() {
             .as_slice(),
         list.as_slice()
     );
-}
-
-#[cfg(feature = "docid-128")]
-#[test]
-fn test_v2_roundtrip_beyond_u64() {
-    let list = [7u128, (1 << 100) + 7, u128::MAX - 1, u128::MAX]
-        .into_iter()
-        .fold(PostingList::empty(), |l, id| {
-            l.upsert(Posting::new(DocId::new(id), 3, 9))
-        });
-    let bytes = list.encode_compact().expect("encode");
-    assert_eq!(
-        PostingList::decode_compact(&bytes)
-            .expect("decode")
-            .as_slice(),
-        list.as_slice()
-    );
-
-    // u128::MAX gefolgt von Delta 1 -> Additionsüberlauf.
-    let mut sum_overflow = vec![b'P', b'L', 2, 0, 2];
-    sum_overflow.extend([0xff; 18]);
-    sum_overflow.extend([0x03, 1, 1, 1, 1, 1]);
-    assert!(PostingList::decode_compact(&sum_overflow).is_err());
-
-    // 19 Bytes mit Überlaufbit müssen abgewiesen werden.
-    let mut overflow = vec![b'P', b'L', 2, 0, 1];
-    overflow.extend([0xff; 18]);
-    overflow.extend([0x04, 1, 1]);
-    assert!(PostingList::decode_compact(&overflow).is_err());
 }

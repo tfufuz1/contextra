@@ -161,23 +161,12 @@ impl std::fmt::Display for CollectionId {
 
 /// Internal document identifier.
 ///
-/// Under the default configuration, `DocId` wraps a 64-bit primitive (`u64`).
-/// When feature `docid-128` is enabled (ADR-082), `DocId` wraps a 128-bit primitive (`u128`),
-/// using 16-byte BLAKE3 truncation for deterministic, stateless key hashing.
-#[cfg(not(feature = "docid-128"))]
+/// Fest 64 Bit (`u64`, I-TYP-3); kein Feature ändert die Breite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(transparent)]
 // ANCHOR[contextra-types:ID-DOC]
 pub struct DocId(pub u64);
 
-#[cfg(feature = "docid-128")]
-/// Internal document identifier (128-bit variant).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[repr(C, align(16))]
-// ANCHOR[contextra-types:ID-DOC-128]
-pub struct DocId(pub u128);
-
-#[cfg(not(feature = "docid-128"))]
 impl DocId {
     /// Maximum possible `DocId` value (`u64::MAX`).
     pub const MAX: Self = Self(u64::MAX);
@@ -228,53 +217,12 @@ impl DocId {
     }
 }
 
-#[cfg(feature = "docid-128")]
-impl DocId {
-    /// Maximum possible `DocId` value (`u128::MAX`).
-    pub const MAX: Self = Self(u128::MAX);
-    /// Minimum possible `DocId` value (`0`).
-    pub const MIN: Self = Self(0);
-
-    /// Creates a new `DocId` wrapping the provided `u128` identifier.
-    #[inline]
-    pub const fn new(id: u128) -> Self {
-        Self(id)
-    }
-
-    /// Returns the inner raw `u128` identifier.
-    #[inline]
-    pub const fn inner(self) -> u128 {
-        self.0
-    }
-
-    /// Returns the lower 64 bits of the identifier for backwards compatibility.
-    #[inline]
-    #[allow(clippy::cast_possible_truncation)]
-    pub const fn as_u64(self) -> u64 {
-        self.0 as u64
-    }
-
-    /// Derives a 128-bit `DocId` from a string key using the first 16 bytes (128 bits) of its BLAKE3 hash.
-    ///
-    /// # ADR-082 128-Bit BLAKE3 Truncation
-    /// BLAKE3-128 is a deterministic, stateless function of the original key.
-    /// Unlike UUIDv7, it requires no stateful key-to-ID mapping table and preserves
-    /// collision probability p(k) ≈ 10^-15 at 1 trillion documents.
-    pub fn from_key(key: &str) -> Result<Self> {
-        if key.is_empty() {
-            return Err(ContextraError::InvalidInput("Key cannot be empty".into()));
-        }
-        Ok(Self(hash_key_u128(key)))
-    }
-}
-
 impl From<u64> for DocId {
     fn from(id: u64) -> Self {
-        Self(id as _)
+        Self(id)
     }
 }
 
-#[cfg(not(feature = "docid-128"))]
 impl TryFrom<u128> for DocId {
     type Error = ContextraError;
 
@@ -285,20 +233,13 @@ impl TryFrom<u128> for DocId {
     }
 }
 
-#[cfg(feature = "docid-128")]
-impl From<u128> for DocId {
-    fn from(id: u128) -> Self {
-        Self(id)
-    }
-}
-
 impl std::fmt::Display for DocId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "DocId({})", self.0)
     }
 }
 
-#[cfg(all(test, not(feature = "docid-128")))]
+#[cfg(test)]
 mod doc_id_conversion_tests {
     use super::DocId;
 
@@ -341,17 +282,10 @@ impl EntityId {
     }
 
     /// Creates an `EntityId` directly from a `DocId`.
-    #[cfg(not(feature = "docid-128"))]
     pub fn from_doc_id(doc_id: DocId) -> Self {
         Self(doc_id.inner())
     }
 
-    /// Creates an `EntityId` directly from a `DocId`.
-    #[cfg(feature = "docid-128")]
-    pub fn from_doc_id(doc_id: DocId) -> Self {
-        Self(doc_id.as_u64())
-    }
-
     /// Derives an `EntityId` from a string key using the first 8 bytes of its BLAKE3 hash.
     ///
     /// # Errors
@@ -360,22 +294,8 @@ impl EntityId {
     /// # Infallible Fallback
     /// If you need the old infallible behaviour (parse-as-u64 or hash), use `EntityId::from(key)` directly.
     /// Prefer this fallible variant for consistency with `DocId` at API boundaries.
-    #[cfg(not(feature = "docid-128"))]
     pub fn from_key(key: &str) -> Result<Self> {
         DocId::from_key(key).map(|d| Self(d.inner()))
-    }
-
-    /// Derives an `EntityId` from a string key using the first 8 bytes of its BLAKE3 hash.
-    ///
-    /// # Errors
-    /// Returns `ContextraError::InvalidInput` if `key` is empty, mirroring `DocId::from_key`.
-    ///
-    /// # Infallible Fallback
-    /// If you need the old infallible behaviour (parse-as-u64 or hash), use `EntityId::from(key)` directly.
-    /// Prefer this fallible variant for consistency with `DocId` at API boundaries.
-    #[cfg(feature = "docid-128")]
-    pub fn from_key(key: &str) -> Result<Self> {
-        DocId::from_key(key).map(|d| Self(d.as_u64()))
     }
 }
 
@@ -391,15 +311,6 @@ fn hash_key_u64(s: &str) -> u64 {
     let mut buf = [0u8; 8];
     buf.copy_from_slice(&hash.as_bytes()[..8]);
     u64::from_le_bytes(buf)
-}
-
-#[inline]
-#[cfg(feature = "docid-128")]
-fn hash_key_u128(s: &str) -> u128 {
-    let hash = blake3::hash(s.as_bytes());
-    let mut buf = [0u8; 16];
-    buf.copy_from_slice(&hash.as_bytes()[..16]);
-    u128::from_le_bytes(buf)
 }
 
 impl From<&str> for EntityId {

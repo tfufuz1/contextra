@@ -5,7 +5,7 @@
 //! - `CGE3` (Entität): Magic 4 B · Version 1 B · `EntityId` u64 LE · Name, Typ je u32-Länge + UTF-8.
 //! - `CGP3` (Kantenpayload): Magic · Version · Gewicht f32 LE · `Option<DocId>` · Business-Fenster
 //!   von/bis als `Option<i64>`. Jede Option trägt ein Tag-Byte (0 = keine, 1 = vorhanden).
-//!   `DocId` ist immer 16 Byte (u128 LE), damit das Format nicht vom Feature `docid-128` abhängt.
+//!   `DocId` steht immer als 16 Byte (u128 LE) im Format; die Breite im Code (u64) ändert es nicht.
 //!
 //! Attribute einer Entität und die `TxId`-Fenster einer Kante werden nicht kodiert: Sie entfallen
 //! mit `G5` (PLAN §5.3). Altformate und unbekannte Versionen ergeben [`CodecError::Incompatible`],
@@ -111,26 +111,14 @@ pub fn decode_edge_payload(bytes: &[u8]) -> Result<PersistedEdgePayload, CodecEr
     })
 }
 
-#[cfg(not(feature = "docid-128"))]
 fn doc_raw(doc: DocId) -> u128 {
     u128::from(doc.inner())
 }
 
-#[cfg(feature = "docid-128")]
-fn doc_raw(doc: DocId) -> u128 {
-    doc.inner()
-}
-
-#[cfg(not(feature = "docid-128"))]
 fn doc_id(raw: u128) -> Result<DocId, CodecError> {
     u64::try_from(raw)
         .map(DocId::new)
         .map_err(|_| CodecError::Corrupt("DocId über 64 Bit".into()))
-}
-
-#[cfg(feature = "docid-128")]
-fn doc_id(raw: u128) -> Result<DocId, CodecError> {
-    Ok(DocId::new(raw))
 }
 
 fn put_str(out: &mut Vec<u8>, s: &str) -> Result<(), CodecError> {

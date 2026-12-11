@@ -179,12 +179,7 @@ pub fn kv_key(tenant: TenantId, collection: &str, doc: DocId) -> Vec<u8> {
     k
 }
 
-/// `DocId` ist je nach Feature `docid-128` ein `u64` oder `u128`; die Konversion ist
-/// nur in der 128-Bit-Variante überflüssig.
-#[allow(
-    clippy::useless_conversion,
-    reason = "Breite von DocId hängt vom Feature docid-128 ab"
-)]
+/// Kodiert die `DocId` als 16 Byte big-endian (Modellformat unabhängig von der Breite).
 fn doc_bytes(doc: DocId) -> [u8; 16] {
     u128::from(doc.0).to_be_bytes()
 }

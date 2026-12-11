@@ -147,11 +147,9 @@ async fn test_auto_extraction_enabled_creates_edges() {
 
     #[cfg(feature = "entity-extraction")]
     {
-        // `auto-extraction-opt-out` übersteuert den Laufzeitmodus `Enabled`.
-        let active = !cfg!(feature = "auto-extraction-opt-out");
         assert_eq!(
             mock_llm.call_count.load(Ordering::SeqCst),
-            usize::from(active),
+            1,
             "LLM is called once exactly when extraction is compiled in and enabled"
         );
 
@@ -163,10 +161,9 @@ async fn test_auto_extraction_enabled_creates_edges() {
             .neighbors(alice_id)
             .await
             .expect("neighbors");
-        assert_eq!(
+        assert!(
             neighbors.contains(&acme_id),
-            active,
-            "Edge from Alice to Acme must exist exactly when extraction is active"
+            "Edge from Alice to Acme must exist when extraction is active"
         );
     }
 }
@@ -211,11 +208,9 @@ async fn test_auto_extraction_low_confidence_ignored() {
 
     #[cfg(feature = "entity-extraction")]
     {
-        // `auto-extraction-opt-out` übersteuert den Laufzeitmodus `Enabled`.
-        let active = !cfg!(feature = "auto-extraction-opt-out");
         assert_eq!(
             mock_llm.call_count.load(Ordering::SeqCst),
-            usize::from(active),
+            1,
             "LLM is called exactly when extraction is active"
         );
 
@@ -306,31 +301,23 @@ async fn test_auto_extraction_default_config_creates_edges_in_graph_index() {
 
     #[cfg(feature = "entity-extraction")]
     {
-        if cfg!(not(feature = "auto-extraction-opt-out")) {
-            assert_eq!(
-                mock_llm.call_count.load(Ordering::SeqCst),
-                1,
-                "AutoExtractionConfig::default() should trigger LLM call"
-            );
+        assert_eq!(
+            mock_llm.call_count.load(Ordering::SeqCst),
+            1,
+            "AutoExtractionConfig::default() should trigger LLM call"
+        );
 
-            let carol_id = contextra_types::EntityId::from_key("Carol").expect("Carol entity id");
-            let proj_id =
-                contextra_types::EntityId::from_key("ProjectX").expect("ProjectX entity id");
-            let neighbors = col
-                .graph_index()
-                .neighbors(carol_id)
-                .await
-                .expect("neighbors");
-            assert!(
-                neighbors.contains(&proj_id),
-                "Graph index must contain auto-extracted relationship between Carol and ProjectX"
-            );
-        } else {
-            assert_eq!(
-                mock_llm.call_count.load(Ordering::SeqCst),
-                0,
-                "When opt-out feature is active, default config must not trigger LLM"
-            );
-        }
+        let carol_id = contextra_types::EntityId::from_key("Carol").expect("Carol entity id");
+        let proj_id =
+            contextra_types::EntityId::from_key("ProjectX").expect("ProjectX entity id");
+        let neighbors = col
+            .graph_index()
+            .neighbors(carol_id)
+            .await
+            .expect("neighbors");
+        assert!(
+            neighbors.contains(&proj_id),
+            "Graph index must contain auto-extracted relationship between Carol and ProjectX"
+        );
     }
 }

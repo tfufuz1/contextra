@@ -109,8 +109,6 @@ async fn test_rule_based_extraction_provenance_100_percent() {
 
     #[cfg(feature = "entity-extraction")]
     {
-        // `auto-extraction-opt-out` übersteuert den Laufzeitmodus `Enabled`.
-        let active = !cfg!(feature = "auto-extraction-opt-out");
         col.graph_index().compact();
 
         let expected_doc_id = DocId::from_key(doc_id_str).expect("DocId");
@@ -121,7 +119,7 @@ async fn test_rule_based_extraction_provenance_100_percent() {
         let edge1_doc = col.graph_index().source_doc_id_at(alice_id, acme_id);
         assert_eq!(
             edge1_doc,
-            active.then_some(expected_doc_id),
+            Some(expected_doc_id),
             "100% Provenance assertion failed for Alice -> Acme edge"
         );
 
@@ -131,7 +129,7 @@ async fn test_rule_based_extraction_provenance_100_percent() {
         let edge2_doc = col.graph_index().source_doc_id_at(bob_id, berlin_id);
         assert_eq!(
             edge2_doc,
-            active.then_some(expected_doc_id),
+            Some(expected_doc_id),
             "100% Provenance assertion failed for Bob -> Berlin edge"
         );
 
@@ -141,7 +139,7 @@ async fn test_rule_based_extraction_provenance_100_percent() {
         let edge3_doc = col.graph_index().source_doc_id_at(carol_id, team_id);
         assert_eq!(
             edge3_doc,
-            active.then_some(expected_doc_id),
+            Some(expected_doc_id),
             "100% Provenance assertion failed for Carol -> TeamX edge"
         );
     }

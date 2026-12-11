@@ -4,7 +4,6 @@
 //! Altformate (bincode, rohes `f32`) und unbekannte Versionen ergeben `Incompatible`.
 
 #![allow(clippy::indexing_slicing)] // Testcode: Byte-Positionen der Golden-Fixtures
-#![allow(clippy::useless_conversion)] // `u64 → DocId`: nur mit `docid-128` eine echte Umwandlung
 
 use contextra_graph::codec::{
     decode_edge_payload, decode_entity, encode_edge_payload, encode_entity, CodecError, EDGE_MAGIC,
@@ -164,7 +163,7 @@ proptest! {
     ) {
         let p = PersistedEdgePayload {
             weight: w,
-            source_doc_id: doc.map(|d| DocId::new(d.into())),
+            source_doc_id: doc.map(DocId::new),
             business_valid_from: from,
             business_valid_to: to,
         };

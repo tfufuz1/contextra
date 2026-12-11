@@ -482,12 +482,7 @@ async fn alloc_budget_gate() {
     let (allocs_idx, _, bytes_idx) = get_stats();
 
     const MAX_INDEX_ALLOCS: u64 = 24_000_000;
-    // `docid-128` verbreitert jedes Posting; gemessen 3_650_338_210 B (Debug, 2026-12-05).
-    const MAX_INDEX_BYTES: u64 = if cfg!(feature = "docid-128") {
-        4_600_000_000
-    } else {
-        2_900_000_000
-    };
+    const MAX_INDEX_BYTES: u64 = 2_900_000_000;
     assert!(
         allocs_idx <= MAX_INDEX_ALLOCS,
         "Index pipeline allocations ({}) exceeded budget limit ({})",
