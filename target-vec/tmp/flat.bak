@@ -1,0 +1,487 @@
+//! Exakter Flat-Scan über SQ8-Codes mit `f32`-Rescoring als Grundpfad (SPEC §8.3, `D-70`).
+//!
+//! Bis `flat_threshold` Vektoren je Collection gibt es keinen HNSW-Graphen:
+//! `FlatIndex` durchsucht alle erlaubten Slots (`allowed: &RoaringBitmap`) exakt
+//! über 8-Bit-quantisierte Codes (SQ8) und berechnet für die Top `max(2·k, 64)`
+//! Kandidaten die exakte `f32`-Distanz nach.
+//!
+//! **SQ8 je Vektor (`F08`, `VEC-WP-20`).** Jeder Vektor trägt eine eigene affine Kalibrierung
+//! `x̂ᵢ = lo + step · cᵢ` mit `lo = min x`, `step = (max x − min x)/255`. Es gibt keinen globalen
+//! Bereich, der geclippt werden könnte, und keine Drift. Der Grobscan rechnet asymmetrisch:
+//! die Anfrage bleibt `f32`, nur die gespeicherten Vektoren sind quantisiert. Damit gilt
+//! `q·x̂ = lo·Σq + step·Σ qᵢcᵢ` ohne Offset-Fehler. Fehlerschranke je Komponente: `|xᵢ − x̂ᵢ| ≤ step/2`,
+//! also `|q·x − q·x̂| ≤ ‖q‖₁ · step/2`. Die Codes liegen nur im Speicher (die Persistenz speichert
+//! Roh-`f32`), eine Formatänderung auf der Platte entfällt.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+use std::sync::Arc;
+
+use roaring::RoaringBitmap;
+
+use crate::distance::{compute_distance_trusted, try_dot_product_u8, validate_vector};
+use crate::error::{Result, VectorError};
+use crate::types::{ChunkSlot, DistanceMetric};
+
+/// Slots je Seite. Eine Seite ist die Einheit für Copy-on-Write: ein Snapshot teilt alle Seiten,
+/// der Schreiber kopiert höchstens die Seite, die ein Leser noch hält (SPEC §6.9, `PLAN` §5.3).
+pub const PAGE_SLOTS: usize = 128;
+
+/// Größter erlaubter Abstand eines neuen Slots hinter dem bisher höchsten Slot. Schützt vor
+/// unbegrenzter Allokation durch einen fehlerhaften Slot (gleiche Grenze wie die HNSW-Slot-Tabelle).
+pub const MAX_SLOT_GAP: u32 = 1 << 20;
+
+/// Affine SQ8-Kalibrierung eines Vektors: `x̂ᵢ = lo + step · cᵢ`.
+#[derive(Debug, Clone, Copy, Default)]
+struct Sq8Params {
+    lo: f32,
+    step: f32,
+    /// `Σ cᵢ` (Offset-Korrektur im Integer-Skalarprodukt).
+    csum: f32,
+    /// `‖x̂‖²` der Rekonstruktion (für Euklid und Kosinus im Grobscan).
+    norm_sq: f32,
+}
+
+/// Quantisiert `vector` mit eigener Kalibrierung nach `out`.
+fn quantize_into(vector: &[f32], out: &mut [u8]) -> Sq8Params {
+    let (lo, hi) = vector
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &x| {
+            (lo.min(x), hi.max(x))
+        });
+    if !lo.is_finite() || !hi.is_finite() {
+        return Sq8Params::default();
+    }
+    let step = (hi - lo) / 255.0;
+    let inv = if step > 0.0 { 1.0 / step } else { 0.0 };
+    let mut norm_sq = 0.0f32;
+    let mut csum = 0u32;
+    for (c, &x) in out.iter_mut().zip(vector) {
+        // Wertebereich durch `lo`/`hi` begrenzt; `clamp` fängt Rundung ab.
+        let code = ((x - lo) * inv).round().clamp(0.0, 255.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let code = code as u8;
+        *c = code;
+        csum = csum.saturating_add(u32::from(code));
+        let r = lo + step * f32::from(code);
+        norm_sq += r * r;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let csum = csum as f32;
+    Sq8Params {
+        lo,
+        step,
+        csum,
+        norm_sq,
+    }
+}
+
+/// Anfrage für den Grobscan: ebenfalls affin quantisiert, dazu die exakte Norm.
+#[derive(Debug, Default)]
+struct Query {
+    code: Vec<u8>,
+    params: Sq8Params,
+    /// `n` als `f32` (Offset-Term `n · lo_q · lo_x`).
+    n: f32,
+    /// Exaktes `‖q‖²`.
+    norm_sq: f32,
+}
+
+impl Query {
+    fn prepare(&mut self, query: &[f32]) {
+        self.code.clear();
+        self.code.resize(query.len(), 0);
+        self.params = quantize_into(query, &mut self.code);
+        #[allow(clippy::cast_precision_loss)]
+        let n = query.len() as f32;
+        self.n = n;
+        self.norm_sq = query.iter().map(|x| x * x).sum();
+    }
+}
+
+/// Grobdistanz zwischen quantisierter Anfrage und SQ8-Vektor (kleiner = besser).
+///
+/// `q̂·x̂ = n·a·b + a·s·Σc + t·b·Σd + t·s·Σdᵢcᵢ` mit `q̂ = a + t·d`, `x̂ = b + s·c`; nur `Σdᵢcᵢ`
+/// läuft über den SIMD-Kernel (`u8`×`u8`, `u32`-Akkumulator).
+#[inline]
+fn sq8_distance(metric: DistanceMetric, q: &Query, code: &[u8], x: Sq8Params) -> Result<f32> {
+    let qp = q.params;
+    #[allow(clippy::cast_precision_loss)]
+    let dc = try_dot_product_u8(&q.code, code)? as f32;
+    let dot = q.n * qp.lo * x.lo
+        + qp.lo * x.step * x.csum
+        + qp.step * x.lo * qp.csum
+        + qp.step * x.step * dc;
+    Ok(match metric {
+        DistanceMetric::Euclidean => q.norm_sq - 2.0 * dot + x.norm_sq,
+        DistanceMetric::DotProduct => -dot,
+        DistanceMetric::Cosine => {
+            let denom = (q.norm_sq * x.norm_sq).sqrt();
+            if denom <= f32::EPSILON {
+                1.0
+            } else {
+                1.0 - dot / denom
+            }
+        }
+    })
+}
+
+/// Wiederverwendbarer Arbeitsspeicher für [`FlatIndex::search_into`] (Anfrage-Codes, Heap).
+#[derive(Debug, Default)]
+pub struct FlatScratch {
+    query: Query,
+    heap: BinaryHeap<HeapCandidate>,
+}
+
+/// Eine Seite fester Größe: SQ8-Codes und `f32`-Rohvektoren für `PAGE_SLOTS` aufeinanderfolgende Slots.
+#[derive(Debug, Clone)]
+struct Page {
+    codes: Vec<u8>,
+    params: Vec<Sq8Params>,
+    raw: Vec<f32>,
+    /// Bit `i` gesetzt ⇔ Slot `page_start + i` trägt einen Vektor.
+    present: u128,
+}
+
+impl Page {
+    fn new(dimension: usize) -> Self {
+        Self {
+            codes: vec![0; PAGE_SLOTS.saturating_mul(dimension)],
+            params: vec![Sq8Params::default(); PAGE_SLOTS],
+            raw: vec![0.0; PAGE_SLOTS.saturating_mul(dimension)],
+            present: 0,
+        }
+    }
+
+    #[inline]
+    fn has(&self, off: usize) -> bool {
+        off < PAGE_SLOTS && (self.present >> off) & 1 == 1
+    }
+}
+
+/// Zerlegt einen Slot in (Seite, Versatz in der Seite).
+#[inline]
+fn locate(slot: u32) -> Option<(usize, usize)> {
+    let Ok(idx) = usize::try_from(slot) else {
+        return None;
+    };
+    Some((idx / PAGE_SLOTS, idx % PAGE_SLOTS))
+}
+
+/// Bereich `off * dim .. (off + 1) * dim` innerhalb einer Seite.
+#[inline]
+fn span(off: usize, dimension: usize) -> Option<std::ops::Range<usize>> {
+    let start = off.checked_mul(dimension)?;
+    Some(start..start.checked_add(dimension)?)
+}
+
+/// Max-Heap-Eintrag für die begrenzte Top-`rescore_k`-Vorauswahl.
+#[derive(Debug, Clone, Copy)]
+struct HeapCandidate {
+    distance: f32,
+    slot: u32,
+}
+
+impl PartialEq for HeapCandidate {
+    fn eq(&self, other: &Self) -> bool {
+        self.distance.to_bits() == other.distance.to_bits() && self.slot == other.slot
+    }
+}
+
+impl Eq for HeapCandidate {}
+
+impl PartialOrd for HeapCandidate {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for HeapCandidate {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.distance
+            .total_cmp(&other.distance)
+            .then_with(|| self.slot.cmp(&other.slot))
+    }
+}
+
+/// Exakter Flat-Index über SQ8-Codes mit `f32`-Rescoring (SPEC §8.3).
+///
+/// Adressiert direkt über den Slot (Seite = `slot / PAGE_SLOTS`), ohne Positionstabelle.
+/// `clone` ist billig (nur Seitenzeiger) und liefert einen unveränderlichen Snapshot für Leser.
+#[derive(Debug, Clone)]
+pub struct FlatIndex {
+    dimension: usize,
+    metric: DistanceMetric,
+    pages: Vec<Option<Arc<Page>>>,
+    len: usize,
+    /// Eins hinter dem höchsten belegten Slot (`0` bei leerem Index).
+    next_slot: u32,
+}
+
+impl FlatIndex {
+    /// Erzeugt einen leeren `FlatIndex`.
+    pub fn new(dimension: usize, metric: DistanceMetric) -> Result<Self> {
+        if dimension == 0 {
+            return Err(VectorError::InvalidInput(
+                "FlatIndex dimension must be greater than 0".into(),
+            ));
+        }
+        Ok(Self {
+            dimension,
+            metric,
+            pages: Vec::new(),
+            len: 0,
+            next_slot: 0,
+        })
+    }
+
+    /// Fügt einen Vektor für `slot` ein (oder überschreibt ihn bei erneutem Aufruf).
+    ///
+    /// Prüft Dimension, NaN/Inf und den Slot-Abstand ([`MAX_SLOT_GAP`]), bevor Daten
+    /// gespeichert werden. Eine von einem Snapshot geteilte Seite wird vorher kopiert.
+    pub fn insert(&mut self, slot: ChunkSlot, vector: &[f32]) -> Result<()> {
+        if vector.len() != self.dimension {
+            return Err(VectorError::DimensionMismatch {
+                expected: self.dimension,
+                actual: vector.len(),
+            });
+        }
+        validate_vector(vector)?;
+        if slot.0 > self.next_slot.saturating_add(MAX_SLOT_GAP) {
+            return Err(VectorError::InvalidInput(format!(
+                "slot {} liegt mehr als {MAX_SLOT_GAP} hinter dem höchsten Slot {}",
+                slot.0, self.next_slot
+            )));
+        }
+        let (page_idx, off) =
+            locate(slot.0).ok_or_else(|| VectorError::Index("ChunkSlot overflows usize".into()))?;
+        let range = span(off, self.dimension)
+            .ok_or_else(|| VectorError::Index("FlatIndex offset overflow".into()))?;
+
+        if page_idx >= self.pages.len() {
+            self.pages.resize(page_idx.saturating_add(1), None);
+        }
+        let dimension = self.dimension;
+        let entry = self
+            .pages
+            .get_mut(page_idx)
+            .ok_or_else(|| VectorError::Index("FlatIndex page missing".into()))?;
+        let page = Arc::make_mut(entry.get_or_insert_with(|| Arc::new(Page::new(dimension))));
+        let code = page
+            .codes
+            .get_mut(range.clone())
+            .ok_or_else(|| VectorError::Index("FlatIndex code range out of bounds".into()))?;
+        let params = quantize_into(vector, code);
+        *page
+            .params
+            .get_mut(off)
+            .ok_or_else(|| VectorError::Index("FlatIndex params out of bounds".into()))? = params;
+        page.raw
+            .get_mut(range)
+            .ok_or_else(|| VectorError::Index("FlatIndex raw range out of bounds".into()))?
+            .copy_from_slice(vector);
+        if !page.has(off) {
+            page.present |= 1u128 << off;
+            self.len = self.len.saturating_add(1);
+        }
+        self.next_slot = self.next_slot.max(slot.0.saturating_add(1));
+        Ok(())
+    }
+
+    /// Anzahl gespeicherter Vektoren.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// `true`, wenn der Index leer ist.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Eins hinter dem höchsten belegten Slot (`0` bei leerem Index).
+    #[inline]
+    pub fn next_slot(&self) -> u32 {
+        self.next_slot
+    }
+
+    /// Dimension der gespeicherten Vektoren.
+    #[inline]
+    pub fn dimension(&self) -> usize {
+        self.dimension
+    }
+
+    /// Distanzmetrik dieses Index.
+    #[inline]
+    pub fn metric(&self) -> DistanceMetric {
+        self.metric
+    }
+
+    #[inline]
+    fn page_of(&self, slot: u32) -> Option<(&Page, usize)> {
+        let (page_idx, off) = locate(slot)?;
+        let page = self.pages.get(page_idx)?.as_deref()?;
+        page.has(off).then_some((page, off))
+    }
+
+    /// Liefert den gespeicherten `f32`-Rohvektor für `slot`, falls vorhanden.
+    #[inline]
+    pub fn get_raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
+        let (page, off) = self.page_of(slot.0)?;
+        page.raw.get(span(off, self.dimension)?)
+    }
+
+    /// Belegte Slots ab `start` in aufsteigender Reihenfolge.
+    pub fn slots_from(&self, start: u32) -> impl Iterator<Item = u32> + '_ {
+        let first_page = locate(start).map_or(usize::MAX, |(page, _)| page);
+        self.pages
+            .iter()
+            .enumerate()
+            .skip(first_page)
+            .filter_map(|(page_idx, page)| Some((page_idx, page.as_deref()?)))
+            .flat_map(|(page_idx, page)| {
+                (0..PAGE_SLOTS)
+                    .filter(|&off| page.has(off))
+                    .filter_map(move |off| {
+                        let idx = page_idx.checked_mul(PAGE_SLOTS)?.checked_add(off)?;
+                        let Ok(slot) = u32::try_from(idx) else {
+                            return None;
+                        };
+                        Some(slot)
+                    })
+            })
+            .filter(move |&slot| slot >= start)
+    }
+
+    /// Exakte Suche über alle erlaubten Slots in `allowed` (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
+    ///
+    /// 1. Grobscan über SQ8-Codes für alle `slot ∈ allowed` → Top `max(2·k, 64)`.
+    /// 2. Exaktes `f32`-Rescoring dieser Kandidaten.
+    /// 3. Deterministische Sortierung nach `(distance, slot)`.
+    pub fn search(
+        &self,
+        query: &[f32],
+        k: usize,
+        allowed: &RoaringBitmap,
+    ) -> Result<Vec<(ChunkSlot, f32)>> {
+        let mut out = Vec::new();
+        self.search_into(query, k, allowed, &mut FlatScratch::default(), &mut out)?;
+        Ok(out)
+    }
+
+    /// Wie [`Self::search`], schreibt aber nach `out` und nutzt `scratch` wieder.
+    ///
+    /// Mit wiederverwendetem `scratch` und `out` allokiert die Suche im eingeschwungenen
+    /// Zustand nicht (`VEC-WP-21`).
+    pub fn search_into(
+        &self,
+        query: &[f32],
+        k: usize,
+        allowed: &RoaringBitmap,
+        scratch: &mut FlatScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        out.clear();
+        if query.len() != self.dimension {
+            return Err(VectorError::DimensionMismatch {
+                expected: self.dimension,
+                actual: query.len(),
+            });
+        }
+        validate_vector(query)?;
+
+        if k == 0 || allowed.is_empty() || self.is_empty() {
+            return Ok(());
+        }
+
+        let FlatScratch { query: q, heap } = scratch;
+        q.prepare(query);
+        let rescore_k = k.saturating_mul(2).max(64);
+        heap.clear();
+        heap.reserve(rescore_k.saturating_add(1));
+
+        for slot in allowed.iter() {
+            if slot >= self.next_slot {
+                // `RoaringBitmap` ist aufsteigend sortiert: größere Slots existieren hier nicht.
+                break;
+            }
+            let Some((page, off)) = self.page_of(slot) else {
+                continue;
+            };
+            let Some(code) = span(off, self.dimension).and_then(|r| page.codes.get(r)) else {
+                continue;
+            };
+            let Some(&params) = page.params.get(off) else {
+                continue;
+            };
+
+            let cand = HeapCandidate {
+                distance: sq8_distance(self.metric, &q, code, params)?,
+                slot,
+            };
+            if heap.len() < rescore_k {
+                heap.push(cand);
+            } else if let Some(&worst) = heap.peek() {
+                if cand < worst {
+                    let _ = heap.pop();
+                    heap.push(cand);
+                }
+            }
+        }
+
+        out.reserve(heap.len());
+        for cand in heap.drain() {
+            let slot = ChunkSlot(cand.slot);
+            if let Some(raw_vec) = self.get_raw_vector(slot) {
+                out.push((slot, compute_distance_trusted(query, raw_vec, self.metric)?));
+            }
+        }
+
+        // `sort_unstable_by` allokiert nicht; der Schlüssel `(distance, slot)` ist eindeutig.
+        out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        out.truncate(k);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod sq8_tests {
+    use super::*;
+
+    /// Die Grobdistanz weicht von der exakten höchstens um die dokumentierte Schranke ab
+    /// (`|q·x − q·x̂| ≤ ‖q‖₁ · step/2`), auch bei Offset und großer Norm.
+    #[test]
+    fn sq8_cosine_matches_reference_within_bound() {
+        let dim = 96;
+        for seed in 0..50u32 {
+            let f = |i: usize, k: u32| {
+                ((i as f32 * 0.731 + k as f32 * 1.37).sin() + 0.6) * (1.0 + k as f32)
+            };
+            let x: Vec<f32> = (0..dim).map(|i| f(i, seed)).collect();
+            let qv: Vec<f32> = (0..dim).map(|i| f(i * 3 + 1, seed + 7)).collect();
+            let mut code = vec![0u8; dim];
+            let p = quantize_into(&x, &mut code);
+            let mut q = Query::default();
+            q.prepare(&qv);
+            let exact_dot: f32 = qv.iter().zip(&x).map(|(a, b)| a * b).sum();
+            let l1: f32 = qv.iter().map(|v| v.abs()).sum();
+            let x_l1: f32 = x.iter().map(|v| v.abs()).sum();
+            // Fehler aus beiden Quantisierungen plus Produkt der Rundungsfehler.
+            let bound = (l1 * p.step
+                + x_l1 * q.params.step
+                + qv.len() as f32 * p.step * q.params.step / 2.0)
+                / 2.0
+                * 1.001
+                + 1e-3;
+            let dot_err = (-sq8_distance(DistanceMetric::DotProduct, &q, &code, p).unwrap()
+                - exact_dot)
+                .abs();
+            assert!(dot_err <= bound, "dot {dot_err} > {bound}");
+            let exact_cos = compute_distance_trusted(&qv, &x, DistanceMetric::Cosine).unwrap();
+            let cos = sq8_distance(DistanceMetric::Cosine, &q, &code, p).unwrap();
+            assert!((cos - exact_cos).abs() < 0.01, "cos {cos} vs {exact_cos}");
+        }
+    }
+}

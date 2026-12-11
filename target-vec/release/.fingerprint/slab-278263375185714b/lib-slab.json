@@ -1,0 +1,1 @@
+{"rustc":12013579709055016942,"features":"[\"std\"]","declared_features":"[\"default\", \"serde\", \"std\"]","target":7798044754532116308,"profile":5801588992250233256,"path":7006454809187281454,"deps":[],"local":[{"CheckDepInfo":{"dep_info":"release/.fingerprint/slab-278263375185714b/dep-lib-slab","checksum":false}}],"rustflags":[],"config":2069994364910194474,"compile_kind":0}

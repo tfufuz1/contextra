@@ -1,0 +1,1 @@
+{"rustc":12013579709055016942,"features":"[]","declared_features":"[]","target":1530574444038996700,"profile":5801588992250233256,"path":7689248835789582342,"deps":[],"local":[{"CheckDepInfo":{"dep_info":"release/.fingerprint/quick-error-12030310867c313a/dep-lib-quick_error","checksum":false}}],"rustflags":["--cfg","contextra_loom"],"config":2069994364910194474,"compile_kind":0}
