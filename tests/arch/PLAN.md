@@ -105,7 +105,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra` | Gate Fassade (arch Schritt 4) | `crates/contextra/PLAN.md` §14 |
 | `contextra-sys` | Gate `sync_all` (arch Schritt 2) | `crates/contextra-sys/PLAN.md` §14 |
 | `contextra-ports` | Gates `wp1_abgeschlossene_entfernungen_bleiben_absent` (LLM-Ports), `f15_ports_ohne_config_fingerprint`; offen: Index-Traits synchron (ports Schritt 6), `StorageEngine` ohne Schreibmethoden (Schritt 7) | `crates/contextra-ports/PLAN.md` §14 |
-| `contextra-types` | Gate `class()` (arch Schritt 5) | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-types` | Gate `class()` (arch Schritt 5); Codec-Regel „keine neue `*Reader`/`*Cursor`-Struktur über Bytes außerhalb `types`“ erst nach Umstellung der Leser in `store` (Schritt 10) und `graph` (Schritt 2), sonst rot; Gate braucht Rot-Probe (R-12), Schrittnummer bei Aufnahme vergeben | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-crypto` | R-2-Typliste | `crates/contextra-crypto/PLAN.md` §14 |
 | `contextra-graph` | Gates `clippy.toml` (graph `G0`), Entfernung (`G1`, `G2`), `default-members` und `I-GRA-4` (`G4`), `I-GRA-5` (`G5`) | `crates/contextra-graph/PLAN.md` §14 |
 
