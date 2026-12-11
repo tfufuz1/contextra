@@ -23,14 +23,14 @@ Optionales Graph-Signal: CSR-Index (Compressed Sparse Row, kompakte Nachbarschaf
 
 ## 3. Ist-Stand
 
-Status: **E** · C `G0`…`G5a` · T `G0`…`G5a` · M –. Übergabe: `crates/contextra-graph/HANDOFF.md`.
+Status: **E** · C `G0`…`G5b` · T `G0`…`G5b` · M –. Übergabe: `crates/contextra-graph/HANDOFF.md`.
 
 Beleg: **[P]** mit temporärer Probe ausgeführt (nicht eingecheckt) · **[C]** am Code gelesen.
 
 | ID | Sev | Befund | Beleg |
 | --- | --- | --- | --- |
 | `GX-11` | P1 | **RAM wird vor dem Commit veröffentlicht.** `apply_persisted` puffert in `tx` und ruft danach sofort `apply`. Verwirft der Aufrufer `tx`, behält der Graph die Änderung bis zum Neustart. | [P] 2 Kanten im RAM vor `commit`; `csr/graph_persist.rs` |
-| `GX-12` | P1 | **Persistenz verliert parallele Kanten und Herkunft.** Schlüssel ist nur `__graph:edge:{from}:{to}`, der RAM hält aber mehrere Kanten je Paar. Zwei Dokumente 10 und 11 mit derselben Kante: nach Neuladen 1 Kante, Dokument 10 verschwunden. Folge: andere Sichtbarkeit (`D-150`) nach Neustart, und das Löschen von Dokument 11 entfernt auch die Aussage von Dokument 10. | [P] |
+| `GX-12` | erledigt (`G5b`), P1 | **Persistenz verliert parallele Kanten und Herkunft.** Schlüssel ist nur `__graph:edge:{from}:{to}`, der RAM hält aber mehrere Kanten je Paar. Zwei Dokumente 10 und 11 mit derselben Kante: nach Neuladen 1 Kante, Dokument 10 verschwunden. Folge: andere Sichtbarkeit (`D-150`) nach Neustart, und das Löschen von Dokument 11 entfernt auch die Aussage von Dokument 10. | [P] |
 | `GX-13` | P1 | **Löschung wirkt nur im RAM.** `GraphErasure::purge_sync` fasst keine `__graph:*`-Schlüssel an; `load_from_storage` bringt die gelöschten Kanten zurück. `GraphScanner` durchsucht nur den RAM und kann das nicht bemerken. | [C] `erasure.rs` |
 | `GX-14` | P2 | **Stufe `gated` ist wirkungslos.** `on_gate` merkt sich Dokumente, aber kein Lesepfad fragt danach (`is_doc_gated` ist `cfg(test)`). Zwischen Gate und Purge liefert `AllSources` die Kanten. | [C] |
 | `GX-15` | erledigt (`G5a`), P2 | **Traversierung nicht deterministisch.** Sortierung nur nach Score (`partial_cmp`), Eingabe aus `ahash`-Map. 20 Aufrufe bei Gleichstand: 20 Reihenfolgen. Verletzt `I-GRA-2` und R-3. | [P] `csr/graph_index/traversal.rs` |
@@ -103,7 +103,7 @@ Allein `SourceScope` entscheidet (`D-150`). `gated` wird vom Aufrufer durchgeset
 | `CGE3` (Entität) | Magic 4 B, Version 1 B, `EntityId` u64 LE, Name und Typ mit u32-Länge |
 | `CGP3` (Kantenpayload) | Magic, Version, Gewicht f32 LE (endlich, ≥ 0), `DocId` (16 B), Geschäftszeit mit Tag-Byte |
 
-Die Schlüsseländerung aus §5.3 ändert das Layout auf der Platte. Da das Feature in keinem Release enthalten ist, gibt es keine Bestandsdaten und keine Migration (`D-92`). Trotzdem gilt `CLAUDE.md`: **Rückfrage RG-1 vor Schritt 2.** Ein alter Schlüssel mit zwei Segmenten wird als `SegmentCorrupt` gemeldet, nicht still gelesen. Die Altmarker `graph:entity:deleted:` samt Lesepfad entfallen im selben Schritt.
+Die Schlüsseländerung aus §5.3 ändert das Layout auf der Platte. Da das Feature in keinem Release enthalten ist, gibt es keine Bestandsdaten und keine Migration (`D-92`). RG-1 ist am 11.12.2026 freigegeben und umgesetzt (`G5b`). Quelle `DocId(0)` ist reserviert (CSR-Platzhalter für „ohne Quelle“) und wird abgewiesen; die Quelle im Schlüssel muss zum Payload passen, sonst `SegmentCorrupt`. Ein alter Schlüssel mit zwei Segmenten wird als `SegmentCorrupt` gemeldet, nicht still gelesen. Die Altmarker `graph:entity:deleted:` samt Lesepfad entfallen im selben Schritt.
 
 ## 7. Fehlerverhalten
 
@@ -129,7 +129,7 @@ Die Schlüsseländerung aus §5.3 ändert das Layout auf der Platte. Da das Feat
 | `I-GRA-5` | Sichtbarkeit nie über `TxId` | Gate grün |
 | `I-GRA-6` | PPR alloziert nicht proportional zur Kantenzahl | verletzt (`GX-16`) |
 | `I-GRA-7` | Locks sind Blatt-Locks, Leser nehmen nie `writer` | teils verletzt (`GX-17`) |
-| `I-GRA-8` (neu) | `load(persist(batches))` ist kantengleich mit dem RAM-Stand | verletzt (`GX-12`) |
+| `I-GRA-8` (neu) | `load(persist(batches))` ist kantengleich mit dem RAM-Stand | grün (`G5b`, Proptest `reload_matches_ram`) |
 | `I-GRA-9` (neu) | Nach `purge` + Commit der Löschoperationen liefert ein Neuladen keine Kante des Dokuments | verletzt (`GX-13`) |
 
 Garantiegrenze: Der Graph löscht nur seine eigene Sicht und liefert die Löschschlüssel. Physisch aus Dateien entfernt allein der Store (`erase`). Entitätsnamen können personenbezogen sein; eine Entität ohne verbleibende Kante wird mit der Löschung entfernt (heute nicht, Teil von Schritt 3).
@@ -142,7 +142,7 @@ Wird `pub(crate)`: `inner_read`, `GraphInner`, `get_source_doc_id`, `insert_edge
 
 ## 10. Umsetzungsschritte
 
-`G-1`…`G5` und Schritt 1 (`G5a`) sind erledigt (§15). Reihenfolge neu: erst Korrektheit, dann Leistung, dann Wiedereinstieg. Je Schritt: Test zuerst (rot aus dem genannten Grund), direkt auf `main`.
+`G-1`…`G5` und die Schritte 1–2 (`G5a`, `G5b`) sind erledigt (§15). Reihenfolge neu: erst Korrektheit, dann Leistung, dann Wiedereinstieg. Je Schritt: Test zuerst (rot aus dem genannten Grund), direkt auf `main`.
 
 | Nr. | WP | Schritt | Test zuerst | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
@@ -155,7 +155,7 @@ Wird `pub(crate)`: `inner_read`, `GraphInner`, `get_source_doc_id`, `insert_edge
 
 Rückbauziel: Schritte 1–4 sind netto negativ in Zeilen (Wegfall `storage`-Adapter, Snapshot-Kopie, Gate-Feld, Altmarker).
 
-**Rückfrage RG-1:** Schlüssel `__graph:edge:{from}:{to}:{source}` und Kantenidentität nach §5.3. Empfehlung: ja. Ohne sie ist `GX-12` nicht lösbar, nur durch Verbot paralleler Quellen, was Herkunft verliert.
+**Rückfrage RG-1 (freigegeben 11.12.2026):** Schlüssel `__graph:edge:{from}:{to}:{source}` und Kantenidentität nach §5.3. Empfehlung: ja. Ohne sie ist `GX-12` nicht lösbar, nur durch Verbot paralleler Quellen, was Herkunft verliert.
 
 ## 11. Teststrategie
 
@@ -168,7 +168,7 @@ Rückbauziel: Schritte 1–4 sind netto negativ in Zeilen (Wegfall `storage`-Ada
 
 | Gate | Befehl / Schwelle | Status |
 | --- | --- | --- |
-| Tests | `cargo test -p contextra-graph --locked` | 140/140 |
+| Tests | `cargo test -p contextra-graph --locked` | 145/145 |
 | Zero-Panic | Clippy `-F` aus `CLAUDE.md`, lib | grün (1.97.0) |
 | Entfernung und Port | `tests/arch/tests/graph_entfernung.rs` | Teil des Arch-Laufs |
 | Release-Baum | `cargo tree -p contextra-cli -e normal` ohne `contextra-graph` | CI-Job `graph-feature-matrix`, lokal nicht geprüft |
@@ -203,6 +203,7 @@ Engine (ohne eigene Zeile, solange der Engine-Plan den Graph nicht führt): `Que
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 11.12.2026 | `HEAD` | `G5b` (RG-1 freigegeben): Kantenidentität `(from, to, source)`; gleiche Quelle ersetzt ihre Kante (ein Umbaulauf je Batch, `keep_newest_per_identity`); Schlüssel `__graph:edge:{from}:{to}:{source\|-}` mit strengem Parser (vorher hashte `EntityId::from(&str)` ungültige Segmente still), Quelle Schlüssel ≠ Payload → `SegmentCorrupt`; `RemoveEdge`/`RemoveEntity` löschen jede Identität; Quelle `DocId(0)` abgewiesen; Altmarker `graph:entity:deleted:` samt Lesepfad entfernt; Einzelhelfer `persist_*` in `apply_persisted` aufgegangen, ihr Test ohne Zusicherung gelöscht. Tests zuerst rot: `reload_keeps_parallel_edges_by_source`, `same_source_replaces_own_edge`, `reserved_source_doc_id_is_rejected`, `legacy_two_segment_key_is_corrupt`, `key_source_must_match_payload`, Proptest `reload_matches_ram` (`I-GRA-8`). 145 Tests grün | D-150 |
 | 11.12.2026 | `HEAD` | `G5a`: totale Ordnung `total_cmp` + `EntityId` in Traversierung, Forward-Push und Dense-PPR (`GX-15`, Test `traverse_ties_are_stable` rot vorher: Gleichstände ungeordnet); Budget sättigend (`GX-18`, `huge_budget_config_no_panic` rot vorher: Überlauf-Panic); `EntityId(0)` in `GraphBatch::validate` abgewiesen (`GX-19`, `reserved_entity_id_is_rejected`). `tests/source_doc_ids_populated.rs` nutzte ID 0 und beginnt jetzt bei 1. 140 Tests grün | D-150 |
 | 11.12.2026 | `f8b5c2f` | Revision 2: Baseline gebaut (136 Tests); neue Befunde `GX-11`…`GX-19`, davon `GX-11`, `GX-12`, `GX-15` per Probe bestätigt; Schritte `G5a`…`G6a` vor `G6` eingeschoben; Rückfrage RG-1 | D-134, D-150 |
 | 10.12.2026 | `HEAD` | `G5`: `D-150` eingetragen (R4). Port `SourceScope` (`AllSources`, `AllowedSources`) statt `seq_no`; Graph ohne Staging, Tombstones und Tx-Fenster (`GX-2`, `GX-3`); `EdgePayload` mit Business-Fenster und `source_doc_id`. Mutationen als `GraphBatch` + `apply` mit genau einem `publish`, Validierung vor jeder Änderung; Entfernen physisch über `retain_edges`; `apply_persisted` schreibt zusätzlich über `StorageEngine`. `GraphErasure::purge` entfernt Kanten physisch. Altmarker `graph:entity:deleted:` werden nur noch gelesen. Abweichung: Feld `storage` und `with_storage` bleiben bis `G7` (Persistenz-Adapter). Tests: Batch-Atomarität (Rot-Probe ohne Validierung), Scope in Traversierung und PPR, Referenzmodell-Proptest statt Tx-Fenster-Proptests; Tx-Isolationstests entfallen mit der Semantik. Arch-Gate `I-GRA-5` mit Selbsttest und Rot-Probe; Testkit-Fall `source_scope` mit Mutante | D-150 |

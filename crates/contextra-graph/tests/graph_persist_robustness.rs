@@ -227,7 +227,7 @@ async fn test_load_from_storage_handles_corrupt_edge_key_body() {
     storage.insert(b"__graph:edge:1and2withoutcolon", &payload_bytes);
 
     // Invalid UTF-8 key
-    storage.insert(b"__graph:edge:\xff\xfe:2", &payload_bytes);
+    storage.insert(b"__graph:edge:\xff\xfe:2:-", &payload_bytes);
 
     // Ungültige Keys werden gezählt und als Fehler gemeldet, nie still übersprungen (graph `G3`).
     let res = CsrGraph::load_from_storage(&storage).await;
@@ -254,7 +254,7 @@ async fn test_load_from_storage_handles_truncated_and_legacy_edge_payloads_body(
     storage.insert(b"__graph:entity:20", &encode_entity(&e2).unwrap());
 
     // 1. Truncated edge payload (e.g. only 2 bytes instead of struct)
-    storage.insert(b"__graph:edge:10:20", b"\x01\x02");
+    storage.insert(b"__graph:edge:10:20:-", b"\x01\x02");
 
     // Should return Err on completely malformed edge payload without panicking
     let res = CsrGraph::load_from_storage(&storage).await;

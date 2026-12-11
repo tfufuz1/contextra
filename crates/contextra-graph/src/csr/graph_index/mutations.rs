@@ -9,7 +9,7 @@
 
 use ahash::AHashSet as HashSet;
 
-use contextra_types::{ContextraError, Edge, Entity, EntityId, Result};
+use contextra_types::{ContextraError, DocId, Edge, Entity, EntityId, Result};
 
 use super::super::graph_write::CsrGraph;
 use super::super::inner::{sentinel_entity, GraphInner};
@@ -68,6 +68,12 @@ impl GraphBatch {
                 GraphOp::AddEdge(edge) => {
                     reject_reserved_id(edge.from)?;
                     reject_reserved_id(edge.to)?;
+                    // Quelle 0 ist im CSR der Platzhalter für „ohne Quelle“ (`source_doc_ids`).
+                    if edge.source_doc_id == Some(DocId::new(0)) {
+                        return Err(ContextraError::InvalidInput(
+                            "source DocId 0 is reserved and cannot be used".into(),
+                        ));
+                    }
                     if !edge.weight.is_finite() || edge.weight < 0.0 {
                         return Err(ContextraError::InvalidInput(
                             format!(
@@ -101,11 +107,14 @@ fn reject_reserved_id(id: EntityId) -> Result<()> {
 struct Removals {
     edges: HashSet<(InternalIndex, InternalIndex)>,
     nodes: HashSet<InternalIndex>,
+    /// Eine neue Kante hat eine ältere mit gleicher Identität `(from, to, source)` ersetzt;
+    /// die ältere wird beim nächsten `flush` entfernt (§5.3).
+    replaced: bool,
 }
 
 impl Removals {
     fn is_empty(&self) -> bool {
-        self.edges.is_empty() && self.nodes.is_empty()
+        self.edges.is_empty() && self.nodes.is_empty() && !self.replaced
     }
 
     fn touches(&self, from: InternalIndex, to: InternalIndex) -> bool {
@@ -118,8 +127,25 @@ impl Removals {
             return;
         }
         let removals = std::mem::take(self);
-        inner.retain_edges(|from, edge| !removals.touches(from, edge.target));
+        inner.rebuild_edges(|from, edges| {
+            edges.retain(|edge| !removals.touches(from, edge.target));
+            if removals.replaced {
+                keep_newest_per_identity(edges);
+            }
+        });
     }
+}
+
+/// Behält je `(target, source)` nur die zuletzt eingefügte Kante; Reihenfolge bleibt.
+fn keep_newest_per_identity(edges: &mut Vec<EdgePayload>) {
+    let mut seen = HashSet::new();
+    let mut newest_first: Vec<EdgePayload> = edges
+        .drain(..)
+        .rev()
+        .filter(|e| seen.insert((e.target, e.source_doc_id)))
+        .collect();
+    newest_first.reverse();
+    *edges = newest_first;
 }
 
 fn upsert_entity(inner: &mut GraphInner, entity: Entity) {
@@ -139,6 +165,9 @@ fn add_edge(inner: &mut GraphInner, removals: &mut Removals, edge: Edge) {
     // Eine Kante nach ihrer Entfernung im selben Batch darf nicht mit entfernt werden.
     if removals.touches(from_idx, to_idx) {
         removals.flush(inner);
+    }
+    if inner.has_edge_identity(from_idx, to_idx, edge.source_doc_id) {
+        removals.replaced = true;
     }
     if let Some(doc_id) = edge.source_doc_id {
         std::sync::Arc::make_mut(&mut inner.doc_to_edges)

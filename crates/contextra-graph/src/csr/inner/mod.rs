@@ -92,6 +92,21 @@ impl GraphInner {
             .map(|(edge_idx, (&target, &weight))| (edge_idx, target, weight))
     }
 
+    /// Gibt es schon eine Kante mit der Identität `(from, to, source)` (§5.3, `GX-12`)?
+    pub(crate) fn has_edge_identity(
+        &self,
+        from: InternalIndex,
+        to: InternalIndex,
+        source: Option<DocId>,
+    ) -> bool {
+        self.csr_edges(from)
+            .any(|(j, target, _)| target == to && self.source_doc_id_at(j) == source)
+            || self.pending_edges.get(&from).is_some_and(|p| {
+                p.iter()
+                    .any(|e| e.target == to && e.source_doc_id == source)
+            })
+    }
+
     #[inline]
     pub(crate) fn entity_at(&self, idx: usize) -> Option<&Entity> {
         self.entities.get(idx).filter(|e| e.id != EntityId::new(0))
