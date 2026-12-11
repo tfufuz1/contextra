@@ -142,18 +142,11 @@ Wird `pub(crate)`: `inner_read`, `GraphInner`, `get_source_doc_id`, `insert_edge
 
 ## 10. Umsetzungsschritte
 
-`G-1`…`G5` und die Schritte 1–2 (`G5a`, `G5b`) sind erledigt (§15). Reihenfolge neu: erst Korrektheit, dann Leistung, dann Wiedereinstieg. Je Schritt: Test zuerst (rot aus dem genannten Grund), direkt auf `main`.
+Erledigt sind `G-1`…`G5`, `G5a`, `G5b`, `G5c`, `G6a` und `G6` (Nachweis in §15, Übersicht in `HANDOFF.md`). Der Rest von `GX-4` (Einzel-`apply`) ist in §3 geführt und wird über das Batching in `G7` angegangen. Je Schritt: Test zuerst (rot aus dem genannten Grund), direkt auf `main`.
 
 | Nr. | WP | Schritt | Test zuerst | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `G5a` | `GX-15`, `GX-18`, `GX-19`: totale Ordnung mit `total_cmp` + `EntityId`; `checked_*`; ID 0 abweisen | `traverse_ties_are_stable` (heute rot), `huge_budget_config_no_panic` | `I-GRA-2` grün | S |
-| 2 | `G5b` | `GX-12`: Kantenidentität und Schlüssel nach §5.3; Altmarker entfernen (RG-1) | `reload_keeps_parallel_edges_by_source` (heute rot), Proptest `I-GRA-8` | `I-GRA-8` | M |
-| 3 | `G5c` | `GX-11`, `GX-13`, `GX-14`: `encode`/`apply` trennen, `apply_persisted` und `storage` löschen; `GraphErasure` liefert Löschoperationen, Scanner prüft auch kodierte Schlüssel | `purge_then_reload_has_no_edges` (heute rot) | `I-GRA-9`; `src` ohne `StorageEngine` außer Laden | M |
-| 4 | `G6a` | `GX-16`, `GX-17`: `ScopedView`, kein `compact` im Lesepfad | `ppr_alloc` um Scope-Fall erweitern (rot); Differenzialtest gegen heutige Ergebnisse als Golden | `I-GRA-6`, `I-GRA-7` | M |
-| 5 | `G6` | `GX-4`, `AU-N06`: messen, dann COW je Adjazenzliste und Schwelle `max(4_096, base_edges / 8)` | Bench `binary_edge_insert` mit gehaltenem Leser | ≤ 1,5 µs/Kante (`D-45`); 60k → 300k höchstens ×5,5 | M |
-| 6 | `G7` | Wiedereinstieg: Anteil am `CommitApplier`, `QueryScope.allowed` → `AllowedSources`, Segment unter `store_format` | Eval Multi-Hop | ≥ +0,02 nDCG@10; Rückfrage Plattenformat | L |
-
-Rückbauziel: Schritte 1–4 sind netto negativ in Zeilen (Wegfall `storage`-Adapter, Snapshot-Kopie, Gate-Feld, Altmarker).
+| 1 | `G7` | Wiedereinstieg: Anteil am `CommitApplier` (Commits als ein `GraphBatch`), `QueryScope.allowed` → `AllowedSources`, Segment unter `store_format` | Eval Multi-Hop | ≥ +0,02 nDCG@10; Rückfrage Plattenformat; `binary_edge_insert` je Commit ≤ 1,5 µs/Kante (`D-45`) | L |
 
 **Rückfrage RG-1 (freigegeben 11.12.2026):** Schlüssel `__graph:edge:{from}:{to}:{source}` und Kantenidentität nach §5.3. Empfehlung: ja. Ohne sie ist `GX-12` nicht lösbar, nur durch Verbot paralleler Quellen, was Herkunft verliert.
 
@@ -181,8 +174,8 @@ Nicht ausgeführt in dieser Revision: Fuzz, Benches, `cargo deny`, Engine mit `-
 
 | Risiko | Wirkung | Gegenmaßnahme |
 | --- | --- | --- |
-| Arbeit an einem abgeschalteten Feature | Zeit fehlt beim 1.0-Pfad | Schritte 1–4 erst nach den P0/P1-Paketen der Wurzel; bis dahin gilt: Feature nicht einschalten (`GX-16`/`GX-17` seit `G6a` erledigt) |
-| PPR über Sicht verändert Scores | andere Rangfolge | Golden aus heutigem Code vor Schritt 4 |
+| Arbeit an einem abgeschalteten Feature | Zeit fehlt beim 1.0-Pfad | `G7` erst nach den P0/P1-Paketen der Wurzel; bis dahin Feature nicht einschalten |
+| PPR über Sicht verändert Scores | andere Rangfolge | abgesichert durch Golden `scoped_view_matches_copy_golden` (`G6a`) |
 | Schlüsselwechsel | unlesbare Testbestände | keine Releases mit Feature; `SegmentCorrupt` statt stillem Lesen |
 | `G7` verfehlt den Eval-Gewinn | Crate ohne Nutzen | dann entfernen; Entscheidung per Register |
 
@@ -194,8 +187,8 @@ Rückfall: jeder Schritt einzeln per `git revert`.
 | --- | --- | --- |
 | `contextra-ports` | `GraphIndex`/`SourceScope` stabil; `CommitApplier`-Wiedereinstieg (`G7`) | `crates/contextra-ports/PLAN.md` §14 |
 | `contextra-types` | `Edge.tx_valid_from/to` entfernen (types `F1.3`) | `crates/contextra-types/PLAN.md` §14 |
-| `contextra-testkit` | `in_memory_graph` ohne Tx-Staging; `CsrGraph` gegen `run_graph_index_suite` (inkl. Ordnungsfall aus Schritt 1) | `crates/contextra-testkit/PLAN.md` §14 |
-| `contextra-arch-tests` | Gates `graph_entfernung`; Verbot `StorageEngine` im Graph nach Schritt 3 | `tests/arch/PLAN.md` §14 |
+| `contextra-testkit` | `in_memory_graph` ohne Tx-Staging; `CsrGraph` gegen `run_graph_index_suite` (inkl. Ordnungsfall aus `G5a`) | `crates/contextra-testkit/PLAN.md` §14 |
+| `contextra-arch-tests` | Gates `graph_entfernung`; Verbot `StorageEngine` im Graph außer beim Laden (seit `G5c`) | `tests/arch/PLAN.md` §14 |
 
 Engine (ohne eigene Zeile, solange der Engine-Plan den Graph nicht führt): `QueryScope.allowed` → `AllowedSources`, Gate-Durchsetzung nach §5.5, Anbindung `G7`; die Engine-Tests mit `CsrGraph` gehören zur Triage der Wurzel (`P0.2`, Klasse G).
 
@@ -203,6 +196,7 @@ Engine (ohne eigene Zeile, solange der Engine-Plan den Graph nicht führt): `Que
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 11.12.2026 | `defde5250` | §10 auf den offenen Schritt `G7` gekürzt (erledigte Schritte nur noch in §15); `HANDOFF.md` neu für den Stand nach `G6` | – |
 | 11.12.2026 | `HEAD` | `G6`: `doc_to_edges` als `CowDocEdges` (Shard-COW, Menge je Dokument hinter `Arc`), `CowPendingEdges` dicht über `CowVec` (klont je Einfügung nur 64 Listenzeiger + 1 Liste), Kompaktierungsschwelle `max(rebuild_threshold, E/8)`, Default 4 096 (`AU-N06`). Bench `binary_edge_insert` mit Default-Schwelle, gehaltenem Leser und Variante `batch1000`; reservierte `EntityId 0` aus dem Bench entfernt. Messung siehe §3 `GX-4`; `D-45` für Einzel-`apply` nicht erreicht | D-45, D-134 |
 | 11.12.2026 | `HEAD` | `G6a`: PPR liest über `ppr::ScopedView` (CSR + Pending, Filter nach Scope, gelöschten Zielen, Platzhaltern, Gewicht ≤ 0); Ausgangsgewichtssumme unter dem Scope, vorberechnete Summen nur ohne Scope, Löschungen und Pending. `ppr/snapshot.rs` (Kopie je Anfrage) entfernt (`GX-16`). Kein `compact` mehr in `personalized_page_rank*` und `pagerank` (`GX-17`); `compact_within_budget` bleibt Wartungsaufruf. Drei Kopien der Kantenschleife in Dense/Forward-Push zu `for_each_edge` zusammengelegt. Tests: `ppr_does_not_take_writer_lock` (Rot-Probe mit `compact`: Timeout), Golden `scoped_view_matches_copy_golden` gegen den alten Kopierpfad (4 Scopes × 2 Verfahren × 3 Seeds, Toleranz 1e-5), `pagerank_reads_pending_without_compact`, `ppr_alloc` um Scope-Fall (≤ 20 Allokationen) erweitert; Rot-Probe dafür nicht ausgeführt (Altpfad kopierte je Knoten). 152 Tests grün | D-150, D-100 |
 | 11.12.2026 | `HEAD` | `G5c`: `GraphBatch::encode(&view) -> Vec<GraphKvOp>` prüft und kodiert ohne Seiteneffekt; Aufrufer: `encode` → Commit → `apply` (`GX-11`). Entfernt: `apply_persisted`, Feld `storage`, `with_storage`, `with_config_and_storage`; `StorageEngine` nur noch in `load_from_storage`. `GraphErasure::erase_ops` liefert Löschschlüssel der Kanten und der dadurch kantenlosen Entitäten, `purge` vergisst diese Entitäten auch im RAM (`GX-13`, §8). Gate-Zustand entfernt, `on_gate` liefert `Ok` (`GX-14`). Abweichung: `GraphScanner` prüft weiter nur den RAM; die Plattenschlüssel prüft der Store-Scanner, sonst bräuchte der Graph wieder einen Speicherport. Tests zuerst rot: `purge_then_reload_has_no_edges` (`I-GRA-9`), `apply_after_commit_only`; dazu `encode_rejects_invalid_batch`, `encode_remove_entity_deletes_all_identities`. Testhilfe `InMemoryStorageEngine::commit_batch`. 149 Tests grün | D-150, D-118 |
