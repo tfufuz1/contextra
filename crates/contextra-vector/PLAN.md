@@ -104,7 +104,7 @@ Marker nach `D-107`: E entschieden · C Code · T Test · M Messung.
 | Befund | Stand | Beleg am Code |
 | --- | --- | --- |
 | F01 Tests nicht registriert | **erledigt** (WP-00) | `tests/registration_gate.rs`, 20 Testdateien, `autotests = false` bewusst |
-| F09 Altpfade/Port-Typen | **teilweise erledigt** (WP-01, 10a–c, 11) | `Clock`/`Rng`/`MetricsSink` aus `ports`, `ChunkSlot` statt `DocId`, `ComputePool` entfernt. **Offen:** `hnsw/vector_index_impl.rs` (`insert_core`, `delete_core`, `commit_core` mit `TxId`) und `hnsw/staging.rs` bestehen als `cfg(test)`-Schicht; `hnsw/clock.rs`, `hnsw/batch.rs` |
+| F09 Altpfade/Port-Typen | **teilweise erledigt** (WP-01, 10a–c, 11) | `Clock`/`Rng`/`MetricsSink` aus `ports`, `ChunkSlot` statt `DocId`, `ComputePool` entfernt. Staging-Testschicht und `TxId` entfernt (11.12.2026, §13.1); `clock.rs` bleibt (deterministische Standard-Uhr), `batch.rs` intern |
 | F02 Segmentformat | **offen** | `index.rs`: `SEGMENT_MAGIC = *b"VSEG"`, `flush_segment`/`open_segment` (Zeilen 287/329) |
 | F03 Öffnen kopiert, kein HNSW | **offen** | `open_segment` setzt `rebuilt_on_open = false` konstant (`index.rs:405`) |
 | F04 Löschen blockiert | **offen** | `hnsw/core_search.rs:390…396`: `delete_sync` ruft `rebuild_sync()` inline |
@@ -112,8 +112,8 @@ Marker nach `D-107`: E entschieden · C Code · T Test · M Messung.
 | F06/F07 Nebenläufigkeit, Tail | **offen** | `index.rs`: `&mut self` bei `insert`/`delete`/`build_hnsw_prefix`, `covered_slots: RoaringBitmap`, `slot_order: Vec` |
 | F08 SQ8-Kalibrierung | **offen, ungeprüft** | Test `flat_recall_offset_unnormalized` fehlt weiterhin |
 | Engine-Kante (F09) | **veraltet** | `contextra-engine/src` nutzt `contextra_vector` nicht mehr (Wurzel §3.2); der Anschluss ist Wurzel `P8.4` |
-| `rand` | **ungenutzt** | `Cargo.toml: rand` ohne `rand::` im `src` (Wurzel `RP-1`: nach `[dev-dependencies]`) |
-| `memmap2` | **Doppelweg** | `persistence/mmap.rs:15` nutzt `memmap2` direkt (Feature `mmap`), während `sys` `mmap_readonly`/`SealedMap` bietet; Ziel: nur `sys` |
+| `rand` | **erledigt** (11.12.2026, nur noch dev) | `Cargo.toml: rand` ohne `rand::` im `src` (Wurzel `RP-1`: nach `[dev-dependencies]`) |
+| `memmap2` | **erledigt** (11.12.2026, Typ `sys::ReadOnlyMap`) | `persistence/mmap.rs:15` nutzt `memmap2` direkt (Feature `mmap`), während `sys` `mmap_readonly`/`SealedMap` bietet; Ziel: nur `sys` |
 | **Format-Konflikt VSEG v2 ↔ `CSG2`** | **neu, Rückfrage** | `store/src/csg2.rs` ist bereits der Container „für abgeleitete Segmente (Vektor, Text, Sichtbarkeit)“ mit 64-Byte-Header, Blöcken, CRC-32 je Block, BLAKE3 im Footer, optionaler AEAD, `slot_lo/slot_hi`, `dim`, `count`, Vektorsegment mit SQ8- und f32-Region. Ein zweites Plattenformat `VSEG` v2 (§5.4) dupliziert das (Wurzel I-21, `D-69`, Store-Plan WPS-02). **Empfehlung:** `VSEG` entfällt als Plattenformat; `vector` liefert `FrozenVectors` (§5.2) und einen `SegmentView` über `CSG2`-Blöcke. §5.4 gilt nur noch als Anforderungsliste (`QPARAMS`, `PRESENT`, Blocksummen) an `CSG2` (Rückfrage `E-3` neu gefasst). Bis zur Entscheidung kein Schritt WP-40…42 beginnen. |
 
 ## 4. Befundregister
@@ -628,7 +628,7 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 
 ## 13. Reihenfolge nach Revision 2 (nächste offene Schritte)
 
-1. **Sofort, ohne Format:** `rand` nach `[dev-dependencies]` (`RP-1`); `memmap2`-Direktnutzung auf `sys::mmap_readonly` umstellen (Test: `persistence/mmap.rs` ohne `memmap2`); `hnsw/vector_index_impl.rs` und `hnsw/staging.rs` samt `TxId` löschen, `clock.rs`/`batch.rs` prüfen (Rest WP-11/F09).
+1. **Erledigt 11.12.2026:** `rand` nach `[dev-dependencies]` (`RP-1`); `memmap2`-Direktnutzung auf `sys::mmap_readonly` umstellen (Test: `persistence/mmap.rs` ohne `memmap2`); `hnsw/vector_index_impl.rs` und `hnsw/staging.rs` samt `TxId` löschen, `clock.rs`/`batch.rs` prüfen (Rest WP-11/F09).
 2. **WP-12 → WP-13 → WP-14** (Reader/Writer, `covered` als Präfix, Hintergrund-`BuildJob`); Voraussetzung für Wurzel `P8.4`.
 3. **WP-20 (F08)** vor jeder Flat-Messung; **WP-30/31** (kein Inline-`rebuild_sync`).
 4. **E-3 klären**, dann WP-40…44 gegen `CSG2` statt `VSEG` v2.
@@ -642,7 +642,7 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | --- | --- | --- |
 | `contextra-engine` | offen; Engine-`src` nutzt `contextra_vector` nicht mehr, nur 8 Engine-Tests (`HnswIndex`, `HnswConfig`, `acorn::FilteredIndex`). Anbindung in `V3E`. | – |
 | `contextra-store` | offen; `CSG2` ist der Container (Konflikt mit `VSEG` v2, Rückfrage `E-3` neu gefasst). `FrozenViews`/`freeze_delta` liefern die Daten. | – |
-| `contextra-sys` | offen; `memmap2` noch direkt in `persistence/mmap.rs`; `vector/persistence/durable` wurde bereits durch `sys::durable::write_atomic_bytes` ersetzt (Wurzel `RP-8` Schritt 8.5 erledigt, Rest prüfen). | – |
+| `contextra-sys` | `memmap2` nicht mehr direkt im Crate (Typ `ReadOnlyMap` aus `sys`, §13.1); `vector/persistence/durable` wurde bereits durch `sys::durable::write_atomic_bytes` ersetzt (Wurzel `RP-8` Schritt 8.5 erledigt, Rest prüfen). | §13.1 |
 | `contextra-simd` | offen (`WP-21`). | – |
 | `contextra-ports` | `Clock`/`Rng`/`MetricsSink` aus `ports` (WP-10a erledigt). Offen: `ports::VectorIndex` (async, `TxId`) wird durch Wurzel `P8.1` neu geschnitten; `vector` implementiert den neuen synchronen Trait. | WP-10a |
 | `contextra-testkit` | unverändert. | – |
@@ -661,3 +661,4 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | 10.12.2026 | VEC-WP-11 | Synchroner Ring-0-Kern. Zuerst rot: `vec_wp11_kein_async_im_kern` (100 Treffer `async fn`/`.await`/`block_on` in `src`), Rot-Probe `vec_wp11_async_gate_erkennt_verstoesse`. `ComputePool` samt `HnswConfig.compute_pool` und `trigger_rebuild_async` entfernt (Entscheidung E-2: Engine plant die Jobs). `search_adaptive*` und `search_filtered_internal` synchron, `MmapIndex::open_async` entfernt, `staging` (`VectorTxBuffer`/`TxId`) nur noch `#[cfg(test)]`. Tests von `#[tokio::test]` auf `#[test]`. Code im Commit `ea2c507bd`. Offen: `pub fn` 260 (Zwischenziel ≤ 200 → WP-53), Staging-Testschicht ganz entfernen mit WP-12. | `F09`, E-2 |
 | 11.12.2026 | `HEAD` | B-10: `test_hnsw_rebuild_exponential_backoff_and_alarm` hing endlos, weil er auf einen Hintergrund-Rebuild nach dem Commit wartete, den VEC-WP-11 (E-2) entfernt hat; nicht der Cooldown. Warteschleife ersetzt durch Prüfung „Commit startet keinen Rebuild“. Suite `contextra-vector` vollständig grün (vorher Timeout). | E-2 |
 | 11.12.2026 | `dd639cc` | **Revision 2:** Gegenprüfung F01–F12 am HEAD (§3.3); neuer Befund Format-Konflikt `VSEG` v2 ↔ `CSG2` (Rückfrage E-3 neu gefasst); `rand` ungenutzt, `memmap2`-Doppelweg; Reihenfolge §13; Kennzahlen 261 `pub fn`, 12 065 Zeilen | Wurzel-PLAN Rev. 2, D-132 |
+| 11.12.2026 | §13.1 | Altschicht entfernt: `hnsw/staging.rs` (`VectorTxBuffer`), `hnsw/vector_index_impl.rs` (`insert_core`/`commit_core`/`search_core` mit `TxId`), Re-Export `TxId`, `pub use batch::*`. Tests auf `insert_sync`/`search_allowed_sync` umgestellt (`hnsw/test_support.rs`). Zuerst rot: `test_invalid_config_error` (Befund: `insert_sync`/`delete_sync` prüften die Konfiguration nicht, jetzt `ensure_valid_config`); `test_search_does_not_relock_mmap_while_writer_waits` prüft jetzt den Produktions-Suchpfad (Test-Hook in `search_allowed_sync`). `rand` nach `[dev-dependencies]`, `memmap2` entfernt (`sys::ReadOnlyMap`), `open_segment` nutzt `persistence::mmap::map_file` (Build ohne Feature `mmap` war rot). | `F09`, `RP-1`, `D-118` |

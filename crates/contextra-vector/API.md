@@ -28,15 +28,15 @@ Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
 ## 3. Feature-Flags (`Cargo.toml`)
 - `default = ["mmap", "ports-compat"]`
 - `ports-compat = ["dep:contextra-ports", "dep:contextra-types"]`
-- `mmap = ["dep:memmap2", "dep:contextra-sys"]`
+- `mmap = []` (Abbildung über `contextra-sys::mmap_readonly`; ohne Feature Heap-Lesen)
 - `docid-128 = ["contextra-types?/docid-128"]`
 - `partial-index-rebuild = []` (VETO-F02: nicht als Default aktivieren bis Recall-Regression > 30 Tage grün)
 
 ## 4. Importe (Externe Abhängigkeiten & Annahmen)
 - `contextra-simd`: Distanzkerne (`validate_vector`, `compute_distance_trusted`, `compute_distance_f32_bytes_trusted`).
-- `contextra-ports`, `contextra-types` (`ports-compat`): `VectorIndex`, `StorageEngine`, `DocId`, `TxId`, `ContextraError`.
+- `contextra-ports` (`Clock`, `Rng`, `MetricsSink`), `contextra-types` (`ChunkSlot`), `contextra-sys` (Dateiabbildung, atomares Schreiben), `contextra-simd`.
 - `contextra-sys` (`mmap`): `mmap_readonly`, `SealedMap`, `write_atomic`/`sync_dir`.
-- Dritt-Crates: `parking_lot`, `roaring`, `ahash`, `rand`, `zeroize`, `blake3`, `serde`, `thiserror`, `tracing`, `memmap2` (`mmap`).
+- Dritt-Crates: `parking_lot`, `roaring`, `ahash`, `zeroize`, `blake3`, `serde`, `thiserror`, `tracing`. `rand` nur in `[dev-dependencies]`.
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 - **Breaking für `contextra-engine`:** `HnswIndex`/`HnswConfig`, `impl VectorIndex`, `HnswHeader`-Format (Änderung erfordert Migration + Fixture + Recall-Test).

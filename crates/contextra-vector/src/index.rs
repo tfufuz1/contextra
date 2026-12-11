@@ -331,17 +331,9 @@ impl VectorIndex {
         let file = std::fs::File::open(&path)
             .map_err(|e| VectorError::Io(format!("Failed to open segment: {e}")))?;
 
-        #[cfg(feature = "mmap")]
-        let mapped = contextra_sys::mmap::mmap_readonly(&file)
-            .map_err(|e| VectorError::Io(format!("Failed to mmap segment: {e}")))?;
-        #[cfg(feature = "mmap")]
+        let mapped = crate::persistence::mmap::map_file(&file)
+            .map_err(|e| VectorError::Io(format!("Failed to map segment: {e}")))?;
         let bytes: &[u8] = &mapped;
-
-        #[cfg(not(feature = "mmap"))]
-        let owned = std::fs::read(&path)
-            .map_err(|e| VectorError::Io(format!("Failed to read segment: {e}")))?;
-        #[cfg(not(feature = "mmap"))]
-        let bytes: &[u8] = &owned;
 
         let header = parse_segment_header(bytes)?;
         let payload = bytes

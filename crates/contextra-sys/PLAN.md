@@ -175,7 +175,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | --- | --- | --- |
 | `contextra-store` | einziger Durable-Pfad; 9 Pfade der `SYNC_AUSNAHMEN` umzustellen (Schritt 7); `RealFs::sync_dir` delegiert (Schritt 6) | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-checkpoint` | `hardlink_cloner` auf `sys` (Schritt 8, mit Wurzel `P7.5`) | `crates/contextra-checkpoint/PLAN.md` §14 |
-| `contextra-vector` | `persistence/durable.rs` auf `sys::durable` (Schritt 8); nutzt bereits `write_atomic_bytes` und `mmap_readonly` | `crates/contextra-vector/PLAN.md` §14 |
+| `contextra-vector` | `persistence/durable.rs` auf `sys::durable` (Schritt 8); nutzt `write_atomic_bytes`, `mmap_readonly` und seit 11.12.2026 den Typ `ReadOnlyMap` (kein direktes `memmap2` mehr im Vector-Crate) | `crates/contextra-vector/PLAN.md` §14 |
 | `contextra-testkit` | `bench_support` auf `sys`; `conformance` bleibt begründete Ausnahme | `crates/contextra-testkit/PLAN.md` §14 |
 | `contextra-arch-tests` | Gate-Zähler `SYNC_AUSNAHMEN`, Zähler „doppelte API“ | `tests/arch/PLAN.md` §14 |
 

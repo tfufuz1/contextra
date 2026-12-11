@@ -1,5 +1,5 @@
 // FILE-CONTEXT
-// ZWECK: HNSW Vector Index mit Layer Descent, Soft-Deletes und transaktionalem Staging (TxBuffer).
+// ZWECK: HNSW Vector Index mit Layer Descent und Soft-Deletes (synchroner Ring-0-Kern).
 // INVARIANTEN: Lock-Hierarchie: write_mutex (exklusive Mutation/Rebuild) -> entry_point -> nodes / doc_to_node / deleted_nodes (HotState/ColdState).
 // NICHT-OFFENSICHTLICH: Multi-threaded Reads sperren nie write_mutex; background rebuild tauscht Core atomar via Swap.
 // HOTSPOTS: mod.rs (HnswIndex::insert, search, delete, rebuild, save)
@@ -29,19 +29,15 @@ mod core_rebuild;
 mod core_search;
 pub mod slot_table;
 #[cfg(test)]
-mod staging;
+mod test_support;
 pub(crate) mod types;
 mod view;
-// Synchrone Test-Hilfsschicht (`insert_core` … mit Staging); kein Produktionscode (VEC-WP-11).
-#[cfg(test)]
-mod vector_index_impl;
 
 #[cfg(test)]
 mod tests;
 
 pub use adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfStats};
 pub use arena::{BacklinkTable, HnswArena};
-pub use batch::{BatchContext, NeighborBacklink, PreparedInsert};
 pub use clock::MonotonicCounterClock;
 pub use config::{HnswConfig, HnswConfigBuilder};
 pub use deletion::{DeletionStats, GhostFreeVectorIndex};

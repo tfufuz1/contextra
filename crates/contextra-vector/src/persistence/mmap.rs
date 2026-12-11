@@ -12,7 +12,7 @@ use crate::error::{FormatError, VectorError};
 /// (über `contextra-sys`, das den `unsafe`-Aufruf kapselt). Ohne Feature: vollständig in den Heap
 /// gelesen (`ReadToHeap`), ohne SIGBUS-Risiko bei Trunkierung durch Dritte.
 #[cfg(feature = "mmap")]
-pub(crate) type MappedBytes = memmap2::Mmap;
+pub(crate) type MappedBytes = contextra_sys::ReadOnlyMap;
 /// Heap-Variante der Dateiabbildung (ohne Feature `mmap`).
 #[cfg(not(feature = "mmap"))]
 pub(crate) type MappedBytes = Vec<u8>;

@@ -25,9 +25,13 @@ use std::io;
 
 use crate::error::{Error, Result};
 
+/// Typ der Nur-Lese-Abbildung aus [`mmap_readonly`]; Aufrufer brauchen so keine eigene
+/// `memmap2`-Abhängigkeit (einziger Weg zur Abbildung führt über `sys`).
+pub type ReadOnlyMap = memmap2::Mmap;
+
 // ANCHOR[contextra-sys:MMAP-READONLY-001]
 /// Erstellt eine unveränderliche Nur-Lese-Speicherabbildung (Read-Only Memory Map) für eine geöffnete Datei.
-pub fn mmap_readonly(file: &File) -> io::Result<memmap2::Mmap> {
+pub fn mmap_readonly(file: &File) -> io::Result<ReadOnlyMap> {
     // SAFETY: `file` ist ein gültiger, geöffneter Read-Only-Dateideskriptor. Die Read-Only-Abbildung verhindert Data Races im Rust-Adressraum. Seitenfehler (Page Faults) werden transparent vom Betriebssystemkernel behandelt.
     unsafe { memmap2::Mmap::map(file) }
 }
