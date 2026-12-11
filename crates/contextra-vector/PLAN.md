@@ -3,7 +3,7 @@
 | Feld | Wert |
 | --- | --- |
 | Crate | `crates/contextra-vector` (Ring 0, Klasse A) |
-| Repository-Stand | `main` @ `5b38220` (09.12.2026) |
+| Repository-Stand | `main` @ `dd639cc` (11.12.2026), Revision 2 (ersetzt Stand `5b38220` vom 09.12.2026); Befunde F02–F08 am HEAD gegengeprüft und **unverändert offen** |
 | Autor-Rolle | Principal Rust Engineer (Durability, Concurrency, RAG-Speicherkerne) |
 | Rang | Arbeitsvorlage für `crates/contextra-vector/PLAN.md` (Rang 4). Sie ersetzt weder SPEC noch Register. |
 | Basis | `docs/SPEC.md` §3.1, §5.3–5.5, §6.9, §8.3, §10.2; `D-35`, `D-43`, `D-53`, `D-70`, `D-72`, `D-88`, `D-92`, `D-95`, `D-98`, `D-99`, `D-102`, `D-122`, `D-130`, `D-132` |
@@ -71,8 +71,8 @@ Die Spezifikation liefert **24 Arbeitspakete in 6 Wellen** (§8) und **6 Entsche
 
 | Größe | Ist | Ziel |
 | --- | --- | --- |
-| Dateien in `src/` | 36 (12 609 Zeilen) | ≤ 70 ✔ |
-| `pub fn` in `src/` | 264 | ≤ 120 ✘ |
+| Dateien in `src/` | 36 (12 065 Zeilen) | ≤ 70 ✔ |
+| `pub fn` in `src/` | 261 | ≤ 120 ✘ |
 | Testdateien in `tests/` | 18 (nach VEC-WP-00; vorher 55) | alle in der CI ✔ |
 | davon registriert (`[[test]]` oder Modul in `integration.rs`) | 18 ✔ (Gate `registration_gate`) | alle |
 | Benches | 5 (4 tote gelöscht, `hnsw_bench` neu über `VectorIndex`) | `E-V1`…`E-V3` fehlen in `contextra-bench` |
@@ -98,6 +98,23 @@ Marker nach `D-107`: E entschieden · C Code · T Test · M Messung.
 | Recall auf echten Embeddings | ✔ | ✗ | ✗ | ✗ | Nur synthetische Cluster-Fixtures (`F10`). |
 
 ---
+
+### 3.3 Revision 2: Abgleich mit dem HEAD `dd639cc` (11.12.2026)
+
+| Befund | Stand | Beleg am Code |
+| --- | --- | --- |
+| F01 Tests nicht registriert | **erledigt** (WP-00) | `tests/registration_gate.rs`, 20 Testdateien, `autotests = false` bewusst |
+| F09 Altpfade/Port-Typen | **teilweise erledigt** (WP-01, 10a–c, 11) | `Clock`/`Rng`/`MetricsSink` aus `ports`, `ChunkSlot` statt `DocId`, `ComputePool` entfernt. **Offen:** `hnsw/vector_index_impl.rs` (`insert_core`, `delete_core`, `commit_core` mit `TxId`) und `hnsw/staging.rs` bestehen als `cfg(test)`-Schicht; `hnsw/clock.rs`, `hnsw/batch.rs` |
+| F02 Segmentformat | **offen** | `index.rs`: `SEGMENT_MAGIC = *b"VSEG"`, `flush_segment`/`open_segment` (Zeilen 287/329) |
+| F03 Öffnen kopiert, kein HNSW | **offen** | `open_segment` setzt `rebuilt_on_open = false` konstant (`index.rs:405`) |
+| F04 Löschen blockiert | **offen** | `hnsw/core_search.rs:390…396`: `delete_sync` ruft `rebuild_sync()` inline |
+| F05 ACORN nicht in der Fassade | **offen** | `search_allowed_sync` (`core_search.rs:402`) |
+| F06/F07 Nebenläufigkeit, Tail | **offen** | `index.rs`: `&mut self` bei `insert`/`delete`/`build_hnsw_prefix`, `covered_slots: RoaringBitmap`, `slot_order: Vec` |
+| F08 SQ8-Kalibrierung | **offen, ungeprüft** | Test `flat_recall_offset_unnormalized` fehlt weiterhin |
+| Engine-Kante (F09) | **veraltet** | `contextra-engine/src` nutzt `contextra_vector` nicht mehr (Wurzel §3.2); der Anschluss ist Wurzel `P8.4` |
+| `rand` | **ungenutzt** | `Cargo.toml: rand` ohne `rand::` im `src` (Wurzel `RP-1`: nach `[dev-dependencies]`) |
+| `memmap2` | **Doppelweg** | `persistence/mmap.rs:15` nutzt `memmap2` direkt (Feature `mmap`), während `sys` `mmap_readonly`/`SealedMap` bietet; Ziel: nur `sys` |
+| **Format-Konflikt VSEG v2 ↔ `CSG2`** | **neu, Rückfrage** | `store/src/csg2.rs` ist bereits der Container „für abgeleitete Segmente (Vektor, Text, Sichtbarkeit)“ mit 64-Byte-Header, Blöcken, CRC-32 je Block, BLAKE3 im Footer, optionaler AEAD, `slot_lo/slot_hi`, `dim`, `count`, Vektorsegment mit SQ8- und f32-Region. Ein zweites Plattenformat `VSEG` v2 (§5.4) dupliziert das (Wurzel I-21, `D-69`, Store-Plan WPS-02). **Empfehlung:** `VSEG` entfällt als Plattenformat; `vector` liefert `FrozenVectors` (§5.2) und einen `SegmentView` über `CSG2`-Blöcke. §5.4 gilt nur noch als Anforderungsliste (`QPARAMS`, `PRESENT`, Blocksummen) an `CSG2` (Rückfrage `E-3` neu gefasst). Bis zur Entscheidung kein Schritt WP-40…42 beginnen. |
 
 ## 4. Befundregister
 
@@ -552,7 +569,7 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 | --- | --- | --- | --- |
 | E-1 | SPEC §6.9 („kein Index führt eigene Tombstones“) und `D-122` (Tombstone + Reparatur) klären. | Sichtbarkeit nur über `allowed`. Der Graph führt nur Buchführung für Reparatur/20 %-Schwelle. Das in `D-122` als Präzisierung eintragen. | WP-30, WP-31 |
 | E-2 | `ComputePool` im Vector-Crate behalten oder durch den Rechen-Pool der Engine ersetzen (`D-72`, `rayon`)? | **Entschieden 10.12.2026: entfernt (WP-11).** Entfernen. Der Crate liefert reine Jobs, die Engine plant sie. Weniger API, kein eigener Thread-Besitz in Ring 0. | WP-11, WP-14 |
-| E-3 | Segmentformat `VSEG` v2 (§5.4) als Plattenformat freigeben, einschließlich `QPARAMS` und Blocksummen. Version 1 ⇒ `UnsupportedVersion` (`D-92`). | Freigeben. Das heutige Format erfüllt `N-7`/`N-8` nicht, und es gibt keine Altbestände bis 1.0. | WP-20, WP-40…43 |
+| E-3 (neu gefasst, Rev. 2) | Kein eigenes Plattenformat `VSEG` v2: Vektor-Segmente gehören in den Store-Container `CSG2` (`store_format` 7; Wurzel RF-1 offen). Fehlende Felder (`QPARAMS`, `PRESENT`, SQ8-Kalibrierung) als Erweiterung von `CSG2`-Kind „Vektor“ oder als Abschnitt im Block? `VSEG` v1 ⇒ `UnsupportedVersion` (`D-92`). | `CSG2` erweitern, `VSEG` streichen; Abstimmung mit Store-Plan (WPS-02, Q3). | WP-20, WP-40…43 |
 | E-4 | Quelle, Lizenz und Erzeugung der echten Embedding-Fixture (5 000×384). | Öffentlich lizenzierter deutscher Korpus, ein festes Embedding-Modell, Erzeugung im Fixture-README. Alternativ synthetisch-realistische Fixture nur als Notlösung und als solche gekennzeichnet. | WP-50 |
 | E-5 | Tail-Grenze (8 192) und `flat_threshold` je Collection konfigurierbar, wo liegt die Konfiguration? | In `VectorConfig` des Crates, gesetzt von der Engine. `E-V1` bestimmt den Default. | WP-13, WP-51 |
 | E-6 | Ergebnissemantik: `distance` (kleiner = besser) oder `score`. | `distance` im Crate, Umrechnung in Rang für Fusion in der Engine (RRF nutzt nur den Rang). | WP-24 |
@@ -609,6 +626,14 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 | `VEC-F11` API und Doku | P2 | WP-53 |
 | `VEC-F12` `compact`/`erase`-Schnittstellen | P2 | WP-32 |
 
+## 13. Reihenfolge nach Revision 2 (nächste offene Schritte)
+
+1. **Sofort, ohne Format:** `rand` nach `[dev-dependencies]` (`RP-1`); `memmap2`-Direktnutzung auf `sys::mmap_readonly` umstellen (Test: `persistence/mmap.rs` ohne `memmap2`); `hnsw/vector_index_impl.rs` und `hnsw/staging.rs` samt `TxId` löschen, `clock.rs`/`batch.rs` prüfen (Rest WP-11/F09).
+2. **WP-12 → WP-13 → WP-14** (Reader/Writer, `covered` als Präfix, Hintergrund-`BuildJob`); Voraussetzung für Wurzel `P8.4`.
+3. **WP-20 (F08)** vor jeder Flat-Messung; **WP-30/31** (kein Inline-`rebuild_sync`).
+4. **E-3 klären**, dann WP-40…44 gegen `CSG2` statt `VSEG` v2.
+5. Wurzel `P7.4` (`F3.4`): `partial_rebuild.rs`, `compat/`-Reste per Arch-Test absent.
+
 ## 14. Kanten zu Partner-Crates
 
 Maßgeblich ist die Tabelle in §6. Stand je Kante:
@@ -616,10 +641,10 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | Partner | Stand | Zuletzt berührt |
 | --- | --- | --- |
 | `contextra-engine` | offen; Engine-`src` nutzt `contextra_vector` nicht mehr, nur 8 Engine-Tests (`HnswIndex`, `HnswConfig`, `acorn::FilteredIndex`). Anbindung in `V3E`. | – |
-| `contextra-store` | offen; Segmentformat-Konflikt `CSG2` vs. `VSEG` v2 (Rückfrage vor Welle 4). | – |
-| `contextra-sys` | offen; `memmap2` noch direkt in `persistence/mmap.rs`. | – |
+| `contextra-store` | offen; `CSG2` ist der Container (Konflikt mit `VSEG` v2, Rückfrage `E-3` neu gefasst). `FrozenViews`/`freeze_delta` liefern die Daten. | – |
+| `contextra-sys` | offen; `memmap2` noch direkt in `persistence/mmap.rs`; `vector/persistence/durable` wurde bereits durch `sys::durable::write_atomic_bytes` ersetzt (Wurzel `RP-8` Schritt 8.5 erledigt, Rest prüfen). | – |
 | `contextra-simd` | offen (`WP-21`). | – |
-| `contextra-ports` | offen (`WP-10`); lokales `SystemClock` entfernt, `Clock`/`Rng`-Traits noch lokal. | WP-01 |
+| `contextra-ports` | `Clock`/`Rng`/`MetricsSink` aus `ports` (WP-10a erledigt). Offen: `ports::VectorIndex` (async, `TxId`) wird durch Wurzel `P8.1` neu geschnitten; `vector` implementiert den neuen synchronen Trait. | WP-10a |
 | `contextra-testkit` | unverändert. | – |
 | `contextra-bench` | unverändert. | – |
 | `tests/arch` | Gate `vec_wp01_kein_allow_im_produktionscode` (+ Rot-Probe `vec_wp01_allow_gate_erkennt_verstoesse`). | WP-01 |
@@ -635,3 +660,4 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | 10.12.2026 | VEC-WP-10c | `doc_to_node` ist eine dichte `SlotTable` (`hnsw/slot_table.rs`, `Vec<Option<usize>>`, Slot als Position) statt `BTreeMap<u64, usize>`; O(1)-Zugriff, Iteration in Slot-Reihenfolge (deterministisch). Wachstumsgrenze `MAX_SLOT_GAP` (2^20) verhindert unbegrenzte Allokation; Prüfung in `compute_insert` vor jeder Mutation (Test `test_far_slot_rejected_before_mutation`). Keine Wanduhr in `src`. Plattenformat und Recall-Baseline unverändert. VEC-WP-10 damit abgeschlossen. | `F09`, `D-132` |
 | 10.12.2026 | VEC-WP-11 | Synchroner Ring-0-Kern. Zuerst rot: `vec_wp11_kein_async_im_kern` (100 Treffer `async fn`/`.await`/`block_on` in `src`), Rot-Probe `vec_wp11_async_gate_erkennt_verstoesse`. `ComputePool` samt `HnswConfig.compute_pool` und `trigger_rebuild_async` entfernt (Entscheidung E-2: Engine plant die Jobs). `search_adaptive*` und `search_filtered_internal` synchron, `MmapIndex::open_async` entfernt, `staging` (`VectorTxBuffer`/`TxId`) nur noch `#[cfg(test)]`. Tests von `#[tokio::test]` auf `#[test]`. Code im Commit `ea2c507bd`. Offen: `pub fn` 260 (Zwischenziel ≤ 200 → WP-53), Staging-Testschicht ganz entfernen mit WP-12. | `F09`, E-2 |
 | 11.12.2026 | `HEAD` | B-10: `test_hnsw_rebuild_exponential_backoff_and_alarm` hing endlos, weil er auf einen Hintergrund-Rebuild nach dem Commit wartete, den VEC-WP-11 (E-2) entfernt hat; nicht der Cooldown. Warteschleife ersetzt durch Prüfung „Commit startet keinen Rebuild“. Suite `contextra-vector` vollständig grün (vorher Timeout). | E-2 |
+| 11.12.2026 | `dd639cc` | **Revision 2:** Gegenprüfung F01–F12 am HEAD (§3.3); neuer Befund Format-Konflikt `VSEG` v2 ↔ `CSG2` (Rückfrage E-3 neu gefasst); `rand` ungenutzt, `memmap2`-Doppelweg; Reihenfolge §13; Kennzahlen 261 `pub fn`, 12 065 Zeilen | Wurzel-PLAN Rev. 2, D-132 |
