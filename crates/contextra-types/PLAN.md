@@ -8,78 +8,116 @@
 | Crate | `contextra-types` (`crates/contextra-types`) |
 | Ring/Klasse | 0 / B (Fundament mit Typvertrag) |
 | Disposition | umbauen (`D-126`) |
-| Stand | 08.12.2026, `HEAD ec076072c` |
-| Reifegrad | stabil im Kern; Altlasten (`bincode`, `sha2`, `docid-128`) |
-| Entscheidungen | D-126, D-110, D-111, D-77 |
-| Befunde | `W-53`, `W-76`, `AU-S02` |
-| SPEC | §3.1, §4 R-6, §5.1 |
+| Stand | 11.12.2026, `HEAD dd639cc` (Revision 2, ersetzt die Fassung vom 08.12.2026) |
+| Reifegrad | stabil im Kern; Altlasten: `sha2`/`ConfigFingerprint`, Features `docid-128` und `auto-extraction-opt-out`, ungenutztes `bytes`, keine Eingabegrenze für `k` |
+| Entscheidungen | D-126, D-110, D-111, D-77, D-94, D-151 (offen, RF-1) |
+| Befunde | `W-53`, `W-76`, `AU-S02`, Wurzel-Plan `B-8` (Überlauf `candidate_k`), `RP-1`, `RP-5`, `RP-7` |
+| SPEC | §3.1, §4 R-1, R-6, R-9, §5.1 |
 
 ## 2. Zweck und Abgrenzung
 
-Gemeinsame Grundtypen aller Crates: Kennungen (`CommitSeq`, `ChunkSlot`, `GenerationId`, `CollectionId`, `CollectionName`, `TenantId`, `DocId`), Fehler (`ContextraError` ≤ 24 B, `ErrorClass`), Modell-Fingerprint-Typ, `ProvenanceRecord` (ab `V1`). Besitzer jeder Kennung, die über Crate-Grenzen geht.
+Gemeinsame Grundtypen aller Crates: Kennungen (`CommitSeq`, `ChunkSlot`, `GenerationId`, `CollectionName`, `TenantId`, `DocId`, Referenztypen), Fehler (`ContextraError` ≤ 24 B, `ErrorClass`), `ModelFingerprint`, `ProvenanceRecord`, Filterausdruck `FilterExpr`, Suchstrukturen (`HybridQuery`, Budgets), Löschkette-Typen (`erasure.rs`). Besitzer jeder Kennung, die über Crate-Grenzen geht. **Neu in dieser Revision:** Besitzer des gemeinsamen Binär-Codecs (`ByteReader`/`ByteWriter`, RP-7) und der Eingabegrenze `MAX_QUERY_K` (RP-5).
 
 **Nicht Aufgabe dieses Crates:**
 
-- Hashing von Konfigurationen für LLM-Aufrufe (`ConfigFingerprint` entfällt)
-- Serialisierung auf die Platte (macht der Besitzer des Formats, meist `store`)
+- I/O, `tokio`, `unsafe` (`#![forbid(unsafe_code)]`)
+- Serialisierung auf die Platte (macht der Besitzer des Formats; hier nur der **Codec-Baukasten**)
 - Berechnung von Fingerprints (macht `infer-http`)
+- Hashing von Konfigurationen für LLM-Aufrufe (`ConfigFingerprint` entfällt, siehe Schritt 3)
 
 ## 3. Ist-Stand
 
-Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **42** Rust-Dateien, **11255** Zeilen gesamt, davon **8880** unter `src/`, **198** `pub fn`. 13 Testdateien, 1 Bench, kein Fuzz.
+Zählung am HEAD `dd639cc` (`find`, `wc -l`, `grep`): **28** Dateien unter `src/`, **9 299** Zeilen `src`, **2 360** Zeilen `tests/` (13 Testdateien, 1 Bench, kein Fuzz), **203** `pub fn` (Ziel ≤ 150). Eingehende Kanten: 188 Quelldateien anderer Crates nennen `contextra_types`.
 
-**Module:** `error.rs` (`ContextraError` ab Zeile 286, 76 Varianten-Zeilen), `error_dto.rs`, `model_fingerprint.rs`, `types/domain/{ids,misc,…}.rs`
+**Größte Module:** `error.rs` (1 429), `types/saos.rs` (922), `types/budget.rs` (715), `erasure.rs` (715), `error_dto.rs` (682), `types/domain/misc.rs` (602), `types/domain/ids.rs` (533), `ids.rs` (453), `types/filter.rs` (427).
 
 **Fähigkeiten** (Statusmarker nach `D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| `CommitSeq`, `ChunkSlot`, `GenerationId`, `CollectionName` | ✔ | ✔ | ✔ | – | `types/domain/ids.rs` |
-| `ContextraError` ≤ 24 B | ✔ | ✔ | ✔ | – | `const assert` in `error.rs` |
-| `ErrorClass` + `class()` | ✔ | ✔ | ✔ | – | `error.rs`, Test `error_class_suite`; Arch-Gate (kein `_ =>`) folgt mit `tests/arch` Schritt 5 |
-| ohne `bincode`/`sha2` | ✔ | ✗ | ✗ | – | `error.rs`, `error_dto.rs`, `lib.rs`; `misc.rs:533` (`Sha256` in `ConfigFingerprint::new`) |
-| `DocId` fest `u64` | ✔ | ◐ | ✔ | – | Feature `docid-128` in `ids.rs:165`ff. noch vorhanden |
-| `ProvenanceRecord` hier | ✔ | ✗ | ✗ | – | liegt in `contextra-rank` |
+| `CommitSeq`, `ChunkSlot`, `GenerationId`, `CollectionName` | ✔ | ✔ | ✔ | – | `ids.rs` |
+| `ContextraError` ≤ 24 B | ✔ | ✔ | ✔ | – | `const assert` `error.rs:606` |
+| `ErrorClass` + `class()` + `retryable()` | ✔ | ✔ | ✔ | – | `error.rs:612…655`, Test `error_class_suite` |
+| ohne `bincode` | ✔ | ✔ | ✔ | – | Abhängigkeit entfernt (Fassung 10.12.); `text` und `graph` führen eigenes `bincode` (P7.6) |
+| `ProvenanceRecord` hier | ✔ | ✔ | ◐ | – | `provenance.rs` (300 Zeilen), Re-Export in `lib.rs`; Roundtrip-Test nicht gefunden |
+| ohne `sha2` | ✔ | ✗ | ✗ | – | `sha2 = "0.10"` in `Cargo.toml`; Nutzung nur `types/domain/misc.rs:533` (`ConfigFingerprint::new`) |
+| `DocId` fest `u64` | ✔ | ◐ | ✔ | – | Feature `docid-128` mit 8 `cfg`-Zweigen in `types/domain/ids.rs`, `schema.rs:33` fragt `cfg!(feature = "docid-128")` |
+| Feature `auto-extraction-opt-out` entfernt | ✔ | ✗ | ✗ | – | `Cargo.toml`, zwei `cfg`-Zweige `misc.rs:593/597` |
+| `bytes` genutzt | – | ✗ | – | – | Lint `unused_crate_dependencies`, kein `use bytes` im `src` (Wurzel `RP-1`) |
+| Eingabegrenze `k` | ✔ | ✗ | ✗ | – | `HybridQuery::with_k`/`build` (`saos.rs:604…630`) validiert `k` nicht; Wurzel `B-8`, `RP-5` |
+| Binär-Codec (`ByteReader`/`ByteWriter`, `seal_crc`/`open_crc`) | ✔ | ✗ | ✗ | – | fehlt; fünf handgebaute Leser in `store` und `graph` (Wurzel `RP-7`) |
 
 **Bekannte Defekte und Abweichungen:**
 
-- `ConfigFingerprint` (`types/domain/misc.rs:525`) nutzt SHA-256; einzige Nutzer sind `rank`-Kalibrierung und OpenIE-Test, beide entfallen (`D-135`, `D-140`).
+- `ConfigFingerprint` (`misc.rs:525`, SHA-256) hat **noch Nutzer**: `ports/src/embedding.rs:158` (Methodensignatur), `infer-http/src/client/trait_impls.rs:21` und dessen Tests. Die Annahme der Fassung vom 08.12., alle Nutzer entfielen mit `D-135`/`D-140`, stimmt nicht. Entfernung ist deshalb ein Kantenschritt über drei Crates.
+- Zwei Kennungsmodule: `ids.rs` (Seq, Slot, Referenzen) und `types/domain/ids.rs` (`DocId`, `TenantId`, `CollectionId`). Das ist historisch, nicht entschieden. Zusammenlegung nur mit eigenem Beleg (kein Format betroffen).
+- `lib.rs:18` nennt `sha2`, `bytes` als Basis (Doku veraltet); `lib.rs` trägt mehrere `#[allow(deprecated)]`.
 - Feature `docid-128` beruft sich auf „ADR-082“, das kein Registereintrag ist (`W-76`).
-- `lib.rs:18` nennt `bincode` und `sha2` als Basis.
+- Überlauf-Risiko stromabwärts: `k` kommt unbegrenzt in die Engine (`candidate_k * 2`, Wurzel `B-8`). Die Grenze gehört an den Typ, nicht an die Aufrufer.
 
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | – | – | Ring 0, Wurzel |
-| extern | `serde`, `serde_json`, `bincode`, `ahash`, `blake3`, `sha2`, `bytes`, `thiserror` | ohne `bincode`, `sha2` | R-7, R-8 |
+| intern | – | – | Ring 0, Wurzel (I-TYP-4) |
+| extern | `thiserror`, `serde`, `serde_json`, `ahash`, `blake3`, `sha2`, `bytes` | ohne `sha2`, ohne `bytes` | R-7, R-8, Wurzel `RP-1` |
+| dev | `proptest`, `criterion` | wie heute | Codec-Proptests, Bench |
+
+`ahash` ist im Ziel erlaubt (kein `std::HashMap` in Entscheidungslogik, R-3).
 
 ## 5. Zielarchitektur
 
 ```
 contextra-types/src/
-  lib.rs            Re-Exports, keine Logik
-  error.rs          ContextraError (Varianten nur am Ende anhängen), ErrorClass, class()
-  error_dto.rs      Draht-Darstellung über serde_json (kein bincode)
-  ids.rs            CommitSeq, ChunkSlot, GenerationId, CollectionId, TenantId, DocId(u64)
+  lib.rs              Re-Exports, keine Logik
+  error.rs            ContextraError (Varianten nur am Ende anhängen), ErrorClass, class()
+  error_dto.rs        Draht-Darstellung über serde_json
+  ids.rs / types/domain/ids.rs   Kennungen (DocId = u64)
   model_fingerprint.rs  ModelFingerprint { dialect, model, dim, normalized, blake3: [u8; 32] }
-  provenance.rs     ProvenanceRecord (aus contextra-rank, V1)
+  provenance.rs       ProvenanceRecord
+  types/saos.rs       HybridQuery mit validate(); MAX_QUERY_K
+  codec.rs  (neu)     ByteReader, ByteWriter, seal_crc, open_crc, CodecFault   (RP-7)
 ```
 
 ```rust
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ErrorClass { Input, NotFound, Conflict, Overloaded, Degraded, Expired, Integrity, OutcomeUnknown, Internal }
-impl ContextraError {
-    /// Vollständiges match ohne `_`; neue Varianten erzwingen eine Einordnung.
-    pub fn class(&self) -> ErrorClass { match self { /* … */ } }
-    pub fn retryable(&self) -> bool { matches!(self.class(), ErrorClass::Overloaded) }
+/// Obergrenze für `k` einer Anfrage (RF-8, Startwert 1 000; Messung ersetzt per Register, D-117).
+pub const MAX_QUERY_K: usize = 1_000;
+/// Vielfaches von `k` für Kandidatenmengen (Startwert 8).
+pub const MAX_CANDIDATE_FACTOR: usize = 8;
+
+impl HybridQuery {
+    /// `Err(InvalidInput)` für k == 0 oder k > MAX_QUERY_K; wird von `build()` aufgerufen.
+    pub fn validate(&self) -> Result<()>;
 }
+
+/// Kleines Fehlersignal; jede Crate bildet es per `map_err` auf den eigenen Fehler ab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodecFault { Truncated { need: usize, have: usize }, CrcMismatch, Overflow }
+
+pub struct ByteReader<'a> { /* Slice + Position, nur `get(..)`, kein `[]` */ }
+impl<'a> ByteReader<'a> {
+    pub fn new(buf: &'a [u8]) -> Self;
+    pub fn u8(&mut self) -> Result<u8, CodecFault>;
+    pub fn u16_le(&mut self) -> Result<u16, CodecFault>;
+    pub fn u32_le(&mut self) -> Result<u32, CodecFault>;
+    pub fn u64_le(&mut self) -> Result<u64, CodecFault>;
+    pub fn bytes(&mut self, n: usize) -> Result<&'a [u8], CodecFault>;
+    pub fn str_u16(&mut self) -> Result<&'a str, CodecFault>;    // Längenpräfix u16
+    pub fn bytes_u32(&mut self) -> Result<&'a [u8], CodecFault>; // Längenpräfix u32
+    pub fn remaining(&self) -> usize;
+}
+pub struct ByteWriter { /* Vec<u8>; str_u16/bytes_u32 prüfen die Länge */ }
+pub fn seal_crc(body: &[u8]) -> Vec<u8>;                          // body ‖ crc32
+pub fn open_crc(framed: &[u8]) -> Result<&[u8], CodecFault>;
 ```
-Keine Nebenläufigkeit, keine Locks.
+
+`CodecFault` ist **kein** Teil von `ContextraError` (R-6: `size_of ≤ 24`, Varianten nur am Ende). Keine Nebenläufigkeit, keine Locks, keine Allokation in `ByteReader`.
 
 ## 6. Datenformate und Persistenz
 
-Keine eigenen Plattenformate. Die Bytes von `CommitSeq` (u64 LE/BE je Schlüssel), `ChunkSlot` (u32 BE im Schlüssel) und `GenerationId` (u64 LE) sind Teil von `store_format` 6 (SPEC §5.1, `D-111`); eine Änderung der Breite ist eine Formatänderung.
+Keine eigenen Plattenformate. Die Bytes von `CommitSeq` (u64 LE/BE je Schlüssel), `ChunkSlot` (u32 BE im Schlüssel) und `GenerationId` (u64 LE) sind Teil von `store_format` (SPEC §5.1, `D-111`). Der Code steht auf **7**, `spec/02` und `spec/03` sagen 6: Widerspruch offen (Wurzel RF-1, `D-151`). Eine Änderung der Breite ist eine Formatänderung und braucht Rückfrage.
+
+**Codec (neu):** `ByteReader`/`ByteWriter` ändern **keine** Bytes (I-21). Sie sind Werkzeug. Jede Umstellung eines Formats in `store`/`graph` hat vorher Golden-Fixtures aus dem alten Code (siehe `store`-PLAN).
 
 ## 7. Fehlerverhalten
 
@@ -87,6 +125,9 @@ Keine eigenen Plattenformate. Die Bytes von `CommitSeq` (u64 LE/BE je Schlüssel
 | --- | --- | --- |
 | EIO, ENOSPC, Abbruch, Poison | nicht anwendbar (kein I/O, keine Locks) | – |
 | Neue Fehlervariante | nur am Ende anhängen; `class()` muss sie einordnen (Compilerfehler sonst) | Arch-Gate `D-110` |
+| `k = 0` oder `k > MAX_QUERY_K` | `Err(InvalidInput)` aus `validate()`, nie Panic | `hybrid_query_rejects_huge_k` (Proptest über `k ∈ [0, usize::MAX]`) |
+| Abgeschnittene oder überlange Bytes im Codec | `CodecFault::Truncated`/`Overflow`, kein Panic, keine Indexierung | `byte_reader_never_panics` (Proptest), Fuzz-Target `fuzz_byte_reader` |
+| CRC-Fehler | `CodecFault::CrcMismatch` | `open_crc_detects_bitflip` |
 | `D-93` | keine `let _ =`-Ausnahmen | `tests/arch` `d93_expect_kategorien_gelten` |
 
 ## 8. Invarianten und Garantiegrenzen
@@ -95,54 +136,75 @@ Keine eigenen Plattenformate. Die Bytes von `CommitSeq` (u64 LE/BE je Schlüssel
 2. **I-TYP-2** `class()` hat keinen Wildcard-Arm.
 3. **I-TYP-3** `DocId` ist `u64`; kein Feature ändert die Breite.
 4. **I-TYP-4** Keine Abhängigkeit auf ein anderes Contextra-Crate.
+5. **I-TYP-5** Jede `HybridQuery` aus `build()` erfüllt `1 ≤ k ≤ MAX_QUERY_K` (I-25 der Wurzel).
+6. **I-TYP-6** `ByteReader` und `ByteWriter` enthalten weder `[]`-Indexierung noch ungeprüfte Arithmetik (R-1, R-9).
+7. **I-TYP-7** Der Codec ändert keine Plattenbytes (I-21).
 
 ## 9. Öffentliche API
 
-Öffentlich: die Kennungstypen, `ContextraError`, `ErrorClass`, `ModelFingerprint`, `ProvenanceRecord`. Ziel: ≤ 150 `pub fn` (HEAD 198). `API.md` ist generiert (Rang 6).
+Öffentlich: Kennungstypen, `ContextraError`, `ErrorClass`, `ModelFingerprint`, `ProvenanceRecord`, `FilterExpr`, `HybridQuery`, `MAX_QUERY_K`, `ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`, `CodecFault`. Ziel: ≤ 150 `pub fn` (HEAD 203). Die Absenkung gelingt über Entfernen von `ConfigFingerprint`, Features und totem Code (Wurzel `RP-4`), nicht durch Verstecken. `API.md` ist generiert (Rang 6).
 
 ## 10. Umsetzungsschritte
 
-Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot aus dem genannten Grund; danach die einfachste korrekte Umsetzung. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „Rückbau“ = Anteil gelöschter Zeilen.
+Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschrieben und ist rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `F1.3` | `ErrorClass` und `class()` in `error.rs`; Zuordnung nach `D-110` (`Conflict(Box<str>)` Zeile 337 → `Conflict`) | `error_class_covers_all_variants` (rot: Funktion fehlt) | Test grün, Arch-Gate kein `_ =>` | S | 0 % |
-| 2 | `V1` | `ProvenanceRecord` aus `contextra-rank` übernehmen | `provenance_roundtrip` in `types/tests` (rot: Typ fehlt) | `rank` re-exportiert nur noch | S | 0 % |
-| 3 | `F1.5` | `ConfigFingerprint` und `sha2` entfernen (nach `F1.8`/`V1`, wenn Nutzer weg sind) | `cargo tree -p contextra-types -e normal | rg sha2` leer (rot: vorhanden) | keine `sha2`-Kante | S | 90 % |
-| 4 | `F1.5` | ✔ `bincode` aus `error.rs`, `error_dto.rs` durch `serde_json` ersetzen | Roundtrip-Test `error_dto` mit `serde_json` (rot: API fehlt) | `cargo deny` ohne `bincode` | S | 50 % |
-| 5 | `F1.5` | Feature `docid-128` und `auto-extraction-opt-out` entfernen | Build mit `--all-features` ohne `u128`-Zweig (rot: Feature existiert) | Feature-Liste leer | S | 100 % |
+| 1 | `F1.3` | ✔ `ErrorClass` und `class()` in `error.rs` | `error_class_suite` | erledigt (09.12.) | S | 0 % |
+| 2 | `V1` | ✔ `ProvenanceRecord` in `types` | – | erledigt; **Rest:** Test `provenance_roundtrip` ergänzen, falls er fehlt | S | 0 % |
+| 3 | `RP-5` | `MAX_QUERY_K`, `MAX_CANDIDATE_FACTOR`, `HybridQuery::validate()`, `build()` ruft es auf | `hybrid_query_rejects_huge_k` (rot: Grenze fehlt, `k` wird durchgereicht) | Proptest grün; Engine nutzt die Konstante (Engine-PLAN) | S | 0 % |
+| 4 | `RP-1` | `bytes` aus `[dependencies]` entfernen, Doku in `lib.rs:18` korrigieren | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-types --lib` (rot: `bytes`) | Lint grün | S | 0 % |
+| 5 | `F1.5` | `docid-128` und `auto-extraction-opt-out` entfernen; `schema.rs` ohne `cfg!` | Build mit `--all-features` ohne `u128`-Zweig (rot: Feature existiert) | Feature-Liste leer; `ids.rs`-Zweige gelöscht | S | 100 % der Zweige |
+| 6 | `F1.5` | **Kantenschritt:** `ConfigFingerprint` aus `ports/embedding.rs` (Signatur `158`) und `infer-http` (`trait_impls.rs:21`, Tests `1532…1586`) lösen, danach in `types` löschen, danach `sha2` entfernen | `cargo tree -p contextra-types -e normal \| rg sha2` leer (rot: vorhanden) | keine `sha2`-Kante, `ports`/`infer-http` bauen | M | 90 % |
+| 7 | `RP-7` | `codec.rs`: `ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`, `CodecFault` | Unit- und Proptests, `byte_reader_never_panics`, Fuzz `fuzz_byte_reader` (rot: Modul fehlt) | Fuzz ≥ 10 Min. ohne Panic; Umstellung der Formate erfolgt in `store`/`graph` | M | 0 % |
+| 8 | `RP-4` | toter Code in `types` (Compiler-Methode: `pub` verengen, `dead_code` lesen), Zusammenlegung der zwei `ids`-Module nur bei Beleg | `cargo check --workspace --all-targets` zeigt Brüche | `pub fn` ≤ 150 (Zähltest) | M | – |
+| 9 | `V1` | Test `provenance_roundtrip` und Golden für `ErrorDto`-JSON (Draht stabil) | – | grün | S | 0 % |
+
+**Reihenfolge:** 3 und 4 sofort (kein Format, kein Verhalten); 5 vor 6 (kleiner); 6 erst nach Abstimmung mit `ports`/`infer-http`; 7 vor der Codec-Umstellung im `store` (Wurzel `P5`, `RP-7`); 8 zuletzt.
 
 ## 11. Teststrategie
 
 - Unit-Tests je Kennung (Ordnung, Grenzen, `from_wire`-Allowlist `D-94`).
-- Property-Test: `class()` total (alle Varianten aus einer Liste erzeugt).
+- Property-Test: `class()` total; `HybridQuery::build` mit `k ∈ [0, usize::MAX]`; `ByteReader` gegen beliebige Eingaben (kein Panic, Positionsinvariante).
+- Golden-Roundtrip: `ContextraErrorDto` JSON, `ModelFingerprint`.
 - Größen-Test `ContextraError`.
+- Fuzz-Target `fuzz_byte_reader` (neu, eigener Workspace-Ordner wie bei anderen Crates).
+- Bench `types_bench` bleibt; der Codec bekommt einen Mikro-Bench (nur zur Messung, kein Gate vor Messung, `D-117`).
 
 ## 12. Gates und Messungen
 
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
 | Fehlergröße | `const assert` | ≤ 24 B | ✔ |
-| `ErrorClass` total | `tests/arch` | kein `_ =>` | neu |
-| Abhängigkeiten | `cargo tree -p contextra-types -e normal` | ohne `bincode`, `sha2` | rot bis `F1.5` |
+| `ErrorClass` total | `tests/arch` | kein `_ =>` | ✔ (Test), Arch-Gate neu |
+| Abhängigkeiten | `cargo tree -p contextra-types -e normal` | ohne `bincode`, `sha2`, `bytes` | rot bis Schritt 6 |
+| Ungenutzte Abhängigkeiten | `tools/cc/unused_deps.sh` (Wurzel `RP-1`) | Liste leer | rot (`bytes`, `sha2` nach Schritt 6) |
+| Eingabegrenze | `hybrid_query_rejects_huge_k` | grün | rot bis Schritt 3 |
+| `pub fn`-Zähltest | Zähltest | ≤ 150 | 203, rot |
+| Codec-Fuzz | `fuzz_byte_reader` | ≥ 10 Min. ohne Panic | neu |
+| Rot-Probe | jedes neue Gate einmal absichtlich verletzen (R-12) | Bericht im PR | je Schritt |
 
 ## 13. Risiken und Rückfall
 
 | Risiko | Wirkung | Rückfall |
 | --- | --- | --- |
 | Fehlerklasse falsch zugeordnet | MCP meldet falschen nächsten Schritt | Tabelle in `D-110` ist Referenz; Test je Variante |
-| Entfernen von `docid-128` bricht Tests anderer Crates | Build rot | Feature zuerst in allen Crates entfernen, dann hier |
+| Entfernen von `docid-128`/`ConfigFingerprint` bricht andere Crates | Build rot | erst Nutzer lösen (`ports`, `infer-http`), dann hier löschen |
+| `MAX_QUERY_K = 1 000` zu klein für Reranking-Pool | `InvalidInput` im Produktpfad | Wert ist Startwert (RF-8, `D-117`); Messung ersetzt ihn per Registereintrag |
+| Codec ändert Bytes unbemerkt | Format bricht (I-21) | Golden aus **altem** Code vor jeder Umstellung (im `store`-PLAN), Umstellung je Format |
+| Änderung an `ModelFingerprint` oder Kennungsbreite | Formatänderung | Rückfrage nach CLAUDE.md |
 
 ## 14. Offene Abhängigkeiten zu anderen Crates
 
 | Partner | Abhängigkeit | Gegenstück |
 | --- | --- | --- |
-| `contextra-mcp` | `ErrorClass` (types Schritt 1) | `crates/contextra-mcp/PLAN.md` §14 |
-| `contextra-rank` | übernimmt `ProvenanceRecord` (types Schritt 2) | `crates/contextra-rank/PLAN.md` §14 |
-| `contextra-infer-http` | Typ `ModelFingerprint` | `crates/contextra-infer-http/PLAN.md` §14 |
-| `contextra-arch-tests` | types Schritt 1 | `tests/arch/PLAN.md` §14 |
-| `contextra-ingest` | keine Änderung nötig | `crates/contextra-ingest/PLAN.md` §14 |
-| `contextra-graph` | ✔ `GraphTraversalStrategy::PathRag` entfernt (graph `G2`) | `crates/contextra-graph/PLAN.md` §14 |
+| `contextra-ports` | muss `ConfigFingerprint` aus `EmbeddingProvider` lösen (Schritt 6) | `crates/contextra-ports/PLAN.md` §14 |
+| `contextra-infer-http` | gleiche Ablösung, Typ `ModelFingerprint` bleibt | `crates/contextra-infer-http/PLAN.md` §14 |
+| `contextra-engine` | nutzt `MAX_QUERY_K` und `validate()` (Schritt 3) | `crates/contextra-engine/PLAN.md` §14 |
+| `contextra-store`, `contextra-graph` | Umstellung ihrer Binärleser auf `ByteReader` (Schritt 7) | `crates/contextra-store/PLAN.md` §14, `crates/contextra-graph/PLAN.md` §14 |
+| `contextra-mcp` | `ErrorClass`, `MAX_QUERY_K` für Eingabeprüfung | `crates/contextra-mcp/PLAN.md` §14 |
+| `contextra-arch-tests` | Arch-Gates `ErrorClass` total, Codec-Regel („keine neue `*Reader`/`*Cursor`-Struktur über Bytes außerhalb `types`“) | `tests/arch/PLAN.md` §14 |
+| `contextra-graph` | ✔ `GraphTraversalStrategy::PathRag` entfernt | `crates/contextra-graph/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
@@ -150,4 +212,5 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-126 |
 | 09.12.2026 | `84f79ae2f` | Schritt 1: `ErrorClass` und `class()` (ohne Wildcard), `retryable()` nur `Overloaded`; Test `error_class_suite` | D-110 |
-| 10.12.2026 | `HEAD` | Schritt 4: Variante `ContextraError::Bincode` und Abhängigkeit `bincode` entfernt (auch aus Tests); Golden-Tests der Kennungen auf JSON; Arch-Gate `f15_types_ohne_bincode` (rot vorher). `text` behält eigenes `bincode` bis `text` `F1.5` | D-126 |
+| 10.12.2026 | `HEAD` | Schritt 4 (alt): Variante `ContextraError::Bincode` und Abhängigkeit `bincode` entfernt; Golden-Tests der Kennungen auf JSON; Arch-Gate `f15_types_ohne_bincode`. `text` behält eigenes `bincode` bis `text` `F1.5` | D-126 |
+| 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt; `ProvenanceRecord` als erledigt geführt; Annahme „`ConfigFingerprint` hat keine Nutzer“ korrigiert (`ports`, `infer-http`); neue Schritte `RP-5` (`MAX_QUERY_K`), `RP-1` (`bytes`), `RP-7` (Codec in `types`), `RP-4` (`pub fn` ≤ 150); Schrittnummern neu vergeben, alte 3/4/5 → 6/✔/5 | D-126, Wurzel-PLAN Rev. 2 |
