@@ -8,7 +8,7 @@ pub(crate) mod append_file;
 mod env;
 mod real_fs;
 
-pub use env::StoreEnv;
+pub use env::{FreeSpaceProbe, StoreEnv};
 pub use real_fs::{RealFs, RealFsFile};
 
 /// Blockgröße der streamenden Kopie in [`StoreIo::copy_durable`].

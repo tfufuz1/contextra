@@ -541,10 +541,11 @@ Audit F-16 (Qualität der `SAFETY`-Kommentare), F-25, F-32; Spez. D-01…D-05, D
 
 - **SB-31** (store, `lsm/actor.rs` `admit_request`, 2026-12-12, P0, AP-1): `submit_commit` prüft Schlüssel- und Wertgrenzen nicht. Leerer Schlüssel wird committet und ist nicht lesbar; ein Schlüssel > 65 535 Byte blockiert `flush`/`close` dauerhaft; ein 65-MiB-Wert vergiftet den Store (`MAX_VALUE_SIZE` 128 MiB gegen `MAX_MFW5_PAYLOAD_LEN` 64 MiB). Status: erledigt 2026-12-12 (AP-1, Wert-Limit 15 MiB).
 - **SB-32** (store, `budget.rs` `BudgetLedger`, 2026-12-12, P0, AP-2): Zulassung erlaubt 30 % des Budgets, Auto-Flush erst ab `memtable_size_limit`; `Overloaded` bleibt ohne manuellen `flush()` bestehen, `health()` meldet `Healthy`, kein Warten bis `write_deadline` (SPEC §9.1). Status: erledigt 2026-12-12 (AP-2).
-- **SB-33** (store, `lsm/actor.rs` `set_read_only_degraded`, 2026-12-12, P0, AP-3): Kein Aufrufer setzt den ENOSPC-Zustand zurück, die Flush-Schleife endet bei `ReadOnlyDegraded`; SPEC §9.1 verlangt Rückkehr ohne Neustart. Status: offen.
+- **SB-33** (store, `lsm/actor.rs` `set_read_only_degraded`, 2026-12-12, P0, AP-3): Kein Aufrufer setzt den ENOSPC-Zustand zurück, die Flush-Schleife endet bei `ReadOnlyDegraded`; SPEC §9.1 verlangt Rückkehr ohne Neustart. Status: erledigt 2026-12-12 (AP-3).
 - **SB-34** (store, `lsm/flush.rs`, 2026-12-12, P0, AP-4): Ein Flush setzt pauschal `Healthy` und verdeckt `JournalPoisoned`; ENOSPC meldet `FlushFailing`, WAL-Poison `JournalPoisoned`, Merge-Fehler fehlen. Status: offen.
 - **SB-35** (store, `sstable/reader.rs`, 2026-12-12, P0, AP-1): Der Leser lehnt Blöcke über 16 MiB ab, das Schreiblimit lag bei 128 MiB; ein großer Wert wurde committet und blockierte danach jeden `flush`. Status: erledigt 2026-12-12 (mit `SB-31`).
 - **SB-36** (store, `lsm/ops/cutover.rs`, 2026-12-12, P1): `CompactCutover` schreibt alle Manifeste in einen WAL-Frame (64 MiB). Große Collections werden seit `SB-31` sauber abgelehnt (vorher Poison), lassen sich aber nicht kompaktieren. Status: offen.
+- **SB-37** (store, `lsm/actor.rs` WAL-Schreibpfad, 2026-12-12, P1): Jeder Fehler beim WAL-Anhang vergiftet den Store, auch ENOSPC; `R-10` verlangt `ReadOnlyDegraded`. Dafür muss der Teilschreibrest abgeschnitten (`set_len` + Sync, sonst Poison) und der Nonce-Zähler trotz Fehlschlag weitergezählt werden, sonst droht Nonce-Wiederverwendung. Fail-closed, kein Datenverlust, aber Neustart nötig. Status: offen, Rückfrage (Weg mit möglichem Datenverlust).
 
 ## `contextra-text`: TG-9 bis TG-33 (2026-12-12, Auftrag „Text produktionsreif“, WP-T0)
 

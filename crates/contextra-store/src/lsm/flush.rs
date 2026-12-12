@@ -65,6 +65,41 @@ impl LsmStorage {
 const FLUSH_BACKOFF_MIN: std::time::Duration = std::time::Duration::from_millis(10);
 const FLUSH_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Prüfabstand für die Rückkehr aus `ReadOnlyDegraded` (SPEC §9.1).
+const SPACE_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Hebt `ReadOnlyDegraded` auf, sobald wieder `required_free` Bytes frei sind (`SB-33`).
+///
+/// Ein fehlgeschlagener Abfrageaufruf lässt den Zustand bestehen. Die Schwelle ist eine
+/// Vorhersage: Reicht der Platz doch nicht, setzt der nächste Flush den Zustand erneut.
+pub(crate) async fn run_space_recovery(
+    pipeline: crate::lsm::actor::Mfw5PipelineHandle,
+    free_space: Arc<crate::io_seam::FreeSpaceProbe>,
+    data_dir: std::path::PathBuf,
+    required_free: u64,
+    flush_notify: Arc<tokio::sync::Notify>,
+    cancel: tokio_util::sync::CancellationToken,
+) {
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            () = tokio::time::sleep(SPACE_CHECK_INTERVAL) => {}
+        }
+        if !pipeline.is_read_only_degraded() || pipeline.is_poisoned() {
+            continue;
+        }
+        match free_space(&data_dir) {
+            Ok(free) if free >= required_free => {
+                tracing::info!(free, required_free, "Wieder Platz, Store nimmt Writes an");
+                pipeline.set_read_only_degraded(false).await;
+                flush_notify.notify_one();
+            }
+            Ok(free) => tracing::debug!(free, required_free, "Store bleibt read-only"),
+            Err(error) => tracing::warn!(%error, "Freier Platz nicht abfragbar"),
+        }
+    }
+}
+
 /// Hintergrund-Flush (ST-18): wartet auf das Signal des Appliers und schreibt die MemTable.
 ///
 /// Läuft ausschließlich über den `StoreSpawner` und endet mit dessen `CancellationToken`.
@@ -99,8 +134,9 @@ pub(crate) async fn run_flush_loop(
                 retry_pending = false;
             }
             Err(ContextraError::ReadOnlyDegraded) => {
-                tracing::error!("Auto-Flush: Store read-only (Platte voll), Schleife endet");
-                return;
+                tracing::error!("Auto-Flush: Store read-only (Platte voll)");
+                // `run_space_recovery` weckt die Schleife, sobald wieder Platz ist.
+                retry_pending = false;
             }
             Err(err) if ctx.deps.pipeline.is_poisoned() => {
                 tracing::error!(error = %err, "Auto-Flush: Journal vergiftet, Schleife endet");

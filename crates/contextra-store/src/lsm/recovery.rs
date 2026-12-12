@@ -1113,6 +1113,17 @@ impl LsmStorage {
             Arc::clone(&storage.health),
             spawner.cancel_token(),
         ));
+        // `SB-33`: Neuschreib-Reserve plus eine volle MemTable müssen wieder passen.
+        let required_free = crate::segments::DEFAULT_ERASE_RESERVE_BYTES
+            .saturating_add(u64::try_from(storage.config.memtable_size_limit).unwrap_or(u64::MAX));
+        spawner.spawn(super::flush::run_space_recovery(
+            storage.pipeline.clone(),
+            Arc::clone(&storage.config.env.free_space),
+            storage.config.path.clone(),
+            required_free,
+            Arc::clone(&storage.flush_notify),
+            spawner.cancel_token(),
+        ));
         spawner.spawn(super::ops::segment_merge::run_merge_loop(
             storage.flush_ctx.clone(),
             spawner.cancel_token(),

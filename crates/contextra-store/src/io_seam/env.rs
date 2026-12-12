@@ -6,7 +6,11 @@
 
 use super::StoreIo;
 use contextra_ports::{Clock, Rng, SeededRng, SystemClock};
+use std::path::Path;
 use std::sync::Arc;
+
+/// Liefert den freien Platz in Bytes auf dem Dateisystem, das den Pfad enthält.
+pub type FreeSpaceProbe = dyn Fn(&Path) -> std::io::Result<u64> + Send + Sync;
 
 /// Dateisystem, Uhr und Zufallsquelle eines Stores.
 #[derive(Clone)]
@@ -17,6 +21,8 @@ pub struct StoreEnv {
     pub clock: Arc<dyn Clock>,
     /// Zufallsquelle (WAL-Nonce-Präfix `boot_random`).
     pub rng: Arc<dyn Rng>,
+    /// Freier Platz; entscheidet über die Rückkehr aus `ReadOnlyDegraded` (SPEC §9.1).
+    pub free_space: Arc<FreeSpaceProbe>,
 }
 
 impl StoreEnv {
@@ -26,6 +32,7 @@ impl StoreEnv {
             io: StoreIo::real(),
             clock: Arc::new(SystemClock::new()),
             rng: Arc::new(SeededRng::from_entropy()),
+            free_space: Arc::new(contextra_sys::available_space),
         }
     }
 

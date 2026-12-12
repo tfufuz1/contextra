@@ -49,6 +49,7 @@ mod docid_kv_engine;
 mod durability_mode_feature_gate;
 mod durable_pins;
 mod encryption_test;
+mod enospc_recovery;
 mod erasure_canary_matrix;
 mod erasure_crash_phases;
 mod erasure_kernel_e2e;

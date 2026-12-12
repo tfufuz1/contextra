@@ -64,7 +64,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 
 ### 3.2 `LsmConfig`, `DurabilityMode`, `RecoveryPolicy` — `src/lsm/config.rs` (Tier A/B)
 `LsmConfig` (`Clone, Serialize, Deserialize`, `#[serde(default)]`; `encryption_passphrase` wird nie serialisiert):
-- `path: PathBuf` (`"contextra_data"`), `memtable_size_limit: usize` (64 MiB), `max_ram_mb: u64` (2048), `tx_timeout: Duration` (60 s), `compaction: CompactionConfig`, `encryption_passphrase: Option<String>`, `group_commit_window_micros: u64` (500), `wal_flusher_window_micros: Option<u64>` (`Some(0)`), `block_cache_shards: usize` (64), `durability_mode: DurabilityMode` (`Synced`), `ssi_max_tracked_keys: usize` (1 000 000), `vfs: Option<StoreIo>` (`#[serde(skip)]`), `dir_lock_wait: Duration` (2 s; gebundenes Warten auf die Verzeichnissperre, `ZERO` = ein Versuch).
+- `path: PathBuf` (`"contextra_data"`), `memtable_size_limit: usize` (64 MiB), `max_ram_mb: u64` (2048), `tx_timeout: Duration` (60 s), `compaction: CompactionConfig`, `encryption_passphrase: Option<String>`, `group_commit_window_micros: u64` (500), `wal_flusher_window_micros: Option<u64>` (`Some(0)`), `block_cache_shards: usize` (64), `durability_mode: DurabilityMode` (`Synced`), `ssi_max_tracked_keys: usize` (1 000 000), `env: StoreEnv` (`#[serde(skip)]`), `dir_lock_wait: Duration` (2 s; gebundenes Warten auf die Verzeichnissperre, `ZERO` = ein Versuch).
 
 ### 3.3 Weitere Tier-A-Exporte
 | Pfad | Signatur / Inhalt | Vertrag |
@@ -80,6 +80,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 - `sstable/**`: `SstableReader`, `SstableBuilder`, `BlockBuilder`, `SstableMetadata`, `SstableStream`, `BloomFilter`, `BlockCache`, `SSTABLE_MAGIC_MFSX = 0x5853_464D`, `SSTABLE_MAGIC_LEGACY = 0x4D46_5354`.
 - `manifest/**`: `Manifest`, `ManifestEntry`, `MANIFEST_HEADER_MAGIC = b"CMAN"`, `CURRENT_MANIFEST_VERSION = 2`, `LEGACY_MANIFEST_HEADER_MAGIC = b"MFMN"`.
 - `io_seam.rs`, `fsync.rs`, `key_source.rs`: `RealFs`, `RealFsFile`, `StoreIo`, `KeyMaterialSource`, `OsKeyMaterialSource`, `StaticKeyMaterialSource`.
+- `StoreEnv { io, clock, rng, free_space }`; `FreeSpaceProbe` = `dyn Fn(&Path) -> io::Result<u64>`, entscheidet über die Rückkehr aus `ReadOnlyDegraded` (`SB-33`).
 - `io_seam` (WP-G1b, `DEC-26`): `temp_path_for(&Path) -> PathBuf` (Schema `.{ziel}.{pid}.{counter}.tmp`), `is_legacy_temp_name(&str) -> bool` (Alt-Schema `*.tmp.<pid>[.<c>]`, Recovery-Bereinigung), `COPY_CHUNK_BYTES: usize` (64 KiB); `StoreIo::copy_durable` streamt blockweise (`spawn_blocking`) und bereinigt die Temp-Datei bei Fehler vor `rename`; `RealFs::write_atomic` folgt `R-4`.
 - `scanner/**`: `StoreInspector`, `*Scanner` (**SOLL (`D-34` Rev. 6 / `WP-E0`):** altes Duplikat entfernen; `KernelStoreScanner` auf `ResolvedScope` ist einzige Store-Scanner-Implementierung).
 - `engine/memory_only.rs`: `InMemoryStorageEngine` (`feature = "memory-only-storage"`, Test-Double).
