@@ -805,7 +805,7 @@ impl SstableReader {
             ContextraError::Storage("Block offset difference exceeds platform usize".into())
         })?;
 
-        if !(4..=16 * 1024 * 1024).contains(&len) {
+        if !(4..=crate::limits::MAX_SST_BLOCK_SIZE).contains(&len) {
             return Err(ContextraError::Storage(
                 "SSTable block size invalid or exceeds maximum allowed size".into(),
             ));

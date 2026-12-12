@@ -621,8 +621,6 @@ impl WalWriterActorCtx {
 
         // Schätze Apply-Kosten vorab (`D-90`).
         let est_bytes = estimate_request_bytes(&req);
-        let reservation = self.budget.try_reserve_write(est_bytes, 25)?;
-
         // Übersetzen und sofort auf den Katalogzustand anwenden; jeder Fehler rollt die
         // ganze Anfrage zurück (`CatalogTxn`, ST-27). Schlägt danach das Schreiben fehl,
         // vergiftet der Aktor den Store, der RAM-Zustand wird nie wieder benutzt.
@@ -876,6 +874,9 @@ impl WalWriterActorCtx {
             }
         }
         check_erasure_gate(&self.gate, &ops)?;
+        // SB-31: Grenzen vor Budget, Katalog und `CommitSeq` prüfen; `txn` wird sonst verworfen.
+        crate::limits::validate_ops(&ops)?;
+        let reservation = self.budget.try_reserve_write(est_bytes, 25)?;
         txn.commit();
         let concrete_ops = ops;
 

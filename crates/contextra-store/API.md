@@ -48,7 +48,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 
 **`impl StorageEngine for LsmStorage` (`src/lsm/ops.rs`):**
 - Gepuffert pro `TxId` (`TxBuffer`) bis `commit(tx)`; `commit` ist die einzige Durability-Barriere.
-- Limits: Key `1..=MAX_KEY_SIZE` (65 535 B), Value `<= MAX_VALUE_SIZE` (128 MiB), `delete_many <= MAX_BATCH_SIZE` (10 000).
+- Limits: Key `1..=MAX_KEY_SIZE` (65 535 B), Value `<= MAX_VALUE_SIZE` (15 MiB), WAL-Frame je Commit `<= 64 MiB` (Verstoß: `Rejected(InvalidInput)`, `SB-31`), `delete_many <= MAX_BATCH_SIZE` (10 000).
 - `put_if_absent`: nicht-blockierend, `Ok(false)` bei gestagetem Key oder fremdem Intent-Lock.
 - Backpressure: ≥ 95 % Speicherbudget → `ContextraError::MemoryBudgetExceeded` / `Storage`.
 - **Durability (`contextra_types::DurabilityMode`, re-exportiert als `lsm::DurabilityMode`; `D-31`):**

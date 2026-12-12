@@ -682,7 +682,7 @@ async fn test_sstable_builder_rejects_empty_and_oversized_inputs() {
     let err_key = builder.add(&oversized_key, b"val", 1, 1).await;
     assert!(matches!(err_key, Err(ContextraError::InvalidInput(_))));
 
-    let oversized_val = vec![0xBB; crate::lsm::MAX_VALUE_SIZE + 1];
+    let oversized_val = vec![0xBB; crate::limits::MAX_STORED_VALUE_SIZE + 1];
     let err_val = builder.add(b"valid_key", &oversized_val, 1, 1).await;
     assert!(matches!(err_val, Err(ContextraError::InvalidInput(_))));
 }

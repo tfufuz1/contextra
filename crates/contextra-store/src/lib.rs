@@ -72,6 +72,8 @@ pub mod file_lease;
 #[cfg(not(contextra_loom))]
 pub mod io_budget;
 pub mod key_source;
+
+mod limits;
 #[cfg(not(contextra_loom))]
 pub mod lsm;
 #[cfg(not(contextra_loom))]

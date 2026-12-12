@@ -116,3 +116,5 @@ mod wps_erase_segments;
 mod wps_flush_delta;
 mod wps_segment_lifecycle;
 mod wps_wal_hot_path;
+
+mod input_limits;

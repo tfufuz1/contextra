@@ -387,12 +387,17 @@ impl SstableBuilder {
                 "SSTable key cannot be empty".to_string().into(),
             ));
         }
-        if key.len() > 65535 || value.len() > crate::lsm::MAX_VALUE_SIZE {
-            return Err(ContextraError::InvalidInput(format!(
-                "Key ({} bytes) exceeds 65535 limit or value ({} bytes) exceeds MAX_VALUE_SIZE limit",
+        if key.len() > crate::limits::MAX_KEY_SIZE
+            || value.len() > crate::limits::MAX_STORED_VALUE_SIZE
+        {
+            return Err(ContextraError::InvalidInput(
+                format!(
+                "Key ({} bytes) exceeds 65535 limit or value ({} bytes) exceeds stored value limit",
                 key.len(),
                 value.len()
-            ).into()));
+            )
+                .into(),
+            ));
         }
 
         let raw_seq = seq_no & !contextra_types::TOMBSTONE_BIT;

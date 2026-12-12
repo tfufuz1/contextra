@@ -96,14 +96,10 @@ pub use crate::wal::mfw5::{OpenReport, WalTailLossReport, WalTailPolicy};
 pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
 pub use engine::{LsmStorage, StorageHealth, STORE_CLOSED_MSG};
 
+pub(super) use crate::limits::validate_key;
 pub(super) use guard::LsmState;
-pub(super) use validate::validate_key;
 
-/// Maximum key size allowed for LSM operations (65,535 bytes).
-pub const MAX_KEY_SIZE: usize = 65_535;
-
-/// Maximum value size allowed for LSM operations (128MB).
-pub const MAX_VALUE_SIZE: usize = 134_217_728;
+pub use crate::limits::{MAX_KEY_SIZE, MAX_VALUE_SIZE};
 
 /// Maximum batch size for `delete_many` operations (10,000 items).
 pub const MAX_BATCH_SIZE: usize = 10_000;

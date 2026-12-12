@@ -32,7 +32,7 @@ pub const MFW5_HEADER_LEN: usize = 24;
 /// Frame-Sync-Marker (`SPEC §6.3`).
 pub const MFW5_FRAME_SYNC: u32 = 0xC7F5_A5C7;
 /// Maximale Nutzlastgröße je `MFW5`-Frame (64 MiB; begrenzt Streaming-Puffer `I-9`).
-pub const MAX_MFW5_PAYLOAD_LEN: usize = 64 * 1024 * 1024;
+pub const MAX_MFW5_PAYLOAD_LEN: usize = crate::limits::MAX_FRAME_PAYLOAD;
 /// Größe des Streaming-Lesepuffers (`I-9`: 1 MiB).
 pub const STREAM_READ_CHUNK_BYTES: usize = 1024 * 1024;
 

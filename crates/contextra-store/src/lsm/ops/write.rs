@@ -3,8 +3,9 @@
 //! Übergibt staged Transaktionsoperationen slot-los an die `MFW5`-Pipeline (`SPEC §6.9`).
 
 use super::super::engine::LsmStorage;
-use super::super::validate::{derive_doc_id, validate_key, validate_value};
+use super::super::validate::derive_doc_id;
 use super::super::MAX_BATCH_SIZE;
+use crate::limits::{validate_key, validate_value};
 use crate::txn::IndexOp;
 use bytes::Bytes;
 use contextra_ports::gate::ReadGate;

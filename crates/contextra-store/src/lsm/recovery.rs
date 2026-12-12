@@ -691,6 +691,8 @@ impl LsmStorage {
                         found: "legacy __tx_intent key in WAL".into(),
                     });
                 }
+                // SB-31: ablehnen statt später bei jedem Flush zu scheitern; nichts wird verworfen.
+                crate::limits::check_replayable(&batch.ops, batch.commit_seq.as_u64())?;
                 // Dieselbe Mutation wie im Aktor (ST-05): ein Frame, den der Aktor zugelassen
                 // hat, muss sich hier anwenden lassen; sonst ist das WAL nicht vertrauenswürdig.
                 if initial_state.apply_batch(&batch.ops).is_err() {
