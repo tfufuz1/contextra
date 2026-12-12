@@ -1,0 +1,291 @@
+//! RAM-Tail und Segmentlisten als [`PostingSource`]. Kein Lock, kein I/O, keine Tombstones:
+//! Sichtbarkeit entsteht allein aus `allowed` beim Suchen (I-TXT-3).
+
+use std::collections::BTreeMap;
+
+use contextra_types::ChunkSlot;
+
+use crate::analyzer::{Analysis, Term};
+use crate::error::{Result, TextError};
+use crate::search::CorpusStats;
+
+/// `(Slot, tf)`, strikt nach Slot aufsteigend.
+type Postings = Vec<(u32, u32)>;
+
+/// Form der Textsicht in `FrozenCollectionView` und im `CSG2`-Segment.
+pub type FrozenPostings = Vec<(String, Vec<(ChunkSlot, u32)>)>;
+
+/// Lesezeiger auf eine Posting-Liste.
+#[derive(Debug, Clone, Copy)]
+pub struct PostingCursor<'a> {
+    rest: &'a [(u32, u32)],
+}
+
+impl Iterator for PostingCursor<'_> {
+    type Item = (ChunkSlot, u32);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (&(slot, tf), rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some((ChunkSlot(slot), tf))
+    }
+}
+
+/// Eine durchsuchbare Menge von Postings und Dokumentlängen.
+pub trait PostingSource {
+    /// Liste eines Terms, nach Slot aufsteigend.
+    fn postings(&self, term: &Term) -> Option<PostingCursor<'_>>;
+    /// Länge eines enthaltenen Slots.
+    fn doc_len(&self, slot: ChunkSlot) -> Option<u32>;
+}
+
+/// Grenzen des RAM-Tails. Überschreitung ist Rückstau für den Aufrufer, kein Wachstum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextTailLimits {
+    /// Slots müssen kleiner als dieser Wert sein (die Längentabelle ist dicht).
+    pub max_slots: u32,
+    /// Obergrenze für [`TextTail::approx_bytes`].
+    pub max_bytes: usize,
+}
+
+impl Default for TextTailLimits {
+    fn default() -> Self {
+        Self {
+            max_slots: 1 << 22,
+            max_bytes: 512 << 20,
+        }
+    }
+}
+
+/// Wirkung von [`TextTail::insert`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsertOutcome {
+    /// Neu aufgenommen.
+    Inserted,
+    /// Slot mit gleichem Inhalt war schon da (Replay).
+    Unchanged,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DocEntry {
+    len: u32,
+    /// Prüfwert über `(Term, tf)`, um Replay und Konflikt zu unterscheiden.
+    digest: [u8; 16],
+}
+
+/// Veränderlicher Teil des Textindex: ein Schreiber (Applier), viele Leser.
+#[derive(Debug)]
+pub struct TextTail {
+    limits: TextTailLimits,
+    postings: BTreeMap<Term, Postings>,
+    docs: Vec<Option<DocEntry>>,
+    stats: CorpusStats,
+    bytes: usize,
+}
+
+impl TextTail {
+    /// Leerer Tail.
+    pub fn new(limits: TextTailLimits) -> Self {
+        Self {
+            limits,
+            postings: BTreeMap::new(),
+            docs: Vec::new(),
+            stats: CorpusStats::default(),
+            bytes: 0,
+        }
+    }
+
+    /// Nimmt ein analysiertes Dokument auf.
+    ///
+    /// # Errors
+    /// [`TextError::StateConflict`], wenn der Slot mit anderem Inhalt belegt ist (D-88);
+    /// [`TextError::CapacityExceeded`], wenn ein Limit erreicht ist. Beides ohne Teilzustand.
+    pub fn insert(&mut self, slot: ChunkSlot, analysis: &Analysis) -> Result<InsertOutcome> {
+        let mut tf: BTreeMap<&Term, u32> = BTreeMap::new();
+        for term in &analysis.terms {
+            let count = tf.entry(term).or_insert(0);
+            *count = count.saturating_add(1);
+        }
+        let entry = DocEntry {
+            len: analysis.doc_len,
+            digest: digest(analysis.doc_len, &tf),
+        };
+        let index = slot.0 as usize;
+        if let Some(Some(old)) = self.docs.get(index) {
+            return if old.digest == entry.digest {
+                Ok(InsertOutcome::Unchanged)
+            } else {
+                Err(TextError::StateConflict(slot.0))
+            };
+        }
+        if slot.0 >= self.limits.max_slots {
+            return Err(TextError::CapacityExceeded {
+                requested: index.saturating_add(1),
+                maximum: self.limits.max_slots as usize,
+            });
+        }
+        let grown = index.saturating_add(1).saturating_sub(self.docs.len());
+        let mut added = grown.saturating_mul(size_of::<Option<DocEntry>>());
+        for term in tf.keys() {
+            added = added.saturating_add(size_of::<(u32, u32)>());
+            if !self.postings.contains_key(*term) {
+                added = added.saturating_add(size_of::<(Term, Postings)>() + term.as_str().len());
+            }
+        }
+        let bytes = self.bytes.saturating_add(added);
+        if bytes > self.limits.max_bytes {
+            return Err(TextError::CapacityExceeded {
+                requested: bytes,
+                maximum: self.limits.max_bytes,
+            });
+        }
+
+        for (term, count) in tf {
+            let list = match self.postings.get_mut(term) {
+                Some(list) => list,
+                None => self.postings.entry(term.clone()).or_default(),
+            };
+            // Slots kommen fast immer aufsteigend; dann ist das Einfügen ein Anhängen.
+            let at = list.partition_point(|&(s, _)| s < slot.0);
+            list.insert(at, (slot.0, count));
+        }
+        if grown > 0 {
+            self.docs.resize(index.saturating_add(1), None);
+        }
+        if let Some(place) = self.docs.get_mut(index) {
+            *place = Some(entry);
+        }
+        self.stats.add(entry.len);
+        self.bytes = bytes;
+        Ok(InsertOutcome::Inserted)
+    }
+
+    /// `(N, Σlen)` über alle aufgenommenen Slots. Als Anfragestatistik nur gültig, wenn
+    /// `allowed` genau diese Slots enthält (D-100).
+    pub fn totals(&self) -> CorpusStats {
+        self.stats
+    }
+
+    /// Geschätzter Speicherbedarf in Bytes, Grundlage für den Rückstau.
+    pub fn approx_bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// Sortierte Kopie der Slots, für die `in_view` gilt.
+    pub fn freeze(
+        &self,
+        in_view: impl Fn(ChunkSlot) -> bool,
+    ) -> (FrozenPostings, Vec<(ChunkSlot, u32)>) {
+        let postings = self
+            .postings
+            .iter()
+            .filter_map(|(term, list)| {
+                let list: Vec<(ChunkSlot, u32)> = list
+                    .iter()
+                    .map(|&(slot, tf)| (ChunkSlot(slot), tf))
+                    .filter(|&(slot, _)| in_view(slot))
+                    .collect();
+                (!list.is_empty()).then(|| (term.as_str().to_string(), list))
+            })
+            .collect();
+        let lengths = (0u32..)
+            .zip(&self.docs)
+            .filter_map(|(slot, doc)| doc.map(|d| (ChunkSlot(slot), d.len)))
+            .filter(|&(slot, _)| in_view(slot))
+            .collect();
+        (postings, lengths)
+    }
+}
+
+fn digest(len: u32, tf: &BTreeMap<&Term, u32>) -> [u8; 16] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&len.to_le_bytes());
+    for (term, count) in tf {
+        hasher.update(&(term.as_str().len() as u64).to_le_bytes());
+        hasher.update(term.as_str().as_bytes());
+        hasher.update(&count.to_le_bytes());
+    }
+    let mut out = [0u8; 16];
+    hasher.finalize_xof().fill(&mut out);
+    out
+}
+
+impl PostingSource for TextTail {
+    fn postings(&self, term: &Term) -> Option<PostingCursor<'_>> {
+        self.postings
+            .get(term)
+            .map(|list| PostingCursor { rest: list })
+    }
+
+    fn doc_len(&self, slot: ChunkSlot) -> Option<u32> {
+        self.docs
+            .get(slot.0 as usize)
+            .copied()
+            .flatten()
+            .map(|d| d.len)
+    }
+}
+
+/// Geprüfte, unveränderliche Listen aus einem dekodierten Store-Segment.
+#[derive(Debug)]
+pub struct SegmentPostings {
+    postings: BTreeMap<Term, Postings>,
+    lengths: Vec<(u32, u32)>,
+}
+
+impl SegmentPostings {
+    /// Übernimmt dekodierte Listen. Die Größengrenzen prüft bereits der Segmentleser.
+    ///
+    /// # Errors
+    /// [`TextError::Corrupt`] bei unsortierten oder doppelten Slots und Termen, `tf == 0`
+    /// oder einem Posting ohne Dokumentlänge. Nichts wird ausgelassen.
+    pub fn from_decoded(
+        doc_lengths: &[(ChunkSlot, u32)],
+        postings: &[(String, Vec<(ChunkSlot, u32)>)],
+    ) -> Result<Self> {
+        let lengths: Vec<(u32, u32)> = doc_lengths.iter().map(|&(s, l)| (s.0, l)).collect();
+        if !strictly_ascending(&lengths) {
+            return Err(TextError::Corrupt(
+                "Dokumentlängen nicht strikt aufsteigend",
+            ));
+        }
+        let mut map = BTreeMap::new();
+        for (term, list) in postings {
+            let list: Postings = list.iter().map(|&(s, tf)| (s.0, tf)).collect();
+            if !strictly_ascending(&list) {
+                return Err(TextError::Corrupt("Postings nicht strikt aufsteigend"));
+            }
+            if list.iter().any(|&(slot, tf)| {
+                tf == 0 || lengths.binary_search_by_key(&slot, |&(s, _)| s).is_err()
+            }) {
+                return Err(TextError::Corrupt("Posting ohne Länge oder mit tf 0"));
+            }
+            if map.insert(Term::from_stored(term), list).is_some() {
+                return Err(TextError::Corrupt("Term doppelt"));
+            }
+        }
+        Ok(Self {
+            postings: map,
+            lengths,
+        })
+    }
+}
+
+fn strictly_ascending(list: &[(u32, u32)]) -> bool {
+    list.iter().zip(list.iter().skip(1)).all(|(a, b)| a.0 < b.0)
+}
+
+impl PostingSource for SegmentPostings {
+    fn postings(&self, term: &Term) -> Option<PostingCursor<'_>> {
+        self.postings
+            .get(term)
+            .map(|list| PostingCursor { rest: list })
+    }
+
+    fn doc_len(&self, slot: ChunkSlot) -> Option<u32> {
+        let Ok(at) = self.lengths.binary_search_by_key(&slot.0, |&(s, _)| s) else {
+            return None;
+        };
+        self.lengths.get(at).map(|&(_, len)| len)
+    }
+}

@@ -24,7 +24,10 @@
 //!   `bm25f` Cargo feature. BM25F is strictly opt-in and is not part of the default execution path.
 
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(unused_crate_dependencies))]
+#![cfg_attr(
+    all(not(test), feature = "types-compat"),
+    deny(unused_crate_dependencies)
+)]
 
 pub mod contract;
 pub mod error;
@@ -49,7 +52,11 @@ pub mod inverted;
 pub mod morphology;
 pub mod posting_list;
 #[cfg(feature = "types-compat")]
+pub mod search;
+#[cfg(feature = "types-compat")]
 pub mod stream;
+#[cfg(feature = "types-compat")]
+pub mod tail;
 pub mod tokenizer;
 #[cfg(feature = "types-compat")]
 pub mod wand;
@@ -67,7 +74,14 @@ pub use inverted::{text_scanner, InvertedIndex, Language, TextScanner};
 pub use morphology::{normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer};
 pub use posting_list::{Posting, PostingList, ResidentPostingIndex};
 #[cfg(feature = "types-compat")]
+pub use search::{search, Bm25Params, CorpusStats, SlotHit};
+#[cfg(feature = "types-compat")]
 pub use stream::{Bm25CandidateStream, DEFAULT_STREAM_BATCH_SIZE};
+#[cfg(feature = "types-compat")]
+pub use tail::{
+    FrozenPostings, InsertOutcome, PostingCursor, PostingSource, SegmentPostings, TextTail,
+    TextTailLimits,
+};
 pub use tokenizer::{DefaultTokenizer, GermanMorphTokenizer, Tokenizer};
 
 #[cfg(feature = "types-compat")]

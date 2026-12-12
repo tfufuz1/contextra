@@ -1,0 +1,214 @@
+//! BM25 über mehrere [`PostingSource`]s, Statistik aus `allowed` (D-100).
+//!
+//! Dokumentweise per k-Wege-Merge. Die Summanden eines Slots folgen der Byte-Reihenfolge der
+//! Terme, unabhängig von der Aufteilung in Quellen (I-TXT-6). Ein Slot liegt in einer Quelle;
+//! liegt er in mehreren (Replay), zählt je Term nur die erste.
+
+use std::cmp::{Ordering, Reverse};
+use std::collections::BinaryHeap;
+use std::iter::Peekable;
+
+use contextra_types::{ChunkSlot, MAX_SEARCH_K};
+use roaring::RoaringBitmap;
+
+use crate::analyzer::Term;
+use crate::error::{Result, TextError};
+use crate::tail::{PostingCursor, PostingSource};
+
+/// BM25-Parameter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bm25Params {
+    /// Sättigung der Termhäufigkeit.
+    pub k1: f64,
+    /// Gewicht der Längennormierung in `[0, 1]`.
+    pub b: f64,
+}
+
+impl Default for Bm25Params {
+    fn default() -> Self {
+        Self { k1: 1.5, b: 0.75 }
+    }
+}
+
+/// Korpusgröße und Gesamtlänge, auf die sich IDF und `avgdl` beziehen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CorpusStats {
+    /// Zahl der Dokumente.
+    pub n: u64,
+    /// Summe der Dokumentlängen.
+    pub total_len: u64,
+}
+
+impl CorpusStats {
+    /// Exakte Statistik über `allowed`; O(`allowed`). Slots ohne Text zählen nicht.
+    pub fn over(allowed: &RoaringBitmap, sources: &[&dyn PostingSource]) -> Self {
+        let mut stats = Self::default();
+        for slot in allowed {
+            let len = sources.iter().find_map(|s| s.doc_len(ChunkSlot(slot)));
+            if let Some(len) = len {
+                stats.add(len);
+            }
+        }
+        stats
+    }
+
+    pub(crate) fn add(&mut self, len: u32) {
+        self.n = self.n.saturating_add(1);
+        self.total_len = self.total_len.saturating_add(u64::from(len));
+    }
+}
+
+/// Ein Treffer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotHit {
+    /// Chunk-Slot.
+    pub slot: ChunkSlot,
+    /// BM25-Wert.
+    pub score: f64,
+}
+
+/// Rangordnung: „größer“ heißt besser (höherer Wert, bei Gleichstand kleinerer Slot).
+#[derive(Debug)]
+struct Ranked(SlotHit);
+
+impl Ord for Ranked {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0
+            .score
+            .total_cmp(&other.0.score)
+            .then_with(|| other.0.slot.cmp(&self.0.slot))
+    }
+}
+impl PartialOrd for Ranked {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl PartialEq for Ranked {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+impl Eq for Ranked {}
+
+/// Die Cursor eines Terms über alle Quellen, als ein sortierter, erlaubter Strom.
+struct TermStream<'a> {
+    cursors: Vec<(usize, Peekable<PostingCursor<'a>>)>,
+}
+
+impl<'a> TermStream<'a> {
+    fn new(sources: &[&'a dyn PostingSource], term: &Term) -> Self {
+        let cursors = sources
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| s.postings(term).map(|c| (i, c.peekable())))
+            .collect();
+        Self { cursors }
+    }
+
+    fn head(&mut self, allowed: &RoaringBitmap) -> Option<ChunkSlot> {
+        self.cursors
+            .iter_mut()
+            .filter_map(|(_, c)| {
+                while c.next_if(|(slot, _)| !allowed.contains(slot.0)).is_some() {}
+                c.peek().map(|&(slot, _)| slot)
+            })
+            .min()
+    }
+
+    /// Verbraucht `slot` in allen Cursorn; liefert Quelle und `tf` der ersten.
+    fn take(&mut self, slot: ChunkSlot) -> Option<(usize, u32)> {
+        let mut found = None;
+        for (source, cursor) in &mut self.cursors {
+            if let Some((_, tf)) = cursor.next_if(|&(s, _)| s == slot) {
+                found = found.or(Some((*source, tf)));
+            }
+        }
+        found
+    }
+}
+
+/// Die `k` besten erlaubten Slots, Wert absteigend, Slot aufsteigend.
+///
+/// `stats` muss zu `allowed` passen ([`CorpusStats::over`] oder, wenn `allowed` alle
+/// sichtbaren Slots enthält, die Zähler des Aufrufers).
+///
+/// # Errors
+/// [`TextError::InvalidInput`] bei `k` außerhalb `1..=MAX_SEARCH_K` oder ungültigen
+/// Parametern; [`TextError::Corrupt`], wenn eine Quelle zu einem Posting keine Länge kennt.
+pub fn search(
+    sources: &[&dyn PostingSource],
+    query: &[Term],
+    allowed: &RoaringBitmap,
+    stats: &CorpusStats,
+    params: &Bm25Params,
+    k: usize,
+) -> Result<Vec<SlotHit>> {
+    if k == 0 || k > MAX_SEARCH_K {
+        return Err(TextError::InvalidInput(format!(
+            "k muss zwischen 1 und {MAX_SEARCH_K} liegen, ist {k}"
+        )));
+    }
+    let Bm25Params { k1, b } = *params;
+    if !(k1.is_finite() && k1 >= 0.0 && (0.0..=1.0).contains(&b)) {
+        return Err(TextError::InvalidInput(format!(
+            "ungültige BM25-Parameter k1={k1}, b={b}"
+        )));
+    }
+    let mut terms: Vec<&Term> = query.iter().collect();
+    terms.sort_unstable();
+    terms.dedup();
+
+    let avgdl = if stats.n == 0 || stats.total_len == 0 {
+        1.0
+    } else {
+        stats.total_len as f64 / stats.n as f64
+    };
+    let mut streams: Vec<(f64, TermStream<'_>)> = Vec::with_capacity(terms.len());
+    for term in terms {
+        let mut counting = TermStream::new(sources, term);
+        let mut df = 0u64;
+        while let Some(slot) = counting.head(allowed) {
+            counting.take(slot);
+            df += 1;
+        }
+        if df == 0 {
+            continue;
+        }
+        let n = stats.n.max(df) as f64;
+        let df = df as f64;
+        let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
+        streams.push((idf, TermStream::new(sources, term)));
+    }
+
+    let mut top: BinaryHeap<Reverse<Ranked>> = BinaryHeap::with_capacity(k.saturating_add(1));
+    while let Some(slot) = streams
+        .iter_mut()
+        .filter_map(|(_, s)| s.head(allowed))
+        .min()
+    {
+        let mut score = 0.0;
+        for (idf, stream) in &mut streams {
+            let Some((source, tf)) = stream.take(slot) else {
+                continue;
+            };
+            let len = sources
+                .get(source)
+                .and_then(|s| s.doc_len(slot))
+                .ok_or(TextError::Corrupt("Posting ohne Dokumentlänge"))?;
+            let tf = f64::from(tf);
+            let norm = 1.0 - b + b * f64::from(len) / avgdl;
+            score += *idf * (tf * (k1 + 1.0)) / (tf + k1 * norm);
+        }
+        top.push(Reverse(Ranked(SlotHit { slot, score })));
+        if top.len() > k {
+            top.pop();
+        }
+    }
+    // `into_sorted_vec` sortiert aufsteigend nach `Reverse`, also beste zuerst.
+    Ok(top
+        .into_sorted_vec()
+        .into_iter()
+        .map(|Reverse(Ranked(hit))| hit)
+        .collect())
+}

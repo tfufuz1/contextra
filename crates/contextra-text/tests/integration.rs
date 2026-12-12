@@ -43,6 +43,8 @@ mod rca_investigation;
 mod snapshot_concurrency_test;
 #[path = "snapshot_oracle_proptest.rs"]
 mod snapshot_oracle_proptest;
+#[path = "tail_search.rs"]
+mod tail_search;
 #[path = "text_erasure_conformance.rs"]
 mod text_erasure_conformance;
 #[path = "text_scanner_purger_tests.rs"]

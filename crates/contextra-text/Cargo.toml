@@ -18,7 +18,7 @@ klasse = "A"
 default = ["std", "types-compat"]
 std = []
 inspect = []
-types-compat = ["dep:contextra-types", "dep:contextra-ports"]
+types-compat = ["dep:contextra-types", "dep:contextra-ports", "dep:roaring"]
 bm25f = []
 
 [dependencies]
@@ -26,6 +26,7 @@ contextra-types = { workspace = true, optional = true }
 contextra-ports = { workspace = true, optional = true }
 itoa = "1.0"
 regex = "1.10"
+roaring = { workspace = true, optional = true }
 unicode-segmentation = "1.11.0"
 bincode = { workspace = true }
 serde = { workspace = true }

@@ -38,6 +38,14 @@ pub enum TextError {
     /// Interner Zustandskonflikt oder unerwarteter Ausführungszustand.
     #[error("interner Zustandskonflikt: {0}")]
     Internal(String),
+
+    /// Ein Slot wurde mit abweichendem Inhalt erneut eingefügt (D-88).
+    #[error("Slot {0} ist mit anderem Inhalt belegt")]
+    StateConflict(u32),
+
+    /// Beschädigte Segmentdaten.
+    #[error("beschädigtes Textsegment: {0}")]
+    Corrupt(&'static str),
 }
 
 /// Einheitlicher Result-Typ für `contextra-text`.
@@ -63,6 +71,12 @@ impl From<TextError> for contextra_types::ContextraError {
             TextError::Serialization(msg) => contextra_types::ContextraError::Storage(msg.into()),
             TextError::Io(e) => contextra_types::ContextraError::Io(e),
             TextError::Internal(msg) => contextra_types::ContextraError::Internal(msg.into()),
+            e @ TextError::StateConflict(_) => {
+                contextra_types::ContextraError::Internal(e.to_string().into())
+            }
+            e @ TextError::Corrupt(_) => {
+                contextra_types::ContextraError::Storage(e.to_string().into())
+            }
         }
     }
 }

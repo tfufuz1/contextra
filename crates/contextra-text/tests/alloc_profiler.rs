@@ -18,6 +18,11 @@ use unicode_segmentation::UnicodeSegmentation;
 
 struct CountingAllocator;
 
+/// Bisher auf diesem Thread angeforderte Bytes.
+pub(crate) fn allocated_bytes() -> u64 {
+    ALLOC_BYTES.with(Cell::get)
+}
+
 // Zähler je Thread: Der Allokator gilt für das gesamte Integrations-Binary, parallel laufende
 // Tests dürfen die Budgets nicht verfälschen. `#[tokio::test]` nutzt eine Current-Thread-Runtime,
 // die gemessene Arbeit läuft also vollständig auf dem Test-Thread. `const`-Initialisierung ohne
