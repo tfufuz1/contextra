@@ -29,7 +29,8 @@ class LoomDetectionTest(unittest.TestCase):
 
     def test_engine_uses_its_own_cfg_name(self):
         root = _TOOLS_DIR.parent / "crates" / "contextra-engine"
-        self.assertEqual(testparse.loom_cfg(root), "contextra_engine_loom")
+        # Die Engine hat keinen eigenen Loom-cfg mehr (kein `contextra_engine_loom` im Crate); es gilt der Standardname.
+        self.assertEqual(testparse.loom_cfg(root), "loom")
 
 
 class LogOffsetTest(unittest.TestCase):
@@ -65,6 +66,7 @@ class MakeLoomGapTest(unittest.TestCase):
                                for n in targets]}
             ctx = SimpleNamespace(pkgs={"demo": pkg}, env={}, root=root, target_dir=root / "target",
                                   args=SimpleNamespace(loom_preemptions=0),
+                                  ncpu=2, mem_limit_mb=0.0, profile_name="laptop",
                                   prof={"loom_preempt": 2, "loom_to": 1})
             step = SimpleNamespace(log=str(root / "step.log"), cpu_user=0.0, cpu_sys=0.0,
                                    rss_mb=0.0, metrics={})

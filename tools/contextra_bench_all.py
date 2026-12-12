@@ -109,7 +109,7 @@ GROUPS = ["setup", "build", "check", "stress", "bench", "harness", "deep"]
 _LAPTOP_PROFILE = dict(
     crit=["--warm-up-time", "0.5", "--measurement-time", "1.5", "--sample-size", "25"],
     repeat=3,
-    ladder=[(2_000, 1_000, 128), (10_000, 2_000, 128), (25_000, 5_000, 128)],
+    ladder=[(2_000, 1_000, 128), (10_000, 2_000, 128), (30_000, 10_000, 128)],
     stress_runs=3,
     core_stress_runs=6,
     stress_fast_build=True,
@@ -136,7 +136,7 @@ _LAPTOP_PROFILE = dict(
 )
 PROFILES = {
     "smoke": dict(crit=["--warm-up-time", "0.3", "--measurement-time", "0.5", "--sample-size", "10"], repeat=1,
-                  ladder=[(2_000, 1_000, 128)], stress_runs=1, core_stress_runs=1, stress_fast_build=True,
+                  ladder=[(2_000, 1_000, 128), (30_000, 15_000, 128)], stress_runs=1, core_stress_runs=1, stress_fast_build=True,
                   stress_max_threads=4, ignored=False, fuzz=20, fuzz_rss_limit_mb=2048, bench_to=900,
                   loom_preempt=2, loom_to=20, miri_to=20, san_to=20, seeds=2,
                   adaptive=False, fine_grained=True, bench_granularity="benchmark", stress_granularity="run",
@@ -145,7 +145,7 @@ PROFILES = {
     "laptop": dict(_LAPTOP_PROFILE),
     "eco": dict(_LAPTOP_PROFILE),
     "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=3,
-                     ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128)], stress_runs=3,
+                     ladder=[(10_000, 2_000, 128), (30_000, 10_000, 768), (100_000, 10_000, 128)], stress_runs=3,
                      core_stress_runs=6, stress_fast_build=False, stress_max_threads=None, ignored=True, fuzz=300,
                      fuzz_rss_limit_mb=0, bench_to=3600, loom_preempt=3, loom_to=90, miri_to=90, san_to=90, seeds=16,
                      adaptive=True, fine_grained=False, bench_granularity="auto", stress_granularity="run",
@@ -1694,6 +1694,48 @@ def post_de_mini(step: Step, text: str, ctx: Ctx, run: int) -> None:
         step.detail = "GESAETTIGT (Korpus trennt nicht, keine Qualitaetsaussage): " + step.detail
 
 
+def scale_findings(d: dict, min_recall: float) -> tuple[dict, list[str]]:
+    """Reine Auswertung der scale-100k-Ausgabe: (Metriken, Probleme). Jedes Problem macht den Schritt rot."""
+    metrics: dict = {}
+    problems: list[str] = []
+    iv = d.get("intervals") or []
+    if iv:
+        last = iv[-1]
+        metrics.update(docs_reached=last["docs_inserted"], insert_rate_last=last["insert_rate_docs_per_sec"],
+                       search_p50_ns_last=last["search_p50_ns"], search_p99_ns_last=last["search_p99_ns"],
+                       rss_mb_last=round(last["rss_bytes"] / 1048576, 1),
+                       recall_at_10_last=last.get("recall_at_10"), settle_secs_last=last.get("settle_secs"),
+                       hybrid_p50_ns_last=last.get("hybrid_p50_ns"), hybrid_p99_ns_last=last.get("hybrid_p99_ns"))
+    # Exaktheit (D-38): eine Latenz vor dem Einschwingen des HNSW-Aufbaus ist keine Messung.
+    unstable = [x["docs_inserted"] for x in iv if x.get("settled") is not True]
+    if unstable:
+        problems.append(f"Index nicht eingeschwungen bei {unstable}: Latenzen nicht belastbar")
+    low = [(x["docs_inserted"], x.get("recall_at_10")) for x in iv
+           if not isinstance(x.get("recall_at_10"), (int, float)) or x["recall_at_10"] < min_recall]
+    if low:
+        problems.append(f"Recall@10 fehlt oder unter {min_recall} bei {low}")
+    nohyb = [x["docs_inserted"] for x in iv
+             if not x.get("hybrid_p50_ns") or not x.get("hybrid_p99_ns")]
+    if nohyb:
+        problems.append(f"Hybrid-Messung fehlt bei {nohyb}")
+    ro = d.get("reopen")
+    if not ro:
+        problems.append("Reopen-Messung fehlt")
+    else:
+        metrics.update(reopen_open_ms=ro.get("open_ms"), reopen_first_query_ms=ro.get("first_query_ms"),
+                       reopen_hits=ro.get("hits"), reopen_recall_at_10=ro.get("recall_at_10"))
+        if not ro.get("hits"):
+            problems.append("Reopen: 0 Treffer")
+        rr = ro.get("recall_at_10")
+        if not isinstance(rr, (int, float)) or rr < min_recall:
+            problems.append(f"Reopen: Recall@10 {rr} unter {min_recall}")
+    if d.get("aborted_at_docs") or d.get("error"):
+        problems.append(f"ABBRUCH bei {d.get('aborted_at_docs')}: {d.get('error')}")
+    if not iv:
+        problems.append("keine Intervalle")
+    return metrics, problems
+
+
 def post_scale(step: Step, text: str, ctx: Ctx, run: int) -> None:
     out = Path(step.env["_SCALE_OUT"])
     try:
@@ -1703,23 +1745,13 @@ def post_scale(step: Step, text: str, ctx: Ctx, run: int) -> None:
         step.force_fail = True
         return
     iv = d.get("intervals", [])
-    put_data(ctx.outdir, "scale", step.name, iv)
-    if iv:
-        last = iv[-1]
-        step.metrics.update(docs_reached=last["docs_inserted"], insert_rate_last=last["insert_rate_docs_per_sec"],
-                            search_p50_ns_last=last["search_p50_ns"], search_p99_ns_last=last["search_p99_ns"],
-                            rss_mb_last=round(last["rss_bytes"] / 1048576, 1),
-                            recall_at_10_last=last.get("recall_at_10"), settle_secs_last=last.get("settle_secs"))
-    # Exaktheit (D-38): eine Latenz vor dem Einschwingen des HNSW-Aufbaus ist keine Messung.
-    unstable = [x["docs_inserted"] for x in iv if x.get("settled") is False]
-    if unstable:
+    put_data(ctx.outdir, "scale", step.name, {"intervals": iv, "reopen": d.get("reopen")})
+    metrics, problems = scale_findings(d, getattr(ctx.args, "min_recall", 0.90))
+    step.metrics.update(metrics)
+    step.detail = f"{len(iv)} Intervalle, erreicht={metrics.get('docs_reached')}"
+    if problems:
         step.force_fail = True
-    step.detail = f"{len(iv)} Intervalle, erreicht={step.metrics.get('docs_reached')}"
-    if unstable:
-        step.detail += f" | Index nicht eingeschwungen bei {unstable}: Latenzen nicht belastbar"
-    if d.get("aborted_at_docs") or d.get("error"):
-        step.force_fail = True
-        step.detail += f" | ABBRUCH bei {d.get('aborted_at_docs')}: {d.get('error')}"
+        step.detail += " | " + " | ".join(problems)
 
 
 def post_fuzz(step: Step, text: str, ctx: Ctx, run: int) -> None:
@@ -3740,11 +3772,18 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
     # Inkrementelle CSV-Sicherung bei jedem Zwischenstand (Schutz vor Datenverlust bei Absturz/Abbruch)
     agg = aggregate_bench(O, steps)
     sc = []
-    for st, iv in get_data(O, "scale"):
+    reo: list = []
+    for st, sd in get_data(O, "scale"):
+        iv = sd.get("intervals", []) if isinstance(sd, dict) else sd
+        ro = sd.get("reopen") if isinstance(sd, dict) else None
         sc += [[st, x["docs_inserted"], round(x["insert_rate_docs_per_sec"], 1), x["search_p50_ns"], x["search_p95_ns"],
-                x["search_p99_ns"], round(x["rss_bytes"] / 1048576, 1)] for x in iv]
+                x["search_p99_ns"], round(x["rss_bytes"] / 1048576, 1), x.get("recall_at_10", ""),
+                x.get("hybrid_p50_ns", ""), x.get("hybrid_p99_ns", ""), x.get("settled", "")] for x in iv]
+        if ro:
+            reo.append([st, ro.get("open_ms"), ro.get("first_query_ms"), ro.get("hits"), ro.get("recall_at_10")])
     if sc:
-        write_csv(O / "scale_curve.csv", ["schritt", "dokumente", "einfuegerate_docs_s", "p50_ns", "p95_ns", "p99_ns", "rss_mb"], sc)
+        write_csv(O / "scale_curve.csv", ["schritt", "dokumente", "einfuegerate_docs_s", "p50_ns", "p95_ns", "p99_ns", "rss_mb",
+                                          "recall_at_10", "hybrid_p50_ns", "hybrid_p99_ns", "settled"], sc)
     rec: dict = {}
     for st, rr in get_data(O, "recall"):
         for r in rr:
@@ -3813,8 +3852,13 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
                        [[st, r.get("pfad") or r.get("datei"), r.get("n"), r.get("metrik", "-"), r.get("wert", "-"),
                          f"{r['ci_low']}..{r['ci_high']}" if "ci_low" in r else "-", r.get("notiz", "")] for st, r in rv[:40]])
         if sc:
-            L += ["", "## Skalierung (scale-100k)", ""] + table(["Schritt", "Dokumente", "Einfuegen Docs/s", "p50", "p95", "p99", "RSS MiB"],
-                  [[r[0], r[1], r[2], fmt_ns(r[3]), fmt_ns(r[4]), fmt_ns(r[5]), r[6]] for r in sc], ["---", "---:", "---:", "---:", "---:", "---:", "---:"])
+            L += ["", "## Skalierung (scale-100k)", ""] + table(["Schritt", "Dokumente", "Einfuegen Docs/s", "p50", "p95", "p99", "RSS MiB", "Recall@10", "Hybrid p50", "Hybrid p99"],
+                  [[r[0], r[1], r[2], fmt_ns(r[3]), fmt_ns(r[4]), fmt_ns(r[5]), r[6], r[7],
+                    fmt_ns(r[8]) if r[8] != "" else "-", fmt_ns(r[9]) if r[9] != "" else "-"] for r in sc],
+                  ["---", "---:", "---:", "---:", "---:", "---:", "---:", "---:", "---:", "---:"])
+            if reo:
+                L += ["", "Reopen (Store schliessen, neu oeffnen, erste Anfrage):", ""] + table(
+                    ["Schritt", "open ms", "erste Anfrage ms", "Treffer", "Recall@10"], reo)
         if rec_rows:
             L += ["", "## Gemessener Recall (schlechteste zuerst)", ""] + table(["Schritt", "Fall", "k", "Recall"], rec_rows[:40])
         st_steps = [s for s in steps if s.group == "stress"]
@@ -3843,7 +3887,7 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
                      sum(v.get(k, 0) for k in GAP)] for g, v in ((g, bg[g]) for g in GROUPS if g in bg)])
     L += ["", "## Nicht gemessen (aus diesem Lauf nicht ableitbar)", "",
           "- Hybrid-Retrieval gegen bestes Einzelsignal (P1): kein Korpus mit echten Embeddings",
-          "- Recall in der Skalierungsleiter (scale-100k misst nur Vektorsuche: Latenz, Einfuegerate, RSS)",
+          "- Hybrid-Recall gegen echte Embeddings (scale-100k nutzt synthetische Zufallsvektoren: Recall@10 der Vektorsuche, Hybrid-Latenz, Reopen)",
           "- Reranking (keine ONNX-Inferenz)"]
     L += ["", "## Alle Schritte", ""] + table(["Gruppe", "Schritt", "Status", "Sek", "CPU s", "RSS MiB", "Detail"],
           [[s.group, f"`{s.name}`", s.status, s.seconds, round(s.cpu_user + s.cpu_sys, 1), s.rss_mb, s.detail[:140]] for s in steps])
@@ -4070,6 +4114,7 @@ def main() -> int:
     ap.add_argument("--allow-target-prune", action="store_true", help="Erlaubt Loeschen von target/debug bei Platzmangel")
     ap.add_argument("--quiet-wait-min", type=float, default=5.0, help="max. Wartezeit auf ruhigen Host (Last/CPU < 0,25)")
     ap.add_argument("--data-dir", help="Messverzeichnis auf einem echten Blockgeraet (wird TMPDIR/BENCH_DATA_DIR)")
+    ap.add_argument("--min-recall", type=float, default=0.90, help="Recall@10-Untergrenze der Skalierungsleiter (auch nach Reopen)")
     ap.add_argument("--fsync-min-us", type=float, default=FSYNC_MIN_US, help="darunter gilt fsync als wirkungslos")
     ap.add_argument("--mem-limit-gib", type=float, help="Speicherlimit je Mess-/Teststart (Standard 80 %% RAM; Watchdog, kein OOM-Kill)")
     ap.add_argument("--min-mem-avail-mb", type=float, default=None,
