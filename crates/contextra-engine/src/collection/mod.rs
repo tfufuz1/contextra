@@ -533,8 +533,10 @@ impl CollectionHandle {
         level: AwaitLevel,
     ) -> Result<CommitSeq> {
         let gate = level != AwaitLevel::Accepted;
+        let gen = self.current_gen();
         if gate {
-            self.erasure_gate.block_slots(self.tenant, self.col, slots);
+            self.erasure_gate
+                .block_slots(self.tenant, self.col, gen, slots);
         }
         let outcome = self.storage.submit_commit(request).await;
         let seq = match map_commit_outcome(outcome, next_version) {
@@ -549,7 +551,7 @@ impl CollectionHandle {
                 // dauerhaft sein, Sperren ist die sichere Seite.
                 if gate && !matches!(e.class(), ErrorClass::OutcomeUnknown) {
                     self.erasure_gate
-                        .unblock_slots(self.tenant, self.col, slots);
+                        .unblock_slots(self.tenant, self.col, gen, slots);
                 }
                 return Err(e);
             }

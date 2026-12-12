@@ -118,7 +118,7 @@ impl QueryScope {
             }
 
             // 5. G1-gesperrte Slots (ErasureGate).
-            let blocked = gate.blocked_bitmap(principal.tenant, view.col);
+            let blocked = gate.blocked_bitmap(principal.tenant, view.col, view.gen);
             allowed -= &blocked;
 
             // 6. SUPERSEDES-Ausschluss vor Top-k (E-53).

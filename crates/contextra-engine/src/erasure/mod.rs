@@ -7,7 +7,7 @@ pub(crate) mod kernel;
 
 use std::collections::BTreeMap;
 
-use contextra_types::{CatalogColId, ChunkSlot, DocKey, TenantId};
+use contextra_types::{CatalogColId, ChunkSlot, DocKey, GenerationId, TenantId};
 use parking_lot::RwLock;
 use roaring::RoaringBitmap;
 use serde::{Deserialize, Serialize};
@@ -63,14 +63,19 @@ pub struct EraseOutcome {
     pub affected_slots: usize,
 }
 
-/// G1-Sperr-Gate: hält je `(TenantId, CatalogColId)` die sofort unsichtbaren Slots.
+/// G1-Sperr-Gate: hält je `(TenantId, CatalogColId, GenerationId)` die sofort unsichtbaren
+/// Slots.
 ///
 /// Ein über `block_slots` gesperrter Slot wird bei jedem `QueryScope::build` aus
-/// `allowed` ausgeschlossen — auch für Snapshots mit älterem `CommitSeq`.
+/// `allowed` ausgeschlossen — auch für Snapshots mit älterem `CommitSeq`. Die Compaction
+/// nummeriert Slots je Generation neu und übernimmt retirte Slots nicht; eine Sperre gilt
+/// deshalb nur für die Generation, in der sie gesetzt wurde (`EX-03`).
 #[derive(Debug, Default)]
 pub struct ErasureGate {
-    blocked: RwLock<BTreeMap<(TenantId, CatalogColId), RoaringBitmap>>,
+    blocked: RwLock<BTreeMap<GateKey, RoaringBitmap>>,
 }
+
+type GateKey = (TenantId, CatalogColId, GenerationId);
 
 impl ErasureGate {
     /// Erzeugt ein leeres `ErasureGate`.
@@ -78,39 +83,62 @@ impl ErasureGate {
         Self::default()
     }
 
-    /// Sperrt die angegebenen Slots sofort für alle Abfragen in dieser Collection.
-    pub fn block_slots(&self, tenant: TenantId, col: CatalogColId, slots: &[ChunkSlot]) {
+    /// Sperrt die angegebenen Slots sofort für alle Abfragen in dieser Generation.
+    pub fn block_slots(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+        slots: &[ChunkSlot],
+    ) {
         let mut guard = self.blocked.write();
-        let bm = guard.entry((tenant, col)).or_default();
+        let bm = guard.entry((tenant, col, gen)).or_default();
         for &slot in slots {
             bm.insert(slot.0);
         }
     }
 
-    /// Entfernt die Sperre für die angegebenen Slots (z. B. nach abgeschlossener Kompaktierung).
-    pub fn unblock_slots(&self, tenant: TenantId, col: CatalogColId, slots: &[ChunkSlot]) {
+    /// Entfernt die Sperre für die angegebenen Slots (z. B. nach abgewiesenem Commit).
+    pub fn unblock_slots(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+        slots: &[ChunkSlot],
+    ) {
         let mut guard = self.blocked.write();
-        if let Some(bm) = guard.get_mut(&(tenant, col)) {
+        if let Some(bm) = guard.get_mut(&(tenant, col, gen)) {
             for &slot in slots {
                 bm.remove(slot.0);
             }
         }
     }
 
-    /// Liefert eine Kopie der aktuell gesperrten Slots für `(tenant, col)`.
-    pub fn blocked_bitmap(&self, tenant: TenantId, col: CatalogColId) -> RoaringBitmap {
+    /// Liefert eine Kopie der aktuell gesperrten Slots einer Generation.
+    pub fn blocked_bitmap(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+    ) -> RoaringBitmap {
         let guard = self.blocked.read();
         // Kein Eintrag heißt: nichts gesperrt. Das ist kein Fehlerfall.
         guard
-            .get(&(tenant, col))
+            .get(&(tenant, col, gen))
             .map_or_else(RoaringBitmap::new, Clone::clone)
     }
 
     /// Prüft, ob ein einzelner Slot gesperrt ist.
-    pub fn is_blocked(&self, tenant: TenantId, col: CatalogColId, slot: ChunkSlot) -> bool {
+    pub fn is_blocked(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+        slot: ChunkSlot,
+    ) -> bool {
         let guard = self.blocked.read();
         guard
-            .get(&(tenant, col))
+            .get(&(tenant, col, gen))
             .is_some_and(|bm| bm.contains(slot.0))
     }
 }

@@ -581,7 +581,7 @@ Korrekturen zum Auftrag: Das Zero-Panic-Gate (`-F`) ist für `contextra-text` am
 - **EX-01…EX-24** (engine, Lückenanalyse Stand `ad1feb6cd`, eingetragen 2026-12-12). „✔“ = im Code belegt, „H“ = Hypothese, braucht erst einen roten Test. Paketnummern (`E…`) aus dem Auftrag „contextra-engine produktionsreif“.
   - `EX-01` (P0, ✔, **erledigt**, E1): `erase(Slots)` ließ das Manifest unverändert; `delete`, `upsert` und `erase(Document)` scheiterten danach am `Retire` bereits retirter Slots. Jetzt verlassen die Slots das Manifest im selben Commit (ohne Rest wird es entfernt), bereits betroffene Stände werden beim Lesen vor dem Commit gefiltert. Tests `erase_slots_then_delete_and_upsert_succeed`, `erase_all_slots_leaves_deletable_doc`.
   - `EX-02` (P0, ✔, E2, Rückfrage Format): `erase` nach `delete` unmöglich, kein Wiederaufsetzen nach Absturz zwischen Retire und `accept`.
-  - `EX-03` (P0, H, E3): `ErasureGate` nach `(tenant, col)` statt Generation, nach Cutover falsche Slots gesperrt.
+  - `EX-03` (P0, ✔, **erledigt**, E3): `ErasureGate` war nach `(tenant, col)` geschlüsselt, nach dem Cutover verbarg es lebende Slots. Schlüssel ist jetzt `(tenant, col, gen)`; Test `gate_survives_cutover` (vorher rot). Offen: Bits abgeschlossener Aufträge und alter Generationen werden nicht aufgeräumt (RAM, bis Neustart).
   - `EX-04` (P0, H, E4): Purge deckt nur Schlüssel der aktuellen Generation; Vektoren/Postings/HNSW fehlen; `freeze*` nimmt retirte Slots mit.
   - `EX-05` (P0, H, E5): `next_version = 1` nach `delete` und Neuanlage (ABA).
   - `EX-06` (P1, ✔, E6): Applier-Fehler vergiftet den Store, `apply_batch` nicht atomar, Sicht wird bei kleinerem `gen` still ersetzt.
@@ -603,3 +603,4 @@ Korrekturen zum Auftrag: Das Zero-Panic-Gate (`-F`) ist für `contextra-text` am
   - `EX-22` (P2, ✔, E18): Tokenizer-Duplikat ohne NFKC und Obergrenzen.
   - `EX-23` (P2, H, E0.2): Nachgereichte Vektoren könnten als `NoOp` verloren gehen.
   - `EX-24` (P2, ✔, Maintainer): Build-Artefakte unter `target-vec/`, `target-loom-vec/` versioniert.
+  - `EX-25` (P0, H, vor E13): `delete`/`upsert`/`erase` lesen Slot-Nummern vor dem Commit, der Store ergänzt die Generation erst beim Commit (`Retire`). Liegt ein Cutover dazwischen, träfe das `Retire` fremde Slots der neuen Generation, sofern die Manifest-Version beim Cutover gleich bleibt. Erst roten Test; Lösung voraussichtlich im Store (Generation oder Versionssprung mitprüfen). Heute nur über `LsmStorage::compact_collection` auslösbar.

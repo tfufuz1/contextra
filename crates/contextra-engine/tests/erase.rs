@@ -219,3 +219,28 @@ async fn erase_all_slots_leaves_deletable_doc() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+/// `EX-03`: Die Compaction nummeriert die Slots neu. Sperrbits der alten Generation
+/// dürfen danach keinen lebenden Slot verbergen.
+#[tokio::test]
+async fn gate_survives_cutover() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write("a", "teil", 2, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    col.insert(write("b", "bleibt", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    erase_gated(&col, &[0]).await;
+    engine
+        .storage()
+        .compact_collection(contextra_types::TenantId::SYSTEM, col.col_id())
+        .await
+        .unwrap();
+    assert_eq!(texts(&col, "a").await.unwrap(), ["teil 1"]);
+    assert_eq!(texts(&col, "b").await.unwrap(), ["bleibt 0"]);
+    assert_eq!(text_hits(&col, "teil").await, vec![key("a")]);
+    drop(col);
+    engine.close().await.unwrap();
+}
