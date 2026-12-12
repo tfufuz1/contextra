@@ -12,21 +12,10 @@ use contextra_ports::gate::ReadGate;
 use contextra_ports::{CommitRequest, StagedOp, StorageEngine};
 use contextra_types::{ContextraError, Result, TxId};
 
-async fn apply_backpressure(storage: &LsmStorage) {
-    if storage.pipeline.budget().write_used()
-        >= crate::util::saturating_f64_to_u64(
-            storage.config.max_ram_mb as f64 * 1024.0 * 1024.0 * 0.24,
-        )
-    {
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-}
-
 pub(super) async fn put(storage: &LsmStorage, tx_id: TxId, key: &[u8], value: &[u8]) -> Result<()> {
     storage.ensure_open()?;
     validate_key(key)?;
     validate_value(value)?;
-    apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
         return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
@@ -65,7 +54,6 @@ pub(super) async fn put_if_absent(
     storage.ensure_open()?;
     validate_key(key)?;
     validate_value(value)?;
-    apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
         return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
@@ -101,7 +89,6 @@ pub(super) async fn put_if_absent(
 pub(super) async fn delete(storage: &LsmStorage, tx_id: TxId, key: &[u8]) -> Result<()> {
     storage.ensure_open()?;
     validate_key(key)?;
-    apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
         return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
@@ -135,7 +122,6 @@ pub(super) async fn delete_many(
     for key in &keys {
         validate_key(key)?;
     }
-    apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
         return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }
@@ -193,7 +179,6 @@ pub(super) async fn commit(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
 }
 
 async fn commit_internal(storage: &LsmStorage, tx_id: TxId) -> Result<()> {
-    apply_backpressure(storage).await;
     if !storage.budget.has_memory_capacity() {
         return Err(ContextraError::Overloaded { retry_after_ms: 25 });
     }

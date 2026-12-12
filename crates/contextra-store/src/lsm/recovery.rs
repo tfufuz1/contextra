@@ -205,6 +205,9 @@ fn contains_legacy_tx_intent_key(sst: &SstableReader) -> Result<bool> {
     Ok(found)
 }
 
+/// So lange wartet ein Commit auf freies Schreibbudget (SPEC §9.1).
+const WRITE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl LsmStorage {
     pub async fn new(config: LsmConfig) -> Result<Self> {
         Self::open_full(
@@ -1008,12 +1011,17 @@ impl LsmStorage {
             active_header_written,
             initial_prev_tag,
             initial_catalog_state: initial_state,
+            write_deadline: WRITE_DEADLINE,
             spawner: lifetime.spawner(),
             gate: Arc::clone(erasure.gate_ref()),
             io: store_io.clone(),
             flush_trigger: Some(super::actor::FlushTrigger {
                 notify: Arc::clone(&flush_notify),
-                limit_bytes: config.memtable_size_limit,
+                // `SB-32`: spätestens bei halbem Schreibanteil flushen, sonst läuft das Budget
+                // voll, bevor die Schwelle erreicht wird.
+                limit_bytes: config.memtable_size_limit.min(
+                    usize::try_from(budget_ledger.write_share_bytes() / 2).unwrap_or(usize::MAX),
+                ),
             }),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),

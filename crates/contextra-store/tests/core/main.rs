@@ -117,4 +117,5 @@ mod wps_flush_delta;
 mod wps_segment_lifecycle;
 mod wps_wal_hot_path;
 
+mod backpressure;
 mod input_limits;

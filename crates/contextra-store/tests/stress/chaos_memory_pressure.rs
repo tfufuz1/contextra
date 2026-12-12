@@ -62,41 +62,29 @@ async fn test_chaos_memory_pressure_sequential_and_concurrent() {
         let initial_rss = support::get_rss_bytes();
         let payload = vec![b'x'; 200 * 1024]; // 200 KB payload per item
 
-        let mut hit_overloaded_error = false;
-        let mut committed_count = 0usize;
-
-        // Schreibe solange 200 KB-Batches, bis das BudgetLedger (write_share_bytes) mit Overloaded ablehnt (`F3.6`).
+        // `SB-32`: 8 × 200 KB liegen weit über dem Schreibanteil (~314 KB). Jeder Commit wartet
+        // auf den Auto-Flush und gelingt; das Budget wird dabei nie überschritten.
         for i in 1..=8 {
             let tx = TxId::new(i);
             let key = format!("seq_key_{:03}", i).into_bytes();
-            let res = match storage.put(tx, &key, &payload).await {
-                Ok(()) => storage.commit(tx).await,
-                Err(e) => Err(e),
-            };
-            match res {
-                Ok(()) => committed_count += 1,
-                Err(ContextraError::Overloaded { .. }) => {
-                    hit_overloaded_error = true;
-                    break;
-                }
-                Err(other) => {
-                    panic!("Expected Ok or Overloaded under memory pressure, got: {other:?}");
-                }
-            }
+            storage.put(tx, &key, &payload).await.expect("put");
+            storage.commit(tx).await.expect("commit under pressure");
+            assert!(
+                storage.budget_ledger().write_used() <= storage.budget_ledger().write_share_bytes(),
+                "write budget exceeded"
+            );
         }
 
-        // Assertions for Teil A
+        // Was nie ins Budget passt, wird sofort und nicht wiederholbar abgelehnt.
+        let tx = TxId::new(9);
+        storage
+            .put(tx, b"seq_key_big", &vec![b'x'; 512 * 1024])
+            .await
+            .expect("put");
+        let res = storage.commit(tx).await;
         assert!(
-            hit_overloaded_error,
-            "Memory pressure Overloaded error path MUST be triggered when budget capacity is exceeded!"
-        );
-        assert!(
-            committed_count > 0,
-            "At least one commit should succeed before memory budget is exhausted"
-        );
-        assert!(
-            storage.budget_ledger().memtable_used() <= 1024 * 1024,
-            "BudgetLedger memtable_used must never exceed 1 MB limit"
+            matches!(res, Err(ContextraError::InvalidInput(_))),
+            "{res:?}"
         );
 
         // RSS sanity check: process RSS must remain within reasonable bounds

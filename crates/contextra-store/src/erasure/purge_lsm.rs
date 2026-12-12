@@ -143,6 +143,8 @@ pub(crate) async fn purge_memtables(deps: &StoreDeps, filter: &EraseFilter) -> (
 
     if total_freed > 0 {
         deps.budget.release_memory(total_freed);
+        // `SB-32`: `retain` verkleinert die MemTable, der spätere Flush gibt nur den Rest frei.
+        deps.pipeline.budget().release_memtable_bytes(total_freed);
     }
 
     (total_dropped, total_freed)

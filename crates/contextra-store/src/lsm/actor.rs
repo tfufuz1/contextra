@@ -42,6 +42,10 @@ use tokio::sync::{mpsc, oneshot, watch};
 const WRITER_CHANNEL_CAP: usize = 1024;
 /// Standardkapazität des gebundenen Applier-Kanals (`D-80`).
 const APPLIER_CHANNEL_CAP: usize = 256;
+/// Abstand zwischen zwei Budget-Versuchen eines wartenden Commits (`SB-32`).
+const BUDGET_POLL: std::time::Duration = std::time::Duration::from_millis(5);
+/// Empfohlene Wartezeit in `Overloaded`, nachdem `write_deadline` verstrichen ist.
+const BUDGET_RETRY_AFTER_MS: u32 = 25;
 /// Maximale Commits je Group-Commit-Batch (`D-04`).
 const MAX_BATCH_COMMITS: usize = 128;
 /// Bytegrenze je Group-Commit-Batch (geschätzte Anfragegröße, Rückstau `D-55`).
@@ -101,6 +105,8 @@ pub struct ActorInit {
     pub initial_prev_tag: [u8; 16],
     /// Katalogzustand aus Snapshot und Replay (ST-05).
     pub initial_catalog_state: CatalogState,
+    /// Wie lange [`Mfw5PipelineHandle::submit`] auf freies Schreibbudget wartet (SPEC §9.1).
+    pub write_deadline: std::time::Duration,
     /// Einziger Weg für Hintergrund-Tasks (Writer, Applier, Reaper); hält die Verzeichnissperre.
     pub(crate) spawner: crate::lsm::lifetime::StoreSpawner,
     /// Erasure-Gate: jede Zulassung prüft die Zielschlüssel (ST-11).
@@ -125,6 +131,8 @@ pub enum ViewFreeze {
 enum WriterCmd {
     Commit {
         req: CommitRequest,
+        /// Vorab reserviertes Schreibbudget; Ablehnung oder Abbruch geben es per `Drop` frei.
+        reservation: BudgetReservation,
         reply: oneshot::Sender<CommitOutcome>,
     },
     FlushBarrier {
@@ -189,6 +197,9 @@ pub struct Mfw5PipelineHandle {
     visible_watch_rx: watch::Receiver<CommitSeq>,
     snapshots: Arc<SnapshotRegistry>,
     budget: Arc<BudgetLedger>,
+    clock: Arc<dyn Clock>,
+    write_deadline: std::time::Duration,
+    flush_notify: Option<Arc<tokio::sync::Notify>>,
     poisoned_code: Arc<AtomicU8>,
     read_only_degraded: Arc<AtomicBool>,
     time_index: Arc<parking_lot::RwLock<TimeIndex>>,
@@ -227,6 +238,9 @@ impl Mfw5PipelineHandle {
         #[cfg(feature = "fault-injection")]
         let handle_faults = init.faults.clone();
 
+        let clock = Arc::clone(&init.clock);
+        let flush_notify = init.flush_trigger.as_ref().map(|t| Arc::clone(&t.notify));
+
         // Starte Applier-Task (einziger Schreiber für MemTable, TimeIndex, CommitApplier, visible_seq).
         let applier_task_ctx = ApplierTaskCtx {
             state: Arc::clone(&init.state),
@@ -235,7 +249,6 @@ impl Mfw5PipelineHandle {
             visible_seq: Arc::clone(&visible_seq),
             visible_watch_tx,
             poisoned_code: Arc::clone(&poisoned_code),
-            budget: Arc::clone(&init.budget),
             flush_trigger: init.flush_trigger.clone(),
         };
         init.spawner
@@ -287,7 +300,6 @@ impl Mfw5PipelineHandle {
             key_manager: init.key_manager,
             clock: init.clock,
             rng: init.rng,
-            budget: Arc::clone(&init.budget),
             poisoned_code: Arc::clone(&poisoned_code),
             read_only_degraded: Arc::clone(&read_only_degraded),
             next_seq,
@@ -318,6 +330,9 @@ impl Mfw5PipelineHandle {
             visible_watch_rx,
             snapshots: init.snapshots,
             budget: init.budget,
+            clock,
+            write_deadline: init.write_deadline,
+            flush_notify,
             poisoned_code,
             read_only_degraded,
             time_index,
@@ -331,11 +346,16 @@ impl Mfw5PipelineHandle {
     ///
     /// Abbruch der zurückgegebenen Future nach Einreihen bricht Schreiben/Anwenden/Publikation nicht ab (`I-6`).
     pub async fn submit(&self, req: CommitRequest) -> CommitOutcome {
+        let reservation = match self.reserve_budget(&req).await {
+            Ok(reservation) => reservation,
+            Err(err) => return CommitOutcome::Rejected(err),
+        };
         let (reply_tx, reply_rx) = oneshot::channel();
         if self
             .tx
             .send(WriterCmd::Commit {
                 req,
+                reservation,
                 reply: reply_tx,
             })
             .await
@@ -350,6 +370,45 @@ impl Mfw5PipelineHandle {
             Err(_) => CommitOutcome::DurabilityOutcomeUnknown {
                 reason: "WAL writer/applier response channel closed".into(),
             },
+        }
+    }
+
+    /// Backpressure (`D-90`, SPEC §9.1, `SB-32`): reserviert das Schreibbudget **außerhalb**
+    /// des Aktors, damit Löschungen und Barrieren nie hinter einem Wartenden stehen. Jede
+    /// Ablehnung weckt den Flush; nach `write_deadline` kommt `Overloaded`. Ein Abbruch der
+    /// Future hinterlässt nichts, die Reservierung ist RAII.
+    async fn reserve_budget(&self, req: &CommitRequest) -> Result<BudgetReservation> {
+        let bytes = estimate_request_bytes(req);
+        let limit = self.budget.write_share_bytes();
+        if bytes > limit {
+            return Err(ContextraError::InvalidInput(format!(
+                "commit needs about {bytes} bytes, the write budget is {limit} bytes; raise max_ram_mb or split the batch"
+            ).into()));
+        }
+        let deadline_nanos = u64::try_from(self.write_deadline.as_nanos()).unwrap_or(u64::MAX);
+        let deadline = self.clock.monotonic_nanos().saturating_add(deadline_nanos);
+        loop {
+            // Zustände, in denen Warten nichts ändert.
+            if self.is_poisoned() {
+                return Err(ContextraError::Poisoned {
+                    cause: decode_poison_code(self.poisoned_code.load(Ordering::Acquire)),
+                });
+            }
+            if self.is_read_only_degraded() && !is_delete_only(req) {
+                return Err(ContextraError::ReadOnlyDegraded);
+            }
+            match self.budget.try_reserve_write(bytes, BUDGET_RETRY_AFTER_MS) {
+                Ok(reservation) => return Ok(reservation),
+                Err(err) => {
+                    if let Some(notify) = &self.flush_notify {
+                        notify.notify_one();
+                    }
+                    if self.clock.monotonic_nanos() >= deadline {
+                        return Err(err);
+                    }
+                }
+            }
+            tokio::time::sleep(BUDGET_POLL).await;
         }
     }
 
@@ -555,7 +614,6 @@ struct WalWriterActorCtx {
     key_manager: Option<Arc<KeyManager>>,
     clock: Arc<dyn Clock>,
     rng: Arc<dyn Rng>,
-    budget: Arc<BudgetLedger>,
     poisoned_code: Arc<AtomicU8>,
     read_only_degraded: Arc<AtomicBool>,
     next_seq: CommitSeq,
@@ -609,7 +667,7 @@ impl WalWriterActorCtx {
     /// Validiert & übersetzt einen `CommitRequest` VOR Eintritt in den Schreibpuffer (`D-89`, `D-90`, `D-97`).
     ///
     /// Bei Rückgabe von `Err(e)` darf garantiert nichts geschrieben worden sein (`Rejected(e)`).
-    fn admit_request(&mut self, req: CommitRequest) -> Result<(DurableBatch, BudgetReservation)> {
+    fn admit_request(&mut self, req: CommitRequest) -> Result<DurableBatch> {
         if self.is_poisoned() {
             return Err(ContextraError::Poisoned {
                 cause: decode_poison_code(self.poisoned_code.load(Ordering::Acquire)),
@@ -619,7 +677,6 @@ impl WalWriterActorCtx {
             return Err(ContextraError::ReadOnlyDegraded);
         }
 
-        // Schätze Apply-Kosten vorab (`D-90`).
         let est_bytes = estimate_request_bytes(&req);
         // Übersetzen und sofort auf den Katalogzustand anwenden; jeder Fehler rollt die
         // ganze Anfrage zurück (`CatalogTxn`, ST-27). Schlägt danach das Schreiben fehl,
@@ -823,8 +880,11 @@ impl WalWriterActorCtx {
                                 // Der Store zählt die Version, auch über `DeleteManifest`
                                 // hinweg; das Manifest muss sie tragen, sonst scheitert jede
                                 // spätere FCW-Bedingung (`EX-05`).
-                                resolved.version =
-                                    txn.state().doc(tenant, col, &doc_key).version.saturating_add(1);
+                                resolved.version = txn
+                                    .state()
+                                    .doc(tenant, col, &doc_key)
+                                    .version
+                                    .saturating_add(1);
                                 Bytes::from(resolved.encode()?)
                             } else {
                                 manifest_bytes
@@ -876,7 +936,6 @@ impl WalWriterActorCtx {
         check_erasure_gate(&self.gate, &ops)?;
         // SB-31: Grenzen vor Budget, Katalog und `CommitSeq` prüfen; `txn` wird sonst verworfen.
         crate::limits::validate_ops(&ops)?;
-        let reservation = self.budget.try_reserve_write(est_bytes, 25)?;
         txn.commit();
         let concrete_ops = ops;
 
@@ -893,15 +952,12 @@ impl WalWriterActorCtx {
         let commit_unix_ms = now_ms.max(self.last_unix_ms);
         self.last_unix_ms = commit_unix_ms;
 
-        Ok((
-            DurableBatch {
-                commit_seq,
-                commit_unix_ms,
-                ops: concrete_ops,
-                applied_bytes: est_bytes,
-            },
-            reservation,
-        ))
+        Ok(DurableBatch {
+            commit_seq,
+            commit_unix_ms,
+            ops: concrete_ops,
+            applied_bytes: est_bytes,
+        })
     }
 
     /// Rotiert bei Segment-Größenlimit oder `frame_counter == u32::MAX` (`I-13`).
@@ -1294,18 +1350,26 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     ctx.poison(PoisonCauseKind::WriteFailed);
                 }
             }
-            WriterCmd::Commit { req, reply } => {
+            WriterCmd::Commit {
+                req,
+                reservation,
+                reply,
+            } => {
                 let mut group = Vec::with_capacity(16);
                 let mut group_bytes = estimate_request_bytes(&req);
-                group.push((req, reply));
+                group.push((req, reservation, reply));
 
                 // Group-Commit-Drain OHNE Leerlauf-Timer (`D-04`), begrenzt nach Anzahl
                 // und geschätzten Bytes (`D-55`).
                 while group.len() < MAX_BATCH_COMMITS && group_bytes < MAX_BATCH_BYTES {
                     match ctx.rx.try_recv() {
-                        Ok(WriterCmd::Commit { req, reply }) => {
+                        Ok(WriterCmd::Commit {
+                            req,
+                            reservation,
+                            reply,
+                        }) => {
                             group_bytes = group_bytes.saturating_add(estimate_request_bytes(&req));
-                            group.push((req, reply));
+                            group.push((req, reservation, reply));
                         }
                         Ok(other) => {
                             pending_cmd = Some(other);
@@ -1318,7 +1382,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 // Falls bereits vergiftet: sofort alle Anfragen mit Rejected(Poisoned) abweisen (`D-89`).
                 if ctx.is_poisoned() {
                     let cause = decode_poison_code(ctx.poisoned_code.load(Ordering::Acquire));
-                    for (_, rep) in group {
+                    for (_, _, rep) in group {
                         send_reply(
                             rep,
                             CommitOutcome::Rejected(ContextraError::Poisoned { cause }),
@@ -1329,9 +1393,9 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
 
                 // Schritt 2a: Vor dem Schreibpuffer validieren & Budget reservieren (`D-89`, `D-90`).
                 let mut admitted = Vec::with_capacity(group.len());
-                for (req, rep) in group {
+                for (req, reservation, rep) in group {
                     match ctx.admit_request(req) {
-                        Ok((batch, reservation)) => admitted.push((batch, reservation, rep)),
+                        Ok(batch) => admitted.push((batch, reservation, rep)),
                         Err(err) => {
                             send_reply(rep, CommitOutcome::Rejected(err));
                         }
@@ -1512,7 +1576,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                             );
                         }
                         // Alle noch im Eingangskanal liegenden Commits sofort mit Rejected(Poisoned) beantworten.
-                        if let Some(WriterCmd::Commit { req: _, reply }) = pending_cmd.take() {
+                        if let Some(WriterCmd::Commit { reply, .. }) = pending_cmd.take() {
                             send_reply(
                                 reply,
                                 CommitOutcome::Rejected(ContextraError::Poisoned { cause }),
@@ -1587,7 +1651,6 @@ struct ApplierTaskCtx {
     visible_seq: Arc<AtomicU64>,
     visible_watch_tx: watch::Sender<CommitSeq>,
     poisoned_code: Arc<AtomicU8>,
-    budget: Arc<BudgetLedger>,
     flush_trigger: Option<FlushTrigger>,
 }
 
@@ -1661,10 +1724,15 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                 }
 
                 // Schritt 3a (`I-5`): MemTable & TimeIndex zuerst aktualisieren.
+                // Verbucht wird unter dem Lese-Lock: Rotation (und damit die Freigabe durch den
+                // Flush) kann erst danach folgen.
                 let memtable_size = {
                     let guard = ctx.state.read().await;
+                    let before = guard.memtable.size();
                     apply_batch_to_memtable(&guard.memtable, &batch);
-                    guard.memtable.size()
+                    let after = guard.memtable.size();
+                    reservation.settle_to_memtable(after.saturating_sub(before) as u64);
+                    after
                 };
                 // ST-18: Limit erreicht -> Flush-Schleife wecken (Signale fallen zusammen).
                 if let Some(trigger) = &ctx.flush_trigger {
@@ -1687,8 +1755,6 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     );
                     continue;
                 }
-                reservation.settle_to_memtable();
-
                 // Schritt 3b (`I-5`, `D-90`): CommitApplier::apply_batch synchron aufrufen.
                 if let Err(violation) = ctx.applier.apply_batch(&batch) {
                     poison_once(&ctx.poisoned_code, PoisonCauseKind::ApplyInvariantViolated);
@@ -1730,7 +1796,6 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
             }
         }
     }
-    let _ = &ctx.budget;
 }
 
 /// Wendet einen validierten [`DurableBatch`] deterministisch auf eine [`MemTable`] an.
@@ -1815,6 +1880,7 @@ mod tests {
             active_header_written: false,
             initial_prev_tag: [0u8; 16],
             initial_catalog_state: CatalogState::default(),
+            write_deadline: std::time::Duration::from_millis(50),
             spawner: lifetime.spawner(),
             gate: Arc::new(StoreGate::new()),
             io: crate::io_seam::StoreEnv::system().io,
@@ -2055,9 +2121,11 @@ mod tests {
         let mut watch = handle.watch_visible();
         let target_before = *watch.borrow();
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        let reservation = handle.budget.try_reserve_write(64, 25).unwrap();
         handle
             .tx
             .send(WriterCmd::Commit {
+                reservation,
                 req: CommitRequest::SubmitBatch {
                     ops: vec![StagedOp::KvPut {
                         key: Bytes::from_static(b"k_cancel"),
@@ -2088,7 +2156,7 @@ mod tests {
 
     #[tokio::test]
     async fn t_out_2_and_3_poison_and_budget_rejection_boundaries() {
-        // Budget boundary test: batch over budget => Rejected(Overloaded), nothing written
+        // Budget boundary test: batch over budget => Rejected, nothing written
         let dir = tempfile::tempdir().unwrap();
         let (mut init, _lifetime) = test_init(dir.path(), Arc::new(NoopCommitApplier));
         init.budget = Arc::new(BudgetLedger::with_write_limit(1000, 128));
@@ -2104,7 +2172,7 @@ mod tests {
             .await;
         assert!(matches!(
             over,
-            CommitOutcome::Rejected(ContextraError::Overloaded { .. })
+            CommitOutcome::Rejected(ContextraError::InvalidInput(_))
         ));
         assert!(!dir.path().join("wal_000001.wal").exists());
         handle.shutdown().await.unwrap();
@@ -2261,6 +2329,52 @@ mod tests {
             CommitOutcome::Rejected(ContextraError::InvalidInput(_))
         ));
 
+        handle.shutdown().await.unwrap();
+    }
+
+    /// `SB-32`: Die Frist läuft über den `Clock`-Port; freiwerdendes Budget beendet das Warten.
+    #[tokio::test]
+    async fn sb32_submit_waits_for_budget_until_write_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut init, _lifetime) = test_init(dir.path(), Arc::new(NoopCommitApplier));
+        let clock = Arc::new(contextra_testkit::ManualClock::new(1));
+        let budget = Arc::new(BudgetLedger::with_write_limit(1000, 300));
+        budget.add_memtable_bytes(250);
+        init.clock = clock.clone();
+        init.budget = Arc::clone(&budget);
+        init.write_deadline = std::time::Duration::from_secs(2);
+        let handle = Mfw5PipelineHandle::spawn(init).unwrap();
+        let submit = |h: Mfw5PipelineHandle| {
+            tokio::spawn(async move {
+                h.submit(CommitRequest::SubmitBatch {
+                    ops: vec![StagedOp::KvPut {
+                        key: Bytes::from_static(b"k"),
+                        value: Bytes::from_static(b"v"),
+                    }],
+                })
+                .await
+            })
+        };
+        let pause = || tokio::time::sleep(std::time::Duration::from_millis(50));
+
+        let waiting = submit(handle.clone());
+        pause().await;
+        assert!(!waiting.is_finished(), "Commit muss warten");
+        clock.advance(std::time::Duration::from_secs(3));
+        let out = waiting.await.unwrap();
+        assert!(
+            matches!(
+                out,
+                CommitOutcome::Rejected(ContextraError::Overloaded { .. })
+            ),
+            "{out:?}"
+        );
+
+        let waiting = submit(handle.clone());
+        pause().await;
+        budget.release_memtable_bytes(250);
+        let out = waiting.await.unwrap();
+        assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
         handle.shutdown().await.unwrap();
     }
 }

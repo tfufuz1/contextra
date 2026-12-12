@@ -142,8 +142,9 @@ pub struct BudgetReservation {
 }
 
 impl BudgetReservation {
-    /// Überträgt reservierte Bytes beim Apply von `in_flight` nach `memtable`.
-    pub fn settle_to_memtable(mut self) {
+    /// Löst die Reservierung beim Apply auf und verbucht `applied_bytes`, den tatsächlichen
+    /// Zuwachs der MemTable. Der Flush gibt MemTable-Größen frei, nie Schätzungen (`SB-32`).
+    pub fn settle_to_memtable(mut self, applied_bytes: u64) {
         self.settled = true;
         #[expect(
             clippy::let_underscore_must_use,
@@ -157,7 +158,7 @@ impl BudgetReservation {
                 });
         self.ledger
             .memtable_used
-            .fetch_add(self.bytes, Ordering::AcqRel);
+            .fetch_add(applied_bytes, Ordering::AcqRel);
     }
 }
 
@@ -194,7 +195,7 @@ mod tests {
         ));
         assert_eq!(ledger.in_flight_used(), 700);
 
-        r1.settle_to_memtable();
+        r1.settle_to_memtable(700);
         assert_eq!(ledger.in_flight_used(), 0);
         assert_eq!(ledger.memtable_used(), 700);
 
