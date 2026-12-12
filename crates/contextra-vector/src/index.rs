@@ -181,7 +181,7 @@ impl<'a> SearchRequest<'a> {
         }
     }
 
-    /// Setzt ein explizites `ef_search` für den HNSW-Beschleuniger.
+    /// Setzt ein explizites `ef_search` für den HNSW-Beschleuniger; effektiv gilt `max(ef, 2·k)`.
     #[inline]
     pub fn with_ef(mut self, ef: usize) -> Self {
         self.ef = Some(ef);
@@ -642,6 +642,9 @@ impl VectorWriter {
     /// Persistiert das Vektorsegment atomar über `contextra-sys` (kein eigenes `sync_all`).
     ///
     /// EIO/ENOSPC-Fehler aus `contextra-sys` werden unverändert an den Flush zurückgegeben.
+    ///
+    /// Übergang: ohne Aufrufer außerhalb des Crates, Entfernung bzw. Ersatz mit Rückfrage E-3.
+    #[doc(hidden)]
     pub fn flush_segment(&self, dir: &Path, segment_id: u64) -> Result<PathBuf> {
         let dest = dir.join(format!("vec_seg_{segment_id:08}.bin"));
         let dim = self.work.flat.as_ref().map_or(0, FlatIndex::dimension);
@@ -687,6 +690,9 @@ impl VectorWriter {
     ///
     /// Die Metrik stammt aus dem Segment-Header. Alle Vektoren liegen danach im Tail;
     /// `tail_limit` greift erst für spätere Inserts.
+    ///
+    /// Übergang: ohne Aufrufer außerhalb des Crates, Entfernung bzw. Ersatz mit Rückfrage E-3.
+    #[doc(hidden)]
     pub fn open_segment(
         dir: &Path,
         segment_id: u64,
@@ -860,11 +866,17 @@ impl VectorIndex {
     }
 
     /// Persistiert das Vektorsegment, siehe [`VectorWriter::flush_segment`].
+    ///
+    /// Übergang: ohne Aufrufer außerhalb des Crates, Entfernung bzw. Ersatz mit Rückfrage E-3.
+    #[doc(hidden)]
     pub fn flush_segment(&self, dir: &Path, segment_id: u64) -> Result<PathBuf> {
         self.writer.flush_segment(dir, segment_id)
     }
 
     /// Öffnet ein Segment ohne HNSW-Neuaufbau, siehe [`VectorWriter::open_segment`].
+    ///
+    /// Übergang: ohne Aufrufer außerhalb des Crates, Entfernung bzw. Ersatz mit Rückfrage E-3.
+    #[doc(hidden)]
     pub fn open_segment(dir: &Path, segment_id: u64, flat_threshold: usize) -> Result<Self> {
         Ok(Self {
             writer: VectorWriter::open_segment(dir, segment_id, flat_threshold, usize::MAX)?,

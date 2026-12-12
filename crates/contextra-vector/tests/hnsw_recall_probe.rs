@@ -140,3 +140,93 @@ fn recall_30k_random_at_recommended_ef() {
     let recall = run(30_000, false, false);
     assert!(recall >= 0.90, "Recall@10 {recall} < 0,90");
 }
+
+fn built_reader(vs: &[Vec<f32>]) -> contextra_vector::VectorReader {
+    let mut w = VectorWriter::new(VectorConfig {
+        flat_threshold: 1000,
+        tail_limit: usize::MAX / 2,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    for (i, v) in vs.iter().enumerate() {
+        let _ = w.insert(ChunkSlot(i as u32), v).unwrap();
+    }
+    let built = w
+        .build_job(vs.len() as u32)
+        .unwrap()
+        .run(&AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(w.publish_build(built).unwrap(), PublishOutcome::Published);
+    w.publish();
+    w.reader()
+}
+
+/// `D-43` (5): effektiv gilt `max(ef, 2·k)`, auch wenn der Aufrufer weniger verlangt.
+#[test]
+fn ef_below_two_k_is_raised_to_two_k() {
+    let reader = built_reader(&data(3_000, false));
+    let allowed: RoaringBitmap = (0..3_000).collect();
+    let mut r = Lcg(11);
+    for _ in 0..50 {
+        let q: Vec<f32> = (0..DIM).map(|_| r.next()).collect();
+        let search = |ef| {
+            reader
+                .search(&SearchRequest::new(&q, 10, &allowed).with_ef(ef))
+                .unwrap()
+        };
+        assert_eq!(search(1), search(20));
+    }
+}
+
+/// L2-normierte Gauß-Mischung mit 64 Clustern (`D-43`, Fixture (a)).
+fn gaussian_mixture(count: usize, centers: &[Vec<f32>], rng: &mut Lcg) -> Vec<Vec<f32>> {
+    let normal = |rng: &mut Lcg| {
+        // Box-Muller; `next` liefert [-1, 1), daher auf (0, 1] abbilden.
+        let u = ((1.0 - rng.next()) / 2.0).max(f32::MIN_POSITIVE);
+        let v = (rng.next() + 1.0) / 2.0;
+        (-2.0 * u.ln()).sqrt() * (std::f32::consts::TAU * v).cos()
+    };
+    (0..count)
+        .map(|i| {
+            let c = &centers[i % centers.len()];
+            normalized(c.iter().map(|x| x + 0.05 * normal(rng)).collect())
+        })
+        .collect()
+}
+
+fn normalized(v: Vec<f32>) -> Vec<f32> {
+    let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    v.into_iter().map(|x| x / norm).collect()
+}
+
+/// Gate `D-43` (R1): geclustert-normiert 10k×128, `ef=64`: Recall@10 ≥ 0,95.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "nur im Release-Lauf")]
+fn d43_recall_clustered_10k_ef64() {
+    let mut r = Lcg(3);
+    let centers: Vec<Vec<f32>> = (0..64)
+        .map(|_| normalized((0..DIM).map(|_| r.next()).collect()))
+        .collect();
+    let vs = gaussian_mixture(10_000, &centers, &mut r);
+    let queries = gaussian_mixture(200, &centers, &mut r);
+    let reader = built_reader(&vs);
+    let allowed: RoaringBitmap = (0..10_000).collect();
+    let mut hit = 0;
+    for q in &queries {
+        let mut truth: Vec<(f32, u32)> = vs
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (cos(q, v), i as u32))
+            .collect();
+        truth.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let res = reader
+            .search(&SearchRequest::new(q, 10, &allowed).with_ef(64))
+            .unwrap();
+        hit += res
+            .iter()
+            .filter(|(s, _)| truth.iter().take(10).any(|t| t.1 == s.0))
+            .count();
+    }
+    let recall = hit as f32 / 2_000.0;
+    println!("D-43 clustered 10k×128 ef=64 recall@10={recall:.4}");
+    assert!(recall >= 0.95, "Recall@10 {recall} < 0,95");
+}

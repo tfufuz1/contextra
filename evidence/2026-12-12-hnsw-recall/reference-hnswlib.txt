@@ -1,0 +1,14 @@
+# hnswlib-Referenz, identische Daten wie tests/hnsw_recall_probe.rs (LCG, Kosinus, M=16, ef_construction=200, 1 Thread)
+# HEAD ad1feb6cd, 2026-12-12, 8 Kerne, load average: 2,69, 6,09, 5,32; hnswlib aus PyPI in isolierter venv
+hnswlib n=22000 d=128 ef=10 recall@10=0.143
+hnswlib n=22000 d=128 ef=64 recall@10=0.485
+hnswlib n=22000 d=128 ef=128 recall@10=0.704
+hnswlib n=22000 d=128 ef=200 recall@10=0.823
+hnswlib n=22000 d=128 ef=400 recall@10=0.951
+hnswlib n=22000 d=128 ef=800 recall@10=0.989
+hnswlib n=30000 d=128 ef=10 recall@10=0.114
+hnswlib n=30000 d=128 ef=64 recall@10=0.427
+hnswlib n=30000 d=128 ef=128 recall@10=0.625
+hnswlib n=30000 d=128 ef=200 recall@10=0.769
+hnswlib n=30000 d=128 ef=400 recall@10=0.901
+hnswlib n=30000 d=128 ef=800 recall@10=0.978

@@ -407,7 +407,7 @@ impl HnswIndex {
     /// Synchrone, rein lesende Suche mit `allowed: &RoaringBitmap` (Ring 0, `I-VEC-1`, `I-VEC-3`).
     ///
     /// Pre-Filter über die ACORN-Traversierung ([`HnswIndex::search_acorn`]); Strahlbreite
-    /// `max(ef.unwrap_or(ef_search), k)`. Weniger als `k` Treffer heißt Unterfüllung, den
+    /// `max(ef.unwrap_or(ef_search), 2·k)` (`D-43`). Weniger als `k` Treffer heißt Unterfüllung, den
     /// exakten Rückfall entscheidet die Fassade (`D-122`).
     pub(crate) fn search_allowed_sync(
         &self,
@@ -428,7 +428,9 @@ impl HnswIndex {
         if k == 0 || allowed.is_empty() {
             return Ok(Vec::new());
         }
-        let ef = ef.unwrap_or(self.inner.cold.config.ef_search);
+        let ef = ef
+            .unwrap_or(self.inner.cold.config.ef_search)
+            .max(k.saturating_mul(2));
         self.search_acorn(query, k, ef, &|slot: ChunkSlot| allowed.contains(slot.0))
     }
 }
