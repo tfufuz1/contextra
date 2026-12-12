@@ -381,6 +381,17 @@ impl FlatIndex {
         Ok(out)
     }
 
+    /// Lehnt Anfragevektoren falscher Länge typisiert ab.
+    pub(crate) fn check_dimension(&self, query: &[f32]) -> Result<()> {
+        if query.len() == self.dimension {
+            return Ok(());
+        }
+        Err(VectorError::DimensionMismatch {
+            expected: self.dimension,
+            actual: query.len(),
+        })
+    }
+
     /// Wie [`Self::search`], schreibt aber nach `out` und nutzt `scratch` wieder.
     ///
     /// Mit wiederverwendetem `scratch` und `out` allokiert die Suche im eingeschwungenen
@@ -394,12 +405,7 @@ impl FlatIndex {
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
         out.clear();
-        if query.len() != self.dimension {
-            return Err(VectorError::DimensionMismatch {
-                expected: self.dimension,
-                actual: query.len(),
-            });
-        }
+        self.check_dimension(query)?;
         validate_vector(query)?;
 
         if k == 0 || allowed.is_empty() || self.is_empty() {

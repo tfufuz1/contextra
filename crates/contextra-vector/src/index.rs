@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
+use crate::types::MAX_SEARCH_K;
 use roaring::RoaringBitmap;
 
 use crate::error::{Result, VectorError};
@@ -287,6 +288,23 @@ pub fn parse_segment_header(bytes: &[u8]) -> Result<SegmentHeader> {
     })
 }
 
+/// Ergebnisvertrag (`VEC-WP-24`): gleiche Ablehnung auf allen Suchpfaden, unabhängig vom
+/// Inhalt von `allowed`.
+fn validate_request(req: &SearchRequest<'_>) -> Result<()> {
+    if req.k == 0 || req.k > MAX_SEARCH_K {
+        return Err(VectorError::InvalidInput(format!(
+            "k muss zwischen 1 und {MAX_SEARCH_K} liegen, ist {}",
+            req.k
+        )));
+    }
+    if req.query.iter().any(|x| !x.is_finite()) {
+        return Err(VectorError::InvalidInput(
+            "Anfragevektor enthält NaN oder Inf".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Unveränderlicher Stand des Index: Flat-Daten, HNSW-Beschleuniger und abgedeckte Slots.
 ///
 /// Ein `View` ist entweder der Arbeitsstand des [`VectorWriter`] oder ein veröffentlichter
@@ -346,10 +364,12 @@ impl View {
     ///   `min(k, |allowed ∩ [0, covered)|)` Treffer, fällt die ganze Anfrage auf (A) zurück
     ///   und `acorn_fallback_total` steigt.
     fn search(&self, req: &SearchRequest<'_>) -> Result<Vec<(ChunkSlot, f32)>> {
+        validate_request(req)?;
         let Some(ref flat) = self.flat else {
             return Ok(Vec::new());
         };
-        if req.k == 0 || req.allowed.is_empty() {
+        flat.check_dimension(req.query)?;
+        if req.allowed.is_empty() {
             return Ok(Vec::new());
         }
 

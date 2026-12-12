@@ -216,3 +216,39 @@ fn covered_is_prefix_semantics() {
         assert_eq!(hits.first().map(|h| h.0), Some(ChunkSlot(slot)));
     }
 }
+
+/// `WP-24`: Ungültige Anfragen werden auf jedem Pfad gleich und typisiert abgelehnt, auch bei
+/// leerem `allowed`.
+#[test]
+fn search_rejects_invalid_requests_on_every_path() {
+    use contextra_vector::VectorError;
+    let mut w = contextra_vector::VectorWriter::new(contextra_vector::VectorConfig::new(
+        contextra_vector::DistanceMetric::Euclidean,
+    ));
+    let _ = w
+        .insert(contextra_vector::ChunkSlot(0), &[1.0, 0.0])
+        .unwrap();
+    for allowed in [
+        roaring::RoaringBitmap::new(),
+        std::iter::once(0u32).collect(),
+    ] {
+        let search = |query: &[f32], k: usize| {
+            w.search(&contextra_vector::SearchRequest::new(query, k, &allowed))
+        };
+        for (query, k) in [
+            (&[1.0f32, 0.0][..], 0),
+            (&[1.0, 0.0][..], usize::MAX),
+            (&[f32::NAN, 0.0][..], 1),
+            (&[0.0, f32::INFINITY][..], 1),
+        ] {
+            assert!(
+                matches!(search(query, k), Err(VectorError::InvalidInput(_))),
+                "k={k}, query={query:?}"
+            );
+        }
+        assert!(matches!(
+            search(&[1.0], 1),
+            Err(VectorError::DimensionMismatch { .. })
+        ));
+    }
+}
