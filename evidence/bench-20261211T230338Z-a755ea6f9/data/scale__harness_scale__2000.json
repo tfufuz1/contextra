@@ -1,0 +1,1 @@
+[{"docs_inserted": 1000, "insert_rate_docs_per_sec": 131.95543145869757, "search_p50_ns": 310021, "search_p95_ns": 429275, "search_p99_ns": 503554, "rss_bytes": 8941568}, {"docs_inserted": 2000, "insert_rate_docs_per_sec": 156.67921030919197, "search_p50_ns": 575409, "search_p95_ns": 858509, "search_p99_ns": 940263, "rss_bytes": 11866112}]
