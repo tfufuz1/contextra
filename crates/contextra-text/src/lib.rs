@@ -24,6 +24,7 @@
 //!   `bm25f` Cargo feature. BM25F is strictly opt-in and is not part of the default execution path.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(unused_crate_dependencies))]
 
 pub mod contract;
 pub mod error;

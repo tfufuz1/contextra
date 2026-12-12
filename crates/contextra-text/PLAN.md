@@ -8,10 +8,10 @@
 | Crate | `contextra-text` (`crates/contextra-text`) |
 | Ring/Klasse | 0 / A |
 | Disposition | umbauen |
-| Stand | 11.12.2026, `HEAD fefea00` (ersetzt die AP-T-Fassung) |
-| Messbasis | `cargo test -p contextra-text --locked`: 230 bestanden, 0 rot (Rust **1.97.0**; 1.89.0 nicht ladbar). Fuzz, Bench, clippy nicht ausgeführt |
+| Stand | 12.12.2026, `HEAD d7bf2f0b1` |
+| Messbasis | Rust **1.89.0**, vor WP-T1: Tests 230 bestanden, 0 rot, 1 ignoriert; `clippy -D warnings` und Zero-Panic-Gate (`-F`) für das Crate grün; `fmt` rot durch `engine`/`store`, nicht durch dieses Crate; `cargo deny` rot (`serde_json` RUSTSEC-2026-0649/-0650/-0659, `ttf-parser`, Workspace). Fuzz und Bench nicht ausgeführt |
 | Entscheidungen | D-72, D-79, D-92, D-100, D-111, D-133 |
-| Befunde | TG-1…TG-8; Wurzel `RP-1`, `RP-6b`, `RP-9`, P7.6, P8.4 |
+| Befunde | TG-1…TG-8, TG-9…TG-33 (`docs/fehlerinventar.md`); Wurzel `RP-1`, `RP-6b`, `RP-9`, P7.6, P8.4 |
 | SPEC | §3.1, §4 R-1, R-3, §6.9, §8 |
 
 ## 2. Zweck und Abgrenzung
@@ -22,9 +22,9 @@ Deutsche und englische Textanalyse und BM25/BM25F-Abruf als reine, synchrone Sic
 
 ## 3. Ist-Stand
 
-9 964 Zeilen `src` (mit Inline-Tests), 111 `pub fn` (Ziel ≤ 80), 37 `async fn` außerhalb der Testmodule. Kern: `tokenizer.rs` (1 003), `wand.rs` (932), `inverted/index_struct.rs` (836), `erasure.rs` (723), `bm25.rs` (688), `posting_list.rs` (655), `memory_index.rs` (528).
+9 964 Zeilen `src` (mit Inline-Tests), 109 `pub fn` (`rg '^\s*pub (const )?(async )?fn'` über `src`, Ziel ≤ 80), 67 `async fn` in `src` inklusive Testmodule. Kern: `tokenizer.rs` (1 003), `wand.rs` (932), `inverted/index_struct.rs` (836), `erasure.rs` (723), `bm25.rs` (688), `posting_list.rs` (655), `memory_index.rs` (528).
 
-**Wichtigster Befund: Das Crate hat im Produkt keinen Aufrufer.** `contextra_text` kommt außerhalb des Crates nur in drei nicht kompilierenden Engine-Tests vor. Die Engine sucht mit einem eigenen `tokenize_deterministic` (Trennen an Nicht-Alphanumerik, Kleinschreibung) und linearem BM25. Komposita-Zerlegung, Umlaut-Normalisierung, Stoppwörter und Fachvokabular **wirken heute auf keine Nutzeranfrage**.
+**Wichtigster Befund: Das Crate hat im Produkt keinen Aufrufer.** Außerhalb nutzt es nur `tools/local-llm/contextra-dev`; `contextra-bench` führt die Abhängigkeit ohne Aufruf. Die Engine hat keine Kante hierher und besitzt seit `b20975d42` einen eigenen `TextTail` samt BM25 (`apply/views.rs`, `search/signals.rs`, `k1 = 1,2`, TG-9/TG-10). Komposita-Zerlegung, Umlaut-Normalisierung, Stoppwörter und Fachvokabular **wirken heute auf keine Nutzeranfrage**.
 
 | Fähigkeit | E | C | T | M |
 | --- | --- | --- | --- | --- |
@@ -45,15 +45,15 @@ Deutsche und englische Textanalyse und BM25/BM25F-Abruf als reine, synchrone Sic
 | TG-5 | Mehrere Identitäten (`contract::DocKey(u128)`, `types::DocId`) und eigene Traits `Clock`/`Rng` in `contract.rs` neben `ports`. |
 | TG-6 | Keine `ANALYZER_VERSION`: Eine Änderung am Splitter macht gespeicherte Terme still unauffindbar. |
 | TG-7 | Keine Regel, Kennungen (`§ 4 Abs. 2`, IBAN, Aktenzeichen) zusätzlich ganz zu indexieren. |
-| TG-8 | `bytes` und `tracing` sind laut Wurzel-Lint ungenutzt; `bincode` verstößt gegen R-7 (P7.6). |
+| TG-8 | `bincode` verstößt gegen R-7 (P7.6). `bytes`/`tracing` seit Schritt 1 erledigt. |
 
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel |
 | --- | --- | --- |
 | intern | `types`, `ports` (beide optional, Default an) | `types`, `ports` (nur synchroner Trait) |
-| extern | `bytes`, `itoa`, `regex`, `unicode-segmentation`, `bincode`, `serde`, `thiserror`, `parking_lot`, `tracing`, `blake3`, `futures` | plus `roaring`; ohne `bytes`, `bincode`, `futures`, `tracing` |
-| Features | `std`, `inspect`, `types-compat`, `bm25f`, `docid-128` | nur, was Code schaltet |
+| extern | `itoa`, `regex`, `unicode-segmentation`, `bincode`, `serde`, `thiserror`, `parking_lot`, `blake3`, `futures`; `bytes` nur dev | plus `roaring`; ohne `bincode`, `futures` |
+| Features | `std`, `inspect`, `types-compat`, `bm25f` | nur, was Code schaltet |
 
 ## 5. Zielarchitektur
 
@@ -131,10 +131,10 @@ Golden für den Analyzer; Property I-TXT-2 und I-TXT-4; Fuzz (vorhanden: zwei To
 
 | Gate | Schwelle | Status |
 | --- | --- | --- |
-| Tests | grün | 230/230 |
+| Tests | grün | 230/230 (1.89.0) |
 | Analyzer im Produktpfad | Engine-Test grün | rot |
-| `async fn` | 0 | 37 |
-| `pub fn` | ≤ 80 | 111 |
+| `async fn` | 0 | 67 (mit Testmodulen) |
+| `pub fn` | ≤ 80 | 109 |
 | Skalierung 10k/100k Dokumente | linear, Ziel mit Messgate (`D-117`) | nicht gemessen |
 
 ## 13. Risiken und Rückfall
@@ -158,3 +158,4 @@ Golden für den Analyzer; Property I-TXT-2 und I-TXT-4; Fuzz (vorhanden: zwei To
 ## 15. Änderungsprotokoll
 
 - 2026-12-11: Neufassung in den 15 Pflichtabschnitten nach Wurzel-PLAN Rev. 2. Neuer Hauptbefund: kein Produktaufrufer, Analyzer wirkt nicht auf Suchanfragen. Anschluss in zwei Stufen (§10 Schritt 3, 4–7).
+- 2026-12-12: WP-T0 Baseline unter 1.89.0, TG-9…TG-33 ins Inventar, §1/§3/§4/§12 an den HEAD angeglichen. §10 Schritt 1 erledigt: `bytes` nur noch dev-Abhängigkeit, `tracing` entfernt, `deny(unused_crate_dependencies)` für die Lib (Rot-Probe: beide wurden gemeldet). Keine Kante geändert, §3-Statusmatrix unverändert.

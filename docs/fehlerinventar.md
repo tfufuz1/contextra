@@ -543,3 +543,37 @@ Audit F-16 (Qualität der `SAFETY`-Kommentare), F-25, F-32; Spez. D-01…D-05, D
 - **SB-32** (store, `budget.rs` `BudgetLedger`, 2026-12-12, P0, AP-2): Zulassung erlaubt 30 % des Budgets, Auto-Flush erst ab `memtable_size_limit`; `Overloaded` bleibt ohne manuellen `flush()` bestehen, `health()` meldet `Healthy`, kein Warten bis `write_deadline` (SPEC §9.1). Status: offen.
 - **SB-33** (store, `lsm/actor.rs` `set_read_only_degraded`, 2026-12-12, P0, AP-3): Kein Aufrufer setzt den ENOSPC-Zustand zurück, die Flush-Schleife endet bei `ReadOnlyDegraded`; SPEC §9.1 verlangt Rückkehr ohne Neustart. Status: offen.
 - **SB-34** (store, `lsm/flush.rs`, 2026-12-12, P0, AP-4): Ein Flush setzt pauschal `Healthy` und verdeckt `JournalPoisoned`; ENOSPC meldet `FlushFailing`, WAL-Poison `JournalPoisoned`, Merge-Fehler fehlen. Status: offen.
+
+## `contextra-text`: TG-9 bis TG-33 (2026-12-12, Auftrag „Text produktionsreif“, WP-T0)
+
+Fundstellen relativ zu `crates/`. „geprüft“ = am HEAD `d7bf2f0b1` unter Rust 1.89.0 nachgesehen; „übernommen“ = aus dem Auftrag, Nachweis erfolgt im genannten Paket.
+
+| ID | Befund (Fundstelle) | Entscheidung | WP | Stand |
+| --- | --- | --- | --- | --- |
+| TG-9 | Engine dupliziert `TextTail` und BM25 (`contextra-engine/src/apply/views.rs:169`, `search/signals.rs:117`) | Nach `contextra-text` verschieben; Orakel ist ein Flat-Scan im Test | T4 | geprüft |
+| TG-10 | BM25 `k1`: SPEC `05` Z. 109 und `text/src/bm25.rs:27` 1,5, Engine `signals.rs:162` 1,2 | f64, Default 1,5/0,75; Messung in `evidence/` | T4 | geprüft |
+| TG-11 | `MAX_SEARCH_K` 10 000 (`text/src/types.rs:83`) gegen 1 000 (`contextra-types` `misc.rs:89`); stilles `min` (`inverted/index_struct.rs:676`); Pipeline-Default `Truncate` (`tokenizer.rs:351`) | Nur `types::MAX_SEARCH_K`, Fehler statt Kürzen | T2/T4 | geprüft |
+| TG-12 | `fingerprint` ohne Wörterbuch-Inhalte (`tokenizer.rs:661`), keine `ANALYZER_VERSION`, nichts persistiert | Version und Fingerprint; Persistenz erst nach Rückfrage R-1 | T2/T3 | geprüft |
+| TG-13 | Vier Analysewege (`tokenizer.rs`, Engine `tokenize_deterministic`) | Ein Eintritt `analyze` | T2 | geprüft |
+| TG-14 | Mehrfachemission in `GermanMorphTokenizer` verzerrt `doc_len`/`tf` | Termmodell mit Positionsinkrement | T2 | geprüft |
+| TG-15 | Toter Zweig `!is_uppercase()` nach Lowercasing (`tokenizer.rs:239`, `:609`) | Entfernen | T2 | geprüft |
+| TG-16 | Handgebautes `Nfkc`, kein NFC (`tokenizer.rs` `NormalizationPolicy`) | NFC vor Faltung (R-5) | T2 | geprüft |
+| TG-17 | Zwei Stoppwortlisten; geteilter Splitter ohne Domänen (`tokenizer.rs:58`) | `AnalyzerConfig`, eine Liste je Sprache | T2 | übernommen |
+| TG-18 | Kennungen nur für URL/E-Mail geschützt (Regex) | Linearer Scanner, Doppel-Emission | T2 | geprüft |
+| TG-19 | Offsets über `input.find(..).unwrap_or(0)` (`tokenizer.rs:644`) | Offsets streichen | T2 | geprüft |
+| TG-20 | `Box::leak` ×3 (`domain/mod.rs:61,77,78`), globale `OnceLock` | Ohne Leak | T2 | geprüft |
+| TG-21 | Kompositazerlegung ohne Golden- und Negativkatalog | ≥ 500 / ≥ 100 Fälle, Zähler für Limits | T2 | übernommen |
+| TG-22 | Kein Stemming | Garantiegrenze dokumentieren; Produktfrage R-10 | T12 | übernommen |
+| TG-23 | `MemoryTextIndex` kopiert je Insert den Index, eigene Tombstones | Löschen | T8 | übernommen |
+| TG-24 | Altpfad: `bincode`-Fallback (`posting_list.rs:315`), `block_on` (`inverted/scanner.rs:33`) | Löschen; WAND neu nur nach Messung | T8/T10 | geprüft |
+| TG-25 | Dubletten in `contract.rs`/`types.rs`, zwei Fehlertypen | Ein typisierter `TextError` | T8 | geprüft |
+| TG-26 | Engine-`TextTail` hält Tokens und Postings, unbegrenzt | Nur Postings und Längen, Limits | T4 | geprüft |
+| TG-27 | Abfrage: `N`/`Σlen` über ganz `allowed`, Akkumulator ohne Top-k-Heap | Zähler-Schnellpfad, k-Wege-Merge | T4 | übernommen |
+| TG-28 | `TextTail::insert` ersetzt Slots still (`views.rs:180`) | Gleich = No-op, abweichend = `StateConflict` | T4 | geprüft |
+| TG-29 | D-133 fordert BM25F/`heading_path`; `ChunkRecord` hat nur `section_id` (`store/src/record.rs:80`) | Gesperrt bis R-3; Kodierer bleibt im Store | T11 | geprüft |
+| TG-30 | `CSG2`-Text ohne Lexikon, Delta, Block-Max | Store-Thema, Rückfrage R-4 | – | übernommen |
+| TG-31 | Text-Scanner/Erasure ohne Ersatz im PLAN | Vor Löschung im Store-PLAN §14 bestätigen | T7 | übernommen |
+| TG-32 | Drift: `docid-128` und „null Abhängigkeiten“ in README/PLAN | Doku angleichen | T0/T12 | geprüft |
+| TG-33 | 31 Testdateien prüfen überwiegend den Altpfad | Je Datei einordnen, Verhalten portieren | T8 | Zahl geprüft |
+
+Korrekturen zum Auftrag: Das Zero-Panic-Gate (`-F`) ist für `contextra-text` am HEAD grün, nicht rot. `benchmarks/contextra-bench` führt `contextra-text` in `Cargo.toml`, im Quelltext gibt es aber keinen Aufruf.

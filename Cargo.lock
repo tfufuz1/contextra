@@ -674,7 +674,6 @@ dependencies = [
  "serde",
  "thiserror",
  "tokio",
- "tracing",
  "unicode-segmentation",
 ]
 
