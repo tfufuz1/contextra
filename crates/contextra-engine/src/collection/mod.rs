@@ -294,6 +294,9 @@ impl CollectionHandle {
 
         let (scope, fused, degraded) = tokio::task::spawn_blocking(move || -> Result<_> {
             scope.check_not_expired()?;
+            // Der Applier läuft ohne Tokio-Laufzeit; den Hintergrundaufbau stößt die Suche an.
+            // Hier (Blocking-Pool) ist das Handle vorhanden, unter `rayon::join` nicht.
+            crate::apply::views::maybe_spawn_hnsw_build(&scope.view);
             let (vec_out, text_out) = run_signals_parallel(
                 &scope,
                 query.vector.as_deref(),
@@ -638,4 +641,86 @@ fn hex_key(doc_key: &DocKey) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use std::collections::BTreeMap;
+    use std::time::Duration;
+
+    use contextra_store::record::{ManifestSource, RecordFlags};
+    use contextra_store::LsmConfig;
+
+    use super::*;
+    use crate::apply::views::VectorState;
+    use crate::{DocumentWrite, Engine, EngineConfig, ExpectedVersion, IngestChunk, SearchQuery};
+
+    /// Die Suche (Blocking-Pool, Tokio-Handle vorhanden) stößt einen fälligen HNSW-Aufbau an;
+    /// früher lief der Aufruf unter `rayon::join` ohne Handle und kehrte still zurück.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn suche_stoesst_hnsw_aufbau_an() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        }))
+        .await
+        .unwrap();
+        let name = CollectionName::try_new("default".to_string()).unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 4, b"fp-v1")
+            .await
+            .unwrap();
+        col.insert(DocumentWrite {
+            collection: name,
+            doc_key: DocKey::try_new(b"d".to_vec()).unwrap(),
+            chunks: vec![IngestChunk {
+                chunk_index: 0,
+                section_id: "s".to_string(),
+                text: "hallo".to_string(),
+                vector: Some(vec![1.0, 0.0, 0.0, 0.0]),
+                metadata: BTreeMap::new(),
+                flags: RecordFlags::new(false, 0),
+            }],
+            source: ManifestSource {
+                uri: "mem://d".to_string(),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: Default::default(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: b"fp-v1".to_vec(),
+            ingested_at_ms: 1_700_000_000_000,
+        })
+        .await
+        .unwrap();
+
+        let view = col.applier.view(col.tenant, col.col).unwrap();
+        {
+            let mut st = view.state.write();
+            let mut vs = VectorState::with_thresholds(64, 16);
+            for i in 0..128u32 {
+                let x = i as f32;
+                vs.put(ChunkSlot(i), &[1.0, x, 0.5, 0.25]).unwrap();
+            }
+            vs.publish();
+            st.vectors = vs;
+        }
+        view.observe_slot(ChunkSlot(127));
+        assert!(!col.vector_index_idle());
+
+        let mut q = SearchQuery::new(TenantId::SYSTEM, 5);
+        q.vector = Some(vec![1.0, 0.0, 0.0, 0.0]);
+        let _ = col.search(q).await;
+
+        // 200 Versuche à 50 ms = 10 s (keine Wanduhr im Testcode, `Clock`-Regel).
+        let mut versuche = 0;
+        while !col.vector_index_idle() {
+            versuche += 1;
+            assert!(versuche <= 200, "HNSW-Aufbau nicht angestoßen");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
 }

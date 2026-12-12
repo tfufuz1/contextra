@@ -75,9 +75,6 @@ pub fn run_vector_signal(
         }
         (state.vectors.reader(), &scope.allowed & &state.has_vector)
     };
-    // Der Applier läuft auf dem Store-Thread ohne Tokio-Laufzeit; den Hintergrundaufbau stößt
-    // deshalb die Suche an (sie läuft im Blocking-Pool der Laufzeit).
-    crate::apply::views::maybe_spawn_hnsw_build(&scope.view);
     let degraded = searchable.len() < scope.allowed.len();
 
     if searchable.is_empty() {

@@ -42,7 +42,7 @@ impl Default for VectorState {
 }
 
 impl VectorState {
-    fn with_thresholds(min_vectors: usize, min_tail: usize) -> Self {
+    pub(crate) fn with_thresholds(min_vectors: usize, min_tail: usize) -> Self {
         let mut config = VectorConfig::new(DistanceMetric::Cosine);
         config.flat_threshold = min_vectors;
         // Der Applier darf keinen Vektor ablehnen: der Tail wächst unbegrenzt, den Rückstau
