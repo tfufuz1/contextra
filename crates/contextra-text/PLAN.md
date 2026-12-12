@@ -110,6 +110,8 @@ Ziel: `analyze`, `AnalyzerConfig`, `Term`, `ANALYZER_VERSION`, `TextTail`, `Post
 
 ## 10. Umsetzungsschritte
 
+**Übergabe:** Vor der Weiterarbeit `HANDOFF.md` lesen. Nächster Schritt: Rest von Schritt 2 (Komposita-Golden), dann Schritt 3 (Engine; Persistenz wartet auf R-1, Speicherort der Analyzer-Version).
+
 | Nr. | Wurzel | Schritt | Test zuerst | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
 | 1 | RP-1 | `bytes`, `tracing` entfernen | Lint `unused_crate_dependencies` | grün | S |
@@ -162,3 +164,4 @@ Golden für den Analyzer; Property I-TXT-2 und I-TXT-4; Fuzz (vorhanden: zwei To
 - 2026-12-12: WP-T0 Baseline unter 1.89.0, TG-9…TG-33 ins Inventar, §1/§3/§4/§12 an den HEAD angeglichen. §10 Schritt 1 erledigt: `bytes` nur noch dev-Abhängigkeit, `tracing` entfernt, `deny(unused_crate_dependencies)` für die Lib (Rot-Probe: beide wurden gemeldet). Keine Kante geändert, §3-Statusmatrix unverändert.
 - 2026-12-12: §10 Schritt 2, erster Teil (TG-12, TG-14, TG-16, TG-18): `analyzer.rs` mit `analyze`, `analyze_query`, `ANALYZER_VERSION = 1`, `analyzer_fingerprint`; Tests `tests/analyzer_golden.rs`, Fingerprint-Pin mit Rot-Probe. NFC über `unicode-normalization` (bereits im Lock). Kein Token-Längenlimit: ein langer Blob bleibt indexierbar, begrenzt durch `max_input_bytes`. Offen in Schritt 2: Golden mit ≥ 500 Komposita und ≥ 100 Negativfällen samt Prüfsummen (TG-21), alte Tokenizer `pub(crate)` (mit Schritt 7), `Box::leak` (TG-20). `cargo fuzz build` (nightly) ist grün.
 - 2026-12-12: §10 Schritt 4 crate-seitig (vorgezogen, ohne Engine): `tail.rs` (`TextTail`, `PostingSource`, `SegmentPostings`) und `search.rs`, Tests `tests/tail_search.rs` (Differenzial gegen Flat-Scan, I-TXT-2 mit Rot-Probe, I-TXT-6/7/8). Der Treffertyp heißt bis Schritt 7 `SlotHit`, weil `TextHit` noch vom Altpfad belegt ist. Die neuen Module hängen bis Schritt 7 am Feature `types-compat`. Vorbestehend: `--no-default-features` baut nicht (`memory_index.rs`). Offen: Engine-Umschaltung samt Schnellpfad-Zählern, Insert-Skalierung und Latenzmessung (`evidence/`).
+- 2026-12-12: `HANDOFF.md` angelegt (Stand, Reihenfolge des Rests, offene Rückfragen R-1 ff., Fallstricke).
