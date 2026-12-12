@@ -396,8 +396,9 @@ impl HnswIndex {
         self.inner.do_insert(id, embedding, 1)
     }
 
-    /// Markiert `id` als gelöscht und repariert die Nachbarn, ohne einen Neuaufbau zu starten.
-    /// Den Neuaufbau plant der Aufrufer (`VectorWriter::plan_build`, `I-VEC-4`).
+    /// Markiert `id` im Graphen als gelöscht. Nur für Graph-Tests: der Produktionspfad
+    /// verändert einen veröffentlichten Graphen nicht (`VectorWriter::retire`).
+    #[cfg(test)]
     pub(crate) fn retire_sync(&self, id: ChunkSlot) -> Result<()> {
         self.ensure_valid_config()?;
         let _guard = self.inner.hot.write_mutex.lock();

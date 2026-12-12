@@ -166,3 +166,37 @@ fn retire_deterministic_across_runs() {
     };
     assert_eq!(run(), run());
 }
+
+/// `I-VEC-6`: Ein nicht veröffentlichtes `retire` ändert für Leser nichts, auch nicht im
+/// HNSW-Anteil. Sichtbarkeit regelt allein `allowed` (`D-122`).
+#[test]
+fn unpublished_retire_does_not_change_reader_results() {
+    const N: u32 = 600;
+    let mut w = VectorWriter::new(VectorConfig {
+        flat_threshold: 100,
+        tail_limit: usize::MAX / 2,
+        ..VectorConfig::new(DistanceMetric::Euclidean)
+    });
+    for i in 0..N {
+        let angle = i as f32 * 0.01;
+        let _ = w
+            .insert(ChunkSlot(i), &[angle.cos(), angle.sin(), i as f32 * 0.001])
+            .unwrap();
+    }
+    let built = w
+        .build_job(N)
+        .unwrap()
+        .run(&AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(w.publish_build(built).unwrap(), PublishOutcome::Published);
+    let reader = w.reader();
+    let allowed: RoaringBitmap = (0..N).collect();
+    let angle = 3.0_f32;
+    let query = [angle.cos(), angle.sin(), 0.3];
+    let req = SearchRequest::new(&query, 5, &allowed);
+    let before = reader.search(&req).unwrap();
+
+    w.retire(before[0].0).unwrap();
+
+    assert_eq!(reader.search(&req).unwrap(), before);
+}

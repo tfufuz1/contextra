@@ -13,7 +13,7 @@ use roaring::RoaringBitmap;
 use crate::error::{Result, VectorError};
 use crate::flat::FlatIndex;
 use crate::hnsw::types::DEFAULT_LAYER_SEED;
-use crate::hnsw::{HnswConfig, HnswIndex};
+use crate::hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 use crate::publish::PublishCell;
 use crate::types::{layer_rng, ChunkSlot, DistanceMetric};
 
@@ -124,16 +124,19 @@ impl BuildJob {
             .slots_from(0)
             .take_while(|&slot| slot < self.upto)
             .filter(|&slot| !self.retired.contains(slot));
+        let mut graph_len = 0usize;
         for (i, slot) in input.enumerate() {
             if i % CANCEL_CHECK_INTERVAL == 0 && cancel.load(Ordering::Relaxed) {
                 return Err(VectorError::Cancelled);
             }
             if let Some(vector) = self.flat.get_raw_vector(ChunkSlot(slot)) {
                 hnsw.insert_sync(ChunkSlot(slot), vector)?;
+                graph_len = graph_len.saturating_add(1);
             }
         }
         Ok(BuiltGraph {
             hnsw,
+            graph_len,
             upto: self.upto,
             retired: self.retired,
             generation: self.generation,
@@ -150,6 +153,7 @@ impl BuildJob {
 /// Fertiger Graph aus [`BuildJob::run`]; wird über [`VectorWriter::publish_build`] aktiv.
 pub struct BuiltGraph {
     hnsw: HnswIndex,
+    graph_len: usize,
     upto: u32,
     retired: RoaringBitmap,
     generation: u64,
@@ -298,6 +302,8 @@ struct View {
     /// Vektoren mit Slot `>= covered`.
     tail_len: usize,
     retired_in_graph: usize,
+    /// Knotenzahl des Graphen; Bezugsgröße der Löschschwelle.
+    graph_len: usize,
     flat_threshold: usize,
     /// Gemeinsamer Zähler aller Stände eines Schreibers (`clone` teilt ihn).
     acorn_fallbacks: Arc<AtomicU64>,
@@ -311,6 +317,7 @@ impl View {
             covered: 0,
             tail_len: 0,
             retired_in_graph: 0,
+            graph_len: 0,
             flat_threshold,
             acorn_fallbacks: Arc::new(AtomicU64::new(0)),
         }
@@ -504,11 +511,11 @@ impl VectorWriter {
         Ok(InsertOutcome::Inserted)
     }
 
-    /// Zieht `slot` zurück (Retire): reine Graph-Buchführung, Sichtbarkeit regelt `allowed`.
+    /// Zieht `slot` zurück (Retire): reine Buchführung, Sichtbarkeit regelt `allowed`.
     ///
-    /// Liegt der Slot im Graphen, wird der Knoten markiert und seine Nachbarn repariert;
-    /// es gibt keinen Neuaufbau im Aufruf. Ab 20 % gelöschter Knoten liefert
-    /// [`Self::plan_build`] einen Aufbau (`I-VEC-4`). Wiederholtes Retire ist wirkungslos.
+    /// Der Graph bleibt unverändert, weil er mit veröffentlichten Ständen geteilt ist
+    /// (`I-VEC-6`). Ab 20 % zurückgezogener Knoten liefert [`Self::plan_build`]
+    /// einen Aufbau ohne sie (`I-VEC-4`). Wiederholtes Retire ist wirkungslos.
     pub fn retire(&mut self, slot: ChunkSlot) -> Result<()> {
         if !self.retired.insert(slot.0) {
             return Ok(());
@@ -519,8 +526,7 @@ impl VectorWriter {
                 .flat
                 .as_ref()
                 .is_some_and(|flat| flat.get_raw_vector(slot).is_some());
-        if let (true, Some(hnsw)) = (in_graph, self.work.hnsw.as_ref()) {
-            hnsw.retire_sync(slot)?;
+        if in_graph {
             self.work.retired_in_graph = self.work.retired_in_graph.saturating_add(1);
         }
         Ok(())
@@ -533,11 +539,9 @@ impl VectorWriter {
         let tail_due = flat.len() > self.config.flat_threshold
             && self.work.tail_len > 0
             && self.work.tail_len >= self.config.tail_limit / 2;
-        let repair_due = self
-            .work
-            .hnsw
-            .as_ref()
-            .is_some_and(|hnsw| hnsw.is_rebuild_required());
+        let repair_due = self.work.retired_in_graph > 0
+            && self.work.retired_in_graph as f64
+                >= self.work.graph_len as f64 * HNSW_REBUILD_DELETION_RATIO;
         if tail_due || repair_due {
             self.build_job(flat.next_slot())
         } else {
@@ -578,16 +582,14 @@ impl VectorWriter {
         let mut late_retires = self.retired.clone();
         late_retires -= &built.retired;
         late_retires.remove_range(built.upto..);
-        let mut retired_in_graph = 0usize;
-        for slot in late_retires {
-            if flat.get_raw_vector(ChunkSlot(slot)).is_some() {
-                built.hnsw.retire_sync(ChunkSlot(slot))?;
-                retired_in_graph = retired_in_graph.saturating_add(1);
-            }
-        }
+        let retired_in_graph = late_retires
+            .iter()
+            .filter(|&slot| flat.get_raw_vector(ChunkSlot(slot)).is_some())
+            .count();
         self.work.tail_len = flat.slots_from(built.upto).count();
         self.work.covered = built.upto;
         self.work.retired_in_graph = retired_in_graph;
+        self.work.graph_len = built.graph_len;
         self.work.hnsw = Some(Arc::new(built.hnsw));
         self.generation = self.generation.wrapping_add(1);
         self.publish();
