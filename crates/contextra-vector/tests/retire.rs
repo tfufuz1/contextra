@@ -200,3 +200,37 @@ fn unpublished_retire_does_not_change_reader_results() {
 
     assert_eq!(reader.search(&req).unwrap(), before);
 }
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(16))]
+
+    /// `deletion_ghost_pointer_proptest`: Nach einem Neuaufbau zeigt kein Pfad des Graphen
+    /// mehr auf einen zurückgezogenen Slot, auch wenn `allowed` ihn noch enthält.
+    #[test]
+    fn deletion_ghost_pointer_proptest(
+        retired in proptest::collection::btree_set(0u32..300, 1..120),
+        q in 0u32..300,
+    ) {
+        let mut w = VectorWriter::new(VectorConfig {
+            flat_threshold: 50,
+            tail_limit: usize::MAX / 2,
+            ..VectorConfig::new(DistanceMetric::Euclidean)
+        });
+        let vector = |i: u32| {
+            let a = i as f32 * 0.02;
+            [a.cos(), a.sin()]
+        };
+        for i in 0..300 {
+            let _ = w.insert(ChunkSlot(i), &vector(i)).unwrap();
+        }
+        for &slot in &retired {
+            w.retire(ChunkSlot(slot)).unwrap();
+        }
+        let built = w.build_job(300).unwrap().run(&AtomicBool::new(false)).unwrap();
+        assert_eq!(w.publish_build(built).unwrap(), PublishOutcome::Published);
+        let allowed: RoaringBitmap = (0..300).collect();
+        let hits = w.search(&SearchRequest::new(&vector(q), 10, &allowed)).unwrap();
+        proptest::prop_assert_eq!(hits.len(), 10);
+        proptest::prop_assert!(hits.iter().all(|(s, _)| !retired.contains(&s.0)));
+    }
+}
