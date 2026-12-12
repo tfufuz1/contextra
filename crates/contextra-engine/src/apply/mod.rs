@@ -415,16 +415,20 @@ impl CommitApplier for EngineApplier {
             }
             // Postings tragen nur Term und Häufigkeit; die Tokenreihenfolge ist für BM25 ohne
             // Belang, die Termmenge je Slot wird daraus vollständig wiederhergestellt.
+            let mut restored: BTreeMap<contextra_types::ChunkSlot, Vec<String>> = BTreeMap::new();
             for (term, list) in &c.text_postings {
                 for &(slot, tf) in list {
-                    let tokens = st.text_tail.entry(slot).or_default();
+                    let tokens = restored.entry(slot).or_default();
                     for _ in 0..tf {
                         tokens.push(term.clone());
                     }
                 }
             }
             for &(slot, _) in &c.doc_lengths {
-                st.text_tail.entry(slot).or_default();
+                restored.entry(slot).or_default();
+            }
+            for (slot, tokens) in restored {
+                st.text_tail.insert(slot, tokens);
             }
             drop(st);
             views::maybe_spawn_hnsw_build(&view);

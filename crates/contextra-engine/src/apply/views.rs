@@ -162,6 +162,66 @@ pub(crate) fn maybe_spawn_hnsw_build(view: &Arc<CollectionView>) {
     }));
 }
 
+/// Text-Tail mit invertiertem Index (`P8.4`): Tokens je Slot (für Freeze und Cutover) plus
+/// Postings `term -> (slot, tf)` und dichte Dokumentlängen. Ein Slot wird einmal je Generation
+/// geschrieben; Retire entfernt nichts, die ACL-/Retire-Sicht (`scope.allowed`) filtert.
+#[derive(Default)]
+pub(crate) struct TextTail {
+    docs: BTreeMap<ChunkSlot, Vec<String>>,
+    postings: BTreeMap<String, Vec<(u32, u32)>>,
+    /// Länge je Slot; `u32::MAX` = kein Text.
+    lens: Vec<u32>,
+}
+
+impl TextTail {
+    pub(crate) const ABSENT: u32 = u32::MAX;
+
+    /// Setzt die Tokens eines Slots; ein vorhandener Eintrag wird samt Postings ersetzt.
+    pub(crate) fn insert(&mut self, slot: ChunkSlot, tokens: Vec<String>) {
+        if let Some(old) = self.docs.get(&slot) {
+            for term in old.iter().collect::<std::collections::BTreeSet<_>>() {
+                if let Some(list) = self.postings.get_mut(term.as_str()) {
+                    list.retain(|&(s, _)| s != slot.0);
+                }
+            }
+        }
+        let mut tf: BTreeMap<&str, u32> = BTreeMap::new();
+        for t in &tokens {
+            let e = tf.entry(t.as_str()).or_insert(0);
+            *e = e.saturating_add(1);
+        }
+        for (term, n) in tf {
+            self.postings.entry(term.to_owned()).or_default().push((slot.0, n));
+        }
+        let idx = slot.0 as usize;
+        if self.lens.len() <= idx {
+            self.lens.resize(idx + 1, Self::ABSENT);
+        }
+        if let Some(l) = self.lens.get_mut(idx) {
+            *l = u32::try_from(tokens.len()).unwrap_or(Self::ABSENT - 1);
+        }
+        self.docs.insert(slot, tokens);
+    }
+
+    pub(crate) fn get(&self, slot: &ChunkSlot) -> Option<&Vec<String>> {
+        self.docs.get(slot)
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&ChunkSlot, &Vec<String>)> {
+        self.docs.iter()
+    }
+
+    /// Länge des Slots in Tokens, falls Text vorhanden.
+    pub(crate) fn len_of(&self, slot: u32) -> Option<u32> {
+        self.lens.get(slot as usize).copied().filter(|&l| l != Self::ABSENT)
+    }
+
+    /// Postings eines Terms (`(slot, tf)`, unsortiert).
+    pub(crate) fn postings(&self, term: &str) -> &[(u32, u32)] {
+        self.postings.get(term).map_or(&[], Vec::as_slice)
+    }
+}
+
 /// Veränderliche Sekundärsichten einer [`CollectionView`] (Single-Writer durch Applier-Task).
 #[derive(Default)]
 pub(crate) struct CollectionViewState {
@@ -176,7 +236,7 @@ pub(crate) struct CollectionViewState {
     /// Vektorindex (Flat-Tail plus HNSW im Hintergrund).
     pub(crate) vectors: VectorState,
     /// Text-Tail im RAM (`slot -> deterministisch tokenisierte Terme`).
-    pub(crate) text_tail: BTreeMap<ChunkSlot, Vec<String>>,
+    pub(crate) text_tail: TextTail,
     /// Aktuelle Dokument-Manifeste (`doc_key -> DocumentManifest`).
     pub(crate) manifests: BTreeMap<DocKey, DocumentManifest>,
     /// SUPERSEDES-Beziehungen (`ersetzendes_doc -> [ersetzte_docs]`, `E-53`).
@@ -270,7 +330,7 @@ impl CollectionView {
 
         let mut postings_map: BTreeMap<String, Vec<(ChunkSlot, u32)>> = BTreeMap::new();
         let mut doc_lengths: Vec<(ChunkSlot, u32)> = Vec::new();
-        for (&slot, tokens) in &st.text_tail {
+        for (&slot, tokens) in st.text_tail.iter() {
             if !in_view(slot) {
                 continue;
             }
@@ -439,5 +499,36 @@ mod tests {
             nb += y * y;
         }
         1.0 - dot / (na.sqrt() * nb.sqrt())
+    }
+}
+
+#[cfg(test)]
+mod text_tail_tests {
+    use super::*;
+
+    fn toks(s: &str) -> Vec<String> {
+        s.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn postings_und_laengen() {
+        let mut t = TextTail::default();
+        t.insert(ChunkSlot(2), toks("a b a"));
+        t.insert(ChunkSlot(5), toks("b"));
+        assert_eq!(t.postings("a"), &[(2, 2)]);
+        assert_eq!(t.postings("b"), &[(2, 1), (5, 1)]);
+        assert_eq!(t.len_of(2), Some(3));
+        assert_eq!(t.len_of(3), None);
+        assert!(t.postings("zz").is_empty());
+    }
+
+    #[test]
+    fn ersetzen_entfernt_alte_postings() {
+        let mut t = TextTail::default();
+        t.insert(ChunkSlot(1), toks("x y"));
+        t.insert(ChunkSlot(1), toks("y"));
+        assert!(t.postings("x").is_empty());
+        assert_eq!(t.postings("y"), &[(1, 1)]);
+        assert_eq!(t.len_of(1), Some(1));
     }
 }
