@@ -7,7 +7,7 @@
 #     -f "crates/contextra-store/src/wal/**" \
 #     -f "crates/contextra-store/src/lsm/recovery.rs" \
 #     -f "crates/contextra-store/src/lsm/ops/write.rs" \
-#     -f "crates/contextra-store/src/lsm/group_commit.rs" \
+#     -f "crates/contextra-store/src/wal/mfw5.rs" \
 #     -o target/mutants-g1
 #
 # G2 (Loeschung/Krypto): Schluesselverwaltung (KeyManager, Unterschluessel je Datei)
@@ -34,7 +34,7 @@
 #     -F "KeyScope::contains|KeyScope::could_overlap_range" \
 #     -o target/mutants-g4-ports
 #   cargo mutants --config mutants-guarantees.toml -p contextra-engine \
-#     -f "crates/contextra-engine/src/erasure/driver.rs" \
+#     -f "crates/contextra-engine/src/erasure/kernel.rs" \
 #     -o target/mutants-g4-engine
 #
 # G5 (Manifest/Wahrheitsquelle): INV-M1..M5 und INV-C1. Rollover, Batch-Append,

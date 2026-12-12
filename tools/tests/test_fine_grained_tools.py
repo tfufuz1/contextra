@@ -103,7 +103,7 @@ class MasterRunnerHardeningTest(unittest.TestCase):
                 data_dir=base / "data",
                 args=args,
                 prof=runner.PROFILES["laptop"],
-                ncpu=8,
+                ncpu=8, profile_name="laptop", profile_reasons=[], min_mem_avail_mb=0, swap_thrash_limit=0, thermal_pause_c=95.0, thermal_abort_c=101.5, fine_grained=True, bench_granularity="benchmark", stress_granularity="run", deep_granularity="target",
                 mem_total_mb=9900.0,
                 nightly="nightly",
                 fsync={},

@@ -55,6 +55,8 @@ def _make_mock_ctx(tmpdir: Path, repo_root: Path):
         args=args,
         prof={"repeat": 1},
         ncpu=4,
+        profile_name="standard", profile_reasons=[], fine_grained=False, bench_granularity="auto",
+        stress_granularity="run", deep_granularity="target",
         mem_total_mb=16384.0,
         nightly="nightly",
         fsync={"overwrite": {"median_us": 25.0}},
@@ -65,7 +67,7 @@ def _make_mock_ctx(tmpdir: Path, repo_root: Path):
         env={},
         meta=meta,
         pkgs={},
-        mem_limit_mb=None,
+        mem_limit_mb=0.0, min_mem_avail_mb=0, swap_thrash_limit=0, thermal_pause_c=95.0, thermal_abort_c=101.5,
     )
     return ctx
 
