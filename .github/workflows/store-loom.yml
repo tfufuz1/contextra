@@ -1,0 +1,41 @@
+name: Store Loom
+
+# Loom läuft in ci.yml nur nightly; Änderungen an den nebenläufigen Teilen des Stores
+# werden hier schon beim PR bzw. beim Push auf main geprüft.
+on:
+  pull_request:
+    paths: &store_concurrency
+      - "crates/contextra-store/src/lsm/actor.rs"
+      - "crates/contextra-store/src/txn/**"
+      - "crates/contextra-store/src/erasure/**"
+      - "crates/contextra-store/src/sync.rs"
+      - "crates/contextra-store/src/loom_api.rs"
+      - "crates/contextra-store/tests/loom_*.rs"
+      - "crates/contextra-store/Cargo.toml"
+      - ".github/workflows/store-loom.yml"
+  push:
+    branches: [main]
+    paths: *store_concurrency
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  loom:
+    name: Loom (contextra-store)
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: --cfg contextra_loom
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test -p contextra-store --locked --release --test loom_sync_facade
+        env:
+          LOOM_MAX_PREEMPTIONS: "3"
+      - run: cargo test -p contextra-store --locked --release --test loom_txn
+        env:
+          LOOM_MAX_PREEMPTIONS: "3"
+      - run: cargo test -p contextra-store --locked --release --test loom_gate

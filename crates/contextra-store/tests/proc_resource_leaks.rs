@@ -228,7 +228,8 @@ fn t_replay_rss_1_streaming_replay_bounded() {
     );
     let line = stdout
         .lines()
-        .find(|l| l.starts_with("REPLAY_RSS "))
+        // Bei einem Test-Thread steht `test … ... ` vor der Marke in derselben Zeile.
+        .find(|l| l.contains("REPLAY_RSS "))
         .expect("Messzeile fehlt");
     let field = |name: &str| -> u64 {
         line.split_whitespace()

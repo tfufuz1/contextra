@@ -62,6 +62,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run workspace tests (incl. tests/arch)
         run: cargo test --workspace --locked
+      # Das fault-Ziel hat required-features und läuft im Workspace-Lauf nicht mit.
+      - name: Run store fault-injection tests
+        run: cargo test -p contextra-store --features fault-injection --locked
       # Loom ist laut SPEC §10.1 ein Nightly-Check; nur unter Linux.
       - name: Run testkit Loom erasure model
         if: matrix.os == 'ubuntu-latest'
