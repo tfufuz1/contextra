@@ -58,7 +58,6 @@
     )
 )]
 
-#[cfg(not(contextra_loom))]
 pub mod budget;
 #[cfg(not(contextra_loom))]
 pub mod compaction;

@@ -6,6 +6,7 @@ on:
   pull_request:
     paths: &store_concurrency
       - "crates/contextra-store/src/lsm/actor.rs"
+      - "crates/contextra-store/src/budget.rs"
       - "crates/contextra-store/src/txn/**"
       - "crates/contextra-store/src/erasure/**"
       - "crates/contextra-store/src/sync.rs"
@@ -39,3 +40,4 @@ jobs:
         env:
           LOOM_MAX_PREEMPTIONS: "3"
       - run: cargo test -p contextra-store --locked --release --test loom_gate
+      - run: cargo test -p contextra-store --locked --release --test loom_budget

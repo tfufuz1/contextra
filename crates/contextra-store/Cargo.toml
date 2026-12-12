@@ -72,6 +72,10 @@ name = "stress"
 path = "tests/stress/main.rs"
 
 [[test]]
+name = "loom_budget"
+path = "tests/loom_budget.rs"
+
+[[test]]
 name = "loom_gate"
 path = "tests/loom_gate.rs"
 

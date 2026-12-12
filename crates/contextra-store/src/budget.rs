@@ -5,6 +5,9 @@
 //! Die Schreibseite reserviert vor dem WAL-Anhängen gegen `memtable + in_flight <= write_share`.
 
 use contextra_types::{ContextraError, Result};
+#[cfg(contextra_loom)]
+use loom::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(contextra_loom))]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -13,7 +16,10 @@ use std::sync::Arc;
 pub struct BudgetLedger {
     max_memory_bytes: u64,
     write_share_bytes: u64,
-    memtable_used: AtomicU64,
+    /// MemTables plus In-Flight. Die Zulassung entscheidet allein über diesen Zähler,
+    /// damit das Umbuchen beim Apply nie Platz vortäuscht (`SB-32`, Loom `loom_budget`).
+    write_used: AtomicU64,
+    /// Teilmenge von `write_used`: reserviert, noch nicht angewandt.
     in_flight_used: AtomicU64,
     block_cache_used: AtomicU64,
     posting_cache_used: AtomicU64,
@@ -28,7 +34,7 @@ impl BudgetLedger {
         Self {
             max_memory_bytes,
             write_share_bytes,
-            memtable_used: AtomicU64::new(0),
+            write_used: AtomicU64::new(0),
             in_flight_used: AtomicU64::new(0),
             block_cache_used: AtomicU64::new(0),
             posting_cache_used: AtomicU64::new(0),
@@ -41,7 +47,7 @@ impl BudgetLedger {
         Self {
             max_memory_bytes,
             write_share_bytes,
-            memtable_used: AtomicU64::new(0),
+            write_used: AtomicU64::new(0),
             in_flight_used: AtomicU64::new(0),
             block_cache_used: AtomicU64::new(0),
             posting_cache_used: AtomicU64::new(0),
@@ -61,7 +67,7 @@ impl BudgetLedger {
 
     /// Aktuell genutzter MemTable-Speicher.
     pub fn memtable_used(&self) -> u64 {
-        self.memtable_used.load(Ordering::Acquire)
+        self.write_used().saturating_sub(self.in_flight_used())
     }
 
     /// Aktuell reservierte In-Flight-Bytes im Schreibpfad.
@@ -71,14 +77,12 @@ impl BudgetLedger {
 
     /// Gesamte Schreibspeicher-Belegung (`memtable + in_flight`).
     pub fn write_used(&self) -> u64 {
-        self.memtable_used().saturating_add(self.in_flight_used())
+        self.write_used.load(Ordering::Acquire)
     }
 
     /// Gesamte RAM-Belegung über alle fünf Komponenten.
     pub fn total_used(&self) -> u64 {
-        self.memtable_used
-            .load(Ordering::Acquire)
-            .saturating_add(self.in_flight_used.load(Ordering::Acquire))
+        self.write_used()
             .saturating_add(self.block_cache_used.load(Ordering::Acquire))
             .saturating_add(self.posting_cache_used.load(Ordering::Acquire))
             .saturating_add(self.vector_used.load(Ordering::Acquire))
@@ -93,44 +97,54 @@ impl BudgetLedger {
         bytes: u64,
         retry_after_ms: u32,
     ) -> Result<BudgetReservation> {
+        let mut used = self.write_used.load(Ordering::Acquire);
         loop {
-            let mem = self.memtable_used.load(Ordering::Acquire);
-            let inflight = self.in_flight_used.load(Ordering::Acquire);
-            let next_inflight = inflight.saturating_add(bytes);
-            if mem.saturating_add(next_inflight) > self.write_share_bytes {
+            let next = used.saturating_add(bytes);
+            if next > self.write_share_bytes {
                 return Err(ContextraError::Overloaded { retry_after_ms });
             }
-            if self
-                .in_flight_used
-                .compare_exchange_weak(inflight, next_inflight, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                return Ok(BudgetReservation {
-                    ledger: Arc::clone(self),
-                    bytes,
-                    settled: false,
-                });
+            match self.write_used.compare_exchange_weak(
+                used,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(current) => used = current,
             }
         }
+        self.in_flight_used.fetch_add(bytes, Ordering::AcqRel);
+        Ok(BudgetReservation {
+            ledger: Arc::clone(self),
+            bytes,
+            settled: false,
+        })
     }
 
     /// Verbucht Apply-Bytes direkt auf `memtable_used` (z. B. Replay ohne Vorab-Guard).
     pub fn add_memtable_bytes(&self, bytes: u64) {
-        self.memtable_used.fetch_add(bytes, Ordering::AcqRel);
+        self.write_used.fetch_add(bytes, Ordering::AcqRel);
     }
 
     /// Gibt MemTable-Bytes nach Flush frei (sättigend bei `0`).
     pub fn release_memtable_bytes(&self, bytes: u64) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "D-93/none-is-meaning: Closure liefert immer Some, fetch_update kann nicht scheitern"
-        )]
-        let _ = self
-            .memtable_used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
-                Some(cur.saturating_sub(bytes))
-            });
+        sub_saturating(&self.write_used, bytes);
     }
+}
+
+fn sub_saturating(counter: &AtomicU64, bytes: u64) {
+    replace_saturating(counter, bytes, 0);
+}
+
+/// Ersetzt in einem Schritt `old` Bytes durch `new` (sättigend).
+fn replace_saturating(counter: &AtomicU64, old: u64, new: u64) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "D-93/none-is-meaning: Closure liefert immer Some, fetch_update kann nicht scheitern"
+    )]
+    let _ = counter.fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+        Some(cur.saturating_sub(old).saturating_add(new))
+    });
 }
 
 /// RAII-Reservierung einer Schreibanfrage im [`BudgetLedger`].
@@ -146,34 +160,16 @@ impl BudgetReservation {
     /// Zuwachs der MemTable. Der Flush gibt MemTable-Größen frei, nie Schätzungen (`SB-32`).
     pub fn settle_to_memtable(mut self, applied_bytes: u64) {
         self.settled = true;
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "D-93/none-is-meaning: Closure liefert immer Some, fetch_update kann nicht scheitern"
-        )]
-        let _ =
-            self.ledger
-                .in_flight_used
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
-                    Some(cur.saturating_sub(self.bytes))
-                });
-        self.ledger
-            .memtable_used
-            .fetch_add(applied_bytes, Ordering::AcqRel);
+        replace_saturating(&self.ledger.write_used, self.bytes, applied_bytes);
+        sub_saturating(&self.ledger.in_flight_used, self.bytes);
     }
 }
 
 impl Drop for BudgetReservation {
     fn drop(&mut self) {
         if !self.settled {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "D-93/none-is-meaning: Closure liefert immer Some, fetch_update kann nicht scheitern"
-            )]
-            let _ = self.ledger.in_flight_used.fetch_update(
-                Ordering::AcqRel,
-                Ordering::Acquire,
-                |cur| Some(cur.saturating_sub(self.bytes)),
-            );
+            sub_saturating(&self.ledger.write_used, self.bytes);
+            sub_saturating(&self.ledger.in_flight_used, self.bytes);
         }
     }
 }
