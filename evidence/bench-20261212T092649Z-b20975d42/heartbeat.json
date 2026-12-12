@@ -1,0 +1,13 @@
+{
+  "pid": 2159099,
+  "updated_at": "2026-12-12T09:34:33+00:00",
+  "epoch": 1797068073.828,
+  "step_idx": 12,
+  "step_name": "final",
+  "status": "FINISHED",
+  "final": true,
+  "stop_reason": "",
+  "mem_available_mb": 1609.8,
+  "swap_used_mb": 14737.0,
+  "psi_memory": null
+}

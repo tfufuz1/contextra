@@ -1,0 +1,43 @@
+{
+  "disclaimer": "Hinweis: Diese Zahlen messen nur Speicher- und Indexlatenz bzw. Retrieval-Genauigkeit auf dem genannten Testkorpus. Embedding-Inferenz addiert 10 bis 500 ms. Der Testkorpus umfasst 30000 Chunks; die Zahlen sind nicht auf größere Bestände extrapolierbar.",
+  "total_docs_requested": 30000,
+  "step_size": 15000,
+  "dimension": 128,
+  "seed": 42,
+  "aborted_at_docs": null,
+  "error": null,
+  "intervals": [
+    {
+      "docs_inserted": 15000,
+      "insert_rate_docs_per_sec": 187.10960806780136,
+      "search_p50_ns": 978754,
+      "search_p95_ns": 1214887,
+      "search_p99_ns": 1508778,
+      "hybrid_p50_ns": 3015863,
+      "hybrid_p99_ns": 5384422,
+      "rss_bytes": 62427136,
+      "settle_secs": 0.001896244,
+      "settled": true,
+      "recall_at_10": 1.0
+    },
+    {
+      "docs_inserted": 30000,
+      "insert_rate_docs_per_sec": 186.34160916849567,
+      "search_p50_ns": 5762962,
+      "search_p95_ns": 6821336,
+      "search_p99_ns": 7312977,
+      "hybrid_p50_ns": 7570089,
+      "hybrid_p99_ns": 9049131,
+      "rss_bytes": 154988544,
+      "settle_secs": 47.44615911,
+      "settled": true,
+      "recall_at_10": 1.0
+    }
+  ],
+  "reopen": {
+    "open_ms": 474.509815,
+    "first_query_ms": 2.708086,
+    "hits": 10,
+    "recall_at_10": 1.0
+  }
+}
