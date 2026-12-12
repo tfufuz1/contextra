@@ -146,3 +146,76 @@ async fn erase_accepted_reports_retired() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+async fn erase_gated(col: &contextra_engine::CollectionHandle, slots: &[u32]) {
+    col.erase(
+        EraseTarget::Slots {
+            slots: slots.iter().map(|&s| ChunkSlot(s)).collect(),
+        },
+        AwaitLevel::Gated,
+    )
+    .await
+    .unwrap();
+}
+
+/// `EX-01`: Nach einer Teil-Löschung bleibt das Dokument ersetzbar, löschbar und erasebar.
+#[tokio::test]
+async fn erase_slots_then_delete_and_upsert_succeed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    for doc in ["ersetzen", "loeschen", "erasen"] {
+        col.insert(write(doc, "teil", 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+    }
+    erase_gated(&col, &[0, 2, 4]).await;
+
+    col.upsert(write("ersetzen", "teil", 2, ExpectedVersion::Any))
+        .await
+        .unwrap();
+    assert_eq!(
+        texts(&col, "ersetzen").await.unwrap(),
+        ["teil 0", "teil 1"],
+        "derselbe Inhalt stellt den gelöschten Chunk wieder her"
+    );
+    col.delete(&key("loeschen"), ExpectedVersion::Any)
+        .await
+        .unwrap();
+    col.erase(
+        EraseTarget::Document {
+            doc_key: key("erasen"),
+        },
+        AwaitLevel::Gated,
+    )
+    .await
+    .unwrap();
+    assert!(texts(&col, "loeschen").await.is_none());
+    assert!(texts(&col, "erasen").await.is_none());
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// `EX-01`: Sind alle Slots eines Dokuments gelöscht, gilt das Dokument als gelöscht,
+/// auch nach dem Neustart, und der Schlüssel ist wieder frei.
+#[tokio::test]
+async fn erase_all_slots_leaves_deletable_doc() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (engine, col) = open_with(disk_cfg(dir.path())).await;
+        col.insert(write("doc", "alt", 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        erase_gated(&col, &[0, 1]).await;
+        assert!(texts(&col, "doc").await.is_none());
+        drop(col);
+        engine.close().await.unwrap();
+    }
+    let (engine, col) = reopen(disk_cfg(dir.path())).await;
+    assert!(texts(&col, "doc").await.is_none());
+    col.insert(write("doc", "neu", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    assert_eq!(texts(&col, "doc").await.unwrap(), ["neu 0"]);
+    drop(col);
+    engine.close().await.unwrap();
+}

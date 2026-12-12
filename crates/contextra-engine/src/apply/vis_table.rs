@@ -145,6 +145,12 @@ impl VisTable {
         seq < ret
     }
 
+    /// `true`, wenn der Slot eingefügt und inzwischen retired ist.
+    pub(crate) fn is_retired(&self, slot: ChunkSlot) -> bool {
+        // Größter Snapshot vor `NEVER`: sichtbar ist dort jeder Slot ohne `Retire`.
+        self.ins(slot).is_some() && !self.visible(slot, CommitSeq::from_wire(NEVER - 1))
+    }
+
     /// Liefert die Einfüge-Sequenz eines Slots, sofern eingefügt.
     pub(crate) fn ins(&self, slot: ChunkSlot) -> Option<CommitSeq> {
         let (page_idx, offset) = Self::split_slot(slot);

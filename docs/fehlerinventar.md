@@ -577,3 +577,29 @@ Fundstellen relativ zu `crates/`. „geprüft“ = am HEAD `d7bf2f0b1` unter Rus
 | TG-33 | 31 Testdateien prüfen überwiegend den Altpfad | Je Datei einordnen, Verhalten portieren | T8 | Zahl geprüft |
 
 Korrekturen zum Auftrag: Das Zero-Panic-Gate (`-F`) ist für `contextra-text` am HEAD grün, nicht rot. `benchmarks/contextra-bench` führt `contextra-text` in `Cargo.toml`, im Quelltext gibt es aber keinen Aufruf.
+
+- **EX-01…EX-24** (engine, Lückenanalyse Stand `ad1feb6cd`, eingetragen 2026-12-12). „✔“ = im Code belegt, „H“ = Hypothese, braucht erst einen roten Test. Paketnummern (`E…`) aus dem Auftrag „contextra-engine produktionsreif“.
+  - `EX-01` (P0, ✔, **erledigt**, E1): `erase(Slots)` ließ das Manifest unverändert; `delete`, `upsert` und `erase(Document)` scheiterten danach am `Retire` bereits retirter Slots. Jetzt verlassen die Slots das Manifest im selben Commit (ohne Rest wird es entfernt), bereits betroffene Stände werden beim Lesen vor dem Commit gefiltert. Tests `erase_slots_then_delete_and_upsert_succeed`, `erase_all_slots_leaves_deletable_doc`.
+  - `EX-02` (P0, ✔, E2, Rückfrage Format): `erase` nach `delete` unmöglich, kein Wiederaufsetzen nach Absturz zwischen Retire und `accept`.
+  - `EX-03` (P0, H, E3): `ErasureGate` nach `(tenant, col)` statt Generation, nach Cutover falsche Slots gesperrt.
+  - `EX-04` (P0, H, E4): Purge deckt nur Schlüssel der aktuellen Generation; Vektoren/Postings/HNSW fehlen; `freeze*` nimmt retirte Slots mit.
+  - `EX-05` (P0, H, E5): `next_version = 1` nach `delete` und Neuanlage (ABA).
+  - `EX-06` (P1, ✔, E6): Applier-Fehler vergiftet den Store, `apply_batch` nicht atomar, Sicht wird bei kleinerem `gen` still ersetzt.
+  - `EX-07` (P1, ✔, E8): `reembed_bind_fingerprint` scheitert immer (`ModelMismatch`); `expected_dim` kopiert.
+  - `EX-08` (P1, ✔, E14): `QueryScope::build` O(Slots) je Suche.
+  - `EX-09` (P1, ✔, E15): RAM-Wachstum (`TextTail` doppelt, `acl_by_label`, `restore`-Klone, `VisTable`-Overflow).
+  - `EX-10` (P1, ✔, E15): `freeze_delta` O(alle Slots) unter `state.read()`.
+  - `EX-11` (P1, ✔, E11/E13): `as_of`, Export/`count`, Collection-Löschung, ACL-Änderung, `compact`, Filter, Links fehlen; `compact_retired_ratio` tot.
+  - `EX-12` (P1, ✔, E12): `recall` ohne `source`/`page`/`heading_path`.
+  - `EX-13` (P1, ✔, E7): `SnapshotExpired`-TOCTOU in Hydration und `get`.
+  - `EX-14` (P1, ✔, E7): Validierungslücken, `Internal` statt typisierter Fehler, Vektorfehler ohne Spur.
+  - `EX-15` (P1, ✔, E17): `metrics_names.rs` ohne Aufrufer.
+  - `EX-16` (P1, ✔, E20): 30 Testdateien in der Ratsche, kein Loom-Test.
+  - `EX-17` (P2, ✔, E18): `bulk_upsert` seriell, läuft nach Vergiftung weiter, verliert die Fehlerklasse.
+  - `EX-18` (P2, ✔, E16): HNSW-Job nicht abbrechbar, `close` wartet nicht; tote Aufrufe im Applier.
+  - `EX-19` (P2, ✔, E9): `create_collection` in zwei Commits.
+  - `EX-20` (P2, ✔, E18): `InstallKey` nutzt `RealFs` statt der konfigurierten VFS.
+  - `EX-21` (P2, ✔, E18): Packer entfernt keine Unicode-Format-/Tag-Zeichen; Taint nicht im Kontext.
+  - `EX-22` (P2, ✔, E18): Tokenizer-Duplikat ohne NFKC und Obergrenzen.
+  - `EX-23` (P2, H, E0.2): Nachgereichte Vektoren könnten als `NoOp` verloren gehen.
+  - `EX-24` (P2, ✔, Maintainer): Build-Artefakte unter `target-vec/`, `target-loom-vec/` versioniert.

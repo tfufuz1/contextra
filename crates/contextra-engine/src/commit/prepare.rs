@@ -8,7 +8,7 @@ use contextra_ports::{CommitRequest, StagedOp};
 use contextra_store::record::{
     ChunkRecord, ChunkSlotRef, DocumentManifest, StagedDocumentManifest, UpsertPlan,
 };
-use contextra_types::{CatalogColId, ContextraError, DocKey, Result, TenantId};
+use contextra_types::{CatalogColId, ChunkSlot, ContextraError, DocKey, Result, TenantId};
 use std::collections::BTreeSet;
 
 /// Validiert ein [`DocumentWrite`] gegen Dimension, NaN/Inf, ACL-Grenze und nicht-leere Chunks.
@@ -254,4 +254,54 @@ pub(crate) fn prepare_delete(
         ops.push(StagedOp::Retire { tenant, col, slot });
     }
     CommitRequest::SubmitBatch { ops }
+}
+
+/// Inhalts-Hash eines teilgelöschten Manifests: Kein `upsert` trifft ihn, damit ist der
+/// nächste Schreibzugriff immer `ReplaceChunks` und nie ein `NoOp` über gelöschte Chunks.
+pub(crate) const PARTIALLY_ERASED: [u8; 32] = [0; 32];
+
+/// Manifest-Op zu `erase(Slots)` (`EX-01`): Die gelöschten Slots verlassen das Manifest im
+/// selben Commit wie ihr `Retire`. Bleibt kein Slot, wird das Manifest entfernt.
+/// `None`, wenn keiner der Slots zum Dokument gehört.
+pub(crate) fn prepare_manifest_without(
+    tenant: TenantId,
+    col: CatalogColId,
+    doc_key: DocKey,
+    existing: &DocumentManifest,
+    erased: &BTreeSet<ChunkSlot>,
+) -> Result<Option<StagedOp>> {
+    let remaining: Vec<ChunkSlotRef> = existing
+        .chunk_slots
+        .iter()
+        .filter(|s| !erased.contains(s))
+        .copied()
+        .map(ChunkSlotRef::Existing)
+        .collect();
+    if remaining.len() == existing.chunk_slots.len() {
+        return Ok(None);
+    }
+    if remaining.is_empty() {
+        return Ok(Some(StagedOp::DeleteManifest {
+            tenant,
+            col,
+            expected_version: existing.version,
+            doc_key,
+        }));
+    }
+    let staged = StagedDocumentManifest {
+        content_hash: PARTIALLY_ERASED,
+        chunk_slots: remaining,
+        source: existing.source.clone(),
+        acl_labels: existing.acl_labels.clone(),
+        embedding_fingerprint: existing.embedding_fingerprint.clone(),
+        ingested_at_ms: existing.ingested_at_ms,
+        version: existing.version.saturating_add(1),
+    };
+    Ok(Some(StagedOp::PutManifest {
+        tenant,
+        col,
+        expected_version: Some(existing.version),
+        doc_key,
+        manifest_bytes: Bytes::from(staged.encode()?),
+    }))
 }

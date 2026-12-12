@@ -4,6 +4,8 @@
 //! über den neuen Schreibpfad (`commit/`), den `EngineApplier` (`apply/`), den
 //! Lesepfad (`search/`) und den Kontext-Packer (`packer/`).
 
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use contextra_crypto::InstallKey;
@@ -16,7 +18,9 @@ use contextra_types::{
 };
 
 use crate::apply::EngineApplier;
-use crate::commit::prepare::{prepare_delete, prepare_write};
+use crate::commit::prepare::{
+    prepare_delete, prepare_manifest_without, prepare_write, PARTIALLY_ERASED,
+};
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
 use crate::erasure::{kernel, EraseOutcome, EraseStage, EraseTarget, ErasureGate};
 use crate::packer::{pack_recall, PackCandidate, RecallContext, RecallOptions};
@@ -128,7 +132,8 @@ impl CollectionHandle {
     pub async fn upsert(&self, write: DocumentWrite) -> Result<WriteOutcome> {
         let existing_manifest = self
             .read_existing_manifest_under_pin(&write.doc_key)
-            .await?;
+            .await?
+            .map(|m| self.without_retired(m));
         let existing_version = existing_manifest.as_ref().map(|m| m.version);
 
         let prepared = prepare_write(
@@ -161,7 +166,10 @@ impl CollectionHandle {
         doc_key: &DocKey,
         expected_version: ExpectedVersion,
     ) -> Result<CommitSeq> {
-        let existing_manifest = self.read_existing_manifest_under_pin(doc_key).await?;
+        let existing_manifest = self
+            .read_existing_manifest_under_pin(doc_key)
+            .await?
+            .map(|m| self.without_retired(m));
         let Some(manifest) = existing_manifest else {
             return Err(ContextraError::NotFound(
                 format!("document not found: {doc_key:?}").into(),
@@ -402,7 +410,8 @@ impl CollectionHandle {
         };
         let slots = manifest.chunk_slots.clone();
         let gen = self.current_gen();
-        let request = prepare_delete(self.tenant, self.col, doc_key.clone(), &manifest);
+        let live = self.without_retired(manifest.clone());
+        let request = prepare_delete(self.tenant, self.col, doc_key.clone(), &live);
         let seq = self
             .commit_erase_retire(request, &slots, manifest.version.saturating_add(1), level)
             .await?;
@@ -440,14 +449,13 @@ impl CollectionHandle {
                 "Der Löschkern hat kein Slot-Ziel; Slots sind höchstens bis `gated` löschbar",
             ));
         }
-        let ops = slots
-            .iter()
-            .map(|&slot| StagedOp::Retire {
-                tenant: self.tenant,
-                col: self.col,
-                slot,
-            })
-            .collect();
+        let mut ops = self.manifest_ops_for_erase(&slots).await?;
+        // Manifeste zuerst, damit die FCW-Bedingung vor den Retires entscheidet (ST-36).
+        ops.extend(slots.iter().map(|&slot| StagedOp::Retire {
+            tenant: self.tenant,
+            col: self.col,
+            slot,
+        }));
         self.commit_erase_retire(CommitRequest::SubmitBatch { ops }, &slots, 0, level)
             .await?;
         Ok(EraseOutcome {
@@ -458,6 +466,60 @@ impl CollectionHandle {
             },
             affected_slots: slots.len(),
         })
+    }
+
+    /// Manifest-Ops aller Dokumente, denen einer der `slots` gehört. Unbekannte Slots
+    /// bleiben unberücksichtigt, ihr `Retire` weist der Store ab.
+    async fn manifest_ops_for_erase(&self, slots: &[ChunkSlot]) -> Result<Vec<StagedOp>> {
+        let pin = self.storage.pin_current();
+        let gen = self.current_gen();
+        let mut owners = BTreeMap::new();
+        for &slot in slots {
+            let key = record_key(self.tenant, self.col, gen, slot);
+            if let Some(bytes) = self
+                .storage
+                .get_at_seq_tracked(TxId::new(0), &key, pin.seq_no())
+                .await?
+            {
+                let doc_key = ChunkRecord::decode(&bytes)?.doc_key;
+                if let Entry::Vacant(slot_owner) = owners.entry(doc_key) {
+                    let manifest = self
+                        .read_existing_manifest_under_pin(slot_owner.key())
+                        .await?;
+                    slot_owner.insert(manifest);
+                }
+            }
+        }
+
+        let erased: BTreeSet<ChunkSlot> = slots.iter().copied().collect();
+        let mut ops = Vec::with_capacity(owners.len().saturating_add(slots.len()));
+        for (doc_key, manifest) in owners {
+            let Some(manifest) = manifest.map(|m| self.without_retired(m)) else {
+                continue;
+            };
+            ops.extend(prepare_manifest_without(
+                self.tenant,
+                self.col,
+                doc_key,
+                &manifest,
+                &erased,
+            )?);
+        }
+        Ok(ops)
+    }
+
+    /// Entfernt bereits retirte Slots aus einem Manifest. Stände vor `EX-01` führen sie
+    /// noch; ein zweites `Retire` lehnte der Store ab.
+    fn without_retired(&self, mut manifest: DocumentManifest) -> DocumentManifest {
+        let Some(view) = self.applier.view(self.tenant, self.col) else {
+            return manifest;
+        };
+        let before = manifest.chunk_slots.len();
+        manifest.chunk_slots.retain(|&s| !view.vis.is_retired(s));
+        if manifest.chunk_slots.len() != before {
+            manifest.content_hash = PARTIALLY_ERASED;
+        }
+        manifest
     }
 
     /// Committet das Retire und wartet auf Sichtbarkeit. Ab `Gated` wird vorher die G1-Sperre

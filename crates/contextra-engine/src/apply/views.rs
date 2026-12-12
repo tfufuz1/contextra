@@ -191,7 +191,10 @@ impl TextTail {
             *e = e.saturating_add(1);
         }
         for (term, n) in tf {
-            self.postings.entry(term.to_owned()).or_default().push((slot.0, n));
+            self.postings
+                .entry(term.to_owned())
+                .or_default()
+                .push((slot.0, n));
         }
         let idx = slot.0 as usize;
         if self.lens.len() <= idx {
@@ -213,7 +216,10 @@ impl TextTail {
 
     /// Länge des Slots in Tokens, falls Text vorhanden.
     pub(crate) fn len_of(&self, slot: u32) -> Option<u32> {
-        self.lens.get(slot as usize).copied().filter(|&l| l != Self::ABSENT)
+        self.lens
+            .get(slot as usize)
+            .copied()
+            .filter(|&l| l != Self::ABSENT)
     }
 
     /// Postings eines Terms (`(slot, tf)`, unsortiert).
