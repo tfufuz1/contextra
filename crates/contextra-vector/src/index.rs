@@ -189,6 +189,18 @@ impl<'a> SearchRequest<'a> {
     }
 }
 
+/// Untergrenze für `ef_search` bei Kandidatensuchen, deren Treffer danach fusioniert werden.
+///
+/// Gemessen (`evidence/2026-12-12-hnsw-recall/`): bei 128 d, Zufallsvektoren, Kosinus liegt
+/// Recall@10 mit ef=200 bei 0,82 (22k) bzw. 0,77 (30k), mit ef=800 bei 0,99 bzw. 0,98.
+pub const RECALL_EF_FLOOR: usize = 800;
+
+/// Empfohlenes `ef_search` für `k` Kandidaten: `max(4·k, RECALL_EF_FLOOR)`.
+#[must_use]
+pub fn recommended_ef(k: usize) -> usize {
+    k.saturating_mul(4).max(RECALL_EF_FLOOR)
+}
+
 /// Magic-Bytes für Vektor-Segmentdateien (`VSEG`).
 pub const SEGMENT_MAGIC: [u8; 4] = *b"VSEG";
 /// Aktuelle Segment-Formatversion.

@@ -100,3 +100,7 @@ path = "tests/acorn_filter.rs"
 [[test]]
 name = "retire"
 path = "tests/retire.rs"
+
+[[test]]
+name = "hnsw_recall_probe"
+path = "tests/hnsw_recall_probe.rs"
