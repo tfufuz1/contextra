@@ -139,25 +139,18 @@ pub fn run_text_signal(
     unique_q_terms.dedup();
 
     let state = scope.view.state.read();
+    let text = &state.text_tail;
 
-    // Statistik strikt über `scope.allowed` (I-ENG-8).
+    // Statistik strikt über `scope.allowed` (I-ENG-8): Dokumentzahl und Länge aus dem dichten
+    // Längenfeld, Dokumentfrequenz aus den Postings der Query-Terme (nicht aus allen Dokumenten).
     let mut n_docs: u64 = 0;
     let mut total_len: u64 = 0;
-    let mut df: BTreeMap<&str, u64> = BTreeMap::new();
-
     for slot_id in scope.allowed.iter() {
-        let slot = ChunkSlot(slot_id);
-        if let Some(tokens) = state.text_tail.get(&slot) {
+        if let Some(len) = text.len_of(slot_id) {
             n_docs += 1;
-            total_len += tokens.len() as u64;
-            for &term in &unique_q_terms {
-                if tokens.iter().any(|t| t == term) {
-                    *df.entry(term).or_insert(0) += 1;
-                }
-            }
+            total_len += u64::from(len);
         }
     }
-
     if n_docs == 0 {
         return SignalOutput {
             hits: Vec::new(),
@@ -169,29 +162,39 @@ pub fn run_text_signal(
     let k1 = 1.2_f64;
     let b = 0.75_f64;
 
-    let mut hits: Vec<SignalHit> = Vec::new();
-    for slot_id in scope.allowed.iter() {
-        let slot = ChunkSlot(slot_id);
-        let Some(tokens) = state.text_tail.get(&slot) else {
+    // Je Term: erlaubte Postings; Punktzahl je Slot in Term-Reihenfolge addiert (deterministisch).
+    let mut acc: BTreeMap<u32, f64> = BTreeMap::new();
+    for &term in &unique_q_terms {
+        let allowed_postings: Vec<(u32, u32)> = text
+            .postings(term)
+            .iter()
+            .copied()
+            .filter(|&(slot, _)| scope.allowed.contains(slot))
+            .collect();
+        if allowed_postings.is_empty() {
             continue;
-        };
-        let dl = tokens.len() as f64;
-        let mut score = 0.0_f64;
-        for &term in &unique_q_terms {
-            let tf = tokens.iter().filter(|t| t.as_str() == term).count() as f64;
-            if tf == 0.0 {
+        }
+        let df_t = allowed_postings.len() as f64;
+        let idf = (((n_docs as f64) - df_t + 0.5) / (df_t + 0.5) + 1.0).ln();
+        for (slot, tf) in allowed_postings {
+            let Some(len) = text.len_of(slot) else {
                 continue;
-            }
-            let df_t = df.get(term).copied().unwrap_or(0) as f64;
-            let idf = (((n_docs as f64) - df_t + 0.5) / (df_t + 0.5) + 1.0).ln();
+            };
+            let tf = f64::from(tf);
+            let dl = f64::from(len);
             let num = tf * (k1 + 1.0);
             let den = tf + k1 * (1.0 - b + b * (dl / avgdl.max(1e-9)));
-            score += idf * (num / den);
-        }
-        if score > 0.0 {
-            hits.push(SignalHit { slot, score });
+            *acc.entry(slot).or_insert(0.0) += idf * (num / den);
         }
     }
+    let mut hits: Vec<SignalHit> = acc
+        .into_iter()
+        .filter(|&(_, score)| score > 0.0)
+        .map(|(slot, score)| SignalHit {
+            slot: ChunkSlot(slot),
+            score,
+        })
+        .collect();
 
     let cmp = |a: &SignalHit, b: &SignalHit| {
         b.score
