@@ -133,6 +133,10 @@ Ein Schritt = ein Commit auf `main`; Test zuerst.
 
 Reihenfolge: 2, 4, 5 und die Ablehnung aus 1 sofort (klein, kein Format); dann 3, 6, 7, 8; dann 1 vollständig; 9 bis 13; 14 zuletzt.
 
+### Offene Befundpakete (Stand 12.12.2026)
+
+Zusätzlich zu den Schritten oben läuft die Befundreihe `EX-01`…`EX-25` (`docs/fehlerinventar.md`). Erledigt: `EX-01`, `EX-03`, `EX-05`. Nächstes: rote Tests zu `EX-04`, `EX-23`, `EX-25`, dann E4 und E2. **E2 (`EX-02`, `erase` nach `delete`) wartet auf die Nutzerentscheidung Tombstone-Manifest (empfohlen) oder Sekundärindex.** Stand, Rückfragen und Fallen: `HANDOFF.md`.
+
 ## 11. Teststrategie
 
 Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher fallen lassen. Property: Live-Sicht ≡ Replay-Sicht ≡ Restore-Sicht, einschließlich Taint, ACL und Sperren. Loom für Applier und Pin. E2E gegen das Release-Binary.
