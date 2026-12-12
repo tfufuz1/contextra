@@ -1,0 +1,33 @@
+  --> crates/contextra-vector/tests/hnsw_recall_probe.rs:70:5
+warning: `contextra-vector` (test "hnsw_recall_probe") generated 1 warning
+     Running tests/hnsw_recall_probe.rs (target/release/deps/hnsw_recall_probe-3bc2e3a81a2c1509)
+n=22000 clustered=false filter=false ef=10 recall@10=0.123
+n=22000 clustered=false filter=false ef=200 recall@10=0.820
+n=22000 clustered=false filter=false ef=400 recall@10=0.947
+n=22000 clustered=false filter=false ef=800 recall@10=0.989
+n=22000 clustered=false filter=false ef=1600 recall@10=0.999
+n=22000 clustered=true filter=false ef=10 recall@10=0.867
+n=22000 clustered=true filter=false ef=200 recall@10=1.000
+n=22000 clustered=true filter=false ef=400 recall@10=1.000
+n=22000 clustered=true filter=false ef=800 recall@10=1.000
+n=22000 clustered=true filter=false ef=1600 recall@10=1.000
+n=22000 clustered=false filter=true ef=10 recall@10=0.121
+n=22000 clustered=false filter=true ef=200 recall@10=0.850
+n=22000 clustered=false filter=true ef=400 recall@10=0.994
+n=22000 clustered=false filter=true ef=800 recall@10=1.000
+n=22000 clustered=false filter=true ef=1600 recall@10=1.000
+n=30000 clustered=false filter=false ef=10 recall@10=0.105
+n=30000 clustered=false filter=false ef=200 recall@10=0.770
+n=30000 clustered=false filter=false ef=400 recall@10=0.910
+n=30000 clustered=false filter=false ef=800 recall@10=0.981
+n=30000 clustered=false filter=false ef=1600 recall@10=0.998
+n=30000 clustered=true filter=false ef=10 recall@10=0.838
+n=30000 clustered=true filter=false ef=200 recall@10=1.000
+n=30000 clustered=true filter=false ef=400 recall@10=1.000
+n=30000 clustered=true filter=false ef=800 recall@10=1.000
+n=30000 clustered=true filter=false ef=1600 recall@10=1.000
+n=30000 clustered=false filter=true ef=10 recall@10=0.095
+n=30000 clustered=false filter=true ef=200 recall@10=0.777
+n=30000 clustered=false filter=true ef=400 recall@10=0.967
+n=30000 clustered=false filter=true ef=800 recall@10=1.000
+n=30000 clustered=false filter=true ef=1600 recall@10=1.000

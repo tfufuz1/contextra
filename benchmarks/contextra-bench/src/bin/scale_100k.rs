@@ -16,6 +16,11 @@ pub struct IntervalResult {
     pub search_p50_ns: u64,
     pub search_p95_ns: u64,
     pub search_p99_ns: u64,
+    /// Hybrid-Suche (Text und Vektor) p50/p99.
+    #[serde(default)]
+    pub hybrid_p50_ns: u64,
+    #[serde(default)]
+    pub hybrid_p99_ns: u64,
     pub rss_bytes: u64,
     /// Wartezeit bis der Hintergrund-HNSW-Aufbau die Suchlatenz stabilisiert hat (Sekunden).
     #[serde(default)]
@@ -38,6 +43,15 @@ fn cosine_dist(a: &[f32], b: &[f32]) -> f64 {
     1.0 - d / (na.sqrt() * nb.sqrt()).max(1e-12)
 }
 
+/// Messwerte nach Schließen und Wiederöffnen des Stores.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReopenResult {
+    pub open_ms: f64,
+    pub first_query_ms: f64,
+    pub hits: usize,
+    pub recall_at_10: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScaleBenchmarkOutput {
     pub disclaimer: String,
@@ -48,6 +62,8 @@ pub struct ScaleBenchmarkOutput {
     pub aborted_at_docs: Option<u64>,
     pub error: Option<String>,
     pub intervals: Vec<IntervalResult>,
+    #[serde(default)]
+    pub reopen: Option<ReopenResult>,
 }
 
 struct SimplePrng {
@@ -207,6 +223,39 @@ fn write_output(output: &ScaleBenchmarkOutput, out_path: &PathBuf) -> std::io::R
     fs::rename(&tmp_path, out_path)
 }
 
+/// Recall@10 gegen exakten Kosinus-Scan über `all_vecs` (20 Anfragen).
+async fn measure_recall(
+    col: &BenchStore,
+    all_vecs: &[Vec<f32>],
+    dim: usize,
+    seed: u64,
+) -> Result<f64, Box<dyn std::error::Error>> {
+    let mut rec_prng = SimplePrng::new(seed ^ 0x7ec0);
+    let (mut hit, mut tot) = (0usize, 0usize);
+    for _ in 0..20 {
+        let q = rec_prng.next_vector(dim);
+        let mut exact: Vec<(f64, usize)> = all_vecs
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (cosine_dist(&q, v), i + 1))
+            .collect();
+        exact.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let truth: std::collections::BTreeSet<String> = exact
+            .iter()
+            .take(10)
+            .map(|(_, i)| format!("doc_{i}"))
+            .collect();
+        let got = col.search(None, Some(&q), 10).await?;
+        hit += got.iter().filter(|k| truth.contains(*k)).count();
+        tot += truth.len();
+    }
+    Ok(if tot == 0 {
+        0.0
+    } else {
+        hit as f64 / tot as f64
+    })
+}
+
 async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     let Some((total_docs, step_size, dim, seed, num_queries, out_path)) = parse_cli_args()? else {
         return Ok(());
@@ -226,6 +275,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         aborted_at_docs: None,
         error: None,
         intervals: Vec::new(),
+        reopen: None,
     };
 
     let mut prng = SimplePrng::new(seed);
@@ -345,31 +395,23 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or(0);
         let rss = read_rss_bytes();
 
-        // Recall@10 gegen exakten Scan (20 Anfragen).
-        let mut rec_prng = SimplePrng::new(seed ^ 0x7ec0);
-        let (mut hit, mut tot) = (0usize, 0usize);
-        for _ in 0..20 {
-            let q = rec_prng.next_vector(dim);
-            let mut exact: Vec<(f64, usize)> = all_vecs
-                .iter()
-                .enumerate()
-                .map(|(i, v)| (cosine_dist(&q, v), i + 1))
-                .collect();
-            exact.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let truth: std::collections::BTreeSet<String> = exact
-                .iter()
-                .take(10)
-                .map(|(_, i)| format!("doc_{i}"))
-                .collect();
-            let got = col.search(None, Some(&q), 10).await?;
-            hit += got.iter().filter(|k| truth.contains(*k)).count();
-            tot += truth.len();
+        // Hybrid-Latenz (Text und Vektor).
+        let mut hybrid_ns = Vec::with_capacity(num_queries);
+        let mut hybrid_prng = SimplePrng::new(seed.wrapping_add(current_docs) ^ 0x4879);
+        for _ in 0..num_queries {
+            let q_vec = hybrid_prng.next_vector(dim);
+            let n = hybrid_prng.next_u64() % current_docs.max(1) + 1;
+            let text = format!("document number {n}");
+            #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+            let q_start = Instant::now();
+            col.search(Some(&text), Some(&q_vec), 10).await?;
+            hybrid_ns.push(u64::try_from(q_start.elapsed().as_nanos().max(1)).unwrap_or(u64::MAX));
         }
-        let recall_at_10 = if tot == 0 {
-            0.0
-        } else {
-            hit as f64 / tot as f64
-        };
+        hybrid_ns.sort_unstable();
+        let hybrid_p50_ns = hybrid_ns.get(num_queries * 50 / 100).copied().unwrap_or(0);
+        let hybrid_p99_ns = hybrid_ns.get(num_queries * 99 / 100).copied().unwrap_or(0);
+
+        let recall_at_10 = measure_recall(&col, &all_vecs, dim, seed).await?;
 
         output.intervals.push(IntervalResult {
             docs_inserted: current_docs,
@@ -377,6 +419,8 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             search_p50_ns: p50_ns,
             search_p95_ns: p95_ns,
             search_p99_ns: p99_ns,
+            hybrid_p50_ns,
+            hybrid_p99_ns,
             rss_bytes: rss,
             settle_secs,
             settled,
@@ -385,7 +429,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         write_output(&output, &out_path)?;
 
         println!(
-            "[{}/{} docs] Insert: {:.1} docs/s | Search p50: {} ns, p95: {} ns, p99: {} ns | RSS: {} MB | settle {:.0}s ({}) | recall@10 {:.3}",
+            "[{}/{} docs] Insert: {:.1} docs/s | Search p50: {} ns, p95: {} ns, p99: {} ns | RSS: {} MB | settle {:.0}s ({}) | hybrid p50: {} ns, p99: {} ns | recall@10 {:.3}",
             current_docs,
             total_docs,
             insert_rate,
@@ -395,9 +439,35 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             rss / (1024 * 1024),
             settle_secs,
             if settled { "ok" } else { "NICHT stabil" },
+            hybrid_p50_ns,
+            hybrid_p99_ns,
             recall_at_10
         );
     }
+
+    // Schließen und Wiederöffnen: Öffnungszeit, erste Anfrage, Treffer und Recall.
+    col.close().await?;
+    #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+    let open_start = Instant::now();
+    let col = BenchStore::reopen(temp_dir.path(), "scale_100k_col").await?;
+    let open_ms = open_start.elapsed().as_secs_f64() * 1000.0;
+    let mut reopen_prng = SimplePrng::new(seed ^ 0x0ea9);
+    let q = reopen_prng.next_vector(dim);
+    #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+    let fq_start = Instant::now();
+    let hits = col.search(None, Some(&q), 10).await?.len();
+    let first_query_ms = fq_start.elapsed().as_secs_f64() * 1000.0;
+    let recall_at_10 = measure_recall(&col, &all_vecs, dim, seed).await?;
+    println!(
+        "Reopen: open {open_ms:.1} ms | erste Anfrage {first_query_ms:.1} ms | {hits} Treffer | recall@10 {recall_at_10:.3}"
+    );
+    output.reopen = Some(ReopenResult {
+        open_ms,
+        first_query_ms,
+        hits,
+        recall_at_10,
+    });
+    col.close().await?;
 
     write_output(&output, &out_path)?;
     println!(

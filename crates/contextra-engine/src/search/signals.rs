@@ -86,7 +86,7 @@ pub fn run_vector_signal(
 
     // ef_search großzügig: die Kandidaten werden danach fusioniert, Recall geht vor Latenz.
     let request = SearchRequest::new(q, candidate_k, &searchable)
-        .with_ef(candidate_k.saturating_mul(4).max(200));
+        .with_ef(contextra_vector::recommended_ef(candidate_k));
     let hits = match reader.search(&request) {
         Ok(found) => found
             .into_iter()

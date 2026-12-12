@@ -48,6 +48,23 @@ impl BenchStore {
         Ok(Self { engine, col })
     }
 
+    /// Öffnet eine bestehende Engine unter `path` neu und holt die vorhandene Collection `name`.
+    ///
+    /// # Errors
+    ///
+    /// Fehler beim Öffnen des Stores, ungültiger Name oder Collection nicht vorhanden.
+    pub async fn reopen(path: &Path, name: &str) -> Result<Self, ContextraError> {
+        let engine = Engine::open(EngineConfig::new(LsmConfig {
+            path: path.to_path_buf(),
+            ..LsmConfig::default()
+        }))
+        .await?;
+        let col = engine
+            .collection(BENCH_TENANT, &CollectionName::try_new(name)?)
+            .await?;
+        Ok(Self { engine, col })
+    }
+
     /// Fügt ein Dokument mit einem Chunk ein (Text und Vektor).
     ///
     /// # Errors
