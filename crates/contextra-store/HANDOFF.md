@@ -14,7 +14,7 @@ Ziel: kein bekannter Weg zu Datenverlust, dauerhaftem Blockieren, falscher Gesun
 | AP-1 Eingabegrenzen (Wert 15 MiB, Nutzerentscheidung) | `SB-31`, `SB-35` | committet |
 | AP-2 Backpressure | `SB-32` | committet (2 Commits, Loom `loom_budget`) |
 | AP-3 ENOSPC-Rückkehr | `SB-33` | committet |
-| AP-4 `health()` | `SB-34` | umgesetzt; committet, sobald die Gates grün sind (`git log` prüfen) |
+| AP-4 `health()` | `SB-34` | committet in `c66c4cdf1` („Shell-Commit“), Gates grün |
 | AP-5 `RESERVE`-Datei | `SB-20`, `D-98` | **als Nächstes** |
 | AP-6 dauerhafter Quarantäne-Zeitstempel | `SB-30` | Formatfrage zuerst stellen |
 | AP-7 Kaltstart · AP-8 ein Durable-Write-Weg über `sys` · AP-9 gemeinsamer Codec · AP-10 Altpfad entfernen · AP-11 Konstruktoren/`open_full` | | offen |
