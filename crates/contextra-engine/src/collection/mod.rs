@@ -151,10 +151,20 @@ impl CollectionHandle {
         };
 
         let outcome = self.storage.submit_commit(prepared.request).await;
-        let write_outcome = map_commit_outcome(outcome, prepared.next_version)?;
+        let mut write_outcome = map_commit_outcome(outcome, prepared.next_version)?;
 
-        if let WriteOutcome::Committed { seq, .. } = write_outcome {
-            self.wait_visible(seq).await?;
+        if let WriteOutcome::Committed { seq, version } = &mut write_outcome {
+            self.wait_visible(*seq).await?;
+            // Die Version vergibt der Store; nach `delete` oder Compaction weicht sie von
+            // `next_version` ab.
+            let m_key = manifest_key(self.tenant, self.col, &write.doc_key);
+            if let Some(raw) = self
+                .storage
+                .get_at_seq_tracked(TxId::new(0), &m_key, seq.as_u64())
+                .await?
+            {
+                *version = DocumentManifest::decode(&raw)?.version;
+            }
         }
 
         Ok(write_outcome)

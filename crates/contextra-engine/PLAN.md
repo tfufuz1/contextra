@@ -175,6 +175,8 @@ Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das
 
 ## 15. Änderungsprotokoll
 
+- 2026-12-12 (`EX-05`, Paket E5): Manifest-Version und Store-Version liefen nach `delete`+Neuanlage und nach jedem Cutover auseinander; jeder weitere `upsert`/`delete` endete mit `Conflict`. Der Store setzt die Version beim Zusammenbau des Manifests (`lsm/actor.rs`, `lsm/ops/cutover.rs`), `upsert` liest sie nach dem Commit zurück. Die Compaction erhöht damit die Dokumentversion: `ExpectedVersion::Exactly` mit älterem Stand liefert `Conflict`.
+
 - 2026-12-12 (`EX-03`, Paket E3): `ErasureGate` ist nach `(tenant, col, gen)` geschlüsselt; `block_slots`, `unblock_slots`, `blocked_bitmap` und `is_blocked` nehmen die Generation. Damit gilt die Annahme aus §5 („Gate muss nach Neustart nicht wiederhergestellt werden“) auch mit Compaction. Test `gate_survives_cutover` (vorher rot). Neue Hypothese `EX-25` (Slot-Nummern über einen Cutover hinweg) muss vor Schritt 12 geklärt sein.
 
 - 2026-12-12 (`EX-01`, Paket E1): `erase(Slots)` entfernt die Slots im selben Commit aus den betroffenen Manifesten (`commit/prepare.rs` `prepare_manifest_without`, FCW vor den Retires); ein Dokument ohne Slots wird gelöscht. Das teilgelöschte Manifest trägt einen Null-Hash, damit der nächste `upsert` nie ein `NoOp` ist. `delete`, `upsert` und `erase(Document)` filtern bereits retirte Slots (`VisTable::is_retired`); `erase(Document, Purged)` sperrt und purgt weiterhin alle Slots des Manifests. Kein Formatwechsel. Tests `erase_slots_then_delete_and_upsert_succeed`, `erase_all_slots_leaves_deletable_doc` (vorher rot). Die Löschsperre in §3 gilt für `Slots` bis `gated`. Offen: `EX-02`…`EX-23` in `docs/fehlerinventar.md`; `purged` für Slots fehlt weiterhin.

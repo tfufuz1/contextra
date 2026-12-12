@@ -244,3 +244,67 @@ async fn gate_survives_cutover() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+/// `EX-05`: Nach `delete` und Neuanlage darf eine alte Version nicht wieder passen.
+#[tokio::test]
+async fn version_never_reused_after_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write("doc", "alt", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    col.delete(&key("doc"), ExpectedVersion::Any).await.unwrap();
+    col.insert(write("doc", "neu", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    let res = col
+        .upsert(write("doc", "veraltet", 1, ExpectedVersion::Exactly(1)))
+        .await;
+    assert!(matches!(res, Err(ContextraError::Conflict(_))), "{res:?}");
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// `EX-05`: Ein nach `delete` neu angelegtes Dokument bleibt änderbar und löschbar.
+#[tokio::test]
+async fn recreated_doc_stays_writable() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write("doc", "alt", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    col.delete(&key("doc"), ExpectedVersion::Any).await.unwrap();
+    let out = col
+        .insert(write("doc", "neu", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    let contextra_engine::WriteOutcome::Committed { version, .. } = out else {
+        panic!("{out:?}");
+    };
+    col.upsert(write("doc", "neuer", 1, ExpectedVersion::Exactly(version)))
+        .await
+        .unwrap();
+    col.delete(&key("doc"), ExpectedVersion::Any).await.unwrap();
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// Die Compaction schreibt Manifeste neu; danach bleiben die Dokumente änderbar.
+#[tokio::test]
+async fn doc_stays_writable_after_cutover() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write("doc", "alt", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    engine
+        .storage()
+        .compact_collection(contextra_types::TenantId::SYSTEM, col.col_id())
+        .await
+        .unwrap();
+    col.upsert(write("doc", "neu", 1, ExpectedVersion::Any))
+        .await
+        .unwrap();
+    drop(col);
+    engine.close().await.unwrap();
+}

@@ -227,6 +227,9 @@ impl LsmStorage {
                     .map(|s| moves.get(&(manifest.gen, *s)).copied().unwrap_or(*s))
                     .collect();
                 manifest.gen = new_gen;
+                // Das Umschreiben zählt als Änderung: Wer Slot-Nummern der alten Generation
+                // gelesen hat, verliert die FCW-Bedingung (`EX-05`, `EX-25`).
+                manifest.version = version.saturating_add(1);
                 Ok((doc_key, Some(version), Bytes::from(manifest.encode()?)))
             })
             .collect::<Result<Vec<_>>>()?;

@@ -816,12 +816,17 @@ impl WalWriterActorCtx {
                                     .ok_or_else(|| col_not_found(tenant, col))?;
                                 let staged_manifest =
                                     crate::record::StagedDocumentManifest::decode(&manifest_bytes)?;
-                                let resolved = staged_manifest.resolve(
+                                let mut resolved = staged_manifest.resolve(
                                     tenant,
                                     col,
                                     meta.generation,
                                     &assigned_chunks,
                                 )?;
+                                // Der Store zählt die Version, auch über `DeleteManifest`
+                                // hinweg; das Manifest muss sie tragen, sonst scheitert jede
+                                // spätere FCW-Bedingung (`EX-05`).
+                                resolved.version =
+                                    txn.state().doc(tenant, col, &doc_key).version.saturating_add(1);
                                 Bytes::from(resolved.encode()?)
                             } else {
                                 manifest_bytes
