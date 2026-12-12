@@ -13,6 +13,7 @@ use contextra_ports::{
     ApplyInvariantViolation, CatalogColId, CommitApplier, CommitOutcome, CommitRequest,
     DurableBatch, FrozenCollectionView, FrozenViews, StagedOp, WalOp,
 };
+use contextra_store::lsm::StorageHealth;
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::{ChunkSlot, CollectionName, CommitSeq, GenerationId, Result, TenantId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -350,7 +351,23 @@ async fn t_flush_2_chain_merge_keeps_chain_le_8() {
     );
 
     store.set_segment_merge_paused(false);
+    // `SB-34`: Ein fehlgeschlagener Merge ist in `health()` sichtbar, bis er wieder gelingt.
+    let originals: Vec<_> = csg_files(dir.path())
+        .into_keys()
+        .map(|name| {
+            let path = dir.path().join(name);
+            let bytes = std::fs::read(&path).unwrap();
+            std::fs::write(&path, b"kaputt").unwrap();
+            (path, bytes)
+        })
+        .collect();
+    assert!(store.force_segment_merge().await.is_err());
+    assert_eq!(store.health(), StorageHealth::FlushFailing);
+    for (path, bytes) in originals {
+        std::fs::write(path, bytes).unwrap();
+    }
     assert!(store.force_segment_merge().await.unwrap() > 0);
+    assert_eq!(store.health(), StorageHealth::Healthy);
     assert_eq!(store.failed_segment_merges(), 0);
     let files = csg_files(dir.path());
     for tag in ["vec-", "txt-", "vis-"] {

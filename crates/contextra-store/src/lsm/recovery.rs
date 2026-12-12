@@ -301,7 +301,7 @@ impl LsmStorage {
             None => None,
         };
 
-        let health = Arc::new(parking_lot::RwLock::new(StorageHealth::Healthy));
+        let health = Arc::new(super::health::HealthState::default());
         let clock_arc: Arc<dyn contextra_ports::Clock> = Arc::clone(&env.clock);
         let clock_lock = Arc::new(parking_lot::RwLock::new(Arc::clone(&clock_arc)));
         let metrics_sink_container = Arc::new(parking_lot::RwLock::new(Arc::new(
@@ -1064,6 +1064,7 @@ impl LsmStorage {
         let flush_ctx = super::ops::compaction::FlushCtx {
             deps: store_deps,
             erasure: Arc::clone(&erasure),
+            health: Arc::clone(&health),
             merge: Arc::new(super::ops::segment_merge::MergeJob::new(
                 config.compaction.max_io_bytes_per_second.unwrap_or(0),
                 Arc::clone(&clock_lock),

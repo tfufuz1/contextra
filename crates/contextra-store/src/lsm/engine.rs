@@ -22,12 +22,17 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::sync::watch;
 
-/// Health status of the storage engine.
+/// Zustand des Stores. Bei mehreren Ursachen gewinnt die schwerste:
+/// `JournalPoisoned` (nur Neustart) vor `DiskFull` vor `FlushFailing`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum StorageHealth {
     Healthy,
+    /// Flush oder Segment-Merge scheitert; der Store versucht es erneut.
     FlushFailing,
+    /// WAL oder Erasure-Journal vergiftet.
     JournalPoisoned,
+    /// `ReadOnlyDegraded`: Platte voll, nur noch Löschungen.
+    DiskFull,
 }
 
 /// Fehlertext für Schreibzugriffe nach `close()`.
@@ -51,7 +56,7 @@ pub struct LsmStorage {
     pub(super) compaction_engine: Arc<CompactionEngine>,
     pub(super) manifest: Arc<crate::manifest::Manifest>,
     pub(super) flush_notify: Arc<tokio::sync::Notify>,
-    pub(super) health: Arc<parking_lot::RwLock<StorageHealth>>,
+    pub(super) health: Arc<super::health::HealthState>,
     /// Verzeichnissperre, Task-Tracker und Abbruch-Token.
     pub(super) lifetime: super::lifetime::StoreLifetime,
     /// Fail-closed-Flag: ab `close()` lehnen alle Schreib-APIs ab.
@@ -358,12 +363,14 @@ impl LsmStorage {
 
     /// Returns the current storage health status.
     pub fn health(&self) -> StorageHealth {
-        if self.pipeline.is_poisoned() {
+        if self.pipeline.is_poisoned() || self.health.is_journal_poisoned() {
             StorageHealth::JournalPoisoned
         } else if self.pipeline.is_read_only_degraded() {
+            StorageHealth::DiskFull
+        } else if self.health.is_background_failing() {
             StorageHealth::FlushFailing
         } else {
-            *self.health.read()
+            StorageHealth::Healthy
         }
     }
 

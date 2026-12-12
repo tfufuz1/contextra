@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use contextra_ports::{CommitOutcome, CommitRequest, StagedOp, Vfs, VfsFile, VfsOpenOptions};
 use contextra_store::io_seam::{RealFs, StoreEnv, StoreIo};
-use contextra_store::lsm::{LsmConfig, LsmStorage};
+use contextra_store::lsm::{LsmConfig, LsmStorage, StorageHealth};
 use contextra_types::{ContextraError, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -119,6 +119,7 @@ async fn sb33_store_recovers_after_disk_space_is_freed() {
         let _ = put(&store, &format!("a{i}")).await;
     }
     eventually("degradiert", || store.is_read_only_degraded()).await;
+    assert_eq!(store.health(), StorageHealth::DiskFull);
     assert!(matches!(
         put(&store, "b").await,
         CommitOutcome::Rejected(ContextraError::ReadOnlyDegraded)
@@ -145,5 +146,6 @@ async fn sb33_store_recovers_after_disk_space_is_freed() {
         sst_count(dir.path()) > before
     })
     .await;
+    eventually("gesund", || store.health() == StorageHealth::Healthy).await;
     store.close().await.expect("close");
 }

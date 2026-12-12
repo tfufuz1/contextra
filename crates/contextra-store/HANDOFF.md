@@ -1,8 +1,31 @@
 # Handoff `contextra-store`
 
-**Stand: 2026-12-11, 16:11 CET, HEAD `744c63ce1`** (ersetzt `UEBERGABE.md` vom 10.12.2026).
+**Stand: 2026-12-12.** Abschnitt 0 ist der aktuelle Stand; 1–6 stammen vom 11.12. (Schritt 6 ist inzwischen erledigt, die Stolpersteine gelten weiter).
 
 Normativ bleiben SPEC, Register und `PLAN.md`. Dieses Dokument fasst den Arbeitsstand, den Kontext und die Stolpersteine für den nächsten Bearbeiter zusammen. Details je Schritt: `PLAN.md` §15.
+
+## 0. Auftrag „`contextra-store` produktionsreif“ (ab 2026-12-12)
+
+Ziel: kein bekannter Weg zu Datenverlust, dauerhaftem Blockieren, falscher Gesundmeldung oder ungeprüftem Gate. Reihenfolge: Korrektheit, dann Entfernen, dann Performance. Ein Paket = ein Commit auf `main`, nach jedem Paket ohne Rückfrage das nächste, nicht pushen.
+
+| Paket | Befund | Stand |
+| --- | --- | --- |
+| AP-0 Gates | – | committet |
+| AP-1 Eingabegrenzen (Wert 15 MiB, Nutzerentscheidung) | `SB-31`, `SB-35` | committet |
+| AP-2 Backpressure | `SB-32` | committet (2 Commits, Loom `loom_budget`) |
+| AP-3 ENOSPC-Rückkehr | `SB-33` | committet |
+| AP-4 `health()` | `SB-34` | umgesetzt; committet, sobald die Gates grün sind (`git log` prüfen) |
+| AP-5 `RESERVE`-Datei | `SB-20`, `D-98` | **als Nächstes** |
+| AP-6 dauerhafter Quarantäne-Zeitstempel | `SB-30` | Formatfrage zuerst stellen |
+| AP-7 Kaltstart · AP-8 ein Durable-Write-Weg über `sys` · AP-9 gemeinsamer Codec · AP-10 Altpfad entfernen · AP-11 Konstruktoren/`open_full` | | offen |
+| AP-12 API-Fläche (`pub fn` ≤ 250; vorher PLAN §9 um `record::*`, `fingerprint_key`, `RealFs`, `DurabilityMode`, `SnapshotGuard` ergänzen) | | offen |
+| AP-13 nur Entscheidungsvorlagen (`SB-22`, `SB-24`, `RF-1`, `RF-9`) · AP-14 Messungen nach `evidence/` | | offen |
+
+**Offene Rückfrage an den Nutzer (`SB-37`, noch unbeantwortet):** ENOSPC beim WAL-Anhang vergiftet den Store, `R-10` verlangt `ReadOnlyDegraded`. Umsetzung braucht Abschneiden des Teilschreibrests (`set_len` + Sync, sonst Poison) und einen trotz Fehlschlag weiterzählenden Nonce-Zähler. Weg mit möglichem Datenverlust: **nicht ohne Zustimmung umsetzen.** Empfehlung: ja, eigenes Paket mit Absturztests.
+
+**Sonst offen:** `write_deadline` fest 2 s; Budgetdruck und Fehler der SSTable-Compaction fehlen in `health()`; `engine` liest `health()` nicht; `SB-36` (`CompactCutover` in einem 64-MiB-Frame); `clippy` mit `--cfg contextra_loom` hat drei ältere Fehler in `sync.rs:37,69,74`; `target-vec/`, `target-loom-vec/` sind eingecheckt (13.880 Dateien, nie mitstagen oder nebenbei löschen); `I-STO-1…6` sind undefiniert (`SB-27`, nicht erfinden); PLAN §3/§6 enthalten veraltete Aussagen („Merge läuft inline“, „CSG2 Version 1“). `clippy`/`fmt` workspaceweit und CI auf GitHub sind für AP-0…4 nicht geprüft.
+
+**Arbeitsumgebung:** `/tmp` läuft voll, deshalb `export TMPDIR=<repo>/target/tmp-<paket>`. Uncommittete Änderungen anderer Sitzungen nicht stagen.
 
 ## 1. Erledigt am 11.12.2026
 

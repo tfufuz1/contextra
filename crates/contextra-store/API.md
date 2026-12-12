@@ -38,7 +38,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `async fn get_tracked(&self, TxId, &[u8])` · `get_at_seq_tracked(..)` · `scan_prefix_tracked(..)` | SSI-Read-Tracking; **SOLL (`S-05`, `F3.5`):** `scan_prefix_tracked` ruft `ReadSet::record_prefix` auf | A |
 | `fn set_metrics_sink(&self, Arc<dyn MetricsSink>)` · `metrics_sink()` · `with_metrics_sink()` · `set_clock()` · `clock()` · `with_clock()` | `parking_lot::RwLock`-Swap ohne `.await` | A (`set_metrics_sink`), B |
 | `fn register_observer` / `deregister_observer` / `set_max_observer_latency` / `max_observer_latency` / `has_observers` | Nicht-blockierende Post-Commit-Observer mit Circuit-Breaker (`DEFAULT_MAX_OBSERVER_LATENCY = 1 ms`) | B |
-| `fn last_applied_seq(&self) -> u64` · `fn health(&self) -> StorageHealth` · `fn request_flush(&self)` | `StorageHealth::{Healthy, FlushFailing, JournalPoisoned}` (**SOLL `DEC-38`:** `+ DiskFull`) | B |
+| `fn last_applied_seq(&self) -> u64` · `fn health(&self) -> StorageHealth` · `fn request_flush(&self)` | `StorageHealth::{Healthy, FlushFailing, JournalPoisoned, DiskFull}`; bei mehreren Ursachen gewinnt `JournalPoisoned` vor `DiskFull` vor `FlushFailing` (`SB-34`) | B |
 | `pub snapshot_registry: Arc<SnapshotRegistry>` | **IST** `pub`-Feld; **SOLL (`DEC-20`):** Accessor `snapshot_registry(&self) -> &Arc<SnapshotRegistry>`, danach Feld `pub(crate)` | A |
 | `pub ssi_validator: Arc<dyn SsiValidator + Send + Sync>` | **IST** `pub`-Feld; **SOLL:** `pub(crate)` (Setter `set_ssi_validator`/`with_ssi_validator` nutzen) | C |
 | `fn erasure_kernel(&self)` · `erasure_pending_delete_notify()` · `erasure_boot_report()` | **SOLL (`D-34` Rev. 6 / `E-34`):** Bleibt für `contextra-engine` erhalten (26/26 Store-Tests grün) | A |

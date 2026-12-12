@@ -98,6 +98,21 @@ pub(crate) async fn merge_pass(
     ctx: &FlushCtx,
     cancel: &tokio_util::sync::CancellationToken,
 ) -> Result<u64> {
+    let res = merge_windows(ctx, cancel).await;
+    if let Err(err) = &res {
+        ctx.health.set_merge_failing(true);
+        // R-10: ENOSPC bei Compaction ⇒ `ReadOnlyDegraded`.
+        if super::compaction::is_enospc_error(err) {
+            ctx.deps.pipeline.set_read_only_degraded(true).await;
+        }
+    }
+    res
+}
+
+async fn merge_windows(
+    ctx: &FlushCtx,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> Result<u64> {
     let deps = &ctx.deps;
     let mut done = 0u64;
     let mut bucket =
@@ -114,6 +129,8 @@ pub(crate) async fn merge_pass(
         let Some(window) =
             pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
         else {
+            // Keine Kette ist mehr zu lang; ein Abbruch durch Sperre oder Pause zählt nicht.
+            ctx.health.set_merge_failing(false);
             break;
         };
         let inputs: Vec<crate::manifest::SegmentRef> = window

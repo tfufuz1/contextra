@@ -280,7 +280,7 @@ impl KernelState {
 /// Implementiert [`ports::ErasureKernel`].
 pub struct StoreErasureKernel {
     cfg: StoreErasureConfig,
-    health: Arc<parking_lot::RwLock<crate::lsm::engine::StorageHealth>>,
+    health: Arc<crate::lsm::health::HealthState>,
     clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
     deps: OnceLock<StoreDeps>,
     gate: Arc<StoreGate>,
@@ -331,7 +331,7 @@ impl StoreErasureKernel {
             let now = self.clock.read().now_unix_nanos();
             let rec = JournalRecord::PurgeStart { id, ts: now };
             if let Err(e) = ks.journal.append_batch(std::slice::from_ref(&rec)).await {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
             if let Some(job_mut) = ks.jobs.get_mut(&id) {
@@ -359,7 +359,7 @@ impl StoreErasureKernel {
         cfg: StoreErasureConfig,
         data_dir: PathBuf,
         io: crate::io_seam::StoreIo,
-        health: Arc<parking_lot::RwLock<crate::lsm::engine::StorageHealth>>,
+        health: Arc<crate::lsm::health::HealthState>,
         clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
         key_source: &dyn KeyMaterialSource,
     ) -> Result<(Self, BootReport), ErasureError> {
@@ -416,7 +416,7 @@ impl StoreErasureKernel {
             // I-7: Unlesbare oder unzulässige Journal-Historie fail-closed behandeln.
             j_open.journal.poison();
             gate.set_fail_closed();
-            *health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+            health.poison_journal();
             let ks = KernelState {
                 jobs: BTreeMap::new(),
                 completed_summaries: BTreeMap::new(),
@@ -797,7 +797,7 @@ impl StoreErasureKernel {
 
         if !to_append.is_empty() {
             if let Err(e) = ks.journal.append_batch(&to_append).await {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
             for (idx, id) in updated_ids.iter().enumerate() {
@@ -879,7 +879,7 @@ impl StoreErasureKernel {
                 entries: chunk.to_vec(),
             };
             if let Err(e) = ks.journal.append_batch(std::slice::from_ref(&rec)).await {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
             if let Some(job_mut) = ks.jobs.get_mut(&id) {
@@ -1021,7 +1021,7 @@ impl ErasureKernel for StoreErasureKernel {
                 .append_batch(&[r_req.clone(), r_plan.clone()])
                 .await
             {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
 
@@ -1088,7 +1088,7 @@ impl ErasureKernel for StoreErasureKernel {
                     .append_batch(std::slice::from_ref(&intent_rec))
                     .await
                 {
-                    *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                    self.health.poison_journal();
                     return Err(e);
                 }
 
@@ -1127,7 +1127,7 @@ impl ErasureKernel for StoreErasureKernel {
                 .append_batch(std::slice::from_ref(&gated_rec))
                 .await
             {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
 
@@ -1277,7 +1277,7 @@ impl ErasureKernel for StoreErasureKernel {
                 attempt,
             };
             if let Err(e) = ks.journal.append_batch(std::slice::from_ref(&rec)).await {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
             if let Some(job_mut) = ks.jobs.get_mut(&id) {
@@ -1466,7 +1466,7 @@ impl ErasureKernel for StoreErasureKernel {
                 vec![r_seal.clone()]
             };
             if let Err(e) = ks.journal.append_batch(&records).await {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
 
@@ -1548,7 +1548,7 @@ impl ErasureKernel for StoreErasureKernel {
                 .append_batch(std::slice::from_ref(&comp_rec))
                 .await
             {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
 
@@ -1681,7 +1681,7 @@ impl ErasureKernel for StoreErasureKernel {
             }
 
             if let Err(e) = ks.journal.append_batch(&records).await {
-                *self.health.write() = crate::lsm::engine::StorageHealth::JournalPoisoned;
+                self.health.poison_journal();
                 return Err(e);
             }
 

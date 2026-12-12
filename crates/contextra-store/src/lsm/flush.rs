@@ -108,11 +108,11 @@ pub(crate) async fn run_space_recovery(
 /// - `ReadOnlyDegraded` (z. B. ENOSPC) und Poison: der Store nimmt keine Schreiber mehr an,
 ///   die Schleife endet; der Zustand bleibt über `health()` sichtbar.
 /// - sonstige Fehler: `health = FlushFailing`, protokollieren, begrenzter verdoppelnder
-///   Backoff, dann neuer Versuch. Erfolg setzt `health` auf `Healthy` zurück.
+///   Backoff, dann neuer Versuch. Erfolg löscht das Flush-Bit in `health`.
 pub(crate) async fn run_flush_loop(
     ctx: crate::lsm::ops::compaction::FlushCtx,
     notify: Arc<tokio::sync::Notify>,
-    health: Arc<parking_lot::RwLock<StorageHealth>>,
+    health: Arc<super::health::HealthState>,
     cancel: tokio_util::sync::CancellationToken,
 ) {
     let mut backoff = FLUSH_BACKOFF_MIN;
@@ -129,7 +129,7 @@ pub(crate) async fn run_flush_loop(
         }
         match crate::lsm::ops::compaction::flush(&ctx).await {
             Ok(()) => {
-                *health.write() = StorageHealth::Healthy;
+                health.set_flush_failing(false);
                 backoff = FLUSH_BACKOFF_MIN;
                 retry_pending = false;
             }
@@ -146,7 +146,7 @@ pub(crate) async fn run_flush_loop(
                 if cancel.is_cancelled() {
                     return;
                 }
-                *health.write() = StorageHealth::FlushFailing;
+                health.set_flush_failing(true);
                 tracing::error!(error = %err, ?backoff, "Auto-Flush fehlgeschlagen, neuer Versuch");
                 tokio::select! {
                     () = cancel.cancelled() => return,

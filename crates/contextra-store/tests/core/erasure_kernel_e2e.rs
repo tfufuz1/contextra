@@ -12,6 +12,7 @@ use contextra_ports::erasure::{
 use contextra_ports::scanner::ScanTechnique;
 use contextra_ports::vfs::{Vfs, VfsFile, VfsOpenOptions};
 use contextra_ports::{BoxFuture, StorageEngine};
+use contextra_store::lsm::StorageHealth;
 use contextra_store::memtable::MemTable;
 use contextra_store::tenant_codec::TenantKeyCodec;
 use contextra_store::{LsmConfig, LsmStorage, StoreIo};
@@ -198,6 +199,15 @@ impl Vfs for FailJournalSyncVfs {
     }
 }
 
+fn has_sst(dir: &std::path::Path) -> bool {
+    std::fs::read_dir(dir).expect("dir").any(|e| {
+        e.expect("entry")
+            .path()
+            .extension()
+            .is_some_and(|x| x == "sst")
+    })
+}
+
 /// TST-STORE-JRN-4: `fsync`-Fehler -> `JournalPoisoned`, keine weitere Mutation, Gate bleibt aktiv.
 #[tokio::test]
 async fn test_journal_sync_failure_poisons_kernel_and_keeps_gate_active() {
@@ -246,6 +256,20 @@ async fn test_journal_sync_failure_poisons_kernel_and_keeps_gate_active() {
     // Gate für t1 bleibt aktiv
     assert!(kernel.gate().check(&key).is_blocked());
     assert_eq!(storage.get(&key).await.unwrap(), None);
+
+    // `SB-34`: Ein erfolgreicher Flush verdeckt das vergiftete Journal nicht.
+    assert_eq!(storage.health(), StorageHealth::JournalPoisoned);
+    storage.request_flush();
+    for _ in 0..500 {
+        if has_sst(dir.path()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(has_sst(dir.path()), "Hintergrund-Flush ist nicht gelaufen");
+    // Der Flush-Task setzt seinen Zustand erst nach dem Schreiben.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(storage.health(), StorageHealth::JournalPoisoned);
 }
 
 /// TST-STORE-GATE-8: H-1..H-10 Durchsetzungshaken im Store.

@@ -46,6 +46,7 @@ fn is_enospc_io(io_err: &std::io::Error) -> bool {
 pub(crate) struct FlushCtx {
     pub(crate) deps: crate::erasure::purge_lsm::StoreDeps,
     pub(crate) erasure: Arc<crate::erasure::StoreErasureKernel>,
+    pub(crate) health: Arc<crate::lsm::health::HealthState>,
     /// Hintergrund-Job für die Segmentketten (`Q8`); der Flush löst ihn nur aus.
     pub(crate) merge: Arc<super::segment_merge::MergeJob>,
 }
