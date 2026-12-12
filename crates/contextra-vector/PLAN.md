@@ -556,13 +556,17 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 | `VEC-F11` API und Doku | P2 | WP-53 |
 | `VEC-F12` `compact`/`erase`-Schnittstellen | P2 | WP-32 |
 
-## 13. Reihenfolge (nächste offene Schritte, Stand 11.12.2026 17:00)
+## 13. Reihenfolge (nächste offene Schritte, Stand 12.12.2026)
 
-1. **WP-31** (Neuaufbau-Planung mit Backoff über `Clock`, baut auf `plan_build`/`BuildJob` aus WP-14; danach `rebuild_sync` und `rebuild_region` im `HnswIndex` entfernen, kein Aufrufer außerhalb der eigenen Tests).
-2. **WP-23**, **WP-24**, **WP-21-Rest** (B-8 auf R1).
-3. **WP-32** (physisches Entfernen, `compact_into`).
-4. **E-3 klären**, dann WP-40…44 gegen `CSG2`; **E-4 klären**, dann WP-50. WP-51…53 zuletzt.
-5. Wurzel `P7.4` (`F3.4`): `partial_rebuild.rs`, `compat/`-Reste per Arch-Test absent.
+Übergabe mit Stand, Befunden und Prüfbefehlen: `HANDOFF.md`.
+
+1. Sperrtabelle und Rangprüfung (`G-06`).
+2. WP-23, Rest WP-24 (`SearchHit`) und WP-21, `G-08` (mit `engine`).
+3. `G-04` + WP-32, `G-03`, `G-07`, `G-10`.
+4. Vorarbeit `G-02` (eine SQ8-Formel), `G-09`, `G-11`, `G-12`.
+5. WP-40…44 (erst nach E-3), WP-50…53.
+
+Offene Rückfragen ohne Antwort: **E-1** (umgesetzt, Zustimmung und `D-122`-Eintrag fehlen), **E-3** (Format), **E-4** (Fixture), **REPO-01** (`target-vec/` ist versioniert).
 
 ## 14. Kanten zu Partner-Crates
 
