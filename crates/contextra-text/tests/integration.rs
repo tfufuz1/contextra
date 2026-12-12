@@ -5,6 +5,8 @@
 
 #[path = "alloc_profiler.rs"]
 mod alloc_profiler;
+#[path = "analyzer_golden.rs"]
+mod analyzer_golden;
 #[path = "audit_inspection.rs"]
 mod audit_inspection;
 #[path = "bm25_candidate_stream.rs"]

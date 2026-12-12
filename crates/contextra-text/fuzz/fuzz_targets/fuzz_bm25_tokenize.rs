@@ -18,4 +18,7 @@ fuzz_target!(|data: &str| {
     let _ = german_tok.tokenize(data);
     let _ = DefaultTokenizer.tokenize(data);
     let _ = contextra_text::tokenizer::tokenize(data);
+
+    let cfg = contextra_text::AnalyzerConfig::default();
+    let _ = contextra_text::analyze_query(data, &cfg);
 });

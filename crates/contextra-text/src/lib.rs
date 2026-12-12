@@ -39,6 +39,7 @@ pub use memory_index::{CompactStats, MemoryTextIndex};
 pub use traits::{Index, Maintain};
 pub use types::{DocId as LocalDocId, TextHit, MAX_SEARCH_K as LOCAL_MAX_SEARCH_K};
 
+pub mod analyzer;
 pub mod bm25;
 pub mod domain;
 #[cfg(feature = "types-compat")]
@@ -53,6 +54,10 @@ pub mod tokenizer;
 #[cfg(feature = "types-compat")]
 pub mod wand;
 
+pub use analyzer::{
+    analyze, analyze_query, analyzer_fingerprint, Analysis, AnalyzerConfig, AnalyzerLimits,
+    DomainSet, Lang, Term, ANALYZER_VERSION,
+};
 pub use bm25::{score_term_bm25f, FieldId, FieldWeight, BM25, BM25F};
 pub use domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
 #[cfg(feature = "types-compat")]

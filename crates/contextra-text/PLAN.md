@@ -34,7 +34,8 @@ Deutsche und englische Textanalyse und BM25/BM25F-Abruf als reine, synchrone Sic
 | Suche mit `allowed` | ✔ | ✗ | ✗ | – |
 | Synchron, ohne `StorageEngine` | ✔ | ✗ | – | – |
 | Ohne eigene Tombstones | ✔ | ✗ (`tbs:`) | – | – |
-| Analyzer-Version | ✗ | ✗ | – | – |
+| `analyze` mit Version und Fingerprint | ✔ | ✗ (nur neben Altpfad) | ✔ | ✗ |
+| Analyzer-Version persistiert | ✗ | ✗ | – | – |
 
 | ID | Befund |
 | --- | --- |
@@ -159,3 +160,4 @@ Golden für den Analyzer; Property I-TXT-2 und I-TXT-4; Fuzz (vorhanden: zwei To
 
 - 2026-12-11: Neufassung in den 15 Pflichtabschnitten nach Wurzel-PLAN Rev. 2. Neuer Hauptbefund: kein Produktaufrufer, Analyzer wirkt nicht auf Suchanfragen. Anschluss in zwei Stufen (§10 Schritt 3, 4–7).
 - 2026-12-12: WP-T0 Baseline unter 1.89.0, TG-9…TG-33 ins Inventar, §1/§3/§4/§12 an den HEAD angeglichen. §10 Schritt 1 erledigt: `bytes` nur noch dev-Abhängigkeit, `tracing` entfernt, `deny(unused_crate_dependencies)` für die Lib (Rot-Probe: beide wurden gemeldet). Keine Kante geändert, §3-Statusmatrix unverändert.
+- 2026-12-12: §10 Schritt 2, erster Teil (TG-12, TG-14, TG-16, TG-18): `analyzer.rs` mit `analyze`, `analyze_query`, `ANALYZER_VERSION = 1`, `analyzer_fingerprint`; Tests `tests/analyzer_golden.rs`, Fingerprint-Pin mit Rot-Probe. NFC über `unicode-normalization` (bereits im Lock). Kein Token-Längenlimit: ein langer Blob bleibt indexierbar, begrenzt durch `max_input_bytes`. Offen in Schritt 2: Golden mit ≥ 500 Komposita und ≥ 100 Negativfällen samt Prüfsummen (TG-21), alte Tokenizer `pub(crate)` (mit Schritt 7), `Box::leak` (TG-20). `cargo fuzz build` (nightly) ist grün.

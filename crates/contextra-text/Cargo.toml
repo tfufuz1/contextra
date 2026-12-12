@@ -30,6 +30,7 @@ unicode-segmentation = "1.11.0"
 bincode = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+unicode-normalization = { workspace = true }
 parking_lot = { workspace = true }
 blake3 = { workspace = true }
 futures = "0.3"
