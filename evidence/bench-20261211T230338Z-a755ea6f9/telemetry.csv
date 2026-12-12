@@ -1,0 +1,12 @@
+schritt,status,qualitaet,temp_vor_c,temp_peak_c,temp_nach_c,swap_io_seiten,major_faults,governor,rss_mb,mem_avail_min_mb,swap_belegt_mb,psi_mem_some_avg10,psi_mem_full_avg10,gruende
+system_deps,PASS,N/A,94.4,94.4,94.4,0,1,performance,0.0,3211.7,14953.8,,,
+rust_toolchain,PASS,N/A,94.2,94.2,94.1,0,4,performance,0.0,3199.4,14953.8,,,
+workspace_metadata,PASS,N/A,94.1,94.1,93.9,0,0,performance,0.0,3192.1,14953.8,,,
+cargo_fetch,PASS,N/A,93.9,93.9,93.6,0,0,performance,0.0,3186.3,14953.8,,,
+messumgebung,INFO,N/A,93.6,93.6,90.6,22,27,performance,0.0,3186.3,14953.7,,,
+harness_build,PASS,DEGRADED,90.4,90.4,90.1,4,8,performance,67.5,3165.4,14953.7,,,leichtes Swap-Paging waehrend Messung (4 Seiten); Thermik-Spitze 90.4 C >= 88.0 C; Host-Last vor Messung 0.49/CPU > 0.35; CPU-Boost aktiv
+harness_cli_probe,PASS,DEGRADED,89.9,89.9,89.9,0,5,performance,0.0,3164.9,14953.7,,,"Thermik-Spitze 89.9 C >= 88.0 C; Host-Last vor Messung 0.49/CPU > 0.35; ruhender Desktop-Swap (14954 MiB belegt, 0 Seiten I/O); CPU-Boost aktiv"
+harness_synthetisch,PASS,DEGRADED,89.8,89.8,88.4,7,10,performance,31.4,3160.8,14953.7,,,leichtes Swap-Paging waehrend Messung (7 Seiten); Thermik-Spitze 89.8 C >= 88.0 C; Host-Last vor Messung 0.49/CPU > 0.35; CPU-Boost aktiv
+harness_bm25_de_mini,PASS,DEGRADED,88.1,88.1,86.5,4,4,performance,31.3,3160.9,14953.7,,,leichtes Swap-Paging waehrend Messung (4 Seiten); Thermik-Spitze 88.1 C >= 88.0 C; Host-Last vor Messung 0.49/CPU > 0.35; CPU-Boost aktiv
+harness_ann_synthetisch,PASS,INVALID,86.2,100.1,93.1,6496,3901,performance,42.5,3121.6,14945.3,,,aktives Swap-Thrashing waehrend Messung (6496 Seiten); Thermik-Spitze 100.1 C >= 88.0 C; Host-Last vor Messung 0.49/CPU > 0.35; CPU-Boost aktiv
+harness_scale__2000,PASS,INVALID,93.0,93.0,82.6,1156,252,performance,32.2,3159.6,14948.0,,,aktives Swap-Thrashing waehrend Messung (1156 Seiten); Thermik-Spitze 93.0 C >= 88.0 C; Host-Last vor Messung 0.37/CPU > 0.35; CPU-Boost aktiv

@@ -1,0 +1,55 @@
+{
+  "timestamp": "2026-12-11T23:03:46Z",
+  "corpus_size_docs": 50,
+  "total_test_queries": 410,
+  "scenario_a_context_prefix": {
+    "scenario_name": "Baseline vs. Kontext-Präfix",
+    "status": "COMPLETED",
+    "baseline_metrics": {
+      "total_queries": 205,
+      "recall_at_1": 0.9951219512195122,
+      "recall_at_3": 0.9951219512195122,
+      "recall_at_5": 0.9951219512195122,
+      "mrr": 0.9951219512195122,
+      "error_rate_at_1": 0.004878048780487809,
+      "error_rate_at_5": 0.004878048780487809
+    },
+    "feature_metrics": {
+      "total_queries": 205,
+      "recall_at_1": 0.9951219512195122,
+      "recall_at_3": 0.9951219512195122,
+      "recall_at_5": 0.9951219512195122,
+      "mrr": 0.9951219512195122,
+      "error_rate_at_1": 0.004878048780487809,
+      "error_rate_at_5": 0.004878048780487809
+    },
+    "recall_at_1_delta_pct": 0.0,
+    "recall_at_5_delta_pct": 0.0,
+    "error_rate_reduction_pct": 0.0
+  },
+  "scenario_b_reranking": {
+    "scenario_name": "Ohne vs. mit Cross-Encoder-Reranking (deaktiviert)",
+    "status": "SKIPPED: Capability unsupported: onnx-reranker - Cross-Encoder Reranking benchmark is unavailable because ONNX inference crates have been removed.",
+    "baseline_metrics": {
+      "total_queries": 0,
+      "recall_at_1": 0.0,
+      "recall_at_3": 0.0,
+      "recall_at_5": 0.0,
+      "mrr": 0.0,
+      "error_rate_at_1": 0.0,
+      "error_rate_at_5": 0.0
+    },
+    "feature_metrics": {
+      "total_queries": 0,
+      "recall_at_1": 0.0,
+      "recall_at_3": 0.0,
+      "recall_at_5": 0.0,
+      "mrr": 0.0,
+      "error_rate_at_1": 0.0,
+      "error_rate_at_5": 0.0
+    },
+    "recall_at_1_delta_pct": 0.0,
+    "recall_at_5_delta_pct": 0.0,
+    "error_rate_reduction_pct": 0.0
+  }
+}

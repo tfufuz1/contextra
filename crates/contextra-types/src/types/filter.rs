@@ -241,7 +241,10 @@ mod tests {
 
     #[test]
     fn validate_bounds_limits_depth_and_nodes() {
-        let leaf = || FilterExpr::Exists { field: "a".into(), exists: true };
+        let leaf = || FilterExpr::Exists {
+            field: "a".into(),
+            exists: true,
+        };
         let mut deep = leaf();
         for _ in 0..MAX_FILTER_DEPTH - 1 {
             deep = FilterExpr::Not(Box::new(deep));
