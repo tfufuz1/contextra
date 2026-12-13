@@ -89,8 +89,8 @@ Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Te
 
 - **Phase 1.** `PS-F18`, `D-163`: `engine()` auf `pub(crate)` oder entfernen; höchstens 20 `pub fn`. **Erledigt 13.12.2026.**
 - **Phase 1.** `PS-F04`, `PS-F06`, `PS-F14`: Fassadentests über die öffentliche API (fehlender Pfad, Reopen nach `close` mit lebendem Handle, NUL und ungültiges UTF-8 abgelehnt). **Erledigt 13.12.2026.**
-- **Phase 3.** `D-160`: `ingest_path`, `search_text`, `delete_source`, `purge` anbieten; `ingest` anbinden; Idempotenz über BLAKE3 je Quelle. **Teilweise 13.12.2026:** `ingest_path` und `search_text` fertig; `delete_source` und `purge` folgen mit dem Quellen-Datensatz (Phase 4).
-- **Phase 4.** `D-158`: `delete_source` wartet auf `Purged` und liefert den Nachweis; `soft` ist Retire.
+- **Phase 3.** `D-160`: `ingest_path`, `search_text`, `delete_source`, `purge` anbieten; `ingest` anbinden; Idempotenz über BLAKE3 je Quelle. **Teilweise 13.12.2026:** `ingest_path` und `search_text` fertig; `delete_source` und `purge` kamen mit Phase 4.
+- **Phase 4.** `D-158`: `delete_source` wartet auf `Purged` und liefert den Nachweis; `soft` ist Retire. **Erledigt 13.12.2026.**
 
 Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot aus dem genannten Grund; danach die einfachste korrekte Umsetzung. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „Rückbau“ = Anteil gelöschter Zeilen.
 
@@ -142,3 +142,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 | 13.12.2026 | `HEAD` | `PS-F01`, `PS-F03`: Abnahmen `ps_speicher` und `f03_deutsche_suche_findet_varianten`; Memtable der Fassade 8 MiB statt 64 MiB | D-156, D-157 |
 - 2026-12-13: `D-160` erster Teil: Kante `contextra → contextra-ingest`, `ingest_path` (idempotent je Quelle, fehlende Dateien → Retire, Vektoren nur bei Collection mit Dimension) und `search_text`; Tests `ps_ingest`, `ingest::tests`. PDF und DOCX sind angebunden, aber nicht mit echten Dateien abgenommen. Ein Providerwechsel liest unveränderte Quellen nicht neu ein.
+- 2026-12-13: `D-158` `delete_source` (weich oder physisch) und `purge` mit Plattenscan als Nachweis (`EraseReport`); Abnahme `ps_loeschen`.
