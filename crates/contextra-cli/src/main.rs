@@ -1,14 +1,14 @@
-//! Binary `contextra` (`D-48`). Grundgerüst: `mcp`.
-//! Die übrigen Unterbefehle ergänzt WP `F0.4`.
+//! Binary `contextra` (`D-48`).
 
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use contextra_cli::error::CliError;
-use contextra_cli::{config, parse, Command, McpArgs, USAGE};
+use contextra_cli::{commands, config, mcp, parse, Command, USAGE};
 use tracing_subscriber::EnvFilter;
 
 /// Umgebung ohne Nicht-UTF-8-Einträge. `std::env::vars()` würde dort paniken (CL-4).
@@ -39,9 +39,8 @@ fn init_logging(env: &BTreeMap<String, String>) {
         .init();
 }
 
-fn mcp(args: McpArgs, env: &BTreeMap<String, String>) -> Result<(), CliError> {
-    let data_dir = data_dir(&args, env)?;
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
+    tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| {
@@ -49,29 +48,51 @@ fn mcp(args: McpArgs, env: &BTreeMap<String, String>) -> Result<(), CliError> {
                 format!("Laufzeit nicht startbar: {e}"),
                 "Ressourcen prüfen".into(),
             )
-        })?;
-    runtime.block_on(contextra_cli::mcp::serve(&data_dir, args, env.clone()))
+        })
 }
 
 /// Löst das Datenverzeichnis auf und legt es an.
-fn data_dir(
-    args: &McpArgs,
+fn resolve_and_ensure_data_dir(
+    arg: Option<PathBuf>,
     env: &BTreeMap<String, String>,
-) -> Result<std::path::PathBuf, CliError> {
+) -> Result<PathBuf, CliError> {
     let cwd = std::env::current_dir().map_err(|e| {
         CliError::internal(
             format!("Arbeitsverzeichnis unbekannt: {e}"),
             "Prozess aus einem existierenden Verzeichnis starten".into(),
         )
     })?;
-    let dir = config::resolve_data_dir(
-        args.data_dir.clone(),
-        env,
-        config::Platform::current(),
-        &cwd,
-    )?;
+    let dir = config::resolve_data_dir(arg, env, config::Platform::current(), &cwd)?;
     config::ensure_data_dir(&dir)?;
     Ok(dir)
+}
+
+fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliError> {
+    match cmd {
+        Command::Mcp(args) => {
+            let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
+            build_runtime()?.block_on(mcp::serve(&dir, args, env.clone()))
+        }
+        Command::Ingest(args) => {
+            let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
+            let out = build_runtime()?.block_on(commands::ingest(&dir, args, env))?;
+            println!("{out}");
+            Ok(())
+        }
+        Command::Search(args) => {
+            let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
+            let out = build_runtime()?.block_on(commands::search(&dir, args, env))?;
+            print!("{out}");
+            Ok(())
+        }
+        Command::Delete(args) => {
+            let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
+            let out = build_runtime()?.block_on(commands::delete(&dir, args, env))?;
+            println!("{out}");
+            Ok(())
+        }
+        Command::Help | Command::Version => Ok(()),
+    }
 }
 
 /// Schreibt Ursache und nächsten Schritt auf stderr und liefert den Exit-Code.
@@ -84,10 +105,6 @@ fn main() -> ExitCode {
     let env = environment();
     init_logging(&env);
     match parse(std::env::args_os().skip(1)) {
-        Ok(Command::Mcp(args)) => match mcp(args, &env) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => report(&e),
-        },
         Ok(Command::Help) => {
             println!("{USAGE}");
             ExitCode::SUCCESS
@@ -96,6 +113,10 @@ fn main() -> ExitCode {
             println!("contextra {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
+        Ok(cmd) => match run_command(cmd, &env) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => report(&e),
+        },
         Err(usage) => {
             eprintln!("{usage}");
             ExitCode::from(2)

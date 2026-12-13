@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::CliError;
+use crate::EmbedderArgs;
+
+use contextra::provider::{ProviderConfig, ProviderKind};
 
 /// Name des Datenverzeichnisses im Standardpfad.
 const APP_DIR: &str = "contextra";
@@ -96,6 +99,33 @@ fn default_data_dir(
         }
     };
     Ok(base.join(APP_DIR))
+}
+
+/// Löst die Embedding-Provider-Konfiguration auf: Argument vor `CONTEXTRA_EMBEDDER`
+/// vor `CONTEXTRA_EMBEDDING_PROVIDER`; `none` = degradiert.
+///
+/// # Errors
+/// Exit 2 (`Input`), wenn Anbietername oder Umgebung ungültig sind.
+pub fn resolve_provider(
+    embed: &EmbedderArgs,
+    env: &BTreeMap<String, String>,
+) -> Result<ProviderConfig, CliError> {
+    let provider_hint =
+        "Provider prüfen: --embedder ollama|openai|none oder CONTEXTRA_EMBEDDING_PROVIDER";
+    let mut config = ProviderConfig::from_env(env)
+        .map_err(|e| CliError::input(e.to_string(), provider_hint.into()))?;
+    if let Some(name) = &embed.embedder {
+        config.kind = name
+            .parse::<ProviderKind>()
+            .map_err(|e| CliError::input(e.to_string(), provider_hint.into()))?;
+    }
+    if let Some(url) = &embed.embed_url {
+        config.base_url = Some(url.clone());
+    }
+    if let Some(model) = &embed.embed_model {
+        config.model = Some(model.clone());
+    }
+    Ok(config)
 }
 
 /// Legt das Datenverzeichnis samt fehlenden Eltern an (Unix: Modus 0700).
@@ -195,6 +225,44 @@ mod tests {
         let dir = tempfile_dir("ensure").join("a").join("b");
         ensure_data_dir(&dir).unwrap();
         assert!(dir.is_dir());
+    }
+
+    #[test]
+    fn provider_argument_beats_env_and_unknown_is_rejected() {
+        let env = env(&[("CONTEXTRA_EMBEDDING_PROVIDER", "ollama")]);
+        let embed = |name: Option<&str>| EmbedderArgs {
+            embedder: name.map(str::to_string),
+            embed_url: None,
+            embed_model: None,
+        };
+        let kind = |e: &EmbedderArgs| resolve_provider(e, &env).map(|c| c.kind);
+        assert_eq!(kind(&embed(None)), Ok(ProviderKind::Ollama));
+        assert_eq!(kind(&embed(Some("openai"))), Ok(ProviderKind::OpenAi));
+        assert_eq!(kind(&embed(Some("none"))), Ok(ProviderKind::None));
+        assert!(kind(&embed(Some("onxx"))).is_err());
+        assert_eq!(
+            resolve_provider(&embed(None), &BTreeMap::new()).map(|c| c.kind),
+            Ok(ProviderKind::None)
+        );
+    }
+
+    #[test]
+    fn provider_url_and_model_arguments_beat_env() {
+        let env = env(&[
+            ("CONTEXTRA_EMBEDDING_BASE_URL", "http://127.0.0.1:1"),
+            ("CONTEXTRA_EMBEDDING_MODEL", "env-modell"),
+        ]);
+        let mut e = EmbedderArgs {
+            embedder: Some("ollama".to_string()),
+            embed_url: None,
+            embed_model: Some("arg-modell".to_string()),
+        };
+        let config = resolve_provider(&e, &env).unwrap();
+        assert_eq!(config.base_url.as_deref(), Some("http://127.0.0.1:1"));
+        assert_eq!(config.model.as_deref(), Some("arg-modell"));
+        e.embed_url = Some("http://127.0.0.1:2".to_string());
+        let config = resolve_provider(&e, &env).unwrap();
+        assert_eq!(config.base_url.as_deref(), Some("http://127.0.0.1:2"));
     }
 
     fn tempfile_dir(name: &str) -> PathBuf {
