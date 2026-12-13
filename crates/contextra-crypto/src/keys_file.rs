@@ -8,7 +8,6 @@ use std::path::Path;
 
 use aes_gcm_siv::aead::{Aead, KeyInit, Payload};
 use aes_gcm_siv::{Aes256GcmSiv, Nonce};
-use rand::RngCore;
 use zeroize::Zeroizing;
 
 use contextra_ports::Vfs;
@@ -156,8 +155,8 @@ fn unwrap_with_passphrase(
 fn seal_file(dek: &[u8; 32], passphrase: &SecretString, params: &KdfParams) -> Result<Vec<u8>> {
     let mut salt = [0u8; SALT_LEN];
     let mut nonce = [0u8; NONCE_LEN];
-    rand::rngs::OsRng.fill_bytes(&mut salt);
-    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    crate::zufall::fuellen(&mut salt)?;
+    crate::zufall::fuellen(&mut nonce)?;
     let kek = derive_argon2id_key(passphrase.expose(), &salt, params)?;
     // AAD = die ersten `AAD_LEN` Byte der fertigen Datei; dafür zuerst mit leerer Umhüllung kodieren.
     let vorlage = encode(params, &salt, &nonce, &[0u8; WRAPPED_LEN]);
@@ -187,7 +186,7 @@ impl KeyManager {
             ));
         }
         let mut dek = Zeroizing::new([0u8; 32]);
-        rand::rngs::OsRng.fill_bytes(dek.as_mut_slice());
+        crate::zufall::fuellen(dek.as_mut_slice())?;
         let file = seal_file(&dek, passphrase, params)?;
         vfs.write_atomic_private(&path, &file)?;
         Self::from_key(dek)

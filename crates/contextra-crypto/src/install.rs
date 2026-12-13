@@ -8,7 +8,6 @@
 use std::path::Path;
 
 use hmac::{Hmac, Mac};
-use rand::RngCore;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
@@ -52,7 +51,7 @@ impl InstallKey {
             return Ok(Self(Zeroizing::new(key)));
         }
         let mut key = Zeroizing::new([0u8; KEY_LEN]);
-        rand::rngs::OsRng.fill_bytes(key.as_mut_slice());
+        crate::zufall::fuellen(key.as_mut_slice())?;
         vfs.write_atomic_private(&path, key.as_slice())?;
         Ok(Self(key))
     }

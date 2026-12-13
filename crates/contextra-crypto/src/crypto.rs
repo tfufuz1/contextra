@@ -5,7 +5,7 @@
 //! und verschlüsselt mit AES-256-GCM-SIV (RFC 8452, robust gegen Nonce-Missbrauch).
 //!
 //! ## Nonce-Aufbau (`encrypt_auto_nonce`)
-//! - 4 Byte Präfix, einmal je Instanz aus `OsRng` (R-3-Ausnahme, Allowlist in `tests/arch`).
+//! - 96 Bit Zufallsbasis, einmal je Instanz aus `OsRng` (R-3-Ausnahme, Allowlist in `tests/arch`); Nonce = Basis + Zähler.
 //! - 8 Byte Zähler (big-endian), atomar je Aufruf erhöht; Überlauf ist ein Fehler, keine Wiederholung.
 //!
 //! `encrypt_with_nonce_and_aad` nimmt Nonce und AAD vom Aufrufer (`MFW5`-Frames im `store`);
@@ -24,7 +24,6 @@ use aes_gcm_siv::{
 };
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
-use rand::RngCore;
 use sha2::Sha256;
 use std::sync::atomic::{AtomicU64, Ordering};
 use zeroize::Zeroizing;
@@ -280,9 +279,7 @@ impl KeyManager {
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
 
         let mut basis = [0u8; 12];
-        rand::rngs::OsRng
-            .try_fill_bytes(&mut basis)
-            .map_err(|e| CryptoError::Crypto(format!("OS-Zufall für Nonce-Basis fehlt: {e}")))?;
+        crate::zufall::fuellen(&mut basis)?;
         let mut wide = [0u8; 16];
         wide[4..].copy_from_slice(&basis);
 
@@ -365,13 +362,14 @@ impl KeyManager {
         Ok((ciphertext, nonce_bytes))
     }
 
+    /// Entschlüsselt mit 12-Byte-Nonce. Jede Fehlerursache ist `IntegrityViolation` (kein Detailtext, CG-06).
     /// Decrypts a block of data using a full 12-byte nonce.
     pub fn decrypt_auto_nonce(&self, ciphertext: &[u8], nonce_bytes: &[u8; 12]) -> Result<Vec<u8>> {
         let cipher = &self.cipher;
         let nonce = Nonce::from_slice(nonce_bytes);
         cipher
             .decrypt(nonce, ciphertext)
-            .map_err(|e| CryptoError::Crypto(format!("Decryption failed: {}", e)))
+            .map_err(|_| CryptoError::IntegrityViolation)
     }
 
     /// Verschlüsselt `plaintext` mit explizitem 12-Byte-Nonce und AAD (für `MFW5`, `I-13`, `SPEC §6.3`).
@@ -593,6 +591,21 @@ mod tests {
     }
 
     #[test]
+    fn test_aead_fehler_ist_integrity_violation() {
+        // AP3 (CG-06): manipuliertes Chiffrat ergibt IntegrityViolation, nicht Crypto(String).
+        let km = KeyManager::from_key(Zeroizing::new([9u8; 32])).expect("from_key"); // expect
+        let (mut ct, nonce) = km.encrypt_auto_nonce(b"daten").expect("encrypt"); // expect
+        if let Some(b) = ct.first_mut() {
+            *b ^= 1;
+        }
+        let r = km.decrypt_auto_nonce(&ct, &nonce);
+        assert!(
+            matches!(r, Err(CryptoError::IntegrityViolation)),
+            "falscher Fehler: {r:?}"
+        );
+    }
+
+    #[test]
     fn test_nonce_basis_je_instanz_zufaellig() {
         // CG-01: Vor der Korrektur war Bytes 4..12 der ersten Nonce konstant (Zähler 1).
         let mut zaehlteil = std::collections::BTreeSet::new();
@@ -712,7 +725,7 @@ mod tests {
         let nonce = [0u8; 12];
         let short_ciphertext = [0u8; 10]; // AES-GCM-SIV tag is 16 bytes
         let res = km.decrypt_auto_nonce(&short_ciphertext, &nonce);
-        assert!(matches!(res, Err(CryptoError::Crypto(_))));
+        assert!(matches!(res, Err(CryptoError::IntegrityViolation)));
     }
 
     #[test]

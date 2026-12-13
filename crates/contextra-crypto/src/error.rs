@@ -68,6 +68,7 @@ impl CryptoError {
 impl From<CryptoError> for contextra_types::ContextraError {
     fn from(e: CryptoError) -> Self {
         match e {
+            CryptoError::Storage(inner) => inner,
             CryptoError::WalCorruption { offset, reason } => Self::wal_corruption(offset, reason),
             CryptoError::InvalidInput(msg) => Self::InvalidInput(msg.into()),
             other => Self::Crypto(other.to_string().into()),
@@ -98,6 +99,18 @@ mod tests {
             mf_err_inv,
             ContextraError::InvalidInput(ref msg) if &**msg == "bad key"
         ));
+
+        // AP3 (CG-06): typisierte Fehler überleben die Konvertierung.
+        let io = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        let e: ContextraError = CryptoError::Storage(ContextraError::Io(io)).into();
+        assert!(
+            matches!(e, ContextraError::Io(ref x) if x.kind() == std::io::ErrorKind::StorageFull)
+        );
+        let v: ContextraError = CryptoError::Storage(ContextraError::UnsupportedStoreVersion {
+            found: "CKH2".into(),
+        })
+        .into();
+        assert!(matches!(v, ContextraError::UnsupportedStoreVersion { .. }));
 
         let gen_crypto = CryptoError::Encryption("failed".to_string());
         let mf_err_gen: ContextraError = gen_crypto.into();

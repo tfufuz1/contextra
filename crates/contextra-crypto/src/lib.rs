@@ -30,6 +30,7 @@ pub mod crypto;
 pub mod error;
 pub mod install;
 pub mod keys_file;
+mod zufall;
 
 pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager, KeysHeader, SecretString};
 pub use error::{CryptoError, Result};

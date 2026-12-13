@@ -50,3 +50,7 @@ harness = false
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
+
+[[test]]
+name = "zufall_gate"
+path = "tests/zufall_gate.rs"
