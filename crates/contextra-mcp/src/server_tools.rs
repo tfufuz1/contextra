@@ -2,7 +2,7 @@ use crate::io::MAX_SEARCH_QUERY_BYTES;
 use crate::protocol::McpError;
 use crate::server::McpServer;
 use crate::store_access::{
-    collection_name, doc_key, document_to_json, hit_to_json, metadata_from_json, single_chunk_write,
+    chunked_write, collection_name, doc_key, document_to_json, hit_to_json, metadata_from_json,
 };
 use crate::validation::validate_collection_name;
 use contextra::SearchQuery;
@@ -212,31 +212,43 @@ impl McpServer {
                     ));
                 }
                 let text = text_opt.unwrap_or_default().to_string();
-                // Ein Dokument = ein Chunk: `mcp` darf den Chunker (`ingest`) nicht nutzen (FA-01).
-                let vector = match vector_opt {
-                    Some(v) => Some(v),
-                    None => self.try_embed(&text).await,
+                let (sections, explicit_vector, chunk_vectors, degraded) = match vector_opt {
+                    Some(v) => (Vec::new(), Some(v), None, false),
+                    None => {
+                        let sections = contextra::chunk_text(&text);
+                        let refs: Vec<&str> = sections.iter().map(|s| s.text.as_str()).collect();
+                        let vecs = self.try_embed_batch(&refs).await;
+                        let degraded = vecs.is_none();
+                        (sections, None, vecs, degraded)
+                    }
                 };
-                let degraded = vector.is_none();
                 let mut meta = base_metadata;
                 meta.insert("source_id".to_string(), json!(id));
                 let col = self.open_or_create_collection(col_name).await?;
-                let write = single_chunk_write(
+                let write = chunked_write(
                     collection_name(col_name)?,
                     doc_key(id)?,
                     id,
                     text,
-                    vector,
+                    sections,
+                    explicit_vector,
+                    chunk_vectors,
                     metadata_from_json(&meta),
                     self.fingerprint_bytes(),
                 );
+                let chunks_inserted = write.chunks.len();
+                let chunk_ids: Vec<String> = if chunks_inserted <= 1 {
+                    vec![id.to_string()]
+                } else {
+                    (0..chunks_inserted).map(|i| format!("{id}#{i}")).collect()
+                };
                 col.upsert(write).await.map_err(McpError::from)?;
 
                 let mut reply = json!({
                     "ok": true,
                     "id": id,
-                    "chunks_inserted": 1,
-                    "chunk_ids": [id],
+                    "chunks_inserted": chunks_inserted,
+                    "chunk_ids": chunk_ids,
                     "collection": col_name
                 });
                 if degraded {

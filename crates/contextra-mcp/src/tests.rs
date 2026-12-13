@@ -1003,3 +1003,52 @@ async fn idle_does_not_terminate() {
         .expect("Task beendet")
         .expect("EOF ergibt Ok, kein Leerlauf-Abbruch");
 }
+
+#[tokio::test]
+async fn mcp_insert_chunks_twenty_paragraphs_and_searches_matching_section() {
+    let (server, _dir) = create_mock_server().await;
+    let body: String = (0..20)
+        .map(|i| {
+            let filler = "Die Wartung folgt dem technischen Pruefplan. ".repeat(4);
+            format!("## Abschnitt {i:02}\n\nMcpMarke{i:02} {filler}\n\n")
+        })
+        .collect();
+
+    let insert_req = make_request(
+        "contextra_insert",
+        json!({
+            "collection": "default",
+            "id": "handbuch-20",
+            "text": body
+        }),
+    );
+    let insert_resp = server.handle(insert_req).await;
+    let insert_res = insert_resp.result.expect("insert result");
+    let chunks_inserted = insert_res["chunks_inserted"].as_u64().unwrap_or(0);
+    assert!(chunks_inserted >= 2, "erwartet >= 2 Chunks: {insert_res}");
+
+    let search_req = make_request(
+        "contextra_search",
+        json!({
+            "collection": "default",
+            "query": "McpMarke11",
+            "k": 5
+        }),
+    );
+    let search_resp = server.handle(search_req).await;
+    let search_res = search_resp.result.expect("search result");
+    let results = search_res
+        .as_array()
+        .or_else(|| search_res.get("results").and_then(Value::as_array))
+        .expect("results array");
+    assert!(!results.is_empty());
+    let text = results[0]
+        .get("text")
+        .or_else(|| results[0].pointer("/metadata/text"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    assert!(text.contains("McpMarke11"), "hit={}", results[0]);
+    assert!(!text.contains("McpMarke00"), "hit={}", results[0]);
+    let hit_str = results[0].to_string();
+    assert!(hit_str.contains("handbuch-20"), "hit={hit_str}");
+}

@@ -81,3 +81,85 @@ async fn ingest_entfernt_nur_im_eingelesenen_bereich() {
     assert_eq!(sources(&db, "Beta").await, ["b.txt"]);
     db.close().await.unwrap();
 }
+
+/// Regressionstest (WP4): Text mit 20 Absätzen wird in >= 2 Chunks zerlegt;
+/// Treffer enthält nur den passenden Abschnitt, Quelle und Seite bleiben erhalten.
+#[tokio::test]
+async fn mehr_abschnitte_treffer_nur_passender_abschnitt_quelle_und_seite_erhalten() {
+    let body: String = (0..20)
+        .map(|i| {
+            let fueller = "Die Anlage wird planmaessig gewartet und geprueft. ".repeat(4);
+            format!("## Kapitel {i:02}\n\nAbsatzmarke{i:02} {fueller}\n\n")
+        })
+        .collect();
+    let chunks = contextra::chunk_text(&body);
+    assert!(chunks.len() >= 2, "erwartet >= 2 Chunks, bekam {}", chunks.len());
+
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("handbuch.md");
+    std::fs::write(&datei, &body).unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    let report = ingest(&db, docs.path()).await;
+    assert_eq!(report.added, 1);
+
+    let hits = db.search_text(&name(), "Absatzmarke13", 5).await.unwrap().hits;
+    assert_eq!(hits.len(), 1);
+    let hit = &hits[0];
+    assert!(hit.text.contains("Absatzmarke13"));
+    assert!(!hit.text.contains("Absatzmarke00"));
+    assert!(!hit.text.contains("Absatzmarke19"));
+    assert!(hit.source.ends_with("handbuch.md"), "source={}", hit.source);
+
+    // Seite wird bei seitenbasierten Chunks ebenfalls durchgereicht.
+    let col = db.collection(&name()).await.unwrap();
+    let write = contextra::DocumentWrite {
+        collection: name(),
+        doc_key: contextra::DocKey::try_new(b"paged-doc".to_vec()).unwrap(),
+        chunks: vec![
+            contextra::IngestChunk {
+                chunk_index: 0,
+                section_id: "s0".to_string(),
+                text: "Erster Seitenabschnitt mit seitemarkealpha.".to_string(),
+                vector: None,
+                metadata: std::collections::BTreeMap::from([(
+                    "page".to_string(),
+                    contextra::MetadataScalar::Int(1),
+                )]),
+                flags: contextra::RecordFlags::new(false, 0),
+            },
+            contextra::IngestChunk {
+                chunk_index: 1,
+                section_id: "s1".to_string(),
+                text: "Zweiter Seitenabschnitt mit seitemarkebeta.".to_string(),
+                vector: None,
+                metadata: std::collections::BTreeMap::from([(
+                    "page".to_string(),
+                    contextra::MetadataScalar::Int(7),
+                )]),
+                flags: contextra::RecordFlags::new(false, 0),
+            },
+        ],
+        source: contextra::ManifestSource {
+            uri: "paged.pdf".to_string(),
+            mime: "application/pdf".to_string(),
+            pages: 7,
+        },
+        acl_labels: std::collections::BTreeSet::new(),
+        expected_version: contextra::ExpectedVersion::Any,
+        embedding_fingerprint: Vec::new(),
+        ingested_at_ms: 0,
+    };
+    col.upsert(write).await.unwrap();
+    let paged_hits = db
+        .search_text(&name(), "seitemarkebeta", 5)
+        .await
+        .unwrap()
+        .hits;
+    assert_eq!(paged_hits.len(), 1);
+    assert_eq!(paged_hits[0].source, "paged.pdf");
+    assert_eq!(paged_hits[0].page, Some(7));
+    assert_eq!(paged_hits[0].chunk_index, 1);
+    db.close().await.unwrap();
+}

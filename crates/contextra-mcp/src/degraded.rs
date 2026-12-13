@@ -74,6 +74,32 @@ impl McpServer {
         }
     }
 
+    /// Bettet mehrere Abschnitte gemeinsam ein; `None` bedeutet degradiert.
+    pub(crate) async fn try_embed_batch(&self, texts: &[&str]) -> Option<Vec<Vec<f32>>> {
+        if texts.is_empty() {
+            return Some(Vec::new());
+        }
+        match self.embedder.embed_batch(texts).await {
+            Ok(vectors) if vectors.len() == texts.len() => Some(vectors),
+            Ok(vectors) => {
+                if self.has_embedder() {
+                    tracing::warn!(
+                        expected = texts.len(),
+                        got = vectors.len(),
+                        "Embedding-Batch-Länge weicht ab, degradierter Betrieb"
+                    );
+                }
+                None
+            }
+            Err(e) => {
+                if self.has_embedder() {
+                    tracing::warn!(error = %e, "Embedding-Batch fehlgeschlagen, degradierter Betrieb");
+                }
+                None
+            }
+        }
+    }
+
     /// Holt fehlende Embeddings nach.
     ///
     /// Ohne Embedder gibt es nichts nachzuholen (`Ok(0)`).

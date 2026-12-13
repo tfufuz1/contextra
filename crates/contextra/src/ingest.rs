@@ -27,7 +27,13 @@ use contextra_types::{ContextraError, DocKey};
 use crate::ProviderStatus;
 
 /// Version der Zerlegung; eine Erhöhung liest alle Quellen neu ein.
-const CHUNKER_VERSION: u32 = 1;
+pub const CHUNKER_VERSION: u32 = 1;
+
+/// Zerlegt freien Text (einschließlich Markdown-Überschriften) mit demselben Chunker wie `ingest_path`.
+pub fn chunk_text(text: &str) -> Vec<Section> {
+    let ir = contextra_ingest::formats::text::markdown::parse_markdown(text);
+    sections(&ir)
+}
 const HASH_KEY: &str = "source_hash";
 const PAGE_KEY: &str = "page";
 /// Größte Länge eines Dokumentschlüssels; längere Pfade werden gehasht.

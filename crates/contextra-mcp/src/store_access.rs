@@ -109,31 +109,73 @@ pub(crate) fn document_to_json(doc: &LoadedDocument) -> Map<String, Value> {
     obj
 }
 
-/// Ein Dokument mit genau einem Chunk (kein Chunker in den erlaubten Kanten von `mcp`).
-pub(crate) fn single_chunk_write(
+/// Baut ein [`DocumentWrite`] aus vorab zerlegten Abschnitten (`contextra::chunk_text`)
+/// oder einem expliziten Einzelvektor.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn chunked_write(
     collection: CollectionName,
     key: DocKey,
     id: &str,
     text: String,
-    vector: Option<Vec<f32>>,
+    sections: Vec<contextra::Section>,
+    explicit_vector: Option<Vec<f32>>,
+    chunk_vectors: Option<Vec<Vec<f32>>>,
     metadata: BTreeMap<String, MetadataScalar>,
     fingerprint: Vec<u8>,
 ) -> DocumentWrite {
-    DocumentWrite {
-        collection,
-        doc_key: key,
-        chunks: vec![IngestChunk {
+    let mut pages = 1u32;
+    let chunks = if let Some(vector) = explicit_vector {
+        vec![IngestChunk {
             chunk_index: 0,
             section_id: "s0".to_string(),
             text,
-            vector,
+            vector: Some(vector),
             metadata,
             flags: RecordFlags::new(false, 0),
-        }],
+        }]
+    } else if sections.is_empty() {
+        vec![IngestChunk {
+            chunk_index: 0,
+            section_id: "s0".to_string(),
+            text,
+            vector: None,
+            metadata,
+            flags: RecordFlags::new(false, 0),
+        }]
+    } else {
+        let mut vectors = chunk_vectors.unwrap_or_default().into_iter();
+        let mut out = Vec::with_capacity(sections.len());
+        for (index, section) in (0u32..).zip(sections) {
+            let mut chunk_meta = metadata.clone();
+            if let Some(page) = section.page {
+                chunk_meta.insert("page".to_string(), MetadataScalar::Int(i64::from(page)));
+                pages = pages.max(page);
+            }
+            let section_id = if section.heading_path.is_empty() {
+                format!("s{index}")
+            } else {
+                section.heading_path.join(" > ")
+            };
+            out.push(IngestChunk {
+                chunk_index: index,
+                section_id,
+                text: section.text,
+                vector: vectors.next(),
+                metadata: chunk_meta,
+                flags: RecordFlags::new(false, 0),
+            });
+        }
+        out
+    };
+
+    DocumentWrite {
+        collection,
+        doc_key: key,
+        chunks,
         source: ManifestSource {
             uri: format!("mcp://{id}"),
             mime: "text/plain".to_string(),
-            pages: 1,
+            pages,
         },
         acl_labels: BTreeSet::new(),
         expected_version: ExpectedVersion::Any,
