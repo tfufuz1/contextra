@@ -40,18 +40,6 @@ pub enum DurableStep {
     Remove,
 }
 
-impl DurableStep {
-    /// `true`, wenn nach einem Fehler in diesem Schritt der Persistenzzustand ungewiss ist
-    /// (Retry unsicher) und der Index auf poisoned gesetzt werden muss.
-    #[must_use]
-    pub fn poisons(self) -> bool {
-        matches!(
-            self,
-            Self::SyncFile | Self::Rename | Self::DirOpen | Self::DirSync | Self::Remove
-        )
-    }
-}
-
 /// Fehler der Durable-Write-Sequenz mit Schrittangabe.
 #[derive(Debug)]
 pub struct DurableError {
@@ -59,6 +47,23 @@ pub struct DurableError {
     pub step: DurableStep,
     /// Zugrunde liegender I/O-Fehler.
     pub source: io::Error,
+}
+
+/// errno `EIO` (Unix) bzw. `ERROR_IO_DEVICE` (Windows): ein Gerätefehler, dessen Inhalt ungewiss ist.
+const EIO_CODE: i32 = if cfg!(windows) { 1117 } else { 5 };
+
+impl DurableError {
+    /// Poison-Matrix (SYS-03). Vergiftet wird bei jedem `fsync`-Fehler (`SyncFile`, `DirSync`),
+    /// weil ein zweiter `fsync` nach einem Fehler falsch Erfolg melden kann (R-4). Bei allen
+    /// anderen Schritten nur bei EIO, weil der Gerätezustand dann ungewiss ist. Alles übrige
+    /// (`NotFound`, `EMFILE`, Rechte, `ENOSPC` beim Schreiben) bleibt wiederholbar.
+    #[must_use]
+    pub fn poisons(&self) -> bool {
+        match self.step {
+            DurableStep::SyncFile | DurableStep::DirSync => true,
+            _ => self.source.raw_os_error() == Some(EIO_CODE),
+        }
+    }
 }
 
 impl fmt::Display for DurableError {
@@ -83,7 +88,7 @@ impl From<DurableError> for io::Error {
     }
 }
 
-fn err(step: DurableStep) -> impl FnOnce(io::Error) -> DurableError {
+pub(crate) fn err(step: DurableStep) -> impl FnOnce(io::Error) -> DurableError {
     move |source| DurableError { step, source }
 }
 
@@ -453,6 +458,18 @@ pub fn sweep_stale_tmp(dir: &Path, stem: &str) -> io::Result<usize> {
     TmpScheme::Hidden.sweep(dir, stem)
 }
 
+/// Der Zustand ist vergiftet (SYS-15): nach einem `fsync`-Fehler wird nicht erneut synchronisiert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Poisoned;
+
+impl fmt::Display for Poisoned {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Durability-Zustand vergiftet: kein zweiter fsync nach Fehler (R-4)")
+    }
+}
+
+impl std::error::Error for Poisoned {}
+
 /// Durability-Zustand eines Index. Nach einem Sync-Fehler `poisoned` bis zum Neuladen.
 #[derive(Debug, Default)]
 pub struct DurabilityState {
@@ -474,15 +491,12 @@ impl DurabilityState {
     }
     /// Markiert den Zustand als vergiftet, wenn der Schritt dies verlangt.
     pub fn observe(&self, e: &DurableError) {
-        if e.step.poisons() {
+        if e.poisons() {
             self.poisoned.store(true, Ordering::Release);
         }
     }
-    /// Vergiftet den Zustand bedingungslos (Sync-Fehler außerhalb von [`DurableError`]).
-    pub(crate) fn poison(&self) {
-        self.poisoned.store(true, Ordering::Release);
-    }
-    /// Zurücksetzen nach erfolgreichem Neuladen.
+    /// Zurücksetzen nach erfolgreichem Neuladen. Öffentlich, weil `contextra-vector` es nutzt;
+    /// Einschränkung auf crate-intern wartet auf Rückfrage (Entfernen öffentlicher API, SYS-03).
     pub fn clear(&self) {
         self.poisoned.store(false, Ordering::Release);
     }
@@ -569,7 +583,7 @@ mod tests {
             let e = res.expect_err("ENOSPC must surface");
             assert_eq!(e.step, step);
             assert_eq!(e.source.kind(), io::ErrorKind::StorageFull);
-            assert_eq!(e.step.poisons(), step == DurableStep::SyncFile);
+            assert_eq!(e.poisons(), step == DurableStep::SyncFile);
             assert_eq!(std::fs::read(&dest).unwrap(), b"OLD");
             assert_eq!(tmp_files(d.path()), 0, "temp left behind at {step:?}");
         }
@@ -592,7 +606,8 @@ mod tests {
                 continue;
             }
             assert_eq!(e.step, step);
-            assert!(e.step.poisons(), "{step:?} must poison");
+            // SYS-03: Nur der fsync-Schritt vergiftet bei einer Fehlerart ohne EIO.
+            assert_eq!(e.poisons(), step == DurableStep::DirSync, "{step:?}");
             if step == DurableStep::Remove {
                 assert_eq!(
                     std::fs::read(&dest).unwrap(),
@@ -604,7 +619,11 @@ mod tests {
             }
             let state = DurabilityState::new();
             state.observe(&e);
-            assert!(state.is_poisoned());
+            assert_eq!(
+                state.is_poisoned(),
+                step == DurableStep::DirSync,
+                "{step:?}"
+            );
         }
     }
 
@@ -667,8 +686,8 @@ mod tests {
                 assert_eq!(content, b"OLD", "old generation must survive at {step:?}");
             }
             assert_eq!(
-                e.step.poisons(),
-                step != DurableStep::Create && step != DurableStep::Write
+                e.poisons(),
+                step == DurableStep::SyncFile || step == DurableStep::DirSync
             );
         }
     }
@@ -780,7 +799,7 @@ mod tests {
             w.write_all(b"DATA").unwrap();
             let err = w.commit().expect_err("dir sync failure must surface");
             assert_eq!(err.step, step);
-            assert!(err.step.poisons());
+            assert_eq!(err.poisons(), step == DurableStep::DirSync);
         }
     }
 
@@ -847,6 +866,37 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let receipt = write_atomic_bytes(&d.path().join("r.hnsw"), b"R").unwrap();
         assert_eq!(receipt.dir_sync, DirSyncStatus::Synced);
+    }
+
+    /// SYS-03: Poison-Matrix (Schritt × Fehlerart). `fsync`-Fehler vergiften immer (R-4, kein
+    /// zweiter `fsync`). EIO vergiftet in jedem Schritt. Alles andere bleibt wiederholbar.
+    #[test]
+    fn poison_matrix_by_step_and_error_kind() {
+        const EIO: i32 = if cfg!(windows) { 1117 } else { 5 };
+        let eio = || io::Error::from_raw_os_error(EIO);
+        let other = || io::Error::other("x");
+        let notfound = || io::Error::new(io::ErrorKind::NotFound, "x");
+        let denied = || io::Error::new(io::ErrorKind::PermissionDenied, "x");
+        let full = || io::Error::new(io::ErrorKind::StorageFull, "x");
+        let cases: [(DurableStep, io::Error, bool); 12] = [
+            (DurableStep::SyncFile, other(), true),
+            (DurableStep::SyncFile, notfound(), true),
+            (DurableStep::DirSync, denied(), true),
+            (DurableStep::DirSync, full(), true),
+            (DurableStep::Rename, eio(), true),
+            (DurableStep::Rename, notfound(), false),
+            (DurableStep::Rename, denied(), false),
+            (DurableStep::DirOpen, notfound(), false),
+            (DurableStep::Remove, eio(), true),
+            (DurableStep::Remove, notfound(), false),
+            (DurableStep::Write, full(), false),
+            (DurableStep::Create, eio(), true),
+        ];
+        for (step, source, expect) in cases {
+            let state = DurabilityState::new();
+            state.observe(&DurableError { step, source });
+            assert_eq!(state.is_poisoned(), expect, "Schritt {step:?}");
+        }
     }
 
     #[test]
