@@ -137,6 +137,16 @@ Soll-Fassade: `LsmStorage::{open, open_with, submit_commit, pin_current, watch_v
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** Feature-Freeze (`D-155`): nur Fehlerbehebungen und Tests. Die offenen Refactoring-Schritte 4 und 7–15 ruhen.
+- **Phase 0.** `PS-F13`: Zeitfenster in `t_flush_2_chain_merge_keeps_chain_le_8` beheben (Hintergrund-Merge darf zwischen Auflisten und Überschreiben keine Datei löschen). Abnahme: 50 Läufe grün.
+- **Phase 1.** `PS-F04`: `open` auf nicht existierendem Pfad (`a/b/c`) gelingt; `classify_filesystem`/`preflight` nach `create_dir_all` oder fehlendes Verzeichnis als leer behandeln, ohne bei Ablehnung etwas zu verändern. Test zuerst.
+- **Phase 4.** `D-158`: Quellendatensatz mit Status `aktiv | retired | purged` persistieren (PS §6.8). Neues Plattenformat: `store_format` erhöhen (`D-92`); vor Umsetzung Freigabe einholen.
+- **Phase 5.** G-DUR: `kill -9`-Test und Loom in CI; Rückfall-Kriterien aus PS §6.1 messen.
+
 Schritte 1–3, 5 und 6 sind erledigt (11.12.2026, §15, `HANDOFF.md`) und hier entfernt; die Nummern bleiben stabil.
 
 Ein Schritt = ein Commit auf `main`. Test zuerst, rot aus dem genannten Grund. S ≤ 200, M ≤ 600, L ≤ 1 500 Zeilen. Abschluss je Schritt nach `CLAUDE.md` (fmt, beide clippy-Läufe, Tests `--locked`, bei Nebenläufigkeit ≥ 50 Läufe und Loom, Rot-Probe).
@@ -246,3 +256,4 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 - 2026-12-12 AP-3 (`SB-33`): `run_space_recovery` (`lsm/flush.rs`) läuft über den `StoreSpawner` und hebt `ReadOnlyDegraded` auf; die Flush-Schleife endet bei „Platte voll“ nicht mehr. Freier Platz kommt aus `StoreEnv::free_space` (neu, injizierbar). Rot zuerst: `enospc_recovery` (keine Prüfung). Der Manifest-Anhang rollt Teilschreibungen bereits zurück, Weiterschreiben ist deshalb sicher. Offen: `SB-37` (WAL-Anhang), `health()` (AP-4), `RESERVE` (AP-5).
 - 2026-12-12 AP-4 (`SB-34`): `lsm/health.rs` führt je Ursache ein eigenes Bit; kein Erfolg überschreibt mehr den Fehler einer anderen Quelle. Neu: `StorageHealth::DiskFull` (`DEC-38`); Segment-Merge-Fehler erscheinen als `FlushFailing`, ENOSPC im Merge setzt `ReadOnlyDegraded` (`R-10`). Rot zuerst: 3 Tests (`erasure_kernel_e2e`, `enospc_recovery`, `wps_flush_delta`). Offen: Fehler der SSTable-Compaction-Schleife und Budgetdruck erscheinen nicht in `health()`. Partner `engine`: liest `health()` noch nicht.
 - 2026-12-12 Übergabe: Paketstand AP-0…AP-14 und die offene Rückfrage zu `SB-37` (nicht ohne Zustimmung umsetzen) stehen in `HANDOFF.md` §0. Nächstes Paket: AP-5 (`RESERVE`, `SB-20`).
+- 2026-12-13: Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code.

@@ -1,7 +1,9 @@
-<!-- Teil von docs/SPEC.md (MSA v5.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
+<!-- Teil von docs/SPEC.md (MSA v6.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
 # SPEC Teil 1: Versionsstand, Produktauftrag, Quellen
 
 *Stand 08.12.2026 · **v5.0** = v4.4 + Rev. 13 (`D-106`…`D-148`, HEAD `ec076072c`): finale Projektentscheidung je Crate, Rangfolge mit `PLAN.md`, Statusmodell `E/C/T/M`, Arbeitsplan mit `V3E` · v4.4 = v4.3 + Erratum `E-57` (Rev. 12, `D-98`…`D-103`) · v4.3 = v4.2 + Erratum `E-56` (Rev. 11, `D-88`…`D-97`) · v4.2 = v4.1 + Erratum `E-54` (`D-79`…`D-87`) · Status: normativ; 0 offene Fachfragen; Werte ohne Messung sind als **Ziel** markiert und in §10.6 mit Messgate geführt · Register: `docs/ENTSCHEIDUNGEN.md` Rev. 13 (`D-01`…`D-148`)*
+
+> **v6.0 (Rev. 14, 13.12.2026).** `docs/PRODUKTSPEZIFIKATION.md` (PS) wird Rang 1. Neu: Zielgruppe Einzelnutzer und Kleinteams, ein Textpfad mit deutschem Analyzer, Chunk als Sucheinheit, Ingest über die Fassade, physisches CLI-`delete`, Arbeitsplan in Phasen 0–6 (`D-153`…`D-170`).
 
 > **v5.0 (Rev. 13).** Entscheidet je Crate über Behalten, Umbauen, Verschmelzen, Entfernen oder Zurückstellen (`D-126`…`D-148`) und ordnet den Arbeitsplan neu (`D-115`): Zuerst schreibt die Engine über den Store-Commitpfad (`V3E`), dann folgt der Durchstich. Neu sind die Rangfolge mit `PLAN.md` je Crate (`D-106`), die vier Statusmarker (`D-107`), der Formatstand `store_format` 6 (`D-111`), die Auflösung der Research-Widersprüche (`D-120`…`D-124`) und Sicherheitsgrenzen (`D-125`). Widersprüche und Rot-Team: Register Teil 7. Änderungsprotokoll je Absatz: Register Teil 8 §5.
 
@@ -19,20 +21,20 @@
 
 ## 1. Produktauftrag und messbare Ziele
 
-**Auftrag.** Contextra ist die lokale, nachvollziehbare Wissensschicht für LLMs und Agenten in europäischen Unternehmen: Dokumente einlesen, mit Quellenangabe finden, unter einem Token-Budget als Kontext liefern, Zugriffsrechte beachten, nachweisbar löschen, Qualität messen. Auslieferung als Rust-Bibliothek (`contextra`), als ein Binary `contextra` (CLI und Stdio-MCP-Server) und später als Python-Paket.
+**Auftrag (`D-153`).** Contextra ist ein lokaler Wissensspeicher für MCP-fähige KI-Assistenten (Desktop-Clients, IDEs) mit CLI. Der Nutzer gibt einen Ordner mit Text-, Markdown-, PDF- und DOCX-Dateien an; Contextra indiziert ihn, beantwortet Suchanfragen mit Abschnitten samt Datei und Überschriftenpfad und löscht Dokumente auf Wunsch physisch mit Nachweis. Vollständig offline. Einzelheiten: PS §2.
 
-**Zielgruppe (`D-46`).** Unternehmen mit eigenem Entwickler- oder IT-Team, die LLMs mit eigenen Daten auf eigener Hardware betreiben. Referenzgerät ist ein Büro-Rechner (4 Kerne, 8 GB RAM, SSD); größere Server sind zulässig, aber nicht Bemessungsgrundlage.
+**Zielgruppe (`D-154`).** Einzelnutzer und Kleinteams (zwei bis zehn Personen) mit vertraulichen Unterlagen, ohne Servervorsatz; Deutsch im Vordergrund. Die Zielgruppe ist eine Hypothese, geprüft im Nutzertest (Phase 6).
 
-**Nicht-Ziele (`D-46`, `D-61`).** Kein Agenten-Framework, keine eigene LLM-Inferenz (kein Candle, kein KV-Cache-Store), kein Modell-Routing per Bandit, keine Git-artige Versionierung (Branches, Merges, Prolly-Trees), kein Krypto-Shredding je Löscheinheit, keine signierten Löschbeweise, kein Netzwerk-Listener im MCP-Server, keine Rechtsberatung (AVV-/Art.-30-Generatoren).
+**Nicht-Ziele (PS §2.5, `D-61`).** Graph, GUI, Mehrbenutzerbetrieb, Netzwerkdienst, ACLs und Mandanten im Produktpfad, signierte Löschnachweise, Verschlüsselung at rest (später), Versionierung und Stichtagsabfragen, Reranker, eigene Modellinferenz, LLM im Produkt, Agenten-Framework, Rechtsberatung.
 
 **Produktziele in Prioritätsreihenfolge:**
 
-1. **(P0) Benutzbarkeit.** Auf einem frischen Rechner: Binary starten, Ordner einlesen, Frage stellen, Treffer mit Quelle erhalten, Dokument löschen, Treffer verschwinden. Das ist der Abnahmetest `E2E-0` (§10.4); er läuft gegen das Release-Binary ohne Testfeatures.
-2. **(P1) Retrieval-Qualität und Latenz.** Hybrid ≥ bester Einzel-Retriever auf der Eval-Suite (§10.5); parallele Signale; genau 1× Hydration nach der Fusion; Hybrid-Query p50 ≤ 2 ms, p99 ≤ 8 ms auf R1 (100k Chunks, 384 d, ohne Embedding).
-3. **(P2) Ressourcenschonung.** Feste Speicherobergrenze mit Buchführung statt OOM (`D-55`); 100k Chunks à 384 d ≤ 512 MiB RSS ohne Modell; Kontext-Packer spart LLM-Token (`D-52`); Embedding wird nie doppelt gerechnet (`D-51`).
-4. **(P3) Crash-Sicherheit und saubere Nebenläufigkeit.** Kein stiller Verlust (`D-96`). Im Modus `Synced` bleibt jeder quittierte Commit erhalten. Einzige Ausnahme: Der letzte Frame eines Segments ist `Ambiguous` (§6.3), also physisch nicht von einem nicht quittierten Teilschreiben zu unterscheiden. Dann sichert `open()` die Rohbytes (`WalTailPolicy::Quarantine`, Default) und meldet den Verlust in `OpenReport.wal_tail_loss`, oder es bricht ab (`WalTailPolicy::Fail`). Im Modus `Buffered` dürfen quittierte Commits seit dem letzten `fsync` fehlen; `open()` meldet `RecoveredWithLoss`. `MemoryOnly` sagt keine Dauerhaftigkeit zu. Snapshot-Isolation über `CommitSeq` (nie `u64::MAX` im Lesepfad, `D-66`/`D-79`); widerspruchsfreie Lock-Ordnung; 3-Wege-WAL-Tail-Klassifikation (`Torn` / `Ambiguous` / `Corrupt`, `D-81`).
-5. **(P4) Ehrliche, atomare Löschung.** Löschen eines Dokuments entfernt **alle** seine Chunks in einer Transaktion (`D-49`); `erase` mit G1-ReadGate und G3-Dateisystem-Purge (`D-34`), auch bei vollem Datenträger (`D-98`), belegt durch Scanner mit echter Positivkontrolle (`D-102`); Garantiegrenze nach §5.5 (`D-101`).
-6. **(P5) Produktionsreife.** 0 Panics im Produktionspfad (erzwungen per `cargo clippy --lib --bins -- -F ...`), `unsafe` nur in `contextra-sys`/`contextra-simd`, `deny.toml` ohne Advisory-Ausnahmen ab `F1.5`, CI grün auf Linux, macOS und Windows (`D-57`, `D-85`).
+1. **(P0) Benutzbarkeit.** `ingest`, `search` mit Quelle, `delete`, Neustart weiterhin leer (`E2E-0`, §10.4); erster Treffer höchstens 5 Minuten nach Installation.
+2. **(P1) Findbarkeit.** Die Stelle wird gefunden, auch in deutschen Varianten (`D-156`, `D-157`); Median-Nutzlast des Top-1-Treffers unter 2 KB; p50 ≤ 10 ms, p95 ≤ 30 ms bei 100.000 Chunks (BM25).
+3. **(P2) Ressourcen.** RSS bei 100.000 Chunks Pflicht ≤ 1 GiB, Ziel ≤ 512 MiB; Neustart Pflicht ≤ 5 s, Ziel ≤ 2 s.
+4. **(P3) Crash-Sicherheit und saubere Nebenläufigkeit.** Kein stiller Verlust (`D-96`). Im Modus `Synced` bleibt jeder quittierte Commit erhalten. Einzige Ausnahme: Der letzte Frame eines Segments ist `Ambiguous` (§6.3). Dann sichert `open()` die Rohbytes (`WalTailPolicy::Quarantine`, Default) und meldet den Verlust in `OpenReport.wal_tail_loss`, oder es bricht ab (`WalTailPolicy::Fail`). Im Modus `Buffered` dürfen quittierte Commits seit dem letzten `fsync` fehlen; `open()` meldet `RecoveredWithLoss`. `MemoryOnly` sagt keine Dauerhaftigkeit zu. Snapshot-Isolation über `CommitSeq`; 3-Wege-WAL-Tail-Klassifikation (`Torn` / `Ambiguous` / `Corrupt`, `D-81`).
+5. **(P4) Ehrliche Löschung.** `D-158`: CLI `delete` entfernt physisch und belegt es; Garantiegrenze nach §5.5 und PS §6.4.
+6. **(P5) Produktionsreife.** 0 Panics im Produktionspfad, `unsafe` nur in `contextra-sys`/`contextra-simd`, CI grün auf Linux, macOS und Windows. Eine Zusage gilt erst mit laufendem Test (`D-169`).
 
 ---
 
@@ -40,13 +42,14 @@
 
 Bei Widerspruch gewinnt die niedrigere Rangzahl (`D-106`):
 
-1. **`docs/SPEC.md` (MSA v5.0)** — Normtext.
-2. **`docs/ENTSCHEIDUNGEN.md` (Rev. 13)** — Herleitung, Errata, Widersprüche.
-3. **`capabilities.toml`** — Ringe und erlaubte Kanten; Soll-Änderungen in Register Teil 9.
-4. **`PLAN.md` des Crates** (`crates/<crate>/PLAN.md`, `tests/arch/PLAN.md`, `tests/e2e/PLAN.md`, `benchmarks/contextra-bench/PLAN.md`) — Umsetzung, Schritte, Tests. Verweist auf SPEC und Register, wiederholt keinen Normtext. Widerspricht sie der SPEC, gilt die SPEC und die `PLAN.md` ist zu korrigieren.
-5. **Code am HEAD mit grünen Tests.**
-6. **`API.md` (generiert) und `README.md` der Crates** — beschreibend.
-7. **Informativ:** `docs/research/` (Index `docs/research/INDEX.md`), Archiv-Commit `b0ec208dc`.
+1. **`docs/PRODUKTSPEZIFIKATION.md`** — Produktentscheidungen, Verträge, Gates, Phasen (`D-153`…`D-170`).
+2. **`docs/SPEC.md` (MSA v6.0)** — Architektur- und Engineering-Norm; weicht sie von Rang 1 ab, ist sie zu korrigieren.
+3. **`docs/ENTSCHEIDUNGEN.md` (Rev. 14)** — Herleitung, Errata, Widersprüche.
+4. **`capabilities.toml`** — Ringe und erlaubte Kanten; Soll-Änderungen in Register Teil 9.
+5. **`PLAN.md` des Crates** (`crates/<crate>/PLAN.md`, `tests/arch/PLAN.md`, `tests/e2e/PLAN.md`, `benchmarks/contextra-bench/PLAN.md`) — Umsetzung, Schritte, Tests. Verweist auf SPEC und Register, wiederholt keinen Normtext. Widerspricht sie der SPEC, gilt die SPEC und die `PLAN.md` ist zu korrigieren.
+6. **Code am HEAD mit grünen Tests.**
+7. **`API.md` (generiert) und `README.md` der Crates** — beschreibend.
+8. **Informativ:** `docs/research/` (Index `docs/research/INDEX.md`), Archiv-Commit `b0ec208dc`.
 
 Jede Aussage hat genau einen Ort: Normtext in der SPEC, Herleitung im Register, Crate-Umsetzung in der `PLAN.md`.
 

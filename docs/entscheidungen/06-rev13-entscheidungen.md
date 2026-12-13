@@ -134,7 +134,7 @@
 - **Reversibilität.** mittel.
 - **Auswirkung.** WP `V5`, `F1.9`, `F3.7`.
 
-### D-115 Arbeitsplan Rev. 13 (SPEC §11)
+### D-115 Arbeitsplan Rev. 13 (SPEC §11) · Rev. 14: ersetzt/präzisiert durch `D-168`
 
 `E ✔ · C – · T – · M –`
 
@@ -206,7 +206,7 @@
 - **Reversibilität.** leicht.
 - **Auswirkung.** WP `V1`, `F2.5`; `PLAN.md` `engine`, `rank`, `contextra-bench`.
 
-### D-121 Eval-Statistik und Goldset-Größe (SPEC §10.5, `D-59`)
+### D-121 Eval-Statistik und Goldset-Größe (SPEC §10.5, `D-59`) · Rev. 14: ersetzt/präzisiert durch `D-170`
 
 `E ✔ · C ✗ · T ✗ · M ✗`
 
@@ -383,7 +383,7 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 - **Reversibilität.** leicht (abgeleiteter Index), Segmentformat schwer.
 - **Auswirkung.** WP `V1`, `V4`, `F3.4`.
 
-### D-133 `contextra-text`: umbauen (Ring 0/A)
+### D-133 `contextra-text`: umbauen (Ring 0/A) · Rev. 14: ersetzt/präzisiert durch `D-156`
 
 `E ✔ · C ◐ · T ◐ · M ◐`
 
@@ -395,7 +395,7 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 - **Reversibilität.** mittel (Postingformat, bis 1.0 ohne Migration).
 - **Auswirkung.** WP `F2.4`, `F3.5`, `F1.5`.
 
-### D-134 `contextra-graph`: zurückstellen nach 1.0 (Ring 0/A)
+### D-134 `contextra-graph`: zurückstellen nach 1.0 (Ring 0/A) · Rev. 14: ersetzt/präzisiert durch `D-165`
 
 `E ✔ · C ◐ · T ◐ · M ✗`
 
@@ -491,7 +491,7 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 - **Reversibilität.** mittel (öffentliche API).
 - **Auswirkung.** WP `F0.2`; `09-capabilities-diff.md`.
 
-### D-142 `contextra-mcp`: umbauen (Ring 4/C)
+### D-142 `contextra-mcp`: umbauen (Ring 4/C) · Rev. 14: ersetzt/präzisiert durch `D-158`
 
 `E ✔ · C ◐ (15 Tools) · T ◐ · M –`
 
@@ -503,7 +503,7 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 - **Reversibilität.** mittel (Tool-API).
 - **Auswirkung.** WP `F1.8`, `F2.3`.
 
-### D-143 `contextra-cli`: ausbauen (Ring 4/C)
+### D-143 `contextra-cli`: ausbauen (Ring 4/C) · Rev. 14: ersetzt/präzisiert durch `D-160`
 
 `E ✔ · C ◐ (gui, mcp) · T ✗ (E2E-0/E2E-3 rot) · M –`
 
@@ -515,7 +515,7 @@ Disposition: **behalten** · **umbauen** · **verschmelzen in X** · **entfernen
 - **Reversibilität.** mittel (CLI-Vertrag).
 - **Auswirkung.** WP `F0.4` und folgende.
 
-### D-144 `contextra-gui`: zurückstellen nach 1.0 und aus dem Workspace nehmen (Ring 4/C)
+### D-144 `contextra-gui`: zurückstellen nach 1.0 und aus dem Workspace nehmen (Ring 4/C) · Rev. 14: ersetzt/präzisiert durch `D-165`
 
 `E ✔ · C ◐ · T ◐ · M –`
 

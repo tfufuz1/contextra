@@ -8,7 +8,7 @@ Keine Branches und keine Worktrees anlegen. Alle Änderungen direkt auf `main` b
 
 ## Normative Quellen
 
-Rangfolge bei Widerspruch (SPEC §2, `D-106`); die niedrigere Nummer gilt:
+Rangfolge bei Widerspruch (SPEC §2, `D-106`); die niedrigere Nummer gilt. Rang 0, vor der Liste: `docs/PRODUKTSPEZIFIKATION.md` (Produktentscheidungen, Gates, Phasen 0–6; Register Teil 10, `D-153`…`D-170`).
 
 1. `docs/SPEC.md` (MSA v5.0, Index) mit `docs/spec/01…05-*.md`. Vor jeder Änderung §1–§4 und §11 lesen (`01-auftrag-quellen.md`, `02-architektur-regeln.md`, `05-betrieb-ci-plan.md`), dazu den Abschnitt des Arbeitspakets per `tools/cc/spec.sh <Nr>`. §6.9 geht älteren Abschnitten vor.
 2. `docs/ENTSCHEIDUNGEN.md` (Index) mit `docs/entscheidungen/01…09-*.md`: `D-01`…`D-148`, Errata `E-xx`, Widersprüche `W-xx`. Rev. 13 steht in Teil 6 (Entscheidungen), 7 (Widersprüche), 8 (Abdeckung, Bericht), 9 (`capabilities`-Diff). Ersetzte Einträge tragen „ersetzt durch D-1xx“; Kennungen werden nie neu vergeben.

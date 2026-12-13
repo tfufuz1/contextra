@@ -1,4 +1,4 @@
-<!-- Teil von docs/SPEC.md (MSA v5.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
+<!-- Teil von docs/SPEC.md (MSA v6.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
 # SPEC Teil 4: Ingest und Abruf
 
 ## 7. Ingest, Inferenz und Embedding-Ökonomie
@@ -24,9 +24,9 @@ Datei ─► Erkennung ─► Extraktion (Worker-Prozess) ─► Normalisierung 
 - **Fehlerliste statt Abbruch:** Dokumente, die an Grenzen, Parser oder Embedding scheitern, landen mit Ursache und Zähler in `t:{tenant}:ingest_failed:` und werden bei `contextra ingest --retry-failed` erneut versucht. Ein Fehler stoppt nie den ganzen Lauf.
 - **Prompt-Injection-Markierung:** Der Guard aus `contextra-mcp/src/prompt_injection/` läuft beim Ingest und setzt `taint: suspicious` als Chunk-Metadatum. Der Kontext-Packer kennzeichnet solche Blöcke (§8.6). Das ist eine Markierung, kein Schutzversprechen.
 
-### 7.3 Chunker (`D-50`)
+### 7.3 Chunker (`D-159`, PS §6.3)
 
-Besitzer ist allein `contextra-ingest` (`D-139`); `engine/src/chunker` entfällt. Reine Funktion `(Text, ChunkConfig) → Vec<Chunk>`, deterministisch, Golden-Tests. Einheit: Wörter nach UAX #29. Version 1: Ziel 300, Maximum 450, Minimum 60 Wörter; Überlappung 40 Wörter **nur** bei unstrukturiertem Text. Grenzen in Priorität: Überschrift > Absatz/§ > Listengruppe > Satz > Wort. Tabellen zeilenweise mit wiederholter Kopfzeile. Jeder Chunk trägt `heading_path` (≤ 6 Ebenen), `section_id`, `page` (falls bekannt). `heading_path` wird dem Embedding-Text **vorangestellt**; in BM25 wird es als eigenes Feld mit Gewicht 2,0 (Body 1,0) indexiert. Im Belegtext wird es nicht wiederholt. Eine Änderung von `ChunkConfig` erhöht `chunk_cfg_version` und erzwingt Neu-Chunking beim nächsten `upsert`.
+Besitzer ist allein `contextra-ingest` (`D-139`). Reine, deterministische Funktion mit Golden-Tests. Regeln in dieser Reihenfolge: (1) Überschriften der Ebenen 1–3 sind harte Grenzen. (2) Absätze bis etwa 1.000 Zeichen zusammenfassen, Überlänge an Satzgrenzen teilen, harte Obergrenze 2.000 Zeichen. (3) Abschnitte unter etwa 200 Zeichen mit dem Nachbarn im selben Überschriftenpfad zusammenlegen. (4) Jeder Chunk trägt Dokumentschlüssel, Abschnittspfad, Chunk-Index, Seite (PDF), Quelle und Inhalts-Hash.
 
 ### 7.4 Embedding-Ökonomie (`D-51`)
 
@@ -40,6 +40,8 @@ Besitzer ist allein `contextra-ingest` (`D-139`); `engine/src/chunker` entfällt
 ---
 
 ## 8. Abruf
+
+> **Rev. 14 (`D-156`, `D-157`, `D-161`, `D-162`).** Für das MVP gilt PS §6.2, §6.5, §6.6 und §7: BM25 ist Standard; Vektoren nur mit konfiguriertem Endpunkt und gemessenem Gewinn; der Graph-Anteil entfällt; ACL-Filter (§8.5), Reranker und `supersedes`/Stichtagsabfragen (§8.7) sind nicht Teil des MVP.
 
 ### 8.1 Mandanten-Keyspace (`D-37`)
 
@@ -68,6 +70,8 @@ Besitzer ist allein `contextra-ingest` (`D-139`); `engine/src/chunker` entfällt
 ### 8.4 Volltext (`R-02`)
 
 **Segmentmodell (`D-69`):** Postings über `ChunkSlot` in unveränderlichen Segmenten (Lexikon, delta-kodierte Slots, TF, Längen) plus ein RAM-Tail-Segment, das mit dem Flush (§6.9) zum Segment wird; Hintergrund-Merge. Löschung ausschließlich über die Sichtbarkeitstabelle; die Keys `pl:`/`plb:`/`dl:`/`fw:`/`tbs:` entfallen und damit `O(df)`-Rewrite, Cross-Tx-Leak und Lost Update (`crates/contextra-text/PLAN.md` N-02/N-03/N-07). 0 LSM-Zugriffe je Query (Fix `'0'`-Präfix `K-003` entfällt mit den Keys), SIEVE-Cache für Segmentblöcke mit Byte-Budget (`D-55`), `compound_splitter` je Teilkomponente mit ≥ 500 Komposita-Golden-Test. **BM25-Statistik (`D-100`)** wird je Anfrage über `QueryScope.allowed` gebildet: `N = |allowed|`, `df(t) = |postings(t) ∩ allowed|` (Roaring-Schnittmengen-Kardinalität), `avgdl = Σ len / N` über `allowed`. Ohne wirksame Einschränkung nutzt die Anfrage die vom Applier inkrementell geführten Zähler je Generation, sonst einen SIEVE-Cache je `(Label-Hash, exclude_tainted, GenerationId, visible_seq)` mit Byte-Budget (`D-55`). Rangwerte hängen damit nicht von gesperrten, gelöschten, ersetzten oder retirten Chunks ab.
+
+**Rev. 14 (`D-156`, `D-157`).** Ein Textpfad: `contextra-text`. Je Slot nur Postings (`term → (slot, tf)`, numerische Term-IDs) und Länge; `Retire` blendet aus, Compaction oder `purge` entfernt; BM25-Statistik nur über sichtbare Slots; `k1` = 1,2, `b` = 0,75. Der Analyzer-Fingerabdruck wird je Collection gespeichert; bei Abweichung Neuaufbau aus dem Rohtext. Analyzer mit Faltung, Zerlegung (Mindestlänge 5 außer Fachvokabular), leichtem deutschem Stemmer und zusätzlicher Originalform.
 
 ### 8.5 Zugriffsfilter (`D-54`)
 
@@ -106,6 +110,8 @@ Automatische Extraktion (`open_ie`, `rule_based`) ist Default `Off` und wird nur
 ### 8.8 MCP-Oberfläche
 
 Tools in drei Stufen (`D-142`): ohne Flag nur Lesen — `contextra_search`, `contextra_recall` (Kontext-Packer), `contextra_get`, `contextra_collections`, `contextra_explain`; mit `--allow-write` zusätzlich `contextra_insert`, `contextra_upsert`, `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`; mit `--allow-erase` zusätzlich `contextra_erase`, `contextra_erase_status`, `contextra_erase_dry_run` (mit `confirm: true`), `contextra_compact`. Entfernt: `contextra_forget`, `contextra_cloud_query`, `contextra_consolidate`. Das Python-Paket in `contextra-mcp` entfällt (`contextra-py` nach 1.0). `tools/list` zeigt nur die freigegebenen Tools. Fehler sind für LLMs lesbar: Klasse (`ErrorClass`, `D-110`), Code, Ursache, nächster Schritt; nie Dokumenttext oder Geheimnisse (`D-125`).
+
+**Rev. 14 (`D-158`, `D-162`).** `contextra_search` liefert das versionierte Trefferformat aus PS §6.5 (`schema`, `content_provenance`, `boundary`, `source`, `section_path`, `chunk_index`, `page`, `score`, `text`), `k` höchstens 50, Standard 10. Der Begrenzer ist je Sitzung zufällig (≥ 128 Bit). NUL und ungültiges UTF-8 werden abgelehnt, `notifications/initialized` wird still verarbeitet, fehlende Signale stehen in `degraded`. `contextra_ingest` gibt es nicht.
 
 ### 8.9 Algorithmenkatalog (`D-64`)
 

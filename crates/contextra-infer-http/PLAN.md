@@ -121,6 +121,13 @@ pub fn build(cfg: &ProviderConfig, audit: Arc<dyn EgressAuditSink>)
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** Rerank (Schritt 4) ruht.
+- **Phase 6.** `D-161`: Embedding bleibt optional; nicht lokale Endpunkte ohne Freigabe sind ein Startfehler. Hybrid nur nach Messgewinn (PS §6.6).
+
 Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
 Erledigt: 1 Fabrik, 2 Loopback-Default (ohne Proxy-Fall, siehe 5), 3 LLM-Module entfernt (Eintrag in der Entfernungsliste von `tests/arch` fehlt).
@@ -182,3 +189,4 @@ Die CLI hängt heute direkt am Client; die Umstellung läuft über `contextra` (
 | 10.12.2026 | `787b54087` | Schritte 1 und 2: `factory.rs` (Fabrik, Fingerprint, Fehlerklassen `is_retryable`), Loopback-Default; Tests `tests/factory.rs` | D-138, D-125 |
 | 10.12.2026 | `2d1f30338` | Schritt 3: LLM-Module samt Tests, Bench-Fall und `Local*`-Hilfstypen entfernt; Arch-Entfernungsliste (`tests/arch`) steht aus (fremdes Eigentum) | D-138, W-50 |
 | 11.12.2026 | `HEAD` | Gegenstück ports Schritt 5 (`F1.5`): `generate_stream` ohne `ConfigFingerprint`-Parameter, Test angepasst | RP-4 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

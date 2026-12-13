@@ -65,6 +65,12 @@ Keine im 1.0-Umfang.
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** `D-165`: aus dem Repository auslagern (statt nur aus `members`); Löschen von Dateien erst nach Sicherung bzw. Freigabe. Schritt 2 entfällt.
+
 Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot aus dem genannten Grund; danach die einfachste korrekte Umsetzung. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „Rückbau“ = Anteil gelöschter Zeilen.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
@@ -99,3 +105,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-144 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

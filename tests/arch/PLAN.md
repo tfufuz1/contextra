@@ -66,6 +66,14 @@ Keine.
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 2.** Kante `engine` → `text` erwarten; Gate: kein zweiter Tokenizer in `engine`.
+- **Phase 3.** Fassade: ≤ 20 `pub fn`, kein öffentliches `engine()`.
+- **Phase 5.** `u64::MAX`-Gate AST-basiert (`syn`) mit Allowlist; `#[ignore]`-Gate mit Befundnummer, Grund, Ablaufdatum (`D-169`). Jedes Gate einmal rot laufen lassen.
+
 Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot aus dem genannten Grund; danach die einfachste korrekte Umsetzung. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „Rückbau“ = Anteil gelöschter Zeilen.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
@@ -124,3 +132,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 10.12.2026 | `HEAD` | Schritt 10: Gate graph `G5` (`I-GRA-5`); Rot-Probe zeigte zunächst einen Fehler im Gate (Wurzelpfad enthält `tests/`), korrigiert | D-150 |
 | 11.12.2026 | `9bc4ebacf` | Schritt 4: Gate Fassade (`tests/fassade.rs`, I-FAS-1, I-FAS-2); rot mit `contextra-cli → contextra-infer-http`, Selbsttest | D-141 |
 | 11.12.2026 | `HEAD` | Ratsche `ENGINE_TEST_PORTIERUNG` 39 → 30 (Klassen C und T der Engine portiert) | P0.2 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

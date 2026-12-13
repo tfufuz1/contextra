@@ -110,6 +110,14 @@ Ziel: `analyze`, `AnalyzerConfig`, `Term`, `ANALYZER_VERSION`, `TextTail`, `Post
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 2.** `D-157`: leichter deutscher Stemmer, Mindestlänge für Komposita-Teile 5 (außer Fachvokabular), gefaltete Originalform zusätzlich, `ANALYZER_VERSION` erhöhen. Test zuerst: G-DE mit `Müllerstrasse`, `Muellerstrasse`, `Haftpflicht`, `Versicherungsvertrag`, `Kündigungsfristen`.
+- **Phase 2.** `D-156`: Index über `ChunkSlot` als einziger Textpfad für `engine` (numerische Term-IDs, Postings und Länge, `txt-`-Segmente, `k1` = 1,2, `b` = 0,75); Statistik nur über sichtbare Slots; Analyzer-Fingerabdruck liefern.
+- **Phase 2.** Schritt 9 (WAND) ruht.
+
 **Übergabe:** Vor der Weiterarbeit `HANDOFF.md` lesen. Nächster Schritt: Rest von Schritt 2 (Komposita-Golden), dann Schritt 3 (Engine; Persistenz wartet auf R-1, Speicherort der Analyzer-Version).
 
 | Nr. | Wurzel | Schritt | Test zuerst | Fertig, wenn | Größe |
@@ -165,3 +173,4 @@ Golden für den Analyzer; Property I-TXT-2 und I-TXT-4; Fuzz (vorhanden: zwei To
 - 2026-12-12: §10 Schritt 2, erster Teil (TG-12, TG-14, TG-16, TG-18): `analyzer.rs` mit `analyze`, `analyze_query`, `ANALYZER_VERSION = 1`, `analyzer_fingerprint`; Tests `tests/analyzer_golden.rs`, Fingerprint-Pin mit Rot-Probe. NFC über `unicode-normalization` (bereits im Lock). Kein Token-Längenlimit: ein langer Blob bleibt indexierbar, begrenzt durch `max_input_bytes`. Offen in Schritt 2: Golden mit ≥ 500 Komposita und ≥ 100 Negativfällen samt Prüfsummen (TG-21), alte Tokenizer `pub(crate)` (mit Schritt 7), `Box::leak` (TG-20). `cargo fuzz build` (nightly) ist grün.
 - 2026-12-12: §10 Schritt 4 crate-seitig (vorgezogen, ohne Engine): `tail.rs` (`TextTail`, `PostingSource`, `SegmentPostings`) und `search.rs`, Tests `tests/tail_search.rs` (Differenzial gegen Flat-Scan, I-TXT-2 mit Rot-Probe, I-TXT-6/7/8). Der Treffertyp heißt bis Schritt 7 `SlotHit`, weil `TextHit` noch vom Altpfad belegt ist. Die neuen Module hängen bis Schritt 7 am Feature `types-compat`. Vorbestehend: `--no-default-features` baut nicht (`memory_index.rs`). Offen: Engine-Umschaltung samt Schnellpfad-Zählern, Insert-Skalierung und Latenzmessung (`evidence/`).
 - 2026-12-12: `HANDOFF.md` angelegt (Stand, Reihenfolge des Rests, offene Rückfragen R-1 ff., Fallstricke).
+- 2026-12-13: Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code.

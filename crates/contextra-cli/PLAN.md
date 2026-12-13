@@ -118,6 +118,15 @@ Der Binary-Vertrag aus §5 und §6. Die Bibliothek `contextra_cli` bietet nur `r
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** `D-166`: `default-members`, `git rm --cached` für `target-vec`/`target-loom-vec`, `.gitignore` `target*`; README-Lizenzsatz (`D-167`). Historie nicht umschreiben ohne Freigabe.
+- **Phase 0.** Feature `gui` entfernen (`D-165`).
+- **Phase 3.** `ingest`, `search` mit Quelle, `doctor`; Vertrag PS §7.1, Exit-Codes nach `ErrorClass`.
+- **Phase 4.** `D-158`: `delete` physisch mit Bestätigung oder `--yes`, `--soft`, `purge`, Ausgabe des Nachweises; Grenze aus PS §6.4 in `--help`.
+
 Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. Tests starten das gebaute Binary.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe |
@@ -177,3 +186,4 @@ Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und d
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-143 |
 | 11.12.2026 | `d30be6a5f` | `src/mcp.rs` auf neue Fassade portiert; Start-Abgleich der Fingerprints entfällt bis `FA-02` | D-141, FA-01 |
 | 11.12.2026 | `9bc4ebacf` | Schritt 1 (Code, Tests; `E2E-2` noch nicht gelaufen): `mcp.rs` baut nur `ProviderConfig` und öffnet über `ContextraBuilder::with_provider`; Kanten `infer-http`, `ports` entfernt; Egress-Verstoß ist Startfehler (CL-2), Fingerprint aus der Fabrik (CL-3) | D-141, D-138 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

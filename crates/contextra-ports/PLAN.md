@@ -122,6 +122,12 @@ Ziel: Traits und ihre Datentypen; ≤ 50 `pub fn` (HEAD 37, erreicht, Zähltest 
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** Schritte 6–8 (Index-Traits, `StorageEngine`-Teilung, Reranker) ruhen, soweit Phase 2 keine Trait-Änderung für den Textpfad erzwingt (`D-156`).
+
 Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
@@ -195,3 +201,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 11.12.2026 | `HEAD` | Schritt 3 (`F1.8`): `QueryRewriter`/`ReportSigner` entfernt, Arch-Gate erweitert; Schritt 4 (`RP-1`): `ahash` entfernt | D-61, W-131, RP-1 |
 | 11.12.2026 | `HEAD` | Schritt 5 (`F1.5`): `generate_stream(prompt)` ohne `ConfigFingerprint`, Re-Export entfernt; Gegenstücke `infer-http`, `testkit`; Arch-Gate `f15_ports_ohne_config_fingerprint` | RP-4 |
 | 11.12.2026 | `HEAD` | Port `BackupSource` mit `BackupSet`, `BackupFile`, `BackupLease` (Drop gibt frei); synchron nach Port-Regel 1 (`D-72`), da Store-Seite `pin_current`/`file_leases().acquire` synchron sind; Konformanztest mit Attrappe in `testkit` | D-137, W-90, D-72 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

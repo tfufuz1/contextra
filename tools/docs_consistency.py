@@ -102,6 +102,8 @@ def normative_files(root: Path) -> list[str]:
              "tests/e2e/README.md", "docs/research/INDEX.md"]
     files += sorted(str(p.relative_to(root)) for p in (root / "docs/spec").glob("*.md"))
     files += sorted(str(p.relative_to(root)) for p in (root / "docs/entscheidungen").glob("0[6-9]-*.md"))
+    files += sorted(str(p.relative_to(root)) for p in (root / "docs/entscheidungen").glob("1[0-9]-*.md"))
+    files += ["docs/PRODUKTSPEZIFIKATION.md"]
     files += [f"{t}/PLAN.md" for t in plan_targets(root)]
     return [f for f in files if (root / f).exists()]
 

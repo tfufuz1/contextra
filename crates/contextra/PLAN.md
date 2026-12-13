@@ -83,6 +83,15 @@ Keine eigenen Formate.
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 1.** `PS-F18`, `D-163`: `engine()` auf `pub(crate)` oder entfernen; höchstens 20 `pub fn`.
+- **Phase 1.** `PS-F04`, `PS-F06`, `PS-F14`: Fassadentests über die öffentliche API (fehlender Pfad, Reopen nach `close` mit lebendem Handle, NUL und ungültiges UTF-8 abgelehnt).
+- **Phase 3.** `D-160`: `ingest_path`, `search_text`, `delete_source`, `purge` anbieten; `ingest` anbinden; Idempotenz über BLAKE3 je Quelle.
+- **Phase 4.** `D-158`: `delete_source` wartet auf `Purged` und liefert den Nachweis; `soft` ist Retire.
+
 Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot aus dem genannten Grund; danach die einfachste korrekte Umsetzung. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. „Rückbau“ = Anteil gelöschter Zeilen.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
@@ -129,3 +138,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 10.12.2026 | – | Fassade auf V3E-Engine-API neu (Kompilierfehler nach Engine-Umbau); `agent_memory`, `boot`, `query_rewriter` und Alt-Integrationstests entfernt; mcp/cli aus `default-members` (`FA-01`) | D-141, W-132 |
 | 11.12.2026 | `50a3ef406` | Alle Nutzer (`mcp`, `cli`, Bench) auf der neuen Fassade; `cli` öffnet nur über `contextra::open`. Offen für die Fassade: Lesezugriff auf den gebundenen Fingerprint durchreichen, sobald die Engine ihn hat (`FA-02`); Provider-Fabrik im Builder (Schritt 1) | D-141, FA-01, FA-02 |
 | 11.12.2026 | `9bc4ebacf` | Schritt 1 (Code, Tests; `E2E-2` noch nicht gelaufen): Builder ruft `contextra_infer_http::factory::build` (`with_provider`, `ProviderStatus`); Konfigurationsfehler → `InvalidInput`, vorübergehend unerreichbar → degradiert. Fingerprint ist jetzt der `D-138`-Digest statt `anbieter:modell:dim`. `cli` ohne Kanten `infer-http`, `ports`; Gate Fassade (I-FAS-1, I-FAS-2). Totes Feature `embedded` entfernt | D-141, D-138 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

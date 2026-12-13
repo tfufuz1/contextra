@@ -121,6 +121,12 @@ Ziel: `KeyManager` (`open`, `encrypt_*`, `decrypt_*`, `derive_file_key`), `KdfPa
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** `D-153`: Verschlüsselung at rest ist nicht Teil des MVP. Offene Schritte ruhen; nur Fehlerbehebungen.
+
 Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. Erledigte Schritte (1–4, 6–9) stehen nur noch in §15 und in `HANDOFF.md`.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
@@ -192,3 +198,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 11.12.2026 | – | Schritt 7: Befund am Code: alle `try_new`-Aufrufer außerhalb von `crypto` sind Testcode. `try_new` bleibt byte-identisch (Golden-Fixtures `format_golden_compat`, `csg2_format` grün), aber nur unter `cfg(any(test, feature = "test-utils"))`; `store` aktiviert das Feature nur als dev-dependency, Fuzz-Crate ebenso; `try_new_argon2id` privat. Statt Compile-fail-Doctest (Feature-Vereinigung macht ihn wirkungslos) prüft die CI `Release Feature Boundary` jetzt auch `test-utils` (Rot-Probe mit `--features contextra-crypto/test-utils`) | F1.6 |
 | 11.12.2026 | – | Schritt 9: restliche Prozessnotizen (`STAND`/`SESSION`/`ANCHOR`/`REVIEW-PASS`/`AI-NOTE`) entfernt; Kopf von `crypto.rs` und `lib.rs` sachlich korrigiert (Nonce-Suffix ist Zähler, `KDF`-Datei → `keys.hdr`, Nutzerliste). Keine Aufteilung: Produktionsteil von `crypto.rs` ≈ 420 Zeilen (< 600) | F1.6 |
 | 11.12.2026 | – | Schritt 8 abgeschlossen: Register-Eintrag `D-152` (Schlüsselzufall nur aus `OsRng`, Allowlist); `D-151` bleibt für RF-1 vorgemerkt | D-152 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

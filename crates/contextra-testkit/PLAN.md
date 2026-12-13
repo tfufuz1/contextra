@@ -130,6 +130,13 @@ Keine Stabilitätszusage. Wurzel-Reexporte für `InMemory*`, `ManualClock`, `Cra
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 4.** Canary- und Plattenscan-Helfer für G-DEL (WAL, Segmente, Quarantäne, Journal).
+- **Phase 5.** Hilfen für `kill -9`-Tests (G-DUR).
+
 | Nr. | Wurzel | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `RP-6` (1) | Storage-Suite um Snapshot-, `multi_get_at`- und Rollback-Fälle erweitern | Lauf gegen die heutige Attrappe ist rot (`TK-1`, `TK-2`) | Fälle + Mutanten | S |
@@ -190,3 +197,4 @@ Selbsttests je Double, Mutanten je Suite, Loom (`loom_erasure`, CI), Differenzte
 | 10.12.2026 | `HEAD` | Gegenstück graph `G5`: Konformanzfall `source_scope` (Rot-Probe durch Mutante), `in_memory_graph` liest über `SourceScope` | D-150 |
 | 10.12.2026 | `HEAD` | Gegenstück ports Schritt 2: `contract::{conformance, seal}` übernommen; `mint_witness_for_tests` prägt über `LayerScanner::scan` statt Port-Feature `testkit` und liefert `Result` | D-127 |
 | 11.12.2026 | `19d03dde0` | Schritt 3 zur Hälfte: Module liegen in `contract/`; offen ist nur der Lauf von `conformance::run_*_suite` gegen die Store-Implementierung (braucht dev-Kante zu `contextra-store`, Lockfile beachten) | D-127 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

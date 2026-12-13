@@ -144,6 +144,14 @@ Keine eigenen Plattenformate. Die Bytes von `CommitSeq` (u64 LE/BE je Schlüssel
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** `PS-F12`: eine `pub fn` entfernen oder auf `pub(crate)` setzen; das Limit 150 bleibt. Test: Zählgate grün.
+- **Phase 0.** Offene Schritte 7–9 (Codec, toter Code, Golden) ruhen, soweit keine Phase sie braucht.
+- **Phase 1.** `PS-F06`: Fehlervariante `Closed` am Ende von `ContextraError` anhängen (SPEC §4), mit `ErrorClass` und Exit-Code-Zuordnung. `ModelMismatch` ist vorhanden; Klasse „Eingabe“ per Test belegen.
+
 Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschrieben und ist rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
@@ -222,3 +230,4 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 
 | 11.12.2026 | `HEAD` | Schritt 8: 14 `pub fn` ohne Aufrufer entfernt (`is_enabled`, `strategy_for_signal`, `synthesized_from`, `explain_human_readable_with_params`, `try_reserve`, `refund`, `for_model`, `compute_u8`, `text_only`, `bytes_len`, `try_from_internal_offset`, drei Fehler-Konstruktoren; Varianten unverändert) samt Selbsttests; Zähltest ≤ 150; `ids`-Zusammenlegung ohne Beleg unterlassen; `HybridQueryBuilder`-Setter bleiben als Abfragevertrag für `V3E` | RP-4 |
 | 11.12.2026 | `HEAD` | Schritt 9: `provenance_roundtrip`, `provenance_empty_and_minimal`, `error_dto_json_golden` mit festen Draht-Strings (heutiger Draht als Referenz) | V1 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

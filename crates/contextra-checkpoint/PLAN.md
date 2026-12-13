@@ -96,6 +96,13 @@ Garantiegrenze: Kopien außerhalb des Datenverzeichnisses erfasst `erase` nicht.
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** `D-165`: weder bauen noch vermarkten, Reifegrad alpha. Schritte 4–6 ruhen.
+- **Phase 4.** Vor G-DEL prüfen und per Test belegen, dass keine Checkpoint-Kopien gelöschter Inhalte entstehen.
+
 | Nr. | Wurzel | Schritt | Test zuerst | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
 | 1 | RP-2, RP-1 | ✅ erledigt 11.12.2026 | – | – | S |
@@ -154,3 +161,4 @@ Crash-Tests mit `testkit::CrashVfs`, Roundtrip gegen den **echten** `LsmStorage`
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-137 |
 | 09.12.2026 | `plan/store-s9` | Gegenstück `store` Schritt 9 (`F4.2`, `W-90`): `FileLeaseRegistry`/`FileLeaseGuard` in `contextra-store::file_lease` bereit (`lease_blocks_erase_as_pending` grün) | W-90, D-137 |
 | 11.12.2026 | `HEAD` | Gegenstück ports: `BackupSource` synchron in `contextra-ports::backup`, `BackupLease` statt `Box<dyn Send>`; §5 angepasst | D-137, D-72 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

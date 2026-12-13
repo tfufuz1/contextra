@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 13 (synchronisiert mit MSA v5.0)
+# Contextra – Entscheidungsregister Rev. 14 (synchronisiert mit MSA v6.0)
 
 > **Aufgeteilt (2026-12-08).** Diese Datei ist nur der Index. Der Inhalt steht in den Teilen unter `docs/entscheidungen/`. Verweise wie „`docs/ENTSCHEIDUNGEN.md` `D-34`“ bleiben gültig. Kennung suchen: `tools/cc/lookup.sh D-34`.
 
@@ -13,6 +13,7 @@
 | [`docs/entscheidungen/07-rev13-widerspruchsregister.md`](entscheidungen/07-rev13-widerspruchsregister.md) | **Rev. 13:** Widersprüche `W-39`…, Rot-Team-Befunde, Auftragshypothesen `AS-01`…`AS-16` |
 | [`docs/entscheidungen/08-rev13-abdeckung-und-bericht.md`](entscheidungen/08-rev13-abdeckung-und-bericht.md) | **Rev. 13:** Abdeckungsmatrix, Zustands-, Fehler- und Besitzmatrix, Statusübertrag, Änderungsprotokoll der SPEC, Abschlussbericht |
 | [`docs/entscheidungen/09-capabilities-diff.md`](entscheidungen/09-capabilities-diff.md) | **Rev. 13:** Soll-Änderungen an `capabilities.toml` (nicht angewendet; Übernahme in `F0.5`) |
+| [`docs/entscheidungen/10-produktentscheidungen.md`](entscheidungen/10-produktentscheidungen.md) | **Rev. 14:** `D-153`…`D-170` aus `docs/PRODUKTSPEZIFIKATION.md`, §1o Supersede-Liste |
 
 **Namensraum.** `D-xx` bezeichnet ausschließlich Einträge dieses Registers; es ist **nicht** das `D-06` aus einer Konzeptquelle und nicht `V-D6` des Vectors. `W-xx` sind Widersprüche (`W-1`…`W-38` in Teil 5 §3, ab `W-39` in Teil 7). `AS-xx` sind die Hypothesen des Auftrags vom 2026-12-08 (im Auftrag `S-01`…`S-16` genannt; umbenannt, weil `S-xx` im Fehlerinventar schon vergeben ist).
 

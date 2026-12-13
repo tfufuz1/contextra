@@ -122,6 +122,13 @@ Ziel: `write_atomic_with`/`AtomicFileWriter`, `DurableFile`, `sync_file`, `sync_
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** Übrige offene Schritte ruhen.
+- **Phase 1.** `PS-F04`: Verhalten der Dateisystemklassifikation bei fehlendem Verzeichnis mit `store` abstimmen und testen.
+
 Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. **Vorbedingung für 3 bis 8:** Crash-Matrizen P3.6 und P4.2 des Stores sind grün (Wurzel §8.2), Golden/Fixtures ändern sich nicht (I-21).
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
@@ -191,3 +198,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt (2 804 Zeilen, 60 `pub fn`); zwei Atomic-Write-APIs als Defekt und `RP-8`-Zielzustand (`durable.rs` als Basis, `durability.rs`-Bausteine übernehmen, RF-7) aufgenommen; neue Schritte 5 bis 10 (`AtomicWriteOptions`, `sync_dir`-Einstieg, Umstellung der 12 `SYNC_AUSNAHMEN`, Windows-Runner, Fehlerinjektion); Schritte 1 bis 4 als erledigt markiert | D-129, Wurzel-PLAN Rev. 2 |
 | 11.12.2026 | `e92efe009` | Schritt 5: `AtomicWriteOptions { private, tmp_scheme }`, `TmpScheme::{Hidden, NewSuffix}` (`.{ziel}.{pid}.{seq}.tmp` bzw. `MANIFEST.new.<pid>.<seq>`, bytegleich zu `store`), `write_atomic_with`, `TmpScheme::sweep`; `FsOps::create_new` mit `private` (0600 bzw. Eigentümer-ACL ohne Fenster, `D-123`). Test `write_atomic_private_sets_0600_and_scheme`. **Aufrufer-Zählung 8.0:** `durability::*` außerhalb `sys`: 0; `durable::*`: nur `vector` (`write_atomic_bytes` in `index.rs`, `DurableError`/`DurableStep` in `error.rs`, `sweep_stale_tmp` in `hnsw/types.rs`, Re-Export `persistence::durable`). `pub fn` +4 (`tmp_path`, `sweep`, `create_with_opts`, `write_atomic_with`; Doku von `unique_tmp_path` korrigiert, kein `{rand}`-Anteil) | RP-8, D-123, I-21 |
 | 11.12.2026 | `34cef743f` | Schritt 6: neues Modul `dir.rs` mit `sync_dir`/`DirSyncStatus` (aus `durability.rs`); fehlendes Verzeichnis ist auch unter Windows `NotFound`; `DurabilityState::sync_dir` vergiftet nach Fehler und verweigert danach ohne zweiten `fsync`; `durable_flush_dir` aus der öffentlichen API entfernt (keine Aufrufer außerhalb `sys`, `pub fn` −1 netto 0). Store-`RealFs::sync_dir` delegiert. Tests `sync_dir_missing_dir_is_notfound`, `sync_dir_after_failure_poisons`, Store `real_fs_sync_dir_delegates_and_keeps_notfound` | RP-8, B-9, R-4 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

@@ -142,6 +142,12 @@ Wird `pub(crate)`: `inner_read`, `GraphInner`, `get_source_doc_id`, `insert_edge
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** `D-165`: nicht im Standardbuild, nicht beworben, Reifegrad deferred. Die offenen Schritte ruhen.
+
 Erledigt sind `G-1`…`G5`, `G5a`, `G5b`, `G5c`, `G6a` und `G6` (Nachweis in §15, Übersicht in `HANDOFF.md`). Der Rest von `GX-4` (Einzel-`apply`) ist in §3 geführt und wird über das Batching in `G7` angegangen. Je Schritt: Test zuerst (rot aus dem genannten Grund), direkt auf `main`.
 
 | Nr. | WP | Schritt | Test zuerst | Fertig, wenn | Größe |
@@ -213,5 +219,6 @@ Engine (ohne eigene Zeile, solange der Engine-Plan den Graph nicht führt): `Que
 | 10.12.2026 | `HEAD` | `G1`: Engine, Fassade, CLI, MCP ohne Graph-Symbole bestätigt; Arch-Gate `graph_entfernung` mit Selbsttest und Rot-Probe; Befunde `GX-9`, `GX-10`; R1–R3 vom Auftraggeber freigegeben | D-134 |
 | 10.12.2026 | `HEAD` | `G3`: Kodierer `CGE3`/`CGP3` (Golden-Fixtures, Proptests), Altformat → `UnsupportedStoreVersion`, defekte Datensätze/Schlüssel gezählt → `SegmentCorrupt` (kein eigenes `FormatIncompatible`, keine neue Fehlervariante); `DocId` immer 16 Byte; Attribute und Tx-Felder nicht kodiert (entfallen mit `G5`). `ArcSwap` durch Writer-`Mutex` + `published`-`RwLock` mit explizitem `publish()` ersetzt (`I-GRA-3`, Rot-Probe), Stresstest 1 000 Batches in `heavy`, 30 Läufe grün. Arch-Gate ohne `bincode`/`arc-swap`; `bincode` bleibt transitiv über `contextra-types` (offen, Typ-Crate). `pub fn` 104 → ≤ 100 durch Rückbau `set_storage`, `persist_*` crate-intern; Fuzz-Ziel repariert | D-134 |
 | 10.12.2026 | `HEAD` | `G2`: `cascade`, `community`, `hyperedge`, `path_rag`, `percolation`, Feature `graph-connectivity-health`, `GraphMutationError`, ungelesene `communities` entfernt; Ports ohne `graph.rs`, `CommunityResolver`, `path_rag_at`; Typen ohne `PathRag`; 18 Testdateien, 1 Bench gelöscht, `binary_edge_regression` nur noch binär; `neighbors_with_weights` als inhärente Methode für die CSR-Proptests behalten. Gate „entfallene Module“ und Sperrklinke `pub fn` ≤ 100 (gemessen; Abweichung vom Planwert 80, Senkung auf 60 in `G4`). Teile davon landeten durch Fremd-Commit `a591b439b` vorzeitig auf `main`. | D-134 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 
 - 2026-12-11 Partnerschritt `types` 7 (`RP-7`): `contextra_types::codec` liegt vor. Schritt 2 (Leser auf `ByteReader`) angelegt; Golden vor der Umstellung. Der Graph-`Reader` ist einer der fünf handgebauten Leser.

@@ -493,6 +493,12 @@ Regeln: Teildateien je Slot-Bereich mit ≤ 64 MiB (`D-98`). Für G1-gesperrte S
 
 ## 10. Entscheidungsfragen (geschützte Dateien, Plattenformat)
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** `D-161`: nicht Teil des BM25-Standardpfads. `erase_and_persist` (ohne Aufrufer) löschen (`D-165`). Weitere Vektor-Arbeit nur für den optionalen Hybrid nach Messung.
+
 Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat. Laut `CLAUDE.md` braucht jeder eine Rückfrage, bevor ein Arbeitspaket sie umsetzt.
 
 | Nr. | Frage | Empfehlung | Betrifft |
@@ -608,3 +614,4 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | 12.12.2026 | VEC-WP-30 (G-05) | `retire` markiert nicht mehr im geteilten Graphen: ein unveröffentlichtes `retire` änderte die HNSW-Ergebnisse alter Stände (`I-VEC-6`), der Flat-Pfad nicht. Sichtbarkeit regelt auf beiden Pfaden allein `allowed`; der Graph zählt nur für die 20-%-Schwelle (Variante nach Rückfrage E-1, noch nicht in `D-122` vermerkt). Zuerst rot: `unpublished_retire_does_not_change_reader_results`. Ohne Markierung bleiben Knoten als Wegpunkte erhalten, eine Kanten-Reparatur beim `retire` entfällt. |
 | 12.12.2026 | VEC-WP-30 (L-VEC-2) | Loom `reader_races_retire_and_publish_build` (`tests/loom_publish.rs`), Rot-Probe: ohne zugelassenen neuen Stand schlägt das Modell fehl (R-12). `deletion_ghost_pointer_proptest` (`tests/retire.rs`): nach Neuaufbau liefert die Suche keinen zurückgezogenen Slot. | `I-VEC-3`, `I-VEC-6` |
 | 12.12.2026 | VEC-WP-24 (Teil) | Anfrageprüfung auf allen Suchpfaden: `k = 0`, `k > MAX_SEARCH_K`, NaN/Inf ⇒ `InvalidInput`, falsche Dimension ⇒ `DimensionMismatch`, auch bei leerem `allowed` (vorher leeres Ergebnis bzw. nur auf dem HNSW-Pfad geprüft). Zuerst rot: `search_rejects_invalid_requests_on_every_path`. **Offen:** `SearchHit` (mit Engine, `G-08`). **Kante Engine:** `candidate_k = 4·k` (`collection/mod.rs`) überschreitet `MAX_SEARCH_K` ab `k > 2500` und degradiert dann das Vektorsignal; die Engine soll begrenzen. `MAX_SEARCH_K` ist zudem in `vector`, `text` (10 000) und `types` (1 000) verschieden definiert. |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

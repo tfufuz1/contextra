@@ -1,3 +1,5 @@
+> **Überholt seit 13.12.2026.** Nicht normativ. Es gilt `docs/PRODUKTSPEZIFIKATION.md`; die Aussage dieses Exports, alleinige Grundlage zu sein, ist aufgehoben.
+
 # Contextra – Spezifikation
 
 Stand Dec 9, 2026 · Ersetzt alle früheren Spezifikations-, Entscheidungs-, Widerspruchs- und Befundsdokumente vollständig · Normativ; Werte ohne Messung sind als Ziel gekennzeichnet.

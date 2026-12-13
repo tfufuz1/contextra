@@ -1,4 +1,4 @@
-<!-- Teil von docs/SPEC.md (MSA v5.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
+<!-- Teil von docs/SPEC.md (MSA v6.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
 # SPEC Teil 5: Betrieb, CI, Arbeitsplan
 
 ## 9. Ressourcen, Plattformen, Betrieb
@@ -56,15 +56,15 @@ Je PR blockierend auf `ubuntu-latest`, `macos-latest`, `windows-latest`: `fmt --
 | Gefilterte Suche 1 % | 809 µs | ≤ 150 µs (`D-43`, `D-53`) |
 | Recall@10 auf echten Embeddings, `ef=64` | 0,604 nur Zufallsdaten | ≥ 0,95; CI-Fixture 5 000 × 384 f16, R1 ≥ 25 000 Chunks (`D-121`, `D-122`) |
 | **Flat-Scan 20k×384 SQ8 + Rescoring** | – | p50 ≤ 1 ms (`D-53`); Schwelle selbst ist Ziel (`E-V1`) |
-| Hybrid-Query 100k×384 | nicht gemessen | p50 ≤ 2 ms, p99 ≤ 8 ms, ≤ 256 KiB Heap (`D-44`) |
+| Hybrid-Query 100k×384 | nicht gemessen | BM25: p50 ≤ 10 ms, p95 ≤ 30 ms (`D-153`) |
 | **`recall` (Packer) über 50 Kandidaten** | – | ≤ 0,5 ms zusätzlich zur Hybrid-Query (`D-52`) |
 | Hyperedge-Insert | 515 µs/Kante | ≤ 5 µs (`D-45`, nur für Feature `graph`) |
 | Analyzer kurz DE | 3,68 µs | ≤ 2,5 µs (`D-45`) |
 | **Ingest ohne Embedding** | – | ≥ 2000 Chunks/s Markdown, ≥ 200 Seiten/s PDF-Text (`D-50`) |
 | **Re-Ingest unveränderter Ordner** | – | 0 Embedding-Aufrufe, ≥ 10× schneller als Erst-Ingest (`D-51`) |
-| **RSS 100k Chunks × 384 d** | – | ≤ 512 MiB ohne Modell (`D-55`) |
+| **RSS 100k Chunks × 384 d** | – | Pflicht ≤ 1 GiB, Ziel ≤ 512 MiB, nur BM25 (`D-153`) |
 | **Query-p99 während Compaction** | – | ≤ 2× Leerlauf-p99 (`D-55`) |
-| **Kaltstart bis erste Antwort (100k Chunks)** | – | ≤ 1 s ohne Modell-Laden, gilt ab `V4` (`D-42`, `D-53`, `W-100`) |
+| **Kaltstart bis erste Antwort (100k Chunks)** | – | erste Suche Pflicht ≤ 5 s, Ziel ≤ 2 s (`D-153`) |
 | Recall@10 bei ≤ 20 % gelöschten Knoten (Reparatur), darüber Neuaufbau | 0,436 nach 50 % (`partial_rebuild`, Zufallsdaten) | ≥ 0,95 auf echten Embeddings (`D-122`) |
 | **Argon2id-Ableitung** | – | ≤ 1 s mit Defaults (`D-63`) |
 | **`fsync` je Commit (B-1)** | 4–5 je Dokument (`A-05`, Code) | ≤ 1 je Commit-Batch, `strace -c` (`D-67`) |
@@ -92,9 +92,11 @@ Der Binary-Vertrag (Unterbefehle, Flags, JSON-Form, Umgebungsvariablen) steht in
 | `GUI-A3` | Löschen wirkt: einfügen, finden, `erase` über die GUI-Schicht, Suche leer | Linux |
 | `GUI-A4` | Dry-Run stimmt: angezeigte Dokumentzahl entspricht der tatsächlich gelöschten | Linux |
 
-### 10.5 Eval-Suite und Freigabe (`D-59`, `D-121`)
+### 10.5 Eval-Suite und Freigabe (`D-170`, PS §9)
 
-`contextra eval` misst Recall@k, MRR, nDCG@10, p50/p95/p99 auf Goldsets und meldet N und Teststärke. Pflicht-Goldsets: (a) deutscher Unternehmenskorpus mit 450 Fragen (≥ 20 % ohne Antwort) auf ≥ 25 000 realen Chunks; (b) Repo-Korpus mit ≥ 60 Fragen. **Freigabe:** Nicht-Unterlegenheit gegenüber dem letzten Release — Δ nDCG@10 ≥ −0,02 und Δ Recall@10 ≥ −0,02 (einseitiger gepaarter t-Test, α = 0,05) auf dem zusammengelegten Goldset, p95 ≤ +20 %. **Verbesserungen** (neuer Default) brauchen Δ ≥ +0,02 mit gepaartem t-Test und Benjamini-Hochberg-Korrektur über alle Varianten des Experiments. Unter 450 Fragen ist das Ergebnis `INVALID`; das blockiert `F4.1`, nicht einzelne PR. Recall-Gates laufen auf eingefrorenen echten Embeddings; Zufallsvektoren nur als Belastungstest.
+**MVP.** Realkorpus im Repository, ≥ 50 handgeprüfte Abfragen, unabhängige Python-BM25-Referenz; Messgrößen R@10, MRR, nDCG@10, Median- und Maximal-Nutzlast; ein gesättigter Benchmark ist kein Beleg. Gates G-BUG, G-DE, G-MEM, `E2E-0`, G-RET, G-DEL, G-DUR, G-INJ, G-UX (PS §9.1) laufen gegen das Release-Binary ohne `#[ignore]`.
+
+**Nach dem MVP** (kein Freigabe-Gate): `contextra eval` misst Recall@k, MRR, nDCG@10, p50/p95/p99 auf Goldsets und meldet N und Teststärke. Pflicht-Goldsets: (a) deutscher Unternehmenskorpus mit 450 Fragen (≥ 20 % ohne Antwort) auf ≥ 25 000 realen Chunks; (b) Repo-Korpus mit ≥ 60 Fragen. **Freigabe:** Nicht-Unterlegenheit gegenüber dem letzten Release — Δ nDCG@10 ≥ −0,02 und Δ Recall@10 ≥ −0,02 (einseitiger gepaarter t-Test, α = 0,05) auf dem zusammengelegten Goldset, p95 ≤ +20 %. **Verbesserungen** (neuer Default) brauchen Δ ≥ +0,02 mit gepaartem t-Test und Benjamini-Hochberg-Korrektur über alle Varianten des Experiments. Unter 450 Fragen ist das Ergebnis `INVALID`; das blockiert `F4.1`, nicht einzelne PR. Recall-Gates laufen auf eingefrorenen echten Embeddings; Zufallsvektoren nur als Belastungstest.
 
 ### 10.6 Werte mit Messvorbehalt (`D-117`)
 
@@ -106,7 +108,7 @@ Jeder Wert hier ist ein **Ziel**. Er gilt als Default, bis das Experiment auf R1
 | HNSW-Neuaufbau-Anteil | 20 % gelöschte Knoten | `E-V2`: Kadenz 10/15/20/25 %, 4 Seeds, 500 Anfragen, R1 | letzter Punkt mit Recall@10 ≥ 0,95 | `F3.4` |
 | Filter-Umschaltgrenze | `|allowed| ≤ flat_threshold` | `E-V3`: Selektivität 0,1/1/5/20 %, 500 Filteranfragen | gemessene Grenze | `F3.4` |
 | Fusion | RRF `k = 60`, 1,0/0,65/0,35 | `E-F1`: CC `α ∈ {0,3…0,8}`, RRF `k ∈ {10, 20, 60}`, Goldset §10.5 | RRF bleibt | `F2.5` |
-| BM25 `k1`/`b` | 1,5 / 0,75 | `E-T1`: `k1 ∈ {0,9; 1,2; 1,5}`, `b ∈ {0,4; 0,75}` | Bestand | `F3.5` |
+| BM25 `k1`/`b` | 1,2 / 0,75 (`D-156`) | `E-T1`: `k1 ∈ {0,9; 1,2; 1,5}`, `b ∈ {0,4; 0,75}` | Bestand | `F3.5` |
 | `heading_path`-Gewicht | 2,0 | `E-T1` | 1,0 | `F3.5` |
 | `chars_per_token` | 3,0 | `E-P1`: 1 000 deutsche Chunks, Tokenizer von ≥ 3 Modellfamilien; p95-Budgetüberlauf ≤ 5 % | Tabelle je Modell | `F2.3` |
 | MMR, Nachbar-Expansion | aus | `E-P2`: 350 QA-Fälle unter 1 500/3 000 Tokens | aus | `F2.3` |
@@ -117,9 +119,23 @@ Jeder Wert hier ist ein **Ziel**. Er gilt als Default, bis das Experiment auf R1
 | Worker-Speicherlimit | 512 MiB | 95. Perzentil PDF-Korpus | 1 GiB | `F2.1` |
 | Rerank-Latenz | p50 ≤ 100 ms bei 50 Paaren | `E-R1`, R1 | Rerank bleibt aus | `F3.3` |
 
-## 11. Arbeitsplan (`D-47`, `D-115`; 1 WP = 1 PR oder eine Folge von PR-Schritten aus `PLAN.md`)
+## 11. Arbeitsplan (`D-168`, PS §10)
 
-Reihenfolge nach Nutzwert und Abhängigkeit. Ein WP endet an seinem Gate. Die Schritte stehen in den `PLAN.md` der betroffenen Crates (§10 dort); dieser Plan nennt nur Inhalt und Gate.
+Jede Phase endet mit einem Gate, dessen Nachweis reproduzierbar im Repository liegt. Die Schritte stehen in §10 der `PLAN.md` je Crate, Abschnitt „Rev. 14“.
+
+| Phase | Inhalt | Crates (`PLAN.md`) | Exit-Gate |
+| --- | --- | --- | --- |
+| 0 Hygiene | Entscheidungen festhalten, Git-Artefakte entfernen, `default-members`, Reifegrade, README, Feature-Freeze, F-12, F-13 | `types`, `store`, `cli`, `mcp`, `gui`, `graph`, `checkpoint` | `cargo build` baut das Produkt; Index ohne `target*`; Doku-Gate grün |
+| 1 Kernfehler | F-02, F-04, F-05, F-06, F-07, NUL-Prüfung, `engine()` schließen | `engine`, `store`, `contextra`, `mcp` | G-BUG |
+| 2 Textsuche | `contextra-text` in die Engine, `TextTail` löschen, Stemmer, Analyzer-Fingerabdruck | `text`, `engine`, `tests/arch` | G-DE, F-01-Test, Referenz innerhalb 0,01 R@10 |
+| 3 Ingest und CLI | Fassaden-Ingest, Chunker, `recall`-Quelle, CLI `ingest`/`search`/`delete`/`purge`, MCP-Format | `ingest`, `contextra`, `engine`, `cli`, `mcp`, `tests/e2e` | `E2E-0`, Median-Nutzlast < 2 KB, G-UX |
+| 4 Löschung und Schutz | physisches `delete`, `--soft`, `purge`, Verifikation, MCP-Sperre, Begrenzer, Angriffsset | `engine`, `contextra`, `cli`, `mcp`, `testkit` | G-DEL, G-INJ |
+| 5 Messung | Realkorpus, Referenz, 20k/100k Chunks, `kill -9` in CI, Loom, AST-Gate `u64::MAX` | `contextra-bench`, `tests/arch`, `tests/e2e`, `store` | G-RET, G-MEM, G-DUR |
+| 6 Nutzertest | fünf Personen; Hybrid-Messung, falls lokales Modell vorhanden | – | Protokoll und Entscheidung dokumentiert |
+
+### 11.1 Frühere Arbeitspakete (Zuordnung, nicht mehr Reihenfolge)
+
+`PLAN.md` und Fehlerinventar führen noch die WP-Kennungen aus Rev. 13. Maßgeblich für Reihenfolge und Umfang ist die Phasentabelle; ein WP, dessen Inhalt keiner Phase dient, ruht.
 
 | Nr. | WP | Inhalt | Crates (`PLAN.md`) | Gate |
 | --- | --- | --- | --- | --- |
@@ -159,4 +175,4 @@ Erledigt oder aufgegangen: `F0.1` (Rot-Tests `E2E-0`…`E2E-3` liegen in `tests/
 
 ## Anhang A – Entscheidungsregister
 
-Entscheidungen (`D-01`…`D-148`), Wortlaut aller Errata (`E-xx`), Prüfaufträge (`PA-xx`) und Widersprüche (`W-xx`) stehen ausschließlich in [`docs/ENTSCHEIDUNGEN.md`](../ENTSCHEIDUNGEN.md) (Rev. 13). Befunde stehen in [`docs/fehlerinventar.md`](../fehlerinventar.md). Dieser Anhang führt keine Kurzfassung.
+Entscheidungen (`D-01`…`D-170`), Wortlaut aller Errata (`E-xx`), Prüfaufträge (`PA-xx`) und Widersprüche (`W-xx`) stehen ausschließlich in [`docs/ENTSCHEIDUNGEN.md`](../ENTSCHEIDUNGEN.md) (Rev. 13). Befunde stehen in [`docs/fehlerinventar.md`](../fehlerinventar.md). Dieser Anhang führt keine Kurzfassung.

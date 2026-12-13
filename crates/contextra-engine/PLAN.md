@@ -110,6 +110,19 @@ Garantiegrenze: Die Engine bietet heute nur Retire. Physische Löschung ist erst
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 1.** `PS-F02`: `prepare_write` vergleicht den Fingerprint und liefert `ModelMismatch`; Writes ohne Vektor bleiben erlaubt.
+- **Phase 1.** `PS-F05`: `ExpectedVersion::Any` ist Last-Writer-Wins mit begrenzten Wiederholungen. Test: 32 parallele Upserts gelingen; bei `Exactly(1)` genau einer.
+- **Phase 1.** `PS-F07`: abweichendes `create_collection` liefert `ModelMismatch`; Umbinden nur über `reembed_bind_fingerprint`.
+- **Phase 1.** `PS-F06`: Handles nach `close()` liefern `Closed`.
+- **Phase 2.** `PS-F01`, `D-156`: `TextTail`, `tokenize_deterministic` und eigenes BM25 löschen, `contextra-text` anbinden, Neuaufbau bei abweichendem Analyzer-Fingerabdruck. Abnahme: 5.000 Upserts, RSS-Zuwachs zwischen 1.000 und 5.000 ≤ 20 MB, auch nach Neustart. Ersetzt Schritt 14.
+- **Phase 3.** `PS-F08`: Treffer und `recall` tragen Quelle und Seite aus dem Manifest.
+- **Phase 3.** `PS-F10`: `supersedes`-Pfad und Stichtagsversprechen entfernen; Schritt 7a entfällt.
+- **Phase 4.** `D-158`: `erase` nach Retire findet die Slots über den Quellendatensatz (ersetzt die offene E2-Frage); `purge` für weich gelöschte Quellen; `PS-F11`: Erase-Freigabe tatsächlich setzen.
+
 Ein Schritt = ein Commit auf `main`; Test zuerst.
 
 | Nr. | Wurzel | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe |
@@ -212,3 +225,4 @@ Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das
 - 2026-12-12 (Schritt 14, Messung): Der Applier läuft auf dem Store-Thread ohne Tokio-Laufzeit, `maybe_spawn_hnsw_build` im Applier lief deshalb nie; der Aufbau wird jetzt zusätzlich von `run_vector_signal` angestoßen. Neu `CollectionHandle::vector_index_idle()` (kein Aufbau läuft oder ist fällig); `scale-100k` wartet darauf, bevor es misst, und meldet `settle_secs`, `settled`, `recall_at_10` (exakter Kosinus-Scan, 20 Anfragen). `ef_search = max(4·candidate_k, 200)`. Messung 30 000 × 128 (gleichverteilt, Release): Insert 18–23k docs/s; Suche p50 2,3 ms, Recall@10 0,755 (ef 50: 0,395). Auf unstrukturierten Zufallsvektoren schlägt HNSW den Flat-Scan bei 30k nicht; die Aussage zu den Bench-Zielen (Schritt 14) bleibt offen, bis ≥ 100k und ein Korpus mit Struktur gemessen sind.
 - 2026-12-12 (Schritt 14, Korrektur): Der Aufruf von `maybe_spawn_hnsw_build` in `search/signals.rs::run_vector_signal` lief unter `rayon::join` ohne Tokio-Handle und kehrte still zurück; der Aufbau wurde nie angestoßen. Der Aufruf steht jetzt in `CollectionHandle::search` in der `spawn_blocking`-Closure nach `check_not_expired`. Test `collection::tests::suche_stoesst_hnsw_aufbau_an` (vorher rot: `vector_index_idle` blieb 10 s `false`); `VectorState::with_thresholds` ist dafür `pub(crate)`. Die vorige Zeile („stößt `run_vector_signal` an“) gilt damit nicht mehr.
 - 2026-12-12 (Schritt 14, Teil 2, Text): `CollectionViewState.text_tail` ist ein `TextTail` (Tokens je Slot für Freeze/Cutover, Postings `term -> (slot, tf)`, dichte Längen je Slot). `run_text_signal` iteriert nur die Postings der Query-Terme; Dokumentzahl und mittlere Länge bleiben strikt über `scope.allowed` (I-ENG-8). Tests `apply::views::text_tail_tests`, Engine-Suite grün. Vektor: `ef_search` mindestens 800 (`contextra_vector::recommended_ef`), Recall@10 30k×128 von 0,755 auf 1,0 (`evidence/2026-12-12-hnsw-recall/`). Messung `scale-100k` 30 000 × 128 (Release, Laptop): Hybrid p50 28,4 → 9,4 ms, p99 32 → 10,8 ms; Vektorsuche p50 schwankt 2–29 ms zwischen Läufen (HNSW-Aufbau noch im Hintergrund). Offen: Text-Postings leben nur im RAM (Wiederaufbau aus Frames beim Öffnen), kein Segmentformat; 100k-Messung gegen das Gate p50 ≤ 2 ms steht aus.
+- 2026-12-13: Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code.

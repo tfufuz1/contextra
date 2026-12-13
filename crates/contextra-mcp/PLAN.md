@@ -133,6 +133,16 @@ Umgebungsvariablen liest nur die CLI und füllt `ServerOptions`. Ziel höchstens
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** `D-166`: in `default-members` aufnehmen (Root-`Cargo.toml`).
+- **Phase 1.** `PS-F14`: NUL und ungültiges UTF-8 ablehnen. `PS-F15`: `notifications/initialized` ohne Antwort und ohne WARN.
+- **Phase 3.** Trefferformat nach PS §6.5 mit Quelle, Abschnittspfad, Chunk-Index, Seite, `degraded`; `k` ≤ 50, Standard 10. Kein `contextra_ingest`.
+- **Phase 4.** `D-158`: `contextra_delete` meldet `state: "retired"`, `physically_erased: false`; `contextra_erase` nur mit `--allow-write --allow-erase` und `confirm: true`.
+- **Phase 4.** `D-162`: Sitzungsbegrenzer (≥ 128 Bit, Hex), Ablehnung bei Vorkommen im Inhalt, Angriffsset PS §9.4 (G-INJ).
+
 Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
 Erledigt: Kante zu `rank` entfernt (früher Schritt 5), Portierung auf `CollectionHandle`.
@@ -197,3 +207,4 @@ Reihenfolge: 6, 7, 1, 2, 8, 3, 9, 4, 10. Die Schritte 6 und 7 hängen von nichts
 | 10.12.2026 | `15b2aa8a7` | Portierung auf V3E-API (`CollectionHandle`), Lücken als `CapabilityUnsupported`; Ein-Chunk-Schreiben | FA-01…FA-05 |
 | 11.12.2026 | `50a3ef406` | Partner `cli` portiert, baut wieder; `mcp`/`cli` außerhalb von `default-members` | FA-01, FA-04, FA-05 |
 | 11.12.2026 | `HEAD` | Partner `engine` Schritt 1: `erase` mit `AwaitLevel`; `await=purged` freigeschaltet (Löschkern), Stufen `retired/gated/purging/purged`, `gated` aus der erreichten Stufe statt fest `true` | D-101, EN-1 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

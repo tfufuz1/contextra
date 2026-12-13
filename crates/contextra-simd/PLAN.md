@@ -107,6 +107,12 @@ Distanzfunktionen (frei und als `Dispatcher`-Methoden), `DistanceMetric`, `SimdE
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 0.** Kein Beitrag zum MVP-Pfad (BM25); offene Schritte ruhen, nur Fehlerbehebungen.
+
 Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
@@ -169,3 +175,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 09.12.2026 | `dcab29186` | Schritt 1 (`F1.3`) im Crate: `all_finite` aus Tabelle, Dispatch und Kernels entfernt; Tests `no_finite_check_in_kernels`, `kernel_ulp_randlaengen` | D-130 |
 | 09.12.2026 | `c436bdfc0` | Schritt 1 abgeschlossen: `validate_vector` aus simd entfernt; Bench-Gate 384 d wegen Hostlast nicht belastbar | D-130 |
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt (3 955 Zeilen, 40 `pub fn`, Ziel erreicht); `bytemuck` ungenutzt (`RP-1`, Schritt 3); `types-compat` ohne Nutzer, Entfernung statt „Welle 6“ (Schritt 4); SAFETY-Gate (Schritt 5), `dispatch.rs`-Aufräumen mit Messvorbehalt (Schritt 6), Messschritt (Schritt 7); Garantiegrenze „keine Bitgleichheit zwischen Befehlssätzen“ aufgenommen | D-130, Wurzel-PLAN Rev. 2 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

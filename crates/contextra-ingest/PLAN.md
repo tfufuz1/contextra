@@ -149,6 +149,14 @@ Dazu `pub fn detect_injection(text: &str) -> bool`. Alle übrigen Module werden 
 
 ## 10. Umsetzungsschritte
 
+### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
+
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+
+- **Phase 3.** `D-159`: Schritt 2 auf PS §6.3 umstellen (Überschriften 1–3 hart, Ziel 1.000, Maximum 2.000, Zusammenlegen unter 200 Zeichen). Golden-Tests.
+- **Phase 3.** Reihenfolge TXT/Markdown, PDF, DOCX; Größenlimits (IG-1) vor dem Anbinden an CLI und MCP; eine Quelle je Commit-Batch.
+- **Phase 3.** E-Mail, RST, LaTeX, Archive, PII und Hintergrund-Worker ruhen.
+
 Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
 Erledigte Schritte (1, 6) stehen nur in §15; die Tabelle listet ausschließlich offene Schritte.
@@ -211,3 +219,4 @@ Reihenfolge: 2, 7, 8, 4, 9, 5, 3. Schritt 8 (IG-1) muss vor jedem Anschluss an `
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-139 |
 | 11.12.2026 | – | Schritt 6 (`F0.6`): `Tabular`/`Structured`-Chunker samt Optionen, `stubs.rs` mit `#[path]`, `FallbackChunker`, `SafeZipReader`, `tests/ole_support`, Strukturfixtures, CSV/JSON-Benches und `MODULE.md` entfernt; Formate ohne Strategie fallen auf `prose`; Kopfkommentare Ring 2; `README.md` neu (netto −3 000 Zeilen) | D-139 |
 | 10.12.2026 | `bf3383491` | Schritt 1 (`F0.6`): Member, Ring 2, Nicht-1.0-Formate samt Tests und Fuzz-Targets entfernt; `zip`/`lopdf` auf gepatchte Versionen; verschluckte Fehler und `allow(indexing_slicing)` im Produktionscode beseitigt | D-139, D-108 |
+| 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |

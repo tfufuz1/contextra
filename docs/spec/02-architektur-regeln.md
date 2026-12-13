@@ -1,4 +1,4 @@
-<!-- Teil von docs/SPEC.md (MSA v5.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
+<!-- Teil von docs/SPEC.md (MSA v6.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
 # SPEC Teil 2: Architektur und Engineering-Regeln
 
 ## 3. Ziel-Architektur
@@ -34,6 +34,8 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `tests/e2e` | T | Produkt-Abnahme `E2E-0`…`E2E-3` gegen das Release-Binary | – | – | behalten (`D-147`) | ✔ | ✔ | ✗ | – | `F0.4` |
 
 **Nach 1.0 (je mit §3.3):** `contextra-py` (PyO3, nach API-Freeze), `privacy-lite`, `graph` als Default, `gui`, weitere Ingest-Formate, Sandbox für den Ingest-Worker.
+
+**Rev. 14 (`D-155`, `D-156`, `D-160`, `D-163`, `D-165`).** `engine` → `text` ist Zielkante und wird Pflicht (Phase 2); `contextra` → `ingest` kommt in Phase 3. `contextra-store` ist eingefroren (nur Fehlerbehebung). `contextra-graph` und `contextra-checkpoint` gehören nicht zum Standardbuild, `contextra-gui` wird aus dem Repository ausgelagert. `contextra-mcp` und `contextra-cli` gehören in die `default-members`. Reifegrade (PS §8.3): `checkpoint` alpha, `graph` deferred, `bench` alpha, `contextra`, `sys`, `types`, `testkit` beta. Die Übernahme in `capabilities.toml` braucht eine Freigabe.
 
 ### 3.2 Rückbau (`D-109`, `D-115`)
 

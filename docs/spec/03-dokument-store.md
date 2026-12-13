@@ -1,4 +1,4 @@
-<!-- Teil von docs/SPEC.md (MSA v5.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
+<!-- Teil von docs/SPEC.md (MSA v6.0). Index: docs/SPEC.md. Nur diesen Teil lesen. -->
 # SPEC Teil 3: Dokumentmodell, Löschung, Store, MVCC
 
 ## 5. Dokumentmodell, Löschung und Collections
@@ -48,11 +48,22 @@ Ziele `Document | Collection | Tenant`:
 
 ---
 
+### 5.6 Löschen im Produkt (`D-158`, PS §6.4)
+
+- **Quellendatensatz.** Je Quelle hält der Store Pfad, BLAKE3-Hash, Änderungszeit, Typ und Status `aktiv | retired | purged` (PS §6.8). Er überlebt ein Retire, damit `purge` die betroffenen Slots findet. Neues Format auf der Platte: `store_format` wird erhöht (`D-92`).
+- **CLI `delete`** ruft `erase` (Grund `user_request`) auf, wartet auf `Purged`, scannt alle Dateien des Datenordners (WAL, Segmente, Quarantäne, Journal) nach Inhaltsmarken und gibt Dateizahl, Vorkommen und Zeitpunkt aus. `--soft` ist Retire (§5.2); `purge` entfernt alle weich gelöschten Quellen.
+- **MCP** nach PS §6.4 (`contextra_delete` nur Retire; `contextra_erase` mit `--allow-write --allow-erase`).
+- Die Grenze aus §5.5 steht wortgleich in Produkttext und `--help`.
+
+---
+
 ## 6. Store, MVCC, Ports, Checkpoint
 
 ### 6.1 Leitlinie (`D-60`)
 
 Der eigene LSM-Store bleibt und wird zum **Rückgrat der Verschmelzung** (`D-67`, `D-69`; ersetzt `D-60`): Er vergibt `CommitSeq`, schreibt den typisierten Batch-Frame und führt den verschmolzenen Flush aus, der SST und Index-Segmente in einem Manifest-Eintrag festschreibt. Ein `redb`-Adapter ist kein Austauschkriterium mehr; die Kernbefunde liegen in `engine` und `vector`.
+
+**Rev. 14 (`D-155`).** Der Store ist eingefroren: nur Fehlerbehebungen und Tests. Rückfall-Kriterien in PS §6.1.
 
 ### 6.2 MemTable (`S-01`, `D-41`) — umgesetzt
 
