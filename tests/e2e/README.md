@@ -7,7 +7,7 @@ cargo test -p contextra-e2e --features acceptance --locked
 
 `CONTEXTRA_BIN` ersetzt `target/release/contextra`. Ohne `--features acceptance` läuft kein Test.
 
-**Status (Register Rev. 13, `D-147`):** Die Tests sind am HEAD rot, weil das Binary nur `gui` und `mcp` kennt (`BX-01`). Grün werden sie in der Reihenfolge `F0.2` (`E2E-2`), `F0.4` (`E2E-0` Text, `E2E-1`, `E2E-3`), `F2.1` (`e2e_0_pdf_docx`). Ab `F0.5` laufen sie als blockierender CI-Job auf drei Betriebssystemen. Plan: `tests/e2e/PLAN.md`, Gegenstück `crates/contextra-cli/PLAN.md`.
+**Status (Stand WP5):** `e2e_1_mcp_delete_removes_all_chunks` ist grün. `e2e_0_ingest_search_delete_restart` läuft durch `ingest`, `search` und den ersten physischen `delete` (`kanarie.md`), scheitert beim zweiten sequenziellen physischen `delete` (`notiz.txt`) an einem Store-Befund (`Scanner: Not found: *.csg`; mit weichem `delete`/Retire ist `E2E-0` Text vollständig grün). `e2e_0_pdf_docx` ist mit `#[ignore = "F2.1"]` markiert. `e2e_2_degraded_then_backfill` (`FA-04`) und `e2e_3_kill_during_bulk_ingest` (Store-Atomarität bei Kill) sind rot. Plan: `tests/e2e/PLAN.md`, Gegenstück `crates/contextra-cli/PLAN.md`.
 
 ## Vertrag des Binaries (normativ über SPEC §10.4, `D-143`, `D-147`)
 
