@@ -81,9 +81,7 @@ pub async fn hydrate_once(
         }
         let source = manifest.map(|m| m.source.uri.clone()).unwrap_or_default();
         let page = match record.metadata.get("page") {
-            Some(&MetadataScalar::Int(n)) if (0..=i64::from(u32::MAX)).contains(&n) => {
-                Some(n as u32)
-            }
+            Some(&MetadataScalar::Int(n)) => u32::try_from(n).into_iter().next(),
             _ => None,
         };
         results.push(HydratedHit {
