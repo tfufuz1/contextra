@@ -359,7 +359,7 @@ pub(crate) fn scan_segments_sync(
 
 #[cfg(test)]
 mod tests {
-    use super::rewritten_name;
+    use super::{next_rewritten_name, rewritten_name};
 
     #[test]
     fn next_rewritten_name_never_collides_with_existing_suffix() {
