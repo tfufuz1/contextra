@@ -166,7 +166,7 @@ pub(crate) async fn run(
     Ok(report)
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, ContextraError> {
     tokio::task::spawn_blocking(job)
@@ -278,7 +278,7 @@ fn extract(registry: &ExtractorRegistry, path: &Path, bytes: &[u8]) -> Result<Ex
     Ok(Extracted { sections, mime })
 }
 
-fn doc_key(uri: &str) -> Result<DocKey, ContextraError> {
+pub(crate) fn doc_key(uri: &str) -> Result<DocKey, ContextraError> {
     if uri.len() <= MAX_KEY_BYTES {
         DocKey::try_new(uri.as_bytes().to_vec())
     } else {

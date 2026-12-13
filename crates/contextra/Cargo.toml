@@ -43,3 +43,7 @@ path = "tests/ps_speicher.rs"
 [[test]]
 name = "ps_ingest"
 path = "tests/ps_ingest.rs"
+
+[[test]]
+name = "ps_loeschen"
+path = "tests/ps_loeschen.rs"

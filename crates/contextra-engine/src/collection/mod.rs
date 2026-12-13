@@ -4,6 +4,8 @@
 //! über den neuen Schreibpfad (`commit/`), den `EngineApplier` (`apply/`), den
 //! Lesepfad (`search/`) und den Kontext-Packer (`packer/`).
 
+mod purge;
+
 use contextra_store::record::ManifestSource;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,8 +18,7 @@ use contextra_store::record::{manifest_key, record_key, ChunkRecord, DocumentMan
 use contextra_store::LsmStorage;
 use contextra_types::{
     AwaitLevel, CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey,
-    EraseTarget as PortEraseTarget, ErrorClass, GenerationId, ModelMismatchDetail, Result,
-    TenantId, TxId, MAX_SEARCH_K,
+    ErrorClass, GenerationId, ModelMismatchDetail, Result, TenantId, TxId, MAX_SEARCH_K,
 };
 
 use crate::apply::EngineApplier;
@@ -26,7 +27,7 @@ use crate::commit::prepare::{
 };
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
 use crate::engine::read_binding;
-use crate::erasure::{kernel, EraseOutcome, EraseStage, EraseTarget, ErasureGate};
+use crate::erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureGate};
 use crate::packer::{pack_recall, PackCandidate, RecallContext, RecallOptions};
 use crate::search::{
     fuse_weighted, hydrate_once, run_signals_parallel, DegradePolicy, HydratedHit, Principal,
@@ -516,40 +517,37 @@ impl CollectionHandle {
     }
 
     async fn erase_document(&self, doc_key: DocKey, level: AwaitLevel) -> Result<EraseOutcome> {
-        let Some(manifest) = self.read_existing_manifest_under_pin(&doc_key).await? else {
-            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        let manifest = self.read_existing_manifest_under_pin(&doc_key).await?;
+        // `Purged` erfasst auch frühere Fassungen und bereits retirte Dokumente.
+        let records = match level {
+            AwaitLevel::Purged => self.document_records(&doc_key).await?,
+            AwaitLevel::Accepted | AwaitLevel::Gated => Vec::new(),
         };
-        let slots = manifest.chunk_slots.clone();
-        let gen = self.current_gen();
-        let live = self.without_retired(manifest.clone());
-        let request = prepare_delete(self.tenant, self.col, doc_key.clone(), &live);
-        let seq = self
-            .commit_erase_retire(request, &slots, manifest.version.saturating_add(1), level)
-            .await?;
+        if manifest.is_none() && records.is_empty() {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        }
+        let mut affected_slots = 0;
+        if let Some(manifest) = manifest {
+            let slots = manifest.chunk_slots.clone();
+            affected_slots = slots.len();
+            let live = self.without_retired(manifest.clone());
+            let request = prepare_delete(self.tenant, self.col, doc_key.clone(), &live);
+            self.commit_erase_retire(request, &slots, manifest.version.saturating_add(1), level)
+                .await?;
+        }
         let stage = match level {
             AwaitLevel::Accepted => EraseStage::Retired,
             AwaitLevel::Gated => EraseStage::Gated,
             AwaitLevel::Purged => {
-                let mut keys: Vec<_> = slots
-                    .iter()
-                    .map(|&s| record_key(self.tenant, self.col, gen, s))
-                    .collect();
+                affected_slots = records.len();
+                let mut keys: Vec<_> = records.into_iter().map(|r| r.key).collect();
                 keys.push(manifest_key(self.tenant, self.col, &doc_key));
-                let target = PortEraseTarget::Document {
-                    tenant: self.tenant,
-                    collection: self.name.as_str().to_string(),
-                    key: hex_key(&doc_key),
-                };
-                let id = kernel::erasure_id(self.tenant, seq);
-                match kernel::purge_document(&self.storage, id, self.tenant, target, keys).await? {
-                    kernel::KernelOutcome::Purged => EraseStage::Purged,
-                    kernel::KernelOutcome::Purging => EraseStage::Purging,
-                }
+                self.purge_keys(&doc_key, keys).await?
             }
         };
         Ok(EraseOutcome {
             stage,
-            affected_slots: slots.len(),
+            affected_slots,
         })
     }
 

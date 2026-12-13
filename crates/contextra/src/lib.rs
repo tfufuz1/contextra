@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 pub mod builder;
+mod erase;
 mod ingest;
 pub mod provider;
 
@@ -42,6 +43,7 @@ pub use contextra_engine::{
     SearchResponse, WriteOutcome,
 };
 pub use contextra_types::{CollectionName, ContextraError, DocKey, ErrorClass, TenantId};
+pub use erase::EraseReport;
 pub use ingest::{IngestReport, SkippedFile};
 pub use provider::ProviderStatus;
 
@@ -140,6 +142,27 @@ impl Contextra {
         let mut response = handle.search(search).await?;
         response.degraded |= degraded;
         Ok(response)
+    }
+
+    /// Löscht eine Quelle (Pfad wie beim Einlesen). Mit `soft` wird sie nur ausgeblendet,
+    /// sonst physisch entfernt und der Datenordner nachgeprüft.
+    pub async fn delete_source(
+        &self,
+        collection: &CollectionName,
+        source: &str,
+        soft: bool,
+    ) -> Result<EraseReport, ContextraError> {
+        let handle = self.collection(collection).await?;
+        erase::delete_source(&handle, &self.data_dir, source, soft).await
+    }
+
+    /// Entfernt alle weich gelöschten Quellen und überschriebenen Fassungen physisch.
+    pub async fn purge(&self) -> Result<EraseReport, ContextraError> {
+        let mut handles = Vec::new();
+        for name in self.collections().await? {
+            handles.push(self.collection(&name).await?);
+        }
+        erase::purge(handles, &self.data_dir).await
     }
 
     /// Schließt die Instanz; erst nach `Ok` sind alle Daten dauerhaft und die Sperre frei.

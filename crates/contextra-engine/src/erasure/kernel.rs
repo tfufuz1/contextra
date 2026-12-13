@@ -16,7 +16,7 @@ use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
 use contextra_ports::{BoxFuture, ErasureKernel};
 use contextra_store::LsmStorage;
 use contextra_types::{
-    CommitSeq, ContextraError, EraseTarget as PortTarget, ErasureId, ErasurePolicy, ErasureReason,
+    ContextraError, EraseTarget as PortTarget, ErasureId, ErasurePolicy, ErasureReason,
     RequestContext, Result, TargetKind, TenantId, TxId,
 };
 
@@ -65,13 +65,20 @@ impl ProgressSink for JournalProgress<'_> {
     }
 }
 
-/// Eindeutige, deterministische Auftrags-ID: die `CommitSeq` des Retire-Commits ist global
-/// eindeutig; der Mandant trennt zusätzlich (kein Zufall, kein `Clock`).
-pub(crate) fn erasure_id(tenant: TenantId, retire_seq: CommitSeq) -> ErasureId {
+/// Deterministische Auftrags-ID aus Mandant, Stand und Schlüsseln (kein Zufall, kein
+/// `Clock`). Ein `purge` ohne neuen Commit braucht je Schlüsselmenge eine eigene ID.
+pub(crate) fn erasure_id(tenant: TenantId, seq: u64, keys: &[Bytes]) -> ErasureId {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&tenant.as_u64().to_be_bytes());
+    hasher.update(&seq.to_be_bytes());
+    for key in keys {
+        hasher.update(&(key.len() as u64).to_be_bytes());
+        hasher.update(key);
+    }
     let mut id = [0u8; 16];
-    let (hi, lo) = id.split_at_mut(8);
-    hi.copy_from_slice(&tenant.as_u64().to_be_bytes());
-    lo.copy_from_slice(&retire_seq.as_u64().to_be_bytes());
+    for (out, byte) in id.iter_mut().zip(hasher.finalize().as_bytes()) {
+        *out = *byte;
+    }
     ErasureId(id)
 }
 
