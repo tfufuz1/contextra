@@ -65,6 +65,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         provider = %config.provider,
         "Contextra MCP-Server gestartet (stdio transport)"
     );
-    server.run_stdio().await?;
+    server
+        .run_stdio()
+        .await
+        .map_err(|e| -> Box<dyn std::error::Error> { e })?;
     Ok(())
 }

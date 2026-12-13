@@ -643,3 +643,21 @@ Beschreibung, Behebung und Abnahmetest: `docs/PRODUKTSPEZIFIKATION.md` §4 (dort
 - `crates/contextra/tests/ps_speicher.rs` braucht im Debug-Build mehrere Minuten (Schreiben und Analyse). Nutzen einer Beschleunigung: kürzere CI.
 
 **Veraltete Aussagen (PS §8.4), auch in älteren Einträgen oben:** „Kein automatischer MemTable-Flush“ (behoben); „WAL v4 wertet beschädigte Frames pauschal als Torn“ (MFW5 unterscheidet); „HNSW-Persistenz ohne Produktionsaufrufer“ (nur `erase_and_persist` hat keinen); „`u64::MAX` in `insert.rs`“ (behoben); „Engine schreibt über `begin_transaction`“ (keine Aufrufer außerhalb von Tests); „`contextra-text` wird von `contextra-engine` genutzt“ (falsch bis `D-156` umgesetzt ist).
+
+## Befunde contextra-cli (CL-10 bis CL-22, Stand 2026-12-13)
+
+| ID | Sev | Befund | Status |
+| --- | --- | --- | --- |
+| `CL-10` | P1 | Datenverzeichnis wurde nie angelegt; `mcp --data-dir <fehlt>` scheiterte mit Exit 1. | behoben (Schritt A3: `config::ensure_data_dir`, Test `ensure_creates_missing_parents`) |
+| `CL-11` | P2 | Alle Fehler Exit 1; `Box<dyn Error>` verlor die Klasse. | behoben (Schritt A4: `CliError`, `exit_code` je `ErrorClass`, Test `exit_code_per_class`) |
+| `CL-12` | P2 | Logging nur in `mcp()`, ohne `EnvFilter`, ANSI in Pipes. | behoben (Schritt A4: `init_logging` in `main.rs`, `CONTEXTRA_LOG`/`RUST_LOG`, Standard `warn`). Shutdown-INFO des Stores unterdrückt; Quelle offen |
+| `CL-13` | P2 | Kein Signal-Handler; Tokio-Feature `signal` fehlt. | offen (Schritt A5, braucht `mcp` Schritt 8 bzw. `close(&self)` in der Fassade) |
+| `CL-14` | P2 | Keine Schiene für Verschlüsselung (Passphrase). | offen, Rückfrage Produktentscheidung |
+| `CL-15` | P1 | Fassade hat kein `ingest`/`search`/`delete`/`doctor`/`OpenReport`; `engine()` öffentlich. | offen (Phase B1, `contextra`) |
+| `CL-16` | P1 | Ingest-Semantik ohne Eigentümer; keine Kante `contextra` → `contextra-ingest`. | offen (Phase B1/B4) |
+| `CL-17` | P2 | Collection-Name für CLI und mcp nicht festgelegt. | offen (Phase C1) |
+| `CL-18` | P2 | `doctor`-Umfang undefiniert (SPEC §9.4). | offen (Phase C1) |
+| `CL-19` | P2 | `search --json`-Vertrag nicht festgelegt, kein Golden-Test. | offen (Phase C1) |
+| `CL-20` | P2 | Pfade: Plattformregeln fehlten. | behoben (Schritt A3: `config::Platform`, Tests `macos_and_windows_defaults`; Windows/macOS nicht ausgeführt) |
+| `CL-21` | P2 | Umgebung an mehreren Stellen gelesen. | teilweise (CLI liest nur über `environment()`; `validation.rs` und `factory.rs` offen, Partner-Crates) |
+| `CL-22` | P3 | Keine Prozess-Tests; `UEBERGABE.md` veraltet. | offen (Prozess-Tests ab A4 nachziehen) |

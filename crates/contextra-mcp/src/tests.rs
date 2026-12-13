@@ -970,3 +970,36 @@ async fn test_unregistered_tools_rejected_fail_closed() {
         );
     }
 }
+
+// AP1/MC-1: Ein stiller Client beendet den Server nicht. Die Uhr ist pausiert,
+// damit der Test ohne Wartezeit läuft.
+#[tokio::test(start_paused = true)]
+async fn idle_does_not_terminate() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let (server, _dir) = create_mock_server().await;
+    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    let (srv_read, srv_write) = tokio::io::split(server_io);
+    let (cli_read, mut cli_write) = tokio::io::split(client_io);
+    let handle = tokio::spawn(server.run_io(BufReader::new(srv_read), srv_write));
+
+    tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+
+    cli_write
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
+        .await
+        .expect("Schreiben nach 120 s Leerlauf");
+    let mut lines = BufReader::new(cli_read).lines();
+    let line = lines
+        .next_line()
+        .await
+        .expect("Lesen der Antwort")
+        .expect("Antwortzeile nach Leerlauf");
+    assert!(line.contains("\"id\":1"), "unerwartete Antwort: {line}");
+
+    drop(cli_write);
+    handle
+        .await
+        .expect("Task beendet")
+        .expect("EOF ergibt Ok, kein Leerlauf-Abbruch");
+}

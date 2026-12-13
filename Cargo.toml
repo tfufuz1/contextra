@@ -34,6 +34,8 @@ default-members = [
     "crates/contextra-checkpoint",
     "crates/contextra-engine",
     "crates/contextra",
+    "crates/contextra-mcp",
+    "crates/contextra-cli",
     "crates/contextra-testkit",
     "crates/contextra-ingest",
     "crates/contextra-mcp",

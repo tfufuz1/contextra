@@ -27,7 +27,6 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 
 ## Konfiguration & Umgebungsvariablen
 - `CONTEXTRA_MCP_ALLOW_WRITE`: Steuert Schreibberechtigungen (`1`, `true`, `yes`). Standardmäßig `false` (Nur-Lese-Modus).
-- `CONTEXTRA_MCP_IDLE_TIMEOUT_SECS`: Inaktivitäts-Timeout in Sekunden für stdio (Standard: 30s).
 - `CONTEXTRA_INJECTION_POLICY`: Sicherheitsrichtlinie für Prompt-Injection (`quarantine`, `warn`, `disabled`).
 
 ## Bekannte Grenzen

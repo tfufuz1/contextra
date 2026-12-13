@@ -120,10 +120,10 @@ Der Binary-Vertrag aus §5 und §6. Die Bibliothek `contextra_cli` bietet nur `r
 
 ### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
 
-Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Offen ist, was nicht als erledigt markiert ist.
 
-- **Phase 0.** `D-166`: `default-members`, `git rm --cached` für `target-vec`/`target-loom-vec`, `.gitignore` `target*`; README-Lizenzsatz (`D-167`). Historie nicht umschreiben ohne Freigabe.
-- **Phase 0.** Feature `gui` entfernen (`D-165`).
+- **Phase 0.** `D-166` (erledigt 2026-12-13, Arbeitskopie): `default-members`, `git rm --cached` für `target-vec`/`target-loom-vec`, `.gitignore` `target*`; README-Lizenzsatz (`D-167`). Historie nicht umschreiben ohne Freigabe. **Erledigt 13.12.2026.**
+- **Phase 0.** Feature `gui` entfernen (`D-165`). **Erledigt 13.12.2026.**
 - **Phase 3.** `ingest`, `search` mit Quelle, `doctor`; Vertrag PS §7.1, Exit-Codes nach `ErrorClass`.
 - **Phase 4.** `D-158`: `delete` physisch mit Bestätigung oder `--yes`, `--soft`, `purge`, Ausgabe des Nachweises; Grenze aus PS §6.4 in `--help`.
 
@@ -175,7 +175,6 @@ Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und d
 | `contextra-engine` | späte Dimensionsbindung (Schritt 8), gebundener Fingerprint (`FA-02`) | `crates/contextra-engine/PLAN.md` §14 |
 | `contextra-ingest` | `ingest-worker` (Schritt 3) | `crates/contextra-ingest/PLAN.md` §14 |
 | `contextra-checkpoint` | `backup`/`restore` (Schritt 5) | `crates/contextra-checkpoint/PLAN.md` §14 |
-| `contextra-gui` | Befehl `gui` entfällt (Schritt 4) | `crates/contextra-gui/PLAN.md` §14 |
 | `contextra-e2e` | Binary-Vertrag (Schritt 2) | `tests/e2e/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
@@ -187,3 +186,5 @@ Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und d
 | 11.12.2026 | `d30be6a5f` | `src/mcp.rs` auf neue Fassade portiert; Start-Abgleich der Fingerprints entfällt bis `FA-02` | D-141, FA-01 |
 | 11.12.2026 | `9bc4ebacf` | Schritt 1 (Code, Tests; `E2E-2` noch nicht gelaufen): `mcp.rs` baut nur `ProviderConfig` und öffnet über `ContextraBuilder::with_provider`; Kanten `infer-http`, `ports` entfernt; Egress-Verstoß ist Startfehler (CL-2), Fingerprint aus der Fabrik (CL-3) | D-141, D-138 |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
+| 2026-12-13 | Arbeitskopie (nicht committet) | Schritt 6 (`--help`/`--version`, `vars_os`); A3 (`config.rs`: Datenverzeichnis, Plattformpfade, Legacy-Hinweis, Anlegen); A4 (`error.rs`: `CliError`, Exit je `ErrorClass`, zentrales Logging mit `EnvFilter`); A6 (`contextra-mcp`, `contextra-cli` in `default-members`); Facade re-exportiert `ErrorClass`. Befunde CL-10…CL-22 in `docs/fehlerinventar.md`. Offen: A5, Phase B, Phase C, W-1, W-7, Passphrase. | `D-143`, `D-165`, `D-166` |
+| 2026-12-13 | Arbeitskopie | Entscheidungen des Auftraggebers: W-1 späte Dimensionsbindung (Formatänderung, Umsetzung in `contextra-engine` über `/deep`, offen); W-7 nur lokale Embedder, Remote bleibt abgewiesen; CL-14 Passphrase `CONTEXTRA_PASSPHRASE`, sonst Eingabe ohne Echo, sonst Exit 2 (Umsetzung offen). | `D-141`, `D-125` |

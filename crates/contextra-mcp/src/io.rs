@@ -5,11 +5,6 @@ pub const MAX_RPC_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum allowed search query length in bytes (64 KB).
 pub const MAX_SEARCH_QUERY_BYTES: usize = 64 * 1024;
 
-// AI-TAG[SMELL][RESOLVED] Missing inactivity timeout on stdio read_line_bounded (ID: AGT-MCP-782aa62e) (TS: 2026-09-13T14:29:07Z) (SESSION: 23626761)
-// BEFUND: read_line_bounded caps byte size at 4MB but has no idle read timeout.
-// RISIKO: Slowloris-style partial request streams can hold task handles open indefinitely.
-// EMPFEHLUNG: Wrap read_line_bounded invocations with tokio::time::timeout in run_stdio loop.
-
 /// Reads a single line from an async reader into `buf` up to `max_bytes`.
 /// If the line exceeds `max_bytes`, consumes and discards the remainder of the line without allocating memory and returns `InvalidData`.
 pub async fn read_line_bounded<R: tokio::io::AsyncBufRead + Unpin>(

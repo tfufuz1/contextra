@@ -4,8 +4,9 @@
 //! Konfiguration aus Argumenten und Umgebung (I-FAS-1, keine Kante zu `infer-http`).
 
 use std::collections::BTreeMap;
-use std::error::Error;
 use std::sync::Arc;
+
+use crate::error::CliError;
 
 use contextra::provider::{ProviderConfig, ProviderKind};
 use contextra::ProviderStatus;
@@ -14,10 +15,15 @@ use contextra_mcp::{McpServer, NoEmbedder};
 use crate::McpArgs;
 
 /// Argument vor `CONTEXTRA_EMBEDDER` vor `CONTEXTRA_EMBEDDING_PROVIDER`; `none` = degradiert.
-fn resolve(args: &McpArgs, env: &BTreeMap<String, String>) -> Result<ProviderConfig, String> {
-    let mut config = ProviderConfig::from_env(env).map_err(|e| e.to_string())?;
+fn resolve(args: &McpArgs, env: &BTreeMap<String, String>) -> Result<ProviderConfig, CliError> {
+    let provider_hint =
+        "Provider prüfen: --embedder ollama|openai|none oder CONTEXTRA_EMBEDDING_PROVIDER";
+    let mut config = ProviderConfig::from_env(env)
+        .map_err(|e| CliError::input(e.to_string(), provider_hint.into()))?;
     if let Some(name) = &args.embedder {
-        config.kind = name.parse::<ProviderKind>().map_err(|e| e.to_string())?;
+        config.kind = name
+            .parse::<ProviderKind>()
+            .map_err(|e| CliError::input(e.to_string(), provider_hint.into()))?;
     }
     if let Some(url) = &args.embed_url {
         config.base_url = Some(url.clone());
@@ -32,15 +38,20 @@ fn resolve(args: &McpArgs, env: &BTreeMap<String, String>) -> Result<ProviderCon
 ///
 /// # Errors
 /// Bei ungültiger Provider-Konfiguration oder wenn Datenbank bzw. Transport scheitern.
-pub async fn serve(args: McpArgs, env: BTreeMap<String, String>) -> Result<(), Box<dyn Error>> {
+pub async fn serve(
+    data_dir: &std::path::Path,
+    args: McpArgs,
+    env: BTreeMap<String, String>,
+) -> Result<(), CliError> {
     let provider = resolve(&args, &env)?;
     // Die Dimension bindet jede Collection beim Anlegen selbst (`D-141`). Ein Abgleich
     // gegen bereits gebundene Fingerprints beim Start fehlt, bis die Engine ihn
     // offenlegt (`FA-02`).
-    let db = contextra::builder(&args.data_dir)
+    let db = contextra::builder(data_dir)
         .with_provider(provider)
         .build()
-        .await?;
+        .await
+        .map_err(|e| CliError::from_contextra(&e))?;
     let ready = match db.provider() {
         ProviderStatus::Ready {
             embedder,
@@ -56,10 +67,12 @@ pub async fn serve(args: McpArgs, env: BTreeMap<String, String>) -> Result<(), B
     let db = Arc::new(db);
     let server = match ready {
         Some((embedder, fingerprint)) => {
-            McpServer::with_write_permission(db, embedder, args.allow_write)?
+            McpServer::with_write_permission(db, embedder, args.allow_write)
+                .map_err(|e| CliError::from_contextra(&e))?
                 .with_embedding_fingerprint(fingerprint)
         }
-        None => McpServer::with_write_permission(db, NoEmbedder::shared(), args.allow_write)?,
+        None => McpServer::with_write_permission(db, NoEmbedder::shared(), args.allow_write)
+            .map_err(|e| CliError::from_contextra(&e))?,
     };
     let server = Arc::new(server);
 
@@ -73,7 +86,12 @@ pub async fn serve(args: McpArgs, env: BTreeMap<String, String>) -> Result<(), B
             }
         });
     }
-    server.run_stdio().await?;
+    server.run_stdio().await.map_err(|e| {
+        CliError::internal(
+            format!("Transport abgebrochen: {e}"),
+            "Pipe und Prozess prüfen; das Protokoll läuft über stdin/stdout".into(),
+        )
+    })?;
     Ok(())
 }
 
@@ -84,7 +102,7 @@ mod tests {
 
     fn args(embedder: Option<&str>) -> McpArgs {
         McpArgs {
-            data_dir: "/d".into(),
+            data_dir: Some("/d".into()),
             allow_write: false,
             embedder: embedder.map(str::to_string),
             embed_url: None,
