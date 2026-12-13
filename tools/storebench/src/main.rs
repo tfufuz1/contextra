@@ -1,0 +1,375 @@
+//! CLI-Einstiegspunkt für `storebench`.
+
+#![forbid(unsafe_code)]
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use contextra_types::ContextraError;
+use storebench::backend::BackendKind;
+use storebench::corpus::{DEFAULT_NUM_CHUNKS, GOLD_SET_SIZE};
+use storebench::measure::{
+    bench_tempdir, count_rust_lines, default_dim, measure_coldstart, measure_crash,
+    measure_erasure, measure_rss_scale, measure_search, measure_write_throughput, run_prepare_db,
+    run_recall_validation, worker_coldstart, worker_crash_writer, worker_erasure, worker_rss,
+    worker_search, worker_write, BackendResults, Measured,
+};
+use storebench::report::{evaluate_rule, write_entscheidung_md, EnvironmentInfo, FullReport};
+
+struct CliArgs {
+    cmd: String,
+    seed: u64,
+    out: PathBuf,
+    entscheidung: PathBuf,
+    backend: Option<BackendKind>,
+    dir: Option<PathBuf>,
+    count: usize,
+    dim: usize,
+    repeats: usize,
+    settle_secs: u64,
+    crash_cycles: usize,
+    write_docs: usize,
+    rep: usize,
+    start_seq: usize,
+}
+
+fn parse_args() -> Result<CliArgs, ContextraError> {
+    let mut args = std::env::args().skip(1);
+    let cmd = args.next().unwrap_or_else(|| "help".to_string());
+    let mut cfg = CliArgs {
+        cmd,
+        seed: 42,
+        out: PathBuf::from("results.json"),
+        entscheidung: PathBuf::from("ENTSCHEIDUNG.md"),
+        backend: None,
+        dir: None,
+        count: DEFAULT_NUM_CHUNKS,
+        dim: default_dim(),
+        repeats: 3,
+        settle_secs: 300,
+        crash_cycles: 1000,
+        write_docs: 2000,
+        rep: 0,
+        start_seq: 0,
+    };
+
+    while let Some(flag) = args.next() {
+        let val = args.next().ok_or_else(|| {
+            ContextraError::InvalidInput(format!("fehlender Wert fuer {flag}").into())
+        })?;
+        match flag.as_str() {
+            "--seed" => {
+                cfg.seed = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --seed".into()))?;
+            }
+            "--out" => cfg.out = PathBuf::from(val),
+            "--entscheidung" => cfg.entscheidung = PathBuf::from(val),
+            "--backend" => cfg.backend = Some(BackendKind::parse(&val)?),
+            "--dir" => cfg.dir = Some(PathBuf::from(val)),
+            "--count" => {
+                cfg.count = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --count".into()))?;
+            }
+            "--dim" => {
+                cfg.dim = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --dim".into()))?;
+            }
+            "--repeats" => {
+                cfg.repeats = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --repeats".into()))?;
+            }
+            "--settle-secs" => {
+                cfg.settle_secs = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --settle-secs".into()))?;
+            }
+            "--crash-cycles" => {
+                cfg.crash_cycles = val.parse().map_err(|_| {
+                    ContextraError::InvalidInput("ungueltiger --crash-cycles".into())
+                })?;
+            }
+            "--write-docs" => {
+                cfg.write_docs = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --write-docs".into()))?;
+            }
+            "--rep" => {
+                cfg.rep = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --rep".into()))?;
+            }
+            "--start-seq" => {
+                cfg.start_seq = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --start-seq".into()))?;
+            }
+            other => {
+                return Err(ContextraError::InvalidInput(
+                    format!("unbekanntes Flag: {other}").into(),
+                ));
+            }
+        }
+    }
+    Ok(cfg)
+}
+
+fn require_backend(cfg: &CliArgs) -> Result<BackendKind, ContextraError> {
+    cfg.backend
+        .ok_or_else(|| ContextraError::InvalidInput("--backend fehlt".into()))
+}
+
+fn require_dir(cfg: &CliArgs) -> Result<&Path, ContextraError> {
+    cfg.dir
+        .as_deref()
+        .ok_or_else(|| ContextraError::InvalidInput("--dir fehlt".into()))
+}
+
+fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
+    eprintln!("[storebench] Starte Messreihe fuer Backend `{}` ...", kind.as_str());
+
+    let (rss_10k_mib, hwm_10k_mib) =
+        match measure_rss_scale(kind, 10_000.min(cfg.count), cfg.seed, cfg.dim, cfg.repeats, cfg.settle_secs) {
+            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+            Err(e) => (
+                Measured::NichtGemessen { reason: e.to_string() },
+                Measured::NichtGemessen { reason: e.to_string() },
+            ),
+        };
+
+    let (rss_50k_mib, hwm_50k_mib) =
+        match measure_rss_scale(kind, 50_000.min(cfg.count), cfg.seed, cfg.dim, cfg.repeats, cfg.settle_secs) {
+            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+            Err(e) => (
+                Measured::NichtGemessen { reason: e.to_string() },
+                Measured::NichtGemessen { reason: e.to_string() },
+            ),
+        };
+
+    let (rss_100k_mib, hwm_100k_mib) =
+        match measure_rss_scale(kind, cfg.count, cfg.seed, cfg.dim, cfg.repeats, cfg.settle_secs) {
+            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+            Err(e) => (
+                Measured::NichtGemessen { reason: e.to_string() },
+                Measured::NichtGemessen { reason: e.to_string() },
+            ),
+        };
+
+    // Einmaliger Aufbau der 100k-DB für Kaltstart und Suche
+    let prep_tmp = bench_tempdir();
+    let (
+        cold_start_total_ms,
+        cold_start_open_ms,
+        search_1t_p50_ms,
+        search_1t_p95_ms,
+        search_1t_p99_ms,
+        search_8t_p50_ms,
+        search_8t_p95_ms,
+        search_8t_p99_ms,
+        recall_at_10,
+        mrr,
+    ) = match prep_tmp {
+        Ok(dir) => match run_prepare_db(kind, dir.path(), cfg.count, cfg.seed, cfg.dim) {
+            Ok(()) => {
+                let (cst, cso) = match measure_coldstart(kind, dir.path(), cfg.dim, cfg.repeats) {
+                    Ok((t, o)) => (Measured::Ok { data: t }, Measured::Ok { data: o }),
+                    Err(e) => (
+                        Measured::NichtGemessen { reason: e.to_string() },
+                        Measured::NichtGemessen { reason: e.to_string() },
+                    ),
+                };
+                match measure_search(kind, dir.path(), cfg.dim, cfg.seed, cfg.count, cfg.repeats) {
+                    Ok(sb) => (
+                        cst,
+                        cso,
+                        Measured::Ok { data: sb.p50_1t },
+                        Measured::Ok { data: sb.p95_1t },
+                        Measured::Ok { data: sb.p99_1t },
+                        Measured::Ok { data: sb.p50_8t },
+                        Measured::Ok { data: sb.p95_8t },
+                        Measured::Ok { data: sb.p99_8t },
+                        Measured::Ok { data: sb.recall_at_10 },
+                        Measured::Ok { data: sb.mrr },
+                    ),
+                    Err(e) => {
+                        let r = Measured::NichtGemessen { reason: e.to_string() };
+                        (cst, cso, r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r)
+                    }
+                }
+            }
+            Err(e) => {
+                let r = Measured::NichtGemessen { reason: e.to_string() };
+                (r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r)
+            }
+        },
+        Err(e) => {
+            let r = Measured::NichtGemessen { reason: e.to_string() };
+            (r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r)
+        }
+    };
+
+    let write_docs_per_sec =
+        match measure_write_throughput(kind, cfg.dim, cfg.seed, cfg.write_docs, cfg.repeats) {
+            Ok(w) => Measured::Ok { data: w },
+            Err(e) => Measured::NichtGemessen { reason: e.to_string() },
+        };
+
+    let (erasure_hits, erasure_files_scanned) =
+        match measure_erasure(kind, cfg.dim, cfg.seed, cfg.repeats) {
+            Ok((h, f)) => (Measured::Ok { data: h }, Measured::Ok { data: f }),
+            Err(e) => (
+                Measured::NichtGemessen { reason: e.to_string() },
+                Measured::NichtGemessen { reason: e.to_string() },
+            ),
+        };
+
+    let crash = match measure_crash(kind, cfg.dim, cfg.seed, cfg.crash_cycles) {
+        Ok(c) => Measured::Ok { data: c },
+        Err(e) => Measured::NichtGemessen { reason: e.to_string() },
+    };
+
+    let (loc_rust, test_runtime_note) = match kind {
+        BackendKind::Contextra => (
+            count_rust_lines(Path::new("crates/contextra-store/src")),
+            "262+ Unit-Tests (Eigenbau LSM/WAL/MVCC)".to_string(),
+        ),
+        BackendKind::Sqlite => (
+            count_rust_lines(Path::new("tools/storebench/src/backend/sqlite_backend.rs")),
+            "rusqlite bundled (C-Kern extern, Adapter lokal)".to_string(),
+        ),
+    };
+
+    BackendResults {
+        backend: kind.as_str().to_string(),
+        rss_10k_mib,
+        hwm_10k_mib,
+        rss_50k_mib,
+        hwm_50k_mib,
+        rss_100k_mib,
+        hwm_100k_mib,
+        cold_start_total_ms,
+        cold_start_open_ms,
+        search_1t_p50_ms,
+        search_1t_p95_ms,
+        search_1t_p99_ms,
+        search_8t_p50_ms,
+        search_8t_p95_ms,
+        search_8t_p99_ms,
+        recall_at_10,
+        mrr,
+        write_docs_per_sec,
+        erasure_hits,
+        erasure_files_scanned,
+        crash,
+        loc_rust,
+        test_runtime_note,
+    }
+}
+
+fn run(cfg: CliArgs) -> Result<(), ContextraError> {
+    match cfg.cmd.as_str() {
+        "worker-rss" => {
+            let s = worker_rss(
+                require_backend(&cfg)?,
+                require_dir(&cfg)?,
+                cfg.count,
+                cfg.seed,
+                cfg.dim,
+                cfg.settle_secs,
+            )?;
+            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+        }
+        "worker-coldstart" => {
+            let s = worker_coldstart(require_backend(&cfg)?, require_dir(&cfg)?, cfg.dim)?;
+            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+        }
+        "worker-search" => {
+            let s = worker_search(
+                require_backend(&cfg)?,
+                require_dir(&cfg)?,
+                cfg.dim,
+                cfg.seed,
+                cfg.count,
+            )?;
+            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+        }
+        "worker-write" => {
+            let s = worker_write(
+                require_backend(&cfg)?,
+                require_dir(&cfg)?,
+                cfg.dim,
+                cfg.seed,
+                cfg.count,
+            )?;
+            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+        }
+        "worker-erasure" => {
+            let s = worker_erasure(
+                require_backend(&cfg)?,
+                require_dir(&cfg)?,
+                cfg.dim,
+                cfg.seed,
+                cfg.rep,
+            )?;
+            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+        }
+        "worker-crash-writer" => {
+            worker_crash_writer(
+                require_backend(&cfg)?,
+                require_dir(&cfg)?,
+                cfg.dim,
+                cfg.seed,
+                cfg.start_seq,
+            )?;
+        }
+        "validate-recall" => {
+            let m = run_recall_validation(cfg.seed)?;
+            println!("{}", serde_json::to_string_pretty(&m).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+        }
+        "all" => {
+            let env = EnvironmentInfo::collect(Path::new("."));
+            let validation = run_recall_validation(cfg.seed)?;
+            let contextra_res = measure_backend(BackendKind::Contextra, &cfg);
+            let sqlite_res = measure_backend(BackendKind::Sqlite, &cfg);
+            let rule_eval = evaluate_rule(&contextra_res, &sqlite_res);
+            let report = FullReport {
+                environment: env,
+                seed: cfg.seed,
+                corpus_chunks: cfg.count,
+                vector_dim: cfg.dim,
+                gold_set_size: GOLD_SET_SIZE,
+                repeats: cfg.repeats,
+                brute_force_validation_10k: validation,
+                contextra: contextra_res,
+                sqlite: sqlite_res,
+                rule_evaluation: rule_eval,
+            };
+            let json = serde_json::to_string_pretty(&report)
+                .map_err(|e| ContextraError::Internal(e.to_string().into()))?;
+            std::fs::write(&cfg.out, json)?;
+            write_entscheidung_md(&cfg.entscheidung, &report)?;
+            eprintln!(
+                "[storebench] Fertig: {} | Empfehlung: {}",
+                cfg.out.display(),
+                report.rule_evaluation.recommendation
+            );
+        }
+        _ => {
+            println!("Verwendung: storebench all --seed 42 --out results.json");
+        }
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match parse_args().and_then(run) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("storebench Fehler: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

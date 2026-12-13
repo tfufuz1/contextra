@@ -114,6 +114,17 @@ fn rewritten_name(old: &str, n: u64) -> String {
     format!("{stem}-x{n:06}.csg")
 }
 
+/// Wählt einen neuen Dateinamen, der nach einem Neustart nie mit `old` kollidiert.
+fn next_rewritten_name(old: &str, counter: &std::sync::atomic::AtomicU64) -> String {
+    loop {
+        let n = counter.fetch_add(1, Ordering::Relaxed) % 1_000_000;
+        let candidate = rewritten_name(old, n);
+        if candidate != old {
+            return candidate;
+        }
+    }
+}
+
 /// Kodiert ein Segment ohne die Nutzdaten von `erased` neu.
 fn rewrite_bytes(
     seg: &SegmentRef,
@@ -253,8 +264,7 @@ async fn erase_segments_inner(
             };
             let (bytes, blake3_prefix) =
                 rewrite_bytes(&seg, rw.bytes, km, &rw.erased).map_err(io_err)?;
-            let n = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-            let file = rewritten_name(&seg.file, n % 1_000_000);
+            let file = next_rewritten_name(&seg.file, &deps.segment_counter);
             let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             deps.io
                 .write_atomic(&deps.data_dir.join(&file), bytes)
@@ -350,6 +360,16 @@ pub(crate) fn scan_segments_sync(
 #[cfg(test)]
 mod tests {
     use super::rewritten_name;
+
+    #[test]
+    fn next_rewritten_name_never_collides_with_existing_suffix() {
+        use std::sync::atomic::AtomicU64;
+        let counter = AtomicU64::new(1);
+        assert_eq!(
+            next_rewritten_name("txt-t0-c1-g0-s1-l0-x000001.csg", &counter),
+            "txt-t0-c1-g0-s1-l0-x000002.csg"
+        );
+    }
 
     #[test]
     fn rewritten_name_replaces_previous_suffix() {

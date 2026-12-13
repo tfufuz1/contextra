@@ -506,13 +506,7 @@ mod tests {
     #[test]
     fn parses_verify_erased_subcommand() {
         assert_eq!(
-            run(&[
-                "verify-erased",
-                "canary-uuid",
-                "--data-dir",
-                "/d",
-                "--json"
-            ]),
+            run(&["verify-erased", "canary-uuid", "--data-dir", "/d", "--json"]),
             Ok(Command::VerifyErased(VerifyErasedArgs {
                 target: "canary-uuid".to_string(),
                 data_dir: Some(PathBuf::from("/d")),

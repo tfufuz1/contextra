@@ -169,7 +169,10 @@ pub fn format_ingest(report: &IngestReport, json: bool) -> Result<String, CliErr
         report.skipped.len()
     );
     for skipped in &report.skipped {
-        out.push_str(&format!("\n  skipped: {} ({})", skipped.path, skipped.reason));
+        out.push_str(&format!(
+            "\n  skipped: {} ({})",
+            skipped.path, skipped.reason
+        ));
     }
     Ok(out)
 }

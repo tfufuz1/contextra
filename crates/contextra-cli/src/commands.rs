@@ -129,8 +129,8 @@ pub async fn delete(
 /// # Errors
 /// Bei ungültigen Pfaden oder I/O-/Serialisierungsfehlern.
 pub fn verify_erased(data_dir: &Path, args: VerifyErasedArgs) -> Result<(String, u8), CliError> {
-    let report =
-        contextra::verify_erased(data_dir, &args.target).map_err(|e| CliError::from_contextra(&e))?;
+    let report = contextra::verify_erased(data_dir, &args.target)
+        .map_err(|e| CliError::from_contextra(&e))?;
     let out = output::format_verify_erased(&report, args.json)?;
     let code = if report.hits > 0 { 7 } else { 0 };
     Ok((out, code))

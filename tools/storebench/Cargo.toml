@@ -1,0 +1,32 @@
+[lints]
+workspace = true
+
+[package]
+name = "storebench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Neutraler Mess-Harness zum Vergleich von contextra-store und SQLite"
+
+[package.metadata.contextra]
+ring = "tooling"
+
+[lib]
+name = "storebench"
+path = "src/lib.rs"
+
+[[bin]]
+name = "storebench"
+path = "src/main.rs"
+
+[dependencies]
+contextra = { workspace = true }
+contextra-text = { workspace = true }
+contextra-types = { workspace = true }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rand = { workspace = true }
+tempfile = { workspace = true }

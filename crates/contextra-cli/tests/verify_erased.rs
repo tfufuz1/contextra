@@ -86,7 +86,9 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
     let report_json: Value = serde_json::from_str(&report_raw).unwrap();
     assert_eq!(report_json["stage"], "purged");
     assert_eq!(report_json["hits"], 0);
-    assert!(report_json["source_hash"].as_str().is_some_and(|s| s.len() == 64));
+    assert!(report_json["source_hash"]
+        .as_str()
+        .is_some_and(|s| s.len() == 64));
     assert!(report_json["files_scanned"].as_u64().unwrap() > 0);
     assert!(report_json["bytes_scanned"].as_u64().unwrap() > 0);
     assert!(report_json["timestamp"].as_u64().unwrap() > 0);

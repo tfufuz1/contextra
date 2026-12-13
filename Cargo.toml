@@ -21,6 +21,7 @@ members = [
     "crates/contextra-ingest",
     "tests/arch",
     "tests/e2e",
+    "tools/storebench",
 ]
 default-members = [
     "crates/contextra-sys",
