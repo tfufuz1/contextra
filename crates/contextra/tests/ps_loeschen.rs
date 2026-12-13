@@ -106,3 +106,27 @@ async fn unbekannte_quelle_ist_not_found() {
     assert!(matches!(err, ContextraError::NotFound(_)), "{err:?}");
     db.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn ingest_retire_und_purge_entfernen_alle_bytes() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("retire.txt");
+    let canary = "wp2-ingest-retire-canary-9f8e7d6c";
+    std::fs::write(&datei, format!("Inhalt mit {canary} fuer ingest-retire.")).unwrap();
+    std::fs::write(docs.path().join("bleibt.txt"), "Bleibt im Bestand.").unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    // Quelle auf Platte entfernen und erneut ingesten -> Retire.
+    std::fs::remove_file(&datei).unwrap();
+    let ing = db.ingest_path(&name(), docs.path()).await.unwrap();
+    assert_eq!(ing.removed, 1, "{ing:?}");
+
+    let report = db.purge().await.unwrap();
+    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    assert_eq!(report.occurrences, 0, "{report:?}");
+    db.close().await.unwrap();
+
+    assert_eq!(occurrences(data.path(), canary), 0);
+}

@@ -97,12 +97,8 @@ impl CollectionHandle {
         let pin = self.storage.pin_current();
         let id = kernel::erasure_id(self.tenant, pin.seq_no(), &keys);
         drop(pin);
-        Ok(
-            match kernel::purge_document(&self.storage, id, self.tenant, target, keys).await? {
-                kernel::KernelOutcome::Purged => EraseStage::Purged,
-                kernel::KernelOutcome::Purging => EraseStage::Purging,
-            },
-        )
+        kernel::purge_document(&self.storage, id, self.tenant, target, keys).await?;
+        Ok(EraseStage::Purged)
     }
 
     async fn stored_records(&self) -> Result<Vec<StoredRecord>> {

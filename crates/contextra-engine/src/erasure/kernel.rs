@@ -22,6 +22,8 @@ use contextra_types::{
 
 /// Einheiten je `purge_store`-Aufruf; klein genug, damit der Fortschritt oft dauerhaft wird.
 const PURGE_UNITS_PER_TICK: usize = 64;
+/// Maximale Wiederholungsdurchläufe für `Purged`, bevor `OutcomeUnknown` gemeldet wird (WP2).
+const MAX_PURGE_PASSES: usize = 8;
 
 /// Abbruch ist für einen synchron erwarteten `erase(…, Purged)` nicht vorgesehen: Der
 /// Aufrufer wartet auf das Ergebnis. Ein Absturz setzt über den Journal-Cursor fort.
@@ -82,27 +84,20 @@ pub(crate) fn erasure_id(tenant: TenantId, seq: u64, keys: &[Bytes]) -> ErasureI
     ErasureId(id)
 }
 
-/// Ergebnis eines Kern-Laufs.
-pub(crate) enum KernelOutcome {
-    /// Alle Schichten ohne Rest, Auftrag `Completed`.
-    Purged,
-    /// Versiegelt, aber mit Rest oder herabgestufter Garantie; der Auftrag bleibt offen.
-    Purging,
-}
-
-/// Führt einen Dokument-Löschauftrag über den Kern bis `Completed`.
+/// Führt einen Dokument-Löschauftrag über den Kern bis `Completed` (oder Fehler).
 ///
 /// `keys` sind die rohen Store-Schlüssel (Datensätze aller Slots und Manifest).
 ///
 /// # Fehler
-/// Journal-, I/O- oder Zustandsfehler des Kerns als [`ContextraError`].
+/// Journal-, I/O-, Zustandsfehler oder `DurabilityOutcomeUnknown` (wenn `Purged` nach
+/// maximalen Durchläufen nicht erreicht wird) als [`ContextraError`].
 pub(crate) async fn purge_document(
     storage: &LsmStorage,
     id: ErasureId,
     tenant: TenantId,
     target: PortTarget,
     keys: Vec<Bytes>,
-) -> Result<KernelOutcome> {
+) -> Result<()> {
     let patterns = keys
         .into_iter()
         .map(|k| (KeyPattern::Exact(k.to_vec()), Verdict::In))
@@ -132,39 +127,65 @@ pub(crate) async fn purge_document(
         kernel: kernel.as_ref(),
         id,
     };
-    let mut cursor = None;
-    loop {
-        let cx = PurgeCx {
-            erasure_id: id,
-            clock: clock.as_ref(),
-            cancel: &NeverCancel,
-            budget: &Unthrottled,
-            cursor: cursor.take(),
-            reader: reader.as_ref(),
-            progress: &progress,
-            max_units: PURGE_UNITS_PER_TICK,
-        };
-        let out = kernel.purge_store(id, &cx).await?;
-        match out.progress.cursor {
-            Some(next) => cursor = Some(next),
-            None => break,
+    let ctx = RequestContext::new(tenant, TxId(0));
+    let mut witnesses = Vec::new();
+    let mut clean = false;
+
+    for pass in 0..MAX_PURGE_PASSES {
+        let mut cursor = None;
+        loop {
+            let cx = PurgeCx {
+                erasure_id: id,
+                clock: clock.as_ref(),
+                cancel: &NeverCancel,
+                budget: &Unthrottled,
+                cursor: cursor.take(),
+                reader: reader.as_ref(),
+                progress: &progress,
+                max_units: PURGE_UNITS_PER_TICK,
+            };
+            let out = kernel.purge_store(id, &cx).await?;
+            match out.progress.cursor {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+
+        witnesses.clear();
+        for scanner in kernel.store_scanners() {
+            let w = scanner
+                .scan(&ctx, &scope, ScanTechnique::Structural, clock.as_ref())
+                .map_err(|e| ContextraError::Internal(format!("Scanner: {e}").into()))?;
+            witnesses.push(w);
+        }
+        clean = witnesses.iter().all(|w| w.remaining() == 0);
+        if clean {
+            break;
+        }
+        if pass + 1 < MAX_PURGE_PASSES {
+            tokio::task::yield_now().await;
         }
     }
     drop(reader);
 
-    let ctx = RequestContext::new(tenant, TxId(0));
-    let mut witnesses = Vec::new();
-    for scanner in kernel.store_scanners() {
-        let w = scanner
-            .scan(&ctx, &scope, ScanTechnique::Structural, clock.as_ref())
-            .map_err(|e| ContextraError::Internal(format!("Scanner: {e}").into()))?;
-        witnesses.push(w);
-    }
-    let clean = witnesses.iter().all(|w| w.remaining() == 0);
-    let seal = kernel.seal(id, &witnesses).await?;
+    let seal = kernel.seal(id, &witnesses).await.map_err(|e| {
+        if matches!(e, ErasureError::Busy { .. }) {
+            ContextraError::DurabilityOutcomeUnknown {
+                reason: "Physische Löschung (Purged) blockiert (Quarantäne/Leases aktiv)".into(),
+            }
+        } else {
+            ContextraError::from(e)
+        }
+    })?;
     if !(clean && seal.guarantee.purged) {
-        return Ok(KernelOutcome::Purging);
+        return Err(ContextraError::DurabilityOutcomeUnknown {
+            reason: format!(
+                "Physische Löschung (Purged) nach {MAX_PURGE_PASSES} Durchläufen nicht abgeschlossen (clean={clean}, sealed_purged={})",
+                seal.guarantee.purged
+            )
+            .into(),
+        });
     }
     kernel.complete(id).await?;
-    Ok(KernelOutcome::Purged)
+    Ok(())
 }

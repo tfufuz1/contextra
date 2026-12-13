@@ -271,3 +271,37 @@ async fn wp1_erase_residue_scan_after_update_flush_checkpoint() {
         format_hits(&hits)
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wp2_quarantine_blocker_returns_outcome_unknown_never_silent_ok() {
+    use contextra_types::ErrorClass;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write("doc-q", CANARY_UUID, 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+
+    // Eine verwaiste SST-Datei in quarantine/ simuliert einen Blocker bei Standard-Retention.
+    let q_dir = dir.path().join("quarantine");
+    std::fs::create_dir_all(&q_dir).unwrap();
+    std::fs::write(q_dir.join("orphan.sst"), b"blocker").unwrap();
+
+    let err = col
+        .erase(
+            EraseTarget::Document {
+                doc_key: key("doc-q"),
+            },
+            AwaitLevel::Purged,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.class(),
+        ErrorClass::OutcomeUnknown,
+        "Erwartete ErrorClass::OutcomeUnknown bei Quarantäne-Blocker, erhalten: {err:?}"
+    );
+
+    drop(col);
+    engine.close().await.unwrap();
+}
