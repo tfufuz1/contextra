@@ -19,6 +19,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use crate::dir::DirSyncStatus;
+
 /// Schritt der Durable-Write-Sequenz, in dem ein Fehler auftrat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DurableStep {
@@ -102,6 +104,11 @@ pub trait FsOps {
     fn sync_dir(&self, dir: &File) -> io::Result<()>;
     /// Entfernt eine Datei.
     fn remove_file(&self, path: &Path) -> io::Result<()>;
+    /// Ob die Plattform `fsync` auf Verzeichnisse unterstützt (`D-84`). Windows: nein, dort
+    /// ist der Verzeichnis-Sync ein planmäßiges `UnsupportedOnPlatform` und kein Fehler.
+    fn dir_sync_supported(&self) -> bool {
+        !cfg!(windows)
+    }
 }
 
 /// Echte Dateisystem-Operationen.
@@ -130,8 +137,9 @@ impl FsOps for RealFs {
     fn sync_file(&self, file: &File) -> io::Result<()> {
         file.sync_all()
     }
+    /// Unter Windows `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` (SYS-02), sonst `rename(2)`.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::rename(from, to)
+        crate::durability::atomic_rename_durable(from, to)
     }
     fn open_dir(&self, dir: &Path) -> io::Result<File> {
         File::open(dir)
@@ -228,33 +236,28 @@ pub fn sync_file(file: &File) -> io::Result<()> {
     RealFs.sync_file(file)
 }
 
-fn sync_parent<F: FsOps>(fs: &F, dest: &Path) -> Result<(), DurableError> {
-    #[cfg(windows)]
-    {
-        // Tier 2 (D-10): Verzeichnis-Sync unter Windows nicht verlässlich verfügbar -> typisierter Fehler.
-        let _ = (fs, dest);
-        Err(DurableError {
-            step: DurableStep::DirSync,
-            source: io::Error::new(
-                io::ErrorKind::Unsupported,
-                "directory sync unavailable on Windows (Tier 2, D-10)",
-            ),
-        })
+/// Verzeichnis-Sync nach einer Veröffentlichung. Ohne Unterstützung der Plattform wird nichts
+/// aufgerufen; das ist kein Fehler und vergiftet nichts (SYS-01, `D-84`).
+fn sync_parent<F: FsOps>(fs: &F, dest: &Path) -> Result<DirSyncStatus, DurableError> {
+    if !fs.dir_sync_supported() {
+        return Ok(DirSyncStatus::UnsupportedOnPlatform);
     }
-    #[cfg(not(windows))]
-    {
-        let parent = dest
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let dir = fs.open_dir(parent).map_err(err(DurableStep::DirOpen))?;
-        fs.sync_dir(&dir).map_err(err(DurableStep::DirSync))
-    }
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let dir = fs.open_dir(parent).map_err(err(DurableStep::DirOpen))?;
+    fs.sync_dir(&dir).map_err(err(DurableStep::DirSync))?;
+    Ok(DirSyncStatus::Synced)
 }
 
 /// Veröffentlicht eine bereits vollständig geschriebene und synchronisierte Temp-Datei:
 /// `rename -> fsync(dir)`. Bei Rename-Fehler wird die Temp-Datei entfernt.
-pub fn publish_with<F: FsOps>(fs: &F, tmp: &Path, dest: &Path) -> Result<(), DurableError> {
+pub fn publish_with<F: FsOps>(
+    fs: &F,
+    tmp: &Path,
+    dest: &Path,
+) -> Result<DirSyncStatus, DurableError> {
     if let Err(e) = fs.rename(tmp, dest) {
         #[expect(
             clippy::let_underscore_must_use,
@@ -270,7 +273,7 @@ pub fn publish_with<F: FsOps>(fs: &F, tmp: &Path, dest: &Path) -> Result<(), Dur
 }
 
 /// [`publish_with`] auf dem echten Dateisystem.
-pub fn publish(tmp: &Path, dest: &Path) -> Result<(), DurableError> {
+pub fn publish(tmp: &Path, dest: &Path) -> Result<DirSyncStatus, DurableError> {
     publish_with(&RealFs, tmp, dest)
 }
 
@@ -278,7 +281,7 @@ pub fn publish(tmp: &Path, dest: &Path) -> Result<(), DurableError> {
 /// (INV-VEC-FSYNC-1); der Aufrufer vergiftet seinen `DurabilityState` per `observe`.
 pub fn unlink_with<F: FsOps>(fs: &F, path: &Path) -> Result<(), DurableError> {
     fs.remove_file(path).map_err(err(DurableStep::Remove))?;
-    sync_parent(fs, path)
+    sync_parent(fs, path).map(|_| ())
 }
 
 /// [`unlink_with`] auf dem echten Dateisystem.
@@ -293,7 +296,7 @@ pub fn sync_and_publish(tmp: &Path, dest: &Path) -> Result<(), DurableError> {
         .sync_file(&file)
         .map_err(err(DurableStep::SyncFile))?;
     drop(file);
-    publish(tmp, dest)
+    publish(tmp, dest).map(|_| ())
 }
 
 /// Quittung eines erfolgreichen Commits.
@@ -303,6 +306,9 @@ pub struct CommitReceipt {
     pub dest: PathBuf,
     /// Geschriebene Bytes.
     pub bytes: u64,
+    /// Ergebnis des Verzeichnis-Syncs. `UnsupportedOnPlatform` heißt: Die Plattform kann es nicht
+    /// beweisen (Windows); der Store setzt daraufhin `Health.dir_sync = Unproven`.
+    pub dir_sync: DirSyncStatus,
 }
 
 /// Schreibt eine Datei atomar: Temp-Datei → fsync → rename → fsync(dir).
@@ -379,11 +385,12 @@ impl<F: FsOps> AtomicFileWriter<F> {
             publish_with(&self.fs, &self.tmp, &self.dest)
         })();
         match r {
-            Ok(()) => {
+            Ok(dir_sync) => {
                 self.committed = true;
                 Ok(CommitReceipt {
                     dest: self.dest.clone(),
                     bytes: self.bytes,
+                    dir_sync,
                 })
             }
             Err(e) => Err(e), // Drop entfernt die Temp-Datei, falls noch vorhanden
@@ -777,14 +784,69 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
+    /// Simuliert eine Plattform ohne Verzeichnis-`fsync` (Windows, D-84). Zählt Aufrufe von
+    /// `sync_dir`; die sollen dort nie passieren, und ein Aufruf schlägt absichtlich fehl.
+    struct NoDirSyncFs {
+        dir_sync_calls: std::cell::Cell<u32>,
+    }
+
+    impl FsOps for NoDirSyncFs {
+        fn create_new(&self, p: &Path, private: bool) -> io::Result<File> {
+            RealFs.create_new(p, private)
+        }
+        fn before_write(&self) -> io::Result<()> {
+            Ok(())
+        }
+        fn sync_file(&self, f: &File) -> io::Result<()> {
+            RealFs.sync_file(f)
+        }
+        fn rename(&self, a: &Path, b: &Path) -> io::Result<()> {
+            RealFs.rename(a, b)
+        }
+        fn open_dir(&self, d: &Path) -> io::Result<File> {
+            RealFs.open_dir(d)
+        }
+        fn sync_dir(&self, _d: &File) -> io::Result<()> {
+            self.dir_sync_calls.set(self.dir_sync_calls.get() + 1);
+            Err(io::Error::other(
+                "sync_dir darf auf dieser Plattform nicht laufen",
+            ))
+        }
+        fn remove_file(&self, p: &Path) -> io::Result<()> {
+            RealFs.remove_file(p)
+        }
+        fn dir_sync_supported(&self) -> bool {
+            false
+        }
+    }
+
+    /// SYS-01: Ohne Verzeichnis-Sync (Windows) ist die Veröffentlichung erfolgreich und
+    /// meldet `UnsupportedOnPlatform`. Ein Fehler oder eine Vergiftung entsteht dadurch nicht.
     #[test]
-    fn windows_dir_sync_returns_dir_sync_unavailable() {
+    fn publish_without_dir_sync_support_is_ok_and_reports_unsupported() {
         let d = tempfile::tempdir().unwrap();
+        let tmp = d.path().join(".win.hnsw.tmp");
         let dest = d.path().join("win.hnsw");
-        let err = write_atomic_bytes(&dest, b"WIN").expect_err("Windows dir sync must fail");
-        assert_eq!(err.step, DurableStep::DirSync);
-        assert!(err.step.poisons());
+        std::fs::write(&tmp, b"WIN").unwrap();
+        let fs = NoDirSyncFs {
+            dir_sync_calls: std::cell::Cell::new(0),
+        };
+        let status = publish_with(&fs, &tmp, &dest).expect("publish muss ohne Dir-Sync gelingen");
+        assert_eq!(status, DirSyncStatus::UnsupportedOnPlatform);
+        assert_eq!(
+            fs.dir_sync_calls.get(),
+            0,
+            "sync_dir darf nicht aufgerufen werden"
+        );
+        assert_eq!(std::fs::read(&dest).unwrap(), b"WIN");
+    }
+
+    /// Der Commit-Pfad reicht den Status in die Quittung durch.
+    #[test]
+    fn commit_receipt_carries_dir_sync_status() {
+        let d = tempfile::tempdir().unwrap();
+        let receipt = write_atomic_bytes(&d.path().join("r.hnsw"), b"R").unwrap();
+        assert_eq!(receipt.dir_sync, DirSyncStatus::Synced);
     }
 
     #[test]
