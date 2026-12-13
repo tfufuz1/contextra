@@ -23,6 +23,7 @@ pub mod limits;
 pub mod pipeline;
 pub mod registry;
 pub mod safe;
+pub mod sections;
 
 pub use chunking::types::{ContextChunk, ContextChunkLink, DocId};
 pub use error::{IngestError, LimitKind};
