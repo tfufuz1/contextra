@@ -117,9 +117,11 @@ impl Builder {
         if unit.chars().count() <= TARGET_CHARS {
             self.push(&unit, "\n\n");
         } else {
+            let mut sep = "\n\n";
             for sentence in split_sentences(&unit, 0) {
                 for piece in hard_split(&sentence.text) {
-                    self.push(piece, "");
+                    self.push(piece, sep);
+                    sep = "";
                 }
             }
         }
