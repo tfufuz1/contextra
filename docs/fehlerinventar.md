@@ -621,9 +621,9 @@ Beschreibung, Behebung und Abnahmetest: `docs/PRODUKTSPEZIFIKATION.md` §4 (dort
 | `PS-F05` | `ExpectedVersion::Any` verhält sich wie eine Versionsprüfung | `D-164` | 1 | engine | behoben 13.12.2026 (`ps_kernfehler::f05`) |
 | `PS-F06` | `close()` gibt die Verzeichnissperre nicht frei | `D-164` | 1 | engine, types, contextra | behoben 13.12.2026 (`ps_kernfehler::f06`) |
 | `PS-F07` | `create_collection` bindet still um | `D-164` | 1 | engine | behoben 13.12.2026 (`ps_kernfehler::f07`); Rest siehe unten |
-| `PS-F08` | `recall` ohne Quelle und Seite | `D-159` | 3 | engine, mcp | offen |
+| `PS-F08` | `recall` ohne Quelle und Seite | `D-159` | 3 | engine, mcp | behoben 13.12.2026 (Engine; MCP-Ausgabe offen) |
 | `PS-F09` | MCP speichert je Dokument einen Chunk | `D-160` | 3 | ingest, mcp, tests/e2e | offen |
-| `PS-F10` | `supersedes` wird nie befüllt | `D-165` | 3 | engine | offen |
+| `PS-F10` | `supersedes` wird nie befüllt | `D-165` | 3 | engine | behoben 13.12.2026 (Pfad entfernt) |
 | `PS-F11` | `with_erase_enabled` wird nie aufgerufen | `D-158` | 4 | engine | offen |
 | `PS-F12` | `contextra-types` hat 151 `pub fn` (Limit 150) | `D-155` | 0 | types | erledigt 13.12.2026: 147 `pub fn` (vier ungenutzte Builder entfernt) |
 | `PS-F13` | Flaky Test `t_flush_2_chain_merge_keeps_chain_le_8` | `D-169` | 0 | store | behoben 13.12.2026: Pause endet erst nach dem Beschädigen der Dateien; vorher und nachher 0/100 Fehlschläge, Ursache aus Codeanalyse |

@@ -217,7 +217,6 @@ fn rekey_view(
             .map(|(from, to)| (from.as_u32(), to.as_u32()))
             .collect();
         st.text.tail = old_st.text.tail.remap(&moved);
-        st.supersedes = old_st.supersedes.clone();
     }
     new
 }

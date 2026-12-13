@@ -369,6 +369,7 @@ fn vec_wp11_async_gate_erkennt_verstoesse() {
 /// `PS §6.2` (`PS-F03`): Es gibt genau einen Analyzer, den aus `contextra-text`. Die Engine
 /// zerlegt Text nicht selbst.
 #[test]
+#[allow(clippy::panic)]
 fn engine_hat_keinen_zweiten_tokenizer() {
     let mut offen = vec![workspace_root().join("crates/contextra-engine/src")];
     let mut funde = Vec::new();

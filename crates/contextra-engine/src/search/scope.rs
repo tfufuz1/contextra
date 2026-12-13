@@ -17,7 +17,6 @@ use roaring::RoaringBitmap;
 
 use crate::apply::views::{CollectionView, ReaderGuard};
 use crate::erasure::ErasureGate;
-use crate::search::supersede::compute_superseded_slots;
 
 /// Identität und ACL-Labels eines Aufrufers (`D-54`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,15 +51,12 @@ impl Principal {
 pub struct ScopeOpts {
     /// Tainted Chunks ausschließen (Standard: `true`).
     pub exclude_tainted: bool,
-    /// Durch `SUPERSEDES` ersetzte Dokumente trotzdem einschließen (Standard: `false`).
-    pub include_superseded: bool,
 }
 
 impl Default for ScopeOpts {
     fn default() -> Self {
         Self {
             exclude_tainted: true,
-            include_superseded: false,
         }
     }
 }
@@ -123,12 +119,6 @@ impl QueryScope {
             // 5. G1-gesperrte Slots (ErasureGate).
             let blocked = gate.blocked_bitmap(principal.tenant, view.col, view.gen);
             allowed -= &blocked;
-
-            // 6. SUPERSEDES-Ausschluss vor Top-k (E-53).
-            if !opts.include_superseded {
-                let superseded = compute_superseded_slots(&state.manifests, &state.supersedes);
-                allowed -= &superseded;
-            }
         }
 
         Ok(Self {

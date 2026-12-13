@@ -3,6 +3,7 @@
 //! **Zweck:** Einmalige Hydration der Top-k-Treffer nach der Fusion (`I-ENG-3`, `AP-7`)
 //! mit ACL-Zweitprüfung.
 
+use contextra_store::record::MetadataScalar;
 use contextra_store::record::{record_key, ChunkRecord};
 use contextra_store::LsmStorage;
 use contextra_types::{ChunkSlot, ContextraError, DocKey, Result, TxId};
@@ -20,6 +21,10 @@ pub struct HydratedHit {
     pub score: f64,
     pub taint: bool,
     pub section_id: String,
+    /// Quell-URI aus dem Manifest (`PS-F08`).
+    pub source: String,
+    /// Seite aus den Chunk-Metadaten `page`, falls das Format Seiten kennt.
+    pub page: Option<u32>,
 }
 
 /// Führt **genau eine** Hydrationsphase für die fusionierten Top-k-Treffer aus
@@ -70,11 +75,15 @@ pub async fn hydrate_once(
             continue;
         }
         // ACL-Zweitprüfung gegen das aktuelle Manifest (I-ENG-4).
-        if let Some(manifest) = state.manifests.get(&record.doc_key) {
-            if !scope.principal.allows(&manifest.acl_labels) {
-                continue;
-            }
+        let manifest = state.manifests.get(&record.doc_key);
+        if manifest.is_some_and(|m| !scope.principal.allows(&m.acl_labels)) {
+            continue;
         }
+        let source = manifest.map(|m| m.source.uri.clone()).unwrap_or_default();
+        let page = match record.metadata.get("page") {
+            Some(&MetadataScalar::Int(n)) if (0..=i64::from(u32::MAX)).contains(&n) => Some(n as u32),
+            _ => None,
+        };
         results.push(HydratedHit {
             slot: hit.slot,
             doc_key: record.doc_key,
@@ -83,6 +92,8 @@ pub async fn hydrate_once(
             score: hit.score,
             taint: is_tainted,
             section_id: record.section_id,
+            source,
+            page,
         });
     }
 

@@ -119,8 +119,8 @@ Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Te
 - **Phase 1.** `PS-F07`: abweichendes `create_collection` liefert `ModelMismatch`; Umbinden nur über `reembed_bind_fingerprint`. **Erledigt 13.12.2026.**
 - **Phase 1.** `PS-F06`: Handles nach `close()` liefern `Closed`. **Erledigt 13.12.2026.**
 - **Phase 2.** `PS-F01`, `D-156`: `TextTail`, `tokenize_deterministic` und eigenes BM25 löschen, `contextra-text` anbinden, Neuaufbau bei abweichendem Analyzer-Fingerabdruck. Abnahme: 5.000 Upserts, RSS-Zuwachs zwischen 1.000 und 5.000 ≤ 20 MB, auch nach Neustart. Ersetzt Schritt 14. **Erledigt 13.12.2026.**
-- **Phase 3.** `PS-F08`: Treffer und `recall` tragen Quelle und Seite aus dem Manifest.
-- **Phase 3.** `PS-F10`: `supersedes`-Pfad und Stichtagsversprechen entfernen; Schritt 7a entfällt.
+- **Phase 3.** `PS-F08`: Treffer und `recall` tragen Quelle und Seite aus dem Manifest. **Erledigt 13.12.2026.**
+- **Phase 3.** `PS-F10`: `supersedes`-Pfad und Stichtagsversprechen entfernen; Schritt 7a entfällt. **Erledigt 13.12.2026.**
 - **Phase 4.** `D-158`: `erase` nach Retire findet die Slots über den Quellendatensatz (ersetzt die offene E2-Frage); `purge` für weich gelöschte Quellen; `PS-F11`: Erase-Freigabe tatsächlich setzen.
 
 Ein Schritt = ein Commit auf `main`; Test zuerst.
@@ -134,7 +134,6 @@ Ein Schritt = ein Commit auf `main`; Test zuerst.
 | 5 | P1.2 | EN-5: `map_commit_outcome` reicht die Variante durch | `commit_outcome_unknown_keeps_class` | Fehlerklasse `OutcomeUnknown` | S |
 | 6 | P1 | EN-7: keine verschluckten Dekodierfehler | `corrupt_record_is_not_skipped` | `D-93`-Gate grün | S |
 | 7 | P0.2 | Testtriage nach Wurzel-Anhang C (RF-6): rote Module aus `integration` nehmen, Ratschenliste, `document_lifecycle` und `supersedes_semantics` portieren (Regeln `E-53` **nicht** löschen) | `cargo test -p contextra-engine --locked` | Build grün, Liste vollständig | M |
-| 7a | `E-53`, `GX-10` | Schreibpfad für Ersetzungs-Links: `link_supersedes`/`unlink_supersedes` als KV-Einträge im selben Commit, `EngineApplier` pflegt `supersedes`, Laden in `Engine::open`, Gültigkeit ab `seq` des Links. Neues KV-Schlüsselformat, daher Rückfrage vor Umsetzung | `supersedes_semantics.rs` portieren (rot: keine Link-API) | Datei aus der Ratsche, Regeln 1–4 Ende-zu-Ende grün | M |
 | 8 | P1.4, P1.5 | Klassen C (Crash) und T portieren, `one_fsync_per_document` | je Datei der Nachfolgetest | Liste ohne C und T | L ✔ 2026-12-11 |
 | 9 | RP-1, RP-3 | EN-9: Kanten und `filter.rs` entfernen; Filterfälle vorher nach `types` | Lint `unused_crate_dependencies` | grün | S ✔ 2026-12-11 |
 | 10 | P2.5 | `SearchQuery.filter: Option<FilterExpr>` vor Score anwenden | `filter_applies_before_topk` | grün | M |
@@ -230,3 +229,4 @@ Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das
 - 2026-12-12 (Schritt 14, Korrektur): Der Aufruf von `maybe_spawn_hnsw_build` in `search/signals.rs::run_vector_signal` lief unter `rayon::join` ohne Tokio-Handle und kehrte still zurück; der Aufbau wurde nie angestoßen. Der Aufruf steht jetzt in `CollectionHandle::search` in der `spawn_blocking`-Closure nach `check_not_expired`. Test `collection::tests::suche_stoesst_hnsw_aufbau_an` (vorher rot: `vector_index_idle` blieb 10 s `false`); `VectorState::with_thresholds` ist dafür `pub(crate)`. Die vorige Zeile („stößt `run_vector_signal` an“) gilt damit nicht mehr.
 - 2026-12-12 (Schritt 14, Teil 2, Text): `CollectionViewState.text_tail` ist ein `TextTail` (Tokens je Slot für Freeze/Cutover, Postings `term -> (slot, tf)`, dichte Längen je Slot). `run_text_signal` iteriert nur die Postings der Query-Terme; Dokumentzahl und mittlere Länge bleiben strikt über `scope.allowed` (I-ENG-8). Tests `apply::views::text_tail_tests`, Engine-Suite grün. Vektor: `ef_search` mindestens 800 (`contextra_vector::recommended_ef`), Recall@10 30k×128 von 0,755 auf 1,0 (`evidence/2026-12-12-hnsw-recall/`). Messung `scale-100k` 30 000 × 128 (Release, Laptop): Hybrid p50 28,4 → 9,4 ms, p99 32 → 10,8 ms; Vektorsuche p50 schwankt 2–29 ms zwischen Läufen (HNSW-Aufbau noch im Hintergrund). Offen: Text-Postings leben nur im RAM (Wiederaufbau aus Frames beim Öffnen), kein Segmentformat; 100k-Messung gegen das Gate p50 ≤ 2 ms steht aus.
 - 2026-12-13: Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code.
+- 2026-12-13: `PS-F08` `HydratedHit` trägt `source` (Manifest) und `page` (Chunk-Metadatum `page`), `recall` reicht beides durch (`ps_kernfehler::f08`). `PS-F10` `search::supersede`, `ScopeOpts::include_superseded` und `supersedes_semantics.rs` entfernt (`D-165`), Ratsche 30 → 29; Schritt 7a entfällt.

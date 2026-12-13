@@ -2,13 +2,12 @@
 //!
 //! **Zweck:** Lesepfad der Engine: `QueryScope`, parallele Signale (`VectorSignal`,
 //! `TextSignal`), gewichtete RRF-Fusion (`fuse_weighted`), einmalige Hydration
-//! (`hydrate_once`) und `SUPERSEDES`-Ausschluss (`E-53`).
+//! (`hydrate_once`).
 
 pub mod fusion;
 pub mod hydrate;
 pub mod scope;
 pub mod signals;
-pub mod supersede;
 
 pub use fusion::{
     fuse_weighted, FusedHit, SignalHit, WeightedSignal, DEFAULT_TERTIARY_WEIGHT,

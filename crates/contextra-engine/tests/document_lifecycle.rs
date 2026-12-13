@@ -2,8 +2,7 @@
 //! auch über einen Neustart.
 //!
 //! Portiert von der Alt-API (`Contextra`, `replace_document`, `delete_document`) auf
-//! `Engine`/`CollectionHandle` (engine `PLAN.md` Schritt 7). Die beiden Fälle zu
-//! `SUPERSEDES` liegen in `supersedes_semantics.rs` und `search::supersede`.
+//! `Engine`/`CollectionHandle` (engine `PLAN.md` Schritt 7).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeMap;

@@ -275,8 +275,6 @@ pub(crate) struct CollectionViewState {
     pub(crate) text: TextView,
     /// Aktuelle Dokument-Manifeste (`doc_key -> DocumentManifest`).
     pub(crate) manifests: BTreeMap<DocKey, DocumentManifest>,
-    /// SUPERSEDES-Beziehungen (`ersetzendes_doc -> [ersetzte_docs]`, `E-53`).
-    pub(crate) supersedes: BTreeMap<DocKey, Vec<DocKey>>,
 }
 
 impl CollectionViewState {

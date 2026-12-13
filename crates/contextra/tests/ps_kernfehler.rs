@@ -217,3 +217,30 @@ async fn f03_deutsche_suche_findet_varianten() {
     }
     db.close().await.unwrap();
 }
+
+/// `PS-F08`: Treffer und `recall` nennen Quelle und Seite.
+#[tokio::test]
+async fn f08_treffer_und_recall_tragen_quelle_und_seite() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = contextra::open(dir.path()).await.unwrap();
+    let col = db.create_collection(name("c"), 0, b"").await.unwrap();
+    let mut w = write("c", "a", "Die Frist beträgt drei Monate.", None, b"");
+    w.chunks[0]
+        .metadata
+        .insert("page".into(), contextra::MetadataScalar::Int(7));
+    col.upsert(w).await.unwrap();
+
+    let mut q = contextra::SearchQuery::new(db.tenant(), 5);
+    q.text = Some("Frist".to_string());
+    let hit = col.search(q.clone()).await.unwrap().hits.remove(0);
+    assert_eq!((hit.source.as_str(), hit.page), ("mem://a", Some(7)));
+
+    let ev = col
+        .recall(q, contextra::RecallOptions::default())
+        .await
+        .unwrap()
+        .evidence
+        .remove(0);
+    assert_eq!((ev.source.as_str(), ev.page), ("mem://a", Some(7)));
+    db.close().await.unwrap();
+}

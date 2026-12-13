@@ -5,7 +5,7 @@
 //! oder Eintrag in [`ENGINE_TEST_PORTIERUNG`]. Die Liste darf nur schrumpfen: Wer eine Datei
 //! portiert, entfernt den Eintrag und senkt [`OBERGRENZE`]. Klassen nach Anhang C:
 //! `L` entferntes Feature, `C` Crash, `T` Alt-Transaktionen, `S` Suche, `G` Graph,
-//! `K` Kernverhalten, `E` `E-53` Ende-zu-Ende.
+//! `K` Kernverhalten.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -193,16 +193,10 @@ const ENGINE_TEST_PORTIERUNG: &[Eintrag] = &[
         ziel: "P1/P2",
         seit: "2026-12-11",
     },
-    Eintrag {
-        datei: "supersedes_semantics.rs",
-        klasse: 'E',
-        ziel: "engine Schritt 7a",
-        seit: "2026-12-11",
-    },
 ];
 
 /// Obergrenze der Liste (Ratsche). Nach jeder Portierung senken, nie anheben.
-const OBERGRENZE: usize = 30;
+const OBERGRENZE: usize = 29;
 
 fn tests_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-engine/tests")
