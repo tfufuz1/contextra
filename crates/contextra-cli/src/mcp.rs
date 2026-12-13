@@ -6,33 +6,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::config;
 use crate::error::CliError;
-
-use contextra::provider::{ProviderConfig, ProviderKind};
-use contextra::ProviderStatus;
-use contextra_mcp::{McpServer, NoEmbedder};
-
 use crate::McpArgs;
 
-/// Argument vor `CONTEXTRA_EMBEDDER` vor `CONTEXTRA_EMBEDDING_PROVIDER`; `none` = degradiert.
-fn resolve(args: &McpArgs, env: &BTreeMap<String, String>) -> Result<ProviderConfig, CliError> {
-    let provider_hint =
-        "Provider prüfen: --embedder ollama|openai|none oder CONTEXTRA_EMBEDDING_PROVIDER";
-    let mut config = ProviderConfig::from_env(env)
-        .map_err(|e| CliError::input(e.to_string(), provider_hint.into()))?;
-    if let Some(name) = &args.embedder {
-        config.kind = name
-            .parse::<ProviderKind>()
-            .map_err(|e| CliError::input(e.to_string(), provider_hint.into()))?;
-    }
-    if let Some(url) = &args.embed_url {
-        config.base_url = Some(url.clone());
-    }
-    if let Some(model) = &args.embed_model {
-        config.model = Some(model.clone());
-    }
-    Ok(config)
-}
+use contextra::ProviderStatus;
+use contextra_mcp::{McpServer, NoEmbedder};
 
 /// Startet den Server und blockiert bis zum Ende von stdin.
 ///
@@ -43,7 +22,7 @@ pub async fn serve(
     args: McpArgs,
     env: BTreeMap<String, String>,
 ) -> Result<(), CliError> {
-    let provider = resolve(&args, &env)?;
+    let provider = config::resolve_provider(&args.embed, &env)?;
     // Die Dimension bindet jede Collection beim Anlegen selbst (`D-141`). Ein Abgleich
     // gegen bereits gebundene Fingerprints beim Start fehlt, bis die Engine ihn
     // offenlegt (`FA-02`).
@@ -65,14 +44,20 @@ pub async fn serve(
         ProviderStatus::Disabled => None,
     };
     let db = Arc::new(db);
+    let allow_erase = args.allow_write && args.allow_erase;
+    if args.allow_erase && !args.allow_write {
+        tracing::warn!("--allow-erase ohne --allow-write ignoriert; Löschwerkzeuge bleiben aus");
+    }
     let server = match ready {
         Some((embedder, fingerprint)) => {
             McpServer::with_write_permission(db, embedder, args.allow_write)
                 .map_err(|e| CliError::from_contextra(&e))?
                 .with_embedding_fingerprint(fingerprint)
+                .with_erase_enabled(allow_erase)
         }
         None => McpServer::with_write_permission(db, NoEmbedder::shared(), args.allow_write)
-            .map_err(|e| CliError::from_contextra(&e))?,
+            .map_err(|e| CliError::from_contextra(&e))?
+            .with_erase_enabled(allow_erase),
     };
     let server = Arc::new(server);
 
@@ -93,56 +78,4 @@ pub async fn serve(
         )
     })?;
     Ok(())
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    fn args(embedder: Option<&str>) -> McpArgs {
-        McpArgs {
-            data_dir: Some("/d".into()),
-            allow_write: false,
-            embedder: embedder.map(str::to_string),
-            embed_url: None,
-            embed_model: None,
-        }
-    }
-
-    #[test]
-    fn argument_beats_env_and_unknown_is_rejected() {
-        let env = BTreeMap::from([(
-            "CONTEXTRA_EMBEDDING_PROVIDER".to_string(),
-            "ollama".to_string(),
-        )]);
-        let kind = |a: &McpArgs| resolve(a, &env).map(|c| c.kind);
-        assert_eq!(kind(&args(None)), Ok(ProviderKind::Ollama));
-        assert_eq!(kind(&args(Some("openai"))), Ok(ProviderKind::OpenAi));
-        assert_eq!(kind(&args(Some("none"))), Ok(ProviderKind::None));
-        assert!(kind(&args(Some("onxx"))).is_err());
-        assert_eq!(
-            resolve(&args(None), &BTreeMap::new()).map(|c| c.kind),
-            Ok(ProviderKind::None)
-        );
-    }
-
-    #[test]
-    fn url_and_model_arguments_beat_env() {
-        let env = BTreeMap::from([
-            (
-                "CONTEXTRA_EMBEDDING_BASE_URL".to_string(),
-                "http://127.0.0.1:1".to_string(),
-            ),
-            (
-                "CONTEXTRA_EMBEDDING_MODEL".to_string(),
-                "env-modell".to_string(),
-            ),
-        ]);
-        let mut a = args(Some("ollama"));
-        a.embed_model = Some("arg-modell".into());
-        let config = resolve(&a, &env).unwrap();
-        assert_eq!(config.base_url.as_deref(), Some("http://127.0.0.1:1"));
-        assert_eq!(config.model.as_deref(), Some("arg-modell"));
-    }
 }
