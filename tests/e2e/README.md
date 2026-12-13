@@ -7,7 +7,7 @@ cargo test -p contextra-e2e --features acceptance --locked
 
 `CONTEXTRA_BIN` ersetzt `target/release/contextra`. Ohne `--features acceptance` läuft kein Test.
 
-**Status (Stand WP5):** `e2e_1_mcp_delete_removes_all_chunks` ist grün. `e2e_0_ingest_search_delete_restart` läuft durch `ingest`, `search` und den ersten physischen `delete` (`kanarie.md`), scheitert beim zweiten sequenziellen physischen `delete` (`notiz.txt`) an einem Store-Befund (`Scanner: Not found: *.csg`; mit weichem `delete`/Retire ist `E2E-0` Text vollständig grün). `e2e_0_pdf_docx` ist mit `#[ignore = "F2.1"]` markiert. `e2e_2_degraded_then_backfill` (`FA-04`) und `e2e_3_kill_during_bulk_ingest` (Store-Atomarität bei Kill) sind rot. Plan: `tests/e2e/PLAN.md`, Gegenstück `crates/contextra-cli/PLAN.md`.
+**Status (Stand nach Store-/Ingest-Fixes):** `e2e_0_ingest_search_delete_restart` (`E2E-0` Text), `e2e_1_mcp_delete_removes_all_chunks` und `e2e_3_kill_during_bulk_ingest` sind gegen das Release-Binary grün. `e2e_0_pdf_docx` ist mit `#[ignore = "F2.1"]` markiert. `e2e_2_degraded_then_backfill` bleibt rot (`FA-04` / `CL-1`: `backfill_pending` und späte Dimensionsbindung von `dim=0` erfordern Katalog-/Store-Festlegung). Plan: `tests/e2e/PLAN.md`, Gegenstück `crates/contextra-cli/PLAN.md`.
 
 ## Vertrag des Binaries (normativ über SPEC §10.4, `D-143`, `D-147`)
 
