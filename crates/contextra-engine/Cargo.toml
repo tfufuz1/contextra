@@ -69,5 +69,9 @@ name = "erase"
 path = "tests/erase.rs"
 
 [[test]]
+name = "erase_residue"
+path = "tests/erase_residue.rs"
+
+[[test]]
 name = "install_key_open"
 path = "tests/install_key_open.rs"
