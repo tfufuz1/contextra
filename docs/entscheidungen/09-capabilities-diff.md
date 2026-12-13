@@ -17,7 +17,6 @@
 | `contextra-e2e` | – | – | unverändert | – | `D-147` |
 | `contextra-engine` | `checkpoint`, `crypto`, `graph`, `ports`, `rank`, `store`, `sys`, `text`, `types`, `vector` | `checkpoint`, `graph`, `ports`, `rank`, `store`, `text`, `types`, `vector` | `checkpoint`, `crypto` (Marker-Schlüssel, `D-123`), `graph` (opt.), `ports`, `store`, `text`, `types`, `vector`; `sys` entfällt; `rank` entfällt ab `V1` | `V1`, `V5`, `F2.3` | `D-140` |
 | `contextra-graph` | `ports`, `types` | `ports` (opt.), `types` (opt.) | unverändert | – | `D-134` |
-| `contextra-gui` | `contextra`, `types` | `contextra`, `types` | Eintrag bleibt mit `status = "zurückgestellt"`; kein Member (`exclude`) | `F1.9` | `D-144` |
 | `contextra-infer-http` | `ports`, `types` | `ports` (opt.), `types` (opt.) | `ports`, `types` (nicht optional; Provider-Fabrik braucht beide) | `F0.2` | `D-138` |
 | `contextra-ingest` | `types` | – (kein Member, baut nicht) | `types` | `F0.6` | `D-139` |
 | `contextra-mcp` | `contextra`, `ports`, `rank`, `types` | `contextra`, `ports`, `rank`, `types` | `contextra`, `types`; `rank` ab `V1` entfällt, `ports` ab `F1.8` | `V1`, `F1.8` | `D-142` |

@@ -146,9 +146,9 @@ Keine eigenen Plattenformate. Die Bytes von `CommitSeq` (u64 LE/BE je Schlüssel
 
 ### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
 
-Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Offen ist, was nicht als erledigt markiert ist.
 
-- **Phase 0.** `PS-F12`: eine `pub fn` entfernen oder auf `pub(crate)` setzen; das Limit 150 bleibt. Test: Zählgate grün.
+- **Phase 0.** `PS-F12`: eine `pub fn` entfernen oder auf `pub(crate)` setzen; das Limit 150 bleibt. Test: Zählgate grün. **Erledigt 13.12.2026.**
 - **Phase 0.** Offene Schritte 7–9 (Codec, toter Code, Golden) ruhen, soweit keine Phase sie braucht.
 - **Phase 1.** `PS-F06`: Fehlervariante `Closed` am Ende von `ContextraError` anhängen (SPEC §4), mit `ErrorClass` und Exit-Code-Zuordnung. `ModelMismatch` ist vorhanden; Klasse „Eingabe“ per Test belegen.
 

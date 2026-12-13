@@ -139,10 +139,10 @@ Soll-Fassade: `LsmStorage::{open, open_with, submit_commit, pin_current, watch_v
 
 ### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
 
-Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Offen ist, was nicht als erledigt markiert ist.
 
 - **Phase 0.** Feature-Freeze (`D-155`): nur Fehlerbehebungen und Tests. Die offenen Refactoring-Schritte 4 und 7–15 ruhen.
-- **Phase 0.** `PS-F13`: Zeitfenster in `t_flush_2_chain_merge_keeps_chain_le_8` beheben (Hintergrund-Merge darf zwischen Auflisten und Überschreiben keine Datei löschen). Abnahme: 50 Läufe grün.
+- **Phase 0.** `PS-F13`: Zeitfenster in `t_flush_2_chain_merge_keeps_chain_le_8` beheben (Hintergrund-Merge darf zwischen Auflisten und Überschreiben keine Datei löschen). Abnahme: 50 Läufe grün. **Erledigt 13.12.2026.**
 - **Phase 1.** `PS-F04`: `open` auf nicht existierendem Pfad (`a/b/c`) gelingt; `classify_filesystem`/`preflight` nach `create_dir_all` oder fehlendes Verzeichnis als leer behandeln, ohne bei Ablehnung etwas zu verändern. Test zuerst.
 - **Phase 4.** `D-158`: Quellendatensatz mit Status `aktiv | retired | purged` persistieren (PS §6.8). Neues Plattenformat: `store_format` erhöhen (`D-92`); vor Umsetzung Freigabe einholen.
 - **Phase 5.** G-DUR: `kill -9`-Test und Loom in CI; Rückfall-Kriterien aus PS §6.1 messen.

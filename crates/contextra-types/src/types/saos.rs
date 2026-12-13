@@ -576,30 +576,6 @@ impl HybridQueryBuilder {
         self
     }
 
-    /// Sets whether to calculate and attach ProvenanceRecord to output results.
-    pub fn with_include_provenance(mut self, include: bool) -> Self {
-        self.include_provenance = include;
-        self
-    }
-
-    /// Sets the candidate pool multiplier for pre-reranking retrieval.
-    pub fn with_rerank_pool_multiplier(mut self, multiplier: usize) -> Self {
-        self.rerank_pool_multiplier = Some(multiplier);
-        self
-    }
-
-    /// Sets the upper bound cap for pre-reranking candidate pool expansion.
-    pub fn with_rerank_pool_max(mut self, max: usize) -> Self {
-        self.rerank_pool_max = Some(max);
-        self
-    }
-
-    /// Sets the signal failure policy ([`OnSignalFailure`]) for the query (Spec Teil 6.5).
-    pub fn with_on_signal_failure(mut self, policy: OnSignalFailure) -> Self {
-        self.on_signal_failure = policy;
-        self
-    }
-
     /// Sets the top-K limit for the query.
     pub fn with_k(mut self, k: usize) -> Self {
         self.k = Some(k);

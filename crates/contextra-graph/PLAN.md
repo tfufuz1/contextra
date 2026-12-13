@@ -144,9 +144,9 @@ Wird `pub(crate)`: `inner_read`, `GraphInner`, `get_source_doc_id`, `insert_edge
 
 ### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
 
-Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Offen ist, was nicht als erledigt markiert ist.
 
-- **Phase 0.** `D-165`: nicht im Standardbuild, nicht beworben, Reifegrad deferred. Die offenen Schritte ruhen.
+- **Phase 0.** `D-165`: nicht im Standardbuild, nicht beworben, Reifegrad deferred. Die offenen Schritte ruhen. **Erledigt 13.12.2026.**
 
 Erledigt sind `G-1`…`G5`, `G5a`, `G5b`, `G5c`, `G6a` und `G6` (Nachweis in §15, Übersicht in `HANDOFF.md`). Der Rest von `GX-4` (Einzel-`apply`) ist in §3 geführt und wird über das Batching in `G7` angegangen. Je Schritt: Test zuerst (rot aus dem genannten Grund), direkt auf `main`.
 

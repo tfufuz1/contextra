@@ -135,9 +135,9 @@ Umgebungsvariablen liest nur die CLI und füllt `ServerOptions`. Ziel höchstens
 
 ### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
 
-Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Offen ist, was nicht als erledigt markiert ist.
 
-- **Phase 0.** `D-166`: in `default-members` aufnehmen (Root-`Cargo.toml`).
+- **Phase 0.** `D-166`: in `default-members` aufnehmen (Root-`Cargo.toml`). **Erledigt 13.12.2026.**
 - **Phase 1.** `PS-F14`: NUL und ungültiges UTF-8 ablehnen. `PS-F15`: `notifications/initialized` ohne Antwort und ohne WARN.
 - **Phase 3.** Trefferformat nach PS §6.5 mit Quelle, Abschnittspfad, Chunk-Index, Seite, `degraded`; `k` ≤ 50, Standard 10. Kein `contextra_ingest`.
 - **Phase 4.** `D-158`: `contextra_delete` meldet `state: "retired"`, `physically_erased: false`; `contextra_erase` nur mit `--allow-write --allow-erase` und `confirm: true`.

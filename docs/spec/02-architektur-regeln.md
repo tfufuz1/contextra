@@ -27,7 +27,6 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra` | 4/C | Fassade (≤ 20 `pub fn`), `ContextraBuilder`, Composition Root | `engine`, `ports`, `types` | `engine`, `ports`, `types`, `infer-http` (opt.), `ingest` (opt.) | umbauen (`D-141`) | ✔ | ◐ | ◐ | – | `F0.2` |
 | `contextra-mcp` | 4/C | MCP über Stdio, drei Rechte-Stufen (§8.8) | `contextra`, `ports`, `types` | `contextra`, `types` | umbauen (`D-142`) | ✔ | ◐ | ◐ | – | `F1.8` |
 | `contextra-cli` | 4/C | Binary `contextra` (CLI, `mcp`, `ingest-worker`) | `contextra`, `infer-http`, `mcp`, `ports` | `contextra`, `mcp` | ausbauen (`D-143`) | ✔ | ◐ | ✗ | – | `F0.4` |
-| `contextra-gui` | 4/C | Lokale Oberfläche (§8.10) | `contextra`, `types` | kein Member | zurückgestellt nach 1.0 (`D-144`, erledigt) | ✔ | ✔ | ◐ | – | `F1.9` |
 | `contextra-testkit` | T | Mocks, `CrashVfs`, `FaultVfs`, Referenzmodell, Crash-Matrix, Port-Vertragstests | `ports`, `types` | `ports`, `types` | behalten (`D-145`) | ✔ | ✔ | ✔ | – | `V0` |
 | `contextra-bench` | T | Mikro-, `redb`- und End-to-End-Benchmarks, Experimente `E-*` | `engine`, `ports`, `store`, `text`, `types`, `vector` | ohne `rank` | behalten (`D-148`) | ✔ | ✔ | ◐ | ◐ | `V1` |
 | `tests/arch` | T | Architektur-, Unsafe-, Kanten-, `D-93`-, `D-94`-Gates | – | – | behalten (`D-146`) | ✔ | ✔ | ✔ | – | `V0` |
@@ -35,7 +34,7 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 
 **Nach 1.0 (je mit §3.3):** `contextra-py` (PyO3, nach API-Freeze), `privacy-lite`, `graph` als Default, `gui`, weitere Ingest-Formate, Sandbox für den Ingest-Worker.
 
-**Rev. 14 (`D-155`, `D-156`, `D-160`, `D-163`, `D-165`).** `engine` → `text` ist Zielkante und wird Pflicht (Phase 2); `contextra` → `ingest` kommt in Phase 3. `contextra-store` ist eingefroren (nur Fehlerbehebung). `contextra-graph` und `contextra-checkpoint` gehören nicht zum Standardbuild, `contextra-gui` wird aus dem Repository ausgelagert. `contextra-mcp` und `contextra-cli` gehören in die `default-members`. Reifegrade (PS §8.3): `checkpoint` alpha, `graph` deferred, `bench` alpha, `contextra`, `sys`, `types`, `testkit` beta. Die Übernahme in `capabilities.toml` braucht eine Freigabe.
+**Rev. 14 (`D-155`, `D-156`, `D-160`, `D-163`, `D-165`).** `engine` → `text` ist Zielkante und wird Pflicht (Phase 2); `contextra` → `ingest` kommt in Phase 3. `contextra-store` ist eingefroren (nur Fehlerbehebung). `contextra-graph` und `contextra-checkpoint` gehören nicht zum Standardbuild, `contextra-gui` wird aus dem Repository ausgelagert. `contextra-mcp` und `contextra-cli` gehören in die `default-members`. Reifegrade (PS §8.3): `checkpoint` alpha, `graph` deferred, `bench` alpha, `contextra`, `sys`, `types`, `testkit` beta. Übernommen in `capabilities.toml` am 13.12.2026; `contextra-gui` ist ausgelagert.
 
 ### 3.2 Rückbau (`D-109`, `D-115`)
 

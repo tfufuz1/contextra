@@ -98,9 +98,9 @@ Garantiegrenze: Kopien außerhalb des Datenverzeichnisses erfasst `erase` nicht.
 
 ### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
 
-Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Offen ist, was nicht als erledigt markiert ist.
 
-- **Phase 0.** `D-165`: weder bauen noch vermarkten, Reifegrad alpha. Schritte 4–6 ruhen.
+- **Phase 0.** `D-165`: weder bauen noch vermarkten, Reifegrad alpha. Schritte 4–6 ruhen. **Erledigt 13.12.2026.**
 - **Phase 4.** Vor G-DEL prüfen und per Test belegen, dass keine Checkpoint-Kopien gelöschter Inhalte entstehen.
 
 | Nr. | Wurzel | Schritt | Test zuerst | Fertig, wenn | Größe |

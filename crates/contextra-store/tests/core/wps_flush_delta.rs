@@ -350,7 +350,6 @@ async fn t_flush_2_chain_merge_keeps_chain_le_8() {
         "kein Merge im Flush-Pfad"
     );
 
-    store.set_segment_merge_paused(false);
     // `SB-34`: Ein fehlgeschlagener Merge ist in `health()` sichtbar, bis er wieder gelingt.
     let originals: Vec<_> = csg_files(dir.path())
         .into_keys()
@@ -361,6 +360,9 @@ async fn t_flush_2_chain_merge_keeps_chain_le_8() {
             (path, bytes)
         })
         .collect();
+    // Erst jetzt freigeben (`PS-F13`): Solange gelistet und überschrieben wird, darf der
+    // Hintergrund-Job keine Segmentdatei löschen.
+    store.set_segment_merge_paused(false);
     assert!(store.force_segment_merge().await.is_err());
     assert_eq!(store.health(), StorageHealth::FlushFailing);
     for (path, bytes) in originals {

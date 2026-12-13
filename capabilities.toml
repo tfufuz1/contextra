@@ -13,7 +13,7 @@ spec = "v4"
 [crates.contextra]
 klasse = 'C'
 ring = 'Ring 4'
-maturity = 'stable'
+maturity = 'beta'
 description = 'Haupt-Library Facade für Endanwender'
 capabilities = ['public-api', 'facade']
 path = "crates/contextra"
@@ -26,7 +26,7 @@ test = "cargo test -p contextra --locked"
 [crates.contextra-checkpoint]
 klasse = 'B'
 ring = 'Ring 1'
-maturity = 'stable'
+maturity = 'alpha'
 description = 'Persistent Checkpoint Engine und Blake3 Manifest-Verifikation'
 capabilities = ['blake3-checkpoints', 'orphan-recovery']
 path = "crates/contextra-checkpoint"
@@ -91,7 +91,7 @@ test = "cargo test -p contextra-engine --locked"
 [crates.contextra-graph]
 klasse = 'A'
 ring = 'Ring 0'
-maturity = 'stable'
+maturity = 'deferred'
 description = 'CSR-Graph mit Traversierung und Personalized PageRank (optional, Default aus, D-134)'
 capabilities = ['csr-traversal', 'personalized-pagerank']
 path = "crates/contextra-graph"
@@ -100,19 +100,6 @@ may_depend_on = ['contextra-ports', 'contextra-types']
 ci_class = 'pr'
 spec = ['A2', 'A3', 'A4', '0', '4', '6', '13', '15', '17', '21', 'B', 'D']
 test = "cargo test -p contextra-graph --locked"
-
-[crates.contextra-gui]
-klasse = 'C'
-ring = 'Ring 4'
-maturity = 'deferred'
-description = 'Lokale egui-Oberflaeche fuer Betrieb, Suche und Loeschung (zurueckgestellt nach 1.0, D-144, nicht im Workspace)'
-capabilities = ['gui-egui', 'worker-thread']
-path = "crates/contextra-gui"
-unsafe_island = false
-may_depend_on = ['contextra', 'contextra-types']
-ci_class = 'pr'
-spec = ['0', '3', '5', '8', '11']
-test = "cargo test -p contextra-gui --locked"
 
 [crates.contextra-infer-http]
 klasse = 'A'
@@ -193,7 +180,7 @@ test = "cargo test -p contextra-store --locked"
 [crates.contextra-sys]
 klasse = 'A'
 ring = 'Ring 0'
-maturity = 'stable'
+maturity = 'beta'
 description = 'Systemnahe Bindings, Low-Level I/O und Memory-Mapping'
 capabilities = ['mmap-io', 'direct-file-access']
 path = "crates/contextra-sys"
@@ -206,7 +193,7 @@ test = "cargo test -p contextra-sys --locked"
 [crates.contextra-testkit]
 klasse = 'T'
 ring = 'Tooling'
-maturity = 'stable'
+maturity = 'beta'
 description = 'Test Fixtures, Mock Engines und Chaos Matrix Harness'
 capabilities = ['chaos-testing', 'mock-storage']
 path = "crates/contextra-testkit"
@@ -232,7 +219,7 @@ test = "cargo test -p contextra-text --locked"
 [crates.contextra-types]
 klasse = 'B'
 ring = 'Ring 0'
-maturity = 'stable'
+maturity = 'beta'
 description = 'Grundlegende Typdefinitionen (DocId, TxId, TenantId, Error-Typen)'
 capabilities = ['zero-copy-types', 'type-safety']
 path = "crates/contextra-types"
@@ -259,7 +246,7 @@ test = "cargo test -p contextra-vector --locked"
 [crates.contextra-bench]
 klasse = "T"
 ring = "Tooling"
-maturity = "stable"
+maturity = 'alpha'
 description = "Benchmark-Harness und Performanz-Regressionstests"
 capabilities = ["benchmarking", "regression-testing"]
 path = "benchmarks/contextra-bench"

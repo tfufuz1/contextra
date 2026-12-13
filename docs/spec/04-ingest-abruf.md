@@ -121,7 +121,7 @@ Die Einordnung aller im System oder im Archiv vorhandenen Verfahren (behalten, h
 
 **Status (`D-144`).** Zurückgestellt nach 1.0; das Crate verlässt in `F1.9` den Workspace. Die Regeln unten gelten bei Wiederaufnahme.
 
-**Zweck.** Betrieb, Prüfung und Löschung auf einem Arbeitsplatz für den IT-Verantwortlichen im Pilotbetrieb; kein Endnutzerprodukt. Detailspezifikation: `crates/contextra-gui/PLAN.md`.
+**Zweck.** Betrieb, Prüfung und Löschung auf einem Arbeitsplatz für den IT-Verantwortlichen im Pilotbetrieb; kein Endnutzerprodukt. Detailspezifikation: ausgelagert (`D-165`).
 
 **Nicht-Ziele.** Installer, Auto-Update, Tray, Netzwerk- oder Web-Zugriff, Mehrbenutzerbetrieb, Ingest, eigene Inferenz, Steuerung durch Agenten (`E1` / `G.3` endgültig verworfen — Agenten nutzen `contextra mcp`, Menschen CLI/GUI, `D-85`).
 

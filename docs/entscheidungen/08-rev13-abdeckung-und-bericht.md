@@ -38,7 +38,7 @@ Abdeckung Block A: 16/16.
 | `contextra-crypto` | 0 / A | umbauen (`D-131`) | `F1.6` | R-2 Typliste (0 Verstöße) | `crates/contextra-crypto/PLAN.md` |
 | `contextra-engine` | 3 / C (Komposition) | umbauen (`D-140`) | `V3E` | Hybrid-Query 100k×384 (p50 ≤ 2 ms, p99 ≤ 8 ms) | `crates/contextra-engine/PLAN.md` |
 | `contextra-graph` | 0 / A | zurückstellen nach 1.0 (`D-134`) | `F1.7` | Build ohne `graph` (kein Treffer) | `crates/contextra-graph/PLAN.md` |
-| `contextra-gui` | 4 / C | zurückstellen nach 1.0 (`D-144`) | `F1.9` | Advisory-frei (keine Ausnahme) | `crates/contextra-gui/PLAN.md` |
+| `contextra-gui` | 4 / C | zurückstellen nach 1.0 (`D-144`) | `F1.9` | Advisory-frei (keine Ausnahme) | ausgelagert (`D-165`) |
 | `contextra-infer-http` | 2 / A | umbauen (`D-138`) | `F0.2` | `E2E-2` (grün) | `crates/contextra-infer-http/PLAN.md` |
 | `contextra-ingest` | 2 / A | umbauen und in den Workspace aufnehmen (`D-139`) | `F0.6` | Ingest Markdown (≥ 2 000 Chunks/s (Ziel)) | `crates/contextra-ingest/PLAN.md` |
 | `contextra-mcp` | 4 / C | umbauen (`D-142`) | `F1.8` | `E2E-1` (grün) | `crates/contextra-mcp/PLAN.md` |

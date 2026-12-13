@@ -625,8 +625,8 @@ Beschreibung, Behebung und Abnahmetest: `docs/PRODUKTSPEZIFIKATION.md` §4 (dort
 | `PS-F09` | MCP speichert je Dokument einen Chunk | `D-160` | 3 | ingest, mcp, tests/e2e | offen |
 | `PS-F10` | `supersedes` wird nie befüllt | `D-165` | 3 | engine | offen |
 | `PS-F11` | `with_erase_enabled` wird nie aufgerufen | `D-158` | 4 | engine | offen |
-| `PS-F12` | `contextra-types` hat 151 `pub fn` (Limit 150) | `D-155` | 0 | types | offen |
-| `PS-F13` | Flaky Test `t_flush_2_chain_merge_keeps_chain_le_8` | `D-169` | 0 | store | offen |
+| `PS-F12` | `contextra-types` hat 151 `pub fn` (Limit 150) | `D-155` | 0 | types | erledigt 13.12.2026: 147 `pub fn` (vier ungenutzte Builder entfernt) |
+| `PS-F13` | Flaky Test `t_flush_2_chain_merge_keeps_chain_le_8` | `D-169` | 0 | store | behoben 13.12.2026: Pause endet erst nach dem Beschädigen der Dateien; vorher und nachher 0/100 Fehlschläge, Ursache aus Codeanalyse |
 | `PS-F14` | NUL-Byte wird ungeprüft gespeichert | `D-164` | 1 | contextra, mcp | offen |
 | `PS-F15` | `notifications/initialized` als Fehler protokolliert | `D-162` | 1 | mcp | offen |
 | `PS-F16` | Latenz wächst linear mit Dokumentgröße | `D-159` | 5 | contextra-bench | offen |
