@@ -9,6 +9,7 @@ pub mod commands;
 pub mod config;
 pub mod error;
 pub mod mcp;
+pub mod output;
 
 /// Standard-Collection, wenn `--collection` fehlt.
 pub const DEFAULT_COLLECTION: &str = "default";
@@ -20,7 +21,8 @@ pub const USAGE: &str = "\
 Nutzung:
   contextra ingest <ORDNER|DATEI> [--data-dir <PFAD>] [--collection <NAME>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra search <FRAGE> [--data-dir <PFAD>] [--collection <NAME>] [-k <N>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
-  contextra delete <QUELLE> [--data-dir <PFAD>] [--collection <NAME>] [--json]
+  contextra delete <QUELLE> [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
+  contextra verify-erased <QUELLE-ODER-BYTEFOLGE> [--data-dir <PFAD>] [--json]
   contextra mcp [--data-dir <PFAD>] [--allow-write] [--allow-erase] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
 
 Hinweis zum Löschen:
@@ -91,6 +93,19 @@ pub struct DeleteArgs {
     pub data_dir: Option<PathBuf>,
     /// Ziel-Collection.
     pub collection: String,
+    /// Optionaler Pfad für den JSON-Löschbericht (ohne Klartext).
+    pub report: Option<PathBuf>,
+    /// Ausgabe als JSON.
+    pub json: bool,
+}
+
+/// Argumente von `contextra verify-erased`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct VerifyErasedArgs {
+    /// Quelle (Dateipfad) oder gesuchte Bytefolge.
+    pub target: String,
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
     /// Ausgabe als JSON.
     pub json: bool,
 }
@@ -106,6 +121,8 @@ pub enum Command {
     Search(SearchArgs),
     /// `contextra delete`.
     Delete(DeleteArgs),
+    /// `contextra verify-erased`.
+    VerifyErased(VerifyErasedArgs),
     /// `contextra --help` (stdout, Exit 0).
     Help,
     /// `contextra --version` (stdout, Exit 0).
@@ -124,6 +141,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'stat
         Some("ingest") => parse_ingest(args).map(Command::Ingest),
         Some("search") => parse_search(args).map(Command::Search),
         Some("delete") => parse_delete(args).map(Command::Delete),
+        Some("verify-erased") => parse_verify_erased(args).map(Command::VerifyErased),
         _ => Err(USAGE),
     }
 }
@@ -266,12 +284,14 @@ fn parse_delete(mut args: impl Iterator<Item = OsString>) -> Result<DeleteArgs, 
     let mut source: Option<String> = None;
     let mut data_dir: Option<PathBuf> = None;
     let mut collection = DEFAULT_COLLECTION.to_string();
+    let mut report: Option<PathBuf> = None;
     let mut json = false;
 
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
             Some("--collection") => collection = next_text(&mut args)?,
+            Some("--report") => report = Some(args.next().ok_or(USAGE)?.into()),
             Some("--json") => json = true,
             _ if is_flag(&arg) => return Err(USAGE),
             _ => {
@@ -288,6 +308,36 @@ fn parse_delete(mut args: impl Iterator<Item = OsString>) -> Result<DeleteArgs, 
         source,
         data_dir,
         collection,
+        report,
+        json,
+    })
+}
+
+fn parse_verify_erased(
+    mut args: impl Iterator<Item = OsString>,
+) -> Result<VerifyErasedArgs, &'static str> {
+    let mut target: Option<String> = None;
+    let mut data_dir: Option<PathBuf> = None;
+    let mut json = false;
+
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--json") => json = true,
+            _ if is_flag(&arg) => return Err(USAGE),
+            _ => {
+                if target.is_some() {
+                    return Err(USAGE);
+                }
+                target = Some(arg.into_string().map_err(|_| USAGE)?);
+            }
+        }
+    }
+
+    let target = target.ok_or(USAGE)?;
+    Ok(VerifyErasedArgs {
+        target,
+        data_dir,
         json,
     })
 }
@@ -422,12 +472,15 @@ mod tests {
                 "/d",
                 "--collection",
                 "notes",
+                "--report",
+                "/tmp/r.json",
                 "--json",
             ]),
             Ok(Command::Delete(DeleteArgs {
                 source: "docs/a.md".to_string(),
                 data_dir: Some(PathBuf::from("/d")),
                 collection: "notes".to_string(),
+                report: Some(PathBuf::from("/tmp/r.json")),
                 json: true,
             }))
         );
@@ -437,6 +490,7 @@ mod tests {
                 source: "a.md".to_string(),
                 data_dir: None,
                 collection: DEFAULT_COLLECTION.to_string(),
+                report: None,
                 json: false,
             }))
         );
@@ -445,7 +499,29 @@ mod tests {
         assert_eq!(run(&["delete", "a", "b"]), Err(USAGE));
         assert_eq!(run(&["delete", "a", "--data-dir"]), Err(USAGE));
         assert_eq!(run(&["delete", "a", "--collection"]), Err(USAGE));
+        assert_eq!(run(&["delete", "a", "--report"]), Err(USAGE));
         assert_eq!(run(&["delete", "a", "--unknown"]), Err(USAGE));
+    }
+
+    #[test]
+    fn parses_verify_erased_subcommand() {
+        assert_eq!(
+            run(&[
+                "verify-erased",
+                "canary-uuid",
+                "--data-dir",
+                "/d",
+                "--json"
+            ]),
+            Ok(Command::VerifyErased(VerifyErasedArgs {
+                target: "canary-uuid".to_string(),
+                data_dir: Some(PathBuf::from("/d")),
+                json: true,
+            }))
+        );
+        assert_eq!(run(&["verify-erased"]), Err(USAGE));
+        assert_eq!(run(&["verify-erased", "a", "b"]), Err(USAGE));
+        assert_eq!(run(&["verify-erased", "a", "--data-dir"]), Err(USAGE));
     }
 
     #[test]

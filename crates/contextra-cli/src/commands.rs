@@ -10,7 +10,8 @@ use contextra::{CollectionName, Contextra, ContextraError, ProviderStatus};
 
 use crate::config;
 use crate::error::CliError;
-use crate::{DeleteArgs, EmbedderArgs, IngestArgs, SearchArgs};
+use crate::output;
+use crate::{DeleteArgs, EmbedderArgs, IngestArgs, SearchArgs, VerifyErasedArgs};
 
 async fn open_db(
     data_dir: &Path,
@@ -55,18 +56,12 @@ pub async fn ingest(
     env: &BTreeMap<String, String>,
 ) -> Result<String, CliError> {
     let collection = collection_name(&args.collection)?;
+    let json = args.json;
     let db = open_db(data_dir, Some(&args.embed), env).await?;
     let result = db.ingest_path(&collection, &args.path).await;
     let report = finish_db(db, result).await?;
 
-    Ok(format!(
-        "added={} updated={} unchanged={} removed={} skipped={}",
-        report.added,
-        report.updated,
-        report.unchanged,
-        report.removed,
-        report.skipped.len()
-    ))
+    output::format_ingest(&report, json)
 }
 
 /// Führt `contextra search` aus.
@@ -79,18 +74,12 @@ pub async fn search(
     env: &BTreeMap<String, String>,
 ) -> Result<String, CliError> {
     let collection = collection_name(&args.collection)?;
+    let json = args.json;
     let db = open_db(data_dir, Some(&args.embed), env).await?;
     let result = db.search_text(&collection, &args.query, args.k).await;
     let response = finish_db(db, result).await?;
 
-    let mut out = String::new();
-    for hit in &response.hits {
-        out.push_str(&format!(
-            "[{}] {} (chunk {}, score {:.4})\n{}\n\n",
-            hit.chunk_index, hit.source, hit.chunk_index, hit.score, hit.text
-        ));
-    }
-    Ok(out)
+    output::format_search(&response, json)
 }
 
 /// Führt `contextra delete` aus.
@@ -103,12 +92,46 @@ pub async fn delete(
     _env: &BTreeMap<String, String>,
 ) -> Result<String, CliError> {
     let collection = collection_name(&args.collection)?;
+    let json = args.json;
+    let source_hash = contextra::source_hash(&args.source);
     let db = open_db(data_dir, None, _env).await?;
     let result = db.delete_source(&collection, &args.source, false).await;
     let report = finish_db(db, result).await?;
 
-    Ok(format!(
-        "stage={:?} chunks={} files_scanned={} occurrences={}",
-        report.stage, report.chunks, report.files_scanned, report.occurrences
-    ))
+    if let Some(report_path) = &args.report {
+        let timestamp = contextra::unix_timestamp_s();
+        let content = output::format_delete_report(&source_hash, &report, timestamp)?;
+        std::fs::write(report_path, content).map_err(|e| {
+            CliError::internal(
+                format!("Bericht nicht schreibbar ({}): {e}", report_path.display()),
+                "Zielpfad und Schreibrechte prüfen".into(),
+            )
+        })?;
+    }
+
+    if report.occurrences > 0 {
+        return Err(CliError::from_contextra(
+            &ContextraError::DurabilityOutcomeUnknown {
+                reason: format!(
+                    "Nach dem Löschen wurden noch {} Resttreffer in {} Dateien gefunden",
+                    report.occurrences, report.files_scanned
+                )
+                .into(),
+            },
+        ));
+    }
+
+    output::format_delete(&report, json)
+}
+
+/// Führt `contextra verify-erased` aus (WP4).
+///
+/// # Errors
+/// Bei ungültigen Pfaden oder I/O-/Serialisierungsfehlern.
+pub fn verify_erased(data_dir: &Path, args: VerifyErasedArgs) -> Result<(String, u8), CliError> {
+    let report =
+        contextra::verify_erased(data_dir, &args.target).map_err(|e| CliError::from_contextra(&e))?;
+    let out = output::format_verify_erased(&report, args.json)?;
+    let code = if report.hits > 0 { 7 } else { 0 };
+    Ok((out, code))
 }
