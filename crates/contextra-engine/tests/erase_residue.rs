@@ -305,3 +305,249 @@ async fn wp2_quarantine_blocker_returns_outcome_unknown_never_silent_ok() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wp5a_canary_zero_hits_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let tag = format!("wp5a-restart-{CANARY_UUID}");
+    {
+        let (engine, col) = open_with(disk_cfg(dir.path())).await;
+        col.insert(write("doc-a", &tag, 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        col.insert(write("doc-b", "nachbar", 1, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        engine.storage().flush().await.unwrap();
+        let out = col
+            .erase(
+                EraseTarget::Document {
+                    doc_key: key("doc-a"),
+                },
+                AwaitLevel::Purged,
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.stage, EraseStage::Purged);
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    // Neustart (close + open) und erneute Prüfung.
+    let (engine, col) = reopen(disk_cfg(dir.path())).await;
+    assert!(texts(&col, "doc-a").await.is_none());
+    assert_eq!(texts(&col, "doc-b").await.unwrap(), ["nachbar 0"]);
+    let mut q = SearchQuery::new(TenantId::SYSTEM, 5);
+    q.text = Some(CANARY_UUID.to_string());
+    let resp = col.search(q).await.unwrap();
+    assert!(resp.hits.is_empty(), "Nach Neustart keine Treffer erlaubt");
+    drop(col);
+    engine.close().await.unwrap();
+
+    let needles: &[(&str, &[u8])] = &[
+        ("uuid", CANARY_UUID.as_bytes()),
+        ("tag", tag.as_bytes()),
+    ];
+    let (_files, _bytes, hits) = scan_directory(dir.path(), needles);
+    assert!(hits.is_empty(), "Canary nach Neustart gefunden:\n{}", format_hits(&hits));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn wp5b_parallel_delete_and_search_never_returns_erased_after_gated() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    let target_tag = format!("wp5b-parallel-{CANARY_UUID}");
+    col.insert(write("doc-del", &target_tag, 3, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    col.insert(write("doc-keep", "nachbar bleibt sichtbar", 2, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+
+    let gated_done = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let col = Arc::new(col);
+
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let col = Arc::clone(&col);
+        let gated_done = Arc::clone(&gated_done);
+        let stop = Arc::clone(&stop);
+        handles.push(tokio::spawn(async move {
+            while !stop.load(Ordering::Acquire) {
+                let was_gated = gated_done.load(Ordering::Acquire);
+                let mut q = SearchQuery::new(TenantId::SYSTEM, 10);
+                q.text = Some(CANARY_UUID.to_string());
+                q.vector = Some(vec![1.0, 0.0]);
+                let resp = col.search(q).await.unwrap();
+                if was_gated {
+                    for hit in &resp.hits {
+                        assert_ne!(
+                            hit.doc_key,
+                            key("doc-del"),
+                            "Nach Rückkehr von Gated darf kein Treffer des Gelöschten erscheinen"
+                        );
+                    }
+                }
+                tokio::task::yield_now().await;
+            }
+        }));
+    }
+
+    tokio::task::yield_now().await;
+    let gated = col
+        .erase(
+            EraseTarget::Document {
+                doc_key: key("doc-del"),
+            },
+            AwaitLevel::Gated,
+        )
+        .await
+        .unwrap();
+    assert_eq!(gated.stage, EraseStage::Gated);
+    gated_done.store(true, Ordering::Release);
+
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+
+    let purged = col
+        .erase(
+            EraseTarget::Document {
+                doc_key: key("doc-del"),
+            },
+            AwaitLevel::Purged,
+        )
+        .await
+        .unwrap();
+    assert_eq!(purged.stage, EraseStage::Purged);
+
+    stop.store(true, Ordering::Release);
+    for h in handles {
+        h.await.unwrap();
+    }
+
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wp5c_crash_during_delete_resumes_to_zero_hits() {
+    let (vfs, real) = fresh_vfs(42);
+    let tag = format!("wp5c-crash-{CANARY_UUID}");
+
+    {
+        let (engine, col) = open_with(crash_cfg(&vfs, real.path())).await;
+        col.insert(write("doc-crash", &tag, 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        col.insert(write("doc-keep", "nachbar", 1, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        engine.storage().flush().await.unwrap();
+
+        // Simuliert Abbruch nach Retire/Accepted mitten im Löschablauf.
+        let accepted = col
+            .erase(
+                EraseTarget::Document {
+                    doc_key: key("doc-crash"),
+                },
+                AwaitLevel::Accepted,
+            )
+            .await
+            .unwrap();
+        assert_eq!(accepted.stage, EraseStage::Retired);
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    // Neustart nach Crash + Wiederaufnahme der physischen Bereinigung.
+    let (engine, col) = reopen(crash_cfg(&vfs, real.path())).await;
+    assert!(texts(&col, "doc-crash").await.is_none());
+    let resumed = col
+        .erase(
+            EraseTarget::Document {
+                doc_key: key("doc-crash"),
+            },
+            AwaitLevel::Purged,
+        )
+        .await
+        .unwrap();
+    assert_eq!(resumed.stage, EraseStage::Purged);
+    drop(col);
+    engine.close().await.unwrap();
+
+    // Alle Dateien auf dem CrashVfs prüfen (0 Canary-Treffer).
+    use contextra_ports::{Vfs, VfsOpenOptions};
+    let needles = [
+        CANARY_UUID.to_ascii_lowercase().into_bytes(),
+        tag.to_ascii_lowercase().into_bytes(),
+    ];
+    let mut hits = 0usize;
+    let mut stack = vec![real.path().to_path_buf()];
+    let read_opts = VfsOpenOptions {
+        read: true,
+        write: false,
+        create: false,
+        create_new: false,
+        truncate: false,
+        append: false,
+    };
+    while let Some(dir) = stack.pop() {
+        for name in vfs.list_dir(&dir).unwrap() {
+            let p = dir.join(&name);
+            if vfs.list_dir(&p).is_ok() {
+                stack.push(p);
+            } else if let Ok(f) = vfs.open(&p, &read_opts) {
+                let len = usize::try_from(f.len().unwrap()).unwrap();
+                let mut buf = vec![0u8; len];
+                if len > 0 {
+                    f.read_at(&mut buf, 0).unwrap();
+                }
+                let lower = buf.to_ascii_lowercase();
+                for n in &needles {
+                    hits += find_all_offsets(&lower, n).len();
+                }
+            }
+        }
+    }
+    assert_eq!(hits, 0, "Nach Crash-Wiederaufnahme dürfen keine Canary-Bytes bleiben");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wp5_negative_probe_without_purge_detects_canary() {
+    let dir = tempfile::tempdir().unwrap();
+    let tag = format!("neg-probe-{CANARY_UUID}");
+    {
+        let (engine, col) = open_with(disk_cfg(dir.path())).await;
+        col.insert(write("doc-neg", &tag, 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        engine.storage().flush().await.unwrap();
+
+        // Absichtlich nur Gated (ohne physische Bereinigung Purged).
+        let out = col
+            .erase(
+                EraseTarget::Document {
+                    doc_key: key("doc-neg"),
+                },
+                AwaitLevel::Gated,
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.stage, EraseStage::Gated);
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    let needles: &[(&str, &[u8])] = &[("uuid", CANARY_UUID.as_bytes())];
+    let (_files, _bytes, hits) = scan_directory(dir.path(), needles);
+    assert!(
+        !hits.is_empty(),
+        "Gegenprobe: Ohne Purged muss der Canary-Scan Treffer melden (hits={})",
+        hits.len()
+    );
+}
