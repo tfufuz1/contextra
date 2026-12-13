@@ -82,19 +82,24 @@ pub struct Engine {
 impl Engine {
     /// Öffnet die Engine mit `LsmStorage::open_with_applier` und spielt vorhandene
     /// WAL-Frames deterministisch in den `EngineApplier` ein (`AP-3`, `AP-4`).
+    ///
+    /// `install.key` wird erst nach `LsmStorage::open_with_applier` geladen: dann existiert das
+    /// Verzeichnis, und der Store hat bereits seine Prüfungen (Format, `keys.hdr`) bestanden.
+    /// Ein abgelehntes Öffnen legt so keine Datei an (CG-08, D-92).
     pub async fn open(config: EngineConfig) -> Result<Self> {
-        let vfs = contextra_store::io_seam::RealFs;
-        let install_key = InstallKey::load_or_create(&vfs, &config.lsm.path).map_err(|e| {
-            ContextraError::Internal(format!("install key load failed: {e}").into())
-        })?;
-        let install_key = Arc::new(install_key);
-
+        let dir = config.lsm.path.clone();
         let applier = Arc::new(EngineApplier::new());
         let storage = LsmStorage::open_with_applier(
             config.lsm,
             Arc::clone(&applier) as Arc<dyn contextra_ports::CommitApplier>,
         )
         .await?;
+        let vfs = contextra_store::io_seam::RealFs;
+        let install_key = InstallKey::load_or_create(&vfs, &dir).map_err(|e| {
+            ContextraError::Internal(format!("install key load failed: {e}").into())
+        })?;
+        let install_key = Arc::new(install_key);
+
         let storage = Arc::new(storage);
         reload_manifests(&storage, &applier).await?;
         let erasure_gate = Arc::new(ErasureGate::new());
