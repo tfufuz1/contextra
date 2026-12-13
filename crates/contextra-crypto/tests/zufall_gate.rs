@@ -1,4 +1,5 @@
 //! AP3 (CG-05): Produktionscode von `contextra-crypto` nutzt OS-Zufall nur fehlbar
+#![allow(clippy::expect_used)]
 //! (`zufall::fuellen`), nie `OsRng.fill_bytes(` (paniert bei Entropiefehler).
 
 use std::path::Path;
