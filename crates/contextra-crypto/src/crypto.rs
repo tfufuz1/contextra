@@ -201,10 +201,14 @@ pub struct KeysHeader {
     pub params: KdfParams,
 }
 
+/// Maske für 96-Bit-Nonces.
+const NONCE_MASK_96: u128 = (1u128 << 96) - 1;
+
 pub struct KeyManager {
     key: Zeroizing<[u8; 32]>,
     cipher: Aes256GcmSiv,
-    nonce_prefix: [u8; 4],
+    /// Zufallsbasis der Nonces (96 Bit, Bits 96..128 bleiben 0), CG-01.
+    nonce_base: u128,
     nonce_counter: AtomicU64,
 }
 
@@ -212,7 +216,7 @@ impl std::fmt::Debug for KeyManager {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KeyManager")
             .field("key", &"***REDACTED***")
-            .field("nonce_prefix", &self.nonce_prefix)
+            .field("nonce_base", &"***REDACTED***")
             .finish()
     }
 }
@@ -275,13 +279,17 @@ impl KeyManager {
         let cipher = Aes256GcmSiv::new_from_slice(&*key_raw)
             .map_err(|e| CryptoError::Crypto(format!("Aes256GcmSiv key init failed: {}", e)))?;
 
-        let mut nonce_prefix = [0u8; 4];
-        rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
+        let mut basis = [0u8; 12];
+        rand::rngs::OsRng
+            .try_fill_bytes(&mut basis)
+            .map_err(|e| CryptoError::Crypto(format!("OS-Zufall für Nonce-Basis fehlt: {e}")))?;
+        let mut wide = [0u8; 16];
+        wide[4..].copy_from_slice(&basis);
 
         Ok(Self {
             key: key_raw,
             cipher,
-            nonce_prefix,
+            nonce_base: u128::from_be_bytes(wide),
             nonce_counter: AtomicU64::new(1),
         })
     }
@@ -341,9 +349,12 @@ impl KeyManager {
                 )
             })?;
 
+        // Nonce = (Basis + Zähler) mod 2^96: pro Instanz eindeutige Folge, Basis zufällig.
+        let value = self.nonce_base.wrapping_add(u128::from(counter_val)) & NONCE_MASK_96;
+        let wide = value.to_be_bytes();
+        let (_, tail) = wide.split_at(4);
         let mut nonce_bytes = [0u8; 12];
-        nonce_bytes[0..4].copy_from_slice(&self.nonce_prefix);
-        nonce_bytes[4..12].copy_from_slice(&counter_val.to_be_bytes());
+        nonce_bytes.copy_from_slice(tail);
 
         let cipher = &self.cipher;
         let nonce = Nonce::from_slice(&nonce_bytes);
@@ -578,6 +589,21 @@ mod tests {
         assert!(
             matches!(res2, Err(CryptoError::Encryption(ref msg)) if msg.contains("Nonce counter exhausted")),
             "Subsequent encryptions MUST also fail without wrapping counter to 0"
+        );
+    }
+
+    #[test]
+    fn test_nonce_basis_je_instanz_zufaellig() {
+        // CG-01: Vor der Korrektur war Bytes 4..12 der ersten Nonce konstant (Zähler 1).
+        let mut zaehlteil = std::collections::BTreeSet::new();
+        for _ in 0..1000 {
+            let km = KeyManager::from_key(Zeroizing::new([7u8; 32])).expect("from_key"); // expect
+            let (_, nonce) = km.encrypt_auto_nonce(b"").expect("encrypt"); // expect
+            zaehlteil.insert(nonce.get(4..12).map(<[u8]>::to_vec));
+        }
+        assert!(
+            zaehlteil.len() > 1,
+            "Bytes 4..12 der ersten Nonce sind konstant"
         );
     }
 
