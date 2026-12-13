@@ -107,6 +107,7 @@ impl ContextraBuilder {
         let provider = crate::provider::connect(self.provider.as_ref()).await?;
         #[cfg(not(feature = "http-embeddings"))]
         let provider = crate::provider::ProviderStatus::Disabled;
+        let data_dir = self.path.clone();
         let mut config = EngineConfig::at_path(self.path);
         // Kleiner Schreibpuffer: Ersetzte Versionen liegen höchstens so lange im RAM (`PS-F01`).
         config.lsm.memtable_size_limit = MEMTABLE_BYTES;
@@ -127,6 +128,7 @@ impl ContextraBuilder {
             engine,
             tenant: self.tenant,
             provider,
+            data_dir,
         })
     }
 }

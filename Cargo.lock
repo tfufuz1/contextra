@@ -365,8 +365,10 @@ dependencies = [
 name = "contextra"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "contextra-engine",
  "contextra-infer-http",
+ "contextra-ingest",
  "contextra-ports",
  "contextra-types",
  "tempfile",

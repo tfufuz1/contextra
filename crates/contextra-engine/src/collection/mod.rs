@@ -4,6 +4,7 @@
 //! über den neuen Schreibpfad (`commit/`), den `EngineApplier` (`apply/`), den
 //! Lesepfad (`search/`) und den Kontext-Packer (`packer/`).
 
+use contextra_store::record::ManifestSource;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -331,6 +332,30 @@ impl CollectionHandle {
             chunks,
             manifest,
         })
+    }
+
+    /// Gebundene Vektordimension; `0` heißt reine Text-Collection.
+    pub fn dimension(&self) -> u32 {
+        self.expected_dim
+    }
+
+    /// Alle für `principal` sichtbaren Dokumente mit ihrer Herkunft, nach Schlüssel sortiert.
+    pub fn sources(&self, principal: &Principal) -> Result<Vec<(DocKey, ManifestSource)>> {
+        self.ensure_open()?;
+        if principal.tenant != self.tenant {
+            return Ok(Vec::new());
+        }
+        let Some(view) = self.applier.view(self.tenant, self.col) else {
+            return Ok(Vec::new());
+        };
+        let state = view.state.read();
+        Ok(state
+            .manifests
+            .iter()
+            .filter(|(_, m)| principal.allows(&m.acl_labels))
+            .filter(|(_, m)| m.chunk_slots.iter().any(|&s| !view.vis.is_retired(s)))
+            .map(|(key, m)| (key.clone(), m.source.clone()))
+            .collect())
     }
 
     /// Erklärt die Sichtbarkeit eines Dokuments im aktuellen `QueryScope`.

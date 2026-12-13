@@ -1,0 +1,416 @@
+//! # Modul: ingest
+//!
+//! **Zweck:** Ordner und Dateien einlesen (`D-160`, PS §6.3).
+//!
+//! **Ablauf:** Dateien unter der Wurzel auflisten (ohne versteckte Einträge, symbolische
+//! Verweise und das eigene Datenverzeichnis), je Datei den BLAKE3-Hash vergleichen,
+//! geänderte Dateien extrahieren, in Abschnitte zerlegen und als **ein** Dokument
+//! committen. Quellen unter der Wurzel, deren Datei fehlt, werden zurückgezogen (Retire).
+//! Was nicht gelesen werden kann, bleibt unverändert im Bestand und steht im Bericht.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use contextra_engine::{
+    CollectionHandle, DocumentWrite, ExpectedVersion, IngestChunk, ManifestSource, MetadataScalar,
+    Principal, RecordFlags, ScopeOpts, WriteOutcome,
+};
+use contextra_ingest::detect::{detect, DetectHints};
+use contextra_ingest::extractor::{ExtractContext, ResourceBudget};
+use contextra_ingest::format::FormatId;
+use contextra_ingest::limits::{ExtractPolicy, IngestLimits};
+use contextra_ingest::registry::ExtractorRegistry;
+use contextra_ingest::sections::{sections, Section};
+use contextra_types::{ContextraError, DocKey};
+
+use crate::ProviderStatus;
+
+/// Version der Zerlegung; eine Erhöhung liest alle Quellen neu ein.
+const CHUNKER_VERSION: u32 = 1;
+const HASH_KEY: &str = "source_hash";
+const PAGE_KEY: &str = "page";
+/// Größte Länge eines Dokumentschlüssels; längere Pfade werden gehasht.
+const MAX_KEY_BYTES: usize = 256;
+
+/// Ergebnis von [`Contextra::ingest_path`](crate::Contextra::ingest_path).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct IngestReport {
+    /// Neu aufgenommene Quellen.
+    pub added: u32,
+    /// Geänderte und ersetzte Quellen.
+    pub updated: u32,
+    /// Unveränderte Quellen.
+    pub unchanged: u32,
+    /// Zurückgezogene Quellen, deren Datei fehlt oder keinen Text mehr hat.
+    pub removed: u32,
+    /// Nicht aufgenommene Dateien mit Grund.
+    pub skipped: Vec<SkippedFile>,
+}
+
+/// Eine nicht aufgenommene Datei.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedFile {
+    pub path: String,
+    pub reason: String,
+}
+
+/// Gefundene Dateien unter der Wurzel.
+struct Listing {
+    root: PathBuf,
+    files: Vec<PathBuf>,
+    /// Nicht lesbare Verzeichnisse: Darunter wird nichts entfernt.
+    unreadable: Vec<SkippedFile>,
+}
+
+struct Extracted {
+    sections: Vec<Section>,
+    mime: &'static str,
+}
+
+pub(crate) async fn run(
+    col: &CollectionHandle,
+    provider: &ProviderStatus,
+    data_dir: &Path,
+    root: &Path,
+) -> Result<IngestReport, ContextraError> {
+    let (root, data_dir) = (root.to_path_buf(), data_dir.to_path_buf());
+    let listing = blocking(move || list(&root, &data_dir)).await??;
+
+    let principal = Principal::for_tenant(col.tenant());
+    let mut known: BTreeMap<String, DocKey> = col
+        .sources(&principal)?
+        .into_iter()
+        .map(|(key, source)| (source.uri, key))
+        .collect();
+
+    let mut report = IngestReport {
+        skipped: listing.unreadable.clone(),
+        ..IngestReport::default()
+    };
+    let registry = Arc::new(ExtractorRegistry::with_defaults());
+    let mut seen = BTreeSet::new();
+
+    for path in listing.files {
+        let Some(uri) = path.to_str().map(str::to_string) else {
+            report
+                .skipped
+                .push(skipped(&path, "Pfad ist kein gültiges UTF-8"));
+            continue;
+        };
+        seen.insert(uri.clone());
+        let previous = known.get(&uri).cloned();
+        let read = {
+            let path = path.clone();
+            blocking(move || read_limited(&path)).await?
+        };
+        let bytes = match read {
+            Ok(bytes) => bytes,
+            Err(reason) => {
+                report.skipped.push(skipped(&path, &reason));
+                continue;
+            }
+        };
+        let hash = format!("{CHUNKER_VERSION}:{}", blake3::hash(&bytes).to_hex());
+        if let Some(key) = &previous {
+            if stored_hash(col, key, &principal).await?.as_deref() == Some(hash.as_str()) {
+                report.unchanged += 1;
+                continue;
+            }
+        }
+        let extracted = {
+            let (registry, path) = (Arc::clone(&registry), path.clone());
+            blocking(move || extract(&registry, &path, &bytes)).await?
+        };
+        let extracted = match extracted {
+            Ok(extracted) => extracted,
+            Err(reason) => {
+                report.skipped.push(skipped(&path, &reason));
+                continue;
+            }
+        };
+        if extracted.sections.is_empty() {
+            report.skipped.push(skipped(&path, "kein Text gefunden"));
+            if let Some(key) = &previous {
+                col.delete(key, ExpectedVersion::Any).await?;
+                report.removed += 1;
+            }
+            continue;
+        }
+        let key = match &previous {
+            Some(key) => key.clone(),
+            None => doc_key(&uri)?,
+        };
+        let write = document(col, provider, key, uri, extracted, &hash).await?;
+        match col.upsert(write).await? {
+            WriteOutcome::Unchanged { .. } => report.unchanged += 1,
+            WriteOutcome::Committed { .. } if previous.is_some() => report.updated += 1,
+            WriteOutcome::Committed { .. } => report.added += 1,
+        }
+    }
+
+    // Eine einzelne Datei sagt nichts über ihre Nachbarn: `starts_with` trifft nur sie selbst.
+    known.retain(|uri, _| {
+        let path = Path::new(uri);
+        !seen.contains(uri)
+            && path.starts_with(&listing.root)
+            && !listing
+                .unreadable
+                .iter()
+                .any(|dir| path.starts_with(&dir.path))
+    });
+    for key in known.into_values() {
+        col.delete(&key, ExpectedVersion::Any).await?;
+        report.removed += 1;
+    }
+    Ok(report)
+}
+
+async fn blocking<T: Send + 'static>(
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ContextraError> {
+    tokio::task::spawn_blocking(job)
+        .await
+        .map_err(|e| ContextraError::Internal(format!("Ingest-Aufgabe abgebrochen: {e}").into()))
+}
+
+fn skipped(path: &Path, reason: &str) -> SkippedFile {
+    SkippedFile {
+        path: path.to_string_lossy().into_owned(),
+        reason: reason.to_string(),
+    }
+}
+
+/// Listet die Dateien unter `root` in stabiler Reihenfolge auf.
+fn list(root: &Path, data_dir: &Path) -> Result<Listing, ContextraError> {
+    let root = std::fs::canonicalize(root)
+        .map_err(|e| ContextraError::InvalidInput(format!("{}: {e}", root.display()).into()))?;
+    let data_dir = std::fs::canonicalize(data_dir)?;
+    let mut listing = Listing {
+        root: root.clone(),
+        files: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    if root.is_file() {
+        listing.files.push(root);
+        return Ok(listing);
+    }
+    let mut open = vec![root];
+    while let Some(dir) = open.pop() {
+        if dir == data_dir {
+            continue;
+        }
+        let entries = match std::fs::read_dir(&dir).and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        {
+            Ok(entries) => entries,
+            Err(e) => {
+                listing.unreadable.push(skipped(&dir, &e.to_string()));
+                continue;
+            }
+        };
+        for entry in entries {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => open.push(entry.path()),
+                Ok(kind) if kind.is_file() => listing.files.push(entry.path()),
+                // Symbolische Verweise und Sonderdateien: Schleifen und Ausbruch vermeiden.
+                Ok(_) => {}
+                Err(e) => listing
+                    .unreadable
+                    .push(skipped(&entry.path(), &e.to_string())),
+            }
+        }
+    }
+    listing.files.sort();
+    Ok(listing)
+}
+
+fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let limit = IngestLimits::default().max_document_bytes;
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("größer als {limit} Bytes"));
+    }
+    Ok(bytes)
+}
+
+fn extract(registry: &ExtractorRegistry, path: &Path, bytes: &[u8]) -> Result<Extracted, String> {
+    let filename = path.file_name().and_then(|n| n.to_str());
+    let hints = DetectHints {
+        filename,
+        mime: None,
+    };
+    let format = detect(bytes, &hints).map_err(|e| e.to_string())?.format;
+    let mime = match format {
+        FormatId::Txt => "text/plain",
+        FormatId::Markdown => "text/markdown",
+        FormatId::Pdf => "application/pdf",
+        FormatId::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        _ => return Err("Dateityp wird nicht unterstützt".to_string()),
+    };
+    let limits = IngestLimits::default();
+    let policy = ExtractPolicy::default();
+    let budget = ResourceBudget::new(limits.clone());
+    let context = ExtractContext {
+        limits: &limits,
+        policy: &policy,
+        budget: &budget,
+        registry,
+        filename,
+    };
+    let ir = registry
+        .extract(format, bytes, &context)
+        .map_err(|e| e.to_string())?;
+    let sections = sections(&ir);
+    if sections.len() as u64 > u64::from(limits.max_chunks_per_document) {
+        return Err(format!(
+            "mehr als {} Abschnitte",
+            limits.max_chunks_per_document
+        ));
+    }
+    Ok(Extracted { sections, mime })
+}
+
+fn doc_key(uri: &str) -> Result<DocKey, ContextraError> {
+    if uri.len() <= MAX_KEY_BYTES {
+        DocKey::try_new(uri.as_bytes().to_vec())
+    } else {
+        DocKey::try_new(blake3::hash(uri.as_bytes()).to_hex().as_bytes().to_vec())
+    }
+}
+
+async fn stored_hash(
+    col: &CollectionHandle,
+    key: &DocKey,
+    principal: &Principal,
+) -> Result<Option<String>, ContextraError> {
+    // Auch als verdächtig markierte Abschnitte zählen zum Dokument.
+    let opts = ScopeOpts {
+        exclude_tainted: false,
+    };
+    let document = col.get(key, principal, opts).await?;
+    Ok(document
+        .chunks
+        .first()
+        .and_then(|c| match c.metadata.get(HASH_KEY) {
+            Some(MetadataScalar::Str(hash)) => Some(hash.clone()),
+            _ => None,
+        }))
+}
+
+async fn document(
+    col: &CollectionHandle,
+    provider: &ProviderStatus,
+    doc_key: DocKey,
+    uri: String,
+    extracted: Extracted,
+    hash: &str,
+) -> Result<DocumentWrite, ContextraError> {
+    let mut vectors = Vec::new();
+    let mut fingerprint = Vec::new();
+    if let Some((embedder, bound)) = provider.ready().filter(|_| col.dimension() > 0) {
+        let texts: Vec<&str> = extracted.sections.iter().map(|s| s.text.as_str()).collect();
+        vectors = embedder
+            .embed_batch(&texts)
+            .await
+            .map_err(|e| ContextraError::Internal(format!("Embedding: {e}").into()))?;
+        fingerprint = bound.to_vec();
+    }
+    let mut vectors = vectors.into_iter();
+    let mut pages = 1;
+    let mut chunks = Vec::with_capacity(extracted.sections.len());
+    for (index, section) in (0u32..).zip(extracted.sections) {
+        let mut metadata =
+            BTreeMap::from([(HASH_KEY.to_string(), MetadataScalar::Str(hash.into()))]);
+        if let Some(page) = section.page {
+            metadata.insert(PAGE_KEY.to_string(), MetadataScalar::Int(i64::from(page)));
+            pages = pages.max(page);
+        }
+        chunks.push(IngestChunk {
+            chunk_index: index,
+            section_id: section.heading_path.join(" > "),
+            text: section.text,
+            vector: vectors.next(),
+            metadata,
+            flags: RecordFlags::new(false, 0),
+        });
+    }
+    Ok(DocumentWrite {
+        collection: col.name().clone(),
+        doc_key,
+        chunks,
+        source: ManifestSource {
+            uri,
+            mime: extracted.mime.to_string(),
+            pages,
+        },
+        acl_labels: BTreeSet::new(),
+        expected_version: ExpectedVersion::Any,
+        embedding_fingerprint: fingerprint,
+        ingested_at_ms: 0,
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+    use contextra_ports::{BoxFuture, EmbeddingError, EmbeddingProvider};
+    use contextra_types::CollectionName;
+
+    struct Fest;
+
+    impl EmbeddingProvider for Fest {
+        fn provider_name(&self) -> &str {
+            "fest"
+        }
+        fn embed<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Vec<f32>, EmbeddingError>> {
+            Box::pin(async { Ok(vec![1.0, 0.0, 0.0, 0.0]) })
+        }
+        fn embedding_dim(&self) -> usize {
+            4
+        }
+    }
+
+    fn mit_provider(db: &mut crate::Contextra) {
+        db.provider = ProviderStatus::Ready {
+            embedder: Arc::new(Fest),
+            fingerprint: b"fest".to_vec(),
+            dim: 4,
+        };
+    }
+
+    /// Eine Text-Collection bleibt Text, auch wenn später ein Provider dazukommt; eine
+    /// neue Collection bekommt Vektoren.
+    #[tokio::test]
+    async fn provider_bindet_nur_passende_collections() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        std::fs::write(docs.path().join("a.txt"), "Alpha").unwrap();
+        let text = CollectionName::try_new("text".to_string()).unwrap();
+        let hybrid = CollectionName::try_new("hybrid".to_string()).unwrap();
+
+        let mut db = crate::open(data.path()).await.unwrap();
+        db.ingest_path(&text, docs.path()).await.unwrap();
+        mit_provider(&mut db);
+        std::fs::write(docs.path().join("b.txt"), "Beta").unwrap();
+        assert_eq!(db.ingest_path(&text, docs.path()).await.unwrap().added, 1);
+        assert_eq!(
+            db.search_text(&text, "Beta", 5).await.unwrap().hits.len(),
+            1
+        );
+
+        db.ingest_path(&hybrid, docs.path()).await.unwrap();
+        // Ohne Textfund trägt nur das Vektorsignal.
+        let hits = db.search_text(&hybrid, "Gamma", 5).await.unwrap().hits;
+        assert_eq!(hits.len(), 2);
+        db.close().await.unwrap();
+    }
+}

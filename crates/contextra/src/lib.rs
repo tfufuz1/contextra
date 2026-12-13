@@ -28,9 +28,10 @@
 #![forbid(unsafe_code)]
 
 pub mod builder;
+mod ingest;
 pub mod provider;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use builder::ContextraBuilder;
 pub use contextra_engine::{
@@ -41,6 +42,7 @@ pub use contextra_engine::{
     SearchResponse, WriteOutcome,
 };
 pub use contextra_types::{CollectionName, ContextraError, DocKey, ErrorClass, TenantId};
+pub use ingest::{IngestReport, SkippedFile};
 pub use provider::ProviderStatus;
 
 /// Geöffnete Contextra-Instanz.
@@ -48,6 +50,7 @@ pub struct Contextra {
     engine: Engine,
     tenant: TenantId,
     provider: ProviderStatus,
+    data_dir: PathBuf,
 }
 
 impl Contextra {
@@ -86,6 +89,57 @@ impl Contextra {
     /// Namen aller Collections dieses Tenants.
     pub async fn collections(&self) -> Result<Vec<CollectionName>, ContextraError> {
         self.engine.collections(self.tenant).await
+    }
+
+    /// Liest eine Datei oder einen Ordner ein (TXT, Markdown, PDF, DOCX).
+    ///
+    /// Idempotent je Quelle: Unveränderte Dateien werden übersprungen, geänderte ersetzt,
+    /// fehlende zurückgezogen. Die Collection wird bei Bedarf angelegt.
+    pub async fn ingest_path(
+        &self,
+        collection: &CollectionName,
+        root: impl AsRef<Path>,
+    ) -> Result<IngestReport, ContextraError> {
+        let handle = match self.collection(collection).await {
+            Err(ContextraError::NotFound(_)) => {
+                let (dim, fingerprint) = match &self.provider {
+                    ProviderStatus::Ready {
+                        dim, fingerprint, ..
+                    } => (*dim, fingerprint.as_slice()),
+                    ProviderStatus::Disabled | ProviderStatus::Unreachable(_) => (0, &[][..]),
+                };
+                let dim = u32::try_from(dim).map_err(|_| {
+                    ContextraError::InvalidInput("embedding dimension too large".into())
+                })?;
+                self.create_collection(collection.clone(), dim, fingerprint)
+                    .await?
+            }
+            found => found?,
+        };
+        ingest::run(&handle, &self.provider, &self.data_dir, root.as_ref()).await
+    }
+
+    /// Sucht mit reinem Text. Mit Embedding-Provider läuft die Suche hybrid; scheitert die
+    /// Anfrage an den Provider, ist das Ergebnis `degraded`.
+    pub async fn search_text(
+        &self,
+        collection: &CollectionName,
+        query: &str,
+        k: usize,
+    ) -> Result<SearchResponse, ContextraError> {
+        let handle = self.collection(collection).await?;
+        let mut search = SearchQuery::new(self.tenant, k);
+        search.text = Some(query.to_string());
+        let mut degraded = false;
+        if let Some((embedder, _)) = self.provider.ready().filter(|_| handle.dimension() > 0) {
+            match embedder.embed(query).await {
+                Ok(vector) => search.vector = Some(vector),
+                Err(_) => degraded = true,
+            }
+        }
+        let mut response = handle.search(search).await?;
+        response.degraded |= degraded;
+        Ok(response)
     }
 
     /// Schließt die Instanz; erst nach `Ok` sind alle Daten dauerhaft und die Sperre frei.

@@ -61,7 +61,10 @@ fn ueberlaenge_wird_an_satzgrenzen_geteilt() {
 fn text_ohne_satz_und_wortgrenzen_haelt_die_obergrenze() {
     let s = markdown(&"ü".repeat(5_000));
     assert!(s.iter().all(|c| c.text.chars().count() <= MAX_CHARS));
-    assert_eq!(s.iter().map(|c| c.text.chars().count()).sum::<usize>(), 5_000);
+    assert_eq!(
+        s.iter().map(|c| c.text.chars().count()).sum::<usize>(),
+        5_000
+    );
 }
 
 #[test]
