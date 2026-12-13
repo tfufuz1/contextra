@@ -185,3 +185,35 @@ async fn f14_nul_wird_abgelehnt() {
     assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
     db.close().await.unwrap();
 }
+
+/// `PS-F03`: die fünf Pflichtbegriffe aus PS §4.3 finden das Beispieldokument.
+#[tokio::test]
+async fn f03_deutsche_suche_findet_varianten() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = contextra::open(dir.path()).await.unwrap();
+    let col = db.create_collection(name("c"), 0, b"").await.unwrap();
+    let text =
+        "Die Kündigungsfrist im Haftpflichtversicherungsvertrag steht in der Müllerstraße 5.";
+    col.upsert(write("c", "a", text, None, b"")).await.unwrap();
+    col.upsert(write("c", "b", "Die Heizung wird gewartet.", None, b""))
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+    // Nach Neustart: Der Index wird aus dem Rohtext neu aufgebaut.
+    let db = contextra::open(dir.path()).await.unwrap();
+    let col = db.collection(&name("c")).await.unwrap();
+    for begriff in [
+        "Müllerstrasse",
+        "Muellerstrasse",
+        "Haftpflicht",
+        "Versicherungsvertrag",
+        "Kündigungsfristen",
+    ] {
+        let mut q = contextra::SearchQuery::new(db.tenant(), 5);
+        q.text = Some(begriff.to_string());
+        let hits = col.search(q).await.unwrap().hits;
+        let docs: Vec<_> = hits.iter().map(|h| h.doc_key.clone()).collect();
+        assert_eq!(docs, vec![key("a")], "{begriff}");
+    }
+    db.close().await.unwrap();
+}

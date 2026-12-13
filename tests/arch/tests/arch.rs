@@ -365,3 +365,31 @@ fn vec_wp11_async_gate_erkennt_verstoesse() {
     let gut = "fn a() {}\n// .await im Kommentar\nfn asyncish() {}\n";
     assert!(pruefe(gut).is_empty());
 }
+
+/// `PS §6.2` (`PS-F03`): Es gibt genau einen Analyzer, den aus `contextra-text`. Die Engine
+/// zerlegt Text nicht selbst.
+#[test]
+fn engine_hat_keinen_zweiten_tokenizer() {
+    let mut offen = vec![workspace_root().join("crates/contextra-engine/src")];
+    let mut funde = Vec::new();
+    while let Some(dir) = offen.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{dir:?}: {e}")) {
+            let path = entry.unwrap_or_else(|e| panic!("{dir:?}: {e}")).path();
+            if path.is_dir() {
+                offen.push(path);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+            if ["fn tokenize", "to_lowercase", "is_alphanumeric()"]
+                .iter()
+                .any(|muster| text.contains(muster))
+            {
+                funde.push(path);
+            }
+        }
+    }
+    assert!(
+        funde.is_empty(),
+        "eigene Textzerlegung in der Engine: {funde:?}"
+    );
+}

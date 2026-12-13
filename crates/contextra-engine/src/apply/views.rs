@@ -3,12 +3,14 @@
 use super::vis_table::VisTable;
 use contextra_ports::FrozenCollectionView;
 use contextra_store::record::DocumentManifest;
+use contextra_text::tail::{TextTail, TextTailLimits};
+use contextra_text::{analyze, Analysis, AnalyzerConfig, AnalyzerLimits};
 use contextra_types::{CatalogColId, ChunkSlot, CommitSeq, DocKey, GenerationId, TenantId};
 use contextra_vector::index::{VectorConfig, VectorReader, VectorWriter};
 use contextra_vector::DistanceMetric;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use roaring::RoaringBitmap;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -162,69 +164,97 @@ pub(crate) fn maybe_spawn_hnsw_build(view: &Arc<CollectionView>) {
     }));
 }
 
-/// Text-Tail mit invertiertem Index (`P8.4`): Tokens je Slot (für Freeze und Cutover) plus
-/// Postings `term -> (slot, tf)` und dichte Dokumentlängen. Ein Slot wird einmal je Generation
-/// geschrieben; Retire entfernt nichts, die ACL-/Retire-Sicht (`scope.allowed`) filtert.
-#[derive(Default)]
-pub(crate) struct TextTail {
-    docs: BTreeMap<ChunkSlot, Vec<String>>,
-    postings: BTreeMap<String, Vec<(u32, u32)>>,
-    /// Länge je Slot; `u32::MAX` = kein Text.
-    lens: Vec<u32>,
+/// Analyzer-Konfiguration der Engine. Keine Größengrenzen: Beim Anwenden ist der Text bereits
+/// dauerhaft, ein Fehler hier würde die Engine vergiften.
+pub(crate) fn analyzer_config() -> AnalyzerConfig {
+    AnalyzerConfig {
+        limits: AnalyzerLimits {
+            max_input_bytes: usize::MAX,
+            max_terms: usize::MAX,
+        },
+        ..AnalyzerConfig::default()
+    }
 }
 
-impl TextTail {
-    pub(crate) const ABSENT: u32 = u32::MAX;
+/// Zerlegt einen Chunk-Text in Terme; rein, daher parallel aufrufbar.
+pub(crate) fn analyze_text(text: &str) -> contextra_text::LocalResult<Analysis> {
+    let mut analysis = Analysis::default();
+    analyze(text, &analyzer_config(), &mut analysis)?;
+    Ok(analysis)
+}
 
-    /// Setzt die Tokens eines Slots; ein vorhandener Eintrag wird samt Postings ersetzt.
-    pub(crate) fn insert(&mut self, slot: ChunkSlot, tokens: Vec<String>) {
-        if let Some(old) = self.docs.get(&slot) {
-            for term in old.iter().collect::<std::collections::BTreeSet<_>>() {
-                if let Some(list) = self.postings.get_mut(term.as_str()) {
-                    list.retain(|&(s, _)| s != slot.0);
-                }
+/// Erst ab dieser Zahl toter Slots werden Postings bereinigt (amortisiert O(1) je Retire).
+const PURGE_MIN_DEAD: usize = 64;
+
+/// Textsicht einer Collection-Generation: Postings und Längen aus `contextra-text`, dazu die
+/// noch nicht bereinigten toten Slots. Sie ist aus den Chunk-Texten vollständig herleitbar.
+pub(crate) struct TextView {
+    pub(crate) tail: TextTail,
+    /// `(Retire-Seq, Slot)` in Anwendungsreihenfolge.
+    dead: VecDeque<(CommitSeq, u32)>,
+    /// Ein Bereinigungslauf entfernt nur, was bis zum vorigen Lauf tot war. So bleibt ein
+    /// Lesestand erhalten, der zwischen `pin_current` und der Anmeldung als Leser liegt.
+    purge_floor: CommitSeq,
+}
+
+impl Default for TextView {
+    fn default() -> Self {
+        Self {
+            // Die Engine hatte nie eine Obergrenze; ein Rückstau fehlt noch (Fehlerinventar).
+            tail: TextTail::new(TextTailLimits {
+                max_slots: u32::MAX,
+                max_bytes: usize::MAX,
+            }),
+            dead: VecDeque::new(),
+            purge_floor: CommitSeq::ZERO,
+        }
+    }
+}
+
+impl TextView {
+    /// Analysiert und indiziert den Text eines Slots.
+    pub(crate) fn insert(
+        &mut self,
+        slot: ChunkSlot,
+        text: &str,
+    ) -> contextra_text::LocalResult<()> {
+        self.insert_analysis(slot, &analyze_text(text)?)
+    }
+
+    /// Indiziert einen bereits analysierten Text.
+    pub(crate) fn insert_analysis(
+        &mut self,
+        slot: ChunkSlot,
+        analysis: &Analysis,
+    ) -> contextra_text::LocalResult<()> {
+        self.tail.insert(slot, analysis)?;
+        Ok(())
+    }
+
+    /// Merkt einen Slot zum Entfernen vor.
+    pub(crate) fn retire(&mut self, slot: ChunkSlot, seq: CommitSeq) {
+        self.dead.push_back((seq, slot.0));
+    }
+
+    /// Entfernt tote Slots, die kein Lesestand mehr sehen kann (`oldest_reader`).
+    pub(crate) fn purge(&mut self, now: CommitSeq, oldest_reader: Option<CommitSeq>) {
+        let live = usize::try_from(self.tail.totals().n)
+            .unwrap_or(usize::MAX)
+            .saturating_sub(self.dead.len());
+        if self.dead.len() < PURGE_MIN_DEAD.max(live / 4) {
+            return;
+        }
+        let horizon = oldest_reader.map_or(self.purge_floor, |r| r.min(self.purge_floor));
+        let mut slots = RoaringBitmap::new();
+        while let Some(&(seq, slot)) = self.dead.front() {
+            if seq > horizon {
+                break;
             }
+            slots.insert(slot);
+            self.dead.pop_front();
         }
-        let mut tf: BTreeMap<&str, u32> = BTreeMap::new();
-        for t in &tokens {
-            let e = tf.entry(t.as_str()).or_insert(0);
-            *e = e.saturating_add(1);
-        }
-        for (term, n) in tf {
-            self.postings
-                .entry(term.to_owned())
-                .or_default()
-                .push((slot.0, n));
-        }
-        let idx = slot.0 as usize;
-        if self.lens.len() <= idx {
-            self.lens.resize(idx + 1, Self::ABSENT);
-        }
-        if let Some(l) = self.lens.get_mut(idx) {
-            *l = u32::try_from(tokens.len()).unwrap_or(Self::ABSENT - 1);
-        }
-        self.docs.insert(slot, tokens);
-    }
-
-    pub(crate) fn get(&self, slot: &ChunkSlot) -> Option<&Vec<String>> {
-        self.docs.get(slot)
-    }
-
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&ChunkSlot, &Vec<String>)> {
-        self.docs.iter()
-    }
-
-    /// Länge des Slots in Tokens, falls Text vorhanden.
-    pub(crate) fn len_of(&self, slot: u32) -> Option<u32> {
-        self.lens
-            .get(slot as usize)
-            .copied()
-            .filter(|&l| l != Self::ABSENT)
-    }
-
-    /// Postings eines Terms (`(slot, tf)`, unsortiert).
-    pub(crate) fn postings(&self, term: &str) -> &[(u32, u32)] {
-        self.postings.get(term).map_or(&[], Vec::as_slice)
+        self.tail.remove(&slots);
+        self.purge_floor = now;
     }
 }
 
@@ -242,7 +272,7 @@ pub(crate) struct CollectionViewState {
     /// Vektorindex (Flat-Tail plus HNSW im Hintergrund).
     pub(crate) vectors: VectorState,
     /// Text-Tail im RAM (`slot -> deterministisch tokenisierte Terme`).
-    pub(crate) text_tail: TextTail,
+    pub(crate) text: TextView,
     /// Aktuelle Dokument-Manifeste (`doc_key -> DocumentManifest`).
     pub(crate) manifests: BTreeMap<DocKey, DocumentManifest>,
     /// SUPERSEDES-Beziehungen (`ersetzendes_doc -> [ersetzte_docs]`, `E-53`).
@@ -283,9 +313,45 @@ pub(crate) struct CollectionView {
     pub(crate) total_slots: AtomicU64,
     pub(crate) retired_slots: AtomicU64,
     pub(crate) state: RwLock<CollectionViewState>,
+    /// Lesestände laufender Anfragen: `CommitSeq -> Anzahl`.
+    readers: Mutex<BTreeMap<CommitSeq, usize>>,
+}
+
+/// Meldet einen Lesestand bis zum Drop an; Postings, die er sieht, bleiben so lange.
+pub(crate) struct ReaderGuard {
+    view: Arc<CollectionView>,
+    seq: CommitSeq,
+}
+
+impl Drop for ReaderGuard {
+    fn drop(&mut self) {
+        let mut readers = self.view.readers.lock();
+        if let Some(n) = readers.get_mut(&self.seq) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                readers.remove(&self.seq);
+            }
+        }
+    }
 }
 
 impl CollectionView {
+    /// Meldet den Lesestand einer Anfrage an.
+    pub(crate) fn enter(self: &Arc<Self>, seq: CommitSeq) -> ReaderGuard {
+        let mut readers = self.readers.lock();
+        let n = readers.entry(seq).or_insert(0);
+        *n = n.saturating_add(1);
+        ReaderGuard {
+            view: Arc::clone(self),
+            seq,
+        }
+    }
+
+    /// Ältester angemeldeter Lesestand.
+    pub(crate) fn oldest_reader(&self) -> Option<CommitSeq> {
+        self.readers.lock().keys().next().copied()
+    }
+
     pub(crate) fn new(tenant: TenantId, col: CatalogColId, gen: GenerationId) -> Self {
         Self {
             tenant,
@@ -295,6 +361,7 @@ impl CollectionView {
             next_slot: AtomicU32::new(0),
             total_slots: AtomicU64::new(0),
             retired_slots: AtomicU64::new(0),
+            readers: Mutex::default(),
             state: RwLock::new(CollectionViewState::default()),
         }
     }
@@ -334,27 +401,7 @@ impl CollectionView {
             })
             .collect();
 
-        let mut postings_map: BTreeMap<String, Vec<(ChunkSlot, u32)>> = BTreeMap::new();
-        let mut doc_lengths: Vec<(ChunkSlot, u32)> = Vec::new();
-        for (&slot, tokens) in st.text_tail.iter() {
-            if !in_view(slot) {
-                continue;
-            }
-            let len_u32 = u32::try_from(tokens.len()).unwrap_or(u32::MAX);
-            doc_lengths.push((slot, len_u32));
-            let mut tf_map: BTreeMap<&str, u32> = BTreeMap::new();
-            for tok in tokens {
-                let entry = tf_map.entry(tok.as_str()).or_insert(0);
-                *entry = entry.saturating_add(1);
-            }
-            for (term, tf) in tf_map {
-                postings_map
-                    .entry(term.to_string())
-                    .or_default()
-                    .push((slot, tf));
-            }
-        }
-        let text_postings = postings_map.into_iter().collect();
+        let (text_postings, doc_lengths) = st.text.tail.freeze(in_view);
 
         FrozenCollectionView {
             tenant: self.tenant,
@@ -370,12 +417,41 @@ impl CollectionView {
     }
 }
 
-/// Deterministische, I/O-freie Tokenisierung für den Applier-Text-Tail.
-pub(crate) fn tokenize_deterministic(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase)
-        .collect()
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod text_view_tests {
+    use super::*;
+    use contextra_text::tail::PostingSource;
+
+    fn seq(n: u64) -> CommitSeq {
+        CommitSeq::from_wire(n)
+    }
+
+    /// Postings verschwinden erst, wenn kein angemeldeter Leser den Slot mehr sehen kann.
+    #[test]
+    fn bereinigung_wartet_auf_den_aeltesten_leser() {
+        let mut view = TextView::default();
+        for slot in 0..200u32 {
+            view.insert(ChunkSlot(slot), "apfel").unwrap();
+        }
+        let retire = |view: &mut TextView, range: std::ops::Range<u32>, now: u64| {
+            for slot in range {
+                view.retire(ChunkSlot(slot), seq(now));
+            }
+        };
+        let present = |view: &TextView, slot| view.tail.doc_len(ChunkSlot(slot)).is_some();
+
+        retire(&mut view, 0..100, 10);
+        // Erster Lauf: nur die Grenze setzen.
+        view.purge(seq(10), None);
+        assert!(present(&view, 0));
+        // Ein Leser am Stand 9 sieht die Slots noch.
+        view.purge(seq(11), Some(seq(9)));
+        assert!(present(&view, 0));
+        view.purge(seq(12), None);
+        assert!(!present(&view, 0));
+        assert!(present(&view, 100));
+    }
 }
 
 #[cfg(test)]
@@ -505,36 +581,5 @@ mod tests {
             nb += y * y;
         }
         1.0 - dot / (na.sqrt() * nb.sqrt())
-    }
-}
-
-#[cfg(test)]
-mod text_tail_tests {
-    use super::*;
-
-    fn toks(s: &str) -> Vec<String> {
-        s.split(' ').map(str::to_owned).collect()
-    }
-
-    #[test]
-    fn postings_und_laengen() {
-        let mut t = TextTail::default();
-        t.insert(ChunkSlot(2), toks("a b a"));
-        t.insert(ChunkSlot(5), toks("b"));
-        assert_eq!(t.postings("a"), &[(2, 2)]);
-        assert_eq!(t.postings("b"), &[(2, 1), (5, 1)]);
-        assert_eq!(t.len_of(2), Some(3));
-        assert_eq!(t.len_of(3), None);
-        assert!(t.postings("zz").is_empty());
-    }
-
-    #[test]
-    fn ersetzen_entfernt_alte_postings() {
-        let mut t = TextTail::default();
-        t.insert(ChunkSlot(1), toks("x y"));
-        t.insert(ChunkSlot(1), toks("y"));
-        assert!(t.postings("x").is_empty());
-        assert_eq!(t.postings("y"), &[(1, 1)]);
-        assert_eq!(t.len_of(1), Some(1));
     }
 }

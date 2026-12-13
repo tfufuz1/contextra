@@ -21,13 +21,13 @@ fn de(text: &str) -> Vec<String> {
 #[test]
 fn nur_die_gefaltete_form_wird_emittiert() {
     assert_eq!(de("Über Öl"), ["oel"]);
-    assert_eq!(de("Straße"), ["strasse"]);
+    assert_eq!(de("Straße"), ["strasse", "strass"]);
 }
 
 #[test]
 fn zerlegte_umlaute_werden_wie_zusammengesetzte_gefaltet() {
     assert_eq!(de("Ka\u{308}se"), de("Käse"));
-    assert_eq!(de("Ka\u{308}se"), ["kaese"]);
+    assert_eq!(de("Ka\u{308}se"), ["kaese", "kaes"]);
 }
 
 #[test]
@@ -135,7 +135,8 @@ fn ueberlanges_wort_bleibt_ungeteilt_und_wird_gezaehlt() {
     let word = "haus".repeat(40);
     let mut out = Analysis::default();
     analyze(&word, &AnalyzerConfig::default(), &mut out).unwrap();
-    assert_eq!(out.terms.len(), 1);
+    // Original und Stammform, keine Zerlegung.
+    assert_eq!(out.terms.len(), 2);
     assert_eq!(out.splitter_limit_hits, 1);
 }
 
@@ -150,12 +151,12 @@ fn anfrage_ist_dedupliziert_und_nach_bytes_sortiert() {
 /// den Wert neu festhalten.
 #[test]
 fn fingerprint_ist_festgehalten() {
-    assert_eq!(contextra_text::ANALYZER_VERSION, 1);
+    assert_eq!(contextra_text::ANALYZER_VERSION, 2);
     let hex: String = analyzer_fingerprint(&AnalyzerConfig::default())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    assert_eq!(hex, "d3cdce9887d8b6368c3e17b72078dd52");
+    assert_eq!(hex, "c548baf4a94b2f01baca8f63571371d8");
 }
 
 proptest! {
@@ -169,4 +170,68 @@ proptest! {
         }
         prop_assert_eq!(run(&text, &AnalyzerConfig::default()).0, terms);
     }
+}
+
+/// `PS-F03`: Anfrage- und Dokumentform treffen sich auf mindestens einem Term.
+#[test]
+fn pflichtbegriffe_teilen_einen_term_mit_dem_dokument() {
+    let doc =
+        de("Die Kündigungsfrist im Haftpflichtversicherungsvertrag steht in der Müllerstraße 5.");
+    for begriff in [
+        "Müllerstrasse",
+        "Muellerstrasse",
+        "Haftpflicht",
+        "Versicherungsvertrag",
+        "Kündigungsfristen",
+    ] {
+        let q = de(begriff);
+        assert!(
+            q.iter().any(|t| doc.contains(t)),
+            "{begriff}: {q:?} / {doc:?}"
+        );
+    }
+}
+
+#[test]
+fn kurze_teile_werden_nicht_indiziert() {
+    let terms = de("Haustür Bauamt");
+    assert!(
+        !terms
+            .iter()
+            .any(|t| t == "tuer" || t == "amt" || t == "bau"),
+        "{terms:?}"
+    );
+}
+
+#[cfg(feature = "types-compat")]
+#[test]
+fn tail_entfernen_und_umschluesseln() {
+    use contextra_text::tail::PostingSource;
+    use contextra_text::tail::{TextTail, TextTailLimits};
+    use contextra_types::ChunkSlot;
+
+    let cfg = AnalyzerConfig::default();
+    let mut tail = TextTail::new(TextTailLimits::default());
+    let mut out = Analysis::default();
+    for (slot, text) in [(0, "zebra apfel"), (1, "apfel"), (2, "apfel zebra")] {
+        analyze(text, &cfg, &mut out).unwrap();
+        tail.insert(ChunkSlot(slot), &out).unwrap();
+    }
+    let apfel = analyze_query("apfel", &cfg).unwrap();
+    let apfel = apfel.first().unwrap();
+    let slots =
+        |t: &TextTail| -> Vec<u32> { t.postings(apfel).unwrap().map(|(s, _)| s.0).collect() };
+    let bytes = tail.approx_bytes();
+
+    let dead: roaring::RoaringBitmap = [1u32].into_iter().collect();
+    tail.remove(&dead);
+    assert_eq!(slots(&tail), [0, 2]);
+    assert_eq!(tail.totals().n, 2);
+    assert!(tail.doc_len(ChunkSlot(1)).is_none());
+    assert!(tail.approx_bytes() < bytes);
+
+    // Reihenfolge der Ziel-Slots ist beliebig; die Listen bleiben aufsteigend.
+    let moved = tail.remap(&[(0, 7), (2, 3)].into_iter().collect());
+    assert_eq!(slots(&moved), [3, 7]);
+    assert_eq!(moved.totals(), tail.totals());
 }

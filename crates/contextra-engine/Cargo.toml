@@ -19,6 +19,7 @@ contextra-ports = { workspace = true }
 bytes = { workspace = true }
 contextra-store = { workspace = true }
 contextra-vector = { workspace = true }
+contextra-text = { workspace = true }
 tracing = { workspace = true }
 contextra-crypto = { workspace = true }
 serde = { workspace = true }

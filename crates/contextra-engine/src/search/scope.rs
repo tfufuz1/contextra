@@ -15,7 +15,7 @@ use contextra_store::txn::SnapshotGuard;
 use contextra_types::{CommitSeq, Result, TenantId};
 use roaring::RoaringBitmap;
 
-use crate::apply::views::CollectionView;
+use crate::apply::views::{CollectionView, ReaderGuard};
 use crate::erasure::ErasureGate;
 use crate::search::supersede::compute_superseded_slots;
 
@@ -75,6 +75,8 @@ pub struct QueryScope {
     pub(crate) view: Arc<CollectionView>,
     pub(crate) principal: Principal,
     pub(crate) _pin: SnapshotGuard,
+    /// Hält die Postings dieses Lesestands.
+    _reader: ReaderGuard,
 }
 
 impl QueryScope {
@@ -91,6 +93,7 @@ impl QueryScope {
     ) -> Result<Self> {
         pin.check_valid()?;
         let seq = pin.commit_seq();
+        let reader = view.enter(seq);
 
         // 1. Sichtbare Slots am CommitSeq.
         let max_slot = view.next_slot.load(std::sync::atomic::Ordering::Acquire);
@@ -136,6 +139,7 @@ impl QueryScope {
             view,
             principal: principal.clone(),
             _pin: pin,
+            _reader: reader,
         })
     }
 

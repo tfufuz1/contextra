@@ -32,3 +32,7 @@ workspace = true
 [[test]]
 name = "ps_kernfehler"
 path = "tests/ps_kernfehler.rs"
+
+[[test]]
+name = "ps_speicher"
+path = "tests/ps_speicher.rs"

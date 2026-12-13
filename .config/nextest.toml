@@ -43,11 +43,11 @@ threads-required = "num-cpus"
 
 # Schwere Proptest-/Compaction-/Truncation-Laeufe (BX-08): 480s Timeout statt 180s.
 [[profile.default.overrides]]
-filter = 'test(test_compaction_stress_and_gc) | test(test_sstable_truncation_all_byte_positions) | test(test_sstable_bitflip_all_byte_positions) | test(prop_compaction_overlap_scan_and_tombstone) | test(prop_model_based_mvcc_flush_simulation) | test(prop_model_based_lsm_simulation)'
+filter = 'test(test_compaction_stress_and_gc) | test(test_sstable_truncation_all_byte_positions) | test(test_sstable_bitflip_all_byte_positions) | test(prop_compaction_overlap_scan_and_tombstone) | test(prop_model_based_mvcc_flush_simulation) | test(prop_model_based_lsm_simulation) | test(f01_updates_lassen_den_speicher_nicht_wachsen)'
 slow-timeout = { period = "120s", terminate-after = 4 }
 
 [[profile.ci.overrides]]
-filter = 'test(test_compaction_stress_and_gc) | test(test_sstable_truncation_all_byte_positions) | test(test_sstable_bitflip_all_byte_positions) | test(prop_compaction_overlap_scan_and_tombstone) | test(prop_model_based_mvcc_flush_simulation) | test(prop_model_based_lsm_simulation)'
+filter = 'test(test_compaction_stress_and_gc) | test(test_sstable_truncation_all_byte_positions) | test(test_sstable_bitflip_all_byte_positions) | test(prop_compaction_overlap_scan_and_tombstone) | test(prop_model_based_mvcc_flush_simulation) | test(prop_model_based_lsm_simulation) | test(f01_updates_lassen_den_speicher_nicht_wachsen)'
 slow-timeout = { period = "120s", terminate-after = 4 }
 
 # Graph `G3`: Stresstest Schreiber/Leser (`I-GRA-3`) läuft exklusiv, damit der Leser-Thread

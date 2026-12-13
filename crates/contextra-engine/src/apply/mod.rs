@@ -19,7 +19,7 @@ use roaring::RoaringBitmap;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use views::{tokenize_deterministic, CollectionView};
+use views::{CollectionView, TextView};
 
 /// Engine-Applier, der alle dauerhaften WAL-Batches in die RAM-Sichten übernimmt.
 pub struct EngineApplier {
@@ -71,6 +71,7 @@ impl EngineApplier {
         col: CatalogColId,
         manifests: Vec<(DocKey, DocumentManifest)>,
         tainted: RoaringBitmap,
+        text: TextView,
     ) {
         let Some(view) = self.view(tenant, col) else {
             return;
@@ -80,6 +81,7 @@ impl EngineApplier {
         st.acl_by_label.clear();
         st.no_acl.clear();
         st.tainted = tainted;
+        st.text = text;
         for (doc_key, manifest) in manifests {
             st.index_manifest(doc_key, manifest);
         }
@@ -199,15 +201,22 @@ fn rekey_view(
                         st.has_vector.remove(to.as_u32());
                     }
                 }
-                if let Some(t) = old_st.text_tail.get(&from) {
-                    st.text_tail.insert(to, t.clone());
-                }
                 if old_st.tainted.contains(from.as_u32()) {
                     st.tainted.insert(to.as_u32());
                 }
                 new.vis.record_insert(to, seq);
             }
         }
+        let moved: BTreeMap<u32, u32> = manifests
+            .iter()
+            .filter_map(|(doc_key, manifest)| {
+                let prev = old_st.manifests.get(doc_key).filter(|p| p.gen == old.gen)?;
+                Some(prev.chunk_slots.iter().zip(&manifest.chunk_slots))
+            })
+            .flatten()
+            .map(|(from, to)| (from.as_u32(), to.as_u32()))
+            .collect();
+        st.text.tail = old_st.text.tail.remap(&moved);
         st.supersedes = old_st.supersedes.clone();
     }
     new
@@ -269,12 +278,17 @@ impl CommitApplier for EngineApplier {
                     view.observe_slot(*slot);
                     view.total_slots.fetch_add(1, Ordering::AcqRel);
                     {
-                        let tokens = tokenize_deterministic(&rec.text);
                         let mut st = view.state.write();
                         if rec.flags.tainted {
                             st.tainted.insert(slot.as_u32());
                         }
-                        st.text_tail.insert(*slot, tokens);
+                        st.text
+                            .insert(*slot, &rec.text)
+                            .map_err(|e| ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: format!("Textindex: {e}").into(),
+                            })?;
                     }
                     // Sichtbarkeit erst nach Aktualisierung der Sekundärdaten publizieren (Release)
                     view.vis.record_insert(*slot, seq);
@@ -321,6 +335,12 @@ impl CommitApplier for EngineApplier {
                     let view = self.get_or_create_view(*tenant, *col, *gen);
                     view.vis.record_retire(*slot, seq);
                     view.retired_slots.fetch_add(1, Ordering::AcqRel);
+                    {
+                        let oldest = view.oldest_reader();
+                        let mut st = view.state.write();
+                        st.text.retire(*slot, seq);
+                        st.text.purge(seq, oldest);
+                    }
                     view.state.write().vectors.retire(*slot).map_err(|reason| {
                         ApplyInvariantViolation {
                             seq,
@@ -413,23 +433,8 @@ impl CommitApplier for EngineApplier {
                 })?;
                 st.has_vector.insert(slot.as_u32());
             }
-            // Postings tragen nur Term und Häufigkeit; die Tokenreihenfolge ist für BM25 ohne
-            // Belang, die Termmenge je Slot wird daraus vollständig wiederhergestellt.
-            let mut restored: BTreeMap<contextra_types::ChunkSlot, Vec<String>> = BTreeMap::new();
-            for (term, list) in &c.text_postings {
-                for &(slot, tf) in list {
-                    let tokens = restored.entry(slot).or_default();
-                    for _ in 0..tf {
-                        tokens.push(term.clone());
-                    }
-                }
-            }
-            for &(slot, _) in &c.doc_lengths {
-                restored.entry(slot).or_default();
-            }
-            for (slot, tokens) in restored {
-                st.text_tail.insert(slot, tokens);
-            }
+            // Die gespeicherten Postings bleiben ungenutzt: Die Textsicht entsteht beim Öffnen
+            // aus den Chunk-Texten neu (`rebuild_text`) und folgt so immer dem aktuellen Analyzer.
             drop(st);
             views::maybe_spawn_hnsw_build(&view);
         }

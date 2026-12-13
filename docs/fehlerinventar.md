@@ -614,9 +614,9 @@ Beschreibung, Behebung und Abnahmetest: `docs/PRODUKTSPEZIFIKATION.md` §4 (dort
 
 | ID | Befund | Entscheidung | Phase | `PLAN.md` | Status |
 | --- | --- | --- | --- | --- | --- |
-| `PS-F01` | Speicherleck bei Updates (`TextTail` entfernt nie) – kritisch | `D-156` | 2 | engine, text | offen |
+| `PS-F01` | Speicherleck bei Updates (`TextTail` entfernt nie) – kritisch | `D-156` | 2 | engine, text | behoben 13.12.2026 |
 | `PS-F02` | Falsches Embedding-Modell wird akzeptiert – kritisch | `D-164` | 1 | engine | behoben 13.12.2026 (`ps_kernfehler::f02`) |
-| `PS-F03` | Deutsche Suche findet Varianten nicht – kritisch | `D-157` | 2 | text, engine | offen |
+| `PS-F03` | Deutsche Suche findet Varianten nicht – kritisch | `D-157` | 2 | text, engine | behoben 13.12.2026 |
 | `PS-F04` | `open()` scheitert bei fehlendem Datenverzeichnis | `D-164` | 1 | store, sys, contextra | behoben 13.12.2026 (`c2f89109f`, `ps_kernfehler::f04`) |
 | `PS-F05` | `ExpectedVersion::Any` verhält sich wie eine Versionsprüfung | `D-164` | 1 | engine | behoben 13.12.2026 (`ps_kernfehler::f05`) |
 | `PS-F06` | `close()` gibt die Verzeichnissperre nicht frei | `D-164` | 1 | engine, types, contextra | behoben 13.12.2026 (`ps_kernfehler::f06`) |
@@ -634,5 +634,12 @@ Beschreibung, Behebung und Abnahmetest: `docs/PRODUKTSPEZIFIKATION.md` §4 (dort
 | `PS-F18` | `engine()` legt Interna offen | `D-163` | 1 | contextra | behoben 13.12.2026 (`engine()` entfernt) |
 
 **Rest zu `PS-F07` (13.12.2026):** `reembed_bind_fingerprint` kann eine bestehende Bindung nicht wechseln, weil der Store-Aktor jede abweichende Bindung mit `ModelMismatch` ablehnt (`lsm/actor.rs`, `BindFingerprint`). Damit gibt es derzeit keinen Weg, das Embedding-Modell einer Collection zu wechseln (`PS` §4.7 nennt `reembed_bind_fingerprint` als einzigen). Nutzen: Modellwechsel ohne Neuanlage. Risiko: Store-Änderung trotz Freeze, Vektoren beider Modelle dürfen nie gemischt werden.
+
+**Offen aus Phase 2 (13.12.2026):**
+
+- Neustart mit 20.000 Chunks (je 1 kB, Release): Folgeläufe 1,5–1,6 s, der erste Öffnungsvorgang direkt nach dem Befüllen 5,9 s (Ziel ≤ 2 s). Ursache des ersten Werts ungeklärt; in Phase 5 auf ruhiger Maschine messen.
+- R@10 auf dem Realkorpus nach dem Analyzer-Wechsel nicht gemessen (Phase 5).
+- Der Textindex hat in der Engine keine Obergrenze und keinen Rückstau (wie zuvor). Numerische Term-IDs fehlen.
+- `crates/contextra/tests/ps_speicher.rs` braucht im Debug-Build mehrere Minuten (Schreiben und Analyse). Nutzen einer Beschleunigung: kürzere CI.
 
 **Veraltete Aussagen (PS §8.4), auch in älteren Einträgen oben:** „Kein automatischer MemTable-Flush“ (behoben); „WAL v4 wertet beschädigte Frames pauschal als Torn“ (MFW5 unterscheidet); „HNSW-Persistenz ohne Produktionsaufrufer“ (nur `erase_and_persist` hat keinen); „`u64::MAX` in `insert.rs`“ (behoben); „Engine schreibt über `begin_transaction`“ (keine Aufrufer außerhalb von Tests); „`contextra-text` wird von `contextra-engine` genutzt“ (falsch bis `D-156` umgesetzt ist).

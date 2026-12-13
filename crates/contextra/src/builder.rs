@@ -17,6 +17,9 @@ use zeroize::Zeroizing;
 use crate::provider::ProviderConfig;
 use crate::Contextra;
 
+/// Größe der Memtable der Fassade; ein lokaler Bestand braucht keinen größeren Schreibpuffer.
+const MEMTABLE_BYTES: usize = 8 * 1024 * 1024;
+
 /// Builder für [`Contextra`].
 pub struct ContextraBuilder {
     path: PathBuf,
@@ -105,6 +108,8 @@ impl ContextraBuilder {
         #[cfg(not(feature = "http-embeddings"))]
         let provider = crate::provider::ProviderStatus::Disabled;
         let mut config = EngineConfig::at_path(self.path);
+        // Kleiner Schreibpuffer: Ersetzte Versionen liegen höchstens so lange im RAM (`PS-F01`).
+        config.lsm.memtable_size_limit = MEMTABLE_BYTES;
         config.erasure = self.erasure;
         if let Some(mode) = self.durability {
             config = config.with_durability(mode);

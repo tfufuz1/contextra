@@ -16,7 +16,7 @@ use crate::error::{Result, TextError};
 use crate::morphology::{normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer};
 
 /// Version der Termbildung. Jede Änderung, die andere Terme erzeugt, hebt sie an.
-pub const ANALYZER_VERSION: u16 = 1;
+pub const ANALYZER_VERSION: u16 = 2;
 
 /// Längste Eingabe in Bytes, die der Komposita-Zerleger annimmt.
 const SPLITTER_MAX_BYTES: usize = 128;
@@ -272,9 +272,15 @@ fn push_word(word: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<()>
         return Ok(());
     }
     let max = cfg.limits.max_terms;
+    // Der gefaltete Originalterm bleibt immer erhalten; Stammform und Teile kommen dazu.
     out.push(folded.clone(), 1, max)?;
     if cfg.lang != Lang::De {
         return Ok(());
+    }
+    if !lexicon.protected.contains(&folded) {
+        if let Some(stem) = light_stem(&folded) {
+            out.push(stem.to_string(), 0, max)?;
+        }
     }
     if lower.len() > SPLITTER_MAX_BYTES {
         out.splitter_limit_hits = out.splitter_limit_hits.saturating_add(1);
@@ -283,10 +289,47 @@ fn push_word(word: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<()>
     let parts = lexicon.splitter.decompose(&lower);
     if parts.len() > 1 {
         for part in parts {
-            out.push(normalize_umlauts(part), 0, max)?;
+            let part_folded = normalize_umlauts(part);
+            let domain_word = lexicon.protected.contains(&part_folded);
+            if part.chars().count() < MIN_PART_CHARS && !domain_word {
+                continue;
+            }
+            match light_stem(&part_folded) {
+                Some(stem) if !domain_word => {
+                    out.push(stem.to_string(), 0, max)?;
+                    out.push(part_folded, 0, max)?;
+                }
+                _ => out.push(part_folded, 0, max)?,
+            }
         }
     }
     Ok(())
+}
+
+/// Kürzere Zerlegungsteile (`PS §6.2`) treffen zu viel und werden nicht indiziert; Wörter des
+/// Fachvokabulars sind ausgenommen.
+const MIN_PART_CHARS: usize = 5;
+
+/// Leichte deutsche Stammform: genau eine Flexionsendung, nur bei reinen Wörtern und
+/// ausreichend langem Rest. Index und Anfrage nutzen dieselbe Regel.
+fn light_stem(word: &str) -> Option<&str> {
+    const SUFFIXES: [(&str, usize); 8] = [
+        ("ern", 4),
+        ("em", 4),
+        ("en", 4),
+        ("er", 4),
+        ("es", 4),
+        ("e", 4),
+        ("n", 5),
+        ("s", 5),
+    ];
+    if !word.bytes().all(|b| b.is_ascii_lowercase()) {
+        return None;
+    }
+    SUFFIXES.iter().find_map(|&(suffix, min_rest)| {
+        word.strip_suffix(suffix)
+            .filter(|rest| rest.len() >= min_rest)
+    })
 }
 
 fn is_surrounding_punctuation(c: char) -> bool {

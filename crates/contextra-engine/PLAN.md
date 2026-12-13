@@ -112,13 +112,13 @@ Garantiegrenze: Die Engine bietet heute nur Retire. Physische Löschung ist erst
 
 ### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
 
-Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status siehe je Punkt.
 
 - **Phase 1.** `PS-F02`: `prepare_write` vergleicht den Fingerprint und liefert `ModelMismatch`; Writes ohne Vektor bleiben erlaubt. **Erledigt 13.12.2026.**
 - **Phase 1.** `PS-F05`: `ExpectedVersion::Any` ist Last-Writer-Wins mit begrenzten Wiederholungen. Test: 32 parallele Upserts gelingen; bei `Exactly(1)` genau einer. **Erledigt 13.12.2026.**
 - **Phase 1.** `PS-F07`: abweichendes `create_collection` liefert `ModelMismatch`; Umbinden nur über `reembed_bind_fingerprint`. **Erledigt 13.12.2026.**
 - **Phase 1.** `PS-F06`: Handles nach `close()` liefern `Closed`. **Erledigt 13.12.2026.**
-- **Phase 2.** `PS-F01`, `D-156`: `TextTail`, `tokenize_deterministic` und eigenes BM25 löschen, `contextra-text` anbinden, Neuaufbau bei abweichendem Analyzer-Fingerabdruck. Abnahme: 5.000 Upserts, RSS-Zuwachs zwischen 1.000 und 5.000 ≤ 20 MB, auch nach Neustart. Ersetzt Schritt 14.
+- **Phase 2.** `PS-F01`, `D-156`: `TextTail`, `tokenize_deterministic` und eigenes BM25 löschen, `contextra-text` anbinden, Neuaufbau bei abweichendem Analyzer-Fingerabdruck. Abnahme: 5.000 Upserts, RSS-Zuwachs zwischen 1.000 und 5.000 ≤ 20 MB, auch nach Neustart. Ersetzt Schritt 14. **Erledigt 13.12.2026.**
 - **Phase 3.** `PS-F08`: Treffer und `recall` tragen Quelle und Seite aus dem Manifest.
 - **Phase 3.** `PS-F10`: `supersedes`-Pfad und Stichtagsversprechen entfernen; Schritt 7a entfällt.
 - **Phase 4.** `D-158`: `erase` nach Retire findet die Slots über den Quellendatensatz (ersetzt die offene E2-Frage); `purge` für weich gelöschte Quellen; `PS-F11`: Erase-Freigabe tatsächlich setzen.
@@ -191,6 +191,8 @@ Neustart-Tests immer mit `close` **und** mit `drop` ohne `close`; Handles vorher
 Die drei P0-Befunde sind in `docs/fehlerinventar.md` noch nicht eingetragen; das gehört zum ersten Code-Commit (Schritt 1 bis 3).
 
 ## 15. Änderungsprotokoll
+
+- 2026-12-13 (Rev. 14, Phase 2): `PS-F01`, `PS-F03`. Eigener `TextTail`, `tokenize_deterministic` und eigenes BM25 gelöscht; die Textsicht nutzt `contextra-text` (`k1` = 1,2, `b` = 0,75). Retirete Slots werden gebündelt bereinigt, sobald kein angemeldeter Lesestand sie mehr sieht. Beim Öffnen wird der Index parallel aus den Chunk-Texten neu aufgebaut; die Postings der Segmente bleiben ungenutzt, ein gespeicherter Analyzer-Fingerabdruck ist damit unnötig. Kante `engine → text`.
 
 - 2026-12-13 (Rev. 14, Phase 1): `PS-F02`, `PS-F05`, `PS-F06`, `PS-F07`, NUL-Prüfung (`PS-F14`). Der Zwischenspeicher `collections` entfiel; Id und Bindung kommen aus dem Store-Katalog. Tests: `crates/contextra/tests/ps_kernfehler.rs`. Offen: Modellwechsel über `reembed_bind_fingerprint` lehnt der Store ab (`docs/fehlerinventar.md`, Rest zu `PS-F07`).
 

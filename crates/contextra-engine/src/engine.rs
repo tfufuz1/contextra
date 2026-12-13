@@ -3,9 +3,11 @@
 //! **Zweck:** `Engine::open` / `Engine::close` — Komposition von `LsmStorage`,
 //! `EngineApplier`, `ErasureGate` und `CollectionHandle` (`SPEC §4`, `AP-4`).
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use bytes::Bytes;
+use rayon::prelude::*;
 
 use contextra_crypto::InstallKey;
 use contextra_ports::CommitRequest;
@@ -19,6 +21,7 @@ use contextra_types::{
     TenantId, TxId,
 };
 
+use crate::apply::views::{analyze_text, TextView};
 use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
 use crate::erasure::{ErasureConfig, ErasureGate};
@@ -325,39 +328,60 @@ async fn reload_manifests(storage: &LsmStorage, applier: &EngineApplier) -> Resu
             };
             manifests.push((doc_key, DocumentManifest::decode(value)?));
         }
-        let tainted = load_tainted(storage, applier, tenant, col).await?;
-        applier.reload_manifests(tenant, col, manifests, tainted);
+        let (tainted, text) = load_records(storage, applier, tenant, col).await?;
+        applier.reload_manifests(tenant, col, manifests, tainted, text);
     }
     Ok(())
 }
 
-/// Liest die Taint-Markierung aller Datensätze der aktuellen Generation (EN-3).
+/// Liest alle Datensätze der aktuellen Generation: Taint-Markierung (EN-3) und Textsicht.
 ///
-/// `restore` stellt `tainted` aus Segmenten nicht her. Ohne diesen Schritt griffe der
-/// Taint-Filter nach einem Neustart erst in der Hydration, also nach Top-k (`I-ENG-4`).
+/// `restore` stellt beides nicht her. Ohne Taint griffe der Filter nach einem Neustart erst in
+/// der Hydration, also nach Top-k (`I-ENG-4`). Die Textsicht entsteht hier aus den Chunk-Texten
+/// der sichtbaren Slots neu, damit nach einem Analyzer-Wechsel keine alten Terme bleiben.
 /// Ein Präfix-Scan je Collection; Kosten O(Datensätze) einmal beim Öffnen.
-async fn load_tainted(
+async fn load_records(
     storage: &LsmStorage,
     applier: &EngineApplier,
     tenant: TenantId,
     col: CatalogColId,
-) -> Result<roaring::RoaringBitmap> {
+) -> Result<(roaring::RoaringBitmap, TextView)> {
     let mut tainted = roaring::RoaringBitmap::new();
+    let mut text = TextView::default();
     let Some(view) = applier.view(tenant, col) else {
-        return Ok(tainted);
+        return Ok((tainted, text));
     };
+    let visible = view.vis.visible_bitmap(
+        applier.applied_seq(),
+        view.next_slot.load(Ordering::Acquire),
+    );
     let pairs = storage
         .scan_prefix_tracked(TxId::new(0), &record_prefix(tenant, col, view.gen))
         .await?;
+    let mut live = Vec::new();
     for (key, value) in &pairs {
         let Some((_, _, _, slot)) = decode_record_key(key) else {
             return Err(ContextraError::Serialization(
                 "unreadable chunk record key".into(),
             ));
         };
-        if ChunkRecord::decode(value)?.flags.tainted {
+        let record = ChunkRecord::decode(value)?;
+        if record.flags.tainted {
             tainted.insert(slot.as_u32());
         }
+        if visible.contains(slot.as_u32()) {
+            live.push((slot, record.text));
+        }
     }
-    Ok(tainted)
+    // Die Analyse ist der teure Teil und je Datensatz unabhängig; eingefügt wird der Reihe nach.
+    let analyses: Vec<_> = live
+        .par_iter()
+        .map(|(slot, record_text)| (*slot, analyze_text(record_text)))
+        .collect();
+    for (slot, analysis) in analyses {
+        analysis
+            .and_then(|a| text.insert_analysis(slot, &a))
+            .map_err(|e| ContextraError::Internal(format!("Textindex: {e}").into()))?;
+    }
+    Ok((tainted, text))
 }

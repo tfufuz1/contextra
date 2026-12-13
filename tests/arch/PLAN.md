@@ -68,9 +68,9 @@ Keine.
 
 ### Vorrang: Rev. 14 (Produktspezifikation, 13.12.2026)
 
-Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
+Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status siehe je Punkt.
 
-- **Phase 2.** Kante `engine` → `text` erwarten; Gate: kein zweiter Tokenizer in `engine`.
+- **Phase 2.** Kante `engine` → `text` erwarten; Gate: kein zweiter Tokenizer in `engine`. **Erledigt 13.12.2026.**
 - **Phase 3.** Fassade: ≤ 20 `pub fn`, kein öffentliches `engine()`.
 - **Phase 5.** `u64::MAX`-Gate AST-basiert (`syn`) mit Allowlist; `#[ignore]`-Gate mit Befundnummer, Grund, Ablaufdatum (`D-169`). Jedes Gate einmal rot laufen lassen.
 
@@ -133,3 +133,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 11.12.2026 | `9bc4ebacf` | Schritt 4: Gate Fassade (`tests/fassade.rs`, I-FAS-1, I-FAS-2); rot mit `contextra-cli → contextra-infer-http`, Selbsttest | D-141 |
 | 11.12.2026 | `HEAD` | Ratsche `ENGINE_TEST_PORTIERUNG` 39 → 30 (Klassen C und T der Engine portiert) | P0.2 |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
+| 13.12.2026 | `HEAD` | Gate `engine_hat_keinen_zweiten_tokenizer` (Rot-Probe mit Hilfsdatei) | D-156 |

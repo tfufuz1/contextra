@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use contextra_types::ChunkSlot;
+use roaring::RoaringBitmap;
 
 use crate::analyzer::{Analysis, Term};
 use crate::error::{Result, TextError};
@@ -158,6 +159,74 @@ impl TextTail {
         self.stats.add(entry.len);
         self.bytes = bytes;
         Ok(InsertOutcome::Inserted)
+    }
+
+    /// Entfernt Slots samt Postings in einem Durchgang über alle Listen (O(Postings)).
+    ///
+    /// Aufrufer sammeln tote Slots und entfernen sie gebündelt. Die Sichtbarkeit hängt nie
+    /// davon ab (`allowed` filtert), es geht nur um den Speicherbedarf.
+    pub fn remove(&mut self, slots: &RoaringBitmap) {
+        let mut freed = 0usize;
+        self.postings.retain(|term, list| {
+            let before = list.len();
+            list.retain(|&(slot, _)| !slots.contains(slot));
+            freed = freed.saturating_add((before - list.len()) * size_of::<(u32, u32)>());
+            if list.is_empty() {
+                freed = freed.saturating_add(size_of::<(Term, Postings)>() + term.as_str().len());
+                return false;
+            }
+            if list.capacity() > list.len().saturating_mul(2) {
+                list.shrink_to_fit();
+            }
+            true
+        });
+        for slot in slots {
+            let Some(entry) = self.docs.get_mut(slot as usize).and_then(Option::take) else {
+                continue;
+            };
+            self.stats.n = self.stats.n.saturating_sub(1);
+            self.stats.total_len = self.stats.total_len.saturating_sub(u64::from(entry.len));
+        }
+        self.bytes = self.bytes.saturating_sub(freed);
+    }
+
+    /// Neuer Tail unter anderen Slot-Nummern (Generationswechsel). Slots ohne Zuordnung
+    /// entfallen.
+    pub fn remap(&self, slots: &BTreeMap<u32, u32>) -> Self {
+        let mut out = Self::new(self.limits);
+        for (term, list) in &self.postings {
+            let mut mapped: Postings = list
+                .iter()
+                .filter_map(|&(slot, tf)| slots.get(&slot).map(|&to| (to, tf)))
+                .collect();
+            if mapped.is_empty() {
+                continue;
+            }
+            mapped.sort_unstable();
+            out.bytes = out.bytes.saturating_add(
+                size_of::<(Term, Postings)>()
+                    + term.as_str().len()
+                    + mapped.len() * size_of::<(u32, u32)>(),
+            );
+            out.postings.insert(term.clone(), mapped);
+        }
+        for (&from, &to) in slots {
+            let Some(entry) = self.docs.get(from as usize).copied().flatten() else {
+                continue;
+            };
+            let index = to as usize;
+            if out.docs.len() <= index {
+                out.docs.resize(index.saturating_add(1), None);
+            }
+            if let Some(place) = out.docs.get_mut(index) {
+                *place = Some(entry);
+                out.stats.add(entry.len);
+            }
+        }
+        out.bytes = out
+            .bytes
+            .saturating_add(out.docs.len() * size_of::<Option<DocEntry>>());
+        out
     }
 
     /// `(N, Σlen)` über alle aufgenommenen Slots. Als Anfragestatistik nur gültig, wenn

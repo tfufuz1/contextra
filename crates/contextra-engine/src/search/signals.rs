@@ -3,12 +3,11 @@
 //! **Zweck:** Synchrone Suchsignale (`VectorSignal`, `TextSignal`) über `&QueryScope`
 //! mit paralleler Ausführung über `rayon::join` (`AP-5`, `AP-7`, `D-72`, `D-100`, `I-ENG-8`).
 
-use std::collections::BTreeMap;
-
-use contextra_types::ChunkSlot;
+use contextra_text::tail::PostingSource;
+use contextra_text::{analyze_query, search, Bm25Params, CorpusStats, LOCAL_MAX_SEARCH_K};
 use contextra_vector::index::SearchRequest;
 
-use crate::apply::views::tokenize_deterministic;
+use crate::apply::views::analyzer_config;
 use crate::search::fusion::SignalHit;
 use crate::search::scope::QueryScope;
 
@@ -125,91 +124,38 @@ pub fn run_text_signal(
             degraded: false,
         };
     };
-    let q_tokens = tokenize_deterministic(q_text);
-    if q_tokens.is_empty() || candidate_k == 0 || scope.allowed.is_empty() {
-        return SignalOutput {
-            hits: Vec::new(),
-            degraded: false,
-        };
+    let empty = |degraded| SignalOutput {
+        hits: Vec::new(),
+        degraded,
+    };
+    if candidate_k == 0 || scope.allowed.is_empty() {
+        return empty(false);
     }
-
-    // Deduplizierte Query-Terme in deterministischer Reihenfolge.
-    let mut unique_q_terms: Vec<&str> = q_tokens.iter().map(|s| s.as_str()).collect();
-    unique_q_terms.sort_unstable();
-    unique_q_terms.dedup();
+    let Ok(terms) = analyze_query(q_text, &analyzer_config()) else {
+        return empty(true);
+    };
 
     let state = scope.view.state.read();
-    let text = &state.text_tail;
-
-    // Statistik strikt über `scope.allowed` (I-ENG-8): Dokumentzahl und Länge aus dem dichten
-    // Längenfeld, Dokumentfrequenz aus den Postings der Query-Terme (nicht aus allen Dokumenten).
-    let mut n_docs: u64 = 0;
-    let mut total_len: u64 = 0;
-    for slot_id in scope.allowed.iter() {
-        if let Some(len) = text.len_of(slot_id) {
-            n_docs += 1;
-            total_len += u64::from(len);
-        }
+    let sources: [&dyn PostingSource; 1] = [&state.text.tail];
+    // Statistik strikt über `scope.allowed` (I-ENG-8).
+    let stats = CorpusStats::over(&scope.allowed, &sources);
+    if terms.is_empty() || stats.n == 0 {
+        return empty(false);
     }
-    if n_docs == 0 {
-        return SignalOutput {
-            hits: Vec::new(),
+    // `PS §6.2`: k1 = 1,2 und b = 0,75.
+    let params = Bm25Params { k1: 1.2, b: 0.75 };
+    let k = candidate_k.min(LOCAL_MAX_SEARCH_K);
+    match search(&sources, &terms, &scope.allowed, &stats, &params, k) {
+        Ok(hits) => SignalOutput {
+            hits: hits
+                .into_iter()
+                .map(|h| SignalHit {
+                    slot: h.slot,
+                    score: h.score,
+                })
+                .collect(),
             degraded: false,
-        };
-    }
-
-    let avgdl = (total_len as f64) / (n_docs as f64);
-    let k1 = 1.2_f64;
-    let b = 0.75_f64;
-
-    // Je Term: erlaubte Postings; Punktzahl je Slot in Term-Reihenfolge addiert (deterministisch).
-    let mut acc: BTreeMap<u32, f64> = BTreeMap::new();
-    for &term in &unique_q_terms {
-        let allowed_postings: Vec<(u32, u32)> = text
-            .postings(term)
-            .iter()
-            .copied()
-            .filter(|&(slot, _)| scope.allowed.contains(slot))
-            .collect();
-        if allowed_postings.is_empty() {
-            continue;
-        }
-        let df_t = allowed_postings.len() as f64;
-        let idf = (((n_docs as f64) - df_t + 0.5) / (df_t + 0.5) + 1.0).ln();
-        for (slot, tf) in allowed_postings {
-            let Some(len) = text.len_of(slot) else {
-                continue;
-            };
-            let tf = f64::from(tf);
-            let dl = f64::from(len);
-            let num = tf * (k1 + 1.0);
-            let den = tf + k1 * (1.0 - b + b * (dl / avgdl.max(1e-9)));
-            *acc.entry(slot).or_insert(0.0) += idf * (num / den);
-        }
-    }
-    let mut hits: Vec<SignalHit> = acc
-        .into_iter()
-        .filter(|&(_, score)| score > 0.0)
-        .map(|(slot, score)| SignalHit {
-            slot: ChunkSlot(slot),
-            score,
-        })
-        .collect();
-
-    let cmp = |a: &SignalHit, b: &SignalHit| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| a.slot.0.cmp(&b.slot.0))
-    };
-    if hits.len() > candidate_k {
-        let nth = candidate_k.saturating_sub(1);
-        hits.select_nth_unstable_by(nth, cmp);
-        hits.truncate(candidate_k);
-    }
-    hits.sort_unstable_by(cmp);
-
-    SignalOutput {
-        hits,
-        degraded: false,
+        },
+        Err(_) => empty(true),
     }
 }
