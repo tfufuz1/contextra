@@ -7,6 +7,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use contextra_crypto::InstallKey;
 use contextra_ports::{CommitRequest, StagedOp};
@@ -14,7 +15,8 @@ use contextra_store::record::{manifest_key, record_key, ChunkRecord, DocumentMan
 use contextra_store::LsmStorage;
 use contextra_types::{
     AwaitLevel, CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey,
-    EraseTarget as PortEraseTarget, ErrorClass, GenerationId, Result, TenantId, TxId, MAX_SEARCH_K,
+    EraseTarget as PortEraseTarget, ErrorClass, GenerationId, ModelMismatchDetail, Result,
+    TenantId, TxId, MAX_SEARCH_K,
 };
 
 use crate::apply::EngineApplier;
@@ -22,12 +24,17 @@ use crate::commit::prepare::{
     prepare_delete, prepare_manifest_without, prepare_write, PARTIALLY_ERASED,
 };
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
+use crate::engine::read_binding;
 use crate::erasure::{kernel, EraseOutcome, EraseStage, EraseTarget, ErasureGate};
 use crate::packer::{pack_recall, PackCandidate, RecallContext, RecallOptions};
 use crate::search::{
     fuse_weighted, hydrate_once, run_signals_parallel, DegradePolicy, HydratedHit, Principal,
     QueryScope, ScopeOpts, WeightedSignal, DEFAULT_TEXT_WEIGHT, DEFAULT_VECTOR_WEIGHT,
 };
+
+/// Höchstzahl der Versuche bei `ExpectedVersion::Any` (32 gleichzeitige Schreiber brauchen
+/// höchstens 32 Runden).
+const MAX_ANY_ATTEMPTS: u32 = 64;
 
 /// Parameter für eine Hybrid-Suche über `CollectionHandle::search`.
 #[derive(Debug, Clone)]
@@ -122,6 +129,42 @@ impl CollectionHandle {
         &self.name
     }
 
+    /// `Closed`, sobald die Instanz geschlossen wurde (`PS-F06`).
+    fn ensure_open(&self) -> Result<()> {
+        if self.storage.is_closed() {
+            return Err(ContextraError::Closed);
+        }
+        Ok(())
+    }
+
+    /// Wiederholt `op` bei `Conflict`, solange der Aufrufer `ExpectedVersion::Any` verlangt:
+    /// `Any` heißt Last-Writer-Wins (`PS-F05`), der Konflikt entsteht nur durch die
+    /// Versionsprüfung gegen das zuvor gelesene Manifest.
+    async fn retry_any<T, F>(
+        &self,
+        expected: ExpectedVersion,
+        mut op: impl FnMut() -> F,
+    ) -> Result<T>
+    where
+        F: std::future::Future<Output = Result<T>>,
+    {
+        let mut backoff = Duration::from_millis(1);
+        let mut attempt = 1;
+        loop {
+            self.ensure_open()?;
+            match op().await {
+                Err(ContextraError::Conflict(_))
+                    if expected == ExpectedVersion::Any && attempt < MAX_ANY_ATTEMPTS =>
+                {
+                    attempt += 1;
+                    tokio::time::sleep(backoff).await;
+                    backoff = backoff.saturating_mul(2).min(Duration::from_millis(20));
+                }
+                other => return other,
+            }
+        }
+    }
+
     /// Fügt ein neues Dokument ein (`ExpectedVersion::Absent`, genau ein `submit_commit`).
     pub async fn insert(&self, mut write: DocumentWrite) -> Result<WriteOutcome> {
         write.expected_version = ExpectedVersion::Absent;
@@ -130,6 +173,23 @@ impl CollectionHandle {
 
     /// Fügt ein Dokument ein oder aktualisiert es über `UpsertPlan` (`D-88`, genau ein `submit_commit`).
     pub async fn upsert(&self, write: DocumentWrite) -> Result<WriteOutcome> {
+        self.retry_any(write.expected_version, || self.upsert_once(&write))
+            .await
+    }
+
+    async fn upsert_once(&self, write: &DocumentWrite) -> Result<WriteOutcome> {
+        if write.chunks.iter().any(|c| c.vector.is_some()) {
+            let bound = read_binding(&self.storage, self.tenant, self.col).await?;
+            if let Some((_, fp)) = bound.filter(|(_, fp)| *fp != write.embedding_fingerprint) {
+                return Err(ContextraError::ModelMismatch(Box::new(
+                    ModelMismatchDetail {
+                        collection: self.name.as_str().to_string(),
+                        stored: format!("len={}", fp.len()),
+                        offered: format!("len={}", write.embedding_fingerprint.len()),
+                    },
+                )));
+            }
+        }
         let existing_manifest = self
             .read_existing_manifest_under_pin(&write.doc_key)
             .await?
@@ -140,7 +200,7 @@ impl CollectionHandle {
             self.tenant,
             self.col,
             self.expected_dim,
-            &write,
+            write,
             existing_manifest.as_ref(),
         )?;
 
@@ -172,6 +232,17 @@ impl CollectionHandle {
 
     /// Löscht ein Dokument atomar: `Retire` je `chunk_slot` + `DeleteManifest{expected_version}`.
     pub async fn delete(
+        &self,
+        doc_key: &DocKey,
+        expected_version: ExpectedVersion,
+    ) -> Result<CommitSeq> {
+        self.retry_any(expected_version, || {
+            self.delete_once(doc_key, expected_version)
+        })
+        .await
+    }
+
+    async fn delete_once(
         &self,
         doc_key: &DocKey,
         expected_version: ExpectedVersion,
@@ -211,6 +282,7 @@ impl CollectionHandle {
         principal: &Principal,
         opts: ScopeOpts,
     ) -> Result<LoadedDocument> {
+        self.ensure_open()?;
         let scope = self.build_scope(principal, None, opts)?;
         scope.check_not_expired()?;
 
@@ -269,6 +341,7 @@ impl CollectionHandle {
         principal: &Principal,
         opts: ScopeOpts,
     ) -> Result<ExplainResponse> {
+        self.ensure_open()?;
         let scope = self.build_scope(principal, None, opts)?;
         scope.check_not_expired()?;
 
@@ -305,6 +378,7 @@ impl CollectionHandle {
     /// Führt die Hybrid-Suche über genau einen `QueryScope` aus:
     /// Pin → Scope → `rayon::join(Vector, Text)` → `fuse_weighted` → 1× `hydrate_once`.
     pub async fn search(&self, query: SearchQuery) -> Result<SearchResponse> {
+        self.ensure_open()?;
         self.validate_query(&query)?;
         let scope = self.build_scope(&query.principal, None, query.scope_opts)?;
         // k ≤ MAX_SEARCH_K, daher kein Überlauf; saturating nur als zweite Linie.
@@ -375,6 +449,7 @@ impl CollectionHandle {
         mut query: SearchQuery,
         opts: RecallOptions,
     ) -> Result<RecallContext> {
+        self.ensure_open()?;
         query.k = opts.candidate_k;
         let response = self.search(query).await?;
         let candidates: Vec<PackCandidate> = response
@@ -408,6 +483,7 @@ impl CollectionHandle {
     /// `NotFound` für ein unbekanntes Dokument, `InvalidInput` für nicht lebende Slots,
     /// `CapabilityUnsupported` für `Slots` mit `Purged`, sonst Commit- und Kernfehler.
     pub async fn erase(&self, target: EraseTarget, level: AwaitLevel) -> Result<EraseOutcome> {
+        self.ensure_open()?;
         match target {
             EraseTarget::Document { doc_key } => self.erase_document(doc_key, level).await,
             EraseTarget::Slots { slots } => self.erase_slots(slots, level).await,
@@ -597,6 +673,7 @@ impl CollectionHandle {
         new_dim: u32,
         new_fingerprint_bytes: Vec<u8>,
     ) -> Result<CommitSeq> {
+        self.ensure_open()?;
         let outcome = self
             .storage
             .submit_commit(CommitRequest::BindFingerprint {
@@ -722,7 +799,6 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use std::collections::BTreeMap;
-    use std::time::Duration;
 
     use contextra_store::record::{ManifestSource, RecordFlags};
     use contextra_store::LsmConfig;

@@ -40,7 +40,7 @@ pub use contextra_engine::{
     Principal, RecallContext, RecallEvidence, RecallOptions, RecordFlags, ScopeOpts, SearchQuery,
     SearchResponse, WriteOutcome,
 };
-pub use contextra_types::{CollectionName, ContextraError, DocKey, TenantId};
+pub use contextra_types::{CollectionName, ContextraError, DocKey, ErrorClass, TenantId};
 pub use provider::ProviderStatus;
 
 /// Geöffnete Contextra-Instanz.
@@ -86,11 +86,6 @@ impl Contextra {
     /// Namen aller Collections dieses Tenants.
     pub async fn collections(&self) -> Result<Vec<CollectionName>, ContextraError> {
         self.engine.collections(self.tenant).await
-    }
-
-    /// Zugriff auf die Engine für Verwaltungsaufgaben.
-    pub fn engine(&self) -> &Engine {
-        &self.engine
     }
 
     /// Schließt die Instanz; erst nach `Ok` sind alle Daten dauerhaft und die Sperre frei.

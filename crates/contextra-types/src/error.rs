@@ -601,6 +601,10 @@ pub enum ContextraError {
         /// Configured memory budget limit.
         limit: u64,
     },
+
+    /// Operation on a handle whose instance was closed (`PS-F06`).
+    #[error("Instance is closed; open it again")]
+    Closed,
 }
 
 const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);
@@ -664,7 +668,8 @@ impl ContextraError {
             | Self::KvDeleteModeConfig(_)
             | Self::DurabilityConfig(_)
             | Self::ModelMismatch(_)
-            | Self::UnsupportedFilesystem { .. } => ErrorClass::Input,
+            | Self::UnsupportedFilesystem { .. }
+            | Self::Closed => ErrorClass::Input,
             Self::NotFound(_) | Self::CheckpointNotFound | Self::Erased => ErrorClass::NotFound,
             Self::Conflict(_) | Self::StaleRead(_) | Self::AlreadyLocked { .. } => {
                 ErrorClass::Conflict

@@ -419,6 +419,11 @@ impl From<&ContextraError> for ContextraErrorDto {
                     "class": class,
                 })),
             },
+            ContextraError::Closed => Self {
+                kind: "Closed".to_string(),
+                message: err.to_string(),
+                details: None,
+            },
             ContextraError::UnsupportedStoreVersion { found } => Self {
                 kind: "UnsupportedStoreVersion".to_string(),
                 message: err.to_string(),

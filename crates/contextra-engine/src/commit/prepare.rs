@@ -29,7 +29,17 @@ pub(crate) fn validate_write(write: &DocumentWrite, expected_dim: u32) -> Result
     }
     let expected_dim_usize = usize::try_from(expected_dim)
         .map_err(|_| ContextraError::InvalidInput("expected_dim überschreitet usize".into()))?;
+    if write.source.uri.contains('\0') {
+        return Err(ContextraError::InvalidInput(
+            "source.uri enthält ein NUL-Byte".into(),
+        ));
+    }
     for (idx, chunk) in write.chunks.iter().enumerate() {
+        if chunk.text.contains('\0') || chunk.section_id.contains('\0') {
+            return Err(ContextraError::InvalidInput(
+                format!("Chunk {idx}: Text oder section_id enthält ein NUL-Byte").into(),
+            ));
+        }
         if let Some(vec) = &chunk.vector {
             if vec.len() != expected_dim_usize {
                 return Err(ContextraError::InvalidInput(

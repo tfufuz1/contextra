@@ -3,7 +3,6 @@
 //! **Zweck:** `Engine::open` / `Engine::close` — Komposition von `LsmStorage`,
 //! `EngineApplier`, `ErasureGate` und `CollectionHandle` (`SPEC §4`, `AP-4`).
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -16,9 +15,9 @@ use contextra_store::record::{
 };
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::{
-    CatalogColId, CollectionName, ContextraError, GenerationId, Result, TenantId, TxId,
+    CatalogColId, CollectionName, ContextraError, GenerationId, ModelMismatchDetail, Result,
+    TenantId, TxId,
 };
-use parking_lot::RwLock;
 
 use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
@@ -64,19 +63,12 @@ impl EngineConfig {
     }
 }
 
-#[derive(Debug, Clone)]
-struct CollectionMeta {
-    col: CatalogColId,
-    expected_dim: u32,
-}
-
 /// Zentrale Contextra-Engine (Ring 3, Klasse C).
 pub struct Engine {
     storage: Arc<LsmStorage>,
     applier: Arc<EngineApplier>,
     erasure_gate: Arc<ErasureGate>,
     install_key: Arc<InstallKey>,
-    collections: RwLock<BTreeMap<(TenantId, CollectionName), CollectionMeta>>,
 }
 
 impl Engine {
@@ -109,7 +101,6 @@ impl Engine {
             applier,
             erasure_gate,
             install_key,
-            collections: RwLock::new(BTreeMap::new()),
         })
     }
 
@@ -134,6 +125,25 @@ impl Engine {
         expected_dim: u32,
         fingerprint: &[u8],
     ) -> Result<CollectionHandle> {
+        // Eine bestehende Collection wird nie umgebunden (`PS-F07`): Dimension und
+        // Fingerprint müssen der Bindung genau entsprechen.
+        if let Some(col) = self.read_col_id(tenant, &name).await? {
+            let bound = read_binding(&self.storage, tenant, col).await?;
+            let matches = match &bound {
+                Some((dim, fp)) => *dim == expected_dim && fp.as_ref() == fingerprint,
+                None => expected_dim == 0,
+            };
+            if !matches {
+                let (dim, fp_len) = bound.map_or((0, 0), |(d, f)| (d, f.len()));
+                return Err(ContextraError::ModelMismatch(Box::new(
+                    ModelMismatchDetail {
+                        collection: name.as_str().to_string(),
+                        stored: format!("dim={dim},len={fp_len}"),
+                        offered: format!("dim={expected_dim},len={}", fingerprint.len()),
+                    },
+                )));
+            }
+        }
         self.storage
             .submit_commit(CommitRequest::CreateCollection {
                 tenant,
@@ -156,16 +166,12 @@ impl Engine {
                 .await
                 .into_result()?;
         }
-        self.collections
-            .write()
-            .insert((tenant, name.clone()), CollectionMeta { col, expected_dim });
         Ok(self.handle(tenant, col, name, expected_dim))
     }
 
     /// Liefert ein `CollectionHandle` für eine bereits angelegte Collection.
     ///
-    /// Ohne Eintrag im Zwischenspeicher (z. B. nach Neustart) liest die Engine Id und
-    /// gebundene Dimension aus dem Store-Katalog.
+    /// Id und gebundene Dimension kommen bei jedem Aufruf aus dem Store-Katalog.
     ///
     /// # Errors
     ///
@@ -177,28 +183,13 @@ impl Engine {
         tenant: TenantId,
         name: &CollectionName,
     ) -> Result<CollectionHandle> {
-        let cached = self
-            .collections
-            .read()
-            .get(&(tenant, name.clone()))
-            .cloned();
-        let meta = match cached {
-            Some(meta) => meta,
-            None => {
-                let col = self.read_col_id(tenant, name).await?.ok_or_else(|| {
-                    ContextraError::NotFound(
-                        format!("collection not found: {}", name.as_str()).into(),
-                    )
-                })?;
-                let expected_dim = self.read_bound_dim(tenant, col).await?;
-                let meta = CollectionMeta { col, expected_dim };
-                self.collections
-                    .write()
-                    .insert((tenant, name.clone()), meta.clone());
-                meta
-            }
-        };
-        Ok(self.handle(tenant, meta.col, name.clone(), meta.expected_dim))
+        let col = self.read_col_id(tenant, name).await?.ok_or_else(|| {
+            ContextraError::NotFound(format!("collection not found: {}", name.as_str()).into())
+        })?;
+        let expected_dim = read_binding(&self.storage, tenant, col)
+            .await?
+            .map_or(0, |(dim, _)| dim);
+        Ok(self.handle(tenant, col, name.clone(), expected_dim))
     }
 
     /// Listet die Collections eines Mandanten in Namensordnung aus dem Store-Katalog.
@@ -273,30 +264,6 @@ impl Engine {
         Ok(Some(CatalogColId(u32::from_le_bytes(raw))))
     }
 
-    /// Gebundene Dimension aus `t:{tenant}:c:{col}:fp` (Wert: `dim` u32 LE, dann Fingerprint).
-    /// Fehlt der Eintrag, hat die Collection keine Vektorsicht (`0`).
-    async fn read_bound_dim(&self, tenant: TenantId, col: CatalogColId) -> Result<u32> {
-        // Schlüsselformat gespiegelt aus `contextra_store::lsm::catalog_state::fingerprint_key`
-        // (dort `pub(crate)`); Anfrage auf Veröffentlichung in `docs/fehlerinventar.md`.
-        let key = format!("t:{}:c:{}:fp", tenant.as_u64(), col.as_u32());
-        let Some(value) = self
-            .storage
-            .get_tracked(TxId::new(0), key.as_bytes())
-            .await?
-        else {
-            return Ok(0);
-        };
-        let raw = match value.get(..4).map(<[u8; 4]>::try_from) {
-            Some(Ok(raw)) => raw,
-            _ => {
-                return Err(ContextraError::Serialization(
-                    "fingerprint entry too short".into(),
-                ))
-            }
-        };
-        Ok(u32::from_le_bytes(raw))
-    }
-
     /// Liefert den zugrundeliegenden `EngineApplier`.
     pub fn applier(&self) -> &Arc<EngineApplier> {
         &self.applier
@@ -315,6 +282,27 @@ impl Engine {
     /// Schließt die Engine sauber.
     pub async fn close(self) -> Result<()> {
         self.storage.close().await
+    }
+}
+
+/// Gebundene Dimension und Fingerprint aus `t:{tenant}:c:{col}:fp` (Wert: `dim` u32 LE,
+/// dann Fingerprint). Fehlt der Eintrag, hat die Collection keine Vektorsicht.
+pub(crate) async fn read_binding(
+    storage: &LsmStorage,
+    tenant: TenantId,
+    col: CatalogColId,
+) -> Result<Option<(u32, Bytes)>> {
+    // Schlüsselformat gespiegelt aus `contextra_store::lsm::catalog_state::fingerprint_key`
+    // (dort `pub(crate)`); Anfrage auf Veröffentlichung in `docs/fehlerinventar.md`.
+    let key = format!("t:{}:c:{}:fp", tenant.as_u64(), col.as_u32());
+    let Some(value) = storage.get_tracked(TxId::new(0), key.as_bytes()).await? else {
+        return Ok(None);
+    };
+    match value.get(..4).map(<[u8; 4]>::try_from) {
+        Some(Ok(raw)) => Ok(Some((u32::from_le_bytes(raw), value.slice(4..)))),
+        _ => Err(ContextraError::Serialization(
+            "fingerprint entry too short".into(),
+        )),
     }
 }
 

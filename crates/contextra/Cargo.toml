@@ -28,3 +28,7 @@ http-embeddings = ["dep:contextra-infer-http"]
 
 [lints]
 workspace = true
+
+[[test]]
+name = "ps_kernfehler"
+path = "tests/ps_kernfehler.rs"

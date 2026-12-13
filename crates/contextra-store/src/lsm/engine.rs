@@ -279,11 +279,13 @@ impl LsmStorage {
                 #[expect(clippy::let_underscore_must_use, reason = "D-93/none-is-meaning: Store ist vergiftet; Poisoned wird unten gemeldet und überlagert jeden Shutdown-Fehler")]
                 let _ = self.pipeline.shutdown().await;
                 self.wait_shutdown().await;
+                self.lifetime.release_lock();
                 return Err(ContextraError::Poisoned { cause });
             }
             let flush_res = self.flush().await;
             let shut_res = self.pipeline.shutdown().await;
             self.wait_shutdown().await;
+            self.lifetime.release_lock();
             flush_res?;
             shut_res
         })

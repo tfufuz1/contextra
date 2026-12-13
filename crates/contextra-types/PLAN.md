@@ -150,7 +150,7 @@ Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Te
 
 - **Phase 0.** `PS-F12`: eine `pub fn` entfernen oder auf `pub(crate)` setzen; das Limit 150 bleibt. Test: Zählgate grün. **Erledigt 13.12.2026.**
 - **Phase 0.** Offene Schritte 7–9 (Codec, toter Code, Golden) ruhen, soweit keine Phase sie braucht.
-- **Phase 1.** `PS-F06`: Fehlervariante `Closed` am Ende von `ContextraError` anhängen (SPEC §4), mit `ErrorClass` und Exit-Code-Zuordnung. `ModelMismatch` ist vorhanden; Klasse „Eingabe“ per Test belegen.
+- **Phase 1.** `PS-F06`: Fehlervariante `Closed` am Ende von `ContextraError` anhängen (SPEC §4), mit `ErrorClass` und Exit-Code-Zuordnung. `ModelMismatch` ist vorhanden; Klasse „Eingabe“ per Test belegen. **Erledigt 13.12.2026.**
 
 Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschrieben und ist rot aus dem genannten Grund. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen.
 
@@ -217,6 +217,7 @@ Ein Schritt = ein PR, direkt auf `main` (CLAUDE.md). Der Test wird zuerst geschr
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 13.12.2026 | `HEAD` | `PS-F06`: Variante `ContextraError::Closed` (Klasse `Input`) am Ende, samt DTO-Arm | D-164 |
 | 11.12.2026 | `HEAD` | Engine-Schritt 9: `FilterExpr::validate_bounds` mit `MAX_FILTER_DEPTH`/`MAX_FILTER_NODES` aus `contextra-engine/src/filter.rs` übernommen; Test `validate_bounds_limits_depth_and_nodes` | EN-9 |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-126 |
 | 09.12.2026 | `84f79ae2f` | Schritt 1: `ErrorClass` und `class()` (ohne Wildcard), `retryable()` nur `Overloaded`; Test `error_class_suite` | D-110 |

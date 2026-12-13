@@ -20,6 +20,7 @@ use crate::lsm::config::DurabilityMode;
 use crate::util::StoreDirLock;
 use contextra_ports::Clock;
 use contextra_types::{ContextraError, Result};
+use parking_lot::Mutex;
 use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
@@ -73,10 +74,14 @@ pub(crate) async fn acquire_dir_lock(
     }
 }
 
+/// Geteilter Anteil an der Verzeichnissperre; der letzte Drop oder `close()` gibt sie frei.
+type DirLockShare = Arc<Mutex<Option<StoreDirLock>>>;
+
 /// Lebensdauer-Bündel eines `LsmStorage`: Sperre, Task-Tracker und Abbruch-Token.
 #[derive(Debug)]
 pub(crate) struct StoreLifetime {
-    dir_lock: Arc<StoreDirLock>,
+    /// `None`, sobald `close()` die Sperre freigegeben hat (`PS-F06`).
+    dir_lock: DirLockShare,
     tracker: TaskTracker,
     cancel: CancellationToken,
 }
@@ -85,7 +90,7 @@ impl StoreLifetime {
     /// Übernimmt eine bereits erworbene Sperre.
     pub(crate) fn new(dir_lock: StoreDirLock) -> Self {
         Self {
-            dir_lock: Arc::new(dir_lock),
+            dir_lock: Arc::new(Mutex::new(Some(dir_lock))),
             tracker: TaskTracker::new(),
             cancel: CancellationToken::new(),
         }
@@ -111,13 +116,20 @@ impl StoreLifetime {
         self.tracker.close();
         self.tracker.wait().await;
     }
+
+    /// Gibt die Verzeichnissperre frei, auch wenn noch Anteile leben. Nur nach
+    /// [`Self::shutdown`] aufrufen: Dann läuft kein Task mehr, und der Store nimmt keine
+    /// Schreibzugriffe mehr an.
+    pub(crate) fn release_lock(&self) {
+        drop(self.dir_lock.lock().take());
+    }
 }
 
 /// Startet interne Hintergrund-Tasks eines Stores; es gibt keinen anderen Weg (WP-L1:
 /// 0 untracked `tokio::spawn`, statisch geprüft durch `tests/core/no_untracked_spawn.rs`).
 #[derive(Debug, Clone)]
 pub(crate) struct StoreSpawner {
-    dir_lock: Arc<StoreDirLock>,
+    dir_lock: DirLockShare,
     tracker: TaskTracker,
     cancel: CancellationToken,
 }

@@ -1,5 +1,7 @@
 //! CG-08: `Engine::open` darf `install.key` erst nach dem Öffnen des Stores anlegen.
 
+#![allow(clippy::unwrap_used, clippy::panic)]
+
 mod support;
 
 use contextra_engine::Engine;

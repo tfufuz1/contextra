@@ -87,8 +87,8 @@ Keine eigenen Formate.
 
 Diese Schritte gehen den übrigen Schritten in §10 vor (`D-168`, SPEC §11). Test zuerst. Status: alle offen.
 
-- **Phase 1.** `PS-F18`, `D-163`: `engine()` auf `pub(crate)` oder entfernen; höchstens 20 `pub fn`.
-- **Phase 1.** `PS-F04`, `PS-F06`, `PS-F14`: Fassadentests über die öffentliche API (fehlender Pfad, Reopen nach `close` mit lebendem Handle, NUL und ungültiges UTF-8 abgelehnt).
+- **Phase 1.** `PS-F18`, `D-163`: `engine()` auf `pub(crate)` oder entfernen; höchstens 20 `pub fn`. **Erledigt 13.12.2026.**
+- **Phase 1.** `PS-F04`, `PS-F06`, `PS-F14`: Fassadentests über die öffentliche API (fehlender Pfad, Reopen nach `close` mit lebendem Handle, NUL und ungültiges UTF-8 abgelehnt). **Erledigt 13.12.2026.**
 - **Phase 3.** `D-160`: `ingest_path`, `search_text`, `delete_source`, `purge` anbieten; `ingest` anbinden; Idempotenz über BLAKE3 je Quelle.
 - **Phase 4.** `D-158`: `delete_source` wartet auf `Purged` und liefert den Nachweis; `soft` ist Retire.
 
@@ -134,6 +134,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 
 | Datum | HEAD | Änderung | Entscheidung |
 | --- | --- | --- | --- |
+| 13.12.2026 | `HEAD` | `PS-F18`: `engine()` entfernt; Abnahmetests `ps_kernfehler` (`PS-F02`, `F04`…`F07`, `F14`) | D-163, D-164 |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-141 |
 | 10.12.2026 | – | Fassade auf V3E-Engine-API neu (Kompilierfehler nach Engine-Umbau); `agent_memory`, `boot`, `query_rewriter` und Alt-Integrationstests entfernt; mcp/cli aus `default-members` (`FA-01`) | D-141, W-132 |
 | 11.12.2026 | `50a3ef406` | Alle Nutzer (`mcp`, `cli`, Bench) auf der neuen Fassade; `cli` öffnet nur über `contextra::open`. Offen für die Fassade: Lesezugriff auf den gebundenen Fingerprint durchreichen, sobald die Engine ihn hat (`FA-02`); Provider-Fabrik im Builder (Schritt 1) | D-141, FA-01, FA-02 |

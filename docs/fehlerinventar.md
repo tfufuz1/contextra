@@ -615,22 +615,24 @@ Beschreibung, Behebung und Abnahmetest: `docs/PRODUKTSPEZIFIKATION.md` §4 (dort
 | ID | Befund | Entscheidung | Phase | `PLAN.md` | Status |
 | --- | --- | --- | --- | --- | --- |
 | `PS-F01` | Speicherleck bei Updates (`TextTail` entfernt nie) – kritisch | `D-156` | 2 | engine, text | offen |
-| `PS-F02` | Falsches Embedding-Modell wird akzeptiert – kritisch | `D-164` | 1 | engine | offen |
+| `PS-F02` | Falsches Embedding-Modell wird akzeptiert – kritisch | `D-164` | 1 | engine | behoben 13.12.2026 (`ps_kernfehler::f02`) |
 | `PS-F03` | Deutsche Suche findet Varianten nicht – kritisch | `D-157` | 2 | text, engine | offen |
-| `PS-F04` | `open()` scheitert bei fehlendem Datenverzeichnis | `D-164` | 1 | store, sys, contextra | offen |
-| `PS-F05` | `ExpectedVersion::Any` verhält sich wie eine Versionsprüfung | `D-164` | 1 | engine | offen |
-| `PS-F06` | `close()` gibt die Verzeichnissperre nicht frei | `D-164` | 1 | engine, types, contextra | offen |
-| `PS-F07` | `create_collection` bindet still um | `D-164` | 1 | engine | offen |
+| `PS-F04` | `open()` scheitert bei fehlendem Datenverzeichnis | `D-164` | 1 | store, sys, contextra | behoben 13.12.2026 (`c2f89109f`, `ps_kernfehler::f04`) |
+| `PS-F05` | `ExpectedVersion::Any` verhält sich wie eine Versionsprüfung | `D-164` | 1 | engine | behoben 13.12.2026 (`ps_kernfehler::f05`) |
+| `PS-F06` | `close()` gibt die Verzeichnissperre nicht frei | `D-164` | 1 | engine, types, contextra | behoben 13.12.2026 (`ps_kernfehler::f06`) |
+| `PS-F07` | `create_collection` bindet still um | `D-164` | 1 | engine | behoben 13.12.2026 (`ps_kernfehler::f07`); Rest siehe unten |
 | `PS-F08` | `recall` ohne Quelle und Seite | `D-159` | 3 | engine, mcp | offen |
 | `PS-F09` | MCP speichert je Dokument einen Chunk | `D-160` | 3 | ingest, mcp, tests/e2e | offen |
 | `PS-F10` | `supersedes` wird nie befüllt | `D-165` | 3 | engine | offen |
 | `PS-F11` | `with_erase_enabled` wird nie aufgerufen | `D-158` | 4 | engine | offen |
 | `PS-F12` | `contextra-types` hat 151 `pub fn` (Limit 150) | `D-155` | 0 | types | erledigt 13.12.2026: 147 `pub fn` (vier ungenutzte Builder entfernt) |
 | `PS-F13` | Flaky Test `t_flush_2_chain_merge_keeps_chain_le_8` | `D-169` | 0 | store | behoben 13.12.2026: Pause endet erst nach dem Beschädigen der Dateien; vorher und nachher 0/100 Fehlschläge, Ursache aus Codeanalyse |
-| `PS-F14` | NUL-Byte wird ungeprüft gespeichert | `D-164` | 1 | contextra, mcp | offen |
+| `PS-F14` | NUL-Byte wird ungeprüft gespeichert | `D-164` | 1 | contextra, mcp | Fassade/Engine behoben 13.12.2026 (`ps_kernfehler::f14`); mcp offen |
 | `PS-F15` | `notifications/initialized` als Fehler protokolliert | `D-162` | 1 | mcp | offen |
 | `PS-F16` | Latenz wächst linear mit Dokumentgröße | `D-159` | 5 | contextra-bench | offen |
-| `PS-F17` | Datenordner muss existieren (gleich `PS-F04`) | `D-164` | 1 | store | offen |
-| `PS-F18` | `engine()` legt Interna offen | `D-163` | 1 | contextra | offen |
+| `PS-F17` | Datenordner muss existieren (gleich `PS-F04`) | `D-164` | 1 | store | behoben 13.12.2026 (mit `PS-F04`) |
+| `PS-F18` | `engine()` legt Interna offen | `D-163` | 1 | contextra | behoben 13.12.2026 (`engine()` entfernt) |
+
+**Rest zu `PS-F07` (13.12.2026):** `reembed_bind_fingerprint` kann eine bestehende Bindung nicht wechseln, weil der Store-Aktor jede abweichende Bindung mit `ModelMismatch` ablehnt (`lsm/actor.rs`, `BindFingerprint`). Damit gibt es derzeit keinen Weg, das Embedding-Modell einer Collection zu wechseln (`PS` §4.7 nennt `reembed_bind_fingerprint` als einzigen). Nutzen: Modellwechsel ohne Neuanlage. Risiko: Store-Änderung trotz Freeze, Vektoren beider Modelle dürfen nie gemischt werden.
 
 **Veraltete Aussagen (PS §8.4), auch in älteren Einträgen oben:** „Kein automatischer MemTable-Flush“ (behoben); „WAL v4 wertet beschädigte Frames pauschal als Torn“ (MFW5 unterscheidet); „HNSW-Persistenz ohne Produktionsaufrufer“ (nur `erase_and_persist` hat keinen); „`u64::MAX` in `insert.rs`“ (behoben); „Engine schreibt über `begin_transaction`“ (keine Aufrufer außerhalb von Tests); „`contextra-text` wird von `contextra-engine` genutzt“ (falsch bis `D-156` umgesetzt ist).
