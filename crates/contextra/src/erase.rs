@@ -247,13 +247,14 @@ fn scan_needles(
                 open.push(entry.path());
                 continue;
             }
-            let raw = std::fs::read(&entry.path())?;
+            let raw = std::fs::read(entry.path())?;
             total_bytes = total_bytes.saturating_add(raw.len() as u64);
             let lower = raw.to_ascii_lowercase();
             for needle in &lower_needles {
                 if !needle.is_empty() && lower.len() >= needle.len() {
-                    found = found
-                        .saturating_add(lower.windows(needle.len()).filter(|w| *w == needle).count());
+                    found = found.saturating_add(
+                        lower.windows(needle.len()).filter(|w| *w == needle).count(),
+                    );
                 }
             }
             files = files.saturating_add(1);

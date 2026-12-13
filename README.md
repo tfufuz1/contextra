@@ -117,9 +117,17 @@ CONTEXTRA nutzt dafür **drei Suchwege gleichzeitig** und führt die Ergebnisse 
 
 ### Ehrliches Löschen
 
-* **Entfernen:** Ein Dokument wird sofort aus allen Suchwegen ausgeblendet.
-* **Gründlich löschen:** Einzelne Dokumente, Sammlungen oder Bereiche werden aus allen aktiven Dateien von CONTEXTRA entfernt, auch wenn das Programm zwischendurch abstürzt.
-* **Klare Grenzen.** CONTEXTRA sagt offen, was es nicht garantieren kann: externe Sicherungskopien, Auslagerungsdateien des Betriebssystems und die interne Verwaltung von SSDs. Eine rechtliche Prüfung ersetzt es nicht.
+* **Entfernen:** Ein Dokument wird nach `Gated` (G1) sofort aus allen Suchwegen ausgeblendet.
+* **Physisch bereinigen (`Purged`):** `contextra delete` und `Contextra::delete_source` entfernen das Dokument samt früheren Versionen aus MemTable, SSTables, WAL sowie Vektor-/Text-Segmenten. Kann `Purged` nicht erreicht werden, wird ein Fehler (`OutcomeUnknown`) gemeldet – nie ein stiller Erfolg.
+* **Nachweis ohne Klartext:** `contextra delete X --report bericht.json` schreibt einen Nachweis mit Quellen-Hash, Stufe, Zählern und Zeitstempel; `contextra verify-erased <quelle-oder-bytefolge> --data-dir <pfad> --json` prüft `data_dir` byteweise (`Exit 7` bei Treffern).
+* **Gemessene Dauer (Release, 1.000 gelöschte Abschnitte):**
+
+| Korpusgröße | Dauer (`Purged`) | Speicherspitze (`VmHWM`) |
+| --- | --- | --- |
+| 10.000 Abschnitte | 1,35 s | 23,7 MiB |
+| 100.000 Abschnitte | 35,21 s | 178,4 MiB |
+
+* **Klare Grenzen:** Garantie gilt für die Dateien im `data_dir`, nicht für Sicherungen oder Dateisystem-Snapshots (z. B. ZFS, btrfs, APFS, externe Backups), SSD-Wear-Leveling, OS-Auslagerungsdateien oder Key-Shredding. Eine rechtliche Prüfung ersetzt das nicht.
 
 ---
 

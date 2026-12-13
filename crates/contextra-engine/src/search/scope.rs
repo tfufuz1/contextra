@@ -69,6 +69,7 @@ pub struct QueryScope {
     pub(crate) allowed: RoaringBitmap,
     pub(crate) exclude_tainted: bool,
     pub(crate) view: Arc<CollectionView>,
+    pub(crate) gate: Arc<ErasureGate>,
     pub(crate) principal: Principal,
     pub(crate) _pin: SnapshotGuard,
     /// Hält die Postings dieses Lesestands.
@@ -84,7 +85,7 @@ impl QueryScope {
         view: Arc<CollectionView>,
         filter_allowed: Option<&RoaringBitmap>,
         principal: &Principal,
-        gate: &ErasureGate,
+        gate: Arc<ErasureGate>,
         opts: ScopeOpts,
     ) -> Result<Self> {
         pin.check_valid()?;
@@ -127,6 +128,7 @@ impl QueryScope {
             allowed,
             exclude_tainted: opts.exclude_tainted,
             view,
+            gate,
             principal: principal.clone(),
             _pin: pin,
             _reader: reader,

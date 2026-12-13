@@ -146,10 +146,7 @@ fn scan_directory(root: &Path, needles: &[(&str, &[u8])]) -> (usize, u64, Vec<Re
                                     file: file_name.clone(),
                                     offset: 0,
                                     structure: "Text-Index (CSG2-Term)",
-                                    detail: format!(
-                                        "term='{term}' slots={} ({label})",
-                                        list.len()
-                                    ),
+                                    detail: format!("term='{term}' slots={} ({label})", list.len()),
                                 });
                             }
                         }
@@ -217,7 +214,10 @@ async fn wp1_erase_residue_scan_after_update_flush_checkpoint() {
         let mut q = SearchQuery::new(TenantId::SYSTEM, 5);
         q.text = Some(CANARY_UUID.to_string());
         let resp = col.search(q).await.unwrap();
-        assert!(!resp.hits.is_empty(), "Canary muss vor delete auffindbar sein");
+        assert!(
+            !resp.hits.is_empty(),
+            "Canary muss vor delete auffindbar sein"
+        );
 
         // 4. delete(A, Purged).
         let out = col
@@ -229,7 +229,11 @@ async fn wp1_erase_residue_scan_after_update_flush_checkpoint() {
             )
             .await
             .unwrap();
-        assert_eq!(out.stage, EraseStage::Purged, "Erwartete Stufe Purged, erhalten: {out:?}");
+        assert_eq!(
+            out.stage,
+            EraseStage::Purged,
+            "Erwartete Stufe Purged, erhalten: {out:?}"
+        );
 
         // Scan direkt nach erase(Purged), noch vor close().
         let needles_live: &[(&str, &[u8])] = &[
@@ -243,7 +247,10 @@ async fn wp1_erase_residue_scan_after_update_flush_checkpoint() {
             live_hits.len()
         );
         if !live_hits.is_empty() {
-            eprintln!("[WP1-live] Gefundene Restspuren:\n{}", format_hits(&live_hits));
+            eprintln!(
+                "[WP1-live] Gefundene Restspuren:\n{}",
+                format_hits(&live_hits)
+            );
         }
 
         drop(col);
@@ -344,12 +351,13 @@ async fn wp5a_canary_zero_hits_after_restart() {
     drop(col);
     engine.close().await.unwrap();
 
-    let needles: &[(&str, &[u8])] = &[
-        ("uuid", CANARY_UUID.as_bytes()),
-        ("tag", tag.as_bytes()),
-    ];
+    let needles: &[(&str, &[u8])] = &[("uuid", CANARY_UUID.as_bytes()), ("tag", tag.as_bytes())];
     let (_files, _bytes, hits) = scan_directory(dir.path(), needles);
-    assert!(hits.is_empty(), "Canary nach Neustart gefunden:\n{}", format_hits(&hits));
+    assert!(
+        hits.is_empty(),
+        "Canary nach Neustart gefunden:\n{}",
+        format_hits(&hits)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -363,9 +371,14 @@ async fn wp5b_parallel_delete_and_search_never_returns_erased_after_gated() {
     col.insert(write("doc-del", &target_tag, 3, ExpectedVersion::Absent))
         .await
         .unwrap();
-    col.insert(write("doc-keep", "nachbar bleibt sichtbar", 2, ExpectedVersion::Absent))
-        .await
-        .unwrap();
+    col.insert(write(
+        "doc-keep",
+        "nachbar bleibt sichtbar",
+        2,
+        ExpectedVersion::Absent,
+    ))
+    .await
+    .unwrap();
 
     let gated_done = Arc::new(AtomicBool::new(false));
     let stop = Arc::new(AtomicBool::new(false));
@@ -514,7 +527,10 @@ async fn wp5c_crash_during_delete_resumes_to_zero_hits() {
             }
         }
     }
-    assert_eq!(hits, 0, "Nach Crash-Wiederaufnahme dürfen keine Canary-Bytes bleiben");
+    assert_eq!(
+        hits, 0,
+        "Nach Crash-Wiederaufnahme dürfen keine Canary-Bytes bleiben"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -550,4 +566,68 @@ async fn wp5_negative_probe_without_purge_detects_canary() {
         "Gegenprobe: Ohne Purged muss der Canary-Scan Treffer melden (hits={})",
         hits.len()
     );
+}
+
+#[cfg(target_os = "linux")]
+fn peak_rss_kib() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM:"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|n| n.parse::<u64>().ok())
+        })
+        .unwrap_or(0)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn peak_rss_kib() -> u64 {
+    0
+}
+
+#[ignore = "Release-Messung für Akzeptanz 5 (10.000 / 100.000 Abschnitte)"]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bench_erase_10k_100k_release() {
+    for &chunks in &[10_000u32, 100_000u32] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, col) = open_with(disk_cfg(dir.path())).await;
+        // Pro Dokument max_chunks_per_doc beachten: in 1.000er-Dokumente aufteilen und 1 Dokument
+        // (1.000 Chunks) bei Bestand von `chunks` Gesamtabschnitten löschen, oder 1 Dokument mit
+        // `chunks` falls erlaubt.
+        let batch_size = 1_000u32;
+        let docs = chunks / batch_size;
+        for d in 0..docs {
+            col.insert(write(
+                &format!("doc-{d}"),
+                &format!("inhalt-{d}-{CANARY_UUID}"),
+                batch_size,
+                ExpectedVersion::Absent,
+            ))
+            .await
+            .unwrap();
+        }
+        engine.storage().flush().await.unwrap();
+
+        let t0 = std::time::Instant::now();
+        let out = col
+            .erase(
+                EraseTarget::Document {
+                    doc_key: key("doc-0"),
+                },
+                AwaitLevel::Purged,
+            )
+            .await
+            .unwrap();
+        let elapsed = t0.elapsed();
+        assert_eq!(out.stage, EraseStage::Purged);
+        let rss_mib = peak_rss_kib() as f64 / 1024.0;
+        eprintln!(
+            "[Akzeptanz-5] total_chunks={chunks} erased_slots={} duration_ms={:.2} peak_rss_mib={rss_mib:.1}",
+            out.affected_slots,
+            elapsed.as_secs_f64() * 1000.0
+        );
+        drop(col);
+        engine.close().await.unwrap();
+    }
 }

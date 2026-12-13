@@ -757,7 +757,7 @@ impl CollectionHandle {
             view,
             filter_allowed,
             principal,
-            &self.erasure_gate,
+            Arc::clone(&self.erasure_gate),
             opts,
         )
     }

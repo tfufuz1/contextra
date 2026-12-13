@@ -62,6 +62,14 @@ pub async fn hydrate_once(
     let mut results = Vec::with_capacity(filtered.len());
 
     for (hit, maybe_bytes) in filtered.into_iter().zip(raw_values.into_iter()) {
+        // Wurde der Slot während der laufenden Suche über G1 gesperrt/gelöscht, wird er
+        // sauber übersprungen statt als Invariantenbruch gemeldet.
+        if scope
+            .gate
+            .is_blocked(scope.tenant, scope.view.col, scope.view.gen, hit.slot)
+        {
+            continue;
+        }
         // Ein im Scope sichtbarer Slot ohne lesbaren Datensatz ist ein Invariantenbruch,
         // kein leerer Treffer (`D-93`, EN-7).
         let bytes = maybe_bytes.ok_or_else(|| {
