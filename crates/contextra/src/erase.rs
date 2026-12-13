@@ -12,6 +12,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use contextra_engine::{CollectionHandle, EraseStage, EraseTarget, ExpectedVersion, Principal};
+use contextra_ports::clock::{Clock, SystemClock};
 use contextra_types::{AwaitLevel, ContextraError, DocKey};
 
 /// Längste und kürzeste Inhaltsmarke in Bytes.
@@ -29,8 +30,79 @@ pub struct EraseReport {
     pub chunks: usize,
     /// Durchsuchte Dateien; `0` bei weichem Löschen.
     pub files_scanned: usize,
+    /// Durchsuchte Bytes; `0` bei weichem Löschen.
+    pub bytes_scanned: u64,
     /// Gefundene Marken. Gleicher Text in einer anderen Quelle zählt mit.
     pub occurrences: usize,
+}
+
+/// Ergebnis von [`verify_erased`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyReport {
+    /// `Purged`, wenn `hits == 0`, sonst `Purging`.
+    pub stage: EraseStage,
+    /// Anzahl geprüfter Dateien unter `data_dir`.
+    pub files_scanned: usize,
+    /// Anzahl geprüfter Bytes unter `data_dir`.
+    pub bytes_scanned: u64,
+    /// Gefundene Treffer in `data_dir`.
+    pub hits: usize,
+    /// Unix-Zeitstempel (Sekunden).
+    pub timestamp: u64,
+}
+
+/// Stabiler BLAKE3-Hash einer Quellenkennung (ohne Klartext).
+pub fn source_hash(source: &str) -> String {
+    blake3::hash(source.as_bytes()).to_hex().to_string()
+}
+
+/// Aktueller Unix-Zeitstempel in Sekunden über den `Clock`-Port.
+pub fn unix_timestamp_s() -> u64 {
+    SystemClock::new().now_unix_nanos() / 1_000_000_000
+}
+
+/// Durchsucht `data_dir` byteweise nach einer Quelle (Dateipfad) oder Bytefolge (WP4).
+pub fn verify_erased(data_dir: &Path, target: &str) -> Result<VerifyReport, ContextraError> {
+    let mut needles: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let path = Path::new(target);
+    if path.is_file() {
+        let bytes = std::fs::read(path)?;
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            for m in marks(&[text.to_string()]) {
+                needles.insert(m.to_ascii_lowercase());
+            }
+        }
+        if needles.is_empty() && bytes.len() >= MARK_MIN {
+            let start = bytes.len().saturating_sub(MARK_MAX);
+            if let Some(slice) = bytes.get(start..) {
+                needles.insert(slice.to_ascii_lowercase());
+            }
+        } else if needles.is_empty() && !bytes.is_empty() {
+            needles.insert(bytes.to_ascii_lowercase());
+        }
+    } else if !target.is_empty() {
+        needles.insert(target.as_bytes().to_vec());
+        needles.insert(target.as_bytes().to_ascii_lowercase());
+    }
+
+    let (files_scanned, bytes_scanned, hits) = if needles.is_empty() {
+        scan(data_dir, &needles)?
+    } else {
+        scan_needles(data_dir, &needles)?
+    };
+    let timestamp = SystemClock::new().now_unix_nanos() / 1_000_000_000;
+    let stage = if hits == 0 {
+        EraseStage::Purged
+    } else {
+        EraseStage::Purging
+    };
+    Ok(VerifyReport {
+        stage,
+        files_scanned,
+        bytes_scanned,
+        hits,
+        timestamp,
+    })
 }
 
 pub(crate) async fn delete_source(
@@ -57,6 +129,7 @@ pub(crate) async fn delete_source(
             stage: EraseStage::Retired,
             chunks,
             files_scanned: 0,
+            bytes_scanned: 0,
             occurrences: 0,
         });
     }
@@ -106,12 +179,13 @@ async fn verify(
     texts: Vec<String>,
 ) -> Result<EraseReport, ContextraError> {
     let data_dir = data_dir.to_path_buf();
-    let (files_scanned, occurrences) =
+    let (files_scanned, bytes_scanned, occurrences) =
         crate::ingest::blocking(move || scan(&data_dir, &marks(&texts))).await??;
     Ok(EraseReport {
         stage,
         chunks,
         files_scanned,
+        bytes_scanned,
         occurrences,
     })
 }
@@ -133,14 +207,14 @@ fn marks(texts: &[String]) -> BTreeSet<Vec<u8>> {
 }
 
 /// Zählt die Vorkommen der Marken in allen Dateien unter `root`.
-fn scan(root: &Path, marks: &BTreeSet<Vec<u8>>) -> Result<(usize, usize), ContextraError> {
+fn scan(root: &Path, marks: &BTreeSet<Vec<u8>>) -> Result<(usize, u64, usize), ContextraError> {
     let mut index: BTreeMap<&[u8], Vec<&[u8]>> = BTreeMap::new();
     for mark in marks {
         if let Some(head) = mark.get(..MARK_MIN) {
             index.entry(head).or_default().push(mark);
         }
     }
-    let (mut files, mut found) = (0usize, 0usize);
+    let (mut files, mut total_bytes, mut found) = (0usize, 0u64, 0usize);
     let mut open: Vec<PathBuf> = vec![root.to_path_buf()];
     while let Some(dir) = open.pop() {
         for entry in std::fs::read_dir(&dir)? {
@@ -149,20 +223,57 @@ fn scan(root: &Path, marks: &BTreeSet<Vec<u8>>) -> Result<(usize, usize), Contex
                 open.push(entry.path());
                 continue;
             }
-            found = found.saturating_add(scan_file(&entry.path(), &index)?);
+            let (hits, bytes) = scan_file(&entry.path(), &index)?;
+            found = found.saturating_add(hits);
+            total_bytes = total_bytes.saturating_add(bytes);
             files = files.saturating_add(1);
         }
     }
-    Ok((files, found))
+    Ok((files, total_bytes, found))
+}
+
+/// Zählt Vorkommen beliebiger Bytefolgen (auch kürzer als `MARK_MIN`, case-insensitiv).
+fn scan_needles(
+    root: &Path,
+    needles: &BTreeSet<Vec<u8>>,
+) -> Result<(usize, u64, usize), ContextraError> {
+    let lower_needles: Vec<Vec<u8>> = needles.iter().map(|n| n.to_ascii_lowercase()).collect();
+    let (mut files, mut total_bytes, mut found) = (0usize, 0u64, 0usize);
+    let mut open: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                open.push(entry.path());
+                continue;
+            }
+            let raw = std::fs::read(&entry.path())?;
+            total_bytes = total_bytes.saturating_add(raw.len() as u64);
+            let lower = raw.to_ascii_lowercase();
+            for needle in &lower_needles {
+                if !needle.is_empty() && lower.len() >= needle.len() {
+                    found = found
+                        .saturating_add(lower.windows(needle.len()).filter(|w| *w == needle).count());
+                }
+            }
+            files = files.saturating_add(1);
+        }
+    }
+    Ok((files, total_bytes, found))
 }
 
 /// Liest blockweise; die letzten `MARK_MAX - 1` Bytes wandern in den nächsten Block.
-fn scan_file(path: &Path, index: &BTreeMap<&[u8], Vec<&[u8]>>) -> Result<usize, ContextraError> {
+fn scan_file(
+    path: &Path,
+    index: &BTreeMap<&[u8], Vec<&[u8]>>,
+) -> Result<(usize, u64), ContextraError> {
     let mut file = std::fs::File::open(path)?;
     let mut buffer = Vec::with_capacity(BLOCK + MARK_MAX);
     let mut found = 0usize;
+    let mut total_bytes = 0u64;
     loop {
         let read = (&mut file).take(BLOCK as u64).read_to_end(&mut buffer)?;
+        total_bytes = total_bytes.saturating_add(read as u64);
         let last = read == 0;
         // Vor dem Dateiende nur Positionen prüfen, an denen jede Marke ganz hineinpasst.
         let end = if last {
@@ -180,7 +291,7 @@ fn scan_file(path: &Path, index: &BTreeMap<&[u8], Vec<&[u8]>>) -> Result<usize, 
             }
         }
         if last {
-            return Ok(found);
+            return Ok((found, total_bytes));
         }
         buffer.drain(..end);
     }

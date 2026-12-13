@@ -42,9 +42,10 @@ pub use contextra_engine::{
     Principal, RecallContext, RecallEvidence, RecallOptions, RecordFlags, ScopeOpts, SearchQuery,
     SearchResponse, WriteOutcome,
 };
+pub use contextra_ingest::sections::Section;
 pub use contextra_types::{CollectionName, ContextraError, DocKey, ErrorClass, TenantId};
-pub use erase::EraseReport;
-pub use ingest::{IngestReport, SkippedFile};
+pub use erase::{source_hash, unix_timestamp_s, verify_erased, EraseReport, VerifyReport};
+pub use ingest::{chunk_text, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
 
 /// Geöffnete Contextra-Instanz.

@@ -91,6 +91,19 @@ fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliEr
             println!("{out}");
             Ok(())
         }
+        Command::VerifyErased(args) => {
+            let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
+            let (out, code) = commands::verify_erased(&dir, args)?;
+            println!("{out}");
+            if code != 0 {
+                return Err(CliError::from_contextra(
+                    &contextra::ContextraError::DurabilityOutcomeUnknown {
+                        reason: "Restspuren im Datenverzeichnis gefunden".into(),
+                    },
+                ));
+            }
+            Ok(())
+        }
         Command::Help | Command::Version => Ok(()),
     }
 }

@@ -1,0 +1,128 @@
+//! WP4 & Akzeptanz 4: CLI-Nachweis `contextra delete --report` und `contextra verify-erased`.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::process::Command;
+
+use serde_json::Value;
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_contextra")
+}
+
+#[test]
+fn delete_report_and_verify_erased_cli_roundtrip() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let report_dir = tempfile::tempdir().unwrap();
+
+    let secret = "geheimer-canary-inhalt-wp4-7a9b3c";
+    let file_path = docs.path().join("geheim.txt");
+    std::fs::write(&file_path, format!("Vertraulicher Text: {secret}")).unwrap();
+    std::fs::write(docs.path().join("bleibt.txt"), "Oeffentlicher Inhalt.").unwrap();
+
+    // 1. Ingest
+    let ingest = Command::new(bin())
+        .args([
+            "ingest",
+            docs.path().to_str().unwrap(),
+            "--data-dir",
+            data.path().to_str().unwrap(),
+            "--embedder",
+            "none",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        ingest.status.success(),
+        "ingest failed: {}",
+        String::from_utf8_lossy(&ingest.stderr)
+    );
+
+    // 2. Vor delete: verify-erased findet Canary -> Exit 7, hits > 0.
+    let before = Command::new(bin())
+        .args([
+            "verify-erased",
+            secret,
+            "--data-dir",
+            data.path().to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        before.status.code(),
+        Some(7),
+        "Erwartete Exit 7 vor delete, erhalten: {:?} / stdout={}",
+        before.status.code(),
+        String::from_utf8_lossy(&before.stdout)
+    );
+    let before_json: Value = serde_json::from_slice(&before.stdout).unwrap();
+    assert!(before_json["hits"].as_u64().unwrap() > 0);
+
+    // 3. delete --report r.json
+    let report_path = report_dir.path().join("r.json");
+    let del = Command::new(bin())
+        .args([
+            "delete",
+            file_path.to_str().unwrap(),
+            "--data-dir",
+            data.path().to_str().unwrap(),
+            "--report",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        del.status.success(),
+        "delete failed: {}",
+        String::from_utf8_lossy(&del.stderr)
+    );
+
+    let report_raw = std::fs::read_to_string(&report_path).unwrap();
+    assert!(
+        !report_raw.contains(secret),
+        "Bericht darf keinen Klartext enthalten: {report_raw}"
+    );
+    let report_json: Value = serde_json::from_str(&report_raw).unwrap();
+    assert_eq!(report_json["stage"], "purged");
+    assert_eq!(report_json["hits"], 0);
+    assert!(report_json["source_hash"].as_str().is_some_and(|s| s.len() == 64));
+    assert!(report_json["files_scanned"].as_u64().unwrap() > 0);
+    assert!(report_json["bytes_scanned"].as_u64().unwrap() > 0);
+    assert!(report_json["timestamp"].as_u64().unwrap() > 0);
+
+    // 4. verify-erased nach delete -> Exit 0, hits = 0.
+    let after_file = Command::new(bin())
+        .args([
+            "verify-erased",
+            file_path.to_str().unwrap(),
+            "--data-dir",
+            data.path().to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        after_file.status.code(),
+        Some(0),
+        "verify-erased (file) failed: {}",
+        String::from_utf8_lossy(&after_file.stderr)
+    );
+    let after_json: Value = serde_json::from_slice(&after_file.stdout).unwrap();
+    assert_eq!(after_json["stage"], "purged");
+    assert_eq!(after_json["hits"], 0);
+
+    let after_bytes = Command::new(bin())
+        .args([
+            "verify-erased",
+            secret,
+            "--data-dir",
+            data.path().to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(after_bytes.status.code(), Some(0));
+    let after_bytes_json: Value = serde_json::from_slice(&after_bytes.stdout).unwrap();
+    assert_eq!(after_bytes_json["hits"], 0);
+}
