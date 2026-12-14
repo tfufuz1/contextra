@@ -667,9 +667,17 @@ Beschreibung, Behebung und Abnahmetest: `docs/PRODUKTSPEZIFIKATION.md` §4 (dort
 | ID | Sev | Befund | Status |
 | --- | --- | --- | --- |
 | `SM-01` | P2 | Feature `simd-avx512` war wirkungslos, AVX-512 lief trotz `D-130` („Default aus“) auf jeder CPU mit `avx512f`. | behoben (`c3c183a25`); Laufzeit auf AVX-512-Gerät ungeprüft |
-| `SM-02` | P1 | `crates/contextra/src/erase.rs:69`/`:87`: `marks` und `scan` nicht gefunden, der Workspace baut am HEAD `524dac0b2` nicht. | offen |
+| `SM-02` | P1 | `crates/contextra/src/erase.rs:69`/`:87`: `marks` und `scan` nicht gefunden, der Workspace baut am HEAD `524dac0b2` nicht. | behoben (P2 `contextra`: `marks`, `scan` und `DiskCheck` wiederhergestellt) |
 | `SM-03` | P3 | `*_f32_bytes` (`dispatch.rs`) lehnen nur zu kurze Puffer ab; längere oder nicht durch 4 teilbare gehen durch, entgegen simd-`PLAN.md` §7. | offen |
 | `SM-04` | P2 | Gates am HEAD rot: `d109_kein_sync_all_ausserhalb_sys` (`store/src/lsm/actor.rs`), `engine_test_portierung_ratsche`, `cargo deny check`, `docs_consistency.py`. | offen |
 | `SM-05` | P3 | simd: viele unnötige `unsafe`-Blöcke um inzwischen sichere Intrinsics (hält `allow(unused_unsafe)`); viele `SAFETY`-Texte sind Floskeln ohne Invariante. | offen |
 | `SM-06` | P3 | `detect_best_target` liest `CONTEXTRA_SIMD_SCALAR` aus der Umgebung (CLAUDE.md: kein `std::env::var` in der Kernlogik). | offen |
 | `SM-07` | P3 | `tools/cc/unused_deps.sh` wird vorausgesetzt, existiert aber nicht; kein Generator für `API.md`. | offen |
+
+## Befunde aus Abnahme `contextra` (Stand 2026-12-14)
+
+| ID | Sev | Befund | Status |
+| --- | --- | --- | --- |
+| `CX-01` | P2 | `contextra-engine/src/metrics_names.rs`: 12 `dead_code`-Warnungen; `cargo clippy` ohne `--no-deps` scheitert. | offen (`contextra-engine`) |
+| `CX-02` | P2 | `contextra-cli/tests/verify_erased.rs`: 10 `clippy::indexing_slicing`-Fehler bei `cargo clippy -p contextra-cli --all-targets`. | offen (`contextra-cli`) |
+| `CX-03` | P1 | `contextra-e2e::e2e_2_degraded_then_backfill`: scheitert weiterhin mit `"pending wurde nicht nachgeholt"` (`FA-01`/`FA-04`, `backfill_pending` liefert `CapabilityUnsupported`). | offen (`contextra-engine`, `contextra-mcp`) |

@@ -25,18 +25,20 @@
 
 ## 3. Ist-Stand
 
-Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-Dateien, **3703** Zeilen gesamt, davon **1458** unter `src/`, **34** `pub fn`. 13 Testdateien.
+Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub (async )?fn '`): **10** Rust-Dateien, **2381** Zeilen gesamt, davon **1575** unter `src/`, **24** `pub fn` (davon 10 auf `Contextra`, 2 freie Funktionen `builder`/`open`). 4 Abnahmetestdateien (`ps_kernfehler`, `ps_speicher`, `ps_ingest`, `ps_loeschen`).
 
-**Module:** `builder.rs`, `lib.rs`
+**Module:** `lib.rs`, `builder.rs`, `provider.rs`, `ingest.rs`, `erase.rs`
 
 **Fähigkeiten** (Statusmarker nach `D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| Builder | ✔ | ✔ | ✔ | – | `builder.rs` über `EngineConfig::at_path` |
+| Builder | ✔ | ✔ | ✔ | – | `builder.rs` über `EngineConfig::at_path`; leere Passphrase vor Provider-Probe |
 | Provider-Fabrik aufrufen | ✔ | ✔ | ✔ | – | `provider.rs`, `ContextraBuilder::with_provider`, Feature `http-embeddings` (an); `ProviderStatus` |
-| ≤ 20 Methoden auf `Contextra` | ✔ | ✔ | ✔ | – | 7 `pub fn` auf `Contextra`, Gate `tests/arch/tests/fassade.rs` |
-| ohne `query_rewriter` | ✔ | ✔ | – | – | `W-132`, entfernt |
+| ≤ 20 Methoden auf `Contextra` | ✔ | ✔ | ✔ | – | 10 `pub fn` auf `Contextra`, `Engine` nicht re-exportiert, Gate `tests/arch/tests/fassade.rs` |
+| ohne `query_rewriter` | ✔ | ✔ | ✔ | – | `W-132`, entfernt |
+| Idempotentes Einlesen (`D-160`) | ✔ | ✔ | ✔ | – | `ingest.rs`, fest über `contextra-ingest` eingebunden |
+| Ehrlicher Löschnachweis (`D-158`) | ✔ | ✔ | ✔ | – | `erase.rs`, `DiskCheck`, `ErasureMarks`, `purge_retired_with_marks` |
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
 
@@ -44,15 +46,15 @@ Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
 
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
-| A1a DiskCheck (4) | ✔ | ◐ (`erase.rs` nutzt opake `ErasureMarks` / `erase_with_marks`) | ◐ | – |
+| A1a DiskCheck (4) | ✔ | ✔ | ✔ | – |
 | A3/2, A3/3 (5, 6) | ✔ (`A3/2`: `DocumentWrite.collection` bleibt und wird in `engine` Schritt 25 geprüft) | ✔ (`A3/2`) | ✔ (`A3/2`) | – |
 
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | `engine`, `infer-http` (Feature `http-embeddings`), `ports`, `types` | `engine`, `ports`, `types`, `infer-http` (Feature `http-embeddings`, an), `ingest` (Feature `ingest`) | `D-141` |
-| Nutzer | `cli`, `mcp`, `gui` | `cli`, `mcp` | `D-144` |
+| intern | `engine`, `infer-http` (Feature `http-embeddings`, an), `ingest`, `ports`, `types` | `engine`, `ports`, `types`, `infer-http` (Feature `http-embeddings`, an), `ingest` (`D-160`) | `D-141`, `D-160` |
+| Nutzer | `cli`, `mcp` | `cli`, `mcp` | `D-144` |
 
 ## 5. Zielarchitektur
 
@@ -108,11 +110,12 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe | Rückbau |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 ◐ | `F0.2` | Builder ruft `contextra_infer_http::build` (Gegenstück `infer-http` Schritt 1); `cli` verliert die Kante | Arch-Gate Fassadenkanten (rot: `cli → infer-http`) | `E2E-2` grün | M | 10 % |
-| 2 | `F0.4` | `ingest`-Methode hinter Feature `ingest` | `contextra_ingest_text_folder` (rot) | `E2E-0` Text grün | M | 0 % |
-| 3 | `F1.8` | `query_rewriter.rs` entfernen; Methoden nach `admin()` verschieben | Arch-Gate `pub fn` ≤ 20 (rot: 34) | grün | M | 40 % |
-| 4 ◐ | SPEC-HO A1a | `enum DiskCheck { NotPossible(NotCheckable), Clean { files, marks: NonZeroUsize }, Residue { occurrences: NonZeroUsize } }`; `EraseReport` additiv um `disk_check` (bestehende Felder bleiben); kurze Texte als ganze Marke suchen, sonst `TextTooShort`, verschlüsselter Store `Encrypted`; nie `occurrences == 0` ohne Suche. Nach `engine` Schritt 26 (Engine-Umstellung auf opake `ErasureMarks`/`erase_with_marks` erfolgt, `DiskCheck`-Enum auf `EraseReport` offen) | `ps_loeschen`: `short_text_is_not_reported_clean` (`PIN 931`; rot: `occurrences 0` ohne Suche), `encrypted_store_is_not_checkable` | `cargo test -p contextra --locked` grün | M | 0 % |
+| 2 ✔ | `F0.4` | `ingest_path` fest über `contextra-ingest` eingebunden (`D-160`) | `ps_ingest` | `cargo test -p contextra --test ps_ingest --locked` grün | M | 0 % |
+| 3 ✔ | `F1.8` | `query_rewriter.rs` entfernt; `Contextra` ≤ 20 `pub fn` (`Engine`-Re-Export entfernt) | Arch-Gate `pub fn` ≤ 20 (`fassade.rs`) | grün | M | 40 % |
+| 4 ✔ | SPEC-HO A1a | `enum DiskCheck { NotPossible(NotCheckable), Clean { files, marks: NonZeroUsize }, Residue { occurrences: NonZeroUsize } }`; `EraseReport` und `VerifyReport` um `disk_check` erweitert; kurze Texte als ganze Marke gesucht, leere Marken `TextTooShort`, verschlüsselter Store (`keys.hdr`) `Encrypted`, leeres Ziel `InvalidInput`; `cli`-Ausgabe angepasst | `ps_loeschen`: `short_text_is_not_reported_clean`, `encrypted_store_is_not_checkable`, `verify_erased_rejects_empty_target` | `cargo test -p contextra --locked` & `contextra-cli` grün | M | 0 % |
 | 5 ✔ | SPEC-HO A3/2 | Entschieden (Principal Rust Architect): Feld `DocumentWrite.collection` bleibt als expliziter Invarianten-Check (`engine` Schritt 25 `validate_write` prüft `write.collection == handle.name`). | `write_with_foreign_collection_is_invalid_input` | `cargo test -p contextra-engine --locked` grün | S | 0 % |
 | 6 | SPEC-HO A3/3 | **wartet auf Entscheidung**: `chunk_index` aus der Position ableiten (Alternative: `Chunks::try_new`, Lücken zulässig). Erst klären, ob Lücken gewollt sind; `lib.rs:200` setzt heute fest 0, `ingest.rs` den Laufindex | `chunk_index_follows_position` | `cargo test -p contextra --locked` | M | – |
+| 7 ✔ | B4, H2–H6 | Robustes Ingest und Öffnen: keine `dim 0`-Neuanlage bei `ProviderStatus::Unreachable` (wiederholbarer Fehler); `embed_batch`-Längenprüfung; Einzelfehler beim Embedding überspringt nur die Datei und lässt Retire weiterlaufen; parallele `ingest_path`-Anlage abfedern; leere Passphrase in `build()` vor Provider-Probe prüfen; `erase.rs`-Scan streaming in 1-MiB-Blöcken statt Voll-RAM und `canonicalize` über `blocking` | `unreachable_provider_does_not_create_dim0_collection`, `mismatched_embed_batch_is_skipped`, `embedding_error_does_not_abort_retire`, `parallel_ingest_creates_collection_once`, `empty_passphrase_checked_before_provider_probe`, `scan_needles_finds_needle_across_block_boundary` | `cargo test -p contextra --locked` grün | M | 0 % |
 
 ## 11. Teststrategie
 
@@ -163,3 +166,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 - 2026-12-13: `D-158` `delete_source` (weich oder physisch) und `purge` mit Plattenscan als Nachweis (`EraseReport`); Abnahme `ps_loeschen`.
 - 14.12.2026: Einarbeitung SPEC-HO (nur Plan, kein Code): neue Schritte 4–6, §3, §8, §14.
 - 14.12.2026: `src/erase.rs` auf opake `ErasureMarks` (`erase_with_marks`, `erasure_marks`, `scan_dir`) aus `contextra-engine` Schritt 26/27 umgestellt (`erasable_texts` entfernt); `BulkOutcome` übernimmt `ContextraError` (`engine` Schritt 28). Entscheidung A3/2: `DocumentWrite.collection` bleibt und wird in `engine` Schritt 25 validiert.
+- 14.12.2026: P0–P6 umgesetzt (`contextra` Schritte 2, 3, 4, 7 ✔): `OSRNG_ALLOWLIST` auf `zufall.rs` bereinigt; `DiskCheck` & `NotCheckable` auf `EraseReport`/`VerifyReport` inkl. Verschlüsselungs- und Leerziel-Prüfung sowie `contextra-cli`-Ausgabe; `purge_retired_with_marks` (H1); B4 & H2–H6 (`Overloaded` statt `dim 0` bei unerreichbarem Provider, `embed_batch`-Längenprüfung, Einzelfehler-Skip, paralleles `create_collection`, Passphrase-Prüfung vor Probe, 1-MiB-Streaming-Scan in `erase.rs`); `Engine`-Re-Export entfernt; `API.md`, `README.md`, `PLAN.md` abgeglichen.

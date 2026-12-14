@@ -1,61 +1,27 @@
 # contextra
 
-> **Rev. 13:** Disposition: umbauen; Composition Root (`D-141`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+> **Ring 4 / Klasse C:** Fassade und Composition Root (`D-141`). Maßgeblich sind [`PLAN.md`](PLAN.md) (Rang 4) sowie `docs/SPEC.md` und `docs/PRODUKTSPEZIFIKATION.md`.
 
-High-Level-Hauptfassade und Composition Root des Contextra-Baukastensystems.
+`contextra` ist die öffentliche Rust-Bibliothek für die lokale Contextra-Wissensschicht:
 
-Normativitätsklasse: **Kern `[K]`** (Ring 4, `stable`; SPEC §4.4, §4.5, `capabilities.toml`).
+- **Öffnen & Konfiguration:** `ContextraBuilder` (`builder`) und `open` prüfen Pfad/Passphrase, initialisieren optional den HTTP-Embedding-Provider (`contextra-infer-http`, Feature `http-embeddings`) und öffnen die Engine.
+- **Einlesen (`D-160`):** `ingest_path` liest TXT, Markdown, PDF und DOCX idempotent über BLAKE3 ein, ersetzt geänderte Quellen und zieht entfernte Quellen zurück.
+- **Suche:** `search_text` sucht rein lexikalisch oder hybrid mit Vektor-Embeddings (`degraded`, wenn der Provider vorübergehend ausfällt).
+- **Löschung & Nachweis (`D-158`):** `delete_source`, `purge` und `verify_erased` unterscheiden weiches Retire von physischem `Purged` und melden über `DiskCheck` ehrlich, ob der Plattenscan sauber (`Clean`), mit Resten (`Residue`) oder nicht prüfbar (`NotPossible`) war.
 
-## Rolle & Zweck
-`contextra` ist die übergeordnete Endanwender-Bibliothek und zentrale Composition Root (Ring 4). Sie orchestriert die Teilsysteme (`contextra-db`, `contextra-ports`, `contextra-types`) über das Builder-Muster (`ContextraBuilder`) zu einer gebrauchsfertigen Gesamtlösung.
+## Beispiel
 
-## Baukasten-Profil & Entkopplung (Paket B27)
-- **Ring:** Ring 4 (Hauptfassade)
-- **Minimale Abhängigkeiten:** Keine unbedingten Bindungen an Inferenz-Backends oder Lizenzmodule.
-- **Sicherheits-Invariante:** `#![forbid(unsafe_code)]` und Zero-Panic-Doktrin im Produktionscode.
-- **Optionale Features:**
-  - `embedded` (Standard): Minimaler lokaler Betrieb ohne Inferenz.
-
-## Baukasten-Nutzung
-
-```rust
-use contextra::builder::ContextraBuilder;
-use contextra_types::DistanceMetric;
-
-# async fn doc_example() -> Result<(), Box<dyn std::error::Error>> {
-let tmp_dir = tempfile::tempdir()?;
-let db = ContextraBuilder::new(384)
-    .with_storage_path(tmp_dir.path())
-    .with_distance_metric(DistanceMetric::Cosine)
-    .build()
-    .await?;
-
-let coll = db.collection("demo").await?;
-coll.insert("doc1", &[0.1; 384], None).await?;
-let found = coll.get("doc1").await?;
-assert!(found.is_some());
-coll.delete("doc1").await?;
-assert!(coll.get("doc1").await?.is_none());
-# Ok(())
+```rust,no_run
+# async fn run() -> Result<(), contextra::ContextraError> {
+let db = contextra::open("./meine_db").await?;
+let name = contextra::CollectionName::try_new("notizen".to_string())?;
+let _report = db.ingest_path(&name, "./dokumente").await?;
+let hits = db.search_text(&name, "Kündigungsfrist", 5).await?;
+assert!(hits.hits.len() <= 5);
+db.close().await
 # }
 ```
 
-## Agent Memory
-Für KI-Agenten stellt die Fassade die Abstraktion `AgentMemory` bereit:
+## Features
 
-```rust
-use contextra::{builder, AgentMemory};
-
-let db = builder(384).build().await?;
-let memory = AgentMemory::new(db);
-
-let id = memory.remember("Wichtiger Kontext", None).await?;
-let results = memory.recall("Suchbegriff", 5).await?;
-```
-
-## Beispiel ausführen
-Ein eigenständiges Minimalbeispiel befindet sich unter `examples/embedded_facade.rs`:
-
-```bash
-cargo run -p contextra --example embedded_facade
-```
+- `http-embeddings` *(Standard)*: HTTP-Embedding-Provider über `contextra-infer-http`.
