@@ -158,12 +158,6 @@ const ENGINE_TEST_PORTIERUNG: &[Eintrag] = &[
         seit: "2026-12-11",
     },
     Eintrag {
-        datei: "filter_metadata_eval.rs",
-        klasse: 'K',
-        ziel: "P1/P2",
-        seit: "2026-12-11",
-    },
-    Eintrag {
         datei: "hybrid_query_fusion.rs",
         klasse: 'K',
         ziel: "P1/P2",
