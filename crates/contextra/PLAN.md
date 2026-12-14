@@ -38,6 +38,13 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **19** Rust-
 | ≤ 20 Methoden auf `Contextra` | ✔ | ✔ | ✔ | – | 7 `pub fn` auf `Contextra`, Gate `tests/arch/tests/fassade.rs` |
 | ohne `query_rewriter` | ✔ | ✔ | – | – | `W-132`, entfernt |
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| A1a DiskCheck (4) | ✔ | ✗ | ✗ | – |
+| A3/2, A3/3 (5, 6) | – (wartet auf Entscheidung) | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
@@ -77,6 +84,8 @@ Keine eigenen Formate.
 1. **I-FAS-1** `cli`, `mcp` kommen ohne Kante zu `engine`, `store`, `infer-http` aus (Arch-Gate).
 2. **I-FAS-2** `Contextra` hat ≤ 20 öffentliche Methoden (Arch-Gate).
 
+SPEC-HO: Schritt 4 berührt die Garantiegrenze der Löschung (`D-158`): ein nicht möglicher Plattenscan darf nicht wie ein bestandener aussehen. Wächter `ps_loeschen`.
+
 ## 9. Öffentliche API
 
 `ContextraBuilder`, `Contextra`, `Collection`, `Admin`, Optionstypen, Re-Exports aus `types`.
@@ -99,6 +108,9 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 1 ◐ | `F0.2` | Builder ruft `contextra_infer_http::build` (Gegenstück `infer-http` Schritt 1); `cli` verliert die Kante | Arch-Gate Fassadenkanten (rot: `cli → infer-http`) | `E2E-2` grün | M | 10 % |
 | 2 | `F0.4` | `ingest`-Methode hinter Feature `ingest` | `contextra_ingest_text_folder` (rot) | `E2E-0` Text grün | M | 0 % |
 | 3 | `F1.8` | `query_rewriter.rs` entfernen; Methoden nach `admin()` verschieben | Arch-Gate `pub fn` ≤ 20 (rot: 34) | grün | M | 40 % |
+| 4 | SPEC-HO A1a | `enum DiskCheck { NotPossible(NotCheckable), Clean { files, marks: NonZeroUsize }, Residue { occurrences: NonZeroUsize } }`; `EraseReport` additiv um `disk_check` (bestehende Felder bleiben); kurze Texte als ganze Marke suchen, sonst `TextTooShort`, verschlüsselter Store `Encrypted`; nie `occurrences == 0` ohne Suche. Nach `engine` Schritt 26 | `ps_loeschen`: `short_text_is_not_reported_clean` (`PIN 931`; rot: `occurrences 0` ohne Suche), `encrypted_store_is_not_checkable` | `cargo test -p contextra --locked` grün | M | 0 % |
+| 5 | SPEC-HO A3/2 | **wartet auf Entscheidung**: Feld `DocumentWrite.collection` streichen (Alternative: behalten und nur prüfen, `engine` Schritt 25). Betrifft `lib.rs`, `ingest.rs`, `examples/`, Tests und `mcp` Schritt 11 | Kompilierprobe: kein Aufrufer setzt das Feld | `cargo check --workspace --all-targets --locked` | M | – |
+| 6 | SPEC-HO A3/3 | **wartet auf Entscheidung**: `chunk_index` aus der Position ableiten (Alternative: `Chunks::try_new`, Lücken zulässig). Erst klären, ob Lücken gewollt sind; `lib.rs:200` setzt heute fest 0, `ingest.rs` den Laufindex | `chunk_index_follows_position` | `cargo test -p contextra --locked` | M | – |
 
 ## 11. Teststrategie
 
@@ -129,6 +141,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-cli` | einziger Kompositionsweg für `cli` | `crates/contextra-cli/PLAN.md` §14 |
 | `contextra-mcp` | stellt `Collection`-Methoden bereit | `crates/contextra-mcp/PLAN.md` §14 |
 | `contextra-arch-tests` | contextra Schritt 1, 3 | `tests/arch/PLAN.md` §14 |
+| `contextra-engine` | SPEC-HO: Schritt 4 nach `engine` 26; Schritt 5 nach `engine` 25 | `crates/contextra-engine/PLAN.md` §14 |
+| `contextra-cli`, `contextra-e2e` | SPEC-HO A1a: Ausgabe (`cli` 10) und Abnahme (`e2e` 4) nach Schritt 4 | jeweilige `PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
@@ -143,3 +157,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 13.12.2026 | `HEAD` | `PS-F01`, `PS-F03`: Abnahmen `ps_speicher` und `f03_deutsche_suche_findet_varianten`; Memtable der Fassade 8 MiB statt 64 MiB | D-156, D-157 |
 - 2026-12-13: `D-160` erster Teil: Kante `contextra → contextra-ingest`, `ingest_path` (idempotent je Quelle, fehlende Dateien → Retire, Vektoren nur bei Collection mit Dimension) und `search_text`; Tests `ps_ingest`, `ingest::tests`. PDF und DOCX sind angebunden, aber nicht mit echten Dateien abgenommen. Ein Providerwechsel liest unveränderte Quellen nicht neu ein.
 - 2026-12-13: `D-158` `delete_source` (weich oder physisch) und `purge` mit Plattenscan als Nachweis (`EraseReport`); Abnahme `ps_loeschen`.
+- 14.12.2026: Einarbeitung SPEC-HO (nur Plan, kein Code): neue Schritte 4–6, §3, §8, §14.
