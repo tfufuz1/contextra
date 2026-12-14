@@ -35,6 +35,12 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **14** Rust-
 | Experimente `E-*` | ✔ | ✗ | ✗ | ✗ | neu |
 | ohne `rank`-Kante | ✔ | ✗ | – | – | `V1` |
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| B Baselines (6, 7) | ✔ | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
@@ -86,6 +92,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 3 | `F2.5` | Experimente `E-F1`, `E-P1`, `E-P2`, `E-A1` (Gegenstück `engine` Schritt 12) | `INVALID` ohne Goldset (rot) | Ergebnisse im Register | M | 0 % |
 | 4 | `F3.4` | Experimente `E-V1`…`E-V3`, ABBA-Soft-Delete (`PA-38`) | `INVALID` ohne echte Fixture (rot) | Werte in §10.6 ersetzt | M | 0 % |
 | 5 | `F3.5` | Experiment `E-T1` | s. o. | Werte im Register | S | 0 % |
+| 6 | SPEC-HO B1 | Baseline messen: BM25 (100 000 Chunks, 3 Terme, k = 50; auch kleine Ausschlussmenge) | Bench fehlt | `cargo bench -p contextra-bench` läuft, Ergebnis in `evidence/`; keine Zielzahl vorab | S | – |
+| 7 | SPEC-HO B2/B3 | Baseline messen: HNSW Recall@10 und Latenz bei `ef` 800 (strukturierte und gleichverteilte Vektoren), gefiltert bei 10/50/100 %, `f32` gegen SQ8 | Bench fehlt | Ergebnis in `evidence/`; Schwellen der bestehenden Gates unverändert | M | – |
 
 ## 11. Teststrategie
 
@@ -112,6 +120,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-vector` | bench Schritt 4 | `crates/contextra-vector/PLAN.md` §14 |
 | `contextra-text` | bench Schritt 5 | `crates/contextra-text/PLAN.md` §14 |
 | `contextra-rank` | Kante entfällt (bench Schritt 1) | `crates/contextra-rank/PLAN.md` §14 |
+| `contextra-text`, `contextra-vector` | SPEC-HO B: Schritt 6 vor `text` S4b, Schritt 7 vor VEC-WP-60…62 | jeweilige `PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
@@ -119,3 +128,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | --- | --- | --- | --- |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-148 |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
+| 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): neue Schritte 6, 7, §3, §14. | – |
