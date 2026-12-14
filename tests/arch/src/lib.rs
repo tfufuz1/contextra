@@ -1069,9 +1069,8 @@ pub fn check_sync_ausserhalb_sys(
 /// Schlüsselmaterial stammt nur aus dem Betriebssystem, nie aus dem deterministischen `Rng`-Port.
 /// Jede weitere Fundstelle ist rot; ein Eintrag ohne Treffer ebenfalls.
 pub const OSRNG_ALLOWLIST: &[&str] = &[
-    "crates/contextra-crypto/src/crypto.rs",
-    "crates/contextra-crypto/src/keys_file.rs",
-    "crates/contextra-crypto/src/install.rs",
+    // Zentrale Betriebssystem-Zufallsquelle für Schlüsselmaterial (CG-05, R-3).
+    "crates/contextra-crypto/src/zufall.rs",
     // `OsKeyMaterialSource`: Schlüsselquelle des Löschkerns (`erasure`), fail-closed.
     "crates/contextra-store/src/key_source.rs",
 ];
