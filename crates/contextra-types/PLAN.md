@@ -84,6 +84,13 @@ Temporärer Test in `store/tests/core/erasure_kernel_e2e.rs`: Daten schreiben �
 
 **Einordnung:** `ErasureKernel::fail` hat heute keinen Produktionsaufrufer (nur `testkit`). Der Defekt ist also latent und wird wirksam, sobald ein Lösch-Worker Fehler meldet. Nicht gezeigt wurde, dass noch nicht bereinigte Altdaten wieder lesbar werden; in der Probe hatte der Store-Purge bereits alles entfernt. Für Vektor- und Textschicht ist das zu erwarten, aber ungeprüft.
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| A2 CollectionName (6) | ✔ | ✗ | ✗ | – |
+| A2 CommitSeq, TenantId (13, 14) | – (wartet auf Entscheidung) | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Stand | Ziel |
@@ -157,6 +164,8 @@ Zuordnung `From<ErasureError>` (`T-04`):
 
 **Grenze:** Typen sichern keine Berechtigung. Öffentliche Felder (`TenantId(pub u64)`, `HybridQuery`) bleiben umgehbar; `TenantId(0)` ist deserialisierbar, weil `SYSTEM` ein gültiger Wert ist. Die Mandantenprüfung liegt bei `engine`/`mcp`.
 
+SPEC-HO: I-TYP-8 (Schritte 6, 13; Wächter Property aus Schritt 6), I-TYP-7 (Golden-Roundtrip) und `INV-TENANT-1` (Schritt 14; Wächter `default_principal_is_not_system`).
+
 ## 9. Öffentliche API
 
 ### Entscheidungen, die die API prägen
@@ -191,13 +200,15 @@ Ein Schritt = ein Commit bzw. PR direkt auf `main`. Test zuerst, rot aus dem gen
 | 3 | `T-06` Sättigung | `token_budget_reserved_saturates` (Panic) | – | grün | S |
 | 4 | `T-04` Fehlerklassen | `erasure_error_keeps_class`, je Variante | `store`/`engine`, falls Texte verglichen werden (Suche am HEAD: keine) | grün; CLI-Exit-Code-Test für „unbekannte Lösch-ID“ = 3 | S |
 | 5 | Golden für §6 | Golden JSON für alle Typen aus Schritt 6 und `canonical_bytes` | – | gegen **heutigen** Code grün | S |
-| 6 | `T-03` geprüfte Deserialisierung | `deserialize_rejects_invalid_*`, Property I-TYP-8 | `store` (Journal-/Katalog-Leser prüfen) | neu grün, Golden aus 5 unverändert | M |
+| 6 | `T-03` geprüfte Deserialisierung — SPEC-HO A2: `CollectionName` über `#[serde(try_from = "String", into = "String")]`; Golden-Roundtrip unverändert. | `deserialize_rejects_invalid_*`, Property I-TYP-8 ; `collection_name_rejects_path_chars_on_deserialize` (`"../x y:\0"`; rot: wird angenommen) | `store` (Journal-/Katalog-Leser prüfen) | neu grün, Golden aus 5 unverändert | M |
 | 7 | `T-05` Nutzernamen | `user_name_rejects_underscore`; `mcp`: Tool-Aufruf mit `_x` → `InvalidInput` | `mcp`, `contextra` | grün | S |
 | 8 | `T-07`, `T-09` Filter und Anfrage | Proptest Vergleich gegen `i128`-Orakel; `build_rejects_deep_filter`, `build_rejects_nan_vector` | – | grün | M |
 | 9 | `T-08` Determinismus | `entity_json_is_stable` | `graph`, `ingest`, `testkit` (Typwechsel) | Workspace baut, grün | S |
 | 10 | `T-12` toter Code | Compiler (`cargo check --workspace --all-targets`) | – | Zählgate grün | S |
 | 11 | `T-10`, `T-11`, `T-14`, Kommentare (§11.3) | `entity_id_from_and_from_key_differ` (pinnt Verhalten) | `tests/arch` (Liste `CommitSeq`) | §11.3 erfüllt, Rot-Probe Arch-Gate | M |
 | 12 | Testabdeckung schließen (§11.2) | je Lücke ein Test | – | Gates §12 erfüllt | M |
+| 13 | SPEC-HO A2: **wartet auf Entscheidung**: `CommitSeq` ohne `derive(Deserialize)` (von Hand über `from_wire`) oder Doku anpassen. `engine` (`EraseStage`) braucht die Ableitung (`TY-10`) | `commit_seq_deserialize_matches_contract`; Golden-Roundtrip | `engine` | `cargo test -p contextra-types -p contextra-engine --locked` | S |
+| 14 | SPEC-HO A2: **wartet auf Entscheidung**: `impl Default for TenantId` entfernen (Alternative: `INV-TENANT-1` und Doku anpassen). Heute liefert `Default` `SYSTEM`, `Principal::default()` ist damit System. Kein `try_from` für `TenantId` (persistiert) | `default_principal_is_not_system` (rot) | `engine`, `mcp`, `contextra` | `cargo check --workspace --all-targets --locked` | M |
 
 **Fertig je Schritt:** `fmt`, beide `clippy`-Läufe, `cargo test --workspace --locked`, danach §3 und §15 aktualisieren.
 
@@ -300,6 +311,7 @@ Jedes neue Gate wird einmal absichtlich rot gefahren (R-12).
 | `contextra-infer-http` | Berechnet Fingerabdrücke; `ModelFingerprint` (`T-14`) | `crates/contextra-infer-http/PLAN.md` §14 |
 | `contextra-text` | nutzt `DocId`, `ChunkSlot`, `MAX_SEARCH_K`; kein Schritt dieses Plans | `crates/contextra-text/PLAN.md` §14 |
 | `contextra-arch-tests` | Schritt 11. Unabhängig davon ist `r3_osrng_nur_in_allowlist` rot (`contextra-crypto`) | `tests/arch/PLAN.md` §14 |
+| `contextra-ports` | SPEC-HO A2: `KeyScope` (`ports` 16) unabhängig von Schritt 6 | `crates/contextra-ports/PLAN.md` §14 |
 
 `contextra` (Fassade) und `contextra-testkit` sind von Schritt 7 bzw. 9 berührt.
 
@@ -322,3 +334,4 @@ Jedes neue Gate wird einmal absichtlich rot gefahren (R-12).
 | 11.12.2026 | `HEAD` | Schritt 9: `provenance_roundtrip`, `provenance_empty_and_minimal`, `error_dto_json_golden` mit festen Draht-Strings (heutiger Draht als Referenz) | V1 |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 | 13.12.2026 | `84b1f1294` | Revision 3: Analyse mit Build, Tests, Abdeckung und Proben; Befunde `TY-01`…`TY-12`, Entscheidungen `T-01`…`T-14`, neue Schritte 1–12. Nur Planänderung, kein Code. | `T-01`…`T-14` |
+| 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): Schritt 6 erweitert, neue Schritte 13, 14, §3, §8, §14. | – |
