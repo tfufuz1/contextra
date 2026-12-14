@@ -109,7 +109,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 2 | `F0.4` | `ingest`-Methode hinter Feature `ingest` | `contextra_ingest_text_folder` (rot) | `E2E-0` Text grün | M | 0 % |
 | 3 | `F1.8` | `query_rewriter.rs` entfernen; Methoden nach `admin()` verschieben | Arch-Gate `pub fn` ≤ 20 (rot: 34) | grün | M | 40 % |
 | 4 | SPEC-HO A1a | `enum DiskCheck { NotPossible(NotCheckable), Clean { files, marks: NonZeroUsize }, Residue { occurrences: NonZeroUsize } }`; `EraseReport` additiv um `disk_check` (bestehende Felder bleiben); kurze Texte als ganze Marke suchen, sonst `TextTooShort`, verschlüsselter Store `Encrypted`; nie `occurrences == 0` ohne Suche. Nach `engine` Schritt 26 | `ps_loeschen`: `short_text_is_not_reported_clean` (`PIN 931`; rot: `occurrences 0` ohne Suche), `encrypted_store_is_not_checkable` | `cargo test -p contextra --locked` grün | M | 0 % |
-| 5 | SPEC-HO A3/2 | **wartet auf Entscheidung**: Feld `DocumentWrite.collection` streichen (Alternative: behalten und nur prüfen, `engine` Schritt 25). Betrifft `lib.rs`, `ingest.rs`, `examples/`, Tests und `mcp` Schritt 11 | Kompilierprobe: kein Aufrufer setzt das Feld | `cargo check --workspace --all-targets --locked` | M | – |
+| 5 | SPEC-HO A3/2 | **wartet auf Entscheidung**: Feld `DocumentWrite.collection` streichen (Alternative: behalten und nur prüfen, `engine` Schritt 25). Betrifft `lib.rs`, `ingest.rs`, `examples/`, Tests und `mcp` Schritt 11 Weitere `DocumentWrite`-Literale: `benchmarks/contextra-bench`, `tools/storebench`, `mcp`, Engine-Tests; alle im selben Schritt anpassen. | Kompilierprobe: kein Aufrufer setzt das Feld | `cargo check --workspace --all-targets --locked` | M | – |
 | 6 | SPEC-HO A3/3 | **wartet auf Entscheidung**: `chunk_index` aus der Position ableiten (Alternative: `Chunks::try_new`, Lücken zulässig). Erst klären, ob Lücken gewollt sind; `lib.rs:200` setzt heute fest 0, `ingest.rs` den Laufindex | `chunk_index_follows_position` | `cargo test -p contextra --locked` | M | – |
 
 ## 11. Teststrategie
@@ -143,6 +143,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-arch-tests` | contextra Schritt 1, 3 | `tests/arch/PLAN.md` §14 |
 | `contextra-engine` | SPEC-HO: Schritt 4 nach `engine` 26; Schritt 5 nach `engine` 25 | `crates/contextra-engine/PLAN.md` §14 |
 | `contextra-cli`, `contextra-e2e` | SPEC-HO A1a: Ausgabe (`cli` 10) und Abnahme (`e2e` 4) nach Schritt 4 | jeweilige `PLAN.md` §14 |
+| `contextra-mcp` | SPEC-HO: Schritt 5 zusammen mit `mcp` 11 | `crates/contextra-mcp/PLAN.md` §14 |
+| `contextra-ingest` | SPEC-HO: Schritt 6 zusammen mit `ingest` 15 | `crates/contextra-ingest/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
