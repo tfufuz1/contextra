@@ -4,7 +4,7 @@
 //! mit paralleler Ausführung über `rayon::join` (`AP-5`, `AP-7`, `D-72`, `D-100`, `I-ENG-8`).
 
 use contextra_text::tail::PostingSource;
-use contextra_text::{analyze_query, search, Bm25Params, CorpusStats, LOCAL_MAX_SEARCH_K};
+use contextra_text::{analyze_query, search, Bm25Params, LOCAL_MAX_SEARCH_K};
 use contextra_vector::index::SearchRequest;
 
 use crate::apply::views::analyzer_config;
@@ -137,8 +137,8 @@ pub fn run_text_signal(
 
     let state = scope.view.state.read();
     let sources: [&dyn PostingSource; 1] = [&state.text.tail];
-    // Statistik strikt über `scope.allowed` (I-ENG-8).
-    let stats = CorpusStats::over(&scope.allowed, &sources);
+    // Statistik strikt über `scope.allowed` (I-ENG-8), mit O(1)-/Differenz-Schnellpfad (S4c).
+    let stats = state.text.stats_over(&scope.allowed);
     if terms.is_empty() || stats.n == 0 {
         return empty(false);
     }

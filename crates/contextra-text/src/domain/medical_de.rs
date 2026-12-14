@@ -25,11 +25,11 @@ pub struct MedicalDomainVocabulary;
 
 impl DomainVocabulary for MedicalDomainVocabulary {
     fn compound_stems(&self) -> &'static [&'static str] {
-        get_parsed_medical().compound_stems
+        &get_parsed_medical().compound_stems
     }
 
     fn protected_terms(&self) -> &'static [&'static str] {
-        get_parsed_medical().protected_terms
+        &get_parsed_medical().protected_terms
     }
 
     fn domain_id(&self) -> &'static str {
@@ -40,13 +40,13 @@ impl DomainVocabulary for MedicalDomainVocabulary {
 // ANCHOR[contextra-text:DOM-008]
 /// Liefert den statischen Slice aller medizinischen Komposita-Wortstämme.
 pub fn get_medical_compound_stems() -> &'static [&'static str] {
-    get_parsed_medical().compound_stems
+    &get_parsed_medical().compound_stems
 }
 
 // ANCHOR[contextra-text:DOM-009]
 /// Liefert den statischen Slice aller medizinischen geschützten Fachbegriffe.
 pub fn get_medical_protected_terms() -> &'static [&'static str] {
-    get_parsed_medical().protected_terms
+    &get_parsed_medical().protected_terms
 }
 
 // ANCHOR[contextra-text:DOM-010]

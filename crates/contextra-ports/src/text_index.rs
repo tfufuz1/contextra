@@ -28,6 +28,40 @@ pub trait SegmentSynthesizer: Send + Sync {
     fn model_id(&self) -> &str;
 }
 
+/// Synchroner, zustandsloser Textsuch-Port über `ChunkSlot`s (Ring 0, `D-72`, `D-156`).
+///
+/// Kein `TxId`, kein `async`, kein Schreibpfad (Schreiben erfolgt über [`CommitApplier`](crate::CommitApplier)).
+pub trait SyncTextIndex: Send + Sync + 'static {
+    /// Liefert bis zu `k` beste Treffer `(slot, score)` für `query` über die erlaubten Slots.
+    ///
+    /// # Errors
+    /// Liefert `ContextraError` bei ungültigen Parametern (`k == 0`) oder beschädigten Quellen.
+    fn search_slots(
+        &self,
+        query: &str,
+        k: usize,
+        allowed: &dyn Fn(crate::ChunkSlot) -> bool,
+    ) -> Result<Vec<(crate::ChunkSlot, f64)>>;
+
+    /// Statistik über die indizierten Dokumente.
+    fn stats(&self) -> TextIndexStats;
+}
+
+impl<T: SyncTextIndex + ?Sized> SyncTextIndex for std::sync::Arc<T> {
+    fn search_slots(
+        &self,
+        query: &str,
+        k: usize,
+        allowed: &dyn Fn(crate::ChunkSlot) -> bool,
+    ) -> Result<Vec<(crate::ChunkSlot, f64)>> {
+        (**self).search_slots(query, k, allowed)
+    }
+
+    fn stats(&self) -> TextIndexStats {
+        (**self).stats()
+    }
+}
+
 /// Statistics for a text index.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TextIndexStats {

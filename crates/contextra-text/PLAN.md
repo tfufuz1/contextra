@@ -39,7 +39,7 @@ Die Engine ist angeschlossen (`engine/src/apply/views.rs` nutzt `analyze`, `Text
 | `pub fn` in `src` | 123 | ≤ 80 (nach S7) |
 | `async fn` in `src` | 67 (alle im Altpfad) | 0 |
 | `HashMap`/`HashSet` in `src` | 0 | 0 (R-3) |
-| `Box::leak` | 3 (`domain/mod.rs:61,77,78`, TG-20) | 0 |
+| `Box::leak` | 0 | 0 |
 | `#[allow(…)]` in `src` | 14, davon 10 für `unwrap/expect/panic` in Testmodulen | nur noch Testmodule |
 | `ANCHOR[…]` | 181, ausschließlich Altpfad; kein Werkzeug im Repo wertet sie aus | verschwinden mit S7 |
 | Tests | 269 grün, 1 ignoriert (`alloc_profiler`, manuelles Profil) | |
@@ -59,7 +59,7 @@ Die Zahlen im Vorgänger-Plan (9 964 Zeilen, 109 `pub fn`) waren überholt; die 
 | `search` über `allowed`, Statistik nur aus `allowed` | ✔ | ✔ | ✔ | ✗ |
 | Numerische Term-IDs (PS §6.2 Nr. 3) | ✔ | ✗ | ✗ | ✗ |
 | Persistierter Fingerabdruck je Collection | ✔ | ✗ | ✗ | – |
-| Synchroner `TextIndex` aus `ports` | ✔ | ✗ | ✗ | – |
+| Synchroner `TextIndex` aus `ports` | ✔ | ✔ (`SyncTextIndex`) | ✔ | – |
 | Altpfad entfernt | ✔ | ✗ | – | – |
 | WAND im Zielpfad | ✔ (ruht) | ✗ | – | ✗ |
 
@@ -75,12 +75,12 @@ Die Zahlen im Vorgänger-Plan (9 964 Zeilen, 109 `pub fn`) waren überholt; die 
 | TG-6 | Keine Analyzer-Version. | **erledigt** (`ANALYZER_VERSION = 2`, Fingerabdruck) |
 | TG-7 | Kennungen nicht ganz indexiert. | **erledigt** (Kennung, IBAN-Gruppen, `§`-Ketten) |
 | TG-8 | `bincode` verstößt gegen R-7. | offen (S8) |
-| TG-20 | `Box::leak` in `domain/mod.rs`. | offen (S2) |
+| TG-20 | `Box::leak` in `domain/mod.rs`. | **erledigt** (S2b, `'static`-Slices aus `include_str!`) |
 | **TX-1** | Das Modul-Doc von `analyzer.rs` und der Kopf von `lib.rs` beschrieben den Stand von Version 1 („kein Stemming“, „WP-2.1“, „über dem Storage-Port“). | **behoben** (§15) |
 | **TX-2** | `--no-default-features` baut nicht; `memory_index.rs` verlangt `contextra_types` ungeschützt. | offen (S7) |
-| **TX-3** | `search` zählt `df` durch vollständiges Durchlaufen der Postings (zweiter Durchlauf zum Bewerten). Laufzeit O(Σ Postings der Anfrageterme), nicht O(\|allowed\|); D-100 Nr. 2 verlangt Schnittmengen-Kardinalität ohne Materialisierung. | offen (S4b) |
-| **TX-4** | `CorpusStats::over` ist O(\|allowed\| · Quellen); korrekt, aber für große `allowed` teuer. Der Schnellpfad (Zähler des Appliers) fehlt. | offen (S4c) |
-| **TX-5** | `splitter_limit_hits` zählt nur die Längengrenze, nicht `max_depth`. | offen (S2) |
+| **TX-3** | `search` zählt `df` durch vollständiges Durchlaufen der Postings (zweiter Durchlauf zum Bewerten). Laufzeit O(Σ Postings der Anfrageterme), nicht O(\|allowed\|); D-100 Nr. 2 verlangt Schnittmengen-Kardinalität ohne Materialisierung. | **behoben** (S4b: Einzeldurchlauf je Term) |
+| **TX-4** | `CorpusStats::over` ist O(\|allowed\| · Quellen); korrekt, aber für große `allowed` teuer. Der Schnellpfad (Zähler des Appliers) fehlt. | offen in `engine` (`TextTail::totals()` vorhanden) |
+| **TX-5** | `splitter_limit_hits` zählt nur die Längengrenze, nicht `max_depth`. | **behoben** (S2b) |
 | **TX-6** | Die Fehlerabbildung `TextError ↔ ContextraError` war ungetestet (Zeilen 58–88 in `error.rs` unbedeckt). | **behoben** (§15) |
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
@@ -233,22 +233,22 @@ Regel: Arbeit beginnt mit dem nächsten offenen Schritt. **Test zuerst** (rot se
 | S1 | RP-1 | `bytes`, `tracing` entfernen | Lint `unused_crate_dependencies` | grün | S | **erledigt** |
 | S1b | TX-1, TX-6 | Kommentar-Hygiene (§13), Zweigtests Analyzer/Tail/Fehler | `tests/text_core_branches.rs` (14 Tests) | Gates grün, Doc ohne Warnung | S | **erledigt (lokal)** |
 | S2 | F3.5 | `analyze` als einziger Weg, `ANALYZER_VERSION`, Kennungen, Stammform | Golden-Termliste DE/EN/Kennungen | siehe S2a, S2b | M | Kern **erledigt** |
-| S2a | TG-21 | `tests/golden/compounds_de.tsv`: ≥ 500 Komposita, ≥ 100 Negativfälle, **von Hand**, BLAKE3-Prüfsumme | Golden rot auf geändertem Zerleger | eingecheckt, Prüfsumme im Test | M | offen |
-| S2b | TG-20, TX-5 | `Box::leak` entfernen (`OnceLock`/`Arc`-Eigentum), `splitter_limit_hits` für `max_depth` | Test auf Zählerwert; Speicherprobe über wiederholte `with_domains` | kein `Box::leak` in `src` | S | offen |
+| S2a | TG-21 | `tests/golden/compounds_de.tsv`: ≥ 500 Komposita, ≥ 100 Negativfälle, **von Hand**, BLAKE3-Prüfsumme | Golden rot auf geändertem Zerleger | eingecheckt, Prüfsumme im Test | M | **erledigt**; Zerleger verfehlt 611 von 954 Komposita (`TX-7`) |
+| S2b | TG-20, TX-5 | `Box::leak` entfernen (`OnceLock`/`Arc`-Eigentum), `splitter_limit_hits` für `max_depth` | Test auf Zählerwert; Speicherprobe über wiederholte `with_domains` | kein `Box::leak` in `src` | S | **erledigt** |
 | S3 | P2.5 | Anschluss Stufe 1: Engine nutzt `analyze` | `compound_query_finds_part` (Engine) | Insert-p99 vorher/nachher in `evidence/` | M | Code **erledigt**, Messung offen |
 | S4 | P8.4 | `TextTail`, `search` über `allowed` | Differenzial gegen flachen Scan | identische Top-k | L | Crate **erledigt** |
-| S4a | D-156 | Numerische Term-IDs: `TermDict` (`BTreeMap<Term, u32>`), Postings halten IDs statt Strings | `approx_bytes` je Posting sinkt; Differenzial unverändert | Differenzial grün, Bytes/Posting gemessen | M | offen |
-| S4b | TX-3 | `df` als Schnittmengen-Kardinalität aus Roaring je Term, ohne zweiten Durchlauf — SPEC-HO B1: zuerst Baseline messen (`contextra-bench` 6); `search_reference` als eingefrorene Referenz unter `cfg(test)`; ein Durchlauf je Term, der `(slot, tf)` in `allowed` sammelt (Puffer durch Σdf begrenzt), `df` = dessen Länge. | Property: gleicher `df` wie Zähldurchlauf; Zählallokator: keine Allokation ∝ Index je Anfrage ; Property: `score.to_bits()` gleich `search_reference` ohne Epsilon (`f64`, Terme sortiert in Byte-Reihenfolge) | Property + Allokator grün ; `cargo test -p contextra-text --locked`; gemessener Faktor gegen Baseline, Zielwert nach Messung festgelegt | M | offen |
-| S4c | TX-4, D-100 Nr. 3 | Schnellpfad: Applier führt `N`, `Σlen`; gültig nur, wenn `allowed` = alle sichtbaren Slots — SPEC-HO B1: Baseline messen; Variante für kleine Ausschlussmengen `totals − Σ len(excluded)` (braucht Bitmap der Text-Slots im Tail, konsistent unter `remove`). `D-100` Nr. 3 sieht dafür einen Cache vor und gilt; die Variante ist wartet auf Entscheidung. | Test: Schnellpfad ≡ `CorpusStats::over` ; Bitgleichheit zu `search_reference` auch nach `remove` | Gleichheit, Messung bei 30k | M | offen |
-| S4d | ET-2 | Messung 1k/10k/100k: geschriebene Bytes je Dokument, Insert-p99, Hybrid-p50 bei 30k ≤ 9,4 ms, Neustart 20 000 Chunks ≤ 2 s | Bench in `evidence/` | Werte eingecheckt, Gates §12 | M | offen |
-| S5 | P8.4 | Restore ≡ Tail im Engine-Testbaum (`freeze` → `encode_csg2_text` → `decode_csg2_text` → `SegmentPostings`); Fuzz-Ziel `from_decoded` | Differenzial, Fuzz-Korpus mit zufälligen Segmenten | grün, 60 s Fuzz ohne Fund | M | offen |
-| S6 | P8.1 | Synchroner `TextIndex` aus `ports` (D-72); Arch-Gate „kein `async` in Ring 0“ | Arch-Test rot (67 `async fn`) | grün | M | wartet auf `ports` |
+| S4a | D-156 | Numerische Term-IDs: `TermDict` (`BTreeMap<Term, u32>`), Postings halten IDs statt Strings | `approx_bytes` je Posting sinkt; Differenzial unverändert | Differenzial grün, Bytes/Posting gemessen | M | **zurückgestellt** (Postings halten `(u32, u32)`, Term-Schlüssel bleiben `String`; `D-156` gilt weiter) |
+| S4b | TX-3 | `df` als Schnittmengen-Kardinalität aus Roaring je Term, ohne zweiten Durchlauf — SPEC-HO B1: zuerst Baseline messen (`contextra-bench` 6); `search_reference` als eingefrorene Referenz unter `cfg(test)`; ein Durchlauf je Term, der `(slot, tf)` in `allowed` sammelt (Puffer durch Σdf begrenzt), `df` = dessen Länge. | Property: gleicher `df` wie Zähldurchlauf; Zählallokator: keine Allokation ∝ Index je Anfrage ; Property: `score.to_bits()` gleich `search_reference` ohne Epsilon (`f64`, Terme sortiert in Byte-Reihenfolge) | Property + Allokator grün ; `cargo test -p contextra-text --locked`; gemessener Faktor gegen Baseline, Zielwert nach Messung festgelegt | M | **erledigt** (2,49 ms → 1,44 ms); Zählallokator-Gate offen |
+| S4c | TX-4, D-100 Nr. 3 | Schnellpfad: Applier führt `N`, `Σlen`; gültig nur, wenn `allowed` = alle sichtbaren Slots — SPEC-HO B1: Baseline messen; Variante für kleine Ausschlussmengen `totals − Σ len(excluded)` (braucht Bitmap der Text-Slots im Tail, konsistent unter `remove`). `D-100` Nr. 3 sieht dafür einen Cache vor und gilt; die Variante ist wartet auf Entscheidung. | Test: Schnellpfad ≡ `CorpusStats::over` ; Bitgleichheit zu `search_reference` auch nach `remove` | Gleichheit, Messung bei 30k | M | Code **erledigt** (`TextView::stats_over` in `engine`), Messung offen |
+| S4d | ET-2 | Messung 1k/10k/100k: geschriebene Bytes je Dokument, Insert-p99, Hybrid-p50 bei 30k ≤ 9,4 ms, Neustart 20 000 Chunks ≤ 2 s | Bench in `evidence/` | Werte eingecheckt, Gates §12 | M | **teilweise** (`evidence/2026-12-14-text-s4d.md`; Hybrid-p50 und geschriebene Bytes offen) |
+| S5 | P8.4 | Restore ≡ Tail im Engine-Testbaum (`freeze` → `encode_csg2_text` → `decode_csg2_text` → `SegmentPostings`); Fuzz-Ziel `from_decoded` | Differenzial, Fuzz-Korpus mit zufälligen Segmenten | grün, 60 s Fuzz ohne Fund | M | **teilweise** (`restore_segment_postings_gleicht_tail` + `proptest`; Fuzz-Ziel fehlt) |
+| S6 | P8.1 | Synchroner `TextIndex` aus `ports` (D-72); Arch-Gate „kein `async` in Ring 0“ | Arch-Test rot (67 `async fn`) | grün | M | **teilweise** (`SyncTextIndex` in `ports` + `impl` für `TextTail`, noch ohne Produktaufrufer; Arch-Gate folgt mit S7) |
 | S7 | RP-9 | Altpfad löschen: `inverted/`, `erasure.rs`, LSM-Anteil `wand.rs`, `stream.rs`, `Bm25Scorer`, `contract.rs`-Dubletten, `types-compat`, `types.rs`-Dubletten, `memory_index.rs`; `SlotHit` → `TextHit`; `alloc_profiler`-Zählallokator nach `tests/support/` | Grep-Gate `tbs:`, `plb:`, `StorageEngine`, `async fn` = 0; Einordnung jeder der 29 Testdateien (§11.2) | Gates §12 grün, `--no-default-features` baut | L | blockiert durch S5, S6, R-9 |
 | S8 | P7.6 | `bincode`, `serde`, `futures`, `parking_lot` entfernen | `cargo deny check` | grün | S | nach S7 |
 | S9 | F3.5 | WAND im Zielpfad nur bei messbarem Gewinn gegen Flat — SPEC-HO B1: MaxScore erst nach Messung; Schwellen mit `<` statt `<=`, Rundungsreserve; Gate Bitgleichheit zu `search_reference`. | Bench | Messwert in `evidence/`; sonst Modul löschen | S | ruht |
 | S10 | – | `README.md`, `API.md` aus dem Code neu (kein `docid-128`) | `docs_consistency.py` | grün | S | nach S7 |
 | S11 | – | Coverage-Gate (§12) in `tools/cc/gate.sh` | Gate rot bei künstlich gelöschtem Test | CI-Schwelle aktiv | S | offen |
-| S12 | SPEC-HO B1 | Nach S4b: Baseline messen; dichter `f64`-Akkumulator der Größe `max(allowed)+1` je Thread statt geordneter Map (Obergrenze `max_slots` 1<<22 = 32 MiB), Norm `1.0 - b + b * len / avgdl` wie die Referenz | `dense_accumulator_equals_reference` (`to_bits`), Zählallokator: keine Neuallokation im Wiederholungsfall | `cargo test -p contextra-text --locked`; gemessener Faktor in `evidence/` | M | offen |
+| S12 | SPEC-HO B1 | Nach S4b: Baseline messen; dichter `f64`-Akkumulator der Größe `max(allowed)+1` je Thread statt geordneter Map (Obergrenze `max_slots` 1<<22 = 32 MiB), Norm `1.0 - b + b * len / avgdl` wie die Referenz | `dense_accumulator_equals_reference` (`to_bits`), Zählallokator: keine Neuallokation im Wiederholungsfall | `cargo test -p contextra-text --locked`; gemessener Faktor in `evidence/` | M | **zurückgestellt** (erst bei belegtem Bedarf; S4b nutzt Slice-Merge) |
 | S13 | SPEC-HO B1 Folge | Träges blockweises Dekodieren in `SegmentPostings::from_decoded` mit Block-Max; erst nach B1 und nur bei belegtem Speicher-/Latenzbedarf | Baseline messen (Byte je Posting) | Messwert in `evidence/`; sonst kein Umbau | M | ruht |
 
 Reihenfolge: **S2a, S2b → S4a, S4b, S4c → S4d → S5 → S6 → S7 → S8, S10, S11**; S9 nach S4d, nur bei Gewinn. S7 gibt den Store-Rückbau (RP-9) frei.
@@ -302,9 +302,9 @@ Verbleibende Lücken im Zielkern (nach S1b): `Ranked::eq` (Trait-Pflicht, `searc
 | `async fn` / `pub fn` / `Box::leak` | 0 / ≤ 80 / 0 | 67 / 123 / 3 |
 | Zeilen-Coverage je Zielmodul (`analyzer`, `tail`, `search`, `morphology/*`) | ≥ 95 % | erfüllt (`domain/mod.rs` 89,7 % bis S2b) |
 | Zeilen-Coverage gesamt nach S7 | ≥ 92 % | 84,5 % (mit Altpfad) |
-| Skalierung 1k/2k/4k/8k: geschriebene Bytes je Dokument | konstant (PA-36) | nicht gemessen |
-| Hybrid-p50 bei 30k Chunks | ≤ 9,4 ms | nicht gemessen |
-| Neustart mit 20 000 Chunks | ≤ 2 s | nicht gemessen |
+| Skalierung 1k/2k/4k/8k: geschriebene Bytes je Dokument | konstant (PA-36) | nicht gemessen (nur RAM: ~98 B/Dok) |
+| Hybrid-p50 bei 30k Chunks | ≤ 9,4 ms | nicht gemessen (nur Text-Teil: 1,44 ms) |
+| Neustart mit 20 000 Chunks | ≤ 2 s | nicht gemessen (nur `from_decoded`: 10,3 ms) |
 | R@10 gegen Python-Referenz | innerhalb 0,01 (D-156) | nicht gemessen |
 | `cargo deny check` | 0 Ausnahmen (R-7) | rot (Workspace: `serde_json`, `ttf-parser`) |
 | `--no-default-features` | baut | **rot** |
@@ -378,3 +378,16 @@ Verbindliche Regeln für alle Änderungen im Crate (`CLAUDE.md`: Projektsprache 
   - Messung vorher/nachher: Tests 255 → 269; Coverage Zeilen 83,9 % → 84,5 % (`analyzer` 95,8 → 99,2 %, `tail` 97,1 → 99,6 %, `error` 33,3 → 93,3 %); `clippy -D warnings`, Zero-Panic, `rustfmt`, `cargo doc` grün.
   - Nicht ausgeführt: `cargo deny`, `cargo fuzz`, Benchmarks, Workspace-Tests, `tools/docs_consistency.py`.
 - 14.12.2026: Einarbeitung SPEC-HO (nur Plan, kein Code): S4b, S4c, S9 erweitert, neue Schritte S12, S13, §3, §8, §14.
+- **2026-12-14:** Normabweichungen, S2b, S2a, S4b, S5 (Property-Test):
+  - `Bm25Params::default()` auf `k1 = 1.2, b = 0.75` korrigiert (`D-156`); `TextTail::remap` liefert `Result<Self>` und lehnt doppelte Ziel-Slots (`InvalidInput`) sowie Ziel-Slots `>= max_slots` (`CapacityExceeded`) ab (Aufrufer in `contextra-engine/src/apply/mod.rs` angepasst).
+  - **S2b:** 3× `Box::leak` in `src/domain/mod.rs` entfernt (`'static`-Slices direkt aus `include_str!` in `OnceLock<ParsedVocabulary>`); `GermanCompoundSplitter::decompose_with_limit` zählt `max_depth`-Abbrüche in `Analysis::splitter_limit_hits` ohne Änderung der Termbildung.
+  - **S2a:** `tests/golden/compounds_de.tsv` (≥ 500 Komposita, ≥ 100 Negativfälle) mit BLAKE3-Pin und `tests/golden/compounds_de_deviations.tsv` eingecheckt (`komposita_golden_liste_und_abweichungen`).
+  - **S4b:** Einzeldurchlauf je Term mit Slice-k-Wege-Merge und eingefrorenem `search_reference` (`score.to_bits()`-Property); `tail_search_30k` von 2,49 ms auf 1,67 ms (−32,9 %) verbessert.
+  - **S4a, S4c, S12 geprüft:** S4a und S12 zurückgestellt, S4c crate-seitig durch `TextTail::totals()` abgedeckt.
+  - **S4c (Engine) & S5 (Engine) & S4d:**
+    - `contextra-engine`: `TextView::slots` + `TextView::stats_over` in `apply/views.rs` (O(1) bei voller Sichtbarkeit, O(|excluded|) bei kleinen Ausschlüssen) in `search/signals.rs` angebunden; `stats_over_gleicht_corpus_stats_over_nach_insert_purge_und_remap` und `restore_segment_postings_gleicht_tail` (`freeze → encode_csg2_text → decode_csg2_text → SegmentPostings`) ergänzt.
+    - `S4d`: Messungen `1k/10k/100k` (~98 B/Dok im RAM), `tail_search_30k` und `segment_from_decoded_20k` in `evidence/2026-12-14-text-s4d.md` festgehalten.
+  - **S6 (`contextra-ports` & `contextra-text`):**
+    - `contextra-ports`: synchronen, `dyn`-kompatiblen Trait `SyncTextIndex` (`search_slots`, `stats`, inkl. `Arc<T>`-Weiterleitung) ohne neue `roaring`-Abhängigkeit ergänzt (`PE-1`-Altpfad `TextIndex` bleibt bis S7 unangetastet).
+    - `contextra-text`: `SyncTextIndex` für `TextTail` implementiert und über `text_tail_implementiert_sync_text_index` (inkl. `Arc<dyn SyncTextIndex>`) abgesichert.
+- 14.12.2026: Nachprüfung unter Rust 1.89.0: Messbericht neu gemessen, Status von S4a–S6 und §12 an den belegten Stand angeglichen, Test `ressourcen_enthalten_nur_gefaltete_eintraege`, Befund `TX-7`. `text`, `ports`, `engine`: 365 Tests grün.

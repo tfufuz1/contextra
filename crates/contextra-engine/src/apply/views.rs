@@ -4,8 +4,8 @@ use super::metadata::MetadataIndex;
 use super::vis_table::VisTable;
 use contextra_ports::FrozenCollectionView;
 use contextra_store::record::DocumentManifest;
-use contextra_text::tail::{TextTail, TextTailLimits};
-use contextra_text::{analyze, Analysis, AnalyzerConfig, AnalyzerLimits};
+use contextra_text::tail::{PostingSource, TextTail, TextTailLimits};
+use contextra_text::{analyze, Analysis, AnalyzerConfig, AnalyzerLimits, CorpusStats};
 use contextra_types::{CatalogColId, ChunkSlot, CommitSeq, DocKey, GenerationId, TenantId};
 use contextra_vector::index::{VectorConfig, VectorReader, VectorWriter};
 use contextra_vector::DistanceMetric;
@@ -191,6 +191,8 @@ const PURGE_MIN_DEAD: usize = 64;
 /// noch nicht bereinigten toten Slots. Sie ist aus den Chunk-Texten vollständig herleitbar.
 pub(crate) struct TextView {
     pub(crate) tail: TextTail,
+    /// Alle aktuell in `tail` enthaltenen Slots für den Statistik-Schnellpfad (S4c).
+    slots: RoaringBitmap,
     /// `(Retire-Seq, Slot)` in Anwendungsreihenfolge.
     dead: VecDeque<(CommitSeq, u32)>,
     /// Ein Bereinigungslauf entfernt nur, was bis zum vorigen Lauf tot war. So bleibt ein
@@ -206,6 +208,7 @@ impl Default for TextView {
                 max_slots: u32::MAX,
                 max_bytes: usize::MAX,
             }),
+            slots: RoaringBitmap::new(),
             dead: VecDeque::new(),
             purge_floor: CommitSeq::ZERO,
         }
@@ -229,7 +232,45 @@ impl TextView {
         analysis: &Analysis,
     ) -> contextra_text::LocalResult<()> {
         self.tail.insert(slot, analysis)?;
+        self.slots.insert(slot.0);
         Ok(())
+    }
+
+    /// Überträgt den Textindex auf neue Slot-Nummern (Generationswechsel).
+    pub(crate) fn remap(&self, slots: &BTreeMap<u32, u32>) -> contextra_text::LocalResult<Self> {
+        let tail = self.tail.remap(slots)?;
+        let mapped_slots: RoaringBitmap = slots
+            .iter()
+            .filter(|(from, _)| self.slots.contains(**from))
+            .map(|(_, &to)| to)
+            .collect();
+        Ok(Self {
+            tail,
+            slots: mapped_slots,
+            dead: VecDeque::new(),
+            purge_floor: CommitSeq::ZERO,
+        })
+    }
+
+    /// Statistik über `allowed`: O(1), wenn keine Text-Slots ausgeschlossen sind; bei wenigen
+    /// Ausschlüssen O(|excluded|) über `totals() - Σ len(excluded)`, sonst `CorpusStats::over`.
+    pub(crate) fn stats_over(&self, allowed: &RoaringBitmap) -> CorpusStats {
+        let excluded_count = self.slots.difference_len(allowed);
+        if excluded_count == 0 {
+            return self.tail.totals();
+        }
+        if excluded_count < allowed.len() {
+            let mut stats = self.tail.totals();
+            for slot in &self.slots - allowed {
+                if let Some(len) = self.tail.doc_len(ChunkSlot(slot)) {
+                    stats.n = stats.n.saturating_sub(1);
+                    stats.total_len = stats.total_len.saturating_sub(u64::from(len));
+                }
+            }
+            return stats;
+        }
+        let sources: [&dyn PostingSource; 1] = [&self.tail];
+        CorpusStats::over(allowed, &sources)
     }
 
     /// Merkt einen Slot zum Entfernen vor.
@@ -255,6 +296,7 @@ impl TextView {
             self.dead.pop_front();
         }
         self.tail.remove(&slots);
+        self.slots -= &slots;
         self.purge_floor = now;
     }
 }
@@ -466,6 +508,115 @@ mod text_view_tests {
         view.purge(seq(12), None);
         assert!(!present(&view, 0));
         assert!(present(&view, 100));
+    }
+
+    /// S4c: `TextView::stats_over` gleicht in allen Zweigen (voll, kleiner Ausschluss,
+    /// großer Ausschluss, nach `purge` und `remap`) exakt `CorpusStats::over`.
+    #[test]
+    fn stats_over_gleicht_corpus_stats_over_nach_insert_purge_und_remap() {
+        let mut view = TextView::default();
+        for slot in 0..100u32 {
+            let text = match slot % 3 {
+                0 => "arbeitsvertrag frist kuendigung",
+                1 => "datenschutzrichtlinie speicherung",
+                _ => "allgemeiner abschnitt",
+            };
+            view.insert(ChunkSlot(slot), text).unwrap();
+        }
+        // Einige Slots bereinigen.
+        for slot in 0..30u32 {
+            view.retire(ChunkSlot(slot), seq(1));
+        }
+        view.purge(seq(1), None);
+        view.purge(seq(2), None);
+
+        let check = |v: &TextView, allowed: &RoaringBitmap| {
+            let expected = CorpusStats::over(allowed, &[&v.tail]);
+            assert_eq!(v.stats_over(allowed), expected);
+        };
+
+        // 1. Alle sichtbaren Slots (O(1)-Pfad).
+        let all: RoaringBitmap = (30..100).collect();
+        check(&view, &all);
+
+        // 2. Wenige ausgeschlossene Slots (Differenzpfad).
+        let few_excluded: RoaringBitmap = (33..100).collect();
+        check(&view, &few_excluded);
+
+        // 3. Viele ausgeschlossene Slots (Fallback auf CorpusStats::over).
+        let many_excluded: RoaringBitmap = (90..100).collect();
+        check(&view, &many_excluded);
+
+        // 4. Nach `remap`.
+        let mapping: BTreeMap<u32, u32> = (30..100).map(|s| (s, s - 30)).collect();
+        let remapped = view.remap(&mapping).unwrap();
+        let remapped_all: RoaringBitmap = (0..70).collect();
+        check(&remapped, &remapped_all);
+        let remapped_few: RoaringBitmap = (2..70).collect();
+        check(&remapped, &remapped_few);
+    }
+
+    /// S5: `freeze -> encode_csg2_text -> decode_csg2_text -> SegmentPostings` + Tail
+    /// liefert bei `search` bitgleiche Ergebnisse zu einem einzigen `TextTail`.
+    #[test]
+    fn restore_segment_postings_gleicht_tail() {
+        use contextra_store::csg2::{decode_csg2_text, encode_csg2_text};
+        use contextra_text::tail::SegmentPostings;
+        use contextra_text::{analyze_query, search, Bm25Params};
+        use std::collections::BTreeSet;
+
+        let mut full = TextTail::new(TextTailLimits::default());
+        let mut frozen_src = TextTail::new(TextTailLimits::default());
+        let mut delta = TextTail::new(TextTailLimits::default());
+
+        let docs = [
+            (0u32, "Arbeitsvertrag Regelung Datenschutzrichtlinie"),
+            (1u32, "Kündigungsfrist Probezeit Arbeitsvertrag"),
+            (2u32, "Datenschutzrichtlinie Auskunft Speicherung"),
+            (3u32, "Haftpflichtversicherungsvertrag Kündigungsfrist"),
+        ];
+        for (slot, text) in docs {
+            let a = analyze_text(text).unwrap();
+            full.insert(ChunkSlot(slot), &a).unwrap();
+            if slot < 2 {
+                frozen_src.insert(ChunkSlot(slot), &a).unwrap();
+            } else {
+                delta.insert(ChunkSlot(slot), &a).unwrap();
+            }
+        }
+
+        let (postings, lengths) = frozen_src.freeze(|_| true);
+        let (encoded, _, _) = encode_csg2_text(
+            TenantId::default(),
+            CatalogColId(1),
+            GenerationId(1),
+            &lengths,
+            &postings,
+            &BTreeSet::new(),
+            None,
+        )
+        .unwrap();
+        let (_, decoded_lengths, decoded_postings) =
+            decode_csg2_text(bytes::Bytes::from(encoded), "restore_test.csg", None).unwrap();
+        let segment = SegmentPostings::from_decoded(&decoded_lengths, &decoded_postings).unwrap();
+
+        let allowed: RoaringBitmap = [0u32, 1, 2, 3].into_iter().collect();
+        let q = analyze_query("Arbeitsvertrag Kündigungsfrist", &analyzer_config()).unwrap();
+        let params = Bm25Params::default();
+
+        let full_sources: [&dyn PostingSource; 1] = [&full];
+        let full_stats = CorpusStats::over(&allowed, &full_sources);
+        let expected = search(&full_sources, &q, &allowed, &full_stats, &params, 10).unwrap();
+
+        let split_sources: [&dyn PostingSource; 2] = [&segment, &delta];
+        let split_stats = CorpusStats::over(&allowed, &split_sources);
+        let got = search(&split_sources, &q, &allowed, &split_stats, &params, 10).unwrap();
+
+        assert_eq!(got.len(), expected.len());
+        for (g, e) in got.iter().zip(&expected) {
+            assert_eq!(g.slot, e.slot);
+            assert_eq!(g.score.to_bits(), e.score.to_bits());
+        }
     }
 }
 

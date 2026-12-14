@@ -166,7 +166,7 @@ impl EngineApplier {
             let Some(old) = self.view(tenant, col) else {
                 continue;
             };
-            let new = Arc::new(rekey_view(&old, gen, &manifests, seq));
+            let new = Arc::new(rekey_view(&old, gen, &manifests, seq)?);
             self.views.write().insert((tenant, col), new);
         }
         Ok(())
@@ -182,7 +182,7 @@ fn rekey_view(
     gen: GenerationId,
     manifests: &[(DocKey, DocumentManifest)],
     seq: CommitSeq,
-) -> CollectionView {
+) -> std::result::Result<CollectionView, ApplyInvariantViolation> {
     let new = CollectionView::new(old.tenant, old.col, gen);
     let old_st = old.state.read();
     {
@@ -220,10 +220,17 @@ fn rekey_view(
             .flatten()
             .map(|(from, to)| (from.as_u32(), to.as_u32()))
             .collect();
-        st.text.tail = old_st.text.tail.remap(&moved);
+        st.text = old_st
+            .text
+            .remap(&moved)
+            .map_err(|e| ApplyInvariantViolation {
+                seq,
+                op_index: 0,
+                reason: format!("TextView::remap fehlgeschlagen: {e}").into(),
+            })?;
         st.metadata = old_st.metadata.remap(&moved);
     }
-    new
+    Ok(new)
 }
 
 impl Default for EngineApplier {

@@ -14,7 +14,6 @@ pub mod medical_de;
 pub use legal_de::LegalDomainVocabulary;
 pub use medical_de::MedicalDomainVocabulary;
 
-use crate::morphology::normalize_umlauts;
 use std::collections::BTreeSet;
 
 // ANCHOR[contextra-text:DOM-001]
@@ -30,8 +29,8 @@ pub trait DomainVocabulary: Send + Sync {
 }
 
 pub(crate) struct ParsedVocabulary {
-    pub compound_stems: &'static [&'static str],
-    pub protected_terms: &'static [&'static str],
+    pub compound_stems: Vec<&'static str>,
+    pub protected_terms: Vec<&'static str>,
 }
 
 pub(crate) fn parse_domain_resource(raw: &'static str) -> ParsedVocabulary {
@@ -53,16 +52,20 @@ pub(crate) fn parse_domain_resource(raw: &'static str) -> ParsedVocabulary {
             continue;
         }
 
-        let norm = normalize_umlauts(trimmed);
-        if norm.len() < 2 {
+        // Ressourcendateien sind bereits kleingeschrieben und gefaltet; so entstehen
+        // `'static`-Slices direkt aus `include_str!` ohne `Box::leak`.
+        if trimmed.len() < 2
+            || trimmed
+                .chars()
+                .any(|c| c.is_uppercase() || matches!(c, 'ä' | 'ö' | 'ü' | 'ß'))
+        {
             continue;
         }
 
-        let leaked_str: &'static str = Box::leak(norm.into_boxed_str());
         match current_section {
-            "stems" => stems_vec.push(leaked_str),
-            "protected" => protected_vec.push(leaked_str),
-            _ => stems_vec.push(leaked_str),
+            "stems" => stems_vec.push(trimmed),
+            "protected" => protected_vec.push(trimmed),
+            _ => stems_vec.push(trimmed),
         }
     }
 
@@ -74,18 +77,37 @@ pub(crate) fn parse_domain_resource(raw: &'static str) -> ParsedVocabulary {
     let protected_set: BTreeSet<&'static str> = protected_vec.iter().copied().collect();
     stems_vec.retain(|stem| !protected_set.contains(stem));
 
-    let static_stems: &'static [&'static str] = Box::leak(stems_vec.into_boxed_slice());
-    let static_protected: &'static [&'static str] = Box::leak(protected_vec.into_boxed_slice());
-
     ParsedVocabulary {
-        compound_stems: static_stems,
-        protected_terms: static_protected,
+        compound_stems: stems_vec,
+        protected_terms: protected_vec,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Der Parser verwirft ungefaltete Zeilen stillschweigend; die eingebetteten Dateien
+    /// dürfen deshalb keine enthalten.
+    #[test]
+    fn ressourcen_enthalten_nur_gefaltete_eintraege() {
+        for raw in [
+            include_str!("../../data/legal_de.txt"),
+            include_str!("../../data/medical_de.txt"),
+        ] {
+            let rejected: Vec<&str> = raw
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.starts_with('#') && !l.starts_with('['))
+                .filter(|l| {
+                    l.len() == 1
+                        || l.chars()
+                            .any(|c| c.is_uppercase() || matches!(c, 'ä' | 'ö' | 'ü' | 'ß'))
+                })
+                .collect();
+            assert!(rejected.is_empty(), "verworfene Einträge: {rejected:?}");
+        }
+    }
 
     fn verify_vocabulary_invariants<V: DomainVocabulary>(vocab: &V, expected_id: &str) {
         assert_eq!(vocab.domain_id(), expected_id);

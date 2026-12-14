@@ -231,7 +231,106 @@ fn tail_entfernen_und_umschluesseln() {
     assert!(tail.approx_bytes() < bytes);
 
     // Reihenfolge der Ziel-Slots ist beliebig; die Listen bleiben aufsteigend.
-    let moved = tail.remap(&[(0, 7), (2, 3)].into_iter().collect());
+    let moved = tail.remap(&[(0, 7), (2, 3)].into_iter().collect()).unwrap();
     assert_eq!(slots(&moved), [3, 7]);
     assert_eq!(moved.totals(), tail.totals());
+}
+
+/// TX-5: Wörter unter 128 Byte, die an `max_depth = 8` scheitern, zählen in `splitter_limit_hits`.
+#[test]
+fn segmentgrenze_wird_in_splitter_limit_hits_gezaehlt() {
+    let mut out = Analysis::default();
+    // 9 bekannte Wörter aus `german_words.txt`, zusammen 34 Byte (< 128).
+    analyze(
+        "armdachglashaushofholzradtorwand",
+        &AnalyzerConfig::default(),
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(out.splitter_limit_hits, 1);
+    assert_eq!(out.terms.len(), 1);
+    assert_eq!(
+        out.terms.first().unwrap().as_str(),
+        "armdachglashaushofholzradtorwand"
+    );
+}
+
+/// S2a / TG-21: Golden-Liste deutscher Komposita (>= 500) und Negativfälle (>= 100) mit BLAKE3-Pin.
+/// Bekannte Abweichungen des Zerlegers stehen getrennt in `golden/compounds_de_deviations.tsv`.
+#[test]
+fn komposita_golden_liste_und_abweichungen() {
+    use contextra_text::morphology::{GermanCompoundSplitter, MorphologicalTokenizer};
+    use std::collections::BTreeMap;
+
+    const GOLDEN_RAW: &str = include_str!("golden/compounds_de.tsv");
+    const DEVIATIONS_RAW: &str = include_str!("golden/compounds_de_deviations.tsv");
+    const EXPECTED_GOLDEN_BLAKE3: &str =
+        "d04c8bf11fa0a892277fd705533542157f687e7dd2106b568c5ea1571f3a659c";
+
+    let actual_hash = blake3::hash(GOLDEN_RAW.as_bytes()).to_hex();
+    assert_eq!(
+        actual_hash.as_str(),
+        EXPECTED_GOLDEN_BLAKE3,
+        "Golden-Liste verändert! Aktueller BLAKE3: {}",
+        actual_hash
+    );
+
+    let mut deviations: BTreeMap<&str, &str> = BTreeMap::new();
+    for line in DEVIATIONS_RAW.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let (word, actual) = trimmed.split_once('\t').expect("TSV-Format Wort\\tIst");
+        assert!(
+            deviations.insert(word, actual).is_none(),
+            "doppelte Abweichung: {word}"
+        );
+    }
+
+    let splitter = GermanCompoundSplitter::new();
+    let mut compounds = 0usize;
+    let mut negatives = 0usize;
+    let mut unexpected = Vec::new();
+
+    for line in GOLDEN_RAW.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let (word, expected) = trimmed
+            .split_once('\t')
+            .expect("TSV-Format Wort\\tErwartet");
+        if expected.contains('+') {
+            compounds += 1;
+        } else {
+            assert_eq!(
+                word, expected,
+                "Negativfall muss auf sich selbst zeigen: {word}"
+            );
+            negatives += 1;
+        }
+        let got = splitter.decompose(word).join("+");
+        if let Some(&known_got) = deviations.get(word) {
+            assert_eq!(
+                got, known_got,
+                "bekannte Abweichung hat sich geändert für {word}: erwartet {known_got}, ist {got}"
+            );
+            assert_ne!(
+                got, expected,
+                "Abweichung für {word} ist behoben und muss aus compounds_de_deviations.tsv entfernt werden"
+            );
+        } else if got != expected {
+            unexpected.push(format!("{word}\t{got}\t(erwartet: {expected})"));
+        }
+    }
+
+    assert!(compounds >= 500, "zu wenige Komposita: {compounds}");
+    assert!(negatives >= 100, "zu wenige Negativfälle: {negatives}");
+    assert!(
+        unexpected.is_empty(),
+        "unerwartete Abweichungen ({}):\n{}",
+        unexpected.len(),
+        unexpected.join("\n")
+    );
 }

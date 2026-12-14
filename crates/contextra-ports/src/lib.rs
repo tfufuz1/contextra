@@ -130,6 +130,7 @@ mod dyn_safety {
     fn _assert_dyn_vfs(_: Option<&dyn Vfs>) {}
     fn _assert_dyn_egress_policy(_: Option<&dyn crate::policy::EgressPolicy>) {}
     fn _assert_dyn_backup_source(_: Option<&dyn BackupSource>) {}
+    fn _assert_dyn_sync_text_index(_: Option<&dyn SyncTextIndex>) {}
 
     #[test]
     fn test_ports_reexport_type_id_equality() {
@@ -190,6 +191,7 @@ mod dyn_safety {
         _assert_dyn_vfs(None);
         _assert_dyn_egress_policy(None);
         _assert_dyn_backup_source(None);
+        _assert_dyn_sync_text_index(None);
     }
 }
 

@@ -254,4 +254,119 @@ fn tail_ist_send_und_sync() {
     fn check<T: Send + Sync>() {}
     check::<TextTail>();
     check::<SegmentPostings>();
+    check::<Analysis>();
+}
+
+/// D-156: Standardwerte für BM25 sind k1 = 1,2 und b = 0,75.
+#[test]
+fn bm25_params_default_entspricht_d156() {
+    assert_eq!(Bm25Params::default(), Bm25Params { k1: 1.2, b: 0.75 });
+}
+
+/// `TextTail::remap` lehnt kollidierende Ziel-Slots und Überschreitungen von `max_slots` ab.
+#[test]
+fn remap_lehnt_doppelte_ziele_und_max_slots_ab() {
+    let mut tail = TextTail::new(TextTailLimits {
+        max_slots: 10,
+        max_bytes: 1 << 20,
+    });
+    tail.insert(ChunkSlot(0), &analysis("alpha")).unwrap();
+    tail.insert(ChunkSlot(1), &analysis("beta")).unwrap();
+
+    let duplicate = tail.remap(&[(0, 5), (1, 5)].into_iter().collect());
+    assert!(matches!(duplicate, Err(TextError::InvalidInput(_))));
+
+    let overflow = tail.remap(&[(0, 10)].into_iter().collect());
+    assert!(matches!(
+        overflow,
+        Err(TextError::CapacityExceeded {
+            requested: 11,
+            maximum: 10
+        })
+    ));
+}
+
+proptest::proptest! {
+    /// S5: `SegmentPostings::from_decoded` akzeptiert genau dann, wenn alle Invarianten gelten,
+    /// und scheitert sonst geschlossen mit `TextError::Corrupt`.
+    #[test]
+    fn prop_from_decoded_fail_closed_und_rundlauf(
+        raw_lengths in proptest::collection::vec((0u32..20, 0u32..100), 0..15),
+        raw_postings in proptest::collection::vec(
+            (
+                proptest::sample::select(vec!["alpha", "beta", "gamma", "delta"]),
+                proptest::collection::vec((0u32..20, 0u32..10), 0..10),
+            ),
+            0..8,
+        ),
+    ) {
+        let doc_lengths: Vec<(ChunkSlot, u32)> = raw_lengths
+            .iter()
+            .map(|&(s, l)| (ChunkSlot(s), l))
+            .collect();
+        let postings: Vec<(String, Vec<(ChunkSlot, u32)>)> = raw_postings
+            .iter()
+            .map(|(t, list)| {
+                (
+                    (*t).to_string(),
+                    list.iter().map(|&(s, tf)| (ChunkSlot(s), tf)).collect(),
+                )
+            })
+            .collect();
+
+        let lengths_ok = doc_lengths
+            .windows(2)
+            .all(|w| matches!(w, [a, b] if a.0 < b.0));
+        let mut seen_terms = std::collections::BTreeSet::new();
+        let terms_ok = postings.iter().all(|(t, _)| seen_terms.insert(t.as_str()));
+        let lists_ok = postings.iter().all(|(_, list)| {
+            list.windows(2).all(|w| matches!(w, [a, b] if a.0 < b.0))
+                && list.iter().all(|&(slot, tf)| {
+                    tf > 0 && doc_lengths.iter().any(|&(s, _)| s == slot)
+                })
+        });
+        let valid = lengths_ok && terms_ok && lists_ok;
+
+        let res = SegmentPostings::from_decoded(&doc_lengths, &postings);
+        if valid {
+            let seg = res.expect("gültige Segmenteingabe muss akzeptiert werden");
+            for &(slot, len) in &doc_lengths {
+                proptest::prop_assert_eq!(seg.doc_len(slot), Some(len));
+            }
+        } else {
+            proptest::prop_assert!(matches!(res, Err(TextError::Corrupt(_))));
+        }
+    }
+}
+
+/// S6: `TextTail` implementiert den synchronen Port `SyncTextIndex` (auch hinter `Arc<dyn SyncTextIndex>`).
+#[test]
+fn text_tail_implementiert_sync_text_index() {
+    use contextra_ports::SyncTextIndex;
+    use std::sync::Arc;
+
+    let mut tail = TextTail::new(TextTailLimits::default());
+    tail.insert(ChunkSlot(0), &analysis("arbeitsvertrag kuendigung"))
+        .unwrap();
+    tail.insert(ChunkSlot(1), &analysis("datenschutz speicherung"))
+        .unwrap();
+    tail.insert(ChunkSlot(2), &analysis("arbeitsvertrag probezeit"))
+        .unwrap();
+
+    let port: Arc<dyn SyncTextIndex> = Arc::new(tail);
+    let stats = port.stats();
+    assert_eq!(stats.num_documents, 3);
+    assert!(stats.num_tokens >= 6);
+    assert!(stats.memory_usage_bytes > 0);
+
+    // Slot 0 ausschließen: nur Slot 2 bleibt für "arbeitsvertrag".
+    let hits = port
+        .search_slots("arbeitsvertrag", 10, &|s| s.0 != 0)
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits.first().map(|&(s, _)| s), Some(ChunkSlot(2)));
+
+    // k == 0 wird fail-closed als InvalidInput abgewiesen.
+    let err = port.search_slots("arbeitsvertrag", 0, &|_| true);
+    assert!(err.is_err());
 }

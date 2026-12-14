@@ -25,11 +25,11 @@ pub struct LegalDomainVocabulary;
 
 impl DomainVocabulary for LegalDomainVocabulary {
     fn compound_stems(&self) -> &'static [&'static str] {
-        get_parsed_legal().compound_stems
+        &get_parsed_legal().compound_stems
     }
 
     fn protected_terms(&self) -> &'static [&'static str] {
-        get_parsed_legal().protected_terms
+        &get_parsed_legal().protected_terms
     }
 
     fn domain_id(&self) -> &'static str {
@@ -40,13 +40,13 @@ impl DomainVocabulary for LegalDomainVocabulary {
 // ANCHOR[contextra-text:DOM-003]
 /// Liefert den statischen Slice aller juristischen Komposita-Wortstämme.
 pub fn get_legal_compound_stems() -> &'static [&'static str] {
-    get_parsed_legal().compound_stems
+    &get_parsed_legal().compound_stems
 }
 
 // ANCHOR[contextra-text:DOM-004]
 /// Liefert den statischen Slice aller juristischen geschützten Begriffe.
 pub fn get_legal_protected_terms() -> &'static [&'static str] {
-    get_parsed_legal().protected_terms
+    &get_parsed_legal().protected_terms
 }
 
 // ANCHOR[contextra-text:DOM-005]

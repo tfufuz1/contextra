@@ -13,7 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
 use crate::error::{Result, TextError};
-use crate::morphology::{normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer};
+use crate::morphology::{normalize_umlauts, GermanCompoundSplitter};
 
 /// Version der Termbildung. Jede Änderung, die andere Terme erzeugt, hebt sie an.
 pub const ANALYZER_VERSION: u16 = 2;
@@ -102,7 +102,7 @@ pub struct Analysis {
     pub terms: Vec<Term>,
     /// Summe der Positionsinkremente.
     pub doc_len: u32,
-    /// Wörter, die für den Zerleger zu lang waren und ungeteilt blieben.
+    /// Wörter, die für den Zerleger zu lang waren oder die Segmentgrenze erreichten und ungeteilt blieben.
     pub splitter_limit_hits: u32,
 }
 
@@ -286,7 +286,10 @@ fn push_word(word: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<()>
         out.splitter_limit_hits = out.splitter_limit_hits.saturating_add(1);
         return Ok(());
     }
-    let parts = lexicon.splitter.decompose(&lower);
+    let (parts, hit_depth_limit) = lexicon.splitter.decompose_with_limit(&lower);
+    if hit_depth_limit && parts.len() == 1 {
+        out.splitter_limit_hits = out.splitter_limit_hits.saturating_add(1);
+    }
     if parts.len() > 1 {
         for part in parts {
             let part_folded = normalize_umlauts(part);

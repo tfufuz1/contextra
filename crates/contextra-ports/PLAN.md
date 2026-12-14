@@ -306,7 +306,7 @@ Hinweis: Inline-Testmodule zählen als abgedeckter Code und heben die Summe leic
 | `contextra-store` | ruft `CommitApplier` (`Noop` mit `applied_seq`, Schritt 9); verliert Schreib-API des Ports (Schritt 14) | `crates/contextra-store/PLAN.md` §14 |
 | `contextra-testkit` | `contract::commit_applier` (Schritt 9), Attrappen entfallen (Schritte 10, 15), Mocks folgen `StorageEngine` (Schritt 14) | `crates/contextra-testkit/PLAN.md` §14 |
 | `contextra-vector` | kein Port mehr (Schritt 15); behält `Clock`, `Rng`, `MetricsSink` | `crates/contextra-vector/PLAN.md` §14 |
-| `contextra-text` | Altimpls von `TextIndex` entfallen (Schritt 15); `StorageEngine`-Nutzung endet (Schritt 14) | `crates/contextra-text/PLAN.md` §14 |
+| `contextra-text` | synchroner `SyncTextIndex` bereitgestellt (S6); Altimpls von `TextIndex` entfallen mit S7 (Schritt 15) | `crates/contextra-text/PLAN.md` §14 |
 | `contextra-infer-http` | `EmbeddingProvider`, `From<EmbeddingError>` (Schritt 11); LLM-Impls entfallen (Schritt 13) | `crates/contextra-infer-http/PLAN.md` §14 |
 | `contextra-graph` | ✔ `SourceScope`, `GraphIndex` synchron; `StorageEngine` entfällt (`G7`, Schritt 14) | `crates/contextra-graph/PLAN.md` §14 |
 | `contextra-checkpoint` | ✔ `BackupSource` im Port; `Checkpoint`-Trait nach Zähler (Schritt 10) | `crates/contextra-checkpoint/PLAN.md` §14 |

@@ -681,3 +681,10 @@ Beschreibung, Behebung und Abnahmetest: `docs/PRODUKTSPEZIFIKATION.md` §4 (dort
 | `CX-01` | P2 | `contextra-engine/src/metrics_names.rs`: 12 `dead_code`-Warnungen; `cargo clippy` ohne `--no-deps` scheitert. | offen (`contextra-engine`) |
 | `CX-02` | P2 | `contextra-cli/tests/verify_erased.rs`: 10 `clippy::indexing_slicing`-Fehler bei `cargo clippy -p contextra-cli --all-targets`. | offen (`contextra-cli`) |
 | `CX-03` | P1 | `contextra-e2e::e2e_2_degraded_then_backfill`: scheitert weiterhin mit `"pending wurde nicht nachgeholt"` (`FA-01`/`FA-04`, `backfill_pending` liefert `CapabilityUnsupported`). | offen (`contextra-engine`, `contextra-mcp`) |
+
+## Kompositazerlegung (`contextra-text`, 14.12.2026)
+
+| ID | Sev | Befund | Status |
+| --- | --- | --- | --- |
+| `TX-7` | P2 | `GermanCompoundSplitter::new()` zerlegt 611 von 954 Golden-Komposita falsch oder gar nicht (9 von 258 Negativfällen weichen ab). `data/german_words.txt` (1 256 Zeilen) fehlen Grundwörter wie `abend`, `essen`; kurze Präfixe (`ab`, `end`) erzeugen Fehlzerlegungen (`abendblatt` → `ab+end+blatt`) und damit falsche Suchterme. Nutzen: Recall und Präzision deutscher Texte. Risiko: ändert die Terme (`ANALYZER_VERSION`); das Wörterbuch braucht eine lizenzklare Quelle, nicht die Golden-Liste selbst (sonst misst der Test nichts). | offen (Wortquelle ist eine Produktentscheidung) |
+

@@ -26,7 +26,7 @@ pub struct Bm25Params {
 
 impl Default for Bm25Params {
     fn default() -> Self {
-        Self { k1: 1.5, b: 0.75 }
+        Self { k1: 1.2, b: 0.75 }
     }
 }
 
@@ -164,39 +164,57 @@ pub fn search(
     } else {
         stats.total_len as f64 / stats.n as f64
     };
-    let mut streams: Vec<(f64, TermStream<'_>)> = Vec::with_capacity(terms.len());
+    struct TermPosting {
+        slot: u32,
+        source: usize,
+        tf: u32,
+    }
+    let mut term_hits: Vec<(f64, Vec<TermPosting>)> = Vec::with_capacity(terms.len());
     for term in terms {
-        let mut counting = TermStream::new(sources, term);
-        let mut df = 0u64;
-        while let Some(slot) = counting.head(allowed) {
-            counting.take(slot);
-            df += 1;
+        let mut stream = TermStream::new(sources, term);
+        let mut entries = Vec::new();
+        while let Some(slot) = stream.head(allowed) {
+            if let Some((source, tf)) = stream.take(slot) {
+                entries.push(TermPosting {
+                    slot: slot.0,
+                    source,
+                    tf,
+                });
+            }
         }
-        if df == 0 {
+        if entries.is_empty() {
             continue;
         }
+        let df = entries.len() as u64;
         let n = stats.n.max(df) as f64;
         let df = df as f64;
         let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
-        streams.push((idf, TermStream::new(sources, term)));
+        term_hits.push((idf, entries));
     }
 
+    let mut cursors: Vec<usize> = vec![0; term_hits.len()];
     let mut top: BinaryHeap<Reverse<Ranked>> = BinaryHeap::with_capacity(k.saturating_add(1));
-    while let Some(slot) = streams
-        .iter_mut()
-        .filter_map(|(_, s)| s.head(allowed))
+    while let Some(min_slot) = term_hits
+        .iter()
+        .zip(&cursors)
+        .filter_map(|((_, entries), &pos)| entries.get(pos).map(|e| e.slot))
         .min()
     {
+        let slot = ChunkSlot(min_slot);
         let mut score = 0.0;
-        for (idf, stream) in &mut streams {
-            let Some((source, tf)) = stream.take(slot) else {
+        for ((idf, entries), pos) in term_hits.iter().zip(&mut cursors) {
+            let Some(entry) = entries.get(*pos) else {
                 continue;
             };
+            if entry.slot != min_slot {
+                continue;
+            }
+            *pos += 1;
             let len = sources
-                .get(source)
+                .get(entry.source)
                 .and_then(|s| s.doc_len(slot))
                 .ok_or(TextError::Corrupt("Posting ohne Dokumentlänge"))?;
-            let tf = f64::from(tf);
+            let tf = f64::from(entry.tf);
             let norm = 1.0 - b + b * f64::from(len) / avgdl;
             score += *idf * (tf * (k1 + 1.0)) / (tf + k1 * norm);
         }
@@ -211,4 +229,136 @@ pub fn search(
         .into_iter()
         .map(|Reverse(Ranked(hit))| hit)
         .collect())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // Testmodul: gezielte Assertions über Proptest-Eingaben
+mod tests {
+    use super::*;
+    use crate::analyzer::{analyze, Analysis, AnalyzerConfig};
+    use crate::tail::{TextTail, TextTailLimits};
+    use proptest::prelude::*;
+
+    /// Eingefrorene Referenzimplementierung (Zweifachdurchlauf) für Bitgleichheitsprüfungen (SPEC-HO B1).
+    fn search_reference(
+        sources: &[&dyn PostingSource],
+        query: &[Term],
+        allowed: &RoaringBitmap,
+        stats: &CorpusStats,
+        params: &Bm25Params,
+        k: usize,
+    ) -> Result<Vec<SlotHit>> {
+        if k == 0 || k > MAX_SEARCH_K {
+            return Err(TextError::InvalidInput(format!(
+                "k muss zwischen 1 und {MAX_SEARCH_K} liegen, ist {k}"
+            )));
+        }
+        let Bm25Params { k1, b } = *params;
+        if !(k1.is_finite() && k1 >= 0.0 && (0.0..=1.0).contains(&b)) {
+            return Err(TextError::InvalidInput(format!(
+                "ungültige BM25-Parameter k1={k1}, b={b}"
+            )));
+        }
+        let mut terms: Vec<&Term> = query.iter().collect();
+        terms.sort_unstable();
+        terms.dedup();
+
+        let avgdl = if stats.n == 0 || stats.total_len == 0 {
+            1.0
+        } else {
+            stats.total_len as f64 / stats.n as f64
+        };
+        let mut streams: Vec<(f64, TermStream<'_>)> = Vec::with_capacity(terms.len());
+        for term in terms {
+            let mut counting = TermStream::new(sources, term);
+            let mut df = 0u64;
+            while let Some(slot) = counting.head(allowed) {
+                counting.take(slot);
+                df += 1;
+            }
+            if df == 0 {
+                continue;
+            }
+            let n = stats.n.max(df) as f64;
+            let df = df as f64;
+            let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
+            streams.push((idf, TermStream::new(sources, term)));
+        }
+
+        let mut top: BinaryHeap<Reverse<Ranked>> = BinaryHeap::with_capacity(k.saturating_add(1));
+        while let Some(slot) = streams
+            .iter_mut()
+            .filter_map(|(_, s)| s.head(allowed))
+            .min()
+        {
+            let mut score = 0.0;
+            for (idf, stream) in &mut streams {
+                let Some((source, tf)) = stream.take(slot) else {
+                    continue;
+                };
+                let len = sources
+                    .get(source)
+                    .and_then(|s| s.doc_len(slot))
+                    .ok_or(TextError::Corrupt("Posting ohne Dokumentlänge"))?;
+                let tf = f64::from(tf);
+                let norm = 1.0 - b + b * f64::from(len) / avgdl;
+                score += *idf * (tf * (k1 + 1.0)) / (tf + k1 * norm);
+            }
+            top.push(Reverse(Ranked(SlotHit { slot, score })));
+            if top.len() > k {
+                top.pop();
+            }
+        }
+        Ok(top
+            .into_sorted_vec()
+            .into_iter()
+            .map(|Reverse(Ranked(hit))| hit)
+            .collect())
+    }
+
+    proptest! {
+        /// S4b / SPEC-HO B1: Einzeldurchlauf liefert bitgleiche Scores zu `search_reference`.
+        #[test]
+        fn search_gleicht_referenz_bitgenau(
+            docs in prop::collection::vec((0u32..40, prop::collection::vec(0usize..6, 1..8)), 1..30),
+            allowed_mask in prop::collection::vec(0u32..40, 0..30),
+            query_idx in prop::collection::vec(0usize..6, 1..5),
+            k in 1usize..15,
+        ) {
+            let vocab = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"];
+            let cfg = AnalyzerConfig::default();
+            let mut tail_a = TextTail::new(TextTailLimits::default());
+            let mut tail_b = TextTail::new(TextTailLimits::default());
+            let mut analysis = Analysis::default();
+
+            for (i, (slot, words)) in docs.into_iter().enumerate() {
+                let text: String = words
+                    .into_iter()
+                    .map(|idx| vocab.get(idx).copied().unwrap_or("alpha"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                analyze(&text, &cfg, &mut analysis).unwrap();
+                let target = if i % 2 == 0 { &mut tail_a } else { &mut tail_b };
+                let _ = target.insert(ChunkSlot(slot), &analysis);
+            }
+            let allowed: RoaringBitmap = allowed_mask.into_iter().collect();
+            let sources: [&dyn PostingSource; 2] = [&tail_a, &tail_b];
+            let stats = CorpusStats::over(&allowed, &sources);
+            let q_text: String = query_idx
+                .into_iter()
+                .map(|idx| vocab.get(idx).copied().unwrap_or("alpha"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let q = crate::analyzer::analyze_query(&q_text, &cfg).unwrap();
+            let params = Bm25Params::default();
+
+            let got = search(&sources, &q, &allowed, &stats, &params, k).unwrap();
+            let expected = search_reference(&sources, &q, &allowed, &stats, &params, k).unwrap();
+            prop_assert_eq!(got.len(), expected.len());
+            for (g, e) in got.iter().zip(&expected) {
+                prop_assert_eq!(g.slot, e.slot);
+                prop_assert_eq!(g.score.to_bits(), e.score.to_bits());
+            }
+        }
+    }
 }

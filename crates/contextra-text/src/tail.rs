@@ -192,7 +192,25 @@ impl TextTail {
 
     /// Neuer Tail unter anderen Slot-Nummern (Generationswechsel). Slots ohne Zuordnung
     /// entfallen.
-    pub fn remap(&self, slots: &BTreeMap<u32, u32>) -> Self {
+    ///
+    /// # Errors
+    /// [`TextError::InvalidInput`], wenn zwei Quell-Slots auf denselben Ziel-Slot abbilden;
+    /// [`TextError::CapacityExceeded`], wenn ein Ziel-Slot `max_slots` erreicht oder überschreitet.
+    pub fn remap(&self, slots: &BTreeMap<u32, u32>) -> Result<Self> {
+        let mut targets = std::collections::BTreeSet::new();
+        for &to in slots.values() {
+            if to >= self.limits.max_slots {
+                return Err(TextError::CapacityExceeded {
+                    requested: (to as usize).saturating_add(1),
+                    maximum: self.limits.max_slots as usize,
+                });
+            }
+            if !targets.insert(to) {
+                return Err(TextError::InvalidInput(format!(
+                    "doppelter Ziel-Slot {to} bei TextTail::remap"
+                )));
+            }
+        }
         let mut out = Self::new(self.limits);
         for (term, list) in &self.postings {
             let mut mapped: Postings = list
@@ -226,7 +244,7 @@ impl TextTail {
         out.bytes = out
             .bytes
             .saturating_add(out.docs.len() * size_of::<Option<DocEntry>>());
-        out
+        Ok(out)
     }
 
     /// `(N, Σlen)` über alle aufgenommenen Slots. Als Anfragestatistik nur gültig, wenn
@@ -292,6 +310,50 @@ impl PostingSource for TextTail {
             .copied()
             .flatten()
             .map(|d| d.len)
+    }
+}
+
+impl contextra_ports::SyncTextIndex for TextTail {
+    fn search_slots(
+        &self,
+        query: &str,
+        k: usize,
+        allowed: &dyn Fn(ChunkSlot) -> bool,
+    ) -> contextra_types::Result<Vec<(ChunkSlot, f64)>> {
+        let terms =
+            crate::analyzer::analyze_query(query, &crate::analyzer::AnalyzerConfig::default())
+                .map_err(contextra_types::ContextraError::from)?;
+        let mut allowed_bitmap = RoaringBitmap::new();
+        for (idx, entry) in self.docs.iter().enumerate() {
+            if entry.is_some() {
+                if let Ok(raw) = u32::try_from(idx) {
+                    let slot = ChunkSlot(raw);
+                    if allowed(slot) {
+                        allowed_bitmap.insert(raw);
+                    }
+                }
+            }
+        }
+        let sources: [&dyn PostingSource; 1] = [self];
+        let stats = CorpusStats::over(&allowed_bitmap, &sources);
+        let hits = crate::search::search(
+            &sources,
+            &terms,
+            &allowed_bitmap,
+            &stats,
+            &crate::search::Bm25Params::default(),
+            k,
+        )
+        .map_err(contextra_types::ContextraError::from)?;
+        Ok(hits.into_iter().map(|h| (h.slot, h.score)).collect())
+    }
+
+    fn stats(&self) -> contextra_ports::TextIndexStats {
+        contextra_ports::TextIndexStats {
+            num_documents: usize::try_from(self.stats.n).unwrap_or(usize::MAX),
+            num_tokens: usize::try_from(self.stats.total_len).unwrap_or(usize::MAX),
+            memory_usage_bytes: self.bytes,
+        }
     }
 }
 
