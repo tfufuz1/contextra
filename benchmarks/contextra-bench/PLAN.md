@@ -121,6 +121,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-text` | bench Schritt 5 | `crates/contextra-text/PLAN.md` §14 |
 | `contextra-rank` | Kante entfällt (bench Schritt 1) | `crates/contextra-rank/PLAN.md` §14 |
 | `contextra-text`, `contextra-vector` | SPEC-HO B: Schritt 6 vor `text` S4b, Schritt 7 vor VEC-WP-60…62 | jeweilige `PLAN.md` §14 |
+| `contextra-engine` | SPEC-HO: Schritt 6 vor `engine` 30; Schritt 6/7 prüfen `DocumentWrite`-Aufrufe bei `contextra` 5 | `crates/contextra-engine/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
