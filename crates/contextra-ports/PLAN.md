@@ -75,6 +75,14 @@ Die Doc-Tests (`CommitApplier`, `ReadGate`, `LayerScanner` ×3) zählen hier nic
 
 **Ausgeschlossen durch Rev. 14.** Die Produktspezifikation (Rang 0) zählt „Reranker, eigene Modellinferenz, LLM im Produkt“ zu den nicht enthaltenen Fähigkeiten. `Reranker` bleibt als Trait, weil `D-127` und `D-138` ihn führen und er kein Risiko trägt; er bekommt keinen Arbeitsschritt. Alle LLM-Erzeugungs-Traits sind dagegen ohne Produktbezug (Schritt 13).
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| A2 KeyScope (16) | ✔ | ✗ | ✗ | – |
+| A4 (17) | ✔ | ✗ | ✗ | – |
+| B5 Scan (18) | – (ruht) | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
@@ -191,6 +199,8 @@ Keine Plattenformate. `DurableBatch` ist die In-Memory-Sicht eines `MFW5`-Frames
 9. **I-PORT-9** Jeder öffentliche Typ hat mindestens einen Produktionsnutzer außerhalb von `ports` und `testkit`.
 10. **I-PORT-10** Doc-Kommentare sind deutsch, ohne `FILE-CONTEXT`, `AI-TAG`, `ADR-`, `VETO-` und tote Pfade.
 
+SPEC-HO: Schritt 16 berührt die Löschschlüssel-Zuordnung (`KeyScope`, `D-101`), Wächter Golden-Roundtrip und Widerspruchstest; Schritt 17 die Generationstreue des Retire, Wächter `engine` 29.
+
 ## 9. Öffentliche API
 
 Ziel: Traits und ihre Datentypen; ≤ 50 `pub fn` (HEAD 38, Zähltest sichert das). Entfallen: `TxId`-Methoden und Schreibmethoden von `StorageEngine`, `supports_ssi_tracking`, `*_tracked`, `VectorIndex`, `TextIndex` samt Statistiktypen, `TextEmbeddingEngine`, `ContextSegment`, die Items aus `PP-7`, nach Schritt 13 die LLM-Traits und `BoxStream`. Die Prelude-Module `env`, `fs`, `index`, `inference`, `policy`, `observability` schrumpfen entsprechend; `index` behält `GraphIndex`, `policy` und `observability` entfallen mit ihren letzten Items. `API.md` ist generiert (Rang 6) und wird nach jedem Schritt neu erzeugt.
@@ -216,6 +226,9 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 13 | `F1.8` | **LLM-Traits entfernen**: `LlmTextGenerator`, `LlmTextGeneratorStreaming`, `TextGenerator`, `SegmentSynthesizer`, `BoxStream`, Abhängigkeit `futures-util`. **Vorbedingungen:** Engine-Auto-Extraktions-Tests entfernt, `mcp/config.rs` ohne Generator, `infer-http` ohne `OllamaClient`-Impls | Arch-Test: kein Treffer der Namen in `crates/` außerhalb Archiv (rot: Treffer in `engine`, `mcp`, `infer-http`, `testkit`) | `cargo tree -p contextra-ports` ohne `futures-util` | M | ≈ 150 Zeilen |
 | 14 | `RP-9` | **`StorageEngine` synchron und nur lesend** (`PE-6`, `PP-5`), Formen nach §5.2. **Vorbedingungen:** `text` liest nicht mehr über den Trait (Phase 2), `graph` ohne `StorageEngine` (`G7`), `testkit`-Attrappen zusammengeführt (`RP-6`) | Arch-Zähler „Aufrufer von `put`/`commit` außerhalb `store`/`testkit` = 0“ und „kein `BoxFuture` in `storage.rs`“ (rot) | `StorageEngine` ohne Schreibmethoden und ohne `async`; `store`-Tests grün | L | ≥ 150 Zeilen |
 | 15 | Phase 2 | **`PE-1` ausführen** (nach `RF-P1`): `vector_index.rs`, `text_index.rs` löschen; `testkit`-Attrappen, Engine-Testmock und `text`-Altimpls (`InvertedIndex`, `Bm25Scorer` als Port-Implementierer) entfernen. Falls Phase 2 `FrozenCollectionView::text_postings` ändert: Feld hier und in `store`/`engine` im selben PR | Arch-Test: kein `VectorIndex`/`TextIndex`/`TxId` in `ports` (rot: vorhanden) | Alle Partner bauen; `ports` ≈ −650 Zeilen | L | ≈ 654 Zeilen |
+| 16 | SPEC-HO A2 | `KeyScope` über `#[serde(try_from = "KeyScopeWire")]`; vorher prüfen, dass `KeyScope::new` keinen persistierten Scope und kein Journal-Replay ablehnt (Sortieren, Entdoppeln) | `key_scope_rejects_contradicting_rules_on_deserialize` (rot), Golden-Roundtrip bestehender Scopes | `cargo test -p contextra-ports -p contextra-store --locked` | S | 0 % |
+| 17 | SPEC-HO A4 | `StagedOp::Retire` trägt `GenerationId` (bzw. `SlotRef`); Gegenstück `store` 16, `engine` 29. Spätestens vor dem ersten Produktionsaufrufer von `compact_collection` | `staged_retire_carries_generation` (Kompilier- und Vertragstest) | `cargo test --workspace --locked` | M | 0 % |
+| 18 | SPEC-HO B5 | **Ruht**: Zero-Copy-Range-Scan statt `scan_prefix -> Vec<KvPair>` (Port-Bruch). Bedingung: Messung zeigt den Scan als Engpass | Baseline messen, Ergebnis in `evidence/` | Messwert dokumentiert, sonst kein Umbau | S | – |
 
 **Reihenfolge:** 6, 7, 8, 9 (Phase 0, jeweils unabhängig); 10, 11 (Phase 1); 12 nach 9 und 10 (sonst misst es veralteten Stand); 13 nach den Partner-Schritten in `engine`, `mcp`, `infer-http`; 14 nach Phase 2; 15 nach `RF-P1` und `text`-Schritt „Altimpl entfernen“. `Reranker` hat keinen Schritt (§3).
 
@@ -297,6 +310,8 @@ Hinweis: Inline-Testmodule zählen als abgedeckter Code und heben die Summe leic
 | `contextra-checkpoint` | ✔ `BackupSource` im Port; `Checkpoint`-Trait nach Zähler (Schritt 10) | `crates/contextra-checkpoint/PLAN.md` §14 |
 | `contextra-crypto` | nutzt `Vfs::write_atomic_private` (fail-closed, `D-123`); Test in Schritt 8 | `crates/contextra-crypto/PLAN.md` §14 |
 | `contextra-arch-tests` | Gates aus den Schritten 6, 10, 13, 14, 15 (ältere ✔) | `tests/arch/PLAN.md` §14 |
+| `contextra-engine` | SPEC-HO A4: Schritt 17 vor `engine` 29 | `crates/contextra-engine/PLAN.md` §14 |
+| `contextra-store` | SPEC-HO A2/A4: `store` 16 und Journal-Replay zu den Schritten 16, 17 | `crates/contextra-store/PLAN.md` §14 |
 
 Außerhalb der Tabelle: `contextra` und `contextra-mcp` nutzen `EmbeddingProvider`; `mcp/src/config.rs` verliert den Generator in Schritt 13. Beide Pläne führen `ports` nicht als Partnerzeile, die Änderungen sind dort Teil von `F1.8`.
 
@@ -315,3 +330,4 @@ Außerhalb der Tabelle: `contextra` und `contextra-mcp` nutzen `EmbeddingProvide
 | 11.12.2026 | `HEAD` | Schritte 3, 4, 5 erledigt; `BackupSource` synchron | `D-61`, `W-131`, `D-137`, `D-72` |
 | 2026-12-13 | `c66c4cdf1` | Abschnitt „Vorrang: Rev. 14“ ergänzt; nur Planänderung | `D-168` |
 | 2026-12-13 | `84b1f1294` | **Revision 3:** Coverage-Baseline gemessen (63,1 % Zeilen); Befunde `PP-1` bis `PP-7` (`Arc`-Lücke `set_readonly` mit Rot-Test, `Noop`-Vertragsbruch, Fehlerklasse im Embedding, `StorageEngine` asynchron, Index-Traits ohne Aufrufer, 13 Items ohne Nutzer, Kommentarhygiene); Entscheidungen `PE-1` bis `PE-9`; Schritte 6 bis 15 neu geschnitten (alte Schritte 6 bis 8 aufgegangen in 15, 14 und „Reranker ohne Schritt“); Rev.-14-Phasenzuordnung. Nur Planänderung, kein Code | `D-127`, `D-156`, `D-168`, `D-169` |
+| 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): neue Schritte 16–18, §3, §8, §14. | – |
