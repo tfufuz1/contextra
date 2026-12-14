@@ -186,6 +186,7 @@ Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und d
 | `contextra-checkpoint` | `backup`/`restore` (Schritt 5) | `crates/contextra-checkpoint/PLAN.md` §14 |
 | `contextra-e2e` | Binary-Vertrag (Schritt 2) | `tests/e2e/PLAN.md` §14 |
 | `contextra` | SPEC-HO A1a: Schritt 10 nach `contextra` 4 | `crates/contextra/PLAN.md` §14 |
+| `contextra-e2e` | SPEC-HO: `cli` 10 vor `e2e` 4 | `tests/e2e/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
