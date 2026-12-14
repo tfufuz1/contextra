@@ -312,6 +312,7 @@ Hinweis: Inline-Testmodule zählen als abgedeckter Code und heben die Summe leic
 | `contextra-arch-tests` | Gates aus den Schritten 6, 10, 13, 14, 15 (ältere ✔) | `tests/arch/PLAN.md` §14 |
 | `contextra-engine` | SPEC-HO A4: Schritt 17 vor `engine` 29 | `crates/contextra-engine/PLAN.md` §14 |
 | `contextra-store` | SPEC-HO A2/A4: `store` 16 und Journal-Replay zu den Schritten 16, 17 | `crates/contextra-store/PLAN.md` §14 |
+| `contextra-types` | SPEC-HO: `ports` 16 (`KeyScope`) unabhängig von `types` 6 | `crates/contextra-types/PLAN.md` §14 |
 
 Außerhalb der Tabelle: `contextra` und `contextra-mcp` nutzen `EmbeddingProvider`; `mcp/src/config.rs` verliert den Generator in Schritt 13. Beide Pläne führen `ports` nicht als Partnerzeile, die Änderungen sind dort Teil von `F1.8`.
 
