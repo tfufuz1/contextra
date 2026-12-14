@@ -13,6 +13,9 @@ description = "Contextra — Core storage, index, and transaction orchestrator e
 [package.metadata.contextra]
 ring = "3"
 
+[features]
+test-utils = []
+
 [dependencies]
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
@@ -23,6 +26,7 @@ contextra-text = { workspace = true }
 tracing = { workspace = true }
 contextra-crypto = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true }
 parking_lot = { workspace = true }
 rayon = "1"
@@ -47,6 +51,7 @@ path = "tests/document_lifecycle.rs"
 [[test]]
 name = "v3e_red"
 path = "tests/v3e_red.rs"
+required-features = ["test-utils"]
 
 [[test]]
 name = "catalog"
@@ -63,15 +68,22 @@ path = "tests/commit_crash.rs"
 [[test]]
 name = "commit_semantics"
 path = "tests/commit_semantics.rs"
+required-features = ["test-utils"]
 
 [[test]]
 name = "erase"
 path = "tests/erase.rs"
+required-features = ["test-utils"]
 
 [[test]]
 name = "erase_residue"
 path = "tests/erase_residue.rs"
+required-features = ["test-utils"]
 
 [[test]]
 name = "install_key_open"
 path = "tests/install_key_open.rs"
+
+[[test]]
+name = "filter_metadata_eval"
+path = "tests/filter_metadata_eval.rs"

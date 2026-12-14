@@ -23,50 +23,8 @@ pub struct AdaptiveEfPolicy {
 }
 
 impl AdaptiveEfPolicy {
-    /// Validating constructor for `AdaptiveEfPolicy`.
-    pub fn new(
-        min_ef: usize,
-        max_ef: usize,
-        growth_factor: f32,
-        convergence_window: usize,
-        stability_threshold: f32,
-    ) -> Result<Self> {
-        if min_ef == 0 {
-            return Err(VectorError::InvalidInput(
-                "min_ef must be greater than 0".into(),
-            ));
-        }
-        if max_ef < min_ef {
-            return Err(VectorError::InvalidInput(
-                "max_ef must be greater than or equal to min_ef".into(),
-            ));
-        }
-        if !growth_factor.is_finite() || growth_factor <= 1.0 {
-            return Err(VectorError::InvalidInput(
-                "growth_factor must be a finite float greater than 1.0".into(),
-            ));
-        }
-        if convergence_window == 0 {
-            return Err(VectorError::InvalidInput(
-                "convergence_window must be greater than 0".into(),
-            ));
-        }
-        if !stability_threshold.is_finite() || !(0.0..=1.0).contains(&stability_threshold) {
-            return Err(VectorError::InvalidInput(
-                "stability_threshold must be a finite float in range [0.0, 1.0]".into(),
-            ));
-        }
-        Ok(Self {
-            min_ef,
-            max_ef,
-            growth_factor,
-            convergence_window,
-            stability_threshold,
-        })
-    }
-
     /// Validates policy invariants.
-    pub fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if self.min_ef == 0 {
             return Err(VectorError::InvalidInput(
                 "min_ef must be greater than 0".into(),
@@ -135,7 +93,7 @@ pub struct AdaptiveEfStateMachine {
 
 impl AdaptiveEfStateMachine {
     /// Initializes a new state machine for adaptive search with target top-k.
-    pub fn new(policy: AdaptiveEfPolicy, k: usize) -> Self {
+    pub(crate) fn new(policy: AdaptiveEfPolicy, k: usize) -> Self {
         let initial_ef = policy.min_ef.max(k);
         Self {
             current_ef: initial_ef,
@@ -150,22 +108,12 @@ impl AdaptiveEfStateMachine {
     }
 
     /// Returns the active `ef_search` for the current expansion round.
-    pub fn current_ef(&self) -> usize {
+    pub(crate) fn current_ef(&self) -> usize {
         self.current_ef
     }
 
-    /// Returns the number of expansion rounds completed.
-    pub fn round_count(&self) -> usize {
-        self.round_count
-    }
-
-    /// Returns whether the state machine has reached a termination condition.
-    pub fn is_terminated(&self) -> bool {
-        self.is_terminated
-    }
-
     /// Returns the current execution statistics.
-    pub fn stats(&self) -> AdaptiveEfStats {
+    pub(crate) fn stats(&self) -> AdaptiveEfStats {
         AdaptiveEfStats {
             final_ef: self.current_ef,
             rounds: self.round_count,
@@ -177,7 +125,7 @@ impl AdaptiveEfStateMachine {
     ///
     /// Returns `true` if search should terminate (due to stability convergence or reaching `max_ef`),
     /// or `false` if another expansion round should be executed.
-    pub fn step(&mut self, current_top_k: &[ChunkSlot]) -> bool {
+    pub(crate) fn step(&mut self, current_top_k: &[ChunkSlot]) -> bool {
         if self.is_terminated {
             return true;
         }

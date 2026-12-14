@@ -151,6 +151,44 @@ impl BuildJob {
     }
 }
 
+/// Eingefrorene Sicht auf den Rohvektor-Bestand für den verschmolzenen `CSG2`-Flush (`E-3`, `D-99`).
+///
+/// Hält nur geteilte `FlatIndex`-Seiten und eine Präsenz-Bitmap ohne `skip`-Slots (G1) und
+/// ohne zurückgezogene Slots; `iter()` streamt ohne Gesamtkopie.
+pub struct FrozenVectors {
+    /// Distanzmetrik der Collection.
+    pub metric: DistanceMetric,
+    /// Vektordimension (`0`, falls leer).
+    pub dimension: usize,
+    /// Belegte Slots ohne `skip` und ohne `retired`.
+    pub present: RoaringBitmap,
+    slots: Vec<u32>,
+    flat: Option<FlatIndex>,
+}
+
+impl FrozenVectors {
+    /// Anzahl eingefrorener Vektoren.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// `true`, wenn keine Vektoren eingefroren sind.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    /// Streamt alle eingefrorenen `(ChunkSlot, &[f32])`-Paare in aufsteigender Slot-Reihenfolge.
+    pub fn iter(&self) -> impl Iterator<Item = (ChunkSlot, &[f32])> + '_ {
+        self.slots.iter().filter_map(|&slot| {
+            let cs = ChunkSlot(slot);
+            let vec_data = self.flat.as_ref()?.get_raw_vector(cs)?;
+            Some((cs, vec_data))
+        })
+    }
+}
+
 /// Fertiger Graph aus [`BuildJob::run`]; wird über [`VectorWriter::publish_build`] aktiv.
 pub struct BuiltGraph {
     hnsw: HnswIndex,
@@ -200,10 +238,38 @@ impl<'a> SearchRequest<'a> {
 /// Recall@10 mit ef=200 bei 0,82 (22k) bzw. 0,77 (30k), mit ef=800 bei 0,99 bzw. 0,98.
 pub const RECALL_EF_FLOOR: usize = 800;
 
+/// Standard-Zielrecall für die Selbstkalibrierung von `ef` (`E-7`, `VEC-WP-61`).
+pub const DEFAULT_TARGET_RECALL: f32 = 0.98;
+
+/// Zertifikat über das selbstkalibrierte `ef_search` eines veröffentlichten Graphen (`VEC-WP-60`/`61`).
+///
+/// Wird nach `publish_build` gegen den exakten Flat-Scan kalibriert; Stichprobenvektoren
+/// werden niemals auf Platte gespeichert.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EfCertificate {
+    /// Kalibriertes `ef_search` für `k = 10` auf dem ungefilterten Präfix.
+    pub ef: usize,
+    /// Ziel-Recall@10, gegen den kalibriert wurde (Standard `0.98`).
+    pub target_recall: f32,
+    /// Anzahl verwendeter Stichproben (max. 200).
+    pub sample_count: usize,
+    /// Deterministischer Seed für die Stichprobenauswahl.
+    pub seed: u64,
+}
+
 /// Empfohlenes `ef_search` für `k` Kandidaten: `max(4·k, RECALL_EF_FLOOR)`.
 #[must_use]
 pub fn recommended_ef(k: usize) -> usize {
-    k.saturating_mul(4).max(RECALL_EF_FLOOR)
+    recommended_ef_with_cert(k, None)
+}
+
+/// Empfohlenes `ef_search` unter Berücksichtigung eines optionalen [`EfCertificate`] (`VEC-WP-60`).
+///
+/// Ohne Zertifikat gilt `max(4·k, RECALL_EF_FLOOR)`.
+#[must_use]
+pub fn recommended_ef_with_cert(k: usize, cert: Option<EfCertificate>) -> usize {
+    let floor = cert.map_or(RECALL_EF_FLOOR, |c| c.ef);
+    k.saturating_mul(4).max(floor)
 }
 
 /// Magic-Bytes für Vektor-Segmentdateien (`VSEG`).
@@ -288,6 +354,17 @@ pub fn parse_segment_header(bytes: &[u8]) -> Result<SegmentHeader> {
     })
 }
 
+/// Wiederverwendbarer Arbeitsspeicher für [`VectorReader::search_into`] (`VEC-WP-23`).
+///
+/// Hält Scratch-Puffer für Flat-Scan, HNSW/ACORN-Traversierung und Tail-Zusammenführung;
+/// im eingeschwungenen Zustand allokiert die Suche damit nicht.
+#[derive(Debug, Default)]
+pub struct SearchScratch {
+    flat: crate::flat::FlatScratch,
+    hnsw: crate::hnsw::HnswScratch,
+    tail_hits: Vec<(ChunkSlot, f32)>,
+}
+
 /// Ergebnisvertrag (`VEC-WP-24`): gleiche Ablehnung auf allen Suchpfaden, unabhängig vom
 /// Inhalt von `allowed`.
 fn validate_request(req: &SearchRequest<'_>) -> Result<()> {
@@ -325,6 +402,8 @@ struct View {
     flat_threshold: usize,
     /// Gemeinsamer Zähler aller Stände eines Schreibers (`clone` teilt ihn).
     acorn_fallbacks: Arc<AtomicU64>,
+    /// Optionales Zertifikat über das selbstkalibrierte `ef_search` (`VEC-WP-61`).
+    ef_cert: Option<EfCertificate>,
 }
 
 impl View {
@@ -338,6 +417,7 @@ impl View {
             graph_len: 0,
             flat_threshold,
             acorn_fallbacks: Arc::new(AtomicU64::new(0)),
+            ef_cert: None,
         }
     }
 
@@ -364,13 +444,26 @@ impl View {
     ///   `min(k, |allowed ∩ [0, covered)|)` Treffer, fällt die ganze Anfrage auf (A) zurück
     ///   und `acorn_fallback_total` steigt.
     fn search(&self, req: &SearchRequest<'_>) -> Result<Vec<(ChunkSlot, f32)>> {
+        let mut scratch = SearchScratch::default();
+        let mut out = Vec::new();
+        self.search_into(req, &mut scratch, &mut out)?;
+        Ok(out)
+    }
+
+    fn search_into(
+        &self,
+        req: &SearchRequest<'_>,
+        scratch: &mut SearchScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        out.clear();
         validate_request(req)?;
         let Some(ref flat) = self.flat else {
-            return Ok(Vec::new());
+            return Ok(());
         };
         flat.check_dimension(req.query)?;
         if req.allowed.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
 
         let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
@@ -382,37 +475,43 @@ impl View {
             {
                 hnsw
             }
-            _ => return flat.search(req.query, req.k, req.allowed),
+            _ => {
+                return flat.search_into(req.query, req.k, req.allowed, &mut scratch.flat, out);
+            }
         };
 
-        let mut allowed_hnsw = req.allowed.clone();
-        allowed_hnsw.remove_range(self.covered..);
-        let mut results = Vec::with_capacity(req.k.saturating_mul(2));
-
-        if !allowed_hnsw.is_empty() {
-            let hits = hnsw.search_allowed_sync(req.query, req.k, &allowed_hnsw, req.ef)?;
-            let expected = usize::try_from(allowed_hnsw.len())
+        let hnsw_allowed_len = req.allowed.range_cardinality(0..self.covered);
+        if hnsw_allowed_len > 0 {
+            hnsw.search_allowed_prefix_into(req, self.covered, &mut scratch.hnsw, out)?;
+            let expected = usize::try_from(hnsw_allowed_len)
                 .unwrap_or(usize::MAX)
                 .min(req.k);
-            if hits.len() < expected {
+            if out.len() < expected {
                 self.acorn_fallbacks.fetch_add(1, Ordering::Relaxed);
-                return flat.search(req.query, req.k, req.allowed);
+                return flat.search_into(req.query, req.k, req.allowed, &mut scratch.flat, out);
             }
-            results.extend(hits);
         }
 
-        let mut allowed_tail = allowed_hnsw;
-        allowed_tail.clear();
-        allowed_tail |= req.allowed;
-        allowed_tail.remove_range(..self.covered);
-        if !allowed_tail.is_empty() {
-            results.extend(flat.search(req.query, req.k, &allowed_tail)?);
+        if req
+            .allowed
+            .range_cardinality(self.covered..flat.next_slot())
+            > 0
+        {
+            flat.search_range_into(
+                req.query,
+                req.k,
+                req.allowed,
+                self.covered,
+                &mut scratch.flat,
+                &mut scratch.tail_hits,
+            )?;
+            out.extend_from_slice(&scratch.tail_hits);
         }
 
         // Präfix und Tail sind disjunkt; es gibt keine Doppelten.
-        results.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        results.truncate(req.k);
-        Ok(results)
+        out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        out.truncate(req.k);
+        Ok(())
     }
 }
 
@@ -430,6 +529,17 @@ impl VectorReader {
         self.published.load().search(req)
     }
 
+    /// Wie [`Self::search`], schreibt nach `out` und nutzt `scratch` wieder (0 Allokationen im
+    /// eingeschwungenen Zustand, `VEC-WP-23`).
+    pub fn search_into(
+        &self,
+        req: &SearchRequest<'_>,
+        scratch: &mut SearchScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        self.published.load().search_into(req, scratch, out)
+    }
+
     /// Anzahl der Vektoren im veröffentlichten Snapshot.
     pub fn len(&self) -> usize {
         self.published.load().len()
@@ -443,6 +553,11 @@ impl VectorReader {
     /// Kennzahlen des veröffentlichten Snapshots.
     pub fn stats(&self) -> VectorStats {
         self.published.load().stats()
+    }
+
+    /// Liefert das aktuelle `ef`-Zertifikat des veröffentlichten Snapshots, falls kalibriert.
+    pub fn ef_certificate(&self) -> Option<EfCertificate> {
+        self.published.load().ef_cert
     }
 }
 
@@ -611,9 +726,137 @@ impl VectorWriter {
         self.work.retired_in_graph = retired_in_graph;
         self.work.graph_len = built.graph_len;
         self.work.hnsw = Some(Arc::new(built.hnsw));
+        self.work.ef_cert = None;
         self.generation = self.generation.wrapping_add(1);
         self.publish();
         Ok(PublishOutcome::Published)
+    }
+
+    /// Kalibriert `ef_search` gegen den exakten Flat-Scan auf bis zu `sample_count.min(200)`
+    /// deterministischen Stichproben (`VEC-WP-61`, Ziel-Recall `0.98`) und veröffentlicht das Zertifikat.
+    pub fn calibrate_ef(&mut self, sample_count: usize, seed: u64) -> Result<EfCertificate> {
+        use crate::types::Rng as _;
+
+        let (Some(flat), Some(hnsw)) = (self.work.flat.as_ref(), self.work.hnsw.as_ref()) else {
+            let cert = EfCertificate {
+                ef: RECALL_EF_FLOOR,
+                target_recall: DEFAULT_TARGET_RECALL,
+                sample_count: 0,
+                seed,
+            };
+            self.work.ef_cert = Some(cert);
+            self.publish();
+            return Ok(cert);
+        };
+        if self.work.covered == 0 {
+            let cert = EfCertificate {
+                ef: RECALL_EF_FLOOR,
+                target_recall: DEFAULT_TARGET_RECALL,
+                sample_count: 0,
+                seed,
+            };
+            self.work.ef_cert = Some(cert);
+            self.publish();
+            return Ok(cert);
+        }
+
+        let live_prefix: Vec<u32> = flat
+            .slots_from(0)
+            .take_while(|&s| s < self.work.covered)
+            .filter(|&s| !self.retired.contains(s))
+            .collect();
+        if live_prefix.is_empty() {
+            let cert = EfCertificate {
+                ef: RECALL_EF_FLOOR,
+                target_recall: DEFAULT_TARGET_RECALL,
+                sample_count: 0,
+                seed,
+            };
+            self.work.ef_cert = Some(cert);
+            self.publish();
+            return Ok(cert);
+        }
+
+        let n_samples = sample_count.min(200).min(live_prefix.len()).max(1);
+        let rng = layer_rng(seed);
+        let mut allowed = RoaringBitmap::new();
+        for &s in &live_prefix {
+            allowed.insert(s);
+        }
+
+        let mut samples: Vec<u32> = Vec::with_capacity(n_samples);
+        for _ in 0..n_samples {
+            let idx = usize::try_from(rng.next_u64() % (live_prefix.len() as u64)).unwrap_or(0);
+            if let Some(&slot) = live_prefix.get(idx) {
+                samples.push(slot);
+            }
+        }
+
+        const CALIB_K: usize = 10;
+        const EF_GRID: [usize; 6] = [32, 64, 128, 200, 400, RECALL_EF_FLOOR];
+
+        let mut flat_scratch = crate::flat::FlatScratch::default();
+        let mut hnsw_scratch = crate::hnsw::HnswScratch::default();
+        let mut truth_buf = Vec::new();
+        let mut hnsw_buf = Vec::new();
+
+        let mut truths: Vec<Vec<ChunkSlot>> = Vec::with_capacity(samples.len());
+        for &slot in &samples {
+            if let Some(q) = flat.get_raw_vector(ChunkSlot(slot)) {
+                flat.search_range_into(q, CALIB_K, &allowed, 0, &mut flat_scratch, &mut truth_buf)?;
+                truths.push(truth_buf.iter().map(|(s, _)| *s).collect());
+            } else {
+                truths.push(Vec::new());
+            }
+        }
+
+        let mut chosen_ef = RECALL_EF_FLOOR;
+        for &cand_ef in &EF_GRID {
+            let mut found = 0usize;
+            let mut total = 0usize;
+            for (&slot, truth) in samples.iter().zip(&truths) {
+                if truth.is_empty() {
+                    continue;
+                }
+                if let Some(q) = flat.get_raw_vector(ChunkSlot(slot)) {
+                    let req = SearchRequest::new(q, CALIB_K, &allowed).with_ef(cand_ef);
+                    hnsw.search_allowed_prefix_into(
+                        &req,
+                        self.work.covered,
+                        &mut hnsw_scratch,
+                        &mut hnsw_buf,
+                    )?;
+                    total = total.saturating_add(truth.len());
+                    found = found.saturating_add(
+                        truth
+                            .iter()
+                            .filter(|s| hnsw_buf.iter().any(|(h, _)| h == *s))
+                            .count(),
+                    );
+                }
+            }
+            if total > 0 {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "Recall-Verhältnis auf ≤ 2000 Treffern"
+                )]
+                let recall = found as f32 / total as f32;
+                if recall >= DEFAULT_TARGET_RECALL {
+                    chosen_ef = cand_ef;
+                    break;
+                }
+            }
+        }
+
+        let cert = EfCertificate {
+            ef: chosen_ef,
+            target_recall: DEFAULT_TARGET_RECALL,
+            sample_count: samples.len(),
+            seed,
+        };
+        self.work.ef_cert = Some(cert);
+        self.publish();
+        Ok(cert)
     }
 
     /// Gespeicherter `f32`-Rohvektor von `slot` im Arbeitsstand (zum Umschlüsseln und Einfrieren).
@@ -624,6 +867,90 @@ impl VectorWriter {
     /// Belegte Slots des Arbeitsstandes in aufsteigender Reihenfolge.
     pub fn slots(&self) -> impl Iterator<Item = u32> + '_ {
         self.work.flat.iter().flat_map(|flat| flat.slots_from(0))
+    }
+
+    /// Friert den aktuellen Bestand für den verschmolzenen `CSG2`-Flush ein (`E-3`, `D-99`).
+    ///
+    /// Slots in `skip` (G1-gesperrt) und zurückgezogene Slots erhalten keine Nutzbytes und
+    /// werden aus `FrozenVectors::present` entfernt.
+    pub fn freeze(&self, skip: &RoaringBitmap) -> FrozenVectors {
+        let Some(ref flat) = self.work.flat else {
+            return FrozenVectors {
+                metric: self.config.metric,
+                dimension: 0,
+                present: RoaringBitmap::new(),
+                slots: Vec::new(),
+                flat: None,
+            };
+        };
+        let mut present = RoaringBitmap::new();
+        let mut slots = Vec::new();
+        for slot in flat.slots_from(0) {
+            if !skip.contains(slot) && !self.retired.contains(slot) {
+                present.insert(slot);
+                slots.push(slot);
+            }
+        }
+        FrozenVectors {
+            metric: self.config.metric,
+            dimension: flat.dimension(),
+            present,
+            slots,
+            flat: Some(flat.clone()),
+        }
+    }
+
+    /// Stellt einen [`VectorWriter`] aus `CSG2`-dekodierten `(ChunkSlot, &[f32])`-Paaren
+    /// ohne HNSW-Neuaufbau wieder her (Kaltstart ohne Modell, `E-3`).
+    pub fn from_frozen<'a>(
+        config: VectorConfig,
+        entries: impl IntoIterator<Item = (ChunkSlot, &'a [f32])>,
+    ) -> Result<Self> {
+        let saved_tail_limit = config.tail_limit;
+        let mut writer = Self::new(VectorConfig {
+            tail_limit: usize::MAX,
+            ..config
+        });
+        for (slot, vec_data) in entries {
+            let _ = writer.insert(slot, vec_data)?;
+        }
+        writer.config.tail_limit = saved_tail_limit;
+        writer.publish();
+        Ok(writer)
+    }
+
+    /// Erzeugt einen kompaktierten [`VectorWriter`] der nächsten Generation (`SPEC §5.4`, `VEC-WP-32`).
+    ///
+    /// Übernimmt nur Slots in `keep` (ohne zurückgezogene Slots) und nummeriert sie dicht
+    /// über `old_to_new` um. Der alte Graph wird nicht übernommen (Neuaufbau erfolgt bei
+    /// Bedarf über `plan_build`); beim Drop des alten Schreibers werden dessen Puffer genullt.
+    pub fn compact_into(&self, old_to_new: &[u32], keep: &RoaringBitmap) -> Result<VectorWriter> {
+        let mut next = VectorWriter::new(self.config);
+        for old_slot in self.slots() {
+            if !keep.contains(old_slot) || self.retired.contains(old_slot) {
+                continue;
+            }
+            let slot_idx = usize::try_from(old_slot).map_err(|_| {
+                VectorError::InvalidInput(format!(
+                    "compact_into: Slot {old_slot} überschreitet usize"
+                ))
+            })?;
+            let Some(&new_slot) = old_to_new.get(slot_idx) else {
+                return Err(VectorError::InvalidInput(format!(
+                    "compact_into: fehlende Ziel-Slot-Zuordnung für Slot {old_slot}"
+                )));
+            };
+            if new_slot == u32::MAX {
+                return Err(VectorError::InvalidInput(format!(
+                    "compact_into: ungültiger Ziel-Slot u32::MAX für behaltenen Slot {old_slot}"
+                )));
+            }
+            if let Some(vec_data) = self.raw_vector(ChunkSlot(old_slot)) {
+                let _ = next.insert(ChunkSlot(new_slot), vec_data)?;
+            }
+        }
+        next.publish();
+        Ok(next)
     }
 
     /// Anzahl der im Arbeitsstand vom HNSW-Präfix abgedeckten Vektoren (inklusive Retires).
@@ -908,5 +1235,15 @@ impl VectorIndex {
     /// Rein lesende Suche im aktuellen Stand (`I-VEC-1`, `I-VEC-2`, `I-VEC-3`).
     pub fn search(&self, req: &SearchRequest<'_>) -> Result<Vec<(ChunkSlot, f32)>> {
         self.writer.search(req)
+    }
+
+    /// Wie [`Self::search`], schreibt nach `out` und nutzt `scratch` wieder (`VEC-WP-23`).
+    pub fn search_into(
+        &self,
+        req: &SearchRequest<'_>,
+        scratch: &mut SearchScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        self.writer.work.search_into(req, scratch, out)
     }
 }

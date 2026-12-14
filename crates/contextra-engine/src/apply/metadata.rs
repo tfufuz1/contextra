@@ -1,0 +1,383 @@
+//! Deterministischer Metadaten-Bitmap-Index je Collection-Sicht (`E-2`, `PLAN.md` Schritt 10).
+//!
+//! Bildet `Feld -> Wert -> RoaringBitmap` über `BTreeMap` ab und schneidet `allowed` im
+//! `QueryScope` **vor** jedem Score und Top-k.
+
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
+use contextra_store::record::MetadataScalar;
+use contextra_types::{ChunkSlot, FilterExpr};
+use roaring::RoaringBitmap;
+use serde_json::Value;
+
+/// Deterministischer Schlüssel für einen [`MetadataScalar`] im Bitmap-Index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MetaKey {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(u64),
+    Str(String),
+}
+
+impl MetaKey {
+    fn from_scalar(scalar: &MetadataScalar) -> Self {
+        match scalar {
+            MetadataScalar::Null => Self::Null,
+            MetadataScalar::Bool(b) => Self::Bool(*b),
+            MetadataScalar::Int(i) => Self::Int(*i),
+            MetadataScalar::FloatBits(bits) => Self::Float(*bits),
+            MetadataScalar::Str(s) => Self::Str(s.clone()),
+        }
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        match value {
+            Value::Null => Some(Self::Null),
+            Value::Bool(b) => Some(Self::Bool(*b)),
+            Value::Number(n) => {
+                if let Some(i) = n.as_i64() {
+                    Some(Self::Int(i))
+                } else {
+                    n.as_f64().map(|f| Self::Float(f.to_bits()))
+                }
+            }
+            Value::String(s) => Some(Self::Str(s.clone())),
+            Value::Array(_) | Value::Object(_) => None,
+        }
+    }
+
+    fn as_f64(&self) -> Option<f64> {
+        match self {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "D-93/filter-numeric: Vergleich mit JSON-f64 folgt serde_json::Number::as_f64"
+            )]
+            Self::Int(i) => Some(*i as f64),
+            Self::Float(bits) => Some(f64::from_bits(*bits)),
+            Self::Null | Self::Bool(_) | Self::Str(_) => None,
+        }
+    }
+}
+
+impl Ord for MetaKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Null, Self::Null) => Ordering::Equal,
+            (Self::Null, _) => Ordering::Less,
+            (_, Self::Null) => Ordering::Greater,
+            (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
+            (Self::Bool(_), _) => Ordering::Less,
+            (_, Self::Bool(_)) => Ordering::Greater,
+            (Self::Int(a), Self::Int(b)) => a.cmp(b),
+            (Self::Int(_), _) => Ordering::Less,
+            (_, Self::Int(_)) => Ordering::Greater,
+            (Self::Float(a), Self::Float(b)) => f64::from_bits(*a).total_cmp(&f64::from_bits(*b)),
+            (Self::Float(_), _) => Ordering::Less,
+            (_, Self::Float(_)) => Ordering::Greater,
+            (Self::Str(a), Self::Str(b)) => a.cmp(b),
+        }
+    }
+}
+
+impl PartialOrd for MetaKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CmpOp {
+    Gt,
+    Gte,
+    Lt,
+    Lte,
+}
+
+impl CmpOp {
+    fn matches(self, ord: Ordering) -> bool {
+        match self {
+            Self::Gt => ord == Ordering::Greater,
+            Self::Gte => matches!(ord, Ordering::Greater | Ordering::Equal),
+            Self::Lt => ord == Ordering::Less,
+            Self::Lte => matches!(ord, Ordering::Less | Ordering::Equal),
+        }
+    }
+}
+
+/// Invertierter Metadaten-Bitmap-Index einer Collection-Sicht (`E-2`).
+///
+/// Retirte Slots bleiben wie bei `acl_by_label` und `tainted` bis zum nächsten Cutover
+/// in den Bitmaps, damit laufende ältere Snapshots konsistent bleiben; die Sichtbarkeit
+/// steuert `VisTable::visible_bitmap(seq, max_slot)`.
+#[derive(Default)]
+pub(crate) struct MetadataIndex {
+    by_field: BTreeMap<String, BTreeMap<MetaKey, RoaringBitmap>>,
+    present_by_field: BTreeMap<String, RoaringBitmap>,
+}
+
+impl MetadataIndex {
+    /// Nimmt die Metadaten eines `ChunkRecord` für `slot` in den Index auf.
+    pub(crate) fn insert(&mut self, slot: ChunkSlot, metadata: &BTreeMap<String, MetadataScalar>) {
+        let raw = slot.as_u32();
+        for (field, scalar) in metadata {
+            let key = MetaKey::from_scalar(scalar);
+            self.by_field
+                .entry(field.clone())
+                .or_default()
+                .entry(key)
+                .or_default()
+                .insert(raw);
+            self.present_by_field
+                .entry(field.clone())
+                .or_default()
+                .insert(raw);
+        }
+    }
+
+    /// Baut den Index für eine neue Generation nach `CompactCutover` um (`moved: alt -> neu`).
+    pub(crate) fn remap(&self, moved: &BTreeMap<u32, u32>) -> Self {
+        let mut out = Self::default();
+        for (field, values) in &self.by_field {
+            let mut new_values = BTreeMap::new();
+            for (key, bm) in values {
+                let remapped = remap_bitmap(bm, moved);
+                if !remapped.is_empty() {
+                    new_values.insert(key.clone(), remapped);
+                }
+            }
+            if !new_values.is_empty() {
+                out.by_field.insert(field.clone(), new_values);
+            }
+        }
+        for (field, bm) in &self.present_by_field {
+            let remapped = remap_bitmap(bm, moved);
+            if !remapped.is_empty() {
+                out.present_by_field.insert(field.clone(), remapped);
+            }
+        }
+        out
+    }
+
+    /// Wertet `expr` auf der zulässigen Slot-Menge `universe` aus.
+    pub(crate) fn eval(&self, expr: &FilterExpr, universe: &RoaringBitmap) -> RoaringBitmap {
+        if universe.is_empty() {
+            return RoaringBitmap::new();
+        }
+        match expr {
+            FilterExpr::Eq { field, value } => self.eval_eq(field, value, universe),
+            FilterExpr::Ne { field, value } => universe - &self.eval_eq(field, value, universe),
+            FilterExpr::Gt { field, value } => self.eval_cmp(field, value, CmpOp::Gt, universe),
+            FilterExpr::Gte { field, value } => self.eval_cmp(field, value, CmpOp::Gte, universe),
+            FilterExpr::Lt { field, value } => self.eval_cmp(field, value, CmpOp::Lt, universe),
+            FilterExpr::Lte { field, value } => self.eval_cmp(field, value, CmpOp::Lte, universe),
+            FilterExpr::In { field, values } => self.eval_in(field, values, universe),
+            FilterExpr::NotIn { field, values } => {
+                universe - &self.eval_in(field, values, universe)
+            }
+            FilterExpr::Exists { field, exists } => {
+                let present = self
+                    .present_by_field
+                    .get(field)
+                    .map_or_else(RoaringBitmap::new, |bm| bm & universe);
+                if *exists {
+                    present
+                } else {
+                    universe - &present
+                }
+            }
+            FilterExpr::And(left, right) => {
+                let l = self.eval(left, universe);
+                self.eval(right, &l)
+            }
+            FilterExpr::Or(left, right) => self.eval(left, universe) | self.eval(right, universe),
+            FilterExpr::Not(inner) => universe - &self.eval(inner, universe),
+            _ => RoaringBitmap::new(),
+        }
+    }
+
+    fn eval_eq(&self, field: &str, value: &Value, universe: &RoaringBitmap) -> RoaringBitmap {
+        let Some(key) = MetaKey::from_json(value) else {
+            return RoaringBitmap::new();
+        };
+        self.by_field
+            .get(field)
+            .and_then(|vals| vals.get(&key))
+            .map_or_else(RoaringBitmap::new, |bm| bm & universe)
+    }
+
+    fn eval_in(&self, field: &str, values: &[Value], universe: &RoaringBitmap) -> RoaringBitmap {
+        let Some(field_vals) = self.by_field.get(field) else {
+            return RoaringBitmap::new();
+        };
+        let mut out = RoaringBitmap::new();
+        for value in values {
+            if let Some(key) = MetaKey::from_json(value) {
+                if let Some(bm) = field_vals.get(&key) {
+                    out |= bm;
+                }
+            }
+        }
+        out & universe
+    }
+
+    fn eval_cmp(
+        &self,
+        field: &str,
+        value: &Value,
+        op: CmpOp,
+        universe: &RoaringBitmap,
+    ) -> RoaringBitmap {
+        let Some(field_vals) = self.by_field.get(field) else {
+            return RoaringBitmap::new();
+        };
+        let mut out = RoaringBitmap::new();
+        match value {
+            Value::Number(n) => {
+                let Some(target) = n.as_f64() else {
+                    return out;
+                };
+                for (key, bm) in field_vals {
+                    if let Some(actual) = key.as_f64() {
+                        if actual
+                            .partial_cmp(&target)
+                            .is_some_and(|ord| op.matches(ord))
+                        {
+                            out |= bm;
+                        }
+                    }
+                }
+            }
+            Value::String(target) => {
+                for (key, bm) in field_vals {
+                    if let MetaKey::Str(actual) = key {
+                        if op.matches(actual.cmp(target)) {
+                            out |= bm;
+                        }
+                    }
+                }
+            }
+            _ => return out,
+        }
+        out & universe
+    }
+}
+
+fn remap_bitmap(bm: &RoaringBitmap, moved: &BTreeMap<u32, u32>) -> RoaringBitmap {
+    let mut out = RoaringBitmap::new();
+    for old_slot in bm {
+        if let Some(&new_slot) = moved.get(&old_slot) {
+            out.insert(new_slot);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn meta(entries: Vec<(&str, MetadataScalar)>) -> BTreeMap<String, MetadataScalar> {
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect()
+    }
+
+    #[test]
+    fn metadata_index_evaluates_all_operators_and_remaps() {
+        let mut idx = MetadataIndex::default();
+        idx.insert(
+            ChunkSlot(0),
+            &meta(vec![
+                ("lang", MetadataScalar::Str("rust".into())),
+                ("rating", MetadataScalar::Int(5)),
+                ("score", MetadataScalar::FloatBits(4.5f64.to_bits())),
+                ("active", MetadataScalar::Bool(true)),
+            ]),
+        );
+        idx.insert(
+            ChunkSlot(1),
+            &meta(vec![
+                ("lang", MetadataScalar::Str("python".into())),
+                ("rating", MetadataScalar::Int(3)),
+                ("active", MetadataScalar::Bool(false)),
+            ]),
+        );
+        idx.insert(ChunkSlot(2), &meta(vec![("empty", MetadataScalar::Null)]));
+
+        let mut universe = RoaringBitmap::new();
+        universe.insert_range(0..3);
+
+        let eq = idx.eval(
+            &FilterExpr::Eq {
+                field: "lang".into(),
+                value: json!("rust"),
+            },
+            &universe,
+        );
+        assert_eq!(eq.iter().collect::<Vec<_>>(), vec![0]);
+
+        let ne = idx.eval(
+            &FilterExpr::Ne {
+                field: "lang".into(),
+                value: json!("rust"),
+            },
+            &universe,
+        );
+        assert_eq!(ne.iter().collect::<Vec<_>>(), vec![1, 2]);
+
+        let gt = idx.eval(
+            &FilterExpr::Gt {
+                field: "rating".into(),
+                value: json!(3.5),
+            },
+            &universe,
+        );
+        assert_eq!(gt.iter().collect::<Vec<_>>(), vec![0]);
+
+        let lte_str = idx.eval(
+            &FilterExpr::Lte {
+                field: "lang".into(),
+                value: json!("python"),
+            },
+            &universe,
+        );
+        assert_eq!(lte_str.iter().collect::<Vec<_>>(), vec![1]);
+
+        let not_in = idx.eval(
+            &FilterExpr::NotIn {
+                field: "lang".into(),
+                values: vec![json!("rust")],
+            },
+            &universe,
+        );
+        assert_eq!(not_in.iter().collect::<Vec<_>>(), vec![1, 2]);
+
+        let exists_false = idx.eval(
+            &FilterExpr::Exists {
+                field: "rating".into(),
+                exists: false,
+            },
+            &universe,
+        );
+        assert_eq!(exists_false.iter().collect::<Vec<_>>(), vec![2]);
+
+        let moved = BTreeMap::from([(0, 10), (2, 20)]);
+        let remapped = idx.remap(&moved);
+        let mut new_uni = RoaringBitmap::new();
+        new_uni.insert(10);
+        new_uni.insert(20);
+        let after = remapped.eval(
+            &FilterExpr::Eq {
+                field: "active".into(),
+                value: json!(true),
+            },
+            &new_uni,
+        );
+        assert_eq!(after.iter().collect::<Vec<_>>(), vec![10]);
+    }
+}

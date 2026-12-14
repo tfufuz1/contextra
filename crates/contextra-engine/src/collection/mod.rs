@@ -5,6 +5,7 @@
 //! Lesepfad (`search/`) und den Kontext-Packer (`packer/`).
 
 mod purge;
+pub use purge::ErasureMarks;
 
 use contextra_store::record::ManifestSource;
 use std::collections::btree_map::Entry;
@@ -18,7 +19,8 @@ use contextra_store::record::{manifest_key, record_key, ChunkRecord, DocumentMan
 use contextra_store::LsmStorage;
 use contextra_types::{
     AwaitLevel, CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey,
-    ErrorClass, GenerationId, ModelMismatchDetail, Result, TenantId, TxId, MAX_SEARCH_K,
+    ErrorClass, FilterExpr, GenerationId, ModelMismatchDetail, Result, TenantId, TxId,
+    MAX_SEARCH_K,
 };
 
 use crate::apply::EngineApplier;
@@ -27,7 +29,7 @@ use crate::commit::prepare::{
 };
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
 use crate::engine::read_binding;
-use crate::erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureGate};
+use crate::erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate};
 use crate::packer::{pack_recall, PackCandidate, RecallContext, RecallOptions};
 use crate::search::{
     fuse_weighted, hydrate_once, run_signals_parallel, DegradePolicy, HydratedHit, Principal,
@@ -49,6 +51,7 @@ pub struct SearchQuery {
     pub degrade_policy: DegradePolicy,
     pub vector_weight: f64,
     pub text_weight: f64,
+    pub filter: Option<FilterExpr>,
 }
 
 impl SearchQuery {
@@ -63,6 +66,7 @@ impl SearchQuery {
             degrade_policy: DegradePolicy::BestEffortDegrade,
             vector_weight: DEFAULT_VECTOR_WEIGHT,
             text_weight: DEFAULT_TEXT_WEIGHT,
+            filter: None,
         }
     }
 }
@@ -94,12 +98,13 @@ pub struct ExplainResponse {
     pub total_slots: usize,
 }
 
-/// Ergebnis eines Bulk-Upserts (`AP-11`).
-#[derive(Debug, Clone, Default)]
+/// Ergebnis eines Bulk-Upserts (`AP-11`, `SPEC-HO A5`).
+#[must_use]
+#[derive(Debug, Default)]
 pub struct BulkOutcome {
     pub committed: usize,
     pub unchanged: usize,
-    pub failed: Vec<(DocKey, String)>,
+    pub failed: Vec<(DocKey, ContextraError)>,
 }
 
 /// Handle für alle Fachoperationen auf einer Collection.
@@ -112,6 +117,7 @@ pub struct CollectionHandle {
     pub(crate) storage: Arc<LsmStorage>,
     pub(crate) applier: Arc<EngineApplier>,
     pub(crate) erasure_gate: Arc<ErasureGate>,
+    pub(crate) erasure_config: ErasureConfig,
     pub(crate) install_key: Arc<InstallKey>,
 }
 
@@ -197,13 +203,17 @@ impl CollectionHandle {
             .await?
             .map(|m| self.without_retired(m));
         let existing_version = existing_manifest.as_ref().map(|m| m.version);
+        let vectors_changed = self.vectors_changed(existing_manifest.as_ref(), write);
 
         let prepared = prepare_write(
             self.tenant,
             self.col,
+            self.current_gen(),
+            &self.name,
             self.expected_dim,
             write,
             existing_manifest.as_ref(),
+            vectors_changed,
         )?;
 
         let Some(prepared) = prepared else {
@@ -230,6 +240,28 @@ impl CollectionHandle {
         }
 
         Ok(write_outcome)
+    }
+
+    /// Prüft, ob nachgereichte oder geänderte Vektoren vorliegen, die im `content_hash`
+    /// nicht abgebildet sind (`EX-23`).
+    fn vectors_changed(&self, existing: Option<&DocumentManifest>, write: &DocumentWrite) -> bool {
+        let Some(m) = existing else {
+            return false;
+        };
+        let Some(view) = self.applier.view(self.tenant, self.col) else {
+            return write.chunks.iter().any(|c| c.vector.is_some());
+        };
+        let st = view.state.read();
+        if m.chunk_slots.len() != write.chunks.len() {
+            return write.chunks.iter().any(|c| c.vector.is_some());
+        }
+        m.chunk_slots
+            .iter()
+            .zip(&write.chunks)
+            .any(|(&slot, chunk)| match chunk.vector.as_deref() {
+                Some(v) => st.vectors.raw(slot) != Some(v),
+                None => false,
+            })
     }
 
     /// Löscht ein Dokument atomar: `Retire` je `chunk_slot` + `DeleteManifest{expected_version}`.
@@ -264,7 +296,13 @@ impl CollectionHandle {
             }
         }
 
-        let request = prepare_delete(self.tenant, self.col, doc_key.clone(), &manifest);
+        let request = prepare_delete(
+            self.tenant,
+            self.col,
+            self.current_gen(),
+            doc_key.clone(),
+            &manifest,
+        );
         let outcome = self.storage.submit_commit(request).await;
         let write_outcome = map_commit_outcome(outcome, manifest.version.saturating_add(1))?;
         let seq = match write_outcome {
@@ -406,7 +444,7 @@ impl CollectionHandle {
     pub async fn search(&self, query: SearchQuery) -> Result<SearchResponse> {
         self.ensure_open()?;
         self.validate_query(&query)?;
-        let scope = self.build_scope(&query.principal, None, query.scope_opts)?;
+        let scope = self.build_scope(&query.principal, query.filter.as_ref(), query.scope_opts)?;
         // k ≤ MAX_SEARCH_K, daher kein Überlauf; saturating nur als zweite Linie.
         let candidate_k = query.k.saturating_mul(4).max(50);
 
@@ -517,38 +555,8 @@ impl CollectionHandle {
     }
 
     async fn erase_document(&self, doc_key: DocKey, level: AwaitLevel) -> Result<EraseOutcome> {
-        let manifest = self.read_existing_manifest_under_pin(&doc_key).await?;
-        // `Purged` erfasst auch frühere Fassungen und bereits retirte Dokumente.
-        let records = match level {
-            AwaitLevel::Purged => self.document_records(&doc_key).await?,
-            AwaitLevel::Accepted | AwaitLevel::Gated => Vec::new(),
-        };
-        if manifest.is_none() && records.is_empty() {
-            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
-        }
-        let mut affected_slots = 0;
-        if let Some(manifest) = manifest {
-            let slots = manifest.chunk_slots.clone();
-            affected_slots = slots.len();
-            let live = self.without_retired(manifest.clone());
-            let request = prepare_delete(self.tenant, self.col, doc_key.clone(), &live);
-            self.commit_erase_retire(request, &slots, manifest.version.saturating_add(1), level)
-                .await?;
-        }
-        let stage = match level {
-            AwaitLevel::Accepted => EraseStage::Retired,
-            AwaitLevel::Gated => EraseStage::Gated,
-            AwaitLevel::Purged => {
-                affected_slots = records.len();
-                let mut keys: Vec<_> = records.into_iter().map(|r| r.key).collect();
-                keys.push(manifest_key(self.tenant, self.col, &doc_key));
-                self.purge_keys(&doc_key, keys).await?
-            }
-        };
-        Ok(EraseOutcome {
-            stage,
-            affected_slots,
-        })
+        let (outcome, _) = self.erase_document_impl(doc_key, level).await?;
+        Ok(outcome)
     }
 
     async fn erase_slots(&self, slots: Vec<ChunkSlot>, level: AwaitLevel) -> Result<EraseOutcome> {
@@ -563,6 +571,7 @@ impl CollectionHandle {
         ops.extend(slots.iter().map(|&slot| StagedOp::Retire {
             tenant: self.tenant,
             col: self.col,
+            gen: self.current_gen(),
             slot,
         }));
         self.commit_erase_retire(CommitRequest::SubmitBatch { ops }, &slots, 0, level)
@@ -684,7 +693,7 @@ impl CollectionHandle {
             match self.upsert(w).await {
                 Ok(WriteOutcome::Committed { .. }) => outcome.committed += 1,
                 Ok(WriteOutcome::Unchanged { .. }) => outcome.unchanged += 1,
-                Err(e) => outcome.failed.push((key, e.to_string())),
+                Err(e) => outcome.failed.push((key, e)),
             }
         }
         outcome
@@ -711,12 +720,15 @@ impl CollectionHandle {
         Ok(seq)
     }
 
-    /// Prüft `k` und die Anfragedimension vor jeder Arbeit (`EN-4`, `EN-6`, `I-ENG-11`).
+    /// Prüft `k`, Filtergrenzen und die Anfragedimension vor jeder Arbeit (`EN-4`, `EN-6`, `I-ENG-11`).
     fn validate_query(&self, query: &SearchQuery) -> Result<()> {
         if query.k == 0 || query.k > MAX_SEARCH_K {
             return Err(ContextraError::InvalidInput(
                 format!("k={} außerhalb 1..={MAX_SEARCH_K}", query.k).into(),
             ));
+        }
+        if let Some(filter) = &query.filter {
+            filter.validate_bounds()?;
         }
         // `expected_dim == 0`: Dimension noch nicht gebunden (späte Bindung), keine Prüfung.
         if let Some(v) = query.vector.as_ref().filter(|_| self.expected_dim > 0) {
@@ -739,7 +751,7 @@ impl CollectionHandle {
     pub(crate) fn build_scope(
         &self,
         principal: &Principal,
-        filter_allowed: Option<&roaring::RoaringBitmap>,
+        filter: Option<&FilterExpr>,
         opts: ScopeOpts,
     ) -> Result<QueryScope> {
         // I-ENG-9: Der Handle besitzt den Mandanten; ein fremder Principal sieht nichts
@@ -755,7 +767,7 @@ impl CollectionHandle {
         QueryScope::build(
             pin,
             view,
-            filter_allowed,
+            filter,
             principal,
             Arc::clone(&self.erasure_gate),
             opts,
@@ -771,6 +783,35 @@ impl CollectionHandle {
         self.applier
             .view(self.tenant, self.col)
             .is_none_or(|v| v.state.read().vectors.is_idle())
+    }
+
+    /// Anteil der retirten Slots in der aktuellen Generation (`D-95`).
+    #[must_use]
+    pub fn retired_ratio(&self) -> f64 {
+        self.applier
+            .view(self.tenant, self.col)
+            .map_or(0.0, |v| v.retired_ratio())
+    }
+
+    /// `true`, wenn der Schwellwert `ErasureConfig::compact_retired_ratio` erreicht ist (`D-95`).
+    #[must_use]
+    pub fn compaction_due(&self) -> bool {
+        self.retired_ratio() >= self.erasure_config.compact_retired_ratio
+    }
+
+    /// Verdichtet die Collection, sobald `compaction_due()` erreicht ist (`D-95`).
+    /// Liefert `Ok(true)`, wenn verdichtet wurde, `Ok(false)`, wenn kein Bedarf bestand oder ein
+    /// paralleler Schreibzugriff Vorrang hatte (`Conflict`).
+    pub async fn compact_if_due(&self) -> Result<bool> {
+        self.ensure_open()?;
+        if !self.compaction_due() {
+            return Ok(false);
+        }
+        match self.storage.compact_collection(self.tenant, self.col).await {
+            Ok(_) => Ok(true),
+            Err(ContextraError::Conflict(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     async fn read_existing_manifest_under_pin(
@@ -895,5 +936,102 @@ mod tests {
             assert!(versuche <= 200, "HNSW-Aufbau nicht angestoßen");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    #[tokio::test]
+    async fn bulk_failure_keeps_error_class() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        }))
+        .await
+        .unwrap();
+        let name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 2, b"fp-v1")
+            .await
+            .unwrap();
+        // Ungültige Vektordimension -> ContextraError::InvalidInput bleibt erhalten.
+        let bad = DocumentWrite {
+            collection: name,
+            doc_key: DocKey::try_new(b"bad".to_vec()).unwrap(),
+            chunks: vec![IngestChunk {
+                chunk_index: 0,
+                section_id: "s".to_string(),
+                text: "text".to_string(),
+                vector: Some(vec![1.0, 2.0, 3.0]),
+                metadata: BTreeMap::new(),
+                flags: RecordFlags::new(false, 0),
+            }],
+            source: ManifestSource {
+                uri: "mem://bad".to_string(),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: BTreeSet::new(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: b"fp-v1".to_vec(),
+            ingested_at_ms: 0,
+        };
+        let outcome = col.bulk_upsert(vec![bad]).await;
+        assert_eq!(outcome.failed.len(), 1);
+        assert_eq!(
+            outcome.failed[0].1.class(),
+            contextra_types::ErrorClass::Input
+        );
+    }
+
+    #[tokio::test]
+    async fn compaction_triggers_at_retired_ratio() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = EngineConfig::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        });
+        cfg.erasure.compact_retired_ratio = 0.5;
+        let engine = Engine::open(cfg).await.unwrap();
+        let name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+            .await
+            .unwrap();
+
+        for i in 0..4 {
+            col.insert(DocumentWrite {
+                collection: name.clone(),
+                doc_key: DocKey::try_new(format!("d{i}").into_bytes()).unwrap(),
+                chunks: vec![IngestChunk {
+                    chunk_index: 0,
+                    section_id: "s".to_string(),
+                    text: format!("inhalt {i}"),
+                    vector: None,
+                    metadata: BTreeMap::new(),
+                    flags: RecordFlags::new(false, 0),
+                }],
+                source: ManifestSource {
+                    uri: format!("mem://d{i}"),
+                    mime: "text/plain".to_string(),
+                    pages: 1,
+                },
+                acl_labels: BTreeSet::new(),
+                expected_version: ExpectedVersion::Absent,
+                embedding_fingerprint: Vec::new(),
+                ingested_at_ms: 0,
+            })
+            .await
+            .unwrap();
+        }
+        assert!(!col.compaction_due());
+        assert!(!col.compact_if_due().await.unwrap());
+
+        for i in 0..2 {
+            let k = DocKey::try_new(format!("d{i}").into_bytes()).unwrap();
+            col.delete(&k, ExpectedVersion::Any).await.unwrap();
+        }
+        assert!(col.retired_ratio() >= 0.5);
+        assert!(col.compaction_due());
+        assert!(col.compact_if_due().await.unwrap());
+        assert!(!col.compaction_due());
     }
 }

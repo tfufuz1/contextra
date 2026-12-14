@@ -34,10 +34,14 @@ fn insert(writer: &mut VectorWriter, slot: u32) -> InsertOutcome {
     writer.insert(ChunkSlot(slot), &vector_for(slot)).unwrap()
 }
 
-fn vector_for(slot: u32) -> Vec<f32> {
-    (0..DIM)
+fn vec_for(slot: u32, dim: usize) -> Vec<f32> {
+    (0..dim)
         .map(|d| ((slot as f32) * 0.37 + d as f32 * 1.3).sin())
         .collect()
+}
+
+fn vector_for(slot: u32) -> Vec<f32> {
+    vec_for(slot, DIM)
 }
 
 fn assert_send_sync<T: Send + Sync>() {}
@@ -251,4 +255,84 @@ fn search_rejects_invalid_requests_on_every_path() {
             Err(VectorError::DimensionMismatch { .. })
         ));
     }
+}
+
+#[test]
+fn recommended_ef_without_certificate_is_floor() {
+    use contextra_vector::{
+        recommended_ef, recommended_ef_with_cert, EfCertificate, RECALL_EF_FLOOR,
+    };
+
+    assert_eq!(recommended_ef(10), RECALL_EF_FLOOR);
+    assert_eq!(recommended_ef_with_cert(10, None), RECALL_EF_FLOOR);
+    assert_eq!(recommended_ef_with_cert(300, None), 1_200);
+
+    let cert = EfCertificate {
+        ef: 64,
+        target_recall: 0.98,
+        sample_count: 50,
+        seed: 1,
+    };
+    assert_eq!(recommended_ef_with_cert(10, Some(cert)), 64);
+    assert_eq!(recommended_ef_with_cert(30, Some(cert)), 120);
+}
+
+#[test]
+fn calibrate_ef_publishes_certificate_and_holds_recall() {
+    use std::sync::atomic::AtomicBool;
+
+    let dim = 32;
+    let n = 400u32;
+    let mut writer = VectorWriter::new(VectorConfig {
+        metric: DistanceMetric::Cosine,
+        flat_threshold: 50,
+        tail_limit: 500,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    for s in 0..n {
+        let _ = writer.insert(ChunkSlot(s), &vec_for(s, dim)).unwrap();
+    }
+    let job = writer.build_job(n).unwrap();
+    let built = job.run(&AtomicBool::new(false)).unwrap();
+    let _ = writer.publish_build(built).unwrap();
+
+    assert!(writer.reader().ef_certificate().is_none());
+    let cert = writer.calibrate_ef(50, 42).unwrap();
+    assert!(cert.sample_count <= 50 && cert.sample_count > 0);
+    assert!(cert.ef >= 32);
+    assert_eq!(writer.reader().ef_certificate(), Some(cert));
+}
+
+#[test]
+fn freeze_skips_g1_and_from_frozen_restores_without_rebuild() {
+    let dim = 16;
+    let mut writer = VectorWriter::new(VectorConfig {
+        metric: DistanceMetric::Cosine,
+        flat_threshold: 100,
+        tail_limit: 50,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    for s in 0..30u32 {
+        let _ = writer.insert(ChunkSlot(s), &vec_for(s, dim)).unwrap();
+    }
+    writer.retire(ChunkSlot(5)).unwrap();
+    let mut skip = RoaringBitmap::new();
+    skip.insert(10);
+    skip.insert(20);
+
+    let frozen = writer.freeze(&skip);
+    assert_eq!(frozen.len(), 27);
+    assert!(!frozen.present.contains(5));
+    assert!(!frozen.present.contains(10));
+    assert!(!frozen.present.contains(20));
+    assert!(frozen.present.contains(0));
+
+    let restored = VectorWriter::from_frozen(writer.config(), frozen.iter()).unwrap();
+    assert_eq!(restored.len(), 27);
+    assert_eq!(restored.hnsw_covered(), 0);
+    let reader = restored.reader();
+    let hits = reader
+        .search(&SearchRequest::new(&vec_for(0, dim), 3, &frozen.present))
+        .unwrap();
+    assert_eq!(hits.first().map(|h| h.0), Some(ChunkSlot(0)));
 }

@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use contextra_store::txn::SnapshotGuard;
-use contextra_types::{CommitSeq, Result, TenantId};
+use contextra_types::{CommitSeq, FilterExpr, Result, TenantId};
 use roaring::RoaringBitmap;
 
 use crate::apply::views::{CollectionView, ReaderGuard};
@@ -83,7 +83,7 @@ impl QueryScope {
     pub(crate) fn build(
         pin: SnapshotGuard,
         view: Arc<CollectionView>,
-        filter_allowed: Option<&RoaringBitmap>,
+        filter: Option<&FilterExpr>,
         principal: &Principal,
         gate: Arc<ErasureGate>,
         opts: ScopeOpts,
@@ -96,12 +96,7 @@ impl QueryScope {
         let max_slot = view.next_slot.load(std::sync::atomic::Ordering::Acquire);
         let mut allowed = view.vis.visible_bitmap(seq, max_slot);
 
-        // 2. Optionaler FilterIndex-Schnitt.
-        if let Some(filter_bm) = filter_allowed {
-            allowed &= filter_bm;
-        }
-
-        // 3. ACL-Filter (D-54): Dokument ohne Label erlaubt, sonst Schnitt nicht leer.
+        // 2. ACL-Filter (D-54), Taint-Ausschluss, G1-Sperre und Metadatenfilter (`E-2`).
         {
             let state = view.state.read();
             let mut acl_allowed = state.no_acl.clone();
@@ -112,14 +107,19 @@ impl QueryScope {
             }
             allowed &= &acl_allowed;
 
-            // 4. Taint-Ausschluss.
+            // Taint-Ausschluss.
             if opts.exclude_tainted {
                 allowed -= &state.tainted;
             }
 
-            // 5. G1-gesperrte Slots (ErasureGate).
+            // G1-gesperrte Slots (ErasureGate).
             let blocked = gate.blocked_bitmap(principal.tenant, view.col, view.gen);
             allowed -= &blocked;
+
+            // Metadatenfilter vor Score und Top-k (`E-2`).
+            if let Some(expr) = filter {
+                allowed = state.metadata.eval(expr, &allowed);
+            }
         }
 
         Ok(Self {

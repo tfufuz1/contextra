@@ -59,12 +59,61 @@ impl HnswIndexCore {
         Ok(Cow::Owned(conns))
     }
 
-    pub fn compute_insert(&self, id: ChunkSlot, vector: &[f32]) -> Result<PreparedInsert> {
+    /// Schreibt die Verbindungen von `idx` auf `layer` in `out` (0 Allokationen im RAM-Steady-State).
+    pub(super) fn resolve_connections_into(
+        &self,
+        idx: usize,
+        layer: usize,
+        ctx: &SearchContext<'_>,
+        out: &mut Vec<u32>,
+    ) -> Result<()> {
+        out.clear();
+        let base_batch_idx = ctx.mmap_node_count.saturating_add(ctx.nodes.len());
+        if idx >= base_batch_idx {
+            let prepared_offset = idx.saturating_sub(base_batch_idx);
+            if let Some(prepared) = ctx.prior_prepared.get(prepared_offset) {
+                if let Some(conns) = prepared.final_connections.get(layer) {
+                    out.extend_from_slice(conns);
+                }
+                return Ok(());
+            }
+        }
+
+        if let Some(mmap) = ctx.mmap {
+            if idx < ctx.mmap_node_count {
+                let record = mmap.get_node_record(idx)?;
+                *out = mmap.get_connections(&record, layer)?;
+                return Ok(());
+            }
+            let ram_idx = idx.saturating_sub(ctx.mmap_node_count);
+            if let Some(bmap) = ctx.backlink_map {
+                if let Some(conns) = bmap.get(ram_idx, layer) {
+                    out.extend_from_slice(conns);
+                    return Ok(());
+                }
+            }
+            ctx.arena
+                .read_ram_node_connections_into(ram_idx, layer, self.cold.config.m, out);
+            return Ok(());
+        }
+
+        if let Some(bmap) = ctx.backlink_map {
+            if let Some(conns) = bmap.get(idx, layer) {
+                out.extend_from_slice(conns);
+                return Ok(());
+            }
+        }
+        ctx.arena
+            .read_ram_node_connections_into(idx, layer, self.cold.config.m, out);
+        Ok(())
+    }
+
+    pub(crate) fn compute_insert(&self, id: ChunkSlot, vector: &[f32]) -> Result<PreparedInsert> {
         let mut batch_ctx = BatchContext::new(self);
         self.compute_insert_with_context(id, vector, 0, &mut [], &mut batch_ctx)
     }
 
-    pub fn compute_insert_with_context(
+    pub(crate) fn compute_insert_with_context(
         &self,
         id: ChunkSlot,
         vector: &[f32],
@@ -388,10 +437,11 @@ impl HnswIndexCore {
     /// Returns [`VectorError::Index`] if the arena is out of step with the RAM nodes or a
     /// backlink targets a missing node; nothing is modified in that case. Arena allocation
     /// errors are propagated and the node is not appended.
-    pub fn apply_insert(&self, prepared: PreparedInsert, tx_id: u64) -> Result<()> {
+    pub(crate) fn apply_insert(&self, prepared: PreparedInsert, tx_id: u64) -> Result<()> {
         let node = HnswNode {
             doc_id: prepared.doc_id,
             vector: prepared.vector_data,
+            #[cfg(test)]
             max_layer: prepared.new_layer,
             committed_tx: tx_id,
         };
@@ -460,7 +510,8 @@ impl HnswIndexCore {
         self.apply_insert(prepared, tx_id)
     }
 
-    pub fn connectivity_score(&self) -> f64 {
+    #[cfg(test)]
+    pub(crate) fn connectivity_score(&self) -> f64 {
         let deleted = self.hot.deleted_count.load(Ordering::SeqCst);
         let mmap_count = self
             .cold
@@ -474,82 +525,5 @@ impl HnswIndexCore {
             return 1.0;
         }
         (1.0 - deleted as f64 / total as f64).max(0.0)
-    }
-
-    /// Prüft die Graph-Konnektivität (`INV-VEC-CONNECTIVITY-1`):
-    /// Verifiziert mittels BFS auf Layer 0, dass alle aktiven (nicht gelöschten) Knoten
-    /// vom aktuellen Entry-Point aus erreichbar sind.
-    ///
-    /// # Errors
-    /// Gibt [`VectorError::Conflict`][crate::error::VectorError::Conflict]
-    /// mit Fehlermeldung `"connectivity"` zurück, falls der Graph isolierte aktive Knoten
-    /// aufweist oder kein Einstiegspunkt für vorhandene Knoten existiert.
-    pub fn check_connectivity(&self) -> crate::error::Result<()> {
-        let doc_map = self.hot.doc_to_node.read();
-        let deleted = self.cold.deleted_nodes.read();
-
-        let active_nodes: ahash::AHashSet<usize> = doc_map
-            .values()
-            .filter(|&idx| !deleted.contains(idx as u64))
-            .collect();
-
-        if active_nodes.is_empty() {
-            return Ok(());
-        }
-
-        let ep = match self.hot.get_entry_point() {
-            Some(ep) if !deleted.contains(ep as u64) => ep,
-            _ => {
-                return Err(crate::error::VectorError::Conflict(
-                    "connectivity: no valid entry point found for active nodes".to_string(),
-                ));
-            }
-        };
-
-        let mmap_count = self
-            .cold
-            .mmap_index
-            .read()
-            .as_ref()
-            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-            .unwrap_or(0);
-        let m = self.cold.config.m;
-
-        let mut reachable = ahash::AHashSet::with_capacity(active_nodes.len());
-        let mut queue = std::collections::VecDeque::new();
-
-        reachable.insert(ep);
-        queue.push_back(ep);
-
-        while let Some(current) = queue.pop_front() {
-            let conns = if current < mmap_count {
-                let mmap_guard = self.cold.mmap_index.read();
-                if let Some(mmap) = mmap_guard.as_ref() {
-                    mmap.connections_lossy(current, 0)
-                } else {
-                    Vec::new()
-                }
-            } else {
-                let ram_idx = current - mmap_count;
-                self.hot.arena.get_ram_node_connections(ram_idx, 0, m)
-            };
-
-            for n in conns {
-                let n_usize = n as usize;
-                if reachable.insert(n_usize) {
-                    queue.push_back(n_usize);
-                }
-            }
-        }
-
-        for &node_idx in &active_nodes {
-            if !reachable.contains(&node_idx) {
-                return Err(crate::error::VectorError::Conflict(
-                    "connectivity: isolated active node unreachable from entry point".to_string(),
-                ));
-            }
-        }
-
-        Ok(())
     }
 }

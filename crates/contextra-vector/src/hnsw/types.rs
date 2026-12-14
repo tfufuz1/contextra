@@ -1,13 +1,17 @@
 use roaring::RoaringTreemap;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::error::Result;
+#[cfg(test)]
 use crate::error::VectorError;
 use crate::types::ChunkSlot;
 use parking_lot::{Mutex, RwLock};
 
 use super::arena::HnswArena;
 use super::config::HnswConfig;
+#[cfg(test)]
 use super::sq8_bias::Sq8Bias;
 
 /// Sentinel-Wert für ungültigen / nicht gesetzten Entry-Point in HNSW.
@@ -27,11 +31,22 @@ pub enum VectorData {
     U8(Vec<u8>),
 }
 
+impl Drop for VectorData {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        match self {
+            Self::F32(v) => v.zeroize(),
+            Self::U8(v) => v.zeroize(),
+        }
+    }
+}
+
 /// A node in the HNSW graph.
 #[derive(Debug)]
 pub struct HnswNode {
     pub(crate) doc_id: ChunkSlot,
     pub(crate) vector: VectorData,
+    #[cfg(test)]
     pub(crate) max_layer: usize,
     pub(crate) committed_tx: u64,
 }
@@ -62,8 +77,10 @@ impl Ord for Candidate {
     }
 }
 
+#[cfg(test)]
 pub struct RebuildGuard<'a>(pub &'a AtomicBool, pub &'a parking_lot::Condvar);
 
+#[cfg(test)]
 impl<'a> Drop for RebuildGuard<'a> {
     fn drop(&mut self) {
         // NOTE: SeqCst guarantees all threads observing rebuilding flag observe completed rebuild state.
@@ -75,36 +92,6 @@ impl<'a> Drop for RebuildGuard<'a> {
 /// HNSW (Hierarchical Navigable Small World) vector index.
 pub struct HnswIndex {
     pub(crate) inner: std::sync::Arc<HnswIndexCore>,
-}
-
-/// Marks a multi-step graph mutation as requiring repair if dropped before `finish`.
-pub struct MutationGuard<'a> {
-    needs_repair: &'a AtomicBool,
-    finished: bool,
-}
-
-impl<'a> MutationGuard<'a> {
-    /// Starts a mutation guard.
-    #[must_use]
-    pub fn new(needs_repair: &'a AtomicBool) -> Self {
-        Self {
-            needs_repair,
-            finished: false,
-        }
-    }
-
-    /// Successfully finishes the mutation.
-    pub fn finish(mut self) {
-        self.finished = true;
-    }
-}
-
-impl Drop for MutationGuard<'_> {
-    fn drop(&mut self) {
-        if !self.finished {
-            self.needs_repair.store(true, Ordering::Release);
-        }
-    }
 }
 
 /// WP-V4 RCU-Entwurf & Stopp-Punkt (D-15 / INV-VEC-ZEROIZE-1):
@@ -140,15 +127,15 @@ pub struct HnswHotCore {
     pub ram_entry_point: AtomicU32,
     pub max_layer: AtomicU64,
     pub ml: f64,
-    pub layer_seed: AtomicU64,
+    #[cfg(test)]
     pub deleted_count: AtomicU64,
     pub write_mutex: Mutex<()>,
+    #[cfg(test)]
     pub last_tx_id: AtomicU64,
+    #[cfg(test)]
     pub rebuilding: AtomicBool,
+    #[cfg(test)]
     pub rebuild_condvar: parking_lot::Condvar,
-    pub rebuild_mutex: Mutex<()>,
-    /// Wird bei einer abgebrochenen mehrstufigen Graphmutation gesetzt.
-    pub needs_repair: AtomicBool,
     /// Guards the meaning of node indices (N9-VECTOR-2). Searches hold it shared from entry point
     /// selection to result assembly; whatever renumbers nodes (rebuild swap, mmap load or removal)
     /// holds it exclusively. Rank: after `write_mutex`, before `nodes`. Never acquired recursively.
@@ -162,37 +149,12 @@ pub struct HnswHotCore {
     pub arena: HnswArena,
 }
 
-impl HnswIndexCore {
-    /// Sets the random seed used for HNSW layer selection during insertions.
-    pub fn set_layer_seed(&self, seed: u64) {
-        // NOTE: Relaxed ordering is sufficient for independent pseudo-random seed updates.
-        self.hot.layer_seed.store(seed, Ordering::Relaxed);
-    }
-
-    /// Returns the metrics sink.
-    pub fn metrics_sink(&self) -> std::sync::Arc<dyn crate::types::MetricsSink> {
-        self.cold.metrics_sink.read().clone()
-    }
-
-    /// Sets the metrics sink.
-    pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn crate::types::MetricsSink>) {
-        *self.cold.metrics_sink.write() = sink;
-    }
-
-    /// Returns the clock instance used by this index.
-    pub fn clock(&self) -> std::sync::Arc<dyn crate::types::Clock> {
-        self.cold.clock.read().clone()
-    }
-
-    /// Sets the clock instance.
-    pub fn set_clock(&self, clock: std::sync::Arc<dyn crate::types::Clock>) {
-        *self.cold.clock.write() = clock;
-    }
-}
+#[cfg(test)]
+impl HnswIndexCore {}
 
 impl HnswHotCore {
     #[inline]
-    pub fn get_entry_point(&self) -> Option<usize> {
+    pub(crate) fn get_entry_point(&self) -> Option<usize> {
         // NOTE: Acquire ensures visibility of nodes and layers created prior to publishing entry point.
         let ep = self.entry_point.load(Ordering::Acquire);
         if ep == SENTINEL_NO_ENTRY_POINT {
@@ -203,7 +165,7 @@ impl HnswHotCore {
     }
 
     #[inline]
-    pub fn set_entry_point(&self, ep: Option<usize>) {
+    pub(crate) fn set_entry_point(&self, ep: Option<usize>) {
         let val = ep
             .and_then(contextra_types::try_narrow::<_, u32>)
             .unwrap_or(SENTINEL_NO_ENTRY_POINT);
@@ -212,7 +174,7 @@ impl HnswHotCore {
     }
 
     #[inline]
-    pub fn get_ram_entry_point(&self) -> Option<usize> {
+    pub(crate) fn get_ram_entry_point(&self) -> Option<usize> {
         // NOTE: Acquire ensures visibility of RAM nodes linked before entry point publication.
         let ep = self.ram_entry_point.load(Ordering::Acquire);
         if ep == SENTINEL_NO_ENTRY_POINT {
@@ -231,7 +193,7 @@ impl HnswHotCore {
     }
 
     #[inline]
-    pub fn set_ram_entry_point(&self, ep: Option<usize>) {
+    pub(crate) fn set_ram_entry_point(&self, ep: Option<usize>) {
         let val = ep
             .and_then(contextra_types::try_narrow::<_, u32>)
             .unwrap_or(SENTINEL_NO_ENTRY_POINT);
@@ -239,7 +201,12 @@ impl HnswHotCore {
         self.ram_entry_point.store(val, Ordering::Release);
     }
 
-    pub fn get_ram_node_connections(&self, ram_idx: usize, layer: usize, m: usize) -> Vec<u32> {
+    pub(crate) fn get_ram_node_connections(
+        &self,
+        ram_idx: usize,
+        layer: usize,
+        m: usize,
+    ) -> Vec<u32> {
         self.arena.get_ram_node_connections(ram_idx, layer, m)
     }
 }
@@ -248,21 +215,30 @@ pub struct HnswColdCore {
     pub config: HnswConfig,
     pub validation_error: Option<String>,
     pub quantizer: RwLock<Option<crate::quantize::ScalarQuantizer>>,
+    #[cfg(test)]
     pub sq8_bias: RwLock<Sq8Bias>,
     pub mmap_index: RwLock<Option<crate::persistence::MmapIndex>>,
     /// Durability-Zustand (INV-VEC-FSYNC-1): vergiftet nach fsync/rename-Fehler.
+    #[cfg(test)]
     pub durability: crate::persistence::durable::DurabilityState,
     /// Serialisiert parallele `save`-Aufrufe (Lock-Rang L1, vor `write_mutex`).
+    #[cfg(test)]
     pub save_mutex: Mutex<()>,
+    #[cfg(test)]
     pub rebuild_count: AtomicU64,
     pub visited_dead_nodes: AtomicU64,
     pub deleted_nodes: RwLock<RoaringTreemap>,
     /// Document-level erase mask. Arc swapping keeps the search hot path read-only.
+    #[cfg(test)]
     pub erased_docs: RwLock<std::sync::Arc<std::collections::BTreeSet<ChunkSlot>>>,
     pub rng: std::sync::Arc<dyn crate::types::Rng>,
+    #[cfg(test)]
     pub clock: RwLock<std::sync::Arc<dyn crate::types::Clock>>,
+    #[cfg(test)]
     pub metrics_sink: RwLock<std::sync::Arc<dyn crate::types::MetricsSink>>,
+    #[cfg(test)]
     pub last_rebuild_nanos: AtomicU64,
+    #[cfg(test)]
     pub consecutive_rapid_rebuilds: AtomicU32,
     #[cfg(test)]
     pub fault_injection_insert_target: AtomicU64,
@@ -276,31 +252,23 @@ pub struct HnswIndexCore {
     pub cold: HnswColdCore,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum RebuildStatus {
     /// Kein Rebuild läuft oder geplant.
     Idle,
     /// Rebuild läuft gerade im Hintergrund.
     Running,
-    /// Rebuild wurde getriggert, startet bald.
-    Pending,
-}
-
-/// Result of a persistent document erasure operation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ErasureReceipt {
-    pub generation: u64,
-    pub ram_zeroized: bool,
-    pub on_disk_rewritten: bool,
 }
 
 impl HnswIndex {
     /// Creates a new HNSW index with explicit random number generator and clock injection for full determinism (B11).
-    pub fn try_new_with_rng_and_clock(
+    pub(crate) fn try_new_with_rng_and_clock(
         config: HnswConfig,
         rng: std::sync::Arc<dyn crate::types::Rng>,
         clock: std::sync::Arc<dyn crate::types::Clock>,
     ) -> Result<Self> {
+        let _ = &clock;
         config.validate()?;
         let ml = 1.0 / (config.m as f64).ln();
 
@@ -313,39 +281,49 @@ impl HnswIndex {
                     ram_entry_point: AtomicU32::new(SENTINEL_NO_ENTRY_POINT),
                     max_layer: AtomicU64::new(0),
                     ml,
-                    layer_seed: AtomicU64::new(DEFAULT_LAYER_SEED),
+                    #[cfg(test)]
                     deleted_count: AtomicU64::new(0),
                     write_mutex: Mutex::new(()),
+                    #[cfg(test)]
                     last_tx_id: AtomicU64::new(0),
+                    #[cfg(test)]
                     rebuilding: AtomicBool::new(false),
+                    #[cfg(test)]
                     rebuild_condvar: parking_lot::Condvar::new(),
-                    rebuild_mutex: Mutex::new(()),
                     layout_lock: RwLock::new(()),
                     #[cfg(test)]
                     after_traversal_hook: Mutex::new(None),
                     #[cfg(test)]
                     before_traversal_hook: Mutex::new(None),
-                    needs_repair: AtomicBool::new(false),
                     arena: HnswArena::new(),
                 },
                 cold: HnswColdCore {
                     config,
                     validation_error: None,
                     quantizer: RwLock::new(None),
+                    #[cfg(test)]
                     sq8_bias: RwLock::new(Sq8Bias::default()),
                     mmap_index: RwLock::new(None),
+                    #[cfg(test)]
                     durability: crate::persistence::durable::DurabilityState::new(),
+                    #[cfg(test)]
                     save_mutex: Mutex::new(()),
+                    #[cfg(test)]
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
+                    #[cfg(test)]
                     erased_docs: RwLock::new(
                         std::sync::Arc::new(std::collections::BTreeSet::new()),
                     ),
                     rng,
+                    #[cfg(test)]
                     clock: RwLock::new(clock),
+                    #[cfg(test)]
                     metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
+                    #[cfg(test)]
                     last_rebuild_nanos: AtomicU64::new(0),
+                    #[cfg(test)]
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
@@ -359,7 +337,7 @@ impl HnswIndex {
     /// Creates a new HNSW index with an explicit random number generator for deterministic testing or custom seeding.
     ///
     /// Uses [`MonotonicCounterClock`] by default (never `SystemTime`).
-    pub fn try_new_with_rng(
+    pub(crate) fn try_new_with_rng(
         config: HnswConfig,
         rng: std::sync::Arc<dyn crate::types::Rng>,
     ) -> Result<Self> {
@@ -377,14 +355,16 @@ impl HnswIndex {
     }
 
     /// Creates a new HNSW index.
+    #[cfg(test)]
     #[deprecated(
         note = "Nutze try_new() für sofortige Fehlererkennung — new() versteckt Konfigurationsfehler bis zum ersten insert()/search()"
     )]
-    pub fn new(config: HnswConfig) -> Self {
+    pub(crate) fn new(config: HnswConfig) -> Self {
         let validation_error = config.validate().err().map(|e| e.to_string());
         let ml = 1.0 / (config.m as f64).ln();
         let rng: std::sync::Arc<dyn crate::types::Rng> =
             std::sync::Arc::new(crate::types::layer_rng(DEFAULT_LAYER_SEED));
+        #[cfg(test)]
         let clock: std::sync::Arc<dyn crate::types::Clock> =
             std::sync::Arc::new(super::clock::MonotonicCounterClock::default());
 
@@ -397,39 +377,49 @@ impl HnswIndex {
                     ram_entry_point: AtomicU32::new(SENTINEL_NO_ENTRY_POINT),
                     max_layer: AtomicU64::new(0),
                     ml,
-                    layer_seed: AtomicU64::new(DEFAULT_LAYER_SEED),
+                    #[cfg(test)]
                     deleted_count: AtomicU64::new(0),
                     write_mutex: Mutex::new(()),
+                    #[cfg(test)]
                     last_tx_id: AtomicU64::new(0),
+                    #[cfg(test)]
                     rebuilding: AtomicBool::new(false),
+                    #[cfg(test)]
                     rebuild_condvar: parking_lot::Condvar::new(),
-                    rebuild_mutex: Mutex::new(()),
                     layout_lock: RwLock::new(()),
                     #[cfg(test)]
                     after_traversal_hook: Mutex::new(None),
                     #[cfg(test)]
                     before_traversal_hook: Mutex::new(None),
-                    needs_repair: AtomicBool::new(false),
                     arena: HnswArena::new(),
                 },
                 cold: HnswColdCore {
                     config,
                     validation_error,
                     quantizer: RwLock::new(None),
+                    #[cfg(test)]
                     sq8_bias: RwLock::new(Sq8Bias::default()),
                     mmap_index: RwLock::new(None),
+                    #[cfg(test)]
                     durability: crate::persistence::durable::DurabilityState::new(),
+                    #[cfg(test)]
                     save_mutex: Mutex::new(()),
+                    #[cfg(test)]
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
+                    #[cfg(test)]
                     erased_docs: RwLock::new(
                         std::sync::Arc::new(std::collections::BTreeSet::new()),
                     ),
                     rng,
+                    #[cfg(test)]
                     clock: RwLock::new(clock),
+                    #[cfg(test)]
                     metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
+                    #[cfg(test)]
                     last_rebuild_nanos: AtomicU64::new(0),
+                    #[cfg(test)]
                     consecutive_rapid_rebuilds: AtomicU32::new(0),
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
@@ -439,186 +429,42 @@ impl HnswIndex {
             }),
         }
     }
+}
 
-    /// Sets the target insertion count for simulating compute_insert fault injection in tests.
-    #[cfg(test)]
-    pub fn set_fault_injection_insert_target(&self, target: u64) {
-        self.inner
-            .cold
-            .fault_injection_insert_target
-            .store(target, Ordering::SeqCst);
-        self.inner
-            .cold
-            .fault_injection_insert_count
-            .store(0, Ordering::SeqCst);
-    }
-
+#[cfg(test)]
+impl HnswIndex {
     /// Returns a snapshot clone of the current quantizer if trained.
-    pub fn quantizer(&self) -> Option<crate::quantize::ScalarQuantizer> {
+    pub(crate) fn quantizer(&self) -> Option<crate::quantize::ScalarQuantizer> {
         self.inner.cold.quantizer.read().clone()
     }
 
-    /// Returns the calibrated SQ8 quantization bias statistics.
-    pub fn sq8_bias(&self) -> Sq8Bias {
-        *self.inner.cold.sq8_bias.read()
-    }
-
-    /// Returns the metrics sink.
-    pub fn metrics_sink(&self) -> std::sync::Arc<dyn crate::types::MetricsSink> {
-        self.inner.metrics_sink()
-    }
-
-    /// Sets the metrics sink.
-    pub fn set_metrics_sink(&self, sink: std::sync::Arc<dyn crate::types::MetricsSink>) {
-        self.inner.set_metrics_sink(sink);
-    }
-
-    /// Builder method to set the metrics sink.
-    pub fn with_metrics_sink(self, sink: std::sync::Arc<dyn crate::types::MetricsSink>) -> Self {
-        self.set_metrics_sink(sink);
+    pub(crate) fn with_metrics_sink(
+        self,
+        sink: std::sync::Arc<dyn crate::types::MetricsSink>,
+    ) -> Self {
+        *self.inner.cold.metrics_sink.write() = sink;
         self
     }
 
-    /// Sets the clock instance.
-    pub fn set_clock(&self, clock: std::sync::Arc<dyn crate::types::Clock>) {
-        self.inner.set_clock(clock);
-    }
-
-    /// Builder method to set the clock port.
-    pub fn with_clock(self, clock: std::sync::Arc<dyn crate::types::Clock>) -> Self {
-        self.set_clock(clock);
+    pub(crate) fn with_clock(self, clock: std::sync::Arc<dyn crate::types::Clock>) -> Self {
+        *self.inner.cold.clock.write() = clock;
         self
     }
 
-    /// Sets the random seed used for HNSW layer selection during insertions.
-    pub fn set_layer_seed(&self, seed: u64) {
-        self.inner.set_layer_seed(seed);
-    }
-
-    pub fn deleted_ratio(&self) -> f64 {
-        self.inner.deleted_ratio()
-    }
-
-    pub fn rebuild_count(&self) -> u64 {
+    pub(crate) fn rebuild_count(&self) -> u64 {
         self.inner.rebuild_count()
     }
 
-    pub fn visited_dead_nodes(&self) -> u64 {
-        self.inner.visited_dead_nodes()
-    }
-
-    pub fn connectivity_score(&self) -> f64 {
-        self.inner.connectivity_score()
-    }
-
-    pub fn check_connectivity(&self) -> crate::error::Result<()> {
-        self.inner.check_connectivity()
-    }
-
-    pub fn is_rebuild_required(&self) -> bool {
+    pub(crate) fn is_rebuild_required(&self) -> bool {
         self.inner.is_rebuild_required()
     }
 
-    pub fn rebuild(&self) -> Result<()> {
+    pub(crate) fn rebuild(&self) -> Result<()> {
         self.inner.rebuild()
     }
 
-    pub fn rebuild_sync(&self) -> Result<()> {
-        self.inner.rebuild_sync()
-    }
-
-    /// `true`, wenn eine vorherige mehrstufige Mutation abgebrochen wurde.
-    pub fn needs_repair(&self) -> bool {
-        self.inner.hot.needs_repair.load(Ordering::Acquire)
-    }
-
-    /// Marks the index as needing repair.
-    pub fn mark_needs_repair(&self) {
-        self.inner.hot.needs_repair.store(true, Ordering::Release);
-    }
-
-    /// Marks a document erased in RAM.
-    pub fn erase(&self, doc_id: ChunkSlot) -> Result<bool> {
-        self.remove(doc_id)
-    }
-
-    /// Erases a document and rewrites the persistent snapshot without erased entries.
-    pub fn erase_and_persist(
-        &self,
-        doc_id: ChunkSlot,
-        path: impl AsRef<std::path::Path>,
-    ) -> Result<ErasureReceipt> {
-        let ram_zeroized = self.remove(doc_id)?;
-        self.save(path.as_ref())?;
-        Ok(ErasureReceipt {
-            generation: self.inner.hot.last_tx_id.load(Ordering::Acquire),
-            ram_zeroized,
-            on_disk_rewritten: true,
-        })
-    }
-
-    /// Rebuilds and clears the structural repair marker on success.
-    pub fn repair(&self) -> Result<()> {
-        self.inner.rebuild_sync()?;
-        self.inner.hot.needs_repair.store(false, Ordering::Release);
-        Ok(())
-    }
-
-    pub fn rebuild_region(&self, region_node_ids: Vec<u64>) -> Result<()> {
-        self.inner.rebuild_region(region_node_ids)
-    }
-
-    pub fn rebuild_region_sync(&self, region_node_ids: Vec<u64>) -> Result<()> {
-        self.inner.rebuild_region_sync(region_node_ids)
-    }
-
-    /// Gibt den aktuellen globalen Entry-Point-Knotenindex zurück (falls vorhanden).
-    pub fn entry_point(&self) -> Option<usize> {
-        self.inner.hot.get_entry_point()
-    }
-
-    /// Gibt den internen Knotenindex für eine `ChunkSlot` zurück (falls vorhanden und nicht gelöscht).
-    pub fn node_idx_for_doc(&self, doc_id: ChunkSlot) -> Option<usize> {
-        let map = self.inner.hot.doc_to_node.read();
-        let deleted = self.inner.cold.deleted_nodes.read();
-        map.get(doc_id).filter(|&idx| !deleted.contains(idx as u64))
-    }
-
-    /// Gibt die Layer-0-Verbindungen für einen Knotenindex zurück.
-    pub fn layer0_connections(&self, node_idx: usize) -> Vec<u32> {
-        let mmap_count = self
-            .inner
-            .cold
-            .mmap_index
-            .read()
-            .as_ref()
-            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-            .unwrap_or(0);
-        let m = self.inner.cold.config.m;
-        if node_idx < mmap_count {
-            let mmap_guard = self.inner.cold.mmap_index.read();
-            if let Some(mmap) = mmap_guard.as_ref() {
-                mmap.connections_lossy(node_idx, 0)
-            } else {
-                Vec::new()
-            }
-        } else {
-            let ram_idx = node_idx - mmap_count;
-            self.inner.hot.arena.get_ram_node_connections(ram_idx, 0, m)
-        }
-    }
-
-    pub fn all_doc_ids_from_map(&self) -> Vec<ChunkSlot> {
-        let map = self.inner.hot.doc_to_node.read();
-        let deleted = self.inner.cold.deleted_nodes.read();
-        map.iter()
-            .filter(|&(_, node_idx)| !deleted.contains(node_idx as u64))
-            .map(|(slot, _)| slot)
-            .collect()
-    }
-
     /// Returns all non-deleted document IDs and their assigned HNSW max layers.
-    pub fn all_doc_ids_and_layers(&self) -> Vec<(ChunkSlot, usize)> {
+    pub(crate) fn all_doc_ids_and_layers(&self) -> Vec<(ChunkSlot, usize)> {
         let nodes = self.inner.hot.nodes.read();
         let map = self.inner.hot.doc_to_node.read();
         let deleted = self.inner.cold.deleted_nodes.read();
@@ -636,32 +482,11 @@ impl HnswIndex {
         list
     }
 
-    /// Returns the clock instance used by this index.
-    pub fn clock(&self) -> std::sync::Arc<dyn crate::types::Clock> {
-        self.inner.clock()
-    }
-
-    pub fn rebuild_status(&self) -> RebuildStatus {
+    pub(crate) fn rebuild_status(&self) -> RebuildStatus {
         self.inner.rebuild_status()
     }
 
-    pub fn wait_for_rebuild_blocking(
-        &self,
-        timeout: std::time::Duration,
-        clock: &dyn crate::types::Clock,
-    ) -> bool {
-        self.inner.wait_for_rebuild_blocking(timeout, clock)
-    }
-
-    pub fn wait_for_rebuild(&self) -> bool {
-        self.inner.wait_for_rebuild()
-    }
-
-    pub fn wait_for_rebuild_with_timeout(&self, timeout: std::time::Duration) -> bool {
-        self.inner.wait_for_rebuild_with_timeout(timeout)
-    }
-
-    pub fn load_mmap_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
+    pub(crate) fn load_mmap_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
         let path = path.as_ref();
         // Verwaiste Temp-Dateien eines abgestürzten Saves aufräumen. Best Effort: ein Fehler
         // beim Aufräumen darf das Laden einer intakten Datei nicht verhindern.
@@ -677,7 +502,7 @@ impl HnswIndex {
         self.load_mmap_from_instance(mmap_index)
     }
 
-    pub fn load_mmap(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
+    pub(crate) fn load_mmap(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
         self.load_mmap_sync(path)
     }
 
@@ -885,6 +710,7 @@ impl HnswIndex {
         for _ in 0..node_count {
             node_records.push(crate::persistence::NodeRecord {
                 doc_id: 0,
+                #[cfg(test)]
                 max_layer: 0,
                 vector_offset: 0,
                 connections_offset: 0,
@@ -1062,7 +888,7 @@ impl HnswIndex {
         Ok(())
     }
 
-    pub fn save_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
+    pub(crate) fn save_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
         // Lock-Rang: save_mutex (L1) vor write_mutex (L2). Der Schreib-Mutex wird nur für die
         // In-Memory-Serialisierung gehalten, nicht über fsync/rename (WP-5.2).
         let _save = self.inner.cold.save_mutex.lock();
@@ -1073,7 +899,7 @@ impl HnswIndex {
         self.persist_snapshot(path.as_ref(), &bytes)
     }
 
-    pub fn save(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
+    pub(crate) fn save(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
         self.save_sync(path)
     }
 }

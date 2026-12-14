@@ -99,7 +99,29 @@ impl ErasureGate {
     }
 
     /// Entfernt die Sperre für die angegebenen Slots (z. B. nach abgewiesenem Commit).
+    #[cfg(feature = "test-utils")]
     pub fn unblock_slots(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+        slots: &[ChunkSlot],
+    ) {
+        self.unblock_slots_inner(tenant, col, gen, slots);
+    }
+
+    #[cfg(not(feature = "test-utils"))]
+    pub(crate) fn unblock_slots(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+        slots: &[ChunkSlot],
+    ) {
+        self.unblock_slots_inner(tenant, col, gen, slots);
+    }
+
+    fn unblock_slots_inner(
         &self,
         tenant: TenantId,
         col: CatalogColId,

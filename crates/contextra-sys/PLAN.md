@@ -42,7 +42,7 @@ Offene Fehler (in „Revision 3“ als behoben geführt, am Code nachgeprüft of
 | --- | --- | --- |
 | ✔ F-1 | `commit` veröffentlichte nach ignoriertem Schreibfehler eine halbe Datei | `commit_after_failed_write_is_refused` |
 | ✔ F-2 | `DurableFile` blieb nach Schreibfehler benutzbar | `failed_write_poisons_handle` |
-| ✔ F-3 | `reopen_and_dup2` schloss das Ziel wieder, wenn `target_fd` frei war, und meldete Erfolg | `tests/dup2_fd_kollision.rs` |
+| ✔ F-3 | `reopen_and_dup2` schloss das Ziel wieder und meldete Erfolg | Funktion entfernt (ES-9) |
 | ✔ F-4 | `write_atomic` mit bloßem Dateinamen: `Err` nach erfolgtem `rename` | `write_atomic_mit_blossem_dateinamen` |
 | ✔ F-5 | `available_space`/`classify_filesystem` versagten bei fehlendem relativem Pfad | `tests/relative_pfade.rs` |
 | ✔ F-6 | `sweep_stale_tmp` löschte Temp-Dateien längerer Zielnamen | `sweep_spares_longer_target_names` |
@@ -82,6 +82,8 @@ Entscheidungen dieser Revision (crate-lokal, umkehrbar):
 | ES-5 | Ohne Rechtemodell liefern die ACL-Funktionen `Unsupported` | ein No-Op täuscht Schutz vor | Best Effort |
 | ES-6 | `durability.rs` wird noch nicht gelöscht | Store-Pfade sind nicht umgestellt (RF-7) | sofort löschen |
 | ES-7 | `reopen_and_dup2` lehnt `O_CREAT`/`O_TMPFILE` ab | ohne `mode`-Argument sind die Rechte undefiniert | `mode`-Parameter ohne Aufrufer |
+| ES-9 | `reopen_and_dup2`, `fsmeta`, `map` entfernt; ersetzt ES-7 | keine Aufrufer und kein Plan; `dup2` war ungenutztes `unsafe` | behalten |
+| ES-10 | `DurableFile`, `durable_flush_file`, `write_all_durable`, `atomic_rename_durable`, `write_atomic` bleiben | Bausteine für Schritt 7 (RF-7); `write_atomic` steht in SPEC R-4 | jetzt löschen |
 | ES-8 | `sweep` verschont Temp-Dateien laufender Prozesse (Unix) | Löschen mitten im Schreiben lässt dessen `rename` scheitern; bei wiederverwendeter PID bleibt höchstens ein Rest liegen | Alter der Datei: braucht Uhr und Grenzwert |
 
 ## 6. Datenformate und Persistenz
@@ -115,7 +117,7 @@ Garantiegrenzen: `mmap_readonly` und `SealedFile` erzwingen Unveränderlichkeit 
 
 ## 9. Öffentliche API
 
-`durable` (Writer, Optionen, `publish`, `sweep_stale_tmp`, `DurabilityState`), `durability` (`durable_flush_file`, `write_all_durable`, `write_atomic`, `atomic_rename_durable`, `DurableFile`), `dir`, `DirLock`, `fsclass`, `mmap`, ACL, `memory`, `posix`, `Error`. Signaturen sind in Revision 3 unverändert. Verhaltensänderungen: F-1, F-2, F-6 und ES-5, ES-7. Beschreibung in `crates/contextra-sys/API.md`.
+`durable` (Writer, Optionen, `publish`, `sweep_stale_tmp`, `DurabilityState`), `durability` (`durable_flush_file`, `write_all_durable`, `write_atomic`, `atomic_rename_durable`, `DurableFile`), `dir`, `DirLock`, `fsclass`, `mmap`, ACL, `memory`, `posix`, `Error`. Entfallen (ES-9): `reopen_and_dup2`, `fsmeta`, `map`. Verhaltensänderungen: F-1, F-2, F-6, ES-5, ES-8. Beschreibung in `crates/contextra-sys/API.md`.
 
 ## 10. Umsetzungsschritte
 
@@ -140,7 +142,7 @@ Nächster Schritt: 9, danach 7.
 ## 11. Teststrategie
 
 - Unit-Tests neben dem Code; `tests/` nur über die öffentliche API.
-- Tests, die Prozesszustand ändern (FD-Limit, Deskriptornummern), liegen in eigener Test-Binary: `tests/fd_limit.rs`, `tests/dup2_fd_kollision.rs`.
+- Tests, die Prozesszustand ändern (FD-Limit, Deskriptornummern), liegen in eigener Test-Binary: `tests/relative_pfade.rs` (Arbeitsverzeichnis).
 - Temporäre Dateien nur über `tempfile`; Ausnahme ist der Test mit bloßem Dateinamen.
 - Fehlerinjektion über `FsOps` oder den thread-lokalen Schalter.
 - Cross-Prüfung: `cargo clippy -p contextra-sys --lib --target x86_64-pc-windows-msvc -- -D warnings`, ebenso `x86_64-apple-darwin`.
@@ -196,3 +198,4 @@ Nächster Schritt: 9, danach 7.
 | 14.12.2026 | Basis `12fd4a434` | F-7 behoben: Fehlerinjektion je Thread mit RAII-Guard (Rot-Lauf riss vier fremde Tests mit) | ES-1 bis ES-7 |
 | 14.12.2026 | Basis `12fd4a434` | F-8 bis F-10, ES-5 behoben; Beleg nur Cross-`clippy` (windows-gnu), nicht ausgeführt | ES-1 bis ES-7 |
 | 14.12.2026 | Basis `0e70b406c` | `sweep` verschont laufende Schreiber (`sweep_spares_live_writers` vorher rot); Grenze: PID-Namensräume und fremde Hosts | ES-8 |
+| 14.12.2026 | Basis `61fef6414` | API-Bereinigung und `unsafe`-Audit: tote Exporte entfernt, `mmap`-Vorbedingung im Rustdoc, `ensure_fd_limit` mit zwei kleinen Blöcken, Property-Test für Temp-Namen; `API.md`, `README.md` neu | ES-9, ES-10 |

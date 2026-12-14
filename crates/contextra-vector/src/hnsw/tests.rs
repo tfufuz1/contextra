@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::*;
 use crate::error::VectorError;
+use crate::hnsw::config::HnswConfigBuilder;
 use crate::types::ChunkSlot;
 use crate::types::DistanceMetric;
 use crate::types::MetricsSink;
@@ -271,7 +272,7 @@ fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
         .build()
         .expect("valid config");
 
-    let clock = std::sync::Arc::new(crate::hnsw::MonotonicCounterClock::default());
+    let clock = std::sync::Arc::new(crate::hnsw::clock::MonotonicCounterClock::default());
     let index = HnswIndex::try_new(config)
         .expect("valid index")
         .with_metrics_sink(sink.clone())
@@ -576,7 +577,7 @@ fn test_adaptive_search_does_not_relock_nodes_while_writer_waits() {
             }
             true
         };
-        let policy = AdaptiveEfPolicy::default();
+        let policy = crate::hnsw::adaptive_ef::AdaptiveEfPolicy::default();
         let hits =
             (index.search_adaptive_filtered(&[3.0, 1.0, 0.0, 0.0], 3, &policy, Some(&filter)))
                 .expect("search");
@@ -685,4 +686,110 @@ fn test_far_slot_rejected_before_mutation() {
     assert!(matches!(res, Err(VectorError::InvalidInput(_))), "{res:?}");
     assert!(index.inner.hot.nodes.read().is_empty());
     assert!(index.inner.hot.doc_to_node.read().is_empty());
+}
+
+/// `VEC-WP-62`: ACORN mit aktivem SQ8 traversiert quantisiert und bewertet exakt nach;
+/// der gefilterte Recall liegt innerhalb von `f32 - 0,005`.
+#[test]
+fn filtered_sq8_recall_within_f32_minus_0005() {
+    use crate::acorn::{FilteredIndex, NaiveReferenceIndex};
+
+    const DIM: usize = 64;
+    const N: usize = 1_500;
+    const CLUSTERS: usize = 20;
+    const K: usize = 10;
+
+    let mut state = 0xAC0_6201u64;
+    let mut next = || -> f32 {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((state >> 32) as u32) as f32 / (u32::MAX as f32) * 2.0 - 1.0
+    };
+    let normalize = |v: &mut Vec<f32>| {
+        let n = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+        v.iter_mut().for_each(|x| *x /= n);
+    };
+    let centers: Vec<Vec<f32>> = (0..CLUSTERS)
+        .map(|_| {
+            let mut c: Vec<f32> = (0..DIM).map(|_| next()).collect();
+            normalize(&mut c);
+            c
+        })
+        .collect();
+    let vectors: Vec<Vec<f32>> = (0..N)
+        .map(|i| {
+            let mut v: Vec<f32> = centers[i % CLUSTERS]
+                .iter()
+                .map(|c| c + next() * 0.15)
+                .collect();
+            normalize(&mut v);
+            v
+        })
+        .collect();
+
+    let mut naive = NaiveReferenceIndex::new(DistanceMetric::Cosine);
+    let hnsw_f32 = HnswIndex::try_new(HnswConfig {
+        dimension: DIM,
+        distance_metric: DistanceMetric::Cosine,
+        ef_search: 64,
+        quantize: false,
+        ..Default::default()
+    })
+    .expect("f32 hnsw");
+    let hnsw_sq8 = HnswIndex::try_new(HnswConfig {
+        dimension: DIM,
+        distance_metric: DistanceMetric::Cosine,
+        ef_search: 64,
+        quantize: true,
+        ..Default::default()
+    })
+    .expect("sq8 hnsw");
+
+    let samples: Vec<&[f32]> = vectors.iter().map(Vec::as_slice).collect();
+    hnsw_sq8.install_quantizer_for_test(&samples);
+    for (i, v) in vectors.iter().enumerate() {
+        let slot = ChunkSlot(i as u32);
+        naive.insert(slot, v.clone());
+        hnsw_f32.insert_sync(slot, v).expect("ins f32");
+        hnsw_sq8.insert_sync(slot, v).expect("ins sq8");
+    }
+    assert!(hnsw_sq8.quantizer().is_some());
+
+    let allowed: roaring::RoaringBitmap = (0..N as u32)
+        .filter(|s| (s.wrapping_mul(2_654_435_761) >> 7) % 10 == 0)
+        .collect();
+
+    let mut found_f32 = 0usize;
+    let mut found_sq8 = 0usize;
+    let mut total = 0usize;
+    for q in vectors.iter().step_by(37).take(40) {
+        let a_ref = allowed.clone();
+        let truth = naive
+            .search_knn_acorn(q, K, &move |s| a_ref.contains(s.0), 1)
+            .expect("ref");
+        let a_f32 = allowed.clone();
+        let hits_f32 = hnsw_f32
+            .search_knn_acorn(q, K, &move |s| a_f32.contains(s.0), 2)
+            .expect("acorn f32");
+        let a_sq8 = allowed.clone();
+        let hits_sq8 = hnsw_sq8
+            .search_knn_acorn(q, K, &move |s| a_sq8.contains(s.0), 2)
+            .expect("acorn sq8");
+        total += truth.len();
+        found_f32 += truth
+            .iter()
+            .filter(|(s, _)| hits_f32.iter().any(|(h, _)| h == s))
+            .count();
+        found_sq8 += truth
+            .iter()
+            .filter(|(s, _)| hits_sq8.iter().any(|(h, _)| h == s))
+            .count();
+    }
+    let recall_f32 = found_f32 as f64 / total as f64;
+    let recall_sq8 = found_sq8 as f64 / total as f64;
+    assert!(
+        recall_sq8 >= recall_f32 - 0.005,
+        "sq8 recall {recall_sq8:.4} < f32 recall {recall_f32:.4} - 0.005"
+    );
 }

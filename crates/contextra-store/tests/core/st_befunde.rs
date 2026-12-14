@@ -248,6 +248,7 @@ async fn st07_double_retire_rejected() {
     let retire = || StagedOp::Retire {
         tenant: tenant(),
         col,
+        gen: contextra_types::GenerationId(0),
         slot: ChunkSlot(0),
     };
     let first = batch(&s, vec![retire()]).await;
@@ -711,6 +712,7 @@ fn request(a: &Act) -> Option<CommitRequest> {
             ops: vec![StagedOp::Retire {
                 tenant: t,
                 col: CatalogColId(*c),
+                gen: contextra_types::GenerationId(0),
                 slot: ChunkSlot(*s),
             }],
         },

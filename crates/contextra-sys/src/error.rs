@@ -36,8 +36,8 @@ pub enum Error {
     #[error("operation unsupported on this platform: {0}")]
     Unsupported(&'static str),
 
-    /// Ein Datei-Handle befindet sich in einem vergifteten Zustand nach vorherigem Flush-Fehler (INV-SYS-FSYNC-1).
-    #[error("file handle is permanently poisoned due to previous sync failure")]
+    /// Ein Datei-Handle ist nach einem fehlgeschlagenen Schreiben oder Flush vergiftet (INV-SYS-FSYNC-1).
+    #[error("file handle is permanently poisoned due to previous write or sync failure")]
     HandlePoisoned,
 
     /// Ein anderer Halter besitzt die exklusive Sperre.
@@ -66,7 +66,7 @@ impl From<Error> for std::io::Error {
                 format!("already locked: {}", path.display()),
             ),
             Error::HandlePoisoned => std::io::Error::other(
-                "file handle is permanently poisoned due to previous sync failure",
+                "file handle is permanently poisoned due to previous write or sync failure",
             ),
         }
     }

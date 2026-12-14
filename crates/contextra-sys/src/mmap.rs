@@ -1,7 +1,7 @@
 // STAND: 2026-11-08T00:00:00Z
 // ZWECK: Read-only memory mapping facade over memmap2 (Ring 0 / SPEC §10.1 / INV-IO-1 / INV-ENCRYPT-REST-2)
 // INVARIANTEN: Zero panic; typed error propagation; read-only mapping; bounded bounds checks
-// SIEHE AUCH: AGENTS.md, docs/SPEC.md §7.7, §10.1
+// SIEHE AUCH: docs/SPEC.md §7.7, §10.1
 
 //! # Modul: Nur-Lese-Speicherabbildung (`mmap`)
 //!
@@ -31,8 +31,15 @@ pub type ReadOnlyMap = memmap2::Mmap;
 
 // ANCHOR[contextra-sys:MMAP-READONLY-001]
 /// Erstellt eine unveränderliche Nur-Lese-Speicherabbildung (Read-Only Memory Map) für eine geöffnete Datei.
+///
+/// # Vorbedingung
+/// Solange die Abbildung lebt, darf niemand (auch kein anderer Prozess) die Datei ändern oder
+/// kürzen. Der Typ erzwingt das nicht (ES-4): eine Änderung verändert Daten hinter `&[u8]`, ein
+/// Kürzen beendet den Prozess beim Zugriff mit `SIGBUS`. Aufrufer bilden deshalb nur
+/// unveränderliche Dateien ab und halten die Verzeichnissperre ([`crate::DirLock`]).
 pub fn mmap_readonly(file: &File) -> io::Result<ReadOnlyMap> {
-    // SAFETY: `file` ist ein gültiger, geöffneter Read-Only-Dateideskriptor. Die Read-Only-Abbildung verhindert Data Races im Rust-Adressraum. Seitenfehler (Page Faults) werden transparent vom Betriebssystemkernel behandelt.
+    // SAFETY: `file` ist für die Dauer des Aufrufs offen. Dass sich die Datei danach nicht ändert,
+    // sichert der Aufrufer zu (siehe „Vorbedingung“).
     unsafe { memmap2::Mmap::map(file) }
 }
 

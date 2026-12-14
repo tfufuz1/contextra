@@ -64,7 +64,7 @@ const MAX_M: usize = (u8::MAX / 2) as usize;
 
 impl HnswConfig {
     /// Validates that the configuration parameters are within acceptable bounds.
-    pub fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if self.dimension == 0 {
             return Err(VectorError::InvalidInput(
                 "dimension must be greater than 0".into(),
@@ -107,14 +107,16 @@ impl HnswConfig {
 }
 
 /// Builder for HnswConfig with resource limit enforcements to prevent OOM.
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct HnswConfigBuilder {
     config: HnswConfig,
 }
 
+#[cfg(test)]
 impl HnswConfigBuilder {
     /// Creates a new builder with the chosen dimensionality.
-    pub fn new(dimension: usize) -> Self {
+    pub(crate) fn new(dimension: usize) -> Self {
         Self {
             config: HnswConfig {
                 dimension,
@@ -124,79 +126,73 @@ impl HnswConfigBuilder {
     }
 
     /// Set max elements with a hardcap limit to avoid OOM.
-    pub fn max_elements(mut self, max: usize) -> Self {
+    pub(crate) fn max_elements(mut self, max: usize) -> Self {
         self.config.max_elements = max.min(50_000_000);
         self
     }
 
     /// Set the number of connections per element (M).
-    pub fn m(mut self, m: usize) -> Self {
+    pub(crate) fn m(mut self, m: usize) -> Self {
         self.config.m = m.clamp(4, MAX_M);
         self
     }
 
     /// Set dynamic candidate list size for construction.
-    pub fn ef_construction(mut self, ef: usize) -> Self {
+    pub(crate) fn ef_construction(mut self, ef: usize) -> Self {
         self.config.ef_construction = ef.min(4000);
         self
     }
 
     /// Set dynamic candidate list size for search.
-    pub fn ef_search(mut self, ef: usize) -> Self {
+    pub(crate) fn ef_search(mut self, ef: usize) -> Self {
         self.config.ef_search = ef.min(4000);
         self
     }
 
     /// Use a specific distance metric.
-    pub fn distance_metric(mut self, metric: DistanceMetric) -> Self {
+    pub(crate) fn distance_metric(mut self, metric: DistanceMetric) -> Self {
         self.config.distance_metric = metric;
         self
     }
 
     /// Enable or disable scalar quantization (SQ8) to reduce footprint.
-    pub fn quantize(mut self, quantize: bool) -> Self {
+    pub(crate) fn quantize(mut self, quantize: bool) -> Self {
         self.config.quantize = quantize;
         self
     }
 
     /// Sets the sample size used for ScalarQuantizer recalibration during rebuilds.
-    pub fn quantizer_recalibration_sample_size(mut self, size: usize) -> Self {
+    pub(crate) fn quantizer_recalibration_sample_size(mut self, size: usize) -> Self {
         self.config.quantizer_recalibration_sample_size = size;
         self
     }
 
-    /// Sets the drift ratio threshold for ScalarQuantizer recalibration and rebuilds.
-    pub fn quantizer_drift_threshold(mut self, threshold: f32) -> Self {
-        self.config.quantizer_drift_threshold = threshold.clamp(0.0, 1.0);
-        self
-    }
-
     /// Sets the rebuild threshold.
-    pub fn rebuild_threshold(mut self, threshold: f64) -> Self {
+    pub(crate) fn rebuild_threshold(mut self, threshold: f64) -> Self {
         self.config.rebuild_threshold = threshold.clamp(0.0, 1.0);
         self
     }
 
     /// Sets the base delay for rebuild exponential backoff cooldown.
-    pub fn backoff_base_delay(mut self, delay: std::time::Duration) -> Self {
+    pub(crate) fn backoff_base_delay(mut self, delay: std::time::Duration) -> Self {
         self.config.backoff_base_delay = delay;
         self
     }
 
     /// Sets the maximum cap for rebuild exponential backoff cooldown.
-    pub fn backoff_max_delay(mut self, delay: std::time::Duration) -> Self {
+    pub(crate) fn backoff_max_delay(mut self, delay: std::time::Duration) -> Self {
         self.config.backoff_max_delay = delay;
         self
     }
 
     /// Sets the threshold of consecutive rapid rebuilds that trigger warning alerts.
-    pub fn backoff_alert_threshold(mut self, threshold: u32) -> Self {
+    pub(crate) fn backoff_alert_threshold(mut self, threshold: u32) -> Self {
         self.config.backoff_alert_threshold = threshold;
         self
     }
 
     /// Build the configuration after validating bounds.
-    pub fn build(self) -> Result<HnswConfig> {
+    pub(crate) fn build(self) -> Result<HnswConfig> {
         self.config.validate()?;
         Ok(self.config)
     }

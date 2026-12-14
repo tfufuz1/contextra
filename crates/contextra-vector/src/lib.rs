@@ -25,7 +25,7 @@
         clippy::cast_sign_loss
     )
 )]
-pub mod casting;
+pub(crate) mod casting;
 
 pub mod error;
 pub mod types;
@@ -37,17 +37,19 @@ pub mod index;
 pub mod persistence;
 pub mod publish;
 pub mod quantize;
+pub mod scan;
 
 pub mod acorn;
-pub mod fixed_hasher;
+pub(crate) mod fixed_hasher;
 
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
 pub use flat::{FlatIndex, FlatScratch};
-pub use hnsw::{ErasureReceipt, HnswConfig, HnswIndex, RebuildStatus, HNSW_REBUILD_DELETION_RATIO};
+pub use hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{
-    recommended_ef, BuildJob, BuiltGraph, InsertOutcome, PublishOutcome, SearchRequest,
-    VectorConfig, VectorIndex, VectorReader, VectorStats, VectorWriter, DEFAULT_FLAT_THRESHOLD,
-    DEFAULT_TAIL_LIMIT, RECALL_EF_FLOOR,
+    recommended_ef, recommended_ef_with_cert, BuildJob, BuiltGraph, EfCertificate, FrozenVectors,
+    InsertOutcome, PublishOutcome, SearchRequest, SearchScratch, VectorConfig, VectorIndex,
+    VectorReader, VectorStats, VectorWriter, DEFAULT_FLAT_THRESHOLD, DEFAULT_TAIL_LIMIT,
+    DEFAULT_TARGET_RECALL, RECALL_EF_FLOOR,
 };
 pub use persistence::{HnswHeader, HnswHeaderFields, MmapIndex};
 pub use quantize::ScalarQuantizer;

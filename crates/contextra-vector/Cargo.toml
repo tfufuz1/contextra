@@ -104,3 +104,19 @@ path = "tests/retire.rs"
 [[test]]
 name = "hnsw_recall_probe"
 path = "tests/hnsw_recall_probe.rs"
+
+[[test]]
+name = "hnsw_alloc"
+path = "tests/hnsw_alloc.rs"
+
+[[test]]
+name = "compact_zeroize"
+path = "tests/compact_zeroize.rs"
+
+[[test]]
+name = "differential_prop"
+path = "tests/differential_prop.rs"
+
+[[test]]
+name = "recall_gate"
+path = "tests/recall_gate.rs"

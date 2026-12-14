@@ -6,6 +6,7 @@
 
 #[cfg(test)]
 mod cutover_tests;
+pub(crate) mod metadata;
 pub(crate) mod views;
 pub(crate) mod vis_table;
 
@@ -14,6 +15,7 @@ use contextra_store::record::{ChunkRecord, DocumentManifest};
 use contextra_types::{
     CatalogColId, CommitSeq, ContextraError, DocKey, GenerationId, Result, TenantId,
 };
+use metadata::MetadataIndex;
 use parking_lot::RwLock;
 use roaring::RoaringBitmap;
 use std::collections::BTreeMap;
@@ -72,6 +74,7 @@ impl EngineApplier {
         manifests: Vec<(DocKey, DocumentManifest)>,
         tainted: RoaringBitmap,
         text: TextView,
+        metadata: MetadataIndex,
     ) {
         let Some(view) = self.view(tenant, col) else {
             return;
@@ -82,6 +85,7 @@ impl EngineApplier {
         st.no_acl.clear();
         st.tainted = tainted;
         st.text = text;
+        st.metadata = metadata;
         for (doc_key, manifest) in manifests {
             st.index_manifest(doc_key, manifest);
         }
@@ -217,6 +221,7 @@ fn rekey_view(
             .map(|(from, to)| (from.as_u32(), to.as_u32()))
             .collect();
         st.text.tail = old_st.text.tail.remap(&moved);
+        st.metadata = old_st.metadata.remap(&moved);
     }
     new
 }
@@ -281,6 +286,7 @@ impl CommitApplier for EngineApplier {
                         if rec.flags.tainted {
                             st.tainted.insert(slot.as_u32());
                         }
+                        st.metadata.insert(*slot, &rec.metadata);
                         st.text
                             .insert(*slot, &rec.text)
                             .map_err(|e| ApplyInvariantViolation {

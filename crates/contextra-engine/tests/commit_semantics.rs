@@ -241,3 +241,73 @@ async fn one_commit_updates_every_view() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+/// EX-23: Upsert mit nachgereichtem Vektor bei gleichem Inhalt darf nicht `Unchanged` sein.
+#[tokio::test]
+async fn late_vector_is_not_noop() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+
+    let mut w = write("doc", "inhalt ohne vektor", 1, ExpectedVersion::Absent);
+    w.chunks[0].vector = None;
+    let first = col.insert(w.clone()).await.unwrap();
+    assert!(matches!(
+        first,
+        contextra_engine::WriteOutcome::Committed { .. }
+    ));
+    assert!(vector_hits(&col).await.is_empty());
+
+    w.expected_version = ExpectedVersion::Any;
+    w.chunks[0].vector = Some(vec![1.0, 0.0]);
+    let second = col.upsert(w).await.unwrap();
+    assert!(
+        matches!(second, contextra_engine::WriteOutcome::Committed { .. }),
+        "nachgereichter Vektor darf kein NoOp sein: {second:?}"
+    );
+    assert_eq!(vector_hits(&col).await, vec![key("doc")]);
+
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// EX-25: `delete`/`upsert` parallel zu `compact_collection` mit `ExpectedVersion::Any`
+/// liefert nie `Conflict` ohne echten Schreibkonflikt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn delete_races_cutover() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    for i in 0..10 {
+        col.insert(write(&format!("d{i}"), "text", 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+    }
+    for i in 5..10 {
+        col.delete(&key(&format!("d{i}")), ExpectedVersion::Any)
+            .await
+            .unwrap();
+    }
+
+    let storage = Arc::clone(engine.storage());
+    let tenant = col.tenant();
+    let col_id = col.col_id();
+    let compact = tokio::spawn(async move {
+        for _ in 0..5 {
+            match storage.compact_collection(tenant, col_id).await {
+                Ok(_) | Err(ContextraError::Conflict(_)) => {}
+                Err(e) => panic!("unerwarteter Compact-Fehler: {e}"),
+            }
+        }
+    });
+    let d0_key = key("d0");
+    let del = col.delete(&d0_key, ExpectedVersion::Any);
+    let ups = col.upsert(write("d1", "aktualisiert", 2, ExpectedVersion::Any));
+    let (c_res, d_res, u_res) = tokio::join!(compact, del, ups);
+    c_res.unwrap();
+    d_res.expect("delete parallel zu compact darf nicht scheitern");
+    u_res.expect("upsert parallel zu compact darf nicht scheitern");
+
+    assert!(texts(&col, "d0").await.is_none());
+    assert!(texts(&col, "d1").await.is_some());
+    drop(col);
+    engine.close().await.unwrap();
+}

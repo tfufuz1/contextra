@@ -549,7 +549,7 @@ fn inspect_frame_slice(
     prev_tag: &[u8; 16],
     key_manager: Option<&KeyManager>,
 ) -> FrameCheck {
-    if buf.is_empty() {
+    if buf.is_empty() || buf.iter().all(|&b| b == 0) {
         return FrameCheck::CleanEof;
     }
     if buf.len() < 8 {
@@ -657,12 +657,68 @@ fn inspect_frame_slice(
     }
 }
 
+/// Fuzzing-Einstiegspunkt für `inspect_frame_slice` (`SPEC-HO` Schritt 19).
+/// Nur unter `feature = "test-hooks"` aktiv; verändert das Release-API nicht.
+#[cfg(feature = "test-hooks")]
+#[doc(hidden)]
+pub fn fuzz_inspect_frame_slice(
+    buf: &[u8],
+    header: Mfw5Header,
+    frame_offset: u64,
+    prev_tag: &[u8; 16],
+    key_manager: Option<&KeyManager>,
+) {
+    let _ = inspect_frame_slice(buf, header, frame_offset, prev_tag, key_manager);
+}
+
 fn vfs_read_chunk_at(
     file: &dyn contextra_ports::VfsFile,
     offset: u64,
     buf: &mut [u8],
 ) -> Result<usize> {
     file.read_at(buf, offset).map_err(ContextraError::Io)
+}
+
+/// Prüft im Streaming, ob ab `read_pos` bis EOF ausschließlich Nullbytes folgen (`SPEC-HO B4`).
+fn remaining_stream_is_all_zeros(
+    file: &dyn contextra_ports::VfsFile,
+    read_pos: &mut u64,
+    read_chunk: &mut [u8],
+    eof_reached: &mut bool,
+) -> Result<bool> {
+    while !*eof_reached {
+        let n = vfs_read_chunk_at(file, *read_pos, read_chunk)?;
+        *read_pos = read_pos.saturating_add(n as u64);
+        if n == 0 {
+            *eof_reached = true;
+            break;
+        }
+        if let Some(slice) = read_chunk.get(..n) {
+            if slice.iter().any(|&b| b != 0) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Prüft rein lesend, ob der Bereich `[start, end)` einer WAL-Datei ausschließlich aus Nullbytes besteht.
+fn tail_is_all_zeros(
+    io: &crate::io_seam::StoreIo,
+    path: &Path,
+    start: u64,
+    end: u64,
+) -> Result<bool> {
+    if start >= end {
+        return Ok(true);
+    }
+    let file = io
+        .vfs()
+        .open(path, &contextra_ports::VfsOpenOptions::read_only())?;
+    let mut read_pos = start;
+    let mut buf = vec![0u8; STREAM_READ_CHUNK_BYTES];
+    let mut eof = false;
+    remaining_stream_is_all_zeros(&*file, &mut read_pos, &mut buf, &mut eof)
 }
 
 fn vfs_read_exact_at(
@@ -928,13 +984,27 @@ impl Mfw5SegmentReader {
                 }
             }
 
-            match inspect_frame_slice(
+            let check = inspect_frame_slice(
                 &self.buf,
                 self.header,
                 self.offset,
                 &self.report.last_tag,
                 self.key_manager.as_deref(),
-            ) {
+            );
+            let check = if matches!(check, FrameCheck::CleanEof)
+                && !self.buf.is_empty()
+                && !self.eof_reached
+                && !remaining_stream_is_all_zeros(
+                    &*self.file,
+                    &mut self.read_pos,
+                    &mut self.read_chunk,
+                    &mut self.eof_reached,
+                )? {
+                FrameCheck::Torn
+            } else {
+                check
+            };
+            match check {
                 FrameCheck::CleanEof => {
                     self.finished = true;
                     Ok(None)
@@ -1249,13 +1319,27 @@ where
                 }
             }
         }
-        match inspect_frame_slice(
+        let check = inspect_frame_slice(
             &buf,
             header,
             offset,
             &prev_tag,
             key_manager.map(Arc::as_ref),
-        ) {
+        );
+        let check = if matches!(check, FrameCheck::CleanEof)
+            && !buf.is_empty()
+            && !eof_reached
+            && !remaining_stream_is_all_zeros(
+                &*file,
+                &mut read_pos,
+                &mut read_chunk,
+                &mut eof_reached,
+            )? {
+            FrameCheck::Torn
+        } else {
+            check
+        };
+        match check {
             FrameCheck::Valid {
                 batch,
                 frame_len,
@@ -1410,7 +1494,13 @@ pub fn inspect_wal_dir(
         // (je Frame nur der 8-Byte-Kopf, SB-10).
         let overhead: u64 = if hdr.is_encrypted() { 40 } else { 16 };
         let has_trailing_bytes = match frames_end_offset(io, &path, overhead, frames_ok) {
-            Ok((end, len)) => end < len,
+            Ok((end, len)) => {
+                if end < len {
+                    !tail_is_all_zeros(io, &path, end, len).unwrap_or(false)
+                } else {
+                    false
+                }
+            }
             Err(_) => true,
         };
         match scan_res {
@@ -1528,8 +1618,8 @@ mod tests {
             f.write_all(&hdr.encode()).unwrap();
             f.write_all(&f1).unwrap();
             f.write_all(&f2).unwrap();
-            // Torn-Rest: unvollständige Nullbytes
-            f.write_all(&[0u8; 5]).unwrap();
+            // Torn-Rest: unvollständiger Frame-Präfix (Nicht-Nullbytes; Nullen bis EOF wären CleanEof nach SPEC-HO B4)
+            f.write_all(&[0xAAu8; 5]).unwrap();
         }
 
         let mut replayed = Vec::new();
@@ -1877,5 +1967,127 @@ mod tests {
         assert_eq!(after[0].frames_ok, 1);
         assert!(!after[0].tail_issue);
         assert!(after[0].error.is_none());
+    }
+
+    #[test]
+    fn zero_tail_is_clean_eof() {
+        let dir = tempfile::tempdir().unwrap();
+        let qdir = dir.path().join("wal.quarantine");
+        let seg = dir.path().join("wal_000001.wal");
+        let io = crate::io_seam::StoreEnv::system().io;
+
+        let hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: 0,
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 1,
+        };
+        let b1 = sample_batch(1, 1_000);
+        let (f1, _) = encode_frame(
+            &b1,
+            1,
+            MFW5_HEADER_LEN as u64,
+            &[0u8; 16],
+            &[0u8; 8],
+            1,
+            None,
+        )
+        .unwrap();
+
+        let mut raw = hdr.encode().to_vec();
+        raw.extend_from_slice(&f1);
+        let logical_end = raw.len() as u64;
+        // Vorab genullter Tail über mehr als einen 1-MiB-Leseblock hinaus:
+        raw.resize(raw.len() + STREAM_READ_CHUNK_BYTES + 4096, 0u8);
+        std::fs::write(&seg, &raw).unwrap();
+
+        // 1. `inspect_frame_slice` wertet Nullen als `CleanEof`:
+        assert!(matches!(
+            inspect_frame_slice(&[0u8; 64], hdr, logical_end, &[0u8; 16], None),
+            FrameCheck::CleanEof
+        ));
+        assert!(matches!(
+            inspect_frame_slice(&[0u8; 3], hdr, logical_end, &[0u8; 16], None),
+            FrameCheck::CleanEof
+        ));
+
+        // 2. `inspect_wal_dir` meldet kein `tail_issue` bei Nullen bis EOF:
+        let inspected = inspect_wal_dir(&io, dir.path(), None).unwrap();
+        assert_eq!(inspected.len(), 1);
+        assert_eq!(inspected[0].frames_ok, 1);
+        assert!(!inspected[0].tail_issue);
+        assert!(inspected[0].error.is_none());
+
+        // 3. `replay_segment_streaming` zählt keinen Torn-Tail und kürzt die Vorabfüllung nicht:
+        let mut replayed = Vec::new();
+        let (_h, rep) = replay_segment_streaming(
+            &io,
+            &seg,
+            &qdir,
+            None,
+            WalTailPolicy::Fail,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |b| {
+                replayed.push(b);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(replayed.len(), 1);
+        assert_eq!(rep.wal_torn_tail_total, 0);
+        assert_eq!(rep.valid_end_offset, logical_end);
+        assert!(!rep.recovered_with_loss);
+    }
+
+    #[test]
+    fn zero_hole_followed_by_valid_frame_is_corruption() {
+        let dir = tempfile::tempdir().unwrap();
+        let qdir = dir.path().join("wal.quarantine");
+        let seg = dir.path().join("wal_000001.wal");
+        let io = crate::io_seam::StoreEnv::system().io;
+
+        let hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: 0,
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 1,
+        };
+        let b1 = sample_batch(1, 1_000);
+        let b2 = sample_batch(2, 2_000);
+        let (f1, _) = encode_frame(
+            &b1,
+            1,
+            MFW5_HEADER_LEN as u64,
+            &[0u8; 16],
+            &[0u8; 8],
+            1,
+            None,
+        )
+        .unwrap();
+        let zero_hole = 64usize;
+        let off2 = (MFW5_HEADER_LEN + f1.len() + zero_hole) as u64;
+        let (f2, _) = encode_frame(&b2, 1, off2, &[0u8; 16], &[0u8; 8], 2, None).unwrap();
+
+        let mut raw = hdr.encode().to_vec();
+        raw.extend_from_slice(&f1);
+        raw.resize(raw.len() + zero_hole, 0u8);
+        raw.extend_from_slice(&f2);
+        std::fs::write(&seg, &raw).unwrap();
+
+        let err = replay_segment_streaming(
+            &io,
+            &seg,
+            &qdir,
+            None,
+            WalTailPolicy::Quarantine,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |_| Ok(()),
+        )
+        .unwrap_err();
+        assert!(matches!(err, ContextraError::WalCorruption { .. }));
     }
 }

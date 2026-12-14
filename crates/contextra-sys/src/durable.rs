@@ -164,6 +164,8 @@ impl FsOps for RealFs {
     }
 }
 
+/// Folgenummer der Temp-Namen. `Relaxed` genügt: Es zählt nur die Eindeutigkeit, die Zahl ordnet
+/// keine anderen Speicherzugriffe.
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Namensschema der Temp-Datei neben dem Ziel. Die Namen sind Format auf der Platte (`I-21`):
@@ -556,8 +558,8 @@ impl DurabilityState {
             self.poisoned.store(true, Ordering::Release);
         }
     }
-    /// Zurücksetzen nach erfolgreichem Neuladen. Öffentlich, weil `contextra-vector` es nutzt;
-    /// Einschränkung auf crate-intern wartet auf Rückfrage (Entfernen öffentlicher API, SYS-03).
+    /// Zurücksetzen, nachdem der Index neu geladen wurde. Öffentlich, weil nur der Besitzer des
+    /// Zustands (`contextra-vector`) weiß, wann das geschehen ist.
     pub fn clear(&self) {
         self.poisoned.store(false, Ordering::Release);
     }
@@ -870,6 +872,37 @@ mod tests {
         assert!(d.path().join(eigene).exists());
         assert!(d.path().join(init).exists());
         assert!(!d.path().join(tot).exists());
+    }
+
+    /// Jeder erzeugte Temp-Name gehört zu genau seinem Ziel, auch wenn Zielnamen Präfixe
+    /// voneinander sind oder selbst Punkte, Ziffern und Suffixe des Schemas enthalten.
+    #[test]
+    fn tmp_names_belong_to_exactly_one_target() {
+        let ziele = [
+            "a",
+            "a.1",
+            "a.1.2",
+            "a.new",
+            "a.new.1",
+            "a.tmp",
+            ".a",
+            "a.1.2.tmp",
+            "ab",
+            "1",
+        ];
+        for schema in [TmpScheme::Hidden, TmpScheme::NewSuffix] {
+            for ziel in ziele {
+                let tmp = schema.tmp_path(Path::new(ziel));
+                let name = tmp.to_string_lossy();
+                for stem in ziele {
+                    assert_eq!(
+                        schema.writer_pid(&name, stem),
+                        (stem == ziel).then(std::process::id),
+                        "{schema:?}: {name} gegen {stem}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

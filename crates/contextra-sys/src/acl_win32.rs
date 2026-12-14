@@ -2,7 +2,7 @@
 // STAND: 2026-10-28T00:00:00Z
 // ZWECK: Win32 & POSIX ACL restriction and file ownership verification wrappers (Ring 0 / SPEC 7.7)
 // INVARIANTEN: 100% safe Rust facade; zero panic; cross-platform file permissions enforcement
-// SIEHE AUCH: AGENTS.md, docs/SPEC.md §7.7
+// SIEHE AUCH: docs/SPEC.md §7.7
 
 //! # Modul: Zugriffskontrolle und Besitzverifikation für Dateien (`acl_win32`)
 //!

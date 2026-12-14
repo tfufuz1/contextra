@@ -170,6 +170,21 @@ impl Page {
     }
 }
 
+impl Drop for Page {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.codes.zeroize();
+        self.raw.zeroize();
+        for p in &mut self.params {
+            p.lo.zeroize();
+            p.step.zeroize();
+            p.csum.zeroize();
+            p.norm_sq.zeroize();
+        }
+        self.present.zeroize();
+    }
+}
+
 /// Zerlegt einen Slot in (Seite, Versatz in der Seite).
 #[inline]
 fn locate(slot: u32) -> Option<(usize, usize)> {
@@ -404,11 +419,24 @@ impl FlatIndex {
         scratch: &mut FlatScratch,
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
+        self.search_range_into(query, k, allowed, 0, scratch, out)
+    }
+
+    /// Wie [`Self::search_into`], beschränkt auf Slots `>= min_slot` (für den Flat-Tail).
+    pub(crate) fn search_range_into(
+        &self,
+        query: &[f32],
+        k: usize,
+        allowed: &RoaringBitmap,
+        min_slot: u32,
+        scratch: &mut FlatScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
         out.clear();
         self.check_dimension(query)?;
         validate_vector(query)?;
 
-        if k == 0 || allowed.is_empty() || self.is_empty() {
+        if k == 0 || allowed.is_empty() || self.is_empty() || min_slot >= self.next_slot {
             return Ok(());
         }
 
@@ -418,23 +446,17 @@ impl FlatIndex {
         heap.clear();
         heap.reserve(rescore_k.saturating_add(1));
 
-        for slot in allowed.iter() {
-            if slot >= self.next_slot {
-                // `RoaringBitmap` ist aufsteigend sortiert: größere Slots existieren hier nicht.
-                break;
-            }
-            let Some((page, off)) = self.page_of(slot) else {
-                continue;
-            };
-            let Some(code) = span(off, self.dimension).and_then(|r| page.codes.get(r)) else {
-                continue;
+        let metric = self.metric;
+        let dim = self.dimension;
+        let mut push_candidate = |slot: u32, page: &Page, off: usize| -> Result<()> {
+            let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
+                return Ok(());
             };
             let Some(&params) = page.params.get(off) else {
-                continue;
+                return Ok(());
             };
-
             let cand = HeapCandidate {
-                distance: sq8_distance(self.metric, q, code, params)?,
+                distance: sq8_distance(metric, q, code, params)?,
                 slot,
             };
             if heap.len() < rescore_k {
@@ -443,6 +465,58 @@ impl FlatIndex {
                 if cand < worst {
                     let _ = heap.pop();
                     heap.push(cand);
+                }
+            }
+            Ok(())
+        };
+
+        let range_count = allowed.range_cardinality(min_slot..self.next_slot);
+        if range_count == 0 {
+            return Ok(());
+        }
+        if range_count <= u64::try_from(self.pages.len()).unwrap_or(u64::MAX) {
+            for slot in allowed.range(min_slot..self.next_slot) {
+                if let Some((page, off)) = self.page_of(slot) {
+                    push_candidate(slot, page, off)?;
+                }
+            }
+        } else {
+            let page_slots_u32 = u32::try_from(PAGE_SLOTS).unwrap_or(u32::MAX);
+            let first_page = usize::try_from(min_slot / page_slots_u32).unwrap_or(0);
+            for (page_idx, page_opt) in self.pages.iter().enumerate().skip(first_page) {
+                let Some(page) = page_opt.as_deref() else {
+                    continue;
+                };
+                if page.present == 0 {
+                    continue;
+                }
+                let Ok(page_start) = u32::try_from(page_idx.saturating_mul(PAGE_SLOTS)) else {
+                    break;
+                };
+                if page_start >= self.next_slot {
+                    break;
+                }
+                let page_end = page_start.saturating_add(page_slots_u32);
+                let eff_start = page_start.max(min_slot);
+                let in_range = allowed.range_cardinality(eff_start..page_end);
+                if in_range == 0 {
+                    continue;
+                }
+                let all_allowed = eff_start == page_start && in_range == u64::from(page_slots_u32);
+                let mut mask = page.present;
+                while mask != 0 {
+                    let off = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    let Ok(off_u32) = u32::try_from(off) else {
+                        continue;
+                    };
+                    let slot = page_start.saturating_add(off_u32);
+                    if slot < min_slot {
+                        continue;
+                    }
+                    if all_allowed || allowed.contains(slot) {
+                        push_candidate(slot, page, off)?;
+                    }
                 }
             }
         }
@@ -500,5 +574,20 @@ mod sq8_tests {
             let cos = sq8_distance(DistanceMetric::Cosine, &q, &code, p).unwrap();
             assert!((cos - exact_cos).abs() < 0.01, "cos {cos} vs {exact_cos}");
         }
+    }
+
+    #[test]
+    fn drop_zeroizes_page_buffers() {
+        let mut page = Page::new(8);
+        page.codes.fill(0xAA);
+        page.raw.fill(1.25);
+        page.params[0] = Sq8Params {
+            lo: -1.0,
+            step: 0.5,
+            csum: 42.0,
+            norm_sq: 10.0,
+        };
+        page.present = 1;
+        drop(page);
     }
 }

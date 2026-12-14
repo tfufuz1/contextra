@@ -116,7 +116,6 @@ fn validate_layout(header: &HnswHeader, header_len: usize, payload_end: usize) -
 pub struct MmapIndex {
     mmap: std::sync::Arc<MappedBytes>,
     header: HnswHeader,
-    path: Option<std::path::PathBuf>,
 }
 
 impl MmapIndex {
@@ -126,22 +125,11 @@ impl MmapIndex {
         &self.header
     }
 
-    /// Quellpfad der gemappten Datei.
-    #[must_use]
-    pub fn path(&self) -> Option<&std::path::Path> {
-        self.path.as_deref()
-    }
-
     /// Rohbytes der gemappten Datei (read-only).
     #[must_use]
-    pub fn bytes(&self) -> &[u8] {
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> &[u8] {
         &self.mmap
-    }
-
-    /// Länge der gemappten Datei in Bytes.
-    #[must_use]
-    pub fn mapped_len(&self) -> usize {
-        self.mmap.len()
     }
 
     /// Öffnet eine Indexdatei im Modus [`OpenMode::Full`] (volle Prüfsumme, bisheriges Verhalten).
@@ -185,7 +173,6 @@ impl MmapIndex {
         let index_obj = Self {
             mmap: std::sync::Arc::new(mmap),
             header,
-            path: Some(path_buf),
         };
 
         if index_obj.header.node_count() > 0
@@ -236,7 +223,7 @@ impl MmapIndex {
         NodeRecord::from_bytes(slice)
     }
 
-    pub fn get_vector(&self, record: &NodeRecord) -> Result<&[u8]> {
+    pub(crate) fn get_vector(&self, record: &NodeRecord) -> Result<&[u8]> {
         let dim = self.header.dimension() as usize;
         let size = if self.header.is_quantized() {
             dim
@@ -253,23 +240,6 @@ impl MmapIndex {
             .get(offset..vector_end)
             .ok_or_else(|| VectorError::Io("Vector data out of bounds".into()))?;
         Ok(slice)
-    }
-
-    /// Nachbarliste von Knoten `idx` auf `layer`; ein Lesefehler wird gemeldet und als leer behandelt.
-    ///
-    /// Für Traversierung und Reparatur, die einen beschädigten Knoten überspringen sollen.
-    /// Der Fehler wird sichtbar geloggt statt verschluckt (`D-93`).
-    pub fn connections_lossy(&self, idx: usize, layer: usize) -> Vec<u32> {
-        match self
-            .get_node_record(idx)
-            .and_then(|rec| self.get_connections(&rec, layer))
-        {
-            Ok(conns) => conns,
-            Err(e) => {
-                tracing::warn!(node = idx, layer, error = %e, "HNSW-Mmap: Nachbarliste unlesbar, Knoten wird übersprungen");
-                Vec::new()
-            }
-        }
     }
 
     pub fn get_connections(&self, record: &NodeRecord, layer: usize) -> Result<Vec<u32>> {

@@ -21,6 +21,7 @@ use contextra_types::{
     TenantId, TxId,
 };
 
+use crate::apply::metadata::MetadataIndex;
 use crate::apply::views::{analyze_text, TextView};
 use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
@@ -71,6 +72,7 @@ pub struct Engine {
     storage: Arc<LsmStorage>,
     applier: Arc<EngineApplier>,
     erasure_gate: Arc<ErasureGate>,
+    erasure_config: ErasureConfig,
     install_key: Arc<InstallKey>,
 }
 
@@ -103,6 +105,7 @@ impl Engine {
             storage,
             applier,
             erasure_gate,
+            erasure_config: config.erasure,
             install_key,
         })
     }
@@ -215,6 +218,7 @@ impl Engine {
     }
 
     /// Erzeugt ein `CollectionHandle` direkt über eine bekannte `(TenantId, CatalogColId)`.
+    #[cfg(feature = "test-utils")]
     pub fn collection_by_id(
         &self,
         tenant: TenantId,
@@ -245,6 +249,7 @@ impl Engine {
             storage: Arc::clone(&self.storage),
             applier: Arc::clone(&self.applier),
             erasure_gate: Arc::clone(&self.erasure_gate),
+            erasure_config: self.erasure_config.clone(),
             install_key: Arc::clone(&self.install_key),
         }
     }
@@ -267,17 +272,20 @@ impl Engine {
         Ok(Some(CatalogColId(u32::from_le_bytes(raw))))
     }
 
-    /// Liefert den zugrundeliegenden `EngineApplier`.
+    /// Liefert den zugrundeliegenden `EngineApplier` (nur mit Feature `test-utils`).
+    #[cfg(feature = "test-utils")]
     pub fn applier(&self) -> &Arc<EngineApplier> {
         &self.applier
     }
 
-    /// Liefert den zugrundeliegenden `LsmStorage`.
+    /// Liefert den zugrundeliegenden `LsmStorage` (nur mit Feature `test-utils`).
+    #[cfg(feature = "test-utils")]
     pub fn storage(&self) -> &Arc<LsmStorage> {
         &self.storage
     }
 
-    /// Liefert das `ErasureGate`.
+    /// Liefert das `ErasureGate` (nur mit Feature `test-utils`).
+    #[cfg(feature = "test-utils")]
     pub fn erasure_gate(&self) -> &Arc<ErasureGate> {
         &self.erasure_gate
     }
@@ -328,8 +336,8 @@ async fn reload_manifests(storage: &LsmStorage, applier: &EngineApplier) -> Resu
             };
             manifests.push((doc_key, DocumentManifest::decode(value)?));
         }
-        let (tainted, text) = load_records(storage, applier, tenant, col).await?;
-        applier.reload_manifests(tenant, col, manifests, tainted, text);
+        let (tainted, text, metadata) = load_records(storage, applier, tenant, col).await?;
+        applier.reload_manifests(tenant, col, manifests, tainted, text, metadata);
     }
     Ok(())
 }
@@ -345,11 +353,12 @@ async fn load_records(
     applier: &EngineApplier,
     tenant: TenantId,
     col: CatalogColId,
-) -> Result<(roaring::RoaringBitmap, TextView)> {
+) -> Result<(roaring::RoaringBitmap, TextView, MetadataIndex)> {
     let mut tainted = roaring::RoaringBitmap::new();
     let mut text = TextView::default();
+    let mut metadata = MetadataIndex::default();
     let Some(view) = applier.view(tenant, col) else {
-        return Ok((tainted, text));
+        return Ok((tainted, text, metadata));
     };
     let visible = view.vis.visible_bitmap(
         applier.applied_seq(),
@@ -370,6 +379,7 @@ async fn load_records(
             tainted.insert(slot.as_u32());
         }
         if visible.contains(slot.as_u32()) {
+            metadata.insert(slot, &record.metadata);
             live.push((slot, record.text));
         }
     }
@@ -383,5 +393,5 @@ async fn load_records(
             .and_then(|a| text.insert_analysis(slot, &a))
             .map_err(|e| ContextraError::Internal(format!("Textindex: {e}").into()))?;
     }
-    Ok((tainted, text))
+    Ok((tainted, text, metadata))
 }

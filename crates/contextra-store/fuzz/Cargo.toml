@@ -16,7 +16,8 @@ arbitrary = { version = "1.4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
 tempfile = "3"
 bytes = "1"
-contextra-store = { path = ".." }
+contextra-store = { path = "..", features = ["test-hooks"] }
+contextra-crypto = { path = "../../contextra-crypto", features = ["test-utils"] }
 contextra-ports = { path = "../../contextra-ports" }
 contextra-types = { path = "../../contextra-types" }
 
@@ -83,5 +84,11 @@ doc = false
 [[bin]]
 name = "fuzz_csg2_decode"
 path = "fuzz_targets/fuzz_csg2_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_inspect_frame_slice"
+path = "fuzz_targets/fuzz_inspect_frame_slice.rs"
 test = false
 doc = false

@@ -5,16 +5,18 @@ use std::sync::atomic::Ordering;
 
 use roaring::RoaringTreemap;
 
-use crate::error::Result;
-use crate::error::VectorError;
-use crate::types::ChunkSlot;
-use crate::types::DistanceMetric;
-use crate::types::ScoredDocument;
-
+#[cfg(test)]
 use super::adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfStats};
 use super::arena::BacklinkTable;
 use super::batch::{PreparedInsert, SearchContext};
 use super::types::{Candidate, HnswIndex, HnswIndexCore};
+use crate::error::Result;
+use crate::error::VectorError;
+use crate::types::ChunkSlot;
+#[cfg(test)]
+use crate::types::DistanceMetric;
+#[cfg(test)]
+use crate::types::ScoredDocument;
 
 /// Anfragevektor für [`HnswIndexCore::traverse`]: Rohwerte und optional die SQ8-Codes derselben Anfrage.
 #[derive(Clone, Copy)]
@@ -133,19 +135,10 @@ impl HnswIndexCore {
     }
 }
 
+#[cfg(test)]
 impl HnswIndex {
-    /// Performs an adaptive search (Ada-ef) on the HNSW index, dynamically adjusting search depth `ef`.
-    pub fn search_adaptive(
-        &self,
-        query: &[f32],
-        k: usize,
-        policy: &AdaptiveEfPolicy,
-    ) -> Result<Vec<ScoredDocument>> {
-        self.search_adaptive_filtered(query, k, policy, None)
-    }
-
     /// Performs an adaptive search (Ada-ef) with custom document filter predicate.
-    pub fn search_adaptive_filtered(
+    pub(crate) fn search_adaptive_filtered(
         &self,
         query: &[f32],
         k: usize,
@@ -157,7 +150,7 @@ impl HnswIndex {
     }
 
     /// Performs an adaptive search (Ada-ef) returning scored documents along with execution statistics.
-    pub fn search_adaptive_with_stats(
+    pub(crate) fn search_adaptive_with_stats(
         &self,
         query: &[f32],
         k: usize,
@@ -377,7 +370,9 @@ impl HnswIndex {
 
         Ok((final_results, state_machine.stats()))
     }
+}
 
+impl HnswIndex {
     /// Fehler, falls der Index mit ungültiger Konfiguration (veraltetes `HnswIndex::new`) erzeugt wurde.
     fn ensure_valid_config(&self) -> Result<()> {
         match self.inner.cold.validation_error {
@@ -410,6 +405,7 @@ impl HnswIndex {
     /// Pre-Filter über die ACORN-Traversierung ([`HnswIndex::search_acorn`]); Strahlbreite
     /// `max(ef.unwrap_or(ef_search), 2·k)` (`D-43`). Weniger als `k` Treffer heißt Unterfüllung, den
     /// exakten Rückfall entscheidet die Fassade (`D-122`).
+    #[cfg(test)]
     pub(crate) fn search_allowed_sync(
         &self,
         query: &[f32],
@@ -417,22 +413,48 @@ impl HnswIndex {
         allowed: &roaring::RoaringBitmap,
         ef: Option<usize>,
     ) -> Result<Vec<(ChunkSlot, f32)>> {
+        let mut scratch = super::HnswScratch::default();
+        let mut out = Vec::new();
+        let mut req = crate::index::SearchRequest::new(query, k, allowed);
+        req.ef = ef;
+        self.search_allowed_prefix_into(&req, u32::MAX, &mut scratch, &mut out)?;
+        Ok(out)
+    }
+
+    /// Wie [`Self::search_allowed_into`], beschränkt auf Slots `< covered` ohne Bitmap-Kopie.
+    pub(crate) fn search_allowed_prefix_into(
+        &self,
+        req: &crate::index::SearchRequest<'_>,
+        covered: u32,
+        scratch: &mut super::HnswScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        out.clear();
         self.ensure_valid_config()?;
-        if query.len() != self.inner.cold.config.dimension {
+        if req.query.len() != self.inner.cold.config.dimension {
             return Err(VectorError::DimensionMismatch {
                 expected: self.inner.cold.config.dimension,
-                actual: query.len(),
+                actual: req.query.len(),
             });
         }
-        crate::distance::validate_vector(query)?;
+        crate::distance::validate_vector(req.query)?;
 
-        if k == 0 || allowed.is_empty() {
-            return Ok(Vec::new());
+        if req.k == 0 || req.allowed.is_empty() {
+            return Ok(());
         }
-        let ef = ef
+        let ef = req
+            .ef
             .unwrap_or(self.inner.cold.config.ef_search)
-            .max(k.saturating_mul(2));
-        self.search_acorn(query, k, ef, &|slot: ChunkSlot| allowed.contains(slot.0))
+            .max(req.k.saturating_mul(2));
+        let allowed = req.allowed;
+        self.search_acorn_into(
+            req.query,
+            req.k,
+            ef,
+            &|slot: ChunkSlot| slot.0 < covered && allowed.contains(slot.0),
+            scratch,
+            out,
+        )
     }
 }
 

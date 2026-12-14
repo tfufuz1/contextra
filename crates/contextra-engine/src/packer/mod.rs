@@ -397,4 +397,103 @@ mod tests {
         let m1 = derive_non_colliding_marker(&key, &text_with_marker).unwrap();
         assert!(!text_with_marker.contains(&m1));
     }
+
+    #[test]
+    fn empty_budget_dedup_edges_first_and_trimming() {
+        let (_dir, key) = test_install_key();
+        let empty = pack_recall(&[], &RecallOptions::default(), &key, true).unwrap();
+        assert!(empty.context.is_empty());
+        assert!(empty.degraded);
+        assert_eq!(estimate_tokens("", 3.0), 0);
+        assert_eq!(estimate_tokens("abcdef", 0.0), 2);
+        assert_eq!(trim_to_sentence_window("abc", 0), "");
+
+        let cands = vec![
+            PackCandidate {
+                doc_key: DocKey::try_new("d1".into()).unwrap(),
+                chunk_index: 0,
+                text: "Erster Satz! Zweiter Satz. Und noch ein sehr langer dritter Satz der ueber das Budget hinausgeht.".to_string(),
+                source: "s1".into(),
+                page: None,
+                heading_path: vec![],
+                score: 10.0,
+                taint: false,
+            },
+            // Duplikat (bytegleich) -> wird übersprungen
+            PackCandidate {
+                doc_key: DocKey::try_new("d1".into()).unwrap(),
+                chunk_index: 1,
+                text: "Erster Satz! Zweiter Satz. Und noch ein sehr langer dritter Satz der ueber das Budget hinausgeht.".to_string(),
+                source: "s1".into(),
+                page: None,
+                heading_path: vec![],
+                score: 9.0,
+                taint: false,
+            },
+            PackCandidate {
+                doc_key: DocKey::try_new("d1".into()).unwrap(),
+                chunk_index: 2,
+                text: "Zweiter Block.".to_string(),
+                source: "s1".into(),
+                page: None,
+                heading_path: vec![],
+                score: 8.0,
+                taint: false,
+            },
+            // Überschreitet max_chunks_per_doc = 2
+            PackCandidate {
+                doc_key: DocKey::try_new("d1".into()).unwrap(),
+                chunk_index: 3,
+                text: "Dritter Block.".to_string(),
+                source: "s1".into(),
+                page: None,
+                heading_path: vec![],
+                score: 7.0,
+                taint: false,
+            },
+            PackCandidate {
+                doc_key: DocKey::try_new("d2".into()).unwrap(),
+                chunk_index: 0,
+                text: "Kurz.".to_string(),
+                source: "s2".into(),
+                page: None,
+                heading_path: vec![],
+                score: 6.0,
+                taint: false,
+            },
+            PackCandidate {
+                doc_key: DocKey::try_new("d3".into()).unwrap(),
+                chunk_index: 0,
+                text: "Noch ein Satz? Ja, ein weiterer langer Satz fuer das zweite Budgetfenster.".to_string(),
+                source: "s3".into(),
+                page: None,
+                heading_path: vec![],
+                score: 5.0,
+                taint: false,
+            },
+        ];
+
+        // EdgesFirst + Budget mit Rest-Trimming
+        let opts = RecallOptions {
+            budget_tokens: 45,
+            candidate_k: 10,
+            max_chunks_per_doc: 2,
+            chars_per_token: 3.0,
+            order: PackOrder::EdgesFirst,
+        };
+        let packed = pack_recall(&cands, &opts, &key, false).unwrap();
+        assert!(!packed.evidence.is_empty());
+        assert!(packed.omitted >= 2);
+
+        // Fortschrittsgarantie bei winzigem Budget (selected.is_empty() -> trim_to_sentence_window)
+        let tiny = RecallOptions {
+            budget_tokens: 5,
+            candidate_k: 10,
+            max_chunks_per_doc: 3,
+            chars_per_token: 3.0,
+            order: PackOrder::StableFirst,
+        };
+        let tiny_packed = pack_recall(&cands[..1], &tiny, &key, false).unwrap();
+        assert_eq!(tiny_packed.evidence.len(), 1);
+    }
 }

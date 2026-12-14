@@ -44,8 +44,8 @@ Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
 
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
-| A1a DiskCheck (4) | ✔ | ✗ | ✗ | – |
-| A3/2, A3/3 (5, 6) | – (wartet auf Entscheidung) | ✗ | ✗ | – |
+| A1a DiskCheck (4) | ✔ | ◐ (`erase.rs` nutzt opake `ErasureMarks` / `erase_with_marks`) | ◐ | – |
+| A3/2, A3/3 (5, 6) | ✔ (`A3/2`: `DocumentWrite.collection` bleibt und wird in `engine` Schritt 25 geprüft) | ✔ (`A3/2`) | ✔ (`A3/2`) | – |
 
 ## 4. Abhängigkeiten
 
@@ -110,8 +110,8 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 1 ◐ | `F0.2` | Builder ruft `contextra_infer_http::build` (Gegenstück `infer-http` Schritt 1); `cli` verliert die Kante | Arch-Gate Fassadenkanten (rot: `cli → infer-http`) | `E2E-2` grün | M | 10 % |
 | 2 | `F0.4` | `ingest`-Methode hinter Feature `ingest` | `contextra_ingest_text_folder` (rot) | `E2E-0` Text grün | M | 0 % |
 | 3 | `F1.8` | `query_rewriter.rs` entfernen; Methoden nach `admin()` verschieben | Arch-Gate `pub fn` ≤ 20 (rot: 34) | grün | M | 40 % |
-| 4 | SPEC-HO A1a | `enum DiskCheck { NotPossible(NotCheckable), Clean { files, marks: NonZeroUsize }, Residue { occurrences: NonZeroUsize } }`; `EraseReport` additiv um `disk_check` (bestehende Felder bleiben); kurze Texte als ganze Marke suchen, sonst `TextTooShort`, verschlüsselter Store `Encrypted`; nie `occurrences == 0` ohne Suche. Nach `engine` Schritt 26 | `ps_loeschen`: `short_text_is_not_reported_clean` (`PIN 931`; rot: `occurrences 0` ohne Suche), `encrypted_store_is_not_checkable` | `cargo test -p contextra --locked` grün | M | 0 % |
-| 5 | SPEC-HO A3/2 | **wartet auf Entscheidung**: Feld `DocumentWrite.collection` streichen (Alternative: behalten und nur prüfen, `engine` Schritt 25). Betrifft `lib.rs`, `ingest.rs`, `examples/`, Tests und `mcp` Schritt 11 Weitere `DocumentWrite`-Literale: `benchmarks/contextra-bench`, `tools/storebench`, `mcp`, Engine-Tests; alle im selben Schritt anpassen. | Kompilierprobe: kein Aufrufer setzt das Feld | `cargo check --workspace --all-targets --locked` | M | – |
+| 4 ◐ | SPEC-HO A1a | `enum DiskCheck { NotPossible(NotCheckable), Clean { files, marks: NonZeroUsize }, Residue { occurrences: NonZeroUsize } }`; `EraseReport` additiv um `disk_check` (bestehende Felder bleiben); kurze Texte als ganze Marke suchen, sonst `TextTooShort`, verschlüsselter Store `Encrypted`; nie `occurrences == 0` ohne Suche. Nach `engine` Schritt 26 (Engine-Umstellung auf opake `ErasureMarks`/`erase_with_marks` erfolgt, `DiskCheck`-Enum auf `EraseReport` offen) | `ps_loeschen`: `short_text_is_not_reported_clean` (`PIN 931`; rot: `occurrences 0` ohne Suche), `encrypted_store_is_not_checkable` | `cargo test -p contextra --locked` grün | M | 0 % |
+| 5 ✔ | SPEC-HO A3/2 | Entschieden (Principal Rust Architect): Feld `DocumentWrite.collection` bleibt als expliziter Invarianten-Check (`engine` Schritt 25 `validate_write` prüft `write.collection == handle.name`). | `write_with_foreign_collection_is_invalid_input` | `cargo test -p contextra-engine --locked` grün | S | 0 % |
 | 6 | SPEC-HO A3/3 | **wartet auf Entscheidung**: `chunk_index` aus der Position ableiten (Alternative: `Chunks::try_new`, Lücken zulässig). Erst klären, ob Lücken gewollt sind; `lib.rs:200` setzt heute fest 0, `ingest.rs` den Laufindex | `chunk_index_follows_position` | `cargo test -p contextra --locked` | M | – |
 
 ## 11. Teststrategie
@@ -162,3 +162,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 - 2026-12-13: `D-160` erster Teil: Kante `contextra → contextra-ingest`, `ingest_path` (idempotent je Quelle, fehlende Dateien → Retire, Vektoren nur bei Collection mit Dimension) und `search_text`; Tests `ps_ingest`, `ingest::tests`. PDF und DOCX sind angebunden, aber nicht mit echten Dateien abgenommen. Ein Providerwechsel liest unveränderte Quellen nicht neu ein.
 - 2026-12-13: `D-158` `delete_source` (weich oder physisch) und `purge` mit Plattenscan als Nachweis (`EraseReport`); Abnahme `ps_loeschen`.
 - 14.12.2026: Einarbeitung SPEC-HO (nur Plan, kein Code): neue Schritte 4–6, §3, §8, §14.
+- 14.12.2026: `src/erase.rs` auf opake `ErasureMarks` (`erase_with_marks`, `erasure_marks`, `scan_dir`) aus `contextra-engine` Schritt 26/27 umgestellt (`erasable_texts` entfernt); `BulkOutcome` übernimmt `ContextraError` (`engine` Schritt 28). Entscheidung A3/2: `DocumentWrite.collection` bleibt und wird in `engine` Schritt 25 validiert.

@@ -189,3 +189,23 @@ pub(crate) async fn purge_document(
     kernel.complete(id).await?;
     Ok(())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn never_cancel_unthrottled_and_erasure_id_are_deterministic() {
+        assert!(!NeverCancel.is_cancelled());
+        assert_eq!(Unthrottled.pressure(), PressureHint::Normal);
+        Unthrottled.acquire(IoClass::Compaction, 64).await.unwrap();
+
+        let keys = vec![Bytes::from_static(b"k1"), Bytes::from_static(b"k2")];
+        let id1 = erasure_id(TenantId::SYSTEM, 42, &keys);
+        let id2 = erasure_id(TenantId::SYSTEM, 42, &keys);
+        let id3 = erasure_id(TenantId::SYSTEM, 43, &keys);
+        assert_eq!(id1, id2);
+        assert_ne!(id1, id3);
+    }
+}

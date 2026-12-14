@@ -15,19 +15,20 @@
 //!
 //! Invariante: Kein Lock-Guard darf über I/O oder `.await`-Grenzen gehalten werden.
 
-pub mod adaptive_ef;
-pub mod arena;
-pub mod clock;
-pub mod deletion;
+#[cfg(test)]
+pub(crate) mod adaptive_ef;
+pub(crate) mod arena;
+pub(crate) mod clock;
 pub mod sq8_bias;
 
 mod acorn_filtered;
+pub(crate) use acorn_filtered::HnswScratch;
 pub(crate) mod batch;
 pub(crate) mod config;
 mod core_insert;
 mod core_rebuild;
 mod core_search;
-pub mod slot_table;
+pub(crate) mod slot_table;
 #[cfg(test)]
 mod test_support;
 pub(crate) mod types;
@@ -36,14 +37,8 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfStats};
-pub use arena::{BacklinkTable, HnswArena};
-pub use clock::MonotonicCounterClock;
-pub use config::{HnswConfig, HnswConfigBuilder};
-pub use deletion::{DeletionStats, GhostFreeVectorIndex};
+pub use config::HnswConfig;
 pub use sq8_bias::Sq8Bias;
-pub use types::{
-    Candidate, ErasureReceipt, HnswColdCore, HnswHotCore, HnswIndex, HnswIndexCore, HnswNode,
-    MutationGuard, RebuildGuard, RebuildStatus, VectorData, HNSW_REBUILD_DELETION_RATIO,
-    SENTINEL_NO_ENTRY_POINT,
-};
+#[cfg(test)]
+pub(crate) use types::RebuildStatus;
+pub use types::{HnswIndex, HNSW_REBUILD_DELETION_RATIO};

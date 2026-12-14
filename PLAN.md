@@ -701,6 +701,7 @@ Die Fehlertypen `ContextraError`, `ErasureError` und `CodecError` bleiben unver�
 - 8.6 `checkpoint/hardlink_cloner.rs::publish` auf `sys` (zusammen mit P7.5).
 - 8.7 `testkit/bench_support.rs` auf `sys`; `testkit/contract/conformance.rs` bleibt als dauerhafte, begründete Ausnahme (prüft `VfsFile`).
 - 8.8 Doppelte `sys`-API löschen; `sys/PLAN.md` und `API.md` nachführen (RF-7).
+  Stand 14.12.2026: `reopen_and_dup2`, `fsmeta`, `map` entfernt, `write_atomic` ist nur noch eine Hülle um `durable` (`sys` ES-9, ES-10). Offen bis zur Store-Umstellung: die vier Bausteine und die Hülle.
 **Test zuerst je Schritt:** vorhandene `CrashVfs`-Matrizen (P3.6, P4.2) unverändert grün; Test „nach fehlgeschlagenem `sync_*` folgt kein zweiter `fsync`“ (Zähler); `one_fsync_per_document`.
 **Gate:** `SYNC_AUSNAHMEN` von 12 auf ≤ 1 (testkit/conformance); Rot-Probe: ein `sync_all` in `store` einfügen.
 **Ersparnis:** obere Grenze in `sys` ist die kleinere der beiden Dateien (≤ 611 Zeilen); der Anhang schätzt 500 bis 800 insgesamt (S). Der größere Gewinn ist ein einziger Ort für die Reihenfolge der `fsync`s und weniger `unsafe`-Fläche (Win32-Block in `atomic_rename_durable`, falls er ungenutzt bleibt). **Risiko:** mittel bis hoch (Durability). **Größe:** je Pfad M. **Einordnung:** nach P5 und RP-7 Schritt 1; P5.1 nutzt die Primitive.

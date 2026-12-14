@@ -75,7 +75,7 @@ impl ScalarQuantizer {
 
     /// Safely creates a new ScalarQuantizer trained on a batch of vectors using custom percentile clipping bounds.
     /// Range `p_low` and `p_high` must satisfy `0.0 <= p_low < p_high <= 1.0`.
-    pub fn try_train_with_percentiles(
+    pub(crate) fn try_train_with_percentiles(
         batch: &[&[f32]],
         dimension: usize,
         p_low: f32,
@@ -193,7 +193,8 @@ impl ScalarQuantizer {
     }
 
     /// Creates a new ScalarQuantizer trained on a batch of vectors with custom percentile bounds.
-    pub fn train_with_percentiles(
+    #[cfg(test)]
+    pub(crate) fn train_with_percentiles(
         batch: &[&[f32]],
         dimension: usize,
         p_low: f32,
@@ -238,16 +239,6 @@ impl ScalarQuantizer {
         &self.maxes
     }
 
-    /// Returns a reference to per-dimension scale values.
-    pub fn scales(&self) -> &[f32] {
-        &self.scales
-    }
-
-    /// Returns a reference to per-dimension inverse scale values.
-    pub fn inv_scales(&self) -> &[f32] {
-        &self.inv_scales
-    }
-
     /// Returns the theoretical maximum quantization reconstruction error bound for dimension `dim`.
     ///
     /// According to INV-SQ8-ERROR-BOUND-1:
@@ -261,11 +252,6 @@ impl ScalarQuantizer {
         }
     }
 
-    /// Returns the target dimension of the quantizer.
-    pub fn dimension(&self) -> usize {
-        self.dimension
-    }
-
     /// Calculates quantization drift for a single vector as the fraction of dimensions
     /// falling outside `[mins[i], maxes[i]]`.
     ///
@@ -273,7 +259,8 @@ impl ScalarQuantizer {
     /// cumulative query metrics (`total_queries`, `out_of_range_queries`).
     /// For stateful metric tracking across query history, see [`quantize`](Self::quantize)
     /// and [`drift_ratio`](Self::drift_ratio).
-    pub fn calculate_vector_drift(&self, vector: &[f32]) -> f32 {
+    #[cfg(test)]
+    pub(crate) fn calculate_vector_drift(&self, vector: &[f32]) -> f32 {
         if self.dimension == 0 || vector.is_empty() {
             return 0.0;
         }
@@ -286,22 +273,13 @@ impl ScalarQuantizer {
         out_count as f32 / self.dimension as f32
     }
 
-    /// Legacy pure drift calculation wrapper for [`calculate_vector_drift`](Self::calculate_vector_drift).
-    ///
-    /// # Deprecated
-    /// Renamed to [`calculate_vector_drift`](Self::calculate_vector_drift) to explicitly distinguish
-    /// pure stateless drift calculations from stateful query metric tracking in [`drift_ratio`](Self::drift_ratio).
-    #[deprecated(since = "0.1.0", note = "Use `calculate_vector_drift` instead")]
-    pub fn check_drift(&self, vector: &[f32]) -> f32 {
-        self.calculate_vector_drift(vector)
-    }
-
     /// Returns the fraction of quantized queries that contained values outside the trained min/max range.
     ///
     /// This is a **stateful metric** reflecting cumulative historical queries processed via
     /// [`quantize`](Self::quantize). Pure drift checks via [`calculate_vector_drift`](Self::calculate_vector_drift)
     /// do not update query counters or affect this ratio.
-    pub fn drift_ratio(&self) -> f32 {
+    #[cfg(test)]
+    pub(crate) fn drift_ratio(&self) -> f32 {
         let total = self.total_queries.load(Ordering::Relaxed);
         if total == 0 {
             return 0.0;
@@ -313,7 +291,8 @@ impl ScalarQuantizer {
     /// Checks if recalibration / index rebuild is required based on cumulative quantization drift ratio.
     ///
     /// Requires at least 20 queries to avoid false positives on small initial samples.
-    pub fn is_rebuild_required(&self, threshold: f32) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_rebuild_required(&self, threshold: f32) -> bool {
         let total = self.total_queries.load(Ordering::Relaxed);
         if total < 20 {
             return false;
@@ -323,6 +302,18 @@ impl ScalarQuantizer {
 
     /// Quantizes an `f32` vector to `u8`.
     pub fn quantize(&self, vector: &[f32]) -> crate::error::Result<Vec<u8>> {
+        let mut quantized = Vec::with_capacity(self.dimension);
+        self.quantize_into(vector, &mut quantized)?;
+        Ok(quantized)
+    }
+
+    /// Quantisiert `vector` in den wiederverwendbaren Puffer `out` (`VEC-WP-62`).
+    pub(crate) fn quantize_into(
+        &self,
+        vector: &[f32],
+        out: &mut Vec<u8>,
+    ) -> crate::error::Result<()> {
+        out.clear();
         if self.mins.len() < self.dimension
             || self.maxes.len() < self.dimension
             || self.scales.len() < self.dimension
@@ -374,7 +365,7 @@ impl ScalarQuantizer {
             );
         }
 
-        let mut quantized = Vec::with_capacity(self.dimension);
+        out.reserve(self.dimension);
         for (i, &v) in vector.iter().enumerate().take(self.dimension) {
             let min_v = self.mins.get(i).copied().ok_or_else(|| {
                 crate::error::VectorError::InvalidInput("Quantizer mins index out of bounds".into())
@@ -394,10 +385,10 @@ impl ScalarQuantizer {
             let byte_val = crate::casting::f32_to_usize(scaled)
                 .and_then(crate::casting::to_u8)
                 .unwrap_or(0);
-            quantized.push(byte_val);
+            out.push(byte_val);
         }
 
-        Ok(quantized)
+        Ok(())
     }
 
     /// Dequantizes a `u8` vector back to `f32`.

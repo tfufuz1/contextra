@@ -1,46 +1,33 @@
 # contextra-sys
 
-> **Rev. 13:** Disposition: behalten und ausbauen (`D-129`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+Betriebssystemnahe Dauerhaftigkeit für Contextra (Ring 0, neben `contextra-simd` die einzige `unsafe`-Insel). Schritte und Stand stehen in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan vor dieser Datei. Die Schnittstellen beschreibt [`API.md`](API.md).
 
-Low-level unsafe Systemabstraktionen, Durability-Flush, Memory-Locking und Memory-Mapping hinter einer sicheren Rust-Fassade.
+## Inhalt
 
-## Zweck
-`contextra-sys` stellt autarke, betriebssystemnahe Primitive für Contextra bereit:
-- **Durability-Synchronisation:** Plattformgerechtes fsync (`fdatasync`, `F_FULLFSYNC`, `FlushFileBuffers`, Verzeichnis-Sync) und unumkehrbares Handle-Poisoning via `DurableFile`.
-- **Speicherabbildung:** Sicheres, typisiertes Nur-Lese-Mmap (`mmap_readonly`, `SealedFile`, `SealedMap`).
-- **RAM-Sperrung:** Schutz vor Paging/Swapping via `mlock` / `VirtualLock` mit Richtlinien (`MemLockPolicy`) und `madvise(MADV_DONTDUMP)`.
-- **Tresor-Speicher (Vault):** RAII-verwaltete Regionen (`VaultBuffer`) und flüchtiges Nullsetzen (`write_volatile` + Memory Barrier).
-- **POSIX-Limits & ACLs:** Restriktive Dateizugriffsrechte (`0600` und UID-Verifikation unter Unix, DACL unter Windows) sowie Dateideskriptor-Limits (`ensure_fd_limit`).
+- Atomar und dauerhaft schreiben: Temp-Datei, `fsync`, `rename`, `fsync` des Verzeichnisses.
+- Append-Handle, das sich nach dem ersten Schreib- oder Sync-Fehler sperrt (`DurableFile`).
+- Verzeichnis-Sync und Verzeichnissperre.
+- Nur-Lese-Speicherabbildung (`mmap`).
+- Eigentümer-Rechte (Unix `0600`, Windows-DACL).
+- Dateisystemklasse, RAM-Größe, FD-Limit, freier Platz.
 
 ## Reifegrad
-- **Status:** Stabil / Produktionsreif (P1–P6 erfüllt)
-- **Unsafe-Insel:** Isolierte Unsafe-Stellen (22 Blöcke) mit lückenloser `// SAFETY:`-Dokumentation; vollständig sichere öffentliche Rust-Fassade.
-- **Fehlermodell:** Strukturierte Fehlercodes über `Error` (`thiserror`, `#[non_exhaustive]`).
 
-## Interne Abhängigkeiten
-`contextra-sys` ist ein autarker Baustein und hat **0 interne Workspace-Abhängigkeiten**.
-
-## Features
-- `default = []` (reines Standard-Build mit Ziel-OS Abhängigkeiten `libc` unter Unix bzw. `windows-sys` unter Windows).
+Linux ist durch Tests belegt. Windows (GNU) und macOS bauen lintfrei, wurden aber nie ausgeführt.
 
 ## Minimalbeispiel
+
 ```rust
-use contextra_sys::acl_win32::set_restrictive_file_acl;
-use tempfile::NamedTempFile;
+use contextra_sys::durable::write_atomic_bytes;
 
-let file = NamedTempFile::new().unwrap();
-let res = set_restrictive_file_acl(file.path());
-assert!(res.is_ok());
+let dir = tempfile::tempdir()?;
+write_atomic_bytes(&dir.path().join("MANIFEST"), b"inhalt")?;
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-## Entnahme-Rezept
-1. Kopiere `crates/contextra-sys` in dein Projekt.
-2. Binde es in deiner `Cargo.toml` ein:
-```toml
-[dependencies]
-contextra-sys = { path = "../contextra-sys" }
-```
+## Grenzen
 
-## Bekannte Grenzen
-- `VaultBuffer` und `mlock` setzen ausreichende OS-Privilegien voraus (z. B. `RLIMIT_MEMLOCK` unter Linux).
-- Mmap (`SealedMap`) erfordert unveränderliche Dateien während der Abbildung.
+- Eine abgebildete Datei darf nicht geändert oder gekürzt werden; sonst `SIGBUS`.
+- `DirLock` wirkt nur gegen kooperierende Prozesse.
+- Windows kann Verzeichnisse nicht synchronisieren (`DirSyncStatus::UnsupportedOnPlatform`).
+- Das Aufräumen erkennt Schreiber in anderen PID-Namensräumen und auf anderen Rechnern nicht.

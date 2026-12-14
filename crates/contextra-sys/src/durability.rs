@@ -1,7 +1,7 @@
 // STAND: 2026-11-08T00:00:00Z
 // ZWECK: Platform-aware low-level durability primitives for file and directory flushes (Ring 0 / SPEC §10.1 / INV-SYS-FSYNC-1)
 // INVARIANTEN: Zero panic; typed error propagation; fail-closed on unsupported targets; EINTR retry only; Handle-Poisoning on sync failure
-// SIEHE AUCH: AGENTS.md, docs/SPEC.md §7.7, §10.1 (INV-SYS-FSYNC-1)
+// SIEHE AUCH: docs/SPEC.md §7.7, §10.1 (INV-SYS-FSYNC-1)
 
 //! # Modul: Dauerhaftigkeit und physische Synchronisation (`durability`)
 //!

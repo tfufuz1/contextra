@@ -76,3 +76,33 @@ pub fn record_counter_safe(
         sink.record_counter(name, value, labels);
     }));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contextra_ports::MetricsSink;
+
+    struct PanickingSink;
+
+    impl MetricsSink for PanickingSink {
+        fn record_counter(&self, _name: &str, _value: u64, _labels: &[(&str, &str)]) {
+            panic!("counter sink panic");
+        }
+
+        fn record_gauge(&self, _name: &str, _value: f64, _labels: &[(&str, &str)]) {
+            panic!("gauge sink panic");
+        }
+
+        fn record_histogram(&self, _name: &str, _value: f64, _labels: &[(&str, &str)]) {
+            panic!("histogram sink panic");
+        }
+    }
+
+    #[test]
+    fn panicking_sink_is_swallowed_by_safe_helpers() {
+        let sink = PanickingSink;
+        record_counter_safe(&sink, INSERT_LATENCY, 1, &[("col", "default")]);
+        record_gauge_safe(&sink, BACKPRESSURE_LEVEL, 1.0, &[]);
+        record_histogram_safe(&sink, COMMIT_LATENCY, 0.5, &[]);
+    }
+}

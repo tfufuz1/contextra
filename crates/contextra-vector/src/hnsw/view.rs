@@ -66,6 +66,7 @@ impl ReadView<'_> {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn nodes(&self) -> &[HnswNode] {
         &self.nodes
     }
@@ -74,6 +75,7 @@ impl ReadView<'_> {
         &self.deleted
     }
 
+    #[cfg(test)]
     pub(super) fn mmap_node_count(&self) -> usize {
         self.mmap_node_count
     }
@@ -87,9 +89,17 @@ impl ReadView<'_> {
     }
 
     /// Global and RAM entry point; falls back to the first live node and publishes it.
+    #[cfg(test)]
     pub(super) fn entry_points(&self) -> Vec<usize> {
-        let hot = &self.core.hot;
         let mut ep = Vec::new();
+        self.entry_points_into(&mut ep);
+        ep
+    }
+
+    /// Writes global and RAM entry points into `ep` without reallocating if capacity suffices.
+    pub(super) fn entry_points_into(&self, ep: &mut Vec<usize>) {
+        ep.clear();
+        let hot = &self.core.hot;
         if let Some(global_ep) = hot.get_entry_point() {
             ep.push(global_ep);
         }
@@ -104,6 +114,5 @@ impl ReadView<'_> {
                 hot.set_entry_point(Some(i));
             }
         }
-        ep
     }
 }

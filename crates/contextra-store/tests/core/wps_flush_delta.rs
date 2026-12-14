@@ -241,6 +241,7 @@ async fn retire(store: &LsmStorage, slot: u32) {
             ops: vec![StagedOp::Retire {
                 tenant: TenantId::SYSTEM,
                 col: CatalogColId(1),
+                gen: contextra_types::GenerationId(0),
                 slot: ChunkSlot(slot),
             }],
         })

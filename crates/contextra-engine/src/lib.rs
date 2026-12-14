@@ -22,17 +22,24 @@
     )
 )]
 
+#[cfg(feature = "test-utils")]
 pub mod apply;
-pub mod collection;
-pub mod commit;
-pub mod engine;
-pub mod erasure;
-pub mod metrics_names;
-pub mod packer;
+#[cfg(not(feature = "test-utils"))]
+pub(crate) mod apply;
+pub(crate) mod collection;
+pub(crate) mod commit;
+pub(crate) mod engine;
+pub(crate) mod erasure;
+pub(crate) mod metrics_names;
+pub(crate) mod packer;
 pub mod search;
 
+#[cfg(feature = "test-utils")]
+pub use apply::EngineApplier;
+
 pub use collection::{
-    BulkOutcome, CollectionHandle, ExplainResponse, LoadedDocument, SearchQuery, SearchResponse,
+    BulkOutcome, CollectionHandle, ErasureMarks, ExplainResponse, LoadedDocument, SearchQuery,
+    SearchResponse,
 };
 pub use commit::{DocumentWrite, ExpectedVersion, IngestChunk, WriteOutcome};
 pub use contextra_store::lsm::DurabilityMode;

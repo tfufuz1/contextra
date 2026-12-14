@@ -221,3 +221,51 @@ impl Default for VisTable {
         Self::new()
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn seq(n: u64) -> CommitSeq {
+        CommitSeq::from_wire(n)
+    }
+
+    #[test]
+    fn overflow_pages_support_insert_retire_and_snapshots() {
+        let vis = VisTable::default();
+        // Erster Slot jenseits der Inline-Pages (4096 * 1024 = 4_194_304).
+        let ov_slot = ChunkSlot(u32::try_from(PAGE_SIZE * INLINE_PAGES).unwrap() + 7);
+        let missing_ov = ChunkSlot(ov_slot.0 + 1);
+        assert!(!vis.visible(ov_slot, seq(1)));
+        assert!(vis.ins(ov_slot).is_none());
+
+        vis.record_insert(ov_slot, seq(2));
+        assert_eq!(vis.ins(ov_slot), Some(seq(2)));
+        assert!(!vis.visible(ov_slot, seq(1)));
+        assert!(vis.visible(ov_slot, seq(2)));
+        assert!(!vis.visible(missing_ov, seq(2)));
+        assert!(!vis.is_retired(ov_slot));
+
+        vis.record_retire(ov_slot, seq(5));
+        assert!(vis.visible(ov_slot, seq(4)));
+        assert!(!vis.visible(ov_slot, seq(5)));
+        assert!(vis.is_retired(ov_slot));
+
+        // Inline-Slot mit ins > s und snapshot_entries inkl. Overflow.
+        let inline_slot = ChunkSlot(1);
+        vis.record_insert(inline_slot, seq(10));
+        assert!(!vis.visible(inline_slot, seq(5)));
+        assert_eq!(
+            vis.visible_bitmap(seq(4), 3).iter().collect::<Vec<_>>(),
+            Vec::<u32>::new()
+        );
+        let entries = vis.snapshot_entries(seq(5), 3);
+        assert!(entries.is_empty());
+
+        // Direkter Check auf Overflow-Slot im snapshot_entries-Pfad über split_slot.
+        let (ov_page, ov_off) = VisTable::split_slot(ov_slot);
+        assert!(ov_page >= INLINE_PAGES);
+        assert_eq!(ov_off, 7);
+    }
+}

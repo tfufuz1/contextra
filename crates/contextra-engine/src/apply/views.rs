@@ -1,5 +1,6 @@
 //! Abgeleitete RAM-Sichten je Collection-Generation (`SPEC §6.9`, §5.2).
 
+use super::metadata::MetadataIndex;
 use super::vis_table::VisTable;
 use contextra_ports::FrozenCollectionView;
 use contextra_store::record::DocumentManifest;
@@ -273,6 +274,8 @@ pub(crate) struct CollectionViewState {
     pub(crate) vectors: VectorState,
     /// Text-Tail im RAM (`slot -> deterministisch tokenisierte Terme`).
     pub(crate) text: TextView,
+    /// Metadaten-Bitmap-Index (`feld -> wert -> slots`, `E-2`).
+    pub(crate) metadata: MetadataIndex,
     /// Aktuelle Dokument-Manifeste (`doc_key -> DocumentManifest`).
     pub(crate) manifests: BTreeMap<DocKey, DocumentManifest>,
 }
@@ -368,6 +371,20 @@ impl CollectionView {
     pub(crate) fn observe_slot(&self, slot: ChunkSlot) {
         let candidate = slot.as_u32().saturating_add(1);
         self.next_slot.fetch_max(candidate, Ordering::AcqRel);
+    }
+
+    /// Anteil der retirten Slots an allen jemals angelegten Slots dieser Generation (`D-95`).
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "D-93/compaction-heuristic: Verhältnisschätzung für retired_ratio"
+    )]
+    pub(crate) fn retired_ratio(&self) -> f64 {
+        let total = self.total_slots.load(Ordering::Acquire);
+        if total == 0 {
+            return 0.0;
+        }
+        let retired = self.retired_slots.load(Ordering::Acquire);
+        (retired as f64) / (total as f64)
     }
 
     /// Erzeugt eine eingefrorene Kopie dieser Collection-Sicht bei `seq` für V4-Flush.

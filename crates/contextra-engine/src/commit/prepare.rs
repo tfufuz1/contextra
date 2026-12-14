@@ -8,11 +8,28 @@ use contextra_ports::{CommitRequest, StagedOp};
 use contextra_store::record::{
     ChunkRecord, ChunkSlotRef, DocumentManifest, StagedDocumentManifest, UpsertPlan,
 };
-use contextra_types::{CatalogColId, ChunkSlot, ContextraError, DocKey, Result, TenantId};
+use contextra_types::{
+    CatalogColId, ChunkSlot, CollectionName, ContextraError, DocKey, Result, TenantId,
+};
 use std::collections::BTreeSet;
 
-/// Validiert ein [`DocumentWrite`] gegen Dimension, NaN/Inf, ACL-Grenze und nicht-leere Chunks.
-pub(crate) fn validate_write(write: &DocumentWrite, expected_dim: u32) -> Result<()> {
+/// Validiert ein [`DocumentWrite`] gegen Collection-Name, eindeutige `chunk_index`,
+/// Dimension, NaN/Inf, ACL-Grenze und nicht-leere Chunks (`SPEC-HO A3/1`).
+pub(crate) fn validate_write(
+    write: &DocumentWrite,
+    expected_collection: &CollectionName,
+    expected_dim: u32,
+) -> Result<()> {
+    if &write.collection != expected_collection {
+        return Err(ContextraError::InvalidInput(
+            format!(
+                "DocumentWrite.collection '{}' passt nicht zum Handle '{}'",
+                write.collection.as_str(),
+                expected_collection.as_str()
+            )
+            .into(),
+        ));
+    }
     if write.chunks.is_empty() {
         return Err(ContextraError::InvalidInput(
             "DocumentWrite muss mindestens einen Chunk enthalten".into(),
@@ -34,7 +51,13 @@ pub(crate) fn validate_write(write: &DocumentWrite, expected_dim: u32) -> Result
             "source.uri enthält ein NUL-Byte".into(),
         ));
     }
+    let mut seen_indices = BTreeSet::new();
     for (idx, chunk) in write.chunks.iter().enumerate() {
+        if !seen_indices.insert(chunk.chunk_index) {
+            return Err(ContextraError::InvalidInput(
+                format!("Chunk {idx}: doppelter chunk_index {}", chunk.chunk_index).into(),
+            ));
+        }
         if chunk.text.contains('\0') || chunk.section_id.contains('\0') {
             return Err(ContextraError::InvalidInput(
                 format!("Chunk {idx}: Text oder section_id enthält ein NUL-Byte").into(),
@@ -94,11 +117,14 @@ fn encode_chunks(doc_key: &DocKey, chunks: &[IngestChunk]) -> Result<Vec<Vec<u8>
 pub(crate) fn prepare_write(
     tenant: TenantId,
     col: CatalogColId,
+    gen: contextra_types::GenerationId,
+    expected_collection: &CollectionName,
     expected_dim: u32,
     write: &DocumentWrite,
     existing: Option<&DocumentManifest>,
+    vectors_changed: bool,
 ) -> Result<Option<PreparedCommit>> {
-    validate_write(write, expected_dim)?;
+    validate_write(write, expected_collection, expected_dim)?;
 
     let acl_set: BTreeSet<String> = write
         .acl_labels
@@ -138,6 +164,7 @@ pub(crate) fn prepare_write(
 
     let plan = match existing {
         None => UpsertPlan::ReplaceChunks,
+        Some(_) if vectors_changed => UpsertPlan::ReplaceChunks,
         Some(m) => m.classify_upsert(
             content_hash,
             &write.embedding_fingerprint,
@@ -231,6 +258,7 @@ pub(crate) fn prepare_write(
                     ops.push(StagedOp::Retire {
                         tenant,
                         col,
+                        gen,
                         slot: old_slot,
                     });
                 }
@@ -249,6 +277,7 @@ pub(crate) fn prepare_write(
 pub(crate) fn prepare_delete(
     tenant: TenantId,
     col: CatalogColId,
+    gen: contextra_types::GenerationId,
     doc_key: DocKey,
     existing: &DocumentManifest,
 ) -> CommitRequest {
@@ -261,7 +290,12 @@ pub(crate) fn prepare_delete(
         doc_key,
     });
     for &slot in &existing.chunk_slots {
-        ops.push(StagedOp::Retire { tenant, col, slot });
+        ops.push(StagedOp::Retire {
+            tenant,
+            col,
+            gen,
+            slot,
+        });
     }
     CommitRequest::SubmitBatch { ops }
 }
@@ -314,4 +348,215 @@ pub(crate) fn prepare_manifest_without(
         doc_key,
         manifest_bytes: Bytes::from(staged.encode()?),
     }))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use contextra_store::record::{ManifestSource, RecordFlags};
+    use contextra_types::GenerationId;
+    use std::collections::BTreeMap;
+
+    fn sample_write() -> DocumentWrite {
+        DocumentWrite {
+            collection: CollectionName::try_new("default").unwrap(),
+            doc_key: DocKey::try_new(b"doc".to_vec()).unwrap(),
+            chunks: vec![IngestChunk {
+                chunk_index: 0,
+                section_id: "s0".into(),
+                text: "hallo".into(),
+                vector: Some(vec![1.0, 0.0]),
+                metadata: BTreeMap::new(),
+                flags: RecordFlags::new(false, 0),
+            }],
+            source: ManifestSource {
+                uri: "mem://doc".into(),
+                mime: "text/plain".into(),
+                pages: 1,
+            },
+            acl_labels: BTreeSet::new(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: b"fp".to_vec(),
+            ingested_at_ms: 100,
+        }
+    }
+
+    #[test]
+    fn validate_write_rejects_invalid_inputs() {
+        let col = CollectionName::try_new("default").unwrap();
+        let mut w = sample_write();
+        w.chunks.clear();
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+
+        let mut w = sample_write();
+        w.acl_labels = (0..=MAX_ACL_LABELS)
+            .map(|i| Box::<str>::from(format!("l{i}")))
+            .collect();
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+
+        let mut w = sample_write();
+        w.source.uri = "bad\0uri".into();
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+
+        let mut w = sample_write();
+        w.chunks[0].text = "bad\0text".into();
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+
+        let mut w = sample_write();
+        w.chunks[0].vector = Some(vec![1.0]);
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+
+        let mut w = sample_write();
+        w.chunks[0].vector = Some(vec![f32::NAN, 0.0]);
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn write_with_foreign_collection_is_invalid_input() {
+        let col = CollectionName::try_new("default").unwrap();
+        let mut w = sample_write();
+        w.collection = CollectionName::try_new("foreign").unwrap();
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn duplicate_chunk_index_is_invalid_input() {
+        let col = CollectionName::try_new("default").unwrap();
+        let mut w = sample_write();
+        let dup = w.chunks[0].clone();
+        w.chunks.push(dup);
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn prepare_write_handles_fcw_noop_and_manifest_only() {
+        let col = CollectionName::try_new("default").unwrap();
+        let mut w = sample_write();
+        let encoded = encode_chunks(&w.doc_key, &w.chunks).unwrap();
+        let hash = compute_content_hash(&encoded);
+        let existing = DocumentManifest {
+            content_hash: hash,
+            chunk_count: 1,
+            chunk_slots: vec![ChunkSlot(1)],
+            source: w.source.clone(),
+            acl_labels: BTreeSet::new(),
+            embedding_fingerprint: w.embedding_fingerprint.clone(),
+            ingested_at_ms: 100,
+            version: 3,
+            gen: GenerationId(0),
+        };
+
+        // Absent bei vorhandenem Manifest -> Conflict
+        w.expected_version = ExpectedVersion::Absent;
+        assert!(matches!(
+            prepare_write(
+                TenantId::SYSTEM,
+                CatalogColId(1),
+                GenerationId(0),
+                &col,
+                2,
+                &w,
+                Some(&existing),
+                false
+            ),
+            Err(ContextraError::Conflict(_))
+        ));
+
+        // Exactly falsch -> Conflict; Exactly auf fehlendem Dokument -> Conflict
+        w.expected_version = ExpectedVersion::Exactly(2);
+        assert!(matches!(
+            prepare_write(
+                TenantId::SYSTEM,
+                CatalogColId(1),
+                GenerationId(0),
+                &col,
+                2,
+                &w,
+                Some(&existing),
+                false
+            ),
+            Err(ContextraError::Conflict(_))
+        ));
+        assert!(matches!(
+            prepare_write(
+                TenantId::SYSTEM,
+                CatalogColId(1),
+                GenerationId(0),
+                &col,
+                2,
+                &w,
+                None,
+                false
+            ),
+            Err(ContextraError::Conflict(_))
+        ));
+
+        // Unverändert -> NoOp (None)
+        w.expected_version = ExpectedVersion::Exactly(3);
+        assert!(prepare_write(
+            TenantId::SYSTEM,
+            CatalogColId(1),
+            GenerationId(0),
+            &col,
+            2,
+            &w,
+            Some(&existing),
+            false
+        )
+        .unwrap()
+        .is_none());
+
+        // Nur Metadaten/ACL geändert -> PutManifestOnly
+        w.acl_labels = BTreeSet::from([Box::from("team-a")]);
+        let prep = prepare_write(
+            TenantId::SYSTEM,
+            CatalogColId(1),
+            GenerationId(0),
+            &col,
+            2,
+            &w,
+            Some(&existing),
+            false,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(prep.next_version, 4);
+
+        // prepare_manifest_without: fremder Slot -> None
+        let other = BTreeSet::from([ChunkSlot(99)]);
+        assert!(prepare_manifest_without(
+            TenantId::SYSTEM,
+            CatalogColId(1),
+            w.doc_key.clone(),
+            &existing,
+            &other
+        )
+        .unwrap()
+        .is_none());
+    }
 }

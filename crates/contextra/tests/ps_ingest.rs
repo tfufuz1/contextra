@@ -93,7 +93,11 @@ async fn mehr_abschnitte_treffer_nur_passender_abschnitt_quelle_und_seite_erhalt
         })
         .collect();
     let chunks = contextra::chunk_text(&body);
-    assert!(chunks.len() >= 2, "erwartet >= 2 Chunks, bekam {}", chunks.len());
+    assert!(
+        chunks.len() >= 2,
+        "erwartet >= 2 Chunks, bekam {}",
+        chunks.len()
+    );
 
     let data = tempfile::tempdir().unwrap();
     let docs = tempfile::tempdir().unwrap();
@@ -104,7 +108,11 @@ async fn mehr_abschnitte_treffer_nur_passender_abschnitt_quelle_und_seite_erhalt
     let report = ingest(&db, docs.path()).await;
     assert_eq!(report.added, 1);
 
-    let hits = db.search_text(&name(), "Absatzmarke13", 5).await.unwrap().hits;
+    let hits = db
+        .search_text(&name(), "Absatzmarke13", 5)
+        .await
+        .unwrap()
+        .hits;
     assert_eq!(hits.len(), 1);
     let hit = &hits[0];
     assert!(hit.text.contains("Absatzmarke13"));

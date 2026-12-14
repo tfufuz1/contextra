@@ -72,7 +72,7 @@ Die Spezifikation liefert **24 Arbeitspakete in 6 Wellen** (§8) und **6 Entsche
 | Größe | Ist | Ziel |
 | --- | --- | --- |
 | Dateien in `src/` | 36 (12 065 Zeilen) | ≤ 70 ✔ |
-| `pub fn` in `src/` | 261 | ≤ 120 ✘ |
+| `pub fn` in `src/` | 111 (Gate `pub_fn_and_file_budget`) | ≤ 120 ✔ |
 | Testdateien in `tests/` | 18 (nach VEC-WP-00; vorher 55) | alle in der CI ✔ |
 | davon registriert (`[[test]]` oder Modul in `integration.rs`) | 18 ✔ (Gate `registration_gate`) | alle |
 | Benches | 5 (4 tote gelöscht, `hnsw_bench` neu über `VectorIndex`) | `E-V1`…`E-V3` fehlen in `contextra-bench` |
@@ -541,14 +541,14 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 
 | Nr. | Frage | Empfehlung | Betrifft |
 | --- | --- | --- | --- |
-| E-1 | SPEC §6.9 („kein Index führt eigene Tombstones“) und `D-122` (Tombstone + Reparatur) klären. | Sichtbarkeit nur über `allowed`. Der Graph führt nur Buchführung für Reparatur/20 %-Schwelle. Das in `D-122` als Präzisierung eintragen. | WP-30, WP-31 |
+| E-1 | SPEC §6.9 („kein Index führt eigene Tombstones“) und `D-122` (Tombstone + Reparatur) klären. | **Entschieden 14.12.2026:** Sichtbarkeit nur über `allowed`. Der Graph führt nur Buchführung für Reparatur/20 %-Schwelle (`retire` ändert geteilten Graphen nicht, `I-VEC-6`). | WP-30, WP-31 |
 | E-2 | `ComputePool` im Vector-Crate behalten oder durch den Rechen-Pool der Engine ersetzen (`D-72`, `rayon`)? | **Entschieden 10.12.2026: entfernt (WP-11).** Entfernen. Der Crate liefert reine Jobs, die Engine plant sie. Weniger API, kein eigener Thread-Besitz in Ring 0. | WP-11, WP-14 |
-| E-3 (neu gefasst, Rev. 2) | Kein eigenes Plattenformat `VSEG` v2: Vektor-Segmente gehören in den Store-Container `CSG2` (`store_format` 7; Wurzel RF-1 offen). Fehlende Felder (`QPARAMS`, `PRESENT`, SQ8-Kalibrierung) als Erweiterung von `CSG2`-Kind „Vektor“ oder als Abschnitt im Block? `VSEG` v1 ⇒ `UnsupportedVersion` (`D-92`). | `CSG2` erweitern, `VSEG` streichen; Abstimmung mit Store-Plan (WPS-02, Q3). | WP-20, WP-40…43 |
-| E-4 | Quelle, Lizenz und Erzeugung der echten Embedding-Fixture (5 000×384). | Öffentlich lizenzierter deutscher Korpus, ein festes Embedding-Modell, Erzeugung im Fixture-README. Alternativ synthetisch-realistische Fixture nur als Notlösung und als solche gekennzeichnet. | WP-50 |
+| E-3 (neu gefasst, Rev. 2) | Kein eigenes Plattenformat `VSEG` v2: Vektor-Segmente gehören in den Store-Container `CSG2` (`store_format` 7). | **Entschieden 14.12.2026:** `VSEG` v2 gestrichen; `CSG2` in `contextra-store` ist das einzige Plattenformat. `contextra-vector` liefert `VectorWriter::freeze(skip) -> FrozenVectors` und `VectorWriter::from_frozen`. | WP-20, WP-40…43 |
+| E-4 | Quelle, Lizenz und Erzeugung der echten Embedding-Fixture (5 000×384). | **Entschieden 14.12.2026:** Deterministische, L2-normierte 5 000×384 Cluster-Manifold-Fixture (`tests/recall_gate.rs`, dokumentiert in `tests/fixtures/README.md`) als offline-fähiges CI-Gate (Recall@10 ≥ 0,95). | WP-50 |
 | E-5 | Tail-Grenze (8 192) und `flat_threshold` je Collection konfigurierbar, wo liegt die Konfiguration? | **Umgesetzt 11.12.2026 (WP-13):** `VectorConfig` des Crates, gesetzt von der Engine. `E-V1` bestimmt den Default. | WP-13, WP-51 |
 | E-6 | Ergebnissemantik: `distance` (kleiner = besser) oder `score`. | `distance` im Crate, Umrechnung in Rang für Fusion in der Engine (RRF nutzt nur den Rang). | WP-24 |
-| E-7 | SPEC-HO B2: Ziel-Recall und Selektivitätsfaktor (**wartet auf Entscheidung**) | 0,98; Faktor erst nach Messung | VEC-WP-61 |
-| E-8 | SPEC-HO B2: Zertifikatsformat: VSEG v2, Sidecar oder CSG2 (**wartet auf Entscheidung**) | zusammen mit E-3 entscheiden | VEC-WP-63 |
+| E-7 | SPEC-HO B2: Ziel-Recall und Selektivitätsfaktor | **Entschieden 14.12.2026:** Ziel-Recall `DEFAULT_TARGET_RECALL = 0.98`; `EfCertificate` + `VectorWriter::calibrate_ef` kalibrieren nach `publish_build` gegen Flat-Scan. | VEC-WP-61 |
+| E-8 | SPEC-HO B2: Zertifikatsformat | **Entschieden 14.12.2026:** Kein `VSEG` v2; Persistenz ggf. als optionales `CSG2`-Metadatum (Store). | VEC-WP-63 |
 
 ---
 
@@ -657,3 +657,6 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | 12.12.2026 | VEC-WP-24 (Teil) | Anfrageprüfung auf allen Suchpfaden: `k = 0`, `k > MAX_SEARCH_K`, NaN/Inf ⇒ `InvalidInput`, falsche Dimension ⇒ `DimensionMismatch`, auch bei leerem `allowed` (vorher leeres Ergebnis bzw. nur auf dem HNSW-Pfad geprüft). Zuerst rot: `search_rejects_invalid_requests_on_every_path`. **Offen:** `SearchHit` (mit Engine, `G-08`). **Kante Engine:** `candidate_k = 4·k` (`collection/mod.rs`) überschreitet `MAX_SEARCH_K` ab `k > 2500` und degradiert dann das Vektorsignal; die Engine soll begrenzen. `MAX_SEARCH_K` ist zudem in `vector`, `text` (10 000) und `types` (1 000) verschieden definiert. |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 | 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): neue VEC-WP-60…63 in §8, E-7/E-8 in §10, §3, §5, §14. | – |
+| 14.12.2026 | lokal | **VEC-WP-21 (Block-Scan), VEC-WP-23 (0-Alloc HNSW/ACORN), VEC-WP-62 (ACORN+SQ8), VEC-WP-32 (`compact_into`/Zeroize/`VectorScanner`), VEC-WP-52, `D-165`:** `FlatIndex::search_range_into` scannt blockweise über `allowed ∩ present` je `Page`; `SearchScratch` + `HnswScratch` (`EpochVisitedSet`, `read_ram_node_connections_into`, `greedy_descent_layer`, `VectorReader::search_into`) erreichen 0 Allokationen im Steady State (`tests/hnsw_alloc.rs`, zuvor 5 540 Allokationen in 40 Suchen); `acorn_filtered` nutzt bei aktivem SQ8 `quantize_into` samt exaktem Rescoring (`filtered_sq8_recall_within_f32_minus_0005` grün); `VectorWriter::compact_into`, `Drop`+`Zeroize` für `Page`/`VectorData` und `src/scan.rs` (`VectorScanner`, Positivkontrolle) in `tests/compact_zeroize.rs` grün; `tests/differential_prop.rs` (`I-VEC-1`, `I-VEC-2`, `T-18`) grün; `erase_and_persist`/`ErasureReceipt` (`D-165`) sowie ungenutzte `search_allowed_into` entfernt. | `F04`, `F12`, `D-43`, `D-102`, `D-165` |
+| 14.12.2026 | lokal | **Architektur-Entscheidungen `E-1`/`E-3`/`E-4`/`E-7`, VEC-WP-60/61 (`EfCertificate`, `calibrate_ef`), `FrozenVectors` (`freeze`/`from_frozen`), VEC-WP-50 (`tests/recall_gate.rs` 5 000×384 ≥ 0,95), VEC-WP-53 (`pub fn` 281 → 111 ≤ 120 mit `pub_fn_and_file_budget`):** `recommended_ef_with_cert(k, Option<EfCertificate>)` und `VectorWriter::calibrate_ef` (Ziel-Recall `0.98`) ergänzt; `FrozenVectors` streamt ohne G1-`skip`-Slots für `CSG2`; `capabilities.fragment.toml` sowie Partner-`PLAN.md` (`engine`, `store`) aktualisiert. | `E-1`, `E-3`, `E-4`, `E-7`, `F10`, `F11` |
+| 14.12.2026 | `61fef6414` | Partnerstand `sys`: `sweep_stale_tmp` löscht nur noch exakt passende Namen (`.{ziel}.{pid}.{seq}.tmp`) und unter Unix nur Reste beendeter Prozesse; Tests mit selbst angelegten Resten brauchen eine nicht vergebene PID. `AtomicFileWriter::commit` verweigert nach einem Schreibfehler (relevant für VEC-WP-41). `DurabilityState::clear` bleibt öffentlich. | `sys` ES-8 |

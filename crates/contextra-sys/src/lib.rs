@@ -25,11 +25,14 @@
 //!   - `contextra-bench` (Messwerkzeug)
 //!
 //! ## Kernkomponenten
-//! 1. [`acl_win32`]: Plattformspezifische Zugriffsbeschränkungen (DACL unter Windows, chmod `0600` und UID-Prüfung unter Unix).
-//! 2. [`durability`]: Haltbare Dateisystem-Synchronisation (WAL/LSM fsync, fdatasync, F_FULLFSYNC, FlushFileBuffers, Handle-Poisoning).
-//! 3. [`error`]: Strukturiertes Fehlermodell (`thiserror`, `#[non_exhaustive]`) mit maschinenlesbarem OS-Errno.
-//! 4. [`mmap`]: Sichere Nur-Lese-Speicherabbildung (`mmap_readonly`, `SealedFile`, `SealedMap`) für Vektordaten und SSTables.
-//! 5. [`posix`]: POSIX-Ressourcenlimits (`rlimit` für Dateideskriptoren) und Deskriptorumleitungen (`dup2`).
+//! 1. [`durable`]: die einzige Folge für atomares und dauerhaftes Schreiben.
+//! 2. [`durability`]: `fsync`-Primitiv (`fdatasync`, `F_FULLFSYNC`, `FlushFileBuffers`) und
+//!    Append-Handle mit Vergiftung (Sperre nach Fehler).
+//! 3. [`mod@dir`] und [`dirlock`]: Verzeichnis-Sync und Verzeichnissperre.
+//! 4. [`mmap`]: Nur-Lese-Speicherabbildung.
+//! 5. [`acl_win32`]: Eigentümer-Rechte (Unix `0600`, Windows-DACL).
+//! 6. [`fsclass`], [`memory`], [`posix`]: Dateisystemklasse, RAM, FD-Limit, freier Platz.
+//! 7. [`error`]: typisiertes Fehlermodell mit OS-Fehlernummer.
 
 pub mod acl_win32;
 pub mod dir;
@@ -43,18 +46,6 @@ pub mod mmap;
 pub mod posix;
 mod probe;
 
-/// Baukasten-Zielmodul `fsmeta`: Plattformspezifische Datei-ACLs und Eigentümerprüfungen.
-pub mod fsmeta {
-    pub use crate::acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only};
-}
-
-/// Baukasten-Zielmodul `map`: Sichere Speicherabbildung (INV-IO-1 / INV-ENCRYPT-REST-2).
-pub mod map {
-    pub use crate::mmap::{
-        mmap_readonly, ReadOnlyMap, SealedFile, SealedMap, SealedReadOnly, Unsealed,
-    };
-}
-
 // ANCHOR[contextra-sys:LIB-REEXPORT-001]
 // Öffentliche Re-Exports für ergonomischen Direktzugriff durch übergeordnete Ringe (z. B. contextra-store, contextra-vector).
 pub use acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only};
@@ -67,4 +58,4 @@ pub use error::{Error, Result};
 pub use fsclass::{classify_filesystem, SysFsClass};
 pub use memory::physical_memory_bytes;
 pub use mmap::{mmap_readonly, ReadOnlyMap, SealedFile, SealedMap, SealedReadOnly, Unsealed};
-pub use posix::{available_space, ensure_fd_limit, reopen_and_dup2, set_fd_limit};
+pub use posix::{available_space, ensure_fd_limit, set_fd_limit};

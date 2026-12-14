@@ -14,9 +14,9 @@ mod node;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use header::{
-    append_v3_trailer, verify_v3_trailer, verify_v3_trailer_frame, HNSW_V3_TRAILER_SIZE,
-};
+#[cfg(test)]
+pub(crate) use header::append_v3_trailer;
+pub(crate) use header::{verify_v3_trailer, verify_v3_trailer_frame, HNSW_V3_TRAILER_SIZE};
 pub use header::{
     HnswHeader, HnswHeaderFields, HNSW_MAGIC, HNSW_VERSION, HNSW_VERSION_V1, HNSW_VERSION_V2,
     HNSW_VERSION_V3, HNSW_VERSION_V4,

@@ -570,15 +570,17 @@ async fn wp5_negative_probe_without_purge_detects_canary() {
 
 #[cfg(target_os = "linux")]
 fn peak_rss_kib() -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("VmHWM:"))
-                .and_then(|l| l.split_whitespace().nth(1))
-                .and_then(|n| n.parse::<u64>().ok())
-        })
-        .unwrap_or(0)
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return 0;
+    };
+    let Some(val) = status
+        .lines()
+        .find(|l| l.starts_with("VmHWM:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+    else {
+        return 0;
+    };
+    val.parse::<u64>().unwrap_or(0)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -609,7 +611,8 @@ async fn bench_erase_10k_100k_release() {
         }
         engine.storage().flush().await.unwrap();
 
-        let t0 = std::time::Instant::now();
+        let clock = contextra_ports::clock::SystemClock::new();
+        let t0_ns = contextra_ports::clock::Clock::monotonic_nanos(&clock);
         let out = col
             .erase(
                 EraseTarget::Document {
@@ -619,13 +622,14 @@ async fn bench_erase_10k_100k_release() {
             )
             .await
             .unwrap();
-        let elapsed = t0.elapsed();
+        let elapsed_ms = (contextra_ports::clock::Clock::monotonic_nanos(&clock)
+            .saturating_sub(t0_ns)) as f64
+            / 1_000_000.0;
         assert_eq!(out.stage, EraseStage::Purged);
         let rss_mib = peak_rss_kib() as f64 / 1024.0;
         eprintln!(
-            "[Akzeptanz-5] total_chunks={chunks} erased_slots={} duration_ms={:.2} peak_rss_mib={rss_mib:.1}",
+            "[Akzeptanz-5] total_chunks={chunks} erased_slots={} duration_ms={elapsed_ms:.2} peak_rss_mib={rss_mib:.1}",
             out.affected_slots,
-            elapsed.as_secs_f64() * 1000.0
         );
         drop(col);
         engine.close().await.unwrap();

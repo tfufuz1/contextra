@@ -97,6 +97,8 @@ pub enum StagedOp {
         tenant: TenantId,
         /// Collection.
         col: CatalogColId,
+        /// Generation, aus der der Slot stammt (`SPEC-HO A4`).
+        gen: GenerationId,
         /// Bestehender Slot.
         slot: ChunkSlot,
     },
@@ -419,5 +421,27 @@ impl CommitApplier for NoopCommitApplier {
     fn restore(&self, _views: &FrozenViews) -> Result<()> {
         // Ausdrücklich ohne Sichten: der Noop-Applier hält keinen Zustand.
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staged_retire_carries_generation() {
+        let op = StagedOp::Retire {
+            tenant: TenantId::SYSTEM,
+            col: CatalogColId(1),
+            gen: GenerationId(7),
+            slot: ChunkSlot(3),
+        };
+        assert!(matches!(
+            op,
+            StagedOp::Retire {
+                gen: GenerationId(7),
+                ..
+            }
+        ));
     }
 }

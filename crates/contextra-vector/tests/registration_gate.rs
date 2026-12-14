@@ -71,3 +71,30 @@ fn feature_gated_test_files_are_rejected() {
     }
     assert!(gated.is_empty(), "Dateiweite Feature-Gates: {gated:?}");
 }
+
+#[test]
+fn pub_fn_and_file_budget() {
+    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut rs_files = 0usize;
+    let mut pub_fns = 0usize;
+    let mut stack = vec![src_dir];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("src/ lesbar") {
+            let path = entry.expect("Eintrag lesbar").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                rs_files += 1;
+                let text = std::fs::read_to_string(&path).expect("Datei lesbar");
+                for line in text.lines() {
+                    let trimmed = line.trim_start();
+                    if trimmed.starts_with("pub fn ") || trimmed.starts_with("pub unsafe fn ") {
+                        pub_fns += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(rs_files <= 70, "src/ hat {rs_files} Dateien (> 70)");
+    assert!(pub_fns <= 120, "src/ hat {pub_fns} pub fn (> 120)");
+}

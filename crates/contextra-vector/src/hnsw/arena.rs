@@ -25,7 +25,7 @@ pub struct BacklinkTable {
 
 impl BacklinkTable {
     /// Creates a new `BacklinkTable`.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             map: BTreeMap::new(),
         }
@@ -33,19 +33,14 @@ impl BacklinkTable {
 
     /// Gets connection list for (neighbor_ram_idx, layer) in O(1) time.
     #[inline]
-    pub fn get(&self, neighbor_ram_idx: usize, layer: usize) -> Option<&Vec<u32>> {
+    pub(crate) fn get(&self, neighbor_ram_idx: usize, layer: usize) -> Option<&Vec<u32>> {
         self.map.get(&(neighbor_ram_idx, layer))
     }
 
     /// Inserts or updates connection list for (neighbor_ram_idx, layer) in O(1) time.
     #[inline]
-    pub fn insert(&mut self, neighbor_ram_idx: usize, layer: usize, connections: Vec<u32>) {
+    pub(crate) fn insert(&mut self, neighbor_ram_idx: usize, layer: usize, connections: Vec<u32>) {
         self.map.insert((neighbor_ram_idx, layer), connections);
-    }
-
-    /// Clears all stored backlinks.
-    pub fn clear(&mut self) {
-        self.map.clear();
     }
 }
 
@@ -68,7 +63,7 @@ impl Default for HnswArena {
 
 impl HnswArena {
     /// Creates a new `HnswArena`.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             arena: RwLock::new(Vec::new()),
             offsets: RwLock::new(Vec::new()),
@@ -80,7 +75,7 @@ impl HnswArena {
 
     /// Calculates layer offset within a node's allocated arena block.
     #[inline]
-    pub fn layer_offset(node_offset: usize, layer: usize, m: usize) -> usize {
+    pub(crate) fn layer_offset(node_offset: usize, layer: usize, m: usize) -> usize {
         if layer == 0 {
             node_offset
         } else {
@@ -90,12 +85,12 @@ impl HnswArena {
 
     /// Rounds up an allocation size in u32s to the nearest 64-byte (16 x u32) boundary.
     #[inline]
-    pub fn align_capacity(raw_capacity: usize) -> usize {
+    pub(crate) fn align_capacity(raw_capacity: usize) -> usize {
         (raw_capacity + ARENA_ALIGNMENT_U32 - 1) & !(ARENA_ALIGNMENT_U32 - 1)
     }
 
     /// Appends a 64-byte aligned slot for a node's neighbor lists across all its layers.
-    pub fn allocate_node(
+    pub(crate) fn allocate_node(
         &self,
         max_layer: usize,
         m: usize,
@@ -170,16 +165,35 @@ impl HnswArena {
     }
 
     /// Gets connection list for a node at a specific layer without panicking.
-    pub fn get_ram_node_connections(&self, ram_idx: usize, layer: usize, m: usize) -> Vec<u32> {
+    pub(crate) fn get_ram_node_connections(
+        &self,
+        ram_idx: usize,
+        layer: usize,
+        m: usize,
+    ) -> Vec<u32> {
+        let mut out = Vec::new();
+        self.read_ram_node_connections_into(ram_idx, layer, m, &mut out);
+        out
+    }
+
+    /// Schreibt die Verbindungen eines RAM-Knotens in `out` (ohne Allokation bei ausreichender Kapazität).
+    pub(crate) fn read_ram_node_connections_into(
+        &self,
+        ram_idx: usize,
+        layer: usize,
+        m: usize,
+        out: &mut Vec<u32>,
+    ) {
+        out.clear();
         let offsets = self.offsets.read();
         let count_offsets = self.count_offsets.read();
         let counts = self.counts.read();
 
         let Some(&node_offset) = offsets.get(ram_idx) else {
-            return Vec::new();
+            return;
         };
         let Some(&count_start) = count_offsets.get(ram_idx) else {
-            return Vec::new();
+            return;
         };
         let count_end = count_offsets
             .get(ram_idx + 1)
@@ -187,24 +201,23 @@ impl HnswArena {
             .unwrap_or(counts.len());
 
         if count_start + layer >= count_end {
-            return Vec::new();
+            return;
         }
         let Some(&len_u8) = counts.get(count_start + layer) else {
-            return Vec::new();
+            return;
         };
 
         let len = len_u8 as usize;
         let l_offset = Self::layer_offset(node_offset, layer, m);
 
         let arena = self.arena.read();
-        arena
-            .get(l_offset..l_offset + len)
-            .map(<[u32]>::to_vec)
-            .unwrap_or_default()
+        if let Some(slice) = arena.get(l_offset..l_offset + len) {
+            out.extend_from_slice(slice);
+        }
     }
 
     /// Updates connection list for a backlink update safely.
-    pub fn update_backlink(
+    pub(crate) fn update_backlink(
         &self,
         ram_idx: usize,
         layer: usize,
@@ -250,7 +263,8 @@ impl HnswArena {
     }
 
     /// Non-blocking relinking for lazy neighbor pruning during search traversal.
-    pub fn try_relink_pruned_neighbors(
+    #[cfg(test)]
+    pub(crate) fn try_relink_pruned_neighbors(
         &self,
         ram_idx: usize,
         layer: usize,
@@ -288,38 +302,6 @@ impl HnswArena {
             }
         }
         false
-    }
-
-    /// Zeroizes connection memory for a node slot across all layers and clears counts.
-    /// The slot is not released (`INV-VEC-ZEROIZE-1`, `INV-HNSW-SLOT-1`).
-    pub fn zeroize_node_connections(&self, ram_idx: usize, max_layer: usize, m: usize) {
-        let offsets = self.offsets.read();
-        let count_offsets = self.count_offsets.read();
-        let mut counts = self.counts.write();
-        let mut arena = self.arena.write();
-
-        if let (Some(&node_offset), Some(&count_start)) =
-            (offsets.get(ram_idx), count_offsets.get(ram_idx))
-        {
-            let count_end = count_offsets
-                .get(ram_idx + 1)
-                .copied()
-                .unwrap_or(counts.len());
-
-            for layer in 0..=max_layer {
-                if count_start + layer < count_end {
-                    let l_offset = Self::layer_offset(node_offset, layer, m);
-                    let layer_cap = if layer == 0 { m * 2 } else { m };
-                    if let Some(region) = arena.get_mut(l_offset..l_offset + layer_cap) {
-                        use zeroize::Zeroize;
-                        region.zeroize();
-                    }
-                    if let Some(slot) = counts.get_mut(count_start + layer) {
-                        *slot = 0;
-                    }
-                }
-            }
-        }
     }
 }
 

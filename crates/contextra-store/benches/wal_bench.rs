@@ -129,9 +129,112 @@ fn bench_wal_group_commit_throughput(c: &mut Criterion) {
     group.finish();
 }
 
+/// `SPEC-HO` Schritt 17 (`B4/0`): Reale `VfsFile`-Messung (`StoreIo::vfs().open`) —
+/// wachsende Datei + `sync_all` gegen vorab genullte Datei + `sync_data`.
+fn bench_wal_vfs_sync_baseline(c: &mut Criterion) {
+    use contextra_ports::VfsOpenOptions;
+    use contextra_store::StoreEnv;
+
+    let mut group = c.benchmark_group("MFW5_VfsFile_Sync_Baseline");
+    group.sample_size(20);
+    let payload = vec![0xA5u8; 4096];
+    let env = StoreEnv::system();
+
+    group.bench_function("growing_write_at_sync_all", |b| {
+        let tmp = bench_temp_dir();
+        let path = tmp.path().join("wal_growing.wal");
+        let file = env
+            .io
+            .vfs()
+            .open(&path, &VfsOpenOptions::write_create())
+            .unwrap();
+        let mut offset = 0u64;
+        b.iter(|| {
+            file.write_at(&payload, offset).unwrap();
+            file.sync_all().unwrap();
+            offset = offset.saturating_add(payload.len() as u64);
+        });
+    });
+
+    group.bench_function("prezeroed_write_at_sync_data", |b| {
+        let tmp = bench_temp_dir();
+        let path = tmp.path().join("wal_prezeroed.wal");
+        let file = env
+            .io
+            .vfs()
+            .open(&path, &VfsOpenOptions::write_create())
+            .unwrap();
+        let zeros = vec![0u8; 4 * 1024 * 1024];
+        file.write_at(&zeros, 0).unwrap();
+        file.sync_all().unwrap();
+        let mut offset = 0u64;
+        b.iter(|| {
+            if offset + (payload.len() as u64) > zeros.len() as u64 {
+                offset = 0;
+            }
+            file.write_at(&payload, offset).unwrap();
+            file.sync_data().unwrap();
+            offset = offset.saturating_add(payload.len() as u64);
+        });
+    });
+
+    group.finish();
+}
+
+/// `Q8` (`E-ST1`): Flush-Latenz mit pausiertem vs. aktivem Hintergrund-Segment-Merge.
+fn bench_flush_e_st1(c: &mut Criterion) {
+    let rt = Runtime::new().unwrap();
+    let mut group = c.benchmark_group("E_ST1_Flush_Latency");
+    group.sample_size(10);
+
+    for merge_active in [false, true] {
+        let label = if merge_active {
+            "with_merge_job"
+        } else {
+            "merge_paused"
+        };
+        group.bench_function(label, |b| {
+            b.to_async(&rt).iter_custom(|iters| async move {
+                let tmp = bench_temp_dir();
+                let storage = LsmStorage::open(LsmConfig {
+                    path: tmp.path().to_path_buf(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+                storage.set_segment_merge_paused(!merge_active);
+                let mut total = Duration::ZERO;
+                for i in 0..iters {
+                    let outcome = storage
+                        .submit_commit(CommitRequest::SubmitBatch {
+                            ops: vec![StagedOp::KvPut {
+                                key: Bytes::from(format!("e_st1_{i}")),
+                                value: Bytes::from(vec![0x5Au8; 1024]),
+                            }],
+                        })
+                        .await;
+                    assert!(matches!(
+                        outcome,
+                        contextra_ports::CommitOutcome::Committed { .. }
+                    ));
+                    let start = Instant::now();
+                    storage.force_flush().await.unwrap();
+                    total += start.elapsed();
+                }
+                let _ = storage.close().await;
+                total
+            });
+        });
+    }
+
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_wal_encryption,
-    bench_wal_group_commit_throughput
+    bench_wal_group_commit_throughput,
+    bench_wal_vfs_sync_baseline,
+    bench_flush_e_st1
 );
 criterion_main!(benches);

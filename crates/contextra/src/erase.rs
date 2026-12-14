@@ -7,18 +7,16 @@
 //! Marken aus den gelöschten Texten durchsucht. Externe Kopien, Auslagerungsdateien und die
 //! interne Verwaltung von SSDs deckt das nicht ab.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use contextra_engine::{CollectionHandle, EraseStage, EraseTarget, ExpectedVersion, Principal};
+use contextra_engine::{CollectionHandle, EraseStage, ErasureMarks, ExpectedVersion, Principal};
 use contextra_ports::clock::{Clock, SystemClock};
 use contextra_types::{AwaitLevel, ContextraError, DocKey};
 
 /// Längste und kürzeste Inhaltsmarke in Bytes.
 const MARK_MAX: usize = 64;
 const MARK_MIN: usize = 8;
-const BLOCK: usize = 1 << 20;
 
 /// Nachweis von [`Contextra::delete_source`](crate::Contextra::delete_source) und
 /// [`Contextra::purge`](crate::Contextra::purge).
@@ -133,11 +131,8 @@ pub(crate) async fn delete_source(
             occurrences: 0,
         });
     }
-    let texts = col.erasable_texts(Some(&doc_key)).await?;
-    let outcome = col
-        .erase(EraseTarget::Document { doc_key }, AwaitLevel::Purged)
-        .await?;
-    verify(data_dir, outcome.stage, outcome.affected_slots, texts).await
+    let (outcome, marks) = col.erase_with_marks(doc_key, AwaitLevel::Purged).await?;
+    verify(data_dir, outcome.stage, outcome.affected_slots, marks).await
 }
 
 pub(crate) async fn purge(
@@ -146,16 +141,16 @@ pub(crate) async fn purge(
 ) -> Result<EraseReport, ContextraError> {
     let mut stage = EraseStage::Purged;
     let mut chunks = 0usize;
-    let mut texts = Vec::new();
+    let mut marks = ErasureMarks::default();
     for col in collections {
-        texts.extend(col.erasable_texts(None).await?);
+        marks.extend(col.erasure_marks(None).await?);
         let outcome = col.purge_retired().await?;
         chunks = chunks.saturating_add(outcome.affected_slots);
         if outcome.stage == EraseStage::Purging {
             stage = EraseStage::Purging;
         }
     }
-    verify(data_dir, stage, chunks, texts).await
+    verify(data_dir, stage, chunks, marks).await
 }
 
 /// Findet den Dokumentschlüssel zu einer Quelle, auch wenn sie schon weich gelöscht ist.
@@ -176,11 +171,11 @@ async fn verify(
     data_dir: &Path,
     stage: EraseStage,
     chunks: usize,
-    texts: Vec<String>,
+    marks: ErasureMarks,
 ) -> Result<EraseReport, ContextraError> {
     let data_dir = data_dir.to_path_buf();
     let (files_scanned, bytes_scanned, occurrences) =
-        crate::ingest::blocking(move || scan(&data_dir, &marks(&texts))).await??;
+        crate::ingest::blocking(move || marks.scan_dir(&data_dir)).await??;
     Ok(EraseReport {
         stage,
         chunks,
@@ -188,48 +183,6 @@ async fn verify(
         bytes_scanned,
         occurrences,
     })
-}
-
-/// Marken: das Ende jedes Textes (der Anfang trägt oft gemeinsame Überschriften).
-fn marks(texts: &[String]) -> BTreeSet<Vec<u8>> {
-    texts
-        .iter()
-        .filter_map(|text| {
-            let mut start = text.len().saturating_sub(MARK_MAX);
-            while !text.is_char_boundary(start) {
-                start += 1;
-            }
-            text.as_bytes().get(start..)
-        })
-        .filter(|mark| mark.len() >= MARK_MIN)
-        .map(<[u8]>::to_vec)
-        .collect()
-}
-
-/// Zählt die Vorkommen der Marken in allen Dateien unter `root`.
-fn scan(root: &Path, marks: &BTreeSet<Vec<u8>>) -> Result<(usize, u64, usize), ContextraError> {
-    let mut index: BTreeMap<&[u8], Vec<&[u8]>> = BTreeMap::new();
-    for mark in marks {
-        if let Some(head) = mark.get(..MARK_MIN) {
-            index.entry(head).or_default().push(mark);
-        }
-    }
-    let (mut files, mut total_bytes, mut found) = (0usize, 0u64, 0usize);
-    let mut open: Vec<PathBuf> = vec![root.to_path_buf()];
-    while let Some(dir) = open.pop() {
-        for entry in std::fs::read_dir(&dir)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                open.push(entry.path());
-                continue;
-            }
-            let (hits, bytes) = scan_file(&entry.path(), &index)?;
-            found = found.saturating_add(hits);
-            total_bytes = total_bytes.saturating_add(bytes);
-            files = files.saturating_add(1);
-        }
-    }
-    Ok((files, total_bytes, found))
 }
 
 /// Zählt Vorkommen beliebiger Bytefolgen (auch kürzer als `MARK_MIN`, case-insensitiv).
@@ -261,39 +214,4 @@ fn scan_needles(
         }
     }
     Ok((files, total_bytes, found))
-}
-
-/// Liest blockweise; die letzten `MARK_MAX - 1` Bytes wandern in den nächsten Block.
-fn scan_file(
-    path: &Path,
-    index: &BTreeMap<&[u8], Vec<&[u8]>>,
-) -> Result<(usize, u64), ContextraError> {
-    let mut file = std::fs::File::open(path)?;
-    let mut buffer = Vec::with_capacity(BLOCK + MARK_MAX);
-    let mut found = 0usize;
-    let mut total_bytes = 0u64;
-    loop {
-        let read = (&mut file).take(BLOCK as u64).read_to_end(&mut buffer)?;
-        total_bytes = total_bytes.saturating_add(read as u64);
-        let last = read == 0;
-        // Vor dem Dateiende nur Positionen prüfen, an denen jede Marke ganz hineinpasst.
-        let end = if last {
-            buffer.len()
-        } else {
-            buffer.len().saturating_sub(MARK_MAX - 1)
-        };
-        for start in 0..end {
-            let Some(rest) = buffer.get(start..) else {
-                break;
-            };
-            if let Some(candidates) = rest.get(..MARK_MIN).and_then(|head| index.get(head)) {
-                found =
-                    found.saturating_add(candidates.iter().filter(|m| rest.starts_with(m)).count());
-            }
-        }
-        if last {
-            return Ok((found, total_bytes));
-        }
-        buffer.drain(..end);
-    }
 }

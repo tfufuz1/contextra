@@ -10,17 +10,72 @@ use std::collections::BinaryHeap;
 use std::sync::atomic::Ordering;
 
 use crate::error::Result;
-use crate::fixed_hasher::new_fixed_hashset;
 use crate::types::ChunkSlot;
 
 use super::batch::SearchContext;
-use super::core_search::SearchQuery;
 use super::types::{Candidate, HnswIndex, HnswIndexCore};
 use crate::acorn::{AcornError, FilteredIndex};
+
+/// Epoch-basiertes `VisitedSet` für 0-Allokation-Traversierung im eingeschwungenen Zustand (`D-43`).
+#[derive(Debug, Default)]
+pub(crate) struct EpochVisitedSet {
+    epochs: Vec<u32>,
+    current_epoch: u32,
+}
+
+impl EpochVisitedSet {
+    /// Bereitet eine neue Traversierung für bis zu `node_cap` Knoten vor (O(1) außer bei Überlauf).
+    fn reset(&mut self, node_cap: usize) {
+        if self.epochs.len() < node_cap {
+            self.epochs.resize(node_cap, 0);
+        }
+        self.current_epoch = self.current_epoch.wrapping_add(1);
+        if self.current_epoch == 0 {
+            self.epochs.fill(0);
+            self.current_epoch = 1;
+        }
+    }
+
+    #[inline]
+    fn contains(&self, idx: usize) -> bool {
+        self.epochs
+            .get(idx)
+            .is_some_and(|&epoch| epoch == self.current_epoch)
+    }
+
+    #[inline]
+    fn insert(&mut self, idx: usize) -> bool {
+        if idx >= self.epochs.len() {
+            self.epochs.resize(idx.saturating_add(1), 0);
+        }
+        let Some(slot) = self.epochs.get_mut(idx) else {
+            return false;
+        };
+        if *slot == self.current_epoch {
+            return false;
+        }
+        *slot = self.current_epoch;
+        true
+    }
+}
+
+/// Wiederverwendbarer Arbeitsspeicher für den HNSW-/ACORN-Suchpfad (`VEC-WP-23`).
+#[derive(Debug, Default)]
+pub(crate) struct HnswScratch {
+    visited: EpochVisitedSet,
+    candidates: BinaryHeap<Reverse<Candidate>>,
+    results: BinaryHeap<Hit>,
+    expansion: Vec<(usize, ChunkSlot)>,
+    ep_buf: Vec<usize>,
+    neighbors: Vec<u32>,
+    hop2_neighbors: Vec<u32>,
+    query_sq8: Vec<u8>,
+}
 
 /// Treffer der Ergebnismenge; Max-Heap über `(distance, slot)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Hit {
+    index: usize,
     slot: ChunkSlot,
     distance: f32,
 }
@@ -65,6 +120,73 @@ impl HnswIndexCore {
     }
 }
 
+impl HnswIndexCore {
+    /// Gieriger Abstieg (`ef = 1`) auf einer oberen Schicht ohne Allokationen im Steady State.
+    fn greedy_descent_layer(
+        &self,
+        ctx: &SearchContext<'_>,
+        deleted: &roaring::RoaringTreemap,
+        query: &[f32],
+        use_sq8: bool,
+        layer: usize,
+        scratch: &mut HnswScratch,
+    ) -> Result<()> {
+        let HnswScratch {
+            visited,
+            candidates,
+            ep_buf,
+            neighbors,
+            query_sq8,
+            ..
+        } = scratch;
+        let query_q = use_sq8.then_some(query_sq8.as_slice());
+        visited.reset(ctx.mmap_node_count.saturating_add(ctx.nodes.len()));
+        candidates.clear();
+        let mut best: Option<Candidate> = None;
+
+        for &e in ep_buf.iter() {
+            if visited.insert(e) {
+                let distance = self.resolve_dist(e, query, query_q, ctx)?;
+                let cand = Candidate { index: e, distance };
+                if best.is_none_or(|b| cand.distance < b.distance) {
+                    best = Some(cand);
+                }
+                candidates.push(Reverse(cand));
+            }
+        }
+
+        while let Some(Reverse(current)) = candidates.pop() {
+            if best.is_some_and(|b| current.distance > b.distance) {
+                break;
+            }
+            self.resolve_connections_into(current.index, layer, ctx, neighbors)?;
+            for &neighbor_u32 in neighbors.iter() {
+                let neighbor = neighbor_u32 as usize;
+                if deleted.contains(neighbor as u64) {
+                    self.cold.visited_dead_nodes.fetch_add(1, Ordering::Relaxed);
+                }
+                if visited.insert(neighbor) {
+                    let distance = self.resolve_dist(neighbor, query, query_q, ctx)?;
+                    if best.is_none_or(|b| distance < b.distance) {
+                        let cand = Candidate {
+                            index: neighbor,
+                            distance,
+                        };
+                        best = Some(cand);
+                        candidates.push(Reverse(cand));
+                    }
+                }
+            }
+        }
+
+        if let Some(b) = best {
+            ep_buf.clear();
+            ep_buf.push(b.index);
+        }
+        Ok(())
+    }
+}
+
 impl HnswIndex {
     /// ACORN-1-Suche: oberhalb von Schicht 0 gierig wie HNSW, auf Schicht 0 betreten nur
     /// zugelassene Knoten Kandidaten- und Ergebnismenge.
@@ -82,48 +204,86 @@ impl HnswIndex {
         ef: usize,
         predicate: &dyn Fn(ChunkSlot) -> bool,
     ) -> Result<Vec<(ChunkSlot, f32)>> {
+        let mut scratch = HnswScratch::default();
+        let mut out = Vec::new();
+        self.search_acorn_into(query, k, ef, predicate, &mut scratch, &mut out)?;
+        Ok(out)
+    }
+
+    /// Wie [`Self::search_acorn`], schreibt nach `out` und nutzt `scratch` wieder (`VEC-WP-23`).
+    pub(crate) fn search_acorn_into(
+        &self,
+        query: &[f32],
+        k: usize,
+        ef: usize,
+        predicate: &dyn Fn(ChunkSlot) -> bool,
+        scratch: &mut HnswScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        out.clear();
+        if k == 0 {
+            return Ok(());
+        }
         let core = &self.inner;
         let view = core.read_view()?;
-        let mut ep = view.entry_points();
-        if ep.is_empty() || k == 0 {
-            return Ok(Vec::new());
+        view.entry_points_into(&mut scratch.ep_buf);
+        if scratch.ep_buf.is_empty() {
+            return Ok(());
         }
+        let total_nodes = view.total_nodes();
+        let use_sq8 = if let Some(q) = view.quantizer() {
+            q.quantize_into(query, &mut scratch.query_sq8)?;
+            true
+        } else {
+            false
+        };
         let ctx = view.ctx();
         let deleted = view.deleted();
         let max_layer = crate::casting::u64_to_usize(core.hot.max_layer.load(Ordering::SeqCst))?;
-        let sq = SearchQuery {
-            f32: query,
-            sq8: None,
-        };
 
         #[cfg(test)]
         core.hot.run_before_traversal_hook();
 
         for layer in (1..=max_layer).rev() {
-            if let Some(best) = core.traverse(&ctx, deleted, sq, &ep, 1, layer)?.first() {
-                ep = vec![best.index];
-            }
+            core.greedy_descent_layer(&ctx, deleted, query, use_sq8, layer, scratch)?;
         }
         if let Some(ram_ep) = core.hot.get_ram_entry_point() {
-            if !ep.contains(&ram_ep) {
-                ep.push(ram_ep);
+            if !scratch.ep_buf.contains(&ram_ep) {
+                scratch.ep_buf.push(ram_ep);
             }
         }
 
         let ef = ef.max(k);
         let expand_cap = core.cold.config.m.saturating_mul(2).max(1);
-        let mut visited = new_fixed_hashset(ef.saturating_mul(8));
-        let mut candidates = BinaryHeap::<Reverse<Candidate>>::new();
-        let mut results = BinaryHeap::<Hit>::new();
-        let mut expansion: Vec<(usize, ChunkSlot)> = Vec::with_capacity(expand_cap);
+        let HnswScratch {
+            visited,
+            candidates,
+            results,
+            expansion,
+            ep_buf,
+            neighbors,
+            hop2_neighbors,
+            query_sq8,
+        } = scratch;
+        let query_q = use_sq8.then_some(query_sq8.as_slice());
+        visited.reset(total_nodes);
+        candidates.clear();
+        results.clear();
+        expansion.clear();
+        expansion.reserve(expand_cap);
+        results.reserve(ef.saturating_add(1));
 
         // Einstiegspunkte dürfen das Prädikat verfehlen: sie öffnen nur die Traversierung.
-        for &e in &ep {
+        for &e in ep_buf.iter() {
             if visited.insert(e) {
-                let distance = core.resolve_dist(e, query, None, &ctx)?;
+                let distance = core.resolve_dist(e, query, query_q, &ctx)?;
                 candidates.push(Reverse(Candidate { index: e, distance }));
                 if let Some(slot) = core.admit(e, &ctx, deleted, predicate)? {
-                    results.push(Hit { slot, distance });
+                    results.push(Hit {
+                        index: e,
+                        slot,
+                        distance,
+                    });
                 }
             }
         }
@@ -138,7 +298,7 @@ impl HnswIndex {
             }
 
             expansion.clear();
-            let neighbors = core.resolve_connections(current.index, 0, &ctx)?;
+            core.resolve_connections_into(current.index, 0, &ctx, neighbors)?;
             // Jeder Knoten wird je Anfrage höchstens einmal betrachtet: zugelassene beim
             // Sammeln, nicht zugelassene beim Aufklappen ihrer Nachbarn (2-Hop).
             'collect: for &n in neighbors.iter() {
@@ -149,9 +309,10 @@ impl HnswIndex {
                 if let Some(slot) = core.admit(n, &ctx, deleted, predicate)? {
                     expansion.push((n, slot));
                 } else {
-                    for &nn in core.resolve_connections(n, 0, &ctx)?.iter() {
+                    core.resolve_connections_into(n, 0, &ctx, hop2_neighbors)?;
+                    for &nn in hop2_neighbors.iter() {
                         let nn = nn as usize;
-                        if visited.contains(&nn) {
+                        if visited.contains(nn) {
                             continue;
                         }
                         if let Some(slot) = core.admit(nn, &ctx, deleted, predicate)? {
@@ -168,8 +329,8 @@ impl HnswIndex {
                 }
             }
 
-            for &(idx, slot) in &expansion {
-                let distance = core.resolve_dist(idx, query, None, &ctx)?;
+            for &(idx, slot) in expansion.iter() {
+                let distance = core.resolve_dist(idx, query, query_q, &ctx)?;
                 let better =
                     results.len() < ef || results.peek().is_some_and(|w| distance < w.distance);
                 if better {
@@ -177,7 +338,11 @@ impl HnswIndex {
                         index: idx,
                         distance,
                     }));
-                    results.push(Hit { slot, distance });
+                    results.push(Hit {
+                        index: idx,
+                        slot,
+                        distance,
+                    });
                     if results.len() > ef {
                         results.pop();
                     }
@@ -185,9 +350,18 @@ impl HnswIndex {
             }
         }
 
-        let mut hits = results.into_sorted_vec();
-        hits.truncate(k);
-        Ok(hits.into_iter().map(|h| (h.slot, h.distance)).collect())
+        out.reserve(results.len());
+        for h in results.drain() {
+            let distance = if use_sq8 {
+                core.resolve_dist(h.index, query, None, &ctx)?
+            } else {
+                h.distance
+            };
+            out.push((h.slot, distance));
+        }
+        out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        out.truncate(k);
+        Ok(())
     }
 }
 

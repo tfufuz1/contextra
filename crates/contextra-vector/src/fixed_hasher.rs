@@ -11,7 +11,7 @@ const FIXED_SEEDS: (u64, u64, u64, u64) = (
 );
 
 /// Returns a deterministic `RandomState` build hasher seeded with constant values.
-pub fn fixed_hasher() -> RandomState {
+pub(crate) fn fixed_hasher() -> RandomState {
     RandomState::with_seeds(FIXED_SEEDS.0, FIXED_SEEDS.1, FIXED_SEEDS.2, FIXED_SEEDS.3)
 }
 
@@ -19,7 +19,7 @@ pub fn fixed_hasher() -> RandomState {
 pub type FixedHashSet<T> = AHashSet<T, RandomState>;
 
 /// Creates a new deterministic `FixedHashSet` with the given capacity.
-pub fn new_fixed_hashset<T>(capacity: usize) -> FixedHashSet<T> {
+pub(crate) fn new_fixed_hashset<T>(capacity: usize) -> FixedHashSet<T> {
     AHashSet::with_capacity_and_hasher(capacity, fixed_hasher())
 }
 

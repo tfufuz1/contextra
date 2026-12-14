@@ -13,14 +13,15 @@ pub struct MonotonicCounterClock {
 
 impl MonotonicCounterClock {
     /// Creates a new [`MonotonicCounterClock`] starting at the given nanosecond timestamp.
-    pub fn new(initial_nanos: u64) -> Self {
+    pub(crate) fn new(initial_nanos: u64) -> Self {
         Self {
             nanos: AtomicU64::new(initial_nanos),
         }
     }
 
     /// Advances the clock by `delta_nanos`.
-    pub fn advance_nanos(&self, delta_nanos: u64) {
+    #[cfg(test)]
+    pub(crate) fn advance_nanos(&self, delta_nanos: u64) {
         self.nanos.fetch_add(delta_nanos, Ordering::SeqCst);
     }
 }

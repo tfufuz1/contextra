@@ -308,3 +308,82 @@ async fn doc_stays_writable_after_cutover() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+/// `D-158` & `SPEC-HO A1a/A1b`: `purge_retired` entfernt weich gelöschte Dokumente und
+/// überschriebene Fassungen physisch; `erasure_marks` und `erase_with_marks` liefern opake Marken.
+#[tokio::test]
+async fn purge_retired_removes_soft_deleted_and_overwritten_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+
+    col.insert(write("doc-upd", "altfassung", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    col.upsert(write("doc-upd", "neufassung", 1, ExpectedVersion::Any))
+        .await
+        .unwrap();
+    col.insert(write(
+        "doc-del",
+        "weichgeloescht",
+        1,
+        ExpectedVersion::Absent,
+    ))
+    .await
+    .unwrap();
+    col.delete(&key("doc-del"), ExpectedVersion::Any)
+        .await
+        .unwrap();
+
+    let all_retired = col.erasure_marks(None).await.unwrap();
+    assert_eq!(all_retired.len(), 2);
+    let for_upd = col.erasure_marks(Some(&key("doc-upd"))).await.unwrap();
+    assert_eq!(for_upd.len(), 2);
+
+    let outcome = col.purge_retired().await.unwrap();
+    assert_eq!(outcome.stage, EraseStage::Purged);
+    assert_eq!(outcome.affected_slots, 2);
+    assert!(col.erasure_marks(None).await.unwrap().is_empty());
+    assert!(texts(&col, "doc-upd").await.is_some());
+    assert!(texts(&col, "doc-del").await.is_none());
+
+    // `erase_with_marks` deckt auch kurze Texte (< 8 Byte) ab und sammelt nach Retire.
+    col.insert(write("short-doc", "abc", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    let (erased, marks) = col
+        .erase_with_marks(key("short-doc"), AwaitLevel::Purged)
+        .await
+        .unwrap();
+    assert_eq!(erased.stage, EraseStage::Purged);
+    assert_eq!(marks.len(), 1);
+    let (_files, _bytes, occ) = marks.scan_dir(dir.path()).unwrap();
+    assert_eq!(occ, 0);
+
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// `SPEC-HO A1b`: Ein `upsert`, das vor dem Retire-Commit noch gewinnt, wird von
+/// `erase_with_marks` ebenfalls in den Marken erfasst.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn upsert_between_marks_and_erase_is_covered() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write("race-doc", "erstfassung", 1, ExpectedVersion::Absent))
+        .await
+        .unwrap();
+    // Zweite Fassung direkt vor erase_with_marks -> beide Fassungen müssen in den Marken landen.
+    col.upsert(write("race-doc", "zweitfassung", 1, ExpectedVersion::Any))
+        .await
+        .unwrap();
+    let (outcome, marks) = col
+        .erase_with_marks(key("race-doc"), AwaitLevel::Purged)
+        .await
+        .unwrap();
+    assert_eq!(outcome.stage, EraseStage::Purged);
+    assert_eq!(marks.len(), 2, "beide Fassungen müssen markiert sein");
+    let (_files, _bytes, occ) = marks.scan_dir(dir.path()).unwrap();
+    assert_eq!(occ, 0);
+    drop(col);
+    engine.close().await.unwrap();
+}

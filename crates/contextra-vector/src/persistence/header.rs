@@ -4,6 +4,7 @@
 
 use crate::error::Result;
 use crate::error::VectorError;
+#[cfg(test)]
 use crate::hnsw::Sq8Bias;
 
 /// Magic number for HNSW files (0x484E5357 = "HNSW").
@@ -112,47 +113,30 @@ impl HnswHeader {
         header
     }
 
-    pub fn doc_id_width(&self) -> u8 {
-        self.doc_id_width
-    }
-
-    pub fn magic(&self) -> u32 {
-        self.magic
-    }
-
     pub fn version(&self) -> u16 {
         self.version
     }
 
-    pub fn m(&self) -> u32 {
-        self.m
-    }
-
-    pub fn metric(&self) -> u8 {
-        self.metric
-    }
-
-    pub fn quantized(&self) -> u8 {
-        self.quantized
-    }
-
-    pub fn q_min(&self) -> f32 {
+    #[cfg(test)]
+    pub(crate) fn q_min(&self) -> f32 {
         self.q_min
     }
 
-    pub fn q_max(&self) -> f32 {
+    #[cfg(test)]
+    pub(crate) fn q_max(&self) -> f32 {
         self.q_max
     }
 
-    pub fn nodes_offset(&self) -> u64 {
+    pub(crate) fn nodes_offset(&self) -> u64 {
         self.nodes_offset
     }
 
-    pub fn connections_offset(&self) -> u64 {
+    pub(crate) fn connections_offset(&self) -> u64 {
         self.connections_offset
     }
 
-    pub fn set_connections_offset(&mut self, offset: u64) {
+    #[cfg(test)]
+    pub(crate) fn set_connections_offset(&mut self, offset: u64) {
         self.connections_offset = offset;
     }
 
@@ -160,15 +144,16 @@ impl HnswHeader {
         self.node_count
     }
 
-    pub fn last_tx_id(&self) -> u64 {
+    #[cfg(test)]
+    pub(crate) fn last_tx_id(&self) -> u64 {
         self.last_tx_id
     }
 
-    pub fn quant_calibration_offset(&self) -> u64 {
+    pub(crate) fn quant_calibration_offset(&self) -> u64 {
         self.quant_calibration_offset
     }
 
-    pub fn quant_calibration_len(&self) -> u32 {
+    pub(crate) fn quant_calibration_len(&self) -> u32 {
         self.quant_calibration_len
     }
 
@@ -180,7 +165,8 @@ impl HnswHeader {
         self.sq8_bias_variance
     }
 
-    pub fn sq8_bias(&self) -> Sq8Bias {
+    #[cfg(test)]
+    pub(crate) fn sq8_bias(&self) -> Sq8Bias {
         Sq8Bias {
             mean_bias: self.sq8_bias_mean,
             variance_bias: self.sq8_bias_variance,
@@ -188,20 +174,17 @@ impl HnswHeader {
         }
     }
 
-    pub fn dimension(&self) -> u32 {
+    pub(crate) fn dimension(&self) -> u32 {
         self.dimension
     }
 
-    pub fn entry_point(&self) -> i64 {
+    #[cfg(test)]
+    pub(crate) fn entry_point(&self) -> i64 {
         self.entry_point
     }
 
-    pub fn is_quantized(&self) -> bool {
+    pub(crate) fn is_quantized(&self) -> bool {
         self.quantized != 0
-    }
-
-    pub fn q_range(&self) -> (f32, f32) {
-        (self.q_min, self.q_max)
     }
 
     /// Länge des Headers laut Versionsfeld (WP-V02 Schritt 3, ersetzt den Größen-Fallback).
@@ -210,7 +193,7 @@ impl HnswHeader {
     /// V4 = [`Self::SIZE`]. V2 hat zwei historische Layouts: ohne SQ8-Bias (76 Byte Felder, Knoten
     /// ab ≥ 76, z. B. 80) und mit Bias (84 Byte). Die Bias-Felder existieren nur, wenn der
     /// Knotenbereich nicht vor Byte 84 beginnt; sonst gehören 76..84 zu Füllung oder Knoten.
-    pub fn encoded_len(prefix: &[u8]) -> Result<usize> {
+    pub(crate) fn encoded_len(prefix: &[u8]) -> Result<usize> {
         let field = |range: std::ops::Range<usize>| {
             prefix
                 .get(range)
@@ -470,6 +453,7 @@ impl HnswHeader {
 }
 
 /// Appends the v3 commit trailer and returns the complete snapshot.
+#[cfg(test)]
 pub(crate) fn append_v3_trailer(mut bytes: Vec<u8>) -> Vec<u8> {
     let file_len = bytes.len() as u64;
     let hash = blake3::hash(&bytes);

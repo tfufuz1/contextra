@@ -307,6 +307,7 @@ impl Mfw5PipelineHandle {
             seg_id: init.active_seg_id,
             seg_path: init.active_seg_path,
             seg_offset: init.active_seg_offset,
+            preallocated_len: init.active_seg_offset,
             header_written: init.active_header_written,
             seg_file: None,
             write_buf: Vec::new(),
@@ -621,6 +622,7 @@ struct WalWriterActorCtx {
     seg_id: u32,
     seg_path: PathBuf,
     seg_offset: u64,
+    preallocated_len: u64,
     header_written: bool,
     /// Offenes Schreib-Handle des aktiven Segments (`I-STO-11`): einmal je Segment
     /// geöffnet, bei Rotation oder Schreibfehler verworfen.
@@ -839,12 +841,12 @@ impl WalWriterActorCtx {
                                 )?;
                             }
                         }
-                        StagedOp::Retire { tenant, col, slot } => {
-                            let gen = txn
-                                .state()
-                                .col(tenant, col)
-                                .ok_or_else(|| col_not_found(tenant, col))?
-                                .generation;
+                        StagedOp::Retire {
+                            tenant,
+                            col,
+                            gen,
+                            slot,
+                        } => {
                             push(
                                 &mut txn,
                                 WalOp::Retire {
@@ -961,7 +963,7 @@ impl WalWriterActorCtx {
     }
 
     /// Rotiert bei Segment-Größenlimit oder `frame_counter == u32::MAX` (`I-13`).
-    fn prepare_segment_rotation(&mut self, next_first_seq: CommitSeq) -> Option<PathBuf> {
+    fn prepare_segment_rotation(&mut self) -> Option<PathBuf> {
         let old = if self.header_written {
             Some(self.seg_path.clone())
         } else {
@@ -970,12 +972,12 @@ impl WalWriterActorCtx {
         self.seg_id = self.seg_id.saturating_add(1);
         self.seg_path = self.data_dir.join(format!("wal_{:06}.wal", self.seg_id));
         self.seg_offset = 0;
+        self.preallocated_len = 0;
         self.header_written = false;
         // Das alte Handle wird hier geschlossen; im Modus `Synced` ist jeder Batch
         // bereits per `fsync` dauerhaft, ein weiteres `fsync` entfällt (`R-4`).
         self.seg_file = None;
         self.frame_counter = 0;
-        let _ = next_first_seq;
         self.rng.fill_bytes(&mut self.boot_random);
         old
     }
@@ -1102,19 +1104,25 @@ fn is_delete_only(req: &CommitRequest) -> bool {
         | CommitRequest::CompactCutover { .. } => false,
     }
 }
+const WAL_PREZERO_CHUNK_BYTES: u64 = 1024 * 1024;
+const WAL_ZERO_BUF_BYTES: usize = 64 * 1024;
+
 /// Steuerdaten für [`write_wal_batch`] (Fehlerinjektion und `fsync`-Bedarf).
 struct WalBatchWrite {
     do_sync: bool,
     need_header: bool,
+    preallocated_len: u64,
+    max_segment_bytes: u64,
     torn_write: Option<usize>,
     injected_sync_errno: Option<i32>,
 }
 
-/// Schreibt einen kodierten Batch ab `offset` in das aktive Segment (`I-1`, `I-STO-11`).
+/// Schreibt einen kodierten Batch ab `offset` in das aktive Segment (`I-1`, `I-STO-11`, `SPEC-HO B4`).
 ///
 /// Öffnet das Segment nur, wenn `cached` leer ist (erster Batch im Segment oder nach
-/// einem Fehler), und liefert das Handle für den nächsten Batch zurück. Bei `Synced`
-/// genau ein `sync_all`, beim ersten Header zusätzlich `sync_dir`.
+/// einem Fehler), und liefert das Handle samt neuer Vorabfüll-Länge zurück. Neue
+/// Segmente werden schrittweise mit expliziten Nullbytes (ohne `fallocate`) vorab befüllt;
+/// innerhalb des vorab gefüllten Bereichs genügt `sync_data`, bei Dateiwachstum `sync_all`.
 fn write_wal_batch(
     io: &crate::io_seam::StoreIo,
     seg_path: &std::path::Path,
@@ -1122,7 +1130,7 @@ fn write_wal_batch(
     bytes: &[u8],
     offset: u64,
     ctl: WalBatchWrite,
-) -> std::result::Result<Arc<dyn contextra_ports::VfsFile>, (PoisonCauseKind, String)> {
+) -> std::result::Result<(Arc<dyn contextra_ports::VfsFile>, u64), (PoisonCauseKind, String)> {
     let write_failed = |what: &str, e: &dyn std::fmt::Display| {
         (PoisonCauseKind::WriteFailed, format!("{what}: {e}"))
     };
@@ -1142,33 +1150,53 @@ fn write_wal_batch(
             )
         }
     };
-    let write_all = |slice: &[u8]| -> std::result::Result<(), (PoisonCauseKind, String)> {
-        let mut off = 0usize;
-        while let Some(rem) = slice.get(off..).filter(|r| !r.is_empty()) {
-            let n = file
-                .write_at(rem, offset.saturating_add(off as u64))
-                .map_err(|e| write_failed("write wal failed", &e))?;
-            if n == 0 {
-                return Err((
-                    PoisonCauseKind::WriteFailed,
-                    "write wal returned 0 bytes".to_string(),
-                ));
+    let write_all_at =
+        |slice: &[u8], base: u64| -> std::result::Result<(), (PoisonCauseKind, String)> {
+            let mut off = 0usize;
+            while let Some(rem) = slice.get(off..).filter(|r| !r.is_empty()) {
+                let n = file
+                    .write_at(rem, base.saturating_add(off as u64))
+                    .map_err(|e| write_failed("write wal failed", &e))?;
+                if n == 0 {
+                    return Err((
+                        PoisonCauseKind::WriteFailed,
+                        "write wal returned 0 bytes".to_string(),
+                    ));
+                }
+                off = off.saturating_add(n);
             }
-            off = off.saturating_add(n);
-        }
-        Ok(())
-    };
+            Ok(())
+        };
     if let Some(limit) = ctl.torn_write {
         let prefix_len = limit.min(bytes.len());
         if let Some(slice) = bytes.get(..prefix_len) {
-            write_all(slice)?;
+            write_all_at(slice, offset)?;
         }
         return Err((
             PoisonCauseKind::WriteFailed,
             format!("WAL torn write injected at {prefix_len} bytes"),
         ));
     }
-    write_all(bytes)?;
+    let write_end = offset.saturating_add(bytes.len() as u64);
+    let (new_prealloc, grew) = if write_end > ctl.preallocated_len {
+        let target = write_end
+            .max(ctl.preallocated_len.saturating_add(WAL_PREZERO_CHUNK_BYTES))
+            .min(ctl.max_segment_bytes.max(write_end));
+        let zeros = [0u8; WAL_ZERO_BUF_BYTES];
+        let mut pos = ctl.preallocated_len;
+        while pos < target {
+            let chunk = usize::try_from((target - pos).min(WAL_ZERO_BUF_BYTES as u64))
+                .unwrap_or(WAL_ZERO_BUF_BYTES);
+            if let Some(slice) = zeros.get(..chunk) {
+                write_all_at(slice, pos)?;
+            }
+            pos = pos.saturating_add(chunk as u64);
+        }
+        (target, true)
+    } else {
+        (ctl.preallocated_len, false)
+    };
+    write_all_at(bytes, offset)?;
     if ctl.do_sync {
         if let Some(errno) = ctl.injected_sync_errno {
             return Err((
@@ -1176,7 +1204,12 @@ fn write_wal_batch(
                 format!("WAL fsync failed (injected errno {errno})"),
             ));
         }
-        file.sync_all().map_err(|e| {
+        let sync_res = if grew {
+            file.sync_all()
+        } else {
+            file.sync_data()
+        };
+        sync_res.map_err(|e| {
             (
                 PoisonCauseKind::FsyncFailed,
                 format!("WAL fsync failed: {e}"),
@@ -1193,7 +1226,7 @@ fn write_wal_batch(
             }
         }
     }
-    Ok(file)
+    Ok((file, new_prealloc))
 }
 
 fn estimate_request_bytes(req: &CommitRequest) -> u64 {
@@ -1320,7 +1353,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     }
                 };
                 let sealed = if ctx.durability_mode != DurabilityMode::MemoryOnly {
-                    ctx.prepare_segment_rotation(ctx.next_seq)
+                    ctx.prepare_segment_rotation()
                 } else {
                     None
                 };
@@ -1412,13 +1445,11 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         || u32::try_from(admitted.len())
                             .map_or(true, |n| ctx.frame_counter.checked_add(n).is_none()))
                 {
-                    if let Some(first_batch_seq) = admitted.first().map(|(b, _, _)| b.commit_seq) {
-                        let _ = ctx.prepare_segment_rotation(first_batch_seq);
-                    }
+                    let _ = ctx.prepare_segment_rotation();
                 }
 
                 // Kodieren von Header und allen Frames in EINEN wiederverwendeten Puffer (`I-1`).
-                let mut need_header =
+                let need_header =
                     ctx.durability_mode != DurabilityMode::MemoryOnly && !ctx.header_written;
                 let mut working_offset = if need_header {
                     crate::wal::mfw5::MFW5_HEADER_LEN as u64
@@ -1517,7 +1548,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     let do_sync = ctx.durability_mode == DurabilityMode::Synced;
 
                     type WalIo = std::result::Result<
-                        Arc<dyn contextra_ports::VfsFile>,
+                        (Arc<dyn contextra_ports::VfsFile>, u64),
                         (PoisonCauseKind, String),
                     >;
                     let (io_res, returned_buf): (WalIo, Option<Vec<u8>>) =
@@ -1530,6 +1561,8 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                 Some(full_write),
                             )
                         } else {
+                            let preallocated_len = ctx.preallocated_len;
+                            let max_segment_bytes = ctx.max_segment_bytes;
                             tokio::task::spawn_blocking(move || {
                                 let res = write_wal_batch(
                                     &vfs,
@@ -1540,6 +1573,8 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                     WalBatchWrite {
                                         do_sync,
                                         need_header,
+                                        preallocated_len,
+                                        max_segment_bytes,
                                         torn_write,
                                         injected_sync_errno,
                                     },
@@ -1560,8 +1595,9 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     if let Some(buf) = returned_buf {
                         ctx.write_buf = buf;
                     }
-                    let io_res = io_res.map(|file| {
+                    let io_res = io_res.map(|(file, new_prealloc)| {
                         ctx.seg_file = Some(file);
+                        ctx.preallocated_len = new_prealloc;
                     });
 
                     if let Err((cause, reason)) = io_res {
@@ -1608,9 +1644,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
 
                     if need_header {
                         ctx.header_written = true;
-                        need_header = false;
                     }
-                    let _ = need_header;
                     ctx.seg_offset = working_offset;
                     ctx.prev_tag = working_tag;
                     ctx.frame_counter = working_counter;
@@ -2020,6 +2054,7 @@ mod tests {
                 ops: vec![StagedOp::Retire {
                     tenant: t,
                     col: c,
+                    gen: GenerationId(0),
                     slot: ChunkSlot(999),
                 }],
             })
@@ -2375,6 +2410,86 @@ mod tests {
         budget.release_memtable_bytes(250);
         let out = waiting.await.unwrap();
         assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn retire_with_stale_generation_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let (init, _lifetime) = test_init(dir.path(), Arc::new(contextra_ports::NoopCommitApplier));
+        let handle = Mfw5PipelineHandle::spawn(init).unwrap();
+        let t = TenantId::SYSTEM;
+
+        // 1. Collection anlegen und Chunk in Generation 0 schreiben.
+        let r_col = handle
+            .submit(CommitRequest::CreateCollection {
+                tenant: t,
+                name: contextra_types::CollectionName::try_new("gen_test").unwrap(),
+            })
+            .await;
+        assert!(matches!(r_col, CommitOutcome::Committed(_)), "{r_col:?}");
+        let c = CatalogColId(1);
+
+        let r_put = handle
+            .submit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::PutChunk {
+                    tenant: t,
+                    col: c,
+                    record_bytes: Bytes::from_static(b"rec_g0"),
+                    vector: None,
+                }],
+            })
+            .await;
+        let put_seq = match r_put {
+            CommitOutcome::Committed(rec) => rec.seq,
+            other => panic!("unexpected put outcome: {other:?}"),
+        };
+
+        // 2. Cutover in Generation 1 (mit 1 übernommenem Slot).
+        let r_cut = handle
+            .submit(CommitRequest::CompactCutover {
+                tenant: t,
+                col: c,
+                new_gen: GenerationId(1),
+                new_next_slot: 1,
+                rewritten_manifests: Vec::new(),
+                expected_mutation: put_seq,
+            })
+            .await;
+        assert!(matches!(r_cut, CommitOutcome::Committed(_)), "{r_cut:?}");
+
+        // 3. Retire mit veralteter Generation 0 muss abgewiesen werden.
+        let stale = handle
+            .submit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::Retire {
+                    tenant: t,
+                    col: c,
+                    gen: GenerationId(0),
+                    slot: ChunkSlot(0),
+                }],
+            })
+            .await;
+        assert!(
+            matches!(
+                stale,
+                CommitOutcome::Rejected(ContextraError::InvalidInput(_))
+            ),
+            "stale generation retire must be rejected, got {stale:?}"
+        );
+
+        // 4. Retire mit aktueller Generation 1 auf gültigen Slot gelingt.
+        let fresh = handle
+            .submit(CommitRequest::SubmitBatch {
+                ops: vec![StagedOp::Retire {
+                    tenant: t,
+                    col: c,
+                    gen: GenerationId(1),
+                    slot: ChunkSlot(0),
+                }],
+            })
+            .await;
+        assert!(matches!(fresh, CommitOutcome::Committed(_)), "{fresh:?}");
+
         handle.shutdown().await.unwrap();
     }
 }

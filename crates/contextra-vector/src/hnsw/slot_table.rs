@@ -29,27 +29,31 @@ fn pos(slot: ChunkSlot) -> usize {
 
 impl SlotTable {
     /// Leere Tabelle.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Anzahl belegter Slots.
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.len
     }
 
     /// `true`, wenn kein Slot belegt ist.
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
 
     /// Knotenindex für `slot`, falls belegt.
-    pub fn get(&self, slot: ChunkSlot) -> Option<usize> {
+    #[cfg(test)]
+    pub(crate) fn get(&self, slot: ChunkSlot) -> Option<usize> {
         self.entries.get(pos(slot)).copied().flatten()
     }
 
     /// `true`, wenn `slot` belegt ist.
-    pub fn contains(&self, slot: ChunkSlot) -> bool {
+    #[cfg(test)]
+    pub(crate) fn contains(&self, slot: ChunkSlot) -> bool {
         self.get(slot).is_some()
     }
 
@@ -57,7 +61,7 @@ impl SlotTable {
     ///
     /// # Errors
     /// [`VectorError::InvalidInput`], wenn der Slot zu weit hinter dem Tabellenende liegt.
-    pub fn check_insertable(&self, slot: ChunkSlot) -> Result<()> {
+    pub(crate) fn check_insertable(&self, slot: ChunkSlot) -> Result<()> {
         let p = pos(slot);
         if p >= self.entries.len().saturating_add(MAX_SLOT_GAP) {
             return Err(VectorError::InvalidInput(format!(
@@ -73,7 +77,7 @@ impl SlotTable {
     ///
     /// # Errors
     /// Wie [`Self::check_insertable`]; die Tabelle bleibt dann unverändert.
-    pub fn insert(&mut self, slot: ChunkSlot, node_idx: usize) -> Result<Option<usize>> {
+    pub(crate) fn insert(&mut self, slot: ChunkSlot, node_idx: usize) -> Result<Option<usize>> {
         self.check_insertable(slot)?;
         let p = pos(slot);
         if p >= self.entries.len() {
@@ -87,7 +91,8 @@ impl SlotTable {
     }
 
     /// Gibt `slot` frei und liefert den bisherigen Knotenindex.
-    pub fn remove(&mut self, slot: ChunkSlot) -> Option<usize> {
+    #[cfg(test)]
+    pub(crate) fn remove(&mut self, slot: ChunkSlot) -> Option<usize> {
         let prev = self.entries.get_mut(pos(slot)).and_then(Option::take);
         if prev.is_some() {
             self.len -= 1;
@@ -99,7 +104,8 @@ impl SlotTable {
     }
 
     /// Alle Paare `(slot, node_idx)` in aufsteigender Slot-Reihenfolge.
-    pub fn iter(&self) -> impl Iterator<Item = (ChunkSlot, usize)> + '_ {
+    #[cfg(test)]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (ChunkSlot, usize)> + '_ {
         self.entries.iter().enumerate().filter_map(|(p, e)| {
             let idx = (*e)?;
             match u32::try_from(p) {
@@ -110,7 +116,8 @@ impl SlotTable {
     }
 
     /// Alle belegten Knotenindizes in Slot-Reihenfolge.
-    pub fn values(&self) -> impl Iterator<Item = usize> + '_ {
+    #[cfg(test)]
+    pub(crate) fn values(&self) -> impl Iterator<Item = usize> + '_ {
         self.entries.iter().filter_map(|e| *e)
     }
 }
