@@ -70,6 +70,15 @@ Orchestriert Dokumentoperationen und Abruf: Vorbereitung eines atomaren Commits,
 | EX-23 | P2 | Nachgereichte Vektoren könnten als `NoOp` verloren gehen | Hypothese, Schritt 16 |
 | EX-25 | P0 | Slot-Nummern vor dem Commit gelesen, Cutover erhöht Version → `Conflict` | Hypothese, Schritt 16 |
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| A1 Marken (26, 27) | ✔ | ✗ | ✗ | – |
+| A3/1, A5, A6 (25, 28, 21) | ✔ | ✗ | ✗ | – |
+| A4 SlotRef (29) | ✔ (Fehlervariante offen) | ✗ | ✗ | – |
+| B1, B2 (30, 31) | ✔ | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel |
@@ -122,6 +131,12 @@ Kein eigenes Format. Dauerhaft sind `ChunkRecord` und `DocumentManifest` (Codec 
 
 Garantiegrenze (`D-101`): `delete` ist Retire. „Physisch entfernt“ gilt erst bei `Purged`, und nur für aktive Contextra-Dateien.
 
+SPEC-HO, berührte Invarianten und ihr Wächter:
+
+- **I-ENG-5** (Gleichstände deterministisch nach aufsteigendem `ChunkSlot`; bisher nur im Code benannt, `search/fusion.rs`): Schritt 30, Wächter `text` I-TXT-8 und Referenzvergleich.
+- **I-ENG-8**: Schritt 30, Wächter `text_signal_stats_match_reference`.
+- **I-ENG-10**: Schritte 27 und 29, Wächter `erase_survives_reopen`.
+
 ## 9. Öffentliche API
 
 `Engine::{open, create_collection, collection, collections, close}`, `CollectionHandle::{insert, upsert, delete, get, search, recall, erase, explain, sources, bulk_upsert, reembed_bind_fingerprint, dimension, bound_fingerprint, vector_index_idle}` und DTOs. 57 `pub fn`, Obergrenze 150 ist kein Engpass. Zu verengen (Schritt 21): `Engine::{applier, storage, erasure_gate, collection_by_id}` auf `pub(crate)` bzw. `#[doc(hidden)]` hinter Testfeature; `pub mod` durch gezielte Re-Exports ersetzen.
@@ -159,14 +174,23 @@ Ein Schritt = ein Commit auf `main`; Test zuerst; danach §3 und §15 aktualisie
 | 16 | EX-23, EX-25 | Rote Tests: (a) Upsert mit nachgereichtem Vektor bei gleichem Inhalt darf nicht `Unchanged` sein; (b) `delete`/`upsert` parallel zu `compact` ergibt nie `Conflict` ohne echten Konflikt | `late_vector_is_not_noop`, `delete_races_cutover` | bestätigt oder widerlegt; bei Bestätigung Korrektur mit Store (`store/PLAN.md` §14) | offen |
 | 17 | EX-04 | Purge über alle Generationen, Vektoren, Postings, HNSW; `freeze*` ohne retirte Slots | `purged_leaves_no_trace_in_vectors_and_postings` (Canary in jeder Datei, nach Neustart) | G-DEL: 0 Treffer auf der Platte | offen |
 | 18 | E-1 | Tombstone-Manifest, `erase` nach `delete`, Wiederaufsetzen nach Absturz zwischen Retire und `accept` | `erase_after_delete_purges`, `crash_between_retire_and_accept_resumes` | nach Freigabe; Formatänderung im Register | wartet auf Freigabe |
-| 19 | E-5 | Lock-Dauer des Textsignals messen; Schreiber-Wartezeit unter Last | Messung vorher/nachher in `evidence/` | Zahl dokumentiert, Umbau nur bei Befund | offen |
+| 19 | E-5 | Lock-Dauer des Textsignals messen; Schreiber-Wartezeit unter Last — SPEC-HO B5 (ruht): Lock-Konvoi betrifft am HEAD das Textsignal (`state.read()` über Statistik und Suche); `run_vector_signal` sucht bereits ohne Lock. Umbau nur, wenn die p99 der Schreiber-Wartezeit ihn belegt. | Messung vorher/nachher in `evidence/` | Zahl dokumentiert, Umbau nur bei Befund | offen |
 | 20 | E-6 | Test für `metrics_names.rs` (panikender Sink) | `panicking_sink_does_not_break_search` | Datei ≥ 80 % | offen |
-| 21 | P7.2 | `collection_by_id`, `applier`, `storage`, `erasure_gate` nur intern | Zähltest, Kompilierprobe `contextra`/`mcp`/`cli` | Fassade baut | offen |
+| 21 | P7.2 | `collection_by_id`, `applier`, `storage`, `erasure_gate` nur intern — SPEC-HO A6: auch `unblock_slots` auf `pub(crate)`; Integrationstests (`erase_residue`, `erase`, `tenant_wrapper_coverage`) über Feature `test-utils` mit `required-features`; `collection_by_id` prüft den Katalog oder wird ebenso intern. Das Feature darf nicht in den Release-Baum gelangen. | Zähltest, Kompilierprobe `contextra`/`mcp`/`cli` | Fassade baut Zusätzlich `cargo test -p contextra-engine --features test-utils --locked` und CI-Prüfung `cargo tree` grün. | offen |
 | 22 | E-4 | Testanbindung (Klasse K, S zuerst): `invariant_*`, `tenant_*`, `hybrid_*`, `crud_error_robustness`, `export_import_roundtrip`, `pending_embeddings`, `filter_metadata_eval` (mit 10) | je Datei lauffähig | Ratsche sinkt je Datei | offen |
 | 23 | P1 | Loom für Applier und Pin (`loom_applier`), Property Live ≡ Replay ≡ Restore (I-ENG-12) | `loom_applier_vs_reader`, `views_equal_after_replay_and_restore` | grün unter `--cfg loom` | offen |
 | 24 | E-3 | Lücken schließen: `vis_table` (Überlaufseiten), `packer`, `prepare` (Fehlerzweige), `erasure/kernel` | je Datei Zweig-Tests | Gesamt ≥ 90 %, je Datei ≥ 80 % | offen |
+| 25 | SPEC-HO A3/1 | `validate_write` (`commit/prepare.rs`) verlangt `write.collection` == Name des Handles und eindeutigen `chunk_index` je Dokument (ca. 30 Zeilen) | `write_with_foreign_collection_is_invalid_input`, `duplicate_chunk_index_is_invalid_input` (rot: beides wird angenommen) | `cargo test -p contextra-engine --locked` und `cargo test -p contextra --locked` grün | offen |
+| 26 | SPEC-HO A1a | Opaker Typ `ErasureMarks` (`#[must_use]`, kein Zugriff auf Klartext) über `erasure_marks(doc_key)`; `erasable_texts` verschwindet aus der öffentlichen API (heute `collection/purge.rs:31`, ohne `Principal`). Die Fassade ist ein eigenes Crate, `pub(crate)` allein reicht daher nicht. Gemeinsam mit `contextra` Schritt 4 | `compile_fail`-Doctest: aus `ErasureMarks` ist kein Text lesbar; Marke eines Textes unter 8 Byte ist der ganze Text oder „nicht prüfbar“ | `cargo test -p contextra-engine --locked` grün (inkl. Doctests), `erasable_texts` nicht mehr `pub` | offen |
+| 27 | SPEC-HO A1b | Marken im selben Sperrabschnitt sammeln, in dem `erase` die Slots sperrt (schließt das Fenster zwischen Lesen und Retire in `delete_source`); vorher `erasure/` lesen. Nach Schritt 26, Modell `/deep` | `upsert_between_marks_and_erase_is_covered` (Test-Hook zwischen Sammeln und Sperren; rot: neuer Inhalt fehlt in den Marken) | Test mehrfach grün, `cargo test -p contextra-engine --locked` | offen |
+| 28 | SPEC-HO A5 | `BulkOutcome.failed: Vec<(DocKey, ContextraError)>`, `BulkOutcome` `#[must_use]` (`collection/mod.rs`) | `bulk_failure_keeps_error_class` (rot: nur `String`) | `cargo check --workspace --locked` und Engine-Tests grün | offen |
+| 29 | SPEC-HO A4 | `SlotRef { generation, slot }`, nur von der Engine erzeugt; `EraseTarget::Slots` und `ExplainResponse.visible_slots` tragen ihn; veraltete Generation wird mit Fehler abgewiesen. Spätestens vor dem ersten Produktionsaufrufer von `compact_collection` (heute: nur Tests). Nach `ports` Schritt 17 | `stale_generation_slot_ref_is_rejected` (rot: Slot der alten Generation trifft die neue) | `cargo test -p contextra-engine --locked` grün; eigene Fehlervariante: wartet auf Entscheidung (neue Variante am Ende oder vorhandenes `InvalidInput`) | offen |
+| 30 | SPEC-HO B1 | Engine-Anteil zu `text` S4b/S4c: Baseline messen (`contextra-bench` Schritt 6), dann `run_text_signal` mit Statistik nach I-ENG-8 aus dem Tail-Zustand statt Zählen über alle `allowed` | `text_signal_stats_match_reference` (rot: kein solcher Pfad) | `cargo test -p contextra-engine --locked`; gemessener Faktor gegen Baseline in `evidence/`, Zielwert nach Messung festgelegt | offen |
+| 31 | SPEC-HO B2 | Engine-Anteil: `search/signals.rs` reicht das ef-Zertifikat an `recommended_ef` durch, ohne Zertifikat weiter 800. Nach `vector` VEC-WP-60/61 | `uncertified_index_uses_floor_800` (rot, sobald die Signatur wechselt) | Engine-Tests grün; Latenz als gemessener Faktor gegen Baseline | offen (Rev. 14: Vektorpfad nur optionaler Hybrid) |
 
 Reihenfolge: 15 (Messrahmen), 16 (Hypothesen klären, kann P0 sein), 10, 20, 22, 24, 17, dann 18 nach Freigabe, 19, 12, 21, 23, 14.
+
+Reihenfolge SPEC-HO (§7): 25, 26, 27, dann 28 und 21, danach 30; 31 nach `vector`; 29 spätestens vor dem ersten Produktionsaufrufer von `compact_collection`. Die bisherige Reihenfolge bleibt für die übrigen Schritte.
 
 ## 11. Teststrategie
 
@@ -217,8 +241,13 @@ Reihenfolge: 15 (Messrahmen), 16 (Hypothesen klären, kann P0 sein), 10, 20, 22,
 | `contextra-cli` | `bound_fingerprint` (`FA-02`), späte Dimensionsbindung | `crates/contextra-cli/PLAN.md` §14 |
 | `contextra-ingest` | einziger Chunker liefert `section_id` und `heading_path` | `crates/contextra-ingest/PLAN.md` §14 |
 | `contextra-checkpoint` | keine Kante (RF-5); Sicherung läuft über Fassade/CLI | `crates/contextra-checkpoint/PLAN.md` §14 |
+| `contextra` | SPEC-HO: Schritt 26 (A1a) vor `contextra` Schritt 4; Schritt 25 vor `contextra` Schritt 5 | `crates/contextra/PLAN.md` §14 |
+| `contextra-ports` | SPEC-HO A4: `ports` Schritt 17 vor Schritt 29 | `crates/contextra-ports/PLAN.md` §14 |
+| `contextra-vector`, `contextra-text` | SPEC-HO B1/B2: Schritte 30, 31 nach `text` S4b/S4c und VEC-WP-60/61 | jeweilige `PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
+
+- 14.12.2026: Einarbeitung SPEC-HO (nur Plan, kein Code): neue Schritte 25–31, Schritte 19 und 21 erweitert, §3, §8, §14.
 
 - 2026-12-13 (Neufassung, Messung unter 1.89.0): Toolchain 1.89.0 über conda-forge (`micromamba`, `rust=1.89.0`, `cargo-llvm-cov` 0.9.4, `llvm-tools-20`). Messbasis ersetzt (vorher 1.97). Schritt 11 (`EN-8`, Hydration): ein gebündelter `multi_get_at` statt Einzel-Reads, reine Funktion `assemble_hits`, Längenabweichung und defekte Datensätze sind Fehler; 6 Unit-Tests. Schritt 12a (`FA-02`): `CollectionHandle::bound_fingerprint` (`tests/bound_fingerprint.rs`, 3 Tests). Hygiene: `AP-n`-Verweise entfernt, Crate-Doku ohne `SUPERSEDES`, totes Feld `PreparedCommit.plan` samt `#[allow(dead_code)]` entfernt. Gemessen: 64 Tests grün, `fmt`, Clippy (`-D warnings`, Zero-Panic, D-93) sauber; Abdeckung 82,5 % Zeilen. Arch-Test `r3_osrng_nur_in_allowlist` ist am HEAD rot (`contextra-crypto`, nicht Engine). Neue Schritte 15–24 und Entscheidungen E-1…E-6 in §10.
 
