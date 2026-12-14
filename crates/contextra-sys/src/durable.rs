@@ -187,19 +187,25 @@ impl TmpScheme {
         parent.map_or_else(|| PathBuf::from(&tmp), |p| p.join(&tmp))
     }
 
-    /// Gehört `file_name` zu diesem Schema für das Ziel bzw. den Präfix `stem`?
+    /// Ist `file_name` eine Temp-Datei dieses Schemas genau für das Ziel `stem`? Hinter dem
+    /// Zielnamen stehen nur PID und Folgenummer, beide rein numerisch.
     fn matches(self, file_name: &str, stem: &str) -> bool {
-        match self {
+        let ids = match self {
             Self::Hidden => file_name
                 .strip_prefix('.')
-                .is_some_and(|rest| rest.starts_with(stem) && file_name.ends_with(".tmp")),
+                .and_then(|r| r.strip_prefix(stem))
+                .and_then(|r| r.strip_prefix('.'))
+                .and_then(|r| r.strip_suffix(".tmp")),
             Self::NewSuffix => file_name
                 .strip_prefix(stem)
-                .is_some_and(|rest| rest.starts_with(".new.")),
-        }
+                .and_then(|r| r.strip_prefix(".new.")),
+        };
+        let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        ids.and_then(|ids| ids.split_once('.'))
+            .is_some_and(|(pid, seq)| is_number(pid) && is_number(seq))
     }
 
-    /// Entfernt verwaiste Temp-Dateien dieses Schemas zu `stem` nach einem Crash (nur reguläre
+    /// Entfernt verwaiste Temp-Dateien dieses Schemas zum Ziel `stem` nach einem Crash (nur reguläre
     /// Dateien). Gibt die Anzahl zurück.
     pub fn sweep(self, dir: &Path, stem: &str) -> io::Result<usize> {
         let mut removed = 0;
@@ -208,8 +214,7 @@ impl TmpScheme {
             if !self.matches(&entry.file_name().to_string_lossy(), stem) {
                 continue;
             }
-            let is_regular_file = entry.file_type().map(|ft| ft.is_file()).unwrap_or(false);
-            if !is_regular_file {
+            if !entry.file_type()?.is_file() {
                 continue;
             }
             std::fs::remove_file(entry.path())?;
@@ -489,7 +494,7 @@ pub fn write_atomic_with(
     w.commit()
 }
 
-/// Entfernt verwaiste Temp-Dateien (`.{stem}*.tmp`) nach einem Crash. Gibt die Anzahl zurück.
+/// Entfernt verwaiste Temp-Dateien (`.{stem}.{pid}.{seq}.tmp`) nach einem Crash. Gibt die Anzahl zurück.
 pub fn sweep_stale_tmp(dir: &Path, stem: &str) -> io::Result<usize> {
     TmpScheme::Hidden.sweep(dir, stem)
 }
@@ -781,12 +786,45 @@ mod tests {
     #[test]
     fn sweep_removes_only_matching_stale_tmp() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join(".idx.hnsw.1.0.aa.tmp"), b"x").unwrap();
-        std::fs::write(d.path().join(".other.1.0.aa.tmp"), b"x").unwrap();
+        std::fs::write(d.path().join(".idx.hnsw.1.0.tmp"), b"x").unwrap();
+        std::fs::write(d.path().join(".other.1.0.tmp"), b"x").unwrap();
         std::fs::write(d.path().join("idx.hnsw"), b"x").unwrap();
         assert_eq!(sweep_stale_tmp(d.path(), "idx.hnsw").unwrap(), 1);
         assert!(d.path().join("idx.hnsw").exists());
-        assert!(d.path().join(".other.1.0.aa.tmp").exists());
+        assert!(d.path().join(".other.1.0.tmp").exists());
+    }
+
+    /// F-6: Temp-Dateien eines längeren Zielnamens gehören nicht zum kürzeren.
+    #[test]
+    fn sweep_spares_longer_target_names() {
+        let d = tempfile::tempdir().unwrap();
+        let fremd = [
+            ".idx.hnswlonger.1.2.tmp",
+            ".idx.hnsw.bak.1.2.tmp",
+            ".idx.hnsw.1.2.3.tmp",
+            ".idx.hnsw.1.tmp",
+            ".idx.hnsw..2.tmp",
+            ".idx.hnsw.a.2.tmp",
+        ];
+        for name in fremd {
+            std::fs::write(d.path().join(name), b"x").unwrap();
+        }
+        assert_eq!(sweep_stale_tmp(d.path(), "idx.hnsw").unwrap(), 0);
+    }
+
+    /// Jeder erzeugte Name wird von seinem Schema für genau sein Ziel erkannt.
+    #[test]
+    fn tmp_names_match_exactly_their_target() {
+        let ziele = ["a", "a.1", "a.new", ".a", "a.tmp", "ab"];
+        for scheme in [TmpScheme::Hidden, TmpScheme::NewSuffix] {
+            for ziel in ziele {
+                let tmp = scheme.tmp_path(Path::new(ziel));
+                let name = tmp.to_str().unwrap();
+                for stem in ziele {
+                    assert_eq!(scheme.matches(name, stem), stem == ziel, "{name} / {stem}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -955,17 +993,17 @@ mod tests {
     #[test]
     fn sweep_skips_directories_and_symlinks() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir(d.path().join(".idx.hnsw.dir.tmp")).unwrap();
+        std::fs::create_dir(d.path().join(".idx.hnsw.1.1.tmp")).unwrap();
         #[cfg(unix)]
         {
             let target = d.path().join("real_target");
             std::fs::write(&target, b"keep").unwrap();
-            std::os::unix::fs::symlink(&target, d.path().join(".idx.hnsw.link.tmp")).unwrap();
+            std::os::unix::fs::symlink(&target, d.path().join(".idx.hnsw.1.2.tmp")).unwrap();
         }
         assert_eq!(sweep_stale_tmp(d.path(), "idx.hnsw").unwrap(), 0);
-        assert!(d.path().join(".idx.hnsw.dir.tmp").is_dir());
+        assert!(d.path().join(".idx.hnsw.1.1.tmp").is_dir());
         #[cfg(unix)]
-        assert!(d.path().join(".idx.hnsw.link.tmp").is_symlink());
+        assert!(d.path().join(".idx.hnsw.1.2.tmp").is_symlink());
     }
 
     /// Golden (I-21): beide Temp-Schemata bleiben bytegleich; `private` setzt 0600 schon an der
