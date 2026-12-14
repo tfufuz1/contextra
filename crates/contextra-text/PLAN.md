@@ -348,6 +348,7 @@ Verbindliche Regeln für alle Änderungen im Crate (`CLAUDE.md`: Projektsprache 
 | `contextra-testkit` | Attrappen erst nach S7 (RP-6b) | `crates/contextra-testkit/PLAN.md` §14 |
 | `tools/local-llm/contextra-dev`, `benchmarks/contextra-bench` | nutzen den Altpfad (R-9, R-7); vor S7 auf `analyze`/`search` umstellen oder aus dem Workspace nehmen | Eigentümer-Entscheidung |
 | `contextra-bench` | SPEC-HO B1: Baseline (`contextra-bench` 6) vor S4b | `benchmarks/contextra-bench/PLAN.md` §14 |
+| `contextra-engine` | SPEC-HO: S4b/S4c vor `engine` 30 | `crates/contextra-engine/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll und Entscheidungen
 
