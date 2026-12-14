@@ -83,6 +83,14 @@ Die Zahlen im Vorgänger-Plan (9 964 Zeilen, 109 `pub fn`) waren überholt; die 
 | **TX-5** | `splitter_limit_hits` zählt nur die Längengrenze, nicht `max_depth`. | offen (S2) |
 | **TX-6** | Die Fehlerabbildung `TextError ↔ ContextraError` war ungetestet (Zeilen 58–88 in `error.rs` unbedeckt). | **behoben** (§15) |
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| B1 (S4b, S4c, S12) | ✔ | ✗ | ✗ | – |
+| B1 MaxScore, Blockdekodierung (S9, S13) | – (ruht) | ✗ | ✗ | – |
+| C Fuzz `from_decoded` (S5, bereits geplant) | ✔ | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel |
@@ -207,6 +215,8 @@ Rückrichtung: `InvalidInput`, `Text`, `Storage` bleiben erhalten, `Io` wird `St
 
 **Garantiegrenze:** Die Relevanzqualität ist bis zur Eval (`P9`) nur gegen die Referenz belegt (innerhalb 0,01 R@10, D-156). Die Faltung vereint echte `ue`-Wörter mit `ü`; der Stemmer entfernt genau eine Endung (`ern, em, en, er, es, e` ab Rest 4; `n, s` ab Rest 5) und nur bei reinen ASCII-Wörtern.
 
+SPEC-HO B1: I-TXT-6 (Segment + Tail ≡ ein Tail) und I-TXT-8 (Determinismus) gelten für jede Optimierung; `f64` und Byte-Reihenfolge der Terme sind Teil der Bitgleichheit. Wächter: `segment_plus_tail_gleicht_einem_tail`, `suche_gleicht_dem_flachen_scan`, Vergleich mit `search_reference`.
+
 ## 9. Öffentliche API
 
 Siehe §5.1. Zielwert ≤ 80 `pub fn`. `API.md` ist generiert bzw. beschreibend und nennt noch `docid-128`, `u128`-`DocId` und `MAX_SEARCH_K = 1_000`/`10_000` nebeneinander; es wird mit S10 aus dem Code neu erzeugt (Rang 6, gilt unter diesem Plan).
@@ -226,16 +236,18 @@ Regel: Arbeit beginnt mit dem nächsten offenen Schritt. **Test zuerst** (rot se
 | S3 | P2.5 | Anschluss Stufe 1: Engine nutzt `analyze` | `compound_query_finds_part` (Engine) | Insert-p99 vorher/nachher in `evidence/` | M | Code **erledigt**, Messung offen |
 | S4 | P8.4 | `TextTail`, `search` über `allowed` | Differenzial gegen flachen Scan | identische Top-k | L | Crate **erledigt** |
 | S4a | D-156 | Numerische Term-IDs: `TermDict` (`BTreeMap<Term, u32>`), Postings halten IDs statt Strings | `approx_bytes` je Posting sinkt; Differenzial unverändert | Differenzial grün, Bytes/Posting gemessen | M | offen |
-| S4b | TX-3 | `df` als Schnittmengen-Kardinalität aus Roaring je Term, ohne zweiten Durchlauf | Property: gleicher `df` wie Zähldurchlauf; Zählallokator: keine Allokation ∝ Index je Anfrage | Property + Allokator grün | M | offen |
-| S4c | TX-4, D-100 Nr. 3 | Schnellpfad: Applier führt `N`, `Σlen`; gültig nur, wenn `allowed` = alle sichtbaren Slots | Test: Schnellpfad ≡ `CorpusStats::over` | Gleichheit, Messung bei 30k | M | offen |
+| S4b | TX-3 | `df` als Schnittmengen-Kardinalität aus Roaring je Term, ohne zweiten Durchlauf — SPEC-HO B1: zuerst Baseline messen (`contextra-bench` 6); `search_reference` als eingefrorene Referenz unter `cfg(test)`; ein Durchlauf je Term, der `(slot, tf)` in `allowed` sammelt (Puffer durch Σdf begrenzt), `df` = dessen Länge. | Property: gleicher `df` wie Zähldurchlauf; Zählallokator: keine Allokation ∝ Index je Anfrage ; Property: `score.to_bits()` gleich `search_reference` ohne Epsilon (`f64`, Terme sortiert in Byte-Reihenfolge) | Property + Allokator grün ; `cargo test -p contextra-text --locked`; gemessener Faktor gegen Baseline, Zielwert nach Messung festgelegt | M | offen |
+| S4c | TX-4, D-100 Nr. 3 | Schnellpfad: Applier führt `N`, `Σlen`; gültig nur, wenn `allowed` = alle sichtbaren Slots — SPEC-HO B1: Baseline messen; Variante für kleine Ausschlussmengen `totals − Σ len(excluded)` (braucht Bitmap der Text-Slots im Tail, konsistent unter `remove`). `D-100` Nr. 3 sieht dafür einen Cache vor und gilt; die Variante ist wartet auf Entscheidung. | Test: Schnellpfad ≡ `CorpusStats::over` ; Bitgleichheit zu `search_reference` auch nach `remove` | Gleichheit, Messung bei 30k | M | offen |
 | S4d | ET-2 | Messung 1k/10k/100k: geschriebene Bytes je Dokument, Insert-p99, Hybrid-p50 bei 30k ≤ 9,4 ms, Neustart 20 000 Chunks ≤ 2 s | Bench in `evidence/` | Werte eingecheckt, Gates §12 | M | offen |
 | S5 | P8.4 | Restore ≡ Tail im Engine-Testbaum (`freeze` → `encode_csg2_text` → `decode_csg2_text` → `SegmentPostings`); Fuzz-Ziel `from_decoded` | Differenzial, Fuzz-Korpus mit zufälligen Segmenten | grün, 60 s Fuzz ohne Fund | M | offen |
 | S6 | P8.1 | Synchroner `TextIndex` aus `ports` (D-72); Arch-Gate „kein `async` in Ring 0“ | Arch-Test rot (67 `async fn`) | grün | M | wartet auf `ports` |
 | S7 | RP-9 | Altpfad löschen: `inverted/`, `erasure.rs`, LSM-Anteil `wand.rs`, `stream.rs`, `Bm25Scorer`, `contract.rs`-Dubletten, `types-compat`, `types.rs`-Dubletten, `memory_index.rs`; `SlotHit` → `TextHit`; `alloc_profiler`-Zählallokator nach `tests/support/` | Grep-Gate `tbs:`, `plb:`, `StorageEngine`, `async fn` = 0; Einordnung jeder der 29 Testdateien (§11.2) | Gates §12 grün, `--no-default-features` baut | L | blockiert durch S5, S6, R-9 |
 | S8 | P7.6 | `bincode`, `serde`, `futures`, `parking_lot` entfernen | `cargo deny check` | grün | S | nach S7 |
-| S9 | F3.5 | WAND im Zielpfad nur bei messbarem Gewinn gegen Flat | Bench | Messwert in `evidence/`; sonst Modul löschen | S | ruht |
+| S9 | F3.5 | WAND im Zielpfad nur bei messbarem Gewinn gegen Flat — SPEC-HO B1: MaxScore erst nach Messung; Schwellen mit `<` statt `<=`, Rundungsreserve; Gate Bitgleichheit zu `search_reference`. | Bench | Messwert in `evidence/`; sonst Modul löschen | S | ruht |
 | S10 | – | `README.md`, `API.md` aus dem Code neu (kein `docid-128`) | `docs_consistency.py` | grün | S | nach S7 |
 | S11 | – | Coverage-Gate (§12) in `tools/cc/gate.sh` | Gate rot bei künstlich gelöschtem Test | CI-Schwelle aktiv | S | offen |
+| S12 | SPEC-HO B1 | Nach S4b: Baseline messen; dichter `f64`-Akkumulator der Größe `max(allowed)+1` je Thread statt geordneter Map (Obergrenze `max_slots` 1<<22 = 32 MiB), Norm `1.0 - b + b * len / avgdl` wie die Referenz | `dense_accumulator_equals_reference` (`to_bits`), Zählallokator: keine Neuallokation im Wiederholungsfall | `cargo test -p contextra-text --locked`; gemessener Faktor in `evidence/` | M | offen |
+| S13 | SPEC-HO B1 Folge | Träges blockweises Dekodieren in `SegmentPostings::from_decoded` mit Block-Max; erst nach B1 und nur bei belegtem Speicher-/Latenzbedarf | Baseline messen (Byte je Posting) | Messwert in `evidence/`; sonst kein Umbau | M | ruht |
 
 Reihenfolge: **S2a, S2b → S4a, S4b, S4c → S4d → S5 → S6 → S7 → S8, S10, S11**; S9 nach S4d, nur bei Gewinn. S7 gibt den Store-Rückbau (RP-9) frei.
 
@@ -335,6 +347,7 @@ Verbindliche Regeln für alle Änderungen im Crate (`CLAUDE.md`: Projektsprache 
 | `contextra-types` | `ChunkSlot`, `MAX_SEARCH_K` (Pflichtkante nach S7) | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-testkit` | Attrappen erst nach S7 (RP-6b) | `crates/contextra-testkit/PLAN.md` §14 |
 | `tools/local-llm/contextra-dev`, `benchmarks/contextra-bench` | nutzen den Altpfad (R-9, R-7); vor S7 auf `analyze`/`search` umstellen oder aus dem Workspace nehmen | Eigentümer-Entscheidung |
+| `contextra-bench` | SPEC-HO B1: Baseline (`contextra-bench` 6) vor S4b | `benchmarks/contextra-bench/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll und Entscheidungen
 
@@ -361,3 +374,4 @@ Verbindliche Regeln für alle Änderungen im Crate (`CLAUDE.md`: Projektsprache 
   - Neu `tests/text_core_branches.rs` (14 Tests, in `tests/integration.rs` eingehängt): Fingerabdruck je Sprache/Vokabularauswahl (8 verschieden) und Grenzen-Unabhängigkeit, Einzelvokabular-Lexika, `§`-Kettenparser (Stufen, Abbruch, Buchstabenregel), Englisch, Termgrenze ohne Abschneiden, Anfrage sortiert/dedupliziert, Fehlerabbildung in beide Richtungen (TX-6), `remove` idempotent, `remap` verwirft, `from_decoded` lehnt vier Beschädigungsarten ab.
   - Messung vorher/nachher: Tests 255 → 269; Coverage Zeilen 83,9 % → 84,5 % (`analyzer` 95,8 → 99,2 %, `tail` 97,1 → 99,6 %, `error` 33,3 → 93,3 %); `clippy -D warnings`, Zero-Panic, `rustfmt`, `cargo doc` grün.
   - Nicht ausgeführt: `cargo deny`, `cargo fuzz`, Benchmarks, Workspace-Tests, `tools/docs_consistency.py`.
+- 14.12.2026: Einarbeitung SPEC-HO (nur Plan, kein Code): S4b, S4c, S9 erweitert, neue Schritte S12, S13, §3, §8, §14.
