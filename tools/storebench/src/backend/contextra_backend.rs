@@ -52,9 +52,8 @@ impl Backend for ContextraBackend {
         let mut ingest_chunks = Vec::with_capacity(chunks.len());
         let mut has_vec = false;
         for (idx, c) in chunks.iter().enumerate() {
-            let chunk_index = u32::try_from(idx).map_err(|_| {
-                ContextraError::InvalidInput("chunk_index overflow".into())
-            })?;
+            let chunk_index = u32::try_from(idx)
+                .map_err(|_| ContextraError::InvalidInput("chunk_index overflow".into()))?;
             if c.vector.is_some() {
                 has_vec = true;
             }

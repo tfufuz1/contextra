@@ -42,7 +42,10 @@ const POOL_A: &[(&str, &str)] = &[
     ("Straßenverkehrsordnung", "Ordnung im Strassen und Verkehr"),
     ("Überwachungsmaßnahme", "Massnahme zur Ueberwachung"),
     ("Straßenbahnnetzwerk", "Netzwerk der Strasse und Bahn"),
-    ("Abfallwirtschaftskonzept", "Konzept fuer Abfall und Wirtschaft"),
+    (
+        "Abfallwirtschaftskonzept",
+        "Konzept fuer Abfall und Wirtschaft",
+    ),
     ("Datenschutzgesetz", "Gesetz zum Schutz von Daten"),
     ("Krankenhausplanung", "Planung fuer Kranken und Haus"),
     ("Datenschutzrecht", "Recht zum Schutz von Daten"),
@@ -57,9 +60,18 @@ const POOL_A: &[(&str, &str)] = &[
 ];
 
 const POOL_B: &[(&str, &str)] = &[
-    ("Wasserstoffinfrastruktur", "Infrastruktur fuer Wasser und Stoff"),
-    ("Betriebssicherheitsprüfung", "Pruefung der Sicherheit im Betrieb"),
-    ("Güterverkehrsverlagerung", "Verlagerung von Gueter und Verkehr"),
+    (
+        "Wasserstoffinfrastruktur",
+        "Infrastruktur fuer Wasser und Stoff",
+    ),
+    (
+        "Betriebssicherheitsprüfung",
+        "Pruefung der Sicherheit im Betrieb",
+    ),
+    (
+        "Güterverkehrsverlagerung",
+        "Verlagerung von Gueter und Verkehr",
+    ),
     ("Genehmigungsverfahren", "Verfahren zur Genehmigung"),
     ("Verwaltungsvorschrift", "Vorschrift der Verwaltung"),
     ("Arbeitszeitgesetz", "Gesetz zur Arbeit und Zeit"),
@@ -76,10 +88,19 @@ const POOL_B: &[(&str, &str)] = &[
 ];
 
 const POOL_C: &[(&str, &str)] = &[
-    ("Schadensersatzforderung", "Forderung auf Ersatz bei Schaden"),
-    ("Qualitätssicherungssystem", "System zur Sicherung der Qualitaet"),
+    (
+        "Schadensersatzforderung",
+        "Forderung auf Ersatz bei Schaden",
+    ),
+    (
+        "Qualitätssicherungssystem",
+        "System zur Sicherung der Qualitaet",
+    ),
     ("Sicherheitsüberprüfung", "Ueberpruefung der Sicherheit"),
-    ("Steuererklärungspflicht", "Pflicht zur Erklaerung der Steuer"),
+    (
+        "Steuererklärungspflicht",
+        "Pflicht zur Erklaerung der Steuer",
+    ),
     ("Arbeitszeiterfassung", "Erfassung der Arbeit und Zeit"),
     ("Mindestlohnanpassung", "Anpassung beim Mindestlohn"),
     ("Tarifvertragsbindung", "Bindung an Tarif und Vertrag"),
@@ -131,7 +152,10 @@ fn gold_triple(g: usize) -> (usize, usize, usize) {
 }
 
 fn chunk_rng(seed: u64, idx: usize) -> StdRng {
-    let mixed = seed ^ (idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(1);
+    let mixed = seed
+        ^ (idx as u64)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .wrapping_add(1);
     StdRng::seed_from_u64(mixed)
 }
 
@@ -207,9 +231,15 @@ pub fn generate_gold_set(seed: u64, total_chunks: usize) -> Vec<GoldQuestion> {
     for g in 0..GOLD_SET_SIZE {
         let idx = gold_chunk_index(g, total_chunks);
         let (a_idx, b_idx, c_idx) = gold_triple(g);
-        let para_a = POOL_A.get(a_idx).map_or("Foerderung von Waerme Pumpen", |p| p.1);
-        let para_b = POOL_B.get(b_idx).map_or("Antrag auf Zulage fuer Eigenheim", |p| p.1);
-        let para_c = POOL_C.get(c_idx).map_or("Forderung nach Ersatz von Schaden", |p| p.1);
+        let para_a = POOL_A
+            .get(a_idx)
+            .map_or("Foerderung von Waerme Pumpen", |p| p.1);
+        let para_b = POOL_B
+            .get(b_idx)
+            .map_or("Antrag auf Zulage fuer Eigenheim", |p| p.1);
+        let para_c = POOL_C
+            .get(c_idx)
+            .map_or("Forderung nach Ersatz von Schaden", |p| p.1);
         let frame_idx = (usize::try_from(seed).unwrap_or(0).wrapping_add(g)) % QUERY_FRAMES.len();
         let frame = QUERY_FRAMES
             .get(frame_idx)
@@ -338,7 +368,12 @@ mod tests {
         let gold = generate_gold_set(42, 10_000);
         assert_eq!(gold.len(), GOLD_SET_SIZE);
         for q in &gold {
-            let idx: usize = q.expected_doc_key.strip_prefix("doc-").unwrap().parse().unwrap();
+            let idx: usize = q
+                .expected_doc_key
+                .strip_prefix("doc-")
+                .unwrap()
+                .parse()
+                .unwrap();
             let chunk = generate_chunk(42, idx, 10_000, 0);
             assert!(
                 !chunk.text.contains(&q.query),
@@ -368,11 +403,17 @@ mod tests {
                     .collect();
                 let overlap: Vec<_> = c_terms.intersection(&p_terms).collect();
                 if overlap.is_empty() {
-                    failures.push(format!("{name}: {compound} ({c_terms:?}) vs {para} ({p_terms:?})"));
+                    failures.push(format!(
+                        "{name}: {compound} ({c_terms:?}) vs {para} ({p_terms:?})"
+                    ));
                 }
             }
         }
-        assert!(failures.is_empty(), "Fehlende Ueberlappung:\n{}", failures.join("\n"));
+        assert!(
+            failures.is_empty(),
+            "Fehlende Ueberlappung:\n{}",
+            failures.join("\n")
+        );
     }
 
     #[test]

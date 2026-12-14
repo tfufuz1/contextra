@@ -1,5 +1,9 @@
 //! Alle 7 Messungen (je Lauf eigener Prozess, 3 Wiederholungen, Median + min/max).
-#![allow(clippy::disallowed_methods, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -206,7 +210,11 @@ fn open_backend_dyn(
 
 /// Objektsichere Hilfsschnittstelle über `Backend`.
 pub trait DynBackend: Send + Sync {
-    fn insert_doc_dyn(&mut self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError>;
+    fn insert_doc_dyn(
+        &mut self,
+        doc_key: &str,
+        chunks: &[ChunkInput],
+    ) -> Result<(), ContextraError>;
     fn search_dyn(
         &self,
         text: Option<&str>,
@@ -218,7 +226,11 @@ pub trait DynBackend: Send + Sync {
 }
 
 impl<T: Backend + Sync + 'static> DynBackend for T {
-    fn insert_doc_dyn(&mut self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError> {
+    fn insert_doc_dyn(
+        &mut self,
+        doc_key: &str,
+        chunks: &[ChunkInput],
+    ) -> Result<(), ContextraError> {
         self.insert_doc(doc_key, chunks)
     }
 
@@ -267,8 +279,8 @@ pub fn worker_rss(
     dim: usize,
     settle_secs: u64,
 ) -> Result<RssSample, ContextraError> {
-    let dim_u32 = u32::try_from(dim)
-        .map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let mut be = open_backend_dyn(kind, dir, dim_u32)?;
     populate_corpus(be.as_mut(), seed, count, dim)?;
     if settle_secs > 0 {
@@ -284,8 +296,8 @@ pub fn worker_coldstart(
     dir: &Path,
     dim: usize,
 ) -> Result<ColdStartSample, ContextraError> {
-    let dim_u32 = u32::try_from(dim)
-        .map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let t0 = Instant::now();
     let be = open_backend_dyn(kind, dir, dim_u32)?;
     let open_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -309,8 +321,8 @@ pub fn worker_search(
     seed: u64,
     total_chunks: usize,
 ) -> Result<SearchSample, ContextraError> {
-    let dim_u32 = u32::try_from(dim)
-        .map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let be: Arc<Box<dyn DynBackend>> = Arc::new(open_backend_dyn(kind, dir, dim_u32)?);
     let gold = generate_gold_set(seed, total_chunks);
 
@@ -346,19 +358,21 @@ pub fn worker_search(
     for tid in 0..8usize {
         let be_ref = Arc::clone(&be);
         let q_ref = Arc::clone(&gold_arc);
-        handles.push(std::thread::spawn(move || -> Result<Vec<u64>, ContextraError> {
-            let mut lats = Vec::with_capacity(q_ref.len());
-            for i in 0..q_ref.len() {
-                let idx = (i + tid * 40) % q_ref.len();
-                if let Some(q) = q_ref.get(idx) {
-                    let t0 = Instant::now();
-                    let _ = be_ref.search_dyn(Some(&q.query), None, 10)?;
-                    let ns = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
-                    lats.push(ns);
+        handles.push(std::thread::spawn(
+            move || -> Result<Vec<u64>, ContextraError> {
+                let mut lats = Vec::with_capacity(q_ref.len());
+                for i in 0..q_ref.len() {
+                    let idx = (i + tid * 40) % q_ref.len();
+                    if let Some(q) = q_ref.get(idx) {
+                        let t0 = Instant::now();
+                        let _ = be_ref.search_dyn(Some(&q.query), None, 10)?;
+                        let ns = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                        lats.push(ns);
+                    }
                 }
-            }
-            Ok(lats)
-        }));
+                Ok(lats)
+            },
+        ));
     }
 
     let mut lat_8t = Vec::with_capacity(gold_arc.len() * 8);
@@ -395,8 +409,8 @@ pub fn worker_write(
     seed: u64,
     count: usize,
 ) -> Result<WriteSample, ContextraError> {
-    let dim_u32 = u32::try_from(dim)
-        .map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let mut be = open_backend_dyn(kind, dir, dim_u32)?;
     let t0 = Instant::now();
     populate_corpus(be.as_mut(), seed, count, dim)?;
@@ -416,8 +430,8 @@ pub fn worker_erasure(
     seed: u64,
     rep: usize,
 ) -> Result<ErasureSample, ContextraError> {
-    let dim_u32 = u32::try_from(dim)
-        .map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let canary = format!("STOREBENCH_CANARY_{seed}_{rep}_Z9X8C7V6B5N4M3");
     let doc_key = "canary-doc";
     {
@@ -490,8 +504,8 @@ pub fn worker_crash_writer(
     seed: u64,
     start_seq: usize,
 ) -> Result<(), ContextraError> {
-    let dim_u32 = u32::try_from(dim)
-        .map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let mut be = open_backend_dyn(kind, dir, dim_u32)?;
     let mut stdout = std::io::stdout().lock();
     let mut seq = start_seq;
@@ -519,8 +533,8 @@ pub fn worker_crash_verify(
     seed: u64,
     acked: &[usize],
 ) -> Result<(usize, usize), ContextraError> {
-    let dim_u32 = u32::try_from(dim)
-        .map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let be = open_backend_dyn(kind, dir, dim_u32)?;
     let mut lost = 0usize;
     let partial = 0usize;

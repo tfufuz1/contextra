@@ -117,8 +117,8 @@ impl SqliteBackend {
         fts_query: &str,
         k: usize,
     ) -> Result<Vec<SearchHit>, ContextraError> {
-        let limit = i64::try_from(k)
-            .map_err(|_| ContextraError::InvalidInput("k overflow".into()))?;
+        let limit =
+            i64::try_from(k).map_err(|_| ContextraError::InvalidInput("k overflow".into()))?;
         let mut stmt = conn
             .prepare_cached(
                 "SELECT c.doc_key, c.chunk_index, -bm25(chunks_fts) AS score
@@ -357,9 +357,7 @@ impl Backend for SqliteBackend {
             .writer
             .into_inner()
             .map_err(|_| ContextraError::Internal("sqlite writer lock poisoned".into()))?;
-        writer
-            .close()
-            .map_err(|(_, e)| map_sql_err(e))?;
+        writer.close().map_err(|(_, e)| map_sql_err(e))?;
         Ok(())
     }
 }

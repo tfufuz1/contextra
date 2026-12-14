@@ -120,7 +120,9 @@ pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults) -> RuleEvaluati
             ok
         }
         Measured::NichtGemessen { reason } => {
-            details.push(format!("Crash-Verlustfreiheit: NEIN (nicht gemessen: {reason})"));
+            details.push(format!(
+                "Crash-Verlustfreiheit: NEIN (nicht gemessen: {reason})"
+            ));
             false
         }
     };
@@ -255,16 +257,30 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
     md.push_str("Eigenbau (`contextra-store`) bleibt **NUR**, wenn er mindestens **zwei** der folgenden vier Kriterien deutlich gewinnt **UND** keinen Crash-Verlust (`lost_acked_writes == 0`, `open_failures == 0`) hat:\n\n");
     md.push_str("- **(a)** `RSS@100k <= 512 MiB` UND `>= 30 %` unter SQLite (`contextra <= 0.70 * sqlite`)\n");
     md.push_str("- **(b)** Kaltstart `>= 2x` schneller (`contextra * 2.0 <= sqlite`)\n");
-    md.push_str("- **(c)** Löschnachweis `hits == 0` ohne manuellen Eingriff, während SQLite `> 0` hat\n");
+    md.push_str(
+        "- **(c)** Löschnachweis `hits == 0` ohne manuellen Eingriff, während SQLite `> 0` hat\n",
+    );
     md.push_str("- **(d)** `Recall@10 >= SQLite + 0.02` bei vergleichbarer Latenz (`p95 <= 2.0 * sqlite_p95`)\n\n");
     md.push_str("Sonst: Empfehlung **Wechsel** mit Migrationsskizze.\n\n");
 
     md.push_str("## 2. Messumgebung\n\n");
-    md.push_str(&format!("- **CPU**: {} ({} logische Kerne)\n", report.environment.cpu_model, report.environment.cpu_cores));
-    md.push_str(&format!("- **RAM**: {} MiB\n", report.environment.ram_total_mib));
+    md.push_str(&format!(
+        "- **CPU**: {} ({} logische Kerne)\n",
+        report.environment.cpu_model, report.environment.cpu_cores
+    ));
+    md.push_str(&format!(
+        "- **RAM**: {} MiB\n",
+        report.environment.ram_total_mib
+    ));
     md.push_str(&format!("- **Kernel**: {}\n", report.environment.kernel));
-    md.push_str(&format!("- **Dateisystem**: {}\n", report.environment.filesystem));
-    md.push_str(&format!("- **Rust**: {}\n", report.environment.rust_version));
+    md.push_str(&format!(
+        "- **Dateisystem**: {}\n",
+        report.environment.filesystem
+    ));
+    md.push_str(&format!(
+        "- **Rust**: {}\n",
+        report.environment.rust_version
+    ));
     md.push_str(&format!(
         "- **Korpus**: Seed `{}`, {} Abschnitte (~1,3 KB), Vektordimension `{}`, Gold-Set `{}` Paraphrasen, {} Wiederholungen je Messung\n\n",
         report.seed, report.corpus_chunks, report.vector_dim, report.gold_set_size, report.repeats
@@ -284,21 +300,101 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
     let c = &report.contextra;
     let s = &report.sqlite;
     let rows = [
-        ("RSS @ 10k (nach Pause)", fmt_stat(&c.rss_10k_mib, "MiB", 1), fmt_stat(&s.rss_10k_mib, "MiB", 1)),
-        ("HWM @ 10k (Spitze)", fmt_stat(&c.hwm_10k_mib, "MiB", 1), fmt_stat(&s.hwm_10k_mib, "MiB", 1)),
-        ("RSS @ 50k (nach Pause)", fmt_stat(&c.rss_50k_mib, "MiB", 1), fmt_stat(&s.rss_50k_mib, "MiB", 1)),
-        ("HWM @ 50k (Spitze)", fmt_stat(&c.hwm_50k_mib, "MiB", 1), fmt_stat(&s.hwm_50k_mib, "MiB", 1)),
-        ("RSS @ 100k (nach Pause)", fmt_stat(&c.rss_100k_mib, "MiB", 1), fmt_stat(&s.rss_100k_mib, "MiB", 1)),
-        ("HWM @ 100k (Spitze)", fmt_stat(&c.hwm_100k_mib, "MiB", 1), fmt_stat(&s.hwm_100k_mib, "MiB", 1)),
-        ("Kaltstart gesamt @ 100k", fmt_stat(&c.cold_start_total_ms, "ms", 2), fmt_stat(&s.cold_start_total_ms, "ms", 2)),
-        ("Kaltstart open @ 100k", fmt_stat(&c.cold_start_open_ms, "ms", 2), fmt_stat(&s.cold_start_open_ms, "ms", 2)),
-        ("Suche 1T p50 / p95 / p99", format!("{} / {} / {}", fmt_stat(&c.search_1t_p50_ms, "ms", 2), fmt_stat(&c.search_1t_p95_ms, "ms", 2), fmt_stat(&c.search_1t_p99_ms, "ms", 2)), format!("{} / {} / {}", fmt_stat(&s.search_1t_p50_ms, "ms", 2), fmt_stat(&s.search_1t_p95_ms, "ms", 2), fmt_stat(&s.search_1t_p99_ms, "ms", 2))),
-        ("Suche 8T p50 / p95 / p99", format!("{} / {} / {}", fmt_stat(&c.search_8t_p50_ms, "ms", 2), fmt_stat(&c.search_8t_p95_ms, "ms", 2), fmt_stat(&c.search_8t_p99_ms, "ms", 2)), format!("{} / {} / {}", fmt_stat(&s.search_8t_p50_ms, "ms", 2), fmt_stat(&s.search_8t_p95_ms, "ms", 2), fmt_stat(&s.search_8t_p99_ms, "ms", 2))),
-        ("Recall@10 (Gold-Set)", fmt_stat(&c.recall_at_10, "", 4), fmt_stat(&s.recall_at_10, "", 4)),
-        ("MRR (Gold-Set)", fmt_stat(&c.mrr, "", 4), fmt_stat(&s.mrr, "", 4)),
-        ("Schreibdurchsatz (durabel)", fmt_stat(&c.write_docs_per_sec, "Docs/s", 1), fmt_stat(&s.write_docs_per_sec, "Docs/s", 1)),
-        ("Löschnachweis Byte-Treffer", fmt_stat(&c.erasure_hits, "Treffer", 0), fmt_stat(&s.erasure_hits, "Treffer", 0)),
-        ("Wartungslast (Rust-Zeilen)", format!("{} Zeilen ({})", c.loc_rust, c.test_runtime_note), format!("{} Zeilen ({})", s.loc_rust, s.test_runtime_note)),
+        (
+            "RSS @ 10k (nach Pause)",
+            fmt_stat(&c.rss_10k_mib, "MiB", 1),
+            fmt_stat(&s.rss_10k_mib, "MiB", 1),
+        ),
+        (
+            "HWM @ 10k (Spitze)",
+            fmt_stat(&c.hwm_10k_mib, "MiB", 1),
+            fmt_stat(&s.hwm_10k_mib, "MiB", 1),
+        ),
+        (
+            "RSS @ 50k (nach Pause)",
+            fmt_stat(&c.rss_50k_mib, "MiB", 1),
+            fmt_stat(&s.rss_50k_mib, "MiB", 1),
+        ),
+        (
+            "HWM @ 50k (Spitze)",
+            fmt_stat(&c.hwm_50k_mib, "MiB", 1),
+            fmt_stat(&s.hwm_50k_mib, "MiB", 1),
+        ),
+        (
+            "RSS @ 100k (nach Pause)",
+            fmt_stat(&c.rss_100k_mib, "MiB", 1),
+            fmt_stat(&s.rss_100k_mib, "MiB", 1),
+        ),
+        (
+            "HWM @ 100k (Spitze)",
+            fmt_stat(&c.hwm_100k_mib, "MiB", 1),
+            fmt_stat(&s.hwm_100k_mib, "MiB", 1),
+        ),
+        (
+            "Kaltstart gesamt @ 100k",
+            fmt_stat(&c.cold_start_total_ms, "ms", 2),
+            fmt_stat(&s.cold_start_total_ms, "ms", 2),
+        ),
+        (
+            "Kaltstart open @ 100k",
+            fmt_stat(&c.cold_start_open_ms, "ms", 2),
+            fmt_stat(&s.cold_start_open_ms, "ms", 2),
+        ),
+        (
+            "Suche 1T p50 / p95 / p99",
+            format!(
+                "{} / {} / {}",
+                fmt_stat(&c.search_1t_p50_ms, "ms", 2),
+                fmt_stat(&c.search_1t_p95_ms, "ms", 2),
+                fmt_stat(&c.search_1t_p99_ms, "ms", 2)
+            ),
+            format!(
+                "{} / {} / {}",
+                fmt_stat(&s.search_1t_p50_ms, "ms", 2),
+                fmt_stat(&s.search_1t_p95_ms, "ms", 2),
+                fmt_stat(&s.search_1t_p99_ms, "ms", 2)
+            ),
+        ),
+        (
+            "Suche 8T p50 / p95 / p99",
+            format!(
+                "{} / {} / {}",
+                fmt_stat(&c.search_8t_p50_ms, "ms", 2),
+                fmt_stat(&c.search_8t_p95_ms, "ms", 2),
+                fmt_stat(&c.search_8t_p99_ms, "ms", 2)
+            ),
+            format!(
+                "{} / {} / {}",
+                fmt_stat(&s.search_8t_p50_ms, "ms", 2),
+                fmt_stat(&s.search_8t_p95_ms, "ms", 2),
+                fmt_stat(&s.search_8t_p99_ms, "ms", 2)
+            ),
+        ),
+        (
+            "Recall@10 (Gold-Set)",
+            fmt_stat(&c.recall_at_10, "", 4),
+            fmt_stat(&s.recall_at_10, "", 4),
+        ),
+        (
+            "MRR (Gold-Set)",
+            fmt_stat(&c.mrr, "", 4),
+            fmt_stat(&s.mrr, "", 4),
+        ),
+        (
+            "Schreibdurchsatz (durabel)",
+            fmt_stat(&c.write_docs_per_sec, "Docs/s", 1),
+            fmt_stat(&s.write_docs_per_sec, "Docs/s", 1),
+        ),
+        (
+            "Löschnachweis Byte-Treffer",
+            fmt_stat(&c.erasure_hits, "Treffer", 0),
+            fmt_stat(&s.erasure_hits, "Treffer", 0),
+        ),
+        (
+            "Wartungslast (Rust-Zeilen)",
+            format!("{} Zeilen ({})", c.loc_rust, c.test_runtime_note),
+            format!("{} Zeilen ({})", s.loc_rust, s.test_runtime_note),
+        ),
     ];
     for (k, vc, vs) in rows {
         md.push_str(&format!("| {k} | {vc} | {vs} |\n"));
@@ -328,7 +424,11 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
     md.push_str(&format!(
         "\n**Gewonnene Kriterien:** {} / 4 | **Crash-Verlustfreiheit:** {}\n\n",
         report.rule_evaluation.criteria_won,
-        if report.rule_evaluation.no_crash_loss { "JA" } else { "NEIN" }
+        if report.rule_evaluation.no_crash_loss {
+            "JA"
+        } else {
+            "NEIN"
+        }
     ));
     md.push_str(&format!(
         "### Regelergebnis: **{}**\n\n",

@@ -20,79 +20,133 @@
   "contextra": {
     "backend": "contextra",
     "rss_10k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmpFXvigU\", \"--count\", \"10000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Store is in read-only degraded mode (ENOSPC); reads and erase remain available\n"
+      "status": "ok",
+      "data": {
+        "median": 96.203125,
+        "min": 95.0546875,
+        "max": 98.69140625,
+        "samples": [
+          95.0546875,
+          96.203125,
+          98.69140625
+        ]
+      }
     },
     "hwm_10k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmpFXvigU\", \"--count\", \"10000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Store is in read-only degraded mode (ENOSPC); reads and erase remain available\n"
+      "status": "ok",
+      "data": {
+        "median": 97.5234375,
+        "min": 97.2578125,
+        "max": 98.69140625,
+        "samples": [
+          97.2578125,
+          97.5234375,
+          98.69140625
+        ]
+      }
     },
     "rss_50k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmpHv7rQT\", \"--count\", \"50000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "status": "ok",
+      "data": {
+        "median": 558.0390625,
+        "min": 476.0,
+        "max": 560.91015625,
+        "samples": [
+          476.0,
+          558.0390625,
+          560.91015625
+        ]
+      }
     },
     "hwm_50k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmpHv7rQT\", \"--count\", \"50000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "status": "ok",
+      "data": {
+        "median": 569.19140625,
+        "min": 560.859375,
+        "max": 629.44140625,
+        "samples": [
+          560.859375,
+          569.19140625,
+          629.44140625
+        ]
+      }
     },
     "rss_100k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmpXBO5AL\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "status": "ok",
+      "data": {
+        "median": 1063.90625,
+        "min": 936.40234375,
+        "max": 1099.1796875,
+        "samples": [
+          936.40234375,
+          1063.90625,
+          1099.1796875
+        ]
+      }
     },
     "hwm_100k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmpXBO5AL\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "status": "ok",
+      "data": {
+        "median": 1083.42578125,
+        "min": 992.4921875,
+        "max": 1126.609375,
+        "samples": [
+          992.4921875,
+          1083.42578125,
+          1126.609375
+        ]
+      }
     },
     "cold_start_total_ms": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-coldstart\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "cold_start_open_ms": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-coldstart\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "search_1t_p50_ms": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-search\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\", \"--seed\", \"42\", \"--count\", \"100000\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "search_1t_p95_ms": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-search\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\", \"--seed\", \"42\", \"--count\", \"100000\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "search_1t_p99_ms": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-search\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\", \"--seed\", \"42\", \"--count\", \"100000\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "search_8t_p50_ms": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-search\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\", \"--seed\", \"42\", \"--count\", \"100000\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "search_8t_p95_ms": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-search\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\", \"--seed\", \"42\", \"--count\", \"100000\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "search_8t_p99_ms": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-search\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\", \"--seed\", \"42\", \"--count\", \"100000\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "recall_at_10": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-search\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\", \"--seed\", \"42\", \"--count\", \"100000\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "mrr": {
       "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"contextra\", \"--dir\", \"/tmp/.tmp9ALwNG\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Durability outcome unknown: write wal failed: No space left on device (os error 28)\n"
+      "reason": "Internal error: worker [\"worker-search\", \"--backend\", \"contextra\", \"--dir\", \"/home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU\", \"--dim\", \"384\", \"--seed\", \"42\", \"--count\", \"100000\"] failed (exit status: 1): storebench Fehler: Not found: /home/freddy/Projekte/contextra/target/storebench-tmp/.tmpJj4qcU/vis-t0-c1-g0-s00000000000000038705-l0000021984-m0009.csg\n"
     },
     "write_docs_per_sec": {
       "status": "ok",
       "data": {
-        "median": 1006.5447857019346,
-        "min": 898.9483559167679,
-        "max": 1015.5683025671756,
+        "median": 142.47162187369918,
+        "min": 120.96223146688683,
+        "max": 163.05812037495355,
         "samples": [
-          898.9483559167679,
-          1006.5447857019346,
-          1015.5683025671756
+          120.96223146688683,
+          142.47162187369918,
+          163.05812037495355
         ]
       }
     },
@@ -126,13 +180,13 @@
       "status": "ok",
       "data": {
         "cycles": 1000,
-        "total_acked_writes": 15,
+        "total_acked_writes": 2,
         "lost_acked_writes": 0,
         "partial_states": 0,
         "open_failures": 0
       }
     },
-    "loc_rust": 42379,
+    "loc_rust": 42399,
     "test_runtime_note": "262+ Unit-Tests (Eigenbau LSM/WAL/MVCC)"
   },
   "sqlite": {
@@ -140,95 +194,221 @@
     "rss_10k_mib": {
       "status": "ok",
       "data": {
-        "median": 8.640625,
-        "min": 8.19921875,
-        "max": 8.87890625,
+        "median": 8.6015625,
+        "min": 8.53125,
+        "max": 8.8515625,
         "samples": [
-          8.19921875,
-          8.640625,
-          8.87890625
+          8.53125,
+          8.6015625,
+          8.8515625
         ]
       }
     },
     "hwm_10k_mib": {
       "status": "ok",
       "data": {
-        "median": 8.640625,
-        "min": 8.19921875,
-        "max": 8.87890625,
+        "median": 8.6015625,
+        "min": 8.53125,
+        "max": 8.8515625,
         "samples": [
-          8.19921875,
-          8.640625,
-          8.87890625
+          8.53125,
+          8.6015625,
+          8.8515625
         ]
       }
     },
     "rss_50k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmpWtYCnu\", \"--count\", \"50000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 8.62890625,
+        "min": 8.5,
+        "max": 8.71875,
+        "samples": [
+          8.5,
+          8.62890625,
+          8.71875
+        ]
+      }
     },
     "hwm_50k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmpWtYCnu\", \"--count\", \"50000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 8.62890625,
+        "min": 8.5,
+        "max": 8.71875,
+        "samples": [
+          8.5,
+          8.62890625,
+          8.71875
+        ]
+      }
     },
     "rss_100k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmpK6KTag\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 7.85546875,
+        "min": 6.0390625,
+        "max": 8.69140625,
+        "samples": [
+          6.0390625,
+          7.85546875,
+          8.69140625
+        ]
+      }
     },
     "hwm_100k_mib": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmpK6KTag\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"300\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 7.85546875,
+        "min": 7.55859375,
+        "max": 8.69140625,
+        "samples": [
+          7.55859375,
+          7.85546875,
+          8.69140625
+        ]
+      }
     },
     "cold_start_total_ms": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 34.471985,
+        "min": 33.568238,
+        "max": 543.413642,
+        "samples": [
+          33.568238,
+          34.471985,
+          543.413642
+        ]
+      }
     },
     "cold_start_open_ms": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 1.421619,
+        "min": 1.165372,
+        "max": 1.616965,
+        "samples": [
+          1.165372,
+          1.421619,
+          1.616965
+        ]
+      }
     },
     "search_1t_p50_ms": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 173.747392,
+        "min": 163.262747,
+        "max": 187.274573,
+        "samples": [
+          163.262747,
+          173.747392,
+          187.274573
+        ]
+      }
     },
     "search_1t_p95_ms": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 226.09756,
+        "min": 218.883164,
+        "max": 386.605568,
+        "samples": [
+          218.883164,
+          226.09756,
+          386.605568
+        ]
+      }
     },
     "search_1t_p99_ms": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 902.476936,
+        "min": 259.909265,
+        "max": 1476.183873,
+        "samples": [
+          259.909265,
+          902.476936,
+          1476.183873
+        ]
+      }
     },
     "search_8t_p50_ms": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 592.026233,
+        "min": 562.899501,
+        "max": 600.133339,
+        "samples": [
+          562.899501,
+          592.026233,
+          600.133339
+        ]
+      }
     },
     "search_8t_p95_ms": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 2490.024409,
+        "min": 2413.714168,
+        "max": 2571.662719,
+        "samples": [
+          2413.714168,
+          2490.024409,
+          2571.662719
+        ]
+      }
     },
     "search_8t_p99_ms": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 3130.762071,
+        "min": 2735.780925,
+        "max": 3156.042449,
+        "samples": [
+          2735.780925,
+          3130.762071,
+          3156.042449
+        ]
+      }
     },
     "recall_at_10": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 0.9625,
+        "min": 0.9625,
+        "max": 0.9625,
+        "samples": [
+          0.9625,
+          0.9625,
+          0.9625
+        ]
+      }
     },
     "mrr": {
-      "status": "nicht_gemessen",
-      "reason": "Internal error: worker [\"worker-rss\", \"--backend\", \"sqlite\", \"--dir\", \"/tmp/.tmp15N98Z\", \"--count\", \"100000\", \"--seed\", \"42\", \"--dim\", \"384\", \"--settle-secs\", \"0\"] failed (exit status: 1): storebench Fehler: Internal error: sqlite: database or disk is full\n"
+      "status": "ok",
+      "data": {
+        "median": 0.8187760416666666,
+        "min": 0.8187760416666666,
+        "max": 0.8187760416666666,
+        "samples": [
+          0.8187760416666666,
+          0.8187760416666666,
+          0.8187760416666666
+        ]
+      }
     },
     "write_docs_per_sec": {
       "status": "ok",
       "data": {
-        "median": 1253.240549518861,
-        "min": 1197.83813933046,
-        "max": 1272.754149129525,
+        "median": 150.70963260814997,
+        "min": 145.40076484171243,
+        "max": 162.54801477362494,
         "samples": [
-          1197.83813933046,
-          1253.240549518861,
-          1272.754149129525
+          145.40076484171243,
+          150.70963260814997,
+          162.54801477362494
         ]
       }
     },
@@ -262,7 +442,7 @@
       "status": "ok",
       "data": {
         "cycles": 1000,
-        "total_acked_writes": 7052,
+        "total_acked_writes": 1564,
         "lost_acked_writes": 0,
         "partial_states": 0,
         "open_failures": 0
@@ -281,7 +461,7 @@
     "recommendation": "Wechsel",
     "details": [
       "Crash-Verlustfreiheit: JA (lost=0, open_failures=0)",
-      "(a) RSS@100k: NICHT GEWONNEN (nicht gemessen)",
+      "(a) RSS@100k <= 512 MiB & <= 70% SQLite: NICHT GEWONNEN (contextra=1063.9 MiB, sqlite=7.9 MiB)",
       "(b) Kaltstart: NICHT GEWONNEN (nicht gemessen)",
       "(c) Löschnachweis hits==0 vs SQLite>0: NICHT GEWONNEN (contextra=0, sqlite=0)",
       "(d) Recall@10: NICHT GEWONNEN (nicht gemessen)"

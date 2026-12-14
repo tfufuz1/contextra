@@ -83,9 +83,9 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
                     .map_err(|_| ContextraError::InvalidInput("ungueltiger --repeats".into()))?;
             }
             "--settle-secs" => {
-                cfg.settle_secs = val
-                    .parse()
-                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --settle-secs".into()))?;
+                cfg.settle_secs = val.parse().map_err(|_| {
+                    ContextraError::InvalidInput("ungueltiger --settle-secs".into())
+                })?;
             }
             "--crash-cycles" => {
                 cfg.crash_cycles = val.parse().map_err(|_| {
@@ -129,34 +129,67 @@ fn require_dir(cfg: &CliArgs) -> Result<&Path, ContextraError> {
 }
 
 fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
-    eprintln!("[storebench] Starte Messreihe fuer Backend `{}` ...", kind.as_str());
+    eprintln!(
+        "[storebench] Starte Messreihe fuer Backend `{}` ...",
+        kind.as_str()
+    );
 
-    let (rss_10k_mib, hwm_10k_mib) =
-        match measure_rss_scale(kind, 10_000.min(cfg.count), cfg.seed, cfg.dim, cfg.repeats, cfg.settle_secs) {
-            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
-            Err(e) => (
-                Measured::NichtGemessen { reason: e.to_string() },
-                Measured::NichtGemessen { reason: e.to_string() },
-            ),
-        };
+    let (rss_10k_mib, hwm_10k_mib) = match measure_rss_scale(
+        kind,
+        10_000.min(cfg.count),
+        cfg.seed,
+        cfg.dim,
+        cfg.repeats,
+        cfg.settle_secs,
+    ) {
+        Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+        Err(e) => (
+            Measured::NichtGemessen {
+                reason: e.to_string(),
+            },
+            Measured::NichtGemessen {
+                reason: e.to_string(),
+            },
+        ),
+    };
 
-    let (rss_50k_mib, hwm_50k_mib) =
-        match measure_rss_scale(kind, 50_000.min(cfg.count), cfg.seed, cfg.dim, cfg.repeats, cfg.settle_secs) {
-            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
-            Err(e) => (
-                Measured::NichtGemessen { reason: e.to_string() },
-                Measured::NichtGemessen { reason: e.to_string() },
-            ),
-        };
+    let (rss_50k_mib, hwm_50k_mib) = match measure_rss_scale(
+        kind,
+        50_000.min(cfg.count),
+        cfg.seed,
+        cfg.dim,
+        cfg.repeats,
+        cfg.settle_secs,
+    ) {
+        Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+        Err(e) => (
+            Measured::NichtGemessen {
+                reason: e.to_string(),
+            },
+            Measured::NichtGemessen {
+                reason: e.to_string(),
+            },
+        ),
+    };
 
-    let (rss_100k_mib, hwm_100k_mib) =
-        match measure_rss_scale(kind, cfg.count, cfg.seed, cfg.dim, cfg.repeats, cfg.settle_secs) {
-            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
-            Err(e) => (
-                Measured::NichtGemessen { reason: e.to_string() },
-                Measured::NichtGemessen { reason: e.to_string() },
-            ),
-        };
+    let (rss_100k_mib, hwm_100k_mib) = match measure_rss_scale(
+        kind,
+        cfg.count,
+        cfg.seed,
+        cfg.dim,
+        cfg.repeats,
+        cfg.settle_secs,
+    ) {
+        Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+        Err(e) => (
+            Measured::NichtGemessen {
+                reason: e.to_string(),
+            },
+            Measured::NichtGemessen {
+                reason: e.to_string(),
+            },
+        ),
+    };
 
     // Einmaliger Aufbau der 100k-DB für Kaltstart und Suche
     let prep_tmp = bench_tempdir();
@@ -177,8 +210,12 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                 let (cst, cso) = match measure_coldstart(kind, dir.path(), cfg.dim, cfg.repeats) {
                     Ok((t, o)) => (Measured::Ok { data: t }, Measured::Ok { data: o }),
                     Err(e) => (
-                        Measured::NichtGemessen { reason: e.to_string() },
-                        Measured::NichtGemessen { reason: e.to_string() },
+                        Measured::NichtGemessen {
+                            reason: e.to_string(),
+                        },
+                        Measured::NichtGemessen {
+                            reason: e.to_string(),
+                        },
                     ),
                 };
                 match measure_search(kind, dir.path(), cfg.dim, cfg.seed, cfg.count, cfg.repeats) {
@@ -191,44 +228,93 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                         Measured::Ok { data: sb.p50_8t },
                         Measured::Ok { data: sb.p95_8t },
                         Measured::Ok { data: sb.p99_8t },
-                        Measured::Ok { data: sb.recall_at_10 },
+                        Measured::Ok {
+                            data: sb.recall_at_10,
+                        },
                         Measured::Ok { data: sb.mrr },
                     ),
                     Err(e) => {
-                        let r = Measured::NichtGemessen { reason: e.to_string() };
-                        (cst, cso, r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r)
+                        let r = Measured::NichtGemessen {
+                            reason: e.to_string(),
+                        };
+                        (
+                            cst,
+                            cso,
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r,
+                        )
                     }
                 }
             }
             Err(e) => {
-                let r = Measured::NichtGemessen { reason: e.to_string() };
-                (r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r)
+                let r = Measured::NichtGemessen {
+                    reason: e.to_string(),
+                };
+                (
+                    r.clone(),
+                    r.clone(),
+                    r.clone(),
+                    r.clone(),
+                    r.clone(),
+                    r.clone(),
+                    r.clone(),
+                    r.clone(),
+                    r.clone(),
+                    r,
+                )
             }
         },
         Err(e) => {
-            let r = Measured::NichtGemessen { reason: e.to_string() };
-            (r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r.clone(), r)
+            let r = Measured::NichtGemessen {
+                reason: e.to_string(),
+            };
+            (
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r,
+            )
         }
     };
 
     let write_docs_per_sec =
         match measure_write_throughput(kind, cfg.dim, cfg.seed, cfg.write_docs, cfg.repeats) {
             Ok(w) => Measured::Ok { data: w },
-            Err(e) => Measured::NichtGemessen { reason: e.to_string() },
+            Err(e) => Measured::NichtGemessen {
+                reason: e.to_string(),
+            },
         };
 
     let (erasure_hits, erasure_files_scanned) =
         match measure_erasure(kind, cfg.dim, cfg.seed, cfg.repeats) {
             Ok((h, f)) => (Measured::Ok { data: h }, Measured::Ok { data: f }),
             Err(e) => (
-                Measured::NichtGemessen { reason: e.to_string() },
-                Measured::NichtGemessen { reason: e.to_string() },
+                Measured::NichtGemessen {
+                    reason: e.to_string(),
+                },
+                Measured::NichtGemessen {
+                    reason: e.to_string(),
+                },
             ),
         };
 
     let crash = match measure_crash(kind, cfg.dim, cfg.seed, cfg.crash_cycles) {
         Ok(c) => Measured::Ok { data: c },
-        Err(e) => Measured::NichtGemessen { reason: e.to_string() },
+        Err(e) => Measured::NichtGemessen {
+            reason: e.to_string(),
+        },
     };
 
     let (loc_rust, test_runtime_note) = match kind {
@@ -280,11 +366,19 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 cfg.dim,
                 cfg.settle_secs,
             )?;
-            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+            println!(
+                "{}",
+                serde_json::to_string(&s)
+                    .map_err(|e| ContextraError::Internal(e.to_string().into()))?
+            );
         }
         "worker-coldstart" => {
             let s = worker_coldstart(require_backend(&cfg)?, require_dir(&cfg)?, cfg.dim)?;
-            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+            println!(
+                "{}",
+                serde_json::to_string(&s)
+                    .map_err(|e| ContextraError::Internal(e.to_string().into()))?
+            );
         }
         "worker-search" => {
             let s = worker_search(
@@ -294,7 +388,11 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 cfg.seed,
                 cfg.count,
             )?;
-            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+            println!(
+                "{}",
+                serde_json::to_string(&s)
+                    .map_err(|e| ContextraError::Internal(e.to_string().into()))?
+            );
         }
         "worker-write" => {
             let s = worker_write(
@@ -304,7 +402,11 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 cfg.seed,
                 cfg.count,
             )?;
-            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+            println!(
+                "{}",
+                serde_json::to_string(&s)
+                    .map_err(|e| ContextraError::Internal(e.to_string().into()))?
+            );
         }
         "worker-erasure" => {
             let s = worker_erasure(
@@ -314,7 +416,11 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 cfg.seed,
                 cfg.rep,
             )?;
-            println!("{}", serde_json::to_string(&s).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+            println!(
+                "{}",
+                serde_json::to_string(&s)
+                    .map_err(|e| ContextraError::Internal(e.to_string().into()))?
+            );
         }
         "worker-crash-writer" => {
             worker_crash_writer(
@@ -327,7 +433,11 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
         }
         "validate-recall" => {
             let m = run_recall_validation(cfg.seed)?;
-            println!("{}", serde_json::to_string_pretty(&m).map_err(|e| ContextraError::Internal(e.to_string().into()))?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&m)
+                    .map_err(|e| ContextraError::Internal(e.to_string().into()))?
+            );
         }
         "all" => {
             let env = EnvironmentInfo::collect(Path::new("."));

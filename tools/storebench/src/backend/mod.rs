@@ -111,7 +111,9 @@ mod tests {
             .unwrap();
 
             // Suche mit Schreibvariante + Kompositum-Zerlegung
-            let hits = be.search(Some("Waerme Pumpen Foerderung"), None, 5).unwrap();
+            let hits = be
+                .search(Some("Waerme Pumpen Foerderung"), None, 5)
+                .unwrap();
             assert!(!hits.is_empty(), "erwartet Treffer fuer Paraphrase");
             assert_eq!(hits[0].doc_key, "doc-1");
 
@@ -126,7 +128,9 @@ mod tests {
         // Wiederöffnen und löschen
         let mut be = B::open(dir.path(), 4).unwrap();
         be.delete_doc("doc-1").unwrap();
-        let after = be.search(Some("Waerme Pumpen Foerderung"), None, 5).unwrap();
+        let after = be
+            .search(Some("Waerme Pumpen Foerderung"), None, 5)
+            .unwrap();
         assert!(
             after.iter().all(|h| h.doc_key != "doc-1"),
             "geloeschtes Dokument darf nicht mehr erscheinen: {after:?}"
@@ -144,4 +148,3 @@ mod tests {
         roundtrip::<SqliteBackend>();
     }
 }
-
