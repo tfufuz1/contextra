@@ -278,10 +278,19 @@ impl CollectionHandle {
     /// Entfernt alle retirten Datensätze physisch: weich gelöschte Dokumente samt ihren
     /// Manifest-Spuren und überschriebene Fassungen lebender Dokumente.
     pub async fn purge_retired(&self) -> Result<EraseOutcome> {
+        let (outcome, _) = self.purge_retired_with_marks().await?;
+        Ok(outcome)
+    }
+
+    /// Entfernt alle retirten Datensätze physisch und liefert die zugehörigen [`ErasureMarks`]
+    /// aus demselben Scan (`SPEC-HO A1b`, H1).
+    pub async fn purge_retired_with_marks(&self) -> Result<(EraseOutcome, ErasureMarks)> {
         self.ensure_open()?;
         let mut documents: BTreeMap<DocKey, Vec<Bytes>> = BTreeMap::new();
+        let mut marks = ErasureMarks::default();
         for stored in self.stored_records().await? {
             if !stored.live {
+                marks.push_text(&stored.record.text);
                 documents
                     .entry(stored.record.doc_key)
                     .or_default()
@@ -306,7 +315,7 @@ impl CollectionHandle {
                 outcome.stage = EraseStage::Purging;
             }
         }
-        Ok(outcome)
+        Ok((outcome, marks))
     }
 
     /// Alle Datensätze dieses Dokuments, auch retirte.

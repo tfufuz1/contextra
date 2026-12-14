@@ -387,3 +387,37 @@ async fn upsert_between_marks_and_erase_is_covered() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+/// H1 für `purge`: `purge_retired_with_marks` sammelt die Marken aus demselben Scan
+/// wie die zu löschenden Keys, sodass kein dazwischenliegendes `upsert` ungeprüft bleibt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn purge_retired_with_marks_covers_all_retired_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    col.insert(write(
+        "purge-doc",
+        "alte-geheime-fassung-1",
+        1,
+        ExpectedVersion::Absent,
+    ))
+    .await
+    .unwrap();
+    col.upsert(write(
+        "purge-doc",
+        "aktuelle-fassung-2",
+        1,
+        ExpectedVersion::Any,
+    ))
+    .await
+    .unwrap();
+
+    let (outcome, marks) = col.purge_retired_with_marks().await.unwrap();
+    assert_eq!(outcome.stage, EraseStage::Purged);
+    assert_eq!(outcome.affected_slots, 1);
+    assert_eq!(marks.len(), 1);
+    let (_files, _bytes, occ) = marks.scan_dir(dir.path()).unwrap();
+    assert_eq!(occ, 0);
+
+    drop(col);
+    engine.close().await.unwrap();
+}
