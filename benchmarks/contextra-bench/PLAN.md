@@ -37,6 +37,8 @@ Zählung am HEAD (`rg --files -t rust`, `wc -l`, `rg -c 'pub fn'`): **14** Rust-
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
 
+Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
+
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
 | B Baselines (6, 7) | ✔ | ✗ | ✗ | – |

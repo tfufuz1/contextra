@@ -86,6 +86,8 @@ Temporärer Test in `store/tests/core/erasure_kernel_e2e.rs`: Daten schreiben �
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
 
+Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
+
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
 | A2 CollectionName (6) | ✔ | ✗ | ✗ | – |

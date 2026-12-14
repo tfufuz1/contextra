@@ -76,6 +76,8 @@ Weiter offen aus `docs/fehlerinventar.md` §5: `ttf-parser` (unmaintained, über
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
 
+Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
+
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
 | A3/3 (15) | – (wartet auf Entscheidung) | ✗ | ✗ | – |

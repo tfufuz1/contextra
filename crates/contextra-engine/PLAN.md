@@ -72,6 +72,8 @@ Orchestriert Dokumentoperationen und Abruf: Vorbereitung eines atomaren Commits,
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
 
+Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
+
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
 | A1 Marken (26, 27) | ✔ | ✗ | ✗ | – |

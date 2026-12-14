@@ -62,6 +62,8 @@ MCP-Server (Model Context Protocol: Werkzeugschnittstelle für LLM-Agenten) übe
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
 
+Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
+
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
 | A3/2 (11) | – (wartet auf Entscheidung) | ✗ | ✗ | – |

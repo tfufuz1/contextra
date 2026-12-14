@@ -118,6 +118,8 @@ Marker nach `D-107`: E entschieden · C Code · T Test · M Messung.
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
 
+Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
+
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
 | B2 (VEC-WP-60, 61) | ✔ (Ziel-Recall offen) | ✗ | ✗ | – |

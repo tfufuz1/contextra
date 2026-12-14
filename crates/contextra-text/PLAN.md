@@ -85,6 +85,8 @@ Die Zahlen im Vorgänger-Plan (9 964 Zeilen, 109 `pub fn`) waren überholt; die 
 
 ### SPEC-HO (Einarbeitung 14.12.2026)
 
+Original: `docs/research/spec-haertung-optimierung.md` (informativ, Rang 7).
+
 | Paket | E | C | T | M |
 | --- | --- | --- | --- | --- |
 | B1 (S4b, S4c, S12) | ✔ | ✗ | ✗ | – |

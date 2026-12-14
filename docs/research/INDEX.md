@@ -18,3 +18,5 @@
 **Archiv (`docs/research/archive/`, nur gezielt per `rg`):** `CONTEXTRA_SPEZIFIKATION_v15.md` (Vorgängerspezifikation, Quelle der Rückholvorschläge), `CONTEXTRA_INTERFACE_SPECIFICATION_20261208.md` (generierte Schnittstellenbeschreibung; Eingang von `R2`; nicht aktuell halten, `D-119`).
 
 **Widersprüche zwischen den Berichten** und ihre Auflösung: Register Teil 7 §3 (`W-54`).
+
+Außerhalb der Recherchereihe: `spec-haertung-optimierung.md` ist die Vorlage der „SPEC-HO“-Schritte in den `PLAN.md` (14.12.2026, informativ).
