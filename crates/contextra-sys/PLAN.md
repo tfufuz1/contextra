@@ -128,13 +128,13 @@ Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. Vorbe
 | 4 | `F4.1` | ✔ `sys_bench` nur auf gültigem Medium | tmpfs | erledigt | S |
 | 5 | `RP-8` | ✔ `AtomicWriteOptions` | Optionen fehlen | erledigt | M |
 | 6 | `RP-8` | ✔ ein Verzeichnis-Sync | Vergiftung fehlt | erledigt | S |
-| 6a | `RP-8` | F-1 bis F-10, ES-1 bis ES-7, `PS-F04`-Anteil in `sys` | Tests in §3 | offen | M |
+| 6a | `RP-8` | ✔ F-1 bis F-10, ES-1 bis ES-7, `PS-F04`-Anteil in `sys` | Tests in §3 | erledigt (14.12.) | M |
 | 7 | `RP-8` | Store-Pfade (WAL, SST, Manifest, Journal, Aktor) auf `DurableFile`/`durable`, je Pfad ein Commit | zweiter `fsync` nach Fehler möglich | `SYNC_AUSNAHMEN` je Pfad gesenkt | M je Pfad |
 | 8 | `RP-8` | `vector`, `checkpoint`, `testkit` umstellen; danach `durability.rs` auf das Primitiv reduzieren | `sync_all` in `store` bleibt unbemerkt | `SYNC_AUSNAHMEN` ≤ 1, `pub fn` ≤ 45 | L |
 | 9 | `F0.5` | Windows- und macOS-Runner: `cargo test -p contextra-sys`, Cross-`clippy` als billige Vorstufe | CI ohne Ziel-Lauf grün trotz Baufehler (F-8) | `B-9` geschlossen | M |
 | 10 | `RP-4` | ✔ Fehlerinjektion nur `cfg(test)` und je Thread (F-7) | paralleler Test sieht Fehler | `check_no_global_faults.py` grün | S |
 
-Nächster Schritt: 6a, danach 9 und 7.
+Nächster Schritt: 9, danach 7.
 
 ## 11. Teststrategie
 
@@ -147,12 +147,12 @@ Nächster Schritt: 6a, danach 9 und 7.
 
 ## 12. Gates und Messungen
 
-| Gate | Befehl / Messung | Schwelle | Status (14.12., `12fd4a434`) |
+| Gate | Befehl / Messung | Schwelle | Status (14.12., nach Schritt 6a) |
 | --- | --- | --- | --- |
-| Tests | `cargo test -p contextra-sys --locked` | grün | grün, 52 Tests |
+| Tests | `cargo test -p contextra-sys --locked` | grün | grün, 60 Tests, 20 Wiederholungen |
 | Lint | `clippy --all-targets -D warnings`, Zero-Panic `-F` | grün | grün; `fmt` in `sys` grün (workspaceweit rot in `contextra`, `vector`) |
-| Zielplattformen | Cross-`clippy` `--lib` | grün | macOS grün; Windows GNU rot (F-8); MSVC-Target nicht installiert |
-| Fault-Gate | `tools/check_no_global_faults.py` | grün | grün (erkennt `durability::fault_injection` nicht, weil `cfg(test)`) |
+| Zielplattformen | Cross-`clippy` `--lib` | grün | macOS und Windows GNU grün; MSVC-Target nicht installiert |
+| Fault-Gate | `tools/check_no_global_faults.py` | grün | grün |
 | Unsafe-Insel, `d109` | `tests/arch` | 0 Verstöße | grün; `r3_osrng` rot (`crypto`) |
 | Zeilenabdeckung | `llvm-cov` | ≥ 90 % Linux | nicht gemessen |
 | `pub fn` | Zählung | ≤ 45 | 63, rot bis Schritt 8 |
