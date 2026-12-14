@@ -60,6 +60,12 @@ MCP-Server (Model Context Protocol: Werkzeugschnittstelle für LLM-Agenten) übe
 
 `FA-05` (Wanduhr-Test) trat in diesem Lauf nicht auf.
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| A3/2 (11) | – (wartet auf Entscheidung) | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
@@ -158,6 +164,7 @@ Erledigt: Kante zu `rank` entfernt (früher Schritt 5), Portierung auf `Collecti
 | 9 | `F0.6` | `FA-03`, MC-7: Schreiben über die Fassade mit Chunker, Zeit aus `Clock`, Taint aus der Erkennung | `insert_long_document_has_many_chunks`, `ingested_at_is_nonzero` (rot) | `E2E-1` kommt über den Chunk-Zähler | M |
 | 4 | `F2.3` | `contextra_recall` | `E2E-1` auf `recall` (rot) | grün | M |
 | 10 | `F1.2` | `drop_collection`, `erase_status`, `erase_dry_run`, `compact`, sobald die Fassade sie anbietet | je ein Dispatch-Test (rot: nicht gelistet) | 5/10/14 Werkzeuge je Stufe | M |
+| 11 | SPEC-HO A3/2 | **wartet auf Entscheidung**: nur falls `DocumentWrite.collection` entfällt (`contextra` Schritt 5): `store_access.rs` anpassen | Kompilierprobe `cargo check -p contextra-mcp --locked` | `cargo test -p contextra-mcp --locked` | S |
 
 Reihenfolge: 6, 7, 1, 2, 8, 3, 9, 4, 10. Die Schritte 6 und 7 hängen von nichts ab.
 
@@ -197,6 +204,7 @@ Reihenfolge: 6, 7, 1, 2, 8, 3, 9, 4, 10. Die Schritte 6 und 7 hängen von nichts
 | `contextra-types` | `ErrorClass`, `MAX_SEARCH_K` und `HybridQuery::validate()` (Schritt 3 ✔) | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-engine` | Löschstufen und Collection-Löschung über die Fassade (Schritt 10) | `crates/contextra-engine/PLAN.md` §14 |
 | `contextra-e2e` | `E2E-1` (`FA-03`), `E2E-2` (`FA-04`) | `tests/e2e/PLAN.md` §14 |
+| `contextra` | SPEC-HO A3/2: Schritt 11 zusammen mit `contextra` 5 | `crates/contextra/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
@@ -208,3 +216,4 @@ Reihenfolge: 6, 7, 1, 2, 8, 3, 9, 4, 10. Die Schritte 6 und 7 hängen von nichts
 | 11.12.2026 | `50a3ef406` | Partner `cli` portiert, baut wieder; `mcp`/`cli` außerhalb von `default-members` | FA-01, FA-04, FA-05 |
 | 11.12.2026 | `HEAD` | Partner `engine` Schritt 1: `erase` mit `AwaitLevel`; `await=purged` freigeschaltet (Löschkern), Stufen `retired/gated/purging/purged`, `gated` aus der erreichten Stufe statt fest `true` | D-101, EN-1 |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
+| 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): neuer Schritt 11, §3, §14. | – |
