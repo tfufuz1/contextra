@@ -325,6 +325,8 @@ pub struct AtomicFileWriter<F: FsOps = RealFs> {
     dest: PathBuf,
     file: Option<File>,
     bytes: u64,
+    /// Erster Schreibfehler (`write`, `flush`, `seek`); `commit` verweigert dann (I-SYS-2).
+    write_failed: Option<(io::ErrorKind, Option<i32>)>,
     committed: bool,
 }
 
@@ -357,6 +359,7 @@ impl<F: FsOps> AtomicFileWriter<F> {
             dest: dest.to_path_buf(),
             file: Some(file),
             bytes: 0,
+            write_failed: None,
             committed: false,
         })
     }
@@ -370,18 +373,58 @@ impl<F: FsOps> AtomicFileWriter<F> {
     /// Positioniert die Temp-Datei neu (Header-Backpatch).
     pub fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
         use std::io::Seek;
-        match self.file.as_mut() {
+        let res = match self.file.as_mut() {
             Some(f) => f.seek(pos),
             None => Err(io::Error::other("writer already committed")),
+        };
+        res.inspect_err(|e| self.remember_failure(e))
+    }
+
+    /// Merkt den ersten Fehler, der den Inhalt der Temp-Datei ungewiss macht. `Interrupted`
+    /// zählt nicht: `write_all` wiederholt den Aufruf.
+    fn remember_failure(&mut self, e: &io::Error) {
+        if e.kind() != io::ErrorKind::Interrupted {
+            self.write_failed
+                .get_or_insert((e.kind(), e.raw_os_error()));
         }
     }
 
-    /// `fsync(file) -> rename -> fsync(dir)`; jeder Fehler wird propagiert.
+    fn write_counted(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.fs.before_write()?;
+        let f = self
+            .file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("writer already committed"))?;
+        let n = f.write(buf)?;
+        if n == 0 && !buf.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "write returned 0 bytes",
+            ));
+        }
+        self.bytes = self.bytes.checked_add(n as u64).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::WriteZero, "durable byte count overflow")
+        })?;
+        Ok(n)
+    }
+
+    /// `fsync(file) -> rename -> fsync(dir)`; jeder Fehler wird propagiert. Schlug vorher ein
+    /// Schreibzugriff fehl, wird nichts veröffentlicht und die Temp-Datei entfernt.
     pub fn commit(mut self) -> Result<CommitReceipt, DurableError> {
         let file = self.file.take().ok_or_else(|| DurableError {
             step: DurableStep::Write,
             source: io::Error::other("writer already committed"),
         })?;
+        if let Some((kind, errno)) = self.write_failed {
+            let source = errno.map_or_else(
+                || io::Error::new(kind, "commit nach fehlgeschlagenem Schreibzugriff"),
+                io::Error::from_raw_os_error,
+            );
+            return Err(DurableError {
+                step: DurableStep::Write,
+                source,
+            });
+        }
         let r = (|| {
             self.fs
                 .sync_file(&file)
@@ -405,22 +448,15 @@ impl<F: FsOps> AtomicFileWriter<F> {
 
 impl<F: FsOps> Write for AtomicFileWriter<F> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.fs.before_write()?;
-        let f = self
-            .file
-            .as_mut()
-            .ok_or_else(|| io::Error::other("writer already committed"))?;
-        let n = f.write(buf)?;
-        self.bytes = self.bytes.checked_add(n as u64).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::WriteZero, "durable byte count overflow")
-        })?;
-        Ok(n)
+        self.write_counted(buf)
+            .inspect_err(|e| self.remember_failure(e))
     }
     fn flush(&mut self) -> io::Result<()> {
-        match self.file.as_mut() {
+        let res = match self.file.as_mut() {
             Some(f) => f.flush(),
             None => Ok(()),
-        }
+        };
+        res.inspect_err(|e| self.remember_failure(e))
     }
 }
 
@@ -690,6 +726,23 @@ mod tests {
                 step == DurableStep::SyncFile || step == DurableStep::DirSync
             );
         }
+    }
+
+    /// F-1 / I-SYS-2: Ignoriert der Aufrufer einen Schreibfehler, darf `commit` die unvollständige
+    /// Datei nicht veröffentlichen.
+    #[test]
+    fn commit_after_failed_write_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let dest = d.path().join("x.hnsw");
+        std::fs::write(&dest, b"OLD").unwrap();
+        let mut w =
+            AtomicFileWriter::create_with(Fault::enospc(DurableStep::Write), &dest).unwrap();
+        assert!(w.write_all(b"NEW").is_err());
+        let e = w.commit().expect_err("commit muss verweigern");
+        assert_eq!(e.step, DurableStep::Write);
+        assert_eq!(e.source.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"OLD");
+        assert_eq!(tmp_files(d.path()), 0);
     }
 
     #[test]

@@ -279,7 +279,7 @@ pub fn write_all_durable(file: &mut File, mut buf: &[u8]) -> IoResult<()> {
 
 // ANCHOR[contextra-sys:DUR-DURABLE-FILE-001]
 /// Ein sicherer RAII-Wrapper um [`std::fs::File`], der die Invariante **INV-SYS-FSYNC-1** erzwingt:
-/// Sobald ein `fsync`/`fdatasync` oder Flush-Aufruf fehlschlägt, wird das Handle permanent vergiftet (`is_poisoned() == true`).
+/// Sobald ein Schreibzugriff oder ein `fsync`/`fdatasync` fehlschlägt, wird das Handle permanent vergiftet (`is_poisoned() == true`).
 /// Alle nachfolgenden Schreib- und Synchronisationsaufrufe auf dieser Instanz schlagen sofort mit [`Error::HandlePoisoned`] fehl.
 #[derive(Debug)]
 pub struct DurableFile {
@@ -310,12 +310,16 @@ impl DurableFile {
         }
     }
 
-    /// Schreibt Daten dauerhaft in die Datei. Schlägt sofort fehl, wenn das Handle vergiftet ist.
+    /// Schreibt `buf` vollständig (ohne `fsync`). Ein Fehler vergiftet das Handle, weil nach einem
+    /// Teilschreiben die Append-Position ungewiss ist (ES-3).
     pub fn write_all(&mut self, buf: &[u8]) -> Result<()> {
         if self.poisoned {
             return Err(Error::HandlePoisoned);
         }
-        write_all_durable(&mut self.file, buf).map_err(Error::Io)
+        write_all_durable(&mut self.file, buf).map_err(|e| {
+            self.poisoned = true;
+            Error::Io(e)
+        })
     }
 
     /// Flasht Dateiinhalt und Metadaten auf das physische Speichermedium.
@@ -492,6 +496,18 @@ mod tests {
 
         let _ = std::fs::remove_file(file_path);
         Ok(())
+    }
+
+    /// F-2 / ES-3: Nach einem Schreibfehler ist die Append-Position ungewiss, also vergiftet.
+    #[test]
+    fn failed_write_poisons_handle() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("ro");
+        std::fs::write(&path, b"x").unwrap();
+        let mut f = DurableFile::new(File::open(&path).unwrap());
+        assert!(f.write_all(b"y").is_err());
+        assert!(f.is_poisoned());
+        assert!(matches!(f.sync_all(), Err(Error::HandlePoisoned)));
     }
 
     #[test]

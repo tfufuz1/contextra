@@ -33,7 +33,7 @@
 | `durable_flush_file` | `pub fn durable_flush_file(file: &File, metadata_changed: bool) -> IoResult<()>` | Linux: `fdatasync` / `fsync`; macOS: `fcntl(F_FULLFSYNC)`; Windows: `FlushFileBuffers`; retry nur bei `EINTR`, sonst sofort `Err` (`INV-SYS-FSYNC-1`) | `Sync` (auf `&File`) |
 | `durable_flush_dir` | `pub fn durable_flush_dir(path: &Path) -> IoResult<()>` | Unix: `File::open(path)` + `fsync`; Windows: aktuell `Ok(())` (wird in `F1.3` / `T-01` auf `sync_dir` mit explizitem Tier-2-Vertrag `DirSyncUnavailable` umgestellt); sonst `Unsupported` | `Send + Sync` |
 | `write_all_durable` | `pub fn write_all_durable(file: &mut File, buf: &[u8]) -> IoResult<()>` | Behandelt partielle Writes und `EINTR`; `Ok(0)` liefert `ErrorKind::WriteZero` | `&mut File` |
-| `DurableFile` | `pub struct DurableFile` (`new`, `is_poisoned`, `get_ref`, `write_all`, `sync_all`, `sync_data`) | **INV-SYS-FSYNC-1:** Jeder Fehler bei `sync_all`/`sync_data` vergiftet das Handle permanent (`is_poisoned() == true`); Folgeaufrufe liefern `Err(Error::HandlePoisoned)` | `Send` (nicht `Sync`, `&mut self` für I/O) |
+| `DurableFile` | `pub struct DurableFile` (`new`, `is_poisoned`, `get_ref`, `write_all`, `sync_all`, `sync_data`) | **INV-SYS-FSYNC-1:** Jeder Fehler bei `write_all`/`sync_all`/`sync_data` vergiftet das Handle permanent (`is_poisoned() == true`); Folgeaufrufe liefern `Err(Error::HandlePoisoned)` | `Send` (nicht `Sync`, `&mut self` für I/O) |
 | *(Geplant `F1.3` / `D-27`)* | `DirLock`, `write_atomic`, `sync_dir`, `PlatformCaps` | Zentrale Ablösung von `contextra-durable-fs`: `DirLock` via `std::fs::File::try_lock()` auf `.dirlock` (**ohne** Unlink bei `Drop`) | `Send` |
 
 ### 2.4 `mmap` — Sichere Nur-Lese-Speicherabbildung (`src/mmap.rs`)

@@ -40,8 +40,8 @@ Offene Fehler (in „Revision 3“ als behoben geführt, am Code nachgeprüft of
 
 | Nr. | Fehler | Beleg |
 | --- | --- | --- |
-| F-1 | `commit` veröffentlichte nach ignoriertem Schreibfehler eine halbe Datei | `commit_after_failed_write_is_refused` |
-| F-2 | `DurableFile` blieb nach Schreibfehler benutzbar | `failed_write_poisons_handle` |
+| ✔ F-1 | `commit` veröffentlichte nach ignoriertem Schreibfehler eine halbe Datei | `commit_after_failed_write_is_refused` |
+| ✔ F-2 | `DurableFile` blieb nach Schreibfehler benutzbar | `failed_write_poisons_handle` |
 | F-3 | `reopen_and_dup2` schloss das Ziel wieder, wenn `target_fd` frei war, und meldete Erfolg | `tests/dup2_fd_kollision.rs` |
 | F-4 | `write_atomic` mit bloßem Dateinamen: `Err` nach erfolgtem `rename` | `write_atomic_mit_blossem_dateinamen` |
 | F-5 | `available_space`/`classify_filesystem` versagten bei fehlendem relativem Pfad | `tests/relative_pfade.rs` |
@@ -188,3 +188,4 @@ Nächster Schritt: 6a, danach 9 und 7.
 | 13.12.2026 | `c66c4cdf1` | Poison-Matrix, `dir_sync` in der Quittung, Windows ohne Verzeichnis-Sync | R-4, D-84 |
 | 13.12.2026 | Basis `84b1f1294` | Revision 3: Schritte 6a und 10; Plan neu gefasst; `API.md`, `README.md` korrigiert | D-129, ES-1 bis ES-7 |
 | 14.12.2026 | `12fd4a434` | §1, §3, §10, §12 auf den nachgeprüften Ist-Stand korrigiert; Revision-3-Fixes als offen geführt | R-12 |
+| 14.12.2026 | Basis `12fd4a434` | F-1, F-2 behoben (Tests vorher rot): `commit` verweigert nach Schreibfehler, `DurableFile` vergiftet bei Schreibfehler | ES-1 bis ES-7 |
