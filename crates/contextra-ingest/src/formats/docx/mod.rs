@@ -273,7 +273,7 @@ fn parse_core_properties(bytes: &[u8], ctx: &ExtractContext<'_>) -> Result<DocMe
                 current_tag = String::from_utf8_lossy(local.as_ref()).to_string();
             }
             Event::Text(ref e) => {
-                if let Ok(txt) = e.unescape() {
+                if let Ok(txt) = e.decode() {
                     let trimmed = txt.trim().to_string();
                     if !trimmed.is_empty() {
                         match current_tag.as_str() {

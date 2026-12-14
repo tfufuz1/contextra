@@ -42,7 +42,7 @@ mail-parser = { workspace = true, optional = true }
 criterion = { workspace = true }
 proptest = "1.4"
 tempfile = { workspace = true }
-zip = { workspace = true, default-features = false, features = ["deflate", "bzip2", "time"] }
+zip = { workspace = true, default-features = false, features = ["deflate", "time"] }
 lopdf = { workspace = true }
 
 [[bench]]

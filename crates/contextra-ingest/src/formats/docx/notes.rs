@@ -78,7 +78,7 @@ pub fn parse_footnotes_or_endnotes(
             }
             Event::Text(ref e) => {
                 if in_note {
-                    if let Ok(txt) = e.unescape() {
+                    if let Ok(txt) = e.decode() {
                         current_text.push_str(&txt);
                     }
                 }
@@ -137,7 +137,7 @@ pub fn parse_comments(
             }
             Event::Text(ref e) => {
                 if in_comment {
-                    if let Ok(txt) = e.unescape() {
+                    if let Ok(txt) = e.decode() {
                         current_text.push_str(&txt);
                     }
                 }
@@ -186,7 +186,7 @@ pub fn parse_header_footer(
                 }
             }
             Event::Text(ref e) => {
-                if let Ok(txt) = e.unescape() {
+                if let Ok(txt) = e.decode() {
                     text.push_str(&txt);
                 }
             }

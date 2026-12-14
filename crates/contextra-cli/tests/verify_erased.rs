@@ -57,7 +57,7 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
         String::from_utf8_lossy(&before.stdout)
     );
     let before_json: Value = serde_json::from_slice(&before.stdout).unwrap();
-    assert!(before_json["hits"].as_u64().unwrap() > 0);
+    assert!(before_json.get("hits").and_then(Value::as_u64).unwrap() > 0);
 
     // 3. delete --report r.json
     let report_path = report_dir.path().join("r.json");
@@ -84,14 +84,19 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
         "Bericht darf keinen Klartext enthalten: {report_raw}"
     );
     let report_json: Value = serde_json::from_str(&report_raw).unwrap();
-    assert_eq!(report_json["stage"], "purged");
-    assert_eq!(report_json["hits"], 0);
-    assert!(report_json["source_hash"]
-        .as_str()
+    let zahl = |feld: &str| report_json.get(feld).and_then(Value::as_u64).unwrap();
+    assert_eq!(
+        report_json.get("stage").and_then(Value::as_str),
+        Some("purged")
+    );
+    assert_eq!(zahl("hits"), 0);
+    assert!(report_json
+        .get("source_hash")
+        .and_then(Value::as_str)
         .is_some_and(|s| s.len() == 64));
-    assert!(report_json["files_scanned"].as_u64().unwrap() > 0);
-    assert!(report_json["bytes_scanned"].as_u64().unwrap() > 0);
-    assert!(report_json["timestamp"].as_u64().unwrap() > 0);
+    assert!(zahl("files_scanned") > 0);
+    assert!(zahl("bytes_scanned") > 0);
+    assert!(zahl("timestamp") > 0);
 
     // 4. verify-erased nach delete -> Exit 0, hits = 0.
     let after_file = Command::new(bin())
@@ -111,8 +116,11 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
         String::from_utf8_lossy(&after_file.stderr)
     );
     let after_json: Value = serde_json::from_slice(&after_file.stdout).unwrap();
-    assert_eq!(after_json["stage"], "purged");
-    assert_eq!(after_json["hits"], 0);
+    assert_eq!(
+        after_json.get("stage").and_then(Value::as_str),
+        Some("purged")
+    );
+    assert_eq!(after_json.get("hits").and_then(Value::as_u64), Some(0));
 
     let after_bytes = Command::new(bin())
         .args([
@@ -126,5 +134,8 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
         .unwrap();
     assert_eq!(after_bytes.status.code(), Some(0));
     let after_bytes_json: Value = serde_json::from_slice(&after_bytes.stdout).unwrap();
-    assert_eq!(after_bytes_json["hits"], 0);
+    assert_eq!(
+        after_bytes_json.get("hits").and_then(Value::as_u64),
+        Some(0)
+    );
 }

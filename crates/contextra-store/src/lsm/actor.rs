@@ -1204,12 +1204,7 @@ fn write_wal_batch(
                 format!("WAL fsync failed (injected errno {errno})"),
             ));
         }
-        let sync_res = if grew {
-            file.sync_all()
-        } else {
-            file.sync_data()
-        };
-        sync_res.map_err(|e| {
+        crate::io_seam::sync_written(file.as_ref(), grew).map_err(|e| {
             (
                 PoisonCauseKind::FsyncFailed,
                 format!("WAL fsync failed: {e}"),

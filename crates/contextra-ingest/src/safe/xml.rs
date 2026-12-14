@@ -16,8 +16,9 @@
 
 use crate::error::{IngestError, LimitKind};
 use crate::extractor::ResourceBudget;
-use quick_xml::events::Event;
-use quick_xml::Reader;
+use quick_xml::escape::resolve_xml_entity;
+use quick_xml::events::{BytesRef, BytesText, Event};
+use quick_xml::{Reader, XmlVersion};
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
@@ -26,6 +27,8 @@ pub struct SafeXmlReader<'a> {
     reader: Reader<&'a [u8]>,
     depth: u32,
     max_depth: u32,
+    /// Ereignis, das beim Zusammenfassen von Text schon gelesen, aber noch nicht geliefert wurde.
+    pending: Option<Event<'static>>,
 }
 
 impl<'a> SafeXmlReader<'a> {
@@ -40,11 +43,37 @@ impl<'a> SafeXmlReader<'a> {
             reader,
             depth: 0,
             max_depth,
+            pending: None,
         }
     }
 
-    /// Advances to the next XML event while charging the resource budget and enforcing depth limits.
+    /// Liefert das nächste XML-Ereignis. Aufeinanderfolgende Text- und Referenzereignisse
+    /// kommen als **ein** `Event::Text` mit aufgelöstem Inhalt; Aufrufer lesen ihn mit `decode()`.
     pub fn next_event(&mut self, budget: &ResourceBudget) -> Result<Event<'static>, IngestError> {
+        let mut event = match self.pending.take() {
+            Some(event) => event,
+            None => self.read_event(budget)?,
+        };
+        let mut text = String::new();
+        let mut has_text = false;
+        loop {
+            match &event {
+                Event::Text(t) => push_text(&mut text, t),
+                Event::GeneralRef(r) => push_reference(&mut text, r),
+                _ => break,
+            }
+            has_text = true;
+            event = self.read_event(budget)?;
+        }
+        if has_text {
+            self.pending = Some(event);
+            return Ok(Event::Text(BytesText::from_escaped(text)));
+        }
+        Ok(event)
+    }
+
+    /// Reads one parser event while charging the resource budget and enforcing depth limits.
+    fn read_event(&mut self, budget: &ResourceBudget) -> Result<Event<'static>, IngestError> {
         budget.charge_xml_events(1)?;
 
         let mut buf = Vec::new();
@@ -94,6 +123,39 @@ impl<'a> SafeXmlReader<'a> {
         }
 
         Ok(event.into_owned())
+    }
+}
+
+fn push_text(out: &mut String, text: &BytesText<'_>) {
+    out.push_str(&String::from_utf8_lossy(text.as_ref()));
+}
+
+/// Löst Zeichenreferenzen und die vordefinierten XML-Entitäten auf. Unbekanntes bleibt
+/// wörtlich als `&name;` stehen, damit nichts still verloren geht (keine Entity-Expansion).
+fn push_reference(out: &mut String, reference: &BytesRef<'_>) {
+    if let Ok(Some(c)) = reference.resolve_char_ref() {
+        out.push(c);
+        return;
+    }
+    let name = String::from_utf8_lossy(reference.as_ref());
+    match resolve_xml_entity(&name) {
+        Some(value) => out.push_str(value),
+        None => {
+            out.push('&');
+            out.push_str(&name);
+            out.push(';');
+        }
+    }
+}
+
+/// Hängt Text an den letzten Textknoten an oder legt einen neuen an.
+fn append_text(parent: &mut XmlElement, text: String) {
+    if text.is_empty() {
+        return;
+    }
+    match parent.children.last_mut() {
+        Some(XmlNode::Text(last)) => last.push_str(&text),
+        _ => parent.children.push(XmlNode::Text(text)),
     }
 }
 
@@ -261,7 +323,7 @@ pub fn parse_xml(bytes: &[u8], budget: &ResourceBudget) -> Result<XmlElement, In
                     })?;
                     let key = String::from_utf8_lossy(attr.key.as_ref()).to_string();
                     let value = attr
-                        .decode_and_unescape_value(reader.decoder())
+                        .decoded_and_normalized_value(XmlVersion::Implicit1_0, reader.decoder())
                         .map_err(|err| IngestError::Corrupt {
                             format: None,
                             detail: format!("Fehlerhafte XML-Attributwerte: {err}"),
@@ -297,7 +359,7 @@ pub fn parse_xml(bytes: &[u8], budget: &ResourceBudget) -> Result<XmlElement, In
                     })?;
                     let key = String::from_utf8_lossy(attr.key.as_ref()).to_string();
                     let value = attr
-                        .decode_and_unescape_value(reader.decoder())
+                        .decoded_and_normalized_value(XmlVersion::Implicit1_0, reader.decoder())
                         .map_err(|err| IngestError::Corrupt {
                             format: None,
                             detail: format!("Fehlerhafte XML-Attributwerte: {err}"),
@@ -319,14 +381,17 @@ pub fn parse_xml(bytes: &[u8], budget: &ResourceBudget) -> Result<XmlElement, In
                 }
             }
             Event::Text(e) => {
-                let text = match e.unescape() {
-                    Ok(t) => t.to_string(),
-                    Err(_) => String::from_utf8_lossy(e.as_ref()).to_string(),
-                };
-                if !text.is_empty() {
-                    if let Some(parent) = stack.last_mut() {
-                        parent.children.push(XmlNode::Text(text));
-                    }
+                if let Some(parent) = stack.last_mut() {
+                    let mut text = String::new();
+                    push_text(&mut text, &e);
+                    append_text(parent, text);
+                }
+            }
+            Event::GeneralRef(r) => {
+                if let Some(parent) = stack.last_mut() {
+                    let mut text = String::new();
+                    push_reference(&mut text, &r);
+                    append_text(parent, text);
                 }
             }
             Event::CData(e) => {

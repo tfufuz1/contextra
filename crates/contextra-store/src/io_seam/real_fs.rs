@@ -45,6 +45,17 @@ pub(crate) fn set_readonly_verified(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Sync-Wahl für vorab gefüllte Append-Dateien (WAL): bei Dateiwachstum `sync_all` (die neue
+/// Länge muss dauerhaft sein), sonst `sync_data`. Der Verzeichnis-Sync eines neuen Segments
+/// bleibt Sache des Aufrufers.
+pub(crate) fn sync_written(file: &dyn VfsFile, grew: bool) -> std::io::Result<()> {
+    if grew {
+        file.sync_all()
+    } else {
+        file.sync_data()
+    }
+}
+
 /// Default POSIX/OS filesystem implementation of [`Vfs`] for contextra-store.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RealFs;
@@ -71,7 +82,7 @@ impl RealFs {
                 contextra_sys::set_restrictive_file_acl(&tmp_path)?;
             }
             f.write_all(data)?;
-            f.sync_all()
+            contextra_sys::durable::sync_file_all(&f)
         })();
         if let Err(e) = write_res {
             // Kein unbereinigtes `.tmp` bei Schreib-/Sync-Fehler (Datei existiert evtl. nicht).
@@ -294,11 +305,11 @@ impl VfsFile for RealFsFile {
     }
 
     fn sync_data(&self) -> std::io::Result<()> {
-        self.file.sync_data()
+        contextra_sys::durable::sync_file_data(&self.file)
     }
 
     fn sync_all(&self) -> std::io::Result<()> {
-        self.file.sync_all()
+        contextra_sys::durable::sync_file_all(&self.file)
     }
 }
 

@@ -264,6 +264,22 @@ pub fn sync_file(file: &File) -> io::Result<()> {
     RealFs.sync_file(file)
 }
 
+/// `File::sync_all` für Adapter oberhalb von `sys` (`D-109`): Inhalt und Metadaten.
+///
+/// # Errors
+/// Reicht den Fehler des Betriebssystems unverändert weiter.
+pub fn sync_file_all(file: &File) -> io::Result<()> {
+    file.sync_all()
+}
+
+/// `File::sync_data` für Adapter oberhalb von `sys` (`D-109`); genügt nur ohne Dateiwachstum.
+///
+/// # Errors
+/// Reicht den Fehler des Betriebssystems unverändert weiter.
+pub fn sync_file_data(file: &File) -> io::Result<()> {
+    file.sync_data()
+}
+
 /// Verzeichnis-Sync nach einer Veröffentlichung. Ohne Unterstützung der Plattform wird nichts
 /// aufgerufen; das ist kein Fehler und vergiftet nichts (SYS-01, `D-84`).
 fn sync_parent<F: FsOps>(fs: &F, dest: &Path) -> Result<DirSyncStatus, DurableError> {

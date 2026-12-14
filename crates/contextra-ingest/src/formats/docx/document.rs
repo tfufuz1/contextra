@@ -315,7 +315,7 @@ pub fn parse_document_xml(
                 if skip_branch || ignore_instr {
                     continue;
                 }
-                if let Ok(txt) = e.unescape() {
+                if let Ok(txt) = e.decode() {
                     append_run_text(
                         &txt,
                         in_r && r_vanish || p_vanish,

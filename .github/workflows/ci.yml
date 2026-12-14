@@ -87,8 +87,8 @@ jobs:
           cargo test -p contextra --locked --test ps_loeschen
           cargo test -p contextra-cli --locked --test verify_erased
 
-  # Graph G4 (I-GRA-1): Der Graph ist optional und standardmäßig aus. Die Engine baut
-  # mit und ohne Feature `graph`; das Produkt-Binary hängt nie normal am Graphen.
+  # Graph G4 (I-GRA-1): Der Graph ist optional. Die Engine hat kein Graph-Feature;
+  # `contextra-graph` wird separat geprüft, das Produkt-Binary hängt nie normal daran.
   graph-feature-matrix:
     name: Graph optional (${{ matrix.graph }})
     runs-on: ubuntu-latest
@@ -104,7 +104,7 @@ jobs:
       - name: Engine mit Graph
         if: matrix.graph == 'mit'
         run: |
-          cargo check -p contextra-engine --features graph --all-targets --locked
+          cargo check -p contextra-graph --all-targets --locked
           cargo test -p contextra-graph --locked
       - name: I-GRA-1 Binary ohne contextra-graph
         if: matrix.graph == 'ohne'

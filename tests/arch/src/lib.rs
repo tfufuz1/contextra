@@ -979,12 +979,6 @@ pub const SYNC_AUSNAHMEN: &[SyncAusnahme] = &[
         seit: "2026-12-09",
     },
     SyncAusnahme {
-        pfad: "crates/contextra-store/src/lsm/actor.rs",
-        max: 1,
-        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
-        seit: "2026-12-09",
-    },
-    SyncAusnahme {
         pfad: "crates/contextra-store/src/io_seam/append_file.rs",
         max: 4,
         grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
@@ -992,8 +986,8 @@ pub const SYNC_AUSNAHMEN: &[SyncAusnahme] = &[
     },
     SyncAusnahme {
         pfad: "crates/contextra-store/src/io_seam/real_fs.rs",
-        max: 4,
-        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
+        max: 2,
+        grund: "`sync_written` wählt auf dem `VfsFile`-Port; echte Syncs laufen über sys (D-109)",
         seit: "2026-12-09",
     },
     SyncAusnahme {
