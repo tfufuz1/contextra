@@ -140,7 +140,7 @@ impl FsOps for RealFs {
         Ok(())
     }
     fn sync_file(&self, file: &File) -> io::Result<()> {
-        file.sync_all()
+        crate::durability::durable_flush_file(file, true)
     }
     /// Unter Windows `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` (SYS-02), sonst `rename(2)`.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -150,7 +150,7 @@ impl FsOps for RealFs {
         File::open(dir)
     }
     fn sync_dir(&self, dir: &File) -> io::Result<()> {
-        dir.sync_all()
+        crate::durability::durable_flush_file(dir, true)
     }
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         std::fs::remove_file(path)

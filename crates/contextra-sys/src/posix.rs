@@ -156,13 +156,7 @@ pub fn available_space(path: &Path) -> std::io::Result<u64> {
         use std::mem::MaybeUninit;
         use std::os::unix::ffi::OsStrExt;
 
-        let mut probe = path;
-        while !probe.exists() {
-            match probe.parent() {
-                Some(p) if !p.as_os_str().is_empty() => probe = p,
-                _ => break,
-            }
-        }
+        let probe = crate::probe::nearest_existing(path);
         let path_c = CString::new(probe.as_os_str().as_bytes())
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))?;
 

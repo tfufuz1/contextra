@@ -30,15 +30,7 @@ pub enum SysFsClass {
 /// `GetVolumeInformationW`). Stufe 2 erkennt Cloud-Sync-Ordner am Pfadnamen, denn die liegen
 /// technisch auf einem lokalen Dateisystem. Ist die Klasse unbekannt, wird gewarnt.
 pub fn classify_filesystem(path: &Path) -> SysFsClass {
-    let mut probe = path;
-    while !probe.exists() {
-        match probe.parent() {
-            Some(p) if !p.as_os_str().is_empty() => probe = p,
-            _ => break,
-        }
-    }
-
-    let os = classify_os_fs(probe);
+    let os = classify_os_fs(crate::probe::nearest_existing(path));
     if matches!(
         os,
         SysFsClass::Local | SysFsClass::CowWithHint | SysFsClass::Unknown

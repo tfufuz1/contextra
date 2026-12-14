@@ -31,7 +31,7 @@ use std::fs::File;
 use std::io::{Error as IoError, ErrorKind, Result as IoResult, Write};
 use std::path::Path;
 
-use crate::dir::{sync_dir, DirSyncStatus};
+use crate::dir::DirSyncStatus;
 use crate::error::{Error, Result};
 
 #[cfg(test)]
@@ -203,55 +203,18 @@ pub fn atomic_rename_durable(src: &Path, dst: &Path) -> IoResult<()> {
     }
 }
 
-static ATOMIC_TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Schreibt `data` atomar nach `target` über `.{ziel}.{pid}.{counter}.tmp`, `sync_all`, Rename und [`sync_dir`] (`I-20`, `R-4`).
+/// Schreibt `data` atomar und dauerhaft nach `target`. Dünne Hülle um
+/// [`crate::durable::write_atomic_bytes`], die einzige Implementierung dieser Folge (ES-1).
 pub fn write_atomic(target: &Path, data: &[u8]) -> IoResult<DirSyncStatus> {
-    let parent = target.parent().ok_or_else(|| {
-        IoError::new(
-            ErrorKind::InvalidInput,
-            "write_atomic target must have a parent directory",
-        )
-    })?;
-    let file_name = target.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
-        IoError::new(
+    if target.file_name().and_then(|n| n.to_str()).is_none() {
+        return Err(IoError::new(
             ErrorKind::InvalidInput,
             "write_atomic target must have a valid UTF-8 file name",
-        )
-    })?;
-    let cnt = ATOMIC_TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp_name = format!(".{file_name}.{}.{cnt}.tmp", std::process::id());
-    let tmp_path = parent.join(tmp_name);
-
-    let write_res = (|| -> IoResult<()> {
-        let mut tmp_file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)?;
-        write_all_durable(&mut tmp_file, data)?;
-        durable_flush_file(&tmp_file, true)?;
-        Ok(())
-    })();
-
-    if let Err(e) = write_res {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, eine verwaiste Temp-Datei wird nie gelesen"
-        )]
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(e);
+        ));
     }
-
-    if let Err(e) = atomic_rename_durable(&tmp_path, target) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang, eine verwaiste Temp-Datei wird nie gelesen"
-        )]
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(e);
-    }
-
-    sync_dir(parent)
+    crate::durable::write_atomic_bytes(target, data)
+        .map(|receipt| receipt.dir_sync)
+        .map_err(|e| e.source)
 }
 
 // ANCHOR[contextra-sys:DUR-WRITE-ALL-001]

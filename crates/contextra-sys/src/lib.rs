@@ -41,6 +41,7 @@ pub mod fsclass;
 pub mod memory;
 pub mod mmap;
 pub mod posix;
+mod probe;
 
 /// Baukasten-Zielmodul `fsmeta`: Plattformspezifische Datei-ACLs und Eigentümerprüfungen.
 pub mod fsmeta {
