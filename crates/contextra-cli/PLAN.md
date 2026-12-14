@@ -53,6 +53,12 @@ Binary `contextra`: Argumente und Umgebung lesen, die Fassade oder den MCP-Serve
 | CL-8 | P2 | Nach EOF wird die Datenbank nicht ausdrücklich geschlossen; der Nachhol-Task wird nicht abgewartet. | `mcp.rs` `serve` |
 | CL-9 | P3 | Das Paket liegt außerhalb von `default-members`; der Grund (`FA-05`) trat am Stand `5f49e9d` nicht mehr auf (163 MCP-Tests grün). | Wurzel-`Cargo.toml` |
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| A1a Ausgabe (10) | ✔ | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
@@ -112,6 +118,8 @@ Collections ohne Embedder (CL-1) brauchen eine Festlegung in Fassade und Engine:
 
 **Garantiegrenzen:** `delete` ist ein Retire, kein physisches Löschen. Nur ein Prozess je Datenverzeichnis: Während `contextra mcp` läuft, scheitern andere Befehle auf denselben Daten.
 
+SPEC-HO: I-CLI-3 ist berührt (Exit 0 nur bei vollständiger Operation); Wächter Schritt 10.
+
 ## 9. Öffentliche API
 
 Der Binary-Vertrag aus §5 und §6. Die Bibliothek `contextra_cli` bietet nur `run(args, env) -> ExitCode`; alles andere ist `pub(crate)`.
@@ -140,6 +148,7 @@ Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 50
 | 3 | `F2.1` | `ingest-worker` | Worker-Kill-Test (rot) | grün auf drei OS | S |
 | 9 | `F1.8` | `mcp` über `serve`/`ServerOptions`, `--allow-erase` | `allow_erase_lists_erase_tools` (rot) | grün | S |
 | 5 | `F2.2`…`F4.2` | übrige Befehle in WP-Reihenfolge, einer je Commit | je Befehl ein Prozess-Test (rot) | SPEC §9.4 | M |
+| 10 | SPEC-HO A1a | Ausgabe und Exit-Code aus `disk_check` (`output.rs`, `commands.rs`, `tests/verify_erased.rs`): `Purged` mit `NotPossible` wird nicht als bestandener Nachweis ausgegeben; bestehende JSON-Felder bleiben. Nach `contextra` Schritt 4 | `delete_short_text_reports_not_checkable` (rot: meldet 0 Fundstellen) | `cargo test -p contextra-cli --locked` grün | S |
 
 Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und die Fassadenmethoden voraus.
 
@@ -176,6 +185,7 @@ Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und d
 | `contextra-ingest` | `ingest-worker` (Schritt 3) | `crates/contextra-ingest/PLAN.md` §14 |
 | `contextra-checkpoint` | `backup`/`restore` (Schritt 5) | `crates/contextra-checkpoint/PLAN.md` §14 |
 | `contextra-e2e` | Binary-Vertrag (Schritt 2) | `tests/e2e/PLAN.md` §14 |
+| `contextra` | SPEC-HO A1a: Schritt 10 nach `contextra` 4 | `crates/contextra/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
@@ -188,3 +198,4 @@ Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und d
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 | 2026-12-13 | Arbeitskopie (nicht committet) | Schritt 6 (`--help`/`--version`, `vars_os`); A3 (`config.rs`: Datenverzeichnis, Plattformpfade, Legacy-Hinweis, Anlegen); A4 (`error.rs`: `CliError`, Exit je `ErrorClass`, zentrales Logging mit `EnvFilter`); A6 (`contextra-mcp`, `contextra-cli` in `default-members`); Facade re-exportiert `ErrorClass`. Befunde CL-10…CL-22 in `docs/fehlerinventar.md`. Offen: A5, Phase B, Phase C, W-1, W-7, Passphrase. | `D-143`, `D-165`, `D-166` |
 | 2026-12-13 | Arbeitskopie | Entscheidungen des Auftraggebers: W-1 späte Dimensionsbindung (Formatänderung, Umsetzung in `contextra-engine` über `/deep`, offen); W-7 nur lokale Embedder, Remote bleibt abgewiesen; CL-14 Passphrase `CONTEXTRA_PASSPHRASE`, sonst Eingabe ohne Echo, sonst Exit 2 (Umsetzung offen). | `D-141`, `D-125` |
+| 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): neuer Schritt 10, §3, §8, §14. | – |
