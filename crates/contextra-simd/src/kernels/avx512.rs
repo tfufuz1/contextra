@@ -786,8 +786,9 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx512vnni(
 #[target_feature(enable = "avx512f")]
 // SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
 pub(crate) unsafe fn hsum512_epi32_avx512(v: __m512i) -> i32 {
-    // SAFETY: Target feature `avx512f` is enabled. `_mm512_extracti64x4_epi64` requires only `avx512f` (avoiding `avx512dq`).
     let v256 =
+        // SAFETY: `avx512f` ist per `target_feature` aktiv; `_mm512_extracti64x4_epi64` braucht
+        // nur `avx512f` (nicht `avx512dq`), beide Operationen arbeiten allein auf Registern.
         unsafe { _mm256_add_epi32(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1)) };
     // SAFETY: Target feature `avx512f` is enabled and `v256` is a valid `__m256i` register.
     let vlow = unsafe { _mm256_castsi256_si128(v256) };

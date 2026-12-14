@@ -178,3 +178,9 @@ jobs:
           rustup toolchain install nightly --component miri
       - name: Miri (contextra-sys)
         run: cargo +nightly miri test -p contextra-sys --locked
+      # Skalarpfad und Randlängen (SPEC R-2, I-SIMD-4). Miri meldet keine SIMD-Features, der
+      # Dispatch wählt daher Skalar; die Intrinsics stehen unter dem SAFETY-Gate in tests/arch.
+      - name: Miri (contextra-simd)
+        run: |
+          cargo +nightly miri test -p contextra-simd --locked --lib
+          cargo +nightly miri test -p contextra-simd --locked --test differential_tests -- unaligned

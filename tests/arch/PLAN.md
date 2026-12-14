@@ -136,3 +136,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 | 13.12.2026 | `HEAD` | Gate `engine_hat_keinen_zweiten_tokenizer` (Rot-Probe mit Hilfsdatei) | D-156 |
 | 14.12.2026 | `e47b91c19` | Gegenstück simd Schritt 4: Kante `contextra-simd` → `contextra-types` entfällt, `capabilities_kanten_gelten` prüft `[]` | D-130 |
+| 14.12.2026 | `683d038c1` | Gegenstück simd Schritt 5: Gate `tests/safety_kommentare.rs` über alle `UNSAFE_ISLANDS`, mit Selbsttests | R-2 |

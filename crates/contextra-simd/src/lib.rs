@@ -26,7 +26,6 @@
 
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
-#![allow(clippy::missing_safety_doc)]
 #![allow(unused_unsafe)]
 
 // ANCHOR[contextra-simd:CORE-MOD-DISPATCH]

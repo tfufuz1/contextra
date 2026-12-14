@@ -43,7 +43,7 @@ Zählung am HEAD `dd639cc`: **9** Dateien unter `src/`, **3 955** Zeilen `src`, 
 | Dispatch einmalig, ohne globalen Mutable-State | ✔ | ✔ | ✔ | – | `OnceLock<SimdTarget>` (`dispatch.rs:83`); Override nur `#[cfg(test)]` und thread-lokal |
 | ohne `bytemuck` | ✔ | ✔ | ✔ | – | Abhängigkeit entfernt; Byte-Ausrichtung durch `f32_bytes_unaligned_offsets` belegt (AVX-512 und NEON auf dem Prüfhost nicht ausgeführt) |
 | Feature `types-compat` entfernt | ✔ | ✔ | ✔ | – | Abbildung `DistanceMetric`/`SimdError` liegt in `vector/src/distance.rs` |
-| SAFETY-Lückenlosigkeit | ✔ | ◐ | ✗ | – | 314 `SAFETY` bei 329 Treffern; kein Gate prüft Blöcke einzeln |
+| SAFETY-Lückenlosigkeit | ✔ | ✔ | ✔ | – | Gate `unsafe_blocks_haben_safety_kommentar`; es prüft das Vorhandensein, nicht den Inhalt. Viele Begründungen sind noch allgemein gehalten |
 
 **Bekannte Defekte und Abweichungen:**
 
@@ -119,7 +119,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 2 ✔ | `F1.5` | Features `serde`, `tracing` entfernen | `--all-features`-Build | erledigt | S | 100 % |
 | 3 ✔ | `RP-1` | **`bytemuck` entfernen** (zuvor prüfen, dass `*_f32_bytes` Ausrichtung ohne `bytemuck` sicher behandeln: Test mit unausgerichteten Byte-Slices, Offset 1…3) und Doku in `lib.rs` korrigieren | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-simd --lib` (rot: `bytemuck`); Test `f32_bytes_unaligned_offsets` | Lint grün, Test grün | S | 0 % |
 | 4 ✔ | `F1.5` | **`types-compat` entfernen** (`From<…> for types::DistanceMetric` nach `vector/src/distance.rs` verlegen, falls dort noch gebraucht), `contextra-types`-Kante und `transitional` im `capabilities.fragment.toml` entfernen | `cargo tree -p contextra-simd -e normal \| rg contextra-types` leer (rot: Feature vorhanden); Arch-Gate `may_depend_on = []` | Feature-Liste `std`, `simd-avx512`; Fragment ohne `transitional` | S | ca. 20 Zeilen |
-| 5 | `F0.5` | **SAFETY-Gate:** Arch-Test, der jeden `unsafe {`-Block und jede `unsafe fn` auf einen `// SAFETY:`-Kommentar in den vorangehenden 3 Zeilen prüft; Miri-Lauf für den Skalarpfad und die Randlängen-Tests (CI-Job, nightly nur für Miri) | Gate rot, wenn ein Block ohne Kommentar existiert (die 15 Lücken aus Kap. 3 sind zu belegen oder zu ergänzen); Rot-Probe R-12 | Gate grün, Rot-Probe im PR-Bericht | M | 0 % |
+| 5 ✔ | `F0.5` | **SAFETY-Gate:** `tests/arch/tests/safety_kommentare.rs` verlangt `// SAFETY:` im zusammenhängenden Kommentarblock unmittelbar über jedem `unsafe`-Block, jeder `unsafe fn`-Definition und jedem `unsafe impl` in `sys` und `simd` (`unsafe fn` auch per `# Safety`). Funktionszeigertypen, Kommentare und Strings zählen nicht. Ersetzt die starre 3-Zeilen-Regel, die längere Begründungen fälschlich gemeldet hätte. Miri-Lauf für Lib- und Ausrichtungs-/Randlängen-Tests | `safety_gate_erkennt_verstoesse`, `safety_gate_ohne_fehlalarme` | Gate grün, Rot-Probe im Commit | M | 0 % |
 | 6 | `RP-4` | Wiederholten Code in `dispatch.rs` (je Kernel Methode + freie Funktion) prüfen; nur zusammenlegen, wenn `vector` nicht die freien Funktionen braucht und Bench ≤ ±3 % bleibt | Bench-Vergleich vorher/nachher auf ruhigem Host | `dispatch.rs` kleiner, `pub fn` ≤ 40 | M | 15 bis 25 % von 1 442 (S, ungemessen) |
 | 7 | `F4.1` | Messung: 384-d-Bench auf ruhigem Host (Last < 1 je Kern), AVX-512 auf einem Gerät mit `avx512f/bw/vnni`; Ergebnis in `evidence/`, Schwellen per Registereintrag (`D-117`) | Messlauf bricht bei Last > Schwelle mit `INVALID` ab (rot: heute misst er) | Messwerte `M` im Register | S | 0 % |
 
@@ -139,7 +139,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | Gate | Befehl / Messung | Schwelle | Status |
 | --- | --- | --- | --- |
 | Unsafe-Insel | `tests/arch` `unsafe_nur_in_inseln` | 0 Verstöße | ✔ |
-| SAFETY je Block | `tests/arch` (neu, Schritt 5) | 0 Blöcke ohne Kommentar | neu |
+| SAFETY je Block | `tests/arch` `unsafe_blocks_haben_safety_kommentar` | 0 Stellen ohne Kommentar | ✔ (Rot-Probe `neon.rs`) |
 | Ungenutzte Abhängigkeiten | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-simd --lib` | kein Fehler | ✔  |
 | Keine interne Kante | `tests/arch` Kantenprüfung | `may_depend_on = []` | ✔ |
 | AVX-512 ≥ 1,2× AVX2 | Bench auf AVX-512-Gerät | ≥ 1,2× | ungemessen; Default aus |
@@ -176,3 +176,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 | 14.12.2026 | `55fa03c27` | Schritt 3 (`RP-1`): `bytemuck` entfernt; Test `f32_bytes_unaligned_offsets` ersetzt `test_unaligned_f32_bytes_slice_windows` (dessen Slices waren immer 4-Byte-ausgerichtet). Auf ausdrücklichen Auftrag trotz Rev.-14-Ruhe (§10) | D-130 |
 | 14.12.2026 | `e47b91c19` | Schritt 4 (`F1.5`): Feature `types-compat` und Kante zu `contextra-types` entfernt; Wurzel-`capabilities.toml` auf `may_depend_on = []`. SPEC §3.1 nennt weiter `types (opt.)` als erlaubt (geschützt, nicht geändert) | D-130 |
+| 14.12.2026 | `683d038c1` | Schritt 5 (`F0.5`): SAFETY-Gate und CI-Schritt „Miri (contextra-simd)“; Begründungsblock statt 3-Zeilen-Regel; `allow(clippy::missing_safety_doc)` entfernt | D-130 |

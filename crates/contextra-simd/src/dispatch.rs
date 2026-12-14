@@ -1229,9 +1229,9 @@ mod tests {
                 let exp_euc = scalar::euclidean_distance_sq_u8_scalar(a, b);
                 let exp_cos = scalar::cosine_similarity_parts_u8_scalar(a, b);
 
-                // SAFETY: Caller verified the required CPU features for `dot_fn`, `euc_fn`, `cos_fn`,
-                // and `a.len() == b.len()`.
                 let (got_dot, got_euc, got_cos) =
+                    // SAFETY: Der Aufrufer übergibt nur Kernel, deren CPU-Feature er erkannt hat;
+                    // `a` und `b` haben beide genau `len` Elemente.
                     unsafe { (dot_fn(a, b), euc_fn(a, b), cos_fn(a, b)) };
                 assert_eq!(
                     got_dot, exp_dot,
