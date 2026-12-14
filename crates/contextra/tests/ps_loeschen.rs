@@ -3,9 +3,13 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+use std::num::NonZeroUsize;
 use std::path::Path;
 
-use contextra::{CollectionName, ContextraError, EraseStage};
+use contextra::{
+    verify_erased, CollectionName, ContextraError, DiskCheck, DocKey, DocumentWrite, EraseStage,
+    ExpectedVersion, IngestChunk, ManifestSource, NotCheckable, RecordFlags,
+};
 
 fn name() -> CollectionName {
     CollectionName::try_new("notizen".to_string()).unwrap()
@@ -129,4 +133,109 @@ async fn ingest_retire_und_purge_entfernen_alle_bytes() {
     db.close().await.unwrap();
 
     assert_eq!(occurrences(data.path(), canary), 0);
+}
+
+#[tokio::test]
+async fn short_text_is_not_reported_clean() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("pin.txt");
+    std::fs::write(&datei, "PIN 931").unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+
+    let report = db
+        .delete_source(&name(), datei.to_str().unwrap(), false)
+        .await
+        .unwrap();
+    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    // Kurzer Text (< 8 Byte) wird als ganze Marke gesucht, nie ohne Suche als Clean gemeldet.
+    assert!(
+        matches!(
+            report.disk_check,
+            Some(DiskCheck::Clean { files, marks }) if files > 0 && marks >= NonZeroUsize::MIN
+        ),
+        "{report:?}"
+    );
+
+    // Ein leerer Chunk-Text liefert NotPossible(TextTooShort), nie Clean.
+    let col = db.collection(&name()).await.unwrap();
+    let key = DocKey::try_new(b"leer-doc".to_vec()).unwrap();
+    col.upsert(DocumentWrite {
+        collection: name(),
+        doc_key: key.clone(),
+        chunks: vec![IngestChunk {
+            chunk_index: 0,
+            section_id: "s0".to_string(),
+            text: String::new(),
+            vector: None,
+            metadata: Default::default(),
+            flags: RecordFlags::new(false, 0),
+        }],
+        source: ManifestSource {
+            uri: "mem://leer".to_string(),
+            mime: "text/plain".to_string(),
+            pages: 1,
+        },
+        acl_labels: Default::default(),
+        expected_version: ExpectedVersion::Any,
+        embedding_fingerprint: Vec::new(),
+        ingested_at_ms: 0,
+    })
+    .await
+    .unwrap();
+    let empty_report = db
+        .delete_source(&name(), "mem://leer", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        empty_report.disk_check,
+        Some(DiskCheck::NotPossible(NotCheckable::TextTooShort)),
+        "{empty_report:?}"
+    );
+    db.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn encrypted_store_is_not_checkable() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("geheim.txt");
+    let canary = "verschluesselte-canary-marke-8x9y";
+    std::fs::write(&datei, format!("Geheimer Inhalt: {canary}")).unwrap();
+
+    let db = contextra::builder(data.path())
+        .with_encryption_passphrase("streng-geheim-passphrase")
+        .build()
+        .await
+        .unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+
+    let report = db
+        .delete_source(&name(), datei.to_str().unwrap(), false)
+        .await
+        .unwrap();
+    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    assert_eq!(
+        report.disk_check,
+        Some(DiskCheck::NotPossible(NotCheckable::Encrypted)),
+        "{report:?}"
+    );
+    db.close().await.unwrap();
+
+    // Auch verify_erased ohne Passphrase erkennt den verschlüsselten Ordner (`keys.hdr`).
+    let verify = verify_erased(data.path(), canary).unwrap();
+    assert_eq!(
+        verify.disk_check,
+        DiskCheck::NotPossible(NotCheckable::Encrypted),
+        "{verify:?}"
+    );
+}
+
+#[test]
+fn verify_erased_rejects_empty_target() {
+    let data = tempfile::tempdir().unwrap();
+    let err = verify_erased(data.path(), "").unwrap_err();
+    assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
 }

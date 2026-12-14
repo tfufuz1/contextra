@@ -121,6 +121,14 @@ pub async fn delete(
         ));
     }
 
+    if let Some(contextra::DiskCheck::NotPossible(grund)) = report.disk_check {
+        return Err(CliError::from_contextra(
+            &ContextraError::DurabilityOutcomeUnknown {
+                reason: format!("Plattenscan nach dem Löschen nicht möglich ({grund:?})").into(),
+            },
+        ));
+    }
+
     output::format_delete(&report, json)
 }
 
@@ -132,6 +140,9 @@ pub fn verify_erased(data_dir: &Path, args: VerifyErasedArgs) -> Result<(String,
     let report = contextra::verify_erased(data_dir, &args.target)
         .map_err(|e| CliError::from_contextra(&e))?;
     let out = output::format_verify_erased(&report, args.json)?;
-    let code = if report.hits > 0 { 7 } else { 0 };
+    let code = match report.disk_check {
+        contextra::DiskCheck::Clean { .. } => 0,
+        contextra::DiskCheck::Residue { .. } | contextra::DiskCheck::NotPossible(_) => 7,
+    };
     Ok((out, code))
 }

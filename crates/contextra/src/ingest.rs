@@ -147,7 +147,13 @@ pub(crate) async fn run(
             Some(key) => key.clone(),
             None => doc_key(&uri)?,
         };
-        let write = document(col, provider, key, uri, extracted, &hash).await?;
+        let write = match document(col, provider, key, uri, extracted, &hash).await {
+            Ok(write) => write,
+            Err(reason) => {
+                report.skipped.push(skipped(&path, &reason));
+                continue;
+            }
+        };
         match col.upsert(write).await? {
             WriteOutcome::Unchanged { .. } => report.unchanged += 1,
             WriteOutcome::Committed { .. } if previous.is_some() => report.updated += 1,
@@ -318,7 +324,7 @@ async fn document(
     uri: String,
     extracted: Extracted,
     hash: &str,
-) -> Result<DocumentWrite, ContextraError> {
+) -> Result<DocumentWrite, String> {
     let mut vectors = Vec::new();
     let mut fingerprint = Vec::new();
     if let Some((embedder, bound)) = provider.ready().filter(|_| col.dimension() > 0) {
@@ -326,7 +332,14 @@ async fn document(
         vectors = embedder
             .embed_batch(&texts)
             .await
-            .map_err(|e| ContextraError::Internal(format!("Embedding: {e}").into()))?;
+            .map_err(|e| format!("Embedding fehlgeschlagen: {e}"))?;
+        if vectors.len() != texts.len() {
+            return Err(format!(
+                "Embedding-Provider lieferte {} statt {} Vektoren",
+                vectors.len(),
+                texts.len()
+            ));
+        }
         fingerprint = bound.to_vec();
     }
     let mut vectors = vectors.into_iter();
@@ -417,6 +430,136 @@ mod tests {
         // Ohne Textfund trägt nur das Vektorsignal.
         let hits = db.search_text(&hybrid, "Gamma", 5).await.unwrap().hits;
         assert_eq!(hits.len(), 2);
+        db.close().await.unwrap();
+    }
+
+    /// B4: Bei nicht erreichbarem Provider darf `ingest_path` keine `dim 0`-Collection anlegen.
+    #[tokio::test]
+    async fn unreachable_provider_does_not_create_dim0_collection() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        std::fs::write(docs.path().join("a.txt"), "Alpha").unwrap();
+        let col = CollectionName::try_new("b4".to_string()).unwrap();
+
+        let mut db = crate::open(data.path()).await.unwrap();
+        db.provider = ProviderStatus::Unreachable("timeout".into());
+        let err = db.ingest_path(&col, docs.path()).await.unwrap_err();
+        assert!(err.class().retryable(), "{err:?}");
+        assert!(db.collections().await.unwrap().is_empty());
+        db.close().await.unwrap();
+    }
+
+    struct ShortBatch;
+    impl EmbeddingProvider for ShortBatch {
+        fn provider_name(&self) -> &str {
+            "short"
+        }
+        fn embed<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Vec<f32>, EmbeddingError>> {
+            Box::pin(async { Ok(vec![1.0, 0.0, 0.0, 0.0]) })
+        }
+        fn embed_batch<'a>(
+            &'a self,
+            _: &'a [&'a str],
+        ) -> BoxFuture<'a, Result<Vec<Vec<f32>>, EmbeddingError>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn embedding_dim(&self) -> usize {
+            4
+        }
+    }
+
+    /// H2: Liefert `embed_batch` weniger Vektoren als Texte, wird die Datei übersprungen statt
+    /// still `vector: None` zu schreiben.
+    #[tokio::test]
+    async fn mismatched_embed_batch_is_skipped() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        std::fs::write(docs.path().join("a.txt"), "Alpha Inhalt").unwrap();
+        let col = CollectionName::try_new("h2".to_string()).unwrap();
+
+        let mut db = crate::open(data.path()).await.unwrap();
+        db.provider = ProviderStatus::Ready {
+            embedder: Arc::new(ShortBatch),
+            fingerprint: b"short".to_vec(),
+            dim: 4,
+        };
+        let report = db.ingest_path(&col, docs.path()).await.unwrap();
+        assert_eq!(report.added, 0, "{report:?}");
+        assert_eq!(report.skipped.len(), 1, "{report:?}");
+        db.close().await.unwrap();
+    }
+
+    struct FailOnWord(&'static str);
+    impl EmbeddingProvider for FailOnWord {
+        fn provider_name(&self) -> &str {
+            "fail_on_word"
+        }
+        fn embed<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Vec<f32>, EmbeddingError>> {
+            Box::pin(async { Ok(vec![1.0, 0.0, 0.0, 0.0]) })
+        }
+        fn embed_batch<'a>(
+            &'a self,
+            texts: &'a [&'a str],
+        ) -> BoxFuture<'a, Result<Vec<Vec<f32>>, EmbeddingError>> {
+            let needle = self.0;
+            let fail = texts.iter().any(|t| t.contains(needle));
+            let n = texts.len();
+            Box::pin(async move {
+                if fail {
+                    Err(EmbeddingError::ComputationFailed("kaputt".into()))
+                } else {
+                    Ok(vec![vec![1.0, 0.0, 0.0, 0.0]; n])
+                }
+            })
+        }
+        fn embedding_dim(&self) -> usize {
+            4
+        }
+    }
+
+    /// H3: Ein Embedding-Fehler bei einer Datei bricht weder andere Dateien noch das
+    /// Zurückziehen fehlender Quellen ab.
+    #[tokio::test]
+    async fn embedding_error_does_not_abort_retire() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        std::fs::write(docs.path().join("ok.txt"), "Guter Text").unwrap();
+        std::fs::write(docs.path().join("weg.txt"), "Wird entfernt").unwrap();
+        let col = CollectionName::try_new("h3".to_string()).unwrap();
+
+        let mut db = crate::open(data.path()).await.unwrap();
+        db.provider = ProviderStatus::Ready {
+            embedder: Arc::new(FailOnWord("BOOM")),
+            fingerprint: b"fow".to_vec(),
+            dim: 4,
+        };
+        assert_eq!(db.ingest_path(&col, docs.path()).await.unwrap().added, 2);
+
+        std::fs::remove_file(docs.path().join("weg.txt")).unwrap();
+        std::fs::write(docs.path().join("bad.txt"), "Enthaelt BOOM Fehler").unwrap();
+        let report = db.ingest_path(&col, docs.path()).await.unwrap();
+        assert_eq!(report.removed, 1, "{report:?}");
+        assert_eq!(report.skipped.len(), 1, "{report:?}");
+        db.close().await.unwrap();
+    }
+
+    /// H4: Zwei parallele `ingest_path` auf eine neue Collection kollidieren nicht.
+    #[tokio::test]
+    async fn parallel_ingest_creates_collection_once() {
+        let data = tempfile::tempdir().unwrap();
+        let d1 = tempfile::tempdir().unwrap();
+        let d2 = tempfile::tempdir().unwrap();
+        std::fs::write(d1.path().join("a.txt"), "Alpha eins").unwrap();
+        std::fs::write(d2.path().join("b.txt"), "Beta zwei").unwrap();
+        let col = CollectionName::try_new("h4".to_string()).unwrap();
+
+        let db = crate::open(data.path()).await.unwrap();
+        let (r1, r2) = tokio::join!(
+            db.ingest_path(&col, d1.path()),
+            db.ingest_path(&col, d2.path())
+        );
+        assert_eq!(r1.unwrap().added, 1);
+        assert_eq!(r2.unwrap().added, 1);
         db.close().await.unwrap();
     }
 }

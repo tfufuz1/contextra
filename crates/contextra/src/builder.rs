@@ -103,6 +103,12 @@ impl ContextraBuilder {
                 "storage path must not be empty".into(),
             ));
         }
+        let encrypted = self.passphrase.is_some();
+        if self.passphrase.as_deref().is_some_and(String::is_empty) {
+            return Err(ContextraError::InvalidInput(
+                "encryption passphrase must not be empty".into(),
+            ));
+        }
         #[cfg(feature = "http-embeddings")]
         let provider = crate::provider::connect(self.provider.as_ref()).await?;
         #[cfg(not(feature = "http-embeddings"))]
@@ -116,11 +122,6 @@ impl ContextraBuilder {
             config = config.with_durability(mode);
         }
         if let Some(passphrase) = self.passphrase {
-            if passphrase.is_empty() {
-                return Err(ContextraError::InvalidInput(
-                    "encryption passphrase must not be empty".into(),
-                ));
-            }
             config = config.with_passphrase(passphrase.to_string());
         }
         let engine = Engine::open(config).await?;
@@ -129,6 +130,7 @@ impl ContextraBuilder {
             tenant: self.tenant,
             provider,
             data_dir,
+            encrypted,
         })
     }
 }
@@ -219,5 +221,25 @@ mod tests {
     async fn empty_path_rejected() {
         let err = ContextraBuilder::new("").build().await.err().unwrap();
         assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
+    }
+
+    #[cfg(feature = "http-embeddings")]
+    #[tokio::test]
+    async fn empty_passphrase_checked_before_provider_probe() {
+        use crate::provider::{ProviderConfig, ProviderKind};
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = ProviderConfig::new(ProviderKind::Ollama);
+        config.base_url = Some("http://example.com:11434".into());
+        let err = ContextraBuilder::new(dir.path())
+            .with_encryption_passphrase("")
+            .with_provider(config)
+            .build()
+            .await
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&err, ContextraError::InvalidInput(msg) if msg.contains("passphrase")),
+            "{err:?}"
+        );
     }
 }

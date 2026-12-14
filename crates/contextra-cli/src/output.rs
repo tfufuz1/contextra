@@ -1,6 +1,8 @@
 //! Ausgabeformatierung (JSON und Text) für `ingest`, `search` und `delete`.
 
-use contextra::{EraseReport, EraseStage, IngestReport, SearchResponse, VerifyReport};
+use contextra::{
+    DiskCheck, EraseReport, EraseStage, IngestReport, NotCheckable, SearchResponse, VerifyReport,
+};
 use serde::Serialize;
 
 use crate::error::CliError;
@@ -42,6 +44,8 @@ struct DeleteJson {
     chunks: usize,
     files_scanned: usize,
     occurrences: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disk_check: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -53,6 +57,8 @@ struct DeleteReportJson<'a> {
     bytes_scanned: u64,
     hits: usize,
     timestamp: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disk_check: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -62,6 +68,16 @@ struct VerifyErasedJson {
     bytes_scanned: u64,
     hits: usize,
     timestamp: u64,
+    disk_check: &'static str,
+}
+
+fn disk_check_label(check: DiskCheck) -> &'static str {
+    match check {
+        DiskCheck::NotPossible(NotCheckable::Encrypted) => "not_possible:encrypted",
+        DiskCheck::NotPossible(NotCheckable::TextTooShort) => "not_possible:text_too_short",
+        DiskCheck::Clean { .. } => "clean",
+        DiskCheck::Residue { .. } => "residue",
+    }
 }
 
 fn stage_label(stage: EraseStage) -> &'static str {
@@ -182,18 +198,21 @@ pub fn format_ingest(report: &IngestReport, json: bool) -> Result<String, CliErr
 /// # Errors
 /// Bei einem Serialisierungsfehler.
 pub fn format_delete(report: &EraseReport, json: bool) -> Result<String, CliError> {
+    let disk_check = report.disk_check.map(disk_check_label);
     if json {
         let payload = DeleteJson {
             stage: format!("{:?}", report.stage),
             chunks: report.chunks,
             files_scanned: report.files_scanned,
             occurrences: report.occurrences,
+            disk_check,
         };
         return to_json(&payload);
     }
 
+    let suffix = disk_check.map_or_else(String::new, |label| format!(" disk_check={label}"));
     Ok(format!(
-        "stage={:?} chunks={} files_scanned={} occurrences={}",
+        "stage={:?} chunks={} files_scanned={} occurrences={}{suffix}",
         report.stage, report.chunks, report.files_scanned, report.occurrences
     ))
 }
@@ -215,6 +234,7 @@ pub fn format_delete_report(
         bytes_scanned: report.bytes_scanned,
         hits: report.occurrences,
         timestamp,
+        disk_check: report.disk_check.map(disk_check_label),
     };
     serde_json::to_string_pretty(&payload).map_err(|e| {
         CliError::internal(
@@ -230,6 +250,7 @@ pub fn format_delete_report(
 /// Bei einem Serialisierungsfehler.
 pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String, CliError> {
     let stage = stage_label(report.stage);
+    let disk_check = disk_check_label(report.disk_check);
     if json {
         let payload = VerifyErasedJson {
             stage,
@@ -237,12 +258,13 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
             bytes_scanned: report.bytes_scanned,
             hits: report.hits,
             timestamp: report.timestamp,
+            disk_check,
         };
         return to_json(&payload);
     }
 
     Ok(format!(
-        "stage={stage} files_scanned={} bytes_scanned={} hits={} timestamp={}",
+        "stage={stage} files_scanned={} bytes_scanned={} hits={} timestamp={} disk_check={disk_check}",
         report.files_scanned, report.bytes_scanned, report.hits, report.timestamp
     ))
 }

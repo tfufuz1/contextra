@@ -1,12 +1,14 @@
 //! # Contextra — Fassade (Ring 4, Klasse C)
 //!
 //! Composition Root nach `D-141`: Die Fassade baut den Embedding-Provider über die
-//! Fabrik (Feature `http-embeddings`), öffnet die [`Engine`] und reicht Collections
-//! als [`CollectionHandle`] heraus. `cli` und `mcp` haben keine Kante zu Engine,
-//! Store oder `infer-http` (I-FAS-1). Schreiben, Suchen, Recall und
-//! Löschen laufen ausschließlich über die Engine-API (`CollectionHandle::{insert,
-//! upsert, delete, get, search, recall, erase, explain}`); die Fassade hat keine
-//! eigene Datenlogik.
+//! Fabrik (Feature `http-embeddings`), öffnet die Engine intern (ohne sie zu re-exportieren)
+//! und reicht Collections als [`CollectionHandle`] heraus. `cli` und `mcp` haben keine Kante
+//! zu Engine, Store oder `infer-http` (I-FAS-1).
+//!
+//! Auf der Engine-API (`CollectionHandle::{insert, upsert, delete, get, search, recall,
+//! erase_with_marks, purge_retired_with_marks, explain}`) koordinieren `ingest` und `erase`
+//! das idempotente Einlesen von Dateien (`D-160`) sowie das Löschen samt ehrlichem
+//! Plattenscan (`D-158`, [`DiskCheck`]).
 //!
 //! ## Invarianten
 //! - `#![forbid(unsafe_code)]`, keine Panics im Produktionscode.
@@ -35,16 +37,20 @@ pub mod provider;
 use std::path::{Path, PathBuf};
 
 pub use builder::ContextraBuilder;
+use contextra_engine::Engine;
 pub use contextra_engine::{
     BulkOutcome, ChunkRecord, CollectionHandle, DegradePolicy, DocumentManifest, DocumentWrite,
-    DurabilityMode, Engine, EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ExpectedVersion,
+    DurabilityMode, EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ExpectedVersion,
     ExplainResponse, HydratedHit, IngestChunk, LoadedDocument, ManifestSource, MetadataScalar,
     Principal, RecallContext, RecallEvidence, RecallOptions, RecordFlags, ScopeOpts, SearchQuery,
     SearchResponse, WriteOutcome,
 };
 pub use contextra_ingest::sections::Section;
 pub use contextra_types::{CollectionName, ContextraError, DocKey, ErrorClass, TenantId};
-pub use erase::{source_hash, unix_timestamp_s, verify_erased, EraseReport, VerifyReport};
+pub use erase::{
+    source_hash, unix_timestamp_s, verify_erased, DiskCheck, EraseReport, NotCheckable,
+    VerifyReport,
+};
 pub use ingest::{chunk_text, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
 
@@ -54,6 +60,7 @@ pub struct Contextra {
     tenant: TenantId,
     provider: ProviderStatus,
     data_dir: PathBuf,
+    encrypted: bool,
 }
 
 impl Contextra {
@@ -109,13 +116,26 @@ impl Contextra {
                     ProviderStatus::Ready {
                         dim, fingerprint, ..
                     } => (*dim, fingerprint.as_slice()),
-                    ProviderStatus::Disabled | ProviderStatus::Unreachable(_) => (0, &[][..]),
+                    ProviderStatus::Disabled => (0, &[][..]),
+                    ProviderStatus::Unreachable(_) => {
+                        return Err(ContextraError::Overloaded {
+                            retry_after_ms: 1000,
+                        });
+                    }
                 };
                 let dim = u32::try_from(dim).map_err(|_| {
                     ContextraError::InvalidInput("embedding dimension too large".into())
                 })?;
-                self.create_collection(collection.clone(), dim, fingerprint)
-                    .await?
+                match self
+                    .create_collection(collection.clone(), dim, fingerprint)
+                    .await
+                {
+                    Ok(handle) => handle,
+                    Err(ContextraError::Conflict(_) | ContextraError::AlreadyLocked { .. }) => {
+                        self.collection(collection).await?
+                    }
+                    Err(err) => return Err(err),
+                }
             }
             found => found?,
         };
@@ -154,7 +174,7 @@ impl Contextra {
         soft: bool,
     ) -> Result<EraseReport, ContextraError> {
         let handle = self.collection(collection).await?;
-        erase::delete_source(&handle, &self.data_dir, source, soft).await
+        erase::delete_source(&handle, &self.data_dir, self.encrypted, source, soft).await
     }
 
     /// Entfernt alle weich gelöschten Quellen und überschriebenen Fassungen physisch.
@@ -163,7 +183,7 @@ impl Contextra {
         for name in self.collections().await? {
             handles.push(self.collection(&name).await?);
         }
-        erase::purge(handles, &self.data_dir).await
+        erase::purge(handles, &self.data_dir, self.encrypted).await
     }
 
     /// Schließt die Instanz; erst nach `Ok` sind alle Daten dauerhaft und die Sperre frei.
