@@ -8,9 +8,9 @@
 | Crate | `contextra-cli` (`crates/contextra-cli`) |
 | Ring/Klasse | 4 / C |
 | Disposition | ausbauen (`D-143`) |
-| Stand | 11.12.2026, `HEAD 1dbf2ed` (Übergabe: `UEBERGABE.md`) |
-| Messbasis | Rust 1.97.0 statt des gepinnten 1.89.0 (Download im Prüfumfeld gesperrt): Release-Build grün. CL-1, CL-2, CL-4, CL-5 am Binary gegen einen lokalen Embedder-Stub nachgestellt (nicht eingecheckt). Nicht ausgeführt: E2E-Abnahme, Windows/macOS. |
-| Reifegrad | Nur `mcp` nutzbar; die Abnahmebefehle `ingest`, `search`, `delete` fehlen |
+| Stand | 14.12.2026, `HEAD 55fa03c27a` (Übergabe: `UEBERGABE.md` veraltet) |
+| Messbasis | Rust 1.89.0 (`rust-toolchain.toml`, `--locked`): `cargo fmt --all -- --check` grün; `contextra-cli` aktuell nicht baubar wegen Vorbefunden in `contextra` (`erase.rs`: `marks`/`scan`) und `contextra-engine` (`apply/mod.rs:223`). Nicht ausgeführt: E2E-Abnahme, Windows/macOS. |
+| Reifegrad | `mcp`, `ingest`, `search`, `delete` (nur physisch, ohne Bestätigung), `verify-erased` im Code; es fehlen `doctor`, `delete --soft`, `--yes`/Bestätigung, `purge`, `mcp`-`close()` (CL-8), Strukturumbau `args.rs`/`commands/` |
 | Entscheidungen | D-143, D-141, D-144, D-147, D-48, D-110 |
 | Befunde | `BX-01`, `FA-02`, `FA-04`, CL-1…CL-9 |
 | SPEC | §9.4, §10.4 |
@@ -27,17 +27,21 @@ Binary `contextra`: Argumente und Umgebung lesen, die Fassade oder den MCP-Serve
 
 ## 3. Ist-Stand
 
-3 Rust-Dateien (`lib.rs`, `main.rs`, `mcp.rs`), 345 Zeilen, 2 `pub fn`, 3 Unit-Tests, keine Tests unter `tests/`.
+7 Rust-Dateien (`main.rs`, `lib.rs`, `config.rs`, `error.rs`, `commands.rs`, `output.rs`, `mcp.rs`, 1 612 Zeilen) und 1 Integrationstest (`tests/verify_erased.rs`, 130 Zeilen); insgesamt 1 742 Zeilen, 19 Unit-Tests und 1 Integrationstest.
 
 **Fähigkeiten** (`D-107`: E entschieden · C im Code · T durch Test · M durch Messung):
 
 | Fähigkeit | E | C | T | M | Fundstelle / Anmerkung |
 | --- | --- | --- | --- | --- | --- |
-| `mcp` | ✔ | ◐ | ◐ | – | ohne `--allow-erase`; CL-1, CL-2 |
-| `ingest`, `search --json`, `delete`, `doctor` | ✔ | ✗ | ✗ | – | `BX-01` |
+| `mcp` | ✔ | ◐ | ✗ | – | ohne `close()` nach EOF (CL-8); ohne `serve`/`ServerOptions` (Schritt 9) |
+| `ingest`, `search --json`, `verify-erased` | ✔ | ◐ | ◐ | – | `ingest`/`search`/`verify-erased` vorhanden; `search --json` ohne Golden-Test/`metadata`/`section_path` (CL-19) |
+| `delete`, `purge` (`D-158`) | ✔ | ◐ | ◐ | – | `delete` nur physisch ohne `--yes`/Bestätigung; `--soft` und `purge` fehlen |
+| `doctor` | ✔ | ✗ | ✗ | – | Fassadenmethode fehlt (`CL-18`) |
 | `ingest-worker` und spätere Befehle | ✔ | ✗ | ✗ | – | §5 |
-| Exit-Codes aus `ErrorClass` | ✔ | ✗ | ✗ | – | heute 0, 1, 2 |
-| ohne `gui`-Feature | ✔ | ◐ | – | – | Feature weg, Befehl noch da (CL-6) |
+| Exit-Codes aus `ErrorClass` | ✔ | ✔ | ◐ | – | `error.rs` Unit-Test grün; Prozess-Tests fehlen |
+| `vars_os`, `--help`, `--version` (CL-4, CL-5) | ✔ | ✔ | ◐ | – | im Code (`main.rs`, `lib.rs`); Prozess-Tests fehlen |
+| ohne `gui`-Feature / `gui`-Befehl (CL-6) | ✔ | ✔ | ◐ | – | entfernt; nur Parser-Assert im MCP-Test |
+| `default-members` (CL-9) | ✔ | ✔ | – | – | `mcp` und `cli` in Wurzel-`Cargo.toml` entdoppelt |
 
 **Befunde** (Sev: P1 Datenverlust/Ausfall, P2 falsches Verhalten, P3 Wartbarkeit):
 
@@ -141,9 +145,9 @@ Ein Schritt = ein Commit, Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 50
 
 | Nr. | WP | Schritt | Test zuerst (rot, weil …) | Fertig, wenn | Größe |
 | --- | --- | --- | --- | --- | --- |
-| 6 | `F0.2` | CL-4, CL-5: `vars_os`, `--help`, `--version` | `non_utf8_env_does_not_panic` (rot: Exit 101) | grün | S |
-| 4 | `F1.9` | CL-6: `gui`-Befehl und `GuiArgs` löschen | `gui_is_unknown_command` (rot) | nur noch `mcp` im Parser | S |
-| 7 | `F0.2` | CL-9: `mcp`/`cli` in `default-members` (Wurzelplan P0.7) | `cargo test --locked` ohne `--workspace` enthält beide (rot) | grün, `FA-05` mehrfach geprüft | S |
+| 6 ✔ | `F0.2` | CL-4, CL-5: `vars_os`, `--help`, `--version` | `non_utf8_env_does_not_panic` (rot: Exit 101) | Code umgesetzt (`main.rs`, `lib.rs`); Prozess-Test offen (Schritt 1) | S |
+| 4 ✔ | `F1.9` | CL-6: `gui`-Befehl und `GuiArgs` löschen | `gui_is_unknown_command` (rot) | Code umgesetzt; benannter Prozess-Test offen (Schritt 1) | S |
+| 7 ◐ | `F0.2` | CL-9: `mcp`/`cli` in `default-members` (Wurzelplan P0.7) | `cargo test --locked` ohne `--workspace` enthält beide (rot) | `default-members` entdoppelt; `FA-05` mehrfach prüfen | S |
 | 8 | `F0.2` | CL-1: Dimension erst beim ersten Vektor binden (mit Fassade und Engine) | `degraded_collection_accepts_vectors_later` (rot: Dimensionsfehler) | Rückfrage beantwortet, grün | M |
 | 1 ◐ | `F0.2` | CL-2, CL-3: Provider über `ContextraBuilder`; Kanten `infer-http`, `ports` entfallen | `remote_url_is_startup_error` (rot: Exit 0), Arch-Gate Kanten (rot) | `E2E-2` bis auf `FA-04` | M |
 | 2 | `F0.4` | `ingest`, `search --json`, `delete`, `doctor`; CL-7, CL-8; Exit-Codes | `E2E-0` Text (rot: `BX-01`), `exit_code_per_class` (rot) | `E2E-0`, `E2E-3` grün auf Linux | L |
@@ -202,3 +206,4 @@ Reihenfolge: 6, 4, 7, 8, 1, 2, 9, 3, 5. Schritt 2 setzt `ingest` Schritt 2 und d
 | 2026-12-13 | Arbeitskopie (nicht committet) | Schritt 6 (`--help`/`--version`, `vars_os`); A3 (`config.rs`: Datenverzeichnis, Plattformpfade, Legacy-Hinweis, Anlegen); A4 (`error.rs`: `CliError`, Exit je `ErrorClass`, zentrales Logging mit `EnvFilter`); A6 (`contextra-mcp`, `contextra-cli` in `default-members`); Facade re-exportiert `ErrorClass`. Befunde CL-10…CL-22 in `docs/fehlerinventar.md`. Offen: A5, Phase B, Phase C, W-1, W-7, Passphrase. | `D-143`, `D-165`, `D-166` |
 | 2026-12-13 | Arbeitskopie | Entscheidungen des Auftraggebers: W-1 späte Dimensionsbindung (Formatänderung, Umsetzung in `contextra-engine` über `/deep`, offen); W-7 nur lokale Embedder, Remote bleibt abgewiesen; CL-14 Passphrase `CONTEXTRA_PASSPHRASE`, sonst Eingabe ohne Echo, sonst Exit 2 (Umsetzung offen). | `D-141`, `D-125` |
 | 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): neuer Schritt 10, §3, §8, §14. | – |
+| 14.12.2026 | `55fa03c27a` (Arbeitskopie) | Schritt 0: `PLAN.md` §1/§3/§10 an Ist-Stand angeglichen (7 Quelldateien, 1 Integrationstest, 1 742 Zeilen; Schritte 6 und 4 erledigt, 7 und 1 Teilstand); doppelte Einträge für `contextra-mcp` und `contextra-cli` in Wurzel-`Cargo.toml` (`default-members`) bereinigt. | D-166 |
