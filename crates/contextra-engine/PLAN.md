@@ -180,10 +180,10 @@ Ein Schritt = ein Commit auf `main`; Test zuerst; danach §3 und §15 aktualisie
 | 22 | E-4 | Testanbindung (Klasse K, S zuerst): `invariant_*`, `tenant_*`, `hybrid_*`, `crud_error_robustness`, `export_import_roundtrip`, `pending_embeddings`, `filter_metadata_eval` (mit 10) | je Datei lauffähig | Ratsche sinkt je Datei | offen |
 | 23 | P1 | Loom für Applier und Pin (`loom_applier`), Property Live ≡ Replay ≡ Restore (I-ENG-12) | `loom_applier_vs_reader`, `views_equal_after_replay_and_restore` | grün unter `--cfg loom` | offen |
 | 24 | E-3 | Lücken schließen: `vis_table` (Überlaufseiten), `packer`, `prepare` (Fehlerzweige), `erasure/kernel` | je Datei Zweig-Tests | Gesamt ≥ 90 %, je Datei ≥ 80 % | offen |
-| 25 | SPEC-HO A3/1 | `validate_write` (`commit/prepare.rs`) verlangt `write.collection` == Name des Handles und eindeutigen `chunk_index` je Dokument (ca. 30 Zeilen) | `write_with_foreign_collection_is_invalid_input`, `duplicate_chunk_index_is_invalid_input` (rot: beides wird angenommen) | `cargo test -p contextra-engine --locked` und `cargo test -p contextra --locked` grün | offen |
+| 25 | SPEC-HO A3/1 | `validate_write` (`commit/prepare.rs`) verlangt `write.collection` == Name des Handles und eindeutigen `chunk_index` je Dokument (ca. 30 Zeilen) Vorher prüfen, dass `contextra-bench` und `tools/storebench` weder fremde Collection-Namen noch doppelte `chunk_index` schreiben. | `write_with_foreign_collection_is_invalid_input`, `duplicate_chunk_index_is_invalid_input` (rot: beides wird angenommen) | `cargo test -p contextra-engine --locked` und `cargo test -p contextra --locked` grün | offen |
 | 26 | SPEC-HO A1a | Opaker Typ `ErasureMarks` (`#[must_use]`, kein Zugriff auf Klartext) über `erasure_marks(doc_key)`; `erasable_texts` verschwindet aus der öffentlichen API (heute `collection/purge.rs:31`, ohne `Principal`). Die Fassade ist ein eigenes Crate, `pub(crate)` allein reicht daher nicht. Gemeinsam mit `contextra` Schritt 4 | `compile_fail`-Doctest: aus `ErasureMarks` ist kein Text lesbar; Marke eines Textes unter 8 Byte ist der ganze Text oder „nicht prüfbar“ | `cargo test -p contextra-engine --locked` grün (inkl. Doctests), `erasable_texts` nicht mehr `pub` | offen |
 | 27 | SPEC-HO A1b | Marken im selben Sperrabschnitt sammeln, in dem `erase` die Slots sperrt (schließt das Fenster zwischen Lesen und Retire in `delete_source`); vorher `erasure/` lesen. Nach Schritt 26, Modell `/deep` | `upsert_between_marks_and_erase_is_covered` (Test-Hook zwischen Sammeln und Sperren; rot: neuer Inhalt fehlt in den Marken) | Test mehrfach grün, `cargo test -p contextra-engine --locked` | offen |
-| 28 | SPEC-HO A5 | `BulkOutcome.failed: Vec<(DocKey, ContextraError)>`, `BulkOutcome` `#[must_use]` (`collection/mod.rs`) | `bulk_failure_keeps_error_class` (rot: nur `String`) | `cargo check --workspace --locked` und Engine-Tests grün | offen |
+| 28 | SPEC-HO A5 | `BulkOutcome.failed: Vec<(DocKey, ContextraError)>`, `BulkOutcome` `#[must_use]` (`collection/mod.rs`) Die Fassade nutzt `BulkOutcome` ebenfalls und wird im selben Schritt angepasst. | `bulk_failure_keeps_error_class` (rot: nur `String`) | `cargo check --workspace --locked` und Engine-Tests grün | offen |
 | 29 | SPEC-HO A4 | `SlotRef { generation, slot }`, nur von der Engine erzeugt; `EraseTarget::Slots` und `ExplainResponse.visible_slots` tragen ihn; veraltete Generation wird mit Fehler abgewiesen. Spätestens vor dem ersten Produktionsaufrufer von `compact_collection` (heute: nur Tests). Nach `ports` Schritt 17 | `stale_generation_slot_ref_is_rejected` (rot: Slot der alten Generation trifft die neue) | `cargo test -p contextra-engine --locked` grün; eigene Fehlervariante: wartet auf Entscheidung (neue Variante am Ende oder vorhandenes `InvalidInput`) | offen |
 | 30 | SPEC-HO B1 | Engine-Anteil zu `text` S4b/S4c: Baseline messen (`contextra-bench` Schritt 6), dann `run_text_signal` mit Statistik nach I-ENG-8 aus dem Tail-Zustand statt Zählen über alle `allowed` | `text_signal_stats_match_reference` (rot: kein solcher Pfad) | `cargo test -p contextra-engine --locked`; gemessener Faktor gegen Baseline in `evidence/`, Zielwert nach Messung festgelegt | offen |
 | 31 | SPEC-HO B2 | Engine-Anteil: `search/signals.rs` reicht das ef-Zertifikat an `recommended_ef` durch, ohne Zertifikat weiter 800. Nach `vector` VEC-WP-60/61 | `uncertified_index_uses_floor_800` (rot, sobald die Signatur wechselt) | Engine-Tests grün; Latenz als gemessener Faktor gegen Baseline | offen (Rev. 14: Vektorpfad nur optionaler Hybrid) |
@@ -191,6 +191,14 @@ Ein Schritt = ein Commit auf `main`; Test zuerst; danach §3 und §15 aktualisie
 Reihenfolge: 15 (Messrahmen), 16 (Hypothesen klären, kann P0 sein), 10, 20, 22, 24, 17, dann 18 nach Freigabe, 19, 12, 21, 23, 14.
 
 Reihenfolge SPEC-HO (§7): 25, 26, 27, dann 28 und 21, danach 30; 31 nach `vector`; 29 spätestens vor dem ersten Produktionsaufrufer von `compact_collection`. Die bisherige Reihenfolge bleibt für die übrigen Schritte.
+
+SPEC-HO Abschnitt 3.9, Backlog, **nicht eingeplant** (Aufnehmen oder Verwerfen wartet auf Entscheidung; Angaben nur gelesen, vor Umsetzung am Code prüfen):
+
+- `delete_source(soft: bool)` wird `enum DeleteMode`.
+- `seq: u64` in `get_at_seq`, `multi_get_at`, `pin_checkpoint` wird `CommitSeq`.
+- Lesepfade nutzen `TxId::new(0)` statt `TxId::INVALID`.
+- Default von `StorageEngine::get_tracked` verfolgt still nicht.
+- `EraseTarget` und `DocId` sind doppelt definiert.
 
 ## 11. Teststrategie
 
@@ -244,6 +252,7 @@ Reihenfolge SPEC-HO (§7): 25, 26, 27, dann 28 und 21, danach 30; 31 nach `vecto
 | `contextra` | SPEC-HO: Schritt 26 (A1a) vor `contextra` Schritt 4; Schritt 25 vor `contextra` Schritt 5 | `crates/contextra/PLAN.md` §14 |
 | `contextra-ports` | SPEC-HO A4: `ports` Schritt 17 vor Schritt 29 | `crates/contextra-ports/PLAN.md` §14 |
 | `contextra-vector`, `contextra-text` | SPEC-HO B1/B2: Schritte 30, 31 nach `text` S4b/S4c und VEC-WP-60/61 | jeweilige `PLAN.md` §14 |
+| `contextra-bench` | SPEC-HO: Baseline `contextra-bench` 6 vor `engine` 30 | `benchmarks/contextra-bench/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
