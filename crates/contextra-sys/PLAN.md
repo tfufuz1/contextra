@@ -180,6 +180,7 @@ Nächster Schritt: 9, danach 7.
 | `contextra-vector` | `persistence/durable` auf `sys::durable`; `DurabilityState::clear` bleibt für `vector` öffentlich | `crates/contextra-vector/PLAN.md` §14 |
 | `contextra-testkit` | `bench_support` auf `sys` (Schritt 8) | `crates/contextra-testkit/PLAN.md` §14 |
 | `contextra-arch-tests` | Gate `sync_all` | `tests/arch/PLAN.md` §14 |
+| `contextra-ingest` | `limit_address_space` (`RLIMIT_AS`) für den Worker; wartet auf R-2 der Partner-Datei (neue Kante) | `crates/contextra-ingest/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 

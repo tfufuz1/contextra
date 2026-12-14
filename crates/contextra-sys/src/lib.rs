@@ -25,11 +25,11 @@
 //!   - `contextra-bench` (Messwerkzeug)
 //!
 //! ## Kernkomponenten
-//! 1. [`durable`]: die einzige Folge für atomares und dauerhaftes Schreiben.
+//! 1. Modul [`durable`]: die einzige Folge für atomares und dauerhaftes Schreiben.
 //! 2. [`durability`]: `fsync`-Primitiv (`fdatasync`, `F_FULLFSYNC`, `FlushFileBuffers`) und
 //!    Append-Handle mit Vergiftung (Sperre nach Fehler).
 //! 3. [`mod@dir`] und [`dirlock`]: Verzeichnis-Sync und Verzeichnissperre.
-//! 4. [`mmap`]: Nur-Lese-Speicherabbildung.
+//! 4. Modul [`mmap`]: Nur-Lese-Speicherabbildung.
 //! 5. [`acl_win32`]: Eigentümer-Rechte (Unix `0600`, Windows-DACL).
 //! 6. [`fsclass`], [`memory`], [`posix`]: Dateisystemklasse, RAM, FD-Limit, freier Platz.
 //! 7. [`error`]: typisiertes Fehlermodell mit OS-Fehlernummer.
