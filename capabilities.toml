@@ -3,7 +3,7 @@
 
 [version]
 schema = "2"
-spec = "v4"
+spec = "v7"
 
 # Schema-Erweiterung SPEC v4.0 (§8.1 Gate G1):
 # - klasse: "A" (isolierte Bausteine), "B" (Storage-Bundle), "C" (Anwendungsschicht), "T" (Testwerkzeuge)
@@ -40,11 +40,11 @@ test = "cargo test -p contextra-checkpoint --locked"
 klasse = 'C'
 ring = 'Ring 4'
 maturity = 'alpha'
-description = 'Binary `contextra` (Unterbefehle gui, mcp; weitere in WP F0.4)'
+description = 'Binary `contextra` (Unterbefehle mcp, ingest, search, delete, verify-erased)'
 capabilities = ['cli']
 path = "crates/contextra-cli"
 unsafe_island = false
-may_depend_on = ['contextra', 'contextra-mcp', 'contextra-ports']
+may_depend_on = ['contextra', 'contextra-mcp']
 ci_class = 'pr'
 spec = ['A2', '0', '3', '8', '11']
 test = "cargo test -p contextra-cli --locked"
@@ -79,11 +79,11 @@ test = "cargo test -p contextra-e2e --features acceptance --locked"
 klasse = 'C'
 ring = 'Ring 3'
 maturity = 'beta'
-description = 'Compute Pool und Asynchrone Storage-Execution Layer (ADR-N02)'
-capabilities = ['bounded-compute-pool', 'ring0-async-wrapper']
+description = 'Collections, Dokumentmodell, submit_commit-Pipeline, Hybrid-Suche, Kontext-Packer, Löschkette'
+capabilities = ['document-model', 'hybrid-search', 'context-packer', 'erasure-chain']
 path = "crates/contextra-engine"
 unsafe_island = false
-may_depend_on = ['contextra-checkpoint', 'contextra-crypto', 'contextra-graph', 'contextra-ports', 'contextra-store', 'contextra-sys', 'contextra-text', 'contextra-types', 'contextra-vector']
+may_depend_on = ['contextra-crypto', 'contextra-ports', 'contextra-store', 'contextra-text', 'contextra-types', 'contextra-vector']
 ci_class = 'pr'
 spec = ['A2', 'A3', '0', '4', '20']
 test = "cargo test -p contextra-engine --locked"
@@ -129,8 +129,8 @@ test = "cargo test -p contextra-ingest --locked"
 klasse = 'C'
 ring = 'Ring 4'
 maturity = 'beta'
-description = 'Model Context Protocol Server & Cloud Egress Gateway'
-capabilities = ['mcp-protocol', 'cloud-egress-gateway']
+description = 'Lokaler Stdio-MCP-Server mit drei Rechte-Stufen (kein Netzwerk)'
+capabilities = ['mcp-protocol', 'stdio-only']
 path = "crates/contextra-mcp"
 unsafe_island = false
 may_depend_on = ['contextra', 'contextra-ports', 'contextra-types']

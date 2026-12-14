@@ -47,23 +47,23 @@ from collections import Counter
 # --------------------------------------------------------------------------- #
 
 RING_META: dict[str, tuple[int, str, str]] = {
-    "contextra-types": (0, "Fertig", "Kanonische Domänenmodelle, IDs, Budgets, Filter-AST und Fehlertypen."),
-    "contextra-ports": (0, "Fertig", "dyn-kompatible Trait-Definitionen (Ports) für Storage, Indizes, Embedder und System-Uhren."),
-    "contextra-sys": (0, "Fertig", "System-Abstraktionen für mmap, mlock und Win32-ACLs (Unsafe-Insel)."),
-    "contextra-simd": (0, "Fertig", "AVX2/AVX-512/NEON SIMD-Distanzberechnungskerne mit Laufzeit-Dispatch (Unsafe-Insel)."),
-    "contextra-crypto": (0, "In Migration", "AES-256-GCM-SIV, WAL-HMAC-Integritätsketten, Zeroize und Deletion-Proofs."),
-    "contextra-vector": (0, "In Migration", "HNSW- und DiskANN-Vektorindex-Implementierungen."),
-    "contextra-text": (0, "Fertig", "BM25/BM25F-Volltextindexierung und deutsche Kompositazerlegung."),
-    "contextra-graph": (0, "Fertig", "Compressed Sparse Row (CSR) Graph, Forward-Push PPR, Leiden und Hyperkanten."),
-    "contextra-rank": (0, "In Migration", "4-Signal-Retrieval-Fusion, Score-Kalibrierung und Drift-Messung."),
-    "contextra-core": (0, "Fertig (Strangler Facade)", "Re-Export-Fassade über types, ports, mvcc und wire zur Abwärtskompatibilität."),
-    "contextra-store": (1, "Fertig", "LSM-Tree Storage Engine mit WAL-Group-Commit und HMAC-Integritätsprüfung."),
-    "contextra-checkpoint": (1, "Fertig", "Time-Travel-Registry und Checkpoint-Verwaltung ohne globalen Zustand."),
-    "contextra-engine": (3, "In Migration", "Collection-LSM-Anbindung, Multi-Index-Pläne und Schreibtransaktionen."),
-    "contextra-db": (3, "In Migration (Legacy-Fassade)", "Monolithische Übergangsfassade für Speicher-, Such- und Indexzugriffe."),
-    "contextra": (4, "Fertig", "Öffentliche Haupt-Fassade und Composition Root für Rust-Anwendungen."),
-    "contextra-mcp": (4, "In Migration", "Stdio-JSON-RPC MCP-Server-Protokoll-Adapter."),
-    "contextra-testkit": (99, "Fertig (Tooling)", "Deterministische Test-Utilities (ManualClock, InMemoryStorageEngine, FaultVfs)."),
+    "contextra-types": (0, "Aktiv", "Kanonische Domänenmodelle, IDs, Budgets, Filter-AST und Fehlertypen."),
+    "contextra-ports": (0, "Aktiv", "Trait-Definitionen (Ports) für Storage, Indizes, Embedder und System-Uhren."),
+    "contextra-sys": (0, "Aktiv", "System-Abstraktionen für fsync, sync_dir, DirLock, mmap und Win32-ACLs (Unsafe-Insel)."),
+    "contextra-simd": (0, "Aktiv", "AVX2/AVX-512/NEON SIMD-Distanzberechnungskerne mit Laufzeit-Dispatch (Unsafe-Insel)."),
+    "contextra-crypto": (0, "Aktiv", "AES-256-GCM-SIV, KeyManager (Argon2id/HKDF), Zeroize und ledger_mac."),
+    "contextra-vector": (0, "Aktiv", "Flat-Scan, HNSW, SQ8-Quantisierung und ACORN-Filterung."),
+    "contextra-text": (0, "Aktiv", "BM25/BM25F-Volltextindexierung und deutscher Analyzer mit Kompositazerlegung."),
+    "contextra-graph": (0, "Zurückgestellt", "Compressed Sparse Row (CSR) Graph und Personalized PageRank (optional, nach 1.0)."),
+    "contextra-store": (1, "Aktiv", "LSM-Tree Storage Engine mit MFW5-WAL, CSG2-Segmenten, Aktor und Löschkern."),
+    "contextra-checkpoint": (1, "Ruhend", "Checkpoint-Verwaltung und BLAKE3-Manifest-Verifikation."),
+    "contextra-infer-http": (2, "Aktiv", "HTTP-Embedding-Adapter für Ollama und OpenAI-kompatible Endpunkte."),
+    "contextra-ingest": (2, "Aktiv", "Format-Extraktion (Text, DOCX, PDF, E-Mail) und einziger Chunker."),
+    "contextra-engine": (3, "Aktiv", "Collections, Dokumentmodell, submit_commit-Pipeline, Hybrid-Suche, Packer, Löschkette."),
+    "contextra": (4, "Aktiv", "Öffentliche Haupt-Fassade und Composition Root für Rust-Anwendungen."),
+    "contextra-mcp": (4, "Aktiv", "Lokaler Stdio-JSON-RPC MCP-Server mit drei Rechte-Stufen."),
+    "contextra-cli": (4, "Aktiv", "Binary `contextra` (mcp, ingest, search, delete, verify-erased)."),
+    "contextra-testkit": (99, "Tooling", "Deterministische Test-Utilities (ManualClock, CrashVfs, FaultVfs, Erasure-Modell)."),
 }
 
 RING_NAMES = {
@@ -79,10 +79,10 @@ RING_NAMES = {
 ORDER = [
     "contextra-types", "contextra-ports", "contextra-sys",
     "contextra-simd", "contextra-crypto", "contextra-vector", "contextra-text", "contextra-graph",
-    "contextra-rank", "contextra-core",
     "contextra-store", "contextra-checkpoint",
-    "contextra-engine", "contextra-db",
-    "contextra", "contextra-mcp",
+    "contextra-infer-http", "contextra-ingest",
+    "contextra-engine",
+    "contextra", "contextra-mcp", "contextra-cli",
     "contextra-testkit",
 ]
 
@@ -534,7 +534,7 @@ def render_closing(f) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Regeneriert die Contextra-Schnittstellenspezifikation aus dem Quellcode.")
     parser.add_argument("--repo-root", default=".", help="Pfad zum Contextra-Repository-Root (Standard: aktuelles Verzeichnis).")
-    parser.add_argument("--out-dir", default="docs", help="Zielverzeichnis für die generierte Datei (Standard: docs/).")
+    parser.add_argument("--out-dir", default="target/reports", help="Zielverzeichnis für die generierte Datei (Standard: target/reports/, D-119).")
     parser.add_argument("--no-timestamp", action="store_true",
                          help="Schreibt zusätzlich KEINE datierte Kopie, nur die stabile Datei ohne Datum im Namen.")
     parser.add_argument("--stable-name", default="CONTEXTRA_INTERFACE_SPECIFICATION.md",

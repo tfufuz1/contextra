@@ -1,38 +1,144 @@
-# Contextra – Master-Spezifikation (MSA v6.0)
+# Contextra – Master-Spezifikation (v7.0)
 
-*Stand 13.12.2026 · v6.0 = v5.0 + Rev. 14 (`D-153`…`D-170`): Die Produktspezifikation `docs/PRODUKTSPEZIFIKATION.md` (PS) ist Rang 1; diese SPEC führt die Architektur- und Engineering-Norm darunter · Register: `docs/ENTSCHEIDUNGEN.md` Rev. 14 · Versionshistorie: `docs/spec/01-auftrag-quellen.md`*
+*Stand: 2026-12-14 · Code-Basis: `HEAD 514dd2537bc1` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 15, `D-01`…`D-179`)*
 
-> **Aufgeteilt (2026-12-08).** Diese Datei ist nur der Index. Der normative Inhalt steht in den fünf Teilen unter `docs/spec/`. Verweise wie „`docs/SPEC.md` §6.9“ bleiben gültig: Die Tabelle unten nennt die Datei zum Abschnitt. Abschnitt direkt ausgeben: `tools/cc/spec.sh <Nr>`.
+> **Evidenz-Legende (verbindlich in allen Dokumenten):**
+> - **Verifiziert:** Kompiliert und durch echten Test-/Werkzeuglauf belegt.
+> - **Statisch geprüft:** Direkt im Quelltext gelesen, nicht laufzeitgetestet.
+> - **Soll / Ziel:** Verbindliches Zielverhalten vor/für 1.0, noch nicht (vollständig) im Code umgesetzt.
+> - **Ungeprüft:** Nicht auf dieser Umgebung gelaufen (z. B. Windows-/macOS-Runner, R1-Referenzhost-Benchmarks, Nightly-Loom/Miri).
 
-| Datei | Abschnitte |
-| --- | --- |
-| [`docs/PRODUKTSPEZIFIKATION.md`](PRODUKTSPEZIFIKATION.md) | **Rang 1:** Entscheidungen SE-01…SE-17, Befunde F-01…F-18, Text/Ingest/Löschung/Injection, CLI- und MCP-Vertrag, Gates, Phasen |
-| [`docs/spec/01-auftrag-quellen.md`](spec/01-auftrag-quellen.md) | Versionshistorie, Verifikationsgrenze, §1 Produktauftrag, §2 Rangfolge |
-| [`docs/spec/02-architektur-regeln.md`](spec/02-architektur-regeln.md) | §3 Crate-Karte/Ringe, §4 Regeln R-1…R-12 |
-| [`docs/spec/03-dokument-store.md`](spec/03-dokument-store.md) | §5 Dokumentmodell/Löschung/Collections, §6 Store/WAL/MVCC/Ports/Checkpoint inkl. §6.9 |
-| [`docs/spec/04-ingest-abruf.md`](spec/04-ingest-abruf.md) | §7 Ingest/Inferenz/Embeddings, §8 Hybrid-Suche/Vektor/Text/Graph/Packer/MCP |
-| [`docs/spec/05-betrieb-ci-plan.md`](spec/05-betrieb-ci-plan.md) | §9 Ressourcen/Plattformen, §10 CI/Benchmarks/Abnahme/Messvorbehalte (§10.6), §11 Arbeitsplan, Anhang A |
+---
 
-## 0. Lesekarte
+## 1. Quellen und Rangfolge (`D-179`)
 
-Ein Coding-Agent liest vor jeder Änderung **§1–§4 und §11**, den Abschnitt seines Arbeitspakets und die `PLAN.md` des betroffenen Crates (Rang 4, `D-106`).
+Contextra nutzt eine schlanke **3-Schichten-Dokumentation**. Bei Widerspruch gewinnt die niedrigere Rangzahl:
 
-| Thema | Abschnitt | Register |
+1. **`docs/SPEC.md`** (diese Datei) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag.
+2. **`docs/ENTSCHEIDUNGEN.md`** (mit `docs/entscheidungen/01…11-*.md`) — unveränderliche Herleitung (`D-xx`), Errata (`E-xx`), Widerspruchsauflösung (`W-xx`).
+3. **`capabilities.toml`** — Ringe, Reifegrade und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
+4. **`BACKLOG.md`** — einzige priorisierte Arbeitsliste (ersetzt alle archivierten Crate-`PLAN.md`, `HANDOFF.md` und das alte Fehlerinventar).
+5. **Code am HEAD mit grünen Tests** sowie die automatisch generierte **`docs/WORKSPACE_MAP.md`**.
+6. **Beschreibend:** `README.md` (Wurzel und je Crate), `CLAUDE.md`, `tools/README.md`.
+7. **Informativ / Historisch:** `docs/archiv/`, `docs/research/` (Index [`docs/research/INDEX.md`](research/INDEX.md)), `evidence/`.
+
+Generierte Detailberichte (z. B. Interface-Spezifikation, Coupling-Report) werden **nicht** eingecheckt, sondern nach `target/reports/` geschrieben (`D-119`).
+
+---
+
+## 2. Produktauftrag, Lieferform und Lizenz (`D-171`, `D-172`)
+
+- **Auftrag (`D-153`, `D-171`):** Contextra ist eine lokale, eingebettete, crash-sichere Wissens- und Retrieval-Engine in Rust mit deutscher Volltextsuche, optionalen Vektoren und verifizierbarer physischer Löschung (`Purged`). Vollständig offline betreibbar.
+- **Lieferform 1.0 (`D-171` — Soll / Ziel):**
+  - **Kern:** B2B-OEM-Engine als Rust-Bibliothek (`contextra`, **Verifiziert** im Workspace) plus perspektivisch C-ABI und Python-/Node-Bindings (**Soll / Ziel**).
+  - **Werkzeuge:** Schlankes Binary `contextra` (`contextra-cli`) mit CLI und lokalem Stdio-MCP-Server (`contextra-mcp`, **Verifiziert** im Workspace). Ein dünner, zustandsloser HTTP-/MCP-Wrapper ohne eigene Benutzerverwaltung ist nur optional für Pilot-Demos vorgesehen (**Soll / Ziel**).
+- **Lizenzmodell (`D-172`):**
+  - **Ist (Statisch geprüft):** `Cargo.toml` deklariert aktuell `MIT OR Apache-2.0`.
+  - **Soll / Ziel vor 1.0:** Umstellung auf Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz**) vor Release 1.0.
+- **Nicht-Ziele für 1.0 (`D-61`, `D-153`, `D-178`, `D-179`):** Eigene Benutzerverwaltung/Auth-Gateway, GUI (`contextra-gui` ist ausgelagert), `contextra-graph` im Standardbuild, `supersedes`-Dokumentketten, zeitliche Gültigkeit (`valid_from`/`valid_to`), Abstention (`E-A1`), Reranker im Default, eigene Modellinferenz (`contextra-infer-onnx` entfällt), Rechtsberatung.
+
+---
+
+## 3. Architektur, Ringe und Workspace-Topologie
+
+Die verbindliche, automatisch aus `cargo metadata` erzeugte Übersicht aller 21 Workspace-Mitglieder (`16 default-members`), ihrer echten `[dependencies]` und Cargo-Features steht in **[`docs/WORKSPACE_MAP.md`](WORKSPACE_MAP.md)** (**Verifiziert**).
+
+### 3.1 Ring-Modell (`capabilities.toml`, geprüft durch `tests/arch`)
+
+Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring. Ring 0 ist frei von `tokio` (in normalen `[dependencies]`). `unsafe` ist ausschließlich in den beiden Unsafe-Inseln erlaubt (`contextra-sys`, `contextra-simd`).
+
+| Ring | Crates (Ist-Stand) | Rolle |
 | --- | --- | --- |
-| Produkt, Zielgruppe, Nicht-Ziele | §1, PS §1–§2 | `D-153`, `D-154`, `D-61` |
-| Rangfolge der Quellen | §2 | `D-106` |
-| Crate-Karte, Ringe, Dispositionen, Rückbau, Archiv | §3 | `D-108`, `D-109`, `D-114`, `D-126`…`D-148` |
-| Engineering-Regeln | §4 | `D-36`, `D-55`, `D-56`, `D-57` |
-| Dokumentmodell, Löschung, Collections, Garantiegrenze | §5 | `D-01`, `D-06`, `D-34`, `D-49`, `D-98`, `D-99`, `D-101`, `D-102` |
-| Store, WAL, MVCC, Ports, Checkpoint | §6 | `D-26`, `D-31`, `D-35`, `D-40`…`D-42`, `D-56`, `D-67`, `D-69` |
-| **Commit- und Sichtbarkeitsmodell (Kern der Verschmelzung)** | **§6.9** | **`D-66`…`D-70`** |
-| Ingest, Inferenz, Embedding-Ökonomie | §7 | `D-48`, `D-50`, `D-51` |
-| Abruf: Hybrid-Suche, Vektor, Text, Graph, Kontext-Packer, MCP | §8 | `D-37`, `D-39`, `D-43`, `D-44`, `D-52`…`D-54`, `D-58`, `D-59`, `D-70`…`D-73`, `D-75` |
-| Ressourcen, Plattformen, Betrieb | §9 | `D-55`, `D-57` |
-| CI, Benchmarks, Abnahme | §10 | `D-38`, `D-45`, `D-59` |
-| Messvorbehalte (Ziele mit Experiment) | §10.6 | `D-117`, `D-120`…`D-124` |
-| Arbeitsplan | §11, PS §10 | `D-168` |
-| Verschlüsselung at rest | §6.8 | `D-63` |
-| Algorithmenkatalog (behalten, zurückholen, verwerfen) | §8.9 | `D-64` |
+| **Ring 0** | `contextra-types`, `contextra-ports`, `contextra-sys`, `contextra-simd`, `contextra-crypto`, `contextra-vector`, `contextra-text`, `contextra-graph` *(nicht Default-Member)* | Fundament, Typen, Ports, Unsafe-Inseln, Krypto, synchrone Indizes |
+| **Ring 1** | `contextra-store`, `contextra-checkpoint` *(ruht im Produktpfad, `D-179`)* | Persistenz (LSM, `MFW5`-WAL, `CSG2`-Segmente, Aktor, Löschkern), Checkpoints |
+| **Ring 2** | `contextra-infer-http` *(nicht Default-Member)*, `contextra-ingest` | Externe Adapter (HTTP-Embeddings) und Format-Extraktion / Chunker |
+| **Ring 3** | `contextra-engine` | Collections, Dokumentmodell, `submit_commit`, `EngineApplier`, Hybrid-Suche, Packer, Löschkette |
+| **Ring 4** | `contextra`, `contextra-mcp`, `contextra-cli` | Fassade & Composition Root (`contextra`), Stdio-MCP-Server, Binary `contextra` |
+| **Tooling** | `contextra-testkit`, `contextra-arch-tests`, `contextra-e2e`, `contextra-bench`, `storebench` | Test-Harnesses, Architektur-Gates, E2E-Abnahme, Benchmarks |
 
-Generierte Berichte werden nicht eingecheckt; Werkzeuge schreiben nach `target/reports/` (`D-119`). `docs/research/` ist **informativ** (Rang 7, Index `docs/research/INDEX.md`); verbindlich ist nur, was §1–§11 oder das Register daraus übernehmen.
+### 3.2 Geplante Bereinigungen an Schnittstellen (`D-173`, `D-178` — Soll / Ziel)
+
+- `TenantId::default()` in `contextra-types` entfernen (verhindert stilles `TenantId(0)` / `SYSTEM`).
+- Ungenutzte async Traits `VectorIndex` und `TextIndex` in `contextra-ports` entfernen (0 Produktionsaufrufer).
+- Dreifache `DistanceMetric` (`types`, `vector`, `simd`) kanonisch in `contextra-types` vereinen; `contextra-simd` behält einen kleinen internen Kernel-Selektor und bleibt frei von Workspace-Abhängigkeiten.
+
+---
+
+## 4. Engineering-Regeln (R-1 bis R-12)
+
+- **R-1 Zero-Panic & kein stilles Verwerfen (`D-85`, `D-93`):**
+  - Workspace-Lints verbieten `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `indexing_slicing`, `await_holding_lock` (**Verifiziert** in `Cargo.toml`).
+  - Verbindliches Zero-Panic-Gate auf Produktionscode: `cargo clippy --workspace --lib --bins --locked -- -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented -F clippy::unreachable` (**Verifiziert:** grün am HEAD).
+  - Kein stilles Verwerfen (`Result::ok`, `unwrap_or_default` über `clippy.toml` eingeschränkt; `tests/arch` prüft `D-93`-Ausnahmekategorien).
+- **R-2 Unsafe-Inseln & Geheimnisse (`E-57`):** `#![forbid(unsafe_code)]` überall außer `contextra-sys` und `contextra-simd`; jeder `unsafe`-Block trägt `// SAFETY:`. Schlüsseltypen implementieren weder `Clone`, `Default` noch `Serialize` und nur geschwärztes `Debug` (**Verifiziert** durch `tests/arch`).
+- **R-3 Determinismus:** Zeit über `Clock`, Zufall über `Rng` (`OsRng` nur in Allowlist), keine `std::collections::HashMap`/`HashSet` in deterministischer Kernlogik (`BTreeMap`/`ahash`/`twox-hash`).
+- **R-4 Durable Write (`D-84`, `D-109`):** Einziger Durable-Write-Pfad ist `contextra-sys` (`fsync`, `sync_dir` → `DirSyncStatus`, `write_atomic`, `DirLock`). Nach echtem `sync_*`-Fehler ist der Handle `Poisoned` (kein zweiter `fsync`). *(Hinweis: Am HEAD ist `tests/arch::d109_kein_sync_all_ausserhalb_sys` rot wegen 2 statt max. 1 `sync_all` in `crates/contextra-store/src/lsm/actor.rs` — siehe `BACKLOG.md` P0.)*
+- **R-5 Lock-Ordnung (`D-112`):** Ring 0 ohne `tokio`, kein `.await` unter synchronem Lock. Store-Rangordnung (`store/src/lsm/lock_order.rs`, geprüft unter `debug_assertions`): `100 FLUSH_MUTEX → 150 ERASURE_KERNEL → 350 CATALOG_MUTEX → 400 STATE_RWLOCK → 600 SSTABLES_RWLOCK → 700 MEMTABLE_SHARDS → 800 MANIFEST_MUTEX → 950 BLOCK_CACHE → 960 ERASURE_GATE → 970 SNAPSHOT_REGISTRY`.
+- **R-6 Fehlerdesign (`D-110`):** `size_of::<ContextraError>() <= 24`, neue Varianten nur am Ende, vollständiges Mapping auf `ErrorClass`.
+- **R-7 Supply Chain:** `cargo deny check` als Gate. **Ist (Verifiziert):** `deny.toml` enthält aktuell `RUSTSEC-2025-0141` (`bincode`), zwei veraltete `tokio`-Wrapper (`contextra-graph`, `contextra-rank`), einen `bans`-Verstoß und einen `licenses`-Verstoß (`bzip2-1.0.6` via `libbz2-rs-sys` ← `zip` in `contextra-ingest` dev-dep) — siehe `BACKLOG.md` P0. **Soll / Ziel:** 0 offene Advisory-/Lizenz-/Ban-Verstöße vor 1.0.
+- **R-8 Prüfsummen:** CRC-32 IEEE (`crc32fast`) für Frames/Blöcke/Header, BLAKE3 für Inhalts-Hashes/Integrität, XXH3 für nicht-kryptografische Hot-Path-Hashes.
+- **R-9 Build-Profile:** `[profile.release]` und `[profile.bench]` setzen `overflow-checks = true` (**Verifiziert** in `Cargo.toml`).
+- **R-10 I/O-Fehlerpfade (`D-56`, `D-176`):**
+  - `fsync`-EIO im WAL ⇒ Batch `DurabilityOutcomeUnknown`, Store `Poisoned`, kein Retry (**Verifiziert** durch `fault`-Tests).
+  - ENOSPC bei Flush/Compaction ⇒ `ReadOnlyDegraded`, Reads und `erase` bleiben möglich (**Verifiziert** durch `fault::v3_actor_faults::f14_enospc_on_flush_enters_read_only_degraded_while_reads_and_erase_work`).
+  - ENOSPC beim WAL-Anhang (`D-176`): **Ist:** `Poisoned` (Neustart nötig). **Soll / Ziel:** Wechsel auf `ReadOnlyDegraded` erst nach Umsetzung von `RESERVE` (`SB-20`) und `CrashVfs`-Test.
+- **R-11 Abnahme gegen das Produkt:** E2E-Tests (`tests/e2e --features acceptance`) gegen das Release-Binary ohne Testfeatures.
+- **R-12 Rot-Probe je Gate:** Jedes neue Gate wird einmal absichtlich rot geprüft.
+
+---
+
+## 5. Daten-, Speicher- und Löschmodell
+
+### 5.1 Persistenz & Format (`D-66`…`D-70`, `D-174`, `D-175`)
+
+- **Commit- und Sichtbarkeitsmodell (Verifiziert / Statisch geprüft):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (kein `begin_transaction` mehr in `crates/contextra-engine/src/`). Ein Commit = ein `MFW5`-WAL-Frame mit atomarer `CommitSeq`, dichtem `ChunkSlot(u32)` je `(TenantId, CollectionId, GenerationId)`, `VisTable` (`ins_seq`/`ret_seq`) und `CSG2`-Segmenten.
+- **Speicherformat (`D-175`):**
+  - **Ist (Verifiziert):** `STORE_FORMAT = 7` (`crates/contextra-store/src/manifest/core.rs:28`); Altbestände werden rein lesend mit `UnsupportedStoreVersion` abgelehnt.
+  - **Soll / Ziel:** Erst alle formatneutralen P0/P1-Bugs auf Format 7 beheben; danach **genau ein gebündelter Schnitt auf `store_format = 8`** vor 1.0 mit: (1) Tombstone-Manifest (`D-158`, damit `erase` nach `delete` funktioniert), (2) verschlüsselten SSTable-Metadaten (`SB-22`), optional (3) zwei Manifest-Generationen für Windows. Ab 1.0 gilt Migrationspflicht.
+- **Mandanten & Verschlüsselung (`D-173`):** Schlüsselraum bleibt unter `t:{tenant}:…`. In 1.0 gibt es genau **einen** Store-DEK (`keys.hdr`); harte kryptografische Mandantentrennung erfolgt durch ein eigenes Store-Verzeichnis je Mandant.
+- **Lesepfad (`D-174`):**
+  - **Ist (Verifiziert):** `contextra-vector` nutzt `mmap` als Default-Feature (`default = ["mmap"]`).
+  - **Soll / Ziel für 1.0:** `pread` + budgetierter S3-FIFO-Block-Cache als einziger Standard-Lesepfad; `mmap` aus dem Default entfernen (verhindert Windows-Unlink-Fehler bei `erase`, `SIGBUS` und ungezähltes RSS).
+
+### 5.2 Löschsemantik & Garantiegrenze (`D-01`, `D-34`, `D-101`, `D-158`)
+
+1. **`delete` (Retire):** Blendet ab `CommitSeq` logisch aus allen Suchwegen aus; Bytes bleiben bis `erase`/`compact` vorhanden.
+2. **`erase` G1 (`gated`):** Sofortige logische Unsichtbarkeit über alle Lesewege.
+3. **`erase` G3 (`purged`/`sealed`):** Physische Entfernung aus aktiven Contextra-Dateien im `data_dir` (MemTables, SSTables, WAL-Segmente, Vektor-/Text-Segmente, HNSW-Snapshot). Kann `Purged` nicht erreicht werden, wird ein Fehler (`DurabilityOutcomeUnknown` / `Degraded`) gemeldet — nie stiller Erfolg.
+4. **CLI `contextra delete` & `contextra verify-erased` (Verifiziert durch `ps_loeschen` & `verify_erased`):** Physisches Löschen mit Nachweis (`--report`, ohne Klartext) und byteweisem Plattenscan (`verify-erased`, Exit `7` bei Funden, Exit `0` bei 0 Treffern).
+5. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`):** Die Garantie gilt ausschließlich für aktive Dateien in `data_dir`. **Nicht erfasst** sind Dateisystem-Journals, CoW-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-Wear-Leveling/Flash-Reste, Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints und Caches externer Inferenzdienste. Keine Versprechen wie „spurlos“, „forensisch sicher“ oder „DSGVO-konform gelöscht“.
+
+---
+
+## 6. Suche, Ingest, CLI und MCP
+
+### 6.1 Suche, Chunker & Prompt-Injection (`D-156`, `D-157`, `D-159`, `D-177`)
+
+- **Sucheinheit:** Der Chunk (mit Quelle, Abschnittspfad, Chunk-Index, optional PDF-Seite); einziger Chunker ist `contextra-ingest` (**Statisch geprüft**).
+- **Volltext & Deutsch:** `contextra-text` mit deutschem Analyzer (Faltung `ß`→`ss`, Umlaute, Komposita-Zerlegung, BM25).
+- **Vektoren:** Optional über `contextra-infer-http` (Feature `http-embeddings` in `contextra`, Ollama/OpenAI-kompatibel); ohne Embedder läuft BM25-only degradiert weiter (**Verifiziert** durch `--no-default-features`-Build).
+- **Prompt-Injection-Rahmung (`D-177` — Statisch geprüft / Soll):** Inhaltsgebundene `install.key`-Marke `hex16(BLAKE3-keyed(install_key, Blocktext))` im Kontext-Packer (`recall`) für stabiles LLM-Präfix-Caching; Treffer gelten stets als untrusted Daten; Schreib-/Lösch-Tools im MCP-Server sind standardmäßig aus.
+
+### 6.2 Tatsächliche CLI- und MCP-Oberfläche am HEAD (Statisch geprüft)
+
+- **CLI (`crates/contextra-cli/src/lib.rs` `Command`):** `mcp`, `ingest`, `search`, `delete`, `verify-erased`, `--help`, `--version`.
+  - *(Geplante, noch nicht implementierte Befehle wie `doctor`, `wal inspect|repair`, `reembed`, `backup|restore`, `eval`, `ingest-worker` sind **Soll / Ziel** und im `BACKLOG.md` geführt.)*
+- **MCP (`crates/contextra-mcp/src/server_dispatch.rs` — 12 Tools):**
+  - Lesen (Default): `contextra_search`, `contextra_get`, `contextra_collections`, `contextra_explain`, `contextra_erase_status`, `contextra_erase_dry_run`.
+  - Schreiben (`--allow-write`): `contextra_insert`, `contextra_upsert`, `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`.
+  - Löschen (`--allow-erase` + `confirm: true`): `contextra_erase`.
+  - *(Geplante, noch nicht registrierte Tools wie `contextra_recall` und `contextra_compact` sind **Soll / Ziel**.)*
+- **Rust-Fassade (`crates/contextra/src/lib.rs` — 12 `pub fn`):** `builder`, `open`, `tenant`, `provider`, `create_collection`, `collection`, `collections`, `ingest_path`, `search_text`, `delete_source`, `purge`, `close`.
+
+---
+
+## 7. Plattformen, Ressourcenziele und Verifikation (`D-179`)
+
+- **Plattformen (`D-179`):** Linux (`x86_64`/`aarch64`) und Windows (`x86_64`) als Pflichtpfad vor 1.0, macOS nachziehen. **Ungeprüft:** Windows- und macOS-CI-Runner laufen aktuell mit `continue-on-error` (`.github/workflows/ci.yml`).
+- **Ressourcen- und Latenzzielwerte auf Referenzhost R1 (4C/8T, 8–9,6 GiB RAM, ext4 — alles Soll / Ziel, Ungeprüft auf R1):**
+  - RSS bei 100.000 Chunks × 384 d: Pflicht ≤ 1 GiB, Ziel ≤ 512 MiB.
+  - Kaltstart bis erste Suche (100k Chunks): Pflicht ≤ 5 s, Ziel ≤ 2 s.
+  - BM25-Suche (100k Chunks): p50 ≤ 10 ms, p95 ≤ 30 ms.
+  - Median-Nutzlast Top-1-Treffer < 2 KB.
+- **CI-Gates (`.github/workflows/ci.yml`):** `fmt`, `clippy --all-targets`, Zero-Panic-`clippy --lib --bins`, `cargo test --workspace --locked`, `contextra-store --features fault-injection`, `contextra-arch-tests`, `cargo deny check`, `tools/erasure_gates.py`, `tools/check_no_global_faults.py`, `tools/check_git_hygiene.sh`, `tools/bench_inventory_gate.py`, `tools/docs_consistency.py`, `tools/check_release_without_fault_code.sh`, `contextra-simd --features simd-avx512`, `tests/e2e --features acceptance`.
+  - *(Hinweis: Der CI-Job `graph-feature-matrix` ruft aktuell `cargo check -p contextra-engine --features graph` auf, obwohl `contextra-engine` kein Feature `graph` hat — siehe `BACKLOG.md` P0.)*
