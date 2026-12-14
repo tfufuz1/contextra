@@ -19,35 +19,68 @@
 use std::path::Path;
 
 // ANCHOR[contextra-sys:POSIX-DUP2-001]
-/// Öffnet den Pfad `path` mit den angegebenen POSIX-Flags (z. B. `O_RDONLY`) und ersetzt atomar `target_fd` via `dup2`.
+/// Öffnet `path` mit den POSIX-Flags `flags` (z. B. `O_RDONLY`) und ersetzt atomar `target_fd`
+/// via `dup2`. Ist `target_fd` gerade frei und liefert `open` genau diese Nummer, bleibt der
+/// Deskriptor offen. `O_CREAT` und `O_TMPFILE` werden abgelehnt, weil kein `mode` übergeben wird.
 #[cfg(target_os = "linux")]
 pub fn reopen_and_dup2(path: &Path, target_fd: i32, flags: i32) -> std::io::Result<()> {
     use std::ffi::CString;
+    use std::io::{Error, ErrorKind};
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
 
     if target_fd < 0 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
             "target_fd must be non-negative",
+        ));
+    }
+    if flags & libc::O_CREAT != 0 || flags & libc::O_TMPFILE == libc::O_TMPFILE {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "O_CREAT und O_TMPFILE brauchen ein mode-Argument",
         ));
     }
 
     let path_c = CString::new(path.as_os_str().as_bytes())
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))?;
+        .map_err(|e| Error::new(ErrorKind::InvalidInput, e.to_string()))?;
 
-    // SAFETY: `path_c` ist ein gültiger nullterminierter C-String. `target_fd` ist validiert >= 0. `libc::open`, `libc::dup2` und `libc::close` sind Standard-POSIX-Syscalls, deren Rückgabewerte unmittelbar auf Fehler geprüft werden.
-    unsafe {
-        let fd = libc::open(path_c.as_ptr(), flags);
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error());
+    // SAFETY: `path_c` ist ein nullterminierter C-String; ohne `O_CREAT`/`O_TMPFILE` liest
+    // `open` kein drittes Argument.
+    let fd = retry_eintr(|| unsafe { libc::open(path_c.as_ptr(), flags) })?;
+    // SAFETY: `open` war erfolgreich; `fd` ist offen und gehört allein dieser Funktion.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+
+    if fd.as_raw_fd() == target_fd {
+        // `dup2` wäre ein No-op. Wie `dup2` löschen wir `FD_CLOEXEC`.
+        // SAFETY: `target_fd` ist der soeben geöffnete, gültige Deskriptor.
+        retry_eintr(|| unsafe { libc::fcntl(target_fd, libc::F_SETFD, 0) })?;
+        let _offen_fuer_den_aufrufer = fd.into_raw_fd();
+        return Ok(());
+    }
+
+    // SAFETY: `fd` ist offen; `target_fd >= 0` ist geprüft, `dup2` meldet ungültige Werte.
+    let dup = retry_eintr(|| unsafe { libc::dup2(fd.as_raw_fd(), target_fd) });
+    // SAFETY: `into_raw_fd` gibt den Besitz ab; `fd` wird genau hier einmal geschlossen.
+    let close = unsafe { libc::close(fd.into_raw_fd()) };
+    let close_error = (close < 0).then(Error::last_os_error);
+    dup?;
+    close_error.map_or(Ok(()), Err)
+}
+
+/// Wiederholt einen Syscall, der `-1` mit `EINTR` meldet.
+#[cfg(target_os = "linux")]
+fn retry_eintr(mut call: impl FnMut() -> i32) -> std::io::Result<i32> {
+    loop {
+        let res = call();
+        if res >= 0 {
+            return Ok(res);
         }
-        let dup_res = libc::dup2(fd, target_fd);
-        let close_res = libc::close(fd);
-        if dup_res < 0 || close_res < 0 {
-            return Err(std::io::Error::last_os_error());
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            return Err(e);
         }
     }
-    Ok(())
 }
 
 // ANCHOR[contextra-sys:POSIX-DUP2-FALLBACK-001]
@@ -221,6 +254,21 @@ mod tests {
 
         let _ = std::fs::remove_file(path);
         Ok(())
+    }
+
+    /// ES-7: Ohne `mode`-Argument wären die Rechte einer neu angelegten Datei undefiniert.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reopen_and_dup2_lehnt_anlegende_flags_ab() {
+        let dir = tempfile::tempdir().unwrap();
+        for flags in [
+            libc::O_WRONLY | libc::O_CREAT,
+            libc::O_WRONLY | libc::O_TMPFILE,
+        ] {
+            let e = reopen_and_dup2(&dir.path().join("neu"), 1000, flags).unwrap_err();
+            assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+        }
+        assert!(!dir.path().join("neu").exists());
     }
 
     #[test]
