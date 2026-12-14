@@ -74,6 +74,12 @@ Gemessen am `HEAD 84b1f1294`: `src/` 12 399 Zeilen in 49 Dateien, 105 `pub fn`, 
 
 Weiter offen aus `docs/fehlerinventar.md` §5: `ttf-parser` (unmaintained, über `lopdf`) und das `serde_json`-Update; heute nicht nachgeprüft.
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| A3/3 (15) | – (wartet auf Entscheidung) | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel | Grund |
@@ -201,6 +207,7 @@ Erledigte Schritte (1, 6) stehen nur in §15; die Tabelle listet ausschließlich
 | 5 | `F2.1` | **Fuzz-Lockfile**, nur Targets vorhandener Parser, CI baut sie | CI-Job `fuzz-build` (rot: fehlt) | baut | S |
 | 3 | `F2.1` | **Abnahme PDF/DOCX** über die Fassade | `E2E-0` (rot: `BX-01`) | grün | S |
 | 9 | `F2.1` | **Ruht bis nach Phase 3:** Sprache `de\|en\|und`, Feature `pii` mit Prüfziffern, Injection-Erkennung aus `mcp` | `language_detects_de_en_und`, IBAN/Luhn-Tabellentest (rot) | SPEC §7.2 erfüllt | M |
+| 15 | SPEC-HO A3/3 | **wartet auf Entscheidung**: je nach `contextra` Schritt 6 liefert der Chunker den Index aus der Position bzw. über `Chunks::try_new`; die Chunk-ID hängt von `chunk_index` ab (`chunking/meta.rs`), bestehende IDs dürfen sich nicht ändern | `chunk_ids_stay_stable` (Golden), `chunk_index_is_dense` | `cargo test -p contextra-ingest --locked` | S |
 
 **Reihenfolge: 10, 11, 4, 8, 2, 7, 14, 12, 13, 5, 3, 9.** Begründung: Schritt 11 ist klein, unabhängig und behebt einen echten Laufabbruch (IG-12). Schritt 4 schließt den P1-Befund IG-1 und braucht Schritt 10 (ein Einstieg). Schritt 8 ist unabhängig von den Rückfragen R-1 und R-2. Schritt 2 vor 12 und 13, damit weder Kommentare noch Abdeckung auf Code zielen, der gelöscht wird.
 
@@ -312,6 +319,7 @@ rustc --version   # rustc 1.89.0 (29483883e 2025-08-04)
 | `contextra-sys` | neue Funktion für `RLIMIT_AS` (Schritt 4, R-2) | `crates/contextra-sys/PLAN.md` §14 |
 | `contextra-types` | `ContextraError`, `ErrorClass` (Schritt 7) | `crates/contextra-types/PLAN.md` §14 |
 | `contextra-mcp` | übernimmt später die Erkennung (Schritt 9, ruht) | `crates/contextra-mcp/PLAN.md` §14 |
+| `contextra` | SPEC-HO A3/3: Schritt 15 zusammen mit `contextra` 6 | `crates/contextra/PLAN.md` §14 |
 
 Diese Sitzung hat die Partner-Pläne **nicht** geändert; die Gegenzeilen entstehen mit dem jeweiligen Schritt.
 
@@ -326,3 +334,4 @@ Diese Sitzung hat die Partner-Pläne **nicht** geändert; die Gegenzeilen entste
 | 11.12.2026 | – | Schritt 6 (`F0.6`): `Tabular`/`Structured`-Chunker samt Optionen, `stubs.rs` mit `#[path]`, `FallbackChunker`, `SafeZipReader`, `tests/ole_support`, Strukturfixtures, CSV/JSON-Benches und `MODULE.md` entfernt; Formate ohne Strategie fallen auf `prose`; Kopfkommentare Ring 2; `README.md` neu (netto −3 000 Zeilen) | D-139 |
 | 10.12.2026 | `bf3383491` | Schritt 1 (`F0.6`): Member, Ring 2, Nicht-1.0-Formate samt Tests und Fuzz-Targets entfernt; `zip`/`lopdf` auf gepatchte Versionen; verschluckte Fehler und `allow(indexing_slicing)` im Produktionscode beseitigt | D-139, D-108 |
 | 08.12.2026 | `ec076072c` | Erstfassung Rev. 13 | D-139 |
+| 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): neuer Schritt 15, §3, §14. | – |
