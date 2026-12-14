@@ -21,7 +21,7 @@
 #![allow(clippy::cast_possible_truncation)]
 #![allow(clippy::cast_sign_loss)]
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+use criterion::{black_box, criterion_group, BenchmarkId, Criterion, Throughput};
 
 use contextra_simd::dispatch::{
     cosine_distance, cosine_distance_f32_bytes, dot_product_distance,
@@ -32,6 +32,22 @@ use contextra_simd::kernels::scalar::{
     cosine_distance_scalar, dot_product_scalar, euclidean_distance_scalar,
 };
 use simsimd::SpatialSimilarity;
+use std::process::ExitCode;
+
+#[path = "common/last.rs"]
+mod last;
+
+/// Meldet einen Messlauf auf belastetem Rechner als `INVALID`.
+fn host_ist_ruhig(zeitpunkt: &str) -> bool {
+    let kerne = std::thread::available_parallelism().map_or(0, std::num::NonZeroUsize::get);
+    let ergebnis = std::fs::read_to_string("/proc/loadavg")
+        .map_err(|e| format!("/proc/loadavg nicht lesbar: {e}"))
+        .and_then(|inhalt| last::pruefe_last(&inhalt, kerne));
+    if let Err(grund) = &ergebnis {
+        eprintln!("INVALID ({zeitpunkt}): {grund}");
+    }
+    ergebnis.is_ok()
+}
 
 fn bench_simd_distances(c: &mut Criterion) {
     let mut group = c.benchmark_group("distance_comparison");
@@ -190,4 +206,17 @@ fn bench_simd_distances(c: &mut Criterion) {
 }
 
 criterion_group!(benches, bench_simd_distances);
-criterion_main!(benches);
+
+fn main() -> ExitCode {
+    // Nur `cargo bench` übergibt `--bench`; `cargo test --all-targets` misst nicht.
+    let misst = std::env::args().any(|a| a == "--bench");
+    if misst && !host_ist_ruhig("vor dem Lauf") {
+        return ExitCode::FAILURE;
+    }
+    benches();
+    Criterion::default().configure_from_args().final_summary();
+    if misst && !host_ist_ruhig("nach dem Lauf, Ergebnisse verwerfen") {
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
