@@ -8,8 +8,8 @@
 | Crate | `contextra-sys` (`crates/contextra-sys`) |
 | Ring/Klasse | 0 / A (Unsafe-Insel) |
 | Disposition | behalten und ausbauen (`D-129`); einzige Implementierung des Durable-Writes |
-| Stand | 13.12.2026, Basis `84b1f1294` (Revision 3, ersetzt Revision 2) |
-| Reifegrad | Linux durch Tests belegt; Windows und macOS kompilieren lintfrei, sind aber nie ausgeführt worden |
+| Stand | 14.12.2026, Basis `12fd4a434` (Ist-Stand nachgeprüft; die Fixes aus „Revision 3“ standen nie im Code) |
+| Reifegrad | Linux durch Tests belegt; macOS kompiliert lintfrei, Windows baut nicht (F-8); beide nie ausgeführt |
 | Entscheidungen | D-27, D-84, D-109, D-129, ES-1 bis ES-7 (§5) |
 | Befunde | `B-9`, `B-10`, `RP-8`, RF-7 |
 | SPEC | §3.1, §4 R-2, R-4, R-10 |
@@ -22,15 +22,13 @@ Nicht Aufgabe: Formatwissen (WAL, SST, Manifest), Wiederholung nach `fsync`-Fehl
 
 ## 3. Ist-Stand
 
-Gezählt nach Revision 3: 12 Dateien unter `src/`, 3 174 Zeilen (mit Unit-Tests), 33 `unsafe`-Blöcke, 64 `pub fn` (textuell, inklusive `cfg`-Varianten und Trait-Implementierungen ohne `pub` nicht mitgezählt). Ziel bleibt ≤ 45 und ist erst mit Schritt 8 erreichbar.
-
-Zeilenabdeckung Linux (`-Cinstrument-coverage`, Unit- und Integrationstests): 90,7 % gesamt; niedrigste Werte `fsclass` 81,8 % (Dateisysteme, die der Testhost nicht hat), `dirlock` 82,4 %, `dir` 83,9 %. Windows- und macOS-Zweige sind in dieser Zahl nicht enthalten.
+Gezählt am 14.12.2026 (`12fd4a434`): 11 Dateien unter `src/`, 35 Zeilen mit `unsafe`, 63 `pub fn` (textuell), 52 Tests. Ziel bleibt ≤ 45 `pub fn` und ist erst mit Schritt 8 erreichbar. Die Zeilenabdeckung ist nicht neu gemessen.
 
 | Fähigkeit | E | C | T | M | Anmerkung |
 | --- | --- | --- | --- | --- | --- |
 | `fsync`-Primitiv | ✔ | ✔ | ✔ | ◐ | `durability.rs`; `durable::RealFs` nutzt dasselbe |
 | Verzeichnis-Sync, `DirSyncStatus` | ✔ | ✔ | ◐ | – | `dir.rs`; Windows nicht ausgeführt |
-| Atomares Schreiben | ✔ | ✔ | ✔ | – | nur `durable.rs`; `durability::write_atomic` ist eine Hülle |
+| Atomares Schreiben | ✔ | ✔ | ✔ | – | zwei Implementierungen (`durable.rs`, `durability::write_atomic`), ES-1 offen |
 | Append-Handle mit Vergiftung | ✔ | ✔ | ✔ | – | `DurableFile`, noch ohne Aufrufer außerhalb `sys` |
 | `DirLock` | ✔ | ✔ | ✔ | – | `dirlock.rs` |
 | `FsClass` | ✔ | ✔ | ◐ | – | Linux getestet |
@@ -38,7 +36,7 @@ Zeilenabdeckung Linux (`-Cinstrument-coverage`, Unit- und Integrationstests): 90
 | Eigentümer-Rechte | ✔ | ✔ | ◐ | – | Unix getestet, Windows-DACL nur kompiliert |
 | Freier Platz | ✔ | ✔ | ◐ | – | Unix `statvfs`, Windows `GetDiskFreeSpaceExW` |
 
-In Revision 3 behobene Fehler (jeder mit Test, der vorher rot war, außer den Windows-Punkten):
+Offene Fehler (in „Revision 3“ als behoben geführt, am Code nachgeprüft offen; „Beleg“ nennt den noch zu schreibenden Test):
 
 | Nr. | Fehler | Beleg |
 | --- | --- | --- |
@@ -130,13 +128,13 @@ Test zuerst. Größe: S ≤ 200, M ≤ 600, L ≤ 1 500 geänderte Zeilen. Vorbe
 | 4 | `F4.1` | ✔ `sys_bench` nur auf gültigem Medium | tmpfs | erledigt | S |
 | 5 | `RP-8` | ✔ `AtomicWriteOptions` | Optionen fehlen | erledigt | M |
 | 6 | `RP-8` | ✔ ein Verzeichnis-Sync | Vergiftung fehlt | erledigt | S |
-| 6a | `RP-8` | ✔ Revision 3: F-1 bis F-10, ES-1 bis ES-7, `PS-F04`-Anteil in `sys` | Tests in §3 | erledigt (13.12.) | M |
+| 6a | `RP-8` | F-1 bis F-10, ES-1 bis ES-7, `PS-F04`-Anteil in `sys` | Tests in §3 | offen | M |
 | 7 | `RP-8` | Store-Pfade (WAL, SST, Manifest, Journal, Aktor) auf `DurableFile`/`durable`, je Pfad ein Commit | zweiter `fsync` nach Fehler möglich | `SYNC_AUSNAHMEN` je Pfad gesenkt | M je Pfad |
 | 8 | `RP-8` | `vector`, `checkpoint`, `testkit` umstellen; danach `durability.rs` auf das Primitiv reduzieren | `sync_all` in `store` bleibt unbemerkt | `SYNC_AUSNAHMEN` ≤ 1, `pub fn` ≤ 45 | L |
 | 9 | `F0.5` | Windows- und macOS-Runner: `cargo test -p contextra-sys`, Cross-`clippy` als billige Vorstufe | CI ohne Ziel-Lauf grün trotz Baufehler (F-8) | `B-9` geschlossen | M |
-| 10 | `RP-4` | ✔ Fehlerinjektion nur `cfg(test)` und je Thread | paralleler Test sieht Fehler | `check_no_global_faults.py` grün | S |
+| 10 | `RP-4` | Fehlerinjektion nur `cfg(test)` und je Thread (F-7) | paralleler Test sieht Fehler | `check_no_global_faults.py` grün | S |
 
-Nächster Schritt: 9 (klein gegen großes Risiko), danach 7.
+Nächster Schritt: 6a, danach 9 und 7.
 
 ## 11. Teststrategie
 
@@ -149,15 +147,15 @@ Nächster Schritt: 9 (klein gegen großes Risiko), danach 7.
 
 ## 12. Gates und Messungen
 
-| Gate | Befehl / Messung | Schwelle | Status (13.12.) |
+| Gate | Befehl / Messung | Schwelle | Status (14.12., `12fd4a434`) |
 | --- | --- | --- | --- |
-| Tests | `cargo test -p contextra-sys --locked` | grün | grün, 63 Tests, 20 Wiederholungen ohne Fehler |
-| Lint | `clippy --all-targets -D warnings`, Zero-Panic `-F`, `fmt` | grün | grün |
-| Zielplattformen | Cross-`clippy` `--lib` | grün | grün (Windows MSVC, macOS x86_64) |
-| Konsumenten | Tests `vector`; `store` (lib, core, txn, fault, sync_facade, proc) | grün | grün; `differential`, `stress`, Loom nicht gelaufen |
-| Unsafe-Insel, `d109` | `tests/arch` | 0 Verstöße | grün; `r3_osrng` rot schon vorher (`crypto`) |
-| Zeilenabdeckung | `llvm-cov` | ≥ 90 % Linux | 90,7 % |
-| `pub fn` | Zählung | ≤ 45 | 64, rot bis Schritt 8 |
+| Tests | `cargo test -p contextra-sys --locked` | grün | grün, 52 Tests |
+| Lint | `clippy --all-targets -D warnings`, Zero-Panic `-F` | grün | grün; `fmt` in `sys` grün (workspaceweit rot in `contextra`, `vector`) |
+| Zielplattformen | Cross-`clippy` `--lib` | grün | macOS grün; Windows GNU rot (F-8); MSVC-Target nicht installiert |
+| Fault-Gate | `tools/check_no_global_faults.py` | grün | grün (erkennt `durability::fault_injection` nicht, weil `cfg(test)`) |
+| Unsafe-Insel, `d109` | `tests/arch` | 0 Verstöße | grün; `r3_osrng` rot (`crypto`) |
+| Zeilenabdeckung | `llvm-cov` | ≥ 90 % Linux | nicht gemessen |
+| `pub fn` | Zählung | ≤ 45 | 63, rot bis Schritt 8 |
 | `fsync`-Latenz | `sys_bench` | Vorher/Nachher | nicht gemessen |
 
 ## 13. Risiken und Rückfall
@@ -189,3 +187,4 @@ Nächster Schritt: 9 (klein gegen großes Risiko), danach 7.
 | 11.12.2026 | `34cef743f` | Revision 2; Schritte 5 und 6 (`AtomicWriteOptions`, `dir.rs`) | RP-8, D-123, I-21 |
 | 13.12.2026 | `c66c4cdf1` | Poison-Matrix, `dir_sync` in der Quittung, Windows ohne Verzeichnis-Sync | R-4, D-84 |
 | 13.12.2026 | Basis `84b1f1294` | Revision 3: Schritte 6a und 10; Plan neu gefasst; `API.md`, `README.md` korrigiert | D-129, ES-1 bis ES-7 |
+| 14.12.2026 | `12fd4a434` | §1, §3, §10, §12 auf den nachgeprüften Ist-Stand korrigiert; Revision-3-Fixes als offen geführt | R-12 |
