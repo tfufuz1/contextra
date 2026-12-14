@@ -116,6 +116,14 @@ Marker nach `D-107`: E entschieden · C Code · T Test · M Messung.
 | `memmap2` | **erledigt** (11.12.2026, Typ `sys::ReadOnlyMap`) | `persistence/mmap.rs:15` nutzt `memmap2` direkt (Feature `mmap`), während `sys` `mmap_readonly`/`SealedMap` bietet; Ziel: nur `sys` |
 | **Format-Konflikt VSEG v2 ↔ `CSG2`** | **neu, Rückfrage** | `store/src/csg2.rs` ist bereits der Container „für abgeleitete Segmente (Vektor, Text, Sichtbarkeit)“ mit 64-Byte-Header, Blöcken, CRC-32 je Block, BLAKE3 im Footer, optionaler AEAD, `slot_lo/slot_hi`, `dim`, `count`, Vektorsegment mit SQ8- und f32-Region. Ein zweites Plattenformat `VSEG` v2 (§5.4) dupliziert das (Wurzel I-21, `D-69`, Store-Plan WPS-02). **Empfehlung:** `VSEG` entfällt als Plattenformat; `vector` liefert `FrozenVectors` (§5.2) und einen `SegmentView` über `CSG2`-Blöcke. §5.4 gilt nur noch als Anforderungsliste (`QPARAMS`, `PRESENT`, Blocksummen) an `CSG2` (Rückfrage `E-3` neu gefasst). Bis zur Entscheidung kein Schritt WP-40…42 beginnen. |
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| B2 (VEC-WP-60, 61) | ✔ (Ziel-Recall offen) | ✗ | ✗ | – |
+| B3 (VEC-WP-62) | ✔ | ✗ | ✗ | – |
+| B2 Format (VEC-WP-63) | – (wartet auf Entscheidung) | ✗ | ✗ | – |
+
 ## 4. Befundregister
 
 Priorität: **P0** blockiert Korrektheit, Durability oder Löschgarantie. **P1** blockiert Zielarchitektur oder Gates. **P2** Qualität und Pflege.
@@ -317,6 +325,8 @@ Regeln: Teildateien je Slot-Bereich mit ≤ 64 MiB (`D-98`). Für G1-gesperrte S
 
 ---
 
+SPEC-HO: I-VEC-1 und I-VEC-2 gelten für VEC-WP-61/62; Wächter die Property-Tests über alle Pfade und die Recall-Gates.
+
 ## 6. Schnittstellen zu anderen Crates
 
 | Partner | Erwartung an `vector` | Erwartung von `vector` | Gegenstück |
@@ -460,6 +470,32 @@ Regeln: Teildateien je Slot-Bereich mit ≤ 64 MiB (`D-98`). Für G1-gesperrte S
 - **Umsetzung.** Interna `pub(crate)` machen. `README.md`, `API.md` neu erzeugen (Rang 6). `capabilities.fragment.toml` an den Ist-Stand anpassen und die Änderung an `capabilities.toml` per Rückfrage vorlegen (Rang 3). `PLAN.md` §3, §9, §15 aktualisieren. `docs/fehlerinventar.md` um die Befunde `VEC-F01`…`F12` ergänzen.
 - **Fertig, wenn.** `pub fn` ≤ 120, Dateien ≤ 70, alle Gates grün.
 
+### SPEC-HO: Arbeitspakete VEC-WP-60…63
+
+Rev. 14 (`D-161`) geht vor: Diese Pakete zählen nur für den optionalen Hybrid nach Messung. Jedes beginnt mit „Baseline messen“ (`contextra-bench` 7).
+
+#### VEC-WP-60 ef-Fallback-Signatur · S · SPEC-HO B2
+- **Test zuerst:** `recommended_ef_without_certificate_is_floor` (rot: Signatur fehlt).
+- **Umsetzung:** `recommended_ef(k, Option<EfCertificate>)`; ohne Zertifikat unverändert `max(4k, 800)`.
+- **Fertig, wenn:** `cargo test -p contextra-vector -p contextra-engine --locked` grün.
+- **Abhängigkeit:** keine; `engine` Schritt 31 folgt.
+
+#### VEC-WP-61 Selbstkalibrierendes ef · M · SPEC-HO B2
+- **Test zuerst:** `uniform_vectors_calibrate_near_floor`, `recall_target_holds_after_calibration` (ungefiltert und gefiltert bei 10/50/100 %).
+- **Umsetzung:** nach `publish_build` im Hintergrund 200 Stichproben gegen exakten Flat-Scan mit `AdaptiveEfStateMachine`; Zertifikat gilt nur ungefiltert, gefiltert `min(800, ef_cert × c(Selektivität))` mit gemessenem `c`; `erase_segment_layers` verwirft es. Keine Stichprobenvektoren auf der Platte.
+- **Fertig, wenn:** Recall-Gate grün; Latenz als gemessener Faktor gegen Baseline. Ziel-Recall **wartet auf Entscheidung** (Vorschlag 0,98).
+- **Abhängigkeit:** VEC-WP-60.
+
+#### VEC-WP-62 ACORN mit SQ8 · M · SPEC-HO B3
+- **Test zuerst:** `filtered_sq8_recall_within_f32_minus_0005` (rot: `acorn_filtered.rs` setzt `sq8: None`).
+- **Umsetzung:** nur bei aktivem SQ8 quantisiert traversieren und exakt nachbewerten; Sortierung `(Distanz, Slot)`.
+- **Fertig, wenn:** gefilterter Recall ≥ `f32` − 0,005; Latenz als gemessener Faktor in `evidence/`.
+
+#### VEC-WP-63 Zertifikat persistieren · S · SPEC-HO B2 · **wartet auf Entscheidung**
+- **Alternativen:** `SEGMENT_VERSION` 2 (drei reservierte Header-Bytes reichen nur für wenige Felder), Sidecar-Datei, oder Feld in `CSG2`, falls in §10 entschieden wird, dass VSEG entfällt.
+- **Test zuerst:** Roundtrip `(ef, Ziel-Recall, Stichprobenzahl, Seed)`; alte Segmente ohne Zertifikat ⇒ 800.
+- **Fertig, wenn:** `cargo test -p contextra-vector --locked` grün.
+
 ### Wellenübersicht
 
 | Welle | Pakete | Ergebnis | Parallelisierbar |
@@ -509,6 +545,8 @@ Diese Punkte ändern SPEC, Register, `capabilities.toml` oder das Plattenformat.
 | E-4 | Quelle, Lizenz und Erzeugung der echten Embedding-Fixture (5 000×384). | Öffentlich lizenzierter deutscher Korpus, ein festes Embedding-Modell, Erzeugung im Fixture-README. Alternativ synthetisch-realistische Fixture nur als Notlösung und als solche gekennzeichnet. | WP-50 |
 | E-5 | Tail-Grenze (8 192) und `flat_threshold` je Collection konfigurierbar, wo liegt die Konfiguration? | **Umgesetzt 11.12.2026 (WP-13):** `VectorConfig` des Crates, gesetzt von der Engine. `E-V1` bestimmt den Default. | WP-13, WP-51 |
 | E-6 | Ergebnissemantik: `distance` (kleiner = besser) oder `score`. | `distance` im Crate, Umrechnung in Rang für Fusion in der Engine (RRF nutzt nur den Rang). | WP-24 |
+| E-7 | SPEC-HO B2: Ziel-Recall und Selektivitätsfaktor (**wartet auf Entscheidung**) | 0,98; Faktor erst nach Messung | VEC-WP-61 |
+| E-8 | SPEC-HO B2: Zertifikatsformat: VSEG v2, Sidecar oder CSG2 (**wartet auf Entscheidung**) | zusammen mit E-3 entscheiden | VEC-WP-63 |
 
 ---
 
@@ -588,6 +626,7 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | `contextra-testkit` | unverändert. | – |
 | `contextra-bench` | unverändert. | – |
 | `tests/arch` | Gate `vec_wp01_kein_allow_im_produktionscode` (+ Rot-Probe `vec_wp01_allow_gate_erkennt_verstoesse`). | WP-01 |
+| `contextra-engine`, `contextra-bench` | SPEC-HO B2/B3: Baseline `contextra-bench` 7 vorher; `engine` 31 nach VEC-WP-60/61 | 14.12.2026 |
 
 ## 15. Änderungsprotokoll
 
@@ -615,3 +654,4 @@ Maßgeblich ist die Tabelle in §6. Stand je Kante:
 | 12.12.2026 | VEC-WP-30 (L-VEC-2) | Loom `reader_races_retire_and_publish_build` (`tests/loom_publish.rs`), Rot-Probe: ohne zugelassenen neuen Stand schlägt das Modell fehl (R-12). `deletion_ghost_pointer_proptest` (`tests/retire.rs`): nach Neuaufbau liefert die Suche keinen zurückgezogenen Slot. | `I-VEC-3`, `I-VEC-6` |
 | 12.12.2026 | VEC-WP-24 (Teil) | Anfrageprüfung auf allen Suchpfaden: `k = 0`, `k > MAX_SEARCH_K`, NaN/Inf ⇒ `InvalidInput`, falsche Dimension ⇒ `DimensionMismatch`, auch bei leerem `allowed` (vorher leeres Ergebnis bzw. nur auf dem HNSW-Pfad geprüft). Zuerst rot: `search_rejects_invalid_requests_on_every_path`. **Offen:** `SearchHit` (mit Engine, `G-08`). **Kante Engine:** `candidate_k = 4·k` (`collection/mod.rs`) überschreitet `MAX_SEARCH_K` ab `k > 2500` und degradiert dann das Vektorsignal; die Engine soll begrenzen. `MAX_SEARCH_K` ist zudem in `vector`, `text` (10 000) und `types` (1 000) verschieden definiert. |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
+| 14.12.2026 | `707c2a3ab` | Einarbeitung SPEC-HO (nur Plan, kein Code): neue VEC-WP-60…63 in §8, E-7/E-8 in §10, §3, §5, §14. | – |
