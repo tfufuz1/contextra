@@ -1,6 +1,7 @@
 // FILE-CONTEXT
 // ZWECK: Layer-0 Ring-0 Unsafe-Insel für SIMD-Distanzkernel und Laufzeit-Dispatch.
-// INVARIANTEN: Safe Public API, zero panic, bytemuck/slice alignments.
+// INVARIANTEN: Safe Public API, zero panic, keine Ausrichtungsannahme für Byte-Eingaben
+// (Skalar liest per `f32::from_le_bytes`, SIMD per unaligned Load).
 // HOTSPOTS: lib.rs, kernels/, dispatch.rs
 
 //! # Crate `contextra-simd`
@@ -14,7 +15,7 @@
 //! mit einem einzigen CPU-Befehl auszuführen.
 //!
 //! **Verbindung im System:**
-//! - **Abhängigkeiten (normal):** `bytemuck`, `thiserror`. Optional: `contextra-types` (nur transitional via Feature `types-compat`).
+//! - **Abhängigkeiten (normal):** `thiserror`. Optional: `contextra-types` (nur transitional via Feature `types-compat`).
 //! - **Wird eingebunden von:** `contextra-vector` (Ring 1) zur Beschleunigung von Ähnlichkeitssuchen in Vektorindizes
 //!   (z. B. HNSW = Hierarchical Navigable Small World).
 //!

@@ -30,6 +30,7 @@ use contextra_simd::kernels::scalar::{
     euclidean_distance_scalar, euclidean_distance_sq_f32_u8, euclidean_distance_sq_u8_scalar,
     normalize_inplace,
 };
+use contextra_simd::{Dispatcher, SimdTarget};
 
 /// Simple deterministic linear congruential generator (LCG) for reproducible pseudo-random test inputs.
 struct DeterministicRng {
@@ -479,30 +480,78 @@ fn test_unaligned_slice_windows_u8() {
 
 #[test]
 // ANCHOR[contextra-simd:TEST-DIFF-UNALIGNED-BYTES]
-// Prüft Byte-Slices mit beliebigen Byte-Offsets auf korrekte Dekodierung und Distanz.
-fn test_unaligned_f32_bytes_slice_windows() {
+// Byte-Slices mit jeder Ausrichtung (Adresse mod 8), jedes Dispatch-Ziel, Randlängen
+// 0..=65 (mehr als 2 × größte Vektorbreite inklusive 4-fachem Unrolling).
+fn f32_bytes_unaligned_offsets() {
+    const MAX_DIM: usize = 65;
+    type Kernel = fn(&Dispatcher, &[f32], &[u8]) -> contextra_simd::Result<f32>;
+    type Reference = fn(&[f32], &[u8]) -> f32;
+    let metrics: [(&str, Kernel, Reference); 3] = [
+        (
+            "cosine",
+            Dispatcher::cosine_distance_f32_bytes,
+            cosine_distance_f32_bytes_scalar,
+        ),
+        (
+            "euclidean",
+            Dispatcher::euclidean_distance_f32_bytes,
+            euclidean_distance_f32_bytes_scalar,
+        ),
+        (
+            "dot",
+            Dispatcher::dot_product_distance_f32_bytes,
+            dot_product_f32_bytes_scalar,
+        ),
+    ];
+    let targets = [
+        SimdTarget::Auto,
+        SimdTarget::Scalar,
+        SimdTarget::Avx2,
+        SimdTarget::Avx512,
+        SimdTarget::Neon,
+    ];
+
     let mut rng = DeterministicRng::with_seed(0x0123_4567_89AB_CDEF);
+    let a = rng.gen_f32_vec(MAX_DIM, -5.0, 5.0);
+    let b: Vec<u8> = rng
+        .gen_f32_vec(MAX_DIM, -5.0, 5.0)
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    let mut buf = vec![0u8; b.len() + 16];
+    // Erster Index, dessen Adresse durch 8 teilbar ist.
+    let base = (8 - buf.as_ptr() as usize % 8) % 8;
 
-    let buf_a = rng.gen_f32_vec(300, -5.0, 5.0);
-    let buf_b = rng.gen_f32_vec(300, -5.0, 5.0);
-    let buf_b_bytes: Vec<u8> = buf_b.iter().flat_map(|x| x.to_le_bytes()).collect();
+    for target in targets {
+        let dispatcher = Dispatcher::new(target);
+        // Nicht von dieser CPU gemeldete Ziele liefern `Err` und entfallen.
+        if dispatcher.cosine_distance_f32_bytes(&[], &[]).is_err() {
+            assert!(!matches!(target, SimdTarget::Auto | SimdTarget::Scalar));
+            continue;
+        }
+        for offset in 0..8 {
+            for dim in 0..=MAX_DIM {
+                let start = base + offset;
+                buf[start..start + dim * 4].copy_from_slice(&b[..dim * 4]);
+                let unaligned = &buf[start..start + dim * 4];
+                assert_eq!(unaligned.as_ptr() as usize % 8, offset);
 
-    for offset in 1..=7 {
-        for dim in [16, 32, 64, 128] {
-            let a = &buf_a[offset..offset + dim];
-            let b_bytes = &buf_b_bytes[offset * 4..(offset + dim) * 4];
-
-            let cos_s = cosine_distance_f32_bytes_scalar(a, b_bytes);
-            let cos_d = cosine_distance_f32_bytes(a, b_bytes).unwrap();
-            assert!((cos_s - cos_d).abs() <= 1e-4 * cos_s.abs().max(cos_d.abs()).max(1.0));
-
-            let euc_s = euclidean_distance_f32_bytes_scalar(a, b_bytes);
-            let euc_d = euclidean_distance_f32_bytes(a, b_bytes).unwrap();
-            assert!((euc_s - euc_d).abs() <= 1e-3 * euc_s.abs().max(euc_d.abs()).max(1.0));
-
-            let dot_s = dot_product_f32_bytes_scalar(a, b_bytes);
-            let dot_d = dot_product_distance_f32_bytes(a, b_bytes).unwrap();
-            assert!((dot_s - dot_d).abs() <= 1e-3 * dot_s.abs().max(dot_d.abs()).max(1.0));
+                for (name, kernel, reference) in metrics {
+                    let a = &a[..dim];
+                    let got = kernel(&dispatcher, a, unaligned).unwrap();
+                    let same_target = kernel(&dispatcher, a, &b[..dim * 4]).unwrap();
+                    assert_eq!(
+                        got.to_bits(),
+                        same_target.to_bits(),
+                        "{name} {target:?} offset {offset} dim {dim}: Ausrichtung ändert Ergebnis"
+                    );
+                    let want = reference(a, unaligned);
+                    assert!(
+                        (got - want).abs() <= 1e-3 * got.abs().max(want.abs()).max(1.0),
+                        "{name} {target:?} offset {offset} dim {dim}: {got} != {want}"
+                    );
+                }
+            }
         }
     }
 }
