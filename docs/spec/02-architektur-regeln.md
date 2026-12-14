@@ -28,7 +28,7 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-mcp` | 4/C | MCP über Stdio, drei Rechte-Stufen (§8.8) | `contextra`, `ports`, `types` | `contextra`, `types` | umbauen (`D-142`) | ✔ | ◐ | ◐ | – | `F1.8` |
 | `contextra-cli` | 4/C | Binary `contextra` (CLI, `mcp`, `ingest-worker`) | `contextra`, `infer-http`, `mcp`, `ports` | `contextra`, `mcp` | ausbauen (`D-143`) | ✔ | ◐ | ✗ | – | `F0.4` |
 | `contextra-testkit` | T | Mocks, `CrashVfs`, `FaultVfs`, Referenzmodell, Crash-Matrix, Port-Vertragstests | `ports`, `types` | `ports`, `types` | behalten (`D-145`) | ✔ | ✔ | ✔ | – | `V0` |
-| `contextra-bench` | T | Mikro-, `redb`- und End-to-End-Benchmarks, Experimente `E-*` | `engine`, `ports`, `store`, `text`, `types`, `vector` | ohne `rank` | behalten (`D-148`) | ✔ | ✔ | ◐ | ◐ | `V1` |
+| `contextra-bench` | T | Mikro-, `redb`- und End-to-End-Benchmarks, Experimente `E-*` | `engine`, `store`, `types`, `vector` | ohne `rank` | behalten (`D-148`) | ✔ | ✔ | ◐ | ◐ | `V1` |
 | `tests/arch` | T | Architektur-, Unsafe-, Kanten-, `D-93`-, `D-94`-Gates | – | – | behalten (`D-146`) | ✔ | ✔ | ✔ | – | `V0` |
 | `tests/e2e` | T | Produkt-Abnahme `E2E-0`…`E2E-3` gegen das Release-Binary | – | – | behalten (`D-147`) | ✔ | ✔ | ✗ | – | `F0.4` |
 

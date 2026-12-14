@@ -31,10 +31,8 @@ path = "src/bin/scale_100k.rs"
 
 [dependencies]
 contextra-types = { workspace = true }
-contextra-ports = { workspace = true }
 contextra-store = { workspace = true }
 contextra-vector = { workspace = true }
-contextra-text = { workspace = true }
 contextra-engine = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
@@ -51,6 +49,7 @@ name = "competitive_kv"
 harness = false
 
 [dev-dependencies]
+contextra-ports = { workspace = true }
 contextra-sys = { workspace = true }
 criterion = { workspace = true }
 libc = "0.2"
