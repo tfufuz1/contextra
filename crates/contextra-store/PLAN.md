@@ -49,6 +49,14 @@ Zählung am HEAD: 89 Dateien und 41 542 Zeilen in `src/`, 26 249 Zeilen `tests/`
 - **V-4** Die 19 Tests des Targets `fault` laufen nur mit `--features fault-injection`; ein nacktes `cargo test` überspringt sie still.
 - **V-5** `lsm/recovery.rs` hat 1 041 Zeilen, davon `open_full` ab Zeile 196 (rund 845 Zeilen). Sieben Konstruktoren (`recovery.rs:159–196`, `engine.rs:78–97`).
 
+### SPEC-HO (Einarbeitung 14.12.2026)
+
+| Paket | E | C | T | M |
+| --- | --- | --- | --- | --- |
+| A4 (16) | ✔ | ✗ | ✗ | – |
+| B4 (17, 18) | – (wartet auf Entscheidung) | ✗ | ✗ | – |
+| C0, Fuzz (19) | ✔ | ✗ | ✗ | – |
+
 ## 4. Abhängigkeiten
 
 | Richtung | Am HEAD | Ziel |
@@ -131,6 +139,8 @@ Durability: jeder Pfad, der WAL-Segmente entfernt, sichert vorher die Sichten bi
 
 `I-STO-1…6` sind im Repo nicht definiert (`SB-27`); sie werden nicht erfunden. Garantiegrenzen: `delete` ist keine physische Löschung (`D-101`); Vektoren gelten als Klartext (`D-125`); SST-Schlüsselgrenzen sind trotz Verschlüsselung lesbar (`SB-22`).
 
+SPEC-HO: Schritt 18 berührt die Recovery-Regeln `D-81`, `D-91`, `D-96` (Torn gegen sauberes Ende); Wächter `zero_tail_is_clean_eof`, Crash-Matrix und Fuzz-Ziel.
+
 ## 9. Öffentliche API
 
 Soll-Fassade: `LsmStorage::{open, open_with, submit_commit, pin_current, watch_visible_seq, resolve_time_at, multi_get_at, scan_*, flush, close, health, open_report, erasure_kernel, file_leases, discard_quarantine, set_clock, set_metrics_sink}`, `LsmConfig`, `StoreEnv` und `RealFs` (Test-Naht), `StoreErasureKernel`, `StoreErasureConfig`, `BootReport`, `inspect_wal_dir`, `repair_wal_dir`. Alles andere wird `pub(crate)`. Obergrenze 250 mit sinkender Ratsche.
@@ -163,6 +173,10 @@ Ein Schritt = ein Commit auf `main`. Test zuerst, rot aus dem genannten Grund. S
 | 13 | RP-9 | Altpfad löschen: `txn/buffer.rs`, `commit_internal`, Schreibmethoden des Ports | Arch-Zähler Aufrufer außerhalb `store`/`testkit` = 0 | `TxBuffer` existiert nicht mehr; `loom_txn` grün | L | blockiert: 16 Treffer `begin_transaction` in Engine-Tests, `text`, `checkpoint` |
 | 14 | P7.1 | API ≤ 250 | Zähltest (rot: 483) | grün | M | nach 9, 12, 13 |
 | 15 | `Q10`, `Q11` | Vorlagen zu `SB-22` und `SB-24` | – | Entscheidung liegt vor | S | **nur Vorlage, kein Code** |
+| 16 | SPEC-HO A4 | Aktor übernimmt und prüft die Generation aus `StagedOp::Retire` (`MFW5` `Retire` trägt `gen` bereits, `wal/mfw5.rs`; kein Formatwechsel). Rev. 14: `store` ist eingefroren (nur Fehlerbehebung, `D-155`); Umsetzung als Fehlerbehebung vor dem ersten Aufrufer von `compact_collection` | `retire_with_stale_generation_is_rejected` | `cargo test -p contextra-store --locked` | M | wartet auf Entscheidung, falls nicht als Fehlerbehebung eingestuft |
+| 17 | SPEC-HO B4/0 | Baseline messen: realer Pfad `write_wal_batch` (`lsm/actor.rs`) über `StoreIo`/`VfsFile`, wachsende Datei + `sync_all` gegen vorab gefüllte + `sync_data` (die frühere Messung lief über `io_seam/append_file.rs`, falscher Pfad). Nur Messung, kein Produktionscode | Bench fehlt | Ergebnis in `evidence/`, gemessener Faktor gegen Baseline | S | Go/No-Go: wartet auf Entscheidung (Vorschlag der SPEC-HO: Faktor ≥ 1,3 auf ext4 ohne Rückschritt auf macOS `F_FULLFSYNC` und Windows, als Hypothese) |
+| 18 | SPEC-HO B4 | Nur bei Go: Null-Vorabfüllung (Nullen, kein `fallocate`), `inspect_frame_slice` wertet „Nullen bis EOF“ als sauberes Ende ohne Zähler, alle Längenleser nutzen die logische Länge; zuvor in Teilschritte unter 400 Zeilen zerlegen | `zero_tail_is_clean_eof` (rot: `Torn`), Crash-Matrix, danach `verify-erased` | Crash-Matrix und Fuzz aus Schritt 19 grün | L | wartet auf Entscheidung (Formatverhalten auf der Platte) |
+| 19 | SPEC-HO C | C0: vorhandene Loom-Tests (`loom_txn`, `loom_gate`, `loom_budget`) und die volle Testsuite einmal laufen lassen, Lücken benennen; Fuzz-Ziel für `inspect_frame_slice` | Fuzz-Ziel fehlt | `RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_txn` und `--test loom_gate` grün; 60 s Fuzz ohne Fund | M | keiner (Tests, mit D-155 vereinbar) |
 
 Reihenfolge: 4 → 5 → 8; 7 unabhängig; 9 nach 7; 10 und 11 frei (6 erledigt); 12 bis 14 zuletzt.
 
@@ -206,6 +220,7 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 | `contextra-checkpoint` | `file_leases()`, Schicht `Checkpoints` | `crates/contextra-checkpoint/PLAN.md` §14 |
 | `contextra-text` | letzter Produktionsnutzer des Altpfads | `crates/contextra-text/PLAN.md` §14 |
 | `contextra-testkit` | Crash-Matrix-Tabelle | `crates/contextra-testkit/PLAN.md` §14 |
+| `contextra-ports` | SPEC-HO A4: Schritt 16 nach `ports` 17 | `crates/contextra-ports/PLAN.md` §14 |
 
 ## 15. Änderungsprotokoll
 
@@ -258,3 +273,4 @@ Property: Restore ≡ Replay, Live ≡ Replay über Insert/Retire/Cutover, Segme
 - 2026-12-12 AP-4 (`SB-34`): `lsm/health.rs` führt je Ursache ein eigenes Bit; kein Erfolg überschreibt mehr den Fehler einer anderen Quelle. Neu: `StorageHealth::DiskFull` (`DEC-38`); Segment-Merge-Fehler erscheinen als `FlushFailing`, ENOSPC im Merge setzt `ReadOnlyDegraded` (`R-10`). Rot zuerst: 3 Tests (`erasure_kernel_e2e`, `enospc_recovery`, `wps_flush_delta`). Offen: Fehler der SSTable-Compaction-Schleife und Budgetdruck erscheinen nicht in `health()`. Partner `engine`: liest `health()` noch nicht.
 - 2026-12-12 Übergabe: Paketstand AP-0…AP-14 und die offene Rückfrage zu `SB-37` (nicht ohne Zustimmung umsetzen) stehen in `HANDOFF.md` §0. Nächstes Paket: AP-5 (`RESERVE`, `SB-20`).
 - 2026-12-13: Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code.
+- 14.12.2026: Einarbeitung SPEC-HO (nur Plan, kein Code): neue Schritte 16–19, §3, §8, §14; „Vorrang: Rev. 14“ unverändert.
