@@ -47,9 +47,9 @@ Offene Fehler (in „Revision 3“ als behoben geführt, am Code nachgeprüft of
 | ✔ F-5 | `available_space`/`classify_filesystem` versagten bei fehlendem relativem Pfad | `tests/relative_pfade.rs` |
 | ✔ F-6 | `sweep_stale_tmp` löschte Temp-Dateien längerer Zielnamen | `sweep_spares_longer_target_names` |
 | ✔ F-7 | Fehlerinjektion war prozessweit und traf parallele Tests | `injected_fault_stays_in_its_thread` |
-| F-8 | Windows: Crate kompilierte nicht (`DRIVE_REMOTE`) | Cross-`clippy` |
-| F-9 | Windows: unausgerichtete Puffer für `TOKEN_USER`/`ACL` (undefiniertes Verhalten) | Cross-`clippy`, nicht ausgeführt |
-| F-10 | Windows: `available_space` meldete `u64::MAX`; ACL-Prüfung akzeptierte jeden ACE-Typ; `sync_and_publish` synchronisierte ein Nur-Lese-Handle | Cross-`clippy`, nicht ausgeführt |
+| ✔ F-8 | Windows: Crate kompilierte nicht (`DRIVE_REMOTE`) | Cross-`clippy` |
+| ✔ F-9 | Windows: unausgerichtete Puffer für `TOKEN_USER`/`ACL` (undefiniertes Verhalten) | Cross-`clippy`, nicht ausgeführt |
+| ✔ F-10 | Windows: `available_space` meldete `u64::MAX`; ACL-Prüfung akzeptierte jeden ACE-Typ; `sync_and_publish` synchronisierte ein Nur-Lese-Handle | Cross-`clippy`, nicht ausgeführt |
 
 ## 4. Abhängigkeiten
 
@@ -193,3 +193,4 @@ Nächster Schritt: 6a, danach 9 und 7.
 | 14.12.2026 | Basis `12fd4a434` | F-4, F-5 behoben (tests/relative_pfade.rs vorher rot); ES-1/ES-2: `write_atomic` delegiert an `durable.rs`, ein `fsync`-Primitiv | ES-1 bis ES-7 |
 | 14.12.2026 | Basis `12fd4a434` | F-6 behoben: `sweep` verlangt numerische PID und Folgenummer (Tests vorher rot); Fixtures auf das echte Namensschema | ES-1 bis ES-7 |
 | 14.12.2026 | Basis `12fd4a434` | F-7 behoben: Fehlerinjektion je Thread mit RAII-Guard (Rot-Lauf riss vier fremde Tests mit) | ES-1 bis ES-7 |
+| 14.12.2026 | Basis `12fd4a434` | F-8 bis F-10, ES-5 behoben; Beleg nur Cross-`clippy` (windows-gnu), nicht ausgeführt | ES-1 bis ES-7 |

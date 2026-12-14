@@ -128,8 +128,9 @@ fn classify_os_fs(path: &Path) -> SysFsClass {
 fn classify_os_fs(path: &Path) -> SysFsClass {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
-        GetDriveTypeW, GetVolumeInformationW, GetVolumePathNameW, DRIVE_REMOTE,
+        GetDriveTypeW, GetVolumeInformationW, GetVolumePathNameW,
     };
+    use windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE;
 
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut root = [0u16; 261];

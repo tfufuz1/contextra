@@ -177,10 +177,40 @@ pub fn available_space(path: &Path) -> std::io::Result<u64> {
         #[allow(clippy::unnecessary_cast)]
         Ok((stat.f_bavail as u64).saturating_mul(frsize))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+        let mut probe = crate::probe::nearest_existing(path);
+        // Die API verlangt ein Verzeichnis.
+        if probe.is_file() {
+            probe = probe
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+        }
+        let wide: Vec<u16> = probe.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut available = 0u64;
+        // SAFETY: `wide` ist nullterminiert, `available` ein gültiger Zeiger; die übrigen
+        // Ausgaben sind optional und Null.
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut available,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(available)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
-        Ok(u64::MAX)
+        Err(std::io::ErrorKind::Unsupported.into())
     }
 }
 

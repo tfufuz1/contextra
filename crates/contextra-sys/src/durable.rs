@@ -132,7 +132,14 @@ impl FsOps for RealFs {
         let file = opts.open(path)?;
         #[cfg(not(unix))]
         if private {
-            crate::acl_win32::set_restrictive_file_acl(path)?;
+            if let Err(e) = crate::acl_win32::set_restrictive_file_acl(path) {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; der Primärfehler hat Vorrang"
+                )]
+                let _ = std::fs::remove_file(path);
+                return Err(e);
+            }
         }
         Ok(file)
     }
@@ -301,7 +308,11 @@ pub fn unlink_durable(path: &Path) -> Result<(), DurableError> {
 
 /// Synchronisiert `tmp` (fsync) und veröffentlicht sie anschließend.
 pub fn sync_and_publish(tmp: &Path, dest: &Path) -> Result<(), DurableError> {
-    let file = File::open(tmp).map_err(err(DurableStep::SyncFile))?;
+    // Schreibendes Handle: `FlushFileBuffers` verweigert unter Windows Nur-Lese-Handles.
+    let file = OpenOptions::new()
+        .write(true)
+        .open(tmp)
+        .map_err(err(DurableStep::SyncFile))?;
     RealFs
         .sync_file(&file)
         .map_err(err(DurableStep::SyncFile))?;

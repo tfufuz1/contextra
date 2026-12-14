@@ -23,7 +23,7 @@
 //!   Prozesses übereinstimmt.
 //! - **Windows (Win32):** Erstellung und Verifikation einer DACL (Discretionary Access Control List), die
 //!   ausschließlich den SID (Security Identifier) des aktuellen Prozesses berechtigt und Vererbung blockiert.
-//! - **Andere Plattformen:** Best-Effort-Fallback (No-Op), falls weder Unix noch Windows vorliegen.
+//! - **Andere Plattformen:** `Unsupported` (fail-closed, ES-5).
 
 use std::path::Path;
 
@@ -133,12 +133,12 @@ impl Drop for TokenGuard {
 /// # Ablauf
 /// 1. Öffnet das Token des aktuellen Prozesses (`OpenProcessToken`) mit der Berechtigung `TOKEN_QUERY`.
 /// 2. Fragt mit `GetTokenInformation` zuerst die benötigte Puffergröße für die Benutzer-SID ab.
-/// 3. Allokiert einen Bytepuffer in exakt dieser Größe.
+/// 3. Allokiert einen auf 8 Byte ausgerichteten Puffer (`TOKEN_USER` enthält Zeiger).
 /// 4. Liest die Benutzerinformationen (`TokenUser`) in den Puffer ein und gibt ihn zusammen mit dem TokenGuard zurück.
 ///
 /// # Fehlerfälle
 /// Gibt einen [`std::io::Error`] zurück, wenn ein Windows-API-Aufruf fehlschlägt oder eine ungültige Pufferlänge liefert.
-fn get_process_owner_sid_buffer() -> std::io::Result<(TokenGuard, Vec<u8>)> {
+fn get_process_owner_sid_buffer() -> std::io::Result<(TokenGuard, Vec<u64>)> {
     use std::ptr::null_mut;
     use windows_sys::Win32::Foundation::{GetLastError, HANDLE};
     use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY};
@@ -162,7 +162,7 @@ fn get_process_owner_sid_buffer() -> std::io::Result<(TokenGuard, Vec<u8>)> {
                 "GetTokenInformation returned 0 length for TokenUser",
             ));
         }
-        let mut buffer = vec![0u8; len as usize];
+        let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
         if GetTokenInformation(
             token_handle,
             TokenUser,
@@ -221,7 +221,8 @@ pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> {
         let acl_size = std::mem::size_of::<ACL>()
             + std::mem::size_of::<ACCESS_ALLOWED_ACE>()
             + sid_len as usize;
-        let mut acl_buf = vec![0u8; acl_size];
+        // `ACL` verlangt DWORD-Ausrichtung; `u64` deckt sie ab.
+        let mut acl_buf = vec![0u64; acl_size.div_ceil(8)];
         let p_acl = acl_buf.as_mut_ptr() as *mut ACL;
 
         if InitializeAcl(p_acl, acl_size as u32, ACL_REVISION) == 0
@@ -288,6 +289,7 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
         DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR_CONTROL,
         SE_DACL_PROTECTED, TOKEN_USER,
     };
+    use windows_sys::Win32::System::SystemServices::ACCESS_ALLOWED_ACE_TYPE;
 
     let path_wide: Vec<u16> = path
         .as_os_str()
@@ -385,6 +387,13 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
         }
 
         let ace = p_ace as *const ACCESS_ALLOWED_ACE;
+        // Ein Verbots- oder Audit-Eintrag mit derselben SID berechtigt den Eigentümer nicht.
+        if u32::from((*ace).Header.AceType) != ACCESS_ALLOWED_ACE_TYPE {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "ACE is not an access-allowed entry",
+            ));
+        }
         let ace_sid = &(*ace).SidStart as *const u32 as *mut std::ffi::c_void;
 
         if EqualSid(owner_sid, ace_sid) == 0 {
@@ -400,18 +409,16 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
 
 #[cfg(not(any(unix, windows)))]
 // ANCHOR[contextra-sys:ACL-FALLBACK-001]
-/// Best-Effort-Fallback für Zielarchitekturen, die weder Unix noch Windows sind (No-Op).
-pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> {
-    let _ = path;
-    Ok(())
+/// Ohne Rechtemodell `Unsupported`: ein No-op würde Schutz vortäuschen (ES-5).
+pub fn set_restrictive_file_acl(_path: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(not(any(unix, windows)))]
 // ANCHOR[contextra-sys:ACL-FALLBACK-002]
-/// Best-Effort-Fallback für Zielarchitekturen, die weder Unix noch Windows sind (No-Op).
-pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
-    let _ = path;
-    Ok(())
+/// Ohne Rechtemodell `Unsupported` (ES-5).
+pub fn verify_file_acl_owner_only(_path: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 // ANCHOR[contextra-sys:ACL-TESTS-001]

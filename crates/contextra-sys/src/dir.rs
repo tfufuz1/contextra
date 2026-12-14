@@ -8,10 +8,12 @@
 //! Verzeichnis-Sync (`sync_dir`) mit plattformbewusstem Ergebnis [`DirSyncStatus`].
 
 use std::fmt;
+#[cfg(unix)]
 use std::fs::File;
 use std::io;
 use std::path::Path;
 
+#[cfg(unix)]
 use crate::durability::durable_flush_file;
 use crate::durable::{err, DurabilityState, DurableError, DurableStep, Poisoned};
 
