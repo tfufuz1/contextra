@@ -156,6 +156,17 @@ jobs:
             exit 1
           fi
 
+  simd-avx512:
+    name: Clippy & Test contextra-simd (simd-avx512)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # AVX-512 ist Default aus (D-130); ohne diesen Lauf würde der Code nie übersetzt.
+      - name: Clippy
+        run: cargo clippy -p contextra-simd --all-targets --features simd-avx512 --locked -- -D warnings
+      - name: Test
+        run: cargo test -p contextra-simd --features simd-avx512 --locked
+
   nightly-deep-checks:
     name: Nightly Loom & Miri Checks
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

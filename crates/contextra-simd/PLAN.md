@@ -38,7 +38,7 @@ Zählung am HEAD `dd639cc`: **9** Dateien unter `src/`, **3 955** Zeilen `src`, 
 | --- | --- | --- | --- | --- | --- |
 | AVX2/NEON/Skalar | ✔ | ✔ | ✔ | ◐ | `kernels/*`, Tests `kernel_reference_tests`, `differential_tests`, `simd_cross_validation`; Bench vorhanden |
 | SQ8-Kernels (`u8`) | ✔ | ✔ | ✔ | ✗ | `dispatch.rs:416…844`, Test `quantized_and_mixed_precision_tests` |
-| AVX-512 Default aus | ✔ | ✔ | ◐ | ✗ | R1 ohne AVX-512; Gate „≥ 1,2× AVX2“ ungemessen |
+| AVX-512 Default aus | ✔ | ✔ | ◐ | ✗ | Bis 14.12.2026 war das Feature wirkungslos, AVX-512 lief auf jeder CPU mit `avx512f`; jetzt sind Modul, Dispatch und Erkennung daran gebunden. Test `avx512_nur_mit_feature` kann nur auf AVX-512-Geräten rot werden. Gate „≥ 1,2× AVX2“ ungemessen |
 | NaN-Prüfung an der Einfügegrenze | ✔ | ✔ | ✔ | ✗ | Kernels prüfen nicht (Test `no_finite_check_in_kernels`); Prüfung in `vector` (`insert_nan_rejected`); Bench-Gate 384 d wegen Hostlast (≈ 7 auf 8 Kernen, Streuung Faktor 3–7) nicht belastbar |
 | Dispatch einmalig, ohne globalen Mutable-State | ✔ | ✔ | ✔ | – | `OnceLock<SimdTarget>` (`dispatch.rs:83`); Override nur `#[cfg(test)]` und thread-lokal |
 | ohne `bytemuck` | ✔ | ✔ | ✔ | – | Abhängigkeit entfernt; Byte-Ausrichtung durch `f32_bytes_unaligned_offsets` belegt (AVX-512 und NEON auf dem Prüfhost nicht ausgeführt) |
@@ -177,3 +177,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 14.12.2026 | `55fa03c27` | Schritt 3 (`RP-1`): `bytemuck` entfernt; Test `f32_bytes_unaligned_offsets` ersetzt `test_unaligned_f32_bytes_slice_windows` (dessen Slices waren immer 4-Byte-ausgerichtet). Auf ausdrücklichen Auftrag trotz Rev.-14-Ruhe (§10) | D-130 |
 | 14.12.2026 | `e47b91c19` | Schritt 4 (`F1.5`): Feature `types-compat` und Kante zu `contextra-types` entfernt; Wurzel-`capabilities.toml` auf `may_depend_on = []`. SPEC §3.1 nennt weiter `types (opt.)` als erlaubt (geschützt, nicht geändert) | D-130 |
 | 14.12.2026 | `683d038c1` | Schritt 5 (`F0.5`): SAFETY-Gate und CI-Schritt „Miri (contextra-simd)“; Begründungsblock statt 3-Zeilen-Regel; `allow(clippy::missing_safety_doc)` entfernt | D-130 |
+| 14.12.2026 | `3d334701f` | Fehlerbehebung zu D-130: `simd-avx512` bindet Modul, Dispatch und Erkennung; CI-Job mit Feature | D-130 |

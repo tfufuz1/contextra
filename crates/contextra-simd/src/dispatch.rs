@@ -160,7 +160,7 @@ impl KernelTable {
                 table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
                 Ok(table)
             }
-            #[cfg(target_arch = "x86_64")]
+            #[cfg(all(target_arch = "x86_64", feature = "simd-avx512"))]
             SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
                 table.selection.f32_backend = "avx512";
                 table.selection.f32_bytes_backend = "avx512";
@@ -235,6 +235,7 @@ pub fn detect_best_target() -> SimdTarget {
 
             #[cfg(target_arch = "x86_64")]
             {
+                #[cfg(feature = "simd-avx512")]
                 if is_x86_feature_detected!("avx512f") {
                     return SimdTarget::Avx512;
                 }
@@ -258,6 +259,7 @@ pub fn detect_best_target() -> SimdTarget {
     {
         #[cfg(target_arch = "x86_64")]
         {
+            #[cfg(feature = "simd-avx512")]
             if is_x86_feature_detected!("avx512f") {
                 return SimdTarget::Avx512;
             }
@@ -1071,6 +1073,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "simd-avx512")]
     #[test]
     fn test_forced_avx512_if_available() -> Result<()> {
         let _guard = OverrideGuard::new();
@@ -1323,6 +1326,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "simd-avx512")]
     #[test]
     fn test_direct_avx512bw_u8_kernels_vs_scalar() -> Result<()> {
         #[cfg(target_arch = "x86_64")]
@@ -1344,6 +1348,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "simd-avx512")]
     #[test]
     fn test_direct_avx512vnni_u8_kernels_vs_scalar() -> Result<()> {
         #[cfg(target_arch = "x86_64")]

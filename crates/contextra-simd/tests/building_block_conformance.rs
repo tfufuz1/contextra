@@ -81,3 +81,16 @@ fn test_building_block_byte_slice_and_trusted_fast_path() -> Result<(), SimdErro
 
     Ok(())
 }
+
+/// `D-130`: AVX-512 ist ohne Feature `simd-avx512` aus. Rot wird der Test nur auf einer CPU mit
+/// `avx512f`; auf anderen Geräten liefert `Err` schon die fehlende CPU-Erkennung.
+#[cfg(not(feature = "simd-avx512"))]
+#[test]
+fn avx512_nur_mit_feature() {
+    use contextra_simd::{dispatch::detect_best_target, Dispatcher, SimdTarget};
+
+    assert_ne!(detect_best_target(), SimdTarget::Avx512);
+    assert!(Dispatcher::new(SimdTarget::Avx512)
+        .dot_product_u8(&[1], &[1])
+        .is_err());
+}

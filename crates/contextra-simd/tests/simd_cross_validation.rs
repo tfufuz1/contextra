@@ -493,6 +493,7 @@ proptest! {
         }
 
         #[cfg(target_arch = "x86_64")]
+        #[cfg(feature = "simd-avx512")]
         if std::arch::is_x86_feature_detected!("avx512f") {
             let disp_avx512 = contextra_simd::Dispatcher::new(contextra_simd::SimdTarget::Avx512);
             prop_assert_eq!(disp_avx512.dot_product_u8(a, b).expect("avx512 dot_u8"), exp_dot);
