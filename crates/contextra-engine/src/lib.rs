@@ -30,6 +30,10 @@ pub(crate) mod collection;
 pub(crate) mod commit;
 pub(crate) mod engine;
 pub(crate) mod erasure;
+#[expect(
+    dead_code,
+    reason = "Instrumentierung noch nicht verdrahtet (docs/fehlerinventar.md EN-MET-1)"
+)]
 pub(crate) mod metrics_names;
 pub(crate) mod packer;
 pub mod search;

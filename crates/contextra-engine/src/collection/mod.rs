@@ -25,7 +25,7 @@ use contextra_types::{
 
 use crate::apply::EngineApplier;
 use crate::commit::prepare::{
-    prepare_delete, prepare_manifest_without, prepare_write, PARTIALLY_ERASED,
+    prepare_delete, prepare_manifest_without, prepare_write, WriteTarget, PARTIALLY_ERASED,
 };
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
 use crate::engine::read_binding;
@@ -206,11 +206,13 @@ impl CollectionHandle {
         let vectors_changed = self.vectors_changed(existing_manifest.as_ref(), write);
 
         let prepared = prepare_write(
-            self.tenant,
-            self.col,
-            self.current_gen(),
-            &self.name,
-            self.expected_dim,
+            WriteTarget {
+                tenant: self.tenant,
+                col: self.col,
+                gen: self.current_gen(),
+                name: &self.name,
+                dim: self.expected_dim,
+            },
             write,
             existing_manifest.as_ref(),
             vectors_changed,

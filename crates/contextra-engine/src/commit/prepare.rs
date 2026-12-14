@@ -111,20 +111,33 @@ fn encode_chunks(doc_key: &DocKey, chunks: &[IngestChunk]) -> Result<Vec<Vec<u8>
     Ok(out)
 }
 
+/// Zielcollection eines Schreibvorgangs: Katalogkoordinaten und Eingabevertrag.
+#[derive(Clone, Copy)]
+pub(crate) struct WriteTarget<'a> {
+    pub tenant: TenantId,
+    pub col: CatalogColId,
+    pub gen: contextra_types::GenerationId,
+    pub name: &'a CollectionName,
+    pub dim: u32,
+}
+
 /// Bereitet ein `insert` oder `upsert` als einzelnen [`PreparedCommit`] vor (`D-88`).
 ///
 /// `existing` ist das unter Pin gelesene aktuelle Manifest (falls vorhanden).
 pub(crate) fn prepare_write(
-    tenant: TenantId,
-    col: CatalogColId,
-    gen: contextra_types::GenerationId,
-    expected_collection: &CollectionName,
-    expected_dim: u32,
+    target: WriteTarget<'_>,
     write: &DocumentWrite,
     existing: Option<&DocumentManifest>,
     vectors_changed: bool,
 ) -> Result<Option<PreparedCommit>> {
-    validate_write(write, expected_collection, expected_dim)?;
+    let WriteTarget {
+        tenant,
+        col,
+        gen,
+        name,
+        dim,
+    } = target;
+    validate_write(write, name, dim)?;
 
     let acl_set: BTreeSet<String> = write
         .acl_labels
@@ -224,7 +237,7 @@ pub(crate) fn prepare_write(
                 let idx_u32 = u32::try_from(idx).map_err(|_| {
                     ContextraError::InvalidInput("Chunk-Anzahl überschreitet u32".into())
                 })?;
-                let vector = chunk.vector.as_ref().map(|v| (expected_dim, v.clone()));
+                let vector = chunk.vector.as_ref().map(|v| (dim, v.clone()));
                 ops.push(StagedOp::PutChunk {
                     tenant,
                     col,
@@ -382,6 +395,16 @@ mod tests {
         }
     }
 
+    fn target(name: &CollectionName) -> WriteTarget<'_> {
+        WriteTarget {
+            tenant: TenantId::SYSTEM,
+            col: CatalogColId(1),
+            gen: GenerationId(0),
+            name,
+            dim: 2,
+        }
+    }
+
     #[test]
     fn validate_write_rejects_invalid_inputs() {
         let col = CollectionName::try_new("default").unwrap();
@@ -474,77 +497,32 @@ mod tests {
         // Absent bei vorhandenem Manifest -> Conflict
         w.expected_version = ExpectedVersion::Absent;
         assert!(matches!(
-            prepare_write(
-                TenantId::SYSTEM,
-                CatalogColId(1),
-                GenerationId(0),
-                &col,
-                2,
-                &w,
-                Some(&existing),
-                false
-            ),
+            prepare_write(target(&col), &w, Some(&existing), false),
             Err(ContextraError::Conflict(_))
         ));
 
         // Exactly falsch -> Conflict; Exactly auf fehlendem Dokument -> Conflict
         w.expected_version = ExpectedVersion::Exactly(2);
         assert!(matches!(
-            prepare_write(
-                TenantId::SYSTEM,
-                CatalogColId(1),
-                GenerationId(0),
-                &col,
-                2,
-                &w,
-                Some(&existing),
-                false
-            ),
+            prepare_write(target(&col), &w, Some(&existing), false),
             Err(ContextraError::Conflict(_))
         ));
         assert!(matches!(
-            prepare_write(
-                TenantId::SYSTEM,
-                CatalogColId(1),
-                GenerationId(0),
-                &col,
-                2,
-                &w,
-                None,
-                false
-            ),
+            prepare_write(target(&col), &w, None, false),
             Err(ContextraError::Conflict(_))
         ));
 
         // Unverändert -> NoOp (None)
         w.expected_version = ExpectedVersion::Exactly(3);
-        assert!(prepare_write(
-            TenantId::SYSTEM,
-            CatalogColId(1),
-            GenerationId(0),
-            &col,
-            2,
-            &w,
-            Some(&existing),
-            false
-        )
-        .unwrap()
-        .is_none());
+        assert!(prepare_write(target(&col), &w, Some(&existing), false)
+            .unwrap()
+            .is_none());
 
         // Nur Metadaten/ACL geändert -> PutManifestOnly
         w.acl_labels = BTreeSet::from([Box::from("team-a")]);
-        let prep = prepare_write(
-            TenantId::SYSTEM,
-            CatalogColId(1),
-            GenerationId(0),
-            &col,
-            2,
-            &w,
-            Some(&existing),
-            false,
-        )
-        .unwrap()
-        .unwrap();
+        let prep = prepare_write(target(&col), &w, Some(&existing), false)
+            .unwrap()
+            .unwrap();
         assert_eq!(prep.next_version, 4);
 
         // prepare_manifest_without: fremder Slot -> None
