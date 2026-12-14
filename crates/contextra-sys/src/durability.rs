@@ -34,24 +34,33 @@ use std::path::Path;
 use crate::dir::DirSyncStatus;
 use crate::error::{Error, Result};
 
+/// Fehlerinjektion je Thread (F-7): parallel laufende Tests sehen nichts davon.
 #[cfg(test)]
 pub(crate) mod fault_injection {
-    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+    use std::cell::Cell;
 
-    static FAIL_FSYNC: AtomicBool = AtomicBool::new(false);
-    static INJECTED_ERRNO: AtomicI32 = AtomicI32::new(libc::EIO);
-
-    pub fn set_fail_fsync(fail: bool, errno: i32) {
-        FAIL_FSYNC.store(fail, Ordering::SeqCst);
-        INJECTED_ERRNO.store(errno, Ordering::SeqCst);
+    thread_local! {
+        static INJECTED_ERRNO: Cell<Option<i32>> = const { Cell::new(None) };
     }
 
-    pub fn should_fail_fsync() -> Option<i32> {
-        if FAIL_FSYNC.load(Ordering::SeqCst) {
-            Some(INJECTED_ERRNO.load(Ordering::SeqCst))
-        } else {
-            None
+    /// Lässt jeden `fsync` dieses Threads mit `errno` scheitern, bis der Guard fällt.
+    pub(crate) struct FailFsync;
+
+    impl FailFsync {
+        pub(crate) fn new(errno: i32) -> Self {
+            INJECTED_ERRNO.set(Some(errno));
+            Self
         }
+    }
+
+    impl Drop for FailFsync {
+        fn drop(&mut self) {
+            INJECTED_ERRNO.set(None);
+        }
+    }
+
+    pub(crate) fn should_fail_fsync() -> Option<i32> {
+        INJECTED_ERRNO.get()
     }
 }
 
@@ -432,7 +441,7 @@ mod tests {
         durable_file.sync_data()?;
         assert!(!durable_file.is_poisoned());
 
-        fault_injection::set_fail_fsync(true, libc::EIO);
+        let fault = fault_injection::FailFsync::new(libc::EIO);
 
         let sync_res = durable_file.sync_all();
         assert!(sync_res.is_err());
@@ -443,7 +452,7 @@ mod tests {
 
         assert!(durable_file.is_poisoned());
 
-        fault_injection::set_fail_fsync(false, 0);
+        drop(fault);
 
         let follow_up_sync = durable_file.sync_all();
         assert!(matches!(follow_up_sync, Err(Error::HandlePoisoned)));
@@ -471,6 +480,16 @@ mod tests {
         assert!(f.write_all(b"y").is_err());
         assert!(f.is_poisoned());
         assert!(matches!(f.sync_all(), Err(Error::HandlePoisoned)));
+    }
+
+    /// F-7: Eine Injektion darf parallel laufende Tests nicht treffen.
+    #[test]
+    fn injected_fault_stays_in_its_thread() {
+        let file = tempfile::tempfile().unwrap();
+        let _fault = fault_injection::FailFsync::new(libc::EIO);
+        assert!(durable_flush_file(&file, true).is_err());
+        let other = std::thread::scope(|s| s.spawn(|| durable_flush_file(&file, true)).join());
+        assert!(other.unwrap().is_ok());
     }
 
     #[test]
