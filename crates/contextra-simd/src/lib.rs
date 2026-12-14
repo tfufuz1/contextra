@@ -15,7 +15,7 @@
 //! mit einem einzigen CPU-Befehl auszuführen.
 //!
 //! **Verbindung im System:**
-//! - **Abhängigkeiten (normal):** `thiserror`. Optional: `contextra-types` (nur transitional via Feature `types-compat`).
+//! - **Abhängigkeiten (normal):** `thiserror`. Keine internen Crates.
 //! - **Wird eingebunden von:** `contextra-vector` (Ring 1) zur Beschleunigung von Ähnlichkeitssuchen in Vektorindizes
 //!   (z. B. HNSW = Hierarchical Navigable Small World).
 //!

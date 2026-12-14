@@ -16,12 +16,10 @@ klasse = "A"
 [features]
 default = ["std"]
 std = []
-types-compat = ["dep:contextra-types"]
 simd-avx512 = []
 
 [dependencies]
 thiserror = { workspace = true }
-contextra-types = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest = "1.4"

@@ -42,12 +42,11 @@ Zählung am HEAD `dd639cc`: **9** Dateien unter `src/`, **3 955** Zeilen `src`, 
 | NaN-Prüfung an der Einfügegrenze | ✔ | ✔ | ✔ | ✗ | Kernels prüfen nicht (Test `no_finite_check_in_kernels`); Prüfung in `vector` (`insert_nan_rejected`); Bench-Gate 384 d wegen Hostlast (≈ 7 auf 8 Kernen, Streuung Faktor 3–7) nicht belastbar |
 | Dispatch einmalig, ohne globalen Mutable-State | ✔ | ✔ | ✔ | – | `OnceLock<SimdTarget>` (`dispatch.rs:83`); Override nur `#[cfg(test)]` und thread-lokal |
 | ohne `bytemuck` | ✔ | ✔ | ✔ | – | Abhängigkeit entfernt; Byte-Ausrichtung durch `f32_bytes_unaligned_offsets` belegt (AVX-512 und NEON auf dem Prüfhost nicht ausgeführt) |
-| Feature `types-compat` | ✗ | ◐ | – | – | `From<DistanceMetric> for contextra_types::DistanceMetric` in `metric.rs`; **kein Crate aktiviert das Feature** (`vector` nutzt `contextra-simd` ohne Feature); `capabilities.fragment.toml`: `transitional` mit Entfernung „Welle 6“ |
+| Feature `types-compat` entfernt | ✔ | ✔ | ✔ | – | Abbildung `DistanceMetric`/`SimdError` liegt in `vector/src/distance.rs` |
 | SAFETY-Lückenlosigkeit | ✔ | ◐ | ✗ | – | 314 `SAFETY` bei 329 Treffern; kein Gate prüft Blöcke einzeln |
 
 **Bekannte Defekte und Abweichungen:**
 
-- `types-compat` hat keinen Nutzer. `DistanceMetric` existiert doppelt (`simd::DistanceMetric`, `types::DistanceMetric`); die Abbildung geschieht heute in `vector/src/distance.rs` (`map_simd_metric`).
 - `dispatch.rs` (1 442 Zeilen) enthält neben dem Dispatcher je Kernel zwei Wrapper (Methode und freie Funktion). Das ist wiederholter Code (Kandidat für ein Makro oder Entfernen der freien Funktionen); nur mit Messung und ohne `pub`-Bruch, solange `vector` die freien Funktionen nutzt.
 - Messungen: AVX-512-Gerät steht nicht zur Verfügung; 384-d-Bench ist unter Last unbrauchbar. Keine Zahl behaupten (`D-117`).
 
@@ -55,7 +54,7 @@ Zählung am HEAD `dd639cc`: **9** Dateien unter `src/`, **3 955** Zeilen `src`, 
 
 | Richtung | Am HEAD | Ziel | Grund |
 | --- | --- | --- | --- |
-| intern | `contextra-types` (optional, Feature `types-compat`) | **keine** | Ring-0-Klasse A: `may_depend_on = []` |
+| intern | **keine** | **keine** | Ring-0-Klasse A: `may_depend_on = []` |
 | Nutzer | `contextra-vector` | `contextra-vector` | – |
 | extern | `thiserror` | nur `thiserror` | Wurzel `RP-1` |
 | dev | `proptest`, `criterion`, `simsimd` | wie heute | Referenz- und Kreuzvalidierung |
@@ -102,7 +101,7 @@ Keine. `*_f32_bytes` lesen `f32` aus Bytes in nativer Reihenfolge (Little Endian
 
 ## 9. Öffentliche API
 
-Distanzfunktionen (frei und als `Dispatcher`-Methoden), `DistanceMetric`, `SimdError`, `SimdTarget`, `detect_best_target`, `compute_distance_trusted`. Features: `std` (Default), `simd-avx512`; `types-compat` entfällt (Schritt 3). Ziel ≤ 40 `pub fn` (HEAD 40, erreicht; Zähltest sichert das).
+Distanzfunktionen (frei und als `Dispatcher`-Methoden), `DistanceMetric`, `SimdError`, `SimdTarget`, `detect_best_target`, `compute_distance_trusted`. Features: `std` (Default), `simd-avx512`; `types-compat` ist entfernt (Schritt 4). Ziel ≤ 40 `pub fn` (HEAD 40, erreicht; Zähltest sichert das).
 
 ## 10. Umsetzungsschritte
 
@@ -119,7 +118,7 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 1 ✔ | `F1.3` | NaN/Inf-Prüfung aus den Kernels entfernen | `no_finite_check_in_kernels` | erledigt (`c436bdfc0`); Bench-Gate 384 d offen (Hostlast) | S | 20 % |
 | 2 ✔ | `F1.5` | Features `serde`, `tracing` entfernen | `--all-features`-Build | erledigt | S | 100 % |
 | 3 ✔ | `RP-1` | **`bytemuck` entfernen** (zuvor prüfen, dass `*_f32_bytes` Ausrichtung ohne `bytemuck` sicher behandeln: Test mit unausgerichteten Byte-Slices, Offset 1…3) und Doku in `lib.rs` korrigieren | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-simd --lib` (rot: `bytemuck`); Test `f32_bytes_unaligned_offsets` | Lint grün, Test grün | S | 0 % |
-| 4 | `F1.5` | **`types-compat` entfernen** (`From<…> for types::DistanceMetric` nach `vector/src/distance.rs` verlegen, falls dort noch gebraucht), `contextra-types`-Kante und `transitional` im `capabilities.fragment.toml` entfernen | `cargo tree -p contextra-simd -e normal \| rg contextra-types` leer (rot: Feature vorhanden); Arch-Gate `may_depend_on = []` | Feature-Liste `std`, `simd-avx512`; Fragment ohne `transitional` | S | ca. 20 Zeilen |
+| 4 ✔ | `F1.5` | **`types-compat` entfernen** (`From<…> for types::DistanceMetric` nach `vector/src/distance.rs` verlegen, falls dort noch gebraucht), `contextra-types`-Kante und `transitional` im `capabilities.fragment.toml` entfernen | `cargo tree -p contextra-simd -e normal \| rg contextra-types` leer (rot: Feature vorhanden); Arch-Gate `may_depend_on = []` | Feature-Liste `std`, `simd-avx512`; Fragment ohne `transitional` | S | ca. 20 Zeilen |
 | 5 | `F0.5` | **SAFETY-Gate:** Arch-Test, der jeden `unsafe {`-Block und jede `unsafe fn` auf einen `// SAFETY:`-Kommentar in den vorangehenden 3 Zeilen prüft; Miri-Lauf für den Skalarpfad und die Randlängen-Tests (CI-Job, nightly nur für Miri) | Gate rot, wenn ein Block ohne Kommentar existiert (die 15 Lücken aus Kap. 3 sind zu belegen oder zu ergänzen); Rot-Probe R-12 | Gate grün, Rot-Probe im PR-Bericht | M | 0 % |
 | 6 | `RP-4` | Wiederholten Code in `dispatch.rs` (je Kernel Methode + freie Funktion) prüfen; nur zusammenlegen, wenn `vector` nicht die freien Funktionen braucht und Bench ≤ ±3 % bleibt | Bench-Vergleich vorher/nachher auf ruhigem Host | `dispatch.rs` kleiner, `pub fn` ≤ 40 | M | 15 bis 25 % von 1 442 (S, ungemessen) |
 | 7 | `F4.1` | Messung: 384-d-Bench auf ruhigem Host (Last < 1 je Kern), AVX-512 auf einem Gerät mit `avx512f/bw/vnni`; Ergebnis in `evidence/`, Schwellen per Registereintrag (`D-117`) | Messlauf bricht bei Last > Schwelle mit `INVALID` ab (rot: heute misst er) | Messwerte `M` im Register | S | 0 % |
@@ -141,8 +140,8 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | --- | --- | --- | --- |
 | Unsafe-Insel | `tests/arch` `unsafe_nur_in_inseln` | 0 Verstöße | ✔ |
 | SAFETY je Block | `tests/arch` (neu, Schritt 5) | 0 Blöcke ohne Kommentar | neu |
-| Ungenutzte Abhängigkeiten | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-simd --lib` | kein Fehler | ✔ (bis Schritt 4 nur ohne Feature `types-compat` geprüft) |
-| Keine interne Kante | `tests/arch` Kantenprüfung | `may_depend_on = []` | rot bis Schritt 4 |
+| Ungenutzte Abhängigkeiten | `RUSTFLAGS="-D unused_crate_dependencies" cargo check -p contextra-simd --lib` | kein Fehler | ✔  |
+| Keine interne Kante | `tests/arch` Kantenprüfung | `may_depend_on = []` | ✔ |
 | AVX-512 ≥ 1,2× AVX2 | Bench auf AVX-512-Gerät | ≥ 1,2× | ungemessen; Default aus |
 | Distanz 384 d, kein Rückschritt nach Schritt 1 | `simd_bench` auf ruhigem Host | ± 3 % | ungemessen |
 | Rot-Probe | jedes neue Gate einmal absichtlich verletzen (R-12) | Bericht im PR | je Schritt |
@@ -176,3 +175,4 @@ Ein Schritt = ein PR, direkt auf `main`. Test zuerst, rot aus dem genannten Grun
 | 11.12.2026 | `dd639cc` | **Revision 2:** Ist-Stand neu gezählt (3 955 Zeilen, 40 `pub fn`, Ziel erreicht); `bytemuck` ungenutzt (`RP-1`, Schritt 3); `types-compat` ohne Nutzer, Entfernung statt „Welle 6“ (Schritt 4); SAFETY-Gate (Schritt 5), `dispatch.rs`-Aufräumen mit Messvorbehalt (Schritt 6), Messschritt (Schritt 7); Garantiegrenze „keine Bitgleichheit zwischen Befehlssätzen“ aufgenommen | D-130, Wurzel-PLAN Rev. 2 |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 | 14.12.2026 | `55fa03c27` | Schritt 3 (`RP-1`): `bytemuck` entfernt; Test `f32_bytes_unaligned_offsets` ersetzt `test_unaligned_f32_bytes_slice_windows` (dessen Slices waren immer 4-Byte-ausgerichtet). Auf ausdrücklichen Auftrag trotz Rev.-14-Ruhe (§10) | D-130 |
+| 14.12.2026 | `e47b91c19` | Schritt 4 (`F1.5`): Feature `types-compat` und Kante zu `contextra-types` entfernt; Wurzel-`capabilities.toml` auf `may_depend_on = []`. SPEC §3.1 nennt weiter `types (opt.)` als erlaubt (geschützt, nicht geändert) | D-130 |

@@ -594,7 +594,6 @@ dependencies = [
 name = "contextra-simd"
 version = "0.1.0"
 dependencies = [
- "contextra-types",
  "criterion",
  "proptest",
  "simsimd",

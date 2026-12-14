@@ -114,6 +114,7 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | `contextra-sys` | Gate `sync_all` (arch Schritt 2) | `crates/contextra-sys/PLAN.md` §14 |
 | `contextra-ports` | Gates `wp1_abgeschlossene_entfernungen_bleiben_absent` (LLM-Ports), `f15_ports_ohne_config_fingerprint`; offen: Index-Traits synchron (ports Schritt 6), `StorageEngine` ohne Schreibmethoden (Schritt 7) | `crates/contextra-ports/PLAN.md` §14 |
 | `contextra-types` | Gate `class()` (arch Schritt 5); Codec-Regel „keine neue `*Reader`/`*Cursor`-Struktur über Bytes außerhalb `types`“ erst nach Umstellung der Leser in `store` (Schritt 10) und `graph` (Schritt 2), sonst rot; Gate braucht Rot-Probe (R-12), Schrittnummer bei Aufnahme vergeben | `crates/contextra-types/PLAN.md` §14 |
+| `contextra-simd` | Kantenprüfung `may_depend_on = []` (simd Schritt 4, erledigt); SAFETY-Gate (simd Schritt 5) | `crates/contextra-simd/PLAN.md` §14 |
 | `contextra-crypto` | R-2-Typliste | `crates/contextra-crypto/PLAN.md` §14 |
 | `contextra-graph` | Gates `clippy.toml` (graph `G0`), Entfernung (`G1`, `G2`), `default-members` und `I-GRA-4` (`G4`), `I-GRA-5` (`G5`) | `crates/contextra-graph/PLAN.md` §14 |
 
@@ -134,3 +135,4 @@ Ein Schritt = ein PR. Der Test des Schritts wird zuerst geschrieben und ist rot 
 | 11.12.2026 | `HEAD` | Ratsche `ENGINE_TEST_PORTIERUNG` 39 → 30 (Klassen C und T der Engine portiert) | P0.2 |
 | 2026-12-13 | c66c4cdf1 | Abschnitt „Vorrang: Rev. 14“ in §10 ergänzt (`docs/PRODUKTSPEZIFIKATION.md`); nur Planänderung, kein Code. | `D-168` |
 | 13.12.2026 | `HEAD` | Gate `engine_hat_keinen_zweiten_tokenizer` (Rot-Probe mit Hilfsdatei) | D-156 |
+| 14.12.2026 | `e47b91c19` | Gegenstück simd Schritt 4: Kante `contextra-simd` → `contextra-types` entfällt, `capabilities_kanten_gelten` prüft `[]` | D-130 |

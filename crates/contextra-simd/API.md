@@ -6,7 +6,7 @@
 
 ## 1. Verantwortung & Non-Goals
 - **Verantwortung:** Hardware-beschleunigte Vektor-Distanzkerne (`Cosine`, `Euclidean`/L2, `DotProduct` auf `f32`, `f32`-Bytes und `u8`-SQ8-Vektoren) für Scalar (Referenz), AVX2, AVX-512 und ARM NEON mit Laufzeit-CPU-Dispatch. Die Kernels prüfen nicht auf NaN/Inf; endliche Eingaben sind Vorbedingung (`D-130`).
-- **Non-Goals:** HNSW-Graph-Verwaltung, SQ8-Quantisierungs-Codebooks, `mmap`/Persistenz (`contextra-vector`), Threading/`tokio` oder Fehler-Mapping außerhalb von `SimdError` (`types-compat` ist rein optional).
+- **Non-Goals:** HNSW-Graph-Verwaltung, SQ8-Quantisierungs-Codebooks, `mmap`/Persistenz (`contextra-vector`), Threading/`tokio` oder Fehler-Mapping außerhalb von `SimdError`.
 
 ## 2. Cargo-Features (`Cargo.toml`)
 | Feature | Wert | Wirkung |
@@ -14,7 +14,6 @@
 | `default` | `["std"]` | Standard-Build mit `std::arch` Laufzeit-Detection |
 | `std` | `[]` | aktiviert Standard-Dispatch |
 | `simd-avx512` | `[]` | schaltet AVX-512F-Kernels auf x86_64 frei (Laufzeit-Fallback auf AVX2/Scalar, falls CPU kein AVX-512 unterstützt) |
-| `types-compat` | `["dep:contextra-types"]` | optionale Konvertierung `From<SimdError> for ContextraError` |
 
 ## 3. Exporte (Public Surface)
 Workspace-Konsumenten (verifiziert per `rg`):
@@ -36,7 +35,6 @@ Workspace-Konsumenten (verifiziert per `rg`):
 | Crate | Zweck | Annahmen |
 | --- | --- | --- |
 | `thiserror` | `SimdError`-Derive | `no_std`-kompatibel mit `std`-Default |
-| `contextra-types` (optional, `types-compat`) | `From<SimdError> for ContextraError` | `ContextraError` ≤ 24 B (`R-6`) |
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 - **Vector-kritisch:** `compute_distance*`, `DistanceMetric`, `SimdError` und die `dispatch::{cosine_*, euclidean_*, dot_product_*}`-Signaturen dürfen nur gemeinsam mit `contextra-vector/src/distance.rs` geändert werden.

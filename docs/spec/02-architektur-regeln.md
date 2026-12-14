@@ -13,7 +13,7 @@ Ring 0 ist frei von `tokio`. `[dev-dependencies]` dürfen `contextra-testkit` un
 | `contextra-ports` | 0/B | Traits: synchron für Speicher/Index (`Clock`, `Rng`, `Vfs`, `StorageEngine`, `CommitApplier`), `async fn` für Netz (`EmbeddingProvider`, `Reranker`) | `types` | `types` | umbauen (`D-127`) | ✔ | ◐ | ◐ | – | `V3E` |
 | `contextra-sync` | 0/A | Sync-Fassade (`parking_lot` / `cfg(contextra_loom)`) | – | entfällt | verschmolzen in `store` (`D-128`, erledigt) | ✔ | ✔ | ✔ | – | `V3R` |
 | `contextra-sys` | 0/A | Einziger Durable-Write-Pfad: `fsync`, `sync_dir`/`DirSyncStatus`, `write_atomic`, `DirLock`, `mmap`, `FsClass`, Windows-ACL | – | – | behalten (`D-129`) | ✔ | ◐ | ◐ | ◐ | `F1.3` |
-| `contextra-simd` | 0/A | Distanz-Kernels (AVX2, NEON; AVX-512 hinter Feature, Default aus) | `types` (opt.) | `types` (opt.) | behalten (`D-130`) | ✔ | ✔ | ✔ | ◐ | `F1.3` |
+| `contextra-simd` | 0/A | Distanz-Kernels (AVX2, NEON; AVX-512 hinter Feature, Default aus) | – | – | behalten (`D-130`) | ✔ | ✔ | ✔ | ◐ | `F1.3` |
 | `contextra-crypto` | 0/A | `KeyManager` (Argon2id, HKDF), `MFW5`-AEAD, `ledger_mac`, `install_key` | `ports`, `types` | `ports`, `types` | umbauen (`D-131`) | ✔ | ◐ | ◐ | ✗ | `F1.6` |
 | `contextra-vector` | 0/A | Flat-Scan (Grundpfad) + HNSW (Beschleuniger), SQ8, ACORN mit exaktem Rückfall, Segmente per `mmap` | `simd`, `ports`/`sys`/`types` (opt.) | `simd`, `ports`, `sys`, `types` | umbauen (`D-132`) | ✔ | ◐ | ◐ | ◐ | `V1` |
 | `contextra-text` | 0/A | BM25/WAND, BM25F mit `heading_path`, deutscher Analyzer, Statistik über `allowed` | `ports`/`types` (opt.) | `ports`, `types` | umbauen (`D-133`) | ✔ | ◐ | ◐ | ◐ | `F2.4` |

@@ -22,7 +22,7 @@
 | `contextra-mcp` | `contextra`, `ports`, `rank`, `types` | `contextra`, `ports`, `rank`, `types` | `contextra`, `types`; `rank` ab `V1` entfällt, `ports` ab `F1.8` | `V1`, `F1.8` | `D-142` |
 | `contextra-ports` | `types` | `types` | unverändert | – | `D-127` |
 | `contextra-rank` | `ports`, `types` | `ports` (opt.), `types` (opt.) | Eintrag entfällt in `V1` | `V1` | `D-135` |
-| `contextra-simd` | `types` | `types` (opt.) | unverändert | – | `D-130` |
+| `contextra-simd` | – | – | unverändert | – | `D-130` |
 | `contextra-store` | `crypto`, `ports`, `sync`, `sys`, `types` | `crypto`, `ports`, `sync`, `sys`, `types` | `crypto`, `ports`, `sys`, `types` | `V3R` | `D-128`, `D-136` |
 | `contextra-sync` | – | – | Eintrag entfällt in `V3R` | `V3R` | `D-128` |
 | `contextra-sys` | – | – | unverändert | – | `D-129` |
