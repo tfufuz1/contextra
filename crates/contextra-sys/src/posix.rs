@@ -214,6 +214,26 @@ pub fn available_space(path: &Path) -> std::io::Result<u64> {
     }
 }
 
+/// Läuft ein Prozess mit dieser PID? `EPERM` heißt: ja, er gehört einem anderen Benutzer.
+#[cfg(unix)]
+pub(crate) fn process_is_alive(pid: u32) -> bool {
+    // `0` und negative Werte würden bei `kill` Prozessgruppen ansprechen.
+    let pid = match libc::pid_t::try_from(pid) {
+        Ok(p) if p > 0 => p,
+        _ => return false,
+    };
+    // SAFETY: Signal 0 stellt nichts zu, `kill` prüft nur Existenz und Berechtigung.
+    let rc = unsafe { libc::kill(pid, 0) };
+    rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+/// Ohne Prozessprüfung gilt jeder Schreiber als beendet; Windows verweigert ohnehin das Löschen
+/// offener Dateien.
+#[cfg(not(unix))]
+pub(crate) fn process_is_alive(_pid: u32) -> bool {
+    false
+}
+
 // ANCHOR[contextra-sys:POSIX-TESTS-001]
 #[cfg(test)]
 mod tests {

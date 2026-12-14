@@ -194,9 +194,9 @@ impl TmpScheme {
         parent.map_or_else(|| PathBuf::from(&tmp), |p| p.join(&tmp))
     }
 
-    /// Ist `file_name` eine Temp-Datei dieses Schemas genau für das Ziel `stem`? Hinter dem
-    /// Zielnamen stehen nur PID und Folgenummer, beide rein numerisch.
-    fn matches(self, file_name: &str, stem: &str) -> bool {
+    /// PID des Schreibers, falls `file_name` eine Temp-Datei dieses Schemas genau für das Ziel
+    /// `stem` ist. Hinter dem Zielnamen stehen nur PID und Folgenummer, beide rein numerisch.
+    fn writer_pid(self, file_name: &str, stem: &str) -> Option<u32> {
         let ids = match self {
             Self::Hidden => file_name
                 .strip_prefix('.')
@@ -209,16 +209,25 @@ impl TmpScheme {
         };
         let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
         ids.and_then(|ids| ids.split_once('.'))
-            .is_some_and(|(pid, seq)| is_number(pid) && is_number(seq))
+            .filter(|(pid, seq)| is_number(pid) && is_number(seq))
+            // Überlange Ziffernfolgen gehören zu keinem Prozess.
+            .map(|(pid, _)| pid.parse().unwrap_or(u32::MAX))
     }
 
     /// Entfernt verwaiste Temp-Dateien dieses Schemas zum Ziel `stem` nach einem Crash (nur reguläre
     /// Dateien). Gibt die Anzahl zurück.
+    ///
+    /// Unix: Dateien laufender Prozesse (auch des eigenen) bleiben, weil sie gerade geschrieben
+    /// werden können. Wird eine PID wiederverwendet, bleibt der Rest bis zum nächsten Lauf liegen.
+    /// Prozesse in anderen PID-Namensräumen oder auf anderen Hosts sind nicht erkennbar.
     pub fn sweep(self, dir: &Path, stem: &str) -> io::Result<usize> {
         let mut removed = 0;
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
-            if !self.matches(&entry.file_name().to_string_lossy(), stem) {
+            let Some(pid) = self.writer_pid(&entry.file_name().to_string_lossy(), stem) else {
+                continue;
+            };
+            if crate::posix::process_is_alive(pid) {
                 continue;
             }
             if !entry.file_type()?.is_file() {
@@ -797,12 +806,12 @@ mod tests {
     #[test]
     fn sweep_removes_only_matching_stale_tmp() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join(".idx.hnsw.1.0.tmp"), b"x").unwrap();
-        std::fs::write(d.path().join(".other.1.0.tmp"), b"x").unwrap();
+        std::fs::write(d.path().join(".idx.hnsw.2147483647.0.tmp"), b"x").unwrap();
+        std::fs::write(d.path().join(".other.2147483647.0.tmp"), b"x").unwrap();
         std::fs::write(d.path().join("idx.hnsw"), b"x").unwrap();
         assert_eq!(sweep_stale_tmp(d.path(), "idx.hnsw").unwrap(), 1);
         assert!(d.path().join("idx.hnsw").exists());
-        assert!(d.path().join(".other.1.0.tmp").exists());
+        assert!(d.path().join(".other.2147483647.0.tmp").exists());
     }
 
     /// F-6: Temp-Dateien eines längeren Zielnamens gehören nicht zum kürzeren.
@@ -810,10 +819,10 @@ mod tests {
     fn sweep_spares_longer_target_names() {
         let d = tempfile::tempdir().unwrap();
         let fremd = [
-            ".idx.hnswlonger.1.2.tmp",
-            ".idx.hnsw.bak.1.2.tmp",
-            ".idx.hnsw.1.2.3.tmp",
-            ".idx.hnsw.1.tmp",
+            ".idx.hnswlonger.2147483647.2.tmp",
+            ".idx.hnsw.bak.2147483647.2.tmp",
+            ".idx.hnsw.2147483647.2.3.tmp",
+            ".idx.hnsw.2147483647.tmp",
             ".idx.hnsw..2.tmp",
             ".idx.hnsw.a.2.tmp",
         ];
@@ -832,10 +841,35 @@ mod tests {
                 let tmp = scheme.tmp_path(Path::new(ziel));
                 let name = tmp.to_str().unwrap();
                 for stem in ziele {
-                    assert_eq!(scheme.matches(name, stem), stem == ziel, "{name} / {stem}");
+                    assert_eq!(
+                        scheme.writer_pid(name, stem).is_some(),
+                        stem == ziel,
+                        "{name} / {stem}"
+                    );
                 }
             }
         }
+    }
+
+    /// PIDs oberhalb von `pid_max` gehören nie zu einem Prozess.
+    const TOTE_PID: i32 = i32::MAX;
+
+    /// Temp-Dateien laufender Prozesse sind womöglich mitten im Schreiben und bleiben liegen.
+    #[cfg(unix)]
+    #[test]
+    fn sweep_spares_live_writers() {
+        let d = tempfile::tempdir().unwrap();
+        let eigene = format!(".idx.{}.0.tmp", std::process::id());
+        // PID 1 gehört einem fremden Benutzer (`EPERM`), lebt aber.
+        let init = ".idx.1.0.tmp".to_string();
+        let tot = format!(".idx.{TOTE_PID}.0.tmp");
+        for name in [&eigene, &init, &tot] {
+            std::fs::write(d.path().join(name), b"x").unwrap();
+        }
+        assert_eq!(sweep_stale_tmp(d.path(), "idx").unwrap(), 1);
+        assert!(d.path().join(eigene).exists());
+        assert!(d.path().join(init).exists());
+        assert!(!d.path().join(tot).exists());
     }
 
     #[test]
@@ -1004,17 +1038,18 @@ mod tests {
     #[test]
     fn sweep_skips_directories_and_symlinks() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir(d.path().join(".idx.hnsw.1.1.tmp")).unwrap();
+        std::fs::create_dir(d.path().join(".idx.hnsw.2147483647.1.tmp")).unwrap();
         #[cfg(unix)]
         {
             let target = d.path().join("real_target");
             std::fs::write(&target, b"keep").unwrap();
-            std::os::unix::fs::symlink(&target, d.path().join(".idx.hnsw.1.2.tmp")).unwrap();
+            std::os::unix::fs::symlink(&target, d.path().join(".idx.hnsw.2147483647.2.tmp"))
+                .unwrap();
         }
         assert_eq!(sweep_stale_tmp(d.path(), "idx.hnsw").unwrap(), 0);
-        assert!(d.path().join(".idx.hnsw.1.1.tmp").is_dir());
+        assert!(d.path().join(".idx.hnsw.2147483647.1.tmp").is_dir());
         #[cfg(unix)]
-        assert!(d.path().join(".idx.hnsw.1.2.tmp").is_symlink());
+        assert!(d.path().join(".idx.hnsw.2147483647.2.tmp").is_symlink());
     }
 
     /// Golden (I-21): beide Temp-Schemata bleiben bytegleich; `private` setzt 0600 schon an der
@@ -1059,8 +1094,8 @@ mod tests {
         assert_eq!(AtomicWriteOptions::default().tmp_scheme, TmpScheme::Hidden);
         assert!(!AtomicWriteOptions::default().private);
 
-        std::fs::write(d.path().join(format!("MANIFEST.new.{pid}.7")), b"x").unwrap();
-        std::fs::write(d.path().join(".MANIFEST.1.2.tmp"), b"x").unwrap();
+        std::fs::write(d.path().join(format!("MANIFEST.new.{TOTE_PID}.7")), b"x").unwrap();
+        std::fs::write(d.path().join(".MANIFEST.2147483647.2.tmp"), b"x").unwrap();
         std::fs::write(d.path().join("MANIFEST.newer"), b"x").unwrap();
         assert_eq!(TmpScheme::NewSuffix.sweep(d.path(), "MANIFEST").unwrap(), 1);
         assert_eq!(TmpScheme::Hidden.sweep(d.path(), "MANIFEST").unwrap(), 1);

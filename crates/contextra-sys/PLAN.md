@@ -82,10 +82,11 @@ Entscheidungen dieser Revision (crate-lokal, umkehrbar):
 | ES-5 | Ohne Rechtemodell liefern die ACL-Funktionen `Unsupported` | ein No-Op täuscht Schutz vor | Best Effort |
 | ES-6 | `durability.rs` wird noch nicht gelöscht | Store-Pfade sind nicht umgestellt (RF-7) | sofort löschen |
 | ES-7 | `reopen_and_dup2` lehnt `O_CREAT`/`O_TMPFILE` ab | ohne `mode`-Argument sind die Rechte undefiniert | `mode`-Parameter ohne Aufrufer |
+| ES-8 | `sweep` verschont Temp-Dateien laufender Prozesse (Unix) | Löschen mitten im Schreiben lässt dessen `rename` scheitern; bei wiederverwendeter PID bleibt höchstens ein Rest liegen | Alter der Datei: braucht Uhr und Grenzwert |
 
 ## 6. Datenformate und Persistenz
 
-Temp-Namen `.{ziel}.{pid}.{seq}.tmp` und `{ziel}.new.{pid}.{seq}` bleiben bytegleich (I-21, Golden-Test `write_atomic_private_sets_0600_and_scheme`). Das Aufräumen verlangt seit Revision 3 hinter dem Zielnamen eine numerische PID. Sperrdatei `.dirlock`, wird nie gelöscht. Keine Inhaltsformate.
+Temp-Namen `.{ziel}.{pid}.{seq}.tmp` und `{ziel}.new.{pid}.{seq}` bleiben bytegleich (I-21, Golden-Test `write_atomic_private_sets_0600_and_scheme`). Das Aufräumen verlangt seit Revision 3 hinter dem Zielnamen eine numerische PID. Unter Unix bleiben Dateien laufender Prozesse liegen (`kill(pid, 0)`, ES-8). Sperrdatei `.dirlock`, wird nie gelöscht. Keine Inhaltsformate.
 
 ## 7. Fehlerverhalten
 
@@ -194,3 +195,4 @@ Nächster Schritt: 9, danach 7.
 | 14.12.2026 | Basis `12fd4a434` | F-6 behoben: `sweep` verlangt numerische PID und Folgenummer (Tests vorher rot); Fixtures auf das echte Namensschema | ES-1 bis ES-7 |
 | 14.12.2026 | Basis `12fd4a434` | F-7 behoben: Fehlerinjektion je Thread mit RAII-Guard (Rot-Lauf riss vier fremde Tests mit) | ES-1 bis ES-7 |
 | 14.12.2026 | Basis `12fd4a434` | F-8 bis F-10, ES-5 behoben; Beleg nur Cross-`clippy` (windows-gnu), nicht ausgeführt | ES-1 bis ES-7 |
+| 14.12.2026 | Basis `0e70b406c` | `sweep` verschont laufende Schreiber (`sweep_spares_live_writers` vorher rot); Grenze: PID-Namensräume und fremde Hosts | ES-8 |
