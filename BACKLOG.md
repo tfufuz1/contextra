@@ -50,9 +50,7 @@ Erst starten, wenn P0 und die formatneutralen P1-Fixes abgeschlossen sind. Genau
 
 | ID | Thema | Umfang (Soll / Ziel) | Entscheidung |
 | --- | --- | --- | --- |
-| `B-20` | Tombstone-Manifest | Quellendatensatz (`aktiv | retired | purged`), damit `erase` auch nach normalem `delete` zuverlässig alle Slots findet. | `D-158`, `D-175` |
-| `B-21` | Verschlüsselte SST-Metadaten (`SB-22`) | SSTable-Schlüsselgrenzen/Metadaten bei aktivierter Verschlüsselung nicht mehr im Klartext ablegen. | `D-175` |
-| `B-22` | Zwei Manifest-Generationen *(optional)* | Erhöhte Crash-Festigkeit unter Windows ohne POSIX-`rename`-Garantie. | `D-175` |
+| `B-22` | Zwei Manifest-Generationen *(optional; `B-20`/`B-21` erledigt in `46836d698`, Verifiziert)* | Erhöhte Crash-Festigkeit unter Windows ohne POSIX-`rename`-Garantie. | `D-175` |
 
 ---
 
@@ -79,6 +77,17 @@ Erst starten, wenn P0 und die formatneutralen P1-Fixes abgeschlossen sind. Genau
 - `RESERVE` wird über `AppendFile` geschrieben (`D-109`: kein `sync_all` außerhalb `contextra-sys`). Flush-/Compaction-ENOSPC und WAL-ENOSPC geben sie frei; `run_space_recovery` legt sie vor dem Aufheben von `ReadOnlyDegraded` neu an.
 - Bekannte Grenze: ENOSPC beim Überschreiben bereits belegter Blöcke (Copy-on-Write-Dateisysteme) vergiftet weiter (`Poisoned`, ehrlich dokumentiert).
 - **Ungeprüft:** echte volle Platte (Tests simulieren über `CrashVfs` und einen Wrapper), Windows/macOS, `E2E-0`…`E2E-3` mit eingeschalteter Reserve (gehört zu `B-33`).
+
+---
+
+**Quellendatensatz und versiegelte SST-Metadaten (`B-20`, `B-21`, `D-158`, `D-175`, erledigt in `46836d698`, `STORE_FORMAT = 8`)** — Stand und Invarianten für Folgearbeit:
+
+- **Format 7 → 8:** Katalog-Snapshot `ACT6` → `ACT7` (je Quelle Zustand `Active | Retired | Purged`, Generation, Slots); SST-Index und Bloom bei aktiver Verschlüsselung in `CSB1`-Hülle (`BlobClass::SstIndex`/`SstBloom`, Trailer bleibt V5); Text-Codec `format8` (`B-03`). Format-7-Bestände werden mit `UnsupportedStoreVersion` abgelehnt. Jede weitere Formatänderung wäre ein zweiter Bruch (Migrationspflicht).
+- **API:** `LsmStorage::source_record` und `mark_source_purged` (`crates/contextra-store/src/lsm/engine.rs`). Der Zustand wird beim WAL-Replay aus `PutManifest`/`KvDelete` neu aufgebaut; `Retired` behält die Slots. **Offen für `B-24`:** `erase` in `contextra-engine` muss `source_record` zur Slot-Suche nutzen und danach `mark_source_purged` aufrufen (noch nicht angebunden).
+- **Fail-safe-Grenze:** `Purged` wird erst mit dem nächsten Snapshot dauerhaft; nach einem Absturz davor erscheint die Quelle wieder als `Retired` (erneutes `erase` ist idempotent). Eine WAL-feste Markierung bräuchte ein neues `WalOp` in `contextra-ports` (Haltepunkt).
+- **Entscheidungsbedarf:** Der Katalog hält den `doc_key` auch nach `Purged` (ABA-Schutz `D-83`) im verschlüsselten Snapshot. Ob das für `G-DEL` zulässig ist, ist nicht entschieden.
+- **Fixtures:** Die SST-Dateischlüssel werden aus dem **Dateinamen** abgeleitet. `sst_mfsx_v5_sealed.sst` muss beim Lesen unter genau diesem Namen liegen. Neue Golden-Fixtures brauchen eine Zeile in `tests/fixtures/golden/CHECKSUMS.blake3` (sortiert nach Name).
+- **Ungeprüft:** Messung der Auswirkung auf Bereichs-Pruning/Bloom-Pfad (Index und Bloom werden einmal beim `open` entschlüsselt); Nebenläufigkeitstests 20× wiederholt; Windows.
 
 ---
 
