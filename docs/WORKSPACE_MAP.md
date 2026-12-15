@@ -5,7 +5,7 @@
 ## Übersicht (Verifiziert)
 
 - **Toolchain (`rust-toolchain.toml`):** Rust `1.89.0`
-- **Workspace-Mitglieder:** 21 Crates (16 `default-members`, 5 nur mit `--workspace` oder `-p`)
+- **Workspace-Mitglieder:** 21 Crates (15 `default-members`, 6 nur mit `--workspace` oder `-p`)
 
 ## Crates, Ringe, Abhängigkeiten und Features
 
@@ -19,7 +19,7 @@
 | `contextra-text` | Ring 0 | beta | ja | `crates/contextra-text` | `contextra-ports` (opt), `contextra-types` | `bm25f`, `inspect`, `std`, `types-compat` (Default: `std`, `types-compat`) |
 | `contextra-types` | Ring 0 | beta | ja | `crates/contextra-types` | – | – |
 | `contextra-vector` | Ring 0 | beta | ja | `crates/contextra-vector` | `contextra-ports`, `contextra-simd`, `contextra-sys`, `contextra-types` | `mmap` |
-| `contextra-checkpoint` | Ring 1 | alpha | ja | `crates/contextra-checkpoint` | `contextra-ports`, `contextra-types` | `fault-injection` |
+| `contextra-checkpoint` | Ring 1 | alpha | nein | `crates/contextra-checkpoint` | `contextra-ports`, `contextra-types` | `fault-injection` |
 | `contextra-store` | Ring 1 | beta | ja | `crates/contextra-store` | `contextra-crypto`, `contextra-ports`, `contextra-sys`, `contextra-types` | `fault-injection`, `memory-only-storage`, `test-hooks` |
 | `contextra-infer-http` | Ring 2 | alpha | nein | `crates/contextra-infer-http` | `contextra-ports`, `contextra-types` (opt) | `client`, `http`, `ports-compat`, `types-compat` (Default: `client`, `ports-compat`) |
 | `contextra-ingest` | Ring 2 | alpha | ja | `crates/contextra-ingest` | `contextra-types` | `all-formats`, `fmt-docx`, `fmt-email`, `fmt-pdf`, `fmt-text`, `xml`, `zip-container` (Default: `fmt-text`) |

@@ -32,7 +32,6 @@ default-members = [
     "crates/contextra-vector",
     "crates/contextra-text",
     "crates/contextra-store",
-    "crates/contextra-checkpoint",
     "crates/contextra-engine",
     "crates/contextra",
     "crates/contextra-mcp",
