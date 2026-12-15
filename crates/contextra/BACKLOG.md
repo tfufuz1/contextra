@@ -14,7 +14,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-46` | P3 | Beobachtungs-Warteschlange & Lebenszyklus: `Contextra::observations() -> ObservationHandle<'_>`, `try_observe` ohne I/O und ohne Warten, vier Stufen mit festen Kapazitäten (Anzahl und Bytes, 8 MiB Vorab-Reservierung am `BudgetLedger`), Tickets, `flush`, `observe_durable`, `LifecycleState` (`Running -> Draining -> Closed`), `prepare_shutdown(budget) -> Result<ShutdownReport>`, sauberer Ticket-Abschluss in `close()`. Kein Embedder-Aufruf im Leerungs-Task, `api_surface.rs` ≤ 20. Loom-Modell ohne verlorenes Ticket. | `B-47d` | `D-187`, `D-199` | Soll |
 | `B-47e` | P3 | Zeitfenster, Löschen nach Quelle (vorher Warteschlange leeren) und Herkunft in Treffern an der Fassade. Treffer ohne `_ctx.` liefern `origin = None`. | `B-47b`, `B-47c`, `B-47d`, `B-46` | `D-188` | Soll |
 | `B-50a` | P3 | `DeploymentProfile` (`Standard`, `Edge`, `Regulated`), harte Prüfmatrix in `build()`, `CompactionConfig::max_io_bytes_per_second` (32 MiB/s in `Edge`/`Regulated`). `Standard` ändert nichts. Ungültige Kombinationen scheitern in `build()`. | `B-50b`, `B-101` | `D-192` | Soll |
-| `B-39b` | P4 | `wal_repair` ergänzen (Skizze in `API.md` §5). | `B-39a` | `D-171` | Soll |
 
 ## Wissen für Änderungen
 

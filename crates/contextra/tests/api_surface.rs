@@ -74,6 +74,16 @@ fn freie_funktion_verify_erased_bleibt_exportiert() {
 
 #[test]
 fn wal_inspect_ist_frei_exportiert() {
-    assert_eq!(pub_fns(include_str!("../src/wal.rs")), ["wal_inspect"]);
+    assert_eq!(
+        pub_fns(include_str!("../src/wal.rs")),
+        ["wal_inspect", "wal_repair"]
+    );
+}
+
+#[test]
+fn wal_repair_ist_frei_exportiert() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = contextra::wal_repair(dir.path(), contextra::WalTailPolicy::Quarantine).unwrap();
+    assert_eq!(report.frames_replayed, 0);
     let _: fn(&std::path::Path) -> _ = contextra::wal_inspect;
 }

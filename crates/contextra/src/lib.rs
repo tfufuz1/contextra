@@ -48,7 +48,7 @@ pub use contextra_engine::{
     SameDevicePolicy, ScopeOpts, SearchQuery, SearchResponse, SecretString, WriteOutcome,
 };
 pub use contextra_ingest::sections::Section;
-pub use contextra_store::{OpenReport, WalTailLossReport};
+pub use contextra_store::{OpenReport, WalTailLossReport, WalTailPolicy};
 pub use contextra_types::{CollectionName, ContextraError, DocKey, ErrorClass, TenantId};
 pub use erase::{
     source_hash, unix_timestamp_s, verify_erased, DiskCheck, EraseReport, NotCheckable,
@@ -56,7 +56,7 @@ pub use erase::{
 };
 pub use ingest::{chunk_text, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
-pub use wal::{wal_inspect, WalSegment};
+pub use wal::{wal_inspect, wal_repair, WalSegment};
 
 /// Ergebnis von [`Contextra::doctor`].
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

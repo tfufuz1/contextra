@@ -6,7 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use contextra_store::{wal::mfw5::inspect_wal_dir, StoreEnv};
+use contextra_store::{
+    repair_wal, wal::mfw5::inspect_wal_dir, OpenReport, StoreEnv, WalTailPolicy,
+};
 use contextra_types::ContextraError;
 
 /// Befund eines einzelnen WAL-Segments.
@@ -50,4 +52,16 @@ pub fn wal_inspect(data_dir: &Path) -> Result<Vec<WalSegment>, ContextraError> {
             error: s.error,
         })
         .collect())
+}
+
+/// Repariert alle `MFW5`-WAL-Segmente unter `data_dir` unter Verzeichnissperre (`B-39b`, `D-171`).
+///
+/// Fehler: `NotFound`, wenn `data_dir` fehlt; `AlreadyLocked`, wenn eine Instanz geöffnet ist.
+pub fn wal_repair(data_dir: &Path, policy: WalTailPolicy) -> Result<OpenReport, ContextraError> {
+    if !data_dir.is_dir() {
+        return Err(ContextraError::NotFound(
+            format!("Datenverzeichnis fehlt: {}", data_dir.display()).into(),
+        ));
+    }
+    repair_wal(data_dir, None, policy)
 }
