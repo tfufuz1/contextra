@@ -25,6 +25,7 @@ argon2 = { version = "0.5.3", default-features = false, features = ["alloc"] }
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 rand = { workspace = true }
+tracing = { workspace = true }
 zeroize = { version = "1.8.2", features = ["zeroize_derive"] }
 
 [features]
@@ -54,3 +55,7 @@ path = "tests/integration.rs"
 [[test]]
 name = "zufall_gate"
 path = "tests/zufall_gate.rs"
+
+[[test]]
+name = "key_provider"
+path = "tests/key_provider.rs"

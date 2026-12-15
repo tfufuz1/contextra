@@ -30,8 +30,13 @@ pub mod crypto;
 pub mod error;
 pub mod install;
 pub mod keys_file;
+pub mod provider;
 mod zufall;
 
 pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager, KeysHeader, SecretString};
 pub use error::{CryptoError, Result};
 pub use install::InstallKey;
+pub use provider::{
+    CallbackKeyProvider, CredentialFileProvider, KeyProvider, KeyResolveContext,
+    PassphraseProvider, SameDevicePolicy,
+};
