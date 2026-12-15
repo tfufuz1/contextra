@@ -15,7 +15,7 @@ use contextra_store::record::{
     catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_prefix,
     record_prefix, ChunkRecord, DocumentManifest,
 };
-use contextra_store::{LsmConfig, LsmStorage};
+use contextra_store::{LsmConfig, LsmStorage, OpenReport};
 use contextra_types::{
     CatalogColId, CollectionName, ContextraError, GenerationId, ModelMismatchDetail, Result,
     TenantId, TxId,
@@ -111,6 +111,15 @@ impl Engine {
             install_key,
             doc_locks: Arc::new(DocLocks::new()),
         })
+    }
+
+    /// Öffnungs- und Recovery-Bericht des Stores (`B-700`, `D-183`): gekürzte WAL-Enden,
+    /// Verlusthinweis und fehlgeschlagene Aufräumschritte. Unveränderlich nach `open`.
+    ///
+    /// Ein Produkt muss `recovered_with_loss`, `wal_tail_loss` und `wal_torn_tail_total`
+    /// auswerten, sonst erfährt es nichts über verworfene Schreibreste.
+    pub fn open_report(&self) -> &OpenReport {
+        self.storage.open_report()
     }
 
     /// Legt eine Collection an oder öffnet sie, falls sie schon existiert, und bindet

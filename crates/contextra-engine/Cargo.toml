@@ -87,3 +87,8 @@ path = "tests/install_key_open.rs"
 [[test]]
 name = "filter_metadata_eval"
 path = "tests/filter_metadata_eval.rs"
+
+[[test]]
+name = "open_report"
+path = "tests/open_report.rs"
+required-features = ["test-utils"]
