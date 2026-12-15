@@ -1,6 +1,6 @@
 # Contextra – Backlog (`BACKLOG.md`)
 
-*Stand: 2026-12-14 · Einzige priorisierte Arbeitsliste (ersetzt alle archivierten `PLAN.md`, `HANDOFF.md` und `docs/archiv/fehlerinventar-rev13.md`, `D-179`).*
+*Stand: 2026-12-15 · Einzige priorisierte Arbeitsliste (ersetzt alle archivierten `PLAN.md`, `HANDOFF.md` und `docs/archiv/fehlerinventar-rev13.md`, `D-179`).*
 
 > **Evidenz-Regel:** Jeder Eintrag trägt seine Evidenzklasse (**Verifiziert**, **Statisch geprüft**, **Soll / Ziel**, **Ungeprüft**). Erledigte Einträge werden entfernt oder knapp in der Git-Historie geführt — kein endloses Anhängen.
 
@@ -11,11 +11,8 @@
 | ID | Bereich | Befund (Verifiziert) | Ziel / Fertig-Kriterium |
 | --- | --- | --- | --- |
 | `B-03` | Supply Chain (`deny.toml`) | `cargo deny check` ist grün, aber nur mit der Ausnahme `RUSTSEC-2025-0141` (`bincode`). `contextra-text` persistiert mit `bincode` (`TextIndexMetadata`, Vorwärtsindex, Legacy-`PostingList`): **Plattenformat**, Entfernung braucht eine Formatentscheidung. | `bincode` mit dem Formatschnitt (`D-175`) ersetzen; danach 0 Advisory-Ausnahmen. |
-| `B-08` | `contextra-store` WAL-Recovery (**Datenverfügbarkeit**) | Nach `SIGKILL` scheitert `LsmStorage::open` mit `WalCorruption` („invalid WAL header magic“): Das neueste Segment ist vorab genullt, aber noch ohne Header (in 4 geprüften Verzeichnissen vollständig Nullen). `core::crash_kill_durability::test_crash_kill_durability` fällt in etwa jedem zweiten Lauf durch. | Vollständig genulltes neuestes Segment bei Recovery als unbeschrieben behandeln (Fälle mit Nicht-Null-Bytes bleiben fail-closed); deterministischer `CrashVfs`-Test zuerst. |
-| `B-09` | `tests/e2e` | `e2e_2_degraded_then_backfill` scheitert reproduzierbar (3 von 3) mit „pending wurde nicht nachgeholt“. Ursache **ungeprüft**. | Ursache klären; `E2E-2` grün (`R-11`). |
-| `B-06` | `contextra-mcp` Tests | `tests::idle_does_not_terminate` (`crates/contextra-mcp/src/tests.rs:977`, `start_paused`) kehrt nicht zurück und lastet die CPU aus; `cargo test --workspace` hängt dadurch. | Ursache finden; Test endet und bleibt aussagekräftig. |
-| `B-07` | Rote Tests am HEAD | `contextra-store --test core`: `test_fault_injection_wal_middle_bitflip_detected` und beide `v0_red_mfw5_ambiguous_tail_*`; `contextra-mcp --test integration`: `test_mcp_insert_multi_chunk_document`, `test_mcp_insert_large_document_over_2000_tokens`. | Ursachen klären; alle fünf grün, ohne Abschwächung. |
 | `B-05` | `contextra-engine` Tests | `autotests = false` blendet **28 Top-Level-Dateien** unter `crates/contextra-engine/tests/*.rs` aus (werden nie kompiliert), darunter 5 Dateien mit undeklariertem `#[cfg(feature = "entity-extraction")]`. | Triage: relevante Tests in `[[test]]` portieren, obsolete/entfernte-Feature-Tests löschen; 0 unkompilierte Testdateien. |
+| `B-36` | `contextra-mcp` Tests | `prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance` misst Wanduhrzeit gegen 1 s; einzeln ca. 0,6 s, unter paralleler Last wurden 1,7 s gemessen (Test rot). | Messung aus dem parallelen Testlauf nehmen (Benchmark oder eigener Lauf), ohne die Schwelle stillschweigend zu lockern. |
 
 ---
 

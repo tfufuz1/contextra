@@ -185,7 +185,15 @@ fn e2e_2_degraded_then_backfill() -> Res {
         thread::sleep(Duration::from_millis(100));
     }
     ensure(ollama.embedded(canary), "pending wurde nicht nachgeholt")?;
-    let reply = mcp.call("contextra_search", query)?;
+    // Das Nachholen läuft im Hintergrund: Der Embedder ist gefragt, bevor der Commit sichtbar ist.
+    let mut reply = mcp.call("contextra_search", query.clone())?;
+    for _ in 0..100 {
+        if !is_degraded(&reply) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+        reply = mcp.call("contextra_search", query.clone())?;
+    }
     ensure(
         !containing(&hits(&reply)?, canary).is_empty() && !is_degraded(&reply),
         format!("nach Nachholen weiter degraded oder leer: {reply}"),

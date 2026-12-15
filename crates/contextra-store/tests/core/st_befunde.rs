@@ -1332,10 +1332,7 @@ async fn b08_prezeroed_tail_segment_after_crash_opens() {
             let s = LsmStorage::open(cfg(dir.path()))
                 .await
                 .unwrap_or_else(|e| panic!("len {len}, Öffnen {round}: {e:?}"));
-            assert_eq!(
-                s.get(b"k").await.unwrap().as_deref(),
-                Some(b"v".as_slice())
-            );
+            assert_eq!(s.get(b"k").await.unwrap().as_deref(), Some(b"v".as_slice()));
             let tx = TxId::new(100 + round);
             s.put(tx, format!("n{round}").as_bytes(), b"w")
                 .await

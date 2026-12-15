@@ -495,9 +495,7 @@ async fn test_mcp_insert_multi_chunk_document() {
     assert_eq!(insert_res["ok"], true);
     assert_eq!(insert_res["id"], "doc_multi");
 
-    // Ohne Chunker-Kante (`FA-03`) wird ein Dokument als genau ein Chunk geschrieben.
-    assert_eq!(insert_res["chunks_inserted"], 1);
-    assert_eq!(insert_res["chunk_ids"], json!(["doc_multi"]));
+    assert_chunked(&insert_res, "doc_multi", &markdown_doc);
 
     let req_get = JsonRpcRequest {
         jsonrpc: "2.0".to_string(),
@@ -519,7 +517,10 @@ async fn test_mcp_insert_multi_chunk_document() {
 
     assert_eq!(doc["metadata"]["source_id"], "doc_multi");
     assert_eq!(doc["metadata"]["department"], "R&D");
-    assert_eq!(doc["metadata"]["text"], markdown_doc.as_str());
+    // `get` setzt den Text aus den Chunks zusammen; der Chunker normalisiert nur Leerraum.
+    let words = |t: &str| t.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let stored = doc["metadata"]["text"].as_str().unwrap();
+    assert_eq!(words(stored), words(&markdown_doc));
 }
 
 #[tokio::test]
@@ -560,9 +561,7 @@ async fn test_mcp_insert_large_document_over_2000_tokens() {
     assert_eq!(insert_res["ok"], true);
     assert_eq!(insert_res["id"], "large_doc_2000");
 
-    // Ohne Chunker-Kante (`FA-03`): ein Chunk, der Volltext bleibt vollständig erhalten.
-    assert_eq!(insert_res["chunks_inserted"], 1);
-    assert_eq!(insert_res["chunk_ids"], json!(["large_doc_2000"]));
+    assert_chunked(&insert_res, "large_doc_2000", &large_text);
 }
 
 #[tokio::test]
@@ -1205,4 +1204,15 @@ async fn test_slowloris_stdio_attack_simulation() {
 
     drop(stdin);
     let _ = child.wait().await;
+}
+
+/// `contextra_insert` zerlegt mit dem gemeinsamen Chunker: mehrere Chunks, IDs `id#i`,
+/// keiner über der Obergrenze von 2.000 Zeichen.
+fn assert_chunked(reply: &serde_json::Value, id: &str, text: &str) {
+    let sections = contextra::chunk_text(text);
+    assert!(sections.len() > 1, "Dokument muss zerlegt werden");
+    assert!(sections.iter().all(|s| s.text.chars().count() <= 2000));
+    let ids: Vec<String> = (0..sections.len()).map(|i| format!("{id}#{i}")).collect();
+    assert_eq!(reply["chunks_inserted"], json!(sections.len()));
+    assert_eq!(reply["chunk_ids"], json!(ids));
 }

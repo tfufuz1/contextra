@@ -80,7 +80,9 @@ async fn test_fault_injection_wal_middle_bitflip_detected() {
     // Flip a bit in the middle of wal_000001.wal
     let wal_file = path.join("wal_000001.wal");
     let mut data = fs::read(&wal_file).await.expect("read wal");
-    let mid_offset = data.len() / 2;
+    // Mitte der geschriebenen Frames, nicht der Datei: dahinter liegt die Null-Vorabfüllung.
+    let data_end = data.iter().rposition(|&b| b != 0).expect("frames in wal") + 1;
+    let mid_offset = data_end / 2;
     data[mid_offset] ^= 0xFF;
     fs::write(&wal_file, data)
         .await

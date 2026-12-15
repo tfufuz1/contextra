@@ -36,6 +36,12 @@ fn wal_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     files
 }
 
+/// Ende der geschriebenen Daten: Das Segment ist auf 1 MiB mit Nullen vorbefüllt, der letzte
+/// Frame endet mit `!len` und damit nie auf einem Nullbyte.
+fn data_end(bytes: &[u8]) -> usize {
+    bytes.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1)
+}
+
 async fn write_two_commits(dir: &Path) -> (PathBuf, Vec<u8>, usize) {
     let config = LsmConfig {
         path: dir.to_path_buf(),
@@ -44,7 +50,7 @@ async fn write_two_commits(dir: &Path) -> (PathBuf, Vec<u8>, usize) {
     let storage = LsmStorage::new(config).await.unwrap();
     storage.put(TxId::new(1), b"k1", b"val1").await.unwrap();
     storage.commit(TxId::new(1)).await.unwrap();
-    let prefix_len = wal_files(dir)[0].1.len();
+    let prefix_len = data_end(&wal_files(dir)[0].1);
     storage.put(TxId::new(2), b"k2", b"val2").await.unwrap();
     storage.commit(TxId::new(2)).await.unwrap();
     drop(storage);
@@ -80,10 +86,10 @@ async fn v0_red_mfw5_new_store_writes_mfw5_header() {
 async fn v0_red_mfw5_ambiguous_tail_quarantines_instead_of_silent_drop() {
     let dir = tempdir().unwrap();
     let (wal_path, mut bytes, prefix_len) = write_two_commits(dir.path()).await;
-    assert!(bytes.len() > prefix_len + 8);
+    assert!(data_end(&bytes) > prefix_len + 8);
 
     // Beschädige die Payload des letzten (voll gerahmten) Frames — im MFW5-Format ein `Ambiguous`-Tail.
-    let last_idx = bytes.len() - 5;
+    let last_idx = data_end(&bytes) - 5;
     bytes[last_idx] ^= 0x5A;
     std::fs::write(&wal_path, &bytes).unwrap();
 
@@ -121,9 +127,9 @@ async fn v0_red_mfw5_ambiguous_tail_quarantines_instead_of_silent_drop() {
 async fn v0_red_mfw5_ambiguous_tail_under_fail_policy_errors() {
     let dir = tempdir().unwrap();
     let (wal_path, mut bytes, prefix_len) = write_two_commits(dir.path()).await;
-    assert!(bytes.len() > prefix_len + 8);
+    assert!(data_end(&bytes) > prefix_len + 8);
 
-    let last_idx = bytes.len() - 5;
+    let last_idx = data_end(&bytes) - 5;
     bytes[last_idx] ^= 0x5A;
     std::fs::write(&wal_path, &bytes).unwrap();
 

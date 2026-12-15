@@ -997,7 +997,8 @@ async fn idle_does_not_terminate() {
         .expect("Antwortzeile nach Leerlauf");
     assert!(line.contains("\"id\":1"), "unerwartete Antwort: {line}");
 
-    drop(cli_write);
+    // `drop` der Schreibhälfte schließt einen `split`-Strom nicht; erst `shutdown` liefert EOF.
+    cli_write.shutdown().await.expect("Schreibseite schließen");
     handle
         .await
         .expect("Task beendet")

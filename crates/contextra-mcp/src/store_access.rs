@@ -220,7 +220,7 @@ impl McpServer {
         name: &str,
     ) -> Result<CollectionHandle, McpError> {
         if let Some(col) = self.find_collection(name).await? {
-            return Ok(col);
+            return self.bind_if_unbound(col).await.map_err(McpError::from);
         }
         let dim = u32::try_from(self.embedder.embedding_dim())
             .map_err(|_| McpError::internal_error("embedding dimension exceeds u32"))?;

@@ -399,6 +399,30 @@ impl CollectionHandle {
             .collect())
     }
 
+    /// Für `principal` sichtbare Dokumente mit mindestens einem lebenden Chunk ohne Vektor
+    /// (`D-48`, `D-73`: Grundlage für das Nachholen), nach Schlüssel sortiert.
+    pub fn documents_without_vector(&self, principal: &Principal) -> Result<Vec<DocKey>> {
+        self.ensure_open()?;
+        if principal.tenant != self.tenant {
+            return Ok(Vec::new());
+        }
+        let Some(view) = self.applier.view(self.tenant, self.col) else {
+            return Ok(Vec::new());
+        };
+        let state = view.state.read();
+        Ok(state
+            .manifests
+            .iter()
+            .filter(|(_, m)| principal.allows(&m.acl_labels))
+            .filter(|(_, m)| {
+                m.chunk_slots
+                    .iter()
+                    .any(|&s| !view.vis.is_retired(s) && !state.has_vector.contains(s.as_u32()))
+            })
+            .map(|(key, _)| key.clone())
+            .collect())
+    }
+
     /// Erklärt die Sichtbarkeit eines Dokuments im aktuellen `QueryScope`.
     /// Unsichtbare Dokumente liefern `NotFound` (`W-121`).
     pub fn explain(

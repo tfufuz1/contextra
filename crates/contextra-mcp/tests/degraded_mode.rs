@@ -1,5 +1,5 @@
-//! `D-48`: ohne Embedder BM25-only. Nachholen und Fingerprint-Prüfung haben in der
-//! V3E-Engine kein Gegenstück und werden ehrlich abgewiesen (`FA-01`, `FA-02`).
+//! `D-48`: ohne Embedder BM25-only, Nachholen mit Embedder. Die Fingerprint-Prüfung hat in der
+//! V3E-Engine kein Gegenstück und wird ehrlich abgewiesen (`FA-02`).
 
 use contextra_mcp::protocol::JsonRpcRequest;
 use contextra_mcp::{McpServer, NoEmbedder};
@@ -62,17 +62,79 @@ async fn degraded_insert_is_searchable_without_vector() {
     assert_eq!(server.backfill_pending().await.expect("noop"), 0);
 }
 
-/// Mit Embedder wird nicht stillschweigend „0 nachgeholt“ gemeldet.
+/// Ohne Embedder geschriebene Dokumente bekommen beim nächsten Start ihre Vektoren (`D-48`,
+/// `D-73`), ohne Text, Metadaten oder Chunk-Zahl zu ändern.
 #[tokio::test]
-async fn backfill_with_embedder_is_rejected_as_unsupported() {
+async fn backfill_embeds_pending_documents_once() {
     let tmp = TempDir::new().expect("temp dir");
     let db = Arc::new(contextra::open(tmp.path()).await.expect("open"));
+    let degraded = McpServer::with_write_permission(Arc::clone(&db), NoEmbedder::shared(), true)
+        .expect("server");
+    call(
+        &degraded,
+        "contextra_insert",
+        json!({
+            "id": "doc",
+            "text": "# Kapitel\n\nQuittenmarmelade im Regal",
+            "metadata": { "ort": "Keller" }
+        }),
+    )
+    .await;
+    let before = call(&degraded, "contextra_get", json!({ "id": "doc" })).await;
+
     let server =
         McpServer::with_write_permission(db, Arc::new(FixedEmbedder), true).expect("server");
-    assert!(matches!(
-        server.backfill_pending().await,
-        Err(ContextraError::CapabilityUnsupported(_))
-    ));
+    assert_eq!(server.backfill_pending().await.expect("backfill"), 1);
+    assert_eq!(server.backfill_pending().await.expect("idempotent"), 0);
+
+    let found = call(
+        &server,
+        "contextra_search",
+        json!({ "query": "Quittenmarmelade" }),
+    )
+    .await;
+    assert!(found.contains("Regal"), "{found}");
+    assert!(!found.contains("degraded"), "{found}");
+    let after = call(&server, "contextra_get", json!({ "id": "doc" })).await;
+    assert!(after.contains("Keller"), "{after}");
+    // Nur die Version darf sich ändern.
+    let flat = |r: &str| {
+        r.replace("\\\"version\\\":1", "")
+            .replace("\\\"version\\\":2", "")
+    };
+    assert_eq!(flat(&before), flat(&after));
+
+    // Die nachträglich gebundene Collection nimmt neue Dokumente mit Vektor an.
+    let inserted = call(
+        &server,
+        "contextra_insert",
+        json!({ "id": "neu", "text": "zweite Notiz" }),
+    )
+    .await;
+    assert!(!inserted.contains("degraded"), "{inserted}");
+}
+
+/// Eine ohne Embedder angelegte Collection lehnt den ersten Insert mit Embedder nicht ab.
+#[tokio::test]
+async fn embedder_insert_into_text_only_collection_succeeds() {
+    let tmp = TempDir::new().expect("temp dir");
+    let db = Arc::new(contextra::open(tmp.path()).await.expect("open"));
+    let degraded = McpServer::with_write_permission(Arc::clone(&db), NoEmbedder::shared(), true)
+        .expect("server");
+    call(
+        &degraded,
+        "contextra_insert",
+        json!({ "id": "a", "text": "erste Notiz" }),
+    )
+    .await;
+    let server =
+        McpServer::with_write_permission(db, Arc::new(FixedEmbedder), true).expect("server");
+    call(
+        &server,
+        "contextra_insert",
+        json!({ "id": "b", "text": "zweite Notiz" }),
+    )
+    .await;
 }
 
 /// Gate `F0.2c` ist offen (`FA-02`): die Prüfung darf keinen Erfolg vortäuschen.

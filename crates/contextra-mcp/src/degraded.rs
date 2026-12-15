@@ -2,6 +2,9 @@
 
 use std::sync::Arc;
 
+use contextra::{
+    CollectionHandle, DocKey, DocumentWrite, ExpectedVersion, IngestChunk, Principal, ScopeOpts,
+};
 use contextra_ports::{BoxFuture, EmbeddingError, EmbeddingProvider};
 use contextra_types::ContextraError;
 
@@ -100,20 +103,104 @@ impl McpServer {
         }
     }
 
-    /// Holt fehlende Embeddings nach.
+    /// Bindet eine ohne Embedder angelegte Collection an den aktuellen Embedder.
     ///
-    /// Ohne Embedder gibt es nichts nachzuholen (`Ok(0)`).
+    /// Bereits gebundene Collections und Server ohne Embedder bleiben unverändert.
+    pub(crate) async fn bind_if_unbound(
+        &self,
+        col: CollectionHandle,
+    ) -> Result<CollectionHandle, ContextraError> {
+        if col.dimension() != 0 || !self.has_embedder() {
+            return Ok(col);
+        }
+        let dim = u32::try_from(self.embedder.embedding_dim())
+            .map_err(|_| ContextraError::InvalidInput("embedding dimension too large".into()))?;
+        if dim == 0 {
+            return Ok(col);
+        }
+        col.reembed_bind_fingerprint(dim, self.fingerprint_bytes())
+            .await?;
+        self.db.collection(col.name()).await
+    }
+
+    /// Holt fehlende Embeddings nach und liefert die Zahl der nachgeholten Chunks.
+    ///
+    /// Ohne Embedder gibt es nichts nachzuholen (`Ok(0)`). Ein Dokument, das während des
+    /// Nachholens geändert oder gelöscht wird, bleibt dem neueren Schreibvorgang überlassen.
     ///
     /// # Errors
-    /// [`ContextraError::CapabilityUnsupported`] mit Embedder: die V3E-Engine führt keine
-    /// Liste von Dokumenten ohne Vektor (`FA-01`).
+    /// [`ContextraError::Overloaded`], wenn der Embedder ausfällt; sonst Fehler aus Lesen und
+    /// Schreiben. Bereits nachgeholte Dokumente bleiben erhalten.
     pub async fn backfill_pending(&self) -> Result<usize, ContextraError> {
         if !self.has_embedder() {
             return Ok(0);
         }
-        Err(unsupported(
-            "mcp.backfill_pending",
-            "die Engine führt keine Liste von Dokumenten ohne Vektor (FA-01)",
-        ))
+        let principal = self.principal();
+        let mut total = 0;
+        for name in self.db.collections().await? {
+            let col = self.db.collection(&name).await?;
+            let pending = col.documents_without_vector(&principal)?;
+            if pending.is_empty() {
+                continue;
+            }
+            let col = self.bind_if_unbound(col).await?;
+            for key in pending {
+                total += self.backfill_document(&col, &key, &principal).await?;
+            }
+        }
+        Ok(total)
+    }
+
+    async fn backfill_document(
+        &self,
+        col: &CollectionHandle,
+        key: &DocKey,
+        principal: &Principal,
+    ) -> Result<usize, ContextraError> {
+        let doc = match col.get(key, principal, ScopeOpts::default()).await {
+            Ok(doc) => doc,
+            Err(ContextraError::NotFound(_)) => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let texts: Vec<&str> = doc.chunks.iter().map(|c| c.text.as_str()).collect();
+        let Some(vectors) = self.try_embed_batch(&texts).await else {
+            return Err(ContextraError::Overloaded {
+                retry_after_ms: 1000,
+            });
+        };
+        let chunks: Vec<IngestChunk> = doc
+            .chunks
+            .into_iter()
+            .zip(vectors)
+            .map(|(c, vector)| IngestChunk {
+                chunk_index: c.chunk_index,
+                section_id: c.section_id,
+                text: c.text,
+                vector: Some(vector),
+                metadata: c.metadata,
+                flags: c.flags,
+            })
+            .collect();
+        let count = chunks.len();
+        let write = DocumentWrite {
+            collection: col.name().clone(),
+            doc_key: doc.doc_key,
+            chunks,
+            source: doc.manifest.source,
+            acl_labels: doc
+                .manifest
+                .acl_labels
+                .into_iter()
+                .map(String::into_boxed_str)
+                .collect(),
+            expected_version: ExpectedVersion::Exactly(doc.version),
+            embedding_fingerprint: self.fingerprint_bytes(),
+            ingested_at_ms: doc.manifest.ingested_at_ms,
+        };
+        match col.upsert(write).await {
+            Ok(_) => Ok(count),
+            Err(ContextraError::Conflict(_)) => Ok(0),
+            Err(e) => Err(e),
+        }
     }
 }
