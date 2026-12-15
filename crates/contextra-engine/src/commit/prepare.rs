@@ -63,6 +63,17 @@ pub(crate) fn validate_write(
                 format!("Chunk {idx}: Text oder section_id enthält ein NUL-Byte").into(),
             ));
         }
+        for key in chunk.metadata.keys() {
+            if contextra_types::metadata::is_reserved_metadata_key(key) {
+                return Err(ContextraError::InvalidInput(
+                    format!(
+                        "Chunk {idx}: Metadaten-Schlüssel '{key}' nutzt das reservierte Präfix '{}'",
+                        contextra_types::metadata::RESERVED_METADATA_PREFIX
+                    )
+                    .into(),
+                ));
+            }
+        }
         if let Some(vec) = &chunk.vector {
             if vec.len() != expected_dim_usize {
                 return Err(ContextraError::InvalidInput(
@@ -462,6 +473,28 @@ mod tests {
             validate_write(&w, &col, 2),
             Err(ContextraError::InvalidInput(_))
         ));
+    }
+
+    #[test]
+    fn write_with_reserved_ctx_metadata_prefix_is_invalid_input() {
+        let col = CollectionName::try_new("default").unwrap();
+        let mut w = sample_write();
+        w.chunks[0].metadata.insert(
+            "_ctx.record_kind".to_string(),
+            contextra_store::record::MetadataScalar::Int(1),
+        );
+        assert!(matches!(
+            validate_write(&w, &col, 2),
+            Err(ContextraError::InvalidInput(_))
+        ));
+
+        // Nicht reservierte Schlüssel (ohne Präfix `_ctx.`) bleiben erlaubt.
+        let mut ok_write = sample_write();
+        ok_write.chunks[0].metadata.insert(
+            "x_ctx.tag".to_string(),
+            contextra_store::record::MetadataScalar::Int(1),
+        );
+        assert!(validate_write(&ok_write, &col, 2).is_ok());
     }
 
     #[test]
