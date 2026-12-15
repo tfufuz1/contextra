@@ -1,5 +1,6 @@
 //! Degradierter Betrieb ohne Embedder (`D-48`): BM25-only, `embedding: pending`, Nachholen.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use contextra::{
@@ -12,6 +13,13 @@ use crate::server::McpServer;
 use crate::store_access::unsupported;
 
 const NO_EMBEDDER: &str = "none";
+const BACKFILL_COOLDOWN_NS: u64 = 30_000_000_000;
+
+#[derive(Default)]
+pub(crate) struct BackfillState {
+    breaker_open_until_ns: Option<u64>,
+    permanently_failed: BTreeSet<(String, Vec<u8>)>,
+}
 
 /// Platzhalter ohne Embedding-Fähigkeit.
 pub struct NoEmbedder;
@@ -127,13 +135,25 @@ impl McpServer {
     ///
     /// Ohne Embedder gibt es nichts nachzuholen (`Ok(0)`). Ein Dokument, das während des
     /// Nachholens geändert oder gelöscht wird, bleibt dem neueren Schreibvorgang überlassen.
+    /// Bei `EmbeddingError::Unavailable` greift eine 30-s-Abkühlung ohne Busy-Loop;
+    /// `ComputationFailed` wird endgültig markiert und nicht wiederholt (`B-36`).
     ///
     /// # Errors
-    /// [`ContextraError::Overloaded`], wenn der Embedder ausfällt; sonst Fehler aus Lesen und
-    /// Schreiben. Bereits nachgeholte Dokumente bleiben erhalten.
+    /// [`ContextraError::EmbeddingUnavailable`], wenn der Embedder nicht erreichbar oder in
+    /// Abkühlung ist; sonst Fehler aus Lesen und Schreiben.
     pub async fn backfill_pending(&self) -> Result<usize, ContextraError> {
         if !self.has_embedder() {
             return Ok(0);
+        }
+        {
+            let now = self.clock.monotonic_nanos();
+            let mut state = self.backfill_state.lock().await;
+            if state.breaker_open_until_ns.is_some_and(|until| now < until) {
+                return Err(ContextraError::EmbeddingUnavailable(
+                    "embedder cooldown active".into(),
+                ));
+            }
+            state.breaker_open_until_ns = None;
         }
         let principal = self.principal();
         let mut total = 0;
@@ -145,7 +165,39 @@ impl McpServer {
             }
             let col = self.bind_if_unbound(col).await?;
             for key in pending {
-                total += self.backfill_document(&col, &key, &principal).await?;
+                let id_key = (col.name().as_str().to_owned(), key.as_bytes().to_vec());
+                if self
+                    .backfill_state
+                    .lock()
+                    .await
+                    .permanently_failed
+                    .contains(&id_key)
+                {
+                    continue;
+                }
+                match self.backfill_document(&col, &key, &principal).await {
+                    Ok(n) => total += n,
+                    Err(ContextraError::EmbeddingUnavailable(msg)) => {
+                        let until = self
+                            .clock
+                            .monotonic_nanos()
+                            .saturating_add(BACKFILL_COOLDOWN_NS);
+                        self.backfill_state.lock().await.breaker_open_until_ns = Some(until);
+                        return Err(ContextraError::EmbeddingUnavailable(msg));
+                    }
+                    Err(ContextraError::EmbeddingFailed(msg)) => {
+                        tracing::warn!(
+                            error = %msg,
+                            "Embedding dauerhaft fehlgeschlagen, wird nicht erneut versucht"
+                        );
+                        self.backfill_state
+                            .lock()
+                            .await
+                            .permanently_failed
+                            .insert(id_key);
+                    }
+                    Err(e) => return Err(e),
+                }
             }
         }
         Ok(total)
@@ -163,10 +215,33 @@ impl McpServer {
             Err(e) => return Err(e),
         };
         let texts: Vec<&str> = doc.chunks.iter().map(|c| c.text.as_str()).collect();
-        let Some(vectors) = self.try_embed_batch(&texts).await else {
-            return Err(ContextraError::Overloaded {
-                retry_after_ms: 1000,
-            });
+        let vectors = if texts.is_empty() {
+            Vec::new()
+        } else {
+            match self.embedder.embed_batch(&texts).await {
+                Ok(v) if v.len() == texts.len() => v,
+                Ok(v) => {
+                    return Err(ContextraError::EmbeddingFailed(
+                        format!(
+                            "embedding batch length mismatch: expected {}, got {}",
+                            texts.len(),
+                            v.len()
+                        )
+                        .into(),
+                    ));
+                }
+                Err(EmbeddingError::Unavailable(msg)) => {
+                    return Err(ContextraError::EmbeddingUnavailable(msg.into()));
+                }
+                Err(EmbeddingError::ComputationFailed(msg)) => {
+                    return Err(ContextraError::EmbeddingFailed(msg.into()));
+                }
+                Err(EmbeddingError::InputTooLong { len, max }) => {
+                    return Err(ContextraError::EmbeddingFailed(
+                        format!("input too long: {len} tokens, max {max}").into(),
+                    ));
+                }
+            }
         };
         let chunks: Vec<IngestChunk> = doc
             .chunks

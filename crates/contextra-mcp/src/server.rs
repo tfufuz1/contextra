@@ -4,7 +4,7 @@ use crate::protocol::JsonRpcResponse;
 use crate::sandbox::{McpSandbox, SandboxPolicy};
 use crate::validation::is_write_allowed_by_env;
 use contextra::Contextra;
-use contextra_ports::EmbeddingProvider;
+use contextra_ports::{Clock, EmbeddingProvider, SystemClock};
 use contextra_types::{ContextraError, TenantId};
 use serde_json::Value;
 use std::sync::Arc;
@@ -19,6 +19,8 @@ pub struct McpServer {
     /// Erase tools are opt-in and default to disabled.
     pub allow_erase: bool,
     pub(crate) fingerprint: Option<Vec<u8>>,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) backfill_state: tokio::sync::Mutex<crate::degraded::BackfillState>,
 }
 
 impl McpServer {
@@ -68,7 +70,16 @@ impl McpServer {
             tenant_id,
             fingerprint: None,
             allow_erase: false,
+            clock: Arc::new(SystemClock::new()),
+            backfill_state: tokio::sync::Mutex::new(crate::degraded::BackfillState::default()),
         }
+    }
+
+    /// Überschreibt die Uhr (u. a. für deterministische Backoff-Tests).
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     pub fn with_tenant_id(mut self, tenant_id: Option<TenantId>) -> Self {
