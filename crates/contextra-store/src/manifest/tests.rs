@@ -923,3 +923,68 @@ async fn test_manifest_poisoning_on_fsync_failure() {
         "Error message should mention poisoned and INV-FSYNC-1"
     );
 }
+
+/// Ein abgerissener Anhang ist an jeder Schnittstelle ein gültiger Tail, gleich welche
+/// Eintragsarten der Batch-Frame trägt. Sonst öffnet der Store nach Stromausfall nicht mehr.
+#[test]
+fn v2_tail_kandidat_fuer_jede_schnittlaenge_und_eintragsart() {
+    let segment = super::entry::SegmentRef {
+        kind: crate::csg2::Csg2Kind::Vis,
+        tenant: contextra_types::TenantId::SYSTEM,
+        col: contextra_types::CatalogColId(1),
+        gen: contextra_types::GenerationId(2),
+        slot_lo: 0,
+        slot_hi: 8,
+        file: "a.csg2".into(),
+        blake3_prefix: [9; 8],
+        len: 4096,
+    };
+    let batch = [
+        ManifestEntry::Add {
+            path: PathBuf::from("a.sst"),
+            max_tx: 1,
+        },
+        ManifestEntry::Replace {
+            removed: vec![PathBuf::from("a.sst")],
+            added: PathBuf::from("b.sst"),
+            added_max_tx: 2,
+        },
+        ManifestEntry::Remove {
+            path: PathBuf::from("b.sst"),
+        },
+        ManifestEntry::RollbackComplete { target_tx: 3 },
+        ManifestEntry::WalCheckpoint { hmac: [1; 32] },
+        ManifestEntry::StoreFormat { version: 7 },
+        ManifestEntry::WalCheckpointV5(crate::wal::mfw5::WalCheckpoint {
+            min_replay_seg_id: 2,
+            min_replay_offset: 24,
+            anchor_tag: [2; 16],
+            retired_hwm_seq: contextra_types::CommitSeq::from_wire(5),
+        }),
+        ManifestEntry::FusedFlush {
+            applied_seq: contextra_types::CommitSeq::from_wire(6),
+            sst_files: vec![PathBuf::from("c.sst")],
+            artifacts: super::entry::FusedFlushArtifacts {
+                time_index_file: Some("t".into()),
+                actor_state_file: None,
+                vis_table_file: Some("v".into()),
+                segments: vec![segment],
+                hnsw_snapshots: vec![(1, "h1".into()), (2, "h2".into())],
+            },
+        },
+    ];
+    let encoded = super::entry::encode_batch_frame(&batch).expect("encode batch");
+    let claimed = encoded.len() - 4;
+    for cut in 0..claimed {
+        let partial = &encoded[4..4 + cut];
+        assert!(
+            super::recovery::is_valid_v2_tail_truncation_candidate(claimed, 45, partial),
+            "Schnitt nach {cut} von {claimed} Byte gilt als Korruption"
+        );
+    }
+    // Eine aufgeblähte Länge vor vollständigem Inhalt bleibt Korruption.
+    assert!(
+        !super::recovery::is_valid_v2_tail_truncation_candidate(claimed + 100, 45, &encoded[4..]),
+        "Längenfehler mitten in der Datei darf nicht als Tail durchgehen"
+    );
+}

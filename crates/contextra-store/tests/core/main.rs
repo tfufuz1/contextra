@@ -108,6 +108,7 @@ mod v0_red_store;
 mod vfs_sstable_recovery_lifecycle;
 mod vfs_write_private;
 mod wal_boundary_and_mutation_hardening;
+mod wal_crash_tail;
 mod wal_fuzzing;
 mod wal_mfw5_v0_red;
 mod wal_robustness;

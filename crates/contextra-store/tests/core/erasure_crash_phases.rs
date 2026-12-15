@@ -987,3 +987,42 @@ async fn crash_between_swap_commit_and_pending_entry_leaves_no_orphan() {
     let hits = canary_hits(crashed.dir.path());
     assert!(hits.is_empty(), "Canary nach Completed gefunden: {hits:#?}");
 }
+
+/// `B-17` (`D-34`): Ein gescheiterter Auftrag bleibt über den Neustart hinweg gesperrt.
+/// `Failed` ist nicht terminal; die Recovery muss sein Gate wieder installieren.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b17_failed_auftrag_behaelt_gate_nach_reopen() {
+    let (fx, storage) = setup().await;
+    let id = fx.id();
+    let kernel = storage.erasure_kernel();
+    kernel.accept(&fx.req, &fx.plan).await.expect("accept");
+    kernel.publish_gate(id).await.expect("publish_gate");
+    // Scheitern ist erst ab `Purging` zulässig: ein Tick, dann der Fehler.
+    purge_tick(&storage, id, None, 1).await.expect("purge_tick");
+    let state = kernel
+        .fail(id, None, contextra_types::LayerErrorKind::Permanent)
+        .await
+        .expect("fail");
+    assert!(matches!(state, ErasureState::Failed { .. }), "{state:?}");
+    drop(kernel);
+    storage.close().await.expect("close");
+    drop(storage);
+
+    let reopened = fx.open().await;
+    assert!(
+        matches!(state_of(&reopened, id), ErasureState::Failed { .. }),
+        "Zustand nach Neustart: {:?}",
+        state_of(&reopened, id)
+    );
+    for k in &fx.victim_keys {
+        assert_eq!(
+            reopened.get(k).await.expect("get"),
+            None,
+            "Opfer-Schlüssel nach Neustart eines gescheiterten Auftrags sichtbar"
+        );
+    }
+    assert_eq!(
+        reopened.get(&fx.neighbor_key).await.expect("get"),
+        Some(Bytes::from_static(NEIGHBOR_VALUE))
+    );
+}

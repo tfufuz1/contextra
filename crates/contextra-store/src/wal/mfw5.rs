@@ -702,15 +702,13 @@ fn remaining_stream_is_all_zeros(
     Ok(true)
 }
 
-/// Ein Segment, das nie einen Header getragen hat: kürzer als der Header (`ST-25`) oder
-/// vollständig genullt, weil der Prozess nach der Vorabfüllung und vor dem ersten Schreiben
-/// endete (`B-08`). Header und erste Frames entstehen gemeinsam und werden erst nach dem fsync
-/// bestätigt. Nur für das **letzte** Segment aussagekräftig.
+/// Ein Segment, das nie einen Header getragen hat: vollständig genullt, auch mit Länge 0
+/// (`ST-25`) oder nach der Vorabfüllung und vor dem ersten Schreiben (`B-08`). Header und erste
+/// Frames entstehen gemeinsam und werden erst nach dem fsync bestätigt. Schon ein einziges
+/// Nicht-Null-Byte bleibt fail-closed, denn die Vorabfüllung geht jedem Header voraus.
+/// Nur für das **letzte** Segment aussagekräftig.
 pub(crate) fn is_unwritten_segment(io: &crate::io_seam::StoreIo, path: &Path) -> Result<bool> {
     let len = io.vfs().len(path)?;
-    if len < MFW5_HEADER_LEN as u64 {
-        return Ok(true);
-    }
     tail_is_all_zeros(io, path, 0, len)
 }
 

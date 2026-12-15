@@ -661,7 +661,7 @@ impl LsmStorage {
                 continue;
             }
             // ST-25/B-08: Ein Absturz zwischen Anlegen des neuen Segments und dem ersten
-            // Schreiben hinterlässt ein letztes Segment ohne Header (kurz oder nur Nullen).
+            // Schreiben hinterlässt ein letztes Segment ohne Header (leer oder nur Nullen).
             // Daraus wurde nichts bestätigt: Datei dauerhaft entfernen, der Writer legt sie neu
             // an. Nur am Ende; davor bleibt es Korruption.
             let is_last = wal_segments.last().map(|(id, _)| id) == Some(seg_id);

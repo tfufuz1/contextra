@@ -44,7 +44,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-const DEFAULT_RESERVE_BYTES: u64 = 64 * 1024;
+/// Vorabfüllung des Erasure-Journals. Nicht die Neuschreib-Reserve `RESERVE` (`D-98`,
+/// [`crate::segments::DEFAULT_ERASE_RESERVE_BYTES`]), die G3 Platz für Ersatzdateien hält.
+const DEFAULT_JOURNAL_RESERVE_BYTES: u64 = 64 * 1024;
 const DEFAULT_MAX_OPEN_JOBS: u32 = 64;
 const DEFAULT_MAX_PLAN_BYTES: u32 = 16 * 1024 * 1024;
 const DEFAULT_ERASE_IO_SHARE: f32 = 0.5;
@@ -76,7 +78,7 @@ impl StoreErasureConfig {
     pub fn for_data_dir(data_dir: &Path) -> Self {
         Self {
             dir: data_dir.join("erasure"),
-            reserve_bytes: DEFAULT_RESERVE_BYTES,
+            reserve_bytes: DEFAULT_JOURNAL_RESERVE_BYTES,
             max_open_jobs: DEFAULT_MAX_OPEN_JOBS,
             max_plan_bytes: DEFAULT_MAX_PLAN_BYTES,
             erase_io_share: DEFAULT_ERASE_IO_SHARE,

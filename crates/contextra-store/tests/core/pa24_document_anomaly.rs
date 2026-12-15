@@ -10,9 +10,10 @@
 //! Dokument **ohne** SSI (`get_tracked`) und **ohne** `expected_version`-FCW einen
 //! verwaisten Ghost-Chunk hinterlassen kann.
 
-use contextra_ports::StorageEngine;
+use bytes::Bytes;
+use contextra_ports::{CommitApplier, CommitOutcome, CommitRequest, StagedOp, StorageEngine};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
-use contextra_types::TxId;
+use contextra_types::{CatalogColId, CollectionName, DocKey, TenantId, TxId};
 use tempfile::tempdir;
 
 /// Belegtest (`D-83` / `PA-24`): Ohne Konfliktprüfung (`get_tracked` oder `expected_version`-FCW)
@@ -71,12 +72,11 @@ async fn pa24_without_conflict_check_produces_ghost_chunk_anomaly() {
     storage.close().await.unwrap();
 }
 
-/// Rot-Erwartung für `V3` (`D-83`): Sobald Dokument-Manifest-`expected_version`-FCW aktiv ist,
-/// darf T2 gegen v1 (stale `expected_version = 1`) nicht mehr still committen und keinen Ghost-Chunk
-/// hinterlassen.
+/// `D-83` / `PA-24`: Mit `expected_version`-FCW wird T2 gegen die überholte Version 1
+/// abgewiesen, und zwar samt seiner Chunk-Löschungen. Kein Manifest verschwindet, während
+/// der von T1 angelegte Chunk verwaist zurückbleibt.
 #[tokio::test]
-#[ignore = "V3: S-0 Rot-Test — Dokument-Manifest-expected_version-FCW noch nicht implementiert (D-83)"]
-async fn v0_red_pa24_expected_version_fcw_prevents_ghost_chunk() {
+async fn pa24_expected_version_fcw_prevents_ghost_chunk() {
     let dir = tempdir().unwrap();
     let storage = LsmStorage::new(LsmConfig {
         path: dir.path().to_path_buf(),
@@ -84,31 +84,70 @@ async fn v0_red_pa24_expected_version_fcw_prevents_ghost_chunk() {
     })
     .await
     .unwrap();
+    let tenant = TenantId::try_new(1).unwrap();
+    let col = CatalogColId(1);
+    let doc_key = DocKey::try_new(b"doc1".to_vec()).unwrap();
+    let submit = |ops| storage.submit_commit(CommitRequest::SubmitBatch { ops });
+    let manifest = |expected_version, bytes: &'static [u8]| StagedOp::PutManifest {
+        tenant,
+        col,
+        expected_version,
+        doc_key: doc_key.clone(),
+        manifest_bytes: Bytes::from_static(bytes),
+    };
+    let put = |key: &'static [u8]| StagedOp::KvPut {
+        key: Bytes::from_static(key),
+        value: Bytes::from_static(b"c"),
+    };
+    let delete = |key: &'static [u8]| StagedOp::KvDelete {
+        key: Bytes::from_static(key),
+    };
 
-    let init_tx = TxId::new(1);
-    storage
-        .put(init_tx, b"doc1:dm", b"v1:chunks=2")
-        .await
-        .unwrap();
-    storage.put(init_tx, b"doc1:chunk:0", b"c0").await.unwrap();
-    storage.put(init_tx, b"doc1:chunk:1", b"c1").await.unwrap();
-    storage.commit(init_tx).await.unwrap();
-
-    let t1 = TxId::new(2);
-    storage.put(t1, b"doc1:dm", b"v2:chunks=3").await.unwrap();
-    storage.put(t1, b"doc1:chunk:2", b"c2-ghost").await.unwrap();
-    storage.commit(t1).await.unwrap();
-
-    let t2 = TxId::new(3);
-    storage.delete(t2, b"doc1:chunk:0").await.unwrap();
-    storage.delete(t2, b"doc1:chunk:1").await.unwrap();
-    storage.delete(t2, b"doc1:dm").await.unwrap();
-    let t2_res = storage.commit(t2).await;
-
+    let created = storage
+        .submit_commit(CommitRequest::CreateCollection {
+            tenant,
+            name: CollectionName::try_new("docs").unwrap(),
+        })
+        .await;
     assert!(
-        t2_res.is_err() || storage.get(b"doc1:chunk:2").await.unwrap().is_none(),
-        "PA-24: without FCW, T2 succeeded and left doc1:chunk:2 as an orphaned ghost chunk"
+        matches!(created, CommitOutcome::Committed(_)),
+        "{created:?}"
     );
+    let v1 = submit(vec![
+        manifest(None, b"v1"),
+        put(b"doc1:chunk:0"),
+        put(b"doc1:chunk:1"),
+    ])
+    .await;
+    assert!(matches!(v1, CommitOutcome::Committed(_)), "{v1:?}");
 
+    // T1: Upsert auf Version 2 mit drittem Chunk.
+    let t1 = submit(vec![manifest(Some(1), b"v2"), put(b"doc1:chunk:2")]).await;
+    assert!(matches!(t1, CommitOutcome::Committed(_)), "{t1:?}");
+
+    // T2: Löschen auf dem Stand von v1.
+    let t2 = submit(vec![
+        delete(b"doc1:chunk:0"),
+        delete(b"doc1:chunk:1"),
+        StagedOp::DeleteManifest {
+            tenant,
+            col,
+            expected_version: 1,
+            doc_key: doc_key.clone(),
+        },
+    ])
+    .await;
+    assert!(matches!(t2, CommitOutcome::Rejected(_)), "{t2:?}");
+
+    for key in [b"doc1:chunk:0", b"doc1:chunk:1", b"doc1:chunk:2"] {
+        assert!(storage.get(key).await.unwrap().is_some(), "{key:?}");
+    }
+    assert!(storage
+        .get(&contextra_store::record::manifest_key(
+            tenant, col, &doc_key
+        ))
+        .await
+        .unwrap()
+        .is_some());
     storage.close().await.unwrap();
 }

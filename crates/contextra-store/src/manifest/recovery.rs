@@ -203,6 +203,57 @@ pub(super) fn is_valid_v2_tail_truncation_candidate(
         Some(skip_bytes(buf, pos, name_len))
     }
 
+    /// Optionaler Name (Flag, `u16`-Länge, Bytes); `None` = ungültiges Flag.
+    fn skip_str_opt(buf: &[u8], pos: &mut usize) -> Option<Step<()>> {
+        match read_u8(buf, pos) {
+            Step::Truncated => Some(Step::Truncated),
+            Step::Parsed(0) => Some(Step::Parsed(())),
+            Step::Parsed(1) => Some(match read_u16(buf, pos) {
+                Step::Parsed(len) => skip_bytes(buf, pos, usize::from(len)),
+                Step::Truncated => Step::Truncated,
+            }),
+            Step::Parsed(_) => None,
+        }
+    }
+
+    /// Rumpf eines `FusedFlush` (op-Tag 8), Spiegel von `encode_v2_entry`.
+    fn skip_fused_flush(buf: &[u8], pos: &mut usize) -> Option<Step<()>> {
+        macro_rules! step {
+            ($e:expr) => {
+                match $e {
+                    Step::Parsed(v) => v,
+                    Step::Truncated => return Some(Step::Truncated),
+                }
+            };
+        }
+        // applied_seq
+        step!(skip_bytes(buf, pos, 8));
+        for _ in 0..step!(read_u32(buf, pos)) {
+            step!(skip_name(buf, pos)?);
+        }
+        for _ in 0..3 {
+            step!(skip_str_opt(buf, pos)?);
+        }
+        for _ in 0..step!(read_u32(buf, pos)) {
+            // Art, Mandant, Collection, Generation, Slot-Bereich.
+            step!(skip_bytes(buf, pos, 1 + 8 + 4 + 8 + 4 + 4));
+            let name_len = step!(read_u16(buf, pos));
+            // Dateiname, BLAKE3-Präfix, Dateigröße.
+            step!(skip_bytes(buf, pos, usize::from(name_len) + 8 + 8));
+        }
+        let snapshots = match step!(read_u8(buf, pos)) {
+            0 => 0,
+            1 => 1,
+            2 => step!(read_u32(buf, pos)),
+            _ => return None,
+        };
+        for _ in 0..snapshots {
+            step!(skip_bytes(buf, pos, 4));
+            step!(skip_str_opt(buf, pos)?);
+        }
+        Some(Step::Parsed(()))
+    }
+
     if !(5..=MAX_V2_FRAME_LEN).contains(&claimed_len) {
         return false;
     }
@@ -281,6 +332,22 @@ pub(super) fn is_valid_v2_tail_truncation_candidate(
                             return true;
                         }
                     }
+                    6 => {
+                        if matches!(skip_bytes(partial, &mut p, 4), Step::Truncated) {
+                            return true;
+                        }
+                    }
+                    7 => {
+                        // Segment-ID, Offset, Anker-Tag, HWM-Sequenz.
+                        if matches!(skip_bytes(partial, &mut p, 4 + 8 + 16 + 8), Step::Truncated) {
+                            return true;
+                        }
+                    }
+                    8 => match skip_fused_flush(partial, &mut p) {
+                        Some(Step::Parsed(())) => {}
+                        Some(Step::Truncated) => return true,
+                        None => return false,
+                    },
                     _ => return false,
                 }
             }
