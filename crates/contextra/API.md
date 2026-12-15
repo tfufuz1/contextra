@@ -5,7 +5,7 @@
 ## 1. Verantwortung & Invarianten
 
 - **Composition Root (`D-141`):** Öffnet intern die `Engine` (nicht re-exportiert) und baut optional den HTTP-Embedding-Provider über `contextra-infer-http` (`Feature http-embeddings`).
-- **Fassadengrenze (`I-FAS-1`, `I-FAS-2`):** `contextra-cli` und `contextra-mcp` hängen ausschließlich von `contextra` (ohne Kanten zu `engine`, `store`, `infer-http`) ab. `Contextra` trägt höchstens 20 öffentliche Methoden (aktuell 10).
+- **Fassadengrenze (`I-FAS-1`, `I-FAS-2`):** `contextra-cli` und `contextra-mcp` hängen ausschließlich von `contextra` (ohne Kanten zu `engine`, `store`, `infer-http`) ab. `Contextra` trägt höchstens 20 öffentliche Methoden (aktuell 12; Snapshot `tests/api_surface.rs`).
 - **Sicherheit:** `#![forbid(unsafe_code)]`, Zero-Panic-Gate im Produktionscode. Passphrasen werden mit `zeroize::Zeroizing<String>` gehalten und im `Debug` maskiert.
 
 ## 2. Öffentliche API (`src/lib.rs`)
@@ -41,6 +41,8 @@
 | `ingest_path(&self, collection: &CollectionName, root: impl AsRef<Path>) -> Result<IngestReport, ContextraError>` | Liest Datei/Ordner (TXT, Markdown, PDF, DOCX) idempotent per BLAKE3 ein; legt neue Collection bei `ProviderStatus::Unreachable` nicht als `dim == 0` an (`Overloaded`). |
 | `search_text(&self, collection: &CollectionName, query: &str, k: usize) -> Result<SearchResponse, ContextraError>` | Textsuche bzw. hybride Suche bei aktivem Provider (`degraded` bei Providerfehler). |
 | `delete_source(&self, collection: &CollectionName, source: &str, soft: bool) -> Result<EraseReport, ContextraError>` | Weiches Retire (`soft = true`) oder physisches Löschen bis `Purged` mit Plattenscan (`DiskCheck`). |
+| `recall(&self, collection: &CollectionName, query: &str, opts: RecallOptions) -> Result<RecallContext, ContextraError>` | Budgetierter Kontext mit Belegen und `install.key`-Rahmung (`D-123`, `D-177`, Rahmung im Engine-Packer). Fehler: `NotFound`; Providerfehler → `degraded` (BM25-only). |
+| `compact(&self, collection: &CollectionName) -> Result<bool, ContextraError>` | Verdichtet bei erreichtem `compact_retired_ratio` (`D-95`); `Ok(false)` ohne Bedarf oder bei Schreibkonflikt. |
 | `purge(&self) -> Result<EraseReport, ContextraError>` | Entfernt alle retirten Datensätze physisch und prüft die Platte (`DiskCheck`). |
 | `close(self) -> Result<(), ContextraError>` | Schließt die Instanz dauerhaft und gibt die Verzeichnissperre frei. |
 
@@ -55,3 +57,17 @@
 
 - `default = ["http-embeddings"]`
 - `http-embeddings = ["dep:contextra-infer-http"]`
+
+## 5. Skizze offener Fassadenfunktionen (`B-32`, nicht implementiert)
+
+Bewusst **ohne Stubs**: Solange der Unterbau fehlt, existiert die Methode nicht (keine
+vorgetäuschte Fähigkeit). Signaturen sind die Übergabe an `contextra-mcp` und `contextra-cli`.
+
+| Funktion | Signatur (Vorschlag) | Fehlerklassen | Blocker |
+| --- | --- | --- | --- |
+| `reembed` | `async fn reembed(&self, collection: &CollectionName) -> Result<ReembedReport, ContextraError>` | `Input` (Provider fehlt/`Disabled`), `Overloaded` (Provider `Unreachable`), `NotFound`, `Conflict` | `B-26(2)`: Engine lehnt Modellwechsel mit `ModelMismatch` ab; vorhanden ist nur `reembed_bind_fingerprint` (atomares Umschalten), kein Neu-Einbetten der Chunks. |
+| `wal_inspect` | `fn wal_inspect(data_dir: &Path) -> Result<WalReport, ContextraError>` (frei, ohne offene Instanz) | `Input`, `NotFound`, `Corruption` | `inspect_wal_dir`/`repair_wal_dir` liegen in `contextra-store` (`wal/mfw5.rs:1461`, `:1546`); die Fassade hat laut `capabilities.toml` keine Kante zu `store`. Benötigt Re-Export über `engine` (Besitzer: Engine/Store). |
+| `wal_repair` | `fn wal_repair(data_dir: &Path, policy: WalTailPolicy) -> Result<WalRepairReport, ContextraError>` | wie `wal_inspect`, zusätzlich `AlreadyLocked` | wie oben |
+| `doctor` | `async fn doctor(&self) -> Result<DoctorReport, ContextraError>` | `Degraded` bei Teilbefund (Bericht statt Fehler) | Provider-/Collection-/Plattenprüfungen sind aus der Fassade heraus möglich (`provider()`, `collections()`, `verify_erased`); WAL-Teil hängt an `wal_inspect`. |
+
+`I-FAS-2`: Mit allen vier Methoden bliebe `Contextra` bei höchstens 16 öffentlichen Methoden.

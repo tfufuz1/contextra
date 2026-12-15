@@ -1,0 +1,68 @@
+//! Snapshot der öffentlichen Fassadenoberfläche (`B-31`-Vorarbeit, `I-FAS-2`).
+//!
+//! Jede Änderung der `pub fn`-Liste muss hier bewusst nachgezogen werden; sie ist die
+//! Grundlage für die spätere C-ABI-/Python-/Node-Fassade.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+fn pub_fns(source: &str) -> Vec<String> {
+    let prod = source.split("#[cfg(test)]").next().unwrap_or(source);
+    prod.lines()
+        .filter_map(|l| {
+            let t = l.trim_start();
+            let rest = t
+                .strip_prefix("pub async fn ")
+                .or_else(|| t.strip_prefix("pub fn "))?;
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            Some(name)
+        })
+        .collect()
+}
+
+#[test]
+fn contextra_oberflaeche_ist_eingefroren() {
+    let lib = include_str!("../src/lib.rs");
+    let mut got = pub_fns(lib);
+    got.sort();
+    let mut want: Vec<String> = [
+        "builder",
+        "close",
+        "collection",
+        "collections",
+        "compact",
+        "create_collection",
+        "delete_source",
+        "ingest_path",
+        "open",
+        "provider",
+        "purge",
+        "recall",
+        "search_text",
+        "tenant",
+    ]
+    .iter()
+    .map(|s| (*s).to_string())
+    .collect();
+    want.sort();
+    assert_eq!(got, want, "öffentliche Fassadenoberfläche geändert");
+}
+
+#[test]
+fn contextra_hat_hoechstens_20_methoden() {
+    // `I-FAS-2`: Methoden von `Contextra` ohne die freien Funktionen `builder`/`open`.
+    let n = pub_fns(include_str!("../src/lib.rs"))
+        .iter()
+        .filter(|n| !matches!(n.as_str(), "builder" | "open"))
+        .count();
+    assert!(n <= 20, "{n} Methoden");
+}
+
+#[test]
+fn freie_funktion_verify_erased_bleibt_exportiert() {
+    let erase = pub_fns(include_str!("../src/erase.rs"));
+    assert!(erase.iter().any(|n| n == "verify_erased"));
+    let _: fn(&std::path::Path, &str) -> _ = contextra::verify_erased;
+}

@@ -47,3 +47,7 @@ path = "tests/ps_ingest.rs"
 [[test]]
 name = "ps_loeschen"
 path = "tests/ps_loeschen.rs"
+
+[[test]]
+name = "api_surface"
+path = "tests/api_surface.rs"

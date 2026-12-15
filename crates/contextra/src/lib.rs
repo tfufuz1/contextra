@@ -151,6 +151,20 @@ impl Contextra {
         k: usize,
     ) -> Result<SearchResponse, ContextraError> {
         let handle = self.collection(collection).await?;
+        let (search, degraded) = self.build_query(&handle, query, k).await;
+        let mut response = handle.search(search).await?;
+        response.degraded |= degraded;
+        Ok(response)
+    }
+
+    /// Baut aus Text eine Suchanfrage; Providerfehler geben `degraded = true` zurück
+    /// (BM25-only, keine stille Verschleierung).
+    async fn build_query(
+        &self,
+        handle: &CollectionHandle,
+        query: &str,
+        k: usize,
+    ) -> (SearchQuery, bool) {
         let mut search = SearchQuery::new(self.tenant, k);
         search.text = Some(query.to_string());
         let mut degraded = false;
@@ -160,9 +174,30 @@ impl Contextra {
                 Err(_) => degraded = true,
             }
         }
-        let mut response = handle.search(search).await?;
-        response.degraded |= degraded;
-        Ok(response)
+        (search, degraded)
+    }
+
+    /// Packt die besten Treffer zu einem budgetierten Kontext mit Belegen und
+    /// `install.key`-Rahmung (`D-123`, `D-177`; die Rahmung erzeugt der Packer der Engine).
+    ///
+    /// Fehler: `NotFound` (Collection fehlt), sonst unverändert aus der Engine.
+    pub async fn recall(
+        &self,
+        collection: &CollectionName,
+        query: &str,
+        opts: RecallOptions,
+    ) -> Result<RecallContext, ContextraError> {
+        let handle = self.collection(collection).await?;
+        let (search, degraded) = self.build_query(&handle, query, opts.candidate_k).await;
+        let mut context = handle.recall(search, opts).await?;
+        context.degraded |= degraded;
+        Ok(context)
+    }
+
+    /// Verdichtet die Collection, sobald der Schwellwert `compact_retired_ratio` erreicht ist
+    /// (`D-95`). `Ok(true)`: verdichtet; `Ok(false)`: kein Bedarf oder paralleler Schreiber.
+    pub async fn compact(&self, collection: &CollectionName) -> Result<bool, ContextraError> {
+        self.collection(collection).await?.compact_if_due().await
     }
 
     /// Löscht eine Quelle (Pfad wie beim Einlesen). Mit `soft` wird sie nur ausgeblendet,
@@ -260,6 +295,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(doc.chunks.len(), 1);
+        db.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn recall_und_compact_ohne_provider() {
+        let dir = tempfile::tempdir().unwrap();
+        let col = name("notizen");
+        let db = open(dir.path()).await.unwrap();
+        let handle = db.create_collection(col.clone(), 0, b"").await.unwrap();
+        let mut w = write(&col, "a", "hallo welt");
+        w.chunks[0].vector = None;
+        w.embedding_fingerprint = Vec::new();
+        handle.upsert(w).await.unwrap();
+        let ctx = db
+            .recall(&col, "hallo", RecallOptions::default())
+            .await
+            .unwrap();
+        assert!(ctx.context.contains("hallo welt"), "{}", ctx.context);
+        assert_eq!(ctx.evidence.len(), 1);
+        assert!(!db.compact(&col).await.unwrap());
+        let err = db
+            .recall(&name("fehlt"), "x", RecallOptions::default())
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err, ContextraError::NotFound(_)), "{err:?}");
         db.close().await.unwrap();
     }
 
