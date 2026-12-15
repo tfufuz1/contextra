@@ -426,6 +426,7 @@ mod tests {
             provider_ready: false,
             provider_unreachable: true,
             wal: vec![seg(false, None)],
+            open_report: contextra::OpenReport::default(),
         };
         let v: Value = serde_json::from_str(&format_doctor(&report, true).unwrap()).unwrap();
         assert_eq!(v["healthy"], false);
