@@ -12,7 +12,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-45g` | P3 | Zeitlimit der Werkzeuge an die Frist der Fassade binden. Heute gibt das Zeitlimit nur den Aufrufer frei, die Suche läuft weiter. | `B-45f` | `D-186` | Statisch geprüft |
 | `B-37c` | P4 | Parameter `force` für `contextra_compact`. | `B-37b` | `D-95` | Soll |
-| `B-800` | P4 | `tools/list` ist neben `TOOL_REGISTRY` von Hand gepflegt: aus dem Register erzeugen. | — | `D-179` | Statisch geprüft |
 | `B-53j` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
 
 ## Wissen für Änderungen

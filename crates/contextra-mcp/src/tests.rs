@@ -235,6 +235,13 @@ async fn test_inv_mcp_classify_1_tools_list_classification_completeness_and_mapp
             "Tool '{name}' category mismatch: expected {:?}, got {:?}",
             expected_cat, try_cat
         );
+
+        let reg = crate::sandbox::TOOL_REGISTRY
+            .iter()
+            .find(|t| t.name == name)
+            .expect("tool in TOOL_REGISTRY");
+        assert_eq!(tool["description"].as_str(), Some(reg.description));
+        assert_eq!(tool["inputSchema"], (reg.input_schema)());
     }
 }
 
