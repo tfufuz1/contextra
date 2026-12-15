@@ -10,6 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-36` | P1 | Nachholen nach Ausfall des Embedders (`src/degraded.rs::backfill_pending`): `Unavailable` heißt später erneut versuchen (kein Busy-Loop gegen offenen Breaker, Reset nach 30 s, Uhr über `Clock`), `ComputationFailed` ist endgültig. Referenz: `crates/contextra-infer-http/tests/recovery.rs`. Roter Test fehlt. (Aus `contextra-engine` hierher verschoben, da `backfill_pending` hier liegt.) | — | `D-178` | Statisch geprüft |
 | `B-45g` | P3 | Zeitlimit der Werkzeuge an die Frist der Fassade binden. Heute gibt das Zeitlimit nur den Aufrufer frei, die Suche läuft weiter. | `B-45f` | `D-186` | Statisch geprüft |
 | `B-37c` | P4 | Parameter `force` für `contextra_compact`. | `B-37b` | `D-95` | Soll |
 | `B-800` | P4 | `tools/list` ist neben `TOOL_REGISTRY` von Hand gepflegt: aus dem Register erzeugen. | — | `D-179` | Statisch geprüft |
