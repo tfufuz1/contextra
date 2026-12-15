@@ -244,13 +244,23 @@ async fn resolve(col: &CollectionHandle, source: &str) -> Result<DocKey, Context
     })
     .await??;
     let path = path.to_str().unwrap_or(source).to_string();
-    let known = col.sources(&Principal::for_tenant(col.tenant()))?;
+    let principal = Principal::for_tenant(col.tenant());
+    let direct = crate::ingest::doc_key(&path)?;
+    match col
+        .get(&direct, &principal, contextra_engine::ScopeOpts::default())
+        .await
+    {
+        Ok(_) => return Ok(direct),
+        Err(ContextraError::NotFound(_)) => {}
+        Err(e) => return Err(e),
+    }
+    let known = col.sources(&principal)?;
     match known
         .into_iter()
         .find(|(_, s)| s.uri == source || s.uri == path)
     {
         Some((key, _)) => Ok(key),
-        None => crate::ingest::doc_key(&path),
+        None => Ok(direct),
     }
 }
 
