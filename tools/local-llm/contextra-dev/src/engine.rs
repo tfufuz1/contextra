@@ -3,22 +3,22 @@
 //! Kombiniert die produktiven Ring-0/1-Bausteine von Contextra:
 //! - [`contextra_store::LsmStorage`] (WAL + CRC32 + MemTable + SSTable V4) als Single Source of Truth
 //! - [`contextra_text::Bm25Scorer`] (persistenter invertierter Index mit deutscher Morphologie)
-//! - [`contextra_vector::HnswIndex`] (HNSW Cosine-ANN-Index über [`contextra_ports::VectorIndex`])
+//! - [`contextra_vector::VectorIndex`] (exakte Cosine-Suche im RAM, aus dem Store aufgebaut)
 //! - Reciprocal Rank Fusion mit deterministischem Tie-Break (`contextra_types::RRF_K`)
 
 use crate::thermal::ThermalGuard;
 use anyhow::{anyhow, bail, Context, Result};
-use contextra_ports::{Clock, EmbeddingProvider, StorageEngine, SystemClock, TextIndex, VectorIndex};
+use contextra_ports::{Clock, EmbeddingProvider, StorageEngine, SystemClock};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_text::Bm25Scorer;
-use contextra_types::{DocId, TxId, RRF_K};
-use contextra_vector::{DistanceMetric, HnswConfig, HnswIndex};
+use contextra_types::{ChunkSlot, DocId, TxId, RRF_K};
+use contextra_vector::{DistanceMetric, RoaringBitmap, SearchRequest, VectorIndex};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 const META_DIM_KEY: &[u8] = b"meta:dim";
 const META_NEXT_DOC_ID_KEY: &[u8] = b"meta:next_doc_id";
@@ -86,7 +86,7 @@ pub struct ContextraDevEngine {
     dimension: usize,
     storage: Arc<LsmStorage>,
     bm25: Bm25Scorer<LsmStorage>,
-    hnsw: HnswIndex,
+    vectors: RwLock<Vectors>,
     next_doc_id: AtomicU64,
     next_tx_id: AtomicU64,
 }
@@ -99,8 +99,12 @@ impl ContextraDevEngine {
         }
         let db_dir = db_path.as_ref().to_path_buf();
         let lsm_dir = db_dir.join("lsm");
-        fs::create_dir_all(&lsm_dir)
-            .with_context(|| format!("Konnte Datenbankverzeichnis {} nicht anlegen", lsm_dir.display()))?;
+        fs::create_dir_all(&lsm_dir).with_context(|| {
+            format!(
+                "Konnte Datenbankverzeichnis {} nicht anlegen",
+                lsm_dir.display()
+            )
+        })?;
 
         let lsm_cfg = LsmConfig {
             path: lsm_dir,
@@ -113,7 +117,11 @@ impl ContextraDevEngine {
         );
 
         // Prüfe oder initialisiere gespeicherte Vektordimension
-        let stored_dim = match storage.get(META_DIM_KEY).await.map_err(|e| anyhow!("{e}"))? {
+        let stored_dim = match storage
+            .get(META_DIM_KEY)
+            .await
+            .map_err(|e| anyhow!("{e}"))?
+        {
             Some(bytes) if bytes.len() == 4 => {
                 let arr: [u8; 4] = bytes
                     .as_ref()
@@ -138,18 +146,13 @@ impl ContextraDevEngine {
                 .put(init_tx, META_DIM_KEY, &dim_u32.to_le_bytes())
                 .await
                 .map_err(|e| anyhow!("{e}"))?;
-            storage
-                .commit(init_tx)
-                .await
-                .map_err(|e| anyhow!("{e}"))?;
+            storage.commit(init_tx).await.map_err(|e| anyhow!("{e}"))?;
         }
 
-        let init_doc_id = read_u64_meta(&storage, META_NEXT_DOC_ID_KEY).await?.unwrap_or(1);
-        let last_store_tx = storage
-            .last_tx_id()
-            .await
-            .map(|t| t.0)
+        let init_doc_id = read_u64_meta(&storage, META_NEXT_DOC_ID_KEY)
+            .await?
             .unwrap_or(1);
+        let last_store_tx = storage.last_tx_id().await.map(|t| t.0).unwrap_or(1);
         let init_tx_id = read_u64_meta(&storage, META_NEXT_TX_ID_KEY)
             .await?
             .unwrap_or(2)
@@ -157,37 +160,19 @@ impl ContextraDevEngine {
 
         let bm25 = Bm25Scorer::new(Arc::clone(&storage), "ctxdev");
 
-        let hnsw_cfg = HnswConfig {
-            dimension,
-            max_elements: 250_000,
-            m: 16,
-            ef_construction: 128,
-            ef_search: 64,
-            distance_metric: DistanceMetric::Cosine,
-            ..Default::default()
-        };
-        let hnsw = HnswIndex::try_new(hnsw_cfg)
-            .map_err(|e| anyhow!("HnswIndex::try_new fehlgeschlagen: {e}"))?;
+        let mut vectors = Vectors::new();
 
-        // Rehydriere HNSW deterministisch aus den in LsmStorage persistierten Vektoren
+        // Baue den Vektorindex deterministisch aus den in LsmStorage persistierten Vektoren
         let stored_vecs = storage
             .scan_prefix(VEC_PREFIX.as_bytes())
             .await
             .map_err(|e| anyhow!("{e}"))?;
-        if !stored_vecs.is_empty() {
-            let rebuild_tx = TxId(1);
-            for (k, v) in stored_vecs {
-                if let Some(doc_id) = parse_prefixed_u64(&k, VEC_PREFIX) {
-                    if let Some(vec_f32) = decode_f32_vec(&v, dimension) {
-                        VectorIndex::insert(&hnsw, rebuild_tx, DocId::from(doc_id), &vec_f32)
-                            .await
-                            .map_err(|e| anyhow!("HNSW-Rehydrierung fehlgeschlagen: {e}"))?;
-                    }
+        for (k, v) in stored_vecs {
+            if let Some(doc_id) = parse_prefixed_u64(&k, VEC_PREFIX) {
+                if let Some(vec_f32) = decode_f32_vec(&v, dimension) {
+                    vectors.insert(doc_id, &vec_f32)?;
                 }
             }
-            VectorIndex::commit(&hnsw, rebuild_tx)
-                .await
-                .map_err(|e| anyhow!("HNSW-Commit bei Rehydrierung fehlgeschlagen: {e}"))?;
         }
 
         Ok(Self {
@@ -195,7 +180,7 @@ impl ContextraDevEngine {
             dimension,
             storage,
             bm25,
-            hnsw,
+            vectors: RwLock::new(vectors),
             next_doc_id: AtomicU64::new(init_doc_id),
             next_tx_id: AtomicU64::new(init_tx_id),
         })
@@ -244,10 +229,8 @@ impl ContextraDevEngine {
                 Some(t) => t.clone(),
                 None => format!("{}\n{}\n{}", chunk.rel_path, chunk.title, chunk.content),
             };
-            TextIndex::insert(&self.bm25, tx, DocId::from(chunk.doc_id), &text_for_bm25)
-                .await
-                .map_err(|e| anyhow!("{e}"))?;
-            VectorIndex::insert(&self.hnsw, tx, DocId::from(chunk.doc_id), embedding)
+            self.bm25
+                .insert(tx, DocId::from(chunk.doc_id), &text_for_bm25)
                 .await
                 .map_err(|e| anyhow!("{e}"))?;
         }
@@ -271,16 +254,12 @@ impl ContextraDevEngine {
             .await
             .map_err(|e| anyhow!("{e}"))?;
 
-        TextIndex::commit(&self.bm25, tx)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
-        self.storage
-            .commit(tx)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
-        VectorIndex::commit(&self.hnsw, tx)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
+        self.bm25.commit(tx).await.map_err(|e| anyhow!("{e}"))?;
+        self.storage.commit(tx).await.map_err(|e| anyhow!("{e}"))?;
+        let mut vectors = self.vectors.write().unwrap_or_else(PoisonError::into_inner);
+        for (chunk, embedding, _) in chunks {
+            vectors.insert(chunk.doc_id, embedding)?;
+        }
         Ok(())
     }
 
@@ -345,23 +324,20 @@ impl ContextraDevEngine {
                         .delete(del_tx, vk.as_bytes())
                         .await
                         .map_err(|e| anyhow!("{e}"))?;
-                    TextIndex::delete(&self.bm25, del_tx, DocId::from(old_id))
-                        .await
-                        .map_err(|e| anyhow!("{e}"))?;
-                    VectorIndex::delete(&self.hnsw, del_tx, DocId::from(old_id))
+                    self.bm25
+                        .delete(del_tx, DocId::from(old_id))
                         .await
                         .map_err(|e| anyhow!("{e}"))?;
                 }
-                TextIndex::commit(&self.bm25, del_tx)
-                    .await
-                    .map_err(|e| anyhow!("{e}"))?;
+                self.bm25.commit(del_tx).await.map_err(|e| anyhow!("{e}"))?;
                 self.storage
                     .commit(del_tx)
                     .await
                     .map_err(|e| anyhow!("{e}"))?;
-                VectorIndex::commit(&self.hnsw, del_tx)
-                    .await
-                    .map_err(|e| anyhow!("{e}"))?;
+                let mut vectors = self.vectors.write().unwrap_or_else(PoisonError::into_inner);
+                for &old_id in &entry.doc_ids {
+                    vectors.delete(old_id)?;
+                }
             }
 
             let raw_chunks = chunk_source_file(&rel_path, &raw);
@@ -424,9 +400,6 @@ impl ContextraDevEngine {
             summary.updated_files += 1;
         }
 
-        // Persistiere HNSW-Snapshot zusätzlich atomar auf Platte (prüft R-8 / Mmap-Pfad)
-        let hnsw_file = self.db_path.join("hnsw.idx");
-        let _ = self.hnsw.save_sync(&hnsw_file);
         self.storage.flush().await.map_err(|e| anyhow!("{e}"))?;
 
         let status = self.status().await?;
@@ -437,7 +410,9 @@ impl ContextraDevEngine {
 
     /// Führt eine reine BM25-Suche aus.
     pub async fn search_bm25_only(&self, query: &str, k: usize) -> Result<Vec<HybridHit>> {
-        let hits = TextIndex::search(&self.bm25, query, k)
+        let hits = self
+            .bm25
+            .search(query, k)
             .await
             .map_err(|e| anyhow!("{e}"))?;
         let mut out = Vec::with_capacity(hits.len());
@@ -462,19 +437,18 @@ impl ContextraDevEngine {
         query_embedding: &[f32],
         k: usize,
     ) -> Result<Vec<HybridHit>> {
-        let hits = VectorIndex::search(&self.hnsw, query_embedding, k)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
+        let hits = self.search_vectors(query_embedding, k)?;
         let mut out = Vec::with_capacity(hits.len());
         for (idx, h) in hits.into_iter().enumerate() {
-            if let Some(chunk) = self.load_chunk(h.doc_id.inner()).await? {
+            let (doc_id, score) = h;
+            if let Some(chunk) = self.load_chunk(doc_id).await? {
                 out.push(HybridHit {
                     chunk,
-                    rrf_score: h.score,
+                    rrf_score: score,
                     bm25_rank: None,
                     bm25_score: None,
                     vector_rank: Some(idx + 1),
-                    vector_score: Some(h.score),
+                    vector_score: Some(score),
                 });
             }
         }
@@ -504,12 +478,12 @@ impl ContextraDevEngine {
         k: usize,
     ) -> Result<Vec<HybridHit>> {
         let candidate_k = (k.saturating_mul(4)).clamp(16, 100);
-        let bm25_docs = TextIndex::search(&self.bm25, query, candidate_k)
+        let bm25_docs = self
+            .bm25
+            .search(query, candidate_k)
             .await
             .map_err(|e| anyhow!("{e}"))?;
-        let vec_docs = VectorIndex::search(&self.hnsw, query_vec, candidate_k)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
+        let vec_docs = self.search_vectors(query_vec, candidate_k)?;
 
         let mut bm25_meta: BTreeMap<String, (usize, f32)> = BTreeMap::new();
         let mut bm25_ids = Vec::with_capacity(bm25_docs.len());
@@ -522,8 +496,9 @@ impl ContextraDevEngine {
         let mut vec_meta: BTreeMap<String, (usize, f32)> = BTreeMap::new();
         let mut vec_ids = Vec::with_capacity(vec_docs.len());
         for (idx, d) in vec_docs.into_iter().enumerate() {
-            let id_str = d.doc_id.inner().to_string();
-            vec_meta.insert(id_str.clone(), (idx + 1, d.score));
+            let (doc_id, score) = d;
+            let id_str = doc_id.to_string();
+            vec_meta.insert(id_str.clone(), (idx + 1, score));
             vec_ids.push(id_str);
         }
 
@@ -533,14 +508,13 @@ impl ContextraDevEngine {
             let mut seen = std::collections::BTreeSet::new();
             for (rank0, id) in list.iter().enumerate() {
                 if seen.insert(id) {
-                    *scores.entry(id.clone()).or_insert(0.0) += 1.0 / (rrf_k + (rank0 as f64 + 1.0));
+                    *scores.entry(id.clone()).or_insert(0.0) +=
+                        1.0 / (rrf_k + (rank0 as f64 + 1.0));
                 }
             }
         }
-        let mut fused: Vec<(String, f32)> = scores
-            .into_iter()
-            .map(|(id, s)| (id, s as f32))
-            .collect();
+        let mut fused: Vec<(String, f32)> =
+            scores.into_iter().map(|(id, s)| (id, s as f32)).collect();
         fused.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
         let mut out = Vec::with_capacity(k);
@@ -561,6 +535,14 @@ impl ContextraDevEngine {
             }
         }
         Ok(out)
+    }
+
+    /// Liefert `(doc_id, Ähnlichkeit)`, beste Treffer zuerst.
+    fn search_vectors(&self, query: &[f32], k: usize) -> Result<Vec<(u64, f32)>> {
+        self.vectors
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .search(query, k)
     }
 
     pub async fn load_chunk(&self, doc_id: u64) -> Result<Option<StoredChunk>> {
@@ -591,10 +573,6 @@ impl ContextraDevEngine {
             .scan_prefix(FILE_PREFIX.as_bytes())
             .await
             .map_err(|e| anyhow!("{e}"))?;
-        let hnsw_stats = VectorIndex::stats(&self.hnsw)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
-
         Ok(EngineStatus {
             db_path: self.db_path.display().to_string(),
             dimension: self.dimension,
@@ -603,8 +581,62 @@ impl ContextraDevEngine {
             lsm_segments: lsm_stats.num_segments,
             lsm_total_bytes: lsm_stats.total_size_bytes,
             lsm_memtable_bytes: lsm_stats.memtable_size_bytes,
-            hnsw_vectors: hnsw_stats.num_vectors,
+            hnsw_vectors: self
+                .vectors
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .live_count(),
         })
+    }
+}
+
+/// Vektorindex samt der Menge lebender Slots. `doc_id`s werden nie wiederverwendet,
+/// daher dient die `doc_id` direkt als Slot.
+struct Vectors {
+    index: VectorIndex,
+    live: RoaringBitmap,
+}
+
+impl Vectors {
+    fn new() -> Self {
+        Self {
+            index: VectorIndex::with_default_threshold(DistanceMetric::Cosine),
+            live: RoaringBitmap::new(),
+        }
+    }
+
+    fn insert(&mut self, doc_id: u64, vector: &[f32]) -> Result<()> {
+        let slot = u32::try_from(doc_id).context("doc_id übersteigt den Slot-Bereich")?;
+        self.index
+            .insert(ChunkSlot(slot), vector)
+            .map_err(|e| anyhow!("{e}"))?;
+        self.live.insert(slot);
+        Ok(())
+    }
+
+    fn delete(&mut self, doc_id: u64) -> Result<()> {
+        let slot = u32::try_from(doc_id).context("doc_id übersteigt den Slot-Bereich")?;
+        if self.live.remove(slot) {
+            self.index
+                .delete(ChunkSlot(slot))
+                .map_err(|e| anyhow!("{e}"))?;
+        }
+        Ok(())
+    }
+
+    fn search(&self, query: &[f32], k: usize) -> Result<Vec<(u64, f32)>> {
+        let hits = self
+            .index
+            .search(&SearchRequest::new(query, k, &self.live))
+            .map_err(|e| anyhow!("{e}"))?;
+        Ok(hits
+            .into_iter()
+            .map(|(slot, distance)| (u64::from(slot.as_u32()), 1.0 - distance))
+            .collect())
+    }
+
+    fn live_count(&self) -> usize {
+        self.live.len() as usize
     }
 }
 
@@ -658,7 +690,13 @@ fn decode_f32_vec(bytes: &[u8], expected_dim: usize) -> Option<Vec<f32>> {
 /// Überspringt generierte Großdateien gemäß `CLAUDE.md` §2 (`CONTEXTRA_INTERFACE_SPECIFICATION*`, `crate-coupling-report.md`).
 fn collect_workspace_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
-    for top in ["AGENTS.md", "CLAUDE.md", "capabilities.toml", "clippy.toml", "deny.toml"] {
+    for top in [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "capabilities.toml",
+        "clippy.toml",
+        "deny.toml",
+    ] {
         let p = repo_root.join(top);
         if p.is_file() {
             out.push(p);
@@ -691,7 +729,13 @@ fn walk_selected(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
         if path.is_dir() {
             if matches!(
                 name_str.as_ref(),
-                "target" | ".git" | "node_modules" | "results_old" | "fuzz" | "fixtures" | "__pycache__"
+                "target"
+                    | ".git"
+                    | "node_modules"
+                    | "results_old"
+                    | "fuzz"
+                    | "fixtures"
+                    | "__pycache__"
             ) {
                 continue;
             }
@@ -783,11 +827,7 @@ fn chunk_source_file(rel_path: &str, text: &str) -> Vec<(usize, usize, String, S
                 if end_idx > start_idx + 20 && char_count > 900 {
                     break;
                 }
-                chunk_title = trimmed
-                    .trim_end_matches('{')
-                    .chars()
-                    .take(80)
-                    .collect();
+                chunk_title = trimmed.trim_end_matches('{').chars().take(80).collect();
             }
 
             char_count += line.len() + 1;
@@ -801,13 +841,7 @@ fn chunk_source_file(rel_path: &str, text: &str) -> Vec<(usize, usize, String, S
         let slice = lines.get(start_idx..end_idx).unwrap_or(&[]);
         let body = slice.join("\n");
         if !body.trim().is_empty() {
-            chunks.push((
-                start_idx + 1,
-                end_idx,
-                kind.clone(),
-                chunk_title,
-                body,
-            ));
+            chunks.push((start_idx + 1, end_idx, kind.clone(), chunk_title, body));
         }
 
         if end_idx >= lines.len() {
@@ -817,4 +851,57 @@ fn chunk_source_file(rel_path: &str, text: &str) -> Vec<(usize, usize, String, S
     }
 
     chunks
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn chunk(doc_id: u64, content: &str) -> (StoredChunk, Vec<f32>, Option<String>) {
+        let mut vec = vec![0.0; 4];
+        vec[doc_id as usize % 4] = 1.0;
+        let chunk = StoredChunk {
+            doc_id,
+            rel_path: "a.rs".into(),
+            start_line: 1,
+            end_line: 2,
+            kind: "fn".into(),
+            title: content.into(),
+            content: content.into(),
+        };
+        (chunk, vec, None)
+    }
+
+    #[tokio::test]
+    async fn suche_nach_einfuegen_und_neu_oeffnen() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = ContextraDevEngine::open(dir.path(), 4).await.unwrap();
+        engine
+            .insert_embedded_chunks(&[chunk(1, "speicherkern"), chunk(2, "vektorsuche")])
+            .await
+            .unwrap();
+        let hits = engine
+            .search_vector_only(&[0.0, 0.0, 1.0, 0.0], 1)
+            .await
+            .unwrap();
+        assert_eq!(hits[0].chunk.doc_id, 2);
+        assert!((hits[0].vector_score.unwrap() - 1.0).abs() < 1e-5);
+        assert_eq!(
+            engine.search_bm25_only("speicherkern", 5).await.unwrap()[0]
+                .chunk
+                .doc_id,
+            1
+        );
+        assert_eq!(engine.status().await.unwrap().hnsw_vectors, 2);
+        drop(engine);
+
+        let engine = ContextraDevEngine::open(dir.path(), 4).await.unwrap();
+        let hits = engine
+            .search_vector_only(&[0.0, 1.0, 0.0, 0.0], 1)
+            .await
+            .unwrap();
+        assert_eq!(hits[0].chunk.doc_id, 1);
+        assert_eq!(engine.status().await.unwrap().hnsw_vectors, 2);
+    }
 }

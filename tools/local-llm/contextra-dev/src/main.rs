@@ -30,7 +30,10 @@ struct Cli {
     repo: PathBuf,
 
     /// Pfad zum persistenten Contextra-Dogfooding-Index.
-    #[arg(long, default_value = "/home/freddy/Projekte/contextra/target/local-llm/contextra-repo-db")]
+    #[arg(
+        long,
+        default_value = "/home/freddy/Projekte/contextra/target/local-llm/contextra-repo-db"
+    )]
     db: PathBuf,
 
     /// Optionale explizite Ollama-Loopback-URL (Standard: Auto-Erkennung `http://127.0.0.1:11435` Vulkan).
@@ -82,7 +85,10 @@ enum Commands {
     /// Führt die reproduzierbare End-to-End-Benchmarksuite (Embeddings, Retrieval, Contextual LLM, Coding) aus.
     Bench {
         /// Ausgabeverzeichnis für `local_llm_contextra_bench.{json,md}`.
-        #[arg(long, default_value = "/home/freddy/Projekte/contextra/benchmarks/results")]
+        #[arg(
+            long,
+            default_value = "/home/freddy/Projekte/contextra/benchmarks/results"
+        )]
         output_dir: PathBuf,
         /// Abkühlschwelle in °C (Standard: 86 °C).
         #[arg(long, default_value_t = 86.0)]
@@ -186,7 +192,8 @@ async fn main() -> Result<()> {
                 hard_abort_c: abort_temp_c,
                 ..Default::default()
             };
-            let report = bench::run_full_benchmark(&ollama, &cli.repo, &output_dir, thermal).await?;
+            let report =
+                bench::run_full_benchmark(&ollama, &cli.repo, &output_dir, thermal).await?;
             println!(
                 "Benchmark erfolgreich abgeschlossen (Peak-Temp: {:.1} °C, Cooldowns: {}).\n- JSON:     {}/local_llm_contextra_bench.json\n- Markdown: {}/local_llm_contextra_bench.md",
                 report.peak_temp_c,

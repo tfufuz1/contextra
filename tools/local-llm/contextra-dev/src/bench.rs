@@ -122,8 +122,12 @@ pub async fn run_full_benchmark(
     output_dir: &Path,
     mut thermal: ThermalGuard,
 ) -> Result<LocalLlmBenchmarkReport> {
-    fs::create_dir_all(output_dir)
-        .with_context(|| format!("Konnte Ergebnisordner {} nicht erstellen", output_dir.display()))?;
+    fs::create_dir_all(output_dir).with_context(|| {
+        format!(
+            "Konnte Ergebnisordner {} nicht erstellen",
+            output_dir.display()
+        )
+    })?;
 
     let git_head = read_git_head(repo_root);
     let hardware = collect_hardware_snapshot(ollama.base_url());
@@ -140,16 +144,25 @@ pub async fn run_full_benchmark(
         let res = bench_embedding_model(ollama, emb_model).await?;
         eprintln!(
             "  -> {} ({}d): Einzel={:.1} ms | Batch-8={:.1} ms/Dok ({:.1} Dok/s) | VRAM={} MiB",
-            res.model, res.dimension, res.single_median_ms, res.batch8_per_doc_ms, res.docs_per_sec, res.vram_residency_mib
+            res.model,
+            res.dimension,
+            res.single_median_ms,
+            res.batch8_per_doc_ms,
+            res.docs_per_sec,
+            res.vram_residency_mib
         );
         ollama.unload_model(emb_model).await;
         embedding_benchmarks.push(res);
     }
 
-    eprintln!("[2/4] Messreihe: Hybride Contextra Retrieval-Qualität (LsmStorage + BM25 + HNSW + RRF)...");
+    eprintln!(
+        "[2/4] Messreihe: Hybride Contextra Retrieval-Qualität (LsmStorage + BM25 + HNSW + RRF)..."
+    );
     let mut retrieval_evaluations = Vec::new();
     for emb_model in ["nomic-embed-text:latest", "qwen3-embedding:0.6b"] {
-        thermal.ensure_safe(&format!("retrieval:{emb_model}")).await?;
+        thermal
+            .ensure_safe(&format!("retrieval:{emb_model}"))
+            .await?;
         let eval = bench_retrieval_quality(ollama, emb_model).await?;
         eprintln!(
             "  -> {}: BM25 R@1={:.1}% | HNSW R@1={:.1}% | Hybrid-RRF R@1={:.1}% (MRR={:.3}, p50={:.0} µs)",
@@ -545,10 +558,8 @@ async fn bench_retrieval_quality(
         let keys = hits.into_iter().map(|h| h.chunk.rel_path).collect();
         hyb_runs.push((keys, q.expected_key, us));
     }
-    let hybrid_rrf = compute_retrieval_metrics(
-        "Contextra Hybrid RRF (BM25 + HNSW + rrf_fuse)",
-        &hyb_runs,
-    );
+    let hybrid_rrf =
+        compute_retrieval_metrics("Contextra Hybrid RRF (BM25 + HNSW + rrf_fuse)", &hyb_runs);
 
     Ok(RetrievalModelEvaluation {
         embed_model: embed_model.to_string(),
@@ -587,8 +598,8 @@ fn compute_retrieval_metrics(
     let mrr = rr_sum / n;
     latencies_us.sort_by(|a, b| a.total_cmp(b));
     let p50_idx = latencies_us.len() / 2;
-    let p95_idx = (latencies_us.len().saturating_mul(95) / 100)
-        .min(latencies_us.len().saturating_sub(1));
+    let p95_idx =
+        (latencies_us.len().saturating_mul(95) / 100).min(latencies_us.len().saturating_sub(1));
 
     RetrievalModeMetrics {
         mode: mode_name.to_string(),
@@ -806,11 +817,7 @@ async fn bench_llm_profiles(
             && !resp_clean.contains("panic!(")
             && !resp_clean.contains("unsafe ");
 
-        let excerpt: String = resp_clean
-            .replace('\n', " ")
-            .chars()
-            .take(180)
-            .collect();
+        let excerpt: String = resp_clean.replace('\n', " ").chars().take(180).collect();
 
         out.push(LlmProfileBenchResult {
             model: model.to_string(),
@@ -832,7 +839,10 @@ fn render_markdown_report(r: &LocalLlmBenchmarkReport) -> String {
     let mut md = String::new();
     md.push_str("# Contextra — Lokaler LLM- & Hybrid-Retrieval-Benchmarkbericht\n\n");
     md.push_str(&format!("- **Zeitstempel (UTC):** `{}`\n", r.timestamp_utc));
-    md.push_str(&format!("- **Doku-/Code-Stand (HEAD):** `{}`\n", r.git_head));
+    md.push_str(&format!(
+        "- **Doku-/Code-Stand (HEAD):** `{}`\n",
+        r.git_head
+    ));
     md.push_str(&format!(
         "- **Hardware:** `{}` | RAM gesamt: `{} MiB` (frei/verfügbar vor Lauf: `{} MiB`) | Radeon Vega 8 VRAM: `{} MiB` + GTT: `{} MiB`\n",
         r.hardware.cpu_model,
@@ -887,8 +897,12 @@ fn render_markdown_report(r: &LocalLlmBenchmarkReport) -> String {
     }
 
     let c = &r.contextual_retrieval_llm_scenario;
-    md.push_str("\n## 3. Szenario A: Contextual Retrieval mit echtem lokalem LLM (`contextra-fast`)\n\n");
-    md.push_str("| Variante | Präfix-Generator | Embedding | Recall@1 | MRR | Gewinn (Recall@1) |\n");
+    md.push_str(
+        "\n## 3. Szenario A: Contextual Retrieval mit echtem lokalem LLM (`contextra-fast`)\n\n",
+    );
+    md.push_str(
+        "| Variante | Präfix-Generator | Embedding | Recall@1 | MRR | Gewinn (Recall@1) |\n",
+    );
     md.push_str("| --- | --- | --- | ---: | ---: | ---: |\n");
     md.push_str(&format!(
         "| Baseline (ohne Kontext-Präfix) | – | `{}` | {:.1}% | {:.3} | – |\n",
@@ -941,10 +955,14 @@ fn collect_hardware_snapshot(endpoint: &str) -> HardwareSnapshot {
     let mem_total_mib = parse_meminfo_kib(&meminfo, "MemTotal:") / 1024;
     let mem_available_mib = parse_meminfo_kib(&meminfo, "MemAvailable:") / 1024;
 
-    let vram_total_mib = read_sysfs_bytes("/sys/class/drm/card0/device/mem_info_vram_total") / (1024 * 1024);
-    let vram_used_mib = read_sysfs_bytes("/sys/class/drm/card0/device/mem_info_vram_used") / (1024 * 1024);
-    let gtt_total_mib = read_sysfs_bytes("/sys/class/drm/card0/device/mem_info_gtt_total") / (1024 * 1024);
-    let gtt_used_mib = read_sysfs_bytes("/sys/class/drm/card0/device/mem_info_gtt_used") / (1024 * 1024);
+    let vram_total_mib =
+        read_sysfs_bytes("/sys/class/drm/card0/device/mem_info_vram_total") / (1024 * 1024);
+    let vram_used_mib =
+        read_sysfs_bytes("/sys/class/drm/card0/device/mem_info_vram_used") / (1024 * 1024);
+    let gtt_total_mib =
+        read_sysfs_bytes("/sys/class/drm/card0/device/mem_info_gtt_total") / (1024 * 1024);
+    let gtt_used_mib =
+        read_sysfs_bytes("/sys/class/drm/card0/device/mem_info_gtt_used") / (1024 * 1024);
 
     HardwareSnapshot {
         cpu_model,

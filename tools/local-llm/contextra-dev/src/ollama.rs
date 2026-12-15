@@ -3,15 +3,14 @@
 //! Implementiert die offiziellen Contextra-Ports:
 //! - [`contextra_ports::EmbeddingProvider`]
 //! - [`contextra_ports::LlmTextGenerator`]
-//! - [`contextra_ports::QueryRewriter`]
+//! - [`QueryRewriter`]
 //!
 //! Invariante: Es werden ausschließlich Loopback-Adressen (`127.0.0.1`, `localhost`) verbunden
 //! (struktureller Cloud-Egress-Ausschluss). Kein `unwrap`, `expect`, `panic` oder `unsafe`.
 
 use anyhow::{anyhow, bail, Context, Result};
 use contextra_ports::{
-    BoxFuture, Clock, EmbeddingError, EmbeddingProvider, LlmTextGenerator, QueryRewriter,
-    ScoredEntry, SystemClock,
+    BoxFuture, Clock, EmbeddingError, EmbeddingProvider, LlmTextGenerator, ScoredEntry, SystemClock,
 };
 use contextra_types::ContextraError;
 use serde::{Deserialize, Serialize};
@@ -72,10 +71,7 @@ impl LocalOllamaClient {
         let without_scheme = trimmed
             .strip_prefix("http://")
             .ok_or_else(|| anyhow!("Nur lokales http:// wird unterstützt, erhalten: {trimmed}"))?;
-        let host_port = without_scheme
-            .split('/')
-            .next()
-            .unwrap_or(without_scheme);
+        let host_port = without_scheme.split('/').next().unwrap_or(without_scheme);
         let (host, port_str) = match host_port.split_once(':') {
             Some((h, p)) => (h, p),
             None => (host_port, "11435"),
@@ -279,7 +275,9 @@ impl LocalOllamaClient {
             "prompt": "",
             "keep_alive": 0
         });
-        let _ = self.request_json("POST", "/api/generate", Some(&body)).await;
+        let _ = self
+            .request_json("POST", "/api/generate", Some(&body))
+            .await;
     }
 
     /// Erzeugt Batch-Embeddings über `/api/embed`.
@@ -352,7 +350,8 @@ impl LocalOllamaClient {
                 if let Some(obj) = payload.as_object_mut() {
                     obj.remove("think");
                 }
-                self.request_json("POST", "/api/chat", Some(&payload)).await?
+                self.request_json("POST", "/api/chat", Some(&payload))
+                    .await?
             }
         };
         let wall_ms = clock.monotonic_nanos().saturating_sub(t0_ns) as f64 / 1_000_000.0;
@@ -414,12 +413,7 @@ async fn read_chunked_body<R: AsyncBufReadExt + Unpin>(reader: &mut R) -> Result
         if n == 0 {
             break;
         }
-        let clean = size_line
-            .trim()
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim();
+        let clean = size_line.trim().split(';').next().unwrap_or("").trim();
         if clean.is_empty() {
             continue;
         }
@@ -441,7 +435,11 @@ async fn read_chunked_body<R: AsyncBufReadExt + Unpin>(reader: &mut R) -> Result
 
 /// Bekannte Standarddimensionen gängiger lokaler Ollama-Embedding-Modelle.
 pub fn known_embedding_dim(model: &str) -> usize {
-    let base = model.split(':').next().unwrap_or(model).to_ascii_lowercase();
+    let base = model
+        .split(':')
+        .next()
+        .unwrap_or(model)
+        .to_ascii_lowercase();
     match base.as_str() {
         "nomic-embed-text" | "embeddinggemma" => 768,
         "qwen3-embedding" => 1024,
@@ -482,17 +480,19 @@ impl EmbeddingProvider for LocalOllamaEmbedder {
         self.dimension
     }
 
-    fn embed<'a>(&'a self, text: &'a str) -> BoxFuture<'a, std::result::Result<Vec<f32>, EmbeddingError>> {
+    fn embed<'a>(
+        &'a self,
+        text: &'a str,
+    ) -> BoxFuture<'a, std::result::Result<Vec<f32>, EmbeddingError>> {
         Box::pin(async move {
             let batch = self
                 .client
                 .embed_texts(&self.model, &[text])
                 .await
                 .map_err(|e| EmbeddingError::ComputationFailed(e.to_string()))?;
-            let first = batch
-                .into_iter()
-                .next()
-                .ok_or_else(|| EmbeddingError::ComputationFailed("Leere Embedding-Antwort".into()))?;
+            let first = batch.into_iter().next().ok_or_else(|| {
+                EmbeddingError::ComputationFailed("Leere Embedding-Antwort".into())
+            })?;
             if first.len() != self.dimension {
                 return Err(EmbeddingError::ComputationFailed(format!(
                     "Dimensionskonflikt für '{}': erwartet {}, erhalten {}",
@@ -530,7 +530,7 @@ impl EmbeddingProvider for LocalOllamaEmbedder {
     }
 }
 
-/// Implementierung von [`contextra_ports::LlmTextGenerator`] & [`contextra_ports::QueryRewriter`].
+/// Implementierung von [`contextra_ports::LlmTextGenerator`] & [`QueryRewriter`].
 #[derive(Debug, Clone)]
 pub struct LocalOllamaGenerator {
     client: LocalOllamaClient,
@@ -565,19 +565,34 @@ fn read_ollama_env_url() -> Option<String> {
 }
 
 impl LlmTextGenerator for LocalOllamaGenerator {
-    fn generate<'a>(
-        &'a self,
-        prompt: &'a str,
-    ) -> BoxFuture<'a, contextra_types::Result<String>> {
+    fn generate<'a>(&'a self, prompt: &'a str) -> BoxFuture<'a, contextra_types::Result<String>> {
         Box::pin(async move {
             let res = self
                 .client
-                .chat_with_metrics(&self.model, None, prompt, self.max_tokens, self.temperature, false)
+                .chat_with_metrics(
+                    &self.model,
+                    None,
+                    prompt,
+                    self.max_tokens,
+                    self.temperature,
+                    false,
+                )
                 .await
-                .map_err(|e| ContextraError::Internal(e.to_string()))?;
+                .map_err(|e| ContextraError::Internal(e.to_string().into()))?;
             Ok(res.response)
         })
     }
+}
+
+/// Erzeugt Teilanfragen für das mehrstufige Retrieval. Lokal, weil die LLM-Ports
+/// aus `contextra-ports` entfernt wurden und nur dieses Werkzeug den Trait nutzt.
+pub trait QueryRewriter: Send + Sync {
+    /// Liefert alternative Suchanfragen zur Ursprungsfrage und den bisherigen Treffern.
+    fn rewrite<'a>(
+        &'a self,
+        original_query: &'a str,
+        current_results: &'a [ScoredEntry],
+    ) -> BoxFuture<'a, contextra_types::Result<Vec<String>>>;
 }
 
 impl QueryRewriter for LocalOllamaGenerator {
@@ -600,7 +615,7 @@ impl QueryRewriter for LocalOllamaGenerator {
                 .client
                 .chat_with_metrics(&self.model, None, &prompt, 96, 0.0, false)
                 .await
-                .map_err(|e| ContextraError::Internal(e.to_string()))?;
+                .map_err(|e| ContextraError::Internal(e.to_string().into()))?;
             let mut queries: Vec<String> = res
                 .response
                 .lines()

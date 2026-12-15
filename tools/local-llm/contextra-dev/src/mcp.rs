@@ -4,9 +4,9 @@
 //! deterministische Nachrichtenbegrenzung (`MAX_RPC_LINE_BYTES`), Logging strikt nach `stderr`.
 
 use crate::engine::{ContextraDevEngine, HybridHit};
-use crate::ollama::{LocalOllamaClient, LocalOllamaEmbedder, LocalOllamaGenerator};
+use crate::ollama::{LocalOllamaClient, LocalOllamaEmbedder, LocalOllamaGenerator, QueryRewriter};
 use anyhow::Result;
-use contextra_ports::{LlmTextGenerator, QueryRewriter, ScoredEntry};
+use contextra_ports::{LlmTextGenerator, ScoredEntry};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -53,7 +53,11 @@ impl DevMcpServer {
                 break;
             }
             if buf.len() > MAX_RPC_LINE_BYTES {
-                let err_resp = rpc_error(Value::Null, -32600, "JSON-RPC Nachricht überschreitet MAX_RPC_LINE_BYTES");
+                let err_resp = rpc_error(
+                    Value::Null,
+                    -32600,
+                    "JSON-RPC Nachricht überschreitet MAX_RPC_LINE_BYTES",
+                );
                 write_json_line(&mut stdout, &err_resp).await?;
                 continue;
             }
@@ -120,7 +124,10 @@ impl DevMcpServer {
                     .get("name")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                let args = params
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
                 let result = self.call_tool(tool_name, args).await;
                 match result {
                     Ok(text) => Some(rpc_ok(
@@ -300,7 +307,8 @@ pub async fn answer_with_contextra_rag(
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
 
-    let mut sources_summary = String::from("\n\n---\n**Verwendete Contextra-Quellen (BM25 + HNSW + RRF):**\n");
+    let mut sources_summary =
+        String::from("\n\n---\n**Verwendete Contextra-Quellen (BM25 + HNSW + RRF):**\n");
     for hit in &hits {
         sources_summary.push_str(&format!(
             "- `{}:{}-{}` (RRF={:.4}, BM25={:?}, Vec={:?})\n",
