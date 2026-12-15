@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Dokumentations-Konsistenzprüfung (3-Schichten-Doku, Rev. 15, `D-101`, `D-119`, `D-179`).
+"""Dokumentations-Konsistenzprüfung (3-Schichten-Doku, Rev. 16, `D-101`, `D-119`, `D-179`).
 
 Prüft ohne Netzwerk und ohne Abhängigkeiten außer der Standardbibliothek:
 
   K1  Jede referenzierte Kennung `D-`, `E-`, `W-`, `PA-` in aktiven Dokumenten ist im
-      Entscheidungsregister (`docs/entscheidungen/*.md`) definiert.
+      Entscheidungsregister (`docs/entscheidungen/*.md`) definiert, d. h. sie steht dort in
+      einer Überschrift oder der ersten Tabellenspalte; bloße Erwähnung genügt nicht (`D-181`).
   K2  Jede in aktiven Dokumenten genannte Datei (.md/.py/.sh/.toml/.yml) existiert.
   K3  `docs/WORKSPACE_MAP.md` ist exakt synchron mit `cargo metadata` und `capabilities.toml`.
   K4  Keine veralteten Namen (`AGENTS.md`, `TASKS.md`, `scripts/verify.sh`,
@@ -36,7 +37,6 @@ import generate_workspace_map  # noqa: E402
 ACTIVE_DOCS = [
     "docs/SPEC.md",
     "docs/ENTSCHEIDUNGEN.md",
-    "docs/entscheidungen/11-neustart-entscheidungen.md",
     "docs/WORKSPACE_MAP.md",
     "BACKLOG.md",
     "CLAUDE.md",
@@ -86,7 +86,10 @@ class Ctx:
 
 
 def active_files(root: Path) -> list[str]:
-    return [f for f in ACTIVE_DOCS if (root / f).exists()]
+    entscheidungen = sorted((root / "docs/entscheidungen").glob("*.md"))
+    return [f for f in ACTIVE_DOCS if (root / f).exists()] + [
+        p.relative_to(root).as_posix() for p in entscheidungen
+    ]
 
 
 def defined_ids(ctx: Ctx) -> set[str]:
@@ -96,7 +99,7 @@ def defined_ids(ctx: Ctx) -> set[str]:
         return ids
     for p in sorted(ent.glob("*.md")):
         for line in p.read_text(encoding="utf-8").splitlines():
-            for m in re.finditer(r"(?:^#+\s+|^\|\s*`?|\*\*|`)((?:D|E|W|PA)-\d+)", line):
+            for m in re.finditer(r"^(?:#+\s+|\|\s*)`?((?:D|E|W|PA)-\d+)", line):
                 ids.add(m.group(1))
     return ids
 
@@ -196,7 +199,7 @@ def check_k8_store_format(ctx: Ctx) -> None:
         return
     expected = m_const.group(1)
     for rel in active_files(ctx.root):
-        if rel in ("BACKLOG.md", "docs/ENTSCHEIDUNGEN.md", "docs/entscheidungen/11-neustart-entscheidungen.md"):
+        if rel in ("BACKLOG.md", "docs/ENTSCHEIDUNGEN.md") or rel.startswith("docs/entscheidungen/"):
             continue
         for lineno, line in enumerate(ctx.read(rel).splitlines(), 1):
             for m in re.finditer(r"\bSTORE_FORMAT\s*=\s*(\d+)", line):
@@ -242,6 +245,8 @@ def self_test() -> int:
 
         probes = [
             ("K1", lambda r: (r / "docs/SPEC.md").write_text("Unbekannt `D-999`.\n", encoding="utf-8")),
+            ("K1", lambda r: (r / "docs/entscheidungen/02.md").write_text(
+                "### D-02 Test\nNur erwähnt: `D-998`.\n", encoding="utf-8")),
             ("K2", lambda r: (r / "docs/SPEC.md").write_text("Siehe `docs/FEHLT.md`.\n", encoding="utf-8")),
             ("K3", lambda r: (r / "docs/WORKSPACE_MAP.md").unlink()),
             ("K4", lambda r: (r / "CLAUDE.md").write_text("Nutze AGENTS.md.\n", encoding="utf-8")),
@@ -250,8 +255,8 @@ def self_test() -> int:
             ("K7", lambda r: (r / "README.md").write_text("Wird spurlos gelöscht.\n", encoding="utf-8")),
             ("K8", lambda r: (r / "README.md").write_text("STORE_FORMAT = 7\n", encoding="utf-8")),
         ]
-        for code, mutate in probes:
-            d = Path(td) / f"probe_{code}"
+        for nr, (code, mutate) in enumerate(probes):
+            d = Path(td) / f"probe_{nr}_{code}"
             make_clean(d)
             mutate(d)
             errs = run_all(d, skip_cargo=True)
@@ -264,7 +269,7 @@ def self_test() -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Dokumentations-Konsistenzprüfung (Rev. 15).")
+    parser = argparse.ArgumentParser(description="Dokumentations-Konsistenzprüfung (Rev. 16).")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()

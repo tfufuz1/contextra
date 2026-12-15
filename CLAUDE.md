@@ -10,13 +10,13 @@ Keine Branches und keine Worktrees anlegen. Alle Änderungen direkt auf `main` b
 
 Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 
-1. [`docs/SPEC.md`](docs/SPEC.md) (v7.0) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag.
-2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 15, `docs/entscheidungen/01…11-*.md`) — unveränderliche Herleitungen `D-01`…`D-179`, Errata `E-xx`, Widersprüche `W-xx`.
+1. [`docs/SPEC.md`](docs/SPEC.md) (v7.1) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag.
+2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 16) — Index, eine Datei je Entscheidung ab `D-180` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
 3. [`capabilities.toml`](capabilities.toml) — Ringe und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
-4. [`BACKLOG.md`](BACKLOG.md) — einzige priorisierte Arbeitsliste (ersetzt alle archivierten `PLAN.md`, `HANDOFF.md` und `fehlerinventar-rev13.md` unter `docs/archiv/`).
+4. [`BACKLOG.md`](BACKLOG.md) — einzige priorisierte Arbeitsliste (keine `PLAN.md` oder `HANDOFF.md`).
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
 6. Beschreibend: `README.md` (Wurzel und je Crate), `tools/README.md`.
-7. Informativ / Historisch: `docs/archiv/`, `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
+7. Informativ: `docs/langfristig/` (der Robotik-Entwurf „v8“ ist nicht normativ), `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
 
 **Aktualisierungsregel:** Keine neuen `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen. Offene Arbeit gehört ausschließlich nach `BACKLOG.md`. Nach Änderungen an `Cargo.toml` oder `capabilities.toml` immer `python3 tools/generate_workspace_map.py` ausführen.
 
@@ -64,6 +64,7 @@ Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-b
 
 - **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys` und `contextra-simd`.
 - **Schreib- und Speicherpfad (`SPEC §5`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `ChunkSlot`, `VisTable`, `CSG2`-Segmente, `STORE_FORMAT = 8`). Kein `begin_transaction`-Altpfad mehr in `engine/src`.
+- **Robotik / Physical AI (`SPEC §8`, `D-180`):** Verträge für Frist, Beobachtungen, Herkunft, C-ABI und Schlüsselquelle sind **Soll**, Umsetzung `BACKLOG.md` `B-40`…`B-51`.
 - **Löschsemantik (`D-01`, `D-34`, `D-158`):** `delete` (Bibliothek/MCP) ist Retire; physisch entfernt wird erst über `erase(…, Purged)` bzw. CLI `contextra delete`. Garantiegrenze nach `SPEC §5.2` beachten.
 - **Geschützte Dateien (Rückfrage vor Änderung):** `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `docs/entscheidungen/*`, `capabilities.toml`, `rust-toolchain.toml` und Benchmark-Baselines.
 

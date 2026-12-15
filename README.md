@@ -52,9 +52,9 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 
 Noch **nicht** vollständig umgesetzt und im [`BACKLOG.md`](BACKLOG.md) priorisiert:
 
-- **Lieferform:** B2B-OEM-Engine (Rust + C-ABI / Python-/Node-Bindings) plus CLI und Stdio-MCP (`D-171`).
-- **Lesepfad 1.0:** Umstellung auf `pread` + budgetierten Block-Cache als einziger Standard-Lesepfad ohne `mmap`-Default (`D-174`).
-- **Plattenformat:** Gebündelter Formatschnitt `store_format = 8` (Tombstone-Manifest `D-158`, verschlüsselte SST-Metadaten `SB-22`, optional 2 Manifest-Generationen) nach Abschluss der P0/P1-Stabilisierung auf Format 7 (`D-175`).
+- **Lieferform:** B2B-OEM-Engine (Rust + C-ABI) plus CLI und Stdio-MCP (`D-171`, `D-190`).
+- **Robotik und Physical AI:** Suche mit Frist, Beobachtungen mit Herkunft, Start ohne Passphrase-Eingabe (`D-180`, SPEC §8). Davon ist noch nichts umgesetzt. Contextra ist nie Teil eines Regelkreises.
+- **Plattenformat:** `STORE_FORMAT = 8` ist umgesetzt. Ab 1.0 gilt Migrationspflicht (`D-175`).
 - **Plattformen & Messwerte (Ungeprüft):** Scharf geschaltete Windows-/macOS-CI sowie belastbare Gesamtmessung auf dem Referenzgerät R1 (Ziele bei 100.000 Chunks × 384 d: RSS ≤ 512 MiB / Pflicht ≤ 1 GiB, Kaltstart ≤ 2 s / Pflicht ≤ 5 s, BM25 p50 ≤ 10 ms / p95 ≤ 30 ms).
 - **Lizenz vor 1.0:** Geplante Umstellung auf Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz**, `D-172`). Aktuell deklariert `Cargo.toml` noch `MIT OR Apache-2.0`.
 
@@ -64,9 +64,9 @@ Noch **nicht** vollständig umgesetzt und im [`BACKLOG.md`](BACKLOG.md) priorisi
 
 | Datei | Zweck |
 | --- | --- |
-| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v7.0) |
+| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v7.1) |
 | [`BACKLOG.md`](BACKLOG.md) | Einzige priorisierte Arbeitsliste (P0–P3 & Nach 1.0) |
 | [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md) | Automatisch generierte Crate-, Abhängigkeits- und Feature-Karte |
-| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister (`D-01`…`D-179`) |
+| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister (ab `D-180`, ältere Kennungen als Verzeichnis) |
 | [`CLAUDE.md`](CLAUDE.md) | Arbeits- und Code-Regeln für Entwicklung und LLM-Sessions |
 | [`tools/README.md`](tools/README.md) | Leitfaden für Benchmarks, Gates und Audit-Skripte |

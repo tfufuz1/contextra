@@ -14,7 +14,7 @@ Dieses Glossar erklärt die Fachbegriffe der Contextra-Codebasis: Datenhaltung, 
 | **Teilweise** | Ein Teil ist umgesetzt, der Rest steht nur in der Spezifikation. |
 | **Soll** | Der Begriff steht in der Spezifikation (`docs/`), im Code habe ich dazu keine Entsprechung gefunden. |
 
-**Normative Quellen** (Rangfolge SPEC §2, `D-106`): `docs/SPEC.md` mit den Teilen unter `docs/spec/`, dann `docs/ENTSCHEIDUNGEN.md` mit den Teilen unter `docs/entscheidungen/`, dann `capabilities.toml`, dann die `PLAN.md` je Crate, dann der Code. Verweise wie `D-85` sind Entscheidungen aus dem Register, `E-xx` sind Errata, `R-1` bis `R-12` sind Engineering-Regeln aus SPEC §4.
+**Normative Quellen** (Rangfolge SPEC §1): `docs/SPEC.md`, dann `docs/ENTSCHEIDUNGEN.md` mit den Einzelentscheidungen unter `docs/entscheidungen/`, dann `capabilities.toml`, dann `BACKLOG.md`, dann der Code. Verweise wie `D-85` sind Entscheidungen aus dem Register, `E-xx` sind Errata, `R-1` bis `R-12` sind Engineering-Regeln aus SPEC §4.
 
 **Hinweis zu Mehrdeutigkeiten:** Die Wörter „Manifest“ und „Tombstone“ bezeichnen in Contextra je nach Kontext verschiedene Dinge. Die Einträge dazu sind jeweils markiert.
 
@@ -366,7 +366,7 @@ Contextra unterscheidet strikt zwischen „nicht mehr sichtbar machen“ und „
 | **Golden Tests** | Siehe Abschnitt 9. | `tests/` | Ist |
 | **Fehlerinventar** (`docs/fehlerinventar.md`) | Liste aller bekannten Befunde mit Kennungen wie `A-xx`, `SV-xx`, `BX-xx`, `AU-xx`. Sie ist die Grundlage für Korrekturen. | `docs/fehlerinventar.md` | Ist |
 | **Entscheidungsregister** (`D-xx`) | Nummerierte Entscheidungen mit Begründung, etwa `D-85` für den Zero-Panic-Compiler-Gate. | `docs/ENTSCHEIDUNGEN.md` | Ist |
-| **Errata** (`E-xx`) | Korrekturen zu früheren Festlegungen. Der verbindliche Wortlaut steht im Register. | `docs/entscheidungen/05-errata-pa-plan.md` | Ist |
+| **Errata** (`E-xx`) | Korrekturen zu früheren Festlegungen. Der verbindliche Wortlaut steht im Register. | `docs/entscheidungen/00-historische-kennungen.md` | Ist |
 | **Arbeitspaket** (`F0.x`, `F1.x`, `V1` bis `V4`) | Einheiten des Umbauplans. `V` steht für die Versionen des internen Umbaus, `F` für Funktionspakete. | SPEC §3.2, §9 | Ist |
 | **Phase R4** | Umbauphase für die abschließende Gesamtmessung der Qualität. | `README.md` | Ist |
 | **MSA v4.4** | Versionsbezeichnung der aktuellen Spezifikation. | `docs/SPEC.md` | Ist |
