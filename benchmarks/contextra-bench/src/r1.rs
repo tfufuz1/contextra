@@ -340,6 +340,50 @@ impl Metric {
     }
 }
 
+/// Dateiname des Build-Sidecars im Datenverzeichnis (Build-Prozess → Messprozess).
+pub const BUILD_INFO_FILE: &str = "r1_build.json";
+
+/// Ergebnis der Build-Phase; der Messprozess liest es, weil Build und Messung getrennte Prozesse sind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BuildInfo {
+    pub build_secs: f64,
+    /// `VmRSS` direkt nach Ingest und Einschwingen, im Build-Prozess gemessen.
+    pub rss_nach_ingest_bytes: u64,
+    /// `true`, wenn der Build ohne `close()` endete und WAL-Reste zurückließ.
+    pub mit_wal_rest: bool,
+}
+
+/// Summe der Größen aller `wal_*.wal`-Segmente unter `dir` (rekursiv).
+///
+/// # Errors
+///
+/// Verzeichnis oder Eintrag nicht lesbar: kein stilles Ersatzergebnis mit 0.
+pub fn wal_bytes(dir: &std::path::Path) -> Result<u64, String> {
+    let mut sum = 0u64;
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = entry.path();
+        let ty = entry
+            .file_type()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if ty.is_dir() {
+            sum = sum.saturating_add(wal_bytes(&path)?);
+            continue;
+        }
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("wal_") && name.ends_with(".wal") {
+            let len = entry
+                .metadata()
+                .map_err(|e| format!("{}: {e}", path.display()))?
+                .len();
+            sum = sum.saturating_add(len);
+        }
+    }
+    Ok(sum)
+}
+
 /// Ergebnisbericht der Messung.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct R1Report {
@@ -350,7 +394,13 @@ pub struct R1Report {
     pub dim: usize,
     pub seed: u64,
     pub questions: usize,
+    /// Anzahl der Latenz-Abfragen vor der letzten RSS-Messung.
+    pub queries: usize,
     pub build_secs: f64,
+    /// `true`, wenn der Build ohne sauberes `close()` endete (Start mit WAL-Rest).
+    pub start_mit_wal_rest: bool,
+    /// WAL-Bytes auf der Platte unmittelbar vor dem Öffnen im Messprozess.
+    pub wal_rest_bytes: u64,
     /// Page-Cache wird nicht geleert (benötigt Root); Kaltstart ist daher „warm“ im Dateicache.
     pub page_cache_dropped: bool,
     pub metrics: Vec<Metric>,
@@ -426,6 +476,19 @@ mod tests {
     fn proc_status_liefert_rss() -> Result<(), String> {
         assert!(proc_status_bytes("VmRSS")? > 0);
         assert!(proc_status_bytes("GibtEsNicht").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn wal_bytes_summiert_segmente_rekursiv() -> Result<(), String> {
+        let dir = tempfile::TempDir::new().map_err(|e| e.to_string())?;
+        let sub = dir.path().join("sub");
+        std::fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
+        std::fs::write(dir.path().join("wal_000001.wal"), [0u8; 100]).map_err(|e| e.to_string())?;
+        std::fs::write(sub.join("wal_000002.wal"), [0u8; 23]).map_err(|e| e.to_string())?;
+        std::fs::write(dir.path().join("sst_1.sst"), [0u8; 999]).map_err(|e| e.to_string())?;
+        assert_eq!(wal_bytes(dir.path())?, 123);
+        assert!(wal_bytes(&dir.path().join("fehlt")).is_err());
         Ok(())
     }
 

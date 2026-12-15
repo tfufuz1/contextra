@@ -23,10 +23,28 @@ fn bericht_vollstaendig_und_ohne_r1_ungeprueft() {
     let r = run(&[]);
     assert!(!r.r1_confirmed);
     assert!(r.questions >= 50);
-    assert_eq!(r.metrics.len(), 9);
+    assert!(!r.start_mit_wal_rest);
+    assert_eq!(r.queries, 30);
+    assert_eq!(r.metrics.len(), 10);
+    assert!(r.metrics.iter().any(|m| m.name == "rss_nach_ingest"));
+    assert!(r.metrics.iter().any(|m| m.name == "rss_nach_oeffnen"));
+    assert!(r.metrics.iter().any(|m| m.name == "rss_nach_abfragen"));
     assert!(r.metrics.iter().all(|m| m.status == UNCHECKED_ON_R1));
     let acc = r.metrics.iter().find(|m| m.name == "top1_trefferquote");
     assert!(acc.is_some_and(|m| m.value >= 0.95), "{acc:?}");
+}
+
+#[test]
+fn start_mit_wal_rest_hat_wal_bytes_im_bericht() {
+    // Build ohne sauberes close(): der Start im Messlauf sieht WAL-Reste auf der Platte.
+    let r = run(&["--mit-wal-rest"]);
+    assert!(r.start_mit_wal_rest);
+    assert!(
+        r.wal_rest_bytes > 0,
+        "kein WAL-Rest gefunden: {}",
+        r.wal_rest_bytes
+    );
+    assert!(r.metrics.iter().all(|m| m.status == UNCHECKED_ON_R1));
 }
 
 #[test]

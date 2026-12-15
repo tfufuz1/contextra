@@ -1,16 +1,19 @@
 // FILE-CONTEXT
-// ZWECK: B-34 R1-Messharness (100k × 384 d, deutscher Prüfkorpus): RSS, Kaltstart bis erste
-//        Suche, BM25-Latenz p50/p95, Top-1-Nutzlast, Trefferquote. Zielwerte laut SPEC §7.
-// PHASEN: `build` (Korpus schreiben), `measure` (frischer Prozess: Kaltstart, Latenz, RSS),
-//         `all` (Standard: build, danach measure als Kindprozess für ehrlichen Kaltstart/RSS).
+// ZWECK: B-34/B-43a R1-Messharness (100k × 384 d, deutscher Prüfkorpus): RSS nach Öffnen,
+//        Ingest und Abfragen, Kaltstart bis erste Suche, BM25-Latenz p50/p95, Top-1-Nutzlast,
+//        Trefferquote. Zielwerte laut SPEC §7.
+// PHASEN: `build` (Korpus schreiben, Sidecar `r1_build.json`), `measure` (frischer Prozess:
+//         WAL-Rest zählen, öffnen, messen), `all` (Standard: build, danach measure, je als
+//         eigener Kindprozess). `--mit-wal-rest` lässt den Build ohne close() enden.
 
 use contextra_bench::engine_harness::BenchStore;
 use contextra_bench::r1::{
-    doc_key, doc_text, median, percentile, proc_status_bytes, questions, Direction, HostInfo,
-    Metric, R1Report, SplitMix, QUESTION_COUNT, UNCHECKED_ON_R1,
+    doc_key, doc_text, median, percentile, proc_status_bytes, questions, wal_bytes, BuildInfo,
+    Direction, HostInfo, Metric, R1Report, SplitMix, BUILD_INFO_FILE, QUESTION_COUNT,
+    UNCHECKED_ON_R1,
 };
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
@@ -28,15 +31,16 @@ struct Args {
     out: PathBuf,
     phase: String,
     r1_confirmed: bool,
-    build_secs: f64,
+    mit_wal_rest: bool,
 }
 
-const HELP: &str = "r1-measure — B-34 R1-Messharness\n\n\
+const HELP: &str = "r1-measure — B-34/B-43a R1-Messharness\n\n\
 OPTIONEN:\n  --docs <N>       Chunks (Standard 100000)\n  --dim <N>        Dimension (Standard 384)\n  \
---seed <N>       Seed (Standard 42)\n  --queries <N>    Latenzproben (Standard 600)\n  \
+--seed <N>       Seed (Standard 42)\n  --queries <N>    Latenzproben, danach RSS-Messung (Standard 1000)\n  \
 --data-dir <P>   Datenverzeichnis (Standard: temporär; für R1 ein ext4-Pfad)\n  \
 --out <PFAD>     JSON-Bericht (Standard target/reports/r1_measure.json)\n  \
 --phase <P>      all | build | measure (Standard all)\n  \
+--mit-wal-rest   Build endet ohne close(): der Start der Messung hat WAL-Reste\n  \
 --r1-bestaetigt  Der Lauf findet auf R1 statt (wird gegen /proc gegengeprüft)\n";
 
 fn parse() -> Result<Option<Args>, String> {
@@ -49,17 +53,21 @@ fn parse() -> Result<Option<Args>, String> {
         docs: 100_000,
         dim: 384,
         seed: 42,
-        queries: 600,
+        queries: 1000,
         data_dir: None,
         out: PathBuf::from("target/reports/r1_measure.json"),
         phase: "all".into(),
         r1_confirmed: false,
-        build_secs: 0.0,
+        mit_wal_rest: false,
     };
     let mut it = argv.iter();
     while let Some(flag) = it.next() {
         if flag == "--r1-bestaetigt" {
             a.r1_confirmed = true;
+            continue;
+        }
+        if flag == "--mit-wal-rest" {
+            a.mit_wal_rest = true;
             continue;
         }
         let v = it.next().ok_or_else(|| format!("{flag}: Wert fehlt"))?;
@@ -69,7 +77,6 @@ fn parse() -> Result<Option<Args>, String> {
             "--dim" => a.dim = v.parse().map_err(|e| bad(&e))?,
             "--seed" => a.seed = v.parse().map_err(|e| bad(&e))?,
             "--queries" => a.queries = v.parse::<usize>().map_err(|e| bad(&e))?.max(1),
-            "--build-secs" => a.build_secs = v.parse().map_err(|e| bad(&e))?,
             "--data-dir" => a.data_dir = Some(PathBuf::from(v)),
             "--out" => a.out = PathBuf::from(v),
             "--phase" => a.phase.clone_from(v),
@@ -79,7 +86,7 @@ fn parse() -> Result<Option<Args>, String> {
     Ok(Some(a))
 }
 
-async fn build(a: &Args, dir: &std::path::Path) -> Result<f64, BoxErr> {
+async fn build(a: &Args, dir: &Path) -> Result<BuildInfo, BoxErr> {
     let qs = questions(a.docs)?;
     let anchors: BTreeMap<String, String> = qs
         .into_iter()
@@ -108,13 +115,35 @@ async fn build(a: &Args, dir: &std::path::Path) -> Result<f64, BoxErr> {
         }
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
-    let secs = t.elapsed().as_secs_f64();
-    store.close().await?;
-    Ok(secs)
+    let build_secs = t.elapsed().as_secs_f64();
+    let info = BuildInfo {
+        build_secs,
+        rss_nach_ingest_bytes: proc_status_bytes("VmRSS")?,
+        mit_wal_rest: a.mit_wal_rest,
+    };
+    let p = dir.join(BUILD_INFO_FILE);
+    std::fs::write(&p, serde_json::to_string_pretty(&info)?)
+        .map_err(|e| format!("{}: {e}", p.display()))?;
+    if a.mit_wal_rest {
+        // Bewusst kein close(): der Prozess endet mit WAL-Resten wie nach einem Stromausfall.
+        // Der Aufrufer startet die Messung erst nach dem Prozessende (Dateisperren).
+        std::mem::forget(store);
+    } else {
+        store.close().await?;
+    }
+    Ok(info)
 }
 
-async fn measure(a: &Args, dir: &std::path::Path) -> Result<R1Report, BoxErr> {
+fn read_build_info(dir: &Path) -> Result<BuildInfo, BoxErr> {
+    let p = dir.join(BUILD_INFO_FILE);
+    let s = std::fs::read_to_string(&p)
+        .map_err(|e| format!("{}: {e} (zuerst --phase build)", p.display()))?;
+    Ok(serde_json::from_str(&s)?)
+}
+
+async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
     let qs = questions(a.docs)?;
+    let build_info = read_build_info(dir)?;
     let host = HostInfo::detect(&dir.to_string_lossy())?;
     // Bestätigung zählt nur, wenn /proc sie stützt.
     let r1 = a.r1_confirmed && host.is_r1();
@@ -123,13 +152,16 @@ async fn measure(a: &Args, dir: &std::path::Path) -> Result<R1Report, BoxErr> {
     }
     let first = qs.first().ok_or("keine Fragen")?;
 
-    // Kaltstart: Öffnen + erste BM25-Suche im frischen Prozess.
+    // WAL-Rest vor dem Öffnen: Dateigrößen auf der Platte, kein Schätzwert.
+    let wal_rest = wal_bytes(dir)?;
+
+    // Kaltstart: Öffnen (RSS danach) und erste BM25-Suche im frischen Prozess.
     #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
     let t0 = Instant::now();
     let store = BenchStore::reopen(dir, COLLECTION).await?;
+    let rss_open = proc_status_bytes("VmRSS")?;
     store.search_payload(Some(&first.text), None, 10).await?;
     let cold_secs = t0.elapsed().as_secs_f64();
-    let rss_cold = proc_status_bytes("VmRSS")?;
 
     // Genauigkeit und Nutzlast (je Frage genau eine Suche, BM25 ohne Vektor).
     let (mut top1, mut in10, mut payloads) = (0usize, 0usize, Vec::new());
@@ -146,7 +178,7 @@ async fn measure(a: &Args, dir: &std::path::Path) -> Result<R1Report, BoxErr> {
         }
     }
 
-    // BM25-Latenz: Aufwärmen, dann Fragen reihum.
+    // BM25-Latenz: Aufwärmen, dann Fragen reihum (`--queries` Abfragen, Standard 1000).
     for q in qs.iter().take(20) {
         store.search(Some(&q.text), None, 10).await?;
     }
@@ -156,7 +188,7 @@ async fn measure(a: &Args, dir: &std::path::Path) -> Result<R1Report, BoxErr> {
         #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
         let s = Instant::now();
         store.search(Some(&q.text), None, 10).await?;
-        lat.push(u64::try_from(s.elapsed().as_nanos().max(1)).unwrap_or(u64::MAX));
+        lat.push(u64::try_from(s.elapsed().as_nanos().max(1))?);
     }
     lat.sort_unstable();
     let rss_end = proc_status_bytes("VmRSS")?;
@@ -176,7 +208,8 @@ async fn measure(a: &Args, dir: &std::path::Path) -> Result<R1Report, BoxErr> {
     Ok(R1Report {
         disclaimer: format!(
             "Messung mit synthetischem deutschem Korpus; {UNCHECKED_ON_R1}, solange r1_confirmed=false. \
-             Kaltstart ohne geleerten Page-Cache. Embedding-Inferenz nicht enthalten (Zufallsvektoren)."
+             Kaltstart ohne geleerten Page-Cache. Embedding-Inferenz nicht enthalten (Zufallsvektoren). \
+             RSS-Ziele aus SPEC §5 gelten für Kaltstart; Ingest- und Abfrage-RSS sind Beobachtungen."
         ),
         r1_confirmed: r1,
         host,
@@ -184,11 +217,15 @@ async fn measure(a: &Args, dir: &std::path::Path) -> Result<R1Report, BoxErr> {
         dim: a.dim,
         seed: a.seed,
         questions: qs.len(),
-        build_secs: a.build_secs,
+        queries: a.queries,
+        build_secs: build_info.build_secs,
+        start_mit_wal_rest: build_info.mit_wal_rest,
+        wal_rest_bytes: wal_rest,
         page_cache_dropped: false,
         metrics: vec![
-            m("rss_nach_kaltstart", "MiB", mib(rss_cold), 1024.0, 512.0, Lo),
-            m("rss_ende", "MiB", mib(rss_end), 1024.0, 512.0, Lo),
+            m("rss_nach_oeffnen", "MiB", mib(rss_open), 1024.0, 512.0, Lo),
+            m("rss_nach_ingest", "MiB", mib(build_info.rss_nach_ingest_bytes), 1024.0, 512.0, Lo),
+            m("rss_nach_abfragen", "MiB", mib(rss_end), 1024.0, 512.0, Lo),
             m("rss_spitze_vmhwm", "MiB", mib(rss_peak), 1024.0, 512.0, Lo),
             m("kaltstart_bis_erste_suche", "s", cold_secs, 5.0, 2.0, Lo),
             m("bm25_p50", "ms", ms(percentile(&lat, 500)), 10.0, 10.0, Lo),
@@ -200,7 +237,7 @@ async fn measure(a: &Args, dir: &std::path::Path) -> Result<R1Report, BoxErr> {
     })
 }
 
-fn write_report(r: &R1Report, out: &std::path::Path) -> Result<(), BoxErr> {
+fn write_report(r: &R1Report, out: &Path) -> Result<(), BoxErr> {
     if let Some(p) = out.parent() {
         std::fs::create_dir_all(p)?;
     }
@@ -208,8 +245,31 @@ fn write_report(r: &R1Report, out: &std::path::Path) -> Result<(), BoxErr> {
     Ok(())
 }
 
+/// Startet `r1-measure` als eigenen Prozess für eine Phase (Build und Messung getrennt).
+fn child(exe: &Path, a: &Args, phase: &str, dir: &Path) -> Result<(), BoxErr> {
+    let mut cmd = Command::new(exe);
+    cmd.args(["--phase", phase, "--docs", &a.docs.to_string()])
+        .args(["--dim", &a.dim.to_string(), "--seed", &a.seed.to_string()])
+        .args(["--queries", &a.queries.to_string()])
+        .arg("--data-dir")
+        .arg(dir)
+        .arg("--out")
+        .arg(&a.out);
+    if a.r1_confirmed {
+        cmd.arg("--r1-bestaetigt");
+    }
+    if phase == "build" && a.mit_wal_rest {
+        cmd.arg("--mit-wal-rest");
+    }
+    let st = cmd.status()?;
+    if !st.success() {
+        return Err(format!("Phase '{phase}' fehlgeschlagen: {st}").into());
+    }
+    Ok(())
+}
+
 async fn run() -> Result<(), BoxErr> {
-    let Some(mut a) = parse()? else { return Ok(()) };
+    let Some(a) = parse()? else { return Ok(()) };
     // Datenverzeichnis: bei `all` und ohne Angabe temporär, sonst fest.
     let tmp;
     let dir = if let Some(d) = a.data_dir.clone() {
@@ -223,8 +283,13 @@ async fn run() -> Result<(), BoxErr> {
     };
     match a.phase.as_str() {
         "build" => {
-            let s = build(&a, &dir).await?;
-            println!("build fertig in {s:.1} s");
+            let info = build(&a, &dir).await?;
+            println!(
+                "build fertig in {:.1} s, RSS nach Ingest {:.1} MiB, Start mit WAL-Rest: {}",
+                info.build_secs,
+                info.rss_nach_ingest_bytes as f64 / MIB,
+                info.mit_wal_rest
+            );
         }
         "measure" => {
             let r = measure(&a, &dir).await?;
@@ -232,25 +297,11 @@ async fn run() -> Result<(), BoxErr> {
             print_report(&r);
         }
         "all" => {
-            a.build_secs = build(&a, &dir).await?;
-            // Frischer Prozess: kein Allokator-Erbe aus der Build-Phase im RSS.
+            // Jede Phase in einem eigenen Prozess: kein Allokator-Erbe im RSS, und ein Build
+            // ohne close() gibt die Dateisperren erst mit Prozessende frei.
             let exe = std::env::current_exe()?;
-            let mut cmd = Command::new(exe);
-            cmd.args(["--phase", "measure", "--docs", &a.docs.to_string()])
-                .args(["--dim", &a.dim.to_string(), "--seed", &a.seed.to_string()])
-                .args(["--queries", &a.queries.to_string()])
-                .args(["--build-secs", &a.build_secs.to_string()])
-                .arg("--data-dir")
-                .arg(&dir)
-                .arg("--out")
-                .arg(&a.out);
-            if a.r1_confirmed {
-                cmd.arg("--r1-bestaetigt");
-            }
-            let st = cmd.status()?;
-            if !st.success() {
-                return Err(format!("Messphase fehlgeschlagen: {st}").into());
-            }
+            child(&exe, &a, "build", &dir)?;
+            child(&exe, &a, "measure", &dir)?;
         }
         other => return Err(format!("unbekannte Phase '{other}'").into()),
     }
@@ -261,6 +312,10 @@ fn print_report(r: &R1Report) {
     println!(
         "R1 bestätigt: {} | Host: {} CPUs, {} KiB RAM, fs {:?}",
         r.r1_confirmed, r.host.logical_cpus, r.host.mem_total_kib, r.host.data_fs_type
+    );
+    println!(
+        "Start mit WAL-Rest: {} ({} Bytes auf der Platte), Abfragen: {}",
+        r.start_mit_wal_rest, r.wal_rest_bytes, r.queries
     );
     for m in &r.metrics {
         println!(
