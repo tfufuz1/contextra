@@ -13,7 +13,7 @@
 //! - **Wird genutzt von**: `contextra-engine`, `tools/local-llm/contextra-dev`.
 //!
 //! # Haupttypen
-//! - [`Bm25Scorer`]: Öffentliche Fassade zur Anbindung an den Port [`TextIndex`].
+//! - [`Bm25Scorer`]: Öffentliche Fassade zur Anbindung an den Textindex-Port (`contextra-ports`).
 //! - [`InvertedIndex`]: Kern des persistenten invertierten Index mit MVCC-Snapshot-Isolation.
 //! - [`BM25`] & [`BM25F`]: Mathematische Scoring-Modelle für Dokument-Relevanz.
 //! - [`Bm25CandidateStream`]: Asynchroner Pull-Stream zur iterativen Ermittlung von Treffern.
