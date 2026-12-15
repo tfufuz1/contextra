@@ -119,7 +119,8 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
 2. **`erase` G1 (`gated`):** Sofortige logische Unsichtbarkeit über alle Lesewege.
 3. **`erase` G3 (`purged`/`sealed`):** Physische Entfernung aus aktiven Contextra-Dateien im `data_dir` (MemTables, SSTables, WAL-Segmente, Vektor-/Text-Segmente, HNSW-Snapshot). Kann `Purged` nicht erreicht werden, wird ein Fehler (`DurabilityOutcomeUnknown` / `Degraded`) gemeldet — nie stiller Erfolg.
 4. **CLI `contextra delete` & `contextra verify-erased` (Verifiziert durch `ps_loeschen` & `verify_erased`):** Physisches Löschen mit Nachweis (`--report`, ohne Klartext) und byteweisem Plattenscan (`verify-erased`, Exit `7` bei Funden, Exit `0` bei 0 Treffern).
-5. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`):** Die Garantie gilt ausschließlich für aktive Dateien in `data_dir`. **Nicht erfasst** sind Dateisystem-Journals, CoW-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-Wear-Leveling/Flash-Reste, Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints (auch Hardlink-Klone, `D-193`) und Caches externer Inferenzdienste. Unzulässige Löschversprechen werden durch das Sprachgate in `tools/docs_consistency.py` (`K7`) blockiert.
+5. **Nebenläufigkeit und Vollständigkeit (`D-197`):** **Soll / Ziel vor 1.0:** Ein gleichzeitiger Schreibvorgang auf dasselbe Dokument geht nie verloren, `Purged` umfasst alle Fassungen aller Generationen, und der Speicherbedarf hängt nicht von der Textmenge der Collection ab. **Ist (Verifiziert, bekannter Fehler `B-706`, P0):** Ein bestätigter `upsert` während `erase` desselben Dokuments geht verloren. Bis zur Behebung dürfen Schreiben und physisches Löschen desselben Dokuments nicht gleichzeitig laufen.
+6. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`):** Die Garantie gilt ausschließlich für aktive Dateien in `data_dir`. **Nicht erfasst** sind Dateisystem-Journals, CoW-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-Wear-Leveling/Flash-Reste, Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints (auch Hardlink-Klone, `D-193`) und Caches externer Inferenzdienste. Unzulässige Löschversprechen werden durch das Sprachgate in `tools/docs_consistency.py` (`K7`) blockiert.
 
 ---
 
@@ -183,7 +184,7 @@ Die Fristen sind weich. Ein Standard-Linux gibt keine harte Echtzeitgarantie, un
 - Die Zahl gleichzeitig laufender Suchen ist begrenzt.
 - Die Suche bricht nach der Frist wirklich ab und rechnet nicht im Hintergrund weiter.
 
-**Ist (Statisch geprüft):** `search_text` und `recall` haben keine Frist, Antworten nur `degraded`. Sichtbarkeit und Filter laufen auf dem Tokio-Executor (`B-704`).
+**Ist (Statisch geprüft):** `search_text` und `recall` haben keine Frist, Antworten nur `degraded`. Sichtbarkeit und Filter laufen auf dem Tokio-Executor und blockieren ihn (**Verifiziert**, `D-198`, `B-704`).
 
 ### 8.3 Schreiben ohne Blockieren (`D-187`)
 

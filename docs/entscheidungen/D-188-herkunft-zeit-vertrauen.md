@@ -7,7 +7,7 @@ Wahrnehmungen brauchen Quelle, Zeit und Vertrauensstufe. Im Code fehlt das. `Pro
 
 Der Metadatenindex hält je Feld **eine Bitmap pro Wert**. Nanosekunden-Zeitstempel erzeugten dort einen Eintrag je Chunk. Zahlvergleiche laufen über `f64` und verlieren oberhalb von 2^53 Genauigkeit. Ein grober Filter je Stunde hilft nicht: Bei „die letzten 30 Sekunden“ verdrängen andere Treffer die passenden, bevor genau gefiltert wird, und ohne Weltzeit findet er nichts.
 
-`erase` liest für **jedes** Dokument alle Datensätze der Collection samt Text (`document_records` → `stored_records` in `crates/contextra-engine/src/collection/purge.rs`) und startet je Dokument einen eigenen Löschlauf (**Statisch geprüft**). Eine Quelle mit N Dokumenten kostete N-mal den ganzen Bestand.
+Ein Löschauftrag je Dokument wäre für eine ganze Quelle zu teuer, der Löschweg selbst ist in `D-197` geregelt.
 
 ## Optionen
 - **A: Neue Felder in `ChunkRecord`.** Verworfen: zweiter Formatbruch.
@@ -33,7 +33,7 @@ Der Metadatenindex hält je Feld **eine Bitmap pro Wert**. Nanosekunden-Zeitstem
 7. `trust ∈ {Perceived, HumanProvided, Verified, System}`. Keine API stuft automatisch hoch. Eine Bestätigung ist ein neuer Datensatz mit Verweis auf die bestätigte Beobachtung und der Identität des Bestätigenden.
 8. Treffer ohne `_ctx.`-Felder liefern `origin = None`, nie eine erfundene Vertrauensstufe. Alle Treffer bleiben nicht vertrauenswürdige Daten (`D-177`).
 9. **Vielfalt der Werte:** Der Metadatenindex wächst mit der Zahl verschiedener Werte. `place` und `mission` sind Bezeichner, keine Koordinaten oder Zeitstempel. Ab 10.000 verschiedenen Werten je Feld (Startwert) folgen Warnung und Metrik. Abgelehnt wird nicht, sonst gingen Beobachtungen verloren.
-10. **Löschen nach Quelle ist ein Auftrag:** Warteschlange leeren, Slots der Quelle an einem `CommitSeq` bestimmen, gemeinsam ausblenden, dann **ein** Löschlauf über alle Schlüssel. Sehr große Mengen laufen in begrenzten Stapeln. Die Antwort nennt `erased_through: CommitSeq`. Später eingetroffene Beobachtungen derselben Quelle sind neue Daten. Wer sie verhindern will, stoppt zuerst die Quelle.
+10. **Löschen nach Quelle ist ein Auftrag:** Warteschlange leeren, Slots der Quelle an einem `CommitSeq` bestimmen, gemeinsam ausblenden (Sperren und Suche aller Fassungen nach `D-197`), dann **ein** Löschlauf über alle Schlüssel. Sehr große Mengen laufen in begrenzten Stapeln. Die Antwort nennt `erased_through: CommitSeq`. Später eingetroffene Beobachtungen derselben Quelle sind neue Daten. Wer sie verhindern will, stoppt zuerst die Quelle.
 
 ## Konsequenzen
 - Vertrauen ist eine Angabe des einbettenden Prozesses. Contextra prüft nicht, ob ein Sensor lügt.

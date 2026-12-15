@@ -21,11 +21,13 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-194`](entscheidungen/D-194-backlog-je-crate.md) | Backlog je Crate |
 | [`D-195`](entscheidungen/D-195-freigabe-in-zwei-stufen.md) | Freigabe in zwei Stufen: 1.0 Kern, 1.1 Robotik-Profil |
 | [`D-196`](entscheidungen/D-196-sstable-lesepfad.md) | `mmap` im SSTable-Lesepfad |
+| [`D-197`](entscheidungen/D-197-loeschen-nebenlaeufig-und-vollstaendig.md) | Löschen: nebenläufig sicher und vollständig ohne Vollscan |
+| [`D-198`](entscheidungen/D-198-suche-nicht-auf-dem-executor.md) | Suche rechnet nicht auf dem Tokio-Executor |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-197.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-199.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.
