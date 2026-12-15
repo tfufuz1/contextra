@@ -274,9 +274,13 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                 let fw = self.index.key_with_id("fw:", doc.inner());
                 match cx.reader.get(&fw).await {
                     Ok(Some(bytes)) => {
-                        let decoded: Vec<String> = bincode::deserialize(&bytes).map_err(|_| {
-                            Self::layer_error(LayerErrorKind::Permanent, "forward_index_corrupt")
-                        })?;
+                        let decoded: Vec<String> =
+                            crate::wire::decode_terms(&bytes).map_err(|_| {
+                                Self::layer_error(
+                                    LayerErrorKind::Permanent,
+                                    "forward_index_corrupt",
+                                )
+                            })?;
                         terms.extend(decoded);
                     }
                     Ok(None) => {}
@@ -566,15 +570,9 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                         .await
                         .map_err(|e| Self::layer_error(e.kind(), "statistics_read_failed"))?
                     {
-                        Some(raw) => {
-                            bincode::deserialize::<crate::inverted::TextIndexMetadata>(&raw)
-                                .map_err(|_| {
-                                    Self::layer_error(
-                                        LayerErrorKind::Permanent,
-                                        "statistics_corrupt",
-                                    )
-                                })?
-                        }
+                        Some(raw) => crate::wire::decode_metadata(&raw).map_err(|_| {
+                            Self::layer_error(LayerErrorKind::Permanent, "statistics_corrupt")
+                        })?,
                         None => crate::inverted::TextIndexMetadata {
                             total_docs: self
                                 .index
@@ -597,9 +595,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                     } else {
                         meta.total_tokens.saturating_mul(1000) / meta.total_docs
                     };
-                    let encoded = bincode::serialize(&meta).map_err(|_| {
-                        Self::layer_error(LayerErrorKind::Permanent, "statistics_encode_failed")
-                    })?;
+                    let encoded = crate::wire::encode_metadata(&meta);
                     cx.budget
                         .acquire(
                             contextra_ports::erasure::IoClass::Erase,

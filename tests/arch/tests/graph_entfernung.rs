@@ -405,3 +405,15 @@ fn g5_selbsttest_produktionscode() {
     // `#[cfg(test)]` an einer Funktion schneidet nicht ab.
     assert!(produktionscode("#[cfg(test)]\nfn h() {}\nfn a(t: TxId) {}").contains("TxId"));
 }
+
+/// `B-03` (`RUSTSEC-2025-0141`): `bincode` ist aus dem gesamten Abhängigkeitsbaum entfernt.
+#[test]
+fn b03_workspace_ohne_bincode() -> Result<(), String> {
+    let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock");
+    let src = std::fs::read_to_string(&lock).map_err(|e| e.to_string())?;
+    if src.lines().any(|zeile| zeile == "name = \"bincode\"") {
+        Err("Cargo.lock enthält `bincode`".into())
+    } else {
+        Ok(())
+    }
+}

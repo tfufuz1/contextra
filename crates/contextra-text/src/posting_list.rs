@@ -230,7 +230,7 @@ impl PostingList {
     }
 
     // ANCHOR[contextra-text:POST-015]
-    /// Dekodiert eine Posting-Liste aus dem Delta-Varint-Format mit Fallback auf Legacy-Bincode.
+    /// Dekodiert eine Posting-Liste aus dem Delta-Varint-Format mit Fallback auf das Altformat V1.
     ///
     /// # Defensives Verhalten
     /// Weist unvollständige, abgeschnittene, überlange, nicht-monotone oder überlaufende Daten
@@ -311,10 +311,11 @@ impl PostingList {
             let blocks = compute_blocks(&postings);
             Ok(Self { postings, blocks })
         } else {
-            // Legacy V1 bincode fallback
-            bincode::deserialize::<PostingList>(bytes).map_err(|e| {
-                ContextraError::Storage(format!("bincode legacy decode error: {}", e).into())
-            })
+            // Altformat V1 (nur lesend)
+            let (postings, blocks) = crate::wire::decode_posting_list_v1(bytes).map_err(|e| {
+                ContextraError::Storage(format!("legacy posting list decode error: {e}").into())
+            })?;
+            Ok(Self { postings, blocks })
         }
     }
 }
@@ -596,12 +597,17 @@ mod tests {
     }
 
     #[test]
-    fn test_delta_varint_legacy_bincode_fallback() {
+    fn test_delta_varint_legacy_v1_fallback() {
         let p1 = Posting::new(DocId::new(10), 2, 100);
         let p2 = Posting::new(DocId::new(100), 5, 250);
         let plist = PostingList::new(vec![p1, p2]);
 
-        let legacy_bytes = bincode::serialize(&plist).expect("bincode serialize");
+        // Altformat V1: Anzahl, Postings, Anzahl, Blöcke (Little-Endian).
+        let pack = |lo: u32, hi: u32| u64::from(lo) | (u64::from(hi) << 32);
+        let legacy_bytes: Vec<u8> = [2, 10, pack(2, 100), 100, pack(5, 250), 1, 100, pack(5, 100)]
+            .into_iter()
+            .flat_map(u64::to_le_bytes)
+            .collect();
         assert!(!legacy_bytes.starts_with(POSTING_LIST_V2_MAGIC));
 
         let decoded = PostingList::decode_compact(&legacy_bytes).expect("fallback decode");

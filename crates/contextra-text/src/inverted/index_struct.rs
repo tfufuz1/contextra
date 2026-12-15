@@ -148,8 +148,8 @@ impl<S: StorageEngine> InvertedIndex<S> {
     pub async fn load_stats(&self) -> Result<()> {
         let meta_key = self.key("meta:stats");
         if let Some(bytes) = self.storage.get(&meta_key).await? {
-            let meta: TextIndexMetadata = bincode::deserialize(&bytes)
-                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?;
+            let meta: TextIndexMetadata = crate::wire::decode_metadata(&bytes)
+                .map_err(|e| ContextraError::Storage(format!("meta:stats: {e}").into()))?;
             self.total_docs.store(meta.total_docs, Ordering::SeqCst);
             self.total_tokens.store(meta.total_tokens, Ordering::SeqCst);
             self.avg_doc_len_x1000
@@ -367,8 +367,10 @@ impl<S: StorageEngine> InvertedIndex<S> {
                 is_update = true;
 
                 if let Some(fw_bytes) = self.storage.get(&fw_key).await? {
-                    let old_terms: Vec<String> = bincode::deserialize(&fw_bytes)
-                        .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?;
+                    let old_terms: Vec<String> =
+                        crate::wire::decode_terms(&fw_bytes).map_err(|e| {
+                            ContextraError::Storage(format!("forward-index: {e}").into())
+                        })?;
                     for term in old_terms {
                         if !tfs.contains_key(&term) {
                             let tbs_key = self.key_tombstone(doc_id, &term);
@@ -387,8 +389,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
         tfs_vec.sort_by(|a, b| a.0.cmp(&b.0));
 
         let unique_terms: Vec<&str> = tfs_vec.iter().map(|(k, _)| k.as_str()).collect();
-        let fw_bytes = bincode::serialize(&unique_terms)
-            .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?;
+        let fw_bytes = crate::wire::encode_terms(&unique_terms);
         self.storage.put(tx, &fw_key, &fw_bytes).await?;
 
         // Stage stats changes (Option B: Atomics as Source of Truth, no direct read-modify-write)
@@ -463,13 +464,13 @@ impl<S: StorageEngine> InvertedIndex<S> {
             let term = String::from_utf8_lossy(term_part).to_string();
 
             // Read the *current* forward index to know which terms are live.
-            // DECISION-REF: Consistent with load_stats() (L92) — bincode errors must propagate,
+            // DECISION-REF: Consistent with load_stats() (L92) — decode errors must propagate,
             // not be silently swallowed. Silent failure would cause phantom BM25 term deletion.
             // AI-TAG[SPEC-DRIFT][MAJOR] RESOLVED: AGT-TXT-001 — replaced unwrap_or_default() with map_err (TS:2026-08-25T00:00:00Z)
             let fw_key = self.key_with_id("fw:", doc_id.inner());
             let is_live = if let Some(fw_bytes) = self.storage.get(&fw_key).await? {
-                let live_terms: Vec<String> = bincode::deserialize::<Vec<String>>(&fw_bytes)
-                    .map_err(|e| {
+                let live_terms: Vec<String> =
+                    crate::wire::decode_terms(&fw_bytes).map_err(|e| {
                         ContextraError::Storage(
                             format!("forward-index corrupt for doc {}: {}", doc_id.inner(), e)
                                 .into(),
@@ -524,8 +525,8 @@ impl<S: StorageEngine> InvertedIndex<S> {
         // Erst parsen, dann löschen: ein korrupter Vorwärtsindex darf keine Waisen-Postings
         // ohne Tombstone hinterlassen (P4).
         let old_terms: Vec<String> = match self.storage.get(&fw_key).await? {
-            Some(fw_bytes) => bincode::deserialize(&fw_bytes)
-                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?,
+            Some(fw_bytes) => crate::wire::decode_terms(&fw_bytes)
+                .map_err(|e| ContextraError::Storage(format!("forward-index: {e}").into()))?,
             None => Vec::new(),
         };
 
@@ -630,8 +631,7 @@ impl<S: StorageEngine> InvertedIndex<S> {
                 total_tokens: tokens,
                 avg_doc_len_x1000: avg_len,
             };
-            bincode::serialize(&meta)
-                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?
+            crate::wire::encode_metadata(&meta)
         };
         let meta_key = self.key("meta:stats");
 
@@ -803,8 +803,8 @@ impl<S: StorageEngine> TextIndex for InvertedIndex<S> {
     async fn stats(&self) -> Result<TextIndexStats> {
         let meta_key = self.key("meta:stats");
         let meta = if let Some(bytes) = self.storage.get(&meta_key).await? {
-            bincode::deserialize::<TextIndexMetadata>(&bytes)
-                .map_err(|e| ContextraError::Storage(format!("bincode: {}", e).into()))?
+            crate::wire::decode_metadata(&bytes)
+                .map_err(|e| ContextraError::Storage(format!("meta:stats: {e}").into()))?
         } else {
             TextIndexMetadata::default()
         };

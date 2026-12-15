@@ -60,6 +60,7 @@ pub mod tail;
 pub mod tokenizer;
 #[cfg(feature = "types-compat")]
 pub mod wand;
+mod wire;
 
 pub use analyzer::{
     analyze, analyze_query, analyzer_fingerprint, Analysis, AnalyzerConfig, AnalyzerLimits,

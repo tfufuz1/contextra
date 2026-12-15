@@ -314,17 +314,17 @@ async fn test_upsert_document_oversized_text_returns_error() -> Result<()> {
 }
 
 // ANCHOR[contextra-text:TEST-127]
-// Testfall `test_text_index_metadata_bincode_roundtrip`: Prüft das Verhalten und Invarianten der Textverarbeitung.
+// Testfall `test_text_index_metadata_wire_roundtrip`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[test]
-fn test_text_index_metadata_bincode_roundtrip() {
+fn test_text_index_metadata_wire_roundtrip() {
     let meta = TextIndexMetadata {
         total_docs: 42,
         total_tokens: 1337,
         avg_doc_len_x1000: 31833,
     };
-    let bytes = bincode::serialize(&meta).expect("serialization succeeds"); // unwrap allowed
+    let bytes = crate::wire::encode_metadata(&meta);
     let deserialized: TextIndexMetadata =
-        bincode::deserialize(&bytes).expect("deserialization succeeds"); // unwrap allowed
+        crate::wire::decode_metadata(&bytes).expect("deserialization succeeds");
     assert_eq!(meta.total_docs, deserialized.total_docs);
     assert_eq!(meta.total_tokens, deserialized.total_tokens);
     assert_eq!(meta.avg_doc_len_x1000, deserialized.avg_doc_len_x1000);

@@ -183,7 +183,7 @@ async fn test_stats_consistency() -> std::result::Result<(), Box<dyn std::error:
         .get(&meta_key)
         .await?
         .ok_or("meta:stats not found")?;
-    let meta: TextIndexMetadata = bincode::deserialize(&meta_bytes)?;
+    let meta: TextIndexMetadata = crate::wire::decode_metadata(&meta_bytes).expect("meta:stats");
 
     assert_eq!(meta.total_docs, 2);
     assert_eq!(meta.total_tokens, 5);
@@ -199,7 +199,7 @@ async fn test_stats_consistency() -> std::result::Result<(), Box<dyn std::error:
         .get(&meta_key)
         .await?
         .ok_or("meta:stats not found")?;
-    let meta: TextIndexMetadata = bincode::deserialize(&meta_bytes)?;
+    let meta: TextIndexMetadata = crate::wire::decode_metadata(&meta_bytes).expect("meta:stats");
     assert_eq!(meta.total_docs, 2);
     assert_eq!(meta.total_tokens, 3);
 
@@ -214,7 +214,7 @@ async fn test_stats_consistency() -> std::result::Result<(), Box<dyn std::error:
         .get(&meta_key)
         .await?
         .ok_or("meta:stats not found")?;
-    let meta: TextIndexMetadata = bincode::deserialize(&meta_bytes)?;
+    let meta: TextIndexMetadata = crate::wire::decode_metadata(&meta_bytes).expect("meta:stats");
     assert_eq!(meta.total_docs, 1);
     assert_eq!(meta.total_tokens, 1);
     Ok(())

@@ -37,3 +37,7 @@ tokio = { workspace = true, features = ["process", "test-util"] }
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
+
+[[test]]
+name = "injection_laufzeit"
+path = "tests/injection_laufzeit.rs"

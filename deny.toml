@@ -5,9 +5,7 @@ targets = []
 feature-depth = 1
 
 [advisories]
-ignore = [
-    "RUSTSEC-2025-0141", # bincode (befristet bis R1.3)
-]
+ignore = []
 
 [licenses]
 private = { ignore = true }

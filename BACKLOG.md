@@ -8,11 +8,7 @@
 
 ## P0 — Sofort-Blocker
 
-| ID | Bereich | Befund (Verifiziert) | Ziel / Fertig-Kriterium |
-| --- | --- | --- | --- |
-| `B-03` | Supply Chain (`deny.toml`) | `cargo deny check` ist grün, aber nur mit der Ausnahme `RUSTSEC-2025-0141` (`bincode`). `contextra-text` persistiert mit `bincode` (`TextIndexMetadata`, Vorwärtsindex, Legacy-`PostingList`): **Plattenformat**, Entfernung braucht eine Formatentscheidung. | `bincode` mit dem Formatschnitt (`D-175`) ersetzen; danach 0 Advisory-Ausnahmen. |
-| `B-05` | `contextra-engine` Tests | `autotests = false` blendet **28 Top-Level-Dateien** unter `crates/contextra-engine/tests/*.rs` aus (werden nie kompiliert), darunter 5 Dateien mit undeklariertem `#[cfg(feature = "entity-extraction")]`. | Triage: relevante Tests in `[[test]]` portieren, obsolete/entfernte-Feature-Tests löschen; 0 unkompilierte Testdateien. |
-| `B-36` | `contextra-mcp` Tests | `prompt_injection::tests::test_detect_recursive_precomputed_patterns_performance` misst Wanduhrzeit gegen 1 s; einzeln ca. 0,6 s, unter paralleler Last wurden 1,7 s gemessen (Test rot). | Messung aus dem parallelen Testlauf nehmen (Benchmark oder eigener Lauf), ohne die Schwelle stillschweigend zu lockern. |
+Derzeit keine offenen Punkte.
 
 ---
 
