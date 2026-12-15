@@ -579,9 +579,14 @@ async fn erase_unter_64_toten_eintraegen_hinterlaesst_keine_csg2_reste_nach_flus
         col.insert(write("doc-erased", canary_term, 4, ExpectedVersion::Absent))
             .await
             .unwrap();
-        col.insert(write("doc-live", "lebendes-dokument", 2, ExpectedVersion::Absent))
-            .await
-            .unwrap();
+        col.insert(write(
+            "doc-live",
+            "lebendes-dokument",
+            2,
+            ExpectedVersion::Absent,
+        ))
+        .await
+        .unwrap();
         engine.storage().flush().await.unwrap();
 
         let out = col

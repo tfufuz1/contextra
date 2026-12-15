@@ -10,7 +10,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-24` | P1 | Reste nach `erase` in abgeleiteten Segmenten prüfen: Test „`erase` mit weniger als 64 toten Einträgen hinterlässt keine `CSG2`-Reste nach Flush“, `tests/erase_residue.rs`, Vektorindex (`VectorState::retire`). | — | `D-34`, `D-158`, `D-197` | Statisch geprüft |
 | `B-702` | P2 | Präfix `_ctx.` auf allen allgemeinen Schreibwegen mit `InvalidInput` ablehnen. | `B-100` | `D-195` | Soll |
 | `B-705` | P2 | `SearchResponse`, `RecallContext` und `EraseOutcome` als `#[non_exhaustive]` kennzeichnen. | — | `D-195` | Soll |
 | `B-36` | P1 | Nachholen nach Ausfall des Embedders: `Unavailable` heißt später erneut versuchen, `ComputationFailed` ist endgültig. Kein enger Wiederholungstakt gegen einen offenen Breaker (Reset nach 30 s). Referenz: `crates/contextra-infer-http/tests/recovery.rs`. Roter Test fehlt. | `B-23` | `D-178` | Statisch geprüft |
