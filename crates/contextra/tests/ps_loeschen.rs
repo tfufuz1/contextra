@@ -239,3 +239,71 @@ fn verify_erased_rejects_empty_target() {
     let err = verify_erased(data.path(), "").unwrap_err();
     assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn verify_erased_meldet_hardlink_klone_nach_erase() {
+    let data = tempfile::tempdir().unwrap();
+    let clone_dir = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let canary = "hardlink-klon-canary-d193-9z8y";
+    let datei = docs.path().join("klon_quelle.txt");
+    std::fs::write(&datei, format!("Vertraulicher Text: {canary}")).unwrap();
+
+    let db = contextra::builder(data.path()).build().await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    db.close().await.unwrap();
+
+    // Hardlink auf eine existierende Datei im Datenverzeichnis anlegen (simuliert Checkpoint-Klon).
+    let mut target_file = None;
+    let mut stack = vec![data.path().to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("sst") {
+                target_file = Some(path);
+                break;
+            }
+        }
+        if target_file.is_some() {
+            break;
+        }
+    }
+    let linked_src = target_file.unwrap_or_else(|| data.path().join("MANIFEST"));
+    let clone_path = clone_dir.path().join("segment_klon.bin");
+    std::fs::hard_link(&linked_src, &clone_path).unwrap();
+
+    let db = contextra::builder(data.path()).build().await.unwrap();
+    let report = db
+        .delete_source(&name(), datei.to_str().unwrap(), false)
+        .await
+        .unwrap();
+    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    db.close().await.unwrap();
+
+    // Im Klon-Verzeichnis ist der Inhalt noch vorhanden (Hardlink-Inode überlebt Unlink).
+    let clone_verify = verify_erased(clone_dir.path(), canary).unwrap();
+    assert!(clone_verify.hits > 0, "{clone_verify:?}");
+    assert!(
+        matches!(clone_verify.disk_check, DiskCheck::Residue { .. }),
+        "{clone_verify:?}"
+    );
+
+    // Besteht auf einer geprüften Datei in data_dir noch ein Hardlink (nlink > 1), wird er gemeldet.
+    let active_file = std::fs::read_dir(data.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.is_file())
+        .expect("mindestens eine Datei in data_dir");
+    let extra_link = clone_dir.path().join("aktiver_klon.bin");
+    std::fs::hard_link(&active_file, &extra_link).unwrap();
+
+    let verify = verify_erased(data.path(), canary).unwrap();
+    assert!(
+        verify.hardlinked_files.contains(&active_file),
+        "Hardlink auf {active_file:?} nicht gemeldet: {verify:?}"
+    );
+}

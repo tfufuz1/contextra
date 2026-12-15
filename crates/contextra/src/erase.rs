@@ -78,6 +78,8 @@ pub struct VerifyReport {
     pub timestamp: u64,
     /// Ehrliches Ergebnis des Plattenscans.
     pub disk_check: DiskCheck,
+    /// Geprüfte Dateien mit mehr als einem Hardlink (`D-193`; außerhalb Unix leer).
+    pub hardlinked_files: Vec<PathBuf>,
 }
 
 /// Stabiler BLAKE3-Hash einer Quellenkennung (ohne Klartext).
@@ -134,6 +136,7 @@ pub fn verify_erased(data_dir: &Path, target: &str) -> Result<VerifyReport, Cont
             hits: 0,
             timestamp,
             disk_check: DiskCheck::NotPossible(NotCheckable::Encrypted),
+            hardlinked_files: Vec::new(),
         });
     }
     let mut needles: BTreeSet<Vec<u8>> = BTreeSet::new();
@@ -156,10 +159,11 @@ pub fn verify_erased(data_dir: &Path, target: &str) -> Result<VerifyReport, Cont
             hits: 0,
             timestamp,
             disk_check: DiskCheck::NotPossible(NotCheckable::TextTooShort),
+            hardlinked_files: Vec::new(),
         });
     }
 
-    let (files_scanned, bytes_scanned, hits) = scan_needles(data_dir, &needles)?;
+    let (files_scanned, bytes_scanned, hits, hardlinked_files) = scan_needles(data_dir, &needles)?;
     let disk_check = evaluate_disk_check(false, needles.len(), files_scanned, hits);
     let stage = if matches!(disk_check, DiskCheck::Clean { .. }) {
         EraseStage::Purged
@@ -173,6 +177,7 @@ pub fn verify_erased(data_dir: &Path, target: &str) -> Result<VerifyReport, Cont
         hits,
         timestamp,
         disk_check,
+        hardlinked_files,
     })
 }
 
@@ -317,11 +322,11 @@ async fn verify(
 }
 
 /// Zählt Vorkommen beliebiger Bytefolgen blockweise (1 MiB, auch kürzer als `MARK_MIN`,
-/// case-insensitiv) ohne Voll-Datei-Allokation im RAM.
+/// case-insensitiv) ohne Voll-Datei-Allokation im RAM und erfasst Dateien mit > 1 Hardlink.
 fn scan_needles(
     root: &Path,
     needles: &BTreeSet<Vec<u8>>,
-) -> Result<(usize, u64, usize), ContextraError> {
+) -> Result<(usize, u64, usize, Vec<PathBuf>), ContextraError> {
     let lower_needles: Vec<Vec<u8>> = needles
         .iter()
         .filter(|n| !n.is_empty())
@@ -329,6 +334,7 @@ fn scan_needles(
         .collect();
     let max_len = lower_needles.iter().map(Vec::len).max().unwrap_or(0);
     let (mut files, mut total_bytes, mut found) = (0usize, 0u64, 0usize);
+    let mut hardlinked_files = Vec::new();
     let mut open: Vec<PathBuf> = vec![root.to_path_buf()];
     while let Some(dir) = open.pop() {
         for entry in std::fs::read_dir(&dir)? {
@@ -337,13 +343,31 @@ fn scan_needles(
                 open.push(entry.path());
                 continue;
             }
-            let (hits, bytes) = scan_file_needles(&entry.path(), &lower_needles, max_len)?;
+            let path = entry.path();
+            if has_multiple_hardlinks(&path)? {
+                hardlinked_files.push(path.clone());
+            }
+            let (hits, bytes) = scan_file_needles(&path, &lower_needles, max_len)?;
             found = found.saturating_add(hits);
             total_bytes = total_bytes.saturating_add(bytes);
             files = files.saturating_add(1);
         }
     }
-    Ok((files, total_bytes, found))
+    hardlinked_files.sort();
+    Ok((files, total_bytes, found, hardlinked_files))
+}
+
+fn has_multiple_hardlinks(path: &Path) -> Result<bool, ContextraError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(std::fs::metadata(path)?.nlink() > 1)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(false)
+    }
 }
 
 fn scan_file_needles(
@@ -408,9 +432,10 @@ mod tests {
 
         let mut needles = BTreeSet::new();
         needles.insert(needle.to_vec());
-        let (files, bytes, hits) = scan_needles(dir.path(), &needles).unwrap();
+        let (files, bytes, hits, hardlinked) = scan_needles(dir.path(), &needles).unwrap();
         assert_eq!(files, 1);
         assert_eq!(bytes, content.len() as u64);
         assert_eq!(hits, 1);
+        assert!(hardlinked.is_empty());
     }
 }
