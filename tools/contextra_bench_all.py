@@ -172,14 +172,17 @@ BUDGETS = {
     "binary_edge_regression": dict(timeout_min=90),
     "harness_scale": dict(timeout_min=120, mem_limit_gib=6),
 }
-STRESS_PRIORITY = ["store", "engine", "vector", "simd", "graph", "sys", "text", "types"]  # Kern-Crates zuerst (mvcc/db existieren seit der Verschmelzung nicht mehr)
-CORE_STRESS = set(STRESS_PRIORITY)
+# Crate-Kurznamen laut Workspace (Stand: default-members plus Nicht-default-Crates). contextra-checkpoint ist seit B-27
+# nicht mehr default-member und wird nur noch mit --only checkpoint getestet; mvcc/db existieren nicht mehr.
+STRESS_PRIORITY = ["store", "engine", "vector", "simd", "sys", "text", "types", "ports", "crypto", "ingest", "graph",
+                   "mcp", "cli", "testkit", "infer-http", "contextra"]  # Kern-Crates zuerst
+CORE_STRESS = {"store", "engine", "vector", "simd", "sys", "text", "types", "ports", "crypto", "ingest", "mcp"}
 LOOM_CRITICAL = ("store", "engine", "testkit")  # ohne Loom-Targets = gemeldete Luecke
 TSAN_CRATES = ("store", "engine", "vector", "graph")
 ASAN_EXTRA_CRATES = ("store", "vector")
 MIRI_EXTRA_CRATES = ("store",)
 UNSAFE_ISLANDS = {"contextra-simd", "contextra-sys"}
-DURABILITY_CRATES = {"store", "sys", "checkpoint", "engine"}
+DURABILITY_CRATES = {"store", "sys", "engine"}
 LOAD_PER_CPU_MAX = 0.25
 FSYNC_MIN_US = 20.0
 NOISY_CV = 30.0
@@ -3182,6 +3185,33 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     S.append(Step("check", "check_tooling", py=step_check_tooling, dep="cargo_fetch", cargo=False, timeout=7200))
     S.append(Step("check", "deny", ["cargo", "deny", "check"], timeout=1800, dep="check_tooling"))
     S.append(Step("check", "audit", ["cargo", "audit"], timeout=1800, dep="check_tooling"))
+    # CLAUDE.md-Gates, die vorher fehlten: Zero-Panic (SPEC R-1, -F verbietet #[allow]), Arch-Gate, Abnahme.
+    S.append(Step("check", "zero_panic_clippy",
+                  ["cargo", "clippy", "--workspace", "--lib", "--bins", "--locked", "-q", "--",
+                   "-F", "clippy::unwrap_used", "-F", "clippy::expect_used", "-F", "clippy::panic",
+                   "-F", "clippy::indexing_slicing", "-F", "clippy::todo", "-F", "clippy::unimplemented",
+                   "-F", "clippy::unreachable"], timeout=5400, dep="cargo_fetch",
+                  note="Zero-Panic-Gate Produktionscode (SPEC R-1, D-85)"))
+    S.append(Step("check", "arch_gate", ["cargo", "test", "-p", "contextra-arch-tests", "--locked"],
+                  timeout=3600, dep="cargo_fetch", note="Ring-, Unsafe- und Kanten-Gate (tests/arch)"))
+    # Repo-Gates (Python/Shell), jeweils Selbsttest zuerst; Reihenfolge wie in CLAUDE.md.
+    repo_gates = [
+        ("erasure_gates", "python3 tools/erasure_gates.py --self-test && python3 tools/erasure_gates.py"),
+        ("no_global_faults", "python3 tools/check_no_global_faults.py --self-test && python3 tools/check_no_global_faults.py"),
+        ("bench_inventory", "python3 tools/bench_inventory_gate.py --self-test"),
+        ("docs_consistency", "python3 tools/docs_consistency.py --self-test && python3 tools/docs_consistency.py"),
+        ("workspace_map", "python3 tools/generate_workspace_map.py --check"),
+        ("git_hygiene", "tools/check_git_hygiene.sh --self-test && tools/check_git_hygiene.sh"),
+        ("release_ohne_fault", "tools/check_release_without_fault_code.sh"),
+    ]
+    for gname, gcmd in repo_gates:
+        S.append(Step("check", f"gate_{gname}", ["bash", "-c", gcmd], cargo=False, timeout=1800,
+                      note="Repo-Gate aus CLAUDE.md"))
+    if "contextra-store" in crates:
+        S.append(Step("check", "store_fault_injection",
+                      ["cargo", "test", "-p", "contextra-store", "--features", "fault-injection", "--test", "fault",
+                       "--locked"], timeout=3600, dep="cargo_fetch", crate="store",
+                      note="Fault-Injection-Test des Stores"))
     if "contextra-store" in crates:
         S.append(Step("check", "fsync_syscall_check", py=make_fsync_check("contextra-store", FSYNC_BENCH),
                       dep=f"build__store__{FSYNC_BENCH}", cargo=False, crate="store", timeout=3600 + 900))
@@ -3286,6 +3316,22 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
             S.append(Step("deep", f"fuzz__{short(c)}__{tgt}",
                           ["cargo", f"+{ctx.nightly}", "fuzz", "run", tgt, "--", f"-max_total_time={secs}"],
                           cwd=ctx.pkgs[c]["dir"], timeout=secs + 1800, post=post_fuzz, dep="fuzz_tooling", crate=short(c)))
+    # CI-Loom-Läufe exakt wie in CLAUDE.md (eigene cfg-Namen; --cfg loom allein kippt tokio, E0432).
+    if "contextra-testkit" in crates:
+        S.append(Step("deep", "loom_erasure", ["bash", "-c", 'RUSTFLAGS="--cfg loom" cargo test -p contextra-testkit '
+                      '--locked --release --test loom_erasure'], cargo=False, timeout=7200, crate="testkit",
+                      note="Loom-Gate loom_erasure (testkit)"))
+    if "contextra-store" in crates:
+        S.append(Step("deep", "loom_gate", ["bash", "-c", 'RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store '
+                      '--locked --release --test loom_gate'], cargo=False, timeout=7200, crate="store",
+                      note="Loom-Gate loom_gate (store)"))
+    # Produkt-Abnahme E2E-0…E2E-3 gegen das Release-Binary ohne Testfeatures (SPEC R-11).
+    if "contextra-e2e" in crates or "contextra-cli" in crates or not a.only:
+        S.append(Step("deep", "e2e_release_build", ["cargo", "build", "--release", "--locked", "-p", "contextra-cli"],
+                      timeout=7200, dep="cargo_fetch", crate="cli", note="Release-Binary für E2E"))
+        S.append(Step("deep", "e2e_acceptance", ["cargo", "test", "-p", "contextra-e2e", "--features", "acceptance",
+                                                "--locked"], timeout=3600, dep="e2e_release_build", crate="e2e",
+                      note="E2E-0 bis E2E-3 (tests/e2e/README.md)"))
     by_step = {s.name: s for s in S}
     keep_names = {s.name for s in S if s.group in groups}
     # Benoetigte Build-Abhaengigkeiten (z. B. build__* fuer --gruppen bench oder fsync_syscall_check) behalten
