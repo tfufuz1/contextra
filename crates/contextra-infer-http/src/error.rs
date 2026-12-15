@@ -108,121 +108,20 @@ impl From<contextra_types::ContextraError> for OllamaError {
 
 #[cfg(feature = "ports-compat")]
 impl From<OllamaError> for contextra_ports::EmbeddingError {
+    /// Vorübergehende Ausfälle (Netz, Timeout, 5xx, offener Breaker) und fehlende Modelle
+    /// sind `Unavailable`: Die Engine darf später nachholen (B-09). Alles andere ist ein
+    /// endgültiger Fehler dieser Anfrage.
     fn from(err: OllamaError) -> Self {
         match err {
-            OllamaError::ModelNotFound(msg) | OllamaError::InvalidInput(msg) => {
-                contextra_ports::EmbeddingError::Unavailable(msg)
+            OllamaError::ModelNotFound(msg)
+            | OllamaError::InvalidInput(msg)
+            | OllamaError::Network(msg)
+            | OllamaError::Timeout(msg)
+            | OllamaError::Server(msg) => contextra_ports::EmbeddingError::Unavailable(msg),
+            OllamaError::CircuitBreakerOpen => {
+                contextra_ports::EmbeddingError::Unavailable(err.to_string())
             }
             other => contextra_ports::EmbeddingError::ComputationFailed(other.to_string()),
         }
-    }
-}
-
-/// Lokaler Trait für Zeitgeber (entkoppelt von `contextra-ports::Clock`).
-pub trait LocalClock: Send + Sync {
-    /// Liefert die aktuelle Systemzeit.
-    fn now(&self) -> std::time::SystemTime;
-
-    /// Liefert eine monotone Zeit in Nanosekunden.
-    fn monotonic_nanos(&self) -> u64;
-}
-
-static PROCESS_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-
-#[allow(clippy::disallowed_methods)]
-fn get_process_epoch() -> std::time::Instant {
-    *PROCESS_EPOCH.get_or_init(std::time::Instant::now)
-}
-
-/// Standard-Implementierung von `LocalClock` mit monotonic process epoch baseline.
-#[derive(Debug, Clone, Default)]
-pub struct SystemClock;
-
-#[allow(clippy::disallowed_methods)]
-impl LocalClock for SystemClock {
-    fn now(&self) -> std::time::SystemTime {
-        std::time::UNIX_EPOCH + std::time::Duration::from_nanos(self.monotonic_nanos())
-    }
-
-    fn monotonic_nanos(&self) -> u64 {
-        let epoch = get_process_epoch();
-        let now = std::time::Instant::now();
-        u64::try_from(now.saturating_duration_since(epoch).as_nanos()).unwrap_or(u64::MAX)
-    }
-}
-
-#[cfg(feature = "ports-compat")]
-impl LocalClock for contextra_ports::SystemClock {
-    fn now(&self) -> std::time::SystemTime {
-        let nanos = contextra_ports::Clock::now_unix_nanos(self);
-        std::time::UNIX_EPOCH + std::time::Duration::from_nanos(nanos)
-    }
-
-    fn monotonic_nanos(&self) -> u64 {
-        contextra_ports::Clock::monotonic_nanos(self)
-    }
-}
-
-/// Lokaler Trait für Zufallszahlengeneratoren (entkoppelt von `contextra-ports::Rng`).
-pub trait LocalRng: Send + Sync {
-    /// Generiert einen u64-Zufallswert.
-    fn next_u64(&self) -> u64;
-
-    /// Generiert eine f64-Fließkommazahl im Bereich [0.0, 1.0).
-    fn next_f64(&self) -> f64 {
-        (self.next_u64() >> 11) as f64 * (1.0 / 9007199254740992.0)
-    }
-}
-
-/// Deterministischer atomarer Zufallsgenerator für Wiederholbarkeit ohne thread_rng.
-#[derive(Debug)]
-pub struct LocalSeededRng {
-    state: std::sync::atomic::AtomicU64,
-}
-
-impl LocalSeededRng {
-    /// Erstellt einen Generator mit dem angegebenen Seed.
-    pub fn new(seed: u64) -> Self {
-        Self {
-            state: std::sync::atomic::AtomicU64::new(if seed == 0 {
-                0x5EED_5EED_CAFE_BABE
-            } else {
-                seed
-            }),
-        }
-    }
-}
-
-impl Default for LocalSeededRng {
-    fn default() -> Self {
-        Self::new(0x1234_5678_9ABC_DEF0)
-    }
-}
-
-impl LocalRng for LocalSeededRng {
-    fn next_u64(&self) -> u64 {
-        let mut current = self.state.load(std::sync::atomic::Ordering::Relaxed);
-        loop {
-            let mut x = current;
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            match self.state.compare_exchange_weak(
-                current,
-                x,
-                std::sync::atomic::Ordering::Relaxed,
-                std::sync::atomic::Ordering::Relaxed,
-            ) {
-                Ok(_) => return x,
-                Err(actual) => current = actual,
-            }
-        }
-    }
-}
-
-#[cfg(feature = "ports-compat")]
-impl LocalRng for contextra_ports::SeededRng {
-    fn next_u64(&self) -> u64 {
-        contextra_ports::Rng::next_u64(self)
     }
 }

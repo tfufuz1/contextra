@@ -1601,7 +1601,7 @@ async fn test_llm_text_generator_streaming_ollama_mock() {
 
 #[test]
 fn test_retry_jitter_bounds() {
-    use crate::error::LocalSeededRng as SeededRng;
+    use contextra_ports::SeededRng;
 
     let rng = SeededRng::new(42);
     for _ in 0..1000 {
@@ -1616,7 +1616,7 @@ fn test_retry_jitter_bounds() {
 
 #[test]
 fn test_retry_jitter_same_seed_reproducibility() {
-    use crate::error::LocalSeededRng as SeededRng;
+    use contextra_ports::SeededRng;
 
     let rng1 = SeededRng::new(12345);
     let rng2 = SeededRng::new(12345);
@@ -1632,7 +1632,7 @@ fn test_retry_jitter_same_seed_reproducibility() {
 
 #[test]
 fn test_retry_jitter_different_seeds_divergence() {
-    use crate::error::LocalSeededRng as SeededRng;
+    use contextra_ports::SeededRng;
 
     let rng1 = SeededRng::new(12345);
     let rng2 = SeededRng::new(54321);
@@ -1652,7 +1652,7 @@ fn test_with_rng_builder() {
     use std::sync::Arc;
 
     let custom_rng: Arc<dyn Rng> = Arc::new(SeededRng::new(99999));
-    let client = OllamaClient::new("http://localhost:11434").with_ports_rng(custom_rng.clone());
+    let client = OllamaClient::new("http://localhost:11434").with_rng(custom_rng.clone());
 
     let val1 = retry_jitter(client.rng.as_ref());
     let ref_rng = SeededRng::new(99999);

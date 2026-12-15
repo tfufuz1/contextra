@@ -1,7 +1,7 @@
 //! Circuit-Breaker-Implementierung mit Dreizustandsautomat (Closed / Open / Half-Open)
 //! und injizierter Clock (B11-Determinismus).
 
-use crate::error::LocalClock;
+use contextra_ports::Clock;
 use parking_lot::Mutex;
 use std::time::Duration;
 
@@ -47,7 +47,7 @@ impl CircuitBreaker {
     }
 
     /// Liefert den aktuellen Status des Circuit-Breakers unter Auswertung der Zeit.
-    pub fn status(&self, clock: &dyn LocalClock) -> BreakerStatus {
+    pub fn status(&self, clock: &dyn Clock) -> BreakerStatus {
         let mut state = self.state.lock();
         self.update_status_locked(&mut state, clock);
         state.status
@@ -55,7 +55,7 @@ impl CircuitBreaker {
 
     /// Checks if the circuit breaker allows a request.
     /// Returns `Ok(())` if closed/half-open, or `Err(msg)` if open.
-    pub fn check(&self, clock: &dyn LocalClock) -> Result<(), String> {
+    pub fn check(&self, clock: &dyn Clock) -> Result<(), String> {
         let mut state = self.state.lock();
         self.update_status_locked(&mut state, clock);
 
@@ -69,7 +69,7 @@ impl CircuitBreaker {
     }
 
     /// Hilfsfunktion zur Zustandstransition unter Lock.
-    fn update_status_locked(&self, state: &mut BreakerState, clock: &dyn LocalClock) {
+    fn update_status_locked(&self, state: &mut BreakerState, clock: &dyn Clock) {
         if state.status == BreakerStatus::Open {
             let now = clock.monotonic_nanos();
             if now >= state.open_until_nanos {
@@ -87,7 +87,7 @@ impl CircuitBreaker {
     }
 
     /// Records a failed request (transient/network/5xx).
-    pub fn record_failure(&self, clock: &dyn LocalClock) {
+    pub fn record_failure(&self, clock: &dyn Clock) {
         let mut state = self.state.lock();
         state.consecutive_failures = state.consecutive_failures.saturating_add(1);
 
@@ -136,9 +136,9 @@ mod tests {
         }
     }
 
-    impl LocalClock for MockClock {
-        fn now(&self) -> std::time::SystemTime {
-            std::time::UNIX_EPOCH + Duration::from_nanos(self.nanos.load(Ordering::SeqCst))
+    impl Clock for MockClock {
+        fn now_unix_nanos(&self) -> u64 {
+            self.nanos.load(Ordering::SeqCst)
         }
 
         fn monotonic_nanos(&self) -> u64 {

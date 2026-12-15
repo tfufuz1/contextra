@@ -29,6 +29,8 @@ pub use client::{
 
 #[cfg(feature = "client")]
 pub use embedding::OllamaEmbedder;
-pub use error::{LocalClock, LocalRng, LocalSeededRng, OllamaError, Result, SystemClock};
+pub use error::{OllamaError, Result};
+// Clock/Rng kommen ausschließlich aus `contextra-ports` (B-25, D-178).
+pub use contextra_ports::{Clock, Rng, SeededRng, SystemClock};
 pub use model_info::{known_dimension, ModelInfo};
 pub use traits::{AsyncEmbedder, BoxFuture, Embedder, TextGenerator};

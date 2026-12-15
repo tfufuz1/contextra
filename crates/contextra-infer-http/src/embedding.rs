@@ -11,8 +11,7 @@ use crate::model_info::known_dimension;
 use crate::traits::{BoxFuture as LocalBoxFuture, Embedder};
 #[cfg(feature = "ports-compat")]
 use contextra_ports::{
-    BoxFuture as PortsBoxFuture, EmbeddingError, EmbeddingError as PortsEmbeddingError,
-    EmbeddingProvider,
+    BoxFuture as PortsBoxFuture, EmbeddingError as PortsEmbeddingError, EmbeddingProvider,
 };
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -179,12 +178,7 @@ impl EmbeddingProvider for OllamaEmbedder {
                 .client
                 .embed(&self.model, text)
                 .await
-                .map_err(|e| match e {
-                    OllamaError::ModelNotFound(msg) | OllamaError::InvalidInput(msg) => {
-                        EmbeddingError::Unavailable(msg)
-                    }
-                    other => PortsEmbeddingError::ComputationFailed(other.to_string()),
-                })?;
+                .map_err(PortsEmbeddingError::from)?;
 
             self.check_and_lock_dimension(vec.len())?;
             Ok(vec)
@@ -208,16 +202,11 @@ impl EmbeddingProvider for OllamaEmbedder {
                 return Ok(Vec::new());
             }
 
-            let output =
-                self.client
-                    .embed_batch(&self.model, texts)
-                    .await
-                    .map_err(|e| match e {
-                        OllamaError::ModelNotFound(msg) | OllamaError::InvalidInput(msg) => {
-                            EmbeddingError::Unavailable(msg)
-                        }
-                        other => PortsEmbeddingError::ComputationFailed(other.to_string()),
-                    })?;
+            let output = self
+                .client
+                .embed_batch(&self.model, texts)
+                .await
+                .map_err(PortsEmbeddingError::from)?;
 
             for vec in &output {
                 self.check_and_lock_dimension(vec.len())?;
@@ -433,12 +422,13 @@ mod tests {
         let single_err = EmbeddingProvider::embed(&dead_embedder, "hello")
             .await
             .unwrap_err();
-        assert!(matches!(single_err, EmbeddingError::ComputationFailed(_)));
+        // Toter Port = vorübergehender Ausfall (B-09/B-23): Unavailable, damit die Engine nachholen kann.
+        assert!(matches!(single_err, PortsEmbeddingError::Unavailable(_)));
 
         let batch_err = EmbeddingProvider::embed_batch(&dead_embedder, &["hello"])
             .await
             .unwrap_err();
-        assert!(matches!(batch_err, EmbeddingError::ComputationFailed(_)));
+        assert!(matches!(batch_err, PortsEmbeddingError::Unavailable(_)));
 
         // Test batch dimension mismatch
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -18,11 +18,11 @@ default = ["client", "ports-compat"]
 client = ["dep:reqwest", "dep:tokio", "dep:futures", "dep:futures-util"]
 http = ["client"]
 types-compat = ["ports-compat"]
-ports-compat = ["dep:contextra-ports", "dep:contextra-types"]
+ports-compat = ["dep:contextra-types"]
 
 [dependencies]
 contextra-types = { workspace = true, optional = true }
-contextra-ports = { workspace = true, optional = true }
+contextra-ports = { workspace = true }
 parking_lot = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

@@ -9,7 +9,8 @@ use super::wire::{
     BatchEmbedRequest, BatchEmbedResponse, ChatMessage, ChatRequest, ChatStreamChunk, EmbedRequest,
     EmbedResponse, GenerateRequest, GenerateResponse, OpenAiEmbedResponse,
 };
-use crate::error::{LocalClock, LocalRng, LocalSeededRng, OllamaError, Result, SystemClock};
+use crate::error::{OllamaError, Result};
+use contextra_ports::{Clock, Rng, SeededRng, SystemClock};
 
 use futures_util::StreamExt;
 use std::sync::Arc;
@@ -51,9 +52,12 @@ pub async fn read_response_text(response: reqwest::Response, max_bytes: usize) -
         .map_err(|e| OllamaError::Deserialization(format!("Response body is not valid UTF-8: {e}")))
 }
 
+/// Fester Standard-Seed für Retry-Jitter (deterministisch, kein Entropie-Zugriff).
+const DEFAULT_JITTER_SEED: u64 = 0x1234_5678_9ABC_DEF0;
+
 /// Private helper to calculate retry jitter bounded to 0..100 ms using the injected RNG port.
 #[inline]
-pub(crate) fn retry_jitter(rng: &dyn LocalRng) -> Duration {
+pub(crate) fn retry_jitter(rng: &dyn Rng) -> Duration {
     Duration::from_millis(rng.next_u64() % 100)
 }
 
@@ -63,8 +67,8 @@ pub struct OllamaClient {
     pub(crate) config: OllamaConfig,
     pub(crate) client: reqwest::Client,
     pub(crate) client_build_error: Option<String>,
-    pub(crate) rng: Arc<dyn LocalRng>,
-    pub(crate) clock: Arc<dyn LocalClock>,
+    pub(crate) rng: Arc<dyn Rng>,
+    pub(crate) clock: Arc<dyn Clock>,
     pub(crate) audit_sink: Arc<dyn EgressAuditSink>,
     pub(crate) payload_gate: Arc<dyn PayloadGate>,
     pub(crate) circuit_breaker: Arc<CircuitBreaker>,
@@ -76,8 +80,8 @@ impl std::fmt::Debug for OllamaClient {
             .field("config", &self.config)
             .field("client", &self.client)
             .field("client_build_error", &self.client_build_error)
-            .field("rng", &"Arc<dyn LocalRng>")
-            .field("clock", &"Arc<dyn LocalClock>")
+            .field("rng", &"Arc<dyn Rng>")
+            .field("clock", &"Arc<dyn Clock>")
             .field("audit_sink", &"Arc<dyn EgressAuditSink>")
             .field("payload_gate", &"Arc<dyn PayloadGate>")
             .field("circuit_breaker", &self.circuit_breaker)
@@ -123,8 +127,8 @@ impl OllamaClient {
             }
         };
 
-        let rng: Arc<dyn LocalRng> = Arc::new(LocalSeededRng::default());
-        let clock: Arc<dyn LocalClock> = Arc::new(SystemClock);
+        let rng: Arc<dyn Rng> = Arc::new(SeededRng::new(DEFAULT_JITTER_SEED));
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
         let audit_sink: Arc<dyn EgressAuditSink> = Arc::new(NoopEgressAuditSink);
         let payload_gate: Arc<dyn PayloadGate> = Arc::new(PermissivePayloadGate);
         let circuit_breaker = Arc::new(CircuitBreaker::new(
@@ -164,8 +168,8 @@ impl OllamaClient {
             .build()
             .map_err(|e| OllamaError::Internal(format!("HTTP client construction failed: {e}")))?;
 
-        let rng: Arc<dyn LocalRng> = Arc::new(LocalSeededRng::default());
-        let clock: Arc<dyn LocalClock> = Arc::new(SystemClock);
+        let rng: Arc<dyn Rng> = Arc::new(SeededRng::new(DEFAULT_JITTER_SEED));
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
         let payload_gate: Arc<dyn PayloadGate> = Arc::new(PermissivePayloadGate);
         let circuit_breaker = Arc::new(CircuitBreaker::new(
             config.failure_threshold,
@@ -185,26 +189,13 @@ impl OllamaClient {
     }
 
     /// Sets a custom random number generator for retry jitter computation.
-    pub fn with_rng(mut self, rng: Arc<dyn LocalRng>) -> Self {
+    pub fn with_rng(mut self, rng: Arc<dyn Rng>) -> Self {
         self.rng = rng;
         self
     }
 
-    /// Sets a custom random number generator from contextra_ports.
-    #[cfg(feature = "ports-compat")]
-    pub fn with_ports_rng(mut self, rng: Arc<dyn contextra_ports::Rng>) -> Self {
-        struct PortsRngAdapter(Arc<dyn contextra_ports::Rng>);
-        impl LocalRng for PortsRngAdapter {
-            fn next_u64(&self) -> u64 {
-                self.0.next_u64()
-            }
-        }
-        self.rng = Arc::new(PortsRngAdapter(rng));
-        self
-    }
-
     /// Sets a custom clock port.
-    pub fn with_clock(mut self, clock: Arc<dyn LocalClock>) -> Self {
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
         self
     }
@@ -479,7 +470,8 @@ impl OllamaClient {
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
         let mut last_err = None;
-        let max_retries = self.config.max_retries;
+        // `max_retries` zählt Gesamtversuche; 0 darf nie bedeuten „gar kein Versuch“.
+        let max_retries = self.config.max_retries.max(1);
 
         for attempt in 0..max_retries {
             match self.try_generate_text(model, prompt).await {
@@ -765,7 +757,8 @@ impl OllamaClient {
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
         let mut last_err = None;
-        let max_retries = self.config.max_retries;
+        // `max_retries` zählt Gesamtversuche; 0 darf nie bedeuten „gar kein Versuch“.
+        let max_retries = self.config.max_retries.max(1);
 
         for attempt in 0..max_retries {
             match self.try_generate(model, prompt).await {
@@ -872,7 +865,8 @@ impl OllamaClient {
         validate_model_name(model)?;
         validate_text_length(text, "text")?;
         let mut last_err = None;
-        let max_retries = self.config.max_retries;
+        // `max_retries` zählt Gesamtversuche; 0 darf nie bedeuten „gar kein Versuch“.
+        let max_retries = self.config.max_retries.max(1);
 
         for attempt in 0..max_retries {
             match self.try_embed(model, text).await {
