@@ -282,6 +282,8 @@ impl Engine {
             install_key: Arc::clone(&self.install_key),
             doc_locks: Arc::clone(&self.doc_locks),
             search_slots: Arc::clone(&self.search_slots),
+            #[cfg(test)]
+            records_read: Arc::default(),
         }
     }
 

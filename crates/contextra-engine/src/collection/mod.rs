@@ -6,6 +6,8 @@
 
 mod doc_locks;
 mod purge;
+#[cfg(all(test, feature = "test-utils"))]
+mod purge_tests;
 #[cfg(test)]
 mod search_slots_tests;
 pub use purge::ErasureMarks;
@@ -128,6 +130,9 @@ pub struct CollectionHandle {
     pub(crate) doc_locks: Arc<DocLocks>,
     /// Begrenzt gleichzeitige Suchen (`B-704`); von der `Engine` geteilt.
     pub(crate) search_slots: Arc<tokio::sync::Semaphore>,
+    /// Zähler gelesener Datensätze beim Löschen (`B-703`), nur für Tests.
+    #[cfg(test)]
+    pub(crate) records_read: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl CollectionHandle {

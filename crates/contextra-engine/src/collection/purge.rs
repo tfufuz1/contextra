@@ -13,7 +13,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
-use contextra_store::record::{manifest_key, record_prefix, ChunkRecord};
+use contextra_ports::StorageEngine;
+use contextra_store::record::{manifest_key, record_key, record_prefix, ChunkRecord};
 use contextra_types::{
     AwaitLevel, ChunkSlot, ContextraError, DocKey, EraseTarget as PortEraseTarget, GenerationId,
     Result, TxId,
@@ -26,6 +27,8 @@ use crate::erasure::{kernel, EraseOutcome, EraseStage};
 const MARK_MAX: usize = 64;
 const MARK_MIN: usize = 8;
 const SCAN_BLOCK_BYTES: usize = 1 << 20;
+/// Datensätze je Seite beim Lesen einer Generation (`B-703`).
+const SCAN_PAGE: usize = 256;
 
 /// Opake Inhaltsmarken für den Plattenscan nach einer physischen Löschung (`SPEC-HO A1a`).
 ///
@@ -182,12 +185,25 @@ fn scan_file(
     }
 }
 
-/// Ein Chunk-Datensatz, wie er im Store liegt.
-pub(super) struct StoredRecord {
-    pub(super) key: Bytes,
-    /// `false`: retirt oder aus einer früheren Generation.
-    live: bool,
-    record: ChunkRecord,
+/// Schlüssel und opake Marken der Datensätze eines Dokuments (`B-703`). Keine Texte.
+#[derive(Default)]
+pub(super) struct DocRecords {
+    pub(super) keys: BTreeSet<Bytes>,
+    pub(super) marks: ErasureMarks,
+}
+
+impl DocRecords {
+    /// Nimmt einen Datensatz auf; ein schon bekannter Schlüssel zählt nicht doppelt.
+    fn add(&mut self, key: Bytes, text: &str) {
+        if self.keys.insert(key) {
+            self.marks.push_text(text);
+        }
+    }
+
+    fn absorb(&mut self, other: Self) {
+        self.keys.extend(other.keys);
+        self.marks.extend(other.marks);
+    }
 }
 
 impl CollectionHandle {
@@ -196,13 +212,21 @@ impl CollectionHandle {
     pub async fn erasure_marks(&self, doc_key: Option<&DocKey>) -> Result<ErasureMarks> {
         self.ensure_open()?;
         let mut marks = ErasureMarks::default();
-        for stored in self.stored_records().await? {
-            let selected = match doc_key {
-                Some(key) => &stored.record.doc_key == key,
-                None => !stored.live,
-            };
-            if selected {
-                marks.push_text(&stored.record.text);
+        match doc_key {
+            Some(key) => {
+                let want = BTreeSet::from([key.clone()]);
+                marks.extend(self.current_records(key).await?.marks);
+                for (_, recs) in self.older_generations(Some(&want)).await? {
+                    marks.extend(recs.marks);
+                }
+            }
+            None => {
+                for (_, recs) in self.retired_current_records().await? {
+                    marks.extend(recs.marks);
+                }
+                for (_, recs) in self.older_generations(None).await? {
+                    marks.extend(recs.marks);
+                }
             }
         }
         Ok(marks)
@@ -244,28 +268,37 @@ impl CollectionHandle {
 
         // Nach erfolgreichem Retire (oder falls bereits weich gelöscht) alle Datensätze des
         // Dokuments lesen: kein neues upsert kann mehr in diesen Löschvorgang fallen (`A1b`).
-        let records = self.document_records(&doc_key).await?;
-        if manifest.is_none() && records.is_empty() {
-            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
+        // Aktuelle Generation über den Quellendatensatz, ältere durch Scan (`B-703`).
+        let mut records = self.current_records(&doc_key).await?;
+        let want = BTreeSet::from([doc_key.clone()]);
+        if let Some(older) = self.older_generations(Some(&want)).await?.remove(&doc_key) {
+            records.absorb(older);
         }
-        let mut marks = ErasureMarks::default();
-        for r in &records {
-            marks.push_text(&r.record.text);
+        if manifest.is_none() && records.keys.is_empty() {
+            return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         }
 
         let affected_slots = match level {
-            AwaitLevel::Purged => records.len(),
+            AwaitLevel::Purged => records.keys.len(),
             AwaitLevel::Accepted | AwaitLevel::Gated => {
                 manifest.as_ref().map_or(0, |m| m.chunk_slots.len())
             }
         };
+        let marks = records.marks;
         let stage = match level {
             AwaitLevel::Accepted => EraseStage::Retired,
             AwaitLevel::Gated => EraseStage::Gated,
             AwaitLevel::Purged => {
-                let mut keys: Vec<_> = records.into_iter().map(|r| r.key).collect();
+                let mut keys: Vec<_> = records.keys.into_iter().collect();
                 keys.push(manifest_key(self.tenant, self.col, &doc_key));
-                self.purge_keys(&doc_key, keys).await?
+                let stage = self.purge_keys(&doc_key, keys).await?;
+                if stage == EraseStage::Purged {
+                    // Fehler werden zurückgegeben; ein erneutes `erase` ist gefahrlos.
+                    self.storage
+                        .mark_source_purged(self.tenant, self.col, &doc_key)
+                        .await?;
+                }
+                stage
             }
         };
         Ok((
@@ -288,47 +321,170 @@ impl CollectionHandle {
     /// aus demselben Scan (`SPEC-HO A1b`, H1).
     pub async fn purge_retired_with_marks(&self) -> Result<(EraseOutcome, ErasureMarks)> {
         self.ensure_open()?;
-        let mut documents: BTreeMap<DocKey, Vec<Bytes>> = BTreeMap::new();
-        let mut marks = ErasureMarks::default();
-        for stored in self.stored_records().await? {
-            if !stored.live {
-                marks.push_text(&stored.record.text);
-                documents
-                    .entry(stored.record.doc_key)
-                    .or_default()
-                    .push(stored.key);
-            }
+        let mut documents = self.retired_current_records().await?;
+        for (doc_key, recs) in self.older_generations(None).await? {
+            documents.entry(doc_key).or_default().absorb(recs);
         }
 
+        let mut marks = ErasureMarks::default();
         let mut outcome = EraseOutcome {
             stage: EraseStage::Purged,
             affected_slots: 0,
         };
-        for (doc_key, mut keys) in documents {
+        for (doc_key, mut recs) in documents {
             // Je Dokument ein exklusiver Guard, danach erst das Manifest lesen (`B-706`).
             // Es gilt nie zugleich ein zweiter Guard.
             let _doc = self.doc_locks.purge(self.tenant, self.col, &doc_key).await;
-            outcome.affected_slots = outcome.affected_slots.saturating_add(keys.len());
-            if self
+            let has_manifest = self
                 .read_existing_manifest_under_pin(&doc_key)
                 .await?
-                .is_none()
-            {
+                .is_some();
+            if !has_manifest {
+                // Das Dokument kann nach dem Scan gelöscht worden sein: seine aktuellen
+                // Datensätze gehören dazu.
+                let known = recs.keys.clone();
+                recs.absorb(self.current_records_except(&doc_key, &known).await?);
+            }
+            outcome.affected_slots = outcome.affected_slots.saturating_add(recs.keys.len());
+            marks.extend(recs.marks);
+            let mut keys: Vec<Bytes> = recs.keys.into_iter().collect();
+            if !has_manifest {
                 keys.push(manifest_key(self.tenant, self.col, &doc_key));
             }
-            if self.purge_keys(&doc_key, keys).await? == EraseStage::Purging {
+            let stage = self.purge_keys(&doc_key, keys).await?;
+            if stage == EraseStage::Purging {
                 outcome.stage = EraseStage::Purging;
+            } else if !has_manifest {
+                self.storage
+                    .mark_source_purged(self.tenant, self.col, &doc_key)
+                    .await?;
             }
         }
         Ok((outcome, marks))
     }
 
-    /// Alle Datensätze dieses Dokuments, auch retirte.
-    pub(super) async fn document_records(&self, doc_key: &DocKey) -> Result<Vec<StoredRecord>> {
-        let mut records = self.stored_records().await?;
-        records.retain(|r| &r.record.doc_key == doc_key);
-        Ok(records)
+    /// Datensätze eines Dokuments in der Generation des Quellendatensatzes (`B-703`).
+    /// Fehlende Datensätze sind schon entfernt und werden übersprungen.
+    pub(super) async fn current_records(&self, doc_key: &DocKey) -> Result<DocRecords> {
+        self.current_records_except(doc_key, &BTreeSet::new()).await
     }
+
+    async fn current_records_except(
+        &self,
+        doc_key: &DocKey,
+        skip: &BTreeSet<Bytes>,
+    ) -> Result<DocRecords> {
+        let mut out = DocRecords::default();
+        let Some(source) = self
+            .storage
+            .source_record(self.tenant, self.col, doc_key)
+            .await?
+        else {
+            return Ok(out);
+        };
+        let pin = self.storage.pin_current();
+        let seq = pin.seq_no();
+        for slot in source.slots {
+            // Generation aus dem Quellendatensatz, nicht die aktuelle.
+            let key = Bytes::copy_from_slice(&record_key(self.tenant, self.col, source.gen, slot));
+            if skip.contains(&key) {
+                continue;
+            }
+            let Some(raw) = self
+                .storage
+                .get_at_seq_tracked(TxId::new(0), &key, seq)
+                .await?
+            else {
+                continue;
+            };
+            self.count_read();
+            out.add(key, &ChunkRecord::decode(&raw)?.text);
+        }
+        Ok(out)
+    }
+
+    /// Retirte Datensätze der aktuellen Generation, seitenweise gelesen, je Dokument.
+    async fn retired_current_records(&self) -> Result<BTreeMap<DocKey, DocRecords>> {
+        // Sicht einmal holen: Generation und Sichtbarkeit stammen aus derselben Sicht.
+        let view = self.applier.view(self.tenant, self.col);
+        let gen = view.as_ref().map_or(GenerationId(0), |v| v.gen);
+        let mut out: BTreeMap<DocKey, DocRecords> = BTreeMap::new();
+        self.scan_generation(gen, |key, slot, record| {
+            let retired = view.as_ref().is_some_and(|v| v.vis.is_retired(slot));
+            if retired {
+                out.entry(record.doc_key)
+                    .or_default()
+                    .add(key, &record.text);
+            }
+        })
+        .await?;
+        Ok(out)
+    }
+
+    /// Datensätze aller Generationen vor der aktuellen (`B-703`). Nach einer Verdichtung kennt
+    /// der Katalog deren Slots nicht mehr; sie werden deshalb immer durchsucht. `None` heißt:
+    /// alle Dokumente.
+    pub(super) async fn older_generations(
+        &self,
+        want: Option<&BTreeSet<DocKey>>,
+    ) -> Result<BTreeMap<DocKey, DocRecords>> {
+        let mut out: BTreeMap<DocKey, DocRecords> = BTreeMap::new();
+        for gen in 0..self.current_gen().0 {
+            self.scan_generation(GenerationId(gen), |key, _slot, record| {
+                if want.is_none_or(|w| w.contains(&record.doc_key)) {
+                    out.entry(record.doc_key)
+                        .or_default()
+                        .add(key, &record.text);
+                }
+            })
+            .await?;
+        }
+        Ok(out)
+    }
+
+    /// Liest die Datensätze einer Generation in Seiten zu [`SCAN_PAGE`] mit Cursor.
+    async fn scan_generation(
+        &self,
+        gen: GenerationId,
+        mut f: impl FnMut(Bytes, ChunkSlot, ChunkRecord),
+    ) -> Result<()> {
+        let prefix = record_prefix(self.tenant, self.col, gen);
+        let mut cursor: Option<Bytes> = None;
+        loop {
+            let (page, next) = self
+                .storage
+                .scan_prefix_bounded(&prefix, SCAN_PAGE, cursor.as_deref())
+                .await?;
+            for (key, value) in page {
+                let slot = key
+                    .last_chunk::<4>()
+                    .map(|b| ChunkSlot(u32::from_be_bytes(*b)))
+                    .ok_or_else(|| {
+                        ContextraError::Serialization("Datensatzschlüssel ohne Slot".into())
+                    })?;
+                self.count_read();
+                f(
+                    Bytes::copy_from_slice(&key),
+                    slot,
+                    ChunkRecord::decode(&value)?,
+                );
+            }
+            match next {
+                Some(c) => cursor = Some(c),
+                None => return Ok(()),
+            }
+        }
+    }
+
+    /// Zählt gelesene Datensätze (nur unter `cfg(test)`).
+    #[cfg(test)]
+    fn count_read(&self) {
+        self.records_read
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(not(test))]
+    fn count_read(&self) {}
 
     /// Führt den Löschkern für `keys` eines Dokuments aus.
     pub(super) async fn purge_keys(
@@ -350,34 +506,5 @@ impl CollectionHandle {
         drop(pin);
         kernel::purge_document(&self.storage, id, self.tenant, target, keys).await?;
         Ok(EraseStage::Purged)
-    }
-
-    async fn stored_records(&self) -> Result<Vec<StoredRecord>> {
-        let view = self.applier.view(self.tenant, self.col);
-        let current = self.current_gen();
-        let mut out = Vec::new();
-        for gen in 0..=current.0 {
-            let prefix = record_prefix(self.tenant, self.col, GenerationId(gen));
-            for (key, value) in self
-                .storage
-                .scan_prefix_tracked(TxId::new(0), &prefix)
-                .await?
-            {
-                let slot = key
-                    .last_chunk::<4>()
-                    .map(|b| ChunkSlot(u32::from_be_bytes(*b)))
-                    .ok_or_else(|| {
-                        ContextraError::Serialization("Datensatzschlüssel ohne Slot".into())
-                    })?;
-                let live =
-                    gen == current.0 && view.as_ref().is_none_or(|v| !v.vis.is_retired(slot));
-                out.push(StoredRecord {
-                    key: Bytes::copy_from_slice(&key),
-                    live,
-                    record: ChunkRecord::decode(&value)?,
-                });
-            }
-        }
-        Ok(out)
     }
 }

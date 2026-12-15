@@ -92,3 +92,8 @@ path = "tests/filter_metadata_eval.rs"
 name = "open_report"
 path = "tests/open_report.rs"
 required-features = ["test-utils"]
+
+[[test]]
+name = "erase_generations"
+path = "tests/erase_generations.rs"
+required-features = ["test-utils"]
