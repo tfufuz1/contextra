@@ -138,6 +138,8 @@ async fn test_tool_registry_alignment_with_tools_list_and_dispatch() {
         ("contextra_erase", ToolCategory::DatabaseErase),
         ("contextra_erase_status", ToolCategory::DatabaseRead),
         ("contextra_erase_dry_run", ToolCategory::DatabaseRead),
+        ("contextra_recall", ToolCategory::DatabaseRead),
+        ("contextra_compact", ToolCategory::DatabaseWrite),
     ]);
 
     assert_eq!(

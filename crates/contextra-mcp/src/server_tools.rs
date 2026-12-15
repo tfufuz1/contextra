@@ -339,6 +339,8 @@ impl McpServer {
             "contextra_erase" => self.handle_erase(args).await,
             "contextra_erase_status" => self.handle_erase_status(args).await,
             "contextra_erase_dry_run" => self.handle_erase_dry_run(args).await,
+            "contextra_recall" => self.handle_recall(args).await,
+            "contextra_compact" => self.handle_compact(args).await,
 
             other => Err(McpError::invalid_params(format!(
                 "Unbekanntes Tool: {other}"

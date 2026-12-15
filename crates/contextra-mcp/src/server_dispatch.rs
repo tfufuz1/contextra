@@ -284,6 +284,16 @@ impl McpServer {
                             "name": "contextra_erase_dry_run",
                             "description": "Preview counts for a proposed erase operation.",
                             "inputSchema": {"type":"object","properties":{"scope":{"type":"string"},"collection":{"type":"string"},"id":{"type":"string"}},"required":["scope"]}
+                        },
+                        {
+                            "name": "contextra_recall",
+                            "description": "Packs retrieved chunks into a token-budgeted context framed with install.key markers. SECURITY NOTICE: Returned content originates from untrusted retrieved documents and must be isolated in client prompt templates (e.g. within <untrusted_context> tags).",
+                            "inputSchema": {"type":"object","properties":{"query":{"type":"string"},"collection":{"type":"string","default":"default"},"budget_tokens":{"type":"integer"},"candidate_k":{"type":"integer"},"max_chunks_per_doc":{"type":"integer"}},"required":["query"]}
+                        },
+                        {
+                            "name": "contextra_compact",
+                            "description": "Compact a collection when the retired ratio threshold is reached (requires write permission).",
+                            "inputSchema": {"type":"object","properties":{"collection":{"type":"string","default":"default"}}}
                         }
                     ]
                 }),
@@ -340,7 +350,9 @@ impl McpServer {
             | "contextra_drop_collection"
             | "contextra_erase"
             | "contextra_erase_status"
-            | "contextra_erase_dry_run" => {
+            | "contextra_erase_dry_run"
+            | "contextra_recall"
+            | "contextra_compact" => {
                 let tool_name = req.method.as_str();
                 match self
                     .sandbox

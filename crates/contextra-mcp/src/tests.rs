@@ -93,7 +93,7 @@ async fn test_tools_list_returns_all_tools() {
         .unwrap() // unwrap
         .clone();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(tools.len(), 12);
+    assert_eq!(tools.len(), 14);
     assert!(names.contains(&"contextra_search"));
     assert!(names.contains(&"contextra_insert"));
     assert!(names.contains(&"contextra_get"));
@@ -107,6 +107,8 @@ async fn test_tools_list_returns_all_tools() {
     assert!(names.contains(&"contextra_erase"));
     assert!(names.contains(&"contextra_erase_status"));
     assert!(names.contains(&"contextra_erase_dry_run"));
+    assert!(names.contains(&"contextra_recall"));
+    assert!(names.contains(&"contextra_compact"));
 
     // Dynamic assertion: every tool returned in tools/list MUST NOT classify as CodeExecution (INV-MCP-CLASSIFY-1)
     for name in &names {
@@ -183,6 +185,8 @@ async fn test_inv_mcp_classify_1_tools_list_classification_completeness_and_mapp
         ("contextra_erase", ToolCategory::DatabaseErase),
         ("contextra_erase_status", ToolCategory::DatabaseRead),
         ("contextra_erase_dry_run", ToolCategory::DatabaseRead),
+        ("contextra_recall", ToolCategory::DatabaseRead),
+        ("contextra_compact", ToolCategory::DatabaseWrite),
     ];
 
     let (server, _tmp) = create_mock_server().await;
@@ -1052,4 +1056,89 @@ async fn mcp_insert_chunks_twenty_paragraphs_and_searches_matching_section() {
     assert!(!text.contains("McpMarke00"), "hit={}", results[0]);
     let hit_str = results[0].to_string();
     assert!(hit_str.contains("handbuch-20"), "hit={hit_str}");
+}
+
+#[tokio::test]
+async fn contextra_recall_liefert_gerahmten_untrusted_kontext() {
+    let (server, _dir) = create_mock_server().await;
+    let insert = server
+        .handle(make_request(
+            "contextra_insert",
+            json!({ "collection": "default", "id": "doc-recall", "text": "McpRecallMarke steht im Pruefplan." }),
+        ))
+        .await;
+    assert!(insert.result.is_some(), "insert: {insert:?}");
+
+    let resp = server
+        .handle(make_request(
+            "contextra_recall",
+            json!({ "collection": "default", "query": "McpRecallMarke", "budget_tokens": 512 }),
+        ))
+        .await;
+    let res = resp.result.expect("recall result");
+    let context = res["context"].as_str().expect("context");
+    assert!(context.contains("McpRecallMarke"), "context={context}");
+    assert_eq!(res["content_provenance"], "retrieved_untrusted_data");
+    assert!(!res["evidence"].as_array().expect("evidence").is_empty());
+    assert!(res["used_tokens"].as_u64().unwrap_or(0) <= 512);
+}
+
+#[tokio::test]
+async fn contextra_recall_validiert_eingaben_ohne_klartext() {
+    let (server, _dir) = create_mock_server().await;
+    for args in [
+        json!({}),
+        json!({ "query": "   " }),
+        json!({ "query": "x", "budget_tokens": "viel" }),
+        json!({ "query": "x", "budget_tokens": 0 }),
+        json!({ "query": "x", "collection": "../boese" }),
+    ] {
+        let resp = server.handle(make_request("contextra_recall", args)).await;
+        assert!(resp.error.is_some(), "erwartet Fehler: {resp:?}");
+    }
+}
+
+#[tokio::test]
+async fn contextra_recall_unbekannte_collection_ist_leer() {
+    let (server, _dir) = create_mock_server().await;
+    let resp = server
+        .handle(make_request(
+            "contextra_recall",
+            json!({ "collection": "nichtda", "query": "x" }),
+        ))
+        .await;
+    let res = resp.result.expect("result");
+    assert_eq!(res["context"], "");
+    assert_eq!(res["evidence"], json!([]));
+}
+
+#[tokio::test]
+async fn contextra_compact_braucht_schreibfreigabe() {
+    let (ro, _d1) = create_mock_server_with_write(false).await;
+    let resp = ro
+        .handle(make_request(
+            "contextra_compact",
+            json!({ "collection": "default" }),
+        ))
+        .await;
+    assert!(
+        resp.error.is_some(),
+        "ohne --allow-write muss Compact scheitern: {resp:?}"
+    );
+
+    let (rw, _d2) = create_mock_server().await;
+    rw.handle(make_request(
+        "contextra_insert",
+        json!({ "collection": "default", "id": "d", "text": "Inhalt" }),
+    ))
+    .await;
+    let resp = rw
+        .handle(make_request(
+            "contextra_compact",
+            json!({ "collection": "default" }),
+        ))
+        .await;
+    let res = resp.result.expect("compact result");
+    assert_eq!(res["ok"], true);
+    assert_eq!(res["compacted"], false, "nichts zu verdichten: {res}");
 }

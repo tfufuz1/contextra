@@ -127,7 +127,7 @@ async fn test_dispatch_tools_list() {
 
     let result = resp.result.expect("result present");
     let tools = result["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 12);
+    assert_eq!(tools.len(), 14);
 
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
     assert!(names.contains(&"contextra_search"));
