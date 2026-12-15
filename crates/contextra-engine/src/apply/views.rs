@@ -279,6 +279,9 @@ impl TextView {
     }
 
     /// Entfernt tote Slots, die kein Lesestand mehr sehen kann (`oldest_reader`).
+    ///
+    /// Nur im Normalbetrieb: unterhalb von `PURGE_MIN_DEAD` bzw. eines Viertels der lebenden
+    /// Slots wird nichts bereinigt (amortisiert O(1) je Retire).
     pub(crate) fn purge(&mut self, now: CommitSeq, oldest_reader: Option<CommitSeq>) {
         let live = usize::try_from(self.tail.totals().n)
             .unwrap_or(usize::MAX)
@@ -287,6 +290,22 @@ impl TextView {
             return;
         }
         let horizon = oldest_reader.map_or(self.purge_floor, |r| r.min(self.purge_floor));
+        self.drop_dead_up_to(horizon);
+        self.purge_floor = now;
+    }
+
+    /// Löschpfad (`B-24`, `D-34`, `D-158`): bereinigt alle toten Slots ohne Mengenschwelle und
+    /// ohne Wartelauf. Nur ein angemeldeter Leser, der den Slot noch sehen kann, hält ihn.
+    pub(crate) fn purge_dead_now(&mut self, oldest_reader: Option<CommitSeq>) {
+        let Some(&(newest, _)) = self.dead.back() else {
+            return;
+        };
+        let horizon = oldest_reader.map_or(newest, |r| r.min(newest));
+        self.drop_dead_up_to(horizon);
+        self.purge_floor = self.purge_floor.max(horizon);
+    }
+
+    fn drop_dead_up_to(&mut self, horizon: CommitSeq) {
         let mut slots = RoaringBitmap::new();
         while let Some(&(seq, slot)) = self.dead.front() {
             if seq > horizon {
@@ -297,7 +316,6 @@ impl TextView {
         }
         self.tail.remove(&slots);
         self.slots -= &slots;
-        self.purge_floor = now;
     }
 }
 
@@ -391,6 +409,12 @@ impl CollectionView {
     }
 
     /// Ältester angemeldeter Lesestand.
+    /// Löschpfad: entfernt tote Textpostings sofort, unabhängig von Kompaktierungsschwellen.
+    pub(crate) fn purge_text_now(&self) {
+        let oldest = self.oldest_reader();
+        self.state.write().text.purge_dead_now(oldest);
+    }
+
     pub(crate) fn oldest_reader(&self) -> Option<CommitSeq> {
         self.readers.lock().keys().next().copied()
     }
@@ -439,10 +463,12 @@ impl CollectionView {
         let after_since = |s: CommitSeq| since.is_none_or(|b| s > b);
         let mut vis_entries = self.vis.snapshot_entries(seq, next_slot);
         vis_entries.retain(|(_, ins, ret)| after_since(*ins) || ret.is_some_and(after_since));
+        // Zum Stand `seq` bereits retirte Slots gehören nicht in den Segmentinhalt (`B-24`).
         let in_view = |slot: ChunkSlot| {
             self.vis
                 .ins(slot)
                 .is_some_and(|i| i <= seq && after_since(i))
+                && self.vis.visible(slot, seq)
         };
         let st = self.state.read();
 
@@ -508,6 +534,62 @@ mod text_view_tests {
         view.purge(seq(12), None);
         assert!(!present(&view, 0));
         assert!(present(&view, 100));
+    }
+
+    /// `B-24`: Der Löschpfad bereinigt unabhängig von der Mindestzahl toter Einträge.
+    #[test]
+    fn erase_bereinigt_auch_unter_der_schwelle() {
+        let mut view = TextView::default();
+        for slot in 0..4u32 {
+            view.insert(ChunkSlot(slot), "geheimwort").unwrap();
+        }
+        view.retire(ChunkSlot(1), seq(5));
+        // Normalbetrieb: unter der Schwelle bleibt der Eintrag stehen.
+        view.purge(seq(5), None);
+        view.purge(seq(6), None);
+        assert!(view.tail.doc_len(ChunkSlot(1)).is_some());
+        view.purge_dead_now(None);
+        assert!(view.tail.doc_len(ChunkSlot(1)).is_none());
+        assert!(view.tail.doc_len(ChunkSlot(0)).is_some());
+    }
+
+    /// `B-24`: Ein angemeldeter älterer Leser hält den Eintrag auch beim Löschpfad.
+    #[test]
+    fn erase_respektiert_aeltesten_leser() {
+        let mut view = TextView::default();
+        view.insert(ChunkSlot(0), "geheimwort").unwrap();
+        view.retire(ChunkSlot(0), seq(5));
+        view.purge_dead_now(Some(seq(4)));
+        assert!(view.tail.doc_len(ChunkSlot(0)).is_some());
+        view.purge_dead_now(Some(seq(5)));
+        assert!(view.tail.doc_len(ChunkSlot(0)).is_none());
+    }
+
+    /// `B-24`: `freeze` enthält keine zum Stand `seq` bereits retirten Slots.
+    #[test]
+    fn freeze_enthaelt_keine_retirten_slots() {
+        let view = CollectionView::new(TenantId::SYSTEM, CatalogColId(1), GenerationId(0));
+        {
+            let mut st = view.state.write();
+            for slot in 0..3u32 {
+                view.vis.record_insert(ChunkSlot(slot), seq(1));
+                st.text.insert(ChunkSlot(slot), "geheimwort").unwrap();
+            }
+        }
+        view.next_slot.store(3, Ordering::Release);
+        view.vis.record_retire(ChunkSlot(1), seq(3));
+        view.state.write().text.retire(ChunkSlot(1), seq(3));
+
+        let frozen = view.freeze(seq(4), None);
+        assert!(frozen.doc_lengths.iter().all(|(s, _)| *s != ChunkSlot(1)));
+        assert!(frozen
+            .text_postings
+            .iter()
+            .flat_map(|(_, list)| list)
+            .all(|(s, _)| *s != ChunkSlot(1)));
+        // Ein Stand vor dem Retire sieht den Slot noch.
+        let before = view.freeze(seq(2), None);
+        assert!(before.doc_lengths.iter().any(|(s, _)| *s == ChunkSlot(1)));
     }
 
     /// S4c: `TextView::stats_over` gleicht in allen Zweigen (voll, kleiner Ausschluss,

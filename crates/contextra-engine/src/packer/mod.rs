@@ -52,7 +52,7 @@ pub struct RecallOptions {
     pub candidate_k: usize,
     /// Maximale Chunks je Dokument (Standard: `3`).
     pub max_chunks_per_doc: usize,
-    /// Zeichen je Token für `ceil(utf8_chars / chars_per_token)` (Standard: `3.0`).
+    /// Zeichen je Token für `ceil(utf8_chars / chars_per_token)` (Standard: `2.5`, konservativ für Deutsch und Code).
     pub chars_per_token: f64,
     /// Sortierstrategie der gepackten Blöcke.
     pub order: PackOrder,
@@ -64,7 +64,7 @@ impl Default for RecallOptions {
             budget_tokens: 4096,
             candidate_k: 50,
             max_chunks_per_doc: 3,
-            chars_per_token: 3.0,
+            chars_per_token: 2.5,
             order: PackOrder::StableFirst,
         }
     }
@@ -108,7 +108,7 @@ pub fn estimate_tokens(text: &str, chars_per_token: f64) -> usize {
     let cpt = if chars_per_token.is_finite() && chars_per_token > 0.0 {
         chars_per_token
     } else {
-        3.0
+        2.5
     };
     sat_usize(((chars as f64) / cpt).ceil().max(1.0))
 }
@@ -404,8 +404,10 @@ mod tests {
         let empty = pack_recall(&[], &RecallOptions::default(), &key, true).unwrap();
         assert!(empty.context.is_empty());
         assert!(empty.degraded);
+        assert!((RecallOptions::default().chars_per_token - 2.5).abs() < f64::EPSILON);
+        assert_eq!(estimate_tokens("abcde", f64::NAN), 2);
         assert_eq!(estimate_tokens("", 3.0), 0);
-        assert_eq!(estimate_tokens("abcdef", 0.0), 2);
+        assert_eq!(estimate_tokens("abcdef", 0.0), 3);
         assert_eq!(trim_to_sentence_window("abc", 0), "");
 
         let cands = vec![

@@ -336,6 +336,10 @@ impl CollectionHandle {
             collection: self.name.as_str().to_string(),
             key: hex_key(doc_key),
         };
+        // Der Löschpfad darf nicht von der Bereinigungsschwelle des Normalbetriebs abhängen.
+        if let Some(view) = self.applier.view(self.tenant, self.col) {
+            view.purge_text_now();
+        }
         let pin = self.storage.pin_current();
         let id = kernel::erasure_id(self.tenant, pin.seq_no(), &keys);
         drop(pin);
