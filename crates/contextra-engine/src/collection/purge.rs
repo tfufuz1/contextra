@@ -226,10 +226,7 @@ impl CollectionHandle {
         level: AwaitLevel,
     ) -> Result<(EraseOutcome, ErasureMarks)> {
         // Exklusiver Guard als erste Anweisung, bis zum Ende (`B-706`, `D-197`).
-        let _doc = self
-            .doc_locks
-            .purge(self.tenant, self.col, &doc_key)
-            .await;
+        let _doc = self.doc_locks.purge(self.tenant, self.col, &doc_key).await;
         let manifest = self.read_existing_manifest_under_pin(&doc_key).await?;
         if let Some(manifest) = &manifest {
             let slots = manifest.chunk_slots.clone();
@@ -310,10 +307,7 @@ impl CollectionHandle {
         for (doc_key, mut keys) in documents {
             // Je Dokument ein exklusiver Guard, danach erst das Manifest lesen (`B-706`).
             // Es gilt nie zugleich ein zweiter Guard.
-            let _doc = self
-                .doc_locks
-                .purge(self.tenant, self.col, &doc_key)
-                .await;
+            let _doc = self.doc_locks.purge(self.tenant, self.col, &doc_key).await;
             outcome.affected_slots = outcome.affected_slots.saturating_add(keys.len());
             if self
                 .read_existing_manifest_under_pin(&doc_key)

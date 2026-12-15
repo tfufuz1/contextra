@@ -440,9 +440,14 @@ async fn upsert_waehrend_erase_geht_nicht_verloren() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, col) = open_with(disk_cfg(dir.path())).await;
     for i in 0..500 {
-        col.insert(write(&format!("fuell{i}"), "fuell", 1, ExpectedVersion::Absent))
-            .await
-            .unwrap();
+        col.insert(write(
+            &format!("fuell{i}"),
+            "fuell",
+            1,
+            ExpectedVersion::Absent,
+        ))
+        .await
+        .unwrap();
     }
     for runde in 0..100 {
         let doc = format!("ziel{runde}");
@@ -451,9 +456,8 @@ async fn upsert_waehrend_erase_geht_nicht_verloren() {
             .unwrap();
         let eraser = col.clone();
         let k = key(&doc);
-        let erase = tokio::spawn(async move {
-            eraser.erase_with_marks(k, AwaitLevel::Purged).await
-        });
+        let erase =
+            tokio::spawn(async move { eraser.erase_with_marks(k, AwaitLevel::Purged).await });
         bis_ausgeblendet(&col, &doc).await;
         col.upsert(write(&doc, "neu", 2, ExpectedVersion::Any))
             .await
@@ -484,9 +488,14 @@ async fn upsert_waehrend_purge_retired_geht_nicht_verloren() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, col) = open_with(disk_cfg(dir.path())).await;
     for i in 0..500 {
-        col.insert(write(&format!("fuell{i}"), "fuell", 1, ExpectedVersion::Absent))
-            .await
-            .unwrap();
+        col.insert(write(
+            &format!("fuell{i}"),
+            "fuell",
+            1,
+            ExpectedVersion::Absent,
+        ))
+        .await
+        .unwrap();
     }
     for runde in 0..100 {
         let doc = format!("ziel{runde}");
