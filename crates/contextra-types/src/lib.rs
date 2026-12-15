@@ -29,6 +29,9 @@
 
 /// Gemeinsamer Binär-Codec (`ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`).
 pub mod codec;
+/// Deterministische Hash-Container (`DetMap`, `DetSet`, `D-185`).
+pub mod det;
+pub use det::{DetBuildHasher, DetMap, DetSet};
 /// Kanonischer Durability-Modus.
 pub mod durability;
 // ANCHOR[contextra-types:MOD-ERR]
