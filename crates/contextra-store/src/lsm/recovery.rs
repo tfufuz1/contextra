@@ -992,7 +992,13 @@ impl LsmStorage {
             .unwrap_or(64 * 1024 * 1024)
             .max(64 * 1024);
 
+        let reserve = Arc::new(crate::lsm::reserve::EraseReserve::new(
+            store_io.clone(),
+            config.path.clone(),
+            config.erase_reserve_bytes,
+        ));
         let pipeline = Mfw5PipelineHandle::spawn(ActorInit {
+            reserve: Arc::clone(&reserve),
             data_dir: config.path.clone(),
             durability_mode: config.durability_mode,
             max_segment_bytes,
@@ -1114,14 +1120,32 @@ impl LsmStorage {
             Arc::clone(&storage.health),
             spawner.cancel_token(),
         ));
+        // `D-98`: Reserve anlegen. Fehlt der Platz, öffnet der Store lesend statt zu scheitern.
+        let filling = Arc::clone(&reserve);
+        let filled = tokio::task::spawn_blocking(move || filling.refill())
+            .await
+            .map_err(|e| ContextraError::Storage(format!("RESERVE-Task: {e}").into()))?;
+        if let Err(error) = filled {
+            if !crate::lsm::ops::compaction::is_enospc_error(&error) {
+                return Err(error);
+            }
+            tracing::warn!(%error, "Kein Platz für RESERVE, Store öffnet ReadOnlyDegraded");
+            storage.pipeline.set_read_only_degraded(true).await;
+        }
+
         // `SB-33`: Neuschreib-Reserve plus eine volle MemTable müssen wieder passen.
-        let required_free = crate::segments::DEFAULT_ERASE_RESERVE_BYTES
+        let reserve_bytes = match reserve.bytes() {
+            0 => crate::segments::DEFAULT_ERASE_RESERVE_BYTES,
+            bytes => bytes,
+        };
+        let required_free = reserve_bytes
             .saturating_add(u64::try_from(storage.config.memtable_size_limit).unwrap_or(u64::MAX));
         spawner.spawn(super::flush::run_space_recovery(
             storage.pipeline.clone(),
             Arc::clone(&storage.config.env.free_space),
             storage.config.path.clone(),
             required_free,
+            reserve,
             Arc::clone(&storage.flush_notify),
             spawner.cancel_token(),
         ));

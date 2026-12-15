@@ -62,6 +62,11 @@ pub struct LsmConfig {
     pub wal_tail_policy: crate::wal::mfw5::WalTailPolicy,
     /// Maximales Alter von Quarantäne-Dateien bevor `erase` weiterläuft (`D-91`, Default 7 Tage).
     pub quarantine_retention: Duration,
+    /// Größe der Neuschreib-Reserve `RESERVE` (`D-98`, `D-176`); `0` (Default) schaltet sie ab.
+    ///
+    /// Mit Reserve führt `ENOSPC` beim WAL-Anhang zu `ReadOnlyDegraded` statt zu `Poisoned`.
+    /// Empfohlen: [`DEFAULT_ERASE_RESERVE_BYTES`](crate::segments::DEFAULT_ERASE_RESERVE_BYTES).
+    pub erase_reserve_bytes: u64,
 }
 
 /// Startup handling for SSTables that are absent from an otherwise valid manifest.
@@ -101,6 +106,7 @@ impl Default for LsmConfig {
             dir_lock_wait: Duration::from_secs(2),
             wal_tail_policy: crate::wal::mfw5::WalTailPolicy::Quarantine,
             quarantine_retention: Duration::from_secs(7 * 24 * 3600),
+            erase_reserve_bytes: 0,
         }
     }
 }

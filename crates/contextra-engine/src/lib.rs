@@ -50,6 +50,7 @@ pub use contextra_store::lsm::DurabilityMode;
 pub use contextra_store::record::{
     ChunkRecord, DocumentManifest, ManifestSource, MetadataScalar, RecordFlags,
 };
+pub use contextra_store::segments::DEFAULT_ERASE_RESERVE_BYTES;
 pub use engine::{Engine, EngineConfig};
 pub use erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate};
 pub use packer::{PackCandidate, PackOrder, RecallContext, RecallEvidence, RecallOptions};

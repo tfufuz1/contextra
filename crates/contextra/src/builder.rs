@@ -26,6 +26,7 @@ pub struct ContextraBuilder {
     passphrase: Option<Zeroizing<String>>,
     durability: Option<DurabilityMode>,
     erasure: ErasureConfig,
+    erase_reserve: bool,
     tenant: TenantId,
     #[cfg(feature = "http-embeddings")]
     provider: Option<ProviderConfig>,
@@ -50,6 +51,7 @@ impl ContextraBuilder {
             passphrase: None,
             durability: None,
             erasure: ErasureConfig::default(),
+            erase_reserve: false,
             tenant: TenantId::SYSTEM,
             #[cfg(feature = "http-embeddings")]
             provider: None,
@@ -65,6 +67,15 @@ impl ContextraBuilder {
     /// Durability-Modus des WAL; ohne Aufruf gilt der Store-Default.
     pub fn with_durability(mut self, mode: DurabilityMode) -> Self {
         self.durability = Some(mode);
+        self
+    }
+
+    /// Legt im Datenverzeichnis die Platz-Reserve `RESERVE` an (`D-98`, `D-176`).
+    ///
+    /// Sie belegt 128 MiB. Läuft die Platte beim Schreiben voll, wechselt der Store damit auf
+    /// „nur lesen und löschen“, statt sich zu vergiften. Ohne Aufruf ist sie abgeschaltet.
+    pub fn with_erase_reserve(mut self, enabled: bool) -> Self {
+        self.erase_reserve = enabled;
         self
     }
 
@@ -118,6 +129,9 @@ impl ContextraBuilder {
         // Kleiner Schreibpuffer: Ersetzte Versionen liegen höchstens so lange im RAM (`PS-F01`).
         config.lsm.memtable_size_limit = MEMTABLE_BYTES;
         config.erasure = self.erasure;
+        if self.erase_reserve {
+            config.lsm.erase_reserve_bytes = contextra_engine::DEFAULT_ERASE_RESERVE_BYTES;
+        }
         if let Some(mode) = self.durability {
             config = config.with_durability(mode);
         }

@@ -27,6 +27,7 @@ pub async fn serve(
     // gegen bereits gebundene Fingerprints beim Start fehlt, bis die Engine ihn
     // offenlegt (`FA-02`).
     let db = contextra::builder(data_dir)
+        .with_erase_reserve(true)
         .with_provider(provider)
         .build()
         .await

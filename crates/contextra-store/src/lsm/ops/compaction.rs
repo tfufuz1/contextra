@@ -30,7 +30,7 @@ pub(crate) fn is_enospc_error(err: &ContextraError) -> bool {
     }
 }
 
-fn is_enospc_io(io_err: &std::io::Error) -> bool {
+pub(crate) fn is_enospc_io(io_err: &std::io::Error) -> bool {
     if io_err.kind() == std::io::ErrorKind::StorageFull {
         return true;
     }

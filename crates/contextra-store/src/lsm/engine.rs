@@ -16,7 +16,8 @@ use bytes::Bytes;
 use contextra_ports::{
     CommitApplier, CommitOutcome, CommitRequest, KvPair, ResourceTracker, StorageEngine,
 };
-use contextra_types::{CommitSeq, ContextraError, Result};
+use super::catalog_state::SourceRecord;
+use contextra_types::{CatalogColId, CommitSeq, ContextraError, DocKey, Result, TenantId};
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -133,6 +134,39 @@ impl LsmStorage {
             return CommitOutcome::Rejected(err);
         }
         self.pipeline.submit(req).await
+    }
+
+    /// Quellendatensatz eines Dokuments: Zustand (`aktiv | retired | purged`), Version, Generation
+    /// und alle belegten Slots (`D-158`, `B-20`). `None`, wenn die Quelle nie existierte.
+    ///
+    /// Auch nach `delete` (Retire) liefert der Aufruf die Slots, damit `erase` alle Reste findet.
+    pub async fn source_record(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_key: &DocKey,
+    ) -> Result<Option<SourceRecord>> {
+        self.ensure_open()?;
+        Ok(self
+            .pipeline
+            .source_info(tenant, col, doc_key.clone())
+            .await?
+            .map(SourceRecord::from))
+    }
+
+    /// Markiert eine weich gelöschte Quelle als physisch entfernt und gibt ihre Slots frei.
+    /// Eine aktive Quelle wird abgelehnt (`InvalidInput`). Wird beim nächsten Snapshot dauerhaft;
+    /// nach einem Absturz davor erscheint sie wieder als `Retired` (sicher: erneutes Erase).
+    pub async fn mark_source_purged(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_key: &DocKey,
+    ) -> Result<()> {
+        self.ensure_open()?;
+        self.pipeline
+            .mark_source_purged(tenant, col, doc_key.clone())
+            .await
     }
 
     /// Watch-Empfänger auf publizierte [`CommitSeq`]s (`SPEC §6.9` Schritt 4).

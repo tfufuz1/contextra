@@ -18,7 +18,7 @@ async fn open_db(
     embed: Option<&EmbedderArgs>,
     env: &BTreeMap<String, String>,
 ) -> Result<Contextra, CliError> {
-    let mut builder = contextra::builder(data_dir);
+    let mut builder = contextra::builder(data_dir).with_erase_reserve(true);
     if let Some(embed) = embed {
         let provider = config::resolve_provider(embed, env)?;
         builder = builder.with_provider(provider);

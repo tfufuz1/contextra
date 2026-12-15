@@ -11,7 +11,7 @@ use crate::budget::{BudgetLedger, BudgetReservation};
 use crate::erasure::gate::StoreGate;
 use crate::lsm::catalog_state::{
     catalog_put, fingerprint_key, generation_key, generation_value, is_system_key, manifest_delete,
-    CatalogState, CatalogTxn, ColMeta,
+    CatalogState, CatalogTxn, ColMeta, DocState,
 };
 use crate::lsm::guard::LsmState;
 use crate::lsm::lock_order::OrderedRwLock;
@@ -86,6 +86,8 @@ pub(crate) struct FlushTrigger {
 
 /// Konfigurations- und Initialparameter für den WAL-Writer-Aktor beim Store-Start.
 pub struct ActorInit {
+    /// Neuschreib-Reserve (`D-98`).
+    pub(crate) reserve: Arc<crate::lsm::reserve::EraseReserve>,
     pub data_dir: PathBuf,
     pub durability_mode: DurabilityMode,
     pub max_segment_bytes: u64,
@@ -148,6 +150,20 @@ enum WriterCmd {
         col: CatalogColId,
         reply: oneshot::Sender<Result<StageInfo>>,
     },
+    /// Quellendatensatz eines Dokuments (`B-20`).
+    SourceInfo {
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_key: DocKey,
+        reply: oneshot::Sender<Result<Option<DocState>>>,
+    },
+    /// Markiert eine nicht aktive Quelle als physisch entfernt (`B-20`).
+    MarkSourcePurged {
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_key: DocKey,
+        reply: oneshot::Sender<Result<()>>,
+    },
     Shutdown {
         reply: oneshot::Sender<Result<()>>,
     },
@@ -192,6 +208,7 @@ enum ApplierMsg {
 /// Handle auf die laufende `V3`-Commit-Pipeline (`WAL-Writer-Aktor -> Applier-Task`).
 #[derive(Clone)]
 pub struct Mfw5PipelineHandle {
+    reserve: Arc<crate::lsm::reserve::EraseReserve>,
     tx: mpsc::Sender<WriterCmd>,
     visible_seq: Arc<AtomicU64>,
     visible_watch_rx: watch::Receiver<CommitSeq>,
@@ -320,12 +337,15 @@ impl Mfw5PipelineHandle {
             gate: init.gate,
             io: init.io,
             cancel: init.spawner.cancel_token(),
+            reserve: Arc::clone(&init.reserve),
+            prealloc_unsynced: false,
             #[cfg(feature = "fault-injection")]
             faults: init.faults,
         };
         init.spawner.spawn(run_wal_writer_actor(writer_ctx));
 
         Ok(Self {
+            reserve: init.reserve,
             tx,
             visible_seq,
             visible_watch_rx,
@@ -452,9 +472,58 @@ impl Mfw5PipelineHandle {
         reply_rx.await.map_err(|_| poisoned())?
     }
 
+    /// Quellendatensatz (`aktiv | retired | purged`, Slots) eines Dokuments (`B-20`).
+    pub(crate) async fn source_info(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_key: DocKey,
+    ) -> Result<Option<DocState>> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.tx
+            .send(WriterCmd::SourceInfo {
+                tenant,
+                col,
+                doc_key,
+                reply: reply_tx,
+            })
+            .await
+            .map_err(|_| self.poisoned_error())?;
+        reply_rx.await.map_err(|_| self.poisoned_error())?
+    }
+
+    /// Markiert eine weich gelöschte Quelle als physisch entfernt (`B-20`).
+    pub(crate) async fn mark_source_purged(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_key: DocKey,
+    ) -> Result<()> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.tx
+            .send(WriterCmd::MarkSourcePurged {
+                tenant,
+                col,
+                doc_key,
+                reply: reply_tx,
+            })
+            .await
+            .map_err(|_| self.poisoned_error())?;
+        reply_rx.await.map_err(|_| self.poisoned_error())?
+    }
+
+    fn poisoned_error(&self) -> ContextraError {
+        ContextraError::Poisoned {
+            cause: decode_poison_code(self.poisoned_code.load(Ordering::Acquire)),
+        }
+    }
+
     /// Setzt/entfernt `ReadOnlyDegraded` (z. B. nach ENOSPC bei Flush/Compaction, `I-8`, `R-10`).
     pub async fn set_read_only_degraded(&self, degraded: bool) {
         self.read_only_degraded.store(degraded, Ordering::Release);
+        if degraded {
+            release_reserve(&self.reserve).await;
+        }
         // Aktor beendet: das Flag ist oben bereits gesetzt, mehr ist nicht zu tun.
         if self
             .tx
@@ -605,6 +674,9 @@ fn decode_poison_code(code: u8) -> PoisonCauseKind {
 }
 
 struct WalWriterActorCtx {
+    reserve: Arc<crate::lsm::reserve::EraseReserve>,
+    /// Vorabfüllung ist seit dem letzten `fsync` gewachsen: der nächste braucht `sync_all`.
+    prealloc_unsynced: bool,
     rx: mpsc::Receiver<WriterCmd>,
     /// Abbruch des Stores: schließt den Eingang, bereits angenommene Befehle laufen zu Ende.
     cancel: tokio_util::sync::CancellationToken,
@@ -912,13 +984,13 @@ impl WalWriterActorCtx {
                                 return Err(col_not_found(tenant, col));
                             }
                             let cur = txn.state().doc(tenant, col, &doc_key);
-                            if !cur.present || cur.version != expected_version {
+                            if !cur.present() || cur.version != expected_version {
                                 return Err(ContextraError::Conflict(format!(
                                     "FCW delete manifest mismatch on t:{}:c:{}:dm: expected {}, current {:?}",
                                     tenant.as_u64(),
                                     col.as_u32(),
                                     expected_version,
-                                    cur.present.then_some(cur.version)
+                                    cur.present().then_some(cur.version)
                                 ).into()));
                             }
                             push(&mut txn, manifest_delete(tenant, col, &doc_key))?;
@@ -964,6 +1036,11 @@ impl WalWriterActorCtx {
 
     /// Rotiert bei Segment-Größenlimit oder `frame_counter == u32::MAX` (`I-13`).
     fn prepare_segment_rotation(&mut self) -> Option<PathBuf> {
+        // Vorabgefüllt, aber ohne Header: weiterverwenden. Sonst bliebe hinter dem neuen
+        // Segment ein unbeschriebenes zurück, das die Recovery als Korruption wertet.
+        if !self.header_written && self.preallocated_len > 0 {
+            return None;
+        }
         let old = if self.header_written {
             Some(self.seg_path.clone())
         } else {
@@ -973,6 +1050,7 @@ impl WalWriterActorCtx {
         self.seg_path = self.data_dir.join(format!("wal_{:06}.wal", self.seg_id));
         self.seg_offset = 0;
         self.preallocated_len = 0;
+        self.prealloc_unsynced = false;
         self.header_written = false;
         // Das alte Handle wird hier geschlossen; im Modus `Synced` ist jeder Batch
         // bereits per `fsync` dauerhaft, ein weiteres `fsync` entfällt (`R-4`).
@@ -981,6 +1059,132 @@ impl WalWriterActorCtx {
         self.rng.fill_bytes(&mut self.boot_random);
         old
     }
+
+    /// Füllt das aktive Segment so weit vor, dass `bound` Byte hineinpassen, bevor eine
+    /// Anfrage den Zustand verändert (`D-176`). `ENOSPC` ist so ein eindeutiges Nein.
+    async fn prefill_wal(&mut self, bound: u64) -> std::io::Result<()> {
+        let start = if self.header_written {
+            self.seg_offset
+        } else {
+            crate::wal::mfw5::MFW5_HEADER_LEN as u64
+        };
+        let need = start.saturating_add(bound);
+        if need <= self.preallocated_len {
+            return Ok(());
+        }
+        let target = prefill_target(self.preallocated_len, need, self.max_segment_bytes);
+        let (io, path) = (self.io.clone(), self.seg_path.clone());
+        let (cached, from) = (self.seg_file.take(), self.preallocated_len);
+        let file = tokio::task::spawn_blocking(move || {
+            let file = match cached {
+                Some(file) => file,
+                None => open_segment(&io, &path).map_err(into_io)?,
+            };
+            prezero(file.as_ref(), from, target)?;
+            Ok::<_, std::io::Error>(file)
+        })
+        .await
+        .map_err(std::io::Error::other)??;
+        self.seg_file = Some(file);
+        self.preallocated_len = target;
+        self.prealloc_unsynced = true;
+        Ok(())
+    }
+
+    /// Entfernt ein Segment, dessen Vorabfüllung vor dem Header gescheitert ist.
+    fn discard_unwritten_segment(&mut self) -> Result<()> {
+        if self.header_written {
+            return Ok(());
+        }
+        self.seg_file = None;
+        self.preallocated_len = 0;
+        self.prealloc_unsynced = false;
+        if self.io.vfs().exists(&self.seg_path)? {
+            self.io.vfs().remove_file(&self.seg_path)?;
+            self.io.vfs().sync_dir(&self.data_dir)?;
+        }
+        Ok(())
+    }
+
+    /// Schafft Platz für die Gruppe oder liefert die Absage an alle. Ohne Reserve bleibt es
+    /// beim bisherigen Verhalten (`ENOSPC` beim Schreiben vergiftet).
+    async fn ensure_wal_space(&mut self, bound: u64) -> Result<()> {
+        if !self.reserve.enabled()
+            || self.durability_mode == DurabilityMode::MemoryOnly
+            || self.is_poisoned()
+        {
+            return Ok(());
+        }
+        let mut result = self.prefill_wal(bound).await;
+        if matches!(&result, Err(e) if crate::lsm::ops::compaction::is_enospc_io(e)) {
+            self.read_only_degraded.store(true, Ordering::Release);
+            tracing::warn!("WAL-ENOSPC: Store wechselt auf ReadOnlyDegraded (D-176)");
+            release_reserve(&self.reserve).await;
+            // Mit dem freigegebenen Platz laufen reine Löschungen weiter.
+            result = self.prefill_wal(bound).await;
+        }
+        let Err(error) = result else {
+            return Ok(());
+        };
+        let discarded = self.discard_unwritten_segment();
+        if crate::lsm::ops::compaction::is_enospc_io(&error) && discarded.is_ok() {
+            return Err(ContextraError::ReadOnlyDegraded);
+        }
+        tracing::error!(%error, ?discarded, "WAL-Vorabfüllung gescheitert");
+        self.poison(PoisonCauseKind::WriteFailed);
+        Err(ContextraError::Poisoned {
+            cause: PoisonCauseKind::WriteFailed,
+        })
+    }
+}
+
+async fn release_reserve(reserve: &Arc<crate::lsm::reserve::EraseReserve>) {
+    let reserve = Arc::clone(reserve);
+    match tokio::task::spawn_blocking(move || reserve.release()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "RESERVE nicht freigebbar"),
+        Err(error) => tracing::warn!(%error, "Freigabe der RESERVE abgebrochen"),
+    }
+}
+
+fn into_io(error: ContextraError) -> std::io::Error {
+    match error {
+        ContextraError::Io(error) => error,
+        other => std::io::Error::other(other.to_string()),
+    }
+}
+
+fn open_segment(
+    io: &crate::io_seam::StoreIo,
+    path: &std::path::Path,
+) -> Result<Arc<dyn contextra_ports::VfsFile>> {
+    if let Some(parent) = path.parent() {
+        io.vfs().create_dir_all(parent)?;
+    }
+    let opts = contextra_ports::VfsOpenOptions::write_create();
+    Ok(Arc::from(io.vfs().open(path, &opts)?))
+}
+
+/// Ziel der Vorabfüllung: mindestens ein Block mehr, höchstens bis zur Segmentgrenze.
+fn prefill_target(preallocated: u64, need: u64, max_segment: u64) -> u64 {
+    need.max(preallocated.saturating_add(WAL_PREZERO_CHUNK_BYTES))
+        .min(max_segment.max(need))
+}
+
+/// Schreibt explizite Nullen in `[from, to)`.
+fn prezero(file: &dyn contextra_ports::VfsFile, from: u64, to: u64) -> std::io::Result<()> {
+    let zeros = [0u8; WAL_ZERO_BUF_BYTES];
+    let mut pos = from;
+    while pos < to {
+        let want = usize::try_from((to - pos).min(WAL_ZERO_BUF_BYTES as u64))
+            .unwrap_or(WAL_ZERO_BUF_BYTES);
+        let n = file.write_at(zeros.get(..want).unwrap_or(&zeros), pos)?;
+        if n == 0 {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        pos = pos.saturating_add(n as u64);
+    }
+    Ok(())
 }
 
 /// Weist jede Operation auf einen vom Erasure-Gate gesperrten Schlüssel ab (ST-11);
@@ -1111,6 +1315,7 @@ const WAL_ZERO_BUF_BYTES: usize = 64 * 1024;
 struct WalBatchWrite {
     do_sync: bool,
     need_header: bool,
+    unsynced_growth: bool,
     preallocated_len: u64,
     max_segment_bytes: u64,
     torn_write: Option<usize>,
@@ -1179,22 +1384,12 @@ fn write_wal_batch(
     }
     let write_end = offset.saturating_add(bytes.len() as u64);
     let (new_prealloc, grew) = if write_end > ctl.preallocated_len {
-        let target = write_end
-            .max(ctl.preallocated_len.saturating_add(WAL_PREZERO_CHUNK_BYTES))
-            .min(ctl.max_segment_bytes.max(write_end));
-        let zeros = [0u8; WAL_ZERO_BUF_BYTES];
-        let mut pos = ctl.preallocated_len;
-        while pos < target {
-            let chunk = usize::try_from((target - pos).min(WAL_ZERO_BUF_BYTES as u64))
-                .unwrap_or(WAL_ZERO_BUF_BYTES);
-            if let Some(slice) = zeros.get(..chunk) {
-                write_all_at(slice, pos)?;
-            }
-            pos = pos.saturating_add(chunk as u64);
-        }
+        let target = prefill_target(ctl.preallocated_len, write_end, ctl.max_segment_bytes);
+        prezero(file.as_ref(), ctl.preallocated_len, target)
+            .map_err(|e| write_failed("write wal failed", &e))?;
         (target, true)
     } else {
-        (ctl.preallocated_len, false)
+        (ctl.preallocated_len, ctl.unsynced_growth)
     };
     write_all_at(bytes, offset)?;
     if ctl.do_sync {
@@ -1316,6 +1511,26 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
             WriterCmd::SetReadOnlyDegraded { degraded } => {
                 ctx.read_only_degraded.store(degraded, Ordering::Release);
             }
+            WriterCmd::SourceInfo {
+                tenant,
+                col,
+                doc_key,
+                reply,
+            } => {
+                let res = ensure_unpoisoned(&ctx.poisoned_code)
+                    .map(|()| ctx.catalog.source(tenant, col, &doc_key));
+                send_reply(reply, res);
+            }
+            WriterCmd::MarkSourcePurged {
+                tenant,
+                col,
+                doc_key,
+                reply,
+            } => {
+                let res = ensure_unpoisoned(&ctx.poisoned_code)
+                    .and_then(|()| ctx.catalog.mark_purged(tenant, col, &doc_key));
+                send_reply(reply, res);
+            }
             WriterCmd::StageInfo { tenant, col, reply } => {
                 match ensure_unpoisoned(&ctx.poisoned_code)
                     .and_then(|()| ctx.stage_info(tenant, col))
@@ -1419,6 +1634,32 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     continue;
                 }
 
+                // Prüfe Segmentrotation (Größe oder frame_counter == u32::MAX, `I-13`).
+                if ctx.durability_mode != DurabilityMode::MemoryOnly
+                    && (ctx.seg_offset >= ctx.max_segment_bytes
+                        || u32::try_from(group.len())
+                            .map_or(true, |n| ctx.frame_counter.checked_add(n).is_none()))
+                {
+                    let _ = ctx.prepare_segment_rotation();
+                }
+
+                // Platz vor jeder Zustandsänderung sichern (`D-176`); die Schranke liegt
+                // großzügig über der kodierten Frame-Größe.
+                let bound = group_bytes
+                    .saturating_mul(2)
+                    .saturating_add(1024 * group.len() as u64);
+                if let Err(err) = ctx.ensure_wal_space(bound).await {
+                    let cause = decode_poison_code(ctx.poisoned_code.load(Ordering::Acquire));
+                    for (_, _res, rep) in group {
+                        let err = match err {
+                            ContextraError::ReadOnlyDegraded => ContextraError::ReadOnlyDegraded,
+                            _ => ContextraError::Poisoned { cause },
+                        };
+                        send_reply(rep, CommitOutcome::Rejected(err));
+                    }
+                    continue;
+                }
+
                 // Schritt 2a: Vor dem Schreibpuffer validieren & Budget reservieren (`D-89`, `D-90`).
                 let mut admitted = Vec::with_capacity(group.len());
                 for (req, reservation, rep) in group {
@@ -1434,15 +1675,6 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 }
 
                 // Ab hier liegen die Anfragen im Schreibpuffer: nie wieder `Rejected` (`D-89` Nr. 2).
-                // Prüfe Segmentrotation (Größe oder frame_counter == u32::MAX, `I-13`).
-                if ctx.durability_mode != DurabilityMode::MemoryOnly
-                    && (ctx.seg_offset >= ctx.max_segment_bytes
-                        || u32::try_from(admitted.len())
-                            .map_or(true, |n| ctx.frame_counter.checked_add(n).is_none()))
-                {
-                    let _ = ctx.prepare_segment_rotation();
-                }
-
                 // Kodieren von Header und allen Frames in EINEN wiederverwendeten Puffer (`I-1`).
                 let need_header =
                     ctx.durability_mode != DurabilityMode::MemoryOnly && !ctx.header_written;
@@ -1558,6 +1790,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         } else {
                             let preallocated_len = ctx.preallocated_len;
                             let max_segment_bytes = ctx.max_segment_bytes;
+                            let unsynced_growth = ctx.prealloc_unsynced;
                             tokio::task::spawn_blocking(move || {
                                 let res = write_wal_batch(
                                     &vfs,
@@ -1568,6 +1801,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                     WalBatchWrite {
                                         do_sync,
                                         need_header,
+                                        unsynced_growth,
                                         preallocated_len,
                                         max_segment_bytes,
                                         torn_write,
@@ -1593,6 +1827,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     let io_res = io_res.map(|(file, new_prealloc)| {
                         ctx.seg_file = Some(file);
                         ctx.preallocated_len = new_prealloc;
+                        ctx.prealloc_unsynced = false;
                     });
 
                     if let Err((cause, reason)) = io_res {
@@ -1630,6 +1865,12 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                 }
                                 WriterCmd::SetReadOnlyDegraded { .. } => {}
                                 WriterCmd::StageInfo { reply, .. } => {
+                                    send_reply(reply, Err(ContextraError::Poisoned { cause }));
+                                }
+                                WriterCmd::SourceInfo { reply, .. } => {
+                                    send_reply(reply, Err(ContextraError::Poisoned { cause }));
+                                }
+                                WriterCmd::MarkSourcePurged { reply, .. } => {
                                     send_reply(reply, Err(ContextraError::Poisoned { cause }));
                                 }
                             }
@@ -1891,6 +2132,11 @@ mod tests {
             },
         ));
         let init = ActorInit {
+            reserve: Arc::new(crate::lsm::reserve::EraseReserve::new(
+                crate::io_seam::StoreEnv::system().io,
+                dir.to_path_buf(),
+                0,
+            )),
             data_dir: dir.to_path_buf(),
             durability_mode: DurabilityMode::Synced,
             max_segment_bytes: 1024 * 1024,

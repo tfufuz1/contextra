@@ -77,6 +77,7 @@ pub(crate) async fn run_space_recovery(
     free_space: Arc<crate::io_seam::FreeSpaceProbe>,
     data_dir: std::path::PathBuf,
     required_free: u64,
+    reserve: Arc<crate::lsm::reserve::EraseReserve>,
     flush_notify: Arc<tokio::sync::Notify>,
     cancel: tokio_util::sync::CancellationToken,
 ) {
@@ -90,6 +91,19 @@ pub(crate) async fn run_space_recovery(
         }
         match free_space(&data_dir) {
             Ok(free) if free >= required_free => {
+                // Erst die Reserve wiederherstellen, dann Writes annehmen.
+                let filling = Arc::clone(&reserve);
+                match tokio::task::spawn_blocking(move || filling.refill()).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        tracing::warn!(%error, "RESERVE nicht anlegbar, Store bleibt read-only");
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "RESERVE-Task abgebrochen");
+                        continue;
+                    }
+                }
                 tracing::info!(free, required_free, "Wieder Platz, Store nimmt Writes an");
                 pipeline.set_read_only_degraded(false).await;
                 flush_notify.notify_one();

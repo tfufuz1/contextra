@@ -8,8 +8,8 @@ use contextra_types::{ContextraError, Result};
 pub const DEFAULT_MAX_REWRITE_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Standardgröße der Neuschreib-Reserve `RESERVE` (`2 × max_rewrite_file_bytes`, `D-98`).
 ///
-/// Die Datei `RESERVE` selbst ist noch nicht gebaut (`SB-20`); der Wert dient bisher nur als
-/// Platzschwelle für die Rückkehr aus `ReadOnlyDegraded`.
+/// Die Datei `RESERVE` legt `LsmConfig::erase_reserve_bytes` an (Default `0` = aus); der Wert
+/// dient zugleich als Platzschwelle für die Rückkehr aus `ReadOnlyDegraded`.
 pub const DEFAULT_ERASE_RESERVE_BYTES: u64 = 2 * DEFAULT_MAX_REWRITE_FILE_BYTES;
 /// Standard-Bündelungsfenster für `erase`-Dateineuschreiben (`D-99`).
 pub const DEFAULT_ERASE_REWRITE_WINDOW_SECS: u64 = 5;

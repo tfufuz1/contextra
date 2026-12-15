@@ -14,7 +14,7 @@ use contextra_types::{ContextraError, TxId};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-fn cfg(dir: &Path, vfs: &CrashVfs) -> LsmConfig {
+pub(crate) fn cfg(dir: &Path, vfs: &CrashVfs) -> LsmConfig {
     LsmConfig {
         path: dir.to_path_buf(),
         env: StoreEnv::with_io(StoreIo::new(Arc::new(vfs.clone()))),
@@ -23,14 +23,14 @@ fn cfg(dir: &Path, vfs: &CrashVfs) -> LsmConfig {
 }
 
 /// Reales Verzeichnis, weil die Verzeichnissperre am VFS vorbei läuft.
-fn neues_vfs(dir: &Path) -> CrashVfs {
+pub(crate) fn neues_vfs(dir: &Path) -> CrashVfs {
     let vfs = CrashVfs::new(CrashSeed(0xB008));
     datenverzeichnis(&vfs, dir).expect("mkdir");
     vfs
 }
 
 /// Das Datenverzeichnis besteht schon dauerhaft, wie auf einem realen Host.
-fn datenverzeichnis(vfs: &CrashVfs, dir: &Path) -> Result<(), ContextraError> {
+pub(crate) fn datenverzeichnis(vfs: &CrashVfs, dir: &Path) -> Result<(), ContextraError> {
     vfs.create_dir_all(dir)?;
     for ancestor in dir.ancestors().skip(1) {
         vfs.sync_dir(ancestor)?;
@@ -38,13 +38,18 @@ fn datenverzeichnis(vfs: &CrashVfs, dir: &Path) -> Result<(), ContextraError> {
     Ok(())
 }
 
-async fn put(s: &LsmStorage, tx: u64, key: &[u8], value: &[u8]) -> Result<(), ContextraError> {
+pub(crate) async fn put(
+    s: &LsmStorage,
+    tx: u64,
+    key: &[u8],
+    value: &[u8],
+) -> Result<(), ContextraError> {
     let tx = TxId::new(tx);
     s.put(tx, key, value).await?;
     s.commit(tx).await.map(drop)
 }
 
-async fn lies(s: &LsmStorage, key: &[u8]) -> Option<Vec<u8>> {
+pub(crate) async fn lies(s: &LsmStorage, key: &[u8]) -> Option<Vec<u8>> {
     s.get(key).await.expect("get").map(|b| b.to_vec())
 }
 
@@ -61,7 +66,7 @@ fn schreibe(vfs: &CrashVfs, path: &Path, bytes: &[u8]) {
         .expect("sync_dir");
 }
 
-fn inhalt(vfs: &CrashVfs, path: &Path) -> Vec<u8> {
+pub(crate) fn inhalt(vfs: &CrashVfs, path: &Path) -> Vec<u8> {
     vfs.snapshot_tree().files[path]
         .volatile
         .clone()
