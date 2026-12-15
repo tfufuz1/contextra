@@ -301,6 +301,7 @@ pub struct FakeOllama {
     /// Basis-URL.
     pub url: String,
     seen: Arc<Mutex<String>>,
+    attempts: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 const DIM: usize = 8;
@@ -311,6 +312,19 @@ impl FakeOllama {
     /// # Errors
     /// Kein Port verfügbar.
     pub fn start() -> Res<Self> {
+        Self::start_inner(false)
+    }
+
+    /// Startet einen Fake-Ollama-Server, der beim Embedden ungültiges JSON liefert
+    /// (simuliert einen endgültigen `ComputationFailed`-Fehler, `B-1001`).
+    ///
+    /// # Errors
+    /// Kein Port verfügbar.
+    pub fn start_with_invalid_embed() -> Res<Self> {
+        Self::start_inner(true)
+    }
+
+    fn start_inner(invalid_embed: bool) -> Res<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let url = format!(
             "http://{}",
@@ -318,14 +332,20 @@ impl FakeOllama {
         );
         let seen = Arc::new(Mutex::new(String::new()));
         let log = Arc::clone(&seen);
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let attempts_bg = Arc::clone(&attempts);
         thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { break };
                 // Abgebrochene Verbindungen sind für den Test ohne Belang.
-                drop(serve(stream, &log));
+                drop(serve(stream, &log, &attempts_bg, invalid_embed));
             }
         });
-        Ok(Self { url, seen })
+        Ok(Self {
+            url,
+            seen,
+            attempts,
+        })
     }
 
     /// Wurde `needle` zum Einbetten geschickt?
@@ -333,9 +353,20 @@ impl FakeOllama {
     pub fn embedded(&self, needle: &str) -> bool {
         self.seen.lock().is_ok_and(|s| s.contains(needle))
     }
+
+    /// Anzahl empfangener Embed-Anfragen.
+    #[must_use]
+    pub fn embed_attempts(&self) -> usize {
+        self.attempts.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
-fn serve(stream: TcpStream, log: &Mutex<String>) -> std::io::Result<()> {
+fn serve(
+    stream: TcpStream,
+    log: &Mutex<String>,
+    attempts: &std::sync::atomic::AtomicUsize,
+    invalid_embed: bool,
+) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
@@ -357,19 +388,28 @@ fn serve(stream: TcpStream, log: &Mutex<String>) -> std::io::Result<()> {
     let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let vector = vec![0.5_f32; DIM];
     let reply = if request_line.contains("/api/embeddings") {
+        let prev = attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         record(log, &request);
-        json!({ "embedding": vector })
+        if invalid_embed && prev >= 1 {
+            "{not-json".to_string()
+        } else {
+            json!({ "embedding": vector }).to_string()
+        }
     } else if request_line.contains("/api/embed") {
+        let prev = attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         record(log, &request);
-        let count = request
-            .get("input")
-            .and_then(Value::as_array)
-            .map_or(1, Vec::len);
-        json!({ "embeddings": vec![vector; count] })
+        if invalid_embed && prev >= 1 {
+            "{not-json".to_string()
+        } else {
+            let count = request
+                .get("input")
+                .and_then(Value::as_array)
+                .map_or(1, Vec::len);
+            json!({ "embeddings": vec![vector; count] }).to_string()
+        }
     } else {
-        json!({ "models": [{ "name": "nomic-embed-text:latest" }] })
-    }
-    .to_string();
+        json!({ "models": [{ "name": "nomic-embed-text:latest" }] }).to_string()
+    };
     let mut stream = reader.into_inner();
     write!(
         stream,

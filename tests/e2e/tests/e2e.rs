@@ -267,3 +267,131 @@ fn e2e_3_kill_during_bulk_ingest() -> Res {
     }
     Ok(())
 }
+
+fn run_exit_code(data: &Path, args: &[OsString]) -> Res<Option<i32>> {
+    let out = cli_command(data, args)?
+        .output()
+        .map_err(|e| format!("CLI-Start fehlgeschlagen: {e}"))?;
+    Ok(out.status.code())
+}
+
+#[test]
+fn e2e_exit_codes_entsprechen_d110() -> Res {
+    let data = tmp()?;
+    cli(
+        data.path(),
+        &["ingest".into(), fixtures().join("text").into()],
+    )?;
+
+    // 0: ok
+    ensure(
+        run_exit_code(data.path(), &["doctor".into()])? == Some(0),
+        "doctor auf gesundem Store muss Exit 0 liefern",
+    )?;
+
+    // 2: Input (leeres verify-erased-Ziel)
+    ensure(
+        run_exit_code(data.path(), &["verify-erased".into(), "".into()])? == Some(2),
+        "leeres verify-erased-Ziel muss Exit 2 liefern",
+    )?;
+
+    // 3: NotFound (unbekannte Quelle)
+    ensure(
+        run_exit_code(
+            data.path(),
+            &["delete".into(), "nicht-vorhandene-quelle".into()],
+        )? == Some(3),
+        "unbekannte Quelle muss Exit 3 liefern",
+    )?;
+
+    // 6: Degraded (nicht erreichbarer Embedder im doctor)
+    ensure(
+        run_exit_code(
+            data.path(),
+            &[
+                "doctor".into(),
+                "--embedder".into(),
+                "ollama".into(),
+                "--embed-url".into(),
+                "http://127.0.0.1:9".into(),
+            ],
+        )? == Some(6),
+        "nicht erreichbarer Embedder im doctor muss Exit 6 liefern",
+    )?;
+
+    // 4: Conflict (Verzeichnissperre durch laufenden MCP-Server belegt)
+    {
+        let _mcp = Mcp::start(data.path(), &[])?;
+        ensure(
+            run_exit_code(
+                data.path(),
+                &["ingest".into(), fixtures().join("text").into()],
+            )? == Some(4),
+            "belegte Verzeichnissperre muss Exit 4 liefern",
+        )?;
+    }
+
+    // 7: Integrity (beschädigte WAL-Datei im doctor)
+    std::fs::write(data.path().join("wal_000099.wal"), b"corrupt-wal-bytes")
+        .map_err(|e| e.to_string())?;
+    ensure(
+        run_exit_code(data.path(), &["doctor".into()])? == Some(7),
+        "beschädigtes WAL im doctor muss Exit 7 liefern",
+    )?;
+
+    // 1: Internal (ungültiger Datenpfad unter /dev/null)
+    ensure(
+        run_exit_code(Path::new("/dev/null/unmoeglich"), &["doctor".into()])? == Some(1),
+        "I/O-Fehler unter /dev/null muss Exit 1 liefern",
+    )?;
+
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "SPEC §10.4: nur Linux")]
+fn e2e_2_permanent_embed_error_stops_backfill() -> Res {
+    let data = tmp()?;
+    let canary = "permerrorbackfill";
+    let query = json!({"query": canary});
+    {
+        let mut mcp = Mcp::start(data.path(), &[])?;
+        mcp.call(
+            "contextra_insert",
+            json!({"id": "perm-doc", "text": format!("Vermerk {canary} dauerhaft.")}),
+        )?;
+    }
+
+    let ollama = FakeOllama::start_with_invalid_embed()?;
+    let mut mcp = Mcp::start(
+        data.path(),
+        &[
+            ("CONTEXTRA_EMBEDDING_PROVIDER", "ollama"),
+            ("CONTEXTRA_EMBEDDING_BASE_URL", ollama.url.as_str()),
+        ],
+    )?;
+    // Erster Embed-Aufruf ist die Start-Probe; danach folgt der Backfill-Versuch (ggf. inkl. Endpunkt-Fallback).
+    for _ in 0..100 {
+        if ollama.embed_attempts() >= 2 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    ensure(
+        ollama.embed_attempts() >= 2,
+        "Backfill hat Embedder nie aufgerufen",
+    )?;
+    thread::sleep(Duration::from_millis(500));
+    let settled = ollama.embed_attempts();
+    thread::sleep(Duration::from_millis(500));
+    let after = ollama.embed_attempts();
+    ensure(
+        settled == after && after <= 3,
+        format!("Endgültiger Fehler wurde wiederholt (vorher {settled}, nachher {after})"),
+    )?;
+    let reply = mcp.call("contextra_search", query)?;
+    ensure(
+        !containing(&hits(&reply)?, canary).is_empty() && is_degraded(&reply),
+        format!("Suche muss BM25-Treffer im degradierten Modus liefern: {reply}"),
+    )
+}
