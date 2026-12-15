@@ -53,8 +53,6 @@ pub use kernels::scalar::{
     normalize_inplace, CosineSimilarityPartsF32U8, CosineSimilarityPartsU8,
 };
 pub use metric::KernelMetric;
-/// Übergangsalias (`B-12`), entfällt, sobald `contextra-vector` umgestellt ist.
-pub use metric::KernelMetric as DistanceMetric;
 
 // ANCHOR[contextra-simd:CORE-COMPUTE-DIST-TRUSTED]
 /// Berechnet die Distanz zwischen zwei `f32`-Vektoren. **Vorbedingung:** beide Eingaben sind endlich (kein NaN/±Inf). Die Prüfung macht `contextra-vector` einmal beim Einfügen, nicht dieser Crate.

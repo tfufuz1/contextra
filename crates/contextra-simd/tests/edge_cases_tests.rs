@@ -29,7 +29,7 @@ use contextra_simd::kernels::scalar::{
     CosineSimilarityPartsF32U8, CosineSimilarityPartsU8,
 };
 use contextra_simd::{compute_distance_f32_bytes_trusted, compute_distance_trusted};
-use contextra_simd::{DistanceMetric, SimdError};
+use contextra_simd::{KernelMetric, SimdError};
 
 #[test]
 // ANCHOR[contextra-simd:TEST-EDGE-COMPUTE-TRUSTED-METRICS]
@@ -38,9 +38,9 @@ fn test_compute_distance_trusted_all_supported_metrics() {
     let a = [1.0f32, 2.0, 3.0, 4.0];
     let b = [2.0f32, 3.0, 4.0, 5.0];
 
-    let cos = compute_distance_trusted(&a, &b, DistanceMetric::Cosine).unwrap();
-    let euc = compute_distance_trusted(&a, &b, DistanceMetric::Euclidean).unwrap();
-    let dot = compute_distance_trusted(&a, &b, DistanceMetric::DotProduct).unwrap();
+    let cos = compute_distance_trusted(&a, &b, KernelMetric::Cosine).unwrap();
+    let euc = compute_distance_trusted(&a, &b, KernelMetric::Euclidean).unwrap();
+    let dot = compute_distance_trusted(&a, &b, KernelMetric::DotProduct).unwrap();
 
     assert!((0.0..=2.0).contains(&cos));
     assert_eq!(euc, 2.0); // sqrt(1 + 1 + 1 + 1) = 2.0
@@ -55,9 +55,9 @@ fn test_compute_distance_f32_bytes_trusted_all_supported_metrics() {
     let b = [2.0f32, 3.0, 4.0, 5.0];
     let b_bytes: Vec<u8> = b.iter().flat_map(|x| x.to_le_bytes()).collect();
 
-    let cos = compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::Cosine).unwrap();
-    let euc = compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::Euclidean).unwrap();
-    let dot = compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::DotProduct).unwrap();
+    let cos = compute_distance_f32_bytes_trusted(&a, &b_bytes, KernelMetric::Cosine).unwrap();
+    let euc = compute_distance_f32_bytes_trusted(&a, &b_bytes, KernelMetric::Euclidean).unwrap();
+    let dot = compute_distance_f32_bytes_trusted(&a, &b_bytes, KernelMetric::DotProduct).unwrap();
 
     assert!((0.0..=2.0).contains(&cos));
     assert_eq!(euc, 2.0);
@@ -375,7 +375,7 @@ fn test_inv_simd_finite_1() {
     let denormal_a = [1e-40f32, 2e-40, 3e-40, 4e-40];
     let denormal_b = [2e-40f32, 3e-40, 4e-40, 5e-40];
     let res =
-        contextra_simd::compute_distance_trusted(&denormal_a, &denormal_b, DistanceMetric::Cosine);
+        contextra_simd::compute_distance_trusted(&denormal_a, &denormal_b, KernelMetric::Cosine);
     assert!(res.is_ok());
     assert!(!res.unwrap().is_nan());
 }
@@ -394,7 +394,7 @@ fn test_inv_simd_align_1() {
     let res = contextra_simd::compute_distance_f32_bytes_trusted(
         &a,
         &b_bytes_aligned,
-        DistanceMetric::Cosine,
+        KernelMetric::Cosine,
     )
     .expect("valid distance");
 
@@ -406,7 +406,7 @@ fn test_inv_simd_align_1() {
         let slice = &unaligned_buf[offset..];
         assert_eq!(slice.len() % 4, 0);
         let res_unaligned =
-            contextra_simd::compute_distance_f32_bytes_trusted(&a, slice, DistanceMetric::Cosine);
+            contextra_simd::compute_distance_f32_bytes_trusted(&a, slice, KernelMetric::Cosine);
         assert!(res_unaligned.is_ok());
         assert_eq!(res.to_bits(), res_unaligned.unwrap().to_bits());
     }
@@ -416,7 +416,7 @@ fn test_inv_simd_align_1() {
     assert!(contextra_simd::compute_distance_f32_bytes_trusted(
         &a,
         &invalid_len_bytes,
-        DistanceMetric::Cosine,
+        KernelMetric::Cosine,
     )
     .is_err());
 }

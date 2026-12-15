@@ -3,20 +3,20 @@
 // INVARIANTEN: Deterministische Differential-Konsistenz, Safe API, Fail-Closed Fehlerbehandlung.
 
 use contextra_simd::{compute_distance_f32_bytes_trusted, compute_distance_trusted};
-use contextra_simd::{DistanceMetric, SimdError};
+use contextra_simd::{KernelMetric, SimdError};
 
 #[test]
 fn test_building_block_safe_api_and_validation() -> Result<(), SimdError> {
     let a = [1.0f32, 0.0, 0.0];
     let b = [0.0f32, 1.0, 0.0];
 
-    let dist = compute_distance_trusted(&a, &b, DistanceMetric::Cosine)?;
+    let dist = compute_distance_trusted(&a, &b, KernelMetric::Cosine)?;
     assert_eq!(dist, 1.0);
 
-    let euc = compute_distance_trusted(&a, &b, DistanceMetric::Euclidean)?;
+    let euc = compute_distance_trusted(&a, &b, KernelMetric::Euclidean)?;
     assert!((euc - std::f32::consts::SQRT_2).abs() < 1e-6);
 
-    let dot = compute_distance_trusted(&a, &b, DistanceMetric::DotProduct)?;
+    let dot = compute_distance_trusted(&a, &b, KernelMetric::DotProduct)?;
     assert_eq!(dot, 0.0);
 
     Ok(())
@@ -67,16 +67,16 @@ fn test_building_block_byte_slice_and_trusted_fast_path() -> Result<(), SimdErro
     let b = [2.0f32, 3.0, 4.0, 5.0];
     let b_bytes: Vec<u8> = b.iter().flat_map(|x| x.to_le_bytes()).collect();
 
-    let cos_val = compute_distance_trusted(&a, &b, DistanceMetric::Cosine)?;
-    let cos_bytes = compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::Cosine)?;
+    let cos_val = compute_distance_trusted(&a, &b, KernelMetric::Cosine)?;
+    let cos_bytes = compute_distance_f32_bytes_trusted(&a, &b_bytes, KernelMetric::Cosine)?;
     assert_eq!(cos_val.to_bits(), cos_bytes.to_bits());
 
-    let euc_val = compute_distance_trusted(&a, &b, DistanceMetric::Euclidean)?;
-    let euc_bytes = compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::Euclidean)?;
+    let euc_val = compute_distance_trusted(&a, &b, KernelMetric::Euclidean)?;
+    let euc_bytes = compute_distance_f32_bytes_trusted(&a, &b_bytes, KernelMetric::Euclidean)?;
     assert_eq!(euc_val.to_bits(), euc_bytes.to_bits());
 
-    let dot_val = compute_distance_trusted(&a, &b, DistanceMetric::DotProduct)?;
-    let dot_bytes = compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::DotProduct)?;
+    let dot_val = compute_distance_trusted(&a, &b, KernelMetric::DotProduct)?;
+    let dot_bytes = compute_distance_f32_bytes_trusted(&a, &b_bytes, KernelMetric::DotProduct)?;
     assert_eq!(dot_val.to_bits(), dot_bytes.to_bits());
 
     Ok(())
@@ -93,12 +93,4 @@ fn avx512_nur_mit_feature() {
     assert!(Dispatcher::new(SimdTarget::Avx512)
         .dot_product_u8(&[1], &[1])
         .is_err());
-}
-
-/// B-12 (`D-178`): `KernelMetric` ist der Selektor; `DistanceMetric` bleibt bis
-/// zur Umstellung von `contextra-vector` ein Alias desselben Typs.
-#[test]
-fn kernel_metric_und_uebergangsalias_sind_derselbe_typ() {
-    let alias: DistanceMetric = contextra_simd::KernelMetric::Cosine;
-    assert_eq!(alias, DistanceMetric::Cosine);
 }

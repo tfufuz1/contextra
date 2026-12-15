@@ -865,7 +865,7 @@ pub fn cosine_similarity_parts_u8(a: &[u8], b: &[u8]) -> Result<CosineSimilarity
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::metric::KernelMetric as DistanceMetric;
+    use crate::metric::KernelMetric;
 
     struct OverrideGuard;
 
@@ -981,10 +981,10 @@ mod tests {
         let b = [2.0f32, 3.0, 4.0, 5.0];
         let b_bytes: Vec<u8> = b.iter().flat_map(|x| x.to_le_bytes()).collect();
 
-        let cos = crate::compute_distance_trusted(&a, &b, DistanceMetric::Cosine)?;
-        let euc = crate::compute_distance_trusted(&a, &b, DistanceMetric::Euclidean)?;
+        let cos = crate::compute_distance_trusted(&a, &b, KernelMetric::Cosine)?;
+        let euc = crate::compute_distance_trusted(&a, &b, KernelMetric::Euclidean)?;
         let dot_bytes =
-            crate::compute_distance_f32_bytes_trusted(&a, &b_bytes, DistanceMetric::DotProduct)?;
+            crate::compute_distance_f32_bytes_trusted(&a, &b_bytes, KernelMetric::DotProduct)?;
 
         assert!(cos >= 0.0);
         assert!(euc >= 0.0);
