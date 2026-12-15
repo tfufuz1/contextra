@@ -53,7 +53,9 @@ async fn zeroed_wal_header_with_frames_opens_and_reports_discard() {
     let seg = last_wal_segment(dir.path());
     let mut bytes = std::fs::read(&seg).expect("read segment");
     assert!(
-        bytes.get(24..).is_some_and(|rest| rest.iter().any(|&b| b != 0)),
+        bytes
+            .get(24..)
+            .is_some_and(|rest| rest.iter().any(|&b| b != 0)),
         "Vorbedingung: Frames hinter dem Header"
     );
     // Header-Sektor verloren: die ersten 24 Byte genullt, der Rest bleibt.
