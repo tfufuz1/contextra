@@ -7,7 +7,7 @@ cargo test -p contextra-e2e --features acceptance --locked
 
 `CONTEXTRA_BIN` ersetzt `target/release/contextra`. Ohne `--features acceptance` läuft kein Test.
 
-**Status (Stand nach Store-/Ingest-Fixes):** `e2e_0_ingest_search_delete_restart` (`E2E-0` Text), `e2e_1_mcp_delete_removes_all_chunks` und `e2e_3_kill_during_bulk_ingest` sind gegen das Release-Binary grün. `e2e_0_pdf_docx` ist mit `#[ignore = "F2.1"]` markiert. `e2e_2_degraded_then_backfill` bleibt rot (`FA-04` / `CL-1`: `backfill_pending` und späte Dimensionsbindung von `dim=0` erfordern Katalog-/Store-Festlegung). Plan: `tests/e2e/PLAN.md`, Gegenstück `crates/contextra-cli/PLAN.md`.
+**Status:** `e2e_0_ingest_search_delete_restart`, `e2e_0_pdf_docx`, `e2e_1_mcp_delete_removes_all_chunks`, `e2e_2_degraded_then_backfill` und `e2e_3_kill_during_bulk_ingest` sind gegen das Release-Binary grün (Linux). `e2e_2` war wegen eines Platzhalters in `backfill_pending` rot (`B-09`, behoben in `b6bd5c889`, `contextra-mcp`). Windows/macOS sind ungeprüft.
 
 ## Vertrag des Binaries (normativ über SPEC §10.4, `D-143`, `D-147`)
 

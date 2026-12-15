@@ -63,9 +63,8 @@ fn e2e_0_ingest_search_delete_restart() -> Res {
 }
 
 #[test]
-#[ignore = "F2.1"]
 fn e2e_0_pdf_docx() -> Res {
-    // Fixtures `binary/kanarie.{pdf,docx}` liefert WP F2.1.
+    // Fixtures `binary/kanarie.{pdf,docx}` liegen unter `tests/fixtures/e2e/binary`.
     ingest_search_delete(
         &fixtures().join("binary"),
         &[
