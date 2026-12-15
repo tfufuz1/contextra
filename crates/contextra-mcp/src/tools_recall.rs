@@ -161,13 +161,23 @@ impl McpServer {
         Ok(Value::Object(out))
     }
 
-    /// `contextra_compact` — verdichtet eine Collection, sobald der Schwellwert erreicht ist (`D-95`).
+    /// `contextra_compact` — verdichtet eine Collection (`force = true`: unabhängig vom Schwellwert, `B-37c`, `D-95`).
     pub(crate) async fn handle_compact(&self, args: &Value) -> Result<Value, McpError> {
         let col_name = collection_arg(args)?;
+        let force = match args.get("force") {
+            None => false,
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| McpError::invalid_params("'force' must be a boolean"))?,
+        };
         let Some(col) = self.find_collection(col_name).await? else {
             return Err(McpError::invalid_params("collection not found"));
         };
-        let compacted = col.compact_if_due().await.map_err(McpError::from)?;
+        let compacted = if force {
+            col.compact_now().await.map_err(McpError::from)?
+        } else {
+            col.compact_if_due().await.map_err(McpError::from)?
+        };
         Ok(json!({ "ok": true, "collection": col_name, "compacted": compacted }))
     }
 }

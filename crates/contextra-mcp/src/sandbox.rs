@@ -207,10 +207,13 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_compact",
         category: ToolCategory::DatabaseWrite,
-        description: "Compact a collection when the retired ratio threshold is reached (requires write permission).",
+        description: "Compact a collection when the retired ratio threshold is reached (or unconditionally with force=true; requires write permission).",
         input_schema: || json!({
             "type": "object",
-            "properties": { "collection": { "type": "string", "default": "default" } }
+            "properties": {
+                "collection": { "type": "string", "default": "default" },
+                "force": { "type": "boolean", "default": false }
+            }
         }),
     },
 ];

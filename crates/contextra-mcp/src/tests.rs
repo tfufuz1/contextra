@@ -1148,4 +1148,17 @@ async fn contextra_compact_braucht_schreibfreigabe() {
     let res = resp.result.expect("compact result");
     assert_eq!(res["ok"], true);
     assert_eq!(res["compacted"], false, "nichts zu verdichten: {res}");
+
+    let forced = rw
+        .handle(make_request(
+            "contextra_compact",
+            json!({ "collection": "default", "force": true }),
+        ))
+        .await;
+    let forced_res = forced.result.expect("forced compact result");
+    assert_eq!(forced_res["ok"], true);
+    assert_eq!(
+        forced_res["compacted"], true,
+        "force muss verdichten: {forced_res}"
+    );
 }
