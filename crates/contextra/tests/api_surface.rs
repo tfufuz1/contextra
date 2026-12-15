@@ -29,6 +29,7 @@ fn contextra_oberflaeche_ist_eingefroren() {
     got.sort();
     let mut want: Vec<String> = [
         "builder",
+        "change_passphrase",
         "close",
         "collection",
         "collections",

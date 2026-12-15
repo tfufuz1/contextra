@@ -8,8 +8,11 @@
 //! bzw. in der Provider-Fabrik von `contextra-infer-http`.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use contextra_engine::{DurabilityMode, Engine, EngineConfig, ErasureConfig};
+use contextra_engine::{
+    DurabilityMode, Engine, EngineConfig, ErasureConfig, KeyProvider, SameDevicePolicy,
+};
 use contextra_types::{ContextraError, TenantId};
 use zeroize::Zeroizing;
 
@@ -24,6 +27,8 @@ const MEMTABLE_BYTES: usize = 8 * 1024 * 1024;
 pub struct ContextraBuilder {
     path: PathBuf,
     passphrase: Option<Zeroizing<String>>,
+    key_provider: Option<Arc<dyn KeyProvider>>,
+    same_device: SameDevicePolicy,
     durability: Option<DurabilityMode>,
     erasure: ErasureConfig,
     erase_reserve: bool,
@@ -36,7 +41,10 @@ impl std::fmt::Debug for ContextraBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ContextraBuilder")
             .field("path", &self.path)
-            .field("encrypted", &self.passphrase.is_some())
+            .field(
+                "encrypted",
+                &(self.passphrase.is_some() || self.key_provider.is_some()),
+            )
             .field("durability", &self.durability)
             .field("tenant", &self.tenant)
             .finish_non_exhaustive()
@@ -49,6 +57,8 @@ impl ContextraBuilder {
         Self {
             path: path.into(),
             passphrase: None,
+            key_provider: None,
+            same_device: SameDevicePolicy::Allow,
             durability: None,
             erasure: ErasureConfig::default(),
             erase_reserve: false,
@@ -61,6 +71,17 @@ impl ContextraBuilder {
     /// Verschlüsselung im Ruhezustand mit dieser Passphrase (leer wird beim `build` abgelehnt).
     pub fn with_encryption_passphrase(mut self, passphrase: impl Into<String>) -> Self {
         self.passphrase = Some(Zeroizing::new(passphrase.into()));
+        self
+    }
+
+    /// Verschlüsselung im Ruhezustand über einen austauschbaren [`KeyProvider`] (`B-49c`, `D-191`).
+    pub fn with_key_provider(
+        mut self,
+        provider: Arc<dyn KeyProvider>,
+        same_device: SameDevicePolicy,
+    ) -> Self {
+        self.key_provider = Some(provider);
+        self.same_device = same_device;
         self
     }
 
@@ -114,7 +135,12 @@ impl ContextraBuilder {
                 "storage path must not be empty".into(),
             ));
         }
-        let encrypted = self.passphrase.is_some();
+        if self.passphrase.is_some() && self.key_provider.is_some() {
+            return Err(ContextraError::InvalidInput(
+                "choose either encryption passphrase or key_provider".into(),
+            ));
+        }
+        let encrypted = self.passphrase.is_some() || self.key_provider.is_some();
         if self.passphrase.as_deref().is_some_and(String::is_empty) {
             return Err(ContextraError::InvalidInput(
                 "encryption passphrase must not be empty".into(),
@@ -138,6 +164,9 @@ impl ContextraBuilder {
         if let Some(passphrase) = self.passphrase {
             config = config.with_passphrase(passphrase.to_string());
         }
+        if let Some(kp) = self.key_provider {
+            config = config.with_key_provider(kp.as_ref(), self.same_device)?;
+        }
         let engine = Engine::open(config).await?;
         Ok(Contextra {
             engine,
@@ -145,6 +174,7 @@ impl ContextraBuilder {
             provider,
             data_dir,
             encrypted,
+            same_device: self.same_device,
         })
     }
 }

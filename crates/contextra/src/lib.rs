@@ -40,11 +40,12 @@ use std::path::{Path, PathBuf};
 pub use builder::ContextraBuilder;
 use contextra_engine::Engine;
 pub use contextra_engine::{
-    BulkOutcome, ChunkRecord, CollectionHandle, DegradePolicy, DocumentManifest, DocumentWrite,
-    DurabilityMode, EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ExpectedVersion,
-    ExplainResponse, HydratedHit, IngestChunk, LoadedDocument, ManifestSource, MetadataScalar,
-    Principal, RecallContext, RecallEvidence, RecallOptions, RecordFlags, ScopeOpts, SearchQuery,
-    SearchResponse, WriteOutcome,
+    BulkOutcome, CallbackKeyProvider, ChunkRecord, CollectionHandle, CredentialFileProvider,
+    DegradePolicy, DocumentManifest, DocumentWrite, DurabilityMode, EraseOutcome, EraseStage,
+    EraseTarget, ErasureConfig, ExpectedVersion, ExplainResponse, HydratedHit, IngestChunk,
+    KeyProvider, KeyResolveContext, LoadedDocument, ManifestSource, MetadataScalar,
+    PassphraseProvider, Principal, RecallContext, RecallEvidence, RecallOptions, RecordFlags,
+    SameDevicePolicy, ScopeOpts, SearchQuery, SearchResponse, SecretString, WriteOutcome,
 };
 pub use contextra_ingest::sections::Section;
 pub use contextra_store::{OpenReport, WalTailLossReport};
@@ -94,6 +95,7 @@ pub struct Contextra {
     provider: ProviderStatus,
     data_dir: PathBuf,
     encrypted: bool,
+    same_device: SameDevicePolicy,
 }
 
 impl Contextra {
@@ -110,6 +112,17 @@ impl Contextra {
     /// Öffnungs- und WAL-Recovery-Bericht der Instanz (`B-41b`, `B-752`).
     pub fn open_report(&self) -> &OpenReport {
         self.engine.open_report()
+    }
+
+    /// Wechselt die Verschlüsselungspassphrase über `old` und `new` (`B-49c`, `D-191`).
+    pub async fn change_passphrase(
+        &self,
+        old: &dyn KeyProvider,
+        new: &dyn KeyProvider,
+    ) -> Result<(), ContextraError> {
+        self.engine
+            .change_passphrase(old, new, self.same_device)
+            .await
     }
 
     /// Legt eine Collection an und bindet Dimension und Embedding-Fingerprint.

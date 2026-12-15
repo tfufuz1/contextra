@@ -52,3 +52,7 @@ path = "tests/ps_loeschen.rs"
 [[test]]
 name = "api_surface"
 path = "tests/api_surface.rs"
+
+[[test]]
+name = "key_provider"
+path = "tests/key_provider.rs"
