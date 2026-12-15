@@ -39,6 +39,7 @@ fn contextra_oberflaeche_ist_eingefroren() {
         "healthy",
         "ingest_path",
         "open",
+        "open_report",
         "provider",
         "purge",
         "recall",

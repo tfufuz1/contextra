@@ -47,6 +47,7 @@ pub use contextra_engine::{
     SearchResponse, WriteOutcome,
 };
 pub use contextra_ingest::sections::Section;
+pub use contextra_store::{OpenReport, WalTailLossReport};
 pub use contextra_types::{CollectionName, ContextraError, DocKey, ErrorClass, TenantId};
 pub use erase::{
     source_hash, unix_timestamp_s, verify_erased, DiskCheck, EraseReport, NotCheckable,
@@ -68,13 +69,20 @@ pub struct DoctorReport {
     /// Befund je WAL-Segment (rein lesend; bei laufendem Schreiber kann der aktive Tail
     /// vorübergehend als `tail_issue` erscheinen).
     pub wal: Vec<WalSegment>,
+    /// Öffnungs- und WAL-Recovery-Bericht der Instanz (`B-41b`, `B-752`).
+    pub open_report: OpenReport,
 }
 
 impl DoctorReport {
-    /// `true`, wenn kein Segment Fehler oder Tail-Auffälligkeiten meldet und ein
-    /// konfigurierter Provider erreichbar ist.
+    /// `true`, wenn kein Segment Fehler oder Tail-Auffälligkeiten meldet, der Öffnungsbericht
+    /// keinen Verlust oder Aufräumfehler ausweist und ein konfigurierter Provider erreichbar ist.
     pub fn healthy(&self) -> bool {
-        !self.provider_unreachable && self.wal.iter().all(|s| s.error.is_none() && !s.tail_issue)
+        !self.provider_unreachable
+            && self.wal.iter().all(|s| s.error.is_none() && !s.tail_issue)
+            && !self.open_report.recovered_with_loss
+            && self.open_report.wal_tail_loss.is_none()
+            && self.open_report.wal_torn_tail_total == 0
+            && self.open_report.cleanup_failed_total == 0
     }
 }
 
@@ -96,6 +104,11 @@ impl Contextra {
     /// Embedding-Provider, wie er beim Öffnen gebaut wurde.
     pub fn provider(&self) -> &ProviderStatus {
         &self.provider
+    }
+
+    /// Öffnungs- und WAL-Recovery-Bericht der Instanz (`B-41b`, `B-752`).
+    pub fn open_report(&self) -> &OpenReport {
+        self.engine.open_report()
     }
 
     /// Legt eine Collection an und bindet Dimension und Embedding-Fingerprint.
@@ -256,6 +269,7 @@ impl Contextra {
             provider_ready: self.provider.ready().is_some(),
             provider_unreachable: matches!(self.provider, ProviderStatus::Unreachable(_)),
             wal,
+            open_report: self.engine.open_report().clone(),
         })
     }
 
@@ -319,7 +333,7 @@ mod tests {
             let handle = db.create_collection(col.clone(), 4, b"fp").await.unwrap();
             let out = handle.upsert(write(&col, "a", "hallo welt")).await.unwrap();
             assert!(matches!(out, WriteOutcome::Committed { .. }), "{out:?}");
-            db.close().await.unwrap();
+            drop(db);
         }
         let db = open(dir.path()).await.unwrap();
         assert_eq!(db.collections().await.unwrap(), vec![col.clone()]);
@@ -381,6 +395,49 @@ mod tests {
         let db = open(dir.path()).await.unwrap();
         let err = db.collection(&name("fehlt")).await.err().unwrap();
         assert!(matches!(err, ContextraError::NotFound(_)), "{err:?}");
+        db.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn doctor_meldet_wal_verlust_und_cleanup_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let col = name("notizen");
+        {
+            let db = open(dir.path()).await.unwrap();
+            db.create_collection(col.clone(), 4, b"fp").await.unwrap();
+            db.collection(&col)
+                .await
+                .unwrap()
+                .insert(write(&col, "d1", "inhalt"))
+                .await
+                .unwrap();
+            drop(db);
+        }
+        // Letztes WAL-Segment mit einem abgeschnittenen Tail-Byte versehen.
+        let mut wal_files: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("wal_") && n.ends_with(".wal"))
+            })
+            .collect();
+        wal_files.sort();
+        let last_wal = wal_files.pop().unwrap();
+        let mut bytes = std::fs::read(&last_wal).unwrap();
+        bytes.extend_from_slice(&[0xAA, 0xBB, 0xCC]);
+        std::fs::write(&last_wal, &bytes).unwrap();
+
+        let db = open(dir.path()).await.unwrap();
+        assert!(db.open_report().wal_torn_tail_total >= 1);
+        let report = db.doctor().await.unwrap();
+        assert!(report.open_report.wal_torn_tail_total >= 1);
+        assert_eq!(report.open_report.cleanup_failed_total, 0);
+        assert!(
+            !report.healthy(),
+            "bei gekürztem WAL-Ende darf healthy() nicht wahr sein"
+        );
         db.close().await.unwrap();
     }
 }
