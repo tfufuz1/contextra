@@ -10,7 +10,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-47b` | P3 | Kernel-Boot-Kennung und `CLOCK_BOOTTIME` lesen (Linux). Andere Plattformen melden „nicht verfügbar“, nie einen Ersatzwert. | — | `D-188` | Soll |
 | `B-200` | P2 | Windows- und macOS-Pfade sind gebaut, aber nie ausgeführt worden. Befunde aus dem CI-Lauf von `B-33` hier beheben. | `B-33` | `R-4` | Ungeprüft |
 
 ## Wissen für Änderungen
