@@ -141,7 +141,7 @@ test = "cargo test -p contextra-mcp --locked"
 [crates.contextra-ports]
 klasse = 'B'
 ring = 'Ring 0'
-maturity = 'stable'
+maturity = 'beta'
 description = 'Abstrakte Port-Schnittstellen und Trait-Definitionen für Entkopplung'
 capabilities = ['trait-interfaces', 'ring0-decoupling']
 path = "crates/contextra-ports"
