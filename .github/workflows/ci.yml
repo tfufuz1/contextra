@@ -127,6 +127,37 @@ jobs:
       - name: Ignorierte Tests ausfuehren
         run: cargo nextest run --workspace --locked --run-ignored only --no-fail-fast
 
+  # B-42 / D-183: Stromausfall-Gate, jeder Byte-Offset (p6_full_*). Blockierend, je Variante
+  # einzeln. Der Filter ist --exact, und die Ausgabe muss genau einen bestandenen Test zeigen:
+  # ein Filter ohne Treffer würde sonst als grün gelten. aead braucht rund 10 Minuten.
+  power-loss-full:
+    name: Stromausfall-Gate ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: single_op
+            timeout: 20
+          - variant: batch
+            timeout: 20
+          - variant: aead
+            timeout: 40
+          - variant: segment_rollover
+            timeout: 20
+          - variant: group_commit
+            timeout: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: p6_full_${{ matrix.variant }} ausfuehren
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p contextra-store --locked --test core -- --ignored --exact \
+            crash_prefix_enumeration::p6_full_${{ matrix.variant }} 2>&1 | tee p6-full.log
+          grep -q "test result: ok. 1 passed; 0 failed" p6-full.log
+
   supply-chain:
     name: Supply Chain (cargo-deny & cargo-audit)
     runs-on: ubuntu-latest
