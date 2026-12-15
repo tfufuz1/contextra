@@ -15,11 +15,12 @@ ring = "0"
 klasse = "A"
 
 [features]
-default = ["std", "types-compat"]
+default = ["std", "types-compat", "domain-vocabs"]
 std = []
 inspect = []
 types-compat = ["dep:contextra-ports", "dep:roaring"]
 bm25f = []
+domain-vocabs = []
 
 [dependencies]
 contextra-types = { workspace = true }

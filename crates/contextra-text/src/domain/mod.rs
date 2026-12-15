@@ -8,12 +8,17 @@
 //! `data/medical_de.txt`) über `include_str!` und stellt sie mit performantem
 //! In-Memory-Lookup (einmaliges Parsen via `OnceLock`) zur Verfügung.
 
+#[cfg(feature = "domain-vocabs")]
 pub mod legal_de;
+#[cfg(feature = "domain-vocabs")]
 pub mod medical_de;
 
+#[cfg(feature = "domain-vocabs")]
 pub use legal_de::LegalDomainVocabulary;
+#[cfg(feature = "domain-vocabs")]
 pub use medical_de::MedicalDomainVocabulary;
 
+#[cfg(feature = "domain-vocabs")]
 use std::collections::BTreeSet;
 
 // ANCHOR[contextra-text:DOM-001]
@@ -28,11 +33,13 @@ pub trait DomainVocabulary: Send + Sync {
     fn domain_id(&self) -> &'static str;
 }
 
+#[cfg(feature = "domain-vocabs")]
 pub(crate) struct ParsedVocabulary {
     pub compound_stems: Vec<&'static str>,
     pub protected_terms: Vec<&'static str>,
 }
 
+#[cfg(feature = "domain-vocabs")]
 pub(crate) fn parse_domain_resource(raw: &'static str) -> ParsedVocabulary {
     let mut current_section = "stems";
     let mut stems_vec: Vec<&'static str> = Vec::new();
@@ -83,7 +90,7 @@ pub(crate) fn parse_domain_resource(raw: &'static str) -> ParsedVocabulary {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "domain-vocabs"))]
 mod tests {
     use super::*;
 

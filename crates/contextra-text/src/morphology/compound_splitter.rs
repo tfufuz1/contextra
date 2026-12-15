@@ -2,7 +2,9 @@
 
 use super::stopwords::normalize_umlauts;
 use super::trie::FlatTrie;
-use crate::domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
+use crate::domain::DomainVocabulary;
+#[cfg(feature = "domain-vocabs")]
+use crate::domain::{LegalDomainVocabulary, MedicalDomainVocabulary};
 use std::sync::{Arc, OnceLock};
 
 // ANCHOR[contextra-text:MORPH-016]
@@ -138,11 +140,18 @@ impl GermanCompoundSplitter {
     }
 
     // ANCHOR[contextra-text:MORPH-023]
-    /// Erzeugt einen Zerleger mit allen eingebauten Fachdomänen (Recht & Medizin).
+    /// Erzeugt einen Zerleger mit allen eingebauten Fachdomänen (Recht & Medizin, sofern Feature `domain-vocabs` aktiv).
     pub fn new_with_all_domains() -> Self {
-        let legal = LegalDomainVocabulary;
-        let medical = MedicalDomainVocabulary;
-        Self::with_domains(3, &[&legal, &medical])
+        #[cfg(feature = "domain-vocabs")]
+        {
+            let legal = LegalDomainVocabulary;
+            let medical = MedicalDomainVocabulary;
+            Self::with_domains(3, &[&legal, &medical])
+        }
+        #[cfg(not(feature = "domain-vocabs"))]
+        {
+            Self::with_domains(3, &[])
+        }
     }
 
     // ANCHOR[contextra-text:MORPH-024]

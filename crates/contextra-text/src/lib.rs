@@ -71,7 +71,9 @@ pub use analyzer::{
     DomainSet, Lang, Term, ANALYZER_VERSION,
 };
 pub use bm25::{score_term_bm25f, FieldId, FieldWeight, BM25, BM25F};
-pub use domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
+pub use domain::DomainVocabulary;
+#[cfg(feature = "domain-vocabs")]
+pub use domain::{LegalDomainVocabulary, MedicalDomainVocabulary};
 #[cfg(feature = "types-compat")]
 pub use erasure::{TextErasure, TextErasureConfig, TextTxSource};
 #[cfg(feature = "types-compat")]

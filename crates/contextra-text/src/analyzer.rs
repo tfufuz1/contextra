@@ -11,7 +11,9 @@ use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::domain::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
+use crate::domain::DomainVocabulary;
+#[cfg(feature = "domain-vocabs")]
+use crate::domain::{LegalDomainVocabulary, MedicalDomainVocabulary};
 use crate::error::{Result, TextError};
 use crate::morphology::{normalize_umlauts, GermanCompoundSplitter};
 
@@ -131,14 +133,22 @@ fn stopwords(lang: Lang) -> &'static BTreeSet<String> {
 }
 
 fn vocabularies(domains: DomainSet) -> Vec<&'static dyn DomainVocabulary> {
-    let mut out: Vec<&'static dyn DomainVocabulary> = Vec::new();
-    if domains.legal {
-        out.push(&LegalDomainVocabulary);
+    #[cfg(feature = "domain-vocabs")]
+    {
+        let mut out: Vec<&'static dyn DomainVocabulary> = Vec::new();
+        if domains.legal {
+            out.push(&LegalDomainVocabulary);
+        }
+        if domains.medical {
+            out.push(&MedicalDomainVocabulary);
+        }
+        out
     }
-    if domains.medical {
-        out.push(&MedicalDomainVocabulary);
+    #[cfg(not(feature = "domain-vocabs"))]
+    {
+        let _ = domains;
+        Vec::new()
     }
-    out
 }
 
 /// Zerleger und geschützte Begriffe je Vokabularauswahl, einmal aufgebaut.
@@ -249,13 +259,22 @@ pub fn analyzer_fingerprint(cfg: &AnalyzerConfig) -> [u8; 16] {
         u8::from(cfg.domains.legal),
         u8::from(cfg.domains.medical),
     ]);
-    for part in [
+    #[cfg(feature = "domain-vocabs")]
+    let parts: [&str; 5] = [
         STOPWORDS_DE,
         STOPWORDS_EN,
         include_str!("data/german_words.txt"),
         include_str!("../data/legal_de.txt"),
         include_str!("../data/medical_de.txt"),
-    ] {
+    ];
+    #[cfg(not(feature = "domain-vocabs"))]
+    let parts: [&str; 4] = [
+        STOPWORDS_DE,
+        STOPWORDS_EN,
+        include_str!("data/german_words.txt"),
+        "no-domain-vocabs",
+    ];
+    for part in parts {
         hasher.update(&(part.len() as u64).to_le_bytes());
         hasher.update(part.as_bytes());
     }
