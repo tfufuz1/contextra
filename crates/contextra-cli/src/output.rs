@@ -397,14 +397,14 @@ mod tests {
     }
 
     fn seg(tail_issue: bool, error: Option<&str>) -> WalSegment {
-        WalSegment {
-            seg_id: 1,
-            path: "/d/wal/1".into(),
-            encrypted: false,
-            frames_ok: 3,
-            tail_issue,
-            error: error.map(str::to_string),
-        }
+        let mut s = WalSegment::default();
+        s.seg_id = 1;
+        s.path = "/d/wal/1".into();
+        s.encrypted = false;
+        s.frames_ok = 3;
+        s.tail_issue = tail_issue;
+        s.error = error.map(str::to_string);
+        s
     }
 
     #[test]
@@ -421,13 +421,11 @@ mod tests {
 
     #[test]
     fn doctor_never_claims_unchecked_free_space() {
-        let report = DoctorReport {
-            collections: 2,
-            provider_ready: false,
-            provider_unreachable: true,
-            wal: vec![seg(false, None)],
-            open_report: contextra::OpenReport::default(),
-        };
+        let mut report = DoctorReport::default();
+        report.collections = 2;
+        report.provider_ready = false;
+        report.provider_unreachable = true;
+        report.wal = vec![seg(false, None)];
         let v: Value = serde_json::from_str(&format_doctor(&report, true).unwrap()).unwrap();
         assert_eq!(v["healthy"], false);
         assert_eq!(v["provider"], "nicht_erreichbar");
@@ -447,16 +445,15 @@ mod tests {
 
     #[test]
     fn ingest_json_matches_contract() {
-        let report = IngestReport {
-            added: 2,
-            updated: 1,
-            unchanged: 3,
-            removed: 1,
-            skipped: vec![SkippedFile {
-                path: "/tmp/a.bin".to_string(),
-                reason: "Dateityp wird nicht unterstützt".to_string(),
-            }],
-        };
+        let mut skip = SkippedFile::default();
+        skip.path = "/tmp/a.bin".to_string();
+        skip.reason = "Dateityp wird nicht unterstützt".to_string();
+        let mut report = IngestReport::default();
+        report.added = 2;
+        report.updated = 1;
+        report.unchanged = 3;
+        report.removed = 1;
+        report.skipped = vec![skip];
         let raw = format_ingest(&report, true).unwrap();
         let v: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(v["added"], 2);
