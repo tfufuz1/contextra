@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use contextra_store::txn::SnapshotGuard;
-use contextra_types::{CommitSeq, FilterExpr, Result, TenantId};
+use contextra_types::{ChunkSlot, CommitSeq, FilterExpr, Result, TenantId};
 use roaring::RoaringBitmap;
 
 use crate::apply::views::{CollectionView, ReaderGuard};
@@ -94,36 +94,54 @@ impl QueryScope {
 
         // 1. Sichtbare Slots am CommitSeq.
         let max_slot = view.next_slot.load(std::sync::atomic::Ordering::Acquire);
-        let mut allowed = view.vis.visible_bitmap(seq, max_slot);
+        let visible = view.vis.visible_bitmap(seq, max_slot);
 
-        // 2. ACL-Filter (D-54), Taint-Ausschluss, G1-Sperre und Metadatenfilter (`E-2`).
-        {
-            let state = view.state.read();
-            let mut acl_allowed = state.no_acl.clone();
-            for label in &principal.labels {
-                if let Some(bm) = state.acl_by_label.get(label.as_ref()) {
-                    acl_allowed |= bm;
-                }
-            }
-            allowed &= &acl_allowed;
+        // 2. Zugriffsregeln (gemeinsam mit `build_points`).
+        let allowed = apply_rules(&view, principal, &gate, opts, filter, visible);
+        Ok(Self::assemble(
+            pin, reader, view, gate, principal, opts, allowed,
+        ))
+    }
 
-            // Taint-Ausschluss.
-            if opts.exclude_tainted {
-                allowed -= &state.tainted;
-            }
+    /// Wie [`Self::build`], prüft aber nur die übergebenen `slots` (`B-704`): Kosten hängen von
+    /// der Zahl der Slots ab, nicht von der Größe der Collection. Das Ergebnis gleicht
+    /// `build(..).allowed ∩ slots` ohne Metadatenfilter.
+    pub(crate) fn build_points(
+        pin: SnapshotGuard,
+        view: Arc<CollectionView>,
+        principal: &Principal,
+        gate: Arc<ErasureGate>,
+        opts: ScopeOpts,
+        slots: &[ChunkSlot],
+    ) -> Result<Self> {
+        pin.check_valid()?;
+        let seq = pin.commit_seq();
+        let reader = view.enter(seq);
 
-            // G1-gesperrte Slots (ErasureGate).
-            let blocked = gate.blocked_bitmap(principal.tenant, view.col, view.gen);
-            allowed -= &blocked;
+        let max_slot = view.next_slot.load(std::sync::atomic::Ordering::Acquire);
+        let visible: RoaringBitmap = slots
+            .iter()
+            .filter(|s| s.0 < max_slot && view.vis.visible(**s, seq))
+            .map(|s| s.0)
+            .collect();
 
-            // Metadatenfilter vor Score und Top-k (`E-2`).
-            if let Some(expr) = filter {
-                allowed = state.metadata.eval(expr, &allowed);
-            }
-        }
+        let allowed = apply_rules(&view, principal, &gate, opts, None, visible);
+        Ok(Self::assemble(
+            pin, reader, view, gate, principal, opts, allowed,
+        ))
+    }
 
-        Ok(Self {
-            seq,
+    fn assemble(
+        pin: SnapshotGuard,
+        reader: ReaderGuard,
+        view: Arc<CollectionView>,
+        gate: Arc<ErasureGate>,
+        principal: &Principal,
+        opts: ScopeOpts,
+        allowed: RoaringBitmap,
+    ) -> Self {
+        Self {
+            seq: pin.commit_seq(),
             tenant: principal.tenant,
             allowed,
             exclude_tainted: opts.exclude_tainted,
@@ -132,7 +150,7 @@ impl QueryScope {
             principal: principal.clone(),
             _pin: pin,
             _reader: reader,
-        })
+        }
     }
 
     /// Prüft vor einem Zugriff, ob der Pin abgelaufen ist (`D-103`).
@@ -159,4 +177,41 @@ impl QueryScope {
     pub fn contains_slot(&self, slot: contextra_types::ChunkSlot) -> bool {
         self.allowed.contains(slot.0)
     }
+}
+
+/// Die Zugriffsregeln des `QueryScope` in **einer** Funktion (`B-704`): ACL (`D-54`),
+/// Taint-Ausschluss, G1-Sperre und Metadatenfilter (`E-2`). `visible` sind die am Lesestand
+/// sichtbaren Kandidaten (alle Slots in `build`, nur die angefragten in `build_points`).
+fn apply_rules(
+    view: &CollectionView,
+    principal: &Principal,
+    gate: &ErasureGate,
+    opts: ScopeOpts,
+    filter: Option<&FilterExpr>,
+    mut allowed: RoaringBitmap,
+) -> RoaringBitmap {
+    let state = view.state.read();
+
+    // ACL: Dokumente ohne Label oder mit einem Label des Principals.
+    let mut acl_allowed = &allowed & &state.no_acl;
+    for label in &principal.labels {
+        if let Some(bm) = state.acl_by_label.get(label.as_ref()) {
+            acl_allowed |= &allowed & bm;
+        }
+    }
+    allowed = acl_allowed;
+
+    if opts.exclude_tainted {
+        allowed -= &state.tainted;
+    }
+
+    // G1-gesperrte Slots (ErasureGate).
+    let blocked = gate.blocked_bitmap(principal.tenant, view.col, view.gen);
+    allowed -= &blocked;
+
+    // Metadatenfilter vor Score und Top-k (`E-2`).
+    if let Some(expr) = filter {
+        allowed = state.metadata.eval(expr, &allowed);
+    }
+    allowed
 }

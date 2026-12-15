@@ -3,6 +3,7 @@
 //! **Zweck:** `Engine::open` / `Engine::close` — Komposition von `LsmStorage`,
 //! `EngineApplier`, `ErasureGate` und `CollectionHandle` (`SPEC §4`, `AP-4`).
 
+use std::num::NonZeroUsize;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -33,6 +34,9 @@ use crate::erasure::{ErasureConfig, ErasureGate};
 pub struct EngineConfig {
     pub lsm: LsmConfig,
     pub erasure: ErasureConfig,
+    /// Obergrenze gleichzeitiger Suchen (`B-704`). `None` heißt
+    /// `std::thread::available_parallelism()`, ersatzweise 1.
+    pub max_concurrent_searches: Option<NonZeroUsize>,
 }
 
 impl EngineConfig {
@@ -41,6 +45,7 @@ impl EngineConfig {
         Self {
             lsm,
             erasure: ErasureConfig::default(),
+            max_concurrent_searches: None,
         }
     }
 
@@ -61,6 +66,12 @@ impl EngineConfig {
         self
     }
 
+    /// Begrenzt die Zahl gleichzeitiger Suchen (`B-704`).
+    pub fn with_max_concurrent_searches(mut self, n: NonZeroUsize) -> Self {
+        self.max_concurrent_searches = Some(n);
+        self
+    }
+
     /// Setzt den Durability-Modus des WAL.
     pub fn with_durability(mut self, mode: contextra_store::lsm::DurabilityMode) -> Self {
         self.lsm.durability_mode = mode;
@@ -76,6 +87,7 @@ pub struct Engine {
     erasure_config: ErasureConfig,
     install_key: Arc<InstallKey>,
     doc_locks: Arc<DocLocks>,
+    search_slots: Arc<tokio::sync::Semaphore>,
 }
 
 impl Engine {
@@ -102,6 +114,10 @@ impl Engine {
         let storage = Arc::new(storage);
         reload_manifests(&storage, &applier).await?;
         let erasure_gate = Arc::new(ErasureGate::new());
+        let search_limit = config.max_concurrent_searches.map_or_else(
+            || std::thread::available_parallelism().map_or(1, NonZeroUsize::get),
+            NonZeroUsize::get,
+        );
 
         Ok(Self {
             storage,
@@ -110,6 +126,7 @@ impl Engine {
             erasure_config: config.erasure,
             install_key,
             doc_locks: Arc::new(DocLocks::new()),
+            search_slots: Arc::new(tokio::sync::Semaphore::new(search_limit)),
         })
     }
 
@@ -264,6 +281,7 @@ impl Engine {
             erasure_config: self.erasure_config.clone(),
             install_key: Arc::clone(&self.install_key),
             doc_locks: Arc::clone(&self.doc_locks),
+            search_slots: Arc::clone(&self.search_slots),
         }
     }
 

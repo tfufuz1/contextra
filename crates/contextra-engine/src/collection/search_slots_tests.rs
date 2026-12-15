@@ -1,0 +1,281 @@
+//! `B-704`: Suche vom Tokio-Executor nehmen. Modultests, sie brauchen die Sicht.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroUsize;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use contextra_store::record::{ManifestSource, RecordFlags};
+use contextra_store::LsmConfig;
+use contextra_types::{ChunkSlot, CollectionName, ContextraError, DocKey, TenantId};
+use proptest::prelude::*;
+
+use super::*;
+use crate::{DocumentWrite, Engine, EngineConfig, ExpectedVersion, IngestChunk, SearchQuery};
+
+fn doc_write(
+    name: &CollectionName,
+    key: &str,
+    acl: &[&str],
+    tainted: bool,
+    text: &str,
+) -> DocumentWrite {
+    DocumentWrite {
+        collection: name.clone(),
+        doc_key: DocKey::try_new(key.as_bytes().to_vec()).unwrap(),
+        chunks: vec![IngestChunk {
+            chunk_index: 0,
+            section_id: "s".to_string(),
+            text: text.to_string(),
+            vector: None,
+            metadata: BTreeMap::new(),
+            flags: RecordFlags::new(tainted, 0),
+        }],
+        source: ManifestSource {
+            uri: format!("mem://{key}"),
+            mime: "text/plain".to_string(),
+            pages: 1,
+        },
+        acl_labels: acl
+            .iter()
+            .map(|s| Box::<str>::from(*s))
+            .collect::<BTreeSet<_>>(),
+        expected_version: ExpectedVersion::Any,
+        embedding_fingerprint: Vec::new(),
+        ingested_at_ms: 0,
+    }
+}
+
+async fn setup(limit: usize) -> (tempfile::TempDir, Engine, CollectionHandle, CollectionName) {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = EngineConfig::new(LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    })
+    .with_max_concurrent_searches(NonZeroUsize::new(limit).unwrap());
+    let engine = Engine::open(cfg).await.unwrap();
+    let name = CollectionName::try_new("default").unwrap();
+    let col = engine
+        .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+        .await
+        .unwrap();
+    (dir, engine, col, name)
+}
+
+fn text_query(k: usize) -> SearchQuery {
+    let mut q = SearchQuery::new(TenantId::SYSTEM, k);
+    q.text = Some("hallo".to_string());
+    q
+}
+
+/// Hält die Schreibsperre der Sicht in einem eigenen Thread, bis `release` gesendet wird.
+/// Liefert erst zurück, wenn die Sperre gehalten wird.
+fn hold_view_lock(
+    view: Arc<crate::apply::views::CollectionView>,
+) -> (mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    let (held_tx, held_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let handle = std::thread::spawn(move || {
+        let guard = view.state.write();
+        held_tx.send(()).unwrap();
+        // Blockiert, bis freigegeben oder der Sender fällt.
+        let _ = release_rx.recv();
+        drop(guard);
+    });
+    held_rx.recv().unwrap();
+    (release_tx, handle)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn suche_blockiert_executor_nicht() {
+    let (_dir, _engine, col, name) = setup(4).await;
+    col.insert(doc_write(&name, "d", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let view = col.applier.view(col.tenant, col.col).unwrap();
+    let (release, thread) = hold_view_lock(view);
+
+    // Die Sperre fällt nach 500 ms; der 10-ms-Takt darf bis dahin nicht stehen.
+    let freigabe = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        release.send(()).unwrap();
+    });
+
+    let search = col.search(text_query(3));
+    tokio::pin!(search);
+    let mut ticks = 0u32;
+    let res = loop {
+        tokio::select! {
+            r = &mut search => break r,
+            () = tokio::time::sleep(Duration::from_millis(10)) => ticks += 1,
+        }
+    };
+    res.unwrap();
+    freigabe.join().unwrap();
+    thread.join().unwrap();
+    assert!(
+        ticks >= 20,
+        "Executor stand still: nur {ticks} Takte während die Sicht gesperrt war"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn platz_gehoert_dem_blocking_task() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let view = col.applier.view(col.tenant, col.col).unwrap();
+    let (release, thread) = hold_view_lock(view);
+
+    let c = col.clone();
+    let first = tokio::spawn(async move { c.search(text_query(3)).await });
+    // Warten, bis die Suche den Platz hält.
+    for _ in 0..200 {
+        if col.search_slots.available_permits() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(col.search_slots.available_permits(), 0);
+    // Zeit, damit der Blocking-Task wirklich auf der gesperrten Sicht hängt.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    first.abort();
+    let _ = first.await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        col.search_slots.available_permits(),
+        0,
+        "Platz nach Abbruch des Aufrufers zu früh frei"
+    );
+
+    release.send(()).unwrap();
+    thread.join().unwrap();
+    for _ in 0..400 {
+        if col.search_slots.available_permits() == 1 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("Platz nach Ende des Blocking-Tasks nicht frei");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wartende_suche_haelt_keinen_pin() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d0", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let view = col.applier.view(col.tenant, col.col).unwrap();
+
+    let held = Arc::clone(&col.search_slots).acquire_owned().await.unwrap();
+    let c = col.clone();
+    let waiting = tokio::spawn(async move { c.search(text_query(3)).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!waiting.is_finished(), "Suche hätte warten müssen");
+
+    // Neue Commits während des Wartens; der Lesestand der Suche darf nicht festhängen.
+    for i in 1..4 {
+        col.insert(doc_write(&name, &format!("d{i}"), &[], false, "hallo welt"))
+            .await
+            .unwrap();
+        assert!(
+            view.oldest_reader().is_none(),
+            "wartende Suche hat einen Lesestand angemeldet"
+        );
+    }
+    let head = col.storage.pin_current().commit_seq();
+
+    drop(held);
+    let res = waiting.await.unwrap().unwrap();
+    assert!(
+        res.seq >= head,
+        "Suche las den Stand vor dem Warten ({:?} < {head:?})",
+        res.seq
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fremder_mandant_wartet_nicht() {
+    let (_dir, _engine, col, _name) = setup(1).await;
+    let _held = Arc::clone(&col.search_slots).acquire_owned().await.unwrap();
+    let fremd = TenantId::try_new(2).unwrap();
+    let q = SearchQuery::new(fremd, 3);
+    let res = tokio::time::timeout(Duration::from_secs(2), col.search(q))
+        .await
+        .expect("fremder Mandant wartet auf einen Platz");
+    assert!(matches!(res, Err(ContextraError::NotFound(_))));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    /// `build_points(slots)` gleicht `build().allowed ∩ slots`.
+    #[test]
+    fn punktpruefung_gleicht_vollem_scope(
+        docs in prop::collection::vec((0u8..3, any::<bool>(), any::<bool>()), 1..7),
+        label_mask in 0u8..4,
+        exclude_tainted in any::<bool>(),
+        block_mask in any::<u16>(),
+        pick_mask in any::<u16>(),
+    ) {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let (_dir, _engine, col, name) = setup(2).await;
+            for (i, (acl, tainted, _)) in docs.iter().enumerate() {
+                let labels: &[&str] = match acl {
+                    0 => &[],
+                    1 => &["a"],
+                    _ => &["b"],
+                };
+                col.insert(doc_write(&name, &format!("d{i}"), labels, *tainted, "hallo"))
+                    .await
+                    .unwrap();
+            }
+            for (i, (_, _, deleted)) in docs.iter().enumerate() {
+                if *deleted {
+                    let k = DocKey::try_new(format!("d{i}").into_bytes()).unwrap();
+                    col.delete(&k, ExpectedVersion::Any).await.unwrap();
+                }
+            }
+            let view = col.applier.view(col.tenant, col.col).unwrap();
+            let max_slot = view.next_slot.load(std::sync::atomic::Ordering::Acquire);
+            let blocked: Vec<ChunkSlot> = (0..max_slot)
+                .filter(|s| block_mask & (1 << (s % 16)) != 0)
+                .map(ChunkSlot)
+                .collect();
+            col.erasure_gate
+                .block_slots(col.tenant, col.col, view.gen, &blocked);
+
+            let mut principal = Principal::for_tenant(TenantId::SYSTEM);
+            if label_mask & 1 != 0 {
+                principal.labels.insert("a".into());
+            }
+            if label_mask & 2 != 0 {
+                principal.labels.insert("b".into());
+            }
+            let opts = ScopeOpts { exclude_tainted };
+
+            let full = col.build_scope(&principal, None, opts).unwrap();
+            // Auch Slots hinter dem Ende der Sicht anfragen.
+            let slots: Vec<ChunkSlot> = (0..max_slot + 2)
+                .filter(|s| pick_mask & (1 << (s % 16)) != 0)
+                .map(ChunkSlot)
+                .collect();
+            let points = col
+                .build_points_scope(col.storage.pin_current(), &principal, opts, &slots)
+                .unwrap();
+
+            let wanted: roaring::RoaringBitmap = slots.iter().map(|s| s.0).collect();
+            let expected = full.allowed() & &wanted;
+            prop_assert_eq!(points.allowed(), &expected);
+            Ok(())
+        })?;
+    }
+}

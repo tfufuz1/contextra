@@ -6,6 +6,8 @@
 
 mod doc_locks;
 mod purge;
+#[cfg(test)]
+mod search_slots_tests;
 pub use purge::ErasureMarks;
 
 pub(crate) use doc_locks::DocLocks;
@@ -124,6 +126,8 @@ pub struct CollectionHandle {
     pub(crate) install_key: Arc<InstallKey>,
     /// Schreibsperre je Dokument (`B-706`); von der `Engine` geteilt.
     pub(crate) doc_locks: Arc<DocLocks>,
+    /// Begrenzt gleichzeitige Suchen (`B-704`); von der `Engine` geteilt.
+    pub(crate) search_slots: Arc<tokio::sync::Semaphore>,
 }
 
 impl CollectionHandle {
@@ -335,16 +339,20 @@ impl CollectionHandle {
         opts: ScopeOpts,
     ) -> Result<LoadedDocument> {
         self.ensure_open()?;
-        let scope = self.build_scope(principal, None, opts)?;
-        scope.check_not_expired()?;
+        self.check_tenant(principal)?;
+        // Pin zuerst, dann Manifest am Stand des Pins, dann Punktprüfung (`B-704`): kein
+        // Aufbau der Sichtbarkeit der ganzen Collection auf dem Executor.
+        let pin = self.storage.pin_current();
+        pin.check_valid()?;
+        let seq = pin.commit_seq();
 
-        // Manifest am Snapshot des Scopes lesen, nicht aus der Sicht: Die Sicht trägt evtl.
-        // schon das Manifest eines späteren Commits, dessen neue Slots unter `scope.seq`
+        // Manifest am Snapshot des Pins lesen, nicht aus der Sicht: Die Sicht trägt evtl.
+        // schon das Manifest eines späteren Commits, dessen neue Slots unter `seq`
         // noch unsichtbar sind; `get` meldete dann während eines `upsert` `NotFound`.
         let m_key = manifest_key(self.tenant, self.col, doc_key);
         let Some(raw_manifest) = self
             .storage
-            .get_at_seq_tracked(TxId::new(0), &m_key, scope.seq.as_u64())
+            .get_at_seq_tracked(TxId::new(0), &m_key, seq.as_u64())
             .await?
         else {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
@@ -354,6 +362,8 @@ impl CollectionHandle {
         if !principal.allows(&manifest.acl_labels) {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         }
+        let scope = self.build_points_scope(pin, principal, opts, &manifest.chunk_slots)?;
+        scope.check_not_expired()?;
 
         let visible_slots: Vec<ChunkSlot> = manifest
             .chunk_slots
@@ -442,11 +452,11 @@ impl CollectionHandle {
         opts: ScopeOpts,
     ) -> Result<ExplainResponse> {
         self.ensure_open()?;
-        let scope = self.build_scope(principal, None, opts)?;
-        scope.check_not_expired()?;
-
+        self.check_tenant(principal)?;
+        let pin = self.storage.pin_current();
+        let view = self.scope_view();
         let manifest = {
-            let state = scope.view.state.read();
+            let state = view.state.read();
             state.manifests.get(doc_key).cloned()
         };
         let Some(manifest) = manifest else {
@@ -455,6 +465,8 @@ impl CollectionHandle {
         if !principal.allows(&manifest.acl_labels) {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         }
+        let scope = self.build_points_scope(pin, principal, opts, &manifest.chunk_slots)?;
+        scope.check_not_expired()?;
 
         let visible_slots: Vec<ChunkSlot> = manifest
             .chunk_slots
@@ -480,11 +492,23 @@ impl CollectionHandle {
     pub async fn search(&self, query: SearchQuery) -> Result<SearchResponse> {
         self.ensure_open()?;
         self.validate_query(&query)?;
-        let scope = self.build_scope(&query.principal, query.filter.as_ref(), query.scope_opts)?;
+        // Fremder Mandant: `NotFound` sofort, auch bei belegter Grenze (`EN-2`).
+        self.check_tenant(&query.principal)?;
         // k ≤ MAX_SEARCH_K, daher kein Überlauf; saturating nur als zweite Linie.
         let candidate_k = query.k.saturating_mul(4).max(50);
 
+        // Warten ohne Pin (`B-704`): Der Platz geht in den Blocking-Task über. Bricht der
+        // Aufrufer ab, bleibt er belegt, bis der Task endet.
+        let permit = Arc::clone(&self.search_slots)
+            .acquire_owned()
+            .await
+            .map_err(|_| ContextraError::Closed)?;
+        let this = self.clone();
+
         let (scope, fused, degraded) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let _slot = permit;
+            let scope =
+                this.build_scope(&query.principal, query.filter.as_ref(), query.scope_opts)?;
             scope.check_not_expired()?;
             // Der Applier läuft ohne Tokio-Laufzeit; den Hintergrundaufbau stößt die Suche an.
             // Hier (Blocking-Pool) ist das Handle vorhanden, unter `rayon::join` nicht.
@@ -792,14 +816,9 @@ impl CollectionHandle {
     ) -> Result<QueryScope> {
         // I-ENG-9: Der Handle besitzt den Mandanten; ein fremder Principal sieht nichts
         // und erfährt auch nicht, ob die Collection existiert (`EN-2`).
-        if principal.tenant != self.tenant {
-            return Err(ContextraError::NotFound("collection".into()));
-        }
+        self.check_tenant(principal)?;
         let pin = self.storage.pin_current();
-        let view = self.applier.view(self.tenant, self.col).unwrap_or_else(|| {
-            self.applier
-                .get_or_create_view(self.tenant, self.col, GenerationId(0))
-        });
+        let view = self.scope_view();
         QueryScope::build(
             pin,
             view,
@@ -807,6 +826,40 @@ impl CollectionHandle {
             principal,
             Arc::clone(&self.erasure_gate),
             opts,
+        )
+    }
+
+    /// Mandantenprüfung (`I-ENG-9`): kein Warten, keine Auskunft über die Collection.
+    fn check_tenant(&self, principal: &Principal) -> Result<()> {
+        if principal.tenant != self.tenant {
+            return Err(ContextraError::NotFound("collection".into()));
+        }
+        Ok(())
+    }
+
+    /// Sicht der Collection; fehlt sie noch, entsteht die leere Sicht der Generation 0.
+    fn scope_view(&self) -> Arc<crate::apply::views::CollectionView> {
+        self.applier.view(self.tenant, self.col).unwrap_or_else(|| {
+            self.applier
+                .get_or_create_view(self.tenant, self.col, GenerationId(0))
+        })
+    }
+
+    /// Scope nur über die Slots eines Dokuments (`get`, `explain`).
+    fn build_points_scope(
+        &self,
+        pin: contextra_store::txn::SnapshotGuard,
+        principal: &Principal,
+        opts: ScopeOpts,
+        slots: &[ChunkSlot],
+    ) -> Result<QueryScope> {
+        QueryScope::build_points(
+            pin,
+            self.scope_view(),
+            principal,
+            Arc::clone(&self.erasure_gate),
+            opts,
+            slots,
         )
     }
 
