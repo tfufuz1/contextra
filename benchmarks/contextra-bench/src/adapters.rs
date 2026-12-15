@@ -4,7 +4,9 @@
 //! Reine Schnittstellendefinitionen zur späteren Anbindung und vergleichenden
 //! Evaluierung gegen Drittsysteme (Tantivy für BM25, LanceDB für Vektorsuche).
 //!
-//! Enthält KEINE neuen externen Abhängigkeiten (zero-dependency sketch).
+//! Es gibt bewusst KEINE Platzhalter-Implementierungen (B-15): ein Adapter
+//! für Drittsysteme entsteht erst zusammen mit der echten Anbindung.
+//! Enthält KEINE externen Abhängigkeiten.
 
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -69,100 +71,60 @@ pub trait VectorEngineAdapter: Send + Sync {
         -> Result<Vec<EngineHit>, Self::Error>;
 }
 
-/// Skizze eines Tantivy-Adapters (Vorbereitung für spätere Feature-Gated Implementierung)
-pub struct TantivyAdapterSketch {
-    pub index_path: String,
-    pub is_initialized: bool,
-}
-
-impl TantivyAdapterSketch {
-    pub fn new(index_path: impl Into<String>) -> Self {
-        Self {
-            index_path: index_path.into(),
-            is_initialized: false,
-        }
-    }
-}
-
-impl FullTextEngineAdapter for TantivyAdapterSketch {
-    type Error = String;
-
-    fn name(&self) -> &'static str {
-        "tantivy-external-adapter"
-    }
-
-    fn index_batch(&mut self, docs: &[BenchmarkDocument]) -> Result<Duration, Self::Error> {
-        if !self.is_initialized {
-            self.is_initialized = true;
-        }
-        let _ = docs;
-        Ok(Duration::from_millis(10))
-    }
-
-    fn search(&self, _query: &str, _top_k: usize) -> Result<Vec<EngineHit>, Self::Error> {
-        Ok(Vec::new())
-    }
-
-    fn commit(&mut self) -> Result<(), Self::Error> {
-        Ok(())
-    }
-}
-
-/// Skizze eines LanceDB-Adapters (Vorbereitung für spätere Feature-Gated Implementierung)
-pub struct LanceDbAdapterSketch {
-    pub uri: String,
-    pub table_name: String,
-    pub dimension: usize,
-}
-
-impl LanceDbAdapterSketch {
-    pub fn new(uri: impl Into<String>, table_name: impl Into<String>, dimension: usize) -> Self {
-        Self {
-            uri: uri.into(),
-            table_name: table_name.into(),
-            dimension,
-        }
-    }
-}
-
-impl VectorEngineAdapter for LanceDbAdapterSketch {
-    type Error = String;
-
-    fn name(&self) -> &'static str {
-        "lancedb-external-adapter"
-    }
-
-    fn dimension(&self) -> usize {
-        self.dimension
-    }
-
-    fn insert_vectors(&mut self, docs: &[BenchmarkDocument]) -> Result<Duration, Self::Error> {
-        let _ = docs;
-        Ok(Duration::from_millis(25))
-    }
-
-    fn search_knn(
-        &self,
-        _query_vector: &[f32],
-        _top_k: usize,
-    ) -> Result<Vec<EngineHit>, Self::Error> {
-        Ok(Vec::new())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_adapter_sketches_basic_contract() {
-        let mut tantivy = TantivyAdapterSketch::new("/tmp/tantivy_idx");
-        assert_eq!(tantivy.name(), "tantivy-external-adapter");
-        assert!(tantivy.commit().is_ok());
+    /// Echte (nur testlokale) Referenzimplementierung: zählt Dokumente und
+    /// findet sie über Teilstring-Treffer. Täuscht keinen Erfolg vor.
+    #[derive(Default)]
+    struct MemEngine {
+        docs: Vec<BenchmarkDocument>,
+    }
 
-        let mut lancedb = LanceDbAdapterSketch::new("/tmp/lance_data", "vectors", 128);
-        assert_eq!(lancedb.name(), "lancedb-external-adapter");
-        assert_eq!(lancedb.dimension(), 128);
-        assert!(lancedb.insert_vectors(&[]).is_ok());
+    impl FullTextEngineAdapter for MemEngine {
+        type Error = String;
+
+        fn name(&self) -> &'static str {
+            "mem-test"
+        }
+
+        fn index_batch(&mut self, docs: &[BenchmarkDocument]) -> Result<Duration, String> {
+            self.docs.extend_from_slice(docs);
+            Ok(Duration::ZERO)
+        }
+
+        fn search(&self, query: &str, top_k: usize) -> Result<Vec<EngineHit>, String> {
+            Ok(self
+                .docs
+                .iter()
+                .filter(|d| d.body.contains(query))
+                .take(top_k)
+                .map(|d| EngineHit {
+                    doc_id: d.id.clone(),
+                    score: 1.0,
+                })
+                .collect())
+        }
+
+        fn commit(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn adapter_trait_liefert_nur_echte_treffer() -> Result<(), String> {
+        let mut e = MemEngine::default();
+        let doc = BenchmarkDocument {
+            id: "d1".into(),
+            title: "t".into(),
+            body: "Straßenbahnhaltestelle".into(),
+            vector: None,
+        };
+        e.index_batch(&[doc])?;
+        e.commit()?;
+        assert_eq!(e.search("Straßenbahn", 5)?.len(), 1);
+        assert!(e.search("Fehlanzeige", 5)?.is_empty());
+        Ok(())
     }
 }
