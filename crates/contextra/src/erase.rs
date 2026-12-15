@@ -46,6 +46,7 @@ pub enum DiskCheck {
 /// Nachweis von [`Contextra::delete_source`](crate::Contextra::delete_source) und
 /// [`Contextra::purge`](crate::Contextra::purge).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct EraseReport {
     /// `Retired`: nur ausgeblendet. `Purged`: physisch entfernt. `Purging`: noch Reste.
     pub stage: EraseStage,
@@ -63,6 +64,7 @@ pub struct EraseReport {
 
 /// Ergebnis von [`verify_erased`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct VerifyReport {
     /// `Purged`, wenn `disk_check` sauber (`Clean`) ist, sonst `Purging`.
     pub stage: EraseStage,

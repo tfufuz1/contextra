@@ -10,7 +10,8 @@ use contextra_store::{wal::mfw5::inspect_wal_dir, StoreEnv};
 use contextra_types::ContextraError;
 
 /// Befund eines einzelnen WAL-Segments.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct WalSegment {
     /// Segment-ID.
     pub seg_id: u32,

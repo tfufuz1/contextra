@@ -41,6 +41,7 @@ const MAX_KEY_BYTES: usize = 256;
 
 /// Ergebnis von [`Contextra::ingest_path`](crate::Contextra::ingest_path).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct IngestReport {
     /// Neu aufgenommene Quellen.
     pub added: u32,
@@ -55,7 +56,8 @@ pub struct IngestReport {
 }
 
 /// Eine nicht aufgenommene Datei.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SkippedFile {
     pub path: String,
     pub reason: String,

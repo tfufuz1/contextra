@@ -58,7 +58,8 @@ pub use provider::ProviderStatus;
 pub use wal::{wal_inspect, WalSegment};
 
 /// Ergebnis von [`Contextra::doctor`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DoctorReport {
     /// Anzahl der Collections dieses Tenants.
     pub collections: usize,
