@@ -559,7 +559,7 @@ pub struct FusedFlushArtifacts {
     /// Persistierte Sichtbarkeitstabelle (`vis_table-<seq>.bin`).
     pub vis_table_file: Option<String>,
     /// `CSG2`-Segmente (Vektor, Text, Sichtbarkeit), je Datei `<= max_rewrite_file_bytes`
-    /// (`WPS-02`, `store_format` 7, PLAN §3.3).
+    /// (`WPS-02`, `store_format` 7 (Historie; aktuell 8), PLAN §3.3).
     pub segments: Vec<SegmentRef>,
     /// HNSW-Snapshots `(covered_slots, filename)`, einer je Collection-Generation (ST-13).
     pub hnsw_snapshots: Vec<(u32, String)>,
@@ -683,7 +683,7 @@ pub enum ManifestEntry {
     },
     /// A WAL high-water-mark entry recording the valid WAL-tail HMAC at flush/checkpoint time.
     WalCheckpoint { hmac: [u8; 32] },
-    /// Canonical store format marker (`store_format = 7` ab `WPS-02`, `D-92`).
+    /// Canonical store format marker (`store_format = 8` ab `WPS-02`, `D-92`).
     StoreFormat { version: u32 },
     /// Checkpoint-Anker vor dem Löschen versiegelter `MFW5`-Segmente (`I-12`, `D-81`).
     WalCheckpointV5(crate::wal::mfw5::WalCheckpoint),

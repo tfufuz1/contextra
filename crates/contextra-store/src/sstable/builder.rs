@@ -506,6 +506,23 @@ impl SstableBuilder {
         let _ = self.vfs.remove_file(&self.tmp_path);
     }
 
+    /// Versiegelt einen Metadatenabschnitt (ohne Schlüssel unverändert); bei Fehler wird der
+    /// Builder vergiftet und die Temp-Datei entfernt.
+    fn seal_section(
+        &mut self,
+        class: crate::sealed_blob::BlobClass,
+        plain: &[u8],
+    ) -> Result<Vec<u8>> {
+        match crate::sealed_blob::seal(self.key_manager.as_deref(), class, plain) {
+            Ok(v) => Ok(v),
+            Err(e) => {
+                self.poisoned = true;
+                self.discard_tmp();
+                Err(e)
+            }
+        }
+    }
+
     /// Finalizes the SSTable and returns metadata.
     pub async fn finish(mut self) -> Result<SstableMetadata> {
         if self.poisoned {
@@ -533,7 +550,11 @@ impl SstableBuilder {
             index_builder.put_u64_le(*offset);
         }
 
-        let index_bytes = index_builder.freeze();
+        // `B-21`/`SB-22`: Mit Schlüssel liegen Blockgrenzen nicht im Klartext (CRC über die Hülle).
+        let index_bytes = Bytes::from(self.seal_section(
+            crate::sealed_blob::BlobClass::SstIndex,
+            &index_builder.freeze(),
+        )?);
 
         // Add CRC to index
         let index_crc = crc32fast::hash(&index_bytes);
@@ -553,7 +574,9 @@ impl SstableBuilder {
 
         // SPECCED: Write the whole-SSTable Bloom filter
         let bloom_offset = self.offset;
-        let bloom_data = self.bloom_filter.to_bytes();
+        let bloom_plain = self.bloom_filter.to_bytes();
+        let bloom_data =
+            self.seal_section(crate::sealed_blob::BlobClass::SstBloom, &bloom_plain)?;
 
         // Add CRC to bloom
         let bloom_crc = crc32fast::hash(&bloom_data);

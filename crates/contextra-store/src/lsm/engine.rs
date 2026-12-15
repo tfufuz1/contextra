@@ -4,6 +4,7 @@
 //! (`WAL-Writer-Aktor -> Applier-Task`) gemäß `SPEC §6.9`.
 
 use super::actor::Mfw5PipelineHandle;
+use super::catalog_state::SourceRecord;
 use super::config::LsmConfig;
 use super::guard::LsmState;
 use super::ops::read;
@@ -16,7 +17,6 @@ use bytes::Bytes;
 use contextra_ports::{
     CommitApplier, CommitOutcome, CommitRequest, KvPair, ResourceTracker, StorageEngine,
 };
-use super::catalog_state::SourceRecord;
 use contextra_types::{CatalogColId, CommitSeq, ContextraError, DocKey, Result, TenantId};
 
 use std::sync::atomic::Ordering;

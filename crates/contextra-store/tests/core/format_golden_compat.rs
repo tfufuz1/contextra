@@ -522,3 +522,45 @@ fn format_golden_csg2_v2_vector_sq8_region() {
             .all(|&b| b == 0));
     }
 }
+
+// ---------------------------------------------------------------- Format 8 (B-20, B-21, D-175)
+
+/// B-21: SST mit versiegeltem Index und Bloom (`CSB1`, V5-Trailer). Mit Schlüssel lesbar,
+/// ohne Schlüssel fail-closed, und die Schlüsselgrenzen stehen nicht im Klartext.
+#[tokio::test]
+async fn format_golden_sst_sealed_index_reads_with_key_only() {
+    let name = "sst_mfsx_v5_sealed.sst";
+    let bytes = read_golden(name);
+    assert!(
+        !bytes.windows(10).any(|w| w == b"golden-key"),
+        "Schlüsselgrenzen dürfen nicht im Klartext stehen"
+    );
+    // Der Dateischlüssel wird aus dem Dateinamen abgeleitet: Name wie bei der Erzeugung.
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join(name);
+    std::fs::write(&path, &bytes).expect("write sst");
+    let km = Arc::new(KeyManager::try_new(PASSPHRASE, &SALT).expect("key manager"));
+    let reader =
+        SstableReader::open_with_key_manager(&path, Arc::new(BlockCache::new(10)), Some(km))
+            .await
+            .expect(name);
+    assert_eq!(reader.iter().await.expect(name).len(), 5);
+    let (found, ..) = reader
+        .get(b"golden-key-3")
+        .await
+        .expect(name)
+        .expect("key present");
+    assert_eq!(found.as_ref(), b"wert-3");
+    assert!(open_sst(&path).await.is_err(), "ohne Schlüssel fail-closed");
+}
+
+/// B-20: Katalog-Snapshot `ACT7` (Quelle `Retired` mit Slots) bleibt dekodierbar.
+#[test]
+fn format_golden_actor_state_act7_decodes() {
+    use contextra_store::lsm::catalog_state::CatalogState;
+    let bytes = read_golden("actor_state_act7.bin");
+    assert_eq!(bytes.get(..4), Some(&b"ACT7"[..]));
+    let state = CatalogState::decode(&bytes).expect("ACT7 decode");
+    let again = state.encode().expect("encode");
+    assert_eq!(again, bytes, "Re-Encode muss byte-identisch sein");
+}

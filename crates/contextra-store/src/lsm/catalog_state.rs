@@ -1038,7 +1038,11 @@ mod tests {
         s.apply_batch(&[put_manifest(&[0], None)]).unwrap();
         assert!(s.mark_purged(t(), CatalogColId(1), &dk()).is_err());
         assert!(s
-            .mark_purged(t(), CatalogColId(1), &DocKey::try_new(b"x".to_vec()).unwrap())
+            .mark_purged(
+                t(),
+                CatalogColId(1),
+                &DocKey::try_new(b"x".to_vec()).unwrap()
+            )
             .is_err());
     }
 

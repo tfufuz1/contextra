@@ -1,4 +1,4 @@
-//! Segmentcontainer `CSG2` (`WPS-02`, `PLAN.md` §3.2, `store_format = 7`).
+//! Segmentcontainer `CSG2` (`WPS-02`, `PLAN.md` §3.2, `store_format = 8`).
 //!
 //! Blockweise geprüfter, 64-Byte-ausgerichteter Container für abgeleitete Segmente
 //! (Vektor, Text, Sichtbarkeit) mit optionaler blockweiser AEAD-Verschlüsselung.

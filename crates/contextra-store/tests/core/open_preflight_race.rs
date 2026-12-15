@@ -1,6 +1,6 @@
 //! SB-28 (`D-92`, `R-4`): Open-Vorprüfung und Neuanlage des MANIFEST.
 //!
-//! - Ein neues MANIFEST entsteht atomar samt `store_format = 7`; ein Abbruch mitten in der
+//! - Ein neues MANIFEST entsteht atomar samt `store_format = 8`; ein Abbruch mitten in der
 //!   Neuanlage hinterlässt kein dauerhaft unöffenbares Verzeichnis.
 //! - Die Vorprüfung vor der Verzeichnissperre (Format, `keys.hdr`) schützt nur das Verzeichnis
 //!   bei Ablehnung (`D-92`). Maßgeblich ist die Prüfung unter der Sperre: ein Befund aus der

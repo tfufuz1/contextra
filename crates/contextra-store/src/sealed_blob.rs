@@ -1,4 +1,5 @@
-//! AEAD-Hülle für abgeleitete Einzeldateien (`actor_state-*`, `time_index-*`), WPS-09 Teil B (E-2).
+//! AEAD-Hülle für abgeleitete Einzeldateien (`actor_state-*`, `time_index-*`) und für die
+//! Index- und Bloom-Abschnitte von SSTables (`B-21`), WPS-09 Teil B (E-2).
 //!
 //! In verschlüsselten Stores liegt keine dieser Dateien im Klartext. Aufbau:
 //! `b"CSB1" | class:u8 | nonce[12] | tag[16] | ciphertext`. Schlüssel ist ein HKDF-Teilschlüssel
@@ -23,6 +24,10 @@ pub(crate) enum BlobClass {
     ActorState,
     /// `time_index-<seq>.bin`
     TimeIndex,
+    /// Indexabschnitt einer SSTable (Blockgrenzen = Schlüssel im Klartext, `SB-22`, `B-21`).
+    SstIndex,
+    /// Bloom-Abschnitt einer SSTable (Mitgliedschafts-Orakel, `SB-22`, `B-21`).
+    SstBloom,
 }
 
 impl BlobClass {
@@ -30,6 +35,8 @@ impl BlobClass {
         match self {
             Self::ActorState => 1,
             Self::TimeIndex => 2,
+            Self::SstIndex => 3,
+            Self::SstBloom => 4,
         }
     }
 
@@ -37,6 +44,8 @@ impl BlobClass {
         match self {
             Self::ActorState => b"contextra/blob/actor_state/v1",
             Self::TimeIndex => b"contextra/blob/time_index/v1",
+            Self::SstIndex => b"contextra/blob/sst_index/v1",
+            Self::SstBloom => b"contextra/blob/sst_bloom/v1",
         }
     }
 

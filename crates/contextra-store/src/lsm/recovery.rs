@@ -149,7 +149,7 @@ pub(super) async fn directory_is_pristine(
     Ok(true)
 }
 
-/// Rein lesende Open-Prüfung (`D-92`, WPS-09): `store_format = 7` bzw. Altbestand, dazu
+/// Rein lesende Open-Prüfung (`D-92`, WPS-09): `store_format = 8` bzw. Altbestand, dazu
 /// verschlüsselter Bestand ohne `keys.hdr` und `keys.hdr` ohne Passphrase.
 ///
 /// Läuft zweimal: vor der Sperre, damit eine Ablehnung nichts verändert, und unter der Sperre,

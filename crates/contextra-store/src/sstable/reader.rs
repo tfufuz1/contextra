@@ -608,7 +608,12 @@ impl SstableReader {
                 &bloom_data_raw
             };
 
-            let parsed_bloom = BloomFilter::from_bytes(bloom_data)?.with_hash(bloom_hash);
+            let bloom_plain = crate::sealed_blob::open(
+                derived_km.as_deref(),
+                crate::sealed_blob::BlobClass::SstBloom,
+                bloom_data,
+            )?;
+            let parsed_bloom = BloomFilter::from_bytes(&bloom_plain)?.with_hash(bloom_hash);
             // SSTable format v1 used a legacy probe-based bloom hash incompatible with
             // BloomFilter::may_contain (double hashing); skip filtering for v1 so
             // legacy fixtures never suffer false negatives while still validating bytes.
@@ -655,6 +660,11 @@ impl SstableReader {
             index_bytes_raw
         };
 
+        let index_bytes = Bytes::from(crate::sealed_blob::open(
+            derived_km.as_deref(),
+            crate::sealed_blob::BlobClass::SstIndex,
+            &index_bytes,
+        )?);
         let mut index = Vec::new();
         let mut pos = 0;
         let index_len = index_bytes.len();

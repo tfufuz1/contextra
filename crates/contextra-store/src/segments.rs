@@ -1,6 +1,6 @@
 //! Gemeinsame Segment-Konstanten (`D-98`, `D-99`) und der einfache CRC-Rahmen der
 //! `VisTable`-Snapshots. Vektor-, Text- und Sichtbarkeitssegmente liegen im Container
-//! [`crate::csg2`] (`WPS-02`, `store_format` 7); das Altformat `CVSG`/`CTSG` ist entfernt.
+//! [`crate::csg2`] (`WPS-02`, `store_format` 8); das Altformat `CVSG`/`CTSG` ist entfernt.
 
 use contextra_types::{ContextraError, Result};
 

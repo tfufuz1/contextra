@@ -277,3 +277,53 @@ async fn keys_hdr_without_passphrase_rejected() {
     assert!(LsmStorage::new(cfg).await.is_err());
     assert_eq!(snapshot(tmp.path()), vorher);
 }
+
+/// B-21 (`SB-22`): Mit Verschlüsselung stehen Schlüsselgrenzen (SST-Index) und Bloom nicht im
+/// Klartext in der SST-Datei. Ohne Verschlüsselung stehen sie dort (Kontrollprobe, R-12).
+#[tokio::test]
+async fn sst_index_keys_not_plaintext_when_encrypted() {
+    async fn run(passphrase: Option<&str>) -> bool {
+        let tmp = TempDir::new().expect("temp dir");
+        let config = LsmConfig {
+            path: tmp.path().to_path_buf(),
+            memtable_size_limit: 1024,
+            max_ram_mb: 64,
+            tx_timeout: Duration::from_secs(60),
+            encryption_passphrase: passphrase
+                .map(|p| std::sync::Arc::new(contextra_crypto::SecretString::new(p.to_string()))),
+            ..Default::default()
+        };
+        let marker = b"GEHEIMER-SCHLUESSEL-MARKER";
+        {
+            let storage = LsmStorage::new(config.clone()).await.expect("create");
+            for i in 1..=20u64 {
+                let tx = TxId::new(i);
+                let mut key = marker.to_vec();
+                key.extend_from_slice(format!("-{i:03}").as_bytes());
+                storage.put(tx, &key, b"wert").await.expect("put");
+                storage.commit(tx).await.expect("commit");
+            }
+            storage.force_flush().await.expect("flush");
+        }
+        let mut found = false;
+        let mut ssts = 0;
+        for e in std::fs::read_dir(tmp.path()).expect("dir") {
+            let p = e.expect("entry").path();
+            if p.extension().is_some_and(|x| x == "sst") {
+                ssts += 1;
+                let data = std::fs::read(&p).expect("read");
+                found |= data.windows(marker.len()).any(|w| w == marker);
+            }
+        }
+        assert!(ssts > 0, "keine SSTable geschrieben");
+        found
+    }
+    assert!(
+        run(None).await,
+        "Kontrollprobe: Klartext-Store zeigt den Schlüssel"
+    );
+    assert!(
+        !run(Some("geheim")).await,
+        "verschlüsselter Store legt Schlüssel im Klartext ab"
+    );
+}
