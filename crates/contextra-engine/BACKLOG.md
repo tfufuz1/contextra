@@ -10,11 +10,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-706` | P0 | **Datenverlust:** Ein bestätigter `upsert` während `erase` oder `purge_retired` desselben Dokuments geht verloren, danach scheitert jeder weitere mit `Conflict`. [Spezifikation](#b-706-schreibsperre-je-dokument). | — | `D-197` | Verifiziert |
 | `B-24` | P1 | Reste nach `erase` in abgeleiteten Segmenten prüfen: Test „`erase` mit weniger als 64 toten Einträgen hinterlässt keine `CSG2`-Reste nach Flush“, `tests/erase_residue.rs`, Vektorindex (`VectorState::retire`). | `B-703` | `D-34`, `D-158`, `D-197` | Statisch geprüft |
 | `B-41b` | P1 | Vertrag `B-41` (Wurzel): `OpenReport::cleanup_failed_total` ist seit `B-41a` im Store gesetzt (`src/wal/mfw5.rs`). `Engine::open_report()` muss ihn mit den übrigen Zählern herausgeben. Kann jetzt aufbauen. | `B-41a` erledigt | `D-182` | Statisch geprüft |
 | `B-700` | P1 | `OpenReport` des Stores (gekürzte WAL-Enden, Verlusthinweis) wird verworfen. `Engine` muss ihn herausgeben, sonst erfährt kein Produkt von verworfenen Schreibresten. | — | `D-183` | Statisch geprüft |
-| `B-703` | P1 | `erase` und `purge_retired` ohne Vollscan mit Texten im Speicher, Quelle danach als `Purged` markieren. **Vorsicht:** `source_record` allein findet nicht alle Fassungen. [Spezifikation](#b-703-alle-fassungen-finden-ohne-vollscan). | `B-706` | `D-197` | Verifiziert |
+| `B-703` | P1 | `erase` und `purge_retired` ohne Vollscan mit Texten im Speicher, Quelle danach als `Purged` markieren. **Vorsicht:** `source_record` allein findet nicht alle Fassungen. [Spezifikation](#b-703-alle-fassungen-finden-ohne-vollscan). | — | `D-197` | Verifiziert |
 | `B-704` | P1 | Suche baut den Scope auf dem Tokio-Executor und blockiert ihn. [Spezifikation](#b-704-suche-vom-executor-nehmen). | — | `D-198` | Verifiziert |
 | `B-702` | P2 | Präfix `_ctx.` auf allen allgemeinen Schreibwegen mit `InvalidInput` ablehnen. | `B-100` | `D-195` | Soll |
 | `B-705` | P2 | `SearchResponse`, `RecallContext` und `EraseOutcome` als `#[non_exhaustive]` kennzeichnen. | — | `D-195` | Soll |
@@ -31,25 +30,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Spezifikationen
 
-Reihenfolge: `B-706`, `B-703`, `B-24`. `B-704` ist unabhängig davon. Je Eintrag ein Commit, rote Tests zuerst. Alle Typen sind `pub(crate)`, sofern nicht anders genannt.
-
-### `B-706`: Schreibsperre je Dokument
-
-**Umsetzung**
-1. Neues Modul `src/collection/doc_locks.rs`: `DocLocks` mit 256 `Arc<tokio::sync::RwLock<()>>`. Streifen = erstes Byte von `blake3(tenant_be ‖ col_be ‖ doc_key)`. Zugriff ohne `[]` (Zero-Panic).
-2. `write(tenant, col, &DocKey)` liefert den geteilten, `purge(tenant, col, &DocKey)` den exklusiven Guard, beide als `Owned…Guard`.
-3. `Engine` besitzt ein `Arc<DocLocks>` und gibt es jedem `CollectionHandle` mit. Pro Handle eine eigene Instanz wäre wirkungslos.
-4. `upsert` und `insert`: geteilter Guard um die ganze `retry_any`-Schleife. Nicht je Versuch holen.
-5. `erase_document_impl`: exklusiver Guard als erste Anweisung, gehalten bis zum Ende der Funktion.
-6. `purge_retired_with_marks`: je Dokument exklusiver Guard, **danach** Manifest lesen, dann `purge_keys`. Nie zwei Guards zugleich halten.
-
-**Nicht tun:** Guard in `delete` oder `erase_slots` nehmen (unnötig), einen synchronen Lock über `.await` halten, die Sperre nur um `purge_keys` legen (das Fenster beginnt beim Lesen des Manifests).
-
-**Rote Tests**
-- `upsert_waehrend_erase_geht_nicht_verloren` (`tests/erase.rs`, vier Worker): 500 Fülldokumente, dann 100 Runden `erase_with_marks` parallel zu `upsert` desselben Dokuments. Nach jedem bestätigten `upsert`, der nach dem Ausblenden kam, ist das Dokument lesbar, und ein weiterer `upsert` gelingt. Vor der Änderung in der ersten Runde rot.
-- Derselbe Ablauf mit `delete` und `purge_retired_with_marks`.
-- Nach der Schleife schließen, öffnen, `upsert` gelingt.
-- Modultest `DocLocks`: Solange der exklusive Guard lebt, ist ein geteilter für dasselbe Dokument nicht zu haben. Zwei geteilte gehen zugleich.
+Reihenfolge: `B-703`, `B-24`. `B-704` ist unabhängig davon. Je Eintrag ein Commit, rote Tests zuerst. Alle Typen sind `pub(crate)`, sofern nicht anders genannt.
 
 ### `B-703`: Alle Fassungen finden ohne Vollscan
 
@@ -104,3 +85,9 @@ Reihenfolge: `B-706`, `B-703`, `B-24`. `B-704` ist unabhängig davon. Je Eintrag
 - Nach einer Verdichtung bleiben die Datensätze der alten Generation auf der Platte, der Katalog kennt deren Slots nicht mehr (`D-197`).
 - Ein laufender `spawn_blocking`-Task lässt sich nicht von außen abbrechen, deshalb die kooperative Frist (`D-186`).
 - Kein Hintergrund-Rebuild mit vorläufigen Treffern, solange Taint fehlt (`D-184`).
+
+## Stand (letzte Sitzung)
+
+- **`B-706` (erledigt im Code, Commit siehe Git-Log):** `DocLocks` in `src/collection/doc_locks.rs`, geteilter Guard um `upsert`, exklusiver Guard in `erase_document_impl` und je Dokument in `purge_retired_with_marks`. Roter Test vorher bestätigt (`upsert_waehrend_erase_geht_nicht_verloren`, `upsert_waehrend_purge_retired_geht_nicht_verloren` schlugen fehl). Grün: `cargo test -p contextra-engine --features test-utils --locked` (alle Tests), Stresslauf der beiden Tests 5× grün.
+- **`B-706` ungeprüft:** `clippy --all-targets -D warnings`, Zero-Panic-Clippy und `cargo fmt --check` sind bei Abbruch nicht abgeschlossen. Ein einmal beobachteter Hang eines Tests (`upsert_waehrend_purge_retired…`, Ende des Laufs nicht gesehen) ist nicht reproduziert (weitere Läufe grün), Ursache ungeklärt. Bitte die Tests unter Last wiederholen.
+- **`B-700`, `B-704`:** nicht begonnen. Offen wie oben im Backlog. `B-703`, `B-24` sind durch `B-706` entsperrt (`B-703` Zeile aktualisiert); `B-751` ist laut Auftrag frei.

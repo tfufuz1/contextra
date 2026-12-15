@@ -421,3 +421,95 @@ async fn purge_retired_with_marks_covers_all_retired_versions() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+/// Wartet, bis `doc` für Lesewege verschwunden ist (Retire sichtbar), höchstens 10 s.
+async fn bis_ausgeblendet(col: &contextra_engine::CollectionHandle, doc: &str) {
+    for _ in 0..10_000 {
+        if texts(col, doc).await.is_none() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    panic!("{doc} wurde nie ausgeblendet");
+}
+
+/// Ein bestätigter `upsert` nach dem Ausblenden darf nicht im Purge verloren gehen (`B-706`, `D-197`).
+/// Die Schleife prüft die Nachbedingung: lesbar, und ein weiterer `upsert` gelingt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn upsert_waehrend_erase_geht_nicht_verloren() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    for i in 0..500 {
+        col.insert(write(&format!("fuell{i}"), "fuell", 1, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+    }
+    for runde in 0..100 {
+        let doc = format!("ziel{runde}");
+        col.insert(write(&doc, "alt", 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        let eraser = col.clone();
+        let k = key(&doc);
+        let erase = tokio::spawn(async move {
+            eraser.erase_with_marks(k, AwaitLevel::Purged).await
+        });
+        bis_ausgeblendet(&col, &doc).await;
+        col.upsert(write(&doc, "neu", 2, ExpectedVersion::Any))
+            .await
+            .unwrap_or_else(|e| panic!("runde {runde}: upsert nach Ausblenden: {e}"));
+        let (_, _marks) = erase.await.unwrap().unwrap();
+        assert_eq!(
+            texts(&col, &doc).await,
+            Some(vec!["neu 0".to_string(), "neu 1".to_string()]),
+            "runde {runde}: bestätigter upsert ist verloren"
+        );
+        col.upsert(write(&doc, "dritt", 1, ExpectedVersion::Any))
+            .await
+            .unwrap_or_else(|e| panic!("runde {runde}: weiterer upsert: {e}"));
+    }
+    drop(col);
+    engine.close().await.unwrap();
+    let (engine, col) = reopen(disk_cfg(dir.path())).await;
+    col.upsert(write("ziel0", "nach", 1, ExpectedVersion::Any))
+        .await
+        .unwrap();
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// Wie oben, aber der Purge läuft über `purge_retired_with_marks` nach einem `delete`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn upsert_waehrend_purge_retired_geht_nicht_verloren() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    for i in 0..500 {
+        col.insert(write(&format!("fuell{i}"), "fuell", 1, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+    }
+    for runde in 0..100 {
+        let doc = format!("ziel{runde}");
+        col.insert(write(&doc, "alt", 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        col.delete(&key(&doc), ExpectedVersion::Any).await.unwrap();
+        let purger = col.clone();
+        let purge = tokio::spawn(async move { purger.purge_retired_with_marks().await });
+        let up = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            col.upsert(write(&doc, "neu", 2, ExpectedVersion::Any)),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("runde {runde}: upsert hängt"));
+        up.unwrap_or_else(|e| panic!("runde {runde}: upsert während Purge: {e}"));
+        let (_, _marks) = purge.await.unwrap().unwrap();
+        assert_eq!(
+            texts(&col, &doc).await,
+            Some(vec!["neu 0".to_string(), "neu 1".to_string()]),
+            "runde {runde}: bestätigter upsert ist verloren"
+        );
+    }
+    drop(col);
+    engine.close().await.unwrap();
+}

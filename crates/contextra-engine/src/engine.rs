@@ -25,6 +25,7 @@ use crate::apply::metadata::MetadataIndex;
 use crate::apply::views::{analyze_text, TextView};
 use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
+use crate::collection::DocLocks;
 use crate::erasure::{ErasureConfig, ErasureGate};
 
 /// Konfiguration der `Engine`.
@@ -74,6 +75,7 @@ pub struct Engine {
     erasure_gate: Arc<ErasureGate>,
     erasure_config: ErasureConfig,
     install_key: Arc<InstallKey>,
+    doc_locks: Arc<DocLocks>,
 }
 
 impl Engine {
@@ -107,6 +109,7 @@ impl Engine {
             erasure_gate,
             erasure_config: config.erasure,
             install_key,
+            doc_locks: Arc::new(DocLocks::new()),
         })
     }
 
@@ -251,6 +254,7 @@ impl Engine {
             erasure_gate: Arc::clone(&self.erasure_gate),
             erasure_config: self.erasure_config.clone(),
             install_key: Arc::clone(&self.install_key),
+            doc_locks: Arc::clone(&self.doc_locks),
         }
     }
 

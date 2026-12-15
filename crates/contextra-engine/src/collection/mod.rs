@@ -4,8 +4,11 @@
 //! über den neuen Schreibpfad (`commit/`), den `EngineApplier` (`apply/`), den
 //! Lesepfad (`search/`) und den Kontext-Packer (`packer/`).
 
+mod doc_locks;
 mod purge;
 pub use purge::ErasureMarks;
+
+pub(crate) use doc_locks::DocLocks;
 
 use contextra_store::record::ManifestSource;
 use std::collections::btree_map::Entry;
@@ -119,6 +122,8 @@ pub struct CollectionHandle {
     pub(crate) erasure_gate: Arc<ErasureGate>,
     pub(crate) erasure_config: ErasureConfig,
     pub(crate) install_key: Arc<InstallKey>,
+    /// Schreibsperre je Dokument (`B-706`); von der `Engine` geteilt.
+    pub(crate) doc_locks: Arc<DocLocks>,
 }
 
 impl CollectionHandle {
@@ -181,6 +186,11 @@ impl CollectionHandle {
 
     /// Fügt ein Dokument ein oder aktualisiert es über `UpsertPlan` (`D-88`, genau ein `submit_commit`).
     pub async fn upsert(&self, write: DocumentWrite) -> Result<WriteOutcome> {
+        // Geteilter Guard über die ganze Wiederholungsschleife (`B-706`).
+        let _doc = self
+            .doc_locks
+            .write(self.tenant, self.col, &write.doc_key)
+            .await;
         self.retry_any(write.expected_version, || self.upsert_once(&write))
             .await
     }
