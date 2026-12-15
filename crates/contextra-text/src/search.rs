@@ -144,6 +144,30 @@ pub fn search(
     params: &Bm25Params,
     k: usize,
 ) -> Result<Vec<SlotHit>> {
+    let (hits, _gekuerzt) = search_stoppable(sources, query, allowed, stats, params, k, &|| false)?;
+    Ok(hits)
+}
+
+/// Taktung der Abbruchprüfung: `should_stop` wird nach je 256 bearbeiteten Kandidaten gefragt.
+const STOP_TAKT: u64 = 256;
+
+/// Wie [`search`], prüft aber `should_stop` alle [`STOP_TAKT`] Kandidaten und bricht dann ab.
+///
+/// Liefert `(Treffer, gekürzt)`. `gekürzt` ist wahr, wenn `should_stop` die Suche beendet hat;
+/// die Treffer sind dann die bis dahin besten. Bricht der Aufruf schon in der Sammelphase ab,
+/// sind die Treffer leer, weil noch nicht bewertet wurde.
+///
+/// # Errors
+/// Wie [`search`].
+pub fn search_stoppable(
+    sources: &[&dyn PostingSource],
+    query: &[Term],
+    allowed: &RoaringBitmap,
+    stats: &CorpusStats,
+    params: &Bm25Params,
+    k: usize,
+    should_stop: &dyn Fn() -> bool,
+) -> Result<(Vec<SlotHit>, bool)> {
     if k == 0 || k > MAX_SEARCH_K {
         return Err(TextError::InvalidInput(format!(
             "k muss zwischen 1 und {MAX_SEARCH_K} liegen, ist {k}"
@@ -170,10 +194,14 @@ pub fn search(
         tf: u32,
     }
     let mut term_hits: Vec<(f64, Vec<TermPosting>)> = Vec::with_capacity(terms.len());
+    let mut geprueft: u64 = 0;
     for term in terms {
         let mut stream = TermStream::new(sources, term);
         let mut entries = Vec::new();
         while let Some(slot) = stream.head(allowed) {
+            if stop_nach_kandidat(&mut geprueft, should_stop) {
+                return Ok((Vec::new(), true));
+            }
             if let Some((source, tf)) = stream.take(slot) {
                 entries.push(TermPosting {
                     slot: slot.0,
@@ -194,12 +222,17 @@ pub fn search(
 
     let mut cursors: Vec<usize> = vec![0; term_hits.len()];
     let mut top: BinaryHeap<Reverse<Ranked>> = BinaryHeap::with_capacity(k.saturating_add(1));
+    let mut gekuerzt = false;
     while let Some(min_slot) = term_hits
         .iter()
         .zip(&cursors)
         .filter_map(|((_, entries), &pos)| entries.get(pos).map(|e| e.slot))
         .min()
     {
+        if stop_nach_kandidat(&mut geprueft, should_stop) {
+            gekuerzt = true;
+            break;
+        }
         let slot = ChunkSlot(min_slot);
         let mut score = 0.0;
         for ((idf, entries), pos) in term_hits.iter().zip(&mut cursors) {
@@ -224,11 +257,18 @@ pub fn search(
         }
     }
     // `into_sorted_vec` sortiert aufsteigend nach `Reverse`, also beste zuerst.
-    Ok(top
+    let hits: Vec<SlotHit> = top
         .into_sorted_vec()
         .into_iter()
         .map(|Reverse(Ranked(hit))| hit)
-        .collect())
+        .collect();
+    Ok((hits, gekuerzt))
+}
+
+/// Zählt einen bearbeiteten Kandidaten. Wahr, wenn die Suche jetzt abbrechen soll.
+fn stop_nach_kandidat(geprueft: &mut u64, should_stop: &dyn Fn() -> bool) -> bool {
+    *geprueft = geprueft.saturating_add(1);
+    *geprueft % STOP_TAKT == 0 && should_stop()
 }
 
 #[cfg(test)]
@@ -360,5 +400,47 @@ mod tests {
                 prop_assert_eq!(g.score.to_bits(), e.score.to_bits());
             }
         }
+    }
+
+    /// B-45c / D-186 Punkt 6: `should_stop` wird alle 256 Kandidaten geprüft und bricht ab.
+    #[test]
+    fn abbruch_prueft_alle_256_kandidaten() {
+        let cfg = AnalyzerConfig::default();
+        let mut tail = TextTail::new(TextTailLimits::default());
+        let mut analysis = Analysis::default();
+        for slot in 0..600u32 {
+            analyze("alpha beta", &cfg, &mut analysis).unwrap();
+            tail.insert(ChunkSlot(slot), &analysis).unwrap();
+        }
+        let allowed: RoaringBitmap = (0..600u32).collect();
+        let sources: [&dyn PostingSource; 1] = [&tail];
+        let stats = CorpusStats::over(&allowed, &sources);
+        let q = crate::analyzer::analyze_query("alpha", &cfg).unwrap();
+        let params = Bm25Params::default();
+
+        // Ohne Abbruch: gleiches Ergebnis wie `search`, mindestens zwei Prüfungen (bei 256 und 512).
+        let aufrufe = std::cell::Cell::new(0u32);
+        let nie = || {
+            aufrufe.set(aufrufe.get() + 1);
+            false
+        };
+        let (voll, gekuerzt) =
+            search_stoppable(&sources, &q, &allowed, &stats, &params, 5, &nie).unwrap();
+        assert!(!gekuerzt);
+        assert!(aufrufe.get() >= 2, "Prüfungen: {}", aufrufe.get());
+        let referenz = search(&sources, &q, &allowed, &stats, &params, 5).unwrap();
+        assert_eq!(voll, referenz);
+
+        // Sofortiger Abbruch: erste Prüfung bei Kandidat 256, danach kein weiterer Aufruf.
+        let aufrufe = std::cell::Cell::new(0u32);
+        let immer = || {
+            aufrufe.set(aufrufe.get() + 1);
+            true
+        };
+        let (teil, gekuerzt) =
+            search_stoppable(&sources, &q, &allowed, &stats, &params, 5, &immer).unwrap();
+        assert!(gekuerzt);
+        assert_eq!(aufrufe.get(), 1);
+        assert!(teil.len() <= 5);
     }
 }

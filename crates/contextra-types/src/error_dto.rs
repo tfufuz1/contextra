@@ -424,16 +424,6 @@ impl From<&ContextraError> for ContextraErrorDto {
                 message: err.to_string(),
                 details: None,
             },
-            ContextraError::EmbeddingUnavailable(msg) => Self {
-                kind: "EmbeddingUnavailable".to_string(),
-                message: msg.to_string(),
-                details: None,
-            },
-            ContextraError::EmbeddingFailed(msg) => Self {
-                kind: "EmbeddingFailed".to_string(),
-                message: msg.to_string(),
-                details: None,
-            },
             ContextraError::UnsupportedStoreVersion { found } => Self {
                 kind: "UnsupportedStoreVersion".to_string(),
                 message: err.to_string(),

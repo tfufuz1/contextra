@@ -20,5 +20,3 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - Das Crate bleibt frei von `tokio`. Die Tokio-Umsetzung eines Ports gehört in die Fassade.
 - `SystemClock::monotonic_nanos` zählt ab Prozessstart, nicht ab Boot.
-
-> Stand (Vektor- und Typen-Agent): `B-102` in `contextra-types` (Varianten `EmbeddingUnavailable`, `EmbeddingFailed`) ist eingetragen und umgesetzt, `B-23` ist damit frei. `B-11b` wartet weiterhin auf `B-11a` (in `contextra-vector` offen: Fuzz-Ziele kompilieren nicht) und `B-11c`.
