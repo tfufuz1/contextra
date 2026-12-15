@@ -81,7 +81,7 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
 - **R-10 I/O-Fehlerpfade (`D-56`, `D-176`):**
   - `fsync`-EIO im WAL ⇒ Batch `DurabilityOutcomeUnknown`, Store `Poisoned`, kein Retry (**Verifiziert** durch `fault`-Tests).
   - ENOSPC bei Flush/Compaction ⇒ `ReadOnlyDegraded`, Reads und `erase` bleiben möglich (**Verifiziert** durch `fault::v3_actor_faults::f14_enospc_on_flush_enters_read_only_degraded_while_reads_and_erase_work`).
-  - ENOSPC beim WAL-Anhang (`D-176`): **Ist:** `Poisoned` (Neustart nötig). **Soll / Ziel:** Wechsel auf `ReadOnlyDegraded` erst nach Umsetzung von `RESERVE` (`SB-20`) und `CrashVfs`-Test.
+  - ENOSPC beim WAL-Anhang (`D-176`): **Ist (mit `LsmConfig::erase_reserve_bytes > 0`, im Produkt-Binary an):** Der Writer füllt das WAL vor jeder Zustandsänderung vor; bei ENOSPC wird `RESERVE` freigegeben, der Write mit `Rejected(ReadOnlyDegraded)` abgelehnt, Löschungen laufen weiter, die Rückkehr legt `RESERVE` neu an (**Verifiziert** durch `CrashVfs`-Tests `wal_reserve`). **Ohne Reserve (Default `0`)** bleibt es bei `Poisoned` (Neustart nötig). Schreibt das Dateisystem schon beim Überschreiben belegter Blöcke ENOSPC (Copy-on-Write), bleibt es ebenfalls `Poisoned`.
 - **R-11 Abnahme gegen das Produkt:** E2E-Tests (`tests/e2e --features acceptance`) gegen das Release-Binary ohne Testfeatures.
 - **R-12 Rot-Probe je Gate:** Jedes neue Gate wird einmal absichtlich rot geprüft.
 
