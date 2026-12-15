@@ -82,6 +82,9 @@ pub struct OpenReport {
     /// Dateien in `quarantine/` und `wal.quarantine/` beim Start. Sie bleiben liegen und
     /// blockieren `Sealed` bis zum Fristablauf (`D-91`).
     pub quarantine_files: u64,
+    /// Aufräumschritte beim Öffnen, die fehlschlugen (`B-41a`, `D-182`). Das Öffnen bleibt
+    /// erfolgreich; die Dateien bleiben liegen und werden beim nächsten Öffnen erneut versucht.
+    pub cleanup_failed_total: u64,
 }
 
 impl Default for OpenReport {
@@ -96,6 +99,7 @@ impl Default for OpenReport {
             orphan_derived_deleted: 0,
             stale_wal_deleted: 0,
             quarantine_files: 0,
+            cleanup_failed_total: 0,
         }
     }
 }

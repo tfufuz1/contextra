@@ -72,6 +72,24 @@ async fn open_or_create_keys(
     Ok(km)
 }
 
+/// Zählt einen fehlgeschlagenen Aufräumschritt beim Öffnen und meldet ihn (`B-41a`, `D-182`).
+///
+/// Das Öffnen bricht deshalb nicht ab: Die Datei bleibt liegen und wird beim nächsten Öffnen
+/// erneut versucht. Der Zähler landet in `OpenReport::cleanup_failed_total`.
+fn note_cleanup_failure(counter: &mut u64, path: &std::path::Path, err: &ContextraError) {
+    *counter = counter.saturating_add(1);
+    let fehlerklasse = match err {
+        ContextraError::Io(_) => "io",
+        ContextraError::NotFound(_) => "nicht_gefunden",
+        _ => "storage",
+    };
+    tracing::warn!(
+        pfad = ?path,
+        fehlerklasse,
+        "Open-Aufräumen: Datei nicht entfernt (cleanup_failed_total): {err}"
+    );
+}
+
 /// Entfernt WAL-Segmente mit `id < min_replay_seg_id` und nimmt sie aus `segments` heraus.
 ///
 /// Best-effort: Die Segmente sind für den Replay ohnehin ohne Wirkung, ein Fehler darf das
@@ -370,6 +388,8 @@ impl LsmStorage {
         // stammen aus einem abgebrochenen Flush oder einem überholten Stand und werden entfernt.
         // Nur bei bestehendem Store: ein frischer hat kein Manifest, das etwas referenziert.
         let mut orphan_derived_deleted = 0u64;
+        // B-41a (D-182): Fehlgeschlagenes Aufräumen zählt, bricht das Öffnen aber nicht ab.
+        let mut cleanup_failed_total = 0u64;
         if matches!(open_kind, StoreOpenKind::Existing { .. }) {
             let keep = super::ops::compaction::derived_artifact_names(&latest_artifacts);
             for path in store_io.read_dir(&config.path).await? {
@@ -424,11 +444,9 @@ impl LsmStorage {
                 || file_name.starts_with("MANIFEST.new.")
                 || crate::io_seam::is_legacy_temp_name(file_name)
             {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "D-93/none-is-meaning: Müll aus abgebrochenem Lauf; bleibt er liegen, wird er beim nächsten Öffnen erneut entfernt"
-                )]
-                let _ = store_io.remove_file(&path).await;
+                if let Err(e) = store_io.remove_file(&path).await {
+                    note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
+                }
             } else if path.extension().is_some_and(|ext| ext == "sst") {
                 if let Some(ref valid_set) = valid_manifest_sstables {
                     let path_key = std::path::Path::new(file_name);
@@ -440,11 +458,9 @@ impl LsmStorage {
                         || file_name.contains(".erase.")
                         || file_name.contains(".stage.")
                     {
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "D-93/none-is-meaning: Müll aus abgebrochenem Lauf; bleibt er liegen, wird er beim nächsten Öffnen erneut entfernt"
-                        )]
-                        let _ = store_io.remove_file(&path).await;
+                        if let Err(e) = store_io.remove_file(&path).await {
+                            note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
+                        }
                     } else {
                         match recovery_policy {
                             super::config::RecoveryPolicy::Fail => {
@@ -642,6 +658,7 @@ impl LsmStorage {
             orphan_derived_deleted,
             stale_wal_deleted,
             quarantine_files,
+            cleanup_failed_total,
             ..OpenReport::default()
         };
         let mut replay_memtable = MemTable::new();
@@ -898,11 +915,9 @@ impl LsmStorage {
                 let path = sst.file_path().to_path_buf();
                 block_cache.evict_file(sst.file_id());
                 drop(sst);
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "D-93/none-is-meaning: im Manifest bereits entfernt; bleibt die Datei liegen, löscht das nächste Öffnen sie"
-                )]
-                let _ = store_io.remove_file(&path).await;
+                if let Err(e) = store_io.remove_file(&path).await {
+                    note_cleanup_failure(&mut open_report.cleanup_failed_total, &path, &e);
+                }
             }
         }
 

@@ -17,6 +17,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-49c` | P2 | Schlüsselquelle im Builder und Passphrasenwechsel an der Fassade. | `B-49b` | `D-191` | Soll |
 | `B-50a` | P3 | `DeploymentProfile` (`Standard`, `Edge`, `Regulated`), harte Prüfmatrix in `build()`, `CompactionConfig::max_io_bytes_per_second` (32 MiB/s in `Edge`/`Regulated`). `Standard` ändert nichts. Ungültige Kombinationen scheitern in `build()`. | `B-50b`, `B-101` | `D-192` | Soll |
 | `B-51` | P2 | `verify_erased` (`src/erase.rs`) meldet geprüfte Dateien mit mehr als einem Hardlink. Test: Hardlink auf ein Segment, `erase`, Klon wird gemeldet. | — | `D-193` | Soll |
+| `B-752` | P1 | Vertrag `B-41` (Wurzel): `cleanup_failed_total` aus `OpenReport` (seit `B-41a` im Store gesetzt) in der Fassade und im Öffnungsbericht ausweisen. Kann nach `B-41b` aufbauen. | `B-41b` | `D-182` | Statisch geprüft |
 | `B-750` | P2 | Öffentliche Antworttypen (`EraseReport`, `DoctorReport` und weitere) als `#[non_exhaustive]` kennzeichnen, damit 1.1 Felder ergänzen kann. | — | `D-195` | Soll |
 | `B-751` | P2 | `resolve` (`src/erase.rs`) klont für jedes Löschen die Quellenliste der ganzen Collection, und zwar auf dem Tokio-Executor (`CollectionHandle::sources`). Zuerst den Schlüssel direkt bilden und das Manifest lesen, nur ohne Treffer die Liste durchsuchen. | `B-703` | `D-197` | Statisch geprüft |
 | `B-37b` | P4 | Erzwungenes Verdichten an der Fassade. | `B-37a` | `D-95` | Soll |
