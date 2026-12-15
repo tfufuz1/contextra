@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-43a` | P1 | `r1-measure` um den Start mit WAL-Rest und um RSS nach Öffnen, Ingest und 1.000 Abfragen erweitern, dann messen. Grundlage für `B-43d` und `B-43e`. | — | `D-184` | Soll |
+| `B-43a` | P1 | **Stand:** Code erledigt, Tests grün (`cargo test -p contextra-bench`, 25 Unit- und Smoke-Tests), Clippy `--all-targets` grün, Zero-Panic-Clippy **ungeprüft** (Lauf stand in der Warteschlange). Neu: `--mit-wal-rest` (Build ohne `close()`), Sidecar `r1_build.json`, WAL-Bytes vor Öffnen, RSS nach Öffnen, Ingest und `--queries` (Standard 1.000). **Offen:** Messlauf mit 100.000 Chunks. Bisher gab es nur den Rauchtest mit 200 Chunks; der Speicher des Entwicklungsrechners reichte für den 100k-Lauf nicht zuverlässig (`iso.sh`-Schwelle 2.500 MiB frei, oft 2.0–2.7 GiB). Danach: `B-43d` und `B-43e` entscheiden. | — | `D-184` | Ungeprüft |
 | `B-34` | P1 | Lauf auf dem Referenzgerät R1 (der Entwicklungsrechner hat dessen Eckdaten: 4C/8T, 9 GB, ext4; andere Programme vorher schließen): `cargo build --release --locked -p contextra-bench --bin r1-measure && target/release/r1-measure --data-dir <ext4-Pfad> --r1-bestaetigt`. Zielwerte: SPEC §7. Bis dahin **Ungeprüft auf R1**. | — | `D-153` | Ungeprüft |
 
 ## Wissen für Änderungen
