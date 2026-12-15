@@ -298,6 +298,42 @@ pub struct StoreErasureKernel {
 }
 
 impl StoreErasureKernel {
+    /// B-502 (`D-197`): Lehnt Löschaufträge ab, die den Manifestschlüssel einer aktiven Quelle
+    /// entfernen würden, da das Dokument danach dauerhaft unbeschreibbar wäre.
+    async fn ensure_no_active_manifest_in_scope(
+        &self,
+        plan: &ResolvedScope,
+    ) -> Result<(), ErasureError> {
+        let Some(deps) = self.deps.get() else {
+            return Ok(());
+        };
+        for (pattern, verdict) in plan.keys.rules() {
+            if *verdict != contextra_ports::erasure::Verdict::In {
+                continue;
+            }
+            let contextra_ports::erasure::KeyPattern::Exact(raw) = pattern else {
+                continue;
+            };
+            let Some((tenant, col, doc_key)) = crate::record::decode_manifest_key(raw) else {
+                continue;
+            };
+            let info = deps
+                .pipeline
+                .source_info(tenant, col, doc_key)
+                .await
+                .map_err(|e| ErasureError::Io(e.to_string()))?;
+            if matches!(
+                info,
+                Some(ref rec) if rec.state == crate::lsm::catalog_state::SourceState::Active
+            ) {
+                return Err(ErasureError::InvalidTarget(
+                    "cannot erase manifest key of an active source",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// A-4: idempotenter Übergang nach `Purging`, extrahiert aus `purge_store`.
     /// Liefert Scope und Versuchszähler aus derselben Sperre zurück.
     pub(crate) async fn begin_purge_inner(
@@ -946,6 +982,7 @@ impl ErasureKernel for StoreErasureKernel {
     ) -> BoxFuture<'a, Result<AcceptReceipt, ErasureError>> {
         Box::pin(crate::lsm::lock_order::operation(async move {
             req.target.validate()?;
+            self.ensure_no_active_manifest_in_scope(plan).await?;
 
             let mut ks = self.state.lock().await;
             if ks.journal.is_poisoned() {
