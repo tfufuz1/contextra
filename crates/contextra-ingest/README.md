@@ -1,6 +1,6 @@
 # `contextra-ingest`
 
-> **Rev. 13:** Disposition: umbauen und in den Workspace aufnehmen (`D-139`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
 
 Ring 2. Aus Dateibytes werden deterministisch Chunks: Format erkennen, Text und Struktur extrahieren, kanonisieren, schneiden. Das Crate besitzt den einzigen Chunker des Workspace. Dateisystem, Embedding und Schreiben in den Store gehören nicht hierher.
 
@@ -17,7 +17,7 @@ Ring 2. Aus Dateibytes werden deterministisch Chunks: Format erkennen, Text und 
 
 ## Stand
 
-Am HEAD hängt noch kein Crate von `contextra-ingest` ab. Offene Befunde (PDF ohne Speichergrenze, Chunker misst Token statt Wörter, kein Worker-Prozess) stehen in `PLAN.md` §3.
+Einziger Aufrufer ist die Fassade `contextra` (`ingest_path`).
 
 ## Minimalbeispiel
 

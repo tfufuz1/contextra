@@ -1,10 +1,6 @@
 # `contextra-testkit` — Externe Schnittstellen-Spezifikation (`API.md`)
 
-> **Rang 6 (`D-106`, `D-119`):** Diese Datei ist beschreibend und wird bei Bedarf neu erzeugt. Bei Widerspruch gelten `docs/SPEC.md`, das Register, `capabilities.toml` und die `PLAN.md` dieses Crates. Hinweise auf frühere Steuerdateien (`TASKS.md`, `AGENTS.md`) unten sind veraltet.
-
-> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
-
-> Normative Basis: [`docs/SPEC.md`](../../docs/SPEC.md) (MSA v3.1, §3.1–§3.2, §4, §9) · Stand: 2026-12-01
+> **Veraltet (Stand 2026-12-01), nicht als Grundlage für Änderungen verwenden.** Die Datei beschreibt frühere Formate und Pakete; die darin genannten Crate-Pläne, Statusdateien und Paketnummern gibt es nicht mehr. Signaturen liefern Code und Rustdoc, verbindlich ist [`docs/SPEC.md`](../../docs/SPEC.md). Ersatz: `B-53` in [`BACKLOG.md`](../../BACKLOG.md).
 
 ## 1. Crate-Verantwortung & Non-Goals
 

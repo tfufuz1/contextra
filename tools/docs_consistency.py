@@ -16,6 +16,12 @@ Prüft ohne Netzwerk und ohne Abhängigkeiten außer der Standardbibliothek:
   K6  Keine offenen Formulierungen (`TBD`, `später klären`, `noch offen`, `offene Frage`,
       `vorerst offen`) in `docs/SPEC.md`.
   K7  Sprachgate `D-101`: keine unzulässigen Löschversprechen in aktiven Produkttexten.
+  K8  `STORE_FORMAT` in aktiven Dokumenten stimmt mit dem Code überein.
+  K9  Crate-README, Crate-API, `GLOSSAR.md`, `tools/README.md` und `.claude/**/*.md` verweisen nicht
+      auf abgeschaffte Steuerdateien (`PLAN.md`, `TASKS.md`, `AGENTS.md`, `STATUS.md`,
+      `docs/fehlerinventar.md`, `docs/spec/`). Ausgenommen sind als veraltet markierte Dateien.
+  K10 Backlogs (`D-194`): jedes Crate hat eine `BACKLOG.md`, jede Kennung steht genau einmal und im
+      Bereich ihres Crates, „Wartet auf“ bildet keinen Ring.
 
 Aufruf:
   python3 tools/docs_consistency.py [--root PFAD]
@@ -32,6 +38,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import backlog  # noqa: E402
 import generate_workspace_map  # noqa: E402
 
 ACTIVE_DOCS = [
@@ -67,6 +74,12 @@ WORDING = [
 ]
 WORDING_OK = ("keine versprechen wie", "verboten", "nicht erfasst", "nicht zugesagt", "keine zusagen")
 
+RETIRED_RE = re.compile(r"\b(?:PLAN|TASKS|AGENTS|STATUS)\.md\b|fehlerinventar|docs/spec/|PRODUKTSPEZIFIKATION")
+RETIRED_GLOBS = (
+    "crates/*/README.md", "crates/*/API.md", "GLOSSAR.md", "tools/README.md", ".claude/**/*.md",
+)
+OUTDATED_MARK = "> **Veraltet (Stand "
+
 ID_RE = re.compile(r"`((?:D|E|W|PA)-\d+)`")
 FILE_RE = re.compile(r"`((?:docs|tools|tests|crates|benchmarks|\.github)/[^`\s*{}<>…]+?\.(?:md|py|sh|toml|yml))`")
 ROOT_FILE_RE = re.compile(r"`((?:CLAUDE|README|BACKLOG|GLOSSAR|capabilities|Cargo|deny|clippy|rust-toolchain)\.(?:md|toml))`")
@@ -88,7 +101,7 @@ class Ctx:
 def active_files(root: Path) -> list[str]:
     entscheidungen = sorted((root / "docs/entscheidungen").glob("*.md"))
     return [f for f in ACTIVE_DOCS if (root / f).exists()] + [
-        p.relative_to(root).as_posix() for p in entscheidungen
+        p.relative_to(root).as_posix() for p in entscheidungen + backlog.files(root)[1:]
     ]
 
 
@@ -199,12 +212,24 @@ def check_k8_store_format(ctx: Ctx) -> None:
         return
     expected = m_const.group(1)
     for rel in active_files(ctx.root):
-        if rel in ("BACKLOG.md", "docs/ENTSCHEIDUNGEN.md") or rel.startswith("docs/entscheidungen/"):
+        if rel.endswith("BACKLOG.md") or rel == "docs/ENTSCHEIDUNGEN.md" or rel.startswith("docs/entscheidungen/"):
             continue
         for lineno, line in enumerate(ctx.read(rel).splitlines(), 1):
             for m in re.finditer(r"\bSTORE_FORMAT\s*=\s*(\d+)", line):
                 if m.group(1) != expected:
                     ctx.err("K8", f"{rel}:{lineno}", f"STORE_FORMAT = {m.group(1)} weicht von Code ({expected}) ab")
+
+
+def check_k9_retired_refs(ctx: Ctx) -> None:
+    for pattern in RETIRED_GLOBS:
+        for p in sorted(ctx.root.glob(pattern)):
+            text = p.read_text(encoding="utf-8")
+            if OUTDATED_MARK in text:
+                continue
+            rel = p.relative_to(ctx.root).as_posix()
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if m := RETIRED_RE.search(line):
+                    ctx.err("K9", f"{rel}:{lineno}", f"Verweis auf abgeschaffte Datei `{m.group(0)}`")
 
 
 def run_all(root: Path, skip_cargo: bool = False) -> list[str]:
@@ -217,6 +242,9 @@ def run_all(root: Path, skip_cargo: bool = False) -> list[str]:
     check_k6_open_phrases(ctx)
     check_k7_wording(ctx)
     check_k8_store_format(ctx)
+    check_k9_retired_refs(ctx)
+    for msg in backlog.check(root):
+        ctx.err("K10", "Backlog", msg)
     return ctx.errors
 
 
@@ -234,6 +262,9 @@ def self_test() -> int:
         (base / "crates/contextra-store/src/manifest/core.rs").write_text(
             "pub const STORE_FORMAT: u32 = 8;\n", encoding="utf-8"
         )
+
+    def row(ident: str, waits: str = "—") -> str:
+        return f"| `{ident}` | P1 | Aufgabe | {waits} | — | Soll |\n"
 
     with tempfile.TemporaryDirectory() as td:
         clean = Path(td) / "clean"
@@ -254,6 +285,12 @@ def self_test() -> int:
             ("K6", lambda r: (r / "docs/SPEC.md").write_text("Details TBD.\n", encoding="utf-8")),
             ("K7", lambda r: (r / "README.md").write_text("Wird spurlos gelöscht.\n", encoding="utf-8")),
             ("K8", lambda r: (r / "README.md").write_text("STORE_FORMAT = 7\n", encoding="utf-8")),
+            ("K9", lambda r: (r / "crates/contextra-store/README.md").write_text(
+                "Es gilt PLAN.md.\n", encoding="utf-8")),
+            ("K10", lambda r: (r / "crates/contextra-store/Cargo.toml").write_text("", encoding="utf-8")),
+            ("K10", lambda r: (r / "BACKLOG.md").write_text(row("B-1") + row("B-1"), encoding="utf-8")),
+            ("K10", lambda r: (r / "BACKLOG.md").write_text(
+                row("B-1", "`B-2`") + row("B-2", "`B-1`"), encoding="utf-8")),
         ]
         for nr, (code, mutate) in enumerate(probes):
             d = Path(td) / f"probe_{nr}_{code}"

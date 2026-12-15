@@ -455,22 +455,7 @@ impl ContextraDevEngine {
         Ok(out)
     }
 
-    /// Hybride Contextra-Suche: BM25 + HNSW + Reciprocal Rank Fusion (`RRF_K`).
-    pub async fn search_hybrid(
-        &self,
-        query: &str,
-        embedder: &dyn EmbeddingProvider,
-        k: usize,
-    ) -> Result<Vec<HybridHit>> {
-        let query_vec = embedder
-            .embed(query)
-            .await
-            .map_err(|e| anyhow!("Query-Embedding fehlgeschlagen: {e}"))?;
-        self.search_hybrid_with_embedding(query, &query_vec, k)
-            .await
-    }
-
-    /// Hybride Suche bei bereits berechnetem Query-Vektor (für latenzisolierte Benchmarks).
+    /// Hybride Suche (BM25, HNSW, RRF) mit bereits berechnetem Query-Vektor.
     pub async fn search_hybrid_with_embedding(
         &self,
         query: &str,
@@ -691,7 +676,9 @@ fn decode_f32_vec(bytes: &[u8], expected_dim: usize) -> Option<Vec<f32>> {
 fn collect_workspace_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for top in [
-        "AGENTS.md",
+        "README.md",
+        "BACKLOG.md",
+        "GLOSSAR.md",
         "CLAUDE.md",
         "capabilities.toml",
         "clippy.toml",

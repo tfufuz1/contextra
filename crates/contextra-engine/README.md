@@ -1,58 +1,25 @@
 # contextra-engine
 
-> **Rev. 13:** Disposition: umbauen (`D-140`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
 
-Transaktions-, Index- und Ausführungsorchestrator (Klasse C, Ring 3).
+Verbindet Store, Vektor- und Textindex zu Dokumentoperationen, Suche und Löschung (Ring 3, Klasse C, `#![forbid(unsafe_code)]`). Produkte nutzen nicht dieses Crate, sondern die Fassade `contextra`.
 
-## Rolle & Zweck
-`contextra-engine` verbindet unabhängige Speicher- und Index-Bausteine (LSM-Store, HNSW-Vektorindex, BM25-Volltext, CSR-Graph) zu einer konsistenten Transaktions- und RAG-Ausführungsumgebung.
+| Modul | Verantwortung |
+| --- | --- |
+| `engine` | `Engine::open`, Collections anlegen und öffnen, `close` |
+| `collection` | `CollectionHandle`: schreiben, suchen, `recall`, löschen, verdichten |
+| `commit` | Baut je Dokumentoperation genau einen `submit_commit` |
+| `apply` | `EngineApplier`: RAM-Sichten für Sichtbarkeit, Text, Vektoren, Metadaten |
+| `search` | Signale parallel ausführen, fusionieren, Treffer einmal laden |
+| `packer` | Deterministischer Kontext für `recall` |
+| `erasure` | Lesesperre und Löschziele über dem Löschkern des Stores |
 
-```
-                           +------------------------+
-                           |    contextra-engine    |
-                           +-----------+------------+
-                                       |
-                   +-------------------+-------------------+
-                   |                   |                   |
-                   v                   v                   v
-           +---------------+   +---------------+   +---------------+
-           | StorageEngine |   |  VectorIndex  |   |   TextIndex   |
-           | (contextra-   |   | (contextra-   |   | (contextra-   |
-           |    store)     |   |    vector)    |   |    text)      |
-           +---------------+   +---------------+   +---------------+
-                                       |
-                                       v
-                               +---------------+
-                               |  GraphIndex   |
-                               | (contextra-   |
-                               |    graph)     |
-                               +---------------+
-```
+## Grenzen
 
-## Baukasten-Einordnung & Status
-- **Klasse:** Klasse C (Integrations- und Kompositionsschicht)
-- **Ring:** Ring 3 (Ausführungsorchestrator)
-- **Sicherheits-Invariante:** `#![forbid(unsafe_code)]`
-- **Zero-Panic-Doktrin:** Die Deny-Lints (`unwrap`, `expect`, `panic`, Indexierung/Slicing) sind im Produktivcode grün (`cargo clippy -p contextra-engine --no-deps`). Weitere Clippy-Warnungen sind offen (ENG-SPEC §3, WP-01).
+- Abhängig von `types`, `ports`, `store`, `vector`, `text`, `crypto`. Kein `contextra-graph`, kein HTTP.
+- Der Kaltstart liest die Datensätze beim Öffnen vollständig ein (`D-184`, `B-43`).
+- `test-utils` ist ein reiner Testschalter.
 
-## Architektur-Eigenschaften
-- **Löschkette:** Die Engine hostet den Erase-Treiber (`src/erasure/`: Planen, Gaten, Layer-Reihenfolge, Verifikation, Beobachter). Löschkernel, Journal und Ledger liegen in `contextra-store`. Die Layer-Registrierung beim Öffnen ist noch offen (ENG-F-08).
-- **Transaktions-Isolation:** Mehrindex-Commit (LSM, Text, Graph, Vektor) mit Intent-Logging und Kompensation. Das Protokoll hat bekannte Lücken bei Crash-Recovery, Kompensation nach durablem Commit und Abbruchsicherheit (ENG-F-01…F-05). Das Soll-Protokoll steht in der Spezifikation ENG-SPEC v1.0, §6 und §7.
-- **Deterministische Worker:** Hintergrund-Worker stellen synchrone `step()`-Primitiven bereit und nutzen injizierte Clocks.
-- **Adapter-Brücken:** Unter `src/adapters/` liegen Brücken zu Port-Traits (`Bm25Scorer`, `OllamaBridge`, `privacy`).
+## Beispiel
 
-## Minimalbeispiel
-```rust,no_run
-use contextra_engine::{Contextra, ContextraConfig};
-use tempfile::tempdir;
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempdir()?;
-    let config = ContextraConfig::default();
-    let engine = Contextra::open_with_config(dir.path(), config).await?;
-    let col = engine.collection("knowledge").await?;
-    col.insert("doc1", &[0.1; 768], None).await?;
-    Ok(())
-}
-```
+Ein lauffähiges Beispiel steht im README der Fassade [`contextra`](../contextra/README.md).

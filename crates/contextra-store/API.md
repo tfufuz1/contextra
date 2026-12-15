@@ -1,12 +1,6 @@
 # API.md — `contextra-store` (externe Crate-Grenze)
 
-> **Rang 6 (`D-106`, `D-119`):** Diese Datei ist beschreibend und wird bei Bedarf neu erzeugt. Bei Widerspruch gelten `docs/SPEC.md`, das Register, `capabilities.toml` und die `PLAN.md` dieses Crates. Hinweise auf frühere Steuerdateien (`TASKS.md`, `AGENTS.md`) unten sind veraltet.
-
-> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
-
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.2, HEAD `7e17f1b58`).
-> Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` (§5, §6 `S-01..S-07`, `D-27..D-36`, `E-34`) und `SPEC.md` (`DEC-xx`).
-> Fakten zur externen Schnittstelle leben hier; interne Architektur/Invarianten in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `STATUS.md`.
+> **Veraltet (Stand 2026-12-01), nicht als Grundlage für Änderungen verwenden.** Die Datei beschreibt frühere Formate und Pakete; die darin genannten Crate-Pläne, Statusdateien und Paketnummern gibt es nicht mehr. Signaturen liefern Code und Rustdoc, verbindlich ist [`docs/SPEC.md`](../../docs/SPEC.md). Ersatz: `B-53` in [`BACKLOG.md`](../../BACKLOG.md).
 
 ## 1. Verantwortung & Non-Goals
 - **Verantwortung:** Persistenter LSM-KV-Store (WAL → MemTable → SSTable V4 → Manifest v2 → Compaction) mit Snapshot-Isolation/SSI über das eigene Modul `txn` (früher `contextra-mvcc`, `D-77`), Implementierung von `contextra_ports::StorageEngine` (`src/lsm/ops.rs`), mandantenfähigem Präfix-Wrapper (`TenantScopedStorage`, `src/tenant_codec.rs`) sowie schlankem `StoreErasureKernel` (`src/erasure/{mod,journal,gate,filter,pending,purge_lsm}.rs` — `E-34`).

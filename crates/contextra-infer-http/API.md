@@ -1,12 +1,6 @@
 # API.md — `contextra-infer-http` (externe Crate-Grenze)
 
-> **Rang 6 (`D-106`, `D-119`):** Diese Datei ist beschreibend und wird bei Bedarf neu erzeugt. Bei Widerspruch gelten `docs/SPEC.md`, das Register, `capabilities.toml` und die `PLAN.md` dieses Crates. Hinweise auf frühere Steuerdateien (`TASKS.md`, `AGENTS.md`) unten sind veraltet.
-
-> **Rev. 8 (2026-12-03):** Paket-IDs auf Phasen `F0`–`F4` umgestellt (Zuordnung der Alt-IDs `R0.1`…`R4.1`: Ende von [`TASKS.md`](/TASKS.md)); Verweise auf `docs/SPEC.md` folgen MSA v4.0.
-
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, §3.1, §7.6, §9 `F0.2`, `D-32`, HEAD `a4dfa1e79`).
-> Legende: **IST** = im Code am HEAD beobachtet · **SOLL** = Zielzustand laut `docs/SPEC.md` und `SPEC.md` (`DEC-xx`).
-> Interne Architektur: `SPEC.md` · Arbeitspakete: `PLAN.md` · Live-Status: `STATUS.md` · Governance: `AGENTS.md`.
+> **Veraltet (Stand 2026-12-01), nicht als Grundlage für Änderungen verwenden.** Die Datei beschreibt frühere Formate und Pakete; die darin genannten Crate-Pläne, Statusdateien und Paketnummern gibt es nicht mehr. Signaturen liefern Code und Rustdoc, verbindlich ist [`docs/SPEC.md`](../../docs/SPEC.md). Ersatz: `B-53` in [`BACKLOG.md`](../../BACKLOG.md).
 
 ## 1. Crate-Verantwortung & Non-Goals
 - **Verantwortung:** Optionaler Ring-2-Adapter (Klasse A) für lokale/konfigurierte Ollama-Inferenzserver (HTTP/REST über `reqwest`): Embeddings (`OllamaEmbedder`), Cross-Domain-Helfer (`ContextPrefixEngine`, `score_importance*`, `OllamaQueryRewriter`), Egress-Policy (`EndpointPolicy`, `PayloadGate`) und Circuit-Breaker.

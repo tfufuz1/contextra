@@ -5,7 +5,7 @@ name = "contextra-dev"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Lokaler Contextra-RAG-, MCP- und Benchmark-Assistent auf Basis der Contextra-Kern-Crates und Ollama (Vulkan)"
+description = "Suche, MCP-Server und Retrieval-Benchmark über das eigene Repository (nur kleines Embedding-Modell)"
 
 [lints.rust]
 unsafe_code = "forbid"

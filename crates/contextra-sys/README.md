@@ -1,6 +1,8 @@
 # contextra-sys
 
-Betriebssystemnahe Dauerhaftigkeit für Contextra (Ring 0, neben `contextra-simd` die einzige `unsafe`-Insel). Schritte und Stand stehen in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan vor dieser Datei. Die Schnittstellen beschreibt [`API.md`](API.md).
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
+
+Betriebssystemnahe Dauerhaftigkeit für Contextra (Ring 0, neben `contextra-simd` die einzige `unsafe`-Insel). Die Schnittstellen beschreibt [`API.md`](API.md).
 
 ## Inhalt
 

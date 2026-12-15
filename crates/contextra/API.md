@@ -1,6 +1,6 @@
 # API.md — `contextra` (Ring 4, Fassade & Composition Root)
 
-> **Rang 6 (`D-106`, `D-119`):** Beschreibende Übersicht der öffentlichen API am Ist-Stand. Bei Widerspruch gelten `docs/PRODUKTSPEZIFIKATION.md`, `docs/SPEC.md`, `capabilities.toml` und [`PLAN.md`](PLAN.md).
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
 
 ## 1. Verantwortung & Invarianten
 

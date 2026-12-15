@@ -4,9 +4,9 @@
 //! deterministische Nachrichtenbegrenzung (`MAX_RPC_LINE_BYTES`), Logging strikt nach `stderr`.
 
 use crate::engine::{ContextraDevEngine, HybridHit};
-use crate::ollama::{LocalOllamaClient, LocalOllamaEmbedder, LocalOllamaGenerator, QueryRewriter};
+use crate::ollama::{LocalOllamaClient, LocalOllamaEmbedder};
 use anyhow::Result;
-use contextra_ports::{LlmTextGenerator, ScoredEntry};
+use contextra_ports::EmbeddingProvider;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -18,8 +18,6 @@ pub struct DevMcpServer {
     engine: ContextraDevEngine,
     ollama: LocalOllamaClient,
     embedder: LocalOllamaEmbedder,
-    default_chat_model: String,
-    rewriter_model: String,
 }
 
 impl DevMcpServer {
@@ -28,16 +26,12 @@ impl DevMcpServer {
         engine: ContextraDevEngine,
         ollama: LocalOllamaClient,
         embedder: LocalOllamaEmbedder,
-        default_chat_model: String,
-        rewriter_model: String,
     ) -> Self {
         Self {
             repo_root,
             engine,
             ollama,
             embedder,
-            default_chat_model,
-            rewriter_model,
         }
     }
 
@@ -170,46 +164,7 @@ impl DevMcpServer {
                     .and_then(Value::as_u64)
                     .unwrap_or(6)
                     .clamp(1, 25) as usize;
-                let hits = self.engine.search_hybrid(query, &self.embedder, k).await?;
-                Ok(format_hits_markdown(query, &hits))
-            }
-            "contextra_dev_ask" => {
-                let question = args
-                    .get("question")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .trim();
-                if question.is_empty() {
-                    anyhow::bail!("Parameter 'question' darf nicht leer sein");
-                }
-                let model = args
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or(&self.default_chat_model);
-                let k = args
-                    .get("k")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(6)
-                    .clamp(1, 15) as usize;
-                let use_rewrite = args
-                    .get("rewrite")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-
-                answer_with_contextra_rag(
-                    &self.engine,
-                    &self.ollama,
-                    &self.embedder,
-                    RagQueryOptions {
-                        question,
-                        chat_model: model,
-                        rewriter_model: &self.rewriter_model,
-                        k,
-                        use_rewrite,
-                    },
-                )
-                .await
+                search_markdown(&self.engine, &self.embedder, query, k).await
             }
             "contextra_dev_reindex" => {
                 let summary = self
@@ -226,7 +181,6 @@ impl DevMcpServer {
                     "contextra_engine": status,
                     "ollama_endpoint": self.ollama.base_url(),
                     "embed_model": self.embedder.model(),
-                    "default_chat_model": self.default_chat_model,
                     "loaded_in_vram_or_ram": running,
                     "installed_models_count": models.len(),
                 }))?)
@@ -236,97 +190,31 @@ impl DevMcpServer {
     }
 }
 
-pub struct RagQueryOptions<'a> {
-    pub question: &'a str,
-    pub chat_model: &'a str,
-    pub rewriter_model: &'a str,
-    pub k: usize,
-    pub use_rewrite: bool,
-}
-
-pub async fn answer_with_contextra_rag(
+/// Hybride Suche; ohne erreichbares Embedding-Modell BM25 allein, mit sichtbarem Hinweis.
+pub async fn search_markdown(
     engine: &ContextraDevEngine,
-    ollama: &LocalOllamaClient,
     embedder: &LocalOllamaEmbedder,
-    opts: RagQueryOptions<'_>,
+    query: &str,
+    k: usize,
 ) -> Result<String> {
-    let RagQueryOptions {
-        question,
-        chat_model,
-        rewriter_model,
-        k,
-        use_rewrite,
-    } = opts;
-    let mut hits = engine.search_hybrid(question, embedder, k).await?;
-
-    if use_rewrite {
-        let rewriter = LocalOllamaGenerator::new(ollama.clone(), rewriter_model);
-        let current_entries: Vec<ScoredEntry> = hits
-            .iter()
-            .take(3)
-            .map(|h| ScoredEntry {
-                id: format!("{}: {}", h.chunk.rel_path, h.chunk.title),
-                final_score: h.rrf_score,
-                metadata: None,
-            })
-            .collect();
-        if let Ok(sub_queries) = rewriter.rewrite(question, &current_entries).await {
-            for sq in sub_queries.iter().take(2) {
-                if let Ok(extra_hits) = engine.search_hybrid(sq, embedder, 3).await {
-                    for eh in extra_hits {
-                        if !hits.iter().any(|x| x.chunk.doc_id == eh.chunk.doc_id) {
-                            hits.push(eh);
-                        }
-                    }
-                }
-            }
-            hits.truncate(k.saturating_add(2));
+    match embedder.embed(query).await {
+        Ok(vec) => {
+            let hits = engine.search_hybrid_with_embedding(query, &vec, k).await?;
+            Ok(format_hits_markdown("BM25 + HNSW + RRF", query, &hits))
+        }
+        Err(e) => {
+            let hits = engine.search_bm25_only(query, k).await?;
+            let text = format_hits_markdown("nur BM25", query, &hits);
+            Ok(format!(
+                "> Ohne Vektorsuche, Embedding nicht verfügbar: {e}\n\n{text}"
+            ))
         }
     }
-
-    let mut context_block = String::new();
-    for (idx, hit) in hits.iter().enumerate() {
-        context_block.push_str(&format!(
-            "[Quelle {}] {}:{}-{} ({})\n{}\n\n",
-            idx + 1,
-            hit.chunk.rel_path,
-            hit.chunk.start_line,
-            hit.chunk.end_line,
-            hit.chunk.title,
-            hit.chunk.content
-        ));
-    }
-
-    let prompt = format!(
-        "Beantworte die folgende Entwicklungs- oder Architekturfrage zu Contextra präzise auf Deutsch anhand der abgerufenen Contextra-Quellen.\nZitiere relevante Dateipfade und Zeilenbereiche (`Datei:Start-Ende`). Erfinde keine Fakten außerhalb des Kontexts.\n\n=== ABGERUFENER CONTEXTRA-KONTEXT ===\n{context_block}\n=== FRAGE ===\n{question}"
-    );
-
-    let generator = LocalOllamaGenerator::new(ollama.clone(), chat_model).with_max_tokens(768);
-    let answer = generator
-        .generate(&prompt)
-        .await
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-
-    let mut sources_summary =
-        String::from("\n\n---\n**Verwendete Contextra-Quellen (BM25 + HNSW + RRF):**\n");
-    for hit in &hits {
-        sources_summary.push_str(&format!(
-            "- `{}:{}-{}` (RRF={:.4}, BM25={:?}, Vec={:?})\n",
-            hit.chunk.rel_path,
-            hit.chunk.start_line,
-            hit.chunk.end_line,
-            hit.rrf_score,
-            hit.bm25_rank,
-            hit.vector_rank
-        ));
-    }
-
-    Ok(format!("{answer}{sources_summary}"))
 }
 
-pub fn format_hits_markdown(query: &str, hits: &[HybridHit]) -> String {
+fn format_hits_markdown(mode: &str, query: &str, hits: &[HybridHit]) -> String {
     let mut out = format!(
-        "### Contextra Hybride Suche (`BM25 + HNSW + RRF`) für: `{query}` ({} Treffer)\n\n",
+        "### Contextra-Suche (`{mode}`) für: `{query}` ({} Treffer)\n\n",
         hits.len()
     );
     for (idx, h) in hits.iter().enumerate() {
@@ -350,7 +238,7 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "contextra_dev_search",
-            "description": "Hybride Suche (Contextra LsmStorage + BM25 + HNSW + RRF-Fusion) über Spezifikation (SPEC.md, AGENTS.md) und Rust-Quellcode von Contextra.",
+            "description": "Hybride Suche (Contextra LsmStorage + BM25 + HNSW + RRF-Fusion) über Spezifikation, Entscheidungen und Doku und Rust-Quellcode von Contextra.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -358,20 +246,6 @@ fn tool_definitions() -> Value {
                     "k": { "type": "integer", "description": "Maximale Trefferanzahl (Standard: 6, Max: 25)" }
                 },
                 "required": ["query"]
-            }
-        },
-        {
-            "name": "contextra_dev_ask",
-            "description": "Beantwortet Entwicklungs- und Architekturfragen zu Contextra lokal über das Vulkan-beschleunigte Ollama-Modell, fundiert durch Contextra Hybrid-Retrieval.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "question": { "type": "string", "description": "Frage zur Architektur, Spezifikation oder Implementierung von Contextra" },
-                    "model": { "type": "string", "description": "Lokales Modellprofil: contextra-coder (Standard), contextra-architect oder contextra-fast" },
-                    "k": { "type": "integer", "description": "Anzahl abzurufender Quellenabschnitte (Standard: 6)" },
-                    "rewrite": { "type": "boolean", "description": "Aktiviert mehrstufiges Query-Rewriting über QueryRewriter-Port" }
-                },
-                "required": ["question"]
             }
         },
         {

@@ -85,7 +85,7 @@ Alle Ergebnisse landen unter `evidence/overnight-<DATUM>-<COMMIT>/`:
 | [`setup_bench_env.sh`](setup_bench_env.sh) | Shell-Preflight (`source tools/setup_bench_env.sh` setzt `TMPDIR`/`BENCH_DATA_DIR`/`CARGO_BUILD_JOBS`) | Für manuelle `cargo bench`-Befehle |
 | [`bench_inventory_gate.py`](bench_inventory_gate.py) | Prüft, ob alle Criterion-Benches `harness = false` in `Cargo.toml` haben | Bei neuen Benchmarks |
 | [`check_git_hygiene.sh`](check_git_hygiene.sh) | Verhindert Keys, `tmp/` oder `criterion/` im Git-Index | Vor `git commit` |
-| [`docs_consistency.py`](docs_consistency.py) | Doku-Konsistenz K1–K8 (Kennungen, Dateiverweise, `PLAN.md`-Pflichtabschnitte, SPEC §3.1 gegen Manifeste, veraltete Namen, §14-Gegenstücke, offene Formulierungen, Löschversprechen); `--self-test` mit Rot-Probe je Prüfung | Bei jeder Änderung an `docs/`, `PLAN.md`, `README.md` (CI ab `F0.5`) |
+| [`docs_consistency.py`](docs_consistency.py) | Doku-Konsistenz K1–K10 (Kennungen, Dateiverweise, Workspace-Karte, veraltete Namen, abgeschaffte Steuerdateien, offene Formulierungen, Löschversprechen, `STORE_FORMAT`, Backlogs); `--self-test` fährt je Prüfung eine Rot-Probe |
 
 ---
 
@@ -177,7 +177,9 @@ Die Skripte in `tools/cc/` schreiben die volle Ausgabe nach `target/cc-logs/` un
 | `tools/cc/gate.sh test <filter>` | `cargo nextest run` (Fallback `cargo test`); `-p <crate>` ist durchreichbar |
 | `tools/cc/gate.sh arch` | Ring-, Unsafe- und Kanten-Gate (`contextra-arch-tests`) |
 | `tools/cc/gate.sh ci [loom] [e2e]` | Alle Pflicht-Gates aus `CLAUDE.md`; stoppt beim ersten `FAIL` |
-| `tools/cc/lookup.sh <ID>` | Sucht `ST-xx`, `D-xx`, `E-xx`, `PA-xx` in Inventar, `docs/entscheidungen/` und `docs/spec/` |
-| `tools/cc/spec.sh <Nr> [--head N]` | Gibt einen Abschnitt aus `docs/spec/*.md` aus (Fundstelle auf stderr), z. B. `6.9` |
+| `tools/cc/lookup.sh <ID>` | Sucht `D-xx`, `E-xx`, `B-xx` … in SPEC, Entscheidungen und Backlog, Befundkennungen (`ST-xx`) ersatzweise im Code |
+| `tools/cc/spec.sh <Nr> [--head N]` | Gibt einen Abschnitt aus `docs/SPEC.md` aus, z. B. `5.2` |
+| `tools/backlog.py [crate] [--alle]` | Zeigt offene Arbeit aller Backlogs, nach Priorität und mit aufgelösten Abhängigkeiten (`D-194`) |
+| `tools/cc/iso.sh <kommando …>` | Führt immer nur ein Kommando zugleich aus, mit hartem Speicherlimit, zwei Kernen und Testdaten auf der Platte aus; meldet Laufzeit und Speicherspitze |
 
 Die Skripte laufen nicht in `.github/workflows/ci.yml`. Die CI ruft die Befehle weiterhin direkt auf.

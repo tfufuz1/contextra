@@ -19,7 +19,7 @@ Contextra nutzt eine schlanke **3-Schichten-Dokumentation**. Bei Widerspruch gew
 1. **`docs/SPEC.md`** (diese Datei) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag.
 2. **`docs/ENTSCHEIDUNGEN.md`** — Index der Einzelentscheidungen unter `docs/entscheidungen/` (ab `D-180`). Ältere Kennungen sind vergeben, ihr Herleitungstext ist entfernt. Für sie gilt der Wortlaut dieser SPEC, Nachweis in [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md).
 3. **`capabilities.toml`** — Ringe, Reifegrade und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
-4. **`BACKLOG.md`** — einzige priorisierte Arbeitsliste (keine Crate-`PLAN.md`, `HANDOFF.md` oder eigenen Fehlerinventare).
+4. **`BACKLOG.md`** in der Wurzel (Regeln, Verträge über mehrere Crates) und in jedem Crate (dessen offene Arbeit, `D-194`). Keine weiteren Plan-, Übergabe- oder Befunddateien.
 5. **Code am HEAD mit grünen Tests** sowie die automatisch generierte **`docs/WORKSPACE_MAP.md`**.
 6. **Beschreibend:** `README.md` (Wurzel und je Crate), `CLAUDE.md`, `tools/README.md`.
 7. **Informativ:** `docs/langfristig/` (darunter der Robotik-Entwurf „v8“, der trotz höherer Nummer **nicht** normativ ist), `docs/research/` (Index [`docs/research/INDEX.md`](research/INDEX.md)), `evidence/`.
@@ -84,7 +84,7 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
   - `fsync`-EIO im WAL ⇒ Batch `DurabilityOutcomeUnknown`, Store `Poisoned`, kein Retry (**Verifiziert** durch `fault`-Tests).
   - ENOSPC bei Flush/Compaction ⇒ `ReadOnlyDegraded`, Reads und `erase` bleiben möglich (**Verifiziert** durch `fault::v3_actor_faults::f14_enospc_on_flush_enters_read_only_degraded_while_reads_and_erase_work`).
   - ENOSPC beim WAL-Anhang (`D-176`): **Ist (mit `LsmConfig::erase_reserve_bytes > 0`, im Produkt-Binary an):** Der Writer füllt das WAL vor jeder Zustandsänderung vor; bei ENOSPC wird `RESERVE` freigegeben, der Write mit `Rejected(ReadOnlyDegraded)` abgelehnt, Löschungen laufen weiter, die Rückkehr legt `RESERVE` neu an (**Verifiziert** durch `CrashVfs`-Tests `wal_reserve`). **Ohne Reserve (Default `0`)** bleibt es bei `Poisoned` (Neustart nötig). Schreibt das Dateisystem schon beim Überschreiben belegter Blöcke ENOSPC (Copy-on-Write), bleibt es ebenfalls `Poisoned`.
-- **R-11 Abnahme gegen das Produkt:** E2E-Tests (`tests/e2e --features acceptance`) gegen das Release-Binary ohne Testfeatures. Zusätzlich ist das Stromausfall-Gate (`D-183`) Pflicht für ein Release: Nach einem Abbruch an jedem Byte-Offset des WAL sind genau die vollständig geschriebenen Commits sichtbar. **Ist:** CI-Stichprobe grün (**Verifiziert**), das Orakel erkennt fehlende Commits aber noch nicht, Vollmatrix **Ungeprüft** (`B-42`).
+- **R-11 Abnahme gegen das Produkt:** E2E-Tests (`tests/e2e --features acceptance`) gegen das Release-Binary ohne Testfeatures. Zusätzlich ist das Stromausfall-Gate (`D-183`) Pflicht für ein Release: Nach einem Abbruch an jedem beschriebenen Byte-Offset des WAL sind genau die vollständig geschriebenen Commits sichtbar. **Ist:** Orakel mit Verlustprüfung umgesetzt, Nachweisstand in `D-183`; die Vollmatrix läuft noch nicht in der Release-Pipeline (`B-42`).
 - **R-12 Rot-Probe je Gate:** Jedes neue Gate wird einmal absichtlich rot geprüft.
 
 ---
@@ -97,7 +97,7 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
 - **Speicherformat (`D-175`):**
   - **Ist (Verifiziert):** `STORE_FORMAT = 8` (`crates/contextra-store/src/manifest/core.rs:28`); Altbestände werden rein lesend mit `UnsupportedStoreVersion` abgelehnt.
   - **Formatübersicht `STORE_FORMAT = 8` (Statisch geprüft):**
-    - `MFW5` (WAL v1, `wal/mfw5.rs`, `lsm/actor.rs`): 24-B-Header, Sync `0xC7F5_A5C7`, 1-MiB-Null-Vorabfüllung (`sync_data` im vorabgefüllten Bereich, `sync_all` bei Wachstum); Recovery unterscheidet `CleanEof`, `Torn` (Trunkierung), `Ambiguous` (`WalTailPolicy`: `Fail` / `Quarantine`) und `Corrupt` (`WalCorruption`).
+    - `MFW5` (WAL v1, `wal/mfw5.rs`, `lsm/actor.rs`): 24-B-Header, Sync `0xC7F5_A5C7`, 1-MiB-Null-Vorabfüllung (`sync_data` im vorabgefüllten Bereich, `sync_all` bei Wachstum); Recovery unterscheidet `CleanEof`, `Torn` (Trunkierung; auch ein abgerissener Header im letzten Segment ohne Inhalt dahinter, `D-183`), `Ambiguous` (`WalTailPolicy`: `Fail` / `Quarantine`) und `Corrupt` (`WalCorruption`).
     - `ACT6` (`lsm/catalog_state.rs`): CRC-32-geprüfter Aktor-Snapshot (`actor_state-*.bin`), versiegelt als `CSB1`.
     - `CSG2` v2 (`csg2.rs`): Segmentformat für `Vector`/`Text`/`Vis` (64-B-Header, `CSGE`-Ende, AEAD-Flag, feste Vektor-Layouts); `VSEG` ist aus `contextra-store` entfernt (nur noch lokal in `contextra-vector`).
     - `CSB1` (`sealed_blob.rs`): 33-B-Header + AES-256-GCM-SIV mit HKDF-Subkey je `BlobClass` (`ActorState`, `TimeIndex`).
@@ -216,7 +216,7 @@ Contextra gilt für diesen Einsatz erst dann als freigegeben, wenn alles Folgend
 
 | Kriterium | Pflichtwert | Entscheidung | Backlog |
 | --- | --- | --- | --- |
-| Stromausfall-Gate, Vollmatrix mit Verlustprüfung | 0 verlorene, 0 halbe Commits | `D-183` | `B-42` |
+| Stromausfall-Gate, Vollmatrix mit Verlustprüfung | 0 verlorene, 0 halbe Commits | `D-183` | `B-42`, `B-52` |
 | Soak mit 100.000 Dokumenten, Öffnen und `doctor` | 10 von 10 ohne Befund | `D-182` | `B-40` |
 | Kaltstart bei 100.000 Chunks, auch mit WAL-Rest | ≤ 5 s (Ziel ≤ 2 s) | `D-184` | `B-43` |
 | Überschreitung der Suchfrist unter Last, p99 | ≤ 5 ms | `D-186` | `B-45` |

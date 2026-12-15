@@ -1,6 +1,8 @@
 # contextra
 
-> **Ring 4 / Klasse C:** Fassade und Composition Root (`D-141`). Maßgeblich sind [`PLAN.md`](PLAN.md) (Rang 4) sowie `docs/SPEC.md` und `docs/PRODUKTSPEZIFIKATION.md`.
+> Ring 4, Klasse C: Fassade und Composition Root (`D-141`).
+>
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
 
 `contextra` ist die öffentliche Rust-Bibliothek für die lokale Contextra-Wissensschicht:
 

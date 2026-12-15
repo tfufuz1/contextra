@@ -9,7 +9,7 @@ Befund: $ARGUMENTS
 
 Du bist Planer. Du schreibst keinen Produktionscode selbst.
 1. `tools/cc/lookup.sh <ID>`; nur Trefferzeilen lesen.
-2. Agent `scout`: Befund im Code belegen (Fundstellen, betroffene Tests). Inventar kann veraltet sein; ist er behoben, Inventar-Zeile aktualisieren und enden.
+2. Agent `scout`: Befund im Code belegen (Fundstellen, betroffene Tests). Das Backlog kann veraltet sein; ist er behoben, Zeile entfernen und enden.
 3. Ziel und Fertig-Kriterium in 1–2 Sätzen.
 4. Berührt der Befund store/txn/WAL/Loom/unsafe/Locks oder > 3 Dateien → stattdessen `/deep <ID>` empfehlen und enden.
 5. Brief nach Skill `brief` schreiben und Agent `impl` starten.

@@ -1,8 +1,6 @@
 # API.md — `contextra-simd` (Externe Schnittstellen-Spezifikation)
 
-> **Rang 6 (`D-106`, `D-119`):** Diese Datei ist beschreibend und wird bei Bedarf neu erzeugt. Bei Widerspruch gelten `docs/SPEC.md`, das Register, `capabilities.toml` und die `PLAN.md` dieses Crates. Hinweise auf frühere Steuerdateien (`TASKS.md`, `AGENTS.md`) unten sind veraltet.
-
-> Stand: 2026-12-01 · Normative Basis: `docs/SPEC.md` (MSA v3.1, HEAD `4769da7a0`, `R-2`, `§7.3`, `§8.3`, `R2.3`) · Ring 0 / Klasse A / Reife `beta` (`capabilities.toml`).
+> **Veraltet (Stand 2026-12-01), nicht als Grundlage für Änderungen verwenden.** Die Datei beschreibt frühere Formate und Pakete; die darin genannten Crate-Pläne, Statusdateien und Paketnummern gibt es nicht mehr. Signaturen liefern Code und Rustdoc, verbindlich ist [`docs/SPEC.md`](../../docs/SPEC.md). Ersatz: `B-53` in [`BACKLOG.md`](../../BACKLOG.md).
 
 ## 1. Verantwortung & Non-Goals
 - **Verantwortung:** Hardware-beschleunigte Vektor-Distanzkerne (`Cosine`, `Euclidean`/L2, `DotProduct` auf `f32`, `f32`-Bytes und `u8`-SQ8-Vektoren) für Scalar (Referenz), AVX2, AVX-512 und ARM NEON mit Laufzeit-CPU-Dispatch. Die Kernels prüfen nicht auf NaN/Inf; endliche Eingaben sind Vorbedingung (`D-130`).

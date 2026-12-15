@@ -2,7 +2,7 @@
 
 Dieses Glossar erklärt die Fachbegriffe der Contextra-Codebasis: Datenhaltung, Nebenläufigkeit, Löschung, Suche, Ingest, Sicherheit und Prüfwerkzeuge. Es richtet sich an Entwickler, die den Code lesen oder ändern. Jeder Eintrag nennt, wo der Begriff im Code oder in der Spezifikation vorkommt.
 
-**Stand:** Register Rev. 13, SPEC MSA v5.0 (2026-12-08). Bei Abweichungen gelten SPEC und Register; danach der Code am HEAD.
+**Stand:** SPEC v7.1, Register Rev. 16 (2026-12-15). Bei Abweichungen gelten SPEC und Register; danach der Code am HEAD.
 
 ## Lesehilfe
 
@@ -364,12 +364,12 @@ Contextra unterscheidet strikt zwischen „nicht mehr sichtbar machen“ und „
 | **`evidence/`** | Verzeichnis mit den archivierten Messergebnissen. | Projektwurzel | Ist |
 | **Baseline** | Vergleichsmessung vor einer Änderung, um Verbesserungen oder Verschlechterungen zu belegen. | `CLAUDE.md` | Ist |
 | **Golden Tests** | Siehe Abschnitt 9. | `tests/` | Ist |
-| **Fehlerinventar** (`docs/fehlerinventar.md`) | Liste aller bekannten Befunde mit Kennungen wie `A-xx`, `SV-xx`, `BX-xx`, `AU-xx`. Sie ist die Grundlage für Korrekturen. | `docs/fehlerinventar.md` | Ist |
+| **Backlog** (`BACKLOG.md`) | Offene Arbeit mit Kennungen `B-xx`, je Crate eine Datei, Übergreifendes in der Wurzel. Ältere Befundkennungen (`ST-xx`, `AU-xx` …) kommen nur noch in Code und Tests vor. | `D-194` | Ist |
 | **Entscheidungsregister** (`D-xx`) | Nummerierte Entscheidungen mit Begründung, etwa `D-85` für den Zero-Panic-Compiler-Gate. | `docs/ENTSCHEIDUNGEN.md` | Ist |
 | **Errata** (`E-xx`) | Korrekturen zu früheren Festlegungen. Der verbindliche Wortlaut steht im Register. | `docs/entscheidungen/00-historische-kennungen.md` | Ist |
 | **Arbeitspaket** (`F0.x`, `F1.x`, `V1` bis `V4`) | Einheiten des Umbauplans. `V` steht für die Versionen des internen Umbaus, `F` für Funktionspakete. | SPEC §3.2, §9 | Ist |
 | **Phase R4** | Umbauphase für die abschließende Gesamtmessung der Qualität. | `README.md` | Ist |
-| **MSA v4.4** | Versionsbezeichnung der aktuellen Spezifikation. | `docs/SPEC.md` | Ist |
+| **MSA** | Frühere Bezeichnung der Spezifikation (bis v5.0). Aktuell ist SPEC v7.1. | `docs/SPEC.md` | Historisch |
 | **Freigabe 1.0** | Der Zeitpunkt, zu dem die Schnittstellen und das Speicherformat festgeschrieben werden. | SPEC §3.3 | Ist |
 | **Archiv** (`b0ec208dc`) | Frühere Crate-Sammlung, die im Dezember 2026 gelöscht wurde. Sie bleibt über Git abrufbar. | SPEC §3.4 (`D-62`) | Entfernt |
 
@@ -410,7 +410,6 @@ Contextra unterscheidet strikt zwischen „nicht mehr sichtbar machen“ und „
 | **Disposition** | Entscheidung, was mit einem Crate geschieht: behalten, umbauen, verschmelzen, zurückstellen, ausbauen. | SPEC §3.1, `D-126`…`D-148` | Ist |
 | **Statusmarker E/C/T/M** | Vier getrennte Häkchen je Fähigkeit: **E** entschieden, **C** im Code, **T** durch Test belegt, **M** durch Messung auf dem Referenzgerät belegt. | `D-107` | Ist |
 | **Ziel / Messwert** | Eine Zahl ohne Messung auf R1 heißt „Ziel“. „Messwert“ nur mit Messprotokoll in `evidence/`. | `D-107`, SPEC §10.6 | Ist |
-| **`PLAN.md`** | Umsetzungsplan je Crate mit 15 festen Abschnitten (Rang 4). Ein Schritt = ein PR, Test zuerst. | `D-106`, `tools/docs_consistency.py` | Ist |
 | **Brückenregel** | Bis die Engine über `submit_commit` schreibt, dürfen keine neuen Aufrufer des alten Transaktionspfads entstehen. | `D-118` | Ist |
 | **`QueryScope`** | Eine Sicht je Suchanfrage: `CommitSeq`, Mandant, erlaubte Slots, Ausschluss belasteter Einträge. Alle Signale und die Hydration bekommen dieselbe Instanz. | `D-140`, SPEC §8.1 | Soll |
 | **`ErrorClass`** | Grobe Fehlerklasse (`Input`, `NotFound`, `Conflict`, `Overloaded`, `Degraded`, `Expired`, `Integrity`, `OutcomeUnknown`, `Internal`) über `ContextraError::class()`. Bestimmt Exit-Code und MCP-Antwort. | `D-110` | Soll |
@@ -427,9 +426,8 @@ Contextra unterscheidet strikt zwischen „nicht mehr sichtbar machen“ und „
 
 - `README.md`: Produktbeschreibung in verständlicher Sprache
 - `CLAUDE.md`: Regeln für die Arbeit am Projekt
-- `docs/SPEC.md`: Index der Spezifikation (MSA v5.0)
-- `PLAN.md` je Crate: Umsetzungsschritte (Rang 4)
+- `docs/SPEC.md`: Spezifikation (v7.1)
+- `BACKLOG.md`: offene Arbeit
 - `docs/research/INDEX.md`: Übersicht der Forschungsberichte (informativ)
 - `docs/ENTSCHEIDUNGEN.md`: Index des Entscheidungsregisters
-- `docs/fehlerinventar.md`: bekannte Befunde
 - `capabilities.toml`: Ringe und erlaubte Abhängigkeiten je Crate

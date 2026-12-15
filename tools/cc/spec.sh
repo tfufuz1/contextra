@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Gibt einen Abschnitt der SPEC (docs/spec/*.md) aus: von der Überschrift <Nr> bis zur nächsten
+# Gibt einen Abschnitt der SPEC (docs/SPEC.md) aus: von der Überschrift <Nr> bis zur nächsten
 # Überschrift gleicher oder höherer Ebene.
-# Aufruf: tools/cc/spec.sh <Nr> [--head N]   (z. B. tools/cc/spec.sh 6.9 --head 40)
+# Aufruf: tools/cc/spec.sh <Nr> [--head N]   (z. B. tools/cc/spec.sh 5.2 --head 40)
 
 set -euo pipefail
 
@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."
 
 
 usage() {
-    echo "Aufruf: tools/cc/spec.sh <Nr> [--head N], z. B. tools/cc/spec.sh 6.9" >&2
+    echo "Aufruf: tools/cc/spec.sh <Nr> [--head N], z. B. tools/cc/spec.sh 5.2" >&2
     exit 2
 }
 
@@ -32,14 +32,12 @@ fi
 NR_REGEX=${NR//./\\.}
 
 # Erste Überschrift mit dieser Nummer, z. B. "## 5. " oder "### 5.3 ".
-# Die SPEC ist auf docs/spec/*.md verteilt; die erste Datei mit der Überschrift gewinnt.
-TREFFER=$(grep -n -E "^#+ ${NR_REGEX}\.?( |\$)" docs/spec/*.md | head -n 1 || true)
-if [ -z "$TREFFER" ]; then
-    echo "Abschnitt $NR nicht gefunden in docs/spec/*.md" >&2
+SPEC=docs/SPEC.md
+START=$(grep -n -E "^#+ (§ ?)?${NR_REGEX}\.?( |\$)" "$SPEC" | head -n 1 | cut -d: -f1 || true)
+if [ -z "$START" ]; then
+    echo "Abschnitt $NR nicht gefunden in $SPEC" >&2
     exit 2
 fi
-SPEC=${TREFFER%%:*}
-START=$(echo "$TREFFER" | cut -d: -f2)
 echo "== $SPEC:$START" >&2
 
 # Ebene der Überschrift = Anzahl der #.

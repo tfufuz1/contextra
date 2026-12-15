@@ -18,11 +18,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-191`](entscheidungen/D-191-schluesselquelle.md) | Austauschbare Schlüsselquelle für unbeaufsichtigten Start |
 | [`D-192`](entscheidungen/D-192-einsatzprofile.md) | Einsatzprofile, Platzreserve und Threads |
 | [`D-193`](entscheidungen/D-193-loeschung-und-sicherungen.md) | Löschgarantie und Sicherungen |
+| [`D-194`](entscheidungen/D-194-backlog-je-crate.md) | Backlog je Crate |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-194.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-195.
 - Eine angenommene Entscheidung wird nicht umgeschrieben, sondern durch eine neue abgelöst. Der Status der alten nennt die Nachfolgerin.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.
-- Jede Entscheidung nennt Kontext, Optionen oder Begründung, Festlegung und Abnahme. Umsetzungsschritte stehen im [`BACKLOG.md`](../BACKLOG.md).
+- Jede Entscheidung nennt Kontext, Optionen oder Begründung, Festlegung und Abnahme. Umsetzungsschritte stehen im Backlog des jeweiligen Crates (`D-194`).

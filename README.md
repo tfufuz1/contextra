@@ -65,7 +65,7 @@ Noch **nicht** vollständig umgesetzt und im [`BACKLOG.md`](BACKLOG.md) priorisi
 | Datei | Zweck |
 | --- | --- |
 | [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v7.1) |
-| [`BACKLOG.md`](BACKLOG.md) | Einzige priorisierte Arbeitsliste (P0–P3 & Nach 1.0) |
+| [`BACKLOG.md`](BACKLOG.md) | Regeln und Verträge über mehrere Crates; offene Arbeit steht je Crate in dessen `BACKLOG.md` |
 | [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md) | Automatisch generierte Crate-, Abhängigkeits- und Feature-Karte |
 | [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister (ab `D-180`, ältere Kennungen als Verzeichnis) |
 | [`CLAUDE.md`](CLAUDE.md) | Arbeits- und Code-Regeln für Entwicklung und LLM-Sessions |

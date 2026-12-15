@@ -1,21 +1,25 @@
 # D-183 — Stromausfall-Gate mit Verlustprüfung
 
-**Status:** Angenommen, Umsetzung `B-42` · **SPEC:** §4 R-11, §8.8
+**Status:** Angenommen, umgesetzt bis auf die Release-Pipeline (`B-42`) · **SPEC:** §4 R-11, §8.8
 
 ## Kontext
-Am HEAD prüft `crates/contextra-store/tests/core/crash_prefix_enumeration.rs` fünf WAL-Varianten über `submit_commit`. Der CI-Lauf nimmt Stichproben und ist grün (**Verifiziert**), die Vollmatrix ist `#[ignore]` (**Ungeprüft**).
+Das frühere Orakel in `crates/contextra-store/tests/core/crash_prefix_enumeration.rs` prüfte nur die *vorhandenen* Commits. Eine Recovery, die nach jedem Schnitt alles verwirft, hätte bestanden, ebenso ein Store, der sich nicht mehr öffnen lässt.
 
-**Lücke im Orakel (Statisch geprüft):** `check_p6_oracle` prüft Vollständigkeit und lückenlose Folge der *vorhandenen* Commits. Ob ein bestätigter Commit **fehlt**, prüft es nur beim ungekürzten WAL. Eine Recovery, die nach jedem Schnitt alles verwirft, bestünde den Test. Auch ein Öffnungsfehler nach einem reinen Abschneiden gilt als bestanden.
+Mit dem neuen Orakel fiel sofort ein Fehler auf: Ein mitten im 24-Byte-Header abgerissenes letztes WAL-Segment ließ den Store nicht mehr öffnen (`MFW5 WAL header truncated`). Das ist real möglich, weil Header und erste Frames gemeinsam in eine mit Nullen vorgefüllte Datei geschrieben werden.
 
 ## Entscheidung
-1. Das Orakel kennt zu jedem Commit das Frame-Ende. Nach einem Schnitt bei `off` müssen **genau** die Commits mit Frame-Ende ≤ `off` sichtbar sein.
-2. Ein reines Abschneiden mit `WalTailPolicy::Quarantine` muss den Store öffnen. Mit `Fail` ist nur der dokumentierte Fehler zulässig.
-3. Ein gekipptes Byte darf nie still Commits vor der Schadstelle verlieren. Entweder sind sie sichtbar, oder das Öffnen meldet Korruption.
-4. CI fährt die Stichprobe, die Release-Pipeline die Vollmatrix. Ohne grüne Vollmatrix gibt es kein Release.
-5. Rot-Probe (R-12): eine Recovery, die den letzten vollständigen Frame verwirft, muss das Gate brechen.
+1. Das Orakel kennt zu jedem Commit das Frame-Ende. Bricht das Schreiben bei `off` ab, sind **genau** die Commits mit Frame-Ende ≤ `off` sichtbar.
+2. Geprüft werden beide Bruchformen: gekürzte Datei und ab `off` genullte Datei (Vorabfüllung). In beiden muss der Store unter **jeder** `WalTailPolicy` öffnen.
+3. Ein gekipptes Byte darf nie still Commits kosten. Commits vor der Schadstelle sind sichtbar und fehlende werden im `OpenReport` gemeldet, oder das Öffnen wird abgelehnt.
+4. Ein abgerissener Header mit ausschließlich Nullen dahinter gilt als unbegonnenes Segment: Es kann keinen bestätigten Commit enthalten, wird entfernt und in `wal_torn_tail_total` gezählt. Das gilt nur für das letzte Segment und nur für einen Anfang von `MFW5`. Fremde oder ältere Formate bleiben fail-closed.
+5. Die Vollmatrix umfasst jeden Byte-Offset des **beschriebenen** Bereichs, dazu Stichproben in der Vorabfüllung. Alle Offsets der 1-MiB-Datei wären rund eine Million Öffnungen je Variante ohne zusätzliche Aussage.
+6. CI fährt `p6_ci_*` (Header, Frame-Grenzen, je Frame Sync, Länge und Nutzdaten), die Release-Pipeline `p6_full_*`. Ohne grüne Vollmatrix gibt es kein Release.
+7. Rot-Probe (R-12): `p6_orakel_erkennt_verstoesse` belegt, dass verlorene, erfundene, halbe und still verworfene Commits erkannt werden.
+
+## Stand (2026-12-15)
+- Vollmatrix grün (**Verifiziert**): alle fünf Varianten (`single_op`, `batch`, `group_commit`, `segment_rollover`, `aead`). Laufzeit je 1 bis 3 Minuten, `aead` rund 10 Minuten.
+- CI-Stichprobe in allen fünf Varianten grün (**Verifiziert**), vor der Korrektur in allen fünf rot.
 
 ## Grenzen
-Abschneiden und Bitkipper bilden keine umgeordneten Sektor-Schreibvorgänge und kein Gerät ab, das `fsync` falsch bestätigt. Das deckt nur ein Test mit echter Stromtrennung auf Zielhardware ab (**Ungeprüft**).
-
-## Abnahme
-Vollmatrix grün, Rot-Probe belegt, Laufzeit der CI-Stichprobe höchstens verdoppelt (heute rund 38 s).
+- Geht der Sektor mit dem Header verloren, während spätere Frame-Sektoren geschrieben sind, verweigert der Store das Öffnen, obwohl kein Commit bestätigt war (`B-52`). Das ist fail-closed, aber kein selbsttätiger Wiederanlauf.
+- Umgeordnete Sektoren im Allgemeinen und Geräte, die `fsync` falsch bestätigen, bildet das Gate nicht ab. Das deckt nur ein Test mit echter Stromtrennung auf Zielhardware ab (**Ungeprüft**).

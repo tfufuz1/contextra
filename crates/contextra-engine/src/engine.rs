@@ -304,7 +304,7 @@ pub(crate) async fn read_binding(
     col: CatalogColId,
 ) -> Result<Option<(u32, Bytes)>> {
     // Schlüsselformat gespiegelt aus `contextra_store::lsm::catalog_state::fingerprint_key`
-    // (dort `pub(crate)`); Anfrage auf Veröffentlichung in `docs/fehlerinventar.md`.
+    // (dort `pub(crate)`).
     let key = format!("t:{}:c:{}:fp", tenant.as_u64(), col.as_u32());
     let Some(value) = storage.get_tracked(TxId::new(0), key.as_bytes()).await? else {
         return Ok(None);

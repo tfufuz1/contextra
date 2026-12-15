@@ -1,6 +1,6 @@
 # API.md — `contextra-checkpoint`
 
-> **Rang 6 (`D-106`, `D-119`):** beschreibend. Bei Widerspruch gelten `docs/SPEC.md`, das Register, `capabilities.toml` und [`PLAN.md`](PLAN.md).
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
 
 Stand 11.12.2026 nach PLAN-Schritt 3. Übergangs-API bis Schritt 5; Ziel-API siehe PLAN §9 (`backup`, `restore`, `BackupReport`, `BackupManifest`).
 

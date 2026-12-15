@@ -2,7 +2,7 @@
 //!
 //! **Zweck:** Zentrale Engine-Fassade (Ring 3, Klasse C).
 //!
-//! Implementiert den Zielpfad gemäß MSA v5.0 (`SPEC §4–§8`):
+//! Implementiert den Zielpfad gemäß `docs/SPEC.md`:
 //! - `commit/`: Dokumentoperationen über genau ein `submit_commit` (`AP-2`)
 //! - `apply/`: `EngineApplier` mit lock-freier `VisTable` und RAM-Sichten (`AP-3`)
 //! - `search/`: `QueryScope`, parallele Signale (`rayon::join`), `fuse_weighted`,
@@ -32,7 +32,7 @@ pub(crate) mod engine;
 pub(crate) mod erasure;
 #[expect(
     dead_code,
-    reason = "Instrumentierung noch nicht verdrahtet (docs/fehlerinventar.md EN-MET-1)"
+    reason = "Instrumentierung noch nicht verdrahtet (EN-MET-1)"
 )]
 pub(crate) mod metrics_names;
 pub(crate) mod packer;

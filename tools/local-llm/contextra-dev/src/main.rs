@@ -1,8 +1,8 @@
 //! `contextra-dev` — Lokaler Entwicklungs-, MCP- und Benchmark-Begleiter für Contextra.
 //!
 //! Nutzt Contextra selbst (`contextra-store`, `contextra-text`, `contextra-vector`, `contextra-rank`,
-//! `contextra-ports`) in Kombination mit der lokalen Vulkan-beschleunigten Ollama-Instanz, um
-//! Contextra weiterzuentwickeln und reproduzierbar zu benchmarken.
+//! `contextra-ports`) für die Suche über das eigene Repository. Einziges Modell ist ein kleines Embedding-Modell;
+//! generative Sprachmodelle nutzt das Werkzeug nicht.
 
 mod bench;
 mod engine;
@@ -13,8 +13,8 @@ mod thermal;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use engine::ContextraDevEngine;
-use mcp::{answer_with_contextra_rag, format_hits_markdown, DevMcpServer, RagQueryOptions};
-use ollama::{known_embedding_dim, LocalOllamaClient, LocalOllamaEmbedder};
+use mcp::{search_markdown, DevMcpServer};
+use ollama::{known_embedding_dim, LocalOllamaClient, LocalOllamaEmbedder, EMBED_MODEL};
 use std::path::PathBuf;
 use thermal::ThermalGuard;
 
@@ -22,7 +22,7 @@ use thermal::ThermalGuard;
 #[command(
     name = "contextra-dev",
     version = "0.1.0",
-    about = "Contextra Dogfooding-Engine, stdio-MCP-Server und lokales LLM-Benchmark-Werkzeug"
+    about = "Contextra Dogfooding-Engine, stdio-MCP-Server und Retrieval-Benchmark"
 )]
 struct Cli {
     /// Pfad zum Contextra-Repository-Wurzelverzeichnis.
@@ -41,7 +41,7 @@ struct Cli {
     ollama_url: Option<String>,
 
     /// Zu nutzendes lokales Embedding-Modell.
-    #[arg(long, default_value = "nomic-embed-text:latest")]
+    #[arg(long, default_value = EMBED_MODEL)]
     embed_model: String,
 
     #[command(subcommand)]
@@ -50,7 +50,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Indiziert Spezifikation, AGENTS.md und Rust-Quellcode von Contextra in LsmStorage + BM25 + HNSW.
+    /// Indiziert Doku und Rust-Quellcode von Contextra in LsmStorage + BM25 + HNSW.
     Index,
     /// Hybride Contextra-Suche (BM25 + HNSW + RRF) über das indizierte Repository.
     Search {
@@ -60,31 +60,13 @@ enum Commands {
         #[arg(short, long, default_value_t = 6)]
         k: usize,
     },
-    /// Beantwortet eine Entwicklungs- oder Architekturfrage lokal über Contextra-RAG + Ollama.
-    Ask {
-        /// Frage an den lokalen Contextra-Assistenten.
-        question: String,
-        /// Lokales Sprachmodellprofil (`contextra-coder`, `contextra-architect`, `contextra-fast`).
-        #[arg(short, long, default_value = "contextra-coder")]
-        model: String,
-        /// Anzahl abzurufender Contextra-Quellen.
-        #[arg(short, long, default_value_t = 6)]
-        k: usize,
-        /// Aktiviert mehrstufiges Query-Rewriting über den QueryRewriter-Port.
-        #[arg(long)]
-        rewrite: bool,
-    },
     /// Zeigt den Status des Contextra-Index und der lokalen Vulkan-Ollama-Laufzeit.
     Status,
     /// Startet den stdio JSON-RPC 2.0 MCP-Server für Antigravity / Claude / IDEs (ADR-010-konform).
-    Mcp {
-        /// Standard-Sprachmodell für `contextra_dev_ask`.
-        #[arg(long, default_value = "contextra-coder")]
-        model: String,
-    },
-    /// Führt die reproduzierbare End-to-End-Benchmarksuite (Embeddings, Retrieval, Contextual LLM, Coding) aus.
+    Mcp,
+    /// Führt die reproduzierbare End-to-End-Benchmarksuite (Embedding-Latenz, Retrieval-Qualität) aus.
     Bench {
-        /// Ausgabeverzeichnis für `local_llm_contextra_bench.{json,md}`.
+        /// Ausgabeverzeichnis für `contextra_dev_bench.{json,md}`.
         #[arg(
             long,
             default_value = "/home/freddy/Projekte/contextra/benchmarks/results"
@@ -126,30 +108,7 @@ async fn main() -> Result<()> {
         }
         Commands::Search { query, k } => {
             let engine = ContextraDevEngine::open(&cli.db, dim).await?;
-            let hits = engine.search_hybrid(&query, &embedder, k).await?;
-            println!("{}", format_hits_markdown(&query, &hits));
-        }
-        Commands::Ask {
-            question,
-            model,
-            k,
-            rewrite,
-        } => {
-            let engine = ContextraDevEngine::open(&cli.db, dim).await?;
-            let answer = answer_with_contextra_rag(
-                &engine,
-                &ollama,
-                &embedder,
-                RagQueryOptions {
-                    question: &question,
-                    chat_model: &model,
-                    rewriter_model: "contextra-fast",
-                    k,
-                    use_rewrite: rewrite,
-                },
-            )
-            .await?;
-            println!("{answer}");
+            println!("{}", search_markdown(&engine, &embedder, &query, k).await?);
         }
         Commands::Status => {
             let engine = ContextraDevEngine::open(&cli.db, dim).await?;
@@ -168,17 +127,11 @@ async fn main() -> Result<()> {
                 }))?
             );
         }
-        Commands::Mcp { model } => {
+        Commands::Mcp => {
             let engine = ContextraDevEngine::open(&cli.db, dim).await?;
-            let server = DevMcpServer::new(
-                cli.repo,
-                engine,
-                ollama,
-                embedder,
-                model,
-                "contextra-fast".to_string(),
-            );
-            server.run_stdio().await?;
+            DevMcpServer::new(cli.repo, engine, ollama, embedder)
+                .run_stdio()
+                .await?;
         }
         Commands::Bench {
             output_dir,
@@ -195,7 +148,7 @@ async fn main() -> Result<()> {
             let report =
                 bench::run_full_benchmark(&ollama, &cli.repo, &output_dir, thermal).await?;
             println!(
-                "Benchmark erfolgreich abgeschlossen (Peak-Temp: {:.1} °C, Cooldowns: {}).\n- JSON:     {}/local_llm_contextra_bench.json\n- Markdown: {}/local_llm_contextra_bench.md",
+                "Benchmark erfolgreich abgeschlossen (Peak-Temp: {:.1} °C, Cooldowns: {}).\n- JSON:     {}/contextra_dev_bench.json\n- Markdown: {}/contextra_dev_bench.md",
                 report.peak_temp_c,
                 report.thermal_cooldown_events,
                 output_dir.display(),
@@ -223,6 +176,6 @@ mod tests {
     #[test]
     fn embedding_dimensions_match_models() {
         assert_eq!(known_embedding_dim("nomic-embed-text:latest"), 768);
-        assert_eq!(known_embedding_dim("qwen3-embedding:0.6b"), 1024);
+        assert_eq!(known_embedding_dim("all-minilm"), 384);
     }
 }

@@ -1,6 +1,6 @@
 # Contextra — Benchmark Harness für Retrieval-Qualität (`contextra-bench`)
 
-> **Historisches Dokument (Stand vor Reduktion, 30.10.2026).** Beschreibt den Vorzustand bis Commit `3c1f144fa`. Nicht normativ. Maßgeblich: `docs/SPEC.md` und `docs/PLAN.md` (Fassung 4.0).
+> **Historisches Dokument (Stand vor Reduktion, 30.10.2026).** Beschreibt den Vorzustand bis Commit `3c1f144fa`. Nicht normativ. Maßgeblich: `docs/SPEC.md` und `BACKLOG.md`.
 
 Dieses Verzeichnis enthält das eigenständige, reproduzierbare Benchmark-Harness `contextra-bench` zur Messung und Validierung der Retrieval-Genauigkeit von Contextra.
 

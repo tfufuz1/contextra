@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sucht eine Kennung (ST-xx, D-xx, E-xx, PA-xx, SV-xx ...) im Inventar, im Register und in der SPEC.
+# Sucht eine Kennung (ST-xx, D-xx, E-xx, PA-xx, SV-xx ...) in SPEC, Register und Backlog,
+# ersatzweise in Code und Tests.
 # Ausgabe: datei:zeile:Trefferzeile, je Datei höchstens 10 Treffer, Zeilen auf 600 Zeichen gekürzt.
 # Aufruf: tools/cc/lookup.sh <ID>
 
@@ -18,8 +19,7 @@ if ! [[ "$ID" =~ ^[A-Za-z]+-[0-9A-Za-z]+$ ]]; then
     exit 2
 fi
 
-# SPEC und Register sind auf Teildateien verteilt (Index: docs/SPEC.md, docs/ENTSCHEIDUNGEN.md).
-DATEIEN=(docs/fehlerinventar.md docs/entscheidungen/*.md docs/spec/*.md)
+DATEIEN=(docs/SPEC.md docs/ENTSCHEIDUNGEN.md docs/entscheidungen/*.md BACKLOG.md ./*/*/BACKLOG.md)
 gefunden=0
 
 for datei in "${DATEIEN[@]}"; do
@@ -36,8 +36,11 @@ for datei in "${DATEIEN[@]}"; do
 done
 
 if [ "$gefunden" -eq 0 ]; then
-    echo "Keine Treffer für $ID in ${DATEIEN[*]}" >&2
-    exit 1
+    echo "Keine Treffer in der Doku, suche im Code:" >&2
+    rg -n -w -F -m 3 -- "$ID" crates tests | cut -c1-300 | head -n 20 | grep . || {
+        echo "Keine Treffer für $ID" >&2
+        exit 1
+    }
 fi
 
 echo "Hinweis: Abschnitt gezielt lesen mit sed -n a,bp <datei>"

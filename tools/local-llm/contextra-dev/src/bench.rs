@@ -1,14 +1,10 @@
-//! Reproduzierbares End-to-End Benchmark-Harness für Contextra + lokale Vulkan-LLMs.
+//! Reproduzierbarer Benchmark für Embedding-Latenz und Retrieval-Qualität.
 //!
-//! Prüft ohne Verwendung personenbezogener Daten (`CLAUDE.md` §6):
-//! 1. Hardware- & Radeon-Vega-8-Vulkan-Speichertelemetrie
-//! 2. Embedding-Latenz & Durchsatz (`nomic-embed-text` 768d vs. `qwen3-embedding:0.6b` 1024d)
-//! 3. Contextra Retrieval-Qualität mit echten lokalen Embeddings: BM25 vs. HNSW vs. Hybrid-RRF
-//! 4. Szenario A (Contextual Retrieval) mit echtem lokalem LLM-Präfixgenerator (`contextra-fast`)
-//! 5. Lokaler Coding- & Architektur-LLM-Benchmark inkl. automatisierter Zero-Panic-Regelprüfung
+//! 1. Latenz und Durchsatz des kleinen Embedding-Modells
+//! 2. Retrieval-Qualität mit echten Embeddings: BM25, HNSW und Hybrid-RRF
 
 use crate::engine::{ContextraDevEngine, StoredChunk};
-use crate::ollama::{known_embedding_dim, LocalOllamaClient, LocalOllamaEmbedder};
+use crate::ollama::{known_embedding_dim, LocalOllamaClient, LocalOllamaEmbedder, EMBED_MODEL};
 use crate::thermal::ThermalGuard;
 use anyhow::{Context, Result};
 use contextra_ports::{Clock, EmbeddingProvider, SystemClock};
@@ -64,35 +60,7 @@ pub struct RetrievalModelEvaluation {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ContextualPrefixBenchResult {
-    pub prefix_llm_model: String,
-    pub embed_model: String,
-    pub ambiguous_docs: usize,
-    pub queries: usize,
-    pub prefix_generation_total_ms: f64,
-    pub baseline_recall_at_1: f64,
-    pub baseline_mrr: f64,
-    pub contextual_recall_at_1: f64,
-    pub contextual_mrr: f64,
-    pub recall_at_1_gain_pct_points: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LlmProfileBenchResult {
-    pub model: String,
-    pub task_name: String,
-    pub prompt_tokens: u64,
-    pub prompt_tok_per_sec: f64,
-    pub eval_tokens: u64,
-    pub eval_tok_per_sec: f64,
-    pub wall_ms: f64,
-    pub vram_mib: u64,
-    pub zero_panic_compliant: bool,
-    pub output_excerpt: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocalLlmBenchmarkReport {
+pub struct DevBenchmarkReport {
     pub timestamp_utc: String,
     pub git_head: String,
     pub hardware: HardwareSnapshot,
@@ -100,8 +68,6 @@ pub struct LocalLlmBenchmarkReport {
     pub thermal_cooldown_events: usize,
     pub embedding_benchmarks: Vec<EmbeddingBenchResult>,
     pub retrieval_evaluations: Vec<RetrievalModelEvaluation>,
-    pub contextual_retrieval_llm_scenario: ContextualPrefixBenchResult,
-    pub llm_profile_benchmarks: Vec<LlmProfileBenchResult>,
 }
 
 struct CorpusItem {
@@ -121,7 +87,7 @@ pub async fn run_full_benchmark(
     repo_root: &Path,
     output_dir: &Path,
     mut thermal: ThermalGuard,
-) -> Result<LocalLlmBenchmarkReport> {
+) -> Result<DevBenchmarkReport> {
     fs::create_dir_all(output_dir).with_context(|| {
         format!(
             "Konnte Ergebnisordner {} nicht erstellen",
@@ -137,9 +103,9 @@ pub async fn run_full_benchmark(
         start_temp.max_c, thermal.soft_limit_c, thermal.resume_temp_c, thermal.hard_abort_c
     );
 
-    eprintln!("[1/4] Messreihe: Lokale Embedding-Modelle auf Radeon Vega 8 (Vulkan)...");
+    eprintln!("[1/2] Messreihe: Embedding-Modell auf Radeon Vega 8 (Vulkan)...");
     let mut embedding_benchmarks = Vec::new();
-    for emb_model in ["nomic-embed-text:latest", "qwen3-embedding:0.6b"] {
+    for emb_model in [EMBED_MODEL] {
         thermal.ensure_safe(emb_model).await?;
         let res = bench_embedding_model(ollama, emb_model).await?;
         eprintln!(
@@ -156,10 +122,10 @@ pub async fn run_full_benchmark(
     }
 
     eprintln!(
-        "[2/4] Messreihe: Hybride Contextra Retrieval-Qualität (LsmStorage + BM25 + HNSW + RRF)..."
+        "[2/2] Messreihe: Hybride Contextra Retrieval-Qualität (LsmStorage + BM25 + HNSW + RRF)..."
     );
     let mut retrieval_evaluations = Vec::new();
-    for emb_model in ["nomic-embed-text:latest", "qwen3-embedding:0.6b"] {
+    for emb_model in [EMBED_MODEL] {
         thermal
             .ensure_safe(&format!("retrieval:{emb_model}"))
             .await?;
@@ -177,29 +143,7 @@ pub async fn run_full_benchmark(
         retrieval_evaluations.push(eval);
     }
 
-    eprintln!("[3/4] Messreihe: Contextual Retrieval (Szenario A) mit echtem lokalem LLM (`contextra-fast`)...");
-    thermal.ensure_safe("contextual_prefix").await?;
-    let contextual = bench_contextual_prefix_with_llm(ollama, &mut thermal).await?;
-    ollama.unload_model("contextra-fast").await;
-    ollama.unload_model("nomic-embed-text:latest").await;
-    eprintln!(
-        "  -> Ohne LLM-Präfix R@1={:.1}% (MRR={:.3}) => Mit LLM-Präfix R@1={:.1}% (MRR={:.3})",
-        contextual.baseline_recall_at_1 * 100.0,
-        contextual.baseline_mrr,
-        contextual.contextual_recall_at_1 * 100.0,
-        contextual.contextual_mrr
-    );
-
-    eprintln!("[4/4] Messreihe: Lokale Sprachmodelle (`contextra-fast`, `contextra-coder`, `contextra-architect`)...");
-    let llm_profiles = bench_llm_profiles(ollama, &mut thermal).await?;
-    for p in &llm_profiles {
-        eprintln!(
-            "  -> {}: Prompt={:.1} tok/s | Gen={:.1} tok/s | VRAM={} MiB | Zero-Panic={}",
-            p.model, p.prompt_tok_per_sec, p.eval_tok_per_sec, p.vram_mib, p.zero_panic_compliant
-        );
-    }
-
-    let report = LocalLlmBenchmarkReport {
+    let report = DevBenchmarkReport {
         timestamp_utc: current_iso_timestamp(),
         git_head,
         hardware,
@@ -207,12 +151,10 @@ pub async fn run_full_benchmark(
         thermal_cooldown_events: thermal.cooldown_events,
         embedding_benchmarks,
         retrieval_evaluations,
-        contextual_retrieval_llm_scenario: contextual,
-        llm_profile_benchmarks: llm_profiles,
     };
 
-    let json_path = output_dir.join("local_llm_contextra_bench.json");
-    let md_path = output_dir.join("local_llm_contextra_bench.md");
+    let json_path = output_dir.join("contextra_dev_bench.json");
+    let md_path = output_dir.join("contextra_dev_bench.md");
     fs::write(&json_path, serde_json::to_string_pretty(&report)?)?;
     fs::write(&md_path, render_markdown_report(&report))?;
 
@@ -612,232 +554,9 @@ fn compute_retrieval_metrics(
     }
 }
 
-/// Szenario A (Contextual Retrieval) mit ECHTER lokaler LLM-Präfixgenerierung:
-/// Die Chunks selbst sind absichtlich fast wortgleich ("§4 Timeout & Wiederholung"),
-/// stammen aber aus unterschiedlichen Dokumentkontexten, aus denen `contextra-fast`
-/// ein präzises Kontext-Präfix generiert.
-async fn bench_contextual_prefix_with_llm(
-    ollama: &LocalOllamaClient,
-    thermal: &mut ThermalGuard,
-) -> Result<ContextualPrefixBenchResult> {
-    let prefix_model = "contextra-fast";
-    let embed_model = "nomic-embed-text:latest";
-    let dim = 768;
-    let embedder = LocalOllamaEmbedder::new(ollama.clone(), embed_model, dim);
-
-    let ambiguous_cases = [
-        (
-            1u64,
-            "mod_wal",
-            "Subsystem: contextra-store Write-Ahead-Log (Ring 1, lokale NVMe-Persistenz, fsync-Fehlerbehandlung).",
-            "§4 Fehlerbehandlung & Wiederholung: Schlägt der Schreibvorgang fehl, gilt das Handle sofort als vergiftet (Poisoned). Ein erneuter Aufruf auf demselben Deskriptor ist unzulässig; die Wiederholung erfolgt ausschließlich in eine neu angelegte Datei.",
-        ),
-        (
-            2u64,
-            "mod_ollama_http",
-            "Subsystem: Lokaler Ollama-Inferenz-Client (Loopback HTTP/1.1, transiente 5xx-Serverfehler, Circuit-Breaker).",
-            "§4 Fehlerbehandlung & Wiederholung: Schlägt der Aufruf fehl, greift exponentieller Backoff mit Jitter für bis zu drei Versuche. Nach Überschreiten der Fehlerschwelle öffnet die Schutzschaltung für 30 Sekunden.",
-        ),
-        (
-            3u64,
-            "mod_erasure_driver",
-            "Subsystem: Löschketten-Treiber in contextra-engine (Stufe G3 physischer Layer-Purge und Quarantäne).",
-            "§4 Fehlerbehandlung & Wiederholung: Schlägt der Schritt mehrfach fehl, wechselt der Auftrag nach Erreichen von quarantine_after_attempts in den Zustand Quarantined und wartet auf einen expliziten Operator-Eingriff via resume.",
-        ),
-        (
-            4u64,
-            "mod_mcp_stdio",
-            "Subsystem: contextra-mcp JSON-RPC-2.0-Protokolladapter über Standard-Ein-/Ausgabe (stdio).",
-            "§4 Fehlerbehandlung & Wiederholung: Schlägt die Verarbeitung wegen Überschreitung des Nachrichtenlimits fehl, antwortet der Dienst sofort mit Fehlercode -32600 ohne Pufferung und liest die nächste Zeile.",
-        ),
-    ];
-
-    let queries = [
-        QueryItem {
-            query: "Wie funktioniert §4 Fehlerbehandlung & Wiederholung bei einem vergifteten Dateideskriptor im Write-Ahead-Log von contextra-store?",
-            expected_key: "mod_wal",
-        },
-        QueryItem {
-            query: "Was regelt §4 Fehlerbehandlung & Wiederholung für den lokalen Ollama HTTP-Inferenz-Client und dessen Schutzschaltung?",
-            expected_key: "mod_ollama_http",
-        },
-        QueryItem {
-            query: "Wann wechselt laut §4 Fehlerbehandlung & Wiederholung ein Löschauftrag in der Engine-Löschkette in die Quarantäne?",
-            expected_key: "mod_erasure_driver",
-        },
-        QueryItem {
-            query: "Wie reagiert §4 Fehlerbehandlung & Wiederholung beim MCP stdio JSON-RPC-Adapter auf überlange Nachrichten?",
-            expected_key: "mod_mcp_stdio",
-        },
-    ];
-
-    // 1. Baseline: Nur der mehrdeutige Rumpftext ohne Dokument-Kontextpräfix
-    let tmp_base = TempDir::new()?;
-    let eng_base = ContextraDevEngine::open(tmp_base.path(), dim).await?;
-    let mut base_items = Vec::new();
-    for (id, key, _doc_meta, raw_chunk) in ambiguous_cases {
-        let emb = embedder
-            .embed(raw_chunk)
-            .await
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
-        base_items.push((
-            StoredChunk {
-                doc_id: id,
-                rel_path: key.to_string(),
-                start_line: 1,
-                end_line: 5,
-                kind: "spec".into(),
-                title: "§4 Fehlerbehandlung".into(),
-                content: raw_chunk.to_string(),
-            },
-            emb,
-            Some(raw_chunk.to_string()),
-        ));
-    }
-    eng_base.insert_embedded_chunks(&base_items).await?;
-
-    let mut base_runs = Vec::with_capacity(queries.len());
-    for q in &queries {
-        let hits = eng_base.search_hybrid(q.query, &embedder, 4).await?;
-        let keys = hits.into_iter().map(|h| h.chunk.rel_path).collect();
-        base_runs.push((keys, q.expected_key, 0.0));
-    }
-    let base_eval = compute_retrieval_metrics("Baseline", &base_runs);
-
-    // 2. Mit echtem lokalem LLM (`contextra-fast`) erzeugten Kontext-Präfixen
-    let clock = SystemClock::new();
-    let tmp_ctx = TempDir::new()?;
-    let eng_ctx = ContextraDevEngine::open(tmp_ctx.path(), dim).await?;
-    let t_prefix_ns = clock.monotonic_nanos();
-    let mut ctx_items = Vec::new();
-    for (id, key, doc_meta, raw_chunk) in ambiguous_cases {
-        thermal.ensure_safe("contextual_prefix_llm").await?;
-        let prompt = format!(
-            "Erzeuge genau EINEN kurzen deutschen Satz (maximal 25 Wörter), der diesen Textabschnitt im Gesamtdokument verortet.\nGesamtdokument: {doc_meta}\nAbschnitt: {raw_chunk}"
-        );
-        let gen = ollama
-            .chat_with_metrics(prefix_model, None, &prompt, 64, 0.0, false)
-            .await?;
-        let enriched = format!("[Kontext: {}] {}", gen.response, raw_chunk);
-        let emb = embedder
-            .embed(&enriched)
-            .await
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
-        ctx_items.push((
-            StoredChunk {
-                doc_id: id,
-                rel_path: key.to_string(),
-                start_line: 1,
-                end_line: 5,
-                kind: "spec".into(),
-                title: "§4 Fehlerbehandlung".into(),
-                content: enriched.clone(),
-            },
-            emb,
-            Some(enriched),
-        ));
-    }
-    let prefix_generation_total_ms =
-        clock.monotonic_nanos().saturating_sub(t_prefix_ns) as f64 / 1_000_000.0;
-    eng_ctx.insert_embedded_chunks(&ctx_items).await?;
-
-    let mut ctx_runs = Vec::with_capacity(queries.len());
-    for q in &queries {
-        let hits = eng_ctx.search_hybrid(q.query, &embedder, 4).await?;
-        let keys = hits.into_iter().map(|h| h.chunk.rel_path).collect();
-        ctx_runs.push((keys, q.expected_key, 0.0));
-    }
-    let ctx_eval = compute_retrieval_metrics("Contextual", &ctx_runs);
-
-    Ok(ContextualPrefixBenchResult {
-        prefix_llm_model: prefix_model.to_string(),
-        embed_model: embed_model.to_string(),
-        ambiguous_docs: ambiguous_cases.len(),
-        queries: queries.len(),
-        prefix_generation_total_ms,
-        baseline_recall_at_1: base_eval.recall_at_1,
-        baseline_mrr: base_eval.mrr,
-        contextual_recall_at_1: ctx_eval.recall_at_1,
-        contextual_mrr: ctx_eval.mrr,
-        recall_at_1_gain_pct_points: (ctx_eval.recall_at_1 - base_eval.recall_at_1) * 100.0,
-    })
-}
-
-async fn bench_llm_profiles(
-    ollama: &LocalOllamaClient,
-    thermal: &mut ThermalGuard,
-) -> Result<Vec<LlmProfileBenchResult>> {
-    let tasks = [
-        (
-            "contextra-fast",
-            "Query-Rewrite & Kompakt-Code",
-            "Schreibe eine Rust-Funktion `pub fn safe_ratio(num: u64, den: u64) -> Option<f64>`, die bei `den == 0` `None` liefert, ohne unwrap/expect/panic. Antworte nur mit dem Rust-Codeblock.",
-            96u32,
-        ),
-        (
-            "contextra-coder",
-            "Zero-Panic Rust-Implementierung (Contextra-Konformität)",
-            "Implementiere in Rust eine Funktion `pub fn decode_u64_le(slice: &[u8]) -> Result<u64, &'static str>`, die ohne direkte Indexierung `slice[..]` und ohne `unwrap`/`expect`/`panic`/`unsafe` die ersten 8 Bytes als Little-Endian `u64` liest. Nur Rust-Code.",
-            128u32,
-        ),
-        (
-            "contextra-architect",
-            "Architektur- & Invarianten-Prüfung",
-            "Erkläre in 4 prägnanten Stichpunkten auf Deutsch, warum in Contextra beim Durable-Write-Protokoll (R-8) nach `rename` zwingend `sync_dir` auf dem Elternverzeichnis folgen muss und wie bei Fehlern fail-closed reagiert wird.",
-            140u32,
-        ),
-    ];
-
-    let mut out = Vec::new();
-    for (model, task_name, prompt, max_tok) in tasks {
-        thermal.ensure_safe(model).await?;
-        // Kurzer Warm-up-Aufruf, damit Modellladezeit von reiner Inferenz getrennt ist
-        let _ = ollama
-            .chat_with_metrics(model, None, "Bereit?", 4, 0.0, false)
-            .await?;
-
-        thermal.ensure_safe(&format!("{model}:eval")).await?;
-        let metrics = ollama
-            .chat_with_metrics(model, None, prompt, max_tok, 0.1, false)
-            .await?;
-
-        let running = ollama.list_running().await.unwrap_or_default();
-        let vram_mib = running
-            .iter()
-            .find(|m| m.name.starts_with(model))
-            .map(|m| m.size_vram_bytes / (1024 * 1024))
-            .unwrap_or(0);
-
-        // Sofort entladen, damit VRAM frei wird und die Vega-8-iGPU abkühlt
-        ollama.unload_model(model).await;
-
-        let resp_clean = &metrics.response;
-        let zero_panic_compliant = !resp_clean.contains(".unwrap(")
-            && !resp_clean.contains(".expect(")
-            && !resp_clean.contains("panic!(")
-            && !resp_clean.contains("unsafe ");
-
-        let excerpt: String = resp_clean.replace('\n', " ").chars().take(180).collect();
-
-        out.push(LlmProfileBenchResult {
-            model: model.to_string(),
-            task_name: task_name.to_string(),
-            prompt_tokens: metrics.prompt_tokens,
-            prompt_tok_per_sec: metrics.prompt_tok_per_sec,
-            eval_tokens: metrics.eval_tokens,
-            eval_tok_per_sec: metrics.eval_tok_per_sec,
-            wall_ms: metrics.wall_ms,
-            vram_mib,
-            zero_panic_compliant,
-            output_excerpt: excerpt,
-        });
-    }
-    Ok(out)
-}
-
-fn render_markdown_report(r: &LocalLlmBenchmarkReport) -> String {
+fn render_markdown_report(r: &DevBenchmarkReport) -> String {
     let mut md = String::new();
-    md.push_str("# Contextra — Lokaler LLM- & Hybrid-Retrieval-Benchmarkbericht\n\n");
+    md.push_str("# Contextra — Embedding- und Retrieval-Benchmarkbericht\n\n");
     md.push_str(&format!("- **Zeitstempel (UTC):** `{}`\n", r.timestamp_utc));
     md.push_str(&format!(
         "- **Doku-/Code-Stand (HEAD):** `{}`\n",
@@ -860,7 +579,7 @@ fn render_markdown_report(r: &LocalLlmBenchmarkReport) -> String {
         r.peak_temp_c, r.thermal_cooldown_events
     ));
 
-    md.push_str("## 1. Lokale Embedding-Modelle (Radeon Vega 8 Vulkan)\n\n");
+    md.push_str("## 1. Embedding-Modell (Radeon Vega 8 Vulkan)\n\n");
     md.push_str("| Modell | Dimension | Einzel-Latenz (Median) | Batch-8 gesamt | Pro Dokument (Batch-8) | Durchsatz | GPU-Speicher |\n");
     md.push_str("| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n");
     for e in &r.embedding_benchmarks {
@@ -894,49 +613,6 @@ fn render_markdown_report(r: &LocalLlmBenchmarkReport) -> String {
                 m.p95_search_us
             ));
         }
-    }
-
-    let c = &r.contextual_retrieval_llm_scenario;
-    md.push_str(
-        "\n## 3. Szenario A: Contextual Retrieval mit echtem lokalem LLM (`contextra-fast`)\n\n",
-    );
-    md.push_str(
-        "| Variante | Präfix-Generator | Embedding | Recall@1 | MRR | Gewinn (Recall@1) |\n",
-    );
-    md.push_str("| --- | --- | --- | ---: | ---: | ---: |\n");
-    md.push_str(&format!(
-        "| Baseline (ohne Kontext-Präfix) | – | `{}` | {:.1}% | {:.3} | – |\n",
-        c.embed_model,
-        c.baseline_recall_at_1 * 100.0,
-        c.baseline_mrr
-    ));
-    md.push_str(&format!(
-        "| Mit lokalem LLM-Kontext-Präfix | `{}` ({:.0} ms für {} Chunks) | `{}` | {:.1}% | {:.3} | **+{:.1} Prozentpunkte** |\n",
-        c.prefix_llm_model,
-        c.prefix_generation_total_ms,
-        c.ambiguous_docs,
-        c.embed_model,
-        c.contextual_recall_at_1 * 100.0,
-        c.contextual_mrr,
-        c.recall_at_1_gain_pct_points
-    ));
-
-    md.push_str("\n## 4. Lokale Contextra-Sprachmodelle (Durchsatz & Regelkonformität)\n\n");
-    md.push_str("| Profil | Aufgabe | Prompt-Eval | Generierung | Wandzeit | GPU-Speicher | Zero-Panic-konform |\n");
-    md.push_str("| --- | --- | ---: | ---: | ---: | ---: | :---: |\n");
-    for p in &r.llm_profile_benchmarks {
-        md.push_str(&format!(
-            "| `{}` | {} | {:.1} tok/s ({} Tok) | {:.1} tok/s ({} Tok) | {:.0} ms | {} MiB | {} |\n",
-            p.model,
-            p.task_name,
-            p.prompt_tok_per_sec,
-            p.prompt_tokens,
-            p.eval_tok_per_sec,
-            p.eval_tokens,
-            p.wall_ms,
-            p.vram_mib,
-            if p.zero_panic_compliant { "Ja" } else { "Nein" }
-        ));
     }
 
     md

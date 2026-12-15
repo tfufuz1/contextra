@@ -1,18 +1,14 @@
 //! Lokaler Loopback-HTTP/1.1-Adapter für Ollama (`127.0.0.1:11435` Vulkan / `:11434` Fallback).
 //!
-//! Implementiert die offiziellen Contextra-Ports:
-//! - [`contextra_ports::EmbeddingProvider`]
-//! - [`contextra_ports::LlmTextGenerator`]
-//! - [`QueryRewriter`]
+//! Implementiert nur den Port [`contextra_ports::EmbeddingProvider`]. Generative Sprachmodelle
+//! werden bewusst nicht angesprochen: Auf dem Entwicklungsrechner (10 GB RAM, gemeinsam mit der
+//! iGPU) haben sie neben Cargo-Läufen keinen Platz.
 //!
 //! Invariante: Es werden ausschließlich Loopback-Adressen (`127.0.0.1`, `localhost`) verbunden
 //! (struktureller Cloud-Egress-Ausschluss). Kein `unwrap`, `expect`, `panic` oder `unsafe`.
 
 use anyhow::{anyhow, bail, Context, Result};
-use contextra_ports::{
-    BoxFuture, Clock, EmbeddingError, EmbeddingProvider, LlmTextGenerator, ScoredEntry, SystemClock,
-};
-use contextra_types::ContextraError;
+use contextra_ports::{BoxFuture, EmbeddingError, EmbeddingProvider};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -24,19 +20,10 @@ pub const DEFAULT_VULKAN_ENDPOINT: &str = "http://127.0.0.1:11435";
 /// Fallback-Endpunkt des System-Services.
 pub const FALLBACK_SYSTEM_ENDPOINT: &str = "http://127.0.0.1:11434";
 
-/// Telemetriedaten eines lokalen Generierungs- oder Chat-Aufrufs.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GenerationMetrics {
-    pub model: String,
-    pub response: String,
-    pub prompt_tokens: u64,
-    pub prompt_eval_ms: f64,
-    pub prompt_tok_per_sec: f64,
-    pub eval_tokens: u64,
-    pub eval_ms: f64,
-    pub eval_tok_per_sec: f64,
-    pub wall_ms: f64,
-}
+/// Einziges vorgesehenes Modell: ein Embedding-Modell mit rund 260 MiB.
+pub const EMBED_MODEL: &str = "nomic-embed-text:latest";
+/// So lange bleibt das Modell nach der letzten Anfrage geladen.
+const EMBED_KEEP_ALIVE: &str = "30s";
 
 /// Modell-Eintrag aus `/api/tags`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -272,12 +259,10 @@ impl LocalOllamaClient {
     pub async fn unload_model(&self, model: &str) {
         let body = json!({
             "model": model,
-            "prompt": "",
+            "input": [],
             "keep_alive": 0
         });
-        let _ = self
-            .request_json("POST", "/api/generate", Some(&body))
-            .await;
+        let _ = self.request_json("POST", "/api/embed", Some(&body)).await;
     }
 
     /// Erzeugt Batch-Embeddings über `/api/embed`.
@@ -288,6 +273,7 @@ impl LocalOllamaClient {
         let body = json!({
             "model": model,
             "input": texts,
+            "keep_alive": EMBED_KEEP_ALIVE,
         });
         let val = self.request_json("POST", "/api/embed", Some(&body)).await?;
         let arr = val
@@ -310,98 +296,6 @@ impl LocalOllamaClient {
             out.push(vec);
         }
         Ok(out)
-    }
-
-    /// Führt einen Chat-Aufruf über `/api/chat` aus (standardmäßig `think: false` für schnelle Antworten).
-    pub async fn chat_with_metrics(
-        &self,
-        model: &str,
-        system: Option<&str>,
-        user_prompt: &str,
-        max_tokens: u32,
-        temperature: f32,
-        enable_thinking: bool,
-    ) -> Result<GenerationMetrics> {
-        let mut messages = Vec::new();
-        if let Some(sys) = system {
-            if !sys.trim().is_empty() {
-                messages.push(json!({ "role": "system", "content": sys }));
-            }
-        }
-        messages.push(json!({ "role": "user", "content": user_prompt }));
-
-        let mut payload = json!({
-            "model": model,
-            "messages": messages,
-            "stream": false,
-            "think": enable_thinking,
-            "options": {
-                "num_predict": max_tokens,
-                "temperature": temperature,
-                "num_thread": 4
-            }
-        });
-
-        let clock = SystemClock::new();
-        let t0_ns = clock.monotonic_nanos();
-        let resp = match self.request_json("POST", "/api/chat", Some(&payload)).await {
-            Ok(v) => v,
-            Err(_) => {
-                if let Some(obj) = payload.as_object_mut() {
-                    obj.remove("think");
-                }
-                self.request_json("POST", "/api/chat", Some(&payload))
-                    .await?
-            }
-        };
-        let wall_ms = clock.monotonic_nanos().saturating_sub(t0_ns) as f64 / 1_000_000.0;
-
-        let content = resp
-            .get("message")
-            .and_then(|m| m.get("content"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-
-        let prompt_tokens = resp
-            .get("prompt_eval_count")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let prompt_ns = resp
-            .get("prompt_eval_duration")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let eval_tokens = resp.get("eval_count").and_then(Value::as_u64).unwrap_or(0);
-        let eval_ns = resp
-            .get("eval_duration")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-
-        let prompt_eval_ms = prompt_ns as f64 / 1_000_000.0;
-        let eval_ms = eval_ns as f64 / 1_000_000.0;
-        let prompt_tok_per_sec = if prompt_ns > 0 {
-            (prompt_tokens as f64) / (prompt_ns as f64 / 1_000_000_000.0)
-        } else {
-            0.0
-        };
-        let eval_tok_per_sec = if eval_ns > 0 {
-            (eval_tokens as f64) / (eval_ns as f64 / 1_000_000_000.0)
-        } else {
-            0.0
-        };
-
-        Ok(GenerationMetrics {
-            model: model.to_string(),
-            response: content,
-            prompt_tokens,
-            prompt_eval_ms,
-            prompt_tok_per_sec,
-            eval_tokens,
-            eval_ms,
-            eval_tok_per_sec,
-            wall_ms,
-        })
     }
 }
 
@@ -442,7 +336,6 @@ pub fn known_embedding_dim(model: &str) -> usize {
         .to_ascii_lowercase();
     match base.as_str() {
         "nomic-embed-text" | "embeddinggemma" => 768,
-        "qwen3-embedding" => 1024,
         "mxbai-embed-large" | "bge-m3" | "snowflake-arctic-embed" => 1024,
         "all-minilm" => 384,
         _ => 768,
@@ -530,31 +423,6 @@ impl EmbeddingProvider for LocalOllamaEmbedder {
     }
 }
 
-/// Implementierung von [`contextra_ports::LlmTextGenerator`] & [`QueryRewriter`].
-#[derive(Debug, Clone)]
-pub struct LocalOllamaGenerator {
-    client: LocalOllamaClient,
-    model: String,
-    max_tokens: u32,
-    temperature: f32,
-}
-
-impl LocalOllamaGenerator {
-    pub fn new(client: LocalOllamaClient, model: impl Into<String>) -> Self {
-        Self {
-            client,
-            model: model.into(),
-            max_tokens: 512,
-            temperature: 0.1,
-        }
-    }
-
-    pub fn with_max_tokens(mut self, max_tokens: u32) -> Self {
-        self.max_tokens = max_tokens;
-        self
-    }
-}
-
 #[allow(clippy::disallowed_methods)]
 fn read_ollama_env_url() -> Option<String> {
     // P28-Randadapter: Einzige autorisierte Auslesestelle für CLI-Umgebungsvariable.
@@ -562,76 +430,4 @@ fn read_ollama_env_url() -> Option<String> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-}
-
-impl LlmTextGenerator for LocalOllamaGenerator {
-    fn generate<'a>(&'a self, prompt: &'a str) -> BoxFuture<'a, contextra_types::Result<String>> {
-        Box::pin(async move {
-            let res = self
-                .client
-                .chat_with_metrics(
-                    &self.model,
-                    None,
-                    prompt,
-                    self.max_tokens,
-                    self.temperature,
-                    false,
-                )
-                .await
-                .map_err(|e| ContextraError::Internal(e.to_string().into()))?;
-            Ok(res.response)
-        })
-    }
-}
-
-/// Erzeugt Teilanfragen für das mehrstufige Retrieval. Lokal, weil die LLM-Ports
-/// aus `contextra-ports` entfernt wurden und nur dieses Werkzeug den Trait nutzt.
-pub trait QueryRewriter: Send + Sync {
-    /// Liefert alternative Suchanfragen zur Ursprungsfrage und den bisherigen Treffern.
-    fn rewrite<'a>(
-        &'a self,
-        original_query: &'a str,
-        current_results: &'a [ScoredEntry],
-    ) -> BoxFuture<'a, contextra_types::Result<Vec<String>>>;
-}
-
-impl QueryRewriter for LocalOllamaGenerator {
-    fn rewrite<'a>(
-        &'a self,
-        original_query: &'a str,
-        current_results: &'a [ScoredEntry],
-    ) -> BoxFuture<'a, contextra_types::Result<Vec<String>>> {
-        Box::pin(async move {
-            let ctx_preview = current_results
-                .iter()
-                .take(3)
-                .map(|e| e.id.as_str())
-                .collect::<Vec<_>>()
-                .join("\n---\n");
-            let prompt = format!(
-                "Erzeuge genau 2 präzise technische Suchanfragen (eine pro Zeile, ohne Nummerierung, ohne Aufzählungszeichen) für die hybride Code- und Spezifikationssuche in Contextra.\nUrsprungsfrage: {original_query}\nBisherige Treffer:\n{ctx_preview}"
-            );
-            let res = self
-                .client
-                .chat_with_metrics(&self.model, None, &prompt, 96, 0.0, false)
-                .await
-                .map_err(|e| ContextraError::Internal(e.to_string().into()))?;
-            let mut queries: Vec<String> = res
-                .response
-                .lines()
-                .map(|l| {
-                    l.trim()
-                        .trim_start_matches(['-', '*', '1', '2', '3', '.', ')', ' '])
-                        .trim()
-                        .to_string()
-                })
-                .filter(|l| l.len() >= 3)
-                .take(3)
-                .collect();
-            if queries.is_empty() {
-                queries.push(original_query.to_string());
-            }
-            Ok(queries)
-        })
-    }
 }

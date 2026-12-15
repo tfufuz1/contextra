@@ -4,7 +4,13 @@ Contextra ist eine lokale, eingebettete Wissens- und Retrieval-Engine in Rust (B
 
 ## Git-Workflow
 
-Keine Branches und keine Worktrees anlegen. Alle Änderungen direkt auf `main` bearbeiten, committen und pushen.
+Keine Branches und keine Worktrees anlegen. Alle Änderungen direkt auf `main` bearbeiten und mit `git commit -- <eigene Pfade>` committen. Gepusht wird nur, wenn keine fremden Änderungen im Arbeitsbaum liegen.
+
+## Einstieg
+
+1. `python3 tools/backlog.py <crate>` zeigt, was in einem Crate jetzt begonnen werden kann (ohne Argument: überall).
+2. `BACKLOG.md` des Crates lesen: Aufgaben, Prüfbefehl, Wissen für Änderungen.
+3. Parallel arbeitende Agenten: ein Agent je Crate, Regeln in der Wurzel-[`BACKLOG.md`](BACKLOG.md) unter „Parallel arbeiten“.
 
 ## Normative Quellen (3-Schichten-Doku, `D-179`)
 
@@ -13,17 +19,19 @@ Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 1. [`docs/SPEC.md`](docs/SPEC.md) (v7.1) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag.
 2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 16) — Index, eine Datei je Entscheidung ab `D-180` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
 3. [`capabilities.toml`](capabilities.toml) — Ringe und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
-4. [`BACKLOG.md`](BACKLOG.md) — einzige priorisierte Arbeitsliste (keine `PLAN.md` oder `HANDOFF.md`).
+4. `BACKLOG.md` je Crate — offene Arbeit dieses Crates; [`BACKLOG.md`](BACKLOG.md) der Wurzel — Regeln, Verträge über mehrere Crates (`D-194`). Keine `PLAN.md` oder `HANDOFF.md`.
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
 6. Beschreibend: `README.md` (Wurzel und je Crate), `tools/README.md`.
 7. Informativ: `docs/langfristig/` (der Robotik-Entwurf „v8“ ist nicht normativ), `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
 
-**Aktualisierungsregel:** Keine neuen `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen. Offene Arbeit gehört ausschließlich nach `BACKLOG.md`. Nach Änderungen an `Cargo.toml` oder `capabilities.toml` immer `python3 tools/generate_workspace_map.py` ausführen.
+**Aktualisierungsregel:** Keine neuen `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen. Offene Arbeit gehört ausschließlich in die `BACKLOG.md` des betroffenen Crates. Nach Änderungen an `Cargo.toml` oder `capabilities.toml` immer `python3 tools/generate_workspace_map.py` ausführen.
 
 ## Befehle
 
 Toolchain ist auf Rust `1.89.0` gepinnt (`rust-toolchain.toml`). `--locked` immer mitgeben, wie in der CI.
 Standardaufrufe knapp über `tools/cc/gate.sh fast|lint|test <filter>|arch|ci`, Details in `tools/README.md`.
+
+**Speicher (Entwicklungsrechner: 10 GB RAM):** Cargo immer über `tools/cc/iso.sh <kommando>` starten, je Crate und mit Filter. Das Werkzeug lässt nur einen Lauf zugleich zu, begrenzt den Speicher und legt Testdaten auf die Platte statt ins tmpfs `/tmp`. Workspace-weite Läufe nur als Abschluss-Gate.
 
 ```sh
 cargo fmt --all -- --check
@@ -64,7 +72,7 @@ Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-b
 
 - **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys` und `contextra-simd`.
 - **Schreib- und Speicherpfad (`SPEC §5`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `ChunkSlot`, `VisTable`, `CSG2`-Segmente, `STORE_FORMAT = 8`). Kein `begin_transaction`-Altpfad mehr in `engine/src`.
-- **Robotik / Physical AI (`SPEC §8`, `D-180`):** Verträge für Frist, Beobachtungen, Herkunft, C-ABI und Schlüsselquelle sind **Soll**, Umsetzung `BACKLOG.md` `B-40`…`B-51`.
+- **Robotik / Physical AI (`SPEC §8`, `D-180`):** Verträge für Frist, Beobachtungen, Herkunft, C-ABI und Schlüsselquelle sind **Soll**, Umsetzung siehe Verträge in `BACKLOG.md`.
 - **Löschsemantik (`D-01`, `D-34`, `D-158`):** `delete` (Bibliothek/MCP) ist Retire; physisch entfernt wird erst über `erase(…, Purged)` bzw. CLI `contextra delete`. Garantiegrenze nach `SPEC §5.2` beachten.
 - **Geschützte Dateien (Rückfrage vor Änderung):** `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `docs/entscheidungen/*`, `capabilities.toml`, `rust-toolchain.toml` und Benchmark-Baselines.
 

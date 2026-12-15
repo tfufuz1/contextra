@@ -1,6 +1,6 @@
 # contextra-text
 
-> **Rev. 13:** Disposition: umbauen (`D-133`). Umsetzungsschritte in [`PLAN.md`](PLAN.md); bei Widerspruch gilt der Plan (Rang 4) vor dieser Datei (Rang 6).
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
 
 Autarker, thread-sicherer Volltextsuche- und Inverted-Index-Baustein (BM25 Engine).
 
