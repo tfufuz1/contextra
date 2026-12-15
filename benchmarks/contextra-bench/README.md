@@ -67,3 +67,16 @@ To run all tests including fixture parsers and mock search metric evaluations:
 ```bash
 cargo test -p contextra-bench
 ```
+
+## R1-Messharness (`r1-measure`, B-34)
+
+```sh
+cargo build --release --locked -p contextra-bench --bin r1-measure
+target/release/r1-measure --data-dir /pfad/auf/ext4 --r1-bestaetigt   # 100k × 384 d, Bericht nach target/reports/
+```
+
+Misst RSS (nach Kaltstart, Ende, Spitze `VmHWM`), Kaltstart bis erste Suche, BM25-p50/p95,
+Top-1-Nutzlast sowie Top-1-Trefferquote/Recall@10 auf 60 deutschen Fragen (Komposita, Umlaute).
+Die Messphase läuft in einem frischen Kindprozess. Jeder Wert trägt „Ungeprüft auf R1“, solange
+`--r1-bestaetigt` fehlt **oder** `/proc` den Host nicht als R1 (8 CPUs, 7,5–9,6 GiB, ext4) ausweist.
+Der Page-Cache wird nicht geleert (Kaltstart ist dateicache-warm).

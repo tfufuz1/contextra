@@ -9,4 +9,5 @@ pub mod compare;
 pub mod engine_harness;
 pub mod matrix;
 pub mod metrics;
+pub mod r1;
 pub mod regression_gate;

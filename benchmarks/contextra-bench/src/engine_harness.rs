@@ -122,6 +122,36 @@ impl BenchStore {
             .collect())
     }
 
+    /// Wie [`Self::search`], liefert aber je Treffer die Nutzlastgröße in Bytes
+    /// (Text, Schlüssel, Abschnitt und Quelle) für die Top-1-Nutzlastmessung (B-34).
+    ///
+    /// # Errors
+    ///
+    /// Fehler der Suche.
+    pub async fn search_payload(
+        &self,
+        text: Option<&str>,
+        vector: Option<&[f32]>,
+        k: usize,
+    ) -> Result<Vec<(String, usize)>, ContextraError> {
+        let mut query = SearchQuery::new(BENCH_TENANT, k);
+        query.text = text.map(str::to_string);
+        query.vector = vector.map(<[f32]>::to_vec);
+        let res = self.col.search(query).await?;
+        Ok(res
+            .hits
+            .into_iter()
+            .map(|h| {
+                let bytes =
+                    h.text.len() + h.doc_key.as_bytes().len() + h.section_id.len() + h.source.len();
+                (
+                    String::from_utf8_lossy(h.doc_key.as_bytes()).into_owned(),
+                    bytes,
+                )
+            })
+            .collect())
+    }
+
     /// Der Vektorindex ist eingeschwungen (kein HNSW-Aufbau läuft oder ist fällig).
     pub fn vector_index_idle(&self) -> bool {
         self.col.vector_index_idle()

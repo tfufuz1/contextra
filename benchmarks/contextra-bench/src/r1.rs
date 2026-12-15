@@ -1,0 +1,467 @@
+//! B-34: Messlogik der R1-Referenzmessung (100k × 384 d, deutscher Prüfkorpus).
+//!
+//! Reine, deterministische Hilfen: Korpus- und Fragengenerator, Perzentile,
+//! Host-Erkennung und Bewertung gegen die Zielwerte aus `SPEC §7`.
+//!
+//! Ehrlichkeitsregel: Ein Wert gilt nur dann als Ziel-/Pflichtwert-Messung, wenn
+//! der Host nachweislich R1 entspricht (`HostInfo::is_r1`) **und** der Aufrufer
+//! das ausdrücklich bestätigt. Sonst trägt jeder Wert „Ungeprüft auf R1“ und
+//! wird nie als erreicht gemeldet.
+
+use serde::{Deserialize, Serialize};
+
+/// Mindestzahl der Prüffragen (`SPEC §7`: ≥ 50).
+pub const QUESTION_COUNT: usize = 60;
+
+/// Kennzeichen für jeden Messwert ohne bestätigten R1-Host.
+pub const UNCHECKED_ON_R1: &str = "Ungeprüft auf R1";
+
+const PART_A: [&str; 12] = [
+    "Donau", "Käse", "Müller", "Straßen", "Bücher", "Öl", "Fußball", "Hafen", "Äpfel", "Wasser",
+    "Schloss", "Gärtner",
+];
+const PART_B: [&str; 10] = [
+    "schiff",
+    "bahn",
+    "kuchen",
+    "regal",
+    "verband",
+    "steuer",
+    "haltestelle",
+    "lager",
+    "fest",
+    "brücke",
+];
+const PART_C: [&str; 6] = [
+    "gesellschaft",
+    "ordnung",
+    "übung",
+    "verwaltung",
+    "beauftragte",
+    "prüfung",
+];
+const FILLER: [&str; 40] = [
+    "und",
+    "die",
+    "Auskunft",
+    "wurde",
+    "gestern",
+    "über",
+    "den",
+    "Antrag",
+    "für",
+    "größere",
+    "Änderungen",
+    "erteilt",
+    "weil",
+    "Mitarbeiter",
+    "häufig",
+    "nachfragen",
+    "Wartungsvertrag",
+    "Kaffeemaschine",
+    "Rechnung",
+    "wird",
+    "monatlich",
+    "geprüft",
+    "während",
+    "Übergabe",
+    "Kundenservice",
+    "zuständig",
+    "bleibt",
+    "nach",
+    "Rücksprache",
+    "mit",
+    "der",
+    "Abteilung",
+    "Löschfrist",
+    "Aktenordner",
+    "Geschäftsjahr",
+    "Zähler",
+    "ablesen",
+    "Fußnote",
+    "Büro",
+    "Öffnung",
+];
+const TEMPLATES: [&str; 5] = [
+    "Wer ist für die {} zuständig?",
+    "Was regelt die {} genau?",
+    "Wann ist die {} fällig?",
+    "Für wen gilt die {} und wo steht sie?",
+    "Welche Änderungen betreffen die {} im Geschäftsjahr?",
+];
+
+/// SplitMix64, deterministisch aus dem Seed.
+#[derive(Debug, Clone)]
+pub struct SplitMix(u64);
+
+impl SplitMix {
+    pub fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// Normierter Zufallsvektor der Dimension `dim`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // u in [0,1), f32 gewollt
+    pub fn next_vector(&mut self, dim: usize) -> Vec<f32> {
+        let mut v: Vec<f32> = (0..dim)
+            .map(|_| ((self.next_u64() >> 11) as f64 / (1u64 << 53) as f64) as f32 - 0.5)
+            .collect();
+        let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if norm > 1e-6 {
+            for x in &mut v {
+                *x /= norm;
+            }
+        }
+        v
+    }
+}
+
+/// Eine Prüffrage mit dem einzigen richtigen Dokument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub text: String,
+    pub expected_key: String,
+    pub compound: String,
+}
+
+/// Dokumentschlüssel des `n`-ten Dokuments (1-basiert).
+pub fn doc_key(n: u64) -> String {
+    format!("doc_{n}")
+}
+
+fn compound(i: usize) -> String {
+    // 11 ist teilerfremd zu 720: alle 60 Komposita sind verschieden.
+    let idx = (i * 11) % 720;
+    let a = PART_A.get(idx / 60).copied().unwrap_or_default();
+    let b = PART_B.get((idx % 60) / 6).copied().unwrap_or_default();
+    let c = PART_C.get(idx % 6).copied().unwrap_or_default();
+    format!("{a}{b}{c}")
+}
+
+/// Erzeugt die Prüffragen; Anker-Dokumente liegen gleichmäßig im Korpus.
+///
+/// # Errors
+///
+/// Weniger Dokumente als Fragen.
+pub fn questions(total_docs: u64) -> Result<Vec<Question>, String> {
+    let n = u64::try_from(QUESTION_COUNT).map_err(|e| e.to_string())?;
+    if total_docs < n {
+        return Err(format!(
+            "mindestens {QUESTION_COUNT} Dokumente nötig, angefordert: {total_docs}"
+        ));
+    }
+    let stride = total_docs / n;
+    Ok((0..QUESTION_COUNT)
+        .map(|i| {
+            let c = compound(i);
+            let tpl = TEMPLATES.get(i % TEMPLATES.len()).copied().unwrap_or("{}");
+            Question {
+                text: tpl.replace("{}", &c),
+                expected_key: doc_key(i as u64 * stride + 1),
+                compound: c,
+            }
+        })
+        .collect())
+}
+
+/// Text des `n`-ten Dokuments; `compound` nur für Anker-Dokumente.
+pub fn doc_text(n: u64, seed: u64, compound: Option<&str>) -> String {
+    let mut rng = SplitMix::new(seed ^ n.wrapping_mul(0x2545_f491_4f6c_dd1d));
+    let mut words: Vec<&str> = (0..36)
+        .map(|_| {
+            let r = usize::try_from(rng.next_u64() % FILLER.len() as u64).unwrap_or(0);
+            FILLER.get(r).copied().unwrap_or("und")
+        })
+        .collect();
+    if let Some(c) = compound {
+        words.insert(5, c);
+        words.insert(21, c);
+    }
+    format!("{} Vorgang {n}.", words.join(" "))
+}
+
+/// Perzentil nach Nearest-Rank auf einer aufsteigend sortierten Liste (`permille` ∈ 1..=1000).
+pub fn percentile(sorted: &[u64], permille: usize) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let rank = (sorted.len() * permille).div_ceil(1000).max(1);
+    sorted.get(rank - 1).copied().unwrap_or(0)
+}
+
+/// Median einer unsortierten Liste.
+pub fn median(values: &[u64]) -> u64 {
+    let mut v = values.to_vec();
+    v.sort_unstable();
+    percentile(&v, 500)
+}
+
+/// Host-Merkmale für die R1-Prüfung (`SPEC §7`: 4C/8T, 8–9,6 GiB, ext4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostInfo {
+    pub logical_cpus: usize,
+    pub mem_total_kib: u64,
+    pub data_fs_type: Option<String>,
+}
+
+pub fn parse_cpu_count(cpuinfo: &str) -> usize {
+    cpuinfo
+        .lines()
+        .filter(|l| l.starts_with("processor"))
+        .count()
+}
+
+/// `MemTotal` in KiB; fehlende oder unlesbare Zeile ist ein Fehler.
+///
+/// # Errors
+///
+/// Zeile `MemTotal:` fehlt oder enthält keine Zahl.
+pub fn parse_mem_total_kib(meminfo: &str) -> Result<u64, String> {
+    let raw = meminfo
+        .lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))
+        .and_then(|r| r.split_whitespace().next())
+        .ok_or("MemTotal fehlt in /proc/meminfo")?;
+    raw.parse().map_err(|e| format!("MemTotal '{raw}': {e}"))
+}
+
+/// Dateisystemtyp des längsten passenden Mountpunkts aus `/proc/mounts`.
+pub fn fs_type_for(mounts: &str, path: &str) -> Option<String> {
+    mounts
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            let (_dev, mp, ty) = (f.next()?, f.next()?, f.next()?);
+            let hit = path == mp || path.starts_with(&format!("{}/", mp.trim_end_matches('/')));
+            hit.then(|| (mp.len(), ty.to_string()))
+        })
+        .max_by_key(|(len, _)| *len)
+        .map(|(_, ty)| ty)
+}
+
+impl HostInfo {
+    /// Liest den Host aus `/proc` (Linux).
+    ///
+    /// # Errors
+    ///
+    /// `/proc`-Quelle nicht lesbar oder nicht auswertbar (kein stilles Ersatzergebnis).
+    pub fn detect(data_dir: &str) -> Result<Self, String> {
+        let read = |p: &str| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"));
+        Ok(Self {
+            logical_cpus: parse_cpu_count(&read("/proc/cpuinfo")?),
+            mem_total_kib: parse_mem_total_kib(&read("/proc/meminfo")?)?,
+            data_fs_type: fs_type_for(&read("/proc/mounts")?, data_dir),
+        })
+    }
+
+    /// Entspricht der Host R1? `MemTotal` liegt kernelbedingt unter dem Einbau (7,5–9,6 GiB).
+    pub fn is_r1(&self) -> bool {
+        const GIB_KIB: u64 = 1024 * 1024;
+        self.logical_cpus == 8
+            && (GIB_KIB * 15 / 2..=GIB_KIB * 96 / 10).contains(&self.mem_total_kib)
+            && self.data_fs_type.as_deref() == Some("ext4")
+    }
+}
+
+/// Liest einen `kB`-Wert (z. B. `VmRSS`, `VmHWM`) aus `/proc/self/status` in Bytes.
+///
+/// # Errors
+///
+/// Datei nicht lesbar, Schlüssel fehlt oder Wert ist keine Zahl.
+pub fn proc_status_bytes(key: &str) -> Result<u64, String> {
+    let s = std::fs::read_to_string("/proc/self/status")
+        .map_err(|e| format!("/proc/self/status: {e}"))?;
+    let raw = s
+        .lines()
+        .find_map(|l| l.strip_prefix(key))
+        .and_then(|r| r.trim_start_matches(':').split_whitespace().next())
+        .ok_or_else(|| format!("{key} fehlt in /proc/self/status"))?;
+    let kb: u64 = raw.parse().map_err(|e| format!("{key} '{raw}': {e}"))?;
+    Ok(kb * 1024)
+}
+
+/// Richtung der Bewertung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Direction {
+    LowerIsBetter,
+    HigherIsBetter,
+}
+
+/// Ein Messwert samt Zielvorgaben und Status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Metric {
+    pub name: String,
+    pub unit: String,
+    pub value: f64,
+    pub pflicht: f64,
+    pub ziel: f64,
+    pub status: String,
+}
+
+impl Metric {
+    /// Ohne `r1_confirmed` lautet der Status immer [`UNCHECKED_ON_R1`].
+    pub fn new(
+        name: &str,
+        unit: &str,
+        value: f64,
+        pflicht: f64,
+        ziel: f64,
+        dir: Direction,
+        r1_confirmed: bool,
+    ) -> Self {
+        let ok = |limit: f64| match dir {
+            Direction::LowerIsBetter => value <= limit,
+            Direction::HigherIsBetter => value >= limit,
+        };
+        let status = if !r1_confirmed {
+            UNCHECKED_ON_R1
+        } else if ok(ziel) {
+            "Ziel erreicht (R1)"
+        } else if ok(pflicht) {
+            "Nur Pflicht erreicht (R1)"
+        } else {
+            "Pflicht verfehlt (R1)"
+        };
+        Self {
+            name: name.into(),
+            unit: unit.into(),
+            value,
+            pflicht,
+            ziel,
+            status: status.into(),
+        }
+    }
+}
+
+/// Ergebnisbericht der Messung.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct R1Report {
+    pub disclaimer: String,
+    pub r1_confirmed: bool,
+    pub host: HostInfo,
+    pub docs: u64,
+    pub dim: usize,
+    pub seed: u64,
+    pub questions: usize,
+    pub build_secs: f64,
+    /// Page-Cache wird nicht geleert (benötigt Root); Kaltstart ist daher „warm“ im Dateicache.
+    pub page_cache_dropped: bool,
+    pub metrics: Vec<Metric>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn fragen_sind_genug_eindeutig_und_deutsch() -> Result<(), String> {
+        let qs = questions(100_000)?;
+        assert!(qs.len() >= 50);
+        let c: BTreeSet<_> = qs.iter().map(|q| q.compound.clone()).collect();
+        let k: BTreeSet<_> = qs.iter().map(|q| q.expected_key.clone()).collect();
+        assert_eq!(c.len(), qs.len());
+        assert_eq!(k.len(), qs.len());
+        assert!(qs.iter().any(|q| q.text.contains(['ä', 'ö', 'ü', 'ß'])));
+        assert!(questions(10).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn nur_anker_enthalten_kompositum() -> Result<(), String> {
+        let qs = questions(120)?;
+        let q = qs.get(3).ok_or("Frage fehlt")?;
+        assert!(doc_text(7, 1, Some(&q.compound)).contains(&q.compound));
+        assert!(!doc_text(7, 1, None).contains(&q.compound));
+        assert_eq!(doc_text(9, 1, None), doc_text(9, 1, None));
+        Ok(())
+    }
+
+    #[test]
+    fn perzentile_nearest_rank() {
+        let v: Vec<u64> = (1..=100).collect();
+        assert_eq!(percentile(&v, 500), 50);
+        assert_eq!(percentile(&v, 950), 95);
+        assert_eq!(percentile(&[], 500), 0);
+        assert_eq!(median(&[9, 1, 5]), 5);
+    }
+
+    #[test]
+    fn host_erkennung() {
+        assert_eq!(parse_cpu_count("processor\t: 0\nprocessor\t: 1\n"), 2);
+        assert_eq!(
+            parse_mem_total_kib("MemTotal:  8000000 kB\n"),
+            Ok(8_000_000)
+        );
+        assert!(parse_mem_total_kib("nichts\n").is_err());
+        let m = "/dev/a / ext4 rw 0 0\n/dev/b /data xfs rw 0 0\n";
+        assert_eq!(fs_type_for(m, "/data/x").as_deref(), Some("xfs"));
+        assert_eq!(fs_type_for(m, "/home/x").as_deref(), Some("ext4"));
+        let r1 = HostInfo {
+            logical_cpus: 8,
+            mem_total_kib: 8_500_000,
+            data_fs_type: Some("ext4".into()),
+        };
+        assert!(r1.is_r1());
+        assert!(!HostInfo {
+            logical_cpus: 16,
+            ..r1.clone()
+        }
+        .is_r1());
+        assert!(!HostInfo {
+            data_fs_type: Some("tmpfs".into()),
+            ..r1
+        }
+        .is_r1());
+    }
+
+    #[test]
+    fn proc_status_liefert_rss() -> Result<(), String> {
+        assert!(proc_status_bytes("VmRSS")? > 0);
+        assert!(proc_status_bytes("GibtEsNicht").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn status_nie_erreicht_ohne_r1() {
+        let m = Metric::new(
+            "rss",
+            "MiB",
+            100.0,
+            1024.0,
+            512.0,
+            Direction::LowerIsBetter,
+            false,
+        );
+        assert_eq!(m.status, UNCHECKED_ON_R1);
+        let m = Metric::new(
+            "rss",
+            "MiB",
+            100.0,
+            1024.0,
+            512.0,
+            Direction::LowerIsBetter,
+            true,
+        );
+        assert_eq!(m.status, "Ziel erreicht (R1)");
+        let m = Metric::new(
+            "rss",
+            "MiB",
+            800.0,
+            1024.0,
+            512.0,
+            Direction::LowerIsBetter,
+            true,
+        );
+        assert_eq!(m.status, "Nur Pflicht erreicht (R1)");
+        let m = Metric::new("rec", "", 0.5, 0.95, 0.95, Direction::HigherIsBetter, true);
+        assert_eq!(m.status, "Pflicht verfehlt (R1)");
+    }
+}

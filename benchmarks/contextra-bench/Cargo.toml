@@ -29,6 +29,10 @@ path = "src/bin/compare_baseline.rs"
 name = "scale-100k"
 path = "src/bin/scale_100k.rs"
 
+[[bin]]
+name = "r1-measure"
+path = "src/bin/r1_measure.rs"
+
 [dependencies]
 contextra-types = { workspace = true }
 contextra-store = { workspace = true }
