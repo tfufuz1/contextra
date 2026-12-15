@@ -22,7 +22,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-506` | P2 | D-94-Scanner: Byte-Zähler mit `u64::MAX` in `src/lsm/ops/compaction.rs` Zeilen 370, 520. Vermutlich kein Sequenzbezug, Einordnung offen. | — | `D-94` | Verifiziert |
 | `B-507` | P2 | D-94-Scanner: Zeit-Deadline mit `u64::MAX` in `src/lsm/actor.rs` Zeile 409. Vermutlich kein Sequenzbezug, Einordnung offen. | — | `D-94` | Verifiziert |
 | `B-508` | P2 | D-94-Scanner: Byte-Zähler `applied_bytes` mit `u64::MAX` in `src/wal/mfw5.rs` Zeile 451. Vermutlich kein Sequenzbezug, Einordnung offen. | — | `D-94` | Verifiziert |
-| `B-509` | P1 | D-94: `get_at(key, u64::MAX, u64::MAX)` in `src/sstable/reader.rs` Zeile 1118 liest ohne echten Snapshot. Wahrscheinlich echter Verstoß, Lesepfad mit `CommitSeq`-Snapshot ausstatten. | — | `D-94` | Verifiziert |
 | `B-510` | P2 | D-94-Scanner: Timeout-Nanos mit `unwrap_or(u64::MAX)` in `src/txn/buffer.rs` Zeile 660. Vermutlich kein Sequenzbezug, Einordnung offen. | — | `D-94` | Verifiziert |
 | `B-44b` | P4 | `src/erasure/gate.rs`, `src/txn/buffer.rs`, `src/sstable/block_cache.rs` auf `DetMap` umstellen. Schlüssel aus Nutzereingaben im Transaktionspuffer vorher gegen `BTreeMap` messen. | `B-44a` | `D-185` | Soll |
 | `B-22` | P2 | Zwei Manifest-Generationen für Plattformen ohne atomares `rename`. Formatbruch, deshalb vor 1.0 entscheiden: umsetzen oder streichen. | — | `D-175` | Soll |

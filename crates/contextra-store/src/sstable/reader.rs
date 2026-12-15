@@ -1113,9 +1113,15 @@ impl SstableReader {
         Ok(None)
     }
 
-    /// Retrieves a value from the SSTable by key.
+    /// Retrieves a value from the SSTable by key (nur für Tests/Inspektion; Produktionspfade
+    /// rufen `get_at` mit explizitem `CommitSeq`-Snapshot).
     pub async fn get(&self, key: &[u8]) -> Result<Option<(Bytes, u64, u64)>> {
-        self.get_at(key, u64::MAX, u64::MAX).await
+        self.get_at(
+            key,
+            !contextra_types::TOMBSTONE_BIT,
+            contextra_types::TxId::INTERNAL_BASE.saturating_sub(1),
+        )
+        .await
     }
 
     /// Metrics result for point lookup instrumentation.
