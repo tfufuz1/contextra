@@ -457,14 +457,13 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                                 }
                             };
                             if remove_all || docs.contains(&DocId::new(id)) {
-                                bytes_freed = bytes_freed.saturating_add(
-                                    u64::try_from(legacy_key.len() + legacy_value.len())
-                                        .unwrap_or(u64::MAX),
-                                );
-                                io_bytes = io_bytes.saturating_add(
-                                    u64::try_from(legacy_key.len() + legacy_value.len())
-                                        .unwrap_or(u64::MAX),
-                                );
+                                // Byte-Zähler ohne Sequenzbezug (`B-402`).
+                                let entry_bytes = u64::try_from(
+                                    legacy_key.len().saturating_add(legacy_value.len()),
+                                )
+                                .unwrap_or(!0u64);
+                                bytes_freed = bytes_freed.saturating_add(entry_bytes);
+                                io_bytes = io_bytes.saturating_add(entry_bytes);
                                 writes.push((legacy_key.to_vec(), None));
                             }
                         }

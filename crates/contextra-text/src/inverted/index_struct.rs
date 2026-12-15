@@ -613,7 +613,8 @@ impl<S: StorageEngine> InvertedIndex<S> {
                 let scaled = u128::from(tokens)
                     .saturating_mul(2000)
                     .saturating_add(docs_wide);
-                u64::try_from(scaled / docs_wide.saturating_mul(2)).unwrap_or(u64::MAX)
+                // Zähler-Sättigung ohne Sequenzbezug (`B-401`).
+                u64::try_from(scaled / docs_wide.saturating_mul(2)).unwrap_or(!0u64)
             } else {
                 0
             };
