@@ -12,7 +12,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-702` | P2 | Präfix `_ctx.` auf allen allgemeinen Schreibwegen mit `InvalidInput` ablehnen. | `B-100` | `D-195` | Soll |
 | `B-43c` | P1 | `load_records` (`src/engine.rs`) auf den blockweisen Scan umstellen, Rohpaare nicht mehr sammeln. | `B-43b` | `D-184` | Soll |
-| `B-37a` | P2 | Erzwungenes Verdichten: öffentliche Methode neben `CollectionHandle::compact_if_due`, die die Schwelle `compact_retired_ratio` übergeht. | — | `D-95` | Statisch geprüft |
 | `B-45e` | P3 | Frist in Suche und `recall`: getrennte L1-/L2-Permits im `SearchLimiter`, Prüfung ab Aufruf, je Filterknoten, vor jeder Phase und zwischen Hydrationen; 20 % der Frist für Fusion und Hydration reservieren; `deadline_hit`, `underfilled` und `degraded_signals` melden (`CommitSeq(0)` bei Pre-Pin-Ablauf). ACL- und Sichtbarkeitsprüfung entfallen nie. | `B-45a`, `B-45b`, `B-45c`, `B-45d` | `D-186` | Soll |
 | `B-47d` | P3 | Beobachtungen schreiben, `TimeIndex` (parallele Arrays + `BTreeSet`-Tail + `TimeIndex::remap` in `rekey_view`) mit exaktem `TimeWindow` vor dem Score, Rückfall auf Prozessuhr, Warnung ab 10.000 Werten je Feld ohne Schreibverlust, `RetentionPin`, `erase_source` mit aufsteigenden `DocLocks`-Streifen (`0..256`) und `erased_through`. | `B-47a`, `B-702` | `D-188`, `D-189`, `D-197` | Soll |
 | `B-49b` | P2 | `KeyProvider` durchreichen und Passphrasenwechsel anbieten. | `B-49a` | `D-191` | Soll |

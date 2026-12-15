@@ -902,6 +902,19 @@ impl CollectionHandle {
         if !self.compaction_due() {
             return Ok(false);
         }
+        self.run_compaction().await
+    }
+
+    /// Verdichtet die Collection unabhängig von der Schwelle `compact_retired_ratio` (`B-37a`).
+    ///
+    /// Liefert `Ok(true)` nach abgeschlossener Verdichtung oder `Ok(false)`, wenn ein paralleler
+    /// Schreibzugriff Vorrang hatte (`Conflict`).
+    pub async fn compact_now(&self) -> Result<bool> {
+        self.ensure_open()?;
+        self.run_compaction().await
+    }
+
+    async fn run_compaction(&self) -> Result<bool> {
         match self.storage.compact_collection(self.tenant, self.col).await {
             Ok(_) => Ok(true),
             Err(ContextraError::Conflict(_)) => Ok(false),
@@ -1128,5 +1141,49 @@ mod tests {
         assert!(col.compaction_due());
         assert!(col.compact_if_due().await.unwrap());
         assert!(!col.compaction_due());
+    }
+
+    #[tokio::test]
+    async fn compact_now_verdichtet_trotz_unterschrittener_schwelle() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = EngineConfig::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        });
+        cfg.erasure.compact_retired_ratio = 0.9;
+        let engine = Engine::open(cfg).await.unwrap();
+        let name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+            .await
+            .unwrap();
+        for i in 0..4 {
+            col.insert(DocumentWrite {
+                collection: name.clone(),
+                doc_key: DocKey::try_new(format!("d{i}").into_bytes()).unwrap(),
+                chunks: vec![IngestChunk {
+                    chunk_index: 0,
+                    section_id: "s".to_string(),
+                    text: format!("inhalt {i}"),
+                    vector: None,
+                    metadata: BTreeMap::new(),
+                    flags: RecordFlags::new(false, 0),
+                }],
+                source: ManifestSource {
+                    uri: format!("mem://d{i}"),
+                    mime: "text/plain".to_string(),
+                    pages: 1,
+                },
+                acl_labels: BTreeSet::new(),
+                expected_version: ExpectedVersion::Absent,
+                embedding_fingerprint: Vec::new(),
+                ingested_at_ms: 0,
+            })
+            .await
+            .unwrap();
+        }
+        assert!(!col.compaction_due());
+        assert!(!col.compact_if_due().await.unwrap());
+        assert!(col.compact_now().await.unwrap());
     }
 }
