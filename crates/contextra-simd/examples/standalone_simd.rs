@@ -4,7 +4,7 @@
 
 use contextra_simd::compute_distance_trusted;
 use contextra_simd::dispatch::{Dispatcher, SimdTarget};
-use contextra_simd::DistanceMetric;
+use contextra_simd::KernelMetric;
 
 fn main() {
     println!("=== contextra-simd standalone building block example ===");
@@ -14,7 +14,7 @@ fn main() {
     let candidate = [0.2f32, 0.1, 0.4, 0.3, 0.6];
 
     // 2. High-Level Distanzberechnung
-    match compute_distance_trusted(&query, &candidate, DistanceMetric::Cosine) {
+    match compute_distance_trusted(&query, &candidate, KernelMetric::Cosine) {
         Ok(dist) => println!("Cosine distance (auto dispatch): {dist:.6}"),
         Err(err) => eprintln!("Distance calculation failed: {err}"),
     }

@@ -94,3 +94,11 @@ fn avx512_nur_mit_feature() {
         .dot_product_u8(&[1], &[1])
         .is_err());
 }
+
+/// B-12 (`D-178`): `KernelMetric` ist der Selektor; `DistanceMetric` bleibt bis
+/// zur Umstellung von `contextra-vector` ein Alias desselben Typs.
+#[test]
+fn kernel_metric_und_uebergangsalias_sind_derselbe_typ() {
+    let alias: DistanceMetric = contextra_simd::KernelMetric::Cosine;
+    assert_eq!(alias, DistanceMetric::Cosine);
+}

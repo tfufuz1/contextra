@@ -52,7 +52,9 @@ pub use kernels::scalar::{
     euclidean_distance_scalar, euclidean_distance_sq_f32_u8, euclidean_distance_sq_u8_scalar,
     normalize_inplace, CosineSimilarityPartsF32U8, CosineSimilarityPartsU8,
 };
-pub use metric::DistanceMetric;
+pub use metric::KernelMetric;
+/// Übergangsalias (`B-12`), entfällt, sobald `contextra-vector` umgestellt ist.
+pub use metric::KernelMetric as DistanceMetric;
 
 // ANCHOR[contextra-simd:CORE-COMPUTE-DIST-TRUSTED]
 /// Berechnet die Distanz zwischen zwei `f32`-Vektoren. **Vorbedingung:** beide Eingaben sind endlich (kein NaN/±Inf). Die Prüfung macht `contextra-vector` einmal beim Einfügen, nicht dieser Crate.
@@ -61,7 +63,7 @@ pub use metric::DistanceMetric;
 /// um bei tausenden Vergleichen pro Sekunde CPU-Zyklen einzusparen.
 ///
 /// # Ablauf von `compute_distance_trusted`:
-/// 1. Fallunterscheidung anhand der `DistanceMetric`.
+/// 1. Fallunterscheidung anhand der `KernelMetric`.
 /// 2. Aufruf der passenden SIMD-Dispatch-Funktion (`cosine_distance`, `euclidean_distance`, `dot_product_distance`).
 /// 3. Längenabgleich und Ausführung im gewählten Hardware-Pfad.
 ///
@@ -71,11 +73,11 @@ pub use metric::DistanceMetric;
 /// # Nebenwirkungen:
 /// Keine.
 #[inline]
-pub fn compute_distance_trusted(a: &[f32], b: &[f32], metric: DistanceMetric) -> Result<f32> {
+pub fn compute_distance_trusted(a: &[f32], b: &[f32], metric: KernelMetric) -> Result<f32> {
     match metric {
-        DistanceMetric::Cosine => cosine_distance(a, b),
-        DistanceMetric::Euclidean => euclidean_distance(a, b),
-        DistanceMetric::DotProduct => dot_product_distance(a, b),
+        KernelMetric::Cosine => cosine_distance(a, b),
+        KernelMetric::Euclidean => euclidean_distance(a, b),
+        KernelMetric::DotProduct => dot_product_distance(a, b),
     }
 }
 
@@ -86,7 +88,7 @@ pub fn compute_distance_trusted(a: &[f32], b: &[f32], metric: DistanceMetric) ->
 /// als Byte-Arrays vorliegen, um Kopier- und Allokationsaufwand zu vermeiden (Zero-Copy).
 ///
 /// # Ablauf von `compute_distance_f32_bytes_trusted`:
-/// 1. Fallunterscheidung nach `DistanceMetric`.
+/// 1. Fallunterscheidung nach `KernelMetric`.
 /// 2. Aufruf der byte-kompatiblen Dispatch-Funktion (`cosine_distance_f32_bytes`, etc.).
 /// 3. Konvertierung/Reinterpretation der Bytes als `f32` im Ziel-Kernel.
 ///
@@ -101,11 +103,11 @@ pub fn compute_distance_trusted(a: &[f32], b: &[f32], metric: DistanceMetric) ->
 pub fn compute_distance_f32_bytes_trusted(
     a: &[f32],
     b_bytes: &[u8],
-    metric: DistanceMetric,
+    metric: KernelMetric,
 ) -> Result<f32> {
     match metric {
-        DistanceMetric::Cosine => cosine_distance_f32_bytes(a, b_bytes),
-        DistanceMetric::Euclidean => euclidean_distance_f32_bytes(a, b_bytes),
-        DistanceMetric::DotProduct => dot_product_distance_f32_bytes(a, b_bytes),
+        KernelMetric::Cosine => cosine_distance_f32_bytes(a, b_bytes),
+        KernelMetric::Euclidean => euclidean_distance_f32_bytes(a, b_bytes),
+        KernelMetric::DotProduct => dot_product_distance_f32_bytes(a, b_bytes),
     }
 }

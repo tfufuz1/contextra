@@ -865,7 +865,7 @@ pub fn cosine_similarity_parts_u8(a: &[u8], b: &[u8]) -> Result<CosineSimilarity
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::metric::DistanceMetric;
+    use crate::metric::KernelMetric as DistanceMetric;
 
     struct OverrideGuard;
 

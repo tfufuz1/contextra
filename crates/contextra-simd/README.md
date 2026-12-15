@@ -38,7 +38,7 @@ python3 tools/export_crate.py contextra-simd --out /tmp/my-simd-crate
 ## Minimalbeispiel
 
 ```rust
-use contextra_simd::{compute_distance_trusted, DistanceMetric};
+use contextra_simd::{compute_distance_trusted, KernelMetric};
 use contextra_simd::dispatch::{Dispatcher, SimdTarget};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Einmalige Prüfung an der Einfügegrenze (Kernels setzen endliche Eingaben voraus)
 
     // Standard-Berechnung (Runtime-Dispatch auf schnellste verfügbare ISA)
-    let dist = compute_distance_trusted(&a, &b, DistanceMetric::Cosine)?;
+    let dist = compute_distance_trusted(&a, &b, KernelMetric::Cosine)?;
     println!("Cosine distance: {dist}");
 
     // Injizierbarer Dispatcher (z.B. für Regressionstests gegen Skalarpfad)
