@@ -1,7 +1,12 @@
 //! Clock port trait and system time implementation.
 
-use std::sync::Arc;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use crate::BoxFuture;
 
 /// Port trait for time operations, enabling deterministic testing by decoupling
 /// system wall-clock and monotonic time sources.
@@ -78,6 +83,99 @@ impl<T: Clock + ?Sized> Clock for Arc<T> {
     }
 }
 
+/// Port zum Warten bis zu einer absoluten monotonen Frist (`B-45b`, `D-186`).
+///
+/// Dieses Crate bleibt frei von `tokio`; die produktive Tokio-Umsetzung lebt in der Fassade.
+pub trait DeadlineTimer: Send + Sync + 'static {
+    /// Wartet bis `Clock::monotonic_nanos() >= deadline_mono_ns`.
+    fn sleep_until_mono_ns(&self, deadline_mono_ns: u64) -> BoxFuture<'_, ()>;
+}
+
+/// Deterministischer [`DeadlineTimer`] über eine beliebige [`Clock`] (z. B. `ManualClock`).
+#[derive(Clone)]
+pub struct ManualTimer {
+    clock: Arc<dyn Clock>,
+    waiters: Arc<Mutex<Vec<Waker>>>,
+}
+
+impl std::fmt::Debug for ManualTimer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ManualTimer").finish_non_exhaustive()
+    }
+}
+
+impl ManualTimer {
+    /// Erzeugt einen manuellen Timer auf Basis von `clock`.
+    #[must_use]
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            clock,
+            waiters: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Weckt alle wartenden Futures nach dem Vorrücken der Uhr auf.
+    pub fn wake(&self) {
+        if let Ok(mut guard) = self.waiters.lock() {
+            for waker in guard.drain(..) {
+                waker.wake();
+            }
+        }
+    }
+}
+
+struct ManualSleepFuture {
+    clock: Arc<dyn Clock>,
+    waiters: Arc<Mutex<Vec<Waker>>>,
+    deadline_mono_ns: u64,
+}
+
+impl Future for ManualSleepFuture {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if self.clock.monotonic_nanos() >= self.deadline_mono_ns {
+            return Poll::Ready(());
+        }
+        if let Ok(mut guard) = self.waiters.lock() {
+            guard.push(cx.waker().clone());
+        }
+        if self.clock.monotonic_nanos() >= self.deadline_mono_ns {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }
+}
+
+impl DeadlineTimer for ManualTimer {
+    fn sleep_until_mono_ns(&self, deadline_mono_ns: u64) -> BoxFuture<'_, ()> {
+        Box::pin(ManualSleepFuture {
+            clock: Arc::clone(&self.clock),
+            waiters: Arc::clone(&self.waiters),
+            deadline_mono_ns,
+        })
+    }
+}
+
+/// Port für Kernel-Boot-Kennung und `CLOCK_BOOTTIME` aus einer Uhr (`B-47c`, `D-188`).
+///
+/// `None` bedeutet, dass nur eine Prozessuhr (`ClockKind::Process`) verfügbar ist.
+pub trait BootClock: Send + Sync + 'static {
+    /// Liefert `(boot_id, mono_ns)` oder `None`, falls keine Boot-Uhr verfügbar ist.
+    fn now(&self) -> Option<([u8; 16], u64)>;
+}
+
+/// Ehrlicher Fallback ohne Kernel-Boot-Kennung: liefert immer `None` (`ClockKind::Process`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProcessBootClock;
+
+impl BootClock for ProcessBootClock {
+    fn now(&self) -> Option<([u8; 16], u64)> {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +203,39 @@ mod tests {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
         _assert_dyn_clock(Some(clock.as_ref()));
         assert!(clock.now_unix_nanos() > 0);
+    }
+
+    #[test]
+    fn manual_timer_wartet_bis_frist_und_loest_nach_vorruecken_auf() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        struct StepClock(AtomicU64);
+        impl Clock for StepClock {
+            fn now_unix_nanos(&self) -> u64 {
+                self.0.load(Ordering::Acquire)
+            }
+            fn monotonic_nanos(&self) -> u64 {
+                self.0.load(Ordering::Acquire)
+            }
+        }
+
+        let clock = Arc::new(StepClock(AtomicU64::new(100)));
+        let timer = ManualTimer::new(clock.clone());
+        let mut fut = timer.sleep_until_mono_ns(250);
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+        clock.0.store(249, Ordering::Release);
+        assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+        clock.0.store(250, Ordering::Release);
+        timer.wake();
+        assert_eq!(fut.as_mut().poll(&mut cx), Poll::Ready(()));
+    }
+
+    #[test]
+    fn process_boot_clock_liefert_none() {
+        let clock = ProcessBootClock;
+        assert!(clock.now().is_none());
     }
 }
