@@ -56,6 +56,7 @@ pub enum EraseStage {
 
 /// Ergebnis einer Löschoperation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EraseOutcome {
     /// Erreichte Löschstufe (`D-101`).
     pub stage: EraseStage,

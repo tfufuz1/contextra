@@ -86,6 +86,7 @@ pub struct RecallEvidence {
 
 /// Ergebnis des Kontext-Packers `recall`.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct RecallContext {
     /// Gerenderter Kontext mit kollisionsfreien Markern.
     pub context: String,

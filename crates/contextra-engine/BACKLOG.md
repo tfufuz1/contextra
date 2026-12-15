@@ -11,8 +11,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-702` | P2 | Präfix `_ctx.` auf allen allgemeinen Schreibwegen mit `InvalidInput` ablehnen. | `B-100` | `D-195` | Soll |
-| `B-705` | P2 | `SearchResponse`, `RecallContext` und `EraseOutcome` als `#[non_exhaustive]` kennzeichnen. | — | `D-195` | Soll |
-| `B-36` | P1 | Nachholen nach Ausfall des Embedders: `Unavailable` heißt später erneut versuchen, `ComputationFailed` ist endgültig. Kein enger Wiederholungstakt gegen einen offenen Breaker (Reset nach 30 s). Referenz: `crates/contextra-infer-http/tests/recovery.rs`. Roter Test fehlt. | `B-23` | `D-178` | Statisch geprüft |
 | `B-43c` | P1 | `load_records` (`src/engine.rs`) auf den blockweisen Scan umstellen, Rohpaare nicht mehr sammeln. | `B-43b` | `D-184` | Soll |
 | `B-37a` | P2 | Erzwungenes Verdichten: öffentliche Methode neben `CollectionHandle::compact_if_due`, die die Schwelle `compact_retired_ratio` übergeht. | — | `D-95` | Statisch geprüft |
 | `B-45e` | P3 | Frist in Suche und `recall`: getrennte L1-/L2-Permits im `SearchLimiter`, Prüfung ab Aufruf, je Filterknoten, vor jeder Phase und zwischen Hydrationen; 20 % der Frist für Fusion und Hydration reservieren; `deadline_hit`, `underfilled` und `degraded_signals` melden (`CommitSeq(0)` bei Pre-Pin-Ablauf). ACL- und Sichtbarkeitsprüfung entfallen nie. | `B-45a`, `B-45b`, `B-45c`, `B-45d` | `D-186` | Soll |

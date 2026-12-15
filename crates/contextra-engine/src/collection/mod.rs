@@ -80,6 +80,7 @@ impl SearchQuery {
 
 /// Ergebnis einer Hybrid-Suche.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SearchResponse {
     pub seq: CommitSeq,
     pub hits: Vec<HydratedHit>,
