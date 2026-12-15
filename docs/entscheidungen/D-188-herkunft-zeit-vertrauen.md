@@ -15,25 +15,42 @@ Ein Löschauftrag je Dokument wäre für eine ganze Quelle zu teuer, der Löschw
 - **C: Typen in Rust, gespeichert unter reserviertem Metadaten-Präfix.** Gewählt, `STORE_FORMAT` bleibt 8.
 
 ## Entscheidung
-1. Typen `Observation` und `Origin` in `contextra-types`. `Origin` (Art, Kennung, Zeit, Vertrauen) ist Pflichtfeld des Konstruktors, es gibt kein `Default`. Der Name `Provenance` bleibt der Erklärung von Suchsignalen vorbehalten.
-2. Präfix `_ctx.` ist reserviert. Generische Schreibwege (`upsert`, MCP, Ingest) lehnen es mit `InvalidInput` ab. Nur der Beobachtungspfad setzt es.
+1. **Typen in `contextra-types` (ohne `Default`):**
+   - `#[non_exhaustive] pub enum SourceKind { Sensor, Perception, User, Operator, Planner, System }`
+   - `#[non_exhaustive] pub enum Trust { Perceived, HumanProvided, Verified, System }`
+   - `pub enum ClockKind { Boot, Process }`
+   - `Origin`: `source_kind: SourceKind`, `source_id: String` (nicht leer, ≤ 128 B, keine Steuerzeichen), `clock_id: [u8; 16]`, `clock_kind: ClockKind`, `mono_ns: u64` (geprüft `<= i64::MAX as u64`), `wall_ms: Option<i64>`, `trust: Trust`, `confidence: Option<f32>` (endlich, `0.0..=1.0`). Der Name `Provenance` bleibt der Erklärung von Suchsignalen vorbehalten.
+   - `Observation`: `origin: Origin`, `priority: ObservePriority`, `memory_type: MemoryType`, `text: String`, `vector: Option<Vec<f32>>`, `place: Option<String>`, `mission: Option<String>`, `pinned: bool`, `observation_id: Option<String>`, `extra_metadata: BTreeMap<String, MetadataScalar>` (lehnt Präfix `_ctx.` ab).
+2. Präfix `_ctx.` ist reserviert. Generische Schreibwege (`upsert`, `insert`, MCP, Ingest) lehnen es mit `InvalidInput` ab. Nur der Beobachtungspfad setzt es. Die Konstanten liegen ausschließlich in `contextra-types`.
 
-| Feld | Typ | Im Index |
+| Feld | `MetadataScalar`-Typ | Im Metadatenindex |
 | --- | --- | --- |
-| `_ctx.source_kind`, `_ctx.trust`, `_ctx.memory_type`, `_ctx.place`, `_ctx.mission`, `_ctx.pinned` | Text bzw. Bool | ja |
-| `_ctx.source_id` | Text, ≤ 128 Byte | ja |
-| `_ctx.clock_id` | Text, 32 Hex-Zeichen | ja |
-| `_ctx.clock_kind` | `boot` oder `process` | ja |
-| `_ctx.mono_ns`, `_ctx.wall_ms`, `_ctx.confidence` | Zahl | **nein**, Zeiten im Zeitindex (Nr. 3) |
+| `_ctx.record_kind` | `Str` (`"observation"`, `"clock_offset"`, `"attestation"`) | ja |
+| `_ctx.source_kind`, `_ctx.trust`, `_ctx.memory_type`, `_ctx.place`, `_ctx.mission` | `Str` | ja |
+| `_ctx.pinned` | `Bool` | ja |
+| `_ctx.source_id` | `Str` (≤ 128 Byte) | ja |
+| `_ctx.clock_id` | `Str` (32 Hex-Zeichen) | ja |
+| `_ctx.clock_kind` | `Str` (`"boot"` oder `"process"`) | ja |
+| `_ctx.mono_ns` | `Int(i64)` (geprüft `>= 0`) | **nein**, im `TimeIndex` (Nr. 3) |
+| `_ctx.wall_ms` | `Int(i64)` (nur wenn `Some`) | **nein**, im `TimeIndex` (Nr. 3) |
+| `_ctx.confidence` | `FloatBits(f64::from(c).to_bits())` (nur wenn `Some`) | **nein** |
 
-3. **Zeitindex im RAM:** je `clock_id` eine nach `mono_ns` sortierte Liste `(mono_ns, Slot)`, dazu eine nach `wall_ms`. Aufbau beim Öffnen aus den Datensätzen, höchstens 32 Byte je Beobachtung. Das Zeitfenster ist ein eigener Suchparameter, kein `FilterExpr`, und filtert auf Ganzzahlen **vor** Score und Top-k. Relative Fenster nutzen immer die monotone Uhr. Beobachtungen ohne Weltzeit fehlen in Weltzeit-Fenstern, ihre Anzahl steht in der Antwort.
+3. **Zeitindex im RAM (`TimeIndex`):**
+   - Je `clock_id` parallele Arrays `TimeSeries { ts: Vec<i64>, slots: Vec<u32> }` (**12 Byte/Eintrag**, ohne Struct-Padding → `mono_ns` + `wall_ms` = **24 Byte/Beobachtung** ≤ 32 Byte) plus ein kleiner `BTreeSet<(i64, u32)>`-Tail (Merge ab 1.024 Einträgen) für $O(\log N)$ Einfügen bei überholendem P0 (`D-187` Nr. 10) ohne $O(N)$-Verschiebung unter `CollectionView::state.write()`.
+   - **Pflicht-Hook bei Cutover (`rekey_view` in `crates/contextra-engine/src/apply/mod.rs`):** `TimeIndex::remap(&moved)` läuft neben `MetadataIndex::remap` und `TextView::remap` und verwirft zurückgezogene Slots.
+   - Treffer aus `TimeIndex` werden immer mit `vis.visible_bitmap(seq)`, ACL, Taint und `ErasureGate` in `QueryScope` geschnitten.
+   - **Suchparameter `TimeWindow`:** `MonoRange { clock_id, from_ns, to_ns }`, `RecentMono { duration_ns }`, `WallRange { from_ms, to_ms }`. Filtert auf Ganzzahlen **vor** Score und Top-k. Relative Fenster nutzen immer die monotone Uhr. Beobachtungen ohne Weltzeit fehlen in `WallRange`, ihre Anzahl steht als `omitted_without_wall_clock: u64` in der Antwort. Normale Beobachtungssuchen filtern standardmäßig auf `_ctx.record_kind = "observation"`.
 4. Reihenfolge innerhalb einer `clock_id`: `mono_ns`. Sonst: `CommitSeq`. Die Wanduhr ordnet nie.
-5. **Uhr:** `Clock::monotonic_nanos` zählt ab Prozessstart und liefe nach einem Prozessneustart rückwärts. Ein neuer Port liefert deshalb Kennung und Zeit gemeinsam, unter Linux Kernel-Boot-Kennung und `CLOCK_BOOTTIME` (zählt auch im Standby), `clock_kind = boot`. Der Systemaufruf liegt in `contextra-sys` und erfindet keine Werte. Gibt es die Uhr nicht (Windows, macOS), nimmt die Engine eine zufällige Kennung je Prozessstart mit `Clock::monotonic_nanos` und kennzeichnet das mit `clock_kind = process`.
-6. Fehlt die Weltzeit, bleibt sie leer. Eine spätere Zeitkorrektur je `clock_id` wird als eigener Datensatz geführt, alte Datensätze werden nicht umgeschrieben.
-7. `trust ∈ {Perceived, HumanProvided, Verified, System}`. Keine API stuft automatisch hoch. Eine Bestätigung ist ein neuer Datensatz mit Verweis auf die bestätigte Beobachtung und der Identität des Bestätigenden.
+5. **Uhr:** `Clock::monotonic_nanos` zählt ab Prozessstart und liefe nach einem Prozessneustart rückwärts. Der Port `BootClock` liefert deshalb `boot_id` (`[u8; 16]`) und `mono_ns` gemeinsam, unter Linux aus Kernel-Boot-Kennung und `CLOCK_BOOTTIME` (zählt auch im Standby, `clock_kind = Boot`). Der Systemaufruf liegt in `contextra-sys` und erfindet keine Werte. Gibt es die Uhr nicht (Windows, macOS), nimmt die Engine eine zufällige Kennung je Prozessstart mit `Clock::monotonic_nanos` (`clock_kind = Process`).
+6. Fehlt die Weltzeit, bleibt sie leer. Eine spätere Zeitkorrektur je `clock_id` wird als eigener Datensatz (`_ctx.record_kind = "clock_offset"`, `_ctx.clock_id`, `_ctx.wall_offset_ms: Int(i64)`) geführt; alte Datensätze werden nicht umgeschrieben.
+7. Keine API stuft `Trust` automatisch hoch. Eine Bestätigung ist ein neuer Datensatz (`_ctx.record_kind = "attestation"`, `_ctx.target_doc_key`, `_ctx.attested_by`, `_ctx.trust = "verified"`).
 8. Treffer ohne `_ctx.`-Felder liefern `origin = None`, nie eine erfundene Vertrauensstufe. Alle Treffer bleiben nicht vertrauenswürdige Daten (`D-177`).
 9. **Vielfalt der Werte:** Der Metadatenindex wächst mit der Zahl verschiedener Werte. `place` und `mission` sind Bezeichner, keine Koordinaten oder Zeitstempel. Ab 10.000 verschiedenen Werten je Feld (Startwert) folgen Warnung und Metrik. Abgelehnt wird nicht, sonst gingen Beobachtungen verloren.
-10. **Löschen nach Quelle ist ein Auftrag:** Warteschlange leeren, Slots der Quelle an einem `CommitSeq` bestimmen, gemeinsam ausblenden (Sperren und Suche aller Fassungen nach `D-197`), dann **ein** Löschlauf über alle Schlüssel. Sehr große Mengen laufen in begrenzten Stapeln. Die Antwort nennt `erased_through: CommitSeq`. Später eingetroffene Beobachtungen derselben Quelle sind neue Daten. Wer sie verhindern will, stoppt zuerst die Quelle.
+10. **Deadlock-freies Löschen nach Quelle (`erase_source` im Einklang mit `D-197`):**
+    1. Beobachtungs-Warteschlange leeren (`flush`).
+    2. Aktuellen `CommitSeq` lesen und alle `DocKey`s der Quelle in der Collection einsammeln.
+    3. In begrenzten Stapeln (Startwert 64 Dokumente) die deduplizierten `DocLocks`-Streifen des Stapels in **streng aufsteigender Reihenfolge `0..256`** exklusiv sperren, gemeinsam ausblenden, alle Generationen nach `D-197` einsammeln (ältere Generationen einmal je Stapel seitenweise lesen), einen gemeinsamen Löschlauf ausführen, `mark_source_purged` je Dokument rufen, Guards freigeben.
+    4. Rückgabe: `EraseSourceReport { erased_through: CommitSeq, documents_erased: usize, affected_slots: usize, stage: EraseStage }`. Später eingetroffene Beobachtungen derselben Quelle sind neue Daten; wer sie verhindern will, stoppt zuerst die Quelle.
 
 ## Konsequenzen
 - Vertrauen ist eine Angabe des einbettenden Prozesses. Contextra prüft nicht, ob ein Sensor lügt.

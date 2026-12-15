@@ -21,7 +21,7 @@
 ## Konsequenzen
 - Die Lesesperre wird nicht kürzer gehalten, nur der Executor ist frei.
 - Die lineare Prüfung aller Slots bleibt. Ob sie stört, zeigt die Messung auf R1 (`B-34`).
-- Die Frist aus `D-186` setzt auf diesem Umbau auf.
+- Die Frist aus `D-186` setzt auf diesem Umbau auf; in 1.1 erweitert `D-186` den `SearchLimiter` um getrennte L1-/L2-Permits.
 
 ## Abnahme
 Die Testliste steht im Backlog der Engine. Pflicht: Der Executor läuft weiter, während ein Schreiber die Sicht sperrt, und die Punktprüfung liefert für jeden Slot dasselbe wie der volle Scope.

@@ -1,0 +1,41 @@
+# D-199 — Lebenszyklus, geordnetes Herunterfahren und Fassaden-Schnitt
+
+**Status:** Angenommen, 2026-12-15, Umsetzung `B-46` · **Ergänzt:** `D-187`, `D-192` · **SPEC:** §6.2, §8.3, §8.7
+
+## Kontext
+`prepare_shutdown` ist in SPEC §8.7, `D-190` (`ctx_prepare_shutdown`) und `B-46` gefordert, aber die Zustandsmaschine beim Herunterfahren, das Verhalten laufender Compaction- und HNSW-Läufe, der Abschluss offener Tickets bei `close()` sowie der Rückgabetyp sind nicht festgelegt.
+
+Zugleich begrenzt `crates/contextra/tests/api_surface.rs` die Zahl öffentlicher Methoden auf `Contextra` in `crates/contextra/src/lib.rs` auf höchstens 20 (`I-FAS-2`; am HEAD sind 14 Methoden belegt). Ein flaches Hinzufügen von `search_within`, `recall_within`, `try_observe`, `observe_durable`, `flush_observations`, `erase_source`, `set_retention_pin`, `prepare_shutdown`, `change_passphrase` und `compact_now` würde dieses Gate überschreiten.
+
+## Optionen
+- **A: Methode-Limit auf `Contextra` anheben.** Verworfen: bläht die Hauptfassade und erschwert die C-ABI-Abbildung.
+- **B: Monotone Zustandsmaschine mit `ShutdownReport` und Bündelung der Beobachtungs-API in `ObservationHandle<'_>`.** Gewählt.
+
+## Entscheidung
+1. **Monotone Lebenszyklus-Zustandsmaschine (`LifecycleState`):**
+   - `AtomicU8` mit genau drei Zuständen: `Running (0) -> Draining (1) -> Closed (2)`.
+   - Eine Rückkehr zu `Running` ist ausgeschlossen.
+2. **`Contextra::prepare_shutdown(&self, budget: Duration) -> Result<ShutdownReport, ContextraError>`:**
+   - Schaltet `LifecycleState` atomar von `Running` auf `Draining`. In `Draining` ist der Aufruf idempotent; in `Closed` liefert er `Err(ContextraError::Closed)`.
+   - Lehnt neue `try_observe`-Aufrufe sofort mit `Rejected(ObserveRejectReason::ShuttingDown)` ab.
+   - Setzt ein kooperatives Abbruchflag für Hintergrund-Compaction (`CompactionEngine` prüft am `yield_threshold`) und den HNSW-Hintergrundbau; unfertige Dateien in `staging/` werden beim nächsten Öffnen nach `D-182` folgenlos verworfen.
+   - Leert die Beobachtungs-Warteschlange in strikter Prioritätsfolge `P0 -> P1 -> P2 -> P3`, bis sie leer ist oder `budget` (auf `Clock::monotonic_nanos`) abläuft.
+   - Liefert `#[non_exhaustive] pub struct ShutdownReport { pub drained: u64, pub remaining_by_priority: [u64; 4], pub background_stopped: bool, pub deadline_hit: bool }`.
+3. **`Contextra::close(self) -> Result<(), ContextraError>`:**
+   - Steht `LifecycleState` noch auf `Running`, schaltet `close` auf `Draining` und stoppt Hintergrundarbeit.
+   - Alle noch nicht dauerhaften Einträge in der Beobachtungs-Warteschlange werden mit `ObserveOutcome::Failed(ContextraError::Closed)` am Ticket abgeschlossen, sodass kein wartendes Ticket hängt.
+   - Der Leerungs-Task wird vollständig beendet (`join`), **bevor** `Engine::close().await` aufgerufen wird (kein Race auf `LsmStorage` oder `DirLock`). Danach wechselt `LifecycleState` auf `Closed`.
+4. **Fassaden-Aufteilung (`ObservationHandle<'_>` in `crates/contextra/src/observations.rs`):**
+   - `Contextra` erhält eine einzige Methode `pub fn observations(&self) -> ObservationHandle<'_>`.
+   - `ObservationHandle<'_>` bündelt `try_observe`, `observe_durable`, `flush`, `erase_source` und `set_retention_pin`.
+   - `crates/contextra/src/lib.rs` wächst für 1.0 und 1.1 nur um `search_within`, `recall_within`, `observations`, `prepare_shutdown` und `change_passphrase` (14 + 5 = 19 ≤ 20; `compact_now` ergibt 20 ≤ 20). `wal_repair` wird wie `wal_inspect` als freie Funktion in `crates/contextra/src/wal.rs` exportiert.
+
+## Konsequenzen
+- `api_surface.rs` bleibt unter der 20-Methoden-Schranke ohne Aufweichung von `I-FAS-2`.
+- Ein Roboterprozess kann vor dem Abschalten gezielt `prepare_shutdown` mit engem Zeitbudget rufen und erhält mit `ShutdownReport` einen eindeutigen Nachweis, welche Prioritäten dauerhaft geschrieben wurden.
+
+## Abnahme
+- Zustandsübergangs-Tests (`Running -> Draining -> Closed`, Idempotenz von `prepare_shutdown` in `Draining`, `Closed`-Fehler danach).
+- `prepare_shutdown` mit gefüllter P0..P3-Warteschlange und laufender Compaction unter `ManualClock`: strikte Leerung nach Priorität, sauberer Abbruch bei Ablauf des Budgets.
+- `close()` bei gefüllter Warteschlange hinterlässt kein hängendes Ticket und beendet den Drain-Task vor `Engine::close()`.
+- `crates/contextra/tests/api_surface.rs` bleibt mit ≤ 20 Methoden auf `Contextra` grün.

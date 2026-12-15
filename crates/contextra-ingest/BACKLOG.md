@@ -11,6 +11,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-600` | P2 | Frühere Befunde am Code nachprüfen und dann beheben oder streichen: PDF-Extraktion ohne echte Speichergrenze (`src/limits.rs` begrenzt Seiten und entpackte Bytes), kein getrennter Prozess für fehlerhafte Dateien. Test: präpariertes PDF unter `ISO_MEM=1G`. | — | — | Ungeprüft |
+| `B-601` | P2 | PDF-, DOCX-, RTF-, LaTeX- und E-Mail-Extraktoren hinter optionalem Cargo-Feature `ingest-office` entkoppeln (im CLI standardmäßig an, für schlanke Edge-/Robotik-Builds abwählbar). | — | `D-195` | Soll |
 
 ## Wissen für Änderungen
 

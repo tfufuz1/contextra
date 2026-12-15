@@ -13,18 +13,21 @@ Die Vorphase der Suche läuft heute auf dem Tokio-Executor, und gleichzeitige Su
 - **C: Kooperatives Budget plus äußere Schranke.** Gewählt.
 
 ## Entscheidung
-1. Neuer Typ `SearchBudget` in Ring 0: absoluter Zeitpunkt auf `Clock::monotonic_nanos` plus Abbruchflag. Die Wanduhr wird nie benutzt.
-2. Geprüft wird vor jeder Phase und in den Signalschleifen nach einer festen Zahl Kandidaten (Startwert 256), dazu zwischen einzelnen Hydrationen.
-3. Ein Anteil der Frist (Startwert 20 %) ist für Fusion und Hydration reserviert. Treffer ohne geladenen Text werden weggelassen, nicht leer geliefert. ACL- und Sichtbarkeitsprüfung entfallen **nie** aus Zeitgründen.
-4. Die Fassade gibt spätestens mit Fristablauf plus Toleranz (Startwert 2 ms) zurück. Dafür dient ein Timer-Port, im Produkt auf Tokio, im Test auf `ManualClock`. Danach setzt sie das Abbruchflag.
-5. Antworten tragen `deadline_hit` und `degraded_signals` (Text, Vektor, Embedder, Hydration). `degraded` bleibt als Zusammenfassung erhalten. Ein leeres Ergebnis mit `deadline_hit = true` heißt **unbekannt**, nicht „nichts vorhanden“.
-6. Neue Methoden `search_within` und `recall_within`. Die bisherigen Methoden bleiben ohne Frist. Die C-ABI bietet nur Aufrufe mit Frist.
-7. Der Embedding-Aufruf zählt in die Frist. Für schnelle Abfragen (Klasse L1) wird er übersprungen, es gilt reine Textsuche.
-
-8. Grundlage ist `D-198`: Der Scope entsteht im Blocking-Task, und die Zahl laufender Suchen ist begrenzt. Das kommt schon mit 1.0 (`B-704`).
-9. Das Budget gilt ab Aufruf und wird auch in der Vorphase geprüft, je Schritt und je Knoten des Filterausdrucks. Läuft es dort ab, ist das Ergebnis leer mit `deadline_hit = true`. Mit halb gebautem Filter wird **nie** gesucht.
-10. Das Warten auf einen Platz nach `D-198` Nr. 2 zählt in die Frist.
-11. Ring 0 bleibt ohne Uhr und ohne `tokio`: `text` und `vector` bekommen nur `should_stop`. Die Prüfung darf bei p95 höchstens 1 % kosten, sonst wird der Abstand vergrößert.
+1. **Typen in `contextra-types` (Ring 0, ohne Uhr und ohne `tokio`):**
+   - `SearchBudget { start_ns: u64, deadline_ns: u64, signal_deadline_ns: u64, cancel: Arc<AtomicBool> }`, wobei `deadline_ns` per `saturating_add` (`R-9`) aus `start_ns` und dem Gesamtbudget berechnet wird. `signal_deadline_ns` reserviert standardmäßig 20 % des Budgets für Fusion und Hydration (80 % für die Signalsuche).
+   - Methoden auf `SearchBudget`: `new(start_ns, total_ns, reserve_pct)`, `expired(now_ns) -> bool`, `signal_expired(now_ns) -> bool`, `remaining_ns(now_ns) -> u64`, `cancel()`, `is_cancelled() -> bool`.
+   - `#[non_exhaustive] pub enum DegradedSignal { AdmissionQueue, Scope, Text, Vector, Embedder, Hydration }`, gespeichert als `BTreeSet<DegradedSignal>` in `SearchResponse` und `RecallContext`, ergänzt um `underfilled: bool` (wahr, wenn `hits.len() < k` wegen Fristabbruch). Invariante: `degraded == (deadline_hit || !degraded_signals.is_empty())`.
+2. **Timer-Port in `contextra-ports` (Ring 0, ohne `tokio`):**
+   - `pub trait DeadlineTimer: Send + Sync + 'static { fn sleep_until_mono_ns(&self, deadline_ns: u64) -> BoxFuture<'_, ()>; }`.
+   - `TokioDeadlineTimer` in `contextra` berechnet `delta_ns = deadline_ns.saturating_sub(clock.monotonic_nanos())` (vermeidet Epochen-Versatz zwischen `SystemClock` und `tokio::time::Instant`). `ManualTimer` in `contextra-testkit` weckt registrierte `Waker` bei `ManualClock::advance`.
+3. Geprüft wird vor jeder Phase, in der Vorphase je Schritt und Filterknoten sowie in den Signalschleifen nach einer festen Zahl Kandidaten (Startwert 256), dazu zwischen einzelnen Hydrationen. Läuft die Frist in der Vorphase ab, ist das Ergebnis leer mit `deadline_hit = true`, `degraded = true` und `DegradedSignal::Scope`. Mit halb gebautem Filter wird **nie** gesucht.
+4. Treffer ohne geladenen Text werden bei abgelaufener Hydration weggelassen (`DegradedSignal::Hydration`), nicht leer geliefert. ACL- und Sichtbarkeitsprüfung entfallen **nie** aus Zeitgründen.
+5. **Äußere Schranke:** Die Fassade gibt spätestens mit `deadline + 2 ms` (Startwert) über `DeadlineTimer` zurück und setzt danach `budget.cancel()`. Kam der Blocking-Task noch nicht bis zum Pin, ist `seq = CommitSeq(0)`, `hits = vec![]`, `deadline_hit = true`, `degraded = true`. Der Blocking-Task behält sein `OwnedSemaphorePermit` bis zum echten Ende (`D-198`).
+6. **Ring-0-Signaturen:** `contextra-text::search::search` und `contextra-vector` (`VectorReader::search_into`, `FlatIndex::search_into`) erhalten Varianten mit `should_stop: &dyn Fn() -> bool` (alle 256 Kandidaten geprüft) und liefern `(Vec<...>, bool /* truncated */)`. Die Prüfung darf bei p95 höchstens 1 % kosten, sonst wird der Abstand vergrößert.
+7. **Fassaden- und L1-Steuerung:** Neue Methoden `search_within` und `recall_within` mit `SearchWithinOptions` / `RecallWithinOptions` (enthalten `skip_embedder: bool` für L1 ≤ 20 ms sowie `time_window: Option<TimeWindow>`). Die bisherigen Methoden bleiben ohne Frist. Die C-ABI bietet nur Aufrufe mit Frist.
+8. Der Embedding-Aufruf zählt in die Frist; bei `skip_embedder = true` wird er übersprungen und es gilt reine Textsuche. Es werden keine neuen `ContextraError`-Varianten eingeführt (`R-6`).
+9. Grundlage ist `D-198`: Der Scope entsteht im Blocking-Task, und die Zahl laufender Suchen ist begrenzt (kommt schon mit 1.0, `B-704`). In 1.1 trennt der `SearchLimiter` zusätzlich **L1-Permits** (schnelle Textsuche, ohne Embedder) von **L2-Permits** (volle Hybridsuche), damit langsame L2-Abfragen keine L1-Abfragen aushungern. Das Warten auf einen Semaphore-Platz zählt in die Frist; läuft sie dort ab, gilt `DegradedSignal::AdmissionQueue`.
+10. Ein leeres Ergebnis mit `deadline_hit = true` heißt **unbekannt**, nicht „nichts vorhanden“. `degraded` bleibt als Zusammenfassung erhalten.
 
 ## Konsequenzen
 - Mit Frist hängt das Ergebnis von der Maschine ab. Determinismus gilt nur bei `deadline_hit = false` oder mit `ManualClock`.

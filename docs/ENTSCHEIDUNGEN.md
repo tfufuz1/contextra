@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 17 (synchronisiert mit SPEC v7.2)
+# Contextra – Entscheidungsregister Rev. 18 (synchronisiert mit SPEC v7.3)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-186`.
 
@@ -23,11 +23,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-196`](entscheidungen/D-196-sstable-lesepfad.md) | `mmap` im SSTable-Lesepfad |
 | [`D-197`](entscheidungen/D-197-loeschen-nebenlaeufig-und-vollstaendig.md) | Löschen: nebenläufig sicher und vollständig ohne Vollscan |
 | [`D-198`](entscheidungen/D-198-suche-nicht-auf-dem-executor.md) | Suche rechnet nicht auf dem Tokio-Executor |
+| [`D-199`](entscheidungen/D-199-lebenszyklus-und-herunterfahren.md) | Lebenszyklus, geordnetes Herunterfahren und Fassaden-Schnitt |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-199.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-200.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.

@@ -8,17 +8,25 @@ Ein Schreibaufruf wartet heute auf Budget bis `write_deadline`, auf `fsync` und 
 Die v8 fordert, Ereignisse der Stufe P0 „nie zu verwerfen“. Mit endlichem Speicher ist das nicht erfüllbar.
 
 ## Entscheidung
-1. `try_observe` ist synchron, macht keine I/O und wartet nicht. Ergebnis: `Accepted(ticket)` oder `Rejected(grund)`.
-2. **`Accepted` heißt nur „im RAM angenommen“.** Dauerhaft ist die Beobachtung erst, wenn das Ticket `Durable(CommitSeq)` meldet oder `flush_observations(frist)` mit Erfolg endet. Doku, Rust- und C-Schnittstelle sagen das wörtlich.
-3. Vier getrennte, feste Kapazitäten statt einer Verdrängungsliste: P0 Sicherheitsereignis, P1 Aufgabenergebnis, P2 Beobachtung, P3 Telemetrie. Niedrige Stufen können hohe so nie verdrängen, und einmal Angenommenes wird nicht nachträglich verworfen.
-4. Ist auch P0 voll, bekommt der Aufrufer eine Ablehnung und **muss** reagieren. Es gibt keinen stillen Verlust. Jede Ablehnung zählt je Stufe und Grund über den vorhandenen Port `MetricsSink`.
-5. Ein einzelner Task leert in Prioritätsfolge und bündelt: P2/P3 bis 16 Einträge oder 500 ms (Startwerte), P0 sofort.
-6. Grenzen gelten für Anzahl **und** Bytes. Überlange Texte werden vor der Annahme abgelehnt.
-7. Lehnt der Store ab (`ReadOnlyDegraded`, `Poisoned`), meldet das Ticket den Fehler. Bei `DurabilityOutcomeUnknown` wird nicht wiederholt.
-
+1. **Typen in `contextra-types` / `contextra` (ohne neue `ContextraError`-Varianten, `R-6`):**
+   - `ObservePriority`: `P0Safety = 0`, `P1TaskOutcome = 1`, `P2Observation = 2`, `P3Telemetry = 3`.
+   - `ObserveAcceptance`: `Accepted(ObserveTicket)` | `Rejected(ObserveRejectReason)`.
+   - `#[non_exhaustive] pub enum ObserveRejectReason { QueueFull { priority: ObservePriority }, PayloadTooLarge { bytes: usize, limit: usize }, InvalidInput(Box<str>), StoreDegraded, StorePoisoned, ShuttingDown, Disabled }`.
+   - `ObserveOutcome`: `Durable(CommitSeq)` | `Failed(ContextraError)`.
+   - `ObserveTicket` über `oneshot::Receiver<ObserveOutcome>`: Verwerfen des Tickets durch den Aufrufer ist zulässig und darf den Drain-Task nie abbrechen; die Byte-Buchhaltung (`in_flight_bytes[prio]`) endet erst mit Commit-Abschluss, nicht beim Drop des Tickets.
+2. **Synchrones, nicht blockierendes `try_observe` (über `ObservationHandle<'_>`, `D-199`):**
+   - Prüft `LifecycleState` (`D-199`), Store-Health (`AtomicU8`, lockfrei) sowie Payload- und Textgrenzen synchron **vor** dem Queue-Mutex.
+   - `parking_lot::Mutex<QueueState>` wird **nie** über `.await` oder `submit_commit` gehalten (`R-5`).
+   - Der Leerungs-Task entnimmt unter dem Mutex einen Stapel von bis zu 16 Einträgen (gruppiert nach `(TenantId, CollectionName)`, strikt `P0 -> P1 -> P2 -> P3`) bei beibehaltenen `in_flight_bytes`, gibt den Mutex frei, führt `submit_commit` aus, dekrementiert `in_flight_bytes` unter kurzem Lock und bedient die Tickets.
+   - Sofortiges Wecken über `tokio::sync::Notify` bei `P0Safety`, `P1TaskOutcome` oder voller Stapelgröße (16) bei `P2`/`P3`; sonst 500-ms-Timer.
+3. **`Accepted` heißt nur „im RAM angenommen“.** Dauerhaft ist die Beobachtung erst, wenn das Ticket `Durable(CommitSeq)` meldet oder `flush` mit Erfolg endet. Doku, Rust- und C-Schnittstelle sagen das wörtlich.
+4. Vier getrennte, feste Kapazitäten nach Anzahl **und** Bytes statt einer Verdrängungsliste: zusammen höchstens 8 MiB (Startwert: P0 1, P1 1, P2 4, P3 2), beim Öffnen am `LsmStorage::budget_ledger()` vorab reserviert und zum RAM-Ziel aus SPEC §7 gezählt. Niedrige Stufen können hohe so nie verdrängen, und einmal Angenommenes wird nicht nachträglich verworfen.
+5. Ist auch P0 voll, bekommt der Aufrufer `Rejected(ObserveRejectReason::QueueFull { priority: P0Safety })` und **muss** reagieren. Es gibt keinen stillen Verlust. Jede Ablehnung zählt je Stufe und Grund über `MetricsSink`.
+6. **Eindeutige `DocKey`-Ableitung:** Optional `observation_id: Option<String>` für idempotente Wiederholung; sonst opakes `obs:{hex32(blake3(source_id ‖ clock_id ‖ mono_ns_le ‖ local_seq_le))}` — kollisionsfrei auch bei gleichem `mono_ns` (z. B. `ManualClock`) und ohne Klartext-Leck im Katalog (`B-500`).
+7. Lehnt der Store ab (`ReadOnlyDegraded`, `Poisoned`), meldet das Ticket `ObserveOutcome::Failed(...)`. Bei `DurabilityOutcomeUnknown` wird nicht wiederholt.
 8. Der Leerungs-Task ruft **nie** einen Embedder auf, sonst hielte ein langsames Netz auch P0 auf. `Observation` nimmt wahlweise einen fertigen Vektor. Ohne ihn ist sie sofort über Text auffindbar, der Vektor wird im Hintergrund nachgetragen (`B-36`).
-9. Zusammen höchstens 8 MiB (Startwert: P0 1, P1 1, P2 4, P3 2), gezählt zum RAM-Ziel aus SPEC §7. Ein Eintrag zählt, bis sein Commit abgeschlossen ist.
-10. P0 überholt. `CommitSeq` gibt deshalb die Reihenfolge der Speicherung an, nicht die des Eintreffens. Dafür gilt `mono_ns` (`D-188`). Über Neustarts hinweg gibt es keine Vertauschung, denn die Warteschlange überlebt keinen Prozess.
+9. P0 überholt. `CommitSeq` gibt deshalb die Reihenfolge der Speicherung an, nicht die des Eintreffens. Dafür gilt `mono_ns` (`D-188`). Über Neustarts hinweg gibt es keine Vertauschung, denn die Warteschlange überlebt keinen Prozess.
+10. Geordnetes Leeren beim Herunterfahren über `prepare_shutdown` regelt `D-199`.
 
 ## Konsequenzen
 Bei Stromausfall gehen angenommene, noch nicht dauerhafte Beobachtungen verloren. Wer das nicht duldet, nutzt `observe_durable` mit Frist. Habituation und Ratenbegrenzung kommen nach 1.0 (`D-180`).

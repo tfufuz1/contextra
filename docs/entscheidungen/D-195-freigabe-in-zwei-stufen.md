@@ -11,15 +11,16 @@ Der Umfang von 1.0 war zu groß: Frist-Suche, Warteschlange, Herkunft, C-ABI und
 - **C: Zwei Stufen auf demselben Kern.** Gewählt.
 
 ## Entscheidung
-1. **1.0 (Kern, B2B):** Messung auf R1, Stromausfall-Gate, Publikation, Kaltstart, deterministisches Hashing, Schlüsselquelle (`D-191`), Löschung und deren Nachweis, deutsche Recall-Fixture, Windows.
-2. **1.1 (Robotik-Profil):** Frist (`D-186`), Herkunft und Zeit (`D-188`, `D-189`), Warteschlange (`D-187`), Profile (`D-192`), zuletzt die C-ABI (`D-190`).
+1. **1.0 (Kern, B2B & Edge-Ready Storage):** Messung auf R1 (`r1-measure`), Stromausfall-Gate, Publikation, Kaltstart, deterministisches Hashing, `pread` ohne `mmap`-Default (`D-196`), Schlüsselquelle (`D-191`), Einsatzprofile `Standard`/`Edge`/`Regulated` samt `prepare_shutdown` (ohne Warteschlange), Löschung und deren Nachweis, deutsche Recall-Fixture, schlanke Edge-Features (`ingest-office` in `contextra-ingest` für PDF/DOCX/RTF/LaTeX/E-Mail und `domain-vocabs` in `contextra-text` für Fachwortschätze, im CLI an, für Robotik-Builds abwählbar).
+2. **1.1 (Robotik-Profil & C-ABI):** Frist (`D-186`) inkl. getrennter L1-/L2-Permits, Beobachtungs-Warteschlange (`D-187`) inkl. `BudgetLedger`-Reservierung und `prepare_shutdown`-Leerung (`D-199`), Herkunft und Zeit (`D-188`, `D-189`), zuletzt die C-ABI (`D-190`).
 3. **Was 1.1 sonst brechen würde, kommt in 1.0:** Das Metadaten-Präfix `_ctx.` ist ab 1.0 gesperrt, und die öffentlichen Antworttypen sind `#[non_exhaustive]`.
-4. Die Messung auf R1 steht vor jedem Umbau am Kaltstart.
-5. Windows bleibt Pflicht für 1.0 (`D-179`). Der Aufwand ist erst nach dem ersten scharfen CI-Lauf bekannt (`B-33`), vorher wird das nicht neu entschieden.
-6. Verlangt ein Pilotkunde die C-ABI früher, wird nur sie vorgezogen, mit dem dann vorhandenen Funktionsumfang.
+4. **Mess-Regel:** Alle R1-Baseline-Werte (`r1-measure`) werden **vor Beginn der 1.1-Implementierung** real gemessen und protokolliert, vor jedem Umbau am Kaltstart.
+5. **Plattform-Tiers (ändert `D-179`):** Tier 1 (Pflicht-Gate für 1.0 und 1.1) sind Linux `x86_64` und Linux `aarch64`. Tier 2 (Best-Effort in 1.0/1.1, Pflicht-Gate erst bei erstem Windows-Piloten oder 1.2) sind Windows `x86_64` und macOS `aarch64`.
+6. **Lizenz-Ergänzung (`D-172`):** Vor 1.0 wird die Dual-Lizenz (AGPLv3 + kommerzielle OEM-Lizenz) um eine gebührenfreie, zeitlich/kommerziell begrenzte Startup- & Pilot-Evaluierungslizenz ergänzt (Umsetzung weiter nur auf ausdrückliche Anweisung des Besitzers, `B-30`).
+7. Verlangt ein Pilotkunde die C-ABI früher, wird nur sie vorgezogen, mit dem dann vorhandenen Funktionsumfang.
 
 ## Konsequenzen
-Im Backlog heißt P2 Pflicht für 1.0 und P3 Pflicht für 1.1. Bis 1.1 nennen Produkttexte den Robotik-Einsatz nicht als freigegeben.
+Im Backlog heißt P2 Pflicht für 1.0 und P3 Pflicht für 1.1. Bis 1.1 nennen Produkttexte den Robotik-Einsatz nicht als freigegeben. `B-33` (Windows-CI scharf schalten) rückt auf Tier 2 (`P4`).
 
 ## Abnahme
-1.0: SPEC §7, kein Eintrag mit P0 bis P2. 1.1: SPEC §8.8, kein Eintrag mit P3.
+1.0: SPEC §7 und §8.8 Gate A, kein Eintrag mit P0 bis P2. 1.1: SPEC §8.8 Gate B, kein Eintrag mit P3.
