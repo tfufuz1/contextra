@@ -85,3 +85,17 @@ async fn f01_updates_lassen_den_speicher_nicht_wachsen() {
     assert!(grown <= 20 * 1024, "Zunahme nach Neustart {grown} KiB");
     db.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn compact_now_verdichtet_an_der_fassade() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path()).await;
+    let name = CollectionName::try_new("c".to_string()).unwrap();
+    db.create_collection(name.clone(), 0, b"").await.unwrap();
+    let col = db.collection(&name).await.unwrap();
+    for v in 1..=3 {
+        col.upsert(write(v)).await.unwrap();
+    }
+    assert!(db.compact_now(&name).await.unwrap());
+    db.close().await.unwrap();
+}

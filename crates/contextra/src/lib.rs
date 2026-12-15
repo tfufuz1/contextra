@@ -251,6 +251,11 @@ impl Contextra {
         self.collection(collection).await?.compact_if_due().await
     }
 
+    /// Verdichtet die Collection sofort unabhängig vom Schwellwert (`B-37b`, `D-95`).
+    pub async fn compact_now(&self, collection: &CollectionName) -> Result<bool, ContextraError> {
+        self.collection(collection).await?.compact_now().await
+    }
+
     /// Löscht eine Quelle (Pfad wie beim Einlesen). Mit `soft` wird sie nur ausgeblendet,
     /// sonst physisch entfernt und der Datenordner nachgeprüft.
     pub async fn delete_source(

@@ -34,6 +34,7 @@ fn contextra_oberflaeche_ist_eingefroren() {
         "collection",
         "collections",
         "compact",
+        "compact_now",
         "create_collection",
         "delete_source",
         "doctor",
