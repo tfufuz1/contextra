@@ -714,9 +714,14 @@ impl LsmStorage {
                 None
             };
             if let Some(kind) = unstarted {
-                if kind == crate::wal::mfw5::UnstartedSegment::TornHeader {
+                if kind != crate::wal::mfw5::UnstartedSegment::Blank {
+                    // Verworfen, nicht still: B-52 zählt den Rest mit.
                     open_report.wal_torn_tail_total =
                         open_report.wal_torn_tail_total.saturating_add(1);
+                    tracing::warn!(
+                        pfad = ?seg_path,
+                        "WAL-Segment ohne gültigen Header verworfen ({kind:?}, unbestätigt)"
+                    );
                 }
                 vfs.remove_file(seg_path)?;
                 vfs.sync_dir(&config.path)?;

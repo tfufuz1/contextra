@@ -79,7 +79,7 @@ fn d94_from_wire_allowlist_gilt() -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "V1: S-0 D-94 — insert.rs:349,353, export.rs:151, builder_exec.rs:177 nutzen noch u64::MAX mit TxId/get_at_seq_tracked"]
+#[ignore = "V1: S-0 D-94 — Scanner-Treffer (Stand B-16, verifiziert): store memtable.rs, lsm/recovery.rs, lsm/ops/compaction.rs, lsm/actor.rs, wal/mfw5.rs, sstable/reader.rs, txn/pins.rs, txn/buffer.rs; text inverted/index_struct.rs, erasure.rs. Einträge B-503…B-510 (store), B-401/B-402 (text). Das Ausgangsbeispiel insert.rs/export.rs/builder_exec.rs existiert nicht mehr."]
 fn v0_red_d94_kein_u64_max_in_seq_pfad() -> Result<(), String> {
     let root = workspace_root();
     let crates = load_crates(&root)?;

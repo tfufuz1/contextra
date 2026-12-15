@@ -605,6 +605,12 @@ pub enum ContextraError {
     /// Operation on a handle whose instance was closed (`PS-F06`).
     #[error("Instance is closed; open it again")]
     Closed,
+    /// Embedding provider temporarily unavailable; retrying later may succeed (`B-102`, `B-23`).
+    #[error("Embedding provider unavailable: {0}")]
+    EmbeddingUnavailable(Box<str>),
+    /// Embedding provider failed permanently for this input (`B-102`, `B-23`).
+    #[error("Embedding failed: {0}")]
+    EmbeddingFailed(Box<str>),
 }
 
 const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);
@@ -675,7 +681,9 @@ impl ContextraError {
                 ErrorClass::Conflict
             }
             Self::Overloaded { .. } => ErrorClass::Overloaded,
-            Self::ReadOnlyDegraded | Self::HnswConnectivityDegraded { .. } => ErrorClass::Degraded,
+            Self::ReadOnlyDegraded
+            | Self::HnswConnectivityDegraded { .. }
+            | Self::EmbeddingUnavailable(_) => ErrorClass::Degraded,
             Self::SnapshotExpired { .. } => ErrorClass::Expired,
             Self::Poisoned { .. }
             | Self::WalCorruption(_)
@@ -711,7 +719,8 @@ impl ContextraError {
             | Self::Plugin(_)
             | Self::GraphRepairFailed(_)
             | Self::CrossDeviceLink(_)
-            | Self::DirSyncUnavailable { .. } => ErrorClass::Internal,
+            | Self::DirSyncUnavailable { .. }
+            | Self::EmbeddingFailed(_) => ErrorClass::Internal,
         }
     }
 

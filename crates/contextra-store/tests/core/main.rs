@@ -21,6 +21,7 @@ mod adaptive_compaction_tombstone;
 mod blocking_util_pool_measurement;
 mod budget_drift;
 mod cleanup_failed_count;
+mod wal_header_lost;
 mod campaign_fuzzregress_memtable_concurrent;
 mod campaign_j11_h3;
 mod campaign_j11_memory_deletion;

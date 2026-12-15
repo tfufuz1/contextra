@@ -37,6 +37,8 @@ pub mod error;
 // ANCHOR[contextra-types:MOD-DTO]
 /// Serialisierbare Data-Transfer-Objects (DTO) für fehlerresistente Schnittstellenübertragung.
 pub mod error_dto;
+/// Reservierte Metadaten-Schlüssel (`_ctx.`-Präfix, `D-195`).
+pub mod metadata;
 // ANCHOR[contextra-types:MOD-FP]
 /// Kryptografische Modell-Fingerabdrücke zur Validierung von Embedding- und Inferenz-Konfigurationen.
 pub mod model_fingerprint;
