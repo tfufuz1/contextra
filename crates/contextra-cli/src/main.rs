@@ -67,6 +67,33 @@ fn resolve_and_ensure_data_dir(
     Ok(dir)
 }
 
+/// Löst das Datenverzeichnis auf, ohne es anzulegen (rein lesende Befehle).
+fn resolve_existing_data_dir(
+    arg: Option<PathBuf>,
+    env: &BTreeMap<String, String>,
+) -> Result<PathBuf, CliError> {
+    let cwd = std::env::current_dir().map_err(|e| {
+        CliError::internal(
+            format!("Arbeitsverzeichnis unbekannt: {e}"),
+            "Prozess aus einem existierenden Verzeichnis starten".into(),
+        )
+    })?;
+    config::resolve_data_dir(arg, env, config::Platform::current(), &cwd)
+}
+
+/// Übersetzt einen Befund-Exit-Code (6 degradiert, 7 WAL) in einen Fehler.
+fn finding_exit(code: u8, message: &str) -> Result<(), CliError> {
+    if code == 0 {
+        return Ok(());
+    }
+    let hint = if code == commands::EXIT_DEGRADED {
+        "Embedder prüfen oder --embedder none"
+    } else {
+        "wal inspect --json prüfen; Reparatur erst nach B-39"
+    };
+    Err(CliError::finding(code, message.into(), hint.into()))
+}
+
 fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliError> {
     match cmd {
         Command::Mcp(args) => {
@@ -102,6 +129,28 @@ fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliEr
                     },
                 ));
             }
+            Ok(())
+        }
+        Command::Doctor(args) => {
+            let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
+            let (out, code) = build_runtime()?.block_on(commands::doctor(&dir, args, env))?;
+            println!("{out}");
+            finding_exit(code, "doctor meldet Befunde (siehe Ausgabe)")
+        }
+        Command::WalInspect(args) => {
+            let dir = resolve_existing_data_dir(args.data_dir.clone(), env)?;
+            let (out, code) = commands::wal_inspect(&dir, &args)?;
+            println!("{out}");
+            finding_exit(code, "WAL-Befunde (siehe Ausgabe)")
+        }
+        Command::WalRepair(args) => {
+            let dir = resolve_existing_data_dir(args.data_dir.clone(), env)?;
+            println!("{}", commands::wal_repair(&dir, &args)?);
+            Ok(())
+        }
+        Command::Reembed(args) => {
+            let dir = resolve_existing_data_dir(args.data_dir.clone(), env)?;
+            println!("{}", commands::reembed(&dir, &args)?);
             Ok(())
         }
         Command::Help | Command::Version => Ok(()),

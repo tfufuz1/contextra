@@ -11,7 +11,10 @@ use contextra::{CollectionName, Contextra, ContextraError, ProviderStatus};
 use crate::config;
 use crate::error::CliError;
 use crate::output;
-use crate::{DeleteArgs, EmbedderArgs, IngestArgs, SearchArgs, VerifyErasedArgs};
+use crate::{
+    DeleteArgs, DoctorArgs, EmbedderArgs, IngestArgs, ReembedArgs, SearchArgs, VerifyErasedArgs,
+    WalInspectArgs, WalRepairArgs,
+};
 
 async fn open_db(
     data_dir: &Path,
@@ -145,4 +148,80 @@ pub fn verify_erased(data_dir: &Path, args: VerifyErasedArgs) -> Result<(String,
         contextra::DiskCheck::Residue { .. } | contextra::DiskCheck::NotPossible(_) => 7,
     };
     Ok((out, code))
+}
+
+/// Exit-Code bei degradiertem Embedder (`ErrorClass::Degraded`).
+pub const EXIT_DEGRADED: u8 = 6;
+/// Exit-Code bei WAL-Befund (`ErrorClass::Integrity`).
+pub const EXIT_WAL_FINDING: u8 = 7;
+
+/// Führt `contextra doctor` aus (`B-32`): öffnet den Store (prüft damit Format und
+/// Schlüsselkopf), danach rein lesende Diagnose. Liefert Text und Exit-Code
+/// (0 gesund, 6 Embedder nicht erreichbar, 7 WAL-Befund).
+///
+/// # Errors
+/// Wenn der Store nicht geöffnet werden kann oder die Prüfung selbst scheitert.
+pub async fn doctor(
+    data_dir: &Path,
+    args: DoctorArgs,
+    env: &BTreeMap<String, String>,
+) -> Result<(String, u8), CliError> {
+    let db = open_db(data_dir, Some(&args.embed), env).await?;
+    let result = db.doctor().await;
+    let report = finish_db(db, result).await?;
+    let out = output::format_doctor(&report, args.json)?;
+    let code = if output::wal_has_findings(&report.wal) {
+        EXIT_WAL_FINDING
+    } else if report.provider_unreachable {
+        EXIT_DEGRADED
+    } else {
+        0
+    };
+    Ok((out, code))
+}
+
+/// Führt `contextra wal inspect` aus: rein lesend, ohne Schlüssel, ohne Klartext.
+/// Exit 0 ohne Befund, 7 bei Fehler oder auffälligem Tail.
+///
+/// # Errors
+/// `NotFound`, wenn das Datenverzeichnis fehlt.
+pub fn wal_inspect(data_dir: &Path, args: &WalInspectArgs) -> Result<(String, u8), CliError> {
+    let segments = contextra::wal_inspect(data_dir).map_err(|e| CliError::from_contextra(&e))?;
+    let out = output::format_wal_inspect(&segments, args.json)?;
+    let code = if output::wal_has_findings(&segments) {
+        EXIT_WAL_FINDING
+    } else {
+        0
+    };
+    Ok((out, code))
+}
+
+/// `contextra wal repair`: Die Fassade bietet noch keine Reparatur unter Verzeichnissperre
+/// (`B-39`). Es wird nichts verändert und nie Erfolg gemeldet.
+///
+/// # Errors
+/// Immer, bis `B-39` umgesetzt ist (Exit 1).
+pub fn wal_repair(_data_dir: &Path, args: &WalRepairArgs) -> Result<String, CliError> {
+    let modus = if args.confirm {
+        "bestätigt"
+    } else {
+        "Dry-run"
+    };
+    Err(CliError::internal(
+        format!("wal repair ({modus}) nicht verfügbar: öffentliche Reparatur-API fehlt (B-39); es wurde nichts verändert"),
+        "wal inspect zur Diagnose nutzen; Reparatur erst nach B-39 (Sperre, Quarantäne-Protokoll)".into(),
+    ))
+}
+
+/// `contextra reembed`: wartet auf den Modellwechsel-Ablauf der Engine (`B-26(2)`).
+/// Es wird nichts verändert und nie Erfolg gemeldet.
+///
+/// # Errors
+/// Immer, bis `B-26(2)` und die Fassade vorliegen (Exit 1).
+pub fn reembed(_data_dir: &Path, _args: &ReembedArgs) -> Result<String, CliError> {
+    Err(CliError::internal(
+        "reembed nicht verfügbar: Modellwechsel-Ablauf fehlt (B-26(2)); es wurde nichts verändert"
+            .into(),
+        "Bis dahin Collection mit dem bisherigen Modell weiter nutzen".into(),
+    ))
 }

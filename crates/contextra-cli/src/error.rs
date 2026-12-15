@@ -70,6 +70,15 @@ impl CliError {
         }
     }
 
+    /// Befund mit festem Exit-Code (z. B. `doctor`, `wal inspect`).
+    pub fn finding(exit: u8, message: String, hint: String) -> Self {
+        Self {
+            exit,
+            message,
+            hint,
+        }
+    }
+
     /// Übernimmt Klasse und Meldung der Fassade; der Exit-Code folgt `ErrorClass`.
     pub fn from_contextra(error: &ContextraError) -> Self {
         let class = error.class();

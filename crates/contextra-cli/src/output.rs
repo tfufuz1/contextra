@@ -3,6 +3,7 @@
 use contextra::{
     DiskCheck, EraseReport, EraseStage, IngestReport, NotCheckable, SearchResponse, VerifyReport,
 };
+use contextra::{DoctorReport, WalSegment};
 use serde::Serialize;
 
 use crate::error::CliError;
@@ -269,6 +270,99 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
     ))
 }
 
+#[derive(Serialize)]
+struct WalSegmentJson<'a> {
+    seg_id: u32,
+    path: String,
+    encrypted: bool,
+    frames_ok: u64,
+    tail_issue: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<&'a str>,
+}
+
+fn wal_json(segments: &[WalSegment]) -> Vec<WalSegmentJson<'_>> {
+    segments
+        .iter()
+        .map(|s| WalSegmentJson {
+            seg_id: s.seg_id,
+            path: s.path.display().to_string(),
+            encrypted: s.encrypted,
+            frames_ok: s.frames_ok,
+            tail_issue: s.tail_issue,
+            error: s.error.as_deref(),
+        })
+        .collect()
+}
+
+fn wal_line(s: &WalSegment) -> String {
+    let mut line = format!(
+        "wal segment={} frames_ok={} encrypted={} tail_issue={}",
+        s.seg_id, s.frames_ok, s.encrypted, s.tail_issue
+    );
+    if let Some(e) = &s.error {
+        line.push_str(&format!(" error={e}"));
+    }
+    line
+}
+
+/// `true`, wenn ein WAL-Segment Fehler oder einen auffälligen Tail meldet.
+pub fn wal_has_findings(segments: &[WalSegment]) -> bool {
+    segments.iter().any(|s| s.error.is_some() || s.tail_issue)
+}
+
+/// Formatiert den Befund von `wal inspect` (ohne Klartext, nur Metadaten).
+///
+/// # Errors
+/// Bei einem Serialisierungsfehler.
+pub fn format_wal_inspect(segments: &[WalSegment], json: bool) -> Result<String, CliError> {
+    if json {
+        return to_json(&serde_json::json!({
+            "findings": wal_has_findings(segments),
+            "segments": wal_json(segments),
+        }));
+    }
+    if segments.is_empty() {
+        return Ok("wal segments=0".to_string());
+    }
+    Ok(segments.iter().map(wal_line).collect::<Vec<_>>().join("\n"))
+}
+
+/// Formatiert den Bericht von `doctor`. Nicht geprüfte Punkte stehen ausdrücklich als
+/// `nicht_geprueft`, nie als gesund.
+///
+/// # Errors
+/// Bei einem Serialisierungsfehler.
+pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliError> {
+    let provider = if report.provider_ready {
+        "bereit"
+    } else if report.provider_unreachable {
+        "nicht_erreichbar"
+    } else {
+        "deaktiviert"
+    };
+    if json {
+        return to_json(&serde_json::json!({
+            "healthy": report.healthy(),
+            "store_open": "ok",
+            "collections": report.collections,
+            "provider": provider,
+            "wal_findings": wal_has_findings(&report.wal),
+            "wal": wal_json(&report.wal),
+            "free_space": "nicht_geprueft",
+        }));
+    }
+    let mut lines = vec![
+        format!("healthy={}", report.healthy()),
+        "store_open=ok (Format und Schlüsselkopf beim Öffnen geprüft)".to_string(),
+        format!("collections={}", report.collections),
+        format!("provider={provider}"),
+        "free_space=nicht_geprueft (Reserve von der Fassade nicht angeboten)".to_string(),
+    ];
+    lines.extend(report.wal.iter().map(wal_line));
+    Ok(lines.join("\n"))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
@@ -300,6 +394,45 @@ mod tests {
         assert_eq!(results[0]["chunk_index"], 2);
         assert!(results[0].get("page").is_none());
         assert_eq!(results[1]["page"], 3);
+    }
+
+    fn seg(tail_issue: bool, error: Option<&str>) -> WalSegment {
+        WalSegment {
+            seg_id: 1,
+            path: "/d/wal/1".into(),
+            encrypted: false,
+            frames_ok: 3,
+            tail_issue,
+            error: error.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn wal_inspect_json_flags_findings() {
+        let clean = format_wal_inspect(&[seg(false, None)], true).unwrap();
+        let v: Value = serde_json::from_str(&clean).unwrap();
+        assert_eq!(v["findings"], false);
+        assert_eq!(v["segments"][0]["frames_ok"], 3);
+        let bad = format_wal_inspect(&[seg(true, Some("kaputt"))], true).unwrap();
+        let v: Value = serde_json::from_str(&bad).unwrap();
+        assert_eq!(v["findings"], true);
+        assert_eq!(v["segments"][0]["error"], "kaputt");
+    }
+
+    #[test]
+    fn doctor_never_claims_unchecked_free_space() {
+        let report = DoctorReport {
+            collections: 2,
+            provider_ready: false,
+            provider_unreachable: true,
+            wal: vec![seg(false, None)],
+        };
+        let v: Value = serde_json::from_str(&format_doctor(&report, true).unwrap()).unwrap();
+        assert_eq!(v["healthy"], false);
+        assert_eq!(v["provider"], "nicht_erreichbar");
+        assert_eq!(v["free_space"], "nicht_geprueft");
+        let text = format_doctor(&report, false).unwrap();
+        assert!(text.contains("free_space=nicht_geprueft"));
     }
 
     #[test]

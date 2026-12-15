@@ -23,7 +23,15 @@ Nutzung:
   contextra search <FRAGE> [--data-dir <PFAD>] [--collection <NAME>] [-k <N>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra delete <QUELLE> [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra verify-erased <QUELLE-ODER-BYTEFOLGE> [--data-dir <PFAD>] [--json]
+  contextra doctor [--data-dir <PFAD>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
+  contextra wal inspect [--data-dir <PFAD>] [--json]
+  contextra wal repair [--data-dir <PFAD>] [--confirm]
+  contextra reembed [--data-dir <PFAD>] [--collection <NAME>] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra mcp [--data-dir <PFAD>] [--allow-write] [--allow-erase] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
+
+Exit-Codes von doctor und wal inspect: 0 gesund, 6 Embedder nicht erreichbar (degradiert),
+7 WAL-Befund (Fehler oder auffälliger Tail). wal repair und reembed sind noch nicht
+verfügbar (B-39, B-26) und enden mit Exit 1, ohne Daten zu verändern.
 
 Hinweis zum Löschen:
   Garantie gilt für die Dateien im data_dir, nicht für Sicherungen oder Dateisystem-Snapshots.";
@@ -110,6 +118,46 @@ pub struct VerifyErasedArgs {
     pub json: bool,
 }
 
+/// Argumente von `contextra doctor`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DoctorArgs {
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
+    /// Ausgabe als JSON.
+    pub json: bool,
+    /// Embedding-Optionen (Erreichbarkeitsprüfung).
+    pub embed: EmbedderArgs,
+}
+
+/// Argumente von `contextra wal inspect`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct WalInspectArgs {
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
+    /// Ausgabe als JSON.
+    pub json: bool,
+}
+
+/// Argumente von `contextra wal repair`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct WalRepairArgs {
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
+    /// Ausdrückliche Bestätigung; ohne sie gilt Dry-run.
+    pub confirm: bool,
+}
+
+/// Argumente von `contextra reembed`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReembedArgs {
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
+    /// Ziel-Collection.
+    pub collection: String,
+    /// Embedding-Optionen.
+    pub embed: EmbedderArgs,
+}
+
 /// Unterbefehl samt Argumenten.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -123,6 +171,14 @@ pub enum Command {
     Delete(DeleteArgs),
     /// `contextra verify-erased`.
     VerifyErased(VerifyErasedArgs),
+    /// `contextra doctor`.
+    Doctor(DoctorArgs),
+    /// `contextra wal inspect`.
+    WalInspect(WalInspectArgs),
+    /// `contextra wal repair`.
+    WalRepair(WalRepairArgs),
+    /// `contextra reembed`.
+    Reembed(ReembedArgs),
     /// `contextra --help` (stdout, Exit 0).
     Help,
     /// `contextra --version` (stdout, Exit 0).
@@ -142,8 +198,81 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'stat
         Some("search") => parse_search(args).map(Command::Search),
         Some("delete") => parse_delete(args).map(Command::Delete),
         Some("verify-erased") => parse_verify_erased(args).map(Command::VerifyErased),
+        Some("doctor") => parse_doctor(args).map(Command::Doctor),
+        Some("wal") => parse_wal(args),
+        Some("reembed") => parse_reembed(args).map(Command::Reembed),
         _ => Err(USAGE),
     }
+}
+
+fn parse_doctor(mut args: impl Iterator<Item = OsString>) -> Result<DoctorArgs, &'static str> {
+    let mut parsed = DoctorArgs {
+        data_dir: None,
+        json: false,
+        embed: EmbedderArgs::default(),
+    };
+    while let Some(arg) = args.next() {
+        let flag = arg.to_str();
+        if try_parse_embedder_flag(flag, &mut args, &mut parsed.embed)? {
+            continue;
+        }
+        match flag {
+            Some("--data-dir") => parsed.data_dir = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--json") => parsed.json = true,
+            _ => return Err(USAGE),
+        }
+    }
+    Ok(parsed)
+}
+
+fn parse_wal(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'static str> {
+    let sub = args.next().ok_or(USAGE)?;
+    let mut data_dir: Option<PathBuf> = None;
+    match sub.to_str() {
+        Some("inspect") => {
+            let mut json = false;
+            while let Some(arg) = args.next() {
+                match arg.to_str() {
+                    Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
+                    Some("--json") => json = true,
+                    _ => return Err(USAGE),
+                }
+            }
+            Ok(Command::WalInspect(WalInspectArgs { data_dir, json }))
+        }
+        Some("repair") => {
+            let mut confirm = false;
+            while let Some(arg) = args.next() {
+                match arg.to_str() {
+                    Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
+                    Some("--confirm") => confirm = true,
+                    _ => return Err(USAGE),
+                }
+            }
+            Ok(Command::WalRepair(WalRepairArgs { data_dir, confirm }))
+        }
+        _ => Err(USAGE),
+    }
+}
+
+fn parse_reembed(mut args: impl Iterator<Item = OsString>) -> Result<ReembedArgs, &'static str> {
+    let mut parsed = ReembedArgs {
+        data_dir: None,
+        collection: DEFAULT_COLLECTION.to_string(),
+        embed: EmbedderArgs::default(),
+    };
+    while let Some(arg) = args.next() {
+        let flag = arg.to_str();
+        if try_parse_embedder_flag(flag, &mut args, &mut parsed.embed)? {
+            continue;
+        }
+        match flag {
+            Some("--data-dir") => parsed.data_dir = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--collection") => parsed.collection = next_text(&mut args)?,
+            _ => return Err(USAGE),
+        }
+    }
+    Ok(parsed)
 }
 
 fn next_text(args: &mut impl Iterator<Item = OsString>) -> Result<String, &'static str> {
@@ -501,6 +630,40 @@ mod tests {
         assert_eq!(run(&["delete", "a", "--collection"]), Err(USAGE));
         assert_eq!(run(&["delete", "a", "--report"]), Err(USAGE));
         assert_eq!(run(&["delete", "a", "--unknown"]), Err(USAGE));
+    }
+
+    #[test]
+    fn parses_doctor_wal_and_reembed() {
+        assert!(matches!(
+            run(&["doctor", "--json", "--data-dir", "/d", "--embedder", "none"]),
+            Ok(Command::Doctor(DoctorArgs { json: true, data_dir, embed, .. }))
+                if data_dir == Some(PathBuf::from("/d")) && embed.embedder.as_deref() == Some("none")
+        ));
+        assert!(matches!(
+            run(&["wal", "inspect", "--json"]),
+            Ok(Command::WalInspect(WalInspectArgs {
+                json: true,
+                data_dir: None
+            }))
+        ));
+        assert!(matches!(
+            run(&["wal", "repair"]),
+            Ok(Command::WalRepair(WalRepairArgs { confirm: false, .. }))
+        ));
+        assert!(matches!(
+            run(&["wal", "repair", "--confirm"]),
+            Ok(Command::WalRepair(WalRepairArgs { confirm: true, .. }))
+        ));
+        assert!(matches!(
+            run(&["reembed", "--collection", "c"]),
+            Ok(Command::Reembed(ReembedArgs { collection, .. })) if collection == "c"
+        ));
+        assert_eq!(run(&["wal"]), Err(USAGE));
+        assert_eq!(run(&["wal", "x"]), Err(USAGE));
+        assert_eq!(run(&["wal", "inspect", "--confirm"]), Err(USAGE));
+        assert_eq!(run(&["wal", "repair", "--json"]), Err(USAGE));
+        assert_eq!(run(&["doctor", "extra"]), Err(USAGE));
+        assert_eq!(run(&["reembed", "--collection"]), Err(USAGE));
     }
 
     #[test]
