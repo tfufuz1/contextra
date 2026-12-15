@@ -126,7 +126,7 @@ pub struct Entity {
     pub entity_type: Arc<str>,
     /// Flexible key-value attribute metadata map.
     #[serde(default)]
-    pub attributes: ahash::AHashMap<String, serde_json::Value>,
+    pub attributes: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 impl Entity {

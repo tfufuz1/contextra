@@ -147,7 +147,7 @@ impl TokenBudget {
 
     /// Reserviert Token für System-Prompt und Antwort.
     pub fn with_reserved(mut self, system_tokens: usize, answer_tokens: usize) -> Self {
-        self.reserved = system_tokens + answer_tokens;
+        self.reserved = system_tokens.saturating_add(answer_tokens);
         self
     }
 

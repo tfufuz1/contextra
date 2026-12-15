@@ -22,6 +22,8 @@ mod golden_bytes_suite;
 mod hybrid_query_limits_suite;
 #[path = "importance_decay_suite.rs"]
 mod importance_decay_suite;
+#[path = "invariants_b17_b19_suite.rs"]
+mod invariants_b17_b19_suite;
 #[path = "model_fingerprint_and_schema_suite.rs"]
 mod model_fingerprint_and_schema_suite;
 #[path = "newtype_invariants_suite.rs"]

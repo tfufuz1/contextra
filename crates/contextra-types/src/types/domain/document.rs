@@ -14,7 +14,7 @@ use crate::types::domain::DocId;
 use serde::{Deserialize, Serialize};
 
 /// Distance metric for vector comparison.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 // ANCHOR[contextra-types:DOC-METRIC]
 pub enum DistanceMetric {
@@ -139,7 +139,7 @@ impl Embedding {
 }
 
 /// A scored search result.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 // ANCHOR[contextra-types:DOC-SCORED]
 pub struct ScoredDocument {
     /// Identifier of the scored document.

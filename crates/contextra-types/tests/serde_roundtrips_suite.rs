@@ -159,9 +159,9 @@ fn test_workflow_state_hex_serialization() {
 }
 
 #[test]
-/// Prüft die Serialisierung von Entitäts-Attributen in einer `ahash::AHashMap`.
+/// Prüft die Serialisierung von Entitäts-Attributen in einer `BTreeMap`.
 fn test_entity_and_edge_attribute_maps() {
-    let mut attrs = ahash::AHashMap::new();
+    let mut attrs = std::collections::BTreeMap::new();
     attrs.insert("level".to_string(), serde_json::json!(5));
     attrs.insert("active".to_string(), serde_json::json!(true));
 

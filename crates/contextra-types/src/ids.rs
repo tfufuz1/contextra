@@ -391,8 +391,20 @@ impl fmt::Display for CatalogColId {
 }
 
 /// Validierter Collection-Name (`1..=64` Zeichen ASCII `[a-zA-Z0-9_-]`, `SPEC §5.1`).
+///
+/// Ein führendes `_` ist für Systemnamen reserviert (`D-87`). Auch die Deserialisierung läuft
+/// über [`CollectionName::try_new`].
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(try_from = "String")]
 pub struct CollectionName(String);
+
+impl TryFrom<String> for CollectionName {
+    type Error = ContextraError;
+
+    fn try_from(name: String) -> Result<Self> {
+        Self::try_new(name)
+    }
+}
 
 impl CollectionName {
     /// Maximale Länge in Bytes/ASCII-Zeichen.
@@ -417,6 +429,11 @@ impl CollectionName {
         {
             return Err(ContextraError::InvalidInput(
                 "CollectionName must contain only ASCII [a-zA-Z0-9_-]".into(),
+            ));
+        }
+        if s.starts_with('_') {
+            return Err(ContextraError::InvalidInput(
+                "CollectionName must not start with '_' (reserved)".into(),
             ));
         }
         Ok(Self(s))

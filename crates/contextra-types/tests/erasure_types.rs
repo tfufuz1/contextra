@@ -410,6 +410,11 @@ fn tst_types_05_state_transition_matrix() {
         layer: "store".to_string()
     }
     .gate_active());
+    assert!(ErasureState::Failed {
+        layer: None,
+        attempt: 1
+    }
+    .gate_active());
     assert!(!ErasureState::Completed.gate_active());
 
     assert_eq!(

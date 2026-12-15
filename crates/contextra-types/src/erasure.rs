@@ -480,6 +480,9 @@ impl ErasureState {
     }
 
     /// Liefert `true`, wenn das Read-Gate in diesem Zustand aktiv ist.
+    ///
+    /// `Failed` ist fail-closed (`SPEC §5.2`, `D-34`): Ein gescheiterter Auftrag gibt die
+    /// bereits ausgeblendeten Daten nicht wieder frei, auch wenn er vor dem Gating scheiterte.
     pub fn gate_active(&self) -> bool {
         matches!(
             self,
@@ -489,6 +492,7 @@ impl ErasureState {
                 | Self::Purging
                 | Self::Verifying
                 | Self::Sealed
+                | Self::Failed { .. }
                 | Self::Quarantined { .. }
         )
     }
@@ -696,20 +700,20 @@ impl From<ErasureError> for ContextraError {
                 ContextraError::Storage("erasure journal poisoned".into())
             }
             ErasureError::IdempotencyConflict => {
-                ContextraError::Internal("erasure idempotency conflict".into())
+                ContextraError::Conflict("erasure idempotency conflict".into())
             }
             ErasureError::ScopeAmbiguous => {
-                ContextraError::Internal("erasure scope ambiguous".into())
+                ContextraError::Conflict("erasure scope ambiguous".into())
             }
             ErasureError::TenantViolation => {
-                ContextraError::Internal("erasure tenant violation".into())
+                ContextraError::PolicyViolation("erasure tenant violation".into())
             }
-            ErasureError::NotFound => ContextraError::Internal("erasure not found".into()),
+            ErasureError::NotFound => ContextraError::NotFound("erasure not found".into()),
             ErasureError::InvalidTransition => {
-                ContextraError::Internal("erasure invalid state transition".into())
+                ContextraError::Conflict("erasure invalid state transition".into())
             }
             ErasureError::Layer { .. } => ContextraError::Internal("erasure layer failed".into()),
-            ErasureError::Cancelled => ContextraError::Internal("erasure cancelled".into()),
+            ErasureError::Cancelled => ContextraError::Conflict("erasure cancelled".into()),
         }
     }
 }
