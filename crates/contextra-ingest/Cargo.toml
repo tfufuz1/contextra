@@ -25,6 +25,7 @@ xml = ["dep:quick-xml", "dep:encoding_rs"]
 all-formats = ["fmt-text", "fmt-docx", "fmt-pdf", "fmt-email"]
 
 [dependencies]
+contextra-types = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

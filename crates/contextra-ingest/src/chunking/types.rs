@@ -2,45 +2,16 @@
 //!
 //! # Zweck & Architektur
 //! Dieses Modul definiert Standard-Typen für `DocId` und `ContextChunk`,
-//! sodass `contextra-ingest` vollkommen autark ohne Kopplung an `contextra-types` agiert.
+//! `DocId` kommt seit B-25 (D-178) aus `contextra-types`; hier lebt nur `ContextChunk`.
 
 // FILE-CONTEXT
-// ZWECK: Autarke Typen DocId, ContextChunk und Link für contextra-ingest (SPEC v4.0 B1/B3).
+// ZWECK: Typen ContextChunk und Link für contextra-ingest (SPEC v4.0 B1/B3).
 // INVARIANTEN: Zero-Panic, deterministische Serialisierung.
 // STAND: TS:2026-11-08T00:00:00Z
 
 use serde::{Deserialize, Serialize};
-use std::fmt;
 
-/// Eindeutige Kennung eines Dokuments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct DocId(pub u64);
-
-impl DocId {
-    /// Erstellt eine neue `DocId`.
-    #[must_use]
-    pub const fn new(id: u64) -> Self {
-        Self(id)
-    }
-
-    /// Gibt den numerischen Wert zurück.
-    #[must_use]
-    pub const fn as_u64(self) -> u64 {
-        self.0
-    }
-}
-
-impl fmt::Display for DocId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-impl From<u64> for DocId {
-    fn from(id: u64) -> Self {
-        Self(id)
-    }
-}
+pub use contextra_types::DocId;
 
 /// Verweis auf einen anderen Chunk oder ein referenziertes Dokument.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
