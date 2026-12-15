@@ -269,6 +269,8 @@ pub struct FrozenCollectionView {
     pub vis_entries: Vec<(ChunkSlot, CommitSeq, Option<CommitSeq>)>,
     /// Optionaler HNSW-Snapshot `(covered_slots, snapshot_bytes)`.
     pub hnsw_snapshot: Option<(u32, Bytes)>,
+    /// Optionaler 64-Bit-Fingerabdruck des Text-Analyzers (`None` = unbekannt/Altstand).
+    pub text_analyzer_fp: Option<u64>,
 }
 
 /// Eingefrorener Sichten-Stand eines verschmolzenen Flushs bei `seq` (`SPEC §6.5`, `V4`).

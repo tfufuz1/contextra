@@ -61,6 +61,7 @@ impl DeltaApplier {
                     doc_lengths: Vec::new(),
                     vis_entries: Vec::new(),
                     hnsw_snapshot: None,
+                    text_analyzer_fp: None,
                 });
             if !keep(st) {
                 continue;

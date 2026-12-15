@@ -360,6 +360,7 @@ async fn load_records(
     let Some(view) = applier.view(tenant, col) else {
         return Ok((tainted, text, metadata));
     };
+    let skip_text_rebuild = view.state.read().text.is_restored_from_segments();
     let visible = view.vis.visible_bitmap(
         applier.applied_seq(),
         view.next_slot.load(Ordering::Acquire),
@@ -367,31 +368,43 @@ async fn load_records(
     let pairs = storage
         .scan_prefix_tracked(TxId::new(0), &record_prefix(tenant, col, view.gen))
         .await?;
-    let mut live = Vec::new();
-    for (key, value) in &pairs {
-        let Some((_, _, _, slot)) = decode_record_key(key) else {
-            return Err(ContextraError::Serialization(
-                "unreadable chunk record key".into(),
-            ));
+    const RECORD_BATCH_SIZE: usize = 2048;
+    for chunk in pairs.chunks(RECORD_BATCH_SIZE) {
+        let mut live = if skip_text_rebuild {
+            Vec::new()
+        } else {
+            Vec::with_capacity(chunk.len())
         };
-        let record = ChunkRecord::decode(value)?;
-        if record.flags.tainted {
-            tainted.insert(slot.as_u32());
+        for (key, value) in chunk {
+            let Some((_, _, _, slot)) = decode_record_key(key) else {
+                return Err(ContextraError::Serialization(
+                    "unreadable chunk record key".into(),
+                ));
+            };
+            let record = ChunkRecord::decode(value)?;
+            if record.flags.tainted {
+                tainted.insert(slot.as_u32());
+            }
+            if visible.contains(slot.as_u32()) {
+                metadata.insert(slot, &record.metadata);
+                if !skip_text_rebuild {
+                    live.push((slot, record.text));
+                }
+            }
         }
-        if visible.contains(slot.as_u32()) {
-            metadata.insert(slot, &record.metadata);
-            live.push((slot, record.text));
+        if !live.is_empty() {
+            // Die Analyse ist der teure Teil und je Datensatz unabhängig; blockweise Verarbeitung
+            // begrenzt den Spitzen-RAM (P5).
+            let analyses: Vec<_> = live
+                .par_iter()
+                .map(|(slot, record_text)| (*slot, analyze_text(record_text)))
+                .collect();
+            for (slot, analysis) in analyses {
+                analysis
+                    .and_then(|a| text.insert_analysis(slot, &a))
+                    .map_err(|e| ContextraError::Internal(format!("Textindex: {e}").into()))?;
+            }
         }
-    }
-    // Die Analyse ist der teure Teil und je Datensatz unabhängig; eingefügt wird der Reihe nach.
-    let analyses: Vec<_> = live
-        .par_iter()
-        .map(|(slot, record_text)| (*slot, analyze_text(record_text)))
-        .collect();
-    for (slot, analysis) in analyses {
-        analysis
-            .and_then(|a| text.insert_analysis(slot, &a))
-            .map_err(|e| ContextraError::Internal(format!("Textindex: {e}").into()))?;
     }
     Ok((tainted, text, metadata))
 }

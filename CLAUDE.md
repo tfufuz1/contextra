@@ -63,7 +63,7 @@ Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-b
 ## Architektur (Kurzfassung)
 
 - **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys` und `contextra-simd`.
-- **Schreib- und Speicherpfad (`SPEC §5`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `ChunkSlot`, `VisTable`, `CSG2`-Segmente, `STORE_FORMAT = 7`). Kein `begin_transaction`-Altpfad mehr in `engine/src`.
+- **Schreib- und Speicherpfad (`SPEC §5`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `ChunkSlot`, `VisTable`, `CSG2`-Segmente, `STORE_FORMAT = 8`). Kein `begin_transaction`-Altpfad mehr in `engine/src`.
 - **Löschsemantik (`D-01`, `D-34`, `D-158`):** `delete` (Bibliothek/MCP) ist Retire; physisch entfernt wird erst über `erase(…, Purged)` bzw. CLI `contextra delete`. Garantiegrenze nach `SPEC §5.2` beachten.
 - **Geschützte Dateien (Rückfrage vor Änderung):** `docs/SPEC.md`, `docs/ENTSCHEIDUNGEN.md`, `docs/entscheidungen/*`, `capabilities.toml`, `rust-toolchain.toml` und Benchmark-Baselines.
 

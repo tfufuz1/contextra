@@ -4,8 +4,10 @@ use super::metadata::MetadataIndex;
 use super::vis_table::VisTable;
 use contextra_ports::FrozenCollectionView;
 use contextra_store::record::DocumentManifest;
-use contextra_text::tail::{PostingSource, TextTail, TextTailLimits};
-use contextra_text::{analyze, Analysis, AnalyzerConfig, AnalyzerLimits, CorpusStats};
+use contextra_text::tail::{PostingSource, SegmentPostings, TextTail, TextTailLimits};
+use contextra_text::{
+    analyze, analyzer_fingerprint, Analysis, AnalyzerConfig, AnalyzerLimits, CorpusStats,
+};
 use contextra_types::{CatalogColId, ChunkSlot, CommitSeq, DocKey, GenerationId, TenantId};
 use contextra_vector::index::{VectorConfig, VectorReader, VectorWriter};
 use contextra_vector::DistanceMetric;
@@ -177,6 +179,17 @@ pub(crate) fn analyzer_config() -> AnalyzerConfig {
     }
 }
 
+/// 64-Bit-Fingerabdruck der aktuellen Analyzer-Konfiguration (`0` steht für Altstand).
+pub(crate) fn current_analyzer_fp() -> u64 {
+    let fp = analyzer_fingerprint(&analyzer_config());
+    let raw = <[u8; 8]>::try_from(fp.get(..8).unwrap_or(&[])).map_or(0, u64::from_le_bytes);
+    if raw == 0 {
+        1
+    } else {
+        raw
+    }
+}
+
 /// Zerlegt einen Chunk-Text in Terme; rein, daher parallel aufrufbar.
 pub(crate) fn analyze_text(text: &str) -> contextra_text::LocalResult<Analysis> {
     let mut analysis = Analysis::default();
@@ -190,19 +203,23 @@ const PURGE_MIN_DEAD: usize = 64;
 /// Textsicht einer Collection-Generation: Postings und Längen aus `contextra-text`, dazu die
 /// noch nicht bereinigten toten Slots. Sie ist aus den Chunk-Texten vollständig herleitbar.
 pub(crate) struct TextView {
+    pub(crate) segments: Option<SegmentPostings>,
     pub(crate) tail: TextTail,
-    /// Alle aktuell in `tail` enthaltenen Slots für den Statistik-Schnellpfad (S4c).
+    /// Alle aktuell in `segments`/`tail` enthaltenen Slots für den Statistik-Schnellpfad (S4c).
     slots: RoaringBitmap,
     /// `(Retire-Seq, Slot)` in Anwendungsreihenfolge.
     dead: VecDeque<(CommitSeq, u32)>,
     /// Ein Bereinigungslauf entfernt nur, was bis zum vorigen Lauf tot war. So bleibt ein
     /// Lesestand erhalten, der zwischen `pin_current` und der Anmeldung als Leser liegt.
     purge_floor: CommitSeq,
+    /// P4: `true`, wenn die Textsicht direkt aus geladenen Segment-Postings stammt.
+    restored_from_segments: bool,
 }
 
 impl Default for TextView {
     fn default() -> Self {
         Self {
+            segments: None,
             // Die Engine hatte nie eine Obergrenze; ein Rückstau fehlt noch (Fehlerinventar).
             tail: TextTail::new(TextTailLimits {
                 max_slots: u32::MAX,
@@ -211,11 +228,38 @@ impl Default for TextView {
             slots: RoaringBitmap::new(),
             dead: VecDeque::new(),
             purge_floor: CommitSeq::ZERO,
+            restored_from_segments: false,
         }
     }
 }
 
 impl TextView {
+    /// Baut eine Textsicht direkt aus dekodierten Segment-Postings (P4-Schnellpfad).
+    pub(crate) fn from_segment_postings(
+        doc_lengths: &[(ChunkSlot, u32)],
+        text_postings: &[(String, Vec<(ChunkSlot, u32)>)],
+    ) -> contextra_text::LocalResult<Self> {
+        let seg = SegmentPostings::from_decoded(doc_lengths, text_postings)?;
+        let mut slots = RoaringBitmap::new();
+        for &(slot, _) in doc_lengths {
+            slots.insert(slot.0);
+        }
+        Ok(Self {
+            segments: Some(seg),
+            tail: TextTail::new(TextTailLimits {
+                max_slots: u32::MAX,
+                max_bytes: usize::MAX,
+            }),
+            slots,
+            dead: VecDeque::new(),
+            purge_floor: CommitSeq::ZERO,
+            restored_from_segments: true,
+        })
+    }
+
+    pub(crate) fn is_restored_from_segments(&self) -> bool {
+        self.restored_from_segments
+    }
     /// Analysiert und indiziert den Text eines Slots.
     pub(crate) fn insert(
         &mut self,
@@ -239,17 +283,51 @@ impl TextView {
     /// Überträgt den Textindex auf neue Slot-Nummern (Generationswechsel).
     pub(crate) fn remap(&self, slots: &BTreeMap<u32, u32>) -> contextra_text::LocalResult<Self> {
         let tail = self.tail.remap(slots)?;
+        let segments = if let Some(ref seg) = self.segments {
+            let (seg_p, seg_dl) = seg.freeze(|s| slots.contains_key(&s.0));
+            let mut new_dl: Vec<(ChunkSlot, u32)> = seg_dl
+                .into_iter()
+                .filter_map(|(s, l)| slots.get(&s.0).map(|&to| (ChunkSlot(to), l)))
+                .collect();
+            new_dl.sort_by_key(|(s, _)| s.0);
+            let new_p: Vec<(String, Vec<(ChunkSlot, u32)>)> = seg_p
+                .into_iter()
+                .filter_map(|(term, list)| {
+                    let mut remapped: Vec<(ChunkSlot, u32)> = list
+                        .into_iter()
+                        .filter_map(|(s, tf)| slots.get(&s.0).map(|&to| (ChunkSlot(to), tf)))
+                        .collect();
+                    remapped.sort_by_key(|(s, _)| s.0);
+                    (!remapped.is_empty()).then_some((term, remapped))
+                })
+                .collect();
+            Some(SegmentPostings::from_decoded(&new_dl, &new_p)?)
+        } else {
+            None
+        };
         let mapped_slots: RoaringBitmap = slots
             .iter()
             .filter(|(from, _)| self.slots.contains(**from))
             .map(|(_, &to)| to)
             .collect();
         Ok(Self {
+            segments,
             tail,
             slots: mapped_slots,
             dead: VecDeque::new(),
             purge_floor: CommitSeq::ZERO,
+            restored_from_segments: self.restored_from_segments,
         })
+    }
+
+    fn total_stats(&self) -> CorpusStats {
+        let mut stats = self.tail.totals();
+        if let Some(ref seg) = self.segments {
+            let s = seg.totals();
+            stats.n = stats.n.saturating_add(s.n);
+            stats.total_len = stats.total_len.saturating_add(s.total_len);
+        }
+        stats
     }
 
     /// Statistik über `allowed`: O(1), wenn keine Text-Slots ausgeschlossen sind; bei wenigen
@@ -257,20 +335,30 @@ impl TextView {
     pub(crate) fn stats_over(&self, allowed: &RoaringBitmap) -> CorpusStats {
         let excluded_count = self.slots.difference_len(allowed);
         if excluded_count == 0 {
-            return self.tail.totals();
+            return self.total_stats();
         }
         if excluded_count < allowed.len() {
-            let mut stats = self.tail.totals();
+            let mut stats = self.total_stats();
             for slot in &self.slots - allowed {
-                if let Some(len) = self.tail.doc_len(ChunkSlot(slot)) {
+                let len = self.tail.doc_len(ChunkSlot(slot)).or_else(|| {
+                    self.segments
+                        .as_ref()
+                        .and_then(|s| s.doc_len(ChunkSlot(slot)))
+                });
+                if let Some(len) = len {
                     stats.n = stats.n.saturating_sub(1);
                     stats.total_len = stats.total_len.saturating_sub(u64::from(len));
                 }
             }
             return stats;
         }
-        let sources: [&dyn PostingSource; 1] = [&self.tail];
-        CorpusStats::over(allowed, &sources)
+        if let Some(ref seg) = self.segments {
+            let sources: [&dyn PostingSource; 2] = [seg, &self.tail];
+            CorpusStats::over(allowed, &sources)
+        } else {
+            let sources: [&dyn PostingSource; 1] = [&self.tail];
+            CorpusStats::over(allowed, &sources)
+        }
     }
 
     /// Merkt einen Slot zum Entfernen vor.
@@ -283,7 +371,7 @@ impl TextView {
     /// Nur im Normalbetrieb: unterhalb von `PURGE_MIN_DEAD` bzw. eines Viertels der lebenden
     /// Slots wird nichts bereinigt (amortisiert O(1) je Retire).
     pub(crate) fn purge(&mut self, now: CommitSeq, oldest_reader: Option<CommitSeq>) {
-        let live = usize::try_from(self.tail.totals().n)
+        let live = usize::try_from(self.total_stats().n)
             .unwrap_or(usize::MAX)
             .saturating_sub(self.dead.len());
         if self.dead.len() < PURGE_MIN_DEAD.max(live / 4) {
@@ -314,8 +402,35 @@ impl TextView {
             slots.insert(slot);
             self.dead.pop_front();
         }
+        if let Some(ref mut seg) = self.segments {
+            seg.remove(&slots);
+        }
         self.tail.remove(&slots);
         self.slots -= &slots;
+    }
+
+    /// Friert `segments` und `tail` gemeinsam für `keep` ein.
+    pub(crate) fn freeze(
+        &self,
+        keep: impl Fn(ChunkSlot) -> bool + Copy,
+    ) -> contextra_text::tail::FrozenTextParts {
+        let Some(ref seg) = self.segments else {
+            return self.tail.freeze(keep);
+        };
+        let (seg_p, seg_dl) = seg.freeze(keep);
+        let (tail_p, tail_dl) = self.tail.freeze(keep);
+        let mut dl_map: BTreeMap<ChunkSlot, u32> = seg_dl.into_iter().collect();
+        dl_map.extend(tail_dl);
+        let mut p_map: BTreeMap<String, BTreeMap<ChunkSlot, u32>> = BTreeMap::new();
+        for (term, list) in seg_p.into_iter().chain(tail_p) {
+            p_map.entry(term).or_default().extend(list);
+        }
+        let postings = p_map
+            .into_iter()
+            .map(|(t, m)| (t, m.into_iter().collect()))
+            .collect();
+        let doc_lengths = dl_map.into_iter().collect();
+        (postings, doc_lengths)
     }
 }
 
@@ -484,7 +599,7 @@ impl CollectionView {
             })
             .collect();
 
-        let (text_postings, doc_lengths) = st.text.tail.freeze(in_view);
+        let (text_postings, doc_lengths) = st.text.freeze(in_view);
 
         FrozenCollectionView {
             tenant: self.tenant,
@@ -496,6 +611,7 @@ impl CollectionView {
             doc_lengths,
             vis_entries,
             hnsw_snapshot: None,
+            text_analyzer_fp: Some(current_analyzer_fp()),
         }
     }
 }

@@ -186,3 +186,99 @@ async fn taint_excluded_before_topk_after_reopen() {
     drop(col);
     engine.close().await.unwrap();
 }
+
+/// P4: Kaltstart aus Textsegmenten (inkl. anschließendem WAL-Delta ohne Flush) liefert
+/// identische Treffer und BM25-Scores wie die Live-Suche vor dem Schließen.
+#[tokio::test]
+async fn p4_reopen_from_segments_and_wal_gap_matches_live_text_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    };
+    let name = CollectionName::try_new("p4text".to_string()).unwrap();
+
+    async fn text_hits(col: &CollectionHandle, q_str: &str) -> Vec<(DocKey, u64)> {
+        let mut q = SearchQuery::new(TenantId::SYSTEM, 10);
+        q.text = Some(q_str.to_owned());
+        let res = col.search(q).await.unwrap();
+        res.hits
+            .into_iter()
+            .map(|h| (h.doc_key, h.score.to_bits()))
+            .collect()
+    }
+
+    let expected_after_flush;
+    {
+        let engine = Engine::open(EngineConfig::new(cfg.clone())).await.unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 2, b"fp-v1")
+            .await
+            .unwrap();
+        col.insert(write(
+            &name,
+            "d1",
+            "Arbeitsvertrag Kündigungsfrist Probezeit",
+            vec![1.0, 0.0],
+        ))
+        .await
+        .unwrap();
+        col.insert(write(
+            &name,
+            "d2",
+            "Datenschutzrichtlinie Auskunft Speicherung",
+            vec![0.0, 1.0],
+        ))
+        .await
+        .unwrap();
+        col.insert(write(
+            &name,
+            "d3",
+            "Arbeitsvertrag Regelung",
+            vec![0.5, 0.5],
+        ))
+        .await
+        .unwrap();
+        col.delete(&doc_key("d3"), contextra_engine::ExpectedVersion::Any)
+            .await
+            .unwrap();
+        expected_after_flush = text_hits(&col, "Arbeitsvertrag Datenschutzrichtlinie").await;
+        assert_eq!(expected_after_flush.len(), 2);
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    // 1. Sauberer Reopen aus Textsegmenten + weiteres ungeflushtes WAL-Delta (`artifacts_seq != applied_seq`).
+    let expected_with_wal_delta;
+    {
+        let engine = Engine::open(EngineConfig::new(cfg.clone())).await.unwrap();
+        let col = engine.collection(TenantId::SYSTEM, &name).await.unwrap();
+        assert_eq!(
+            text_hits(&col, "Arbeitsvertrag Datenschutzrichtlinie").await,
+            expected_after_flush
+        );
+        col.insert(write(
+            &name,
+            "d4",
+            "Kündigungsfrist Arbeitsvertrag",
+            vec![0.8, 0.2],
+        ))
+        .await
+        .unwrap();
+        expected_with_wal_delta = text_hits(&col, "Arbeitsvertrag Kündigungsfrist").await;
+        assert_eq!(expected_with_wal_delta.len(), 2);
+        drop(col);
+        // Bewusst ohne `flush()` und ohne `close()` droppen, um eine echte WAL-Lücke zu testen.
+        drop(engine);
+    }
+
+    // 2. Reopen mit Segmenten + WAL-Replay.
+    let engine = Engine::open(EngineConfig::new(cfg)).await.unwrap();
+    let col = engine.collection(TenantId::SYSTEM, &name).await.unwrap();
+    assert_eq!(
+        text_hits(&col, "Arbeitsvertrag Kündigungsfrist").await,
+        expected_with_wal_delta
+    );
+    drop(col);
+    engine.close().await.unwrap();
+}

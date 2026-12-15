@@ -136,7 +136,15 @@ pub fn run_text_signal(
     };
 
     let state = scope.view.state.read();
-    let sources: [&dyn PostingSource; 1] = [&state.text.tail];
+    let two_sources: [&dyn PostingSource; 2];
+    let one_source: [&dyn PostingSource; 1];
+    let sources: &[&dyn PostingSource] = if let Some(ref seg) = state.text.segments {
+        two_sources = [seg, &state.text.tail];
+        &two_sources
+    } else {
+        one_source = [&state.text.tail];
+        &one_source
+    };
     // Statistik strikt über `scope.allowed` (I-ENG-8), mit O(1)-/Differenz-Schnellpfad (S4c).
     let stats = state.text.stats_over(&scope.allowed);
     if terms.is_empty() || stats.n == 0 {
@@ -145,7 +153,7 @@ pub fn run_text_signal(
     // `PS §6.2`: k1 = 1,2 und b = 0,75.
     let params = Bm25Params { k1: 1.2, b: 0.75 };
     let k = candidate_k.min(LOCAL_MAX_SEARCH_K);
-    match search(&sources, &terms, &scope.allowed, &stats, &params, k) {
+    match search(sources, &terms, &scope.allowed, &stats, &params, k) {
         Ok(hits) => SignalOutput {
             hits: hits
                 .into_iter()

@@ -112,6 +112,7 @@ impl CommitApplier for RecordingVectorApplier {
                 doc_lengths,
                 text_postings,
                 hnsw_snapshot: None,
+                text_analyzer_fp: None,
             });
         }
         Ok(FrozenViews { seq, collections })

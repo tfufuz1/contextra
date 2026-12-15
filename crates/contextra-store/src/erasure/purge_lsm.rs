@@ -553,6 +553,7 @@ async fn erase_wal_cut_inner(
         let artifacts = crate::lsm::ops::compaction::write_fused_artifacts(
             deps,
             gate,
+            pending,
             barrier.cut_seq,
             &barrier.time_index_bytes,
             &barrier.actor_state_bytes,

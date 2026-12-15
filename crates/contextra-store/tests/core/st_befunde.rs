@@ -1000,6 +1000,7 @@ impl CommitApplier for TwoHnswApplier {
             doc_lengths: Vec::new(),
             vis_entries: Vec::new(),
             hnsw_snapshot: Some((0, Bytes::from(vec![u8::try_from(col).unwrap(); 8]))),
+            text_analyzer_fp: None,
         };
         Ok(FrozenViews {
             seq,
@@ -1116,6 +1117,7 @@ impl CommitApplier for VectorApplier {
             doc_lengths: Vec::new(),
             vis_entries: Vec::new(),
             hnsw_snapshot: None,
+            text_analyzer_fp: None,
         };
         Ok(contextra_ports::FrozenViews {
             seq,

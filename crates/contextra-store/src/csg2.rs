@@ -215,7 +215,16 @@ fn block_aad(hdr_bytes: &[u8; CSG2_HEADER_LEN], block_idx: u32) -> [u8; CSG2_HEA
 ///
 /// Gibt `(container_bytes, blake3_prefix_8)` zurück.
 pub fn encode_csg2_container(
+    header: Csg2Header,
+    raw_payload: &[u8],
+    key_manager: Option<&KeyManager>,
+) -> Result<(Vec<u8>, [u8; 8])> {
+    encode_csg2_container_with_pad(header, [0u8; 8], raw_payload, key_manager)
+}
+
+fn encode_csg2_container_with_pad(
     mut header: Csg2Header,
+    pad: [u8; 8],
     raw_payload: &[u8],
     key_manager: Option<&KeyManager>,
 ) -> Result<(Vec<u8>, [u8; 8])> {
@@ -241,7 +250,10 @@ pub fn encode_csg2_container(
     header.blocks = u32::try_from(chunks.len())
         .map_err(|_| ContextraError::Serialization("CSG2 block count overflow".into()))?;
 
-    let hdr_bytes = header.encode();
+    let mut hdr_bytes = header.encode();
+    if let Some(tail) = hdr_bytes.get_mut(56..64) {
+        tail.copy_from_slice(&pad);
+    }
     let mut out = Vec::with_capacity(CSG2_HEADER_LEN + raw_payload.len() + chunks.len() * 64 + 64);
     out.extend_from_slice(&hdr_bytes);
 
@@ -703,6 +715,30 @@ pub fn encode_csg2_text(
     gated_slots: &BTreeSet<ChunkSlot>,
     key_manager: Option<&KeyManager>,
 ) -> Result<(Vec<u8>, Csg2Header, [u8; 8])> {
+    encode_csg2_text_with_fp(
+        tenant,
+        col,
+        gen,
+        doc_lengths,
+        postings,
+        gated_slots,
+        key_manager,
+        0,
+    )
+}
+
+/// Wie [`encode_csg2_text`], bettet aber den 64-Bit-Analyzer-Fingerabdruck in `pad[8]` ein.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_csg2_text_with_fp(
+    tenant: TenantId,
+    col: CatalogColId,
+    gen: GenerationId,
+    doc_lengths: &[(ChunkSlot, u32)],
+    postings: &[(String, Vec<(ChunkSlot, u32)>)],
+    gated_slots: &BTreeSet<ChunkSlot>,
+    key_manager: Option<&KeyManager>,
+    analyzer_fp: u64,
+) -> Result<(Vec<u8>, Csg2Header, [u8; 8])> {
     let slot_lo = doc_lengths
         .iter()
         .map(|(s, _)| s.as_u32())
@@ -771,9 +807,24 @@ pub fn encode_csg2_text(
         blocks: 0,
         block_size: CSG2_DEFAULT_BLOCK_SIZE,
     };
-    let (bytes, prefix) = encode_csg2_container(header, &payload, key_manager)?;
+    let (bytes, prefix) =
+        encode_csg2_container_with_pad(header, analyzer_fp.to_le_bytes(), &payload, key_manager)?;
     let final_hdr = Csg2Header::decode(&bytes, "encode_csg2_text")?;
     Ok((bytes, final_hdr, prefix))
+}
+
+/// Dekodiert einen `CSG2`-Textcontainer inkl. eingebettetem Analyzer-Fingerabdruck (`0` = Altstand).
+pub fn decode_csg2_text_with_fp(
+    bytes: Bytes,
+    file: &str,
+    key_manager: Option<&KeyManager>,
+) -> Result<(Csg2Header, u64, Vec<SlotCount>, Vec<TermPostings>)> {
+    let fp = match bytes.get(56..64) {
+        Some(&[a, b, c, d, e, f, g, h]) => u64::from_le_bytes([a, b, c, d, e, f, g, h]),
+        _ => 0,
+    };
+    let (hdr, dl, postings) = decode_csg2_text(bytes, file, key_manager)?;
+    Ok((hdr, fp, dl, postings))
 }
 
 /// Dekodiert einen `CSG2`-Textcontainer.
@@ -962,6 +1013,9 @@ pub(crate) struct ViewAccumulator {
     doc_lengths: std::collections::BTreeMap<ChunkSlot, u32>,
     postings: std::collections::BTreeMap<String, std::collections::BTreeMap<ChunkSlot, u32>>,
     vis: std::collections::BTreeMap<ChunkSlot, (CommitSeq, Option<CommitSeq>)>,
+    /// `None` = noch kein Textsegment, `Some(Some(fp))` = einheitlicher Fingerabdruck != 0,
+    /// `Some(None)` = Altstand oder abweichende Fingerabdrücke.
+    text_analyzer_fp: Option<Option<u64>>,
 }
 
 impl ViewAccumulator {
@@ -981,7 +1035,13 @@ impl ViewAccumulator {
                 }
             }
             Csg2Kind::Text => {
-                let (_, dl, p) = decode_csg2_text(bytes, file, key_manager)?;
+                let (_, fp, dl, p) = decode_csg2_text_with_fp(bytes, file, key_manager)?;
+                let cur = (fp != 0).then_some(fp);
+                self.text_analyzer_fp = Some(match self.text_analyzer_fp {
+                    None => cur,
+                    Some(prev) if prev == cur => prev,
+                    Some(_) => None,
+                });
                 self.doc_lengths.extend(dl);
                 for (term, list) in p {
                     self.postings.entry(term).or_default().extend(list);
@@ -995,6 +1055,11 @@ impl ViewAccumulator {
             }
         }
         Ok(())
+    }
+
+    /// Einheitlicher Analyzer-Fingerabdruck aller geladenen Textsegmente (`None` bei Altstand/Konflikt).
+    pub(crate) fn text_analyzer_fp(&self) -> Option<u64> {
+        self.text_analyzer_fp.flatten()
     }
 
     /// Slot-geordnete Vektoren.
@@ -1058,16 +1123,20 @@ pub(crate) async fn load_frozen_views(
     }
     let collections = cols
         .into_iter()
-        .map(|((tenant, col, gen), acc)| FrozenCollectionView {
-            tenant,
-            col,
-            gen,
-            next_slot: acc.next_slot(),
-            vectors: acc.vectors(),
-            text_postings: acc.postings(),
-            doc_lengths: acc.doc_lengths(),
-            vis_entries: acc.vis(),
-            hnsw_snapshot: None,
+        .map(|((tenant, col, gen), acc)| {
+            let text_analyzer_fp = acc.text_analyzer_fp();
+            FrozenCollectionView {
+                tenant,
+                col,
+                gen,
+                next_slot: acc.next_slot(),
+                vectors: acc.vectors(),
+                text_postings: acc.postings(),
+                doc_lengths: acc.doc_lengths(),
+                vis_entries: acc.vis(),
+                hnsw_snapshot: None,
+                text_analyzer_fp,
+            }
         })
         .collect();
     Ok(contextra_ports::FrozenViews { seq, collections })

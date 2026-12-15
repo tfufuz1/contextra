@@ -331,6 +331,7 @@ impl LsmStorage {
             Manifest::create_fresh(&manifest_path, &store_io).await?;
         }
         let manifest = Arc::new(Manifest::open_with_io(&manifest_path, store_io.clone()).await?);
+        erasure.pending_ref().attach_manifest(Arc::clone(&manifest));
 
         let (
             valid_manifest_sstables,
@@ -381,6 +382,28 @@ impl LsmStorage {
             if orphan_derived_deleted > 0 {
                 store_io.sync_dir(&config.path).await?;
             }
+        }
+
+        // P1 Stufe 1: Nicht veröffentlichte Merge-Reste in `staging/` beim Öffnen abräumen
+        // (eigene Regel außerhalb von `is_derived_file`).
+        let staging_dir = config.path.join("staging");
+        match store_io.read_dir(&staging_dir).await {
+            Ok(entries) => {
+                let mut staged_deleted = 0u64;
+                for path in entries {
+                    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                        continue;
+                    };
+                    store_io.remove_file(&staging_dir.join(name)).await?;
+                    staged_deleted = staged_deleted.saturating_add(1);
+                }
+                if staged_deleted > 0 {
+                    store_io.sync_dir(&staging_dir).await?;
+                }
+            }
+            Err(ContextraError::NotFound(_)) => {}
+            Err(ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
         }
 
         let mut sst_files = Vec::new();

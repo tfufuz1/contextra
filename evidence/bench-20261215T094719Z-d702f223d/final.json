@@ -1,0 +1,7 @@
+{
+  "final": true,
+  "pid": 2002216,
+  "finished_at": "2026-12-15T10:18:22+00:00",
+  "stop_reason": "Abbruch wegen Thermik-Notgrenze (CPU-Temperatur 99.5 C >= 99.5 C)",
+  "exit_code": 1
+}

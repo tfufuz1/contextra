@@ -35,3 +35,5 @@ mod mvcc_tests;
 mod recovery_tests;
 #[cfg(test)]
 mod scan_tests;
+#[cfg(test)]
+mod segment_merge_tests;

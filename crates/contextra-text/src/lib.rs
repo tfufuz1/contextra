@@ -42,7 +42,7 @@ pub use contract::{DocKey, Epoch, Error as ContractError, Result as ContractResu
 pub use error::{Result as LocalResult, TextError};
 pub use memory_index::{CompactStats, MemoryTextIndex};
 pub use traits::{Index, Maintain};
-pub use types::{TextHit, MAX_SEARCH_K as LOCAL_MAX_SEARCH_K};
+pub use types::{TextHit, LOCAL_MAX_SEARCH_K};
 
 pub mod analyzer;
 pub mod bm25;

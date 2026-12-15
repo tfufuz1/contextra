@@ -16,7 +16,7 @@ use crate::error::{Result, TextError};
 use crate::posting_list::{DocIdRaw, Posting};
 use crate::tokenizer::{DefaultTokenizer, Tokenizer};
 use crate::traits::{Index, Maintain};
-use crate::types::{DocId, TextHit, MAX_SEARCH_K};
+use crate::types::{DocId, TextHit, LOCAL_MAX_SEARCH_K};
 use parking_lot::RwLock;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -384,7 +384,7 @@ impl Index<DocKey, str> for MemoryTextIndex {
     }
 
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Self::Hit>> {
-        let bounded_limit = limit.min(MAX_SEARCH_K);
+        let bounded_limit = limit.min(LOCAL_MAX_SEARCH_K);
         if query.trim().is_empty() || bounded_limit == 0 {
             return Ok(Vec::new());
         }

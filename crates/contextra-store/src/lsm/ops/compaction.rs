@@ -110,6 +110,7 @@ async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
             let artifacts = write_fused_artifacts(
                 &ctx.deps,
                 ctx.erasure.gate_ref(),
+                ctx.erasure.pending_ref(),
                 cut_seq,
                 &time_index_bytes,
                 &actor_state_bytes,
@@ -205,9 +206,11 @@ impl ChainBase {
 /// Schreibt die Neben-Artefakte (Segmente, Zeitindex, Aktorzustand) eines Flushs. Auch der
 /// Purge-Flush (`erase_wal_cut`) nutzt das: Er schneidet das WAL, also müssen die Sichten bis
 /// `cut_seq` in Segmenten liegen, sonst fehlen sie nach einem Absturz (Q2, `I-STO-8`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn write_fused_artifacts(
     storage: &crate::erasure::purge_lsm::StoreDeps,
     gate: &crate::erasure::gate::StoreGate,
+    pending_delete: &PendingDelete,
     cut_seq: CommitSeq,
     time_index_bytes: &[u8],
     actor_state_bytes: &[u8],
@@ -221,6 +224,8 @@ pub(crate) async fn write_fused_artifacts(
         hnsw_snapshots: chain_base.artifacts.hnsw_snapshots.clone(),
         ..Default::default()
     };
+    let mut manifest_names = derived_artifact_names(&artifacts);
+    let pending_names = pending_delete.snapshot_entries().await;
 
     if !time_index_bytes.is_empty() {
         let name = format!("time_index-{seq_val:020}.bin");
@@ -258,6 +263,9 @@ pub(crate) async fn write_fused_artifacts(
             write_collection_segments(
                 &io,
                 &storage.data_dir,
+                &storage.segment_counter,
+                &mut manifest_names,
+                &pending_names,
                 seq_val,
                 col,
                 (lo, hi),
@@ -350,6 +358,7 @@ fn restrict_to_delta(
             .collect(),
         vis_entries,
         hnsw_snapshot: col.hnsw_snapshot.clone(),
+        text_analyzer_fp: col.text_analyzer_fp,
     }
 }
 
@@ -416,9 +425,13 @@ fn segment_slot_ranges(
 /// Schreibt die `CSG2`-Segmente (Vektor, Text, Sichtbarkeit) einer Collection für
 /// `[lo, hi)` durabel (`write_atomic`) und hängt die Verweise an `out`.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 async fn write_collection_segments(
     io: &crate::io_seam::StoreIo,
     data_dir: &std::path::Path,
+    segment_counter: &std::sync::atomic::AtomicU64,
+    manifest_names: &mut std::collections::BTreeSet<String>,
+    pending_names: &std::collections::BTreeSet<String>,
     seq_val: u64,
     col: &contextra_ports::FrozenCollectionView,
     (lo, hi): (u32, u32),
@@ -469,7 +482,7 @@ async fn write_collection_segments(
         encoded.push((Csg2Kind::Vector, "vec", b, p));
     }
     if !doc_lengths.is_empty() || !postings.is_empty() {
-        let (b, _, p) = crate::csg2::encode_csg2_text(
+        let (b, _, p) = crate::csg2::encode_csg2_text_with_fp(
             col.tenant,
             col.col,
             col.gen,
@@ -477,6 +490,7 @@ async fn write_collection_segments(
             &postings,
             gated_slots,
             km,
+            col.text_analyzer_fp.unwrap_or(0),
         )?;
         encoded.push((Csg2Kind::Text, "txt", b, p));
     }
@@ -486,12 +500,23 @@ async fn write_collection_segments(
     }
 
     for (kind, tag, bytes, blake3_prefix) in encoded {
-        let file = format!(
-            "{tag}-t{}-c{}-g{}-s{seq_val:020}-l{lo:010}.csg",
-            col.tenant.as_u64(),
-            col.col.as_u32(),
-            col.gen.as_u64()
-        );
+        let file = crate::segments::choose_unique_segment_name(
+            io,
+            data_dir,
+            segment_counter,
+            manifest_names,
+            pending_names,
+            |n| {
+                format!(
+                    "{tag}-t{}-c{}-g{}-s{seq_val:020}-l{lo:010}-f{n:04}.csg",
+                    col.tenant.as_u64(),
+                    col.col.as_u32(),
+                    col.gen.as_u64(),
+                )
+            },
+        )
+        .await?;
+        manifest_names.insert(file.clone());
         let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         io.write_atomic(&data_dir.join(&file), bytes).await?;
         out.push(crate::manifest::SegmentRef {
@@ -590,6 +615,7 @@ async fn build_and_commit_flush_sstable(
     let artifacts = write_fused_artifacts(
         &ctx.deps,
         ctx.erasure.gate_ref(),
+        ctx.erasure.pending_ref(),
         cut_seq,
         &time_index_bytes,
         &actor_state_bytes,

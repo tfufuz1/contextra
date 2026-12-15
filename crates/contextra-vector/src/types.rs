@@ -46,8 +46,9 @@ impl SlotHit {
     }
 }
 
-/// Maximal zulässiges `k` für Nachbarschaftssuchen.
-pub const MAX_SEARCH_K: usize = 10_000;
+/// Interne Kandidaten-Obergrenze für Nachbarschaftssuchen; bewusst größer als der API-Vertrag
+/// `contextra_types::MAX_SEARCH_K` (1.000), z. B. für Vorfilter- und Fusionsfenster.
+pub const LOCAL_MAX_SEARCH_K: usize = 10_000;
 
 /// Bitmaske für Tombstone-Markierung in Sequenznummern.
 pub const TOMBSTONE_BIT: u64 = 1 << 63;

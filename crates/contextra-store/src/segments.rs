@@ -14,6 +14,32 @@ pub const DEFAULT_ERASE_RESERVE_BYTES: u64 = 2 * DEFAULT_MAX_REWRITE_FILE_BYTES;
 /// Standard-Bündelungsfenster für `erase`-Dateineuschreiben (`D-99`).
 pub const DEFAULT_ERASE_REWRITE_WINDOW_SECS: u64 = 5;
 
+/// Wählt unter `flush_mutex` einen eindeutigen Segment-Dateinamen, der weder im aktuellen
+/// Manifest steht, noch im Datenverzeichnis existiert, noch in `pending-delete.list` vorkommt.
+pub(crate) async fn choose_unique_segment_name(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &std::path::Path,
+    counter: &std::sync::atomic::AtomicU64,
+    manifest_names: &std::collections::BTreeSet<String>,
+    pending_names: &std::collections::BTreeSet<String>,
+    mut format_candidate: impl FnMut(u32) -> String,
+) -> Result<String> {
+    for _ in 0..1_000_000 {
+        let raw = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let n = u32::try_from(raw % 1_000_000).unwrap_or(0);
+        let candidate = format_candidate(n);
+        if manifest_names.contains(&candidate) || pending_names.contains(&candidate) {
+            continue;
+        }
+        if !io.exists(&data_dir.join(&candidate)).await? {
+            return Ok(candidate);
+        }
+    }
+    Err(ContextraError::Storage(
+        "kein freier Segment-Dateiname im 1M-Namensraum gefunden".into(),
+    ))
+}
+
 const SEGMENT_VERSION: u8 = 1;
 
 pub(crate) fn finish_segment_frame(magic: &[u8; 4], body: &[u8]) -> Vec<u8> {

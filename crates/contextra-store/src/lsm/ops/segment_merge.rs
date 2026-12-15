@@ -149,7 +149,7 @@ async fn merge_windows(
         .await?;
         let io_bytes = inputs
             .iter()
-            .fold(merged.len, |a, s| a.saturating_add(s.len));
+            .fold(merged.segment.len, |a, s| a.saturating_add(s.len));
         if let Some(delay) = bucket.charge_step(io_bytes) {
             tokio::time::sleep(delay).await;
             bucket.on_sleep_complete();
@@ -161,15 +161,29 @@ async fn merge_windows(
     Ok(done)
 }
 
+/// Ergebnis von `merge_window` in `<data_dir>/staging/` vor der Publikation unter `flush_mutex`.
+pub(crate) struct StagedMergeSegment {
+    pub(crate) staged_path: std::path::PathBuf,
+    pub(crate) segment: crate::manifest::SegmentRef,
+}
+
+async fn remove_best_effort(io: &crate::io_seam::StoreIo, path: &std::path::Path, what: &str) {
+    if let Err(e) = io.remove_file(path).await {
+        tracing::warn!(error = %e, path = %path.display(), "Q8: {what} nicht entfernt, Inventur räumt auf");
+    }
+}
+
 /// Schritt 2 und 3 (siehe Moduldoku). `false`: Das Fenster hat sich geändert oder ein
 /// Löschauftrag sperrt; die neue Datei wurde verworfen, der Aufrufer plant neu.
-async fn commit_window(
+pub(crate) async fn commit_window(
     ctx: &FlushCtx,
     inputs: &[crate::manifest::SegmentRef],
-    merged: crate::manifest::SegmentRef,
+    staged: StagedMergeSegment,
 ) -> Result<bool> {
     let deps = &ctx.deps;
-    let merged_path = deps.data_dir.join(&merged.file);
+    let staged_path = staged.staged_path;
+    let mut merged = staged.segment;
+    let pending_names = ctx.erasure.pending_ref().snapshot_entries().await;
     let replaced = crate::lsm::lock_order::operation(async {
         let _flush_lock = deps.flush_mutex.lock().await;
         let state = deps.manifest.state_snapshot().await;
@@ -186,6 +200,42 @@ async fn commit_window(
         else {
             return Ok::<_, ContextraError>(false);
         };
+
+        let tag = match merged.kind {
+            crate::csg2::Csg2Kind::Vector => "vec",
+            crate::csg2::Csg2Kind::Text => "txt",
+            crate::csg2::Csg2Kind::Vis => "vis",
+        };
+        let seq_val = state.artifacts_seq().as_u64();
+        let manifest_names = super::compaction::derived_artifact_names(state.latest_artifacts());
+        let final_name = crate::segments::choose_unique_segment_name(
+            &deps.io,
+            &deps.data_dir,
+            &deps.segment_counter,
+            &manifest_names,
+            &pending_names,
+            |n| {
+                format!(
+                    "{tag}-t{}-c{}-g{}-s{seq_val:020}-l{:010}-m{n:04}.csg",
+                    merged.tenant.as_u64(),
+                    merged.col.as_u32(),
+                    merged.gen.as_u64(),
+                    merged.slot_lo,
+                )
+            },
+        )
+        .await?;
+        let final_path = deps.data_dir.join(&final_name);
+        if let Err(e) = deps.io.rename(&staged_path, &final_path).await {
+            remove_best_effort(&deps.io, &staged_path, "gestagetes Segment").await;
+            return Err(e);
+        }
+        if let Err(e) = deps.io.sync_dir(&deps.data_dir).await {
+            remove_best_effort(&deps.io, &final_path, "umbenanntes Segment").await;
+            return Err(e);
+        }
+        merged.file = final_name;
+
         let first = positions.first().copied().unwrap_or(0);
         let mut artifacts = state.latest_artifacts().clone();
         artifacts.segments = current
@@ -200,9 +250,13 @@ async fn commit_window(
             })
             .collect();
         let entries = state.replace_artifacts_entries(artifacts);
-        {
+        let append_res = {
             let _catalog = deps.catalog_mutex.lock().await;
-            deps.manifest.append_batch(&entries).await?;
+            deps.manifest.append_batch(&entries).await
+        };
+        if let Err(e) = append_res {
+            remove_best_effort(&deps.io, &final_path, "uncommitted Segment").await;
+            return Err(e);
         }
         Ok(true)
     })
@@ -216,16 +270,14 @@ async fn commit_window(
             tracing::warn!(error = %e, "Q8: alte Segmente nicht entfernt, nächster Flush räumt auf");
         }
     } else {
-        // Nie referenziert: sofort verwerfen statt auf die Inventur zu warten.
-        if let Err(e) = deps.io.remove_file(&merged_path).await {
-            tracing::warn!(error = %e, "Q8: verworfenes Segment nicht entfernt, Inventur räumt auf");
-        }
+        // Nie referenziert: sofort aus `staging/` verwerfen.
+        remove_best_effort(&deps.io, &staged_path, "verworfenes Staging-Segment").await;
     }
     Ok(replaced)
 }
 
 /// Indizes (aufsteigend) des zu verschmelzenden Fensters oder `None`.
-fn pick_merge_window(
+pub(crate) fn pick_merge_window(
     segments: &[crate::manifest::SegmentRef],
     max_part: u64,
 ) -> Option<Vec<usize>> {
@@ -261,16 +313,17 @@ fn pick_merge_window(
     best.map(|(_, w)| w)
 }
 
-/// Liest die Segmente des Fensters, setzt sie slotweise zusammen und schreibt sie als ein
-/// neues Segment derselben Art durabel. Liefert den neuen Verweis.
-async fn merge_window(
+/// Liest die Segmente des Fensters, setzt sie slotweise zusammen und schreibt sie nach
+/// `<data_dir>/staging/` (P1 Stufe 1). Den endgültigen Namen vergibt `commit_window` unter
+/// `flush_mutex`.
+pub(crate) async fn merge_window(
     io: &crate::io_seam::StoreIo,
     data_dir: &std::path::Path,
     seq_val: u64,
     merge_no: u32,
     km: Option<&contextra_crypto::KeyManager>,
     parts: &[crate::manifest::SegmentRef],
-) -> Result<crate::manifest::SegmentRef> {
+) -> Result<StagedMergeSegment> {
     use crate::csg2::Csg2Kind;
     let Some(head) = parts.first() else {
         return Err(ContextraError::Internal("leeres Merge-Fenster".into()));
@@ -289,7 +342,7 @@ async fn merge_window(
             (b, "vec", p)
         }
         Csg2Kind::Text => {
-            let (b, _, p) = crate::csg2::encode_csg2_text(
+            let (b, _, p) = crate::csg2::encode_csg2_text_with_fp(
                 tenant,
                 col,
                 gen,
@@ -297,6 +350,7 @@ async fn merge_window(
                 &acc.postings(),
                 &none,
                 km,
+                acc.text_analyzer_fp().unwrap_or(0),
             )?;
             (b, "txt", p)
         }
@@ -307,23 +361,29 @@ async fn merge_window(
     };
     let slot_lo = parts.iter().map(|s| s.slot_lo).min().unwrap_or(0);
     let slot_hi = parts.iter().map(|s| s.slot_hi).max().unwrap_or(0);
-    let file = format!(
+    let staging_dir = data_dir.join("staging");
+    io.create_dir_all(&staging_dir).await?;
+    let staged_name = format!(
         "{tag}-t{}-c{}-g{}-s{seq_val:020}-l{slot_lo:010}-m{merge_no:04}.csg",
         tenant.as_u64(),
         col.as_u32(),
         gen.as_u64()
     );
+    let staged_path = staging_dir.join(&staged_name);
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    io.write_atomic(&data_dir.join(&file), bytes).await?;
-    Ok(crate::manifest::SegmentRef {
-        kind: head.kind,
-        tenant,
-        col,
-        gen,
-        slot_lo,
-        slot_hi,
-        file,
-        blake3_prefix,
-        len,
+    io.write_atomic(&staged_path, bytes).await?;
+    Ok(StagedMergeSegment {
+        staged_path,
+        segment: crate::manifest::SegmentRef {
+            kind: head.kind,
+            tenant,
+            col,
+            gen,
+            slot_lo,
+            slot_hi,
+            file: staged_name,
+            blake3_prefix,
+            len,
+        },
     })
 }

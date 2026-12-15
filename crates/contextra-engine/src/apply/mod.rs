@@ -84,7 +84,9 @@ impl EngineApplier {
         st.acl_by_label.clear();
         st.no_acl.clear();
         st.tainted = tainted;
-        st.text = text;
+        if !st.text.is_restored_from_segments() {
+            st.text = text;
+        }
         st.metadata = metadata;
         for (doc_key, manifest) in manifests {
             st.index_manifest(doc_key, manifest);
@@ -445,8 +447,17 @@ impl CommitApplier for EngineApplier {
                 })?;
                 st.has_vector.insert(slot.as_u32());
             }
-            // Die gespeicherten Postings bleiben ungenutzt: Die Textsicht entsteht beim Öffnen
-            // aus den Chunk-Texten neu (`rebuild_text`) und folgt so immer dem aktuellen Analyzer.
+            // P4: Stimmt der Analyzer-Fingerabdruck des Textsegments mit dem aktuellen Analyzer
+            // überein, werden die dekodierten Postings direkt übernommen (kein Re-Analyze in
+            // `load_records`). Bei Altstand oder Abweichung folgt kontrollierter Rebuild.
+            if c.text_analyzer_fp == Some(views::current_analyzer_fp()) {
+                st.text = views::TextView::from_segment_postings(&c.doc_lengths, &c.text_postings)
+                    .map_err(|e| {
+                        ContextraError::Internal(
+                            format!("restore: Text-Segment-Postings ungültig: {e}").into(),
+                        )
+                    })?;
+            }
             drop(st);
             views::maybe_spawn_hnsw_build(&view);
         }
@@ -699,10 +710,118 @@ mod freeze_delta_tests {
         assert_eq!(c.vectors[0].0, ChunkSlot(1));
         assert_eq!(c.vis_entries.len(), 2);
 
+        let full_at_2 = a.freeze_at(CommitSeq::from_wire(2)).unwrap();
+        assert_eq!(full_at_2.collections[0].vectors.len(), 2);
+
         let full = a.freeze_at(CommitSeq::from_wire(3)).unwrap();
-        assert_eq!(full.collections[0].vectors.len(), 2);
+        assert_eq!(full.collections[0].vectors.len(), 1);
+        assert_eq!(full.collections[0].vectors[0].0, ChunkSlot(1));
         assert!(a
             .freeze_delta(CommitSeq::from_wire(3), CommitSeq::from_wire(4))
             .is_err());
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn prop_freeze_at_and_delta_match_vis_table(
+            ops in proptest::collection::vec(proptest::bool::ANY, 1..24)
+        ) {
+            use std::collections::BTreeSet;
+            let a = EngineApplier::new();
+            let mut next_slot = 0u32;
+            let mut live_slots: Vec<u32> = Vec::new();
+            let mut seq = 0u64;
+
+            for do_insert in ops {
+                seq += 1;
+                if do_insert || live_slots.is_empty() {
+                    let slot = next_slot;
+                    next_slot += 1;
+                    a.apply_batch(&batch(seq, put(slot))).unwrap();
+                    live_slots.push(slot);
+                } else {
+                    let slot = live_slots.remove(0);
+                    a.apply_batch(&batch(
+                        seq,
+                        vec![WalOp::Retire {
+                            tenant: TenantId::SYSTEM,
+                            col: CatalogColId(1),
+                            gen: GenerationId(0),
+                            slot: ChunkSlot(slot),
+                        }],
+                    ))
+                    .unwrap();
+                }
+            }
+
+            let view = a.view(TenantId::SYSTEM, CatalogColId(1)).unwrap();
+            for s in 1..=seq {
+                let cs = CommitSeq::from_wire(s);
+                let frozen = a.freeze_at(cs).unwrap();
+                let frozen_slots: BTreeSet<u32> = frozen.collections[0]
+                    .vectors
+                    .iter()
+                    .map(|(slot, _, _)| slot.as_u32())
+                    .collect();
+                let vis_slots: BTreeSet<u32> = (0..next_slot)
+                    .filter(|&slot| view.vis.visible(ChunkSlot(slot), cs))
+                    .collect();
+                proptest::prop_assert_eq!(frozen_slots, vis_slots);
+            }
+
+            // Für `freeze_delta(a, b)`: neue Vektoren sind genau die in `(a, b]` eingefügten,
+            // bei `b` noch sichtbaren Slots — also `freeze_at(b) \ freeze_at(a)` bei reinen
+            // Einfügungen bzw. alle in `freeze_at(b)` mit `ins > a`.
+            for s_a in 1..seq {
+                for s_b in (s_a + 1)..=seq {
+                    let ca = CommitSeq::from_wire(s_a);
+                    let cb = CommitSeq::from_wire(s_b);
+                    let delta = a.freeze_delta(ca, cb).unwrap();
+                    let delta_slots: BTreeSet<u32> = delta.collections[0]
+                        .vectors
+                        .iter()
+                        .map(|(slot, _, _)| slot.as_u32())
+                        .collect();
+                    let expected_slots: BTreeSet<u32> = (0..next_slot)
+                        .filter(|&slot| {
+                            let cs = ChunkSlot(slot);
+                            view.vis.visible(cs, cb)
+                                && view.vis.ins(cs).is_some_and(|ins| ins > ca)
+                        })
+                        .collect();
+                    proptest::prop_assert_eq!(delta_slots, expected_slots);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn p4_restore_uses_segment_postings_on_fp_match_and_falls_back_on_mismatch() {
+        let a = EngineApplier::new();
+        a.apply_batch(&batch(1, put(0))).unwrap();
+        let mut frozen = a.freeze_at(CommitSeq::from_wire(1)).unwrap();
+        assert_eq!(
+            frozen.collections[0].text_analyzer_fp,
+            Some(views::current_analyzer_fp())
+        );
+
+        // 1. Passender Fingerabdruck: Textsicht wird direkt aus Segmenten wiederhergestellt.
+        let restored = EngineApplier::new();
+        restored.restore(&frozen).unwrap();
+        let v_ok = restored.view(TenantId::SYSTEM, CatalogColId(1)).unwrap();
+        assert!(v_ok.state.read().text.is_restored_from_segments());
+
+        // 2. Abweichender oder fehlender Fingerabdruck: erzwingt Rebuild in `load_records`.
+        frozen.collections[0].text_analyzer_fp = Some(0xDEAD_BEEF);
+        let mismatch = EngineApplier::new();
+        mismatch.restore(&frozen).unwrap();
+        let v_bad = mismatch.view(TenantId::SYSTEM, CatalogColId(1)).unwrap();
+        assert!(!v_bad.state.read().text.is_restored_from_segments());
+
+        frozen.collections[0].text_analyzer_fp = None;
+        let legacy = EngineApplier::new();
+        legacy.restore(&frozen).unwrap();
+        let v_leg = legacy.view(TenantId::SYSTEM, CatalogColId(1)).unwrap();
+        assert!(!v_leg.state.read().text.is_restored_from_segments());
     }
 }

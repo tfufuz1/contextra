@@ -181,10 +181,10 @@ impl HnswIndex {
             ));
         }
 
-        if k > crate::types::MAX_SEARCH_K {
+        if k > crate::types::LOCAL_MAX_SEARCH_K {
             return Err(VectorError::InvalidInput(format!(
                 "Requested k ({k}) exceeds maximum allowed search limit ({}).",
-                crate::types::MAX_SEARCH_K
+                crate::types::LOCAL_MAX_SEARCH_K
             )));
         }
 
@@ -484,11 +484,11 @@ impl HnswIndex {
         if k == 0 {
             return Ok(Vec::new());
         }
-        if k > crate::types::MAX_SEARCH_K {
+        if k > crate::types::LOCAL_MAX_SEARCH_K {
             return Err(VectorError::InvalidInput(format!(
                 "Requested k ({k}) exceeds maximum allowed search limit ({}). \
                  Use Collection::query() with appropriate k bounds.",
-                crate::types::MAX_SEARCH_K
+                crate::types::LOCAL_MAX_SEARCH_K
             )));
         }
         for (i, &val) in query.iter().enumerate() {

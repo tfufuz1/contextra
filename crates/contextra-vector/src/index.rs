@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::types::MAX_SEARCH_K;
+use crate::types::LOCAL_MAX_SEARCH_K;
 use roaring::RoaringBitmap;
 
 use crate::error::{Result, VectorError};
@@ -390,9 +390,9 @@ pub struct SearchScratch {
 /// Ergebnisvertrag (`VEC-WP-24`): gleiche Ablehnung auf allen Suchpfaden, unabhängig vom
 /// Inhalt von `allowed`.
 fn validate_request(req: &SearchRequest<'_>) -> Result<()> {
-    if req.k == 0 || req.k > MAX_SEARCH_K {
+    if req.k == 0 || req.k > LOCAL_MAX_SEARCH_K {
         return Err(VectorError::InvalidInput(format!(
-            "k muss zwischen 1 und {MAX_SEARCH_K} liegen, ist {}",
+            "k muss zwischen 1 und {LOCAL_MAX_SEARCH_K} liegen, ist {}",
             req.k
         )));
     }

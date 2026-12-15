@@ -93,15 +93,16 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
 
 - **Commit- und Sichtbarkeitsmodell (Verifiziert / Statisch geprüft):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (kein `begin_transaction` mehr in `crates/contextra-engine/src/`). Ein Commit = ein `MFW5`-WAL-Frame mit atomarer `CommitSeq`, dichtem `ChunkSlot(u32)` je `(TenantId, CollectionId, GenerationId)`, `VisTable` (`ins_seq`/`ret_seq`) und `CSG2`-Segmenten.
 - **Speicherformat (`D-175`):**
-  - **Ist (Verifiziert):** `STORE_FORMAT = 7` (`crates/contextra-store/src/manifest/core.rs:28`); Altbestände werden rein lesend mit `UnsupportedStoreVersion` abgelehnt.
-  - **Formatübersicht `STORE_FORMAT = 7` (Statisch geprüft):**
+  - **Ist (Verifiziert):** `STORE_FORMAT = 8` (`crates/contextra-store/src/manifest/core.rs:28`); Altbestände werden rein lesend mit `UnsupportedStoreVersion` abgelehnt.
+  - **Formatübersicht `STORE_FORMAT = 8` (Statisch geprüft):**
     - `MFW5` (WAL v1, `wal/mfw5.rs`, `lsm/actor.rs`): 24-B-Header, Sync `0xC7F5_A5C7`, 1-MiB-Null-Vorabfüllung (`sync_data` im vorabgefüllten Bereich, `sync_all` bei Wachstum); Recovery unterscheidet `CleanEof`, `Torn` (Trunkierung), `Ambiguous` (`WalTailPolicy`: `Fail` / `Quarantine`) und `Corrupt` (`WalCorruption`).
     - `ACT6` (`lsm/catalog_state.rs`): CRC-32-geprüfter Aktor-Snapshot (`actor_state-*.bin`), versiegelt als `CSB1`.
     - `CSG2` v2 (`csg2.rs`): Segmentformat für `Vector`/`Text`/`Vis` (64-B-Header, `CSGE`-Ende, AEAD-Flag, feste Vektor-Layouts); `VSEG` ist aus `contextra-store` entfernt (nur noch lokal in `contextra-vector`).
     - `CSB1` (`sealed_blob.rs`): 33-B-Header + AES-256-GCM-SIV mit HKDF-Subkey je `BlobClass` (`ActorState`, `TimeIndex`).
     - SSTable V5 (`sstable/builder.rs`): 55-B-Trailer (`SSTABLE_MAGIC_MFSX`) mit `bloom_hash_id` (`Xxh3_128` Default, `Blake3Legacy`).
-    - Schlüssel & Dauerhaftigkeit: `keys.hdr` (`CKH1`, Argon2id-KEK-gewrapptes Store-DEK, `contextra-crypto`), `install.key` (32 Zufallsbytes für Context-Packer-Rahmung, `contextra-engine`), `DurabilityMode` (`Synced` Default, `Buffered`, `MemoryOnly`).
-  - **Soll / Ziel:** Erst alle formatneutralen P0/P1-Bugs auf Format 7 beheben; danach **genau ein gebündelter Schnitt auf `store_format = 8`** vor 1.0 mit: (1) Tombstone-Manifest (`D-158`, damit `erase` nach `delete` funktioniert), (2) verschlüsselten SSTable-Metadaten (`SB-22`), optional (3) zwei Manifest-Generationen für Windows. Ab 1.0 gilt Migrationspflicht.
+    - Schlüssel & Dauerhaftigkeit: `keys.hdr` (`CKH1`, Argon2id-KEK-gewrapptes Store-DEK, `contextra-crypto`), `install.key` (32 Zufallsbytes für Context-Packer-Rahmung, `contextra-engine`), `DurabilityMode` (`Synced` Default, `Buffered`, `MemoryOnly`), `erase_reserve_bytes` (`LsmConfig`-Default `0`, CLI/MCP aktivieren `with_erase_reserve(true)`).
+    - API-Suchgrenze: Vertragswert `MAX_SEARCH_K = 1_000` (`contextra-types`); interne Kandidaten-Obergrenzen in `contextra-text`/`contextra-vector` tragen `LOCAL_MAX_SEARCH_K = 10_000`.
+  - **Soll / Ziel:** Ab 1.0 gilt Migrationspflicht für nachfolgende Formatversionen.
 - **Mandanten & Verschlüsselung (`D-173`):** Schlüsselraum bleibt unter `t:{tenant}:…`. In 1.0 gibt es genau **einen** Store-DEK (`keys.hdr`); harte kryptografische Mandantentrennung erfolgt durch ein eigenes Store-Verzeichnis je Mandant.
 - **Lesepfad (`D-174`):**
   - **Ist (Verifiziert):** `contextra-vector` nutzt `mmap` als Default-Feature (`default = ["mmap"]`).

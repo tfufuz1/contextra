@@ -9,7 +9,10 @@
 //!
 //! Erkennung und Neuschreiben nutzen denselben Dekoder wie der Produktionsleser (`D-102`).
 
-use crate::csg2::{decode_csg2_text, decode_csg2_vector, Csg2Kind};
+use crate::csg2::{
+    decode_csg2_text, decode_csg2_text_with_fp, decode_csg2_vector, encode_csg2_text_with_fp,
+    Csg2Kind,
+};
 use crate::erasure::gate::GateSnapshot;
 use crate::erasure::pending::PendingDelete;
 use crate::erasure::purge_lsm::StoreDeps;
@@ -21,6 +24,7 @@ use contextra_ports::gate::DiscardRule;
 use contextra_types::{ChunkSlot, Result, Seq};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+#[cfg(test)]
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -115,6 +119,7 @@ fn rewritten_name(old: &str, n: u64) -> String {
 }
 
 /// Wählt einen neuen Dateinamen, der nach einem Neustart nie mit `old` kollidiert.
+#[cfg(test)]
 fn next_rewritten_name(old: &str, counter: &std::sync::atomic::AtomicU64) -> String {
     loop {
         let n = counter.fetch_add(1, Ordering::Relaxed) % 1_000_000;
@@ -140,9 +145,9 @@ fn rewrite_bytes(
             (b, p)
         }
         Csg2Kind::Text => {
-            let (_, dl, postings) = decode_csg2_text(bytes, &seg.file, km)?;
-            let (b, _, p) = crate::csg2::encode_csg2_text(
-                seg.tenant, seg.col, seg.gen, &dl, &postings, erased, km,
+            let (_, fp, dl, postings) = decode_csg2_text_with_fp(bytes, &seg.file, km)?;
+            let (b, _, p) = encode_csg2_text_with_fp(
+                seg.tenant, seg.col, seg.gen, &dl, &postings, erased, km, fp,
             )?;
             (b, p)
         }
@@ -254,6 +259,8 @@ async fn erase_segments_inner(
         }
 
         let km = deps.key_manager.as_deref();
+        let mut manifest_names = crate::lsm::ops::compaction::derived_artifact_names(&artifacts);
+        let pending_names = pending.snapshot_entries().await;
         let mut obsolete: Vec<PathBuf> = Vec::new();
         let mut affected: BTreeSet<(u64, u32, u64)> = BTreeSet::new();
         let mut slots_done = 0u64;
@@ -264,7 +271,17 @@ async fn erase_segments_inner(
             };
             let (bytes, blake3_prefix) =
                 rewrite_bytes(&seg, rw.bytes, km, &rw.erased).map_err(io_err)?;
-            let file = next_rewritten_name(&seg.file, &deps.segment_counter);
+            let file = crate::segments::choose_unique_segment_name(
+                &deps.io,
+                &deps.data_dir,
+                &deps.segment_counter,
+                &manifest_names,
+                &pending_names,
+                |n| rewritten_name(&seg.file, u64::from(n)),
+            )
+            .await
+            .map_err(io_err)?;
+            manifest_names.insert(file.clone());
             let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             deps.io
                 .write_atomic(&deps.data_dir.join(&file), bytes)

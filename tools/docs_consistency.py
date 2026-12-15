@@ -186,6 +186,24 @@ def check_k7_wording(ctx: Ctx) -> None:
                     ctx.err("K7", f"{rel}:{lineno}", f"Unzulässiges Löschversprechen `{w}` (D-101)")
 
 
+def check_k8_store_format(ctx: Ctx) -> None:
+    core_rs = ctx.root / "crates/contextra-store/src/manifest/core.rs"
+    if not core_rs.exists():
+        return
+    m_const = re.search(r"pub\s+const\s+STORE_FORMAT:\s*u32\s*=\s*(\d+)", core_rs.read_text(encoding="utf-8"))
+    if not m_const:
+        ctx.err("K8", "crates/contextra-store/src/manifest/core.rs", "STORE_FORMAT-Konstante nicht gefunden")
+        return
+    expected = m_const.group(1)
+    for rel in active_files(ctx.root):
+        if rel in ("BACKLOG.md", "docs/ENTSCHEIDUNGEN.md", "docs/entscheidungen/11-neustart-entscheidungen.md"):
+            continue
+        for lineno, line in enumerate(ctx.read(rel).splitlines(), 1):
+            for m in re.finditer(r"\bSTORE_FORMAT\s*=\s*(\d+)", line):
+                if m.group(1) != expected:
+                    ctx.err("K8", f"{rel}:{lineno}", f"STORE_FORMAT = {m.group(1)} weicht von Code ({expected}) ab")
+
+
 def run_all(root: Path, skip_cargo: bool = False) -> list[str]:
     ctx = Ctx(root)
     check_k1_ids(ctx)
@@ -195,6 +213,7 @@ def run_all(root: Path, skip_cargo: bool = False) -> list[str]:
     check_k5_no_legacy_artifacts(ctx)
     check_k6_open_phrases(ctx)
     check_k7_wording(ctx)
+    check_k8_store_format(ctx)
     return ctx.errors
 
 
@@ -208,6 +227,10 @@ def self_test() -> int:
         (base / "BACKLOG.md").write_text("# Backlog\n", encoding="utf-8")
         (base / "CLAUDE.md").write_text("# CLAUDE\n", encoding="utf-8")
         (base / "README.md").write_text("# README\n", encoding="utf-8")
+        (base / "crates/contextra-store/src/manifest").mkdir(parents=True)
+        (base / "crates/contextra-store/src/manifest/core.rs").write_text(
+            "pub const STORE_FORMAT: u32 = 8;\n", encoding="utf-8"
+        )
 
     with tempfile.TemporaryDirectory() as td:
         clean = Path(td) / "clean"
@@ -225,6 +248,7 @@ def self_test() -> int:
             ("K5", lambda r: (r / "PLAN.md").write_text("# Altplan\n", encoding="utf-8")),
             ("K6", lambda r: (r / "docs/SPEC.md").write_text("Details TBD.\n", encoding="utf-8")),
             ("K7", lambda r: (r / "README.md").write_text("Wird spurlos gelöscht.\n", encoding="utf-8")),
+            ("K8", lambda r: (r / "README.md").write_text("STORE_FORMAT = 7\n", encoding="utf-8")),
         ]
         for code, mutate in probes:
             d = Path(td) / f"probe_{code}"

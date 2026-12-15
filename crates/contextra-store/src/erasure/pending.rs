@@ -8,7 +8,7 @@ use crate::io_seam::StoreIo;
 use contextra_types::ErasureError;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::{Mutex, Notify};
 
 const PDL_MAGIC: &[u8; 8] = b"CTXPDL01";
@@ -26,6 +26,8 @@ pub(crate) struct PendingDelete {
     retry_limit: u32,
     /// Sicherungs-Leases (`W-90`): geleaste Pfade bleiben ausstehend.
     leases: Arc<FileLeaseRegistry>,
+    /// P1 Stufe 2: Manifest-Referenz, um noch referenzierte Dateien vor `remove_file` zu schützen.
+    manifest: OnceLock<Arc<crate::manifest::Manifest>>,
 }
 
 struct PendingState {
@@ -78,7 +80,13 @@ impl PendingDelete {
             notify: Arc::new(Notify::new()),
             retry_limit,
             leases: Arc::new(FileLeaseRegistry::new()),
+            manifest: OnceLock::new(),
         })
+    }
+
+    /// Hinterlegt das Manifest für die Tiefenverteidigung in `drain_pending` (P1 Stufe 2).
+    pub(crate) fn attach_manifest(&self, manifest: Arc<crate::manifest::Manifest>) {
+        let _ = self.manifest.set(manifest);
     }
 
     /// Register der Sicherungs-Leases, das vor jedem Löschen geprüft wird (`W-90`).
@@ -88,6 +96,11 @@ impl PendingDelete {
 
     pub fn notify_handle(&self) -> Arc<Notify> {
         Arc::clone(&self.notify)
+    }
+
+    /// Schnappschuss der aktuell ausstehenden relativen Pfade (ohne Lock über I/O zu halten).
+    pub(crate) async fn snapshot_entries(&self) -> BTreeSet<String> {
+        self.state.lock().await.entries.clone()
     }
 
     fn to_absolute(&self, relative: &str) -> PathBuf {
@@ -215,6 +228,24 @@ impl PendingDelete {
 
     /// Versucht, alle aktuell in der Liste stehenden Dateien physisch zu entfernen.
     pub async fn drain_pending(&self) -> Result<u32, ErasureError> {
+        // P1 Stufe 2: Snapshot vor dem `PendingDelete::state`-Lock holen, um den Manifest-Lock
+        // nie unter `PendingDelete::state` zu nehmen (`R-5`).
+        let referenced: Option<BTreeSet<String>> = match self.manifest.get() {
+            Some(manifest) => {
+                let snap = manifest.state_snapshot().await;
+                let mut refs =
+                    crate::lsm::ops::compaction::derived_artifact_names(snap.latest_artifacts());
+                for name in snap.live().keys() {
+                    let path = name.to_path_buf();
+                    if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
+                        refs.insert(file_name.to_owned());
+                    }
+                }
+                Some(refs)
+            }
+            None => None,
+        };
+
         let mut st = self.state.lock().await;
         if st.entries.is_empty() {
             return Ok(0);
@@ -222,10 +253,26 @@ impl PendingDelete {
 
         let snapshot: Vec<String> = st.entries.iter().cloned().collect();
         let mut removed_rel = Vec::new();
+        let mut skipped_referenced = Vec::new();
         let mut parents_to_sync = BTreeSet::new();
         let mut had_error = false;
 
         for rel in &snapshot {
+            let rel_name = Path::new(rel)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(rel.as_str());
+            if referenced
+                .as_ref()
+                .is_some_and(|refs| refs.contains(rel) || refs.contains(rel_name))
+            {
+                tracing::error!(
+                    path = %rel,
+                    "P1 Stufe 2: pending-delete überspringt noch vom Manifest referenzierte Datei"
+                );
+                skipped_referenced.push(rel.clone());
+                continue;
+            }
             let full = self.to_absolute(rel);
             // `Pending { blocker: Lease }`: unter einer laufenden Sicherung nicht löschen.
             if self.leases.check_erase(&full) == LeaseCheck::PendingBackupLease {
@@ -260,10 +307,16 @@ impl PendingDelete {
             for rel in &removed_rel {
                 st.entries.remove(rel);
             }
+            for rel in &skipped_referenced {
+                st.entries.remove(rel);
+            }
             if st.entries.is_empty() {
                 st.retries = 0;
             }
         } else {
+            for rel in &skipped_referenced {
+                st.entries.remove(rel);
+            }
             st.retries = st.retries.saturating_add(1);
             if st.retries >= self.retry_limit {
                 tracing::error!(

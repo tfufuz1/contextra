@@ -79,3 +79,116 @@ fn loom_gate_fail_closed_stays_active_under_concurrent_install() {
         assert_eq!(gate.check(b"t:1:a"), GateDecision::Restricted);
     });
 }
+
+/// P1/P2 Loom-Modell: Merge (Staging -> Rename unter `flush_mutex`), Flush mit Sweep und
+/// Pending-Drain laufen nebenläufig; nach Abschluss existiert jede Manifest-Datei in `data_dir`.
+#[test]
+fn loom_merge_flush_sweep_and_pending_drain_preserve_manifest_files() {
+    use loom::sync::Mutex;
+    use std::collections::BTreeSet;
+
+    #[derive(Default)]
+    struct FsModel {
+        staging: BTreeSet<u8>,
+        data_dir: BTreeSet<u8>,
+        manifest: BTreeSet<u8>,
+        pending_delete: BTreeSet<u8>,
+    }
+
+    builder().check(|| {
+        let flush_mutex = Arc::new(Mutex::new(()));
+        let fs = Arc::new(Mutex::new({
+            let mut m = FsModel::default();
+            // Ausgangssegmente 1 und 2 sind im Manifest und in `data_dir`.
+            m.data_dir.insert(1);
+            m.data_dir.insert(2);
+            m.manifest.insert(1);
+            m.manifest.insert(2);
+            m
+        }));
+
+        // Akteur 1: Merge schreibt nach `staging` ohne Lock, publiziert dann unter `flush_mutex`.
+        let m_lock = Arc::clone(&flush_mutex);
+        let m_fs = Arc::clone(&fs);
+        let merge_t = thread::spawn(move || {
+            let staged_id = 3u8;
+            {
+                let mut g = m_fs.lock().unwrap();
+                g.staging.insert(staged_id);
+            }
+            let _fl = m_lock.lock().unwrap();
+            let mut g = m_fs.lock().unwrap();
+            let intact = g.manifest.contains(&1) && g.manifest.contains(&2);
+            if intact {
+                g.staging.remove(&staged_id);
+                // Eindeutige Namenswahl (P2): nicht in manifest, data_dir oder pending_delete.
+                let mut final_id = staged_id;
+                while g.manifest.contains(&final_id)
+                    || g.data_dir.contains(&final_id)
+                    || g.pending_delete.contains(&final_id)
+                {
+                    final_id += 1;
+                }
+                g.data_dir.insert(final_id);
+                g.manifest.remove(&1);
+                g.manifest.remove(&2);
+                g.manifest.insert(final_id);
+                g.pending_delete.insert(1);
+                g.pending_delete.insert(2);
+            } else {
+                g.staging.remove(&staged_id);
+            }
+        });
+
+        // Akteur 2: Flush mit Sweep unter `flush_mutex`.
+        let f_lock = Arc::clone(&flush_mutex);
+        let f_fs = Arc::clone(&fs);
+        let flush_t = thread::spawn(move || {
+            let _fl = f_lock.lock().unwrap();
+            let mut g = f_fs.lock().unwrap();
+            let mut flush_id = 10u8;
+            while g.manifest.contains(&flush_id)
+                || g.data_dir.contains(&flush_id)
+                || g.pending_delete.contains(&flush_id)
+            {
+                flush_id += 1;
+            }
+            g.data_dir.insert(flush_id);
+            g.manifest.insert(flush_id);
+            let stale: Vec<u8> = g
+                .data_dir
+                .iter()
+                .copied()
+                .filter(|id| !g.manifest.contains(id))
+                .collect();
+            for id in stale {
+                g.pending_delete.insert(id);
+            }
+        });
+
+        // Akteur 3: Pending-Drain (überspringt nie referenzierte Dateien).
+        let d_fs = Arc::clone(&fs);
+        let drain_t = thread::spawn(move || {
+            let mut g = d_fs.lock().unwrap();
+            let pending: Vec<u8> = g.pending_delete.iter().copied().collect();
+            for id in pending {
+                g.pending_delete.remove(&id);
+                if !g.manifest.contains(&id) {
+                    g.data_dir.remove(&id);
+                }
+            }
+        });
+
+        merge_t.join().unwrap();
+        flush_t.join().unwrap();
+        drain_t.join().unwrap();
+
+        let g = fs.lock().unwrap();
+        for id in &g.manifest {
+            assert!(
+                g.data_dir.contains(id),
+                "Manifest-Segment {id} fehlt in data_dir"
+            );
+        }
+    });
+}

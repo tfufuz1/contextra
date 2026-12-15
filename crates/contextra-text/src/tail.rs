@@ -413,11 +413,15 @@ impl contextra_ports::SyncTextIndex for TextTail {
     }
 }
 
+/// Eingefrorene `(postings, doc_lengths)` eines Textsegments.
+pub type FrozenTextParts = (Vec<(String, Vec<(ChunkSlot, u32)>)>, Vec<(ChunkSlot, u32)>);
+
 /// Geprüfte, unveränderliche Listen aus einem dekodierten Store-Segment.
 #[derive(Debug)]
 pub struct SegmentPostings {
     postings: BTreeMap<Term, Postings>,
     lengths: Vec<(u32, u32)>,
+    stats: CorpusStats,
 }
 
 impl SegmentPostings {
@@ -451,10 +455,63 @@ impl SegmentPostings {
                 return Err(TextError::Corrupt("Term doppelt"));
             }
         }
+        let stats = CorpusStats {
+            n: u64::try_from(lengths.len()).unwrap_or(u64::MAX),
+            total_len: lengths.iter().map(|&(_, l)| u64::from(l)).sum(),
+        };
         Ok(Self {
             postings: map,
             lengths,
+            stats,
         })
+    }
+
+    /// Gesamtstatistik des geladenen Segments.
+    pub fn totals(&self) -> CorpusStats {
+        self.stats
+    }
+
+    /// Entfernt zurückgezogene Slots aus den Segmentlisten.
+    pub fn remove(&mut self, slots: &roaring::RoaringBitmap) {
+        if slots.is_empty() {
+            return;
+        }
+        self.lengths.retain(|&(s, len)| {
+            if slots.contains(s) {
+                self.stats.n = self.stats.n.saturating_sub(1);
+                self.stats.total_len = self.stats.total_len.saturating_sub(u64::from(len));
+                false
+            } else {
+                true
+            }
+        });
+        self.postings.retain(|_, list| {
+            list.retain(|&(s, _)| !slots.contains(s));
+            !list.is_empty()
+        });
+    }
+
+    /// Friert die Segmentdaten für `keep` ein (analog zu [`TextTail::freeze`]).
+    pub fn freeze(&self, keep: impl Fn(ChunkSlot) -> bool) -> crate::tail::FrozenTextParts {
+        let doc_lengths: Vec<(ChunkSlot, u32)> = self
+            .lengths
+            .iter()
+            .filter(|&&(s, _)| keep(ChunkSlot(s)))
+            .map(|&(s, l)| (ChunkSlot(s), l))
+            .collect();
+        let postings = self
+            .postings
+            .iter()
+            .filter_map(|(term, list)| {
+                let kept: Vec<(ChunkSlot, u32)> = list
+                    .iter()
+                    .filter(|&&(s, _)| keep(ChunkSlot(s)))
+                    .map(|&(s, tf)| (ChunkSlot(s), tf))
+                    .collect();
+                (!kept.is_empty()).then(|| (term.as_str().to_owned(), kept))
+            })
+            .collect();
+        (postings, doc_lengths)
     }
 }
 

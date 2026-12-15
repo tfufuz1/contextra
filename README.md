@@ -16,7 +16,7 @@ CONTEXTRA ist eine eingebettete Wissensschicht für B2B-Softwareprodukte (OEM-En
 - **Vollständig lokal & offline:** Keine Cloud-Pflicht, kein offener Netzwerk-Port im Kern.
 - **Deutsche Volltextsuche (`contextra-text`):** BM25 mit deutschem Analyzer (Faltung `ß`→`ss`, Umlaute, Komposita-Zerlegung).
 - **Optionale Vektorsuche (`contextra-vector`, `contextra-infer-http`):** Anbindung lokaler oder OpenAI-kompatibler Embedding-Endpunkte (z. B. Ollama); ohne Embedder arbeitet die Suche als BM25-only weiter.
-- **Crash-sichere Persistenz (`contextra-store`):** Eigenes LSM-Backend mit `MFW5`-WAL, atomarer `CommitSeq`, `CSG2`-Segmenten (`STORE_FORMAT = 7`) und Fehler-Injektions-Tests.
+- **Crash-sichere Persistenz (`contextra-store`):** Eigenes LSM-Backend mit `MFW5`-WAL, atomarer `CommitSeq`, `CSG2`-Segmenten (`STORE_FORMAT = 8`) und Fehler-Injektions-Tests.
 - **Ehrliches, verifizierbares Löschen:** Physische Entfernung aus den aktiven Dateien im `data_dir` samt byteweisem Prüfbefehl (`contextra verify-erased`) und klar dokumentierter Garantiegrenze.
 
 ---

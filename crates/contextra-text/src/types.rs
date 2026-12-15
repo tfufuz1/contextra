@@ -33,5 +33,6 @@ impl From<contextra_types::ScoredDocument> for TextHit {
     }
 }
 
-/// Maximale Anzahl von Suchtreffern pro Anfrage (SPEC §11.3).
-pub const MAX_SEARCH_K: usize = 10_000;
+/// Interne Kandidaten-Obergrenze für lokale Textsuche; bewusst größer als der API-Vertrag
+/// `contextra_types::MAX_SEARCH_K` (1.000), z. B. für interne Nachlade- und Fusionsfenster.
+pub const LOCAL_MAX_SEARCH_K: usize = 10_000;
