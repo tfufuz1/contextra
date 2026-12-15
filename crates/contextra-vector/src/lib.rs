@@ -57,5 +57,5 @@ pub use quantize::ScalarQuantizer;
 /// Von `SearchRequest::allowed` verlangter Bitmap-Typ; Aufrufer brauchen so keine eigene `roaring`-Kante.
 pub use roaring::RoaringBitmap;
 pub use types::{
-    layer_rng, ChunkSlot, Clock, DistanceMetric, MetricsSink, Rng, ScoredDocument, SeededRng,
+    layer_rng, ChunkSlot, Clock, DistanceMetric, MetricsSink, Rng, SeededRng, SlotHit,
 };

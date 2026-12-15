@@ -23,10 +23,11 @@ pub(crate) fn slot_from_raw(raw: u64) -> Option<ChunkSlot> {
 /// Kanonische Distanzmetrik (`D-178`, B-12).
 pub use contextra_types::DistanceMetric;
 
-/// Suchergebnis mit Dokument-ID und Relevanz-Score / Distanz.
+/// Suchtreffer des HNSW-Index: Chunk-Slot mit Score und Distanz (B-25).
+/// Nicht zu verwechseln mit `contextra_types::ScoredDocument` (`DocId`).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ScoredDocument {
-    /// Dokument-ID des Treffers.
+pub struct SlotHit {
+    /// Slot des Treffers (Feld heißt wie im Plattenformat `doc_id`).
     pub doc_id: ChunkSlot,
     /// Ähnlichkeitswert (Score, höher ist ähnlicher).
     pub score: f32,
@@ -34,8 +35,8 @@ pub struct ScoredDocument {
     pub distance: f32,
 }
 
-impl ScoredDocument {
-    /// Erzeugt ein neues ScoredDocument.
+impl SlotHit {
+    /// Erzeugt ein neues SlotHit.
     pub fn new(doc_id: ChunkSlot, score: f32, distance: f32) -> Self {
         Self {
             doc_id,

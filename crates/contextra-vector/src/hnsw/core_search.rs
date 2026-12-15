@@ -14,7 +14,7 @@ use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::ChunkSlot;
 #[cfg(test)]
-use crate::types::ScoredDocument;
+use crate::types::SlotHit;
 
 /// Anfragevektor für [`HnswIndexCore::traverse`]: Rohwerte und optional die SQ8-Codes derselben Anfrage.
 #[derive(Clone, Copy)]
@@ -142,7 +142,7 @@ impl HnswIndex {
         k: usize,
         policy: &AdaptiveEfPolicy,
         filter: Option<&(dyn Fn(ChunkSlot) -> bool + Send + Sync)>,
-    ) -> Result<Vec<ScoredDocument>> {
+    ) -> Result<Vec<SlotHit>> {
         let (docs, _stats) = self.search_adaptive_with_stats(query, k, policy, filter)?;
         Ok(docs)
     }
@@ -154,7 +154,7 @@ impl HnswIndex {
         k: usize,
         policy: &AdaptiveEfPolicy,
         filter: Option<&(dyn Fn(ChunkSlot) -> bool + Send + Sync)>,
-    ) -> Result<(Vec<ScoredDocument>, AdaptiveEfStats)> {
+    ) -> Result<(Vec<SlotHit>, AdaptiveEfStats)> {
         policy.validate()?;
 
         if let Some(ref err) = self.inner.cold.validation_error {
@@ -332,7 +332,7 @@ impl HnswIndex {
                         contextra_simd::KernelMetric::Euclidean => 1.0 / (1.0 + final_dist),
                         contextra_simd::KernelMetric::DotProduct => -final_dist,
                     };
-                results.push(ScoredDocument::new(doc_id, score, final_dist));
+                results.push(SlotHit::new(doc_id, score, final_dist));
             }
 
             if results.len() > k {
@@ -466,7 +466,7 @@ impl HnswIndex {
         k: usize,
         filter: Option<&(dyn Fn(ChunkSlot) -> bool + Send + Sync)>,
         _snapshot_seq: Option<u64>,
-    ) -> Result<Vec<ScoredDocument>> {
+    ) -> Result<Vec<SlotHit>> {
         if let Some(ref err) = self.inner.cold.validation_error {
             return Err(VectorError::InvalidInput(format!(
                 "Invalid index configuration: {}",
@@ -663,7 +663,7 @@ impl HnswIndex {
                     contextra_simd::KernelMetric::Euclidean => 1.0 / (1.0 + final_dist),
                     contextra_simd::KernelMetric::DotProduct => -final_dist,
                 };
-            results.push(ScoredDocument::new(doc_id, score, final_dist));
+            results.push(SlotHit::new(doc_id, score, final_dist));
         }
 
         if results.len() > k {
