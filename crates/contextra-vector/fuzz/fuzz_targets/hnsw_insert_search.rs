@@ -1,4 +1,5 @@
 #![no_main]
+#![allow(clippy::disallowed_methods, reason = "arbitrary::Arbitrary-Derive")]
 
 use arbitrary::Arbitrary;
 use contextra_types::ChunkSlot;
