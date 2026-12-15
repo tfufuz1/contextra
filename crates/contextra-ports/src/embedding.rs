@@ -79,6 +79,18 @@ pub enum EmbeddingError {
     },
 }
 
+impl From<EmbeddingError> for crate::ContextraError {
+    fn from(err: EmbeddingError) -> Self {
+        match err {
+            EmbeddingError::Unavailable(msg) => Self::EmbeddingUnavailable(msg.into_boxed_str()),
+            EmbeddingError::ComputationFailed(msg) => Self::EmbeddingFailed(msg.into_boxed_str()),
+            EmbeddingError::InputTooLong { len, max } => {
+                Self::InvalidInput(format!("Input too long: {len} tokens, max {max}").into())
+            }
+        }
+    }
+}
+
 /// Abstraction for all embedding providers (e.g. OllamaEmbedder, OnnxEmbedder).
 pub trait EmbeddingProvider: Send + Sync + 'static {
     /// Returns the provider identifier/name (e.g. for logging/debugging).
@@ -164,7 +176,7 @@ impl<T: EmbeddingProvider> TextEmbeddingEngine for T {
         Box::pin(async move {
             T::embed(self, text)
                 .await
-                .map_err(|e| crate::ContextraError::Internal(e.to_string().into()))
+                .map_err(crate::ContextraError::from)
         })
     }
 
@@ -175,7 +187,7 @@ impl<T: EmbeddingProvider> TextEmbeddingEngine for T {
         Box::pin(async move {
             T::embed_batch(self, texts)
                 .await
-                .map_err(|e| crate::ContextraError::Internal(e.to_string().into()))
+                .map_err(crate::ContextraError::from)
         })
     }
 }
@@ -250,5 +262,65 @@ mod tests {
         let res = llm.generate_with_context(tenant, &[]).await?;
         assert_eq!(res, "Generated: ");
         Ok(())
+    }
+
+    struct FailingProvider {
+        kind: u8,
+    }
+
+    impl EmbeddingProvider for FailingProvider {
+        fn provider_name(&self) -> &str {
+            "failing-mock"
+        }
+
+        fn embed<'a>(&'a self, _text: &'a str) -> BoxFuture<'a, Result<Vec<f32>, EmbeddingError>> {
+            let kind = self.kind;
+            Box::pin(async move {
+                match kind {
+                    0 => Err(EmbeddingError::Unavailable("circuit open".into())),
+                    1 => Err(EmbeddingError::ComputationFailed("nan".into())),
+                    _ => Err(EmbeddingError::InputTooLong { len: 99, max: 64 }),
+                }
+            })
+        }
+
+        fn embedding_dim(&self) -> usize {
+            4
+        }
+    }
+
+    #[tokio::test]
+    async fn blanket_text_embedding_engine_preserves_unavailable_and_failed() {
+        let unavail = FailingProvider { kind: 0 };
+        let err_single = TextEmbeddingEngine::embed(&unavail, "hi")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err_single, crate::ContextraError::EmbeddingUnavailable(_)),
+            "erwartete EmbeddingUnavailable, erhalten: {err_single:?}"
+        );
+        let err_batch = TextEmbeddingEngine::embed_batch(&unavail, &["hi"])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err_batch, crate::ContextraError::EmbeddingUnavailable(_)),
+            "erwartete EmbeddingUnavailable im Batch, erhalten: {err_batch:?}"
+        );
+
+        let failed = FailingProvider { kind: 1 };
+        let err_failed = TextEmbeddingEngine::embed(&failed, "hi").await.unwrap_err();
+        assert!(
+            matches!(err_failed, crate::ContextraError::EmbeddingFailed(_)),
+            "erwartete EmbeddingFailed, erhalten: {err_failed:?}"
+        );
+
+        let too_long = FailingProvider { kind: 2 };
+        let err_len = TextEmbeddingEngine::embed(&too_long, "hi")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err_len, crate::ContextraError::InvalidInput(_)),
+            "erwartete InvalidInput, erhalten: {err_len:?}"
+        );
     }
 }
