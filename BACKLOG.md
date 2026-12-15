@@ -1,8 +1,19 @@
 # Contextra – Backlog (`BACKLOG.md`)
 
-*Stand: 2026-12-15 · Einzige priorisierte Arbeitsliste (ersetzt alle archivierten `PLAN.md`, `HANDOFF.md` und `docs/archiv/fehlerinventar-rev13.md`, `D-179`).*
+*Stand: 2026-12-15 (Pflege-Regel siehe unten) · Einzige priorisierte Arbeitsliste (ersetzt alle archivierten `PLAN.md`, `HANDOFF.md` und `docs/archiv/fehlerinventar-rev13.md`, `D-179`).*
 
 > **Evidenz-Regel:** Jeder Eintrag trägt seine Evidenzklasse (**Verifiziert**, **Statisch geprüft**, **Soll / Ziel**, **Ungeprüft**). Erledigte Einträge werden entfernt oder knapp in der Git-Historie geführt — kein endloses Anhängen.
+
+> **Pflege-Regel (jeder Agent, sofort nach erledigter Aufgabe):** Die Ergebnisse werden **direkt in dieser Datei** gespeichert und im selben Commit wie die Arbeit mitgeführt — nicht erst im Abschlussbericht und nicht beim Workspace-Agent.
+>
+> 1. **Vollständig erledigt:** Zeile der ID entfernen. Commit-Nachricht nennt die ID (`… (B-xx)`), die Git-Historie ist der Nachweis.
+> 2. **Teilweise erledigt:** Zeile auf den verbleibenden Rest kürzen und den erledigten Teil mit Commit-Hash und Evidenzklasse benennen (z. B. „erledigt: (1), `abc1234`, Verifiziert; offen: (2)“).
+> 3. **Neuer Befund / Übergabe an ein anderes Crate:** als neue Zeile mit der nächsten freien `B-xx`-ID, Datei:Zeile, benötigter API und rotem Test in die passende Prioritätsstufe eintragen.
+> 4. **Vor jeder Änderung** `git pull --rebase origin main` ausführen, damit parallele Einträge nicht überschrieben werden; bei Konflikt in dieser Datei beide Seiten behalten und doppelte IDs zusammenführen.
+> 5. **Nicht prüfbare Aussagen** (Windows/macOS, R1-Host, Nightly-Loom/Miri) als **Ungeprüft** stehen lassen, nie als erledigt melden.
+> 6. Kein `Stand:`-Datum von Hand pflegen müssen: wer die Datei ändert, setzt es auf den Tag der Änderung.
+
+> **Hinweis zum Stand (2026-12-15, ungeprüft):** Laut Git-Historie sind für folgende IDs bereits Commits auf `main` gelandet, die Zeilen unten aber noch nicht bereinigt: `B-10` (`7f2bb9459`), `B-11` (`0fb2527ed`, `27c041361`; `contextra-ports` selbst noch gegenprüfen), `B-12` (`e4d335a62`, `e91c60e2d`), `B-13` (`e91c60e2d`), `B-15` (`27c041361`, `801ae813b`), `B-17`/`B-18`/`B-19` (`48779fc18`, `867db300b`), `B-20`/`B-21` (`46836d698`, `STORE_FORMAT 8`), `B-23` (`191febbc2`, `100d92072`), `B-24` (`a5bc658a0`), `B-25` (`866d4251f`, `7518bd712`), `B-26` (`a5bc658a0`, `e91c60e2d`, `0fb2527ed`), `B-32` (`0d61e6ef6`, `fbee1892b`). Der jeweils zuständige Agent prüft den Rest am Code und entfernt oder kürzt die Zeile nach Regel 1/2; **Ungeprüft**, bis das geschehen ist.
 
 ---
 
