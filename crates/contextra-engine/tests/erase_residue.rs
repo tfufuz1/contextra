@@ -568,6 +568,87 @@ async fn wp5_negative_probe_without_purge_detects_canary() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_unter_64_toten_eintraegen_hinterlaesst_keine_csg2_reste_nach_flush() {
+    let dir = tempfile::tempdir().unwrap();
+    let canary_term = "b24canaryterm7e4b";
+
+    {
+        let (engine, col) = open_with(disk_cfg(dir.path())).await;
+        // Weniger als 64 (PURGE_MIN_DEAD) Chunks einfügen und flushen.
+        col.insert(write("doc-erased", canary_term, 4, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        col.insert(write("doc-live", "lebendes-dokument", 2, ExpectedVersion::Absent))
+            .await
+            .unwrap();
+        engine.storage().flush().await.unwrap();
+
+        let out = col
+            .erase(
+                EraseTarget::Document {
+                    doc_key: key("doc-erased"),
+                },
+                AwaitLevel::Purged,
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.stage, EraseStage::Purged);
+
+        // Erneuter Flush nach erase: abgeleitete CSG2-Segmente (Text + Vektor) dürfen
+        // weder die gelöschten Terme noch die zurückgezogenen Vektor-Slots enthalten.
+        engine.storage().flush().await.unwrap();
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    let (_files, _bytes, hits) = scan_directory(dir.path(), &[("b24", canary_term.as_bytes())]);
+    assert!(
+        hits.is_empty(),
+        "B-24: Roh-/CSG2-Scan darf nach erase + flush keine Reste finden:\n{}",
+        format_hits(&hits)
+    );
+
+    let mut csg2_text_checked = 0usize;
+    let mut csg2_vec_checked = 0usize;
+    for path in collect_files(dir.path()) {
+        let bytes = std::fs::read(&path).unwrap();
+        if !bytes.starts_with(b"CSG2") {
+            continue;
+        }
+        let name = path.display().to_string();
+        if let Ok((hdr, dl, postings)) =
+            decode_csg2_text(bytes::Bytes::copy_from_slice(&bytes), &name, None)
+        {
+            assert_eq!(hdr.kind, Csg2Kind::Text);
+            csg2_text_checked += 1;
+            assert!(
+                !postings.iter().any(|(term, _)| term.contains("b24canary")),
+                "B-24: Gelöschter Term noch in CSG2-Textsegment {name}"
+            );
+            assert!(
+                dl.len() <= 2,
+                "B-24: Gelöschte Slots noch in CSG2-Textsegment {name}: dl={}",
+                dl.len()
+            );
+        } else if let Ok((hdr, vecs)) =
+            decode_csg2_vector(bytes::Bytes::copy_from_slice(&bytes), &name, None)
+        {
+            assert_eq!(hdr.kind, Csg2Kind::Vector);
+            csg2_vec_checked += 1;
+            assert!(
+                vecs.len() <= 2,
+                "B-24: Gelöschte Vektor-Slots noch in CSG2-Vektorsegment {name}: vecs={}",
+                vecs.len()
+            );
+        }
+    }
+    assert!(
+        csg2_text_checked > 0 && csg2_vec_checked > 0,
+        "Erwartete mindestens ein CSG2-Text- und ein CSG2-Vektorsegment (text={csg2_text_checked}, vec={csg2_vec_checked})"
+    );
+}
+
 #[cfg(target_os = "linux")]
 fn peak_rss_kib() -> u64 {
     let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
