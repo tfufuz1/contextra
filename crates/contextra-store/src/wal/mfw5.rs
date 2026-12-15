@@ -1578,7 +1578,8 @@ pub fn inspect_wal_dir(
 ///
 /// Abgerissene Tails (`Torn`) werden sauber gekürzt; `Ambiguous`-Tails werden je nach
 /// `policy` in `quarantine_dir` gesichert (`Quarantine`) oder fail-stop abgelehnt (`Fail`).
-pub fn repair_wal_dir(
+/// Darf nur unter gehaltener Verzeichnissperre laufen (`B-39a`).
+pub(crate) fn repair_wal_dir(
     io: &crate::io_seam::StoreIo,
     dir: &Path,
     quarantine_dir: &Path,
@@ -1612,6 +1613,41 @@ pub fn repair_wal_dir(
         reports.push(report);
     }
     Ok(reports)
+}
+
+/// Repariert das WAL in `dir` unter exklusiver Verzeichnissperre (`B-39a`, `D-171`).
+///
+/// Hält die Sperre für die gesamte Dauer der Reparatur. Ist der Store bereits geöffnet,
+/// scheitert der Aufruf mit [`ContextraError::AlreadyLocked`].
+pub fn repair_wal(
+    dir: &Path,
+    key_manager: Option<&Arc<KeyManager>>,
+    policy: WalTailPolicy,
+) -> Result<OpenReport> {
+    let _dir_lock = crate::util::StoreDirLock::try_acquire(dir, DurabilityMode::Synced)?
+        .ok_or_else(|| ContextraError::AlreadyLocked {
+            path: format!("{} (Sperre belegt)", dir.display()).into(),
+        })?;
+    let io = crate::io_seam::StoreIo::new(Arc::new(crate::io_seam::RealFs));
+    let quarantine_dir = dir.join("wal.quarantine");
+    let reports = repair_wal_dir(&io, dir, &quarantine_dir, key_manager, policy)?;
+    let mut out = OpenReport::default();
+    for report in reports {
+        out.frames_replayed = out.frames_replayed.saturating_add(report.frames_replayed);
+        out.wal_torn_tail_total = out
+            .wal_torn_tail_total
+            .saturating_add(report.wal_torn_tail_total);
+        out.recovered_with_loss |= report.recovered_with_loss;
+        if let Some(loss) = report.wal_tail_loss {
+            out.wal_tail_loss = Some(loss);
+        }
+        if let Some(seq) = report.last_seq {
+            if seq > out.visible_seq {
+                out.visible_seq = seq;
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

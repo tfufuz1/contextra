@@ -93,7 +93,7 @@ mod tests;
 pub mod ops;
 pub(crate) mod pins;
 
-pub use crate::wal::mfw5::{OpenReport, WalTailLossReport, WalTailPolicy};
+pub use crate::wal::mfw5::{repair_wal, OpenReport, WalTailLossReport, WalTailPolicy};
 pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
 pub(crate) mod health;
 pub use catalog_state::{SourceRecord, SourceState};
