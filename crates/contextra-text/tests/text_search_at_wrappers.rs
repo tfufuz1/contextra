@@ -2,7 +2,7 @@
 //! Integration tests for Bm25Scorer and German InvertedIndex search_at delegation (ADR-024 Snapshot Isolation).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::{Bm25Scorer, InvertedIndex, Language};
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;

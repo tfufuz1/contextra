@@ -2,7 +2,7 @@
 //! Regression test for Tokenizer Pipeline Identity (P1), Snapshot Isolation (P4), and Tx Rollback (P5).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::inverted::{InvertedIndex, Language};
 use contextra_text::tokenizer::{GermanMorphTokenizer, Tokenizer};
 use contextra_types::{DocId, Result, TxId};

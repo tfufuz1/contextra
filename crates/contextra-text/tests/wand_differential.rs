@@ -4,7 +4,7 @@
 // ZWECK: Verifiziert Block-Max WAND Optimierung gegen naive, vollstaendige BM25-Berechnung ueber alle Dokumente.
 // INVARIANTEN: Zero-Panic Doctrine, deterministische Seeds (Regel 3: keine Systemzeit/Systemzufall), identische Rangfolge.
 
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::bm25::score_term;
 use contextra_text::inverted::InvertedIndex;
 use contextra_text::tokenizer::{DefaultTokenizer, Tokenizer};

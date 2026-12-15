@@ -13,12 +13,6 @@ pub enum Error {
     Corrupt(&'static str),
 }
 pub type Result<T> = core::result::Result<T, Error>;
-pub trait Clock: Send + Sync {
-    fn now_unix_ms(&self) -> u64;
-}
-pub trait Rng: Send {
-    fn next_u64(&mut self) -> u64;
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DocKey(pub u128); // From<u64> vorhanden, erhält 128-Bit-Fähigkeit
 

@@ -7,7 +7,7 @@
 use super::mock::MockStorage;
 use crate::inverted::{InvertedIndex, Language, TextIndexMetadata};
 use crate::tokenizer::{DefaultTokenizer, Tokenizer};
-use contextra_ports::{StorageEngine, TextIndex};
+use contextra_ports::StorageEngine;
 use contextra_types::{ContextraError, DocId, Result, TxId};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;

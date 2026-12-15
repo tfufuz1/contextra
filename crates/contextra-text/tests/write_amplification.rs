@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bytes::Bytes;
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::InvertedIndex;
 use contextra_types::{DocId, Result, TxId};
 use parking_lot::RwLock;

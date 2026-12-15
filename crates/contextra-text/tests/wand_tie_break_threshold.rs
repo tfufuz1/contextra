@@ -8,7 +8,7 @@
 // FILE-CONTEXT: WAND Tie-Break & Threshold Boundary Test (tests/wand_tie_break_threshold.rs).
 // ZWECK: Verifiziert, dass WAND bei Score-Gleichstand an der k-ten Abbruchschwelle deterministisch nach aufsteigender DocId sortiert, exakt mit dem Brute-Force-Referenzergebnis uebereinstimmt und keine Dokumente durch accum_max_score > threshold faelschlich verwirft.
 
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::inverted::InvertedIndex;
 use contextra_types::{DocId, Result, TxId};
 use std::collections::BTreeMap;

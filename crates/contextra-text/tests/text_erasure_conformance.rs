@@ -8,7 +8,7 @@ use contextra_ports::erasure::{
 };
 use contextra_ports::gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
 use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::{InvertedIndex, TextErasure, TextErasureConfig, TextTxSource};
 use contextra_types::{
     DocId, EraseTarget, ErasureError, ErasureId, LayerErrorKind, LayerProgress, RequestContext,

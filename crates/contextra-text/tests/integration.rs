@@ -5,6 +5,7 @@
 
 #[path = "alloc_profiler.rs"]
 mod alloc_profiler;
+#[cfg(feature = "types-compat")]
 #[path = "analyzer_golden.rs"]
 mod analyzer_golden;
 #[path = "audit_inspection.rs"]
@@ -19,6 +20,7 @@ mod bm25_reference_values;
 mod bm25f_field_weighting;
 #[path = "concurrent_metadata.rs"]
 mod concurrent_metadata;
+#[cfg(feature = "types-compat")]
 #[path = "corrupt_blobs.rs"]
 mod corrupt_blobs;
 #[path = "domain_compound_integration.rs"]

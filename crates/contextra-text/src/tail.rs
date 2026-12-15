@@ -107,9 +107,65 @@ impl TextTail {
             let count = tf.entry(term).or_insert(0);
             *count = count.saturating_add(1);
         }
+        self.insert_counts(slot, analysis.doc_len, tf)
+    }
+
+    /// Baut einen Tail aus gespeicherten `CSG2`-Postings neu auf, ohne den Rohtext zu
+    /// analysieren (B-26).
+    ///
+    /// Eingabe je Segment sind `(Dokumentlängen, Postings)`, wie sie
+    /// `contextra_store::csg2::decode_csg2_text` liefert; beide nach Slot strikt aufsteigend.
+    /// `include` filtert tote oder nicht sichtbare Slots. Ein späteres [`TextTail::insert`]
+    /// desselben Dokuments (WAL-Replay) ist [`InsertOutcome::Unchanged`].
+    ///
+    /// Der Aufrufer muss sicherstellen, dass die Segmente mit dem aktuellen
+    /// [`ANALYZER_VERSION`](crate::analyzer::ANALYZER_VERSION) erzeugt wurden; die Terme
+    /// selbst verraten das nicht.
+    ///
+    /// # Errors
+    /// Es entsteht nie ein Teilzustand, weil bei Fehlern kein Tail zurückkommt:
+    /// [`TextError::Corrupt`] bei ungültigen Segmentlisten (siehe
+    /// [`SegmentPostings::from_decoded`]), [`TextError::StateConflict`], wenn zwei Segmente
+    /// denselben Slot mit verschiedenem Inhalt führen, [`TextError::CapacityExceeded`] an den
+    /// Grenzen von `limits`.
+    pub fn from_frozen<'a>(
+        limits: TextTailLimits,
+        segments: impl IntoIterator<Item = (&'a [(ChunkSlot, u32)], &'a FrozenPostings)>,
+        include: impl Fn(ChunkSlot) -> bool,
+    ) -> Result<Self> {
+        let mut out = Self::new(limits);
+        for (doc_lengths, postings) in segments {
+            let segment = SegmentPostings::from_decoded(doc_lengths, postings)?;
+            // Die invertierten Listen zurück auf `Slot -> (Term -> tf)` drehen.
+            let mut docs: BTreeMap<u32, (u32, BTreeMap<&Term, u32>)> = segment
+                .lengths
+                .iter()
+                .filter(|&&(slot, _)| include(ChunkSlot(slot)))
+                .map(|&(slot, len)| (slot, (len, BTreeMap::new())))
+                .collect();
+            for (term, list) in &segment.postings {
+                for &(slot, tf) in list {
+                    if let Some((_, terms)) = docs.get_mut(&slot) {
+                        terms.insert(term, tf);
+                    }
+                }
+            }
+            for (slot, (len, terms)) in docs {
+                out.insert_counts(ChunkSlot(slot), len, terms)?;
+            }
+        }
+        Ok(out)
+    }
+
+    fn insert_counts(
+        &mut self,
+        slot: ChunkSlot,
+        len: u32,
+        tf: BTreeMap<&Term, u32>,
+    ) -> Result<InsertOutcome> {
         let entry = DocEntry {
-            len: analysis.doc_len,
-            digest: digest(analysis.doc_len, &tf),
+            len,
+            digest: digest(len, &tf),
         };
         let index = slot.0 as usize;
         if let Some(Some(old)) = self.docs.get(index) {
@@ -418,5 +474,94 @@ impl PostingSource for SegmentPostings {
             return None;
         };
         self.lengths.get(at).map(|&(_, len)| len)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod neuaufbau_tests {
+    use super::*;
+    use crate::analyzer::{analyze, AnalyzerConfig};
+
+    fn analysis(text: &str) -> Analysis {
+        let mut out = Analysis::default();
+        analyze(text, &AnalyzerConfig::default(), &mut out).expect("analyze");
+        out
+    }
+
+    fn gefuellt(texte: &[(u32, &str)]) -> TextTail {
+        let mut tail = TextTail::new(TextTailLimits::default());
+        for &(slot, text) in texte {
+            tail.insert(ChunkSlot(slot), &analysis(text))
+                .expect("insert");
+        }
+        tail
+    }
+
+    const TEXTE: &[(u32, &str)] = &[
+        (0, "Der Speicher ist dauerhaft und dauerhaft"),
+        (2, ""),
+        (5, "Volltextsuche im Speicher"),
+    ];
+
+    #[test]
+    fn neuaufbau_aus_postings_gleicht_der_analyse_und_replay_bleibt_idempotent() {
+        let original = gefuellt(TEXTE);
+        let (postings, lengths) = original.freeze(|_| true);
+        let mut neu = TextTail::from_frozen(
+            TextTailLimits::default(),
+            [(lengths.as_slice(), &postings)],
+            |_| true,
+        )
+        .expect("Neuaufbau");
+        assert_eq!(neu.freeze(|_| true), (postings, lengths));
+        assert_eq!(neu.totals(), original.totals());
+        assert_eq!(neu.approx_bytes(), original.approx_bytes());
+        for &(slot, text) in TEXTE {
+            assert!(matches!(
+                neu.insert(ChunkSlot(slot), &analysis(text)),
+                Ok(InsertOutcome::Unchanged)
+            ));
+        }
+    }
+
+    #[test]
+    fn neuaufbau_filtert_und_vereint_segmente() {
+        let (p1, l1) = gefuellt(TEXTE.get(..2).unwrap_or_default()).freeze(|_| true);
+        // Slot 2 liegt in beiden Segmenten mit gleichem Inhalt.
+        let (p2, l2) = gefuellt(TEXTE.get(1..).unwrap_or_default()).freeze(|_| true);
+        let neu = TextTail::from_frozen(
+            TextTailLimits::default(),
+            [(l1.as_slice(), &p1), (l2.as_slice(), &p2)],
+            |slot| slot.0 != 0,
+        )
+        .expect("Neuaufbau");
+        assert_eq!(
+            neu.freeze(|_| true),
+            gefuellt(TEXTE.get(1..).unwrap_or_default()).freeze(|_| true)
+        );
+    }
+
+    #[test]
+    fn neuaufbau_lehnt_widerspruch_korruption_und_limit_ab() {
+        let (p1, l1) = gefuellt(&[(1, "alpha")]).freeze(|_| true);
+        let (p2, l2) = gefuellt(&[(1, "beta")]).freeze(|_| true);
+        let widerspruch = TextTail::from_frozen(
+            TextTailLimits::default(),
+            [(l1.as_slice(), &p1), (l2.as_slice(), &p2)],
+            |_| true,
+        );
+        assert!(matches!(widerspruch, Err(TextError::StateConflict(1))));
+
+        let ohne_laenge =
+            TextTail::from_frozen(TextTailLimits::default(), [(&[][..], &p1)], |_| true);
+        assert!(matches!(ohne_laenge, Err(TextError::Corrupt(_))));
+
+        let limits = TextTailLimits {
+            max_slots: 1,
+            ..TextTailLimits::default()
+        };
+        let zu_gross = TextTail::from_frozen(limits, [(l1.as_slice(), &p1)], |_| true);
+        assert!(matches!(zu_gross, Err(TextError::CapacityExceeded { .. })));
     }
 }

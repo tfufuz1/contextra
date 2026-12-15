@@ -9,7 +9,7 @@ use contextra_ports::erasure::{
 };
 use contextra_ports::gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
 use contextra_ports::scanner::{LayerScanner, ScanTechnique, WitnessLayer};
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::{InvertedIndex, TextErasure, TextErasureConfig, TextScanner, TextTxSource};
 use contextra_types::{
     DocId, EraseTarget, ErasureError, ErasureId, LayerProgress, RequestContext, Result, Seq,

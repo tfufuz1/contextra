@@ -5,7 +5,7 @@
 //! snapshot isolation, and laziness using `MockStorage`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::{Bm25CandidateStream, InvertedIndex, DEFAULT_STREAM_BATCH_SIZE};
 use contextra_types::{DocId, Result, TxId, MAX_SEARCH_K};
 use parking_lot::RwLock;

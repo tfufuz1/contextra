@@ -35,18 +35,22 @@ pub mod memory_index;
 pub mod traits;
 pub mod types;
 
-pub use contract::{Clock, DocKey, Epoch, Error as ContractError, Result as ContractResult, Rng};
+#[cfg(feature = "types-compat")]
+pub use contextra_ports::{Clock, Rng};
+pub use contract::{DocKey, Epoch, Error as ContractError, Result as ContractResult};
 
 pub use error::{Result as LocalResult, TextError};
 pub use memory_index::{CompactStats, MemoryTextIndex};
 pub use traits::{Index, Maintain};
-pub use types::{DocId as LocalDocId, TextHit, MAX_SEARCH_K as LOCAL_MAX_SEARCH_K};
+pub use types::{TextHit, MAX_SEARCH_K as LOCAL_MAX_SEARCH_K};
 
 pub mod analyzer;
 pub mod bm25;
 pub mod domain;
 #[cfg(feature = "types-compat")]
 pub mod erasure;
+#[cfg(feature = "types-compat")]
+pub mod format8;
 #[cfg(feature = "types-compat")]
 pub mod inverted;
 pub mod morphology;
@@ -86,14 +90,14 @@ pub use tail::{
 pub use tokenizer::{DefaultTokenizer, GermanMorphTokenizer, Tokenizer};
 
 #[cfg(feature = "types-compat")]
-use contextra_ports::{TextIndex, TextIndexStats};
+use contextra_ports::TextIndexStats;
 #[cfg(feature = "types-compat")]
 use contextra_types::{DocId, Result, ScoredDocument, TxId};
 
 // ANCHOR[contextra-text:LIB-001]
 /// Berechnet Begriffsgewichte und wendet die Standard-BM25-Relevanzbewertung an.
 ///
-/// `Bm25Scorer` fungiert als primäre Integrationsfassade für den Port [`TextIndex`].
+/// `Bm25Scorer` fungiert als Integrationsfassade der Textschicht.
 /// Alle Operationen (Suche, Einfügen, Löschen, Transaktions-Commit/-Rollback) werden
 /// direkt an den internen [`InvertedIndex`] delegiert.
 ///
@@ -125,7 +129,7 @@ impl<S: contextra_ports::StorageEngine> Bm25Scorer<S> {
 }
 
 #[cfg(feature = "types-compat")]
-impl<S: contextra_ports::StorageEngine> TextIndex for Bm25Scorer<S> {
+impl<S: contextra_ports::StorageEngine> Bm25Scorer<S> {
     // ANCHOR[contextra-text:LIB-003]
     /// Führt eine Volltextsuche anhand der Query aus und liefert bis zu `k` Treffer.
     ///
@@ -133,7 +137,7 @@ impl<S: contextra_ports::StorageEngine> TextIndex for Bm25Scorer<S> {
     /// 1. Tokenisierung der Anfrage mit dem Standard-Tokenizer.
     /// 2. Ermittlung der Kandidaten und Bewertung per BM25.
     /// 3. Sortierung nach Relevanzwert (absteigend) und DocId (aufsteigend bei Gleichstand).
-    async fn search(&self, query: &str, k: usize) -> Result<Vec<ScoredDocument>> {
+    pub async fn search(&self, query: &str, k: usize) -> Result<Vec<ScoredDocument>> {
         self.index.search(query, k).await
     }
 
@@ -142,7 +146,12 @@ impl<S: contextra_ports::StorageEngine> TextIndex for Bm25Scorer<S> {
     ///
     /// Snapshot-Isolation wird garantiert, indem nur Einträge berücksichtigt werden,
     /// deren Sequenznummer kleiner oder gleich `seq_no` ist.
-    async fn search_at(&self, query: &str, k: usize, seq_no: u64) -> Result<Vec<ScoredDocument>> {
+    pub async fn search_at(
+        &self,
+        query: &str,
+        k: usize,
+        seq_no: u64,
+    ) -> Result<Vec<ScoredDocument>> {
         self.index.search_at(query, k, seq_no).await
     }
 
@@ -152,50 +161,55 @@ impl<S: contextra_ports::StorageEngine> TextIndex for Bm25Scorer<S> {
     /// # Ablauf
     /// 1. Tokenisierung und Ermittlung von Termfrequenzen und Dokumentlänge.
     /// 2. Vorbereitung der Änderungen im Transaktions-Staging-Puffer.
-    async fn insert(&self, tx: TxId, id: DocId, text: &str) -> Result<()> {
+    pub async fn insert(&self, tx: TxId, id: DocId, text: &str) -> Result<()> {
         self.index.insert(tx, id, text).await
     }
 
     // ANCHOR[contextra-text:LIB-006]
     /// Markiert ein Dokument unter der Transaktions-ID `tx` als gelöscht (Tombstone).
-    async fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
+    pub async fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
         self.index.delete(tx, id).await
     }
 
     // ANCHOR[contextra-text:LIB-007]
     /// Schreibt alle für Transaktion `tx` vorgemerkten Änderungen dauerhaft in die Storage-Engine.
-    async fn commit(&self, tx: TxId) -> Result<()> {
+    pub async fn commit(&self, tx: TxId) -> Result<()> {
         self.index.commit(tx).await
     }
 
     // ANCHOR[contextra-text:LIB-008]
     /// Verwirft alle für die Transaktion `tx` im Speicher gepufferten Änderungen.
-    async fn rollback(&self, tx: TxId) -> Result<()> {
+    pub async fn rollback(&self, tx: TxId) -> Result<()> {
         self.index.rollback(tx).await
     }
 
     // ANCHOR[contextra-text:LIB-009]
     /// Führt einen Rollback aller Transaktionen bis einschließlich `tx_id` aus.
-    async fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
+    pub async fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
         self.index.rollback_to_tx(tx_id).await
     }
 
     // ANCHOR[contextra-text:LIB-010]
     /// Liefert die höchste im Index registrierte Transaktions-ID.
-    async fn last_tx_id(&self) -> Result<TxId> {
+    pub async fn last_tx_id(&self) -> Result<TxId> {
         self.index.last_tx_id().await
     }
 
     // ANCHOR[contextra-text:LIB-011]
     /// Liefert die Gesamtzahl aktiver Dokumente im Index.
-    async fn len(&self) -> usize {
+    pub async fn len(&self) -> usize {
         self.index.len().await
     }
 
     // ANCHOR[contextra-text:LIB-012]
     /// Liefert statistische Kennzahlen über den Textindex (z. B. Dokumentenanzahl, Terme).
-    async fn stats(&self) -> Result<TextIndexStats> {
+    pub async fn stats(&self) -> Result<TextIndexStats> {
         self.index.stats().await
+    }
+
+    /// `true`, wenn der Index kein Dokument enthält.
+    pub async fn is_empty(&self) -> bool {
+        self.len().await == 0
     }
 }
 

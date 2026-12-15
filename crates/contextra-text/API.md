@@ -15,7 +15,7 @@
 | Feature | IST (`Cargo.toml`) | SOLL (`docs/SPEC.md` & `DEC-02`) |
 | --- | --- | --- |
 | `default` | `["std", "types-compat"]` | unverändert |
-| `types-compat` | `["dep:contextra-types", "dep:contextra-ports"]` | kanonisches Gate für die Port-Welt (`inverted`, `wand`, `stream`, `Bm25Scorer`) |
+| `types-compat` | `["dep:contextra-ports", "dep:roaring"]` | kanonisches Gate für die Port-Welt (`inverted`, `wand`, `stream`, `tail`, `format8`, `Bm25Scorer`); `contextra-types` ist immer eingebunden |
 | `docid-128` | `["contextra-types?/docid-128"]` (128-Bit-Delta-Varint in `posting_list.rs`; Bytes für IDs ≤ `u64::MAX` identisch) | umgesetzt |
 | `inspect` | `[]` | Gate für `KeyInspection` / `MemoryTextIndex::inspect_*` |
 | `bm25f` | `[]` (ohne `cfg`-Wirkung) | echtes Gate für `BM25F`, `FieldWeight`, `FieldId`, `score_term_bm25f` |
@@ -29,11 +29,11 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 | --- | --- | --- | --- | --- | --- |
 | `contract::DocKey` | `struct DocKey(pub u128)`; `From<u64>`, `From<u128>` | – | `Copy + Send + Sync + Ord + Hash` | – | – |
 | `contract::Epoch` | `struct Epoch(pub u64)` | monotone Sichtbarkeitsmarke | `Copy + Send + Sync` | – | – |
-| `contract::{Clock, Rng}` | `trait Clock: Send + Sync { fn now_unix_ms(&self) -> u64 }`; `trait Rng: Send { fn next_u64(&mut self) -> u64 }` | – | wie Bounds | Determinismus (`R-3`) | – |
+| `Clock`, `Rng` | Re-Export aus `contextra-ports` (unter `types-compat`) | – | wie in `contextra-ports` | Determinismus (`R-3`) | – |
 | `contract::{Error, Result}` | `#[non_exhaustive] enum Error { InvalidInput(&'static str), CapacityExceeded { requested, maximum }, Io(io::Error), StateConflict(&'static str), Corrupt(&'static str) }` | eingefroren; im Crate ungenutzt | `Send + Sync` | – | – |
 | `error::{TextError, Result<T>}` | `#[non_exhaustive] enum TextError { InvalidInput(String), Text(String), CapacityExceeded { requested, maximum }, Storage(String), Serialization(String), Io(io::Error), Internal(String) }` | Kern-Welt-Fehler; `From` ⇄ `ContextraError` unter `types-compat` | `Send + Sync` | – | – |
 | `traits::{Index<Id, Query: ?Sized>, Maintain}` | `Index`: `insert(&mut self, id, &[u8])`, `remove(&mut self, &id)`, `search(&self, &Query, usize) -> Result<Vec<Self::Hit>>`; `Maintain`: `compact(&mut self)`, `vacuum(&mut self)` | eingefroren; `compact` gibt Tombstone-Postings im RAM frei | Lesen `&self`, Schreiben `&mut self` | – | – |
-| `types::{DocId, TextHit, MAX_SEARCH_K}` | `DocId(pub u64)` bzw. `u128` unter `docid-128`; `TextHit { pub doc_id: DocId, pub score: f32 }`; `MAX_SEARCH_K = 10_000` | **SOLL (`DEC-03`):** fail-closed Konvertierung ohne trunkierende `as`-Casts | `Send + Sync` | – | – |
+| `types::{DocId, TextHit, MAX_SEARCH_K}` | `DocId` = `contextra_types::DocId`; `TextHit { pub doc_id: DocId, pub score: f32 }`; `MAX_SEARCH_K = 10_000` | – | `Send + Sync` | – | – |
 | `memory_index::{MemoryTextIndex, IndexSnapshot, CompactStats, MAX_DOC_BYTES, MAX_DOC_TERMS, MAX_POSTINGS_PER_TERM}` | `new()`, `with_tokenizer(Arc<dyn Tokenizer>)`, `snapshot() -> Arc<IndexSnapshot>`, `current_epoch()`, `impl Index<DocKey, str>`, `impl Index<DocId, str>`, `impl Maintain` | `payload` UTF-8, ≤ `MAX_DOC_BYTES` (10 MiB), ≤ `MAX_DOC_TERMS` (1M), ≤ `MAX_POSTINGS_PER_TERM` (10M); **SOLL (`DEC-04`/`05`):** Update bereinigt alte Terme via `forward`, `IndexSnapshot`-Felder privat | `Send + Sync`; Lesen O(1) `Arc`-Klon unter `RwLock`-Read | RAM-only, deterministisch (Score ↓, `DocId` ↑) | – |
 | `memory_index::{KeyInspection, inspect_*}` | nur `#[cfg(feature = "inspect")]` | Rohsicht für Audit-Tests | `Send + Sync` | – | – |
 | `bm25::{BM25, BM25_K1, BM25_B, score_term, score_term_with_params}` | `BM25::new(k1, b) -> Result<Self>`; `score_term(&self, tf, doc_len, avg_doc_len, df, n) -> f32` | `k1 ≥ 0`, `b ∈ [0, 1]`, ¬NaN, sonst `InvalidInput` | `Copy`, rein | deterministisch (`f32`) | – |
@@ -46,7 +46,7 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 ### 3.2 Port-Welt (`#[cfg(feature = "types-compat")]`, Default aktiv)
 | Pfad | Signatur | Vor-/Nachbedingung · Fehler | Concurrency | Durability/Determinismus | Konsument |
 | --- | --- | --- | --- | --- | --- |
-| `inverted::InvertedIndex<S: StorageEngine>` | `new(Arc<S>, &str)`, `new_with_language(Arc<S>, &str, Language)`, `try_new_with_language(...) -> Result<Self>` (SOLL), `with_tokenizer(self, Arc<dyn Tokenizer>)`, `load_stats(&self)`, `upsert_document(&self, TxId, DocId, &str)`, `delete_document(&self, TxId, DocId)`, `search_bm25(&self, &str, usize, Option<u64>)`, `scope_keys_for(&self, DocId)`, `resolve_tombstones`, `impl TextIndex` | `text/query.len() ≤ MAX_TEXT_BYTES` (10 MiB); `k` auf `MAX_SEARCH_K` (1000) geklemmt; **SOLL (`R-02a`):** In-RAM Tombstone-Set (`0` LSM-Scans in `wand.rs`); **SOLL (`R-02b`):** `DeltaPostingBuffer` ($O(1)$ Insert, Batch-Merge zu `plb:` ab `≥ 4_096` Postings / `flush` / `compact`); **SOLL (`R-02c`):** Staging-Buffer bis `commit(tx)` | `Clone` teilt Zustand per `Arc`; `Send + Sync + 'static`; Lock-Hierarchie `SPEC.md §5` (nie über `.await` außer `CommitGate`) | Dauerhaft erst nach `StorageEngine::commit(tx)`; deterministisch (Score ↓, `DocId` ↑) | **ENG** (`collection/mod.rs`, `transaction/*`, `maintenance.rs`) |
+| `inverted::InvertedIndex<S: StorageEngine>` | `new(Arc<S>, &str)`, `new_with_language(Arc<S>, &str, Language)`, `try_new_with_language(...) -> Result<Self>` (SOLL), `with_tokenizer(self, Arc<dyn Tokenizer>)`, `load_stats(&self)`, `upsert_document(&self, TxId, DocId, &str)`, `delete_document(&self, TxId, DocId)`, `search_bm25(&self, &str, usize, Option<u64>)`, `scope_keys_for(&self, DocId)`, `resolve_tombstones`, `search`/`search_at`/`insert`/`delete`/`commit`/`rollback`/`stats` als eigene Methoden (kein Port-Trait, B-11) | `text/query.len() ≤ MAX_TEXT_BYTES` (10 MiB); `k` auf `MAX_SEARCH_K` (1000) geklemmt; **SOLL (`R-02a`):** In-RAM Tombstone-Set (`0` LSM-Scans in `wand.rs`); **SOLL (`R-02b`):** `DeltaPostingBuffer` ($O(1)$ Insert, Batch-Merge zu `plb:` ab `≥ 4_096` Postings / `flush` / `compact`); **SOLL (`R-02c`):** Staging-Buffer bis `commit(tx)` | `Clone` teilt Zustand per `Arc`; `Send + Sync + 'static`; Lock-Hierarchie `SPEC.md §5` (nie über `.await` außer `CommitGate`) | Dauerhaft erst nach `StorageEngine::commit(tx)`; deterministisch (Score ↓, `DocId` ↑) | **ENG** (`collection/mod.rs`, `transaction/*`, `maintenance.rs`) |
 | `inverted::Language` | `enum { English, German, Custom }`; `from_iso(&str) -> Self` | **SOLL (`DEC-14`):** `meta:analyzer` bei erster Tx persistiert | `Send + Sync` | – | **ENG** (`lib.rs` Re-Export!) |
 | `inverted::TextIndexMetadata` | `struct { pub total_docs: u64, pub total_terms: u64, pub sum_doc_lens: u64 }` (SOLL `CTM2`, 28 B) | **SOLL (`R-7`):** binärer LE-Codec `CTM2` statt `bincode` (+ V1-Read-Only-Fallback) | `Send + Sync` | **Persistenzformat** `meta:stats` | – |
 | `wand::{block_max_wand_search, WandSearchResult, BoundedTopK}` | `block_max_wand_search(...) -> Result<WandSearchResult>`; `BoundedTopK` | **SOLL (`R-02a`):** prüft In-RAM Tombstone-Set ohne LSM-Scan; **SOLL:** Sichtbarkeit auf `pub(crate)` (nur Tests/`inspect`) | `Send` Future | deterministisch | – |
@@ -59,12 +59,12 @@ Workspace-Konsumenten (verifiziert per `rg`): **ENG** = `crates/contextra-engine
 | Symbol | Zweck | Annahmen dieses Crates |
 | --- | --- | --- |
 | `contextra_ports::StorageEngine` | Persistenz von `meta:stats`, `meta:analyzer`, `dl:`, `fw:`, `pl:`, `plb:`, `tbs:` | `put`/`delete(tx, …)` bis `commit(tx)` für fremde Leser unsichtbar; `get_at_seq`/`scan_prefix_at` liefern MVCC-Sicht bei `seq`; `commit(tx)` ist WAL-first-dauerhaft; `rollback_to_tx` verwirft alle `tx ≥ id`. |
-| `contextra_ports::{TextIndex, TextIndexStats}` | Port-Trait + Statistik (`num_documents`, `num_tokens`, `memory_usage_bytes`) | `memory_usage_bytes` liefert exakte Byte-Zählung des SIEVE-Caches (`R-02c`). |
+| `contextra_ports::TextIndexStats` | Statistik (`num_documents`, `num_tokens`, `memory_usage_bytes`) | `memory_usage_bytes` liefert exakte Byte-Zählung des SIEVE-Caches (`R-02c`). |
 | `contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId, Seq, MAX_SEARCH_K}` | Port-/Fehler-/ID-Typen | `ContextraError` ≤ 24 B (`R-6`); `DocId` 64 Bit (128 Bit mit `docid-128`); `MAX_SEARCH_K = 1_000`. |
 
 ### 4.2 Dritt-Crates
 - `bytes`, `itoa`, `regex`, `unicode-segmentation`, `serde`, `thiserror`, `parking_lot`, `tracing`, `blake3`, `futures`.
-- **`bincode` (`RUSTSEC-2025-0141`):** **Wird in `F1.5` (`R-7`) vollständig entfernt** und durch handgeschriebene Little-Endian-Codecs (`CTM2` 28 B, `CTF2`) + V1-Read-Only-Decoder ersetzt.
+- **`bincode` (`RUSTSEC-2025-0141`):** entfernt (B-03); `src/wire.rs` schreibt das Layout bytegleich.
 
 ## 5. Stabilitäts- & Breaking-Change-Regeln
 | Klasse | Symbole / Formate | Regel |

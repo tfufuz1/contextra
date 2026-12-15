@@ -5,7 +5,7 @@
 //! Ring LAB / Testbereich.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use contextra_ports::{BoxFuture, StorageEngine, StorageStats, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine, StorageStats};
 use contextra_text::morphology::{
     normalize_umlauts, GermanCompoundSplitter, MorphologicalTokenizer,
 };

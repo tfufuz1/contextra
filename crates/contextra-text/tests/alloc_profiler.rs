@@ -6,7 +6,6 @@
 // Profiling-Harness: misst reale Wanduhrzeit ausschließlich für die Ausgabe (keine Assertion darauf).
 #![allow(clippy::disallowed_methods)]
 
-use contextra_ports::TextIndex;
 use contextra_text::inverted::{InvertedIndex, Language};
 use contextra_text::tokenizer::{DefaultTokenizer, GermanMorphTokenizer, Tokenizer};
 use contextra_types::{DocId, TxId};

@@ -94,7 +94,7 @@ fn inspect_umlaut_bimap() {
 // Testfall `test_b3_avgdl_consistency_100_insert_50_delete`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[tokio::test]
 async fn test_b3_avgdl_consistency_100_insert_50_delete() -> contextra_types::Result<()> {
-    use contextra_ports::{StorageEngine, TextIndex};
+    use contextra_ports::StorageEngine;
     use contextra_text::inverted::InvertedIndex;
     use contextra_text::tokenizer::DefaultTokenizer;
     use contextra_types::{DocId, TxId};
@@ -357,7 +357,7 @@ fn test_b6_morphology_idempotency_and_proper_nouns() {
 // Testfall `test_b5_wand_vs_bruteforce_1000_docs_3_terms`: Prüft das Verhalten und Invarianten der Textverarbeitung.
 #[tokio::test]
 async fn test_b5_wand_vs_bruteforce_1000_docs_3_terms() -> contextra_types::Result<()> {
-    use contextra_ports::{StorageEngine, TextIndex};
+    use contextra_ports::StorageEngine;
     use contextra_text::bm25::score_term;
     use contextra_text::inverted::InvertedIndex;
     use contextra_text::tokenizer::DefaultTokenizer;

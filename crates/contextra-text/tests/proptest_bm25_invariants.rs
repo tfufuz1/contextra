@@ -2,7 +2,7 @@
 //! Property-based tests for BM25 score invariants and tombstone isolation.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use contextra_ports::{BoxFuture, StorageEngine, TextIndex};
+use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_text::bm25::score_term;
 use contextra_text::tokenizer::{DefaultTokenizer, Tokenizer};
 use contextra_text::InvertedIndex;

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use contextra_ports::gate::ReadGate;
-use contextra_ports::{StorageEngine, TextIndex, TextIndexStats};
+use contextra_ports::{StorageEngine, TextIndexStats};
 use contextra_types::TenantId;
 use contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId, MAX_SEARCH_K};
 /// Lesesperre samt Mandant und Kollektionsname für die Löschschicht.
@@ -749,8 +749,9 @@ impl<S: StorageEngine> InvertedIndex<S> {
     }
 }
 
-impl<S: StorageEngine> TextIndex for InvertedIndex<S> {
-    async fn search(&self, query: &str, k: usize) -> Result<Vec<ScoredDocument>> {
+impl<S: StorageEngine> InvertedIndex<S> {
+    /// Sucht die besten `k` Treffer.
+    pub async fn search(&self, query: &str, k: usize) -> Result<Vec<ScoredDocument>> {
         let results = self.search_bm25(query, k, None).await?;
         Ok(results
             .into_iter()
@@ -762,7 +763,12 @@ impl<S: StorageEngine> TextIndex for InvertedIndex<S> {
     ///
     /// Snapshot isolation is preserved by delegating to `search_bm25_at()`, which uses
     /// `scan_prefix_at()` and `get_at_seq()` on the underlying `StorageEngine`.
-    async fn search_at(&self, query: &str, k: usize, seq_no: u64) -> Result<Vec<ScoredDocument>> {
+    pub async fn search_at(
+        &self,
+        query: &str,
+        k: usize,
+        seq_no: u64,
+    ) -> Result<Vec<ScoredDocument>> {
         let results = self.search_bm25(query, k, Some(seq_no)).await?;
         Ok(results
             .into_iter()
@@ -770,37 +776,45 @@ impl<S: StorageEngine> TextIndex for InvertedIndex<S> {
             .collect())
     }
 
-    async fn insert(&self, tx: TxId, id: DocId, text: &str) -> Result<()> {
+    /// Fügt ein Dokument in Transaktion `tx` ein.
+    pub async fn insert(&self, tx: TxId, id: DocId, text: &str) -> Result<()> {
         self.upsert_document(tx, id, text).await
     }
 
-    async fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
+    /// Entfernt ein Dokument in Transaktion `tx`.
+    pub async fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
         self.delete_document(tx, id).await
     }
 
-    async fn commit(&self, tx: TxId) -> Result<()> {
+    /// Schreibt Statistik und Transaktion fest.
+    pub async fn commit(&self, tx: TxId) -> Result<()> {
         self.commit_stats(tx).await?;
         self.storage.commit(tx).await
     }
 
-    async fn rollback(&self, tx: TxId) -> Result<()> {
+    /// Verwirft die Transaktion.
+    pub async fn rollback(&self, tx: TxId) -> Result<()> {
         self.rollback_stats(tx).await?;
         self.storage.rollback(tx).await
     }
 
-    async fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
+    /// Setzt auf den Stand von `tx_id` zurück.
+    pub async fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
         self.storage.rollback_to_tx(tx_id).await
     }
 
-    async fn last_tx_id(&self) -> Result<TxId> {
+    /// Höchste bekannte Transaktions-ID.
+    pub async fn last_tx_id(&self) -> Result<TxId> {
         self.storage.last_tx_id().await
     }
 
-    async fn len(&self) -> usize {
+    /// Anzahl der Dokumente.
+    pub async fn len(&self) -> usize {
         usize::try_from(self.total_docs.load(Ordering::Acquire)).unwrap_or(usize::MAX)
     }
 
-    async fn stats(&self) -> Result<TextIndexStats> {
+    /// Kennzahlen des Index.
+    pub async fn stats(&self) -> Result<TextIndexStats> {
         let meta_key = self.key("meta:stats");
         let meta = if let Some(bytes) = self.storage.get(&meta_key).await? {
             crate::wire::decode_metadata(&bytes)
@@ -814,5 +828,10 @@ impl<S: StorageEngine> TextIndex for InvertedIndex<S> {
             num_tokens: usize::try_from(meta.total_tokens).unwrap_or(usize::MAX),
             memory_usage_bytes: 0,
         })
+    }
+
+    /// `true`, wenn der Index kein Dokument enthält.
+    pub async fn is_empty(&self) -> bool {
+        self.len().await == 0
     }
 }
