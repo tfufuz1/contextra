@@ -1,8 +1,7 @@
 // Benchmark: unwrap/expect and env::var for CRITERION_HOME/RUSTFLAGS permitted
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::disallowed_methods)]
 
-use contextra_simd::DistanceMetric as SimdDistanceMetric;
-use contextra_simd::{Dispatcher, SimdTarget};
+use contextra_simd::{Dispatcher, KernelMetric, SimdTarget};
 use contextra_vector::types::DistanceMetric as VectorDistanceMetric;
 use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
 use rand::rngs::StdRng;
@@ -43,20 +42,16 @@ fn bench_distances(c: &mut Criterion) {
         group.throughput(Throughput::Elements(dim as u64));
 
         for (name, vector_metric, simd_metric) in [
-            (
-                "cosine",
-                VectorDistanceMetric::Cosine,
-                SimdDistanceMetric::Cosine,
-            ),
+            ("cosine", VectorDistanceMetric::Cosine, KernelMetric::Cosine),
             (
                 "euclidean",
                 VectorDistanceMetric::Euclidean,
-                SimdDistanceMetric::Euclidean,
+                KernelMetric::Euclidean,
             ),
             (
                 "dot_product",
                 VectorDistanceMetric::DotProduct,
-                SimdDistanceMetric::DotProduct,
+                KernelMetric::DotProduct,
             ),
         ] {
             group.bench_function(format!("vector_public/{name}"), |bencher| {
@@ -83,13 +78,13 @@ fn bench_distances(c: &mut Criterion) {
             });
             group.bench_function(format!("simd_auto/{name}"), |bencher| {
                 bencher.iter(|| match simd_metric {
-                    SimdDistanceMetric::Cosine => dispatcher
+                    KernelMetric::Cosine => dispatcher
                         .cosine_distance(black_box(&a), black_box(&b))
                         .unwrap(),
-                    SimdDistanceMetric::Euclidean => dispatcher
+                    KernelMetric::Euclidean => dispatcher
                         .euclidean_distance(black_box(&a), black_box(&b))
                         .unwrap(),
-                    SimdDistanceMetric::DotProduct => dispatcher
+                    KernelMetric::DotProduct => dispatcher
                         .dot_product_distance(black_box(&a), black_box(&b))
                         .unwrap(),
                 })
@@ -97,13 +92,13 @@ fn bench_distances(c: &mut Criterion) {
             group.bench_function(format!("simd_scalar/{name}"), |bencher| {
                 let scalar = Dispatcher::new(SimdTarget::Scalar);
                 bencher.iter(|| match simd_metric {
-                    SimdDistanceMetric::Cosine => scalar
+                    KernelMetric::Cosine => scalar
                         .cosine_distance(black_box(&a), black_box(&b))
                         .unwrap(),
-                    SimdDistanceMetric::Euclidean => scalar
+                    KernelMetric::Euclidean => scalar
                         .euclidean_distance(black_box(&a), black_box(&b))
                         .unwrap(),
-                    SimdDistanceMetric::DotProduct => scalar
+                    KernelMetric::DotProduct => scalar
                         .dot_product_distance(black_box(&a), black_box(&b))
                         .unwrap(),
                 })
