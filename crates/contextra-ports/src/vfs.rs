@@ -456,6 +456,10 @@ impl<T: Vfs + ?Sized> Vfs for Arc<T> {
         (**self).len(path)
     }
 
+    fn set_readonly(&self, path: &Path) -> Result<()> {
+        (**self).set_readonly(path)
+    }
+
     fn list_dir(&self, path: &Path) -> Result<Vec<String>> {
         (**self).list_dir(path)
     }

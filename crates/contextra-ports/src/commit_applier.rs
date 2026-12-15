@@ -4,6 +4,8 @@
 //! übergibt ausschließlich [`DurableBatch`] an [`CommitApplier::apply_batch`] (total auf
 //! vom Aktor vorab geprüften Frames).
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use bytes::Bytes;
 use contextra_types::{
     CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, GenerationId,
@@ -400,26 +402,56 @@ pub trait CommitApplier: Send + Sync {
 }
 
 /// Standard-No-op-Applier für reine Store-Instanzen ohne angebundene Ring-3-Engine.
+///
+/// Er hält keine Sichten, merkt sich aber den höchsten angewendeten Stand, damit
+/// [`CommitApplier::freeze_at`] den Vertrag des Traits einhält (`Err` für noch nicht
+/// angewendete Sequenzen). Der Ausdruck `NoopCommitApplier` liefert jeweils eine neue,
+/// leere Instanz.
 #[derive(Debug, Default)]
-pub struct NoopCommitApplier;
+pub struct NoopCommitApplier {
+    applied_seq: AtomicU64,
+}
+
+/// Frische Instanz unter dem Typnamen: hält die Schreibweise `Arc::new(NoopCommitApplier)`
+/// aus der Zeit der Unit-Struct gültig. Jede Verwendung einer `const` erzeugt eine eigene
+/// Kopie, es gibt also keinen geteilten Zustand.
+#[allow(non_upper_case_globals, clippy::declare_interior_mutable_const)]
+pub const NoopCommitApplier: NoopCommitApplier = NoopCommitApplier {
+    applied_seq: AtomicU64::new(0),
+};
 
 impl CommitApplier for NoopCommitApplier {
     fn apply_batch(
         &self,
-        _batch: &DurableBatch,
+        batch: &DurableBatch,
     ) -> std::result::Result<(), ApplyInvariantViolation> {
+        // `fetch_max`: Replay eines älteren Frames setzt den Stand nicht zurück.
+        self.applied_seq
+            .fetch_max(batch.commit_seq.as_u64(), Ordering::AcqRel);
         Ok(())
     }
 
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
+        let angewendet = self.applied_seq.load(Ordering::Acquire);
+        if seq.as_u64() > angewendet {
+            return Err(ContextraError::Internal(
+                format!(
+                    "freeze_at({}) vor Anwendung; angewendet bis {angewendet}",
+                    seq.as_u64()
+                )
+                .into(),
+            ));
+        }
         Ok(FrozenViews {
             seq,
             collections: Vec::new(),
         })
     }
 
-    fn restore(&self, _views: &FrozenViews) -> Result<()> {
-        // Ausdrücklich ohne Sichten: der Noop-Applier hält keinen Zustand.
+    fn restore(&self, views: &FrozenViews) -> Result<()> {
+        // Ausdrücklich ohne Sichten: nur der Stand wird übernommen.
+        self.applied_seq
+            .fetch_max(views.seq.as_u64(), Ordering::AcqRel);
         Ok(())
     }
 }

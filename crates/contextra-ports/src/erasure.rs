@@ -85,8 +85,23 @@ impl Verdict {
 /// - For equal byte length, [`KeyPattern::Exact`] beats [`KeyPattern::Prefix`].
 /// - No matching rule means not in scope (`false`).
 #[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(try_from = "UngepruefterKeyScope")]
 pub struct KeyScope {
     rules: Vec<(KeyPattern, Verdict)>,
+}
+
+/// Ungeprüfte Serde-Form von [`KeyScope`]; Feldfolge wie dort, das Format bleibt gleich.
+#[derive(Deserialize)]
+struct UngepruefterKeyScope {
+    rules: Vec<(KeyPattern, Verdict)>,
+}
+
+impl TryFrom<UngepruefterKeyScope> for KeyScope {
+    type Error = ErasureError;
+
+    fn try_from(roh: UngepruefterKeyScope) -> Result<Self, Self::Error> {
+        Self::new(roh.rules)
+    }
 }
 
 impl KeyScope {
