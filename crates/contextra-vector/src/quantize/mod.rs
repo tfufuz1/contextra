@@ -437,8 +437,8 @@ impl ScalarQuantizer {
             ));
         }
 
-        let acc = match metric {
-            DistanceMetric::Cosine => {
+        let acc = match crate::distance::kernel_metric(metric)? {
+            contextra_simd::KernelMetric::Cosine => {
                 // For per-dimension scaling, we must dequantize each component
                 let mut dot = 0.0;
                 let mut norm_q_sq = 0.0;
@@ -464,12 +464,12 @@ impl ScalarQuantizer {
                     (1.0 - sim).max(0.0)
                 }
             }
-            DistanceMetric::Euclidean => {
+            contextra_simd::KernelMetric::Euclidean => {
                 let dist_sq =
                     euclidean_distance_sq_f32_u8(query, quantized, &self.inv_scales, &self.mins);
                 dist_sq.sqrt()
             }
-            DistanceMetric::DotProduct => {
+            contextra_simd::KernelMetric::DotProduct => {
                 let mut dot = 0.0;
                 for (((&qi, &qu8), &inv_s), &min_v) in query
                     .iter()
@@ -521,8 +521,8 @@ impl ScalarQuantizer {
             dist_sq += (v1 - v2).powi(2);
         }
 
-        let acc = match metric {
-            DistanceMetric::Cosine => {
+        let acc = match crate::distance::kernel_metric(metric)? {
+            contextra_simd::KernelMetric::Cosine => {
                 if norm_a_sq <= 0.0 || norm_b_sq <= 0.0 {
                     1.0
                 } else {
@@ -530,8 +530,8 @@ impl ScalarQuantizer {
                     (1.0 - sim).max(0.0)
                 }
             }
-            DistanceMetric::Euclidean => dist_sq.sqrt(),
-            DistanceMetric::DotProduct => -dot,
+            contextra_simd::KernelMetric::Euclidean => dist_sq.sqrt(),
+            contextra_simd::KernelMetric::DotProduct => -dot,
         };
         Ok(acc)
     }

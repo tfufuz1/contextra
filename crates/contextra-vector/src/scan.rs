@@ -66,13 +66,13 @@ impl VectorScanner {
         }
     }
 
-    /// Mappt `path` schreibgeschützt und durchsucht die Datei vollständig.
+    /// Liest `path` vollständig und durchsucht die Datei.
     pub fn scan_file(path: &Path, markers: &[&[f32]]) -> Result<ScanReport> {
-        let file = std::fs::File::open(path)
-            .map_err(|e| VectorError::Io(format!("VectorScanner open failed: {e}")))?;
-        let mapped = crate::persistence::mmap::map_file(&file)
-            .map_err(|e| VectorError::Io(format!("VectorScanner map failed: {e}")))?;
-        Ok(Self::scan_bytes(&mapped, markers))
+        let data = zeroize::Zeroizing::new(
+            std::fs::read(path)
+                .map_err(|e| VectorError::Io(format!("VectorScanner read failed: {e}")))?,
+        );
+        Ok(Self::scan_bytes(&data, markers))
     }
 
     /// Durchsucht alle gespeicherten Rohvektoren eines [`VectorWriter`] vollständig.

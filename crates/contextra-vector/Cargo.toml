@@ -32,8 +32,8 @@ blake3 = { workspace = true }
 loom = "0.7"
 
 [features]
-default = ["mmap"]
-# Speicherabbildung über `contextra-sys`; ohne Feature wird die Datei in den Heap gelesen.
+default = []
+# Opt-in: Speicherabbildung über `contextra-sys` statt `pread` mit Block-Cache (D-174).
 mmap = []
 
 [dev-dependencies]

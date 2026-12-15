@@ -463,38 +463,10 @@ pub(crate) fn append_v3_trailer(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-/// Verifies the v3 commit trailer and full-file Blake3 checksum.
-pub(crate) fn verify_v3_trailer(bytes: &[u8]) -> Result<()> {
-    let trailer_offset = verify_v3_trailer_frame(bytes)?;
-    let trailer_offset_u64 = crate::casting::to_u64(trailer_offset);
-    let payload = bytes.get(..trailer_offset).ok_or(VectorError::Corrupt {
-        section: crate::error::Section::Trailer,
-        offset: trailer_offset_u64,
-        kind: crate::error::CorruptKind::OutOfBounds,
-    })?;
-    let expected = blake3::hash(payload);
-    let checksum_slice =
-        bytes
-            .get(trailer_offset.saturating_add(16)..)
-            .ok_or(VectorError::Corrupt {
-                section: crate::error::Section::Trailer,
-                offset: trailer_offset_u64.saturating_add(16),
-                kind: crate::error::CorruptKind::OutOfBounds,
-            })?;
-    if checksum_slice != expected.as_bytes() {
-        return Err(VectorError::Corrupt {
-            section: crate::error::Section::Trailer,
-            offset: trailer_offset_u64.saturating_add(16),
-            kind: crate::error::CorruptKind::Checksum,
-        });
-    }
-    Ok(())
-}
-
 /// O(1)-Prüfung des V3/V4-Trailers ohne Hash: Commit-Magic und gespeicherte Länge.
 /// Liefert das Ende der Nutzdaten (= Beginn des Trailers).
-pub(crate) fn verify_v3_trailer_frame(bytes: &[u8]) -> Result<usize> {
-    if bytes.len() < HNSW_V3_TRAILER_SIZE {
+pub(crate) fn verify_v3_trailer_tail(trailer: &[u8], file_len: usize) -> Result<usize> {
+    if file_len < HNSW_V3_TRAILER_SIZE || trailer.len() != HNSW_V3_TRAILER_SIZE {
         return Err(VectorError::Corrupt {
             section: crate::error::Section::Trailer,
             offset: 0,
@@ -502,13 +474,8 @@ pub(crate) fn verify_v3_trailer_frame(bytes: &[u8]) -> Result<usize> {
         });
     }
 
-    let trailer_offset = bytes.len() - HNSW_V3_TRAILER_SIZE;
+    let trailer_offset = file_len - HNSW_V3_TRAILER_SIZE;
     let trailer_offset_u64 = crate::casting::to_u64(trailer_offset);
-    let trailer = bytes.get(trailer_offset..).ok_or(VectorError::Corrupt {
-        section: crate::error::Section::Trailer,
-        offset: trailer_offset_u64,
-        kind: crate::error::CorruptKind::Truncated,
-    })?;
     let magic_bytes: [u8; 8] = trailer
         .get(0..8)
         .and_then(|s| s.first_chunk().copied())
@@ -549,4 +516,21 @@ pub(crate) fn verify_v3_trailer_frame(bytes: &[u8]) -> Result<usize> {
         });
     }
     Ok(trailer_offset)
+}
+
+/// Ganzdatei-Prüfung eines Puffers: Rahmen und BLAKE3 über die Nutzdaten.
+#[cfg(test)]
+pub(crate) fn verify_v3_trailer(bytes: &[u8]) -> Result<()> {
+    let tail_start = bytes.len().saturating_sub(HNSW_V3_TRAILER_SIZE);
+    let tail = bytes.get(tail_start..).unwrap_or_default();
+    let end = verify_v3_trailer_tail(tail, bytes.len())?;
+    let payload = bytes.get(..end).unwrap_or_default();
+    if tail.get(16..) != Some(blake3::hash(payload).as_bytes().as_slice()) {
+        return Err(VectorError::Corrupt {
+            section: crate::error::Section::Trailer,
+            offset: crate::casting::to_u64(end).saturating_add(16),
+            kind: crate::error::CorruptKind::Checksum,
+        });
+    }
+    Ok(())
 }

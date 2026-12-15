@@ -6,6 +6,7 @@
 use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::DistanceMetric;
+use contextra_simd::KernelMetric;
 
 /// Raw integer sum components for u8 cosine similarity calculation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -37,12 +38,17 @@ pub fn validate_vector(vec: &[f32]) -> Result<()> {
     }
 }
 
+/// Kernel-Selektor zur Metrik. `DistanceMetric` ist `#[non_exhaustive]`: eine unbekannte
+/// Variante ist ein Fehler und wird nie still auf einen anderen Kernel abgebildet.
 #[inline]
-fn map_simd_metric(metric: DistanceMetric) -> contextra_simd::DistanceMetric {
+pub(crate) fn kernel_metric(metric: DistanceMetric) -> Result<KernelMetric> {
     match metric {
-        DistanceMetric::Cosine => contextra_simd::DistanceMetric::Cosine,
-        DistanceMetric::Euclidean => contextra_simd::DistanceMetric::Euclidean,
-        DistanceMetric::DotProduct => contextra_simd::DistanceMetric::DotProduct,
+        DistanceMetric::Cosine => Ok(KernelMetric::Cosine),
+        DistanceMetric::Euclidean => Ok(KernelMetric::Euclidean),
+        DistanceMetric::DotProduct => Ok(KernelMetric::DotProduct),
+        _ => Err(VectorError::InvalidInput(format!(
+            "nicht unterstützte Distanzmetrik: {metric:?}"
+        ))),
     }
 }
 
@@ -64,7 +70,7 @@ pub fn compute_distance(a: &[f32], b: &[f32], metric: DistanceMetric) -> Result<
 /// über `contextra-simd`.
 #[inline]
 pub fn compute_distance_trusted(a: &[f32], b: &[f32], metric: DistanceMetric) -> Result<f32> {
-    contextra_simd::compute_distance_trusted(a, b, map_simd_metric(metric)).map_err(map_simd_err)
+    contextra_simd::compute_distance_trusted(a, b, kernel_metric(metric)?).map_err(map_simd_err)
 }
 
 /// Berechnet die Distanz zwischen einem validierten `f32`-Vektor und rohen Little-Endian-`f32`-Bytes
@@ -75,7 +81,7 @@ pub fn compute_distance_f32_bytes_trusted(
     b_bytes: &[u8],
     metric: DistanceMetric,
 ) -> Result<f32> {
-    contextra_simd::compute_distance_f32_bytes_trusted(a, b_bytes, map_simd_metric(metric))
+    contextra_simd::compute_distance_f32_bytes_trusted(a, b_bytes, kernel_metric(metric)?)
         .map_err(map_simd_err)
 }
 

@@ -107,14 +107,14 @@ impl HnswIndexCore {
                 })?
             };
             if let Some(qq) = query_quantized {
-                q.symmetric_dist(qq, vector_bytes, self.cold.config.distance_metric)
+                q.symmetric_dist(qq, &vector_bytes, self.cold.config.distance_metric)
             } else {
-                q.asymmetric_dist(query_exact, vector_bytes, self.cold.config.distance_metric)
+                q.asymmetric_dist(query_exact, &vector_bytes, self.cold.config.distance_metric)
             }
         } else {
             crate::distance::compute_distance_f32_bytes_trusted(
                 query_exact,
-                vector_bytes,
+                &vector_bytes,
                 self.cold.config.distance_metric,
             )
         }
@@ -421,10 +421,7 @@ impl HnswIndexCore {
                 if let Some(mmap) = mmap_guard.as_ref() {
                     for i in 0..mmap_node_count {
                         if i != idx && !deleted.contains(i as u64) {
-                            let record = match mmap.get_node_record(i) {
-                                Ok(r) => r,
-                                Err(_) => continue,
-                            };
+                            let record = mmap.get_node_record(i)?;
                             let rec_layer = record.max_layer as usize;
                             if rec_layer > max_layer
                                 || (rec_layer == max_layer && best_node.is_none_or(|b| i < b))
@@ -461,9 +458,7 @@ impl HnswIndexCore {
                     if let Some(new_idx) = best_node {
                         let node_max_layer = if let Some(mmap) = mmap_guard.as_ref() {
                             if new_idx < mmap_node_count {
-                                mmap.get_node_record(new_idx)
-                                    .map(|r| r.max_layer as usize)
-                                    .unwrap_or(0)
+                                mmap.get_node_record(new_idx)?.max_layer as usize
                             } else {
                                 nodes
                                     .get(new_idx - mmap_node_count)

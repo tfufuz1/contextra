@@ -20,11 +20,23 @@ Der Baustein kann isoliert in beliebigen Rust-Systemen als eigenständige Vektor
 
 ## Features
 
-- `default = ["mmap", "ports-compat"]`
-- `mmap`: Snapshot-Zugriff per Memory-Mapping über `contextra-sys`.
-- `ports-compat`: Anbindung an `contextra-ports`/`contextra-types` (`VectorIndex`, Erasure-Adapter).
-- `docid-128`: 128-Bit-Dokument-IDs.
-- `partial-index-rebuild`: Partieller Rebuild, opt-in (VETO-F02).
+- `default = []`
+- `mmap` (Opt-in): Snapshot-Zugriff per Memory-Mapping über `contextra-sys`.
+
+## Lesepfad und Speichergrenzen (`D-174`)
+
+Ohne `mmap` liest `MmapIndex` die HNSW-Datei per `pread` über einen Block-Cache (4-KiB-Blöcke,
+S3-FIFO). Das Byte-Budget je geladener Datei steht in `HnswConfig::block_cache_bytes`
+(Standard 64 MiB, `0` schaltet den Cache ab); jeder Block wird mit 128 Byte Verwaltung angerechnet.
+`MmapIndex::cache_stats()` meldet Belegung, Treffer und Verdrängungen. Lesefehler werden
+weitergereicht und nicht gecacht.
+
+## Flat-Schwelle
+
+Der Standardwert von `VectorConfig::flat_threshold` (`FLAT_THRESHOLD_BY_BUDGET`) leitet die Grenze
+zwischen Flat-Scan und HNSW aus `DEFAULT_FLAT_BUDGET_BYTES` (30 720 000 Byte) ab:
+Budget / (Dimension × 4). Das sind 20 000 Vektoren bei 384, 10 000 bei 768 und 5 000 bei
+1536 Dimensionen. Ein expliziter Wert gilt weiterhin als Stückzahl.
 
 Distanzen werden über `contextra-simd` berechnet; der Crate selbst enthält kein `unsafe`.
 

@@ -336,3 +336,22 @@ fn freeze_skips_g1_and_from_frozen_restores_without_rebuild() {
         .unwrap();
     assert_eq!(hits.first().map(|h| h.0), Some(ChunkSlot(0)));
 }
+
+/// B-26(3): Ohne eigene Vorgabe folgt die Flat-Schwelle aus einem Byte-Budget
+/// (Vektoren × Dimension × 4), nicht aus einer Stückzahl: 30 720 000 B / 61 440 B = 500.
+#[test]
+#[allow(clippy::expect_used)]
+fn standard_flat_schwelle_ist_ein_byte_budget() {
+    let dim = 15_360;
+    let mut w = VectorWriter::new(VectorConfig {
+        tail_limit: 2,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    let vector = vec![1.0f32; dim];
+    for slot in 0..500 {
+        let outcome = w.insert(ChunkSlot(slot), &vector).expect("insert");
+        assert_eq!(outcome, InsertOutcome::Inserted, "Slot {slot}");
+    }
+    let outcome = w.insert(ChunkSlot(500), &vector).expect("insert");
+    assert_eq!(outcome, InsertOutcome::TailFull);
+}

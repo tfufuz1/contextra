@@ -123,10 +123,10 @@ fn sq8_distance(metric: DistanceMetric, q: &Query, code: &[u8], x: Sq8Params) ->
         + qp.lo * x.step * x.csum
         + qp.step * x.lo * qp.csum
         + qp.step * x.step * dc;
-    Ok(match metric {
-        DistanceMetric::Euclidean => q.norm_sq - 2.0 * dot + x.norm_sq,
-        DistanceMetric::DotProduct => -dot,
-        DistanceMetric::Cosine => {
+    Ok(match crate::distance::kernel_metric(metric)? {
+        contextra_simd::KernelMetric::Euclidean => q.norm_sq - 2.0 * dot + x.norm_sq,
+        contextra_simd::KernelMetric::DotProduct => -dot,
+        contextra_simd::KernelMetric::Cosine => {
             let denom = (q.norm_sq * x.norm_sq).sqrt();
             if denom <= f32::EPSILON {
                 1.0

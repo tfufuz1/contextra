@@ -569,3 +569,69 @@ fn test_verify_v3_trailer_rejects_corrupt_inputs() {
         })
     ));
 }
+
+/// Vergleichsstand eines Index: alle Rohbytes, Nachbarlisten und Suchergebnisse (bitgenau).
+type Fingerprint = (Vec<(u64, Vec<u8>, Vec<Vec<u32>>)>, Vec<Vec<(u32, u32)>>);
+
+fn fingerprint(
+    reader: MmapIndex,
+    config: crate::hnsw::HnswConfig,
+    queries: &[Vec<f32>],
+) -> crate::error::Result<Fingerprint> {
+    let mut nodes = Vec::new();
+    for i in 0..crate::casting::u64_to_usize(reader.header().node_count())? {
+        let rec = reader.get_node_record(i)?;
+        let mut layers = Vec::new();
+        for layer in 0..=usize::from(rec.max_layer) {
+            layers.push(reader.get_connections(&rec, layer)?);
+        }
+        nodes.push((rec.doc_id, reader.get_vector(&rec)?.to_vec(), layers));
+    }
+    let index = crate::hnsw::HnswIndex::try_new(config)?;
+    index.load_mmap_from_instance(reader)?;
+    let mut results = Vec::new();
+    for query in queries {
+        let hits = index.search_for_test(query, 10)?;
+        results.push(hits.iter().map(|(s, d)| (s.0, d.to_bits())).collect());
+    }
+    Ok((nodes, results))
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(12))]
+
+    /// B-13: Standardpfad (bzw. mmap mit Feature `mmap`) und `pread` mit jedem Cache-Budget
+    /// liefern bitgleiche Bytes und Suchergebnisse.
+    #[test]
+    fn lesepfade_sind_bitgleich(
+        vectors in proptest::collection::vec(
+            proptest::collection::vec(-10.0f32..10.0, 700),
+            20..60,
+        ),
+        quantize in proptest::bool::ANY,
+    ) {
+        use crate::hnsw::{HnswConfig, HnswIndex};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gleich.hnsw");
+        // 700 Dimensionen: f32-Vektoren (2800 B) laufen regelmäßig über Blockgrenzen.
+        let config = HnswConfig {
+            dimension: 700,
+            quantize,
+            distance_metric: crate::types::DistanceMetric::Euclidean,
+            ..Default::default()
+        };
+        let index = HnswIndex::try_new(config.clone()).unwrap();
+        for (i, v) in vectors.iter().enumerate() {
+            index.insert_sync(crate::types::ChunkSlot(i as u32), v).unwrap();
+        }
+        index.save(&path).unwrap();
+
+        let queries = &vectors[..5];
+        let reference = fingerprint(MmapIndex::open(&path).unwrap(), config.clone(), queries).unwrap();
+        for budget in [0, 3 * (BLOCK_SIZE + ENTRY_OVERHEAD), DEFAULT_BLOCK_CACHE_BYTES] {
+            let paged = MmapIndex::open_paged(&path, OpenMode::Full, budget).unwrap();
+            let got = fingerprint(paged, config.clone(), queries).unwrap();
+            proptest::prop_assert_eq!(&got, &reference, "Budget {}", budget);
+        }
+    }
+}

@@ -18,8 +18,29 @@ use crate::hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 use crate::publish::PublishCell;
 use crate::types::{layer_rng, ChunkSlot, DistanceMetric};
 
-/// Standard-Umschaltgrenze zwischen reinem Flat-Scan und HNSW+Tail (SPEC §8.3, `E-V1`).
-pub const DEFAULT_FLAT_THRESHOLD: usize = 20_000;
+/// Standard-Byte-Budget des reinen Flat-Scans (Vektoren × Dimension × 4 Byte `f32`, B-26).
+///
+/// Die Kosten des Flat-Scans wachsen mit den gelesenen Bytes, nicht mit der Stückzahl. Der Wert
+/// entspricht der bisherigen Grenze von 20 000 Vektoren bei 384 Dimensionen; die Messung `E-V1`
+/// auf R1 steht aus.
+pub const DEFAULT_FLAT_BUDGET_BYTES: usize = 30_720_000;
+
+/// Abgeleitete Stückzahl des Budgets bei 384 Dimensionen.
+pub const DEFAULT_FLAT_THRESHOLD: usize = DEFAULT_FLAT_BUDGET_BYTES / (384 * F32_BYTES);
+
+/// Wert von [`VectorConfig::flat_threshold`], der die Grenze aus [`DEFAULT_FLAT_BUDGET_BYTES`]
+/// und der Dimension ableitet. `usize::MAX` bleibt „immer Flat“.
+pub const FLAT_THRESHOLD_BY_BUDGET: usize = usize::MAX - 1;
+
+const F32_BYTES: usize = std::mem::size_of::<f32>();
+
+/// Wirksame Grenze in Vektoren für die Dimension `dim`.
+fn resolve_flat_threshold(configured: usize, dim: usize) -> usize {
+    if configured != FLAT_THRESHOLD_BY_BUDGET {
+        return configured;
+    }
+    DEFAULT_FLAT_BUDGET_BYTES / dim.max(1).saturating_mul(F32_BYTES)
+}
 
 /// Standardgrenze für den Flat-Tail oberhalb von `flat_threshold` (`D-70`, `E-5`).
 pub const DEFAULT_TAIL_LIMIT: usize = 8_192;
@@ -30,6 +51,7 @@ pub struct VectorConfig {
     /// Distanzmetrik.
     pub metric: DistanceMetric,
     /// Bis zu dieser Anzahl Vektoren sucht der Index nur exakt (Flat-Scan).
+    /// [`FLAT_THRESHOLD_BY_BUDGET`] (Standard) leitet die Anzahl aus der Dimension ab.
     pub flat_threshold: usize,
     /// Größte Tail-Länge oberhalb von `flat_threshold`; darüber liefert `insert`
     /// [`InsertOutcome::TailFull`] (Rückstau, `D-55`).
@@ -39,11 +61,11 @@ pub struct VectorConfig {
 }
 
 impl VectorConfig {
-    /// Konfiguration mit den Standardgrenzen [`DEFAULT_FLAT_THRESHOLD`] und [`DEFAULT_TAIL_LIMIT`].
+    /// Konfiguration mit Byte-Budget ([`DEFAULT_FLAT_BUDGET_BYTES`]) und [`DEFAULT_TAIL_LIMIT`].
     pub fn new(metric: DistanceMetric) -> Self {
         Self {
             metric,
-            flat_threshold: DEFAULT_FLAT_THRESHOLD,
+            flat_threshold: FLAT_THRESHOLD_BY_BUDGET,
             tail_limit: DEFAULT_TAIL_LIMIT,
             build_seed: DEFAULT_LAYER_SEED,
         }
@@ -466,11 +488,12 @@ impl View {
             return Ok(());
         }
 
+        let flat_threshold = resolve_flat_threshold(self.flat_threshold, flat.dimension());
         let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
         let hnsw = match self.hnsw {
             Some(ref hnsw)
-                if self.len() > self.flat_threshold
-                    && allowed_count > self.flat_threshold
+                if self.len() > flat_threshold
+                    && allowed_count > flat_threshold
                     && self.covered > 0 =>
             {
                 hnsw
@@ -634,7 +657,7 @@ impl VectorWriter {
             self.rewrite_seq = self.rewrite_seq.wrapping_add(1);
         }
         if is_new
-            && flat.len() >= self.config.flat_threshold
+            && flat.len() >= resolve_flat_threshold(self.config.flat_threshold, flat.dimension())
             && self.work.tail_len >= self.config.tail_limit
         {
             return Ok(InsertOutcome::TailFull);
@@ -671,7 +694,8 @@ impl VectorWriter {
     /// (oberhalb `flat_threshold`) oder der Graph 20 % gelöschte Knoten trägt.
     pub fn plan_build(&self) -> Option<BuildJob> {
         let flat = self.work.flat.as_ref()?;
-        let tail_due = flat.len() > self.config.flat_threshold
+        let tail_due = flat.len()
+            > resolve_flat_threshold(self.config.flat_threshold, flat.dimension())
             && self.work.tail_len > 0
             && self.work.tail_len >= self.config.tail_limit / 2;
         let repair_due = self.work.retired_in_graph > 0
@@ -999,10 +1023,10 @@ impl VectorWriter {
         let dim = self.work.flat.as_ref().map_or(0, FlatIndex::dimension);
         let dim_u32 =
             u32::try_from(dim).map_err(|_| VectorError::Index("Dimension overflows u32".into()))?;
-        let metric_tag: u8 = match self.config.metric {
-            DistanceMetric::Cosine => 0,
-            DistanceMetric::Euclidean => 1,
-            DistanceMetric::DotProduct => 2,
+        let metric_tag: u8 = match crate::distance::kernel_metric(self.config.metric)? {
+            contextra_simd::KernelMetric::Cosine => 0,
+            contextra_simd::KernelMetric::Euclidean => 1,
+            contextra_simd::KernelMetric::DotProduct => 2,
         };
 
         let mut payload = Vec::new();
@@ -1049,12 +1073,11 @@ impl VectorWriter {
         tail_limit: usize,
     ) -> Result<Self> {
         let path = dir.join(format!("vec_seg_{segment_id:08}.bin"));
-        let file = std::fs::File::open(&path)
-            .map_err(|e| VectorError::Io(format!("Failed to open segment: {e}")))?;
-
-        let mapped = crate::persistence::mmap::map_file(&file)
-            .map_err(|e| VectorError::Io(format!("Failed to map segment: {e}")))?;
-        let bytes: &[u8] = &mapped;
+        let data = zeroize::Zeroizing::new(
+            std::fs::read(&path)
+                .map_err(|e| VectorError::Io(format!("Failed to read segment: {e}")))?,
+        );
+        let bytes: &[u8] = &data;
 
         let header = parse_segment_header(bytes)?;
         let payload = bytes

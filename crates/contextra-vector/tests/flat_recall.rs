@@ -367,11 +367,13 @@ fn restart_without_rebuild() {
 }
 
 /// Exakte Distanz in `f32` als Referenz (gleiche Semantik wie der Crate: kleiner = besser).
+#[allow(clippy::panic)]
 fn reference_distance(metric: DistanceMetric, a: &[f32], b: &[f32]) -> f32 {
     match metric {
         DistanceMetric::Cosine => cosine_distance_f32(a, b),
         DistanceMetric::Euclidean => a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum(),
         DistanceMetric::DotProduct => -a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>(),
+        other => panic!("Referenz kennt die Metrik {other:?} nicht"),
     }
 }
 

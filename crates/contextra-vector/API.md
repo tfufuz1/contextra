@@ -8,7 +8,7 @@
 > Fakten zur externen Schnittstelle leben hier; interne Architektur in `SPEC.md`; Arbeitspakete in `PLAN.md`; Live-Status in `TASKS.md`.
 
 ## 1. Verantwortung & Non-Goals
-- **Verantwortung:** Ring 0 / Klasse A. HNSW-Vektorindex mit SQ8-Quantisierung, echtem `mmap` (`contextra-sys`), ACORN-Pre-Filtering (`roaring`) und Distanzkernen aus `contextra-simd`; Implementierung von `contextra_ports::VectorIndex` (hinter `ports-compat`).
+- **Verantwortung:** Ring 0 / Klasse A. HNSW-Vektorindex mit SQ8-Quantisierung, `pread` mit Block-Cache (optional `mmap` über `contextra-sys`), ACORN-Pre-Filtering (`roaring`) und Distanzkernen aus `contextra-simd`; Implementierung von `contextra_ports::VectorIndex` (hinter `ports-compat`).
 - **Löschmodell (`D-34` Rev. 6, §5):** `delete` nutzt `deleted_nodes` + Nullen des Vektor-Slots (`INV-VEC-ZEROIZE-1`) + `compact()`. `HnswErasure` (`compat/erasure.rs`) und `HnswScanner` (`compat/scanner.rs`) bleiben für die Löschkette erhalten und werden in `F1.2` gehärtet (Leak-Fix + on-disk Compact-Save/Unlink); `HnswPurger` (`compat/purge.rs`) entfällt.
 - **Non-Goals:** Out-of-Core-DiskANN und RaBitQ (entfernt), eigenes WAL/Manifest, `unsafe` (`#![forbid(unsafe_code)]`).
 
@@ -22,6 +22,8 @@ Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
   - `HnswIndex`, `HnswConfig` (impl `VectorIndex` unter `ports-compat`, `Send + Sync`; `D-35`: RCU-Umbau nur nach ≥ 8-Kern-Contention-Nachweis).
   - `N9-VECTOR-1`: `HnswConfig::validate()` lehnt `m > 127` mit `InvalidInput` ab (Nachbarzähler der Arena sind `u8`), der Builder klemmt `m` auf `4..=127`; `apply_insert` liefert `Result<()>` und hängt bei Fehlern keinen Knoten an.
   - `MmapIndex`, `HnswHeader` (versioniertes Snapshot-Format; durable Schreiben via `tmp → fsync → rename → sync_dir`).
+  - `MmapIndex::open_paged(path, OpenMode, cache_budget_bytes)`, `MmapIndex::cache_stats()`, `persistence::{BlockCacheStats, BLOCK_SIZE, DEFAULT_BLOCK_CACHE_BYTES, ENTRY_OVERHEAD}`, `HnswConfig::block_cache_bytes`.
+  - `DEFAULT_FLAT_BUDGET_BYTES`, `FLAT_THRESHOLD_BY_BUDGET` (Standard von `VectorConfig::flat_threshold`; Grenze = Budget / (Dimension × 4)).
   - `MmapIndex::open_with(path, OpenMode)`: `Fast` prüft Header, Trailer-Magic, gespeicherte Länge und Abschnittsgrenzen in O(1); `Full` zusätzlich BLAKE3 über die Datei. `open(path)` = `Full`; `verify_integrity()` holt die volle Prüfung nach. `load_mmap` nutzt weiterhin `Full`, bis Erratum E-V2 (Engine wählt `Fast`, `Full` nach unsauberem Ende und in `doctor`) beschlossen ist. Layoutfehler: `FormatError::{HeaderSize, OffsetOrder, SectionBounds, DocIdWidth}`.
   - `ScalarQuantizer` (SQ8), `acorn` (Prädikat-gefilterte Suche via `RoaringBitmap`).
   - `VectorError`, `FormatError`, `CorruptKind`, `Section`, `VectorResult`.
@@ -29,11 +31,8 @@ Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).
 - **Löschkette / Streaming (`ports-compat`):** `compat::erasure::HnswErasure`, `compat::scanner::HnswScanner`, `compat::candidate_stream::VectorCandidateStream`.
 
 ## 3. Feature-Flags (`Cargo.toml`)
-- `default = ["mmap", "ports-compat"]`
-- `ports-compat = ["dep:contextra-ports", "dep:contextra-types"]`
-- `mmap = []` (Abbildung über `contextra-sys::mmap_readonly`; ohne Feature Heap-Lesen)
-- `docid-128 = ["contextra-types?/docid-128"]`
-- `partial-index-rebuild = []` (VETO-F02: nicht als Default aktivieren bis Recall-Regression > 30 Tage grün)
+- `default = []`
+- `mmap = []` (Opt-in: Abbildung über `contextra-sys::mmap_readonly`; ohne Feature `pread` mit S3-FIFO-Block-Cache)
 
 ## 4. Importe (Externe Abhängigkeiten & Annahmen)
 - `contextra-simd`: Distanzkerne (`validate_vector`, `compute_distance_trusted`, `compute_distance_f32_bytes_trusted`).

@@ -498,7 +498,14 @@ impl HnswIndex {
                 tracing::warn!(error = %e, "sweep of stale HNSW tmp files failed");
             }
         }
+        #[cfg(feature = "mmap")]
         let mmap_index = crate::persistence::MmapIndex::open(path)?;
+        #[cfg(not(feature = "mmap"))]
+        let mmap_index = crate::persistence::MmapIndex::open_paged(
+            path,
+            crate::persistence::OpenMode::Full,
+            self.inner.cold.config.block_cache_bytes,
+        )?;
         self.load_mmap_from_instance(mmap_index)
     }
 
@@ -546,10 +553,11 @@ impl HnswIndex {
                 let total_bytes = half_bytes
                     .checked_mul(2)
                     .ok_or_else(|| VectorError::Io("Calibration size overflow".into()))?;
-                let cal_bytes = mmap_index
-                    .bytes()
-                    .get(offset..offset.saturating_add(total_bytes))
-                    .ok_or_else(|| VectorError::Io("Calibration segment out of bounds".into()))?;
+                let cal_bytes = mmap_index.read_range(
+                    offset,
+                    total_bytes,
+                    "Calibration segment out of bounds",
+                )?;
                 let (mins_bytes, maxes_bytes) =
                     cal_bytes.split_at_checked(half_bytes).ok_or_else(|| {
                         VectorError::Io("Calibration segment split out of bounds".into())

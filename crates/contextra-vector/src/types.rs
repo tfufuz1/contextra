@@ -20,19 +20,8 @@ pub(crate) fn slot_from_raw(raw: u64) -> Option<ChunkSlot> {
     Some(ChunkSlot(raw as u32))
 }
 
-/// Unterstützte Distanzmetriken für Vektorräume.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, Default,
-)]
-pub enum DistanceMetric {
-    /// Kosinus-Distanz ($1 - \text{sim}$).
-    #[default]
-    Cosine,
-    /// Euklidische Distanz ($L_2$).
-    Euclidean,
-    /// Skalarprodukt (Dot-Produkt, invertiert für Minimierung).
-    DotProduct,
-}
+/// Kanonische Distanzmetrik (`D-178`, B-12).
+pub use contextra_types::DistanceMetric;
 
 /// Suchergebnis mit Dokument-ID und Relevanz-Score / Distanz.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

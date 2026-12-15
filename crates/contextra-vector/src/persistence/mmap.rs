@@ -1,37 +1,16 @@
 // FILE-CONTEXT
-// ZWECK: mmap-basiertes Lesen für HNSW Vektor-Indizes.
-// INVARIANTEN: Zero-Panic bei Deserialisierung; mmap-Reads überleben POSIX file replace.
+// ZWECK: Lesen von HNSW-Indexdateien über `pread` + Block-Cache (Standard) oder mmap.
+// INVARIANTEN: Zero-Panic bei Deserialisierung; offener Deskriptor überlebt rename/unlink.
 // NICHT-OFFENSICHTLICH: MmapIndex hält read-only FD; Schreibvorgänge laufen atomar über .tmp und Rename.
 // HOTSPOTS: persistence/mmap.rs (MmapIndex::open)
 
+use super::cache::BlockCacheStats;
+#[cfg(not(feature = "mmap"))]
+use super::cache::DEFAULT_BLOCK_CACHE_BYTES;
+use super::source::{ByteSource, Bytes};
 use super::{HnswHeader, NodeRecord};
 use crate::error::Result;
 use crate::error::{FormatError, VectorError};
-
-/// Abbildung einer Indexdatei. Mit Feature `mmap`: schreibgeschützte Speicherabbildung
-/// (über `contextra-sys`, das den `unsafe`-Aufruf kapselt). Ohne Feature: vollständig in den Heap
-/// gelesen (`ReadToHeap`), ohne SIGBUS-Risiko bei Trunkierung durch Dritte.
-#[cfg(feature = "mmap")]
-pub(crate) type MappedBytes = contextra_sys::ReadOnlyMap;
-/// Heap-Variante der Dateiabbildung (ohne Feature `mmap`).
-#[cfg(not(feature = "mmap"))]
-pub(crate) type MappedBytes = Vec<u8>;
-
-/// Bildet eine Datei lesend ab (Feature `mmap`) bzw. liest sie vollständig (ohne `mmap`).
-pub(crate) fn map_file(file: &std::fs::File) -> std::io::Result<MappedBytes> {
-    #[cfg(feature = "mmap")]
-    {
-        contextra_sys::mmap_readonly(file)
-    }
-    #[cfg(not(feature = "mmap"))]
-    {
-        use std::io::Read;
-        let mut buf = Vec::new();
-        let mut reader: &std::fs::File = file;
-        reader.read_to_end(&mut buf)?;
-        Ok(buf)
-    }
-}
 
 /// Prüftiefe beim Öffnen einer Indexdatei (WP-V02 Schritt 3, V-14).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +28,25 @@ fn trailer_checksum_error(file_len: usize) -> VectorError {
         offset: crate::casting::to_u64(file_len.saturating_sub(super::HNSW_V3_TRAILER_SIZE)),
         kind: crate::error::CorruptKind::Checksum,
     }
+}
+
+/// Prüft den V3/V4-Trailer und liefert das Ende der Nutzdaten. E/A-Fehler bleiben E/A-Fehler.
+fn verify_trailer(source: &ByteSource, mode: OpenMode) -> Result<usize> {
+    let file_len = source.len();
+    let tail = source
+        .read(
+            file_len.saturating_sub(super::HNSW_V3_TRAILER_SIZE),
+            file_len.min(super::HNSW_V3_TRAILER_SIZE),
+        )?
+        .ok_or_else(|| trailer_checksum_error(file_len))?;
+    let end = super::verify_v3_trailer_tail(&tail, file_len)
+        .map_err(|_| trailer_checksum_error(file_len))?;
+    if mode == OpenMode::Full
+        && tail.get(16..) != Some(source.hash_prefix(end)?.as_bytes().as_slice())
+    {
+        return Err(trailer_checksum_error(file_len));
+    }
+    Ok(end)
 }
 
 /// Ende des Knotenbereichs: `nodes_offset + node_count * NodeRecord::SIZE`.
@@ -108,13 +106,14 @@ fn validate_layout(header: &HnswHeader, header_len: usize, payload_end: usize) -
 }
 
 #[derive(Clone)]
-/// A reader for memory-mapped HNSW indices.
+/// Leser einer HNSW-Indexdatei: `pread` mit Block-Cache (Standard) oder mmap (Feature `mmap`).
 ///
 /// Felder sind privat (Kapselung, WP-4). Vertrag: Eine Datei ist nach dem Commit immutable;
 /// Writer ersetzen sie ausschließlich per `rename` (siehe `persistence::durable`). Ein In-Place-
-/// Truncate durch Dritte während des Mappings führt zu SIGBUS und liegt außerhalb dieses Vertrags.
+/// Truncate durch Dritte liegt außerhalb dieses Vertrags: `pread` meldet dann einen Fehler, ein
+/// Mapping (Feature `mmap`) endet in SIGBUS. Klone teilen Datei und Cache.
 pub struct MmapIndex {
-    mmap: std::sync::Arc<MappedBytes>,
+    source: std::sync::Arc<ByteSource>,
     header: HnswHeader,
 }
 
@@ -125,11 +124,22 @@ impl MmapIndex {
         &self.header
     }
 
-    /// Rohbytes der gemappten Datei (read-only).
+    /// Zähler des Block-Cache; `None`, wenn die Datei per mmap gelesen wird.
     #[must_use]
-    #[cfg(test)]
-    pub(crate) fn bytes(&self) -> &[u8] {
-        &self.mmap
+    pub fn cache_stats(&self) -> Option<BlockCacheStats> {
+        self.source.cache_stats()
+    }
+
+    /// Liest einen Dateibereich; `missing` benennt den Fehler, falls er außerhalb der Datei liegt.
+    pub(crate) fn read_range(
+        &self,
+        offset: usize,
+        len: usize,
+        missing: &'static str,
+    ) -> Result<Bytes<'_>> {
+        self.source
+            .read(offset, len)?
+            .ok_or_else(|| VectorError::Io(missing.into()))
     }
 
     /// Öffnet eine Indexdatei im Modus [`OpenMode::Full`] (volle Prüfsumme, bisheriges Verhalten).
@@ -139,39 +149,60 @@ impl MmapIndex {
 
     /// Öffnet eine Indexdatei im gewählten Prüfmodus.
     ///
-    /// Die Headerlänge folgt aus dem Versionsfeld ([`HnswHeader::encoded_len`]), nie aus der
-    /// Dateigröße. Anschließend wird das Abschnittslayout gegen das Nutzdatenende geprüft
-    /// (typisierte [`FormatError`](crate::error::FormatError)-Varianten), bevor ein Slice entsteht.
+    /// Lesequelle ist `pread` mit [`DEFAULT_BLOCK_CACHE_BYTES`](super::DEFAULT_BLOCK_CACHE_BYTES); mit Feature `mmap` eine
+    /// Speicherabbildung. Die Headerlänge folgt aus dem Versionsfeld
+    /// ([`HnswHeader::encoded_len`]), nie aus der Dateigröße.
     pub fn open_with(path: impl AsRef<std::path::Path>, mode: OpenMode) -> Result<Self> {
-        let path_buf = path.as_ref().to_path_buf();
-        let file = std::fs::File::open(&path_buf)
-            .map_err(|e| VectorError::Io(format!("Failed to open HNSW file: {}", e)))?;
+        let file = Self::open_file(path.as_ref())?;
+        #[cfg(feature = "mmap")]
+        let source = ByteSource::mapped(&file)?;
+        #[cfg(not(feature = "mmap"))]
+        let source = ByteSource::paged(file, DEFAULT_BLOCK_CACHE_BYTES)?;
+        Self::from_source(source, mode)
+    }
 
-        let mmap =
-            map_file(&file).map_err(|e| VectorError::Io(format!("Failed to mmap HNSW: {}", e)))?;
+    /// Öffnet immer über `pread`, mit eigenem Byte-Budget für den Block-Cache (`0` = ohne Cache).
+    pub fn open_paged(
+        path: impl AsRef<std::path::Path>,
+        mode: OpenMode,
+        cache_budget_bytes: usize,
+    ) -> Result<Self> {
+        let file = Self::open_file(path.as_ref())?;
+        Self::from_source(ByteSource::paged(file, cache_budget_bytes)?, mode)
+    }
 
-        let header_len = HnswHeader::encoded_len(&mmap)?;
-        let header_slice = mmap.get(0..header_len).ok_or(VectorError::Corrupt {
+    fn open_file(path: &std::path::Path) -> Result<std::fs::File> {
+        std::fs::File::open(path)
+            .map_err(|e| VectorError::Io(format!("Failed to open HNSW file: {e}")))
+    }
+
+    /// Prüft Header, Trailer und Abschnittslayout, bevor ein Abschnitt gelesen wird.
+    fn from_source(source: ByteSource, mode: OpenMode) -> Result<Self> {
+        let file_len = source.len();
+        let truncated = || VectorError::Corrupt {
             section: crate::error::Section::Header,
-            offset: crate::casting::to_u64(mmap.len()),
+            offset: crate::casting::to_u64(file_len),
             kind: crate::error::CorruptKind::Truncated,
-        })?;
-        let header = HnswHeader::try_from_bytes(header_slice)?;
+        };
+        let header = {
+            let prefix = source
+                .read(0, file_len.min(HnswHeader::SIZE))?
+                .ok_or_else(truncated)?;
+            let header_len = HnswHeader::encoded_len(&prefix)?;
+            let header_slice = prefix.get(0..header_len).ok_or_else(truncated)?;
+            (HnswHeader::try_from_bytes(header_slice)?, header_len)
+        };
+        let (header, header_len) = header;
 
         let payload_end = if header.version() >= super::HNSW_VERSION_V3 {
-            match mode {
-                OpenMode::Fast => super::verify_v3_trailer_frame(&mmap),
-                OpenMode::Full => super::verify_v3_trailer(&mmap)
-                    .map(|()| mmap.len().saturating_sub(super::HNSW_V3_TRAILER_SIZE)),
-            }
-            .map_err(|_| trailer_checksum_error(mmap.len()))?
+            verify_trailer(&source, mode)?
         } else {
-            mmap.len()
+            file_len
         };
         validate_layout(&header, header_len, payload_end)?;
 
         let index_obj = Self {
-            mmap: std::sync::Arc::new(mmap),
+            source: std::sync::Arc::new(source),
             header,
         };
 
@@ -199,8 +230,7 @@ impl MmapIndex {
     /// für sie ist der Aufruf ein No-op.
     pub fn verify_integrity(&self) -> Result<()> {
         if self.header.version() >= super::HNSW_VERSION_V3 {
-            super::verify_v3_trailer(&self.mmap)
-                .map_err(|_| trailer_checksum_error(self.mmap.len()))?;
+            verify_trailer(&self.source, OpenMode::Full)?;
         }
         Ok(())
     }
@@ -216,14 +246,11 @@ impl MmapIndex {
         let record_end = offset
             .checked_add(NodeRecord::SIZE)
             .ok_or_else(|| VectorError::Io("Node record end overflow in mmap".into()))?;
-        let slice = self
-            .mmap
-            .get(offset..record_end)
-            .ok_or_else(|| VectorError::Io("Node record out of bounds".into()))?;
-        NodeRecord::from_bytes(slice)
+        let slice = self.read_range(offset, record_end - offset, "Node record out of bounds")?;
+        NodeRecord::from_bytes(&slice)
     }
 
-    pub(crate) fn get_vector(&self, record: &NodeRecord) -> Result<&[u8]> {
+    pub(crate) fn get_vector(&self, record: &NodeRecord) -> Result<Bytes<'_>> {
         let dim = self.header.dimension() as usize;
         let size = if self.header.is_quantized() {
             dim
@@ -232,21 +259,15 @@ impl MmapIndex {
                 .ok_or_else(|| VectorError::Io("Vector size overflow in mmap".into()))?
         };
         let offset = crate::casting::u64_to_usize(record.vector_offset)?;
-        let vector_end = offset
-            .checked_add(size)
-            .ok_or_else(|| VectorError::Io("Vector offset overflow in mmap".into()))?;
-        let slice = self
-            .mmap
-            .get(offset..vector_end)
-            .ok_or_else(|| VectorError::Io("Vector data out of bounds".into()))?;
-        Ok(slice)
+        self.read_range(offset, size, "Vector data out of bounds")
     }
 
     pub fn get_connections(&self, record: &NodeRecord, layer: usize) -> Result<Vec<u32>> {
         let offset = crate::casting::u64_to_usize(record.connections_offset)?;
-        let num_layers_byte = *self
-            .mmap
-            .get(offset)
+        let num_layers_byte = self
+            .read_range(offset, 1, "Connections offset out of bounds")?
+            .first()
+            .copied()
             .ok_or_else(|| VectorError::Io("Connections offset out of bounds".into()))?;
 
         let num_layers = num_layers_byte as usize;
@@ -258,15 +279,9 @@ impl MmapIndex {
             .checked_add(1)
             .ok_or_else(|| VectorError::Io("Connection offset overflow".into()))?;
         for _ in 0..layer {
-            let check_pos = current_pos
-                .checked_add(4)
-                .ok_or_else(|| VectorError::Io("Connection length position overflow".into()))?;
-            let len_bytes = self
-                .mmap
-                .get(current_pos..check_pos)
-                .ok_or_else(|| VectorError::Io("Connection length out of bounds".into()))?;
+            let len_bytes = self.read_range(current_pos, 4, "Connection length out of bounds")?;
             let len = u32::from_le_bytes(
-                len_bytes
+                (*len_bytes)
                     .try_into()
                     .map_err(|_| VectorError::Io("Corrupt connection length".into()))?,
             ) as usize;
@@ -286,13 +301,10 @@ impl MmapIndex {
         let check_pos = current_pos
             .checked_add(4)
             .ok_or_else(|| VectorError::Io("Connection length position overflow".into()))?;
-        let len_bytes = self
-            .mmap
-            .get(current_pos..check_pos)
-            .ok_or_else(|| VectorError::Io("Connection length out of bounds".into()))?;
+        let len_bytes = self.read_range(current_pos, 4, "Connection length out of bounds")?;
 
         let len = u32::from_le_bytes(
-            len_bytes
+            (*len_bytes)
                 .try_into()
                 .map_err(|_| VectorError::Io("Corrupt connection length".into()))?,
         ) as usize;
@@ -305,10 +317,7 @@ impl MmapIndex {
             .checked_add(connections_byte_size)
             .ok_or_else(|| VectorError::Io("Connection end offset overflow".into()))?;
 
-        let raw = self
-            .mmap
-            .get(start..end)
-            .ok_or_else(|| VectorError::Io("Connection data out of bounds".into()))?;
+        let raw = self.read_range(start, end - start, "Connection data out of bounds")?;
 
         let mut connections = Vec::with_capacity(len);
         for i in 0..len {

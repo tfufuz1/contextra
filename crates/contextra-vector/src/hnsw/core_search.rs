@@ -14,8 +14,6 @@ use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::ChunkSlot;
 #[cfg(test)]
-use crate::types::DistanceMetric;
-#[cfg(test)]
 use crate::types::ScoredDocument;
 
 /// Anfragevektor für [`HnswIndexCore::traverse`]: Rohwerte und optional die SQ8-Codes derselben Anfrage.
@@ -328,11 +326,12 @@ impl HnswIndex {
                     c.distance
                 };
 
-                let score = match self.inner.cold.config.distance_metric {
-                    DistanceMetric::Cosine => 1.0 - final_dist,
-                    DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
-                    DistanceMetric::DotProduct => -final_dist,
-                };
+                let score =
+                    match crate::distance::kernel_metric(self.inner.cold.config.distance_metric)? {
+                        contextra_simd::KernelMetric::Cosine => 1.0 - final_dist,
+                        contextra_simd::KernelMetric::Euclidean => 1.0 / (1.0 + final_dist),
+                        contextra_simd::KernelMetric::DotProduct => -final_dist,
+                    };
                 results.push(ScoredDocument::new(doc_id, score, final_dist));
             }
 
@@ -658,11 +657,12 @@ impl HnswIndex {
                 c.distance
             };
 
-            let score = match self.inner.cold.config.distance_metric {
-                DistanceMetric::Cosine => 1.0 - final_dist,
-                DistanceMetric::Euclidean => 1.0 / (1.0 + final_dist),
-                DistanceMetric::DotProduct => -final_dist,
-            };
+            let score =
+                match crate::distance::kernel_metric(self.inner.cold.config.distance_metric)? {
+                    contextra_simd::KernelMetric::Cosine => 1.0 - final_dist,
+                    contextra_simd::KernelMetric::Euclidean => 1.0 / (1.0 + final_dist),
+                    contextra_simd::KernelMetric::DotProduct => -final_dist,
+                };
             results.push(ScoredDocument::new(doc_id, score, final_dist));
         }
 

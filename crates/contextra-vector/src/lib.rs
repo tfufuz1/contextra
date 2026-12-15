@@ -1,7 +1,8 @@
 //! HNSW-Vektorindex mit SQ8-Quantisierung, ACORN-Filtersuche und Snapshot-Persistenz.
 //!
 //! Der Graph liegt im RAM. Snapshots schreibt [`persistence::durable`] atomar
-//! (tmp -> fsync -> rename -> fsync(dir)); gelesen werden sie per mmap ([`MmapIndex`]).
+//! (tmp -> fsync -> rename -> fsync(dir)); gelesen werden sie per `pread` mit
+//! budgetiertem S3-FIFO-Block-Cache ([`MmapIndex`], D-174); mmap nur mit Feature `mmap`.
 //! Der Crate enthält kein `unsafe`: mmap liegt in `contextra-sys`, SIMD in `contextra-simd`.
 
 #![forbid(unsafe_code)]
@@ -48,8 +49,8 @@ pub use hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{
     recommended_ef, recommended_ef_with_cert, BuildJob, BuiltGraph, EfCertificate, FrozenVectors,
     InsertOutcome, PublishOutcome, SearchRequest, SearchScratch, VectorConfig, VectorIndex,
-    VectorReader, VectorStats, VectorWriter, DEFAULT_FLAT_THRESHOLD, DEFAULT_TAIL_LIMIT,
-    DEFAULT_TARGET_RECALL, RECALL_EF_FLOOR,
+    VectorReader, VectorStats, VectorWriter, DEFAULT_FLAT_BUDGET_BYTES, DEFAULT_FLAT_THRESHOLD,
+    DEFAULT_TAIL_LIMIT, DEFAULT_TARGET_RECALL, FLAT_THRESHOLD_BY_BUDGET, RECALL_EF_FLOOR,
 };
 pub use persistence::{HnswHeader, HnswHeaderFields, MmapIndex};
 pub use quantize::ScalarQuantizer;
