@@ -16,6 +16,8 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
     use ErrorClass as C;
     vec![
         (ContextraError::Internal(s("x")), C::Internal),
+        (ContextraError::EmbeddingUnavailable(s("x")), C::Degraded),
+        (ContextraError::EmbeddingFailed(s("x")), C::Internal),
         (ContextraError::InvalidInput(s("x")), C::Input),
         (ContextraError::NotFound(s("x")), C::NotFound),
         (ContextraError::PolicyViolation(s("x")), C::Input),
