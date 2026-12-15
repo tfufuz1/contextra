@@ -33,6 +33,7 @@ pub mod builder;
 mod erase;
 mod ingest;
 pub mod provider;
+mod wal;
 
 use std::path::{Path, PathBuf};
 
@@ -53,6 +54,29 @@ pub use erase::{
 };
 pub use ingest::{chunk_text, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
+pub use wal::{wal_inspect, WalSegment};
+
+/// Ergebnis von [`Contextra::doctor`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorReport {
+    /// Anzahl der Collections dieses Tenants.
+    pub collections: usize,
+    /// Provider ist bereit (`false` bei `Disabled` oder `Unreachable`).
+    pub provider_ready: bool,
+    /// Provider war konfiguriert, aber nicht erreichbar (BM25-only-Betrieb).
+    pub provider_unreachable: bool,
+    /// Befund je WAL-Segment (rein lesend; bei laufendem Schreiber kann der aktive Tail
+    /// vorübergehend als `tail_issue` erscheinen).
+    pub wal: Vec<WalSegment>,
+}
+
+impl DoctorReport {
+    /// `true`, wenn kein Segment Fehler oder Tail-Auffälligkeiten meldet und ein
+    /// konfigurierter Provider erreichbar ist.
+    pub fn healthy(&self) -> bool {
+        !self.provider_unreachable && self.wal.iter().all(|s| s.error.is_none() && !s.tail_issue)
+    }
+}
 
 /// Geöffnete Contextra-Instanz.
 pub struct Contextra {
@@ -221,6 +245,20 @@ impl Contextra {
         erase::purge(handles, &self.data_dir, self.encrypted).await
     }
 
+    /// Betriebsprüfung: Provider, Collections und WAL (rein lesend, `B-32`).
+    ///
+    /// Befunde stehen im Bericht; Fehler nur, wenn die Prüfung selbst scheitert.
+    pub async fn doctor(&self) -> Result<DoctorReport, ContextraError> {
+        let collections = self.collections().await?.len();
+        let wal = wal_inspect(&self.data_dir)?;
+        Ok(DoctorReport {
+            collections,
+            provider_ready: self.provider.ready().is_some(),
+            provider_unreachable: matches!(self.provider, ProviderStatus::Unreachable(_)),
+            wal,
+        })
+    }
+
     /// Schließt die Instanz; erst nach `Ok` sind alle Daten dauerhaft und die Sperre frei.
     pub async fn close(self) -> Result<(), ContextraError> {
         self.engine.close().await
@@ -321,6 +359,19 @@ mod tests {
             .err()
             .unwrap();
         assert!(matches!(err, ContextraError::NotFound(_)), "{err:?}");
+        db.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn doctor_meldet_gesunde_instanz() {
+        let dir = tempfile::tempdir().unwrap();
+        let col = name("notizen");
+        let db = open(dir.path()).await.unwrap();
+        db.create_collection(col, 0, b"").await.unwrap();
+        let report = db.doctor().await.unwrap();
+        assert_eq!(report.collections, 1);
+        assert!(report.healthy(), "{report:?}");
+        assert!(wal_inspect(&dir.path().join("fehlt")).is_err());
         db.close().await.unwrap();
     }
 

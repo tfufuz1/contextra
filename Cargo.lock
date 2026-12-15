@@ -413,6 +413,7 @@ dependencies = [
  "contextra-infer-http",
  "contextra-ingest",
  "contextra-ports",
+ "contextra-store",
  "contextra-types",
  "tempfile",
  "tokio",

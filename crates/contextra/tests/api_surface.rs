@@ -35,6 +35,8 @@ fn contextra_oberflaeche_ist_eingefroren() {
         "compact",
         "create_collection",
         "delete_source",
+        "doctor",
+        "healthy",
         "ingest_path",
         "open",
         "provider",
@@ -65,4 +67,10 @@ fn freie_funktion_verify_erased_bleibt_exportiert() {
     let erase = pub_fns(include_str!("../src/erase.rs"));
     assert!(erase.iter().any(|n| n == "verify_erased"));
     let _: fn(&std::path::Path, &str) -> _ = contextra::verify_erased;
+}
+
+#[test]
+fn wal_inspect_ist_frei_exportiert() {
+    assert_eq!(pub_fns(include_str!("../src/wal.rs")), ["wal_inspect"]);
+    let _: fn(&std::path::Path) -> _ = contextra::wal_inspect;
 }
