@@ -13,7 +13,7 @@ use contextra_ports::{
 use contextra_store::lsm::{LsmConfig, LsmStorage, WalTailPolicy};
 use contextra_testkit::ReferenceModel;
 use contextra_types::{CollectionName, CommitSeq, Result as CtxResult, TenantId, TxId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use support::{copy_dir_recursive, truncate_wal_file, verify_storage_against_reference_model};
@@ -233,7 +233,7 @@ fn find_latest_wal(dir: &Path) -> PathBuf {
     wals.pop().expect("mindestens ein WAL-Segment nötig")
 }
 
-async fn setup_p6_variant(variant: P6Variant, dir: &Path) -> (BTreeMap<u64, usize>, u64, PathBuf) {
+async fn setup_p6_variant(variant: P6Variant, dir: &Path) -> (BTreeMap<u64, usize>, PathBuf) {
     let cfg = LsmConfig {
         path: dir.to_path_buf(),
         encryption_passphrase: variant.passphrase(),
@@ -303,21 +303,134 @@ async fn setup_p6_variant(variant: P6Variant, dir: &Path) -> (BTreeMap<u64, usiz
     }
 
     let expected: BTreeMap<u64, usize> = applier.batches.lock().unwrap().iter().copied().collect();
-    let max_seq = *expected.keys().max().unwrap_or(&0);
     drop(store);
 
     let wal_path = find_latest_wal(dir);
-    (expected, max_seq, wal_path)
+    (expected, wal_path)
+}
+
+/// Byte-Ende jedes `MFW5`-Frames im Segment (Header 24 B, dann `sync | len | … `).
+///
+/// Bewusst unabhängig vom Produktions-Scanner, damit ein Fehler dort das Orakel nicht mitzieht.
+fn frame_ends(raw: &[u8], aead: bool) -> Vec<usize> {
+    let overhead = if aead { 40 } else { 16 };
+    let mut ends = Vec::new();
+    let mut pos = WAL_HEADER_LEN;
+    while let Some(head) = raw.get(pos..pos + 8) {
+        if head[..4] != contextra_store::wal::mfw5::MFW5_FRAME_SYNC.to_le_bytes() {
+            break;
+        }
+        let len = u32::from_le_bytes(head[4..8].try_into().unwrap()) as usize;
+        pos += len + overhead;
+        assert!(pos <= raw.len(), "unbeschädigtes WAL mit offenem Frame");
+        ends.push(pos);
+    }
+    ends
+}
+
+const WAL_HEADER_LEN: usize = 24;
+
+/// Beschädigung einer Kopie des WAL.
+#[derive(Clone, Copy, Debug)]
+enum Damage {
+    /// Datei endet bei diesem Offset.
+    Truncate(usize),
+    /// Ab diesem Offset stehen nur Nullen: so sieht ein Abbruch in der vorab gefüllten Datei aus.
+    ZeroTail(usize),
+    /// Ein Bit in diesem Byte ist gekippt.
+    Flip(usize),
+}
+
+impl Damage {
+    fn apply(self, raw: &[u8]) -> Vec<u8> {
+        let mut out = raw.to_vec();
+        match self {
+            Self::Truncate(off) => out.truncate(off),
+            Self::ZeroTail(off) => out[off..].fill(0),
+            Self::Flip(off) => out[off] ^= 0x01,
+        }
+        out
+    }
+}
+
+/// Vollständig geschriebene, bestätigte Commits des untersuchten Segments.
+struct P6Expected {
+    /// `(commit_seq, op_count, frame_end)`, aufsteigend.
+    commits: Vec<(u64, usize, usize)>,
+}
+
+impl P6Expected {
+    fn new(applied: &BTreeMap<u64, usize>, raw: &[u8], aead: bool) -> Self {
+        let ends = frame_ends(raw, aead);
+        assert!(ends.len() >= 2, "Gate braucht mindestens zwei Frames");
+        let skip = applied
+            .len()
+            .checked_sub(ends.len())
+            .expect("Frame je Commit");
+        let commits = applied
+            .iter()
+            .skip(skip)
+            .zip(ends)
+            .map(|((seq, ops), end)| (*seq, *ops, end))
+            .collect();
+        Self { commits }
+    }
+
+    /// Commits, deren Frame vollständig vor `limit` endet.
+    fn up_to(&self, limit: usize) -> Vec<(u64, usize)> {
+        self.commits
+            .iter()
+            .filter(|(_, _, end)| *end <= limit)
+            .map(|(seq, ops, _)| (*seq, *ops))
+            .collect()
+    }
+}
+
+/// Verlustprüfung (`D-183`): vergleicht die wiederhergestellten Commits mit den Frames, die vor
+/// der Schadstelle vollständig auf dem Datenträger lagen. `Err` beschreibt den Verstoß.
+fn judge_p6(
+    expected: &P6Expected,
+    replayed: &[(u64, usize)],
+    damage: Damage,
+    loss_reported: bool,
+) -> Result<(), String> {
+    let all = expected.up_to(usize::MAX);
+    let first_seq = all.first().map_or(0, |(seq, _)| *seq);
+    // Commits aus früheren Segmenten gehören nicht zum beschädigten Segment.
+    let got: Vec<(u64, usize)> = replayed
+        .iter()
+        .copied()
+        .filter(|(seq, _)| *seq >= first_seq)
+        .collect();
+    match damage {
+        // Genau die vollständigen Frames, nicht mehr und nicht weniger.
+        Damage::Truncate(off) | Damage::ZeroTail(off) => {
+            let want = expected.up_to(off);
+            if got != want {
+                return Err(format!("erwartet {want:?}, erhalten {got:?}"));
+            }
+        }
+        // Öffnet der Store, sind alle Commits vor der Schadstelle da; was danach fehlt, meldet
+        // der `OpenReport`.
+        Damage::Flip(off) => {
+            let before = expected.up_to(off);
+            if !got.starts_with(&before) || !all.starts_with(&got) {
+                return Err(format!("vor Schaden {before:?}, erhalten {got:?}"));
+            }
+            if got.len() < all.len() && !loss_reported {
+                return Err(format!("stiller Verlust: {got:?} von {all:?}"));
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn check_p6_oracle(
     variant: P6Variant,
     crash_dir: &Path,
-    expected: &BTreeMap<u64, usize>,
-    full_max_seq: u64,
+    expected: &P6Expected,
     policy: WalTailPolicy,
-    is_full_uncorrupted: bool,
-    is_bitflip: bool,
+    damage: Damage,
 ) {
     let cfg = LsmConfig {
         path: crash_dir.to_path_buf(),
@@ -325,154 +438,150 @@ async fn check_p6_oracle(
         wal_tail_policy: policy,
         ..Default::default()
     };
+    let ctx = format!("[{}] {damage:?} {policy:?}", variant.name());
     let applier = Arc::new(P6GateApplier::default());
     match LsmStorage::open_with_applier(cfg, applier.clone()).await {
         Ok(store) => {
             let replayed = applier.batches.lock().unwrap().clone();
-            // Invariante 1 & 2: Jeder Commit vollständig (exakte Op-Zahl) und lückenlose CommitSeq.
-            let mut prev_seq = None;
-            for (seq, op_count) in &replayed {
-                if let Some(p) = prev_seq {
-                    assert_eq!(
-                        *seq,
-                        p + 1,
-                        "[{}] CommitSeq-Lücke nach Öffnen: {p} -> {seq}",
-                        variant.name()
-                    );
-                }
-                prev_seq = Some(*seq);
-                let exp_ops = expected.get(seq).unwrap_or_else(|| {
-                    panic!(
-                        "[{}] unbekannte CommitSeq {seq} nach Öffnen",
-                        variant.name()
-                    )
-                });
-                assert_eq!(
-                    op_count,
-                    exp_ops,
-                    "[{}] Teil-Commit bei Seq {seq}: {op_count} != {exp_ops}",
-                    variant.name()
-                );
+            for pair in replayed.windows(2) {
+                assert_eq!(pair[1].0, pair[0].0 + 1, "{ctx}: CommitSeq-Lücke");
             }
-            if is_full_uncorrupted {
-                let got_max = replayed.last().map_or(0, |(s, _)| *s);
-                assert_eq!(
-                    got_max,
-                    full_max_seq,
-                    "[{}] vollständiges WAL muss alle Commits bis {full_max_seq} wiederherstellen",
-                    variant.name()
-                );
+            let report = store.open_report();
+            let loss_reported = report.wal_tail_loss.is_some() || report.wal_torn_tail_total > 0;
+            if let Err(e) = judge_p6(expected, &replayed, damage, loss_reported) {
+                panic!("{ctx}: {e}");
             }
-            let _ = store.close().await;
+            store.close().await.expect("close nach Recovery");
         }
-        Err(e) => {
-            assert!(
-                !is_full_uncorrupted,
-                "[{}] vollständiges, unverfälschtes WAL muss öffnen: {e:?}",
-                variant.name()
-            );
-            let _ = is_bitflip;
+        // Ein Schreibabbruch hinterlässt nie ein vollständiges, falsches Frame: Es muss mit jeder
+        // `WalTailPolicy` öffnen. Nur ein gekipptes Byte darf das Öffnen ablehnen.
+        Err(e) => assert!(
+            matches!(damage, Damage::Flip(_)),
+            "{ctx}: Store öffnet nach Stromausfall nicht: {e:?}"
+        ),
+    }
+}
+
+/// Schadstellen im beschriebenen Bereich.
+///
+/// Das Segment ist auf 1 MiB mit Nullen vorab gefüllt, beschrieben sind nur einige hundert Byte.
+/// Eine gleichmäßige Stichprobe über die Dateilänge träfe deshalb fast nie einen Frame.
+fn p6_offsets(expected: &P6Expected, file_len: usize, full_matrix: bool) -> Vec<usize> {
+    let data_end = expected.commits.last().map_or(WAL_HEADER_LEN, |c| c.2);
+    let mut offsets: BTreeSet<usize> = [0, 1, 4, 12, data_end + 1, data_end + 4096].into();
+    if full_matrix {
+        offsets.extend(0..=data_end);
+    } else {
+        let mut start = WAL_HEADER_LEN;
+        offsets.extend([start - 1, start]);
+        for (_, _, end) in &expected.commits {
+            // Sync, Länge, Nutzdaten, letztes Byte, Grenze.
+            offsets.extend([start + 2, start + 5, (start + end) / 2, end - 1, *end]);
+            start = *end;
         }
     }
+    assert!(
+        offsets.iter().all(|o| *o < file_len),
+        "Schadstelle hinter dem Dateiende"
+    );
+    offsets.into_iter().collect()
 }
 
 async fn run_p6_variant_matrix(variant: P6Variant, full_matrix: bool) {
     let tmp = TempDir::new().unwrap();
     let primary = tmp.path().join("primary");
-    let (expected, max_seq, wal_path) = setup_p6_variant(variant, &primary).await;
+    let (applied, wal_path) = setup_p6_variant(variant, &primary).await;
     let rel_wal = wal_path.strip_prefix(&primary).unwrap().to_path_buf();
     let raw_wal = std::fs::read(&wal_path).unwrap();
-    let len = raw_wal.len();
-    assert!(len > 24, "WAL muss größer als Header sein");
+    let expected = P6Expected::new(&applied, &raw_wal, variant.passphrase().is_some());
 
-    // In der schnellen CI: erster Frame komplett Byte-für-Byte + Stichprobe über den Rest;
-    // in der Release-Matrix (`full_matrix`): jeder Offset `0..=len` und jedes Byte als Bitkipper.
-    let offsets: Vec<usize> = if full_matrix {
-        (0..=len).collect()
-    } else {
-        let step = (len / 16).max(1);
-        let mut v: Vec<usize> = (0..=len.min(24)).collect();
-        let mut o = 25;
-        while o < len {
-            v.push(o);
-            o += step;
-        }
-        v.push(len);
-        v
-    };
-
-    for (idx, &off) in offsets.iter().enumerate() {
+    for (idx, off) in p6_offsets(&expected, raw_wal.len(), full_matrix)
+        .into_iter()
+        .enumerate()
+    {
         let policy = if idx % 2 == 0 {
             WalTailPolicy::Quarantine
         } else {
             WalTailPolicy::Fail
         };
-        let crash_dir = tmp.path().join(format!("trunc_{idx}"));
-        copy_dir_recursive(&primary, &crash_dir).unwrap();
-        truncate_wal_file(&crash_dir.join(&rel_wal), off).unwrap();
-        check_p6_oracle(
-            variant,
-            &crash_dir,
-            &expected,
-            max_seq,
-            policy,
-            off == len,
-            false,
-        )
-        .await;
+        for (kind, damage, policy) in [
+            ("trunc", Damage::Truncate(off), policy),
+            ("zero", Damage::ZeroTail(off), policy),
+            ("flip", Damage::Flip(off), WalTailPolicy::Quarantine),
+        ] {
+            let crash_dir = tmp.path().join(format!("{kind}_{off}"));
+            copy_dir_recursive(&primary, &crash_dir).unwrap();
+            std::fs::write(crash_dir.join(&rel_wal), damage.apply(&raw_wal)).unwrap();
+            check_p6_oracle(variant, &crash_dir, &expected, policy, damage).await;
+            std::fs::remove_dir_all(&crash_dir).unwrap();
+        }
     }
+}
 
-    let flip_offsets: Vec<usize> = if full_matrix {
-        (0..len).collect()
-    } else {
-        let step = (len / 24).max(1);
-        (0..len).step_by(step).collect()
+/// Stromausfall-Gate (`D-183`) je Schreibvariante: `ci` prüft Header, Frame-Grenzen und je Frame
+/// Sync, Länge und Nutzdaten; `full` jeden Byte-Offset des beschriebenen Bereichs.
+macro_rules! p6_gate {
+    ($($ci:ident, $full:ident => $variant:expr;)+) => {$(
+        #[tokio::test]
+        async fn $ci() {
+            run_p6_variant_matrix($variant, false).await;
+        }
+
+        #[tokio::test]
+        #[ignore = "Release-Gate D-183: jeder Byte-Offset, Aufruf mit --ignored p6_full"]
+        async fn $full() {
+            run_p6_variant_matrix($variant, true).await;
+        }
+    )+};
+}
+
+p6_gate! {
+    p6_ci_single_op, p6_full_single_op => P6Variant::SingleOp;
+    p6_ci_batch, p6_full_batch => P6Variant::Batch;
+    p6_ci_aead, p6_full_aead => P6Variant::Aead;
+    p6_ci_segment_rollover, p6_full_segment_rollover => P6Variant::SegmentRollover;
+    p6_ci_group_commit, p6_full_group_commit => P6Variant::GroupCommit;
+}
+
+/// Rot-Probe (`R-12`): Das Orakel erkennt verlorene, erfundene und still verworfene Commits.
+#[test]
+fn p6_orakel_erkennt_verstoesse() {
+    let expected = P6Expected {
+        commits: vec![(1, 1, 80), (2, 1, 140), (3, 2, 200)],
     };
-
-    for (idx, &byte_off) in flip_offsets.iter().enumerate() {
-        let crash_dir = tmp.path().join(format!("flip_{idx}"));
-        copy_dir_recursive(&primary, &crash_dir).unwrap();
-        let mut mutated = raw_wal.clone();
-        mutated[byte_off] ^= 0x01;
-        std::fs::write(crash_dir.join(&rel_wal), &mutated).unwrap();
-        check_p6_oracle(
-            variant,
-            &crash_dir,
+    let all = [(1, 1), (2, 1), (3, 2)];
+    let cut = Damage::Truncate(150);
+    assert!(judge_p6(&expected, &all[..2], cut, false).is_ok());
+    assert!(
+        judge_p6(&expected, &all[..1], cut, false).is_err(),
+        "verlorener Commit"
+    );
+    assert!(
+        judge_p6(&expected, &[], cut, false).is_err(),
+        "alles verworfen"
+    );
+    assert!(
+        judge_p6(&expected, &all, cut, false).is_err(),
+        "erfundener Commit"
+    );
+    assert!(
+        judge_p6(
             &expected,
-            max_seq,
-            WalTailPolicy::Quarantine,
-            false,
-            true,
+            &[(1, 1), (2, 1), (3, 1)],
+            Damage::ZeroTail(200),
+            false
         )
-        .await;
-    }
-}
-
-/// P6-Gate (schnelle CI): Stichprobe + Anfangs-Offsets über alle 5 `submit_commit`-Varianten.
-#[tokio::test]
-async fn p6_wal_byte_offset_crash_gate_ci() {
-    for variant in [
-        P6Variant::SingleOp,
-        P6Variant::Batch,
-        P6Variant::Aead,
-        P6Variant::SegmentRollover,
-        P6Variant::GroupCommit,
-    ] {
-        run_p6_variant_matrix(variant, false).await;
-    }
-}
-
-/// P6-Gate (Release-Matrix): Jeder Byte-Offset `0..=len` und Bitkipper an jedem Byte.
-#[tokio::test]
-#[ignore = "Release-Pipeline: volle Byte-für-Byte-Matrix über alle 5 WAL-Varianten"]
-async fn p6_wal_byte_offset_crash_gate_full_matrix() {
-    for variant in [
-        P6Variant::SingleOp,
-        P6Variant::Batch,
-        P6Variant::Aead,
-        P6Variant::SegmentRollover,
-        P6Variant::GroupCommit,
-    ] {
-        run_p6_variant_matrix(variant, true).await;
-    }
+        .is_err(),
+        "halber Commit"
+    );
+    let flip = Damage::Flip(150);
+    assert!(judge_p6(&expected, &all[..2], flip, true).is_ok());
+    assert!(
+        judge_p6(&expected, &all[..2], flip, false).is_err(),
+        "stiller Verlust"
+    );
+    assert!(
+        judge_p6(&expected, &all[..1], flip, true).is_err(),
+        "Verlust vor Schaden"
+    );
 }

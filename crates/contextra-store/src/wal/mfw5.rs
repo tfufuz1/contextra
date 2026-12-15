@@ -702,14 +702,40 @@ fn remaining_stream_is_all_zeros(
     Ok(true)
 }
 
-/// Ein Segment, das nie einen Header getragen hat: vollständig genullt, auch mit Länge 0
-/// (`ST-25`) oder nach der Vorabfüllung und vor dem ersten Schreiben (`B-08`). Header und erste
-/// Frames entstehen gemeinsam und werden erst nach dem fsync bestätigt. Schon ein einziges
-/// Nicht-Null-Byte bleibt fail-closed, denn die Vorabfüllung geht jedem Header voraus.
+/// Zustand eines Segments vor dem ersten vollständigen Header, siehe [`unstarted_segment`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnstartedSegment {
+    /// Vollständig genullt, auch mit Länge 0 (`ST-25`) oder nach der Vorabfüllung (`B-08`).
+    Blank,
+    /// Abgerissener Header, dahinter nur Nullen (`D-183`).
+    TornHeader,
+}
+
+/// Erkennt ein Segment, in dem kein Frame stehen kann; `None`: normal lesen.
+///
+/// Header und erste Frames entstehen gemeinsam und werden erst nach dem fsync bestätigt. Ist
+/// hinter dem Header alles null, gab es keinen bestätigten Commit, und der Rest eines
+/// abgebrochenen Header-Schreibens darf das Öffnen nicht verhindern. Als abgerissen gilt nur ein
+/// Anfang von `MFW5`; fremde oder ältere Formate bleiben fail-closed.
 /// Nur für das **letzte** Segment aussagekräftig.
-pub(crate) fn is_unwritten_segment(io: &crate::io_seam::StoreIo, path: &Path) -> Result<bool> {
+pub(crate) fn unstarted_segment(
+    io: &crate::io_seam::StoreIo,
+    path: &Path,
+) -> Result<Option<UnstartedSegment>> {
     let len = io.vfs().len(path)?;
-    tail_is_all_zeros(io, path, 0, len)
+    if !tail_is_all_zeros(io, path, MFW5_HEADER_LEN as u64, len)? {
+        return Ok(None);
+    }
+    let head = read_segment_header(io, path)?;
+    let written = head.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    if written == 0 {
+        return Ok(Some(UnstartedSegment::Blank));
+    }
+    let magic_len = written.min(MFW5_MAGIC.len());
+    let torn = head.get(..magic_len) == MFW5_MAGIC.get(..magic_len)
+        && (written <= MFW5_MAGIC.len() || head.get(4) == Some(&MFW5_FORMAT_VERSION))
+        && Mfw5Header::decode(&head).is_err();
+    Ok(torn.then_some(UnstartedSegment::TornHeader))
 }
 
 /// Prüft rein lesend, ob der Bereich `[start, end)` einer WAL-Datei ausschließlich aus Nullbytes besteht.
@@ -1556,7 +1582,7 @@ pub fn repair_wal_dir(
     let mut prev_tag = [0u8; 16];
     let last_id = segments.last().map(|(id, _)| *id);
     for (seg_id, path) in segments {
-        if Some(seg_id) == last_id && is_unwritten_segment(io, &path)? {
+        if Some(seg_id) == last_id && unstarted_segment(io, &path)?.is_some() {
             continue;
         }
         let (_hdr, report) = replay_segment_streaming(
@@ -1607,6 +1633,42 @@ mod tests {
             ],
             applied_bytes: 128,
         }
+    }
+
+    /// `D-183`: Nur ein abgerissener `MFW5`-Header ohne Inhalt dahinter gilt als unbegonnen.
+    #[test]
+    fn unstarted_segment_bleibt_bei_fremdem_inhalt_fail_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let seg = dir.path().join("wal_000001.wal");
+        let io = crate::io_seam::StoreIo::new(Arc::new(crate::io_seam::RealFs));
+        let hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: 0,
+            first_seq: CommitSeq::from_wire(7),
+            seg_id: 1,
+        }
+        .encode();
+        let classify = |head: &[u8], tail: &[u8]| {
+            let mut bytes = head.to_vec();
+            bytes.resize(4096, 0);
+            bytes.extend_from_slice(tail);
+            std::fs::write(&seg, bytes).unwrap();
+            unstarted_segment(&io, &seg).unwrap()
+        };
+        assert_eq!(classify(&[], &[]), Some(UnstartedSegment::Blank));
+        for cut in 1..=20 {
+            assert_eq!(
+                classify(&hdr[..cut], &[]),
+                Some(UnstartedSegment::TornHeader),
+                "Schnitt bei {cut}"
+            );
+        }
+        assert_eq!(classify(&hdr, &[]), None, "gültiger Header");
+        assert_eq!(classify(&hdr[..10], &[1]), None, "Inhalt hinter dem Header");
+        assert_eq!(classify(b"MFW4", &[]), None, "älteres Format");
+        let mut fremde_version = hdr;
+        fremde_version[4] = MFW5_FORMAT_VERSION + 1;
+        assert_eq!(classify(&fremde_version, &[]), None, "fremde Version");
     }
 
     #[test]

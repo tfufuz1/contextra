@@ -5,7 +5,7 @@
 
 use crate::erasure::journal::ByteReader;
 use crate::io_seam::StoreIo;
-use contextra_types::ErasureError;
+use contextra_types::{ContextraError, ErasureError};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -85,8 +85,15 @@ impl PendingDelete {
     }
 
     /// Hinterlegt das Manifest für die Tiefenverteidigung in `drain_pending` (P1 Stufe 2).
-    pub(crate) fn attach_manifest(&self, manifest: Arc<crate::manifest::Manifest>) {
-        let _ = self.manifest.set(manifest);
+    ///
+    /// Ein zweites Manifest wird abgewiesen: Sonst prüfte der Abbau weiter gegen das erste.
+    pub(crate) fn attach_manifest(
+        &self,
+        manifest: Arc<crate::manifest::Manifest>,
+    ) -> contextra_types::Result<()> {
+        self.manifest.set(manifest).map_err(|_| {
+            ContextraError::Internal("pending-delete: Manifest bereits gesetzt".into())
+        })
     }
 
     /// Register der Sicherungs-Leases, das vor jedem Löschen geprüft wird (`W-90`).

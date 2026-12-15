@@ -331,7 +331,9 @@ impl LsmStorage {
             Manifest::create_fresh(&manifest_path, &store_io).await?;
         }
         let manifest = Arc::new(Manifest::open_with_io(&manifest_path, store_io.clone()).await?);
-        erasure.pending_ref().attach_manifest(Arc::clone(&manifest));
+        erasure
+            .pending_ref()
+            .attach_manifest(Arc::clone(&manifest))?;
 
         let (
             valid_manifest_sstables,
@@ -684,11 +686,21 @@ impl LsmStorage {
                 continue;
             }
             // ST-25/B-08: Ein Absturz zwischen Anlegen des neuen Segments und dem ersten
-            // Schreiben hinterlässt ein letztes Segment ohne Header (leer oder nur Nullen).
+            // Schreiben hinterlässt ein letztes Segment ohne Header (leer oder nur Nullen),
+            // einer mitten im Header dessen Anfang (`D-183`).
             // Daraus wurde nichts bestätigt: Datei dauerhaft entfernen, der Writer legt sie neu
             // an. Nur am Ende; davor bleibt es Korruption.
             let is_last = wal_segments.last().map(|(id, _)| id) == Some(seg_id);
-            if is_last && crate::wal::mfw5::is_unwritten_segment(&store_io, seg_path)? {
+            let unstarted = if is_last {
+                crate::wal::mfw5::unstarted_segment(&store_io, seg_path)?
+            } else {
+                None
+            };
+            if let Some(kind) = unstarted {
+                if kind == crate::wal::mfw5::UnstartedSegment::TornHeader {
+                    open_report.wal_torn_tail_total =
+                        open_report.wal_torn_tail_total.saturating_add(1);
+                }
                 vfs.remove_file(seg_path)?;
                 vfs.sync_dir(&config.path)?;
                 break;
