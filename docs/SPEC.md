@@ -15,7 +15,7 @@
 Contextra nutzt eine schlanke **3-Schichten-Dokumentation**. Bei Widerspruch gewinnt die niedrigere Rangzahl:
 
 1. **`docs/SPEC.md`** (diese Datei) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag.
-2. **`docs/ENTSCHEIDUNGEN.md`** (mit `docs/entscheidungen/01…11-*.md`) — unveränderliche Herleitung (`D-xx`), Errata (`E-xx`), Widerspruchsauflösung (`W-xx`).
+2. **`docs/ENTSCHEIDUNGEN.md`** — aktiver Rang-2-Kontext ist ausschließlich [`docs/entscheidungen/11-neustart-entscheidungen.md`](entscheidungen/11-neustart-entscheidungen.md) (`D-171`…`D-179`); Teile `01`–`10` sind historisches, unveränderliches Herleitungs-Archiv (`D-xx`, `E-xx`, `W-xx`) und überschreiben `docs/SPEC.md` v7.0 nie.
 3. **`capabilities.toml`** — Ringe, Reifegrade und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
 4. **`BACKLOG.md`** — einzige priorisierte Arbeitsliste (ersetzt alle archivierten Crate-`PLAN.md`, `HANDOFF.md` und das alte Fehlerinventar).
 5. **Code am HEAD mit grünen Tests** sowie die automatisch generierte **`docs/WORKSPACE_MAP.md`**.
@@ -94,6 +94,13 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
 - **Commit- und Sichtbarkeitsmodell (Verifiziert / Statisch geprüft):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (kein `begin_transaction` mehr in `crates/contextra-engine/src/`). Ein Commit = ein `MFW5`-WAL-Frame mit atomarer `CommitSeq`, dichtem `ChunkSlot(u32)` je `(TenantId, CollectionId, GenerationId)`, `VisTable` (`ins_seq`/`ret_seq`) und `CSG2`-Segmenten.
 - **Speicherformat (`D-175`):**
   - **Ist (Verifiziert):** `STORE_FORMAT = 7` (`crates/contextra-store/src/manifest/core.rs:28`); Altbestände werden rein lesend mit `UnsupportedStoreVersion` abgelehnt.
+  - **Formatübersicht `STORE_FORMAT = 7` (Statisch geprüft):**
+    - `MFW5` (WAL v1, `wal/mfw5.rs`, `lsm/actor.rs`): 24-B-Header, Sync `0xC7F5_A5C7`, 1-MiB-Null-Vorabfüllung (`sync_data` im vorabgefüllten Bereich, `sync_all` bei Wachstum); Recovery unterscheidet `CleanEof`, `Torn` (Trunkierung), `Ambiguous` (`WalTailPolicy`: `Fail` / `Quarantine`) und `Corrupt` (`WalCorruption`).
+    - `ACT6` (`lsm/catalog_state.rs`): CRC-32-geprüfter Aktor-Snapshot (`actor_state-*.bin`), versiegelt als `CSB1`.
+    - `CSG2` v2 (`csg2.rs`): Segmentformat für `Vector`/`Text`/`Vis` (64-B-Header, `CSGE`-Ende, AEAD-Flag, feste Vektor-Layouts); `VSEG` ist aus `contextra-store` entfernt (nur noch lokal in `contextra-vector`).
+    - `CSB1` (`sealed_blob.rs`): 33-B-Header + AES-256-GCM-SIV mit HKDF-Subkey je `BlobClass` (`ActorState`, `TimeIndex`).
+    - SSTable V5 (`sstable/builder.rs`): 55-B-Trailer (`SSTABLE_MAGIC_MFSX`) mit `bloom_hash_id` (`Xxh3_128` Default, `Blake3Legacy`).
+    - Schlüssel & Dauerhaftigkeit: `keys.hdr` (`CKH1`, Argon2id-KEK-gewrapptes Store-DEK, `contextra-crypto`), `install.key` (32 Zufallsbytes für Context-Packer-Rahmung, `contextra-engine`), `DurabilityMode` (`Synced` Default, `Buffered`, `MemoryOnly`).
   - **Soll / Ziel:** Erst alle formatneutralen P0/P1-Bugs auf Format 7 beheben; danach **genau ein gebündelter Schnitt auf `store_format = 8`** vor 1.0 mit: (1) Tombstone-Manifest (`D-158`, damit `erase` nach `delete` funktioniert), (2) verschlüsselten SSTable-Metadaten (`SB-22`), optional (3) zwei Manifest-Generationen für Windows. Ab 1.0 gilt Migrationspflicht.
 - **Mandanten & Verschlüsselung (`D-173`):** Schlüsselraum bleibt unter `t:{tenant}:…`. In 1.0 gibt es genau **einen** Store-DEK (`keys.hdr`); harte kryptografische Mandantentrennung erfolgt durch ein eigenes Store-Verzeichnis je Mandant.
 - **Lesepfad (`D-174`):**
@@ -106,7 +113,7 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
 2. **`erase` G1 (`gated`):** Sofortige logische Unsichtbarkeit über alle Lesewege.
 3. **`erase` G3 (`purged`/`sealed`):** Physische Entfernung aus aktiven Contextra-Dateien im `data_dir` (MemTables, SSTables, WAL-Segmente, Vektor-/Text-Segmente, HNSW-Snapshot). Kann `Purged` nicht erreicht werden, wird ein Fehler (`DurabilityOutcomeUnknown` / `Degraded`) gemeldet — nie stiller Erfolg.
 4. **CLI `contextra delete` & `contextra verify-erased` (Verifiziert durch `ps_loeschen` & `verify_erased`):** Physisches Löschen mit Nachweis (`--report`, ohne Klartext) und byteweisem Plattenscan (`verify-erased`, Exit `7` bei Funden, Exit `0` bei 0 Treffern).
-5. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`):** Die Garantie gilt ausschließlich für aktive Dateien in `data_dir`. **Nicht erfasst** sind Dateisystem-Journals, CoW-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-Wear-Leveling/Flash-Reste, Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints und Caches externer Inferenzdienste. Keine Versprechen wie „spurlos“, „forensisch sicher“ oder „DSGVO-konform gelöscht“.
+5. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`):** Die Garantie gilt ausschließlich für aktive Dateien in `data_dir`. **Nicht erfasst** sind Dateisystem-Journals, CoW-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-Wear-Leveling/Flash-Reste, Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints und Caches externer Inferenzdienste. Unzulässige Löschversprechen werden durch das Sprachgate in `tools/docs_consistency.py` (`K7`) blockiert.
 
 ---
 
@@ -128,7 +135,7 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
   - Schreiben (`--allow-write`): `contextra_insert`, `contextra_upsert`, `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`.
   - Löschen (`--allow-erase` + `confirm: true`): `contextra_erase`.
   - *(Geplante, noch nicht registrierte Tools wie `contextra_recall` und `contextra_compact` sind **Soll / Ziel**.)*
-- **Rust-Fassade (`crates/contextra/src/lib.rs` — 12 `pub fn`):** `builder`, `open`, `tenant`, `provider`, `create_collection`, `collection`, `collections`, `ingest_path`, `search_text`, `delete_source`, `purge`, `close`.
+- **Rust-Fassade (`crates/contextra/src/lib.rs` — 12 `pub fn` + Re-Export `verify_erased`):** `builder`, `open`, `tenant`, `provider`, `create_collection`, `collection`, `collections`, `ingest_path`, `search_text`, `delete_source`, `purge`, `verify_erased`, `close`.
 
 ---
 
@@ -140,5 +147,6 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
   - Kaltstart bis erste Suche (100k Chunks): Pflicht ≤ 5 s, Ziel ≤ 2 s.
   - BM25-Suche (100k Chunks): p50 ≤ 10 ms, p95 ≤ 30 ms.
   - Median-Nutzlast Top-1-Treffer < 2 KB.
+- **Qualitäts- und Durability-Gates (Soll / Ziel, `D-153`, `D-179`):** Retrieval-Recall ≥ 0,95 auf realer deutscher Prüf-Fixture (≥ 50 Fragen, Komposita/Umlaute); ≤ 1 `fsync` je Commit-Stapel im Gruppen-Commit.
 - **CI-Gates (`.github/workflows/ci.yml`):** `fmt`, `clippy --all-targets`, Zero-Panic-`clippy --lib --bins`, `cargo test --workspace --locked`, `contextra-store --features fault-injection`, `contextra-arch-tests`, `cargo deny check`, `tools/erasure_gates.py`, `tools/check_no_global_faults.py`, `tools/check_git_hygiene.sh`, `tools/bench_inventory_gate.py`, `tools/docs_consistency.py`, `tools/check_release_without_fault_code.sh`, `contextra-simd --features simd-avx512`, `tests/e2e --features acceptance`.
   - *(Hinweis: Der CI-Job `graph-feature-matrix` ruft aktuell `cargo check -p contextra-engine --features graph` auf, obwohl `contextra-engine` kein Feature `graph` hat — siehe `BACKLOG.md` P0.)*

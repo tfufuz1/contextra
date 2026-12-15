@@ -18,5 +18,5 @@
 
 **Regeln:**
 - Kennungen (`D-xx`, `E-xx`, `W-xx`, `PA-xx`) werden nie wiederverwendet.
+- **Aktiver Rang-2-Kontext:** Ausschließlich Teil 11 ([`docs/entscheidungen/11-neustart-entscheidungen.md`](entscheidungen/11-neustart-entscheidungen.md), `D-171`…`D-179`) ist aktiver Rang-2-Kontext; die Teile `01`–`10` bilden das historische, unveränderliche Herleitungs-Archiv und überschreiben [`docs/SPEC.md`](SPEC.md) v7.0 nie.
 - Bei Widerspruch gilt die neuere Entscheidung (`D-171`…`D-179` überschreiben ältere Teile) bzw. die Rangfolge in [`docs/SPEC.md`](SPEC.md) §1.
-- Die in Rev. 14 genannte Datei `docs/PRODUKTSPEZIFIKATION.md` existiert nicht; alle weiterhin gültigen Festlegungen stehen in `docs/SPEC.md` (v7.0) und den Registerteilen 10 und 11.

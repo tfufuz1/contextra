@@ -107,7 +107,8 @@ Legende: ✔ Code (gelesen) · ✔ Lauf (ausgeführt) · ▷ Lauf nötig (Konseq
 **Diagnoseplan Rev. 11 (Befehle und erwartete Ergebnisse).** Keine dieser Fragen ist entschieden; Eigentümer in §4.
 
 | PA | Gegenstand | Vorgehen | Erwartetes Ergebnis | Folge je Ausgang |
-|
+| --- | --- | --- | --- | --- |
+| – | – | – | – | *(historisch leer in Rev. 11; in Rev. 13+ aufgelöst)* |
 
 **Prüfaufträge aus der Inventar-Konsolidierung (2026-12-08).** Befunde ohne D-Eintrag aus `docs/fehlerinventar.md`. **Rev. 13:** alle sechs entschieden in `D-117` (Standardwert, Messgate, WP).
 

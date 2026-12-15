@@ -1311,3 +1311,57 @@ async fn cancelled_submit_has_defined_outcome() {
     );
     s.close().await.unwrap();
 }
+
+async fn store_mit_einem_commit(dir: &std::path::Path) {
+    let s = LsmStorage::open(cfg(dir)).await.unwrap();
+    s.put(TxId::new(1), b"k", b"v").await.unwrap();
+    s.commit(TxId::new(1)).await.unwrap();
+    drop(s);
+}
+
+/// `B-08`: SIGKILL nach der Null-Vorabfüllung, aber vor dem ersten Frame-Schreiben. Das letzte
+/// Segment besteht vollständig aus Nullen und hat nie etwas Bestätigtes getragen.
+#[tokio::test]
+async fn b08_prezeroed_tail_segment_after_crash_opens() {
+    for len in [24usize, 4096, 106_496] {
+        let dir = tempfile::tempdir().unwrap();
+        store_mit_einem_commit(dir.path()).await;
+        std::fs::write(dir.path().join("wal_000002.wal"), vec![0u8; len]).unwrap();
+
+        for round in 0..2u64 {
+            let s = LsmStorage::open(cfg(dir.path()))
+                .await
+                .unwrap_or_else(|e| panic!("len {len}, Öffnen {round}: {e:?}"));
+            assert_eq!(
+                s.get(b"k").await.unwrap().as_deref(),
+                Some(b"v".as_slice())
+            );
+            let tx = TxId::new(100 + round);
+            s.put(tx, format!("n{round}").as_bytes(), b"w")
+                .await
+                .unwrap();
+            s.commit(tx).await.unwrap();
+            for r in 0..=round {
+                assert_eq!(
+                    s.get(format!("n{r}").as_bytes()).await.unwrap().as_deref(),
+                    Some(b"w".as_slice())
+                );
+            }
+        }
+    }
+}
+
+/// `B-08`, Grenze: Ein genullter Header mit späteren Nutzbytes bleibt Korruption; die Datei
+/// wird nicht angefasst.
+#[tokio::test]
+async fn b08_zeroed_header_with_data_stays_fail_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    store_mit_einem_commit(dir.path()).await;
+    let seg = dir.path().join("wal_000002.wal");
+    let mut bytes = vec![0u8; 8192];
+    bytes[5000] = 1;
+    std::fs::write(&seg, &bytes).unwrap();
+
+    assert!(LsmStorage::open(cfg(dir.path())).await.is_err());
+    assert_eq!(std::fs::read(&seg).unwrap(), bytes);
+}

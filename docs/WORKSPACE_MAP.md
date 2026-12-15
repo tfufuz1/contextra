@@ -37,6 +37,6 @@
 
 Folgende Crates setzen `autotests = false` und enthalten Top-Level-Dateien unter `tests/*.rs`, die über kein deklariertes `[[test]]`-Ziel eingebunden werden:
 
-| Crate | Deklarierte `[[test]]`-Ziele | Unkompilierte `tests/*.rs` | Dateien (Auszug) |
+| Crate | Deklarierte `[[test]]`-Ziele | Unkompilierte `tests/*.rs` | Dateien |
 | --- | --- | --- | --- |
-| `contextra-engine` | 11 | 28 | `auto_extraction_default_enabled.rs`, `auto_extraction_runtime_mode.rs`, `auto_extraction_wiring.rs`, `auto_triple_extraction.rs`, `chunker_golden_tests.rs`, `chunker_hardening_tests.rs` (+22 weitere) |
+| `contextra-engine` | 11 | 28 | `auto_extraction_default_enabled.rs`, `auto_extraction_runtime_mode.rs`, `auto_extraction_wiring.rs`, `auto_triple_extraction.rs`, `chunker_golden_tests.rs`, `chunker_hardening_tests.rs`, `chunker_robustness.rs`, `crud_error_robustness.rs`, `decay_and_expiry.rs`, `export_import_roundtrip.rs`, `hybrid_adaptive_overfetch.rs`, `hybrid_pathrag_snapshot.rs`, `hybrid_query_fusion.rs`, `hybrid_signal_failure_semantics.rs`, `invariant_determinism.rs`, `invariant_durability.rs`, `invariant_tenant_isolation.rs`, `kv_lock_send_and_ordering.rs`, `metrics_instrumentation.rs`, `openie_determinism_and_provenance.rs`, `pending_embeddings.rs`, `query_builder_scope_acorn.rs`, `query_builder_time_travel.rs`, `rule_based_extraction_determinism.rs`, `tenant_collection_handle_sharing.rs`, `tenant_index_persistence_reload.rs`, `tenant_policy_required.rs`, `tenant_wrapper_coverage.rs` |

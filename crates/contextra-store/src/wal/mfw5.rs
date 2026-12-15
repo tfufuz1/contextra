@@ -702,6 +702,18 @@ fn remaining_stream_is_all_zeros(
     Ok(true)
 }
 
+/// Ein Segment, das nie einen Header getragen hat: kürzer als der Header (`ST-25`) oder
+/// vollständig genullt, weil der Prozess nach der Vorabfüllung und vor dem ersten Schreiben
+/// endete (`B-08`). Header und erste Frames entstehen gemeinsam und werden erst nach dem fsync
+/// bestätigt. Nur für das **letzte** Segment aussagekräftig.
+pub(crate) fn is_unwritten_segment(io: &crate::io_seam::StoreIo, path: &Path) -> Result<bool> {
+    let len = io.vfs().len(path)?;
+    if len < MFW5_HEADER_LEN as u64 {
+        return Ok(true);
+    }
+    tail_is_all_zeros(io, path, 0, len)
+}
+
 /// Prüft rein lesend, ob der Bereich `[start, end)` einer WAL-Datei ausschließlich aus Nullbytes besteht.
 fn tail_is_all_zeros(
     io: &crate::io_seam::StoreIo,
@@ -1544,7 +1556,11 @@ pub fn repair_wal_dir(
     let mut reports = Vec::with_capacity(segments.len());
     let mut expected_seq = CommitSeq::from_wire(1);
     let mut prev_tag = [0u8; 16];
-    for (_seg_id, path) in segments {
+    let last_id = segments.last().map(|(id, _)| *id);
+    for (seg_id, path) in segments {
+        if Some(seg_id) == last_id && is_unwritten_segment(io, &path)? {
+            continue;
+        }
         let (_hdr, report) = replay_segment_streaming(
             io,
             &path,

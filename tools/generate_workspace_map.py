@@ -139,13 +139,11 @@ def render(root: Path) -> str:
     if autotest_rows:
         out.append("Folgende Crates setzen `autotests = false` und enthalten Top-Level-Dateien unter `tests/*.rs`, die über kein deklariertes `[[test]]`-Ziel eingebunden werden:")
         out.append("")
-        out.append("| Crate | Deklarierte `[[test]]`-Ziele | Unkompilierte `tests/*.rs` | Dateien (Auszug) |")
+        out.append("| Crate | Deklarierte `[[test]]`-Ziele | Unkompilierte `tests/*.rs` | Dateien |")
         out.append("| --- | --- | --- | --- |")
         for name, dec_n, unc_n, files in autotest_rows:
-            preview = ", ".join(f"`{x}`" for x in files[:6])
-            if len(files) > 6:
-                preview += f" (+{len(files) - 6} weitere)"
-            out.append(f"| `{name}` | {dec_n} | {unc_n} | {preview} |")
+            all_files = ", ".join(f"`{x}`" for x in files)
+            out.append(f"| `{name}` | {dec_n} | {unc_n} | {all_files} |")
     else:
         out.append("Alle Top-Level-Testdateien unter `tests/*.rs` sind über `[[test]]`-Ziele erreichbar.")
     out.append("")
