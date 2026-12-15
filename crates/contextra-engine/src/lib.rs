@@ -46,6 +46,10 @@ pub use collection::{
     SearchResponse,
 };
 pub use commit::{DocumentWrite, ExpectedVersion, IngestChunk, WriteOutcome};
+pub use contextra_crypto::{
+    CallbackKeyProvider, CredentialFileProvider, KeyProvider, KeyResolveContext,
+    PassphraseProvider, SameDevicePolicy, SecretString,
+};
 pub use contextra_store::lsm::DurabilityMode;
 pub use contextra_store::record::{
     ChunkRecord, DocumentManifest, ManifestSource, MetadataScalar, RecordFlags,

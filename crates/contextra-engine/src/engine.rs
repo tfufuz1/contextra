@@ -4,13 +4,14 @@
 //! `EngineApplier`, `ErasureGate` und `CollectionHandle` (`SPEC §4`, `AP-4`).
 
 use std::num::NonZeroUsize;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use bytes::Bytes;
 use rayon::prelude::*;
 
-use contextra_crypto::InstallKey;
+use contextra_crypto::{InstallKey, KeyManager, KeyProvider, KeyResolveContext, SameDevicePolicy};
 use contextra_ports::CommitRequest;
 use contextra_store::record::{
     catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_prefix,
@@ -66,6 +67,24 @@ impl EngineConfig {
         self
     }
 
+    /// Aktiviert die Verschlüsselung im Ruhezustand über einen [`KeyProvider`] (`B-49b`, `D-191`).
+    ///
+    /// # Errors
+    /// Liefert Fehler des [`KeyProvider`] (z. B. `PolicyViolation`, `CapabilityUnsupported`).
+    pub fn with_key_provider(
+        mut self,
+        provider: &dyn KeyProvider,
+        same_device: SameDevicePolicy,
+    ) -> Result<Self> {
+        let ctx = KeyResolveContext {
+            data_dir: &self.lsm.path,
+            same_device,
+        };
+        let secret = provider.secret(&ctx)?;
+        self.lsm.encryption_passphrase = Some(Arc::new(secret));
+        Ok(self)
+    }
+
     /// Begrenzt die Zahl gleichzeitiger Suchen (`B-704`).
     pub fn with_max_concurrent_searches(mut self, n: NonZeroUsize) -> Self {
         self.max_concurrent_searches = Some(n);
@@ -81,6 +100,7 @@ impl EngineConfig {
 
 /// Zentrale Contextra-Engine (Ring 3, Klasse C).
 pub struct Engine {
+    data_dir: PathBuf,
     storage: Arc<LsmStorage>,
     applier: Arc<EngineApplier>,
     erasure_gate: Arc<ErasureGate>,
@@ -120,6 +140,7 @@ impl Engine {
         );
 
         Ok(Self {
+            data_dir: dir,
             storage,
             applier,
             erasure_gate,
@@ -128,6 +149,35 @@ impl Engine {
             doc_locks: Arc::new(DocLocks::new()),
             search_slots: Arc::new(tokio::sync::Semaphore::new(search_limit)),
         })
+    }
+
+    /// Wechselt die Verschlüsselungspassphrase über `old` und `new` (`B-49b`, `D-191`).
+    ///
+    /// Verpackt nur den DEK in `keys.hdr` neu; Nutzdaten bleiben unberührt.
+    /// Argon2id und atomares Schreiben laufen auf dem Blocking-Pool.
+    ///
+    /// # Errors
+    /// Fehler der Schlüsselanbieter oder von [`KeyManager::change_passphrase`].
+    pub async fn change_passphrase(
+        &self,
+        old: &dyn KeyProvider,
+        new: &dyn KeyProvider,
+        same_device: SameDevicePolicy,
+    ) -> Result<()> {
+        let ctx = KeyResolveContext {
+            data_dir: &self.data_dir,
+            same_device,
+        };
+        let old_secret = old.secret(&ctx)?;
+        let new_secret = new.secret(&ctx)?;
+        let data_dir = self.data_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            let vfs = contextra_store::io_seam::RealFs;
+            KeyManager::change_passphrase(&vfs, &data_dir, &old_secret, new_secret)
+                .map_err(ContextraError::from)
+        })
+        .await
+        .map_err(|e| ContextraError::Internal(format!("change_passphrase task join: {e}").into()))?
     }
 
     /// Öffnungs- und Recovery-Bericht des Stores (`B-700`, `D-183`): gekürzte WAL-Enden,
