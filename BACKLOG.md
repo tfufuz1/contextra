@@ -13,7 +13,7 @@
 > 5. **Nicht prüfbare Aussagen** (Windows/macOS, R1-Host, Nightly-Loom/Miri) als **Ungeprüft** stehen lassen, nie als erledigt melden.
 > 6. Kein `Stand:`-Datum von Hand pflegen müssen: wer die Datei ändert, setzt es auf den Tag der Änderung.
 
-> **Hinweis zum Stand (2026-12-15, ungeprüft):** Laut Git-Historie sind für folgende IDs bereits Commits auf `main` gelandet, die Zeilen unten aber noch nicht bereinigt: `B-10` (`7f2bb9459`), `B-11` (`0fb2527ed`, `27c041361`; `contextra-ports` selbst noch gegenprüfen), `B-12` (`e4d335a62`, `e91c60e2d`), `B-13` (`e91c60e2d`), `B-15` (`27c041361`, `801ae813b`), `B-17`/`B-18`/`B-19` (`48779fc18`, `867db300b`), `B-20`/`B-21` (`46836d698`, `STORE_FORMAT 8`), `B-23` (`191febbc2`, `100d92072`), `B-24` (`a5bc658a0`), `B-25` (`866d4251f`, `7518bd712`), `B-26` (`a5bc658a0`, `e91c60e2d`, `0fb2527ed`), `B-32` (`0d61e6ef6`, `fbee1892b`). Der jeweils zuständige Agent prüft den Rest am Code und entfernt oder kürzt die Zeile nach Regel 1/2; **Ungeprüft**, bis das geschehen ist.
+> **Hinweis zum Stand (2026-12-15, ungeprüft):** Laut Git-Historie sind für folgende IDs bereits Commits auf `main` gelandet, die Zeilen unten aber noch nicht bereinigt: `B-10` (`7f2bb9459`), `B-11` (`0fb2527ed`, `27c041361`; `contextra-ports` selbst noch gegenprüfen), `B-12` (`e4d335a62`, `e91c60e2d`), `B-13` (`e91c60e2d`), `B-15` (`27c041361`, `801ae813b`), `B-17`/`B-18`/`B-19` (`48779fc18`, `867db300b`), `B-20`/`B-21` (`46836d698`, `STORE_FORMAT 8`), `B-23` (`191febbc2`, `100d92072`), `B-24` (`a5bc658a0`), `B-25` (`866d4251f`, `7518bd712`), `B-26` (`a5bc658a0`, `e91c60e2d`, `0fb2527ed`), `B-32` (`0d61e6ef6`, `fbee1892b`; MCP-Teil erledigt, siehe Zeile). Der jeweils zuständige Agent prüft den Rest am Code und entfernt oder kürzt die Zeile nach Regel 1/2; **Ungeprüft**, bis das geschehen ist.
 
 ---
 
@@ -61,7 +61,9 @@ Erst starten, wenn P0 und die formatneutralen P1-Fixes abgeschlossen sind. Genau
 | --- | --- | --- | --- |
 | `B-30` | Lizenz-Umstellung | `Cargo.toml`, `deny.toml` und Lizenzdateien vor Release 1.0 von `MIT OR Apache-2.0` auf Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz**) umstellen. | `D-172` |
 | `B-31` | OEM-Schnittstelle | C-ABI-Fassade sowie Python-/Node-Bindings auf Basis von `contextra` (Ring 4) entwerfen und bauen. | `D-171` |
-| `B-32` | CLI & MCP-Vertrag | Fehlende Betriebs-Befehle (`doctor`, `wal inspect|repair`, `reembed`) sowie `contextra_recall` (mit `install.key`-Rahmung nach `D-177`) und `contextra_compact` im MCP-Server nachziehen. | `D-171`, `D-177` |
+| `B-32` | CLI & MCP-Vertrag | Offen (CLI): Betriebs-Befehle `doctor`, `wal inspect\|repair`, `reembed`. Erledigt (MCP): `contextra_recall` und `contextra_compact`, `0d61e6ef6`, **Verifiziert** (`cargo test -p contextra-mcp --locked` grün, Zero-Panic-clippy sauber). | `D-171`, `D-177` |
+| `B-37` | Engine-Fassade | `contextra_compact` kann nur über `CollectionHandle::compact_if_due` verdichten (Schwelle `compact_retired_ratio`); ein erzwungenes Compact fehlt an der Fassade. Benötigt: pub `compact`-API in `contextra-engine` (`collection/mod.rs:831`). Danach MCP-Parameter `force` ergänzen. | `D-95` |
+| `B-38` | Workspace / Test-Infrastruktur | Parallele Agenten blockieren `target/` (`Blocking waiting for file lock`); `cargo test -p contextra-mcp` brach so mehrfach nach 120 s ab, was wie ein Hänger von `idle_does_not_terminate` aussah (B-06, nicht reproduzierbar, 0,3–0,7 s). Benötigt: je Agent eigenes `CARGO_TARGET_DIR` dokumentieren (`tools/README.md`). | `D-179` |
 | `B-33` | Plattform-CI & E2E | Windows-CI (`windows-latest`) scharf schalten (`continue-on-error` entfernen), macOS nachziehen; `E2E-0`…`E2E-3` gegen Release-Binary ohne Testfeatures grün. | `D-179`, `R-11` |
 | `B-34` | R1-Referenzmessung | Vollständige Messung auf R1 (100k × 384): RSS ≤ 512 MiB (Pflicht ≤ 1 GiB), Kaltstart ≤ 2 s (Pflicht ≤ 5 s), BM25 p50 ≤ 10 ms / p95 ≤ 30 ms, deutscher Prüfkorpus (≥ 50 Fragen, Komposita/Umlaute). | `D-153`, `D-179` |
 | `B-35` | `contextra-checkpoint` | Fail-closed Restore-Pfad mit Löschsperre erst dann produktiv verdrahten, wenn Format 8 stabil ist; bis dahin ruhend halten. | `D-179` |
@@ -69,6 +71,14 @@ Erst starten, wenn P0 und die formatneutralen P1-Fixes abgeschlossen sind. Genau
 ---
 
 ## Hinweise für Implementierer (Bestand, kein Auftrag)
+
+**MCP-Tools (`contextra-mcp`, Stand `0d61e6ef6`)** — 14 Tools; neue Tools müssen an vier Stellen konsistent sein, sonst schlagen die Zähler-Tests an:
+
+- `sandbox.rs` `TOOL_REGISTRY` (Kategorie `DatabaseRead|Write|Erase`), das handgeschriebene `tools/list` in `server_dispatch.rs`, der Match in `server_tools.rs::call_tool` und die Direktmethoden-Liste in `server_dispatch.rs`. `tools/list` ist **nicht** aus dem Register generiert (doppelte Pflege).
+- Zähler/Erwartungslisten: `src/tests.rs` (`tools.len()`, `EXPECTED_TOOLS`), `tests/dispatch_direct_tests.rs`, `tests/tool_registry_classification.rs`.
+- `contextra_recall` (`tools_recall.rs`): die `install.key`-Rahmung erzeugt ausschließlich `CollectionHandle::recall`; mcp rahmt nichts selbst. Der Kontext läuft als Feld `text` durch `injection_guard.process_result` (Strict redigiert den **ganzen** Kontext) und trägt `content_provenance = retrieved_untrusted_data`. Fehler enthalten keinen Klartext. `contextra_compact` ist `DatabaseWrite` (nur mit `--allow-write`).
+- `idle_does_not_terminate` (`tests.rs`) ist grün und aussagekräftig (120 s pausierte Uhr, danach `ping`, EOF über `shutdown`). Bei scheinbarem Hänger zuerst Cargo-Lock und `/tmp`-Platz prüfen, nicht den Server.
+- Lokale Builds bei Konkurrenz: `CARGO_TARGET_DIR=/tmp/<eigen> CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0`. `/tmp` ist ein 4,9-GB-tmpfs; ein Debug-Target mit Debuginfo (4,6 GB) füllt es, ohne Debuginfo reichen ca. 700 MB.
 
 **`RESERVE` und WAL-`ENOSPC` (`D-98`, `D-176`, umgesetzt in `713d3ad6c`)** — Invarianten, die bei Änderungen an `crates/contextra-store/src/lsm/{actor,reserve,flush,recovery}.rs` erhalten bleiben müssen:
 
