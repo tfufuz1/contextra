@@ -24,6 +24,13 @@ use serde::{Deserialize, Serialize};
 /// # Abgrenzung
 /// Dieser Typ `contextra_types::TenantId` ist der kanonische 64-Bit-Ganzzahl-Mandantenidentifikator
 /// in Ring 0 zur Durchsetzung der Mandantenisolation über Speicher, WAL und Indexe (INV-TENANT-1).
+///
+/// Bewusst ohne `Default` (`D-173`): Ein Mandant wird immer ausdrücklich angegeben, damit
+/// kein Wert still zu [`TenantId::SYSTEM`] wird.
+///
+/// ```compile_fail,E0599
+/// let _ = contextra_types::TenantId::default();
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(transparent)]
 // ANCHOR[contextra-types:ID-TENANT]
@@ -32,7 +39,7 @@ pub struct TenantId(pub u64);
 impl TenantId {
     /// SYSTEM tenant identifier (`0`).
     pub const SYSTEM: Self = Self(0);
-    /// Der implizite Default-Mandant für alle bestehenden Single-Tenant-Deployments.
+    /// Alter Name des Mandanten `0` aus Single-Tenant-Deployments.
     #[deprecated(note = "Identisch zu TenantId::SYSTEM — nutze SYSTEM für Klarheit.")]
     pub const DEFAULT: Self = Self(0);
     /// Invalid tenant identifier sentinel value (`0`).
@@ -83,12 +90,6 @@ impl TenantId {
     #[inline]
     pub fn is_system(self) -> bool {
         self.0 == 0
-    }
-}
-
-impl Default for TenantId {
-    fn default() -> Self {
-        Self::SYSTEM
     }
 }
 

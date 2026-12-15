@@ -587,7 +587,7 @@ mod text_view_tests {
 
         let (postings, lengths) = frozen_src.freeze(|_| true);
         let (encoded, _, _) = encode_csg2_text(
-            TenantId::default(),
+            TenantId::SYSTEM,
             CatalogColId(1),
             GenerationId(1),
             &lengths,

@@ -19,7 +19,7 @@ use crate::apply::views::{CollectionView, ReaderGuard};
 use crate::erasure::ErasureGate;
 
 /// Identität und ACL-Labels eines Aufrufers (`D-54`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Principal {
     /// Mandant des Aufrufers.
     pub tenant: TenantId,

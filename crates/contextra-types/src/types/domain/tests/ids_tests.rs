@@ -10,17 +10,16 @@ use crate::types::domain::*;
 #[test]
 /// Prüft Standardwerte, Konstanten und Formatierung von `TenantId`.
 fn test_tenant_id_defaults_and_constants() {
-    let default_tenant = TenantId::default();
-    assert_eq!(default_tenant, TenantId::SYSTEM);
-    assert_eq!(default_tenant.inner(), 0);
-    assert_eq!(default_tenant.as_u64(), 0);
+    let system = TenantId::SYSTEM;
+    assert_eq!(system.inner(), 0);
+    assert_eq!(system.as_u64(), 0);
     assert_eq!(TenantId::try_new(42).unwrap().inner(), 42);
     assert_eq!(TenantId::try_new(42).unwrap().as_u64(), 42);
     assert_eq!(
         TenantId::try_from(100u64).unwrap(),
         TenantId::try_new(100).unwrap()
     );
-    assert_eq!(format!("{default_tenant}"), "TenantId(0)");
+    assert_eq!(format!("{system}"), "TenantId(0)");
 }
 
 #[test]
@@ -40,7 +39,7 @@ fn test_tenant_id_collections_btreemap() {
 
     let keys: Vec<TenantId> = bmap.keys().copied().collect();
     assert_eq!(keys, vec![t0, t1, t2]);
-    assert_eq!(bmap.get(&TenantId::default()), Some(&"tenant_zero"));
+    assert_eq!(bmap.get(&TenantId::SYSTEM), Some(&"tenant_zero"));
     assert_eq!(bmap.get(&t1), Some(&"tenant_one"));
     assert_eq!(bmap.get(&t2), Some(&"tenant_two"));
 }
