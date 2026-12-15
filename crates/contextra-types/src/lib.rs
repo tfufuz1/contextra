@@ -52,6 +52,9 @@ pub mod model_fingerprint;
 /// Verengende Zahlkonvertierung mit `None` als fachlicher Bedeutung.
 pub mod narrow;
 pub use narrow::try_narrow;
+/// Einsatzprofil (`DeploymentProfile`, `B-101`, `D-192`).
+pub mod profile;
+pub use profile::DeploymentProfile;
 /// Auditierbare Herkunftsnachweise (`ProvenanceRecord`, `SignalContribution`).
 pub mod provenance;
 pub use provenance::{ProvenanceRecord, SignalContribution};
