@@ -11,7 +11,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-16` | P1 | `v0_red_d94_kein_u64_max_in_seq_pfad` (`tests/arch.rs`) ist ignoriert, seine Begründung nennt Dateien, die es nicht mehr gibt. Laufen lassen, dann `ignore` entfernen oder die echten Fundstellen nennen. | — | `R-11` | Statisch geprüft |
-| `B-44e` | P3 | `clippy.toml`: Konstruktoren mit Zufallsseed verbieten und den Lint einmal rot zeigen. | `B-44b`, `B-44c`, `B-44d` | `D-185` | Soll |
+| `B-44e` | P4 | `clippy.toml`: Konstruktoren mit Zufallsseed verbieten und den Lint einmal rot zeigen. | `B-44b`, `B-44c`, `B-44d` | `D-185` | Soll |
 
 ## Wissen für Änderungen
 

@@ -13,9 +13,10 @@
 ## Entscheidung
 1. Je Entscheidung eine Datei `docs/entscheidungen/D-<nr>-<slug>.md` mit Kontext, Optionen, Entscheidung, Konsequenzen, Abnahme.
 2. Neue Kennungen beginnen bei `D-180`. `D-01`…`D-179` stehen in [`00-historische-kennungen.md`](00-historische-kennungen.md) und werden nie neu belegt.
-3. Angenommene Entscheidungen werden nicht umgeschrieben. Eine Änderung ist eine neue Entscheidung, die alte erhält den Status „Abgelöst durch D-xxx“.
-4. Die SPEC bleibt Rang 1. Sie nennt die Regel, die Entscheidung begründet sie.
-5. Das Doku-Gate prüft alle Dateien des Verzeichnisses. Als definiert gilt eine Kennung nur in einer Überschrift oder der ersten Tabellenspalte, nicht durch bloße Erwähnung.
+3. Jede Entscheidung beschreibt den geltenden Stand. Ändert sie sich, wird ihre Datei umgeschrieben, samt Grund im Kontext. Eine neue Kennung gibt es nur für ein neues Thema. Eine hinfällige Entscheidung bleibt mit Status „Aufgehoben“ und Grund stehen.
+4. Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft, auch über SPEC, Entscheidungen und `capabilities.toml`. Code, SPEC, Entscheidung und Backlog ändern sich im selben Commit.
+5. Die SPEC bleibt Rang 1. Sie nennt die Regel, die Entscheidung begründet sie.
+6. Das Doku-Gate prüft alle Dateien des Verzeichnisses. Als definiert gilt eine Kennung nur in einer Überschrift oder der ersten Tabellenspalte, nicht durch bloße Erwähnung.
 
 ## Abnahme
 `python3 tools/docs_consistency.py --self-test` und der Lauf auf dem Repository sind grün. Eine nur erwähnte Kennung schlägt als Rot-Probe an.

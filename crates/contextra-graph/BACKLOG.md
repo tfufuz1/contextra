@@ -10,8 +10,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-44d` | P3 | Maps mit Zufallsseed auf `DetMap` umstellen. `csr/graph_read/pagerank.rs` gibt die Map an Aufrufer zurück: vorher auf Reihenfolgeabhängigkeit prüfen. | `B-44a` | `D-185` | Soll |
-| `B-53g` | P3 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt die entfernten Features `docid-128` und `graph-connectivity-health`. | — | `D-119` | Statisch geprüft |
+| `B-44d` | P4 | Maps mit Zufallsseed auf `DetMap` umstellen (Liste in `D-185`). `csr/graph_read/pagerank.rs` gibt die Map an Aufrufer zurück: vorher auf Reihenfolgeabhängigkeit prüfen. | `B-44a` | `D-185` | Soll |
+| `B-53g` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt die entfernten Features `docid-128` und `graph-connectivity-health`. | — | `D-119` | Statisch geprüft |
 
 ## Wissen für Änderungen
 

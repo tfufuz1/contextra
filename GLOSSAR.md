@@ -2,7 +2,7 @@
 
 Dieses Glossar erklärt die Fachbegriffe der Contextra-Codebasis: Datenhaltung, Nebenläufigkeit, Löschung, Suche, Ingest, Sicherheit und Prüfwerkzeuge. Es richtet sich an Entwickler, die den Code lesen oder ändern. Jeder Eintrag nennt, wo der Begriff im Code oder in der Spezifikation vorkommt.
 
-**Stand:** SPEC v7.1, Register Rev. 16 (2026-12-15). Bei Abweichungen gelten SPEC und Register; danach der Code am HEAD.
+**Stand:** SPEC v7.2, Register Rev. 17 (2026-12-15). Bei Abweichungen gelten SPEC und Register; danach der Code am HEAD.
 
 ## Lesehilfe
 
@@ -369,7 +369,7 @@ Contextra unterscheidet strikt zwischen „nicht mehr sichtbar machen“ und „
 | **Errata** (`E-xx`) | Korrekturen zu früheren Festlegungen. Der verbindliche Wortlaut steht im Register. | `docs/entscheidungen/00-historische-kennungen.md` | Ist |
 | **Arbeitspaket** (`F0.x`, `F1.x`, `V1` bis `V4`) | Einheiten des Umbauplans. `V` steht für die Versionen des internen Umbaus, `F` für Funktionspakete. | SPEC §3.2, §9 | Ist |
 | **Phase R4** | Umbauphase für die abschließende Gesamtmessung der Qualität. | `README.md` | Ist |
-| **MSA** | Frühere Bezeichnung der Spezifikation (bis v5.0). Aktuell ist SPEC v7.1. | `docs/SPEC.md` | Historisch |
+| **MSA** | Frühere Bezeichnung der Spezifikation (bis v5.0). Aktuell ist SPEC v7.2. | `docs/SPEC.md` | Historisch |
 | **Freigabe 1.0** | Der Zeitpunkt, zu dem die Schnittstellen und das Speicherformat festgeschrieben werden. | SPEC §3.3 | Ist |
 | **Archiv** (`b0ec208dc`) | Frühere Crate-Sammlung, die im Dezember 2026 gelöscht wurde. Sie bleibt über Git abrufbar. | SPEC §3.4 (`D-62`) | Entfernt |
 
@@ -426,7 +426,7 @@ Contextra unterscheidet strikt zwischen „nicht mehr sichtbar machen“ und „
 
 - `README.md`: Produktbeschreibung in verständlicher Sprache
 - `CLAUDE.md`: Regeln für die Arbeit am Projekt
-- `docs/SPEC.md`: Spezifikation (v7.1)
+- `docs/SPEC.md`: Spezifikation (v7.2)
 - `BACKLOG.md`: offene Arbeit
 - `docs/research/INDEX.md`: Übersicht der Forschungsberichte (informativ)
 - `docs/ENTSCHEIDUNGEN.md`: Index des Entscheidungsregisters

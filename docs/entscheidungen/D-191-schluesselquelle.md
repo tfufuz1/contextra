@@ -17,10 +17,11 @@ Ein verschlüsselter Store öffnet nur mit Passphrase (`with_encryption_passphra
 4. Ein Wechsel des Geheimnisses nutzt das vorhandene `KeyManager::change_passphrase`. Es verpackt nur den DEK neu, die Daten bleiben unberührt. An der Fassade fehlt dafür ein Aufruf.
 5. Kein stiller Rückfall auf unverschlüsselt oder auf eine andere Quelle.
 6. Der Schlüssel kommt nie aus einer Umgebungsvariablen der Bibliothek, nie ins Log und nie in eine Fehlermeldung.
-7. Ohne Wiederherstellungsgeheimnis ist ein Store nach Verlust des TPM verloren. Die Betriebsdoku verlangt ein zweites, getrennt verwahrtes Geheimnis. Dafür braucht `keys.hdr` einen zweiten Umschlag (**Soll**, formatrelevant, nur zusammen mit `B-22`).
+7. **Notfallzugang:** Der Betreiber sichert das erzeugte Geheimnis offline, bevor er es an ein TPM bindet. Auf Ersatzhardware öffnet `PassphraseProvider` den Store damit. Ein zweiter Umschlag in `keys.hdr` ist unnötig. Beide Anbieter liefern für dasselbe Geheimnis dieselben Bytes, der Dateianbieter entfernt nur genau einen Zeilenumbruch am Ende. Vor einem Wechsel nach Nr. 4 wird zuerst das neue Geheimnis gesichert, die alte Sicherung gilt danach nicht mehr.
+8. **Windows:** `PassphraseProvider` und eigene Umsetzungen von `KeyProvider` gehen wie unter Linux, etwa mit einem Geheimnis aus DPAPI. `CredentialFileProvider` meldet `CapabilityUnsupported`, solange Rechte und Gerät dort nicht geprüft werden können. Er überspringt keine Prüfung.
 
 ## Grenzen
 Die Gerätebindung schützt einen ausgebauten Datenträger. Sie schützt nicht vor jemandem, der den Roboter unverändert startet oder Root-Rechte hat.
 
 ## Abnahme
-Neustart ohne Eingabe. Jede Ablehnung aus Nr. 3 hat einen roten Test. Suche nach dem Geheimnis in `data_dir` und Logs ohne Treffer.
+Neustart ohne Eingabe. Jede Ablehnung aus Nr. 3 hat einen roten Test. Suche nach dem Geheimnis in `data_dir` und Logs ohne Treffer. Store kopieren und mit `PassphraseProvider` und gesichertem Geheimnis öffnen.

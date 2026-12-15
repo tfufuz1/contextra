@@ -48,12 +48,12 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 
 ---
 
-## Zielbild für Version 1.0 (Soll / Ziel, `D-171`…`D-179`)
+## Zielbild (Soll / Ziel, 1.0 Kern und 1.1 Robotik-Profil, `D-195`)
 
 Noch **nicht** vollständig umgesetzt und im [`BACKLOG.md`](BACKLOG.md) priorisiert:
 
-- **Lieferform:** B2B-OEM-Engine (Rust + C-ABI) plus CLI und Stdio-MCP (`D-171`, `D-190`).
-- **Robotik und Physical AI:** Suche mit Frist, Beobachtungen mit Herkunft, Start ohne Passphrase-Eingabe (`D-180`, SPEC §8). Davon ist noch nichts umgesetzt. Contextra ist nie Teil eines Regelkreises.
+- **Lieferform:** B2B-OEM-Engine als Rust-Bibliothek plus CLI und Stdio-MCP (`D-171`). Die C-ABI folgt mit 1.1 (`D-190`).
+- **Robotik und Physical AI (1.1):** Suche mit Frist, Beobachtungen mit Herkunft, Start ohne Passphrase-Eingabe (`D-180`, SPEC §8). Davon ist noch nichts umgesetzt. Contextra ist nie Teil eines Regelkreises.
 - **Plattenformat:** `STORE_FORMAT = 8` ist umgesetzt. Ab 1.0 gilt Migrationspflicht (`D-175`).
 - **Plattformen & Messwerte (Ungeprüft):** Scharf geschaltete Windows-/macOS-CI sowie belastbare Gesamtmessung auf dem Referenzgerät R1 (Ziele bei 100.000 Chunks × 384 d: RSS ≤ 512 MiB / Pflicht ≤ 1 GiB, Kaltstart ≤ 2 s / Pflicht ≤ 5 s, BM25 p50 ≤ 10 ms / p95 ≤ 30 ms).
 - **Lizenz vor 1.0:** Geplante Umstellung auf Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz**, `D-172`). Aktuell deklariert `Cargo.toml` noch `MIT OR Apache-2.0`.
@@ -64,7 +64,7 @@ Noch **nicht** vollständig umgesetzt und im [`BACKLOG.md`](BACKLOG.md) priorisi
 
 | Datei | Zweck |
 | --- | --- |
-| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v7.1) |
+| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v7.2) |
 | [`BACKLOG.md`](BACKLOG.md) | Regeln und Verträge über mehrere Crates; offene Arbeit steht je Crate in dessen `BACKLOG.md` |
 | [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md) | Automatisch generierte Crate-, Abhängigkeits- und Feature-Karte |
 | [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister (ab `D-180`, ältere Kennungen als Verzeichnis) |

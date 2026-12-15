@@ -11,6 +11,7 @@
 | `crates/contextra-store/src/txn/buffer.rs` | keine Iteration über die Maps gefunden; `to_discard` nur zum Entfernen | unkritisch |
 | `crates/contextra-store/src/sstable/block_cache.rs` | keine Iteration über die Map gefunden | unkritisch |
 | `crates/contextra-graph/src/csr/graph_read/pagerank.rs` | gibt die Map an Aufrufer zurück | vor Nutzung prüfen |
+| weitere in `contextra-graph`: `csr/inner/cow.rs`, `csr/inner/estimate.rs`, `csr/graph_index/mutations.rs`, `csr/graph_read/mod.rs`, `ppr/types.rs`, `ppr/dense.rs` | nicht geprüft | nachgetragen 2026-12-15, Crate nicht im Produkt, Prüfung mit `B-44d` |
 
 Ein falsches Ergebnis ist damit nicht nachgewiesen. Die Regel R-3 ist aber nicht maschinell gesichert.
 

@@ -7,7 +7,7 @@ Offene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Crates, das 
 ## Regeln
 
 1. **Auswahl:** höchste Priorität zuerst, nur Einträge ohne offene Einträge unter „Wartet auf“. Eine Kennung, die in keinem Backlog mehr steht, ist erledigt.
-2. **Prioritäten:** P0 Datenverlust oder Sicherheitslücke, P1 Fehler und Nachweise am vorhandenen Kern, P2 Pflicht für 1.0, P3 danach oder Pflege.
+2. **Prioritäten:** P0 Datenverlust oder Sicherheitslücke, P1 Fehler und Nachweise am vorhandenen Kern, P2 Pflicht für 1.0, P3 Pflicht für 1.1 (Robotik-Profil, `D-195`), P4 Pflege ohne Termin.
 3. **Vor der Arbeit** den Befund am Code prüfen. Ist er schon behoben, Zeile entfernen und enden.
 4. **Erledigt:** Zeile im selben Commit entfernen, Commit-Nachricht nennt die Kennung. Teilweise erledigt: Zeile auf den Rest kürzen.
 5. **Neuer Befund:** in die Datei des Crates eintragen, in dem die Ursache liegt, mit Datei, rotem Test und Evidenzklasse. Kennung: nächste freie aus dem Bereich dieses Crates.
@@ -60,8 +60,8 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 | `B-41` Aufräumfehler und Öffnungsbericht | store, engine → contextra | Neues Feld `cleanup_failed_total: u64` am Ende von `OpenReport`. `Engine::open_report()` gibt ihn als Referenz heraus. | `D-182`, `D-183` |
 | `B-43` Kaltstart | bench (Messung), store → engine → store → engine | Blockweiser Scan ruft je Block `FnMut(&[(Bytes, Bytes)]) -> Result<()>` auf, Blockgröße 2.048 Paare, ein Lesestand über alle Blöcke. | `D-184` |
 | `B-44` deterministisches Hashing | types → store, vector, graph → arch | `DetMap<K, V>` und `DetSet<T>` mit fest eingebautem Seed, `Default` baut sie leer. | `D-185` |
-| `B-45` Frist | types, ports, text, vector → engine → contextra → mcp | `SearchBudget { deadline_ns: u64, cancel: Arc<AtomicBool> }` mit `expired(now_ns) -> bool` und `cancel()`. `text` und `vector` kennen den Typ nicht, sie bekommen `should_stop: &dyn Fn() -> bool`. | `D-186` |
-| `B-47` Beobachtungen | types, ports, sys → engine → contextra | `BootClock::now() -> Option<(boot_id: [u8; 16], mono_ns: u64)>`. Feldnamen `_ctx.*` nur als Konstanten in `types`. | `D-188`, `D-189` |
+| `B-45` Frist | types, ports, text, vector → engine → contextra → mcp | `SearchBudget { deadline_ns: u64, cancel: Arc<AtomicBool> }` mit `expired(now_ns) -> bool` und `cancel()`. `text` und `vector` kennen den Typ nicht, sie bekommen `should_stop: &dyn Fn() -> bool`. Der Besitzer der Suche hält die Semaphore-Erlaubnis bis zum echten Ende. | `D-186` |
+| `B-47` Beobachtungen | types, ports, sys → engine → contextra | `BootClock::now() -> Option<(boot_id: [u8; 16], mono_ns: u64)>`. `None` heißt: Die Engine nutzt die Prozessuhr mit `clock_kind = process`. Feldnamen `_ctx.*` nur als Konstanten in `types`. | `D-188`, `D-189` |
 | `B-49` Schlüsselquelle | crypto → engine → contextra | `KeyProvider::secret(&self) -> Result<SecretString>`. | `D-191` |
 | `B-50` Einsatzprofile | engine, store → contextra | Suchthreads als Feld der Engine-Konfiguration, `None` heißt globaler Pool wie heute. | `D-192` |
 | `B-53` veraltete `API.md` | je Crate unabhängig | — | `D-119` |
@@ -72,14 +72,14 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 | --- | --- | --- | --- | --- | --- |
 | `B-42` | P1 | Tests `p6_full_*` als Pflichtschritt in die Release-Pipeline aufnehmen (`.github/workflows/`). Sie laufen heute nur nicht blockierend im Schritt „Ignorierte Tests“. | — | `D-183` | Statisch geprüft |
 | `B-33` | P2 | Windows-CI scharf schalten (`continue-on-error` entfernen), danach macOS. `E2E-0`…`E2E-3` auch dort. | — | `R-11` | Ungeprüft |
-| `B-48` | P2 | Neues Crate `contextra-ffi` (C-ABI), Header-Gate, C-Beispiel. Im selben Commit: `Cargo.toml`, `capabilities.toml`, `UNSAFE_ISLANDS` in `tests/arch`, SPEC R-2, Workspace-Karte, eigene `BACKLOG.md` mit Bereich `B-1150`…`B-1199`. | `B-45f`, `B-46`, `B-47e` | `D-190` | Soll |
+| `B-48` | P3 | Neues Crate `contextra-ffi` (C-ABI), Header-Gate, C-Beispiel. Im selben Commit: `Cargo.toml`, `capabilities.toml`, `UNSAFE_ISLANDS` in `tests/arch`, SPEC R-2, Workspace-Karte, eigene `BACKLOG.md` mit Bereich `B-1150`…`B-1199`. | `B-45f`, `B-46`, `B-47e` | `D-190` | Soll |
 | `B-30` | P2 | Lizenz vor 1.0 auf AGPLv3 plus kommerzielle OEM-Lizenz umstellen (`Cargo.toml`, `deny.toml`, Lizenzdateien). Nur auf ausdrückliche Anweisung des Besitzers. | — | `D-172` | Soll |
-| `B-27` | P3 | `contextra-ports` in `capabilities.toml` von `beta` auf `stable` heben. | `B-11b`, `B-23` | `D-178` | Soll |
-| `B-38` | P3 | `tools/cc/gate.sh` über `tools/cc/iso.sh` leiten, sobald der Speicherbedarf der Workspace-Läufe gemessen ist. | — | `D-194` | Soll |
+| `B-27` | P2 | `contextra-ports` in `capabilities.toml` von `beta` auf `stable` heben. | `B-11b`, `B-23` | `D-178` | Soll |
+| `B-38` | P4 | `tools/cc/gate.sh` über `tools/cc/iso.sh` leiten, sobald der Speicherbedarf der Workspace-Läufe gemessen ist. | — | `D-194` | Soll |
 
-## Freigabe 1.0
+## Freigabe 1.0 und 1.1
 
-Es gelten die Kriterien aus SPEC §7 und §8.8. Zusätzlich darf kein Backlog einen Eintrag mit P0, P1 oder P2 enthalten.
+Es gelten die Kriterien aus SPEC §7. Zusätzlich darf kein Backlog einen Eintrag mit P0, P1 oder P2 enthalten. Für 1.1 gilt zusätzlich SPEC §8.8 und kein Eintrag mit P3.
 
 ## Nach 1.0 (bewusst zurückgestellt)
 

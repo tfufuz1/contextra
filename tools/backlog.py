@@ -17,7 +17,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-ROW_RE = re.compile(r"^\| `(B-\d+[a-z]?)` \| (P[0-3]) \|")
+ROW_RE = re.compile(r"^\| `(B-\d+[a-z]?)` \| (P[0-4]) \|")
 ID_RE = re.compile(r"`(B-\d+[a-z]?)`")
 RANGE_RE = re.compile(r"\*\*Neue Kennungen:\*\* `B-(\d+)` bis `B-(\d+)`")
 EVIDENCE = {"Verifiziert", "Statisch geprüft", "Soll", "Ungeprüft"}

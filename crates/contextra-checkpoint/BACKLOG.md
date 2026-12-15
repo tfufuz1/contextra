@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-35` | P3 | Ruht bis nach 1.0. Freigabe erst mit einer Löschliste je Sicherung: Eine Wiederherstellung wendet spätere Löschungen an, bevor gelesen werden kann. Hardlink-Klone sind im Profil `Regulated` unzulässig. | — | `D-193` | Soll |
+| `B-35` | P4 | Ruht bis nach 1.0. Freigabe erst mit einer Löschliste je Sicherung: Eine Wiederherstellung wendet spätere Löschungen an, bevor gelesen werden kann. Hardlink-Klone sind im Profil `Regulated` unzulässig. | — | `D-193` | Soll |
 
 ## Wissen für Änderungen
 

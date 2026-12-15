@@ -14,13 +14,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-40` | P1 | Nachweis der Publikation: Soak mit 100.000 Dokumenten, öffnen, `doctor`, zehnmal ohne Befund; Loom-Modell für Merge, Flush und `pending-delete`. | — | `D-182` | Soll |
 | `B-52` | P1 | Geht der Sektor mit dem WAL-Header verloren, während spätere Frame-Sektoren geschrieben sind, verweigert der Store das Öffnen, obwohl kein Commit bestätigt war. Weg: Header schon beim Vorfüllen schreiben und mit dessen `sync_all` sichern. Roter Test: Header genullt, Frames vorhanden. | — | `D-183` | Statisch geprüft |
 | `B-43b` | P1 | Blockweiser Scan über ein Präfix, der nicht alle Paare im Speicher sammelt (Ersatz für `scan_prefix_tracked` im Kaltstart). Vertrag: Wurzel, `B-43`. | — | `D-184` | Soll |
+| `B-501` | P1 | SSTables werden auf dem echten Dateisystem immer per `mmap` gelesen (`BlockSource::open`, `src/sstable/reader.rs`), die Fehlertests laufen über `read_at`. Schalter in `LsmConfig`, Vorgabe aus. Vorher und nachher messen. Test: mit Vorgabe ist keine SSTable abgebildet. | `B-43a` | `D-196` | Statisch geprüft |
 | `B-39a` | P2 | Öffentliche Funktion zur WAL-Reparatur, die die Verzeichnissperre selbst hält und `WalTailPolicy` entgegennimmt. Heute darf `repair_wal_dir` (`src/wal/mfw5.rs`) nur unter der Sperre laufen, `acquire_dir_lock` ist aber `pub(crate)`. Roter Test: offene Instanz → `AlreadyLocked`. | — | `D-171` | Statisch geprüft |
 | `B-43d` | P2 | Segmente auch mit WAL-Rest nutzbar machen: Stand der Segmente wiederherstellen, nur den Rest nachspielen (heute nur bei `artifacts_seq == applied_seq`, `src/manifest/state.rs`). Nur, wenn `B-43a` das Ziel nach `B-43c` verfehlt. | `B-43a`, `B-43c` | `D-184` | Soll |
 | `B-50c` | P2 | Test auf einem echten, kleinen, vollen Dateisystem: Lesen und Löschen gehen, danach nimmt der Store wieder Schreibvorgänge an. | — | `D-192` | Soll |
 | `B-500` | P2 | Der Katalog behält den `doc_key` auch nach `Purged` (Schutz vor Wiederverwendung, `D-83`). Klären, ob er Rückschlüsse auf die Quelle erlaubt, besonders ohne Verschlüsselung. Falls ja: nur einen Hash behalten. | — | `D-101` | Ungeprüft |
-| `B-44b` | P3 | `src/erasure/gate.rs`, `src/txn/buffer.rs`, `src/sstable/block_cache.rs` auf `DetMap` umstellen. Schlüssel aus Nutzereingaben im Transaktionspuffer vorher gegen `BTreeMap` messen. | `B-44a` | `D-185` | Soll |
-| `B-22` | P3 | Zwei Manifest-Generationen für Plattformen ohne atomares `rename`. Formatbruch: nur mit Migration und nur vor 1.0. | — | `D-175` | Soll |
-| `B-53h` | P3 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
+| `B-44b` | P4 | `src/erasure/gate.rs`, `src/txn/buffer.rs`, `src/sstable/block_cache.rs` auf `DetMap` umstellen. Schlüssel aus Nutzereingaben im Transaktionspuffer vorher gegen `BTreeMap` messen. | `B-44a` | `D-185` | Soll |
+| `B-22` | P2 | Zwei Manifest-Generationen für Plattformen ohne atomares `rename`. Formatbruch, deshalb vor 1.0 entscheiden: umsetzen oder streichen. | — | `D-175` | Soll |
+| `B-53h` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
 
 ## Wissen für Änderungen
 

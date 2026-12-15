@@ -1,6 +1,8 @@
-# Contextra – Master-Spezifikation (v7.1)
+# Contextra – Master-Spezifikation (v7.2)
 
-*Stand: 2026-12-15 · Code-Basis: `HEAD 351a39e16` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 16, aktiv ab `D-180`)*
+*Stand: 2026-12-15 · Code-Basis: `HEAD 351a39e16` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 17, aktiv ab `D-180`)*
+
+*Neu in v7.2: Freigabe in zwei Stufen (`D-195`), Präzisierungen zu Zeit, Frist, Warteschlange und Schlüsseln (`D-186`, `D-187`, `D-188`, `D-191`), Lesepfad der SSTables berichtigt (`D-196`).*
 
 *Neu in v7.1: Einsatz in Robotik und Physical AI (§8), Entscheidungen `D-180`…`D-193`, Ist-Aussagen in §3 bis §7 am HEAD berichtigt.*
 
@@ -33,7 +35,7 @@ Generierte Detailberichte (z. B. Interface-Spezifikation, Coupling-Report) werde
 - **Auftrag (`D-153`, `D-171`):** Contextra ist eine lokale, eingebettete, crash-sichere Wissens- und Retrieval-Engine in Rust mit deutscher Volltextsuche, optionalen Vektoren und verifizierbarer physischer Löschung (`Purged`). Vollständig offline betreibbar.
 - **Einsatz in Robotik und Physical AI (`D-180` — Soll / Ziel):** Derselbe Kern dient Robotern als lokales Langzeitgedächtnis. Zusätzliche Verträge stehen in §8. Contextra ist nie Teil eines Regelkreises oder einer Sicherheitsfunktion.
 - **Lieferform 1.0 (`D-171` — Soll / Ziel):**
-  - **Kern:** B2B-OEM-Engine als Rust-Bibliothek (`contextra`, **Verifiziert** im Workspace) plus C-ABI (`D-190`, **Soll / Ziel**, Pflicht für 1.0). Python- und Node-Bindings folgen nach 1.0 auf dieser C-ABI.
+  - **Kern:** B2B-OEM-Engine als Rust-Bibliothek (`contextra`, **Verifiziert** im Workspace) plus C-ABI (`D-190`, **Soll / Ziel**, Pflicht für 1.1, `D-195`). Python- und Node-Bindings folgen auf dieser C-ABI.
   - **Werkzeuge:** Schlankes Binary `contextra` (`contextra-cli`) mit CLI und lokalem Stdio-MCP-Server (`contextra-mcp`, **Verifiziert** im Workspace). Ein dünner, zustandsloser HTTP-/MCP-Wrapper ohne eigene Benutzerverwaltung ist nur optional für Pilot-Demos vorgesehen (**Soll / Ziel**).
 - **Lizenzmodell (`D-172`):**
   - **Ist (Statisch geprüft):** `Cargo.toml` deklariert aktuell `MIT OR Apache-2.0`.
@@ -100,13 +102,15 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
     - `MFW5` (WAL v1, `wal/mfw5.rs`, `lsm/actor.rs`): 24-B-Header, Sync `0xC7F5_A5C7`, 1-MiB-Null-Vorabfüllung (`sync_data` im vorabgefüllten Bereich, `sync_all` bei Wachstum); Recovery unterscheidet `CleanEof`, `Torn` (Trunkierung; auch ein abgerissener Header im letzten Segment ohne Inhalt dahinter, `D-183`), `Ambiguous` (`WalTailPolicy`: `Fail` / `Quarantine`) und `Corrupt` (`WalCorruption`).
     - `ACT6` (`lsm/catalog_state.rs`): CRC-32-geprüfter Aktor-Snapshot (`actor_state-*.bin`), versiegelt als `CSB1`.
     - `CSG2` v2 (`csg2.rs`): Segmentformat für `Vector`/`Text`/`Vis` (64-B-Header, `CSGE`-Ende, AEAD-Flag, feste Vektor-Layouts); `VSEG` ist aus `contextra-store` entfernt (nur noch lokal in `contextra-vector`).
-    - `CSB1` (`sealed_blob.rs`): 33-B-Header + AES-256-GCM-SIV mit HKDF-Subkey je `BlobClass` (`ActorState`, `TimeIndex`).
+    - `CSB1` (`sealed_blob.rs`): 33-B-Header + AES-256-GCM-SIV mit HKDF-Subkey je `BlobClass` (`ActorState`, `TimeIndex`, `SstIndex`, `SstBloom`).
     - SSTable V5 (`sstable/builder.rs`): 55-B-Trailer (`SSTABLE_MAGIC_MFSX`) mit `bloom_hash_id` (`Xxh3_128` Default, `Blake3Legacy`).
     - Schlüssel & Dauerhaftigkeit: `keys.hdr` (`CKH1`, Argon2id-KEK-gewrapptes Store-DEK, `contextra-crypto`), `install.key` (32 Zufallsbytes für Context-Packer-Rahmung, `contextra-engine`), `DurabilityMode` (`Synced` Default, `Buffered`, `MemoryOnly`), `erase_reserve_bytes` (`LsmConfig`-Default `0`, CLI/MCP aktivieren `with_erase_reserve(true)`).
     - API-Suchgrenze: Vertragswert `MAX_SEARCH_K = 1_000` (`contextra-types`); interne Kandidaten-Obergrenzen in `contextra-text`/`contextra-vector` tragen `LOCAL_MAX_SEARCH_K = 10_000`.
   - **Soll / Ziel:** Ab 1.0 gilt Migrationspflicht für nachfolgende Formatversionen.
 - **Mandanten & Verschlüsselung (`D-173`):** Schlüsselraum bleibt unter `t:{tenant}:…`. In 1.0 gibt es genau **einen** Store-DEK (`keys.hdr`); harte kryptografische Mandantentrennung erfolgt durch ein eigenes Store-Verzeichnis je Mandant.
-- **Lesepfad (`D-174`, Statisch geprüft):** `pread` mit budgetiertem Block-Cache ist der Standard. `mmap` ist in `contextra-vector` nur ein Opt-in-Feature (`default = []`), weil es Unlink-Fehler unter Windows, `SIGBUS` und ungezähltes RSS bringt.
+- **Lesepfad (`D-174`, `D-196`):**
+  - **Ist (Statisch geprüft):** SSTables werden auf dem echten Dateisystem immer per `mmap` gelesen, `read_at` ist nur Rückfall und Testpfad. In `contextra-vector` ist `mmap` ein Opt-in-Feature (`default = []`).
+  - **Soll / Ziel vor 1.0:** `pread` mit budgetiertem Block-Cache ist überall Standard, `mmap` nur ein Schalter. Gründe: Löschen unter Windows, `SIGBUS`, ungezähltes RSS.
 - **Kaltstart (`D-184`):** **Ist (Statisch geprüft):** Passt der Analyzer-Fingerabdruck, kommt der Textindex aus den Segmenten. Taint und Metadaten entstehen weiter aus einem Vollscan. Nach einem Absturz mit WAL-Rest gilt der Schnellweg nicht. **Soll / Ziel:** erst messen, dann Scan streamen, dann Segmente auch mit WAL-Rest nutzen.
 
 ### 5.2 Löschsemantik & Garantiegrenze (`D-01`, `D-34`, `D-101`, `D-158`)
@@ -153,9 +157,9 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
 
 ---
 
-## 8. Robotik und Physical AI (`D-180`)
+## 8. Robotik und Physical AI (`D-180`, `D-195`)
 
-Alle Regeln dieses Abschnitts sind **Soll / Ziel** für 1.0, sofern nicht anders vermerkt. Zahlen mit dem Zusatz „Startwert“ werden durch Messung ersetzt.
+Alle Regeln dieses Abschnitts sind **Soll / Ziel** für **1.1** (Robotik-Profil), sofern nicht anders vermerkt. Schon für 1.0 gelten §8.6, das gesperrte Präfix `_ctx.` (§8.4) und `#[non_exhaustive]` an den öffentlichen Antworttypen. Zahlen mit dem Zusatz „Startwert“ werden durch Messung ersetzt.
 
 ### 8.1 Sicherheitsgrenze und Latenzklassen
 
@@ -175,21 +179,27 @@ Die Fristen sind weich. Ein Standard-Linux gibt keine harte Echtzeitgarantie, un
 - `search_within` und `recall_within` nehmen eine Frist auf der monotonen Uhr. Nach Ablauf liefern sie das bis dahin beste Ergebnis.
 - Antworten tragen `deadline_hit` und `degraded_signals`. Ein leeres Ergebnis mit `deadline_hit = true` heißt **unbekannt**, nicht „nicht vorhanden“.
 - Rechte-, Taint- und Sichtbarkeitsprüfung entfallen nie aus Zeitgründen.
+- Die Frist gilt ab Aufruf, auch für Sichtbarkeit und Filter. Läuft sie dort ab, ist das Ergebnis leer. Mit halb gebautem Filter wird nie gesucht.
+- Die Zahl gleichzeitig laufender Suchen ist begrenzt.
 - Die Suche bricht nach der Frist wirklich ab und rechnet nicht im Hintergrund weiter.
 
-**Ist (Statisch geprüft):** `search_text` und `recall` haben keine Frist, Antworten nur `degraded`.
+**Ist (Statisch geprüft):** `search_text` und `recall` haben keine Frist, Antworten nur `degraded`. Sichtbarkeit und Filter laufen auf dem Tokio-Executor (`B-704`).
 
 ### 8.3 Schreiben ohne Blockieren (`D-187`)
 
 - `try_observe` wartet nicht und macht keine I/O. Vier Prioritäten haben getrennte, feste Kapazitäten nach Anzahl und Bytes.
 - `Accepted` heißt **im RAM angenommen, nicht dauerhaft**. Dauerhaft ist erst `Durable(CommitSeq)`.
+- Der Schreibweg ruft nie einen Embedder auf. Ohne mitgelieferten Vektor ist eine Beobachtung zuerst nur über Text auffindbar.
+- Die Warteschlange zählt zum RAM-Ziel aus §7.
 - Jede Ablehnung geht an den Aufrufer und wird gezählt. Auch Sicherheitsereignisse können bei voller Kapazität abgelehnt werden, aber nie still.
 
 ### 8.4 Herkunft, Zeit und Schutz (`D-188`, `D-189`)
 
 - Eine `Observation` ohne Herkunft (`Origin`: Art, Quelle, Zeit, Vertrauen) lässt sich nicht erzeugen.
 - Gespeichert wird im reservierten Metadaten-Präfix `_ctx.`, `STORE_FORMAT` bleibt 8. Generische Schreibwege lehnen das Präfix ab.
-- Reihenfolge: `mono_ns` innerhalb eines Starts (`boot_id`), sonst `CommitSeq`. Die Wanduhr ordnet nie.
+- Reihenfolge: `mono_ns` innerhalb einer Uhr (`clock_id`: Boot, ersatzweise Prozess), sonst `CommitSeq`. Die Wanduhr ordnet nie.
+- Zeitfenster filtern exakt und vor dem Score, auch ohne Weltzeit.
+- Löschen nach Quelle ist ein Auftrag und nennt den Stand, bis zu dem alles entfernt ist (`erased_through`).
 - `Perceived` wird nie automatisch zu `Verified`.
 - Werte mit hoher Vielfalt wie Zeitstempel kommen nicht in den Metadatenindex.
 - `RetentionPin` schützt vor automatischer Entfernung, nie vor einer ausdrücklichen Löschung.
@@ -201,6 +211,7 @@ Die Fristen sind weich. Ein Standard-Linux gibt keine harte Echtzeitgarantie, un
 ### 8.6 Schlüssel, Diebstahl und Löschung (`D-191`, `D-193`)
 
 - `KeyProvider` erlaubt den Start ohne Eingabe. Die Hardware-Bindung übernimmt das Betriebssystem, etwa ein TPM2-gebundenes Credential. Das Format von `keys.hdr` bleibt gleich.
+- Notfallzugang ist das offline gesicherte Geheimnis selbst, nicht ein zweiter Umschlag.
 - Der Schlüssel liegt nie im `data_dir`. Es gibt keinen stillen Rückfall auf unverschlüsselt.
 - Die Garantiegrenze aus §5.2 gilt unverändert. 1.0 liefert keine Checkpoint-Funktion.
 

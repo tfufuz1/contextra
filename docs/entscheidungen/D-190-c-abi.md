@@ -19,7 +19,7 @@ Es gibt kein `extern "C"` im Workspace (**Statisch geprüft**). C- und C++-Robot
 6. Jeder wartende Aufruf hat eine Frist in Millisekunden, `0` heißt „nicht warten“. Unbegrenztes Warten gibt es nicht.
 7. `ctx_abi_version()` plus eingecheckter Header, den ein Gate gegen den erzeugten vergleicht.
 
-Umfang 1.0: `ctx_open`, `ctx_try_observe`, `ctx_flush`, `ctx_recall`, `ctx_result_free`, `ctx_erase_source`, `ctx_health`, `ctx_prepare_shutdown`, `ctx_close`, `ctx_abi_version`, `ctx_last_error`.
+Umfang (Release 1.1, `D-195`): `ctx_open`, `ctx_try_observe`, `ctx_flush`, `ctx_recall`, `ctx_result_free`, `ctx_erase_source`, `ctx_health`, `ctx_prepare_shutdown`, `ctx_close`, `ctx_abi_version`, `ctx_last_error`.
 
 ## Konsequenzen
 `capabilities.toml`, `UNSAFE_ISLANDS` in `tests/arch/src/lib.rs` und R-2 ändern sich **im selben Commit** wie die Anlage des Crates. Bis dahin bleiben es zwei Inseln.

@@ -38,14 +38,6 @@
       "Bash(git grep:*)"
     ],
     "ask": [
-      "Edit(./docs/SPEC.md)",
-      "Edit(./docs/ENTSCHEIDUNGEN.md)",
-      "Edit(./docs/entscheidungen/**)",
-      "Edit(./capabilities.toml)",
-      "Edit(./rust-toolchain.toml)",
-      "Edit(./benchmarks/contextra-bench/baseline_recall.json)",
-      "Edit(./benchmarks/contextra-bench/baseline_metrics.json)",
-      "Edit(./benchmarks/results_old/baseline_20260830.txt)",
       "Bash(git push:*)",
       "Bash(git reset --hard:*)"
     ],

@@ -1,10 +1,10 @@
-# Contextra – Entscheidungsregister Rev. 16 (synchronisiert mit SPEC v7.1)
+# Contextra – Entscheidungsregister Rev. 17 (synchronisiert mit SPEC v7.2)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-186`.
 
 | Kennung | Entscheidung |
 | --- | --- |
-| [`D-180`](entscheidungen/D-180-physical-ai-scope-1.0.md) | Physical AI als Einsatzprofil, Umfang von 1.0 |
+| [`D-180`](entscheidungen/D-180-physical-ai.md) | Physical AI als Einsatzprofil |
 | [`D-181`](entscheidungen/D-181-entscheidungsregister.md) | Entscheidungsregister als Einzeldokumente |
 | [`D-182`](entscheidungen/D-182-publikationsprotokoll.md) | Publikation und Aufräumen von Segmentdateien |
 | [`D-183`](entscheidungen/D-183-stromausfall-gate.md) | Stromausfall-Gate mit Verlustprüfung |
@@ -19,11 +19,14 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-192`](entscheidungen/D-192-einsatzprofile.md) | Einsatzprofile, Platzreserve und Threads |
 | [`D-193`](entscheidungen/D-193-loeschung-und-sicherungen.md) | Löschgarantie und Sicherungen |
 | [`D-194`](entscheidungen/D-194-backlog-je-crate.md) | Backlog je Crate |
+| [`D-195`](entscheidungen/D-195-freigabe-in-zwei-stufen.md) | Freigabe in zwei Stufen: 1.0 Kern, 1.1 Robotik-Profil |
+| [`D-196`](entscheidungen/D-196-sstable-lesepfad.md) | `mmap` im SSTable-Lesepfad |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-195.
-- Eine angenommene Entscheidung wird nicht umgeschrieben, sondern durch eine neue abgelöst. Der Status der alten nennt die Nachfolgerin.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-197.
+- Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
+- Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.
 - Jede Entscheidung nennt Kontext, Optionen oder Begründung, Festlegung und Abnahme. Umsetzungsschritte stehen im Backlog des jeweiligen Crates (`D-194`).

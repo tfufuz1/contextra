@@ -11,8 +11,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-11c` | P1 | `src/lib.rs` verweist im Rustdoc auf den Port `TextIndex`: Verweis entfernen. | — | `D-178` | Statisch geprüft |
-| `B-45c` | P2 | Suche abbrechbar machen: neuer Aufruf mit `should_stop: &dyn Fn() -> bool`, geprüft alle 256 Kandidaten. Vertrag: Wurzel, `B-45`. | — | `D-186` | Soll |
-| `B-53f` | P3 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt das entfernte Feature `docid-128`. | — | `D-119` | Statisch geprüft |
+| `B-45c` | P3 | Suche abbrechbar machen: neuer Aufruf mit `should_stop: &dyn Fn() -> bool`, geprüft alle 256 Kandidaten. Vertrag: Wurzel, `B-45`. | — | `D-186` | Soll |
+| `B-53f` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt das entfernte Feature `docid-128`. | — | `D-119` | Statisch geprüft |
 
 ## Wissen für Änderungen
 

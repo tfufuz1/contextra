@@ -10,9 +10,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-39c` | P3 | Unterkommando `wal repair`. | `B-39b` | `D-171` | Soll |
-| `B-32` | P3 | Unterkommando `reembed`. | `B-26` | `D-171` | Soll |
-| `B-850` | P3 | README mit Kommandos, Exit-Codes und Umgebungsvariablen anlegen. | — | `D-179` | Statisch geprüft |
+| `B-39c` | P4 | Unterkommando `wal repair`. | `B-39b` | `D-171` | Soll |
+| `B-32` | P4 | Unterkommando `reembed`. | `B-26` | `D-171` | Soll |
+| `B-850` | P4 | README mit Kommandos, Exit-Codes und Umgebungsvariablen anlegen. | — | `D-179` | Statisch geprüft |
 
 ## Wissen für Änderungen
 

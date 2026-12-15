@@ -11,14 +11,15 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-41b` | P1 | `doctor` zeigt `OpenReport`: gekürzte WAL-Enden, Verlusthinweis, `cleanup_failed_total`. `healthy()` ist bei gemeldetem Verlust nicht wahr. | `B-41a`, `B-700` | `D-182`, `D-183` | Soll |
-| `B-45f` | P2 | `search_within` und `recall_within` mit Frist, Tokio-Umsetzung des Timer-Ports, Rückkehr spätestens 2 ms nach der Frist. Bisherige Methoden bleiben. | `B-45e` | `D-186` | Soll |
-| `B-46` | P2 | Beobachtungs-Warteschlange: `try_observe` ohne I/O und ohne Warten, vier Stufen mit festen Kapazitäten (Anzahl und Bytes), Tickets, `flush_observations`, `observe_durable`, `prepare_shutdown`. Loom-Modell ohne verlorenes Ticket. | `B-47d` | `D-187` | Soll |
-| `B-47e` | P2 | Löschen nach Quelle und Herkunft in Treffern an der Fassade. Treffer ohne `_ctx.` liefern `origin = None`. | `B-47b`, `B-47c`, `B-47d` | `D-188` | Soll |
+| `B-45f` | P3 | `search_within` und `recall_within` mit Frist, Tokio-Umsetzung des Timer-Ports, Rückkehr spätestens 2 ms nach der Frist. Bisherige Methoden bleiben. | `B-45e` | `D-186` | Soll |
+| `B-46` | P3 | Beobachtungs-Warteschlange: `try_observe` ohne I/O und ohne Warten, vier Stufen mit festen Kapazitäten (Anzahl und Bytes), Tickets, `flush_observations`, `observe_durable`, `prepare_shutdown`. Kein Embedder-Aufruf im Leerungs-Task, zusammen höchstens 8 MiB. Loom-Modell ohne verlorenes Ticket. | `B-47d` | `D-187` | Soll |
+| `B-47e` | P3 | Zeitfenster, Löschen nach Quelle (vorher Warteschlange leeren) und Herkunft in Treffern an der Fassade. Treffer ohne `_ctx.` liefern `origin = None`. | `B-47b`, `B-47c`, `B-47d`, `B-46` | `D-188` | Soll |
 | `B-49c` | P2 | Schlüsselquelle im Builder und Passphrasenwechsel an der Fassade. | `B-49b` | `D-191` | Soll |
-| `B-50a` | P2 | `DeploymentProfile` (`Standard`, `Edge`, `Regulated`). `Standard` ändert nichts. Ungültige Kombinationen scheitern in `build()`. | `B-50b` | `D-192` | Soll |
+| `B-50a` | P3 | `DeploymentProfile` (`Standard`, `Edge`, `Regulated`). `Standard` ändert nichts. Ungültige Kombinationen scheitern in `build()`. | `B-50b` | `D-192` | Soll |
 | `B-51` | P2 | `verify_erased` (`src/erase.rs`) meldet geprüfte Dateien mit mehr als einem Hardlink. Test: Hardlink auf ein Segment, `erase`, Klon wird gemeldet. | — | `D-193` | Soll |
-| `B-37b` | P3 | Erzwungenes Verdichten an der Fassade. | `B-37a` | `D-95` | Soll |
-| `B-39b` | P3 | `wal_repair` ergänzen (Skizze in `API.md` §5). | `B-39a` | `D-171` | Soll |
+| `B-750` | P2 | Öffentliche Antworttypen (`EraseReport`, `DoctorReport` und weitere) als `#[non_exhaustive]` kennzeichnen, damit 1.1 Felder ergänzen kann. | — | `D-195` | Soll |
+| `B-37b` | P4 | Erzwungenes Verdichten an der Fassade. | `B-37a` | `D-95` | Soll |
+| `B-39b` | P4 | `wal_repair` ergänzen (Skizze in `API.md` §5). | `B-39a` | `D-171` | Soll |
 
 ## Wissen für Änderungen
 
