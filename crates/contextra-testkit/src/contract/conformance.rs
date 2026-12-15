@@ -8,6 +8,7 @@
 /// Trait contract verification routines ensuring all trait methods are syntactically
 /// and semantically valid in generic contexts.
 pub mod check {
+    use crate::index_api::VectorIndexUnderTest;
     use contextra_ports::checkpoint::{Checkpoint, CheckpointCoordinator};
     #[allow(deprecated)]
     use contextra_ports::embedding::TextGenerator;
@@ -22,8 +23,8 @@ pub mod check {
     use contextra_ports::observability::DriftStatusProvider;
     use contextra_ports::reranker::Reranker;
     use contextra_ports::storage::StorageEngine;
-    use contextra_ports::text_index::{SegmentSynthesizer, TextIndex};
-    use contextra_ports::vector_index::{HybridSearchProvider, VectorIndex};
+    use contextra_ports::text_index::{SegmentSynthesizer, SyncTextIndex};
+    use contextra_ports::vector_index::HybridSearchProvider;
     use contextra_ports::{
         BoxFuture, BoxStream, ContextChunk, DocId, EntityId, RequestContext, RerankResult, Result,
         TenantId, TokenBudget, TxId, WorkflowState,
@@ -50,15 +51,15 @@ pub mod check {
         drop(t.list_named_checkpoints().await);
     }
 
-    /// Verifies that [`VectorIndex`] and [`HybridSearchProvider`] methods can be invoked.
-    pub async fn assert_vector_index_contract<T: VectorIndex + HybridSearchProvider>(
+    /// Verifies that [`VectorIndexUnderTest`] and [`HybridSearchProvider`] methods can be invoked.
+    pub fn assert_vector_index_contract<T: VectorIndexUnderTest + HybridSearchProvider>(
         t: &T,
         doc: DocId,
     ) {
         drop(t.all_doc_ids());
         drop(t.search_hybrid("query", &[0.0; 4], 10));
-        drop(t.search_at(&[0.0; 4], 10, 0).await);
-        drop(t.insert(TxId(1), doc, &[0.0; 4]).await);
+        drop(t.search(&[0.0; 4], 10));
+        drop(t.insert(TxId(1), doc, &[0.0; 4]));
     }
 
     /// Verifies that [`GraphIndex`] methods can be invoked.
@@ -117,10 +118,11 @@ pub mod check {
         let _ = t.rerank_deadline_ms();
     }
 
-    /// Verifies that [`SegmentSynthesizer`] methods can be invoked.
-    pub fn assert_text_index_contract<T: TextIndex + SegmentSynthesizer>(t: &T) {
+    /// Verifies that [`SyncTextIndex`] and [`SegmentSynthesizer`] methods can be invoked.
+    pub fn assert_text_index_contract<T: SyncTextIndex + SegmentSynthesizer>(t: &T) {
         drop(t.synthesize_segment(&["doc1", "doc2"]));
-        drop(t.search_at("q", 10, 0));
+        drop(t.search_slots("q", 10, &|_| true));
+        let _ = t.stats();
     }
 
     /// Verifies that [`StorageEngine`] methods can be invoked.
@@ -171,7 +173,7 @@ pub mod check {
         let _ = g.gated_seq(raw_key);
     }
 
-    /// Verifies that [`crate::contract::seal::RecordSealer`] methods can be invoked under `stage2`.
+    /// Verifies that [`crate::contract::seal::RecordSealer`] methods can be invoked.
     pub fn assert_seal_contract<S: crate::contract::seal::RecordSealer>(
         s: &S,
         ctx: &crate::contract::seal::SealCtx,

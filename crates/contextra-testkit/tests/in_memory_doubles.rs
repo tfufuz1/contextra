@@ -1,14 +1,14 @@
 #![allow(clippy::panic, clippy::unwrap_used)]
 
 use bytes::Bytes;
-use contextra_ports::{Clock, GraphIndex, Rng, SeededRng, StorageEngine, TextIndex, VectorIndex};
+use contextra_ports::{Clock, GraphIndex, Rng, SeededRng, StorageEngine};
 use contextra_testkit::conformance::{
     run_clock_suite, run_graph_index_suite, run_metrics_sink_suite, run_rng_suite,
     run_storage_engine_suite, run_text_index_suite, run_vector_index_suite,
 };
 use contextra_testkit::{
     InMemoryGraphIndex, InMemoryStorageEngine, InMemoryTextIndex, InMemoryVectorIndex, ManualClock,
-    ReferenceModel, TestMetricsSink,
+    ReferenceModel, TestMetricsSink, TextIndexUnderTest, VectorIndexUnderTest,
 };
 use contextra_types::{DocId, Edge, Entity, EntityId, TxId};
 use std::ops::Bound;
@@ -362,45 +362,45 @@ async fn test_graph_index_rollback() {
 // 4. EDGE CASE TESTS: IN-MEMORY VECTOR INDEX
 // ============================================================================
 
-#[tokio::test]
-async fn test_vector_index_empty_search_and_zero_k() {
+#[test]
+fn test_vector_index_empty_search_and_zero_k() {
     let index = InMemoryVectorIndex::new(3);
 
     // Search on empty index
-    let res = index.search(&[1.0, 0.0, 0.0], 5).await.unwrap();
+    let res = index.search(&[1.0, 0.0, 0.0], 5).unwrap();
     assert!(res.is_empty());
 
     // Search with k = 0
     let tx = TxId::new(1);
-    index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]).await.unwrap();
-    index.commit(tx).await.unwrap();
+    index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]).unwrap();
+    index.commit(tx).unwrap();
 
-    let res_zero = index.search(&[1.0, 0.0, 0.0], 0).await.unwrap();
+    let res_zero = index.search(&[1.0, 0.0, 0.0], 0).unwrap();
     assert!(res_zero.is_empty());
 }
 
-#[tokio::test]
-async fn test_vector_index_delete_nonexistent() {
+#[test]
+fn test_vector_index_delete_nonexistent() {
     let index = InMemoryVectorIndex::new(2);
     let tx = TxId::new(1);
 
     // Delete non-existent DocId
-    assert!(index.delete(tx, DocId(999)).await.is_ok());
-    assert!(index.commit(tx).await.is_ok());
-    assert_eq!(index.len().await, 0);
+    assert!(index.delete(tx, DocId(999)).is_ok());
+    assert!(index.commit(tx).is_ok());
+    assert_eq!(index.len(), 0);
 }
 
-#[tokio::test]
-async fn test_vector_index_tie_breaking_deterministic_order() {
+#[test]
+fn test_vector_index_tie_breaking_deterministic_order() {
     let index = InMemoryVectorIndex::new(2);
     let tx = TxId::new(10);
 
     // Two documents with exact same distance to query
-    index.insert(tx, DocId(50), &[1.0, 0.0]).await.unwrap();
-    index.insert(tx, DocId(10), &[1.0, 0.0]).await.unwrap();
-    index.commit(tx).await.unwrap();
+    index.insert(tx, DocId(50), &[1.0, 0.0]).unwrap();
+    index.insert(tx, DocId(10), &[1.0, 0.0]).unwrap();
+    index.commit(tx).unwrap();
 
-    let search_res = index.search(&[1.0, 0.0], 2).await.unwrap();
+    let search_res = index.search(&[1.0, 0.0], 2).unwrap();
     assert_eq!(search_res.len(), 2);
     // Both have exact same distance (score 1.0)
     let first = search_res.first().unwrap();
@@ -411,102 +411,91 @@ async fn test_vector_index_tie_breaking_deterministic_order() {
     assert_eq!(second.doc_id, DocId(50));
 }
 
-#[tokio::test]
-async fn test_vector_index_non_finite_and_dimension_validation() {
+#[test]
+fn test_vector_index_non_finite_and_dimension_validation() {
     let index = InMemoryVectorIndex::new(2);
     let tx = TxId::new(1);
 
     // Dimension mismatch on insert
-    assert!(index.insert(tx, DocId(1), &[1.0]).await.is_err());
-    assert!(index.insert(tx, DocId(1), &[1.0, 2.0, 3.0]).await.is_err());
+    assert!(index.insert(tx, DocId(1), &[1.0]).is_err());
+    assert!(index.insert(tx, DocId(1), &[1.0, 2.0, 3.0]).is_err());
 
     // Dimension mismatch on search
-    assert!(index.search(&[1.0], 1).await.is_err());
-    assert!(index.search(&[1.0, 2.0, 3.0], 1).await.is_err());
+    assert!(index.search(&[1.0], 1).is_err());
+    assert!(index.search(&[1.0, 2.0, 3.0], 1).is_err());
 
     // Infinity on insert
-    assert!(index
-        .insert(tx, DocId(2), &[f32::INFINITY, 0.0])
-        .await
-        .is_err());
+    assert!(index.insert(tx, DocId(2), &[f32::INFINITY, 0.0]).is_err());
     assert!(index
         .insert(tx, DocId(2), &[0.0, f32::NEG_INFINITY])
-        .await
         .is_err());
 
     // Infinity on search
-    assert!(index.search(&[f32::INFINITY, 0.0], 1).await.is_err());
+    assert!(index.search(&[f32::INFINITY, 0.0], 1).is_err());
 }
 
-#[tokio::test]
-async fn test_vector_index_rollback() {
+#[test]
+fn test_vector_index_rollback() {
     let index = InMemoryVectorIndex::new(2);
     let tx = TxId::new(20);
 
-    index.insert(tx, DocId(1), &[0.5, 0.5]).await.unwrap();
-    index.rollback(tx).await.unwrap();
-    index.commit(tx).await.unwrap();
+    index.insert(tx, DocId(1), &[0.5, 0.5]).unwrap();
+    index.rollback(tx).unwrap();
+    index.commit(tx).unwrap();
 
-    assert_eq!(index.len().await, 0);
-    assert!(index.all_doc_ids().await.unwrap().is_empty());
+    assert_eq!(index.len(), 0);
+    assert!(index.all_doc_ids().unwrap().is_empty());
 }
 
 // ============================================================================
 // 5. EDGE CASE TESTS: IN-MEMORY TEXT INDEX
 // ============================================================================
 
-#[tokio::test]
-async fn test_text_index_empty_and_whitespace_search() {
+#[test]
+fn test_text_index_empty_and_whitespace_search() {
     let index = InMemoryTextIndex::new();
 
     // Search empty index
-    let res = index.search("anything", 5).await.unwrap();
+    let res = index.search("anything", 5).unwrap();
     assert!(res.is_empty());
 
     // Search with only whitespace
     let tx = TxId::new(1);
     index
         .insert(tx, DocId(1), "Sample document content")
-        .await
         .unwrap();
-    index.commit(tx).await.unwrap();
+    index.commit(tx).unwrap();
 
-    let res_spaces = index.search("   \t  \n ", 5).await.unwrap();
+    let res_spaces = index.search("   \t  \n ", 5).unwrap();
     assert!(res_spaces.is_empty());
 
     // Search with k = 0
-    let res_k_zero = index.search("Sample", 0).await.unwrap();
+    let res_k_zero = index.search("Sample", 0).unwrap();
     assert!(res_k_zero.is_empty());
 }
 
-#[tokio::test]
-async fn test_text_index_delete_nonexistent() {
+#[test]
+fn test_text_index_delete_nonexistent() {
     let index = InMemoryTextIndex::new();
     let tx = TxId::new(1);
 
     // Deleting non-existent doc should succeed
-    assert!(index.delete(tx, DocId(999)).await.is_ok());
-    assert!(index.commit(tx).await.is_ok());
-    assert_eq!(index.len().await, 0);
+    assert!(index.delete(tx, DocId(999)).is_ok());
+    assert!(index.commit(tx).is_ok());
+    assert_eq!(index.len(), 0);
 }
 
-#[tokio::test]
-async fn test_text_index_ranking_stability_and_tie_breaking() {
+#[test]
+fn test_text_index_ranking_stability_and_tie_breaking() {
     let index = InMemoryTextIndex::new();
     let tx = TxId::new(10);
 
     // Two documents with identical match score
-    index
-        .insert(tx, DocId(50), "concurrency in rust")
-        .await
-        .unwrap();
-    index
-        .insert(tx, DocId(10), "concurrency in rust")
-        .await
-        .unwrap();
-    index.commit(tx).await.unwrap();
+    index.insert(tx, DocId(50), "concurrency in rust").unwrap();
+    index.insert(tx, DocId(10), "concurrency in rust").unwrap();
+    index.commit(tx).unwrap();
 
-    let res = index.search("concurrency", 10).await.unwrap();
+    let res = index.search("concurrency", 10).unwrap();
     assert_eq!(res.len(), 2);
     let first = res.first().unwrap();
     let second = res.get(1).unwrap();
@@ -516,64 +505,56 @@ async fn test_text_index_ranking_stability_and_tie_breaking() {
     assert_eq!(second.doc_id, DocId(50));
 }
 
-#[tokio::test]
-async fn test_text_index_german_normalization_comprehensive() {
+#[test]
+fn test_text_index_german_normalization_comprehensive() {
     let index = InMemoryTextIndex::new();
     let tx = TxId::new(20);
 
     index
         .insert(tx, DocId(1), "Übergrößen-Geschäft in München und Köln")
-        .await
         .unwrap();
     index
         .insert(tx, DocId(2), "Schöne Grüße mit großem Dank")
-        .await
         .unwrap();
-    index.commit(tx).await.unwrap();
+    index.commit(tx).unwrap();
 
     // Match 'uebergroessen'
-    let r1 = index.search("uebergroessen", 5).await.unwrap();
+    let r1 = index.search("uebergroessen", 5).unwrap();
     assert_eq!(r1.len(), 1);
     assert_eq!(r1.first().map(|d| d.doc_id), Some(DocId(1)));
 
     // Match 'muenchen' from 'München'
-    let r2 = index.search("muenchen", 5).await.unwrap();
+    let r2 = index.search("muenchen", 5).unwrap();
     assert_eq!(r2.len(), 1);
     assert_eq!(r2.first().map(|d| d.doc_id), Some(DocId(1)));
 
     // Match 'grosse' from 'großem'
-    let r3 = index.search("grossem", 5).await.unwrap();
+    let r3 = index.search("grossem", 5).unwrap();
     assert_eq!(r3.len(), 1);
     assert_eq!(r3.first().map(|d| d.doc_id), Some(DocId(2)));
 
     // Match 'grüße' from 'Grüße'
-    let r4 = index.search("grüße", 5).await.unwrap();
+    let r4 = index.search("grüße", 5).unwrap();
     assert_eq!(r4.len(), 1);
     assert_eq!(r4.first().map(|d| d.doc_id), Some(DocId(2)));
 }
 
-#[tokio::test]
-async fn test_text_index_rollback_and_stats() {
+#[test]
+fn test_text_index_rollback_and_stats() {
     let index = InMemoryTextIndex::new();
     let tx = TxId::new(30);
 
-    index
-        .insert(tx, DocId(1), "word1 word2 word3")
-        .await
-        .unwrap();
-    index.rollback(tx).await.unwrap();
-    index.commit(tx).await.unwrap();
+    index.insert(tx, DocId(1), "word1 word2 word3").unwrap();
+    index.rollback(tx).unwrap();
+    index.commit(tx).unwrap();
 
-    assert_eq!(index.len().await, 0);
+    assert_eq!(index.len(), 0);
 
     let tx2 = TxId::new(31);
-    index
-        .insert(tx2, DocId(2), "word1 word2 word3")
-        .await
-        .unwrap();
-    index.commit(tx2).await.unwrap();
+    index.insert(tx2, DocId(2), "word1 word2 word3").unwrap();
+    index.commit(tx2).unwrap();
 
-    let stats = index.stats().await.unwrap();
+    let stats = index.stats().unwrap();
     assert_eq!(stats.num_documents, 1);
     assert_eq!(stats.num_tokens, 3);
     assert_eq!(stats.memory_usage_bytes, "word1 word2 word3".len());

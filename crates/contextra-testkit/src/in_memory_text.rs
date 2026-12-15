@@ -1,17 +1,18 @@
 //! # In-Memory-Volltextindex für Tests (`in_memory_text`)
 //!
 //! Dieses Modul stellt mit [`InMemoryTextIndex`] eine deterministische
-//! Referenzimplementierung des [`contextra_ports::TextIndex`]-Ports bereit.
+//! Referenzimplementierung des [`TextIndexUnderTest`]-Vertrags bereit.
 //!
 //! ## Ring & Architektur-Einordnung
 //! - **Ring:** Werkzeug / Tooling
-//! - **Port:** Implementiert [`contextra_ports::TextIndex`].
+//! - **Port:** Implementiert [`TextIndexUnderTest`].
 //! - **Textnormalisierung:** Einfache Kleinschreibung und Umlautersetzung (`ä->ae`, `ö->oe`, `ü->ue`, `ß->ss`).
 //! - **Suchalgorithmus:** Token-basierte Überlappungssuche mit normalisierter Trefferquote als Relevanz-Score:
 //!   `score = treffer / anzahl_suchbegriffe`.
 //! - **Transaktionales Staging:** Isolierte Haltung unbestätigter Textmutationen via `TxId`.
 
-use contextra_ports::{TextIndex, TextIndexStats};
+use crate::index_api::TextIndexUnderTest;
+use contextra_ports::TextIndexStats;
 use contextra_types::{DocId, Result, ScoredDocument, TxId};
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
@@ -33,7 +34,7 @@ type TextMap = BTreeMap<DocId, String>;
 type StagedTextTxMap = BTreeMap<TxId, BTreeMap<DocId, StagedTextOp>>;
 
 // ANCHOR[contextra-testkit:IN-MEM-TEXT-STRUCT-001]
-/// Thread-sichere In-Memory-Referenzimplementierung von [`TextIndex`] für Tests.
+/// Thread-sichere In-Memory-Referenzimplementierung von [`TextIndexUnderTest`] für Tests.
 ///
 /// **Zweck:** Ermöglicht Volltext- und Stichwortsuchen in Tests ohne externe
 /// Such-Engines (wie Tantivy oder Lucene).
@@ -76,9 +77,9 @@ impl InMemoryTextIndex {
 }
 
 // ANCHOR[contextra-testkit:IN-MEM-TEXT-TRAIT-IMPL-001]
-impl TextIndex for InMemoryTextIndex {
+impl TextIndexUnderTest for InMemoryTextIndex {
     /// Stellt das Einfügen eines Textdokuments für Transaktion `tx` bereit.
-    async fn insert(&self, tx: TxId, id: DocId, text: &str) -> Result<()> {
+    fn insert(&self, tx: TxId, id: DocId, text: &str) -> Result<()> {
         let mut staged = self.staged.write();
         staged
             .entry(tx)
@@ -88,7 +89,7 @@ impl TextIndex for InMemoryTextIndex {
     }
 
     /// Stellt das Löschen eines Textdokuments für Transaktion `tx` bereit.
-    async fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
+    fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
         let mut staged = self.staged.write();
         staged
             .entry(tx)
@@ -98,7 +99,7 @@ impl TextIndex for InMemoryTextIndex {
     }
 
     /// Bestätigt alle Textmutationen der Transaktion `tx`.
-    async fn commit(&self, tx: TxId) -> Result<()> {
+    fn commit(&self, tx: TxId) -> Result<()> {
         let ops = {
             let mut staged = self.staged.write();
             staged.remove(&tx)
@@ -122,19 +123,19 @@ impl TextIndex for InMemoryTextIndex {
     }
 
     /// Verwirft alle gestageten Änderungen der Transaktion `tx`.
-    async fn rollback(&self, tx: TxId) -> Result<()> {
+    fn rollback(&self, tx: TxId) -> Result<()> {
         self.staged.write().remove(&tx);
         Ok(())
     }
 
     /// Setzt alle offenen Staging-Puffer zurück.
-    async fn rollback_to_tx(&self, _tx_id: TxId) -> Result<()> {
+    fn rollback_to_tx(&self, _tx_id: TxId) -> Result<()> {
         self.staged.write().clear();
         Ok(())
     }
 
     /// Liefert die Transaktions-ID des letzten Commits.
-    async fn last_tx_id(&self) -> Result<TxId> {
+    fn last_tx_id(&self) -> Result<TxId> {
         Ok(*self.last_tx.read())
     }
 
@@ -148,7 +149,7 @@ impl TextIndex for InMemoryTextIndex {
     /// 4. Score berechnen: `match_count / query_tokens.len()`.
     /// 5. Treffer absteigend nach Score sortieren (Tie-Breaking über `DocId`).
     /// 6. Auf `k` Einträge begrenzen.
-    async fn search(&self, query: &str, k: usize) -> Result<Vec<ScoredDocument>> {
+    fn search(&self, query: &str, k: usize) -> Result<Vec<ScoredDocument>> {
         let norm_query = Self::normalize_term(query.trim());
         if norm_query.is_empty() {
             return Ok(Vec::new());
@@ -186,12 +187,12 @@ impl TextIndex for InMemoryTextIndex {
     }
 
     /// Liefert die Anzahl der aktuell bestätigten Textdokumente.
-    async fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.data.read().len()
     }
 
     /// Liefert statistische Kennzahlen zum In-Memory-Textindex.
-    async fn stats(&self) -> Result<TextIndexStats> {
+    fn stats(&self) -> Result<TextIndexStats> {
         let data = self.data.read();
         let num_documents = data.len();
         let num_tokens: usize = data.values().map(|t| t.split_whitespace().count()).sum();

@@ -76,12 +76,16 @@ pub mod in_memory_graph;
 pub mod in_memory_store;
 
 // ANCHOR[contextra-testkit:MOD-IN-MEM-TEXT-001]
-/// Deterministische In-Memory-Referenzimplementierung des `TextIndex`-Ports.
+/// Deterministische In-Memory-Referenzimplementierung eines Volltextindex (`TextIndexUnderTest`).
 pub mod in_memory_text;
 
 // ANCHOR[contextra-testkit:MOD-IN-MEM-VECTOR-001]
-/// Deterministische In-Memory-Referenzimplementierung des `VectorIndex`-Ports.
+/// Deterministische In-Memory-Referenzimplementierung eines Vektorindex (`VectorIndexUnderTest`).
 pub mod in_memory_vector;
+
+// ANCHOR[contextra-testkit:MOD-INDEX-API-001]
+/// Synchrone Prüf-Traits für Text- und Vektorindex-Doubles (Ersatz für die async-Ports, `B-11`).
+pub mod index_api;
 
 // ANCHOR[contextra-testkit:MOD-MANUAL-CLOCK-001]
 /// Manuell steuerbare Uhr zur reproduzierbaren Zeitmessung im `Clock`-Port.
@@ -124,6 +128,7 @@ pub use in_memory_graph::InMemoryGraphIndex;
 pub use in_memory_store::InMemoryStorageEngine;
 pub use in_memory_text::InMemoryTextIndex;
 pub use in_memory_vector::InMemoryVectorIndex;
+pub use index_api::{TextIndexUnderTest, VectorIndexUnderTest};
 pub use manual_clock::ManualClock;
 pub use mocks::*;
 pub use reference_model::{RefOp, ReferenceModel};

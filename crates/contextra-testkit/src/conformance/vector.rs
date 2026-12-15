@@ -1,7 +1,7 @@
 //! # Konformitätsprüfsuite für den `VectorIndex`-Port (`conformance/vector`)
 //!
 //! Dieses Modul testet die vertraglichen Zusicherungen (Contract Invariants)
-//! für Vektorindizes des [`contextra_ports::VectorIndex`]-Ports.
+//! für Vektorindizes des [`VectorIndexUnderTest`]-Vertrags.
 //!
 //! ## Getestete Verträge
 //! 1. **Distanz- und Relevanzordnung:** Näher liegende Vektoren erhalten höhere Scores und erscheinen zuerst.
@@ -14,12 +14,12 @@
 
 use super::failure::setup_step;
 use super::failure::{ConformanceFailure, ConformanceResult};
-use contextra_ports::VectorIndex;
+use crate::index_api::VectorIndexUnderTest;
 use contextra_types::{DocId, TxId};
 use std::future::Future;
 
 // ANCHOR[contextra-testkit:CONF-VECTOR-SUITE-001]
-/// Führt die vollständige Konformitätsprüfung für eine [`VectorIndex`]-Implementierung durch.
+/// Führt die vollständige Konformitätsprüfung für eine [`VectorIndexUnderTest`]-Implementierung durch.
 ///
 /// **Parameter:**
 /// - `factory`: Asynchrone Closure, die eine frische Vektorindex-Instanz erzeugt.
@@ -38,7 +38,7 @@ pub async fn run_vector_index_suite<F, Fut, V>(factory: F) -> ConformanceResult
 where
     F: Fn() -> Fut,
     Fut: Future<Output = V>,
-    V: VectorIndex,
+    V: VectorIndexUnderTest,
 {
     let suite = "VectorIndex";
 
@@ -50,23 +50,23 @@ where
         let v_close = [0.9f32, 0.1, 0.0];
         let v_far = [0.0f32, 1.0, 0.0];
 
-        if let Err(e) = index.insert(tx, DocId(10), &v_far).await {
+        if let Err(e) = index.insert(tx, DocId(10), &v_far) {
             return Err(ConformanceFailure::new(
                 suite,
                 "distance_ordering",
                 format!("insert v_far failed: {e:?}"),
             ));
         }
-        if let Err(e) = index.insert(tx, DocId(20), &v_close).await {
+        if let Err(e) = index.insert(tx, DocId(20), &v_close) {
             return Err(ConformanceFailure::new(
                 suite,
                 "distance_ordering",
                 format!("insert v_close failed: {e:?}"),
             ));
         }
-        setup_step(suite, index.commit(tx).await)?;
+        setup_step(suite, index.commit(tx))?;
 
-        let results = match index.search(&query, 2).await {
+        let results = match index.search(&query, 2) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -98,21 +98,21 @@ where
     {
         let index = factory().await;
         let tx1 = TxId::new(10);
-        setup_step(suite, index.insert(tx1, DocId(1), &[1.0, 0.0, 0.0]).await)?;
-        setup_step(suite, index.insert(tx1, DocId(2), &[0.0, 1.0, 0.0]).await)?;
-        setup_step(suite, index.commit(tx1).await)?;
+        setup_step(suite, index.insert(tx1, DocId(1), &[1.0, 0.0, 0.0]))?;
+        setup_step(suite, index.insert(tx1, DocId(2), &[0.0, 1.0, 0.0]))?;
+        setup_step(suite, index.commit(tx1))?;
 
         let tx2 = TxId::new(11);
-        if let Err(e) = index.delete(tx2, DocId(1)).await {
+        if let Err(e) = index.delete(tx2, DocId(1)) {
             return Err(ConformanceFailure::new(
                 suite,
                 "delete_tombstone",
                 format!("delete failed: {e:?}"),
             ));
         }
-        setup_step(suite, index.commit(tx2).await)?;
+        setup_step(suite, index.commit(tx2))?;
 
-        let active_ids = match index.all_doc_ids().await {
+        let active_ids = match index.all_doc_ids() {
             Ok(ids) => ids,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -130,7 +130,7 @@ where
             ));
         }
 
-        let search_res = match index.search(&[1.0, 0.0, 0.0], 10).await {
+        let search_res = match index.search(&[1.0, 0.0, 0.0], 10) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -153,22 +153,22 @@ where
     {
         let index = factory().await;
         let tx1 = TxId::new(20);
-        setup_step(suite, index.insert(tx1, DocId(100), &[1.0, 0.0, 0.0]).await)?;
-        setup_step(suite, index.commit(tx1).await)?;
+        setup_step(suite, index.insert(tx1, DocId(100), &[1.0, 0.0, 0.0]))?;
+        setup_step(suite, index.commit(tx1))?;
 
         let tx2 = TxId::new(21);
-        setup_step(suite, index.insert(tx2, DocId(100), &[0.0, 1.0, 0.0]).await)?;
-        setup_step(suite, index.commit(tx2).await)?;
+        setup_step(suite, index.insert(tx2, DocId(100), &[0.0, 1.0, 0.0]))?;
+        setup_step(suite, index.commit(tx2))?;
 
-        if index.len().await != 1 {
+        if index.len() != 1 {
             return Err(ConformanceFailure::new(
                 suite,
                 "upsert",
-                format!("len after upsert expected 1, got {}", index.len().await),
+                format!("len after upsert expected 1, got {}", index.len()),
             ));
         }
 
-        let search_near_new = match index.search(&[0.0, 1.0, 0.0], 1).await {
+        let search_near_new = match index.search(&[0.0, 1.0, 0.0], 1) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -192,10 +192,10 @@ where
     {
         let index = factory().await;
         let tx = TxId::new(30);
-        setup_step(suite, index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]).await)?;
-        setup_step(suite, index.commit(tx).await)?;
+        setup_step(suite, index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]))?;
+        setup_step(suite, index.commit(tx))?;
 
-        let res_insert = index.insert(tx, DocId(2), &[1.0, 0.0]).await;
+        let res_insert = index.insert(tx, DocId(2), &[1.0, 0.0]);
         if res_insert.is_ok() {
             return Err(ConformanceFailure::new(
                 suite,
@@ -204,7 +204,7 @@ where
             ));
         }
 
-        let res_search = index.search(&[1.0, 0.0], 1).await;
+        let res_search = index.search(&[1.0, 0.0], 1);
         if res_search.is_ok() {
             return Err(ConformanceFailure::new(
                 suite,
@@ -220,7 +220,7 @@ where
         let tx = TxId::new(40);
         let nan_vec = [f32::NAN, 0.0, 0.0];
 
-        let res_insert = index.insert(tx, DocId(1), &nan_vec).await;
+        let res_insert = index.insert(tx, DocId(1), &nan_vec);
         if res_insert.is_ok() {
             return Err(ConformanceFailure::new(
                 suite,
@@ -229,7 +229,7 @@ where
             ));
         }
 
-        let res_search = index.search(&nan_vec, 1).await;
+        let res_search = index.search(&nan_vec, 1);
         if res_search.is_ok() {
             return Err(ConformanceFailure::new(
                 suite,
@@ -243,10 +243,10 @@ where
     {
         let index = factory().await;
         let tx = TxId::new(50);
-        setup_step(suite, index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]).await)?;
-        setup_step(suite, index.commit(tx).await)?;
+        setup_step(suite, index.insert(tx, DocId(1), &[1.0, 0.0, 0.0]))?;
+        setup_step(suite, index.commit(tx))?;
 
-        let results = match index.search(&[1.0, 0.0, 0.0], 100).await {
+        let results = match index.search(&[1.0, 0.0, 0.0], 100) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -273,10 +273,10 @@ where
         let index = factory().await;
         let tx = TxId::new(60);
         let high_doc_id = DocId::new(u64::MAX - 1);
-        setup_step(suite, index.insert(tx, high_doc_id, &[0.5, 0.5, 0.0]).await)?;
-        setup_step(suite, index.commit(tx).await)?;
+        setup_step(suite, index.insert(tx, high_doc_id, &[0.5, 0.5, 0.0]))?;
+        setup_step(suite, index.commit(tx))?;
 
-        let search_res = match index.search(&[0.5, 0.5, 0.0], 1).await {
+        let search_res = match index.search(&[0.5, 0.5, 0.0], 1) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(

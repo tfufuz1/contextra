@@ -1,6 +1,6 @@
 //! Stage-2 cryptographic record sealing port contracts (WP-11).
 //!
-//! Retained behind `cfg(feature = "stage2")` until Stage-2 implementation.
+//! Reiner Port-Vertrag ohne Feature-Gate; die Implementierung folgt mit der Stage-2-Umsetzung.
 
 use contextra_ports::erasure::KeyScope;
 use contextra_ports::BoxFuture;

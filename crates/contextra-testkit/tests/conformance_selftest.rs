@@ -14,13 +14,12 @@
 
 use contextra_ports::{
     AllSources, BoxFuture, Clock, GraphIndex, GraphIndexStats, MetricsSink, Rng, SeededRng,
-    SourceScope, StorageEngine, StorageStats, TextIndex, TextIndexStats, VectorIndex,
-    VectorIndexStats, Vfs,
+    SourceScope, StorageEngine, StorageStats, TextIndexStats, VectorIndexStats, Vfs,
 };
 use contextra_testkit::conformance::*;
 use contextra_testkit::{
     FaultVfs, InMemoryGraphIndex, InMemoryStorageEngine, InMemoryTextIndex, InMemoryVectorIndex,
-    ManualClock, TestMetricsSink,
+    ManualClock, TestMetricsSink, TextIndexUnderTest, VectorIndexUnderTest,
 };
 use contextra_types::{DocId, EntityId, PprConfig, Result, ScoredDocument, TxId};
 use std::path::Path;
@@ -111,94 +110,94 @@ impl StorageEngine for BuggyDeleteStorageEngine {
 }
 
 // ANCHOR[contextra-testkit:SELFTEST-MUTANT-VECTOR-001]
-/// Mutante VectorIndex, bei dem Löschen eine No-Op ist.
+/// Mutante Vektorindex, bei dem Löschen eine No-Op ist.
 #[derive(Clone, Debug)]
 struct BuggyDeleteVectorIndex(InMemoryVectorIndex);
 
-impl VectorIndex for BuggyDeleteVectorIndex {
-    async fn insert(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
-        self.0.insert(tx, id, embedding).await
+impl VectorIndexUnderTest for BuggyDeleteVectorIndex {
+    fn insert(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
+        self.0.insert(tx, id, embedding)
     }
 
-    async fn delete(&self, _tx: TxId, _id: DocId) -> Result<()> {
+    fn delete(&self, _tx: TxId, _id: DocId) -> Result<()> {
         // BUG: Delete is a no-op!
         Ok(())
     }
 
-    async fn commit(&self, tx: TxId) -> Result<()> {
-        self.0.commit(tx).await
+    fn commit(&self, tx: TxId) -> Result<()> {
+        self.0.commit(tx)
     }
 
-    async fn rollback(&self, tx: TxId) -> Result<()> {
-        self.0.rollback(tx).await
+    fn rollback(&self, tx: TxId) -> Result<()> {
+        self.0.rollback(tx)
     }
 
-    async fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
-        self.0.rollback_to_tx(tx_id).await
+    fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
+        self.0.rollback_to_tx(tx_id)
     }
 
-    async fn last_tx_id(&self) -> Result<TxId> {
-        self.0.last_tx_id().await
+    fn last_tx_id(&self) -> Result<TxId> {
+        self.0.last_tx_id()
     }
 
-    async fn all_doc_ids(&self) -> Result<Vec<DocId>> {
-        self.0.all_doc_ids().await
+    fn all_doc_ids(&self) -> Result<Vec<DocId>> {
+        self.0.all_doc_ids()
     }
 
-    async fn search(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
-        self.0.search(query, k).await
+    fn search(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
+        self.0.search(query, k)
     }
 
-    async fn len(&self) -> usize {
-        self.0.len().await
+    fn len(&self) -> usize {
+        self.0.len()
     }
 
-    async fn stats(&self) -> Result<VectorIndexStats> {
-        self.0.stats().await
+    fn stats(&self) -> Result<VectorIndexStats> {
+        self.0.stats()
     }
 }
 
 // ANCHOR[contextra-testkit:SELFTEST-MUTANT-TEXT-001]
-/// Mutante TextIndex, bei dem Löschen eine No-Op ist.
+/// Mutante Textindex, bei dem Löschen eine No-Op ist.
 #[derive(Clone, Debug)]
 struct BuggyDeleteTextIndex(InMemoryTextIndex);
 
-impl TextIndex for BuggyDeleteTextIndex {
-    async fn insert(&self, tx: TxId, id: DocId, text: &str) -> Result<()> {
-        self.0.insert(tx, id, text).await
+impl TextIndexUnderTest for BuggyDeleteTextIndex {
+    fn insert(&self, tx: TxId, id: DocId, text: &str) -> Result<()> {
+        self.0.insert(tx, id, text)
     }
 
-    async fn delete(&self, _tx: TxId, _id: DocId) -> Result<()> {
+    fn delete(&self, _tx: TxId, _id: DocId) -> Result<()> {
         // BUG: Delete is a no-op!
         Ok(())
     }
 
-    async fn commit(&self, tx: TxId) -> Result<()> {
-        self.0.commit(tx).await
+    fn commit(&self, tx: TxId) -> Result<()> {
+        self.0.commit(tx)
     }
 
-    async fn rollback(&self, tx: TxId) -> Result<()> {
-        self.0.rollback(tx).await
+    fn rollback(&self, tx: TxId) -> Result<()> {
+        self.0.rollback(tx)
     }
 
-    async fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
-        self.0.rollback_to_tx(tx_id).await
+    fn rollback_to_tx(&self, tx_id: TxId) -> Result<()> {
+        self.0.rollback_to_tx(tx_id)
     }
 
-    async fn last_tx_id(&self) -> Result<TxId> {
-        self.0.last_tx_id().await
+    fn last_tx_id(&self) -> Result<TxId> {
+        self.0.last_tx_id()
     }
 
-    async fn search(&self, query: &str, k: usize) -> Result<Vec<ScoredDocument>> {
-        self.0.search(query, k).await
+    fn search(&self, query: &str, k: usize) -> Result<Vec<ScoredDocument>> {
+        self.0.search(query, k)
     }
 
-    async fn len(&self) -> usize {
-        self.0.len().await
+    fn len(&self) -> usize {
+        self.0.len()
     }
 
-    async fn stats(&self) -> Result<TextIndexStats> {
-        self.0.stats().await
+    fn stats(&self) -> Result<TextIndexStats> {
+        self.0.stats()
     }
 }
 

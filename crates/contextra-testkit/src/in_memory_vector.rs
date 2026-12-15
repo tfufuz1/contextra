@@ -1,11 +1,11 @@
 //! # In-Memory-Vektorindex für Tests (`in_memory_vector`)
 //!
 //! Dieses Modul stellt mit [`InMemoryVectorIndex`] eine einfache, deterministische
-//! Referenzimplementierung des [`contextra_ports::VectorIndex`]-Ports bereit.
+//! Referenzimplementierung des [`VectorIndexUnderTest`]-Vertrags bereit.
 //!
 //! ## Ring & Architektur-Einordnung
 //! - **Ring:** Werkzeug / Tooling
-//! - **Port:** Implementiert [`contextra_ports::VectorIndex`].
+//! - **Port:** Implementiert [`VectorIndexUnderTest`].
 //! - **Distanzmetrik:** Verwendet euklidischen Abstand zur Ähnlichkeitsberechnung:
 //!   `score = 1.0 / (1.0 + dist)`.
 //! - **Transaktionales Staging:** Unterstützt wie `InMemoryStorageEngine` isoliertes Staging
@@ -16,7 +16,8 @@
 //! - Prüft auf Nicht-Endlichkeit (`NaN`, `Infinity`) in Eingabevektoren und Queries.
 //! - Verhindert unbestimmte Fließkomma-Sortierungen durch `then_with` auf `DocId`.
 
-use contextra_ports::{VectorIndex, VectorIndexStats};
+use crate::index_api::VectorIndexUnderTest;
+use contextra_ports::VectorIndexStats;
 use contextra_types::{ContextraError, DocId, Result, ScoredDocument, TxId};
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
@@ -38,7 +39,7 @@ type VectorMap = BTreeMap<DocId, Vec<f32>>;
 type StagedVectorTxMap = BTreeMap<TxId, BTreeMap<DocId, StagedVectorOp>>;
 
 // ANCHOR[contextra-testkit:IN-MEM-VECTOR-STRUCT-001]
-/// Thread-sichere Referenzimplementierung von [`VectorIndex`] für Tests.
+/// Thread-sichere Referenzimplementierung von [`VectorIndexUnderTest`] für Tests.
 ///
 /// **Zweck:** Ermöglicht semantische Vektorsuchen in Unit- und Integrationstests,
 /// ohne externe Vektordatenbanken oder komplexe ANN-Indizes (wie HNSW oder DiskANN)
@@ -73,13 +74,13 @@ impl InMemoryVectorIndex {
 }
 
 // ANCHOR[contextra-testkit:IN-MEM-VECTOR-TRAIT-IMPL-001]
-impl VectorIndex for InMemoryVectorIndex {
+impl VectorIndexUnderTest for InMemoryVectorIndex {
     /// Stellt das Einfügen eines Vektors für Dokument `id` im Transaktionskontext bereit.
     ///
     /// **Validierung:**
     /// - Liefert Fehler bei falscher Dimension.
     /// - Liefert Fehler, falls Komponenten nicht endlich sind (`NaN`/`Infinity`).
-    async fn insert(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
+    fn insert(&self, tx: TxId, id: DocId, embedding: &[f32]) -> Result<()> {
         if embedding.len() != self.dim {
             return Err(ContextraError::invalid_input(format!(
                 "vector dimension mismatch: expected {}, got {}",
@@ -104,7 +105,7 @@ impl VectorIndex for InMemoryVectorIndex {
     }
 
     /// Stellt das Löschen des Vektors für Dokument `id` im Transaktionskontext bereit.
-    async fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
+    fn delete(&self, tx: TxId, id: DocId) -> Result<()> {
         let mut staged = self.staged.write();
         staged
             .entry(tx)
@@ -114,7 +115,7 @@ impl VectorIndex for InMemoryVectorIndex {
     }
 
     /// Bestätigt alle gestageten Vektor-Operationen der Transaktion `tx`.
-    async fn commit(&self, tx: TxId) -> Result<()> {
+    fn commit(&self, tx: TxId) -> Result<()> {
         let ops = {
             let mut staged = self.staged.write();
             staged.remove(&tx)
@@ -138,25 +139,25 @@ impl VectorIndex for InMemoryVectorIndex {
     }
 
     /// Verwirft alle gestageten Änderungen der Transaktion `tx`.
-    async fn rollback(&self, tx: TxId) -> Result<()> {
+    fn rollback(&self, tx: TxId) -> Result<()> {
         let mut staged = self.staged.write();
         staged.remove(&tx);
         Ok(())
     }
 
     /// Setzt alle offenen Staging-Puffer zurück.
-    async fn rollback_to_tx(&self, _tx_id: TxId) -> Result<()> {
+    fn rollback_to_tx(&self, _tx_id: TxId) -> Result<()> {
         self.staged.write().clear();
         Ok(())
     }
 
     /// Liefert die Transaktions-ID des letzten erfolgreichen Commits.
-    async fn last_tx_id(&self) -> Result<TxId> {
+    fn last_tx_id(&self) -> Result<TxId> {
         Ok(*self.last_tx.read())
     }
 
     /// Liefert alle aktuell bestätigten Dokument-IDs im Vektorindex.
-    async fn all_doc_ids(&self) -> Result<Vec<DocId>> {
+    fn all_doc_ids(&self) -> Result<Vec<DocId>> {
         let data = self.data.read();
         Ok(data.keys().copied().collect())
     }
@@ -170,7 +171,7 @@ impl VectorIndex for InMemoryVectorIndex {
     /// 3. Normalisierten Ähnlichkeitsscore ermitteln: `score = 1.0 / (1.0 + dist)`.
     /// 4. Nach absteigendem Score sortieren (Tie-Breaking über aufsteigende `DocId`).
     /// 5. Auf `k` beste Treffer abschneiden (`truncate`).
-    async fn search(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
+    fn search(&self, query: &[f32], k: usize) -> Result<Vec<ScoredDocument>> {
         if query.len() != self.dim {
             return Err(ContextraError::invalid_input(format!(
                 "query dimension mismatch: expected {}, got {}",
@@ -213,13 +214,13 @@ impl VectorIndex for InMemoryVectorIndex {
     }
 
     /// Gibt die Gesamtzahl der gespeicherten Vektoren zurück.
-    async fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.data.read().len()
     }
 
     /// Ermittelt statistische Kennzahlen zum In-Memory-Vektorindex.
-    async fn stats(&self) -> Result<VectorIndexStats> {
-        let len = self.len().await;
+    fn stats(&self) -> Result<VectorIndexStats> {
+        let len = self.len();
         Ok(VectorIndexStats {
             num_vectors: len,
             memory_usage_bytes: len * self.dim * 4,

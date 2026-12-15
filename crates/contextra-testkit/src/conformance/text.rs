@@ -1,7 +1,7 @@
 //! # Konformitätsprüfsuite für den `TextIndex`-Port (`conformance/text`)
 //!
 //! Dieses Modul testet die vertraglichen Zusicherungen (Contract Invariants)
-//! für Volltextindizes des [`contextra_ports::TextIndex`]-Ports.
+//! für Volltextindizes des [`TextIndexUnderTest`]-Vertrags.
 //!
 //! ## Getestete Verträge
 //! 1. **Indexierung & Wiederauffindbarkeit:** Eingefügte Dokumente können über Teilwörter gefunden werden.
@@ -11,12 +11,12 @@
 
 use super::failure::setup_step;
 use super::failure::{ConformanceFailure, ConformanceResult};
-use contextra_ports::TextIndex;
+use crate::index_api::TextIndexUnderTest;
 use contextra_types::{DocId, TxId};
 use std::future::Future;
 
 // ANCHOR[contextra-testkit:CONF-TEXT-SUITE-001]
-/// Führt die vollständige Konformitätsprüfung für eine [`TextIndex`]-Implementierung durch.
+/// Führt die vollständige Konformitätsprüfung für eine [`TextIndexUnderTest`]-Implementierung durch.
 ///
 /// **Parameter:**
 /// - `factory`: Asynchrone Closure, die eine frische Textindex-Instanz erzeugt.
@@ -32,7 +32,7 @@ pub async fn run_text_index_suite<F, Fut, T>(factory: F) -> ConformanceResult
 where
     F: Fn() -> Fut,
     Fut: Future<Output = T>,
-    T: TextIndex,
+    T: TextIndexUnderTest,
 {
     let suite = "TextIndex";
 
@@ -41,16 +41,16 @@ where
         let index = factory().await;
         let tx = TxId::new(1);
         let doc_text = "Rust async concurrency and high performance storage";
-        if let Err(e) = index.insert(tx, DocId(10), doc_text).await {
+        if let Err(e) = index.insert(tx, DocId(10), doc_text) {
             return Err(ConformanceFailure::new(
                 suite,
                 "indexing_and_search",
                 format!("insert failed: {e:?}"),
             ));
         }
-        setup_step(suite, index.commit(tx).await)?;
+        setup_step(suite, index.commit(tx))?;
 
-        let search_res = match index.search("concurrency", 5).await {
+        let search_res = match index.search("concurrency", 5) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -77,23 +77,21 @@ where
         let tx1 = TxId::new(10);
         setup_step(
             suite,
-            index
-                .insert(tx1, DocId(1), "secret confidential document")
-                .await,
+            index.insert(tx1, DocId(1), "secret confidential document"),
         )?;
-        setup_step(suite, index.commit(tx1).await)?;
+        setup_step(suite, index.commit(tx1))?;
 
         let tx2 = TxId::new(11);
-        if let Err(e) = index.delete(tx2, DocId(1)).await {
+        if let Err(e) = index.delete(tx2, DocId(1)) {
             return Err(ConformanceFailure::new(
                 suite,
                 "delete_never_retrievable",
                 format!("delete failed: {e:?}"),
             ));
         }
-        setup_step(suite, index.commit(tx2).await)?;
+        setup_step(suite, index.commit(tx2))?;
 
-        let search_res = match index.search("confidential", 5).await {
+        let search_res = match index.search("confidential", 5) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -118,13 +116,11 @@ where
         let tx = TxId::new(20);
         setup_step(
             suite,
-            index
-                .insert(tx, DocId(100), "Herzliche Grüße aus Köln am Rhein")
-                .await,
+            index.insert(tx, DocId(100), "Herzliche Grüße aus Köln am Rhein"),
         )?;
-        setup_step(suite, index.commit(tx).await)?;
+        setup_step(suite, index.commit(tx))?;
 
-        let search_umlaute = match index.search("Köln", 5).await {
+        let search_umlaute = match index.search("Köln", 5) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -142,7 +138,7 @@ where
             ));
         }
 
-        let search_ss = match index.search("grüsse", 5).await {
+        let search_ss = match index.search("grüsse", 5) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
@@ -165,13 +161,10 @@ where
     {
         let index = factory().await;
         let tx = TxId::new(30);
-        setup_step(
-            suite,
-            index.insert(tx, DocId(1), "Sample text content").await,
-        )?;
-        setup_step(suite, index.commit(tx).await)?;
+        setup_step(suite, index.insert(tx, DocId(1), "Sample text content"))?;
+        setup_step(suite, index.commit(tx))?;
 
-        let empty_search = match index.search("", 10).await {
+        let empty_search = match index.search("", 10) {
             Ok(r) => r,
             Err(e) => {
                 return Err(ConformanceFailure::new(
