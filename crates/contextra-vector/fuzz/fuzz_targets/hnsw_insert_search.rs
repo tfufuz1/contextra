@@ -1,87 +1,45 @@
 #![no_main]
 
 use arbitrary::Arbitrary;
+use contextra_types::ChunkSlot;
+use contextra_vector::{DistanceMetric, RoaringBitmap, SearchRequest, VectorIndex};
 use libfuzzer_sys::fuzz_target;
-use contextra_types::{DocId, TxId};
-use contextra_ports::VectorIndex;
-use contextra_vector::hnsw::{HnswConfig, HnswIndex};
-use contextra_vector::DistanceMetric;
 
 #[derive(Arbitrary, Debug)]
 pub enum HnswFuzzOp {
-    Insert {
-        tx_id: u64,
-        doc_id: u64,
-        embedding: Vec<f32>,
-    },
-    Search {
-        query: Vec<f32>,
-        k: usize,
-    },
-    Delete {
-        tx_id: u64,
-        doc_id: u64,
-    },
+    Insert { slot: u16, embedding: Vec<f32> },
+    Search { query: Vec<f32>, k: usize },
+    Delete { slot: u16 },
 }
 
 #[derive(Arbitrary, Debug)]
 pub struct HnswFuzzInput {
-    pub dimension: u8,
-    pub m: u8,
-    pub ef_construction: u8,
-    pub ef_search: u8,
-    pub quantize: bool,
+    pub flat_threshold: u8,
     pub ops: Vec<HnswFuzzOp>,
 }
 
 fuzz_target!(|input: HnswFuzzInput| {
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(_) => return,
-    };
+    let threshold = usize::from(input.flat_threshold).max(4);
+    let mut index = VectorIndex::new(DistanceMetric::Cosine, threshold);
+    let mut allowed = RoaringBitmap::new();
 
-    rt.block_on(async {
-        let dim = (input.dimension as usize % 16) + 1;
-        let config = HnswConfig {
-            dimension: dim,
-            max_elements: 100,
-            m: (input.m as usize).max(2).min(32),
-            ef_construction: (input.ef_construction as usize).max(2).min(64),
-            ef_search: (input.ef_search as usize).max(1).min(64),
-            distance_metric: DistanceMetric::Cosine,
-            rebuild_threshold: 0.9,
-            quantize: input.quantize,
-            quantizer_recalibration_sample_size: 100,
-            quantizer_drift_threshold: 0.10,
-            ..Default::default()
-        };
-
-        let index = match HnswIndex::try_new(config) {
-            Ok(idx) => idx,
-            Err(_) => return,
-        };
-
-        for op in input.ops.into_iter().take(30) {
-            match op {
-                HnswFuzzOp::Insert {
-                    tx_id,
-                    doc_id,
-                    embedding,
-                } => {
-                    let _ = index
-                        .insert(TxId::new(tx_id), DocId::new(doc_id), &embedding)
-                        .await;
-                }
-                HnswFuzzOp::Search { query, k } => {
-                    let _ = index.search(&query, k).await;
-                }
-                HnswFuzzOp::Delete { tx_id, doc_id } => {
-                    let _ = index.delete(TxId::new(tx_id), DocId::new(doc_id)).await;
+    for op in input.ops.into_iter().take(30) {
+        match op {
+            HnswFuzzOp::Insert { slot, embedding } => {
+                let s = ChunkSlot(u32::from(slot));
+                if index.insert(s, &embedding).is_ok() {
+                    allowed.insert(s.0);
                 }
             }
+            HnswFuzzOp::Search { query, k } => {
+                let req = SearchRequest::new(&query, k.min(64), &allowed);
+                let _ = index.search(&req);
+            }
+            HnswFuzzOp::Delete { slot } => {
+                let s = ChunkSlot(u32::from(slot));
+                let _ = index.delete(s);
+                allowed.remove(s.0);
+            }
         }
-    });
+    }
 });
