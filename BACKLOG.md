@@ -91,6 +91,16 @@ Erst starten, wenn P0 und die formatneutralen P1-Fixes abgeschlossen sind. Genau
 
 ---
 
+**Git im geteilten Arbeitsbaum (Anweisung des Besitzers, 2026-12-15)** — gilt für alle Implementierer und Agenten:
+
+- Mehrere Agenten arbeiten parallel im **selben** Arbeitsbaum auf `main`; fremde, uncommittete Änderungen sind normal.
+- **Kein** `git stash`/`--autostash`, **kein** `git pull --rebase` und **kein** Push, solange fremde uncommittete Dateien im Arbeitsbaum liegen. Ein Stash entzieht den anderen Agenten ihre Dateien mitten im Lauf.
+- Nur die **eigenen** Dateien gezielt committen (`git add <Pfad>`, nie `git add -A`/`-u`). Der Commit bleibt lokal; Push und Rebase entscheidet der Besitzer.
+- Der Stand wird im Abschlussbericht genannt (Commit-Hash, „nicht gepusht“).
+- Offener lokaler Commit zum Zeitpunkt dieser Notiz: `7518bd712` (`ingest`: `DocId` aus `contextra-types`, `B-25`-Anteil ingest).
+
+---
+
 ## Nach 1.0 (bewusst zurückgestellt)
 
 - `contextra-graph` als Default-Feature (nur mit gemessenem nDCG@10-Gewinn ≥ +0,02)
