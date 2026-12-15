@@ -261,6 +261,41 @@ fn with_next_cursor(page: ScanPage) -> (Vec<KvPair>, Option<Bytes>) {
     (page.entries, next)
 }
 
+const SCAN_BLOCK_SIZE: usize = 2_048;
+
+pub(crate) async fn scan_prefix_blocks<F>(
+    storage: &LsmStorage,
+    prefix: &[u8],
+    mut on_block: F,
+) -> Result<()>
+where
+    F: FnMut(&[KvPair]) -> Result<()>,
+{
+    let max_seq = storage.pipeline.visible_seq_u64();
+    let mut cursor: Option<Bytes> = None;
+    loop {
+        let page = storage
+            .merge_visible(ScanRequest {
+                mode: ScanMode::Prefix(prefix),
+                cursor: cursor.as_deref(),
+                max_seq,
+                limit: Some(SCAN_BLOCK_SIZE),
+                probe_more: true,
+                context: "scan_prefix_blocks()",
+            })
+            .await?;
+        let (entries, next) = with_next_cursor(page);
+        if !entries.is_empty() {
+            on_block(&entries)?;
+        }
+        let Some(next_cursor) = next else {
+            break;
+        };
+        cursor = Some(next_cursor);
+    }
+    Ok(())
+}
+
 pub(super) async fn scan_prefix_at(
     storage: &LsmStorage,
     prefix: &[u8],

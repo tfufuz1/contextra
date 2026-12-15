@@ -392,6 +392,15 @@ impl LsmStorage {
         read::scan_prefix_tracked(self, tx_id, prefix).await
     }
 
+    /// Scannt alle Paare eines Präfixes blockweise (max. 2.048 Paare je Aufruf) über einen
+    /// einzigen Lesestand, ohne alle Paare im Speicher zu sammeln (`B-43b`).
+    pub async fn scan_prefix_blocks<F>(&self, prefix: &[u8], on_block: F) -> Result<()>
+    where
+        F: FnMut(&[KvPair]) -> Result<()>,
+    {
+        read::scan_prefix_blocks(self, prefix, on_block).await
+    }
+
     /// Returns the highest CommitSeq applied to MemTable and published.
     pub fn last_applied_seq(&self) -> u64 {
         self.pipeline.visible_seq_u64()

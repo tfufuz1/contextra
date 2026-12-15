@@ -11,7 +11,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-40` | P1 | Nachweis der Publikation: Soak mit 100.000 Dokumenten, öffnen, `doctor`, zehnmal ohne Befund; Loom-Modell für Merge, Flush und `pending-delete`. | — | `D-182` | Soll |
-| `B-43b` | P1 | Blockweiser Scan über ein Präfix, der nicht alle Paare im Speicher sammelt (Ersatz für `scan_prefix_tracked` im Kaltstart). Vertrag: Wurzel, `B-43`. | — | `D-184` | Soll |
 | `B-501` | P1 | SSTables werden auf dem echten Dateisystem immer per `mmap` gelesen (`BlockSource::open`, `src/sstable/reader.rs`), die Fehlertests laufen über `read_at`. Schalter in `LsmConfig`, Vorgabe aus. Vorher und nachher messen. Test: mit Vorgabe ist keine SSTable abgebildet. | `B-43a` | `D-196` | Statisch geprüft |
 | `B-39a` | P2 | Öffentliche Funktion zur WAL-Reparatur, die die Verzeichnissperre selbst hält und `WalTailPolicy` entgegennimmt. Heute darf `repair_wal_dir` (`src/wal/mfw5.rs`) nur unter der Sperre laufen, `acquire_dir_lock` ist aber `pub(crate)`. Roter Test: offene Instanz → `AlreadyLocked`. | — | `D-171` | Statisch geprüft |
 | `B-43d` | P2 | Segmente auch mit WAL-Rest nutzbar machen: Stand der Segmente wiederherstellen, nur den Rest nachspielen (heute nur bei `artifacts_seq == applied_seq`, `src/manifest/state.rs`). Nur, wenn `B-43a` das Ziel nach `B-43c` verfehlt. | `B-43a`, `B-43c` | `D-184` | Soll |
