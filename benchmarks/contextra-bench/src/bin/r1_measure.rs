@@ -32,6 +32,7 @@ struct Args {
     phase: String,
     r1_confirmed: bool,
     mit_wal_rest: bool,
+    stufen: bool,
 }
 
 const HELP: &str = "r1-measure — B-34/B-43a R1-Messharness\n\n\
@@ -39,8 +40,9 @@ OPTIONEN:\n  --docs <N>       Chunks (Standard 100000)\n  --dim <N>        Dimen
 --seed <N>       Seed (Standard 42)\n  --queries <N>    Latenzproben, danach RSS-Messung (Standard 1000)\n  \
 --data-dir <P>   Datenverzeichnis (Standard: temporär; für R1 ein ext4-Pfad)\n  \
 --out <PFAD>     JSON-Bericht (Standard target/reports/r1_measure.json)\n  \
---phase <P>      all | build | measure (Standard all)\n  \
+--phase <P>      all | build | measure | check (Standard all)\n  \
 --mit-wal-rest   Build endet ohne close(): der Start der Messung hat WAL-Reste\n  \
+--stufen         Stufenlauf 10k -> 25k -> 50k -> 100k (bis --docs)\n  \
 --r1-bestaetigt  Der Lauf findet auf R1 statt (wird gegen /proc gegengeprüft)\n";
 
 fn parse() -> Result<Option<Args>, String> {
@@ -59,6 +61,7 @@ fn parse() -> Result<Option<Args>, String> {
         phase: "all".into(),
         r1_confirmed: false,
         mit_wal_rest: false,
+        stufen: false,
     };
     let mut it = argv.iter();
     while let Some(flag) = it.next() {
@@ -68,6 +71,10 @@ fn parse() -> Result<Option<Args>, String> {
         }
         if flag == "--mit-wal-rest" {
             a.mit_wal_rest = true;
+            continue;
+        }
+        if flag == "--stufen" {
+            a.stufen = true;
             continue;
         }
         let v = it.next().ok_or_else(|| format!("{flag}: Wert fehlt"))?;
@@ -245,16 +252,67 @@ fn write_report(r: &R1Report, out: &Path) -> Result<(), BoxErr> {
     Ok(())
 }
 
+fn copy_dir_reflink(src: &Path, dst: &Path) -> Result<(), BoxErr> {
+    std::fs::create_dir_all(dst)?;
+    let src_dot = format!("{}/.", src.display());
+    let st = Command::new("cp")
+        .args(["-a", "--reflink=auto", &src_dot])
+        .arg(dst)
+        .status();
+    if matches!(st, Ok(s) if s.success()) {
+        return Ok(());
+    }
+    copy_dir_recursive(src, dst)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), BoxErr> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Fail-fast-Konsistenzprüfung auf einer Kopie vor der Messung (Öffnen + Rauchsuche).
+async fn consistency_check(a: &Args, dir: &Path) -> Result<(), BoxErr> {
+    let qs = questions(a.docs)?;
+    let first = qs.first().ok_or("keine Fragen")?;
+    let store = BenchStore::reopen(dir, COLLECTION)
+        .await
+        .map_err(|e| format!("Aufbau inkonsistent: {e}"))?;
+    store
+        .search_payload(Some(&first.text), None, 5)
+        .await
+        .map_err(|e| format!("Aufbau inkonsistent: {e}"))?;
+    store.close().await?;
+    Ok(())
+}
+
 /// Startet `r1-measure` als eigenen Prozess für eine Phase (Build und Messung getrennt).
-fn child(exe: &Path, a: &Args, phase: &str, dir: &Path) -> Result<(), BoxErr> {
+fn child(
+    exe: &Path,
+    a: &Args,
+    phase: &str,
+    dir: &Path,
+    docs: u64,
+    out: &Path,
+) -> Result<(), BoxErr> {
     let mut cmd = Command::new(exe);
-    cmd.args(["--phase", phase, "--docs", &a.docs.to_string()])
+    cmd.args(["--phase", phase, "--docs", &docs.to_string()])
         .args(["--dim", &a.dim.to_string(), "--seed", &a.seed.to_string()])
         .args(["--queries", &a.queries.to_string()])
         .arg("--data-dir")
         .arg(dir)
         .arg("--out")
-        .arg(&a.out);
+        .arg(out);
     if a.r1_confirmed {
         cmd.arg("--r1-bestaetigt");
     }
@@ -265,6 +323,27 @@ fn child(exe: &Path, a: &Args, phase: &str, dir: &Path) -> Result<(), BoxErr> {
     if !st.success() {
         return Err(format!("Phase '{phase}' fehlgeschlagen: {st}").into());
     }
+    Ok(())
+}
+
+fn run_build_check_measure(
+    exe: &Path,
+    a: &Args,
+    base_dir: &Path,
+    docs: u64,
+    out: &Path,
+) -> Result<(), BoxErr> {
+    let build_dir = base_dir.join(format!("build_{docs}"));
+    std::fs::create_dir_all(&build_dir)?;
+    child(exe, a, "build", &build_dir, docs, out)?;
+
+    let check_copy = base_dir.join(format!("check_{docs}"));
+    copy_dir_reflink(&build_dir, &check_copy)?;
+    child(exe, a, "check", &check_copy, docs, out)?;
+
+    let measure_copy = base_dir.join(format!("measure_{docs}"));
+    copy_dir_reflink(&build_dir, &measure_copy)?;
+    child(exe, a, "measure", &measure_copy, docs, out)?;
     Ok(())
 }
 
@@ -279,7 +358,7 @@ async fn run() -> Result<(), BoxErr> {
         tmp = tempfile::TempDir::new()?;
         tmp.path().to_path_buf()
     } else {
-        return Err("--data-dir ist für build/measure Pflicht".into());
+        return Err("--data-dir ist für build/measure/check Pflicht".into());
     };
     match a.phase.as_str() {
         "build" => {
@@ -291,17 +370,39 @@ async fn run() -> Result<(), BoxErr> {
                 info.mit_wal_rest
             );
         }
+        "check" => {
+            consistency_check(&a, &dir).await?;
+        }
         "measure" => {
             let r = measure(&a, &dir).await?;
             write_report(&r, &a.out)?;
             print_report(&r);
         }
         "all" => {
-            // Jede Phase in einem eigenen Prozess: kein Allokator-Erbe im RSS, und ein Build
-            // ohne close() gibt die Dateisperren erst mit Prozessende frei.
+            // Jede Phase in einem eigenen Prozess auf eigener Kopie: kein Allokator-Erbe im RSS,
+            // und das Aufbauverzeichnis bleibt unverändert.
             let exe = std::env::current_exe()?;
-            child(&exe, &a, "build", &dir)?;
-            child(&exe, &a, "measure", &dir)?;
+            if a.stufen {
+                let mut stages: Vec<u64> = [10_000u64, 25_000, 50_000, 100_000]
+                    .into_iter()
+                    .filter(|&s| s <= a.docs)
+                    .collect();
+                if stages.is_empty() {
+                    stages.push(a.docs);
+                }
+                for (i, &docs) in stages.iter().enumerate() {
+                    let stage_out = if i + 1 == stages.len() {
+                        a.out.clone()
+                    } else {
+                        let stem = a.out.file_stem().and_then(|s| s.to_str()).unwrap_or("r1");
+                        let ext = a.out.extension().and_then(|s| s.to_str()).unwrap_or("json");
+                        a.out.with_file_name(format!("{stem}_{docs}.{ext}"))
+                    };
+                    run_build_check_measure(&exe, &a, &dir, docs, &stage_out)?;
+                }
+            } else {
+                run_build_check_measure(&exe, &a, &dir, a.docs, &a.out)?;
+            }
         }
         other => return Err(format!("unbekannte Phase '{other}'").into()),
     }
