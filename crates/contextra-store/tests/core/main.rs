@@ -46,6 +46,7 @@ mod crash_prefix_enumeration;
 mod crash_recovery;
 mod csg2_format;
 mod decoder_zaehler_grenzen;
+mod manifest_eintrag_grenzen;
 mod determinism_injection_test;
 mod docid_kv_engine;
 mod durability_mode_feature_gate;
