@@ -119,7 +119,7 @@ pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults) -> RuleEvaluati
             ));
             ok
         }
-        Measured::NichtGemessen { reason } => {
+        Measured::NichtGemessen { reason, .. } => {
             details.push(format!(
                 "Crash-Verlustfreiheit: NEIN (nicht gemessen: {reason})"
             ));
@@ -245,7 +245,7 @@ fn fmt_stat(m: &Measured<SummaryStats>, unit: &str, prec: usize) -> String {
             "{:.prec$} {unit} (min {:.prec$}, max {:.prec$})",
             data.median, data.min, data.max
         ),
-        Measured::NichtGemessen { reason } => format!("nicht gemessen ({reason})"),
+        Measured::NichtGemessen { reason, .. } => format!("nicht gemessen ({reason})"),
     }
 }
 
@@ -409,7 +409,7 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
             data.partial_states,
             data.open_failures
         ),
-        Measured::NichtGemessen { reason } => format!("nicht gemessen ({reason})"),
+        Measured::NichtGemessen { reason, .. } => format!("nicht gemessen ({reason})"),
     };
     md.push_str(&format!(
         "| Crash-Test (SIGKILL) | {} | {} |\n\n",

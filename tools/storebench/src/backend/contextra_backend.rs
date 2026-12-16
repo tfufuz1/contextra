@@ -128,4 +128,21 @@ impl Backend for ContextraBackend {
         let db = self.db;
         self.rt.block_on(db.close())
     }
+
+    fn doctor_check(&self) -> Result<String, ContextraError> {
+        let rep = self.rt.block_on(self.db.doctor())?;
+        if !rep.healthy() {
+            return Err(ContextraError::Storage(
+                format!(
+                    "doctor unhealthy: recovered_with_loss={}, wal_torn_tail={}, cleanup_failed={}, wal_issues={}",
+                    rep.open_report.recovered_with_loss,
+                    rep.open_report.wal_torn_tail_total,
+                    rep.open_report.cleanup_failed_total,
+                    rep.wal.iter().filter(|w| w.error.is_some() || w.tail_issue).count()
+                )
+                .into(),
+            ));
+        }
+        Ok(format!("collections={}", rep.collections))
+    }
 }

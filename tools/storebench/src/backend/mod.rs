@@ -80,6 +80,11 @@ pub trait Backend: Send {
 
     /// Schließt das Backend sauber.
     fn close(self) -> Result<(), ContextraError>;
+
+    /// Betriebsprüfung (`doctor`-Äquivalent) nach dem Öffnen.
+    fn doctor_check(&self) -> Result<String, ContextraError> {
+        Ok("ok".to_string())
+    }
 }
 
 #[cfg(test)]

@@ -120,12 +120,92 @@ pub struct CrashResult {
     pub open_failures: usize,
 }
 
-/// Optionale Messgröße mit Grund bei Auslassung.
+/// Optionale Messgröße mit Grund und optionalem Beweisordner bei Auslassung.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Measured<T> {
-    Ok { data: T },
-    NichtGemessen { reason: String },
+    Ok {
+        data: T,
+    },
+    NichtGemessen {
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        evidence_dir: Option<String>,
+    },
+}
+
+impl<T> Measured<T> {
+    pub fn failed(err: &MeasureFailure) -> Self {
+        Self::NichtGemessen {
+            reason: err.reason.clone(),
+            evidence_dir: err.evidence_dir.clone(),
+        }
+    }
+
+    pub fn from_reason(reason: impl Into<String>) -> Self {
+        Self::NichtGemessen {
+            reason: reason.into(),
+            evidence_dir: None,
+        }
+    }
+}
+
+/// Fehler einer Metrikgruppe inklusive optionalem Beweisordner.
+#[derive(Debug, Clone)]
+pub struct MeasureFailure {
+    pub reason: String,
+    pub evidence_dir: Option<String>,
+}
+
+impl std::fmt::Display for MeasureFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+impl From<ContextraError> for MeasureFailure {
+    fn from(e: ContextraError) -> Self {
+        Self {
+            reason: e.to_string(),
+            evidence_dir: None,
+        }
+    }
+}
+
+impl From<std::io::Error> for MeasureFailure {
+    fn from(e: std::io::Error) -> Self {
+        Self {
+            reason: e.to_string(),
+            evidence_dir: None,
+        }
+    }
+}
+
+/// Sichert ein fehlerhaftes Arbeitsverzeichnis unter `target/reports/storebench-fail-<metrik>-<zeit>/`.
+pub fn preserve_evidence_dir(metric: &str, src_dir: &Path, detail: &str) -> Option<String> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let safe_metric: String = metric
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let dst = PathBuf::from(format!("target/reports/storebench-fail-{safe_metric}-{ts}"));
+    if copy_dir_reflink(src_dir, &dst).is_err() {
+        return None;
+    }
+    let note = format!(
+        "Metrik: {metric}\nZeitstempel: {ts}\nFehler: {detail}\nverify_manifest_files: nicht verfuegbar (Prompt 1 offen)\n"
+    );
+    let _ = std::fs::write(dst.join("error.txt"), note);
+    Some(dst.display().to_string())
 }
 
 /// Aggregierte Ergebnisse eines Backends.
@@ -223,6 +303,7 @@ pub trait DynBackend: Send + Sync {
     ) -> Result<Vec<crate::backend::SearchHit>, ContextraError>;
     fn delete_doc_dyn(&mut self, doc_key: &str) -> Result<(), ContextraError>;
     fn close_dyn(self: Box<Self>) -> Result<(), ContextraError>;
+    fn doctor_check_dyn(&self) -> Result<String, ContextraError>;
 }
 
 impl<T: Backend + Sync + 'static> DynBackend for T {
@@ -249,6 +330,10 @@ impl<T: Backend + Sync + 'static> DynBackend for T {
 
     fn close_dyn(self: Box<Self>) -> Result<(), ContextraError> {
         (*self).close()
+    }
+
+    fn doctor_check_dyn(&self) -> Result<String, ContextraError> {
+        self.doctor_check()
     }
 }
 
@@ -654,6 +739,51 @@ pub fn run_prepare_db(
     Ok(())
 }
 
+/// Öffnet das Verzeichnis, führt `doctor_check` und eine Rauchsuche aus (Fail-fast vor 6 Prozessen).
+pub fn worker_consistency_check(
+    kind: BackendKind,
+    dir: &Path,
+    dim: usize,
+) -> Result<String, ContextraError> {
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let be = open_backend_dyn(kind, dir, dim_u32)?;
+    let doc_info = be.doctor_check_dyn()?;
+    let _hits = be.search_dyn(Some("Foerderung von Waerme Pumpen"), None, 5)?;
+    be.close_dyn()?;
+    Ok(doc_info)
+}
+
+/// Fail-fast-Konsistenzprüfung auf einer eigenen Kopie von `db_dir`.
+/// Bei Fehler bleibt die Kopie unter `target/reports/storebench-fail-consistency-<zeit>/` erhalten.
+pub fn check_db_consistency(
+    kind: BackendKind,
+    db_dir: &Path,
+    dim: usize,
+) -> Result<(), MeasureFailure> {
+    let work_tmp = bench_tempdir()?;
+    copy_dir_reflink(db_dir, work_tmp.path())?;
+    match spawn_worker_json::<String>(&[
+        "worker-check".into(),
+        "--backend".into(),
+        kind.as_str().into(),
+        "--dir".into(),
+        work_tmp.path().display().to_string(),
+        "--dim".into(),
+        dim.to_string(),
+    ]) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            let reason = format!("Aufbau inkonsistent: {e}");
+            let evidence_dir = preserve_evidence_dir("consistency", work_tmp.path(), &reason);
+            Err(MeasureFailure {
+                reason,
+                evidence_dir,
+            })
+        }
+    }
+}
+
 pub fn measure_rss_scale(
     kind: BackendKind,
     count: usize,
@@ -661,12 +791,12 @@ pub fn measure_rss_scale(
     dim: usize,
     repeats: usize,
     settle_secs: u64,
-) -> Result<(SummaryStats, SummaryStats), ContextraError> {
+) -> Result<(SummaryStats, SummaryStats), MeasureFailure> {
     let mut rss_samples = Vec::with_capacity(repeats);
     let mut hwm_samples = Vec::with_capacity(repeats);
     for _ in 0..repeats {
         let tmp = bench_tempdir()?;
-        let s: RssSample = spawn_worker_json(&[
+        let s: RssSample = match spawn_worker_json(&[
             "worker-rss".into(),
             "--backend".into(),
             kind.as_str().into(),
@@ -680,7 +810,18 @@ pub fn measure_rss_scale(
             dim.to_string(),
             "--settle-secs".into(),
             settle_secs.to_string(),
-        ])?;
+        ]) {
+            Ok(s) => s,
+            Err(e) => {
+                let reason = e.to_string();
+                let evidence_dir =
+                    preserve_evidence_dir(&format!("rss_{count}"), tmp.path(), &reason);
+                return Err(MeasureFailure {
+                    reason,
+                    evidence_dir,
+                });
+            }
+        };
         let mib = 1024.0 * 1024.0;
         rss_samples.push((s.vm_rss_bytes as f64) / mib);
         hwm_samples.push((s.vm_hwm_bytes as f64) / mib);
@@ -696,13 +837,13 @@ pub fn measure_coldstart(
     db_dir: &Path,
     dim: usize,
     repeats: usize,
-) -> Result<(SummaryStats, SummaryStats), ContextraError> {
+) -> Result<(SummaryStats, SummaryStats), MeasureFailure> {
     let mut total_ms = Vec::with_capacity(repeats);
     let mut open_ms = Vec::with_capacity(repeats);
     for _ in 0..repeats {
         let work_tmp = bench_tempdir()?;
         copy_dir_reflink(db_dir, work_tmp.path())?;
-        let s: ColdStartSample = spawn_worker_json(&[
+        let s: ColdStartSample = match spawn_worker_json(&[
             "worker-coldstart".into(),
             "--backend".into(),
             kind.as_str().into(),
@@ -710,7 +851,17 @@ pub fn measure_coldstart(
             work_tmp.path().display().to_string(),
             "--dim".into(),
             dim.to_string(),
-        ])?;
+        ]) {
+            Ok(s) => s,
+            Err(e) => {
+                let reason = e.to_string();
+                let evidence_dir = preserve_evidence_dir("coldstart", work_tmp.path(), &reason);
+                return Err(MeasureFailure {
+                    reason,
+                    evidence_dir,
+                });
+            }
+        };
         total_ms.push(s.total_ms);
         open_ms.push(s.open_ms);
     }
@@ -738,7 +889,7 @@ pub fn measure_search(
     seed: u64,
     total_chunks: usize,
     repeats: usize,
-) -> Result<SearchStatsBundle, ContextraError> {
+) -> Result<SearchStatsBundle, MeasureFailure> {
     let mut p50_1t = Vec::with_capacity(repeats);
     let mut p95_1t = Vec::with_capacity(repeats);
     let mut p99_1t = Vec::with_capacity(repeats);
@@ -751,7 +902,7 @@ pub fn measure_search(
     for _ in 0..repeats {
         let work_tmp = bench_tempdir()?;
         copy_dir_reflink(db_dir, work_tmp.path())?;
-        let s: SearchSample = spawn_worker_json(&[
+        let s: SearchSample = match spawn_worker_json(&[
             "worker-search".into(),
             "--backend".into(),
             kind.as_str().into(),
@@ -763,7 +914,17 @@ pub fn measure_search(
             seed.to_string(),
             "--count".into(),
             total_chunks.to_string(),
-        ])?;
+        ]) {
+            Ok(s) => s,
+            Err(e) => {
+                let reason = e.to_string();
+                let evidence_dir = preserve_evidence_dir("search", work_tmp.path(), &reason);
+                return Err(MeasureFailure {
+                    reason,
+                    evidence_dir,
+                });
+            }
+        };
         p50_1t.push(s.p50_1t_ms);
         p95_1t.push(s.p95_1t_ms);
         p99_1t.push(s.p99_1t_ms);
@@ -792,11 +953,11 @@ pub fn measure_write_throughput(
     seed: u64,
     write_docs: usize,
     repeats: usize,
-) -> Result<SummaryStats, ContextraError> {
+) -> Result<SummaryStats, MeasureFailure> {
     let mut samples = Vec::with_capacity(repeats);
     for _ in 0..repeats {
         let tmp = bench_tempdir()?;
-        let s: WriteSample = spawn_worker_json(&[
+        let s: WriteSample = match spawn_worker_json(&[
             "worker-write".into(),
             "--backend".into(),
             kind.as_str().into(),
@@ -808,7 +969,17 @@ pub fn measure_write_throughput(
             seed.to_string(),
             "--count".into(),
             write_docs.to_string(),
-        ])?;
+        ]) {
+            Ok(s) => s,
+            Err(e) => {
+                let reason = e.to_string();
+                let evidence_dir = preserve_evidence_dir("write", tmp.path(), &reason);
+                return Err(MeasureFailure {
+                    reason,
+                    evidence_dir,
+                });
+            }
+        };
         samples.push(s.docs_per_sec);
     }
     Ok(SummaryStats::from_samples(samples))
@@ -819,12 +990,12 @@ pub fn measure_erasure(
     dim: usize,
     seed: u64,
     repeats: usize,
-) -> Result<(SummaryStats, SummaryStats), ContextraError> {
+) -> Result<(SummaryStats, SummaryStats), MeasureFailure> {
     let mut hits = Vec::with_capacity(repeats);
     let mut files = Vec::with_capacity(repeats);
     for rep in 0..repeats {
-        let tmp = tempfile::tempdir()?;
-        let s: ErasureSample = spawn_worker_json(&[
+        let tmp = bench_tempdir()?;
+        let s: ErasureSample = match spawn_worker_json(&[
             "worker-erasure".into(),
             "--backend".into(),
             kind.as_str().into(),
@@ -836,7 +1007,17 @@ pub fn measure_erasure(
             seed.to_string(),
             "--rep".into(),
             rep.to_string(),
-        ])?;
+        ]) {
+            Ok(s) => s,
+            Err(e) => {
+                let reason = e.to_string();
+                let evidence_dir = preserve_evidence_dir("erasure", tmp.path(), &reason);
+                return Err(MeasureFailure {
+                    reason,
+                    evidence_dir,
+                });
+            }
+        };
         hits.push(s.hits as f64);
         files.push(s.files_scanned as f64);
     }
@@ -851,7 +1032,7 @@ pub fn measure_crash(
     dim: usize,
     seed: u64,
     cycles: usize,
-) -> Result<CrashResult, ContextraError> {
+) -> Result<CrashResult, MeasureFailure> {
     let exe = std::env::current_exe()?;
     let tmp = bench_tempdir()?;
     let mut rng = StdRng::seed_from_u64(seed ^ 0x517c_c1b7_2722_0a95);
