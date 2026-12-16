@@ -224,6 +224,14 @@ pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults) -> RuleEvaluati
     }
 }
 
+/// Ergebnis einer einzelnen Größe im Stufenlauf (`10k -> 25k -> 50k -> 100k`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StageReport {
+    pub count: usize,
+    pub contextra: BackendResults,
+    pub sqlite: BackendResults,
+}
+
 /// Gesamtausgabe für `results.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FullReport {
@@ -237,6 +245,8 @@ pub struct FullReport {
     pub contextra: BackendResults,
     pub sqlite: BackendResults,
     pub rule_evaluation: RuleEvaluation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<StageReport>,
 }
 
 fn fmt_stat(m: &Measured<SummaryStats>, unit: &str, prec: usize) -> String {

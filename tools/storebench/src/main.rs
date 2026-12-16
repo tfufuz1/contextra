@@ -9,13 +9,16 @@ use contextra_types::ContextraError;
 use storebench::backend::BackendKind;
 use storebench::corpus::{DEFAULT_NUM_CHUNKS, GOLD_SET_SIZE};
 use storebench::measure::{
-    bench_tempdir, check_db_consistency, count_rust_lines, default_dim, measure_coldstart,
-    measure_crash, measure_erasure, measure_rss_scale, measure_search, measure_write_throughput,
-    preserve_evidence_dir, run_prepare_db, run_recall_validation, worker_coldstart,
-    worker_consistency_check, worker_crash_writer, worker_erasure, worker_quiesce, worker_rss,
-    worker_search, worker_write, BackendResults, Measured,
+    bench_tempdir, check_100k_memory_gate, check_db_consistency, count_rust_lines, default_dim,
+    measure_coldstart, measure_crash, measure_erasure, measure_rss_scale, measure_search,
+    measure_write_throughput, preserve_evidence_dir, read_mem_available_mib, run_prepare_db,
+    run_recall_validation, worker_coldstart, worker_consistency_check, worker_crash_writer,
+    worker_erasure, worker_quiesce, worker_rss, worker_search, worker_write, BackendResults,
+    Measured,
 };
-use storebench::report::{evaluate_rule, write_entscheidung_md, EnvironmentInfo, FullReport};
+use storebench::report::{
+    evaluate_rule, write_entscheidung_md, EnvironmentInfo, FullReport, StageReport,
+};
 
 struct CliArgs {
     cmd: String,
@@ -32,6 +35,7 @@ struct CliArgs {
     write_docs: usize,
     rep: usize,
     start_seq: usize,
+    stages: bool,
 }
 
 fn parse_args() -> Result<CliArgs, ContextraError> {
@@ -52,9 +56,14 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
         write_docs: 2000,
         rep: 0,
         start_seq: 0,
+        stages: false,
     };
 
     while let Some(flag) = args.next() {
+        if flag == "--stages" || flag == "--stufen" {
+            cfg.stages = true;
+            continue;
+        }
         let val = args.next().ok_or_else(|| {
             ContextraError::InvalidInput(format!("fehlender Wert fuer {flag}").into())
         })?;
@@ -159,21 +168,38 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         Err(e) => (Measured::failed(&e), Measured::failed(&e)),
     };
 
-    let (rss_100k_mib, hwm_100k_mib) = match measure_rss_scale(
-        kind,
-        cfg.count,
-        cfg.seed,
-        cfg.dim,
-        cfg.repeats,
-        cfg.settle_secs,
-    ) {
-        Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
-        Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+    let hwm_50k_median = match &hwm_50k_mib {
+        Measured::Ok { data } => Some(data.median),
+        Measured::NichtGemessen { .. } => None,
+    };
+    let mem_gate_100k = if cfg.count >= 100_000 {
+        check_100k_memory_gate(read_mem_available_mib(), hwm_50k_median)
+    } else {
+        Ok(())
+    };
+
+    let (rss_100k_mib, hwm_100k_mib) = match &mem_gate_100k {
+        Err(reason) => (
+            Measured::from_reason(reason.clone()),
+            Measured::from_reason(reason.clone()),
+        ),
+        Ok(()) => match measure_rss_scale(
+            kind,
+            cfg.count,
+            cfg.seed,
+            cfg.dim,
+            cfg.repeats,
+            cfg.settle_secs,
+        ) {
+            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+            Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+        },
     };
 
     // Einmaliger Aufbau der DB für Kaltstart und Suche, gefolgt von Fail-fast-Konsistenzprüfung
     let prep_tmp = bench_tempdir();
     let (
+        build_stats,
         cold_start_total_ms,
         cold_start_open_ms,
         search_1t_p50_ms,
@@ -184,57 +210,99 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         search_8t_p99_ms,
         recall_at_10,
         mrr,
-    ) = match prep_tmp {
-        Ok(dir) => match run_prepare_db(kind, dir.path(), cfg.count, cfg.seed, cfg.dim) {
-            Ok(()) => match check_db_consistency(kind, dir.path(), cfg.dim) {
-                Ok(()) => {
-                    let (cst, cso) = match measure_coldstart(kind, dir.path(), cfg.dim, cfg.repeats)
-                    {
-                        Ok((t, o)) => (Measured::Ok { data: t }, Measured::Ok { data: o }),
-                        Err(e) => (Measured::failed(&e), Measured::failed(&e)),
-                    };
-                    match measure_search(
-                        kind,
-                        dir.path(),
-                        cfg.dim,
-                        cfg.seed,
-                        cfg.count,
-                        cfg.repeats,
-                    ) {
-                        Ok(sb) => (
-                            cst,
-                            cso,
-                            Measured::Ok { data: sb.p50_1t },
-                            Measured::Ok { data: sb.p95_1t },
-                            Measured::Ok { data: sb.p99_1t },
-                            Measured::Ok { data: sb.p50_8t },
-                            Measured::Ok { data: sb.p95_8t },
-                            Measured::Ok { data: sb.p99_8t },
-                            Measured::Ok {
-                                data: sb.recall_at_10,
-                            },
-                            Measured::Ok { data: sb.mrr },
-                        ),
-                        Err(e) => {
-                            let r = Measured::failed(&e);
-                            (
+    ) = match &mem_gate_100k {
+        Err(reason) => {
+            let r = Measured::from_reason(reason.clone());
+            (
+                None,
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r.clone(),
+                r,
+            )
+        }
+        Ok(()) => match prep_tmp {
+            Ok(dir) => match run_prepare_db(kind, dir.path(), cfg.count, cfg.seed, cfg.dim) {
+                Ok(bstats) => match check_db_consistency(kind, dir.path(), cfg.dim) {
+                    Ok(()) => {
+                        let (cst, cso) =
+                            match measure_coldstart(kind, dir.path(), cfg.dim, cfg.repeats) {
+                                Ok((t, o)) => (Measured::Ok { data: t }, Measured::Ok { data: o }),
+                                Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+                            };
+                        match measure_search(
+                            kind,
+                            dir.path(),
+                            cfg.dim,
+                            cfg.seed,
+                            cfg.count,
+                            cfg.repeats,
+                        ) {
+                            Ok(sb) => (
+                                Some(bstats),
                                 cst,
                                 cso,
-                                r.clone(),
-                                r.clone(),
-                                r.clone(),
-                                r.clone(),
-                                r.clone(),
-                                r.clone(),
-                                r.clone(),
-                                r,
-                            )
+                                Measured::Ok { data: sb.p50_1t },
+                                Measured::Ok { data: sb.p95_1t },
+                                Measured::Ok { data: sb.p99_1t },
+                                Measured::Ok { data: sb.p50_8t },
+                                Measured::Ok { data: sb.p95_8t },
+                                Measured::Ok { data: sb.p99_8t },
+                                Measured::Ok {
+                                    data: sb.recall_at_10,
+                                },
+                                Measured::Ok { data: sb.mrr },
+                            ),
+                            Err(e) => {
+                                let r = Measured::failed(&e);
+                                (
+                                    Some(bstats),
+                                    cst,
+                                    cso,
+                                    r.clone(),
+                                    r.clone(),
+                                    r.clone(),
+                                    r.clone(),
+                                    r.clone(),
+                                    r.clone(),
+                                    r.clone(),
+                                    r,
+                                )
+                            }
                         }
                     }
-                }
+                    Err(e) => {
+                        let r = Measured::failed(&e);
+                        (
+                            Some(bstats),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r.clone(),
+                            r,
+                        )
+                    }
+                },
                 Err(e) => {
-                    let r = Measured::failed(&e);
+                    let reason = format!("Aufbau inkonsistent: {e}");
+                    let evidence_dir = preserve_evidence_dir("prepare", dir.path(), &reason);
+                    let r = Measured::NichtGemessen {
+                        reason,
+                        evidence_dir,
+                    };
                     (
+                        None,
                         r.clone(),
                         r.clone(),
                         r.clone(),
@@ -249,13 +317,9 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                 }
             },
             Err(e) => {
-                let reason = format!("Aufbau inkonsistent: {e}");
-                let evidence_dir = preserve_evidence_dir("prepare", dir.path(), &reason);
-                let r = Measured::NichtGemessen {
-                    reason,
-                    evidence_dir,
-                };
+                let r = Measured::from_reason(e.to_string());
                 (
+                    None,
                     r.clone(),
                     r.clone(),
                     r.clone(),
@@ -269,21 +333,6 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                 )
             }
         },
-        Err(e) => {
-            let r = Measured::from_reason(e.to_string());
-            (
-                r.clone(),
-                r.clone(),
-                r.clone(),
-                r.clone(),
-                r.clone(),
-                r.clone(),
-                r.clone(),
-                r.clone(),
-                r.clone(),
-                r,
-            )
-        }
     };
 
     let write_docs_per_sec =
@@ -333,6 +382,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         recall_at_10,
         mrr,
         write_docs_per_sec,
+        build_stats,
         erasure_hits,
         erasure_files_scanned,
         crash,
@@ -441,8 +491,46 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
         "all" => {
             let env = EnvironmentInfo::collect(Path::new("."));
             let validation = run_recall_validation(cfg.seed)?;
-            let contextra_res = measure_backend(BackendKind::Contextra, &cfg);
-            let sqlite_res = measure_backend(BackendKind::Sqlite, &cfg);
+            let mut stages = Vec::new();
+            if cfg.stages {
+                for &stage_count in &[10_000usize, 25_000, 50_000, 100_000] {
+                    if stage_count > cfg.count {
+                        break;
+                    }
+                    let stage_cfg = CliArgs {
+                        cmd: cfg.cmd.clone(),
+                        seed: cfg.seed,
+                        out: cfg.out.clone(),
+                        entscheidung: cfg.entscheidung.clone(),
+                        backend: cfg.backend,
+                        dir: cfg.dir.clone(),
+                        count: stage_count,
+                        dim: cfg.dim,
+                        repeats: cfg.repeats,
+                        settle_secs: cfg.settle_secs,
+                        crash_cycles: cfg.crash_cycles,
+                        write_docs: cfg.write_docs,
+                        rep: cfg.rep,
+                        start_seq: cfg.start_seq,
+                        stages: false,
+                    };
+                    let ctx_s = measure_backend(BackendKind::Contextra, &stage_cfg);
+                    let sql_s = measure_backend(BackendKind::Sqlite, &stage_cfg);
+                    stages.push(StageReport {
+                        count: stage_count,
+                        contextra: ctx_s,
+                        sqlite: sql_s,
+                    });
+                }
+            }
+            let (contextra_res, sqlite_res) = if let Some(last) = stages.last() {
+                (last.contextra.clone(), last.sqlite.clone())
+            } else {
+                (
+                    measure_backend(BackendKind::Contextra, &cfg),
+                    measure_backend(BackendKind::Sqlite, &cfg),
+                )
+            };
             let rule_eval = evaluate_rule(&contextra_res, &sqlite_res);
             let report = FullReport {
                 environment: env,
@@ -455,7 +543,13 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 contextra: contextra_res,
                 sqlite: sqlite_res,
                 rule_evaluation: rule_eval,
+                stages,
             };
+            if let Some(parent) = cfg.out.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent)?;
+                }
+            }
             let json = serde_json::to_string_pretty(&report)
                 .map_err(|e| ContextraError::Internal(e.to_string().into()))?;
             std::fs::write(&cfg.out, json)?;

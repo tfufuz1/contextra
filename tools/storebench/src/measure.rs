@@ -64,11 +64,30 @@ impl SummaryStats {
     }
 }
 
-/// Einzelmessung RSS/HWM.
+/// Einzelmessung RSS/HWM und Aufbau-Instrumentierung.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RssSample {
     pub vm_rss_bytes: u64,
     pub vm_hwm_bytes: u64,
+    #[serde(default)]
+    pub build_secs: f64,
+    #[serde(default)]
+    pub commits: usize,
+    #[serde(default)]
+    pub commits_per_sec: f64,
+    #[serde(default)]
+    pub fsync_count: u64,
+}
+
+/// Aufbau-Statistik (Commits/s, Aufbauzeit, fsync-Anzahl).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildStats {
+    pub docs: usize,
+    pub commits: usize,
+    pub elapsed_secs: f64,
+    pub commits_per_sec: f64,
+    pub fsync_count: u64,
+    pub note: String,
 }
 
 /// Einzelmessung Kaltstart.
@@ -100,6 +119,12 @@ pub struct WriteSample {
     pub docs: usize,
     pub elapsed_secs: f64,
     pub docs_per_sec: f64,
+    #[serde(default)]
+    pub commits: usize,
+    #[serde(default)]
+    pub commits_per_sec: f64,
+    #[serde(default)]
+    pub fsync_count: u64,
 }
 
 /// Einzelmessung Löschnachweis.
@@ -229,11 +254,41 @@ pub struct BackendResults {
     pub recall_at_10: Measured<SummaryStats>,
     pub mrr: Measured<SummaryStats>,
     pub write_docs_per_sec: Measured<SummaryStats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_stats: Option<BuildStats>,
     pub erasure_hits: Measured<SummaryStats>,
     pub erasure_files_scanned: Measured<SummaryStats>,
     pub crash: Measured<CrashResult>,
     pub loc_rust: usize,
     pub test_runtime_note: String,
+}
+
+/// Liest `MemAvailable` in MiB aus `/proc/meminfo`.
+pub fn read_mem_available_mib() -> Option<f64> {
+    let content = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kib = content
+        .lines()
+        .find_map(|l| l.strip_prefix("MemAvailable:"))
+        .and_then(parse_kib)?;
+    Some((kib as f64) / 1024.0)
+}
+
+/// Prüft die 100k-Speicherschranke: `MemAvailable >= HWM@50k * 2.2`.
+pub fn check_100k_memory_gate(
+    mem_avail_mib: Option<f64>,
+    hwm_50k_mib: Option<f64>,
+) -> Result<(), String> {
+    let (Some(avail), Some(hwm)) = (mem_avail_mib, hwm_50k_mib) else {
+        return Ok(());
+    };
+    let required = hwm * 2.2;
+    if avail < required {
+        Err(format!(
+            "Speicher: MemAvailable {avail:.1} MiB < 2.2 * HWM@50k ({required:.1} MiB)"
+        ))
+    } else {
+        Ok(())
+    }
 }
 
 /// Liest `VmRSS` und `VmHWM` aus `/proc/self/status` in Bytes.
@@ -251,6 +306,10 @@ pub fn read_proc_self_memory() -> Result<RssSample, ContextraError> {
     Ok(RssSample {
         vm_rss_bytes: vm_rss_kib.unwrap_or(0).saturating_mul(1024),
         vm_hwm_bytes: vm_hwm_kib.unwrap_or(0).saturating_mul(1024),
+        build_secs: 0.0,
+        commits: 0,
+        commits_per_sec: 0.0,
+        fsync_count: 0,
     })
 }
 
@@ -367,11 +426,18 @@ pub fn worker_rss(
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let mut be = open_backend_dyn(kind, dir, dim_u32)?;
+    let t0 = Instant::now();
     populate_corpus(be.as_mut(), seed, count, dim)?;
+    let build_secs = t0.elapsed().as_secs_f64().max(1e-9);
     if settle_secs > 0 {
         std::thread::sleep(Duration::from_secs(settle_secs));
     }
-    let sample = read_proc_self_memory()?;
+    let mut sample = read_proc_self_memory()?;
+    sample.build_secs = build_secs;
+    sample.commits = count;
+    sample.commits_per_sec = (count as f64) / build_secs;
+    // Einzel-upsert: 1 dauerhafter WAL-Commit (= 1 fsync/fdatasync) je Dokument; Batch-Pfad offen (B-751).
+    sample.fsync_count = u64::try_from(count).unwrap_or(u64::MAX);
     be.close_dyn()?;
     Ok(sample)
 }
@@ -505,6 +571,9 @@ pub fn worker_write(
         docs: count,
         elapsed_secs,
         docs_per_sec: (count as f64) / elapsed_secs,
+        commits: count,
+        commits_per_sec: (count as f64) / elapsed_secs,
+        fsync_count: u64::try_from(count).unwrap_or(u64::MAX),
     })
 }
 
@@ -710,8 +779,8 @@ pub fn run_prepare_db(
     count: usize,
     seed: u64,
     dim: usize,
-) -> Result<(), ContextraError> {
-    let _sample: RssSample = spawn_worker_json(&[
+) -> Result<BuildStats, ContextraError> {
+    let sample: RssSample = spawn_worker_json(&[
         "worker-rss".into(),
         "--backend".into(),
         kind.as_str().into(),
@@ -736,7 +805,14 @@ pub fn run_prepare_db(
         "--dim".into(),
         dim.to_string(),
     ])?;
-    Ok(())
+    Ok(BuildStats {
+        docs: count,
+        commits: sample.commits,
+        elapsed_secs: sample.build_secs,
+        commits_per_sec: sample.commits_per_sec,
+        fsync_count: sample.fsync_count,
+        note: "Einzel-upsert je Dokument (1 fsync/Commit); Batch-Pfad offen (B-751)".to_string(),
+    })
 }
 
 /// Öffnet das Verzeichnis, führt `doctor_check` und eine Rauchsuche aus (Fail-fast vor 6 Prozessen).
