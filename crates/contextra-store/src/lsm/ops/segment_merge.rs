@@ -183,9 +183,11 @@ pub(crate) async fn commit_window(
     let deps = &ctx.deps;
     let staged_path = staged.staged_path;
     let mut merged = staged.segment;
-    let pending_names = ctx.erasure.pending_ref().snapshot_entries().await;
     let replaced = crate::lsm::lock_order::operation(async {
         let _flush_lock = deps.flush_mutex.lock().await;
+        // Erst unter dem Lock lesen: Ein Name, der während des Wartens vorgemerkt
+        // wurde, darf nicht neu vergeben werden (B-511).
+        let pending_names = ctx.erasure.pending_ref().snapshot_entries().await;
         let state = deps.manifest.state_snapshot().await;
         let current = &state.latest_artifacts().segments;
         let positions: Option<Vec<usize>> = inputs

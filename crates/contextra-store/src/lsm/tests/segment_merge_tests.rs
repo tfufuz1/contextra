@@ -531,3 +531,93 @@ async fn b511_boot_drain_removes_unreferenced_entry() {
     assert_eq!(store.erasure_boot_report.pending_deleted, 1);
     store.close().await.unwrap();
 }
+
+/// B-511: Die Namen aus `pending-delete.list` gelten erst unter `flush_mutex`. Kommt ein Name
+/// dazu, während `commit_window` auf den Lock wartet, darf er nicht erneut vergeben werden:
+/// ein laufender Abbau mit älterem Manifest-Snapshot löschte sonst die neue Datei.
+#[tokio::test]
+async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
+    let dir = TempDir::new().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(MiniApplier::default()))
+        .await
+        .unwrap();
+    store.set_segment_merge_paused(true);
+    setup_collection(&store).await;
+    for slot in 0..=(MAX_SEGMENT_CHAIN as u32 + 1) {
+        put_slot(&store, slot).await;
+        store.force_flush().await.unwrap();
+    }
+
+    let deps = &store.flush_ctx.deps;
+    let snap = deps.manifest.state_snapshot().await;
+    let segments = &snap.latest_artifacts().segments;
+    let window = pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
+        .expect("Merge-Fenster");
+    let inputs: Vec<_> = window
+        .iter()
+        .filter_map(|&i| segments.get(i).cloned())
+        .collect();
+    let merged = merge_window(
+        &deps.io,
+        &deps.data_dir,
+        snap.artifacts_seq().as_u64(),
+        0,
+        deps.key_manager.as_deref(),
+        &inputs,
+    )
+    .await
+    .unwrap();
+
+    let counter = 4242u64;
+    let seg = &merged.segment;
+    let tag = match seg.kind {
+        crate::csg2::Csg2Kind::Vector => "vec",
+        crate::csg2::Csg2Kind::Text => "txt",
+        crate::csg2::Csg2Kind::Vis => "vis",
+    };
+    let reserved = format!(
+        "{tag}-t{}-c{}-g{}-s{:020}-l{:010}-m{counter:04}.csg",
+        seg.tenant.as_u64(),
+        seg.col.as_u32(),
+        seg.gen.as_u64(),
+        snap.artifacts_seq().as_u64(),
+        seg.slot_lo,
+    );
+    drop(snap);
+
+    // Ein nicht löschbarer Eintrag hält die ganze Liste offen (`had_error`).
+    let blocker = dir.path().join("b511-blocker");
+    std::fs::create_dir_all(blocker.join("inhalt")).unwrap();
+
+    let guard = deps.flush_mutex.lock().await;
+    let mut commit = Box::pin(commit_window(&store.flush_ctx, &inputs, merged));
+    assert!(futures::poll!(&mut commit).is_pending());
+
+    let pending = store.flush_ctx.erasure.pending_ref();
+    pending
+        .remove_after_commit(&[dir.path().join(&reserved), blocker])
+        .await
+        .unwrap();
+    assert!(
+        pending.snapshot_entries().await.contains(&reserved),
+        "Voraussetzung: der Eintrag steht noch aus, obwohl die Datei fehlt"
+    );
+    deps.segment_counter.store(counter, Ordering::Relaxed);
+    drop(guard);
+
+    assert!(commit.await.unwrap());
+    let snap = deps.manifest.state_snapshot().await;
+    assert!(
+        snap.latest_artifacts()
+            .segments
+            .iter()
+            .all(|s| s.file != reserved),
+        "Name {reserved} steht in pending-delete.list und wurde trotzdem vergeben"
+    );
+    assert_all_manifest_segments_exist(&store, dir.path()).await;
+    store.close().await.unwrap();
+}
