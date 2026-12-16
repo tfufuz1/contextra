@@ -713,10 +713,6 @@ pub(crate) enum UnstartedSegment {
     Blank,
     /// Abgerissener Header, dahinter nur Nullen (`D-183`).
     TornHeader,
-    /// Header komplett genullt, dahinter stehen Frames (`B-52`, `D-183`). Ein Header, der nach
-    /// einem abgeschlossenen fsync verloren ginge, ist ausgeschlossen: Der fsync deckt die ganze
-    /// Datei ab. Also gab es keinen bestätigten Commit in diesem Segment.
-    HeaderLostWithFrames,
 }
 
 /// Erkennt ein Segment, in dem kein Frame stehen kann; `None`: normal lesen.
@@ -725,18 +721,18 @@ pub(crate) enum UnstartedSegment {
 /// hinter dem Header alles null, gab es keinen bestätigten Commit, und der Rest eines
 /// abgebrochenen Header-Schreibens darf das Öffnen nicht verhindern. Als abgerissen gilt nur ein
 /// Anfang von `MFW5`; fremde oder ältere Formate bleiben fail-closed.
+/// Stehen hinter dem genullten Header Nicht-Null-Bytes, bleibt der Store fail-closed (`D-183`, `SPEC §5.1`).
 /// Nur für das **letzte** Segment aussagekräftig.
 pub(crate) fn unstarted_segment(
     io: &crate::io_seam::StoreIo,
     path: &Path,
 ) -> Result<Option<UnstartedSegment>> {
     let len = io.vfs().len(path)?;
-    let tail_zero = tail_is_all_zeros(io, path, MFW5_HEADER_LEN as u64, len)?;
+    if !tail_is_all_zeros(io, path, MFW5_HEADER_LEN as u64, len)? {
+        return Ok(None);
+    }
     let head = read_segment_header(io, path)?;
     let written = head.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
-    if !tail_zero {
-        return Ok((written == 0).then_some(UnstartedSegment::HeaderLostWithFrames));
-    }
     if written == 0 {
         return Ok(Some(UnstartedSegment::Blank));
     }

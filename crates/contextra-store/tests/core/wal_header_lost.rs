@@ -1,5 +1,6 @@
-//! B-52 (`D-183`): Geht der Sektor mit dem WAL-Header verloren, während spätere Frame-Sektoren
-//! stehen, öffnet der Store und meldet das Verworfene. Vorher verweigerte er das Öffnen.
+//! B-52 (`D-183`, `SPEC §5.1`): Geht der Sektor mit dem WAL-Header verloren, während spätere
+//! Frame-Sektoren stehen, verweigert der Store das Öffnen (fail-closed) und lässt die Datei
+//! unverändert, damit kein bestätigter Commit still verworfen wird.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(
@@ -39,7 +40,7 @@ fn last_wal_segment(dir: &Path) -> PathBuf {
 }
 
 #[tokio::test]
-async fn zeroed_wal_header_with_frames_opens_and_reports_discard() {
+async fn zeroed_wal_header_with_frames_stays_fail_closed() {
     let dir = TempDir::new().expect("create temp dir");
     {
         let storage = LsmStorage::open(config(dir.path())).await.expect("open");
@@ -62,11 +63,14 @@ async fn zeroed_wal_header_with_frames_opens_and_reports_discard() {
     bytes.get_mut(..24).expect("header").fill(0);
     std::fs::write(&seg, &bytes).expect("write segment");
 
-    let reopened = LsmStorage::open(config(dir.path()))
-        .await
-        .expect("open must succeed with a lost header");
+    let reopened = LsmStorage::open(config(dir.path())).await;
     assert!(
-        reopened.open_report().wal_torn_tail_total >= 1,
-        "das Verworfene muss im Öffnungsbericht stehen"
+        reopened.is_err(),
+        "genullter Header mit Nutzframes dahinter muss fail-closed bleiben (D-183)"
+    );
+    assert_eq!(
+        std::fs::read(&seg).expect("read segment after fail"),
+        bytes,
+        "WAL-Segment darf bei fail-closed nicht verändert oder gelöscht werden"
     );
 }
