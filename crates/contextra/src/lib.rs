@@ -47,9 +47,15 @@ pub use contextra_engine::{
     PassphraseProvider, Principal, RecallContext, RecallEvidence, RecallOptions, RecordFlags,
     SameDevicePolicy, ScopeOpts, SearchQuery, SearchResponse, SecretString, WriteOutcome,
 };
+pub use contextra_engine::{
+    CascadeOutcome, ChunkRelations, PathQuery, Relation, RelationHit, RelationPath, TimeScope,
+    RELATIONS_KEY,
+};
 pub use contextra_ingest::sections::Section;
 pub use contextra_store::{OpenReport, WalTailLossReport, WalTailPolicy};
-pub use contextra_types::{CollectionName, ContextraError, DocKey, ErrorClass, TenantId};
+pub use contextra_types::{
+    AwaitLevel, CollectionName, ContextraError, DocKey, ErrorClass, TenantId,
+};
 pub use erase::{
     source_hash, unix_timestamp_s, verify_erased, DiskCheck, EraseReport, NotCheckable,
     VerifyReport,

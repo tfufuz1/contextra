@@ -36,6 +36,7 @@ pub(crate) mod erasure;
 )]
 pub(crate) mod metrics_names;
 pub(crate) mod packer;
+pub mod relations;
 pub mod search;
 
 #[cfg(feature = "test-utils")]
@@ -58,6 +59,10 @@ pub use contextra_store::segments::DEFAULT_ERASE_RESERVE_BYTES;
 pub use engine::{Engine, EngineConfig};
 pub use erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate};
 pub use packer::{PackCandidate, PackOrder, RecallContext, RecallEvidence, RecallOptions};
+pub use relations::{
+    CascadeOutcome, ChunkRelations, PathQuery, Relation, RelationHit, RelationPath, TimeScope,
+    RELATIONS_KEY,
+};
 pub use search::{
     DegradePolicy, FusedHit, HydratedHit, Principal, QueryScope, ScopeOpts, SignalHit,
 };

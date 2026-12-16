@@ -63,8 +63,13 @@ pub(crate) fn validate_write(
                 format!("Chunk {idx}: Text oder section_id enthält ein NUL-Byte").into(),
             ));
         }
-        for key in chunk.metadata.keys() {
-            if contextra_types::metadata::is_reserved_metadata_key(key) {
+        for (key, value) in &chunk.metadata {
+            if key == crate::relations::RELATIONS_KEY {
+                // Einziger zulässiger reservierter Schlüssel; der Inhalt wird vor dem Commit geprüft.
+                crate::relations::ChunkRelations::decode(value).map_err(|e| {
+                    ContextraError::InvalidInput(format!("Chunk {idx}: {e}").into())
+                })?;
+            } else if contextra_types::metadata::is_reserved_metadata_key(key) {
                 return Err(ContextraError::InvalidInput(
                     format!(
                         "Chunk {idx}: Metadaten-Schlüssel '{key}' nutzt das reservierte Präfix '{}'",

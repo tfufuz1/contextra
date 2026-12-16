@@ -8,6 +8,7 @@ mod doc_locks;
 mod purge;
 #[cfg(all(test, feature = "test-utils"))]
 mod purge_tests;
+mod relations;
 #[cfg(test)]
 mod search_slots_tests;
 pub use purge::ErasureMarks;

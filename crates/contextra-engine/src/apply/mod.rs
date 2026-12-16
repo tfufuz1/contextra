@@ -74,7 +74,7 @@ impl EngineApplier {
         manifests: Vec<(DocKey, DocumentManifest)>,
         tainted: RoaringBitmap,
         text: TextView,
-        metadata: MetadataIndex,
+        (metadata, relations): (MetadataIndex, crate::relations::index::RelationIndex),
     ) {
         let Some(view) = self.view(tenant, col) else {
             return;
@@ -88,6 +88,7 @@ impl EngineApplier {
             st.text = text;
         }
         st.metadata = metadata;
+        st.relations = relations;
         for (doc_key, manifest) in manifests {
             st.index_manifest(doc_key, manifest);
         }
@@ -231,6 +232,7 @@ fn rekey_view(
                 reason: format!("TextView::remap fehlgeschlagen: {e}").into(),
             })?;
         st.metadata = old_st.metadata.remap(&moved);
+        st.relations = old_st.relations.remap(&moved);
     }
     Ok(new)
 }
@@ -296,6 +298,13 @@ impl CommitApplier for EngineApplier {
                             st.tainted.insert(slot.as_u32());
                         }
                         st.metadata.insert(*slot, &rec.metadata);
+                        st.relations
+                            .insert(*slot, &rec)
+                            .map_err(|e| ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: format!("Relationsindex: {e}").into(),
+                            })?;
                         st.text
                             .insert(*slot, &rec.text)
                             .map_err(|e| ApplyInvariantViolation {
@@ -352,6 +361,7 @@ impl CommitApplier for EngineApplier {
                     {
                         let oldest = view.oldest_reader();
                         let mut st = view.state.write();
+                        st.relations.retire(*slot, seq);
                         st.text.retire(*slot, seq);
                         st.text.purge(seq, oldest);
                     }

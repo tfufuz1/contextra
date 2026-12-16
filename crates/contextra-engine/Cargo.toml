@@ -41,6 +41,10 @@ proptest = "1.4"
 loom = "0.7"
 
 [[test]]
+name = "relations"
+path = "tests/relations.rs"
+
+[[test]]
 name = "integration"
 path = "tests/integration.rs"
 

@@ -452,6 +452,7 @@ pub(crate) struct CollectionViewState {
     /// Metadaten-Bitmap-Index (`feld -> wert -> slots`, `E-2`).
     pub(crate) metadata: MetadataIndex,
     /// Aktuelle Dokument-Manifeste (`doc_key -> DocumentManifest`).
+    pub(crate) relations: crate::relations::index::RelationIndex,
     pub(crate) manifests: BTreeMap<DocKey, DocumentManifest>,
 }
 
@@ -527,7 +528,9 @@ impl CollectionView {
     /// Löschpfad: entfernt tote Textpostings sofort, unabhängig von Kompaktierungsschwellen.
     pub(crate) fn purge_text_now(&self) {
         let oldest = self.oldest_reader();
-        self.state.write().text.purge_dead_now(oldest);
+        let mut st = self.state.write();
+        st.text.purge_dead_now(oldest);
+        st.relations.purge_dead_now(oldest);
     }
 
     pub(crate) fn oldest_reader(&self) -> Option<CommitSeq> {

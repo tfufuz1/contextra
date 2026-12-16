@@ -29,6 +29,7 @@ use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
 use crate::collection::DocLocks;
 use crate::erasure::{ErasureConfig, ErasureGate};
+use crate::relations::index::RelationIndex;
 
 /// Konfiguration der `Engine`.
 #[derive(Clone)]
@@ -419,8 +420,9 @@ async fn reload_manifests(storage: &LsmStorage, applier: &EngineApplier) -> Resu
             };
             manifests.push((doc_key, DocumentManifest::decode(value)?));
         }
-        let (tainted, text, metadata) = load_records(storage, applier, tenant, col).await?;
-        applier.reload_manifests(tenant, col, manifests, tainted, text, metadata);
+        let (tainted, text, metadata, relations) =
+            load_records(storage, applier, tenant, col).await?;
+        applier.reload_manifests(tenant, col, manifests, tainted, text, (metadata, relations));
     }
     Ok(())
 }
@@ -436,12 +438,18 @@ async fn load_records(
     applier: &EngineApplier,
     tenant: TenantId,
     col: CatalogColId,
-) -> Result<(roaring::RoaringBitmap, TextView, MetadataIndex)> {
+) -> Result<(
+    roaring::RoaringBitmap,
+    TextView,
+    MetadataIndex,
+    RelationIndex,
+)> {
+    let mut relations = RelationIndex::default();
     let mut tainted = roaring::RoaringBitmap::new();
     let mut text = TextView::default();
     let mut metadata = MetadataIndex::default();
     let Some(view) = applier.view(tenant, col) else {
-        return Ok((tainted, text, metadata));
+        return Ok((tainted, text, metadata, relations));
     };
     let skip_text_rebuild = view.state.read().text.is_restored_from_segments();
     let visible = view.vis.visible_bitmap(
@@ -467,6 +475,7 @@ async fn load_records(
                 }
                 if visible.contains(slot.as_u32()) {
                     metadata.insert(slot, &record.metadata);
+                    relations.insert(slot, &record)?;
                     if !skip_text_rebuild {
                         live.push((slot, record.text));
                     }
@@ -488,5 +497,5 @@ async fn load_records(
             Ok(())
         })
         .await?;
-    Ok((tainted, text, metadata))
+    Ok((tainted, text, metadata, relations))
 }

@@ -122,6 +122,9 @@ impl MetadataIndex {
     pub(crate) fn insert(&mut self, slot: ChunkSlot, metadata: &BTreeMap<String, MetadataScalar>) {
         let raw = slot.as_u32();
         for (field, scalar) in metadata {
+            if field == crate::relations::RELATIONS_KEY {
+                continue;
+            }
             let key = MetaKey::from_scalar(scalar);
             self.by_field
                 .entry(field.clone())

@@ -16,6 +16,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-43e` | P2 | Text- und Vektorindex aus Segmenten mit WAL-Rest aufbauen. | `B-43d` | `D-184` | Soll |
 | `B-26` | P2 | Wechsel des Embedding-Modells: `reembed_bind_fingerprint` (`src/collection/mod.rs`) lehnt heute mit `ModelMismatch` ab. Ablauf zum Neu-Einbetten als eigene Entscheidung festlegen, dann umsetzen. | — | `D-179` | Statisch geprüft |
 | `B-701` | P4 | `src/metrics_names.rs` ist toter Code (`expect(dead_code)`, `EN-MET-1`): an `MetricsSink` anschließen oder entfernen. | — | `D-179` | Statisch geprüft |
+| `B-707` | P3 | Relationen (`D-205`) über MCP und CLI anbieten: `relations_of`, `find_paths`, Kaskadenlöschung. Dabei `_ctx.relations` aus der rohen Metadatenausgabe (`document_to_json`) nehmen und als eigenes Feld ausgeben. Aufbauzeit und RAM des Relationsindex bei 100.000 Chunks messen. | — | `D-205` | Soll |
+| `B-708` | P2 | Pfadsuche (`src/relations/path.rs`) prüft keine Frist. SPEC v8.0 §2 (Naht 2) und §8.1 verlangen kooperativen `DeadlineGuard` alle 64 Schritte mit `deadline_hit`; anschließen, sobald der Guard existiert. | — | `D-204`, `D-205` | Statisch geprüft |
 
 ## Spezifikationen
 

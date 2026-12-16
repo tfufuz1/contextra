@@ -443,7 +443,7 @@ impl CollectionHandle {
     }
 
     /// Liest die Datensätze einer Generation in Seiten zu [`SCAN_PAGE`] mit Cursor.
-    async fn scan_generation(
+    pub(super) async fn scan_generation(
         &self,
         gen: GenerationId,
         mut f: impl FnMut(Bytes, ChunkSlot, ChunkRecord),
