@@ -603,11 +603,12 @@ async fn build_and_commit_flush_sstable(
 
     builder.finish().await?;
 
-    let reader = SstableReader::open_with_vfs(
+    let reader = SstableReader::open_with_vfs_opts(
         &sst_path,
         Arc::clone(&storage.block_cache),
         storage.key_manager.clone(),
         Arc::clone(storage.io.vfs()),
+        storage.use_mmap,
     )
     .await?;
     reader.raise_history_floor(history_floor);

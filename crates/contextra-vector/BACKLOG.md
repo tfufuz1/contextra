@@ -10,11 +10,31 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-45d` | P3 | Suche abbrechbar machen: neuer Aufruf mit `should_stop: &dyn Fn() -> bool`, geprüft alle 256 Kandidaten. Liefert das bis dahin gültige Teilergebnis. Vertrag: Wurzel, `B-45`. | — | `D-186` | Soll |
+| `B-350` | P1 | `FlatIndex` (`src/flat.rs`) und `HnswIndex` im Profil `Micro`/`Edge` auf SQ8-in-RAM + Disk-`f32`-Rescoring aus `CSG2` umstellen (entfernt 146,5 MiB Dual-RAM bei 100k×384d). | `B-250` | `D-201` | Statisch geprüft |
+| `B-351` | P2 | Kostenbasierter exakter SQ8-Bitmap-Scan (`|allowed| <= EXACT_SQ8_SCAN_THRESHOLD = 5_000`), ACORN-1 (2-Hop zur Suchzeit, 0 RAM-Aufschlag) / Build-Time-ACORN-γ (Query-`gamma` aus `ScopeConstraint` entfernen). | `B-350` | `D-202` | Soll |
+| `B-45d` | P3 | Suche in `FlatIndex`, `HnswIndex` und `FilteredIndex` (ACORN) kooperativ abbrechbar machen: `should_stop: &dyn Fn() -> bool`, geprüft alle `DEADLINE_CHECK_STRIDE = 64` Kandidaten. Liefert das bis dahin gültige Teilergebnis. Vertrag: Wurzel, `B-45`. | — | `D-186`, `D-204` | Soll |
+| `B-352` | P3 | `AdaptiveEfStateMachine` (`src/hnsw/adaptive_ef.rs`, derzeit `#[cfg(test)]`) hinter Feature `adaptive-ef` (Default aus) für G3-Schattenmessung freigeben. | `B-45d` | `D-195`, `D-200` | Statisch geprüft |
 | `B-44c` | P4 | `src/fixed_hasher.rs` durch `DetMap` ersetzen. | `B-44a` | `D-185` | Soll |
 | `B-53e` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt das entfernte Feature `ports-compat`. | — | `D-119` | Statisch geprüft |
+
+## Spezifikationen
+
+### `B-350`: SQ8-in-RAM + Disk-`f32`-Rescoring
+
+- **Befund (Statisch geprüft):** `FlatIndex::Page` (`src/flat.rs:149-155`) hält aktuell sowohl `codes: Vec<u8>` als auch `raw: Vec<f32>` im RAM.
+- **Umsetzung:**
+  1. In `FlatIndex` (und optionalem SQ8-Modus in `HnswIndex`) einen `RescoreReader`-Callback/Trait einführen, der Vollpräzisions-`f32`-Vektoren nur für die Top-`3·k` Kandidaten per `ChunkSlot` aus `CSG2` nachlädt.
+  2. Im Profil `Micro` und `Edge` wird `raw: Vec<f32>` im RAM-Index nicht mehr gehalten (`codes` + `Sq8Params` = ~38,1 MiB bei 100k×384d; in `Micro` ≤ 50k×384d ≈ 19,1 MiB).
+- **Tests:** Recall@10-Differenztest gegen `baseline_recall.json` (Verlust `≤ 0,01` mit Rescoring) sowie RSS-Vergleichstest (Reduktion um > 60 % Vektor-RAM).
+
+### `B-351`: SQ8-Crossover & ACORN-1 / Build-Time-ACORN-γ
+
+- **Umsetzung:**
+  1. Ist `allowed.len() <= EXACT_SQ8_SCAN_THRESHOLD` (`5_000`), direkt `exact_sq8_bitmap_scan(allowed, query)` ausführen (`100 %` Recall, null Graph-Fragmentierung).
+  2. Darüber: `ACORN-1` (Standard-HNSW `m = 16`, 2-Hop-Expansion zur Suchzeit über `allowed`) für `Edge`; `ACORN-γ` mit festem Build-Time-`γ = 2, M_β = 32` für `Standard`/`Regulated`. Query-Time-`gamma` aus `ScopeConstraint` entfernen.
+- **Tests:** Differenztest bei 1 % Selektivität gegen `NaiveReferenceIndex`: `100 %` Recall im Crossover, `>= +0,05` Recall@10 bei ACORN-1 gegenüber Nachfilterung.
 
 ## Wissen für Änderungen
 
 - Änderungen am Graphaufbau oder an der Quantisierung brauchen einen Recall-Vergleich gegen `benchmarks/contextra-bench/baseline_recall.json`.
-- Der Suchpfad ist strikt lesend.
+- Der Suchpfad ist strikt lesend. `NaN`, `±∞` und Nullvektoren werden am Eingang fail-closed abgelehnt.

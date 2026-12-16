@@ -1,26 +1,29 @@
-# D-180 — Physical AI als Einsatzprofil
+# D-180 — Dual-Purpose-Architektur: DSGVO-RAG und Physical AI auf einem Kern
 
-**Status:** Angenommen, 2026-12-15 · **Löst ab:** — · **Ergänzt:** `D-171` · **SPEC:** §2, §8
+**Status:** Angenommen, revidiert 2026-12-16 · **Löst ab:** — · **Ergänzt:** `D-171`, `D-200` · **SPEC:** §2, §8
 
 ## Kontext
-Contextra soll als Langzeitgedächtnis in Robotern laufen. Der Speicherkern ist dafür weit entwickelt, es fehlen Frist, Herkunft, C-Schnittstelle und unbeaufsichtigter Start. Der Entwurf `docs/langfristig/CONTEXTRA_ROBOTIK_GEDAECHTNIS_SPEZIFIKATION_v8.md` beschreibt dagegen ein Vollsystem mit Graph, Bandits, Schlafzyklus und KV-Cache.
+Contextra entstand ursprünglich als Robotik-Gedächtnissystem, wurde zwischenzeitlich stark auf lokales DSGVO-RAG gehärtet und dabei funktional reduziert. Ein separater Robotik-Fork oder ein pauschales Zurückholen historischer Crates (`archiv/v0`) würde die erreichten Härtungen (Single-WAL `MFW5`, `STORE_FORMAT = 8`, Zero-Panic-Gate, Lock-Rangordnung, Ring-Modell, `ErasureKernel`) beschädigen. Gleichzeitig sind zentrale Robotik-Algorithmen bereits im `HEAD` vorhanden (`ACORN`, `SQ8`, `Block-Max-WAND`, `search_stoppable`, `BootClock`, `DeadlineTimer`, `DecayFunction`, `contextra-graph`, `contextra-checkpoint` sowie der laufende `_ctx.relations`-Pfad in `contextra-engine`) oder gezielt aus verifizierten Git-Ankern per EPAG (`D-200`) portierbar.
 
 ## Optionen
-- **A: v8 als Ganzes übernehmen.** Verworfen: Ein Dutzend zusätzlicher Crates ohne Messung, der Kern bekäme keine Zeit bis zur Freigabe.
-- **B: Eigener Robotik-Fork.** Verworfen: doppelte Pflege des Speicherkerns.
-- **C: Ein Kern, Physical AI als Einsatzprofil mit wenigen zusätzlichen Verträgen.** Gewählt.
+- **A: Historische Robotik-Crates pauschal zurückholen.** Verworfen: bricht Single-WAL-Atomarität, Zero-Panic-Gate, Lock-Ordnung und Löschgarantien.
+- **B: Getrennte Codebasen für DSGVO-RAG und Robotik.** Verworfen: doppelte Pflege des Speicherkerns und divergierende Sicherheitsgarantien.
+- **C: Vertikale Verschmelzung auf einem gehärteten Kern mit vier kanonischen Nähten, Profilmatrix und Freigabestufen G0–G5.** Gewählt.
 
 ## Entscheidung
-1. Der B2B-OEM-Auftrag bleibt. Physical AI ist ein gleichrangiger Einsatz desselben Kerns.
-2. **Freigabe in zwei Stufen (`D-195`):** 1.0 ist der gemessene Kern mit Schlüsselquelle (`D-191`). Frist (`D-186`), Warteschlange (`D-187`), Herkunft und Zeit (`D-188`), Schutz vor automatischer Löschung (`D-189`), Profile (`D-192`) und C-ABI (`D-190`) sind Pflicht für 1.1.
-3. **Nach 1.1, je einzeln mit Messung:** Graph im Standardbuild, Habituation, Decay, Verdichtung, Bandits, Drift-Wächter, KV-Cache, Profil `Micro`, Python-Bindings.
-4. Contextra liegt **nie** im Regelkreis oder in einer Sicherheitsfunktion und erzeugt keine Steuerbefehle.
-5. Die ROS-2-Brücke entsteht in einem **eigenen Repository** auf der C-ABI. Sie hat andere Release-Zyklen und Abhängigkeiten.
-6. Die v8 ist Ideenquelle (SPEC-Rang 7). Verbindlich wird ein Teil daraus erst durch Aufnahme in die SPEC.
+1. **Ein gemeinsamer Kern:** Lokales B2B-DSGVO-RAG und autarkes Physical-AI-Langzeitgedächtnis teilen sich genau ein transaktionales Fundament (`STORE_FORMAT = 8`, `MFW5`-WAL, `CSG2`-Segmente, `LsmStorage::submit_commit`, `CommitApplier`, `StoreErasureKernel`).
+2. **Vier kanonische Erweiterungsnähte (`D-200`):** Persistenz (`CommitApplier` + `_ctx.`), Lesen & Frist (`QueryScope` + `SearchBudget` + `SearchLimiter`), Löschen & Nachweis (`ErasureLayer` + `LayerScanner` + Provenienz-Kaskade) sowie Fassade & Profil (`I-FAS-2`-Sub-Handles + `DeploymentProfile`).
+3. **Drei aufeinander aufbauende Releases (`D-195`):**
+   - **Release 1.0:** Verified Core, Edge-Ready Storage & Compliance-Fundament.
+   - **Release 1.1:** Physical-AI-Profil, gehärtete C-ABI (`contextra-ffi`), Relationen/Wissensgraph, Kalibrierung/Abstention und deterministische Kognition.
+   - **Release 1.2:** Schatten-Adaptivität (`contextra-adapt`, korrigiert nach `D-204`) und Großskalierungs-Erweiterungen (`DiskANN`, `RaBitQ`, Stufe-2-Konsolidierung).
+4. **Harte Echtzeit- und Sicherheitsgrenze (`INV-ROB-1`):** Contextra liegt **nie** im Regelkreis oder in einer Sicherheitsfunktion und erzeugt niemals Steuerbefehle.
+5. **Externe ROS-2-Brücke:** Entsteht in einem eigenen Repository auf Basis der gehärteten C-ABI (`D-190`, `D-204`), mit ROS-2-Actions für langlaufende Vorgänge (`erase_subject`, `export`).
+6. **Evidenzpflicht (G0–G5):** Keine adaptive oder kognitive Funktion wird Standard (`G5`), bevor sie gegen die einfachere Baseline auf realen Daten/Replays gemessen gewonnen hat (`G3`) und ≥ 14 Tage im Schattenbetrieb ohne Regression lief (`G4`, `INV-ROB-8`).
 
 ## Konsequenzen
-- Node-Bindings aus `D-171` rücken hinter die C-ABI.
-- Produkttexte dürfen adaptive Fähigkeiten nicht als vorhanden nennen.
+- `docs/SPEC.md` v8.0 ersetzt die rein DSGVO-fokussierte v7.3 sowie den unkorrigierten Entwurf in `docs/physical-ai/CONTEXTRA_SOLL_SPEZIFIKATION_v9.md` als alleinige normative Master-Spezifikation.
+- Historische Algorithmen werden ausschließlich nach dem EPAG-Verfahren (`D-200`) wiederhergestellt.
 
 ## Abnahme
-SPEC §8.8 ist für 1.1 vollständig erfüllt und belegt.
+SPEC §10 (Gates A, B, C) und alle zugehörigen Architektur- und Konsistenz-Gates (`tests/arch`, `tools/checks/docs_consistency.py`) sind grün.

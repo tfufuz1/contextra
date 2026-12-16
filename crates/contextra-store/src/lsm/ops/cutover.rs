@@ -345,11 +345,12 @@ impl CutoverJob {
         let deps = &self.deps;
         builder.finish().await?;
         let reader = Arc::new(
-            SstableReader::open_with_vfs(
+            SstableReader::open_with_vfs_opts(
                 &path,
                 Arc::clone(&deps.block_cache),
                 deps.key_manager.clone(),
                 Arc::clone(deps.io.vfs()),
+                deps.use_mmap,
             )
             .await?,
         );

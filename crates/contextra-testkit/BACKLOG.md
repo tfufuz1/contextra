@@ -10,7 +10,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-900` | P2 | Erasure-Conformance-Suite (`c1_idempotence` bis `c7_gate_respect`) für neue/wiederhergestellte Layer (`RelationIndex`, `GraphErasure`, `Checkpoints`) sowie Positiv-Kontroll-Test für zweistufiges `verify-erased` bereitstellen. | — | `D-200`, `D-203` | Soll |
 | `B-53k` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
+
+## Spezifikationen
+
+### `B-900`: `c1`–`c7` Erasure-Conformance & `verify-erased`-Positivkontrolle
+
+- **Umsetzung:** Generischer Conformance-Test-Harness für jede `ErasureLayer` + `LayerScanner`-Implementierung (Idempotenz, Gate-Respekt, Vollständigkeit nach `Purged`, Fehlerausbreitung, Positiv-Kontrolle mit absichtlich zurückgelassenem verschlüsseltem Canary-Datensatz).
 
 ## Wissen für Änderungen
 

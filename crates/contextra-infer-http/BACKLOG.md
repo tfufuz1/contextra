@@ -10,12 +10,18 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-650` | P2 | `INV-EGRESS-1`-Härtung: Endpunkt-Validierung im Robotik-/Offline-Profil strikt auf `localhost` (`127.0.0.1`, `::1`) und Unix-Domain-Sockets begrenzen; Timeouts (`5 s` Connect, `30 s` Request, max. 3 Retries) sowie Modellfingerabdruck-Prüfung als CI-Tests absichern. | — | `D-200`, `D-203` | Statisch geprüft |
 | `B-53i` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
+
+## Spezifikationen
+
+### `B-650`: `INV-EGRESS-1`-Gate
+
+- **Zieldateien:** `src/config.rs`, `src/client.rs`, `tests/egress_policy.rs` (neu).
+- **Umsetzung:** `EndpointPolicy::loopback_only` lehnt jede nicht-lokale IP/Domain (inkl. DNS-Auflösung auf externe Adressen und Redirects) fail-closed mit `EgressViolation` ab.
+- **Tests:** Test mit externer URL (`https://example.com`) und Redirect auf externe IP wird vor Verbindungsaufbau abgelehnt.
 
 ## Wissen für Änderungen
 
-- **Ports statt Eigenbau:** `LocalClock`/`LocalRng`/`LocalSeededRng`/lokales `SystemClock` sind entfernt; der Crate nutzt `contextra_ports::{Clock, Rng, SeededRng, SystemClock}` (re-exportiert in `lib.rs`). `with_ports_rng` heißt `with_rng`. `contextra-ports` ist jetzt **nicht optional**; `ports-compat` zieht nur noch `contextra-types`. Standard-Jitter-Seed ist fest (`DEFAULT_JITTER_SEED`), kein Entropie-Zugriff.
-- **Fehlerklassen (eine zentrale `From<OllamaError> for EmbeddingError`, `error.rs`):** `Network`, `Timeout`, `Server`, `CircuitBreakerOpen`, `ModelNotFound`, `InvalidInput` → `Unavailable`; alles andere (`Deserialization`, `EgressViolation`, `Internal`) → `ComputationFailed`. Vorher war es für die vorübergehenden Fälle umgekehrt (toter Port = `ComputationFailed`). Neue `OllamaError`-Varianten müssen dort bewusst eingeordnet werden.
-- **Retry:** `max_retries` zählt **Gesamtversuche**; `0` führte vorher zu null Versuchen („retries exhausted with no error captured“), jetzt mindestens ein Versuch (`core.rs`, 3 Stellen). Der Backoff wartet über `tokio::time::sleep` und folgt **nicht** der injizierten Uhr; nur der Circuit-Breaker nutzt `Clock`. Tests mit Breaker-Reset brauchen eine von Hand vorrückende Uhr (`with_clock`, Muster in `tests/recovery.rs`).
-- **Wiederkehr:** Breaker öffnet nach `failure_threshold` Fehlern in Folge, bleibt bis `circuit_reset_timeout` fail-closed, lässt dann einen Probe-Request zu; Erfolg schließt ihn. Der Client meldet sich ohne Zutun der Engine wieder (`tests/recovery.rs`, nur Loopback, kein echtes Netz).
-- **Ungeprüft:** 20×-Wiederholung der Recovery-Tests; Loom/Nightly; `e2e_2` gegen die neue Klassifikation (`B-36`); Verhalten gegen echtes Ollama (manueller `#[ignore]`-Test).
+- Nutzt `contextra_ports::{Clock, Rng, SeededRng, SystemClock}`; Standard-Jitter-Seed ist fest (`DEFAULT_JITTER_SEED`).
+- Der Leerungs-Task von `try_observe` darf diesen Client **niemals** aufrufen (`D-187`).

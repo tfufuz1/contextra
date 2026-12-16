@@ -60,12 +60,12 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 | `B-41` Aufräumfehler und Öffnungsbericht | store, engine → contextra | Neues Feld `cleanup_failed_total: u64` am Ende von `OpenReport`. `Engine::open_report()` gibt ihn als Referenz heraus. | `D-182`, `D-183` |
 | `B-43` Kaltstart | bench (Messung), store → engine → store → engine | Blockweiser Scan ruft je Block `FnMut(&[(Bytes, Bytes)]) -> Result<()>` auf, Blockgröße 2.048 Paare, ein Lesestand über alle Blöcke. | `D-184` |
 | `B-44` deterministisches Hashing | types → store, vector, graph → arch | `DetMap<K, V>` und `DetSet<T>` mit fest eingebautem Seed, `Default` baut sie leer. | `D-185` |
-| `B-45` Frist | types, ports, text, vector → engine → contextra → mcp | `SearchBudget { start_ns, deadline_ns, signal_deadline_ns, cancel }` (`signal_deadline_ns` = 80 %), `DegradedSignal`, `DeadlineTimer::sleep_until_mono_ns`. `text` und `vector` bekommen `should_stop: &dyn Fn() -> bool`. `SearchLimiter` trennt L1- und L2-Permits; der Besitzer hält das Permit bis zum echten Ende. | `D-186`, `D-198` |
-| `B-46` Beobachtungen & Shutdown | types → engine → contextra | `ObservationHandle<'_>` über `Contextra::observations()`, `BudgetLedger`-Vorabreservierung (8 MiB), `LifecycleState` (`Running -> Draining -> Closed`), `prepare_shutdown(budget) -> Result<ShutdownReport>`. | `D-187`, `D-199` |
-| `B-47` Beobachtungen | types, ports, sys → engine → contextra | `BootClock::now() -> Option<(boot_id: [u8; 16], mono_ns: u64)>`. `None` heißt Prozessuhr (`ClockKind::Process`). Feldnamen `_ctx.*` und `SourceKind`/`Trust`/`ClockKind` nur in `types`. `TimeIndex::remap` in `rekey_view`. | `D-188`, `D-189` |
-| `B-48` C-ABI | contextra → contextra-ffi | `CtxHandle`, `CtxOpenOptions`, 1:1-Statuscodes aus `ErrorClass`, `ctx_create_collection`, `ctx_search`, `ctx_recall`, `ctx_try_observe`, `ctx_flush`, `ctx_erase_source`, `ctx_prepare_shutdown`, `ctx_close` (`CTX_ERR_BUSY`). | `D-190` |
-| `B-49` Schlüsselquelle | crypto → engine → contextra | `KeyProvider::secret(&self, ctx: &KeyResolveContext<'_>) -> Result<SecretString, ContextraError>` mit `SameDevicePolicy`. | `D-191` |
-| `B-50` Einsatzprofile | types, engine, store → contextra | `DeploymentProfile` (`Standard`, `Edge`, `Regulated`) in `types`; Suchthreads als Feld der Engine-Konfiguration (`None` = globaler Pool); `CompactionConfig::max_io_bytes_per_second`. | `D-192` |
+| `B-45` Frist | types, ports, text, vector → engine → contextra → mcp | `SearchBudget { start_ns, deadline_ns, signal_deadline_ns, cancel }` (`signal_deadline_ns` = 80 %), `DegradedSignal`, `DeadlineTimer::sleep_until_mono_ns`. `text`, `vector` und `relations`/`graph` prüfen kooperativ über `should_stop: &dyn Fn() -> bool` (`DEADLINE_CHECK_STRIDE = 64` [P]). `SearchLimiter` trennt L1- und L2-Permits im `ComputePool`; der Besitzer hält das Permit bis zum echten Ende. | `D-186`, `D-198`, `D-204` |
+| `B-46` Beobachtungen & Shutdown | types → engine → contextra | `ObservationHandle<'_>` über `Contextra::observations()`, `BudgetLedger`-Vorabreservierung (8 MiB), P0-Coalescing + `CTX_ERR_P0_OVERFLOW` (`INV-ROB-2`/`INV-ROB-9`), `LifecycleState` (`Running -> Draining -> Closed`), `prepare_shutdown(budget) -> Result<ShutdownReport>` (Hintergrundstopp zuerst, danach WAL-`fdatasync`). | `D-187`, `D-199`, `D-201`, `D-204` |
+| `B-47` Beobachtungen | types, ports, sys → engine → contextra | `BootClock::now() -> Option<(boot_id: [u8; 16], mono_ns: u64)>` (`CLOCK_BOOTTIME`) + persistierte `(boot_epoch, last_kernel_boot_uuid)` im Manifest. Feldnamen `_ctx.*` und `SourceKind`/`Trust`/`ClockKind` nur in `types`. `TimeIndex::remap` in `rekey_view`. | `D-188`, `D-189`, `D-202` |
+| `B-48` C-ABI | contextra → contextra-ffi | `CtxHandle`, `struct_size` an allen Eingabe-Structs, `ctx_str`-Slices, 1:1-Statuscodes + `CTX_ERR_P0_OVERFLOW`/`CTX_ERR_PANIC`, `catch_unwind` (`panic = "unwind"`), `ctx_open`, `ctx_create_collection`, `ctx_try_observe` (ohne `deadline_ms`), `ctx_flush`, `ctx_search`, `ctx_recall`, `ctx_erase_source`, `ctx_emergency_wipe`, `ctx_health`, `ctx_prepare_shutdown`, `ctx_close` (`CTX_ERR_BUSY`). | `D-190`, `D-204` |
+| `B-49` Schlüsselquelle & Compliance | crypto, sys → store, engine → contextra | `KeyProvider` (inkl. TPM2 Signed PCR + Offline-Recovery), `SubjectKeyRegistry` (`CryptoShred`), Ed25519-`DeletionProof` v3/v4, WAL-`prev_tag`-Chaining, PII-freies Audit-Log, `RetentionClass`/`LegalHold` (`EraseStage::Restricted`), HPKE-Export, `mlock` in `contextra-sys`. | `D-191`, `D-203` |
+| `B-50` Einsatzprofile & ENOSPC | types, sys, store, engine → contextra | `DeploymentProfile` (`Micro`, `Edge`, `Standard`, `Regulated`) in `types`; `MemoryGovernor` (`Σ ≤ 0,88 · max_ram_mb`); `INV-ENOSPC-1` (`MAX_FILE_BYTES` ↔ `erase_reserve_bytes`) + CoW-FS-Ablehnung (`statfs`); `O_DIRECT` + S3-FIFO (`D-196`); SQ8-in-RAM + Disk-`f32`-Rescoring + ARM64-NEON-`u8`. | `D-192`, `D-196`, `D-201` |
 | `B-53` veraltete `API.md` | je Crate unabhängig | — | `D-119` |
 
 ## Arbeit ohne Crate
@@ -77,16 +77,12 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 | `B-30` | P2 | Lizenz vor 1.0 auf AGPLv3 plus kommerzielle OEM-Lizenz sowie Startup-/Pilot-Evaluierungslizenz umstellen (`Cargo.toml`, `deny.toml`, Lizenzdateien). Nur auf ausdrückliche Anweisung des Besitzers. | — | `D-172`, `D-195` | Soll |
 | `B-38` | P4 | `tools/cc/gate.sh` über `tools/cc/iso.sh` leiten, sobald der Speicherbedarf der Workspace-Läufe gemessen ist. | — | `D-194` | Soll |
 
-## Freigabe 1.0 und 1.1
+## Freigabe 1.0, 1.1 und 1.2
 
-Es gelten die Kriterien aus SPEC §7. Zusätzlich darf kein Backlog einen Eintrag mit P0, P1 oder P2 enthalten. Für 1.1 gilt zusätzlich SPEC §8.8 und kein Eintrag mit P3.
+Es gelten die Kriterien aus SPEC §10 (Gates A, B und C). Für 1.0 darf kein Backlog einen Eintrag mit P0, P1 oder P2 enthalten; für 1.1 zusätzlich keinen Eintrag mit P3.
 
-## Nach 1.0 (bewusst zurückgestellt)
+## Gestufte Erweiterungen nach 1.0 (verbindlich nach SPEC v8.0 & `D-195`)
 
-- `contextra-graph` als Default-Feature (nur mit gemessenem nDCG@10-Gewinn ≥ +0,02)
-- `supersedes`-Dokumentketten (`D-178`)
-- Zeitliche Gültigkeit je Chunk (`valid_from`/`valid_to`, `D-179`)
-- Vertrauensstufe / Abstention (`E-A1`, `D-179`)
-- Dünner, zustandsloser HTTP-/MCP-Wrapper für Pilot-Demos (`D-171`)
-- `contextra-gui` (ausgelagert)
-- Python- und Node-Bindings auf der C-ABI (`D-171`, `B-48`)
+- **Release 1.1 (Gate B, `D-200`, `D-202`):** Physical-AI-Profil (`B-45`–`B-48`), vertikale `_ctx.relations`/`contextra-graph`-Verschmelzung (Hyperkanten, gewichtetes Forward-Push-PPR, PathRAG, Leiden, `CONTRADICTS`, Edge-Reinforcement), Clean-Room-Habituation, korrigierter `StepFloor` & adaptiver Decay, Konsolidierung Stufe 1 + Transitivity Veto + Art.-17-Kaskade, `ClmScratchpad` + Missionsschleife/DLQ, optionaler Reranker, `DiBuD`, `AdaptiveEf`, Checkpoints erst nach Tombstone-Restore-Sperre (`E-9`).
+- **Release 1.2 (Gate C, `D-204`):** `contextra-adapt` im Schattenmodus (`Velocity-PI`, Homöostat, `JSD-CUSUM` + `Catoni-CUSUM`, `Cholesky-Discounted-LinUCB`, `FC-TS`, `Online-ACI`, `IPS`, `Replicator`), `DiskANN`, `RaBitQ`, Konsolidierung Stufe 2 + `GASP`, `KV-Cache`/`KIVI`, `contextra-py`, optionales Ring-4-`contextra-egress-guard` (nie im Robotik-Build).
+- **Dauerhaft ausgelagert / gestrichen (`D-200`, `D-201`):** `contextra-gui` (ausgelagert), Legacy-2PC / `TxBuffer` / SSI, WASM-Merge-Operator, alternative Storage-Backends (`redb`/`sled`).

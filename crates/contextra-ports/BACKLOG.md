@@ -10,11 +10,21 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` erweitern. | — | `D-196`, `D-201` | Statisch geprüft |
+| `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Manifest). | — | `D-202` | Soll |
 | `B-53b` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt das entfernte Feature `contract-tests`. | — | `D-119` | Statisch geprüft |
+
+## Spezifikationen
+
+### `B-150`: `Vfs`-I/O-Erweiterungen & SSI-Bereinigung
+
+- **Zieldateien:** `src/vfs.rs` (bzw. `Vfs`-Trait), `src/storage.rs`.
+- **Umsetzung:**
+  1. `Vfs` erhält optionale Standard-Methoden `open_direct(&self, path: &Path) -> Result<Box<dyn VfsFile>>` (Default: `Unsupported` / Fallback-Signal) sowie `advise_dontneed(&self, file: &dyn VfsFile, offset: u64, len: u64)` und `advise_random(&self, file: &dyn VfsFile)` (No-Op im Test-VFS).
+  2. Alle Verweise auf `TxBuffer`, `ReadSet` und Write-Skew-SSI in `src/storage.rs` entfernen.
+- **Nicht tun:** Kein `tokio` in `contextra-ports` aufnehmen (`INV-LAYER-2`).
 
 ## Wissen für Änderungen
 
-- Das Crate bleibt frei von `tokio`. Die Tokio-Umsetzung eines Ports gehört in die Fassade.
-- `SystemClock::monotonic_nanos` zählt ab Prozessstart, nicht ab Boot.
-
-> Stand (Vektor- und Typen-Agent): `B-102` in `contextra-types` (Varianten `EmbeddingUnavailable`, `EmbeddingFailed`) ist eingetragen und umgesetzt, `B-23` ist damit frei. `B-11b` wartet weiterhin auf `B-11a` (in `contextra-vector` offen: Fuzz-Ziele kompilieren nicht) und `B-11c`.
+- Das Crate bleibt frei von `tokio` (`INV-LAYER-2`). Die Tokio-Umsetzung eines Ports gehört in `contextra-engine` oder `contextra`.
+- `LayerWitness` wird ausschließlich über `ScanSession::finish` erzeugt (`INV-WITNESS-MINT-1`); niemals `Default`, `Deserialize` oder öffentlichen Konstruktor hinzufügen.

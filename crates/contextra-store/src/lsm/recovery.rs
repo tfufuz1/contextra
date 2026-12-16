@@ -280,9 +280,17 @@ impl LsmStorage {
             ));
         }
 
-        // F1.3: Dateisystemklasse vor jedem Schreibzugriff prüfen (`SPEC §9.3`, `D-57`).
+        if cfg!(windows) && config.use_mmap {
+            return Err(ContextraError::InvalidInput(
+                "use_mmap is not supported on Windows (D-196)".into(),
+            ));
+        }
+
+        // F1.3 / INV-ENOSPC-1 (`D-57`, `D-201`): Dateisystemklasse vor jedem Schreibzugriff prüfen.
         let fs_class = map_fs_class(classify_filesystem(&config.path));
-        if fs_class.is_rejected() {
+        if fs_class.is_rejected()
+            || (config.reject_cow_fs && matches!(fs_class, FsClass::CowWithHint))
+        {
             return Err(ContextraError::UnsupportedFilesystem { class: fs_class });
         }
 
@@ -555,11 +563,12 @@ impl LsmStorage {
         let mut adopt_batch = Vec::new();
 
         for path in sst_files {
-            let reader = SstableReader::open_with_vfs(
+            let reader = SstableReader::open_with_vfs_opts(
                 &path,
                 Arc::clone(&block_cache),
                 key_manager.clone(),
                 Arc::clone(&vfs),
+                config.use_mmap,
             )
             .await?;
 
@@ -850,11 +859,12 @@ impl LsmStorage {
                         builder.add(&k, &v, seq, tx).await?;
                     }
                     builder.finish().await?;
-                    let reader = SstableReader::open_with_vfs(
+                    let reader = SstableReader::open_with_vfs_opts(
                         &sst_path,
                         Arc::clone(&block_cache),
                         key_manager.clone(),
                         Arc::clone(&vfs),
+                        config.use_mmap,
                     )
                     .await?;
                     manifest
@@ -1003,7 +1013,8 @@ impl LsmStorage {
             erasure.global_collapse_handle(),
         )
         .with_pending_delete(Arc::clone(erasure.pending_ref()))
-        .with_staged_ssts(Arc::clone(&staged_ssts));
+        .with_staged_ssts(Arc::clone(&staged_ssts))
+        .with_use_mmap(config.use_mmap);
 
         if let Some(mo) = merge_operator {
             compaction_engine_builder = compaction_engine_builder.with_merge_operator(mo);
@@ -1128,6 +1139,7 @@ impl LsmStorage {
             quarantine_retention: config.quarantine_retention,
             staged_ssts,
             spawner: lifetime.spawner(),
+            use_mmap: config.use_mmap,
         };
         erasure.attach_deps(store_deps.clone());
         let flush_ctx = super::ops::compaction::FlushCtx {

@@ -204,6 +204,8 @@ pub struct CompactionEngine {
     catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     /// Gesetzt für die Engine eines Stores: trägt den Commit-Abschnitt (WP-T2).
     spawner: Option<crate::lsm::lifetime::StoreSpawner>,
+    /// Ob neu geöffnete Compaction-SSTables per `mmap` abgebildet werden (`D-196`, Default `false`).
+    use_mmap: bool,
 }
 
 impl CompactionEngine {
@@ -250,6 +252,7 @@ impl CompactionEngine {
                 (),
             )),
             spawner: None,
+            use_mmap: false,
         }
     }
 
@@ -265,6 +268,12 @@ impl CompactionEngine {
     /// Binds the commit section of a compaction to the store's task tracker.
     pub(crate) fn with_spawner(mut self, spawner: crate::lsm::lifetime::StoreSpawner) -> Self {
         self.spawner = Some(spawner);
+        self
+    }
+
+    /// Legt fest, ob neu geöffnete SSTables per `mmap` abgebildet werden (`D-196`).
+    pub(crate) fn with_use_mmap(mut self, use_mmap: bool) -> Self {
+        self.use_mmap = use_mmap;
         self
     }
 
@@ -563,11 +572,12 @@ impl CompactionEngine {
 
         // Open the new SSTable reader
         let new_reader = Arc::new(
-            SstableReader::open_with_vfs(
+            SstableReader::open_with_vfs_opts(
                 &output_path,
                 Arc::clone(&self.block_cache),
                 self.key_manager.clone(),
                 Arc::clone(&self.vfs),
+                self.use_mmap,
             )
             .await?,
         );

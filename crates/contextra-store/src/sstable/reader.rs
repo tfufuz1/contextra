@@ -244,11 +244,12 @@ pub(super) enum BlockSource {
 }
 
 impl BlockSource {
-    fn open(vfs: &dyn Vfs, path: &Path) -> Result<(Self, u64)> {
+    fn open(vfs: &dyn Vfs, path: &Path, use_mmap: bool) -> Result<(Self, u64)> {
         let file = vfs.open(path, &VfsOpenOptions::read_only())?;
         let file_size = file.len().map_err(ContextraError::Io)?;
-        // Miri kennt kein mmap; dort bleibt der `read_at`-Pfad.
-        if !cfg!(miri) && file_size > 0 {
+        // D-196 (B-501): `pread` (`BlockSource::File`) ist Standard. `mmap` wird nur bei
+        // explizit gesetztem `use_mmap` außerhalb von Miri und Windows aktiviert.
+        if use_mmap && !cfg!(miri) && !cfg!(windows) && file_size > 0 {
             if let Some(raw) = vfs.open_sealed_source(path)? {
                 match SealedFile::new_verified(raw, file_size).and_then(|f| f.map_readonly()) {
                     Ok(map) => {
@@ -391,6 +392,17 @@ impl SstableReader {
         key_manager: Option<Arc<KeyManager>>,
         vfs: Arc<dyn Vfs>,
     ) -> Result<Self> {
+        Self::open_with_vfs_opts(path, block_cache, key_manager, vfs, false).await
+    }
+
+    /// Öffnet eine SSTable mit expliziter Wahl des `mmap`-Schalters (`D-196`, `B-501`).
+    pub async fn open_with_vfs_opts(
+        path: impl AsRef<Path>,
+        block_cache: Arc<BlockCache>,
+        key_manager: Option<Arc<KeyManager>>,
+        vfs: Arc<dyn Vfs>,
+        use_mmap: bool,
+    ) -> Result<Self> {
         let path_buf = path.as_ref().to_path_buf();
         let derived_km = if let Some(ref km) = key_manager {
             let file_id = path_buf
@@ -402,7 +414,7 @@ impl SstableReader {
             None
         };
 
-        let (source, file_size) = BlockSource::open(vfs.as_ref(), &path_buf)?;
+        let (source, file_size) = BlockSource::open(vfs.as_ref(), &path_buf, use_mmap)?;
 
         if file_size < 12 {
             return Err(ContextraError::Storage("SSTable file too small".into()));

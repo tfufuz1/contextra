@@ -1,32 +1,36 @@
 <img width="3168" height="1344" alt="CONTEXTRA Banner" src="https://github.com/user-attachments/assets/443fa9d1-7b8f-4ffe-aa61-46e85f5a414a" />
 
 <p align="center"><b>CONTEXTRA</b></p>
-<p align="center"><i>Lokale, eingebettete Wissens- und Retrieval-Engine in Rust: deutsche Volltextsuche, optionale Vektoren, crash-sichere Datenhaltung und verifizierbares physisches Löschen.</i></p>
+<p align="center"><i>Lokale, eingebettete Dual-Purpose-Wissens-, Retrieval- und Physical-AI-Gedächtnis-Engine in Rust: deutsche Volltextsuche, SQ8/HNSW/ACORN-Vektoren, crash-sichere Datenhaltung und verifizierbares physisches Löschen auf einem gehärteten Kern.</i></p>
 
 ---
 
-> **Projektstand (Stand 2026-12-14, `HEAD 514dd2537bc1`):** CONTEXTRA befindet sich in aktiver Entwicklung vor Version 1.0. Die verbindliche Spezifikation steht in [`docs/SPEC.md`](docs/SPEC.md), die priorisierte Arbeitsliste in [`BACKLOG.md`](BACKLOG.md) und die automatisch generierte Crate-Karte in [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md). Nachfolgend wird strikt zwischen **Ist-Stand im Code** und **Soll / Ziel für 1.0** getrennt.
+> **Projektstand (Stand 2026-12-16, `HEAD 4be04da695`):** CONTEXTRA befindet sich in aktiver Entwicklung vor Version 1.0. Die verbindliche Master-Spezifikation steht in [`docs/SPEC.md`](docs/SPEC.md) (v8.0), das Entscheidungsregister in [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 19), die priorisierte Arbeitsliste in [`BACKLOG.md`](BACKLOG.md) und die automatisch generierte Crate-Karte in [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md). Nachfolgend wird strikt zwischen **Ist-Stand im Code** und **Soll / Ziel (1.0 / 1.1 / 1.2)** getrennt.
 
 ---
 
 ## Was ist CONTEXTRA?
 
-CONTEXTRA ist eine eingebettete Wissensschicht für B2B-Softwareprodukte (OEM-Engine) und lokale KI-Assistenten:
+CONTEXTRA vereint zwei Einsatzwelten auf genau einem transaktionalen, offline-fähigen Rust-Speicherkern (`STORE_FORMAT = 8`, `D-180`, `D-200`):
+1. **Lokales DSGVO-RAG (B2B-OEM, Kanzleien, Kliniken, Mittelstand):** Deutsche und mehrsprachige Volltextsuche, optionale Vektoren, verifizierbares physisches Löschen (`Purged`) und EU-Compliance-Nachweise.
+2. **Autarkes Physical-AI-Langzeitgedächtnis (Robotik, Embedded-KI auf ARM64/x86_64):** Deadline-gebundener Anytime-Abruf, lock-freier Beobachtungs-Ingest, monotones Zeitmodell ohne Wanduhr-Abhängigkeit, Relationen/Wissensgraph und deterministische Kognition — strikt getrennt von Echtzeit-Regelkreisen (`INV-ROB-1`).
 
-- **Vollständig lokal & offline:** Keine Cloud-Pflicht, kein offener Netzwerk-Port im Kern.
-- **Deutsche Volltextsuche (`contextra-text`):** BM25 mit deutschem Analyzer (Faltung `ß`→`ss`, Umlaute, Komposita-Zerlegung).
-- **Optionale Vektorsuche (`contextra-vector`, `contextra-infer-http`):** Anbindung lokaler oder OpenAI-kompatibler Embedding-Endpunkte (z. B. Ollama); ohne Embedder arbeitet die Suche als BM25-only weiter.
-- **Crash-sichere Persistenz (`contextra-store`):** Eigenes LSM-Backend mit `MFW5`-WAL, atomarer `CommitSeq`, `CSG2`-Segmenten (`STORE_FORMAT = 8`) und Fehler-Injektions-Tests.
-- **Ehrliches, verifizierbares Löschen:** Physische Entfernung aus den aktiven Dateien im `data_dir` samt byteweisem Prüfbefehl (`contextra verify-erased`) und klar dokumentierter Garantiegrenze.
+Kernmerkmale:
+- **Vollständig lokal & offline (`INV-EGRESS-1`):** Keine Cloud-Pflicht, kein offener Netzwerk-Port im Kern.
+- **Deutsche & mehrsprachige Volltextsuche (`contextra-text`):** BM25 + Block-Max-WAND + `search_stoppable` mit deutschem Analyzer (`ß`→`ss`, Umlaute, Komposita-Zerlegung) und optionalem Feature `domain-vocabs`.
+- **Vektorsuche (`contextra-vector`, `contextra-simd`, `contextra-infer-http`):** Flat/SQ8, HNSW und ACORN; lokale Embeddings (z. B. Ollama) optional, ohne Embedder arbeitet BM25-only degradiert weiter.
+- **Crash-sichere Persistenz (`contextra-store`):** Eigenes LSM-Backend mit `MFW5`-WAL, atomarer `CommitSeq`, `CSG2`-Segmenten (`STORE_FORMAT = 8`) und Fehlerinjektions-Tests.
+- **Verifizierbares Löschen & EU-Compliance:** Physische Entfernung aus aktiven Dateien im `data_dir`, `contextra verify-erased`, Subject-DEK-`CryptoShred` und Ed25519-`DeletionProof` (Soll 1.0) innerhalb einer klar dokumentierten Garantiegrenze.
 
 ---
 
 ## Ist-Stand im Code (Verifiziert / Statisch geprüft)
 
-- **Rust-Bibliothek (`crates/contextra`):** Öffentliche Fassade (`Contextra`, `ContextraBuilder`, `open`, `ingest_path`, `search_text`, `delete_source`, `purge`, `verify_erased`). Baut mit Default-Features und mit `--no-default-features` (ohne HTTP-Embeddings).
-- **CLI-Binary (`contextra` aus `crates/contextra-cli`):** Vorhandene Unterbefehle sind `ingest`, `search`, `delete`, `verify-erased`, `mcp`, `--help`, `--version`.
-- **Stdio-MCP-Server (`crates/contextra-mcp`):** 12 registrierte Tools in drei Rechte-Stufen (Standard: nur Lesen; `--allow-write`: Schreiben/Retire; `--allow-erase` + `confirm: true`: physisches `contextra_erase`).
-- **Ingest (`crates/contextra-ingest`):** Strukturierter Chunker und Format-Features (`fmt-text` Default; `fmt-docx`, `fmt-pdf`, `fmt-email` optional).
+- **Rust-Bibliothek (`crates/contextra`):** Öffentliche Fassade (`Contextra`, `ContextraBuilder`, `open`, `ingest_path`, `search_text`, `recall`, `compact`, `compact_now`, `delete_source`, `purge`, `change_passphrase`, `doctor`, `close`, `verify_erased`, `wal_inspect`, `wal_repair`; begrenzt auf ≤ 20 Methoden per `I-FAS-2`). Baut mit Default-Features und mit `--no-default-features`.
+- **CLI-Binary (`contextra` aus `crates/contextra-cli`):** `ingest`, `search`, `delete`, `verify-erased`, `doctor`, `wal inspect`, `mcp`, `--help`, `--version`.
+- **Stdio-MCP-Server (`crates/contextra-mcp`):** 14 registrierte Tools in drei Rechte-Stufen (Standard: nur Lesen; `--allow-write`: Schreiben/Retire/Compact; `--allow-erase` + `confirm: true`: physisches `contextra_erase`).
+- **Ingest (`crates/contextra-ingest`):** Einziger Chunker; `fmt-text` Default, Office-/E-Mail-Parser optional.
+- **Vorbereitete Physical-AI- & Graph-Bausteine im Workspace:** `DeploymentProfile`, `SearchBudget`, `DegradedSignal`, `DecayFunction`, `DetMap` (`contextra-types`), `BootClock`/`DeadlineTimer` (`contextra-ports`/`contextra-sys`), `ACORN`/`SQ8` (`contextra-vector`), `search_stoppable` (`contextra-text`), `contextra-graph` (10.545 LOC, entkoppelt) und `contextra-checkpoint` (ruht bis `E-9`).
 
 ### Schnellstart (Build & Tests)
 
@@ -39,24 +43,21 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 
 ---
 
-## Ehrliches Löschen & Garantiegrenze (`SPEC §5.2`, `D-101`)
+## Ehrliches Löschen & Garantiegrenze (`SPEC §9.2`, `D-101`, `D-203`)
 
 - **`delete` (Bibliothek / MCP `contextra_delete`):** Logisches Ausblenden (Retire) ab `CommitSeq`; Bytes bleiben bis `erase`/`compact` auf der Platte.
 - **Physische Bereinigung (`Purged`):** `contextra delete` (CLI) und `Contextra::delete_source` entfernen Dokumente samt Vorversionen aus aktiven MemTables, SSTables, WAL- sowie Vektor-/Text-Segmenten im `data_dir`. Kann `Purged` nicht erreicht werden, wird ein Fehler gemeldet — nie ein stiller Erfolg.
-- **Nachweis ohne Klartext:** `contextra delete <quelle> --report bericht.json` schreibt einen Bericht (Quellen-Hash, Stufe, Zähler, Zeitstempel); `contextra verify-erased <quelle-oder-text> --data-dir <pfad> --json` prüft `data_dir` byteweise (`Exit 7` bei Funden, `Exit 0` bei 0 Treffern).
-- **Klare Grenzen:** Die Garantie gilt ausschließlich für aktive Dateien im `data_dir`. Nicht erfasst sind Dateisystem-Journals, Copy-on-Write-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-Wear-Leveling, Swap, Core-Dumps, externe Backups oder Caches externer Inferenzdienste. Eine rechtliche Prüfung ersetzt das nicht.
+- **Nachweis ohne Klartext:** `contextra delete <quelle> --report bericht.json` schreibt einen Bericht (Quellen-Hash, Stufe, Zähler, Zeitstempel); `contextra verify-erased <quelle-oder-text> --data-dir <pfad> --json` prüft `data_dir` (`Exit 7` bei Funden, `Exit 0` bei 0 Treffern).
+- **Klare Grenzen:** Die Byte-Verifikation gilt ausschließlich für aktive Dateien im `data_dir`. Nicht erfasst sind Dateisystem-Journals (`ext4 jbd2`), Copy-on-Write-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-/eMMC-Wear-Leveling, Swap, Core-Dumps, externe Backups oder Caches externer Inferenzdienste. Diese Ebenen werden ab 1.0 durch Subject-DEK-`CryptoShred` risikoadäquat adressiert. Eine Rechtsberatung ersetzt das nicht.
 
 ---
 
-## Zielbild (Soll / Ziel, 1.0 Kern und 1.1 Robotik-Profil, `D-195`)
+## Zielbild (Soll / Ziel, `SPEC §2.4` & `D-195`)
 
-Noch **nicht** vollständig umgesetzt und im [`BACKLOG.md`](BACKLOG.md) priorisiert:
-
-- **Lieferform:** B2B-OEM-Engine als Rust-Bibliothek plus CLI und Stdio-MCP (`D-171`). Die C-ABI folgt mit 1.1 (`D-190`).
-- **Robotik und Physical AI (1.1):** Suche mit Frist, Beobachtungen mit Herkunft, Start ohne Passphrase-Eingabe (`D-180`, SPEC §8). Davon ist noch nichts umgesetzt. Contextra ist nie Teil eines Regelkreises.
-- **Plattenformat:** `STORE_FORMAT = 8` ist umgesetzt. Ab 1.0 gilt Migrationspflicht (`D-175`).
-- **Plattformen & Messwerte (Ungeprüft):** Scharf geschaltete Windows-/macOS-CI sowie belastbare Gesamtmessung auf dem Referenzgerät R1 (Ziele bei 100.000 Chunks × 384 d: RSS ≤ 512 MiB / Pflicht ≤ 1 GiB, Kaltstart ≤ 2 s / Pflicht ≤ 5 s, BM25 p50 ≤ 10 ms / p95 ≤ 30 ms).
-- **Lizenz vor 1.0:** Geplante Umstellung auf Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz**, `D-172`). Aktuell deklariert `Cargo.toml` noch `MIT OR Apache-2.0`.
+- **Release 1.0 (Verified Core & Compliance Bridge — Gate A):** Schließung aller Kern-Blocker (`B-706`, `B-501`, `B-704`, `B-44`, `B-42`, `B-43`), `O_DIRECT` + S3-FIFO (`D-196`), `INV-ENOSPC-1` + CoW-FS-Sperre, Cold-Poison-Recovery, SQ8-in-RAM + Disk-`f32`-Rescoring + ARM64-NEON-`u8` (`D-201`), Pre-Scope-Retrieval + SQ8-Crossover + Rohfeature-Kalibrierung (`D-202`), Subject-DEK-`CryptoShred` + Ed25519-`DeletionProof` + PII-freies Audit-Log + `RetentionClass`/`LegalHold` + HPKE-Export + CRA-SBOM (`D-203`).
+- **Release 1.1 (Physical-AI-Profil, C-ABI, Weltmodell & Kognition — Gate B):** `search_within`/`recall_within` (L1/L2), `try_observe` (P0–P3 + P0-Coalescing), `(boot_epoch, CLOCK_BOOTTIME)` + `TimeIndex`, `erase_source`, `RetentionPin`, Profil `Micro`, gehärtete C-ABI (`contextra-ffi`) + externe ROS-2-Brücke (Actions), vertikale `_ctx.relations`/`contextra-graph`-Verschmelzung, Clean-Room-Habituation, korrigierter `StepFloor`, Konsolidierung Stufe 1 (mit Art.-17-Kaskade), `ClmScratchpad`, Checkpoints nach `E-9`.
+- **Release 1.2 (Schatten-Adaptivität & Großskalierung — Gate C):** `contextra-adapt` (Velocity-PI, JSD-CUSUM + Catoni-CUSUM, Cholesky-Discounted-LinUCB, FC-TS, IPS, Replicator — zwingend im Schattenmodus), DiskANN, RaBitQ, Konsolidierung Stufe 2 + GASP, `contextra-py`.
+- **Lizenz vor 1.0 (`B-30`):** Geplante Umstellung auf Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz** + Startup-/Pilot-Evaluierungslizenz, `D-172`, `D-195`). Aktuell deklariert `Cargo.toml` noch `MIT OR Apache-2.0`.
 
 ---
 
@@ -64,9 +65,9 @@ Noch **nicht** vollständig umgesetzt und im [`BACKLOG.md`](BACKLOG.md) priorisi
 
 | Datei | Zweck |
 | --- | --- |
-| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v7.2) |
+| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v8.0 — Unified Dual-Purpose Core) |
 | [`BACKLOG.md`](BACKLOG.md) | Regeln und Verträge über mehrere Crates; offene Arbeit steht je Crate in dessen `BACKLOG.md` |
 | [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md) | Automatisch generierte Crate-, Abhängigkeits- und Feature-Karte |
-| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister (ab `D-180`, ältere Kennungen als Verzeichnis) |
+| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister Rev. 19 (`D-180` bis `D-204`, ältere Kennungen als Verzeichnis) |
 | [`CLAUDE.md`](CLAUDE.md) | Arbeits- und Code-Regeln für Entwicklung und LLM-Sessions |
 | [`tools/README.md`](tools/README.md) | Leitfaden für Benchmarks, Gates und Audit-Skripte |

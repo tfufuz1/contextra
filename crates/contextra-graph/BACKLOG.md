@@ -3,17 +3,30 @@
 Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates: [`BACKLOG.md`](../../BACKLOG.md) in der Wurzel.
 
 - **Prüfen:** `tools/cc/iso.sh cargo test -p contextra-graph --locked`, danach `cargo clippy` nur für dieses Crate (`-p contextra-graph`).
-- **Änderungen wirken auf:** niemandem (zurückgestellt, nicht im Produkt).
+- **Änderungen wirken auf:** `engine` (ab Release 1.1 über Feature `graph`, Default aus bis G3).
 - **Neue Kennungen:** `B-450` bis `B-499`.
 
 ## Offen
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-44d` | P4 | Maps mit Zufallsseed auf `DetMap` umstellen (Liste in `D-185`). `csr/graph_read/pagerank.rs` gibt die Map an Aufrufer zurück: vorher auf Reihenfolgeabhängigkeit prüfen. | `B-44a` | `D-185` | Soll |
+| `B-450` | P3 | Vertikale Verschmelzung & EPAG (Release 1.1): `provenance_docs: BTreeSet<DocId>` auf `Entity` (`INV-GRAPH-DEL-1`), gewichtetes Forward-Push-PPR (`r(u) / max(out_weight_sum(u), ε_w) > ε` + Dangling-Nodes), `should_stop` alle `DEADLINE_CHECK_STRIDE = 64` Schritte sowie Portierung der Hyperkanten (`ba8a1832b:archiv/v0/crates/contextra-graph/src/hyperedge.rs`, max. 64 Teilnehmer, `GraphBatch::encode`, lokale Kaskade ≤ 1.000 synchron + persistente Queue `INV-GRAPH-LOCAL-1`). | `B-44d` | `D-200`, `D-202` | Soll |
+| `B-451` | P3 | `PathRAG` (`ba8a1832b:archiv/v0/crates/contextra-graph/src/path_rag/`), Leiden-Communities (`community.rs`), `CONTRADICTS`-Register (`a8f95726a`) und Kantenverstärkung (`278ca40ca`, `[0, 1]`-Klemmen) per EPAG portieren und gegen `GraphErasure` (`c1`–`c7`) prüfen. | `B-450` | `D-200`, `D-202` | Soll |
+| `B-44d` | P4 | Maps mit Zufallsseed auf `DetMap` / `BTreeMap` umstellen (Liste in `D-185`). `csr/graph_read/pagerank.rs` gibt die Map an Aufrufer zurück: vorher auf Reihenfolgeabhängigkeit prüfen. | `B-44a` | `D-185` | Soll |
 | `B-53g` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt die entfernten Features `docid-128` und `graph-connectivity-health`. | — | `D-119` | Statisch geprüft |
+
+## Spezifikationen
+
+### `B-450`: EPAG-Anbindung für Release 1.1 (`Feature graph`)
+
+- **Ist-Stand (`Statisch geprüft`):** `CsrGraph`, `GraphBatch`, `GraphErasure` (`ErasureLayer` + `LayerScanner`), `ppr` existieren bereits (10.545 LOC).
+- **Pflicht-Anpassungen an die 4 Nähte (`D-200`):**
+  1. **Persistenz:** Ausschließlich über `GraphBatch::encode` → `GraphKvOp` (`CommitApplier`), niemals direkte `StorageEngine`-Writes.
+  2. **Löschen (`INV-GRAPH-DEL-1`, `INV-GRAPH-LOCAL-1`):** `Entity` wird erst gelöscht, wenn `provenance_docs` leer ist oder explizit `erase_subject` gerufen wurde; bis 1.000 Hyperkanten synchron, Rest in persistenter Queue; `DeletionProof` erst bei leerer Queue für das Subjekt (`pending_graph_ops(subject) == 0`).
+  3. **Gate:** `c1_idempotence` bis `c7_gate_respect` in `contextra-testkit` + `Δ nDCG@10 >= +0,02` auf Mehr-Entitäten-Fragen (G3).
 
 ## Wissen für Änderungen
 
-- Kein Ausbau vor 1.0 (`D-180`). Aufnahme in das Produkt nur mit gemessenem Gewinn bei nDCG@10 ≥ +0,02.
+- Kein Default-Feature vor bestandenem G3-Gate (`D-180`, `D-195`).
+- `tests/arch/tests/graph_entfernung.rs` erzwingt die Trennung solange `graph` nicht freigegeben ist.
 - Das README ist Teil des Rustdoc (`include_str!`), seine Beispiele werden als Doctests ausgeführt.

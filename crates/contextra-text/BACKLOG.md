@@ -10,8 +10,21 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-403` | P2 | `analyzer_fingerprint()` (128-Bit BLAKE3 über Sprache, Normalisierung, `ANALYZER_VERSION`, `domain-vocabs`-Zustand) exportieren, damit `CSG2`-Textsegmente bei Abweichung einen Rebuild erzwingen (`D-202`), sowie `search_stoppable` auf `DEADLINE_CHECK_STRIDE = 64` umstellen (`D-204`). | — | `D-202`, `D-204` | Statisch geprüft |
+| `B-404` | P3 | Kennungs-Tokenizer für Seriennummern, Fehlercodes und Robotik-Frames (`base_link`, `ERR-4021`, `/arm/joint_3`: ganzes Token **und** zerlegt) verifizieren/ergänzen. | — | `D-202` | Soll |
 | `B-53f` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt das entfernte Feature `docid-128`. | — | `D-119` | Statisch geprüft |
+
+## Spezifikationen
+
+### `B-403`: 128-Bit-`analyzer_fingerprint` & Stride-64-Abbruch
+
+- **Zieldateien:** `src/analyzer.rs`, `src/search.rs`.
+- **Umsetzung:**
+  1. `AnalyzerConfig::fingerprint_128(&self) -> [u8; 16]` berechnet deterministisch BLAKE3 über `ANALYZER_VERSION`, `Lang`, Normalisierungsflags und aktiven `DomainSet` (gekürzt auf 16 Bytes).
+  2. `search_stoppable` (`src/search.rs:162`) prüft `should_stop()` alle `DEADLINE_CHECK_STRIDE` (`64`, aus `contextra-types`) Kandidaten statt alle 256.
+- **Tests:** Änderung an `DomainSet` oder `Lang` ändert `fingerprint_128()` deterministisch; `search_stoppable`-Test bricht bei `should_stop = true` nach ≤ 64 Kandidaten ab.
 
 ## Wissen für Änderungen
 
-- Ändert sich die Analyse, muss sich der Analyzer-Fingerabdruck ändern, sonst nutzt die Engine veraltete Textsegmente.
+- Ändert sich die Analyse, muss sich `analyzer_fingerprint()` ändern, sonst nutzt die Engine veraltete Text-`CSG2`-Segmente.
+- `domain-vocabs` (`legal_de`, `medical_de`) ist optionales Feature (`D-195`).

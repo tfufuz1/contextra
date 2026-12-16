@@ -50,6 +50,8 @@ pub(crate) struct StoreDeps {
     pub staged_ssts: Arc<crate::lsm::ops::cutover::StagedSsts>,
     /// Spawner für abbruchsichere Commit-Abschnitte.
     pub spawner: crate::lsm::lifetime::StoreSpawner,
+    /// Ob neu geöffnete SSTables per `mmap` abgebildet werden (`D-196`, Vorgabe `false`).
+    pub use_mmap: bool,
 }
 
 /// Wartet auf einen abbruchsicheren Commit-Abschnitt.
@@ -364,11 +366,12 @@ pub(crate) async fn erase_compact_tick(
             let _rm_tmp = deps.io.remove_file(&tmp_path).await;
 
             let new_reader = Arc::new(
-                SstableReader::open_with_vfs(
+                SstableReader::open_with_vfs_opts(
                     &final_path,
                     Arc::clone(&deps.block_cache),
                     deps.key_manager.clone(),
                     Arc::clone(deps.io.vfs()),
+                    deps.use_mmap,
                 )
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?,
@@ -532,11 +535,12 @@ async fn erase_wal_cut_inner(
                     .await
                     .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-                let reader = SstableReader::open_with_vfs(
+                let reader = SstableReader::open_with_vfs_opts(
                     &sst_path,
                     Arc::clone(&deps.block_cache),
                     deps.key_manager.clone(),
                     Arc::clone(deps.io.vfs()),
+                    deps.use_mmap,
                 )
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;

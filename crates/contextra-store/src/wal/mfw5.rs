@@ -2158,6 +2158,166 @@ mod tests {
         assert!(!rep.recovered_with_loss);
     }
 
+    /// Segment mit `n` Frames; liefert Rohbytes und die Startoffsets aller Frames plus Dateiende.
+    fn segment_mit_frames(n: u64, km: Option<&KeyManager>) -> (Vec<u8>, Vec<usize>) {
+        let hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: if km.is_some() { MFW5_FLAG_ENCRYPTED } else { 0 },
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 1,
+        };
+        let mut raw = hdr.encode().to_vec();
+        let mut grenzen = vec![raw.len()];
+        let mut tag = [0u8; 16];
+        for seq in 1..=n {
+            let (f, t) = encode_frame(
+                &sample_batch(seq, 1_000 + seq),
+                1,
+                raw.len() as u64,
+                &tag,
+                &[0x42u8; 8],
+                seq as u32,
+                km,
+            )
+            .unwrap();
+            if km.is_some() {
+                tag = t;
+            }
+            raw.extend_from_slice(&f);
+            grenzen.push(raw.len());
+        }
+        (raw, grenzen)
+    }
+
+    fn replay_fail(seg: &Path, km: Option<&Arc<KeyManager>>) -> Result<u64> {
+        let mut n = 0u64;
+        replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system().io,
+            seg,
+            &seg.with_extension("quarantine"),
+            km,
+            WalTailPolicy::Fail,
+            DurabilityMode::Buffered,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |_| {
+                n += 1;
+                Ok(())
+            },
+        )?;
+        Ok(n)
+    }
+
+    fn scan_readonly(seg: &Path, km: Option<&Arc<KeyManager>>) -> Result<u64> {
+        let mut n = 0u64;
+        scan_segment_readonly(
+            &crate::io_seam::StoreEnv::system().io,
+            seg,
+            km,
+            [0u8; 16],
+            |_| {
+                n += 1;
+                Ok(true)
+            },
+        )?;
+        Ok(n)
+    }
+
+    /// Jedes Bit jedes Frames, dem noch ein gültiger Frame folgt, einzeln gekippt.
+    fn bitflips_vor_dem_letzten_frame(
+        km: Option<&Arc<KeyManager>>,
+        pruefe: impl Fn(&Path, &[u8]) -> Option<String>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let seg = dir.path().join("flip.wal");
+        let (raw, grenzen) = segment_mit_frames(3, km.map(Arc::as_ref));
+        let mut verstoesse = Vec::new();
+        for byte in grenzen[0]..grenzen[2] {
+            for bit in 0..8 {
+                let mut defekt = raw.clone();
+                defekt[byte] ^= 1 << bit;
+                std::fs::write(&seg, &defekt).unwrap();
+                if let Some(v) = pruefe(&seg, &defekt) {
+                    verstoesse.push(format!("Byte {byte} Bit {bit}: {v}"));
+                }
+            }
+        }
+        assert!(
+            verstoesse.is_empty(),
+            "{} Verstöße, erste: {:#?}",
+            verstoesse.len(),
+            verstoesse.iter().take(8).collect::<Vec<_>>()
+        );
+    }
+
+    fn pruefe_replay(km: Option<&Arc<KeyManager>>) {
+        bitflips_vor_dem_letzten_frame(km, |seg, defekt| match replay_fail(seg, km) {
+            Ok(n) => Some(format!("Replay meldet Ok mit {n} Frames")),
+            Err(_) if std::fs::read(seg).unwrap() != defekt => {
+                Some("Replay hat das beschädigte Segment verändert".into())
+            }
+            Err(_) => None,
+        });
+    }
+
+    fn pruefe_scan(km: Option<&Arc<KeyManager>>) {
+        bitflips_vor_dem_letzten_frame(km, |seg, _| {
+            scan_readonly(seg, km)
+                .map(|n| format!("Scan meldet Ok mit {n} von 3 Frames"))
+                .map_or(None, Some)
+        });
+    }
+
+    fn test_km() -> Arc<KeyManager> {
+        Arc::new(KeyManager::try_new("top-secret", b"salt-bitflip-matrix").unwrap())
+    }
+
+    /// `I-10`: Schaden vor einem gültigen Frame ist nie ein Torn Tail.
+    #[test]
+    fn bitflip_vor_dem_letzten_frame_stoppt_replay_klartext() {
+        pruefe_replay(None);
+    }
+
+    #[test]
+    fn bitflip_vor_dem_letzten_frame_stoppt_replay_aead() {
+        pruefe_replay(Some(&test_km()));
+    }
+
+    /// Gate A-7: `verify-erased` liest das WAL über diesen Scan. `Ok` nach einem
+    /// vorzeitigen Halt würde ungelesene Frames als gelöscht bezeugen.
+    #[test]
+    fn bitflip_vor_dem_letzten_frame_stoppt_readonly_scan_klartext() {
+        pruefe_scan(None);
+    }
+
+    #[test]
+    fn bitflip_vor_dem_letzten_frame_stoppt_readonly_scan_aead() {
+        pruefe_scan(Some(&test_km()));
+    }
+
+    /// Gate A-1 / `D-183`: Abbruch an jedem Byte liefert genau die vollständigen Frames.
+    #[test]
+    fn schnitt_an_jedem_byte_liefert_genau_die_vollstaendigen_frames() {
+        let km = test_km();
+        for km in [None, Some(&km)] {
+            let dir = tempfile::tempdir().unwrap();
+            let seg = dir.path().join("cut.wal");
+            let (raw, grenzen) = segment_mit_frames(3, km.map(Arc::as_ref));
+            for cut in grenzen[0]..=raw.len() {
+                let ganz = grenzen.iter().skip(1).filter(|&&ende| ende <= cut).count();
+                std::fs::write(&seg, &raw[..cut]).unwrap();
+                assert_eq!(scan_readonly(&seg, km).unwrap(), ganz as u64, "Scan, Schnitt {cut}");
+                assert_eq!(std::fs::metadata(&seg).unwrap().len(), cut as u64);
+                assert_eq!(replay_fail(&seg, km).unwrap(), ganz as u64, "Replay, Schnitt {cut}");
+                assert_eq!(
+                    std::fs::metadata(&seg).unwrap().len(),
+                    grenzen[ganz] as u64,
+                    "Tail nach Schnitt {cut} muss exakt bis zur Framegrenze gekürzt sein"
+                );
+            }
+        }
+    }
+
     #[test]
     fn zero_hole_followed_by_valid_frame_is_corruption() {
         let dir = tempfile::tempdir().unwrap();

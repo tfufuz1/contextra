@@ -1,61 +1,192 @@
-//! # Block-Cache fuer SSTable-Daten (Ring 1)
+//! # Block-Cache fuer SSTable-Daten (Ring 1, S3-FIFO, `D-196`)
 //!
-//! Implementiert einen LRU-basierten Block-Cache fuer SSTables, um Lesezugriffe
-//! auf haeufig abgefragte Datenbloecke ohne Festplatten-I/O zu bedienen.
+//! Implementiert einen scan-resistenten **S3-FIFO**-Block-Cache (Yang et al., SOSP 2023)
+//! mit deterministischem Hashing (`DetMap`/`DetSet`, `D-185`) und sperrarmem Lesepfad.
+//!
+//! Aufbau je Shard:
+//! - **Small-Queue (~10 % Kapazität):** Nimmt neue Blöcke auf und filtert One-Hit-Wonders
+//!   sowie sequenzielle Compaction-/`verify-erased`-Scans heraus.
+//! - **Main-Queue (~90 % Kapazität):** Nimmt mehrfach genutzte oder über die Ghost-Queue
+//!   wiedererkannte Blöcke auf (Clock-Zweitchance mit gesättigtem `freq <= 3`).
+//! - **Ghost-Queue (nur Schlüssel):** Merkt sich aus `Small` verdrängte Schlüssel; ein
+//!   erneuter Zugriff befördert den Block direkt in `Main`.
 
 use bytes::Bytes;
+use contextra_types::{DetMap, DetSet};
 use parking_lot::RwLock;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 
 /// Sharded block cache: 64 independent shards to reduce contention.
-/// Shard selection uses ahash tuple hashing on (file_id, offset).
 pub const BLOCK_CACHE_SHARDS: usize = 64;
 
-/// Trait abstraction for block cache backend implementations.
+/// Maximale Zugriffsfrequenz je Block-Eintrag (S3-FIFO-Standard: 3).
+const S3_FIFO_MAX_FREQ: u8 = 3;
+
+/// Scan-resistentes S3-FIFO-Backend (`D-196`, `D-185`).
 ///
-/// ## Approximative LRU & Lock-Optimized Read Path
-/// SSTable block caches store immutable 4KB data blocks. For point lookups and range scans,
-/// read hits occur with high frequency on hot-set blocks.
-///
-/// While standard `LruCache` maintains strict LRU ordering by updating a doubly-linked list
-/// on every access (requiring write lock acquisition even during `get()`), lock-optimized
-/// implementations like `quick_cache::sync::Cache` (S3-FIFO / Clock eviction) achieve
-/// lock-free read hit evaluation via atomic reference counting without mutating global eviction order on every hit.
-///
-/// Functionally, strict LRU order is NOT required for correctness in SSTable block caching.
-/// Approximative LRU / S3-FIFO eviction provides equivalent or superior hit ratios while
-/// eliminating lock contention across concurrent reader threads.
-/// High-performance SIEVE cache backend implementation using `ahash::AHashMap`, `AtomicBool` visited flags, and `VecDeque`.
-/// Lock-optimized read path allows concurrent non-blocking gets with shared read lock.
-pub struct SieveCacheBackend {
-    state: RwLock<SieveCacheState>,
+/// Lesezugriffe (`get`) nutzen ausschließlich einen geteilten Read-Lock und erhöhen
+/// `freq` atomar bis `S3_FIFO_MAX_FREQ`.
+pub struct S3FifoCacheBackend {
+    state: RwLock<S3FifoState>,
 }
 
-struct SieveNode {
+struct S3FifoEntry {
     key: (u64, u64),
     value: Bytes,
-    visited: std::sync::atomic::AtomicBool,
+    freq: AtomicU8,
 }
 
-struct SieveCacheState {
-    map: ahash::AHashMap<(u64, u64), Arc<SieveNode>>,
-    nodes: std::collections::VecDeque<Arc<SieveNode>>,
-    hand: usize,
-    current_bytes: usize,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QueueKind {
+    Small,
+    Main,
+}
+
+struct MapSlot {
+    entry: Arc<S3FifoEntry>,
+    queue: QueueKind,
+}
+
+struct S3FifoState {
+    map: DetMap<(u64, u64), MapSlot>,
+    small: VecDeque<Arc<S3FifoEntry>>,
+    main: VecDeque<Arc<S3FifoEntry>>,
+    ghost: VecDeque<(u64, u64)>,
+    ghost_set: DetSet<(u64, u64)>,
+    small_bytes: usize,
+    main_bytes: usize,
+    small_cap: usize,
+    main_cap: usize,
     capacity_bytes: usize,
+    ghost_max_entries: usize,
 }
 
-impl BlockCacheBackend for SieveCacheBackend {
+impl S3FifoState {
     fn new(capacity_bytes: usize) -> Self {
         let capacity_bytes = capacity_bytes.max(1);
+        let small_cap = (capacity_bytes / 10).max(1);
+        let main_cap = capacity_bytes.saturating_sub(small_cap);
+        let ghost_max_entries = (capacity_bytes / BLOCK_SIZE).max(64);
         Self {
-            state: RwLock::new(SieveCacheState {
-                map: ahash::AHashMap::new(),
-                nodes: std::collections::VecDeque::new(),
-                hand: 0,
-                current_bytes: 0,
-                capacity_bytes,
-            }),
+            map: DetMap::default(),
+            small: VecDeque::new(),
+            main: VecDeque::new(),
+            ghost: VecDeque::new(),
+            ghost_set: DetSet::default(),
+            small_bytes: 0,
+            main_bytes: 0,
+            small_cap,
+            main_cap,
+            capacity_bytes,
+            ghost_max_entries,
+        }
+    }
+
+    #[inline]
+    fn current_bytes(&self) -> usize {
+        self.small_bytes.saturating_add(self.main_bytes)
+    }
+
+    fn record_ghost(&mut self, key: (u64, u64)) {
+        if self.ghost_set.insert(key) {
+            self.ghost.push_back(key);
+            while self.ghost.len() > self.ghost_max_entries {
+                if let Some(old) = self.ghost.pop_front() {
+                    self.ghost_set.remove(&old);
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Entfernt einen Eintrag aus `Main` (Clock-Zweitchance). Liefert `true`, wenn ein
+    /// aktiver Eintrag aus `map` verdrängt wurde.
+    fn evict_from_main(&mut self) -> bool {
+        let max_steps = self.main.len().saturating_mul(4).saturating_add(4);
+        for _ in 0..max_steps {
+            let Some(node) = self.main.pop_front() else {
+                return false;
+            };
+            let is_live = self
+                .map
+                .get(&node.key)
+                .is_some_and(|slot| slot.queue == QueueKind::Main && Arc::ptr_eq(&slot.entry, &node));
+            if !is_live {
+                continue;
+            }
+            let f = node.freq.load(Ordering::Relaxed);
+            if f > 0 {
+                node.freq.store(f.saturating_sub(1), Ordering::Relaxed);
+                self.main.push_back(node);
+            } else {
+                self.map.remove(&node.key);
+                self.main_bytes = self.main_bytes.saturating_sub(node.value.len());
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Verarbeitet den Kopf der `Small`-Queue: bei `freq >= 1` Beförderung nach `Main`,
+    /// sonst Verdrängung inkl. Ghost-Vermerk.
+    fn evict_from_small(&mut self) -> bool {
+        let max_steps = self.small.len().saturating_add(2);
+        for _ in 0..max_steps {
+            let Some(node) = self.small.pop_front() else {
+                return false;
+            };
+            let is_live = self
+                .map
+                .get(&node.key)
+                .is_some_and(|slot| slot.queue == QueueKind::Small && Arc::ptr_eq(&slot.entry, &node));
+            if !is_live {
+                continue;
+            }
+            let len = node.value.len();
+            let f = node.freq.load(Ordering::Relaxed);
+            if f > 0 && self.main_cap >= len {
+                // Promotion: Small -> Main (freq zurücksetzen).
+                node.freq.store(0, Ordering::Relaxed);
+                self.small_bytes = self.small_bytes.saturating_sub(len);
+                self.main_bytes = self.main_bytes.saturating_add(len);
+                if let Some(slot) = self.map.get_mut(&node.key) {
+                    slot.queue = QueueKind::Main;
+                }
+                self.main.push_back(node);
+                while self.main_bytes > self.main_cap {
+                    if !self.evict_from_main() {
+                        break;
+                    }
+                }
+                return true;
+            } else {
+                self.map.remove(&node.key);
+                self.small_bytes = self.small_bytes.saturating_sub(len);
+                self.record_ghost(node.key);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn evict_one(&mut self) -> bool {
+        if (self.small_bytes > self.small_cap || self.main.is_empty()) && self.evict_from_small() {
+            return true;
+        }
+        if self.evict_from_main() {
+            return true;
+        }
+        self.evict_from_small()
+    }
+}
+
+impl BlockCacheBackend for S3FifoCacheBackend {
+    fn new(capacity_bytes: usize) -> Self {
+        Self {
+            state: RwLock::new(S3FifoState::new(capacity_bytes)),
         }
     }
 
@@ -64,10 +195,14 @@ impl BlockCacheBackend for SieveCacheBackend {
         let s = crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_BLOCK_CACHE, || {
             self.state.read()
         });
-        if let Some(node) = s.map.get(key) {
-            node.visited
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-            return Some(node.value.clone());
+        if let Some(slot) = s.map.get(key) {
+            let prev = slot.entry.freq.load(Ordering::Relaxed);
+            if prev < S3_FIFO_MAX_FREQ {
+                slot.entry
+                    .freq
+                    .store(prev.saturating_add(1), Ordering::Relaxed);
+            }
+            return Some(slot.entry.value.clone());
         }
         None
     }
@@ -80,57 +215,69 @@ impl BlockCacheBackend for SieveCacheBackend {
                 self.state.write()
             });
 
-        let was_present = if let Some(old_node) = s.map.remove(&key) {
-            s.current_bytes = s.current_bytes.saturating_sub(old_node.value.len());
+        let was_present = if let Some(old_slot) = s.map.remove(&key) {
+            let old_len = old_slot.entry.value.len();
+            match old_slot.queue {
+                QueueKind::Small => s.small_bytes = s.small_bytes.saturating_sub(old_len),
+                QueueKind::Main => s.main_bytes = s.main_bytes.saturating_sub(old_len),
+            }
             true
         } else {
             false
         };
 
-        // Evict existing entries before admitting `new_node` so a fresh block
-        // is never evicted during its own admission sweep.
-        while s.current_bytes.saturating_add(val_len) > s.capacity_bytes && !s.map.is_empty() {
-            if s.nodes.is_empty() {
+        if val_len > s.capacity_bytes {
+            return;
+        }
+
+        let in_ghost = s.ghost_set.remove(&key);
+        let admit_to_main = (was_present || in_ghost) && s.main_cap >= val_len;
+
+        // Bestehende Einträge verdrängen, bevor der neue Block aufgenommen wird.
+        let max_evictions = s.map.len().saturating_mul(2).saturating_add(8);
+        for _ in 0..max_evictions {
+            if s.current_bytes().saturating_add(val_len) <= s.capacity_bytes || s.map.is_empty() {
                 break;
             }
-
-            if s.hand >= s.nodes.len() {
-                s.hand = 0;
-            }
-
-            let hand = s.hand;
-            let Some(node) = s.nodes.get(hand).cloned() else {
-                s.hand = 0;
-                continue;
-            };
-
-            if s.map
-                .get(&node.key)
-                .is_some_and(|map_node| Arc::ptr_eq(map_node, &node))
-            {
-                if node.visited.load(std::sync::atomic::Ordering::Relaxed) {
-                    node.visited
-                        .store(false, std::sync::atomic::Ordering::Relaxed);
-                    s.hand += 1;
-                } else {
-                    s.map.remove(&node.key);
-                    s.current_bytes = s.current_bytes.saturating_sub(node.value.len());
-                    s.nodes.remove(hand);
-                }
-            } else {
-                s.nodes.remove(hand);
+            if !s.evict_one() {
+                break;
             }
         }
 
-        if val_len <= s.capacity_bytes {
-            let new_node = Arc::new(SieveNode {
+        if s.current_bytes().saturating_add(val_len) > s.capacity_bytes {
+            return;
+        }
+
+        let entry = Arc::new(S3FifoEntry {
+            key,
+            value,
+            freq: AtomicU8::new(0),
+        });
+        if admit_to_main {
+            s.map.insert(
                 key,
-                value,
-                visited: std::sync::atomic::AtomicBool::new(was_present),
-            });
-            s.map.insert(key, Arc::clone(&new_node));
-            s.nodes.push_back(new_node);
-            s.current_bytes = s.current_bytes.saturating_add(val_len);
+                MapSlot {
+                    entry: Arc::clone(&entry),
+                    queue: QueueKind::Main,
+                },
+            );
+            s.main.push_back(entry);
+            s.main_bytes = s.main_bytes.saturating_add(val_len);
+            while s.main_bytes > s.main_cap && s.main.len() > 1 {
+                if !s.evict_from_main() {
+                    break;
+                }
+            }
+        } else {
+            s.map.insert(
+                key,
+                MapSlot {
+                    entry: Arc::clone(&entry),
+                    queue: QueueKind::Small,
+                },
+            );
+            s.small.push_back(entry);
+            s.small_bytes = s.small_bytes.saturating_add(val_len);
         }
     }
 
@@ -148,7 +295,7 @@ impl BlockCacheBackend for SieveCacheBackend {
         crate::lsm::lock_order::ranked(crate::lsm::lock_order::RANK_BLOCK_CACHE, || {
             self.state.read()
         })
-        .current_bytes
+        .current_bytes()
     }
 
     #[inline]
@@ -171,14 +318,18 @@ impl BlockCacheBackend for SieveCacheBackend {
             .copied()
             .collect();
         for k in keys_to_remove {
-            if let Some(node) = s.map.remove(&k) {
-                s.current_bytes = s.current_bytes.saturating_sub(node.value.len());
+            if let Some(slot) = s.map.remove(&k) {
+                let len = slot.entry.value.len();
+                match slot.queue {
+                    QueueKind::Small => s.small_bytes = s.small_bytes.saturating_sub(len),
+                    QueueKind::Main => s.main_bytes = s.main_bytes.saturating_sub(len),
+                }
             }
         }
-        s.nodes.retain(|n| n.key.0 != file_id);
-        if s.hand >= s.nodes.len() {
-            s.hand = 0;
-        }
+        s.small.retain(|n| n.key.0 != file_id);
+        s.main.retain(|n| n.key.0 != file_id);
+        s.ghost.retain(|(fid, _)| *fid != file_id);
+        s.ghost_set.retain(|(fid, _)| *fid != file_id);
     }
 }
 
@@ -217,13 +368,13 @@ pub trait BlockCacheBackend: Send + Sync {
     fn evict_file(&self, file_id: u64);
 }
 
-pub type BlockCacheShard = SieveCacheBackend;
+pub type BlockCacheShard = S3FifoCacheBackend;
 
 pub struct BlockCache {
     shards: Vec<BlockCacheShard>,
     hash_builder: ahash::RandomState,
-    hits: std::sync::atomic::AtomicU64,
-    misses: std::sync::atomic::AtomicU64,
+    hits: AtomicU64,
+    misses: AtomicU64,
 }
 
 impl BlockCache {
@@ -240,8 +391,6 @@ impl BlockCache {
             .collect();
 
         // P28 / B11: Deterministic documented seeds for BlockCache shard hashing.
-        // Golden ratio & Pi fractional hex constants provide strong avalanche distribution
-        // across shards without non-deterministic entropy initialization.
         const BLOCK_CACHE_SEED_0: u64 = 0x9e37_79b9_7f4a_7c15;
         const BLOCK_CACHE_SEED_1: u64 = 0x243f_6a88_85a3_08d3;
         const BLOCK_CACHE_SEED_2: u64 = 0x1319_8a2e_0370_7344;
@@ -255,8 +404,8 @@ impl BlockCache {
                 BLOCK_CACHE_SEED_2,
                 BLOCK_CACHE_SEED_3,
             ),
-            hits: std::sync::atomic::AtomicU64::new(0),
-            misses: std::sync::atomic::AtomicU64::new(0),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
         }
     }
 
@@ -279,10 +428,9 @@ impl BlockCache {
             .shard(file_id, offset)
             .and_then(|s| s.get(&(file_id, offset)));
         if res.is_some() {
-            self.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.hits.fetch_add(1, Ordering::Relaxed);
         } else {
-            self.misses
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.misses.fetch_add(1, Ordering::Relaxed);
         }
         res
     }
@@ -313,13 +461,13 @@ impl BlockCache {
     /// Returns the total number of cache hits recorded.
     #[inline]
     pub fn hits(&self) -> u64 {
-        self.hits.load(std::sync::atomic::Ordering::Relaxed)
+        self.hits.load(Ordering::Relaxed)
     }
 
     /// Returns the total number of cache misses recorded.
     #[inline]
     pub fn misses(&self) -> u64 {
-        self.misses.load(std::sync::atomic::Ordering::Relaxed)
+        self.misses.load(Ordering::Relaxed)
     }
 
     /// Returns current memory usage in bytes across all shards.
@@ -341,10 +489,6 @@ impl BlockCache {
 }
 
 /// Binary search for a key index inside a SSTable data block.
-///
-/// Returns `Ok(Ok(index))` if the exact key is found, or `Ok(Err(index))`
-/// indicating the insertion index (lower-bound entry offset index) if not found.
-/// Exposed as `pub` for fuzz testing in `contextra-store-fuzz`.
 pub const SSTABLE_MAGIC_MFSX: u32 = 0x5853_464D; // "MFSX" in hex
 pub const SSTABLE_MAGIC_LEGACY: u32 = 0x4D46_5354; // "MFST" in hex
 
@@ -368,3 +512,78 @@ pub fn create_block_cache_with_shards(capacity_mb: usize, num_shards: usize) -> 
 
 /// Block size for SSTable data blocks (4KB).
 pub(super) const BLOCK_SIZE: usize = 4096;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn s3_fifo_resists_sequential_scan() {
+        // 100 KB Shard: ~10 KB Small, ~90 KB Main.
+        let cache = S3FifoCacheBackend::new(100 * 1024);
+        let block = Bytes::from(vec![0xABu8; 4096]);
+
+        // 10 heiße Blöcke (40 KB < Main 90 KB) einfügen und zweimal lesen,
+        // damit freq > 0 und sie bei Verdrängung aus Small nach Main befördert werden.
+        for i in 0..10u64 {
+            cache.insert((1, i * 4096), block.clone());
+            assert!(cache.get(&(1, i * 4096)).is_some());
+            assert!(cache.get(&(1, i * 4096)).is_some());
+        }
+
+        // Sequenzieller Scan mit 120 One-Hit-Wonders (480 KB ≈ 5x Kapazität).
+        for i in 0..120u64 {
+            cache.insert((2, i * 4096), block.clone());
+        }
+
+        let survived = (0..10u64)
+            .filter(|i| cache.get(&(1, i * 4096)).is_some())
+            .count();
+        assert!(
+            survived >= 8,
+            "S3-FIFO muss Hot-Set gegen sequenziellen Scan schützen, überlebt: {survived}/10"
+        );
+        assert!(cache.current_bytes() <= cache.capacity_bytes());
+    }
+
+    #[test]
+    fn s3_fifo_ghost_promotes_to_main() {
+        // 40 KB Shard: 4 KB Small (1 Block), 36 KB Main (9 Blöcke).
+        let cache = S3FifoCacheBackend::new(40 * 1024);
+        let block = Bytes::from(vec![0xCDu8; 4096]);
+
+        // Block A in Small einfügen, dann Cache über Kapazität füllen (11 Blöcke),
+        // sodass A ohne Hit aus Small in Ghost verdrängt wird.
+        cache.insert((1, 0), block.clone());
+        for i in 1..12u64 {
+            cache.insert((1, i * 4096), block.clone());
+        }
+        assert!(cache.get(&(1, 0)).is_none(), "A sollte in Ghost verdrängt sein");
+
+        // Erneutes Einfügen von A erkennt Ghost-Treffer -> direkte Aufnahme in Main.
+        cache.insert((1, 0), block.clone());
+
+        // Scan über 20 weitere Blöcke darf A in Main nicht verdrängen.
+        for i in 10..30u64 {
+            cache.insert((9, i * 4096), block.clone());
+        }
+        assert!(
+            cache.get(&(1, 0)).is_some(),
+            "Ghost-beförderter Block A muss in Main gegen Scan überleben"
+        );
+    }
+
+    #[test]
+    fn s3_fifo_respects_capacity_and_evict_file() {
+        let cache = S3FifoCacheBackend::new(16 * 1024);
+        let block = Bytes::from(vec![0x55u8; 4096]);
+        for i in 0..10u64 {
+            cache.insert((7, i * 4096), block.clone());
+            assert!(cache.current_bytes() <= cache.capacity_bytes());
+        }
+        assert!(cache.len() > 0);
+        cache.evict_file(7);
+        assert_eq!(cache.len(), 0);
+        assert_eq!(cache.current_bytes(), 0);
+    }
+}

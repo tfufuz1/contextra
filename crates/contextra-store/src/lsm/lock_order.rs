@@ -13,7 +13,7 @@
 //! | 600 | [`RANK_SSTABLES_RWLOCK`] | `LsmStorage::sstables` |
 //! | 700 | [`RANK_MEMTABLE_SHARDS`] | `MemTable::shards` |
 //! | 800 | [`RANK_MANIFEST_MUTEX`] | `Manifest::operation_lock` |
-//! | 950 | [`RANK_BLOCK_CACHE`] | `SieveCacheBackend::state` |
+//! | 950 | [`RANK_BLOCK_CACHE`] | `S3FifoCacheBackend::state` |
 //! | 960 | [`RANK_ERASURE_GATE`] | `StoreGate::snap` |
 //! | 970 | [`RANK_SNAPSHOT_REGISTRY`] | `SnapshotRegistry::active` |
 //!

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Contextra ist eine lokale, eingebettete Wissens- und Retrieval-Engine in Rust (Bibliothek `contextra`, Binary `contextra` mit CLI und Stdio-MCP-Server). Projektsprache in Code-Kommentaren, Doku und Commits ist Deutsch.
+Contextra ist eine lokale, eingebettete Wissens-, Retrieval- und Physical-AI-Langzeitgedächtnis-Engine in Rust (Bibliothek `contextra`, Binary `contextra` mit CLI und Stdio-MCP-Server; ab 1.1 C-ABI `contextra-ffi`). Projektsprache in Code-Kommentaren, Doku und Commits ist Deutsch.
 
 ## Git-Workflow
 
@@ -20,13 +20,13 @@ Wer hier arbeitet, entscheidet selbst, wenn es dem Produkt hilft. Das gilt auch 
 
 Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 
-1. [`docs/SPEC.md`](docs/SPEC.md) (v7.2) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag.
-2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 17) — Index, eine Datei je Entscheidung ab `D-180` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
+1. [`docs/SPEC.md`](docs/SPEC.md) (v8.0) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (Dual-Purpose: DSGVO-RAG + Physical AI auf einem Kern).
+2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 19) — Index, eine Datei je Entscheidung ab `D-180` bis `D-204` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
 3. [`capabilities.toml`](capabilities.toml) — Ringe und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
 4. `BACKLOG.md` je Crate — offene Arbeit dieses Crates; [`BACKLOG.md`](BACKLOG.md) der Wurzel — Regeln, Verträge über mehrere Crates (`D-194`). Keine `PLAN.md` oder `HANDOFF.md`.
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
 6. Beschreibend: `README.md` (Wurzel und je Crate), `tools/README.md`.
-7. Informativ: `docs/langfristig/` (der Robotik-Entwurf „v8“ ist nicht normativ), `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
+7. Informativ: `docs/physical-ai/` (historische Recherchen & Audit-Vorlagen, vollständig in `docs/SPEC.md` v8.0 konsolidiert), `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
 
 **Aktualisierungsregel:** Keine neuen `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen. Offene Arbeit gehört ausschließlich in die `BACKLOG.md` des betroffenen Crates. Nach Änderungen an `Cargo.toml` oder `capabilities.toml` immer `python3 tools/extract/generate_workspace_map.py` ausführen.
 
@@ -74,10 +74,10 @@ Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-b
 
 ## Architektur (Kurzfassung)
 
-- **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys` und `contextra-simd`.
-- **Schreib- und Speicherpfad (`SPEC §5`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `ChunkSlot`, `VisTable`, `CSG2`-Segmente, `STORE_FORMAT = 8`). Kein `begin_transaction`-Altpfad mehr in `engine/src`.
-- **Robotik / Physical AI (`SPEC §8`, `D-180`):** Verträge für Frist, Beobachtungen, Herkunft, C-ABI und Schlüsselquelle sind **Soll**, überwiegend für 1.1 (`D-195`), Umsetzung siehe Verträge in `BACKLOG.md`.
-- **Löschsemantik (`D-01`, `D-34`, `D-158`):** `delete` (Bibliothek/MCP) ist Retire; physisch entfernt wird erst über `erase(…, Purged)` bzw. CLI `contextra delete`. Garantiegrenze nach `SPEC §5.2` beachten.
+- **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys`, `contextra-simd` (und ab 1.1 `contextra-ffi`).
+- **Schreib- und Speicherpfad (`SPEC §5`, `D-201`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `ChunkSlot`, `VisTable`, `CSG2`-Segmente, `STORE_FORMAT = 8`; kein 2PC/`TxBuffer`/SSI). Standard-Lesepfad wird `O_DIRECT` + S3-FIFO (`D-196`).
+- **Dual-Purpose & EPAG (`SPEC §2–§8`, `D-180`, `D-200`):** B2B-DSGVO-RAG und Physical AI teilen sich denselben Kern über vier kanonische Nähte (`CommitApplier`+`_ctx.`, `QueryScope`+`SearchBudget`, `ErasureLayer`+`LayerScanner`, `I-FAS-2`-Sub-Handles). Historische Algorithmen werden strikt per EPAG wiederhergestellt; adaptive Module (`contextra-adapt`, 1.2) unterliegen der Schattenpflicht (`INV-ROB-8`).
+- **Löschsemantik (`D-01`, `D-34`, `D-158`, `D-203`):** `delete` ist überall (Rust-API, MCP, künftig CLI) logisches Ausblenden (`Retired`); physische Bereinigung erfolgt über `erase(…, Purged)` (CLI: `contextra erase --stage purged`; der 0.x-Befehl `contextra delete` wird vor 1.0 als eindeutiges `contextra erase` vereinheitlicht). Kombiniert mit getrenntem Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`) und zweistufigem `verify-erased`; `LegalHold` → `Restricted` + `Hold-DEK`. Garantiegrenze nach `SPEC §9.2` beachten.
 
 ## Harte Code-Regeln (SPEC §4)
 

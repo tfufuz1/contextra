@@ -911,9 +911,49 @@ async fn test_block_cache_32_concurrent_readers_hotset_latency() {
 
     let ns_per_op = elapsed.as_nanos() as f64 / total_reads as f64;
     println!(
-            "[BlockCache Benchmark] 32 concurrent readers hot-set: {} total ops in {:?}, avg {:.2} ns/op (backend=SieveCacheBackend)",
+            "[BlockCache Benchmark] 32 concurrent readers hot-set: {} total ops in {:?}, avg {:.2} ns/op (backend=S3FifoCacheBackend)",
             total_reads,
             elapsed,
             ns_per_op,
         );
+}
+
+#[tokio::test]
+async fn b501_default_sstable_uses_pread_not_mmap() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("b501_pread.sst");
+    let mut builder = SstableBuilder::create(&path).await.expect("create");
+    builder
+        .add(b"k1", b"v1", 1, 1)
+        .await
+        .expect("add");
+    builder.finish().await.expect("finish");
+
+    let bc = create_block_cache(1);
+    let reader = SstableReader::open(&path, Arc::clone(&bc))
+        .await
+        .expect("open default");
+    assert!(
+        !reader.is_memory_mapped(),
+        "D-196 / B-501: Default-Lesepfad darf keine SSTable per mmap abbilden"
+    );
+    let val = reader.get(b"k1").await.expect("get");
+    assert_eq!(val.map(|(v, _, _)| v), Some(Bytes::from_static(b"v1")));
+
+    #[cfg(all(unix, not(miri)))]
+    {
+        let mapped = SstableReader::open_with_vfs_opts(
+            &path,
+            bc,
+            None,
+            Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
+            true,
+        )
+        .await
+        .expect("open opt-in mmap");
+        assert!(
+            mapped.is_memory_mapped(),
+            "Opt-in use_mmap=true sollte auf Unix per mmap abbilden"
+        );
+    }
 }
