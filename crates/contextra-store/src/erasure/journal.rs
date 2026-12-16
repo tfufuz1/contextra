@@ -1276,6 +1276,19 @@ impl Journal {
             }
         }
 
+        // Ein beschädigtes Längenfeld sieht aus wie ein abgerissener Tail. Liegt dahinter
+        // noch ein gültiger Frame, würde die Kürzung bestätigte Datensätze vernichten.
+        if torn_tail_truncated
+            && contains_valid_frame(bytes.get(pos..).unwrap_or(&[]), max_plan_bytes)
+        {
+            return Ok(JournalOpenResult {
+                journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
+                records: Vec::new(),
+                torn_tail_truncated: false,
+                corrupt: true,
+            });
+        }
+
         let valid_end = pos as u64;
         let io_c = io.clone();
         let path_c = path.clone();
@@ -1597,6 +1610,31 @@ impl Journal {
     }
 }
 
+/// Sucht an jeder Position hinter dem Bruch nach einem vollständigen Frame mit passender
+/// CRC und dekodierbarem Inhalt. Position 0 ist der bereits verworfene Frame selbst.
+fn contains_valid_frame(tail: &[u8], max_plan_bytes: u32) -> bool {
+    (1..tail.len()).any(|start| {
+        let Some(rest) = tail.get(start..) else {
+            return false;
+        };
+        let Some((len_arr, rest)) = rest.split_first_chunk::<4>() else {
+            return false;
+        };
+        let body_len = u32::from_le_bytes(*len_arr);
+        if body_len == 0 || body_len > max_plan_bytes {
+            return false;
+        }
+        let Some((crc_arr, rest)) = rest.split_first_chunk::<4>() else {
+            return false;
+        };
+        let Some(body) = rest.get(..body_len as usize) else {
+            return false;
+        };
+        crc32fast::hash(body) == u32::from_le_bytes(*crc_arr)
+            && JournalRecord::decode_body(body).is_ok()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1825,6 +1863,104 @@ mod tests {
             .unwrap();
         assert!(res_corrupt.corrupt);
         assert!(res_corrupt.journal.is_poisoned());
+    }
+
+    /// TST-STORE-JRN-4: Ein Einzelbitflip in einem Frame vor dem letzten darf bestätigte
+    /// Folgeframes weder still verwerfen noch ihre Bytes von der Platte kürzen.
+    #[tokio::test]
+    async fn test_jrn_4_bitflip_vor_dem_letzten_frame_verwirft_nichts_still() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = crate::io_seam::StoreEnv::system().io;
+        let id = sample_id(0x04);
+        let soll = vec![
+            JournalRecord::GateIntent { id, ts: 10 },
+            JournalRecord::PurgeStart { id, ts: 20 },
+            JournalRecord::PurgeStart { id, ts: 30 },
+            JournalRecord::PurgeStart { id, ts: 40 },
+        ];
+        let mut enden = vec![JOURNAL_HEADER_LEN];
+        {
+            let mut j = Journal::open(io.clone(), dir.path().to_path_buf(), 4096, 1024 * 1024)
+                .await
+                .unwrap()
+                .journal;
+            for r in &soll {
+                j.append_batch(std::slice::from_ref(r)).await.unwrap();
+                enden.push(j.offset() as usize);
+            }
+        }
+        let log_path = dir.path().join(JOURNAL_FILE_NAME);
+        let original = std::fs::read(&log_path).unwrap();
+        let letzter_start = enden[enden.len() - 2];
+
+        let mut verstoesse = Vec::new();
+        for offset in JOURNAL_HEADER_LEN..letzter_start {
+            for bit in 0..8 {
+                let mut data = original.clone();
+                data[offset] ^= 1 << bit;
+                std::fs::write(&log_path, &data).unwrap();
+                let res = Journal::open(io.clone(), dir.path().to_path_buf(), 4096, 1024 * 1024)
+                    .await
+                    .unwrap();
+                drop(res.journal);
+                if !res.corrupt || std::fs::read(&log_path).unwrap() != data {
+                    verstoesse.push((offset, bit, res.corrupt, res.records.len()));
+                }
+            }
+        }
+        assert!(
+            verstoesse.is_empty(),
+            "{} Flips nicht als Korruption erkannt (offset, bit, corrupt, records): {:?}",
+            verstoesse.len(),
+            verstoesse.iter().take(8).collect::<Vec<_>>()
+        );
+    }
+
+    /// TST-STORE-JRN-6: Schnitt an jedem Byte des letzten Frames heilt als Torn Tail,
+    /// mit und ohne vorallokierten Nullbereich dahinter.
+    #[tokio::test]
+    async fn test_jrn_6_schnitt_an_jedem_byte_des_letzten_frames_heilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = crate::io_seam::StoreEnv::system().io;
+        let id = sample_id(0x06);
+        let soll = vec![
+            JournalRecord::GateIntent { id, ts: 10 },
+            JournalRecord::PurgeStart { id, ts: 20 },
+            JournalRecord::PurgeStart { id, ts: 30 },
+        ];
+        let mut enden = Vec::new();
+        {
+            let mut j = Journal::open(io.clone(), dir.path().to_path_buf(), 512, 1024 * 1024)
+                .await
+                .unwrap()
+                .journal;
+            for r in &soll {
+                j.append_batch(std::slice::from_ref(r)).await.unwrap();
+                enden.push(j.offset() as usize);
+            }
+        }
+        let log_path = dir.path().join(JOURNAL_FILE_NAME);
+        let original = std::fs::read(&log_path).unwrap();
+        let (start, ende) = (enden[1], enden[2]);
+
+        for schnitt in start..ende {
+            let mit_nullen = {
+                let mut d = original.clone();
+                d[schnitt..].fill(0);
+                d
+            };
+            for data in [original[..schnitt].to_vec(), mit_nullen] {
+                std::fs::write(&log_path, &data).unwrap();
+                let res = Journal::open(io.clone(), dir.path().to_path_buf(), 512, 1024 * 1024)
+                    .await
+                    .unwrap();
+                assert!(!res.corrupt, "Schnitt bei {schnitt}");
+                // Fehlende Endbytes, die ohnehin 0x00 sind, stellt das Padding wieder her.
+                let unveraendert = data.get(start..ende) == original.get(start..ende);
+                let erwartet = if unveraendert { &soll[..] } else { &soll[..2] };
+                assert_eq!(res.records, erwartet, "Schnitt bei {schnitt}");
+            }
+        }
     }
 
     /// TST-STORE-JRN-5: Rollover/Verdichtung entfernt Zielbytes (Plan-Blob) nach Completed.
