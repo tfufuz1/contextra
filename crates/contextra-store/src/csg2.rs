@@ -827,6 +827,13 @@ pub fn decode_csg2_text_with_fp(
     Ok((hdr, fp, dl, postings))
 }
 
+/// Reservierung für `count` Einträge, begrenzt durch die verbleibenden Bytes: Ein Zähler von
+/// der Platte darf keine Allokation erzwingen, die der Rumpf nicht füllen kann.
+fn reservierung(count: u32, payload: &[u8], pos: usize, min_bytes: usize) -> usize {
+    let passend = payload.len().saturating_sub(pos) / min_bytes;
+    usize::try_from(count).map_or(passend, |n| n.min(passend))
+}
+
 /// Dekodiert einen `CSG2`-Textcontainer.
 pub fn decode_csg2_text(
     bytes: Bytes,
@@ -845,7 +852,7 @@ pub fn decode_csg2_text(
     let mut pos = 0usize;
     let dl_count = read_u32(&payload, pos, file, 0)?;
     pos += 4;
-    let mut doc_lengths = Vec::with_capacity(usize::try_from(dl_count).unwrap_or(0));
+    let mut doc_lengths = Vec::with_capacity(reservierung(dl_count, &payload, pos, 8));
     for _ in 0..dl_count {
         let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
         pos += 4;
@@ -855,7 +862,7 @@ pub fn decode_csg2_text(
     }
     let term_count = read_u32(&payload, pos, file, 0)?;
     pos += 4;
-    let mut postings = Vec::with_capacity(usize::try_from(term_count).unwrap_or(0));
+    let mut postings = Vec::with_capacity(reservierung(term_count, &payload, pos, 8));
     for _ in 0..term_count {
         let tlen = usize::try_from(read_u32(&payload, pos, file, 0)?)
             .map_err(|_| corrupt(file, 0, "term len overflow"))?;
@@ -869,7 +876,7 @@ pub fn decode_csg2_text(
             .to_string();
         let plist_len = read_u32(&payload, pos, file, 0)?;
         pos += 4;
-        let mut list = Vec::with_capacity(usize::try_from(plist_len).unwrap_or(0));
+        let mut list = Vec::with_capacity(reservierung(plist_len, &payload, pos, 8));
         for _ in 0..plist_len {
             let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
             pos += 4;
@@ -949,7 +956,7 @@ pub fn decode_csg2_vis(
     let mut pos = 0usize;
     let count = read_u32(&payload, pos, file, 0)?;
     pos += 4;
-    let mut out = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+    let mut out = Vec::with_capacity(reservierung(count, &payload, pos, 20));
     for _ in 0..count {
         let slot = ChunkSlot(read_u32(&payload, pos, file, 0)?);
         pos += 4;

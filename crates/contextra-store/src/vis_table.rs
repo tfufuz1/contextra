@@ -87,14 +87,14 @@ pub fn decode_vis_table_snapshot(data: &[u8]) -> Result<Vec<DecodedVisCollection
 
     let ccount = usize::try_from(take_u32(&mut pos)?)
         .map_err(|_| ContextraError::Serialization("vtab ccount".into()))?;
-    let mut out = Vec::with_capacity(ccount);
+    let mut out = Vec::with_capacity(ccount.min(body.len().saturating_sub(pos) / 24));
     for _ in 0..ccount {
         let tenant = TenantId(take_u64(&mut pos)?);
         let col = CatalogColId(take_u32(&mut pos)?);
         let gen = GenerationId(take_u64(&mut pos)?);
         let ecount = usize::try_from(take_u32(&mut pos)?)
             .map_err(|_| ContextraError::Serialization("vtab ecount".into()))?;
-        let mut entries = Vec::with_capacity(ecount);
+        let mut entries = Vec::with_capacity(ecount.min(body.len().saturating_sub(pos) / 20));
         for _ in 0..ecount {
             let slot = ChunkSlot(take_u32(&mut pos)?);
             let ins = ins_from_wire(take_u64(&mut pos)?);
