@@ -89,6 +89,7 @@ from bench_lib import (  # noqa: E402
     TelemetryWindow,
     detect_recommended_profile,
     e2e_bin_path,
+    cargo_version_matches_pin,
     ensure_local_toolchain,
     grade_quality,
     probe_swap_activity,
@@ -450,6 +451,9 @@ def step_rust(ctx: Ctx, step: Step):
     Path(step.log).write_text("\n".join(log))
     if rc2 != 0:
         return "FAIL", f"cargo mit Pin {pin} nicht nutzbar: {(e2 or err).strip().splitlines()[-1:]}"
+    if not cargo_version_matches_pin(v, pin):
+        return "FAIL", (f"cargo meldet {v.strip()}, Pin ist {pin}: vermutlich ein cargo ohne rustup-Proxy im PATH "
+                        f"(rust-toolchain.toml greift dort nicht). Bitte rustup-cargo voranstellen.")
     return "PASS", f"{v.strip()} | Pin {pin}"
 
 
@@ -2335,7 +2339,9 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
         detail = (f"{len(acc)} Tests ({label}), {red} rot, {flaky_total} flaky gesamt, {len(hangs)} Hang/Timeout/Crash"
                   + (f" [{'nextest' if use_nextest else 'cargo'}{' +fast-build' if fast_build else ''}]")
                   + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else ""))
-        bad = red or hangs or rc_bad or unresolved or incomplete or (not acc and label != "ign")
+        # excluded/feature_fallback_fail: Ziele liefen in diesem Lauf nicht; wie in make_stress als FAIL werten (sonst stille Luecke).
+        bad = (red or hangs or rc_bad or unresolved or incomplete or excluded or feature_fallback_fail
+               or (not acc and label != "ign"))
         return ("FAIL" if bad else "PASS"), detail
     return fn
 

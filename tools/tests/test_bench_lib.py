@@ -138,5 +138,41 @@ class AtomicAndCompareTest(unittest.TestCase):
             self.assertTrue((base / "cmp.md").is_file())
 
 
+class CargoPinRegressionTest(unittest.TestCase):
+    """Befund B-1: lokale cargo-Version muss zum Pin passen (vorher wurde jede cargo akzeptiert)."""
+
+    def test_exact_pin_matches(self):
+        from bench_lib.workspace import cargo_version_matches_pin
+        self.assertTrue(cargo_version_matches_pin("cargo 1.89.0 (c24e10642 2025-06-23)", "1.89.0"))
+        self.assertTrue(cargo_version_matches_pin("cargo 1.89.0 (x)", "1.89"))
+
+    def test_mismatch_is_rejected(self):
+        from bench_lib.workspace import cargo_version_matches_pin
+        self.assertFalse(cargo_version_matches_pin("cargo 1.70.0 (FAKE)", "1.89.0"))
+        self.assertFalse(cargo_version_matches_pin("cargo 1.89.1 (x)", "1.89.0"))
+        self.assertFalse(cargo_version_matches_pin("kein cargo", "1.89.0"))
+
+    def test_non_numeric_pin_is_not_checked(self):
+        from bench_lib.workspace import cargo_version_matches_pin
+        self.assertTrue(cargo_version_matches_pin("cargo 1.70.0", "stable"))
+
+    def test_ensure_local_toolchain_rejects_wrong_cargo(self):
+        import os
+        import stat
+        from bench_lib.workspace import ensure_local_toolchain
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.89.0"\n')
+            fake = root / "bin"
+            fake.mkdir()
+            cargo = fake / "cargo"
+            cargo.write_text("#!/bin/sh\necho 'cargo 1.70.0 (FAKE)'\n")
+            cargo.chmod(cargo.stat().st_mode | stat.S_IEXEC)
+            with mock.patch("pathlib.Path.home", return_value=root):
+                ok, info = ensure_local_toolchain(root, {"PATH": str(fake) + os.pathsep + "/usr/bin:/bin"})
+            self.assertFalse(ok, info)
+            self.assertIn("1.89.0", info)
+
+
 if __name__ == "__main__":
     unittest.main()

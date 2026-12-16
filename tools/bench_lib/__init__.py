@@ -50,6 +50,7 @@ from .workspace import (
     E2E_BIN_CMD,
     E2E_CRATE,
     add_cargo_to_path,
+    cargo_version_matches_pin,
     classify_bench,
     e2e_bin_path,
     ensure_local_toolchain,

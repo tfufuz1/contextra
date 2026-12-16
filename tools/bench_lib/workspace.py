@@ -55,6 +55,21 @@ def toolchain_pin(root: Path) -> str:
     return m.group(1) if m else "stable"
 
 
+def cargo_version_matches_pin(cargo_v: str, pin: str) -> bool:
+    """True, wenn `cargo -V` exakt die im Pin genannte Version meldet.
+
+    Nicht-numerische Pins (z. B. `stable`) lassen sich nicht vergleichen und gelten als passend;
+    das ist der einzige Fall, in dem die Prüfung nichts garantiert (siehe Bericht, Befund B-1).
+    """
+    if not re.fullmatch(r"\d+\.\d+(\.\d+)?", pin):
+        return True
+    m = re.match(r"cargo (\d+\.\d+\.\d+)", cargo_v.strip())
+    if not m:
+        return False
+    want = pin if pin.count(".") == 2 else pin + ".0"
+    return m.group(1) == want
+
+
 def add_cargo_to_path(env: dict[str, str]) -> None:
     cb = str(Path.home() / ".cargo" / "bin")
     parts = env.get("PATH", "").split(":")
@@ -78,6 +93,8 @@ def ensure_local_toolchain(root: Path, env: dict[str, str]) -> tuple[bool, str]:
             timeout=30,
         )
         if p.returncode == 0 and p.stdout.strip():
+            if not cargo_version_matches_pin(p.stdout, pin):
+                return False, f"cargo-Version passt nicht zum Pin: {p.stdout.strip()} (erwartet {pin})"
             return True, f"{p.stdout.strip()} | Pin {pin}"
         return False, (p.stderr or p.stdout).strip()[:200]
     except (subprocess.SubprocessError, OSError) as exc:
