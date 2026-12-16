@@ -21,7 +21,7 @@ use std::sync::Mutex as StdMutex;
 const DIM: u32 = 4;
 
 #[derive(Default)]
-struct MiniApplier {
+pub(super) struct MiniApplier {
     slots: StdMutex<BTreeMap<u32, (u64, Vec<f32>)>>,
     applied: StdMutex<u64>,
 }
@@ -88,7 +88,7 @@ impl CommitApplier for MiniApplier {
     }
 }
 
-async fn setup_collection(store: &LsmStorage) {
+pub(super) async fn setup_collection(store: &LsmStorage) {
     let c = store
         .submit_commit(CommitRequest::CreateCollection {
             tenant: TenantId::SYSTEM,
@@ -107,7 +107,7 @@ async fn setup_collection(store: &LsmStorage) {
     assert!(matches!(b, CommitOutcome::Committed(_)), "{b:?}");
 }
 
-async fn put_slot(store: &LsmStorage, slot: u32) {
+pub(super) async fn put_slot(store: &LsmStorage, slot: u32) {
     let o = store
         .submit_commit(CommitRequest::SubmitBatch {
             ops: vec![StagedOp::PutChunk {

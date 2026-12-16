@@ -30,6 +30,8 @@ mod commit_tests;
 #[cfg(test)]
 mod flush_tests;
 #[cfg(test)]
+mod merge_restart_tests;
+#[cfg(test)]
 mod mvcc_tests;
 #[cfg(test)]
 mod recovery_tests;
