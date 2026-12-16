@@ -329,7 +329,7 @@ impl LsmStorage {
 
         let erasure_cfg = crate::erasure::StoreErasureConfig::for_data_dir(&config.path);
         let key_source = crate::key_source::OsKeyMaterialSource;
-        let (erasure_kernel, mut erasure_boot_report) =
+        let (erasure_kernel, mut erasure_boot_report, erasure_temp_paths) =
             crate::erasure::StoreErasureKernel::open_early(
                 erasure_cfg,
                 config.path.clone(),
@@ -352,6 +352,14 @@ impl LsmStorage {
         erasure
             .pending_ref()
             .attach_manifest(Arc::clone(&manifest))?;
+        if !erasure_boot_report.fail_closed {
+            erasure_boot_report.pending_deleted = erasure
+                .boot_cleanup(&erasure_temp_paths)
+                .await
+                .map_err(|e| {
+                    ContextraError::Storage(format!("Erasure kernel open failed: {e}").into())
+                })?;
+        }
 
         let (
             valid_manifest_sstables,

@@ -391,8 +391,8 @@ impl StoreErasureKernel {
     /// Bei korruptem Journal startet der Kernel im Fail-Closed-Modus (`BootReport::fail_closed = true`).
     ///
     /// # Crash
-    /// Schneidet unvollständige Tail-Frames ab (CP-13) und bereinigt verwaiste Temp-Dateien (CP-15)
-    /// sowie ausstehende Löschungen aus `pending-delete.list` (CP-17, CP-18).
+    /// Schneidet unvollständige Tail-Frames ab (CP-13). Löscht keine Dateien: verwaiste Temp-Dateien
+    /// gehen als Pfadliste zurück und werden mit [`Self::boot_cleanup`] abgeräumt.
     pub(crate) async fn open_early(
         cfg: StoreErasureConfig,
         data_dir: PathBuf,
@@ -400,7 +400,7 @@ impl StoreErasureKernel {
         health: Arc<crate::lsm::health::HealthState>,
         clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
         key_source: &dyn KeyMaterialSource,
-    ) -> Result<(Self, BootReport), ErasureError> {
+    ) -> Result<(Self, BootReport, Vec<PathBuf>), ErasureError> {
         // Alt-Verzeichnis-Kompatibilität (SPEC §5.5): altes ledger.log protokollieren und ignorieren.
         let legacy_ledger = cfg.dir.join("ledger.log");
         if io.exists(&legacy_ledger).await.unwrap_or(false) {
@@ -486,16 +486,12 @@ impl StoreErasureKernel {
                 pending_deleted: 0,
                 orphans: Vec::new(),
             };
-            return Ok((kernel, report));
+            return Ok((kernel, report, Vec::new()));
         }
 
-        // Temp-Dateien aus TempFile-Frames über Pending-Delete bereinigen (§5.4.7, CP-15)
+        // Hier wird nichts gelöscht: Ohne angehängtes Manifest kennt `drain_pending` keine
+        // referenzierten Dateien (B-511). Siehe `boot_cleanup`.
         let temp_paths = collect_temp_file_paths(&data_dir, &j_open.records);
-        let mut pending_deleted = pending.drain_pending().await?;
-        if !temp_paths.is_empty() {
-            let rm_tmp = pending.remove_after_commit(&temp_paths).await?;
-            pending_deleted = pending_deleted.saturating_add(rm_tmp);
-        }
 
         // Gate für jeden aktiven Auftrag ab GateIntent laden (§5.4.4)
         let mut gate_jobs = Vec::new();
@@ -555,10 +551,23 @@ impl StoreErasureKernel {
             fail_closed: false,
             jobs_open,
             torn_tail_truncated: j_open.torn_tail_truncated,
-            pending_deleted,
+            pending_deleted: 0,
             orphans: Vec::new(),
         };
-        Ok((kernel, report))
+        Ok((kernel, report, temp_paths))
+    }
+
+    /// Arbeitet `pending-delete.list` und die Temp-Dateien aus `TempFile`-Frames ab
+    /// (§5.4.7, CP-15, CP-17, CP-18) und liefert die Zahl der entfernten Dateien.
+    ///
+    /// Erst nach `attach_manifest` aufrufen: Nur dann bleiben vom Manifest referenzierte
+    /// Dateien auch bei einem veralteten Listeneintrag erhalten (B-511).
+    pub(crate) async fn boot_cleanup(&self, temp_paths: &[PathBuf]) -> Result<u32, ErasureError> {
+        let mut deleted = self.pending.drain_pending().await?;
+        if !temp_paths.is_empty() {
+            deleted = deleted.saturating_add(self.pending.remove_after_commit(temp_paths).await?);
+        }
+        Ok(deleted)
     }
 
     pub(crate) fn attach_deps(&self, deps: StoreDeps) {

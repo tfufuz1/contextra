@@ -420,3 +420,114 @@ async fn p1_stage2_drain_pending_skips_manifest_referenced_file() {
     );
     store.close().await.unwrap();
 }
+
+/// Schreibt eine gültige `pending-delete.list` mit genau einem Eintrag, wie sie ein Vorlauf
+/// hinterlassen kann.
+fn write_pending_list(data_dir: &std::path::Path, name: &str) {
+    let mut buf = b"CTXPDL01".to_vec();
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&u16::try_from(name.len()).unwrap().to_le_bytes());
+    buf.extend_from_slice(name.as_bytes());
+    let crc = crc32fast::hash(&buf);
+    buf.extend_from_slice(&crc.to_le_bytes());
+    let dir = crate::erasure::StoreErasureConfig::for_data_dir(data_dir).dir;
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("pending-delete.list"), buf).unwrap();
+}
+
+async fn boot_drain_keeps_referenced(pick_sstable: bool) {
+    let dir = TempDir::new().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let store = LsmStorage::open_with_applier(cfg.clone(), Arc::new(MiniApplier::default()))
+        .await
+        .unwrap();
+    store.set_segment_merge_paused(true);
+    setup_collection(&store).await;
+    put_slot(&store, 0).await;
+    store.force_flush().await.unwrap();
+
+    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+    let referenced = if pick_sstable {
+        let path = snap
+            .live()
+            .keys()
+            .next()
+            .expect("mindestens eine SSTable im Manifest")
+            .to_path_buf();
+        path.file_name().unwrap().to_str().unwrap().to_owned()
+    } else {
+        snap.latest_artifacts()
+            .segments
+            .first()
+            .expect("mindestens ein Segment im Manifest")
+            .file
+            .clone()
+    };
+    drop(snap);
+    store.close().await.unwrap();
+    drop(store);
+
+    let referenced_path = dir.path().join(&referenced);
+    let before = std::fs::read(&referenced_path).unwrap();
+    write_pending_list(dir.path(), &referenced);
+
+    let reopened = LsmStorage::open_with_applier(cfg, Arc::new(MiniApplier::default())).await;
+    assert!(
+        std::fs::read(&referenced_path).ok() == Some(before),
+        "Boot-Drain hat die Manifest-referenzierte Datei {referenced} gelöscht oder verändert"
+    );
+    let store = reopened.unwrap();
+    assert!(
+        store
+            .flush_ctx
+            .erasure
+            .pending_ref()
+            .snapshot_entries()
+            .await
+            .is_empty(),
+        "veralteter Eintrag muss nach dem Öffnen aus pending-delete.list bereinigt sein"
+    );
+    store.close().await.unwrap();
+}
+
+/// B-511: Der Abbau beim Öffnen darf erst mit geladenem Manifest laufen (CSG2-Segment).
+#[tokio::test]
+async fn b511_boot_drain_keeps_manifest_referenced_segment() {
+    boot_drain_keeps_referenced(false).await;
+}
+
+/// B-511: wie oben, für eine SSTable aus `live()`.
+#[tokio::test]
+async fn b511_boot_drain_keeps_manifest_referenced_sstable() {
+    boot_drain_keeps_referenced(true).await;
+}
+
+/// B-511, Gegenprobe: Ein nicht referenzierter Eintrag wird beim Öffnen weiterhin gelöscht
+/// und im `BootReport` gezählt (CP-17).
+#[tokio::test]
+async fn b511_boot_drain_removes_unreferenced_entry() {
+    let dir = TempDir::new().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    let store = LsmStorage::open_with_applier(cfg.clone(), Arc::new(MiniApplier::default()))
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+    drop(store);
+
+    let orphan = dir.path().join("sst-99999999999999999999-999999.old");
+    std::fs::write(&orphan, b"alt").unwrap();
+    write_pending_list(dir.path(), "sst-99999999999999999999-999999.old");
+
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(MiniApplier::default()))
+        .await
+        .unwrap();
+    assert!(!orphan.exists());
+    assert_eq!(store.erasure_boot_report.pending_deleted, 1);
+    store.close().await.unwrap();
+}
