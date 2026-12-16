@@ -574,6 +574,51 @@ fn spawn_worker_json<T: for<'de> Deserialize<'de>>(args: &[String]) -> Result<T,
         .map_err(|e| ContextraError::Internal(format!("json parse worker output: {e}").into()))
 }
 
+/// Kopiert ein Messverzeichnis per `cp -a --reflink=auto` (Rückfall: rekursives `std::fs::copy`),
+/// damit jeder Mess-Worker auf einer unabhängigen Kopie auf derselben ext4-Platte arbeitet.
+pub fn copy_dir_reflink(src: &Path, dst: &Path) -> Result<(), ContextraError> {
+    std::fs::create_dir_all(dst)?;
+    let src_dot = format!("{}/.", src.display());
+    let status = Command::new("cp")
+        .arg("-a")
+        .arg("--reflink=auto")
+        .arg(&src_dot)
+        .arg(dst)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if matches!(status, Ok(st) if st.success()) {
+        return Ok(());
+    }
+    copy_dir_recursive(src, dst)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), ContextraError> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Zweites Öffnen/Schließen als Ersatz für `Contextra::quiesce(timeout)` (`B-750`),
+/// damit ausstehende Recovery-/Inventur-Schritte vor dem Kopieren abgeschlossen sind.
+pub fn worker_quiesce(kind: BackendKind, dir: &Path, dim: usize) -> Result<(), ContextraError> {
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let be = open_backend_dyn(kind, dir, dim_u32)?;
+    be.close_dyn()?;
+    Ok(())
+}
+
 pub fn run_prepare_db(
     kind: BackendKind,
     dir: &Path,
@@ -595,6 +640,16 @@ pub fn run_prepare_db(
         dim.to_string(),
         "--settle-secs".into(),
         "0".into(),
+    ])?;
+    // Ersatz für `quiesce(timeout)` (`B-750`): zweites Öffnen und Schließen in eigenem Prozess.
+    let _quiesced: bool = spawn_worker_json(&[
+        "worker-quiesce".into(),
+        "--backend".into(),
+        kind.as_str().into(),
+        "--dir".into(),
+        dir.display().to_string(),
+        "--dim".into(),
+        dim.to_string(),
     ])?;
     Ok(())
 }
@@ -645,12 +700,14 @@ pub fn measure_coldstart(
     let mut total_ms = Vec::with_capacity(repeats);
     let mut open_ms = Vec::with_capacity(repeats);
     for _ in 0..repeats {
+        let work_tmp = bench_tempdir()?;
+        copy_dir_reflink(db_dir, work_tmp.path())?;
         let s: ColdStartSample = spawn_worker_json(&[
             "worker-coldstart".into(),
             "--backend".into(),
             kind.as_str().into(),
             "--dir".into(),
-            db_dir.display().to_string(),
+            work_tmp.path().display().to_string(),
             "--dim".into(),
             dim.to_string(),
         ])?;
@@ -692,12 +749,14 @@ pub fn measure_search(
     let mut mrr = Vec::with_capacity(repeats);
 
     for _ in 0..repeats {
+        let work_tmp = bench_tempdir()?;
+        copy_dir_reflink(db_dir, work_tmp.path())?;
         let s: SearchSample = spawn_worker_json(&[
             "worker-search".into(),
             "--backend".into(),
             kind.as_str().into(),
             "--dir".into(),
-            db_dir.display().to_string(),
+            work_tmp.path().display().to_string(),
             "--dim".into(),
             dim.to_string(),
             "--seed".into(),

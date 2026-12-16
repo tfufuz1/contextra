@@ -11,8 +11,8 @@ use storebench::corpus::{DEFAULT_NUM_CHUNKS, GOLD_SET_SIZE};
 use storebench::measure::{
     bench_tempdir, count_rust_lines, default_dim, measure_coldstart, measure_crash,
     measure_erasure, measure_rss_scale, measure_search, measure_write_throughput, run_prepare_db,
-    run_recall_validation, worker_coldstart, worker_crash_writer, worker_erasure, worker_rss,
-    worker_search, worker_write, BackendResults, Measured,
+    run_recall_validation, worker_coldstart, worker_crash_writer, worker_erasure, worker_quiesce,
+    worker_rss, worker_search, worker_write, BackendResults, Measured,
 };
 use storebench::report::{evaluate_rule, write_entscheidung_md, EnvironmentInfo, FullReport};
 
@@ -371,6 +371,10 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 serde_json::to_string(&s)
                     .map_err(|e| ContextraError::Internal(e.to_string().into()))?
             );
+        }
+        "worker-quiesce" => {
+            worker_quiesce(require_backend(&cfg)?, require_dir(&cfg)?, cfg.dim)?;
+            println!("true");
         }
         "worker-coldstart" => {
             let s = worker_coldstart(require_backend(&cfg)?, require_dir(&cfg)?, cfg.dim)?;
