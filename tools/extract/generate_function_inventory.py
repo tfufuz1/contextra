@@ -446,12 +446,12 @@ def main():
     parser = argparse.ArgumentParser(description="Generate function inventory.")
     parser.add_argument("--commit", default=None, help="Git commit / tag to inspect.")
     parser.add_argument("--head", action="store_true", help="Inspect current HEAD filesystem.")
-    parser.add_argument("--out-csv", required=True, help="Path for output CSV file.")
-    parser.add_argument("--out-md", required=True, help="Path for output Markdown file.")
+    parser.add_argument("--out-csv", default="target/reports/funktionen.csv", help="Path for output CSV file.")
+    parser.add_argument("--out-md", default="target/reports/funktionen.md", help="Path for output Markdown file.")
     parser.add_argument("--title", default="Funktionsinventar Contextra", help="Markdown title.")
     args = parser.parse_args()
 
-    repo_root = Path.cwd()
+    repo_root = Path(__file__).resolve().parents[2]
     entries = scan_workspace_functions(repo_root, git_commit=args.commit)
     print(f"Extracted {len(entries)} functions (commit={args.commit}).")
 

@@ -18,12 +18,12 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 
 | Werkzeug | Zweck | Typischer Aufruf |
 | --- | --- | --- |
-| `tools/bench_doctor.py` | Preflight: CPU, Thermik, Live-Swap-I/O, `fsync`-Latenz, `target/`-Größe, Toolchains | `python3 tools/bench_doctor.py` |
-| `tools/bench_micro.py` | Feingranulare Criterion-Benchmarks pro Crate / Bench / Regex-Filter | `python3 tools/bench_micro.py --crate store --bench wal_bench --profil laptop` |
-| `tools/bench_scale.py` | Skalierungskurve (`scale-100k`) & Retrieval/ANN-Harness mit RSS-Watchdog | `python3 tools/bench_scale.py --preset laptop` |
-| `tools/bench_verify.py` | Static-Gates (`fmt`, per-crate `clippy --no-deps`, `deny`, `audit`), `fsync`-strace, Stress (Nextest + Feature-Fallback), Deep (`loom`, `miri`, `asan`, `tsan`, `fuzz`) | `python3 tools/bench_verify.py --suites static,fsync` |
-| `tools/bench_compare.py` | 3×MAD-Regressionsgate inkl. Telemetrie-Vergleich & Evidenz-Dashboard | `python3 tools/bench_compare.py --overview evidence/` |
-| `tools/contextra_bench_all.py` | Gesamtorchestrator (v3) mit `--profil laptop`, Cooldown, `--resume-latest` | `python3 tools/contextra_bench_all.py --profil laptop` |
+| `tools/bench/bench_doctor.py` | Preflight: CPU, Thermik, Live-Swap-I/O, `fsync`-Latenz, `target/`-Größe, Toolchains | `python3 tools/bench/bench_doctor.py` |
+| `tools/bench/bench_micro.py` | Feingranulare Criterion-Benchmarks pro Crate / Bench / Regex-Filter | `python3 tools/bench/bench_micro.py --crate store --bench wal_bench --profil laptop` |
+| `tools/bench/bench_scale.py` | Skalierungskurve (`scale-100k`) & Retrieval/ANN-Harness mit RSS-Watchdog | `python3 tools/bench/bench_scale.py --preset laptop` |
+| `tools/bench/bench_verify.py` | Static-Gates (`fmt`, per-crate `clippy --no-deps`, `deny`, `audit`), `fsync`-strace, Stress (Nextest + Feature-Fallback), Deep (`loom`, `miri`, `asan`, `tsan`, `fuzz`) | `python3 tools/bench/bench_verify.py --suites static,fsync` |
+| `tools/bench/bench_compare.py` | 3×MAD-Regressionsgate inkl. Telemetrie-Vergleich & Evidenz-Dashboard | `python3 tools/bench/bench_compare.py --overview evidence/` |
+| `tools/bench/bench_all.py` | Gesamtorchestrator (v3) mit `--profil laptop`, Cooldown, `--resume-latest` | `python3 tools/bench/bench_all.py --profil laptop` |
 
 ---
 
@@ -31,13 +31,13 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 
 ### 1. Systemzustand vor der Messung prüfen
 ```bash
-python3 tools/bench_doctor.py
+python3 tools/bench/bench_doctor.py
 ```
 Zeigt u. a. ob `target/debug` unnötig viel Platz belegt, ob Swap aktiv paginiert oder nur ruht, und welches `--profil` sowie `CARGO_BUILD_JOBS` sicher sind.
 
 ### 2. Gezielten Microbenchmark mit Vergleich gegen Baseline fahren
 ```bash
-python3 tools/bench_micro.py --crate store --bench redb_comparative_bench --filter sequential_write --profil laptop
+python3 tools/bench/bench_micro.py --crate store --bench redb_comparative_bench --filter sequential_write --profil laptop
 ```
 - Wartet automatisch bis CPU-Temperatur `<= 82 °C` (abschaltbar mit `--no-cooldown`).
 - Berechnet `CARGO_BUILD_JOBS` vor dem Build dynamisch aus `MemAvailable`.
@@ -45,22 +45,22 @@ python3 tools/bench_micro.py --crate store --bench redb_comparative_bench --filt
 
 ### 3. Skalierungskurve ohne OOM messen
 ```bash
-python3 tools/bench_scale.py --preset laptop
+python3 tools/bench/bench_scale.py --preset laptop
 ```
 Fährt die Stufen `2k`, `10k`, `25k` (Dim 128) unter hartem RSS/Adressraum-Limit. `scale-100k` speichert nach jedem Intervall atomar, sodass auch bei einem Watchdog-Abbruch alle bis dahin gemessenen Intervalle als `PARTIAL` erhalten bleiben.
 
 ### 4. Statische Audits & Stress-Tests isoliert ausführen
 ```bash
 # Nur statische Gates (inkl. per-crate clippy --no-deps) + strace fsync-Nachweis:
-python3 tools/bench_verify.py --suites static,fsync
+python3 tools/bench/bench_verify.py --suites static,fsync
 
 # Stress-Tests via cargo-nextest mit RAM-schonendem Fast-Build (LTO=off nur fuer Tests):
-python3 tools/bench_verify.py --suites stress --crates mvcc,store,vector --profil laptop
+python3 tools/bench/bench_verify.py --suites stress --crates mvcc,store,vector --profil laptop
 ```
 
 ### 5. Voll-Lauf mit Unterbrechungs-Resume
 ```bash
-python3 tools/contextra_bench_all.py --profil laptop
+python3 tools/bench/bench_all.py --profil laptop
 # Nach Abbruch oder Timeout nahtlos fortsetzen:
-python3 tools/contextra_bench_all.py --profil laptop --resume-latest
+python3 tools/bench/bench_all.py --profil laptop --resume-latest
 ```

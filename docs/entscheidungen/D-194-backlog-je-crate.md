@@ -24,4 +24,4 @@ Agenten werden meist in einem einzelnen Crate gestartet oder parallel in mehrere
 - Ein neues Crate braucht im selben Commit eine `BACKLOG.md` mit eigenem Kennungsbereich.
 
 ## Abnahme
-`python3 tools/docs_consistency.py --self-test` zeigt für K10 drei Rot-Proben: fehlende Datei, doppelte Kennung, Ringschluss.
+`python3 tools/checks/docs_consistency.py --self-test` zeigt für K10 drei Rot-Proben: fehlende Datei, doppelte Kennung, Ringschluss.

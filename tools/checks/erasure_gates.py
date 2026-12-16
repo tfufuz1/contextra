@@ -49,7 +49,7 @@ SCOPES = {
     ],
 }
 TRAIT_FILE = "crates/contextra-ports/src/gate.rs"
-BASELINE = "tools/erasure_gates_baseline.txt"
+BASELINE = "tools/checks/erasure_gates_baseline.txt"
 SENSITIVE_PARAMS = {"id", "key", "target", "doc_id", "term"}
 
 TOKEN = re.compile(
@@ -400,11 +400,11 @@ def self_test(root: Path, fixtures: Path) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
-        return self_test(args.root, Path(__file__).resolve().parent / "tests" / "erasure_gates")
+        return self_test(args.root, Path(__file__).resolve().parents[1] / "tests" / "erasure_gates")
     return run(args.root)
 
 

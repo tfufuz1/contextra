@@ -1,22 +1,44 @@
-# Contextra Benchmark- & Audit-Leitfaden (`tools/`)
+# Werkzeuge für Contextra (`tools/`)
 
-Dieser Leitfaden erklärt, wie du auf deinem Gerät (**AMD Ryzen 5 3500U, ~9,7 GiB RAM, Laptop-Thermik, NVMe ext4**) sowohl **vollautomatische Über-Nacht-Läufe** als auch **gezielte Einzel-Benchmarks und Audits** sauber, reproduzierbar und ohne Abbrüche ausführst.
+Ein Einstieg für alles: `tools/ctx.py`. Ohne Argument zeigt es alle Aktionen, jede Aktion reicht ihre Argumente an das Einzelskript durch.
 
-> Alle Werkzeuge sind so gebaut, dass ein roter Check oder ein defektes Einzel-Crate **niemals** die restlichen Messungen abwürgt. Gleichzeitig wird jede Messung ehrlich mit Hardware-Telemetrie (`CLEAN` / `DEGRADED` / `INVALID`) bewertet — es gibt keine geschönten Zahlen.
+```sh
+python3 tools/ctx.py                     # Übersicht aller Aktionen
+python3 tools/ctx.py doku                # alle Kontextdokumente nach docs/kontext/ erzeugen
+python3 tools/ctx.py checks              # alle schnellen Gates ohne Cargo
+python3 tools/ctx.py <aktion> --help     # Optionen einer Aktion
+```
 
-**Generierte Berichte (`D-119`).** `generate_interface_spec.py`, `generate_function_inventory.py`, `crate_coupling_report.py`, `cargo_dependency_graph.py`, `decouple_inspector.py`, `dead_code_microprobe.py`, `unsafe_boundary_auditor.py`, `unsafe_boundary_tracer.py`, `pattern_diagnostic.py` und `abhaengigkeits_budget.py` erzeugen Momentaufnahmen. Ihre Ausgaben werden nicht eingecheckt, sondern nach `target/reports/` geschrieben; die Umstellung der Standardpfade und das Entfernen von `zero_panic_analyzer.py` (ersetzt durch das `-F`-Clippy-Gate, `D-85`) erfolgen in `F0.5`. Eingecheckte Altberichte sind Rang 7 und werden nicht nachgeführt.
+| Ordner | Inhalt | Aktionen in `ctx.py` |
+| --- | --- | --- |
+| `extract/` | Code-Kontext, Signaturen, Kopplung, Funktionsinventar, Workspace-Karte | `kontext`, `kopplung`, `funktionen`, `crate`, `karte` |
+| `audit/` | Diagnosen am Quellcode (berichten, ändern nichts am Code) | `panics`, `unsafe`, `unsafe-spur`, `muster`, `toter-code`, `toter-code-probe`, `ringe`, `budget` |
+| `bench/` | Messen und Verifizieren | `bench`, `bench-audit`, `bench-micro`, `bench-scale`, `bench-compare`, `bench-verify`, `bench-doctor`, `bench-nacht` |
+| `checks/` | Gates mit Exit-Code | `check-doku`, `check-loeschen`, `check-faults`, `check-bench`, `check-git`, `check-release` |
+| `cc/` | Cargo-Gates mit knapper Ausgabe, siehe unten | direkt aufrufen |
+| `tests/` | Tests der Python-Werkzeuge | `python3 -m unittest discover -s tools/tests` |
+
+**Generierte Berichte (`D-119`)** werden nie eingecheckt. Standardziel ist `target/reports/`; nur `ctx.py doku` schreibt nach `docs/kontext/`, das in `.gitignore` steht.
+
+---
+
+# Benchmark- & Audit-Leitfaden
+
+Dieser Leitfaden erklärt, wie du auf deinem Gerät (**AMD Ryzen 5 3500U, ~9,7 GiB RAM, Laptop-Thermik, NVMe ext4**) sowohl **vollautomatische Über-Nacht-Läufe** als auch **gezielte Einzel-Benchmarks und Audits** ausführst.
+
+> Ein roter Check oder ein defektes Einzel-Crate würgt die restlichen Messungen nicht ab. Jede Messung wird mit Hardware-Telemetrie (`CLEAN` / `DEGRADED` / `INVALID`) bewertet.
 
 ---
 
 ## 1. Über-Nacht-Komplettlauf (Empfohlen für nachts)
 
-Das Skript [`bench_overnight.py`](bench_overnight.py) kombiniert **Audit + `fsync`-Nachweis + alle Microbenchmarks + Skalierung + Stress-Tests + zeitbudgetierte Deep-Checks** in einem einzigen Durchlauf und erzeugt am Ende einen zentralen Morgen-Bericht (`REPORT.md`).
+Das Skript [`bench_overnight.py`](bench/bench_overnight.py) kombiniert **Audit + `fsync`-Nachweis + alle Microbenchmarks + Skalierung + Stress-Tests + zeitbudgetierte Deep-Checks** in einem einzigen Durchlauf und erzeugt am Ende einen zentralen Morgen-Bericht (`REPORT.md`).
 
 ### Schritt A: Vorbereitung vor dem Schlafengehen (1–2 Minuten)
 
 1. **Systemzustand prüfen:**
    ```bash
-   python3 tools/bench_doctor.py
+   python3 tools/bench/bench_doctor.py
    ```
 2. **Optional (empfohlen für `CLEAN`-Messungen ohne Swap-Rauschen):**
    - Browser/IDE schließen und Swap einmal leeren:
@@ -37,24 +59,24 @@ Das Skript [`bench_overnight.py`](bench_overnight.py) kombiniert **Audit + `fsyn
 **Variante 1 — Kompletter Audit + alle Benchmarks + Stress + Deep-Checks (max. 8 Stunden):**
 ```bash
 tmux new -s bench
-python3 tools/bench_overnight.py --profil laptop --compare-prev --max-hours 8
+python3 tools/bench/bench_overnight.py --profil laptop --compare-prev --max-hours 8
 ```
 *(In `tmux` mit `Strg+B`, dann `D` abkoppeln; später wieder anhängen mit `tmux attach -t bench`.)*
 
 **Variante 2 — Ohne `tmux` im Hintergrund via `nohup`:**
 ```bash
-nohup python3 tools/bench_overnight.py --profil laptop --compare-prev --max-hours 8 > overnight.log 2>&1 &
+nohup python3 tools/bench/bench_overnight.py --profil laptop --compare-prev --max-hours 8 > overnight.log 2>&1 &
 tail -f overnight.log
 ```
 
 **Variante 3 — Schnellerer Nachtlauf ohne `deep` (kein Miri/ASan/TSan/Fuzz, ~1–2 Stunden):**
 ```bash
-python3 tools/bench_overnight.py --profil laptop --no-deep --compare-prev
+python3 tools/bench/bench_overnight.py --profil laptop --no-deep --compare-prev
 ```
 
 **Variante 4 — Nach Abbruch oder Zeitbudget-Ende am nächsten Tag nahtlos fortsetzen:**
 ```bash
-python3 tools/bench_overnight.py --profil laptop --resume-latest
+python3 tools/bench/bench_overnight.py --profil laptop --resume-latest
 ```
 
 ### Was am Morgen zu öffnen ist
@@ -71,21 +93,21 @@ Alle Ergebnisse landen unter `evidence/overnight-<DATUM>-<COMMIT>/`:
 
 ---
 
-## 2. Übersicht aller Werkzeuge in `tools/`
+## 2. Benchmark-Skripte und Gates im Detail
 
 | Skript | Zweck | Wann nutzen? |
 | --- | --- | --- |
-| [`bench_overnight.py`](bench_overnight.py) | Vollautonomer Audit- & Benchmark-Lauf über Nacht | Über Nacht / nach größeren Änderungen |
-| [`bench_doctor.py`](bench_doctor.py) | Hardware-, Thermik-, Live-Swap-I/O-, `fsync`- & `target/`-Check | Vor jeder Messung (5 Sek.) |
-| [`bench_micro.py`](bench_micro.py) | Gezielte Criterion-Microbenchmarks (`--crate`, `--bench`, `--filter`) | Tagsüber für gezielte Performance-Messung |
-| [`bench_scale.py`](bench_scale.py) | Retrieval- & `scale-100k`-Skalierungskurve mit RSS-Watchdog | Wenn Skalierung oder Recall geprüft wird |
-| [`bench_verify.py`](bench_verify.py) | Isolierte Audit-Suites (`static`, `fsync`, `stress`, `loom`, `miri`, `asan`, `tsan`, `fuzz`) | Gezielte Code-/Durability-/Concurrency-Prüfung |
-| [`bench_compare.py`](bench_compare.py) | 3×MAD-Regressionsvergleich & `evidence/`-Dashboard | Vor/Nach Vergleich zweier Läufe |
-| [`contextra_bench_all.py`](contextra_bench_all.py) | Klassischer Gesamtorchestrator (v3, mit `--profil laptop` & `--resume-latest`) | Alternative zu `bench_overnight.py` |
-| [`setup_bench_env.sh`](setup_bench_env.sh) | Shell-Preflight (`source tools/setup_bench_env.sh` setzt `TMPDIR`/`BENCH_DATA_DIR`/`CARGO_BUILD_JOBS`) | Für manuelle `cargo bench`-Befehle |
-| [`bench_inventory_gate.py`](bench_inventory_gate.py) | Prüft, ob alle Criterion-Benches `harness = false` in `Cargo.toml` haben | Bei neuen Benchmarks |
-| [`check_git_hygiene.sh`](check_git_hygiene.sh) | Verhindert Keys, `tmp/` oder `criterion/` im Git-Index | Vor `git commit` |
-| [`docs_consistency.py`](docs_consistency.py) | Doku-Konsistenz K1–K10 (Kennungen, Dateiverweise, Workspace-Karte, veraltete Namen, abgeschaffte Steuerdateien, offene Formulierungen, Löschversprechen, `STORE_FORMAT`, Backlogs); `--self-test` fährt je Prüfung eine Rot-Probe |
+| [`bench_overnight.py`](bench/bench_overnight.py) | Vollautonomer Audit- & Benchmark-Lauf über Nacht | Über Nacht / nach größeren Änderungen |
+| [`bench_doctor.py`](bench/bench_doctor.py) | Hardware-, Thermik-, Live-Swap-I/O-, `fsync`- & `target/`-Check | Vor jeder Messung (5 Sek.) |
+| [`bench_micro.py`](bench/bench_micro.py) | Gezielte Criterion-Microbenchmarks (`--crate`, `--bench`, `--filter`) | Tagsüber für gezielte Performance-Messung |
+| [`bench_scale.py`](bench/bench_scale.py) | Retrieval- & `scale-100k`-Skalierungskurve mit RSS-Watchdog | Wenn Skalierung oder Recall geprüft wird |
+| [`bench_verify.py`](bench/bench_verify.py) | Isolierte Audit-Suites (`static`, `fsync`, `stress`, `loom`, `miri`, `asan`, `tsan`, `fuzz`) | Gezielte Code-/Durability-/Concurrency-Prüfung |
+| [`bench_compare.py`](bench/bench_compare.py) | 3×MAD-Regressionsvergleich & `evidence/`-Dashboard | Vor/Nach Vergleich zweier Läufe |
+| [`bench_all.py`](bench/bench_all.py) | Klassischer Gesamtorchestrator (v3, mit `--profil laptop` & `--resume-latest`) | Alternative zu `bench_overnight.py` |
+| [`setup_bench_env.sh`](bench/setup_bench_env.sh) | Shell-Preflight (`source tools/bench/setup_bench_env.sh` setzt `TMPDIR`/`BENCH_DATA_DIR`/`CARGO_BUILD_JOBS`) | Für manuelle `cargo bench`-Befehle |
+| [`bench_inventory_gate.py`](checks/bench_inventory_gate.py) | Prüft, ob alle Criterion-Benches `harness = false` in `Cargo.toml` haben | Bei neuen Benchmarks |
+| [`check_git_hygiene.sh`](checks/check_git_hygiene.sh) | Verhindert Keys, `tmp/` oder `criterion/` im Git-Index | Vor `git commit` |
+| [`docs_consistency.py`](checks/docs_consistency.py) | Doku-Konsistenz K1–K10 (Kennungen, Dateiverweise, Workspace-Karte, veraltete Namen, abgeschaffte Steuerdateien, offene Formulierungen, Löschversprechen, `STORE_FORMAT`, Backlogs); `--self-test` fährt je Prüfung eine Rot-Probe |
 
 ---
 
@@ -93,51 +115,51 @@ Alle Ergebnisse landen unter `evidence/overnight-<DATUM>-<COMMIT>/`:
 
 ### System-Check & Umgebung
 ```bash
-python3 tools/bench_doctor.py
+python3 tools/bench/bench_doctor.py
 # oder für die aktuelle Shell:
-source tools/setup_bench_env.sh
+source tools/bench/setup_bench_env.sh
 ```
 
 ### Einzelnes Crate oder einzelner Benchmark
 ```bash
 # Alle verfügbaren Benchmarks auflisten:
-python3 tools/bench_micro.py --list
+python3 tools/bench/bench_micro.py --list
 
 # Nur Store WAL-Benchmark messen:
-python3 tools/bench_micro.py --crate store --bench wal_bench --profil laptop
+python3 tools/bench/bench_micro.py --crate store --bench wal_bench --profil laptop
 
 # Nur einen bestimmten Criterion-Filter messen und mit vorherigem Lauf vergleichen:
-python3 tools/bench_micro.py --crate store --bench redb_comparative_bench --filter sequential_write --profil laptop --compare evidence/micro-ALT
+python3 tools/bench/bench_micro.py --crate store --bench redb_comparative_bench --filter sequential_write --profil laptop --compare evidence/micro-ALT
 ```
 
 ### Skalierung & Retrieval
 ```bash
 # Schneller Test (1.000 Docs):
-python3 tools/bench_scale.py --preset tiny
+python3 tools/bench/bench_scale.py --preset tiny
 
 # Laptop-Leiter (2k, 10k, 25k Docs, Dim 128, Speicherlimit ~4,5 GiB):
-python3 tools/bench_scale.py --preset laptop
+python3 tools/bench/bench_scale.py --preset laptop
 ```
 
 ### Static-Gates, `fsync`-Nachweis & Stress-Tests
 ```bash
 # Nur Static-Checks (inkl. Per-Crate Clippy) + strace fsync-Nachweis:
-python3 tools/bench_verify.py --suites static,fsync
+python3 tools/bench/bench_verify.py --suites static,fsync
 
 # Nur Stress-Tests für ausgewählte Crates (nutzt cargo-nextest + Fast-Build):
-python3 tools/bench_verify.py --suites stress --crates store,vector --profil laptop
+python3 tools/bench/bench_verify.py --suites stress --crates store,vector --profil laptop
 
 # Gezielte Deep-Checks (z. B. nur Loom + Miri für store und simd; `mvcc` ist seit dem Umzug nach `store/src/txn/` kein Crate mehr):
-python3 tools/bench_verify.py --suites loom,miri --crates store,simd --profil laptop
+python3 tools/bench/bench_verify.py --suites loom,miri --crates store,simd --profil laptop
 ```
 
 ### Ergebnisse vergleichen & Übersicht anzeigen
 ```bash
 # Alle bisherigen Läufe in evidence/ als Tabelle anzeigen:
-python3 tools/bench_compare.py --overview evidence/
+python3 tools/bench/bench_compare.py --overview evidence/
 
 # Zwei Läufe direkt vergleichen (Exit 1 bei Regression > 10 % und > 3xMAD):
-python3 tools/bench_compare.py --compare evidence/ALT evidence/NEU
+python3 tools/bench/bench_compare.py --compare evidence/ALT evidence/NEU
 ```
 
 ---
@@ -166,7 +188,7 @@ Jeder Messschritt trennt sauber zwischen **Programmlauf (`status`)** und **physi
 
 ---
 
-## 4. `tools/cc/`: knappe Ausgabe für Claude Code
+## 6. `tools/cc/`: knappe Ausgabe für Claude Code
 
 Die Skripte in `tools/cc/` schreiben die volle Ausgabe nach `target/cc-logs/` und zeigen auf stdout nur eine Zeile je Schritt (`OK`/`FAIL` mit Sekunden). Bei `FAIL` folgen höchstens 60 gefilterte Fehlerzeilen und der Log-Pfad. Exit-Code ungleich 0 bei Fehlschlag.
 

@@ -7,7 +7,7 @@ in keinem Backlog mehr steht, gilt als erledigt; „Wartet auf“ wird danach au
 Aufruf:
   python3 tools/backlog.py [crate] [--alle]     # ohne --alle nur, was jetzt beginnen kann
 
-Die Regeln prüft K10 in `tools/docs_consistency.py` über `check()`.
+Die Regeln prüft K10 in `tools/checks/docs_consistency.py` über `check()`.
 """
 from __future__ import annotations
 

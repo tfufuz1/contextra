@@ -28,7 +28,7 @@ Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 6. Beschreibend: `README.md` (Wurzel und je Crate), `tools/README.md`.
 7. Informativ: `docs/langfristig/` (der Robotik-Entwurf „v8“ ist nicht normativ), `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
 
-**Aktualisierungsregel:** Keine neuen `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen. Offene Arbeit gehört ausschließlich in die `BACKLOG.md` des betroffenen Crates. Nach Änderungen an `Cargo.toml` oder `capabilities.toml` immer `python3 tools/generate_workspace_map.py` ausführen.
+**Aktualisierungsregel:** Keine neuen `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen. Offene Arbeit gehört ausschließlich in die `BACKLOG.md` des betroffenen Crates. Nach Änderungen an `Cargo.toml` oder `capabilities.toml` immer `python3 tools/extract/generate_workspace_map.py` ausführen.
 
 ## Befehle
 
@@ -51,13 +51,13 @@ cargo deny check
 Weitere CI- und Doku-Gates (Linux):
 
 ```sh
-python3 tools/erasure_gates.py --self-test && python3 tools/erasure_gates.py
-python3 tools/check_no_global_faults.py --self-test && python3 tools/check_no_global_faults.py
-python3 tools/bench_inventory_gate.py --self-test
-python3 tools/docs_consistency.py --self-test && python3 tools/docs_consistency.py
-python3 tools/generate_workspace_map.py --check
-tools/check_git_hygiene.sh --self-test && tools/check_git_hygiene.sh
-tools/check_release_without_fault_code.sh
+python3 tools/checks/erasure_gates.py --self-test && python3 tools/checks/erasure_gates.py
+python3 tools/checks/check_no_global_faults.py --self-test && python3 tools/checks/check_no_global_faults.py
+python3 tools/checks/bench_inventory_gate.py --self-test
+python3 tools/checks/docs_consistency.py --self-test && python3 tools/checks/docs_consistency.py
+python3 tools/extract/generate_workspace_map.py --check
+tools/checks/check_git_hygiene.sh --self-test && tools/checks/check_git_hygiene.sh
+tools/checks/check_release_without_fault_code.sh
 # Loom
 RUSTFLAGS="--cfg loom" cargo test -p contextra-testkit --locked --release --test loom_erasure
 RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_gate
@@ -98,9 +98,45 @@ Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-b
 
 **Anti-Patterns:** Fehler verschlucken (`let _ =`, `.ok()`, nur `warn!`), Erfolg vor Dauerhaftigkeit melden, blockierende I/O auf dem Tokio-Executor, unbegrenzte Queues, Stubs die Erfolg vortäuschen, Tests abschwächen oder ignorieren.
 
+## Werkzeuge: Code lesen, messen, prüfen
+
+Einstieg ist `python3 tools/ctx.py` (ohne Argument: alle Aktionen; `<aktion> --help`: Optionen). Details in `tools/README.md`.
+
+```sh
+# Kontext ohne Quellcodezugriff
+python3 tools/ctx.py doku                                          # alles nach docs/kontext/ (git-ignoriert)
+python3 tools/ctx.py kontext --liste                               # vorhandene Crates
+python3 tools/ctx.py kontext -c store --ebene api --stdout         # öffentliche Schnittstellen
+python3 tools/ctx.py kontext -c store --ebene signaturen --stdout  # alle Typen und Signaturen
+python3 tools/ctx.py kontext -c store --ebene voll --tests -o target/reports/kontext/store.md
+
+# Orientierung
+python3 tools/ctx.py backlog            # offene Arbeit
+python3 tools/ctx.py crate --all        # Kennzahlen und Kanten je Crate
+python3 tools/ctx.py kopplung           # Kopplungs-/Entkopplungsbericht
+python3 tools/ctx.py funktionen         # Funktionsinventar (CSV + Markdown)
+python3 tools/ctx.py karte              # docs/WORKSPACE_MAP.md erzeugen
+
+# Audit
+python3 tools/ctx.py panics             # Zero-Panic-Heuristik (verbindlich bleibt clippy -F)
+python3 tools/ctx.py unsafe             # unsafe-Inseln (auch: unsafe-spur)
+python3 tools/ctx.py ringe              # Abhängigkeitsringe (auch: budget)
+python3 tools/ctx.py muster             # Mustersuche (auch: toter-code, toter-code-probe)
+
+# Messen
+python3 tools/ctx.py bench-doctor       # Gerät messbereit?
+python3 tools/ctx.py bench-micro --crate store --bench wal_bench --profil laptop
+python3 tools/ctx.py bench-scale --preset tiny
+python3 tools/ctx.py bench-nacht --profil laptop --compare-prev --max-hours 8
+
+# Prüfen
+python3 tools/ctx.py checks             # alle schnellen Gates ohne Cargo
+python3 -m unittest discover -s tools/tests
+```
+
 ## Kontext schonen
 
 - Erst mit `rg` suchen, dann nur nötige Zeilenbereiche lesen.
 - `tools/cc/lookup.sh <ID>` für einzelne Entscheidungs-IDs nutzen, statt alte Registerdateien komplett zu laden.
 - Cargo-Ausgaben kurz halten (`--message-format=short`, `-q`, bei Fehlern `2>&1 | head -60`).
-- Generierte Berichte nur nach `target/reports/` schreiben, nie einchecken (`D-119`).
+- Generierte Berichte nur nach `target/reports/` oder ins ignorierte `docs/kontext/` schreiben, nie einchecken (`D-119`).

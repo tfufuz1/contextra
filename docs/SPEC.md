@@ -28,7 +28,7 @@ Contextra nutzt eine schlanke **3-Schichten-Dokumentation**. Bei Widerspruch gew
 6. **Beschreibend:** `README.md` (Wurzel und je Crate), `CLAUDE.md`, `tools/README.md`.
 7. **Informativ:** `docs/langfristig/` (darunter der Robotik-Entwurf „v8“, der trotz höherer Nummer **nicht** normativ ist), `docs/research/` (Index [`docs/research/INDEX.md`](research/INDEX.md)), `evidence/`.
 
-Generierte Detailberichte (z. B. Interface-Spezifikation, Coupling-Report) werden **nicht** eingecheckt, sondern nach `target/reports/` geschrieben (`D-119`).
+Generierte Detailberichte (z. B. Interface-Spezifikation, Coupling-Report) werden **nicht** eingecheckt, sondern nach `target/reports/` oder in das git-ignorierte `docs/kontext/` geschrieben (`D-119`; `python3 tools/ctx.py doku`).
 
 ---
 
@@ -125,7 +125,7 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
 3. **`erase` G3 (`purged`/`sealed`):** Physische Entfernung aus aktiven Contextra-Dateien im `data_dir` (MemTables, SSTables, WAL-Segmente, Vektor-/Text-Segmente, HNSW-Snapshot). Kann `Purged` nicht erreicht werden, wird ein Fehler (`DurabilityOutcomeUnknown` / `Degraded`) gemeldet — nie stiller Erfolg.
 4. **CLI `contextra delete` & `contextra verify-erased` (Verifiziert durch `ps_loeschen` & `verify_erased`):** Physisches Löschen mit Nachweis (`--report`, ohne Klartext) und byteweisem Plattenscan (`verify-erased`, Exit `7` bei Funden, Exit `0` bei 0 Treffern).
 5. **Nebenläufigkeit und Vollständigkeit (`D-197`):** **Soll / Ziel vor 1.0:** Ein gleichzeitiger Schreibvorgang auf dasselbe Dokument geht nie verloren, `Purged` umfasst alle Fassungen aller Generationen, und der Speicherbedarf hängt nicht von der Textmenge der Collection ab. **Ist (Verifiziert, bekannter Fehler `B-706`, P0):** Ein bestätigter `upsert` während `erase` desselben Dokuments geht verloren. Bis zur Behebung dürfen Schreiben und physisches Löschen desselben Dokuments nicht gleichzeitig laufen.
-6. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`, `D-193`):** Die Garantie gilt ausschließlich für aktive Dateien in `data_dir`. **Nicht erfasst** sind Dateisystem-Journals, CoW-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-Wear-Leveling/Flash-Reste, Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints (auch Hardlink-Klone, `D-193`) und Caches externer Inferenzdienste. Unzulässige Löschversprechen werden durch das Sprachgate in `tools/docs_consistency.py` (`K7`) blockiert.
+6. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`, `D-193`):** Die Garantie gilt ausschließlich für aktive Dateien in `data_dir`. **Nicht erfasst** sind Dateisystem-Journals, CoW-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-Wear-Leveling/Flash-Reste, Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints (auch Hardlink-Klone, `D-193`) und Caches externer Inferenzdienste. Unzulässige Löschversprechen werden durch das Sprachgate in `tools/checks/docs_consistency.py` (`K7`) blockiert.
 
 ---
 
@@ -163,7 +163,7 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring.
   - BM25-Suche (100k Chunks): p50 ≤ 10 ms, p95 ≤ 30 ms.
   - Median-Nutzlast Top-1-Treffer < 2 KB.
 - **Qualitäts- und Durability-Gates (Soll / Ziel, `D-153`, `D-179`):** Retrieval-Recall ≥ 0,95 auf realer deutscher Prüf-Fixture (≥ 50 Fragen, Komposita/Umlaute); ≤ 1 `fsync` je Commit-Stapel im Gruppen-Commit.
-- **CI-Gates (`.github/workflows/ci.yml`):** `fmt`, `clippy --all-targets`, Zero-Panic-`clippy --lib --bins`, `cargo test --workspace --locked`, `contextra-store --features fault-injection`, `contextra-arch-tests`, `cargo deny check`, `tools/erasure_gates.py`, `tools/check_no_global_faults.py`, `tools/check_git_hygiene.sh`, `tools/bench_inventory_gate.py`, `tools/docs_consistency.py`, `tools/check_release_without_fault_code.sh`, `contextra-simd --features simd-avx512`, `tests/e2e --features acceptance`.
+- **CI-Gates (`.github/workflows/ci.yml`):** `fmt`, `clippy --all-targets`, Zero-Panic-`clippy --lib --bins`, `cargo test --workspace --locked`, `contextra-store --features fault-injection`, `contextra-arch-tests`, `cargo deny check`, `tools/checks/erasure_gates.py`, `tools/checks/check_no_global_faults.py`, `tools/checks/check_git_hygiene.sh`, `tools/checks/bench_inventory_gate.py`, `tools/checks/docs_consistency.py`, `tools/checks/check_release_without_fault_code.sh`, `contextra-simd --features simd-avx512`, `tests/e2e --features acceptance`.
 
 ---
 

@@ -37,7 +37,7 @@ Der Baustein besitzt im autarken Standalone-Betrieb null interne Abhängigkeiten
 Der Crate kann mit dem Exporter-Tool vollständig isoliert exportiert und gebaut werden:
 
 ```bash
-python3 tools/export_crate.py contextra-text --out /tmp/export-contextra-text
+python3 tools/ctx.py kontext --crate contextra-text --ebene voll --tests --out target/reports/kontext/contextra-text.md
 ```
 
 ## Copy-Paste-Anleitung für Fremdprojekte

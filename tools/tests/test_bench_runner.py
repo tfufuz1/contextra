@@ -1,4 +1,4 @@
-"""WP-6B: Unit tests for contextra_bench_all.py (path sanitization, signals, banner, jobs, D-01)."""
+"""WP-6B: Unit tests for bench_all.py (path sanitization, signals, banner, jobs, D-01)."""
 
 import importlib.util
 import json
@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-_PATH = Path(__file__).resolve().parents[1] / "contextra_bench_all.py"
+_PATH = Path(__file__).resolve().parents[1] / "bench" / "bench_all.py"
 _SPEC = importlib.util.spec_from_file_location("contextra_bench_all", _PATH)
 runner = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = runner
@@ -45,7 +45,7 @@ def _make_mock_ctx(tmpdir: Path, repo_root: Path):
         "rustc": "rustc 1.89.0",
         "start": "2026-12-01T00:00:00+00:00",
         "duration_min": 0.1,
-        "argv": f"{repo_root}/tools/contextra_bench_all.py",
+        "argv": f"{repo_root}/tools/bench/bench_all.py",
     }
     ctx = SimpleNamespace(
         root=repo_root,

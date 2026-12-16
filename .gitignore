@@ -87,3 +87,6 @@ evidence/**/*.zst
 
 # Lokales LLM-Dogfooding: Build, Index, Messergebnisse (bleibt bei cargo clean erhalten)
 .ctxlab/
+
+# Generierter Entwicklerkontext (D-119), neu erzeugen mit: python3 tools/ctx.py doku
+/docs/kontext/

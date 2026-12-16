@@ -99,7 +99,7 @@ main() {
   if [[ $# -ge 1 ]]; then
     repo="$1"
   else
-    repo="$(cd "$(dirname "$0")/.." && pwd)"
+    repo="$(cd "$(dirname "$0")/../.." && pwd)"
   fi
 
   check_repo "$repo"

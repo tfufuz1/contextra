@@ -3,7 +3,7 @@
 **Status:** Angenommen, 2026-12-15 · **Ergänzt:** `D-179` · **SPEC:** §1
 
 ## Kontext
-`docs/entscheidungen/` und `docs/archiv/` fehlen am HEAD `351a39e16`, SPEC und Index verwiesen weiter darauf. `tools/docs_consistency.py` meldete dadurch 150 Befunde und Exit 1 (**Verifiziert**). Ein dauerhaft rotes Gate prüft nichts mehr.
+`docs/entscheidungen/` und `docs/archiv/` fehlen am HEAD `351a39e16`, SPEC und Index verwiesen weiter darauf. `tools/checks/docs_consistency.py` meldete dadurch 150 Befunde und Exit 1 (**Verifiziert**). Ein dauerhaft rotes Gate prüft nichts mehr.
 
 ## Optionen
 - **A: Altregister aus der Git-Historie zurückholen.** Verworfen: Der Besitzer hat die Alt-Governance bewusst entfernt.
@@ -19,4 +19,4 @@
 6. Das Doku-Gate prüft alle Dateien des Verzeichnisses. Als definiert gilt eine Kennung nur in einer Überschrift oder der ersten Tabellenspalte, nicht durch bloße Erwähnung.
 
 ## Abnahme
-`python3 tools/docs_consistency.py --self-test` und der Lauf auf dem Repository sind grün. Eine nur erwähnte Kennung schlägt als Rot-Probe an.
+`python3 tools/checks/docs_consistency.py --self-test` und der Lauf auf dem Repository sind grün. Eine nur erwähnte Kennung schlägt als Rot-Probe an.

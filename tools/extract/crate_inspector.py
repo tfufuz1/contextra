@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-decouple_inspector.py — Präzisions-Diagnosewerkzeug für Coding-Agenten & Architekten.
+crate_inspector.py — Präzisions-Diagnosewerkzeug für Coding-Agenten & Architekten.
 
 Zweck:
 Untersucht Rust-Crates auf dem Weg zu einem rein modularen Baukastensystem.
@@ -9,13 +9,13 @@ verstreute Löschketten-/DSGVO-Relikte außerhalb von `contextra-erasure`
 sowie fehlende Port-/Trait-Abstraktionen auf.
 
 Verwendung:
-    python3 tools/decouple_inspector.py --help
-    python3 tools/decouple_inspector.py --crate contextra-store
-    python3 tools/decouple_inspector.py --crate contextra-store --dead-code
-    python3 tools/decouple_inspector.py --crate contextra-store --functions
-    python3 tools/decouple_inspector.py --crate contextra-store --interfaces
-    python3 tools/decouple_inspector.py --all --json
-    python3 tools/decouple_inspector.py --erasure-leak-check
+    python3 tools/extract/crate_inspector.py --help
+    python3 tools/extract/crate_inspector.py --crate contextra-store
+    python3 tools/extract/crate_inspector.py --crate contextra-store --dead-code
+    python3 tools/extract/crate_inspector.py --crate contextra-store --functions
+    python3 tools/extract/crate_inspector.py --crate contextra-store --interfaces
+    python3 tools/extract/crate_inspector.py --all --json
+    python3 tools/extract/crate_inspector.py --erasure-leak-check
 """
 
 from __future__ import annotations

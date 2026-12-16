@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
+_TOOLS_DIR = Path(__file__).resolve().parents[1] / "bench"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
@@ -28,7 +28,7 @@ class LoomDetectionTest(unittest.TestCase):
         self.assertEqual(testparse.loom_models(files), (["copy.rs", "real.rs"], ["copy.rs"]))
 
     def test_engine_uses_its_own_cfg_name(self):
-        root = _TOOLS_DIR.parent / "crates" / "contextra-engine"
+        root = _TOOLS_DIR.parents[1] / "crates" / "contextra-engine"
         # Die Engine hat keinen eigenen Loom-cfg mehr (kein `contextra_engine_loom` im Crate); es gilt der Standardname.
         self.assertEqual(testparse.loom_cfg(root), "loom")
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-cargo_dependency_graph.py — Multi-Crate Ring Boundary & Dependency Graph Auditor.
+dependency_rings.py — Multi-Crate Ring Boundary & Dependency Graph Auditor.
 
 Analyzes Cargo manifests and architecture layering:
 - Extracts [dependencies] and [dev-dependencies] for all crates.
@@ -103,7 +103,7 @@ def main():
     crates = discover_crates(repo_root)
 
     report = DiagnosticReport(
-        tool_name="cargo_dependency_graph.py",
+        tool_name="dependency_rings.py",
         title="Ring Boundary & Dependency Graph Architecture Audit",
         description="Verifies the Ring model (Ring 4 -> 0), validates capabilities.toml may_depend_on compliance (M1), and prevents dev-dependency leaks (M6).",
     )

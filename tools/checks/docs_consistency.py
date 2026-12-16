@@ -24,8 +24,8 @@ Prüft ohne Netzwerk und ohne Abhängigkeiten außer der Standardbibliothek:
       Bereich ihres Crates, „Wartet auf“ bildet keinen Ring.
 
 Aufruf:
-  python3 tools/docs_consistency.py [--root PFAD]
-  python3 tools/docs_consistency.py --self-test
+  python3 tools/checks/docs_consistency.py [--root PFAD]
+  python3 tools/checks/docs_consistency.py --self-test
 
 Exit 0 = grün, 1 = Befunde, 2 = Aufruffehler.
 """
@@ -37,7 +37,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_TOOLS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(_TOOLS), str(_TOOLS / "extract")]
 import backlog  # noqa: E402
 import generate_workspace_map  # noqa: E402
 
@@ -143,7 +144,7 @@ def check_k2_files(ctx: Ctx) -> None:
 def check_k3_workspace_map(ctx: Ctx, skip_cargo: bool = False) -> None:
     target = ctx.root / "docs/WORKSPACE_MAP.md"
     if not target.exists():
-        ctx.err("K3", "docs/WORKSPACE_MAP.md", "Datei fehlt (erzeugen mit tools/generate_workspace_map.py)")
+        ctx.err("K3", "docs/WORKSPACE_MAP.md", "Datei fehlt (erzeugen mit tools/extract/generate_workspace_map.py)")
         return
     if skip_cargo:
         return
@@ -307,7 +308,7 @@ def self_test() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Dokumentations-Konsistenzprüfung (Rev. 16).")
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 

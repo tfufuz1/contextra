@@ -11,11 +11,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
+_TOOLS_DIR = Path(__file__).resolve().parents[1] / "bench"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-_RUNNER_PATH = _TOOLS_DIR / "contextra_bench_all.py"
+_RUNNER_PATH = _TOOLS_DIR / "bench_all.py"
 _SPEC = importlib.util.spec_from_file_location("contextra_bench_all", _RUNNER_PATH)
 runner = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = runner
@@ -106,14 +106,14 @@ class MemoryAndPsiTelemetryTest(unittest.TestCase):
 
 class MemoryScopeOptionTest(unittest.TestCase):
     def test_build_memory_scope_cmd(self):
-        cmd = runner.build_memory_scope_cmd(["tools/contextra_bench_all.py", "--profil", "laptop"], "6G", "0")
+        cmd = runner.build_memory_scope_cmd(["tools/bench/bench_all.py", "--profil", "laptop"], "6G", "0")
         self.assertEqual(
             cmd,
             [
                 "systemd-run", "--user", "--scope",
                 "-p", "MemoryMax=6G",
                 "-p", "MemorySwapMax=0",
-                "--", sys.executable, "tools/contextra_bench_all.py", "--profil", "laptop",
+                "--", sys.executable, "tools/bench/bench_all.py", "--profil", "laptop",
             ],
         )
 

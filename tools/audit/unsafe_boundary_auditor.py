@@ -8,7 +8,7 @@ Prüfungen:
 - Abgleich mit Unsafe-Inseln in capabilities.toml (nur contextra-simd, contextra-sys dürfen unsafe enthalten)
 - Erkennung von `#![forbid(unsafe_code)]` vs `#![allow(unsafe_code)]`
 
-Erzeugt Markdown- und JSON-Berichte in docs/diagnostics/.
+Erzeugt Markdown- und JSON-Berichte in target/reports/diagnostics/.
 """
 
 import os
@@ -119,7 +119,7 @@ def main():
     parser.add_argument("--workspace", default=".", help="Workspace root")
     parser.add_argument("--crate", default=None, help="Specific crate to check")
     parser.add_argument("--json", action="store_true", help="Output JSON directly to stdout")
-    parser.add_argument("--output-dir", default="docs/diagnostics", help="Output directory for reports")
+    parser.add_argument("--output-dir", default="target/reports/diagnostics", help="Output directory for reports")
     args = parser.parse_args()
 
     workspace_root = Path(args.workspace).resolve()
@@ -153,7 +153,7 @@ def main():
 
     with open(md_path, "w", encoding="utf-8") as mf:
         mf.write("# Unsafe Boundary & Island Compliance Audit\n\n")
-        mf.write(f"> Generiert durch `tools/unsafe_boundary_auditor.py`.\n")
+        mf.write(f"> Generiert durch `tools/audit/unsafe_boundary_auditor.py`.\n")
         mf.write(f"> Erlaubte Unsafe-Inseln: `{sorted(list(ALLOWED_UNSAFE_CRATES))}`\n\n")
 
         mf.write("## Crate Übersicht\n\n")

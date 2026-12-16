@@ -544,7 +544,8 @@ def discover_crates(root: Path) -> List[Crate]:
                             ring=ring, features=d.get("features", {})))
     names = {c.name for c in crates}
     for c in crates:
-        c.deps = parse_deps(c.manifest, names)
+        # Selbstkanten (dev-Dependency auf sich selbst zum Schalten von Features) sind keine Kopplung.
+        c.deps = [d for d in parse_deps(c.manifest, names) if d.package != c.name]
         enabling: Dict[str, List[str]] = defaultdict(list)
         for feat, items in c.features.items():
             for it in items:
@@ -894,8 +895,7 @@ def render(an: Analysis, args) -> Tuple[str, dict]:
     w = L.append
     w("# Crate-Kopplungsbericht")
     w("")
-    w(f"- Erzeugt: {_dt.datetime.now().strftime('%Y-%m-%d %H:%M')}")
-    w(f"- Workspace-Root: `{an.root}`")
+    w(f"- Erzeugt: {_dt.date.today().isoformat()} mit `tools/extract/crate_coupling_report.py`")
     w(f"- Analysierte Crates: {len(crates)} · Komponenten-Tiefe: {an.depth} · Zeilen (ohne Leerzeilen): {sum(c.loc for c in crates):,}".replace(",", "."))
     w("- Legende: **prod** = src/bin/build ohne `cfg(test)`; **dev** = tests/benches/examples/fuzz und `cfg(test)`-Code.")
     w("- Hinweis: Textuelle Analyse ohne Compiler. Glob-Importe (`*`) sind nicht auflösbar. Siehe Kopf des Skripts für Grenzen.")
@@ -1226,8 +1226,8 @@ def render(an: Analysis, args) -> Tuple[str, dict]:
 # ---------------------------------------------------------------------------
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Erzeugt einen Markdown-Bericht über Kopplungen zwischen Rust-Workspace-Crates.")
-    ap.add_argument("root", nargs="?", default=".", help="Workspace-Wurzel (Standard: aktuelles Verzeichnis)")
-    ap.add_argument("-o", "--out", default="crate-coupling-report.md", help="Ausgabedatei (Markdown)")
+    ap.add_argument("root", nargs="?", default=str(Path(__file__).resolve().parents[2]), help="Workspace-Wurzel (Standard: dieses Repository)")
+    ap.add_argument("-o", "--out", default="target/reports/crate-coupling-report.md", help="Ausgabedatei (Markdown)")
     ap.add_argument("--depth", type=int, default=1, help="Komponenten-Tiefe: 1 = Top-Level-Module, 2 = Untermodule …")
     ap.add_argument("--top-symbols", type=int, default=10, help="Max. Symbole pro Zelle")
     ap.add_argument("--max-items", type=int, default=80, help="Max. aufgelistete pub-Items pro Crate")
@@ -1245,8 +1245,10 @@ def main(argv=None) -> int:
     an = Analysis(root, crates, max(1, args.depth))
     an.run(only)
     md, data = render(an, args)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(md, encoding="utf-8")
     if args.json:
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
         Path(args.json).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"{len(an.scans)} Crates analysiert, {len(an.imps)} Importstellen → {args.out}")
     return 0

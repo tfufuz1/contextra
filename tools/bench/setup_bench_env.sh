@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Contextra — Benchmark- & Deep-Check-Umgebungsprüfung (Preflight & Setup-Hilfe)
 # Aufruf:
-#   ./tools/setup_bench_env.sh          (nur prüfen & konkrete Befehle ausgeben)
-#   source ./tools/setup_bench_env.sh   (setzt TMPDIR, BENCH_DATA_DIR, CARGO_BUILD_JOBS in der aktuellen Shell)
+#   ./tools/bench/setup_bench_env.sh          (nur prüfen & konkrete Befehle ausgeben)
+#   source ./tools/bench/setup_bench_env.sh   (setzt TMPDIR, BENCH_DATA_DIR, CARGO_BUILD_JOBS in der aktuellen Shell)
 
 set -u
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DATA_DIR="${BENCH_DATA_DIR:-$REPO_ROOT/target/bench-data}"
 mkdir -p "$DATA_DIR"
 
@@ -107,10 +107,10 @@ check_cmd "perf" perf --version
 
 echo ""
 echo "=== Empfohlene feingranulare Werkzeuge (Laptop / wenig RAM) ==="
-echo "  Diagnose:         python3 tools/bench_doctor.py"
-echo "  Microbench:       python3 tools/bench_micro.py --crate rank --profil laptop"
-echo "  Skalierung:       python3 tools/bench_scale.py --preset laptop"
-echo "  Audit + Fsync:    python3 tools/bench_verify.py --suites static,fsync"
-echo "  Stress (Nextest): python3 tools/bench_verify.py --suites stress --crates store,mvcc"
-echo "  Vergleich:        python3 tools/bench_compare.py --overview evidence/"
-echo "  Voll-Lauf:        python3 tools/contextra_bench_all.py --profil laptop --data-dir \"$DATA_DIR\" --jobs $CARGO_BUILD_JOBS"
+echo "  Diagnose:         python3 tools/bench/bench_doctor.py"
+echo "  Microbench:       python3 tools/bench/bench_micro.py --crate store --profil laptop"
+echo "  Skalierung:       python3 tools/bench/bench_scale.py --preset laptop"
+echo "  Audit + Fsync:    python3 tools/bench/bench_verify.py --suites static,fsync"
+echo "  Stress (Nextest): python3 tools/bench/bench_verify.py --suites stress --crates store,mvcc"
+echo "  Vergleich:        python3 tools/bench/bench_compare.py --overview evidence/"
+echo "  Voll-Lauf:        python3 tools/bench/bench_all.py --profil laptop --data-dir \"$DATA_DIR\" --jobs $CARGO_BUILD_JOBS"

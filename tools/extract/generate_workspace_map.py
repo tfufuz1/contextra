@@ -2,7 +2,7 @@
 """Generiert `docs/WORKSPACE_MAP.md` direkt aus `cargo metadata` und `capabilities.toml`.
 
 Aufruf:
-    python3 tools/generate_workspace_map.py [--check]
+    python3 tools/extract/generate_workspace_map.py [--check]
 
 Mit `--check` wird geprüft, ob `docs/WORKSPACE_MAP.md` exakt dem aktuellen
 Workspace-Zustand entspricht (Exit 0 = synchron, Exit 1 = Drift).
@@ -17,7 +17,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_metadata(root: Path) -> dict:
@@ -118,7 +118,7 @@ def render(root: Path) -> str:
     out = [
         "# Workspace-Karte (`docs/WORKSPACE_MAP.md`)",
         "",
-        "> **Automatisch generiert** durch `python3 tools/generate_workspace_map.py` aus `cargo metadata --no-deps` und `capabilities.toml`. Nicht manuell bearbeiten.",
+        "> **Automatisch generiert** durch `python3 tools/extract/generate_workspace_map.py` aus `cargo metadata --no-deps` und `capabilities.toml`. Nicht manuell bearbeiten.",
         "",
         "## Übersicht (Verifiziert)",
         "",
@@ -159,11 +159,11 @@ def main() -> int:
     expected = render(ROOT)
     if args.check:
         if not target.exists():
-            print("FEHLER: docs/WORKSPACE_MAP.md fehlt. Erzeugen mit: python3 tools/generate_workspace_map.py", file=sys.stderr)
+            print("FEHLER: docs/WORKSPACE_MAP.md fehlt. Erzeugen mit: python3 tools/extract/generate_workspace_map.py", file=sys.stderr)
             return 1
         actual = target.read_text(encoding="utf-8")
         if actual != expected:
-            print("FEHLER: docs/WORKSPACE_MAP.md ist veraltet. Aktualisieren mit: python3 tools/generate_workspace_map.py", file=sys.stderr)
+            print("FEHLER: docs/WORKSPACE_MAP.md ist veraltet. Aktualisieren mit: python3 tools/extract/generate_workspace_map.py", file=sys.stderr)
             return 1
         print("OK: docs/WORKSPACE_MAP.md ist synchron mit cargo metadata und capabilities.toml.")
         return 0

@@ -99,7 +99,7 @@ def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         self_test()
         return 0
-    root = Path(argv[0]) if argv else Path(__file__).resolve().parent.parent
+    root = Path(argv[0]) if argv else Path(__file__).resolve().parents[2]
     found = scan(root)
     for line in found:
         print(line)

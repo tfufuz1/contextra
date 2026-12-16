@@ -18,7 +18,7 @@ Normativitätsklasse: **Klasse A (Autarker Baustein)** · Ring 0 Unsafe-Insel (`
 ## Standalone-Entnahme (Copy-Paste / Export)
 Um diesen Baustein völlig unabhängig in ein anderes Projekt zu übernehmen:
 ```bash
-python3 tools/export_crate.py contextra-simd --out /tmp/my-simd-crate
+python3 tools/ctx.py kontext --crate contextra-simd --ebene voll --tests --out target/reports/kontext/contextra-simd.md
 ```
 
 ## Nicht-Ziele

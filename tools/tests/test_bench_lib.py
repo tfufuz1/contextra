@@ -1,4 +1,4 @@
-"""Unit tests for tools/bench_lib (telemetry, quality grading, atomic IO, stats, compare)."""
+"""Unit tests for tools/bench/bench_lib (telemetry, quality grading, atomic IO, stats, compare)."""
 
 import sys
 import tempfile
@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
+_TOOLS_DIR = Path(__file__).resolve().parents[1] / "bench"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 

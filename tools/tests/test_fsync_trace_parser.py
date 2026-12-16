@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 
-_PATH = Path(__file__).resolve().parents[1] / "contextra_bench_all.py"
+_PATH = Path(__file__).resolve().parents[1] / "bench" / "bench_all.py"
 _SPEC = importlib.util.spec_from_file_location("contextra_bench_all", _PATH)
 runner = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = runner

@@ -1,4 +1,4 @@
-"""Unit and integration tests for tools/bench_overnight.py."""
+"""Unit and integration tests for tools/bench/bench_overnight.py."""
 
 import json
 import re
@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
-_REPO_ROOT = _TOOLS_DIR.parent
+_TOOLS_DIR = Path(__file__).resolve().parents[1] / "bench"
+_REPO_ROOT = _TOOLS_DIR.parents[1]
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 

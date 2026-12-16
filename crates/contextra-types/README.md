@@ -13,7 +13,7 @@ Der Baustein ist vollständig autark, I/O-frei, deterministisch und enthält kei
 
 ## Autarke Entnahme (B5 / SPEC §7)
 ```bash
-python3 tools/export_crate.py contextra-types --out /tmp/export-contextra-types
+python3 tools/ctx.py kontext --crate contextra-types --ebene voll --tests --out target/reports/kontext/contextra-types.md
 ```
 
 ## Baukasten-Eigenschaften (SPEC v4.0 Klasse B, B3–B12)

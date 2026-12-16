@@ -1,6 +1,6 @@
 # Workspace-Karte (`docs/WORKSPACE_MAP.md`)
 
-> **Automatisch generiert** durch `python3 tools/generate_workspace_map.py` aus `cargo metadata --no-deps` und `capabilities.toml`. Nicht manuell bearbeiten.
+> **Automatisch generiert** durch `python3 tools/extract/generate_workspace_map.py` aus `cargo metadata --no-deps` und `capabilities.toml`. Nicht manuell bearbeiten.
 
 ## Übersicht (Verifiziert)
 
@@ -16,7 +16,7 @@
 | `contextra-ports` | Ring 0 | stable | ja | `crates/contextra-ports` | `contextra-types` | – |
 | `contextra-simd` | Ring 0 | beta | ja | `crates/contextra-simd` | – | `simd-avx512`, `std` (Default: `std`) |
 | `contextra-sys` | Ring 0 | beta | ja | `crates/contextra-sys` | – | – |
-| `contextra-text` | Ring 0 | beta | ja | `crates/contextra-text` | `contextra-ports` (opt), `contextra-types` | `bm25f`, `inspect`, `std`, `types-compat` (Default: `std`, `types-compat`) |
+| `contextra-text` | Ring 0 | beta | ja | `crates/contextra-text` | `contextra-ports` (opt), `contextra-types` | `bm25f`, `domain-vocabs`, `inspect`, `std`, `types-compat` (Default: `std`, `types-compat`, `domain-vocabs`) |
 | `contextra-types` | Ring 0 | beta | ja | `crates/contextra-types` | – | – |
 | `contextra-vector` | Ring 0 | beta | ja | `crates/contextra-vector` | `contextra-ports`, `contextra-simd`, `contextra-sys`, `contextra-types` | `mmap` |
 | `contextra-checkpoint` | Ring 1 | alpha | nein | `crates/contextra-checkpoint` | `contextra-ports`, `contextra-types` | `fault-injection` |

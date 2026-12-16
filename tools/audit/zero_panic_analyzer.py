@@ -184,7 +184,7 @@ def main():
     parser.add_argument("--workspace", default=".", help="Workspace root")
     parser.add_argument("--crate", default=None, help="Specific crate to check")
     parser.add_argument("--json", action="store_true", help="Output JSON directly to stdout")
-    parser.add_argument("--output-dir", default="docs/diagnostics", help="Output directory for reports")
+    parser.add_argument("--output-dir", default="target/reports/diagnostics", help="Output directory for reports")
     parser.add_argument("--fail-on-prod", action="store_true", help="Exit code 1 if production panics found")
     parser.add_argument("--baseline", default=None, help="Ratchet: fail if a crate exceeds its recorded count")
     parser.add_argument("--write-baseline", action="store_true", help="Record current counts in --baseline")
@@ -222,7 +222,7 @@ def main():
 
     with open(md_path, "w", encoding="utf-8") as mf:
         mf.write("# Zero-Panic & Unsafe Indexing Audit Report\n\n")
-        mf.write(f"> Generiert automatisch durch `tools/zero_panic_analyzer.py`.\n")
+        mf.write(f"> Generiert automatisch durch `tools/audit/zero_panic_analyzer.py`.\n")
         mf.write(f"> Workspace Root: `{workspace_root}`\n")
         mf.write(f"> Gesamte gefundene Produktivcode-Verletzungen: **{total_prod_violations}**\n\n")
 

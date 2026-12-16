@@ -12,12 +12,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
+_TOOLS_DIR = Path(__file__).resolve().parents[1] / "bench"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 _RUNNER_SPEC = importlib.util.spec_from_file_location(
-    "contextra_bench_all", _TOOLS_DIR / "contextra_bench_all.py"
+    "contextra_bench_all", _TOOLS_DIR / "bench_all.py"
 )
 assert _RUNNER_SPEC and _RUNNER_SPEC.loader
 runner = importlib.util.module_from_spec(_RUNNER_SPEC)

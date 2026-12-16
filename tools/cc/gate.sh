@@ -95,13 +95,13 @@ mode_ci() {
     mode_fast || return 1
     mode_lint || return 1
     mode_arch || return 1
-    run_step erasure-selftest python3 tools/erasure_gates.py --self-test || return 1
-    run_step erasure python3 tools/erasure_gates.py || return 1
-    run_step global-faults-selftest python3 tools/check_no_global_faults.py --self-test || return 1
-    run_step global-faults python3 tools/check_no_global_faults.py || return 1
-    run_step bench-inventory-selftest python3 tools/bench_inventory_gate.py --self-test || return 1
-    run_step git-hygiene-selftest tools/check_git_hygiene.sh --self-test || return 1
-    run_step git-hygiene tools/check_git_hygiene.sh || return 1
+    run_step erasure-selftest python3 tools/checks/erasure_gates.py --self-test || return 1
+    run_step erasure python3 tools/checks/erasure_gates.py || return 1
+    run_step global-faults-selftest python3 tools/checks/check_no_global_faults.py --self-test || return 1
+    run_step global-faults python3 tools/checks/check_no_global_faults.py || return 1
+    run_step bench-inventory-selftest python3 tools/checks/bench_inventory_gate.py --self-test || return 1
+    run_step git-hygiene-selftest tools/checks/check_git_hygiene.sh --self-test || return 1
+    run_step git-hygiene tools/checks/check_git_hygiene.sh || return 1
     for zusatz in "$@"; do
         case "$zusatz" in
             loom) mode_loom || return 1 ;;

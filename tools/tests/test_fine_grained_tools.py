@@ -1,4 +1,4 @@
-"""Integration tests for fine-grained CLI tools and hardened contextra_bench_all.py."""
+"""Integration tests for fine-grained CLI tools and hardened bench_all.py."""
 
 import importlib.util
 import json
@@ -10,10 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
-_REPO_ROOT = _TOOLS_DIR.parent
+_TOOLS_DIR = Path(__file__).resolve().parents[1] / "bench"
+_REPO_ROOT = _TOOLS_DIR.parents[1]
 
-_RUNNER_SPEC = importlib.util.spec_from_file_location("contextra_bench_all", _TOOLS_DIR / "contextra_bench_all.py")
+_RUNNER_SPEC = importlib.util.spec_from_file_location("contextra_bench_all", _TOOLS_DIR / "bench_all.py")
 runner = importlib.util.module_from_spec(_RUNNER_SPEC)
 sys.modules[_RUNNER_SPEC.name] = runner
 _RUNNER_SPEC.loader.exec_module(runner)
@@ -27,7 +27,7 @@ class FineGrainedCliSmokeTest(unittest.TestCase):
             "bench_scale.py",
             "bench_verify.py",
             "bench_compare.py",
-            "contextra_bench_all.py",
+            "bench_all.py",
         ]
         for sc in scripts:
             p = subprocess.run(

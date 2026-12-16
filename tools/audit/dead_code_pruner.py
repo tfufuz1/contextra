@@ -6,7 +6,7 @@ Analysiert:
 - Interne / private Structs, Enums, Funktionen und Konstanten.
 - Symbole, die nur an ihrer Definitionsstelle vorkommen (Referenzzählung = 1).
 - Tote Modul-Dateien, die in keinem mod-Statement eingebunden sind.
-- Exportiert Ergebnisse in docs/diagnostics/.
+- Exportiert Ergebnisse in target/reports/diagnostics/.
 """
 
 import os
@@ -94,7 +94,7 @@ def main():
     parser.add_argument("--workspace", default=".", help="Workspace root")
     parser.add_argument("--crate", default=None, help="Specific crate")
     parser.add_argument("--json", action="store_true", help="Output JSON directly to stdout")
-    parser.add_argument("--output-dir", default="docs/diagnostics", help="Output directory for reports")
+    parser.add_argument("--output-dir", default="target/reports/diagnostics", help="Output directory for reports")
     args = parser.parse_args()
 
     workspace_root = Path(args.workspace).resolve()
@@ -122,7 +122,7 @@ def main():
 
     with open(md_path, "w", encoding="utf-8") as mf:
         mf.write("# Dead Code & Orphan Symbols Analysis\n\n")
-        mf.write(f"> Generiert durch `tools/dead_code_pruner.py`.\n")
+        mf.write(f"> Generiert durch `tools/audit/dead_code_pruner.py`.\n")
         mf.write(f"> Untersucht Symbole, die innerhalb ihres Crates nur exakt 1x (bei Deklaration) vorkommen.\n\n")
 
         mf.write("## Crate Übersicht\n\n")

@@ -98,7 +98,7 @@ def collect_diagnostics(root: Path, data_dir: Path, probe_sec: float, fsync_min_
         tools_status[name] = {"available": ok, "info": info}
 
     inv_ok, inv_info = _check_cmd(
-        [sys.executable, str(root / "tools" / "bench_inventory_gate.py")],
+        [sys.executable, str(root / "tools" / "checks" / "bench_inventory_gate.py")],
         root,
         env,
         timeout=20,
@@ -205,11 +205,11 @@ def format_report(diag: dict, root: Path, data_dir: Path) -> str:
             lines.append(f"  [HINWEIS] {w}")
     lines.append("")
     lines.append("=== Schnellbefehle ===")
-    lines.append("  Microbench (einzeln): python3 tools/bench_micro.py --crate rank --profil laptop")
-    lines.append("  Skalierung (sicher):  python3 tools/bench_scale.py --preset laptop")
-    lines.append("  Audit + Fsync:        python3 tools/bench_verify.py --suites static,fsync")
-    lines.append("  Stress (Nextest):     python3 tools/bench_verify.py --suites stress --crates store,mvcc")
-    lines.append("  Voll-Lauf (Laptop):   python3 tools/contextra_bench_all.py --profil laptop")
+    lines.append("  Microbench (einzeln): python3 tools/bench/bench_micro.py --crate store --profil laptop")
+    lines.append("  Skalierung (sicher):  python3 tools/bench/bench_scale.py --preset laptop")
+    lines.append("  Audit + Fsync:        python3 tools/bench/bench_verify.py --suites static,fsync")
+    lines.append("  Stress (Nextest):     python3 tools/bench/bench_verify.py --suites stress --crates store,mvcc")
+    lines.append("  Voll-Lauf (Laptop):   python3 tools/bench/bench_all.py --profil laptop")
     return sanitize_paths("\n".join(lines) + "\n", root)
 
 

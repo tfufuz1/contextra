@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
+_TOOLS_DIR = Path(__file__).resolve().parents[1] / "bench"
 sys.path.insert(0, str(_TOOLS_DIR))
 
 import bench_micro  # noqa: E402

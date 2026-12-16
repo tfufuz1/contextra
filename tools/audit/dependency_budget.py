@@ -9,9 +9,9 @@ Dev-Abhängigkeiten und optionale Features werden bewusst NICHT mitgezählt,
 weil sie beim Kopieren eines Bausteins nicht zwingend nötig sind.
 
 Aufruf (im Repository-Root):
-    python3 tools/abhaengigkeits_budget.py [meta.json] [crate ...]
-    python3 tools/abhaengigkeits_budget.py --crate contextra-vector
-    python3 tools/abhaengigkeits_budget.py --json
+    python3 tools/audit/dependency_budget.py [meta.json] [crate ...]
+    python3 tools/audit/dependency_budget.py --crate contextra-vector
+    python3 tools/audit/dependency_budget.py --json
 
 Wird keine meta.json angegeben, ruft das Skript automatisch `cargo metadata` auf.
 """

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
-contextra_bench_all.py - autonomes Setup, Benchmarking, Belastungs- und Tiefenpruefung fuer Contextra (v2).
+bench_all.py - autonomes Setup, Benchmarking, Belastungs- und Tiefenpruefung fuer Contextra (v2).
 
 Ein Aufruf richtet alles ein (Rust-Toolchain laut rust-toolchain.toml, C-Compiler, Abhaengigkeiten),
 klont das Repo falls noetig, baut, misst, belastet, prueft (Miri, Loom, Sanitizer, Fuzz) und speichert alle
 Ergebnisse maschinenlesbar. v2 behebt die Evidenzluecken und Messfehler aus
 BENCHMARK_EVIDENCE_ANALYSE_2026-11-28.md / IMPLEMENTIERUNGSPLAN_VERIFIKATION_UND_FIXES_2026-11-28.md.
 
-  python3 contextra_bench_all.py                       # alles (inkl. deep), Profil standard (viele Stunden)
-  python3 contextra_bench_all.py --profil smoke        # Funktionstest der Pipeline (Minuten bis ~1 h; ohne deep)
-  python3 contextra_bench_all.py --profil max          # maximale Tiefe
-  python3 contextra_bench_all.py --list                # Plan zeigen, nichts ausfuehren
-  python3 contextra_bench_all.py --gruppen setup,stress --only store,engine
-  python3 contextra_bench_all.py --data-dir /mnt/nvme/bench --tune        # echtes Blockgeraet, Governor/Swap
-  python3 contextra_bench_all.py --resume evidence/bench-...
-  python3 contextra_bench_all.py --vergleich evidence/bench-A evidence/bench-B     # Exit 1 bei Regression
+  python3 bench_all.py                       # alles (inkl. deep), Profil standard (viele Stunden)
+  python3 bench_all.py --profil smoke        # Funktionstest der Pipeline (Minuten bis ~1 h; ohne deep)
+  python3 bench_all.py --profil max          # maximale Tiefe
+  python3 bench_all.py --list                # Plan zeigen, nichts ausfuehren
+  python3 bench_all.py --gruppen setup,stress --only store,engine
+  python3 bench_all.py --data-dir /mnt/nvme/bench --tune        # echtes Blockgeraet, Governor/Swap
+  python3 bench_all.py --resume evidence/bench-...
+  python3 bench_all.py --vergleich evidence/bench-A evidence/bench-B     # Exit 1 bei Regression
 
 Gruppen (Reihenfolge = Ausfuehrung):
   setup    Rust via rustup, Pin-Toolchain, C-Compiler, cargo fetch, Messumgebungs-Gate (Swap, Last, Governor,
@@ -3311,13 +3311,13 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                   timeout=3600, dep="cargo_fetch", note="Ring-, Unsafe- und Kanten-Gate (tests/arch)"))
     # Repo-Gates (Python/Shell), jeweils Selbsttest zuerst; Reihenfolge wie in CLAUDE.md.
     repo_gates = [
-        ("erasure_gates", "python3 tools/erasure_gates.py --self-test && python3 tools/erasure_gates.py"),
-        ("no_global_faults", "python3 tools/check_no_global_faults.py --self-test && python3 tools/check_no_global_faults.py"),
-        ("bench_inventory", "python3 tools/bench_inventory_gate.py --self-test"),
-        ("docs_consistency", "python3 tools/docs_consistency.py --self-test && python3 tools/docs_consistency.py"),
-        ("workspace_map", "python3 tools/generate_workspace_map.py --check"),
-        ("git_hygiene", "tools/check_git_hygiene.sh --self-test && tools/check_git_hygiene.sh"),
-        ("release_ohne_fault", "tools/check_release_without_fault_code.sh"),
+        ("erasure_gates", "python3 tools/checks/erasure_gates.py --self-test && python3 tools/checks/erasure_gates.py"),
+        ("no_global_faults", "python3 tools/checks/check_no_global_faults.py --self-test && python3 tools/checks/check_no_global_faults.py"),
+        ("bench_inventory", "python3 tools/checks/bench_inventory_gate.py --self-test"),
+        ("docs_consistency", "python3 tools/checks/docs_consistency.py --self-test && python3 tools/checks/docs_consistency.py"),
+        ("workspace_map", "python3 tools/extract/generate_workspace_map.py --check"),
+        ("git_hygiene", "tools/checks/check_git_hygiene.sh --self-test && tools/checks/check_git_hygiene.sh"),
+        ("release_ohne_fault", "tools/checks/check_release_without_fault_code.sh"),
     ]
     for gname, gcmd in repo_gates:
         S.append(Step("check", f"gate_{gname}", ["bash", "-c", gcmd], cargo=False, timeout=1800,

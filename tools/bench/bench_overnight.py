@@ -540,7 +540,7 @@ def run_overnight(args) -> int:
 
     except (KeyboardInterrupt, SignalAbort) as exc:
         meta["abbruchgrund"] = f"Abbruch ({type(exc).__name__})"
-        print(f"\nUnterbrochen: {meta['abbruchgrund']}. Fortsetzen mit: python3 tools/bench_overnight.py --resume {outdir}")
+        print(f"\nUnterbrochen: {meta['abbruchgrund']}. Fortsetzen mit: python3 tools/bench/bench_overnight.py --resume {outdir}")
     finally:
         restore_signal_handlers(saved_sigs)
         _release_lock(lock_path)

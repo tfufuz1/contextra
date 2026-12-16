@@ -366,10 +366,10 @@ def main() -> int:
 
             # bench_inventory_gate & erasure_gates
             step_idx += 1
-            _record(_run_cmd_step("bench_inventory_gate", "static", [sys.executable, str(root / "tools" / "bench_inventory_gate.py")], root, run_env, outdir, step_idx, 120))
-            if (root / "tools" / "erasure_gates.py").is_file():
+            _record(_run_cmd_step("bench_inventory_gate", "static", [sys.executable, str(root / "tools" / "checks" / "bench_inventory_gate.py")], root, run_env, outdir, step_idx, 120))
+            if (root / "tools" / "checks" / "erasure_gates.py").is_file():
                 step_idx += 1
-                _record(_run_cmd_step("erasure_gates", "static", [sys.executable, str(root / "tools" / "erasure_gates.py")], root, run_env, outdir, step_idx, 120))
+                _record(_run_cmd_step("erasure_gates", "static", [sys.executable, str(root / "tools" / "checks" / "erasure_gates.py")], root, run_env, outdir, step_idx, 120))
 
             # fmt, deny, audit
             step_idx += 1

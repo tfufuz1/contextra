@@ -6,10 +6,10 @@ import sys
 import unittest
 from pathlib import Path
 
-_TOOLS_DIR = Path(__file__).resolve().parents[1]
+_TOOLS_DIR = Path(__file__).resolve().parents[1] / "bench"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
-_SPEC = importlib.util.spec_from_file_location("contextra_bench_all", _TOOLS_DIR / "contextra_bench_all.py")
+_SPEC = importlib.util.spec_from_file_location("contextra_bench_all", _TOOLS_DIR / "bench_all.py")
 runner = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = runner
 _SPEC.loader.exec_module(runner)

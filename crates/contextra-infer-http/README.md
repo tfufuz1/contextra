@@ -29,7 +29,7 @@ Kommuniziert mit Ollama-Instanzen für Embedding- und LLM-Inferenz, führt Promp
 
 ### Standalone Export
 ```bash
-python3 tools/export_crate.py contextra-infer-http --out /tmp/export-contextra-infer-http
+python3 tools/ctx.py kontext --crate contextra-infer-http --ebene voll --tests --out target/reports/kontext/contextra-infer-http.md
 ```
 
 ### Minimalbeispiel (mit `http`)

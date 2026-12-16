@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-from collections import defaultdict
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
@@ -121,18 +121,16 @@ def find_definitions_and_usages(crate_path: Path, repo_root: Path) -> Tuple[List
     return definitions, all_identifier_usages, debt_findings
 
 
-def check_definition_frequency(crate_path: Path, item_name: str) -> int:
-    """Count how many times item_name appears across all files in crate_path."""
-    count = 0
-    pattern = re.compile(rf"\b{re.escape(item_name)}\b")
+def identifier_counts(crate_path: Path) -> Counter:
+    """Zählt jeden Bezeichner im Crate in einem Durchlauf (ohne Kommentare und Strings)."""
+    counts: Counter = Counter()
     for rpath in iter_rust_files(crate_path, include_tests=True):
         try:
             content = rpath.read_text(encoding="utf-8")
-            clean = strip_comments_and_strings(content)
-            count += len(pattern.findall(clean))
-        except Exception:
-            pass
-    return count
+        except (OSError, UnicodeDecodeError):
+            continue
+        counts.update(re.findall(r"\b\w+\b", strip_comments_and_strings(content)))
+    return counts
 
 
 def main():
@@ -179,9 +177,10 @@ def main():
                 "snippet": debt["snippet"],
             })
 
+        counts = identifier_counts(cmeta.path)
         for d in defs:
             # Check occurrences: if count == 1, it's only the definition itself!
-            freq = check_definition_frequency(cmeta.path, d.name)
+            freq = counts[d.name]
             if freq <= 1:
                 dead_candidates += 1
                 report.add_finding({

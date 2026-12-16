@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
-contextra_full_audit.py (v4) - Messen, Testen, Befunde pruefen; alle Ergebnisse maschinenlesbar speichern.
+full_audit.py (v4) - Messen, Testen, Befunde pruefen; alle Ergebnisse maschinenlesbar speichern.
 
 Aufruf im Repo-Root (Cargo.toml mit [workspace]):
 
-  python3 tools/contextra_full_audit.py --list                       # Plan zeigen, nichts ausfuehren
-  python3 tools/contextra_full_audit.py --gruppe befunde             # nur statische Befunde (kein Build)
-  python3 tools/contextra_full_audit.py --messen --profil smoke      # nur Messung, ca. Minuten (Funktionstest)
-  python3 tools/contextra_full_audit.py --messen --profil standard   # nur Messung, Standardtiefe
-  python3 tools/contextra_full_audit.py --messen --profil max        # maximale Messtiefe (Stunden)
-  python3 tools/contextra_full_audit.py --quick                      # Befunde, check, fmt, clippy, Tests (ohne Messung)
-  python3 tools/contextra_full_audit.py                              # Standard: alles ausser Fuzz/Mutation/Miri/Coverage
-  python3 tools/contextra_full_audit.py --all                        # zusaetzlich Fuzz, Mutation, Loom, Miri, ASan, Coverage
-  python3 tools/contextra_full_audit.py --only store,vector          # nur bestimmte Crates (Kurzname)
-  python3 tools/contextra_full_audit.py --resume evidence/audit-...  # PASS/INFO-Schritte werden uebernommen
-  python3 tools/contextra_full_audit.py --vergleich evidence/audit-A evidence/audit-B
+  python3 tools/bench/full_audit.py --list                       # Plan zeigen, nichts ausfuehren
+  python3 tools/bench/full_audit.py --gruppe befunde             # nur statische Befunde (kein Build)
+  python3 tools/bench/full_audit.py --messen --profil smoke      # nur Messung, ca. Minuten (Funktionstest)
+  python3 tools/bench/full_audit.py --messen --profil standard   # nur Messung, Standardtiefe
+  python3 tools/bench/full_audit.py --messen --profil max        # maximale Messtiefe (Stunden)
+  python3 tools/bench/full_audit.py --quick                      # Befunde, check, fmt, clippy, Tests (ohne Messung)
+  python3 tools/bench/full_audit.py                              # Standard: alles ausser Fuzz/Mutation/Miri/Coverage
+  python3 tools/bench/full_audit.py --all                        # zusaetzlich Fuzz, Mutation, Loom, Miri, ASan, Coverage
+  python3 tools/bench/full_audit.py --only store,vector          # nur bestimmte Crates (Kurzname)
+  python3 tools/bench/full_audit.py --resume evidence/audit-...  # PASS/INFO-Schritte werden uebernommen
+  python3 tools/bench/full_audit.py --vergleich evidence/audit-A evidence/audit-B
 
 Weitere Optionen: --repeat N, --flake N, --native, --no-overflow-checks, --env K=V (mehrfach),
   --baseline NAME, --save-baseline NAME, --criterion-home PFAD, --target-dir PFAD, --test-json,

@@ -16,13 +16,14 @@ Die Tabelle führt nur Kennungen, die ein aktives Dokument zitiert. Die Kurzfass
 | `D-84` | Einziger Durable-Write-Pfad | SPEC §4 R-4 |
 | `D-85` | Zero-Panic-Gate | SPEC §4 R-1 |
 | `D-93` | Kein stilles Verwerfen von Fehlern | SPEC §4 R-1 |
+| `D-94` | Kein `u64::MAX` als Sequenz-Sentinel, `CommitSeq::from_wire` nur in Dekodierern | `tests/arch`, BACKLOG `contextra-store` |
 | `D-95` | Schwelle für die Collection-Verdichtung | BACKLOG `B-37` |
 | `D-98` | Platzreserve `RESERVE` | SPEC §4 R-10, BACKLOG |
 | `D-101` | Garantiegrenze und Sprachgate für Löschaussagen | SPEC §5.2 |
 | `D-109` | Sync-Regeln, kein `sync_all` außerhalb der Naht | SPEC §4 R-4 |
 | `D-110` | Fehlerdesign, `ContextraError` ≤ 24 Byte | SPEC §4 R-6 |
 | `D-112` | Lock-Rangordnung des Stores | SPEC §4 R-5 |
-| `D-119` | Generierte Berichte nur nach `target/reports/` | SPEC §1 |
+| `D-119` | Generierte Berichte nur nach `target/reports/` oder ins git-ignorierte `docs/kontext/` | SPEC §1 |
 | `D-153` | Produktauftrag und Qualitätsgates | SPEC §2, §7 |
 | `D-156` | Suchverhalten (Block Suche und Ingest) | SPEC §6.1 |
 | `D-157` | Suchverhalten (Block Suche und Ingest) | SPEC §6.1 |
