@@ -74,8 +74,7 @@ impl TenantKeyCodec {
         let rest = s.strip_prefix("t:")?;
         let end = rest.find(':')?;
         let id_slice = rest.get(..end)?;
-        let id: u64 = id_slice.parse().ok()?;
-        TenantId::try_new(id).ok()
+        TenantId::try_new(parse_canonical_u64(id_slice)?).ok()
     }
 
     /// Dekodiert einen Chunk-Key vollständig in (TenantId, CollectionId, DocId).
@@ -88,19 +87,34 @@ impl TenantKeyCodec {
         let s = std::str::from_utf8(key).ok()?;
         let rest = s.strip_prefix("t:")?;
         let mut parts = rest.split(':');
-        let tenant_raw: u64 = parts.next()?.parse().ok()?;
-        let col_raw: u64 = parts.next()?.parse().ok()?;
+        let tenant_raw = parse_canonical_u64(parts.next()?)?;
+        let col_raw = parse_canonical_u64(parts.next()?)?;
         let doc_type = parts.next()?;
         if doc_type != "chunk" {
             return None;
         }
-        let doc_raw: u64 = parts.next()?.parse().ok()?;
+        let doc_raw = parse_canonical_u64(parts.next()?)?;
         if parts.next().is_some() {
             return None; // keine nachfolgenden Segmente erlaubt
         }
         let tenant = TenantId::try_new(tenant_raw).ok()?;
         Some((tenant, CollectionId(col_raw), DocId::from(doc_raw)))
     }
+}
+
+/// Nimmt nur die Schreibweise an, die der Encoder erzeugt: Ziffern ohne Vorzeichen und ohne
+/// führende Nullen. `u64::from_str` allein ließe `+7` und `07` zu; solche Schlüssel lägen
+/// nicht unter dem `scan_prefix` des zugeordneten Mandanten (INV-TENANT-2).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: None heißt \"keine kanonische Zahl\", der Parsefehler trägt keine weitere Information"
+)]
+fn parse_canonical_u64(digits: &str) -> Option<u64> {
+    let bytes = digits.as_bytes();
+    if !bytes.iter().all(u8::is_ascii_digit) || (bytes.len() > 1 && bytes.starts_with(b"0")) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 /// Internal trait abstraction enabling `TenantScopedStorage` to wrap both `S: StorageEngine` and `Arc<S>`.
