@@ -357,8 +357,8 @@ impl LsmStorage {
                 .boot_cleanup(&erasure_temp_paths)
                 .await
                 .map_err(|e| {
-                    ContextraError::Storage(format!("Erasure kernel open failed: {e}").into())
-                })?;
+                ContextraError::Storage(format!("Erasure kernel open failed: {e}").into())
+            })?;
         }
 
         let (

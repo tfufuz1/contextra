@@ -476,7 +476,7 @@ async fn boot_drain_keeps_referenced(pick_sstable: bool) {
 
     let reopened = LsmStorage::open_with_applier(cfg, Arc::new(MiniApplier::default())).await;
     assert!(
-        std::fs::read(&referenced_path).ok() == Some(before),
+        matches!(std::fs::read(&referenced_path), Ok(now) if now == before),
         "Boot-Drain hat die Manifest-referenzierte Datei {referenced} gelöscht oder verändert"
     );
     let store = reopened.unwrap();
