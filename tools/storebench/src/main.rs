@@ -11,10 +11,10 @@ use storebench::corpus::{DEFAULT_NUM_CHUNKS, GOLD_SET_SIZE};
 use storebench::measure::{
     bench_tempdir, check_100k_memory_gate, check_db_consistency, count_rust_lines, default_dim,
     measure_coldstart, measure_crash, measure_erasure, measure_rss_scale, measure_search,
-    measure_write_throughput, preserve_evidence_dir, read_mem_available_mib, run_prepare_db,
-    run_recall_validation, worker_coldstart, worker_consistency_check, worker_crash_writer,
-    worker_erasure, worker_quiesce, worker_rss, worker_search, worker_write, BackendResults,
-    Measured,
+    measure_search_under_load, measure_write_throughput, preserve_evidence_dir,
+    read_mem_available_mib, run_prepare_db, run_recall_validation, worker_coldstart,
+    worker_consistency_check, worker_crash_writer, worker_erasure, worker_quiesce, worker_rss,
+    worker_search, worker_search_under_load, worker_write, BackendResults, Measured,
 };
 use storebench::report::{
     evaluate_rule, write_entscheidung_md, EnvironmentInfo, FullReport, StageReport,
@@ -210,6 +210,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         search_8t_p99_ms,
         recall_at_10,
         mrr,
+        search_under_load,
     ) = match &mem_gate_100k {
         Err(reason) => {
             let r = Measured::from_reason(reason.clone());
@@ -224,7 +225,8 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                 r.clone(),
                 r.clone(),
                 r.clone(),
-                r,
+                r.clone(),
+                Some(Measured::from_reason(reason.clone())),
             )
         }
         Ok(()) => match prep_tmp {
@@ -236,6 +238,17 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                                 Ok((t, o)) => (Measured::Ok { data: t }, Measured::Ok { data: o }),
                                 Err(e) => (Measured::failed(&e), Measured::failed(&e)),
                             };
+                        let load_res = match measure_search_under_load(
+                            kind,
+                            dir.path(),
+                            cfg.dim,
+                            cfg.seed,
+                            cfg.count,
+                            100,
+                        ) {
+                            Ok(s) => Some(Measured::Ok { data: s }),
+                            Err(e) => Some(Measured::failed(&e)),
+                        };
                         match measure_search(
                             kind,
                             dir.path(),
@@ -258,6 +271,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                                     data: sb.recall_at_10,
                                 },
                                 Measured::Ok { data: sb.mrr },
+                                load_res,
                             ),
                             Err(e) => {
                                 let r = Measured::failed(&e);
@@ -273,6 +287,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                                     r.clone(),
                                     r.clone(),
                                     r,
+                                    load_res,
                                 )
                             }
                         }
@@ -291,6 +306,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                             r.clone(),
                             r.clone(),
                             r,
+                            Some(Measured::failed(&e)),
                         )
                     }
                 },
@@ -298,8 +314,8 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                     let reason = format!("Aufbau inkonsistent: {e}");
                     let evidence_dir = preserve_evidence_dir("prepare", dir.path(), &reason);
                     let r = Measured::NichtGemessen {
-                        reason,
-                        evidence_dir,
+                        reason: reason.clone(),
+                        evidence_dir: evidence_dir.clone(),
                     };
                     (
                         None,
@@ -313,6 +329,10 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                         r.clone(),
                         r.clone(),
                         r,
+                        Some(Measured::NichtGemessen {
+                            reason,
+                            evidence_dir,
+                        }),
                     )
                 }
             },
@@ -330,6 +350,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                     r.clone(),
                     r.clone(),
                     r,
+                    Some(Measured::from_reason(e.to_string())),
                 )
             }
         },
@@ -383,6 +404,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         mrr,
         write_docs_per_sec,
         build_stats,
+        search_under_load,
         erasure_hits,
         erasure_files_scanned,
         crash,
@@ -436,6 +458,21 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 cfg.dim,
                 cfg.seed,
                 cfg.count,
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&s)
+                    .map_err(|e| ContextraError::Internal(e.to_string().into()))?
+            );
+        }
+        "worker-search-load" => {
+            let s = worker_search_under_load(
+                require_backend(&cfg)?,
+                require_dir(&cfg)?,
+                cfg.dim,
+                cfg.seed,
+                cfg.count,
+                cfg.write_docs,
             )?;
             println!(
                 "{}",

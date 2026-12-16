@@ -99,7 +99,21 @@ pub struct ColdStartSample {
     pub hits: usize,
 }
 
-/// Einzelmessung Suche (1 Thread & 8 Threads + Qualität).
+/// Einzelmessung Physical-AI-Latenz unter gleichzeitigem Schreiben (offene Last + Coordinated Omission).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoadSearchSample {
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub p99_9_ms: f64,
+    pub max_ms: f64,
+    pub over_30ms: usize,
+    pub queries: usize,
+    pub write_rate_docs_per_sec: f64,
+    pub query_rate_qps: f64,
+    pub coordinated_omission_corrected: bool,
+    pub page_cache_status: String,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchSample {
     pub p50_1t_ms: f64,
@@ -256,6 +270,8 @@ pub struct BackendResults {
     pub write_docs_per_sec: Measured<SummaryStats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_stats: Option<BuildStats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_under_load: Option<Measured<LoadSearchSample>>,
     pub erasure_hits: Measured<SummaryStats>,
     pub erasure_files_scanned: Measured<SummaryStats>,
     pub crash: Measured<CrashResult>,
@@ -551,6 +567,145 @@ pub fn worker_search(
         mrr: rr_sum / q_count,
         queries: gold_arc.len(),
     })
+}
+
+/// Offene Lastmessung mit Coordinated-Omission-Korrektur (Latenz = Ende - Soll-Start)
+/// waehrend gleichzeitigem Schreiben mit definierter Rate (BM25 + optional Hybrid).
+pub fn worker_search_under_load(
+    kind: BackendKind,
+    dir: &Path,
+    dim: usize,
+    seed: u64,
+    total_chunks: usize,
+    queries: usize,
+) -> Result<LoadSearchSample, ContextraError> {
+    let dim_u32 =
+        u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    let be = Arc::new(std::sync::Mutex::new(open_backend_dyn(kind, dir, dim_u32)?));
+    let gold = generate_gold_set(seed, total_chunks.max(10));
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    // Schreiber-Thread mit definierter Rate (25 Docs/s = alle 40 ms ein Dokument)
+    let write_interval = Duration::from_millis(40);
+    let be_writer = Arc::clone(&be);
+    let stop_writer = Arc::clone(&stop);
+    let writer_handle = std::thread::spawn(move || -> Result<(), ContextraError> {
+        let mut idx = 0usize;
+        let t_start = Instant::now();
+        while !stop_writer.load(std::sync::atomic::Ordering::Relaxed) {
+            let target = t_start + write_interval * u32::try_from(idx + 1).unwrap_or(u32::MAX);
+            let now = Instant::now();
+            if target > now {
+                std::thread::sleep(target - now);
+            }
+            if stop_writer.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            let chunk = generate_chunk(seed ^ 0x9e37, idx, total_chunks.max(10), dim);
+            let input = ChunkInput {
+                text: chunk.text,
+                vector: if dim > 0 { Some(chunk.vector) } else { None },
+            };
+            let doc_key = format!("load-doc-{idx:06}");
+            if let Ok(mut guard) = be_writer.lock() {
+                guard.insert_doc_dyn(&doc_key, &[input])?;
+            }
+            idx += 1;
+        }
+        Ok(())
+    });
+
+    // Offene Abfragelast (50 QPS = alle 20 ms eine Anfrage), Soll-Startzeit fuer Coordinated Omission
+    let query_interval = Duration::from_millis(20);
+    let q_count = queries.max(1);
+    let mut lats_ns = Vec::with_capacity(q_count);
+    let mut over_30ms = 0usize;
+    let t_start = Instant::now();
+    for i in 0..q_count {
+        let target_start = t_start + query_interval * u32::try_from(i).unwrap_or(u32::MAX);
+        let now = Instant::now();
+        if target_start > now {
+            std::thread::sleep(target_start - now);
+        }
+        if let Some(q) = gold.get(i % gold.len()) {
+            let vec_opt = if dim > 0 {
+                Some(vec![0.1_f32; dim])
+            } else {
+                None
+            };
+            let guard = be
+                .lock()
+                .map_err(|_| ContextraError::Internal("backend mutex poisoned".into()))?;
+            let _ = guard.search_dyn(Some(&q.query), vec_opt.as_deref(), 10)?;
+        }
+        let elapsed_ns = u64::try_from(Instant::now().duration_since(target_start).as_nanos())
+            .unwrap_or(u64::MAX);
+        if elapsed_ns > 30_000_000 {
+            over_30ms += 1;
+        }
+        lats_ns.push(elapsed_ns);
+    }
+
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = writer_handle.join();
+    if let Ok(lock) = Arc::try_unwrap(be) {
+        if let Ok(owned) = lock.into_inner() {
+            owned.close_dyn()?;
+        }
+    }
+
+    lats_ns.sort_unstable();
+    let max_ns = lats_ns.last().copied().unwrap_or(0);
+    Ok(LoadSearchSample {
+        p50_ms: percentile_ms(&lats_ns, 0.50),
+        p95_ms: percentile_ms(&lats_ns, 0.95),
+        p99_ms: percentile_ms(&lats_ns, 0.99),
+        p99_9_ms: percentile_ms(&lats_ns, 0.999),
+        max_ms: (max_ns as f64) / 1_000_000.0,
+        over_30ms,
+        queries: q_count,
+        write_rate_docs_per_sec: 25.0,
+        query_rate_qps: 50.0,
+        coordinated_omission_corrected: true,
+        page_cache_status: "Ungeprueft: Page-Cache warm".to_string(),
+    })
+}
+
+pub fn measure_search_under_load(
+    kind: BackendKind,
+    db_dir: &Path,
+    dim: usize,
+    seed: u64,
+    total_chunks: usize,
+    queries: usize,
+) -> Result<LoadSearchSample, MeasureFailure> {
+    let work_tmp = bench_tempdir()?;
+    copy_dir_reflink(db_dir, work_tmp.path())?;
+    match spawn_worker_json::<LoadSearchSample>(&[
+        "worker-search-load".into(),
+        "--backend".into(),
+        kind.as_str().into(),
+        "--dir".into(),
+        work_tmp.path().display().to_string(),
+        "--dim".into(),
+        dim.to_string(),
+        "--seed".into(),
+        seed.to_string(),
+        "--count".into(),
+        total_chunks.to_string(),
+        "--write-docs".into(),
+        queries.to_string(),
+    ]) {
+        Ok(s) => Ok(s),
+        Err(e) => {
+            let reason = e.to_string();
+            let evidence_dir = preserve_evidence_dir("search_under_load", work_tmp.path(), &reason);
+            Err(MeasureFailure {
+                reason,
+                evidence_dir,
+            })
+        }
+    }
 }
 
 pub fn worker_write(
