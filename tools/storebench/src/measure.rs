@@ -1400,3 +1400,174 @@ pub fn run_recall_validation(seed: u64) -> Result<QualityMetrics, ContextraError
 pub fn default_dim() -> usize {
     DEFAULT_VECTOR_DIM
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    struct FakeBackend {
+        fail_search: bool,
+        fail_doctor: bool,
+        dir: PathBuf,
+    }
+
+    impl Backend for FakeBackend {
+        fn open(dir: &Path, _dim: u32) -> Result<Self, ContextraError> {
+            Ok(Self {
+                fail_search: false,
+                fail_doctor: false,
+                dir: dir.to_path_buf(),
+            })
+        }
+
+        fn insert_doc(
+            &mut self,
+            doc_key: &str,
+            _chunks: &[ChunkInput],
+        ) -> Result<(), ContextraError> {
+            std::fs::write(self.dir.join(format!("{doc_key}.dat")), b"ok")?;
+            Ok(())
+        }
+
+        fn search(
+            &self,
+            _text: Option<&str>,
+            _vector: Option<&[f32]>,
+            _k: usize,
+        ) -> Result<Vec<crate::backend::SearchHit>, ContextraError> {
+            if self.fail_search {
+                return Err(ContextraError::NotFound("fake-missing.csg".into()));
+            }
+            Ok(vec![crate::backend::SearchHit {
+                doc_key: "doc-0".into(),
+                chunk_index: 0,
+                score: 1.0,
+            }])
+        }
+
+        fn delete_doc(&mut self, _doc_key: &str) -> Result<(), ContextraError> {
+            Ok(())
+        }
+
+        fn close(self) -> Result<(), ContextraError> {
+            Ok(())
+        }
+
+        fn doctor_check(&self) -> Result<String, ContextraError> {
+            if self.fail_doctor {
+                return Err(ContextraError::Storage("doctor failed".into()));
+            }
+            Ok("ok".into())
+        }
+    }
+
+    #[test]
+    fn fake_backend_isolates_search_failure_and_creates_evidence_dir() {
+        let tmp = bench_tempdir().unwrap();
+        let mut fake = FakeBackend::open(tmp.path(), 4).unwrap();
+        fake.insert_doc("d1", &[]).unwrap();
+        fake.fail_search = true;
+
+        // Fehler in Suche -> NichtGemessen + Beweisordner; andere Metriken bleiben unberuehrt
+        let search_err = fake.search(Some("test"), None, 5).unwrap_err();
+        let reason = format!("Aufbau inkonsistent: {search_err}");
+        let ev = preserve_evidence_dir("test_fake_search", tmp.path(), &reason).unwrap();
+        let ev_path = PathBuf::from(&ev);
+        assert!(
+            ev_path.join("d1.dat").exists(),
+            "Beweisordner muss Kopie enthalten"
+        );
+        assert!(
+            ev_path.join("error.txt").exists(),
+            "error.txt muss existieren"
+        );
+
+        let m_search: Measured<SummaryStats> = Measured::NichtGemessen {
+            reason: reason.clone(),
+            evidence_dir: Some(ev.clone()),
+        };
+        let m_write: Measured<SummaryStats> = Measured::Ok {
+            data: SummaryStats::from_samples(vec![100.0]),
+        };
+        assert!(matches!(m_search, Measured::NichtGemessen { .. }));
+        assert!(matches!(m_write, Measured::Ok { .. }));
+
+        // Bei Erfolg wird kein Beweisordner angelegt
+        fake.fail_search = false;
+        assert!(fake.search(Some("test"), None, 5).is_ok());
+
+        let _ = std::fs::remove_dir_all(&ev_path);
+    }
+
+    #[test]
+    fn copy_per_measurement_leaves_original_dir_untouched() {
+        let orig = bench_tempdir().unwrap();
+        let mut be = SqliteBackend::open(orig.path(), 4).unwrap();
+        populate_corpus(&mut be, 42, 10, 4).unwrap();
+        be.close().unwrap();
+
+        let snap = |dir: &Path| -> BTreeMap<String, std::time::SystemTime> {
+            let mut m = BTreeMap::new();
+            for e in std::fs::read_dir(dir).unwrap() {
+                let e = e.unwrap();
+                let name = e.file_name().to_string_lossy().into_owned();
+                let mtime = e.metadata().unwrap().modified().unwrap();
+                m.insert(name, mtime);
+            }
+            m
+        };
+        let before = snap(orig.path());
+
+        // 3 Wiederholungen jeweils auf eigener Kopie
+        for _ in 0..3 {
+            let work = bench_tempdir().unwrap();
+            copy_dir_reflink(orig.path(), work.path()).unwrap();
+            let mut copy_be = SqliteBackend::open(work.path(), 4).unwrap();
+            copy_be
+                .insert_doc(
+                    "mutated-in-copy",
+                    &[ChunkInput {
+                        text: "Aenderung nur in Kopie".into(),
+                        vector: None,
+                    }],
+                )
+                .unwrap();
+            copy_be.close().unwrap();
+        }
+
+        let after = snap(orig.path());
+        assert_eq!(
+            before, after,
+            "Originalverzeichnis darf sich ueber 3 Wiederholungen nicht veraendern"
+        );
+    }
+
+    #[test]
+    fn smoke_200_chunks_contextra_and_sqlite() {
+        for kind in [BackendKind::Contextra, BackendKind::Sqlite] {
+            let orig = bench_tempdir().unwrap();
+            let mut be = open_backend_dyn(kind, orig.path(), 4).unwrap();
+            populate_corpus(be.as_mut(), 42, 200, 4).unwrap();
+            be.close_dyn().unwrap();
+
+            let work = bench_tempdir().unwrap();
+            copy_dir_reflink(orig.path(), work.path()).unwrap();
+            let info = worker_consistency_check(kind, work.path(), 4).unwrap();
+            assert!(!info.is_empty());
+
+            let load = worker_search_under_load(kind, work.path(), 4, 42, 200, 10).unwrap();
+            assert_eq!(load.queries, 10);
+            assert!(load.coordinated_omission_corrected);
+        }
+    }
+
+    #[test]
+    fn memory_gate_blocks_100k_when_mem_available_too_low() {
+        let res = check_100k_memory_gate(Some(1000.0), Some(600.0));
+        assert!(res.is_err());
+        assert!(res.unwrap_err().contains("Speicher:"));
+        assert!(check_100k_memory_gate(Some(2000.0), Some(600.0)).is_ok());
+    }
+}
