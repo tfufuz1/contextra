@@ -191,5 +191,44 @@ class D01FsyncGateTest(unittest.TestCase):
             self.assertNotIn("CONTEXTRA_BENCH_ALLOW_FAST_FS", ctx.env)
 
 
+class CoverageCompletenessTest(unittest.TestCase):
+    def test_post_storebench_fails_on_inconsistent_build(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            (base / "repo").mkdir(parents=True, exist_ok=True)
+            ctx = _make_mock_ctx(base, base / "repo")
+            out_json = base / "sb.json"
+            out_json.write_text(json.dumps({
+                "corpus_chunks": 10000,
+                "contextra": {
+                    "cold_start_total_ms": {
+                        "status": "nicht_gemessen",
+                        "reason": "Aufbau inkonsistent: missing.csg",
+                        "evidence_dir": "target/reports/storebench-fail-consistency-1",
+                    },
+                },
+            }), encoding="utf-8")
+            step = runner.Step("harness", "harness_storebench", env={"_STOREBENCH_OUT": str(out_json)})
+            runner.post_storebench(step, "", ctx, 0)
+            self.assertTrue(step.force_fail)
+            self.assertIn("Aufbau inkonsistent", step.detail)
+
+    def test_post_r1_measure_requires_wal_rest_when_flagged(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            (base / "repo").mkdir(parents=True, exist_ok=True)
+            ctx = _make_mock_ctx(base, base / "repo")
+            out_json = base / "r1.json"
+            out_json.write_text(json.dumps({"docs": 1000, "wal_rest_bytes": 0, "metrics": []}), encoding="utf-8")
+            step = runner.Step(
+                "harness",
+                "harness_r1_measure_wal_rest",
+                env={"_R1_OUT": str(out_json), "_R1_EXPECT_WAL_REST": "1"},
+            )
+            runner.post_r1_measure(step, "", ctx, 0)
+            self.assertTrue(step.force_fail)
+            self.assertIn("wal_rest_bytes=0", step.detail)
+
+
 if __name__ == "__main__":
     unittest.main()

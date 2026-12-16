@@ -1599,6 +1599,77 @@ def post_ann(step: Step, text: str, ctx: Ctx, run: int) -> None:
     step.detail = " ".join(keep)
 
 
+def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
+    out_json = Path(step.env.get("_STOREBENCH_OUT", ""))
+    try:
+        d = json.loads(out_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        step.force_fail = True
+        step.detail = f"storebench JSON nicht lesbar ({out_json}): {exc}"
+        return
+    c = d.get("contextra") or {}
+    bs = c.get("build_stats") or {}
+    if bs:
+        step.metrics["build_commits_per_sec"] = round(float(bs.get("commits_per_sec", 0.0)), 1)
+        step.metrics["build_fsync_count"] = int(bs.get("fsync_count", 0))
+    for key in ("cold_start_total_ms", "search_1t_p50_ms", "write_docs_per_sec", "erasure_hits"):
+        m = c.get(key) or {}
+        if m.get("status") == "ok":
+            step.metrics[key] = round(float((m.get("data") or {}).get("median", 0.0)), 3)
+        elif m.get("status") == "nicht_gemessen":
+            reason = str(m.get("reason", ""))
+            ev = m.get("evidence_dir")
+            if "Aufbau inkonsistent" in reason or ev:
+                step.force_fail = True
+                step.detail = f"{key}: {reason}" + (f" [Beweis: {ev}]" if ev else "")
+                return
+    sul = c.get("search_under_load") or {}
+    if sul.get("status") == "ok":
+        sd = sul.get("data") or {}
+        step.metrics["load_p99_9_ms"] = round(float(sd.get("p99_9_ms", 0.0)), 3)
+        step.metrics["load_over_30ms"] = int(sd.get("over_30ms", 0))
+    cr = c.get("crash") or {}
+    if cr.get("status") == "ok":
+        cd = cr.get("data") or {}
+        lost = int(cd.get("lost_acked_writes", 0))
+        open_f = int(cd.get("open_failures", 0))
+        step.metrics["crash_lost"] = lost
+        step.metrics["crash_open_failures"] = open_f
+        if lost > 0 or open_f > 0:
+            step.force_fail = True
+            step.detail = f"Crash-Verlust: lost={lost}, open_failures={open_f}"
+            return
+    step.detail = (
+        f"storebench n={d.get('corpus_chunks', 0)} "
+        f"cold={step.metrics.get('cold_start_total_ms', '?')}ms "
+        f"p50={step.metrics.get('search_1t_p50_ms', '?')}ms "
+        f"load_p99.9={step.metrics.get('load_p99_9_ms', '?')}ms"
+    )
+
+
+def post_r1_measure(step: Step, text: str, ctx: Ctx, run: int) -> None:
+    out_json = Path(step.env.get("_R1_OUT", ""))
+    try:
+        d = json.loads(out_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        step.force_fail = True
+        step.detail = f"r1_measure JSON nicht lesbar ({out_json}): {exc}"
+        return
+    if step.env.get("_R1_EXPECT_WAL_REST") == "1" and int(d.get("wal_rest_bytes", 0)) <= 0:
+        step.force_fail = True
+        step.detail = "--mit-wal-rest hatte wal_rest_bytes=0"
+        return
+    for m in d.get("metrics") or []:
+        if isinstance(m, dict) and "name" in m and "value" in m:
+            step.metrics[str(m["name"])] = round(float(m["value"]), 3)
+    step.detail = (
+        f"r1 docs={d.get('docs', 0)} wal_rest={d.get('wal_rest_bytes', 0)}B "
+        f"cold={step.metrics.get('kaltstart_bis_erste_suche', '?')}s "
+        f"p95={step.metrics.get('bm25_p95', '?')}ms "
+        f"recall={step.metrics.get('recall_at_10', '?')}"
+    )
+
+
 TS_KEYS = re.compile(r"(timestamp|generated|created|date|time)", re.I)
 
 
@@ -2962,6 +3033,47 @@ def step_clippy_per_crate(ctx: Ctx, step: Step):
     return "PASS", f"alle {len(ok_crates)} Crates ohne Clippy-Fehler (--no-deps)"
 
 
+def step_zero_panic_per_crate(ctx: Ctx, step: Step):
+    """Prueft Zero-Panic-Gate (SPEC R-1, -F verbietet #[allow]) je Crate isoliert."""
+    crates = selected_crates(ctx)
+    bad_crates, ok_crates = [], []
+    with open(step.log, "w") as fh:
+        for idx_c, c in enumerate(crates):
+            if not any("lib" in t["kind"] or "bin" in t["kind"] or "rlib" in t["kind"]
+                       for t in ctx.pkgs[c]["targets"]):
+                continue
+            _check_mem_avail_before_step(ctx, step)
+            if idx_c > 0 and ctx.fine_grained and not getattr(ctx.args, "no_cooldown", False):
+                thermal_cooldown(getattr(ctx.args, "cool_target_c", 82.0), 20.0)
+            cmd = [
+                "cargo", "clippy", "-p", c, "--lib", "--bins", "--locked", "-q", "--",
+                "-F", "clippy::unwrap_used", "-F", "clippy::expect_used", "-F", "clippy::panic",
+                "-F", "clippy::indexing_slicing", "-F", "clippy::todo", "-F", "clippy::unimplemented",
+                "-F", "clippy::unreachable",
+            ]
+            fh.write(f"\n$ {' '.join(cmd)}\n")
+            fh.flush()
+            pos = fh.tell()
+            r = _invoke_run_proc(
+                ctx, cmd, ctx.root, dynamic_cargo_env(ctx), fh, 1800,
+                sample_sensors=True, allow_thermal_pause=True,
+            )
+            fh.flush()
+            step.cpu_user += r.user
+            step.cpu_sys += r.sys
+            step.rss_mb = max(step.rss_mb, r.rss_mb)
+            _check_run_aborts(r, ctx)
+            sc = short(c)
+            if r.rc == 0:
+                ok_crates.append(sc)
+            else:
+                chunk = read_from(Path(step.log), pos)
+                bad_crates.append(f"{sc}({first_errors(chunk) or r.rc})")
+    if bad_crates:
+        return "FAIL", f"{len(ok_crates)} Crates gruen; rot: {', '.join(bad_crates[:6])}"
+    return "PASS", f"Zero-Panic-Gate fuer alle {len(ok_crates)} Crates gruen"
+
+
 def step_panic_surface(ctx: Ctx, step: Step):
     rows = {short(c): panic_surface(p["dir"]) for c, p in sorted(ctx.pkgs.items())}
     put_data(ctx.outdir, "panic", "panic_flaeche", rows)
@@ -3186,12 +3298,9 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     S.append(Step("check", "deny", ["cargo", "deny", "check"], timeout=1800, dep="check_tooling"))
     S.append(Step("check", "audit", ["cargo", "audit"], timeout=1800, dep="check_tooling"))
     # CLAUDE.md-Gates, die vorher fehlten: Zero-Panic (SPEC R-1, -F verbietet #[allow]), Arch-Gate, Abnahme.
-    S.append(Step("check", "zero_panic_clippy",
-                  ["cargo", "clippy", "--workspace", "--lib", "--bins", "--locked", "-q", "--",
-                   "-F", "clippy::unwrap_used", "-F", "clippy::expect_used", "-F", "clippy::panic",
-                   "-F", "clippy::indexing_slicing", "-F", "clippy::todo", "-F", "clippy::unimplemented",
-                   "-F", "clippy::unreachable"], timeout=5400, dep="cargo_fetch",
-                  note="Zero-Panic-Gate Produktionscode (SPEC R-1, D-85)"))
+    S.append(Step("check", "zero_panic_clippy", py=step_zero_panic_per_crate,
+                  timeout=5400, dep="cargo_fetch",
+                  note="Zero-Panic-Gate Produktionscode je Crate (SPEC R-1, D-85)"))
     S.append(Step("check", "arch_gate", ["cargo", "test", "-p", "contextra-arch-tests", "--locked"],
                   timeout=3600, dep="cargo_fetch", note="Ring-, Unsafe- und Kanten-Gate (tests/arch)"))
     # Repo-Gates (Python/Shell), jeweils Selbsttest zuerst; Reihenfolge wie in CLAUDE.md.
@@ -3245,6 +3354,42 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                           timeout=max(int(hb.get("timeout_min", 120)) * 60, docs // 100_000 * 7200),
                           env={"_SCALE_OUT": str(sj)}, dep="harness_cli_probe", cargo=False, post=post_scale, crate="bench",
                           mem_mb=mem, note=f"Einfuegerate, Such-Perzentile und RSS bis {docs} Dok., dim {dim}, Speicherlimit"))
+        # R1-Referenzmessung (r1-measure): Kopie je Messung, Fail-fast, --stufen und --mit-wal-rest
+        r1_docs = 1_000 if ctx.smoke else (10_000 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 100_000)
+        r1_queries = 100 if ctx.smoke else (500 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 1000)
+        r1_stufen = [] if ctx.smoke else ["--stufen"]
+        r1_clean_json = hroot / "r1_measure.json"
+        S.append(Step("harness", "harness_r1_measure",
+                      [str(rel / "r1-measure"), "--phase", "all", "--docs", str(r1_docs), "--queries", str(r1_queries),
+                       "--data-dir", str(hroot / "work_r1_clean"), "--out", str(r1_clean_json)] + r1_stufen,
+                      cwd=ctx.root, timeout=7200, dep="harness_cli_probe", cargo=False, post=post_r1_measure,
+                      env={"_R1_OUT": str(r1_clean_json)}, crate="bench",
+                      note=f"r1-measure (sauberes Schliessen, docs={r1_docs})"))
+        r1_wal_json = hroot / "r1_measure_wal_rest.json"
+        S.append(Step("harness", "harness_r1_measure_wal_rest",
+                      [str(rel / "r1-measure"), "--phase", "all", "--docs", str(r1_docs), "--queries", str(r1_queries),
+                       "--mit-wal-rest", "--data-dir", str(hroot / "work_r1_wal"), "--out", str(r1_wal_json)] + r1_stufen,
+                      cwd=ctx.root, timeout=7200, dep="harness_cli_probe", cargo=False, post=post_r1_measure,
+                      env={"_R1_OUT": str(r1_wal_json), "_R1_EXPECT_WAL_REST": "1"}, crate="bench",
+                      note=f"r1-measure (--mit-wal-rest, docs={r1_docs})"))
+    if "storebench" in crates or not a.only:
+        hroot = O / "harness"
+        sb_count = 1_000 if ctx.smoke else (10_000 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 50_000)
+        sb_rep = 1 if (ctx.smoke or getattr(ctx, "profile_name", "") in ("laptop", "eco")) else 3
+        sb_write = 200 if ctx.smoke else (500 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 2000)
+        sb_crash = 10 if ctx.smoke else (50 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 100)
+        sb_stages = [] if ctx.smoke else ["--stages"]
+        sb_json = hroot / "storebench.json"
+        sb_md = hroot / "storebench_ENTSCHEIDUNG.md"
+        S.append(Step("harness", "storebench_build", ["cargo", "build", "--release", "--locked", "-p", "storebench"],
+                      timeout=7200, dep="cargo_fetch", crate="storebench"))
+        S.append(Step("harness", "harness_storebench",
+                      [str(rel / "storebench"), "all", "--count", str(sb_count), "--repeats", str(sb_rep),
+                       "--settle-secs", "0", "--write-docs", str(sb_write), "--crash-cycles", str(sb_crash),
+                       "--out", str(sb_json), "--entscheidung", str(sb_md)] + sb_stages,
+                      cwd=ctx.root, timeout=7200, dep="storebench_build", cargo=False, post=post_storebench,
+                      env={"_STOREBENCH_OUT": str(sb_json)}, crate="storebench",
+                      note=f"storebench (SQLite-Vergleich, search_under_load, count={sb_count})"))
 
     # ---- stress: Kern-Crates zuerst (feingranular oder monolithisch) ----
     def prio(c: str) -> tuple:
@@ -3325,6 +3470,14 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
         S.append(Step("deep", "loom_gate", ["bash", "-c", 'RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store '
                       '--locked --release --test loom_gate'], cargo=False, timeout=7200, crate="store",
                       note="Loom-Gate loom_gate (store)"))
+        if not ctx.smoke:
+            for p6_var in ("p6_full_single_op", "p6_full_batch", "p6_full_segment_rollover",
+                           "p6_full_group_commit", "p6_full_aead"):
+                S.append(Step("deep", f"power_loss__{p6_var}",
+                              ["cargo", "test", "--release", "-p", "contextra-store", "--locked",
+                               "--test", "core", "--", "--ignored", p6_var],
+                              timeout=3600, dep="cargo_fetch", crate="store",
+                              note=f"Stromausfall-Gate D-183 ({p6_var})"))
     # Produkt-Abnahme E2E-0…E2E-3 gegen das Release-Binary ohne Testfeatures (SPEC R-11).
     if "contextra-e2e" in crates or "contextra-cli" in crates or not a.only:
         S.append(Step("deep", "e2e_release_build", ["cargo", "build", "--release", "--locked", "-p", "contextra-cli"],
@@ -4128,7 +4281,7 @@ def check_clean_worktree(dirty: bool, allow_dirty_worktree: bool) -> Optional[st
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Contextra: autonomes Setup, Benchmarking, Belastungs- und Tiefenpruefung")
-    ap.add_argument("--profil", choices=sorted(PROFILES), default="standard")
+    ap.add_argument("--profil", choices=sorted(PROFILES) + ["auto"], default="auto")
     ap.add_argument("--gruppen", help=f"kommagetrennt aus {','.join(GROUPS)} (Standard: alle; deep nicht bei smoke)")
     ap.add_argument("--deep", action="store_true", help="deep auch im Profil smoke (sonst Standard an)")
     ap.add_argument("--no-deep", action="store_true", help="Loom/Miri/Sanitizer/Fuzz weglassen")
