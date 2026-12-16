@@ -94,6 +94,31 @@ mod tests {
     use super::sqlite_backend::SqliteBackend;
     use super::*;
 
+    /// Nach SIGKILL zwischen Commit und `ACK` wiederholt der Crash-Writer dieselbe Sequenz.
+    fn wiederholung<B: Backend>() {
+        let dir = tempfile::tempdir().unwrap();
+        let chunk = [ChunkInput {
+            text: "Wiederholter Schreibvorgang".to_string(),
+            vector: Some(vec![1.0, 0.0, 0.0, 0.0]),
+        }];
+        let mut be = B::open(dir.path(), 4).unwrap();
+        be.insert_doc("doc-1", &chunk).unwrap();
+        be.close().unwrap();
+        let mut be = B::open(dir.path(), 4).unwrap();
+        be.insert_doc("doc-1", &chunk).unwrap();
+        be.close().unwrap();
+    }
+
+    #[test]
+    fn contextra_insert_ist_idempotent() {
+        wiederholung::<ContextraBackend>();
+    }
+
+    #[test]
+    fn sqlite_insert_ist_idempotent() {
+        wiederholung::<SqliteBackend>();
+    }
+
     fn roundtrip<B: Backend>() {
         let dir = tempfile::tempdir().unwrap();
         {

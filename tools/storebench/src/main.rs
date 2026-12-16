@@ -32,6 +32,7 @@ struct CliArgs {
     repeats: usize,
     settle_secs: u64,
     crash_cycles: usize,
+    crash_acks: usize,
     write_docs: usize,
     rep: usize,
     start_seq: usize,
@@ -53,6 +54,7 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
         repeats: 3,
         settle_secs: 300,
         crash_cycles: 1000,
+        crash_acks: 10,
         write_docs: 2000,
         rep: 0,
         start_seq: 0,
@@ -101,6 +103,11 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
                 cfg.crash_cycles = val.parse().map_err(|_| {
                     ContextraError::InvalidInput("ungueltiger --crash-cycles".into())
                 })?;
+            }
+            "--crash-acks" => {
+                cfg.crash_acks = val
+                    .parse()
+                    .map_err(|_| ContextraError::InvalidInput("ungueltiger --crash-acks".into()))?;
             }
             "--write-docs" => {
                 cfg.write_docs = val
@@ -368,7 +375,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
             Err(e) => (Measured::failed(&e), Measured::failed(&e)),
         };
 
-    let crash = match measure_crash(kind, cfg.dim, cfg.seed, cfg.crash_cycles) {
+    let crash = match measure_crash(kind, cfg.dim, cfg.seed, cfg.crash_cycles, cfg.crash_acks) {
         Ok(c) => Measured::Ok { data: c },
         Err(e) => Measured::failed(&e),
     };
@@ -546,6 +553,7 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                         repeats: cfg.repeats,
                         settle_secs: cfg.settle_secs,
                         crash_cycles: cfg.crash_cycles,
+                        crash_acks: cfg.crash_acks,
                         write_docs: cfg.write_docs,
                         rep: cfg.rep,
                         start_seq: cfg.start_seq,

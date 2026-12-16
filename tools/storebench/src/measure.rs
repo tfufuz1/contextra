@@ -1258,11 +1258,21 @@ pub fn measure_erasure(
     ))
 }
 
+/// Liest eine ACK-Zeile. Eine durch SIGKILL abgeschnittene Zeile (ohne `\n`)
+/// gilt nicht als Quittung, sonst würde aus `ACK 123` ein `ACK 12`.
+fn parse_ack_line(line: &str) -> Option<usize> {
+    line.strip_suffix('\n')?.strip_prefix("ACK ")?.parse().ok()
+}
+
+/// `max_acks`: Je Zyklus wird eine zufällige Zahl von 1..=`max_acks` Quittungen
+/// abgewartet, bevor der Kill-Jitter beginnt. So wächst der Bestand über Flush-,
+/// Merge- und Compaction-Grenzen hinweg.
 pub fn measure_crash(
     kind: BackendKind,
     dim: usize,
     seed: u64,
     cycles: usize,
+    max_acks: usize,
 ) -> Result<CrashResult, MeasureFailure> {
     let exe = std::env::current_exe()?;
     let tmp = bench_tempdir()?;
@@ -1274,7 +1284,7 @@ pub fn measure_crash(
     let mut open_failures = 0usize;
     let mut next_seq = 0usize;
 
-    for _cycle in 0..cycles {
+    for cycle in 0..cycles {
         let mut child = Command::new(&exe)
             .args([
                 "worker-crash-writer",
@@ -1296,14 +1306,28 @@ pub fn measure_crash(
         if let Some(stdout) = child.stdout.take() {
             let mut reader = BufReader::new(stdout);
             let mut line = String::new();
-            // Mindestens 1 quittierten Write abwarten
-            if reader.read_line(&mut line)? > 0 {
-                if let Some(num_str) = line.trim().strip_prefix("ACK ") {
-                    if let Ok(seq) = num_str.parse::<usize>() {
-                        acked.push(seq);
-                        next_seq = seq + 1;
-                    }
+            let wanted = rng.gen_range(1..=max_acks.max(1));
+            for _ in 0..wanted {
+                line.clear();
+                if reader.read_line(&mut line)? == 0 {
+                    let status = child.wait()?;
+                    return Err(ContextraError::Internal(
+                        format!("Crash-Writer endete vor dem Kill (Zyklus {cycle}, {status})")
+                            .into(),
+                    )
+                    .into());
                 }
+                if let Some(seq) = parse_ack_line(&line) {
+                    acked.push(seq);
+                    next_seq = seq + 1;
+                }
+            }
+            // Ein Writer, der von selbst endet, macht alle weiteren Zyklen wertlos.
+            if let Some(status) = child.try_wait()? {
+                return Err(ContextraError::Internal(
+                    format!("Crash-Writer endete vor dem Kill (Zyklus {cycle}, {status})").into(),
+                )
+                .into());
             }
             // Zufällige Verzögerung (1..12 ms), sodass SIGKILL während oder zwischen Writes trifft
             let jitter_ms = rng.gen_range(1..=12);
@@ -1314,12 +1338,11 @@ pub fn measure_crash(
             // Eventuell weitere vor SIGKILL geflushte ACK-Zeilen einsammeln
             line.clear();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
-                if let Some(num_str) = line.trim().strip_prefix("ACK ") {
-                    if let Ok(seq) = num_str.parse::<usize>() {
-                        if !acked.contains(&seq) {
-                            acked.push(seq);
-                            next_seq = seq + 1;
-                        }
+                if let Some(seq) = parse_ack_line(&line) {
+                    // Sequenzen steigen streng: alles ab `next_seq` ist neu.
+                    if seq >= next_seq {
+                        acked.push(seq);
+                        next_seq = seq + 1;
                     }
                 }
                 line.clear();
@@ -1569,5 +1592,17 @@ mod tests {
         assert!(res.is_err());
         assert!(res.unwrap_err().contains("Speicher:"));
         assert!(check_100k_memory_gate(Some(2000.0), Some(600.0)).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod ack_line_tests {
+    use super::parse_ack_line;
+
+    #[test]
+    fn abgeschnittene_ack_zeile_zaehlt_nicht() {
+        assert_eq!(parse_ack_line("ACK 123\n"), Some(123));
+        assert_eq!(parse_ack_line("ACK 12"), None);
+        assert_eq!(parse_ack_line("ACK \n"), None);
     }
 }

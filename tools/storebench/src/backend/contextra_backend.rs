@@ -86,10 +86,9 @@ impl Backend for ContextraBackend {
         };
         let out = self.rt.block_on(self.handle.upsert(write))?;
         match out {
-            WriteOutcome::Committed { .. } => Ok(()),
-            other => Err(ContextraError::Internal(
-                format!("unerwartetes WriteOutcome: {other:?}").into(),
-            )),
+            // `Unchanged`: identischer Inhalt ist bereits committet. Der Crash-Writer
+            // wiederholt eine Sequenz, wenn SIGKILL zwischen Commit und `ACK` traf.
+            WriteOutcome::Committed { .. } | WriteOutcome::Unchanged { .. } => Ok(()),
         }
     }
 
