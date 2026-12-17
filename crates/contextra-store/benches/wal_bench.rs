@@ -25,14 +25,19 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
+/// Messmedium (B-1066): `BENCH_DATA_DIR` bzw. `target/bench-fsync-probe`, nie das tmpfs `/tmp`.
+/// Bricht mit `INVALID` ab, wenn `fsync` dort nicht echt ist.
 fn bench_temp_dir() -> TempDir {
-    if let Ok(dir) = std::env::var("BENCH_DATA_DIR") {
-        let p = std::path::PathBuf::from(dir);
-        let _ = std::fs::create_dir_all(&p);
-        TempDir::new_in(p).unwrap()
-    } else {
-        TempDir::new().unwrap()
-    }
+    static BASE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        let base = contextra_testkit::bench_support::bench_data_dir().expect("bench_data_dir");
+        std::fs::create_dir_all(&base).expect("Messverzeichnis anlegen");
+        contextra_testkit::bench_support::require_real_fsync_in(&base)
+            .expect("INVALID: Messmedium ohne echtes fsync");
+        eprintln!("Messmedium gültig: {}", base.display());
+        base
+    });
+    TempDir::new_in(base).expect("TempDir im Messmedium")
 }
 
 fn bench_wal_encryption(c: &mut Criterion) {

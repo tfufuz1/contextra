@@ -23,6 +23,21 @@ use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criteri
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
+
+/// Messmedium (B-1066): `BENCH_DATA_DIR` bzw. `target/bench-fsync-probe`, nie das tmpfs `/tmp`.
+/// Bricht mit `INVALID` ab, wenn `fsync` dort nicht echt ist.
+fn bench_temp_dir() -> TempDir {
+    static BASE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        let base = contextra_testkit::bench_support::bench_data_dir().expect("bench_data_dir");
+        std::fs::create_dir_all(&base).expect("Messverzeichnis anlegen");
+        contextra_testkit::bench_support::require_real_fsync_in(&base)
+            .expect("INVALID: Messmedium ohne echtes fsync");
+        eprintln!("Messmedium gültig: {}", base.display());
+        base
+    });
+    TempDir::new_in(base).expect("TempDir im Messmedium")
+}
 use tokio::runtime::Runtime;
 
 fn get_rss_bytes() -> usize {
@@ -50,7 +65,7 @@ fn bench_lsm_concurrent_commits(c: &mut Criterion) {
             &n_writers,
             |b, &nw| {
                 b.to_async(&rt).iter_custom(|iters| async move {
-                    let tmp = TempDir::new().unwrap();
+                    let tmp = bench_temp_dir();
                     let config = LsmConfig {
                         path: tmp.path().to_path_buf(),
                         ..Default::default()
@@ -93,7 +108,7 @@ fn bench_lsm_open_close(c: &mut Criterion) {
             let mut measured = Duration::ZERO;
             for _ in 0..iters {
                 // Anlegen und Entfernen des Verzeichnisses liegen außerhalb der Messung.
-                let tmp = TempDir::new().unwrap();
+                let tmp = bench_temp_dir();
                 let config = LsmConfig {
                     path: tmp.path().to_path_buf(),
                     ..Default::default()
@@ -126,7 +141,7 @@ fn bench_lsm_compaction_extreme_load(c: &mut Criterion) {
         b.to_async(&rt).iter_custom(|iters| async move {
             let mut measured = Duration::ZERO;
             for _ in 0..iters {
-                let tmp = TempDir::new().unwrap();
+                let tmp = bench_temp_dir();
                 let config = LsmConfig {
                     path: tmp.path().to_path_buf(),
                     memtable_size_limit: 256 * 1024, // Low limit (256 KiB) forces frequent flushes & compactions

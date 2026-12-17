@@ -55,6 +55,7 @@ harness = false
 [dev-dependencies]
 contextra-ports = { workspace = true }
 contextra-sys = { workspace = true }
+contextra-testkit = { workspace = true }
 criterion = { workspace = true }
 libc = "0.2"
 redb = "2"

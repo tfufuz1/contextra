@@ -17,6 +17,21 @@ use redb::{Database as RedbDb, TableDefinition as RedbTableDefinition};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
+/// Messmedium (B-1066): `BENCH_DATA_DIR` bzw. `target/bench-fsync-probe`, nie das tmpfs `/tmp`.
+/// Bricht mit `INVALID` ab, wenn `fsync` dort nicht echt ist.
+fn bench_temp_dir() -> TempDir {
+    static BASE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        let base = contextra_testkit::bench_support::bench_data_dir().expect("bench_data_dir");
+        std::fs::create_dir_all(&base).expect("Messverzeichnis anlegen");
+        contextra_testkit::bench_support::require_real_fsync_in(&base)
+            .expect("INVALID: Messmedium ohne echtes fsync");
+        eprintln!("Messmedium gültig: {}", base.display());
+        base
+    });
+    TempDir::new_in(base).expect("TempDir im Messmedium")
+}
+
 const REDB_TABLE: RedbTableDefinition<&[u8], &[u8]> = RedbTableDefinition::new("competitive_kv");
 
 // Matrix dataset sizes
@@ -149,7 +164,7 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
             async move {
                 let mut total_duration = Duration::ZERO;
                 for i in 0..iters {
-                    let tmp = TempDir::new().expect("TempDir failed");
+                    let tmp = bench_temp_dir();
                     let db = create_contextra_store(tmp.path()).await;
                     let start = Instant::now();
                     let mut tx_counter = i * 1_000_000 + 1;
@@ -174,7 +189,7 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
         b.iter_custom(|iters| {
             let mut total_duration = Duration::ZERO;
             for _ in 0..iters {
-                let tmp = TempDir::new().expect("TempDir failed");
+                let tmp = bench_temp_dir();
                 let db = create_redb(tmp.path());
                 let start = Instant::now();
                 for chunk in dataset.chunks(TX_BATCH_SIZE) {
@@ -216,14 +231,14 @@ fn bench_random_read_100k(c: &mut Criterion) {
     let read_keys = generate_random_read_keys(&dataset, READ_KEY_COUNT, 99);
 
     // Setup pre-populated stores
-    let tmp_ctx = TempDir::new().expect("TempDir failed");
+    let tmp_ctx = bench_temp_dir();
     let db_ctx = rt.block_on(async {
         let db = create_contextra_store(tmp_ctx.path()).await;
         populate_contextra(&db, &dataset).await;
         db
     });
 
-    let tmp_redb = TempDir::new().expect("TempDir failed");
+    let tmp_redb = bench_temp_dir();
     let db_redb = create_redb(tmp_redb.path());
     populate_redb(&db_redb, &dataset);
 
@@ -276,7 +291,7 @@ fn bench_mixed_50_50(c: &mut Criterion) {
             async move {
                 let mut total_duration = Duration::ZERO;
                 for iter in 0..iters {
-                    let tmp = TempDir::new().expect("TempDir failed");
+                    let tmp = bench_temp_dir();
                     let db = create_contextra_store(tmp.path()).await;
                     populate_contextra(&db, base_dataset).await;
 
@@ -321,7 +336,7 @@ fn bench_mixed_50_50(c: &mut Criterion) {
         b.iter_custom(|iters| {
             let mut total_duration = Duration::ZERO;
             for _ in 0..iters {
-                let tmp = TempDir::new().expect("TempDir failed");
+                let tmp = bench_temp_dir();
                 let db = create_redb(tmp.path());
                 populate_redb(&db, &base_dataset);
 
@@ -393,14 +408,14 @@ fn bench_scan_10k_range(c: &mut Criterion) {
     let end_key = format!("key_{:08}", 20_000).into_bytes();
 
     // Setup pre-populated stores
-    let tmp_ctx = TempDir::new().expect("TempDir failed");
+    let tmp_ctx = bench_temp_dir();
     let db_ctx = rt.block_on(async {
         let db = create_contextra_store(tmp_ctx.path()).await;
         populate_contextra(&db, &dataset).await;
         db
     });
 
-    let tmp_redb = TempDir::new().expect("TempDir failed");
+    let tmp_redb = bench_temp_dir();
     let db_redb = create_redb(tmp_redb.path());
     populate_redb(&db_redb, &dataset);
 
@@ -472,7 +487,7 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
     let dataset = generate_kv_pairs(WRITE_KEY_COUNT, 42);
 
     // Pre-create and populate persisted data directories
-    let tmp_ctx = TempDir::new().expect("TempDir failed");
+    let tmp_ctx = bench_temp_dir();
     let ctx_path = tmp_ctx.path().to_path_buf();
     rt.block_on(async {
         let db = create_contextra_store(&ctx_path).await;
@@ -482,7 +497,7 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
         }
     });
 
-    let tmp_redb = TempDir::new().expect("TempDir failed");
+    let tmp_redb = bench_temp_dir();
     let redb_db_path = tmp_redb.path().join("redb.db");
     {
         let db = RedbDb::create(&redb_db_path).expect("Failed to create redb database");
