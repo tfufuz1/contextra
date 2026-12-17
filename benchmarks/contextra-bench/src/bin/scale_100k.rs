@@ -4,6 +4,7 @@
 
 use contextra_bench::engine_harness::BenchStore;
 use contextra_bench::r1::{proc_io_stats, proc_smaps_rollup, HostInfo};
+use contextra_types::AwaitLevel;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -59,6 +60,18 @@ pub struct ReopenResult {
     pub recall_at_10: f64,
 }
 
+/// Messwerte der Lösch-Phase (`erase(.., Purged)`) auf dem vollen Bestand (B-712).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EraseResult {
+    pub docs_erased: u64,
+    pub rss_before_bytes: u64,
+    pub rss_peak_bytes: u64,
+    pub rss_after_bytes: u64,
+    pub total_ms: f64,
+    pub per_doc_p50_ms: f64,
+    pub per_doc_p99_ms: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScaleBenchmarkOutput {
     pub disclaimer: String,
@@ -74,6 +87,8 @@ pub struct ScaleBenchmarkOutput {
     pub intervals: Vec<IntervalResult>,
     #[serde(default)]
     pub reopen: Option<ReopenResult>,
+    #[serde(default)]
+    pub erase: Option<EraseResult>,
 }
 
 struct SimplePrng {
@@ -286,6 +301,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         error: None,
         intervals: Vec::new(),
         reopen: None,
+        erase: None,
     };
 
     let mut prng = SimplePrng::new(seed);
@@ -486,6 +502,45 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             recall_at_10
         );
     }
+
+    // Lösch-Phase: bis zu 100 Dokumente physisch löschen (Purged), RSS-Spitze und Dauer je Aufruf.
+    let erase_n = (current_docs / 100).clamp(1, 100);
+    let rss_before_bytes = read_rss_bytes();
+    let mut rss_peak_bytes = rss_before_bytes;
+    let mut erase_ms: Vec<f64> = Vec::new();
+    #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+    let erase_start = Instant::now();
+    for n in 1..=erase_n {
+        #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+        let t = Instant::now();
+        col.erase(&format!("doc_{n}"), AwaitLevel::Purged).await?;
+        erase_ms.push(t.elapsed().as_secs_f64() * 1000.0);
+        rss_peak_bytes = rss_peak_bytes.max(read_rss_bytes());
+    }
+    let total_ms = erase_start.elapsed().as_secs_f64() * 1000.0;
+    erase_ms.sort_by(|a, b| a.total_cmp(b));
+    let pct = |per_mille: usize| -> f64 {
+        let idx = erase_ms.len().saturating_sub(1) * per_mille / 1000;
+        erase_ms.get(idx).copied().unwrap_or(0.0)
+    };
+    let rss_after_bytes = read_rss_bytes();
+    println!(
+        "Erase: {erase_n} Dokumente | gesamt {total_ms:.0} ms | p50 {:.1} ms | p99 {:.1} ms | RSS {} -> Spitze {} -> {} MiB",
+        pct(500),
+        pct(990),
+        rss_before_bytes / (1024 * 1024),
+        rss_peak_bytes / (1024 * 1024),
+        rss_after_bytes / (1024 * 1024)
+    );
+    output.erase = Some(EraseResult {
+        docs_erased: erase_n,
+        rss_before_bytes,
+        rss_peak_bytes,
+        rss_after_bytes,
+        total_ms,
+        per_doc_p50_ms: pct(500),
+        per_doc_p99_ms: pct(990),
+    });
 
     // Schließen und Wiederöffnen: Öffnungszeit, erste Anfrage, Treffer und Recall.
     col.close().await?;

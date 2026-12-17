@@ -157,6 +157,23 @@ impl BenchStore {
         self.col.vector_index_idle()
     }
 
+    /// Löscht ein Dokument (`doc_key`) bis zur angegebenen Stufe.
+    ///
+    /// # Errors
+    ///
+    /// Ungültiger Schlüssel, unbekanntes Dokument oder Fehler des Löschkerns.
+    pub async fn erase(
+        &self,
+        doc_key: &str,
+        level: contextra_types::AwaitLevel,
+    ) -> Result<(), ContextraError> {
+        let target = contextra_engine::EraseTarget::Document {
+            doc_key: DocKey::try_new(doc_key.as_bytes().to_vec())?,
+        };
+        self.col.erase(target, level).await?;
+        Ok(())
+    }
+
     /// Schließt die Engine sauber.
     ///
     /// # Errors
