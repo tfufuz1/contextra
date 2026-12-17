@@ -1842,13 +1842,21 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                             );
                         }
                         // Alle noch im Eingangskanal liegenden Commits sofort mit Rejected(Poisoned) beantworten.
-                        if let Some(WriterCmd::Commit { reply, .. }) = pending_cmd.take() {
-                            send_reply(
+                        // Nur ein Commit wird hier abgewiesen. Jedes andere vorgemerkte Kommando
+                        // bleibt stehen und läuft durch die Hauptschleife.
+                        match pending_cmd.take() {
+                            Some(WriterCmd::Commit { reply, .. }) => send_reply(
                                 reply,
                                 CommitOutcome::Rejected(ContextraError::Poisoned { cause }),
-                            );
+                            ),
+                            other => pending_cmd = other,
                         }
-                        while let Ok(cmd) = ctx.rx.try_recv() {
+                        // Ein `Shutdown` beendet den Drain und geht über die Hauptschleife,
+                        // die vor der Antwort auf den Applier wartet (`B-514`).
+                        while !matches!(pending_cmd, Some(WriterCmd::Shutdown { .. })) {
+                            let Ok(cmd) = ctx.rx.try_recv() else {
+                                break;
+                            };
                             match cmd {
                                 WriterCmd::Commit { reply, .. } => {
                                     send_reply(
@@ -1860,8 +1868,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                     send_reply(reply, Err(ContextraError::Poisoned { cause }));
                                 }
                                 WriterCmd::Shutdown { reply } => {
-                                    send_reply(reply, Ok(()));
-                                    return;
+                                    pending_cmd = Some(WriterCmd::Shutdown { reply });
                                 }
                                 WriterCmd::SetReadOnlyDegraded { .. } => {}
                                 WriterCmd::StageInfo { reply, .. } => {
@@ -2452,6 +2459,88 @@ mod tests {
         ));
         assert!(!dir.path().join("wal_000001.wal").exists());
         handle.shutdown().await.unwrap();
+    }
+
+    /// `B-514`: Auch der Fehlerpfad des Writers meldet `shutdown` erst nach dem Drain des Appliers.
+    #[cfg(feature = "fault-injection")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn shutdown_queued_during_failing_sync_waits_for_applier() {
+        use std::time::Duration;
+        struct GatedApplier {
+            entered: parking_lot::Mutex<std::sync::mpsc::Sender<()>>,
+            release: parking_lot::Mutex<std::sync::mpsc::Receiver<()>>,
+        }
+        impl CommitApplier for GatedApplier {
+            fn apply_batch(
+                &self,
+                _batch: &DurableBatch,
+            ) -> std::result::Result<(), ApplyInvariantViolation> {
+                let _ = self.entered.lock().send(());
+                let _ = self.release.lock().recv_timeout(Duration::from_secs(20));
+                Ok(())
+            }
+            fn restore(&self, _views: &FrozenViews) -> contextra_types::Result<()> {
+                Ok(())
+            }
+            fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
+                Ok(FrozenViews {
+                    seq,
+                    collections: Vec::new(),
+                })
+            }
+        }
+        let put = |key: &'static [u8]| CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::KvPut {
+                key: Bytes::from_static(key),
+                value: Bytes::from_static(b"v"),
+            }],
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (mut init, _lifetime) = test_init(
+            dir.path(),
+            Arc::new(GatedApplier {
+                entered: parking_lot::Mutex::new(entered_tx),
+                release: parking_lot::Mutex::new(release_rx),
+            }),
+        );
+        init.write_deadline = Duration::from_secs(30);
+        let faults = init.faults.clone();
+        let handle = Arc::new(Mfw5PipelineHandle::spawn(init).unwrap());
+
+        let h = Arc::clone(&handle);
+        let first = tokio::spawn(async move { h.submit(put(b"a")).await });
+        tokio::task::spawn_blocking(move || entered_rx.recv_timeout(Duration::from_secs(10)))
+            .await
+            .unwrap()
+            .unwrap();
+
+        let latch = crate::wal::fault::Latch::new();
+        let _block = faults.block_next_sync(latch.clone());
+        let _fail = faults.fail_next_syncs(1, 5);
+        let h = Arc::clone(&handle);
+        let second = tokio::spawn(async move { h.submit(put(b"b")).await });
+        latch.entered().await;
+
+        let h = Arc::clone(&handle);
+        let mut shutdown = tokio::spawn(async move { h.shutdown().await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        latch.release();
+
+        let early = tokio::time::timeout(Duration::from_millis(700), &mut shutdown).await;
+        release_tx.send(()).unwrap();
+        assert!(
+            early.is_err(),
+            "shutdown vor dem Drain des Appliers beendet"
+        );
+        shutdown.await.unwrap().unwrap();
+        assert!(matches!(first.await.unwrap(), CommitOutcome::Committed(_)));
+        assert!(matches!(
+            second.await.unwrap(),
+            CommitOutcome::DurabilityOutcomeUnknown { .. }
+        ));
     }
 
     #[tokio::test]
