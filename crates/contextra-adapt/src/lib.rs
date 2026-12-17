@@ -6,3 +6,6 @@
 
 #[cfg(feature = "pid")]
 pub mod pid;
+
+#[cfg(feature = "lyapunov")]
+pub mod lyapunov;
