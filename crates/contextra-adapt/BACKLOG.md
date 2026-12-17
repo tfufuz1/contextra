@@ -10,8 +10,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-1150` | P4 | Restliche Module aus `restore/quarantine/07-adapt-pid-bandit` (`bandit`, `flow_thompson`, `homeostat`, `drift`, `offpolicy`, `shadow_mode`) je Feature portieren: ohne `serde`/`HashMap`/`Instant`, Zufall nur über `Rng`. | — | `D-180`, `INV-ROB-8` | Soll |
+| `B-1150` | P4 | Restliche Module aus `restore/quarantine/07-adapt-pid-bandit` (`bandit`, `flow_thompson`, `drift`, `offpolicy`, `shadow_mode`, `rie_greedy`) je Feature portieren: ohne `serde`/`HashMap`/`Instant`, Zufall nur über `Rng`. | — | `D-180`, `INV-ROB-8` | Soll |
 | `B-1151` | P4 | Schattenmodus-Verdrahtung: PID und Lyapunov wirken erst nach Schattenlauf auf Produktivpfade. | `B-1150` | `INV-ROB-8` | Soll |
+
+## Bewusst nicht portiert
+
+- `homeostat.rs`: veralteter Wrapper um `PidController` (`#[deprecated]`), die Frist nutzt `Instant`; Fristen laufen künftig über `SearchBudget`/`Clock`.
+- `decay_controller.rs` (`serde`): die Engine enthält `maintenance/decay.rs` (Feature `decay-controller`).
+- `pid_latency_controller.rs`: von `pid.rs` abgedeckt.
 
 ## Wissen für Änderungen
 
