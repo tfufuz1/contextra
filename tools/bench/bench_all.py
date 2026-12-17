@@ -3463,6 +3463,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
         sb_rep = 1 if (ctx.smoke or getattr(ctx, "profile_name", "") in ("laptop", "eco")) else 3
         sb_write = 200 if ctx.smoke else (500 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 2000)
         sb_crash = 10 if ctx.smoke else (50 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 100)
+        sb_crash_acks = 10 if ctx.smoke else (200 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 100)
         sb_stages = [] if ctx.smoke else ["--stages"]
         sb_json = hroot / "storebench.json"
         sb_md = hroot / "storebench_ENTSCHEIDUNG.md"
@@ -3471,6 +3472,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
         S.append(Step("harness", "harness_storebench",
                       [str(rel / "storebench"), "all", "--count", str(sb_count), "--repeats", str(sb_rep),
                        "--settle-secs", "0", "--write-docs", str(sb_write), "--crash-cycles", str(sb_crash),
+                       "--crash-acks", str(sb_crash_acks),
                        "--out", str(sb_json), "--entscheidung", str(sb_md)] + sb_stages,
                       cwd=ctx.root, timeout=7200, dep="storebench_build", cargo=False, post=post_storebench,
                       env={"_STOREBENCH_OUT": str(sb_json)}, crate="storebench",

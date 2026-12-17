@@ -245,6 +245,39 @@ class CoverageCompletenessTest(unittest.TestCase):
             self.assertEqual(m_cap.call_args[0][0], ["cargo", "fetch", "--offline", "--locked"])
             m_run.assert_not_called()
 
+    def test_harness_storebench_crash_acks_meets_min_acked(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            (base / "repo").mkdir(parents=True, exist_ok=True)
+            for profile in ("laptop", "standard"):
+                ctx = _make_mock_ctx(base, base / "repo")
+                ctx.profile_name = profile
+                ctx.smoke = False
+                ctx.pkgs = {"storebench": {"dir": base / "repo" / "tools" / "storebench", "features": set(), "targets": []}}
+                ctx.args.only = "storebench"
+                ctx.args.bench = None
+                ctx.args.filter = None
+                ctx.args.deep = False
+                ctx.args.no_deep = True
+                ctx.args.include_ignored = False
+                ctx.args.stress_runs = 1
+                ctx.args.core_stress_runs = 1
+                ctx.args.fuzz_sekunden = 5
+                ctx.args.loom_preemptions = 2
+                ctx.args.min_queries = 10
+                ctx.args.min_recall = 0.5
+                ctx.args.no_fix_manifests = True
+                ctx.args.stress_runner = "cargo"
+                ctx.args.budget_file = None
+                ctx.prof = {"repeat": 1, "ladder": [], "smoke": False}
+                steps = runner.expand_plan(ctx, {"harness"}, apply=False)
+                sb = next(s for s in steps if s.name == "harness_storebench")
+                cmd = sb.cmd
+                cycles = int(cmd[cmd.index("--crash-cycles") + 1])
+                acks = int(cmd[cmd.index("--crash-acks") + 1])
+                expected_mean = cycles * (1 + acks) / 2.0
+                self.assertGreaterEqual(expected_mean, runner.CRASH_MIN_ACKED)
+
 
 if __name__ == "__main__":
     unittest.main()
