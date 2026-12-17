@@ -1,0 +1,4 @@
+schritt,schluessel,wert
+harness_storebench,last_je_cpu_vor,0.23
+harness_storebench,swap_mb_vor,0
+harness_storebench,thermik_wiederholungen,2
