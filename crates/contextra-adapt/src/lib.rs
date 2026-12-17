@@ -9,3 +9,9 @@ pub mod pid;
 
 #[cfg(feature = "lyapunov")]
 pub mod lyapunov;
+
+#[cfg(feature = "rie-greedy")]
+pub mod rie_greedy;
+
+#[cfg(feature = "shadow-mode")]
+pub mod shadow_mode;

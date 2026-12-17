@@ -18,5 +18,9 @@ default = []
 pid = []
 # Lyapunov-Drift-Wächter über KL-Divergenzen (reine Berechnung).
 lyapunov = []
+# Gierige RIE-Personalisierung mit Sherman-Morrison (reine Berechnung).
+rie-greedy = []
+# Schattenmodus-Protokoll (Diskrepanz-Senke, INV-ROB-8).
+shadow-mode = []
 
 [dependencies]

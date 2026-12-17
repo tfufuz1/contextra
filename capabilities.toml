@@ -79,14 +79,14 @@ test = "cargo test -p contextra-e2e --features acceptance --locked"
 klasse = 'C'
 ring = 'Ring 3'
 maturity = 'alpha'
-description = 'Adaptive Regler (PID-Poolgröße) als reine Berechnung, Features default aus, Schattenpflicht INV-ROB-8'
-capabilities = ['pid-pool-controller', 'lyapunov-drift-watcher']
+description = 'Adaptive Regler (PID-Poolgröße, RIE-Greedy, Schattenprotokoll) als reine Berechnung, Features default aus, Schattenpflicht INV-ROB-8'
+capabilities = ['pid-pool-controller', 'lyapunov-drift-watcher', 'rie-greedy-profile', 'shadow-mode-sink']
 path = "crates/contextra-adapt"
 unsafe_island = false
 may_depend_on = []
 ci_class = 'pr'
 spec = ['A2', '0', '4', '20']
-test = "cargo test -p contextra-adapt --locked --features pid,lyapunov"
+test = "cargo test -p contextra-adapt --locked --features pid,lyapunov,rie-greedy,shadow-mode"
 
 [crates.contextra-engine]
 klasse = 'C'

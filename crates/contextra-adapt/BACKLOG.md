@@ -2,7 +2,7 @@
 
 Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates: [`BACKLOG.md`](../../BACKLOG.md) in der Wurzel.
 
-- **Prüfen:** `tools/cc/iso.sh cargo test -p contextra-adapt --locked --features pid,lyapunov`, danach `cargo clippy` nur für dieses Crate.
+- **Prüfen:** `tools/cc/iso.sh cargo test -p contextra-adapt --locked --features pid,lyapunov,rie-greedy,shadow-mode`, danach `cargo clippy` nur für dieses Crate.
 - **Änderungen wirken auf:** bisher nichts (reine Berechnungen, keine Verdrahtung).
 - **Neue Kennungen:** `B-1150` bis `B-1199`.
 
@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-1150` | P4 | Restliche Module aus `restore/quarantine/07-adapt-pid-bandit` (`bandit`, `flow_thompson`, `drift`, `offpolicy`, `shadow_mode`, `rie_greedy`) je Feature portieren: ohne `serde`/`HashMap`/`Instant`, Zufall nur über `Rng`. | — | `D-180`, `INV-ROB-8` | Soll |
+| `B-1150` | P4 | Restliche Module aus `restore/quarantine/07-adapt-pid-bandit` (`bandit`, `flow_thompson`, `drift`, `offpolicy`; `shadow_mode` und `rie_greedy` sind portiert) je Feature portieren: ohne `serde`/`HashMap`/`Instant`, Zufall nur über `Rng`. | — | `D-180`, `INV-ROB-8` | Soll |
 | `B-1151` | P4 | Schattenmodus-Verdrahtung: PID und Lyapunov wirken erst nach Schattenlauf auf Produktivpfade. | `B-1150` | `INV-ROB-8` | Soll |
 
 ## Bewusst nicht portiert
