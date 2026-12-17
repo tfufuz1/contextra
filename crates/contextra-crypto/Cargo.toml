@@ -19,9 +19,12 @@ sha2 = "0.10"
 hmac = "0.12"
 crc32fast = { workspace = true }
 aes-gcm-siv = "0.11"
+# Direkt gelistet, damit `zeroize` für die Rundenschlüssel von `aes-gcm-siv` aktiv ist (SPEC R-2).
+aes = { version = "0.8", features = ["zeroize"] }
+polyval = { version = "0.6", features = ["zeroize"] }
 hkdf = "0.12"
 # AU-S01: Passphrase-Stretching (Argon2id, RFC 9106); reines Rust, ohne unsafe-Feature.
-argon2 = { version = "0.5.3", default-features = false, features = ["alloc"] }
+argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "zeroize"] }
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 rand = { workspace = true }
@@ -33,6 +36,9 @@ default = []
 # Nur für Tests, Benches und Fuzzing: `KeyManager::try_new` (HKDF ohne Stretching, Golden-Fixtures).
 # Darf nie in den Release-Baum von `contextra` gelangen (CI: Release Feature Boundary).
 test-utils = []
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
 
 [dev-dependencies]
 # Selbstreferenz: aktiviert `test-utils` nur für Tests, Benches und Beispiele dieser Crate.

@@ -11,6 +11,8 @@
     clippy::disallowed_types
 )]
 
+#[path = "fehlertypen.rs"]
+mod fehlertypen;
 #[path = "install_key.rs"]
 mod install_key;
 #[path = "key_separation_and_edge_cases.rs"]

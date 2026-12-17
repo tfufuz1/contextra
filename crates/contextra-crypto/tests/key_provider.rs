@@ -216,3 +216,86 @@ fn credential_file_meldet_capability_unsupported_ausserhalb_unix() {
         "{err:?}"
     );
 }
+
+/// F5: `data_dir` existiert beim ersten Start noch nicht. Eine Credential-Datei neben dem
+/// künftigen `data_dir` liegt nicht darin und muss akzeptiert werden.
+#[cfg(unix)]
+#[test]
+fn credential_file_neben_noch_nicht_existierendem_data_dir() {
+    let root = tempfile::tempdir().unwrap();
+    let cred_path = create_secret_file(root.path(), "neben.cred", VALID_SECRET.as_bytes(), 0o600);
+    let data_dir = root.path().join("noch").join("nicht");
+
+    let ctx = KeyResolveContext {
+        data_dir: &data_dir,
+        same_device: SameDevicePolicy::Allow,
+    };
+    CredentialFileProvider::new(&cred_path)
+        .secret(&ctx)
+        .unwrap();
+}
+
+/// F5, Gegenrichtung: `..` im noch nicht existierenden Rest ist nicht sicher auflösbar.
+#[cfg(unix)]
+#[test]
+fn credential_file_lehnt_punkt_punkt_im_fehlenden_rest_ab() {
+    let root = tempfile::tempdir().unwrap();
+    let cred_path = create_secret_file(root.path(), "neben.cred", VALID_SECRET.as_bytes(), 0o600);
+    let data_dir = root.path().join("fehlt").join("..").join("daten");
+
+    let ctx = KeyResolveContext {
+        data_dir: &data_dir,
+        same_device: SameDevicePolicy::Allow,
+    };
+    assert!(CredentialFileProvider::new(&cred_path)
+        .secret(&ctx)
+        .is_err());
+}
+
+/// F7: Ein FIFO ohne Schreiber darf den Start nicht blockieren.
+#[cfg(unix)]
+#[test]
+fn credential_file_fifo_blockiert_nicht() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let cred_dir = tempfile::tempdir().unwrap();
+    let fifo = cred_dir.path().join("pipe");
+    let status = std::process::Command::new("mkfifo")
+        .args(["-m", "600"])
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let data = data_dir.path().to_path_buf();
+    std::thread::spawn(move || {
+        let ctx = KeyResolveContext {
+            data_dir: &data,
+            same_device: SameDevicePolicy::Allow,
+        };
+        let _ = tx.send(CredentialFileProvider::new(&fifo).secret(&ctx).map(|_| ()));
+    });
+    let result = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("Öffnen des FIFO blockiert");
+    let err = result.unwrap_err();
+    assert!(matches!(err, ContextraError::PolicyViolation(_)), "{err:?}");
+}
+
+/// F7: Ein Symlink als letzte Pfadkomponente wird nicht verfolgt.
+#[cfg(unix)]
+#[test]
+fn credential_file_lehnt_symlink_ab() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let cred_dir = tempfile::tempdir().unwrap();
+    let ziel = create_secret_file(cred_dir.path(), "ziel.cred", VALID_SECRET.as_bytes(), 0o600);
+    let link = cred_dir.path().join("link.cred");
+    std::os::unix::fs::symlink(&ziel, &link).unwrap();
+
+    let ctx = KeyResolveContext {
+        data_dir: data_dir.path(),
+        same_device: SameDevicePolicy::Allow,
+    };
+    let err = CredentialFileProvider::new(&link).secret(&ctx).unwrap_err();
+    assert!(matches!(err, ContextraError::PolicyViolation(_)), "{err:?}");
+}

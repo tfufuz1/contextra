@@ -406,7 +406,7 @@ impl KeyManager {
         let mut buf = ciphertext.to_vec();
         cipher
             .decrypt_in_place_detached(nonce, aad, &mut buf, tag)
-            .map_err(|e| CryptoError::Crypto(format!("AEAD decryption failed: {e}")))?;
+            .map_err(|_| CryptoError::IntegrityViolation)?;
         Ok(buf)
     }
 

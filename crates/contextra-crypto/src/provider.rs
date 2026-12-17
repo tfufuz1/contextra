@@ -142,10 +142,9 @@ fn read_credential_unix(
 ) -> Result<SecretString, ContextraError> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-    let canon_data_dir = canonicalize_existing_ancestor(ctx.data_dir)?;
-    let data_dev = std::fs::metadata(&canon_data_dir)?.dev();
+    let (canon_data_dir, data_dev) = resolve_data_dir(ctx.data_dir)?;
 
-    let file = std::fs::File::open(cred_path)?;
+    let file = open_credential_file(cred_path)?;
     let meta = file.metadata()?;
 
     if !meta.is_file() {
@@ -159,7 +158,21 @@ fn read_credential_unix(
         ));
     }
 
+    let euid = rustix::process::geteuid().as_raw();
+    if meta.uid() != euid && meta.uid() != 0 {
+        return Err(ContextraError::PolicyViolation(
+            "Credential-Datei gehört weder dem Prozessbenutzer noch root".into(),
+        ));
+    }
+
+    // Die Lageprüfung muss dasselbe Objekt meinen, das oben geöffnet wurde.
     let canon_file = std::fs::canonicalize(cred_path)?;
+    let canon_meta = std::fs::metadata(&canon_file)?;
+    if (canon_meta.dev(), canon_meta.ino()) != (meta.dev(), meta.ino()) {
+        return Err(ContextraError::PolicyViolation(
+            "Credential-Pfad wurde während der Prüfung ausgetauscht".into(),
+        ));
+    }
     if canon_file.starts_with(&canon_data_dir) {
         return Err(ContextraError::PolicyViolation(
             "Credential-Datei darf nicht innerhalb von data_dir liegen".into(),
@@ -212,19 +225,58 @@ fn read_credential_unix(
     Ok(SecretString::new(text.as_str().to_owned()))
 }
 
+/// Öffnet ohne zu blockieren (FIFO) und ohne einem Symlink als letzter Komponente zu folgen.
+/// Typ, Modus und Eigentümer prüft der Aufrufer am Deskriptor.
 #[cfg(unix)]
-fn canonicalize_existing_ancestor(path: &Path) -> Result<PathBuf, ContextraError> {
+fn open_credential_file(path: &Path) -> Result<std::fs::File, ContextraError> {
+    use rustix::fs::{Mode, OFlags};
+
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    match rustix::fs::open(path, flags, Mode::empty()) {
+        Ok(fd) => Ok(std::fs::File::from(fd)),
+        Err(rustix::io::Errno::LOOP) => Err(ContextraError::PolicyViolation(
+            "Credential-Pfad darf kein symbolischer Link sein".into(),
+        )),
+        Err(e) => Err(std::io::Error::from(e).into()),
+    }
+}
+
+/// Löst `data_dir` auf, auch wenn es noch nicht existiert: kanonischer Vorfahre plus der
+/// lexikalische Rest. Liefert den Pfad und die Gerätenummer des existierenden Vorfahren.
+#[cfg(unix)]
+fn resolve_data_dir(path: &Path) -> Result<(PathBuf, u64), ContextraError> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Component;
+
     let abs = if path.is_absolute() {
         path.to_path_buf()
     } else {
         std::env::current_dir()?.join(path)
     };
-    let mut current: Option<&Path> = Some(abs.as_path());
-    while let Some(candidate) = current {
-        if candidate.exists() {
-            return Ok(std::fs::canonicalize(candidate)?);
+    for candidate in abs.ancestors() {
+        // `symlink_metadata`: ein hängender Symlink existiert und darf nicht als "fehlt" gelten.
+        match std::fs::symlink_metadata(candidate) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
         }
-        current = candidate.parent();
+        let mut resolved = std::fs::canonicalize(candidate)?;
+        let dev = std::fs::metadata(&resolved)?.dev();
+        let rest = abs.strip_prefix(candidate).map_err(|_| {
+            ContextraError::invalid_input("data_dir ist nicht relativ zu seinem Vorfahren")
+        })?;
+        for component in rest.components() {
+            match component {
+                Component::Normal(name) => resolved.push(name),
+                Component::CurDir => {}
+                _ => {
+                    return Err(ContextraError::invalid_input(
+                        "data_dir enthält '..' hinter einem noch nicht existierenden Verzeichnis",
+                    ))
+                }
+            }
+        }
+        return Ok((resolved, dev));
     }
     Err(ContextraError::invalid_input(
         "Kein existierender Vorfahre für data_dir gefunden",
