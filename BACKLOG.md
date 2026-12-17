@@ -47,6 +47,7 @@ Offene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Crates, das 
 | [`contextra-e2e`](tests/e2e/BACKLOG.md) | `B-1000`…`B-1049` | der Release-Freigabe |
 | [`contextra-bench`](benchmarks/contextra-bench/BACKLOG.md) | `B-1050`…`B-1099` | niemandem |
 | [`storebench`](tools/storebench/BACKLOG.md) | `B-1100`…`B-1149` | niemandem |
+| [`contextra-adapt`](crates/contextra-adapt/BACKLOG.md) | `B-1150`…`B-1199` | niemandem (Features aus) |
 
 ## Verträge über mehrere Crates
 
