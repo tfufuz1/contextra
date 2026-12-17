@@ -936,7 +936,7 @@ impl VectorWriter {
             ..config
         });
         for (slot, vec_data) in entries {
-            let _ = writer.insert(slot, vec_data)?;
+            writer.insert_unbounded(slot, vec_data)?;
         }
         writer.config.tail_limit = saved_tail_limit;
         writer.publish();
@@ -949,7 +949,12 @@ impl VectorWriter {
     /// über `old_to_new` um. Der alte Graph wird nicht übernommen (Neuaufbau erfolgt bei
     /// Bedarf über `plan_build`); beim Drop des alten Schreibers werden dessen Puffer genullt.
     pub fn compact_into(&self, old_to_new: &[u32], keep: &RoaringBitmap) -> Result<VectorWriter> {
-        let mut next = VectorWriter::new(self.config);
+        // Ohne Rückstau aufbauen: ein `TailFull` ließe behaltene Vektoren verschwinden.
+        let mut next = VectorWriter::new(VectorConfig {
+            tail_limit: usize::MAX,
+            ..self.config
+        });
+        let mut targets = RoaringBitmap::new();
         for old_slot in self.slots() {
             if !keep.contains(old_slot) || self.retired.contains(old_slot) {
                 continue;
@@ -969,12 +974,33 @@ impl VectorWriter {
                     "compact_into: ungültiger Ziel-Slot u32::MAX für behaltenen Slot {old_slot}"
                 )));
             }
-            if let Some(vec_data) = self.raw_vector(ChunkSlot(old_slot)) {
-                let _ = next.insert(ChunkSlot(new_slot), vec_data)?;
+            if !targets.insert(new_slot) {
+                return Err(VectorError::InvalidInput(format!(
+                    "compact_into: Ziel-Slot {new_slot} ist mehrfach belegt (Quell-Slot {old_slot})"
+                )));
             }
+            let Some(vec_data) = self.raw_vector(ChunkSlot(old_slot)) else {
+                return Err(VectorError::InvalidInput(format!(
+                    "compact_into: Rohvektor für Slot {old_slot} fehlt"
+                )));
+            };
+            next.insert_unbounded(ChunkSlot(new_slot), vec_data)?;
         }
+        next.config.tail_limit = self.config.tail_limit;
         next.publish();
         Ok(next)
+    }
+
+    /// Insert für Wiederaufbauten mit `tail_limit = usize::MAX`: alles außer
+    /// [`InsertOutcome::Inserted`] ist ein Fehler, nie ein stilles Auslassen.
+    fn insert_unbounded(&mut self, slot: ChunkSlot, vector: &[f32]) -> Result<()> {
+        match self.insert(slot, vector)? {
+            InsertOutcome::Inserted => Ok(()),
+            InsertOutcome::TailFull => Err(VectorError::InvalidInput(format!(
+                "Wiederaufbau: Slot {} wurde trotz unbegrenztem Tail nicht aufgenommen",
+                slot.0
+            ))),
+        }
     }
 
     /// Anzahl der im Arbeitsstand vom HNSW-Präfix abgedeckten Vektoren (inklusive Retires).

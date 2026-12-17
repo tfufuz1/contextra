@@ -96,3 +96,54 @@ fn compact_into_removes_all_copies() {
     assert_eq!(hits.len(), 5);
     assert!(hits.iter().all(|(_, d)| *d > 1e-4));
 }
+
+/// B-369: `TailFull` des frischen Schreibers darf keinen behaltenen Vektor verschlucken.
+#[test]
+fn compact_into_keeps_all_vectors_beyond_tail_limit() {
+    let dim = 8;
+    let config = VectorConfig {
+        flat_threshold: 100,
+        tail_limit: 50,
+        ..VectorConfig::new(DistanceMetric::Euclidean)
+    };
+    let mut writer = VectorWriter::new(config);
+    let mut next = 0u32;
+    while next < 400 {
+        match writer
+            .insert(ChunkSlot(next), &filler_vector(next, dim))
+            .unwrap()
+        {
+            contextra_vector::InsertOutcome::Inserted => next += 1,
+            contextra_vector::InsertOutcome::TailFull => {
+                let job = writer.build_job(next).unwrap();
+                let built = job.run(&std::sync::atomic::AtomicBool::new(false)).unwrap();
+                let _ = writer.publish_build(built).unwrap();
+            }
+        }
+    }
+    let mut keep = RoaringBitmap::new();
+    keep.insert_range(0..400);
+    let old_to_new: Vec<u32> = (0..400).collect();
+    let compacted = writer.compact_into(&old_to_new, &keep).unwrap();
+    assert_eq!(compacted.len(), 400);
+    for s in 0..400u32 {
+        assert_eq!(
+            compacted.raw_vector(ChunkSlot(s)),
+            Some(filler_vector(s, dim).as_slice()),
+            "Slot {s}"
+        );
+    }
+    assert_eq!(compacted.config().tail_limit, 50);
+}
+
+/// B-369: zwei Quell-Slots auf denselben Ziel-Slot wären stiller Datenverlust.
+#[test]
+fn compact_into_rejects_non_injective_mapping() {
+    let mut writer = VectorWriter::new(VectorConfig::new(DistanceMetric::Euclidean));
+    for s in 0..3u32 {
+        let _ = writer.insert(ChunkSlot(s), &filler_vector(s, 8)).unwrap();
+    }
+    let mut keep = RoaringBitmap::new();
+    keep.insert_range(0..3);
+    assert!(writer.compact_into(&[0, 1, 1], &keep).is_err());
+}
