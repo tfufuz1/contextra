@@ -291,7 +291,50 @@ mod tests {
         assert_eq!(round_up_align(1), Some(IO_ALIGN));
         assert_eq!(round_up_align(IO_ALIGN), Some(IO_ALIGN));
         assert_eq!(round_up_align(IO_ALIGN + 1), Some(IO_ALIGN * 2));
+        assert_eq!(round_up_align(usize::MAX - IO_ALIGN + 2), None);
         assert_eq!(round_up_align(usize::MAX), None);
+    }
+
+    #[test]
+    fn aligned_buffer_rejects_overflow_and_supports_deref_mut() {
+        let err = AlignedBuffer::new_zeroed(usize::MAX).err().unwrap();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+
+        let mut buf = AlignedBuffer::new_zeroed(IO_ALIGN * 3 + 17).unwrap();
+        assert_eq!(buf.len(), IO_ALIGN * 3 + 17);
+        assert_eq!(buf.capacity(), IO_ALIGN * 4);
+        assert_eq!((buf.as_ptr() as usize) % IO_ALIGN, 0);
+        // DerefMut + Deref über Seitengrenzen hinweg
+        buf[0] = 0x12;
+        buf[IO_ALIGN] = 0x34;
+        buf[IO_ALIGN * 3 + 16] = 0x56;
+        assert_eq!(buf[0], 0x12);
+        assert_eq!(buf[IO_ALIGN], 0x34);
+        assert_eq!(buf[IO_ALIGN * 3 + 16], 0x56);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[cfg_attr(miri, ignore)]
+    #[test]
+    fn pread_aligned_rejects_unaligned_offset_and_handles_empty_buf() {
+        let base = std::path::PathBuf::from("target/sys-direct-io-test");
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = tempfile::tempdir_in(&base).unwrap();
+        let path = dir.path().join("edge.bin");
+        std::fs::write(&path, vec![0x33u8; IO_ALIGN]).unwrap();
+        let f = File::open(&path).unwrap();
+
+        let mut buf = AlignedBuffer::new_zeroed(IO_ALIGN).unwrap();
+        let err = pread_aligned(&f, 1, &mut buf).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+
+        let mut empty = AlignedBuffer::new_zeroed(0).unwrap();
+        assert_eq!(pread_aligned(&f, 0, &mut empty).unwrap(), 0);
+
+        let err_off = fadvise_dontneed(&f, u64::MAX, 0).unwrap_err();
+        assert_eq!(err_off.kind(), io::ErrorKind::InvalidInput);
+        let err_len = fadvise_dontneed(&f, 0, u64::MAX).unwrap_err();
+        assert_eq!(err_len.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[cfg(target_os = "linux")]

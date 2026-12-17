@@ -3469,7 +3469,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     if "storebench" in crates or not a.only:
         hroot = O / "harness"
         sb_count = 1_000 if ctx.smoke else (10_000 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 50_000)
-        sb_rep = 1 if (ctx.smoke or getattr(ctx, "profile_name", "") in ("laptop", "eco")) else 3
+        sb_rep = 1 if ctx.smoke else 3
         sb_write = 200 if ctx.smoke else (500 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 2000)
         sb_crash = 10 if ctx.smoke else (50 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 100)
         sb_crash_acks = 10 if ctx.smoke else (200 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 100)

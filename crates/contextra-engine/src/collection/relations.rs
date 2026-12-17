@@ -61,14 +61,33 @@ impl CollectionHandle {
         opts: ScopeOpts,
         time: &TimeScope,
     ) -> Result<Vec<RelationPath>> {
+        let (paths, _) =
+            self.find_paths_stoppable(starts, query, principal, opts, time, &|| false)?;
+        Ok(paths)
+    }
+
+    /// Kooperativ abbrechbare PathRAG-Pfadsuche (`SPEC §2.2`, `§8.1`, `B-708`).
+    ///
+    /// Gibt `(Pfade, deadline_hit)` zurück. Bei aktivem `should_stop` wird die Expansion
+    /// spätestens nach [`contextra_types::DEADLINE_CHECK_STRIDE`] Schritten beendet.
+    pub fn find_paths_stoppable(
+        &self,
+        starts: &BTreeSet<String>,
+        query: &PathQuery,
+        principal: &Principal,
+        opts: ScopeOpts,
+        time: &TimeScope,
+        should_stop: &dyn Fn() -> bool,
+    ) -> Result<(Vec<RelationPath>, bool)> {
         let scope = self.relation_scope(principal, opts)?;
         let st = scope.view.state.read();
-        Ok(path::find_paths(
+        Ok(path::find_paths_stoppable(
             &st.relations,
             starts,
             query,
             &scope.allowed,
             time,
+            should_stop,
         ))
     }
 

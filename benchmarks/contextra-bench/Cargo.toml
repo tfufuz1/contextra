@@ -52,6 +52,10 @@ rand = { workspace = true }
 name = "competitive_kv"
 harness = false
 
+[[bench]]
+name = "engine_core_bench"
+harness = false
+
 [dev-dependencies]
 contextra-ports = { workspace = true }
 contextra-sys = { workspace = true }

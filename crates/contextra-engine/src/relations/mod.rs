@@ -5,7 +5,8 @@
 //! `submit_commit` geschrieben wie Text und Vektor und erben Sichtbarkeit, ACL, Retire,
 //! Recovery, Kompaktierung und Löschung des Chunks. Es gibt keinen zweiten Speicherpfad.
 
-pub(crate) mod index;
+pub mod erasure;
+pub mod index;
 pub(crate) mod path;
 
 use std::collections::BTreeSet;
@@ -17,7 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::commit::IngestChunk;
 
-pub use path::{PathQuery, RelationPath};
+pub use erasure::{doc_id_for_key, RelationErasureLayer, RelationScanner, RELATION_LAYER_NAME};
+pub use index::RelationIndex;
+pub use path::{find_paths, find_paths_stoppable, PathQuery, RelationPath};
 
 /// Reservierter Metadatenschlüssel für [`ChunkRelations`].
 pub const RELATIONS_KEY: &str = "_ctx.relations";

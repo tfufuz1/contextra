@@ -117,3 +117,12 @@ path = "tests/key_provider.rs"
 [[test]]
 name = "loom_vis_table"
 path = "tests/loom_vis_table.rs"
+
+[[test]]
+name = "relation_erasure_conformance"
+path = "tests/relation_erasure_conformance.rs"
+
+[[test]]
+name = "upsert_erase_100_rounds"
+path = "tests/upsert_erase_100_rounds.rs"
+required-features = ["test-utils"]

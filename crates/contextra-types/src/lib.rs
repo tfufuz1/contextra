@@ -29,7 +29,7 @@
 
 /// Suchbudget und Degradierungssignale (`B-45a`, `D-186`).
 pub mod budget;
-pub use budget::{DegradedSignal, SearchBudget};
+pub use budget::{DegradedSignal, SearchBudget, DEADLINE_CHECK_STRIDE};
 /// Gemeinsamer Binär-Codec (`ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`).
 pub mod codec;
 /// Deterministische Hash-Container (`DetMap`, `DetSet`, `D-185`).

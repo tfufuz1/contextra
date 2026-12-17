@@ -29,8 +29,8 @@ class LoomDetectionTest(unittest.TestCase):
 
     def test_engine_uses_its_own_cfg_name(self):
         root = _TOOLS_DIR.parents[1] / "crates" / "contextra-engine"
-        # Die Engine hat keinen eigenen Loom-cfg mehr (kein `contextra_engine_loom` im Crate); es gilt der Standardname.
-        self.assertEqual(testparse.loom_cfg(root), "loom")
+        # Die Engine nutzt ihren eigenen Loom-cfg-Namen (`contextra_engine_loom` in tests/loom_vis_table.rs).
+        self.assertEqual(testparse.loom_cfg(root), "contextra_engine_loom")
 
 
 class LogOffsetTest(unittest.TestCase):

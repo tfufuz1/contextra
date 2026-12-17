@@ -19,13 +19,96 @@ struct Entry {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct RelationIndex {
+pub struct RelationIndex {
     by_slot: BTreeMap<u32, Entry>,
     by_entity: BTreeMap<String, RoaringBitmap>,
     by_source: BTreeMap<DocKey, RoaringBitmap>,
 }
 
 impl RelationIndex {
+    /// Fügt Relationen direkt für einen Slot ein (z. B. Tests, Positivkontrolle, Benchmarks).
+    pub fn insert_relations(
+        &mut self,
+        slot: ChunkSlot,
+        doc_key: DocKey,
+        chunk_index: u32,
+        data: ChunkRelations,
+    ) {
+        self.put(
+            slot.as_u32(),
+            Entry {
+                doc_key,
+                chunk_index,
+                data: Arc::new(data),
+                retired_at: None,
+            },
+        );
+    }
+
+    /// Anzahl der aktuell indizierten Slots.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.by_slot.len()
+    }
+
+    /// `true`, wenn kein Slot im Relationsindex steht.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.by_slot.is_empty()
+    }
+
+    /// Entfernt einen einzelnen Slot aus allen Invertierungen; liefert `true`, falls vorhanden.
+    pub fn remove_slot(&mut self, slot: u32) -> bool {
+        let Some(entry) = self.by_slot.remove(&slot) else {
+            return false;
+        };
+        for relation in &entry.data.relations {
+            for member in &relation.members {
+                drop_slot(&mut self.by_entity, member, slot);
+            }
+        }
+        for source in &entry.data.derived_from {
+            drop_slot(&mut self.by_source, source, slot);
+        }
+        true
+    }
+
+    /// Alle Slots (aufsteigend sortiert), deren Dokument `pred` erfüllt.
+    pub fn slots_matching(&self, mut pred: impl FnMut(&DocKey) -> bool) -> Vec<u32> {
+        self.by_slot
+            .iter()
+            .filter(|(_, entry)| pred(&entry.doc_key))
+            .map(|(slot, _)| *slot)
+            .collect()
+    }
+
+    /// Kanonischer BLAKE3-Digest über alle Einträge, deren Dokument `pred` erfüllt.
+    pub fn digest_matching(&self, mut pred: impl FnMut(&DocKey) -> bool) -> [u8; 32] {
+        let mut h = blake3::Hasher::new();
+        for (slot, entry) in &self.by_slot {
+            if !pred(&entry.doc_key) {
+                continue;
+            }
+            h.update(&slot.to_le_bytes());
+            h.update(&(entry.doc_key.as_bytes().len() as u64).to_le_bytes());
+            h.update(entry.doc_key.as_bytes());
+            h.update(&entry.chunk_index.to_le_bytes());
+            for rel in &entry.data.relations {
+                h.update(rel.label.as_bytes());
+                h.update(&[0u8]);
+                for m in &rel.members {
+                    h.update(m.as_bytes());
+                    h.update(&[0u8]);
+                }
+            }
+            for src in &entry.data.derived_from {
+                h.update(src.as_bytes());
+                h.update(&[0u8]);
+            }
+        }
+        *h.finalize().as_bytes()
+    }
+
     pub(crate) fn insert(
         &mut self,
         slot: ChunkSlot,
