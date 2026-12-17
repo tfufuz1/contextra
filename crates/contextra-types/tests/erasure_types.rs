@@ -695,3 +695,16 @@ fn deserialisierung_prueft_refs_gewichte_und_importance() {
 
     assert!(serde_json::from_str::<SignalFusionStrategies>(r#"{"vectr":"Rrf"}"#).is_err());
 }
+
+#[test]
+fn busy_und_platzmangel_werden_zu_retrybaren_bzw_degradierten_fehlern() {
+    use contextra_types::ContextraError;
+    let busy: ContextraError = ErasureError::Busy { active: 4 }.into();
+    assert!(matches!(busy, ContextraError::Overloaded { .. }));
+    let platz: ContextraError = ErasureError::InsufficientSpace {
+        needed: 10,
+        available: 1,
+    }
+    .into();
+    assert!(matches!(platz, ContextraError::ReadOnlyDegraded));
+}

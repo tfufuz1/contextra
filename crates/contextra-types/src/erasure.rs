@@ -720,14 +720,19 @@ impl ErasureError {
     }
 }
 
+/// Empfohlene Wartezeit, bevor ein wegen zu vieler aktiver Löschaufträge abgewiesener Aufruf wiederholt wird.
+const ERASURE_BUSY_RETRY_AFTER_MS: u32 = 250;
+
 impl From<ErasureError> for ContextraError {
     fn from(err: ErasureError) -> Self {
         match err {
-            ErasureError::Busy { .. } => ContextraError::Storage("erasure worker busy".into()),
+            // Zu viele aktive Aufträge ist Admission-Druck und ohne Änderung wiederholbar (S8).
+            ErasureError::Busy { .. } => ContextraError::Overloaded {
+                retry_after_ms: ERASURE_BUSY_RETRY_AFTER_MS,
+            },
             ErasureError::Io(_) => ContextraError::Storage("erasure io error".into()),
-            ErasureError::InsufficientSpace { .. } => {
-                ContextraError::Storage("erasure insufficient space".into())
-            }
+            // Kein Platz entspricht dem ENOSPC-Degradationsmodus (R-10), nicht einem Storage-Defekt.
+            ErasureError::InsufficientSpace { .. } => ContextraError::ReadOnlyDegraded,
             ErasureError::InvalidTarget(reason) => ContextraError::InvalidInput(reason.into()),
             ErasureError::InvalidCursor => {
                 ContextraError::InvalidInput("invalid erasure cursor".into())
