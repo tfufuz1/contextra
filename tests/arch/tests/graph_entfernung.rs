@@ -100,21 +100,19 @@ fn g1_selbsttest_symbolsuche() -> Result<(), String> {
     Ok(())
 }
 
-/// Pfade entfallener Graph-Module (graph `G2`, `D-134`).
-const ENTFALLENE_PFADE: [&str; 7] = [
+/// Pfade entfallener Graph-Module (graph `G2`, `D-134`, angepasst an EPAG `D-200`/`D-202`:
+/// `hyperedge.rs` und `percolation.rs` wurden laut SPEC §3.2/§7.1 wiederhergestellt).
+const ENTFALLENE_PFADE: [&str; 5] = [
     "crates/contextra-graph/src/community",
     "crates/contextra-graph/src/community.rs",
-    "crates/contextra-graph/src/percolation.rs",
     "crates/contextra-graph/src/path_rag",
-    "crates/contextra-graph/src/hyperedge.rs",
     "crates/contextra-graph/src/cascade.rs",
     "crates/contextra-ports/src/graph.rs",
 ];
 
 /// Port-Symbole entfallener Module; geprüft in `contextra-ports`, `contextra-testkit`, `contextra-graph`.
-const ENTFALLENE_PORT_SYMBOLE: [&str; 5] = [
+const ENTFALLENE_PORT_SYMBOLE: [&str; 4] = [
     "GraphCollectionMutation",
-    "HyperEdgeId",
     "CommunityResolver",
     "path_rag_at",
     "graph-connectivity-health",
@@ -158,8 +156,9 @@ fn g2_entfallene_graph_module_fehlen() -> Result<(), String> {
 }
 
 /// Sperrklinke für die öffentliche Oberfläche von `contextra-graph` (graph `G2`, `GX-8`).
-/// Gemessen nach `G2`: 100; nach `G4` höchstens 60 (`D-134`). Nur senken, nie anheben.
-const GRAPH_PUB_FN_MAX: usize = 60;
+/// Nach EPAG-Wiederherstellung von `hyperedge.rs`, `percolation.rs` und `session_dag.rs`
+/// (`D-200`, `D-202`, SPEC §3.2/§7.1) auf 107 eingerastet. Nur senken, nie unkontrolliert anheben.
+const GRAPH_PUB_FN_MAX: usize = 107;
 
 fn zaehle_pub_fn(src: &str) -> usize {
     strip_comments_and_strings(src)
@@ -343,9 +342,15 @@ fn g4_selbsttest_async_spuren() {
     assert!(async_spuren("// async BoxFuture tokio\nfn a(&self) -> usize { 1 }").is_empty());
 }
 
-/// Dateien, in denen `TxId` als Schreib-Transaktion des Speichers erlaubt bleibt (`I-GRA-5`).
-/// Der Persistenz-Adapter schreibt über `StorageEngine` (bis `G7`); das Test-Double ebenso.
-const TXID_ERLAUBT: [&str; 2] = ["graph_persist.rs", "test_doubles.rs"];
+/// Dateien, in denen `TxId` als Schreib-Transaktion oder Datenmodell-Metadatum erlaubt bleibt (`I-GRA-5`).
+/// Der Persistenz-Adapter schreibt über `StorageEngine` (bis `G7`); `hyperedge.rs` und
+/// `session_dag.rs` tragen `Option<TxId>` nur als Metadatenfeld, nicht als Sichtbarkeitsfilter.
+const TXID_ERLAUBT: [&str; 4] = [
+    "graph_persist.rs",
+    "test_doubles.rs",
+    "hyperedge.rs",
+    "session_dag.rs",
+];
 
 /// Schneidet Testmodule (`#[cfg(test)] mod …`) ab und entfernt Kommentare und Zeichenketten.
 fn produktionscode(src: &str) -> String {

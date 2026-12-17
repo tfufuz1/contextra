@@ -1746,6 +1746,9 @@ def post_r1_measure(step: Step, text: str, ctx: Ctx, run: int) -> None:
     step.detail = (
         f"r1 docs={d.get('docs', 0)} wal_rest={d.get('wal_rest_bytes', 0)}B "
         f"cold={step.metrics.get('kaltstart_bis_erste_suche', '?')}s "
+        f"(open={step.metrics.get('oeffnen_ms', '?')}ms) "
+        f"wa={step.metrics.get('write_amplification', '?')}x "
+        f"pss_anon={step.metrics.get('pss_anon_nach_oeffnen', '?')}MiB "
         f"p95={step.metrics.get('bm25_p95', '?')}ms "
         f"recall={step.metrics.get('recall_at_10', '?')}"
     )
@@ -1861,6 +1864,12 @@ def scale_findings(d: dict, min_recall: float) -> tuple[dict, list[str]]:
                        rss_mb_last=round(last["rss_bytes"] / 1048576, 1),
                        recall_at_10_last=last.get("recall_at_10"), settle_secs_last=last.get("settle_secs"),
                        hybrid_p50_ns_last=last.get("hybrid_p50_ns"), hybrid_p99_ns_last=last.get("hybrid_p99_ns"))
+        if last.get("pss_anon_bytes"):
+            metrics["pss_anon_mb_last"] = round(last["pss_anon_bytes"] / 1048576, 1)
+        if isinstance(last.get("write_amplification"), (int, float)) and last["write_amplification"] > 0:
+            metrics["write_amplification_last"] = round(float(last["write_amplification"]), 3)
+    if d.get("data_fs_type") in FAST_FS_TYPES:
+        problems.append(f"UNGUELTIG: scale-100k lief auf {d.get('data_fs_type')} statt Blockgeraet")
     # Exaktheit (D-38): eine Latenz vor dem Einschwingen des HNSW-Aufbaus ist keine Messung.
     unstable = [x["docs_inserted"] for x in iv if x.get("settled") is not True]
     if unstable:
@@ -3547,9 +3556,11 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     if fuzz_targets:
         S.append(Step("deep", "fuzz_tooling", py=step_fuzz_tooling, dep="cargo_fetch", cargo=False, timeout=10**6))
         secs = a.fuzz_sekunden or prof["fuzz"]
+        fuzz_rss = int(prof.get("fuzz_rss_limit_mb") or 0)
+        fuzz_extra = [f"-rss_limit_mb={fuzz_rss}"] if fuzz_rss > 0 else []
         for c, tgt in fuzz_targets:
             S.append(Step("deep", f"fuzz__{short(c)}__{tgt}",
-                          ["cargo", f"+{ctx.nightly}", "fuzz", "run", tgt, "--", f"-max_total_time={secs}"],
+                          ["cargo", f"+{ctx.nightly}", "fuzz", "run", tgt, "--", f"-max_total_time={secs}"] + fuzz_extra,
                           cwd=ctx.pkgs[c]["dir"], timeout=secs + 1800, post=post_fuzz, dep="fuzz_tooling", crate=short(c)))
     # CI-Loom-Läufe exakt wie in CLAUDE.md (eigene cfg-Namen; --cfg loom allein kippt tokio, E0432).
     if "contextra-testkit" in crates:
@@ -4350,6 +4361,22 @@ def write_heartbeat(
     write_atomic(outdir / "heartbeat.json", json.dumps(payload, indent=2, ensure_ascii=False))
 
 
+def maybe_prune_deep_target(ctx: Ctx, steps: list, idx: int) -> None:
+    """Gibt tiefe Artefakt-Verzeichnisse nach Abschluss ihrer Unterphase frei (verhindert Plattenueberlauf)."""
+    if not getattr(ctx, "prune_deep_targets", False):
+        return
+    s = steps[idx]
+    rest = [x.name for x in steps[idx + 1:]]
+    for prefix, sub in (("loom__", "loom"), ("miri__", "miri"), ("san__asan__", "asan"), ("san__tsan__", "tsan")):
+        if s.name.startswith(prefix) and not any(n.startswith(prefix) for n in rest):
+            shutil.rmtree(ctx.target_dir / sub, ignore_errors=True)
+            return
+    if s.name.startswith("fuzz__") and s.crate and s.cwd:
+        c_pref = f"fuzz__{s.crate}__"
+        if not any(n.startswith(c_pref) for n in rest):
+            shutil.rmtree(Path(s.cwd) / "fuzz" / "target", ignore_errors=True)
+
+
 def write_final_marker(outdir: Path, *, stop_reason: str, exit_code: int) -> None:
     """Schreibt den Abschluss-Marker `final.json` erst nach vollstaendiger Finalisierung."""
     payload = {
@@ -4636,6 +4663,7 @@ def main() -> int:
                 write_heartbeat(outdir, step_idx=i, step_name=s.name, status="RUNNING", final=False)
                 run_step_guarded(s, i, ctx, by_name)
                 check_source_drift(s, ctx)
+                maybe_prune_deep_target(ctx, steps, i)
                 if s.name == "rust_toolchain":
                     ctx.cargo_ok = s.status == "PASS"
                 print(f"{s.status} ({s.seconds}s) {s.detail[:110]}")

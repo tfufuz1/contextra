@@ -41,6 +41,8 @@ pub(crate) mod packer;
 pub mod relations;
 pub mod search;
 
+#[cfg(contextra_engine_loom)]
+pub use apply::vis_table::VisTable;
 #[cfg(feature = "test-utils")]
 pub use apply::EngineApplier;
 

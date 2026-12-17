@@ -3,6 +3,7 @@
 // ZWECK: Skalierungs-Benchmark fuer 100.000 Dokumente zur Messung von Einfügerat, Suchlatenz und RSS-Speicher
 
 use contextra_bench::engine_harness::BenchStore;
+use contextra_bench::r1::{proc_io_stats, proc_smaps_rollup, HostInfo};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -22,6 +23,12 @@ pub struct IntervalResult {
     #[serde(default)]
     pub hybrid_p99_ns: u64,
     pub rss_bytes: u64,
+    /// M4 Speicheraufschlüsselung: anonymer PSS-Anteil (Heap ohne File-Cache) in Bytes.
+    #[serde(default)]
+    pub pss_anon_bytes: u64,
+    /// M1 Schreibverstärkung über die bisher eingefügten Dokumente (`write_bytes / payload_bytes`).
+    #[serde(default)]
+    pub write_amplification: f64,
     /// Wartezeit bis der Hintergrund-HNSW-Aufbau die Suchlatenz stabilisiert hat (Sekunden).
     #[serde(default)]
     pub settle_secs: f64,
@@ -59,6 +66,9 @@ pub struct ScaleBenchmarkOutput {
     pub step_size: u64,
     pub dimension: usize,
     pub seed: u64,
+    /// Dateisystemtyp des Datenverzeichnisses (aus `/proc/mounts`, z. B. `ext4`).
+    #[serde(default)]
+    pub data_fs_type: Option<String>,
     pub aborted_at_docs: Option<u64>,
     pub error: Option<String>,
     pub intervals: Vec<IntervalResult>,
@@ -271,6 +281,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         step_size,
         dimension: dim,
         seed,
+        data_fs_type: None,
         aborted_at_docs: None,
         error: None,
         intervals: Vec::new(),
@@ -279,6 +290,18 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut prng = SimplePrng::new(seed);
     let temp_dir = create_bench_tempdir()?;
+    if let Ok(host) = HostInfo::detect(&temp_dir.path().to_string_lossy()) {
+        output.data_fs_type = host.data_fs_type;
+    }
+    let io_start = match proc_io_stats() {
+        Ok(v) => Some(v),
+        Err(e) => {
+            eprintln!("WARNUNG: /proc/self/io nicht lesbar: {e}");
+            None
+        }
+    };
+    let mut logical_payload_bytes = 0u64;
+    let vec_bytes = u64::try_from(dim)?.saturating_mul(4);
 
     let dim_u32 = u32::try_from(dim)?;
     let col = match BenchStore::open(temp_dir.path(), "scale_100k_col", dim_u32).await {
@@ -308,6 +331,10 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             all_vecs.push(vec.clone());
             let text =
                 format!("Document {doc_num}\nSynthetic text body for document number {doc_num}");
+            logical_payload_bytes = logical_payload_bytes
+                .saturating_add(u64::try_from(doc_id.len())?)
+                .saturating_add(u64::try_from(text.len())?)
+                .saturating_add(vec_bytes);
 
             if let Err(e) = col.insert(&doc_id, &vec, text).await {
                 insert_err = Some(e);
@@ -393,6 +420,20 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             .copied()
             .unwrap_or(0);
         let rss = read_rss_bytes();
+        let pss_anon_bytes = match proc_smaps_rollup() {
+            Ok(sm) => sm.pss_anon_bytes,
+            Err(_) => 0,
+        };
+        let phys_written = match (io_start, proc_io_stats()) {
+            (Some(s), Ok(now)) => now.write_bytes.saturating_sub(s.write_bytes),
+            _ => 0,
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let write_amplification = if logical_payload_bytes > 0 {
+            phys_written as f64 / logical_payload_bytes as f64
+        } else {
+            0.0
+        };
 
         // Hybrid-Latenz (Text und Vektor).
         let mut hybrid_ns = Vec::with_capacity(num_queries);
@@ -421,6 +462,8 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             hybrid_p50_ns,
             hybrid_p99_ns,
             rss_bytes: rss,
+            pss_anon_bytes,
+            write_amplification,
             settle_secs,
             settled,
             recall_at_10,

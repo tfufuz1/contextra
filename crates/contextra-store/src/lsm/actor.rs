@@ -1058,7 +1058,7 @@ impl WalWriterActorCtx {
         // der Nachfolger aber hätte Frames (`B-526`). Darum einmal `fsync` samt Verzeichnis.
         if self.durability_mode == DurabilityMode::Buffered {
             if let Some(file) = self.seg_file.as_ref() {
-                let failed = match file.sync_all() {
+                let failed = match crate::io_seam::sync_written(file.as_ref(), true) {
                     Ok(()) => self
                         .io
                         .vfs()

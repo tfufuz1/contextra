@@ -287,6 +287,126 @@ pub fn proc_status_bytes(key: &str) -> Result<u64, String> {
     Ok(kb * 1024)
 }
 
+/// Prozess-I/O-Zähler aus `/proc/self/io` (M1 Schreibverstärkung, `D-207` AB-5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcIoStats {
+    /// Tatsächlich an die Speicherschicht geschriebene Bytes (`write_bytes`).
+    pub write_bytes: u64,
+    /// Über `write`/`pwrite` geschriebene Bytes inkl. Page-Cache (`wchar`).
+    pub wchar: u64,
+    /// Anzahl der Schreib-Systemaufrufe (`syscw`).
+    pub syscw: u64,
+}
+
+/// Parst `/proc/self/io`-Text in [`ProcIoStats`].
+///
+/// # Errors
+///
+/// Pflichtfeld fehlt oder ist keine gültige Ganzzahl.
+pub fn parse_proc_io(text: &str) -> Result<ProcIoStats, String> {
+    let field = |name: &str| -> Result<u64, String> {
+        let raw = text
+            .lines()
+            .find_map(|l| l.strip_prefix(name))
+            .and_then(|r| r.trim_start_matches(':').split_whitespace().next())
+            .ok_or_else(|| format!("{name} fehlt in /proc/self/io"))?;
+        raw.parse::<u64>()
+            .map_err(|e| format!("{name} '{raw}': {e}"))
+    };
+    Ok(ProcIoStats {
+        write_bytes: field("write_bytes")?,
+        wchar: field("wchar")?,
+        syscw: field("syscw")?,
+    })
+}
+
+/// Liest `/proc/self/io` für M1-Schreibverstärkung.
+///
+/// # Errors
+///
+/// Datei nicht lesbar oder ungültig formatiert.
+pub fn proc_io_stats() -> Result<ProcIoStats, String> {
+    let s = std::fs::read_to_string("/proc/self/io").map_err(|e| format!("/proc/self/io: {e}"))?;
+    parse_proc_io(&s)
+}
+
+/// Speicheraufschlüsselung aus `/proc/self/smaps_rollup` (M4 RAM-Bilanz, `D-207`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmapsRollup {
+    pub rss_bytes: u64,
+    pub pss_bytes: u64,
+    pub pss_anon_bytes: u64,
+    pub pss_file_bytes: u64,
+    pub private_dirty_bytes: u64,
+    pub swap_pss_bytes: u64,
+}
+
+/// Parst `/proc/self/smaps_rollup`-Text in [`SmapsRollup`] (alle Werte in Bytes).
+///
+/// # Errors
+///
+/// Pflichtfeld (`Rss`, `Pss`, `Pss_Anon`, `Pss_File`) fehlt oder ist keine Zahl.
+pub fn parse_smaps_rollup(text: &str) -> Result<SmapsRollup, String> {
+    let kib = |name: &str| -> Result<u64, String> {
+        let raw = text
+            .lines()
+            .find_map(|l| {
+                let rest = l.strip_prefix(name)?;
+                rest.strip_prefix(':')
+            })
+            .and_then(|r| r.split_whitespace().next())
+            .ok_or_else(|| format!("{name} fehlt in /proc/self/smaps_rollup"))?;
+        let kb: u64 = raw.parse().map_err(|e| format!("{name} '{raw}': {e}"))?;
+        Ok(kb.saturating_mul(1024))
+    };
+    Ok(SmapsRollup {
+        rss_bytes: kib("Rss")?,
+        pss_bytes: kib("Pss")?,
+        pss_anon_bytes: kib("Pss_Anon")?,
+        pss_file_bytes: kib("Pss_File")?,
+        private_dirty_bytes: kib("Private_Dirty").unwrap_or(0),
+        swap_pss_bytes: kib("SwapPss").unwrap_or(0),
+    })
+}
+
+/// Liest `/proc/self/smaps_rollup` für die M4-RAM-Bilanz (Heap/Anon vs. File-Cache).
+///
+/// # Errors
+///
+/// Datei nicht lesbar oder ungültig formatiert.
+pub fn proc_smaps_rollup() -> Result<SmapsRollup, String> {
+    let s = std::fs::read_to_string("/proc/self/smaps_rollup")
+        .map_err(|e| format!("/proc/self/smaps_rollup: {e}"))?;
+    parse_smaps_rollup(&s)
+}
+
+/// Rekursive Gesamtgröße aller regulären Dateien unter `dir` in Bytes (Space Amplification).
+///
+/// # Errors
+///
+/// Verzeichnis oder Eintrag nicht lesbar.
+pub fn dir_total_bytes(dir: &std::path::Path) -> Result<u64, String> {
+    let mut sum = 0u64;
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = entry.path();
+        let ty = entry
+            .file_type()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if ty.is_dir() {
+            sum = sum.saturating_add(dir_total_bytes(&path)?);
+        } else if ty.is_file() {
+            let len = entry
+                .metadata()
+                .map_err(|e| format!("{}: {e}", path.display()))?
+                .len();
+            sum = sum.saturating_add(len);
+        }
+    }
+    Ok(sum)
+}
+
 /// Richtung der Bewertung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Direction {
@@ -351,6 +471,24 @@ pub struct BuildInfo {
     pub rss_nach_ingest_bytes: u64,
     /// `true`, wenn der Build ohne `close()` endete und WAL-Reste zurückließ.
     pub mit_wal_rest: bool,
+    /// Logische Nutzlast aller geschriebenen Dokumente (Schlüssel + Text + `f32`-Vektor).
+    #[serde(default)]
+    pub logical_payload_bytes: u64,
+    /// Physisch geschriebene Bytes laut `/proc/self/io` (`write_bytes`) während des Builds (M1).
+    #[serde(default)]
+    pub physical_write_bytes: u64,
+    /// Über Syscalls geschriebene Bytes laut `/proc/self/io` (`wchar`).
+    #[serde(default)]
+    pub syscall_write_bytes: u64,
+    /// Gesamtgröße aller Dateien im Datenverzeichnis nach Build (Space Amplification).
+    #[serde(default)]
+    pub disk_bytes_after_build: u64,
+    /// M1 Schreibverstärkung (`physical_write_bytes / logical_payload_bytes`, Ziel < 6× AB-5).
+    #[serde(default)]
+    pub write_amplification: f64,
+    /// Platzverstärkung (`disk_bytes_after_build / logical_payload_bytes`).
+    #[serde(default)]
+    pub space_amplification: f64,
 }
 
 /// Summe der Größen aller `wal_*.wal`-Segmente unter `dir` (rekursiv).
@@ -403,6 +541,33 @@ pub struct R1Report {
     pub wal_rest_bytes: u64,
     /// Page-Cache wird nicht geleert (benötigt Root); Kaltstart ist daher „warm“ im Dateicache.
     pub page_cache_dropped: bool,
+    /// M7 Aufschlüsselung: reine Öffnungszeit (`Engine::open` + Collection) in Millisekunden.
+    #[serde(default)]
+    pub open_ms: f64,
+    /// M7 Aufschlüsselung: Latenz der ersten BM25-Suche nach dem Öffnen in Millisekunden.
+    #[serde(default)]
+    pub first_query_ms: f64,
+    /// M1 Logische Nutzlast in Bytes.
+    #[serde(default)]
+    pub logical_payload_bytes: u64,
+    /// M1 Physisch geschriebene Bytes (`/proc/self/io` `write_bytes`).
+    #[serde(default)]
+    pub physical_write_bytes: u64,
+    /// Gesamtgröße des Datenverzeichnisses auf Platte in Bytes.
+    #[serde(default)]
+    pub disk_bytes_after_build: u64,
+    /// M1 Schreibverstärkung (`physical_write_bytes / logical_payload_bytes`).
+    #[serde(default)]
+    pub write_amplification: f64,
+    /// Platzverstärkung (`disk_bytes_after_build / logical_payload_bytes`).
+    #[serde(default)]
+    pub space_amplification: f64,
+    /// M4 Speicheraufschlüsselung (`/proc/self/smaps_rollup`) direkt nach dem Öffnen.
+    #[serde(default)]
+    pub smaps_open: Option<SmapsRollup>,
+    /// M4 Speicheraufschlüsselung (`/proc/self/smaps_rollup`) nach allen Abfragen.
+    #[serde(default)]
+    pub smaps_end: Option<SmapsRollup>,
     pub metrics: Vec<Metric>,
 }
 
@@ -476,6 +641,49 @@ mod tests {
     fn proc_status_liefert_rss() -> Result<(), String> {
         assert!(proc_status_bytes("VmRSS")? > 0);
         assert!(proc_status_bytes("GibtEsNicht").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn proc_io_und_smaps_parse_und_live() -> Result<(), String> {
+        let io_sample =
+            "rchar: 100\nwchar: 4096\nsyscr: 2\nsyscw: 8\nread_bytes: 0\nwrite_bytes: 16384\n";
+        let io = parse_proc_io(io_sample)?;
+        assert_eq!(io.write_bytes, 16384);
+        assert_eq!(io.wchar, 4096);
+        assert_eq!(io.syscw, 8);
+        assert!(parse_proc_io("rchar: 1\n").is_err());
+        let _live_io = proc_io_stats()?;
+
+        let sm_sample = "00400000-7fff0000 ---p 00000000 00:00 0 [rollup]\n\
+            Rss:                4096 kB\n\
+            Pss:                3072 kB\n\
+            Pss_Anon:           2048 kB\n\
+            Pss_File:           1024 kB\n\
+            Private_Dirty:      1536 kB\n\
+            SwapPss:             128 kB\n";
+        let sm = parse_smaps_rollup(sm_sample)?;
+        assert_eq!(sm.rss_bytes, 4096 * 1024);
+        assert_eq!(sm.pss_bytes, 3072 * 1024);
+        assert_eq!(sm.pss_anon_bytes, 2048 * 1024);
+        assert_eq!(sm.pss_file_bytes, 1024 * 1024);
+        assert_eq!(sm.private_dirty_bytes, 1536 * 1024);
+        assert_eq!(sm.swap_pss_bytes, 128 * 1024);
+        assert!(parse_smaps_rollup("Rss: 10 kB\n").is_err());
+        let live_sm = proc_smaps_rollup()?;
+        assert!(live_sm.rss_bytes > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn dir_total_bytes_summiert_rekursiv() -> Result<(), String> {
+        let dir = tempfile::TempDir::new().map_err(|e| e.to_string())?;
+        let sub = dir.path().join("sub");
+        std::fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
+        std::fs::write(dir.path().join("a.bin"), [1u8; 50]).map_err(|e| e.to_string())?;
+        std::fs::write(sub.join("b.bin"), [2u8; 75]).map_err(|e| e.to_string())?;
+        assert_eq!(dir_total_bytes(dir.path())?, 125);
+        assert!(dir_total_bytes(&dir.path().join("fehlt")).is_err());
         Ok(())
     }
 

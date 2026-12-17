@@ -298,6 +298,50 @@ class ResumeTest(unittest.TestCase):
         self.assertFalse(runner.resume_conflict({"commit": "2", "dirty": False}, new))
         self.assertTrue(runner.resume_conflict({"commit": "2", "dirty": True}, new))
 
+    def test_scale_findings_rejects_tmpfs_and_extracts_wa_pss(self):
+        base = {
+            "data_fs_type": "ext4",
+            "intervals": [{
+                "docs_inserted": 2000,
+                "insert_rate_docs_per_sec": 350.0,
+                "search_p50_ns": 100000,
+                "search_p99_ns": 500000,
+                "hybrid_p50_ns": 120000,
+                "hybrid_p99_ns": 600000,
+                "rss_bytes": 64 * 1048576,
+                "pss_anon_bytes": 32 * 1048576,
+                "write_amplification": 4.25,
+                "settle_secs": 1.0,
+                "settled": True,
+                "recall_at_10": 0.98,
+            }],
+            "reopen": {"open_ms": 50.0, "first_query_ms": 5.0, "hits": 10, "recall_at_10": 0.98},
+        }
+        m, probs = runner.scale_findings(base, 0.90)
+        self.assertEqual(probs, [])
+        self.assertEqual(m["pss_anon_mb_last"], 32.0)
+        self.assertEqual(m["write_amplification_last"], 4.25)
+
+        tmpfs_case = dict(base, data_fs_type="tmpfs")
+        _m2, probs2 = runner.scale_findings(tmpfs_case, 0.90)
+        self.assertTrue(any("tmpfs" in p for p in probs2))
+
+    def test_maybe_prune_deep_target_cleans_only_after_last_phase_step(self):
+        with tempfile.TemporaryDirectory() as t:
+            tdir = Path(t) / "target"
+            (tdir / "miri").mkdir(parents=True)
+            (tdir / "miri" / "dummy").write_text("x")
+            ctx = type("C", (), {"prune_deep_targets": True, "target_dir": tdir})()
+            steps = [
+                runner.Step("deep", "miri__simd__sb"),
+                runner.Step("deep", "miri__simd__tb"),
+                runner.Step("deep", "san__asan__simd"),
+            ]
+            runner.maybe_prune_deep_target(ctx, steps, 0)
+            self.assertTrue((tdir / "miri").exists(), "muss bleiben bis letzter miri-Schritt fertig ist")
+            runner.maybe_prune_deep_target(ctx, steps, 1)
+            self.assertFalse((tdir / "miri").exists(), "muss nach letztem miri-Schritt geraeumt werden")
+
 
 if __name__ == "__main__":
     unittest.main()

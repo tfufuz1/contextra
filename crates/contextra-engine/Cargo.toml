@@ -39,12 +39,14 @@ rayon = "1"
 roaring = { workspace = true }
 blake3 = { workspace = true }
 
+[target.'cfg(contextra_engine_loom)'.dependencies]
+loom = "0.7"
+
 [dev-dependencies]
 contextra-testkit = { workspace = true }
 tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile = { workspace = true }
 proptest = "1.4"
-loom = "0.7"
 
 [[test]]
 name = "relations"
@@ -111,3 +113,7 @@ required-features = ["test-utils"]
 [[test]]
 name = "key_provider"
 path = "tests/key_provider.rs"
+
+[[test]]
+name = "loom_vis_table"
+path = "tests/loom_vis_table.rs"

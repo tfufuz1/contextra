@@ -8,9 +8,9 @@
 
 use contextra_bench::engine_harness::BenchStore;
 use contextra_bench::r1::{
-    doc_key, doc_text, median, percentile, proc_status_bytes, questions, wal_bytes, BuildInfo,
-    Direction, HostInfo, Metric, R1Report, SplitMix, BUILD_INFO_FILE, QUESTION_COUNT,
-    UNCHECKED_ON_R1,
+    dir_total_bytes, doc_key, doc_text, median, percentile, proc_io_stats, proc_smaps_rollup,
+    proc_status_bytes, questions, wal_bytes, BuildInfo, Direction, HostInfo, Metric, R1Report,
+    SplitMix, BUILD_INFO_FILE, QUESTION_COUNT, UNCHECKED_ON_R1,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -100,12 +100,19 @@ async fn build(a: &Args, dir: &Path) -> Result<BuildInfo, BoxErr> {
         .map(|q| (q.expected_key, q.compound))
         .collect();
     let store = BenchStore::open(dir, COLLECTION, u32::try_from(a.dim)?).await?;
+    let io_before = proc_io_stats()?;
+    let mut logical_payload_bytes = 0u64;
+    let vec_bytes = u64::try_from(a.dim)?.saturating_mul(4);
     let mut rng = SplitMix::new(a.seed);
     #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
     let t = Instant::now();
     for n in 1..=a.docs {
         let key = doc_key(n);
         let text = doc_text(n, a.seed, anchors.get(&key).map(String::as_str));
+        logical_payload_bytes = logical_payload_bytes
+            .saturating_add(u64::try_from(key.len())?)
+            .saturating_add(u64::try_from(text.len())?)
+            .saturating_add(vec_bytes);
         store.insert(&key, &rng.next_vector(a.dim), text).await?;
         if n % 10_000 == 0 {
             println!("build: {n}/{} Chunks", a.docs);
@@ -123,14 +130,7 @@ async fn build(a: &Args, dir: &Path) -> Result<BuildInfo, BoxErr> {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
     let build_secs = t.elapsed().as_secs_f64();
-    let info = BuildInfo {
-        build_secs,
-        rss_nach_ingest_bytes: proc_status_bytes("VmRSS")?,
-        mit_wal_rest: a.mit_wal_rest,
-    };
-    let p = dir.join(BUILD_INFO_FILE);
-    std::fs::write(&p, serde_json::to_string_pretty(&info)?)
-        .map_err(|e| format!("{}: {e}", p.display()))?;
+    let rss_nach_ingest_bytes = proc_status_bytes("VmRSS")?;
     if a.mit_wal_rest {
         // Bewusst kein close(): der Prozess endet mit WAL-Resten wie nach einem Stromausfall.
         // Der Aufrufer startet die Messung erst nach dem Prozessende (Dateisperren).
@@ -138,6 +138,36 @@ async fn build(a: &Args, dir: &Path) -> Result<BuildInfo, BoxErr> {
     } else {
         store.close().await?;
     }
+    let io_after = proc_io_stats()?;
+    let physical_write_bytes = io_after.write_bytes.saturating_sub(io_before.write_bytes);
+    let syscall_write_bytes = io_after.wchar.saturating_sub(io_before.wchar);
+    let disk_bytes_after_build = dir_total_bytes(dir)?;
+    #[allow(clippy::cast_precision_loss)] // Messwerte < 2^52
+    let write_amplification = if logical_payload_bytes > 0 {
+        physical_write_bytes as f64 / logical_payload_bytes as f64
+    } else {
+        0.0
+    };
+    #[allow(clippy::cast_precision_loss)] // Messwerte < 2^52
+    let space_amplification = if logical_payload_bytes > 0 {
+        disk_bytes_after_build as f64 / logical_payload_bytes as f64
+    } else {
+        0.0
+    };
+    let info = BuildInfo {
+        build_secs,
+        rss_nach_ingest_bytes,
+        mit_wal_rest: a.mit_wal_rest,
+        logical_payload_bytes,
+        physical_write_bytes,
+        syscall_write_bytes,
+        disk_bytes_after_build,
+        write_amplification,
+        space_amplification,
+    };
+    let p = dir.join(BUILD_INFO_FILE);
+    std::fs::write(&p, serde_json::to_string_pretty(&info)?)
+        .map_err(|e| format!("{}: {e}", p.display()))?;
     Ok(info)
 }
 
@@ -162,12 +192,23 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
     // WAL-Rest vor dem Öffnen: Dateigrößen auf der Platte, kein Schätzwert.
     let wal_rest = wal_bytes(dir)?;
 
-    // Kaltstart: Öffnen (RSS danach) und erste BM25-Suche im frischen Prozess.
+    // Kaltstart (M7): Öffnen (RSS + smaps_rollup danach) und erste BM25-Suche getrennt messen.
     #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
     let t0 = Instant::now();
     let store = BenchStore::reopen(dir, COLLECTION).await?;
+    let open_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let rss_open = proc_status_bytes("VmRSS")?;
+    let smaps_open = match proc_smaps_rollup() {
+        Ok(v) => Some(v),
+        Err(e) => {
+            eprintln!("WARNUNG: smaps_rollup (open): {e}");
+            None
+        }
+    };
+    #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+    let t_q0 = Instant::now();
     store.search_payload(Some(&first.text), None, 10).await?;
+    let first_query_ms = t_q0.elapsed().as_secs_f64() * 1000.0;
     let cold_secs = t0.elapsed().as_secs_f64();
 
     // Genauigkeit und Nutzlast (je Frage genau eine Suche, BM25 ohne Vektor).
@@ -200,6 +241,13 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
     lat.sort_unstable();
     let rss_end = proc_status_bytes("VmRSS")?;
     let rss_peak = proc_status_bytes("VmHWM")?;
+    let smaps_end = match proc_smaps_rollup() {
+        Ok(v) => Some(v),
+        Err(e) => {
+            eprintln!("WARNUNG: smaps_rollup (end): {e}");
+            None
+        }
+    };
     store.close().await?;
 
     #[allow(clippy::cast_precision_loss)] // Messwerte < 2^52
@@ -212,6 +260,60 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
     let m = |n: &str, u: &str, v: f64, p: f64, z: f64, d| Metric::new(n, u, v, p, z, d, r1);
     #[allow(clippy::cast_precision_loss)]
     let payload_median = median(&payloads) as f64;
+    let mut metrics = vec![
+        m("rss_nach_oeffnen", "MiB", mib(rss_open), 1024.0, 512.0, Lo),
+        m(
+            "rss_nach_ingest",
+            "MiB",
+            mib(build_info.rss_nach_ingest_bytes),
+            1024.0,
+            512.0,
+            Lo,
+        ),
+        m("rss_nach_abfragen", "MiB", mib(rss_end), 1024.0, 512.0, Lo),
+        m("rss_spitze_vmhwm", "MiB", mib(rss_peak), 1024.0, 512.0, Lo),
+        m("kaltstart_bis_erste_suche", "s", cold_secs, 5.0, 2.0, Lo),
+        m("oeffnen_ms", "ms", open_ms, 5000.0, 1500.0, Lo),
+        m("erste_suche_ms", "ms", first_query_ms, 100.0, 20.0, Lo),
+        m(
+            "write_amplification",
+            "x",
+            build_info.write_amplification,
+            6.0,
+            3.5,
+            Lo,
+        ),
+        m(
+            "space_amplification",
+            "x",
+            build_info.space_amplification,
+            4.0,
+            2.5,
+            Lo,
+        ),
+        m("bm25_p50", "ms", ms(percentile(&lat, 500)), 10.0, 10.0, Lo),
+        m("bm25_p95", "ms", ms(percentile(&lat, 950)), 30.0, 30.0, Lo),
+        m(
+            "top1_nutzlast_median",
+            "Byte",
+            payload_median,
+            2048.0,
+            2048.0,
+            Lo,
+        ),
+        m("top1_trefferquote", "Anteil", frac(top1), 0.95, 0.95, Hi),
+        m("recall_at_10", "Anteil", frac(in10), 0.95, 0.95, Hi),
+    ];
+    if let Some(sm) = smaps_open {
+        metrics.push(m(
+            "pss_anon_nach_oeffnen",
+            "MiB",
+            mib(sm.pss_anon_bytes),
+            512.0,
+            400.0,
+            Lo,
+        ));
+    }
     Ok(R1Report {
         disclaimer: format!(
             "Messung mit synthetischem deutschem Korpus; {UNCHECKED_ON_R1}, solange r1_confirmed=false. \
@@ -229,18 +331,16 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
         start_mit_wal_rest: build_info.mit_wal_rest,
         wal_rest_bytes: wal_rest,
         page_cache_dropped: false,
-        metrics: vec![
-            m("rss_nach_oeffnen", "MiB", mib(rss_open), 1024.0, 512.0, Lo),
-            m("rss_nach_ingest", "MiB", mib(build_info.rss_nach_ingest_bytes), 1024.0, 512.0, Lo),
-            m("rss_nach_abfragen", "MiB", mib(rss_end), 1024.0, 512.0, Lo),
-            m("rss_spitze_vmhwm", "MiB", mib(rss_peak), 1024.0, 512.0, Lo),
-            m("kaltstart_bis_erste_suche", "s", cold_secs, 5.0, 2.0, Lo),
-            m("bm25_p50", "ms", ms(percentile(&lat, 500)), 10.0, 10.0, Lo),
-            m("bm25_p95", "ms", ms(percentile(&lat, 950)), 30.0, 30.0, Lo),
-            m("top1_nutzlast_median", "Byte", payload_median, 2048.0, 2048.0, Lo),
-            m("top1_trefferquote", "Anteil", frac(top1), 0.95, 0.95, Hi),
-            m("recall_at_10", "Anteil", frac(in10), 0.95, 0.95, Hi),
-        ],
+        open_ms,
+        first_query_ms,
+        logical_payload_bytes: build_info.logical_payload_bytes,
+        physical_write_bytes: build_info.physical_write_bytes,
+        disk_bytes_after_build: build_info.disk_bytes_after_build,
+        write_amplification: build_info.write_amplification,
+        space_amplification: build_info.space_amplification,
+        smaps_open,
+        smaps_end,
+        metrics,
     })
 }
 
@@ -355,7 +455,14 @@ async fn run() -> Result<(), BoxErr> {
         std::fs::create_dir_all(&d)?;
         d
     } else if a.phase == "all" {
-        tmp = tempfile::TempDir::new()?;
+        #[allow(clippy::disallowed_methods)]
+        // CLI-Rand: Datenverzeichnis aus Umgebung statt /tmp (tmpfs)
+        let base = match std::env::var("BENCH_DATA_DIR") {
+            Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
+            _ => PathBuf::from("target/bench-fsync-probe"),
+        };
+        std::fs::create_dir_all(&base)?;
+        tmp = tempfile::TempDir::new_in(&base)?;
         tmp.path().to_path_buf()
     } else {
         return Err("--data-dir ist für build/measure/check Pflicht".into());

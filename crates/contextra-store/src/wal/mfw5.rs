@@ -1634,7 +1634,7 @@ pub fn repair_wal(
         .ok_or_else(|| ContextraError::AlreadyLocked {
             path: format!("{} (Sperre belegt)", dir.display()).into(),
         })?;
-    let io = crate::io_seam::StoreIo::new(Arc::new(crate::io_seam::RealFs));
+    let io = crate::io_seam::StoreEnv::system().io;
     let quarantine_dir = dir.join("wal.quarantine");
     let reports = repair_wal_dir(&io, dir, &quarantine_dir, key_manager, policy)?;
     let mut out = OpenReport::default();
@@ -1691,7 +1691,7 @@ mod tests {
     fn unstarted_segment_bleibt_bei_fremdem_inhalt_fail_closed() {
         let dir = tempfile::tempdir().unwrap();
         let seg = dir.path().join("wal_000001.wal");
-        let io = crate::io_seam::StoreIo::new(Arc::new(crate::io_seam::RealFs));
+        let io = crate::io_seam::StoreEnv::system().io;
         let hdr = Mfw5Header {
             version: MFW5_FORMAT_VERSION,
             flags: 0,

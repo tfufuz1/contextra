@@ -604,14 +604,12 @@ fn calculate_metrics(
 
 #[allow(clippy::disallowed_methods)] // CLI-Rand: Datenverzeichnis kommt aus der Umgebung
 fn bench_temp_dir() -> std::io::Result<TempDir> {
-    if let Ok(dir) = std::env::var("BENCH_DATA_DIR") {
-        if !dir.trim().is_empty() {
-            let base = std::path::PathBuf::from(dir);
-            std::fs::create_dir_all(&base)?;
-            return TempDir::new_in(base);
-        }
-    }
-    TempDir::new()
+    let base = match std::env::var("BENCH_DATA_DIR") {
+        Ok(dir) if !dir.trim().is_empty() => std::path::PathBuf::from(dir),
+        _ => std::path::PathBuf::from("target/bench-fsync-probe"),
+    };
+    std::fs::create_dir_all(&base)?;
+    TempDir::new_in(base)
 }
 
 async fn run_scenario_a(

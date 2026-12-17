@@ -108,8 +108,12 @@ fn bench_durability_primitives(c: &mut Criterion) {
         .expect("open durable file");
     let mut durable_file = DurableFile::new(durable_raw);
 
+    let durable_chunk = vec![0xCCu8; 4096];
     group.bench_function("durable_file_sync_data", |b| {
         b.iter(|| {
+            durable_file
+                .write_all(black_box(&durable_chunk))
+                .expect("dirty durable file before sync_data");
             durable_file.sync_data().expect("durable file sync data");
         })
     });
