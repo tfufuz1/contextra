@@ -4,6 +4,7 @@
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_store::sstable::{BlockCache, SstableBuilder, SstableReader};
+use contextra_store::StoreEnv;
 use contextra_types::TxId;
 use std::path::Path;
 use std::sync::mpsc;
@@ -26,6 +27,16 @@ async fn build(path: &Path, n: usize) {
     builder.finish().await.expect("finish");
 }
 
+/// `mmap` ist seit `D-196` abgewählt und nur noch ausdrücklich erhältlich.
+async fn open(path: &Path, cache: Arc<BlockCache>, use_mmap: bool) -> SstableReader {
+    let vfs = Arc::clone(StoreEnv::system().io.vfs());
+    let reader = SstableReader::open_with_vfs_opts(path, cache, None, vfs, use_mmap)
+        .await
+        .expect("open");
+    assert_eq!(reader.is_memory_mapped(), use_mmap);
+    reader
+}
+
 #[test]
 fn read_path_sources_never_use_the_blocking_pool() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/sstable");
@@ -43,6 +54,12 @@ fn read_path_sources_never_use_the_blocking_pool() {
 /// Scan und Stream müssen trotzdem fertig werden.
 #[test]
 fn reads_complete_while_the_blocking_pool_is_saturated() {
+    for use_mmap in [false, true] {
+        reads_complete_while_saturated(use_mmap);
+    }
+}
+
+fn reads_complete_while_saturated(use_mmap: bool) {
     let dir = TempDir::new().expect("tmp");
     let path = dir.path().join("t.sst");
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -57,8 +74,7 @@ fn reads_complete_while_the_blocking_pool_is_saturated() {
 
         let reads = async {
             let cache = Arc::new(BlockCache::new(1));
-            let reader = Arc::new(SstableReader::open(&path, cache).await.expect("open"));
-            assert!(reader.is_memory_mapped());
+            let reader = Arc::new(open(&path, cache, use_mmap).await);
             assert!(reader.get(&key(1_234)).await.expect("get").is_some());
             let all = reader
                 .scan_range(std::ops::Bound::Unbounded, std::ops::Bound::Unbounded)
@@ -92,9 +108,7 @@ async fn dropping_the_last_reader_releases_the_mapping() {
             .contains("released-after-drop.sst")
     };
     let cache = Arc::new(BlockCache::new(1 << 20));
-    let reader = SstableReader::open(&path, Arc::clone(&cache))
-        .await
-        .expect("open");
+    let reader = open(&path, Arc::clone(&cache), true).await;
     let value = reader.get(&key(3)).await.expect("get").expect("hit");
     drop(value);
     assert!(!cache.is_empty() && mapped());
