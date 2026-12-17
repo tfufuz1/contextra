@@ -13,7 +13,16 @@ macro_rules! define_ref_newtype {
     ($name:ident, $doc:expr) => {
         #[doc = $doc]
         #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "Vec<u8>")]
         pub struct $name(Vec<u8>);
+
+        impl TryFrom<Vec<u8>> for $name {
+            type Error = ContextraError;
+
+            fn try_from(bytes: Vec<u8>) -> Result<Self> {
+                Self::try_new(bytes)
+            }
+        }
 
         impl $name {
             /// Erzeugt eine geprüfte Instanz. Verstoß führt zu `ContextraError::InvalidInput`.

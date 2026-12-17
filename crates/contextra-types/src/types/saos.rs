@@ -81,30 +81,27 @@ impl<'de> Deserialize<'de> for SignalFusionStrategies {
     where
         D: serde::Deserializer<'de>,
     {
+        #[derive(Deserialize, Default)]
+        #[serde(deny_unknown_fields, default)]
+        struct PerSignal {
+            vector: FusionStrategy,
+            text: FusionStrategy,
+            graph: FusionStrategy,
+        }
+
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum StrategyHelper {
             Single(FusionStrategy),
-            PerSignal {
-                #[serde(default)]
-                vector: FusionStrategy,
-                #[serde(default)]
-                text: FusionStrategy,
-                #[serde(default)]
-                graph: FusionStrategy,
-            },
+            PerSignal(PerSignal),
         }
 
         match StrategyHelper::deserialize(deserializer)? {
             StrategyHelper::Single(s) => Ok(SignalFusionStrategies::from(s)),
-            StrategyHelper::PerSignal {
-                vector,
-                text,
-                graph,
-            } => Ok(SignalFusionStrategies {
-                vector,
-                text,
-                graph,
+            StrategyHelper::PerSignal(p) => Ok(SignalFusionStrategies {
+                vector: p.vector,
+                text: p.text,
+                graph: p.graph,
             }),
         }
     }
@@ -131,6 +128,7 @@ impl Default for GraphTraversalStrategy {
 
 /// Normalized fusion weights for hybrid search.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "FusionWeightsRoh", deny_unknown_fields)]
 // ANCHOR[contextra-types:SAOS-WEIGHTS]
 pub struct FusionWeights {
     vector: f32,
@@ -147,6 +145,30 @@ pub const RRF_K: u32 = 60;
 
 /// Kanonische Standard-RRF-Gewichte `(vector, text, graph)` nach SPEC §8.3.
 pub const DEFAULT_RRF_WEIGHTS: (f32, f32, f32) = (0.5, 0.325, 0.175);
+
+/// Ungeprüfte Wire-Form von [`FusionWeights`]; die Prüfung läuft über [`FusionWeights::new`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FusionWeightsRoh {
+    vector: f32,
+    text: f32,
+    graph: f32,
+    #[serde(default)]
+    metadata: f32,
+}
+
+impl TryFrom<FusionWeightsRoh> for FusionWeights {
+    type Error = ContextraError;
+
+    fn try_from(roh: FusionWeightsRoh) -> Result<Self> {
+        if roh.metadata != 0.0 {
+            return Err(ContextraError::InvalidInput(
+                "Fusion weight 'metadata' is reserved and must be 0.0".into(),
+            ));
+        }
+        Self::new(roh.vector, roh.text, roh.graph)
+    }
+}
 
 impl Default for FusionWeights {
     fn default() -> Self {

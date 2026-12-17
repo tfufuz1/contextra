@@ -665,3 +665,33 @@ fn fehler_vor_dem_gate_fuehrt_nie_weiter() {
     assert!(ErasureState::Purging.can_transition_to(&failed(true)));
     assert!(!ErasureState::Purging.can_transition_to(&failed(false)));
 }
+
+/// S3/S6 (AP2): Deserialisierung prüft Referenzen, Fusionsgewichte und Importance.
+#[test]
+fn deserialisierung_prueft_refs_gewichte_und_importance() {
+    use contextra_types::{DocKey, FusionWeights, ImportanceScore, SignalFusionStrategies};
+
+    assert!(serde_json::from_str::<DocKey>("[]").is_err());
+    let lang = serde_json::to_string(&vec![1u8; 5000]).unwrap();
+    assert!(serde_json::from_str::<DocKey>(&lang).is_err());
+    assert!(serde_json::from_str::<DocKey>("[1,2,3]").is_ok());
+
+    assert!(serde_json::from_str::<FusionWeights>(
+        r#"{"vector":-5,"text":100,"graph":0,"metadata":0}"#
+    )
+    .is_err());
+    assert!(serde_json::from_str::<FusionWeights>(
+        r#"{"vector":0.5,"text":0.3,"graph":0.2,"metadata":0.0}"#
+    )
+    .is_ok());
+    assert!(serde_json::from_str::<FusionWeights>(
+        r#"{"vector":0.5,"text":0.3,"graph":0.2,"metadata":0.5}"#
+    )
+    .is_err());
+
+    assert!(serde_json::from_str::<ImportanceScore>("42").is_err());
+    assert!(serde_json::from_str::<ImportanceScore>("-0.1").is_err());
+    assert!(serde_json::from_str::<ImportanceScore>("0.7").is_ok());
+
+    assert!(serde_json::from_str::<SignalFusionStrategies>(r#"{"vectr":"Rrf"}"#).is_err());
+}

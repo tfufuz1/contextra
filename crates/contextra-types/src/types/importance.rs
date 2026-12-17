@@ -33,8 +33,23 @@ use serde::{Deserialize, Serialize};
 
 /// Scores the importance of a memory item on a normalized scale of `0.0` to `1.0`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "f32")]
 // ANCHOR[contextra-types:IMP-SCORE]
 pub struct ImportanceScore(f32);
+
+impl TryFrom<f32> for ImportanceScore {
+    type Error = String;
+
+    /// Strenge Variante für Deserialisierung: Werte außerhalb `[0.0, 1.0]` und NaN werden
+    /// abgelehnt statt still geklemmt.
+    fn try_from(raw: f32) -> Result<Self, Self::Error> {
+        if (0.0..=1.0).contains(&raw) {
+            Ok(Self(raw))
+        } else {
+            Err("ImportanceScore muss in [0.0, 1.0] liegen".to_string())
+        }
+    }
+}
 
 impl ImportanceScore {
     /// Creates a new `ImportanceScore` clamped strictly within `[0.0, 1.0]`.
