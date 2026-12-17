@@ -1,0 +1,405 @@
+diff --git a/crates/contextra-crypto/tests/compile_fail.rs b/crates/contextra-crypto/tests/compile_fail.rs
+index 21ccc13b8..b6c63ddc1 100644
+--- a/crates/contextra-crypto/tests/compile_fail.rs
++++ b/crates/contextra-crypto/tests/compile_fail.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ #[test]
+ fn compile_fail() {
+     let t = trybuild::TestCases::new();
+diff --git a/crates/contextra-crypto/tests/deletion_e2e_verification.rs b/crates/contextra-crypto/tests/deletion_e2e_verification.rs
+index f9627c8c2..50b635132 100644
+--- a/crates/contextra-crypto/tests/deletion_e2e_verification.rs
++++ b/crates/contextra-crypto/tests/deletion_e2e_verification.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ //! End-to-end integration and negative tests for deletion proof issuance, serialization, and autonomous external verification.
+ 
+ #![forbid(unsafe_code)]
+diff --git a/crates/contextra-crypto/tests/deletion_proof_prefix_collision_proptest.rs b/crates/contextra-crypto/tests/deletion_proof_prefix_collision_proptest.rs
+index 9b0a5e910..cc36e7912 100644
+--- a/crates/contextra-crypto/tests/deletion_proof_prefix_collision_proptest.rs
++++ b/crates/contextra-crypto/tests/deletion_proof_prefix_collision_proptest.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: AK-21 Collision test for length-prefixed key hash function hash_deleted_keys_length_prefixed.
+ // INVARIANTEN: Distinct key chunk partitions of identical byte sequences MUST produce distinct length-prefixed hashes.
+diff --git a/crates/contextra-crypto/tests/ed25519_proof_external_verify.rs b/crates/contextra-crypto/tests/ed25519_proof_external_verify.rs
+index 03a09acaf..0075e8d43 100644
+--- a/crates/contextra-crypto/tests/ed25519_proof_external_verify.rs
++++ b/crates/contextra-crypto/tests/ed25519_proof_external_verify.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Integration tests for external verification of Ed25519 deletion proofs (version 3).
+ // INVARIANTEN: Zero internal state required for verification. Injected deterministic RNGs only.
+diff --git a/crates/contextra-crypto/tests/kv_registry_durable_wiring.rs b/crates/contextra-crypto/tests/kv_registry_durable_wiring.rs
+index 05a410b49..b119a18e8 100644
+--- a/crates/contextra-crypto/tests/kv_registry_durable_wiring.rs
++++ b/crates/contextra-crypto/tests/kv_registry_durable_wiring.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ #![allow(deprecated)]
+ use contextra_crypto::{CryptoError, KeyManager, KeyRegistry, Result};
+ use contextra_ports::SystemClock;
+diff --git a/crates/contextra-crypto/tests/kv_shredding_key_copies.rs b/crates/contextra-crypto/tests/kv_shredding_key_copies.rs
+index b1062ce49..57b5ebf28 100644
+--- a/crates/contextra-crypto/tests/kv_shredding_key_copies.rs
++++ b/crates/contextra-crypto/tests/kv_shredding_key_copies.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // STAND: 2026-10-13
+ // ZWECK: Tests für Schlüsselkopien, Debug-Redaktion, Zwei-Phasen-Revokation und Vanish-Lehre (B13).
+diff --git a/crates/contextra-crypto/tests/kv_two_stage_erase_test.rs b/crates/contextra-crypto/tests/kv_two_stage_erase_test.rs
+index 3b7cd1808..dd9994692 100644
+--- a/crates/contextra-crypto/tests/kv_two_stage_erase_test.rs
++++ b/crates/contextra-crypto/tests/kv_two_stage_erase_test.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // STAND: 2026-10-14
+ // ZWECK: Integrationstest für zweistufige Krypto-Löschung (KeyRevoked, KeyQuarantined, KeyDestroyed) und Atomic Bitmask.
+diff --git a/crates/contextra-crypto/tests/legacy_hmac_collision_property.rs b/crates/contextra-crypto/tests/legacy_hmac_collision_property.rs
+index 257a512a3..d98379f0d 100644
+--- a/crates/contextra-crypto/tests/legacy_hmac_collision_property.rs
++++ b/crates/contextra-crypto/tests/legacy_hmac_collision_property.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Property-Test for legacy v2 HMAC length-prefixed deletion keys hashing function against collisions.
+ // INVARIANTEN: Distinct key collections and distinct segmentations MUST produce non-colliding Blake3 hashes.
+diff --git a/crates/contextra-crypto/tests/p04a_revocation_log_missing_file_fail_closed.rs b/crates/contextra-crypto/tests/p04a_revocation_log_missing_file_fail_closed.rs
+index 32ba6096f..df942cdd4 100644
+--- a/crates/contextra-crypto/tests/p04a_revocation_log_missing_file_fail_closed.rs
++++ b/crates/contextra-crypto/tests/p04a_revocation_log_missing_file_fail_closed.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Integrationstest für P04 / F-3 (Missing RevocationLog File Fail-Closed & Truncation Protection).
+ // INVARIANTEN: Reopen eines gelöschten oder gekürzten RevocationLogs MUSS mit CryptoError::IntegrityViolation fehlschlagen.
+diff --git a/crates/contextra-crypto/tests/p05_compile_fail.rs b/crates/contextra-crypto/tests/p05_compile_fail.rs
+index fc9a63c47..25cccb451 100644
+--- a/crates/contextra-crypto/tests/p05_compile_fail.rs
++++ b/crates/contextra-crypto/tests/p05_compile_fail.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Compile-fail tests for Phase 2 closed constructors and typestate invariants.
+ 
+diff --git a/crates/contextra-crypto/tests/proof_signer_keys_rotation.rs b/crates/contextra-crypto/tests/proof_signer_keys_rotation.rs
+index 37b24592d..7e5c1d9c3 100644
+--- a/crates/contextra-crypto/tests/proof_signer_keys_rotation.rs
++++ b/crates/contextra-crypto/tests/proof_signer_keys_rotation.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT (STAND 2026-10-13, ZWECK: Signer und Schlüsselverwaltung Integrationstests, INVARIANTEN: Zeroize-Hygiene, Fail-closed Rotation, UntrustedKeyList)
+ 
+ use contextra_crypto::deletion_proof::keys::{InMemoryCsprngKeySource, ProofKeySource};
+diff --git a/crates/contextra-crypto/tests/revocation_and_wal_error_paths.rs b/crates/contextra-crypto/tests/revocation_and_wal_error_paths.rs
+index dfe0583ac..7cbce4ca6 100644
+--- a/crates/contextra-crypto/tests/revocation_and_wal_error_paths.rs
++++ b/crates/contextra-crypto/tests/revocation_and_wal_error_paths.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Targeted security error path tests for RevocationLog, IntegrityVerifier, and KeyRegistry.
+ // INVARIANTEN: Unsigned appends fail; tampered signatures reject; invalid op_type (>2) fail; double revocations are idempotent.
+diff --git a/crates/contextra-crypto/tests/revocation_log_crash_rollback.rs b/crates/contextra-crypto/tests/revocation_log_crash_rollback.rs
+index d01334877..a81e422b3 100644
+--- a/crates/contextra-crypto/tests/revocation_log_crash_rollback.rs
++++ b/crates/contextra-crypto/tests/revocation_log_crash_rollback.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // STAND: 2026-10-13
+ // ZWECK: Crash- und Rollback-Tests für RevocationLog (B14).
+diff --git a/crates/contextra-crypto/tests/revocation_log_fsync_test.rs b/crates/contextra-crypto/tests/revocation_log_fsync_test.rs
+index aabd6fca8..29f9874c9 100644
+--- a/crates/contextra-crypto/tests/revocation_log_fsync_test.rs
++++ b/crates/contextra-crypto/tests/revocation_log_fsync_test.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ use contextra_crypto::revocation_log::{
+     test_set_revocation_log_dir_sync_hook, RevocationLog,
+ };
+diff --git a/crates/contextra-crypto/tests/revocation_log_hardening.rs b/crates/contextra-crypto/tests/revocation_log_hardening.rs
+index b3023f2e5..086e55a93 100644
+--- a/crates/contextra-crypto/tests/revocation_log_hardening.rs
++++ b/crates/contextra-crypto/tests/revocation_log_hardening.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Hardening- und Invarianten-Tests für RevocationLog (W1-02).
+ // TEIL-TESTS: Error-Atomizität, Inkrementelle Verifikation, Signierte Marker, Restart-Roundtrip, is_durable.
+diff --git a/crates/contextra-crypto/tests/scope_keyring.rs b/crates/contextra-crypto/tests/scope_keyring.rs
+index 6611f02c3..5a57fe6d9 100644
+--- a/crates/contextra-crypto/tests/scope_keyring.rs
++++ b/crates/contextra-crypto/tests/scope_keyring.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Comprehensive test suite for ScopeKeyring and S4 Crypto-Erase under ADR-N27.
+ // INVARIANTEN: Zeroize-on-drop, no raw key material in logs/Debug, crash-consistent state, tamper detection, multi-tenant isolation.
+diff --git a/crates/contextra-crypto/tests/secure_buf.rs b/crates/contextra-crypto/tests/secure_buf.rs
+index feab7ee28..0f6caff92 100644
+--- a/crates/contextra-crypto/tests/secure_buf.rs
++++ b/crates/contextra-crypto/tests/secure_buf.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Integration tests for CchSecureBuf zeroize behavior and safe memory inspection.
+ // STAND: TS:2026-10-12T00:00:00Z
+diff --git a/crates/contextra-crypto/tests/tenant_scoped_cipher_tests.rs b/crates/contextra-crypto/tests/tenant_scoped_cipher_tests.rs
+index bf3cce939..cd061b93d 100644
+--- a/crates/contextra-crypto/tests/tenant_scoped_cipher_tests.rs
++++ b/crates/contextra-crypto/tests/tenant_scoped_cipher_tests.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Targeted security tests for tenant-scoped KeyManager derivation (KeyManager::cipher_for_scoped).
+ // INVARIANTEN: Multi-tenant cryptographic isolation. Rejects cross-tenant scope mismatches fail-closed.
+diff --git a/crates/contextra-crypto/tests/timestamp_anchor_and_log.rs b/crates/contextra-crypto/tests/timestamp_anchor_and_log.rs
+index 5887ac823..f6f0c4206 100644
+--- a/crates/contextra-crypto/tests/timestamp_anchor_and_log.rs
++++ b/crates/contextra-crypto/tests/timestamp_anchor_and_log.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // STAND: 2026-10-13
+ // ZWECK: Integrationstests für RFC 3161 Zeitanker und RFC 9162 Transparenzlog.
+diff --git a/crates/contextra-crypto/tests/w1_06_canonical_tests.rs b/crates/contextra-crypto/tests/w1_06_canonical_tests.rs
+index 02e69bc9f..e61cf5264 100644
+--- a/crates/contextra-crypto/tests/w1_06_canonical_tests.rs
++++ b/crates/contextra-crypto/tests/w1_06_canonical_tests.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ //! Tests for Stage 1: Canonical Encoding and Signature Payloads (w1_06_*).
+ 
+ #![forbid(unsafe_code)]
+diff --git a/crates/contextra-crypto/tests/w1_06_key_classes_tests.rs b/crates/contextra-crypto/tests/w1_06_key_classes_tests.rs
+index 4bdc37740..04abb5899 100644
+--- a/crates/contextra-crypto/tests/w1_06_key_classes_tests.rs
++++ b/crates/contextra-crypto/tests/w1_06_key_classes_tests.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ //! Tests for Stage 5: Key Classes & TrustList (w1_06_*).
+ 
+ #![forbid(unsafe_code)]
+diff --git a/crates/contextra-crypto/tests/w1_06_real_values_tests.rs b/crates/contextra-crypto/tests/w1_06_real_values_tests.rs
+index 9dc4f86a4..e4526081b 100644
+--- a/crates/contextra-crypto/tests/w1_06_real_values_tests.rs
++++ b/crates/contextra-crypto/tests/w1_06_real_values_tests.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ //! Tests for Stage 3: Real Values (`footprint_hash`, `ProofBuilder`, `ZeuStoreProbe`) (w1_06_*).
+ 
+ #![forbid(unsafe_code)]
+diff --git a/crates/contextra-crypto/tests/w1_06_standalone_verifier_tests.rs b/crates/contextra-crypto/tests/w1_06_standalone_verifier_tests.rs
+index 8d4d36d11..07187699d 100644
+--- a/crates/contextra-crypto/tests/w1_06_standalone_verifier_tests.rs
++++ b/crates/contextra-crypto/tests/w1_06_standalone_verifier_tests.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ //! Tests for Stage 6: Standalone Verifier (w1_06_*).
+ 
+ #![forbid(unsafe_code)]
+diff --git a/crates/contextra-crypto/tests/w1_06_timestamp_anchor_tests.rs b/crates/contextra-crypto/tests/w1_06_timestamp_anchor_tests.rs
+index 6a3b63a80..2877aece2 100644
+--- a/crates/contextra-crypto/tests/w1_06_timestamp_anchor_tests.rs
++++ b/crates/contextra-crypto/tests/w1_06_timestamp_anchor_tests.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ //! Tests for Stage 4: Timestamp Anchors (`AcceptAllTsaVerifier` & Qualification) (w1_06_*).
+ 
+ #![forbid(unsafe_code)]
+diff --git a/crates/contextra-crypto/tests/w1_06_witness_origin_tests.rs b/crates/contextra-crypto/tests/w1_06_witness_origin_tests.rs
+index ede02db46..0708a32a4 100644
+--- a/crates/contextra-crypto/tests/w1_06_witness_origin_tests.rs
++++ b/crates/contextra-crypto/tests/w1_06_witness_origin_tests.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ //! Tests for Stage 2: Witness Origin (`LayerWitness::from_scan`) & INV-ERA-6 (w1_06_*).
+ 
+ #![forbid(unsafe_code)]
+diff --git a/crates/contextra-crypto/tests/wal_completeness_tests.rs b/crates/contextra-crypto/tests/wal_completeness_tests.rs
+index 6988fe30b..5bbdb0545 100644
+--- a/crates/contextra-crypto/tests/wal_completeness_tests.rs
++++ b/crates/contextra-crypto/tests/wal_completeness_tests.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // FILE-CONTEXT
+ // ZWECK: Unit & proptest verification for WAL chain completeness checks.
+ // INVARIANTEN: Zero false negatives, zero false positives, constant-time verification.
+diff --git a/crates/contextra-crypto/tests/wal_length_prefix_strict.rs b/crates/contextra-crypto/tests/wal_length_prefix_strict.rs
+index 2b4706095..b1ddef141 100644
+--- a/crates/contextra-crypto/tests/wal_length_prefix_strict.rs
++++ b/crates/contextra-crypto/tests/wal_length_prefix_strict.rs
+@@ -1,3 +1,10 @@
++#![allow(
++    clippy::unwrap_used,
++    clippy::expect_used,
++    clippy::panic,
++    clippy::indexing_slicing
++)]
++
+ // ZWECK: Strict length prefix tests, proptest non-collision proof, and golden checksum tests for WAL V3 HMAC verifier.
+ 
+ use contextra_crypto::wal_crypto::{len_prefix, IntegrityVerifier, WalEntrySnapshot, WalHmac};

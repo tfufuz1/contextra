@@ -1,0 +1,110 @@
+diff --git a/crates/contextra-crypto/src/aead.rs b/crates/contextra-crypto/src/aead.rs
+index 2579335c6..d6404c435 100644
+--- a/crates/contextra-crypto/src/aead.rs
++++ b/crates/contextra-crypto/src/aead.rs
+@@ -47,14 +47,13 @@ pub fn wrap_master(kek: &SecretKey<32>, aad: &SlotAad, nonce: [u8; 12], m: &Mast
+         msg: m.as_bytes(),
+         aad: &aad_bytes,
+     };
+-    match cipher.encrypt(nonce_arr, payload) {
+-        Ok(ct) if ct.len() == 48 => {
+-            let mut out = [0u8; 48];
+-            out.copy_from_slice(&ct);
+-            out
+-        }
+-        _ => [0u8; 48],
+-    }
++    // AES-GCM-SIV encryption with valid 32-byte key and 12-byte nonce cannot fail mathematically
++    let Ok(ct) = cipher.encrypt(nonce_arr, payload) else {
++        unreachable!("AES-256-GCM-SIV encrypt with valid key/nonce cannot fail")
++    };
++    let mut out = [0u8; 48];
++    out.copy_from_slice(&ct);
++    out
+ }
+ 
+ /// Unwraps the master key from a 48-byte ciphertext + tag. Fails with CryptoError::Auth on mismatch.
+@@ -168,12 +167,11 @@ impl BlockSealer {
+             msg: b"",
+             aad: header48,
+         };
++        let Ok(out) = self.cipher.encrypt(Nonce::from_slice(&nonce), payload) else {
++            unreachable!("header tag encryption with empty plaintext cannot fail")
++        };
+         let mut tag = [0u8; 16];
+-        if let Ok(out) = self.cipher.encrypt(Nonce::from_slice(&nonce), payload) {
+-            if out.len() == 16 {
+-                tag.copy_from_slice(&out);
+-            }
+-        }
++        tag.copy_from_slice(&out);
+         tag
+     }
+ }
+@@ -220,9 +218,9 @@ pub fn seal_record_with_nonce_source<N: NonceSource>(
+         msg: plain,
+         aad: &aad,
+     };
+-    let ct = cipher
+-        .encrypt(Nonce::from_slice(&nonce), payload)
+-        .unwrap_or_default();
++    let Ok(ct) = cipher.encrypt(Nonce::from_slice(&nonce), payload) else {
++        unreachable!("AES-256-GCM-SIV encrypt with valid key/nonce cannot fail")
++    };
+ 
+     let mut env = Vec::with_capacity(1 + 1 + 16 + 12 + ct.len());
+     env.push(2); // version = 2
+diff --git a/crates/contextra-crypto/src/chain.rs b/crates/contextra-crypto/src/chain.rs
+index 99ce6da5b..8101c805d 100644
+--- a/crates/contextra-crypto/src/chain.rs
++++ b/crates/contextra-crypto/src/chain.rs
+@@ -21,9 +21,9 @@ pub fn wal_mac(
+     ct: &[u8],
+     tag: &[u8; 16],
+ ) -> [u8; 32] {
+-    let mut mac = match Hmac::<Sha256>::new_from_slice(k.0.as_bytes()) {
+-        Ok(m) => m,
+-        Err(_) => return [0u8; 32],
++    // Infallible for SHA256 HMAC when key is 32 bytes (SimpleKeyInit accepts arbitrary size)
++    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(k.0.as_bytes()) else {
++        unreachable!("HMAC-SHA256 accepts 32-byte key")
+     };
+     mac.update(prev);
+     mac.update(&len.to_be_bytes());
+@@ -35,9 +35,8 @@ pub fn wal_mac(
+ 
+ /// Computes Ledger MAC: HMAC-SHA256(K_ledger, chain).
+ pub fn ledger_mac(k: &LedgerKey, chain: &[u8; 32]) -> [u8; 32] {
+-    let mut mac = match Hmac::<Sha256>::new_from_slice(k.0.as_bytes()) {
+-        Ok(m) => m,
+-        Err(_) => return [0u8; 32],
++    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(k.0.as_bytes()) else {
++        unreachable!("HMAC-SHA256 accepts 32-byte key")
+     };
+     mac.update(chain);
+     mac.finalize().into_bytes().into()
+diff --git a/crates/contextra-crypto/src/header.rs b/crates/contextra-crypto/src/header.rs
+index c0b348a6d..d82e0bccb 100644
+--- a/crates/contextra-crypto/src/header.rs
++++ b/crates/contextra-crypto/src/header.rs
+@@ -125,12 +125,14 @@ impl Header {
+     }
+ 
+     pub fn mac(hdr_key: &HdrKey, bytes584: &[u8]) -> [u8; 32] {
+-        let mut mac = match Hmac::<Sha256>::new_from_slice(hdr_key.0.as_bytes()) {
+-            Ok(m) => m,
+-            Err(_) => return [0u8; 32],
+-        };
+-        mac.update(bytes584);
+-        mac.finalize().into_bytes().into()
++        // HMAC-SHA256 key size for SHA256 can be arbitrary length; 32 bytes is valid.
++        match Hmac::<Sha256>::new_from_slice(hdr_key.0.as_bytes()) {
++            Ok(mut mac) => {
++                mac.update(bytes584);
++                mac.finalize().into_bytes().into()
++            }
++            Err(_) => [0u8; 32],
++        }
+     }
+ 
+     pub fn encode(&self, hdr_key: &HdrKey) -> [u8; HEADER_SIZE] {

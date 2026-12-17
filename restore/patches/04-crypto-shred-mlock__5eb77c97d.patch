@@ -1,0 +1,1633 @@
+diff --git a/crates/contextra-store/src/compaction/engine.rs b/crates/contextra-store/src/compaction/engine.rs
+index 6240c9256..dd68a475b 100644
+--- a/crates/contextra-store/src/compaction/engine.rs
++++ b/crates/contextra-store/src/compaction/engine.rs
+@@ -9,6 +9,7 @@ use super::config::CompactionConfig;
+ use super::merge_operator::MergeOperator;
+ use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
+ use crate::wal::KeyManager;
++use contextra_crypto::{KeyId, ScopeKeyring};
+ use contextra_types::{Result, TOMBSTONE_BIT};
+ use contextra_ports::StorageStats;
+ use contextra_mvcc::snapshot::SnapshotFloor;
+@@ -25,6 +26,8 @@ pub struct CompactionEngine {
+     pub floor: Arc<dyn SnapshotFloor>,
+     block_cache: Arc<BlockCache>,
+     key_manager: Option<Arc<KeyManager>>,
++    scope_keyring: Option<Arc<ScopeKeyring>>,
++    active_key_id: Option<KeyId>,
+     budget: Arc<contextra_types::ResourceTracker>,
+     manifest: Option<Arc<crate::manifest::Manifest>>,
+     compaction_counter: AtomicU64,
+@@ -67,6 +70,8 @@ impl CompactionEngine {
+             floor,
+             block_cache,
+             key_manager,
++            scope_keyring: None,
++            active_key_id: None,
+             budget,
+             manifest,
+             compaction_counter: AtomicU64::new(0),
+@@ -93,6 +98,13 @@ impl CompactionEngine {
+         *self.purge_scope.write() = None;
+     }
+ 
++    /// Configures `ScopeKeyring` and active `KeyId` for v5 scope-encrypted compactions.
++    pub fn with_scope_keyring(mut self, keyring: Arc<ScopeKeyring>, key_id: KeyId) -> Self {
++        self.scope_keyring = Some(keyring);
++        self.active_key_id = Some(key_id);
++        self
++    }
++
+     /// Attaches a custom merge operator for compaction value merging (§4.12).
+     pub fn with_merge_operator(mut self, merge_operator: Arc<dyn MergeOperator>) -> Self {
+         self.merge_operator = Some(merge_operator);
+@@ -257,9 +269,10 @@ impl CompactionEngine {
+ 
+         // Open the new SSTable reader
+         let new_reader = Arc::new(
+-            SstableReader::open_with_key_manager(
++            SstableReader::open_with_keyring(
+                 &output_path,
+                 Arc::clone(&self.block_cache),
++                self.scope_keyring.clone(),
+                 self.key_manager.clone(),
+             )
+             .await?,
+@@ -639,8 +652,32 @@ impl CompactionEngine {
+             }
+         }
+ 
+-        let mut builder =
+-            SstableBuilder::create_with_key_manager(output_path, self.key_manager.clone()).await?;
++        let mut input_key_ids = Vec::new();
++        for sst in inputs {
++            if let Some(kid) = sst.key_id() {
++                if !input_key_ids.contains(&kid) {
++                    input_key_ids.push(kid);
++                }
++            }
++        }
++
++        if input_key_ids.len() > 1 {
++            return Err(contextra_types::ContextraError::InvalidInput(
++                "Cannot merge SSTables with different key_ids into a single file".to_string(),
++            ));
++        }
++
++        let target_key_id = if let Some(kid) = self.active_key_id {
++            Some(kid)
++        } else {
++            input_key_ids.first().copied()
++        };
++
++        let mut builder = if let (Some(ref kr), Some(kid)) = (&self.scope_keyring, target_key_id) {
++            SstableBuilder::create_with_scope_keyring(output_path, Arc::clone(kr), kid).await?
++        } else {
++            SstableBuilder::create_with_key_manager(output_path, self.key_manager.clone()).await?
++        };
+         let mut last_key: Option<bytes::Bytes> = None;
+         let mut floor_emitted = false;
+         let mut processed_count = 0;
+diff --git a/crates/contextra-store/src/format/openable.rs b/crates/contextra-store/src/format/openable.rs
+index 98f9e2afc..c8d0d0d29 100644
+--- a/crates/contextra-store/src/format/openable.rs
++++ b/crates/contextra-store/src/format/openable.rs
+@@ -67,21 +67,21 @@ mod tests {
+ 
+     #[test]
+     fn test_check_openable_valid() {
+-        let header = FormatHeader::new(*b"MFSX", 4);
+-        assert!(check_openable(FileKind::Sstable, &header, 4).is_ok());
++        let header = FormatHeader::new(*b"MFSX", 5);
++        assert!(check_openable(FileKind::Sstable, &header, 5).is_ok());
+     }
+ 
+     #[test]
+     fn test_check_openable_invalid_magic() {
+         let header = FormatHeader::new(*b"XXXX", 1);
+-        let err = check_openable(FileKind::Sstable, &header, 4);
++        let err = check_openable(FileKind::Sstable, &header, 5);
+         assert!(matches!(err, Err(FormatError::Corrupt { .. })));
+     }
+ 
+     #[test]
+     fn test_check_openable_newer_version() {
+-        let header = FormatHeader::new(*b"MFSX", 5);
+-        let err = check_openable(FileKind::Sstable, &header, 4);
++        let header = FormatHeader::new(*b"MFSX", 6);
++        let err = check_openable(FileKind::Sstable, &header, 5);
+         assert!(matches!(
+             err,
+             Err(FormatError::UnsupportedNewerVersion { .. })
+diff --git a/crates/contextra-store/src/sstable/builder.rs b/crates/contextra-store/src/sstable/builder.rs
+index d599aeabf..9b28ecb58 100644
+--- a/crates/contextra-store/src/sstable/builder.rs
++++ b/crates/contextra-store/src/sstable/builder.rs
+@@ -2,12 +2,22 @@ use super::block_cache::{BLOCK_SIZE, SSTABLE_MAGIC_MFSX};
+ use super::bloom::BloomFilter;
+ use crate::wal::KeyManager;
+ use bytes::{BufMut, Bytes, BytesMut};
++use contextra_crypto::{KeyId, ScopeKeyring};
+ use contextra_types::{ContextraError, Result};
+ use std::path::{Path, PathBuf};
+ use std::sync::Arc;
+ use tokio::fs::File;
+ use tokio::io::AsyncWriteExt;
+ 
++/// Constructs canonical Additional Authenticated Data (AAD) for SSTable block encryption.
++pub(super) fn build_block_aad(file_id: &[u8], block_offset: u64, key_id: &KeyId) -> Vec<u8> {
++    let mut aad = Vec::with_capacity(file_id.len() + 8 + 16);
++    aad.extend_from_slice(file_id);
++    aad.extend_from_slice(&block_offset.to_le_bytes());
++    aad.extend_from_slice(key_id.as_bytes());
++    aad
++}
++
+ /// A builder for SSTable data blocks (Format v4 default, supports v3).
+ pub struct BlockBuilder {
+     data: BytesMut,
+@@ -206,6 +216,9 @@ pub struct SstableBuilder {
+     prev_key_last_seq: Option<u64>,
+     offset: u64,
+     key_manager: Option<Arc<KeyManager>>,
++    scope_keyring: Option<Arc<ScopeKeyring>>,
++    key_id: Option<KeyId>,
++    enc_version: u16,
+     /// Whole-SSTable bloom filter for cross-block pre-checks.
+     bloom_filter: BloomFilter,
+     key_count: usize,
+@@ -235,6 +248,42 @@ impl SstableBuilder {
+             .saturating_add(self.block_builder.current_size() as u64)
+     }
+ 
++    /// Creates a new SstableBuilder with scope keyring encryption (Format v5).
++    pub async fn create_with_scope_keyring(
++        path: impl AsRef<Path>,
++        scope_keyring: Arc<ScopeKeyring>,
++        key_id: KeyId,
++    ) -> Result<Self> {
++        let path_ref = path.as_ref();
++        let file = File::create(path_ref)
++            .await
++            .map_err(|e| ContextraError::Storage(format!("Failed to create SSTable: {}", e)))?;
++
++        let mut builder = Self {
++            path: path_ref.to_path_buf(),
++            file,
++            block_builder: BlockBuilder::new_with_version(BLOCK_SIZE, 5),
++            index: Vec::new(),
++            first_key: None,
++            last_key: None,
++            prev_key_last_seq: None,
++            offset: 0,
++            key_manager: None,
++            scope_keyring: Some(scope_keyring),
++            key_id: Some(key_id),
++            enc_version: 1,
++            bloom_filter: BloomFilter::new(100_000, 0.01),
++            key_count: 0,
++            min_tx_id: u64::MAX,
++            max_tx_id: 0,
++            min_seq: u64::MAX,
++            max_seq: 0,
++            format_version: 5,
++        };
++        builder.set_format_version(5);
++        Ok(builder)
++    }
++
+     pub async fn create_with_key_manager(
+         path: impl AsRef<Path>,
+         key_manager: Option<Arc<KeyManager>>,
+@@ -263,6 +312,9 @@ impl SstableBuilder {
+             prev_key_last_seq: None,
+             offset: 0,
+             key_manager: derived_km,
++            scope_keyring: None,
++            key_id: None,
++            enc_version: 0,
+             bloom_filter: BloomFilter::new(100_000, 0.01),
+             key_count: 0,
+             min_tx_id: u64::MAX,
+@@ -375,7 +427,27 @@ impl SstableBuilder {
+ 
+         let mut block = Bytes::from(block_with_crc);
+ 
+-        if let Some(km) = &self.key_manager {
++        if self.format_version >= 5 && self.scope_keyring.is_some() && self.key_id.is_some() {
++            let keyring = self.scope_keyring.as_ref().unwrap();
++            let key_id = self.key_id.unwrap();
++            let dek_handle = keyring.dek(key_id).map_err(|e| match e {
++                contextra_crypto::CryptoError::KeyRevoked(msg) => ContextraError::KeyDestroyed(msg),
++                other => ContextraError::Crypto(other.to_string()),
++            })?;
++            let file_id_str = self
++                .path
++                .file_name()
++                .map(|n| n.to_string_lossy())
++                .unwrap_or_default();
++            let aad = build_block_aad(file_id_str.as_bytes(), self.offset, &key_id);
++            let (ciphertext, nonce) = dek_handle
++                .encrypt(&block, &aad)
++                .map_err(|e| ContextraError::Crypto(e.to_string()))?;
++            let mut new_block = BytesMut::with_capacity(12 + ciphertext.len());
++            new_block.put_slice(&nonce);
++            new_block.put_slice(&ciphertext);
++            block = new_block.freeze();
++        } else if let Some(km) = &self.key_manager {
+             let (encrypted, nonce) = km.encrypt_auto_nonce(&block)?;
+             let mut new_block = BytesMut::with_capacity(12 + encrypted.len());
+             new_block.put_slice(&nonce);
+@@ -450,43 +522,90 @@ impl SstableBuilder {
+             .await
+             .map_err(|e| ContextraError::Storage(format!("SSTable bloom write failed: {}", e)))?;
+ 
+-        // Write trailer: [min_tx][max_tx][min_seq][max_seq][bloom_offset][index_offset][version=4][magic]
+-        // This is 54 bytes.
+-        self.file
+-            .write_u64_le(self.min_tx_id)
+-            .await
+-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+-        self.file
+-            .write_u64_le(self.max_tx_id)
+-            .await
+-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+-        self.file
+-            .write_u64_le(self.min_seq)
+-            .await
+-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+-        self.file
+-            .write_u64_le(self.max_seq)
+-            .await
+-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+-        self.file
+-            .write_u64_le(bloom_offset)
+-            .await
+-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+-        self.file
+-            .write_u64_le(index_offset)
+-            .await
+-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+-
+-        // Format version (default 4)
+-        self.file
+-            .write_u16_le(self.format_version)
+-            .await
+-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
+-
+-        self.file
+-            .write_u32_le(SSTABLE_MAGIC_MFSX)
+-            .await
+-            .map_err(|e| ContextraError::Storage(e.to_string()))?;
++        if self.format_version >= 5 {
++            // Write 72-byte trailer for Format v5
++            self.file
++                .write_u64_le(self.min_tx_id)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(self.max_tx_id)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(self.min_seq)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(self.max_seq)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(bloom_offset)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(index_offset)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++
++            let key_id_bytes = self.key_id.map(|k| *k.as_bytes()).unwrap_or([0u8; 16]);
++            self.file
++                .write_all(&key_id_bytes)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++
++            self.file
++                .write_u16_le(self.enc_version)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++
++            self.file
++                .write_u16_le(self.format_version)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++
++            self.file
++                .write_u32_le(SSTABLE_MAGIC_MFSX)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++        } else {
++            // Write 54-byte trailer for Format v1..v4
++            self.file
++                .write_u64_le(self.min_tx_id)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(self.max_tx_id)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(self.min_seq)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(self.max_seq)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(bloom_offset)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++            self.file
++                .write_u64_le(index_offset)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++
++            self.file
++                .write_u16_le(self.format_version)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++
++            self.file
++                .write_u32_le(SSTABLE_MAGIC_MFSX)
++                .await
++                .map_err(|e| ContextraError::Storage(e.to_string()))?;
++        }
+ 
+         self.file
+             .sync_all()
+diff --git a/crates/contextra-store/src/sstable/reader.rs b/crates/contextra-store/src/sstable/reader.rs
+index 8a15371c7..5cc72907e 100644
+--- a/crates/contextra-store/src/sstable/reader.rs
++++ b/crates/contextra-store/src/sstable/reader.rs
+@@ -3,12 +3,13 @@ use super::block_search::{
+     binary_search_entry_in_block, binary_search_first_index_in_block, get_entry_at_index,
+ };
+ use super::bloom::BloomFilter;
+-use super::builder::SstableMetadata;
++use super::builder::{build_block_aad, SstableMetadata};
+ use super::io::pread_exact;
+ use super::stream::SstableStream;
+ use crate::format::{check_openable, FileKind, FormatHeader};
+ use crate::wal::KeyManager;
+ use bytes::Bytes;
++use contextra_crypto::{KeyId, ScopeKeyring};
+ use contextra_types::{ContextraError, Result};
+ use std::path::{Path, PathBuf};
+ use std::sync::Arc;
+@@ -227,11 +228,14 @@ pub struct SstableReader {
+     /// Shared block cache.
+     pub(super) block_cache: Arc<BlockCache>,
+     pub(super) key_manager: Option<Arc<KeyManager>>,
++    pub(super) scope_keyring: Option<Arc<ScopeKeyring>>,
++    pub(super) key_id: Option<KeyId>,
++    pub(super) enc_version: u16,
+     /// Optional whole-SSTable bloom filter for cross-block pre-checks.
+     pub(super) bloom_filter: Option<BloomFilter>,
+     /// Whether blocks have CRC32 checksums.
+     pub(super) has_crc: bool,
+-    /// Format version of the SSTable file (0, 1, 2, 3, or 4).
++    /// Format version of the SSTable file (0, 1, 2, 3, 4, or 5).
+     pub format_version: u16,
+ }
+ 
+@@ -256,6 +260,18 @@ impl SstableReader {
+         &self.file_path
+     }
+ 
++    pub fn key_id(&self) -> Option<KeyId> {
++        self.key_id
++    }
++
++    pub fn index(&self) -> &[(Bytes, u64)] {
++        &self.index
++    }
++
++    pub fn index_offset(&self) -> u64 {
++        self.index_offset
++    }
++
+     /// Opens an existing SSTable file for reading.
+     pub async fn open(path: impl AsRef<Path>, block_cache: Arc<BlockCache>) -> Result<Self> {
+         Self::open_with_key_manager(path, block_cache, None).await
+@@ -265,6 +281,15 @@ impl SstableReader {
+         path: impl AsRef<Path>,
+         block_cache: Arc<BlockCache>,
+         key_manager: Option<Arc<KeyManager>>,
++    ) -> Result<Self> {
++        Self::open_with_keyring(path, block_cache, None, key_manager).await
++    }
++
++    pub async fn open_with_keyring(
++        path: impl AsRef<Path>,
++        block_cache: Arc<BlockCache>,
++        scope_keyring: Option<Arc<ScopeKeyring>>,
++        key_manager: Option<Arc<KeyManager>>,
+     ) -> Result<Self> {
+         let path_buf = path.as_ref().to_path_buf();
+         let derived_km = if let Some(ref km) = key_manager {
+@@ -295,14 +320,14 @@ impl SstableReader {
+ 
+         let file = Arc::new(file);
+ 
+-        // Read trailer: last 54 bytes (v1..v4) or 52 bytes (v0)
++        // Read trailer: last 72 bytes (v5), 54 bytes (v1..v4), or 52 bytes (v0)
+         let trailer_data = {
+             let f = Arc::clone(&file);
+-            let read_len = usize::try_from(54u64.min(file_size))
++            let read_len = usize::try_from(72u64.min(file_size))
+                 .map_err(|_| ContextraError::Storage("File size conversion failed".into()))?;
+             tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
+                 let mut buf = vec![0u8; read_len];
+-                let offset = file_size.saturating_sub(54);
++                let offset = file_size.saturating_sub(read_len as u64);
+                 pread_exact(&f, &mut buf, offset)?;
+                 Ok(buf)
+             })
+@@ -318,44 +343,43 @@ impl SstableReader {
+ 
+         let mut format_version = 0u16;
+         let mut is_mfsx = false;
+-
+-        if trailer_len >= 54 {
+-            if let Some(slice) = trailer_data.get(50..54) {
+-                let magic_v1 = u32::from_le_bytes(
+-                    slice
+-                        .try_into()
+-                        .map_err(|_| ContextraError::Storage("Invalid trailer".into()))?,
+-                );
+-                if magic_v1 == SSTABLE_MAGIC_MFSX {
+-                    if let Some(ver_slice) = trailer_data.get(48..50) {
+-                        format_version = u16::from_le_bytes(
+-                            ver_slice
+-                                .try_into()
+-                                .map_err(|_| ContextraError::Storage("Invalid trailer".into()))?,
+-                        );
+-                        is_mfsx = true;
+-                    }
+-                }
+-            }
+-        }
+-
+-        if !is_mfsx && trailer_len >= 52 {
+-            if let Some(slice) = trailer_data.get(48..52) {
+-                let magic_v0 = u32::from_le_bytes(
+-                    slice
++        let mut parsed_key_id: Option<KeyId> = None;
++        let mut parsed_enc_version = 0u16;
++        let mut trailer_size = 54u64;
++
++        if trailer_len >= 12 {
++            let magic_slice = &trailer_data[trailer_len - 4..trailer_len];
++            let magic = u32::from_le_bytes(
++                magic_slice
++                    .try_into()
++                    .map_err(|_| ContextraError::Storage("Invalid trailer".into()))?,
++            );
++            if magic == SSTABLE_MAGIC_MFSX {
++                let ver_slice = &trailer_data[trailer_len - 6..trailer_len - 4];
++                let ver = u16::from_le_bytes(
++                    ver_slice
+                         .try_into()
+                         .map_err(|_| ContextraError::Storage("Invalid trailer".into()))?,
+                 );
+-                if magic_v0 == SSTABLE_MAGIC_MFSX {
++                if ver >= 5 && trailer_len >= 72 {
++                    format_version = ver;
++                    is_mfsx = true;
++                    trailer_size = 72;
++                } else if ver >= 1 && trailer_len >= 54 {
++                    format_version = ver;
+                     is_mfsx = true;
++                    trailer_size = 54;
++                } else if ver == 0 && trailer_len >= 52 {
+                     format_version = 0;
++                    is_mfsx = true;
++                    trailer_size = 52;
+                 }
+             }
+         }
+ 
+         if is_mfsx {
+             let header = FormatHeader::new(*b"MFSX", format_version);
+-            check_openable(FileKind::Sstable, &header, 4)?;
++            check_openable(FileKind::Sstable, &header, 5)?;
+ 
+             if let Some(parent) = path_buf.parent() {
+                 let manifest_path = parent.join("MANIFEST");
+@@ -378,38 +402,41 @@ impl SstableReader {
+         let mut max_seq = 0;
+ 
+         let index_offset = if is_mfsx {
+-            let base = if format_version >= 1 { 0 } else { 2 };
++            let base = trailer_len.saturating_sub(usize::try_from(trailer_size).unwrap_or(54));
++            let offset_adjust = if format_version == 0 { 2 } else { 0 };
++            let b = base + offset_adjust;
++
+             min_tx_id = u64::from_le_bytes(
+                 trailer_data
+-                    .get(base..base + 8)
++                    .get(b..b + 8)
+                     .ok_or_else(|| ContextraError::ParseError("Invalid min_tx_id".into()))?
+                     .try_into()
+                     .map_err(|_| ContextraError::ParseError("Invalid min_tx_id".into()))?,
+             );
+             max_tx_id = u64::from_le_bytes(
+                 trailer_data
+-                    .get(base + 8..base + 16)
++                    .get(b + 8..b + 16)
+                     .ok_or_else(|| ContextraError::ParseError("Invalid max_tx_id".into()))?
+                     .try_into()
+                     .map_err(|_| ContextraError::ParseError("Invalid max_tx_id".into()))?,
+             );
+             min_seq = u64::from_le_bytes(
+                 trailer_data
+-                    .get(base + 16..base + 24)
++                    .get(b + 16..b + 24)
+                     .ok_or_else(|| ContextraError::ParseError("Invalid min_seq".into()))?
+                     .try_into()
+                     .map_err(|_| ContextraError::ParseError("Invalid min_seq".into()))?,
+             );
+             max_seq = u64::from_le_bytes(
+                 trailer_data
+-                    .get(base + 24..base + 32)
++                    .get(b + 24..b + 32)
+                     .ok_or_else(|| ContextraError::ParseError("Invalid max_seq".into()))?
+                     .try_into()
+                     .map_err(|_| ContextraError::ParseError("Invalid max_seq".into()))?,
+             );
+             bloom_offset = u64::from_le_bytes(
+                 trailer_data
+-                    .get(base + 32..base + 40)
++                    .get(b + 32..b + 40)
+                     .ok_or_else(|| ContextraError::ParseError("Invalid bloom_offset".into()))?
+                     .try_into()
+                     .map_err(|_| ContextraError::ParseError("Invalid bloom_offset".into()))?,
+@@ -417,21 +444,40 @@ impl SstableReader {
+             if bloom_offset > 0 {
+                 has_bloom = true;
+             }
+-            u64::from_le_bytes(
++            let idx_off = u64::from_le_bytes(
+                 trailer_data
+-                    .get(base + 40..base + 48)
++                    .get(b + 40..b + 48)
+                     .ok_or_else(|| ContextraError::ParseError("Invalid index_offset".into()))?
+                     .try_into()
+                     .map_err(|_| ContextraError::ParseError("Invalid index_offset".into()))?,
+-            )
++            );
++
++            if format_version >= 5 {
++                let kid_bytes: [u8; 16] = trailer_data
++                    .get(b + 48..b + 64)
++                    .ok_or_else(|| ContextraError::ParseError("Invalid key_id in trailer".into()))?
++                    .try_into()
++                    .map_err(|_| ContextraError::ParseError("Invalid key_id slice".into()))?;
++                parsed_key_id = Some(KeyId(kid_bytes));
++
++                parsed_enc_version = u16::from_le_bytes(
++                    trailer_data
++                        .get(b + 64..b + 66)
++                        .ok_or_else(|| ContextraError::ParseError("Invalid enc_version".into()))?
++                        .try_into()
++                        .map_err(|_| ContextraError::ParseError("Invalid enc_version".into()))?,
++                );
++            }
++
++            idx_off
+         } else if trailer_len >= 54 {
+             let magic_legacy =
+-                u32::from_le_bytes(trailer_data[50..54].try_into().map_err(|_| {
++                u32::from_le_bytes(trailer_data[trailer_len - 4..trailer_len].try_into().map_err(|_| {
+                     ContextraError::checksum_mismatch(path_buf.to_string_lossy(), 0)
+                 })?);
+             if magic_legacy == SSTABLE_MAGIC_LEGACY {
+                 u64::from_le_bytes(
+-                    trailer_data[42..50]
++                    trailer_data[trailer_len - 12..trailer_len - 4]
+                         .try_into()
+                         .map_err(|_| ContextraError::ParseError("Invalid index offset".into()))?,
+                 )
+@@ -446,15 +492,7 @@ impl SstableReader {
+             ));
+         };
+ 
+-        let trailer_offset = file_size.saturating_sub(if is_mfsx {
+-            if format_version >= 1 {
+-                54
+-            } else {
+-                52
+-            }
+-        } else {
+-            12
+-        });
++        let trailer_offset = file_size.saturating_sub(trailer_size);
+ 
+         if index_offset > trailer_offset
+             || (has_bloom && (bloom_offset < index_offset || bloom_offset > trailer_offset))
+@@ -466,7 +504,7 @@ impl SstableReader {
+ 
+         let bloom_filter = if has_bloom {
+             let bloom_end = if is_mfsx {
+-                file_size.saturating_sub(if format_version >= 1 { 54 } else { 52 })
++                file_size.saturating_sub(trailer_size)
+             } else {
+                 file_size.saturating_sub(20)
+             };
+@@ -523,11 +561,7 @@ impl SstableReader {
+                 bloom_offset
+             } else {
+                 file_size.saturating_sub(if is_mfsx {
+-                    if format_version >= 1 {
+-                        54
+-                    } else {
+-                        52
+-                    }
++                    trailer_size
+                 } else {
+                     12
+                 })
+@@ -627,6 +661,9 @@ impl SstableReader {
+                 offset,
+                 next_offset,
+                 &derived_km,
++                &scope_keyring,
++                parsed_key_id,
++                parsed_enc_version,
+                 has_crc,
+                 &path_buf,
+             )
+@@ -674,17 +711,24 @@ impl SstableReader {
+             },
+             block_cache,
+             key_manager: derived_km,
++            scope_keyring,
++            key_id: parsed_key_id,
++            enc_version: parsed_enc_version,
+             bloom_filter,
+             has_crc,
+             format_version,
+         })
+     }
+ 
++    #[allow(clippy::too_many_arguments)]
+     async fn read_block_at_file(
+         file: Arc<std::fs::File>,
+         offset: u64,
+         next_offset: u64,
+         key_manager: &Option<Arc<KeyManager>>,
++        scope_keyring: &Option<Arc<ScopeKeyring>>,
++        key_id: Option<KeyId>,
++        enc_version: u16,
+         has_crc: bool,
+         path: &Path,
+     ) -> Result<Bytes> {
+@@ -707,7 +751,31 @@ impl SstableReader {
+         .map_err(|e| ContextraError::Storage(format!("Join error: {}", e)))?
+         .map_err(|e| ContextraError::Storage(format!("Block read failed: {}", e)))?;
+ 
+-        let block_data = if let Some(km) = key_manager {
++        let block_data = if enc_version == 1 && key_id.is_some() {
++            let kr = scope_keyring.as_ref().ok_or_else(|| {
++                ContextraError::Crypto("ScopeKeyring required for v5 encrypted SSTable".into())
++            })?;
++            let kid = key_id.unwrap();
++            let dek_handle = kr.dek(kid).map_err(|e| match e {
++                contextra_crypto::CryptoError::KeyRevoked(msg) => ContextraError::KeyDestroyed(msg),
++                other => ContextraError::Crypto(other.to_string()),
++            })?;
++
++            if data.len() < 12 {
++                return Err(ContextraError::Storage("Block too small for nonce".into()));
++            }
++            let mut nonce = [0u8; 12];
++            nonce.copy_from_slice(&data[0..12]);
++            let file_id_str = path
++                .file_name()
++                .map(|n| n.to_string_lossy())
++                .unwrap_or_default();
++            let aad = build_block_aad(file_id_str.as_bytes(), offset, &kid);
++            let decrypted = dek_handle
++                .decrypt(&data[12..], &nonce, &aad)
++                .map_err(|e| ContextraError::Crypto(e.to_string()))?;
++            Bytes::from(decrypted)
++        } else if let Some(km) = key_manager {
+             if data.len() < 12 {
+                 return Err(ContextraError::Storage("Block too small for nonce".into()));
+             }
+@@ -752,6 +820,9 @@ impl SstableReader {
+             offset,
+             next_offset,
+             &self.key_manager,
++            &self.scope_keyring,
++            self.key_id,
++            self.enc_version,
+             self.has_crc,
+             &self.file_path,
+         )
+diff --git a/crates/contextra-store/src/sstable/witness_reader.rs b/crates/contextra-store/src/sstable/witness_reader.rs
+index deabee82c..4713d6cde 100644
+--- a/crates/contextra-store/src/sstable/witness_reader.rs
++++ b/crates/contextra-store/src/sstable/witness_reader.rs
+@@ -59,9 +59,11 @@
+ //    - Der WitnessReader & Scanner durchmustern ALLE Versionen (`seq <= as_of_tx`), um auch durch Tombstones
+ //      oder neuere Werte überschattete historische Schlüssel/Werte (z. B. Injektionsmatrix Zeile 5) nachweislich zu finden.
+ 
++use super::builder::build_block_aad;
+ use super::witness_types::{WitnessEntry, WitnessReadError, WitnessSstMetadata};
+ use crate::wal::KeyManager;
+ use bytes::Bytes;
++use contextra_crypto::{KeyId, ScopeKeyring};
+ use std::fmt;
+ use std::fs::File;
+ use std::io::{Read, Seek, SeekFrom};
+@@ -83,6 +85,9 @@ pub struct WitnessReader {
+     has_crc: bool,
+     format_version: u16,
+     key_manager: Option<Arc<KeyManager>>,
++    scope_keyring: Option<Arc<ScopeKeyring>>,
++    key_id: Option<KeyId>,
++    enc_version: u16,
+     is_encrypted: bool,
+ }
+ 
+@@ -105,6 +110,14 @@ impl WitnessReader {
+     pub fn open(
+         path: impl AsRef<Path>,
+         key_manager: Option<Arc<KeyManager>>,
++    ) -> Result<Self, WitnessReadError> {
++        Self::open_with_keyring(path, key_manager, None)
++    }
++
++    pub fn open_with_keyring(
++        path: impl AsRef<Path>,
++        key_manager: Option<Arc<KeyManager>>,
++        scope_keyring: Option<Arc<ScopeKeyring>>,
+     ) -> Result<Self, WitnessReadError> {
+         let path_buf = path.as_ref().to_path_buf();
+         let derived_km = if let Some(ref km) = key_manager {
+@@ -138,8 +151,8 @@ impl WitnessReader {
+             ));
+         }
+ 
+-        // Read trailer
+-        let read_trailer_len = usize::try_from(54u64.min(file_size)).unwrap_or(54);
++        // Read trailer (up to 72 bytes)
++        let read_trailer_len = usize::try_from(72u64.min(file_size)).unwrap_or(72);
+         let mut trailer_buf = vec![0u8; read_trailer_len];
+         let trailer_seek_pos = file_size.saturating_sub(read_trailer_len as u64);
+         file.seek(SeekFrom::Start(trailer_seek_pos))
+@@ -154,37 +167,33 @@ impl WitnessReader {
+ 
+         let mut format_version = 0u16;
+         let mut is_mfsx = false;
+-
+-        if trailer_len >= 54 {
+-            if let Some(slice) = trailer_buf.get(50..54) {
+-                let magic = u32::from_le_bytes(slice.try_into().unwrap_or([0; 4]));
+-                if magic == WITNESS_SSTABLE_MAGIC_MFSX {
+-                    if let Some(ver_slice) = trailer_buf.get(48..50) {
+-                        format_version = u16::from_le_bytes(ver_slice.try_into().unwrap_or([0; 2]));
+-                        is_mfsx = true;
+-                    }
+-                }
+-            }
+-        }
+-
+-        if !is_mfsx && trailer_len >= 52 {
+-            if let Some(slice) = trailer_buf.get(48..52) {
+-                let magic = u32::from_le_bytes(slice.try_into().unwrap_or([0; 4]));
+-                if magic == WITNESS_SSTABLE_MAGIC_MFSX {
++        let mut parsed_key_id: Option<KeyId> = None;
++        let mut parsed_enc_version = 0u16;
++        let mut trailer_size = 54u64;
++
++        if trailer_len >= 12 {
++            let magic_slice = &trailer_buf[trailer_len - 4..trailer_len];
++            let magic = u32::from_le_bytes(magic_slice.try_into().unwrap_or([0; 4]));
++            if magic == WITNESS_SSTABLE_MAGIC_MFSX {
++                let ver_slice = &trailer_buf[trailer_len - 6..trailer_len - 4];
++                let ver = u16::from_le_bytes(ver_slice.try_into().unwrap_or([0; 2]));
++                if ver >= 5 && trailer_len >= 72 {
++                    format_version = ver;
++                    is_mfsx = true;
++                    trailer_size = 72;
++                } else if ver >= 1 && trailer_len >= 54 {
++                    format_version = ver;
+                     is_mfsx = true;
++                    trailer_size = 54;
++                } else if ver == 0 && trailer_len >= 52 {
+                     format_version = 0;
++                    is_mfsx = true;
++                    trailer_size = 52;
+                 }
+-            }
+-        }
+-
+-        if !is_mfsx && trailer_len >= 54 {
+-            if let Some(slice) = trailer_buf.get(50..54) {
+-                let magic = u32::from_le_bytes(slice.try_into().unwrap_or([0; 4]));
+-                if magic == WITNESS_SSTABLE_MAGIC_LEGACY {
+-                    return Err(WitnessReadError::CorruptFile(
+-                        "Legacy SSTable format detected (not supported in witness mode)".into(),
+-                    ));
+-                }
++            } else if magic == WITNESS_SSTABLE_MAGIC_LEGACY {
++                return Err(WitnessReadError::CorruptFile(
++                    "Legacy SSTable format detected (not supported in witness mode)".into(),
++                ));
+             }
+         }
+ 
+@@ -194,16 +203,19 @@ impl WitnessReader {
+             ));
+         }
+ 
+-        if format_version > 4 {
++        if format_version > 5 {
+             return Err(WitnessReadError::CorruptFile(format!(
+                 "Unsupported SSTable format version {format_version}"
+             )));
+         }
+ 
+-        let base = if format_version >= 1 { 0 } else { 2 };
++        let base = trailer_len.saturating_sub(usize::try_from(trailer_size).unwrap_or(54));
++        let offset_adjust = if format_version == 0 { 2 } else { 0 };
++        let b = base + offset_adjust;
++
+         let min_tx_id = u64::from_le_bytes(
+             trailer_buf
+-                .get(base..base + 8)
++                .get(b..b + 8)
+                 .ok_or_else(|| {
+                     WitnessReadError::CorruptFile("Invalid min_tx_id in trailer".into())
+                 })?
+@@ -212,7 +224,7 @@ impl WitnessReader {
+         );
+         let max_tx_id = u64::from_le_bytes(
+             trailer_buf
+-                .get(base + 8..base + 16)
++                .get(b + 8..b + 16)
+                 .ok_or_else(|| {
+                     WitnessReadError::CorruptFile("Invalid max_tx_id in trailer".into())
+                 })?
+@@ -221,21 +233,21 @@ impl WitnessReader {
+         );
+         let min_seq = u64::from_le_bytes(
+             trailer_buf
+-                .get(base + 16..base + 24)
++                .get(b + 16..b + 24)
+                 .ok_or_else(|| WitnessReadError::CorruptFile("Invalid min_seq in trailer".into()))?
+                 .try_into()
+                 .unwrap_or([0; 8]),
+         );
+         let max_seq = u64::from_le_bytes(
+             trailer_buf
+-                .get(base + 24..base + 32)
++                .get(b + 24..b + 32)
+                 .ok_or_else(|| WitnessReadError::CorruptFile("Invalid max_seq in trailer".into()))?
+                 .try_into()
+                 .unwrap_or([0; 8]),
+         );
+         let bloom_offset = u64::from_le_bytes(
+             trailer_buf
+-                .get(base + 32..base + 40)
++                .get(b + 32..b + 40)
+                 .ok_or_else(|| {
+                     WitnessReadError::CorruptFile("Invalid bloom_offset in trailer".into())
+                 })?
+@@ -244,7 +256,7 @@ impl WitnessReader {
+         );
+         let index_offset = u64::from_le_bytes(
+             trailer_buf
+-                .get(base + 40..base + 48)
++                .get(b + 40..b + 48)
+                 .ok_or_else(|| {
+                     WitnessReadError::CorruptFile("Invalid index_offset in trailer".into())
+                 })?
+@@ -252,7 +264,28 @@ impl WitnessReader {
+                 .unwrap_or([0; 8]),
+         );
+ 
+-        let trailer_offset = file_size.saturating_sub(if format_version >= 1 { 54 } else { 52 });
++        if format_version >= 5 {
++            let kid_bytes: [u8; 16] = trailer_buf
++                .get(b + 48..b + 64)
++                .ok_or_else(|| {
++                    WitnessReadError::CorruptFile("Invalid key_id in trailer".into())
++                })?
++                .try_into()
++                .unwrap_or([0; 16]);
++            parsed_key_id = Some(KeyId(kid_bytes));
++
++            parsed_enc_version = u16::from_le_bytes(
++                trailer_buf
++                    .get(b + 64..b + 66)
++                    .ok_or_else(|| {
++                        WitnessReadError::CorruptFile("Invalid enc_version in trailer".into())
++                    })?
++                    .try_into()
++                    .unwrap_or([0; 2]),
++            );
++        }
++
++        let trailer_offset = file_size.saturating_sub(trailer_size);
+ 
+         if index_offset > trailer_offset
+             || (bloom_offset > 0 && (bloom_offset < index_offset || bloom_offset > trailer_offset))
+@@ -347,15 +380,20 @@ impl WitnessReader {
+             has_crc: true,
+             format_version,
+             key_manager: derived_km,
+-            is_encrypted: false,
++            scope_keyring,
++            key_id: parsed_key_id,
++            enc_version: parsed_enc_version,
++            is_encrypted: parsed_enc_version == 1,
+         };
+ 
+         // Try reading first key to determine encryption or complete metadata
+         if let Err(err) = reader.read_first_key() {
+             if matches!(err, WitnessReadError::NotWitnessable(_)) {
+                 reader.is_encrypted = true;
+-            } else if reader.key_manager.is_none() {
+-                // If no key manager and first block failed CRC / parse, file is encrypted or corrupt.
++            } else if matches!(err, WitnessReadError::KeyDestroyed(_)) {
++                return Err(err);
++            } else if reader.key_manager.is_none() && reader.scope_keyring.is_none() {
++                // If no key manager/keyring and first block failed CRC / parse, file is encrypted or corrupt.
+                 // Fail-closed to NotWitnessable if encrypted without key.
+                 return Err(WitnessReadError::NotWitnessable(
+                     "Encrypted SSTable cannot be witnessed without decryption key".into(),
+@@ -423,7 +461,49 @@ impl WitnessReader {
+             .read_exact(&mut buf)
+             .map_err(|e| WitnessReadError::Io(e.to_string()))?;
+ 
+-        let block_data = if let Some(km) = &self.key_manager {
++        let block_data = if self.enc_version == 1 && self.key_id.is_some() {
++            let kr = self.scope_keyring.as_ref().ok_or_else(|| {
++                WitnessReadError::NotWitnessable(
++                    "Encrypted SSTable (v5) cannot be witnessed without keyring".into(),
++                )
++            })?;
++            let kid = self.key_id.unwrap();
++            let dek_handle = match kr.dek(kid) {
++                Ok(h) => h,
++                Err(contextra_crypto::CryptoError::KeyRevoked(msg)) => {
++                    return Err(WitnessReadError::KeyDestroyed(format!(
++                        "unlesbar (Schlüssel vernichtet): {msg}"
++                    )));
++                }
++                Err(e) => {
++                    return Err(WitnessReadError::CorruptFile(format!(
++                        "Key retrieval failed: {e}"
++                    )));
++                }
++            };
++
++            if buf.len() < 12 {
++                return Err(WitnessReadError::CorruptFile(
++                    "Encrypted block missing nonce".into(),
++                ));
++            }
++            let mut nonce = [0u8; 12];
++            nonce.copy_from_slice(&buf[0..12]);
++            let file_id_str = self
++                .path
++                .file_name()
++                .map(|n| n.to_string_lossy())
++                .unwrap_or_default();
++            let aad = build_block_aad(file_id_str.as_bytes(), offset, &kid);
++            match dek_handle.decrypt(&buf[12..], &nonce, &aad) {
++                Ok(dec) => dec,
++                Err(e) => {
++                    return Err(WitnessReadError::CorruptFile(format!(
++                        "Decryption failed: {e}"
++                    )));
++                }
++            }
++        } else if let Some(km) = &self.key_manager {
+             if buf.len() < 12 {
+                 return Err(WitnessReadError::CorruptFile(
+                     "Encrypted block missing nonce".into(),
+@@ -498,7 +578,7 @@ impl WitnessReader {
+ 
+     /// Iterates over all KV entries across all blocks in sorted key order.
+     pub fn read_all_entries(&mut self) -> Result<Vec<WitnessEntry>, WitnessReadError> {
+-        if self.is_encrypted && self.key_manager.is_none() {
++        if self.is_encrypted && self.key_manager.is_none() && self.scope_keyring.is_none() {
+             return Err(WitnessReadError::NotWitnessable(
+                 "Cannot read entries from encrypted SSTable without decryption key".into(),
+             ));
+diff --git a/crates/contextra-store/src/sstable/witness_scan.rs b/crates/contextra-store/src/sstable/witness_scan.rs
+index 670f528ad..9ad771637 100644
+--- a/crates/contextra-store/src/sstable/witness_scan.rs
++++ b/crates/contextra-store/src/sstable/witness_scan.rs
+@@ -7,6 +7,7 @@ use super::witness_inventory::SstInventory;
+ use super::witness_reader::WitnessReader;
+ use super::witness_types::{SstScanEvidence, SstScanInputs, SstScopeSpec, WitnessReadError};
+ use crate::wal::KeyManager;
++use contextra_crypto::ScopeKeyring;
+ use std::fs;
+ use std::sync::Arc;
+ 
+@@ -17,6 +18,20 @@ pub fn scan_sstables<F>(
+     key_manager: Option<Arc<KeyManager>>,
+     generation_callback: F,
+ ) -> Result<SstScanEvidence, WitnessReadError>
++where
++    F: Fn() -> u64,
++{
++    scan_sstables_with_keyring(scope, inputs, key_manager, None, generation_callback)
++}
++
++/// Executes the 7-step witness scan pipeline with ScopeKeyring support for Format v5.
++pub fn scan_sstables_with_keyring<F>(
++    scope: &SstScopeSpec,
++    inputs: &SstScanInputs,
++    key_manager: Option<Arc<KeyManager>>,
++    scope_keyring: Option<Arc<ScopeKeyring>>,
++    generation_callback: F,
++) -> Result<SstScanEvidence, WitnessReadError>
+ where
+     F: Fn() -> u64,
+ {
+@@ -44,11 +59,18 @@ where
+             continue;
+         }
+ 
+-        let mut reader = match WitnessReader::open(file_path, key_manager.clone()) {
++        let mut reader = match WitnessReader::open_with_keyring(
++            file_path,
++            key_manager.clone(),
++            scope_keyring.clone(),
++        ) {
+             Ok(r) => r,
+             Err(WitnessReadError::NotWitnessable(msg)) => {
+                 return Err(WitnessReadError::NotWitnessable(msg));
+             }
++            Err(WitnessReadError::KeyDestroyed(msg)) => {
++                return Err(WitnessReadError::KeyDestroyed(msg));
++            }
+             Err(_) => {
+                 // Unparseable SSTable candidate file -> unclassified
+                 evidence.unclassified_files += 1;
+@@ -57,7 +79,9 @@ where
+         };
+ 
+         // Complete first_key read for metadata AP-08
+-        let _ = reader.read_first_key();
++        if let Err(WitnessReadError::KeyDestroyed(msg)) = reader.read_first_key() {
++            return Err(WitnessReadError::KeyDestroyed(msg));
++        }
+         let metadata = reader.metadata();
+ 
+         // Step 3: Range Pruning
+@@ -84,6 +108,9 @@ where
+             Err(WitnessReadError::NotWitnessable(msg)) => {
+                 return Err(WitnessReadError::NotWitnessable(msg));
+             }
++            Err(WitnessReadError::KeyDestroyed(msg)) => {
++                return Err(WitnessReadError::KeyDestroyed(msg));
++            }
+             Err(_) => {
+                 evidence.unclassified_files += 1;
+                 continue;
+diff --git a/crates/contextra-store/src/sstable/witness_types.rs b/crates/contextra-store/src/sstable/witness_types.rs
+index 3f373dfea..f4cc161d5 100644
+--- a/crates/contextra-store/src/sstable/witness_types.rs
++++ b/crates/contextra-store/src/sstable/witness_types.rs
+@@ -74,6 +74,8 @@ pub enum WitnessReadError {
+     UnclassifiedFile(String),
+     /// Encrypted file without available decryption key.
+     NotWitnessable(String),
++    /// Key was destroyed (Crypto-Erase).
++    KeyDestroyed(String),
+     /// I/O read failure.
+     Io(String),
+     /// Frame or payload decoding failure.
+@@ -88,6 +90,7 @@ impl fmt::Display for WitnessReadError {
+             WitnessReadError::CorruptFile(msg) => write!(f, "CorruptFile: {msg}"),
+             WitnessReadError::UnclassifiedFile(msg) => write!(f, "UnclassifiedFile: {msg}"),
+             WitnessReadError::NotWitnessable(msg) => write!(f, "NotWitnessable: {msg}"),
++            WitnessReadError::KeyDestroyed(msg) => write!(f, "KeyDestroyed: {msg}"),
+             WitnessReadError::Io(msg) => write!(f, "Io: {msg}"),
+             WitnessReadError::Decode(msg) => write!(f, "Decode: {msg}"),
+             WitnessReadError::ScanTimeout(msg) => write!(f, "ScanTimeout: {msg}"),
+diff --git a/crates/contextra-store/src/wal/replay.rs b/crates/contextra-store/src/wal/replay.rs
+index de462e88c..18074c99f 100644
+--- a/crates/contextra-store/src/wal/replay.rs
++++ b/crates/contextra-store/src/wal/replay.rs
+@@ -154,6 +154,7 @@ impl Wal {
+             .collect())
+     }
+ 
++    #[allow(dead_code)]
+     pub(crate) async fn replay_with_size_and_version(
+         &self,
+         file_size: u64,
+@@ -161,6 +162,7 @@ impl Wal {
+         self.replay_mmap_with_size_and_version(file_size).await
+     }
+ 
++    #[allow(dead_code)]
+     async fn replay_mmap_with_size_and_version(
+         &self,
+         _file_size: u64,
+diff --git a/crates/contextra-store/tests/sstable_scope_encryption.rs b/crates/contextra-store/tests/sstable_scope_encryption.rs
+new file mode 100644
+index 000000000..3f1d2d2e2
+--- /dev/null
++++ b/crates/contextra-store/tests/sstable_scope_encryption.rs
+@@ -0,0 +1,437 @@
++// FILE-CONTEXT
++// ZWECK: Comprehensive test suite for SSTable Format Version 5 with ScopeKeyring encryption (ADR-N27).
++// INVARIANTEN: Zero-panic, fail-closed on destroyed/unknown key, AAD block-swap detection, raw canary sweep verification.
++
++#![forbid(unsafe_code)]
++
++use contextra_crypto::{KeyId, KeyManager, KeyScope, ScopeKeyring};
++use contextra_mvcc::snapshot::SnapshotFloor;
++use contextra_ports::SystemRng;
++use contextra_store::compaction::{CompactionConfig, CompactionEngine};
++use contextra_store::sstable::{
++    create_block_cache, scan_sstables_with_keyring, SstScanInputs, SstScopeSpec, SstableBuilder,
++    SstableReader, WitnessReadError, WitnessReader,
++};
++use contextra_testkit::ManualClock;
++use contextra_types::{CollectionId, ContextraError, TenantId};
++use std::fs;
++use std::sync::Arc;
++use tempfile::tempdir;
++
++fn setup_keyring(
++    dir: &std::path::Path,
++) -> (Arc<ScopeKeyring>, KeyScope, KeyId) {
++    let (km, _) = KeyManager::try_new_argon2id("test_master_passphrase_32_bytes!").unwrap();
++    let clock = Arc::new(ManualClock::new(1_000_000_000));
++    let rng = Arc::new(SystemRng::new());
++    let keyring = Arc::new(ScopeKeyring::open(dir, &km, clock, rng).unwrap());
++
++    let scope = KeyScope::Collection {
++        tenant: TenantId::try_new(1).unwrap(),
++        collection: CollectionId::new(100),
++        incarnation: 1,
++    };
++
++    let (key_id, _handle) = keyring.create_dek(scope.clone()).unwrap();
++    (keyring, scope, key_id)
++}
++
++#[tokio::test]
++async fn test_v5_roundtrip_and_v4_backward_compatibility() {
++    let tmp = tempdir().unwrap();
++    let (keyring, _scope, key_id) = setup_keyring(tmp.path());
++    let cache = create_block_cache(1);
++
++    // 1. Write Format v5 SSTable with ScopeKeyring
++    let v5_path = tmp.path().join("v5_data.sst");
++    let mut builder5 = SstableBuilder::create_with_scope_keyring(&v5_path, keyring.clone(), key_id)
++        .await
++        .unwrap();
++
++    builder5.add(b"user:001", b"value_alpha", 10, 1).await.unwrap();
++    builder5.add(b"user:002", b"value_beta", 20, 2).await.unwrap();
++    builder5.finish().await.unwrap();
++
++    // 2. Read back Format v5 SSTable
++    let reader5 = SstableReader::open_with_keyring(&v5_path, Arc::clone(&cache), Some(keyring.clone()), None)
++        .await
++        .unwrap();
++
++    assert_eq!(reader5.format_version, 5);
++    assert_eq!(reader5.key_id(), Some(key_id));
++
++    let val1 = reader5.get(b"user:001").await.unwrap().unwrap();
++    assert_eq!(val1.0.as_ref(), b"value_alpha");
++
++    let val2 = reader5.get(b"user:002").await.unwrap().unwrap();
++    assert_eq!(val2.0.as_ref(), b"value_beta");
++
++    // 3. Write Format v4 SSTable (unencrypted legacy)
++    let v4_path = tmp.path().join("v4_data.sst");
++    let mut builder4 = SstableBuilder::create(&v4_path).await.unwrap();
++    builder4.add(b"legacy:001", b"value_legacy", 5, 1).await.unwrap();
++    builder4.finish().await.unwrap();
++
++    // 4. Read back Format v4 SSTable using open_with_keyring
++    let reader4 = SstableReader::open_with_keyring(&v4_path, Arc::clone(&cache), Some(keyring), None)
++        .await
++        .unwrap();
++
++    assert_eq!(reader4.format_version, 4);
++    assert_eq!(reader4.key_id(), None);
++
++    let val_legacy = reader4.get(b"legacy:001").await.unwrap().unwrap();
++    assert_eq!(val_legacy.0.as_ref(), b"value_legacy");
++}
++
++#[tokio::test]
++async fn test_block_swap_detection_via_aad() {
++    let tmp = tempdir().unwrap();
++    let (keyring, _scope, key_id) = setup_keyring(tmp.path());
++    let cache = create_block_cache(1);
++
++    let sst_path = tmp.path().join("multi_block.sst");
++    let mut builder = SstableBuilder::create_with_scope_keyring(&sst_path, keyring.clone(), key_id)
++        .await
++        .unwrap();
++
++    // Add enough entries to span multiple blocks
++    let large_val = vec![b'X'; 3000];
++    for i in 0..10 {
++        let key = format!("key_{:04}", i);
++        builder.add(key.as_bytes(), &large_val, i as u64 + 1, 1).await.unwrap();
++    }
++    builder.finish().await.unwrap();
++
++    // Verify normal reader works before tampering
++    let reader_ok = SstableReader::open_with_keyring(&sst_path, Arc::clone(&cache), Some(keyring.clone()), None)
++        .await
++        .unwrap();
++    assert!(reader_ok.get(b"key_0000").await.unwrap().is_some());
++
++    // Tamper with file: Swap block 0 payload with block 1 payload on disk
++    let index_offsets = reader_ok.index().to_vec();
++    assert!(index_offsets.len() >= 2, "Expected at least 2 blocks");
++
++    let off0 = index_offsets[0].1;
++    let off1 = index_offsets[1].1;
++    let off2 = if index_offsets.len() > 2 {
++        index_offsets[2].1
++    } else {
++        reader_ok.index_offset()
++    };
++
++    let len0 = (off1 - off0) as usize;
++    let len1 = (off2 - off1) as usize;
++
++    let mut raw_bytes = fs::read(&sst_path).unwrap();
++
++    // Swap block bytes
++    let block0 = raw_bytes[off0 as usize..(off0 as usize + len0)].to_vec();
++    let block1 = raw_bytes[off1 as usize..(off1 as usize + len1)].to_vec();
++
++    // Copy block1 payload into block0 position and block0 payload into block1 position
++    let min_len = len0.min(len1);
++    raw_bytes[off0 as usize..(off0 as usize + min_len)]
++        .copy_from_slice(&block1[..min_len]);
++    raw_bytes[off1 as usize..(off1 as usize + min_len)]
++        .copy_from_slice(&block0[..min_len]);
++
++    let swapped_path = tmp.path().join("swapped_blocks.sst");
++    fs::write(&swapped_path, &raw_bytes).unwrap();
++
++    // Open swapped SSTable and attempt read — opening or reading must fail closed due to AAD mismatch
++    let reader_swapped_res = SstableReader::open_with_keyring(
++        &swapped_path,
++        create_block_cache(1),
++        Some(keyring),
++        None,
++    )
++    .await;
++
++    match reader_swapped_res {
++        Ok(reader) => {
++            let res = reader.get(b"key_0000").await;
++            assert!(
++                res.is_err(),
++                "Reading block with mismatched offset AAD must return error"
++            );
++        }
++        Err(err) => {
++            // Decryption failure during open_with_keyring (read_first_key) is also expected and valid
++            assert!(
++                matches!(err, ContextraError::Crypto(_) | ContextraError::Storage(_) | ContextraError::ParseError(_)),
++                "Expected crypto or storage error, got {:?}",
++                err
++            );
++        }
++    }
++}
++
++#[tokio::test]
++async fn test_scope_keyring_destroy_yields_key_destroyed_and_no_canary() {
++    let tmp = tempdir().unwrap();
++    let (keyring, scope, key_id) = setup_keyring(tmp.path());
++    let cache = create_block_cache(1);
++
++    let canary_secret = b"CANARY_CONFIDENTIAL_DSGVO_PURGE_TARGET_998877";
++
++    let sst_path = tmp.path().join("canary_data.sst");
++    let mut builder = SstableBuilder::create_with_scope_keyring(&sst_path, keyring.clone(), key_id)
++        .await
++        .unwrap();
++
++    builder.add(b"doc:999", canary_secret, 1, 100).await.unwrap();
++    builder.finish().await.unwrap();
++
++    // Verify reader works prior to destruction
++    let reader_pre = SstableReader::open_with_keyring(&sst_path, Arc::clone(&cache), Some(keyring.clone()), None)
++        .await
++        .unwrap();
++    let pre_val = reader_pre.get(b"doc:999").await.unwrap().unwrap();
++    assert_eq!(pre_val.0.as_ref(), canary_secret);
++
++    // Verify WitnessReader works prior to destruction
++    let mut witness_pre = WitnessReader::open_with_keyring(&sst_path, None, Some(keyring.clone())).unwrap();
++    let pre_entries = witness_pre.read_all_entries().unwrap();
++    assert_eq!(pre_entries.len(), 1);
++    assert_eq!(pre_entries[0].value.as_ref(), canary_secret);
++
++    // Execute Crypto-Erase on KeyScope
++    let receipt = keyring.destroy(&scope).unwrap();
++    assert!(receipt.key_ids.contains(&key_id));
++
++    // 1. Reader open or get must return Err(KeyDestroyed)
++    let reader_post_res = SstableReader::open_with_keyring(&sst_path, create_block_cache(1), Some(keyring.clone()), None).await;
++    match reader_post_res {
++        Ok(reader) => {
++            let post_res = reader.get(b"doc:999").await;
++            assert!(
++                matches!(post_res, Err(ContextraError::KeyDestroyed(_))),
++                "Read after key destruction must return ContextraError::KeyDestroyed, got {:?}",
++                post_res
++            );
++        }
++        Err(err) => {
++            assert!(
++                matches!(err, ContextraError::KeyDestroyed(_)),
++                "Open after key destruction must return ContextraError::KeyDestroyed, got {:?}",
++                err
++            );
++        }
++    }
++
++    // 2. WitnessReader must return Err(WitnessReadError::KeyDestroyed("unlesbar (Schlüssel vernichtet)..."))
++    let witness_post_res = WitnessReader::open_with_keyring(&sst_path, None, Some(keyring.clone()));
++    assert!(
++        matches!(witness_post_res, Err(WitnessReadError::KeyDestroyed(_))),
++        "WitnessReader after key destruction must return WitnessReadError::KeyDestroyed, got {:?}",
++        witness_post_res
++    );
++
++    // 3. Scan SSTables witness pipeline must report KeyDestroyed
++    let sst_inputs = SstScanInputs {
++        data_dirs: vec![tmp.path().to_path_buf()],
++        live_files: vec![sst_path.clone()],
++        pending_delete_files: Vec::new(),
++        manifest_generation: 1,
++        as_of_tx: 1000,
++        depth: 1,
++    };
++    let scan_res = scan_sstables_with_keyring(
++        &SstScopeSpec::default(),
++        &sst_inputs,
++        None,
++        Some(keyring.clone()),
++        || 1,
++    );
++    assert!(
++        matches!(scan_res, Err(WitnessReadError::KeyDestroyed(_))),
++        "scan_sstables_with_keyring must fail-closed with KeyDestroyed after crypto-erase, got {:?}",
++        scan_res
++    );
++
++    // 4. Raw file byte sweep must yield ZERO occurrences of the plaintext canary
++    let raw_file_bytes = fs::read(&sst_path).unwrap();
++    let canary_found = raw_file_bytes
++        .windows(canary_secret.len())
++        .any(|window| window == canary_secret);
++
++    assert!(
++        !canary_found,
++        "CRITICAL SECURITY INVARIANT VIOLATION: Plaintext canary found in raw SSTable byte sweep!"
++    );
++}
++
++#[tokio::test]
++async fn test_compaction_isolation_across_scopes() {
++    let tmp = tempdir().unwrap();
++    let (km, _) = KeyManager::try_new_argon2id("test_compaction_master_passphrase").unwrap();
++    let clock = Arc::new(ManualClock::new(1_000_000_000));
++    let rng = Arc::new(SystemRng::new());
++    let keyring = Arc::new(ScopeKeyring::open(tmp.path(), &km, clock, rng).unwrap());
++
++    let scope_a = KeyScope::Collection {
++        tenant: TenantId::try_new(1).unwrap(),
++        collection: CollectionId::new(10),
++        incarnation: 1,
++    };
++    let scope_b = KeyScope::Collection {
++        tenant: TenantId::try_new(1).unwrap(),
++        collection: CollectionId::new(20),
++        incarnation: 1,
++    };
++
++    let (key_a, _) = keyring.create_dek(scope_a.clone()).unwrap();
++    let (key_b, _) = keyring.create_dek(scope_b.clone()).unwrap();
++
++    let cache = create_block_cache(1);
++
++    // Write input SSTable A under Scope A
++    let sst_a_path = tmp.path().join("scope_a_in.sst");
++    let mut builder_a = SstableBuilder::create_with_scope_keyring(&sst_a_path, keyring.clone(), key_a)
++        .await
++        .unwrap();
++    builder_a.add(b"col_a_key1", b"secret_a1", 1, 1).await.unwrap();
++    builder_a.finish().await.unwrap();
++
++    let reader_a = Arc::new(
++        SstableReader::open_with_keyring(&sst_a_path, Arc::clone(&cache), Some(keyring.clone()), None)
++            .await
++            .unwrap(),
++    );
++
++    // Write input SSTable B under Scope B
++    let sst_b_path = tmp.path().join("scope_b_in.sst");
++    let mut builder_b = SstableBuilder::create_with_scope_keyring(&sst_b_path, keyring.clone(), key_b)
++        .await
++        .unwrap();
++    builder_b.add(b"col_b_key1", b"secret_b1", 1, 1).await.unwrap();
++    builder_b.finish().await.unwrap();
++
++    let reader_b = Arc::new(
++        SstableReader::open_with_keyring(&sst_b_path, Arc::clone(&cache), Some(keyring.clone()), None)
++            .await
++            .unwrap(),
++    );
++
++    let floor = Arc::new(contextra_mvcc::SnapshotRegistry::new()) as Arc<dyn SnapshotFloor>;
++
++    // Compact Scope A using engine configured with Scope A keyring + key_id
++    let engine_a = CompactionEngine::new(
++        CompactionConfig::default(),
++        floor.clone(),
++        Arc::clone(&cache),
++        None,
++        Arc::new(contextra_types::ResourceTracker::new(
++            contextra_types::ResourceBudget {
++                memory_limit: 1024 * 1024,
++            },
++        )),
++        None,
++    )
++    .with_scope_keyring(keyring.clone(), key_a);
++
++    let output_a_path = tmp.path().join("scope_a_compact.sst");
++    engine_a
++        .merge_sstables(&[reader_a.clone()], &output_a_path, 0, false)
++        .await
++        .unwrap();
++
++    // Compact Scope B using engine configured with Scope B keyring + key_id
++    let engine_b = CompactionEngine::new(
++        CompactionConfig::default(),
++        floor,
++        Arc::clone(&cache),
++        None,
++        Arc::new(contextra_types::ResourceTracker::new(
++            contextra_types::ResourceBudget {
++                memory_limit: 1024 * 1024,
++            },
++        )),
++        None,
++    )
++    .with_scope_keyring(keyring.clone(), key_b);
++
++    let output_b_path = tmp.path().join("scope_b_compact.sst");
++    engine_b
++        .merge_sstables(&[reader_b.clone()], &output_b_path, 0, false)
++        .await
++        .unwrap();
++
++    // Verify attempting to merge reader_a and reader_b together in a single call fails
++    let mixed_output_path = tmp.path().join("mixed_output.sst");
++    let mixed_res = engine_a
++        .merge_sstables(&[reader_a, reader_b], &mixed_output_path, 0, false)
++        .await;
++    assert!(
++        matches!(mixed_res, Err(ContextraError::InvalidInput(_))),
++        "Merging SSTables from different key scopes into one file must be rejected fail-closed"
++    );
++
++    // Destroy Scope A
++    keyring.destroy(&scope_a).unwrap();
++
++    // Verify Scope A compacted file is unreadable (KeyDestroyed)
++    let reader_a_compact_res = SstableReader::open_with_keyring(&output_a_path, create_block_cache(1), Some(keyring.clone()), None).await;
++    match reader_a_compact_res {
++        Ok(reader) => {
++            let res_a = reader.get(b"col_a_key1").await;
++            assert!(
++                matches!(res_a, Err(ContextraError::KeyDestroyed(_))),
++                "Scope A output after destruction must return KeyDestroyed"
++            );
++        }
++        Err(err) => {
++            assert!(
++                matches!(err, ContextraError::KeyDestroyed(_)),
++                "Scope A open after destruction must return KeyDestroyed, got {:?}",
++                err
++            );
++        }
++    }
++
++    // Verify Scope B compacted file remains fully readable!
++    let reader_b_compact = SstableReader::open_with_keyring(&output_b_path, create_block_cache(1), Some(keyring), None)
++        .await
++        .unwrap();
++    let val_b = reader_b_compact.get(b"col_b_key1").await.unwrap().unwrap();
++    assert_eq!(val_b.0.as_ref(), b"secret_b1");
++}
++
++#[tokio::test]
++async fn test_corrupt_header_or_unknown_key_id_fails() {
++    let tmp = tempdir().unwrap();
++    let (keyring, _scope, key_id) = setup_keyring(tmp.path());
++    let cache = create_block_cache(1);
++
++    let sst_path = tmp.path().join("unknown_key.sst");
++    let mut builder = SstableBuilder::create_with_scope_keyring(&sst_path, keyring.clone(), key_id)
++        .await
++        .unwrap();
++
++    builder.add(b"k1", b"v1", 1, 1).await.unwrap();
++    builder.finish().await.unwrap();
++
++    // Create a different keyring without key_id
++    let (km2, _) = KeyManager::try_new_argon2id("different_passphrase_32_bytes!!").unwrap();
++    let clock2 = Arc::new(ManualClock::new(1_000_000_000));
++    let rng2 = Arc::new(SystemRng::new());
++    let keyring2 = Arc::new(ScopeKeyring::open(tmp.path().join("kr2"), &km2, clock2, rng2).unwrap());
++
++    // Reading with keyring2 where key_id does not exist must fail closed
++    let reader_res = SstableReader::open_with_keyring(&sst_path, Arc::clone(&cache), Some(keyring2), None).await;
++    match reader_res {
++        Ok(reader) => {
++            let res = reader.get(b"k1").await;
++            assert!(res.is_err());
++        }
++        Err(err) => {
++            assert!(
++                matches!(err, ContextraError::Crypto(_)),
++                "Expected Crypto error for unknown key_id, got {:?}",
++                err
++            );
++        }
++    }
++}
+diff --git a/crates/contextra-types/src/error.rs b/crates/contextra-types/src/error.rs
+index 69df88612..cbff341d2 100644
+--- a/crates/contextra-types/src/error.rs
++++ b/crates/contextra-types/src/error.rs
+@@ -365,6 +365,10 @@ pub enum ContextraError {
+         /// Maximum allowed snapshot age in ticks.
+         max_age_ticks: u64,
+     },
++
++    /// Data encryption key has been destroyed / revoked (Crypto-Erase).
++    #[error("Key destroyed: {0}")]
++    KeyDestroyed(String),
+ }
+ 
+ impl ContextraError {
+@@ -443,8 +447,8 @@ impl ContextraError {
+             "DurabilityConfig" => Self::durability_config(msg),
+             "OrphanedVectorReference" => {
+                 let parts: Vec<&str> = msg.split("->").collect();
+-                if parts.len() == 2 {
+-                    Self::orphaned_vector_reference(parts[0].trim(), parts[1].trim())
++                if let (Some(&doc_id), Some(&index_id)) = (parts.first(), parts.get(1)) {
++                    Self::orphaned_vector_reference(doc_id.trim(), index_id.trim())
+                 } else {
+                     Self::orphaned_vector_reference("unknown", msg)
+                 }
+diff --git a/crates/contextra-types/src/error_dto.rs b/crates/contextra-types/src/error_dto.rs
+index 8c743d654..8189fb3b3 100644
+--- a/crates/contextra-types/src/error_dto.rs
++++ b/crates/contextra-types/src/error_dto.rs
+@@ -369,6 +369,11 @@ impl From<&ContextraError> for ContextraErrorDto {
+                     "max_age_ticks": max_age_ticks,
+                 })),
+             },
++            ContextraError::KeyDestroyed(msg) => Self {
++                kind: "KeyDestroyed".to_string(),
++                message: msg.clone(),
++                details: None,
++            },
+         }
+     }
+ }

@@ -1,0 +1,594 @@
+diff --git a/crates/contextra-sys/src/mlock.rs b/crates/contextra-sys/src/mlock.rs
+index c554cbabc..b96b85f63 100644
+--- a/crates/contextra-sys/src/mlock.rs
++++ b/crates/contextra-sys/src/mlock.rs
+@@ -1,11 +1,29 @@
+ //! Low-level memory locking abstraction for Unix/Windows target architectures.
+ 
+-/// Locks a memory region in RAM to prevent swapping (best-effort).
+-/// Returns `true` if locking succeeded, or `false` with a logged warning if it failed.
++/// Detailed status outcome for memory locking operations.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum MemLockStatus {
++    /// Memory region was successfully locked into RAM.
++    Locked,
++    /// Memory region could not be locked into RAM, with optional OS errno or OS error code.
++    NotLocked {
++        /// The raw OS error code (e.g. `errno` on Unix or `GetLastError` on Windows) if available.
++        errno: Option<i32>,
++    },
++}
++
++impl MemLockStatus {
++    /// Returns `true` if memory was successfully locked.
++    pub fn is_locked(&self) -> bool {
++        matches!(self, MemLockStatus::Locked)
++    }
++}
++
++/// Locks a memory region in RAM to prevent swapping (best-effort) and returns explicit status.
+ #[cfg(unix)]
+-pub fn mem_lock(ptr: *const u8, len: usize) -> bool {
++pub fn mem_lock_explicit(ptr: *const u8, len: usize) -> MemLockStatus {
+     if len == 0 || ptr.is_null() {
+-        return true;
++        return MemLockStatus::Locked;
+     }
+     // SAFETY:
+     // 1. `ptr` is guaranteed non-null and points to a valid allocated memory region of length `len`.
+@@ -20,12 +38,20 @@ pub fn mem_lock(ptr: *const u8, len: usize) -> bool {
+             len,
+             err
+         );
+-        false
++        MemLockStatus::NotLocked {
++            errno: err.raw_os_error(),
++        }
+     } else {
+-        true
++        MemLockStatus::Locked
+     }
+ }
+ 
++/// Locks a memory region in RAM to prevent swapping (best-effort).
++/// Returns `true` if locking succeeded, or `false` with a logged warning if it failed.
++pub fn mem_lock(ptr: *const u8, len: usize) -> bool {
++    mem_lock_explicit(ptr, len).is_locked()
++}
++
+ /// Unlocks a previously locked memory region.
+ #[cfg(unix)]
+ pub fn mem_unlock(addr: usize, len: usize) {
+@@ -40,12 +66,11 @@ pub fn mem_unlock(addr: usize, len: usize) {
+     }
+ }
+ 
+-/// Locks a memory region in RAM on Windows to prevent swapping (best-effort).
+-/// Returns `true` if locking succeeded, or `false` with a logged warning if it failed.
++/// Locks a memory region in RAM on Windows to prevent swapping (best-effort) and returns explicit status.
+ #[cfg(windows)]
+-pub fn mem_lock(ptr: *const u8, len: usize) -> bool {
++pub fn mem_lock_explicit(ptr: *const u8, len: usize) -> MemLockStatus {
+     if len == 0 || ptr.is_null() {
+-        return true;
++        return MemLockStatus::Locked;
+     }
+     // SAFETY:
+     // 1. `ptr` is guaranteed non-null and points to a valid allocated memory region of length `len`.
+@@ -62,9 +87,11 @@ pub fn mem_lock(ptr: *const u8, len: usize) -> bool {
+             len,
+             err
+         );
+-        false
++        MemLockStatus::NotLocked {
++            errno: err.raw_os_error(),
++        }
+     } else {
+-        true
++        MemLockStatus::Locked
+     }
+ }
+ 
+@@ -83,11 +110,11 @@ pub fn mem_unlock(addr: usize, len: usize) {
+ }
+ 
+ /// Fallback implementation for non-Unix/non-Windows platforms.
+-/// Returns `false` when `len > 0` and `ptr` is non-null to truthfully indicate memory locking is unavailable.
++/// Returns `NotLocked { errno: None }` when `len > 0` and `ptr` is non-null to truthfully indicate memory locking is unavailable.
+ #[cfg(not(any(unix, windows)))]
+-pub fn mem_lock(ptr: *const u8, len: usize) -> bool {
++pub fn mem_lock_explicit(ptr: *const u8, len: usize) -> MemLockStatus {
+     if len == 0 || ptr.is_null() {
+-        return true;
++        return MemLockStatus::Locked;
+     }
+     tracing::warn!(
+         "Memory locking is not supported on this target architecture for region at {:p} (len={}). \
+@@ -95,19 +122,76 @@ pub fn mem_lock(ptr: *const u8, len: usize) -> bool {
+         ptr,
+         len
+     );
+-    false
++    MemLockStatus::NotLocked { errno: None }
+ }
+ 
+ /// Fallback no-op memory unlock for unsupported platforms.
+ #[cfg(not(any(unix, windows)))]
+ pub fn mem_unlock(_addr: usize, _len: usize) {}
+ 
++/// Applies `MADV_DONTDUMP` to exclude the memory region from core dumps on Linux targets.
++/// Returns `true` if advice succeeded or slice is empty/null, `false` otherwise.
++///
++/// # Security Limitations
++/// `MADV_DONTDUMP` only excludes memory from core dumps (`gcore`, panics).
++/// It does **NOT** protect memory against swapping, `fork()` child processes, `ptrace` inspection,
++/// or direct reading via `/proc/<pid>/mem`.
++#[cfg(target_os = "linux")]
++pub fn apply_dontdump(ptr: *const u8, len: usize) -> bool {
++    if len == 0 || ptr.is_null() {
++        return true;
++    }
++    let page_size = 4096;
++    let addr = ptr as usize;
++    let page_mask = page_size - 1;
++    let aligned_addr = addr & !page_mask;
++    let offset = addr & page_mask;
++    let aligned_len = (len + offset + page_mask) & !page_mask;
++
++    // SAFETY:
++    // 1. `ptr` is non-null and points to a valid allocated memory region of length `len`.
++    // 2. `aligned_addr` and `aligned_len` enclose `[ptr, ptr + len)` on page boundaries.
++    // 3. `libc::madvise` with `MADV_DONTDUMP` instructs Linux kernel to exclude memory pages from core dumps.
++    let ret = unsafe {
++        libc::madvise(
++            aligned_addr as *mut libc::c_void,
++            aligned_len,
++            libc::MADV_DONTDUMP,
++        )
++    };
++    if ret != 0 {
++        let err = std::io::Error::last_os_error();
++        tracing::warn!(
++            "madvise(MADV_DONTDUMP) failed for region at {:p} (len={}): {}",
++            ptr,
++            len,
++            err
++        );
++        false
++    } else {
++        true
++    }
++}
++
++/// Fallback implementation of `apply_dontdump` for non-Linux target platforms.
++#[cfg(not(target_os = "linux"))]
++pub fn apply_dontdump(ptr: *const u8, len: usize) -> bool {
++    if len == 0 || ptr.is_null() {
++        return true;
++    }
++    false
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
+     #[test]
+     fn test_mem_lock_null_or_zero_len() {
++        assert_eq!(
++            mem_lock_explicit(std::ptr::null(), 0),
++            MemLockStatus::Locked
++        );
+         assert!(mem_lock(std::ptr::null(), 0));
+         mem_unlock(0, 0);
+     }
+@@ -118,11 +202,14 @@ mod tests {
+         let ptr = buf.as_ptr();
+         let len = buf.len();
+ 
+-        let ok = mem_lock(ptr, len);
+-        // Note: mlock/VirtualLock might succeed or fail depending on process memory limits.
+-        // What matters is that it does not panic and returns a boolean.
+-        if ok {
++        let status = mem_lock_explicit(ptr, len);
++        if status.is_locked() {
+             mem_unlock(ptr as usize, len);
+         }
+     }
++
++    #[test]
++    fn test_apply_dontdump_null_or_zero_len() {
++        assert!(apply_dontdump(std::ptr::null(), 0));
++    }
+ }
+diff --git a/crates/contextra-sys/src/vault.rs b/crates/contextra-sys/src/vault.rs
+index 453f0b765..6929295d6 100644
+--- a/crates/contextra-sys/src/vault.rs
++++ b/crates/contextra-sys/src/vault.rs
+@@ -1,52 +1,158 @@
+ // FILE-CONTEXT
+-// STAND: 2026-09-27T22:45:00Z (SESSION: 786dca08)
++// STAND: 2026-10-13T22:30:00Z (SESSION: A17)
+ // ZWECK: RAII manager for RAM memory-locked sensitive buffer regions (Ring 0)
+ // INVARIANTEN: Automatically releases locked memory regions via mem_unlock on Drop or unlock_all
+-// NICHT-OFFENSICHTLICH: Best-effort locking; failures logged via tracing without panicking
++// NICHT-OFFENSICHTLICH: Best-effort locking by default; strict mode returns Err if mlock fails.
+ // SIEHE AUCH: AGENTS.md, docs/audits/contextra-sys_AUDIT_2026-09-27.md
+ 
+ //! RAM memory-locking region manager for sensitive vault buffers.
+ 
+-use crate::{mem_lock, mem_unlock};
++use crate::{mem_unlock, mlock};
++
++/// Observed protection status for a vaulted memory region.
++///
++/// # Security Limitations & Honest Disclosure
++/// These status flags report **observed** operating system responses, NOT physical security guarantees.
++/// - `mlock_active`: Indicates `mlock(2)` or `VirtualLock` returned success. This prevents OS paging/swapping
++///   under normal operating conditions. It does **NOT** guarantee immunity against hibernation dumps, cold-boot attacks,
++///   or kernel memory analysis.
++/// - `dontdump_applied`: Indicates `madvise(MADV_DONTDUMP)` returned success. This excludes the memory region from
++///   process core dumps (e.g. `gcore` or panic dumps). It does **NOT** protect memory against OS swapping, `fork()` child process
++///   memory copying, `ptrace` debugging/inspection, or process memory reading by privileged users (e.g., `/proc/<pid>/mem`).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
++pub struct VaultProtectionStatus {
++    /// Whether `mlock` or `VirtualLock` was successfully applied to the memory region.
++    pub mlock_active: bool,
++    /// Whether `MADV_DONTDUMP` was successfully applied to the memory region.
++    pub dontdump_applied: bool,
++}
+ 
+ /// Encapsulates locked memory regions (addresses and lengths) for sensitive vault buffers.
+ /// Automatically releases (unlocks) locked regions when [`unlock_all`](Self::unlock_all) or [`Drop::drop`] is called.
+ #[derive(Debug, Default)]
+ pub struct LockedRegions {
+     regions: Vec<(usize, usize)>,
++    strict_mode: bool,
++    last_status: VaultProtectionStatus,
+ }
+ 
+ impl LockedRegions {
+-    /// Creates a new empty tracker for locked memory regions.
++    /// Creates a new empty tracker for locked memory regions in default (non-strict) mode.
+     pub fn new() -> Self {
+         Self {
+             regions: Vec::new(),
++            strict_mode: false,
++            last_status: VaultProtectionStatus::default(),
+         }
+     }
+ 
+-    /// Attempts to lock a byte slice in RAM (best-effort) if `attempt_mlock` is `true`.
++    /// Creates a new empty tracker for locked memory regions with the specified strict mode flag.
+     ///
+-    /// Returns `true` if the slice is successfully memory-locked (or if `slice` is empty).
+-    /// Returns `false` if `attempt_mlock` is `false` (for non-empty slices) or if `mem_lock` failed.
++    /// In strict mode (`strict_mode = true`), attempting to lock non-empty key material returns an [`Err`]
++    /// if `mlock` fails, preventing unencrypted or unlocked secret processing.
++    pub fn with_strict_mode(strict_mode: bool) -> Self {
++        Self {
++            regions: Vec::new(),
++            strict_mode,
++            last_status: VaultProtectionStatus::default(),
++        }
++    }
++
++    /// Returns `true` if strict mode is enabled.
++    pub fn is_strict(&self) -> bool {
++        self.strict_mode
++    }
++
++    /// Returns the last observed protection status for tracked memory regions.
++    pub fn protection_status(&self) -> VaultProtectionStatus {
++        if self.regions.is_empty() {
++            VaultProtectionStatus::default()
++        } else {
++            self.last_status
++        }
++    }
++
++    /// Attempts to lock a byte slice in RAM with explicit status and error reporting.
+     ///
+-    /// If locking succeeds, the region is tracked and will be unlocked when [`unlock_all`](Self::unlock_all)
+-    /// or [`Drop::drop`] is called.
+-    pub fn lock_slice(&mut self, slice: &[u8], attempt_mlock: bool) -> bool {
++    /// If `attempt_mlock` is `true`, invokes `mem_lock_explicit` and applies `MADV_DONTDUMP` (where supported).
++    /// Returns [`Ok(VaultProtectionStatus)`] with the observed protection status.
++    /// In strict mode (`strict_mode = true`), if memory locking fails for a non-empty slice, returns an [`Err(std::io::Error)`].
++    pub fn try_lock_slice(
++        &mut self,
++        slice: &[u8],
++        attempt_mlock: bool,
++    ) -> Result<VaultProtectionStatus, std::io::Error> {
+         if slice.is_empty() {
+-            return true;
++            let status = VaultProtectionStatus {
++                mlock_active: true,
++                dontdump_applied: true,
++            };
++            return Ok(status);
+         }
++
+         if !attempt_mlock {
+-            return false;
++            let status = VaultProtectionStatus {
++                mlock_active: false,
++                dontdump_applied: false,
++            };
++            if self.strict_mode {
++                return Err(std::io::Error::new(
++                    std::io::ErrorKind::PermissionDenied,
++                    "Memory locking is disabled but strict mode requires active mlock",
++                ));
++            }
++            return Ok(status);
+         }
+ 
+         let ptr = slice.as_ptr();
+         let len = slice.len();
+ 
+-        if mem_lock(ptr, len) {
++        let lock_status = mlock::mem_lock_explicit(ptr, len);
++        if lock_status.is_locked() {
+             self.regions.push((ptr as usize, len));
+-            true
++            let dontdump = mlock::apply_dontdump(ptr, len);
++            let prot = VaultProtectionStatus {
++                mlock_active: true,
++                dontdump_applied: dontdump,
++            };
++            self.last_status = prot;
++            Ok(prot)
+         } else {
+-            false
++            let errno_opt = match lock_status {
++                mlock::MemLockStatus::NotLocked { errno } => errno,
++                _ => None,
++            };
++            let prot = VaultProtectionStatus {
++                mlock_active: false,
++                dontdump_applied: false,
++            };
++            self.last_status = prot;
++
++            if self.strict_mode {
++                let err = match errno_opt {
++                    Some(code) => std::io::Error::from_raw_os_error(code),
++                    None => std::io::Error::other(
++                        "Memory locking failed on unsupported target in strict mode",
++                    ),
++                };
++                Err(err)
++            } else {
++                Ok(prot)
++            }
++        }
++    }
++
++    /// Attempts to lock a byte slice in RAM (best-effort) if `attempt_mlock` is `true`.
++    ///
++    /// Returns `true` if the slice is successfully memory-locked (or if `slice` is empty).
++    /// Returns `false` if `attempt_mlock` is `false` (for non-empty slices) or if `mem_lock` failed.
++    ///
++    /// If locking succeeds, the region is tracked and will be unlocked when [`unlock_all`](Self::unlock_all)
++    /// or [`Drop::drop`] is called.
++    pub fn lock_slice(&mut self, slice: &[u8], attempt_mlock: bool) -> bool {
++        match self.try_lock_slice(slice, attempt_mlock) {
++            Ok(status) => status.mlock_active,
++            Err(_) => false,
+         }
+     }
+ 
+@@ -55,6 +161,7 @@ impl LockedRegions {
+         for (addr, len) in self.regions.drain(..) {
+             mem_unlock(addr, len);
+         }
++        self.last_status = VaultProtectionStatus::default();
+     }
+ 
+     /// Returns the number of currently tracked locked regions.
+@@ -82,15 +189,17 @@ mod tests {
+     fn test_locked_regions_lifecycle() {
+         let mut tracker = LockedRegions::new();
+         assert!(tracker.is_empty());
++        assert!(!tracker.is_strict());
+ 
+         let data = vec![1u8, 2, 3, 4, 5];
+         let locked = tracker.lock_slice(&data, true);
+ 
+         #[cfg(any(unix, windows))]
+         {
+-            // Note: On some CI environments without CAP_IPC_LOCK, mlock may fail and return false.
+             if locked {
+                 assert_eq!(tracker.len(), 1);
++                let status = tracker.protection_status();
++                assert!(status.mlock_active);
+             } else {
+                 assert_eq!(tracker.len(), 0);
+             }
+@@ -98,6 +207,10 @@ mod tests {
+ 
+         tracker.unlock_all();
+         assert!(tracker.is_empty());
++        assert_eq!(
++            tracker.protection_status(),
++            VaultProtectionStatus::default()
++        );
+     }
+ 
+     #[test]
+@@ -108,4 +221,13 @@ mod tests {
+         assert!(!locked);
+         assert!(tracker.is_empty());
+     }
++
++    #[test]
++    fn test_strict_mode_disabled_lock_attempt() {
++        let mut tracker = LockedRegions::with_strict_mode(true);
++        assert!(tracker.is_strict());
++        let data = vec![1u8, 2, 3, 4, 5];
++        let res = tracker.try_lock_slice(&data, false);
++        assert!(res.is_err());
++    }
+ }
+diff --git a/crates/contextra-sys/tests/mlock_vault_status.rs b/crates/contextra-sys/tests/mlock_vault_status.rs
+new file mode 100644
+index 000000000..380eea766
+--- /dev/null
++++ b/crates/contextra-sys/tests/mlock_vault_status.rs
+@@ -0,0 +1,155 @@
++// FILE-CONTEXT
++// STAND: 2026-10-13T22:30:00Z (SESSION: A17)
++// ZWECK: Integration tests for mlock explicit status, vault protection reporting, RLIMIT error handling, and strict mode (N11)
++// INVARIANTEN: Zero-Panic doctrine; fail-closed behavior in strict mode; CI tolerance without CAP_IPC_LOCK
++
++#![allow(unsafe_code)]
++
++use contextra_sys::mlock::{apply_dontdump, mem_lock_explicit, mem_unlock, MemLockStatus};
++use contextra_sys::vault::{LockedRegions, VaultProtectionStatus};
++
++#[test]
++fn test_mem_lock_explicit_zero_and_null() {
++    assert_eq!(
++        mem_lock_explicit(std::ptr::null(), 0),
++        MemLockStatus::Locked
++    );
++    assert_eq!(
++        mem_lock_explicit(std::ptr::null(), 1024),
++        MemLockStatus::Locked
++    );
++}
++
++#[test]
++fn test_mem_lock_explicit_valid_buffer() {
++    let buf = vec![0u8; 2048];
++    let ptr = buf.as_ptr();
++    let len = buf.len();
++
++    let status = mem_lock_explicit(ptr, len);
++    match status {
++        MemLockStatus::Locked => {
++            assert!(status.is_locked());
++            mem_unlock(ptr as usize, len);
++        }
++        MemLockStatus::NotLocked { errno } => {
++            assert!(!status.is_locked());
++            if cfg!(any(unix, windows)) {
++                assert!(
++                    errno.is_some(),
++                    "Expected raw OS error code in NotLocked status"
++                );
++            }
++        }
++    }
++}
++
++#[test]
++fn test_vault_protection_status_reporting() {
++    let mut tracker = LockedRegions::new();
++    assert_eq!(
++        tracker.protection_status(),
++        VaultProtectionStatus::default()
++    );
++
++    let buf = vec![0x42u8; 1024];
++    let res = tracker.try_lock_slice(&buf, true);
++    assert!(res.is_ok());
++
++    let status = res.as_ref().copied().unwrap_or_default();
++    assert_eq!(tracker.protection_status(), status);
++
++    #[cfg(target_os = "linux")]
++    if status.mlock_active {
++        assert!(
++            status.dontdump_applied,
++            "When mlock succeeds on Linux, MADV_DONTDUMP should also be applied"
++        );
++    }
++
++    tracker.unlock_all();
++    assert_eq!(
++        tracker.protection_status(),
++        VaultProtectionStatus::default()
++    );
++}
++
++#[test]
++fn test_strict_mode_disabled_attempt_returns_err() {
++    let mut tracker = LockedRegions::with_strict_mode(true);
++    let buf = vec![1u8, 2, 3, 4];
++    let res = tracker.try_lock_slice(&buf, false);
++    assert!(res.is_err());
++    let err = res.unwrap_err();
++    assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
++}
++
++#[cfg(unix)]
++#[test]
++fn test_rlimit_memlock_failure_and_strict_mode() {
++    let mut old_rl = libc::rlimit {
++        rlim_cur: 0,
++        rlim_max: 0,
++    };
++    // SAFETY: getrlimit retrieves current RLIMIT_MEMLOCK resource limits into old_rl.
++    let get_res = unsafe { libc::getrlimit(libc::RLIMIT_MEMLOCK, &mut old_rl) };
++    if get_res != 0 {
++        return;
++    }
++
++    // Temporarily reduce rlim_cur to 0 to simulate RLIMIT_MEMLOCK exhaustion
++    let zero_rl = libc::rlimit {
++        rlim_cur: 0,
++        rlim_max: old_rl.rlim_max,
++    };
++    // SAFETY: setrlimit updates current process RLIMIT_MEMLOCK limit.
++    let set_res = unsafe { libc::setrlimit(libc::RLIMIT_MEMLOCK, &zero_rl) };
++
++    let test_buf = vec![0xAAu8; 4096];
++
++    if set_res == 0 {
++        // 1. Direct explicit mlock call must return NotLocked with errno
++        let status = mem_lock_explicit(test_buf.as_ptr(), test_buf.len());
++        assert!(!status.is_locked());
++        if let MemLockStatus::NotLocked { errno } = status {
++            assert!(
++                errno.is_some(),
++                "Expected raw_os_error under RLIMIT failure"
++            );
++        } else {
++            panic!("Expected NotLocked under zero RLIMIT_MEMLOCK");
++        }
++
++        // 2. Non-strict vault returns Ok with mlock_active = false
++        let mut non_strict = LockedRegions::new();
++        let non_strict_res = non_strict.try_lock_slice(&test_buf, true);
++        assert!(non_strict_res.is_ok());
++        let prot = non_strict_res.unwrap();
++        assert!(!prot.mlock_active);
++        assert!(!prot.dontdump_applied);
++
++        // 3. Strict vault returns Err on mlock failure
++        let mut strict = LockedRegions::with_strict_mode(true);
++        let strict_res = strict.try_lock_slice(&test_buf, true);
++        assert!(
++            strict_res.is_err(),
++            "Strict mode must fail-closed when mlock fails"
++        );
++
++        // SAFETY: restoring original RLIMIT_MEMLOCK limits.
++        unsafe {
++            libc::setrlimit(libc::RLIMIT_MEMLOCK, &old_rl);
++        }
++    } else {
++        // Fallback check if setrlimit is not allowed in environment
++        let mut strict = LockedRegions::with_strict_mode(true);
++        let _ = strict.try_lock_slice(&test_buf, true);
++    }
++}
++
++#[test]
++fn test_apply_dontdump_safety() {
++    assert!(apply_dontdump(std::ptr::null(), 0));
++    let buf = vec![0u8; 512];
++    let _ = apply_dontdump(buf.as_ptr(), buf.len());
++}

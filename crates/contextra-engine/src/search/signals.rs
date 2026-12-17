@@ -101,7 +101,7 @@ pub fn run_vector_signal(
             return SignalOutput {
                 hits: Vec::new(),
                 degraded: true,
-            }
+            };
         }
     };
 

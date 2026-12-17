@@ -1,0 +1,96 @@
+diff --git a/crates/contextra-crypto/src/kdf.rs b/crates/contextra-crypto/src/kdf.rs
+index 9862b2d0c..c97297b9e 100644
+--- a/crates/contextra-crypto/src/kdf.rs
++++ b/crates/contextra-crypto/src/kdf.rs
+@@ -14,6 +14,9 @@ pub const MAX_T: u8 = 16;
+ pub const MIN_P: u8 = 1;
+ pub const MAX_P: u8 = 16;
+ 
++/// Minimum passphrase length in bytes per SPEC §5.7.
++pub const MIN_PASSPHRASE_LEN: usize = 12;
++
+ /// Argon2id parameters.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct KdfParams {
+@@ -60,6 +63,9 @@ impl KdfParams {
+ 
+ /// Derives a Key Encryption Key (KEK) using Argon2id.
+ pub fn derive_kek(pass: &Secret, salt: &[u8; 32], params: &KdfParams) -> Result<SecretKey<32>> {
++    if pass.as_bytes().len() < MIN_PASSPHRASE_LEN {
++        return Err(CryptoError::Config);
++    }
+     let argon2_params = Params::new(
+         params.m_kib,
+         u32::from(params.t),
+diff --git a/crates/contextra-crypto/tests/rfc_vectors.rs b/crates/contextra-crypto/tests/rfc_vectors.rs
+index 498f47137..71a5d5dfa 100644
+--- a/crates/contextra-crypto/tests/rfc_vectors.rs
++++ b/crates/contextra-crypto/tests/rfc_vectors.rs
+@@ -266,3 +266,34 @@ fn test_rfc_8032_ed25519_kat_and_verify_strict() {
+         assert!(weak_vk.verify_strict(b"any message", &dummy_sig).is_err());
+     }
+ }
++
++#[test]
++fn test_blake3_official_kat_and_keyed_mode() {
++    // Official BLAKE3 standard test vectors (BLAKE3 specification / test_vectors.json)
++    // 1. Unkeyed hash of empty string:
++    // hash("") = af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262
++    let hash_empty = blake3::hash(b"");
++    assert_eq!(
++        hash_empty.to_hex().as_str(),
++        "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
++        "BLAKE3 unkeyed empty vector mismatch"
++    );
++
++    // 2. Keyed hash of empty string using official test vector key: "whats the Elvish word for friend"
++    let key: [u8; 32] = *b"whats the Elvish word for friend";
++    let keyed_hash_empty = blake3::keyed_hash(&key, b"");
++    assert_eq!(
++        keyed_hash_empty.to_hex().as_str(),
++        "92b2b75604ed3c761f9d6f62392c8a9227ad0ea3f09573e783f1498a4ed60d26",
++        "BLAKE3 keyed hash empty vector mismatch"
++    );
++
++    // 3. Test tag function with length-prefixed TagPreimage
++    let idx_key = contextra_crypto::IdxKey(contextra_crypto::SecretKey::new(key));
++    let mut pre = contextra_crypto::TagPreimage::new();
++    pre.push(b"ctx/doc/v2");
++    pre.push(b"payload_tag");
++    let tag_res = contextra_crypto::tag(&idx_key, &pre);
++    assert_eq!(tag_res.len(), 16);
++    assert_ne!(tag_res, [0u8; 16]);
++}
+diff --git a/crates/contextra-crypto/tests/wp32_spec_tests.rs b/crates/contextra-crypto/tests/wp32_spec_tests.rs
+index f8f043bbf..e4257e52a 100644
+--- a/crates/contextra-crypto/tests/wp32_spec_tests.rs
++++ b/crates/contextra-crypto/tests/wp32_spec_tests.rs
+@@ -243,6 +243,28 @@ fn test_keyslot_lifecycle_and_rekey_o1_t_keyslot_1_2_3() {
+     assert_eq!(unwrapped2_after.as_bytes(), master.as_bytes());
+ }
+ 
++#[test]
++fn test_t_kdf_1_passphrase_length_validation() {
++    // SPEC §5.7: Passphrase length >= 12 bytes required. Passphrase < 12 bytes fails with Config.
++    let short_pass = Secret::from_slice(b"short");
++    assert!(short_pass.as_bytes().len() < MIN_PASSPHRASE_LEN);
++    let salt = [0x11; 32];
++    let params = KdfParams::DEFAULT;
++
++    let res = derive_kek(&short_pass, &salt, &params);
++    assert_eq!(
++        res.err(),
++        Some(CryptoError::Config),
++        "Passphrase shorter than 12 bytes must fail closed with Config"
++    );
++
++    // Exact minimum length 12 bytes succeeds
++    let valid_min_pass = Secret::from_slice(b"123456789012");
++    assert_eq!(valid_min_pass.as_bytes().len(), 12);
++    let res_ok = derive_kek(&valid_min_pass, &salt, &params);
++    assert!(res_ok.is_ok(), "12-byte passphrase must succeed");
++}
++
+ /// SPEC: T-SIG-1
+ #[test]
+ fn test_t_sig_1_report_signature_spec_conformance() {

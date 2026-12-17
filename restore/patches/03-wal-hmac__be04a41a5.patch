@@ -1,0 +1,213 @@
+diff --git a/crates/contextra-crypto/src/crypto.rs b/crates/contextra-crypto/src/crypto.rs
+index 19d16023f..8ed1b1520 100644
+--- a/crates/contextra-crypto/src/crypto.rs
++++ b/crates/contextra-crypto/src/crypto.rs
+@@ -64,6 +64,7 @@ impl Clone for KeyManager {
+         }
+ 
+         let mut nonce_prefix = [0u8; 4];
++        // CSPRNG EXCEPTION (P28): Nonce prefix generation requires cryptographically secure OS entropy via OsRng.
+         rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
+ 
+         Self {
+@@ -122,6 +123,7 @@ impl KeyManager {
+         let _ = cipher_cache.set(cipher);
+ 
+         let mut nonce_prefix = [0u8; 4];
++        // CSPRNG EXCEPTION (P28): Nonce prefix generation requires cryptographically secure OS entropy via OsRng.
+         rand::rngs::OsRng.fill_bytes(&mut nonce_prefix);
+ 
+         Ok(Self {
+@@ -779,6 +781,41 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn test_cipher_for_tenant_isolation_roundtrip_mismatch_fails() {
++        use contextra_types::TenantId;
++
++        let km = KeyManager::try_new("master-passphrase-tenant-isolation", b"salt-tenant-1234").expect("km");
++        let tenant_a = TenantId::try_new(101).expect("tenant_a");
++        let tenant_b = TenantId::try_new(202).expect("tenant_b");
++
++        let cipher_a = km.cipher_for(tenant_a).expect("cipher_a");
++        let cipher_b = km.cipher_for(tenant_b).expect("cipher_b");
++
++        // Verify keys derived for different tenants are distinct
++        assert_ne!(
++            cipher_a.inspect_key_bytes_for_test(),
++            cipher_b.inspect_key_bytes_for_test(),
++            "Cipher keys derived for different tenants MUST be distinct"
++        );
++
++        let data = b"confidential tenant A data block";
++        let (encrypted_a, nonce_a) = cipher_a.encrypt_auto_nonce(data).expect("encrypt_a");
++
++        // Decryption with tenant A cipher must succeed
++        let decrypted_a = cipher_a
++            .decrypt_auto_nonce(&encrypted_a, &nonce_a)
++            .expect("decrypt_a");
++        assert_eq!(decrypted_a.as_slice(), data);
++
++        // Decryption of tenant A's ciphertext using tenant B's cipher MUST fail
++        let result_b = cipher_b.decrypt_auto_nonce(&encrypted_a, &nonce_a);
++        assert!(
++            result_b.is_err(),
++            "Tenant B cipher MUST NOT be able to decrypt Tenant A ciphertext (VETO-F10)"
++        );
++    }
++
+     #[test]
+     fn test_wrong_key_fails_decrypt() {
+         let km1 = KeyManager::try_new("pass1", b"salt1").expect("try_new"); // expect
+diff --git a/crates/contextra-crypto/src/wal_crypto.rs b/crates/contextra-crypto/src/wal_crypto.rs
+index 62864610d..5492c2564 100644
+--- a/crates/contextra-crypto/src/wal_crypto.rs
++++ b/crates/contextra-crypto/src/wal_crypto.rs
+@@ -940,6 +940,89 @@ mod tests {
+         );
+     }
+ 
++    #[tokio::test]
++    async fn test_encrypted_wal_roundtrip_crash_replay_tamper_detection() -> Result<()> {
++        let km = KeyManager::try_new("master-passphrase-wal-crypto", b"salt-wal-1234")?;
++        let file_id = b"segment_crash_replay.wal";
++        let wal_crypto = EncryptedWal::new(km.clone(), file_id)?;
++
++        let payload_1 = b"transaction_1_payload_data";
++        let payload_2 = b"transaction_2_payload_data";
++
++        // 1. Encrypt chunks
++        let encrypted_chunk_1 = wal_crypto.encrypt_chunk(payload_1)?;
++        let encrypted_chunk_2 = wal_crypto.encrypt_chunk(payload_2)?;
++
++        // 2. Decrypt roundtrip check
++        let decrypted_1 = wal_crypto.decrypt_chunk(&encrypted_chunk_1)?;
++        let decrypted_2 = wal_crypto.decrypt_chunk(&encrypted_chunk_2)?;
++        assert_eq!(decrypted_1, payload_1);
++        assert_eq!(decrypted_2, payload_2);
++
++        // 3. Bit-flip manipulation on ciphertext byte
++        let mut tampered_chunk = encrypted_chunk_1.clone();
++        tampered_chunk[15] ^= 0x01;
++        assert!(
++            wal_crypto.decrypt_chunk(&tampered_chunk).is_err(),
++            "Decryption of tampered ciphertext MUST fail with CryptoError"
++        );
++
++        // 4. Bit-flip manipulation on nonce byte
++        let mut tampered_nonce_chunk = encrypted_chunk_1.clone();
++        tampered_nonce_chunk[2] ^= 0x01;
++        assert!(
++            wal_crypto.decrypt_chunk(&tampered_nonce_chunk).is_err(),
++            "Decryption of ciphertext with modified nonce MUST fail with CryptoError"
++        );
++
++        // 5. IntegrityVerifier HMAC verification over replayed snapshots
++        let integrity_key = km.integrity_key()?;
++        let mut verifier = IntegrityVerifier::new(&integrity_key);
++
++        let snapshot_1 = WalEntrySnapshot {
++            tx_id: 1,
++            seq_no: 1,
++            op_type: 0,
++            key: b"key1".to_vec(),
++            value: payload_1.to_vec(),
++            checksum: [0u8; 32],
++            prev_hmac: [0u8; 32],
++        };
++        let mut mac_1 = WalHmac::new(&integrity_key)?;
++        mac_1.update(&[0u8; 32]);
++        mac_1.update(&1u64.to_le_bytes());
++        mac_1.update(&1u64.to_le_bytes());
++        mac_1.update(&[0u8]);
++        mac_1.update(&len_prefix(snapshot_1.key.len())?);
++        mac_1.update(&snapshot_1.key);
++        mac_1.update(&len_prefix(snapshot_1.value.len())?);
++        mac_1.update(&snapshot_1.value);
++        let checksum_1 = mac_1.finalize();
++
++        let valid_snapshot_1 = WalEntrySnapshot {
++            tx_id: snapshot_1.tx_id,
++            seq_no: snapshot_1.seq_no,
++            op_type: snapshot_1.op_type,
++            key: snapshot_1.key.clone(),
++            value: snapshot_1.value.clone(),
++            checksum: checksum_1,
++            prev_hmac: snapshot_1.prev_hmac,
++        };
++
++        // Verify valid snapshot succeeds
++        verifier.verify_and_update(&valid_snapshot_1, 100)?;
++
++        // Verify tampered snapshot (manipulated value) fails
++        let mut tampered_snapshot_1 = valid_snapshot_1.clone();
++        tampered_snapshot_1.value = b"manipulated_value".to_vec();
++        assert!(
++            verifier.verify_and_update(&tampered_snapshot_1, 200).is_err(),
++            "IntegrityVerifier MUST reject tampered snapshot value"
++        );
++
++        Ok(())
++    }
++
+     #[test]
+     fn test_integrity_verifier_handoff_via_snapshot() {
+         let key = b"integrity-key-32-bytes-handoff-";
+diff --git a/crates/contextra-store/src/wal/encode.rs b/crates/contextra-store/src/wal/encode.rs
+index 81892b277..2f7f706f4 100644
+--- a/crates/contextra-store/src/wal/encode.rs
++++ b/crates/contextra-store/src/wal/encode.rs
+@@ -162,6 +162,15 @@ impl WalEntry {
+     }
+ 
+     /// Legacy V2 checksum calculation (without tx_id and length-prefixes in HMAC).
++    ///
++    /// # Legacy Deprecation Notice
++    /// This method calculates the legacy V2 checksum format used by historical WAL segments.
++    /// It MUST NOT be used for new WAL entry creation. It is retained solely for legacy migration
++    /// testing and verification during `rekey_from_legacy` / `rewrite_as_v3`.
++    #[cfg(any(feature = "legacy-wal-key", test))]
++    #[deprecated(
++        note = "Nur für Legacy-Migration und Tests von WalVersion::V2-Dateien. Neue WAL-Einträge nutzen compute_checksum_v3."
++    )]
+     pub fn compute_checksum_v2(
+         op: &WalOp,
+         seq_no: u64,
+diff --git a/crates/contextra-store/src/wal/replay.rs b/crates/contextra-store/src/wal/replay.rs
+index 18074c99f..9aa06cfd0 100644
+--- a/crates/contextra-store/src/wal/replay.rs
++++ b/crates/contextra-store/src/wal/replay.rs
+@@ -159,25 +159,13 @@ impl Wal {
+         &self,
+         file_size: u64,
+     ) -> Result<(Vec<(u64, WalEntry, u64)>, WalVersion)> {
+-        self.replay_mmap_with_size_and_version(file_size).await
+-    }
+-
+-    #[allow(dead_code)]
+-    async fn replay_mmap_with_size_and_version(
+-        &self,
+-        _file_size: u64,
+-    ) -> Result<(Vec<(u64, WalEntry, u64)>, WalVersion)> {
+-        match self.replay_mmap().await {
+-            Ok(res) => Ok(res),
+-            Err(e) => {
+-                tracing::warn!(
+-                    "WAL mmap replay failed for {:?} ({}), falling back to stream reader",
+-                    self.path,
+-                    e
+-                );
+-                self.replay_stream_with_version().await
+-            }
+-        }
++        let (entries, version) = self.replay_mmap().await?;
++        let file_size_usize = usize::try_from(file_size).unwrap_or(usize::MAX);
++        let valid_entries = entries
++            .into_iter()
++            .take_while(|(_, _, pos)| *pos <= file_size_usize as u64)
++            .collect();
++        Ok((valid_entries, version))
+     }
+ 
+     /// Replays the WAL using zero-copy memory mapping (`mmap`).

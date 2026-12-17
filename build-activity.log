@@ -1,0 +1,73 @@
+--- Craft Anything 0.6.1: a run started 2026-12-17 05:27:11 UTC ---
+05:27:11 stage Getting the builder ready…
+05:27:19 stage Building the first version…
+05:27:19 note  Reading the investigation so far…
+05:27:38 start build checklistbuild file read
+05:27:38 FAIL  build checklistbuild file read: INVALID_JSON: the tool input wasn't valid JSON (it may have been cut off). Send the call again with complete input.
+05:28:26 note  Updated its checklist
+05:29:11 start build file read: docs/SPEC.md
+05:29:11 done  build file read: docs/SPEC.md: {"lines":150,"more":true,"offset":0,"path":"docs/SPEC.md","text":"# Contextra – Master-Spezifikation (v8.1 — Unified Dual-Purpose Core)\n\n*Stand: 2026-12-16 ·
+05:29:16 start build file read: BACKLOG.md
+05:29:16 done  build file read: BACKLOG.md: {"lines":88,"more":false,"offset":0,"path":"BACKLOG.md","text":"# Contextra – Backlog\n\nOffene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Cra
+05:29:35 start build command run
+05:29:35 note  Asking permission: Run a build command
+05:29:35 done  build command run: {"command":"python3 tools/backlog.py","exit_code":0,"ran_in":"the project folder","stderr":"","stdout":"P0 B-511 contextra-store frei Befund `stor
+05:29:52 start build command run
+05:29:52 note  Asking permission: Run a build command
+05:29:52 done  build command run: {"command":"tools/cc/iso.sh cargo test","exit_code":75,"ran_in":"the project folder","stderr":"iso: nur 2364 MiB verfügbar (< 2500), nicht gestartet\n","stdout"
+05:30:11 start build file read: tools/cc/iso.sh
+05:30:11 done  build file read: tools/cc/iso.sh: {"lines":43,"more":false,"offset":0,"path":"tools/cc/iso.sh","text":"#!/usr/bin/env bash\n# Führt EIN Kommando isoliert aus, nie zwei zugleich (weitere Aufrufe
+05:30:29 start build command run
+05:30:29 note  Asking permission: Run a build command
+05:35:06 done  build command run (277 s): {"command":"ISO_MIN_FREE_MB=1500 tools/cc/iso.sh cargo check","exit_code":0,"ran_in":"the project folder","stderr":" Checking contextra-types v0.1.0 (/home/f
+05:35:06 start build file read: docs/SPEC.md
+05:35:06 done  build file read: docs/SPEC.md: {"lines":120,"more":true,"offset":150,"path":"docs/SPEC.md","text":"\n- **R-1 Zero-Panic & kein stilles Verwerfen (`D-85`, `D-93`, `D-204`):** **Ist (Verifizier
+05:35:52 start build command run
+05:35:52 note  Asking permission: Run a build command
+05:42:20 FAIL  build command run (388 s): The operation was cancelled.
+05:42:20 note  Stopped.
+05:42:20 note  The builder's turn ended (186195 tokens in, 619 out)
+05:42:20 stage Paused.
+--- Craft Anything 0.6.1: a run started 2026-12-17 05:42:20 UTC ---
+05:42:20 stage Getting the builder ready…
+05:42:28 stage Building the first version…
+05:42:28 note  Reading the investigation so far…
+05:42:30 ERROR Gemini (Google AI Studio): Gemini answered 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+05:42:30 ERROR The service is having trouble. Try again soon, or use another backend.
+05:42:30 note  The builder's turn ended (0 tokens in, 0 out)
+05:42:30 stage The builder stopped (Gemini (Google AI Studio): Gemini answered 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later). Picking up where it left off…
+05:43:16 start build file read: tools/README.md
+05:43:16 done  build file read: tools/README.md: {"lines":100,"more":true,"offset":0,"path":"tools/README.md","text":"# Werkzeuge für Contextra (`tools/`)\n\nEin Einstieg für alles: `tools/ctx.py`. Ohne Argume
+05:43:28 note  Stopped.
+05:43:28 note  The builder's turn ended (31264 tokens in, 32 out)
+05:43:28 stage Paused.
+--- Craft Anything 0.6.1: a run started 2026-12-17 05:43:28 UTC ---
+05:43:28 stage Getting the builder ready…
+05:43:29 stage Building the first version…
+05:43:29 note  Reading the investigation so far…
+05:43:43 note  Updated its checklist
+05:44:02 start build command run
+05:44:02 note  Asking permission: Run a build command
+05:44:05 done  build command run (2 s): {"command":"python3 tools/bench/bench_doctor.py","exit_code":0,"ran_in":"the project folder","stderr":"","stdout":"=== Contextra Hardware- & Messumgebungs-Diagn
+05:44:31 start build command run
+05:44:31 note  Asking permission: Run a build command
+05:44:38 done  build command run (6 s): {"command":"python3 tools/ctx.py checks","exit_code":0,"ran_in":"the project folder","stderr":"erasure gates: 422 Dateien, 0 Verstöße, 0 Altlasten in der Baseli
+05:45:24 start build command run
+05:45:24 note  Asking permission: Run a build command
+05:45:32 done  build command run (8 s): {"command":"ISO_MIN_FREE_MB=1500 tools/cc/iso.sh cargo test -p contextra-types","exit_code":101,"ran_in":"the project folder","stderr":" Compiling contextra-t
+05:45:33 ERROR Gemini (Google AI Studio): Gemini answered 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+05:45:33 ERROR The service is having trouble. Try again soon, or use another backend.
+05:45:33 note  The builder's turn ended (136597 tokens in, 277 out)
+05:45:33 stage The builder stopped (Gemini (Google AI Studio): Gemini answered 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later). Picking up where it left off…
+05:46:58 start build command run
+05:46:58 note  Asking permission: Run a build command
+05:47:00 done  build command run (2 s): {"command":"ISO_MIN_FREE_MB=1500 tools/cc/iso.sh cargo test -p contextra-types --test integration","exit_code":101,"ran_in":"the project folder","stderr":" F
+05:47:01 ERROR Gemini (Google AI Studio): Gemini answered 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+05:47:01 ERROR The service is having trouble. Try again soon, or use another backend.
+05:47:01 note  The builder's turn ended (40440 tokens in, 47 out)
+05:47:01 stage The builder stopped (Gemini (Google AI Studio): Gemini answered 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later). Picking up where it left off…
+05:48:03 ERROR Gemini (Google AI Studio): Gemini answered 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+05:48:03 ERROR The service is having trouble. Try again soon, or use another backend.
+05:48:03 note  The builder's turn ended (0 tokens in, 0 out)
+05:48:03 stage The builder stopped (Gemini (Google AI Studio): Gemini answered 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later). Picking up where it left off…
+05:48:30 stage Paused.
