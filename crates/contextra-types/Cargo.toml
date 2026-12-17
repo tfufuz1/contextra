@@ -20,7 +20,7 @@ default = []
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-ahash = { workspace = true, features = ["serde"] }
+twox-hash = { workspace = true, features = ["xxhash64"] }
 crc32fast = { workspace = true }
 blake3 = { workspace = true }
 

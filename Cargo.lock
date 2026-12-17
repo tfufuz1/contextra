@@ -737,7 +737,6 @@ dependencies = [
 name = "contextra-types"
 version = "0.1.0"
 dependencies = [
- "ahash",
  "blake3",
  "crc32fast",
  "criterion",
@@ -745,6 +744,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "twox-hash",
 ]
 
 [[package]]

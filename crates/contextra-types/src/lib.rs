@@ -15,7 +15,7 @@
 //! `contextra-types` ist ein fundamentales Ring-0-Workspace-Mitglied.
 //!
 //! **Abhängigkeiten (ausgehend):**
-//! - Reines Rust mit Basis-Bibliotheken: `serde`, `serde_json`, `ahash`, `blake3`, `thiserror`.
+//! - Reines Rust mit Basis-Bibliotheken: `serde`, `serde_json`, `twox-hash`, `blake3`, `thiserror`.
 //! - Keine Abhängigkeiten zu anderen Contextra-Crates.
 //!
 //! **Wird eingebunden von (eingehend):**

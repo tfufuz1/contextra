@@ -7,21 +7,23 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 
-const SEED_0: u64 = 0x243F_6A88_85A3_08D3;
-const SEED_1: u64 = 0x1319_8A2E_0370_7344;
-const SEED_2: u64 = 0xA409_3822_299F_31D0;
-const SEED_3: u64 = 0x082E_FA98_EC4E_6C89;
+/// Fester Seed des Hashers (Pi-Nachkommastellen, nie ändern: bestimmt die Iterationsreihenfolge).
+const SEED: u64 = 0x243F_6A88_85A3_08D3;
 
-/// Deterministischer `BuildHasher` über `ahash` mit fest eingebautem Seed (`D-185`).
+/// Deterministischer `BuildHasher` über XXH64 mit fest eingebautem Seed (`D-185`).
+///
+/// XXH64 ist plattformunabhängig spezifiziert. Anders als `ahash` hängt die Ausgabe nicht
+/// von Ziel-Features wie `+aes` ab, die Iterationsreihenfolge bleibt auf jeder Zielplattform
+/// und in jedem Build gleich (`S4`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DetBuildHasher;
 
 impl BuildHasher for DetBuildHasher {
-    type Hasher = ahash::AHasher;
+    type Hasher = twox_hash::XxHash64;
 
     #[inline]
     fn build_hasher(&self) -> Self::Hasher {
-        ahash::RandomState::with_seeds(SEED_0, SEED_1, SEED_2, SEED_3).build_hasher()
+        twox_hash::XxHash64::with_seed(SEED)
     }
 }
 
@@ -42,6 +44,17 @@ pub type DetSet<T> = HashSet<T, DetBuildHasher>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Goldene Reihenfolge: bricht, sobald sich Hash oder Seed ändern.
+    #[test]
+    fn det_hasher_liefert_feste_werte() {
+        let a = DetBuildHasher.hash_one("contextra");
+        assert_eq!(a, DetBuildHasher.hash_one("contextra"));
+        assert_eq!(
+            a, 0x55d9_e12d_4474_6ac6,
+            "Hash oder Seed haben sich geändert"
+        );
+    }
 
     fn collect_sample() -> String {
         let mut map: DetMap<String, u32> = DetMap::default();
