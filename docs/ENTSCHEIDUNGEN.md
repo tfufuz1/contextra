@@ -30,6 +30,7 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-203`](entscheidungen/D-203-eu-compliance-subject-dek-und-audit.md) | EU-Compliance-Konvergenz: Subject-DEK CryptoShred, zweistufiges verify-erased, Audit-Log und CRA |
 | [`D-204`](entscheidungen/D-204-adaptive-regelung-und-ffi-haertung.md) | Korrigierte Adaptive Regelung, Thread-Topologie, P0-Coalescing und gehärtete C-ABI |
 | [`D-205`](entscheidungen/D-205-relationen-in-der-engine.md) | Relationen, Ableitungskaskade und Pfadsuche in der Engine |
+| [`D-206`](entscheidungen/D-206-types-spec-angleichung.md) | Angleichung SPEC und `contextra-types` (DocId, Fehlerklassen, Fusionsgewichte, StepFloor) |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
