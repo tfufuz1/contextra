@@ -245,7 +245,7 @@ impl From<&ContextraError> for ContextraErrorDto {
             },
             ContextraError::Json(json_err) => Self {
                 kind: "Json".to_string(),
-                message: json_err.to_string(),
+                message: crate::error::json_error_summary(json_err),
                 details: None,
             },
             ContextraError::Crypto(msg) => Self {

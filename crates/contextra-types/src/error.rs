@@ -416,8 +416,9 @@ pub enum ContextraError {
     #[error("Serialization error: {0}")]
     Serialization(Box<str>),
 
-    /// JSON processing error wrapper.
-    #[error("JSON error: {0}")]
+    /// JSON processing error wrapper. Die Anzeige enthält nur Fehlerklasse und Position, nie
+    /// Eingabewerte (`invalid type: string "…"` würde Nutzdaten in Logs und DTOs tragen, S9).
+    #[error("JSON error: {}", json_error_summary(.0))]
     Json(#[from] serde_json::Error),
 
     /// Cryptographic operation error.
@@ -653,6 +654,18 @@ impl From<HnswDeletionError> for ContextraError {
     fn from(err: HnswDeletionError) -> Self {
         Self::GraphRepairFailed(Box::new(err))
     }
+}
+
+/// Fasst einen `serde_json`-Fehler ohne Eingabewerte zusammen: Klasse, Zeile und Spalte.
+pub(crate) fn json_error_summary(err: &serde_json::Error) -> String {
+    use serde_json::error::Category;
+    let klasse = match err.classify() {
+        Category::Io => "io",
+        Category::Syntax => "syntax",
+        Category::Data => "data",
+        Category::Eof => "unexpected end of input",
+    };
+    format!("{klasse} error at line {} column {}", err.line(), err.column())
 }
 
 impl ContextraError {
@@ -1128,6 +1141,14 @@ mod tests {
     /// # Anti-Mirroring
     /// `"JSON error:"` is a hand-written known-stable string; not derived from the format macro.
     #[test]
+    fn json_fehler_enthaelt_keine_eingabewerte() {
+        let err = serde_json::from_str::<u64>("\"geheimer-wert\"").unwrap_err();
+        assert!(err.to_string().contains("geheimer-wert"), "Annahme zu serde_json");
+        let mf: ContextraError = err.into();
+        assert!(!mf.to_string().contains("geheimer-wert"), "{mf}");
+    }
+
+    #[test]
     fn test_json_error_message_preserved() {
         let sentinel_json = "{\"key\": }"; // Valid JSON prefix, invalid tail
         let json_err = serde_json::from_str::<serde_json::Value>(sentinel_json).unwrap_err();
@@ -1139,8 +1160,8 @@ mod tests {
         let display = mf_err.to_string();
         // Message from the JSON parser must survive in the output
         assert!(
-            display.contains(&original_msg) || display.contains("expected value"),
-            "Json error detail must be preserved. Display: {:?}, original: {:?}",
+            display.contains("syntax error at line 1"),
+            "Json error class and position must be preserved. Display: {:?}, original: {:?}",
             display,
             original_msg
         );
