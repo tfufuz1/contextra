@@ -389,7 +389,8 @@ impl FilteredIndex for HnswIndex {
                 got: query.len(),
             });
         }
-        crate::distance::validate_vector(query).map_err(|e| AcornError::Internal(e.to_string()))?;
+        crate::distance::validate_index_vector(query)
+            .map_err(|e| AcornError::Internal(e.to_string()))?;
 
         let _layout = self.inner.hot.layout_lock.read();
         let gamma = usize::try_from(gamma).unwrap_or(usize::MAX);

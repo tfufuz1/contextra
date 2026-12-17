@@ -385,7 +385,7 @@ impl HnswIndex {
     /// Synchroner Insert-Pfad für `VectorIndex` (Ring 0, ohne `.await`).
     pub(crate) fn insert_sync(&self, id: ChunkSlot, embedding: &[f32]) -> Result<()> {
         self.ensure_valid_config()?;
-        crate::distance::validate_vector(embedding)?;
+        crate::distance::validate_index_vector(embedding)?;
         let _guard = self.inner.hot.write_mutex.lock();
         self.inner.do_insert(id, embedding, 1)
     }
@@ -436,7 +436,7 @@ impl HnswIndex {
                 actual: req.query.len(),
             });
         }
-        crate::distance::validate_vector(req.query)?;
+        crate::distance::validate_index_vector(req.query)?;
 
         if req.k == 0 || req.allowed.is_empty() {
             return Ok(());

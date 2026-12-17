@@ -644,6 +644,8 @@ impl VectorWriter {
                 slot.0, self.work.covered
             )));
         }
+        // Vor jeder Zustandsänderung: ein abgelehnter erster Insert legt sonst die Dimension fest.
+        crate::distance::validate_index_vector(vector)?;
         let flat = match self.work.flat.as_mut() {
             Some(f) => f,
             None => self

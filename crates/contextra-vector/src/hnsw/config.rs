@@ -60,7 +60,7 @@ impl Default for HnswConfig {
 
 /// Validates that a vector is non-empty and contains no NaN or Infinite values.
 pub(super) fn validate_vector(vec: &[f32]) -> Result<()> {
-    crate::distance::validate_vector(vec)
+    crate::distance::validate_index_vector(vec)
 }
 
 /// Largest supported `m`: layer 0 holds `2 * m` neighbors and its length is stored as `u8`.

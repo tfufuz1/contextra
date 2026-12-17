@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use roaring::RoaringBitmap;
 
-use crate::distance::{compute_distance_trusted, try_dot_product_u8, validate_vector};
+use crate::distance::{compute_distance_trusted, try_dot_product_u8, validate_index_vector};
 use crate::error::{Result, VectorError};
 use crate::types::{ChunkSlot, DistanceMetric};
 
@@ -127,7 +127,8 @@ fn sq8_distance(metric: DistanceMetric, q: &Query, code: &[u8], x: Sq8Params) ->
         contextra_simd::KernelMetric::Euclidean => q.norm_sq - 2.0 * dot + x.norm_sq,
         contextra_simd::KernelMetric::DotProduct => -dot,
         contextra_simd::KernelMetric::Cosine => {
-            let denom = (q.norm_sq * x.norm_sq).sqrt();
+            // Getrennte Wurzeln: das Produkt zweier Normquadrate läuft in `f32` über.
+            let denom = q.norm_sq.sqrt() * x.norm_sq.sqrt();
             if denom <= f32::EPSILON {
                 1.0
             } else {
@@ -272,7 +273,7 @@ impl FlatIndex {
                 actual: vector.len(),
             });
         }
-        validate_vector(vector)?;
+        validate_index_vector(vector)?;
         if slot.0 > self.next_slot.saturating_add(MAX_SLOT_GAP) {
             return Err(VectorError::InvalidInput(format!(
                 "slot {} liegt mehr als {MAX_SLOT_GAP} hinter dem höchsten Slot {}",
@@ -434,7 +435,7 @@ impl FlatIndex {
     ) -> Result<()> {
         out.clear();
         self.check_dimension(query)?;
-        validate_vector(query)?;
+        validate_index_vector(query)?;
 
         if k == 0 || allowed.is_empty() || self.is_empty() || min_slot >= self.next_slot {
             return Ok(());

@@ -38,6 +38,29 @@ pub fn validate_vector(vec: &[f32]) -> Result<()> {
     }
 }
 
+/// Größte zulässige Summe `n · max|xᵢ|²`, geteilt durch `f32::MAX`.
+///
+/// Der größte Zwischenwert der Suchpfade ist die euklidische SQ8-Grobdistanz
+/// `‖q‖² − 2·q̂·x̂ + ‖x̂‖²` mit Betrag ≤ `20 · n · max|xᵢ|²`; 32 lässt Raum für Rundung (B-353).
+const MAGNITUDE_HEADROOM: f64 = 32.0;
+
+/// Prüft einen Vektor oder eine Anfrage an der Index-Grenze: endlich und so klein, dass keine
+/// Norm, kein Skalarprodukt und kein SQ8-Term in `f32` überläuft (B-353).
+///
+/// Zulässig ist `|xᵢ| ≤ √(f32::MAX / (32·n))`, bei 1536 Dimensionen etwa `8e16`.
+pub(crate) fn validate_index_vector(vec: &[f32]) -> Result<()> {
+    validate_vector(vec)?;
+    let max_abs = f64::from(vec.iter().fold(0.0f32, |m, x| m.max(x.abs())));
+    #[expect(clippy::cast_precision_loss, reason = "Schranke, Rundung unerheblich")]
+    let n = vec.len() as f64;
+    if max_abs * max_abs * n * MAGNITUDE_HEADROOM > f64::from(f32::MAX) {
+        return Err(VectorError::InvalidInput(
+            "vector magnitude would overflow f32 distance computation".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Kernel-Selektor zur Metrik. `DistanceMetric` ist `#[non_exhaustive]`: eine unbekannte
 /// Variante ist ein Fehler und wird nie still auf einen anderen Kernel abgebildet.
 #[inline]

@@ -24,6 +24,8 @@ mod mmap_malformed_data_test;
 mod mmap_open_mode_test;
 #[path = "nan_validation_test.rs"]
 mod nan_validation_test;
+#[path = "overflow_guard.rs"]
+mod overflow_guard;
 #[path = "pread_path_test.rs"]
 mod pread_path_test;
 #[path = "proptest_distance_quantize.rs"]
