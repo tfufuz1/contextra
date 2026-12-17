@@ -94,6 +94,12 @@ pub(crate) fn validate_write(
                     format!("Chunk {idx}: Vektor enthält NaN oder Infinity").into(),
                 ));
             }
+            // Die Collection nutzt Cosine: der Nullvektor hat keine Richtung (V2).
+            if vec.iter().all(|v| *v == 0.0) {
+                return Err(ContextraError::InvalidInput(
+                    format!("Chunk {idx}: Nullvektor ist unter Cosine ungültig").into(),
+                ));
+            }
         }
     }
     Ok(())

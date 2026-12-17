@@ -389,7 +389,7 @@ impl FilteredIndex for HnswIndex {
                 got: query.len(),
             });
         }
-        crate::distance::validate_index_vector(query)
+        crate::distance::validate_for_metric(self.inner.cold.config.distance_metric, query)
             .map_err(|e| AcornError::Internal(e.to_string()))?;
 
         let _layout = self.inner.hot.layout_lock.read();

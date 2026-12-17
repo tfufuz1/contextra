@@ -61,6 +61,18 @@ pub(crate) fn validate_index_vector(vec: &[f32]) -> Result<()> {
     Ok(())
 }
 
+/// Wie [`validate_index_vector`], zusätzlich metrikabhängig: Der Nullvektor hat unter `Cosine`
+/// keine Richtung (Distanz undefiniert) und wird abgelehnt, nie still als Distanz 1.0 gewertet.
+pub(crate) fn validate_for_metric(metric: DistanceMetric, vec: &[f32]) -> Result<()> {
+    validate_index_vector(vec)?;
+    if metric == DistanceMetric::Cosine && vec.iter().all(|x| *x == 0.0) {
+        return Err(VectorError::InvalidInput(
+            "Nullvektor hat unter Cosine keine Richtung".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Kernel-Selektor zur Metrik. `DistanceMetric` ist `#[non_exhaustive]`: eine unbekannte
 /// Variante ist ein Fehler und wird nie still auf einen anderen Kernel abgebildet.
 #[inline]

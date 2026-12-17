@@ -143,3 +143,29 @@ proptest! {
         }
     }
 }
+
+/// V2: Der Nullvektor hat unter Cosine keine Richtung. Insert und Anfrage werden abgelehnt,
+/// statt still Distanz 1.0 zu liefern; Euclidean und DotProduct bleiben unberührt.
+#[test]
+fn cosine_lehnt_nullvektor_ab() {
+    let zero = vec![0.0f32; DIM];
+    let mut cos = FlatIndex::new(DIM, DistanceMetric::Cosine).unwrap();
+    assert!(matches!(
+        cos.insert(ChunkSlot(0), &zero),
+        Err(VectorError::InvalidInput(_))
+    ));
+    cos.insert(ChunkSlot(1), &[1.0; DIM]).unwrap();
+    assert!(matches!(
+        cos.search(&zero, 1, &RoaringBitmap::from_iter([1u32])),
+        Err(VectorError::InvalidInput(_))
+    ));
+    let mut w = writer_with(DistanceMetric::Cosine, false);
+    assert!(matches!(
+        w.insert(ChunkSlot(500), &zero),
+        Err(VectorError::InvalidInput(_))
+    ));
+    for m in [DistanceMetric::Euclidean, DistanceMetric::DotProduct] {
+        let mut f = FlatIndex::new(DIM, m).unwrap();
+        f.insert(ChunkSlot(0), &zero).unwrap();
+    }
+}

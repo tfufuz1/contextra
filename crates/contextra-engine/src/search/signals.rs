@@ -96,7 +96,8 @@ pub fn run_vector_signal(
             })
             .collect(),
         // Falsche Dimension oder ungültiger Vektor: kein Treffer, Signal als degradiert melden.
-        Err(_) => {
+        Err(e) => {
+            tracing::warn!(error = %e, "Vektorsignal übersprungen, Anfrage ungültig");
             return SignalOutput {
                 hits: Vec::new(),
                 degraded: true,
