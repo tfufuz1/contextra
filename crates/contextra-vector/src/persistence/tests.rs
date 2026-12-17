@@ -313,9 +313,11 @@ fn test_v2_save_load_roundtrip_preserves_per_dim_calibration() -> Result<()> {
     };
     let index = HnswIndex::try_new(config.clone())?;
 
-    let vectors: Vec<[f32; 2]> = (0..60u32)
+    let mut vectors: Vec<[f32; 2]> = (0..60u32)
         .map(|i| [(i as f32) / 59.0, (i as f32) * 1000.0 / 59.0])
         .collect();
+    // Cosine lehnt den Nullvektor ab; die Spanne min 0 / max 1 bleibt erhalten.
+    vectors[0] = [0.0, 0.001];
     let samples: Vec<&[f32]> = vectors.iter().map(|v| v.as_slice()).collect();
     index.install_quantizer_for_test(&samples);
     for (i, v) in vectors.iter().enumerate() {
