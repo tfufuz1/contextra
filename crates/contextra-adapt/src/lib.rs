@@ -21,5 +21,8 @@ pub mod drift;
 
 #[cfg(feature = "bandit")]
 pub mod bandit;
+#[cfg(feature = "flow-thompson")]
+pub mod flow_thompson;
+
 #[cfg(feature = "offpolicy")]
 pub mod offpolicy;

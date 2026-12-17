@@ -28,5 +28,7 @@ drift = ["lyapunov"]
 offpolicy = []
 # LinUCB-Kontext-Bandit (Sherman-Morrison, Diagonal; reine Berechnung).
 bandit = []
+# Flow-Corrected Thompson Sampling (braucht den Schattenmodus).
+flow-thompson = ["shadow-mode"]
 
 [dependencies]
