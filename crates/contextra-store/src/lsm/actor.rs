@@ -1059,7 +1059,12 @@ impl WalWriterActorCtx {
         if self.durability_mode == DurabilityMode::Buffered {
             if let Some(file) = self.seg_file.as_ref() {
                 let failed = match file.sync_all() {
-                    Ok(()) => self.io.vfs().sync_dir(&self.data_dir).err().map(|e| e.to_string()),
+                    Ok(()) => self
+                        .io
+                        .vfs()
+                        .sync_dir(&self.data_dir)
+                        .err()
+                        .map(|e| e.to_string()),
                     Err(e) => Some(e.to_string()),
                 };
                 if let Some(err) = failed {
