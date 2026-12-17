@@ -6,7 +6,7 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | --- | --- |
 | [`D-180`](entscheidungen/D-180-physical-ai.md) | Dual-Purpose-Architektur: DSGVO-RAG und Physical AI auf einem Kern |
 | [`D-181`](entscheidungen/D-181-entscheidungsregister.md) | Entscheidungsregister als Einzeldokumente |
-| [`D-182`](entscheidungen/D-182-publikationsprotokoll.md) | Publikation und Aufräumen von Segmentdateien (nur alter Kern, ersetzt durch `D-207`) |
+| [`D-182`](entscheidungen/D-182-publikationsprotokoll.md) | Publikation und Aufräumen von Segmentdateien (gilt für den heutigen Kern; nur bei Neubau ersetzt durch `D-207`) |
 | [`D-183`](entscheidungen/D-183-stromausfall-gate.md) | Stromausfall-Gate mit Verlustprüfung |
 | [`D-184`](entscheidungen/D-184-kaltstart-und-speicher.md) | Kaltstart und Speicherspitze: messen, dann Vollscan entfernen |
 | [`D-185`](entscheidungen/D-185-deterministisches-hashing.md) | Deterministisches Hashing |
@@ -31,7 +31,7 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-204`](entscheidungen/D-204-adaptive-regelung-und-ffi-haertung.md) | Korrigierte Adaptive Regelung, Thread-Topologie, P0-Coalescing und gehärtete C-ABI |
 | [`D-205`](entscheidungen/D-205-relationen-in-der-engine.md) | Relationen, Ableitungskaskade und Pfadsuche in der Engine |
 | [`D-206`](entscheidungen/D-206-types-spec-angleichung.md) | Angleichung SPEC und `contextra-types` (DocId, Fehlerklassen, Fusionsgewichte, StepFloor) |
-| [`D-207`](entscheidungen/D-207-store-kern.md) | **Speicherkern:** ein Wert-Log als Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Indizes als Cache |
+| [`D-207`](entscheidungen/D-207-store-kern.md) | **Speicherkern:** heutigen Kern zuerst abnehmen, dann härten oder neu bauen. Zielentwurf: ein Wert-Log als Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Indizes als Cache |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 

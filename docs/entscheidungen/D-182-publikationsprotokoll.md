@@ -1,6 +1,6 @@
 # D-182 — Publikation und Aufräumen von Segmentdateien
 
-**Status:** Ersetzt durch `D-207`. Gilt nur noch für den alten Kern (Format 8), bis Welle 3 ihn entfernt · **SPEC:** §5.1
+**Status:** Gilt für den heutigen Kern (Format 8). Wird nur ersetzt, wenn die Abnahme nach `D-207` Abschnitt 1.5 zum Neubau führt · **SPEC:** §5.1
 
 **Was sich ändert:** Im neuen Kern gibt es kein Manifest, kein `staging/` und kein `flush_mutex`. Dateien mit einmaligen Namen werden gesichert und erst durch den Superblock sichtbar (`D-207` Abschnitt 3.7.3). Das Aufräumen nach Option B (Verzeichnis minus Referenzen) bleibt als Idee erhalten.
 
@@ -20,4 +20,4 @@ Ein Merge schrieb seine Ausgabe früher direkt ins Datenverzeichnis. Ein gleichz
 
 ## Abnahme
 - Regressionstests oben bleiben grün.
-- Der Soak mit 100.000 Dokumenten (`B-40`) läuft auf dem neuen Kern, nicht mehr auf diesem.
+- Der Soak mit 100.000 Dokumenten (`B-40`) läuft in der Abnahme auf diesem Kern (`B-539`, AB-4).

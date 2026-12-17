@@ -8,33 +8,32 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Richtung (`D-207`)
 
-Der Speicherkern wird neu gebaut. Verbindlich sind Formate, Signaturen und Gates in [`D-207`](../../docs/entscheidungen/D-207-store-kern.md). Der neue Kern wächst hinter dem Feature `kern9` (Vorgabe aus) neben dem alten. Der alte Kern bekommt bis zu seiner Entfernung (`B-537`) nur Korrekturen gegen Datenverlust.
+Der heutige Kern wird zuerst abgenommen (`B-539`, [`D-207`](../../docs/entscheidungen/D-207-store-kern.md) Abschnitt 1.5). Besteht er, wird er gehärtet, und `B-527`, `B-529` bis `B-538` entfallen. Führt die Abnahme zum Neubau, wächst der neue Kern hinter dem Feature `kern9` (Vorgabe aus) neben dem alten.
 
-**Vor dem ersten Produktions-Commit** liegen M1, M4 und M7 vor (Backlog `contextra-bench`). Treffen zwei der drei Abbruchpunkte aus `D-207` Abschnitt 1.5 zu, werden `B-529` bis `B-537` durch den Rückfall F1 ersetzt.
-
-## Offen
+**Bis dahin entsteht kein Code für Format 9.** Im heutigen Kern sind Korrekturen für Befunde der Abnahme erlaubt, keine neuen Funktionen und keine Formatänderung.
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-527` | P1 | **Welle 0:** Codecs ohne I/O für Superblock, Segmentkopf, Frame, Record, Schlüssellauf und Checkpoint; Golden-Dateien; je Format ein Fuzzer. | — | `D-207` | Soll |
-| `B-528` | P1 | **Welle 0:** Absturz-Testrahmen: `FaultFs` mit Sektor- und Reihenfolgemodell, Byte-Enumeration über Log und Superblock, LazyFS-Läufer mit Bestätigungsprotokoll (M2). Einmal rot zeigen (`R-12`). | — | `D-183`, `D-207` | Soll |
-| `B-529` | P1 | **Welle 1:** Log-Segmente, Commit-Thread, Schreibspuren P0–P3, `CommitTicket`, Dokument-OCC, Idempotenztabelle. | `B-527`, `B-528`, `B-1060`, `B-1061`, `B-1062`, `B-1063`, `B-1064` | `D-187`, `D-207` | Soll |
+| `B-539` | P1 | **Abnahme des heutigen Kerns:** AB-1 bis AB-6 aus `D-207` Abschnitt 1.5 auf einem festen Commit mit Release-Binary und echtem `fsync`. Reihenfolge: AB-1, AB-2, AB-3, AB-4, dann AB-5 und AB-6. Das Ergebnis je Prüfung und die daraus folgende Zeile der Entscheidungsregel kommen in `D-207`. | `B-528`, `B-1060`, `B-1066`, `B-1101` | `D-183`, `D-207` | Ungeprüft |
+| `B-527` | P1 | **Welle 0:** Codecs ohne I/O für Superblock, Segmentkopf, Frame, Record, Schlüssellauf und Checkpoint; Golden-Dateien; je Format ein Fuzzer. | `B-539` (Neubau) | `D-207` | Soll |
+| `B-528` | P1 | **Stufe S0, für beide Wege:** Absturz-Testrahmen: LazyFS-Läufer mit Bestätigungsprotokoll (M2) und `FaultFs` mit Sektor- und Reihenfolgemodell, zuerst für den heutigen Kern; Byte-Enumeration über Superblock nur bei Neubau. Einmal rot zeigen (`R-12`). | `B-901` | `D-183`, `D-207` | Soll |
+| `B-529` | P1 | **Welle 1:** Log-Segmente, Commit-Thread, Schreibspuren P0–P3, `CommitTicket`, Dokument-OCC, Idempotenztabelle. | `B-527`, `B-528`, `B-539` (Neubau) | `D-187`, `D-207` | Soll |
 | `B-530` | P1 | **Welle 1:** Zeigertabelle, Schlüssel-Läufe (höchstens vier Deltas und eine Basis), leihender Cursor, `log_scan`. | `B-529` | `D-207` | Soll |
 | `B-531` | P1 | **Welle 1:** `StoreView`, Snapshots mit Ablaufzeit, Lesepfad mit `O_DIRECT` über S3-FIFO, große Records am Cache vorbei. | `B-201`, `B-530` | `D-196`, `D-207` | Soll |
 | `B-532` | P1 | **Welle 1:** Checkpoint und Superblock, `DurableFileWitness`, Öffnen, Regel für das Log-Ende, kaltes Neuladen nach Sync-Fehlern, Herunterfahren. | `B-530` | `D-183`, `D-199`, `D-207` | Soll |
-| `B-533` | P1 | **Welle 1:** `RankedMutex` und `LockScope` mit Prüfung zur Übersetzungszeit, Compile-Fail-Tests. | — | `D-207` | Soll |
+| `B-533` | P1 | **Welle 1:** `RankedMutex` und `LockScope` mit Prüfung zur Übersetzungszeit, Compile-Fail-Tests. | `B-539` (Neubau) | `D-207` | Soll |
 | `B-534` | P1 | **Welle 2:** Umlagern, Zusammenführen, Aufteilen bei `MAX_FILE_BYTES`, `RESERVE`, CoW-Ablehnung, `BudgetLedger` mit Reservierungstyp, I/O-Grenze, Zähler und Tagesbudget für physisch geschriebene Bytes. | `B-201`, `B-531`, `B-532`, `B-100` | `D-192`, `D-201`, `D-207` | Soll |
 | `B-535` | P1 | **Welle 2:** Ein Löschlauf mit Löschsatz, DEK-Widerruf, Umlagern, zwei Checkpoints, Abschluss und Nachweis; Löschfrist; zweistufiges `verify-erased`; Record-Verschlüsselung mit Key-Commitment. | `B-300`, `B-303`, `B-534` | `D-193`, `D-197`, `D-203`, `D-207` | Soll |
 | `B-50c` | P2 | Test auf einem echten, kleinen, vollen `ext4`: Lesen und Löschen gehen, danach nimmt der Store wieder Schreibvorgänge an (RT-03). | `B-534` | `D-192`, `D-207` | Soll |
 | `B-536` | P2 | **Welle 3:** Index-Cache: Dateien der Art 4 mit `covered_seq` und `fingerprint`, Umsetzung des Ports `IndexCache`, Öffnen trotz fehlender oder defekter Datei. | `B-152`, `B-532` | `D-184`, `D-207` | Soll |
 | `B-537` | P2 | **Welle 3:** Umschalten, dann alten Kern, `StorageEngine`-Umsetzung, Feature `kern9` sowie `ahash`, `rand` und `tokio` entfernen. Im selben Commit `capabilities.toml`, `deny.toml`, `docs_consistency` (K8), `erasure_gates` und Workspace-Karte nachziehen. | `B-535`, `B-536`, `B-713` | `D-194`, `D-207` | Soll |
-| `B-40` | P2 | Dauerlauf auf dem neuen Kern: 100.000 Dokumente, öffnen, `doctor`, zehnmal ohne Befund; `dm-log-writes`; 1.000 harte Stromtrennungen für die Feldfreigabe. | `B-537` | `D-195`, `D-207` | Soll |
+| `B-40` | P2 | Dauerlauf auf dem Kern, der nach `B-539` bleibt (bei Neubau nach `B-537`): 100.000 Dokumente, öffnen, `doctor`, zehnmal ohne Befund; `dm-log-writes`; 1.000 harte Stromtrennungen für die Feldfreigabe. | `B-539` | `D-195`, `D-207` | Soll |
 | `B-538` | P3 | Latest-Value-Register: letzter Wert je Register ohne Verlauf, Teil des Checkpoints, Lesen ohne Plattenzugriff. | `B-532` | `D-207` | Soll |
 | `B-53h` | P4 | `API.md` ist veraltet: entfernen und auf Rustdoc verweisen, sobald der neue Kern aktiv ist. | `B-537` | `D-119` | Statisch geprüft |
 
-## Durch `D-207` abgelöst
+## Abhängig vom Ergebnis der Abnahme
 
-Diese Kennungen sind nicht erledigt, sondern im neuen Kern anders gelöst. Im alten Kern werden sie nicht mehr bearbeitet.
+Diese Kennungen sind nicht erledigt. Bei Neubau löst sie der neue Kern. Bei Härten werden sie wieder als Aufgaben des heutigen Kerns aufgenommen; `B-511` wird schon in der Abnahme bearbeitet.
 
 - **B-511** (Manifest nennt eine fehlende Datei, 100.000 Dokumente) → `B-532`, Nachweis `B-40`. **Der Fehler besteht im alten Kern weiter** und ist nicht vollständig reproduziert. Zwei Wege sind geschlossen: Aufräumen vor `attach_manifest` (Tests `b511_boot_drain_*`) und ein vor dem `flush_mutex` gelesener Namensstand (Test `b511_commit_window_reads_pending_names_under_flush_mutex`). Folge ist ein verweigertes Öffnen, kein stiller Verlust.
 - **B-501** (`O_DIRECT`-Rest) → `B-531`. **B-513**, **B-516** (Dateigrenze, Reserve, Budget, Schreibverstärkung) → `B-534`. **B-514** (Poison, Herunterfahren) → `B-532`.

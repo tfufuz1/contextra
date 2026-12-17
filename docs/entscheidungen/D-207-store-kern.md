@@ -1,8 +1,8 @@
 # D-207 — Speicherkern: ein Log, ein Schlüsselindex, ein Publikationspunkt
 
-**Status:** Angenommen, 2026-12-17, Umsetzung in vier Wellen (`B-527` bis `B-538`) · **Ersetzt:** `D-182`, `D-184` (Stufen 3 und 4) · **Ändert:** `D-183`, `D-187`, `D-188`, `D-192`, `D-193`, `D-195`, `D-196`, `D-197`, `D-199`, `D-200`, `D-201`, `D-202`, `D-203` · **SPEC:** §2.5, §4, §5, §9, §10, Anhang A
+**Status:** Zielentwurf angenommen 2026-12-17, **Umsetzung bedingt**: Erst wird der heutige Kern abgenommen (Abschnitt 1.5, `B-539`), dann fällt die Wahl zwischen Härten und Neubau · **Ersetzt bei Neubau:** `D-182`, `D-184` (Stufen 3 und 4) · **Ändert:** `D-183`, `D-187`, `D-188`, `D-192`, `D-193`, `D-195`, `D-196`, `D-197`, `D-199`, `D-200`, `D-201`, `D-202`, `D-203` · **SPEC:** §2.5, §4, §5, §9, §10, Anhang A
 
-**Kurzfassung.** `contextra-store` bekommt einen neuen Kern: ein anfügendes Wert-Log als einzige Wahrheit, darüber ein kleiner Schlüsselindex mit Zeigern ins Log und genau ein Publikationspunkt (Superblock). Textindex, Vektorindex und Metadaten werden zu Cache-Dateien, die aus dem Log neu entstehen können. Damit entfallen doppelte Speicherung, doppelte Verdichtung und doppelte Löschung. Der heutige Kern bleibt bis zur Umschaltung in Welle 3 im Produkt; es gibt keinen Code in diesem Dokument, nur Verträge.
+**Kurzfassung.** Dieses Dokument legt fest, wie ein neuer Kern von `contextra-store` aussähe und wann er gebaut wird. Der heutige Kern wurde nach dem letzten großen Messlauf in 100 Commits umgebaut und in dieser Form nie vollständig geprüft. Deshalb entsteht vor der Abnahme kein neuer Kerncode. Der Zielentwurf: ein anfügendes Wert-Log als einzige Wahrheit, darüber ein kleiner Schlüsselindex mit Zeigern ins Log und genau ein Publikationspunkt (Superblock). Textindex, Vektorindex und Metadaten werden zu Cache-Dateien, die aus dem Log neu entstehen können. Damit entfallen doppelte Speicherung, doppelte Verdichtung und doppelte Löschung. Bei einem Neubau bleibt der heutige Kern bis zur Umschaltung in Welle 3 im Produkt; es gibt keinen Code in diesem Dokument, nur Verträge.
 
 **Evidenz-Kennzeichen an Zahlen:** `[V]` am HEAD, in `evidence/` oder `target/` verifiziert · `[P]` im Repository prüfbar, hier nicht nachgerechnet, oder begründeter Startwert · `[R]` These aus einer Recherche · `[H]` eigene Schätzung. Jede Festlegung, die auf `[R]` oder `[H]` ruht, hat eine Kippbedingung.
 
@@ -37,7 +37,15 @@ Geprüft an `43d8590ab` (**Statisch geprüft**, sofern nicht anders genannt).
 | Durchsatzwerte aus „Quelle D“ (25,6 Commits je `fsync`, 45,7 Allokationen, Scan 132,4 µs) | Gemessen auf einer VM mit 2 vCPU an `868a64362`, vor der Umstellung auf `Bytes`. Zählwerte und Verhältnisse tragen, absolute Zeiten nicht. → M3 |
 | Evidenzlauf „B4/0“ als 4-MiB-Writes zitiert | Gemessen wurden 4-**KiB**-Writes in eine genullte 4-MiB-Datei. |
 | Spalten „@50k“ und „@100k“ im 10k-Vergleich | Derselbe 10k-Korpus. Für 100.000 Dokumente gibt es nur einen Abbruch, keine Messung. |
-| `SIGKILL`-Vergleich gegen SQLite | Contextra hatte 5 quittierte Schreibvorgänge. Der Lauf sagt nichts über Dauerhaftigkeit. |
+| `SIGKILL`-Vergleich gegen SQLite: 5 quittierte Schreibvorgänge | Überholt. Nach der Korrektur des Werkzeugs (`c5244a464`, `2f157f8a6`): 30 Zyklen, 3.859 Bestätigungen, 0 verloren, 0 halbe Commits, 0 verweigerte Öffnungen (`target/reports/storebench-acks/r.md`). Der Korpus war klein (200 Abschnitte). Das belegt Prozessabsturz, nicht Stromausfall: `SIGKILL` lässt den Page Cache intakt. |
+| 10-Stunden-Lauf vom 07.12. (`audit-20261207T025943Z-357fd4207`) als Ist-Stand | Er misst `357fd4207`. Seitdem änderten 100 Commits `contextra-store/src` um +17.174/−17.832 Zeilen; `CSG2`-Segmente, Öffnen ohne vollen Replay, Hintergrund-Zusammenführung, Vorabnullung und `RESERVE` kamen erst danach. Er taugt als Vergleichspunkt, nicht als Beleg für HEAD. |
+| `competitive_kv`, `wal_bench`, `lsm_concurrency_bench` aus diesem Lauf | Liefen auf `tmpfs`, also ohne echtes Sichern: 29,9 µs je Commit, im selben Lauf auf `ext4` 5,2 ms. Betroffen sind „gemischte Last 27,36 gegen 32,13 ms“, „Wiederanlauf 2,82 gegen 0,2 ms“ und die Commit-Raten mit 16 und 32 Schreibern. → `B-1066` |
+| „Suche unter Schreiblast“ 24,7 / 61,7 gegen 1.306 / 2.611 ms | Das Werkzeug hält Schreiber und Sucher hinter einer gemeinsamen Sperre. SQLite läuft zudem in eine wachsende Warteschlange: dreifache Anfragezahl, p95 von 2,9 auf 13,4 s. Beide Werte sagen nichts über den Store. → `B-1100` |
+| „Speicherspitze 129,5 MiB bei 8,85 MiB Nutzlast“ | 129,5 **MB**, gemessen als Zuwachs eines Testprozesses mit 941 MB Grundlast und parallelen Nachbartests. Seit `88e397d88` läuft der Test allein in einem Kindprozess. Kein Beleg für den Store. → M4 |
+| „Abbruch bei 100.000 Dokumenten“ | Am 07.12. Abbruch nach 159 s innerhalb der ersten 10.000 Dokumente, vor den Umbauten. Am 12.12. liefen 30.000 Dokumente (128 d) mit 148 MiB durch. Für HEAD ist 100.000 **ungeprüft**. |
+| `open()` 327,7 ms „des Stores“ | Das ist die Öffnungszeit des ganzen Produkts. Nachmessung: Median 325 ms (n = 7). Im Mitschnitt entfallen rund 27 ms auf Manifest, Log und Zustand; der Rest ist das Laden der Text- und Vektorindizes und der Datensatz-Scan der Engine. |
+| „9 bis 10 wackelige Store-Tests“ (05./06.12.) | Überwiegend Zeitlimits und Latenzgrenzen unter Last, keine falschen Ergebnisse. Offen bleibt `proof_concurrent_flush_and_truncate_no_panic`; er wird in der Abnahme 20-mal wiederholt. |
+| Löschvergleich „0 Treffer bei beiden“ | Der Scan suchte nur Großschreibung. Nachmessung: Bei SQLite bleibt der kleingeschriebene Term nach `DELETE`, `secure_delete` und `VACUUM` im FTS5-Index stehen, bei Contextra 0 Treffer. → `B-1101` |
 | Flash-Schreibverstärkung 1,6–1,7× [R] | Die Rechnung lässt die 4-KiB-Mindestschreibung je `fdatasync` und die Vorabnullung weg. Korrektur in 2.3. |
 
 ### 0.3 Namensräume der Befunde
@@ -93,19 +101,24 @@ Die Recherchen vergeben Nummern doppelt. Dieses Dokument trennt:
 
 ### 1.1 Votum
 
-**Gewählt: Neubau des Kerns innerhalb von `contextra-store` (Pfad B), mit Übernahme der bewährten Teile aus dem Bestand.** Kein neues Crate, keine neue Ringkante, kein zweiter Store im Produkt. Der alte Kern nimmt ab sofort nur noch Korrekturen gegen Datenverlust auf.
+**Gewählt: erst abnehmen, dann entscheiden.** Der Zielentwurf (Pfad B, Neubau innerhalb von `contextra-store`) steht und wird nicht weiter verfeinert. Ob er gebaut wird, entscheidet die Abnahme des heutigen Kerns nach 1.5. Eine frühere Fassung dieser Entscheidung hat den Neubau fest beschlossen. Sie stützte sich auf Messungen eines älteren Kerns und auf Abbruchpunkte, die zum Teil die Indizes statt den Kern messen.
 
-Der Grund ist die Struktur, nicht die Geschwindigkeit. Heute gibt es jeden Inhalt zweimal auf der Platte: als Schlüssel-Wert-Paar in SSTables und noch einmal in `CSG2`-Segmenten. Daraus folgen zwei Verdichter, zwei Löschwege und eine Publikation über mehrere Dateien, die zusammenpassen müssen. Die schwersten offenen Befunde (`B-511`, A1, A3, C1) sind Folgen dieser Doppelung und lassen sich einzeln nur abdichten.
+| Für den Neubau | Gegen den Neubau |
+| --- | --- |
+| Jeder Inhalt liegt doppelt auf der Platte (SSTable und `CSG2`). Daraus folgen zwei Verdichter, zwei Löschwege und eine Publikation über mehrere Dateien [V]. | Nach den Korrekturen bis 17.12. kein Verlust und kein verweigertes Öffnen bei 3.859 Bestätigungen unter `SIGKILL` [V]. |
+| `B-511` gehört in diese Fehlerklasse. Zwei Wege sind geschlossen, vollständig reproduziert ist der Fehler nicht. | Ersetzt würden rund 41.400 Zeilen, in die bereits viele Korrekturen geflossen sind. Ein neuer Kern beginnt die Fehlersuche von vorn. |
+| Schreibverstärkung 5,5 bis 10× bei 10.000 Dokumenten [V, n = 3]; Ziel ≤ 3,5× [P]. | SQLite liegt beim selben Test bei rund 30×. Sammeln mehrerer Dokumente je Commit dürfte einen Teil der Differenz zum Ziel ohne neues Format schließen [H]. |
+| Das Byte-Layout löst auch Löschfrist, Boot-Epoche und Key-Commitment. | Kaltstart und RAM hängen überwiegend an den Indizes. Der Neubau verbessert sie nicht von selbst. |
 
-**Ehrliche Gegenrechnung.** Der hohe RAM-Bedarf (104,5 MiB bei 10.000 Dokumenten [V], Abbruch bei 100.000 [V]) entsteht überwiegend in Vektor- und Textindex, nicht im Store. Der Neubau allein löst ihn nicht; das leistet E2. Auch die Schreibverstärkung des heutigen Kerns ist nie gemessen worden. Beides prüfen M1, M4 und M7 vor dem ersten Produktions-Commit.
+**Was nicht als Argument zählt:** Geschwindigkeit gegen `redb` (auf `ext4` gleichauf beim sequenziellen Schreiben, sonst je nach Last vor oder hinter `redb`), die Fehler im Mandanten-Decoder, in Zählergrenzen und im Längenfeld des Löschjournals. Diese sind behoben und wären in jedem Kern möglich.
 
-### 1.2 Verworfene Wege
+### 1.2 Andere Wege
 
 | Weg | Warum nicht | Wann doch |
 | --- | --- | --- |
-| **Pfad A: Härten** (Manifest atomar, `DurableFileWitness`, Teilstart, Blocked Bloom, Stop-Loss) | Schließt die Einzelbefunde, behält aber Doppelspeicherung, Doppelverdichtung und Doppel-Löschung. Jede künftige Änderung am Löschweg kostet weiter zweimal. | Fallback F1, siehe 1.4. |
+| **Pfad A: Härten** (Manifest atomar, `DurableFileWitness`, Teilstart, Blocked Bloom, Stop-Loss) | Nicht verworfen. Schließt die Einzelbefunde, behält aber Doppelspeicherung, Doppelverdichtung und Doppel-Löschung; jede Änderung am Löschweg kostet weiter zweimal. | Wenn die Abnahme nach 1.5 besteht. |
 | **`redb`-Hybrid** | Copy-on-Write-B+Baum mit 44–60× Schreibverstärkung [R] auf zufälligen kleinen Werten; freie Seiten behalten alte Inhalte bis `compact()`, das widerspricht der Löschzusage; kein `O_DIRECT`. | Fallback F2, nur für den Schlüsselindex. |
-| **SQLite + FTS5 + `sqlite-vec`** | Suche mit 8 Threads p95 276,5 ms gegen 16,2 ms [V]; unter Schreiblast p95 2.611 ms gegen 61,7 ms [V]. | – |
+| **SQLite + FTS5 + `sqlite-vec`** | Suche mit 8 Threads p95 260–295 ms gegen 17–18 ms [V, n = 3]; Schreibverstärkung rund 30× [V]; gelöschte Terme bleiben in der geprüften Konfiguration im FTS5-Index lesbar [V]. Ehrlich dagegen: Öffnen 1 ms und 9 MiB RAM sprechen für SQLite. Die FTS5-Option `secure-delete` ist nicht geprüft. **Offen benannt:** Die vorab festgelegte Regel von `storebench` ergibt „Wechsel“ (0 von 4 Kriterien, nach der Korrektur des Löschscans 1 von 4, nötig sind 2). Wir folgen ihr nicht, weil sie das ganze Produkt statt des Kerns misst (RAM und Kaltstart hängen an den Indizes) und weder Suchlatenz unter Parallelität noch Schreibverstärkung wertet. | Der heutige Kern scheitert in der Abnahme **und** ein Neubau scheitert an Welle 1, oder SQLite besteht AB-6 mit FTS5-`secure-delete` und erreicht die Suchziele aus 5.1. |
 | **Reines Bitcask** (alle Schlüssel im RAM) | Einfachster Entwurf, aber Beobachtungsdaten wachsen über die RAM-Grenze, und 1.2 bräuchte einen zweiten Formatwechsel. | Der gewählte Index verhält sich bei kleinen Beständen genauso, weil alle Blöcke in den Cache passen. |
 
 ### 1.3 Was der neue Kern ist
@@ -161,15 +174,33 @@ Ergebnis rund 16.600 LoC statt 45.622 [H], also etwa 64 % weniger. In den 45.622
 **Übernommen aus dem Bestand:** OS-Insel `contextra-sys`, `S3FifoCacheBackend`, dreiwertiges `CommitOutcome`, Erkenntnis der Vorabnullung (2,11 ms statt 5,46 ms [V]), Lints, 10 Fuzzer, Loom-Gerüst, Differenztests gegen `redb`, Löschmatrix mit Markerdaten.
 **Gestrichen:** `txn/buffer.rs` und alle SSI-Methoden, `FrozenCollectionView` mit `Vec<f32>`, Scan-Rückgabe als Vektor, parallele Verdichtung von SSTables und `CSG2`, fester Bloom-Filter, `u64::MAX`-Sentinels, unsichere Vorgaben, direkte Abhängigkeiten `ahash`, `rand` und `tokio`.
 
-### 1.5 Kippbedingung und Rückfall
+### 1.5 Abnahme des heutigen Kerns und Entscheidungsregel
 
-Vor dem ersten Produktions-Commit (Ende Welle 0) liegen M1, M3, M4, M5 und M7 vor; über den Neubau entscheiden M1, M4 und M7. **Der Neubau entfällt, wenn zwei der drei Punkte zutreffen:**
+Alle Prüfungen laufen auf **einem** festgehaltenen Commit, mit Release-Binary, auf `ext4` mit nachgewiesenem `fsync`. Ändert eine Korrektur `contextra-store`, beginnen die betroffenen Prüfungen neu.
 
-1. M1: Schreibverstärkung des heutigen Kerns < 6× auf NVMe und eMMC.
-2. M4: ≥ 90 % des RAM-Überschusses bei 100.000 Dokumenten lassen sich ohne Formatbruch beheben.
-3. M7: Weniger als die Hälfte der Öffnungszeit entfällt auf Doppelscan und Indexaufbau.
+| Nr. | Prüfung | Bestanden, wenn |
+| --- | --- | --- |
+| AB-1 | Alle Store-Tests, Fault-Injection, Loom, `p6_full_*`; nebenläufige Tests 20-mal; jeder Fuzzer 1 h | 0 rot. Reine Latenzgrenzen zählen nicht als Korrektheit und wandern in die Benchmarks. |
+| AB-2 | ThreadSanitizer, AddressSanitizer und Miri für `contextra-store`; bisher kein erfolgreicher Lauf | 0 Befunde |
+| AB-3 | `SIGKILL` bei mindestens 10.000 Dokumenten während Flush und Zusammenführung, danach LazyFS mit ≥ 300 Zyklen | je ≥ 3.500 Bestätigungen, 0 verloren, 0 halbe Commits, 0 verweigerte Öffnungen |
+| AB-4 | 10 × 100.000 Dokumente (384 d): laden, hart beenden, öffnen, `doctor` | 10 von 10 ohne Befund, `B-511` tritt nicht auf |
+| AB-5 | Schreibverstärkung M1 auf NVMe und eMMC, ein Dokument je Commit; mit 16 je Commit nur zur Information | < 6× ohne Sammeln |
+| AB-6 | Physisches Löschen eines Dokuments und einer Quelle bei 100.000 Dokumenten; Löschen bei vollem Datenträger | 0 Restbytes (beide Schreibweisen, mit Positivkontrolle); geschriebene Bytes ≤ 3× dem Schreibmuster des Zielformats [P] |
 
-- **F1 (Härten):** Manifest atomar neu schreiben mit Dateidigest, `DurableFileWitness`, Segmente auch mit Log-Rest laden, Blockscan ohne Sammelgrenze, Dateigrößen-Kappe, kaltes Neuladen nach Poison.
+**Struktureller Defekt** heißt: bestätigter Verlust, verweigertes Öffnen oder übrig gebliebene gelöschte Daten, deren Ursache im Zusammenspiel von Manifest, SSTables, `CSG2` und `pending-delete.list` liegt.
+
+| Ergebnis | Entscheidung |
+| --- | --- |
+| AB-1 bis AB-4 bestanden, höchstens eine der Prüfungen AB-5 und AB-6 verfehlt | **Härten (F1).** Release 1.0 erscheint mit dem heutigen Kern. Abschnitt 3 bleibt Entwurf und wird vor 1.2 neu bewertet. |
+| Ein struktureller Defekt in AB-1 bis AB-4 | Einmal beheben, Abnahme wiederholen. Ein **zweiter** struktureller Defekt, gleich welcher Ursache, führt zum **Neubau**. |
+| AB-5 **und** AB-6 verfehlt | **Neubau**: Dann ist die doppelte Ablage selbst das Problem. |
+| Örtlicher Defekt (Decoder, Grenze, einzelne Sperre) | Beheben, betroffene Prüfung wiederholen. Kein Argument für den Neubau. |
+
+Die Schwelle 6× galt schon vor der ersten Messung und wird nicht nachträglich verschoben. Die Vorwerte bei 10.000 Dokumenten (5,5 bis 10×) sprechen eher dafür, dass AB-5 verfehlt wird; dann entscheidet AB-6. RAM (M4) und Öffnungszeit (M7) entscheiden nicht mehr über den Kern. Sie steuern die Arbeit an den Indizes, die auf beiden Wegen nötig ist.
+
+**Erwartung nach heutiger Beweislage [H]:** offen, mit Neigung zum Härten. Am wenigsten ist über AB-2, AB-4 und AB-6 bekannt.
+
+- **F1 (Härten), Umfang:** Manifest atomar neu schreiben mit Dateidigest, `DurableFileWitness`, Segmente auch mit Log-Rest laden, Blockscan ohne Sammelgrenze, Dateigrößen-Kappe, kaltes Neuladen nach Poison.
 - **F2 (nur falls F1 in denselben Gates scheitert oder der neue Schlüsselindex Welle 1 nicht besteht):** Wert-Log bleibt, `redb` speichert nur Zeiger. Dessen Schreibverstärkung trifft dann 48-Byte-Einträge statt ganzer Werte.
 
 **Stop-Loss:** Welle 1 endet ohne Verlängerung, wenn der Kern 9.000 neue LoC überschreitet oder ihr Gate nach drei Korrekturrunden noch rot ist.
@@ -188,20 +219,20 @@ Vor dem ersten Produktions-Commit (Ende Welle 0) liegen M1, M3, M4, M5 und M7 vo
 | **E5** Log-Format | Variable Frames mit BLAKE3-128-Kette, ein Frame je Commit, Gruppe endet an einer 4-KiB-Grenze. Segmente 2/8/32 MiB, vorab genullt, **nie wiederverwendet**. Werte ≤ 128 Byte ohne Personenbezug liegen direkt im Schlüsselindex. | Bestätigte Seiten werden nie überschrieben. Die Kette deckt Abriss und fremde Segmente mit einem Verfahren ab. Wiederverwendung spart genau das Nullen, das die Byteprüfung nach einer Löschung ohnehin verlangt. | Feste 4-KiB-Verschlüsselungsblöcke: große Records zerfallen in Teile, kleine zahlen den vollen Block doppelt. Recycling: alte Bytes überleben eine Löschung. | C1, F16, F17, F18, `B-515`, SW-11 | M1: Vorabnullung kostet > 40 % der Gesamtschreibmenge und `fallocate` ist ≤ 1,5× langsamer. Dann Vorabnullung nur in `Standard`. |
 | **E3** Lesen und Schreiben | Versiegelte Dateien per `O_DIRECT` über S3-FIFO. Aktives Log gepuffert mit `pwrite` und `fdatasync`, nach Versiegelung `POSIX_FADV_DONTNEED`. `mmap` gibt es nicht, auch nicht als Schalter. | Auf dem Jetson verdrängt der Page Cache GPU-Speicher (53–55 GiB beobachtet [R]). Das aktive Log belegt höchstens eine Segmentgröße. | Gepuffert mit Hinweis `fadvise`: wirkt nur nachträglich und zählt in cgroup v2 mit. | F07, F09, LW-01, AW-07, `B-501` | M5: `O_DIRECT` p99 > 1,3× gepuffert auf NVMe **und** eMMC. Umgekehrt: ist `O_DIRECT` auch beim Anhängen nicht langsamer, wird das Log ohne Formatänderung umgestellt. |
 | **E8** Fehlerzustand | Nach Sync-Fehler: offene Commits `DurabilityOutcomeUnknown`, Schreiben zu, Lesen nur bis zum letzten bestätigten Stand. Wieder schreibbar erst nach vollständigem kaltem Neuladen mit `O_DIRECT`. Copy-on-Write-Dateisysteme werden abgelehnt. | Linux meldet einen Schreibfehler einmal und markiert die Seite als sauber; ein zweiter `fsync` lügt. Der bestätigte Stand war vor dem Fehler dauerhaft, Lesen bleibt also richtig. | Nur „vergiftet, lesend“: hinterlässt keinen Weg zurück ohne Prozessneustart. | C2, C3, F19, `B-513`, `B-514`, N08, N10, AW-05 | – |
-| **E6** Verschlüsselung | AES-256-GCM-SIV je Record mit BLAKE3-Key-Commitment. Pflicht in `Regulated`, Vorgabe an in `Standard`, wählbar in `Micro` und `Edge`. Die Frame-Kette mit `store_id` gilt immer. Wurzel → Epochen-Schlüssel → Subject-DEK, dazu Ed25519-Nachweis. | Verschlüsselung je Record erlaubt Einzellesen, Umlagern ohne Entschlüsseln und Löschen über den Subject-DEK. Das Primitiv ist vorhanden und geprüft; das Commitment schließt die bekannte Lücke von GCM-SIV. | Immer XChaCha20 mit Schlüssel-Ratsche: neues Primitiv ohne Gewinn, weil der Nonce-Raum je Segmentschlüssel reicht; Ratsche je Segment bindet Löschen an Segmentgrenzen. | C4, F24, F25, F26, SW-03, AW-04 | Wycheproof-Vektoren oder externes Review finden einen Fehler in `aes-gcm-siv` 0.11. Dann XChaCha20-Poly1305 hinter derselben `cipher_id`. |
+| **E6** Verschlüsselung | AES-256-GCM-SIV je Record mit BLAKE3-Key-Commitment. Pflicht in `Regulated`, Vorgabe an in `Standard`, wählbar in `Micro` und `Edge`. Die Frame-Kette mit `store_id` gilt immer. Wurzel → Epochen-Schlüssel → Subject-DEK, dazu Ed25519-Nachweis. | Verschlüsselung je Record erlaubt Einzellesen, Umlagern ohne Entschlüsseln und Löschen über den Subject-DEK. Das Primitiv ist vorhanden, geprüft und erreicht im 10-h-Audit 899 MiB/s Encrypt / 879 MiB/s Decrypt [V]; das Commitment schließt die bekannte Lücke von GCM-SIV. | Immer XChaCha20 mit Schlüssel-Ratsche: neues Primitiv ohne Gewinn, weil der Nonce-Raum je Segmentschlüssel reicht; Ratsche je Segment bindet Löschen an Segmentgrenzen. | C4, F24, F25, F26, SW-03, AW-04 | Wycheproof-Vektoren oder externes Review finden einen Fehler in `aes-gcm-siv` 0.11. Dann XChaCha20-Poly1305 hinter derselben `cipher_id`. |
 | **E7** Kernumfang | Minimaler Kern: Schlüssel, Werte, Snapshots, Schreibspuren P0–P3, Latest-Value-Register. Subjekt, Quelle und Boot-Zeit stehen im Record-Kopf. Bitemporalität, Vertrauen und Relationen bleiben `_ctx.`-Felder der Engine. | Der Kern braucht nur, was er selbst auswertet: Subjekt zum Löschen, Quelle für `erase_source`, Boot-Epoche für Fristen. Alles andere im Kopf wäre ein Formatbruch je Fachänderung. | Fachfelder im 64-Byte-Kopf: koppelt Format an Domäne und verdoppelt die Wahrheit aus `D-188`. Verzweigungen (Branches) sind nicht nötig und entfallen. | F01, F02 | Ein Robotik-Pilot braucht Zeitbereichsscans ohne Engine. |
 | **E9** Programmierschnittstelle | Synchroner Kern mit eigenem Commit- und Wartungs-Thread. `commit()` liefert ein `CommitTicket`, das `Future` ist und blockierend gewartet werden kann. Idempotenztabelle, Lock-Ränge zur Übersetzungszeit, `Store<P>`, `CLOCK_BOOTTIME` mit Boot-Epoche. | Kein Datei-I/O kann auf einem Tokio-Worker landen, weil der Store Tokio nicht kennt. Das erledigt zugleich die befristete Ausnahme für `tokio` in `deny.toml` (Frist 2027-04-30). | Durchgehend asynchrone Methoden: 2,2 KiB Heap je Commit [V] und blockierende Systemaufrufe hinter `async`. | B1, B2, B3, B4, B5, C5, `B-518`, F03–F06, F08, F22, N02, N06, N09, SW-07, SW-13 | – |
 | **E10** Offline-Frist und Nachweis | `Regulated`: 0 Tage, ohne bestätigte Uhr werden Daten mit Höchstfrist gesperrt statt gezeigt. Sonst 7 Tage Boot-Zeit. Nachweis: Byte-Enumeration, deterministische Simulation, Loom, Miri, LazyFS, `dm-log-writes`; harte Stromtrennung vor der Feldfreigabe. | Gesperrt ist umkehrbar, gelöscht nicht; das schützt vor Uhrsprüngen. Die Testpyramide prüft den echten Code. | Formales Modell als Pflicht: prüft ein Abbild, nicht die Implementierung. Es bleibt freiwillig für Publikation und Löschreihenfolge. | F15, F21, `B-40`, `B-42` | Aufsichtsbehörde oder Auditor verlangt für andere Profile ebenfalls 0 Tage. |
 
-**Warum die Zahl 65.536 bei der Idempotenz:** Sie deckt bei 25 Commits/s rund 44 Minuten Wiederholungsfenster und kostet 24 Byte je Eintrag, also 1,5 MiB. `Micro` nutzt 16.384 [P].
+**Warum die Zahl 65.536 bei der Idempotenz:** Sie deckt bei 25 Commits/s rund 44 Minuten Wiederholungsfenster und kostet 24 Byte je Eintrag, also 1,5 MiB. `Micro` nutzt 16.384 [P]. Die Prüfung findet **ausschließlich im Commit-Thread** statt (kein TOCTOU zwischen Aufrufer-Check und Eintrag).
 
-**Warum kein Bloom-Filter:** Bis zu vier Läufe und eine Basis mit 48 Byte je Eintrag passen in allen Profilen in den Cache. Ein Filter speichert außerdem Spuren gelöschter Schlüssel. Kippt, wenn M3 bei 1 Mio. Schlüsseln > 10 µs p50 für fehlende Schlüssel zeigt; der Blocktyp ist reserviert.
+**Warum vorerst kein Bloom-Filter:** Bis zu vier Läufe und eine Basis mit 48 Byte je Eintrag passen in den Profilen in den Cache; beim physischen Löschen werden Schlüsselläufe ohnehin neu geschrieben. Auf großen `Standard`-Beständen (≥ 500.000 Schlüssel) können Negativ-Lookups sonst alle 5 Läufe treffen → kippt, wenn M3 bei 1 Mio. Schlüsseln > 10 µs p50 für fehlende Schlüssel zeigt; der Blocktyp für einen dynamischen Blocked-Bloom-Filter ist reserviert.
 
 ### 2.2 Kohärenz
 
 | Wahl | erzwingt | erfüllt durch |
 | --- | --- | --- |
-| E3 `O_DIRECT` | 4-KiB-Ausrichtung aller versiegelten Dateien | E5: Gruppen und Blöcke enden auf 4 KiB |
+| E3 `O_DIRECT` | 4-KiB-Ausrichtung aller versiegelten Dateien | E5: Gruppen und Blöcke enden auf 4 KiB; aktives Log nie per `O_DIRECT` lesen |
 | E3 `O_DIRECT` | löst kaltes Neuladen (E8) und gemeinsamen Speicher | ein Lesepfad für beides |
 | E1 Cache | Persistenz der Indizes außerhalb des Kerns | Port `IndexCache` (3.2) |
 | E1 Cache | Sichtbarkeit, Rechte und Löschsperren sind **kein** Cache | Sperren im Checkpoint, Sichtbarkeit notfalls aus dem Schlüsselindex |
@@ -216,7 +247,7 @@ Vor dem ersten Produktions-Commit (Ende Welle 0) liegen M1, M3, M4, M5 und M7 vo
 
 ### 2.3 Schreibverstärkung ehrlich gerechnet
 
-Jedes `fdatasync` schreibt mindestens eine 4-KiB-Seite. Mit Nutzlast `N`, Kopfkosten 144 Byte je Commit und `n` Commits je Gruppe gilt für den Log-Anteil: `WA_log = z · 4096 · ⌈n(N+144)/4096⌉ / (nN)`, mit `z = 2` bei Vorabnullung und `z = 1` bei `fallocate`.
+Jedes `fdatasync` schreibt mindestens eine 4-KiB-Seite. Mit Nutzlast `N`, Kopfkosten ~168 Byte je Commit (64 B Frame + 104 B Record-Kopf, unverschlüsselt) und `n` Commits je Gruppe gilt für den Log-Anteil: `WA_log = z · 4096 · ⌈n(N+168)/4096⌉ / (nN)`, mit `z = 2` bei Vorabnullung und `z = 1` bei `fallocate`.
 
 | Last | ohne Nullung | mit Nullung |
 | --- | ---: | ---: |
@@ -225,7 +256,7 @@ Jedes `fdatasync` schreibt mindestens eine 4-KiB-Seite. Mit Nutzlast `N`, Kopfko
 | 3 KiB einzeln | 1,3× | 2,7× |
 | 3 KiB, 16 je Gruppe | 1,1× | 2,2× |
 
-Dazu kommen Schlüsselindex 0,05–0,45×, Index-Cache 0,4–0,9× und Umlagerung (nur bei Überschreiben) [H]. Das Ziel für Dokumentlast ist deshalb **≤ 3,5×** und nicht 1,6×. **Folge:** P1 bis P3 werden gesammelt (höchstens 500 ms oder 16 Einträge, `D-187`); einzeln und sofort schreibt nur P0.
+Dazu kommen Schlüsselindex 0,05–0,45×, Index-Cache 0,4–0,9× und Umlagerung (nur bei Überschreiben) [H]. Das Ziel für Dokumentlast ist deshalb **≤ 3,5×** und nicht 1,6×. **Folge:** P1 bis P3 werden gesammelt (höchstens 500 ms oder 16 Einträge, `D-187`); P0 schreibt sofort oder mit konfigurierbarem Coalescing-Fenster (`p0_coalesce_us`, Standard 0, für `Latest-Value-Register` Überschreibung im P0-Ring vor `fdatasync`). `Latest-Value-Register` ohne `commit().wait()` ist best-effort im RAM + Checkpoint, nicht je Einzel-Update `fdatasync`-gesichert.
 
 ### 2.4 Rückverfolgung aller Befunde
 
@@ -324,7 +355,7 @@ Klassen: **T** Typ/Übersetzungszeit · **F** Format · **P** Protokoll · **L**
 | LW-06 Manifest-Magic, Textformat | F | entfällt mit dem Manifest | Welle 3 |
 | LW-07 Fusion, LW-08 ACORN | X | `D-202` | – |
 | LW-09 `vdotq_u32` | T | `vmull_u8` + `vpadalq_u16` (`B-250`) | – |
-| Z2 Locks und Klartext im HNSW | T | Graph hält nur Slots; zwei Ränge (3.5) | Welle 3 |
+| Z2 Locks und Klartext im HNSW | T | Graph hält nur Slots; zwei Ränge `40`/`45` (3.5) | Welle 3 |
 | Z3 PDF-Speicher, Weiterleitung | X | `B-600`, `B-650` | – |
 | Port-Schäden | T | 3.2 | Welle 1, 3 |
 
@@ -430,7 +461,12 @@ impl EntryRef<'_> {
     pub fn key(&self) -> &[u8];
     pub fn value(&self) -> Result<RecordRef>;                 // erst hier wird gelesen
 }
-pub struct RecordRef { /* Arc auf ausgerichteten Puffer + Bereich */ }
+pub enum RecordRef {
+    /// Ein einzelner ausgerichteter Block aus dem S3-FIFO-Cache oder Active-Log-Puffer.
+    Single { /* Arc<AlignedBuf>, Range<usize>, origin */ },
+    /// Selten bei Records > 4 KiB über Blockgrenzen: aus dem Budget-Pool zusammengesetzt.
+    Assembled { /* AlignedBuf, origin */ },
+}
 impl RecordRef {
     pub fn bytes(&self) -> &[u8];
     pub fn origin(&self) -> RecordOrigin;                     // subject, source, boot_epoch, boottime_ns
@@ -475,11 +511,12 @@ impl<T, const RANK: u16> RankedGuard<'_, T, RANK> {
 
 | Rang | Name | Schützt | Datei-I/O darunter |
 | ---: | --- | --- | --- |
-| 5 | `DOC_STRIPES` | Dokumentsperren der Engine, Streifen aufsteigend und ohne Duplikate | ja |
-| 10 | `LANES` | Schreibspuren P0–P3 | nein |
+| 5 | `DOC_STRIPES` | Dokumentsperren der Engine, Streifen aufsteigend und ohne Duplikate (nur bis `Gated`) | ja |
+| 10 | `LANES` | Schreibspuren P0–P3 & Idempotenztabelle | nein |
 | 20 | `PUBLISH` | Checkpoint und Superblock | **ja, einzige Stelle im Kern** |
 | 30 | `VIEW` | Tausch des `Arc<StoreView>` | nein |
 | 40 | `INDEX_BUILD` | Aufbau von HNSW und Textsegmenten | nein |
+| 45 | `INDEX_GRAPH` | HNSW-Graph-Topologie-Swap | nein |
 | 50 | `KEYS` | Schlüsselregister | nur beim Widerruf |
 | 60 | `PINS` | Lese-Pins | nein |
 | 70 | `BLOCK_CACHE` | ein Cache-Shard, nie zwei zugleich | nein |
@@ -560,7 +597,7 @@ H ohne Schlüssel trennt Bitfehler von falschem Schlüssel: H falsch heißt Plat
 
 Nach dem letzten Frame einer Gruppe folgen Nullen bis zur nächsten 4-KiB-Grenze. Eine bestätigte Seite wird nie wieder beschrieben; ein abgerissener 512-Byte-Sektor kann deshalb nur unbestätigte Daten treffen. CRC-32 in der vorhandenen Variante genügt für 60 Byte; eine neue CRC-32C-Abhängigkeit entfällt.
 
-#### 3.6.4 Record (Einheit des Lesens und Verschlüsselns)
+#### 3.6.4 Record (Einheit des Lesens und Verschlüsselns, 104-Byte-Kopf)
 
 | Offset | Größe | Feld | Schutz |
 | ---: | ---: | --- | --- |
@@ -568,24 +605,27 @@ Nach dem letzten Frame einer Gruppe folgen Nullen bis zur nächsten 4-KiB-Grenze
 | 4 | 1 | Art: 1 Wert, 2 Tilgung, 3 Katalog, 4 Löschsatz, 5 Löschabschluss, 6 Zeitanker | A, X |
 | 5 | 1 | Schalter: Bit 0 verschlüsselt | A, X |
 | 6 | 2 | Schlüssellänge | A, X |
-| 8 | 8 | `CommitSeq` (bleibt beim Umlagern erhalten) | X, K |
+| 8 | 8 | `CommitSeq` (bleibt beim Umlagern erhalten) | X, K / M_rec |
 | 16 | 4 | Collection | A, X |
 | 20 | 4 | Generation | A, X |
 | 24 | 8 | `subject_id`, 0 = kein Personenbezug | A, X |
 | 32 | 4 | Quelle | A, X |
 | 36 | 4 | `dek_id` | A, X |
-| 40 | 4 | `boot_epoch` | A, X |
-| 44 | 1 | Schreibspur | A, X |
-| 45 | 1 | Aufbewahrungsklasse | A, X |
-| 46 | 2 | reserviert | A, X |
+| 40 | 8 | `boot_epoch` (einheitlich `u64` wie Superblock & Segmentkopf) | A, X |
 | 48 | 8 | Boot-Zeit in ns | A, X |
-| 56 | 8 | **X**: XXH3-64 über alle übrigen Record-Bytes, Seed aus `store_id`, `segment_id`, Offset | – |
-| 64 | 32 | nur verschlüsselt: Nonce 12, Commitment 16, reserviert 4 | A, X |
+| 56 | 1 | Schreibspur | A, X |
+| 57 | 1 | Aufbewahrungsklasse | A, X |
+| 58 | 6 | reserviert | A, X |
+| 64 | 16 | `index_key_hash`: `BLAKE3-128(index_key, key)` (0 bei System-Record ohne Key) | A, X, M_rec |
+| 80 | 8 | **X**: XXH3-64 über alle übrigen Record-Bytes, Seed aus `store_id`, `segment_id`, Offset | – |
+| 88 | 16 | **`M_rec`**: in Art 1 null (durch Kette K geschützt); in Art 2 `BLAKE3-128(Store-DEK, store_id ‖ segment_id ‖ Offset ‖ Bytes 0..87)` | – |
+| 104 | 48 | nur verschlüsselt: Nonce 12, Commitment 32, reserviert 4 | A, X |
 | … | m | Schlüssel ‖ Wert, gegebenenfalls als Chiffrat mit 16-Byte-Tag; aufgefüllt auf 8 Byte | A, X |
 
-- **AAD (A)** = Kopf 0–55 mit genullter `CommitSeq` ‖ `store_id`. Die `CommitSeq` fehlt, weil der Aufrufer verschlüsselt, bevor sie vergeben ist; sie ist über die Kette und den Schlüsselindex gebunden. Der Ort fehlt, damit Umlagern das Chiffrat unverändert kopieren kann und keinen Schlüssel braucht. Ein Zurückspielen alter Fassungen fällt auf, weil der Schlüsselindex `CommitSeq` und Ort vorgibt.
-- **Commitment** = erste 16 Byte von BLAKE3-keyed(DEK, `"commit" ‖ Nonce ‖ AAD`). Es bindet das Chiffrat an genau einen Schlüssel; Kollisionssuche kostet rund 2^64 Schritte. Der Schlüssel wird über `dek_id` aus einem authentifizierten Register gewählt, nie durch Probieren. Exportdateien nutzen 32 Byte.
+- **AAD (A)** = Kopf `0..80` mit genullter `CommitSeq` (`8..16`) ‖ `store_id`. Die `CommitSeq` fehlt in `A`, weil der Aufrufer verschlüsselt, bevor sie vergeben ist; sie wird in Art 1 durch Kette `K`, in Art 2 durch `M_rec` und überall zusätzlich durch den Schlüsselindex kryptografisch gebunden. Der Ort fehlt, damit Umlagern das Chiffrat unverändert kopieren kann und **keinen `Subject-DEK`** braucht. Dank `index_key_hash` im Kopf kann der Wartungs-Thread beim Umlagern im Schlüsselindex prüfen, ob der Record lebt, und den neuen Ort eintragen; `X` und `M_rec` werden am Zielort neu berechnet.
+- **Commitment (CMT-4)** = volle **32 Byte** `BLAKE3-keyed(DEK, "CTX-COMMIT-V1" ‖ Nonce ‖ AAD ‖ aead_tag)` (128-Bit-Kollisionssicherheit). Der Schlüssel wird über `dek_id` aus einem authentifizierten Register gewählt, nie durch Probieren.
 - **Schlüssel für Nutzdaten:** `HKDF(DEK, store_id ‖ dek_id ‖ boot_epoch)`. Vor 2^30 Nachrichten je Schlüssel wechselt die `dek_id`.
+- **PII-Freiheit von Löschsätzen:** Records der Art 4 (`Löschsatz`) und 5 (`Löschabschluss`) enthalten ausschließlich opake `subject_id`, `index_key_hash` und Zähler — niemals Klartext-`doc_key` oder Personendaten.
 
 #### 3.6.5 Schlüssellauf
 
@@ -613,7 +653,7 @@ Jeder Block trägt eine Prüfsumme: verschlüsselt AES-256-GCM-SIV mit Store-DEK
 | 40 | 8 | `ckpt_seq` | D |
 | 48 | 8 | Rumpflänge | D |
 | 56 | 8 | vorheriger Checkpoint | D |
-| 64 | n | Rumpf: Folge aus `Typ u16 ‖ Schalter u16 ‖ Länge u32 ‖ Daten` | D |
+| 64 | n | Rumpf (oder versiegelt: Nonce 12 ‖ Commitment 32 ‖ Chiffrat n ‖ AEAD-Tag 16): Folge aus `Typ u16 ‖ Schalter u16 ‖ Länge u32 ‖ Daten` | D |
 | 64+n | 32 | **D**: BLAKE3-256 über alles davor; derselbe Wert steht im Superblock | – |
 
 | Typ | Pflicht | Inhalt |
@@ -622,7 +662,7 @@ Jeder Block trägt eine Prüfsumme: verschlüsselt AES-256-GCM-SIV mit Store-DEK
 | 2 | ja | Nachspielpunkt: Segment, Offset, Kette |
 | 3 | ja | Zähler: nächste `segment_id`, `subject_id`, `dek_id`, Slot, Collection |
 | 4 | ja | Collections mit Modell- und Analyse-Fingerabdruck |
-| 5 | ja | Löschsperren, offene Löschaufträge, `erased_through` |
+| 5 | ja | Löschsperren, offene Löschaufträge (`subject_id` / `index_key_hash`, PII-frei; abgeschlossene Aufträge nach Schritt 8 entfernt), `erased_through` |
 | 6 | ja | Idempotenztabelle |
 | 7 | ja | Zuordnung `boot_epoch` → Wanduhr mit `WallTrust` |
 | 8 | nein | Liste der Index-Cache-Dateien |
@@ -634,12 +674,12 @@ Unbekannter Pflichttyp: Öffnen scheitert mit `UnsupportedStoreVersion`. Katalog
 
 #### 3.7.1 Schreiben
 
-1. Aufrufer holt Slots aus einem atomaren Zähler (Lücken nach Ablehnung sind zulässig), kodiert und verschlüsselt seine Records in einen Puffer aus dem Budget (kein Lock, kein I/O).
-2. `commit()` prüft Zustand, Größe und Idempotenz, stellt den Auftrag in seine Spur und gibt das Ticket zurück. Volle Spur: sofort `CommitRefused`, nie Warten.
-3. Der Commit-Thread sammelt: P0 sofort, P1 bis P3 bis 500 ms oder 16 Einträge. Je Gruppe ist ein Achtel der Plätze für niedrigere Spuren reserviert [P], damit P0-Last sie nicht aushungert.
-4. Er prüft `ExpectedVersion` gegen Zeigertabelle und Index, vergibt `CommitSeq`, trägt sie samt Prüfsumme X in die Records ein, setzt die Frames zusammen und füllt auf 4 KiB auf.
+1. Aufrufer holt Slots aus einem atomaren Zähler (Lücken nach Ablehnung sind zulässig), tokenisiert/quantisiert (SQ8) und kodiert/verschlüsselt seine Records in einen Puffer aus dem Budget (kein Lock, kein I/O).
+2. `commit()` prüft Zustand und Größe, stellt den Auftrag in seine Spur und gibt das Ticket zurück. Volle Spur: sofort `CommitRefused`, nie Warten.
+3. Der Commit-Thread sammelt: P0 sofort (oder optionales `p0_coalesce_us`), P1 bis P3 bis 500 ms oder 16 Einträge. Je Gruppe ist ein Achtel der Plätze für niedrigere Spuren reserviert [P], damit P0-Last sie nicht aushungert.
+4. Er prüft den `IdempotencyKey` (einzige Prüfstelle — keine TOCTOU-Race) und `ExpectedVersion` gegen die Zeigertabelle (bei Treffer 0 Disk-I/O; nur bei Cache-Miss auf ältere Läufe kurzer `O_DIRECT`-Lookup außerhalb von P0), vergibt `CommitSeq`, trägt sie samt `X` in die Records ein, setzt die Frames zusammen und füllt auf 4 KiB auf (Records ≤ 4 KiB kreuzen keine 4-KiB-Grenze).
 5. `pwrite`, dann **ein** `fdatasync` je Gruppe.
-6. Reihenfolge danach: `confirmed_seq` → Zeigertabelle → `CommitApplier::apply` → `visible_seq` → Tickets.
+6. Reihenfolge danach: `confirmed_seq` → Zeigertabelle → `visible_seq` → Tickets. Das schwere `CommitApplier::apply` (HNSW-Insert, Text-Postings) läuft **entkoppelt** auf dem `ComputePool` über einen begrenzten Apply-Kanal (oder `StoreView`-Delta), sodass kein P2-Batch den nächsten `fdatasync` oder P0 stallt.
 
 | | Ist | Soll |
 | --- | --- | --- |
@@ -653,7 +693,7 @@ Unbekannter Pflichttyp: Öffnen scheitert mit `UnsupportedStoreVersion`. Katalog
 
 1. `snapshot()` klont unter Rang 30 einen `Arc<StoreView>` (Zeigertabelle, Läufe, Datei-Handles) und setzt einen Pin.
 2. Suche: Zeigertabelle → Delta-Läufe neu nach alt → Basis. Je Lauf eine Binärsuche im Fence-Block und eine im Block.
-3. Der Zeiger führt zum Record. Cache-Treffer: Bereich aus dem gemeinsamen Puffer. Fehltreffer: ausgerichteter `O_DIRECT`-Lesevorgang, Prüfung X, dann Commitment und Tag.
+3. Der Zeiger führt zum Record. Aktive unversiegelte Log-Segmente werden **niemals** per `O_DIRECT` gelesen (sie liegen im Kernel-Page-Cache bzw. Commit-Puffer). Auf versiegelten Segmenten gilt: Cache-Treffer → Bereich aus dem gemeinsamen Puffer; Fehltreffer → ausgerichteter `O_DIRECT`-Lesevorgang, Prüfung `X` (und in Art 2 `M_rec`), dann Commitment und Tag.
 4. Löschsperre und Sichtbarkeit werden **vor** der Rückgabe geprüft.
 5. Hybridsuche: Filter → Text und SQ8 → Fusion → Records der Top-`3·k` in Plattenreihenfolge lesen → `f32`-Nachbewertung und Anzeigetext aus **demselben** Puffer.
 
@@ -691,9 +731,9 @@ impl PublishedCheckpoint { pub fn remove_obsolete(self) -> Result<RemovalReport>
 
 1. `LOCK`, Dateisystemklasse, Profil, `incompat_flags`.
 2. Superblock-Platz wählen, Checkpoint lesen und prüfen. Ist der neueste Checkpoint defekt, gilt der andere Platz, sofern dessen Dateien vollständig sind; der Vorgang steht im `OpenReport`.
-3. Dateiliste gegen Verzeichnis: Überzählige Dateien sind unveröffentlicht und werden entfernt. Fehlt ein **Log-Segment**, scheitert das Öffnen mit `MissingSegment` und Dateinamen. Fehlt ein **Schlüssellauf**, entsteht er aus dem Log. Fehlt eine **Cache-Datei**, öffnet der Store und baut nach.
-4. Löschsperren und Zähler laden. **Vor diesem Punkt gibt es keinen Lesezugriff.**
-5. Ab dem Nachspielpunkt Frames prüfen (C, dann K) und anwenden.
+3. Ab dem Nachspielpunkt die gesamte **Log-Kette** (`log-<id>.cseg`) auflösen und Frames prüfen (`C`, dann `K`) sowie anwenden; eine Lücke in der Kette hinter dem letzten Checkpoint (`S+1` da, `S+2` fehlt, `S+3` da) scheitert mit `MissingSegment`. Fehlt ein **Schlüssellauf**, entsteht er aus dem Log. Fehlt eine **Cache-Datei**, öffnet der Store und baut nach.
+4. Erst **nach** Auflösung der Log-Kette das Verzeichnis gegen Checkpoint + nachgespielte Log-Kette abgleichen: Überzählige Dateien sind unveröffentlicht und werden entfernt. Fehlt ein vom Checkpoint referenziertes **Log-Segment**, scheitert das Öffnen mit `MissingSegment` und Dateinamen.
+5. Löschsperren und Zähler laden. **Vor diesem Punkt gibt es keinen Lesezugriff.**
 6. `fdatasync` auf das letzte Segment, erst dann `visible_seq` setzen. Sonst könnte ein nach Prozessabsturz gelesener Frame beim nächsten Stromausfall fehlen.
 7. Vor dem ersten neuen Commit einen Superblock-Platz mit Zustand 0 schreiben und sichern. Sonst gälte nach einem Absturz ein altes Log-Ende als sauber geschlossen, und neue Commits gingen verloren.
 
@@ -706,7 +746,7 @@ impl PublishedCheckpoint { pub fn remove_obsolete(self) -> Result<RemovalReport>
 | Irgendein späterer Frame an einer 4-KiB-Grenze hat gültiges C und `durable_seq ≥ s` | bestätigte Daten sind beschädigt | `LogCorruption`, kein Öffnen |
 | Nichts davon | abgerissener, nie bestätigter Schwanz | bei `o` schließen, neues Segment beginnen, im Bericht zählen |
 
-**Segmentwechsel.** Das nächste Segment wird vorab angelegt, genullt und im Verzeichnis gesichert, aber ohne Kopf. Erst wenn die letzte Gruppe des alten Segments bestätigt ist, wird der Kopf mit deren Kette geschrieben und gesichert. Ein Segment ohne gültigen Kopf gilt als nicht aktiviert.
+**Segmentwechsel.** Das nächste Segment wird vorab angelegt, genullt und im Verzeichnis gesichert, aber ohne Kopf. Erst wenn die letzte Gruppe des alten Segments bestätigt ist, wird der Kopf mit deren Kette geschrieben und gesichert. Ein Segment gilt **nur dann** als nicht aktiviert, wenn Seite 0 (`0..4096`) sowie die erste Datenseite komplett `0x00` sind und kein Folgesegment existiert; ein non-zero-Segmentkopf mit ungültigem `H` scheitert hart mit `LogCorruption` (kein stilles Verwerfen bei 1-Bit-Flip).
 
 Damit entfallen `WalTailPolicy`, Quarantäne-Kopien und die Suche nach Folgeframes. **Grenze:** Ein Bitfehler genau in der letzten bestätigten Gruppe ist nach einem Absturz nicht von einem Abriss zu unterscheiden. Nach sauberem Schließen schon, weil der Superblock das Ende nennt.
 
@@ -720,7 +760,7 @@ Damit entfallen `WalTailPolicy`, Quarantäne-Kopien und die Suche nach Folgefram
 | ---: | --- | --- |
 | 1 | Umfang auflösen: alle Fassungen aus dem Schlüsselindex, Ableitungen über `derived_from` | – |
 | 2 | Löschsatz schreiben, Sperre setzen → Stufe `Gated` | Commit |
-| 3 | Subject-DEK verwerfen, Register unter neuem Epochen-Schlüssel in den anderen Platz schreiben, alten Platz überschreiben | `fsync` auf `keys/` |
+| 3 | Subject-DEK verwerfen, Register unter neuem Epochen-Schlüssel (`KEK_{e+1}`) in den anderen Platz von `subjects.kdb` schreiben + `fsync`, **danach** `KEK_e → KEK_{e+1}` atomar in TPM-NV/KMS umschalten, **erst danach** alten Platz überschreiben + `fsync` | `fsync` + TPM/KMS |
 | 4 | aktives Segment schließen, betroffene Log-Segmente umlagern, Schlüssel-Läufe und Index-Dateien ohne die Daten neu schreiben | `fsync` |
 | 5 | Checkpoint **N** und direkt danach **N+1** veröffentlichen; beide Superblock-Plätze kennen die alten Dateien nicht mehr | Superblock |
 | 6 | alte Dateien entfernen, `sync_dir` | Verzeichnis |
@@ -735,11 +775,11 @@ Damit entfallen `WalTailPolicy`, Quarantäne-Kopien und die Suche nach Folgefram
 - **Schlüsselkette:** Wurzel (Passphrase, TPM, KMS) → Epochen-Schlüssel (zufällig je Widerruf) → Store-DEK und Subject-DEK in `keys/subjects.kdb` mit zwei Plätzen. Nur mit Wurzel im TPM-NV oder externem KMS ist auch ein Flash-Rest des alten Platzes wertlos. Der Nachweis trägt deshalb das Feld `hardware_root_backed`.
 - **Keine Wiederverwendung:** `subject_id` und `dek_id` zählen nur aufwärts, der Stand liegt im Checkpoint. Meldet sich eine gelöschte Person erneut, bekommt sie eine neue Kennung und einen neuen Schlüssel.
 
-**Ränge:** 5 (ganzer Lauf), 20 in Schritt 5 und 6, 50 in Schritt 3. **Kopien:** Umlagern kopiert Chiffrat einmal durch einen Puffer der Größe 1 MiB.
+**Ränge:** `5 DOC_STRIPES` **nur für Schritte 1–2** (`Gated`-Setzung), vor Schritt 4 freigeben; `20 PUBLISH` in Schritt 5 und 6; `50 KEYS` in Schritt 3. **Kopien:** Umlagern kopiert Chiffrat unverändert (ohne `Subject-DEK`) einmal durch einen Puffer der Größe 1 MiB.
 
 ### 3.8 RAM-Teilbudgets je Profil
 
-Werte in MiB, Startwerte [P], zu bestätigen durch M4. Vergleichsgröße: 100.000 × 384 d in `Edge`.
+Werte in MiB, Startwerte [P], zu bestätigen durch M4. Vergleichsgröße: 100.000 × **384 d** in `Edge`. Für andere Dimensionen `dim` skaliert die Vektorkapazität umgekehrt proportional (`N_max ≈ Pool_Bytes / (dim + 4 · M_hnsw)`): bei `768 d` halbiert sich die Vektorzahl je Profil.
 
 | Pool | `Micro` | `Edge` | `Standard` / `Regulated` |
 | --- | ---: | ---: | ---: |
@@ -833,52 +873,64 @@ Alle Zielwerte [P]; Ist-Werte aus `target/reports` und `evidence/`, 10.000 Dokum
 
 | Metrik | Ist | SQLite | `redb` | RocksDB | `Micro` / `Edge` / `Standard` | Messmethode | Gate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Suche, 8 Threads, p50 / p95 / p99 | 11,2 / 16,2 / 18,5 ms [V] | 56,5 / 276,5 / 396,7 ms [V] | – | – | – / ≤ 12 / 18 / 22 ms / ≤ Ist | `storebench` | keine Verschlechterung > 5 % |
-| Suche unter Schreiblast, p50 / p95 | 24,7 / 61,7 ms [V] | 1.306 / 2.611 ms [V] | – | – | – / ≤ 25 / 60 ms / ≤ 15 / 35 ms | `storebench` | Welle 3 |
-| Dauerhafte Schreibvorgänge | 403,7 Dok./s [V] | 187,1 [V] | – | – | ≥ 60 / ≥ 400 / ≥ 800 Dok./s | `storebench`, Stapel 16 | Welle 1 |
+| Suche, 8 Threads, p50 / p95 / p99 | 11,7 / 17,4 / 19,8 ms [V, n = 3] | 57,6 / 293,9 / 348,3 ms [V, n = 3] | – | – | – / ≤ 12 / 18 / 22 ms / ≤ Ist | `storebench` | keine Verschlechterung > 5 % |
+| Suche unter Schreiblast, p50 / p95 | nicht belastbar gemessen (0.2) | nicht belastbar gemessen | – | – | – / ≤ 25 / 60 ms / ≤ 15 / 35 ms | `storebench` nach `B-1100` | vor Release 1.0 |
+| Dauerhafte Schreibvorgänge, einzeln | 347–404 Dok./s [V] | 146–187 Dok./s [V] | – | – | ≥ 60 / ≥ 400 / ≥ 800 Dok./s | `storebench`, Ziel mit Stapel 16 | Welle 1 |
 | Commits je `fsync`, 32 Schreiber | 25,6 [V, VM] | – | – | – | ≥ 8 / ≥ 16 / ≥ 25 | Zählwerk | Welle 1 |
-| Einzelner Commit, p50 | ≈ 4,5 ms [V] | – | – | – | Gerät + ≤ 0,3 ms | gegen reines `fdatasync` | Welle 1 |
-| Punktlesen, warm, p50 | 0,72–0,76 µs [V] | – | 0,89–1,11 µs [V] | – | ≤ 3 / ≤ 1,5 / ≤ 0,8 µs | `criterion` | ≤ 1,1× `redb` |
-| Scan 500 / 10.000, nur Schlüssel | 132,4 µs / 4,11 ms [V, VM] | – | 42,1 / 983 µs [V, VM] | – | ≤ 1,0× `redb` | M3 | Welle 1 |
+| Einzelner Commit, Mittel | 2,5–2,9 ms je Dokument [V]; 5,2 ms vor der Vorabnullung [V, 07.12.] | 5,3–6,8 ms [V] | – | – | Gerät + ≤ 0,3 ms | gegen reines `fdatasync` | Welle 1 |
+| Punktlesen, warm: 5.000 / 1 Mio. Schlüssel | 0,76 / 1,75 µs [V, 07.12.] | – | 1,11 / 1,31 µs [V, 07.12.] | – | ≤ 3 / ≤ 1,5 / ≤ 0,8 µs | `criterion` | ≤ 1,1× `redb` |
+| Scan 500 / 10.000 | 76,6 µs / 4,11 ms [V, 07.12., kopiert Werte] | – | 45,6 / 983 µs [V, 07.12., geliehen] | – | nur Schlüssel ≤ 1,0× `redb` | M3 nach `B-1067` | Welle 1 |
 | Scan 500 / 10.000 mit Werten, warm | – | – | wie oben | – | ≤ 2,5× `redb` | M3 | Welle 1 |
-| Gemischte Last | 27,36 ms [V] | 32,13 ms [V] | – | – | ≤ Ist | `storebench` | Welle 2 |
-| RSS bei 10.000 Dokumenten | 104,5 MiB [V] | 9,0 MiB [V] | – | – | ≤ 40 / ≤ 60 / ≤ 90 MiB | `smaps_rollup` | Welle 3 |
-| RSS bei Vollausbau | Abbruch bei 100.000, Spitze 3.317 MiB [V] | – | – | – | ≤ 112 (50.000) / ≤ 400 (100.000) / ≤ 2.304 MiB (500.000) | cgroup v2 | Welle 3 |
-| Zusatzspitze 10 × 1 MiB | 129,5 MiB [V] | – | – | – | ≤ 4 / ≤ 16 / ≤ 16 MiB | DHAT | Welle 1 |
-| `open()` des Stores | 327,7 ms [V] | 0,81 ms [V] | – | – | ≤ 300 / ≤ 80 / ≤ 50 ms | Spans, kalter Cache | Welle 1 |
-| bis zur ersten Suche, Vollausbau | 330,7 ms bei 10.000 [V] | 8,39 ms [V] | – | – | ≤ 2.500 / ≤ 1.500 / ≤ 1.500 ms | `r1-measure`, kalter Cache | Welle 3 |
-| Wiederanlauf mit 1 Mio. Schlüsseln | 2,82 ms [V] | – | 0,2 ms [V] | – | – / ≤ 50 / ≤ 20 ms | M3 | Welle 1 |
-| Schreibverstärkung, Dokumentlast | ungemessen | ungemessen | 44–60× [R] | 15–25× [R] | ≤ 4 / ≤ 3,5 / ≤ 3,5 | M1 | Welle 2 |
+| Gemischte Last, ein Schreibvorgang je Commit | 88,1 ms [V, 07.12., vor der Vorabnullung] | – | 44,1 ms [V, 07.12.] | – | ≤ 1,1× `redb` | `redb_comparative_bench` auf `ext4` | M3 neu |
+| RSS bei 10.000 Dokumenten, ganzes Produkt | 97–105 MiB [V] | 9 MiB [V] | – | – | ≤ 40 / ≤ 60 / ≤ 90 MiB | `smaps_rollup` | Index-Arbeit (M4) |
+| RSS bei Vollausbau | 148 MiB bei 30.000 × 128 d [V, 12.12.]; 100.000 ungeprüft | – | – | – | ≤ 112 (50.000) / ≤ 400 (100.000) / ≤ 2.304 MiB (500.000) | cgroup v2 | AB-4, M4 |
+| Zusatzspitze 10 × 1 MiB | nicht belastbar gemessen (0.2) | – | – | – | ≤ 4 / ≤ 16 / ≤ 16 MiB | DHAT | Welle 1 |
+| `open()` nur Speicherkern, 10.000 Dokumente | rund 27 ms [H, aus Mitschnitt] | – | – | – | ≤ 300 / ≤ 80 / ≤ 50 ms | Spans, kalter Cache | M7 |
+| bis zur ersten Suche, ganzes Produkt | Median 329 ms bei 10.000 [V, n = 7, warmer Page Cache] | Median 9,7 ms [V] | – | – | Vollausbau ≤ 2.500 / ≤ 1.500 / ≤ 1.500 ms | `r1-measure`, kalter Cache | Index-Arbeit (M7) |
+| Wiederanlauf mit 1 Mio. Schlüsseln | nur nach sauberem Schließen: 8,5 ms auf `ext4` [P, ein Lauf mit Swap] | – | 2,5 ms [P, derselbe Lauf] | – | – / ≤ 50 / ≤ 20 ms | M3, nach `SIGKILL` | Welle 1 |
+| Schreibverstärkung, Dokumentlast (2,8 KB, einzeln) | 5,5–10× bei 10.000, rund 6× bei 2.000 [V, n = 3] | rund 30× [V] | 44–60× [R] | 15–25× [R] | ≤ 4 / ≤ 3,5 / ≤ 3,5 | M1 | AB-5 |
 | Allokationen je Commit | 45,7 [V, VM] | – | – | – | ≤ 6 | DHAT | Welle 1 |
-| Beruhigung nach 30.000 Dokumenten | 47,45 s [V] | – | – | – | ≤ 10 s | `quiesce` | Welle 3 |
-| Bestätigte, verlorene Commits | nicht belastbar gemessen | – | – | – | 0 von ≥ 3.500 | M2 | Welle 1, 3 |
+| Beruhigung nach 30.000 Dokumenten | 47,4 s [V, 12.12., ein Lauf mit 14 GiB Swap] | – | – | – | ≤ 10 s | `quiesce` | Index-Arbeit |
+| Bestätigte, verlorene Commits | 0 von 3.859 bei `SIGKILL` [V]; Stromausfall ungeprüft | 0 von 3.821 [V] | – | – | 0 von ≥ 3.500 | AB-3, M2 | AB-3 |
 
 ### 5.2 Pflichtmessungen
 
-Einzeln über `tools/cc/iso.sh`, fester Governor, n ≥ 10, Pause bei > 90 °C. Rohdaten nach `evidence/`, Berichte nach `target/reports/`. **Termin: Ende Welle 0, vor dem ersten Produktions-Commit**, außer M2 (Teil 2) und M6.
+Einzeln über `tools/cc/iso.sh`, fester Governor, n ≥ 10, Pause bei > 90 °C. Rohdaten nach `evidence/`, Berichte nach `target/reports/`. **Termin:** M1 und M2 (LazyFS) gehören zur Abnahme nach 1.5. M3, M4, M5 und M7 laufen parallel, M6 und `dm-log-writes` später.
 
 | Nr. | Frage | Aufbau | Schwelle | Folge |
 | --- | --- | --- | --- | --- |
-| M1 | Wie viel schreibt der heutige Kern wirklich? | `/proc/diskstats` und SMART; Last: 100.000 × 3 KiB, 100.000 × 200 B, 20 % Überschreiben; alter Kern, `redb`, Schreibmuster des neuen Formats als Testprogramm mit und ohne Nullung | alter Kern < 6× | Argument für E0 entfällt (zählt in 1.5) |
+| M1 | Wie viel schreibt der heutige Kern wirklich? | `/proc/diskstats` und SMART; Last: 100.000 × 3 KiB, 100.000 × 200 B, 20 % Überschreiben, einzeln und 16 je Commit; heutiger Kern, `redb`, Schreibmuster des neuen Formats als Testprogramm mit und ohne Nullung | heutiger Kern < 6× ohne Sammeln, auf NVMe und eMMC | AB-5 in 1.5 |
 | | | | Nullung > 40 % und `fallocate` ≤ 1,5× langsamer | `Micro` und `Edge` ohne Nullung |
 | M2 | Überlebt jeder bestätigte Commit? | LazyFS ≥ 300 Zyklen mit ≥ 3.500 Bestätigungen; `dm-log-writes` an jedem `FLUSH`/`FUA` | > 0 Verluste | Welle hält an, Fehler zuerst |
 | M3 | Wo steht HEAD gegen `redb`? | Punktlesen, Scan 500/10.000, Wiederanlauf 1 Mio. auf R1 | Abstand beim Scan < 1,5× | Scan-Ziel in 5.1 wird auf ≤ 1,5× mit Werten verschärft |
-| M4 | Wohin geht der RAM? | Pool-Bilanz bei 10.000/50.000/100.000, `smaps_rollup`, DHAT | ≥ 90 % ohne Formatbruch behebbar | zählt in 1.5 |
+| M4 | Wohin geht der RAM? | Pool-Bilanz bei 10.000/50.000/100.000, `smaps_rollup`, DHAT | größter Posten zuerst | Reihenfolge der Index-Arbeit, nicht der Kern |
 | M5 | `O_DIRECT` oder gepuffert mit `fadvise`? | Punktlesen, Nachbewertung (30 Records), Log-Anhängen; NVMe, eMMC, Jetson mit GPU-Last | siehe E3 | Lesepfad oder Anhängen wechselt, Format bleibt |
 | M6 | Welcher Allokator? | `glibc`, `glibc` mit zwei Arenen, `mimalloc`; 3 × 30 min | RSS ≤ −20 % und p99 ≤ +10 % | `mimalloc` als Vorgabe im CLI-Binary, nie in der Bibliothek |
-| M7 | Wo bleiben 327 ms beim Öffnen? | Spans bei 10.000/30.000/100.000, mit und ohne Log-Rest | < 50 % durch Doppelscan und Indexaufbau | zählt in 1.5 |
+| M7 | Wie verteilt sich die Öffnungszeit von 325 ms? | Spans bei 10.000/30.000/100.000, mit und ohne Log-Rest, getrennt nach Kern, Index-Laden und Datensatz-Scan | größter Posten zuerst | Reihenfolge der Index-Arbeit, nicht der Kern |
 
 ---
 
 ## 6. Umsetzung
 
-### 6.1 Wellen
+### 6.0 Reihenfolge
+
+| Stufe | Inhalt | Kennungen | Ende |
+| --- | --- | --- | --- |
+| **S0 Werkzeuge** | Messmedium erzwingen, `storebench` korrigieren, Absturz-Testrahmen mit LazyFS. Er dient beiden Wegen. | `B-1066`, `B-1067`, `B-1100` bis `B-1104`, `B-205`, `B-901`, `B-528` | jedes Gate einmal rot (`R-12`) |
+| **S1 Abnahme** | AB-1 bis AB-6 auf einem Commit; Fehler beheben, auch `B-511` | `B-539`, `B-1060` | Regel aus 1.5 ergibt eine Zeile |
+| **S1 parallel** | Arbeit für beide Wege: RAM und Laden der Indizes nach M4 und M7, `O_DIRECT`-Messung M5 | `B-1061` bis `B-1064`, `B-201` | Messberichte |
+| **S2a Härten** | F1 aus 1.5 | neue Kennungen nach der Abnahme | Gate A ohne neuen Kern |
+| **S2b Neubau** | Wellen 0 bis 3 nach 6.1 | `B-527`, `B-529` bis `B-538`, dazu `B-103`, `B-152`, `B-204`, `B-303`, `B-951` | 6.3 |
+
+S2a und S2b schließen sich aus. Bis zum Ende von S1 entsteht kein Code für Format 9.
+
+### 6.1 Wellen (nur bei Neubau)
 
 Je Welle gilt `D-194`: ergänzen, umstellen, entfernen. `main` übersetzt nach jedem Commit. Umfang [H], Messlaufzeiten sind Untergrenzen aus Zyklenzahl und Zyklusdauer [H].
 
 | Welle | Umfang | LoC neu | Gate | Abbruch, wenn | Rückfall | Mindest-Messlaufzeit |
 | --- | --- | ---: | --- | --- | --- | --- |
-| **0 Fundament** | Codecs für 3.6 ohne I/O, Golden-Dateien, Fuzzer; Absturz-Testrahmen (`FaultFs` mit Sektor- und Reihenfolgemodell, LazyFS-Läufer); `contextra-sys`-Erweiterungen; M1, M3, M4, M5, M7 | 2.600 | Byte-Enumeration über alle Formate; Fuzz je 1 h ohne Absturz; fünf Messberichte liegen vor; jedes neue Gate einmal rot (`R-12`) | zwei der drei Punkte aus 1.5 treffen zu | F1 | ≈ 24 h |
+| **0 Fundament** | Codecs für 3.6 ohne I/O, Golden-Dateien, Fuzzer; Absturz-Testrahmen aus S0 um Superblock und Segmentkopf erweitern; `contextra-sys`-Erweiterungen. Messungen liegen aus S1 vor. | 2.600 | Byte-Enumeration über alle Formate; Fuzz je 1 h ohne Absturz; fünf Messberichte liegen vor; jedes neue Gate einmal rot (`R-12`) | Byte-Enumeration findet eine Lücke im Formatentwurf, die Abschnitt 3.6 nicht schließen kann | F1 | ≈ 24 h |
 | **1 Senkrechter Schnitt** | Commit-Thread, Spuren, Idempotenz, Zeigertabelle, Schlüssel-Läufe, Checkpoint, Sicht, Cursor, Öffnen, kaltes Neuladen, Lock-Ränge | 6.200 | Differenztest gegen alten Kern und `redb` über 10^6 Operationen; Byte-Enumeration; Loom; RT-01, 02, 04, 05, 07, 09, 11; LazyFS ≥ 3.500 Bestätigungen; Zielwerte „Welle 1“ | > 9.000 LoC oder Gate nach drei Korrekturrunden rot | F2 für den Index, sonst F1 | ≈ 30 h |
 | **2 Raum und Löschen** | Umlagern, Zusammenführen, `RESERVE`, Budget, Löschlauf, Epochen-Schlüssel, Löschfrist, Nachweis, `verify-erased` | 2.700 | RT-03, 06, 10; Löschmatrix `c1` bis `c7`; Schreibverstärkung ≤ Ziel; voller Datenträger auf echtem `ext4` | RT-10 nach zwei Entwurfsänderungen rot | Löschen ohne Frist, nur ausdrücklich und sofort; `Regulated` bleibt gesperrt | ≈ 24 h |
 | **3 Umschalten** | Port `IndexCache`, Engine, Text, Vektor; alter Kern, `StorageEngine` und Altabhängigkeiten entfernen; Latest-Value-Register | 900, dazu −41.400 | RT-08, 12; Dauerlauf 10 × 100.000 Dokumente mit `doctor`; `dm-log-writes`; E2E-0 bis E2E-3; RSS- und Öffnungsziele; 1.000 harte Stromtrennungen | Recall@10 fällt > 0,01 oder Such-p95 steigt > 10 % | Umschaltung zurück auf den alten Kern (Feature), Ursache beheben | ≈ 100 h, davon 35 h Stromtrennung |
@@ -887,14 +939,14 @@ Summe neu 12.400 LoC. **Feldfreigabe** (nicht Release 1.0) verlangt zusätzlich 
 
 ### 6.2 Regeln während der Umsetzung
 
-1. Der alte Kern bekommt nur Korrekturen gegen Datenverlust. `B-511` wird dort nicht weiter verfolgt: Der Fehler ist selten, führt zu einem verweigerten Öffnen und trifft nach A1 keine Bestände. Er bleibt bis Welle 3 eine bekannte Schwäche.
+1. Der alte Kern bekommt keine neuen Funktionen und keine Formatänderung. Zulässig sind Korrekturen für jeden Befund der Abnahme. `B-511` wird in AB-4 aktiv gesucht, nicht zurückgestellt.
 2. Keine zwei Kerne im Release. Das Feature `kern9` steht auf der Liste verbotener Release-Features, bis Welle 3 es entfernt.
 3. Benchmarks vergleichen nur Läufe vom selben Gerät und Tag.
 4. Ein Formatfeld ändert sich nach Ende von Welle 1 nur noch mit neuer Formatnummer.
 
 ### 6.3 Abnahme dieser Entscheidung
 
-Erfüllt, wenn Welle 3 ihr Gate besteht, der alte Kern entfernt ist und SPEC §10 Gate A die Kriterien A-1, A-4, A-5, A-7 und A-8 grün meldet. Bis dahin gilt überall: Format 8 ist **Ist**, Format 9 ist **Soll**.
+Erfüllt, wenn S1 abgeschlossen ist und der gewählte Weg sein Ende erreicht: bei Härten Gate A ohne neuen Kern, bei Neubau Welle 3 samt Entfernen des alten Kerns. Bis dahin ist Format 8 **Ist**, Format 9 **Entwurf**.
 
 ---
 

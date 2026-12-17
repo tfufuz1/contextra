@@ -6,13 +6,13 @@ Eingebetteter, crash-sicherer Speicher (Ring 1, Klasse B, `#![forbid(unsafe_code
 
 ## Zwei Kerne, ein Crate
 
-| | Alter Kern (heute aktiv) | Neuer Kern (Soll, `D-207`) |
+| | Alter Kern (heute aktiv) | Neuer Kern (Entwurf, `D-207`) |
 | --- | --- | --- |
 | Format | `STORE_FORMAT = 8` | Zielformat 9 |
 | Wahrheit | SSTables **und** `CSG2`-Segmente | ein anfügendes Wert-Log |
 | Veröffentlichung | Manifest und mehrere Dateien | Superblock mit zwei Plätzen |
 | Indizes | Teil der Wahrheit | ersetzbarer Cache |
-| Pflege | nur Korrekturen gegen Datenverlust | Wellen 0 bis 3, `B-527` bis `B-538` |
+| Pflege | Abnahme `B-539`, Korrekturen für deren Befunde | nur falls die Abnahme zum Neubau führt: Wellen 0 bis 3, `B-527` bis `B-538` |
 
 Vom neuen Kern ist noch **kein Code** vorhanden. Alles Weitere auf dieser Seite beschreibt den alten Kern.
 
@@ -60,7 +60,7 @@ Beim Öffnen entscheidet `src/lsm/recovery.rs` je Befund am WAL-Ende:
 
 - Keine Vektor- oder Textlogik, keine Rechtsbegriffe, kein Netzwerk.
 - Beschädigte Daten werden erkannt, nicht repariert.
-- Bekannte Schwäche: Das Manifest kann nach einem Absturz auf eine fehlende Datei zeigen; das Öffnen schlägt dann fehl (Backlog, „Durch `D-207` abgelöst“).
+- Bekannte Schwäche: Das Manifest kann nach einem Absturz auf eine fehlende Datei zeigen; das Öffnen schlägt dann fehl (`B-511`, wird in der Abnahme `B-539` gesucht).
 - 100.000 Dokumente überschreiten derzeit das RAM-Budget.
 - Garantien beim Löschen: SPEC §9.2. Stromausfall: [`D-183`](../../docs/entscheidungen/D-183-stromausfall-gate.md).
 

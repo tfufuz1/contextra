@@ -7,7 +7,7 @@ Ein einheitliches Dual-Purpose-System für DSGVO-RAG und Physical AI darf nicht 
 
 ## Entscheidung
 1. **Release 1.0 — Verified Core, Edge-Ready Storage & Compliance Bridge (Gate A):**
-   - **Speicherkern:** Neuer Kern mit Zielformat 9 nach `D-207` (Wellen 0 bis 3), alter Kern entfernt, reale `r1-measure`-Baseline (`B-43`). Am HEAD bereits erledigt: `B-706`, `B-704`, `B-703`, `B-42`, `B-44a`.
+   - **Speicherkern:** Abnahme nach `D-207` Abschnitt 1.5 abgeschlossen; danach heutiger Kern gehärtet oder neuer Kern mit Zielformat 9 (Wellen 0 bis 3) und alter Kern entfernt, reale `r1-measure`-Baseline (`B-43`). Am HEAD bereits erledigt: `B-706`, `B-704`, `B-703`, `B-42`, `B-44a`.
    - **Durability & Flash:** `INV-ENOSPC-1` (`MAX_FILE_BYTES` ↔ `erase_reserve_bytes`), CoW-FS-Ablehnung, kaltes Neuladen nach Sync-Fehlern, Idempotenzschlüssel, korrigierte Notabschaltung (`prepare_shutdown`: Hintergrundstopp zuerst), Löschfrist, Streichung von `TxBuffer`/SSI und WASM-Merge (`D-201`, `D-207`).
    - **Edge-Effizienz:** SQ8-in-RAM + `f32`-Nachbewertung aus dem Log-Record in `FlatIndex`/`HNSW`, ARM64-NEON-`u8`-Kerne in `contextra-simd`, optionale Features `ingest-office` und `domain-vocabs`, gesperrtes `_ctx.`-Präfix, `#[non_exhaustive]` an öffentlichen Antworttypen.
    - **Compliance-Fundament (`D-203`):** `KeyProvider` (inkl. TPM2 Signed PCR Policy + Offline-Recovery), Subject-DEK `CryptoShred`, zweistufiges `verify-erased`, Key-Commitment, Ed25519 `DeletionProof` v4 + `verify-proof`, Log-Kette, PII-freies Audit-Log, `RetentionClass`/`LegalHold`/`EraseStage::Restricted`, `mlock` in `contextra-sys`, RFC-9180-HPKE-Export/Import, CycloneDX-1.6-SBOM (CRA-Gate).

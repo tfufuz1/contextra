@@ -2,7 +2,7 @@
 
 *Stand: 2026-12-17 · Code-Basis: `HEAD 43d8590ab` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 20, aktiv `D-180` bis `D-207`)*
 
-*Neu in v10.0 (`D-207`): Der Speicherkern wird neu gebaut. Ein Wert-Log ist die einzige Wahrheit, ein kleiner Schlüsselindex zeigt hinein, ein Superblock ist der einzige Publikationspunkt, und alle Suchindizes sind ersetzbare Cache-Dateien. Neu sind außerdem Idempotenzschlüssel, Schreibspuren, Lock-Ränge zur Übersetzungszeit, Key-Commitment, Epochen-Schlüssel und eine Frist für physisches Löschen. Entfallen sind das Manifest, WAL-Recycling, der `mmap`-Schalter, `WalTailPolicy` und der Freeze auf Format 8. Zugleich wurde die Beschreibung des Ist-Standes an den Code angeglichen (`DocId`, Cache, Manifest-Magic, Fusionsgewichte, Argon2id, erledigte Blocker). Die Nummer v9.0 ist ausgelassen, weil ein historischer Entwurf unter `docs/physical-ai/` sie trägt.*
+*Neu in v10.0 (`D-207`): Zielentwurf für einen neuen Speicherkern. Ob er gebaut wird, entscheidet die Abnahme des heutigen Kerns (§5.8). Im Entwurf gilt: Ein Wert-Log ist die einzige Wahrheit, ein kleiner Schlüsselindex zeigt hinein, ein Superblock ist der einzige Publikationspunkt, und alle Suchindizes sind ersetzbare Cache-Dateien. Neu sind außerdem Idempotenzschlüssel, Schreibspuren, Lock-Ränge zur Übersetzungszeit, Key-Commitment, Epochen-Schlüssel und eine Frist für physisches Löschen. Entfallen sind das Manifest, WAL-Recycling, der `mmap`-Schalter, `WalTailPolicy` und der Freeze auf Format 8. Zugleich wurde die Beschreibung des Ist-Standes an den Code angeglichen (`DocId`, Cache, Manifest-Magic, Fusionsgewichte, Argon2id, erledigte Blocker). Die Nummer v9.0 ist ausgelassen, weil ein historischer Entwurf unter `docs/physical-ai/` sie trägt.*
 
 > **Evidenz-Legende (verbindlich in allen Dokumenten):**
 > - **Verifiziert:** Kompiliert und durch echten Test-/Werkzeuglauf belegt.
@@ -71,7 +71,7 @@ Alle B2B-, Robotik- und wiederhergestellten historischen Funktionen binden aussc
 
 ### 2.4 Release-Stufen, Lieferform und Lizenz (`D-171`, `D-172`, `D-195`)
 
-- **Release 1.0 („Verified Core & Compliance Bridge“ — Gate A):** Messbar gehärteter Speicherkern auf Linux (`x86_64`, `aarch64`), neuer Store-Kern mit Zielformat 9 (`D-207`, Wellen 0 bis 3) samt `O_DIRECT` + S3-FIFO, `INV-ENOSPC-1` + CoW-FS-Sperre, kaltem Neuladen nach Sync-Fehlern und geordnetem Herunterfahren; SQ8-in-RAM + `f32`-Nachbewertung aus dem Log + ARM64-NEON-`u8`, Entfernen des alten Kerns, Pre-Scope-Retrieval + SQ8-Crossover + ACORN-1 + RRF, getrenntes Schlüsselmedium `keys/subjects.kdb` + Subject-DEK-`CryptoShred` + zweistufiges `verify-erased` + Ed25519-`DeletionProof` v4 + Log-Kette + PII-freies Audit-Log + `RetentionClass`/`LegalHold` (`Hold-DEK`) + HPKE-Export + `mlock` + CRA-SBOM.
+- **Release 1.0 („Verified Core & Compliance Bridge“ — Gate A):** Messbar gehärteter Speicherkern auf Linux (`x86_64`, `aarch64`), Speicherkern nach bestandener Abnahme, gehärtet oder neu gebaut (`D-207` Abschnitt 1.5), samt `O_DIRECT` + S3-FIFO, `INV-ENOSPC-1` + CoW-FS-Sperre, kaltem Neuladen nach Sync-Fehlern und geordnetem Herunterfahren; SQ8-in-RAM + `f32`-Nachbewertung aus dem Log + ARM64-NEON-`u8`, Pre-Scope-Retrieval + SQ8-Crossover + ACORN-1 + RRF, getrenntes Schlüsselmedium `keys/subjects.kdb` + Subject-DEK-`CryptoShred` + zweistufiges `verify-erased` + Ed25519-`DeletionProof` v4 + Log-Kette + PII-freies Audit-Log + `RetentionClass`/`LegalHold` (`Hold-DEK`) + HPKE-Export + `mlock` + CRA-SBOM.
 - **Release 1.1 („Physical-AI-Profil, C-ABI, Weltmodell, Kalibrierung & Kognition“ — Gate B):** `search_within`/`recall_within` (L1-/L2-Permits), `try_observe` (P0–P3 mit P0-Coalescing), `(boot_epoch, CLOCK_BOOTTIME)` + `TimeIndex`, `erase_source`, `RetentionPin`, Profil `Micro`, gehärtete C-ABI `contextra-ffi` + externe ROS-2-Brücke (Actions), Rohfeature-Kalibrierung & statische Split-Conformal-Abstention (`ECE ≤ 0,05`, `AUROC ≥ 0,80`), vertikale `_ctx.relations`-/`contextra-graph`-Verschmelzung (Hyperkanten, gewichtetes Forward-Push-PPR, PathRAG, Leiden, `CONTRADICTS`, Edge-Reinforcement, `RelationIndex` mit `ErasureLayer`/`c1`–`c7`), Clean-Room-Habituation, korrigierter `StepFloor`/adaptiver Decay, Konsolidierung Stufe 1 + Transitivity Veto + Grounding, `ClmScratchpad` + Missionsschleife/DLQ, optionaler Reranker, `DiBuD`, `AdaptiveEf`, Checkpoints mit Tombstone-Restore-Sperre (`E-9`).
 - **Release 1.2 („Schatten-Adaptivität & Großskalierung“ — Gate C):** `contextra-adapt` (Velocity-PI, Homöostat, JSD-CUSUM + Catoni-CUSUM, Cholesky-Discounted-LinUCB, FC-TS, Online-ACI, IPS, Replicator), DiskANN (Vamana), RaBitQ, Konsolidierung Stufe 2 + GASP-Grounding, KV-Cache/KIVI (neuer Port in `contextra-ports`), `contextra-py`, optionales Ring-4-`contextra-egress-guard`.
 - **Lizenzmodell (`D-172`, `D-195`):** **Ist (Statisch geprüft):** `Cargo.toml` deklariert `MIT OR Apache-2.0`. **Soll / Ziel vor 1.0 (`B-30`, nur auf Anweisung des Besitzers):** Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz**) plus gebührenfreie Startup-/Pilot-Evaluierungslizenz.
@@ -155,7 +155,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 - **R-3 Determinismus (`D-185`):** Zeit ausschließlich über `Clock`/`BootClock`, Zufall über `Rng` (`OsRng` nur in Allowlist für Krypto/Salts). Keine `std::collections::HashMap`/`HashSet` in Entscheidungslogik; stattdessen `DetMap`/`DetSet` (fester Seed) oder `BTreeMap` (Pflicht bei ausgaberelevanter Iteration und unbegrenzten Fremdschlüsseln). Gilt auch für `contextra-graph` (`B-44`).
 - **R-4 Durable Write (`D-84`, `D-109`, `D-207`):** Einziger Durable-Write-Pfad ist `contextra-sys` (`fsync`, `fdatasync`, `sync_dir` → `DirSyncStatus`, `write_atomic`, `DirLock`). Nach echtem `sync_*`-Fehler ist der Handle `Poisoned` — kein zweiter `fsync`-Versuch (`fsyncgate`, `D-201`). **Ist:** Segmentdateien entstehen in `staging/` und werden unter `FLUSH_MUTEX` veröffentlicht. **Soll:** Dateien mit einmaligen Namen werden gesichert (`fsync`, `sync_dir`) und erst durch den Superblock sichtbar; `DurableFileWitness` erzwingt die Reihenfolge (`INV-PUB-1`, `INV-PUB-2`).
 - **R-5 Vollständige Lock-Ordnung (`D-112`, `D-204`, `D-207`):** Kein `.await` unter synchronem Lock. **Ist (Verifiziert):** `crates/contextra-store/src/lsm/lock_order.rs` prüft im alten Kern 10 Store-Ränge unter `debug_assertions`. **Soll vor 1.0:** Der Rang ist ein Typparameter (`RankedMutex<T, RANK>`); eine falsche Reihenfolge übersetzt nicht (`INV-LOCK-1`). Datei-I/O unter Lock ist im Kern nur unter `PUBLISH` erlaubt. Eine Ordnung gilt für alle Workspace-Crates:
-  `5 DOC_STRIPES → 10 LANES → 20 PUBLISH → 30 VIEW → 40 INDEX_BUILD → 50 KEYS → 60 PINS → 70 BLOCK_CACHE`.
+  `5 DOC_STRIPES (nur bis Gated) → 10 LANES → 20 PUBLISH → 30 VIEW → 40 INDEX_BUILD → 45 INDEX_GRAPH → 50 KEYS → 60 PINS → 70 BLOCK_CACHE`.
 - **R-6 Fehlerdesign (`D-110`):** `size_of::<ContextraError>() <= 24` (**Verifiziert**), neue Varianten nur am Ende, vollständiges Mapping auf Fehlerklassen (`Input`, `Config`, `Io`, `Corruption`, `Capacity`, `Deadline`, `Policy`, `Internal`). Maßgeblich ist die Abbildung im Code (`D-206`): `ErasureError::Busy` → `Overloaded`, `InsufficientSpace` → `ReadOnlyDegraded`. JSON-Fehler tragen nie Eingabewerte.
 - **R-7 Lieferkette & CRA-Gate (`D-203`):** Gepinnte Toolchain (`rust-toolchain.toml`, Rust 1.89.0), `--locked` überall, `cargo deny check` + `cargo audit` (0 Advisories, 0 Ban-/Lizenzverstöße) sowie automatische **CycloneDX-1.6-SBOM** (`cargo cyclonedx`) je Release-Artefakt.
 - **R-8 Prüfsummen (`D-207`):** BLAKE3 für Dateidigests und Frame-Kette, XXH3 (64 Bit je Record und Block, `Xxh3_128` für nicht-kryptografische Schlüssel), CRC-32 IEEE nur für kurze Köpfe und den alten Kern. Jede Prüfsumme eines Datensatzes bezieht `store_id`, `segment_id` und Offset ein. CRC-32C wird nicht eingeführt.
@@ -232,15 +232,16 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 
 ## 5. Speicher-Engine, Durability, Linux-I/O und RAM-Budget (`contextra-store`, `D-196`, `D-201`, `D-207`)
 
-**Lesehilfe.** Im Produkt läuft heute der alte Kern mit Format 8 (§5.1). Verbindliches Ziel für 1.0 ist der neue Kern mit Format 9 (§5.2 bis §5.8). Byte-Layouts, Signaturen und Herleitung stehen in [`D-207`](entscheidungen/D-207-store-kern.md); bei Formatfragen ist dessen Abschnitt 3.6 maßgeblich.
+**Lesehilfe.** Im Produkt läuft heute der alte Kern mit Format 8 (§5.1). Er wird zuerst abgenommen (§5.8). Der neue Kern mit Format 9 (§5.2 bis §5.7) ist Zielentwurf und wird nur gebaut, wenn die Abnahme scheitert. Wo andere Abschnitte „Soll 1.0“ mit dem neuen Kern verbinden, gilt das unter dieser Bedingung. Byte-Layouts, Signaturen und Herleitung stehen in [`D-207`](entscheidungen/D-207-store-kern.md); bei Formatfragen ist dessen Abschnitt 3.6 maßgeblich.
 
 ### 5.1 Ist-Stand am HEAD (`STORE_FORMAT = 8`, Statisch geprüft)
 
 - **Schreibweg:** `LsmStorage::submit_commit` schreibt je Commit einen `MFW5`-Frame, sichert Gruppen mit einem `fdatasync` und wendet sie auf MemTable und Engine-Sichten an.
 - **Ablage:** Inhalte liegen doppelt vor, als SSTable V5 und als `CSG2`-Segment. Das Manifest (Magic `CMAN`, lesbare Altform `MFMN`) verweist auf beide.
 - **Vorgaben im Code:** `use_mmap = false`, `S3FifoCacheBackend`, `WalTailPolicy::Quarantine`, `erase_reserve_bytes = 0`, `reject_cow_fs = false`. Eine Dateigrößen-Kappe gibt es nicht.
-- **Bekannte Schwächen:** Das Manifest kann auf eine fehlende Datei zeigen (`D-207` Abschnitt 2.4, früher `B-511`); Segmente sind nach einem Absturz nur nutzbar, wenn sie auf dem letzten Stand sind; 100.000 Dokumente sprengen das RAM-Budget (**Verifiziert**).
-- **Wartungsregel:** Der alte Kern bekommt nur noch Korrekturen gegen Datenverlust. Bestände in Format 8 werden vom neuen Kern mit `UnsupportedStoreVersion` abgelehnt, nicht migriert.
+- **Bekannte Schwächen:** Das Manifest kann auf eine fehlende Datei zeigen (`D-207` Abschnitt 2.4, früher `B-511`); Segmente sind nach einem Absturz nur nutzbar, wenn sie auf dem letzten Stand sind; ob 100.000 Dokumente ins RAM-Budget passen, ist für den heutigen Stand **Ungeprüft** (der Abbruch vom 07.12. betraf einen älteren Kern).
+- **Prüfstand:** `SIGKILL` mit 3.859 Bestätigungen ohne Verlust (**Verifiziert**). Ein vollständiger Prüflauf nach den 100 Commits seit dem 07.12. fehlt; Stromausfall auf echter Hardware, ThreadSanitizer, AddressSanitizer und Miri sind **Ungeprüft**.
+- **Wartungsregel:** Der alte Kern bekommt Korrekturen für Befunde der Abnahme, aber keine neuen Funktionen und keine Formatänderung. Bestände in Format 8 werden vom neuen Kern mit `UnsupportedStoreVersion` abgelehnt, nicht migriert.
 
 ### 5.2 Zielarchitektur: ein Log, ein Index, ein Publikationspunkt (Soll 1.0)
 
@@ -265,29 +266,29 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 | `RESERVE`, `LOCK` | Platzreserve, Verzeichnissperre | – |
 
 - **Frame:** 64-Byte-Kopf, Records, 16-Byte-Kette. Der Kopf trägt `durable_seq`, die höchste beim Schreiben bereits bestätigte `CommitSeq`. Eine Gruppe endet an einer 4-KiB-Grenze; bestätigte Seiten werden nie überschrieben (`INV-LOG-1`).
-- **Record:** Einheit des Lesens und Verschlüsselns. Der 64-Byte-Kopf nennt `CommitSeq`, Collection, Generation, `subject_id`, Quelle, `dek_id`, Boot-Epoche und Boot-Zeit. Fachfelder wie Vertrauen oder Gültigkeitszeit bleiben `_ctx.`-Metadaten.
+- **Record:** Einheit des Lesens und Verschlüsselns. Der 104-Byte-Kopf nennt `CommitSeq`, Collection, Generation, `subject_id`, Quelle, `dek_id`, Boot-Epoche (`u64`), Boot-Zeit, `index_key_hash` (`BLAKE3-128`), `XXH3-64` und in Art-2-Segmenten den keyed `BLAKE3-128`-Record-MAC (`M_rec`). Fachfelder wie Vertrauen oder Gültigkeitszeit bleiben `_ctx.`-Metadaten.
 - **Schlüssel im Index:** Dokumentschlüssel stehen nur als keyed BLAKE3-128. Der Klartext liegt ausschließlich im Record.
 - **Versionierung:** Unbekannte `incompat_flags` oder Pflichteinträge im Checkpoint führen zu `UnsupportedStoreVersion`. Nach Ende von Welle 1 ändert sich ein Feld nur mit neuer Formatnummer, ab Release 1.0 gilt Migrationspflicht.
 
 ### 5.4 Schreiben, Gruppen und Idempotenz (Soll)
 
-- **Schreibspuren P0–P3:** P0 wird sofort geschrieben. P1 bis P3 werden höchstens 500 ms oder bis 16 Einträge gesammelt [P]. Ein Achtel jeder Gruppe ist für niedrigere Spuren reserviert [P]. Eine volle Spur lehnt sofort ab.
+- **Schreibspuren P0–P3:** P0 wird sofort geschrieben (oder mit optionalem `p0_coalesce_us`-Fenster / Überschreiben im Ring für `Latest-Value-Register`). P1 bis P3 werden höchstens 500 ms oder bis 16 Einträge gesammelt [P]. Ein Achtel jeder Gruppe ist für niedrigere Spuren reserviert [P]. Eine volle Spur lehnt sofort ab.
 - **Ein `fdatasync` je Gruppe.** Segmente sind vorab genullt und werden nie wiederverwendet, weil alte Bytes sonst eine Löschung überleben würden.
-- **Reihenfolge:** `fdatasync` → `confirmed_seq` → Sichten → `visible_seq` → Antwort (`INV-LOG-3`).
+- **Reihenfolge:** `fdatasync` → `confirmed_seq` → Zeigertabelle → `visible_seq` → Antwort (`INV-LOG-3`); schweres Index-Apply (`CommitApplier`) läuft entkoppelt über den `ComputePool`.
 - **Ergebnis:** `Committed`, `Rejected` (sicher nicht geschrieben) oder `DurabilityOutcomeUnknown`. Im dritten Fall ist die Wiederholung nur mit demselben `IdempotencyKey` zulässig. Der Store merkt sich 65.536 Schlüssel (`Micro` 16.384) und lehnt ältere ab, statt doppelt zu schreiben (`INV-IDEM-1`).
 - **Nebenläufige Änderungen:** Dokument-OCC (`ExpectedVersion::{Any, Absent, Exactly(u64)}`) und Konsolidierungs-OCC (`base_seq`). Kein 2PC, kein SSI, kein `TxBuffer`.
 - **Schreibverstärkung:** Jedes `fdatasync` schreibt mindestens 4 KiB. Deshalb ist das Sammeln Pflicht und nicht nur eine Optimierung. Ziel bei Dokumentlast: ≤ 3,5× (`Edge`, `Standard`), ≤ 4× (`Micro`) [P].
 
 ### 5.5 Öffnen, Log-Ende und Fehlerzustand (Soll, `D-183`, `D-199`)
 
-- **Öffnen:** Superblock → Checkpoint → Löschsperren → Log ab dem Nachspielpunkt → `fdatasync` → sichtbar. Vor dem ersten neuen Commit wird der Superblock als „in Betrieb“ markiert. Fehlt ein Log-Segment, scheitert das Öffnen mit Dateinamen. Fehlt ein Schlüssellauf, entsteht er aus dem Log.
-- **Log-Ende ohne Wahlmöglichkeit:** Trägt ein späterer Frame eine `durable_seq` ab der gesuchten `CommitSeq` oder nennt ein aktiviertes Folgesegment eine andere Kette, sind bestätigte Daten beschädigt, und das Öffnen scheitert (`LogCorruption`, `INV-LOG-2`). Sonst ist es ein nie bestätigter Abriss; der Store schließt das Segment dort, beginnt ein neues und meldet den Vorgang im `OpenReport`.
+- **Öffnen:** Superblock → Checkpoint → gesamte Log-Kette ab dem Nachspielpunkt auflösen, prüfen und nachspielen → erst danach überzählige unveröffentlichte Dateien entfernen → Löschsperren → `fdatasync` → sichtbar. Vor dem ersten neuen Commit wird der Superblock als „in Betrieb“ markiert. Fehlt ein Log-Segment (auch hinter dem letzten Checkpoint), scheitert das Öffnen mit Dateinamen. Fehlt ein Schlüssellauf, entsteht er aus dem Log.
+- **Log-Ende ohne Wahlmöglichkeit:** Trägt ein späterer Frame eine `durable_seq` ab der gesuchten `CommitSeq`, nennt ein aktiviertes Folgesegment eine andere Kette oder hat ein Segment einen non-zero-Kopf mit ungültigem `H`, sind bestätigte Daten beschädigt, und das Öffnen scheitert (`LogCorruption`, `INV-LOG-2`). Als nicht aktiviert gilt nur ein Segment, dessen erste zwei Seiten komplett genullt sind ohne Folgesegment. Sonst ist es ein nie bestätigter Abriss; der Store schließt das Segment dort, beginnt ein neues und meldet den Vorgang im `OpenReport`.
 - **Nach einem Sync-Fehler (`fsyncgate`):** kein zweiter Versuch. Der Store ist `Poisoned`, Schreiben ist gesperrt, Lesen bis `confirmed_seq` bleibt möglich. Wieder schreibbar wird er nur durch kaltes Neuladen: alle Handles schließen, RAM verwerfen, Log-Ende mit `O_DIRECT` lesen, neues Segment beginnen.
 - **Herunterfahren (`prepare_shutdown(budget) -> ShutdownReport`):** Hintergrundarbeit abbrechen → Annahme schließen, P0 zuerst leeren → letzte Gruppe sichern → Checkpoint, wenn das Budget reicht → Superblock als sauber geschlossen markieren.
 
 ### 5.6 Umlagern, Flash-Schutz und voller Datenträger (Soll, `D-201`)
 
-- **Umlagern statt Verdichten:** Ein Segment wird umgeschrieben, wenn mindestens die Hälfte seiner Bytes tot ist [P] oder sein Löschtermin erreicht ist. Das Chiffrat wird unverändert kopiert. Es gibt nur diesen einen Aufräumweg.
+- **Umlagern statt Verdichten:** Ein Segment wird umgeschrieben, wenn mindestens die Hälfte seiner Bytes tot ist [P] oder sein Löschtermin erreicht ist. Das Wert-Chiffrat wird unverändert (ohne `Subject-DEK`) kopiert; dank `index_key_hash` im Record-Kopf wird der Schlüsselindex aktualisiert und der Kopf am Zielort mit neuem `X` und `M_rec` gesichert. Es gibt nur diesen einen Aufräumweg.
 - **Löschfrist:** Zurückgezogene Daten sind nach 24 Stunden (`Regulated`) oder 7 Tagen (sonst) physisch entfernt [P] (`INV-DELETE-5`).
 - **`INV-ENOSPC-1`:** Keine Datei wird größer als `MAX_FILE_BYTES`. Die beim Öffnen angelegte `RESERVE` deckt den größten Löschschritt, sodass `erase` auch bei 100 % Füllstand gelingt. Btrfs, ZFS, FAT, Netzwerk- und FUSE-Dateisysteme werden abgelehnt; nur `Standard` kennt die ausdrückliche Ausnahme `allow_cow_fs` ohne diese Zusage.
 - **Flash und Energie:** Zähler für physisch geschriebene Bytes, Alarmgrenzen und Tagesbudget je Profil (§2.5), I/O-Grenze für Hintergrundarbeit, Pause unter `battery_low = 15 %` [P].
@@ -295,7 +296,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 
 ### 5.7 Lesepfad und RAM-Budget (`D-196`, `D-201`)
 
-1. **`O_DIRECT` für versiegelte Dateien**, 4-KiB-ausgerichtet, über einen S3-FIFO-Cache, der Blöcke wie auf der Platte hält. Das aktive Log wird gepuffert geschrieben und nach dem Versiegeln per `POSIX_FADV_DONTNEED` aus dem Page Cache entfernt. Ohne `O_DIRECT`-Unterstützung (Test-Dateisystem) folgt ein gemeldeter Rückfall auf `pread`.
+1. **`O_DIRECT` für versiegelte Dateien**, 4-KiB-ausgerichtet, über einen S3-FIFO-Cache, der Blöcke wie auf der Platte hält. Das aktive Log wird gepuffert geschrieben, **niemals** per `O_DIRECT` gelesen, und nach dem Versiegeln per `POSIX_FADV_DONTNEED` aus dem Page Cache entfernt. Ohne `O_DIRECT`-Unterstützung (Test-Dateisystem) folgt ein gemeldeter Rückfall auf `pread`.
 2. **`mmap` gibt es nicht**, auch nicht als Schalter. Kein `io_uring`.
 3. **Lesen ohne Sperre:** Ein `Snapshot` hält einen Zeiger auf die Sicht und lebt höchstens 30 s [P]. Bereichsabfragen laufen über einen leihenden Cursor ohne Sammelgrenze; Vollscans und Byteprüfung lesen in Plattenreihenfolge.
 4. **Vektoren:** Im RAM liegen nur SQ8-Codes, Parameter und Graphtopologie (36,6 MiB SQ8 bei 100.000 × 384 d). `f32` wird für die Top-`3·k` aus dem Record gelesen; derselbe Lesevorgang liefert den Anzeigetext.
@@ -304,7 +305,11 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 
 ### 5.8 Übergang
 
-Die Umsetzung läuft in vier Wellen (`D-207` Abschnitt 6): Formate und Testrahmen → senkrechter Schnitt → Raum und Löschen → Umschalten und Altkern entfernen. Sieben Messungen entscheiden vorab, ob der Neubau gerechtfertigt ist; treffen zwei von drei Abbruchpunkten zu, wird stattdessen der alte Kern gehärtet. Ein Release enthält nie beide Kerne.
+1. **Werkzeuge (S0):** Benchmarks verweigern Medien ohne echten `fsync`, `storebench` wird korrigiert, ein Absturz-Testrahmen mit LazyFS entsteht.
+2. **Abnahme (S1):** Der heutige Kern durchläuft auf einem festen Commit sechs Prüfungen (`D-207` Abschnitt 1.5): Tests und Loom, Sanitizer, Absturz, 10 × 100.000 Dokumente, Schreibverstärkung (< 6×), physisches Löschen. Parallel beginnt die Arbeit an RAM und Laden der Indizes; sie ist auf beiden Wegen nötig.
+3. **Entscheidung:** Besteht der Kern, wird er gehärtet und trägt Release 1.0. Treten zwei strukturelle Defekte auf oder verfehlt er Schreibverstärkung **und** Löschkosten, folgt der Neubau in vier Wellen.
+
+Bis zur Entscheidung entsteht kein Code für Format 9. Ein Release enthält nie beide Kerne.
 
 ---
 
@@ -413,7 +418,7 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
   - Dokumente mit mehreren Betroffenen (`|subject_ids| > 1`) erhalten einen eigenen **Dokument-DEK** in `keys/subjects.kdb`, sodass `erase_subject` keinen fremden Subject-DEK tangiert.
   - Beim Setzen eines `LegalHold` werden betroffene Dokumente atomar auf einen separaten **`Hold-DEK(hold_id)`** umgeschlüsselt, sodass `erase_subject` den `Subject-DEK` für alle übrigen Daten desselben Subjekts sofort vernichten kann, ohne `LegalHold`-Beweismittel unlesbar zu machen.
 - **Argon2id (RFC 9106 / OWASP):** 16-B-CSPRNG-Salt, 32-B-KEK; `Micro`: `m = 19.456 KiB (19 MiB), t = 3, p = 1`; `Edge / Standard / Regulated`: `m = 65.536 KiB (64 MiB), t = 3, p = 4`. **Ist:** `KdfParams::DEFAULT` nutzt noch `p = 1` (`B-302`).
-- **AES-256-GCM-SIV:** 96-Bit-CSPRNG-Nonces, **Soll:** verschlüsselt wird je Record; AAD sind der Record-Kopf ohne `CommitSeq` und die `store_id` (`D-207` Abschnitt 3.6.4), für Index-Blöcke `store_id ‖ segment_id ‖ Blocknummer`. Ein 16-Byte-Key-Commitment (BLAKE3) bindet jedes Chiffrat an genau einen Schlüssel. Konservative Rotation bei `AEAD_MAX_MESSAGES_PER_SUBKEY = 2^30` oder `2^36` Blöcken (1 TiB).
+- **AES-256-GCM-SIV:** 96-Bit-CSPRNG-Nonces, **Soll:** verschlüsselt wird je Record; AAD sind der Record-Kopf (`0..80` mit genullter `CommitSeq`) und die `store_id` (`D-207` Abschnitt 3.6.4), für Index-Blöcke `store_id ‖ segment_id ‖ Blocknummer`. Ein **32-Byte-Key-Commitment (CMT-4, BLAKE3)** über `Nonce ‖ AAD ‖ Tag` bindet jedes Chiffrat an genau einen Schlüssel. Konservative Rotation bei `AEAD_MAX_MESSAGES_PER_SUBKEY = 2^30` oder `2^36` Blöcken (1 TiB). Die Rotation des Epochen-Schlüssels erfolgt dreistufig: neuen Platz unter `KEK_{e+1}` schreiben + `fsync` → atomarer TPM-NV/KMS-Switch → erst danach alten Platz überschreiben.
 - **`KeyProvider` (`D-191`):** `PassphraseProvider`, `CredentialFileProvider` (fd-geprüft gegen TOCTOU, `mode & 0o077 == 0`, nicht im `data_dir`, `SameDevicePolicy`), `CallbackKeyProvider`, `Tpm2` via TPM2 Signed PCR Policies (`systemd-pcrlock` / `systemd-creds --tpm2-public-key`) + Offline-Recovery-Slot gegen OTA-Lockout.
 - **Log-Kette:** Jeder Frame trägt einen BLAKE3-128-Wert über den Vorgänger, `store_id`, `segment_id`, Offset und Inhalt, bei Verschlüsselung mit Schlüssel. Sie gilt in allen Profilen und ersetzt das früher geplante `prev_tag`-Chaining.
 - **`mlock`-Vault:** Wiederherstellung in `contextra-sys` (`4e4d6e915`) für Schlüsselmaterial.
@@ -463,7 +468,7 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | A-1 | Stromausfall-Gate: Byte-Offset-Vollmatrix, Sektor-Teilmengen, LazyFS, `dm-log-writes` | 0 verlorene, 0 halbe Commits; ≥ 3.500 Bestätigungen | `D-183`, `D-207` / `B-528` |
 | A-2 | Zero-Panic (`R-1`), Unsafe (`R-2`), Ring (`tests/arch`), Determinismus (`D-185`), CRA-SBOM (`R-7`) | alle grün (inkl. Rot-Probe `R-12`) | `D-185`, `D-203` / `B-44` |
 | A-3 | Nebenläufiges `upsert`/`erase` & vollständige Generationen | 100 Runden ohne Verlust, 0 Reste | `D-197` / `B-535` |
-| A-4 | Neuer Store-Kern (`D-207`), Lesepfad & `INV-ENOSPC-1` | alter Kern entfernt, `O_DIRECT` aktiv, kein `mmap`, `erase` bei 100 % Füllstand auf `ext4` grün, CoW-FS abgelehnt, RT-01 bis RT-12 grün | `D-196`, `D-201`, `D-207` / `B-531`, `B-534`, `B-537` |
+| A-4 | Store-Kern nach der Entscheidung aus `D-207` Abschnitt 1.5, Lesepfad & `INV-ENOSPC-1` | AB-1 bis AB-6 entschieden; bei Neubau alter Kern entfernt und RT-01 bis RT-12 grün; `O_DIRECT` nach M5, kein `mmap`, `erase` bei 100 % Füllstand auf `ext4` grün, CoW-FS abgelehnt | `D-196`, `D-201`, `D-207` / `B-539`, `B-531`, `B-534`, `B-537` |
 | A-5 | Kaltstart, RSS & SQ8-Edge-Budget | Kaltstart bis erste Suche ≤ 5 s (Ziel ≤ 1,5 s), Edge-RSS ≤ 512 MiB (Ziel ≤ 400 MiB, 100k×384d), ARM64-NEON-`u8` grün | `D-184`, `D-195`, `D-207` / `B-536`, `B-1062` |
 | A-6 | Suche blockiert Tokio-Executor nicht (`ComputePool`) & Pre-Scope-Retrieval | Executor-Timer läuft unter Last; 100 % Recall im SQ8-Crossover | `D-198`, `D-202` / `B-709` |
 | A-7 | Compliance-Krypto & Löschen | Getrenntes Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`), `Hold-DEK`, zweistufiges `verify-erased`, Key-Commitment, Doppel-Checkpoint vor `Purged`, Ed25519-`DeletionProof` extern prüfbar, PII-freies Audit-Log, `LegalHold`→`Restricted`, HPKE-Export, `KeyProvider` ohne Eingabe | `D-191`, `D-203`, `D-207` / `B-535`, `B-49` |
@@ -494,7 +499,7 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 
 | Name | Typ | Wert | Status | Begründung |
 | --- | --- | --- | --- | --- |
-| `STORE_FORMAT` | `u32` | `8` (Ist), Zielformat 9 ab Welle 3 | `[F]` | Formatbruch vor 1.0 zulässig, danach Migrationspflicht (`D-207`). |
+| `STORE_FORMAT` | `u32` | `8` (Ist), Zielformat 9 nur bei Neubau (Welle 3) | `[F]` | Formatbruch vor 1.0 zulässig, danach Migrationspflicht (`D-207`). |
 | `MAX_SEARCH_K` | `usize` | `1_000` | `[F]` | Öffentliche API-Suchgrenze (`LOCAL_MAX_SEARCH_K = 10_000` intern). |
 | `MAX_INGEST_DOC_BYTES` | `usize` | `10 MiB` | `[F]` | Harte Rohdokument-Grenze vor dem Chunker (`contextra-ingest`). |
 | `MAX_RECORD_BYTES_MICRO / EDGE / BASE` | `usize` | `256 KiB / 1 MiB / 4 MiB` | `[F]` | Profilabhängige Record-Grenze (`<= 0,25 · LOG_SEGMENT_BYTES`, `D-201`). |
