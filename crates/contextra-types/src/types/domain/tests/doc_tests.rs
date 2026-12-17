@@ -139,5 +139,8 @@ fn test_embedding_normalize_edge_cases() {
         assert!(!val.is_nan(), "Normalized value must not be NaN");
         assert!(!val.is_infinite(), "Normalized value must not be Inf");
     }
-    assert_eq!(norm_sub.as_slice(), &[1e-38, 1e-38, 1e-38]);
+    // S10: f64-Norm, daher wird auch ein Subnormal-naher Vektor korrekt zur Einheitslänge skaliert.
+    for &val in norm_sub.as_slice() {
+        assert!((val - 1.0 / 3.0_f32.sqrt()).abs() < 1e-6, "{val}");
+    }
 }

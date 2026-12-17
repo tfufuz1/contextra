@@ -665,7 +665,11 @@ pub(crate) fn json_error_summary(err: &serde_json::Error) -> String {
         Category::Data => "data",
         Category::Eof => "unexpected end of input",
     };
-    format!("{klasse} error at line {} column {}", err.line(), err.column())
+    format!(
+        "{klasse} error at line {} column {}",
+        err.line(),
+        err.column()
+    )
 }
 
 impl ContextraError {
@@ -1143,7 +1147,10 @@ mod tests {
     #[test]
     fn json_fehler_enthaelt_keine_eingabewerte() {
         let err = serde_json::from_str::<u64>("\"geheimer-wert\"").unwrap_err();
-        assert!(err.to_string().contains("geheimer-wert"), "Annahme zu serde_json");
+        assert!(
+            err.to_string().contains("geheimer-wert"),
+            "Annahme zu serde_json"
+        );
         let mf: ContextraError = err.into();
         assert!(!mf.to_string().contains("geheimer-wert"), "{mf}");
     }

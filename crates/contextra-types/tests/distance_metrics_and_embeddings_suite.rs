@@ -127,3 +127,24 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn extreme_betraege_ergeben_korrekte_distanzen_und_normalisierung() {
+    use contextra_types::{DistanceMetric, Embedding};
+    for skala in [1e-30_f32, 1e20_f32] {
+        let a = [skala, 0.0];
+        let b = [skala, 0.0];
+        let c = [0.0, skala];
+        let gleich = DistanceMetric::Cosine.compute(&a, &b).unwrap();
+        let senkrecht = DistanceMetric::Cosine.compute(&a, &c).unwrap();
+        assert!(gleich.abs() < 1e-6, "{skala}: {gleich}");
+        assert!((senkrecht - 1.0).abs() < 1e-6, "{skala}: {senkrecht}");
+        let n = Embedding::new(vec![skala, 0.0]).normalize();
+        assert_eq!(n.data.len(), 2);
+        assert!(
+            ((n.data.first().copied().unwrap_or(0.0)) - 1.0).abs() < 1e-6,
+            "{skala}"
+        );
+        assert_eq!(n.data.get(1).copied(), Some(0.0), "{skala}");
+    }
+}

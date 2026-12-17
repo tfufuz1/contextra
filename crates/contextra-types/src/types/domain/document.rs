@@ -29,6 +29,10 @@ pub enum DistanceMetric {
 
 impl DistanceMetric {
     /// Computes the distance between two f32 vectors using this metric.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "f64-Zwischenergebnis wird bewusst auf f32 verengt; Endlichkeit wird danach geprüft"
+    )]
     pub fn compute(&self, a: &[f32], b: &[f32]) -> Result<f32> {
         if a.len() != b.len() {
             return Err(ContextraError::invalid_input(
@@ -44,18 +48,20 @@ impl DistanceMetric {
             }
         }
 
-        let dist = match self {
+        let dist: f64 = match self {
             Self::Cosine => {
-                let mut dot = 0.0;
-                let mut norm_a = 0.0;
-                let mut norm_b = 0.0;
+                // Akkumulation in f64: Quadrate von 1e-30 unterlaufen und von 1e20 überlaufen in f32 (S10).
+                let mut dot = 0.0_f64;
+                let mut norm_a = 0.0_f64;
+                let mut norm_b = 0.0_f64;
                 for (x, y) in a.iter().zip(b.iter()) {
+                    let (x, y) = (f64::from(*x), f64::from(*y));
                     dot += x * y;
                     norm_a += x * x;
                     norm_b += y * y;
                 }
                 if norm_a == 0.0 || norm_b == 0.0 {
-                    1.0
+                    1.0_f64
                 } else {
                     // Floating-point rounding errors on nearly parallel or identical vectors can cause dot / (norm_a.sqrt() * norm_b.sqrt())
                     // to slightly exceed 1.0, producing negative distances.
@@ -65,22 +71,24 @@ impl DistanceMetric {
                 }
             }
             Self::Euclidean => {
-                let mut sum = 0.0;
+                let mut sum = 0.0_f64;
                 for (x, y) in a.iter().zip(b.iter()) {
-                    let diff = x - y;
+                    let diff = f64::from(*x) - f64::from(*y);
                     sum += diff * diff;
                 }
                 sum.max(0.0).sqrt()
             }
             Self::DotProduct => {
-                let mut dot = 0.0;
+                let mut dot = 0.0_f64;
                 for (x, y) in a.iter().zip(b.iter()) {
-                    dot += x * y;
+                    dot += f64::from(*x) * f64::from(*y);
                 }
                 -dot // Negative dot product for distance
             }
         };
 
+        // Ergebnis muss in f32 darstellbar sein; sonst würde `as f32` stillschweigend zu Inf.
+        let dist = dist as f32;
         if !dist.is_finite() {
             return Err(ContextraError::InvalidInput(
                 "Distance computation resulted in a non-finite value (NaN or Inf)".into(),
@@ -118,23 +126,43 @@ impl Embedding {
     }
 
     /// Computes the Euclidean L2 norm of the vector.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "f64-Zwischenergebnis wird bewusst auf f32 verengt; Endlichkeit wird danach geprüft"
+    )]
     pub fn l2_norm(&self) -> f32 {
-        self.data.iter().map(|x| x * x).sum::<f32>().sqrt()
+        self.l2_norm_f64() as f32
+    }
+
+    /// L2-Norm mit f64-Akkumulation (kein Unter-/Überlauf der Quadrate für Beträge um 1e-30 oder 1e20).
+    fn l2_norm_f64(&self) -> f64 {
+        self.data
+            .iter()
+            .map(|x| f64::from(*x) * f64::from(*x))
+            .sum::<f64>()
+            .sqrt()
     }
 
     /// Returns an L2-unit-normalized clone of this embedding.
     ///
-    /// Guarded against zero and subnormal/near-zero vector norms (`norm < 1e-12`).
-    /// Vectors with `norm < 1e-12` are returned unchanged to avoid division by subnormals
-    /// resulting in `Inf` or `NaN`.
+    /// Die Norm wird in f64 berechnet, daher werden auch sehr kleine (1e-30) und sehr große
+    /// (1e20) Beträge korrekt normalisiert. Nur der exakte Nullvektor (Norm 0) oder eine
+    /// nicht endliche Norm bleibt unverändert, damit weder `Inf` noch `NaN` entstehen.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "f64-Zwischenergebnis wird bewusst auf f32 verengt; Endlichkeit wird danach geprüft"
+    )]
     pub fn normalize(&self) -> Self {
-        let norm = self.l2_norm();
-        // Threshold 1e-12 is chosen to safely catch subnormal or near-zero floats
-        // across high-dimensional embeddings while preventing Inf/NaN after division.
-        if norm < 1e-12 {
+        let norm = self.l2_norm_f64();
+        if norm == 0.0 || !norm.is_finite() {
             return self.clone();
         }
-        Self::new(self.data.iter().map(|x| x / norm).collect())
+        Self::new(
+            self.data
+                .iter()
+                .map(|x| (f64::from(*x) / norm) as f32)
+                .collect(),
+        )
     }
 }
 
