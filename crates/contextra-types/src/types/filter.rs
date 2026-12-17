@@ -154,7 +154,7 @@ fn cmp_float_int(f: f64, i: i128) -> Option<std::cmp::Ordering> {
 }
 
 /// Exakter, totaler Vergleich zweier JSON-Zahlen (`i64`, `u64`, `f64`), ohne Verlust über `2^53`.
-fn compare_numbers(a: &serde_json::Number, b: &serde_json::Number) -> Option<std::cmp::Ordering> {
+pub fn compare_numbers(a: &serde_json::Number, b: &serde_json::Number) -> Option<std::cmp::Ordering> {
     match (exact_num(a)?, exact_num(b)?) {
         (ExactNum::Int(x), ExactNum::Int(y)) => Some(x.cmp(&y)),
         (ExactNum::Float(x), ExactNum::Float(y)) => x.partial_cmp(&y),
