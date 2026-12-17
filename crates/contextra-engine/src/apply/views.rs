@@ -9,7 +9,7 @@ use contextra_text::{
     analyze, analyzer_fingerprint, Analysis, AnalyzerConfig, AnalyzerLimits, CorpusStats,
 };
 use contextra_types::{CatalogColId, ChunkSlot, CommitSeq, DocKey, GenerationId, TenantId};
-use contextra_vector::index::{VectorConfig, VectorReader, VectorWriter};
+use contextra_vector::index::{PublishOutcome, VectorConfig, VectorReader, VectorWriter};
 use contextra_vector::DistanceMetric;
 use parking_lot::{Mutex, RwLock};
 use roaring::RoaringBitmap;
@@ -113,6 +113,19 @@ impl VectorState {
         }
     }
 
+    /// Übernimmt einen fertigen Graphen. `dirty` fällt nur, wenn er wirklich veröffentlicht wurde
+    /// (dann sieht der Leser den ganzen Arbeitsstand). Ein veralteter Graph (`Stale`) ändert
+    /// nichts, offene Änderungen bleiben für das nächste `publish` vorgemerkt.
+    fn finish_build(&mut self, graph: contextra_vector::index::BuiltGraph) {
+        match self.writer.publish_build(graph) {
+            Ok(PublishOutcome::Published) => self.dirty = false,
+            Ok(PublishOutcome::Stale) => {
+                tracing::warn!("HNSW-Aufbau veraltet, wird neu geplant");
+            }
+            Err(e) => tracing::error!(error = %e, "HNSW-Veröffentlichung fehlgeschlagen"),
+        }
+    }
+
     /// Leser auf den zuletzt veröffentlichten Stand.
     pub(crate) fn reader(&self) -> VectorReader {
         self.reader.clone()
@@ -158,10 +171,7 @@ pub(crate) fn maybe_spawn_hnsw_build(view: &Arc<CollectionView>) {
         let mut st = view.state.write();
         st.vectors.building = false;
         match built {
-            Ok(graph) => match st.vectors.writer.publish_build(graph) {
-                Ok(_) => st.vectors.dirty = false,
-                Err(e) => tracing::error!(error = %e, "HNSW-Veröffentlichung fehlgeschlagen"),
-            },
+            Ok(graph) => st.vectors.finish_build(graph),
             Err(e) => tracing::error!(error = %e, "HNSW-Aufbau fehlgeschlagen"),
         }
     }));
@@ -886,6 +896,34 @@ mod tests {
             "HNSW nicht veröffentlicht"
         );
         assert!(!st.vectors.building);
+    }
+
+    /// B-354: Ein veralteter Aufbau (Slot der Eingabe überschrieben) darf `dirty` nicht löschen,
+    /// sonst bliebe die Änderung für Leser unsichtbar.
+    #[test]
+    fn stale_build_keeps_dirty() {
+        let mut vs = VectorState::with_thresholds(10, 1);
+        for i in 0..20u32 {
+            vs.put(ChunkSlot(i), &vector(i)).unwrap();
+        }
+        vs.publish();
+        assert!(!vs.is_dirty());
+        let job = vs.writer.build_job(20).expect("Job");
+        let graph = job.run(&AtomicBool::new(false)).unwrap();
+        // Überschreiben eines Eingabe-Slots macht den Graphen veraltet.
+        vs.put(ChunkSlot(3), &vector(999)).unwrap();
+        assert!(vs.is_dirty());
+        vs.finish_build(graph);
+        assert!(vs.is_dirty(), "Stale darf dirty nicht zurücksetzen");
+        vs.publish();
+        assert!(!vs.is_dirty());
+        // Gegenprobe: ein passender Graph veröffentlicht und löscht dirty.
+        let job = vs.writer.build_job(20).expect("Job");
+        let graph = job.run(&AtomicBool::new(false)).unwrap();
+        vs.put(ChunkSlot(20), &vector(20)).unwrap();
+        vs.finish_build(graph);
+        assert!(!vs.is_dirty());
+        assert!(vs.hnsw_covered() >= 20);
     }
 
     fn fill_range(view: &Arc<CollectionView>, from: u32, n: u32) {
