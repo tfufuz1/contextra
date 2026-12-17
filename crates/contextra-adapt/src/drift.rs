@@ -1,5 +1,5 @@
 //! Drift-Detektoren: Catoni-CUSUM und Ensemble mit dem Lyapunov-Wächter.
-//! Die Kopplung an eine Bandit-Policy (DriftPolicyBridge) folgt mit dem Bandit-Port (B-1150).
+//! `DriftPolicyBridge` koppelt den Lyapunov-Wächter an eine Bandit-Policy (Methode hinter Feature `bandit`).
 
 use crate::lyapunov::LyapunovDriftWatcher;
 
@@ -138,9 +138,117 @@ impl EnsembleDriftWatcher {
     }
 }
 
+/// Koppelt den Lyapunov-Drift-Wächter an eine Bandit-Policy.
+#[derive(Debug, Clone)]
+pub struct DriftPolicyBridge {
+    /// Drift-Wächter.
+    pub watcher: LyapunovDriftWatcher,
+    /// Alpha-Multiplikator bei Drift.
+    pub k_drift: f32,
+    /// Obergrenze des Alpha-Multiplikators.
+    pub alpha_max: f32,
+    /// Kovarianz-Discount γ_drift.
+    pub gamma: f32,
+}
+
+impl Default for DriftPolicyBridge {
+    fn default() -> Self {
+        Self {
+            watcher: LyapunovDriftWatcher::default(),
+            k_drift: 2.0,
+            alpha_max: 4.0,
+            gamma: 0.95,
+        }
+    }
+}
+
+impl DriftPolicyBridge {
+    /// Erstellt eine Bridge mit Fenstergröße und Drift-Parametern.
+    pub fn new(window_size: usize, k_drift: f32, alpha_max: f32, gamma: f32) -> Self {
+        Self {
+            watcher: LyapunovDriftWatcher::new(window_size),
+            k_drift,
+            alpha_max,
+            gamma,
+        }
+    }
+
+    /// Beobachtet die Scores und wendet bei Drift die Strafe auf die Policy an.
+    #[cfg(feature = "bandit")]
+    pub fn observe_and_react<P: crate::bandit::BanditPolicy + ?Sized>(
+        &mut self,
+        current_scores: &[f32],
+        policy: &mut P,
+    ) -> crate::lyapunov::LyapunovResult {
+        let result = self.watcher.update(current_scores);
+        result.apply_drift_if_detected(policy, self.k_drift, self.alpha_max, self.gamma);
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "bandit")]
+    #[expect(clippy::cast_precision_loss, reason = "Testdaten, kleine Indizes")]
+    fn drive(
+        bridge: &mut DriftPolicyBridge,
+        policy: &mut dyn crate::bandit::BanditPolicy,
+        base_n: usize,
+        base_scale: f32,
+        steps: usize,
+        win: usize,
+        shift_scale: f32,
+    ) -> bool {
+        let baseline: Vec<f32> = (0..base_n)
+            .map(|i| (i as f32 / base_n as f32) * base_scale)
+            .collect();
+        bridge.watcher.set_baseline(&baseline);
+        let mut detected = false;
+        for i in 0..steps {
+            let shift = (i as f32 / steps as f32) * shift_scale;
+            let cur: Vec<f32> = (0..win)
+                .map(|j| ((j as f32 / win as f32) * base_scale + shift).clamp(0.0, 1.0))
+                .collect();
+            let r = bridge.observe_and_react(&cur, policy);
+            detected |= matches!(r, crate::lyapunov::LyapunovResult::DriftDetected { .. });
+        }
+        detected
+    }
+
+    #[cfg(feature = "bandit")]
+    #[test]
+    fn bridge_loest_bandit_penalty_aus() {
+        let mut bridge = DriftPolicyBridge::new(10, 2.0, 4.0, 0.95);
+        let mut bandit = crate::bandit::BanditProfileState::cold_start(2, 0.5);
+        let alpha_vorher = bandit.alpha;
+        assert!(drive(&mut bridge, &mut bandit, 100, 0.2, 25, 50, 0.8));
+        assert!(bandit.alpha > alpha_vorher);
+        assert_eq!(bandit.drift_steps_remaining, bandit.drift_decay_window);
+    }
+
+    #[cfg(feature = "bandit")]
+    #[test]
+    fn bridge_reicht_penalty_parameter_exakt_weiter() {
+        struct Recording(Vec<(f32, f32, f32)>);
+        impl crate::bandit::BanditPolicy for Recording {
+            fn apply_drift_penalty(&mut self, k: f32, a: f32, g: f32) {
+                self.0.push((k, a, g));
+            }
+        }
+        let mut bridge = DriftPolicyBridge::new(5, 2.5, 5.0, 0.92);
+        let mut rec = Recording(Vec::new());
+        assert!(drive(&mut bridge, &mut rec, 50, 0.1, 15, 30, 0.9));
+        assert!(!rec.0.is_empty());
+        assert!(rec.0.iter().all(|&c| c == (2.5, 5.0, 0.92)));
+    }
+
+    #[test]
+    fn bridge_default_werte() {
+        let b = DriftPolicyBridge::default();
+        assert_eq!((b.k_drift, b.alpha_max, b.gamma), (2.0, 4.0, 0.95));
+    }
 
     #[test]
     fn test_catoni_drift_detector_stable_stream() {

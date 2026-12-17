@@ -91,6 +91,23 @@ impl LyapunovResult {
     pub fn is_drift_detected(&self) -> bool {
         matches!(self, LyapunovResult::DriftDetected { .. })
     }
+
+    /// Wendet bei erkanntem Drift die Drift-Strafe auf die Policy an; liefert `true`, wenn sie angewendet wurde.
+    #[cfg(feature = "bandit")]
+    pub fn apply_drift_if_detected<P: crate::bandit::BanditPolicy + ?Sized>(
+        &self,
+        policy: &mut P,
+        k_drift: f32,
+        alpha_max: f32,
+        gamma: f32,
+    ) -> bool {
+        if self.is_drift_detected() {
+            policy.apply_drift_penalty(k_drift, alpha_max, gamma);
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /// Proaktiver Drift-Wächter auf Basis diskreter Lyapunov-Exponenten über KL-Divergenzen.
