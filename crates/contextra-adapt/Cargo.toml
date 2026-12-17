@@ -22,5 +22,7 @@ lyapunov = []
 rie-greedy = []
 # Schattenmodus-Protokoll (Diskrepanz-Senke, INV-ROB-8).
 shadow-mode = []
+# Drift-Detektoren (Catoni-CUSUM, Ensemble); braucht lyapunov.
+drift = ["lyapunov"]
 
 [dependencies]

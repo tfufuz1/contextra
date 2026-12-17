@@ -15,3 +15,6 @@ pub mod rie_greedy;
 
 #[cfg(feature = "shadow-mode")]
 pub mod shadow_mode;
+
+#[cfg(feature = "drift")]
+pub mod drift;
