@@ -55,6 +55,16 @@ fn cosine_dist(a: &[f32], b: &[f32]) -> f64 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReopenResult {
     pub open_ms: f64,
+    /// B-1063: davon `Engine::open` (WAL-Replay, Schlüssel, Manifeste, Indexladen).
+    #[serde(default)]
+    pub open_engine_ms: f64,
+    /// B-1063: davon `Engine::collection`.
+    #[serde(default)]
+    pub open_collection_ms: f64,
+    #[serde(default)]
+    pub frames_replayed: u64,
+    #[serde(default)]
+    pub segments_loaded: u64,
     pub first_query_ms: f64,
     pub hits: usize,
     pub recall_at_10: f64,
@@ -546,7 +556,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     col.close().await?;
     #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
     let open_start = Instant::now();
-    let col = BenchStore::reopen(temp_dir.path(), "scale_100k_col").await?;
+    let (col, open_t) = BenchStore::reopen_timed(temp_dir.path(), "scale_100k_col").await?;
     let open_ms = open_start.elapsed().as_secs_f64() * 1000.0;
     let mut reopen_prng = SimplePrng::new(seed ^ 0x0ea9);
     let q = reopen_prng.next_vector(dim);
@@ -556,10 +566,15 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     let first_query_ms = fq_start.elapsed().as_secs_f64() * 1000.0;
     let recall_at_10 = measure_recall(&col, &all_vecs, dim, seed).await?;
     println!(
-        "Reopen: open {open_ms:.1} ms | erste Anfrage {first_query_ms:.1} ms | {hits} Treffer | recall@10 {recall_at_10:.3}"
+        "Reopen: open {open_ms:.1} ms (Engine::open {:.1}, collection {:.1}; {} Frames, {} Segmente) | erste Anfrage {first_query_ms:.1} ms | {hits} Treffer | recall@10 {recall_at_10:.3}",
+        open_t.engine_open_ms, open_t.collection_ms, open_t.frames_replayed, open_t.segments_loaded
     );
     output.reopen = Some(ReopenResult {
         open_ms,
+        open_engine_ms: open_t.engine_open_ms,
+        open_collection_ms: open_t.collection_ms,
+        frames_replayed: open_t.frames_replayed,
+        segments_loaded: open_t.segments_loaded,
         first_query_ms,
         hits,
         recall_at_10,

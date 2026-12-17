@@ -19,6 +19,19 @@ pub const BENCH_TENANT: TenantId = TenantId(1);
 
 const BENCH_FINGERPRINT: &[u8] = b"contextra-bench";
 
+/// Öffnungszeit nach Phasen und Recovery-Zähler (B-1063).
+#[derive(Debug, Clone, Copy)]
+pub struct OpenTimings {
+    /// `Engine::open` gesamt (WAL-Replay, Schlüssel, Manifeste, Indexladen).
+    pub engine_open_ms: f64,
+    /// `Engine::collection` (Katalog-Lookup).
+    pub collection_ms: f64,
+    /// Beim Start eingespielte WAL-Frames.
+    pub frames_replayed: u64,
+    /// Beim Start geladene Segmente.
+    pub segments_loaded: u64,
+}
+
 /// Geöffnete Engine mit genau einer Collection.
 pub struct BenchStore {
     engine: Engine,
@@ -54,15 +67,43 @@ impl BenchStore {
     ///
     /// Fehler beim Öffnen des Stores, ungültiger Name oder Collection nicht vorhanden.
     pub async fn reopen(path: &Path, name: &str) -> Result<Self, ContextraError> {
+        Ok(Self::reopen_timed(path, name).await?.0)
+    }
+
+    /// Wie [`Self::reopen`], liefert zusätzlich die Öffnungszeit nach Phasen (B-1063).
+    ///
+    /// `Engine::open` umfasst WAL-Replay, Schlüsselmaterial und Laden der Manifeste/Indizes;
+    /// `collection()` ist nur der Katalog-Lookup. Zähler stammen aus dem `OpenReport`.
+    ///
+    /// # Errors
+    ///
+    /// Fehler beim Öffnen des Stores, ungültiger Name oder Collection nicht vorhanden.
+    pub async fn reopen_timed(
+        path: &Path,
+        name: &str,
+    ) -> Result<(Self, OpenTimings), ContextraError> {
+        #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+        let t0 = std::time::Instant::now();
         let engine = Engine::open(EngineConfig::new(LsmConfig {
             path: path.to_path_buf(),
             ..LsmConfig::default()
         }))
         .await?;
+        let engine_open_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+        let t1 = std::time::Instant::now();
         let col = engine
             .collection(BENCH_TENANT, &CollectionName::try_new(name)?)
             .await?;
-        Ok(Self { engine, col })
+        let collection_ms = t1.elapsed().as_secs_f64() * 1000.0;
+        let report = engine.open_report();
+        let timings = OpenTimings {
+            engine_open_ms,
+            collection_ms,
+            frames_replayed: report.frames_replayed,
+            segments_loaded: report.segments_loaded,
+        };
+        Ok((Self { engine, col }, timings))
     }
 
     /// Fügt ein Dokument mit einem Chunk ein (Text und Vektor).

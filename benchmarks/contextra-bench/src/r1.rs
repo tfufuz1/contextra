@@ -544,6 +544,18 @@ pub struct R1Report {
     /// M7 Aufschlüsselung: reine Öffnungszeit (`Engine::open` + Collection) in Millisekunden.
     #[serde(default)]
     pub open_ms: f64,
+    /// B-1063: davon `Engine::open` (WAL-Replay, Schlüssel, Manifeste, Indexladen).
+    #[serde(default)]
+    pub open_engine_ms: f64,
+    /// B-1063: davon `Engine::collection` (Katalog-Lookup).
+    #[serde(default)]
+    pub open_collection_ms: f64,
+    /// B-1063: beim Öffnen eingespielte WAL-Frames (`OpenReport`).
+    #[serde(default)]
+    pub open_frames_replayed: u64,
+    /// B-1063: beim Öffnen geladene Segmente (`OpenReport`).
+    #[serde(default)]
+    pub open_segments_loaded: u64,
     /// M7 Aufschlüsselung: Latenz der ersten BM25-Suche nach dem Öffnen in Millisekunden.
     #[serde(default)]
     pub first_query_ms: f64,

@@ -195,7 +195,7 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
     // Kaltstart (M7): Öffnen (RSS + smaps_rollup danach) und erste BM25-Suche getrennt messen.
     #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
     let t0 = Instant::now();
-    let store = BenchStore::reopen(dir, COLLECTION).await?;
+    let (store, open_t) = BenchStore::reopen_timed(dir, COLLECTION).await?;
     let open_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let rss_open = proc_status_bytes("VmRSS")?;
     let smaps_open = match proc_smaps_rollup() {
@@ -274,6 +274,14 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
         m("rss_spitze_vmhwm", "MiB", mib(rss_peak), 1024.0, 512.0, Lo),
         m("kaltstart_bis_erste_suche", "s", cold_secs, 5.0, 2.0, Lo),
         m("oeffnen_ms", "ms", open_ms, 5000.0, 1500.0, Lo),
+        m(
+            "oeffnen_engine_ms",
+            "ms",
+            open_t.engine_open_ms,
+            5000.0,
+            1500.0,
+            Lo,
+        ),
         m("erste_suche_ms", "ms", first_query_ms, 100.0, 20.0, Lo),
         m(
             "write_amplification",
@@ -332,6 +340,10 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
         wal_rest_bytes: wal_rest,
         page_cache_dropped: false,
         open_ms,
+        open_engine_ms: open_t.engine_open_ms,
+        open_collection_ms: open_t.collection_ms,
+        open_frames_replayed: open_t.frames_replayed,
+        open_segments_loaded: open_t.segments_loaded,
         first_query_ms,
         logical_payload_bytes: build_info.logical_payload_bytes,
         physical_write_bytes: build_info.physical_write_bytes,
