@@ -26,6 +26,9 @@ pub const MAX_FILTER_DEPTH: usize = 16;
 /// Maximale Knotenzahl eines Filterausdrucks (Schutz vor unbegrenzter Allokation).
 pub const MAX_FILTER_NODES: usize = 128;
 
+/// Maximale Zahl von Werten je `In`/`NotIn`-Liste (S11: Schutz vor Quadratik bei der Auswertung).
+pub const MAX_FILTER_VALUES: usize = 256;
+
 /// Metadata filter expressions for pre/post filtering.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -102,15 +105,79 @@ pub enum FilterExpr {
     Not(Box<FilterExpr>),
 }
 
-fn compare_values(a: &serde_json::Value, b: &serde_json::Value) -> Option<std::cmp::Ordering> {
-    match (a, b) {
-        (serde_json::Value::Number(an), serde_json::Value::Number(bn)) => {
-            if let (Some(af), Some(bf)) = (an.as_f64(), bn.as_f64()) {
-                af.partial_cmp(&bf)
+/// Zahl in exakter Darstellung: ganze Zahlen als `i128` (deckt `i64` und `u64` ab), sonst `f64`.
+enum ExactNum {
+    Int(i128),
+    Float(f64),
+}
+
+fn exact_num(n: &serde_json::Number) -> Option<ExactNum> {
+    if let Some(i) = n.as_i64() {
+        Some(ExactNum::Int(i128::from(i)))
+    } else if let Some(u) = n.as_u64() {
+        Some(ExactNum::Int(i128::from(u)))
+    } else {
+        n.as_f64().map(ExactNum::Float)
+    }
+}
+
+/// Exakter Vergleich einer Gleitkommazahl mit einer ganzen Zahl ohne Rundung auf `f64`.
+fn cmp_float_int(f: f64, i: i128) -> Option<std::cmp::Ordering> {
+    use std::cmp::Ordering;
+    // 2^127 ist als f64 exakt darstellbar; darüber/darunter liegt jede `i128`.
+    const GRENZE: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
+    if f.is_nan() {
+        return None;
+    }
+    if f >= GRENZE {
+        return Some(Ordering::Greater);
+    }
+    if f <= -GRENZE {
+        return Some(Ordering::Less);
+    }
+    // `trunc` ist exakt, der Cast verlustfrei (|f| < 2^127).
+    #[allow(clippy::cast_possible_truncation)]
+    let t = f.trunc() as i128;
+    match t.cmp(&i) {
+        Ordering::Equal => {
+            let rest = f - f.trunc();
+            if rest > 0.0 {
+                Some(Ordering::Greater)
+            } else if rest < 0.0 {
+                Some(Ordering::Less)
             } else {
-                None
+                Some(Ordering::Equal)
             }
         }
+        andere => Some(andere),
+    }
+}
+
+/// Exakter, totaler Vergleich zweier JSON-Zahlen (`i64`, `u64`, `f64`), ohne Verlust über `2^53`.
+fn compare_numbers(a: &serde_json::Number, b: &serde_json::Number) -> Option<std::cmp::Ordering> {
+    match (exact_num(a)?, exact_num(b)?) {
+        (ExactNum::Int(x), ExactNum::Int(y)) => Some(x.cmp(&y)),
+        (ExactNum::Float(x), ExactNum::Float(y)) => x.partial_cmp(&y),
+        (ExactNum::Float(x), ExactNum::Int(y)) => cmp_float_int(x, y),
+        (ExactNum::Int(x), ExactNum::Float(y)) => {
+            cmp_float_int(y, x).map(std::cmp::Ordering::reverse)
+        }
+    }
+}
+
+/// Gleichheit mit exaktem Zahlenvergleich: `1` und `1.0` sind gleich, `2^53+1` und `2^53` nicht.
+fn json_eq(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    match (a, b) {
+        (serde_json::Value::Number(x), serde_json::Value::Number(y)) => {
+            compare_numbers(x, y) == Some(std::cmp::Ordering::Equal)
+        }
+        _ => a == b,
+    }
+}
+
+fn compare_values(a: &serde_json::Value, b: &serde_json::Value) -> Option<std::cmp::Ordering> {
+    match (a, b) {
+        (serde_json::Value::Number(an), serde_json::Value::Number(bn)) => compare_numbers(an, bn),
         (serde_json::Value::String(as_str), serde_json::Value::String(bs_str)) => {
             as_str.partial_cmp(bs_str)
         }
@@ -137,6 +204,13 @@ impl FilterExpr {
                 )));
             }
             let next = depth.saturating_add(1);
+            if let FilterExpr::In { values, .. } | FilterExpr::NotIn { values, .. } = expr {
+                if values.len() > MAX_FILTER_VALUES {
+                    return Err(ContextraError::invalid_input(format!(
+                        "Filter value list exceeds maximum allowed limit of {MAX_FILTER_VALUES}"
+                    )));
+                }
+            }
             match expr {
                 FilterExpr::And(l, r) | FilterExpr::Or(l, r) => {
                     walk(l, next, nodes)?;
@@ -154,14 +228,14 @@ impl FilterExpr {
         match self {
             FilterExpr::Eq { field, value } => {
                 if let Some(actual) = metadata.get(field) {
-                    actual == value
+                    json_eq(actual, value)
                 } else {
                     false
                 }
             }
             FilterExpr::Ne { field, value } => {
                 if let Some(actual) = metadata.get(field) {
-                    actual != value
+                    !json_eq(actual, value)
                 } else {
                     true
                 }
@@ -203,9 +277,9 @@ impl FilterExpr {
             FilterExpr::In { field, values } => {
                 if let Some(actual) = metadata.get(field) {
                     if let Some(arr) = actual.as_array() {
-                        values.iter().any(|v| arr.contains(v))
+                        values.iter().any(|v| arr.iter().any(|a| json_eq(a, v)))
                     } else {
-                        values.contains(actual)
+                        values.iter().any(|v| json_eq(actual, v))
                     }
                 } else {
                     false
@@ -214,9 +288,9 @@ impl FilterExpr {
             FilterExpr::NotIn { field, values } => {
                 if let Some(actual) = metadata.get(field) {
                     if let Some(arr) = actual.as_array() {
-                        !values.iter().any(|v| arr.contains(v))
+                        !values.iter().any(|v| arr.iter().any(|a| json_eq(a, v)))
                     } else {
-                        !values.contains(actual)
+                        !values.iter().any(|v| json_eq(actual, v))
                     }
                 } else {
                     true
@@ -238,6 +312,62 @@ impl FilterExpr {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn zahlenvergleich_ist_exakt_ueber_2_hoch_53() {
+        let meta = json!({"n": 9_007_199_254_740_993_i64, "f": 1.0, "u": u64::MAX});
+        let gt = |f: &str, v: serde_json::Value| {
+            FilterExpr::Gt {
+                field: f.into(),
+                value: v,
+            }
+            .evaluate(&meta)
+        };
+        let lte = |f: &str, v: serde_json::Value| {
+            FilterExpr::Lte {
+                field: f.into(),
+                value: v,
+            }
+            .evaluate(&meta)
+        };
+        // 2^53+1 > 2^53 (früher: gt false, lte true)
+        assert!(gt("n", json!(9_007_199_254_740_992_i64)));
+        assert!(!lte("n", json!(9_007_199_254_740_992_i64)));
+        assert!(gt("u", json!(i64::MAX)));
+        // 1 == 1.0 konsistent in Eq, Gte und Lte
+        let eq = FilterExpr::Eq {
+            field: "f".into(),
+            value: json!(1),
+        };
+        assert!(eq.evaluate(&meta));
+        assert!(FilterExpr::Gte {
+            field: "f".into(),
+            value: json!(1)
+        }
+        .evaluate(&meta));
+        assert!(FilterExpr::Lte {
+            field: "f".into(),
+            value: json!(1)
+        }
+        .evaluate(&meta));
+        assert!(!gt("f", json!(1)));
+        assert!(gt("f", json!(0.5)));
+    }
+
+    #[test]
+    fn in_liste_ist_begrenzt() {
+        let werte = |n: usize| (0..n).map(|i| json!(i)).collect::<Vec<_>>();
+        let ok = FilterExpr::In {
+            field: "a".into(),
+            values: werte(MAX_FILTER_VALUES),
+        };
+        assert!(ok.validate_bounds().is_ok());
+        let zu_gross = FilterExpr::NotIn {
+            field: "a".into(),
+            values: werte(MAX_FILTER_VALUES + 1),
+        };
+        assert!(zu_gross.validate_bounds().is_err());
+    }
 
     #[test]
     fn validate_bounds_limits_depth_and_nodes() {
