@@ -110,11 +110,13 @@ pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults) -> RuleEvaluati
 
     let no_crash_loss = match &ctx.crash {
         Measured::Ok { data } => {
-            let ok = data.lost_acked_writes == 0 && data.open_failures == 0;
+            let ok =
+                data.lost_acked_writes == 0 && data.partial_states == 0 && data.open_failures == 0;
             details.push(format!(
-                "Crash-Verlustfreiheit: {} (lost={}, open_failures={})",
+                "Crash-Verlustfreiheit: {} (lost={}, partial={}, open_failures={})",
                 if ok { "JA" } else { "NEIN" },
                 data.lost_acked_writes,
+                data.partial_states,
                 data.open_failures
             ));
             ok
@@ -264,7 +266,7 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
     let mut md = String::new();
     md.push_str("# Entscheidung: `contextra-store` behalten vs. Wechsel zu SQLite\n\n");
     md.push_str("## 1. Vorab festgeschriebene Entscheidungsregel\n\n");
-    md.push_str("Eigenbau (`contextra-store`) bleibt **NUR**, wenn er mindestens **zwei** der folgenden vier Kriterien deutlich gewinnt **UND** keinen Crash-Verlust (`lost_acked_writes == 0`, `open_failures == 0`) hat:\n\n");
+    md.push_str("Eigenbau (`contextra-store`) bleibt **NUR**, wenn er mindestens **zwei** der folgenden vier Kriterien deutlich gewinnt **UND** keinen Crash-Verlust (`lost_acked_writes == 0`, `partial_states == 0`, `open_failures == 0`) hat:\n\n");
     md.push_str("- **(a)** `RSS@100k <= 512 MiB` UND `>= 30 %` unter SQLite (`contextra <= 0.70 * sqlite`)\n");
     md.push_str("- **(b)** Kaltstart `>= 2x` schneller (`contextra * 2.0 <= sqlite`)\n");
     md.push_str(

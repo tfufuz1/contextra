@@ -5,6 +5,7 @@
     clippy::cast_sign_loss
 )]
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -157,6 +158,9 @@ pub struct CrashResult {
     pub lost_acked_writes: usize,
     pub partial_states: usize,
     pub open_failures: usize,
+    /// Fehlertext des ersten gescheiterten Öffnens oder Prüfens.
+    #[serde(default)]
+    pub first_open_failure: Option<String>,
 }
 
 /// Optionale Messgröße mit Grund und optionalem Beweisordner bei Auslassung.
@@ -806,6 +810,31 @@ fn scan_directory_for_bytes(dir: &Path, needle: &[u8]) -> Result<(usize, usize),
     Ok((files_scanned, hits))
 }
 
+/// Zahl der Abschnitte je Crash-Dokument. Ab zwei Abschnitten ist ein halb
+/// sichtbarer Commit von einem fehlenden unterscheidbar.
+const CRASH_CHUNKS: usize = 2;
+
+fn crash_doc_key(seq: usize) -> String {
+    format!("crash-doc-{seq:06}")
+}
+
+fn crash_marker(seed: u64, seq: usize, chunk: usize) -> String {
+    let tag = if chunk == 0 { 'a' } else { 'b' };
+    format!("crashmark{tag}{seq:06}s{seed}")
+}
+
+fn crash_chunks(seed: u64, seq: usize, dim: usize) -> Vec<ChunkInput> {
+    (0..CRASH_CHUNKS)
+        .map(|i| {
+            let chunk = generate_chunk(seed, seq, 1000 + i, dim);
+            ChunkInput {
+                text: format!("{} {}", crash_marker(seed, seq, i), chunk.text),
+                vector: if dim > 0 { Some(chunk.vector) } else { None },
+            }
+        })
+        .collect()
+}
+
 pub fn worker_crash_writer(
     kind: BackendKind,
     dir: &Path,
@@ -819,44 +848,60 @@ pub fn worker_crash_writer(
     let mut stdout = std::io::stdout().lock();
     let mut seq = start_seq;
     loop {
-        let doc_key = format!("crash-doc-{seq:06}");
-        let marker = format!("CRASHMARK_{seed}_{seq:06}");
-        let chunk = generate_chunk(seed, seq, 1000, dim);
-        be.insert_doc_dyn(
-            &doc_key,
-            &[ChunkInput {
-                text: format!("{marker} {}", chunk.text),
-                vector: if dim > 0 { Some(chunk.vector) } else { None },
-            }],
-        )?;
+        be.insert_doc_dyn(&crash_doc_key(seq), &crash_chunks(seed, seq, dim))?;
         writeln!(stdout, "ACK {seq}")?;
         stdout.flush()?;
         seq += 1;
     }
 }
 
+/// Befund einer Prüfung nach einem Crash, je Sequenznummer.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CrashFindings {
+    /// Quittiert, aber kein Abschnitt ist sichtbar.
+    pub lost: Vec<usize>,
+    /// Nur ein Teil der Abschnitte ist sichtbar (auch bei unquittierten Writes verboten).
+    pub partial: Vec<usize>,
+}
+
+/// Prüft `acked` auf Verlust und `acked` sowie `unacked` auf halbe Zustände.
+/// Ein unquittiertes Dokument darf ganz fehlen oder ganz vorhanden sein.
 pub fn worker_crash_verify(
     kind: BackendKind,
     dir: &Path,
     dim: usize,
     seed: u64,
     acked: &[usize],
-) -> Result<(usize, usize), ContextraError> {
+    unacked: &[usize],
+) -> Result<CrashFindings, ContextraError> {
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let be = open_backend_dyn(kind, dir, dim_u32)?;
-    let mut lost = 0usize;
-    let partial = 0usize;
-    for &seq in acked {
-        let doc_key = format!("crash-doc-{seq:06}");
-        let marker = format!("CRASHMARK_{seed}_{seq:06}");
-        let hits = be.search_dyn(Some(&marker), None, 5)?;
-        if !hits.iter().any(|h| h.doc_key == doc_key) {
-            lost += 1;
+    let mut findings = CrashFindings::default();
+    let all = acked
+        .iter()
+        .map(|&s| (s, true))
+        .chain(unacked.iter().map(|&s| (s, false)));
+    for (seq, is_acked) in all {
+        let doc_key = crash_doc_key(seq);
+        let mut visible = 0usize;
+        for i in 0..CRASH_CHUNKS {
+            let hits = be.search_dyn(Some(&crash_marker(seed, seq, i)), None, 10)?;
+            if hits
+                .iter()
+                .any(|h| h.doc_key == doc_key && usize::try_from(h.chunk_index) == Ok(i))
+            {
+                visible += 1;
+            }
+        }
+        if visible == 0 && is_acked {
+            findings.lost.push(seq);
+        } else if visible > 0 && visible < CRASH_CHUNKS {
+            findings.partial.push(seq);
         }
     }
     be.close_dyn()?;
-    Ok((lost, partial))
+    Ok(findings)
 }
 
 // ---------------- Koordinator über Subprozesse ----------------
@@ -1279,12 +1324,28 @@ pub fn measure_crash(
     let mut rng = StdRng::seed_from_u64(seed ^ 0x517c_c1b7_2722_0a95);
 
     let mut acked: Vec<usize> = Vec::new();
-    let mut lost_total = 0usize;
-    let mut partial_total = 0usize;
+    let mut lost = BTreeSet::new();
+    let mut partial = BTreeSet::new();
     let mut open_failures = 0usize;
+    let mut first_open_failure: Option<String> = None;
     let mut next_seq = 0usize;
 
     for cycle in 0..cycles {
+        let acked_before = acked.len();
+        // stderr in eine Datei außerhalb des Store-Verzeichnisses: eine Pipe
+        // könnte volllaufen und den Writer anhalten.
+        let stderr_file = tempfile::NamedTempFile::new()?;
+        let early_exit = |status: std::process::ExitStatus| -> MeasureFailure {
+            let text = match std::fs::read(stderr_file.path()) {
+                Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_string(),
+                Err(e) => format!("stderr nicht lesbar: {e}"),
+            };
+            ContextraError::Internal(
+                format!("Crash-Writer endete vor dem Kill (Zyklus {cycle}, {status}): {text}")
+                    .into(),
+            )
+            .into()
+        };
         let mut child = Command::new(&exe)
             .args([
                 "worker-crash-writer",
@@ -1300,7 +1361,7 @@ pub fn measure_crash(
                 &next_seq.to_string(),
             ])
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::from(stderr_file.reopen()?))
             .spawn()?;
 
         if let Some(stdout) = child.stdout.take() {
@@ -1310,12 +1371,7 @@ pub fn measure_crash(
             for _ in 0..wanted {
                 line.clear();
                 if reader.read_line(&mut line)? == 0 {
-                    let status = child.wait()?;
-                    return Err(ContextraError::Internal(
-                        format!("Crash-Writer endete vor dem Kill (Zyklus {cycle}, {status})")
-                            .into(),
-                    )
-                    .into());
+                    return Err(early_exit(child.wait()?));
                 }
                 if let Some(seq) = parse_ack_line(&line) {
                     acked.push(seq);
@@ -1324,10 +1380,7 @@ pub fn measure_crash(
             }
             // Ein Writer, der von selbst endet, macht alle weiteren Zyklen wertlos.
             if let Some(status) = child.try_wait()? {
-                return Err(ContextraError::Internal(
-                    format!("Crash-Writer endete vor dem Kill (Zyklus {cycle}, {status})").into(),
-                )
-                .into());
+                return Err(early_exit(status));
             }
             // Zufällige Verzögerung (1..12 ms), sodass SIGKILL während oder zwischen Writes trifft
             let jitter_ms = rng.gen_range(1..=12);
@@ -1352,28 +1405,32 @@ pub fn measure_crash(
             let _ = child.wait();
         }
 
-        // Nach jedem Crash öffnen & prüfen (auf den letzten 10 quittierten + Stichprobe, am Ende alle)
-        let check_slice: Vec<usize> = acked.iter().rev().take(5).copied().collect();
-        match worker_crash_verify(kind, tmp.path(), dim, seed, &check_slice) {
-            Ok((lost, partial)) => {
-                lost_total += lost;
-                partial_total += partial;
+        // Nach jedem Crash: alle Quittungen dieses Zyklus, die letzten fünf davor
+        // und der Write, der beim Kill in Arbeit war. Am Ende folgt die Vollprüfung.
+        let from = acked_before.saturating_sub(5);
+        let check: Vec<usize> = acked.iter().skip(from).copied().collect();
+        match worker_crash_verify(kind, tmp.path(), dim, seed, &check, &[next_seq]) {
+            Ok(f) => {
+                lost.extend(f.lost);
+                partial.extend(f.partial);
             }
-            Err(_) => {
+            Err(e) => {
                 open_failures += 1;
+                first_open_failure.get_or_insert_with(|| format!("Zyklus {cycle}: {e}"));
             }
         }
     }
 
     // Abschließende Vollprüfung aller quittierten Writes
     if !acked.is_empty() {
-        match worker_crash_verify(kind, tmp.path(), dim, seed, &acked) {
-            Ok((lost, partial)) => {
-                lost_total = lost_total.max(lost);
-                partial_total = partial_total.max(partial);
+        match worker_crash_verify(kind, tmp.path(), dim, seed, &acked, &[next_seq]) {
+            Ok(f) => {
+                lost.extend(f.lost);
+                partial.extend(f.partial);
             }
-            Err(_) => {
+            Err(e) => {
                 open_failures += 1;
+                first_open_failure.get_or_insert_with(|| format!("Vollprüfung: {e}"));
             }
         }
     }
@@ -1381,9 +1438,10 @@ pub fn measure_crash(
     Ok(CrashResult {
         cycles,
         total_acked_writes: acked.len(),
-        lost_acked_writes: lost_total,
-        partial_states: partial_total,
+        lost_acked_writes: lost.len(),
+        partial_states: partial.len(),
         open_failures,
+        first_open_failure,
     })
 }
 
@@ -1604,5 +1662,41 @@ mod ack_line_tests {
         assert_eq!(parse_ack_line("ACK 123\n"), Some(123));
         assert_eq!(parse_ack_line("ACK 12"), None);
         assert_eq!(parse_ack_line("ACK \n"), None);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod crash_verify_tests {
+    use super::*;
+
+    fn findings_for(kind: BackendKind) -> CrashFindings {
+        let dir = tempfile::tempdir().unwrap();
+        let mut be = open_backend_dyn(kind, dir.path(), 0).unwrap();
+        // 0: vollständig, 1: nur Abschnitt 0, 2: fehlt, 3: unquittiert und halb,
+        // 4: unquittiert und abwesend
+        be.insert_doc_dyn(&crash_doc_key(0), &crash_chunks(7, 0, 0))
+            .unwrap();
+        for seq in [1, 3] {
+            let mut chunks = crash_chunks(7, seq, 0);
+            chunks.truncate(1);
+            be.insert_doc_dyn(&crash_doc_key(seq), &chunks).unwrap();
+        }
+        be.close_dyn().unwrap();
+        worker_crash_verify(kind, dir.path(), 0, 7, &[0, 1, 2], &[3, 4]).unwrap()
+    }
+
+    #[test]
+    fn verlust_und_halbe_zustaende_werden_erkannt_sqlite() {
+        let f = findings_for(BackendKind::Sqlite);
+        assert_eq!(f.lost, vec![2]);
+        assert_eq!(f.partial, vec![1, 3]);
+    }
+
+    #[test]
+    fn verlust_und_halbe_zustaende_werden_erkannt_contextra() {
+        let f = findings_for(BackendKind::Contextra);
+        assert_eq!(f.lost, vec![2]);
+        assert_eq!(f.partial, vec![1, 3]);
     }
 }

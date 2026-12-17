@@ -1637,11 +1637,14 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
         cd = cr.get("data") or {}
         lost = int(cd.get("lost_acked_writes", 0))
         open_f = int(cd.get("open_failures", 0))
+        partial = int(cd.get("partial_states", 0))
         step.metrics["crash_lost"] = lost
+        step.metrics["crash_partial"] = partial
         step.metrics["crash_open_failures"] = open_f
-        if lost > 0 or open_f > 0:
+        if lost > 0 or partial > 0 or open_f > 0:
             step.force_fail = True
-            step.detail = f"Crash-Verlust: lost={lost}, open_failures={open_f}"
+            first = cd.get("first_open_failure") or ""
+            step.detail = f"Crash-Verlust: lost={lost}, partial={partial}, open_failures={open_f} {first}".rstrip()
             return
     step.detail = (
         f"storebench n={d.get('corpus_chunks', 0)} "
