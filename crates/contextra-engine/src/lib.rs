@@ -30,6 +30,8 @@ pub(crate) mod collection;
 pub(crate) mod commit;
 pub(crate) mod engine;
 pub(crate) mod erasure;
+#[cfg(feature = "decay-controller")]
+pub mod maintenance;
 #[expect(
     dead_code,
     reason = "Instrumentierung noch nicht verdrahtet (EN-MET-1)"
