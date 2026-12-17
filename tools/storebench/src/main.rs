@@ -20,6 +20,9 @@ use storebench::report::{
     evaluate_rule, write_entscheidung_md, EnvironmentInfo, FullReport, StageReport,
 };
 
+/// 30 s bei 50 Anfragen je Sekunde; p99,9 braucht mehr als 1.000 Werte.
+const LOAD_QUERIES: usize = 1500;
+
 struct CliArgs {
     cmd: String,
     seed: u64,
@@ -251,7 +254,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                             cfg.dim,
                             cfg.seed,
                             cfg.count,
-                            100,
+                            LOAD_QUERIES,
                         ) {
                             Ok(s) => Some(Measured::Ok { data: s }),
                             Err(e) => Some(Measured::failed(&e)),

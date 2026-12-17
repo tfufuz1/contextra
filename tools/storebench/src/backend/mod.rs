@@ -65,7 +65,8 @@ pub trait Backend: Send {
         Self: Sized;
 
     /// Fügt ein Dokument mit seinen Abschnitten dauerhaft ein (oder ersetzt es).
-    fn insert_doc(&mut self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError>;
+    /// `&self`: Schreiben und Suchen müssen gleichzeitig laufen können.
+    fn insert_doc(&self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError>;
 
     /// Sucht nach Text und/oder Vektor und liefert bis zu `k` Treffer.
     fn search(
@@ -101,10 +102,10 @@ mod tests {
             text: "Wiederholter Schreibvorgang".to_string(),
             vector: Some(vec![1.0, 0.0, 0.0, 0.0]),
         }];
-        let mut be = B::open(dir.path(), 4).unwrap();
+        let be = B::open(dir.path(), 4).unwrap();
         be.insert_doc("doc-1", &chunk).unwrap();
         be.close().unwrap();
-        let mut be = B::open(dir.path(), 4).unwrap();
+        let be = B::open(dir.path(), 4).unwrap();
         be.insert_doc("doc-1", &chunk).unwrap();
         be.close().unwrap();
     }
@@ -122,7 +123,7 @@ mod tests {
     fn roundtrip<B: Backend>() {
         let dir = tempfile::tempdir().unwrap();
         {
-            let mut be = B::open(dir.path(), 4).unwrap();
+            let be = B::open(dir.path(), 4).unwrap();
             be.insert_doc(
                 "doc-1",
                 &[ChunkInput {

@@ -236,7 +236,7 @@ impl Backend for SqliteBackend {
         })
     }
 
-    fn insert_doc(&mut self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError> {
+    fn insert_doc(&self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError> {
         let mut analysis = Analysis::default();
         let mut tokenized = Vec::with_capacity(chunks.len());
         for c in chunks {

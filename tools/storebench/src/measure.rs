@@ -103,14 +103,23 @@ pub struct ColdStartSample {
 /// Einzelmessung Physical-AI-Latenz unter gleichzeitigem Schreiben (offene Last + Coordinated Omission).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoadSearchSample {
-    pub p50_ms: f64,
-    pub p95_ms: f64,
-    pub p99_ms: f64,
-    pub p99_9_ms: f64,
+    /// Die Suche hielt die Soll-Rate nicht. Die Warteschlange wächst dann mit der
+    /// Laufzeit, Perzentile wären beliebig und fehlen deshalb.
+    pub overloaded: bool,
+    pub p50_ms: Option<f64>,
+    pub p95_ms: Option<f64>,
+    pub p99_ms: Option<f64>,
+    pub p99_9_ms: Option<f64>,
     pub max_ms: f64,
+    /// Reine Bedienzeit ohne Wartezeit.
+    pub service_p50_ms: f64,
+    pub service_p99_ms: f64,
     pub over_30ms: usize,
     pub queries: usize,
+    pub write_rate_target_docs_per_sec: f64,
+    /// Während der Suche tatsächlich bestätigte Schreibrate.
     pub write_rate_docs_per_sec: f64,
+    pub docs_written: usize,
     pub query_rate_qps: f64,
     pub coordinated_omission_corrected: bool,
     pub page_cache_status: String,
@@ -145,7 +154,10 @@ pub struct WriteSample {
 /// Einzelmessung Löschnachweis.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErasureSample {
+    /// Dateien-Treffer aller Schreibweisen der gelöschten Marke.
     pub hits: usize,
+    /// Treffer der nicht gelöschten Marke. Null heißt: Der Scan kann nichts belegen.
+    pub control_hits: usize,
     pub files_scanned: usize,
     pub search_hits_after_restart: usize,
 }
@@ -370,7 +382,7 @@ fn open_backend_dyn(
 /// Objektsichere Hilfsschnittstelle über `Backend`.
 pub trait DynBackend: Send + Sync {
     fn insert_doc_dyn(
-        &mut self,
+        &self,
         doc_key: &str,
         chunks: &[ChunkInput],
     ) -> Result<(), ContextraError>;
@@ -387,7 +399,7 @@ pub trait DynBackend: Send + Sync {
 
 impl<T: Backend + Sync + 'static> DynBackend for T {
     fn insert_doc_dyn(
-        &mut self,
+        &self,
         doc_key: &str,
         chunks: &[ChunkInput],
     ) -> Result<(), ContextraError> {
@@ -417,7 +429,7 @@ impl<T: Backend + Sync + 'static> DynBackend for T {
 }
 
 fn populate_corpus(
-    be: &mut dyn DynBackend,
+    be: &dyn DynBackend,
     seed: u64,
     count: usize,
     dim: usize,
@@ -445,9 +457,9 @@ pub fn worker_rss(
 ) -> Result<RssSample, ContextraError> {
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
-    let mut be = open_backend_dyn(kind, dir, dim_u32)?;
+    let be = open_backend_dyn(kind, dir, dim_u32)?;
     let t0 = Instant::now();
-    populate_corpus(be.as_mut(), seed, count, dim)?;
+    populate_corpus(be.as_ref(), seed, count, dim)?;
     let build_secs = t0.elapsed().as_secs_f64().max(1e-9);
     if settle_secs > 0 {
         std::thread::sleep(Duration::from_secs(settle_secs));
@@ -573,6 +585,11 @@ pub fn worker_search(
     })
 }
 
+/// Ein Dokument alle 40 ms (25 Dokumente je Sekunde).
+const LOAD_WRITE_INTERVAL: Duration = Duration::from_millis(40);
+/// Eine Anfrage alle 20 ms (50 je Sekunde).
+const LOAD_QUERY_INTERVAL: Duration = Duration::from_millis(20);
+
 /// Offene Lastmessung mit Coordinated-Omission-Korrektur (Latenz = Ende - Soll-Start)
 /// waehrend gleichzeitigem Schreiben mit definierter Rate (BM25 + optional Hybrid).
 pub fn worker_search_under_load(
@@ -585,94 +602,117 @@ pub fn worker_search_under_load(
 ) -> Result<LoadSearchSample, ContextraError> {
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
-    let be = Arc::new(std::sync::Mutex::new(open_backend_dyn(kind, dir, dim_u32)?));
-    let gold = generate_gold_set(seed, total_chunks.max(10));
-    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let be = open_backend_dyn(kind, dir, dim_u32)?;
+    let sample = run_search_under_load(be.as_ref(), dim, seed, total_chunks, queries)?;
+    be.close_dyn()?;
+    Ok(sample)
+}
 
-    // Schreiber-Thread mit definierter Rate (25 Docs/s = alle 40 ms ein Dokument)
-    let write_interval = Duration::from_millis(40);
-    let be_writer = Arc::clone(&be);
-    let stop_writer = Arc::clone(&stop);
-    let writer_handle = std::thread::spawn(move || -> Result<(), ContextraError> {
-        let mut idx = 0usize;
-        let t_start = Instant::now();
-        while !stop_writer.load(std::sync::atomic::Ordering::Relaxed) {
-            let target = t_start + write_interval * u32::try_from(idx + 1).unwrap_or(u32::MAX);
-            let now = Instant::now();
-            if target > now {
-                std::thread::sleep(target - now);
+/// Schreiber und Sucher teilen sich das Backend ohne gemeinsame Sperre im Werkzeug.
+fn run_search_under_load(
+    be: &dyn DynBackend,
+    dim: usize,
+    seed: u64,
+    total_chunks: usize,
+    queries: usize,
+) -> Result<LoadSearchSample, ContextraError> {
+    let total = total_chunks.max(10);
+    let gold = generate_gold_set(seed, total);
+    // Je Anfrage ein eigener Vektor, vor der Messung erzeugt.
+    let plan: Vec<(&str, Option<Vec<f32>>)> = gold
+        .iter()
+        .cycle()
+        .take(queries.max(1))
+        .enumerate()
+        .map(|(i, q)| {
+            let vector = (dim > 0).then(|| generate_chunk(seed ^ 0x51ed, i, total, dim).vector);
+            (q.query.as_str(), vector)
+        })
+        .collect();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+
+    let (searched, written) = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| -> Result<(usize, f64), ContextraError> {
+            let t_start = Instant::now();
+            let mut idx = 0usize;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let chunk = generate_chunk(seed ^ 0x9e37, idx, total, dim);
+                let input = ChunkInput {
+                    text: chunk.text,
+                    vector: (dim > 0).then_some(chunk.vector),
+                };
+                be.insert_doc_dyn(&format!("load-doc-{idx:06}"), &[input])?;
+                idx += 1;
+                let next = t_start + LOAD_WRITE_INTERVAL * u32::try_from(idx).unwrap_or(u32::MAX);
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
             }
-            if stop_writer.load(std::sync::atomic::Ordering::Relaxed) {
-                break;
+            Ok((idx, t_start.elapsed().as_secs_f64().max(1e-9)))
+        });
+
+        let search = || -> Result<(Vec<u64>, Vec<u64>, Duration), ContextraError> {
+            let mut lats_ns = Vec::with_capacity(plan.len());
+            let mut service_ns = Vec::with_capacity(plan.len());
+            let t_start = Instant::now();
+            for (i, (text, vector)) in plan.iter().enumerate() {
+                let target = t_start + LOAD_QUERY_INTERVAL * u32::try_from(i).unwrap_or(u32::MAX);
+                std::thread::sleep(target.saturating_duration_since(Instant::now()));
+                let begin = Instant::now();
+                be.search_dyn(Some(text), vector.as_deref(), 10)?;
+                let end = Instant::now();
+                lats_ns.push(u64::try_from((end - target).as_nanos()).unwrap_or(u64::MAX));
+                service_ns.push(u64::try_from((end - begin).as_nanos()).unwrap_or(u64::MAX));
             }
-            let chunk = generate_chunk(seed ^ 0x9e37, idx, total_chunks.max(10), dim);
-            let input = ChunkInput {
-                text: chunk.text,
-                vector: if dim > 0 { Some(chunk.vector) } else { None },
-            };
-            let doc_key = format!("load-doc-{idx:06}");
-            if let Ok(mut guard) = be_writer.lock() {
-                guard.insert_doc_dyn(&doc_key, &[input])?;
-            }
-            idx += 1;
-        }
-        Ok(())
+            Ok((lats_ns, service_ns, t_start.elapsed()))
+        };
+        let searched = search();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        (searched, writer.join())
     });
 
-    // Offene Abfragelast (50 QPS = alle 20 ms eine Anfrage), Soll-Startzeit fuer Coordinated Omission
-    let query_interval = Duration::from_millis(20);
-    let q_count = queries.max(1);
-    let mut lats_ns = Vec::with_capacity(q_count);
-    let mut over_30ms = 0usize;
-    let t_start = Instant::now();
-    for i in 0..q_count {
-        let target_start = t_start + query_interval * u32::try_from(i).unwrap_or(u32::MAX);
-        let now = Instant::now();
-        if target_start > now {
-            std::thread::sleep(target_start - now);
-        }
-        if let Some(q) = gold.get(i % gold.len()) {
-            let vec_opt = if dim > 0 {
-                Some(vec![0.1_f32; dim])
-            } else {
-                None
-            };
-            let guard = be
-                .lock()
-                .map_err(|_| ContextraError::Internal("backend mutex poisoned".into()))?;
-            let _ = guard.search_dyn(Some(&q.query), vec_opt.as_deref(), 10)?;
-        }
-        let elapsed_ns = u64::try_from(Instant::now().duration_since(target_start).as_nanos())
-            .unwrap_or(u64::MAX);
-        if elapsed_ns > 30_000_000 {
-            over_30ms += 1;
-        }
-        lats_ns.push(elapsed_ns);
-    }
+    let (docs_written, write_secs) = written
+        .map_err(|_| ContextraError::Internal("Schreiber unter Last abgestürzt".into()))??;
+    let (lats_ns, service_ns, elapsed) = searched?;
+    let mut sample = summarize_load(lats_ns, service_ns, elapsed);
+    sample.docs_written = docs_written;
+    sample.write_rate_docs_per_sec = (docs_written as f64) / write_secs;
+    Ok(sample)
+}
 
-    stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    let _ = writer_handle.join();
-    if let Ok(lock) = Arc::try_unwrap(be) {
-        if let Ok(owned) = lock.into_inner() {
-            owned.close_dyn()?;
-        }
-    }
-
+/// Überlastet ist der Lauf, wenn die mittlere Bedienzeit den Anfrageabstand erreicht
+/// oder der Lauf mehr als 10 % länger dauert als geplant.
+fn summarize_load(
+    mut lats_ns: Vec<u64>,
+    mut service_ns: Vec<u64>,
+    elapsed: Duration,
+) -> LoadSearchSample {
+    let queries = lats_ns.len();
+    let interval_ns = LOAD_QUERY_INTERVAL.as_nanos() as f64;
+    let mean_service = service_ns.iter().map(|&n| n as f64).sum::<f64>() / queries.max(1) as f64;
+    // Eine einzelne langsame Anfrage am Ende ist keine Überlast: ein Abstand Spielraum.
+    let planned_ns = interval_ns * (queries as f64 * 1.1 + 1.0);
+    let overloaded = mean_service >= interval_ns || elapsed.as_nanos() as f64 > planned_ns;
+    let over_30ms = lats_ns.iter().filter(|&&n| n > 30_000_000).count();
     lats_ns.sort_unstable();
-    let max_ns = lats_ns.last().copied().unwrap_or(0);
-    Ok(LoadSearchSample {
-        p50_ms: percentile_ms(&lats_ns, 0.50),
-        p95_ms: percentile_ms(&lats_ns, 0.95),
-        p99_ms: percentile_ms(&lats_ns, 0.99),
-        p99_9_ms: percentile_ms(&lats_ns, 0.999),
-        max_ms: (max_ns as f64) / 1_000_000.0,
+    service_ns.sort_unstable();
+    let pct = |p: f64| (!overloaded).then(|| percentile_ms(&lats_ns, p));
+    LoadSearchSample {
+        overloaded,
+        p50_ms: pct(0.50),
+        p95_ms: pct(0.95),
+        p99_ms: pct(0.99),
+        p99_9_ms: pct(0.999),
+        max_ms: percentile_ms(&lats_ns, 1.0),
+        service_p50_ms: percentile_ms(&service_ns, 0.50),
+        service_p99_ms: percentile_ms(&service_ns, 0.99),
         over_30ms,
-        queries: q_count,
-        write_rate_docs_per_sec: 25.0,
-        query_rate_qps: 50.0,
+        queries,
+        write_rate_target_docs_per_sec: 1.0 / LOAD_WRITE_INTERVAL.as_secs_f64(),
+        write_rate_docs_per_sec: 0.0,
+        docs_written: 0,
+        query_rate_qps: 1.0 / LOAD_QUERY_INTERVAL.as_secs_f64(),
         coordinated_omission_corrected: true,
         page_cache_status: "Ungeprueft: Page-Cache warm".to_string(),
-    })
+    }
 }
 
 pub fn measure_search_under_load(
@@ -721,9 +761,9 @@ pub fn worker_write(
 ) -> Result<WriteSample, ContextraError> {
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
-    let mut be = open_backend_dyn(kind, dir, dim_u32)?;
+    let be = open_backend_dyn(kind, dir, dim_u32)?;
     let t0 = Instant::now();
-    populate_corpus(be.as_mut(), seed, count, dim)?;
+    populate_corpus(be.as_ref(), seed, count, dim)?;
     let elapsed_secs = t0.elapsed().as_secs_f64().max(1e-9);
     be.close_dyn()?;
     Ok(WriteSample {
@@ -745,12 +785,13 @@ pub fn worker_erasure(
 ) -> Result<ErasureSample, ContextraError> {
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
-    let canary = format!("STOREBENCH_CANARY_{seed}_{rep}_Z9X8C7V6B5N4M3");
+    let canary = format!("Zq7Xw{seed}k{rep}Vb9Nm");
+    let control = format!("Kj4Rt{seed}h{rep}Pf6Gd");
     let doc_key = "canary-doc";
     {
         let mut be = open_backend_dyn(kind, dir, dim_u32)?;
         // Ein paar Hintergrunddokumente + Canary
-        populate_corpus(be.as_mut(), seed, 20, dim)?;
+        populate_corpus(be.as_ref(), seed, 20, dim)?;
         let vec_opt = if dim > 0 {
             Some(vec![0.05_f32; dim])
         } else {
@@ -760,6 +801,13 @@ pub fn worker_erasure(
             doc_key,
             &[ChunkInput {
                 text: format!("Vertraulicher Nachweis mit Marke {canary} fuer Loeschpruefung."),
+                vector: vec_opt.clone(),
+            }],
+        )?;
+        be.insert_doc_dyn(
+            "control-doc",
+            &[ChunkInput {
+                text: format!("Bleibender Nachweis mit Marke {control} fuer Loeschpruefung."),
                 vector: vec_opt,
             }],
         )?;
@@ -777,12 +825,50 @@ pub fn worker_erasure(
     };
 
     // Byte-Scan aller Dateien im Verzeichnis
-    let (files_scanned, hits) = scan_directory_for_bytes(dir, canary.as_bytes())?;
+    let (files_scanned, hits) = scan_directory_for_marker(dir, &canary)?;
+    let (_, control_hits) = scan_directory_for_marker(dir, &control)?;
     Ok(ErasureSample {
         hits,
+        control_hits,
         files_scanned,
         search_hits_after_restart,
     })
+}
+
+/// Alle Formen, in denen eine Marke auf der Platte stehen kann: Original (Rohtext),
+/// Kleinschreibung und die Terme des Analyzers (Index).
+fn marker_forms(marker: &str) -> Result<BTreeSet<Vec<u8>>, ContextraError> {
+    let cfg = contextra_text::AnalyzerConfig {
+        lang: contextra_text::Lang::De,
+        ..Default::default()
+    };
+    let mut analysis = contextra_text::Analysis::default();
+    contextra_text::analyze(marker, &cfg, &mut analysis)
+        .map_err(|e| ContextraError::Internal(format!("text analyze: {e}").into()))?;
+    let mut forms = BTreeSet::from([
+        marker.as_bytes().to_vec(),
+        marker.to_lowercase().into_bytes(),
+    ]);
+    // Kurze Teilstücke kämen auch zufällig vor.
+    forms.extend(
+        analysis
+            .terms
+            .iter()
+            .map(|t| t.as_str().as_bytes().to_vec())
+            .filter(|t| t.len() >= 8),
+    );
+    Ok(forms)
+}
+
+fn scan_directory_for_marker(dir: &Path, marker: &str) -> Result<(usize, usize), ContextraError> {
+    let mut files = 0usize;
+    let mut hits = 0usize;
+    for form in marker_forms(marker)? {
+        let (f, h) = scan_directory_for_bytes(dir, &form)?;
+        files = f;
+        hits += h;
+    }
+    Ok((files, hits))
 }
 
 fn scan_directory_for_bytes(dir: &Path, needle: &[u8]) -> Result<(usize, usize), ContextraError> {
@@ -844,7 +930,7 @@ pub fn worker_crash_writer(
 ) -> Result<(), ContextraError> {
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
-    let mut be = open_backend_dyn(kind, dir, dim_u32)?;
+    let be = open_backend_dyn(kind, dir, dim_u32)?;
     let mut stdout = std::io::stdout().lock();
     let mut seq = start_seq;
     loop {
@@ -1294,6 +1380,27 @@ pub fn measure_erasure(
                 });
             }
         };
+        if s.control_hits == 0 {
+            let reason = "Positivkontrolle ohne Treffer: Der Byte-Scan findet auch nicht gelöschte \
+                          Daten nicht und belegt deshalb keine Löschung"
+                .to_string();
+            let evidence_dir = preserve_evidence_dir("erasure", tmp.path(), &reason);
+            return Err(MeasureFailure {
+                reason,
+                evidence_dir,
+            });
+        }
+        if s.search_hits_after_restart > 0 {
+            let reason = format!(
+                "Gelöschtes Dokument nach Neustart noch auffindbar: {} Treffer",
+                s.search_hits_after_restart
+            );
+            let evidence_dir = preserve_evidence_dir("erasure", tmp.path(), &reason);
+            return Err(MeasureFailure {
+                reason,
+                evidence_dir,
+            });
+        }
         hits.push(s.hits as f64);
         files.push(s.files_scanned as f64);
     }
@@ -1504,7 +1611,7 @@ mod tests {
         }
 
         fn insert_doc(
-            &mut self,
+            &self,
             doc_key: &str,
             _chunks: &[ChunkInput],
         ) -> Result<(), ContextraError> {
@@ -1585,8 +1692,8 @@ mod tests {
     #[test]
     fn copy_per_measurement_leaves_original_dir_untouched() {
         let orig = bench_tempdir().unwrap();
-        let mut be = SqliteBackend::open(orig.path(), 4).unwrap();
-        populate_corpus(&mut be, 42, 10, 4).unwrap();
+        let be = SqliteBackend::open(orig.path(), 4).unwrap();
+        populate_corpus(&be, 42, 10, 4).unwrap();
         be.close().unwrap();
 
         let snap = |dir: &Path| -> BTreeMap<String, std::time::SystemTime> {
@@ -1605,7 +1712,7 @@ mod tests {
         for _ in 0..3 {
             let work = bench_tempdir().unwrap();
             copy_dir_reflink(orig.path(), work.path()).unwrap();
-            let mut copy_be = SqliteBackend::open(work.path(), 4).unwrap();
+            let copy_be = SqliteBackend::open(work.path(), 4).unwrap();
             copy_be
                 .insert_doc(
                     "mutated-in-copy",
@@ -1629,8 +1736,8 @@ mod tests {
     fn smoke_200_chunks_contextra_and_sqlite() {
         for kind in [BackendKind::Contextra, BackendKind::Sqlite] {
             let orig = bench_tempdir().unwrap();
-            let mut be = open_backend_dyn(kind, orig.path(), 4).unwrap();
-            populate_corpus(be.as_mut(), 42, 200, 4).unwrap();
+            let be = open_backend_dyn(kind, orig.path(), 4).unwrap();
+            populate_corpus(be.as_ref(), 42, 200, 4).unwrap();
             be.close_dyn().unwrap();
 
             let work = bench_tempdir().unwrap();
@@ -1641,6 +1748,7 @@ mod tests {
             let load = worker_search_under_load(kind, work.path(), 4, 42, 200, 10).unwrap();
             assert_eq!(load.queries, 10);
             assert!(load.coordinated_omission_corrected);
+            assert!(load.docs_written > 0);
         }
     }
 
@@ -1672,7 +1780,7 @@ mod crash_verify_tests {
 
     fn findings_for(kind: BackendKind) -> CrashFindings {
         let dir = tempfile::tempdir().unwrap();
-        let mut be = open_backend_dyn(kind, dir.path(), 0).unwrap();
+        let be = open_backend_dyn(kind, dir.path(), 0).unwrap();
         // 0: vollständig, 1: nur Abschnitt 0, 2: fehlt, 3: unquittiert und halb,
         // 4: unquittiert und abwesend
         be.insert_doc_dyn(&crash_doc_key(0), &crash_chunks(7, 0, 0))
@@ -1698,5 +1806,107 @@ mod crash_verify_tests {
         let f = findings_for(BackendKind::Contextra);
         assert_eq!(f.lost, vec![2]);
         assert_eq!(f.partial, vec![1, 3]);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod load_and_erasure_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    /// Schreibt langsam und zählt Suchen, die währenddessen ankommen.
+    #[derive(Default)]
+    struct SlowWriter {
+        writing: AtomicBool,
+        overlaps: AtomicUsize,
+        fail: bool,
+    }
+
+    impl DynBackend for SlowWriter {
+        fn insert_doc_dyn(&self, _: &str, _: &[ChunkInput]) -> Result<(), ContextraError> {
+            if self.fail {
+                return Err(ContextraError::Internal("Platte voll".into()));
+            }
+            self.writing.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(100));
+            self.writing.store(false, Ordering::SeqCst);
+            Ok(())
+        }
+        fn search_dyn(
+            &self,
+            _: Option<&str>,
+            _: Option<&[f32]>,
+            _: usize,
+        ) -> Result<Vec<crate::backend::SearchHit>, ContextraError> {
+            if self.writing.load(Ordering::SeqCst) {
+                self.overlaps.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(Vec::new())
+        }
+        fn delete_doc_dyn(&mut self, _: &str) -> Result<(), ContextraError> {
+            Ok(())
+        }
+        fn close_dyn(self: Box<Self>) -> Result<(), ContextraError> {
+            Ok(())
+        }
+        fn doctor_check_dyn(&self) -> Result<String, ContextraError> {
+            Ok(String::new())
+        }
+    }
+
+    #[test]
+    fn suche_laeuft_waehrend_geschrieben_wird() {
+        let be = SlowWriter::default();
+        let s = run_search_under_load(&be, 0, 1, 50, 30).unwrap();
+        assert!(be.overlaps.load(Ordering::SeqCst) > 0);
+        assert!(s.docs_written > 0);
+        assert!(
+            s.write_rate_docs_per_sec < s.write_rate_target_docs_per_sec,
+            "gemeldet wird die erreichte Rate, nicht die gewünschte"
+        );
+    }
+
+    #[test]
+    fn schreibfehler_unter_last_macht_die_messung_ungueltig() {
+        let be = SlowWriter {
+            fail: true,
+            ..SlowWriter::default()
+        };
+        let err = run_search_under_load(&be, 0, 1, 50, 5).unwrap_err();
+        assert!(err.to_string().contains("Platte voll"), "{err}");
+    }
+
+    #[test]
+    fn ueberlast_meldet_keine_perzentile() {
+        let ms = |n: u64| n * 1_000_000;
+        let ok = summarize_load(vec![ms(5); 100], vec![ms(5); 100], Duration::from_secs(2));
+        assert!(!ok.overloaded);
+        assert_eq!(ok.p99_ms, Some(5.0));
+        let over = summarize_load(vec![ms(900); 100], vec![ms(25); 100], Duration::from_millis(2500));
+        assert!(over.overloaded);
+        assert_eq!(over.p99_9_ms, None);
+        assert_eq!(over.over_30ms, 100);
+    }
+
+    #[test]
+    fn loeschscan_findet_auch_die_indexform() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = "Zq7Xw42k0Vb9Nm";
+        std::fs::write(dir.path().join("index"), b"..zq7xw42k0vb9nm..").unwrap();
+        let (files, hits) = scan_directory_for_marker(dir.path(), marker).unwrap();
+        assert_eq!(files, 1);
+        assert!(hits > 0);
+    }
+
+    #[test]
+    fn positivkontrolle_findet_bleibende_daten() {
+        for kind in [BackendKind::Contextra, BackendKind::Sqlite] {
+            let dir = bench_tempdir().unwrap();
+            let s = worker_erasure(kind, dir.path(), 4, 42, 0).unwrap();
+            assert!(s.control_hits > 0, "{}: Scan ist blind", kind.as_str());
+            assert_eq!(s.search_hits_after_restart, 0, "{}", kind.as_str());
+            println!("{}: hits={} control={}", kind.as_str(), s.hits, s.control_hits);
+        }
     }
 }

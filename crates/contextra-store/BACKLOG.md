@@ -14,7 +14,7 @@ Der heutige Kern wird zuerst abgenommen (`B-539`, [`D-207`](../../docs/entscheid
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-539` | P1 | **Abnahme des heutigen Kerns:** AB-1 bis AB-6 aus `D-207` Abschnitt 1.5 auf einem festen Commit mit Release-Binary und echtem `fsync`. Reihenfolge: AB-1, AB-2, AB-3, AB-4, dann AB-5 und AB-6. Das Ergebnis je Prüfung und die daraus folgende Zeile der Entscheidungsregel kommen in `D-207`. | `B-528`, `B-1060`, `B-1066`, `B-1101` | `D-183`, `D-207` | Ungeprüft |
+| `B-539` | P1 | **Abnahme des heutigen Kerns:** AB-1 bis AB-6 aus `D-207` Abschnitt 1.5 auf einem festen Commit mit Release-Binary und echtem `fsync`. Reihenfolge: AB-1, AB-2, AB-3, AB-4, dann AB-5 und AB-6. Das Ergebnis je Prüfung und die daraus folgende Zeile der Entscheidungsregel kommen in `D-207`. | `B-528`, `B-1060`, `B-1066` | `D-183`, `D-207` | Ungeprüft |
 | `B-527` | P1 | **Welle 0:** Codecs ohne I/O für Superblock, Segmentkopf, Frame, Record, Schlüssellauf und Checkpoint; Golden-Dateien; je Format ein Fuzzer. | `B-539` (Neubau) | `D-207` | Soll |
 | `B-528` | P1 | **Stufe S0, für beide Wege:** Absturz-Testrahmen: LazyFS-Läufer mit Bestätigungsprotokoll (M2) und `FaultFs` mit Sektor- und Reihenfolgemodell, zuerst für den heutigen Kern; Byte-Enumeration über Superblock nur bei Neubau. Einmal rot zeigen (`R-12`). | `B-901` | `D-183`, `D-207` | Soll |
 | `B-529` | P1 | **Welle 1:** Log-Segmente, Commit-Thread, Schreibspuren P0–P3, `CommitTicket`, Dokument-OCC, Idempotenztabelle. | `B-527`, `B-528`, `B-539` (Neubau) | `D-187`, `D-207` | Soll |

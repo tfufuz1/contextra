@@ -1663,8 +1663,11 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
     sul = c.get("search_under_load") or {}
     if sul.get("status") == "ok":
         sd = sul.get("data") or {}
-        step.metrics["load_p99_9_ms"] = round(float(sd.get("p99_9_ms", 0.0)), 3)
+        step.metrics["load_overloaded"] = int(bool(sd.get("overloaded")))
+        if not sd.get("overloaded") and sd.get("p99_9_ms") is not None:
+            step.metrics["load_p99_9_ms"] = round(float(sd["p99_9_ms"]), 3)
         step.metrics["load_over_30ms"] = int(sd.get("over_30ms", 0))
+        step.metrics["load_write_docs_per_sec"] = round(float(sd.get("write_rate_docs_per_sec", 0.0)), 1)
     cr = c.get("crash") or {}
     if cr.get("status") == "ok":
         cd = cr.get("data") or {}
@@ -1689,7 +1692,9 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
         f"storebench n={d.get('corpus_chunks', 0)} "
         f"cold={step.metrics.get('cold_start_total_ms', '?')}ms "
         f"p50={step.metrics.get('search_1t_p50_ms', '?')}ms "
-        f"load_p99.9={step.metrics.get('load_p99_9_ms', '?')}ms (nicht belastbar, B-1100) "
+        + ("load=ueberlastet " if step.metrics.get("load_overloaded")
+           else f"load_p99.9={step.metrics.get('load_p99_9_ms', '?')}ms ")
+        + f"bei {step.metrics.get('load_write_docs_per_sec', '?')} Schreibungen/s "
         f"SIGKILL: {step.metrics.get('crash_acked', 0)} bestaetigt, 0 verloren"
         + (f" | {reps} Wiederholung(en): nicht entscheidungsfaehig" if reps < 5 else "")
     )

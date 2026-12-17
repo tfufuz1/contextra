@@ -215,7 +215,14 @@ class EmptyEvidenceTest(unittest.TestCase):
         self.assertEqual(s.metrics["crash_acked"], 4000)
         self.assertNotIn("build_fsync_count", s.metrics)
         self.assertIn("nicht entscheidungsfaehig", s.detail)
-        self.assertIn("B-1100", s.detail)
+        self.assertEqual(s.metrics["load_p99_9_ms"], 5.0)
+
+    def test_overloaded_search_reports_no_percentile(self):
+        s = self._storebench(search_under_load={"status": "ok", "data": {
+            "overloaded": True, "p99_9_ms": None, "over_30ms": 900, "write_rate_docs_per_sec": 12.5}})
+        self.assertNotIn("load_p99_9_ms", s.metrics)
+        self.assertIn("ueberlastet", s.detail)
+        self.assertIn("12.5", s.detail)
 
     def test_missing_crash_measurement_fails(self):
         self.assertTrue(self._storebench(crash={"status": "nicht_gemessen", "reason": "x"}).force_fail)

@@ -46,7 +46,7 @@ impl Backend for ContextraBackend {
         Ok(Self { rt, db, handle })
     }
 
-    fn insert_doc(&mut self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError> {
+    fn insert_doc(&self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError> {
         let col = CollectionName::try_new(COLLECTION_NAME.to_string())?;
         let key = DocKey::try_new(doc_key.as_bytes().to_vec())?;
         let mut ingest_chunks = Vec::with_capacity(chunks.len());
