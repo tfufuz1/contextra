@@ -262,25 +262,37 @@ fn bench_engine_end_to_end(c: &mut Criterion) {
     let q = bench_vec(42, DIM);
     for callers in [1usize, 16] {
         group.bench_function(format!("search_hybrid_top10_{callers}_callers"), |b| {
-            b.iter(|| {
-                rt.block_on(async {
-                    let mut set = tokio::task::JoinSet::new();
-                    for _ in 0..callers {
-                        let s = Arc::clone(&store);
-                        let q = q.clone();
-                        set.spawn(async move {
-                            s.search(Some("Roboter Greifer"), Some(&q), 10)
-                                .await
-                                .expect("search")
-                                .len()
-                        });
-                    }
-                    let mut total = 0;
-                    while let Some(r) = set.join_next().await {
-                        total += r.expect("join");
-                    }
-                    black_box(total)
-                })
+            // Misst die Latenz je Aufrufer (Mittel über alle Aufrufer), nicht die Gesamtzeit.
+            b.iter_custom(|iters| {
+                let mut sum = std::time::Duration::ZERO;
+                for _ in 0..iters {
+                    let per_caller = rt.block_on(async {
+                        let mut set = tokio::task::JoinSet::new();
+                        for _ in 0..callers {
+                            let s = Arc::clone(&store);
+                            let q = q.clone();
+                            set.spawn(async move {
+                                #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+                                let t = std::time::Instant::now();
+                                let n = s
+                                    .search(Some("Roboter Greifer"), Some(&q), 10)
+                                    .await
+                                    .expect("search")
+                                    .len();
+                                (t.elapsed(), n)
+                            });
+                        }
+                        let mut total = std::time::Duration::ZERO;
+                        while let Some(r) = set.join_next().await {
+                            let (d, n) = r.expect("join");
+                            black_box(n);
+                            total += d;
+                        }
+                        total
+                    });
+                    sum += per_caller / u32::try_from(callers).unwrap_or(1);
+                }
+                sum
             })
         });
     }
