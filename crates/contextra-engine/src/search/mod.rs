@@ -6,6 +6,8 @@
 
 #[cfg(feature = "calibration")]
 pub mod calibration;
+#[cfg(feature = "dibud")]
+pub mod dibud;
 pub mod fusion;
 pub mod hydrate;
 pub mod scope;
