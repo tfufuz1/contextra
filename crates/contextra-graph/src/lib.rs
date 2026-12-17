@@ -39,6 +39,8 @@ pub mod contradiction;
 pub mod csr;
 pub mod erasure;
 pub mod error;
+#[cfg(feature = "hyperedges")]
+pub mod hyperedge;
 pub mod ppr;
 #[cfg(feature = "edge-reinforcement")]
 pub mod reinforcement;

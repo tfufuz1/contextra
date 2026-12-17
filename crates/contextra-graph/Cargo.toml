@@ -23,6 +23,8 @@ ports-compat = []
 test-utils = []
 # Kantenverstärkung und Widerspruchsregister (Gruppe 06, EPAG); Default aus.
 edge-reinforcement = []
+# N-äre Hyperkanten (Gruppe 01, EPAG); Default aus.
+hyperedges = []
 
 [dependencies]
 contextra-types = { workspace = true }
