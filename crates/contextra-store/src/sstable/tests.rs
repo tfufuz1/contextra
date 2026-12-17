@@ -923,10 +923,7 @@ async fn b501_default_sstable_uses_pread_not_mmap() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("b501_pread.sst");
     let mut builder = SstableBuilder::create(&path).await.expect("create");
-    builder
-        .add(b"k1", b"v1", 1, 1)
-        .await
-        .expect("add");
+    builder.add(b"k1", b"v1", 1, 1).await.expect("add");
     builder.finish().await.expect("finish");
 
     let bc = create_block_cache(1);

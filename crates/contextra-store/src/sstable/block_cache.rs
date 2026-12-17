@@ -110,10 +110,9 @@ impl S3FifoState {
             let Some(node) = self.main.pop_front() else {
                 return false;
             };
-            let is_live = self
-                .map
-                .get(&node.key)
-                .is_some_and(|slot| slot.queue == QueueKind::Main && Arc::ptr_eq(&slot.entry, &node));
+            let is_live = self.map.get(&node.key).is_some_and(|slot| {
+                slot.queue == QueueKind::Main && Arc::ptr_eq(&slot.entry, &node)
+            });
             if !is_live {
                 continue;
             }
@@ -138,10 +137,9 @@ impl S3FifoState {
             let Some(node) = self.small.pop_front() else {
                 return false;
             };
-            let is_live = self
-                .map
-                .get(&node.key)
-                .is_some_and(|slot| slot.queue == QueueKind::Small && Arc::ptr_eq(&slot.entry, &node));
+            let is_live = self.map.get(&node.key).is_some_and(|slot| {
+                slot.queue == QueueKind::Small && Arc::ptr_eq(&slot.entry, &node)
+            });
             if !is_live {
                 continue;
             }
@@ -558,7 +556,10 @@ mod tests {
         for i in 1..12u64 {
             cache.insert((1, i * 4096), block.clone());
         }
-        assert!(cache.get(&(1, 0)).is_none(), "A sollte in Ghost verdrängt sein");
+        assert!(
+            cache.get(&(1, 0)).is_none(),
+            "A sollte in Ghost verdrängt sein"
+        );
 
         // Erneutes Einfügen von A erkennt Ghost-Treffer -> direkte Aufnahme in Main.
         cache.insert((1, 0), block.clone());
