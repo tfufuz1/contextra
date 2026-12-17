@@ -44,6 +44,8 @@ pub mod hyperedge;
 pub mod ppr;
 #[cfg(feature = "edge-reinforcement")]
 pub mod reinforcement;
+#[cfg(feature = "session-dag")]
+pub mod session_dag;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod test_doubles;
 #[cfg(test)]

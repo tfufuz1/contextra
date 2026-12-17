@@ -25,6 +25,8 @@ test-utils = []
 edge-reinforcement = []
 # N-äre Hyperkanten (Gruppe 01, EPAG); Default aus.
 hyperedges = []
+# Session-DAG als Datenmodell (Gruppe 08, EPAG); Default aus.
+session-dag = []
 
 [dependencies]
 contextra-types = { workspace = true }
