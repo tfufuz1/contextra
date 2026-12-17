@@ -423,6 +423,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "contextra-adapt"
+version = "0.1.0"
+
+[[package]]
 name = "contextra-arch-tests"
 version = "0.1.0"
 dependencies = [

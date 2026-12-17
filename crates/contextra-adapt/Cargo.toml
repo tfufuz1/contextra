@@ -1,0 +1,20 @@
+[lints]
+workspace = true
+
+[package]
+name = "contextra-adapt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Adaptive Regler (PID, Bandit, Lyapunov) mit Schattenpflicht INV-ROB-8; Features standardmäßig aus"
+
+[package.metadata.contextra]
+ring = "3"
+
+[features]
+default = []
+# PID-Regler für die Reranking-Kandidatenpool-Größe (reine Berechnung).
+pid = []
+
+[dependencies]

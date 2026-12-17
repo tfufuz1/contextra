@@ -1,0 +1,8 @@
+//! Adaptive Module (SPEC 1.2). Jedes Modul liegt hinter einem Feature, das
+//! standardmäßig aus ist. Aktive Wirkung auf Produktivpfade setzt die
+//! Schattenpflicht `INV-ROB-8` voraus: erst Schattenlauf, dann Umschaltung.
+//! Das Crate enthält nur reine Berechnungen, keine Uhr, kein I/O, keine Persistenz.
+#![forbid(unsafe_code)]
+
+#[cfg(feature = "pid")]
+pub mod pid;

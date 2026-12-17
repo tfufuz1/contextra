@@ -7,6 +7,7 @@ members = [
     "crates/contextra-vector",
     "crates/contextra-text",
     "crates/contextra-checkpoint",
+    "crates/contextra-adapt",
     "crates/contextra-crypto",
     "crates/contextra-graph",
     "crates/contextra-mcp",
@@ -101,6 +102,7 @@ contextra-store = { path = "crates/contextra-store" }
 contextra-vector = { path = "crates/contextra-vector" }
 contextra-text = { path = "crates/contextra-text" }
 contextra-checkpoint = { path = "crates/contextra-checkpoint" }
+contextra-adapt = { path = "crates/contextra-adapt" }
 contextra-crypto = { path = "crates/contextra-crypto" }
 contextra-graph = { path = "crates/contextra-graph" }
 contextra-infer-http = { path = "crates/contextra-infer-http" }
