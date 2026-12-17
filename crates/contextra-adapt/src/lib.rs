@@ -19,5 +19,7 @@ pub mod shadow_mode;
 #[cfg(feature = "drift")]
 pub mod drift;
 
+#[cfg(feature = "bandit")]
+pub mod bandit;
 #[cfg(feature = "offpolicy")]
 pub mod offpolicy;

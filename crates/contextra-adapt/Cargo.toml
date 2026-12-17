@@ -26,5 +26,7 @@ shadow-mode = []
 drift = ["lyapunov"]
 # Off-Policy-Evaluation per IPS (reine Berechnung).
 offpolicy = []
+# LinUCB-Kontext-Bandit (Sherman-Morrison, Diagonal; reine Berechnung).
+bandit = []
 
 [dependencies]
