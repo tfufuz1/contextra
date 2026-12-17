@@ -438,6 +438,7 @@ impl ErasureKernel for MockKernel {
             let next = ErasureState::Failed {
                 layer: layer.map(|l| l.as_str().to_string()),
                 attempt: 1,
+                gated: state.reached().gated,
             };
             *state = next.clone();
             Ok(next)

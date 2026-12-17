@@ -298,6 +298,7 @@ pub struct ErasurePolicy {
 ///
 /// Invariante: `purged ⇒ gated` und `crypto_erased ⇒ gated`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug, Default)]
+#[serde(try_from = "GuaranteeRoh")]
 pub struct Guarantee {
     /// G1: Lesezugriff durch aktives Gate blockiert.
     pub gated: bool,
@@ -305,6 +306,22 @@ pub struct Guarantee {
     pub purged: bool,
     /// G2: Kryptografische Schlüsselvernichtung abgeschlossen.
     pub crypto_erased: bool,
+}
+
+/// Ungeprüfte Wire-Form von [`Guarantee`]; Deserialisierung läuft über [`Guarantee::new`].
+#[derive(Deserialize)]
+struct GuaranteeRoh {
+    gated: bool,
+    purged: bool,
+    crypto_erased: bool,
+}
+
+impl TryFrom<GuaranteeRoh> for Guarantee {
+    type Error = ErasureError;
+
+    fn try_from(r: GuaranteeRoh) -> Result<Self, ErasureError> {
+        Self::new(r.gated, r.purged, r.crypto_erased)
+    }
 }
 
 impl Guarantee {
@@ -419,6 +436,11 @@ pub enum ErasureState {
         layer: Option<String>,
         /// Aktuelle Versuchsnummer.
         attempt: u32,
+        /// `true`, wenn der Auftrag beim Fehler bereits `Gated` erreicht hatte
+        /// (Fehler aus `Purging`/`Verifying`). Fehlt das Feld, gilt `false` (fail-closed):
+        /// ein Fehler vor dem Gate führt nie zu Bereinigung oder Siegel.
+        #[serde(default)]
+        gated: bool,
     },
     /// Layer wurde in Quarantäne verschoben und wartet auf Wiederholung oder Eingriff.
     Quarantined {
@@ -434,19 +456,24 @@ impl ErasureState {
     pub fn can_transition_to(&self, next: &ErasureState) -> bool {
         matches!(
             (self, next),
-            (Self::Requested, Self::Planned | Self::Failed { .. })
-                | (Self::Planned, Self::Gating | Self::Failed { .. })
-                | (Self::Gating, Self::Gated | Self::Failed { .. })
+            (Self::Requested, Self::Planned)
+                | (Self::Planned, Self::Gating)
+                | (Self::Gating, Self::Gated)
+                | (
+                    Self::Requested | Self::Planned | Self::Gating,
+                    Self::Failed { gated: false, .. }
+                )
                 | (Self::Gated, Self::KeysDestroying | Self::Purging)
                 | (Self::KeysDestroying, Self::Purging)
-                | (Self::Purging, Self::Verifying | Self::Failed { .. })
+                | (Self::Purging, Self::Verifying)
+                | (Self::Verifying, Self::Purging | Self::Sealed)
                 | (
-                    Self::Verifying,
-                    Self::Purging | Self::Sealed | Self::Failed { .. }
+                    Self::Purging | Self::Verifying,
+                    Self::Failed { gated: true, .. }
                 )
                 | (Self::Sealed, Self::Completed)
                 | (
-                    Self::Failed { .. },
+                    Self::Failed { gated: true, .. },
                     Self::Purging | Self::Verifying | Self::Quarantined { .. }
                 )
                 | (Self::Quarantined { .. }, Self::Purging)
@@ -553,7 +580,16 @@ pub struct ErasureStatus {
 
 /// Undurchsichtiger Wiederaufnahmepunkt eines Layers. Maximal 256 Byte (Journal-Limit).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug, Default)]
+#[serde(try_from = "Vec<u8>")]
 pub struct Cursor(Vec<u8>);
+
+impl TryFrom<Vec<u8>> for Cursor {
+    type Error = ErasureError;
+
+    fn try_from(b: Vec<u8>) -> Result<Self, ErasureError> {
+        Self::new(b)
+    }
+}
 
 impl Cursor {
     /// Maximale Bytelänge eines Cursors im Journal.
@@ -678,8 +714,8 @@ impl ErasureError {
             | Self::IdempotencyConflict
             | Self::ScopeAmbiguous
             | Self::NotFound
-            | Self::InvalidTransition
-            | Self::Layer { .. } => LayerErrorKind::Permanent,
+            | Self::InvalidTransition => LayerErrorKind::Permanent,
+            Self::Layer { kind, .. } => *kind,
         }
     }
 }

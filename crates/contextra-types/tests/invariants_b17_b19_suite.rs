@@ -15,7 +15,11 @@ fn b18_with_reserved_saettigt_statt_ueberzulaufen() {
 #[test]
 fn b17_failed_haelt_das_read_gate() {
     for layer in [None, Some("store".to_string())] {
-        let state = ErasureState::Failed { layer, attempt: 1 };
+        let state = ErasureState::Failed {
+            layer,
+            attempt: 1,
+            gated: false,
+        };
         assert!(state.gate_active());
         assert!(!state.is_terminal());
     }

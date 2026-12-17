@@ -576,11 +576,13 @@ impl ErasureKernel for MockErasureKernel {
             self.with_job(id, |job, _, _| {
                 let name = layer.map(|l| l.as_str().to_string());
                 let attempt = job.attempt + 1;
+                let gated = job.state.reached().gated;
                 advance(
                     job,
                     ErasureState::Failed {
                         layer: name.clone(),
                         attempt,
+                        gated,
                     },
                 )?;
                 job.attempt = attempt;

@@ -788,9 +788,11 @@ impl StoreErasureKernel {
                 id, layer, attempt, ..
             } => {
                 if let Some(job) = jobs.get_mut(id) {
+                    let gated = job.state.reached().gated;
                     job.transition_to(ErasureState::Failed {
                         layer: layer.as_ref().map(|l| l.as_str().to_string()),
                         attempt: *attempt,
+                        gated,
                     })?;
                     job.attempt = *attempt;
                     job.raw_records.push(rec.clone());
@@ -1683,9 +1685,12 @@ impl ErasureKernel for StoreErasureKernel {
             }
 
             let next_attempt = job.attempt.saturating_add(1);
+            // Fail-closed: `gated` folgt dem Vorzustand, nie dem Aufrufer.
+            let gated = job.state.reached().gated;
             let failed_state = ErasureState::Failed {
                 layer: layer.map(|l| l.as_str().to_string()),
                 attempt: next_attempt,
+                gated,
             };
             if !job.state.can_transition_to(&failed_state) {
                 return Err(ErasureError::InvalidTransition);
@@ -1699,12 +1704,14 @@ impl ErasureKernel for StoreErasureKernel {
                     ErasureState::Failed {
                         layer: None,
                         attempt: next_attempt,
+                        gated,
                     }
                 }
             } else {
                 ErasureState::Failed {
                     layer: layer.map(|l| l.as_str().to_string()),
                     attempt: next_attempt,
+                    gated,
                 }
             };
 

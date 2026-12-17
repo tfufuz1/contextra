@@ -327,6 +327,7 @@ fn tst_types_05_state_transition_matrix() {
         ErasureState::Failed {
             layer: Some("store".to_string()),
             attempt: 1,
+            gated: true,
         },
         ErasureState::Quarantined {
             layer: "store".to_string(),
@@ -348,13 +349,13 @@ fn tst_types_05_state_transition_matrix() {
     let expected_allowed: [[bool; 11]; 11] = [
         // To: Req, Pla, Gat, Gtd, Key, Prg, Ver, Sea, Cmp, Fai, Qua
         [
-            false, true, false, false, false, false, false, false, false, true, false,
+            false, true, false, false, false, false, false, false, false, false, false,
         ], // 0 Requested
         [
-            false, false, true, false, false, false, false, false, false, true, false,
+            false, false, true, false, false, false, false, false, false, false, false,
         ], // 1 Planned
         [
-            false, false, false, true, false, false, false, false, false, true, false,
+            false, false, false, true, false, false, false, false, false, false, false,
         ], // 2 Gating
         [
             false, false, false, false, true, true, false, false, false, false, false,
@@ -412,7 +413,8 @@ fn tst_types_05_state_transition_matrix() {
     .gate_active());
     assert!(ErasureState::Failed {
         layer: None,
-        attempt: 1
+        attempt: 1,
+        gated: false
     }
     .gate_active());
     assert!(!ErasureState::Completed.gate_active());
@@ -513,7 +515,7 @@ fn tst_types_09_erasure_error_kind_exhaustive() {
                 layer: "store".to_string(),
                 kind: LayerErrorKind::Retryable,
             },
-            LayerErrorKind::Permanent,
+            LayerErrorKind::Retryable,
         ),
         (ErasureError::Cancelled, LayerErrorKind::Cancelled),
         (
@@ -543,4 +545,123 @@ fn tst_types_10_erasure_id_u128_display_debug() {
     let dbg = format!("{id:?}");
     assert_eq!(dbg, "ErasureId(01234567..)");
     assert!(!dbg.contains("89ab"));
+}
+
+/// S1: Die Retry-Klasse eines Layer-Fehlers ist die gemeldete, nicht pauschal `Permanent`.
+#[test]
+fn layer_fehler_behaelt_seine_klasse() {
+    for kind in [
+        LayerErrorKind::Retryable,
+        LayerErrorKind::Permanent,
+        LayerErrorKind::Poisoned,
+    ] {
+        let err = ErasureError::Layer {
+            layer: "text".into(),
+            kind,
+        };
+        assert_eq!(err.kind(), kind);
+    }
+}
+
+/// S2: Kein Pfad durch den Automaten erreicht `Sealed` ohne `Gated` und `Purging`.
+#[test]
+fn kein_pfad_erreicht_sealed_ohne_gating_und_purging() {
+    fn kandidaten() -> Vec<ErasureState> {
+        let mut v = vec![
+            ErasureState::Requested,
+            ErasureState::Planned,
+            ErasureState::Gating,
+            ErasureState::Gated,
+            ErasureState::KeysDestroying,
+            ErasureState::Purging,
+            ErasureState::Verifying,
+            ErasureState::Sealed,
+            ErasureState::Completed,
+            ErasureState::Quarantined {
+                layer: "store".to_string(),
+            },
+        ];
+        // Über serde gebaut, damit auch ein Zustand ohne Phasenangabe geprüft wird.
+        for json in [
+            r#"{"Failed":{"layer":null,"attempt":1}}"#,
+            r#"{"Failed":{"layer":null,"attempt":1,"gated":false}}"#,
+            r#"{"Failed":{"layer":null,"attempt":1,"gated":true}}"#,
+        ] {
+            v.push(serde_json::from_str(json).unwrap());
+        }
+        v
+    }
+
+    let states = kandidaten();
+    let mut seen: Vec<(ErasureState, bool, bool)> = vec![(ErasureState::Requested, false, false)];
+    let mut i = 0;
+    while let Some((state, gated, purging)) = seen.get(i).cloned() {
+        i += 1;
+        if matches!(state, ErasureState::Sealed | ErasureState::Completed) {
+            assert!(
+                gated && purging,
+                "{state:?}: gated={gated} purging={purging}"
+            );
+        }
+        for next in states.iter().filter(|n| state.can_transition_to(n)) {
+            let entry = (
+                next.clone(),
+                gated || *next == ErasureState::Gated,
+                purging || *next == ErasureState::Purging,
+            );
+            if !seen.contains(&entry) {
+                seen.push(entry);
+            }
+        }
+    }
+    assert!(seen.iter().any(|(s, _, _)| *s == ErasureState::Completed));
+}
+
+/// S3: Deserialisierung läuft durch dieselben Prüfungen wie die Konstruktoren.
+#[test]
+fn deserialisierung_prueft_guarantee_und_cursor() {
+    for json in [
+        r#"{"gated":false,"purged":true,"crypto_erased":false}"#,
+        r#"{"gated":false,"purged":false,"crypto_erased":true}"#,
+    ] {
+        assert!(serde_json::from_str::<Guarantee>(json).is_err(), "{json}");
+    }
+    let g = Guarantee::new(true, true, false).unwrap();
+    let json = serde_json::to_string(&g).unwrap();
+    assert_eq!(serde_json::from_str::<Guarantee>(&json).unwrap(), g);
+
+    let zu_lang = serde_json::to_string(&vec![7u8; Cursor::MAX_LEN + 1]).unwrap();
+    assert!(serde_json::from_str::<Cursor>(&zu_lang).is_err());
+    let max = serde_json::to_string(&vec![7u8; Cursor::MAX_LEN]).unwrap();
+    let c: Cursor = serde_json::from_str(&max).unwrap();
+    assert_eq!(serde_json::to_string(&c).unwrap(), max);
+}
+
+#[test]
+fn fehler_vor_dem_gate_fuehrt_nie_weiter() {
+    let failed = |gated| ErasureState::Failed {
+        layer: None,
+        attempt: 1,
+        gated,
+    };
+    for vor in [
+        ErasureState::Requested,
+        ErasureState::Planned,
+        ErasureState::Gating,
+    ] {
+        assert!(vor.can_transition_to(&failed(false)));
+        assert!(!vor.can_transition_to(&failed(true)));
+    }
+    for nach in [
+        ErasureState::Purging,
+        ErasureState::Verifying,
+        ErasureState::Sealed,
+        ErasureState::Quarantined {
+            layer: "store".into(),
+        },
+    ] {
+        assert!(!failed(false).can_transition_to(&nach));
+    }
+    assert!(ErasureState::Purging.can_transition_to(&failed(true)));
+    assert!(!ErasureState::Purging.can_transition_to(&failed(false)));
 }
