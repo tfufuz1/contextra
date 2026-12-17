@@ -205,3 +205,7 @@ Die Skripte in `tools/cc/` schreiben die volle Ausgabe nach `target/cc-logs/` un
 | `tools/cc/iso.sh <kommando …>` | Führt immer nur ein Kommando zugleich aus, mit hartem Speicherlimit, zwei Kernen und Testdaten auf der Platte aus; meldet Laufzeit und Speicherspitze |
 
 Die Skripte laufen nicht in `.github/workflows/ci.yml`. Die CI ruft die Befehle weiterhin direkt auf.
+
+## Messrechner einrichten
+
+`sudo tools/system/messrechner.sh install` schaltet Turbo dauerhaft aus (Hitze, Reproduzierbarkeit) und setzt die Speicher-Parameter für zram. `status` zeigt den Ist-Zustand, `remove` macht es rückgängig.
