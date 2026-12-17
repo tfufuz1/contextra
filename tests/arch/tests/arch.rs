@@ -131,7 +131,6 @@ fn wp1_abgeschlossene_entfernungen_bleiben_absent() -> Result<(), String> {
 
     for deprecated_path in [
         "crates/contextra-vector/src/diskann",
-        "crates/contextra-vector/src/quantize_rabitq.rs",
         "crates/contextra-sys/src/vault.rs",
         "crates/contextra-sys/src/mlock.rs",
         "crates/contextra-ports/src/license.rs",

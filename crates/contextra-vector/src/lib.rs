@@ -38,6 +38,8 @@ pub mod index;
 pub mod persistence;
 pub mod publish;
 pub mod quantize;
+#[cfg(feature = "rabitq")]
+pub mod quantize_rabitq;
 pub mod scan;
 
 pub mod acorn;

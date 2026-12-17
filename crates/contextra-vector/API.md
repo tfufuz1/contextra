@@ -5,7 +5,7 @@
 ## 1. Verantwortung & Non-Goals
 - **Verantwortung:** Ring 0 / Klasse A. HNSW-Vektorindex mit SQ8-Quantisierung, `pread` mit Block-Cache (optional `mmap` über `contextra-sys`), ACORN-Pre-Filtering (`roaring`) und Distanzkernen aus `contextra-simd`; Implementierung von `contextra_ports::VectorIndex` (hinter `ports-compat`).
 - **Löschmodell (`D-34` Rev. 6, §5):** `delete` nutzt `deleted_nodes` + Nullen des Vektor-Slots (`INV-VEC-ZEROIZE-1`) + `compact()`. `HnswErasure` (`compat/erasure.rs`) und `HnswScanner` (`compat/scanner.rs`) bleiben für die Löschkette erhalten und werden in `F1.2` gehärtet (Leak-Fix + on-disk Compact-Save/Unlink); `HnswPurger` (`compat/purge.rs`) entfällt.
-- **Non-Goals:** Out-of-Core-DiskANN und RaBitQ (entfernt), eigenes WAL/Manifest, `unsafe` (`#![forbid(unsafe_code)]`).
+- **Non-Goals:** Out-of-Core-DiskANN (zurückgestellt, siehe BACKLOG), eigenes WAL/Manifest, `unsafe` (`#![forbid(unsafe_code)]`). RaBitQ-Quantisierer (`quantize_rabitq`) hinter Feature `rabitq` (default aus), Recall-Gate (≥ 4× kleiner als SQ8, Verlust ≤ 0,01) noch nicht gemessen.
 
 ## 2. Exporte (Public Surface)
 Konsumenten: `contextra-engine` (prod), `contextra-bench` (benches).

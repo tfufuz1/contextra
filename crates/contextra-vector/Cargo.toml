@@ -35,6 +35,8 @@ loom = "0.7"
 default = []
 # Opt-in: Speicherabbildung über `contextra-sys` statt `pread` mit Block-Cache (D-174).
 mmap = []
+# Opt-in (1.2): RaBitQ-Quantisierer, Wiederherstellung aus b792f7f32.
+rabitq = []
 
 [dev-dependencies]
 rand = { workspace = true }
