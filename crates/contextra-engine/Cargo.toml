@@ -17,6 +17,8 @@ ring = "3"
 test-utils = []
 # Gruppe 05: adaptiver Decay-Controller (reine Berechnung), Default aus.
 decay-controller = []
+# Gruppe 09: Kalibrierung (Platt, Konformal), Default aus.
+calibration = []
 
 [dependencies]
 contextra-types = { workspace = true }

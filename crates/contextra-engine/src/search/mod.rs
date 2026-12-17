@@ -4,6 +4,8 @@
 //! `TextSignal`), gewichtete RRF-Fusion (`fuse_weighted`), einmalige Hydration
 //! (`hydrate_once`).
 
+#[cfg(feature = "calibration")]
+pub mod calibration;
 pub mod fusion;
 pub mod hydrate;
 pub mod scope;
