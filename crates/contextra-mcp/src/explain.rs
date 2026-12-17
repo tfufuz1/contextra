@@ -127,8 +127,14 @@ impl McpServer {
             content_provenance: "retrieved_untrusted_data".to_string(),
         };
 
-        serde_json::to_value(&response)
-            .map_err(|e| McpError::internal_error(format!("Response serialization error: {e}")))
+        let mut value = serde_json::to_value(&response)
+            .map_err(|e| McpError::internal_error(format!("Response serialization error: {e}")))?;
+        // Die Provenienz stammt aus Metadaten, die der Aufrufer beim Einfügen frei setzt
+        // (B-802): jede Zeichenkette läuft durch den Guard.
+        if let Some(map) = value.as_object_mut() {
+            self.injection_guard.process_result(id, col_name, map);
+        }
+        Ok(value)
     }
 }
 

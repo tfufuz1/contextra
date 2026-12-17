@@ -1052,8 +1052,22 @@ impl WalWriterActorCtx {
         self.preallocated_len = 0;
         self.prealloc_unsynced = false;
         self.header_written = false;
-        // Das alte Handle wird hier geschlossen; im Modus `Synced` ist jeder Batch
-        // bereits per `fsync` dauerhaft, ein weiteres `fsync` entfällt (`R-4`).
+        // Das alte Handle wird hier geschlossen. Im Modus `Synced` ist jeder Batch bereits per
+        // `fsync` dauerhaft, ein weiteres `fsync` entfällt (`R-4`). In `Buffered` bliebe das
+        // abgelöste Segment sonst ungesynct: Nach Stromausfall fehlte es ganz oder teilweise,
+        // der Nachfolger aber hätte Frames (`B-526`). Darum einmal `fsync` samt Verzeichnis.
+        if self.durability_mode == DurabilityMode::Buffered {
+            if let Some(file) = self.seg_file.as_ref() {
+                let failed = match file.sync_all() {
+                    Ok(()) => self.io.vfs().sync_dir(&self.data_dir).err().map(|e| e.to_string()),
+                    Err(e) => Some(e.to_string()),
+                };
+                if let Some(err) = failed {
+                    tracing::error!(error = %err, "abgelöstes WAL-Segment nicht dauerhaft (Buffered)");
+                    self.poison(PoisonCauseKind::FsyncFailed);
+                }
+            }
+        }
         self.seg_file = None;
         self.frame_counter = 0;
         self.rng.fill_bytes(&mut self.boot_random);

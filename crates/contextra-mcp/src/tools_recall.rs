@@ -110,15 +110,10 @@ impl McpServer {
         search.vector.clone_from(&vector);
         let recall = col.recall(search, opts).await.map_err(McpError::from)?;
 
-        // Der Guard prüft und redigiert das Feld `text`; danach wird es zu `context`.
-        let mut guarded = Map::new();
-        guarded.insert("text".to_string(), json!(recall.context));
         let doc_id = recall
             .evidence
             .first()
             .map_or_else(String::new, |e| key_to_string(&e.doc_key));
-        self.injection_guard
-            .process_result(&doc_id, col_name, &mut guarded);
 
         let evidence: Vec<Value> = recall
             .evidence
@@ -139,10 +134,7 @@ impl McpServer {
             .collect();
 
         let mut out = Map::new();
-        out.insert(
-            "context".to_string(),
-            guarded.remove("text").unwrap_or_else(|| json!("")),
-        );
+        out.insert("context".to_string(), json!(recall.context));
         out.insert("evidence".to_string(), json!(evidence));
         out.insert("used_tokens".to_string(), json!(recall.used_tokens));
         out.insert("omitted".to_string(), json!(recall.omitted));
@@ -154,10 +146,9 @@ impl McpServer {
             "content_provenance".to_string(),
             json!("retrieved_untrusted_data"),
         );
-        // Warnmarken des Guards (`suspicious_injection_detected`, `injection_warning`) durchreichen.
-        for (k, v) in guarded {
-            out.insert(k, v);
-        }
+        // Kontext und Evidenz (Quelle, Überschriftenpfad, IDs) laufen durch den Guard (B-802).
+        self.injection_guard
+            .process_result(&doc_id, col_name, &mut out);
         Ok(Value::Object(out))
     }
 

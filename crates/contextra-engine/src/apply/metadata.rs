@@ -27,8 +27,25 @@ impl MetaKey {
             MetadataScalar::Null => Self::Null,
             MetadataScalar::Bool(b) => Self::Bool(*b),
             MetadataScalar::Int(i) => Self::Int(*i),
-            MetadataScalar::FloatBits(bits) => Self::Float(*bits),
+            MetadataScalar::FloatBits(bits) => Self::from_float(f64::from_bits(*bits)),
             MetadataScalar::Str(s) => Self::Str(s.clone()),
+        }
+    }
+
+    /// Ganzzahlige Floats werden zu `Int` normalisiert, damit `1` und `1.0` denselben Schlüssel haben (S5).
+    fn from_float(f: f64) -> Self {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_precision_loss,
+            reason = "S5: Rundreise-Prüfung auf exakt darstellbare Ganzzahl"
+        )]
+        let i = f as i64;
+        #[expect(clippy::cast_precision_loss, reason = "S5: Rundreise-Prüfung")]
+        let exakt = f.is_finite() && (i as f64) == f && i.unsigned_abs() < (1u64 << 53);
+        if exakt {
+            Self::Int(i)
+        } else {
+            Self::Float(f.to_bits())
         }
     }
 
@@ -40,7 +57,7 @@ impl MetaKey {
                 if let Some(i) = n.as_i64() {
                     Some(Self::Int(i))
                 } else {
-                    n.as_f64().map(|f| Self::Float(f.to_bits()))
+                    n.as_f64().map(Self::from_float)
                 }
             }
             Value::String(s) => Some(Self::Str(s.clone())),
@@ -48,14 +65,11 @@ impl MetaKey {
         }
     }
 
-    fn as_f64(&self) -> Option<f64> {
+    /// Schlüssel als JSON-Zahl für den exakten Vergleich (`compare_numbers`, S5).
+    fn as_number(&self) -> Option<serde_json::Number> {
         match self {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "D-93/filter-numeric: Vergleich mit JSON-f64 folgt serde_json::Number::as_f64"
-            )]
-            Self::Int(i) => Some(*i as f64),
-            Self::Float(bits) => Some(f64::from_bits(*bits)),
+            Self::Int(i) => Some(serde_json::Number::from(*i)),
+            Self::Float(bits) => serde_json::Number::from_f64(f64::from_bits(*bits)),
             Self::Null | Self::Bool(_) | Self::Str(_) => None,
         }
     }
@@ -238,13 +252,9 @@ impl MetadataIndex {
         let mut out = RoaringBitmap::new();
         match value {
             Value::Number(n) => {
-                let Some(target) = n.as_f64() else {
-                    return out;
-                };
                 for (key, bm) in field_vals {
-                    if let Some(actual) = key.as_f64() {
-                        if actual
-                            .partial_cmp(&target)
+                    if let Some(actual) = key.as_number() {
+                        if contextra_types::compare_numbers(&actual, n)
                             .is_some_and(|ord| op.matches(ord))
                         {
                             out |= bm;

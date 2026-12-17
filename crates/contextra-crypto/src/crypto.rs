@@ -204,11 +204,13 @@ pub struct KeysHeader {
 const NONCE_MASK_96: u128 = (1u128 << 96) - 1;
 
 pub struct KeyManager {
-    key: Zeroizing<[u8; 32]>,
-    cipher: Aes256GcmSiv,
+    pub(crate) key: Zeroizing<[u8; 32]>,
+    pub(crate) cipher: Aes256GcmSiv,
     /// Zufallsbasis der Nonces (96 Bit, Bits 96..128 bleiben 0), CG-01.
-    nonce_base: u128,
-    nonce_counter: AtomicU64,
+    pub(crate) nonce_base: u128,
+    pub(crate) nonce_counter: AtomicU64,
+    /// Domäne eines Teilschlüssels; nur ein solcher darf `seal`/`open` (AP2, F3).
+    pub(crate) domain: Option<crate::aead::Domain>,
 }
 
 impl std::fmt::Debug for KeyManager {
@@ -288,6 +290,7 @@ impl KeyManager {
             cipher,
             nonce_base: u128::from_be_bytes(wide),
             nonce_counter: AtomicU64::new(1),
+            domain: None,
         })
     }
 

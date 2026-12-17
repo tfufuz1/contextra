@@ -26,6 +26,7 @@
 //! - **I/O- und Lock-Freiheit in `src/crypto`:** Reine Kryptographie-Routinen führen keine
 //!   Dateisystem- oder Netzwerk-I/O durch.
 
+pub mod aead;
 pub mod crypto;
 pub mod error;
 pub mod install;
@@ -33,6 +34,7 @@ pub mod keys_file;
 pub mod provider;
 mod zufall;
 
+pub use aead::{Aad, Domain, MAX_SEALS_PER_KEY};
 pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager, KeysHeader, SecretString};
 pub use error::{CryptoError, Result};
 pub use install::InstallKey;

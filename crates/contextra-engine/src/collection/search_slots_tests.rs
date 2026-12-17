@@ -197,6 +197,43 @@ async fn wartende_suche_haelt_keinen_pin() {
     );
 }
 
+/// B-712: Ein Cutover zwischen Pin und Sicht darf den Scope nicht leeren.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cutover_zwischen_pin_und_sicht_leert_scope_nicht() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    for i in 0..3 {
+        col.insert(doc_write(&name, &format!("d{i}"), &[], false, "hallo welt"))
+            .await
+            .unwrap();
+    }
+    let c = col.clone();
+    let rt = tokio::runtime::Handle::current();
+    let allowed = tokio::task::spawn_blocking(move || {
+        let inner = c.clone();
+        super::pin_view_hook::set(move || {
+            assert!(rt.block_on(inner.compact_now()).unwrap(), "kein Cutover");
+        });
+        let principal = Principal::for_tenant(TenantId::SYSTEM);
+        let scope = c
+            .build_scope(
+                &principal,
+                None,
+                ScopeOpts {
+                    exclude_tainted: false,
+                },
+            )
+            .unwrap();
+        scope.allowed.len()
+    })
+    .await
+    .unwrap();
+    assert_eq!(allowed, 3);
+    assert_eq!(
+        col.applier.view(col.tenant, col.col).unwrap().gen,
+        contextra_types::GenerationId(1)
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fremder_mandant_wartet_nicht() {
     let (_dir, _engine, col, _name) = setup(1).await;

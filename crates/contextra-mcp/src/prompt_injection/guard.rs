@@ -551,89 +551,135 @@ impl PromptInjectionGuard {
         self.detect_recursive(text, 0)
     }
 
-    /// Prüft und verarbeitet das JSON-Ergebnisobjekt eines Such- oder Get-Aufrufs.
+    /// Prüft und verarbeitet das JSON-Ergebnisobjekt eines Such-, Get- oder Recall-Aufrufs.
     ///
-    /// Wendet die konfigurierte `QuarantinePolicy` an und liefert `true` zurück,
-    /// falls ein Manipulationsversuch erkannt wurde.
+    /// Geprüft wird jede Zeichenkette des Objekts rekursiv: Werte und Schlüssel,
+    /// also auch Metadaten, `section_id`, `heading_path`, `source` und IDs (B-802).
+    /// Unter `Strict` und `Escalate` wird nur die betroffene Zeichenkette (bzw. der
+    /// betroffene Schlüssel) ersetzt, der Rest bleibt erhalten. Liefert `true`,
+    /// falls mindestens ein Treffer vorlag.
     pub fn process_result(
         &self,
         doc_id: &str,
         collection: &str,
         obj: &mut serde_json::Map<String, serde_json::Value>,
     ) -> bool {
-        let text_to_check = obj
-            .get("metadata")
-            .and_then(|m| m.get("text"))
-            .and_then(|t| t.as_str())
-            .or_else(|| obj.get("text").and_then(|t| t.as_str()))
-            .unwrap_or("");
+        let redact = !matches!(self.policy, QuarantinePolicy::FlagOnly);
+        let mut treffer: Vec<String> = Vec::new();
+        self.scrub_map(obj, 0, redact, true, &mut treffer);
+        if treffer.is_empty() {
+            return false;
+        }
+        obj.insert(
+            "suspicious_injection_detected".to_string(),
+            serde_json::json!(true),
+        );
+        obj.insert(
+            "injection_warning".to_string(),
+            serde_json::json!(
+                "Text contains patterns mimicking system prompts or instruction overrides."
+            ),
+        );
+        if matches!(self.policy, QuarantinePolicy::Escalate) {
+            for matched_pattern in treffer {
+                let record = SecurityAuditRecord {
+                    timestamp: self.get_timestamp(),
+                    event_type: "SUSPICIOUS_PROMPT_INJECTION_DETECTED".to_string(),
+                    doc_id: doc_id.to_string(),
+                    collection: collection.to_string(),
+                    pattern_matched: matched_pattern,
+                    action_taken: "quarantined_and_escalated".to_string(),
+                };
+                self.audit_logger.log_event(record);
+            }
+        }
+        true
+    }
 
-        if let Some(matched_pattern) = self.detect(text_to_check) {
-            obj.insert(
-                "suspicious_injection_detected".to_string(),
-                serde_json::json!(true),
-            );
-            obj.insert(
-                "injection_warning".to_string(),
-                serde_json::json!(
-                    "Text contains patterns mimicking system prompts or instruction overrides."
-                ),
-            );
+    /// Maximale Verschachtelungstiefe der Prüfung; tiefer liegende Teilbäume gelten
+    /// als verdächtig (fail-closed), statt ungeprüft durchzugehen.
+    const MAX_SCRUB_DEPTH: usize = 32;
 
-            match self.policy {
-                QuarantinePolicy::FlagOnly => {
-                    // UNSAFE: Text bleibt unverändert, nur Flags gesetzt
-                }
-                QuarantinePolicy::Strict => {
-                    // Redigieren des Textes in metadata["text"]
-                    if let Some(meta_obj) = obj.get_mut("metadata").and_then(|m| m.as_object_mut())
-                    {
-                        if meta_obj.contains_key("text") {
-                            meta_obj.insert(
-                                "text".to_string(),
-                                serde_json::json!(self.redaction_placeholder),
-                            );
-                        }
-                    } else if obj.contains_key("text") {
-                        obj.insert(
-                            "text".to_string(),
-                            serde_json::json!(self.redaction_placeholder),
-                        );
+    /// Vom Server selbst gesetzte Felder, die nicht aus gespeicherten Daten stammen.
+    fn ist_serverfeld(key: &str) -> bool {
+        matches!(
+            key,
+            "content_provenance" | "injection_warning" | "suspicious_injection_detected"
+        )
+    }
+
+    fn scrub_map(
+        &self,
+        map: &mut serde_json::Map<String, serde_json::Value>,
+        depth: usize,
+        redact: bool,
+        top: bool,
+        treffer: &mut Vec<String>,
+    ) {
+        let eintraege = std::mem::take(map);
+        for (key, mut value) in eintraege {
+            if top && Self::ist_serverfeld(&key) {
+                map.insert(key, value);
+                continue;
+            }
+            let mut neuer_key = key;
+            if let Some(p) = self.detect(&neuer_key) {
+                treffer.push(p);
+                if redact {
+                    let mut n = 0usize;
+                    let mut kandidat = self.redaction_placeholder.clone();
+                    while map.contains_key(&kandidat) {
+                        n += 1;
+                        kandidat = format!("{}#{n}", self.redaction_placeholder);
                     }
-                }
-                QuarantinePolicy::Escalate => {
-                    // 1. Redigieren
-                    if let Some(meta_obj) = obj.get_mut("metadata").and_then(|m| m.as_object_mut())
-                    {
-                        if meta_obj.contains_key("text") {
-                            meta_obj.insert(
-                                "text".to_string(),
-                                serde_json::json!(self.redaction_placeholder),
-                            );
-                        }
-                    } else if obj.contains_key("text") {
-                        obj.insert(
-                            "text".to_string(),
-                            serde_json::json!(self.redaction_placeholder),
-                        );
-                    }
-
-                    // 2. Sicherheits-Audit-Log schreiben
-                    let timestamp = self.get_timestamp();
-                    let record = SecurityAuditRecord {
-                        timestamp,
-                        event_type: "SUSPICIOUS_PROMPT_INJECTION_DETECTED".to_string(),
-                        doc_id: doc_id.to_string(),
-                        collection: collection.to_string(),
-                        pattern_matched: matched_pattern,
-                        action_taken: "quarantined_and_escalated".to_string(),
-                    };
-                    self.audit_logger.log_event(record);
+                    neuer_key = kandidat;
                 }
             }
-            true
-        } else {
-            false
+            self.scrub_value(&mut value, depth + 1, redact, treffer);
+            // Kollision mit einem bereits eingefügten Schlüssel vermeiden.
+            let mut final_key = neuer_key;
+            let mut n = 0usize;
+            while map.contains_key(&final_key) {
+                n += 1;
+                final_key = format!("{final_key}#{n}");
+            }
+            map.insert(final_key, value);
+        }
+    }
+
+    fn scrub_value(
+        &self,
+        value: &mut serde_json::Value,
+        depth: usize,
+        redact: bool,
+        treffer: &mut Vec<String>,
+    ) {
+        use serde_json::Value;
+        if depth > Self::MAX_SCRUB_DEPTH {
+            if !matches!(value, Value::Null | Value::Bool(_) | Value::Number(_)) {
+                treffer.push("max_depth_exceeded".to_string());
+                if redact {
+                    *value = Value::String(self.redaction_placeholder.clone());
+                }
+            }
+            return;
+        }
+        match value {
+            Value::String(s) => {
+                if let Some(p) = self.detect(s) {
+                    treffer.push(p);
+                    if redact {
+                        *s = self.redaction_placeholder.clone();
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for item in items.iter_mut() {
+                    self.scrub_value(item, depth + 1, redact, treffer);
+                }
+            }
+            Value::Object(map) => self.scrub_map(map, depth, redact, false, treffer),
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }
     }
 }

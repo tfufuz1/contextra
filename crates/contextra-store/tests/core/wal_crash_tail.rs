@@ -249,3 +249,60 @@ async fn enospc_beim_anhang_im_vorgefuellten_bereich() {
 async fn enospc_beim_wachstum_des_segments() {
     enospc_beim_wal(vec![0x5A; 3 << 20], 1).await;
 }
+
+/// `B-526`: `Buffered` synct nicht je Commit. Ein abgelöstes Segment muss trotzdem vor dem
+/// ersten Frame des Nachfolgers dauerhaft sein, sonst kann ein Stromausfall Segment N zerreißen
+/// und N+1 erhalten. Die Lücke zwischen den Segmenten macht den Store unlesbar.
+#[tokio::test]
+async fn b526_buffered_rotation_macht_das_abgeloeste_segment_dauerhaft() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path();
+    let vfs = neues_vfs(dir);
+    let config = |vfs: &CrashVfs| LsmConfig {
+        durability_mode: contextra_store::lsm::DurabilityMode::Buffered,
+        memtable_size_limit: 256 * 1024,
+        ..cfg(dir, vfs)
+    };
+    let segmente = || {
+        vfs.snapshot_tree()
+            .files
+            .keys()
+            .filter(|p| p.extension().is_some_and(|e| e == "wal"))
+            .count()
+    };
+    let s = LsmStorage::open(config(&vfs)).await.expect("open");
+    // Viele winzige Commits direkt an der Pipeline: Der Frame-Overhead füllt das Segment, lange
+    // bevor die Memtable ihr Limit erreicht. Ein Flush machte die Daten ohne WAL dauerhaft.
+    let mut commits = 0u32;
+    let vorher = segmente();
+    while segmente() < vorher.max(1) + 1 {
+        assert!(commits < 6000, "Vorbedingung: keine Rotation");
+        let outcome = s
+            .submit_commit(CommitRequest::SubmitBatch {
+                ops: vec![contextra_ports::StagedOp::KvPut {
+                    key: commits.to_be_bytes().to_vec().into(),
+                    value: b"w".to_vec().into(),
+                }],
+            })
+            .await;
+        assert!(
+            matches!(outcome, CommitOutcome::Committed(_)),
+            "{outcome:?}"
+        );
+        commits += 1;
+    }
+    assert!(commits > 2, "Vorbedingung: Segment trägt mehrere Frames");
+
+    let nach_stromausfall = vfs.restart(CrashPolicy::DropUnsynced);
+    drop(s);
+    let s = LsmStorage::open(config(&nach_stromausfall))
+        .await
+        .expect("öffnen nach Stromausfall");
+    // Alles vor dem Commit, der die Rotation auslöste, liegt im abgelösten Segment.
+    for i in 0..commits - 1 {
+        assert!(
+            lies(&s, &i.to_be_bytes()).await.is_some(),
+            "Commit {i} von {commits} fehlt"
+        );
+    }
+}

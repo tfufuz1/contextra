@@ -461,6 +461,8 @@ impl CollectionHandle {
         self.ensure_open()?;
         self.check_tenant(principal)?;
         let pin = self.storage.pin_current();
+        #[cfg(test)]
+        pin_view_hook::fire();
         let view = self.scope_view();
         let manifest = {
             let state = view.state.read();
@@ -1186,5 +1188,28 @@ mod tests {
         assert!(!col.compaction_due());
         assert!(!col.compact_if_due().await.unwrap());
         assert!(col.compact_now().await.unwrap());
+    }
+}
+
+/// Haltepunkt zwischen Pin und Sicht für deterministische Nebenläufigkeitstests (B-712).
+#[cfg(test)]
+pub(crate) mod pin_view_hook {
+    use std::cell::RefCell;
+
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn set(f: impl FnOnce() + 'static) {
+        HOOK.with(|h| *h.borrow_mut() = Some(Box::new(f)));
+    }
+
+    pub(crate) fn fire() {
+        let f = HOOK.with(|h| h.borrow_mut().take());
+        if let Some(f) = f {
+            f();
+        }
     }
 }
