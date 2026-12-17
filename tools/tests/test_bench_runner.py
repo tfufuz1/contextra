@@ -229,6 +229,22 @@ class CoverageCompletenessTest(unittest.TestCase):
             self.assertTrue(step.force_fail)
             self.assertIn("wal_rest_bytes=0", step.detail)
 
+    def test_step_fetch_detects_stale_cargo_lock_immediately(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            (base / "repo").mkdir(parents=True, exist_ok=True)
+            ctx = _make_mock_ctx(base, base / "repo")
+            step = runner.Step("setup", "cargo_fetch")
+            step.log = str(ctx.outdir / "logs" / "cargo_fetch.log")
+            err = "error: the lock file /repo/Cargo.lock needs to be updated but --locked was passed to prevent this\n"
+            with mock.patch.object(runner, "capture", return_value=(101, "", err)) as m_cap, \
+                 mock.patch.object(runner, "run_proc") as m_run:
+                status, detail = runner.step_fetch(ctx, step)
+            self.assertEqual(status, "FAIL")
+            self.assertIn("Cargo.lock", detail)
+            self.assertEqual(m_cap.call_args[0][0], ["cargo", "fetch", "--offline", "--locked"])
+            m_run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

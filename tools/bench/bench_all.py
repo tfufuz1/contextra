@@ -93,6 +93,7 @@ from bench_lib import (  # noqa: E402
     ensure_local_toolchain,
     grade_quality,
     probe_swap_activity,
+    read_cgroup_limits,
     read_meminfo,
     read_memory_pressure,
     read_thermal_sensors,
@@ -396,10 +397,16 @@ def short(n: str) -> str:
 
 
 def step_fetch(ctx: Ctx, step: Step):
-    rc_off, _o, _e = capture(["cargo", "metadata", "--no-deps", "--offline", "--locked"], ctx.root, ctx.env, 120)
+    # `cargo metadata --no-deps` prueft Cargo.lock nicht gegen Cargo.toml; `cargo fetch --offline --locked`
+    # validiert sowohl Lockfile-Konsistenz als auch vollstaendigen Offline-Cache.
+    rc_off, _o, err_off = capture(["cargo", "fetch", "--offline", "--locked"], ctx.root, ctx.env, 120)
     if rc_off == 0:
-        Path(step.log).write_text("offline cargo metadata ok (Cache vollstaendig)\n")
+        Path(step.log).write_text("offline cargo fetch --locked ok (Lockfile aktuell, Cache vollstaendig)\n")
         return "PASS", "Abhaengigkeiten offline im Cache vorhanden"
+    if "lock file" in err_off and "needs to be updated" in err_off:
+        Path(step.log).write_text(err_off)
+        last = (err_off.strip().splitlines() or [""])[0][:180]
+        return "FAIL", f"Cargo.lock veraltet (--locked): {last}"
     with open(step.log, "w") as fh:
         r = run_proc(["cargo", "fetch", "--locked"], ctx.root, ctx.env, fh, 1800)
     return ("PASS", "Abhaengigkeiten geladen") if r.rc == 0 else ("FAIL", f"cargo fetch rc={r.rc} (Netz? Lockfile?)")
@@ -1282,6 +1289,18 @@ def step_messumgebung(ctx: Ctx, step: Step):
         flag.append(f"nur {free:.1f} GiB frei: Release-Builds aller Benches brauchen leicht 15-25 GiB")
     if ctx.ncpu == 1:
         flag.append("nur 1 CPU: Parallelitaets-Benches sind nicht aussagekraeftig")
+    cg = read_cgroup_limits()
+    cg_quota = cg.get("cpu_quota_cpus")
+    if cg_quota is not None and cg_quota < ctx.ncpu:
+        msg_q = f"Cgroup CPU-Quota aktiv ({cg_quota:g}/{ctx.ncpu} CPUs, z. B. iso.sh): Messwerte gedrosselt"
+        (block if strict_gate else flag).append(msg_q)
+    cg_nice = cg.get("nice_level")
+    if cg_nice is not None and cg_nice > 0:
+        msg_n = f"Prozess-Prioritaet abgesenkt (nice={cg_nice}): Messwerte werden DEGRADED markiert"
+        (block if strict_gate else flag).append(msg_n)
+    cg_mem = cg.get("cgroup_memory_max_mb")
+    if cg_mem is not None and cg_mem < 5 * 1024:
+        flag.append(f"Cgroup MemoryMax={cg_mem:.0f} MiB: grosse Builds/scale-Laeufe koennen OOM abbrechen")
     ml = None
     if resource is not None:
         soft, hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)

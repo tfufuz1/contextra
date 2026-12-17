@@ -174,5 +174,34 @@ class CargoPinRegressionTest(unittest.TestCase):
             self.assertIn("1.89.0", info)
 
 
+class CgroupAndThrottlingTest(unittest.TestCase):
+    def test_read_cgroup_limits_parses_cpu_quota_and_memory_max(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            proc_cg = base / "cgroup"
+            proc_cg.write_text("0::/user.slice/iso.scope\n", encoding="utf-8")
+            cg_root = base / "sys_cg"
+            scope = cg_root / "user.slice" / "iso.scope"
+            scope.mkdir(parents=True)
+            (scope / "cpu.max").write_text("200000 100000\n", encoding="utf-8")
+            (scope / "memory.max").write_text(str(3 * 1024 * 1024 * 1024) + "\n", encoding="utf-8")
+            with mock.patch("os.nice", return_value=10), mock.patch("os.cpu_count", return_value=8):
+                info = bench_lib.read_cgroup_limits(cgroup_proc_path=proc_cg, cgroup_fs_root=cg_root)
+            self.assertEqual(info["cpu_quota_cpus"], 2.0)
+            self.assertEqual(info["cgroup_memory_max_mb"], 3072.0)
+            self.assertEqual(info["nice_level"], 10)
+            self.assertEqual(info["ncpu"], 8)
+
+    def test_grade_quality_marks_throttled_run_degraded(self):
+        q, reasons, _ = bench_lib.grade_quality(
+            {"swap_io_pages": 0, "cpu_quota_cpus": 2.0, "ncpu": 8, "nice_level": 10},
+            is_durability=False,
+            durability_valid=True,
+        )
+        self.assertEqual(q, "DEGRADED")
+        self.assertTrue(any("CPU-Quota" in r for r in reasons), reasons)
+        self.assertTrue(any("nice=10" in r for r in reasons), reasons)
+
+
 if __name__ == "__main__":
     unittest.main()

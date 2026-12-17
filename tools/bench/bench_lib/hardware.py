@@ -177,6 +177,58 @@ def read_cpu_freq_info() -> dict:
     }
 
 
+def read_cgroup_limits(
+    cgroup_proc_path: Path = Path("/proc/self/cgroup"),
+    cgroup_fs_root: Path = Path("/sys/fs/cgroup"),
+) -> dict:
+    """Liest Cgroup-v2-Limits (cpu.max, memory.max) und Prozess-Niceness."""
+    ncpu = os.cpu_count() or 1
+    try:
+        nice_val: Optional[int] = os.nice(0)
+    except OSError:
+        nice_val = None
+
+    rel_path = ""
+    raw_cg = read_text(cgroup_proc_path)
+    for line in raw_cg.splitlines():
+        parts = line.split(":", 2)
+        if len(parts) == 3 and parts[0] == "0":
+            rel_path = parts[2].strip()
+            break
+
+    cpu_quota_cpus: Optional[float] = None
+    memory_max_mb: Optional[float] = None
+
+    if rel_path:
+        cur = cgroup_fs_root / rel_path.lstrip("/")
+        # Cgroup-v2-Hierarchie bis zur Wurzel ablaufen, da Limits auch auf Eltern-Slices liegen koennen.
+        while True:
+            if cpu_quota_cpus is None:
+                cmax = read_text(cur / "cpu.max").strip().split()
+                if len(cmax) == 2 and cmax[0] != "max":
+                    try:
+                        quota = int(cmax[0])
+                        period = int(cmax[1])
+                        if period > 0:
+                            cpu_quota_cpus = round(quota / period, 2)
+                    except ValueError:
+                        pass
+            if memory_max_mb is None:
+                mmax = read_text(cur / "memory.max").strip()
+                if mmax and mmax != "max" and mmax.isdigit():
+                    memory_max_mb = round(int(mmax) / (1024.0 * 1024.0), 1)
+            if cur == cgroup_fs_root or cur.parent == cur:
+                break
+            cur = cur.parent
+
+    return {
+        "ncpu": ncpu,
+        "cpu_quota_cpus": cpu_quota_cpus,
+        "cgroup_memory_max_mb": memory_max_mb,
+        "nice_level": nice_val,
+    }
+
+
 def mount_info(path: Path) -> dict[str, str]:
     """Ermittelt Dateisystemtyp, Geraet und Mount-Optionen fuer einen Pfad."""
     target = path
@@ -393,6 +445,7 @@ class TelemetryWindow:
         th_a = read_thermal_sensors()
         cpu_a = read_cpu_freq_info()
         psi_a = read_memory_pressure()
+        cg = read_cgroup_limits()
 
         t_before = th_b.get("cpu_temp_c")
         t_after = th_a.get("cpu_temp_c")
@@ -432,6 +485,10 @@ class TelemetryWindow:
             "amd_boost": cpu_a.get("amd_boost"),
             "load_before": cpu_b.get("load1_per_cpu"),
             "load_after": cpu_a.get("load1_per_cpu"),
+            "ncpu": cg.get("ncpu"),
+            "cpu_quota_cpus": cg.get("cpu_quota_cpus"),
+            "cgroup_memory_max_mb": cg.get("cgroup_memory_max_mb"),
+            "nice_level": cg.get("nice_level"),
             "mem_avail_before_mb": m_before,
             "mem_avail_min_mb": round(m_min, 1),
             "mem_avail_after_mb": m_after,
@@ -485,6 +542,15 @@ def grade_quality(
 
     if cv_pct is not None and cv_pct > 30.0:
         degraded_reasons.append(f"hohe Streuung CV={cv_pct:.1f}% > 30%")
+
+    quota_cpus = summary.get("cpu_quota_cpus")
+    ncpu = int(summary.get("ncpu") or os.cpu_count() or 1)
+    if quota_cpus is not None and float(quota_cpus) < float(ncpu):
+        degraded_reasons.append(f"Cgroup CPU-Quota aktiv ({quota_cpus:g}/{ncpu} CPUs)")
+
+    nice_lvl = summary.get("nice_level")
+    if nice_lvl is not None and int(nice_lvl) > 0:
+        degraded_reasons.append(f"Prozess-Prioritaet abgesenkt (nice={int(nice_lvl)})")
 
     swap_used_before = float(summary.get("swap_used_before_mb") or 0.0)
     if swap_used_before > 1.0 and swap_io == 0:

@@ -1,0 +1,8 @@
+nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,quality,detail,validitaet,log,befehl,hinweis
+0,setup,system_deps,PASS,,0.0,0.0,0.0,0.0,,"cc, git, curl, make vorhanden",,logs/000_system_deps.log,,
+1,setup,rust_toolchain,PASS,,0.1,0.0,0.0,0.0,,cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0,,logs/001_rust_toolchain.log,,
+2,setup,workspace_metadata,PASS,,0.1,0.0,0.0,0.0,,"22 Workspace-Crates, 1 ausgewaehlt, target=<REPO>/target",,logs/002_workspace_metadata.log,,
+3,setup,cargo_fetch,PASS,,0.1,0.0,0.0,0.0,,Abhaengigkeiten offline im Cache vorhanden,,logs/003_cargo_fetch.log,,
+4,setup,messumgebung,INFO,,2.7,0.0,0.0,0.0,,RLIMIT_MEMLOCK hard=8192 KiB: mlock(FailClosed) in sys_bench/Compliance-Profil scheitert wahrscheinlich (limits.conf / `ulimit -Hl unlimited`),,logs/004_messumgebung.log,,
+5,harness,storebench_build,FAIL,101,0.3,0.1,0.1,60.2,,error: the lock file <REPO>/Cargo.lock needs to be updated but --locked was passed to prevent this,,logs/005_storebench_build.log,cargo build --release --locked -p storebench,
+6,harness,harness_storebench,SKIPPED,,0.0,0.0,0.0,0.0,,Voraussetzung `storebench_build` ist FAIL (error: the lock file <REPO>/Cargo.lock needs to be updated but --locked was),,logs/006_harness_storebench.log,<REPO>/target/release/storebench all --count 10000 --repeats 1 --settle-secs 0 --write-docs 500 --crash-cycles 50 --out <REPO>/evidence/bench-20261217T123056Z-aae020e86/harness/storebench.json --entscheidung <REPO>/evidence/bench-20261217T123056Z-aae020e86/harness/storebench_ENTSCHEIDUNG.md --stages,"storebench (SQLite-Vergleich, search_under_load, count=10000)"

@@ -31,6 +31,15 @@ fi
 export TMPDIR="$PWD/target/tmp"
 export CARGO_BUILD_JOBS="$CPUS" RUST_TEST_THREADS=1
 
+for arg in "$@"; do
+    case "$arg" in
+        *bench_all.py|*bench_micro.py|*bench_scale.py|*storebench|bench)
+            echo "iso: WARNUNG - Benchmark unter CPUQuota=${CPUS}00%, nice=10, MemoryMax=${MEM} verfaelscht reale Messungen; fuer ungedrosselte Messungen direkt ohne iso.sh starten" >&2
+            break
+            ;;
+    esac
+done
+
 exec systemd-run --user --scope --quiet --collect \
     -p "MemoryMax=$MEM" -p MemorySwapMax=256M -p OOMPolicy=continue -p "CPUQuota=$((CPUS * 100))%" \
     nice -n 10 bash -c '
