@@ -24,5 +24,7 @@ rie-greedy = []
 shadow-mode = []
 # Drift-Detektoren (Catoni-CUSUM, Ensemble); braucht lyapunov.
 drift = ["lyapunov"]
+# Off-Policy-Evaluation per IPS (reine Berechnung).
+offpolicy = []
 
 [dependencies]

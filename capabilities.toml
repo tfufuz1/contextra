@@ -86,7 +86,7 @@ unsafe_island = false
 may_depend_on = []
 ci_class = 'pr'
 spec = ['A2', '0', '4', '20']
-test = "cargo test -p contextra-adapt --locked --features pid,lyapunov,rie-greedy,shadow-mode,drift"
+test = "cargo test -p contextra-adapt --locked --features pid,lyapunov,rie-greedy,shadow-mode,drift,offpolicy"
 
 [crates.contextra-engine]
 klasse = 'C'
