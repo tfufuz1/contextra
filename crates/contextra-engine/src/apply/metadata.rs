@@ -36,7 +36,6 @@ impl MetaKey {
     fn from_float(f: f64) -> Self {
         #[expect(
             clippy::cast_possible_truncation,
-            clippy::cast_precision_loss,
             reason = "S5: Rundreise-Prüfung auf exakt darstellbare Ganzzahl"
         )]
         let i = f as i64;
@@ -298,6 +297,44 @@ mod tests {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect()
+    }
+
+    #[test]
+    fn zahlen_werden_exakt_verglichen_und_normalisiert() {
+        let mut idx = MetadataIndex::default();
+        idx.insert(
+            ChunkSlot(0),
+            &meta(vec![("n", MetadataScalar::Int((1i64 << 53) + 1))]),
+        );
+        idx.insert(
+            ChunkSlot(1),
+            &meta(vec![("n", MetadataScalar::FloatBits(1.0f64.to_bits()))]),
+        );
+        idx.insert(ChunkSlot(2), &meta(vec![("n", MetadataScalar::Int(1))]));
+        let mut universe = RoaringBitmap::new();
+        universe.insert_range(0..3);
+        let eval = |expr: FilterExpr| idx.eval(&expr, &universe).iter().collect::<Vec<_>>();
+        // 2^53+1 ist nicht gleich 2^53 (kein f64-Rundungsfehler).
+        assert!(eval(FilterExpr::Eq {
+            field: "n".into(),
+            value: json!(1u64 << 53),
+        })
+        .is_empty());
+        assert_eq!(
+            eval(FilterExpr::Gt {
+                field: "n".into(),
+                value: json!(1u64 << 53),
+            }),
+            vec![0]
+        );
+        // 1 und 1.0 sind derselbe Wert.
+        assert_eq!(
+            eval(FilterExpr::Eq {
+                field: "n".into(),
+                value: json!(1),
+            }),
+            vec![1, 2]
+        );
     }
 
     #[test]
