@@ -1393,7 +1393,17 @@ where
                     break;
                 }
             }
-            FrameCheck::CleanEof | FrameCheck::Torn => break,
+            FrameCheck::CleanEof => break,
+            FrameCheck::Torn => {
+                // Wie im Replay: Torn Tail ist es nur, wenn kein gültiger Frame mehr folgt.
+                if has_subsequent_valid_frame(&*file, offset.saturating_add(1), file_len, header)? {
+                    return Err(ContextraError::wal_corruption(
+                        offset,
+                        "corrupt MFW5 frame followed by subsequent valid frame",
+                    ));
+                }
+                break;
+            }
             FrameCheck::AmbiguousOrCorrupt { reason, .. } => {
                 return Err(ContextraError::wal_corruption(offset, reason));
             }
@@ -2261,10 +2271,9 @@ mod tests {
     }
 
     fn pruefe_scan(km: Option<&Arc<KeyManager>>) {
-        bitflips_vor_dem_letzten_frame(km, |seg, _| {
-            scan_readonly(seg, km)
-                .map(|n| format!("Scan meldet Ok mit {n} von 3 Frames"))
-                .map_or(None, Some)
+        bitflips_vor_dem_letzten_frame(km, |seg, _| match scan_readonly(seg, km) {
+            Ok(n) => Some(format!("Scan meldet Ok mit {n} von 3 Frames")),
+            Err(_) => None,
         });
     }
 
@@ -2306,9 +2315,17 @@ mod tests {
             for cut in grenzen[0]..=raw.len() {
                 let ganz = grenzen.iter().skip(1).filter(|&&ende| ende <= cut).count();
                 std::fs::write(&seg, &raw[..cut]).unwrap();
-                assert_eq!(scan_readonly(&seg, km).unwrap(), ganz as u64, "Scan, Schnitt {cut}");
+                assert_eq!(
+                    scan_readonly(&seg, km).unwrap(),
+                    ganz as u64,
+                    "Scan, Schnitt {cut}"
+                );
                 assert_eq!(std::fs::metadata(&seg).unwrap().len(), cut as u64);
-                assert_eq!(replay_fail(&seg, km).unwrap(), ganz as u64, "Replay, Schnitt {cut}");
+                assert_eq!(
+                    replay_fail(&seg, km).unwrap(),
+                    ganz as u64,
+                    "Replay, Schnitt {cut}"
+                );
                 assert_eq!(
                     std::fs::metadata(&seg).unwrap().len(),
                     grenzen[ganz] as u64,
