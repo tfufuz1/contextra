@@ -34,10 +34,14 @@
 )]
 
 pub mod codec;
+#[cfg(feature = "edge-reinforcement")]
+pub mod contradiction;
 pub mod csr;
 pub mod erasure;
 pub mod error;
 pub mod ppr;
+#[cfg(feature = "edge-reinforcement")]
+pub mod reinforcement;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod test_doubles;
 #[cfg(test)]

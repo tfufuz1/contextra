@@ -21,6 +21,8 @@ types-compat = []
 ports-compat = []
 # Exportiert die In-Memory-Test-Doubles (`test_doubles`); nicht für den Produktionspfad.
 test-utils = []
+# Kantenverstärkung und Widerspruchsregister (Gruppe 06, EPAG); Default aus.
+edge-reinforcement = []
 
 [dependencies]
 contextra-types = { workspace = true }
