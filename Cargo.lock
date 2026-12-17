@@ -442,6 +442,7 @@ dependencies = [
  "contextra-ports",
  "contextra-store",
  "contextra-sys",
+ "contextra-testkit",
  "contextra-types",
  "contextra-vector",
  "criterion",
