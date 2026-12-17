@@ -74,6 +74,7 @@ if sys.version_info < (3, 11):
 import tomllib  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib.hardware import fsync_is_effective, fsync_probe  # noqa: E402
 from bench_lib import testparse  # noqa: E402
 
 # ----------------------------------------------------------------------------------------------
@@ -1702,6 +1703,21 @@ def compare_runs(a: Path, b: Path) -> int:
 # main
 # ----------------------------------------------------------------------------------------------
 
+def use_real_medium(ctx) -> str:
+    """Legt TMPDIR und BENCH_DATA_DIR auf die Platte (`/tmp` ist oft tmpfs) und prueft die fsync-Wirkung."""
+    data = Path(ctx.extra_env.get("TMPDIR") or ctx.target_dir / "audit-tmp")
+    ctx.extra_env["TMPDIR"] = str(data)
+    ctx.extra_env.setdefault("BENCH_DATA_DIR", str(data))
+    for d in {data, Path(ctx.extra_env["BENCH_DATA_DIR"])}:
+        try:
+            ok, why = fsync_is_effective(fsync_probe(d))
+        except OSError as e:
+            ok, why = False, str(e)
+        if not ok:
+            return f"fsync auf {d} wirkungslos ({why})"
+    return ""
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Contextra: messen, testen, Befunde pruefen, Ergebnisse speichern")
     ap.add_argument("--profil", choices=sorted(PROFILES), default="standard", help="Messtiefe (smoke|standard|max)")
@@ -1761,6 +1777,10 @@ def main() -> int:
         return 0
 
     (outdir / "logs").mkdir(parents=True, exist_ok=True)
+    medium_err = use_real_medium(ctx)
+    if medium_err:
+        print(f"Abbruch: {medium_err}. Messwerte waeren wertlos; anderes Verzeichnis mit --env TMPDIR=...", file=sys.stderr)
+        return 2
     meta = collect_env(root, outdir, ctx)
     meta.update({"start": start.isoformat(timespec="seconds"), "t_start_epoch": t_start, "duration_min": 0.0})
     if meta["behind"] not in ("", "0", "?"):

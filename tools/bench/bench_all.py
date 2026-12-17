@@ -183,7 +183,14 @@ TSAN_CRATES = ("store", "engine", "vector", "graph")
 ASAN_EXTRA_CRATES = ("store", "vector")
 MIRI_EXTRA_CRATES = ("store",)
 UNSAFE_ISLANDS = {"contextra-simd", "contextra-sys"}
-DURABILITY_CRATES = {"store", "sys", "engine"}
+# Crates, deren Messungen auf Platte schreiben. Ohne wirksames fsync sind ihre Zahlen wertlos.
+DURABILITY_CRATES = {"store", "sys", "engine", "bench", "storebench"}
+MEASURING_HARNESS = ("harness_scale__", "harness_r1_measure", "harness_storebench", "harness_synthetisch",
+                     "harness_bm25_de_mini", "harness_ann_synthetisch")
+NO_DISK_HARNESS = ("harness_synthetisch", "harness_bm25_de_mini", "harness_ann_synthetisch")
+CRASH_MIN_ACKED = 3500     # Mindestzahl bestaetigter Schreibvorgaenge fuer einen Absturznachweis (SPEC A-1)
+THERMAL_RETRIES = 2        # Wiederholungen eines Schritts nach einem Thermik-Abbruch
+THERMAL_COOL_MAX_SEC = 1800.0
 LOAD_PER_CPU_MAX = 0.25
 FSYNC_MIN_US = 20.0
 NOISY_CV = 30.0
@@ -599,11 +606,14 @@ class _ThermalAbort(BaseException):
         super().__init__(f"CPU-Temperatur {temp_c:.1f} C >= {threshold_c:.1f} C")
 
 
-class _SwapThrashAbort(BaseException):
+class _SwapThrashAbort(BaseException):  # wie Speicherdruck: beendet den Lauf geordnet
     def __init__(self, swap_pages: int, avail_mb: Optional[float]):
         self.swap_pages = swap_pages
         self.avail_mb = avail_mb
         super().__init__(f"Swap-Thrashing ({swap_pages} Seiten, MemAvailable={avail_mb} MiB)")
+
+
+RUN_ABORTS = (_LowMemoryAbort, _ThermalAbort, _SwapThrashAbort)
 
 
 def install_signal_handlers() -> list:
@@ -951,6 +961,7 @@ class Ctx:
         self.env_invalid: list = []     # Verstoesse, die bei --allow-dirty-env zu UNGUELTIG fuehren
         self.durability_valid = True    # fsync im Messverzeichnis wirksam?
         self.fsync: dict = {}
+        self.media: dict = {}           # Verzeichnis -> "" (fsync wirkt) oder Grund
         self.meta: dict = {}
         self.manifest_orig: dict = {}
         self.telemetry_rows: list = []
@@ -1015,6 +1026,8 @@ class Step:
         self.quality = ""
         self.telemetry: dict = {}
         self.t0 = 0.0
+        self.medium: Optional[Path] = None   # Verzeichnis, auf das der Schritt schreibt (None = ctx.data_dir)
+        self.retrying = False                # Wiederholung nach Thermik-Abbruch: Teilfortschritt uebernehmen
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1386,12 +1399,24 @@ def write_env(ctx: Ctx) -> None:
 
 
 def source_fingerprint(root: Path) -> str:
-    """Hash ueber alle build-relevanten Aenderungen gegenueber HEAD (Quellen, Manifeste, Lockfile)."""
+    """Hash ueber den build-relevanten Stand (Quellen, Manifeste, Lockfile). Reine Doku-Commits aendern ihn nicht."""
     spec = "-- '*.rs' '*.toml' Cargo.lock ':(exclude)evidence'"
-    parts = [sh("git rev-parse HEAD", root), sh(f"git diff HEAD {spec}", root, timeout=120)]
-    for name in sh(f"git ls-files --others --exclude-standard {spec}", root).splitlines():
-        parts.append(name + "\n" + read(root / name))
+    names = sh(f"git ls-files --cached --others --exclude-standard {spec}", root, timeout=120).splitlines()
+    parts = []
+    for name in sorted(set(names)):
+        f = root / name
+        parts.append(name + "\n" + (hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "fehlt"))
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def resume_conflict(prev: dict, meta: dict) -> str:
+    """Grund, warum Ergebnisse eines frueheren Laufs nicht zu diesem Quellstand gehoeren; leer = passt."""
+    if prev.get("source_fp"):
+        return "" if prev["source_fp"] == meta["source_fp"] else (
+            f"Quellstand weicht ab (Lauf: {prev.get('commit')}, jetzt: {meta.get('commit')})")
+    if prev.get("commit") != meta.get("commit") or prev.get("dirty") or meta.get("dirty"):
+        return f"Quellstand nicht nachweisbar gleich (Lauf: {prev.get('commit')}, jetzt: {meta.get('commit')})"
+    return ""
 
 
 def check_source_drift(step: Step, ctx: Ctx) -> None:
@@ -1613,20 +1638,28 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
         return
     c = d.get("contextra") or {}
     bs = c.get("build_stats") or {}
-    if bs:
+    if bs:  # fsync_count ist dort nur angenommen (= Dokumentzahl, B-1103) und wird nicht uebernommen
         step.metrics["build_commits_per_sec"] = round(float(bs.get("commits_per_sec", 0.0)), 1)
-        step.metrics["build_fsync_count"] = int(bs.get("fsync_count", 0))
+    missing = []
     for key in ("cold_start_total_ms", "search_1t_p50_ms", "write_docs_per_sec", "erasure_hits"):
         m = c.get(key) or {}
         if m.get("status") == "ok":
             step.metrics[key] = round(float((m.get("data") or {}).get("median", 0.0)), 3)
-        elif m.get("status") == "nicht_gemessen":
-            reason = str(m.get("reason", ""))
+        else:
             ev = m.get("evidence_dir")
-            if "Aufbau inkonsistent" in reason or ev:
-                step.force_fail = True
-                step.detail = f"{key}: {reason}" + (f" [Beweis: {ev}]" if ev else "")
-                return
+            missing.append(f"{key}: {m.get('reason') or 'fehlt im Bericht'}" + (f" [Beweis: {ev}]" if ev else ""))
+    for key in ("search_under_load", "crash"):
+        m = c.get(key) or {}
+        if m.get("status") != "ok":
+            missing.append(f"{key}: {m.get('reason') or 'fehlt im Bericht'}")
+    if missing:
+        step.force_fail = True
+        step.detail = "nicht gemessen: " + "; ".join(missing)
+        return
+    if step.metrics["erasure_hits"] > 0:
+        step.force_fail = True
+        step.detail = f"Geloeschte Daten noch lesbar: {step.metrics['erasure_hits']:g} Treffer"
+        return
     sul = c.get("search_under_load") or {}
     if sul.get("status") == "ok":
         sd = sul.get("data") or {}
@@ -1638,6 +1671,8 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
         lost = int(cd.get("lost_acked_writes", 0))
         open_f = int(cd.get("open_failures", 0))
         partial = int(cd.get("partial_states", 0))
+        acked = int(cd.get("total_acked_writes", 0))
+        step.metrics["crash_acked"] = acked
         step.metrics["crash_lost"] = lost
         step.metrics["crash_partial"] = partial
         step.metrics["crash_open_failures"] = open_f
@@ -1646,12 +1681,27 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
             first = cd.get("first_open_failure") or ""
             step.detail = f"Crash-Verlust: lost={lost}, partial={partial}, open_failures={open_f} {first}".rstrip()
             return
+        if acked < CRASH_MIN_ACKED and not ctx.smoke:
+            step.validity = "; ".join(x for x in (step.validity, f"Absturznachweis nur {acked} Bestaetigungen (< {CRASH_MIN_ACKED})") if x)
+    reps = int(d.get("repeats", 0))
+    step.metrics["repeats"] = reps
     step.detail = (
         f"storebench n={d.get('corpus_chunks', 0)} "
         f"cold={step.metrics.get('cold_start_total_ms', '?')}ms "
         f"p50={step.metrics.get('search_1t_p50_ms', '?')}ms "
-        f"load_p99.9={step.metrics.get('load_p99_9_ms', '?')}ms"
+        f"load_p99.9={step.metrics.get('load_p99_9_ms', '?')}ms (nicht belastbar, B-1100) "
+        f"SIGKILL: {step.metrics.get('crash_acked', 0)} bestaetigt, 0 verloren"
+        + (f" | {reps} Wiederholung(en): nicht entscheidungsfaehig" if reps < 5 else "")
     )
+
+
+def post_min_tests(step: Step, text: str, ctx: Ctx, run: int) -> None:
+    """Ein Testfilter ohne Treffer endet mit rc=0. Das ist kein Nachweis."""
+    passed = sum(int(m.group(1)) for m in re.finditer(r"^test result: \w+\. (\d+) passed", text, re.M))
+    step.metrics["tests_ok"] = passed
+    if passed == 0:
+        step.force_fail = True
+        step.detail = "kein einziger Test lief (Filter ohne Treffer?)"
 
 
 def post_r1_measure(step: Step, text: str, ctx: Ctx, run: int) -> None:
@@ -1965,12 +2015,7 @@ def make_stress(crate: str) -> Callable:
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
-                if getattr(r, "low_mem_abort", False):
-                    raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, getattr(ctx, "min_mem_avail_mb", 0.0))
-                if getattr(r, "thermal_abort", False):
-                    raise _ThermalAbort(getattr(r, "temp_at_abort_c", 0.0) or 0.0, getattr(ctx, "thermal_abort_c", 0.0))
-                if getattr(r, "swap_thrash_abort", False):
-                    raise _SwapThrashAbort(getattr(r, "swap_io_pages", 0), getattr(r, "mem_avail_at_abort_mb", None))
+                _check_run_aborts(r, ctx)
                 chunk = read_from(Path(step.log), pos)
                 if use_nextest:
                     nx = testparse.parse_nextest(chunk)
@@ -2025,8 +2070,7 @@ def make_stress(crate: str) -> Callable:
                     allow_thermal_pause=True,
                 )
                 fh.flush()
-                if getattr(r, "low_mem_abort", False):
-                    raise _LowMemoryAbort(r.mem_avail_at_abort_mb or 0.0, getattr(ctx, "min_mem_avail_mb", 0.0))
+                _check_run_aborts(r, ctx)
                 tests, bins, _ = parse_tests(read_from(Path(step.log), pos))
                 for b, t, s in tests:
                     acc[("doc", t)].extend((l, s) for l in labels_main)
@@ -2341,7 +2385,9 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
                             laeufe=1, unvollstaendig=len(incomplete), thermal_pauses=getattr(r, "thermal_pauses", 0))
         detail = (f"{len(acc)} Tests ({label}), {red} rot, {flaky_total} flaky gesamt, {len(hangs)} Hang/Timeout/Crash"
                   + (f" [{'nextest' if use_nextest else 'cargo'}{' +fast-build' if fast_build else ''}]")
-                  + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else ""))
+                  + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else "")
+                  + (f", {r.thermal_pauses} Waermepause(n): Zeitgrenzen in Tests nicht wertbar"
+                     if getattr(r, "thermal_pauses", 0) else ""))
         # excluded/feature_fallback_fail: Ziele liefen in diesem Lauf nicht; wie in make_stress als FAIL werten (sonst stille Luecke).
         bad = (red or hangs or rc_bad or unresolved or incomplete or excluded or feature_fallback_fail
                or (not acc and label != "ign"))
@@ -2543,7 +2589,7 @@ def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: lis
         completed: set[tuple[int, str]] = set()
         prog_name = re.sub(r"[^A-Za-z0-9_.-]", "_", step.name)
         prog_file = ctx.outdir / "data" / f"fine_bench_progress__{prog_name}.json"
-        resuming = bool(getattr(ctx.args, "resume", None)) and prog_file.is_file()
+        resuming = (bool(getattr(ctx.args, "resume", None)) or step.retrying) and prog_file.is_file()
         if resuming:
             try:
                 pd = json.loads(prog_file.read_text(encoding="utf-8"))
@@ -2757,7 +2803,8 @@ def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
         feat = ["--features", ",".join(feats)] if feats else []
         tgt = ["--test", test] if test else ["--lib"]
         skips, unsupported, n_ok = [], [], 0
-        to = ctx.prof["miri_to"] * 60
+        # Jede Ausnahme startet Miri neu; das Zeitlimit gilt fuer alle Versuche zusammen.
+        t_end = time.monotonic() + ctx.prof["miri_to"] * 60 * float(getattr(ctx.args, "timeout_faktor", 1.0))
         with open(step.log, "w") as fh:
             for _attempt in range(MIRI_MAX_SKIPS + 1):
                 _check_mem_avail_before_step(ctx, step)
@@ -2767,19 +2814,24 @@ def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
                 fh.flush()
                 pos = fh.tell()
                 r = _invoke_run_proc(
-                    ctx, cmd, ctx.root, env, fh, to, mem_limit_mb=ctx.mem_limit_mb,
+                    ctx, cmd, ctx.root, env, fh, max(1, int(t_end - time.monotonic())), mem_limit_mb=ctx.mem_limit_mb,
                     sample_sensors=True, allow_thermal_pause=True,
                 )
                 fh.flush()
                 step.cpu_user += r.user
                 step.cpu_sys += r.sys
                 step.rss_mb = max(step.rss_mb, r.rss_mb)
+                t_end += getattr(r, "thermal_pause_sec", 0.0)
                 _check_run_aborts(r, ctx)
                 chunk = read_from(Path(step.log), pos)
                 tests, bins, open_ = parse_tests(chunk)
                 n_ok = sum(b[1] for b in bins)
                 if r.timeout:
-                    return "TIMEOUT", f"Zeitlimit {ctx.prof['miri_to']} min (Iterationen per cfg!(miri) kuerzen)"
+                    n_done = sum(1 for _b, _t, st in tests if st == "ok")
+                    step.metrics.update(miri_ok=n_done, miri_ausgelassen=len(skips))
+                    return ("PARTIAL" if n_done else "TIMEOUT"), (
+                        f"Zeitlimit {ctx.prof['miri_to']} min, {n_done} Tests ok, {len(skips)} ausgelassen "
+                        "(Iterationen per cfg!(miri) kuerzen)")
                 if r.mem_exceeded:
                     return "FAIL", f"Speicherlimit {ctx.mem_limit_mb / 1024:.1f} GiB ueberschritten (Peak {r.rss_mb / 1024:.1f} GiB)"
                 if r.rc == 0:
@@ -2834,7 +2886,7 @@ def make_san(crate: str, kind: str) -> Callable:
         prog_name = re.sub(r"[^A-Za-z0-9_.-]", "_", step.name)
         prog_file = ctx.outdir / "data" / f"san_progress__{prog_name}.json"
         completed: dict[str, int] = {}
-        resuming = bool(getattr(ctx.args, "resume", None)) and prog_file.is_file()
+        resuming = (bool(getattr(ctx.args, "resume", None)) or step.retrying) and prog_file.is_file()
         if resuming:
             try:
                 completed = {str(k): int(v) for k, v in (json.loads(prog_file.read_text(encoding="utf-8")).get("passed") or {}).items()}
@@ -3311,7 +3363,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                   timeout=5400, dep="cargo_fetch",
                   note="Zero-Panic-Gate Produktionscode je Crate (SPEC R-1, D-85)"))
     S.append(Step("check", "arch_gate", ["cargo", "test", "-p", "contextra-arch-tests", "--locked"],
-                  timeout=3600, dep="cargo_fetch", note="Ring-, Unsafe- und Kanten-Gate (tests/arch)"))
+                  post=post_min_tests, timeout=3600, dep="cargo_fetch", note="Ring-, Unsafe- und Kanten-Gate (tests/arch)"))
     # Repo-Gates (Python/Shell), jeweils Selbsttest zuerst; Reihenfolge wie in CLAUDE.md.
     repo_gates = [
         ("erasure_gates", "python3 tools/checks/erasure_gates.py --self-test && python3 tools/checks/erasure_gates.py"),
@@ -3328,7 +3380,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     if "contextra-store" in crates:
         S.append(Step("check", "store_fault_injection",
                       ["cargo", "test", "-p", "contextra-store", "--features", "fault-injection", "--test", "fault",
-                       "--locked"], timeout=3600, dep="cargo_fetch", crate="store",
+                       "--locked"], timeout=3600, dep="cargo_fetch", crate="store", post=post_min_tests,
                       note="Fault-Injection-Test des Stores"))
     if "contextra-store" in crates:
         S.append(Step("check", "fsync_syscall_check", py=make_fsync_check("contextra-store", FSYNC_BENCH),
@@ -3441,9 +3493,11 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
         d = ctx.pkgs[c]["dir"]
         if short(c) in LOOM_CRITICAL or re.search(r"\bloom\b", read(d / "Cargo.toml")):
             S.append(Step("deep", f"loom__{short(c)}", py=make_loom(c), dep="cargo_fetch", timeout=10**6, crate=short(c)))
-    if unsafe_crates or any(short(c) in TSAN_CRATES for c in crates):
+    miri_crates = [c for c in crates if c in unsafe_crates or short(c) in MIRI_EXTRA_CRATES]
+    asan_crates = [c for c in crates if c in unsafe_crates or short(c) in ASAN_EXTRA_CRATES]
+    if miri_crates or asan_crates or any(short(c) in TSAN_CRATES for c in crates):
         S.append(Step("deep", "nightly_tooling", py=step_nightly_tooling, dep="cargo_fetch", cargo=False, timeout=10**6))
-    for c in unsafe_crates:
+    for c in miri_crates:
         if any("lib" in t["kind"] or "rlib" in t["kind"] for t in ctx.pkgs[c]["targets"]):
             for mode in ("sb", "tb"):
                 S.append(Step("deep", f"miri__{short(c)}__{mode}", py=make_miri(c, mode), dep="nightly_tooling",
@@ -3452,6 +3506,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
             if "test" in t["kind"] and re.search(r"concurrent|thread|race", t["name"]):
                 S.append(Step("deep", f"miri__{short(c)}__seeds__{t['name']}", py=make_miri(c, "seeds", t["name"]),
                               dep="nightly_tooling", timeout=10**6, crate=short(c)))
+    for c in asan_crates:
         S.append(Step("deep", f"san__asan__{short(c)}", py=make_san(c, "asan"), dep="nightly_tooling", timeout=10**6,
                       crate=short(c)))
     for c in crates:
@@ -3473,11 +3528,11 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
     # CI-Loom-Läufe exakt wie in CLAUDE.md (eigene cfg-Namen; --cfg loom allein kippt tokio, E0432).
     if "contextra-testkit" in crates:
         S.append(Step("deep", "loom_erasure", ["bash", "-c", 'RUSTFLAGS="--cfg loom" cargo test -p contextra-testkit '
-                      '--locked --release --test loom_erasure'], cargo=False, timeout=7200, crate="testkit",
+                      '--locked --release --test loom_erasure'], cargo=False, post=post_min_tests, timeout=7200, crate="testkit",
                       note="Loom-Gate loom_erasure (testkit)"))
     if "contextra-store" in crates:
         S.append(Step("deep", "loom_gate", ["bash", "-c", 'RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store '
-                      '--locked --release --test loom_gate'], cargo=False, timeout=7200, crate="store",
+                      '--locked --release --test loom_gate'], cargo=False, post=post_min_tests, timeout=7200, crate="store",
                       note="Loom-Gate loom_gate (store)"))
         if not ctx.smoke:
             for p6_var in ("p6_full_single_op", "p6_full_batch", "p6_full_segment_rollover",
@@ -3485,15 +3540,20 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                 S.append(Step("deep", f"power_loss__{p6_var}",
                               ["cargo", "test", "--release", "-p", "contextra-store", "--locked",
                                "--test", "core", "--", "--ignored", p6_var],
-                              timeout=3600, dep="cargo_fetch", crate="store",
+                              timeout=3600, dep="cargo_fetch", crate="store", post=post_min_tests,
                               note=f"Stromausfall-Gate D-183 ({p6_var})"))
     # Produkt-Abnahme E2E-0…E2E-3 gegen das Release-Binary ohne Testfeatures (SPEC R-11).
     if "contextra-e2e" in crates or "contextra-cli" in crates or not a.only:
         S.append(Step("deep", "e2e_release_build", ["cargo", "build", "--release", "--locked", "-p", "contextra-cli"],
                       timeout=7200, dep="cargo_fetch", crate="cli", note="Release-Binary für E2E"))
         S.append(Step("deep", "e2e_acceptance", ["cargo", "test", "-p", "contextra-e2e", "--features", "acceptance",
-                                                "--locked"], timeout=3600, dep="e2e_release_build", crate="e2e",
+                                                "--locked"], timeout=3600, dep="e2e_release_build", crate="e2e", post=post_min_tests,
                       note="E2E-0 bis E2E-3 (tests/e2e/README.md)"))
+    for s in S:  # r1-measure schreibt ins Evidenzverzeichnis, storebench fest nach target/storebench-tmp
+        if s.name.startswith("harness_r1_measure"):
+            s.medium = O / "harness"
+        elif s.name == "harness_storebench":
+            s.medium = ctx.root / "target" / "storebench-tmp"
     by_step = {s.name: s for s in S}
     keep_names = {s.name for s in S if s.group in groups}
     # Benoetigte Build-Abhaengigkeiten (z. B. build__* fuer --gruppen bench oder fsync_syscall_check) behalten
@@ -3514,6 +3574,28 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
 # ---------------------------------------------------------------------------------------------
 # Ausfuehrung
 # ---------------------------------------------------------------------------------------------
+
+def is_measurement(step: Step) -> bool:
+    """Misst der Schritt etwas? Builds und CLI-Proben haengen nicht an der Messumgebung."""
+    return step.group == "bench" or (step.group == "harness" and step.name.startswith(MEASURING_HARNESS))
+
+
+def medium_error(step: Step, ctx: Ctx) -> str:
+    """Prueft das Medium, auf das der Schritt wirklich schreibt; leer = fsync wirkt (oder Schritt schreibt nicht)."""
+    if not is_measurement(step) or step.crate not in DURABILITY_CRATES or step.name.startswith(NO_DISK_HARNESS):
+        return ""
+    medium = getattr(step, "medium", None)
+    if medium is None or Path(medium) == ctx.data_dir:
+        return "" if ctx.durability_valid else "fsync im Messverzeichnis wirkungslos (Zahlen sind nur Obergrenzen)"
+    key = str(medium)
+    if key not in ctx.media:
+        try:
+            ok, why = fsync_is_effective(fsync_probe(Path(medium), 50), ctx.args.fsync_min_us)
+        except OSError as e:
+            ok, why = False, f"fsync-Probe fehlgeschlagen: {e}"
+        ctx.media[key] = "" if ok else f"fsync auf {medium} wirkungslos ({why})"
+    return ctx.media[key]
+
 
 def ensure_disk(ctx: Ctx) -> bool:
     if free_gb(ctx.root) >= ctx.args.min_free_gb:
@@ -3537,11 +3619,10 @@ def mem_for(step: Step, ctx: Ctx) -> float:
 def apply_validity(step: Step, ctx: Ctx) -> None:
     """Messung lief, traegt aber die Aussage nicht: Status UNGUELTIG (Plan C5)."""
     reasons = [step.validity] if step.validity else []
-    if step.group in ("bench", "harness") and not ctx.smoke:
+    if is_measurement(step) and not ctx.smoke:
         if ctx.env_invalid:
             reasons.append("Messumgebung: " + "; ".join(ctx.env_invalid))
-        if step.group == "bench" and step.crate in DURABILITY_CRATES and not ctx.durability_valid:
-            reasons.append("fsync im Messverzeichnis wirkungslos (Zahlen sind nur Obergrenzen)")
+        reasons.append(medium_error(step, ctx))
     step.validity = "; ".join(r for r in reasons if r)
     if not step.validity:
         return
@@ -3562,8 +3643,8 @@ def _record_step_telemetry(ctx: Ctx, step: Step, tel: dict, *, apply_bench_quali
     if apply_bench_quality:
         qual, q_reasons, q_notes = grade_quality(
             tel,
-            is_durability=(step.crate in DURABILITY_CRATES),
-            durability_valid=ctx.durability_valid,
+            is_durability=step.crate in DURABILITY_CRATES,
+            durability_valid=not medium_error(step, ctx),
         )
         step.quality = qual
         if not ctx.smoke:
@@ -3627,7 +3708,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         cool_c = getattr(ctx.args, "cool_target_c", 82.0)
         cool_w = getattr(ctx.args, "cool_wait_sec", 90.0) if step.group in ("bench", "harness") else min(30.0, getattr(ctx.args, "cool_wait_sec", 90.0))
         thermal_cooldown(cool_c, cool_w)
-    if step.group in ("bench", "harness") and not ctx.smoke:  # nach Builds/Stress erst beruhigen lassen
+    if is_measurement(step) and not ctx.smoke:  # nach Builds/Stress erst beruhigen lassen
         quiet, lpc = wait_quiet(ctx, ctx.args.quiet_wait_min)
         step.metrics.update(last_je_cpu_vor=round(lpc, 2), swap_mb_vor=round(swap_used_mb()))
         if not quiet:
@@ -3638,11 +3719,14 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     if step.py:
         try:
             status, detail = step.py(ctx, step)
-        except (_LowMemoryAbort, _ThermalAbort):
+        except RUN_ABORTS as ab:
             tel = tw.finish(temp_peak_c=step.metrics.get("temp_peak_c"))
             step.seconds = round(time.time() - t0, 1)
             step.status = "PARTIAL" if step.acc else "ABGEBROCHEN"
-            is_bh = step.group in ("harness", "bench")
+            step.detail = f"Abbruch: {ab}. {step.detail}".strip()
+            if step.log and not Path(step.log).exists():
+                Path(step.log).write_text(step.detail + "\n")
+            is_bh = is_measurement(step)
             _record_step_telemetry(ctx, step, tel, apply_bench_quality=is_bh and bool(step.acc))
             raise
         except Exception as e:  # Schritt selbst defekt: sichtbar machen
@@ -3653,7 +3737,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         step.status, step.detail = (("INFO" if step.info and status == "PASS" else status), detail)
         step.seconds = round(time.time() - t0, 1)
         step.cpu_user, step.cpu_sys, step.rss_mb = round(step.cpu_user, 1), round(step.cpu_sys, 1), round(step.rss_mb, 1)
-        is_bh = step.group in ("harness", "bench")
+        is_bh = is_measurement(step)
         if is_bh:
             apply_validity(step, ctx)
         tel = tw.finish(temp_peak_c=step.metrics.get("temp_peak_c"))
@@ -3666,7 +3750,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     timeout = int(step.timeout * ctx.args.timeout_faktor)
     mem = mem_for(step, ctx)
     u = s = rss = 0.0
-    timed_out = mem_hit = low_mem_hit = thermal_hit = False
+    timed_out = mem_hit = low_mem_hit = thermal_hit = swap_hit = False
     low_mem_avail = 0.0
     thermal_temp = 0.0
     rc = 0
@@ -3693,7 +3777,9 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 thermal_pause_c=getattr(ctx, "thermal_pause_c", 0.0),
                 thermal_resume_c=getattr(ctx, "thermal_resume_c", 0.0),
                 thermal_abort_c=getattr(ctx, "thermal_abort_c", 0.0),
-                allow_thermal_pause=(step.group not in ("bench", "harness")),
+                allow_thermal_pause=not is_measurement(step),
+                swap_thrash_limit=int(getattr(ctx, "swap_thrash_limit", 0) or 0),
+                swap_thrash_mem_mb=float(getattr(ctx, "swap_thrash_mem_mb", 1536.0) or 1536.0),
             )
             fh.flush()
             u, s, rss = u + r.user, s + r.sys, max(rss, r.rss_mb)
@@ -3705,6 +3791,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
             low_mem_hit = getattr(r, "low_mem_abort", False)
             if low_mem_hit:
                 low_mem_avail = getattr(r, "mem_avail_at_abort_mb", None) or 0.0
+            swap_hit = getattr(r, "swap_thrash_abort", False)
             thermal_hit = getattr(r, "thermal_abort", False)
             if thermal_hit:
                 thermal_temp = getattr(r, "temp_at_abort_c", None) or 0.0
@@ -3715,7 +3802,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 except Exception as e:
                     step.detail += f" | Auswertung fehlgeschlagen: {type(e).__name__}: {e}"
             run += 1
-            if timed_out or mem_hit or low_mem_hit or thermal_hit or rc != 0:
+            if timed_out or mem_hit or low_mem_hit or thermal_hit or swap_hit or rc != 0:
                 break
             if run == total and step.adaptive and total < 5 and step.acc and noisy_fraction(step.acc) > 0:
                 per_run = (time.time() - t0) / run
@@ -3733,6 +3820,12 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
         _record_step_telemetry(ctx, step, tel, apply_bench_quality=False)
         raise _LowMemoryAbort(low_mem_avail, min_mb)
+    if swap_hit:
+        step.status = "PARTIAL" if step.acc else "ABGEBROCHEN"
+        step.detail = f"Swap-Thrashing ({r.swap_io_pages} Seiten). " + step.detail
+        tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
+        _record_step_telemetry(ctx, step, tel, apply_bench_quality=False)
+        raise _SwapThrashAbort(r.swap_io_pages, r.mem_avail_at_abort_mb)
     if thermal_hit:
         th_c = float(getattr(ctx, "thermal_abort_c", 0.0) or 0.0)
         step.status = "PARTIAL" if step.acc else "ABGEBROCHEN"
@@ -3764,7 +3857,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     step.detail = step.detail.strip()
     apply_validity(step, ctx)
     tel = tw.finish(temp_peak_c=temp_peak, mem_avail_min_mb=mem_min)
-    _record_step_telemetry(ctx, step, tel, apply_bench_quality=(step.group in ("bench", "harness")))
+    _record_step_telemetry(ctx, step, tel, apply_bench_quality=is_measurement(step))
     # verwaiste Temp-Dateien (abgebrochene Laeufe) im Messmedium wegraeumen
     if step.group in ("bench", "harness"):
         try:
@@ -3772,6 +3865,45 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink()
         except OSError:
             pass
+
+
+def cool_after_abort(ctx: Ctx) -> bool:
+    """Wartet nach einem Thermik-Abbruch auf die Fortsetz-Temperatur. False = Geraet kuehlt nicht ab."""
+    if getattr(ctx.args, "no_cooldown", False):
+        return False
+    t_end = time.time() + THERMAL_COOL_MAX_SEC
+    if ctx.deadline:
+        t_end = min(t_end, ctx.deadline)
+    while time.time() < t_end:
+        cb = getattr(ctx, "heartbeat_cb", None)
+        if cb:
+            cb()
+        if thermal_cooldown(ctx.thermal_resume_c, min(30.0, max(1.0, t_end - time.time())))["cooled_down"]:
+            return True
+    return False
+
+
+def run_step_guarded(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
+    """Ein heisser Schritt beendet nicht den ganzen Lauf: abkuehlen, wiederholen, sonst als ABGEBROCHEN weiter."""
+    for attempt in range(THERMAL_RETRIES + 1):
+        try:
+            run_step(step, idx, ctx, by_name)
+            return
+        except _ThermalAbort:
+            if not cool_after_abort(ctx):
+                raise
+            if attempt == THERMAL_RETRIES:
+                step.detail += f" | nach {attempt + 1} Versuchen zu heiss, Lauf geht weiter"
+                return
+            log = Path(step.log)
+            if log.is_file():
+                log.replace(log.with_suffix(f".versuch{attempt + 1}.log"))
+            fresh = Step(step.group, step.name)
+            for k in ("status", "rc", "seconds", "detail", "cpu_user", "cpu_sys", "rss_mb", "metrics", "acc",
+                      "recall_rows", "force_fail", "force_invalid", "validity", "reason", "quality", "telemetry"):
+                setattr(step, k, getattr(fresh, k))
+            step.retrying = True
+            step.metrics["thermik_wiederholungen"] = attempt + 1
 
 
 # ---------------------------------------------------------------------------------------------
@@ -4326,7 +4458,7 @@ def main() -> int:
     ap.add_argument("--fsync-min-us", type=float, default=FSYNC_MIN_US, help="darunter gilt fsync als wirkungslos")
     ap.add_argument("--mem-limit-gib", type=float, help="Speicherlimit je Mess-/Teststart (Standard 80 %% RAM; Watchdog, kein OOM-Kill)")
     ap.add_argument("--min-mem-avail-mb", type=float, default=None,
-                    help="Sauberer Laufabbruch unterhalb dieser MemAvailable-Schwelle in MiB (Standard: 1024 bei <=12GiB RAM, sonst 512; 0=aus)")
+                    help="Sauberer Laufabbruch unterhalb dieser MemAvailable-Schwelle in MiB (Standard: 768 bei <=12GiB RAM, sonst 512; 0=aus)")
     ap.add_argument("--memory-scope", help="Lauf in systemd-run --user --scope mit MemoryMax=<LIMIT> starten (z. B. 6G)")
     ap.add_argument("--memory-swap-max", default="0", help="MemorySwapMax fuer --memory-scope (Standard: 0)")
     ap.add_argument("--max-minuten", type=int, help="globales Zeitbudget; Rest wird als ABGEBROCHEN protokolliert")
@@ -4387,10 +4519,32 @@ def main() -> int:
         if dirty_err:
             print(dirty_err, file=sys.stderr)
             return 2
+    now = {"commit": commit, "source_fp": source_fingerprint(root),
+           "dirty": bool(sh("git status --porcelain -- . ':(exclude)evidence'", root))}
+
+    def prev_meta(d: Path) -> dict:
+        try:
+            return json.loads((d / "results.json").read_text(encoding="utf-8")).get("meta") or {}
+        except (OSError, ValueError):
+            return {}
+
     if args.resume_latest and not args.resume:
-        cand = sorted((root / "evidence").glob("bench-*"))
+        cand = [d for d in sorted((root / "evidence").glob("bench-*")) if prev_meta(d) and not resume_conflict(prev_meta(d), now)]
         if cand:
             args.resume = str(cand[-1])
+        else:
+            print("Kein frueherer Lauf mit diesem Quellstand: neuer Lauf.")
+    if args.resume and (Path(args.resume) / "results.json").exists():
+        pm = prev_meta(Path(args.resume))
+        why = resume_conflict(pm, now)
+        if why:
+            print(f"--resume abgelehnt: {why}. Neuen Lauf starten, sonst mischt der Bericht zwei Staende.", file=sys.stderr)
+            return 2
+        if args.profil == "auto" and pm.get("profil") in PROFILES:
+            args.profil = pm["profil"]   # auto haengt an Temperatur und RAM; ein Lauf hat genau ein Profil
+        elif pm.get("profil") and pm["profil"] != args.profil:
+            print(f"--resume abgelehnt: Lauf nutzt Profil {pm['profil']}, angefordert ist {args.profil}.", file=sys.stderr)
+            return 2
     if args.resume:
         outdir = Path(args.resume).resolve()
     elif args.out_dir:
@@ -4402,7 +4556,10 @@ def main() -> int:
     ctx = Ctx(root, outdir, args)
     add_cargo_to_path(ctx)
     meta = collect_meta(ctx, start)
+    meta.update(source_fp=now["source_fp"], profil=ctx.profile_name)
     ctx.meta = meta
+    if args.resume and not args.list:
+        (outdir / "final.json").unlink(missing_ok=True)   # der Lauf ist wieder offen
     t_start = time.time()
     previous = {}
     if args.resume and (outdir / "results.json").exists():
@@ -4451,7 +4608,7 @@ def main() -> int:
             else:
                 print(f"[{i + 1:03d}/{len(steps)}] {s.group:8s} {s.name} ...", end=" ", flush=True)
                 write_heartbeat(outdir, step_idx=i, step_name=s.name, status="RUNNING", final=False)
-                run_step(s, i, ctx, by_name)
+                run_step_guarded(s, i, ctx, by_name)
                 check_source_drift(s, ctx)
                 if s.name == "rust_toolchain":
                     ctx.cargo_ok = s.status == "PASS"
@@ -4471,6 +4628,9 @@ def main() -> int:
                 print(stop_reason)
                 break
             i += 1
+    except _SwapThrashAbort as swap_abort:
+        stop_reason = f"Abbruch wegen Swap-Thrashing ({swap_abort})"
+        print(f"\n{stop_reason}. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")
     except _LowMemoryAbort as mem_abort:
         stop_reason = f"Abbruch wegen Speicherdruck ({mem_abort})"
         print(f"\n{stop_reason}. Zwischenstand gespeichert. Fortsetzen: --resume {outdir}")

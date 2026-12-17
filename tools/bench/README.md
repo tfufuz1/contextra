@@ -25,6 +25,16 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 | `tools/bench/bench_compare.py` | 3×MAD-Regressionsgate inkl. Telemetrie-Vergleich & Evidenz-Dashboard | `python3 tools/bench/bench_compare.py --overview evidence/` |
 | `tools/bench/bench_all.py` | Gesamtorchestrator (v3) mit `--profil laptop`, Cooldown, `--resume-latest` | `python3 tools/bench/bench_all.py --profil laptop` |
 
+### Wann ein Ergebnis zählt
+
+`bench_all.py` meldet nur, was es nachweisen kann:
+
+- **Medium:** Geprüft wird das Verzeichnis, in das der Schritt wirklich schreibt. Ohne wirksames `fsync` (z. B. `tmpfs`) ist das Ergebnis `UNGUELTIG`. `full_audit.py` startet dann gar nicht.
+- **Wärme:** Builds und Tests pausieren, bis das Gerät die Fortsetz-Temperatur erreicht (höchstens 15 Minuten). Kühlt es nicht ab oder wird eine Messung zu heiß, wird der Schritt bis zu zweimal wiederholt; danach läuft der Rest weiter. Messungen werden nie pausiert.
+- **Prozessbaum:** Speicherlimit, Pause und Abbruch gelten für alle Prozesse der Sitzung, auch für Tests unter `cargo nextest`.
+- **Leere Nachweise:** Ein Testfilter ohne Treffer, eine fehlende `storebench`-Größe oder noch lesbare gelöschte Daten sind `FAIL`. Weniger als 3.500 bestätigte Schreibvorgänge gelten nicht als Absturznachweis.
+- **Fortsetzen:** `--resume` verlangt denselben Quellstand und dasselbe Profil. Reine Doku-Commits stören nicht.
+
 ---
 
 ## Typische Arbeitsabläufe auf schwacher Hardware
