@@ -197,9 +197,117 @@ fn bench_relations_pathrag(c: &mut Criterion) {
     });
 }
 
+/// Deterministischer Vektor (xorshift) ohne `Rng`-Abhängigkeit im Bench.
+fn bench_vec(seed: u64, dim: usize) -> Vec<f32> {
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    (0..dim)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x % 2000) as f32 / 1000.0 - 1.0
+        })
+        .collect()
+}
+
+/// Durable Upsert (fsync je Commit), Suche mit 1 vs. 16 Aufrufern (B-712) und Öffnungszeit (B-1063).
+fn bench_engine_end_to_end(c: &mut Criterion) {
+    use contextra_bench::engine_harness::BenchStore;
+    use std::sync::Arc;
+
+    const DIM: usize = 32;
+    const DIM_U32: u32 = 32;
+    const CORPUS: usize = 2_000;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let dir = bench_tempdir();
+    let store = rt.block_on(async {
+        let s = BenchStore::open(dir.path(), "bench_e2e", DIM_U32)
+            .await
+            .expect("open");
+        for i in 0..CORPUS {
+            s.insert(
+                &format!("seed_{i}"),
+                &bench_vec(i as u64, DIM),
+                format!("Sensorwert {i} Roboter Greifer {}", i % 17),
+            )
+            .await
+            .expect("seed insert");
+        }
+        while !s.vector_index_idle() {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        Arc::new(s)
+    });
+
+    let mut group = c.benchmark_group("engine_end_to_end");
+    group.sample_size(20);
+
+    let ctr = AtomicUsize::new(0);
+    group.bench_function("insert_durable_fsync_per_commit", |b| {
+        b.iter(|| {
+            let n = ctr.fetch_add(1, Ordering::Relaxed);
+            rt.block_on(store.insert(
+                &format!("ins_{n}"),
+                &bench_vec(1_000_000 + n as u64, DIM),
+                format!("Messung {n}"),
+            ))
+            .expect("insert")
+        })
+    });
+
+    let q = bench_vec(42, DIM);
+    for callers in [1usize, 16] {
+        group.bench_function(format!("search_hybrid_top10_{callers}_callers"), |b| {
+            b.iter(|| {
+                rt.block_on(async {
+                    let mut set = tokio::task::JoinSet::new();
+                    for _ in 0..callers {
+                        let s = Arc::clone(&store);
+                        let q = q.clone();
+                        set.spawn(async move {
+                            s.search(Some("Roboter Greifer"), Some(&q), 10)
+                                .await
+                                .expect("search")
+                                .len()
+                        });
+                    }
+                    let mut total = 0;
+                    while let Some(r) = set.join_next().await {
+                        total += r.expect("join");
+                    }
+                    black_box(total)
+                })
+            })
+        });
+    }
+    group.finish();
+
+    // Öffnungszeit nach sauberem Schließen (inkl. Log-Rest-Wiederanlauf).
+    let store = Arc::try_unwrap(store).ok().expect("einziger Halter");
+    rt.block_on(store.close()).expect("close");
+    let mut group = c.benchmark_group("engine_open");
+    group.sample_size(10);
+    group.bench_function("reopen_2k_chunks", |b| {
+        b.iter(|| {
+            rt.block_on(async {
+                let s = BenchStore::reopen(dir.path(), "bench_e2e")
+                    .await
+                    .expect("reopen");
+                s.close().await.expect("close");
+            })
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_relations_erasure_scan,
-    bench_relations_pathrag
+    bench_relations_pathrag,
+    bench_engine_end_to_end
 );
 criterion_main!(benches);
