@@ -292,9 +292,8 @@ impl EntityId {
     /// # Errors
     /// Returns `ContextraError::InvalidInput` if `key` is empty, mirroring `DocId::from_key`.
     ///
-    /// # Infallible Fallback
-    /// If you need the old infallible behaviour (parse-as-u64 or hash), use `EntityId::from(key)` directly.
-    /// Prefer this fallible variant for consistency with `DocId` at API boundaries.
+    /// Es gibt bewusst keine `From<&str>`-Umwandlung: `"42"` und `from_key("42")` lieferten
+    /// sonst unterschiedliche Ids (S7). Zahlen werden über `From<u64>` übergeben.
     pub fn from_key(key: &str) -> Result<Self> {
         DocId::from_key(key).map(|d| Self(d.inner()))
     }
@@ -312,24 +311,6 @@ fn hash_key_u64(s: &str) -> u64 {
     let mut buf = [0u8; 8];
     buf.copy_from_slice(&hash.as_bytes()[..8]);
     u64::from_le_bytes(buf)
-}
-
-impl From<&str> for EntityId {
-    /// Infallible conversion: parses as `u64` first, then falls back to BLAKE3 hash.
-    /// For consistent error handling at API boundaries, prefer `EntityId::from_key`.
-    fn from(s: &str) -> Self {
-        if let Ok(val) = s.parse::<u64>() {
-            Self(val)
-        } else {
-            Self(hash_key_u64(s))
-        }
-    }
-}
-
-impl From<String> for EntityId {
-    fn from(s: String) -> Self {
-        Self::from(s.as_str())
-    }
 }
 
 impl std::fmt::Display for EntityId {

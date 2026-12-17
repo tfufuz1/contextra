@@ -16,7 +16,7 @@
 // ZWECK: Multi-Signal HybridQuery, FusionWeights, ContextWindow und ContextChunk Repräsentation.
 // INVARIANTEN: FusionWeights::new normalisiert die Summe auf ~1.0 (Summe in [0.999, 1.001]).
 // HOTSPOTS: 30-320
-// NICHT-OFFENSICHTLICH: metadata signal weight ist in FusionWeights reserviert und liefert via pub fn metadata() 0.0 zurück.
+// NICHT-OFFENSICHTLICH: metadata signal weight ist in FusionWeights reserviert und ist immer 0.0 und hat bewusst keinen öffentlichen Zugriff (vor Fusion-Logik nicht freigeben).
 // SIEHE AUCH: rules/tag_taxonomy.md, DECISIONS.md (ADR-021)
 
 use super::domain::{DocId, EntityId, MemoryType, PprConfig, MAX_SEARCH_K};
@@ -228,12 +228,6 @@ impl FusionWeights {
     /// Returns the graph signal weight component.
     pub fn graph(&self) -> f32 {
         self.graph
-    }
-
-    /// Returns the metadata signal weight component.
-    /// Reserved for future metadata-signal fusion; currently always 0.0. Do not expose a public constructor parameter for this until the fusion logic is implemented (see TRACKING-ISSUE #144).
-    pub fn metadata(&self) -> f32 {
-        self.metadata
     }
 }
 

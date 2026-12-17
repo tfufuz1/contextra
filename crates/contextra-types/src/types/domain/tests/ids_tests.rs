@@ -123,15 +123,10 @@ fn test_entity_id_methods() {
     let derived_entity = EntityId::from_doc_id(doc_id);
     assert_eq!(derived_entity.inner(), 998877);
 
-    // String / &str conversions
-    let parsed_num: EntityId = "12345".into();
-    assert_eq!(parsed_num.inner(), 12345);
-
-    let hashed_str: EntityId = "not_a_number".into();
-    assert!(hashed_str.inner() > 0);
-
-    let from_string: EntityId = String::from("9999").into();
-    assert_eq!(from_string.inner(), 9999);
+    // Schlüssel laufen ausschließlich über `from_key` (S7): "12345" wird gehasht, nicht geparst.
+    let keyed = EntityId::from_key("12345").unwrap();
+    assert_ne!(keyed.inner(), 12345);
+    assert_eq!(keyed, EntityId::from_key("12345").unwrap());
 }
 
 #[test]

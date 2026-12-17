@@ -28,7 +28,7 @@ async fn test_graph_survives_restart_body() {
             .commit_batch(&graph, tx, {
                 let mut b = contextra_graph::GraphBatch::new();
                 b.upsert_entity(Entity::new(
-                    EntityId::from("kunde_mueller"),
+                    EntityId::from_key("kunde_mueller").unwrap(),
                     "Kunde Mueller",
                     "Kunde",
                 ));
@@ -40,7 +40,7 @@ async fn test_graph_survives_restart_body() {
             .commit_batch(&graph, tx, {
                 let mut b = contextra_graph::GraphBatch::new();
                 b.upsert_entity(Entity::new(
-                    EntityId::from("produkt_123"),
+                    EntityId::from_key("produkt_123").unwrap(),
                     "Produkt 123",
                     "Produkt",
                 ));
@@ -53,8 +53,8 @@ async fn test_graph_survives_restart_body() {
                 let mut b = contextra_graph::GraphBatch::new();
                 b.add_edge(
                     Edge::new(
-                        EntityId::from("kunde_mueller"),
-                        EntityId::from("produkt_123"),
+                        EntityId::from_key("kunde_mueller").unwrap(),
+                        EntityId::from_key("produkt_123").unwrap(),
                         "kauft",
                     )
                     .with_weight(0.9),
@@ -73,10 +73,13 @@ async fn test_graph_survives_restart_body() {
         assert_eq!(loaded_graph.entity_count(), 2);
 
         let results = loaded_graph
-            .traverse(EntityId::from("kunde_mueller"), 1)
+            .traverse(EntityId::from_key("kunde_mueller").unwrap(), 1)
             .unwrap();
         assert_eq!(results.len(), 1);
-        assert_eq!(at(&results, 0).0, EntityId::from("produkt_123"));
+        assert_eq!(
+            at(&results, 0).0,
+            EntityId::from_key("produkt_123").unwrap()
+        );
     }
 }
 
@@ -97,7 +100,11 @@ async fn test_graph_survives_reload_body() {
     storage
         .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
-            b.upsert_entity(Entity::new(EntityId::from("A"), "Doc A", "Doc"));
+            b.upsert_entity(Entity::new(
+                EntityId::from_key("A").unwrap(),
+                "Doc A",
+                "Doc",
+            ));
             b
         })
         .await
@@ -105,7 +112,11 @@ async fn test_graph_survives_reload_body() {
     storage
         .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
-            b.upsert_entity(Entity::new(EntityId::from("B"), "Doc B", "Doc"));
+            b.upsert_entity(Entity::new(
+                EntityId::from_key("B").unwrap(),
+                "Doc B",
+                "Doc",
+            ));
             b
         })
         .await
@@ -114,7 +125,12 @@ async fn test_graph_survives_reload_body() {
         .commit_batch(&graph, tx, {
             let mut b = contextra_graph::GraphBatch::new();
             b.add_edge(
-                Edge::new(EntityId::from("A"), EntityId::from("B"), "related").with_weight(0.9),
+                Edge::new(
+                    EntityId::from_key("A").unwrap(),
+                    EntityId::from_key("B").unwrap(),
+                    "related",
+                )
+                .with_weight(0.9),
             );
             b
         })
@@ -136,13 +152,17 @@ async fn test_graph_survives_reload_body() {
     assert_eq!(graph2.edge_count(), 1, "Geladener Graph muss 1 Edge haben");
 
     // Traversal muss Ergebnis liefern
-    let results = graph2.traverse(EntityId::from("A"), 2).unwrap();
+    let results = graph2
+        .traverse(EntityId::from_key("A").unwrap(), 2)
+        .unwrap();
     assert!(
         !results.is_empty(),
         "Graph muss nach Reload traversierbar sein"
     );
     assert!(
-        results.iter().any(|(id, _)| *id == EntityId::from("B")),
+        results
+            .iter()
+            .any(|(id, _)| *id == EntityId::from_key("B").unwrap()),
         "Traversal muss Entity B finden, got: {:?}",
         results
     );
@@ -158,8 +178,8 @@ async fn edges_survive_restart_body() {
     let storage = Arc::new(InMemoryStorageEngine::new());
     let graph = CsrGraph::new();
     let tx = TxId::new(1);
-    let id_a = EntityId::from("id_a");
-    let id_b = EntityId::from("id_b");
+    let id_a = EntityId::from_key("id_a").unwrap();
+    let id_b = EntityId::from_key("id_b").unwrap();
 
     storage
         .commit_batch(&graph, tx, {

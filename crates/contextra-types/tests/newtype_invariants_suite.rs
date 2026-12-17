@@ -55,14 +55,6 @@ proptest! {
             // Determinism check
             let id2 = EntityId::from_key(&s).unwrap();
             prop_assert_eq!(id, id2);
-
-            // Infallible conversion parity check
-            let from_str: EntityId = s.as_str().into();
-            if let Ok(num) = s.parse::<u64>() {
-                prop_assert_eq!(from_str.inner(), num);
-            } else {
-                prop_assert_eq!(from_str, id);
-            }
         }
     }
 

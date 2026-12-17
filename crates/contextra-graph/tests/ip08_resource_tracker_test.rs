@@ -33,13 +33,17 @@ async fn test_compact_async_resource_tracker_budget_exhaustion_body() {
     let graph = Arc::new(CsrGraph::with_config(config));
 
     // 3. Add entities and edge to dirty the graph delta buffer
-    let e1 = Entity::new(EntityId::from("entity_1"), "Entity 1", "test");
-    let e2 = Entity::new(EntityId::from("entity_2"), "Entity 2", "test");
+    let e1 = Entity::new(EntityId::from_key("entity_1").unwrap(), "Entity 1", "test");
+    let e2 = Entity::new(EntityId::from_key("entity_2").unwrap(), "Entity 2", "test");
     graph.insert_entity_direct(e1).unwrap();
     graph.insert_entity_direct(e2).unwrap();
 
     graph
-        .insert_edge_direct(EntityId::from("entity_1"), EntityId::from("entity_2"), 1.0)
+        .insert_edge_direct(
+            EntityId::from_key("entity_1").unwrap(),
+            EntityId::from_key("entity_2").unwrap(),
+            1.0,
+        )
         .unwrap();
 
     // Verify edge count reflects pending edge before compact

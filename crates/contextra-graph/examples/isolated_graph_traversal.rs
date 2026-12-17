@@ -16,9 +16,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // 1. In-Memory CSR Graph instanziieren
     let graph = CsrGraph::new();
 
-    let e_rust = EntityId::from("lang_rust");
-    let e_systems = EntityId::from("topic_systems");
-    let e_rag = EntityId::from("topic_rag");
+    let e_rust = EntityId::from_key("lang_rust").unwrap();
+    let e_systems = EntityId::from_key("topic_systems").unwrap();
+    let e_rag = EntityId::from_key("topic_rag").unwrap();
 
     // 2. Entitäten anlegen
     graph.add_entity(Entity::new(e_rust, "Rust", "Language"))?;
