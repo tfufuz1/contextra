@@ -434,8 +434,8 @@ fn bench_scan_10k_range(c: &mut Criterion) {
         });
     });
 
-    // redb
-    group.bench_function(BenchmarkId::new("redb", SCAN_RANGE_LIMIT), |b| {
+    // redb (geliehene Slices ohne Kopie — ungleiche Arbeit zu Contextra::scan)
+    group.bench_function(BenchmarkId::new("redb_borrowed", SCAN_RANGE_LIMIT), |b| {
         b.iter(|| {
             let read_txn = db_redb.begin_read().expect("redb begin_read failed");
             let table = read_txn
@@ -451,6 +451,25 @@ fn bench_scan_10k_range(c: &mut Criterion) {
                 count += 1;
             }
             black_box(count);
+        });
+    });
+
+    // redb (kopierte Paare — gleiche Arbeit wie Contextra::scan, B-1067)
+    group.bench_function(BenchmarkId::new("redb_copied", SCAN_RANGE_LIMIT), |b| {
+        b.iter(|| {
+            let read_txn = db_redb.begin_read().expect("redb begin_read failed");
+            let table = read_txn
+                .open_table(REDB_TABLE)
+                .expect("redb open_table failed");
+            let range = table
+                .range(start_key.as_slice()..end_key.as_slice())
+                .expect("redb range scan failed");
+            let mut out = Vec::with_capacity(SCAN_RANGE_LIMIT);
+            for item in range.take(SCAN_RANGE_LIMIT) {
+                let (k, v) = item.expect("redb row decode failed");
+                out.push((k.value().to_vec(), v.value().to_vec()));
+            }
+            black_box(out);
         });
     });
 
@@ -497,6 +516,16 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
         }
     });
 
+    let tmp_ctx_unclean = bench_temp_dir();
+    let ctx_unclean_path = tmp_ctx_unclean.path().to_path_buf();
+    rt.block_on(async {
+        let db = create_contextra_store(&ctx_unclean_path).await;
+        populate_contextra(&db, &dataset).await;
+        // B-1067: bewusst ohne close() beenden, damit der ungespuelte WAL-Rest
+        // beim naechsten Oeffnen voll nachgespielt wird (analog Absturz).
+        drop(db);
+    });
+
     let tmp_redb = bench_temp_dir();
     let redb_db_path = tmp_redb.path().join("redb.db");
     {
@@ -504,28 +533,58 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
         populate_redb(&db, &dataset);
     }
 
-    // Contextra-LSM Recovery
-    group.bench_function(BenchmarkId::new("Contextra-LSM", WRITE_KEY_COUNT), |b| {
-        b.to_async(&rt).iter_custom(|iters| {
-            let ctx_path = &ctx_path;
-            async move {
-                let mut total_duration = Duration::ZERO;
-                for _ in 0..iters {
-                    let config = LsmConfig {
-                        path: ctx_path.clone(),
-                        ..Default::default()
-                    };
-                    let start = Instant::now();
-                    let db = LsmStorage::new(config)
-                        .await
-                        .expect("Contextra recovery failed");
-                    total_duration += start.elapsed();
-                    let _ = db.close().await;
+    // Contextra-LSM Recovery (nach sauberem close())
+    group.bench_function(
+        BenchmarkId::new("Contextra-LSM_clean_close", WRITE_KEY_COUNT),
+        |b| {
+            b.to_async(&rt).iter_custom(|iters| {
+                let ctx_path = &ctx_path;
+                async move {
+                    let mut total_duration = Duration::ZERO;
+                    for _ in 0..iters {
+                        let config = LsmConfig {
+                            path: ctx_path.clone(),
+                            ..Default::default()
+                        };
+                        let start = Instant::now();
+                        let db = LsmStorage::new(config)
+                            .await
+                            .expect("Contextra recovery failed");
+                        total_duration += start.elapsed();
+                        let _ = db.close().await;
+                    }
+                    total_duration
                 }
-                total_duration
-            }
-        });
-    });
+            });
+        },
+    );
+
+    // Contextra-LSM Recovery (ohne close() — ungespuelter WAL-Rest, B-1067)
+    group.bench_function(
+        BenchmarkId::new("Contextra-LSM_unclean_wal_rest", WRITE_KEY_COUNT),
+        |b| {
+            b.to_async(&rt).iter_custom(|iters| {
+                let ctx_unclean_path = &ctx_unclean_path;
+                async move {
+                    let mut total_duration = Duration::ZERO;
+                    for _ in 0..iters {
+                        let config = LsmConfig {
+                            path: ctx_unclean_path.clone(),
+                            ..Default::default()
+                        };
+                        let start = Instant::now();
+                        let db = LsmStorage::new(config)
+                            .await
+                            .expect("Contextra unclean recovery failed");
+                        total_duration += start.elapsed();
+                        // Bewusst ohne close() droppen, damit der WAL-Zustand erhalten bleibt.
+                        drop(db);
+                    }
+                    total_duration
+                }
+            });
+        },
+    );
 
     // redb Recovery
     group.bench_function(BenchmarkId::new("redb", WRITE_KEY_COUNT), |b| {

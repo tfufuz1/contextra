@@ -162,17 +162,20 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS getrlimit/setrlimit")]
     fn test_ensure_fd_limit() {
         let ok = ensure_fd_limit(64);
         assert!(ok);
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS getrlimit/setrlimit")]
     fn test_ensure_fd_limit_high() {
         let _ = ensure_fd_limit(8192);
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS getrlimit/setrlimit")]
     fn test_set_fd_limit() {
         let ok = ensure_fd_limit(1024);
         assert!(ok);

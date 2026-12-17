@@ -177,6 +177,7 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
+    #[cfg_attr(miri, ignore = "requires OS CLOCK_BOOTTIME")]
     #[test]
     fn linux_boot_id_und_monotones_boottime() {
         let id1 = boot_id().unwrap().expect("Linux liefert boot_id");

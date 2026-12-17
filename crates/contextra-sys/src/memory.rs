@@ -50,6 +50,7 @@ mod imp {
 #[cfg(test)]
 mod tests {
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS sysconf")]
     fn reports_plausible_physical_memory() {
         let bytes = super::physical_memory_bytes().expect("Plattform liefert RAM-Größe");
         assert!(bytes >= 64 * 1024 * 1024, "{bytes}");

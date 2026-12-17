@@ -1,0 +1,336 @@
+//! Ausgerichtete Puffer (`O_DIRECT`) und Seiten-Cache-Hinweise (`posix_fadvise`) (`SPEC §5.7`, `B-201`).
+//!
+//! Kapselt 4-KiB-ausgerichtete Heap-Puffer ([`AlignedBuffer`]), `O_DIRECT`-Nur-Lese-Zugriffe
+//! sowie `POSIX_FADV_DONTNEED`/`POSIX_FADV_RANDOM` in sicheren Rust-Schnittstellen.
+
+use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
+use std::fs::File;
+use std::io;
+use std::ops::{Deref, DerefMut};
+use std::path::Path;
+use std::ptr::NonNull;
+
+/// Geforderte Ausrichtung für `O_DIRECT`-Puffer und -Offsets (`SPEC Anhang A: IO_ALIGN`).
+pub const IO_ALIGN: usize = 4_096;
+
+/// Heap-Puffer mit fester [`IO_ALIGN`]-Ausrichtung (4 KiB) für `O_DIRECT`-Operationen.
+///
+/// Die tatsächliche Allokation wird auf das nächste Vielfache von [`IO_ALIGN`] aufgerundet,
+/// damit der Puffer stets blockausgerichtet an den Kernel übergeben werden kann.
+pub struct AlignedBuffer {
+    ptr: NonNull<u8>,
+    len: usize,
+    layout: Layout,
+}
+
+// SAFETY: `AlignedBuffer` besitzt exklusiven Heap-Speicher ohne Thread-Bindung.
+unsafe impl Send for AlignedBuffer {}
+// SAFETY: Unveränderliche Referenzen (`&AlignedBuffer`) gewähren nur gemeinsamen Lesezugriff.
+unsafe impl Sync for AlignedBuffer {}
+
+impl AlignedBuffer {
+    /// Legt einen genullten, [`IO_ALIGN`]-ausgerichteten Puffer mit `len` Nutzbytes an.
+    ///
+    /// Bei `len == 0` erfolgt keine Heap-Allokation (`NonNull::dangling` mit 4-KiB-Ausrichtung).
+    /// Gibt [`io::ErrorKind::InvalidInput`] zurück, wenn `len` beim Aufrunden auf [`IO_ALIGN`]
+    /// überläuft.
+    pub fn new_zeroed(len: usize) -> io::Result<Self> {
+        if len == 0 {
+            let layout = Layout::from_size_align(0, IO_ALIGN)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+            // SAFETY: `IO_ALIGN` ist eine Zweierpotenz (> 0); ein gedangelter, ausgerichteter
+            // Zeiger ist für Slice-Länge 0 gültig und wird in `Drop` nicht freigegeben.
+            let ptr = NonNull::dangling();
+            return Ok(Self {
+                ptr,
+                len: 0,
+                layout,
+            });
+        }
+
+        let aligned_cap = round_up_align(len).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "AlignedBuffer length overflow")
+        })?;
+        let layout = Layout::from_size_align(aligned_cap, IO_ALIGN)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+
+        // SAFETY: `layout.size() > 0` und `layout.align() == IO_ALIGN` (Zweierpotenz).
+        let raw = unsafe { alloc_zeroed(layout) };
+        let Some(ptr) = NonNull::new(raw) else {
+            handle_alloc_error(layout);
+        };
+        Ok(Self { ptr, len, layout })
+    }
+
+    /// Nutzlänge in Bytes.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Prüft, ob der Puffer leer ist.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Tatsächlich allozierte, auf [`IO_ALIGN`] aufgerundete Kapazität in Bytes.
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
+        self.layout.size()
+    }
+
+    /// Unveränderlicher Zugriff auf den Nutzbereich.
+    #[must_use]
+    pub fn as_slice(&self) -> &[u8] {
+        if self.len == 0 {
+            return &[];
+        }
+        // SAFETY: `self.ptr` zeigt auf `self.layout.size() >= self.len` initialisierte Bytes,
+        // deren Lebensdauer an `&self` gebunden ist.
+        unsafe { std::slice::from_raw_parts(self.ptr.as_ptr(), self.len) }
+    }
+
+    /// Veränderlicher Zugriff auf den Nutzbereich.
+    #[must_use]
+    pub fn as_mut_slice(&mut self) -> &mut [u8] {
+        if self.len == 0 {
+            return &mut [];
+        }
+        // SAFETY: `self.ptr` ist exklusiv im Besitz von `self` und zeigt auf
+        // `self.layout.size() >= self.len` initialisierte Bytes.
+        unsafe { std::slice::from_raw_parts_mut(self.ptr.as_ptr(), self.len) }
+    }
+
+    /// Veränderlicher Zugriff auf die volle, [`IO_ALIGN`]-ausgerichtete Kapazität.
+    #[must_use]
+    pub fn as_aligned_mut_slice(&mut self) -> &mut [u8] {
+        let cap = self.layout.size();
+        if cap == 0 {
+            return &mut [];
+        }
+        // SAFETY: `self.ptr` ist exklusiv im Besitz von `self` und wurde mit `alloc_zeroed`
+        // über `cap` Bytes vollständig initialisiert.
+        unsafe { std::slice::from_raw_parts_mut(self.ptr.as_ptr(), cap) }
+    }
+}
+
+impl Deref for AlignedBuffer {
+    type Target = [u8];
+
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+impl DerefMut for AlignedBuffer {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.as_mut_slice()
+    }
+}
+
+impl Drop for AlignedBuffer {
+    fn drop(&mut self) {
+        if self.layout.size() > 0 {
+            // SAFETY: `self.ptr` wurde mit genau `self.layout` über `alloc_zeroed` alloziert
+            // und wird in `Drop` genau einmal freigegeben.
+            unsafe {
+                dealloc(self.ptr.as_ptr(), self.layout);
+            }
+        }
+    }
+}
+
+/// Rundet `len` auf das nächste Vielfache von [`IO_ALIGN`] auf (`None` bei Überlauf).
+#[must_use]
+pub const fn round_up_align(len: usize) -> Option<usize> {
+    let rem = len % IO_ALIGN;
+    if rem == 0 {
+        Some(len)
+    } else {
+        len.checked_add(IO_ALIGN - rem)
+    }
+}
+
+/// Öffnet eine Datei nur lesend mit `O_DIRECT` (Linux).
+///
+/// Lehnt das Dateisystem `O_DIRECT` ab (z. B. `tmpfs` mit `EINVAL`), wird ein Fehler mit
+/// [`io::ErrorKind::Unsupported`] zurückgegeben.
+#[cfg(target_os = "linux")]
+pub fn open_direct_readonly(path: &Path) -> io::Result<File> {
+    use std::fs::OpenOptions;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECT)
+        .open(path)
+    {
+        Ok(file) => Ok(file),
+        Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {
+            Err(io::Error::new(io::ErrorKind::Unsupported, e))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Öffnet eine Datei nur lesend mit `O_DIRECT` (auf Nicht-Linux-Plattformen nicht unterstützt).
+#[cfg(not(target_os = "linux"))]
+pub fn open_direct_readonly(_path: &Path) -> io::Result<File> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "O_DIRECT nur unter Linux unterstützt",
+    ))
+}
+
+/// Liest an einem [`IO_ALIGN`]-ausgerichteten `offset` in die volle ausgerichtete Kapazität von `buf`.
+#[cfg(unix)]
+pub fn pread_aligned(file: &File, offset: u64, buf: &mut AlignedBuffer) -> io::Result<usize> {
+    use std::os::unix::fs::FileExt;
+
+    if offset % (IO_ALIGN as u64) != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "pread_aligned erfordert ein 4-KiB-ausgerichtetes Offset",
+        ));
+    }
+    let slice = buf.as_aligned_mut_slice();
+    if slice.is_empty() {
+        return Ok(0);
+    }
+    file.read_at(slice, offset)
+}
+
+/// Liest an einem [`IO_ALIGN`]-ausgerichteten `offset` in die volle ausgerichtete Kapazität von `buf`.
+#[cfg(not(unix))]
+pub fn pread_aligned(_file: &File, _offset: u64, _buf: &mut AlignedBuffer) -> io::Result<usize> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "pread_aligned nur unter Unix unterstützt",
+    ))
+}
+
+/// Meldet dem Kernel (`POSIX_FADV_DONTNEED`), dass Seiten im Bereich `[offset, offset + len)`
+/// nach dem Versiegeln aus dem Page Cache verdrängt werden dürfen.
+#[cfg(target_os = "linux")]
+pub fn fadvise_dontneed(file: &File, offset: u64, len: u64) -> io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+
+    let off = libc::off_t::try_from(offset)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset overflow"))?;
+    let length = libc::off_t::try_from(len)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "len overflow"))?;
+    // SAFETY: `file.as_raw_fd()` ist ein gültiger, geöffneter Dateideskriptor für die Dauer des Aufrufs.
+    let rc =
+        unsafe { libc::posix_fadvise(file.as_raw_fd(), off, length, libc::POSIX_FADV_DONTNEED) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(rc))
+    }
+}
+
+/// No-op auf Nicht-Linux-Plattformen.
+#[cfg(not(target_os = "linux"))]
+pub fn fadvise_dontneed(_file: &File, _offset: u64, _len: u64) -> io::Result<()> {
+    Ok(())
+}
+
+/// Meldet dem Kernel (`POSIX_FADV_RANDOM`), dass auf `file` wahlfrei gelesen wird (kein Read-Ahead).
+#[cfg(target_os = "linux")]
+pub fn fadvise_random(file: &File) -> io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+
+    // SAFETY: `file.as_raw_fd()` ist ein gültiger, geöffneter Dateideskriptor für die Dauer des Aufrufs.
+    let rc = unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_RANDOM) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(rc))
+    }
+}
+
+/// No-op auf Nicht-Linux-Plattformen.
+#[cfg(not(target_os = "linux"))]
+pub fn fadvise_random(_file: &File) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aligned_buffer_is_4k_aligned_and_zeroed() {
+        let mut buf = AlignedBuffer::new_zeroed(5_000).unwrap();
+        assert_eq!(buf.len(), 5_000);
+        assert_eq!(buf.capacity(), 8_192);
+        assert_eq!((buf.as_ptr() as usize) % IO_ALIGN, 0);
+        assert!(buf.as_slice().iter().all(|&b| b == 0));
+
+        buf.as_mut_slice()[0] = 0xAB;
+        buf.as_mut_slice()[4_999] = 0xCD;
+        assert_eq!(buf[0], 0xAB);
+        assert_eq!(buf[4_999], 0xCD);
+    }
+
+    #[test]
+    fn aligned_buffer_zero_length_does_not_allocate() {
+        let mut buf = AlignedBuffer::new_zeroed(0).unwrap();
+        assert!(buf.is_empty());
+        assert_eq!(buf.capacity(), 0);
+        assert_eq!(buf.as_slice(), &[]);
+        assert_eq!(buf.as_mut_slice(), &mut []);
+        assert_eq!(buf.as_aligned_mut_slice(), &mut []);
+    }
+
+    #[test]
+    fn round_up_align_handles_edges_and_overflow() {
+        assert_eq!(round_up_align(0), Some(0));
+        assert_eq!(round_up_align(1), Some(IO_ALIGN));
+        assert_eq!(round_up_align(IO_ALIGN), Some(IO_ALIGN));
+        assert_eq!(round_up_align(IO_ALIGN + 1), Some(IO_ALIGN * 2));
+        assert_eq!(round_up_align(usize::MAX), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[cfg_attr(miri, ignore)]
+    #[test]
+    fn direct_io_and_fadvise_on_real_fs() {
+        use std::io::Write;
+
+        let base = std::path::PathBuf::from("target/sys-direct-io-test");
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = tempfile::tempdir_in(&base).unwrap();
+        let path = dir.path().join("aligned.bin");
+
+        let mut payload = vec![0x5Au8; IO_ALIGN * 2];
+        payload[0] = 0x11;
+        payload[IO_ALIGN] = 0x22;
+        {
+            let mut f = File::create(&path).unwrap();
+            f.write_all(&payload).unwrap();
+            f.sync_all().unwrap();
+            fadvise_dontneed(&f, 0, payload.len() as u64).unwrap();
+        }
+
+        match open_direct_readonly(&path) {
+            Ok(f) => {
+                fadvise_random(&f).unwrap();
+                let mut buf = AlignedBuffer::new_zeroed(IO_ALIGN).unwrap();
+                let n = pread_aligned(&f, IO_ALIGN as u64, &mut buf).unwrap();
+                assert_eq!(n, IO_ALIGN);
+                assert_eq!(buf[0], 0x22);
+                assert_eq!(buf[1], 0x5A);
+            }
+            Err(e) => {
+                // Auf Dateisystemen ohne O_DIRECT (z. B. tmpfs) ist Unsupported der erwartete Vertrag.
+                assert_eq!(
+                    e.kind(),
+                    io::ErrorKind::Unsupported,
+                    "unexpected open_direct_readonly error: {e}"
+                );
+            }
+        }
+    }
+}

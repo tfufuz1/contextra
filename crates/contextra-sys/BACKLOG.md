@@ -10,12 +10,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-201` | P1 | `O_DIRECT` (4-KiB-aligned Puffer & `pread`), `posix_fadvise` (`POSIX_FADV_DONTNEED` / `POSIX_FADV_RANDOM`) und `statfs`-Dateisystemprüfung (fail-closed Ablehnung von `btrfs`, `ZFS`, `FAT/exFAT`, `NFS/SMB`, `FUSE`) in `contextra-sys` umsetzen. | — | `D-196`, `D-201` | Soll |
 | `B-202` | P2 | `mlock`-Vault aus Git-Anker `4e4d6e915` (`src/vault.rs`) per EPAG wiederherstellen. | — | `D-200`, `D-203` | Soll |
 | `B-203` | P2 | Linux-Hardware-Diagnose für `contextra doctor`: `/proc/mounts` (`barrier=1`, `data=ordered`), `/sys/block/<dev>/queue/fua`, NVMe-VWC-Status und `fsync`-Latenzprobe (`< 20 µs`-Warnung). | — | `D-201` | Soll |
 | `B-200` | P2 | Windows- und macOS-Pfade sind gebaut, aber nie ausgeführt worden. Befunde aus dem CI-Lauf von `B-33` hier beheben. | `B-33` | `R-4` | Ungeprüft |
 | `B-204` | P1 | Vorbelegung für Log-Segmente: `preallocate` mit den Arten genullt und `fallocate`, in Schritten von 1 MiB, dazu Kurzschreib- und `EIO`-Pfade. M1 entscheidet je Profil über die Art. | `B-539` (Neubau) | `D-207` | Soll |
-| `B-205` | P2 | Miri bricht bei `durability::tests::test_durable_flush_dir` ab, weil es `fsync` auf Verzeichnissen nicht nachbildet; alle folgenden Tests laufen dadurch nicht. Syscall-Tests mit `cfg_attr(miri, ignore)` kennzeichnen (wie in `tests/dirlock.rs`), damit `AlignedBuffer` (`B-201`) unter Miri prüfbar ist. | — | `D-207` | Verifiziert |
 
 ## Spezifikationen
 

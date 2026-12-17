@@ -8,11 +8,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Offen
 
-| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
-| --- | --- | --- | --- | --- | --- |
-| `B-1102` | P2 | Spalten „50k“ und „100k“ zeigen bei kleinerem `--count` denselben Korpus (`50_000.min(cfg.count)`). Nicht gemessene Stufen als „nicht gemessen“ ausgeben. | — | `D-207` | Statisch geprüft |
-| `B-1103` | P2 | `fsync_count` ist die Zahl der Dokumente, keine Messung. Aus Zählern des Stores lesen oder das Feld entfernen. | — | `D-207` | Statisch geprüft |
-| `B-1104` | P2 | Bericht mit `repeats < 5` als „nicht entscheidungsfähig“ kennzeichnen; die Wechselregel erst ab fünf Wiederholungen anwenden. `Wartungslast` zählt Testverzeichnisse im Store mit. | — | `D-207` | Statisch geprüft |
+Keine offenen Einträge (`B-1100` bis `B-1104` erledigt).
 
 ## Wissen für Änderungen
 

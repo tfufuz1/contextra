@@ -194,13 +194,12 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
 
 #[allow(clippy::disallowed_methods)] // CLI-Rand: Datenverzeichnis kommt aus der Umgebung
 fn create_bench_tempdir() -> std::io::Result<TempDir> {
-    if let Ok(dir) = std::env::var("BENCH_DATA_DIR") {
-        let base = PathBuf::from(dir);
-        fs::create_dir_all(&base)?;
-        TempDir::new_in(base)
-    } else {
-        TempDir::new()
-    }
+    let base = match std::env::var("BENCH_DATA_DIR") {
+        Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
+        _ => PathBuf::from("target/bench-fsync-probe"),
+    };
+    fs::create_dir_all(&base)?;
+    TempDir::new_in(base)
 }
 
 fn write_output(output: &ScaleBenchmarkOutput, out_path: &PathBuf) -> std::io::Result<()> {

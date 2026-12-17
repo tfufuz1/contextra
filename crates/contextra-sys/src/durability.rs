@@ -331,6 +331,7 @@ mod tests {
     use std::io::Read;
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
     fn test_write_all_durable_and_flush_file() -> IoResult<()> {
         let temp_dir = std::env::temp_dir();
         let file_path = temp_dir.join(format!(
@@ -362,6 +363,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
     fn test_durable_flush_file_metadata_variations() -> IoResult<()> {
         let temp_dir = std::env::temp_dir();
         let file_path = temp_dir.join(format!(
@@ -384,6 +386,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
     fn test_write_all_durable_empty_buffer() -> IoResult<()> {
         let temp_dir = std::env::temp_dir();
         let file_path = temp_dir.join(format!(
@@ -400,6 +403,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
     fn test_write_all_durable_chunked() -> IoResult<()> {
         let temp_dir = std::env::temp_dir();
         let file_path = temp_dir.join(format!(
@@ -419,6 +423,7 @@ mod tests {
     // ANCHOR[contextra-sys:INV-SYS-FSYNC-1-TEST-001]
     /// Prüft INV-SYS-FSYNC-1: Ein fehlgeschlagener Flush vergiftet das Handle unwiderruflich.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
     fn test_inv_sys_fsync_1_poisoning() -> Result<()> {
         let temp_dir = std::env::temp_dir();
         let file_path = temp_dir.join(format!(
@@ -472,6 +477,7 @@ mod tests {
 
     /// F-2 / ES-3: Nach einem Schreibfehler ist die Append-Position ungewiss, also vergiftet.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
     fn failed_write_poisons_handle() {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("ro");
@@ -484,6 +490,7 @@ mod tests {
 
     /// F-7: Eine Injektion darf parallel laufende Tests nicht treffen.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
     fn injected_fault_stays_in_its_thread() {
         let file = tempfile::tempfile().unwrap();
         let _fault = fault_injection::FailFsync::new(libc::EIO);
@@ -493,6 +500,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn test_write_atomic_and_sync_dir_roundtrip() -> IoResult<()> {
         let dir =
             std::env::temp_dir().join(format!("contextra_sys_write_atomic_{}", std::process::id()));

@@ -1,0 +1,1057 @@
+{
+  "environment": {
+    "kernel": "Linux 7.3.3-1-liquorix-amd64 #1 ZEN SMP PREEMPT liquorix 7.3-1mx25ahs (2026-11-09) x86_64",
+    "cpu_model": "AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx",
+    "cpu_cores": 8,
+    "ram_total_mib": 9883,
+    "filesystem": "ext4",
+    "rust_version": "rustc 1.89.0 (29483883e 2025-08-04)"
+  },
+  "seed": 42,
+  "corpus_chunks": 10000,
+  "vector_dim": 384,
+  "gold_set_size": 320,
+  "repeats": 1,
+  "brute_force_validation_10k": {
+    "recall_at_10": 0.971875,
+    "mrr": 0.8788144841269843,
+    "queries": 320
+  },
+  "contextra": {
+    "backend": "contextra",
+    "rss_10k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 100.62890625,
+        "min": 100.62890625,
+        "max": 100.62890625,
+        "samples": [
+          100.62890625
+        ]
+      }
+    },
+    "hwm_10k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 100.62890625,
+        "min": 100.62890625,
+        "max": 100.62890625,
+        "samples": [
+          100.62890625
+        ]
+      }
+    },
+    "rss_50k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 95.45703125,
+        "min": 95.45703125,
+        "max": 95.45703125,
+        "samples": [
+          95.45703125
+        ]
+      }
+    },
+    "hwm_50k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 95.953125,
+        "min": 95.953125,
+        "max": 95.953125,
+        "samples": [
+          95.953125
+        ]
+      }
+    },
+    "rss_100k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 94.09375,
+        "min": 94.09375,
+        "max": 94.09375,
+        "samples": [
+          94.09375
+        ]
+      }
+    },
+    "hwm_100k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 98.2890625,
+        "min": 98.2890625,
+        "max": 98.2890625,
+        "samples": [
+          98.2890625
+        ]
+      }
+    },
+    "cold_start_total_ms": {
+      "status": "ok",
+      "data": {
+        "median": 457.81074,
+        "min": 457.81074,
+        "max": 457.81074,
+        "samples": [
+          457.81074
+        ]
+      }
+    },
+    "cold_start_open_ms": {
+      "status": "ok",
+      "data": {
+        "median": 453.355407,
+        "min": 453.355407,
+        "max": 453.355407,
+        "samples": [
+          453.355407
+        ]
+      }
+    },
+    "search_1t_p50_ms": {
+      "status": "ok",
+      "data": {
+        "median": 3.285309,
+        "min": 3.285309,
+        "max": 3.285309,
+        "samples": [
+          3.285309
+        ]
+      }
+    },
+    "search_1t_p95_ms": {
+      "status": "ok",
+      "data": {
+        "median": 4.369311,
+        "min": 4.369311,
+        "max": 4.369311,
+        "samples": [
+          4.369311
+        ]
+      }
+    },
+    "search_1t_p99_ms": {
+      "status": "ok",
+      "data": {
+        "median": 4.708406,
+        "min": 4.708406,
+        "max": 4.708406,
+        "samples": [
+          4.708406
+        ]
+      }
+    },
+    "search_8t_p50_ms": {
+      "status": "ok",
+      "data": {
+        "median": 10.797121,
+        "min": 10.797121,
+        "max": 10.797121,
+        "samples": [
+          10.797121
+        ]
+      }
+    },
+    "search_8t_p95_ms": {
+      "status": "ok",
+      "data": {
+        "median": 16.351334,
+        "min": 16.351334,
+        "max": 16.351334,
+        "samples": [
+          16.351334
+        ]
+      }
+    },
+    "search_8t_p99_ms": {
+      "status": "ok",
+      "data": {
+        "median": 17.990486,
+        "min": 17.990486,
+        "max": 17.990486,
+        "samples": [
+          17.990486
+        ]
+      }
+    },
+    "recall_at_10": {
+      "status": "ok",
+      "data": {
+        "median": 0.971875,
+        "min": 0.971875,
+        "max": 0.971875,
+        "samples": [
+          0.971875
+        ]
+      }
+    },
+    "mrr": {
+      "status": "ok",
+      "data": {
+        "median": 0.8788144841269843,
+        "min": 0.8788144841269843,
+        "max": 0.8788144841269843,
+        "samples": [
+          0.8788144841269843
+        ]
+      }
+    },
+    "write_docs_per_sec": {
+      "status": "ok",
+      "data": {
+        "median": 372.2214710338,
+        "min": 372.2214710338,
+        "max": 372.2214710338,
+        "samples": [
+          372.2214710338
+        ]
+      }
+    },
+    "build_stats": {
+      "docs": 10000,
+      "commits": 10000,
+      "elapsed_secs": 28.643472566,
+      "commits_per_sec": 349.1196808263419,
+      "fsync_count": 10000,
+      "note": "Einzel-upsert je Dokument (1 fsync/Commit); Batch-Pfad offen (B-751)"
+    },
+    "search_under_load": {
+      "status": "ok",
+      "data": {
+        "overloaded": false,
+        "p50_ms": 4.240533,
+        "p95_ms": 5.61218,
+        "p99_ms": 6.38082,
+        "p99_9_ms": 6.925956,
+        "max_ms": 7.090301,
+        "service_p50_ms": 4.159628,
+        "service_p99_ms": 6.252922,
+        "over_30ms": 0,
+        "queries": 1500,
+        "write_rate_target_docs_per_sec": 25.0,
+        "write_rate_docs_per_sec": 24.999953001755017,
+        "docs_written": 750,
+        "query_rate_qps": 50.0,
+        "coordinated_omission_corrected": true,
+        "page_cache_status": "Ungeprueft: Page-Cache warm"
+      }
+    },
+    "erasure_hits": {
+      "status": "ok",
+      "data": {
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "samples": [
+          0.0
+        ]
+      }
+    },
+    "erasure_files_scanned": {
+      "status": "ok",
+      "data": {
+        "median": 12.0,
+        "min": 12.0,
+        "max": 12.0,
+        "samples": [
+          12.0
+        ]
+      }
+    },
+    "crash": {
+      "status": "ok",
+      "data": {
+        "cycles": 50,
+        "total_acked_writes": 4795,
+        "lost_acked_writes": 0,
+        "partial_states": 0,
+        "open_failures": 0,
+        "first_open_failure": null
+      }
+    },
+    "loc_rust": 45622,
+    "test_runtime_note": "262+ Unit-Tests (Eigenbau LSM/WAL/MVCC)"
+  },
+  "sqlite": {
+    "backend": "sqlite",
+    "rss_10k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 8.83203125,
+        "min": 8.83203125,
+        "max": 8.83203125,
+        "samples": [
+          8.83203125
+        ]
+      }
+    },
+    "hwm_10k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 8.83203125,
+        "min": 8.83203125,
+        "max": 8.83203125,
+        "samples": [
+          8.83203125
+        ]
+      }
+    },
+    "rss_50k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 8.8828125,
+        "min": 8.8828125,
+        "max": 8.8828125,
+        "samples": [
+          8.8828125
+        ]
+      }
+    },
+    "hwm_50k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 8.8828125,
+        "min": 8.8828125,
+        "max": 8.8828125,
+        "samples": [
+          8.8828125
+        ]
+      }
+    },
+    "rss_100k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 8.86328125,
+        "min": 8.86328125,
+        "max": 8.86328125,
+        "samples": [
+          8.86328125
+        ]
+      }
+    },
+    "hwm_100k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 8.86328125,
+        "min": 8.86328125,
+        "max": 8.86328125,
+        "samples": [
+          8.86328125
+        ]
+      }
+    },
+    "cold_start_total_ms": {
+      "status": "ok",
+      "data": {
+        "median": 10.31698,
+        "min": 10.31698,
+        "max": 10.31698,
+        "samples": [
+          10.31698
+        ]
+      }
+    },
+    "cold_start_open_ms": {
+      "status": "ok",
+      "data": {
+        "median": 0.959298,
+        "min": 0.959298,
+        "max": 0.959298,
+        "samples": [
+          0.959298
+        ]
+      }
+    },
+    "search_1t_p50_ms": {
+      "status": "ok",
+      "data": {
+        "median": 24.57053,
+        "min": 24.57053,
+        "max": 24.57053,
+        "samples": [
+          24.57053
+        ]
+      }
+    },
+    "search_1t_p95_ms": {
+      "status": "ok",
+      "data": {
+        "median": 29.171746,
+        "min": 29.171746,
+        "max": 29.171746,
+        "samples": [
+          29.171746
+        ]
+      }
+    },
+    "search_1t_p99_ms": {
+      "status": "ok",
+      "data": {
+        "median": 30.507059,
+        "min": 30.507059,
+        "max": 30.507059,
+        "samples": [
+          30.507059
+        ]
+      }
+    },
+    "search_8t_p50_ms": {
+      "status": "ok",
+      "data": {
+        "median": 37.773411,
+        "min": 37.773411,
+        "max": 37.773411,
+        "samples": [
+          37.773411
+        ]
+      }
+    },
+    "search_8t_p95_ms": {
+      "status": "ok",
+      "data": {
+        "median": 45.228115,
+        "min": 45.228115,
+        "max": 45.228115,
+        "samples": [
+          45.228115
+        ]
+      }
+    },
+    "search_8t_p99_ms": {
+      "status": "ok",
+      "data": {
+        "median": 48.3299,
+        "min": 48.3299,
+        "max": 48.3299,
+        "samples": [
+          48.3299
+        ]
+      }
+    },
+    "recall_at_10": {
+      "status": "ok",
+      "data": {
+        "median": 0.96875,
+        "min": 0.96875,
+        "max": 0.96875,
+        "samples": [
+          0.96875
+        ]
+      }
+    },
+    "mrr": {
+      "status": "ok",
+      "data": {
+        "median": 0.8713975694444445,
+        "min": 0.8713975694444445,
+        "max": 0.8713975694444445,
+        "samples": [
+          0.8713975694444445
+        ]
+      }
+    },
+    "write_docs_per_sec": {
+      "status": "ok",
+      "data": {
+        "median": 171.13113503287988,
+        "min": 171.13113503287988,
+        "max": 171.13113503287988,
+        "samples": [
+          171.13113503287988
+        ]
+      }
+    },
+    "build_stats": {
+      "docs": 10000,
+      "commits": 10000,
+      "elapsed_secs": 61.728003675,
+      "commits_per_sec": 162.0010271618427,
+      "fsync_count": 10000,
+      "note": "Einzel-upsert je Dokument (1 fsync/Commit); Batch-Pfad offen (B-751)"
+    },
+    "search_under_load": {
+      "status": "ok",
+      "data": {
+        "overloaded": true,
+        "p50_ms": null,
+        "p95_ms": null,
+        "p99_ms": null,
+        "p99_9_ms": null,
+        "max_ms": 77640.525687,
+        "service_p50_ms": 71.8089,
+        "service_p99_ms": 85.088338,
+        "over_30ms": 1500,
+        "queries": 1500,
+        "write_rate_target_docs_per_sec": 25.0,
+        "write_rate_docs_per_sec": 24.999978910041943,
+        "docs_written": 2691,
+        "query_rate_qps": 50.0,
+        "coordinated_omission_corrected": true,
+        "page_cache_status": "Ungeprueft: Page-Cache warm"
+      }
+    },
+    "erasure_hits": {
+      "status": "ok",
+      "data": {
+        "median": 2.0,
+        "min": 2.0,
+        "max": 2.0,
+        "samples": [
+          2.0
+        ]
+      }
+    },
+    "erasure_files_scanned": {
+      "status": "ok",
+      "data": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "samples": [
+          1.0
+        ]
+      }
+    },
+    "crash": {
+      "status": "ok",
+      "data": {
+        "cycles": 50,
+        "total_acked_writes": 4736,
+        "lost_acked_writes": 0,
+        "partial_states": 0,
+        "open_failures": 0,
+        "first_open_failure": null
+      }
+    },
+    "loc_rust": 363,
+    "test_runtime_note": "rusqlite bundled (C-Kern extern, Adapter lokal)"
+  },
+  "rule_evaluation": {
+    "no_crash_loss": true,
+    "criterion_a_rss": false,
+    "criterion_b_coldstart": false,
+    "criterion_c_erasure": true,
+    "criterion_d_recall": false,
+    "criteria_won": 1,
+    "recommendation": "Wechsel",
+    "details": [
+      "Crash-Verlustfreiheit: JA (lost=0, partial=0, open_failures=0)",
+      "(a) RSS@100k <= 512 MiB & <= 70% SQLite: NICHT GEWONNEN (contextra=94.1 MiB, sqlite=8.9 MiB)",
+      "(b) Kaltstart >= 2x schneller: NICHT GEWONNEN (contextra=457.81 ms, sqlite=10.32 ms)",
+      "(c) Löschnachweis hits==0 vs SQLite>0: GEWONNEN (contextra=0, sqlite=2)",
+      "(d) Recall@10 >= SQLite + 0.02 bei vergleichbarer Latenz (p95 <= 2x): NICHT GEWONNEN (contextra=0.9719/4.37ms, sqlite=0.9688/29.17ms)"
+    ]
+  },
+  "stages": [
+    {
+      "count": 10000,
+      "contextra": {
+        "backend": "contextra",
+        "rss_10k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 100.62890625,
+            "min": 100.62890625,
+            "max": 100.62890625,
+            "samples": [
+              100.62890625
+            ]
+          }
+        },
+        "hwm_10k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 100.62890625,
+            "min": 100.62890625,
+            "max": 100.62890625,
+            "samples": [
+              100.62890625
+            ]
+          }
+        },
+        "rss_50k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 95.45703125,
+            "min": 95.45703125,
+            "max": 95.45703125,
+            "samples": [
+              95.45703125
+            ]
+          }
+        },
+        "hwm_50k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 95.953125,
+            "min": 95.953125,
+            "max": 95.953125,
+            "samples": [
+              95.953125
+            ]
+          }
+        },
+        "rss_100k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 94.09375,
+            "min": 94.09375,
+            "max": 94.09375,
+            "samples": [
+              94.09375
+            ]
+          }
+        },
+        "hwm_100k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 98.2890625,
+            "min": 98.2890625,
+            "max": 98.2890625,
+            "samples": [
+              98.2890625
+            ]
+          }
+        },
+        "cold_start_total_ms": {
+          "status": "ok",
+          "data": {
+            "median": 457.81074,
+            "min": 457.81074,
+            "max": 457.81074,
+            "samples": [
+              457.81074
+            ]
+          }
+        },
+        "cold_start_open_ms": {
+          "status": "ok",
+          "data": {
+            "median": 453.355407,
+            "min": 453.355407,
+            "max": 453.355407,
+            "samples": [
+              453.355407
+            ]
+          }
+        },
+        "search_1t_p50_ms": {
+          "status": "ok",
+          "data": {
+            "median": 3.285309,
+            "min": 3.285309,
+            "max": 3.285309,
+            "samples": [
+              3.285309
+            ]
+          }
+        },
+        "search_1t_p95_ms": {
+          "status": "ok",
+          "data": {
+            "median": 4.369311,
+            "min": 4.369311,
+            "max": 4.369311,
+            "samples": [
+              4.369311
+            ]
+          }
+        },
+        "search_1t_p99_ms": {
+          "status": "ok",
+          "data": {
+            "median": 4.708406,
+            "min": 4.708406,
+            "max": 4.708406,
+            "samples": [
+              4.708406
+            ]
+          }
+        },
+        "search_8t_p50_ms": {
+          "status": "ok",
+          "data": {
+            "median": 10.797121,
+            "min": 10.797121,
+            "max": 10.797121,
+            "samples": [
+              10.797121
+            ]
+          }
+        },
+        "search_8t_p95_ms": {
+          "status": "ok",
+          "data": {
+            "median": 16.351334,
+            "min": 16.351334,
+            "max": 16.351334,
+            "samples": [
+              16.351334
+            ]
+          }
+        },
+        "search_8t_p99_ms": {
+          "status": "ok",
+          "data": {
+            "median": 17.990486,
+            "min": 17.990486,
+            "max": 17.990486,
+            "samples": [
+              17.990486
+            ]
+          }
+        },
+        "recall_at_10": {
+          "status": "ok",
+          "data": {
+            "median": 0.971875,
+            "min": 0.971875,
+            "max": 0.971875,
+            "samples": [
+              0.971875
+            ]
+          }
+        },
+        "mrr": {
+          "status": "ok",
+          "data": {
+            "median": 0.8788144841269843,
+            "min": 0.8788144841269843,
+            "max": 0.8788144841269843,
+            "samples": [
+              0.8788144841269843
+            ]
+          }
+        },
+        "write_docs_per_sec": {
+          "status": "ok",
+          "data": {
+            "median": 372.2214710338,
+            "min": 372.2214710338,
+            "max": 372.2214710338,
+            "samples": [
+              372.2214710338
+            ]
+          }
+        },
+        "build_stats": {
+          "docs": 10000,
+          "commits": 10000,
+          "elapsed_secs": 28.643472566,
+          "commits_per_sec": 349.1196808263419,
+          "fsync_count": 10000,
+          "note": "Einzel-upsert je Dokument (1 fsync/Commit); Batch-Pfad offen (B-751)"
+        },
+        "search_under_load": {
+          "status": "ok",
+          "data": {
+            "overloaded": false,
+            "p50_ms": 4.240533,
+            "p95_ms": 5.61218,
+            "p99_ms": 6.38082,
+            "p99_9_ms": 6.925956,
+            "max_ms": 7.090301,
+            "service_p50_ms": 4.159628,
+            "service_p99_ms": 6.252922,
+            "over_30ms": 0,
+            "queries": 1500,
+            "write_rate_target_docs_per_sec": 25.0,
+            "write_rate_docs_per_sec": 24.999953001755017,
+            "docs_written": 750,
+            "query_rate_qps": 50.0,
+            "coordinated_omission_corrected": true,
+            "page_cache_status": "Ungeprueft: Page-Cache warm"
+          }
+        },
+        "erasure_hits": {
+          "status": "ok",
+          "data": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "samples": [
+              0.0
+            ]
+          }
+        },
+        "erasure_files_scanned": {
+          "status": "ok",
+          "data": {
+            "median": 12.0,
+            "min": 12.0,
+            "max": 12.0,
+            "samples": [
+              12.0
+            ]
+          }
+        },
+        "crash": {
+          "status": "ok",
+          "data": {
+            "cycles": 50,
+            "total_acked_writes": 4795,
+            "lost_acked_writes": 0,
+            "partial_states": 0,
+            "open_failures": 0,
+            "first_open_failure": null
+          }
+        },
+        "loc_rust": 45622,
+        "test_runtime_note": "262+ Unit-Tests (Eigenbau LSM/WAL/MVCC)"
+      },
+      "sqlite": {
+        "backend": "sqlite",
+        "rss_10k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 8.83203125,
+            "min": 8.83203125,
+            "max": 8.83203125,
+            "samples": [
+              8.83203125
+            ]
+          }
+        },
+        "hwm_10k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 8.83203125,
+            "min": 8.83203125,
+            "max": 8.83203125,
+            "samples": [
+              8.83203125
+            ]
+          }
+        },
+        "rss_50k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 8.8828125,
+            "min": 8.8828125,
+            "max": 8.8828125,
+            "samples": [
+              8.8828125
+            ]
+          }
+        },
+        "hwm_50k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 8.8828125,
+            "min": 8.8828125,
+            "max": 8.8828125,
+            "samples": [
+              8.8828125
+            ]
+          }
+        },
+        "rss_100k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 8.86328125,
+            "min": 8.86328125,
+            "max": 8.86328125,
+            "samples": [
+              8.86328125
+            ]
+          }
+        },
+        "hwm_100k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 8.86328125,
+            "min": 8.86328125,
+            "max": 8.86328125,
+            "samples": [
+              8.86328125
+            ]
+          }
+        },
+        "cold_start_total_ms": {
+          "status": "ok",
+          "data": {
+            "median": 10.31698,
+            "min": 10.31698,
+            "max": 10.31698,
+            "samples": [
+              10.31698
+            ]
+          }
+        },
+        "cold_start_open_ms": {
+          "status": "ok",
+          "data": {
+            "median": 0.959298,
+            "min": 0.959298,
+            "max": 0.959298,
+            "samples": [
+              0.959298
+            ]
+          }
+        },
+        "search_1t_p50_ms": {
+          "status": "ok",
+          "data": {
+            "median": 24.57053,
+            "min": 24.57053,
+            "max": 24.57053,
+            "samples": [
+              24.57053
+            ]
+          }
+        },
+        "search_1t_p95_ms": {
+          "status": "ok",
+          "data": {
+            "median": 29.171746,
+            "min": 29.171746,
+            "max": 29.171746,
+            "samples": [
+              29.171746
+            ]
+          }
+        },
+        "search_1t_p99_ms": {
+          "status": "ok",
+          "data": {
+            "median": 30.507059,
+            "min": 30.507059,
+            "max": 30.507059,
+            "samples": [
+              30.507059
+            ]
+          }
+        },
+        "search_8t_p50_ms": {
+          "status": "ok",
+          "data": {
+            "median": 37.773411,
+            "min": 37.773411,
+            "max": 37.773411,
+            "samples": [
+              37.773411
+            ]
+          }
+        },
+        "search_8t_p95_ms": {
+          "status": "ok",
+          "data": {
+            "median": 45.228115,
+            "min": 45.228115,
+            "max": 45.228115,
+            "samples": [
+              45.228115
+            ]
+          }
+        },
+        "search_8t_p99_ms": {
+          "status": "ok",
+          "data": {
+            "median": 48.3299,
+            "min": 48.3299,
+            "max": 48.3299,
+            "samples": [
+              48.3299
+            ]
+          }
+        },
+        "recall_at_10": {
+          "status": "ok",
+          "data": {
+            "median": 0.96875,
+            "min": 0.96875,
+            "max": 0.96875,
+            "samples": [
+              0.96875
+            ]
+          }
+        },
+        "mrr": {
+          "status": "ok",
+          "data": {
+            "median": 0.8713975694444445,
+            "min": 0.8713975694444445,
+            "max": 0.8713975694444445,
+            "samples": [
+              0.8713975694444445
+            ]
+          }
+        },
+        "write_docs_per_sec": {
+          "status": "ok",
+          "data": {
+            "median": 171.13113503287988,
+            "min": 171.13113503287988,
+            "max": 171.13113503287988,
+            "samples": [
+              171.13113503287988
+            ]
+          }
+        },
+        "build_stats": {
+          "docs": 10000,
+          "commits": 10000,
+          "elapsed_secs": 61.728003675,
+          "commits_per_sec": 162.0010271618427,
+          "fsync_count": 10000,
+          "note": "Einzel-upsert je Dokument (1 fsync/Commit); Batch-Pfad offen (B-751)"
+        },
+        "search_under_load": {
+          "status": "ok",
+          "data": {
+            "overloaded": true,
+            "p50_ms": null,
+            "p95_ms": null,
+            "p99_ms": null,
+            "p99_9_ms": null,
+            "max_ms": 77640.525687,
+            "service_p50_ms": 71.8089,
+            "service_p99_ms": 85.088338,
+            "over_30ms": 1500,
+            "queries": 1500,
+            "write_rate_target_docs_per_sec": 25.0,
+            "write_rate_docs_per_sec": 24.999978910041943,
+            "docs_written": 2691,
+            "query_rate_qps": 50.0,
+            "coordinated_omission_corrected": true,
+            "page_cache_status": "Ungeprueft: Page-Cache warm"
+          }
+        },
+        "erasure_hits": {
+          "status": "ok",
+          "data": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0,
+            "samples": [
+              2.0
+            ]
+          }
+        },
+        "erasure_files_scanned": {
+          "status": "ok",
+          "data": {
+            "median": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "samples": [
+              1.0
+            ]
+          }
+        },
+        "crash": {
+          "status": "ok",
+          "data": {
+            "cycles": 50,
+            "total_acked_writes": 4736,
+            "lost_acked_writes": 0,
+            "partial_states": 0,
+            "open_failures": 0,
+            "first_open_failure": null
+          }
+        },
+        "loc_rust": 363,
+        "test_runtime_note": "rusqlite bundled (C-Kern extern, Adapter lokal)"
+      }
+    }
+  ]
+}

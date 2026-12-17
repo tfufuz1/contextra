@@ -37,6 +37,7 @@
 pub mod acl_win32;
 pub mod boot;
 pub mod dir;
+pub mod direct_io;
 pub mod dirlock;
 pub mod durability;
 pub mod durable;
@@ -52,6 +53,9 @@ mod probe;
 pub use acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only};
 pub use boot::{boot_id, boot_sample, boottime_nanos, parse_boot_id_uuid, read_boot_id_from_path};
 pub use dir::{sync_dir, DirSyncStatus, SyncDirError};
+pub use direct_io::{
+    fadvise_dontneed, fadvise_random, open_direct_readonly, pread_aligned, AlignedBuffer, IO_ALIGN,
+};
 pub use dirlock::{DirLock, DIR_LOCK_FILE};
 pub use durability::{
     atomic_rename_durable, durable_flush_file, write_all_durable, write_atomic, DurableFile,

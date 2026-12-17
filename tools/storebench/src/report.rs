@@ -84,9 +84,14 @@ impl EnvironmentInfo {
     }
 }
 
+/// Mindestanzahl an Wiederholungen für eine belastbare Entscheidung (B-1104).
+pub const MIN_DECISIVE_REPEATS: usize = 5;
+
 /// Mechanische Auswertung der vorab festgeschriebenen Entscheidungsregel.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuleEvaluation {
+    #[serde(default)]
+    pub decisive: bool,
     pub no_crash_loss: bool,
     pub criterion_a_rss: bool,
     pub criterion_b_coldstart: bool,
@@ -105,8 +110,15 @@ fn median_of(m: &Measured<SummaryStats>) -> Option<f64> {
 }
 
 /// Wendet die Entscheidungsregel mechanisch auf die Messergebnisse an.
-pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults) -> RuleEvaluation {
+/// Erst ab [`MIN_DECISIVE_REPEATS`] Wiederholungen ist der Bericht entscheidungsfähig (B-1104).
+pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults, repeats: usize) -> RuleEvaluation {
     let mut details = Vec::new();
+    let decisive = repeats >= MIN_DECISIVE_REPEATS;
+    if !decisive {
+        details.push(format!(
+            "Nicht entscheidungsfähig: nur {repeats} Wiederholung(en) (< {MIN_DECISIVE_REPEATS}); Wechselregel wird nicht angewendet."
+        ));
+    }
 
     let no_crash_loss = match &ctx.crash {
         Measured::Ok { data } => {
@@ -208,13 +220,16 @@ pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults) -> RuleEvaluati
     .filter(|&x| x)
     .count();
 
-    let recommendation = if no_crash_loss && criteria_won >= 2 {
+    let recommendation = if !decisive {
+        format!("Nicht entscheidungsfähig ({repeats} < {MIN_DECISIVE_REPEATS} Wiederholungen)")
+    } else if no_crash_loss && criteria_won >= 2 {
         "Eigenbau behalten".to_string()
     } else {
         "Wechsel".to_string()
     };
 
     RuleEvaluation {
+        decisive,
         no_crash_loss,
         criterion_a_rss,
         criterion_b_coldstart,
@@ -265,6 +280,12 @@ fn fmt_stat(m: &Measured<SummaryStats>, unit: &str, prec: usize) -> String {
 pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), ContextraError> {
     let mut md = String::new();
     md.push_str("# Entscheidung: `contextra-store` behalten vs. Wechsel zu SQLite\n\n");
+    if !report.rule_evaluation.decisive {
+        md.push_str(&format!(
+            "> **NICHT ENTSCHEIDUNGSFÄHIG:** Nur {} Wiederholung(en) (< {}). Die Wechselregel wird nicht angewendet (B-1104).\n\n",
+            report.repeats, MIN_DECISIVE_REPEATS
+        ));
+    }
     md.push_str("## 1. Vorab festgeschriebene Entscheidungsregel\n\n");
     md.push_str("Eigenbau (`contextra-store`) bleibt **NUR**, wenn er mindestens **zwei** der folgenden vier Kriterien deutlich gewinnt **UND** keinen Crash-Verlust (`lost_acked_writes == 0`, `partial_states == 0`, `open_failures == 0`) hat:\n\n");
     md.push_str("- **(a)** `RSS@100k <= 512 MiB` UND `>= 30 %` unter SQLite (`contextra <= 0.70 * sqlite`)\n");
@@ -311,6 +332,8 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
     md.push_str("| --- | --- | --- |\n");
     let c = &report.contextra;
     let s = &report.sqlite;
+    let cold_total_lbl = format!("Kaltstart gesamt @ {}", report.corpus_chunks);
+    let cold_open_lbl = format!("Kaltstart open @ {}", report.corpus_chunks);
     let rows = [
         (
             "RSS @ 10k (nach Pause)",
@@ -343,12 +366,12 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
             fmt_stat(&s.hwm_100k_mib, "MiB", 1),
         ),
         (
-            "Kaltstart gesamt @ 100k",
+            cold_total_lbl.as_str(),
             fmt_stat(&c.cold_start_total_ms, "ms", 2),
             fmt_stat(&s.cold_start_total_ms, "ms", 2),
         ),
         (
-            "Kaltstart open @ 100k",
+            cold_open_lbl.as_str(),
             fmt_stat(&c.cold_start_open_ms, "ms", 2),
             fmt_stat(&s.cold_start_open_ms, "ms", 2),
         ),
@@ -447,7 +470,7 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
         report.rule_evaluation.recommendation
     ));
 
-    if report.rule_evaluation.recommendation == "Wechsel" {
+    if report.rule_evaluation.decisive && report.rule_evaluation.recommendation == "Wechsel" {
         md.push_str("## 6. Migrationsskizze (keine Umsetzung)\n\n");
         md.push_str("1. **Port-Implementierung (`crates/contextra-ports`)**: Neue Implementierung der Storage-/Text-Ports auf Basis von `rusqlite` (WAL, `synchronous=FULL`, FTS5 über `contextra-text`-Terme, Vektor-BLOBs + optional HNSW-In-Memory-Index oder `sqlite-vec`).\n");
         md.push_str("2. **Engine-Anbindung (`crates/contextra-engine`)**: `Engine` delegiert Persistenz und Sichtbarkeit an die SQLite-Transaktion statt `MFW5`-WAL/`CSG2`-Segmente; `contextra-text` bleibt als reiner Analyzer unverändert.\n");
@@ -462,4 +485,81 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
 
     std::fs::write(path, md)?;
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::measure::{CrashResult, Measured, SummaryStats};
+
+    fn dummy_stat(v: f64) -> Measured<SummaryStats> {
+        Measured::Ok {
+            data: SummaryStats {
+                samples: vec![v],
+                median: v,
+                min: v,
+                max: v,
+            },
+        }
+    }
+
+    fn dummy_results(
+        rss100k: f64,
+        cold_ms: f64,
+        erasure_hits: f64,
+        recall: f64,
+        p95: f64,
+    ) -> BackendResults {
+        BackendResults {
+            backend: "test".into(),
+            build_stats: None,
+            rss_10k_mib: dummy_stat(50.0),
+            hwm_10k_mib: dummy_stat(60.0),
+            rss_50k_mib: dummy_stat(100.0),
+            hwm_50k_mib: dummy_stat(120.0),
+            rss_100k_mib: dummy_stat(rss100k),
+            hwm_100k_mib: dummy_stat(rss100k + 10.0),
+            cold_start_total_ms: dummy_stat(cold_ms),
+            cold_start_open_ms: dummy_stat(cold_ms),
+            search_1t_p50_ms: dummy_stat(1.0),
+            search_1t_p95_ms: dummy_stat(p95),
+            search_1t_p99_ms: dummy_stat(p95),
+            search_8t_p50_ms: dummy_stat(1.0),
+            search_8t_p95_ms: dummy_stat(p95),
+            search_8t_p99_ms: dummy_stat(p95),
+            recall_at_10: dummy_stat(recall),
+            mrr: dummy_stat(recall),
+            write_docs_per_sec: dummy_stat(100.0),
+            erasure_hits: dummy_stat(erasure_hits),
+            erasure_files_scanned: dummy_stat(10.0),
+            crash: Measured::Ok {
+                data: CrashResult {
+                    cycles: 10,
+                    total_acked_writes: 4000,
+                    lost_acked_writes: 0,
+                    partial_states: 0,
+                    open_failures: 0,
+                    first_open_failure: None,
+                },
+            },
+            search_under_load: None,
+            loc_rust: 100,
+            test_runtime_note: String::new(),
+        }
+    }
+
+    #[test]
+    fn b1104_repeats_below_five_is_not_decisive() {
+        let ctx = dummy_results(200.0, 10.0, 0.0, 0.90, 5.0);
+        let sql = dummy_results(400.0, 50.0, 5.0, 0.80, 5.0);
+
+        let eval_low = evaluate_rule(&ctx, &sql, 3);
+        assert!(!eval_low.decisive);
+        assert!(eval_low.recommendation.contains("Nicht entscheidungsfähig"));
+
+        let eval_ok = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS);
+        assert!(eval_ok.decisive);
+        assert_eq!(eval_ok.recommendation, "Eigenbau behalten");
+    }
 }

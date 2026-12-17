@@ -1,0 +1,8 @@
+schritt,status,qualitaet,temp_vor_c,temp_peak_c,temp_nach_c,swap_io_seiten,major_faults,governor,rss_mb,mem_avail_min_mb,swap_belegt_mb,psi_mem_some_avg10,psi_mem_full_avg10,gruende
+system_deps,PASS,N/A,51.1,51.1,51.1,0,0,performance,0.0,7228.5,0.0,,,
+rust_toolchain,PASS,N/A,51.2,51.4,51.4,0,0,performance,0.0,7228.3,0.0,,,
+workspace_metadata,PASS,N/A,51.4,51.6,51.6,0,0,performance,0.0,7224.4,0.0,,,
+cargo_fetch,PASS,N/A,51.8,52.4,52.4,0,0,performance,0.0,7163.7,0.0,,,
+messumgebung,INFO,N/A,52.5,52.5,52.1,0,0,performance,0.0,7163.7,0.0,,,
+storebench_build,PASS,N/A,52.4,53.1,53.1,0,0,performance,80.8,7135.1,0.0,,,
+harness_storebench,UNGUELTIG,DEGRADED,53.4,92.2,80.0,0,3,performance,155.9,7120.7,0.0,,,Thermik-Spitze 92.2 C >= 88.0 C; Prozess-Prioritaet abgesenkt (nice=10)

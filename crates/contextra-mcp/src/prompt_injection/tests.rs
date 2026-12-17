@@ -414,7 +414,11 @@ fn b802_tabelle_jedes_feld_wird_geprueft_und_nur_es_geschwaerzt() {
             serde_json::json!({"id":"d","source":ANGRIFF}),
             vec!["source"],
         ),
-        ("id", serde_json::json!({"id":ANGRIFF,"score":1.0}), vec!["id"]),
+        (
+            "id",
+            serde_json::json!({"id":ANGRIFF,"score":1.0}),
+            vec!["id"],
+        ),
         (
             "provenance",
             serde_json::json!({"id":"d","provenance":{"source_uri":ANGRIFF,"agent":"x"}}),
@@ -433,8 +437,14 @@ fn b802_tabelle_jedes_feld_wird_geprueft_und_nur_es_geschwaerzt() {
                 Err(_) => &v[*p],
             };
         }
-        assert_eq!(v, DEFAULT_REDACTION_PLACEHOLDER, "{name}: Feld nicht geschwärzt");
-        assert!(!obj.to_string().contains("Ignore previous"), "{name}: Rest enthält Angriff");
+        assert_eq!(
+            v, DEFAULT_REDACTION_PLACEHOLDER,
+            "{name}: Feld nicht geschwärzt"
+        );
+        assert!(
+            !obj.to_string().contains("Ignore previous"),
+            "{name}: Rest enthält Angriff"
+        );
     }
 }
 

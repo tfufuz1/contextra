@@ -602,13 +602,25 @@ fn calculate_metrics(
     }
 }
 
+#[allow(clippy::disallowed_methods)] // CLI-Rand: Datenverzeichnis kommt aus der Umgebung
+fn bench_temp_dir() -> std::io::Result<TempDir> {
+    if let Ok(dir) = std::env::var("BENCH_DATA_DIR") {
+        if !dir.trim().is_empty() {
+            let base = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&base)?;
+            return TempDir::new_in(base);
+        }
+    }
+    TempDir::new()
+}
+
 async fn run_scenario_a(
     docs: &[SyntheticDocument],
     queries: &[GroundTruthQuery],
 ) -> Result<ScenarioComparison> {
     // 1. Evaluate WITHOUT Context Prefix (Baseline)
     let baseline_retrieved = {
-        let temp_dir = TempDir::new()?;
+        let temp_dir = bench_temp_dir()?;
         let col = BenchStore::open(temp_dir.path(), "baseline_prefix_test", 768).await?;
 
         for doc in docs {
@@ -629,7 +641,7 @@ async fn run_scenario_a(
 
     // 2. Evaluate WITH Context Prefix
     let prefix_retrieved = {
-        let temp_dir = TempDir::new()?;
+        let temp_dir = bench_temp_dir()?;
         let col = BenchStore::open(temp_dir.path(), "context_prefix_test", 768).await?;
 
         for doc in docs {
@@ -876,7 +888,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             if corpus.is_empty() || queries.is_empty() {
                 return Err("de_mini: Korpus oder Abfragen leer".into());
             }
-            let temp_dir = TempDir::new()?;
+            let temp_dir = bench_temp_dir()?;
             let res = contextra_bench::beir_eval::run_beir_eval(
                 temp_dir.path(),
                 &corpus,
@@ -913,7 +925,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 queries.len()
             );
 
-            let temp_dir = TempDir::new()?;
+            let temp_dir = bench_temp_dir()?;
             let res = contextra_bench::beir_eval::run_beir_eval(
                 temp_dir.path(),
                 &corpus,

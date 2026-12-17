@@ -21,26 +21,34 @@ use contextra_sys::{
     durable_flush_file, mmap_readonly, write_all_durable, DurableFile, SealedFile,
 };
 
-fn bench_durability_primitives(c: &mut Criterion) {
-    // PA-37: Gate und Messung müssen dasselbe Medium nutzen. Auf tmpfs oder ohne echten fsync
-    // bricht der Bench mit `INVALID` ab, statt Werte zu liefern.
-    let data_dir = match contextra_testkit::bench_support::bench_data_dir()
-        .and_then(|dir| contextra_testkit::bench_support::require_real_fsync_in(&dir).map(|()| dir))
-    {
-        Ok(dir) => dir,
-        Err(e) => {
-            let msg = e.to_string();
-            if msg.starts_with("INVALID") {
-                eprintln!("{msg}");
-            } else {
-                eprintln!("INVALID: {msg}");
+fn validated_data_dir() -> std::path::PathBuf {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        // PA-37 / B-1066: Gate und Messung müssen dasselbe Medium nutzen. Auf tmpfs oder ohne
+        // echten fsync bricht der Bench mit `INVALID` ab, statt Werte zu liefern.
+        match contextra_testkit::bench_support::bench_data_dir().and_then(|dir| {
+            contextra_testkit::bench_support::require_real_fsync_in(&dir).map(|()| dir)
+        }) {
+            Ok(dir) => dir,
+            Err(e) => {
+                let msg = e.to_string();
+                if msg.starts_with("INVALID") {
+                    eprintln!("{msg}");
+                } else {
+                    eprintln!("INVALID: {msg}");
+                }
+                // PA-37: Ungültiges Messmedium beendet den Lauf mit Code 2 (INVALID), statt
+                // falsche Werte zu messen; Bench-Code, kein Produktionspfad.
+                #[allow(clippy::exit)]
+                std::process::exit(2);
             }
-            // PA-37: Ungültiges Messmedium beendet den Lauf mit Code 2 (INVALID), statt
-            // falsche Werte zu messen; Bench-Code, kein Produktionspfad.
-            #[allow(clippy::exit)]
-            std::process::exit(2);
         }
-    };
+    })
+    .clone()
+}
+
+fn bench_durability_primitives(c: &mut Criterion) {
+    let data_dir = validated_data_dir();
     let mut group = c.benchmark_group("durability");
 
     let temp_dir = tempfile::tempdir_in(&data_dir).expect("tempdir im validierten Medium");
@@ -110,9 +118,10 @@ fn bench_durability_primitives(c: &mut Criterion) {
 }
 
 fn bench_mmap_primitives(c: &mut Criterion) {
+    let data_dir = validated_data_dir();
     let mut group = c.benchmark_group("mmap");
 
-    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let temp_dir = tempfile::tempdir_in(&data_dir).expect("tempdir im validierten Medium");
     let file_path = temp_dir.path().join("bench_mmap.bin");
 
     let data = vec![0x77u8; 64 * 1024];

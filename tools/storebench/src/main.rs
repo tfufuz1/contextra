@@ -154,28 +154,38 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         kind.as_str()
     );
 
-    let (rss_10k_mib, hwm_10k_mib) = match measure_rss_scale(
-        kind,
-        10_000.min(cfg.count),
-        cfg.seed,
-        cfg.dim,
-        cfg.repeats,
-        cfg.settle_secs,
-    ) {
-        Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
-        Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+    let (rss_10k_mib, hwm_10k_mib) = if cfg.count >= 10_000 {
+        match measure_rss_scale(
+            kind,
+            10_000,
+            cfg.seed,
+            cfg.dim,
+            cfg.repeats,
+            cfg.settle_secs,
+        ) {
+            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+            Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+        }
+    } else {
+        let r = Measured::from_reason(format!("Korpus hat nur {} Eintraege (< 10000)", cfg.count));
+        (r.clone(), r)
     };
 
-    let (rss_50k_mib, hwm_50k_mib) = match measure_rss_scale(
-        kind,
-        50_000.min(cfg.count),
-        cfg.seed,
-        cfg.dim,
-        cfg.repeats,
-        cfg.settle_secs,
-    ) {
-        Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
-        Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+    let (rss_50k_mib, hwm_50k_mib) = if cfg.count >= 50_000 {
+        match measure_rss_scale(
+            kind,
+            50_000,
+            cfg.seed,
+            cfg.dim,
+            cfg.repeats,
+            cfg.settle_secs,
+        ) {
+            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+            Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+        }
+    } else {
+        let r = Measured::from_reason(format!("Korpus hat nur {} Eintraege (< 50000)", cfg.count));
+        (r.clone(), r)
     };
 
     let hwm_50k_median = match &hwm_50k_mib {
@@ -188,22 +198,27 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         Ok(())
     };
 
-    let (rss_100k_mib, hwm_100k_mib) = match &mem_gate_100k {
-        Err(reason) => (
-            Measured::from_reason(reason.clone()),
-            Measured::from_reason(reason.clone()),
-        ),
-        Ok(()) => match measure_rss_scale(
-            kind,
-            cfg.count,
-            cfg.seed,
-            cfg.dim,
-            cfg.repeats,
-            cfg.settle_secs,
-        ) {
-            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
-            Err(e) => (Measured::failed(&e), Measured::failed(&e)),
-        },
+    let (rss_100k_mib, hwm_100k_mib) = if cfg.count < 100_000 {
+        let r = Measured::from_reason(format!("Korpus hat nur {} Eintraege (< 100000)", cfg.count));
+        (r.clone(), r)
+    } else {
+        match &mem_gate_100k {
+            Err(reason) => (
+                Measured::from_reason(reason.clone()),
+                Measured::from_reason(reason.clone()),
+            ),
+            Ok(()) => match measure_rss_scale(
+                kind,
+                cfg.count,
+                cfg.seed,
+                cfg.dim,
+                cfg.repeats,
+                cfg.settle_secs,
+            ) {
+                Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+                Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+            },
+        }
     };
 
     // Einmaliger Aufbau der DB für Kaltstart und Suche, gefolgt von Fail-fast-Konsistenzprüfung
@@ -579,7 +594,7 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                     measure_backend(BackendKind::Sqlite, &cfg),
                 )
             };
-            let rule_eval = evaluate_rule(&contextra_res, &sqlite_res);
+            let rule_eval = evaluate_rule(&contextra_res, &sqlite_res, cfg.repeats);
             let report = FullReport {
                 environment: env,
                 seed: cfg.seed,

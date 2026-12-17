@@ -707,6 +707,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn unlink_success_removes_file() {
         let d = tempfile::tempdir().unwrap();
         let dest = d.path().join("ok.hnsw");
@@ -789,6 +790,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn success_replaces_and_leaves_no_tmp() {
         let d = tempfile::tempdir().unwrap();
         let dest = d.path().join("a.hnsw");
@@ -799,6 +801,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn parallel_writers_do_not_collide() {
         let d = tempfile::tempdir().unwrap();
         let dest = d.path().join("p.hnsw");
@@ -822,6 +825,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS kill(pid, 0)")]
     fn sweep_removes_only_matching_stale_tmp() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join(".idx.hnsw.2147483647.0.tmp"), b"x").unwrap();
@@ -874,6 +878,7 @@ mod tests {
 
     /// Temp-Dateien laufender Prozesse sind womöglich mitten im Schreiben und bleiben liegen.
     #[cfg(unix)]
+    #[cfg_attr(miri, ignore = "requires OS kill(pid, 0)")]
     #[test]
     fn sweep_spares_live_writers() {
         let d = tempfile::tempdir().unwrap();
@@ -1047,6 +1052,7 @@ mod tests {
 
     /// Der Commit-Pfad reicht den Status in die Quittung durch.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn commit_receipt_carries_dir_sync_status() {
         let d = tempfile::tempdir().unwrap();
         let receipt = write_atomic_bytes(&d.path().join("r.hnsw"), b"R").unwrap();
@@ -1085,6 +1091,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS kill(pid, 0)")]
     fn sweep_skips_directories_and_symlinks() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir(d.path().join(".idx.hnsw.2147483647.1.tmp")).unwrap();
@@ -1104,6 +1111,7 @@ mod tests {
     /// Golden (I-21): beide Temp-Schemata bleiben bytegleich; `private` setzt 0600 schon an der
     /// Temp-Datei; das Aufräumen erfasst je Schema nur die eigenen Reste.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn write_atomic_private_sets_0600_and_scheme() {
         let d = tempfile::tempdir().unwrap();
         let pid = std::process::id();

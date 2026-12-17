@@ -120,6 +120,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn sync_dir_synced_or_unsupported() {
         let d = tempfile::tempdir().unwrap();
         let status = sync_dir(d.path()).unwrap();
@@ -130,6 +131,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn sync_dir_missing_dir_is_notfound() {
         let d = tempfile::tempdir().unwrap();
         let missing = d.path().join("fehlt");
@@ -141,6 +143,7 @@ mod tests {
 
     /// SYS-03: `NotFound` ist kein `fsync`-Fehler und bleibt wiederholbar.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn sync_dir_not_found_does_not_poison() {
         let d = tempfile::tempdir().unwrap();
         let state = DurabilityState::new();
@@ -155,6 +158,7 @@ mod tests {
 
     /// SYS-03/15: Nach einem `fsync`-Fehler ist der Zustand vergiftet, und der Fehler ist typisiert.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync on directory")]
     fn sync_failure_poisons_and_reports_poisoned_type() {
         let d = tempfile::tempdir().unwrap();
         let state = DurabilityState::new();

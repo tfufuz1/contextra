@@ -452,6 +452,27 @@ fn bench_range_scan(c: &mut Criterion) {
         });
     });
 
+    // B-1067: Gleiche Arbeit wie contextra_store_range_scan (kopierte Paare).
+    group.bench_function("redb_range_scan_copied", |b| {
+        b.iter(|| {
+            let read_txn = redb_db.begin_read().unwrap();
+            let table = read_txn.open_table(REDB_TABLE).unwrap();
+            let range = table
+                .range::<&[u8]>((
+                    Bound::Included(black_box(start_key.as_slice())),
+                    Bound::Excluded(black_box(end_key.as_slice())),
+                ))
+                .unwrap();
+
+            let mut out = Vec::new();
+            for item in range {
+                let (k, v) = item.unwrap();
+                out.push((k.value().to_vec(), v.value().to_vec()));
+            }
+            black_box(out);
+        });
+    });
+
     group.finish();
 }
 

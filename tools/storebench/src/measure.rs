@@ -76,18 +76,15 @@ pub struct RssSample {
     pub commits: usize,
     #[serde(default)]
     pub commits_per_sec: f64,
-    #[serde(default)]
-    pub fsync_count: u64,
 }
 
-/// Aufbau-Statistik (Commits/s, Aufbauzeit, fsync-Anzahl).
+/// Aufbau-Statistik (Commits/s, Aufbauzeit).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildStats {
     pub docs: usize,
     pub commits: usize,
     pub elapsed_secs: f64,
     pub commits_per_sec: f64,
-    pub fsync_count: u64,
     pub note: String,
 }
 
@@ -147,8 +144,6 @@ pub struct WriteSample {
     pub commits: usize,
     #[serde(default)]
     pub commits_per_sec: f64,
-    #[serde(default)]
-    pub fsync_count: u64,
 }
 
 /// Einzelmessung Löschnachweis.
@@ -341,7 +336,6 @@ pub fn read_proc_self_memory() -> Result<RssSample, ContextraError> {
         build_secs: 0.0,
         commits: 0,
         commits_per_sec: 0.0,
-        fsync_count: 0,
     })
 }
 
@@ -381,11 +375,7 @@ fn open_backend_dyn(
 
 /// Objektsichere Hilfsschnittstelle über `Backend`.
 pub trait DynBackend: Send + Sync {
-    fn insert_doc_dyn(
-        &self,
-        doc_key: &str,
-        chunks: &[ChunkInput],
-    ) -> Result<(), ContextraError>;
+    fn insert_doc_dyn(&self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError>;
     fn search_dyn(
         &self,
         text: Option<&str>,
@@ -398,11 +388,7 @@ pub trait DynBackend: Send + Sync {
 }
 
 impl<T: Backend + Sync + 'static> DynBackend for T {
-    fn insert_doc_dyn(
-        &self,
-        doc_key: &str,
-        chunks: &[ChunkInput],
-    ) -> Result<(), ContextraError> {
+    fn insert_doc_dyn(&self, doc_key: &str, chunks: &[ChunkInput]) -> Result<(), ContextraError> {
         self.insert_doc(doc_key, chunks)
     }
 
@@ -468,8 +454,6 @@ pub fn worker_rss(
     sample.build_secs = build_secs;
     sample.commits = count;
     sample.commits_per_sec = (count as f64) / build_secs;
-    // Einzel-upsert: 1 dauerhafter WAL-Commit (= 1 fsync/fdatasync) je Dokument; Batch-Pfad offen (B-751).
-    sample.fsync_count = u64::try_from(count).unwrap_or(u64::MAX);
     be.close_dyn()?;
     Ok(sample)
 }
@@ -772,7 +756,6 @@ pub fn worker_write(
         docs_per_sec: (count as f64) / elapsed_secs,
         commits: count,
         commits_per_sec: (count as f64) / elapsed_secs,
-        fsync_count: u64::try_from(count).unwrap_or(u64::MAX),
     })
 }
 
@@ -1096,8 +1079,7 @@ pub fn run_prepare_db(
         commits: sample.commits,
         elapsed_secs: sample.build_secs,
         commits_per_sec: sample.commits_per_sec,
-        fsync_count: sample.fsync_count,
-        note: "Einzel-upsert je Dokument (1 fsync/Commit); Batch-Pfad offen (B-751)".to_string(),
+        note: "Einzel-upsert je Dokument; Batch-Pfad offen (B-751)".to_string(),
     })
 }
 
@@ -1381,9 +1363,10 @@ pub fn measure_erasure(
             }
         };
         if s.control_hits == 0 {
-            let reason = "Positivkontrolle ohne Treffer: Der Byte-Scan findet auch nicht gelöschte \
+            let reason =
+                "Positivkontrolle ohne Treffer: Der Byte-Scan findet auch nicht gelöschte \
                           Daten nicht und belegt deshalb keine Löschung"
-                .to_string();
+                    .to_string();
             let evidence_dir = preserve_evidence_dir("erasure", tmp.path(), &reason);
             return Err(MeasureFailure {
                 reason,
@@ -1552,7 +1535,8 @@ pub fn measure_crash(
     })
 }
 
-/// Zählt Rust-Codezeilen unter einem Verzeichnis oder einer Datei.
+/// Zählt Produkt-Rust-Codezeilen unter einem Verzeichnis oder einer Datei (B-1104).
+/// Test- und Benchmark-Verzeichnisse (`tests/`, `benches/`) werden ausgeschlossen.
 pub fn count_rust_lines(path: &Path) -> usize {
     if path.is_file() {
         return std::fs::read_to_string(path)
@@ -1568,6 +1552,10 @@ pub fn count_rust_lines(path: &Path) -> usize {
         for entry in rd.flatten() {
             let p = entry.path();
             if p.is_dir() {
+                let dir_name = p.file_name().and_then(|n| n.to_str());
+                if matches!(dir_name, Some("tests" | "benches")) {
+                    continue;
+                }
                 stack.push(p);
             } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
                 total += std::fs::read_to_string(&p)
@@ -1610,11 +1598,7 @@ mod tests {
             })
         }
 
-        fn insert_doc(
-            &self,
-            doc_key: &str,
-            _chunks: &[ChunkInput],
-        ) -> Result<(), ContextraError> {
+        fn insert_doc(&self, doc_key: &str, _chunks: &[ChunkInput]) -> Result<(), ContextraError> {
             std::fs::write(self.dir.join(format!("{doc_key}.dat")), b"ok")?;
             Ok(())
         }
@@ -1883,7 +1867,11 @@ mod load_and_erasure_tests {
         let ok = summarize_load(vec![ms(5); 100], vec![ms(5); 100], Duration::from_secs(2));
         assert!(!ok.overloaded);
         assert_eq!(ok.p99_ms, Some(5.0));
-        let over = summarize_load(vec![ms(900); 100], vec![ms(25); 100], Duration::from_millis(2500));
+        let over = summarize_load(
+            vec![ms(900); 100],
+            vec![ms(25); 100],
+            Duration::from_millis(2500),
+        );
         assert!(over.overloaded);
         assert_eq!(over.p99_9_ms, None);
         assert_eq!(over.over_30ms, 100);
@@ -1906,7 +1894,25 @@ mod load_and_erasure_tests {
             let s = worker_erasure(kind, dir.path(), 4, 42, 0).unwrap();
             assert!(s.control_hits > 0, "{}: Scan ist blind", kind.as_str());
             assert_eq!(s.search_hits_after_restart, 0, "{}", kind.as_str());
-            println!("{}: hits={} control={}", kind.as_str(), s.hits, s.control_hits);
+            println!(
+                "{}: hits={} control={}",
+                kind.as_str(),
+                s.hits,
+                s.control_hits
+            );
         }
+    }
+
+    #[test]
+    fn b1104_count_rust_lines_skips_tests_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lib.rs"), "fn a() {}\nfn b() {}\n").unwrap();
+        let tests_dir = dir.path().join("tests");
+        std::fs::create_dir_all(&tests_dir).unwrap();
+        std::fs::write(tests_dir.join("big_test.rs"), "line\n".repeat(100)).unwrap();
+        let benches_dir = dir.path().join("benches");
+        std::fs::create_dir_all(&benches_dir).unwrap();
+        std::fs::write(benches_dir.join("bench.rs"), "line\n".repeat(50)).unwrap();
+        assert_eq!(count_rust_lines(dir.path()), 2);
     }
 }

@@ -1,0 +1,17 @@
+schritt,schluessel,wert
+harness_storebench,build_commits_per_sec,349.1
+harness_storebench,cold_start_total_ms,457.811
+harness_storebench,crash_acked,4795
+harness_storebench,crash_lost,0
+harness_storebench,crash_open_failures,0
+harness_storebench,crash_partial,0
+harness_storebench,erasure_hits,0.0
+harness_storebench,last_je_cpu_vor,0.04
+harness_storebench,load_over_30ms,0
+harness_storebench,load_overloaded,0
+harness_storebench,load_p99_9_ms,6.926
+harness_storebench,load_write_docs_per_sec,25.0
+harness_storebench,repeats,1
+harness_storebench,search_1t_p50_ms,3.285
+harness_storebench,swap_mb_vor,0
+harness_storebench,write_docs_per_sec,372.221
