@@ -10,23 +10,24 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-350` | P1 | `FlatIndex` (`src/flat.rs`) und `HnswIndex` im Profil `Micro`/`Edge` auf SQ8-in-RAM + Disk-`f32`-Rescoring aus `CSG2` umstellen (entfernt 146,5 MiB Dual-RAM bei 100k×384d). | `B-250` | `D-201` | Statisch geprüft |
+| `B-350` | P1 | `FlatIndex` (`src/flat.rs`) und `HnswIndex` in allen Profilen auf SQ8-in-RAM + `f32`-Nachbewertung über `RescoreReader` umstellen (entfernt 146,5 MiB Dual-RAM bei 100k×384d). | `B-250` | `D-201`, `D-207` | Statisch geprüft |
 | `B-351` | P2 | Kostenbasierter exakter SQ8-Bitmap-Scan (`|allowed| <= EXACT_SQ8_SCAN_THRESHOLD = 5_000`), ACORN-1 (2-Hop zur Suchzeit, 0 RAM-Aufschlag) / Build-Time-ACORN-γ (Query-`gamma` aus `ScopeConstraint` entfernen). | `B-350` | `D-202` | Soll |
 | `B-45d` | P3 | Suche in `FlatIndex`, `HnswIndex` und `FilteredIndex` (ACORN) kooperativ abbrechbar machen: `should_stop: &dyn Fn() -> bool`, geprüft alle `DEADLINE_CHECK_STRIDE = 64` Kandidaten. Liefert das bis dahin gültige Teilergebnis. Vertrag: Wurzel, `B-45`. | — | `D-186`, `D-204` | Soll |
 | `B-354` | P3 | RaBitQ (`src/quantize_rabitq.rs`, Feature `rabitq`, Default aus, wiederhergestellt aus `b792f7f32`) mit G3/G4-Gate messen: Recall-Verlust ≤ 0,01 bei ≥ 4× kleinerem RAM als SQ8 (SPEC Ring 0, 1.2), Baseline nur mit neuer Messung. | — | `D-200` | Soll |
-| `B-355` | P4 | DiskANN (Vamana, Quarantäne `restore/quarantine/10-katc-graph-vector/b792f7f32/…/diskann/`) zurückgestellt: eigenes On-Disk-Format und eigene Persistenz kollidieren mit `STORE_FORMAT = 8`/`CSG2` und `#![forbid(unsafe_code)]`; Wiederaufnahme nur über `CSG2`-Segmente und `contextra-sys`-mmap, Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-201` | Soll |
+| `B-355` | P4 | DiskANN (Vamana, Quarantäne `restore/quarantine/10-katc-graph-vector/b792f7f32/…/diskann/`) zurückgestellt: eigenes On-Disk-Format und eigene Persistenz kollidieren mit dem Store-Kern und `#![forbid(unsafe_code)]`; Wiederaufnahme nur als Index-Cache-Datei über den Store mit `O_DIRECT` (kein `mmap`), Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-207` | Soll |
 | `B-352` | P3 | `AdaptiveEfStateMachine` (`src/hnsw/adaptive_ef.rs`, derzeit `#[cfg(test)]`) hinter Feature `adaptive-ef` (Default aus) für G3-Schattenmessung freigeben. | `B-45d` | `D-195`, `D-200` | Statisch geprüft |
 | `B-44c` | P4 | `src/fixed_hasher.rs` durch `DetMap` ersetzen. | `B-44a` | `D-185` | Soll |
 | `B-53e` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt das entfernte Feature `ports-compat`. | — | `D-119` | Statisch geprüft |
+| `B-356` | P2 | Persistenz auf den Port `IndexCache` umstellen: SQ8-Codes und Graphtopologie als Bytes liefern, eigenen Dateischreibweg samt `mmap` und Kante zu `contextra-sys` entfernen. Der Graph speichert nur Slots, keine `doc_key` und keine Vektoren; zwei registrierte Locks statt neun. | `B-152`, `B-350` | `D-207` | Soll |
 
 ## Spezifikationen
 
-### `B-350`: SQ8-in-RAM + Disk-`f32`-Rescoring
+### `B-350`: SQ8-in-RAM + `f32`-Nachbewertung
 
 - **Befund (Statisch geprüft):** `FlatIndex::Page` (`src/flat.rs:149-155`) hält aktuell sowohl `codes: Vec<u8>` als auch `raw: Vec<f32>` im RAM.
 - **Umsetzung:**
-  1. In `FlatIndex` (und optionalem SQ8-Modus in `HnswIndex`) einen `RescoreReader`-Callback/Trait einführen, der Vollpräzisions-`f32`-Vektoren nur für die Top-`3·k` Kandidaten per `ChunkSlot` aus `CSG2` nachlädt.
-  2. Im Profil `Micro` und `Edge` wird `raw: Vec<f32>` im RAM-Index nicht mehr gehalten (`codes` + `Sq8Params` = ~38,1 MiB bei 100k×384d; in `Micro` ≤ 50k×384d ≈ 19,1 MiB).
+  1. In `FlatIndex` (und optionalem SQ8-Modus in `HnswIndex`) einen `RescoreReader`-Callback/Trait einführen, der Vollpräzisions-`f32`-Vektoren nur für die Top-`3·k` Kandidaten per `ChunkSlot` nachlädt. Die Quelle bleibt austauschbar: im alten Kern `CSG2`, im neuen der Log-Record (`B-356`).
+  2. In allen Profilen wird `raw: Vec<f32>` im RAM-Index nicht mehr gehalten (`codes` + `Sq8Params` = ~38,1 MiB bei 100k×384d; in `Micro` ≤ 50k×384d ≈ 19,1 MiB).
 - **Tests:** Recall@10-Differenztest gegen `baseline_recall.json` (Verlust `≤ 0,01` mit Rescoring) sowie RSS-Vergleichstest (Reduktion um > 60 % Vektor-RAM).
 
 ### `B-351`: SQ8-Crossover & ACORN-1 / Build-Time-ACORN-γ

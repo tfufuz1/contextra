@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-35` | P4 | Freigabe ab Release 1.1 (`E-9`, Feature `checkpoint` Default aus) erst nach: (1) Tombstone-Manifest-Restore-Sperre (verhindert Wiederbelebung gelöschter Daten), (2) `WitnessLayer::Checkpoints`-Scanner (`c1`–`c7`), (3) RAII-`CheckpointGuard` ohne blockierendes I/O bei Drop, (4) Verbot von Hardlink-Checkpoints im Profil `Regulated`. | `B-300` | `D-193`, `D-200` | Soll |
+| `B-35` | P4 | Freigabe ab Release 1.1 (`E-9`, Feature `checkpoint` Default aus) erst nach: (1) Tombstone-Manifest-Restore-Sperre (verhindert Wiederbelebung gelöschter Daten), (2) `WitnessLayer::Checkpoints`-Scanner (`c1`–`c7`), (3) RAII-`CheckpointGuard` ohne blockierendes I/O bei Drop, (4) Verbot von Hardlink-Checkpoints im Profil `Regulated`. | `B-300` | `D-193`, `D-200`, `D-207` | Soll |
 
 ## Spezifikationen
 
@@ -25,4 +25,5 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 ## Wissen für Änderungen
 
 - Keine Aktivierung in Release 1.0 (`D-193`).
+- Dieses Crate meint **Sicherungen**. Die Store-Checkpoints (`ckpt-<id>.cckp`, `D-207`) gehören `contextra-store`; eine Sicherung kopiert später einen solchen Checkpoint samt referenzierter Dateien und Löschliste.
 - Der vorhandene Klon erzeugt ohne vollständige Restore-Sperre keinen konformen Store.

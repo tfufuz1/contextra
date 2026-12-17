@@ -15,7 +15,7 @@ Im Audit der Robotik-Spezifikation wurden vier gravierende Korrektheits- und Sta
    - Läuft die P0-Hälfte durch *distinkte* P0-Ereignisse voll, blockiert `try_observe`/`ctx_try_observe` niemals (`INV-ROB-2` hat absoluten Vorrang), sondern liefert sofort `CTX_ERR_P0_OVERFLOW`, inkrementiert `p0_dropped_total` und feuert einen lock-freien Diagnose-Alarm.
 2. **Normative Viersäulen-Thread-Topologie (`D-198`):**
    - **Säule 1 (Steuerebenen-Ingest):** Lock-freie MPSC-Ringpuffer-Einreihung ohne Tokio-Betretung und ohne blockierenden Mutex (`p99,9 ≤ 100 µs`).
-   - **Säule 2 (Interne Tokio-I/O-Runtime):** Im Handle gekapselt (`1 / 2 / 4` Worker in Micro / Edge / Standard+Regulated) ausschließlich für WAL-Actor, Flush, Compaction und lokale HTTP-Embedder.
+   - **Säule 2 (Interne Tokio-I/O-Runtime):** Im Handle gekapselt (`1 / 2 / 4` Worker in Micro / Edge / Standard+Regulated) ausschließlich für Leerungs-Task, Fristen und (nur im alten Kern) Writer-Aktor, Flush und Compaction sowie lokale HTTP-Embedder.
    - **Säule 3 (Getrennter `ComputePool`):** Dedizierter Thread-Pool mit getrennten Semaphoren (`L1_PERMITS` vs. `L2_PERMITS`), angebunden per `tokio::sync::oneshot`. Kein Tokio-Worker führt CPU-Suche aus; kein Compute-Thread ruft `block_on` auf.
    - **Säule 4 (Kooperatives `DeadlineGuard`-Token):** Alle CPU-Suchschleifen (Text, Vektor, Relationen/Graph) prüfen alle `DEADLINE_CHECK_STRIDE = 64` [P] Knoten/Blöcke gegen `CLOCK_BOOTTIME` und liefern bei Ablauf Anytime-Teilergebnisse mit `deadline_hit = true`.
 3. **Gehärtete C-ABI (`contextra-ffi`, Ring 4, Release 1.1) & ROS-2-Brücke:**

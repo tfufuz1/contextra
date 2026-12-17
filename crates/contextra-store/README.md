@@ -1,20 +1,32 @@
 # contextra-store
 
-> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md) §5, [`D-207`](../../docs/entscheidungen/D-207-store-kern.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](BACKLOG.md).
 
-Persistentes LSM-Speichertriebwerk (Ring 1, Klasse B, `#![forbid(unsafe_code)]`). Verträge: SPEC §5, Zusammenfassung im Rustdoc von `src/lib.rs`.
+Eingebetteter, crash-sicherer Speicher (Ring 1, Klasse B, `#![forbid(unsafe_code)]`).
 
-## Schreibpfad
+## Zwei Kerne, ein Crate
+
+| | Alter Kern (heute aktiv) | Neuer Kern (Soll, `D-207`) |
+| --- | --- | --- |
+| Format | `STORE_FORMAT = 8` | Zielformat 9 |
+| Wahrheit | SSTables **und** `CSG2`-Segmente | ein anfügendes Wert-Log |
+| Veröffentlichung | Manifest und mehrere Dateien | Superblock mit zwei Plätzen |
+| Indizes | Teil der Wahrheit | ersetzbarer Cache |
+| Pflege | nur Korrekturen gegen Datenverlust | Wellen 0 bis 3, `B-527` bis `B-538` |
+
+Vom neuen Kern ist noch **kein Code** vorhanden. Alles Weitere auf dieser Seite beschreibt den alten Kern.
+
+## Schreibpfad (alter Kern)
 
 Einziger Produktionsschreibpfad ist `LsmStorage::submit_commit(CommitRequest)`:
 
-1. Der WAL-Writer-Aktor prüft die Anfrage und vergibt `CommitSeq` und `ChunkSlot`.
-2. Ein `MFW5`-Frame je Commit wird geschrieben und per `fsync` bestätigt.
+1. Der Writer-Aktor prüft die Anfrage und vergibt `CommitSeq` und `ChunkSlot`.
+2. Ein `MFW5`-Frame je Commit wird geschrieben und je Gruppe per `fdatasync` bestätigt.
 3. Der `CommitApplier` wendet den Commit auf die Sichten an, danach steigt `visible_seq`.
 
-Flush schreibt unveränderliche SSTables und `CSG2`-Segmente, das Manifest veröffentlicht sie atomar (`STORE_FORMAT = 8`, andere Formate werden abgelehnt).
+Flush schreibt unveränderliche SSTables und `CSG2`-Segmente, das Manifest verweist auf sie. Andere Formate als 8 werden abgelehnt.
 
-## Wiederherstellung nach Absturz
+## Wiederherstellung nach Absturz (alter Kern)
 
 Beim Öffnen entscheidet `src/lsm/recovery.rs` je Befund am WAL-Ende:
 
@@ -26,19 +38,19 @@ Beim Öffnen entscheidet `src/lsm/recovery.rs` je Befund am WAL-Ende:
 | Mehrdeutiger Rest | `WalTailPolicy`: `Quarantine` (Standard) oder `Fail` |
 | Schaden vor einem gültigen Frame | Öffnen schlägt mit `WalCorruption` fehl |
 
-## Module
+## Module (alter Kern)
 
-| Modul | Verantwortung |
-| --- | --- |
-| `lsm` | `LsmStorage`, Schreib-Aktor, Flush, Recovery, Segment-Merge |
-| `wal` | `MFW5`-Format, Reparatur |
-| `memtable`, `sstable` | Schlüssel-Wert-Pfad |
-| `csg2`, `segments`, `vis_table` | Segmentcontainer und Sichtbarkeit je Slot |
-| `manifest` | Veröffentlichung von Dateien, Formatprüfung |
-| `erasure` | Löschkern mit Lesesperre und physischem Entfernen |
-| `compaction` | Zusammenführen von SSTables |
-| `txn`, `sync`, `tenant_codec`, `key_source` | Transaktionsschicht, Lock-Fassade, Mandantenpräfix, Schlüsselquelle |
-| `io_seam` | Dateisystem-Naht für Absturztests |
+| Modul | Verantwortung | Im neuen Kern |
+| --- | --- | --- |
+| `lsm` | `LsmStorage`, Schreib-Aktor, Flush, Recovery, Segment-Merge | ersetzt |
+| `wal` | `MFW5`-Format, Reparatur | ersetzt |
+| `memtable`, `sstable` | Schlüssel-Wert-Pfad | ersetzt, S3-FIFO-Cache bleibt |
+| `csg2`, `segments`, `vis_table`, `time_index` | Segmentcontainer, Sichtbarkeit, Zeitindex | Index-Cache |
+| `manifest` | Veröffentlichung von Dateien, Formatprüfung | Superblock und Checkpoint |
+| `erasure` | Löschkern mit Lesesperre und physischem Entfernen | ein Löschlauf, Lesesperre bleibt |
+| `compaction` | Zusammenführen von SSTables | Umlagern |
+| `txn`, `tenant_codec` | Transaktionsschicht, Mandantenpräfix | entfällt |
+| `io_seam`, `budget`, `key_source`, `sync` | Dateisystem-Naht, Budget, Schlüsselquelle, Lock-Fassade | bleibt |
 
 ## Features
 
@@ -48,7 +60,9 @@ Beim Öffnen entscheidet `src/lsm/recovery.rs` je Befund am WAL-Ende:
 
 - Keine Vektor- oder Textlogik, keine Rechtsbegriffe, kein Netzwerk.
 - Beschädigte Daten werden erkannt, nicht repariert.
-- Garantien beim Löschen: SPEC §5.2. Stromausfall: `docs/entscheidungen/D-183-stromausfall-gate.md`.
+- Bekannte Schwäche: Das Manifest kann nach einem Absturz auf eine fehlende Datei zeigen; das Öffnen schlägt dann fehl (Backlog, „Durch `D-207` abgelöst“).
+- 100.000 Dokumente überschreiten derzeit das RAM-Budget.
+- Garantien beim Löschen: SPEC §9.2. Stromausfall: [`D-183`](../../docs/entscheidungen/D-183-stromausfall-gate.md).
 
 ## Tests
 

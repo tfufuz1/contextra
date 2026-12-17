@@ -12,6 +12,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-900` | P2 | Erasure-Conformance-Suite (`c1_idempotence` bis `c7_gate_respect`) für neue/wiederhergestellte Layer (`RelationIndex`, `GraphErasure`, `Checkpoints`) sowie Positiv-Kontroll-Test für zweistufiges `verify-erased` bereitstellen. | — | `D-200`, `D-203` | Soll |
 | `B-53k` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
+| `B-901` | P1 | Gemeinsamer Absturz-Rahmen für den Store-Kern: `FaultFs` (Kurzschreiben, `EIO`, `ENOSPC`, Sektor-Teilmengen, Umordnung bis zur nächsten Barriere), Simulationsuhr mit Sprüngen, Bestätigungsprotokoll außerhalb des Prüflings. | — | `D-183`, `D-207` | Soll |
 
 ## Spezifikationen
 

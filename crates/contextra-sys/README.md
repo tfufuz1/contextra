@@ -9,9 +9,11 @@ Betriebssystemnahe Dauerhaftigkeit für Contextra (Ring 0, neben `contextra-simd
 - Atomar und dauerhaft schreiben: Temp-Datei, `fsync`, `rename`, `fsync` des Verzeichnisses.
 - Append-Handle, das sich nach dem ersten Schreib- oder Sync-Fehler sperrt (`DurableFile`).
 - Verzeichnis-Sync und Verzeichnissperre.
-- Nur-Lese-Speicherabbildung (`mmap`).
+- Nur-Lese-Speicherabbildung (`mmap`), nur noch für das Opt-in in `contextra-vector`; entfällt mit `D-207`.
 - Eigentümer-Rechte (Unix `0600`, Windows-DACL).
 - Dateisystemklasse, RAM-Größe, FD-Limit, freier Platz.
+
+**Soll (`B-201`, `B-204`):** `O_DIRECT` mit ausgerichteten Puffern, `posix_fadvise`, Vorbelegung von Log-Segmenten.
 
 ## Reifegrad
 

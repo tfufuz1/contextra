@@ -1,6 +1,6 @@
 # D-183 — Stromausfall-Gate mit Verlustprüfung
 
-**Status:** Angenommen, umgesetzt bis auf die Release-Pipeline (`B-42`) · **SPEC:** §4 R-11, §8.8
+**Status:** Angenommen, revidiert 2026-12-17 (`D-207`). Für den alten Kern umgesetzt, für den neuen offen (`B-528`) · **SPEC:** §4 R-11, §5.5
 
 ## Kontext
 Das frühere Orakel in `crates/contextra-store/tests/core/crash_prefix_enumeration.rs` prüfte nur die *vorhandenen* Commits. Eine Recovery, die nach jedem Schnitt alles verwirft, hätte bestanden, ebenso ein Store, der sich nicht mehr öffnen lässt.
@@ -16,10 +16,16 @@ Mit dem neuen Orakel fiel sofort ein Fehler auf: Ein mitten im 24-Byte-Header ab
 6. CI fährt `p6_ci_*` (Header, Frame-Grenzen, je Frame Sync, Länge und Nutzdaten), die Release-Pipeline `p6_full_*`. Ohne grüne Vollmatrix gibt es kein Release.
 7. Rot-Probe (R-12): `p6_orakel_erkennt_verstoesse` belegt, dass verlorene, erfundene, halbe und still verworfene Commits erkannt werden.
 
-## Stand (2026-12-15)
+## Geltung für den neuen Kern (`D-207`, Soll)
+- Nr. 1, 3, 5, 6 und 7 gelten unverändert für `log-<id>.cseg`.
+- Nr. 2 vereinfacht sich: Es gibt keine `WalTailPolicy` mehr, sondern eine feste Regel. Nennt ein späterer Frame eine `durable_seq` ab der gesuchten `CommitSeq`, sind bestätigte Daten beschädigt und das Öffnen scheitert. Sonst ist es ein unbestätigter Abriss.
+- Nr. 4 entfällt: Der Segmentkopf liegt in einer eigenen, vorher gesicherten 4-KiB-Seite.
+- Neu hinzu kommen: Superblock-Plätze, Sektor-Teilmengen einer Gruppe (Umordnung), LazyFS mit mindestens 3.500 Bestätigungen und `dm-log-writes`. Vor der Feldfreigabe folgen 1.000 harte Stromtrennungen auf R0 und R2.
+
+## Stand des alten Kerns (2026-12-15)
 - Vollmatrix grün (**Verifiziert**): alle fünf Varianten (`single_op`, `batch`, `group_commit`, `segment_rollover`, `aead`). Laufzeit je 1 bis 3 Minuten, `aead` rund 10 Minuten.
 - CI-Stichprobe in allen fünf Varianten grün (**Verifiziert**), vor der Korrektur in allen fünf rot.
 
 ## Grenzen
 - Geht der Sektor mit dem Header verloren, während spätere Frame-Sektoren geschrieben sind, verweigert der Store das Öffnen, obwohl kein Commit bestätigt war (`B-52`). Das ist fail-closed, aber kein selbsttätiger Wiederanlauf.
-- Umgeordnete Sektoren im Allgemeinen und Geräte, die `fsync` falsch bestätigen, bildet das Gate nicht ab. Das deckt nur ein Test mit echter Stromtrennung auf Zielhardware ab (**Ungeprüft**).
+- Im alten Kern: Umgeordnete Sektoren im Allgemeinen und Geräte, die `fsync` falsch bestätigen, bildet das Gate nicht ab. Das deckt nur ein Test mit echter Stromtrennung auf Zielhardware ab (**Ungeprüft**).

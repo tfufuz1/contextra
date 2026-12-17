@@ -1,6 +1,6 @@
 # D-199 — Lebenszyklus, geordnetes Herunterfahren und Fassaden-Schnitt
 
-**Status:** Angenommen, 2026-12-15, Umsetzung `B-46` · **Ergänzt:** `D-187`, `D-192` · **SPEC:** §6.2, §8.3, §8.7
+**Status:** Angenommen, 2026-12-15, revidiert 2026-12-17 (`D-207`), Umsetzung `B-46` · **Ergänzt:** `D-187`, `D-192` · **SPEC:** §5.5, §8.2, §9.3
 
 ## Kontext
 `prepare_shutdown` ist in SPEC §8.7, `D-190` (`ctx_prepare_shutdown`) und `B-46` gefordert, aber die Zustandsmaschine beim Herunterfahren, das Verhalten laufender Compaction- und HNSW-Läufe, der Abschluss offener Tickets bei `close()` sowie der Rückgabetyp sind nicht festgelegt.
@@ -18,7 +18,7 @@ Zugleich begrenzt `crates/contextra/tests/api_surface.rs` die Zahl öffentlicher
 2. **`Contextra::prepare_shutdown(&self, budget: Duration) -> Result<ShutdownReport, ContextraError>`:**
    - Schaltet `LifecycleState` atomar von `Running` auf `Draining`. In `Draining` ist der Aufruf idempotent; in `Closed` liefert er `Err(ContextraError::Closed)`.
    - Lehnt neue `try_observe`-Aufrufe sofort mit `Rejected(ObserveRejectReason::ShuttingDown)` ab.
-   - Setzt ein kooperatives Abbruchflag für Hintergrund-Compaction (`CompactionEngine` prüft am `yield_threshold`) und den HNSW-Hintergrundbau; unfertige Dateien in `staging/` werden beim nächsten Öffnen nach `D-182` folgenlos verworfen.
+   - Setzt ein kooperatives Abbruchflag für Hintergrund-Compaction (`CompactionEngine` prüft am `yield_threshold`) und den HNSW-Hintergrundbau; unfertige Dateien sind unveröffentlicht und werden beim nächsten Öffnen folgenlos entfernt (`D-207`).
    - Leert die Beobachtungs-Warteschlange in strikter Prioritätsfolge `P0 -> P1 -> P2 -> P3`, bis sie leer ist oder `budget` (auf `Clock::monotonic_nanos`) abläuft.
    - Liefert `#[non_exhaustive] pub struct ShutdownReport { pub drained: u64, pub remaining_by_priority: [u64; 4], pub background_stopped: bool, pub deadline_hit: bool }`.
 3. **`Contextra::close(self) -> Result<(), ContextraError>`:**
@@ -29,6 +29,8 @@ Zugleich begrenzt `crates/contextra/tests/api_surface.rs` die Zahl öffentlicher
    - `Contextra` erhält eine einzige Methode `pub fn observations(&self) -> ObservationHandle<'_>`.
    - `ObservationHandle<'_>` bündelt `try_observe`, `observe_durable`, `flush`, `erase_source` und `set_retention_pin`.
    - `crates/contextra/src/lib.rs` wächst für 1.0 und 1.1 nur um `search_within`, `recall_within`, `observations`, `prepare_shutdown` und `change_passphrase` (14 + 5 = 19 ≤ 20; `compact_now` ergibt 20 ≤ 20). `wal_repair` wird wie `wal_inspect` als freie Funktion in `crates/contextra/src/wal.rs` exportiert.
+
+5. **Anteil des Stores (`D-207`):** Der Store hat eigene Threads statt Tokio-Tasks. Er sichert die letzte Gruppe, schreibt bei ausreichendem Budget einen Checkpoint und markiert zuletzt den Superblock als sauber geschlossen. Läuft das Budget ab, fehlt nur diese Markierung, und das nächste Öffnen spielt das Log nach. `close()` wartet auf beide Threads, bevor `LOCK` freigegeben wird.
 
 ## Konsequenzen
 - `api_surface.rs` bleibt unter der 20-Methoden-Schranke ohne Aufweichung von `I-FAS-2`.

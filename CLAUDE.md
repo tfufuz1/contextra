@@ -20,13 +20,13 @@ Wer hier arbeitet, entscheidet selbst, wenn es dem Produkt hilft. Das gilt auch 
 
 Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 
-1. [`docs/SPEC.md`](docs/SPEC.md) (v8.0) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (Dual-Purpose: DSGVO-RAG + Physical AI auf einem Kern).
-2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 19) — Index, eine Datei je Entscheidung ab `D-180` bis `D-204` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
+1. [`docs/SPEC.md`](docs/SPEC.md) (v10.0) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (Dual-Purpose: DSGVO-RAG + Physical AI auf einem Kern).
+2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 20) — Index, eine Datei je Entscheidung ab `D-180` bis `D-207` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
 3. [`capabilities.toml`](capabilities.toml) — Ringe und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
 4. `BACKLOG.md` je Crate — offene Arbeit dieses Crates; [`BACKLOG.md`](BACKLOG.md) der Wurzel — Regeln, Verträge über mehrere Crates (`D-194`). Keine `PLAN.md` oder `HANDOFF.md`.
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
 6. Beschreibend: `README.md` (Wurzel und je Crate), `tools/README.md`.
-7. Informativ: `docs/physical-ai/` (historische Recherchen & Audit-Vorlagen, vollständig in `docs/SPEC.md` v8.0 konsolidiert), `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
+7. Informativ: `docs/physical-ai/` (historische Recherchen & Audit-Vorlagen, vollständig in `docs/SPEC.md` konsolidiert), `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
 
 **Aktualisierungsregel:** Keine neuen `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen. Offene Arbeit gehört ausschließlich in die `BACKLOG.md` des betroffenen Crates. Nach Änderungen an `Cargo.toml` oder `capabilities.toml` immer `python3 tools/extract/generate_workspace_map.py` ausführen.
 
@@ -75,7 +75,10 @@ Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-b
 ## Architektur (Kurzfassung)
 
 - **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys`, `contextra-simd` (und ab 1.1 `contextra-ffi`).
-- **Schreib- und Speicherpfad (`SPEC §5`, `D-201`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `ChunkSlot`, `VisTable`, `CSG2`-Segmente, `STORE_FORMAT = 8`; kein 2PC/`TxBuffer`/SSI). Standard-Lesepfad wird `O_DIRECT` + S3-FIFO (`D-196`).
+- **Speicherkern (`SPEC §5`, `D-207`):** Zwei Kerne unterscheiden.
+  - **Ist (alter Kern, `STORE_FORMAT = 8`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `CSG2`-Segmente). Nur noch Korrekturen gegen Datenverlust, keine neuen Funktionen und keine Formatänderung.
+  - **Soll (neuer Kern, Zielformat 9):** ein Wert-Log als einzige Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Suchindizes als ersetzbarer Cache, kein `tokio` im Store. Byte-Layouts und Signaturen nur nach `D-207` Abschnitt 3; Abweichungen zuerst dort ändern. Vor dem ersten Produktions-Commit müssen M1, M3, M4, M5 und M7 vorliegen.
+  - Lesepfad: `O_DIRECT` + S3-FIFO (`D-196`), kein `mmap`.
 - **Dual-Purpose & EPAG (`SPEC §2–§8`, `D-180`, `D-200`):** B2B-DSGVO-RAG und Physical AI teilen sich denselben Kern über vier kanonische Nähte (`CommitApplier`+`_ctx.`, `QueryScope`+`SearchBudget`, `ErasureLayer`+`LayerScanner`, `I-FAS-2`-Sub-Handles). Historische Algorithmen werden strikt per EPAG wiederhergestellt; adaptive Module (`contextra-adapt`, 1.2) unterliegen der Schattenpflicht (`INV-ROB-8`).
 - **Löschsemantik (`D-01`, `D-34`, `D-158`, `D-203`):** `delete` ist überall (Rust-API, MCP, künftig CLI) logisches Ausblenden (`Retired`); physische Bereinigung erfolgt über `erase(…, Purged)` (CLI: `contextra erase --stage purged`; der 0.x-Befehl `contextra delete` wird vor 1.0 als eindeutiges `contextra erase` vereinheitlicht). Kombiniert mit getrenntem Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`) und zweistufigem `verify-erased`; `LegalHold` → `Restricted` + `Hold-DEK`. Garantiegrenze nach `SPEC §9.2` beachten.
 
@@ -84,7 +87,7 @@ Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-b
 - Kein `unwrap`/`expect`/`panic!`/`todo!`/`unreachable!`/Indexierung per `[]` im Produktionscode (`-F` verbietet auch `#[allow]`).
 - `unsafe` nur in `contextra-sys` und `contextra-simd`, jeder Block mit `// SAFETY:`.
 - Determinismus: Zeit nur über `Clock`, Zufall über `Rng`, kein `std::env::var` in Kernlogik, kein `std::collections::HashMap`/`HashSet` in Entscheidungslogik.
-- Kein `.await` unter synchronem Lock; Store-Lock-Rangordnung nach `SPEC §4 R-5`.
+- Kein `.await` unter synchronem Lock; Lock-Rangordnung nach `SPEC §4 R-5` (im neuen Kern als Typparameter).
 - Neue `ContextraError`-Varianten nur am Ende anhängen (`size_of <= 24`).
 - Test-Features (`test-hooks`, `fault-injection`, `memory-only-storage`, `test-utils`) dürfen nie in den Release-Abhängigkeitsbaum von `contextra` gelangen.
 - Jedes neue Gate einmal absichtlich rot laufen lassen (`R-12`).

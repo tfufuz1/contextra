@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 19 (synchronisiert mit SPEC v8.0)
+# Contextra – Entscheidungsregister Rev. 20 (synchronisiert mit SPEC v10.0)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-200`.
 
@@ -6,9 +6,9 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | --- | --- |
 | [`D-180`](entscheidungen/D-180-physical-ai.md) | Dual-Purpose-Architektur: DSGVO-RAG und Physical AI auf einem Kern |
 | [`D-181`](entscheidungen/D-181-entscheidungsregister.md) | Entscheidungsregister als Einzeldokumente |
-| [`D-182`](entscheidungen/D-182-publikationsprotokoll.md) | Publikation und Aufräumen von Segmentdateien |
+| [`D-182`](entscheidungen/D-182-publikationsprotokoll.md) | Publikation und Aufräumen von Segmentdateien (nur alter Kern, ersetzt durch `D-207`) |
 | [`D-183`](entscheidungen/D-183-stromausfall-gate.md) | Stromausfall-Gate mit Verlustprüfung |
-| [`D-184`](entscheidungen/D-184-kaltstart-und-speicher.md) | Kaltstart und Speicherspitze: messen, dann Rebuild entfernen |
+| [`D-184`](entscheidungen/D-184-kaltstart-und-speicher.md) | Kaltstart und Speicherspitze: messen, dann Vollscan entfernen |
 | [`D-185`](entscheidungen/D-185-deterministisches-hashing.md) | Deterministisches Hashing |
 | [`D-186`](entscheidungen/D-186-frist-und-anytime.md) | Frist und Anytime-Antwort an Lese-APIs |
 | [`D-187`](entscheidungen/D-187-beobachtungs-warteschlange.md) | Nicht blockierende Beobachtungs-Warteschlange |
@@ -31,11 +31,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-204`](entscheidungen/D-204-adaptive-regelung-und-ffi-haertung.md) | Korrigierte Adaptive Regelung, Thread-Topologie, P0-Coalescing und gehärtete C-ABI |
 | [`D-205`](entscheidungen/D-205-relationen-in-der-engine.md) | Relationen, Ableitungskaskade und Pfadsuche in der Engine |
 | [`D-206`](entscheidungen/D-206-types-spec-angleichung.md) | Angleichung SPEC und `contextra-types` (DocId, Fehlerklassen, Fusionsgewichte, StepFloor) |
+| [`D-207`](entscheidungen/D-207-store-kern.md) | **Speicherkern:** ein Wert-Log als Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Indizes als Cache |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-206.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-208.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.

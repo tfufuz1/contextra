@@ -17,7 +17,8 @@ Verbindet Store, Vektor- und Textindex zu Dokumentoperationen, Suche und Löschu
 ## Grenzen
 
 - Abhängig von `types`, `ports`, `store`, `vector`, `text`, `crypto`. Kein `contextra-graph`, kein HTTP.
-- Der Kaltstart liest die Datensätze beim Öffnen vollständig ein (`D-184`, `B-43`).
+- Der Kaltstart liest die Datensätze beim Öffnen vollständig ein (`D-184`). Der Index-Cache aus `D-207` ersetzt das (`B-43e`).
+- Die Umstellung auf den neuen Store-Kern ist geplant (`B-713`).
 - `test-utils` ist ein reiner Testschalter.
 
 ## Beispiel

@@ -21,7 +21,8 @@ Der Baustein kann isoliert in beliebigen Rust-Systemen als eigenständige Vektor
 ## Features
 
 - `default = []`
-- `mmap` (Opt-in): Snapshot-Zugriff per Memory-Mapping über `contextra-sys`.
+- `mmap` (Opt-in): Snapshot-Zugriff per Memory-Mapping über `contextra-sys`. Entfällt mit dem neuen Store-Kern (`B-356`, `D-207`).
+- `rabitq` (Opt-in, 1.2): RaBitQ-Quantisierer, noch ohne Messung.
 
 ## Lesepfad und Speichergrenzen (`D-174`)
 
@@ -30,6 +31,8 @@ S3-FIFO). Das Byte-Budget je geladener Datei steht in `HnswConfig::block_cache_b
 (Standard 64 MiB, `0` schaltet den Cache ab); jeder Block wird mit 128 Byte Verwaltung angerechnet.
 `MmapIndex::cache_stats()` meldet Belegung, Treffer und Verdrängungen. Lesefehler werden
 weitergereicht und nicht gecacht.
+
+**Soll (`D-207`, `B-350`, `B-356`):** Im RAM liegen nur SQ8-Codes und Graphtopologie. `f32` steht genau einmal auf der Platte, im Log-Record des Stores. Dateien schreibt nur noch der Store.
 
 ## Flat-Schwelle
 

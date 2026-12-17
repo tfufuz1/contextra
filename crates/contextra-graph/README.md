@@ -18,8 +18,7 @@ Der Baustein kann für Graph-Algorithmen und semantische Relationen eingesetzt w
 
 ## Features
 - `default = []`
-- `docid-128`: 128-Bit-`DocId` (weitergereicht an `contextra-types`).
-- `graph-connectivity-health`: Perkolations- und Resilienzmetriken für Netze.
+- `edge-reinforcement`, `hyperedges`, `session-dag`, `percolation`: wiederhergestellte Bausteine, Vorgabe aus.
 - `test-utils`: exportiert `test_doubles`; nicht für den Produktionspfad.
 - `types-compat`, `ports-compat`: leere Kompatibilitäts-Aliase.
 

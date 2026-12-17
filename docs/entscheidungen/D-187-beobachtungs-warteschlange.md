@@ -1,6 +1,6 @@
 # D-187 — Nicht blockierende Beobachtungs-Warteschlange
 
-**Status:** Angenommen, revidiert 2026-12-16 (`D-204`), Umsetzung `B-46` · **SPEC:** §8.2
+**Status:** Angenommen, revidiert 2026-12-16 (`D-204`) und 2026-12-17 (`D-207`), Umsetzung `B-46` · **SPEC:** §8.2
 
 ## Kontext
 Ein Schreibaufruf wartet heute auf Budget bis `write_deadline`, auf `fsync` und auf Sichtbarkeit. Die interne Writer-Queue fasst 1.024 Befehle (**Statisch geprüft**). Für einen Roboterprozess ist das zu lang.
@@ -27,6 +27,7 @@ Die v8 fordert, Ereignisse der Stufe P0 „nie zu verwerfen“. Mit endlichem Sp
 8. Der Leerungs-Task ruft **nie** einen Embedder auf, sonst hielte ein langsames Netz auch P0 auf. `Observation` nimmt wahlweise einen fertigen Vektor. Ohne ihn ist sie sofort über Text auffindbar, der Vektor wird im Hintergrund nachgetragen (`B-36`).
 9. P0 überholt. `CommitSeq` gibt deshalb die Reihenfolge der Speicherung an, nicht die des Eintreffens. Dafür gilt `mono_ns` (`D-188`). Über Neustarts hinweg gibt es keine Vertauschung, denn die Warteschlange überlebt keinen Prozess.
 10. Geordnetes Leeren beim Herunterfahren über `prepare_shutdown` regelt `D-199`.
+11. **Schreibspuren im Store (`D-207`):** Der Leerungs-Task gibt die Stufe als `Lane` an den Store weiter. Dort wird P0 sofort geschrieben, P1 bis P3 werden gesammelt; ein Achtel jeder Gruppe ist für niedrigere Spuren reserviert. Jeder Stapel trägt einen `IdempotencyKey`. Nach `DurabilityOutcomeUnknown` darf der Task nach kaltem Neuladen **mit demselben Schlüssel** wiederholen; Nr. 7 gilt für den alten Kern weiter.
 
 ## Konsequenzen
 Bei Stromausfall gehen angenommene, noch nicht dauerhafte Beobachtungen verloren. Wer das nicht duldet, nutzt `observe_durable` mit Frist. Habituation und Ratenbegrenzung kommen nach 1.0 (`D-180`).

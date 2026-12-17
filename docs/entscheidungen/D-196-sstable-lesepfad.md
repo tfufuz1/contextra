@@ -1,9 +1,9 @@
 # D-196 — Einheitlicher Lesepfad: `O_DIRECT` + S3-FIFO statt `mmap` und SIEVE
 
-**Status:** Angenommen, revidiert 2026-12-16, Umsetzung `B-501` · **Ergänzt:** `D-174`, `D-201` · **SPEC:** §5.1, §5.4
+**Status:** Angenommen, bestätigt und geschärft 2026-12-17 (`D-207`), Umsetzung `B-531` · **Ergänzt:** `D-174`, `D-201` · **SPEC:** §5.7
 
 ## Kontext
-Im aktuellen `HEAD` bildet `BlockSource::open` (`crates/contextra-store/src/sstable/reader.rs`) SSTables auf dem echten Dateisystem immer per `mmap` ab (`BlockSource::Mapped`), während `BlockCacheShard` den nicht scan-resistenten Algorithmus `SieveCacheBackend` nutzt (**Statisch geprüft**). Zwei Linux-Spezifika machen sowohl `mmap` als auch gepuffertes `pread` problematisch:
+Am HEAD liest der Store gepuffert per `pread` (`use_mmap = false` ist Vorgabe) über `S3FifoCacheBackend`; `O_DIRECT` fehlt (**Statisch geprüft**). Früher waren `mmap` und SIEVE aktiv. Drei Gründe sprechen gegen `mmap`, gepuffertes Lesen und SIEVE:
 1. `mmap` führt bei I/O-Fehlern oder `ENOSPC` zu `SIGBUS` (Prozessabbruch), verhindert unter Windows das Löschen abgebildeter Dateien (`Purged`) und entzieht sich dem RSS-Budget.
 2. Selbst reguläres gepuffertes `pread()` lädt jeden Block in den Linux Page Cache. In `cgroup v2` zählt der Page Cache voll gegen `memory.current`, und auf Unified-Memory-Systemen (NVIDIA Jetson Orin UMA) verdrängt Doppelpufferung (Kernel Page Cache + User-Space-Cache) unmittelbar GPU-Speicher von CUDA/TensorRT.
 3. SIEVE (NSDI 2024) ist in Storage-Block-Cache-Workloads nicht scan-resistent: sequenzielle Compaction- oder `verify-erased`-Scans verdrängen heiße Blöcke. S3-FIFO (SOSP 2023) filtert One-Hit-Wonders und Scan-Bursts über eine kleine Eingangs-FIFO-Queue (~10 % Kapazität) ab.
@@ -14,10 +14,14 @@ Im aktuellen `HEAD` bildet `BlockSource::open` (`crates/contextra-store/src/ssta
 - **C: `O_DIRECT` (4-KiB-aligned) + S3-FIFO als einziger Standard-Block-Cache + `POSIX_FADV_DONTNEED` nach sequenziellen Writes/Scans.** Gewählt.
 
 ## Entscheidung
-1. **Standard-Lesepfad:** SSTables und `CSG2`-Segmente werden auf `ext4`/`XFS` standardmäßig mit **`O_DIRECT`** (4-KiB-ausgerichtete Blöcke und Puffer in `contextra-sys`) geöffnet und über einen **S3-FIFO-Block-Cache** bedient (`SieveCacheBackend` wird durch S3-FIFO ersetzt).
-2. **Expliziter Fallback:** Fehlt `O_DIRECT`-Unterstützung (z. B. Test-VFS, Miri, spezielle Dateisysteme in `Standard`), greift ein explizit gemeldeter Fallback auf `pread` (`read_at`) mit `POSIX_FADV_RANDOM`.
-3. **Page-Cache-Hygiene:** Nach jedem `fsync`/`fdatasync` einer neuen SSTable/`CSG2` (Flush/Compaction) sowie nach sequenziellen `verify-erased`-Scans werden saubere, seitenausgerichtete Bereiche per `posix_fadvise(..., POSIX_FADV_DONTNEED)` sofort freigegeben.
-4. **`mmap` nur als Opt-in-Schalter:** `LsmConfig::use_mmap` hat Vorgabe `false` und ist in `Micro`, `Regulated` und unter Windows fail-closed verboten (`INV-CFG-1`, `D-192`).
+1. **Standard-Lesepfad:** Alle versiegelten Dateien werden auf `ext4`/`XFS` mit **`O_DIRECT`** (4-KiB-ausgerichtete Blöcke und Puffer aus `contextra-sys`) gelesen und über einen **S3-FIFO-Cache** bedient. Der Cache hält die Bytes wie auf der Platte, also bei Verschlüsselung das Chiffrat.
+2. **Aktives Log:** Es wird gepuffert mit `pwrite` geschrieben und mit `fdatasync` gesichert. Nach dem Versiegeln gibt `POSIX_FADV_DONTNEED` den Bereich frei. Höchstens ein Segment liegt damit im Page Cache.
+3. **Gemeldeter Rückfall:** Fehlt `O_DIRECT` (Test-Dateisystem, Miri, besondere Dateisysteme in `Standard`), greift `pread` mit `POSIX_FADV_RANDOM`; `doctor` und `OpenReport` nennen es.
+4. **`mmap` gibt es nicht**, auch nicht als Schalter. `LsmConfig::use_mmap` verschwindet mit dem alten Kern.
+5. **Große Records (> 64 KiB)** umgehen den Cache und landen direkt im Puffer des Aufrufers.
+6. Derselbe Lesepfad dient dem kalten Neuladen nach einem Sync-Fehler, weil er am Page Cache vorbeigeht.
+
+**Kippbedingung (M5):** Ist das Lesen mit `O_DIRECT` auf NVMe **und** eMMC im p99 mehr als 1,3-mal langsamer als gepuffert mit `fadvise`, wird der Lesepfad neu entschieden. Ist `O_DIRECT` beim Anhängen nicht langsamer, wechselt auch das Log. Das Format ändert sich in keinem Fall.
 
 ## Abnahme
-Test: Mit Vorgabe ist keine SSTable/`CSG2` per `mmap` abgebildet; `O_DIRECT` ist auf `ext4` aktiv; S3-FIFO widersteht einem sequenziellen Vollscan ohne Verlust heißer Blöcke (Differenz-/Regressionstest); R1/R2-Vorher/Nachher-Messung (p95, Kaltstart, RSS) liegt vor.
+`O_DIRECT` ist auf `ext4` für alle versiegelten Dateien aktiv; keine Datei ist per `mmap` abgebildet; S3-FIFO übersteht einen sequenziellen Vollscan ohne Verlust heißer Blöcke; 30 min Mischlast auf R2: `memory.stat` `file` ≤ 2 · `LOG_SEGMENT_BYTES` + 16 MiB; Messung auf R1 und R2 (p95, Kaltstart, RSS) liegt vor.

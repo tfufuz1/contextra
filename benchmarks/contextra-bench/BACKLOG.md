@@ -12,6 +12,12 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-43a` | P1 | **Stand:** Code erledigt, Tests grün (`cargo test -p contextra-bench`, 25 Unit- und Smoke-Tests), Clippy `--all-targets` grün, Zero-Panic-Clippy (`--lib --bins`, `-F`) grün. Neu: `--mit-wal-rest` (Build ohne `close()`), Sidecar `r1_build.json`, WAL-Bytes vor Öffnen, RSS nach Öffnen, Ingest und `--queries` (Standard 1.000). **Offen:** Messlauf mit 100.000 Chunks. Bisher gab es nur den Rauchtest mit 200 Chunks; der Speicher des Entwicklungsrechners reichte für den 100k-Lauf nicht zuverlässig (`iso.sh`-Schwelle 2.500 MiB frei, oft 2.0–2.7 GiB). Danach: `B-43d` und `B-43e` entscheiden. | — | `D-184` | Ungeprüft |
 | `B-34` | P1 | Lauf auf dem Referenzgerät R1 (der Entwicklungsrechner hat dessen Eckdaten: 4C/8T, 9 GB, ext4; andere Programme vorher schließen): `cargo build --release --locked -p contextra-bench --bin r1-measure && target/release/r1-measure --data-dir <ext4-Pfad> --r1-bestaetigt`. Zielwerte: SPEC §7. Bis dahin **Ungeprüft auf R1**. | — | `D-153` | Ungeprüft |
+| `B-1060` | P1 | **M1** Schreibverstärkung: alter Kern, `redb` und ein Testprogramm mit dem Schreibmuster des neuen Logs, mit und ohne Nullung; `/proc/diskstats` und SMART; NVMe und eMMC. | — | `D-207` | Soll |
+| `B-1061` | P1 | **M3** HEAD gegen `redb` neu messen: Punktlesen, fehlende Schlüssel, Scan 500 und 10.000, Wiederanlauf mit 1 Mio. Schlüsseln. | — | `D-207` | Ungeprüft |
+| `B-1062` | P1 | **M4** RAM-Bilanz je Pool bei 10.000, 50.000 und 100.000 Dokumenten (`smaps_rollup`, DHAT) und Anteil, der ohne Formatbruch behebbar ist. | — | `D-207` | Ungeprüft |
+| `B-1063` | P1 | **M7** Wo bleibt die Öffnungszeit? Spans bei 10.000, 30.000 und 100.000 Dokumenten, mit und ohne Log-Rest. | — | `D-184`, `D-207` | Ungeprüft |
+| `B-1064` | P1 | **M5** `O_DIRECT` gegen gepuffert mit `fadvise`: Punktlesen, 30 Records Nachbewertung, Log-Anhängen; NVMe, eMMC, Jetson mit GPU-Last. | `B-201` | `D-196`, `D-207` | Ungeprüft |
+| `B-1065` | P4 | **M6** Allokator: `glibc`, `glibc` mit zwei Arenen, `mimalloc`, je 3 × 30 min. | `B-537` | `D-207` | Ungeprüft |
 
 ## Wissen für Änderungen
 
@@ -30,11 +36,4 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - `idle_does_not_terminate` (`tests.rs`) ist grün und aussagekräftig (120 s pausierte Uhr, danach `ping`, EOF über `shutdown`). Bei scheinbarem Hänger zuerst Cargo-Lock und `/tmp`-Platz prüfen, nicht den Server.
 - Lokale Läufe einzeln über `tools/cc/iso.sh` starten. `/tmp` ist ein tmpfs und zählt als RAM: keine Cargo-Targets und keine großen Testdaten dort ablegen.
 
-**`RESERVE` und WAL-`ENOSPC` (`D-98`, `D-176`, umgesetzt in `713d3ad6c`)** — Invarianten, die bei Änderungen an `crates/contextra-store/src/lsm/{actor,reserve,flush,recovery}.rs` erhalten bleiben müssen:
-
-- `LsmConfig::erase_reserve_bytes` ist Default `0` (aus). Nur `ContextraBuilder::with_erase_reserve(true)` schaltet 128 MiB ein; die CLI (`commands.rs`, `mcp.rs`) tut das. Neue Einstiegspunkte des Produkt-Binarys müssen es ebenfalls aufrufen. Tests setzen kleine Werte (`wal_reserve.rs`: 4 KiB).
-- Der Writer-Aktor sichert den Platz **vor** `admit_request` (`ensure_wal_space`): So gibt es bei ENOSPC nichts zurückzurollen und die Absage `Rejected(ReadOnlyDegraded)` ist wahr. Nicht hinter die Zulassung verschieben.
-- `prepare_segment_rotation` behält ein vorgefülltes Segment ohne Header bei. Sonst bliebe ein unbeschriebenes, nicht letztes Segment zurück, das die Recovery als Korruption wertet.
-- `RESERVE` wird über `AppendFile` geschrieben (`D-109`: kein `sync_all` außerhalb `contextra-sys`). Flush-/Compaction-ENOSPC und WAL-ENOSPC geben sie frei; `run_space_recovery` legt sie vor dem Aufheben von `ReadOnlyDegraded` neu an.
-- Bekannte Grenze: ENOSPC beim Überschreiben bereits belegter Blöcke (Copy-on-Write-Dateisysteme) vergiftet weiter (`Poisoned`, ehrlich dokumentiert).
-- **Ungeprüft:** echte volle Platte (Tests simulieren über `CrashVfs` und einen Wrapper), Windows/macOS, `E2E-0`…`E2E-3` mit eingeschalteter Reserve (gehört zu `B-33`).
+Wissen zu `RESERVE` und vollem Datenträger steht nur noch im Backlog von [`contextra-store`](../../crates/contextra-store/BACKLOG.md).

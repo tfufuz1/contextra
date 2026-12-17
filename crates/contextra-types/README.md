@@ -21,9 +21,7 @@ python3 tools/ctx.py kontext --crate contextra-types --ebene voll --tests --out 
 - **Sicherheits-Invariante:** `#![forbid(unsafe_code)]`
 - **Abhängigkeiten:** Keine internen Workspace-Abhängigkeiten (`may_depend_on = []`).
   - Externe Dependencies: `thiserror`, `serde`, `serde_json`, `bincode`, `ahash`, `blake3`, `sha2`, `bytes` (dev: `proptest`, `criterion`).
-- **Features:** Minimal per Default (`default = []`), additiv:
-  - `docid-128`: Schaltet `DocId` von 64-Bit (`u64`) auf 128-Bit (`u128`) um.
-  - `auto-extraction-opt-out`: Kompatibilitätsfeature für Metadaten-Extraktion.
+- **Features:** keine (`default = []`). `DocId` ist `u64` (`D-206`).
 - **Determinismus:** Keine Systemzeit (`SystemTime::now`), kein Thread-Zufall (`thread_rng`), keine I/O-Operationen.
 - **Zero-Panic:** Panics und unvollständige Fehlerbehandlung in Konstruktoren und Konvertierungen sind eliminiert.
 - **Löschtypen:** `witness.rs` (`ScanMethod`, `SagaRecord`) ist die kanonische Definition. Der frühere Typensatz `erasure.rs` wurde entfernt.

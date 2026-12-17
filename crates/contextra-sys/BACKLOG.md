@@ -14,6 +14,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-202` | P2 | `mlock`-Vault aus Git-Anker `4e4d6e915` (`src/vault.rs`) per EPAG wiederherstellen. | — | `D-200`, `D-203` | Soll |
 | `B-203` | P2 | Linux-Hardware-Diagnose für `contextra doctor`: `/proc/mounts` (`barrier=1`, `data=ordered`), `/sys/block/<dev>/queue/fua`, NVMe-VWC-Status und `fsync`-Latenzprobe (`< 20 µs`-Warnung). | — | `D-201` | Soll |
 | `B-200` | P2 | Windows- und macOS-Pfade sind gebaut, aber nie ausgeführt worden. Befunde aus dem CI-Lauf von `B-33` hier beheben. | `B-33` | `R-4` | Ungeprüft |
+| `B-204` | P1 | Vorbelegung für Log-Segmente: `preallocate` mit den Arten genullt und `fallocate`, in Schritten von 1 MiB, dazu Kurzschreib- und `EIO`-Pfade. M1 entscheidet je Profil über die Art. | — | `D-207` | Soll |
 
 ## Spezifikationen
 

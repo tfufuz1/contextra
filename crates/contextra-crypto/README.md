@@ -18,6 +18,7 @@ Kryptographische Primitive, AEAD, Schlüsselableitung, Integritätsketten und ge
 - **Vertraulichkeit & Authentizität:** AES-256-GCM-SIV (RFC 8452) bietet Nonce-Misuse-Resistance gegen versehentliche Nonce-Wiederverwendung und authentifiziert Header/Metadaten vollständig über Associated Data (AAD).
 - **Timing-Orakel-Schutz (INV-CRYPTO-CONSTANT-TIME-1):** Die AEAD-Tag-Prüfung erfolgt in konstanter Zeit innerhalb von `aes-gcm-siv`; das Crate selbst vergleicht keine Geheimnisse.
 - **Speicherhygiene (INV-CRYPTO-ZEROIZE-1):** Alle Schlüsselstrukturen (`SecretKey`, `Secret`, `VolatileEncryptionKey`, `UnitKey`, `Dek`) implementieren `ZeroizeOnDrop` und werden bei Freigabe deterministisch genullt. Sensible Daten werden in `Debug` und `Display` als `[REDACTED]` maskiert.
+- **Bekannte Lücke:** AES-256-GCM-SIV bindet ein Chiffrat nicht an genau einen Schlüssel. Der neue Store-Kern ergänzt deshalb ein BLAKE3-Key-Commitment (**Soll**, `B-303`, `D-207`).
 - **Nicht-Ziele:** Keine juristische Nachweiserstellung oder DSGVO-Löschketten (diese sind nicht Teil dieses Crates).
 
 ## Minimalbeispiel (Autarker Einsatz)

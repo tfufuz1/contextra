@@ -25,13 +25,13 @@ Der Baustein besitzt im autarken Standalone-Betrieb null interne Abhängigkeiten
 - `std` (Default): Standardbibliotheksunterstützung.
 - `inspect`: Öffnet Rohsicht auf interne Posting-Listen, Segmentdaten und Schlüsselinspektion.
 - `bm25f`: Feldgewichtete BM25-Berechnung ([`BM25F`]).
-- `docid-128`: Aktiviert 128-Bit `DocId`-Unterstützung.
+- `domain-vocabs` (Default): Fachvokabulare `legal_de` und `medical_de`.
 - `types-compat` (Default): Port-Welt (`InvertedIndex`, `Bm25Scorer`, `TextTail`, `format8`) mit `contextra-ports` und `roaring`. `contextra-types` ist immer eingebunden (`DocId`, B-25).
 
 ## Neuaufbau und Plattenformat
 
 - `TextTail::from_frozen` baut den RAM-Tail aus dekodierten `CSG2`-Postings neu auf, ohne den Rohtext zu analysieren (B-26). Die Segmente müssen zum aktuellen `ANALYZER_VERSION` passen.
-- Das Plattenlayout der Textschicht (`store_format = 7`) liegt in `src/wire.rs`. `format8` ist der versionierte Codec mit CRC-32 für den Format-8-Schnitt (`D-175`) und noch **nicht verdrahtet**.
+- Das Plattenlayout der Textschicht (`store_format = 7`) liegt in `src/wire.rs`. `format8` ist der versionierte Codec mit CRC-32 für den Format-8-Schnitt (`D-175`) und noch **nicht verdrahtet**. Im neuen Store-Kern wird der Textindex zur Cache-Datei über den Port `IndexCache` (**Soll**, `B-405`, `D-207`).
 
 ## Export & Standalone-Verifikation
 Der Crate kann mit dem Exporter-Tool vollständig isoliert exportiert und gebaut werden:

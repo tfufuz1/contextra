@@ -5,13 +5,13 @@
 
 ---
 
-> **Projektstand (Stand 2026-12-16, `HEAD 4be04da695`):** CONTEXTRA befindet sich in aktiver Entwicklung vor Version 1.0. Die verbindliche Master-Spezifikation steht in [`docs/SPEC.md`](docs/SPEC.md) (v8.0), das Entscheidungsregister in [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 19), die priorisierte Arbeitsliste in [`BACKLOG.md`](BACKLOG.md) und die automatisch generierte Crate-Karte in [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md). Nachfolgend wird strikt zwischen **Ist-Stand im Code** und **Soll / Ziel (1.0 / 1.1 / 1.2)** getrennt.
+> **Projektstand (Stand 2026-12-17, `HEAD 43d8590ab`):** CONTEXTRA befindet sich in aktiver Entwicklung vor Version 1.0. Die verbindliche Master-Spezifikation steht in [`docs/SPEC.md`](docs/SPEC.md) (v10.0), das Entscheidungsregister in [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 20), die priorisierte Arbeitsliste in [`BACKLOG.md`](BACKLOG.md) und die automatisch generierte Crate-Karte in [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md). Nachfolgend wird strikt zwischen **Ist-Stand im Code** und **Soll / Ziel (1.0 / 1.1 / 1.2)** getrennt.
 
 ---
 
 ## Was ist CONTEXTRA?
 
-CONTEXTRA vereint zwei Einsatzwelten auf genau einem transaktionalen, offline-fähigen Rust-Speicherkern (`STORE_FORMAT = 8`, `D-180`, `D-200`):
+CONTEXTRA vereint zwei Einsatzwelten auf genau einem transaktionalen, offline-fähigen Rust-Speicherkern (`D-180`, `D-200`, `D-207`):
 1. **Lokales DSGVO-RAG (B2B-OEM, Kanzleien, Kliniken, Mittelstand):** Deutsche und mehrsprachige Volltextsuche, optionale Vektoren, verifizierbares physisches Löschen (`Purged`) und EU-Compliance-Nachweise.
 2. **Autarkes Physical-AI-Langzeitgedächtnis (Robotik, Embedded-KI auf ARM64/x86_64):** Deadline-gebundener Anytime-Abruf, lock-freier Beobachtungs-Ingest, monotones Zeitmodell ohne Wanduhr-Abhängigkeit, Relationen/Wissensgraph und deterministische Kognition — strikt getrennt von Echtzeit-Regelkreisen (`INV-ROB-1`).
 
@@ -19,7 +19,7 @@ Kernmerkmale:
 - **Vollständig lokal & offline (`INV-EGRESS-1`):** Keine Cloud-Pflicht, kein offener Netzwerk-Port im Kern.
 - **Deutsche & mehrsprachige Volltextsuche (`contextra-text`):** BM25 + Block-Max-WAND + `search_stoppable` mit deutschem Analyzer (`ß`→`ss`, Umlaute, Komposita-Zerlegung) und optionalem Feature `domain-vocabs`.
 - **Vektorsuche (`contextra-vector`, `contextra-simd`, `contextra-infer-http`):** Flat/SQ8, HNSW und ACORN; lokale Embeddings (z. B. Ollama) optional, ohne Embedder arbeitet BM25-only degradiert weiter.
-- **Crash-sichere Persistenz (`contextra-store`):** Eigenes LSM-Backend mit `MFW5`-WAL, atomarer `CommitSeq`, `CSG2`-Segmenten (`STORE_FORMAT = 8`) und Fehlerinjektions-Tests.
+- **Crash-sichere Persistenz (`contextra-store`):** Eigener Speicher mit atomaren Commits und Fehlerinjektions-Tests. **Ist:** LSM mit `MFW5`-WAL und `CSG2`-Segmenten (`STORE_FORMAT = 8`). **Soll 1.0:** neuer Kern mit einem Wert-Log, Schlüsselindex und ersetzbaren Suchindizes ([`D-207`](docs/entscheidungen/D-207-store-kern.md)).
 - **Verifizierbares Löschen & EU-Compliance:** Physische Entfernung aus aktiven Dateien im `data_dir`, `contextra verify-erased`, Subject-DEK-`CryptoShred` und Ed25519-`DeletionProof` (Soll 1.0) innerhalb einer klar dokumentierten Garantiegrenze.
 
 ---
@@ -30,6 +30,7 @@ Kernmerkmale:
 - **CLI-Binary (`contextra` aus `crates/contextra-cli`):** `ingest`, `search`, `delete`, `verify-erased`, `doctor`, `wal inspect`, `mcp`, `--help`, `--version`.
 - **Stdio-MCP-Server (`crates/contextra-mcp`):** 14 registrierte Tools in drei Rechte-Stufen (Standard: nur Lesen; `--allow-write`: Schreiben/Retire/Compact; `--allow-erase` + `confirm: true`: physisches `contextra_erase`).
 - **Ingest (`crates/contextra-ingest`):** Einziger Chunker; `fmt-text` Default, Office-/E-Mail-Parser optional.
+- **Bekannte Grenzen des heutigen Speicherkerns:** 100.000 Dokumente überschreiten das RAM-Budget, der Kaltstart liest den ganzen Bestand, und nach einem Absturz kann in seltenen Fällen das Öffnen fehlschlagen. Der neue Kern behebt das, ist aber noch nicht begonnen.
 - **Vorbereitete Physical-AI- & Graph-Bausteine im Workspace:** `DeploymentProfile`, `SearchBudget`, `DegradedSignal`, `DecayFunction`, `DetMap` (`contextra-types`), `BootClock`/`DeadlineTimer` (`contextra-ports`/`contextra-sys`), `ACORN`/`SQ8` (`contextra-vector`), `search_stoppable` (`contextra-text`), `contextra-graph` (10.545 LOC, entkoppelt) und `contextra-checkpoint` (ruht bis `E-9`).
 
 ### Schnellstart (Build & Tests)
@@ -54,8 +55,8 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 
 ## Zielbild (Soll / Ziel, `SPEC §2.4` & `D-195`)
 
-- **Release 1.0 (Verified Core & Compliance Bridge — Gate A):** Schließung aller Kern-Blocker (`B-706`, `B-501`, `B-704`, `B-44`, `B-42`, `B-43`), `O_DIRECT` + S3-FIFO (`D-196`), `INV-ENOSPC-1` + CoW-FS-Sperre, Cold-Poison-Recovery, SQ8-in-RAM + Disk-`f32`-Rescoring + ARM64-NEON-`u8` (`D-201`), Pre-Scope-Retrieval + SQ8-Crossover + Rohfeature-Kalibrierung (`D-202`), Subject-DEK-`CryptoShred` + Ed25519-`DeletionProof` + PII-freies Audit-Log + `RetentionClass`/`LegalHold` + HPKE-Export + CRA-SBOM (`D-203`).
-- **Release 1.1 (Physical-AI-Profil, C-ABI, Weltmodell & Kognition — Gate B):** `search_within`/`recall_within` (L1/L2), `try_observe` (P0–P3 + P0-Coalescing), `(boot_epoch, CLOCK_BOOTTIME)` + `TimeIndex`, `erase_source`, `RetentionPin`, Profil `Micro`, gehärtete C-ABI (`contextra-ffi`) + externe ROS-2-Brücke (Actions), vertikale `_ctx.relations`/`contextra-graph`-Verschmelzung, Clean-Room-Habituation, korrigierter `StepFloor`, Konsolidierung Stufe 1 (mit Art.-17-Kaskade), `ClmScratchpad`, Checkpoints nach `E-9`.
+- **Release 1.0 (Verified Core & Compliance Bridge — Gate A):** Neuer Speicherkern in vier Wellen (`D-207`) samt `O_DIRECT` + S3-FIFO (`D-196`), `INV-ENOSPC-1` + CoW-FS-Sperre und kaltem Neuladen nach Sync-Fehlern, SQ8-in-RAM + `f32`-Nachbewertung aus dem Log + ARM64-NEON-`u8` (`D-201`), Pre-Scope-Retrieval + SQ8-Crossover + Rohfeature-Kalibrierung (`D-202`), Subject-DEK-`CryptoShred` + Ed25519-`DeletionProof` + PII-freies Audit-Log + `RetentionClass`/`LegalHold` + HPKE-Export + CRA-SBOM (`D-203`).
+- **Release 1.1 (Physical-AI-Profil, C-ABI, Weltmodell & Kognition — Gate B):** `search_within`/`recall_within` (L1/L2), `try_observe` (P0–P3 + P0-Coalescing), `(boot_epoch, CLOCK_BOOTTIME)` + `TimeIndex`, `erase_source`, `RetentionPin`, Profil `Micro`, gehärtete C-ABI (`contextra-ffi`) + externe ROS-2-Brücke (Actions), vertikale `_ctx.relations`/`contextra-graph`-Verschmelzung, Clean-Room-Habituation, korrigierter `StepFloor`, Konsolidierung Stufe 1 (mit Art.-17-Kaskade), `ClmScratchpad`, Sicherungen nach `E-9`.
 - **Release 1.2 (Schatten-Adaptivität & Großskalierung — Gate C):** `contextra-adapt` (Velocity-PI, JSD-CUSUM + Catoni-CUSUM, Cholesky-Discounted-LinUCB, FC-TS, IPS, Replicator — zwingend im Schattenmodus), DiskANN, RaBitQ, Konsolidierung Stufe 2 + GASP, `contextra-py`.
 - **Lizenz vor 1.0 (`B-30`):** Geplante Umstellung auf Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz** + Startup-/Pilot-Evaluierungslizenz, `D-172`, `D-195`). Aktuell deklariert `Cargo.toml` noch `MIT OR Apache-2.0`.
 
@@ -65,9 +66,11 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 
 | Datei | Zweck |
 | --- | --- |
-| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v8.0 — Unified Dual-Purpose Core) |
+| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v10.0 — Unified Dual-Purpose Core) |
 | [`BACKLOG.md`](BACKLOG.md) | Regeln und Verträge über mehrere Crates; offene Arbeit steht je Crate in dessen `BACKLOG.md` |
 | [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md) | Automatisch generierte Crate-, Abhängigkeits- und Feature-Karte |
-| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister Rev. 19 (`D-180` bis `D-204`, ältere Kennungen als Verzeichnis) |
+| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister Rev. 20 (`D-180` bis `D-207`, ältere Kennungen als Verzeichnis) |
+| [`D-207`](docs/entscheidungen/D-207-store-kern.md) | Masterplan des neuen Speicherkerns: Formate, Schnittstellen, Messungen, Wellen |
+| [`docs/research/INDEX.md`](docs/research/INDEX.md) | Verzeichnis der Recherchen (informativ) |
 | [`CLAUDE.md`](CLAUDE.md) | Arbeits- und Code-Regeln für Entwicklung und LLM-Sessions |
 | [`tools/README.md`](tools/README.md) | Leitfaden für Benchmarks, Gates und Audit-Skripte |
