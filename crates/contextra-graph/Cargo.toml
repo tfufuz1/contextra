@@ -27,6 +27,8 @@ edge-reinforcement = []
 hyperedges = []
 # Session-DAG als Datenmodell (Gruppe 08, EPAG); Default aus.
 session-dag = []
+# Perkolationsmonitor (Gruppe 10, EPAG); Default aus.
+percolation = []
 
 [dependencies]
 contextra-types = { workspace = true }

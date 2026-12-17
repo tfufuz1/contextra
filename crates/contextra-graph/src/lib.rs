@@ -41,6 +41,8 @@ pub mod erasure;
 pub mod error;
 #[cfg(feature = "hyperedges")]
 pub mod hyperedge;
+#[cfg(feature = "percolation")]
+pub mod percolation;
 pub mod ppr;
 #[cfg(feature = "edge-reinforcement")]
 pub mod reinforcement;
