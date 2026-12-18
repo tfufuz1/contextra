@@ -10,7 +10,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-1152` | P1 | Basis-Unit-Tests ergänzen und im Test-Runner `--all-features` übergeben, damit im Default-Feature-Lauf keine 0-Test-Warnung entsteht. | — | `D-208` | Verifiziert |
 | `B-1150` | P4 | Restliche Module aus `restore/quarantine/07-adapt-pid-bandit` (`bandit` (ohne `SketchedProjection`, braucht BLAKE3/`SeededRng`/`TenantId`), `offpolicy`, `shadow_mode`, `rie_greedy`, `drift` (inkl. `DriftPolicyBridge`, Methode hinter Feature `bandit`) und `flow_thompson` sind portiert; offen: nur `SketchedProjection`) je Feature portieren: ohne `serde`/`HashMap`/`Instant`, Zufall nur über `Rng`. | — | `D-180`, `INV-ROB-8` | Soll |
 | `B-1151` | P4 | Schattenmodus-Verdrahtung: PID und Lyapunov wirken erst nach Schattenlauf auf Produktivpfade. | `B-1150` | `INV-ROB-8` | Soll |
 

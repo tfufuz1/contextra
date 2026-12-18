@@ -425,7 +425,7 @@ def step_metadata(ctx: Ctx, step: Step):
     ctx.env["CARGO_TARGET_DIR"] = str(ctx.target_dir)
     for p in meta["packages"]:
         if p["id"] in members:
-            ctx.pkgs[p["name"]] = dict(dir=Path(p["manifest_path"]).parent, features=set(p["features"]),
+            ctx.pkgs[p["name"]] = dict(name=p["name"], dir=Path(p["manifest_path"]).parent, features=set(p["features"]),
                                        targets=[dict(name=t["name"], kind=t["kind"], req=t.get("required-features") or [],
                                                      src=t["src_path"]) for t in p["targets"]])
     sel = selected_crates(ctx)
@@ -1359,6 +1359,13 @@ def tune_system(ctx: Ctx) -> list:
         cmd = privileged(["sh", "-c", f"echo 1 > {nt}"])
         if cmd and subprocess.run(cmd, capture_output=True).returncode == 0:
             ctx.tuned.append(("sh", f"echo 0 > {nt}"))
+    boost = Path("/sys/devices/system/cpu/cpufreq/boost")
+    if boost.exists() and read(boost).strip() == "1":
+        cmd = privileged(["sh", "-c", f"echo 0 > {boost}"])
+        if cmd and subprocess.run(cmd, capture_output=True).returncode == 0:
+            ctx.tuned.append(("sh", f"echo 1 > {boost}"))
+        else:
+            msgs.append("AMD-Boost bleibt aktiv (kein Schreibrecht): Messung DEGRADED (B-1071)")
     sw = swap_used_mb()
     if sw > 1:
         avail = mem_available_mb()
@@ -1934,8 +1941,14 @@ def post_fuzz(step: Step, text: str, ctx: Ctx, run: int) -> None:
 # Stress: Tests im Release-Modus mit Flake-, Hang- und Crash-Erkennung
 # ---------------------------------------------------------------------------------------------
 
+# Crates, deren Tests nur mit allen Features sinnvoll sind (B-1152: adapt hat 0 Default-Tests).
+ALL_FEATURES_CRATES = ("contextra-adapt",)
+
+
 def test_features(pkg: dict) -> list:
     """Ohne diese Features werden Teile der Tests still nicht kompiliert (ASan/TSan/Miri/Clippy/Stress)."""
+    if pkg.get("name") in ALL_FEATURES_CRATES:
+        return sorted(f for f in pkg["features"] if f != "default")
     return sorted({f for f in testparse.TEST_FEATURES if f in pkg["features"]} | required_features(pkg))
 
 
@@ -2819,7 +2832,12 @@ def make_loom(crate: str) -> Callable:
 # Miri (alle Crates mit unsafe), Sanitizer
 # ---------------------------------------------------------------------------------------------
 
-def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
+# Miri-Partition aus P3: Tests mit diesem Namenspraefix. Hook vorbereitet, Verdrahtung erst nach P3-Bericht.
+MIRI_PARTITION_PREFIX = "miri_"
+
+
+def make_miri(crate: str, mode: str, test: Optional[str] = None, name_filter: Optional[str] = None) -> Callable:
+    """name_filter (z. B. MIRI_PARTITION_PREFIX) beschraenkt Miri auf passende Testnamen; None = alle."""
     def fn(ctx: Ctx, step: Step):
         pkg = ctx.pkgs[crate]
         env = dynamic_cargo_env(ctx)
@@ -2845,7 +2863,7 @@ def make_miri(crate: str, mode: str, test: Optional[str] = None) -> Callable:
             for _attempt in range(MIRI_MAX_SKIPS + 1):
                 _check_mem_avail_before_step(ctx, step)
                 cmd = ["cargo", f"+{ctx.nightly}", "miri", "test", "-p", crate, "--locked", "--no-fail-fast"] + feat + tgt
-                cmd += ["--", "--test-threads=1"] + [x for s in skips for x in ("--skip", s)]
+                cmd += ["--", "--test-threads=1"] + ([name_filter] if name_filter else []) + [x for s in skips for x in ("--skip", s)]
                 fh.write(f"\n$ MIRIFLAGS='{env['MIRIFLAGS']}' {' '.join(cmd)}\n")
                 fh.flush()
                 pos = fh.tell()

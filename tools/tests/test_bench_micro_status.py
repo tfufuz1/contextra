@@ -32,8 +32,10 @@ class BenchMicroStatusTest(unittest.TestCase):
         self.assertEqual(bench_micro.resolve_step_status("TIMEOUT", "INVALID"), "TIMEOUT")
 
     def test_degraded_and_clean_stay_pass(self):
-        # Temperatur allein ergibt nach grade_quality nur DEGRADED (Policy unveraendert).
+        # B-1071: Spitze >= 88 C ist INVALID; Startwert >= 75 C nur DEGRADED.
         quality, _, _ = grade_quality({"temp_peak_c": 100.0}, is_durability=False, durability_valid=True)
+        self.assertEqual(quality, "INVALID")
+        quality, _, _ = grade_quality({"temp_start_c": 76.0, "temp_peak_c": 80.0}, is_durability=False, durability_valid=True)
         self.assertEqual(quality, "DEGRADED")
         self.assertEqual(bench_micro.resolve_step_status("PASS", quality), "PASS")
         self.assertEqual(bench_micro.resolve_step_status("PASS", "CLEAN"), "PASS")

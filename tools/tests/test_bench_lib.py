@@ -40,13 +40,13 @@ class HardwareHelpersTest(unittest.TestCase):
         self.assertEqual(reasons, [])
         self.assertTrue(any("ruhender Desktop-Swap" in n for n in notes))
 
-        # Leichtes Swap-I/O + Thermik -> DEGRADED
+        # B-1071: schon wenige Swap-Seiten + Thermik >= 88 C -> INVALID
         q2, reasons2, _ = bench_lib.grade_quality(
             {"swap_io_pages": 12, "temp_peak_c": 90.0, "load_before": 0.1},
             is_durability=False,
             durability_valid=True,
         )
-        self.assertEqual(q2, "DEGRADED")
+        self.assertEqual(q2, "INVALID")
         self.assertEqual(len(reasons2), 2)
 
         # Starkes Swap-Thrashing -> INVALID

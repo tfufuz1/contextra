@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from . import hygiene
+
 FAST_FS_TYPES = {"tmpfs", "ramfs"}
 FSYNC_MIN_US = 20.0
 
@@ -527,14 +529,15 @@ def grade_quality(
         invalid_reasons.append("fsync im Messverzeichnis wirkungslos (Zahlen sind Obergrenzen)")
 
     swap_io = int(summary.get("swap_io_pages") or 0)
-    if swap_io >= 256:
-        invalid_reasons.append(f"aktives Swap-Thrashing waehrend Messung ({swap_io} Seiten)")
-    elif swap_io > 0:
-        degraded_reasons.append(f"leichtes Swap-Paging waehrend Messung ({swap_io} Seiten)")
+    invalid_reasons.extend(hygiene.swap_gate(swap_io))
 
-    temp_peak = summary.get("temp_peak_c")
-    if temp_peak is not None and temp_peak >= thermal_throttle_c:
-        degraded_reasons.append(f"Thermik-Spitze {temp_peak:.1f} C >= {thermal_throttle_c:.1f} C")
+    thermal_invalid, thermal_degraded = hygiene.thermal_gate(
+        summary.get("temp_start_c"), summary.get("temp_peak_c")
+    )
+    invalid_reasons.extend(thermal_invalid)
+    degraded_reasons.extend(thermal_degraded)
+    if "amd_boost" in summary or "intel_no_turbo" in summary:
+        degraded_reasons.extend(hygiene.turbo_gate(summary.get("amd_boost"), summary.get("intel_no_turbo")))
 
     load_before = summary.get("load_before")
     if load_before is not None and load_before > load_max:
@@ -559,9 +562,6 @@ def grade_quality(
     gov = summary.get("governor")
     if gov and gov != "performance":
         notes.append(f"Governor={gov}")
-
-    if summary.get("amd_boost") is True:
-        notes.append("CPU-Boost aktiv")
 
     if invalid_reasons:
         return "INVALID", invalid_reasons + degraded_reasons, notes
