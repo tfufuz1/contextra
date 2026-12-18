@@ -256,7 +256,7 @@ def check_k11_vertraege(ctx: Ctx) -> None:
                     ctx.err(
                         "K11",
                         f"{rel}:{lineno}",
-                        f"Abgeloeste Vertragsform; kanonisch ist `{soll}` ({grund}, SPEC 5.9)",
+                        f"Abgelöste Vertragsform; kanonisch ist `{soll}` ({grund}, SPEC 5.9)",
                     )
 
 
