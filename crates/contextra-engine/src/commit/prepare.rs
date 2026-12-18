@@ -152,6 +152,18 @@ pub(crate) fn prepare_write(
     existing: Option<&DocumentManifest>,
     vectors_changed: bool,
 ) -> Result<Option<PreparedCommit>> {
+    prepare_write_with_chunk_offset(target, write, existing, vectors_changed, 0)
+}
+
+/// Wie [`prepare_write`], verschiebt aber neue `ChunkSlotRef::New`-Indizes um `chunk_offset`,
+/// damit mehrere Dokumente in einem gemeinsamen `CommitRequest::SubmitBatch` liegen können (`B-751`).
+pub(crate) fn prepare_write_with_chunk_offset(
+    target: WriteTarget<'_>,
+    write: &DocumentWrite,
+    existing: Option<&DocumentManifest>,
+    vectors_changed: bool,
+    chunk_offset: u32,
+) -> Result<Option<PreparedCommit>> {
     let WriteTarget {
         tenant,
         col,
@@ -259,6 +271,9 @@ pub(crate) fn prepare_write(
                 let idx_u32 = u32::try_from(idx).map_err(|_| {
                     ContextraError::InvalidInput("Chunk-Anzahl überschreitet u32".into())
                 })?;
+                let batch_slot_idx = chunk_offset.checked_add(idx_u32).ok_or_else(|| {
+                    ContextraError::InvalidInput("Batch-Chunk-Anzahl überschreitet u32".into())
+                })?;
                 let vector = chunk.vector.as_ref().map(|v| (dim, v.clone()));
                 ops.push(StagedOp::PutChunk {
                     tenant,
@@ -266,7 +281,7 @@ pub(crate) fn prepare_write(
                     record_bytes: Bytes::from(rec_bytes),
                     vector,
                 });
-                slot_refs.push(ChunkSlotRef::New(idx_u32));
+                slot_refs.push(ChunkSlotRef::New(batch_slot_idx));
             }
 
             let staged = StagedDocumentManifest {

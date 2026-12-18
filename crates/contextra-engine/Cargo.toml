@@ -130,3 +130,8 @@ path = "tests/relation_erasure_conformance.rs"
 name = "upsert_erase_100_rounds"
 path = "tests/upsert_erase_100_rounds.rs"
 required-features = ["test-utils"]
+
+[[test]]
+name = "upsert_batch"
+path = "tests/upsert_batch.rs"
+required-features = ["test-utils"]

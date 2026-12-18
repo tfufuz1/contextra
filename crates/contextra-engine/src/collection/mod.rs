@@ -117,6 +117,18 @@ pub struct BulkOutcome {
 }
 
 /// Handle für alle Fachoperationen auf einer Collection.
+/// Maximale Anzahl an Dokumenten pro `upsert_batch`-Aufruf (`D-208 §3.4`, `B-751`).
+pub const MAX_BATCH_DOCS: usize = 64;
+
+/// Maximale Größe eines einzelnen `ChunkRecord` im Batch (`[P]`, `SPEC Anhang A`: `MAX_RECORD_BYTES_BASE`, fehlt noch in `types`/`B-100`).
+pub(crate) const MAX_RECORD_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximale Gruppen-Item-Anzahl für das WAL-Batch-Budget (`[P]`, `SPEC Anhang A`: `GROUP_MAX_ITEMS`, fehlt noch in `types`/`B-103`).
+pub(crate) const GROUP_MAX_ITEMS: usize = 16;
+
+/// Obergrenze der gesamten Record-Nutzlast eines `SubmitBatch`-Commits (`4 MiB × 16 = 64 MiB`).
+pub(crate) const MAX_BATCH_WAL_BYTES: usize = MAX_RECORD_BYTES * GROUP_MAX_ITEMS;
+
 #[derive(Clone)]
 pub struct CollectionHandle {
     pub(crate) tenant: TenantId,
@@ -204,6 +216,233 @@ impl CollectionHandle {
             .await;
         self.retry_any(write.expected_version, || self.upsert_once(&write))
             .await
+    }
+
+    /// Fügt bis zu [`MAX_BATCH_DOCS`] (64) Dokumente atomar in einem einzigen
+    /// `CommitRequest::SubmitBatch` und einem `fdatasync` ein oder aktualisiert sie (`B-751`, `D-208 §3.4`).
+    ///
+    /// Semantik:
+    /// - **Alles-oder-nichts:** Scheitert die Validierung, Versionsprüfung oder der Commit
+    ///   für ein Dokument, wird keines der Dokumente geschrieben.
+    /// - **Reihenfolge:** Ergebnisse entsprechen exakt der Eingabereihenfolge.
+    /// - **Duplikat-`doc_key`:** Doppelte `doc_key` innerhalb desselben Batches werden
+    ///   deterministisch mit `ContextraError::InvalidInput` abgelehnt, da ein einzelner
+    ///   atomarer Batch eine 1:1-Zuordnung zu `WriteOutcome` und eindeutige FCW-Versionen
+    ///   je Dokument voraussetzt.
+    pub async fn upsert_batch(&self, writes: Vec<DocumentWrite>) -> Result<Vec<WriteOutcome>> {
+        self.ensure_open()?;
+        if writes.is_empty() {
+            return Ok(Vec::new());
+        }
+        if writes.len() > MAX_BATCH_DOCS {
+            return Err(ContextraError::InvalidInput(
+                format!(
+                    "upsert_batch: {} Dokumente überschreiten MAX_BATCH_DOCS ({MAX_BATCH_DOCS})",
+                    writes.len()
+                )
+                .into(),
+            ));
+        }
+        let mut seen_keys = std::collections::BTreeSet::new();
+        for w in &writes {
+            if !seen_keys.insert(&w.doc_key) {
+                return Err(ContextraError::InvalidInput(
+                    format!(
+                        "upsert_batch: doppelter doc_key {:?} im selben Batch nicht zulässig",
+                        w.doc_key
+                    )
+                    .into(),
+                ));
+            }
+            crate::commit::prepare::validate_write(w, &self.name, self.expected_dim)?;
+        }
+        if writes
+            .iter()
+            .any(|w| w.chunks.iter().any(|c| c.vector.is_some()))
+        {
+            let bound = read_binding(&self.storage, self.tenant, self.col).await?;
+            for w in &writes {
+                if w.chunks.iter().any(|c| c.vector.is_some()) {
+                    if let Some((_, fp)) = bound
+                        .as_ref()
+                        .filter(|(_, fp)| *fp != w.embedding_fingerprint)
+                    {
+                        return Err(ContextraError::ModelMismatch(Box::new(
+                            ModelMismatchDetail {
+                                collection: self.name.as_str().to_string(),
+                                stored: format!("len={}", fp.len()),
+                                offered: format!("len={}", w.embedding_fingerprint.len()),
+                            },
+                        )));
+                    }
+                }
+            }
+        }
+
+        // Geteilte Guards in streng aufsteigender Streifenordnung ohne Duplikate (`B-712`).
+        let _docs = self
+            .doc_locks
+            .write_many(self.tenant, self.col, writes.iter().map(|w| &w.doc_key))
+            .await;
+
+        let all_any = writes
+            .iter()
+            .all(|w| w.expected_version == ExpectedVersion::Any);
+        let batch_expected = if all_any {
+            ExpectedVersion::Any
+        } else {
+            ExpectedVersion::Absent
+        };
+        self.retry_any(batch_expected, || self.upsert_batch_once(&writes))
+            .await
+    }
+
+    async fn upsert_batch_once(&self, writes: &[DocumentWrite]) -> Result<Vec<WriteOutcome>> {
+        enum BatchEntry<'a> {
+            Unchanged(u64),
+            Committed {
+                doc_key: &'a DocKey,
+                next_version: u64,
+            },
+        }
+
+        let pin = self.storage.pin_current();
+        pin.check_valid()?;
+        let pin_seq = pin.commit_seq().as_u64();
+
+        let mut batch_ops = Vec::new();
+        let mut entries = Vec::with_capacity(writes.len());
+        let mut chunk_offset = 0u32;
+        let mut total_record_bytes = 0usize;
+
+        for write in writes {
+            let m_key = manifest_key(self.tenant, self.col, &write.doc_key);
+            let existing_manifest = self
+                .storage
+                .get_at_seq_tracked(TxId::new(0), &m_key, pin_seq)
+                .await?
+                .map(|raw| DocumentManifest::decode(&raw))
+                .transpose()?
+                .map(|m| self.without_retired(m));
+            let existing_version = existing_manifest.as_ref().map(|m| m.version);
+            let vectors_changed = self.vectors_changed(existing_manifest.as_ref(), write);
+
+            let prepared = crate::commit::prepare::prepare_write_with_chunk_offset(
+                WriteTarget {
+                    tenant: self.tenant,
+                    col: self.col,
+                    gen: self.current_gen(),
+                    name: &self.name,
+                    dim: self.expected_dim,
+                },
+                write,
+                existing_manifest.as_ref(),
+                vectors_changed,
+                chunk_offset,
+            )?;
+
+            match prepared {
+                None => {
+                    entries.push(BatchEntry::Unchanged(existing_version.unwrap_or(0)));
+                }
+                Some(prep) => {
+                    let CommitRequest::SubmitBatch { ops } = prep.request else {
+                        return Err(ContextraError::Internal(
+                            "prepare_write lieferte unerwarteten CommitRequest".into(),
+                        ));
+                    };
+                    for op in &ops {
+                        if let contextra_ports::StagedOp::PutChunk { record_bytes, .. } = op {
+                            if record_bytes.len() > MAX_RECORD_BYTES {
+                                return Err(ContextraError::InvalidInput(
+                                    format!(
+                                        "Chunk-Record ({} B) überschreitet MAX_RECORD_BYTES ({MAX_RECORD_BYTES} B)",
+                                        record_bytes.len()
+                                    )
+                                    .into(),
+                                ));
+                            }
+                            total_record_bytes =
+                                total_record_bytes.saturating_add(record_bytes.len());
+                            if total_record_bytes > MAX_BATCH_WAL_BYTES {
+                                return Err(ContextraError::InvalidInput(
+                                    format!(
+                                        "Batch-Größe ({total_record_bytes} B) überschreitet MAX_BATCH_WAL_BYTES ({MAX_BATCH_WAL_BYTES} B)"
+                                    )
+                                    .into(),
+                                ));
+                            }
+                            chunk_offset = chunk_offset.checked_add(1).ok_or_else(|| {
+                                ContextraError::InvalidInput(
+                                    "Batch-Chunk-Anzahl überschreitet u32".into(),
+                                )
+                            })?;
+                        }
+                    }
+                    batch_ops.extend(ops);
+                    entries.push(BatchEntry::Committed {
+                        doc_key: &write.doc_key,
+                        next_version: prep.next_version,
+                    });
+                }
+            }
+        }
+        drop(pin);
+
+        if batch_ops.is_empty() {
+            return Ok(entries
+                .into_iter()
+                .map(|e| match e {
+                    BatchEntry::Unchanged(version) => WriteOutcome::Unchanged { version },
+                    BatchEntry::Committed { next_version, .. } => WriteOutcome::Unchanged {
+                        version: next_version,
+                    },
+                })
+                .collect());
+        }
+
+        let outcome = self
+            .storage
+            .submit_commit(CommitRequest::SubmitBatch { ops: batch_ops })
+            .await;
+        let committed_seq = match map_commit_outcome(outcome, 0)? {
+            WriteOutcome::Committed { seq, .. } => seq,
+            WriteOutcome::Unchanged { .. } => {
+                return Err(ContextraError::Internal(
+                    "map_commit_outcome lieferte Unchanged für SubmitBatch".into(),
+                ));
+            }
+        };
+        self.wait_visible(committed_seq).await?;
+
+        let mut results = Vec::with_capacity(entries.len());
+        for entry in entries {
+            match entry {
+                BatchEntry::Unchanged(version) => {
+                    results.push(WriteOutcome::Unchanged { version });
+                }
+                BatchEntry::Committed {
+                    doc_key,
+                    next_version,
+                } => {
+                    let m_key = manifest_key(self.tenant, self.col, doc_key);
+                    let version = if let Some(raw) = self
+                        .storage
+                        .get_at_seq_tracked(TxId::new(0), &m_key, committed_seq.as_u64())
+                        .await?
+                    {
+                        DocumentManifest::decode(&raw)?.version
+                    } else {
+                        next_version
+                    };
+                    results.push(WriteOutcome::Committed {
+                        seq: committed_seq,
+                        version,
+                    });
+                }
+            }
+        }
+        Ok(results)
     }
 
     async fn upsert_once(&self, write: &DocumentWrite) -> Result<WriteOutcome> {
