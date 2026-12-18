@@ -118,7 +118,12 @@ impl VectorState {
     /// nichts, offene Änderungen bleiben für das nächste `publish` vorgemerkt.
     fn finish_build(&mut self, graph: contextra_vector::index::BuiltGraph) {
         match self.writer.publish_build(graph) {
-            Ok(PublishOutcome::Published) => self.dirty = false,
+            Ok(PublishOutcome::Published) => {
+                self.dirty = false;
+                if let Err(e) = self.writer.calibrate_ef(64, 0xC0FF_EE42) {
+                    tracing::warn!(error = %e, "HNSW-ef-Kalibrierung fehlgeschlagen");
+                }
+            }
             Ok(PublishOutcome::Stale) => {
                 tracing::warn!("HNSW-Aufbau veraltet, wird neu geplant");
             }

@@ -254,11 +254,8 @@ impl<'a> SearchRequest<'a> {
     }
 }
 
-/// Untergrenze für `ef_search` bei Kandidatensuchen, deren Treffer danach fusioniert werden.
-///
-/// Gemessen (`evidence/2026-12-12-hnsw-recall/`): bei 128 d, Zufallsvektoren, Kosinus liegt
-/// Recall@10 mit ef=200 bei 0,82 (22k) bzw. 0,77 (30k), mit ef=800 bei 0,99 bzw. 0,98.
-pub const RECALL_EF_FLOOR: usize = 800;
+/// Untergrenze für `ef_search` bei Kandidatensuchen, deren Treffer danach fusioniert werden (`D-208`, `B-358`).
+pub const RECALL_EF_FLOOR: usize = 128;
 
 /// Standard-Zielrecall für die Selbstkalibrierung von `ef` (`E-7`, `VEC-WP-61`).
 pub const DEFAULT_TARGET_RECALL: f32 = 0.98;
@@ -492,7 +489,7 @@ impl View {
         let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
         let hnsw = match self.hnsw {
             Some(ref hnsw)
-                if self.len() > flat_threshold
+                if self.len() >= flat_threshold
                     && allowed_count > flat_threshold
                     && self.covered > 0 =>
             {
@@ -819,7 +816,7 @@ impl VectorWriter {
         }
 
         const CALIB_K: usize = 10;
-        const EF_GRID: [usize; 6] = [32, 64, 128, 200, 400, RECALL_EF_FLOOR];
+        const EF_GRID: [usize; 6] = [32, 64, RECALL_EF_FLOOR, 200, 400, 800];
 
         let mut flat_scratch = crate::flat::FlatScratch::default();
         let mut hnsw_scratch = crate::hnsw::HnswScratch::default();
