@@ -263,6 +263,7 @@ impl PendingDelete {
         let mut skipped_referenced = Vec::new();
         let mut parents_to_sync = BTreeSet::new();
         let mut had_error = false;
+        let mut had_lease_pending = false;
 
         for rel in &snapshot {
             let rel_name = Path::new(rel)
@@ -281,9 +282,10 @@ impl PendingDelete {
                 continue;
             }
             let full = self.to_absolute(rel);
-            // `Pending { blocker: Lease }`: unter einer laufenden Sicherung nicht löschen.
+            // `Pending { blocker: Lease }`: unter einer laufenden Sicherung nicht löschen,
+            // zählt aber nicht als I/O-Fehler und eskaliert `retries` nicht (`B-56b`).
             if self.leases.check_erase(&full) == LeaseCheck::PendingBackupLease {
-                had_error = true;
+                had_lease_pending = true;
                 continue;
             }
             match self.io.remove_file(&full).await {
@@ -310,20 +312,19 @@ impl PendingDelete {
         }
 
         let removed_count = u32::try_from(removed_rel.len()).unwrap_or(u32::MAX);
+        for rel in &removed_rel {
+            st.entries.remove(rel);
+        }
+        for rel in &skipped_referenced {
+            st.entries.remove(rel);
+        }
         if !had_error {
-            for rel in &removed_rel {
-                st.entries.remove(rel);
-            }
-            for rel in &skipped_referenced {
-                st.entries.remove(rel);
-            }
             if st.entries.is_empty() {
                 st.retries = 0;
+            } else if had_lease_pending {
+                self.notify.notify_one();
             }
         } else {
-            for rel in &skipped_referenced {
-                st.entries.remove(rel);
-            }
             st.retries = st.retries.saturating_add(1);
             if st.retries >= self.retry_limit {
                 tracing::error!(

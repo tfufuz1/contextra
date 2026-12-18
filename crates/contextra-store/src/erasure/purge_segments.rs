@@ -181,9 +181,9 @@ async fn plan(
         }
         let bytes = crate::csg2::read_checked_segment(&deps.io, &deps.data_dir, seg)
             .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
+            .map_err(|e| ErasureError::from((contextra_types::ErasureIoStage::Scan, &e)))?;
         let erased = residual_slots(seg, bytes.clone(), km, erase)
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
+            .map_err(|e| ErasureError::from((contextra_types::ErasureIoStage::Scan, &e)))?;
         if !erased.is_empty() {
             out.push(Rewrite {
                 index,
@@ -201,19 +201,25 @@ pub(crate) async fn erase_segments_cost(
     keys: &KeyScope,
     gate: &GateSnapshot,
 ) -> std::result::Result<u64, ErasureError> {
-    let state = deps.manifest.state_snapshot().await;
-    let artifacts = state.latest_artifacts().clone();
-    let erase = Eraser {
-        keys,
-        gate,
-        chain_seq: Seq(state.artifacts_seq().as_u64()),
-    };
-    let planned = plan(deps, &artifacts, &erase).await?;
-    Ok(planned
-        .iter()
-        .filter_map(|r| artifacts.segments.get(r.index))
-        .map(|s| s.len)
-        .sum())
+    crate::lsm::lock_order::operation(async move {
+        // Synchronisiert gegen `segment_merge` und `flush`, damit keine zwischenzeitlich
+        // abgelösten Segmente doppelt oder fehlend geplant werden (`B-56b`).
+        let _flush_lock = deps.flush_mutex.lock().await;
+        let state = deps.manifest.state_snapshot().await;
+        let artifacts = state.latest_artifacts().clone();
+        let erase = Eraser {
+            keys,
+            gate,
+            chain_seq: Seq(state.artifacts_seq().as_u64()),
+        };
+        let planned = plan(deps, &artifacts, &erase).await?;
+        Ok(planned
+            .iter()
+            .filter_map(|r| artifacts.segments.get(r.index))
+            .map(|s| s.len)
+            .sum())
+    })
+    .await
 }
 
 /// G3-Neuschreiben aller Segmente mit Resten des Scopes. Liefert `(Slots, freigegebene Bytes)`.
@@ -242,7 +248,12 @@ async fn erase_segments_inner(
     gate: &GateSnapshot,
     pending: &PendingDelete,
 ) -> std::result::Result<(u64, u64), ErasureError> {
-    let io_err = |e: contextra_types::ContextraError| ErasureError::Io(e.to_string());
+    let rewrite_err = |e: contextra_types::ContextraError| {
+        ErasureError::from((contextra_types::ErasureIoStage::Rewrite, &e))
+    };
+    let swap_err = |e: contextra_types::ContextraError| {
+        ErasureError::from((contextra_types::ErasureIoStage::Swap, &e))
+    };
     crate::lsm::lock_order::operation(async move {
         // Kein Flush darf die Kette zwischen Planung und Manifest ändern.
         let _flush_lock = deps.flush_mutex.lock().await;
@@ -270,7 +281,7 @@ async fn erase_segments_inner(
                 continue;
             };
             let (bytes, blake3_prefix) =
-                rewrite_bytes(&seg, rw.bytes, km, &rw.erased).map_err(io_err)?;
+                rewrite_bytes(&seg, rw.bytes, km, &rw.erased).map_err(rewrite_err)?;
             let file = crate::segments::choose_unique_segment_name(
                 &deps.io,
                 &deps.data_dir,
@@ -280,7 +291,7 @@ async fn erase_segments_inner(
                 |n| rewritten_name(&seg.file, u64::from(n)),
             )
             .await
-            .map_err(io_err)?;
+            .map_err(rewrite_err)?;
             manifest_names.insert(file.clone());
             let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             deps.io
@@ -294,7 +305,7 @@ async fn erase_segments_inner(
                             available: 0,
                         }
                     } else {
-                        io_err(e)
+                        rewrite_err(e)
                     }
                 })?;
             freed = freed.saturating_add(seg.len.saturating_sub(len));
@@ -325,18 +336,25 @@ async fn erase_segments_inner(
         let entries = state.replace_artifacts_entries(artifacts);
         {
             let _catalog = deps.catalog_mutex.lock().await;
-            deps.manifest.append_batch(&entries).await.map_err(io_err)?;
+            deps.manifest
+                .append_batch(&entries)
+                .await
+                .map_err(swap_err)?;
         }
         pending
             .remove_after_commit(&obsolete)
             .await
-            .map_err(|e| ErasureError::Io(format!("segment cleanup: {e}")))?;
+            .map_err(|_| ErasureError::IoStage {
+                stage: contextra_types::ErasureIoStage::Unlink,
+                os_errno: None,
+            })?;
         // Die alten Dateien tragen noch die Nutzdaten: Phase erst fertig, wenn sie samt
         // `sync_dir` entfernt sind; sonst wiederholbarer Fehler statt stillem Erfolg.
         if pending.any_outstanding(&obsolete).await {
-            return Err(ErasureError::Io(
-                "segment cleanup: old segments still pending deletion".into(),
-            ));
+            return Err(ErasureError::IoStage {
+                stage: contextra_types::ErasureIoStage::Unlink,
+                os_errno: None,
+            });
         }
         Ok((slots_done, freed))
     })
