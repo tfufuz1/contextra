@@ -90,43 +90,57 @@ fn bench_wal_group_commit_throughput(c: &mut Criterion) {
             BenchmarkId::new("concurrent_commits", concurrency),
             &concurrency,
             |b, &tasks| {
-                b.to_async(&rt).iter_custom(|iters| async move {
-                    let tmp = bench_temp_dir();
-                    let storage = Arc::new(
+                // B-548: stationärer Store. Anlage einmal je Messreihe außerhalb von
+                // `iter_custom`; jeder Sample-Aufruf misst nur Commits auf dem laufenden Store.
+                let tmp = bench_temp_dir();
+                let storage = rt.block_on(async {
+                    Arc::new(
                         LsmStorage::new(LsmConfig {
                             path: tmp.path().to_path_buf(),
                             ..Default::default()
                         })
                         .await
                         .unwrap(),
-                    );
-                    let mut total = Duration::ZERO;
-                    for iter in 0..iters {
-                        let start = Instant::now();
-                        let mut handles = Vec::with_capacity(tasks);
-                        for t in 0..tasks {
-                            let s = Arc::clone(&storage);
-                            let idx = iter * tasks as u64 + t as u64;
-                            handles.push(tokio::spawn(async move {
-                                let _ = s
-                                    .submit_commit(CommitRequest::SubmitBatch {
-                                        ops: vec![StagedOp::KvPut {
-                                            key: Bytes::from(format!("bench_k_{idx}")),
-                                            value: Bytes::from_static(b"bench_val_payload"),
-                                        }],
-                                    })
-                                    .await;
-                            }));
-                        }
-                        for h in handles {
-                            h.await.unwrap();
-                        }
-                        total += start.elapsed();
-                    }
-                    let _ = storage.close().await;
-                    let _ = TxId::new(1);
-                    total
+                    )
                 });
+                let next_idx = Arc::new(std::sync::atomic::AtomicU64::new(0));
+                b.to_async(&rt).iter_custom(|iters| {
+                    let storage = Arc::clone(&storage);
+                    let next_idx = Arc::clone(&next_idx);
+                    async move {
+                        let mut total = Duration::ZERO;
+                        for _ in 0..iters {
+                            let start = Instant::now();
+                            let mut handles = Vec::with_capacity(tasks);
+                            for _ in 0..tasks {
+                                let s = Arc::clone(&storage);
+                                let idx =
+                                    next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                handles.push(tokio::spawn(async move {
+                                    let out = s
+                                        .submit_commit(CommitRequest::SubmitBatch {
+                                            ops: vec![StagedOp::KvPut {
+                                                key: Bytes::from(format!("bench_k_{idx}")),
+                                                value: Bytes::from_static(b"bench_val_payload"),
+                                            }],
+                                        })
+                                        .await;
+                                    assert!(
+                                        matches!(out, contextra_ports::CommitOutcome::Committed(_)),
+                                        "Commit im Bench nicht durable: {out:?}"
+                                    );
+                                }));
+                            }
+                            for h in handles {
+                                h.await.unwrap();
+                            }
+                            total += start.elapsed();
+                        }
+                        total
+                    }
+                });
+                rt.block_on(storage.close()).unwrap();
+                let _ = TxId::new(1);
             },
         );
     }
