@@ -2901,7 +2901,9 @@ def make_san(crate: str, kind: str) -> Callable:
         env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + f" -Zsanitizer={san}").strip()
         env["CARGO_TARGET_DIR"] = str(ctx.target_dir / kind)
         if kind == "asan":
-            env["ASAN_OPTIONS"] = "detect_stack_use_after_return=1"
+            env["ASAN_OPTIONS"] = (
+                "detect_stack_use_after_return=1:quarantine_size_mb=16:detect_leaks=1"
+            )
         else:
             env["TSAN_OPTIONS"] = "halt_on_error=0:second_deadlock_stack=1"
         feats = test_features(pkg)

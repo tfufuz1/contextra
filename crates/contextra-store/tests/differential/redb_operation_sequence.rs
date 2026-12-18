@@ -349,7 +349,10 @@ async fn run_differential_with_config(
                     .await
                     .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
-                if check_rss {
+                // Unter ASan verzerren 256-MiB-Quarantäne und Shadow-Memory `/proc/self/statm` (`B-543`).
+                #[allow(clippy::disallowed_methods)]
+                let skip_rss_under_asan = std::env::var_os("ASAN_OPTIONS").is_some();
+                if check_rss && !skip_rss_under_asan {
                     if let Some(curr_rss) = get_process_rss_bytes() {
                         if let Some(prev_rss) = last_compact_rss {
                             if curr_rss > prev_rss {
