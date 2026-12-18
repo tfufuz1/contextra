@@ -25,11 +25,12 @@ fn bericht_vollstaendig_und_ohne_r1_ungeprueft() {
     assert!(r.questions >= 50);
     assert!(!r.start_mit_wal_rest);
     assert_eq!(r.queries, 30);
-    assert_eq!(r.metrics.len(), 15);
+    assert_eq!(r.metrics.len(), 16);
     assert!(r.metrics.iter().any(|m| m.name == "rss_nach_ingest"));
     assert!(r.metrics.iter().any(|m| m.name == "rss_nach_oeffnen"));
     assert!(r.metrics.iter().any(|m| m.name == "rss_nach_abfragen"));
     assert!(r.metrics.iter().any(|m| m.name == "oeffnen_ms"));
+    assert!(r.metrics.iter().any(|m| m.name == "oeffnen_engine_ms"));
     assert!(r.metrics.iter().any(|m| m.name == "erste_suche_ms"));
     assert!(r.metrics.iter().any(|m| m.name == "write_amplification"));
     assert!(r.metrics.iter().any(|m| m.name == "space_amplification"));
