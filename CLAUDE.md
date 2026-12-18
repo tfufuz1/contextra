@@ -21,7 +21,7 @@ Wer hier arbeitet, entscheidet selbst, wenn es dem Produkt hilft. Das gilt auch 
 Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 
 1. [`docs/SPEC.md`](docs/SPEC.md) (v10.1) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (Dual-Purpose: DSGVO-RAG + Physical AI auf einem Kern).
-2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 22) — Index, eine Datei je Entscheidung ab `D-180` bis `D-208` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
+2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 23) — Index, eine Datei je Entscheidung ab `D-180` bis `D-209` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
 3. [`capabilities.toml`](capabilities.toml) — Ringe und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
 4. `BACKLOG.md` je Crate — offene Arbeit dieses Crates; [`BACKLOG.md`](BACKLOG.md) der Wurzel — Regeln, Verträge über mehrere Crates (`D-194`). Keine `PLAN.md` oder `HANDOFF.md`.
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).

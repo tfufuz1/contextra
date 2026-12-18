@@ -593,7 +593,7 @@ H ohne Schlüssel trennt Bitfehler von falschem Schlüssel: H falsch heißt Plat
 | 56 | 4 | reserviert | C, K |
 | 60 | 4 | **C**: CRC-32 über 0–59, `store_id`, `segment_id`, Offset | K |
 | 64 | n | Records | K |
-| 64+n | 16 | **K**: BLAKE3-128 über `K_vor ‖ store_id ‖ segment_id ‖ Offset ‖ Bytes 0…63+n`, mit Store-DEK als keyed BLAKE3 | – |
+| 64+n | 16 | **K**: BLAKE3-128 über `K_vor ‖ store_id ‖ segment_id ‖ Offset ‖ Bytes 0…63` sowie die **X**-Werte der enthaltenen Records (`X_1 ‖ … ‖ X_r`), mit Store-DEK als keyed BLAKE3. Geändert durch `D-209`: nicht mehr über die Rumpfbytes, weil der Ein-Schreiber `ctx-commit` sonst die Durchsatzdecke ist (BLAKE3 ~1 GB/s Einzelkern gegen NVMe-Schreibpfad ~500 MB/s). Aufwand je Frame `O(64 + 8·r)` statt `O(n)`; Reihenfolge, Vollständigkeit und Adressbindung bleiben, den Rumpfschutz leisten AEAD-Tag + `CMT-4` (verschlüsselt) bzw. **X** als Korruptionsschutz (unverschlüsselt). | – |
 
 Nach dem letzten Frame einer Gruppe folgen Nullen bis zur nächsten 4-KiB-Grenze. Eine bestätigte Seite wird nie wieder beschrieben; ein abgerissener 512-Byte-Sektor kann deshalb nur unbestätigte Daten treffen. CRC-32 in der vorhandenen Variante genügt für 60 Byte; eine neue CRC-32C-Abhängigkeit entfällt.
 
@@ -617,7 +617,7 @@ Nach dem letzten Frame einer Gruppe folgen Nullen bis zur nächsten 4-KiB-Grenze
 | 57 | 1 | Aufbewahrungsklasse | A, X |
 | 58 | 6 | reserviert | A, X |
 | 64 | 16 | `index_key_hash`: `BLAKE3-128(index_key, key)` (0 bei System-Record ohne Key) | A, X, M_rec |
-| 80 | 8 | **X**: XXH3-64 über alle übrigen Record-Bytes, Seed aus `store_id`, `segment_id`, Offset | – |
+| 80 | 8 | **X**: XXH3-64 über alle übrigen Record-Bytes, Seed aus `store_id` und `segment_id` (**ohne Offset**, geändert durch `D-209`): nur so berechnet der Aufrufer-Thread **X** beim Kodieren vorab — den Offset vergibt erst `ctx-commit` — und die FADE-Umlagerung überträgt **X** unverändert, statt es je Record neu zu rechnen. Fehladressierung innerhalb eines Segments fängt weiterhin **K** (bindet den Offset) und `M_rec`. | – |
 | 88 | 16 | **`M_rec`**: in Art 1 null (durch Kette K geschützt); in Art 2 `BLAKE3-128(Store-DEK, store_id ‖ segment_id ‖ Offset ‖ Bytes 0..87)` | – |
 | 104 | 48 | nur verschlüsselt: Nonce 12, Commitment 32, reserviert 4 | A, X |
 | … | m | Schlüssel ‖ Wert, gegebenenfalls als Chiffrat mit 16-Byte-Tag; aufgefüllt auf 8 Byte | A, X |

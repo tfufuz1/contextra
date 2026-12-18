@@ -2,7 +2,7 @@
 
 ## 1. Executive Summary
 
-Für die Ablösung bzw. strukturelle Reduktion des Speicherkerns `contextra-store` (Ist-Stand `STORE_FORMAT = 8`, Commit `587146b38`: 38.393 Produktions-LoC bzw. 45.939 Zeilen `src/` inkl. Inline-Tests in 95 Dateien, 483 `pub fn`, 118 `pub`-Typen, 42 `pub mod`, 12 direkte externe Produktions-Abhängigkeiten inkl. `tokio`) wird **Option R2 — „Format 9S“ (Format 9 reduziert + Crate-/Container-Verschmelzung)** empfohlen, vorbehaltlich des verbindlichen Stage-Gates `B-539` (`AB-1`…`AB-6` gemäß `D-207` §1.5) `[CTX-01: docs/SPEC.md#§5.8]` `[CTX-02: D-207#§1.5]` `[CTX-04: Anhang SB-1/SB-2]` `[CTX-06: Crate-Kennzahlen]`. Ein einziges anfügendes Wert-Log bildet die alleinige Datenwahrheit; ein zweistufiger Zeigerindex (Ein-Schreiber-Zeigertabelle + höchstens vier Delta-Schlüsselläufe und eine Basis) trennt Schlüssel und Werte; ein 2 × 4-KiB-Ping-Pong-Superblock (`store.sb`) ersetzt `MANIFEST` und `rename` als einzigen atomaren Publikationspunkt; Text-, Vektor-, Metadaten-, Sichtbarkeits- und Graph-Indizes werden über den Port `IndexCache` als verlustfrei neu bildbarer Cache behandelt `[CTX-02: D-207#§1.3, §2.1]`. Die Verschmelzung integriert das produktiv ungenutzte Crate `contextra-checkpoint` (Fan-in = 0) in `contextra-store::backup` (`BackupSource` mit `E-9`-Tombstone-Restore-Sperre), vereint alle vier Segmentarten auf einem einheitlichen 4-KiB-Container (`seg-{id:016x}.cseg`), entfernt `tokio`, `tokio-util`, `ahash`, `rand`, `parking_lot` und `serde` vollständig aus Ring 1 und eliminiert rund 60 % der Linux-Syscall-`unsafe`-Blöcke in `contextra-sys` über `rustix 1.1.6` `[CTX-06: Kopplungsbericht]`. Zugleich schließt Format 9S sieben funktionale Paritätslücken und sechs Rust-1.89-Kompilier- bzw. Verifikationsfehler des früheren Zweitlauf-Entwurfs `CTX-07` (Anbindung von `CommitApplier`, `KeyVersion`-OCC, `RetentionPin`, 5-stufiges `EraseStage`, Loom-instrumentiertes `ViewCell`, `XXH3-64`-Hot-Path-Erhalt und `ed25519-dalek 3.0.0`-Feature-Bereinigung). **Sofortbefund unabhängig von der Architekturwahl:** `Cargo.lock` pinnt zwei auf crates.io zurückgezogene (_yanked_) Pakete (`serde 1.0.229` samt `serde_core`/`serde_derive` sowie `pin-project-lite 0.2.17`, zurückgezogen am 2026-12-04), die vor jedem weiteren Schritt per Lockfile-Update zu bereinigen sind, damit `cargo deny check` grün bleibt `[CTX-06: Anhang AB-3/AB-4]`.
+Für die Ablösung bzw. strukturelle Reduktion des Speicherkerns `contextra-store` (Ist-Stand `STORE_FORMAT = 8`, Commit `587146b38`: 38.393 Produktions-LoC bzw. 45.939 Zeilen `src/` inkl. Inline-Tests in 95 Dateien, 494 `pub fn` (inkl. `pub async fn`/`pub const fn`), 118 `pub`-Typen, 42 `pub mod`, 12 direkte externe Produktions-Abhängigkeiten inkl. `tokio`) wird **Option R2 — „Format 9S“ (Format 9 reduziert + Crate-/Container-Verschmelzung)** empfohlen, vorbehaltlich des verbindlichen Stage-Gates `B-539` (`AB-1`…`AB-6` gemäß `D-207` §1.5) `[CTX-01: docs/SPEC.md#§5.8]` `[CTX-02: D-207#§1.5]` `[CTX-04: Anhang SB-1/SB-2]` `[CTX-06: Crate-Kennzahlen]`. Ein einziges anfügendes Wert-Log bildet die alleinige Datenwahrheit; ein zweistufiger Zeigerindex (Ein-Schreiber-Zeigertabelle + höchstens vier Delta-Schlüsselläufe und eine Basis) trennt Schlüssel und Werte; ein 2 × 4-KiB-Ping-Pong-Superblock (`store.sb`) ersetzt `MANIFEST` und `rename` als einzigen atomaren Publikationspunkt; Text-, Vektor-, Metadaten-, Sichtbarkeits- und Graph-Indizes werden über den Port `IndexCache` als verlustfrei neu bildbarer Cache behandelt `[CTX-02: D-207#§1.3, §2.1]`. Die Verschmelzung integriert das produktiv ungenutzte Crate `contextra-checkpoint` (Fan-in = 0) in `contextra-store::backup` (`BackupSource` mit `E-9`-Tombstone-Restore-Sperre), vereint alle vier Segmentarten auf einem einheitlichen 4-KiB-Container (`seg-{id:016x}.cseg`), entfernt `tokio`, `tokio-util`, `ahash`, `rand`, `parking_lot` und `serde` vollständig aus Ring 1 und eliminiert rund 60 % der Linux-Syscall-`unsafe`-Blöcke in `contextra-sys` über `rustix 1.1.6` `[CTX-06: Kopplungsbericht]`. Zugleich schließt Format 9S sieben funktionale Paritätslücken und sechs Rust-1.89-Kompilier- bzw. Verifikationsfehler des früheren Zweitlauf-Entwurfs `CTX-07` (Anbindung von `CommitApplier`, `KeyVersion`-OCC, `RetentionPin`, 5-stufiges `EraseStage`, Loom-instrumentiertes `ViewCell`, `XXH3-64`-Hot-Path-Erhalt und `ed25519-dalek 3.0.0`-Feature-Bereinigung). **Sofortbefund unabhängig von der Architekturwahl:** `Cargo.lock` pinnt zwei auf crates.io zurückgezogene (_yanked_) Pakete (`serde 1.0.229` samt `serde_core`/`serde_derive` sowie `pin-project-lite 0.2.17`, zurückgezogen am 2026-12-04), die vor jedem weiteren Schritt per Lockfile-Update zu bereinigen sind, damit `cargo deny check` grün bleibt `[CTX-06: Anhang AB-3/AB-4]`.
 
   
 
@@ -38,22 +38,22 @@ Jeder der 18 statischen Befunde wurde direkt am Quelltext (`CTX-04`, `CTX-05`, `
 
 |**ID**|**Status**|**Code-Beleg & Korrektur**|**Konkrete Wurzelkorrektur (Signatur-Delta)**|
 |---|---|---|---|
-|**S-01**|**Bestätigt**|`StorageEngine` hat exakt **27 Methoden** mit `BoxFuture` (`D-207 §3.2` zählte veraltet 25) `[CTX-04: Anhang SB-4, contextra-ports/src/storage.rs]`. `supports_ssi_tracking()` liefert in `LsmStorage` hart `false`, dennoch implementieren alle 29 Treffer (1 `LsmStorage`, 1 `TenantScopedStorage`, 1 `InMemoryStorageEngine`, **26 Test-Doubles**: 20 `text`, 3 `graph`, 2 `testkit`, 1 `store`-Test) SSI-Signaturen `[CTX-05: lsm/ops.rs#L47-49]`.|Streichung von `StorageEngine` in Welle 4; Ersatz durch synchrone Traits `KvRead` (3 Methoden: `seq`, `get`, `cursor`), `KvCursor` (2: `advance`, `seek`) und `CommitSink` (1: `commit_opaque`); **1** gemeinsamer `MemStore` + `assert_kv_read_and_sink_conformance` in `contextra-testkit`.|
+|**S-01**|**Bestätigt**|`StorageEngine` hat exakt **27 Methoden** mit `BoxFuture` (`D-207 §3.2` zählte veraltet 25) `[CTX-04: Anhang SB-4, contextra-ports/src/storage.rs]`. `supports_ssi_tracking()` liefert in `LsmStorage` hart `false`, dennoch implementieren alle 29 Treffer (1 `LsmStorage`, 1 `TenantScopedStorage`, 1 `InMemoryStorageEngine`, **26 Test-Doubles**: 20 `text`, 3 `graph`, 2 `testkit`, 1 `store`-Test) SSI-Signaturen `[CTX-05: lsm/ops.rs#L65]`.|Streichung von `StorageEngine` in Welle 4; Ersatz durch synchrone Traits `KvRead` (3 Methoden: `seq`, `get`, `cursor`), `KvCursor` (2: `advance`, `seek`) und `CommitSink` (1 Pflichtmethode `submit_opaque` + Standard-Impl `commit_opaque_blocking`); **1** gemeinsamer `MemStore` + `assert_kv_read_and_sink_conformance` in `contextra-testkit`.|
 |**S-02**|**Bestätigt**|`contextra-store` exportiert **483** **`pub fn`****, 118** **`pub`****-Typen, 62** **`pub const`****, 42** **`pub mod`** (663 Nicht-Modul-Items); **82 von 118** `pub`-Typen werden außerhalb des Stores nirgends referenziert, nur 27 im Prod-Code anderer Crates `[CTX-04: Anhang SB-2]`. Konsumenten nutzen nur ~10 `LsmStorage`-Methoden (`pin_current` ×8, `submit_commit` ×3, `watch_visible_seq`, `erasure_kernel`, `compact_collection`, `open_report`, `close`, `is_closed`, `clock`, `get_*`/`scan_prefix_*`) `[CTX-04: Anhang SB-3]` `[CTX-06: collection/mod.rs]`.|Alle 17 internen Module werden privat (`mod`); `lib.rs` re-exportiert flach die Kern-API (≤ 45 Kern-`pub fn` auf `Store<P>`, `Snapshot`, `ScanCursor`, `LogScan`, `CommitTicket`, `SeqWaiter`, `BudgetLedger`; ~62 `pub`-Typen, 0 interne `pub mod`).|
 |**S-03**|**Bestätigt**|`record.rs` (937 Z.: `ChunkRecord`, `DocumentManifest`, `ManifestSource`, `UpsertPlan`, `StagedDocumentManifest`, `RecordFlags`, `MetadataScalar`, `record_key`, `manifest_key`) wird 20+ Mal aus `contextra-engine` und `contextra` importiert — direkte Schichtinversion `[CTX-04: Anhang SB-1/SB-3]` `[CTX-06: contextra/src/lib.rs#L59]`.|Verschiebung von `record.rs` komplett nach `contextra-engine::record`. Der Store speichert opake `&[u8]`-Payloads mit 104-B-Kopf (`subject_id`, `source_id`, `dek_id`, `boot_epoch`, `boottime_ns`, `retention_class`, `flags`).|
 |**S-04**|**Bestätigt**|190 `tokio`-Zeilen in `src/`, 11 öffentliche Signaturen leaken `tokio`-Typen (`watch::Receiver<CommitSeq>`, `Arc<tokio::sync::Notify>`, `tokio::sync::MutexGuard`/`RwLock*Guard`) `[CTX-04: Anhang SB-5]`. Verletzt `D-207`, `D-198`, `INV-ASYNC-1` und die befristete Ausnahme `TRANSITION E29` (`deny.toml`, Frist 2027-04-30) `[CTX-01: deny.toml#L38-49]`.|100 % synchrone Store-API mit 2 eigenen OS-Threads (`ctx-commit`, `ctx-maint`); `CommitTicket` bietet synchrones `wait`/`wait_timeout` **und** `core::future::Future` (nur `std::sync` + `Waker`); `SeqWaiter` ersetzt `tokio::sync::watch`.|
-|**S-05**|**Bestätigt**|205 `cfg(test)`/`test-hooks`/`fault-injection`/`memory-only-storage`-Treffer in `src/`, `*_for_test`-Methoden und `pub fn faults(&self)` in `lsm/engine.rs:295` `[CTX-04: Anhang SB-2/SB-6]` `[CTX-05: lsm/engine.rs#L295]`.|0 `*_for_test`-Methoden und 0 `faults()`-APIs im Store; alle Fehlerpunkte sitzen hinter injizierbaren `Vfs9`/`Clock`/`BootClock`/`Rng`-Traits in `StoreEnv`.|
+|**S-05**|**Bestätigt**|205 `cfg(test)`/`test-hooks`/`fault-injection`/`memory-only-storage`-Treffer in `src/`, `*_for_test`-Methoden und `pub fn faults(&self)` in `lsm/engine.rs:331` `[CTX-04: Anhang SB-2/SB-6]` `[CTX-05: lsm/engine.rs#L331]`.|0 `*_for_test`-Methoden und 0 `faults()`-APIs im Store; alle Fehlerpunkte sitzen hinter injizierbaren `Vfs9`/`Clock`/`BootClock`/`Rng`-Traits in `StoreEnv`.|
 |**S-06**|**Bestätigt**|Doppelte Persistenz verifiziert: SSTable V5 + `CSG2` (`vec`, `txt`, `vis`) + `MANIFEST` (`CMAN`) + `actor_state-*.bin` + `time_index-*.bin` = 29,2 MB auf Disk für 18,7 MB Nutzlast `[CTX-02: PROBLEM_DOSSIER#P02]`; `B-511` (`MissingSstable`) bleibt strukturell offen `[CTX-01: crates/contextra-store/BACKLOG.md#B-511]`.|Ein-Wahrheits-Wert-Log (`Kind 1/2`), Zeiger-Läufe (`Kind 3`), ableitbare `IndexCache`-Dateien (`Kind 4`), 2×4-KiB-Superblock (`store.sb`) ohne `MANIFEST`; `DurableFileWitness` verhindert hängende Referenzen typseitig (`INV-PUB-1`).|
-|**S-07**|**Teilweise behoben (Restfehler bestätigt)**|`crates/contextra-engine/src/apply/view_slot.rs` (`B-714`) löst 1-Cutover-Races deterministisch über `ViewSlot { current, previous }` `[CTX-06: view_slot.rs#L56-238]`. Pin (`Store`) und View (`Engine`) bleiben aber getrennt; bei ≥ 2 überlappenden Cutovern droht `Conflict` nach `MAX_CUTOVER_RETRIES = 64` (Z. 38, 229), und ein schneller Zweit-Cutover ohne `previous`-Reader hält Gen 1 bis zum nächsten Cutover im `previous`-Slot fest.|Ein einziges atomares `ViewCell<StoreView>` im Store bündelt `(visible_seq, generations, pointer_table, key_runs, read_gate)` — `Store::snapshot()` zieht `CommitSeq` und `GenerationId` atomar (0 Locks, 0 Retries).|
+|**S-07**|**Teilweise behoben (Restfehler bestätigt)**|`crates/contextra-engine/src/apply/view_slot.rs` (`B-714`) löst 1-Cutover-Races deterministisch über `ViewSlot { current, previous }` `[CTX-06: view_slot.rs#L56-238]`. Pin (`Store`) und View (`Engine`) bleiben aber getrennt; bei ≥ 2 überlappenden Cutovern droht `Conflict` nach `MAX_CUTOVER_RETRIES = 64` (Z. 38, 229), und ein schneller Zweit-Cutover ohne `previous`-Reader hält Gen 1 bis zum nächsten Cutover im `previous`-Slot fest.|Ein einziges atomares `ViewCell<StoreView>` im Store bündelt `(visible_seq, generations, pointer_table, key_runs, segments, gate_epoch)` — `Store::snapshot()` zieht `CommitSeq` und `GenerationId` atomar (0 Locks, 0 Retries). Das Löschgate liegt bewusst **nicht** in der Sicht, sondern wird je Zugriff live geprüft (`INV-DELETE-2`, §6.7).|
 |**S-08**|**Bestätigt (abgeschlossen,** **`B-55`****)**|Am Code verifiziert: `CommitRequest::CreateCollection` trägt `expected_dim: Option<u32>` + `fingerprint_bytes: Option<Vec<u8>>` und validiert Paarigkeit in `lsm/actor.rs:422–435`; `engine.rs:162–209` sendet einen Frame; `tests/fault/create_collection_atomic.rs` prüft die Prefix-Matrix `[CTX-05: lsm/actor.rs#L422-435]` `[CTX-06: engine.rs#L162-209, Anhang TI]`.|Übernahme als atomare `BatchOp::CreateCollection { name, expected_dim, fingerprint }` in genau einem `CFR9`-Frame (Bestätigung).|
 |**S-09**|**Bestätigt**|`erasure/` hat 6.708 Z. in 7 Dateien `[CTX-04: Anhang SB-1]`; `LsmStorage` exponiert 7 Erasure-Methoden (`lsm/engine.rs:194–237`); `erasure/mod.rs` + `purge_lsm.rs` + `purge_segments.rs` führen doppelte Löschwege (SSTable + `CSG2`) aus.|Ein absturz-fortsetzbarer Löschlauf (`plan_erase` → `execute_erase(plan, Irreversible)` → `verify_erased`): O(1)-DEK-Widerruf (`keys/subjects.kdb`), FADE-Umlagerung, 2 Checkpoints; `gate.rs` + `filter.rs` bleiben intern (~830 LoC).|
-|**S-10**|**Bestätigt**|`LsmStorage` mutiert Uhr und Metriken nachträglich über `set_clock`, `with_clock`, `set_metrics_sink`, `with_metrics_sink` (`RwLock`-Swap) `[CTX-05: lsm/engine.rs#L298-315]`.|Unveränderliches `StoreEnv`, einmalig an `Store::<P>::open(...)` übergeben; alle Mutatoren gestrichen.|
+|**S-10**|**Bestätigt**|`LsmStorage` mutiert Uhr und Metriken nachträglich über `set_clock`, `with_clock`, `set_metrics_sink`, `with_metrics_sink` (`RwLock`-Swap) `[CTX-05: lsm/engine.rs#L341,357,362]`.|Unveränderliches `StoreEnv`, einmalig an `Store::<P>::open(...)` übergeben; alle Mutatoren gestrichen.|
 |**S-11**|**Bestätigt**|`tenant_codec.rs` (880 Z.: `TenantKeyCodec`, `TenantScopedStorage`, `StorageEngineHandle`) hat 0 Prod-Nutzer außerhalb des Stores `[CTX-04: Anhang SB-1/SB-2c]`. Gemäß `INV-TENANT-2` und `D-207 A4` gilt strikt 1 Mandant je Store-Verzeichnis `[CTX-01: docs/SPEC.md#§4.2]`.|**Ersatzlos streichen (−880 LoC).** Isolation erfolgt physisch über separates `data_dir`, eigene `store_id` und eigenen Store-DEK.|
 |**S-12**|**Bestätigt**|`txn/` umfasst 3.422 Z. (`TxBuffer`, `SnapshotRegistry`, `SnapshotGuard`), `SsiValidator` fehlt bereits, `supports_ssi_tracking() == false`, und `get_tracked` ignoriert `_tx_id` `[CTX-04: Anhang SB-1]` `[CTX-05: lsm/ops/read.rs#L12-37]`.|Streichung von `TxBuffer` und allen `*_tracked`-Methoden (−3.000 LoC). Ersetzt durch ~300 LoC `PinRegistry` (30-s-Lease) + store-verwaltete `KeyVersion(NonZeroU64)` für Dokument-OCC (`ExpectedVersion::{Any, Absent, Exactly(KeyVersion)}`).|
-|**S-13**|**Teilweise behoben**|`ErasureIoStage` (`B-56a/b`) ist in `contextra-types/src/erasure.rs` und `purge_segments.rs` umgesetzt `[CTX-04: erasure.rs]` `[CTX-05: purge_segments.rs#L147-284]`, jedoch verwendet `purge_lsm.rs:230` weiter `ErasureError::Io(e.to_string())`.|Strukturierte `StoreError::ErasureIo { stage, os_errno }` → neue Variante am Ende von `ContextraError::ErasureIo { stage, os_errno }` (12 B Payload, wahrt `size_of <= 24`, 0 PII, voller Ursachenerhalt).|
-|**S-14**|**Bestätigt**|`lsm/lock_order.rs` prüft 10 async Ränge nur unter `debug_assertions` `[CTX-04: lsm/lock_order.rs]`. `loom_api.rs` wickelt zwar `StoreGate` ein, doch fehlen Loom-Modelle für `StoreView`/`CommitQueue`; `loom_erasure` war eine Attrappe (entfernt `fe6f36292`) `[CTX-02: D-208#§1.4]` `[CTX-05: loom_api.rs]`.|Compile-Time `RankedMutex<T, const RANK: u16>` mit `AssertRankOrder::<HELD, RANK>::OK` (`trybuild`-Tests) + 3-Backend-`sync.rs` (`std`/`loom`/`shuttle` mit `compile_error!`) direkt auf `ViewCell`, `BudgetLedger`, `CommitQueue`, `PinRegistry`.|
+|**S-13**|**Teilweise behoben**|`ErasureIoStage` (`B-56a/b`) ist in `contextra-types/src/erasure.rs` und `purge_segments.rs` umgesetzt `[CTX-04: erasure.rs]` `[CTX-05: purge_segments.rs, erasure/pending.rs#L57-169]`, jedoch verliert `erasure/pending.rs:57,62,67` weiter den Fehlerkontext über `ErasureError::Io(e.to_string())`, und `pending.rs:140-169` kodiert neun Befunde als freien Text (in `purge_lsm.rs` gibt es keinen solchen Treffer mehr).|Strukturierte `StoreError::ErasureIo { stage, os_errno }` → neue Variante am Ende von `ContextraError::ErasureIo { stage, os_errno }` (12 B Payload, wahrt `size_of <= 24`, 0 PII, voller Ursachenerhalt).|
+|**S-14**|**Bestätigt**|`lsm/lock_order.rs` (338 Z.) prüft 10 async Ränge nur unter `debug_assertions` `[CTX-04: lsm/lock_order.rs]`. `loom_api.rs` wickelt zwar `StoreGate` ein, doch fehlen Loom-Modelle für `StoreView`/`CommitQueue`; `loom_erasure` war eine Attrappe (entfernt `fe6f36292`) `[CTX-02: D-208#§1.4]` `[CTX-05: loom_api.rs]`.|Compile-Time `RankedMutex<T, const RANK: u16>` mit `AssertRankOrder::<HELD, RANK>::OK` (`trybuild`-Tests) + 3-Backend-`sync.rs` (`std`/`loom`/`shuttle` mit `compile_error!`) direkt auf `ViewCell`, `BudgetLedger`, `CommitQueue`, `PinRegistry`.|
 |**S-15**|**Bestätigt**|Budget- und Drucklogik verteilt auf 5 Dateien (`budget.rs` 226 Z., `io_budget.rs` 337 Z., `system_pressure.rs` 389 Z., `limits.rs` 177 Z., `lsm/reserve.rs` 115 Z.) + `ResourceTracker` `[CTX-04: Anhang SB-1]`. `CountingAlloc` existiert in `contextra-sys` (`B-904`) `[CTX-04: counting_alloc.rs]`.|Konsolidierung in ein `budget.rs` (~780 LoC): `BudgetLedger` + `Reservation<'_>`, `AlignedPool`, `IoRateLimit`, `PressureState`, `TbwTracker`, `EraseReserve`; Test-Gates nutzen `contextra_sys::CountingAlloc`.|
-|**S-16**|**Bestätigt**|`sstable/reader.rs:185–204` öffnet noch gepuffert oder per `mmap`, nicht mit `open_direct_readonly` (`B-546`) `[CTX-05: sstable/reader.rs#L185-204]`; `lsm/ops/read.rs:272–304` sammelt `Vec<KvPair>` (`B-549`), Range-Scan 119 µs vs. `redb` 80 µs `[CTX-02: PROBLEM_DOSSIER#P15]`.|`O_DIRECT` (4 KiB) + 128-B-`CachePadded` S3-FIFO + QD4-Batch-Prefetch (`get_many_sorted`); leihender Zero-Copy-`ScanCursor<'s>` (0 Allocs, keine 100k-Grenze).|
+|**S-16**|**Bestätigt**|`sstable/reader.rs:247–264` (`BlockSource::open`) öffnet gepuffert und schaltet bei `use_mmap` auf `open_sealed_source`, ruft `open_direct_readonly` aber nirgends auf — der Wrapper in `contextra-sys/src/direct_io.rs:160` hat workspace-weit **0** Prod-Aufrufer (`B-546`); `erasure/purge_lsm.rs:53-54,387,556` reicht `use_mmap` weiter `[CTX-05: sstable/reader.rs#L247-264, contextra-sys/src/direct_io.rs#L160]`; `lsm/ops/read.rs:266–296` (`scan_prefix_blocks`) sammelt `Vec<KvPair>` je Block (`B-549`), Range-Scan 119 µs vs. `redb` 80 µs `[CTX-02: PROBLEM_DOSSIER#P15]`.|`O_DIRECT` (4 KiB) + 128-B-`CachePadded` S3-FIFO + QD4-Batch-Prefetch (`get_many_sorted`); leihender Zero-Copy-`ScanCursor<'s>` (0 Allocs, keine 100k-Grenze).|
 |**S-17**|**Bestätigt**|`r1_measure`: Clean Open 301,2 ms (`storebench` 490,6 ms), Crash-Open (10.002 Frames) 2.758 ms (`Engine::open` führt `reload_manifests` + `load_records` mit `rayon::par_iter` auf Tokio aus) `[CTX-02: PROBLEM_DOSSIER#P04]` `[CTX-06: engine.rs#L407-493]`.|Checkpoint-Takt (4 Segmente / 5 min) begrenzt WAL-Tail; `Kind 4`-Index-Caches (`covered_seq` + `fingerprint`) vermeiden Vollscan; paralleles `ComputePool`-Delta-Replay (`REPLAY_BATCH_FRAMES = 256`).|
 |**S-18**|**Bestätigt**|`contextra-store` hat 12 direkte externe Prod-Deps (`ahash`, `rand`, `tokio`, `tokio-util`, `twox-hash`, `crc32fast`, `blake3`, `parking_lot`, `bytes`, `serde`, `thiserror`, `tracing`) `[CTX-06: Anhang AB-2]`.|**Entfernt (7 direkt):** `tokio`, `tokio-util`, `ahash`, `rand`, `parking_lot`, `serde`, direktes `twox-hash` (weiter über `-types`). **Neu (1):** `arc-swap 1.9.5`. **Behalten (5):** `blake3`, `bytes`, `crc32fast`, `thiserror`, `tracing`.|
 
@@ -89,6 +89,10 @@ Unabhängig von der Wahl zwischen Format 8 und Format 9S ist die sofortige Lockf
 
   
 
+**Anker-Revision (Stand `40ada825f`, 2026-12-18):** Sämtliche Zeilenangaben dieses Dokuments wurden gegen `40ada825f` neu gezogen, nachdem eine Gegenprüfung ergeben hatte, dass die ursprünglich gegen `587146b38` notierten Anker um 20–60 Zeilen verschoben waren (betroffen: `sstable/reader.rs`, `lsm/ops.rs`, `lsm/engine.rs`, `lsm/ops/read.rs`, `lsm/recovery.rs`, `compaction/engine.rs`, `lsm/ops/segment_merge.rs`, `erasure/purge_lsm.rs`). Die Sachbefunde selbst wurden dabei bestätigt; **eine** Zuordnung war falsch: Der Verlust des Fehlerkontexts über `ErasureError::Io(e.to_string())` liegt nicht in `purge_lsm.rs`, sondern in `erasure/pending.rs:57-169`. Zwei weitere Kennzahlen wurden präzisiert: `contextra-store` exportiert am HEAD **494** `pub fn` (inkl. `pub async fn` / `pub const fn`; die Zählung „483" blieb ohne diese Formen) und `lsm/lock_order.rs` umfasst 338 Zeilen. Zeilenanker in Entscheidungen und Backlog sind grundsätzlich als „Stand des genannten Commits" zu lesen; verbindlich bleibt das benannte Symbol, nicht die Zahl.
+
+  
+
 ### 2.4 Gegenprüfung von CTX-07 (Pflichtprüfungen a–j und Abweichungstabelle)
 
 Nach der eigenständigen Herleitung von Format 9S wurden sämtliche zehn Pflichtprüfungen `(a)` bis `(j)` an `CTX-07` (`Contextra-Store Format 9R`) direkt gegen Code und Primärquellen gegengeprüft. Von den zehn „neuen Befunden“ in `CTX-07` §1.2 sind **vier vollständig oder teilweise widerlegt**, drei korrigiert/präzisiert und nur drei unverändert bestätigt.
@@ -98,12 +102,12 @@ Nach der eigenständigen Herleitung von Format 9S wurden sämtliche zehn Pflicht
 |**Nr.**|**Behauptung in `CTX-07` §1.2 (Pflichtprüfung a)**|**Urteil**|**Exakter Code-Beleg (Datei, Funktion, Zeilen)**|
 |---|---|---|---|
 |1|`ViewSlot`: Memory-Leak in `PrevPinGuard::drop` + Starvation nach 64 Retries|**Korrigiert / Präzisiert**|`crates/contextra-engine/src/apply/view_slot.rs`: `PrevPinGuard::drop` (Z. 78–89), `publish_cutover` (Z. 154–160), `MAX_CUTOVER_RETRIES = 64` (Z. 38, 229). Kein Leak von Gen 0; bei Doppel-Cutover ohne `previous`-Reader bleibt Gen 1 jedoch bis zum nächsten Cutover im Feld `previous` stehen; 64-Retry-`Conflict` bestätigt.|
-|2|TOCTOU-Race in `CompactionCommit` (`lsm/ops/compaction.rs:331–362`)|**Widerlegt**|Falsche Datei **und** falscher Befund: `execute_compaction_for_candidates` (Z. 351–477) und `CompactionCommit::run` (Z. 142–204) liegen in `crates/contextra-store/src/compaction/engine.rs`. `catalog_guard` (`OwnedMutexGuard`) wird vor dem Kontiguitäts-Check erworben, in `CompactionCommit` verschoben und erst **nach** dem Swap (Z. 176) freigegeben — kein TOCTOU.|
-|3|TOCTOU-Race vor `DirLock` (`manifest/core.rs:669–722`, `lsm/recovery.rs::preflight`)|**Widerlegt**|`crates/contextra-store/src/lsm/recovery.rs`: `preflight` (Z. 104–137) wird bewusst **zweimal** aufgerufen — Z. 233 vor `acquire_dir_lock` (damit Ablehnungen nichts mutieren) und Z. 249 **unter** `DirLock` (`SB-28`).|
-|4|Endlosschleife bei Namenskollision in `erase_compact_tick` (`erasure/purge_lsm.rs:242–254`)|**Bestätigt (Zeilen korrigiert)**|`crates/contextra-store/src/erasure/purge_lsm.rs`: `erase_compact_tick` (Z. 225–236) + `erase_replacement_name` (Z. 1085–1087). Die `loop`-Schleife über `count % 1_000_000` besitzt kein Abbruchlimit bei 10⁶ belegten Namen.|
-|5|Endlos-Spin in `pick_merge_window` (`lsm/ops/segment_merge.rs:272–306`)|**Widerlegt**|`crates/contextra-store/src/lsm/ops/segment_merge.rs`: `pick_merge_window` (Z. 357–390), Aufrufer `merge_windows` (Z. 112–162) und `run_merge_loop` (Z. 82–93). Liefert `pick_merge_window` `None`, bricht Z. 134 per **`break`** ab und `run_merge_loop` wartet blockierend an `notify.notified().await`.|
-|6|Permanente `close()`-Vergiftung bei Future-Drop (`lsm/engine.rs::close`)|**Korrigiert**|`crates/contextra-store/src/lsm/engine.rs`: `close` (Z. 252–273) und `close_once` (Z. 275–291). `tokio::sync::OnceCell` initialisiert `close_outcome` bei Future-Drop gar nicht (erst bei `Err`-Abschluss wird `false` gespeichert); wohl aber bleibt `self.closed = true` nach abgebrochenem Future aktiv.|
-|7|Orphan-SSTable bei Recovery-Spill (`lsm/recovery.rs:421–446`)|**Bestätigt (Zeilen korrigiert)**|`crates/contextra-store/src/lsm/recovery.rs`: `open_full` Z. 690–710 schreibt bei Budget-Spill eine SSTable ohne `OutputGuard` vor `manifest.append`.|
+|2|TOCTOU-Race in `CompactionCommit` (`lsm/ops/compaction.rs:331–362`)|**Widerlegt**|Falsche Datei **und** falscher Befund: `execute_compaction_for_candidates` (Z. 506) und `CompactionCommit::run` (Z. 110) liegen in `crates/contextra-store/src/compaction/engine.rs`. `catalog_guard` (`OwnedMutexGuard`) wird vor dem Kontiguitäts-Check erworben, in `CompactionCommit` verschoben und erst **nach** dem Swap (Z. 176) freigegeben — kein TOCTOU.|
+|3|TOCTOU-Race vor `DirLock` (`manifest/core.rs:669–722`, `lsm/recovery.rs::preflight`)|**Widerlegt**|`crates/contextra-store/src/lsm/recovery.rs`: `preflight` (Z. 178) wird bewusst **zweimal** aufgerufen — einmal vor `acquire_dir_lock` (Z. 311, damit Ablehnungen nichts mutieren) und einmal **unter** `DirLock` (`SB-28`).|
+|4|Endlosschleife bei Namenskollision in `erase_compact_tick` (`erasure/purge_lsm.rs:242–254`)|**Bestätigt (Zeilen korrigiert)**|`crates/contextra-store/src/erasure/purge_lsm.rs`: `erase_compact_tick` (Z. 192) + `erase_replacement_name` (Z. 1005). Die `loop`-Schleife über `count % 1_000_000` besitzt kein Abbruchlimit bei 10⁶ belegten Namen.|
+|5|Endlos-Spin in `pick_merge_window` (`lsm/ops/segment_merge.rs:272–306`)|**Widerlegt**|`crates/contextra-store/src/lsm/ops/segment_merge.rs`: `pick_merge_window` (Z. 282), Aufrufer `merge_windows` (Z. 112) und `run_merge_loop` (Z. 82). Liefert `pick_merge_window` `None`, bricht Z. 134 per **`break`** ab und `run_merge_loop` wartet blockierend an `notify.notified().await`.|
+|6|Permanente `close()`-Vergiftung bei Future-Drop (`lsm/engine.rs::close`)|**Korrigiert**|`crates/contextra-store/src/lsm/engine.rs`: `close` (Z. 283) und `close_once` (Z. 309), `close_outcome: tokio::sync::OnceCell<bool>` (Z. 66). `tokio::sync::OnceCell` initialisiert `close_outcome` bei Future-Drop gar nicht (erst bei `Err`-Abschluss wird `false` gespeichert); wohl aber bleibt `self.closed = true` nach abgebrochenem Future aktiv.|
+|7|Orphan-SSTable bei Recovery-Spill (`lsm/recovery.rs:421–446`)|**Bestätigt (Zeilen korrigiert)**|`crates/contextra-store/src/lsm/recovery.rs`: `open_full` (Z. 267 ff.) schreibt bei Budget-Spill eine SSTable ohne `OutputGuard` vor `manifest.append`.|
 |8|„203 von 212 pub-Items ungenutzt“, `rollback_to_tx` „stets Err“, `io_seam` „24 std::fs“, `contextra` ohne Prod-Import|**Teils widerlegt**|`203/212` entstammt der Kopplungs-Heuristik (`CTX-06`); exakter Stand ist 483 `pub fn` / 118 `pub`-Typen (82 ungenutzt, `CTX-04 SB-2`). **`rollback_to_tx`** (`lsm/ops/maintenance.rs:16–24`) liefert **`Ok(())`** bei `tx_id >= cur` und `Err` darunter. **`io_seam/real_fs.rs`** zählt exakt **20** `std::fs`-Aufrufe (nicht 24). **`contextra`** importiert `contextra-store` sehr wohl produktiv in `lib.rs:58–66`, `erase.rs:21` und `wal.rs:9`.|
 |9|`contextra-checkpoint` Fan-in = 0|**Bestätigt**|`CTX-06: Kopplungsbericht` bestätigt Fan-in (prod) = 0, Fan-out = 1; 4 `.rs`-Dateien / 788 LOC (`ctx.py crate --all`) bzw. 1.197 Zeilen im Kontextauszug.|
 |10|Sync/Async-Bruch in `contextra-text`|**Bestätigt**|`InvertedIndex<S: StorageEngine>` (`inverted/index_struct.rs`) ist `async`, während `TextTail: SyncTextIndex` (`tail.rs:85`) rein synchron arbeitet; `contextra-engine` nutzt im Suchpfad nur `SyncTextIndex`.|
@@ -276,7 +280,7 @@ Alle Kanten zeigen streng nach unten (`INV-LAYER-1`); Ring 0 und `contextra-stor
 |`codec.rs`|W0|1.350|Panik-/allokationsfreie LE-Codecs: `store.sb`, `CTXSG009`, `CFR9`, 104-B-Record + CMT-4, `KeyRun`, `CTXCK009`|
 |`log.rs`|W1|950|Aktiver Log-Segment-Schreiber, 4-KiB-Gruppen-Padding, Pre-Warming, `BLAKE3-128`-Kette `K`, Rotation|
 |`commit.rs`|W1|1.300|`ctx-commit`-Thread, 4 `Lane`s (`P0..P3`), adaptives Group-Commit, Idempotenz, `KeyVersion`-OCC, `CommitTicket`, `SeqWaiter`, `LatestValue`|
-|`index.rs`|W1|1.350|Ein-Schreiber-`PointerTable`, `KeyRun` (≤ 4 Deltas + 1 Basis, Präfix + Fence), leihender `ScanCursor<'s>`, `LogScan<'s>`|
+|`index.rs`|W1|1.350|Strukturteilende `PointerTable` (kopierpfad-B-Baum, Fanout 32, Ein-Schreiber), `PointerEntry` (48 B), `KeyRunSet` (≤ 4 Deltas + 1 Basis, Präfix + Fence), `SegmentMap`, leihender `ScanCursor<'s>`, `LogScan<'s>` — Signaturen in §6.12 Abschnitt 7|
 |`view.rs`|W1|680|`StoreView`, `Snapshot<'s, P>` (30-s-Lease), `PinRegistry`, `RetentionPin`-Index, `RecordRef`|
 |`publish.rs`|W1|850|`StagedFile`, `DurableFileWitness` (`INV-PUB-1`), Checkpoint-Builder/Reader, Ping-Pong-`store.sb`, `PublishedCheckpoint`|
 |`recovery.rs`|W1|980|`open()`, `durable_seq`-Log-Ende-Regel, paralleles `ComputePool`-Replay, `reload_cold()`, `prepare_shutdown()`, `inspect_store_readonly()`|
@@ -365,7 +369,7 @@ Die neuen synchronen Speicher-Ports lösen den 27-Methoden-`StorageEngine`-Trait
 |---|---|
 |**`KvCursor: Send`**|`advance(&mut self) -> Result<Option<(&[u8], &[u8])>>`: _Vor:_ gültiger Snapshot; _Nach:_ streng aufsteigende Schlüssel, 0 Heap-Allocs im Heißpfad, `Ok(None)` = Ende; _Blockieren:_ synchrones blockweises Lesen; _Abbruch:_ prüft `stop()` alle 64 Schritte → `Err(Timeout)`; _Fehler:_ `SnapshotExpired`, `ChecksumMismatch`, `Timeout`, `Io`. `seek(&mut self, target: &[u8]) -> Result<()>`: positioniert per Fence-Binärsuche auf ersten Schlüssel `>= target`; idempotent.|
 |**`KvRead: Send + Sync`**|`seq(&self) -> CommitSeq`: O(1), unveränderlich über Snapshot-Lebensdauer. `get(&self, key: &[u8]) -> Result<Option<Bytes>>`: Zero-Copy-fähig (`Bytes` teilt Cache-Block bei unverschlüsseltem Hit); _Fehler:_ `SnapshotExpired`, `Erased`, `ChecksumMismatch`, `Io`. `cursor<'a>(&'a self, start, end, stop) -> Result<Box<dyn KvCursor + 'a>>`: keine 100k-Sammelgrenze; `stop` ist `Send + Sync`.|
-|**`CommitSink: Send + Sync`**|`commit_opaque(&self, lane: WriteLane, ops: &[OpaqueOp<'_>]) -> Result<CommitSeq>`: _Vor:_ `!ops.is_empty()`; _Nach:_ `Ok(seq)` erst nach `fdatasync`; _Blockieren:_ synchron bis Dauerhaftigkeit (bzw. sofort `Overloaded` bei voller Spur); _Fehler:_ `Overloaded`, `ReadOnlyDegraded`, `Poisoned`, `InvalidInput`.|
+|**`CommitSink: Send + Sync`**|`submit_opaque(&self, lane: WriteLane, ops: &[OpaqueOp<'_>]) -> Result<CommitHandle>`: _Vor:_ `!ops.is_empty()`; _Nach:_ **nicht-blockierende** Annahme, identisch zu `Store::commit` — `CommitHandle` ist die port-seitige Projektion von `CommitTicket` und wird erst durch `wait`/`wait_timeout`/`await` zur Dauerhaftigkeitszusage; _Fehler:_ `Overloaded`, `ReadOnlyDegraded`, `Poisoned`, `InvalidInput`. `commit_opaque_blocking(&self, lane, ops) -> Result<CommitSeq>` (Standard-Impl: `submit_opaque(..)?.wait()`) bleibt **ausschliesslich** fuer Verwaltungs- und CLI-Pfade; Ring-3-Indizes (`contextra-text`, `-vector`) duerfen sie auf dem `ComputePool` nicht aufrufen (`tests/arch`-Gate, `INV-ASYNC-1`), da ein blockierendes `fdatasync` auf dem Rechenpool genau den Stau erzeugt, den der 0-Lock-Lesepfad vermeidet.|
 |**`CommitApplier: Send + Sync`**|`apply(&self, view: &DurableView<'_>) -> Result<()>`: _Vor:_ `view.commit_seq` bereits durabel; _Nach:_ Indizes aktualisiert, **0 Disk-I/O**; **idempotent** bei wiederholter `commit_seq` (`I-PORT-2`); _Fehler (__`R-10`__,_ _`INV-CACHE-1`__):_ vergiftet Store niemals, sondern löst Index-Rebuild aus. `on_generation_cutover(...) -> Result<()>` (Standard-Impl: `Ok(())`): benachrichtigt RAM-Sichten über atomaren Generationswechsel.|
 |**`IndexCache: Send + Sync`**|`load(&self, kind: IndexKind, expected_fingerprint: [u8; 16]) -> Result<Option<Box<dyn CacheReader>>>`: _Nach:_ liefert `Ok(None)` bei fehlender, defekter oder Fingerprint-abweichender Datei (`INV-CACHE-1`). `store(&self, kind, covered_seq, fingerprint, source: &mut dyn BlockSource) -> Result<()>`: schreibt geprüfte 4-KiB-Blöcke (`BlockSource: Send`), publiziert beim nächsten Checkpoint. `invalidate(&self, kind) -> Result<()>`: verwirft fehlerhaften Cache für Rebuild.|
 |**`BackupSource: Send + Sync`**|`begin_backup(&self) -> Result<(BackupManifest, Box<dyn BackupLease>)>`: pinnt aktuellen Checkpoint + alle referenzierten Dateien gegen `unlink` bis `Drop` der `BackupLease`. `verify_restore_eligible(&self, manifest, current_erased_through) -> Result<()>`: lehnt Wiederherstellung fail-closed ab (`PolicyViolation`), wenn `manifest.ckpt_seq < current_erased_through` (`E-9`-Tombstone-Restore-Sperre).|
@@ -413,7 +417,11 @@ Alle reservierten Null-IDs werden durch `NonZeroU64`/`NonZeroU32`-Newtypes zur C
 |`RetentionClass`|`enum { StandardPii = 0, StatutoryLog = 1, LegalHold = 2, Ephemeral = 3 }` — 1 B|EU-Aufbewahrungsklasse im 104-B-Record-Kopf (`SPEC §9.2`).|
 |`EraseStage`|`enum { Retired = 0, Gated = 1, CryptoErased = 2, Purged = 3, Restricted = 4 }` — 1 B|Vollständige 5-stufige Löschsemantik (`SPEC §9.2`).|
 
-**Kanonische Konstanten (****`contextra-types`****,** **`R-14`****):** `STORE_FORMAT_V9: u32 = 9 [F]`, `IO_ALIGN: usize = 4_096 [F]` (Bytes), `INLINE_VALUE_MAX: usize = 128 [P]` (Bytes), `SNAPSHOT_LEASE_SECS: u64 = 30 [P]` (s), `GROUP_WINDOW_US_MAX: u64 = 250 [P]` (µs), `GROUP_MAX_ITEMS: usize = 16 [P]`, `RELOCATE_DEAD_RATIO_BPS: u16 = 5_000 [P]` (50,00 % ganzzahlig), `KEYRUN_MAX_DELTAS: usize = 4 [F]`, `KEYRUN_RESTART_INTERVAL: usize = 16 [P]`, `IDEMPOTENCY_WINDOW: usize = 65_536 [F]` (`_MICRO = 16_384 [P]`), `PURGE_DEADLINE_HOURS_REGULATED: u32 = 24 [P]` (`_BASE = 168 [P]`), `OFFLINE_PII_GRACE_DAYS_REGULATED: u8 = 0 [F]` (`_BASE = 7 [F]`), `MAX_LOCKED_VAULT_BYTES: usize = 524_288 [F]` (512 KiB in `contextra-sys`).
+**Neue Invariante** **`INV-VIEW-2`** **(Sichtvollständigkeit & Sichtkosten, `D-209`):** Sie schreibt fest, was `D-207 §3.7.2` (Z. 694: „`snapshot()` klont … einen `Arc<StoreView>` (Zeigertabelle, Läufe, Datei-Handles)“) bereits vorsah und in einer früheren Fassung dieses Entwurfs verloren gegangen war. Jede Information, die `Snapshot::get`, `Snapshot::cursor` oder `Snapshot::log_scan` benötigt, liegt vollständig im publizierten `Arc<StoreView>`; ein Leser greift nach `ViewCell::load_full()` auf keinen weiteren gemeinsam veränderlichen Zustand zu. Daraus folgen zwei prüfbare Pflichten: (1) `StoreView` trägt `pointer_table`, `key_runs` und `segments` (nicht nur `visible_seq` + `generations`) — sonst ist der Lesepfad trotz `ArcSwap` nicht lock-frei; (2) die Zeigertabelle ist **strukturteilend**, sodass eine Publikation `O(k · log32 n)` kostet und nicht `O(n)` — sonst erkauft der lock-freie Lesepfad sich eine lineare Commit-Latenz. Einzige zulässige Ausnahme ist das Löschgate: Es wird je Zugriff live über `StoreInner::read_gate` geprüft (eine `Relaxed`-Atomic-Last), damit `erase` auch für bereits laufende Snapshots sofort wirkt (`INV-DELETE-2`); `StoreView::gate_epoch` ist nur Cache-Hinweis. Gates: `pt_commit_is_logarithmic`, `pt_reader_sees_no_torn_view`, `pt_resident_bytes_matches_ledger` (§7, Welle 1).
+
+  
+
+**Kanonische Konstanten (****`contextra-types`****,** **`R-14`****):** `STORE_FORMAT_V9: u32 = 9 [F]`, `IO_ALIGN: usize = 4_096 [F]` (Bytes), `INLINE_VALUE_MAX: usize = 128 [P]` (Bytes), `SNAPSHOT_LEASE_SECS: u64 = 30 [P]` (s), `GROUP_WINDOW_US_MAX: u64 = 250 [P]` (µs), `GROUP_MAX_ITEMS: usize = 16 [P]`, `RELOCATE_DEAD_RATIO_BPS: u16 = 5_000 [P]` (50,00 % ganzzahlig), `KEYRUN_MAX_DELTAS: usize = 4 [F]`, `PT_FANOUT: usize = 32 [P]`, `PT_ENTRY_BYTES: usize = 48 [F]`, `KEYRUN_RESTART_INTERVAL: usize = 16 [P]`, `IDEMPOTENCY_WINDOW: usize = 65_536 [F]` (`_MICRO = 16_384 [P]`), `PURGE_DEADLINE_HOURS_REGULATED: u32 = 24 [P]` (`_BASE = 168 [P]`), `OFFLINE_PII_GRACE_DAYS_REGULATED: u8 = 0 [F]` (`_BASE = 7 [F]`), `MAX_LOCKED_VAULT_BYTES: usize = 524_288 [F]` (512 KiB in `contextra-sys`).
 
   
 
@@ -444,7 +452,7 @@ Alle Ganzzahlen sind **Little Endian**; alle reservierten Bytes sind zwingend `0
 |---|---|---|---|---|---|
 |0|8|`magic`|`[u8; 8]`|H, M|`b"CTXSB009"`|
 |8|4|`format_version`|`u32`|H, M|`9` (sonst `UnsupportedStoreVersion`)|
-|12|4|`profile_id`|`u32`|H, M|`1=Micro, 2=Edge, 3=Standard, 4=Regulated`|
+|12|4|`profile_id`|`u32`|H, M|`1=Micro, 2=Edge, 3=Standard, 4=Regulated`. **Pflicht:** Abbildung über explizites `From<DeploymentProfile> for ProfileId` / `TryFrom<u32>`, **nie** über `as u32`. Grund: `DeploymentProfile` hat heute die Reihenfolge `Standard, Edge, Regulated` mit `Standard` als `#[default]` (`contextra-types/src/profile.rs:5-13`); das Einfügen von `Micro` verschiebt jede implizite Diskriminante. Golden-Test `sb_profile_id_roundtrip` prüft alle vier Werte und lehnt `0` sowie `>= 5` mit `UnsupportedProfile` ab.|
 |16|8|`generation`|`u64`|H, M|Strikt monoton; `(generation & 1) == slot_idx`|
 |24|16|`store_id`|`[u8; 16]`|H, M|Einmalige Zufalls-ID beim Anlegen (`RT-04`)|
 |40|4|`incompat_flags`|`u32`|H, M|Bit 0 `ENCRYPTED`, Bit 1 `SUBJECT_DEK`, Bit 2 `INLINE_VALUES`; unbekanntes Bit → Fail|
@@ -476,7 +484,7 @@ Alle Ganzzahlen sind **Little Endian**; alle reservierten Bytes sind zwingend `0
 |SegmentHeader|104 / 4.064|3.960 / 32|`reserved` / `hash_h`|H / –|`0x00` bzw. `BLAKE3-256` über `0..4064`; unaktivierte Log-Segmente starten mit `0x00` auf `0..8192`|
 |**Frame** **`CFR9`** (`64+n+16 B`)|0 / 4 / 8 / 16|4 / 4 / 8 / 8|`magic` / `payload_len` / `commit_seq` / `durable_seq`|C, K|`b"CFR9"` (`0x00000000` = unbeschriebenes Ende); `durable_seq` sichert `INV-LOG-2`|
 |Frame `CFR9`|24 / 40 / 44 / 46 / 48 / 56|16 / 4 / 2 / 2 / 8 / 4|`idempotency_key` / `record_count` / `flags` / `res_0` / `wall_ms` / `res_1`|C, K|`flags` (Bit 0 `GROUP_START`, Bit 1 `GROUP_END`, Bit 2 `SYSTEM`); `wall_ms: i64` (`i64::MIN` = unbekannt)|
-|Frame `CFR9`|60 / 64 / 64+n|4 / `n` / 16|`header_crc32` (**C**) / `records` / `chain_k` (**K**)|K / K / –|**C:** `CRC-32 IEEE(frame[0..60] ‖ store_id ‖ seg_id ‖ off)`. **K:** `BLAKE3-128` (keyed bei Krypto) über `prev_chain ‖ store_id ‖ seg_id ‖ off ‖ frame[0..64+n]`. Gruppe auf 4 KiB genullt.|
+|Frame `CFR9`|60 / 64 / 64+n|4 / `n` / 16|`header_crc32` (**C**) / `records` / `chain_k` (**K**)|K / K / –|**C:** `CRC-32 IEEE(frame[0..60] ‖ store_id ‖ seg_id ‖ off)`. **K:** `BLAKE3-128` (keyed bei Krypto) über `prev_chain ‖ store_id ‖ seg_id ‖ off ‖ frame[0..64] ‖ X_1 ‖ … ‖ X_r` — also über den 64-B-Frame-Kopf und die **bereits vorliegenden** `checksum_x`-Werte der `r` enthaltenen Records, **nicht** über deren Rumpfbytes. **Abweichung zu `D-207 §3.6.2`** (dort `frame[0..64+n]`): Der `ctx-commit`-Thread ist Ein-Schreiber und damit Durchsatzdecke; ein BLAKE3-Vollscan über alle Nutzbytes kostet dort bei ~1 GB/s Einzelkern mehr als das Gerät (NVMe-Schreibpfad ~500 MB/s). Die Kette bindet damit Reihenfolge, Vollständigkeit und Adresse jedes Records, aber nicht mehr dessen Rumpfbytes; dafür zuständig sind je Betriebsart: bei `cipher_id = 1` das 16-B-`AES-256-GCM-SIV`-Tag samt `CMT-4` (eine Rumpfänderung ohne Schlüssel scheitert beim Entschlüsseln) sowie `M_rec`; bei `cipher_id = 0` ausschließlich `X` als Korruptionsschutz — unverschlüsselte Stores haben definitionsgemäß keinen Manipulationsschutz im Datenpfad, und die Unterschiebung fremder Dateien (`rt04`) fängt der Segmentkopf-Hash `H` über `store_id` ab, nicht die Frame-Kette. Rechenaufwand je Frame sinkt von `O(n)` auf `O(64 + 8·r)`; zusammen mit dem vorberechneten `X` rechnet der `ctx-commit`-Thread damit **keinen einzigen Durchlauf mehr über die Nutzbytes** (nur noch `CRC-32` über 60 B und `BLAKE3-128` über `64 + 8·r` B). Gruppe auf 4 KiB genullt.|
 
 #### Record (104-B-Kopf + optional 48-B-Krypto-Header), Key-Run (`Kind 3`) & Checkpoint (`CTXCK009`)
 
@@ -486,14 +494,14 @@ Alle Ganzzahlen sind **Little Endian**; alle reservierten Bytes sind zwingend `0
 |8 / 16 / 20 / 24|8 / 4 / 4 / 8|`commit_seq` / `col_id` / `gen_id` / `subject_id`|X, K/M_rec (seq); A, X (Rest)|`commit_seq` bei AAD genullt → Vorab-Verschlüsselung & schlüssellose FADE-Umlagerung; `subject_id == 0` = kein Personenbezug|
 |32 / 36 / 40 / 48|4 / 4 / 8 / 8|`source_id` / `dek_id` / `boot_epoch` / `boottime_ns`|A, X|`dek_id == 0` = Store-DEK; `boot_epoch` einheitlich `u64`|
 |56 / 57 / 58 / 64|1 / 1 / 6 / 16|`lane` / `retention_class` / `reserved` / `index_key_hash`|A, X (+ M_rec)|`index_key_hash = BLAKE3-128(index_key, key)` (Klartext-Schlüssel steht niemals im Key-Run, `B-500`)|
-|80 / 88|8 / 16|`checksum_x` (**X**) / `record_mac` (**`M_rec`**)|–|**X:** **`XXH3-64`** (Seed aus `store_id ‖ seg_id ‖ off`) über alle übrigen Bytes (`D-207 §3.6.4`, 4,4–5× schneller als BLAKE3). **`M_rec`****:** `0x00` in Art 1; in Art 2 `BLAKE3-128(Store-DEK, store_id ‖ seg_id ‖ off ‖ rec[0..88])`.|
+|80 / 88|8 / 16|`checksum_x` (**X**) / `record_mac` (**`M_rec`**)|–|**X:** **`XXH3-64`** mit **adressunabhängigem** Seed aus `store_id ‖ segment_id` über alle übrigen Bytes (`D-207 §3.6.4`, 4,4–5× schneller als BLAKE3). **Abweichung zu `D-207 §3.6.4`** (dort `‖ off`): Ohne `off` im Seed kann der **Aufrufer-Thread** `X` bereits beim Kodieren berechnen (der `ctx-commit`-Thread vergibt den Offset erst später) und die FADE-Umlagerung überträgt `X` unverändert, statt es je Record neu zu rechnen. Der Schutz gegen fehladressierte Schreibvorgänge *innerhalb* eines Segments geht dadurch nicht verloren: Er liegt beim Frame-Kettenwert `K`, der `off` weiterhin bindet, und bei `M_rec`. **`M_rec`****:** `0x00` in Art 1; in Art 2 `BLAKE3-128(Store-DEK, store_id ‖ seg_id ‖ off ‖ rec[0..88])` — adressgebunden und daher bei Umlagerung neu zu rechnen (§6.10 Schritt 3).|
 |104 / 152|48 / `m`|`crypto_hdr` (opt.) / `body`|A, X|Bei `ENCRYPTED=1`: `nonce: [u8; 12]` + `cmt4: [u8; 32]` (`BLAKE3-keyed(record_key, "CTX-COMMIT-V1" ‖ nonce ‖ AAD ‖ tag)`) + `res: [u8; 4]`, danach `AES-256-GCM-SIV(key ‖ value) ‖ tag(16 B)` + 8-B-Pad. `record_key = HKDF-SHA256(DEK, store_id ‖ dek_id ‖ boot_epoch)` (Rotation < 2³⁰ Seals).|
 
 - **Key-Run (****`Kind 3`****):** 4-KiB-Header `CTXSG009` → sortierte 4-KiB-Datenblöcke mit Präfix-Kompression (`shared: u16`, `unshared: u16`, `key_suffix`, `commit_seq: u64` absteigend, **`key_version: u64`**, `flags: u8` [Bit 0 `TOMBSTONE`, Bit 1 `INLINE` nur bei `subject_id == 0 && len <= 128`, Bit 2 `RETENTION_PINNED`], 16-B-`Lsn` oder Inline-Wert; Restart-Punkt alle 16 Einträge; 32-B-Block-Trailer `XXH3-64` bzw. Store-DEK-AEAD) → 4-KiB-Fence-Block → 64-B-Footer (`b"KRN9END\0"` + `BLAKE3-256`).
     
 - **Checkpoint (****`ckpt-{id:016x}.cckp`****):** 64-B-Kopf (`b"CTXCK009"`, `format=9`, `flags`, `store_id`, `ckpt_id`, `ckpt_seq`, `body_len`, `prev_ckpt_id`) + TLV-Rumpf (`type: u16`, `flags: u16`, `len: u32`, `data`; Pflichttypen `1=SegmentTable`, `2=ReplayAnchor`, `3=Counters`, `4=Collections`, `5=ErasureGates`, `6=IdempotencyTable`, `7=BootClockMap`; optionale Typen `8=IndexCaches`, `9=LatestValueRegisters`, `10=RetentionPins`) + `32 B` `BLAKE3-256` `D` (gespiegelt im Superblock).
     
-- **Delta zu** **`D-207 §3.6`** **& Golden-Datei-Plan:** Rein additiv (erweiterte `RecordKind` `7..=9`, `RecordFlags` Bit 1, `key_version: u64` im Key-Run, TLV-Typ `10`, `MULTI_COLLECTION_CACHE`-Flag). In Welle 0 werden Golden-Fixtures (`store.sb` plain+enc, `seg_log`, `seg_reloc`, `seg_keyrun`, `seg_index_cache`, `ckpt`, Negativ-Fixture Format 8 → `UnsupportedStoreVersion`) samt `CHECKSUMS.blake3` unter `crates/contextra-store/tests/fixtures/golden_v9/` generiert und durch 6 Cargo-Fuzz-Targets abgesichert.
+- **Delta zu** **`D-207 §3.6`** **& Golden-Datei-Plan:** Überwiegend additiv (erweiterte `RecordKind` `7..=9`, `RecordFlags` Bit 1, `key_version: u64` im Key-Run, TLV-Typ `10`, `MULTI_COLLECTION_CACHE`-Flag). **Zwei Abweichungen sind nicht additiv** und ändern die Prüfsummen-Herleitung bei identischem Feld-Layout: der adressunabhängige `X`-Seed (`W-06`) und die Kettenbildung von `K` über die `X`-Werte statt über die Rumpfbytes (`W-07`). Beide sind vor Welle 0 in `D-207 §3.6.2`/`§3.6.4` nachzuziehen, da Golden-Fixtures sonst gegen die alte Herleitung erzeugt werden; der Negativ-Fixture-Satz erhält je einen Fall „alter Seed“ und „alte Kette“ mit erwartetem `ChecksumMismatch`. In Welle 0 werden Golden-Fixtures (`store.sb` plain+enc, `seg_log`, `seg_reloc`, `seg_keyrun`, `seg_index_cache`, `ckpt`, Negativ-Fixture Format 8 → `UnsupportedStoreVersion`) samt `CHECKSUMS.blake3` unter `crates/contextra-store/tests/fixtures/golden_v9/` generiert und durch 6 Cargo-Fuzz-Targets abgesichert.
     
 
 ### 6.6 Zustandsautomaten und Red-Team-Absturzmatrix
@@ -553,14 +561,15 @@ Alle Ganzzahlen sind **Little Endian**; alle reservierten Bytes sind zwingend `0
 
 |**Atomic / Primitiv**|**Write-Ordering**|**Read-Ordering**|**Begründung**|
 |---|---|---|---|
-|`ViewCell<StoreView>` (`ArcSwap` / `RwLock`)|`Release` (`ArcSwap::store` intern `SeqCst`)|`Acquire` (`ArcSwap::load_full` Debt-Slot `SeqCst`)|`happens-before` zwischen `PointerTable`/versiegelten `KeyRun`-Blöcken und jedem lesenden Thread.|
+|`ViewCell<StoreView>` (`ArcSwap` / `RwLock`)|`Release` (`ArcSwap::store` intern `SeqCst`)|`Acquire` (`ArcSwap::load_full` Debt-Slot `SeqCst`)|`happens-before` zwischen den in der Sicht enthaltenen `PointerTable`-Knoten / versiegelten `KeyRun`-Blöcken und jedem lesenden Thread. Da die Knoten nach dem Einhängen **nie** mutiert werden (Pfadkopie), genügt diese eine Kante; es gibt keine zweite Synchronisation im Lesepfad.|
+|`ReadGate::any_active` (`AtomicBool`) + Gate-Tabelle (`ArcSwap<GateSnapshot>`)|`Release` beim Aktivieren eines Gates (vor `EraseRequest`-Bestätigung)|`Relaxed` für den Schnellpfad-Test, `Acquire` erst beim tatsächlichen Treffer|Löschen wirkt sofort auch für Snapshots, die eine ältere `StoreView` halten (`INV-DELETE-2`). Kosten im Normalbetrieb: eine `Relaxed`-Last je Zugriff, kein Lock.|
 |`StoreInner::confirmed_seq` (`AtomicU64`)|`Release` (erst **nach** `fdatasync`)|`Acquire`|Garantiert `visible_seq <= confirmed_seq` (`INV-LOG-3`).|
 |`StoreInner::health` (`AtomicU8`)|`Release` (bei Zustandswechsel)|`Acquire`|Sichtbarkeit geschlossener Schreib-FDs nach `Poisoned`.|
 |`BudgetLedger::pools[i].used` & `total_used` (`AtomicU64`, 128-B-padded)|`AcqRel` (CAS) / `Release` (`fetch_sub` im `Drop`)|`Acquire`|Verhindert Überbuchung über `0,88 · max_ram_mb` unter parallelen Reservierungen.|
 |`S3FifoEntry::freq` (`AtomicU8`) & Shard `hits`/`misses` (`AtomicU64`, 128-B-padded)|`Relaxed` (mit `if freq.load(Relaxed) < 3` Guard)|`Relaxed`|Reine Heuristik-/Metrikzähler; vermeidet unnötige RMW-Cache-Line-Invalidierungen (`D-208`).|
 |`StoreInner::next_pin_id` (`AtomicU64`)|`Relaxed` (`fetch_add`)|—|Eindeutige Pin-ID; Publikation des Pins synchronisiert über `RANK_PINS`.|
 
-**Beweisskizze für** **`INV-SEARCH-1`** **&** **`INV-CUTOVER-1`****:** `Store::snapshot()` zieht exakt ein atomares `Arc<StoreView>` aus `ViewCell::load_full()` und registriert `view.visible_seq` im `PinRegistry` (obsolete Dateien werden von `ctx-maint` erst nach Superblock-Switch **und** `pin_horizon > obsolete_seq` entfernt). Da `StoreView` sowohl `visible_seq` als auch die komplette `generations: BTreeMap<CatalogColId, GenerationId>` unveränderlich trägt und `BumpGeneration` beides im selben `Arc<StoreView>` tauscht, sehen alle Suchsignale einer Anfrage stets denselben `(CommitSeq, GenerationId)`-Stand ohne Retry-Schleife und ohne `ViewSlot`. Die 3-Backend-Fassade in `sync.rs` (harter `compile_error!` bei gleichzeitiger Aktivierung von `contextra_loom` und `contextra_shuttle`) prüft genau diesen Produktionscode unter `loom 0.7.3` (DPOR, 2–3 Threads) und `shuttle 0.9.10` (2.000 PCT-Läufe, 4–8 Threads). Da `loom 0.7.3` `Condvar::wait_timeout` als nicht-ablaufendes `wait()` stubbt, nutzt `CommitTicket::wait_timeout` unter `cfg(contextra_loom)` einen expliziten, deadlock-freien Polling-Pfad.
+**Beweisskizze für** **`INV-SEARCH-1`****,** **`INV-CUTOVER-1`** **&** **`INV-VIEW-2`****:** `Store::snapshot()` zieht exakt ein atomares `Arc<StoreView>` aus `ViewCell::load_full()` und registriert `view.visible_seq` im `PinRegistry` (obsolete Dateien werden von `ctx-maint` erst nach Superblock-Switch **und** `pin_horizon > obsolete_seq` entfernt). Entscheidend ist, dass `StoreView` **alles** trägt, was ein Lesevorgang braucht — `visible_seq`, `generations`, `pointer_table`, `key_runs`, `segments` —, und nicht nur die beiden Sequenzfelder: Läge die Zeigertabelle außerhalb der Sicht, wäre der Lesepfad trotz `ArcSwap` nicht lock-frei. Da `BumpGeneration` alle Felder im selben `Arc<StoreView>` tauscht, sehen alle Suchsignale einer Anfrage stets denselben `(CommitSeq, GenerationId)`-Stand ohne Retry-Schleife und ohne `ViewSlot`. Dass ein Commit die Sicht nicht `O(n)` teuer macht, garantiert die strukturteilende `PointerTable` (Pfadkopie `O(k · log32 n)`, Abschnitt 7 des Listings); dass ein Löschvorgang trotz unveränderlicher Sicht **sofort** wirkt, garantiert die davon getrennte Live-Abfrage `StoreInner::read_gate` (eine `Relaxed`-Last je Zugriff), nicht das nur als Cache-Hinweis mitgeführte `gate_epoch`. Die 3-Backend-Fassade in `sync.rs` (harter `compile_error!` bei gleichzeitiger Aktivierung von `contextra_loom` und `contextra_shuttle`) prüft genau diesen Produktionscode unter `loom 0.7.3` (DPOR, 2–3 Threads) und `shuttle 0.9.10` (2.000 PCT-Läufe, 4–8 Threads). Da `loom 0.7.3` `Condvar::wait_timeout` als nicht-ablaufendes `wait()` stubbt, nutzt `CommitTicket::wait_timeout` unter `cfg(contextra_loom)` einen expliziten, deadlock-freien Polling-Pfad.
 
   
 
@@ -598,7 +607,7 @@ Logisches Ausblenden (`BatchOp::Delete` → `EraseStage::Retired`) schreibt eine
     
 2. **Schlüsselwiderruf (****`CryptoErased`****):** Bei `EraseScope::Subject(id)` schreibt `SubjectKeyStore::revoke_dek` einen neuen Slot in `keys/subjects.kdb` unter `KEK_{e+1}` + `fsync`, schaltet `EpochKeyAnchor` (TPM2-NV/KMS) atomar auf Epoche `e + 1` um, überschreibt erst danach den alten Slot + `fsync` und zeroized den RAM-Key-Cache sofort.
     
-3. **FADE-Umlagerung:** Aktives Log schließen; nur betroffene Segmente werden umgelagert (Chiffrate unbetroffener Subjekte werden schlüssellos unverändert kopiert, `X` und `M_rec` am Zielort aktualisiert); `KeyRun`s und `Kind 4`-Index-Caches werden ohne die gelöschten Einträge neu geschrieben (beseitigt auch Store-DEK-geschützte BM25-/SQ8-/HNSW-Reste). Während aktiver Umlagerung klemmt `ctx-maint` den GC-Horizont gegen laufende Tombstones (`Badger #2286`-Schutz).
+3. **FADE-Umlagerung:** Aktives Log schließen; nur betroffene Segmente werden umgelagert. Chiffrate unbetroffener Subjekte werden **ohne deren Subjekt-DEK** byteweise unverändert kopiert — die Umlagerung entschlüsselt nie und braucht daher keinen einzigen Subjekt-Schlüssel; sie benötigt aber sehr wohl den **Store-DEK**, weil `M_rec` (`BLAKE3-128(Store-DEK, store_id ‖ seg_id ‖ off ‖ rec[0..88])`) die Zieladresse bindet und am Zielort neu zu rechnen ist. Daraus folgt die Reihenfolge-Pflicht: Umlagerung läuft **vor** einer Store-DEK-Rotation oder nach erneutem Entsperren; ein Lauf im Zustand „Store-DEK nicht verfügbar" wird fail-closed mit `StoreError::InvalidKey` abgebrochen und beim nächsten Öffnen idempotent fortgesetzt. `X` ist dank des adressunabhängigen Seeds (§6.5) **unverändert übertragbar** und wird nicht neu berechnet; `KeyRun`s und `Kind 4`-Index-Caches werden ohne die gelöschten Einträge neu geschrieben (beseitigt auch Store-DEK-geschützte BM25-/SQ8-/HNSW-Reste). Während aktiver Umlagerung klemmt `ctx-maint` den GC-Horizont gegen laufende Tombstones (`Badger #2286`-Schutz).
     
 4. **Doppel-Checkpoint & Bereinigung:** Checkpoint **`N`** und direkt danach **`N + 1`** über `store.sb` publizieren (kein Superblock-Slot kennt mehr Altdateien → `INV-DELETE-4`), höchstens `SNAPSHOT_LEASE_SECS` auf auslaufende `FileLease`s warten, Altdateien `unlink` + `sync_dir`.
     
@@ -1023,8 +1032,35 @@ pub enum OpaqueOp<'a> {
     Delete { key: &'a [u8] },
 }
 
+/// Port-seitige Projektion von `CommitTicket` (Ring 0 kennt `Store<P>` nicht).
+/// Executor-agnostisch: synchrones `wait`/`wait_timeout` **und** `Future`.
+pub trait CommitHandle: Send + Sync {
+    /// Blockiert bis Dauerhaftigkeit (nie auf dem `ComputePool` aufrufen).
+    fn wait(self: Box<Self>) -> Result<CommitSeq>;
+    fn wait_timeout(self: Box<Self>, timeout: Duration) -> Result<Option<CommitSeq>>;
+    /// Nicht-blockierende Abfrage fuer `try_observe`-artige Pfade.
+    fn poll_seq(&self) -> Option<Result<CommitSeq>>;
+}
+
 pub trait CommitSink: Send + Sync {
-    fn commit_opaque(&self, lane: WriteLane, ops: &[OpaqueOp<'_>]) -> Result<CommitSeq>;
+    /// Nicht-blockierende Annahme — gleiche Semantik wie `Store::commit`.
+    fn submit_opaque(
+        &self,
+        lane: WriteLane,
+        ops: &[OpaqueOp<'_>],
+    ) -> Result<Box<dyn CommitHandle>>;
+
+    /// Nur Verwaltungs-/CLI-Pfade (`tests/arch` verbietet Ring-3-Aufrufe).
+    ///
+    /// # Fehler
+    /// Wie `submit_opaque`, zusaetzlich Dauerhaftigkeitsfehler des Wartens.
+    fn commit_opaque_blocking(
+        &self,
+        lane: WriteLane,
+        ops: &[OpaqueOp<'_>],
+    ) -> Result<CommitSeq> {
+        self.submit_opaque(lane, ops)?.wait()
+    }
 }
 
 #[derive(Debug)]
@@ -1376,6 +1412,44 @@ pub struct ProfileLimits {
 pub trait Profile: sealed::Sealed + Copy + Send + Sync + 'static {
     const PROFILE: DeploymentProfile;
     const LIMITS: ProfileLimits;
+    /// Persistierter Wert fuer `store.sb` Offset 12 — **nie** `PROFILE as u32`.
+    const PROFILE_ID: ProfileId;
+}
+
+/// Stabiler Zahlwert des Profils im Dateiformat. Entkoppelt die
+/// Reihenfolge der `DeploymentProfile`-Varianten von den Bytes auf Platte
+/// (`contextra-types/src/profile.rs` hat `Standard` als erste Variante und
+/// `#[default]`; `Micro` kommt neu hinzu).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+pub struct ProfileId(u32);
+
+impl ProfileId {
+    pub const MICRO: Self = Self(1);
+    pub const EDGE: Self = Self(2);
+    pub const STANDARD: Self = Self(3);
+    pub const REGULATED: Self = Self(4);
+    #[inline]
+    #[must_use]
+    pub const fn get(self) -> u32 { self.0 }
+}
+
+impl From<DeploymentProfile> for ProfileId {
+    fn from(p: DeploymentProfile) -> Self {
+        match p {
+            DeploymentProfile::Micro => Self::MICRO,
+            DeploymentProfile::Edge => Self::EDGE,
+            DeploymentProfile::Standard => Self::STANDARD,
+            DeploymentProfile::Regulated => Self::REGULATED,
+        }
+    }
+}
+
+impl TryFrom<u32> for ProfileId {
+    type Error = CodecError;
+    /// # Fehler
+    /// `CodecError::UnsupportedProfile` bei `0` oder `>= 5`.
+    fn try_from(raw: u32) -> core::result::Result<Self, CodecError>; // Rumpf entfällt
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1392,6 +1466,7 @@ const KIB: u32 = 1024;
 
 impl Profile for Micro {
     const PROFILE: DeploymentProfile = DeploymentProfile::Micro;
+    const PROFILE_ID: ProfileId = ProfileId::MICRO;
     const LIMITS: ProfileLimits = ProfileLimits {
         profile: DeploymentProfile::Micro,
         max_ram_bytes: 128 * MIB, max_file_bytes: 4 * MIB, log_segment_bytes: 2 * MIB,
@@ -1407,6 +1482,7 @@ impl Profile for Micro {
 
 impl Profile for Edge {
     const PROFILE: DeploymentProfile = DeploymentProfile::Edge;
+    const PROFILE_ID: ProfileId = ProfileId::EDGE;
     const LIMITS: ProfileLimits = ProfileLimits {
         profile: DeploymentProfile::Edge,
         max_ram_bytes: 512 * MIB, max_file_bytes: 16 * MIB, log_segment_bytes: 8 * MIB,
@@ -1422,6 +1498,7 @@ impl Profile for Edge {
 
 impl Profile for Standard {
     const PROFILE: DeploymentProfile = DeploymentProfile::Standard;
+    const PROFILE_ID: ProfileId = ProfileId::STANDARD;
     const LIMITS: ProfileLimits = ProfileLimits {
         profile: DeploymentProfile::Standard,
         max_ram_bytes: 4096 * MIB, max_file_bytes: 64 * MIB, log_segment_bytes: 32 * MIB,
@@ -1437,6 +1514,7 @@ impl Profile for Standard {
 
 impl Profile for Regulated {
     const PROFILE: DeploymentProfile = DeploymentProfile::Regulated;
+    const PROFILE_ID: ProfileId = ProfileId::REGULATED;
     const LIMITS: ProfileLimits = ProfileLimits {
         profile: DeploymentProfile::Regulated,
         max_ram_bytes: 4096 * MIB, max_file_bytes: 64 * MIB, log_segment_bytes: 32 * MIB,
@@ -1517,6 +1595,19 @@ impl<T, const RANK: u16> RankedMutex<T, RANK> {
 impl<T, const RANK: u16> RankedGuard<'_, T, RANK> {
     #[inline]
     pub fn split(&mut self) -> (&mut T, &mut LockScope<RANK>) { (&mut *self.guard, &mut self.child_scope) }
+}
+
+/// 128-B-Ausrichtung gegen False Sharing (eigener Typ statt `crossbeam-utils`:
+/// kein neuer Dep). Loest das heute je Nutzungsort wiederholte
+/// `#[repr(align(128))]` ab (`budget.rs:16`, `sstable/block_cache.rs:373`).
+#[derive(Debug, Default)]
+#[repr(align(128))]
+pub(crate) struct CachePadded<T>(pub T);
+
+impl<T> core::ops::Deref for CachePadded<T> {
+    type Target = T;
+    #[inline]
+    fn deref(&self) -> &T { &self.0 }
 }
 
 pub(crate) struct ViewCell<T> {
@@ -1746,7 +1837,227 @@ pub struct LatestValue {
     pub seq: CommitSeq, pub boot_epoch: u64, pub boottime_ns: u64, pub payload: Bytes,
 }
 
-// ── 7. Sicht, Snapshot, Zero-Copy-Cursor & LogScan (`view.rs`) ────────────────
+// ── 7. Schlüsselindex: PointerTable & KeyRuns (`index.rs`) ───────────────────
+//
+// Entwurfsregel (`INV-VIEW-2`): Der gesamte Punktlese- und Scan-Pfad muss ohne
+// Lock und ohne Retry allein aus `Arc<StoreView>` bedienbar sein. Daraus folgt
+// zwingend eine *persistente* (strukturteilende) Zeigertabelle: Ein Clone je
+// Commit (`O(n)`) ist ausgeschlossen, ein geteilter veraenderlicher Zustand
+// ebenso (dann waere der Lesepfad nicht lock-frei). Gewaehlt ist ein
+// kopierpfad-basierter B-Baum (Fanout 32) ueber `index_key_hash` in
+// Schluesselordnung, sodass `get` **und** `cursor` dieselbe Struktur nutzen.
+// Kosten je Commit: `O(k * log32 n)` kopierte Knoten (bei n = 1e6: 4 Ebenen),
+// nicht `O(n)`. Klartextschluessel stehen nie im RAM (`B-500`).
+
+/// Zustandsbits eines Zeigereintrags (eigener `u8`-Newtype statt `bitflags`:
+/// kein neuer Dep, fail-closed bei unbekannten Bits).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(transparent)]
+pub struct PointerFlags(u8);
+
+impl PointerFlags {
+    pub const TOMBSTONE: Self = Self(1 << 0);
+    pub const INLINE: Self = Self(1 << 1);
+    pub const RETENTION_PINNED: Self = Self(1 << 2);
+    const KNOWN: u8 = 0b0000_0111;
+    #[inline]
+    #[must_use]
+    pub const fn contains(self, other: Self) -> bool { (self.0 & other.0) == other.0 }
+    #[inline]
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self { Self(self.0 | other.0) }
+    /// # Fehler
+    /// `CodecError::UnknownFlagBit` bei gesetztem unbekanntem Bit (fail-closed).
+    pub const fn from_bits_checked(raw: u8) -> core::result::Result<Self, CodecError>; // Rumpf entfällt
+}
+
+/// Ein Zeiger auf genau eine Schluesselfassung (48 B, `repr(C)`, 8-B-ausgerichtet).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct PointerEntry {
+    pub lsn: Lsn,                       // 16 B (None-Fall: Tombstone, siehe flags)
+    pub commit_seq: CommitSeq,          //  8 B
+    pub key_version: KeyVersion,        //  8 B
+    pub col: CatalogColId,              //  4 B
+    pub generation: GenerationId,       //  4 B
+    pub flags: PointerFlags,            //  1 B (TOMBSTONE | INLINE | RETENTION_PINNED)
+    pub inline_len: u8,                 //  1 B (nur bei INLINE, <= INLINE_VALUE_MAX)
+    pub reserved: [u8; 6],              //  6 B, zwingend 0x00
+}
+
+const _: () = assert!(core::mem::size_of::<PointerEntry>() == 48);
+
+/// Persistente, strukturteilende Zeigertabelle (kopierpfad-B-Baum, Fanout 32).
+/// Jeder `insert`/`remove` liefert eine **neue** `PointerTable`; die alte bleibt
+/// fuer bereits publizierte `StoreView`s unveraendert gueltig (`INV-VIEW-2`).
+pub struct PointerTable {
+    root: Option<StdArc<PtNode>>,
+    len: usize,
+    bytes_resident: usize,
+}
+
+enum PtNode {
+    Leaf { hashes: Vec<[u8; 16]>, entries: Vec<PointerEntry> },
+    Inner { separators: Vec<[u8; 16]>, children: Vec<StdArc<PtNode>> },
+}
+
+impl PointerTable {
+    #[must_use]
+    pub fn empty() -> Self; // Rumpf entfällt
+    /// O(log32 n), 0 Allocs, 0 Locks — der Punktlese-Hotpath.
+    #[must_use]
+    pub fn lookup(&self, index_key_hash: &[u8; 16]) -> Option<PointerEntry>; // Rumpf entfällt
+    /// Nur `ctx-commit` (Ein-Schreiber). Kopiert ausschliesslich den Pfad.
+    #[must_use]
+    pub fn inserted(&self, index_key_hash: [u8; 16], entry: PointerEntry) -> Self; // Rumpf entfällt
+    /// Stapel-Einfuegung einer sortierten Commit-Gruppe: ein Pfadkopie-Durchlauf
+    /// statt `k` einzelner (`GROUP_MAX_ITEMS`-Buendelung, weniger Arbeit je Commit).
+    #[must_use]
+    pub fn inserted_sorted(&self, sorted: &[([u8; 16], PointerEntry)]) -> Self; // Rumpf entfällt
+    #[must_use]
+    pub fn without_below(&self, horizon: CommitSeq) -> Self; // Rumpf entfällt (nach KeyRun-Flush)
+    #[must_use]
+    pub fn range<'t>(&'t self, range: KeyRange<'_>) -> PointerRange<'t>; // Rumpf entfällt (leihend, 0 Allocs)
+    #[must_use]
+    pub const fn len(&self) -> usize { self.len }
+    #[must_use]
+    pub const fn is_empty(&self) -> bool { self.len == 0 }
+    /// Residenter RAM in Bytes (`BudgetLedger`-Pool `Pool::PointerTable`, `INV-MEM-1`).
+    #[must_use]
+    pub const fn bytes_resident(&self) -> usize { self.bytes_resident }
+    /// Flush-Schwelle: ab `ProfileLimits::pointer_table_bytes` schreibt
+    /// `ctx-maint` einen Delta-`KeyRun` und ruft `without_below`.
+    #[must_use]
+    pub fn needs_flush<P: Profile>(&self) -> bool; // Rumpf entfällt
+}
+
+/// Leihender Bereichsiterator ueber die RAM-Ebene (0 Heap-Allocs).
+pub struct PointerRange<'t> { _life: PhantomData<&'t PointerTable> }
+
+impl PointerRange<'_> {
+    pub fn next_entry(&mut self) -> Option<(&[u8; 16], PointerEntry)>; // Rumpf entfällt
+}
+
+/// Unveraenderliche Menge versiegelter Schluesselläufe (<= 4 Deltas + 1 Basis).
+/// Jeder Lauf ist eine versiegelte `.cseg`-Datei (`Kind 3`) und wird ueber den
+/// S3-FIFO-Cache per `O_DIRECT` 4-KiB-blockweise gelesen.
+pub struct KeyRunSet {
+    base: Option<KeyRunHandle>,
+    deltas: Vec<KeyRunHandle>, // len <= KEYRUN_MAX_DELTAS
+}
+
+#[derive(Debug, Clone)]
+pub struct KeyRunHandle {
+    pub segment_id: SegmentId,
+    pub covered_seq: CommitSeq,
+    pub entries: u64,
+    pub fence_block: u32,
+    lease: StdArc<FileLease>,
+}
+
+impl KeyRunSet {
+    /// Suchreihenfolge fuer `Snapshot::get`: (1) `PointerTable` (RAM, O(log32 n),
+    /// 0 Syscalls), (2) Deltas **absteigend** nach `covered_seq`, (3) Basis.
+    /// Abbruch beim ersten Treffer mit `commit_seq <= view.visible_seq`.
+    /// Worst Case ohne Bloom: 1 Fence-Block + 1 Datenblock je Lauf = <= 10 Blöcke
+    /// (`M3` prueft die Kippbedingung zur Bloom-Wiedereinfuehrung, `D-207` E5).
+    pub fn lookup(
+        &self,
+        index_key_hash: &[u8; 16],
+        visible_seq: CommitSeq,
+        cache: &BlockCache,
+    ) -> StoreResult<Option<PointerEntry>>; // Rumpf entfällt
+    #[must_use]
+    pub fn delta_count(&self) -> usize; // Rumpf entfällt
+    #[must_use]
+    pub fn needs_merge(&self) -> bool; // Rumpf entfällt (delta_count == KEYRUN_MAX_DELTAS)
+}
+
+/// Unveraenderliche Zuordnung `SegmentId -> geoeffnete Datei` samt `FileLease`.
+/// Wird beim Rotieren/Umlagern als Ganzes ersetzt (Pfadkopie wie oben).
+pub struct SegmentMap {
+    entries: Vec<(SegmentId, SegmentHandle)>, // sortiert nach SegmentId
+}
+
+#[derive(Clone)]
+pub struct SegmentHandle {
+    pub segment_id: SegmentId,
+    pub kind: SegmentKind,
+    pub len_bytes: u64,
+    file: StdArc<dyn VfsFile9>,
+    lease: StdArc<FileLease>,
+}
+
+impl SegmentMap {
+    #[must_use]
+    pub fn get(&self, id: SegmentId) -> Option<&SegmentHandle>; // Rumpf entfällt (Binaersuche)
+    #[must_use]
+    pub fn with_added(&self, handle: SegmentHandle) -> Self; // Rumpf entfällt
+    #[must_use]
+    pub fn without(&self, id: SegmentId) -> Self; // Rumpf entfällt
+}
+
+/// Verhindert `unlink` einer noch referenzierten Datei bis zum letzten `Drop`
+/// (`INV-DELETE-4`, `rt13`). `ctx-maint` wartet hoechstens
+/// `SNAPSHOT_LEASE_SECS` und protokolliert danach `degraded_signals`.
+pub struct FileLease {
+    segment_id: SegmentId,
+    holders: sync_prim::atomic::AtomicU64,
+}
+
+impl FileLease {
+    #[must_use]
+    pub fn is_released(&self) -> bool; // Rumpf entfällt (holders == 0, Acquire)
+}
+
+/// 4-KiB-ausgerichteter Puffer aus `AlignedPool` (`O_DIRECT`-faehig).
+/// Freigabe gibt die `Reservation` im `BudgetLedger` frei (`INV-MEM-1`).
+pub struct AlignedBuffer {
+    ptr: StdArc<[u8]>, // 4-KiB-ausgerichtet durch AlignedPool
+    len: usize,
+}
+
+impl AlignedBuffer {
+    #[must_use]
+    pub fn as_slice(&self) -> &[u8]; // Rumpf entfällt
+    #[must_use]
+    pub const fn len(&self) -> usize { self.len }
+    #[must_use]
+    pub const fn is_empty(&self) -> bool { self.len == 0 }
+}
+
+/// S3-FIFO-Blockcache (128-B-`CachePadded`, `DetMap`/`XXH3-64`, `2/8/32` Shards).
+/// Treffer = 0 Syscalls; Fehltreffer = genau ein 4-KiB-`O_DIRECT`-`pread`
+/// (bzw. QD4-Stapel ueber `get_many_sorted`).
+pub struct BlockCache { shards: Vec<CacheShard> }
+
+/// Ein Shard des S3-FIFO (eigener `RankedMutex` auf `RANK_CACHE_SHARD`; nie
+/// zwei Shards zugleich gesperrt). 128-B-`CachePadded` gegen False Sharing.
+struct CacheShard {
+    small: VecDeque<[u8; 16]>,
+    main: VecDeque<[u8; 16]>,
+    ghost: VecDeque<[u8; 16]>,
+    map: DetMap<[u8; 16], StdArc<AlignedBuffer>>,
+    hits: CachePadded<sync_prim::atomic::AtomicU64>,
+    misses: CachePadded<sync_prim::atomic::AtomicU64>,
+}
+
+impl BlockCache {
+    pub fn block(
+        &self,
+        seg: &SegmentHandle,
+        block_idx: u32,
+    ) -> StoreResult<StdArc<AlignedBuffer>>; // Rumpf entfällt
+    /// QD4-Stapelabruf fuer Top-`3*k`-Rerank: sortiert, dedupliziert, max. 4
+    /// offene Anforderungen; `out` wird vom Aufrufer gestellt (0 Allocs).
+    pub fn blocks_batched(
+        &self,
+        requests: &[(SegmentId, u32)],
+        out: &mut [Option<StdArc<AlignedBuffer>>],
+    ) -> StoreResult<()>; // Rumpf entfällt
+}
+
+// ── 7b. Sicht, Snapshot, Zero-Copy-Cursor & LogScan (`view.rs`) ───────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordOrigin {
@@ -1756,11 +2067,22 @@ pub struct RecordOrigin {
     pub boot_epoch: u64, pub boottime_ns: u64, pub retention: RetentionClass, pub retention_pinned: bool,
 }
 
+/// Lesbarer Verweis auf genau einen Record.
+///
+/// Bewusst **ohne** Lifetime-Parameter: `Single` haelt den Cache-Block per
+/// `Arc`-Refcount statt per Leihe, damit ein Treffer den `Snapshot` ueberdauern
+/// kann, ohne den Block zu kopieren (Zero-Copy ueber `to_shared_bytes`).
+/// `Assembled` deckt nur Records ueber Blockgrenze, `Inline` nur Werte
+/// `<= INLINE_VALUE_MAX` aus dem Schluessellauf (0 Wertblock-I/O).
 pub enum RecordRef {
     Single { block: StdArc<AlignedBuffer>, range: Range<usize>, origin: RecordOrigin },
     Assembled { buf: AlignedBuffer, len: usize, origin: RecordOrigin },
     Inline { data: [u8; INLINE_VALUE_MAX], len: u8, origin: RecordOrigin },
 }
+
+// Groessenschranke fuer `get_many_sorted`: Aufrufer dimensionieren `out` als
+// Stack-Array (`[None; 3 * MAX_K]`); 3*32 Eintraege bleiben damit < 8 KiB.
+const _: () = assert!(core::mem::size_of::<RecordRef>() <= 224);
 
 impl RecordRef {
     #[must_use]
@@ -1774,10 +2096,30 @@ impl RecordRef {
     }
 }
 
+/// Vollstaendige, unveraenderliche Lesesicht. **Alles**, was `Snapshot::get`,
+/// `cursor` und `log_scan` brauchen, liegt hier drin; ein Leser beruehrt nach
+/// `ViewCell::load_full()` keinen weiteren gemeinsamen Zustand (`INV-VIEW-2`).
+/// Publikation ausschliesslich durch `ctx-commit` bzw. `ctx-maint` als Ganzes.
 pub struct StoreView {
     pub visible_seq: CommitSeq,
     pub generations: BTreeMap<CatalogColId, GenerationId>,
+    /// RAM-Ebene des Schluesselindex (strukturteilend, siehe Abschnitt 7).
+    pub pointer_table: StdArc<PointerTable>,
+    /// Versiegelte Schluesselläufe samt `FileLease` (verhindert `unlink`).
+    pub key_runs: StdArc<KeyRunSet>,
+    /// Zuordnung `SegmentId -> Datei-Handle` fuer die Wertaufloesung.
+    pub segments: StdArc<SegmentMap>,
+    /// Epoche des Loesch-Gates zum Zeitpunkt der Publikation. **Nur Hinweis fuer
+    /// die Cache-Invalidierung** — die verbindliche Pruefung laeuft bei *jedem*
+    /// Zugriff live ueber `StoreInner::read_gate` (`dyn ReadGate`, eine
+    /// `Relaxed`-Atomic-Last im Schnellpfad). So blendet `StoreGate` Daten auch
+    /// fuer bereits laufende Snapshots sofort aus (`INV-DELETE-2`); ein
+    /// eingefrorenes Gate in der Sicht wuerde bis zu `SNAPSHOT_LEASE_SECS`
+    /// geloeschte Daten weiter ausliefern.
+    pub gate_epoch: u64,
 }
+
+const _: () = assert!(core::mem::size_of::<StoreView>() <= 96);
 
 #[derive(Debug, Clone, Copy)]
 pub struct KeyRange<'a> { pub start: Bound<&'a [u8]>, pub end: Bound<&'a [u8]> }
@@ -1806,8 +2148,20 @@ impl<'s, P: Profile> Snapshot<'s, P> {
     pub fn seq(&self) -> CommitSeq; // Rumpf entfällt (nicht const fn wg. Arc-Deref)
     #[must_use]
     pub fn collection_generation(&self, col: CatalogColId) -> Option<GenerationId>; // Rumpf entfällt
+    /// Arbeit je Aufruf: 1x `PointerTable::lookup` (RAM) → bei Fehltreffer
+    /// hoechstens `1 + KEYRUN_MAX_DELTAS` Lauf-Sondierungen → 1 Wertblock.
+    /// Cache-Treffer = 0 Syscalls, 0 Heap-Allocs (`EXP-3`: <= 0,8 µs `Standard`).
     pub fn get(&self, key: &[u8]) -> StoreResult<Option<RecordRef>>; // Rumpf entfällt
-    pub fn get_many_sorted(&self, keys: &[&[u8]]) -> StoreResult<Vec<Option<RecordRef>>>; // Rumpf entfällt (QD4-Prefetch)
+    /// Stapel-Punktlesen fuer den Top-`3*k`-Rerank. Der Aufrufer stellt `out`
+    /// (Laenge == `keys.len()`), damit der Heisspfad **0 Allocs** hat; die
+    /// frueher vorgesehene `Vec`-Rueckgabe kostete je Rerank ~30 x 56 B.
+    /// `keys` muss aufsteigend sortiert sein (`InvalidInput` sonst), damit der
+    /// QD4-Prefetch Blöcke zusammenfasst.
+    pub fn get_many_sorted(
+        &self,
+        keys: &[&[u8]],
+        out: &mut [Option<RecordRef>],
+    ) -> StoreResult<()>; // Rumpf entfällt (QD4-Prefetch, 0 Allocs)
     pub fn cursor<'a>(&'a self, range: KeyRange<'a>, stop: &'a (dyn Fn() -> bool + Send + Sync)) -> StoreResult<ScanCursor<'a>>; // Rumpf entfällt
     pub fn log_scan<'a>(&'a self, filter: RecordFilter, stop: &'a (dyn Fn() -> bool + Send + Sync)) -> StoreResult<LogScan<'a>>; // Rumpf entfällt
 }
@@ -2020,7 +2374,14 @@ impl<P: Profile> Store<P> {
 }
 
 impl<P: Profile> CommitSink for Store<P> {
-    fn commit_opaque(&self, lane: WriteLane, ops: &[OpaqueOp<'_>]) -> contextra_types::Result<CommitSeq>; // Rumpf entfällt
+    fn submit_opaque(&self, lane: WriteLane, ops: &[OpaqueOp<'_>]) -> contextra_types::Result<Box<dyn CommitHandle>>; // Rumpf entfällt (Hülle um Store::commit)
+    // `commit_opaque_blocking` uebernimmt die Standard-Implementierung.
+}
+
+impl CommitHandle for CommitTicket {
+    fn wait(self: Box<Self>) -> contextra_types::Result<CommitSeq>; // Rumpf entfällt
+    fn wait_timeout(self: Box<Self>, timeout: Duration) -> contextra_types::Result<Option<CommitSeq>>; // Rumpf entfällt
+    fn poll_seq(&self) -> Option<contextra_types::Result<CommitSeq>>; // Rumpf entfällt
 }
 
 impl<P: Profile> IndexCache for Store<P> {
@@ -2135,7 +2496,7 @@ impl KvRead for MemStore {
 }
 
 impl CommitSink for MemStore {
-    fn commit_opaque(&self, lane: WriteLane, ops: &[OpaqueOp<'_>]) -> Result<CommitSeq>; // Rumpf entfällt
+    fn submit_opaque(&self, lane: WriteLane, ops: &[OpaqueOp<'_>]) -> Result<Box<dyn CommitHandle>>; // Rumpf entfällt (sofort erfuellt)
 }
 
 impl IndexCache for MemStore {
@@ -2204,15 +2565,17 @@ Die Umsetzung folgt dem verbindlichen Drei-Schritt **ergänzen → umstellen →
 
 1. **Sofort-Vorschritt (P0 vor Welle 0):** Lockfile-Bereinigung der zwei _yanked_ Pakete (`cargo update -p serde -p pin-project-lite` → `pin-project-lite ≥ 0.2.19`, nicht-_yanked_ `serde 1.0.x`; `cargo deny check` grün) sowie Abschluss der Format-8-Abnahme `B-539` (`AB-1`…`AB-6` inkl. `EXP-1`/`EXP-2`).
     
-2. **Welle 0 — Fundament, Codecs & VFS-Naht (~2.920 LoC, ~24 h Messlaufzeit):** Ergänzungen in `contextra-types` (Newtypes, `DeploymentProfile::Micro`, `ContextraError::ErasureIo`), `contextra-sys` (`rustix 1.1.6`, `LockedSecret<N>`, Direct-/Atomic-I/O), `contextra-crypto` (`CMT-4`, `SubjectKeyStore`, `EpochKeyAnchor`, `DeletionProofV4` mit `ed25519-dalek 3.0.0` + `curve25519-dalek ≥ 5.1.0`, Argon2id `p = 4`), `contextra-ports` (neue synchrone Ports neben `StorageEngine`), `contextra-testkit` (`MemStore`, Konformanz-Suite, `CrashVfsFormat9Ext`, `SimBootClock`) und `kern9/{error,profile,sync,vfs,codec}.rs` inkl. Golden-Fixtures, 6 Fuzzer und `trybuild`-Tests. _Abbruchregel:_ Byte-Enumeration findet unlösbare Formatlücke → Rückfall F1.
+2. **Messvorbedingungen (hart, vor Beginn von Welle 1):** Drei Messungen müssen vorliegen, weil Welle 1 sonst auf unbewiesenen Ursachen aufbaut. (a) **`B-548`** — der `wal_bench`-Defekt (`reserve.rs` `sync_all`) ist zu beheben; solange er besteht, ist die Lücke „7,34 ms `wal_bench` vs. 2,34 ms `engine_end_to_end`" (`P03`) **kein** belegter Tokio-Hop, sondern ein offener Messwiderspruch, und der behauptete Latenzgewinn des dedizierten `ctx-commit`-Threads ist unquantifiziert. (b) **`EXP-2`** — Einzel-Commit ≤ 1,2× Roh-`fdatasync` auf R0/R1/R2 entscheidet zugleich über `pwrite + fdatasync` vs. `O_DIRECT | RWF_DSYNC` im aktiven Log. (c) **`EXP-3`** — die `O_DIRECT`-Kippregel (`M5`) muss **vor** Welle 2 entschieden sein, sonst wird `cache.rs` zweimal gebaut; die einzigen vorliegenden Zahlen (`sys_bench`: `o_direct_point_read_4k` 103 µs vs. `buffered_fadvise_point_read_4k` 1,03 µs) sind mit warmem Page-Cache erhoben und tragen die Entscheidung nicht. _Abbruchregel:_ Verfehlt `EXP-2` das Ziel auch mit dem Format-9S-Schreibpfad, ist die Commit-Latenz nicht formatbedingt → kein Neubau-Argument aus `P03`.
     
-3. **Welle 1 — Vertikaler Kern-Durchstich (~6.930 LoC, harter Stop-Loss 9.000 neue LoC, ~30 h Messlaufzeit):** `kern9/{log,commit,index,view,publish,recovery,store}.rs`. _Gate:_ `p6_full_*` + Multi-Sektor-Torn-Write, Loom + Shuttle (2.000 PCT) auf echtem `ViewCell`/`BudgetLedger`/`CommitQueue`, `RT-01/02/04/05/07/09/11`, Differenztest gegen `redb 5.0.1` (`10⁶` Ops), LazyFS ≥ 3.500 ACKs, `CountingAlloc` (≤ 6 Allocs/Commit, 0/Scan). _Abbruchregel:_ > 9.000 neue LoC oder Gate nach 3 Korrekturrunden rot → Rückfall F2 (`redb` für Key-Runs) bzw. F1.
+3. **Welle 0 — Fundament, Codecs & VFS-Naht (~2.920 LoC, ~24 h Messlaufzeit):** Ergänzungen in `contextra-types` (Newtypes, `DeploymentProfile::Micro`, `ContextraError::ErasureIo`), `contextra-sys` (`rustix 1.1.6`, `LockedSecret<N>`, Direct-/Atomic-I/O), `contextra-crypto` (`CMT-4`, `SubjectKeyStore`, `EpochKeyAnchor`, `DeletionProofV4` mit `ed25519-dalek 3.0.0` + `curve25519-dalek ≥ 5.1.0`, Argon2id `p = 4`), `contextra-ports` (neue synchrone Ports neben `StorageEngine`), `contextra-testkit` (`MemStore`, Konformanz-Suite, `CrashVfsFormat9Ext`, `SimBootClock`) und `kern9/{error,profile,sync,vfs,codec}.rs` inkl. Golden-Fixtures, 6 Fuzzer und `trybuild`-Tests. _Abbruchregel:_ Byte-Enumeration findet unlösbare Formatlücke → Rückfall F1.
     
-4. **Welle 2 — Budget, FADE-Löschen & Backup (~3.120 LoC inkl. ~1.400 übernommen, ~24 h Messlaufzeit):** `kern9/{budget,cache,erase,backup}.rs` (128-B-`CachePadded` S3-FIFO + `O_DIRECT`, FADE-Löschlauf, 2 Checkpoints, 2-Stufen-`verify_erased`, `BackupSource` mit `E-9`-Sperre). _Gate:_ `RT-03` (100 % voller `ext4`-Loopback + `btrfs`-Ablehnung), `RT-06`, `RT-10`, `RT-13`, `RT-14`, Löschmatrix `c1`–`c7`, WA ≤ 3,5× (`EXP-1`).
+4. **Welle 1 — Vertikaler Kern-Durchstich (~6.930 LoC, harter Stop-Loss 9.000 neue LoC, ~30 h Messlaufzeit):** `kern9/{log,commit,index,view,publish,recovery,store}.rs`. _Gate:_ `p6_full_*` + Multi-Sektor-Torn-Write, Loom + Shuttle (2.000 PCT) auf echtem `ViewCell`/`BudgetLedger`/`CommitQueue`, `RT-01/02/04/05/07/09/11`, Differenztest gegen `redb 5.0.1` (`10⁶` Ops), LazyFS ≥ 3.500 ACKs, `CountingAlloc` (≤ 6 Allocs/Commit, 0/Scan, **0/Punktlesen bei Cache-Treffer**). Zusätzlich drei Gates auf der neuen `PointerTable` (`INV-VIEW-2`): (i) `pt_commit_is_logarithmic` weist über `CountingAlloc` nach, dass ein Commit über `k` Schlüssel höchstens `k · (log32 n + 1)` Knoten alloziert — ein versehentlicher Voll-Clone fällt damit sofort auf; (ii) `pt_reader_sees_no_torn_view` prüft unter Loom mit 1 Schreiber + 2 Lesern, dass jede geladene Sicht intern konsistent ist; (iii) `pt_resident_bytes_matches_ledger` koppelt `bytes_resident()` an `Pool::PointerTable` (`INV-MEM-1`). _Abbruchregel:_ > 9.000 neue LoC oder Gate nach 3 Korrekturrunden rot → Rückfall F2 (`redb` für Key-Runs) bzw. F1.
     
-5. **Welle 3 —** **`IndexCache`** **& Umstellung aller Konsumenten (~480 LoC Store + Nachbar-Crates):** `contextra-engine` übernimmt `record.rs`, streicht `ViewSlot` und stellt `EngineApplier`/`collection/*`/`erasure/kernel.rs` auf `Store<P>`/`IndexCache` um; `contextra-text` und `contextra-graph` stellen auf synchrones `KvRead` + `IndexCache` um und ersetzen alle **26 Test-Doubles** (20 `text`, 3 `graph`, 2 `testkit`, 1 `store`) durch `MemStore`; `contextra-vector` stellt auf `IndexCache` um und löst die Kante zu `contextra-sys`; `contextra`/`cli`/`mcp`/`bench`/`storebench` wechseln auf `DeploymentProfile`/`DynStore` und `inspect_store_readonly`. _Rückfallpunkt:_ Feature-Flag `kern9` bis zum Abschluss der E2E-Abnahme rückschaltbar.
+5. **Welle 2 — Budget, FADE-Löschen & Backup (~3.120 LoC inkl. ~1.400 übernommen, ~24 h Messlaufzeit):** `kern9/{budget,cache,erase,backup}.rs` (128-B-`CachePadded` S3-FIFO + `O_DIRECT`, FADE-Löschlauf, 2 Checkpoints, 2-Stufen-`verify_erased`, `BackupSource` mit `E-9`-Sperre). _Gate:_ `RT-03` (100 % voller `ext4`-Loopback + `btrfs`-Ablehnung), `RT-06`, `RT-10`, `RT-13`, `RT-14`, Löschmatrix `c1`–`c7`, WA ≤ 3,5× (`EXP-1`).
     
-6. **Welle 4 — Cutover, Streichung & Gate-Nachzug (netto −25.700 Prod-LoC bzw. −42.200 Zeilen inkl. Inline-Tests, ~100 h Messlaufzeit inkl. 35 h Power-Cut):** Atomare Entfernung von Format 8, `kern9`-Feature, `StorageEngine`/`FrozenViews`/`ErasureKernel`, `contextra-checkpoint`, `contextra-sys/src/mmap.rs` + `memmap2` sowie `tokio`/`tokio-util`/`ahash`/`rand`/`parking_lot`/`serde` aus `contextra-store`. Im selben Commit: Aktualisierung von `capabilities.toml`, `deny.toml` (`TRANSITION E29` streichen, `ahash`/`rand` im Store verbieten), `tools/checks/docs_consistency.py` (K8 → Format 9), `tools/checks/erasure_gates.py`, `docs/WORKSPACE_MAP.md` (`generate_workspace_map.py`) und `tests/arch/tests/arch.rs`.
+6. **Welle 3 —** **`IndexCache`** **& Umstellung aller Konsumenten (~480 LoC Store + Nachbar-Crates):** `contextra-engine` übernimmt `record.rs`, streicht `ViewSlot` und stellt `EngineApplier`/`collection/*`/`erasure/kernel.rs` auf `Store<P>`/`IndexCache` um; `contextra-text` und `contextra-graph` stellen auf synchrones `KvRead` + `IndexCache` um und ersetzen alle **26 Test-Doubles** (20 `text`, 3 `graph`, 2 `testkit`, 1 `store`) durch `MemStore`; `contextra-vector` stellt auf `IndexCache` um und löst die Kante zu `contextra-sys`; `contextra`/`cli`/`mcp`/`bench`/`storebench` wechseln auf `DeploymentProfile`/`DynStore` und `inspect_store_readonly`. _Rückfallpunkt:_ Feature-Flag `kern9` bis zum Abschluss der E2E-Abnahme rückschaltbar.
+    
+7. **Welle 4 — Cutover, Streichung & Gate-Nachzug (netto −25.700 Prod-LoC bzw. −42.200 Zeilen inkl. Inline-Tests, ~100 h Messlaufzeit inkl. 35 h Power-Cut):** Atomare Entfernung von Format 8, `kern9`-Feature, `StorageEngine`/`FrozenViews`/`ErasureKernel`, `contextra-checkpoint`, `contextra-sys/src/mmap.rs` + `memmap2` sowie `tokio`/`tokio-util`/`ahash`/`rand`/`parking_lot`/`serde` aus `contextra-store`. Im selben Commit: Aktualisierung von `capabilities.toml`, `deny.toml` (`TRANSITION E29` streichen, `ahash`/`rand` im Store verbieten), `tools/checks/docs_consistency.py` (K8 → Format 9), `tools/checks/erasure_gates.py`, `docs/WORKSPACE_MAP.md` (`generate_workspace_map.py`) und `tests/arch/tests/arch.rs`.
     
 
 ---
@@ -2301,6 +2664,9 @@ _(Hinweis:_ _`EXP-4`_ _[SQ8-SIMD-Roofline] und_ _`EXP-6`_ _[DE-Hybrid-Retrieval-
 |**W-03**|`D-207 §3.7.2`: `snapshot()` klont `Arc<StoreView>` unter Rang 30 (`VIEW`)|Lock-freies `ViewCell<StoreView>` (`arc-swap 1.9.5` in Prod, `sync_prim::RwLock` unter Loom/Shuttle)|Eliminiert Reader-Contention im Lesepfad vollständig bei voller Loom-/Shuttle-Prüfbarkeit.|Ungepatchtes Advisory in `arc-swap` → trivialer Rückfall auf `RwLock` (Rang 30) in 1 Typ `ViewCell`.|
 |**W-04**|`D-207 §3.6.5`: `KeyRunEntry` ohne `key_version`|`KeyRunEntry` ergänzt um `key_version: u64`, `RecordKind` um `7/8/9`, `RecordFlags` um Bit 1 `RETENTION_PINNED`|Ohne `key_version` im Index ist `ExpectedVersion::Exactly` auf opaken Values nicht ohne Log-Read prüfbar.|Messbarer Key-Run-Overhead > 5 % → `u48`-Packung in `RecordHeader[58..64]` evaluieren.|
 |**W-05**|`D-207 §1.4` (16.600 LoC) / `§6.1` (Stop-Loss 9.000 LoC)|Zielkorridor **12.200–14.800 Prod-LoC** (13.450 Mitte); Stop-Loss 9.000 neue LoC gilt präzisiert für den vertikalen Kern-Durchstich **Welle 1 allein** (~6.930 LoC)|Nachrechnung inkl. voller Funktionsparität gegen `fjall+lsm-tree` (~19,7K SLoC).|Überschreitet Welle 1 allein 9.000 neue LoC → sofortiger Stopp und Rückfall F2/F1.|
+|**W-06**|`D-207 §3.6.4`: `X`-Seed aus `store_id ‖ seg_id ‖ off`|`X`-Seed **adressunabhängig** aus `store_id ‖ segment_id` (§6.5)|Nur so kann der Aufrufer-Thread `X` beim Kodieren vorab berechnen (den Offset vergibt erst `ctx-commit`) und die FADE-Umlagerung `X` unverändert übertragen statt je Record neu zu rechnen. Der Schutz gegen Fehladressierung innerhalb eines Segments bleibt über `K` (bindet `off`) und `M_rec` erhalten.|`M2` (`dm-log-writes`) weist eine Fehladressierungsklasse nach, die weder `K` noch `M_rec` fängt → `off` zurück in den Seed, `X` dann im Commit-Thread.|
+|**W-07**|`D-207 §3.6.2`: `K` über `frame[0..64+n]`|`K` über `frame[0..64] ‖ X_1 ‖ … ‖ X_r` (§6.5)|Der Ein-Schreiber `ctx-commit` ist die Durchsatzdecke; ein BLAKE3-Vollscan über alle Nutzbytes (~1 GB/s Einzelkern) kostet dort mehr als das Gerät (NVMe ~500 MB/s). Aufwand je Frame sinkt von `O(n)` auf `O(64 + 8·r)`; Reihenfolge, Vollständigkeit und Adressbindung bleiben, den Rumpfschutz leisten AEAD-Tag + `CMT-4` (verschlüsselt) bzw. `X` (unverschlüsselt, nur Korruptionsschutz wie bisher).|`EXP-2` zeigt, dass die Kette nicht limitiert (< 2 % Anteil) **und** ein Prüfbedarf für Rumpfbytes in unverschlüsselten Stores entsteht → zurück auf Vollscan.|
+|**W-08**|— (**keine** Abweichung: `D-207 §3.2` Z. 387 sieht `CommitSink` bereits als `commit(lane, batch) -> CommitTicket` vor)|**Rückkehr zu `D-207`:** Pflichtmethode ist das nicht-blockierende `submit_opaque -> Box<dyn CommitHandle>`; `commit_opaque_blocking` bleibt nur als Standard-Impl für Verwaltungs-/CLI-Pfade (§6.1)|Der frühere 9S-Entwurf hatte zwei widersprüchliche Verträge für dieselbe Maschine: `Store::commit` nicht-blockierend, der Port blockierend bis Dauerhaftigkeit. Ring-3-Indizes hätten auf dem `ComputePool` auf `fdatasync` gewartet — genau der Stau, den der 0-Lock-Lesepfad vermeidet (`P14`, `INV-ASYNC-1`). `D-209`|Ein Konsument braucht nachweislich nur die blockierende Form → `submit_opaque` bleibt dennoch Pflicht, die Hülle ist trivial.|
 
 ### 11.2 Risikoliste mit Eintrittsindikatoren
 
@@ -2327,6 +2693,12 @@ Mangels Zielhardware-Zugriff oder fehlender Rohdaten im Kontextpaket bleiben fol
 6. Exakte `cargo-geiger`-Zählung transitiver `unsafe`-Blöcke in `rustix 1.1.6` und `arc-swap 1.9.5` sowie der genauen nicht-_yanked_ `serde 1.0.x`-Patchversion (nach Lockfile-Update lokal im Workspace auszuführen).
     
 7. Tier-2-Plattformen Windows `x86_64` und macOS `aarch64` (außerhalb der 1.0-Gates, `B-33`).
+    
+8. **Konstantenwahl der `PointerTable`:** Fanout 32 und die 48-B-`PointerEntry` ergeben rechnerisch ~56 B je Schlüssel netto (≈ 7,3 MiB bei 100k, ≈ 73 MiB bei 1 Mio. Schlüsseln inkl. ~30 % Knoten-Overhead) und damit die Flush-Schwellen in `ProfileLimits::pointer_table_bytes`. Weder Fanout noch Schwelle sind gemessen; `M3` entscheidet über beide sowie darüber, ob `KeyRunSet::lookup` ohne Bloom-Filter die Sondierungskosten (bis zu 10 Blöcke) trägt (`D-207` E5).
+    
+9. **Wirksamkeit der `X`-/`K`-Entlastung (`W-06`/`W-07`):** Dass der `ctx-commit`-Thread ohne Durchlauf über die Nutzbytes tatsächlich die Durchsatzdecke verschiebt, ist nicht gemessen; der Anteil der Prüfsummen an der Commit-Latenz ist in `EXP-2` als eigene Messgröße zu führen (Hypothese `[H]`: BLAKE3-Vollscan ~1 GB/s Einzelkern gegen NVMe-Schreibpfad ~500 MB/s).
+    
+10. **Lockfile-Befunde:** Die beiden _yanked_-Meldungen (`serde 1.0.229` samt `serde_core`/`serde_derive`, `pin-project-lite 0.2.17`) stammen aus dem Kontextpaket `CTX-06` und wurden bei der Anker-Revision **nicht** erneut gegen `Cargo.lock` am HEAD geprüft; verbindlich ist der Lauf `cargo deny check` aus dem Sofort-Vorschritt (§7 Punkt 1).
     
 
 ---

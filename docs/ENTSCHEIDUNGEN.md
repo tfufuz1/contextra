@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 22 (synchronisiert mit SPEC v10.1, `HEAD 6a0c70380`)
+# Contextra – Entscheidungsregister Rev. 23 (synchronisiert mit SPEC v10.1, `HEAD 40ada825f`)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-200`.
 
@@ -33,11 +33,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-206`](entscheidungen/D-206-types-spec-angleichung.md) | Angleichung SPEC und `contextra-types` (DocId, Fehlerklassen, Fusionsgewichte, StepFloor) |
 | [`D-207`](entscheidungen/D-207-store-kern.md) | **Speicherkern:** heutigen Kern zuerst abnehmen, dann härten oder neu bauen. Zielentwurf: ein Wert-Log als Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Indizes als Cache |
 | [`D-208`](entscheidungen/D-208-wurzelkorrektur-und-implementierungsspezifikation.md) | **Wurzelkorrektur, Hybrid-Entscheidung & Implementierungsspezifikation (P01–P20, Rev. 3):** Evidenz-Bereinigung (`HEAD 6a0c70380`), Ablehnung der `redb`-Hybridlösung (`H1`/`H3` verworfen, `F2` nur Notfall-Fallback), 3 Produkt-Phasen, Experimente `EXP-1`–`EXP-7` und 1:1-Rückverfolgung |
+| [`D-209`](entscheidungen/D-209-lesepfad-vertraege-format-9s.md) | **Lesepfad-Verträge (Format 9S):** Sichtvollständigkeit `INV-VIEW-2` (strukturteilende `PointerTable` in `StoreView`, Löschgate live je Zugriff), einheitlich nicht-blockierender `CommitSink`, Prüfsummen-Entlastung des Commit-Threads (`X`-Seed, `K`-Kette), `ProfileId` statt `as u32` |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-209.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-210.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.

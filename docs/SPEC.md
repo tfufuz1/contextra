@@ -223,6 +223,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 | `INV-PID-1` | Velocity-PI-Regler klemmt das Stellglied strukturell (Anti-Windup). |
 | `INV-SEARCH-1` | Alle Signale einer Anfrage lesen denselben gepinnten `CommitSeq`. |
 | `INV-CUTOVER-1` | Ein Cutover zwischen Pin und Sicht erzeugt weder leere Scopes noch unbegrenzte Retries (`ViewSlot { current, previous }`, `MAX_CUTOVER_RETRIES = 64` → `Err(Conflict)`, `D-208`). |
+| `INV-VIEW-2` | **Sichtvollständigkeit und Sichtkosten (gilt für den Zielentwurf Format 9S, `D-209`):** Alles, was ein Lesezugriff braucht (`visible_seq`, `generations`, Zeigertabelle, Schlüsselläufe, Datei-Handles), liegt im publizierten `Arc<StoreView>`; ein Leser berührt danach keinen weiteren gemeinsam veränderlichen Zustand. Die Zeigertabelle ist strukturteilend, sodass eine Publikation `O(k · log32 n)` kostet und nicht `O(n)`. Einzige Ausnahme ist das Löschgate: Es wird je Zugriff live geprüft, damit `erase` auch für laufende Snapshots sofort wirkt (`INV-DELETE-2`). |
 | `INV-SEARCH-2` | Fehlt ein Signal, entsteht nie ein stilles Teilergebnis (`degraded_signals` Pflicht). |
 | `INV-SEARCH-3` | Mandant, Scope, ErasureGate, Bitemporalität und Filter greifen als Pre-Scope **vor** Signalausführung und Top-`k`-Kürzung; Cache-Zustand verändert Ergebnisse nie. |
 | `INV-MCP-1` | Jedes MCP-Werkzeug hat eine explizite Kategorie; Catch-all ist `CodeExecution` (fail-closed). |
