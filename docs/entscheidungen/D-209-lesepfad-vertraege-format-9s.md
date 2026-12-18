@@ -50,6 +50,19 @@ Beide Änderungen sind **nicht** formatadditiv: Sie ändern die Prüfsummen-Herl
 
 Zeilenangaben in Entscheidungen, Entwürfen und Backlog gelten als „Stand des genannten Commits". Verbindlich ist das benannte Symbol, nicht die Zahl. Die Anker des Entwurfs wurden auf `40ada825f` nachgezogen; dabei erwies sich eine Zuordnung als falsch (der Verlust des Fehlerkontexts über `ErasureError::Io(e.to_string())` liegt in `erasure/pending.rs:57-169`, nicht in `purge_lsm.rs`).
 
+### 8. Aufgelöste Widersprüche im Gesamtkontext
+
+Die Durchsicht aller normativen Dateien hat vier Widersprüche gefunden, die hier abschließend entschieden sind. Sie galten quer über SPEC, `D-207` und den Entwurf und hätten folgende Agenten in entgegengesetzte Richtungen geschickt.
+
+| Thema | Vorher | Entscheidung | Grund |
+| --- | --- | --- | --- |
+| **Group-Commit-Fenster** | `GROUP_WINDOW_MS = 500` (`SPEC` §10) vs. `GROUP_WINDOW_US_MAX = 250` (Entwurf) — Faktor 2000 | **250 µs**, Einheit Mikrosekunden; Solo-Schreiber `0 µs`, Sammeln erst ab `≥ 2` Schreibern | 500 ms ist mit dem Latenzziel „Einzel-Commit `≤ 1,2×` Roh-`fdatasync`" (gemessen 2,21 ms) unvereinbar; das Fenster wäre das 200-fache des Syncs |
+| **Umlagerungsschwelle** | `RELOCATE_DEAD_RATIO: f64 = 0.5` (`SPEC` §10) vs. `RELOCATE_DEAD_RATIO_BPS: u16 = 5_000` (Entwurf) | **Ganzzahlige Basispunkte** (`5_000` = 50,00 %) | Die Schwelle ist Entscheidungslogik; `f64` dort verletzt die Zusage bitgleicher Ergebnisse (`D-185`, `R-8`) |
+| **Dateinamen der Segmente** | `log-<id>.cseg` + `idx-<id>.cseg` (`D-207` §3.6, `SPEC` §5.3) vs. einheitliches `seg-<id>.cseg` (Entwurf) | **Zwei Präfixe wie in `D-207`**; der Entwurf ist angeglichen | Nur getrennte Präfixe trennen beim Öffnen Wahrheit von ableitbarem Cache über ein Verzeichnis-Listing, **ohne jede Datei zu öffnen** — Voraussetzung für Clean-Open `≤ 15 ms`. Die Vereinheitlichung im Entwurf war unbegründet. `kind` im Kopf bleibt die verbindliche Prüfung (fail-closed bei Widerspruch) |
+| **Umlagerung und `X`** | `SPEC` §5.6: „Kopf am Zielort mit neuem `X` und `M_rec` gesichert" | **`X` bleibt unverändert**, nur `M_rec` wird neu gerechnet | Folgt zwingend aus dem adressunabhängigen Seed (Abschnitt 4); andernfalls wäre die Entlastung wirkungslos |
+
+Die kanonische Fassung aller vier Verträge steht in `SPEC` §5.9 und ist die Stelle, auf die Backlogs verweisen.
+
 ## Abnahme
 
 - `cargo test -p contextra-store --locked` grün mit den drei `pt_*`-Gates und `sb_profile_id_roundtrip` (sobald Welle 1 läuft).

@@ -384,7 +384,7 @@ Klassen: **T** Typ/Übersetzungszeit · **F** Format · **P** Protokoll · **L**
 
 | Trait oder Typ | Wirkung | Inhalt |
 | --- | --- | --- |
-| `StorageEngine` | **ersetzt** | durch `KvRead` (synchron: `get`, `cursor`, `snapshot`) und `CommitSink` (`commit(lane, batch) -> CommitTicket`). `get_tracked`, `supports_ssi_tracking`, `put(tx_id)`, `rollback_to_tx`, `pin_checkpoint` entfallen. |
+| `StorageEngine` | **ersetzt** | durch `KvRead` (synchron: `seq`, `get`, `cursor`), `KvCursor` (`advance`, `seek`) und `CommitSink` (`submit_opaque(lane, ops) -> Box<dyn CommitHandle>`, nicht-blockierend; blockierende Bequemlichkeitsform nur für Verwaltungs-/CLI-Pfade, `D-209`). `get_tracked`, `supports_ssi_tracking`, `put(tx_id)`, `rollback_to_tx`, `pin_checkpoint` entfallen. |
 | `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR` | **gelöscht** | Cursor hat keine Sammelgrenze. |
 | `CommitApplier` | **geändert** | `apply(&self, view: &DurableView<'_>)` mit geliehenen Werten und `&[f32]`. `freeze_at`, `freeze_delta` und `restore` entfallen. |
 | `FrozenViews`, `FrozenCollectionView` | **gelöscht** | – |
@@ -514,7 +514,7 @@ impl<T, const RANK: u16> RankedGuard<'_, T, RANK> {
 | 5 | `DOC_STRIPES` | Dokumentsperren der Engine, Streifen aufsteigend und ohne Duplikate (nur bis `Gated`) | ja |
 | 10 | `LANES` | Schreibspuren P0–P3 & Idempotenztabelle | nein |
 | 20 | `PUBLISH` | Checkpoint und Superblock | **ja, einzige Stelle im Kern** |
-| 30 | `VIEW` | Tausch des `Arc<StoreView>` | nein |
+| 30 | `VIEW` | Tausch des `Arc<StoreView>` — **in Produktion lockfrei** über `ArcSwap` hinter einer `ViewCell`-Fassade, Rang 30 greift nur unter Loom/Shuttle (`D-209`; im Entwurf als Widerspruch Nr. 3 geführt) | nein |
 | 40 | `INDEX_BUILD` | Aufbau von HNSW und Textsegmenten | nein |
 | 45 | `INDEX_GRAPH` | HNSW-Graph-Topologie-Swap | nein |
 | 50 | `KEYS` | Schlüsselregister | nur beim Widerruf |
@@ -691,7 +691,7 @@ Unbekannter Pflichttyp: Öffnen scheitert mit `UnsupportedStoreVersion`. Katalog
 
 #### 3.7.2 Lesen
 
-1. `snapshot()` klont unter Rang 30 einen `Arc<StoreView>` (Zeigertabelle, Läufe, Datei-Handles) und setzt einen Pin.
+1. `snapshot()` lädt **ohne Lock** ein `Arc<StoreView>` (Zeigertabelle, Läufe, Datei-Handles) und setzt einen Pin (`D-209`: `ViewCell::load_full()`, 0 Locks, 0 Retries; Rang 30 nur unter Loom/Shuttle). Die Sicht ist vollständig im Sinne von `INV-VIEW-2`, die Zeigertabelle strukturteilend — sonst erkauft der lockfreie Lesepfad eine lineare Commit-Latenz.
 2. Suche: Zeigertabelle → Delta-Läufe neu nach alt → Basis. Je Lauf eine Binärsuche im Fence-Block und eine im Block.
 3. Der Zeiger führt zum Record. Aktive unversiegelte Log-Segmente werden **niemals** per `O_DIRECT` gelesen (sie liegen im Kernel-Page-Cache bzw. Commit-Puffer). Auf versiegelten Segmenten gilt: Cache-Treffer → Bereich aus dem gemeinsamen Puffer; Fehltreffer → ausgerichteter `O_DIRECT`-Lesevorgang, Prüfung `X` (und in Art 2 `M_rec`), dann Commitment und Tag.
 4. Löschsperre und Sichtbarkeit werden **vor** der Rückgabe geprüft.

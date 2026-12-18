@@ -121,7 +121,7 @@ Abhängigkeiten zeigen ausschließlich in denselben oder einen niedrigeren Ring 
 | Ring | Crates (Ist-Stand & Ziel) | Rolle | Release |
 | --- | --- | --- | --- |
 | **Ring 0** | `contextra-types` | Domänentypen, IDs (`DocId` 64-Bit, `D-206`; `TenantId` ohne `Default`), `ContextraError`, `DeploymentProfile`, `SearchBudget`, `DetMap`, `DecayFunction`, alle Kernkonstanten (einzige Quelle) | 1.0 |
-| **Ring 0** | `contextra-ports` | Traits: `Clock`, `BootClock`, `DeadlineTimer`, `Rng`, `Vfs`, `Embedder`, `CommitApplier`, Soll `KvRead`, `CommitSink`, `IndexCache` (ersetzen `StorageEngine`), `ErasureKernel`, `ErasureLayer`, `LayerScanner`, `LayerWitness`, `GroundingValidator`, `MetricsSink` | 1.0 |
+| **Ring 0** | `contextra-ports` | Traits: `Clock`, `BootClock`, `DeadlineTimer`, `Rng`, `Vfs`, `Embedder`, `CommitApplier`, Soll `KvRead`, `KvCursor`, `CommitSink` (+ `CommitHandle`), `IndexCache`, `BackupSource`, `Vfs9` (ersetzen `StorageEngine`, `D-207`, `D-209`), `ErasureKernel`, `ErasureLayer`, `LayerScanner`, `LayerWitness`, `GroundingValidator`, `MetricsSink` | 1.0 |
 | **Ring 0** | `contextra-sys` | **Unsafe-Insel 1:** `fsync`, `fdatasync`, `sync_dir`, `write_atomic`, `DirLock`, Soll `O_DIRECT` mit ausgerichteten Puffern, `POSIX_FADV_DONTNEED`, `preallocate`, `statfs` (CoW-Prüfung), `CLOCK_BOOTTIME`/`boot_id`, `mlock` | 1.0 |
 | **Ring 0** | `contextra-simd` | **Unsafe-Insel 2:** Distanzkerne (`f32`, `f32_bytes`, `u8`/SQ8) für AVX2, AVX-512, ARM64-NEON, Scalar mit Laufzeit-Dispatch | 1.0 |
 | **Ring 0** | `contextra-crypto` | AES-256-GCM-SIV, HKDF, Argon2id, `KeyProvider`, `SubjectKeyRegistry`, Ed25519-`DeletionProof`, Key-Commitment, Audit-HMAC, HPKE (RFC 9180), Zeroize | 1.0 |
@@ -269,8 +269,8 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 | `keys/` | `keys.hdr`, `subjects.kdb` mit zwei Plätzen | AEAD, Epochen-Schlüssel |
 | `RESERVE`, `LOCK` | Platzreserve, Verzeichnissperre | – |
 
-- **Frame:** 64-Byte-Kopf, Records, 16-Byte-Kette. Der Kopf trägt `durable_seq`, die höchste beim Schreiben bereits bestätigte `CommitSeq`. Eine Gruppe endet an einer 4-KiB-Grenze; bestätigte Seiten werden nie überschrieben (`INV-LOG-1`).
-- **Record:** Einheit des Lesens und Verschlüsselns. Der 104-Byte-Kopf nennt `CommitSeq`, Collection, Generation, `subject_id`, Quelle, `dek_id`, Boot-Epoche (`u64`), Boot-Zeit, `index_key_hash` (`BLAKE3-128`), `XXH3-64` und in Art-2-Segmenten den keyed `BLAKE3-128`-Record-MAC (`M_rec`). Fachfelder wie Vertrauen oder Gültigkeitszeit bleiben `_ctx.`-Metadaten.
+- **Frame:** 64-Byte-Kopf, Records, 16-Byte-Kette. Die Kette bindet den Kopf und die `XXH3-64`-Werte der enthaltenen Records, nicht deren Rumpfbytes (`D-209`): Der Ein-Schreiber-Commit-Thread rechnet damit keinen Durchlauf mehr über die Nutzbytes. Der Kopf trägt `durable_seq`, die höchste beim Schreiben bereits bestätigte `CommitSeq`. Eine Gruppe endet an einer 4-KiB-Grenze; bestätigte Seiten werden nie überschrieben (`INV-LOG-1`).
+- **Record:** Einheit des Lesens und Verschlüsselns. Der 104-Byte-Kopf nennt `CommitSeq`, Collection, Generation, `subject_id`, Quelle, `dek_id`, Boot-Epoche (`u64`), Boot-Zeit, `index_key_hash` (`BLAKE3-128`), `XXH3-64` (Seed `store_id ‖ segment_id`, **adressunabhängig**, daher vom Aufrufer vorberechenbar und bei Umlagerung unverändert übertragbar, `D-209`) und in Art-2-Segmenten den keyed `BLAKE3-128`-Record-MAC (`M_rec`, adressgebunden). Fachfelder wie Vertrauen oder Gültigkeitszeit bleiben `_ctx.`-Metadaten.
 - **Schlüssel im Index:** Dokumentschlüssel stehen nur als keyed BLAKE3-128. Der Klartext liegt ausschließlich im Record.
 - **Versionierung:** Unbekannte `incompat_flags` oder Pflichteinträge im Checkpoint führen zu `UnsupportedStoreVersion`. Nach Ende von Welle 1 ändert sich ein Feld nur mit neuer Formatnummer, ab Release 1.0 gilt Migrationspflicht.
 
@@ -280,7 +280,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 - **Ein `fdatasync` je Gruppe.** Segmente sind vorab genullt und werden nie wiederverwendet, weil alte Bytes sonst eine Löschung überleben würden.
 - **Reihenfolge:** `fdatasync` → `confirmed_seq` → Zeigertabelle → `visible_seq` → Antwort (`INV-LOG-3`); schweres Index-Apply (`CommitApplier`) läuft entkoppelt über den `ComputePool`.
 - **Ergebnis:** `Committed`, `Rejected` (sicher nicht geschrieben) oder `DurabilityOutcomeUnknown`. Im dritten Fall ist die Wiederholung nur mit demselben `IdempotencyKey` zulässig. Der Store merkt sich 65.536 Schlüssel (`Micro` 16.384) und lehnt ältere ab, statt doppelt zu schreiben (`INV-IDEM-1`).
-- **Nebenläufige Änderungen:** Dokument-OCC (`ExpectedVersion::{Any, Absent, Exactly(u64)}`) und Konsolidierungs-OCC (`base_seq`). Kein 2PC, kein SSI, kein `TxBuffer`.
+- **Nebenläufige Änderungen:** Dokument-OCC (`ExpectedVersion::{Any, Absent, Exactly(KeyVersion)}`, `KeyVersion(NonZeroU64)`) und Konsolidierungs-OCC (`base_seq`). Kein 2PC, kein SSI, kein `TxBuffer`.
 - **Schreibverstärkung & Messung (`D-208`):** Jedes `fdatasync` schreibt im Format-9-Log mindestens eine volle 4-KiB-Seite (`IO_ALIGN = 4_096 [F]`, wahrt `INV-LOG-1`). Deshalb ist Sammeln (`upsert_batch`, `B-751`) Pflicht; der aktive WAL-Schreibmodus (`pwrite + fdatasync` gepuffert + `POSIX_FADV_DONTNEED` nach Versiegelung vs. `O_DIRECT | pwritev2(RWF_DSYNC)` auf 4-KiB-Grenzen) sowie Vorabnullung vs. `fallocate` (`M1`-Kippbedingung) werden durch `EXP-1`/`EXP-2`/`M5` entschieden (`D-207`, `D-208`). WA wird ausschließlich über `/sys/block/*/stat`, cgroup v2 `io.stat` und SMART/EXT_CSD bewertet (nicht über `/proc/self/io write_bytes` allein). Ziel bei Dokumentlast: ≤ 3,5× (`Edge`, `Standard`), ≤ 4× (`Micro`) [P].
 
 ### 5.5 Öffnen, Log-Ende und Fehlerzustand (Soll, `D-183`, `D-199`)
@@ -292,7 +292,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 
 ### 5.6 Umlagern, Flash-Schutz und voller Datenträger (Soll, `D-201`)
 
-- **Umlagern statt Verdichten:** Ein Segment wird umgeschrieben, wenn mindestens die Hälfte seiner Bytes tot ist [P] oder sein Löschtermin erreicht ist. Das Wert-Chiffrat wird unverändert (ohne `Subject-DEK`) kopiert; dank `index_key_hash` im Record-Kopf wird der Schlüsselindex aktualisiert und der Kopf am Zielort mit neuem `X` und `M_rec` gesichert. Es gibt nur diesen einen Aufräumweg.
+- **Umlagern statt Verdichten:** Ein Segment wird umgeschrieben, wenn mindestens die Hälfte seiner Bytes tot ist [P] oder sein Löschtermin erreicht ist. Das Wert-Chiffrat wird unverändert (ohne `Subject-DEK`) kopiert; dank `index_key_hash` im Record-Kopf wird der Schlüsselindex aktualisiert und der Kopf am Zielort mit neuem `M_rec` gesichert. `X` bleibt unverändert, weil sein Seed seit `D-209` adressunabhängig ist (`store_id ‖ segment_id`); die Umlagerung rechnet es nicht neu. Sie braucht keinen Subjekt-DEK, aber den **Store-DEK** für `M_rec` — ohne ihn bricht sie fail-closed ab und setzt beim nächsten Öffnen fort. Es gibt nur diesen einen Aufräumweg.
 - **Löschfrist:** Zurückgezogene Daten sind nach 24 Stunden (`Regulated`) oder 7 Tagen (sonst) physisch entfernt [P] (`INV-DELETE-5`).
 - **`INV-ENOSPC-1`:** Keine Datei wird größer als `MAX_FILE_BYTES`. Die beim Öffnen angelegte `RESERVE` deckt den größten Löschschritt, sodass `erase` auch bei 100 % Füllstand gelingt. Btrfs, ZFS, FAT, Netzwerk- und FUSE-Dateisysteme werden abgelehnt; nur `Standard` kennt die ausdrückliche Ausnahme `allow_cow_fs` ohne diese Zusage.
 - **Flash und Energie:** Zähler für physisch geschriebene Bytes, Alarmgrenzen und Tagesbudget je Profil (§2.5), I/O-Grenze für Hintergrundarbeit, Pause unter `battery_low = 15 %` [P].
@@ -302,7 +302,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 
 1. **`O_DIRECT` für versiegelte Dateien**, 4-KiB-ausgerichtet, über einen S3-FIFO-Cache mit **128-Byte-`CachePadded`-Shards** und lokalen `hits`/`misses`-Zählern (beseitigt False-Sharing bei 32 Threads, `D-208`). Streaming/Compaction nutzt Linux-6.14-`RWF_DONTCACHE` (wo verfügbar); Top-`3·k`-Rerank liest mit QD4-Batch-Prefetch. Das aktive Log wird nach dem Versiegeln per `POSIX_FADV_DONTNEED` aus dem Page Cache entfernt. Ohne `O_DIRECT`-Unterstützung (Test-Dateisystem) folgt ein gemeldeter Rückfall auf `pread`.
 2. **`mmap` gibt es nicht**, auch nicht als Schalter. Kein `io_uring`.
-3. **Lesen ohne Sperre:** Ein `Snapshot` hält einen Zeiger auf die Sicht und lebt höchstens 30 s [P]. Bereichsabfragen laufen über einen leihenden Zero-Copy-`ScanCursor` ohne Sammelgrenze (`≤ 80 µs`, 0 Allokationen); Vollscans und Byteprüfung lesen in Plattenreihenfolge.
+3. **Lesen ohne Sperre (`INV-VIEW-2`):** Ein `Snapshot` hält einen Zeiger auf die Sicht und lebt höchstens 30 s [P]. Die Sicht trägt **alles**, was ein Lesevorgang braucht (Sichtbarkeits-`CommitSeq`, Generationen, Zeigertabelle, Schlüsselläufe, Datei-Handles); ein Leser berührt danach keinen weiteren gemeinsam veränderlichen Zustand. Die Zeigertabelle ist strukturteilend, sodass eine Publikation `O(k · log32 n)` kostet statt `O(n)`. Das Löschgate ist davon ausgenommen und wird je Zugriff live geprüft, damit `erase` auch laufende Snapshots sofort erfasst (`INV-DELETE-2`). Bereichsabfragen laufen über einen leihenden Zero-Copy-`ScanCursor` ohne Sammelgrenze (`≤ 80 µs`, 0 Allokationen); Vollscans und Byteprüfung lesen in Plattenreihenfolge.
 4. **Vektoren:** Im RAM liegen nur SQ8-Codes, Parameter und Graphtopologie (**56,5 MiB real** bei 100.000 × 384 d: 38,1 MiB SQ8 + ~18,4 MiB HNSW-Topologie `m = 16`, passt in die `Edge`-Kappe von 72 MiB, `D-208`). `f32` wird für die Top-`3·k` aus dem Record gelesen; derselbe Lesevorgang liefert den Anzeigetext.
 5. **Budget als Typ:** Große Puffer entstehen nur gegen eine Reservierung im `BudgetLedger`. Die Summe aller Teilbudgets bleibt ≤ 0,88 · `max_ram_mb`; ab 80 % schrumpft der Cache und die Reflexion pausiert.
 6. **`contextra doctor`** prüft `/proc/mounts` (`barrier=1`, `data=ordered`), `/sys/block/<dev>/queue/fua`, den Schreibcache des Geräts und die echte `fsync`-Latenz (Warnung unter 20 µs).
@@ -314,6 +314,19 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 3. **Entscheidung:** Besteht der Kern, wird er gehärtet und trägt Release 1.0. Treten zwei strukturelle Defekte auf oder verfehlt er Schreibverstärkung **und** Löschkosten, folgt der Neubau in vier Wellen.
 
 Bis zur Entscheidung entsteht kein Code für Format 9. Ein Release enthält nie beide Kerne.
+
+### 5.9 Kanonische Verträge des Zielkerns (`D-209`, verbindlich für alle Crates)
+
+Diese vier Verträge sind die **einzige** Quelle für Fragen zu Lesepfad, Commit-Annahme, Prüfsummen und Profilkennung. Backlog-Einträge, Entscheidungen und Entwürfe verweisen auf sie, statt sie zu wiederholen. Wer abweicht, ändert zuerst diesen Abschnitt (`D-181`).
+
+1. **Sichtvollständigkeit und Sichtkosten (`INV-VIEW-2`).** Die publizierte Sicht trägt Sichtbarkeits-`CommitSeq`, Generationen, Zeigertabelle, Schlüsselläufe und Datei-Handles. Ein Leser berührt nach dem atomaren Laden keinen weiteren gemeinsam veränderlichen Zustand — deshalb braucht der Lesepfad **kein** Lock und **keinen** Retry. Die Zeigertabelle ist strukturteilend (Pfadkopie, Verzweigungsgrad 32): Eine Publikation kostet `O(k · log32 n)`, niemals `O(n)`. Ein Voll-Clone je Commit wäre der Bruch dieses Vertrags, ein geteilter veränderlicher Zustand ebenso.
+2. **Löschen wirkt sofort (`INV-DELETE-2`).** Das Löschgate liegt **nicht** in der unveränderlichen Sicht, sondern wird bei jedem Zugriff live geprüft (eine `Relaxed`-Atomic-Last im Schnellpfad). Ein in die Sicht eingefrorenes Gate würde bis zu `SNAPSHOT_LEASE_SECS` gelöschte Daten weiter ausliefern. Die in der Sicht mitgeführte Gate-Epoche ist ausschließlich Hinweis für die Cache-Invalidierung.
+3. **Commit-Annahme ist nicht-blockierend.** Sowohl die Store-API als auch der Port nehmen Commits an, ohne auf Dauerhaftigkeit zu warten, und geben ein Ticket zurück (`CommitTicket` bzw. portseitig `CommitHandle`), das erst durch Warten oder `Future`-Abschluss zur Dauerhaftigkeitszusage wird. Eine blockierende Bequemlichkeitsform ist zulässig, aber auf Verwaltungs- und CLI-Pfade beschränkt; Index-Schichten in Ring 3 dürfen sie auf dem `ComputePool` nicht aufrufen (`INV-ASYNC-1`, Gate in `tests/arch`).
+4. **Prüfsummen belasten den Commit-Thread nicht.** `XXH3-64` je Record nutzt einen adressunabhängigen Seed (`store_id ‖ segment_id`) und wird vom **Aufrufer-Thread** beim Kodieren berechnet; die Frame-Kette bindet den Frame-Kopf und die fertigen `XXH3-64`-Werte, nicht die Rumpfbytes. Der Ein-Schreiber-Commit-Thread führt damit keinen Durchlauf über die Nutzbytes aus. Rumpfschutz leisten bei Verschlüsselung das AEAD-Tag samt Key-Commitment und `M_rec`; ohne Verschlüsselung bleibt `XXH3-64` wie bisher reiner Korruptionsschutz, und untergeschobene Fremddateien fängt der Segmentkopf-Hash über die `store_id`.
+
+**Dateinamen (`D-207` Abschnitt 3.6, bestätigt).** Zwei Präfixe: `log-<id>.cseg` trägt Wertlog und Umlagerung (Arten 1/2), `idx-<id>.cseg` Schlüsselläufe und Index-Caches (Arten 3/4). Nur so trennt ein Verzeichnis-Listing beim Öffnen Wahrheit von ableitbarem Cache, **ohne jede Datei zu öffnen** — Voraussetzung für Clean-Open `≤ 15 ms`. Die `kind`-Angabe im Segmentkopf bleibt die verbindliche Prüfung; ein Widerspruch zwischen Präfix und `kind` ist fail-closed.
+
+**Profilkennung.** Der persistierte Zahlwert des Profils (`1 = Micro`, `2 = Edge`, `3 = Standard`, `4 = Regulated`) wird ausschließlich über eine ausdrückliche Abbildung geschrieben und gelesen, nie über `as u32`: Die Variantenreihenfolge von `DeploymentProfile` beginnt heute mit `Standard`, und das Einfügen von `Micro` verschiebt jede implizite Diskriminante.
 
 ---
 
@@ -516,9 +529,9 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | `IO_ALIGN` | `usize` | `4_096` | `[F]` | Ausrichtung aller versiegelten Dateien, Blöcke, Superblock-Plätze und Format-9-Log-Gruppen (`INV-LOG-1`, `D-207`, `D-208`). |
 | `INLINE_VALUE_MAX` | `usize` | `128` | `[P]` | Größter direkt im Schlüsselindex gespeicherter Wert ohne Personenbezug (`D-207`). |
 | `IDEMPOTENCY_WINDOW` / `_MICRO` | `usize` | `65_536` / `16_384` | `[F]` / `[P]` | Gemerkte Idempotenzschlüssel (`D-207`). |
-| `GROUP_WINDOW_MS` / `GROUP_MAX_ITEMS` | `u64` / `usize` | `500` / `16` | `[P]` | Sammeln der Spuren P1 bis P3 (`D-187`, `D-207`). |
+| `GROUP_WINDOW_US_MAX` / `GROUP_MAX_ITEMS` | `u64` / `usize` | `250` / `16` | `[P]` | Sammeln der Spuren P1 bis P3 (`D-187`, `D-207`, `D-209`). Einheit ist **Mikrosekunden**: Ein Solo-Schreiber wartet `0 µs`, ab `≥ 2` parallelen Schreibern höchstens `250 µs`. Der frühere Wert `GROUP_WINDOW_MS = 500` war mit dem Latenzziel „Einzel-Commit `≤ 1,2×` Roh-`fdatasync`“ (gemessen 2,21 ms, `EXP-2`) um Faktor 2000 unvereinbar. |
 | `SNAPSHOT_LEASE_SECS` | `u64` | `30` | `[P]` | Höchstlebensdauer eines Lese-Snapshots (`D-207`). |
-| `RELOCATE_DEAD_RATIO` | `f64` | `0.5` | `[P]` | Anteil toter Bytes, ab dem ein Segment umgelagert wird (`D-207`). |
+| `RELOCATE_DEAD_RATIO_BPS` | `u16` | `5_000` | `[P]` | Anteil toter Bytes in Basispunkten (50,00 %), ab dem ein Segment umgelagert wird (`D-207`, `D-209`). Ganzzahlig statt `f64`, weil die Schwelle Entscheidungslogik ist und bitgleiche Ergebnisse zugesichert sind (`D-185`, `R-8`). |
 | `PURGE_DEADLINE_HOURS_REGULATED / BASE` | `u32` | `24 / 168` | `[P]` | Frist bis zur physischen Entfernung (`D-207`). |
 | `OFFLINE_PII_GRACE_DAYS_REGULATED / BASE` | `u8` | `0 / 7` | `[F]` | Offline-Frist für Höchstfristen (`D-203`, `D-207`). |
 | `EXACT_SQ8_SCAN_THRESHOLD` | `usize` | `5_000` | `[P]` | Kostenbasierter Crossover auf exakten SQ8-Bitmap-Scan (`D-202`). |

@@ -233,6 +233,33 @@ def check_k9_retired_refs(ctx: Ctx) -> None:
                     ctx.err("K9", f"{rel}:{lineno}", f"Verweis auf abgeschaffte Datei `{m.group(0)}`")
 
 
+# K11: Kanonische Verträge des Zielkerns (`SPEC` §5.9, `D-209`).
+# Jede Zeile, die eine abgelöste Form nennt, schickt folgende Agenten in die
+# falsche Richtung. Ausnahme ist eine Zeile, die die Ablösung selbst beschreibt
+# (erkennbar an `D-209` oder einem Verweis auf den abgelösten Zustand).
+VERTRAG_ABGELOEST: tuple[tuple[str, str, str], ...] = (
+    (r"\bGROUP_WINDOW_MS\b", "GROUP_WINDOW_US_MAX", "Fenster in Mikrosekunden (250), nicht 500 ms"),
+    (r"\bRELOCATE_DEAD_RATIO\b(?!_BPS)", "RELOCATE_DEAD_RATIO_BPS", "ganzzahlige Basispunkte statt f64 (D-185)"),
+    (r"`seg-(?:\*|\{id|<id>)[^`]*\.cseg`", "log-<id>.cseg / idx-<id>.cseg", "zwei Präfixe trennen Wahrheit von Cache ohne Dateiöffnung"),
+    (r"ExpectedVersion::\{[^}]*Exactly\(u64\)", "Exactly(KeyVersion)", "KeyVersion(NonZeroU64) statt nacktem u64"),
+)
+VERTRAG_AUSNAHME = ("D-209", "abgelöst", "abgeloest", "vorher", "früher", "frueher", "CTX-07", "Entwurf")
+
+
+def check_k11_vertraege(ctx: Ctx) -> None:
+    for rel in active_files(ctx.root):
+        for lineno, line in enumerate(ctx.read(rel).splitlines(), 1):
+            if any(ok in line for ok in VERTRAG_AUSNAHME):
+                continue
+            for pattern, soll, grund in VERTRAG_ABGELOEST:
+                if re.search(pattern, line):
+                    ctx.err(
+                        "K11",
+                        f"{rel}:{lineno}",
+                        f"Abgeloeste Vertragsform; kanonisch ist `{soll}` ({grund}, SPEC 5.9)",
+                    )
+
+
 def run_all(root: Path, skip_cargo: bool = False) -> list[str]:
     ctx = Ctx(root)
     check_k1_ids(ctx)
@@ -244,6 +271,7 @@ def run_all(root: Path, skip_cargo: bool = False) -> list[str]:
     check_k7_wording(ctx)
     check_k8_store_format(ctx)
     check_k9_retired_refs(ctx)
+    check_k11_vertraege(ctx)
     for msg in backlog.check(root):
         ctx.err("K10", "Backlog", msg)
     return ctx.errors
@@ -288,6 +316,10 @@ def self_test() -> int:
             ("K8", lambda r: (r / "README.md").write_text("STORE_FORMAT = 7\n", encoding="utf-8")),
             ("K9", lambda r: (r / "crates/contextra-store/README.md").write_text(
                 "Es gilt PLAN.md.\n", encoding="utf-8")),
+            ("K11", lambda r: (r / "README.md").write_text(
+                "Sammeln nach `GROUP_WINDOW_MS`.\n", encoding="utf-8")),
+            ("K11", lambda r: (r / "README.md").write_text(
+                "Dateien heissen `seg-<id>.cseg`.\n", encoding="utf-8")),
             ("K10", lambda r: (r / "crates/contextra-store/Cargo.toml").write_text("", encoding="utf-8")),
             ("K10", lambda r: (r / "BACKLOG.md").write_text(row("B-1") + row("B-1"), encoding="utf-8")),
             ("K10", lambda r: (r / "BACKLOG.md").write_text(
@@ -307,7 +339,7 @@ def self_test() -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Dokumentations-Konsistenzprüfung (Rev. 16).")
+    parser = argparse.ArgumentParser(description="Dokumentations-Konsistenzprüfung (Rev. 17).")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
