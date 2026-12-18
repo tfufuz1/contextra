@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 20 (synchronisiert mit SPEC v10.0)
+# Contextra – Entscheidungsregister Rev. 21 (synchronisiert mit SPEC v10.1)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-200`.
 
@@ -32,11 +32,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-205`](entscheidungen/D-205-relationen-in-der-engine.md) | Relationen, Ableitungskaskade und Pfadsuche in der Engine |
 | [`D-206`](entscheidungen/D-206-types-spec-angleichung.md) | Angleichung SPEC und `contextra-types` (DocId, Fehlerklassen, Fusionsgewichte, StepFloor) |
 | [`D-207`](entscheidungen/D-207-store-kern.md) | **Speicherkern:** heutigen Kern zuerst abnehmen, dann härten oder neu bauen. Zielentwurf: ein Wert-Log als Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Indizes als Cache |
+| [`D-208`](entscheidungen/D-208-wurzelkorrektur-und-implementierungsspezifikation.md) | **Wurzelkorrektur & Implementierungsspezifikation (P01–P20):** Evidenz-Bereinigung, 3-Wellen-Spezifikation (Korrektheit, SIMD/Cross-ISA, segmentiertes HNSW, `BlockCache`, `O_DIRECT`, Retrieval-Lizenzen, Messhygiene) und Stage-Gate |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-208.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-209.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.

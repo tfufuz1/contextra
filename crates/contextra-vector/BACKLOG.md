@@ -10,7 +10,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-350` | P1 | `FlatIndex` (`src/flat.rs`) und `HnswIndex` in allen Profilen auf SQ8-in-RAM + `f32`-Nachbewertung über `RescoreReader` umstellen (entfernt 146,5 MiB Dual-RAM bei 100k×384d). | `B-250` | `D-201`, `D-207` | Statisch geprüft |
+| `B-357` | P1 | Interne `pub fn` in `contextra-vector` auf `pub(crate)` konsolidieren (`126 → ≤ 120`), um das `registration_gate`-Budget sofort grün zu halten (Ablösung durch `cargo-public-api` in `B-952`). | — | `D-208` | Verifiziert |
+| `B-358` | P1 | HNSW-Klippe 20k→30k beheben: Off-by-One in `src/index.rs:495` (`self.len() > flat_threshold` → `>=`, konsistent zu Zeile 662), verpflichtenden `calibrate_ef()`-Aufruf in `VectorState::finish_build` verdrahten und `RECALL_EF_FLOOR` (`src/index.rs:261`) von `800` auf `128` senken. | — | `D-208` | Statisch geprüft |
+| `B-350` | P1 | `FlatIndex` (`src/flat.rs`) und `HnswIndex` in allen Profilen auf SQ8-in-RAM + `f32`-Nachbewertung über `RescoreReader` umstellen (entfernt `raw: Vec<f32>`, real 56,5 MiB für 100k×384d SQ8+HNSW; L1-Rerank auf eMMC abschaltbar). | `B-250` | `D-201`, `D-207`, `D-208` | Statisch geprüft |
+| `B-359` | P1 | Segmentiertes HNSW statt Voll-Rebuild ab Slot 0 (beseitigt 60–106 s Settle-Klippe und `RwLock`-Churn in `core_insert.rs`): unveränderliche Base-/Delta-Segmente (Tiered 4k–32k) + Flat-Tail (`≤ 4.096`), deterministischer Lock-freier Batch-Parallel-Build (ParlayANN-Muster), Software-Prefetch und `Patience`-Early-Stop. | `B-358`, `B-350` | `D-208` | Soll |
+| `B-58b` | P1 | Cross-ISA-Determinismus und L2-Normalisierung: SQ8-Bulk-Scan mit bit-exakter `i32`-Akkumulation + FMA-freies `f64`-Top-`3·k`-Rescoring (`x86_64 == aarch64` SHA-256 bitgleich) sowie L2-Normalisierung beim Insert für `DistanceMetric::Cosine` (~40 % schneller ohne `sqrt()`). Vertrag: Wurzel, `B-58`. | `B-58a`, `B-350` | `D-208` | Soll |
 | `B-351` | P2 | Kostenbasierter exakter SQ8-Bitmap-Scan (`|allowed| <= EXACT_SQ8_SCAN_THRESHOLD = 5_000`), ACORN-1 (2-Hop zur Suchzeit, 0 RAM-Aufschlag) / Build-Time-ACORN-γ (Query-`gamma` aus `ScopeConstraint` entfernen). | `B-350` | `D-202` | Soll |
 | `B-45d` | P3 | Suche in `FlatIndex`, `HnswIndex` und `FilteredIndex` (ACORN) kooperativ abbrechbar machen: `should_stop: &dyn Fn() -> bool`, geprüft alle `DEADLINE_CHECK_STRIDE = 64` Kandidaten. Liefert das bis dahin gültige Teilergebnis. Vertrag: Wurzel, `B-45`. | — | `D-186`, `D-204` | Soll |
 | `B-354` | P3 | RaBitQ (`src/quantize_rabitq.rs`, Feature `rabitq`, Default aus, wiederhergestellt aus `b792f7f32`) mit G3/G4-Gate messen: Recall-Verlust ≤ 0,01 bei ≥ 4× kleinerem RAM als SQ8 (SPEC Ring 0, 1.2), Baseline nur mit neuer Messung. | — | `D-200` | Soll |
@@ -27,7 +31,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Befund (Statisch geprüft):** `FlatIndex::Page` (`src/flat.rs:149-155`) hält aktuell sowohl `codes: Vec<u8>` als auch `raw: Vec<f32>` im RAM.
 - **Umsetzung:**
   1. In `FlatIndex` (und optionalem SQ8-Modus in `HnswIndex`) einen `RescoreReader`-Callback/Trait einführen, der Vollpräzisions-`f32`-Vektoren nur für die Top-`3·k` Kandidaten per `ChunkSlot` nachlädt. Die Quelle bleibt austauschbar: im alten Kern `CSG2`, im neuen der Log-Record (`B-356`).
-  2. In allen Profilen wird `raw: Vec<f32>` im RAM-Index nicht mehr gehalten (`codes` + `Sq8Params` = ~38,1 MiB bei 100k×384d; in `Micro` ≤ 50k×384d ≈ 19,1 MiB).
+  2. In allen Profilen wird `raw: Vec<f32>` im RAM-Index nicht mehr gehalten (`codes` + `Sq8Params` = ~38,1 MiB + ~18,4 MiB HNSW-Topologie = **56,5 MiB real** bei 100k×384d; in `Micro` ≤ 50k×384d ≈ 19,1 MiB Flat-SQ8). Auf eMMC im L1-Pfad ist das Disk-Rerank abschaltbar.
 - **Tests:** Recall@10-Differenztest gegen `baseline_recall.json` (Verlust `≤ 0,01` mit Rescoring) sowie RSS-Vergleichstest (Reduktion um > 60 % Vektor-RAM).
 
 ### `B-351`: SQ8-Crossover & ACORN-1 / Build-Time-ACORN-γ

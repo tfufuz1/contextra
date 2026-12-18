@@ -10,6 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-57b` | P1 | `contextra-graph` (CSR, Traversal, Benchmarks, Tests) auf `EntityId(NonZeroU64)` umstellen, sodass ID 0 zur Übersetzungszeit ausgeschlossen ist. Vertrag: Wurzel, `B-57`. | `B-57a` | `D-208` | Statisch geprüft |
 | `B-450` | P3 | Vertikale Verschmelzung & EPAG (Release 1.1): `provenance_docs: BTreeSet<DocId>` auf `Entity` (`INV-GRAPH-DEL-1`), gewichtetes Forward-Push-PPR (`r(u) / max(out_weight_sum(u), ε_w) > ε` + Dangling-Nodes), `should_stop` alle `DEADLINE_CHECK_STRIDE = 64` Schritte sowie Portierung der Hyperkanten (`ba8a1832b:archiv/v0/crates/contextra-graph/src/hyperedge.rs`, max. 64 Teilnehmer, `GraphBatch::encode`, lokale Kaskade ≤ 1.000 synchron + persistente Queue `INV-GRAPH-LOCAL-1`). | `B-44d` | `D-200`, `D-202` | Soll |
 | `B-451` | P3 | `PathRAG` (`ba8a1832b:archiv/v0/crates/contextra-graph/src/path_rag/`), Leiden-Communities (`community.rs`), `CONTRADICTS`-Register (`a8f95726a`) und Kantenverstärkung (`278ca40ca`, `[0, 1]`-Klemmen) per EPAG portieren und gegen `GraphErasure` (`c1`–`c7`) prüfen. | `B-450` | `D-200`, `D-202` | Soll |
 | `B-44d` | P4 | Maps mit Zufallsseed auf `DetMap` / `BTreeMap` umstellen (Liste in `D-185`). `csr/graph_read/pagerank.rs` gibt die Map an Aufrufer zurück: vorher auf Reihenfolgeabhängigkeit prüfen. | `B-44a` | `D-185` | Soll |

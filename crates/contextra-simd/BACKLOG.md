@@ -10,7 +10,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-250` | P1 | ARM64-NEON-Kerne für `u8` (SQ8: `dot_product_u8`, `euclidean_distance_sq_u8`, `cosine_similarity_parts_u8`) und `f32_bytes` inkl. Skalar-Differenztests ergänzen. | — | `D-201` | Statisch geprüft |
+| `B-251` | P0 | `tests/kernel_ulp_randlaengen.rs`: fehlerhaftes `1e-4`-Orakel bei Auslöschung (`dot n = 385`) auf exaktes `f64`-Orakel mit Higham-/Higham-Mary-Schranke ($\propto \sqrt{n} \cdot u \cdot \sum |a_i b_i|$) sowie expliziten 0-ULP-Tail-Test für `n - 1` umstellen. | — | `D-208` | Verifiziert |
+| `B-250` | P1 | ARM64-NEON-Kerne für `u8` (SQ8: `dot_product_u8`, `euclidean_distance_sq_u8`, `cosine_similarity_parts_u8` via `sdot`/`udot` ab ARMv8.2+ Orin NX und `vmull_u8`+`vpadalq_u16` für ARMv8.0 Cortex-A53) und `f32_bytes` inkl. Skalar-Differenztests ergänzen. | — | `D-201`, `D-208` | Statisch geprüft |
+| `B-252` | P1 | 4-Vektor-Batch-Kerne (`u8 × i8`) für AVX2 (`vpmaddubsw`), AVX-512-VNNI (`vpdpbusd`) und NEON, vektorisiertes `euclidean_distance_sq_f32_u8` sowie branchlose SIMD-Finite-Prüfung per Bitmaske (`0x7F80_0000`) implementieren. | `B-250` | `D-208` | Statisch geprüft |
+| `B-58a` | P1 | Cross-ISA-Determinismus (`x86_64 == aarch64`): bit-exakte `i32`-Akkumulation für SQ8-Bulk-Scans sowie feste, FMA-freie `f64`-Reduktion für Top-`3·k`-`f32`-Rescoring bereitstellen. Vertrag: Wurzel, `B-58`. | `B-250` | `D-208` | Soll |
 | `B-53c` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
 
 ## Spezifikationen

@@ -10,6 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-952` | P2 | Naives String-Match-`pub fn`-Zähl-Gate durch `cargo-public-api` + `cargo-semver-checks` ersetzen, damit private Module nicht fälschlich gezählt werden und echte SemVer-Brüche erkannt werden. | `B-357` | `D-208` | Soll |
 | `B-950` | P2 | Workspace-weites `-F`-Clippy-Gate um `await_holding_lock`, `await_holding_refcell_ref` und `string_slice` erweitern (`R-1`) sowie ein `LockRank`-Architektur-Gate für alle `Mutex`/`RwLock` im Produktionscode (`R-5`) und CRA-SBOM-Prüfung (`R-7`) einrichten. | — | `D-203`, `D-204` | Soll |
 | `B-44e` | P4 | `clippy.toml`: Konstruktoren mit Zufallsseed verbieten und den Lint einmal rot zeigen. | `B-537`, `B-44c`, `B-44d` | `D-185`, `D-207` | Soll |
 | `B-951` | P1 | Regeln für das Modul des neuen Store-Kerns: kein `tokio`, `ahash`, `rand`, `async fn` oder `u64::MAX`-Sentinel; nur eine Stelle je Thread erzeugt einen `LockScope`; `kern9` nie im Release. Jede Regel einmal rot zeigen. Mit `B-537` auf das ganze Crate ausweiten und das `#[ignore]` der `D-94`-Prüfung entfernen. | `B-539` (Neubau) | `D-94`, `D-207` | Soll |
