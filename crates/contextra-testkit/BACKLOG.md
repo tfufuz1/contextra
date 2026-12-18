@@ -20,6 +20,18 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Umsetzung:** Generischer Conformance-Test-Harness für jede `ErasureLayer` + `LayerScanner`-Implementierung (Idempotenz, Gate-Respekt, Vollständigkeit nach `Purged`, Fehlerausbreitung, Positiv-Kontrolle mit absichtlich zurückgelassenem verschlüsseltem Canary-Datensatz).
 
+### `B-903`: 3-Backend-Concurrency-Fassade (`std` / Loom / Shuttle)
+
+- **Zweck.** Derselbe Nebenläufigkeitscode muss unter drei Ausführungsmodellen laufen, ohne dass die Produktionspfade `#[cfg]`-Zweige tragen: `std` im Betrieb, Loom für erschöpfende Verschränkungen, Shuttle für PCT-Stichproben auf größeren Zustandsräumen.
+- **Umsetzung.** Ein Modul, das `Arc`, `AtomicU64`, `Mutex`, `thread` je nach `cfg` auf das passende Backend abbildet. Gegen die Doppelaktivierung steht ein `compile_error!` — zwei gleichzeitig aktive Backends ergäben stillschweigend `std`-Semantik unter einem Loom-Testnamen, also einen Test, der nichts prüft.
+- **`SHARD_COUNT = 2` / `STRIPES = 4` unter Loom.** Die Produktionswerte (128-Byte-`CachePadded`-Shards) sprengen den Loom-Zustandsraum. Die verkleinerten Werte müssen **dieselbe** Codebahn nehmen, nicht eine vereinfachte — sonst prüft Loom eine andere Implementierung als die ausgelieferte.
+- **Abnahme.** `RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_gate` bleibt grün; ein absichtlich eingebauter fehlender `Release`-Store lässt das Gate **rot** laufen (`R-12`), bevor der Eintrag als erledigt gilt.
+- **Nachrangig.** `Kani`-Codec-Proofs und `cargo-mutants ≥ 85 %` hängen an dieser Fassade und werden erst danach bewertet.
+
+### `B-53k`: `API.md`
+
+- Entfernen nach dem zentralen Vertrag `B-53` in der Wurzel-[`BACKLOG.md`](../../BACKLOG.md).
+
 ## Wissen für Änderungen
 
 - Darf nie in den Release-Abhängigkeitsbaum gelangen.

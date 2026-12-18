@@ -22,6 +22,21 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Zieldateien:** `src/vault.rs`, `src/lib.rs`.
 - **Umsetzung (EPAG):** `LockedRegion::new(len)` (`mlock` + `MADV_DONTDUMP` + `ZeroizeOnDrop`, `RLIMIT_MEMLOCK`-Prüfung, ≤ 512 KiB, niemals `mlockall`) aus Commit `4e4d6e915` extrahieren, zero-panic härten (`R-1`) und `// SAFETY:` je Syscall ergänzen.
 
+### `B-202`: `mlock`-Vault (EPAG-Wiederherstellung, Vertrag: Wurzel „Compliance-Krypto")
+
+- **Befund (geprüft).** `crates/contextra-sys/src/` enthält **kein** `vault.rs`; `MAX_LOCKED_VAULT_BYTES` ist workspace-weit nicht definiert. Die Wiederherstellung aus dem Git-Anker `4e4d6e915` ist also eine Neuanlage, keine Änderung.
+- **Umsetzung.** Selektives Pinning **ausschließlich** für Schlüsselmaterial, hart begrenzt auf `MAX_LOCKED_VAULT_BYTES = 524_288` (512 KiB, Konstante in `contextra-types` nach `R-14`, nicht hier). `mlock` scheitert bei knappem `RLIMIT_MEMLOCK` — das ist **kein** Abbruchgrund: Der Vault meldet die Einschränkung, und der Store läuft ohne Pinning weiter. Alles andere würde Contextra auf Standardsystemen unbrauchbar machen.
+- **Zwingend.** `ZeroizeOnDrop` auf jedem Puffer; `munlock` **vor** dem Freigeben, sonst bleibt die Seite gepinnt. `unsafe` nur hier (erlaubte Insel), jeder Block mit `// SAFETY:`.
+- **Roter Test zuerst.** `vault_lehnt_ueber_512_kib_ab` und `vault_ohne_memlock_rechte_meldet_statt_abzubrechen` (zweiter Test über ein gesenktes `RLIMIT_MEMLOCK`, unter Miri ignoriert).
+- **Fallstrick.** Gepinnte Seiten landen nicht im Swap, aber weiterhin in einem Core-Dump. Core-Dumps für den Prozess zu unterdrücken ist Sache des Betreibers und wird dokumentiert, nicht stillschweigend gesetzt.
+
+### `B-203`: Linux-Hardware-Diagnose für `contextra doctor`
+
+- **Zweck.** `doctor` soll vor dem ersten Schreiben sagen können, ob das Medium die Dauerhaftigkeitszusagen überhaupt einhalten **kann**.
+- **Quellen (nur lesen).** `/proc/mounts` (`barrier=1`, `data=ordered`), `/sys/block/<dev>/queue/` (Scheduler, `write_cache`, `rotational`, `logical_block_size`), `/sys/block/*/stat` für die Schreibverstärkungsmessung.
+- **Regeln.** Jede Datei kann fehlen (Container, nicht-Linux, `hidepid`): Ein fehlender Pfad ergibt „unbekannt", nie einen Abbruch und nie eine stillschweigende Zusage. Keine Werte **schreiben** — `doctor` ist ein Diagnosewerkzeug und verändert das System nicht.
+- **Abgrenzung.** Die Bewertung der Schreibverstärkung gehört in den Messpfad (`EXP-1`/`EXP-2`), nicht in `doctor`; hier entstehen nur die Rohwerte. `/proc/self/io write_bytes` ist als alleinige Quelle **unzulässig** (`SPEC` §5.4).
+
 ## Wissen für Änderungen
 
 - Eine der Unsafe-Inseln (`INV-UNSAFE-1`): jeder `unsafe`-Block trägt einen `// SAFETY:`-Kommentar.

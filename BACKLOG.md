@@ -67,7 +67,7 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 | Store-Kern (`B-539`, `B-527`–`B-538`) | bench → store (Abnahme `B-539`) → Entscheidung `D-207 §1.5` → `S2a` Härten oder `S2b` Neubau (`kern9`) | Bis `B-539` kein Code für Format 9; im heutigen Kern nur Phase-1- und Spur-A-Korrekturen (`D-208`). Bei Neubau gelten Formate und Signaturen nach `D-207 §3` hinter Feature `kern9`, Umschaltung und Entfernen sind getrennte Commits. | `D-207`, `D-208` |
 | `B-57` `EntityId(NonZeroU64)` | types → graph | `EntityId(NonZeroU64)` mit `new(u64) -> Option<Self>` und `get() -> u64` (*Illegal State Unrepresentable*, eliminiert Laufzeit-Panics bei ID 0). | `D-208` |
 | `B-58` Cross-ISA-Determinismus | simd → vector | SQ8-Bulk-Scan mit bit-exakter `i32`-Akkumulation + feste, FMA-freie `f64`-Reduktion im Top-`3·k`-Rescoring; identische SHA-256-Rankings über AVX-512, AVX2, NEON und Scalar. | `D-208` |
-| `B-53` veraltete `API.md` | je Crate unabhängig | — | `D-119` |
+| `B-53` veraltete `API.md` | je Crate unabhängig | **Einheitlich entfernen, nicht neu schreiben.** 14 Crates führen eine `API.md`; keine ist aktuell. Eine handgepflegte Schnittstellenliste neben dem Code driftet zwangsläufig — genau das ist hier eingetreten. Verbindlich ist Rustdoc (`cargo doc`), für Kontext ohne Quellcodezugriff `python3 tools/ctx.py kontext -c <crate> --ebene api`. Je Crate: `API.md` löschen, Verweise darauf im `README.md` des Crates durch den `ctx.py`-Aufruf ersetzen, Teilstück im Crate-Backlog schließen. Ausnahme nur, wenn ein Crate eine **stabile C-ABI** hat (`contextra-ffi` ab 1.1) — dort ist der Header die Quelle, nicht `API.md`. | `D-119` |
 
 ## Arbeit ohne Crate
 

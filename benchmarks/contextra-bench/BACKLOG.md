@@ -22,6 +22,18 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-1064` | P1 | **M5 / Experiment `EXP-3`:** Cold- vs. Warm-I/O-Matrix (6 Modi inkl. `RWF_DONTCACHE`, `O_DIRECT` QD1/QD4, gepuffert mit `fadvise`, `/proc/meminfo Cached`) + S3-FIFO vs. SIEVE vs. CLOCK Eviction-A/B; Punktlesen, 30 Records Nachbewertung, Log-Anhängen; NVMe, eMMC, Jetson mit GPU-Last. Stand: `sys_bench` misst `o_direct_point_read_4k` gegen gepuffert; Rest offen. | `B-1071` | `D-196`, `D-207`, `D-208` | Ungeprüft |
 | `B-1065` | P4 | **M6** Allokator: `glibc`, `glibc` mit zwei Arenen, `mimalloc`, je 3 × 30 min. Stand: nicht begonnen; braucht Allokator-Umschaltung im Messprozess und 3 × 30 min je Variante. | `B-537` | `D-207` | Ungeprüft |
 
+## Spezifikationen
+
+### `B-1071`: Messhygiene vollenden — **kritischer Pfad des gesamten Projekts**
+
+- **Lage.** `B-1071` ist der **einzige** startbare Eintrag dieses Crates, und `B-34`, `B-1060` (`M1`/`AB-5`), `B-1061` (`M3`), `B-1062` (`M4`), `B-1063` (`M7`), `B-1064` (`M5`/`EXP-3`) und `B-1070` (`EXP-7`) warten alle darauf. Da die Store-Abnahme `B-539` ihre Zahlen aus `M1`/`M3`/`M4`/`M7` bezieht und die Entscheidung nach `D-207` Abschnitt 1.5 an dieser Abnahme hängt, blockiert dieser Eintrag mittelbar die Architekturentscheidung zwischen Härten und Neubau. Er hat deshalb Vorrang vor jeder Messung und vor jeder Spur-A-Korrektur.
+- **Erledigt (Python-Harness).** `bench_lib/hygiene.py`: Swap 0 Seiten, Turbo-Erkennung AMD/Intel, Thermikschwellen 75/85/88, `n ≥ 5/10`, `grade_quality`, AMD-Boost im Tuning.
+- **Offen (Rust-Seite).**
+  1. `HdrHistogram` mit **Coordinated-Omission-Korrektur**, ausschließlich im Last-Harness. Ohne diese Korrektur misst ein Lastgenerator, der auf seine eigene Antwort wartet, systematisch zu gute p99-Werte — genau die Zahl, auf die sich die Abnahme stützt. Neue Abhängigkeit `hdrhistogram` in `Cargo.toml` **und** `deny.toml` eintragen (`cargo deny check` läuft sonst rot).
+  2. `POSIX_FADV_DONTNEED` über `contextra_sys` vor jedem Kaltlauf — ohne geleerten Page Cache ist „Kaltstart" keine Kaltmessung.
+- **Abnahme.** Ein Lauf, der absichtlich überlastet wird, zeigt mit Korrektur deutlich schlechtere p99-Werte als ohne. Bleibt der Unterschied aus, ist die Korrektur nicht wirksam verdrahtet (`R-12`-Gedanke auf die Messung angewandt).
+- **Regel.** Keine Baseline aus einem Lauf, dessen `grade_quality` nicht bestanden hat. Benchmark-Baselines ändern sich nur mit neuer Messung, nie um ein rotes Gate grün zu machen.
+
 ## Wissen für Änderungen
 
 - `r1-measure` (`src/bin/r1_measure.rs`, Logik `src/r1.rs`) misst RSS (Kaltstart/Ende/Spitze `VmHWM`), Kaltstart bis erste Suche, BM25 p50/p95, Top-1-Nutzlast und Trefferquote/Recall@10 auf 60 deutschen Fragen (Komposita, Umlaute). Die Messphase läuft bewusst in einem frischen Kindprozess, sonst verfälscht das Allokator-Erbe der Build-Phase den RSS.

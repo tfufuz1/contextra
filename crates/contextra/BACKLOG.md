@@ -25,6 +25,13 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
   1. `Contextra` bleibt unter dem Limit von 20 öffentlichen Methoden (`I-FAS-2`); neue Domänen-APIs werden über geborgte Sub-Handles (`observations()`, `relations()`, `maintenance()`, `compliance()`) gebündelt.
   2. In `ObservationHandle::try_observe` koalesziert die P0-Hälfte (`P0_QUEUE_RATIO = 0.5`) identische Ereignisse je `(source_id, event_code)` (`repeat_count += 1`, `last_seen_ns`) und liefert bei Sättigung distinkter P0-Ereignisse sofort `Rejected(ObserveRejectReason::P0Overflow)` ohne Blockieren (`INV-ROB-2`, `INV-ROB-9`).
 
+### `B-750`: `Contextra::quiesce(timeout)`
+
+- **Zweck.** Messwerkzeuge und Tests brauchen einen Punkt, an dem **keine** Hintergrundarbeit mehr läuft. Der heutige Ersatz (`close()` + zweites Öffnen/Schließen) misst dabei zwangsläufig das Öffnen mit und verfälscht jede Kaltstartzahl.
+- **Vertrag.** `quiesce(timeout: Duration) -> Result<QuiesceReport>` wartet auf laufende Hintergrundarbeit und **meldet die Reste**, statt sie zu verschweigen. Ein Zeitüberschreiten ist kein Fehler, sondern ein Bericht mit den noch offenen Posten — ein `Ok(())` nach Ablauf der Frist wäre ein Stub, der Erfolg vortäuscht.
+- **Abgrenzung.** `quiesce` beendet den Store **nicht** und nimmt keine Annahme zurück; danach ist weiterarbeiten möglich. Das unterscheidet es von `prepare_shutdown(budget) -> ShutdownReport` (`B-46`), das die Annahme schließt. Beide Methoden existieren nebeneinander und dürfen nicht zusammengelegt werden.
+- **Fallstricke.** Keine unbegrenzte Warteschleife und kein `block_in_place`. Die Frist wird über `Clock` geprüft, nicht über `Instant`, damit Tests sie steuern können.
+
 ## Wissen für Änderungen
 
 - Einzige öffentliche Oberfläche des Produkts. `tests/api_surface.rs` hält die Methodenliste fest (Grenze 20): jede neue `pub fn` dort bewusst eintragen und Sub-Handles nutzen.

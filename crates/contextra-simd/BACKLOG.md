@@ -27,6 +27,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
   3. In `dispatch.rs` für `aarch64` alle `KernelTable`-Slots auf die NEON-Kerne verdrahten.
 - **Tests:** Differenztests (proptest / feste Dimensionen `1..512`, inkl. `384`, `768`, `1536`) gegen `scalar::*` mit exakt gleicher Summe für `u8` (keine Rundungsabweichung bei Ganzzahlen) und `≤ 1e-5` bei `f32_bytes`. `tests/no_finite_check_in_kernels.rs` bleibt grün.
 
+### `B-53c`: `API.md`
+
+- Entfernen nach dem zentralen Vertrag `B-53` in der Wurzel-[`BACKLOG.md`](../../BACKLOG.md).
+- **Hier zusätzlich zu beachten:** Dieses Crate ist eine der beiden `unsafe`-Inseln. Die Doku zu den Kernen gehört als `// SAFETY:`-Kommentar an den Block und als Rustdoc an die Funktion — nicht in eine separate Datei, die bei einer Änderung am Kern garantiert nicht mitgepflegt wird.
+
 ## Wissen für Änderungen
 
 - Eine der Unsafe-Inseln (`INV-UNSAFE-1`): jeder `unsafe`-Block trägt einen `// SAFETY:`-Kommentar.

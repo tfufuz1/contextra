@@ -38,6 +38,24 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
   2. Darüber: `ACORN-1` (Standard-HNSW `m = 16`, 2-Hop-Expansion zur Suchzeit über `allowed`) für `Edge`; `ACORN-γ` mit festem Build-Time-`γ = 2, M_β = 32` für `Standard`/`Regulated`. Query-Time-`gamma` aus `ScopeConstraint` entfernen.
 - **Tests:** Differenztest bei 1 % Selektivität gegen `NaiveReferenceIndex`: `100 %` Recall im Crossover, `>= +0,05` Recall@10 bei ACORN-1 gegenüber Nachfilterung.
 
+### `B-45d`: Kooperativer Abbruch in `FlatIndex`, `HnswIndex`, `FilteredIndex` (Vertrag: Wurzel `B-45`)
+
+- **Befund (geprüft).** `grep -rc should_stop crates/contextra-vector/src/` liefert 0 Treffer — die Abbruchprüfung existiert im Crate noch gar nicht. `contextra-vector` ist das **erste** Glied der Kette `vector → engine → contextra → mcp`; ohne diesen Eintrag ist `B-45e` in der Engine nicht startbar.
+- **Umsetzung.** `should_stop: &dyn Fn() -> bool` als Parameter der Suchpfade, geprüft alle `DEADLINE_CHECK_STRIDE = 64` **Kandidaten** (nicht alle Schleifendurchläufe — die Prüfung selbst darf den Scan nicht dominieren). Bei Abbruch liefert die Suche das **bis dahin gültige Teilergebnis** plus eine Kennzeichnung, nie einen Fehler und nie eine leere Liste, die wie „nichts gefunden" aussieht.
+- **Warum `&dyn Fn`.** Kein Generikum: Die Indizes werden als Trait-Objekte gehalten, und ein zusätzlicher Typparameter würde durch alle Signaturen bis in die Engine wandern. Die virtuelle Abfrage alle 64 Kandidaten ist gegenüber einer Distanzberechnung vernachlässigbar.
+- **Roter Test zuerst.** `hnsw_bricht_bei_frist_ab_und_liefert_teilergebnis`: Ein `should_stop`, das nach dem dritten Aufruf `true` liefert, beendet die Suche mit nichtleerem Teilergebnis. Vorher rot, weil der Parameter fehlt.
+- **Fallstrick.** Der Abbruch darf **keine** Sichtbarkeits- oder ACL-Prüfung überspringen (`INV-SEARCH-3`): Lieber weniger Treffer als ein Treffer, den der Aufrufer nicht sehen darf. Determinismus bleibt gewahrt, weil die Prüfung an einer festen Kandidatenzahl hängt, nicht an der Uhr.
+
+### `B-354`: RaBitQ messen (Feature `rabitq`, Default aus)
+
+- **Stand.** `src/quantize_rabitq.rs` **existiert** (wiederhergestellt aus `b792f7f32`). Offen ist allein die Messung, kein Code.
+- **Gate (G3/G4).** Recall-Verlust `≤ 0,01` bei `≥ 4×` kleinerem RAM als SQ8. Beide Zahlen aus **demselben** Lauf auf demselben Korpus; ein RAM-Gewinn ohne gleichzeitigen Recall-Beleg zählt nicht.
+- **Regel.** Baseline nur mit neuer Messung ändern. Bleibt das Gate rot, bleibt das Feature aus — das ist ein zulässiges Ergebnis und kein offener Posten (Ziel 1.2, `D-200`).
+
+### `B-53e`: `API.md`
+
+- Entfernen nach dem zentralen Vertrag `B-53` in der Wurzel-[`BACKLOG.md`](../../BACKLOG.md). Zusätzlich hier: Das `README.md` nennt das **entfernte** Feature `ports-compat` — diese Zeile im selben Commit streichen.
+
 ## Wissen für Änderungen
 
 - Wiederaufbauten (`compact_into`, `from_frozen`) laufen mit `tail_limit = usize::MAX` und behandeln `TailFull` als Fehler; `let _ =` auf `VectorWriter::insert` verliert sonst Vektoren bei `Ok` (B-369).

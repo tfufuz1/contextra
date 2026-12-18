@@ -24,6 +24,13 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
   2. `ChunkLimits::for_profile(profile)` begrenzt jeden erzeugten Chunk hart auf `<= MAX_RECORD_BYTES` des Zielprofils; Überschreitung eines Rohdokuments über `MAX_INGEST_DOC_BYTES = 10 MiB` wird fail-closed mit `ContextraError::InvalidInput` abgelehnt.
 - **Tests:** Build-Gate `cargo check -p contextra-ingest --no-default-features --locked`; Chunker-Test mit 9-MiB-Dokument im `Micro`-Profil liefert ausschließlich Chunks `<= 256 KiB`.
 
+### `B-600`: PDF-Extraktion ohne echte Speichergrenze (Befund zuerst nachprüfen)
+
+- **Evidenz ist `Ungeprüft`** — der erste Schritt ist deshalb die Nachprüfung am Code, nicht die Behebung. `src/limits.rs` begrenzt Seitenzahl und entpackte Bytes; zu klären ist, ob eine bösartige Datei trotzdem unbegrenzt Arbeitsspeicher belegen kann (etwa durch viele kleine Objekte, tiefe Verschachtelung oder eine einzelne riesige Seite), und ob der bestehende Schutz **vor** oder **nach** der Allokation greift.
+- **Wenn der Befund sich bestätigt.** Grenze an die tatsächliche Allokation koppeln, nicht an die Eingabegröße. Ein getrennter Prozess je Datei ist die gründlichste Lösung, aber teuer; eine harte Obergrenze mit frühem Abbruch ist für `Edge` angemessener. Die Wahl wird am Messwert entschieden, nicht vorab.
+- **Test.** Präpariertes PDF unter `ISO_MEM=1G` (`tools/cc/iso.sh`). Der Test muss **fehlschlagen**, solange die Grenze fehlt — sonst belegt er nichts.
+- **Wenn der Befund sich nicht bestätigt.** Eintrag streichen und im Commit begründen. Ein nicht bestätigter Befund wird nicht „vorsichtshalber" behoben.
+
 ## Wissen für Änderungen
 
 - Deterministisch: gleiche Bytes ergeben gleiche Chunks. Änderungen am Chunker ändern die Textindizes bestehender Daten.

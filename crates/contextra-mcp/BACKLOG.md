@@ -21,6 +21,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Zieldateien:** `src/server_tools.rs`, `src/tools_recall.rs`.
 - **Umsetzung:** `max_execution_ms` (Default `5000`) direkt als `Duration` an `search_within` / `recall_within` durchreichen und `deadline_hit`/`degraded_signals` im JSON-Tool-Result ausgeben.
 
+### `B-53j`: `API.md`
+
+- Entfernen nach dem zentralen Vertrag `B-53` in der Wurzel-[`BACKLOG.md`](../../BACKLOG.md).
+- **Hier zusätzlich zu beachten:** Die MCP-Werkzeugbeschreibungen sind die Schnittstelle, die ein Modell liest. Sie dürfen `delete` nicht als physisches Entfernen beschreiben (`D-203`: logisches Ausblenden als `Retired`; physische Bereinigung nur über `erase`). Eine falsche Beschreibung hier führt dazu, dass ein Modell dem Nutzer eine Löschung zusagt, die nicht stattgefunden hat.
+
 ## Wissen für Änderungen
 
 - `sandbox.rs` `TOOL_REGISTRY` (Kategorie `DatabaseRead|Write|Erase|CodeExecution`, `INV-MCP-1`) ist Single Source of Truth für `tools/list`.
