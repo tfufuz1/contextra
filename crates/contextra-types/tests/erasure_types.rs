@@ -522,12 +522,20 @@ fn tst_types_09_erasure_error_kind_exhaustive() {
             ErasureError::Io("disk".to_string()),
             LayerErrorKind::Retryable,
         ),
+        (
+            ErasureError::from((
+                contextra_types::ErasureIoStage::Rewrite,
+                &ContextraError::Io(std::io::Error::from_raw_os_error(5)),
+            )),
+            LayerErrorKind::Retryable,
+        ),
     ];
 
     for (err, expected_kind) in all_variants {
         assert_eq!(err.kind(), expected_kind);
         let ctx_err: ContextraError = err.into();
-        let _ = ctx_err.to_string();
+        let msg = ctx_err.to_string();
+        assert!(!msg.contains('/'), "PII/Pfad-Leak in Fehlertext: {msg}");
     }
 }
 

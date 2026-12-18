@@ -10,7 +10,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-56a` | P0 | PII-freies `ErasureIoStage` (`Scan`, `Rewrite`, `Sync`, `Swap`, `Unlink`, `Reserve`) + `os_errno: Option<i32>` an `ErasureError::Io` in `src/erasure.rs` ergänzen (keine Dateipfade oder Nutzdaten in Fehlermeldungen, `R-6`). Vertrag: Wurzel, `B-56`. | — | `D-208` | Statisch geprüft |
 | `B-57a` | P1 | `EntityId` (`src/types/domain/ids.rs:258`) von `EntityId(pub u64)` auf `EntityId(NonZeroU64)` mit `new(u64) -> Option<Self>` und `get() -> u64` umstellen (*Illegal State Unrepresentable*). Vertrag: Wurzel, `B-57`. | — | `D-208` | Statisch geprüft |
 | `B-100` | P2 | `DeploymentProfile::Micro`, `RetentionClass`/`LegalHold`/`EraseStage::Restricted`, korrigiertes `StepFloor` (`access_count >= 50`) und Kernkonstanten aus SPEC Anhang A (`MAX_FILE_BYTES_*`, `LOG_SEGMENT_BYTES_*`, `MAX_RECORD_BYTES_*`, `ERASE_RESERVE_MIN_*`, `EXACT_SQ8_SCAN_THRESHOLD`, `DEADLINE_CHECK_STRIDE`, `P0_QUEUE_RATIO`, `AEAD_MAX_MESSAGES_PER_SUBKEY`, `ARGON2_MEM_KIB_*`, `RECALL_EF_FLOOR = 128`) ergänzen. | — | `D-192`, `D-201`, `D-202`, `D-203`, `D-204`, `D-208` | Soll |
 | `B-101` | P2 | `ObserveRejectReason::P0Overflow` und `ContextraError`-Varianten für `UnsupportedFilesystem` / `Panic` (unter Beibehaltung `size_of::<ContextraError>() <= 24`, `R-6`) prüfen/ergänzen. | — | `D-187`, `D-201`, `D-204` | Soll |

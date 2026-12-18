@@ -641,6 +641,37 @@ pub enum LayerErrorKind {
     Cancelled,
 }
 
+/// PII-freie Stufe eines I/O-Fehlers in der Löschkette (`D-208`, `R-6`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum ErasureIoStage {
+    /// Lesen oder Scannen von Segmenten, SSTables oder Tabellen.
+    Scan,
+    /// Umschreiben bereinigter Ersatzdateien.
+    Rewrite,
+    /// `fsync`, `fdatasync` oder Verzeichnis-Sync.
+    Sync,
+    /// Atomarer Manifest- oder Zustandswechsel.
+    Swap,
+    /// Physisches Entfernen (`unlink`) obsoleter Dateien.
+    Unlink,
+    /// Platzreserve (`RESERVE`) oder Speicherplatzprüfung.
+    Reserve,
+}
+
+impl fmt::Display for ErasureIoStage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Scan => write!(f, "scan"),
+            Self::Rewrite => write!(f, "rewrite"),
+            Self::Sync => write!(f, "sync"),
+            Self::Swap => write!(f, "swap"),
+            Self::Unlink => write!(f, "unlink"),
+            Self::Reserve => write!(f, "reserve"),
+        }
+    }
+}
+
 /// Fehlertyp der Löschkette.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -697,15 +728,24 @@ pub enum ErasureError {
     /// I/O-Fehler ohne Pfad- oder Schlüsselbytes.
     #[error("io: {0}")]
     Io(String),
+    /// Strukturierter, PII-freier I/O-Fehler mit Stufe und OS-Fehlernummer (`D-208`, `R-6`).
+    #[error("io at {stage} (errno: {os_errno:?})")]
+    IoStage {
+        /// Betroffene Stufe der Löschkette.
+        stage: ErasureIoStage,
+        /// Optionale Betriebssystem-Fehlernummer (`raw_os_error`).
+        os_errno: Option<i32>,
+    },
 }
 
 impl ErasureError {
     /// Ordnet den Fehler einer [`LayerErrorKind`]-Kategorie für die Retry-Politik zu.
     pub fn kind(&self) -> LayerErrorKind {
         match self {
-            Self::Io(_) | Self::Busy { .. } | Self::InsufficientSpace { .. } => {
-                LayerErrorKind::Retryable
-            }
+            Self::Io(_)
+            | Self::IoStage { .. }
+            | Self::Busy { .. }
+            | Self::InsufficientSpace { .. } => LayerErrorKind::Retryable,
             Self::JournalPoisoned => LayerErrorKind::Poisoned,
             Self::TenantViolation => LayerErrorKind::ScopeViolation,
             Self::Cancelled => LayerErrorKind::Cancelled,
@@ -720,6 +760,16 @@ impl ErasureError {
     }
 }
 
+impl From<(ErasureIoStage, &ContextraError)> for ErasureError {
+    fn from((stage, err): (ErasureIoStage, &ContextraError)) -> Self {
+        let os_errno = match err {
+            ContextraError::Io(io_err) => io_err.raw_os_error(),
+            _ => None,
+        };
+        Self::IoStage { stage, os_errno }
+    }
+}
+
 /// Empfohlene Wartezeit, bevor ein wegen zu vieler aktiver Löschaufträge abgewiesener Aufruf wiederholt wird.
 const ERASURE_BUSY_RETRY_AFTER_MS: u32 = 250;
 
@@ -730,7 +780,12 @@ impl From<ErasureError> for ContextraError {
             ErasureError::Busy { .. } => ContextraError::Overloaded {
                 retry_after_ms: ERASURE_BUSY_RETRY_AFTER_MS,
             },
-            ErasureError::Io(cause) => ContextraError::Storage(format!("erasure io error: {cause}").into()),
+            ErasureError::Io(cause) => {
+                ContextraError::Storage(format!("erasure io error: {cause}").into())
+            }
+            ErasureError::IoStage { stage, os_errno } => ContextraError::Storage(
+                format!("erasure io error at {stage} (errno: {os_errno:?})").into(),
+            ),
             // Kein Platz entspricht dem ENOSPC-Degradationsmodus (R-10), nicht einem Storage-Defekt.
             ErasureError::InsufficientSpace { .. } => ContextraError::ReadOnlyDegraded,
             ErasureError::InvalidTarget(reason) => ContextraError::InvalidInput(reason.into()),
