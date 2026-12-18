@@ -449,7 +449,11 @@ impl State {
     /// Liefert `Some(keep)`, wenn ein Kurzschreib-Plan für `path` greift.
     fn short_keep(&mut self, path: &Path) -> Option<usize> {
         let mut keep = None;
-        for f in self.short_writes.iter_mut().filter(|f| under(path, &f.prefix)) {
+        for f in self
+            .short_writes
+            .iter_mut()
+            .filter(|f| under(path, &f.prefix))
+        {
             if f.remaining == 0 {
                 keep = Some(f.keep);
             } else {
@@ -645,7 +649,9 @@ fn reordered(inode: &Inode, sector: u64, rng: &mut XorShift) -> Vec<u8> {
         match piece {
             Piece::Len(n) => out.resize(usize::try_from(n).unwrap_or(out.len()), 0),
             Piece::Data(off, d) => {
-                let Ok(off) = usize::try_from(off) else { continue };
+                let Ok(off) = usize::try_from(off) else {
+                    continue;
+                };
                 if splice(&mut out, off, &d).is_err() {
                     break;
                 }

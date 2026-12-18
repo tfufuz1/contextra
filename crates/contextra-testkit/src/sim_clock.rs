@@ -43,7 +43,8 @@ impl SimClock {
     /// Wanduhr springt rückwärts (saturierend bei 0); die monotone Uhr bleibt stehen.
     pub fn jump_back(&self, d: Duration) {
         let delta = u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
-        self.wall.set_nanos(self.wall.now_nanos().saturating_sub(delta));
+        self.wall
+            .set_nanos(self.wall.now_nanos().saturating_sub(delta));
     }
 
     /// Seed-deterministischer Sprung bis `max`; liefert die vorzeichenbehaftete Änderung in ns.
@@ -54,13 +55,14 @@ impl SimClock {
         x ^= x << 17;
         self.rng.store(x, Ordering::SeqCst);
         let cap = u64::try_from(max.as_nanos()).unwrap_or(u64::MAX).max(1);
-        let d = Duration::from_nanos(x % cap);
+        let nanos = x % cap;
+        let d = Duration::from_nanos(nanos);
         if x & (1 << 63) == 0 {
             self.jump_forward(d);
-            i128::from(d.as_nanos() as u64)
+            i128::from(nanos)
         } else {
             self.jump_back(d);
-            -i128::from(d.as_nanos() as u64)
+            -i128::from(nanos)
         }
     }
 }

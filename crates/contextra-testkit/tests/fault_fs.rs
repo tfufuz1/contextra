@@ -7,7 +7,7 @@
     clippy::indexing_slicing
 )]
 
-use contextra_ports::{Clock, Vfs, VfsFile, VfsOpenOptions};
+use contextra_ports::{Clock, Vfs, VfsOpenOptions};
 use contextra_testkit::ack_log::AckLog;
 use contextra_testkit::crash_vfs::*;
 use contextra_testkit::sim_clock::SimClock;
@@ -38,7 +38,8 @@ fn run_sut(v: &CrashVfs, acks: &AckLog, n: u64, sync_first: bool) {
     let f = v.open(Path::new(F), &rw()).unwrap();
     v.sync_dir(Path::new("/d")).unwrap();
     for id in 0..n {
-        f.write_at(&[(id + 1) as u8; 4], id * 4).unwrap();
+        f.write_at(&[u8::try_from(id + 1).unwrap(); 4], id * 4)
+            .unwrap();
         if sync_first {
             f.sync_data().unwrap();
         }
@@ -48,7 +49,7 @@ fn run_sut(v: &CrashVfs, acks: &AckLog, n: u64, sync_first: bool) {
 
 fn recovered(v: &CrashVfs) -> Vec<u64> {
     let r = v.restart(CrashPolicy::ReorderSectors { sector: 4 });
-    let data = r.read(Path::new(F)).unwrap_or_default();
+    let data = r.read(Path::new(F)).unwrap();
     data.chunks(4)
         .enumerate()
         .filter(|(_, c)| c.len() == 4 && c.iter().all(|b| *b != 0))
@@ -76,7 +77,10 @@ fn positivkontrolle_ack_vor_sync_wird_erkannt() {
             acks.check_recovered(recovered(&v)).is_err()
         })
         .count();
-    assert!(erkannt >= 30, "nur {erkannt}/40 Seeds erkannten das Ack vor Sync");
+    assert!(
+        erkannt >= 30,
+        "nur {erkannt}/40 Seeds erkannten das Ack vor Sync"
+    );
 }
 
 #[test]
@@ -96,7 +100,10 @@ fn umordnung_ist_seed_deterministisch_und_liefert_teilmengen() {
         assert_eq!(a, b, "Seed {seed} nicht reproduzierbar");
         verschieden.insert(a);
     }
-    assert!(verschieden.len() > 3, "zu wenig Teilmengen: {verschieden:?}");
+    assert!(
+        verschieden.len() > 3,
+        "zu wenig Teilmengen: {verschieden:?}"
+    );
 }
 
 #[test]
@@ -121,7 +128,7 @@ fn fail_op_liefert_eio_und_enospc_genau_bei_op_n() {
         v.fail_op(n, kind);
         f.write_at(&[1], 0).unwrap();
         match f.write_at(&[2], 1) {
-            Err(contextra_types::ContextraError::Io(e)) => assert_eq!(e.kind(), expect),
+            Err(e) => assert_eq!(e.kind(), expect),
             other => panic!("erwartet Io-Fehler, war {other:?}"),
         }
         f.write_at(&[3], 1).unwrap();

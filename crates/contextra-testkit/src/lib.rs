@@ -21,9 +21,10 @@
 //! - [`ReferenceModel`]: Referenzmodell zur Validierung von MVCC-Isolationsstufen (Multi-Version Concurrency Control).
 //! - [`mocks`]: Mocks für Embedder und Metriken (`MockEmbedder`, `TestMetricsSink`).
 //! - [`conformance`]: Standardisierte Konformitätstests für Ports (Clock, RNG, Storage, Vector, etc.).
+//! - [`sim_clock`]: `SimClock` mit seed-deterministischen Zeitsprüngen (B-901); [`ack_log`]: Bestätigungsprotokoll außerhalb des Prüflings.
 //!
 //! ## Löschkette (Feature `erasure-conformance`)
-//! `crash_vfs`, `gates`, `erasure_mocks`, `conformance::erasure_layer`, `erasure_model`, `canary`.
+//! `crash_vfs` (B-901: `CrashPolicy::ReorderSectors`, `short_write`, `fail_op`), `gates`, `erasure_mocks`, `conformance::erasure_layer`, `erasure_model`, `canary`.
 //!
 //! ## Abhängigkeiten
 //! - **Normal:** `contextra-ports`, `contextra-types`, `bytes`, `parking_lot`, `tracing`.

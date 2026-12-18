@@ -32,7 +32,10 @@ impl AckLog {
     }
 
     /// Prüft bestätigt ⊆ wiederhergestellt; `Err` enthält die verlorenen bestätigten IDs.
-    pub fn check_recovered<I: IntoIterator<Item = u64>>(&self, recovered: I) -> Result<(), Vec<u64>> {
+    pub fn check_recovered<I: IntoIterator<Item = u64>>(
+        &self,
+        recovered: I,
+    ) -> Result<(), Vec<u64>> {
         let rec: BTreeSet<u64> = recovered.into_iter().collect();
         let lost: Vec<u64> = self.acked.lock().difference(&rec).copied().collect();
         if lost.is_empty() {
