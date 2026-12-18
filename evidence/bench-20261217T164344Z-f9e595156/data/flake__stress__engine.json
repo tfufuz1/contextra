@@ -1,0 +1,1 @@
+[["contextra-engine", "contextra-engine", "collection::search_slots_tests::cutover_zwischen_pin_und_sicht_leert_scope_nicht", "par#1:FAILED;par#4:FAILED;t1#2:FAILED;t1#5:FAILED;t2n#3:FAILED;t2n#6:FAILED", "rot", "par#1: crates/contextra-engine/src/collection/search_slots_tests.rs:231:5: assertion `left == right` failed | left: GenerationId(0)"]]

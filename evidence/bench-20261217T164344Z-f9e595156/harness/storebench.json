@@ -1,0 +1,1063 @@
+{
+  "environment": {
+    "kernel": "Linux 7.3.3-1-liquorix-amd64 #1 ZEN SMP PREEMPT liquorix 7.3-1mx25ahs (2026-11-09) x86_64",
+    "cpu_model": "AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx",
+    "cpu_cores": 8,
+    "ram_total_mib": 9883,
+    "filesystem": "ext4",
+    "rust_version": "rustc 1.89.0 (29483883e 2025-08-04)"
+  },
+  "seed": 42,
+  "corpus_chunks": 10000,
+  "vector_dim": 384,
+  "gold_set_size": 320,
+  "repeats": 3,
+  "brute_force_validation_10k": {
+    "recall_at_10": 0.971875,
+    "mrr": 0.8788144841269843,
+    "queries": 320
+  },
+  "contextra": {
+    "backend": "contextra",
+    "rss_10k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 101.109375,
+        "min": 98.84375,
+        "max": 102.02734375,
+        "samples": [
+          98.84375,
+          101.109375,
+          102.02734375
+        ]
+      }
+    },
+    "hwm_10k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 101.109375,
+        "min": 99.48046875,
+        "max": 102.02734375,
+        "samples": [
+          99.48046875,
+          101.109375,
+          102.02734375
+        ]
+      }
+    },
+    "rss_50k_mib": {
+      "status": "nicht_gemessen",
+      "reason": "Korpus hat nur 10000 Eintraege (< 50000)"
+    },
+    "hwm_50k_mib": {
+      "status": "nicht_gemessen",
+      "reason": "Korpus hat nur 10000 Eintraege (< 50000)"
+    },
+    "rss_100k_mib": {
+      "status": "nicht_gemessen",
+      "reason": "Korpus hat nur 10000 Eintraege (< 100000)"
+    },
+    "hwm_100k_mib": {
+      "status": "nicht_gemessen",
+      "reason": "Korpus hat nur 10000 Eintraege (< 100000)"
+    },
+    "cold_start_total_ms": {
+      "status": "ok",
+      "data": {
+        "median": 490.636578,
+        "min": 477.920539,
+        "max": 723.941731,
+        "samples": [
+          477.920539,
+          490.636578,
+          723.941731
+        ]
+      }
+    },
+    "cold_start_open_ms": {
+      "status": "ok",
+      "data": {
+        "median": 485.539002,
+        "min": 474.300113,
+        "max": 719.834982,
+        "samples": [
+          474.300113,
+          485.539002,
+          719.834982
+        ]
+      }
+    },
+    "search_1t_p50_ms": {
+      "status": "ok",
+      "data": {
+        "median": 3.221038,
+        "min": 3.195541,
+        "max": 3.290268,
+        "samples": [
+          3.195541,
+          3.221038,
+          3.290268
+        ]
+      }
+    },
+    "search_1t_p95_ms": {
+      "status": "ok",
+      "data": {
+        "median": 4.476311,
+        "min": 4.326941,
+        "max": 4.759782,
+        "samples": [
+          4.326941,
+          4.476311,
+          4.759782
+        ]
+      }
+    },
+    "search_1t_p99_ms": {
+      "status": "ok",
+      "data": {
+        "median": 4.747039,
+        "min": 4.732041,
+        "max": 5.059024,
+        "samples": [
+          4.732041,
+          4.747039,
+          5.059024
+        ]
+      }
+    },
+    "search_8t_p50_ms": {
+      "status": "ok",
+      "data": {
+        "median": 11.904345,
+        "min": 11.657403,
+        "max": 12.46139,
+        "samples": [
+          11.657403,
+          11.904345,
+          12.46139
+        ]
+      }
+    },
+    "search_8t_p95_ms": {
+      "status": "ok",
+      "data": {
+        "median": 16.61665,
+        "min": 16.480805,
+        "max": 16.921942,
+        "samples": [
+          16.480805,
+          16.61665,
+          16.921942
+        ]
+      }
+    },
+    "search_8t_p99_ms": {
+      "status": "ok",
+      "data": {
+        "median": 18.56366,
+        "min": 18.461448,
+        "max": 18.722618,
+        "samples": [
+          18.461448,
+          18.56366,
+          18.722618
+        ]
+      }
+    },
+    "recall_at_10": {
+      "status": "ok",
+      "data": {
+        "median": 0.971875,
+        "min": 0.971875,
+        "max": 0.971875,
+        "samples": [
+          0.971875,
+          0.971875,
+          0.971875
+        ]
+      }
+    },
+    "mrr": {
+      "status": "ok",
+      "data": {
+        "median": 0.8788144841269843,
+        "min": 0.8788144841269843,
+        "max": 0.8788144841269843,
+        "samples": [
+          0.8788144841269843,
+          0.8788144841269843,
+          0.8788144841269843
+        ]
+      }
+    },
+    "write_docs_per_sec": {
+      "status": "ok",
+      "data": {
+        "median": 352.4918286789492,
+        "min": 331.33699678204385,
+        "max": 357.60814493174365,
+        "samples": [
+          331.33699678204385,
+          352.4918286789492,
+          357.60814493174365
+        ]
+      }
+    },
+    "build_stats": {
+      "docs": 10000,
+      "commits": 10000,
+      "elapsed_secs": 31.714099104,
+      "commits_per_sec": 315.3171706756359,
+      "note": "Einzel-upsert je Dokument; Batch-Pfad offen (B-751)"
+    },
+    "search_under_load": {
+      "status": "ok",
+      "data": {
+        "overloaded": false,
+        "p50_ms": 4.417866,
+        "p95_ms": 5.85889,
+        "p99_ms": 6.503466,
+        "p99_9_ms": 7.022124,
+        "max_ms": 7.264322,
+        "service_p50_ms": 4.349845,
+        "service_p99_ms": 6.452095,
+        "over_30ms": 0,
+        "queries": 1500,
+        "write_rate_target_docs_per_sec": 25.0,
+        "write_rate_docs_per_sec": 24.999945110120517,
+        "docs_written": 750,
+        "query_rate_qps": 50.0,
+        "coordinated_omission_corrected": true,
+        "page_cache_status": "Ungeprueft: Page-Cache warm"
+      }
+    },
+    "erasure_hits": {
+      "status": "ok",
+      "data": {
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "erasure_files_scanned": {
+      "status": "ok",
+      "data": {
+        "median": 12.0,
+        "min": 12.0,
+        "max": 12.0,
+        "samples": [
+          12.0,
+          12.0,
+          12.0
+        ]
+      }
+    },
+    "crash": {
+      "status": "ok",
+      "data": {
+        "cycles": 50,
+        "total_acked_writes": 4788,
+        "lost_acked_writes": 0,
+        "partial_states": 0,
+        "open_failures": 0,
+        "first_open_failure": null
+      }
+    },
+    "loc_rust": 40644,
+    "test_runtime_note": "262+ Unit-Tests (Eigenbau LSM/WAL/MVCC)"
+  },
+  "sqlite": {
+    "backend": "sqlite",
+    "rss_10k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 9.3828125,
+        "min": 9.3359375,
+        "max": 9.66015625,
+        "samples": [
+          9.3359375,
+          9.3828125,
+          9.66015625
+        ]
+      }
+    },
+    "hwm_10k_mib": {
+      "status": "ok",
+      "data": {
+        "median": 9.3828125,
+        "min": 9.3359375,
+        "max": 9.66015625,
+        "samples": [
+          9.3359375,
+          9.3828125,
+          9.66015625
+        ]
+      }
+    },
+    "rss_50k_mib": {
+      "status": "nicht_gemessen",
+      "reason": "Korpus hat nur 10000 Eintraege (< 50000)"
+    },
+    "hwm_50k_mib": {
+      "status": "nicht_gemessen",
+      "reason": "Korpus hat nur 10000 Eintraege (< 50000)"
+    },
+    "rss_100k_mib": {
+      "status": "nicht_gemessen",
+      "reason": "Korpus hat nur 10000 Eintraege (< 100000)"
+    },
+    "hwm_100k_mib": {
+      "status": "nicht_gemessen",
+      "reason": "Korpus hat nur 10000 Eintraege (< 100000)"
+    },
+    "cold_start_total_ms": {
+      "status": "ok",
+      "data": {
+        "median": 10.172208,
+        "min": 9.96999,
+        "max": 10.270974,
+        "samples": [
+          9.96999,
+          10.172208,
+          10.270974
+        ]
+      }
+    },
+    "cold_start_open_ms": {
+      "status": "ok",
+      "data": {
+        "median": 0.879429,
+        "min": 0.864361,
+        "max": 0.8961600000000001,
+        "samples": [
+          0.864361,
+          0.879429,
+          0.8961600000000001
+        ]
+      }
+    },
+    "search_1t_p50_ms": {
+      "status": "ok",
+      "data": {
+        "median": 24.873397,
+        "min": 24.862287,
+        "max": 25.171275,
+        "samples": [
+          24.862287,
+          24.873397,
+          25.171275
+        ]
+      }
+    },
+    "search_1t_p95_ms": {
+      "status": "ok",
+      "data": {
+        "median": 29.636095,
+        "min": 29.377199,
+        "max": 29.823215,
+        "samples": [
+          29.377199,
+          29.636095,
+          29.823215
+        ]
+      }
+    },
+    "search_1t_p99_ms": {
+      "status": "ok",
+      "data": {
+        "median": 30.775872,
+        "min": 30.621302,
+        "max": 31.007055,
+        "samples": [
+          30.621302,
+          30.775872,
+          31.007055
+        ]
+      }
+    },
+    "search_8t_p50_ms": {
+      "status": "ok",
+      "data": {
+        "median": 37.884928,
+        "min": 37.520044,
+        "max": 39.658041,
+        "samples": [
+          37.520044,
+          37.884928,
+          39.658041
+        ]
+      }
+    },
+    "search_8t_p95_ms": {
+      "status": "ok",
+      "data": {
+        "median": 45.255034,
+        "min": 44.751049,
+        "max": 48.765334,
+        "samples": [
+          44.751049,
+          45.255034,
+          48.765334
+        ]
+      }
+    },
+    "search_8t_p99_ms": {
+      "status": "ok",
+      "data": {
+        "median": 48.063779,
+        "min": 47.873433,
+        "max": 52.829914,
+        "samples": [
+          47.873433,
+          48.063779,
+          52.829914
+        ]
+      }
+    },
+    "recall_at_10": {
+      "status": "ok",
+      "data": {
+        "median": 0.96875,
+        "min": 0.96875,
+        "max": 0.96875,
+        "samples": [
+          0.96875,
+          0.96875,
+          0.96875
+        ]
+      }
+    },
+    "mrr": {
+      "status": "ok",
+      "data": {
+        "median": 0.8713975694444445,
+        "min": 0.8713975694444445,
+        "max": 0.8713975694444445,
+        "samples": [
+          0.8713975694444445,
+          0.8713975694444445,
+          0.8713975694444445
+        ]
+      }
+    },
+    "write_docs_per_sec": {
+      "status": "ok",
+      "data": {
+        "median": 121.1473303276238,
+        "min": 112.20318055331995,
+        "max": 131.36987943065054,
+        "samples": [
+          112.20318055331995,
+          121.1473303276238,
+          131.36987943065054
+        ]
+      }
+    },
+    "build_stats": {
+      "docs": 10000,
+      "commits": 10000,
+      "elapsed_secs": 63.217191468,
+      "commits_per_sec": 158.18481915733182,
+      "note": "Einzel-upsert je Dokument; Batch-Pfad offen (B-751)"
+    },
+    "search_under_load": {
+      "status": "ok",
+      "data": {
+        "overloaded": true,
+        "p50_ms": null,
+        "p95_ms": null,
+        "p99_ms": null,
+        "p99_9_ms": null,
+        "max_ms": 78414.450388,
+        "service_p50_ms": 72.380041,
+        "service_p99_ms": 85.865922,
+        "over_30ms": 1500,
+        "queries": 1500,
+        "write_rate_target_docs_per_sec": 25.0,
+        "write_rate_docs_per_sec": 24.99998869626895,
+        "docs_written": 2710,
+        "query_rate_qps": 50.0,
+        "coordinated_omission_corrected": true,
+        "page_cache_status": "Ungeprueft: Page-Cache warm"
+      }
+    },
+    "erasure_hits": {
+      "status": "ok",
+      "data": {
+        "median": 2.0,
+        "min": 2.0,
+        "max": 2.0,
+        "samples": [
+          2.0,
+          2.0,
+          2.0
+        ]
+      }
+    },
+    "erasure_files_scanned": {
+      "status": "ok",
+      "data": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "samples": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "crash": {
+      "status": "ok",
+      "data": {
+        "cycles": 50,
+        "total_acked_writes": 4740,
+        "lost_acked_writes": 0,
+        "partial_states": 0,
+        "open_failures": 0,
+        "first_open_failure": null
+      }
+    },
+    "loc_rust": 363,
+    "test_runtime_note": "rusqlite bundled (C-Kern extern, Adapter lokal)"
+  },
+  "rule_evaluation": {
+    "decisive": false,
+    "no_crash_loss": true,
+    "criterion_a_rss": false,
+    "criterion_b_coldstart": false,
+    "criterion_c_erasure": true,
+    "criterion_d_recall": false,
+    "criteria_won": 1,
+    "recommendation": "Nicht entscheidungsfähig (3 < 5 Wiederholungen)",
+    "details": [
+      "Nicht entscheidungsfähig: nur 3 Wiederholung(en) (< 5); Wechselregel wird nicht angewendet.",
+      "Crash-Verlustfreiheit: JA (lost=0, partial=0, open_failures=0)",
+      "(a) RSS@100k: NICHT GEWONNEN (nicht gemessen)",
+      "(b) Kaltstart >= 2x schneller: NICHT GEWONNEN (contextra=490.64 ms, sqlite=10.17 ms)",
+      "(c) Löschnachweis hits==0 vs SQLite>0: GEWONNEN (contextra=0, sqlite=2)",
+      "(d) Recall@10 >= SQLite + 0.02 bei vergleichbarer Latenz (p95 <= 2x): NICHT GEWONNEN (contextra=0.9719/4.48ms, sqlite=0.9688/29.64ms)"
+    ]
+  },
+  "stages": [
+    {
+      "count": 10000,
+      "contextra": {
+        "backend": "contextra",
+        "rss_10k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 101.109375,
+            "min": 98.84375,
+            "max": 102.02734375,
+            "samples": [
+              98.84375,
+              101.109375,
+              102.02734375
+            ]
+          }
+        },
+        "hwm_10k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 101.109375,
+            "min": 99.48046875,
+            "max": 102.02734375,
+            "samples": [
+              99.48046875,
+              101.109375,
+              102.02734375
+            ]
+          }
+        },
+        "rss_50k_mib": {
+          "status": "nicht_gemessen",
+          "reason": "Korpus hat nur 10000 Eintraege (< 50000)"
+        },
+        "hwm_50k_mib": {
+          "status": "nicht_gemessen",
+          "reason": "Korpus hat nur 10000 Eintraege (< 50000)"
+        },
+        "rss_100k_mib": {
+          "status": "nicht_gemessen",
+          "reason": "Korpus hat nur 10000 Eintraege (< 100000)"
+        },
+        "hwm_100k_mib": {
+          "status": "nicht_gemessen",
+          "reason": "Korpus hat nur 10000 Eintraege (< 100000)"
+        },
+        "cold_start_total_ms": {
+          "status": "ok",
+          "data": {
+            "median": 490.636578,
+            "min": 477.920539,
+            "max": 723.941731,
+            "samples": [
+              477.920539,
+              490.636578,
+              723.941731
+            ]
+          }
+        },
+        "cold_start_open_ms": {
+          "status": "ok",
+          "data": {
+            "median": 485.539002,
+            "min": 474.300113,
+            "max": 719.834982,
+            "samples": [
+              474.300113,
+              485.539002,
+              719.834982
+            ]
+          }
+        },
+        "search_1t_p50_ms": {
+          "status": "ok",
+          "data": {
+            "median": 3.221038,
+            "min": 3.195541,
+            "max": 3.290268,
+            "samples": [
+              3.195541,
+              3.221038,
+              3.290268
+            ]
+          }
+        },
+        "search_1t_p95_ms": {
+          "status": "ok",
+          "data": {
+            "median": 4.476311,
+            "min": 4.326941,
+            "max": 4.759782,
+            "samples": [
+              4.326941,
+              4.476311,
+              4.759782
+            ]
+          }
+        },
+        "search_1t_p99_ms": {
+          "status": "ok",
+          "data": {
+            "median": 4.747039,
+            "min": 4.732041,
+            "max": 5.059024,
+            "samples": [
+              4.732041,
+              4.747039,
+              5.059024
+            ]
+          }
+        },
+        "search_8t_p50_ms": {
+          "status": "ok",
+          "data": {
+            "median": 11.904345,
+            "min": 11.657403,
+            "max": 12.46139,
+            "samples": [
+              11.657403,
+              11.904345,
+              12.46139
+            ]
+          }
+        },
+        "search_8t_p95_ms": {
+          "status": "ok",
+          "data": {
+            "median": 16.61665,
+            "min": 16.480805,
+            "max": 16.921942,
+            "samples": [
+              16.480805,
+              16.61665,
+              16.921942
+            ]
+          }
+        },
+        "search_8t_p99_ms": {
+          "status": "ok",
+          "data": {
+            "median": 18.56366,
+            "min": 18.461448,
+            "max": 18.722618,
+            "samples": [
+              18.461448,
+              18.56366,
+              18.722618
+            ]
+          }
+        },
+        "recall_at_10": {
+          "status": "ok",
+          "data": {
+            "median": 0.971875,
+            "min": 0.971875,
+            "max": 0.971875,
+            "samples": [
+              0.971875,
+              0.971875,
+              0.971875
+            ]
+          }
+        },
+        "mrr": {
+          "status": "ok",
+          "data": {
+            "median": 0.8788144841269843,
+            "min": 0.8788144841269843,
+            "max": 0.8788144841269843,
+            "samples": [
+              0.8788144841269843,
+              0.8788144841269843,
+              0.8788144841269843
+            ]
+          }
+        },
+        "write_docs_per_sec": {
+          "status": "ok",
+          "data": {
+            "median": 352.4918286789492,
+            "min": 331.33699678204385,
+            "max": 357.60814493174365,
+            "samples": [
+              331.33699678204385,
+              352.4918286789492,
+              357.60814493174365
+            ]
+          }
+        },
+        "build_stats": {
+          "docs": 10000,
+          "commits": 10000,
+          "elapsed_secs": 31.714099104,
+          "commits_per_sec": 315.3171706756359,
+          "note": "Einzel-upsert je Dokument; Batch-Pfad offen (B-751)"
+        },
+        "search_under_load": {
+          "status": "ok",
+          "data": {
+            "overloaded": false,
+            "p50_ms": 4.417866,
+            "p95_ms": 5.85889,
+            "p99_ms": 6.503466,
+            "p99_9_ms": 7.022124,
+            "max_ms": 7.264322,
+            "service_p50_ms": 4.349845,
+            "service_p99_ms": 6.452095,
+            "over_30ms": 0,
+            "queries": 1500,
+            "write_rate_target_docs_per_sec": 25.0,
+            "write_rate_docs_per_sec": 24.999945110120517,
+            "docs_written": 750,
+            "query_rate_qps": 50.0,
+            "coordinated_omission_corrected": true,
+            "page_cache_status": "Ungeprueft: Page-Cache warm"
+          }
+        },
+        "erasure_hits": {
+          "status": "ok",
+          "data": {
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "samples": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "erasure_files_scanned": {
+          "status": "ok",
+          "data": {
+            "median": 12.0,
+            "min": 12.0,
+            "max": 12.0,
+            "samples": [
+              12.0,
+              12.0,
+              12.0
+            ]
+          }
+        },
+        "crash": {
+          "status": "ok",
+          "data": {
+            "cycles": 50,
+            "total_acked_writes": 4788,
+            "lost_acked_writes": 0,
+            "partial_states": 0,
+            "open_failures": 0,
+            "first_open_failure": null
+          }
+        },
+        "loc_rust": 40644,
+        "test_runtime_note": "262+ Unit-Tests (Eigenbau LSM/WAL/MVCC)"
+      },
+      "sqlite": {
+        "backend": "sqlite",
+        "rss_10k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 9.3828125,
+            "min": 9.3359375,
+            "max": 9.66015625,
+            "samples": [
+              9.3359375,
+              9.3828125,
+              9.66015625
+            ]
+          }
+        },
+        "hwm_10k_mib": {
+          "status": "ok",
+          "data": {
+            "median": 9.3828125,
+            "min": 9.3359375,
+            "max": 9.66015625,
+            "samples": [
+              9.3359375,
+              9.3828125,
+              9.66015625
+            ]
+          }
+        },
+        "rss_50k_mib": {
+          "status": "nicht_gemessen",
+          "reason": "Korpus hat nur 10000 Eintraege (< 50000)"
+        },
+        "hwm_50k_mib": {
+          "status": "nicht_gemessen",
+          "reason": "Korpus hat nur 10000 Eintraege (< 50000)"
+        },
+        "rss_100k_mib": {
+          "status": "nicht_gemessen",
+          "reason": "Korpus hat nur 10000 Eintraege (< 100000)"
+        },
+        "hwm_100k_mib": {
+          "status": "nicht_gemessen",
+          "reason": "Korpus hat nur 10000 Eintraege (< 100000)"
+        },
+        "cold_start_total_ms": {
+          "status": "ok",
+          "data": {
+            "median": 10.172208,
+            "min": 9.96999,
+            "max": 10.270974,
+            "samples": [
+              9.96999,
+              10.172208,
+              10.270974
+            ]
+          }
+        },
+        "cold_start_open_ms": {
+          "status": "ok",
+          "data": {
+            "median": 0.879429,
+            "min": 0.864361,
+            "max": 0.8961600000000001,
+            "samples": [
+              0.864361,
+              0.879429,
+              0.8961600000000001
+            ]
+          }
+        },
+        "search_1t_p50_ms": {
+          "status": "ok",
+          "data": {
+            "median": 24.873397,
+            "min": 24.862287,
+            "max": 25.171275,
+            "samples": [
+              24.862287,
+              24.873397,
+              25.171275
+            ]
+          }
+        },
+        "search_1t_p95_ms": {
+          "status": "ok",
+          "data": {
+            "median": 29.636095,
+            "min": 29.377199,
+            "max": 29.823215,
+            "samples": [
+              29.377199,
+              29.636095,
+              29.823215
+            ]
+          }
+        },
+        "search_1t_p99_ms": {
+          "status": "ok",
+          "data": {
+            "median": 30.775872,
+            "min": 30.621302,
+            "max": 31.007055,
+            "samples": [
+              30.621302,
+              30.775872,
+              31.007055
+            ]
+          }
+        },
+        "search_8t_p50_ms": {
+          "status": "ok",
+          "data": {
+            "median": 37.884928,
+            "min": 37.520044,
+            "max": 39.658041,
+            "samples": [
+              37.520044,
+              37.884928,
+              39.658041
+            ]
+          }
+        },
+        "search_8t_p95_ms": {
+          "status": "ok",
+          "data": {
+            "median": 45.255034,
+            "min": 44.751049,
+            "max": 48.765334,
+            "samples": [
+              44.751049,
+              45.255034,
+              48.765334
+            ]
+          }
+        },
+        "search_8t_p99_ms": {
+          "status": "ok",
+          "data": {
+            "median": 48.063779,
+            "min": 47.873433,
+            "max": 52.829914,
+            "samples": [
+              47.873433,
+              48.063779,
+              52.829914
+            ]
+          }
+        },
+        "recall_at_10": {
+          "status": "ok",
+          "data": {
+            "median": 0.96875,
+            "min": 0.96875,
+            "max": 0.96875,
+            "samples": [
+              0.96875,
+              0.96875,
+              0.96875
+            ]
+          }
+        },
+        "mrr": {
+          "status": "ok",
+          "data": {
+            "median": 0.8713975694444445,
+            "min": 0.8713975694444445,
+            "max": 0.8713975694444445,
+            "samples": [
+              0.8713975694444445,
+              0.8713975694444445,
+              0.8713975694444445
+            ]
+          }
+        },
+        "write_docs_per_sec": {
+          "status": "ok",
+          "data": {
+            "median": 121.1473303276238,
+            "min": 112.20318055331995,
+            "max": 131.36987943065054,
+            "samples": [
+              112.20318055331995,
+              121.1473303276238,
+              131.36987943065054
+            ]
+          }
+        },
+        "build_stats": {
+          "docs": 10000,
+          "commits": 10000,
+          "elapsed_secs": 63.217191468,
+          "commits_per_sec": 158.18481915733182,
+          "note": "Einzel-upsert je Dokument; Batch-Pfad offen (B-751)"
+        },
+        "search_under_load": {
+          "status": "ok",
+          "data": {
+            "overloaded": true,
+            "p50_ms": null,
+            "p95_ms": null,
+            "p99_ms": null,
+            "p99_9_ms": null,
+            "max_ms": 78414.450388,
+            "service_p50_ms": 72.380041,
+            "service_p99_ms": 85.865922,
+            "over_30ms": 1500,
+            "queries": 1500,
+            "write_rate_target_docs_per_sec": 25.0,
+            "write_rate_docs_per_sec": 24.99998869626895,
+            "docs_written": 2710,
+            "query_rate_qps": 50.0,
+            "coordinated_omission_corrected": true,
+            "page_cache_status": "Ungeprueft: Page-Cache warm"
+          }
+        },
+        "erasure_hits": {
+          "status": "ok",
+          "data": {
+            "median": 2.0,
+            "min": 2.0,
+            "max": 2.0,
+            "samples": [
+              2.0,
+              2.0,
+              2.0
+            ]
+          }
+        },
+        "erasure_files_scanned": {
+          "status": "ok",
+          "data": {
+            "median": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "samples": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "crash": {
+          "status": "ok",
+          "data": {
+            "cycles": 50,
+            "total_acked_writes": 4740,
+            "lost_acked_writes": 0,
+            "partial_states": 0,
+            "open_failures": 0,
+            "first_open_failure": null
+          }
+        },
+        "loc_rust": 363,
+        "test_runtime_note": "rusqlite bundled (C-Kern extern, Adapter lokal)"
+      }
+    }
+  ]
+}

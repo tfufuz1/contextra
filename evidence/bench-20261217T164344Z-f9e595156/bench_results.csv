@@ -1,0 +1,241 @@
+crate,step,benchmark,laeufe,median_ns,min_ns,max_ns,mad_ns,cv_pct,mean_zu_median,durchsatz_elem_s,durchsatz_byte_s,belastbar,hinweise,qualitaet
+bench,bench__bench__competitive_kv,a_sequential_write_1m/Contextra-LSM/1000000,3,7415583267.000,7390337951.000,7510974503.000,25245316.000,0.86,0.99,134851.2,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,a_sequential_write_1m/redb/1000000,3,6800524195.000,6738718993.500,6846854618.000,46330423.000,0.80,1.00,147047.5,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,b_random_read_100k/Contextra-LSM/100000,3,295217283.500,290785204.500,299840541.000,4432079.000,1.53,1.00,338733.6,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,b_random_read_100k/redb/100000,3,180062517.000,179861438.000,180929290.000,201079.000,0.31,1.00,555362.7,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,c_mixed_50_50_10k/Contextra-LSM/10000,3,313671111.000,304588822.500,322180938.000,8509827.000,2.81,1.02,31880.5,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,c_mixed_50_50_10k/redb/10000,3,798203786.500,754164383.000,918519205.500,44039403.500,10.33,1.06,12528.1,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,d_scan_10k_range/Contextra-LSM/10000,3,6092870.576,5751371.829,6254222.050,161351.474,4.26,0.99,1641262.5,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,d_scan_10k_range/redb_borrowed/10000,3,1678302.853,1656158.157,1705671.389,22144.696,1.48,1.00,5958400.2,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,d_scan_10k_range/redb_copied/10000,3,4661013.391,4660206.305,4670734.047,807.086,0.13,1.00,2145456.2,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,e_recovery_time_1m/Contextra-LSM_clean_close/1000000,3,4533176.488,4507994.464,4540297.231,7120.743,0.37,1.01,220595867.5,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,e_recovery_time_1m/Contextra-LSM_unclean_wal_rest/1000000,3,43659555.458,42882012.583,44318497.356,658941.897,1.65,0.98,22904493.4,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__competitive_kv,e_recovery_time_1m/redb/1000000,3,4847564.375,3912675.663,4958820.881,111256.506,12.56,0.98,206289163.5,,nein,UNGUELTIG: Messbedingungen,INVALID
+bench,bench__bench__engine_core_bench,engine_end_to_end/insert_durable_fsync_per_commit,3,2337065.793,2242592.784,2350114.917,13049.124,2.54,1.05,,,ja,,CLEAN
+bench,bench__bench__engine_core_bench,engine_end_to_end/search_hybrid_top10_16_callers,3,3403784.608,3382067.855,3421479.851,17695.243,0.58,1.00,,,ja,,CLEAN
+bench,bench__bench__engine_core_bench,engine_end_to_end/search_hybrid_top10_1_callers,3,720462.158,716803.502,723647.952,3185.793,0.48,1.00,,,ja,,CLEAN
+bench,bench__bench__engine_core_bench,engine_open/reopen_2k_chunks,3,15510431.533,15487827.750,15850959.135,22603.783,1.30,1.03,,,ja,,CLEAN
+bench,bench__bench__engine_core_bench,engine_relations_erasure/digest_matching_1k_full,3,314045.394,313882.987,317623.467,162.408,0.67,1.00,,,ja,,CLEAN
+bench,bench__bench__engine_core_bench,engine_relations_erasure/slots_matching_1k_10pct_scope,3,48716.952,48549.000,48759.798,42.846,0.23,1.00,,,ja,,CLEAN
+bench,bench__bench__engine_core_bench,engine_relations_pathrag/find_paths_2hop_full,3,398974.705,391668.072,402708.483,3733.778,1.41,1.00,,,ja,,CLEAN
+bench,bench__bench__engine_core_bench,engine_relations_pathrag/find_paths_stoppable_deadline_stride,3,21991.797,21416.403,22067.806,76.009,1.63,0.99,,,ja,,CLEAN
+bench,bench__bench__engine_core_bench,engine_relations_pathrag/relations_of_hub,3,4613.925,4522.981,4615.698,1.773,1.16,0.99,,,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_decrypt/1024,3,2279.258,2271.906,2282.024,2.766,0.23,1.00,,449269021.8,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_decrypt/1048576,3,1496594.488,1492801.107,1497878.250,1283.762,0.18,1.00,,700641361.9,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_decrypt/16777216,3,24944725.000,24919591.000,24972797.667,25134.000,0.11,1.00,,672575704.9,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_decrypt/65536,3,93294.855,93113.831,93422.696,127.841,0.17,1.00,,702461030.7,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_encrypt/1024,3,2257.049,2255.266,2260.330,1.783,0.11,1.00,,453689832.0,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_encrypt/1048576,3,1492645.938,1492003.604,1495004.960,642.333,0.11,1.00,,702494793.7,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_encrypt/16777216,3,25122334.667,25116260.000,25150971.667,6074.667,0.07,1.00,,667820734.9,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,aes_256_gcm_siv_encrypt/65536,3,93115.080,93013.477,93139.387,24.307,0.07,1.00,,703817254.9,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,argon2id_derive/default_64mib_t3_p1,3,296993607.500,296372012.000,297158216.500,164609.000,0.14,1.00,,,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,hkdf_key_derivation_latency,3,2049.303,2046.899,2115.198,2.404,1.87,1.01,,,ja,,CLEAN
+crypto,bench__crypto__crypto_benchmarks,ledger_mac_hmac_sha256_256b,3,659.694,658.255,660.060,0.367,0.14,1.00,,,ja,,CLEAN
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert/n=100000_e=300000,3,3354758946.500,3354165226.500,3364275956.000,593720.000,0.17,1.00,89425.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert/n=1000_e=3000,3,12533390.861,12518141.792,12562481.907,15249.069,0.18,1.00,239360.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert/n=20000_e=60000,3,456673762.500,456001849.000,457919027.500,671913.500,0.21,1.00,131384.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert/n=5000_e=15000,3,89149244.500,89125971.250,89354424.750,23273.250,0.14,1.00,168257.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert_batch1000/n=100000_e=300000,3,1452479871.500,1451248726.500,1456577818.500,1231145.000,0.19,1.00,206543.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert_batch1000/n=1000_e=3000,3,2150718.672,2150175.871,2163145.750,542.801,0.34,1.00,1394882.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert_batch1000/n=20000_e=60000,3,148514323.000,147678583.000,149789467.000,835740.000,0.72,1.00,404001.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_insert_batch1000/n=5000_e=15000,3,16912110.667,16833139.667,17024025.500,78971.000,0.57,1.00,886938.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_lookup/n=100000_e=300000,3,89.057,88.735,89.647,0.322,0.52,1.00,11228789.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_lookup/n=1000_e=3000,3,89.110,88.396,89.666,0.556,0.72,1.00,11222054.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_lookup/n=20000_e=60000,3,88.801,88.772,88.932,0.030,0.10,1.00,11261081.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+graph,bench__graph__binary_edge_regression,binary_edge_regression/binary_edge_lookup/n=5000_e=15000,3,89.526,88.437,89.643,0.117,0.75,1.00,11169905.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+infer-http,bench__infer-http__ollama_bench,prompt/build_rag_prompt,3,3954.001,3742.808,4350.835,211.194,7.69,1.02,,,ja,,CLEAN
+infer-http,bench__infer-http__ollama_bench,prompt/xml_escape,3,2513.306,2509.700,2529.749,3.605,0.42,1.00,,,ja,,CLEAN
+ingest,bench__ingest__bm_ingest,bm_ingest_markdown_text,3,58466.973,58288.371,58844.343,178.602,0.48,1.00,,,ja,,CLEAN
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_bytes_own_simd/1024,3,219.482,219.479,220.245,0.003,0.20,1.00,4665537701.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_bytes_own_simd/128,3,61.923,57.535,61.971,0.048,4.21,0.97,2067085228.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_bytes_own_simd/384,3,104.379,103.663,104.425,0.046,0.41,1.00,3678896868.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_bytes_own_simd/768,3,174.820,174.574,174.952,0.132,0.11,1.00,4393086945.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_own_simd/1024,3,220.874,220.517,222.518,0.357,0.48,1.00,4636128699.5,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_own_simd/128,3,59.229,59.189,59.304,0.040,0.10,1.00,2161110614.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_own_simd/384,3,105.325,105.280,105.458,0.045,0.09,1.00,3645865561.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_own_simd/768,3,174.485,174.379,174.788,0.106,0.12,1.00,4401535950.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_scalar_autovec/1024,3,1112.546,1112.006,1113.347,0.541,0.06,1.00,920411098.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_scalar_autovec/128,3,157.384,157.234,157.460,0.076,0.07,1.00,813298738.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_scalar_autovec/384,3,429.418,429.185,430.349,0.234,0.14,1.00,894233230.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_scalar_autovec/768,3,833.898,833.766,834.472,0.132,0.05,1.00,920976447.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_simsimd/1024,3,334.380,334.361,334.437,0.019,0.01,1.00,3062384469.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_simsimd/128,3,66.125,65.972,66.190,0.065,0.17,1.00,1935732593.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_simsimd/384,3,142.225,142.182,142.231,0.007,0.02,1.00,2699954548.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/cosine_f32_simsimd/768,3,257.625,257.606,257.634,0.008,0.01,1.00,2981072864.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_bytes_own_simd/1024,3,132.440,132.320,132.463,0.023,0.06,1.00,7731799447.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_bytes_own_simd/128,3,26.248,25.832,26.271,0.023,0.95,1.00,4876652360.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_bytes_own_simd/384,3,55.432,55.352,55.598,0.079,0.23,1.00,6927430138.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_bytes_own_simd/768,3,101.853,101.822,102.084,0.032,0.14,1.00,7540253425.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_own_simd/1024,3,134.255,133.979,134.362,0.108,0.15,1.00,7627299188.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_own_simd/128,3,24.852,24.734,24.981,0.118,0.50,1.00,5150547244.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_own_simd/384,3,57.056,56.853,57.108,0.052,0.24,1.00,6730219471.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_own_simd/768,3,103.264,103.239,103.325,0.025,0.04,1.00,7437221848.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_scalar_autovec/1024,3,372.214,371.970,372.702,0.244,0.10,1.00,2751105431.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_scalar_autovec/128,3,46.081,46.056,46.516,0.025,0.56,1.00,2777700633.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_scalar_autovec/384,3,141.886,141.865,142.104,0.021,0.09,1.00,2706394036.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_scalar_autovec/768,3,279.296,279.223,280.350,0.073,0.23,1.00,2749768414.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_simsimd/1024,3,296.550,296.426,296.550,0.000,0.02,1.00,3453044942.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_simsimd/128,3,36.269,35.878,36.701,0.391,1.13,1.00,3529141841.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_simsimd/384,3,104.285,104.273,104.347,0.011,0.04,1.00,3682231467.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_f32_simsimd/768,3,219.648,219.571,219.652,0.004,0.02,1.00,3496501403.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_u8_own_simd/1024,3,97.052,96.948,97.064,0.012,0.07,1.00,10551076628.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_u8_own_simd/128,3,18.747,18.740,18.747,0.000,0.02,1.00,6827753317.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_u8_own_simd/384,3,43.060,43.024,43.127,0.036,0.12,1.00,8917768105.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/dot_product_u8_own_simd/768,3,75.583,75.451,75.616,0.033,0.12,1.00,10161073891.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_bytes_own_simd/1024,3,144.424,143.550,144.797,0.373,0.44,1.00,7090236721.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_bytes_own_simd/128,3,32.453,32.451,32.454,0.001,0.00,1.00,3944171058.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_bytes_own_simd/384,3,67.493,67.324,67.658,0.165,0.25,1.00,5689458036.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_bytes_own_simd/768,3,112.640,111.772,112.690,0.049,0.46,1.00,6818178739.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_own_simd/1024,3,145.248,144.670,145.358,0.111,0.25,1.00,7050028434.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_own_simd/128,3,31.099,30.930,31.209,0.110,0.45,1.00,4115863237.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_own_simd/384,3,65.721,65.699,65.732,0.011,0.03,1.00,5842894451.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_own_simd/768,3,112.286,112.243,112.663,0.043,0.21,1.00,6839680090.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_scalar_autovec/1024,3,380.907,378.435,380.989,0.082,0.38,1.00,2688321346.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_scalar_autovec/128,3,53.084,53.077,53.088,0.004,0.01,1.00,2411292821.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_scalar_autovec/384,3,147.444,147.396,147.578,0.047,0.06,1.00,2604387337.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_scalar_autovec/768,3,285.499,285.449,285.778,0.050,0.06,1.00,2690027160.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_simsimd/1024,3,306.876,306.781,306.950,0.074,0.03,1.00,3336854407.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_simsimd/128,3,43.698,43.442,43.786,0.088,0.41,1.00,2929196116.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_simsimd/384,3,115.015,114.020,115.274,0.259,0.58,1.00,3338690255.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_f32_simsimd/768,3,231.228,231.080,231.274,0.046,0.04,1.00,3321399523.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_sq_u8_own_simd/1024,3,109.940,109.871,110.462,0.069,0.29,1.00,9314205857.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_sq_u8_own_simd/128,3,20.664,20.659,20.669,0.005,0.03,1.00,6194436569.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_sq_u8_own_simd/384,3,47.024,46.995,47.047,0.023,0.06,1.00,8166043468.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+simd,bench__simd__simd_bench,distance_comparison/euclidean_sq_u8_own_simd/768,3,85.926,84.280,85.969,0.043,1.13,1.00,8937948466.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__block_cache_bench,BlockCache_MultiThreaded_HotSet/readers_16_threads,3,84487.895,84358.030,85107.560,129.865,0.47,1.01,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__block_cache_bench,BlockCache_MultiThreaded_HotSet/readers_32_threads,3,152084.978,123370.550,152111.237,26.259,11.64,0.94,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__block_cache_bench,BlockCache_MultiThreaded_HotSet/readers_8_threads,3,54221.208,54198.029,54379.951,23.179,0.18,1.01,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__lsm_commit_probe_bench,lsm_commit_probe/single_writer_1put_per_commit,3,2433233085.500,2277655512.500,2514747141.000,81514055.500,5.00,1.01,,,ja,,CLEAN
+store,bench__store__lsm_concurrency_bench,LSM_Concurrent_Commits/commit_tps_writers/1,3,7867950.000,7100977.500,9255745.500,766972.500,13.53,1.06,127.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__lsm_concurrency_bench,LSM_Concurrent_Commits/commit_tps_writers/16,3,9875773.000,9692444.500,12381979.000,183328.500,14.11,1.10,1620.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__lsm_concurrency_bench,LSM_Concurrent_Commits/commit_tps_writers/32,3,9997485.500,9674035.000,11207708.000,323450.500,7.85,1.06,3200.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__lsm_concurrency_bench,LSM_Concurrent_Commits/commit_tps_writers/4,3,9445315.500,9165386.500,12823612.000,279929.000,19.43,1.13,423.5,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__lsm_concurrency_bench,lsm_open_close,3,15036128.000,14872703.000,16051521.000,163425.000,4.17,1.04,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__memtable_bench,MemTable Concurrent Puts/new_full_key_blake3_sharding,3,2163709.458,2146982.708,2233121.627,16726.750,2.09,1.01,,,ja,,CLEAN
+store,bench__store__memtable_bench,MemTable Concurrent Puts/old_first_byte_sharding,3,15806068.750,15724225.250,15817768.000,11699.250,0.32,1.01,,,ja,,CLEAN
+store,bench__store__redb_comparative_bench,mixed_workload/contextra_store_mixed_workload,3,41266885.000,37755260.000,43701644.000,2434759.000,7.31,1.07,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__redb_comparative_bench,mixed_workload/redb_mixed_workload,3,41836088.000,40879154.000,43475079.000,956934.000,3.12,1.18,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__redb_comparative_bench,random_read/contextra_store_random_read,3,1279.174,1271.932,1286.400,7.225,0.57,1.00,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__redb_comparative_bench,random_read/redb_random_read,3,1714.866,1714.403,1728.770,0.463,0.47,1.00,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__redb_comparative_bench,range_scan/contextra_store_range_scan,3,119115.151,118799.892,126551.306,315.259,3.61,1.02,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__redb_comparative_bench,range_scan/redb_range_scan,3,80029.289,79161.121,85135.890,868.169,3.96,1.02,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__redb_comparative_bench,range_scan/redb_range_scan_copied,3,161953.497,161064.333,163935.498,889.164,0.91,1.00,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__redb_comparative_bench,sequential_write/contextra_store_sequential_write,3,437267971.000,414768592.000,441097327.000,3829356.000,3.30,1.08,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__redb_comparative_bench,sequential_write/redb_sequential_write,3,586572831.000,586224787.000,598425535.000,348044.000,1.18,1.03,,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+store,bench__store__sstable_bench,bloom_probe/hit,3,116.876,116.875,116.936,0.000,0.03,1.00,,,ja,,CLEAN
+store,bench__store__sstable_bench,bloom_probe/miss,3,18.241,18.184,18.242,0.001,0.18,1.00,,,ja,,CLEAN
+store,bench__store__sstable_bench,lsm_point/get_x10,3,11665.509,11664.425,11703.593,1.084,0.19,1.00,,,ja,,CLEAN
+store,bench__store__sstable_bench,lsm_point/multi_get_at_k10,3,9334.006,9324.449,9582.800,9.557,1.56,1.01,,,ja,,CLEAN
+store,bench__store__sstable_bench,sstable_build/streaming_build/5000,3,17851564.250,16566616.250,17970359.000,118794.750,4.46,1.08,,28008750.0,ja,,CLEAN
+store,bench__store__sstable_bench,sstable_lookups/point_lookup_with_cache,3,890.032,869.909,896.210,6.178,1.55,1.00,,,ja,,CLEAN
+store,bench__store__sstable_bench,sstable_lookups/point_lookup_without_cache,3,3418.528,3372.002,3445.448,26.920,1.09,1.00,,,ja,,CLEAN
+store,bench__store__sstable_bench,sstable_scan/sequential_scan/5000,3,429452.591,427267.509,443370.148,2185.082,2.02,1.01,,1164272868.7,ja,,CLEAN
+store,bench__store__txn_bench,snapshot_registry_min_active/min_active_seqno/10,3,1.478,1.477,1.499,0.001,0.85,1.03,,,ja,,CLEAN
+store,bench__store__txn_bench,snapshot_registry_min_active/min_active_seqno/1000,3,1.478,1.477,1.480,0.001,0.08,1.01,,,ja,,CLEAN
+store,bench__store__txn_bench,snapshot_registry_min_active/min_active_seqno/100000,3,1.478,1.477,1.479,0.001,0.06,1.01,,,ja,,CLEAN
+store,bench__store__txn_bench,snapshot_registry_pin_current/pin_current_and_drop/10,3,260.461,256.984,268.057,3.477,2.16,1.01,,,ja,,CLEAN
+store,bench__store__txn_bench,snapshot_registry_pin_current/pin_current_and_drop/1000,3,280.550,279.762,287.785,0.788,1.56,1.01,,,ja,,CLEAN
+store,bench__store__txn_bench,snapshot_registry_pin_current/pin_current_and_drop/100000,3,302.968,302.487,304.401,0.482,0.33,1.00,,,ja,,CLEAN
+store,bench__store__txn_bench,tx_buffer_stage_drain_kv,3,547.078,543.826,547.923,0.845,0.40,1.00,,,ja,,CLEAN
+store,bench__store__wal_bench,E_ST1_Flush_Latency/merge_paused,3,73864875.000,65439895.000,79071704.000,5206829.000,9.45,1.12,,,ja,,CLEAN
+store,bench__store__wal_bench,E_ST1_Flush_Latency/with_merge_job,3,67803405.000,65720636.500,69500025.500,1696620.500,2.80,1.06,,,ja,,CLEAN
+store,bench__store__wal_bench,MFW5_Commit_Throughput/concurrent_commits/1,3,7342411.000,7130573.500,7393316.000,50905.000,1.91,1.17,136.2,,ja,,CLEAN
+store,bench__store__wal_bench,MFW5_Commit_Throughput/concurrent_commits/32,3,11280141.000,11096141.000,11372569.000,92428.000,1.25,1.01,2836.8,,ja,,CLEAN
+store,bench__store__wal_bench,MFW5_Commit_Throughput/concurrent_commits/8,3,10064056.000,10045426.500,12156904.000,18629.500,11.28,1.24,794.9,,ja,,CLEAN
+store,bench__store__wal_bench,MFW5_Encryption/encode_frame_aead/128,3,9108.500,9103.894,9133.443,4.606,0.17,1.00,14052807.8,,ja,,CLEAN
+store,bench__store__wal_bench,MFW5_Encryption/encode_frame_aead/32,3,3021.499,3014.877,3043.522,6.622,0.50,1.00,10590770.2,,ja,,CLEAN
+store,bench__store__wal_bench,MFW5_Encryption/encode_frame_aead/8,3,1468.381,1464.045,1468.419,0.037,0.17,1.00,5448176.2,,ja,,CLEAN
+store,bench__store__wal_bench,MFW5_VfsFile_Sync_Baseline/growing_write_at_sync_all,3,5705594.750,5681341.167,6052436.623,24253.583,3.57,1.10,,,ja,,CLEAN
+store,bench__store__wal_bench,MFW5_VfsFile_Sync_Baseline/prezeroed_write_at_sync_data,3,2207539.069,2066924.486,2218706.256,11167.188,3.91,1.02,,,ja,,CLEAN
+sys,bench__sys__sys_bench,direct_io_m5/buffered_fadvise_point_read_4k,5,1034.930,1031.689,1069.142,3.241,1.55,1.01,,,ja,,CLEAN
+sys,bench__sys__sys_bench,direct_io_m5/buffered_fadvise_rerank_30x4k,5,30914.487,30896.856,31470.637,17.631,0.80,1.01,,,ja,,CLEAN
+sys,bench__sys__sys_bench,direct_io_m5/o_direct_point_read_4k,5,103414.727,101780.579,103802.656,329.764,0.77,1.01,,,ja,,CLEAN
+sys,bench__sys__sys_bench,direct_io_m5/o_direct_rerank_30x4k,5,3109604.690,3093781.000,3134291.354,9942.635,0.49,1.01,,,ja,,CLEAN
+sys,bench__sys__sys_bench,durability/durable_file_sync_data,5,5745749.000,5125891.833,6638301.333,469012.000,9.92,1.09,,,ja,,CLEAN
+sys,bench__sys__sys_bench,durability/durable_flush_file_no_meta,5,2281878.000,2253321.500,2533876.233,28556.500,5.01,1.19,,,ja,,CLEAN
+sys,bench__sys__sys_bench,durability/durable_flush_file_with_meta,5,5020600.550,4746346.143,5179103.750,43954.175,3.19,1.04,,,ja,,CLEAN
+sys,bench__sys__sys_bench,durability/write_all_durable_4k,5,25246.653,20614.371,48474.719,3942.382,37.07,1.25,,,nein,NICHT BELASTBAR (CV 37 %),CLEAN
+sys,bench__sys__sys_bench,mmap/mmap_readonly_map,5,13382.712,13355.440,13410.027,16.969,0.16,1.00,,,ja,,CLEAN
+sys,bench__sys__sys_bench,mmap/sealed_file_map_readonly,5,13326.724,13312.703,13471.879,14.021,0.49,1.00,,,ja,,CLEAN
+testkit,bench__testkit__testkit_bench,fault_vfs_write_and_read,3,210.500,210.494,212.410,0.006,0.52,1.01,,,ja,,CLEAN
+testkit,bench__testkit__testkit_bench,manual_clock_advance_and_read,3,11.256,11.253,11.262,0.003,0.04,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,analyzer_pipeline_long_de,3,872418.268,867656.820,882453.536,4761.448,0.86,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,analyzer_pipeline_long_en,3,454239.327,452954.165,458999.117,1285.163,0.70,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,analyzer_pipeline_short_de,3,6046.654,6007.970,6114.371,38.684,0.89,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,analyzer_pipeline_short_en,3,2650.450,2618.552,2660.137,9.687,0.82,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,bm25_score_term,3,17.805,17.805,17.811,0.000,0.02,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,default_tokenizer_sample,3,4652.559,4632.725,4675.723,19.834,0.46,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,german_morph_tokenizer_sample,3,9061.770,9056.939,9063.214,1.445,0.04,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,inverted_index_insert_commit_200_docs,3,10244521.833,10237009.500,10265038.667,7512.333,0.14,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,inverted_index_search_top10_200_docs,3,50152.208,50082.576,50226.099,69.632,0.14,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,segment_from_decoded_20k,3,9462119.571,9455809.286,9480851.714,6310.286,0.14,1.00,,,ja,,CLEAN
+text,bench__text__text_bench,tail_search_30k,3,1559124.111,1254711.422,1588072.867,28948.756,12.59,0.94,,,ja,,CLEAN
+types,bench__types__types_bench,budget_consume_then_available,3,17.330,17.324,17.360,0.006,0.11,1.00,,,ja,,CLEAN
+types,bench__types__types_bench,codec_open_read,3,84.905,84.887,84.915,0.010,0.02,1.00,,,ja,,CLEAN
+types,bench__types__types_bench,codec_write_seal,3,147.026,144.509,148.036,1.010,1.24,1.00,,,ja,,CLEAN
+types,bench__types__types_bench,filter_and_eq_not_gt,3,70.242,70.150,70.465,0.092,0.23,1.00,,,ja,,CLEAN
+types,bench__types__types_bench,ids_doc_id_from_key,3,163.877,163.856,163.888,0.011,0.01,1.00,,,ja,,CLEAN
+types,bench__types__types_bench,ids_tenant_ref_try_new_64b,3,7.263,7.261,7.290,0.002,0.22,0.98,,,ja,,CLEAN
+types,bench__types__types_bench,tombstone_check,3,2.884,2.883,2.885,0.001,0.04,1.00,,,ja,,CLEAN
+types,bench__types__types_bench,tombstone_make,3,17.968,17.968,17.975,0.001,0.02,1.00,,,ja,,CLEAN
+vector,bench__vector__acorn_vs_post_filter,ACORN_Vs_PostFilter_Baseline/selectivity_01_percent,3,3782.023,3775.202,3783.078,1.055,0.11,1.00,,,ja,,CLEAN
+vector,bench__vector__acorn_vs_post_filter,ACORN_Vs_PostFilter_Baseline/selectivity_10_percent,3,9260.334,9203.134,9268.330,7.996,0.38,1.00,,,ja,,CLEAN
+vector,bench__vector__acorn_vs_post_filter,ACORN_Vs_PostFilter_Baseline/selectivity_50_percent,3,40537.818,40459.844,40677.445,77.974,0.27,1.00,,,ja,,CLEAN
+vector,bench__vector__distance_bench,Distances_dim_128/simd_auto_cosine,3,63.595,63.085,63.913,0.318,0.66,1.00,2012737225.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/simd_auto_dot_product,3,32.773,32.702,33.123,0.072,0.69,1.00,3905601781.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/simd_auto_euclidean,3,41.383,41.379,46.262,0.004,6.55,1.04,3093025071.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/simd_scalar_cosine,3,167.458,164.441,167.467,0.009,1.05,0.99,764372441.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/simd_scalar_dot_product,3,55.057,55.024,55.111,0.033,0.08,1.00,2324845981.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/simd_scalar_euclidean,3,64.654,64.650,64.684,0.005,0.03,1.00,1979763961.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/vector_public_cosine,3,316.857,316.374,317.098,0.241,0.12,1.00,403967896.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/vector_public_dot_product,3,290.488,290.273,290.587,0.099,0.06,1.00,440637277.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/vector_public_euclidean,3,296.312,296.166,296.418,0.105,0.04,1.00,431976418.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/vector_trusted_cosine,3,65.613,63.258,66.162,0.548,2.37,0.99,1950818622.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/vector_trusted_dot_product,3,30.743,30.306,30.989,0.246,1.13,0.99,4163535414.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_128/vector_trusted_euclidean,3,36.064,35.095,36.064,0.000,1.57,0.99,3549237924.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_auto_cosine,3,318.421,317.967,318.799,0.378,0.13,1.00,4823799213.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_auto_dot_product,3,212.013,211.997,212.810,0.016,0.22,1.00,7244821841.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_auto_euclidean,3,212.589,212.549,212.627,0.038,0.02,1.00,7225216367.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_scalar_cosine,3,1664.941,1664.397,1664.943,0.002,0.02,1.00,922554989.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_scalar_dot_product,3,566.995,566.721,567.520,0.274,0.07,1.00,2709017987.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/simd_scalar_euclidean,3,572.031,571.877,572.200,0.154,0.03,1.00,2685168856.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_public_cosine,3,2989.554,2987.827,2997.122,1.727,0.17,1.00,513789001.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_public_dot_product,3,2880.884,2880.701,2881.430,0.183,0.01,1.00,533169695.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_public_euclidean,3,2884.880,2884.818,2885.238,0.061,0.01,1.00,532431229.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_trusted_cosine,3,317.642,317.230,318.860,0.412,0.27,1.00,4835634614.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_trusted_dot_product,3,206.999,206.901,207.251,0.098,0.09,1.00,7420318182.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_1536/vector_trusted_euclidean,3,208.132,207.807,213.712,0.325,1.58,1.01,7379921473.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/simd_auto_cosine,3,111.244,107.746,111.296,0.053,1.85,0.99,3451886692.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/simd_auto_dot_product,3,63.487,63.372,63.592,0.105,0.17,1.00,6048488108.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/simd_auto_euclidean,3,73.521,73.237,73.537,0.016,0.23,1.00,5223019182.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/simd_scalar_cosine,3,438.845,438.366,438.888,0.043,0.07,1.00,875024907.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/simd_scalar_dot_product,3,152.455,152.304,153.118,0.151,0.28,1.00,2518772340.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/simd_scalar_euclidean,3,157.137,156.890,157.986,0.247,0.37,1.00,2443733510.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/vector_public_cosine,3,806.440,805.969,806.583,0.142,0.04,1.00,476166692.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/vector_public_dot_product,3,770.871,770.772,770.996,0.099,0.01,1.00,498137755.9,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/vector_public_euclidean,3,769.070,768.989,769.770,0.080,0.06,1.00,499304599.1,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/vector_trusted_cosine,3,112.195,111.894,112.429,0.234,0.24,1.00,3422621396.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/vector_trusted_dot_product,3,59.977,59.260,61.073,0.718,1.52,1.00,6402406544.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_384/vector_trusted_euclidean,3,73.989,73.718,74.088,0.100,0.26,0.99,5189991405.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/simd_auto_cosine,3,179.958,179.496,195.960,0.461,5.06,1.03,4267672330.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/simd_auto_dot_product,3,109.911,109.509,110.060,0.149,0.26,1.00,6987462962.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/simd_auto_euclidean,3,119.422,118.902,119.482,0.060,0.27,1.00,6430990195.7,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/simd_scalar_cosine,3,846.492,845.734,847.323,0.757,0.09,1.00,907274218.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/simd_scalar_dot_product,3,290.636,290.528,290.914,0.108,0.07,1.00,2642479419.2,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/simd_scalar_euclidean,3,295.392,295.310,296.208,0.082,0.17,1.00,2599932708.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/vector_public_cosine,3,1527.732,1527.428,1530.331,0.304,0.10,1.00,502705856.8,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/vector_public_dot_product,3,1463.750,1463.727,1463.896,0.024,0.01,1.00,524679724.0,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/vector_public_euclidean,3,1469.140,1469.112,1472.137,0.028,0.12,1.00,522754768.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/vector_trusted_cosine,3,178.623,178.405,180.491,0.219,0.64,1.00,4299553429.3,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/vector_trusted_dot_product,3,107.066,106.976,113.013,0.090,3.17,1.02,7173152837.6,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_bench,Distances_dim_768/vector_trusted_euclidean,3,117.007,116.606,118.966,0.401,1.07,1.00,6563705747.4,,eingeschraenkt,DEGRADED: Drosselung/Swap/Last waehrend der Messung,DEGRADED
+vector,bench__vector__distance_nan_impact_bench,distance_nan_impact/compute_distance_trusted_no_nan_scan,3,204.306,204.208,204.420,0.098,0.05,1.00,,,ja,,CLEAN
+vector,bench__vector__distance_nan_impact_bench,distance_nan_impact/compute_distance_validated_nan_scan,3,1550.230,1549.932,1550.305,0.075,0.01,1.00,,,ja,,CLEAN
+vector,bench__vector__hnsw_bench,vector_index/filtered_1pct_k10/20000,3,462188.389,461935.021,463306.759,253.368,0.16,1.00,,,ja,,CLEAN
+vector,bench__vector__hnsw_bench,vector_index/flat_20k_384_scratch/20000,3,1613720.288,1609375.490,1615136.779,1416.492,0.19,1.00,,,ja,,CLEAN
+vector,bench__vector__hnsw_bench,vector_index/flat_sq8_k10/20000,3,1619486.819,1614014.259,1624035.456,4548.637,0.31,1.00,,,ja,,CLEAN
+vector,bench__vector__hnsw_bench,vector_index/hnsw_ef64_k10/20000,3,900611.938,897169.976,904496.697,3441.961,0.41,1.00,,,ja,,CLEAN
+vector,bench__vector__sq8_bench,SQ8/asymmetric_dist_cosine,3,2816.189,2815.446,2816.611,0.422,0.02,1.00,,,ja,,CLEAN
+vector,bench__vector__sq8_bench,SQ8/dequantize,3,4520.228,4519.116,4532.507,1.112,0.16,1.00,,,ja,,CLEAN
+vector,bench__vector__sq8_bench,SQ8/quantize,3,21816.529,21812.681,21819.344,2.815,0.02,1.00,,,ja,,CLEAN
+vector,bench__vector__sq8_bench,SQ8/symmetric_dist_cosine,3,5326.694,5319.016,5327.990,1.296,0.09,1.00,,,ja,,CLEAN

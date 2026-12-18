@@ -1,0 +1,1 @@
+[["contextra-e2e", "contextra-e2e::e2e", "e2e_3_kill_during_bulk_ingest", "par#1:FAILED;t1#2:FAILED;t2n#3:FAILED", "rot", "par#1: Error: \"contextra [\\\"search\\\", \\\"kopfaaaa\\\", \\\"--json\\\"]: exit status: 3\\nstderr: contextra: Not found: collection not found: default\\nHinweis: Ziel prüfen oder zuerst anlegen\""]]

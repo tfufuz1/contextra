@@ -1,0 +1,23 @@
+crate,status,fehler,sekunden,detail
+contextra,PASS,0,88.4,ok
+adapt,PASS,0,0.5,ok
+arch-tests,PASS,0,10.5,ok
+bench,PASS,0,49.8,ok
+checkpoint,PASS,0,32.9,ok
+cli,PASS,0,22.0,ok
+crypto,PASS,0,13.2,ok
+e2e,PASS,0,6.8,ok
+engine,PASS,0,42.5,ok
+graph,PASS,0,21.8,ok
+infer-http,PASS,0,17.9,ok
+ingest,PASS,0,53.4,ok
+mcp,PASS,0,24.8,ok
+ports,PASS,0,5.7,ok
+simd,PASS,0,17.9,ok
+store,PASS,0,37.4,ok
+sys,PASS,0,6.7,ok
+testkit,PASS,0,6.5,ok
+text,FAIL,3,12.6,error: use of a disallowed method `core::result::Result::ok` | error: could not compile `contextra-text` (lib) due to 1 previous error | error: could not compile `contextra-text` (lib test) due to 1 previous error
+types,PASS,0,8.8,ok
+vector,PASS,0,10.7,ok
+storebench,PASS,0,19.7,ok
