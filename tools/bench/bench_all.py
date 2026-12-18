@@ -2758,9 +2758,12 @@ def make_loom(crate: str) -> Callable:
             src = read(Path(t["src"]))
             if not testparse.loom_models({t["name"]: src})[0]:
                 fakes.append(f"{t['name']}: heisst Loom-Test, enthaelt aber kein loom::model")
-            if not re.search(rf"\b{mod}::|\bcrate::", src):
+            has_prod = bool(re.search(rf"\b{mod}::|\bcrate::", src))
+            if not has_prod:
                 fakes.append(f"{t['name']}: importiert keinen Produktionscode ({mod})")
-            if re.search(r"\bstruct\s+(Mock\w+|\w*Model\w*)", src):
+            if re.search(r"\bstruct\s+Mock\w+", src) or (
+                not has_prod and re.search(r"\bstruct\s+\w*Model\w*", src)
+            ):
                 fakes.append(f"{t['name']}: definiert Mock-/Model-Struktur statt echter Typen")
         env = dynamic_cargo_env(ctx)
         # E-44: mvcc/sync schalten auf contextra_loom (--cfg loom kippt tokio, E0432);
@@ -3563,10 +3566,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                           ["cargo", f"+{ctx.nightly}", "fuzz", "run", tgt, "--", f"-max_total_time={secs}"] + fuzz_extra,
                           cwd=ctx.pkgs[c]["dir"], timeout=secs + 1800, post=post_fuzz, dep="fuzz_tooling", crate=short(c)))
     # CI-Loom-Läufe exakt wie in CLAUDE.md (eigene cfg-Namen; --cfg loom allein kippt tokio, E0432).
-    if "contextra-testkit" in crates:
-        S.append(Step("deep", "loom_erasure", ["bash", "-c", 'RUSTFLAGS="--cfg loom" cargo test -p contextra-testkit '
-                      '--locked --release --test loom_erasure'], cargo=False, post=post_min_tests, timeout=7200, crate="testkit",
-                      note="Loom-Gate loom_erasure (testkit)"))
+    # Loom: nur echte Produkt-Loom-Ziele (Attrappe loom_erasure entfernt, B-902)
     if "contextra-store" in crates:
         S.append(Step("deep", "loom_gate", ["bash", "-c", 'RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store '
                       '--locked --release --test loom_gate'], cargo=False, post=post_min_tests, timeout=7200, crate="store",

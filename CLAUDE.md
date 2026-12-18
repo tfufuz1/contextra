@@ -59,7 +59,6 @@ python3 tools/extract/generate_workspace_map.py --check
 tools/checks/check_git_hygiene.sh --self-test && tools/checks/check_git_hygiene.sh
 tools/checks/check_release_without_fault_code.sh
 # Loom
-RUSTFLAGS="--cfg loom" cargo test -p contextra-testkit --locked --release --test loom_erasure
 RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_gate
 ```
 
