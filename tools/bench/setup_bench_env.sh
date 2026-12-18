@@ -48,6 +48,42 @@ else
     echo "[OK]   Swap belegt: ${SWAP_USED_MIB} MiB"
 fi
 
+# 2b. MemorySwapMax=0 (cgroup v2): Messung ohne Swap-Moeglichkeit
+CG_REL=$(awk -F'::' '/^0::/{print $2}' /proc/self/cgroup 2>/dev/null || true)
+SWAP_MAX=$(cat "/sys/fs/cgroup${CG_REL}/memory.swap.max" 2>/dev/null || echo "unlesbar")
+if [ "$SWAP_MAX" = "0" ]; then
+    echo "[OK]   MemorySwapMax=0"
+else
+    echo "[WARN] MemorySwapMax=${SWAP_MAX} (Pflicht: 0; Messlauf DEGRADED)"
+    echo "       -> systemd-run --user --scope -p MemorySwapMax=0 python3 tools/bench/bench_all.py ..."
+fi
+
+# 2c. Turbo/Boost: pruefen, bei Schreibrecht ausschalten, sonst melden
+AMD_BOOST=/sys/devices/system/cpu/cpufreq/boost
+INTEL_NT=/sys/devices/system/cpu/intel_pstate/no_turbo
+TURBO_SEEN=0
+if [ -e "$AMD_BOOST" ]; then
+    TURBO_SEEN=1
+    if [ "$(cat "$AMD_BOOST" 2>/dev/null)" = "0" ]; then
+        echo "[OK]   AMD-Boost aus"
+    elif [ -w "$AMD_BOOST" ]; then
+        echo 0 > "$AMD_BOOST" && echo "[OK]   AMD-Boost ausgeschaltet" || echo "[WARN] AMD-Boost nicht abschaltbar (DEGRADED)"
+    else
+        echo "[WARN] AMD-Boost aktiv, kein Schreibrecht (DEGRADED): echo 0 | sudo tee $AMD_BOOST"
+    fi
+fi
+if [ -e "$INTEL_NT" ]; then
+    TURBO_SEEN=1
+    if [ "$(cat "$INTEL_NT" 2>/dev/null)" = "1" ]; then
+        echo "[OK]   Intel-Turbo aus (no_turbo=1)"
+    elif [ -w "$INTEL_NT" ]; then
+        echo 1 > "$INTEL_NT" && echo "[OK]   Intel-Turbo ausgeschaltet" || echo "[WARN] Intel-Turbo nicht abschaltbar (DEGRADED)"
+    else
+        echo "[WARN] Intel-Turbo aktiv, kein Schreibrecht (DEGRADED): echo 1 | sudo tee $INTEL_NT"
+    fi
+fi
+[ "$TURBO_SEEN" = 1 ] || echo "[WARN] Turbo-Zustand nicht lesbar (DEGRADED)"
+
 # 3. Live-Temperatur (AMD k10temp / acpitz)
 CPU_TEMP="unbekannt"
 for h in /sys/class/hwmon/hwmon*; do

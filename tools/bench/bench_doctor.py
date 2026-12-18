@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib import hygiene  # noqa: E402
 from bench_lib import (  # noqa: E402
     FSYNC_MIN_US,
     add_cargo_to_path,
@@ -126,8 +127,16 @@ def collect_diagnostics(root: Path, data_dir: Path, probe_sec: float, fsync_min_
         warnings.append(
             f"Swap belegt ({mem['swap_used_mb']:.0f} MiB), aber ruhend (0 Seiten I/O in {probe_sec:.1f}s)"
         )
-    if therm.get("cpu_temp_c") is not None and therm["cpu_temp_c"] >= 85.0:
+    t_invalid, t_degraded = hygiene.thermal_gate(therm.get("cpu_temp_c"), therm.get("cpu_temp_c"))
+    issues.extend(t_invalid)
+    warnings.extend(t_degraded)
+    if therm.get("cpu_temp_c") is not None and therm["cpu_temp_c"] >= hygiene.THERMAL_PAUSE_C:
         warnings.append(f"CPU-Temperatur hoch ({therm['cpu_temp_c']:.1f} C) -> thermisches Cooldown nutzen")
+    issues.extend(hygiene.swap_gate(swap_act.get("swap_io_pages")))
+    warnings.extend(hygiene.turbo_gate(cpu.get("amd_boost"), cpu.get("intel_no_turbo")))
+    if not hygiene.turbo_writable():
+        warnings.append("Turbo-Schalter nicht beschreibbar (Boost/no_turbo nur pruefbar, nicht setzbar)")
+    warnings.extend(hygiene.swap_limit_gate(hygiene.cgroup_swap_max()))
     if disk_root.free / (2**30) < 15.0:
         warnings.append(
             f"nur {disk_root.free / (2**30):.1f} GiB frei auf {root}; target/debug ggf. bereinigen"

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib import hygiene  # noqa: E402
 from bench_lib import (  # noqa: E402
     E2E_BIN_CMD,
     E2E_CRATE,
@@ -194,6 +195,19 @@ def _write_outputs(
     write_atomic(outdir / "failures.md", sanitize_paths("\n".join(fails) + "\n", root))
 
 
+def hygiene_snapshot() -> dict:
+    """B-1071: Messhygiene-Zustand fuer den Bericht (Verify misst keine Zeiten, meldet aber DEGRADED)."""
+    def _flag(path: Path) -> Optional[bool]:
+        try:
+            return path.read_text().strip() == "1"
+        except OSError:
+            return None
+    amd = _flag(hygiene.AMD_BOOST_PATH)
+    nt = _flag(hygiene.INTEL_NO_TURBO_PATH)
+    degraded = hygiene.turbo_gate(amd, nt) + hygiene.swap_limit_gate(hygiene.cgroup_swap_max())
+    return {"klasse": "DEGRADED" if degraded else "CLEAN", "gruende": degraded}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Feingranularer Audit-, Static-, Fsync-, Stress- & Deep-Check-Runner")
     ap.add_argument("--root", default=".")
@@ -288,6 +302,7 @@ def main() -> int:
         "duration_min": 0.0,
         "stress_runner": stress_runner,
         "stress_fast_build": fast_build,
+        "hygiene": hygiene_snapshot(),
     }
     write_atomic(outdir / "env.txt", sanitize_paths(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", root))
 

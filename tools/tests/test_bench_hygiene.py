@@ -73,3 +73,20 @@ class ProfilThermikTest(unittest.TestCase):
 
     def test_aufgeweichtes_profil_ist_rot(self):
         self.assertTrue(hygiene.profile_thermal_conflicts(96.0, 102.0))
+
+
+class SwapLimitTest(unittest.TestCase):
+    def test_swap_limit_gate(self):
+        self.assertEqual(hygiene.swap_limit_gate("0"), [])
+        self.assertTrue(hygiene.swap_limit_gate("max"))  # rot: nicht begrenzt
+        self.assertTrue(hygiene.swap_limit_gate(None))
+
+    def test_cgroup_swap_max_liest_datei(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "a").mkdir()
+            (root / "a" / "memory.swap.max").write_text("0\n")
+            pc = root / "cg"
+            pc.write_text("0::/a\n")
+            self.assertEqual(hygiene.cgroup_swap_max(pc, root), "0")
+            self.assertIsNone(hygiene.cgroup_swap_max(root / "fehlt", root))

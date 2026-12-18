@@ -93,3 +93,25 @@ def cgroup_memory_current(cgroup_dir: Path) -> Optional[int]:
         return int((cgroup_dir / "memory.current").read_text().strip())
     except (OSError, ValueError):
         return None
+
+
+def cgroup_swap_max(proc_cgroup: Path = Path("/proc/self/cgroup"),
+                    root: Path = Path("/sys/fs/cgroup")) -> Optional[str]:
+    """Liest memory.swap.max der eigenen cgroup (v2); None = nicht lesbar."""
+    try:
+        for line in proc_cgroup.read_text().splitlines():
+            if line.startswith("0::"):
+                rel = line[3:].strip().lstrip("/")
+                return (root / rel / "memory.swap.max").read_text().strip()
+    except OSError:
+        return None
+    return None
+
+
+def swap_limit_gate(swap_max: Optional[str]) -> list[str]:
+    """DEGRADED-Gruende: MemorySwapMax=0 ist Pflicht; unlesbar gilt als nicht belegt."""
+    if swap_max is None:
+        return ["MemorySwapMax nicht lesbar (cgroup v2 memory.swap.max)"]
+    if swap_max != "0":
+        return [f"MemorySwapMax={swap_max} (erwartet 0; Start via setup_bench_env.sh)"]
+    return []
