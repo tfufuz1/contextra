@@ -57,3 +57,19 @@ class HygieneGateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProfilThermikTest(unittest.TestCase):
+    """B-1071: Profilgrenzen weichen die Hygiene-Grenzen 85/88 nicht auf."""
+
+    def test_alle_profile_halten_hygienegrenzen(self):
+        import bench_all
+        for name, prof in bench_all.PROFILES.items():
+            with self.subTest(profil=name):
+                self.assertEqual(
+                    hygiene.profile_thermal_conflicts(
+                        prof.get("thermal_pause_c", hygiene.THERMAL_PAUSE_C),
+                        prof.get("thermal_abort_c", hygiene.THERMAL_INVALID_C)), [])
+
+    def test_aufgeweichtes_profil_ist_rot(self):
+        self.assertTrue(hygiene.profile_thermal_conflicts(96.0, 102.0))

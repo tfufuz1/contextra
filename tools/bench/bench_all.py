@@ -82,7 +82,7 @@ except ImportError:
     tomllib = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bench_lib import testparse  # noqa: E402
+from bench_lib import hygiene, testparse  # noqa: E402
 from bench_lib import (  # noqa: E402
     E2E_BIN_CMD,
     E2E_CRATE,
@@ -132,9 +132,9 @@ _LAPTOP_PROFILE = dict(
     deep_granularity="target",
     prune_deep_targets=True,
     swap_thrash_limit=3000,
-    thermal_pause_c=88.0,
-    thermal_resume_c=79.0,
-    thermal_abort_c=98.5,
+    thermal_pause_c=hygiene.THERMAL_PAUSE_C,
+    thermal_resume_c=77.0,
+    thermal_abort_c=hygiene.THERMAL_INVALID_C,
 )
 PROFILES = {
     "smoke": dict(crit=["--warm-up-time", "0.3", "--measurement-time", "0.5", "--sample-size", "10"], repeat=1,
@@ -143,7 +143,7 @@ PROFILES = {
                   loom_preempt=2, loom_to=20, miri_to=20, san_to=20, seeds=2,
                   adaptive=False, fine_grained=True, bench_granularity="benchmark", stress_granularity="run",
                   deep_granularity="target", prune_deep_targets=True, swap_thrash_limit=3000,
-                  thermal_pause_c=90.0, thermal_resume_c=82.0, thermal_abort_c=99.5),
+                  thermal_pause_c=hygiene.THERMAL_PAUSE_C, thermal_resume_c=77.0, thermal_abort_c=hygiene.THERMAL_INVALID_C),
     "laptop": dict(_LAPTOP_PROFILE),
     "eco": dict(_LAPTOP_PROFILE),
     "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=3,
@@ -152,7 +152,7 @@ PROFILES = {
                      fuzz_rss_limit_mb=0, bench_to=3600, loom_preempt=3, loom_to=90, miri_to=90, san_to=90, seeds=16,
                      adaptive=True, fine_grained=False, bench_granularity="auto", stress_granularity="run",
                      deep_granularity="target", prune_deep_targets=False, swap_thrash_limit=0,
-                     thermal_pause_c=95.0, thermal_resume_c=86.0, thermal_abort_c=101.5),
+                     thermal_pause_c=hygiene.THERMAL_PAUSE_C, thermal_resume_c=77.0, thermal_abort_c=hygiene.THERMAL_INVALID_C),
     "max": dict(crit=["--warm-up-time", "3", "--measurement-time", "10", "--sample-size", "100"], repeat=5,
                 ladder=[(10_000, 2_000, 128), (20_000, 5_000, 768), (100_000, 10_000, 128),
                         (1_000_000, 100_000, 128)], stress_runs=6, core_stress_runs=6, stress_fast_build=False,
@@ -160,7 +160,7 @@ PROFILES = {
                 loom_preempt=4, loom_to=180, miri_to=180, san_to=180, seeds=32, adaptive=False,
                 fine_grained=False, bench_granularity="target", stress_granularity="run",
                 deep_granularity="target", prune_deep_targets=False, swap_thrash_limit=0,
-                thermal_pause_c=96.0, thermal_resume_c=87.0, thermal_abort_c=102.0),
+                thermal_pause_c=hygiene.THERMAL_PAUSE_C, thermal_resume_c=77.0, thermal_abort_c=hygiene.THERMAL_INVALID_C),
 }
 STRESS_FEATURES = ("fault-injection", "test-hooks", "inspect")  # zusaetzlich zu required-features der Test-Ziele
 MIN_FREE_GB = 8.0
@@ -953,9 +953,9 @@ class Ctx:
         self.prune_deep_targets = bool(getattr(args, "prune_deep_targets", self.prof.get("prune_deep_targets", False)))
         tp_arg = getattr(args, "thermal_pause_c", None)
         ta_arg = getattr(args, "thermal_abort_c", None)
-        self.thermal_pause_c = float(self.prof.get("thermal_pause_c", 95.0)) if tp_arg is None else float(tp_arg)
+        self.thermal_pause_c = float(self.prof.get("thermal_pause_c", hygiene.THERMAL_PAUSE_C)) if tp_arg is None else float(tp_arg)
         self.thermal_resume_c = float(self.prof.get("thermal_resume_c", max(70.0, self.thermal_pause_c - 9.0)))
-        self.thermal_abort_c = float(self.prof.get("thermal_abort_c", 101.5)) if ta_arg is None else float(ta_arg)
+        self.thermal_abort_c = float(self.prof.get("thermal_abort_c", hygiene.THERMAL_INVALID_C)) if ta_arg is None else float(ta_arg)
         self.stress_excluded: dict[str, set] = {}
         self.stress_feat_fail: dict[str, bool] = {}
         self.bench_bins: dict[str, dict] = {}
