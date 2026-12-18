@@ -339,6 +339,7 @@ impl Mfw5PipelineHandle {
             cancel: init.spawner.cancel_token(),
             reserve: Arc::clone(&init.reserve),
             prealloc_unsynced: false,
+            next_prewarmed: None,
             #[cfg(feature = "fault-injection")]
             faults: init.faults,
         };
@@ -673,6 +674,9 @@ fn decode_poison_code(code: u8) -> PoisonCauseKind {
     }
 }
 
+type PrewarmHandle =
+    tokio::task::JoinHandle<std::io::Result<(Arc<dyn contextra_ports::VfsFile>, u64)>>;
+
 struct WalWriterActorCtx {
     reserve: Arc<crate::lsm::reserve::EraseReserve>,
     /// Vorabfüllung ist seit dem letzten `fsync` gewachsen: der nächste braucht `sync_all`.
@@ -713,6 +717,9 @@ struct WalWriterActorCtx {
     mutation_floor: CommitSeq,
     gate: Arc<StoreGate>,
     io: crate::io_seam::StoreIo,
+    /// Hintergrund-Pre-Warming für das nächste WAL-Segment (`B-544`), eliminiert 1-MiB-Stalls
+    /// im Commit-Hotpath beim Segmentwechsel.
+    next_prewarmed: Option<(u32, PrewarmHandle)>,
     #[cfg(feature = "fault-injection")]
     faults: crate::wal::WalFaults,
 }
@@ -1034,8 +1041,36 @@ impl WalWriterActorCtx {
         })
     }
 
+    /// Startet im Hintergrund das Pre-Warming (Öffnen, 4-KiB-Prezero, `sync_all` + `sync_dir`)
+    /// für das nächste WAL-Segment, sobald das aktive Segment zur Hälfte gefüllt ist (`B-544`).
+    fn maybe_spawn_prewarm(&mut self) {
+        if self.durability_mode == DurabilityMode::MemoryOnly
+            || !self.header_written
+            || self.next_prewarmed.is_some()
+            || self.seg_offset < self.max_segment_bytes / 2
+            || self.is_poisoned()
+        {
+            return;
+        }
+        let Some(next_id) = self.seg_id.checked_add(1) else {
+            return;
+        };
+        let next_path = self.data_dir.join(format!("wal_{:06}.wal", next_id));
+        let target = WAL_PREZERO_CHUNK_BYTES.min(self.max_segment_bytes);
+        let io = self.io.clone();
+        let data_dir = self.data_dir.clone();
+        let handle = tokio::task::spawn_blocking(move || {
+            let file = open_segment(&io, &next_path).map_err(into_io)?;
+            prezero(file.as_ref(), 0, target)?;
+            crate::io_seam::sync_written(file.as_ref(), true)?;
+            io.vfs().sync_dir(&data_dir).map_err(into_io)?;
+            Ok((file, target))
+        });
+        self.next_prewarmed = Some((next_id, handle));
+    }
+
     /// Rotiert bei Segment-Größenlimit oder `frame_counter == u32::MAX` (`I-13`).
-    fn prepare_segment_rotation(&mut self) -> Option<PathBuf> {
+    async fn prepare_segment_rotation(&mut self) -> Option<PathBuf> {
         // Vorabgefüllt, aber ohne Header: weiterverwenden. Sonst bliebe hinter dem neuen
         // Segment ein unbeschriebenes zurück, das die Recovery als Korruption wertet.
         if !self.header_written && self.preallocated_len > 0 {
@@ -1074,6 +1109,15 @@ impl WalWriterActorCtx {
             }
         }
         self.seg_file = None;
+        if let Some((prewarm_id, handle)) = self.next_prewarmed.take() {
+            if prewarm_id == self.seg_id {
+                if let Ok(Ok((file, prealloc_len))) = handle.await {
+                    self.seg_file = Some(file);
+                    self.preallocated_len = prealloc_len;
+                    self.prealloc_unsynced = false;
+                }
+            }
+        }
         self.frame_counter = 0;
         self.rng.fill_bytes(&mut self.boot_random);
         old
@@ -1328,7 +1372,9 @@ fn is_delete_only(req: &CommitRequest) -> bool {
     }
 }
 const WAL_PREZERO_CHUNK_BYTES: u64 = 1024 * 1024;
-const WAL_ZERO_BUF_BYTES: usize = 64 * 1024;
+/// 4 KiB statt 64 KiB, damit unter Linux >= 6.16 (`ext4` Large Folios) kein 64-KiB-Folio
+/// je Commit als schmutzig abgerechnet wird (`B-544`, `D-208`).
+const WAL_ZERO_BUF_BYTES: usize = 4 * 1024;
 
 /// Steuerdaten für [`write_wal_batch`] (Fehlerinjektion und `fsync`-Bedarf).
 struct WalBatchWrite {
@@ -1514,6 +1560,21 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
 
         match first {
             WriterCmd::Shutdown { reply } => {
+                if let Some((prewarm_id, handle)) = ctx.next_prewarmed.take() {
+                    if let Ok(Ok((file, _))) = handle.await {
+                        drop(file);
+                        if prewarm_id != ctx.seg_id || !ctx.header_written {
+                            let prewarm_path =
+                                ctx.data_dir.join(format!("wal_{:06}.wal", prewarm_id));
+                            if let Err(e) = ctx.io.vfs().remove_file(&prewarm_path) {
+                                tracing::warn!(
+                                    error = %e,
+                                    "ungenutztes Pre-Warm-Segment beim Shutdown nicht entfernbar"
+                                );
+                            }
+                        }
+                    }
+                }
                 let (a_tx, a_rx) = oneshot::channel();
                 // Ist der Applier schon beendet, liefert `a_rx` sofort `Err` und damit `Ok(())`.
                 let res = match ctx
@@ -1582,7 +1643,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     }
                 };
                 let sealed = if ctx.durability_mode != DurabilityMode::MemoryOnly {
-                    ctx.prepare_segment_rotation()
+                    ctx.prepare_segment_rotation().await
                 } else {
                     None
                 };
@@ -1659,7 +1720,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         || u32::try_from(group.len())
                             .map_or(true, |n| ctx.frame_counter.checked_add(n).is_none()))
                 {
-                    let _ = ctx.prepare_segment_rotation();
+                    drop(ctx.prepare_segment_rotation().await);
                 }
 
                 // Platz vor jeder Zustandsänderung sichern (`D-176`); die Schranke liegt
@@ -1910,6 +1971,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     ctx.seg_offset = working_offset;
                     ctx.prev_tag = working_tag;
                     ctx.frame_counter = working_counter;
+                    ctx.maybe_spawn_prewarm();
 
                     #[cfg(feature = "fault-injection")]
                     if ctx.faults.take_drop_after_sync() {
