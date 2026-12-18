@@ -34,6 +34,8 @@ pub(crate) async fn ingest_and_delete(s: &LsmStorage) -> CatalogColId {
         .submit_commit(CommitRequest::CreateCollection {
             tenant: tenant(),
             name: CollectionName::try_new("docs").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");

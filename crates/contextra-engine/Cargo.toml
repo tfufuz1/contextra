@@ -119,6 +119,10 @@ name = "loom_vis_table"
 path = "tests/loom_vis_table.rs"
 
 [[test]]
+name = "loom_cutover_snapshot"
+path = "tests/loom_cutover_snapshot.rs"
+
+[[test]]
 name = "relation_erasure_conformance"
 path = "tests/relation_erasure_conformance.rs"
 

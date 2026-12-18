@@ -47,6 +47,8 @@ async fn seed(s: &LsmStorage) {
         CommitRequest::CreateCollection {
             tenant: tenant(),
             name: CollectionName::try_new("docs").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         },
     )
     .await;

@@ -200,6 +200,25 @@ impl KernelTable {
                 table.cosine_f32 = neon::cosine_distance_neon;
                 table.euclidean_f32 = neon::euclidean_distance_neon;
                 table.dot_f32 = neon::dot_product_neon;
+                table.selection.f32_bytes_backend = "neon";
+                table.cosine_f32_bytes = neon::cosine_distance_f32_bytes_neon;
+                table.euclidean_f32_bytes = neon::euclidean_distance_f32_bytes_neon;
+                table.dot_f32_bytes = neon::dot_product_f32_bytes_neon;
+                if std::arch::is_aarch64_feature_detected!("dotprod") {
+                    table.selection.u8_dot_backend = "neon-dotprod";
+                    table.selection.u8_euc_backend = "neon-dotprod";
+                    table.selection.u8_cos_backend = "neon-dotprod";
+                    table.dot_u8 = neon::dot_product_u8_neon_dotprod;
+                    table.euclidean_sq_u8 = neon::euclidean_distance_sq_u8_neon_dotprod;
+                    table.cosine_parts_u8 = neon::cosine_similarity_parts_u8_neon_dotprod;
+                } else {
+                    table.selection.u8_dot_backend = "neon";
+                    table.selection.u8_euc_backend = "neon";
+                    table.selection.u8_cos_backend = "neon";
+                    table.dot_u8 = neon::dot_product_u8_neon;
+                    table.euclidean_sq_u8 = neon::euclidean_distance_sq_u8_neon;
+                    table.cosine_parts_u8 = neon::cosine_similarity_parts_u8_neon;
+                }
                 Ok(table)
             }
             _ => Err(SimdError::InvalidInput(

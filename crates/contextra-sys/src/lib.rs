@@ -36,6 +36,7 @@
 
 pub mod acl_win32;
 pub mod boot;
+pub mod counting_alloc;
 pub mod dir;
 pub mod direct_io;
 pub mod dirlock;

@@ -306,7 +306,12 @@ proptest! {
                 .map(ChunkSlot)
                 .collect();
             let points = col
-                .build_points_scope(col.storage.pin_current(), &principal, opts, &slots)
+                .build_points_scope(
+                    col.acquire_consistent_snapshot().unwrap(),
+                    &principal,
+                    opts,
+                    &slots,
+                )
                 .unwrap();
 
             let wanted: roaring::RoaringBitmap = slots.iter().map(|s| s.0).collect();
@@ -315,4 +320,133 @@ proptest! {
             Ok(())
         })?;
     }
+}
+
+/// B-714: 1 Cutover zwischen Pin und Sicht → 0 Retries (Zähler == 0) und `previous` wird genutzt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cutover_einzel_nutzt_previous_ohne_retry() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d0", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+
+    let c = col.clone();
+    let rt = tokio::runtime::Handle::current();
+    let (seq_before, retries) = tokio::task::spawn_blocking(move || {
+        let head_before = c.storage.pin_current().commit_seq();
+        let inner = c.clone();
+        super::pin_view_hook::set(move || {
+            assert!(rt.block_on(inner.compact_now()).unwrap(), "kein Cutover");
+        });
+        let snap = c.acquire_consistent_snapshot().unwrap();
+        let retries = super::snapshot_retry_hook::last();
+        assert_eq!(
+            snap.pin.commit_seq(),
+            head_before,
+            "Pin-Sequenz darf bei 1 Cutover nicht springen"
+        );
+        assert_eq!(
+            snap.view.gen,
+            contextra_types::GenerationId(0),
+            "1 Cutover muss deterministisch previous (Gen 0) wählen"
+        );
+        (snap.pin.commit_seq(), retries)
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(retries, 0, "1 Cutover darf 0 Retries verursachen");
+    assert!(seq_before.as_u64() > 0);
+}
+
+/// B-714: ≥ 2 überlappende Cutover zwischen Pin und Sicht → deterministischer Retry;
+/// > MAX_CUTOVER_RETRIES (64) → `Err(ContextraError::Conflict)`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cutover_ueberlappend_retry_und_limit_conflict() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d0", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+
+    // Fall 1: genau 2 überlappende Cutover beim ersten Versuch → genau 1 Retry, danach Erfolg.
+    let c = col.clone();
+    let rt = tokio::runtime::Handle::current();
+    let retries = tokio::task::spawn_blocking(move || {
+        let inner = c.clone();
+        super::pin_view_hook::set(move || {
+            assert!(rt.block_on(inner.compact_now()).unwrap(), "Cutover 1");
+            assert!(rt.block_on(inner.compact_now()).unwrap(), "Cutover 2");
+        });
+        let snap = c.acquire_consistent_snapshot().unwrap();
+        assert_eq!(snap.view.gen, contextra_types::GenerationId(2));
+        super::snapshot_retry_hook::last()
+    })
+    .await
+    .unwrap();
+    assert_eq!(retries, 1, "2 überlappende Cutover müssen genau 1 Retry auslösen");
+
+    // Fall 2: dauerhaft ≥ 2 überlappende Cutover > MAX_CUTOVER_RETRIES = 64 → Err(Conflict).
+    let slot_cell = col.scope_view_slot();
+    let res = crate::apply::view_slot::acquire_consistent_snapshot_with(
+        &slot_cell,
+        || {
+            let pin = col.storage.pin_current();
+            // Simuliere bei jedem Versuch einen doppelten Cutover vorwärts, sodass pin < prev.cutover_seq().
+            let next_seq = contextra_types::CommitSeq::from_wire(
+                slot_cell.current().cutover_seq().as_u64() + 10,
+            );
+            let v1 = std::sync::Arc::new(crate::apply::views::CollectionView::with_cutover_seq(
+                col.tenant,
+                col.col,
+                contextra_types::GenerationId(10),
+                next_seq,
+            ));
+            let v2 = std::sync::Arc::new(crate::apply::views::CollectionView::with_cutover_seq(
+                col.tenant,
+                col.col,
+                contextra_types::GenerationId(11),
+                contextra_types::CommitSeq::from_wire(next_seq.as_u64() + 1),
+            ));
+            slot_cell.publish_cutover(v1);
+            slot_cell.publish_cutover(v2);
+            Ok(pin)
+        },
+        crate::apply::view_slot::MAX_CUTOVER_RETRIES,
+    );
+    let Err(err) = res else {
+        panic!("erwartet Conflict nach > MAX_CUTOVER_RETRIES");
+    };
+    assert!(
+        matches!(err, ContextraError::Conflict(_)),
+        "erwartet Conflict nach > MAX_CUTOVER_RETRIES, erhalten: {err:?}"
+    );
+}
+
+/// B-714: `get()` bleibt bei einem Cutover zwischen Pin und Sicht konsistent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn get_bleibt_bei_cutover_konsistent() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d0", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let k = DocKey::try_new(b"d0".to_vec()).unwrap();
+    let principal = Principal::for_tenant(TenantId::SYSTEM);
+    let opts = ScopeOpts {
+        exclude_tainted: false,
+    };
+
+    let c = col.clone();
+    super::pin_view_hook::set(move || {
+        // Trigger Cutover synchron über den Handle aus einem eigenen Thread.
+        let rt = tokio::runtime::Handle::current();
+        let inner = c.clone();
+        std::thread::spawn(move || {
+            assert!(rt.block_on(inner.compact_now()).unwrap());
+        })
+        .join()
+        .unwrap();
+    });
+
+    let loaded = col.get(&k, &principal, opts).await.unwrap();
+    assert_eq!(loaded.chunks.len(), 1);
 }

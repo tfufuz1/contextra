@@ -15,6 +15,7 @@ use contextra_store::txn::SnapshotGuard;
 use contextra_types::{ChunkSlot, CommitSeq, FilterExpr, Result, TenantId};
 use roaring::RoaringBitmap;
 
+use crate::apply::view_slot::{ConsistentSnapshot, PrevPinGuard};
 use crate::apply::views::{CollectionView, ReaderGuard};
 use crate::erasure::ErasureGate;
 
@@ -74,20 +75,25 @@ pub struct QueryScope {
     pub(crate) _pin: SnapshotGuard,
     /// Hält die Postings dieses Lesestands.
     _reader: ReaderGuard,
+    /// Hält `ViewSlot::previous`, solange ein Pin `< current.cutover_seq()` aktiv ist (`B-714`).
+    _prev_guard: Option<PrevPinGuard<CollectionView>>,
 }
 
 impl QueryScope {
-    /// Baut einen `QueryScope` aus einem `SnapshotGuard`, der fixierten `CollectionView`,
-    /// einem optionalen Metadaten-Filter-Bitmap, dem `Principal`, dem `ErasureGate` und
-    /// den `ScopeOpts`.
+    /// Baut einen `QueryScope` aus einem [`ConsistentSnapshot`], einem optionalen
+    /// Metadaten-Filter, dem `Principal`, dem `ErasureGate` und den `ScopeOpts`.
     pub(crate) fn build(
-        pin: SnapshotGuard,
-        view: Arc<CollectionView>,
+        snapshot: ConsistentSnapshot<SnapshotGuard, CollectionView>,
         filter: Option<&FilterExpr>,
         principal: &Principal,
         gate: Arc<ErasureGate>,
         opts: ScopeOpts,
     ) -> Result<Self> {
+        let ConsistentSnapshot {
+            pin,
+            view,
+            _prev_guard,
+        } = snapshot;
         pin.check_valid()?;
         let seq = pin.commit_seq();
         let reader = view.enter(seq);
@@ -99,7 +105,14 @@ impl QueryScope {
         // 2. Zugriffsregeln (gemeinsam mit `build_points`).
         let allowed = apply_rules(&view, principal, &gate, opts, filter, visible);
         Ok(Self::assemble(
-            pin, reader, view, gate, principal, opts, allowed,
+            pin,
+            reader,
+            _prev_guard,
+            view,
+            gate,
+            principal,
+            opts,
+            allowed,
         ))
     }
 
@@ -107,13 +120,17 @@ impl QueryScope {
     /// der Zahl der Slots ab, nicht von der Größe der Collection. Das Ergebnis gleicht
     /// `build(..).allowed ∩ slots` ohne Metadatenfilter.
     pub(crate) fn build_points(
-        pin: SnapshotGuard,
-        view: Arc<CollectionView>,
+        snapshot: ConsistentSnapshot<SnapshotGuard, CollectionView>,
         principal: &Principal,
         gate: Arc<ErasureGate>,
         opts: ScopeOpts,
         slots: &[ChunkSlot],
     ) -> Result<Self> {
+        let ConsistentSnapshot {
+            pin,
+            view,
+            _prev_guard,
+        } = snapshot;
         pin.check_valid()?;
         let seq = pin.commit_seq();
         let reader = view.enter(seq);
@@ -127,13 +144,22 @@ impl QueryScope {
 
         let allowed = apply_rules(&view, principal, &gate, opts, None, visible);
         Ok(Self::assemble(
-            pin, reader, view, gate, principal, opts, allowed,
+            pin,
+            reader,
+            _prev_guard,
+            view,
+            gate,
+            principal,
+            opts,
+            allowed,
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn assemble(
         pin: SnapshotGuard,
         reader: ReaderGuard,
+        prev_guard: Option<PrevPinGuard<CollectionView>>,
         view: Arc<CollectionView>,
         gate: Arc<ErasureGate>,
         principal: &Principal,
@@ -150,6 +176,7 @@ impl QueryScope {
             principal: principal.clone(),
             _pin: pin,
             _reader: reader,
+            _prev_guard: prev_guard,
         }
     }
 

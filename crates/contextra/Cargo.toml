@@ -24,6 +24,8 @@ zeroize = { version = "1.8.2", features = ["zeroize_derive"] }
 [dev-dependencies]
 tokio = { workspace = true }
 tempfile = { workspace = true }
+# Zählender Allokator für `tests/ps_speicher_alloc.rs` (`B-904`, Unsafe-Insel).
+contextra-sys = { workspace = true }
 
 [features]
 default = ["http-embeddings"]
@@ -40,6 +42,10 @@ path = "tests/ps_kernfehler.rs"
 [[test]]
 name = "ps_speicher"
 path = "tests/ps_speicher.rs"
+
+[[test]]
+name = "ps_speicher_alloc"
+path = "tests/ps_speicher_alloc.rs"
 
 [[test]]
 name = "ps_ingest"

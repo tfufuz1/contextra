@@ -770,12 +770,31 @@ impl WalWriterActorCtx {
             Ok(())
         };
         match req {
-            CommitRequest::CreateCollection { tenant, name } => {
+            CommitRequest::CreateCollection {
+                tenant,
+                name,
+                expected_dim,
+                fingerprint_bytes,
+            } => {
+                // Beide Felder oder keins (`B-55`): sonst entstünde die Collection ohne
+                // vollständige Bindung.
+                let binding = match (expected_dim, fingerprint_bytes) {
+                    (None, None) => None,
+                    (Some(dim), Some(fp)) => Some((dim, Bytes::from(fp))),
+                    _ => {
+                        return Err(ContextraError::invalid_input(
+                            "CreateCollection needs expected_dim and fingerprint_bytes together",
+                        ));
+                    }
+                };
                 let id = match txn.state().col_id(tenant, &name) {
                     Some(existing) => existing,
                     None => txn.state().next_col_id(tenant)?,
                 };
                 push(&mut txn, catalog_put(tenant, &name, id))?;
+                if let Some((dim, fp)) = binding {
+                    bind_fingerprint(&mut txn, &mut push, tenant, id, dim, fp)?;
+                }
             }
             CommitRequest::BindFingerprint {
                 tenant,
@@ -783,42 +802,7 @@ impl WalWriterActorCtx {
                 dim,
                 fingerprint_bytes,
             } => {
-                let meta = txn
-                    .state()
-                    .col(tenant, col)
-                    .ok_or_else(|| col_not_found(tenant, col))?;
-                if dim == 0 {
-                    return Err(ContextraError::invalid_input(
-                        "embedding dimension must be > 0",
-                    ));
-                }
-                match &meta.fingerprint {
-                    Some((stored_dim, stored_fp))
-                        if *stored_dim != dim || *stored_fp != fingerprint_bytes =>
-                    {
-                        return Err(ContextraError::ModelMismatch(Box::new(
-                            ModelMismatchDetail {
-                                collection: format!("t:{}:c:{}", tenant.as_u64(), col.as_u32()),
-                                stored: format!("dim={stored_dim},len={}", stored_fp.len()),
-                                offered: format!("dim={dim},len={}", fingerprint_bytes.len()),
-                            },
-                        )));
-                    }
-                    // Idempotent identischer Fingerprint: keine erneute Mutation nötig.
-                    Some(_) => {}
-                    None => {
-                        let mut val = Vec::with_capacity(4 + fingerprint_bytes.len());
-                        val.extend_from_slice(&dim.to_le_bytes());
-                        val.extend_from_slice(&fingerprint_bytes);
-                        push(
-                            &mut txn,
-                            WalOp::KvPut {
-                                key: fingerprint_key(tenant, col),
-                                value: Bytes::from(val),
-                            },
-                        )?;
-                    }
-                }
+                bind_fingerprint(&mut txn, &mut push, tenant, col, dim, fingerprint_bytes)?;
             }
             CommitRequest::CompactCutover {
                 tenant,
@@ -1345,6 +1329,59 @@ fn split_decimal(bytes: &[u8]) -> Option<(u64, &[u8])> {
     Some((num, bytes.get(end + 1..)?))
 }
 
+/// Gemeinsame Bindungslogik von `BindFingerprint` und `CreateCollection` (`B-55`).
+///
+/// Erste Bindung: `KvPut(fingerprint_key)` in dieselbe `txn`/`ops`-Folge, damit der
+/// Aufrufer sie zusammen mit weiteren Operationen in einem `MFW5`-Frame schreibt.
+/// Identische Bindung: idempotent ohne Mutation. Abweichende Bindung: `ModelMismatch`;
+/// der Aufrufer verwirft die `txn` (Rollback), es entsteht keine Mutation.
+fn bind_fingerprint<F>(
+    txn: &mut CatalogTxn<'_>,
+    push: &mut F,
+    tenant: TenantId,
+    col: CatalogColId,
+    dim: u32,
+    fingerprint_bytes: Bytes,
+) -> Result<()>
+where
+    F: FnMut(&mut CatalogTxn<'_>, WalOp) -> Result<()>,
+{
+    let meta = txn
+        .state()
+        .col(tenant, col)
+        .ok_or_else(|| col_not_found(tenant, col))?;
+    if dim == 0 {
+        return Err(ContextraError::invalid_input(
+            "embedding dimension must be > 0",
+        ));
+    }
+    match &meta.fingerprint {
+        Some((stored_dim, stored_fp)) if *stored_dim != dim || *stored_fp != fingerprint_bytes => {
+            Err(ContextraError::ModelMismatch(Box::new(
+                ModelMismatchDetail {
+                    collection: format!("t:{}:c:{}", tenant.as_u64(), col.as_u32()),
+                    stored: format!("dim={stored_dim},len={}", stored_fp.len()),
+                    offered: format!("dim={dim},len={}", fingerprint_bytes.len()),
+                },
+            )))
+        }
+        // Idempotent identischer Fingerprint: keine erneute Mutation nötig.
+        Some(_) => Ok(()),
+        None => {
+            let mut val = Vec::with_capacity(4 + fingerprint_bytes.len());
+            val.extend_from_slice(&dim.to_le_bytes());
+            val.extend_from_slice(&fingerprint_bytes);
+            push(
+                txn,
+                WalOp::KvPut {
+                    key: fingerprint_key(tenant, col),
+                    value: Bytes::from(val),
+                },
+            )
+        }
+    }
+}
+
 fn col_not_found(tenant: TenantId, col: CatalogColId) -> ContextraError {
     ContextraError::NotFound(
         format!(
@@ -1486,7 +1523,11 @@ fn write_wal_batch(
 
 fn estimate_request_bytes(req: &CommitRequest) -> u64 {
     match req {
-        CommitRequest::CreateCollection { name, .. } => (64 + name.as_str().len()) as u64,
+        CommitRequest::CreateCollection {
+            name,
+            fingerprint_bytes,
+            ..
+        } => (64 + name.as_str().len() + fingerprint_bytes.as_ref().map_or(0, Vec::len)) as u64,
         CommitRequest::BindFingerprint {
             fingerprint_bytes, ..
         } => (64 + fingerprint_bytes.len()) as u64,
@@ -2296,10 +2337,14 @@ mod tests {
             handle.submit(CommitRequest::CreateCollection {
                 tenant: t,
                 name: col_name.clone(),
+                expected_dim: None,
+                fingerprint_bytes: None,
             }),
             handle.submit(CommitRequest::CreateCollection {
                 tenant: t,
                 name: col_name,
+                expected_dim: None,
+                fingerprint_bytes: None,
             }),
         );
         assert!(matches!(o1, CommitOutcome::Committed(_)));
@@ -2678,6 +2723,8 @@ mod tests {
             .submit(CommitRequest::CreateCollection {
                 tenant,
                 name: contextra_types::CollectionName::try_new("docs").unwrap(),
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await;
         assert!(matches!(create, CommitOutcome::Committed(_)));
@@ -2836,6 +2883,8 @@ mod tests {
             .submit(CommitRequest::CreateCollection {
                 tenant: t,
                 name: contextra_types::CollectionName::try_new("gen_test").unwrap(),
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await;
         assert!(matches!(r_col, CommitOutcome::Committed(_)), "{r_col:?}");

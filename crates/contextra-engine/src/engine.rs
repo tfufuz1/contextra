@@ -230,28 +230,21 @@ impl Engine {
                 )));
             }
         }
+        // Ein einziger Commit: Katalogeintrag und Bindung landen im selben WAL-Frame
+        // (`B-55`). Bei `expected_dim == 0` gibt es keine Bindung.
+        let bind = expected_dim > 0;
         self.storage
             .submit_commit(CommitRequest::CreateCollection {
                 tenant,
                 name: name.clone(),
+                expected_dim: bind.then_some(expected_dim),
+                fingerprint_bytes: bind.then(|| fingerprint.to_vec()),
             })
             .await
             .into_result()?;
         let col = self.read_col_id(tenant, &name).await?.ok_or_else(|| {
             ContextraError::Internal("catalog entry missing after CreateCollection".into())
         })?;
-
-        if expected_dim > 0 {
-            self.storage
-                .submit_commit(CommitRequest::BindFingerprint {
-                    tenant,
-                    col,
-                    dim: expected_dim,
-                    fingerprint_bytes: Bytes::copy_from_slice(fingerprint),
-                })
-                .await
-                .into_result()?;
-        }
         Ok(self.handle(tenant, col, name, expected_dim))
     }
 

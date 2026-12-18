@@ -93,6 +93,8 @@ pub(super) async fn setup_collection(store: &LsmStorage) {
         .submit_commit(CommitRequest::CreateCollection {
             tenant: TenantId::SYSTEM,
             name: CollectionName::try_new("merge_test").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(matches!(c, CommitOutcome::Committed(_)), "{c:?}");

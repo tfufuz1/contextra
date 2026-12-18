@@ -248,6 +248,8 @@ async fn setup_p6_variant(variant: P6Variant, dir: &Path) -> (BTreeMap<u64, usiz
         .submit_commit(CommitRequest::CreateCollection {
             tenant: TenantId::SYSTEM,
             name: CollectionName::try_new("p6").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(matches!(c, CommitOutcome::Committed(_)), "{c:?}");

@@ -29,6 +29,8 @@ async fn proof_concurrent_flush_and_truncate_no_panic() {
         .submit_commit(CommitRequest::CreateCollection {
             tenant: TenantId::SYSTEM,
             name: col_name,
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(matches!(create, CommitOutcome::Committed(_)), "{create:?}");

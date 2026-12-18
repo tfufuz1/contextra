@@ -27,9 +27,9 @@ enum Cascade {
 impl CollectionHandle {
     fn relation_scope(&self, principal: &Principal, opts: ScopeOpts) -> Result<QueryScope> {
         self.ensure_open()?;
+        let snapshot = self.acquire_consistent_snapshot()?;
         QueryScope::build(
-            self.storage.pin_current(),
-            self.scope_view(),
+            snapshot,
             None,
             principal,
             std::sync::Arc::clone(&self.erasure_gate),

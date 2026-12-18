@@ -152,12 +152,20 @@ pub enum CommitRequest {
         /// Operationen des Commits.
         ops: Vec<StagedOp>,
     },
-    /// Atomare Collection-Anlage im Aktor-Katalog (`D-97` Nr. 1).
+    /// Atomare Collection-Anlage im Aktor-Katalog (`D-97` Nr. 1) samt optionaler
+    /// Fingerprint-Bindung in demselben Frame (`B-55`, `D-208` §3.1).
+    ///
+    /// `expected_dim` und `fingerprint_bytes` sind entweder beide `Some` (Dimension > 0)
+    /// oder beide `None` (Collection ohne Vektorsicht); alles andere ist `InvalidInput`.
     CreateCollection {
         /// Mandant.
         tenant: TenantId,
         /// Validierter Collection-Name.
         name: CollectionName,
+        /// Erwartete Dimension der Bindung.
+        expected_dim: Option<u32>,
+        /// Serialisierter Fingerprint der Bindung.
+        fingerprint_bytes: Option<Vec<u8>>,
     },
     /// Atomare erstmalige Fingerprint-Bindung im Aktor (`D-97` Nr. 1).
     BindFingerprint {

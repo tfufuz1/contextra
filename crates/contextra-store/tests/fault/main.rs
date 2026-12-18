@@ -13,6 +13,7 @@
 #![allow(dead_code, unused_imports)]
 
 mod commit_core_batch_rollback;
+mod create_collection_atomic;
 mod disk_full_during_write;
 mod durability_outcome_typed;
 mod gen_cutover;

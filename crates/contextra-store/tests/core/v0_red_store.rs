@@ -77,6 +77,8 @@ async fn t_13_restart_equivalence_after_abrupt_drop() {
             .submit_commit(CommitRequest::CreateCollection {
                 tenant: TenantId::SYSTEM,
                 name,
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await;
         assert!(matches!(c, CommitOutcome::Committed(_)), "{c:?}");
@@ -140,6 +142,8 @@ async fn restart_without_rebuild() {
             .submit_commit(CommitRequest::CreateCollection {
                 tenant: TenantId::SYSTEM,
                 name,
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await;
         assert!(matches!(c, CommitOutcome::Committed(_)), "{c:?}");

@@ -61,6 +61,8 @@ async fn accept_lehnt_manifestschluessel_einer_aktiven_quelle_ab() {
         .submit_commit(CommitRequest::CreateCollection {
             tenant: tenant(),
             name: CollectionName::try_new("docs").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(

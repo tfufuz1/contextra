@@ -7,6 +7,7 @@
 #[cfg(test)]
 mod cutover_tests;
 pub(crate) mod metadata;
+pub(crate) mod view_slot;
 pub(crate) mod views;
 pub(crate) mod vis_table;
 
@@ -21,11 +22,13 @@ use roaring::RoaringBitmap;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use view_slot::{SyncArc, ViewSlotCell};
 use views::{CollectionView, TextView};
 
 /// Engine-Applier, der alle dauerhaften WAL-Batches in die RAM-Sichten übernimmt.
 pub struct EngineApplier {
-    views: RwLock<BTreeMap<(TenantId, CatalogColId), Arc<CollectionView>>>,
+    /// Katalog der Collection-Slots (Lock-Rang 1 vor `ViewSlotCell::inner`, `SPEC §4 R-5`).
+    views: RwLock<BTreeMap<(TenantId, CatalogColId), SyncArc<ViewSlotCell<CollectionView>>>>,
     applied_seq: AtomicU64,
 }
 
@@ -57,9 +60,18 @@ impl EngineApplier {
         CommitSeq::from_wire(self.applied_seq.load(Ordering::Acquire))
     }
 
+    /// Liefert den [`ViewSlotCell`] einer Collection (kurzer Read-Lock).
+    pub(crate) fn view_slot(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+    ) -> Option<SyncArc<ViewSlotCell<CollectionView>>> {
+        self.views.read().get(&(tenant, col)).map(SyncArc::clone)
+    }
+
     /// Liefert die aktuelle [`CollectionView`] einer Collection (kurzer Read-Lock).
     pub(crate) fn view(&self, tenant: TenantId, col: CatalogColId) -> Option<Arc<CollectionView>> {
-        self.views.read().get(&(tenant, col)).cloned()
+        self.view_slot(tenant, col).map(|slot| slot.current())
     }
 
     /// Lädt Manifeste, ACL- und Taint-Bitmaps einer Collection aus dem KV-Bestand neu.
@@ -99,28 +111,39 @@ impl EngineApplier {
         self.views.read().keys().copied().collect()
     }
 
+    pub(crate) fn get_or_create_view_slot(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+    ) -> SyncArc<ViewSlotCell<CollectionView>> {
+        {
+            let guard = self.views.read();
+            if let Some(existing) = guard.get(&(tenant, col)) {
+                if existing.current().gen == gen {
+                    return SyncArc::clone(existing);
+                }
+            }
+        }
+        let mut guard = self.views.write();
+        let slot = guard.entry((tenant, col)).or_insert_with(|| {
+            SyncArc::new(ViewSlotCell::new(Arc::new(CollectionView::new(
+                tenant, col, gen,
+            ))))
+        });
+        if slot.current().gen != gen {
+            slot.replace_current(Arc::new(CollectionView::new(tenant, col, gen)));
+        }
+        SyncArc::clone(slot)
+    }
+
     pub(crate) fn get_or_create_view(
         &self,
         tenant: TenantId,
         col: CatalogColId,
         gen: GenerationId,
     ) -> Arc<CollectionView> {
-        {
-            let guard = self.views.read();
-            if let Some(existing) = guard.get(&(tenant, col)) {
-                if existing.gen == gen {
-                    return Arc::clone(existing);
-                }
-            }
-        }
-        let mut guard = self.views.write();
-        let entry = guard
-            .entry((tenant, col))
-            .or_insert_with(|| Arc::new(CollectionView::new(tenant, col, gen)));
-        if entry.gen != gen {
-            *entry = Arc::new(CollectionView::new(tenant, col, gen));
-        }
-        Arc::clone(entry)
+        self.get_or_create_view_slot(tenant, col, gen).current()
     }
 }
 
@@ -166,11 +189,12 @@ impl EngineApplier {
             }
         }
         for ((tenant, col), (gen, manifests)) in targets {
-            let Some(old) = self.view(tenant, col) else {
+            let Some(slot) = self.view_slot(tenant, col) else {
                 continue;
             };
+            let old = slot.current();
             let new = Arc::new(rekey_view(&old, gen, &manifests, seq)?);
-            self.views.write().insert((tenant, col), new);
+            slot.publish_cutover(new);
         }
         Ok(())
     }
@@ -186,7 +210,7 @@ fn rekey_view(
     manifests: &[(DocKey, DocumentManifest)],
     seq: CommitSeq,
 ) -> std::result::Result<CollectionView, ApplyInvariantViolation> {
-    let new = CollectionView::new(old.tenant, old.col, gen);
+    let new = CollectionView::with_cutover_seq(old.tenant, old.col, gen, seq);
     let old_st = old.state.read();
     {
         let mut st = new.state.write();
@@ -414,14 +438,16 @@ impl CommitApplier for EngineApplier {
 
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
         self.ensure_applied(seq)?;
-        let views: Vec<Arc<CollectionView>> = self.views.read().values().cloned().collect();
+        let views: Vec<Arc<CollectionView>> =
+            self.views.read().values().map(|s| s.current()).collect();
         let collections = views.into_iter().map(|v| v.freeze(seq, None)).collect();
         Ok(FrozenViews { seq, collections })
     }
 
     fn freeze_delta(&self, since: CommitSeq, seq: CommitSeq) -> Result<FrozenViews> {
         self.ensure_applied(seq)?;
-        let views: Vec<Arc<CollectionView>> = self.views.read().values().cloned().collect();
+        let views: Vec<Arc<CollectionView>> =
+            self.views.read().values().map(|s| s.current()).collect();
         let collections = views
             .into_iter()
             .map(|v| v.freeze(seq, Some(since)))

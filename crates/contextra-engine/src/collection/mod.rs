@@ -347,11 +347,9 @@ impl CollectionHandle {
     ) -> Result<LoadedDocument> {
         self.ensure_open()?;
         self.check_tenant(principal)?;
-        // Pin zuerst, dann Manifest am Stand des Pins, dann Punktprüfung (`B-704`): kein
-        // Aufbau der Sichtbarkeit der ganzen Collection auf dem Executor.
-        let pin = self.storage.pin_current();
-        pin.check_valid()?;
-        let seq = pin.commit_seq();
+        // Konsistenter Snapshot aus Pin und Sicht (`B-714`, `INV-CUTOVER-1`): kein Lock über `.await`.
+        let snapshot = self.acquire_consistent_snapshot()?;
+        let seq = snapshot.pin.commit_seq();
 
         // Manifest am Snapshot des Pins lesen, nicht aus der Sicht: Die Sicht trägt evtl.
         // schon das Manifest eines späteren Commits, dessen neue Slots unter `seq`
@@ -369,7 +367,7 @@ impl CollectionHandle {
         if !principal.allows(&manifest.acl_labels) {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         }
-        let scope = self.build_points_scope(pin, principal, opts, &manifest.chunk_slots)?;
+        let scope = self.build_points_scope(snapshot, principal, opts, &manifest.chunk_slots)?;
         scope.check_not_expired()?;
 
         let visible_slots: Vec<ChunkSlot> = manifest
@@ -460,9 +458,9 @@ impl CollectionHandle {
     ) -> Result<ExplainResponse> {
         self.ensure_open()?;
         self.check_tenant(principal)?;
-        let (pin, view) = self.pin_with_view();
+        let snapshot = self.acquire_consistent_snapshot()?;
         let manifest = {
-            let state = view.state.read();
+            let state = snapshot.view.state.read();
             state.manifests.get(doc_key).cloned()
         };
         let Some(manifest) = manifest else {
@@ -471,7 +469,7 @@ impl CollectionHandle {
         if !principal.allows(&manifest.acl_labels) {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         }
-        let scope = self.build_points_scope(pin, principal, opts, &manifest.chunk_slots)?;
+        let scope = self.build_points_scope(snapshot, principal, opts, &manifest.chunk_slots)?;
         scope.check_not_expired()?;
 
         let visible_slots: Vec<ChunkSlot> = manifest
@@ -823,10 +821,9 @@ impl CollectionHandle {
         // I-ENG-9: Der Handle besitzt den Mandanten; ein fremder Principal sieht nichts
         // und erfährt auch nicht, ob die Collection existiert (`EN-2`).
         self.check_tenant(principal)?;
-        let (pin, view) = self.pin_with_view();
+        let snapshot = self.acquire_consistent_snapshot()?;
         QueryScope::build(
-            pin,
-            view,
+            snapshot,
             filter,
             principal,
             Arc::clone(&self.erasure_gate),
@@ -834,24 +831,37 @@ impl CollectionHandle {
         )
     }
 
-    /// Pin und Sicht aus demselben Zeitraum (`B-712`): Ein Cutover zwischen beiden schlüsselt
-    /// die Sicht um (Slots erst ab der Cutover-Sequenz sichtbar). Ein älterer Pin sähe darin
-    /// nichts. Ändert sich die Sicht nach dem Pin, wird neu gepinnt.
-    fn pin_with_view(
+    /// Erwirbt einen konsistenten Snapshot aus Pin und Sicht (`B-714`, `INV-CUTOVER-1`):
+    /// Bei genau einem Cutover zwischen Pin und Sicht (`pin < current.cutover_seq()`)
+    /// wird deterministisch `previous` gewählt (0 Retries). Erst bei ≥ 2 überlappenden
+    /// Cutovern greift die Retry-Schleife bis `MAX_CUTOVER_RETRIES = 64` → `Err(Conflict)`.
+    pub(crate) fn acquire_consistent_snapshot(
         &self,
-    ) -> (
-        contextra_store::txn::SnapshotGuard,
-        Arc<crate::apply::views::CollectionView>,
-    ) {
-        loop {
-            let before = self.scope_view();
-            let pin = self.storage.pin_current();
-            #[cfg(test)]
-            pin_view_hook::fire();
-            let after = self.scope_view();
-            if Arc::ptr_eq(&before, &after) {
-                return (pin, after);
+    ) -> Result<
+        crate::apply::view_slot::ConsistentSnapshot<
+            contextra_store::txn::SnapshotGuard,
+            crate::apply::views::CollectionView,
+        >,
+    > {
+        let slot = self.scope_view_slot();
+        let res = crate::apply::view_slot::acquire_consistent_snapshot_with(
+            &slot,
+            || {
+                let pin = self.storage.pin_current();
+                pin.check_valid()?;
+                #[cfg(test)]
+                pin_view_hook::fire();
+                Ok(pin)
+            },
+            crate::apply::view_slot::MAX_CUTOVER_RETRIES,
+        );
+        match res {
+            Ok((snap, _retries)) => {
+                #[cfg(test)]
+                snapshot_retry_hook::record(_retries);
+                Ok(snap)
             }
+            Err(e) => Err(e),
         }
     }
 
@@ -863,25 +873,39 @@ impl CollectionHandle {
         Ok(())
     }
 
+    /// Slot der Collection; fehlt sie noch, entsteht der Slot der Generation 0.
+    pub(crate) fn scope_view_slot(
+        &self,
+    ) -> crate::apply::view_slot::SyncArc<
+        crate::apply::view_slot::ViewSlotCell<crate::apply::views::CollectionView>,
+    > {
+        self.applier
+            .view_slot(self.tenant, self.col)
+            .unwrap_or_else(|| {
+                self.applier
+                    .get_or_create_view_slot(self.tenant, self.col, GenerationId(0))
+            })
+    }
+
     /// Sicht der Collection; fehlt sie noch, entsteht die leere Sicht der Generation 0.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn scope_view(&self) -> Arc<crate::apply::views::CollectionView> {
-        self.applier.view(self.tenant, self.col).unwrap_or_else(|| {
-            self.applier
-                .get_or_create_view(self.tenant, self.col, GenerationId(0))
-        })
+        self.scope_view_slot().current()
     }
 
     /// Scope nur über die Slots eines Dokuments (`get`, `explain`).
-    fn build_points_scope(
+    pub(crate) fn build_points_scope(
         &self,
-        pin: contextra_store::txn::SnapshotGuard,
+        snapshot: crate::apply::view_slot::ConsistentSnapshot<
+            contextra_store::txn::SnapshotGuard,
+            crate::apply::views::CollectionView,
+        >,
         principal: &Principal,
         opts: ScopeOpts,
         slots: &[ChunkSlot],
     ) -> Result<QueryScope> {
         QueryScope::build_points(
-            pin,
-            self.scope_view(),
+            snapshot,
             principal,
             Arc::clone(&self.erasure_gate),
             opts,
@@ -1228,5 +1252,23 @@ pub(crate) mod pin_view_hook {
         if let Some(f) = f {
             f();
         }
+    }
+}
+
+/// Zählt die Retries beim letzten `acquire_consistent_snapshot` auf diesem Thread (`B-714`).
+#[cfg(test)]
+pub(crate) mod snapshot_retry_hook {
+    use std::cell::Cell;
+
+    thread_local! {
+        static LAST_RETRIES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(crate) fn record(retries: usize) {
+        LAST_RETRIES.with(|c| c.set(retries));
+    }
+
+    pub(crate) fn last() -> usize {
+        LAST_RETRIES.with(Cell::get)
     }
 }

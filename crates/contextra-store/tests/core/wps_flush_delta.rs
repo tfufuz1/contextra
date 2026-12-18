@@ -207,6 +207,8 @@ pub(crate) async fn setup(store: &LsmStorage) {
         .submit_commit(CommitRequest::CreateCollection {
             tenant: TenantId::SYSTEM,
             name: CollectionName::try_new("delta").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(matches!(c, CommitOutcome::Committed(_)), "{c:?}");

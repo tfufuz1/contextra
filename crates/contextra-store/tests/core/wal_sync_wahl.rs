@@ -14,6 +14,8 @@ async fn create_collection(store: &LsmStorage, name: &str) {
         .submit_commit(CommitRequest::CreateCollection {
             tenant: TenantId(1),
             name: CollectionName::try_new(name).expect("name"),
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(

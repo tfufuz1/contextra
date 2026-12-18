@@ -43,6 +43,14 @@ pub mod search;
 
 #[cfg(contextra_engine_loom)]
 pub use apply::vis_table::VisTable;
+#[cfg(contextra_engine_loom)]
+pub mod loom_cutover {
+    pub use crate::apply::view_slot::{
+        acquire_consistent_snapshot_with, ConsistentSnapshot, CutoverView, SnapshotPin, ViewSlot,
+        ViewSlotCell, MAX_CUTOVER_RETRIES,
+    };
+    pub use crate::apply::views::CollectionView;
+}
 #[cfg(feature = "test-utils")]
 pub use apply::EngineApplier;
 

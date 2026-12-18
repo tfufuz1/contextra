@@ -16,6 +16,8 @@ fn create(name: &str) -> CommitRequest {
     CommitRequest::CreateCollection {
         tenant: TenantId::SYSTEM,
         name: CollectionName::try_new(name.to_owned()).expect("name"),
+        expected_dim: None,
+        fingerprint_bytes: None,
     }
 }
 

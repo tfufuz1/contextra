@@ -1,5 +1,5 @@
-//! `PS-F01` (PS §6.2): Wiederholtes Ersetzen eines Dokuments lässt den Speicher nicht wachsen.
-//! Eigenes Testziel, damit keine parallelen Tests in die Messung einfließen.
+//! Fassaden-Test `compact_now`. Der Speicherwachstumstest `PS-F01` steht in
+//! `ps_speicher_alloc.rs` (eigenes Binary, deterministische Heap-Zählung, `B-752`).
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -7,13 +7,6 @@ use contextra::{
     CollectionName, Contextra, DocKey, DocumentWrite, ExpectedVersion, IngestChunk, ManifestSource,
     RecordFlags,
 };
-
-/// Belegter Arbeitsspeicher des Prozesses in KiB.
-fn rss_kib() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let line = status.lines().find(|l| l.starts_with("VmRSS:")).unwrap();
-    line.split_whitespace().nth(1).unwrap().parse().unwrap()
-}
 
 /// 10 kB Text; die Version macht jeden Stand unterscheidbar.
 fn text(version: u32) -> String {
@@ -52,43 +45,6 @@ fn write(version: u32) -> DocumentWrite {
 
 async fn open(path: &std::path::Path) -> Contextra {
     contextra::open(path).await.unwrap()
-}
-
-/// Ersetzt das Dokument `range`-mal und liefert die Speicherzunahme ab dem 1.000. Update
-/// (Baseline nach erzwungener Verdichtung).
-async fn churn(db: &Contextra, range: std::ops::RangeInclusive<u32>) -> u64 {
-    let name = CollectionName::try_new("c".to_string()).unwrap();
-    let col = db.collection(&name).await.unwrap();
-    let baseline_at = range.start() + 999;
-    let mut baseline = 0;
-    for version in range {
-        col.upsert(write(version)).await.unwrap();
-        if version == baseline_at {
-            // Verdichtung und ihr Speicherbedarf (liest alle SSTables) laufen sonst zu
-            // einem unbestimmten Zeitpunkt im Hintergrund. Einmal erzwungen, liegt der
-            // Einmalaufbau sicher in der Baseline; Wachstum danach bliebe ein echter Befund.
-            db.compact_now(&name).await.unwrap();
-            baseline = rss_kib();
-        }
-    }
-    rss_kib().saturating_sub(baseline)
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn f01_updates_lassen_den_speicher_nicht_wachsen() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = open(dir.path()).await;
-    let name = CollectionName::try_new("c".to_string()).unwrap();
-    db.create_collection(name, 0, b"").await.unwrap();
-
-    let grown = churn(&db, 1..=5_000).await;
-    db.close().await.unwrap();
-    assert!(grown <= 20 * 1024, "Zunahme {grown} KiB");
-
-    let db = open(dir.path()).await;
-    let grown = churn(&db, 5_001..=7_000).await;
-    assert!(grown <= 20 * 1024, "Zunahme nach Neustart {grown} KiB");
-    db.close().await.unwrap();
 }
 
 #[tokio::test]

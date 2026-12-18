@@ -496,17 +496,26 @@ impl CollectionViewState {
 }
 
 /// Abgeleitete Sicht einer Collection-Generation.
-pub(crate) struct CollectionView {
+#[cfg_attr(contextra_engine_loom, allow(dead_code))]
+pub struct CollectionView {
     pub(crate) tenant: TenantId,
     pub(crate) col: CatalogColId,
     pub(crate) gen: GenerationId,
-    pub(crate) vis: VisTable,
+    /// Sequenz, ab der umgeschlüsselte Slots dieser Generation sichtbar sind (`CommitSeq(0)` bei Gen 0).
+    cutover_seq: CommitSeq,
+    pub vis: VisTable,
     pub(crate) next_slot: AtomicU32,
     pub(crate) total_slots: AtomicU64,
     pub(crate) retired_slots: AtomicU64,
     pub(crate) state: RwLock<CollectionViewState>,
     /// Lesestände laufender Anfragen: `CommitSeq -> Anzahl`.
     readers: Mutex<BTreeMap<CommitSeq, usize>>,
+}
+
+impl super::view_slot::CutoverView for CollectionView {
+    fn cutover_seq(&self) -> CommitSeq {
+        self.cutover_seq
+    }
 }
 
 /// Meldet einen Lesestand bis zum Drop an; Postings, die er sieht, bleiben so lange.
@@ -552,11 +561,21 @@ impl CollectionView {
         self.readers.lock().keys().next().copied()
     }
 
-    pub(crate) fn new(tenant: TenantId, col: CatalogColId, gen: GenerationId) -> Self {
+    pub fn new(tenant: TenantId, col: CatalogColId, gen: GenerationId) -> Self {
+        Self::with_cutover_seq(tenant, col, gen, CommitSeq::from_wire(0))
+    }
+
+    pub fn with_cutover_seq(
+        tenant: TenantId,
+        col: CatalogColId,
+        gen: GenerationId,
+        cutover_seq: CommitSeq,
+    ) -> Self {
         Self {
             tenant,
             col,
             gen,
+            cutover_seq,
             vis: VisTable::new(),
             next_slot: AtomicU32::new(0),
             total_slots: AtomicU64::new(0),
@@ -564,6 +583,11 @@ impl CollectionView {
             readers: Mutex::default(),
             state: RwLock::new(CollectionViewState::default()),
         }
+    }
+
+    /// Sequenz, ab der diese Sicht nach einem Cutover gültig ist.
+    pub fn cutover_seq(&self) -> CommitSeq {
+        self.cutover_seq
     }
 
     /// Aktualisiert `next_slot` monoton auf mindestens `slot + 1`.

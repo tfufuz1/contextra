@@ -138,6 +138,8 @@ async fn t_seg_1_reopen_restores_views_from_segments() {
             .submit_commit(CommitRequest::CreateCollection {
                 tenant: TenantId::SYSTEM,
                 name,
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await;
         assert!(matches!(c, CommitOutcome::Committed(_)));
@@ -198,6 +200,8 @@ async fn t_gc_1_data_dir_bounded_after_n_flushes() {
             .submit_commit(CommitRequest::CreateCollection {
                 tenant: TenantId::SYSTEM,
                 name,
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await,
         CommitOutcome::Committed(_)
@@ -277,6 +281,8 @@ async fn t_enc_1_encrypted_store_segments_contain_no_plaintext_terms() {
             .submit_commit(CommitRequest::CreateCollection {
                 tenant: TenantId::SYSTEM,
                 name,
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await,
         CommitOutcome::Committed(_)
@@ -451,6 +457,8 @@ async fn seed_one_chunk_and_flush(store: &LsmStorage) {
             .submit_commit(CommitRequest::CreateCollection {
                 tenant: TenantId::SYSTEM,
                 name,
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await,
         CommitOutcome::Committed(_)
@@ -620,6 +628,8 @@ async fn t_gate_1_gated_slot_has_no_payload_in_segment() {
             .submit_commit(CommitRequest::CreateCollection {
                 tenant: TenantId::SYSTEM,
                 name,
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await,
         CommitOutcome::Committed(_)

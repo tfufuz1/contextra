@@ -130,6 +130,8 @@ async fn t_wal_1_one_fsync_per_batch_one_open_per_segment() {
             .submit_commit(CommitRequest::CreateCollection {
                 tenant: TenantId::SYSTEM,
                 name: CollectionName::try_new(format!("c{i}")).unwrap(),
+                expected_dim: None,
+                fingerprint_bytes: None,
             })
             .await;
         assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");

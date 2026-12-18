@@ -146,6 +146,8 @@ async fn create_docs(s: &LsmStorage) -> CatalogColId {
         CommitRequest::CreateCollection {
             tenant: tenant(),
             name: CollectionName::try_new("docs").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         },
     )
     .await;
@@ -698,6 +700,8 @@ fn request(a: &Act) -> Option<CommitRequest> {
         Act::Create(n) => CommitRequest::CreateCollection {
             tenant: t,
             name: CollectionName::try_new(format!("c{n}")).unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         },
         Act::Bind(c, d) => CommitRequest::BindFingerprint {
             tenant: t,
@@ -856,6 +860,8 @@ async fn st21_applier_violation_poisons_with_own_cause() {
         .submit_commit(CommitRequest::CreateCollection {
             tenant: tenant(),
             name: CollectionName::try_new("docs").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(

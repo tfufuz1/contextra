@@ -107,6 +107,8 @@ async fn pa24_expected_version_fcw_prevents_ghost_chunk() {
         .submit_commit(CommitRequest::CreateCollection {
             tenant,
             name: CollectionName::try_new("docs").unwrap(),
+            expected_dim: None,
+            fingerprint_bytes: None,
         })
         .await;
     assert!(
