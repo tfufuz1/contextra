@@ -34,6 +34,7 @@ Der heutige Kern wird zuerst abgenommen (`B-539`, [`D-207`](../../docs/entscheid
 | `B-40` | P2 | Dauerlauf auf dem Kern, der nach `B-539` bleibt (bei Neubau nach `B-537`): 100.000 Dokumente, öffnen, `doctor`, zehnmal ohne Befund; `dm-log-writes`; 1.000 harte Stromtrennungen für die Feldfreigabe. | `B-539` | `D-195`, `D-207` | Soll |
 | `B-538` | P3 | Latest-Value-Register: letzter Wert je Register ohne Verlauf, Teil des Checkpoints, Lesen ohne Plattenzugriff. | `B-532` | `D-207` | Soll |
 | `B-53h` | P4 | `API.md` ist veraltet: entfernen und auf Rustdoc verweisen, sobald der neue Kern aktiv ist. | `B-537` | `D-119` | Statisch geprüft |
+| `B-548` | P1 | `D-109`-Gate rot: `lsm/reserve.rs:82` ruft `file.sync_all()` außerhalb `contextra-sys` (`arch d109_kein_sync_all_ausserhalb_sys`). Roter Test: `cargo test -p contextra-arch-tests --test arch d109`. Fix: Sync über einen Port in `contextra-sys` bzw. `AppendFile` führen, Gate nicht lockern. | — | `D-109`, `B-540` | Verifiziert |
 
 ## Abhängig vom Ergebnis der Abnahme
 
