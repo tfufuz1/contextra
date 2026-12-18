@@ -1,6 +1,6 @@
 # D-180 — Dual-Purpose-Architektur: DSGVO-RAG und Physical AI auf einem Kern
 
-**Status:** Angenommen, revidiert 2026-12-16 · **Löst ab:** — · **Ergänzt:** `D-171`, `D-200` · **SPEC:** §2, §8
+**Status:** Angenommen, revidiert 2026-12-16, 2026-12-17 (`D-207`) und 2026-12-18 (`D-208`) · **Löst ab:** — · **Ergänzt:** `D-171`, `D-200` · **SPEC:** §2, §5, §8
 
 ## Kontext
 Contextra entstand ursprünglich als Robotik-Gedächtnissystem, wurde zwischenzeitlich stark auf lokales DSGVO-RAG gehärtet und dabei funktional reduziert. Ein separater Robotik-Fork oder ein pauschales Zurückholen historischer Crates (`archiv/v0`) würde die erreichten Härtungen (Single-WAL `MFW5`, `STORE_FORMAT = 8`, Zero-Panic-Gate, Lock-Rangordnung, Ring-Modell, `ErasureKernel`) beschädigen. Gleichzeitig sind zentrale Robotik-Algorithmen bereits im `HEAD` vorhanden (`ACORN`, `SQ8`, `Block-Max-WAND`, `search_stoppable`, `BootClock`, `DeadlineTimer`, `DecayFunction`, `contextra-graph`, `contextra-checkpoint` sowie der laufende `_ctx.relations`-Pfad in `contextra-engine`) oder gezielt aus verifizierten Git-Ankern per EPAG (`D-200`) portierbar.
@@ -11,7 +11,7 @@ Contextra entstand ursprünglich als Robotik-Gedächtnissystem, wurde zwischenze
 - **C: Vertikale Verschmelzung auf einem gehärteten Kern mit vier kanonischen Nähten, Profilmatrix und Freigabestufen G0–G5.** Gewählt.
 
 ## Entscheidung
-1. **Ein gemeinsamer Kern:** Lokales B2B-DSGVO-RAG und autarkes Physical-AI-Langzeitgedächtnis teilen sich genau ein transaktionales Fundament (`STORE_FORMAT = 8`, `MFW5`-WAL, `CSG2`-Segmente, `LsmStorage::submit_commit`, `CommitApplier`, `StoreErasureKernel`).
+1. **Ein gemeinsamer Kern:** Lokales B2B-DSGVO-RAG und autarkes Physical-AI-Langzeitgedächtnis teilen sich genau ein transaktionales Fundament (**Ist:** `STORE_FORMAT = 8`, `MFW5`-WAL, `CSG2`-Segmente, `LsmStorage::submit_commit`, `CommitApplier`, `StoreErasureKernel`; **Soll bei Neubau nach Abnahme `D-207 §1.5`:** Format 9 Wert-Log, `Store::commit`, `IndexCache`).
 2. **Vier kanonische Erweiterungsnähte (`D-200`):** Persistenz (`CommitApplier` + `_ctx.`), Lesen & Frist (`QueryScope` + `SearchBudget` + `SearchLimiter`), Löschen & Nachweis (`ErasureLayer` + `LayerScanner` + Provenienz-Kaskade) sowie Fassade & Profil (`I-FAS-2`-Sub-Handles + `DeploymentProfile`).
 3. **Drei aufeinander aufbauende Releases (`D-195`):**
    - **Release 1.0:** Verified Core, Edge-Ready Storage & Compliance-Fundament.

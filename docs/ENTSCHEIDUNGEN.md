@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 21 (synchronisiert mit SPEC v10.1)
+# Contextra – Entscheidungsregister Rev. 22 (synchronisiert mit SPEC v10.1, `HEAD 6a0c70380`)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-200`.
 
@@ -32,7 +32,7 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-205`](entscheidungen/D-205-relationen-in-der-engine.md) | Relationen, Ableitungskaskade und Pfadsuche in der Engine |
 | [`D-206`](entscheidungen/D-206-types-spec-angleichung.md) | Angleichung SPEC und `contextra-types` (DocId, Fehlerklassen, Fusionsgewichte, StepFloor) |
 | [`D-207`](entscheidungen/D-207-store-kern.md) | **Speicherkern:** heutigen Kern zuerst abnehmen, dann härten oder neu bauen. Zielentwurf: ein Wert-Log als Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Indizes als Cache |
-| [`D-208`](entscheidungen/D-208-wurzelkorrektur-und-implementierungsspezifikation.md) | **Wurzelkorrektur & Implementierungsspezifikation (P01–P20):** Evidenz-Bereinigung, 3-Wellen-Spezifikation (Korrektheit, SIMD/Cross-ISA, segmentiertes HNSW, `BlockCache`, `O_DIRECT`, Retrieval-Lizenzen, Messhygiene) und Stage-Gate |
+| [`D-208`](entscheidungen/D-208-wurzelkorrektur-und-implementierungsspezifikation.md) | **Wurzelkorrektur, Hybrid-Entscheidung & Implementierungsspezifikation (P01–P20, Rev. 3):** Evidenz-Bereinigung (`HEAD 6a0c70380`), Ablehnung der `redb`-Hybridlösung (`H1`/`H3` verworfen, `F2` nur Notfall-Fallback), 3 Produkt-Phasen, Experimente `EXP-1`–`EXP-7` und 1:1-Rückverfolgung |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 

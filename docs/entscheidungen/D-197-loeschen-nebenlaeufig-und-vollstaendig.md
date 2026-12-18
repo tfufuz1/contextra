@@ -1,6 +1,6 @@
 # D-197 — Löschen: nebenläufig sicher und vollständig ohne Vollscan
 
-**Status:** Angenommen, 2026-12-15, umgesetzt (`2685016d9`, `6d0283b73`); revidiert 2026-12-17 für den neuen Kern (`D-207`) · **SPEC:** §9.2
+**Status:** Angenommen, 2026-12-15, umgesetzt (`2685016d9`, `6d0283b73`); revidiert 2026-12-17 (`D-207`) und 2026-12-18 (`D-208`, `514c8a1c8`, `3c768ac10`, `1bc76992e`) · **SPEC:** §9.2
 
 ## Kontext
 Drei inzwischen behobene Befunde am Löschweg der Engine (`crates/contextra-engine/src/collection/purge.rs`), mit Wegwerf-Tests belegt (**Verifiziert**, 2026-12-15):
@@ -23,7 +23,8 @@ Gegen Nr. 1: Eine Prüfung „Manifest noch weg?“ direkt vor dem Löschlauf ge
 4. Im Speicher bleiben nur Schlüssel und Inhaltsmarken (höchstens 64 Byte je Datensatz), nie Texte über eine Seite hinaus.
 5. `mark_source_purged` läuft nur unter der Sperre und erst, nachdem der Löschlauf `Purged` gemeldet hat. Zuvor sind alle Slots aus `source_record` in den Auftrag aufgenommen, sonst vergisst der Katalog Reste.
 
-6. **Neuer Kern (`D-207`, Soll):** Sperre und Reihenfolge (Nr. 1, 2, 5) bleiben und bekommen Lock-Rang 5. Nr. 3 vereinfacht sich: Der Schlüsselindex führt jede noch vorhandene Fassung eines Dokuments, ein Scan alter Generationen entfällt. `mark_source_purged` wird zum Löschabschluss im Log und ist dauerhaft, bevor `Purged` gemeldet wird.
+6. **Format-8-Härtung (`D-208`, umgesetzt):** `erase_replacement_name` begrenzt Dateinamen gegen `ENAMETOOLONG` (`1bc76992e`), `ErasureError::Io` trägt PII-freies `ErasureIoStage` + `errno` (`514c8a1c8`), `erase_segments_cost`/`erase_segments_inner` sind unter `flush_mutex` (`flush_mutex < erasure_kernel < manifest_mutex`) gegen `segment_merge` synchronisiert, `LeaseCheck::PendingBackupLease` liefert strukturiert `ErasureError::Busy` (`3c768ac10`).
+7. **Neuer Kern (`D-207`, Soll):** `5 DOC_STRIPES` wird im neuen Kern **ausschließlich für Schritte 1–2 (`Gated`-Setzung)** gehalten und **vor** Schritt 4 (Segment-Umlagerung / Purge) wieder freigegeben (`D-207 §3.7.5`). Nr. 3 vereinfacht sich: Der Schlüsselindex führt jede noch vorhandene Fassung eines Dokuments, ein Scan alter Generationen entfällt. `Subject-DEK`-Widerruf + fristgebundene FADE-Umlagerung + **zwei** Checkpoints vor `unlink` und `Purged` (`D-207`, `D-208`).
 
 ## Konsequenzen
 - Ein `upsert` wartet, solange dasselbe Dokument gelöscht wird. Durch die Aufteilung in Streifen trifft das selten auch ein anderes.

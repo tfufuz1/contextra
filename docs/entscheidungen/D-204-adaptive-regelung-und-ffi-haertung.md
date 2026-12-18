@@ -1,6 +1,6 @@
 # D-204 — Korrigierte Adaptive Regelung, Thread-Topologie, P0-Coalescing und gehärtete C-ABI
 
-**Status:** Angenommen, 2026-12-16 · **Ergänzt:** `D-186`, `D-187`, `D-190`, `D-198`, `D-199` · **SPEC:** §3, §4, §8, §9
+**Status:** Angenommen, 2026-12-16, revidiert 2026-12-17 (`D-207`) und 2026-12-18 (`D-208`) · **Ergänzt:** `D-186`, `D-187`, `D-190`, `D-198`, `D-199` · **SPEC:** §3, §4, §8, §9, §10
 
 ## Kontext
 Im Audit der Robotik-Spezifikation wurden vier gravierende Korrektheits- und Stabilitätsfehler in Concurrency, FFI und adaptiver Steuerung identifiziert:
@@ -14,7 +14,7 @@ Im Audit der Robotik-Spezifikation wurden vier gravierende Korrektheits- und Sta
    - Die reservierte P0-Hälfte (`P0_QUEUE_RATIO = 0.5`) der Beobachtungs-Warteschlange koalesziert identische P0-Ereignisse je `(source_id, event_code)` deterministisch (`repeat_count += 1`, `last_seen_ns`).
    - Läuft die P0-Hälfte durch *distinkte* P0-Ereignisse voll, blockiert `try_observe`/`ctx_try_observe` niemals (`INV-ROB-2` hat absoluten Vorrang), sondern liefert sofort `CTX_ERR_P0_OVERFLOW`, inkrementiert `p0_dropped_total` und feuert einen lock-freien Diagnose-Alarm.
 2. **Normative Viersäulen-Thread-Topologie (`D-198`):**
-   - **Säule 1 (Steuerebenen-Ingest):** Lock-freie MPSC-Ringpuffer-Einreihung ohne Tokio-Betretung und ohne blockierenden Mutex (`p99,9 ≤ 100 µs`).
+   - **Säule 1 (Steuerebenen-Ingest):** Vorallokierter, lock- und allokationsfreier Ringpuffer (**`rtrb`-SPSC-Stripes + P0-Coalescing-Tabelle**, 0 Allokationen) zwischen isolierten L0-`PREEMPT_RT`-Kernen (`isolcpus=managed_irq`, `nohz_full`, `irqaffinity`, `rcu_nocbs`) und Housekeeping-Kernen (`ContextraBuilder::pin_housekeeping_cpus`) ohne Tokio-Betretung (`p99,9 ≤ 50 µs` auf R1/R2 bzw. `≤ 100 µs` auf R0; `cyclictest` + `rtla timerlat` Max `≤ 150 µs` R2 / `≤ 250 µs` R0, 0 Page-Faults, `EXP-7` / `B-1070`).
    - **Säule 2 (Interne Tokio-I/O-Runtime):** Im Handle gekapselt (`1 / 2 / 4` Worker in Micro / Edge / Standard+Regulated) ausschließlich für Leerungs-Task, Fristen und (nur im alten Kern) Writer-Aktor, Flush und Compaction sowie lokale HTTP-Embedder.
    - **Säule 3 (Getrennter `ComputePool`):** Dedizierter Thread-Pool mit getrennten Semaphoren (`L1_PERMITS` vs. `L2_PERMITS`), angebunden per `tokio::sync::oneshot`. Kein Tokio-Worker führt CPU-Suche aus; kein Compute-Thread ruft `block_on` auf.
    - **Säule 4 (Kooperatives `DeadlineGuard`-Token):** Alle CPU-Suchschleifen (Text, Vektor, Relationen/Graph) prüfen alle `DEADLINE_CHECK_STRIDE = 64` [P] Knoten/Blöcke gegen `CLOCK_BOOTTIME` und liefern bei Ablauf Anytime-Teilergebnisse mit `deadline_hit = true`.
@@ -28,8 +28,8 @@ Im Audit der Robotik-Spezifikation wurden vier gravierende Korrektheits- und Sta
    - **Cholesky-Discounted-LinUCB (ersetzt Sherman-Morrison):** Direkte `f64`-Cholesky-Faktorisierung (`d ≤ 16`, `< 1 µs` auf ARM64), Feature-Normierung auf `[-1, 1]` und Discounting `A_a ← γ_b A_a + (1 - γ_b) λ I + x x^T` (`γ_b ∈ [0,995; 0,9995]`).
 5. **Ergänzte Engineering-Gates (`R-1`, `R-5`, Miri):**
    - `R-1` ergänzt `-F clippy::await_holding_lock -F clippy::await_holding_refcell_ref -F clippy::string_slice` sowie `checked_*`/`saturating_*`-Arithmetik (`clippy::arithmetic_side_effects`) in Parsern, Codecs, Krypto und Budget-Accounting.
-   - `R-5` typisiert **alle** Locks im Workspace über ein zentrales `enum LockRank` (inkl. `CommitApplier`, `VisTable`, Indizes, `PendingDelete`, `SubjectKeyRegistry`).
-   - Das Miri-Gate gilt für Pointer-, Buffer-, Codec-, FFI-Marshaling- und Miri-fähige SIMD-Tests; für OS-Syscalls (`contextra-sys`), `contextra-ffi` und native SIMD-Kernels treten ASan + UBSan + TSan + `strace`-`fsync`-Nachweis + native `x86_64`/ARM64-Differenztests hinzu.
+   - `R-5` typisiert **alle** Locks im Workspace (ab neuem Kern, `D-207 §3.5`) über Compile-Time-Typparameter **`RankedMutex<T, const RANK: u16>`** + `LockScope<const HELD: u16>` in fester Ordnung: `5 DOC_STRIPES (nur bis Gated) → 10 LANES → 20 PUBLISH → 30 VIEW → 40 INDEX_BUILD → 45 INDEX_GRAPH → 50 KEYS → 60 PINS → 70 BLOCK_CACHE`.
+   - Das Miri-Gate läuft partitioniert (`B-542`, `InMemoryVfs`, `cfg!(miri)`-skaliert, `#[cfg_attr(miri, ignore)]` auf `RealFs`, **kein** Fake-`fsync` in `contextra-sys`) für Pointer-, Buffer-, Codec-, MemTable-, Bloom-, SSTable-, FFI-Marshaling- und Miri-fähige SIMD-Tests; für OS-Syscalls (`contextra-sys`), `contextra-ffi` und native SIMD-Kernels treten ASan (`ASAN_OPTIONS=detect_stack_use_after_return=1:quarantine_size_mb=16:detect_leaks=1`, ohne RSS-Assertions unter ASan; `CountingAlloc`/`dhat`) + UBSan + TSan (`chaos_power_cut` via `current_exe()`) + 3-Backend-Concurrency-Facade (`std`/`contextra_loom`/`contextra_shuttle`, `B-903`) + `strace`-`fsync`-Nachweis + native `x86_64`/ARM64-Differenztests hinzu.
 
 ## Abnahme
 Sprungantwort-Test für Velocity-PI (0 positives Feedback, Überschwingen ≤ 20 %); JSD-CUSUM-Stufendrift-Test (erkennt konstanten Drift, 0 `NaN`); Cholesky-LinUCB-Langzeit-Stabilitätstest; P0-Coalescing- & `CTX_ERR_P0_OVERFLOW`-Test; C-ABI-Panic-Abfangtest unter ASan/LSan.

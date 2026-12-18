@@ -19,11 +19,11 @@ Mit dem neuen Orakel fiel sofort ein Fehler auf: Ein mitten im 24-Byte-Header ab
 ## Geltung für den neuen Kern (`D-207`, Soll)
 - Nr. 1, 3, 5, 6 und 7 gelten unverändert für `log-<id>.cseg`.
 - Nr. 2 vereinfacht sich: Es gibt keine `WalTailPolicy` mehr, sondern eine feste Regel. Nennt ein späterer Frame eine `durable_seq` ab der gesuchten `CommitSeq`, sind bestätigte Daten beschädigt und das Öffnen scheitert. Sonst ist es ein unbestätigter Abriss.
-- Nr. 4 entfällt: Der Segmentkopf liegt in einer eigenen, vorher gesicherten 4-KiB-Seite.
-- Neu hinzu kommen: Superblock-Plätze, Sektor-Teilmengen einer Gruppe (Umordnung), LazyFS mit mindestens 3.500 Bestätigungen und `dm-log-writes`. Vor der Feldfreigabe folgen 1.000 harte Stromtrennungen auf R0 und R2.
+- Nr. 4 entfällt: Vorbelegte Segmente starten ohne Kopf (erste zwei 4-KiB-Seiten komplett `0x00`); der Segmentkopf wird erst bei Aktivierung geschrieben und gesichert. Nur komplett genullte Seiten 0–1 ohne Folgesegment gelten als nicht aktiviert; ein non-zero-Kopf mit ungültigem Digest scheitert hart mit `LogCorruption` (`D-207 §3.7.4`, `SPEC §5.5`).
+- Neu hinzu kommen: Superblock-Plätze, Sektor-Teilmengen einer Gruppe (Umordnung), `EXP-5` (`p6_ingest_create_collection_prefix_matrix` für atomares `CreateCollection`+`BindFingerprint`, `B-55`), LazyFS mit mindestens 3.500 Bestätigungen und `dm-log-writes`. Vor der Feldfreigabe folgen 1.000 harte Stromtrennungen auf R0 und R2.
 
-## Stand des alten Kerns (2026-12-15)
-- Vollmatrix grün (**Verifiziert**): alle fünf Varianten (`single_op`, `batch`, `group_commit`, `segment_rollover`, `aead`). Laufzeit je 1 bis 3 Minuten, `aead` rund 10 Minuten.
+## Stand des alten Kerns (2026-12-17/18, `D-208`)
+- Vollmatrix grün (**Verifiziert**): alle fünf Varianten (`single_op`, `batch`, `group_commit`, `segment_rollover`, `aead`), dazu `11.244` echte `fsync`/`fdatasync`-Syscalls via `strace` und `50× SIGKILL` (`4.788` quittierte Writes, 0 Verluste).
 - CI-Stichprobe in allen fünf Varianten grün (**Verifiziert**), vor der Korrektur in allen fünf rot.
 
 ## Grenzen

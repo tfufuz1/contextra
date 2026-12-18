@@ -1,6 +1,6 @@
 # D-189 — `RetentionPin` und eindeutige Pin-Begriffe
 
-**Status:** Angenommen, Umsetzung `B-47` · **SPEC:** §8.4
+**Status:** Angenommen, Umsetzung `B-47` · **SPEC:** §4.2 (`INV-ROB-7`), §7.2
 
 ## Kontext
 „Pin“ meint im Code das Halten eines Segments im RAM (`crates/contextra-types/src/error.rs`) und das Halten eines Lesestands (`SnapshotGuard`). Robotik braucht eine dritte Bedeutung: Eine Hausregel darf nicht automatisch vergessen werden. Eine Verwechslung bliebe unbemerkt.

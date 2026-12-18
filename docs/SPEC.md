@@ -1,6 +1,6 @@
 # Contextra – Master-Spezifikation (v10.1 — Unified Dual-Purpose Core)
 
-*Stand: 2026-12-18 · Code-Basis: `HEAD f8a57a739` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 21, aktiv `D-180` bis `D-208`)*
+*Stand: 2026-12-18 · Code-Basis: `HEAD 6a0c70380` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 22, aktiv `D-180` bis `D-208`)*
 
 *Neu in v10.1 (`D-208`): Konsolidierung des 8,5-h-End-to-End-Laufs (17.12.2026) und der Tiefenanalysen (`P01`–`P20`). Korrigiert die Vektor-RAM-Rechnung in §5.7 (56,5 MiB real für 100k×384d SQ8+HNSW statt 36,6 MiB), ergänzt Cross-ISA-Determinismus (`i32` + FMA-freies `f64`), ARM64-NEON-/AVX2-Batch-Kerne, segmentiertes HNSW (`calibrate_ef()`, `RECALL_EF_FLOOR = 128`), `ViewSlot`-Cutover-Isolation, atomare `CreateCollection`+`BindFingerprint`, `ErasureIoStage`, `EntityId(NonZeroU64)`, 128-B-`CachePadded`-`BlockCache`, `O_DIRECT|RWF_DSYNC`/`RWF_DONTCACHE`, `FusionMode::Convex`, kommerzielle Embedding-Lizenz-Policy (keine CC-BY-NC-Modelle), selektives `mlock`-Pinning (`≤ 512 KiB`), `PREEMPT_RT`-Jitter-Gates sowie verbindliche Benchmark-Messhygiene.*
 
@@ -222,6 +222,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 | `INV-ROB-9` | **Überlast-Fairness (koalesziert):** Reservierte P0-Warteschlangenhälfte (`P0_QUEUE_RATIO = 0.5`) mit deterministischem Coalescing je `(source_id, event_code)`; bei Sättigung distinkter P0-Ereignisse sofort `CTX_ERR_P0_OVERFLOW` + Alarm ohne Blockieren (`D-204`). |
 | `INV-PID-1` | Velocity-PI-Regler klemmt das Stellglied strukturell (Anti-Windup). |
 | `INV-SEARCH-1` | Alle Signale einer Anfrage lesen denselben gepinnten `CommitSeq`. |
+| `INV-CUTOVER-1` | Ein Cutover zwischen Pin und Sicht erzeugt weder leere Scopes noch unbegrenzte Retries (`ViewSlot { current, previous }`, `MAX_CUTOVER_RETRIES = 64` → `Err(Conflict)`, `D-208`). |
 | `INV-SEARCH-2` | Fehlt ein Signal, entsteht nie ein stilles Teilergebnis (`degraded_signals` Pflicht). |
 | `INV-SEARCH-3` | Mandant, Scope, ErasureGate, Bitemporalität und Filter greifen als Pre-Scope **vor** Signalausführung und Top-`k`-Kürzung; Cache-Zustand verändert Ergebnisse nie. |
 | `INV-MCP-1` | Jedes MCP-Werkzeug hat eine explizite Kategorie; Catch-all ist `CodeExecution` (fail-closed). |
@@ -238,12 +239,12 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 
 ### 5.1 Ist-Stand am HEAD (`STORE_FORMAT = 8`, Verifiziert / Statisch geprüft)
 
-- **Schreibweg:** `LsmStorage::submit_commit` schreibt je Commit einen `MFW5`-Frame, sichert Gruppen mit einem `fdatasync` und wendet sie auf MemTable und Engine-Sichten an. `WAL_ZERO_BUF_BYTES = 64 KiB` erzeugt auf Linux ≥ 6.16 (`ext4` Large Folios) eine ~16×-Verzerrung in `/proc/self/io write_bytes` und wird auf 4 KiB gesenkt; Pre-Warming wandert in den Hintergrund-Thread (`D-208`). `EraseReserve::fill()` nutzt `fallocate(0)` statt synchroner 128-MiB-Nullung.
+- **Schreibweg:** `LsmStorage::submit_commit` schreibt je Commit einen `MFW5`-Frame, sichert Gruppen mit einem `fdatasync` und wendet sie auf MemTable und Engine-Sichten an. Am `HEAD 6a0c70380` umgesetzt (`D-208`): `WAL_ZERO_BUF_BYTES = 4 KiB` (vermeidet die ~16×-Large-Folio-Verzerrung auf Linux ≥ 6.16) + Hintergrund-Pre-Warming für Segmentrotation (`9f7752f15`), `EraseReserve::fill()` via `fallocate(0)` statt synchroner 128-MiB-Nullung (`427667c71`), 128-B-`CachePadded`-Shards für `BlockCache` und `BudgetLedger` (`9af012a9d`), PII-freies `ErasureIoStage` + `flush_mutex`-Synchronisation (`3c768ac10`) sowie der HNSW-Klippen-Fix `search_into >=` / `RECALL_EF_FLOOR = 128` / `calibrate_ef` (`c04fc47a4`).
 - **Ablage:** Inhalte liegen doppelt vor, als SSTable V5 und als `CSG2`-Segment. Das Manifest (Magic `CMAN`, lesbare Altform `MFMN`) verweist auf beide.
-- **Vorgaben im Code:** `use_mmap = false`, `S3FifoCacheBackend`, `WalTailPolicy::Quarantine`, `erase_reserve_bytes = 0`, `reject_cow_fs = false`. `SstableReader` nutzt noch kein `O_DIRECT` (`B-501`, Double Buffering); `BlockCache` teilt sich globale `hits`/`misses`-Zähler auf einer Cache-Line (128-B-`CachePadded`-Shards in `D-208`). Eine Dateigrößen-Kappe gibt es nicht.
+- **Vorgaben im Code:** `use_mmap = false`, `S3FifoCacheBackend`, `WalTailPolicy::Quarantine`, `erase_reserve_bytes = 0`, `reject_cow_fs = false`. `SstableReader` nutzt noch kein `O_DIRECT` (`B-546`, Double Buffering). Eine Dateigrößen-Kappe gibt es nicht.
 - **Bekannte Schwächen:** Das Manifest kann auf eine fehlende Datei zeigen (`D-207` Abschnitt 2.4, früher `B-511`); Segmente sind nach einem Absturz nur nutzbar, wenn sie auf dem letzten Stand sind; reale Format-8-Geräte-WA bei `grp = 1` liegt durch Prezero + Doppelflush bei ~6,0–6,1× (`D-208`).
-- **Prüfstand (Baseline 17.12.2026):** 5/5 erschöpfende Power-Loss-P6-Tests, 753 Store-Tests über 6 Läufe, 11.244 echte `fsync`/`fdatasync`-Syscalls (`strace`), 50 `SIGKILL`-Zyklen (4.788 quittierte Writes, 0 Verluste, 0 Byte-Residuen nach Löschung gegenüber 2 bei SQLite) **Verifiziert**. Stromausfall auf echter Hardware, TSan (`chaos_power_cut`), Miri-Partition und ASan+LSan werden in Welle 0/1 geschlossen (`D-208`).
-- **Wartungsregel:** Der alte Kern bekommt Korrekturen für Befunde der Abnahme und `D-208` Welle 0/1, aber keine neuen Funktionen und keine Formatänderung. Bestände in Format 8 werden vom neuen Kern mit `UnsupportedStoreVersion` abgelehnt, nicht migriert.
+- **Prüfstand (Baseline 17.12.2026):** 5/5 erschöpfende Power-Loss-P6-Tests, 753 Store-Tests über 6 Läufe, 11.244 echte `fsync`/`fdatasync`-Syscalls (`strace`), 50 `SIGKILL`-Zyklen (4.788 quittierte Writes, 0 Verluste, 0 Byte-Residuen nach Löschung gegenüber 2 bei SQLite) **Verifiziert**. Vollständige Sanitizer-Abdeckung (alle 13 Store-, 19 Engine- und 15 Vector-Targets unter TSan/ASan+LSan), Miri-Partition (`B-542`) und Hardware-WA (`EXP-1`/`EXP-2`) werden in Phase 1 geschlossen (`D-208`).
+- **Wartungsregel:** Der alte Kern bekommt Korrekturen für Befunde der Abnahme und `D-208` Phase 1/Spur A, aber keine neuen Fachfunktionen und keine Formatänderung. Vor Release 1.0 werden Bestände in Format 8 vom neuen Kern mit `UnsupportedStoreVersion` abgelehnt (bei Pilotdaten Exportwerkzeug vor `kern9`-Welle 3); ab Release 1.0 gilt Migrationspflicht (§5.3). Eine `redb`-Hybridlösung (`H1`/`H2`) ist keine Zielarchitektur (`F2` bleibt ausschließlich schlafender Notfall-Fallback in `D-207 §1.5`, `D-208 §2`).
 
 ### 5.2 Zielarchitektur: ein Log, ein Index, ein Publikationspunkt (Soll 1.0)
 
@@ -279,7 +280,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 - **Reihenfolge:** `fdatasync` → `confirmed_seq` → Zeigertabelle → `visible_seq` → Antwort (`INV-LOG-3`); schweres Index-Apply (`CommitApplier`) läuft entkoppelt über den `ComputePool`.
 - **Ergebnis:** `Committed`, `Rejected` (sicher nicht geschrieben) oder `DurabilityOutcomeUnknown`. Im dritten Fall ist die Wiederholung nur mit demselben `IdempotencyKey` zulässig. Der Store merkt sich 65.536 Schlüssel (`Micro` 16.384) und lehnt ältere ab, statt doppelt zu schreiben (`INV-IDEM-1`).
 - **Nebenläufige Änderungen:** Dokument-OCC (`ExpectedVersion::{Any, Absent, Exactly(u64)}`) und Konsolidierungs-OCC (`base_seq`). Kein 2PC, kein SSI, kein `TxBuffer`.
-- **Schreibverstärkung & Messung (`D-208`):** Jedes `fdatasync` schreibt mindestens einen physikalischen Sektor (512 B / 4 KiB). Deshalb sind Sammeln (`upsert_batch`) und `O_DIRECT | pwritev2(RWF_DSYNC)` mit dynamischem Sektor-Padding Pflicht. WA wird ausschließlich über `/sys/block/*/stat`, cgroup v2 `io.stat` und SMART/EXT_CSD bewertet (nicht über `/proc/self/io write_bytes` allein). Ziel bei Dokumentlast: ≤ 3,5× (`Edge`, `Standard`), ≤ 4× (`Micro`) [P].
+- **Schreibverstärkung & Messung (`D-208`):** Jedes `fdatasync` schreibt im Format-9-Log mindestens eine volle 4-KiB-Seite (`IO_ALIGN = 4_096 [F]`, wahrt `INV-LOG-1`). Deshalb ist Sammeln (`upsert_batch`, `B-751`) Pflicht; der aktive WAL-Schreibmodus (`pwrite + fdatasync` gepuffert + `POSIX_FADV_DONTNEED` nach Versiegelung vs. `O_DIRECT | pwritev2(RWF_DSYNC)` auf 4-KiB-Grenzen) sowie Vorabnullung vs. `fallocate` (`M1`-Kippbedingung) werden durch `EXP-1`/`EXP-2`/`M5` entschieden (`D-207`, `D-208`). WA wird ausschließlich über `/sys/block/*/stat`, cgroup v2 `io.stat` und SMART/EXT_CSD bewertet (nicht über `/proc/self/io write_bytes` allein). Ziel bei Dokumentlast: ≤ 3,5× (`Edge`, `Standard`), ≤ 4× (`Micro`) [P].
 
 ### 5.5 Öffnen, Log-Ende und Fehlerzustand (Soll, `D-183`, `D-199`)
 
@@ -383,9 +384,9 @@ Statt zweier konkurrierender Graph-Systeme verschmilzt Contextra zwei komplement
 | **L3 Reflexion** | Decay, Konsolidierung, Compaction | Minuten, unterbrechbar | Hintergrund, gedrosselt (`INV-ROB-6`) |
 
 **Verbindliche Viersäulen-Topologie:**
-1. **Steuerebenen-Ingest (`try_observe`):** Vorallokierter, lock- und allokationsfreier Ringpuffer (`rtrb`-SPSC-Stripes + P0-Coalescing) zwischen isolierten L0-`PREEMPT_RT`-Kernen (`isolcpus`/`nohz_full`) und Contextra-Housekeeping-Kernen ohne Tokio-Betretung (`p99,9 ≤ 50 µs`, 0 Allokationen, `D-208`). Vorab reserviert am `BudgetLedger` (≤ 8 MiB Startwert). `cyclictest`-Jitter-Gate unter Last: Max `≤ 150 µs` (R2) / `≤ 250 µs` (R0).
+1. **Steuerebenen-Ingest (`try_observe`):** Vorallokierter, lock- und allokationsfreier Ringpuffer (`rtrb`-SPSC-Stripes + P0-Coalescing) zwischen isolierten L0-`PREEMPT_RT`-Kernen (`isolcpus`/`nohz_full`) und Contextra-Housekeeping-Kernen ohne Tokio-Betretung (`p99,9 ≤ 50 µs` auf R1/R2 bzw. `≤ 100 µs` auf R0, 0 Allokationen, `D-208`). Vorab reserviert am `BudgetLedger` (≤ 8 MiB Startwert). `cyclictest`-Jitter-Gate unter Last: Max `≤ 150 µs` (R2) / `≤ 250 µs` (R0).
 2. **Interne Tokio-I/O-Runtime:** Im Handle gekapselt (`1 / 2 / 4` Worker in `Micro / Edge / Standard+Regulated`) nur für Leerungs-Task, Fristen und lokale HTTP-Embedder. Der Store bringt ab dem neuen Kern zwei eigene Threads mit (Commit, Wartung).
-3. **Getrennter `ComputePool`:** Dedizierter Thread-Pool mit getrennten Semaphoren (`L1_PERMITS` vs. `L2_PERMITS`) über `tokio::sync::oneshot`. Kein Tokio-Worker rechnet Suche; kein Compute-Thread ruft `block_on` auf (`B-704`).
+3. **Getrennter `ComputePool`:** Dedizierter Thread-Pool mit getrennten Semaphoren (`L1_PERMITS` vs. `L2_PERMITS`) über `tokio::sync::oneshot`. Kein Tokio-Worker rechnet Suche; kein Compute-Thread ruft `block_on` auf (`D-198`, `B-50b`).
 4. **Kooperatives `DeadlineGuard`:** Alle Suchschleifen prüfen alle `DEADLINE_CHECK_STRIDE = 64` [P] Schritte gegen `CLOCK_BOOTTIME` und liefern Anytime-Ergebnisse (`deadline_hit`, `underfilled`, `degraded_signals`).
 
 ### 8.2 P0-Coalescing, Beobachtungen und Monotones Zeitmodell (`D-187`, `D-188`, `D-202`, `D-204`)
@@ -430,7 +431,7 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 ### 9.2 Verifizierbares Löschen, Normenkonvergenz und Garantiegrenze (`D-101`, `D-197`, `D-203`)
 
 1. **Stufen:** `Retired` (`delete`, logisch ab `CommitSeq`) → `Gated` (`erase`, sofort unsichtbar über alle Layer inkl. abgeleiteter Zusammenfassungen) → `Purged` (physische Entfernung aus allen aktiven Dateien im `data_dir` + Subject-DEK-Widerruf) bzw. **`Restricted`** (Sperrung bei gesetzlicher Aufbewahrungspflicht nach Art. 17 Abs. 3 lit. b DSGVO / DIN EN ISO/IEC 27555:2025-09).
-2. **Nebenläufigkeit (`D-197`):** **Ist:** Eine Sperre je Dokument verhindert, dass ein paralleler `upsert` beim Löschen verloren geht (`2685016d9`); alle älteren Generationen werden gefunden (`6d0283b73`). Der 100-Runden-Nachweis für Gate A-3 ist **Ungeprüft**.
+2. **Nebenläufigkeit (`D-197`):** **Ist:** Eine Sperre je Dokument verhindert, dass ein paralleler `upsert` beim Löschen verloren geht (`2685016d9`); alle älteren Generationen werden gefunden (`6d0283b73`); der 100-Runden-Test `upsert_erase_100_rounds` ist umgesetzt (`3d5bcd4d0`, **Verifiziert**; RSS-Spitze bei 100.000 Chunks offen in `B-712`).
 3. **Löschlauf (Soll, `D-207` Abschnitt 3.7.5):** Löschsatz und Sperre → Subject-DEK verwerfen → betroffene Segmente umlagern → **zwei** Checkpoints veröffentlichen → alte Dateien entfernen → prüfen → Abschluss schreiben → `Purged` melden. Ein Absturz setzt den Auftrag fort; nach `Purged` zeigt kein veröffentlichter Stand mehr auf die alten Dateien (`INV-DELETE-4`). Datendateien werden nicht überschrieben, weil das auf Flash keine Wirkung zusichert.
 4. **Zweistufiges `verify-erased` (`D-203`):** (1) Strukturelle entschlüsselte Verifikation über alle aktiven Layer (Ist: `WAL`, `MemTable`, `SSTables`, `CSG2`, `Manifest`; Soll: Log, Schlüsselindex, Index-Cache, Checkpoint, Relationen/Graph, Schlüsselregister) inkl. Positiv-Kontroll-Selbsttest + (2) Rohbyte-/Canary-Pass auf aktiven Dateien in `data_dir` (Exit `0` bei 0 Treffern, Exit `7` bei Fund).
 5. **Ed25519-`DeletionProof` v4:** Erstellung erst nach `Purged`/`Restricted` (`INV-DELETE-1`) **und** vollständig geleerter persistenter Graph-Löschqueue für dieses Subjekt (`pending_graph_ops(subject) == 0`; vorher bleibt Status `EraseStage::Purging`). Bindung an `LayerWitness`-Digests, kanonisches TLV, kein Klartext, in `Regulated` hardwaregebundener Signaturschlüssel (TPM2/SE), extern prüfbar via `contextra verify-proof`. Das Feld `hardware_root_backed` sagt, ob auch Flash-Reste des alten Schlüsselmediums wertlos sind.
@@ -460,7 +461,7 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 - **R1 (x86_64 IPC / B2B):** 4–8 Kerne, ≥ 16 GB RAM, NVMe `ext4`.
 - **R2 (Edge ARM64):** NVIDIA Jetson Orin NX 16 GB, NVMe `ext4`, JetPack 6/7.
 - **Plattform-Tiers:** **Tier 1 (Pflicht-Gate 1.0/1.1):** Linux `x86_64` und Linux `aarch64`. **Tier 2 (Best-Effort bis Windows-Pilot / 1.2):** Windows `x86_64`, macOS `aarch64` (**Ungeprüft** in CI: aktuell `continue-on-error`).
-- **Miri-, Sanitizer- und Messhygiene-Gate (`D-204`, `D-208`):** Miri (Stacked + Tree Borrows) läuft für Pointer-, Buffer-, Codec-, MemTable-, Bloom-, SSTable- (`InMemoryVfs`, `cfg!(miri)`-skaliert, **kein** Fake-`fsync` in `contextra-sys`), FFI-Marshaling- und Miri-fähige SIMD-Tests; für OS-Syscall-Wrapper (`contextra-sys`), `contextra-ffi` und native AVX2-/AVX-512-/NEON-Kernels treten ASan (`ASAN_OPTIONS=quarantine_size_mb=16:detect_leaks=1`, ohne RSS-Assertions unter ASan; deterministisches `CountingAlloc`/`dhat`) + UBSan + TSan (`chaos_power_cut` via `current_exe()`) + `strace`-`fsync`-Nachweis + reale `x86_64`/ARM64-Differenztests hinzu. **Verbindliche Benchmark-Hygiene:** `MemorySwapMax=0` (0 Swap-Seiten), `no_turbo=1` / Thermik `< 85 °C`, `n ≥ 5` Wiederholungen, `POSIX_FADV_DONTNEED`-Kaltcache, `HdrHistogram` mit Coordinated-Omission-Korrektur, `cgroup memory.current` für Vergleiche gegen SQLite sowie echte deutsche Korpora (GermanQuAD, MIRACL-de, GerDaLIR, BEIR).
+- **Miri-, Sanitizer- und Messhygiene-Gate (`D-204`, `D-208`):** Miri (Stacked + Tree Borrows) läuft für Pointer-, Buffer-, Codec-, MemTable-, Bloom-, SSTable- (`InMemoryVfs`, `cfg!(miri)`-skaliert, **kein** Fake-`fsync` in `contextra-sys`), FFI-Marshaling- und Miri-fähige SIMD-Tests; für OS-Syscall-Wrapper (`contextra-sys`), `contextra-ffi` und native AVX2-/AVX-512-/NEON-Kernels treten ASan (`ASAN_OPTIONS=detect_stack_use_after_return=1:quarantine_size_mb=16:detect_leaks=1`, ohne RSS-Assertions unter ASan; deterministisches `CountingAlloc`/`dhat`) + UBSan + TSan (`chaos_power_cut` via `current_exe()`) + `strace`-`fsync`-Nachweis + reale `x86_64`/ARM64-Differenztests hinzu. **Verbindliche Benchmark-Hygiene:** `MemorySwapMax=0` (0 Swap-Seiten), `no_turbo=1`, Start `< 75 °C`, Pause `≥ 85 °C`, `INVALID ≥ 88 °C`, `n ≥ 5` (Vergleichsläufe `n ≥ 10`), `POSIX_FADV_DONTNEED`-Kaltcache, `HdrHistogram` mit Coordinated-Omission-Korrektur, `cgroup memory.current` für Vergleiche gegen SQLite sowie echte deutsche Korpora (GermanQuAD, MIRACL-de, GerDaLIR, BEIR).
 
 ### 10.2 Release-Gates (A, B, C)
 
@@ -472,9 +473,9 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | A-2 | Zero-Panic (`R-1`), Unsafe (`R-2`), Ring (`tests/arch`), Determinismus (`D-185`), CRA-SBOM (`R-7`) | alle grün (inkl. Rot-Probe `R-12`) | `D-185`, `D-203` / `B-44` |
 | A-3 | Nebenläufiges `upsert`/`erase` & vollständige Generationen | 100 Runden ohne Verlust, 0 Reste | `D-197` / `B-535` |
 | A-4 | Store-Kern nach der Entscheidung aus `D-207` Abschnitt 1.5, Lesepfad & `INV-ENOSPC-1` | AB-1 bis AB-6 entschieden; bei Neubau alter Kern entfernt und RT-01 bis RT-12 grün; `O_DIRECT` nach M5, kein `mmap`, `erase` bei 100 % Füllstand auf `ext4` grün, CoW-FS abgelehnt | `D-196`, `D-201`, `D-207` / `B-539`, `B-531`, `B-534`, `B-537` |
-| A-5 | Kaltstart, RSS, Cross-ISA & SQ8-Edge-Budget | Clean Open `≤ 50 ms` (Kaltcache), Crash-Open (10k) `≤ 500 ms`, Settle(30k) `≤ 10 s`, Search p50 `≤ 1,5 ms` bis 100k, RSS @100k×384d `≤ 220 MiB` (Edge-Obergrenze `≤ 512 MiB`), ARM64-NEON-`u8` grün, Cross-ISA SHA-256 bitgleich | `D-184`, `D-195`, `D-207`, `D-208` / `B-536`, `B-250`, `B-350`, `B-1062` |
-| A-6 | Suche blockiert Tokio-Executor nicht (`ComputePool`) & Pre-Scope-Retrieval | Executor-Timer läuft unter Last; 100 % Recall im SQ8-Crossover | `D-198`, `D-202` / `B-709` |
-| A-7 | Compliance-Krypto & Löschen | Getrenntes Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`), `Hold-DEK`, zweistufiges `verify-erased`, Key-Commitment, Doppel-Checkpoint vor `Purged`, Ed25519-`DeletionProof` extern prüfbar, PII-freies Audit-Log, `LegalHold`→`Restricted`, HPKE-Export, `KeyProvider` ohne Eingabe | `D-191`, `D-203`, `D-207` / `B-535`, `B-49` |
+| A-5 | Kaltstart, RSS, Cross-ISA & SQ8-Edge-Budget | Clean Open `≤ 50 ms` (`Edge`/`Standard`, Kern `≤ 15 ms` + Index `≤ 35 ms`) / `≤ 300 ms` (`Micro`, Kaltcache), Crash-Open (10k) `≤ 500 ms`, Settle(30k) `≤ 10 s`, Search p50 (1T) `≤ 1,5 ms` bis 100k, RSS @100k×384d `≤ 220 MiB` Ziel (`≤ 250 MiB` Hard-Gate, Vektor-RAM `≤ 60 MiB`, `Edge`-Pool-Grenze `450 MiB` / `max_ram_mb 512 MiB`), ARM64-NEON-`u8` grün, Cross-ISA SHA-256 bitgleich | `D-184`, `D-195`, `D-207`, `D-208` / `B-43e`, `B-547`, `B-250`, `B-58`, `B-350`, `B-359`, `B-1062` |
+| A-6 | Suche blockiert Tokio-Executor nicht (`ComputePool`) & Pre-Scope-Retrieval | Executor-Timer läuft unter Last; 100 % Recall im SQ8-Crossover | `D-198`, `D-202` / `B-50b`, `B-709` |
+| A-7 | Compliance-Krypto & Löschen | Getrenntes Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`), `Hold-DEK`, zweistufiges `verify-erased`, Key-Commitment, Doppel-Checkpoint vor `Purged`, Ed25519-`DeletionProof` extern prüfbar, PII-freies Audit-Log, `LegalHold`→`Restricted`, HPKE-Export, `KeyProvider` ohne Eingabe, `mlock`-Vault (`≤ 512 KiB`), Argon2id `p = 4` (`Edge+`) | `D-191`, `D-203`, `D-207`, `D-208` / `B-202`, `B-300`, `B-301`, `B-302`, `B-535` |
 | A-8 | Soak & 30-Tage-Stress-Replay (`A-11a`) & Doku-Gate (`R-13`) | 10/10 `doctor` ohne Befund; 30-Tage-MCAP-/Stress-Replay ohne Regression; `docs_consistency.py` grün | `D-195`, `D-207` / `B-40` |
 
 **Feldfreigabe (zusätzlich zu Gate A, vor dem ersten Einsatz außerhalb des Labors):** 1.000 harte Stromtrennungen auf R0 und R2 ohne verlorenen bestätigten Commit.
@@ -484,11 +485,11 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | # | Kriterium | Pflichtwert | Entscheidung / Backlog |
 | --- | --- | --- | --- |
 | B-1 | Suchfrist unter Last (L1 ≤ 20 ms / L2 ≤ 100–500 ms auf R1/R2) | p99-Überschreitung ≤ 5 ms, Task-Auslauf ≤ 10 ms, kein L1-Rückstau | `D-186` / `B-45` |
-| B-2 | `try_observe` bei blockiertem `fsync` & P0-Coalescing | `p99,9 ≤ 100 µs`, Loom ohne verlorenes Ticket, `CTX_ERR_P0_OVERFLOW` bei Sättigung | `D-187`, `D-204` / `B-46` |
+| B-2 | `try_observe` bei blockiertem `fsync`, P0-Coalescing & `PREEMPT_RT`-Jitter | `p99,9 ≤ 50 µs` (R1/R2) / `≤ 100 µs` (R0), 0 Allokationen, Loom ohne verlorenes Ticket, `CTX_ERR_P0_OVERFLOW` bei Sättigung; `cyclictest` Max `≤ 150 µs` (R2) / `≤ 250 µs` (R0) | `D-187`, `D-204`, `D-208` / `B-46`, `B-1070` |
 | B-3 | Geordnetes Herunterfahren (`prepare_shutdown`) | Hintergrundstopp zuerst, priorisierte Leerung im Budget, 0 hängende Tickets | `D-199`, `D-201` / `B-46` |
 | B-4 | Zeitordnung (`boot_epoch`, `CLOCK_BOOTTIME`) & `erase_source` | Reihenfolge stabil über Suspend/Reboot/±10a; 0 Byte-Reste unter parallelem Ingest | `D-188`, `D-202` / `B-47` |
 | B-5 | C-ABI (`contextra-ffi`) & ROS-2-Actions | ASan/LSan/UBSan grün, `[profile.release-ffi]` (`panic = "unwind"` + Compile-Gate), 0 Panics über FFI (`CTX_ERR_PANIC`), `ctx_emergency_wipe` vernichtet alle Slots, ROS-2-Replay grün | `D-190`, `D-204` / `B-48` |
-| B-6 | Kalibrierung, Weltmodell, Kognition & Checkpoints | Rohfeature-Kalibrierung (`ECE ≤ 0,05`, Abstention `AUROC ≥ 0,80`, Falschablehnung `≤ 5 %`), Graph-Gate (`Δ nDCG@10 ≥ +0,02`), Konsolidierung Stufe 1 (`≥ 5×` Verdichtung, `≤ 3 %` Rekonstruktionsfehler, Lösch-Default-Kaskade), `RelationIndex` + `GraphErasure` `c1`–`c7` grün, Checkpoints mit `E-9`-Sperre | `D-200`, `D-202`, `D-203` |
+| B-6 | Kalibrierung, DE-Retrieval, Weltmodell, Kognition & Checkpoints | Rohfeature-Kalibrierung (`ECE ≤ 0,05`, Abstention `AUROC ≥ 0,80`, Falschablehnung `≤ 5 %`), DE-Hybrid-Gate (`Δ nDCG@10 ≥ +0,03` auf GermanQuAD/MIRACL-de/GerDaLIR), Graph-Gate (`Δ nDCG@10 ≥ +0,02`), Konsolidierung Stufe 1 (`≥ 5×` Verdichtung, `≤ 3 %` Rekonstruktionsfehler, Lösch-Default-Kaskade), `RelationIndex` + `GraphErasure` `c1`–`c7` grün, Checkpoints mit `E-9`-Sperre | `D-200`, `D-202`, `D-203`, `D-208` / `B-715`, `B-1069` |
 | B-7 | Feldvalidierung (`A-11b`, G4) | ≥ 14–30 Tage Replay realer Pilotpartner-Logs ohne Regression | `D-195` |
 
 #### Gate C — Release 1.2 (Schatten-Adaptivität & Großskalierung)
@@ -502,7 +503,7 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 
 | Name | Typ | Wert | Status | Begründung |
 | --- | --- | --- | --- | --- |
-| `STORE_FORMAT` | `u32` | `8` (Ist), Zielformat 9 nur bei Neubau (Welle 3) | `[F]` | Formatbruch vor 1.0 zulässig, danach Migrationspflicht (`D-207`). |
+| `STORE_FORMAT` | `u32` | `8` (Ist), Zielformat 9 nur bei Neubau (`D-207` §1.5 / `D-208` §2.2) | `[F]` | Formatbruch vor 1.0 zulässig, danach Migrationspflicht (`D-207`). |
 | `MAX_SEARCH_K` | `usize` | `1_000` | `[F]` | Öffentliche API-Suchgrenze (`LOCAL_MAX_SEARCH_K = 10_000` intern). |
 | `MAX_INGEST_DOC_BYTES` | `usize` | `10 MiB` | `[F]` | Harte Rohdokument-Grenze vor dem Chunker (`contextra-ingest`). |
 | `MAX_RECORD_BYTES_MICRO / EDGE / BASE` | `usize` | `256 KiB / 1 MiB / 4 MiB` | `[F]` | Profilabhängige Record-Grenze (`<= 0,25 · LOG_SEGMENT_BYTES`, `D-201`). |
@@ -511,7 +512,7 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | `MAX_FILE_BYTES_MICRO / EDGE / BASE` | `u64` | `4 / 16 / 64 MiB` | `[F]` | Harte Dateigrößen-Kappe für `INV-ENOSPC-1` (`D-201`). |
 | `LOG_SEGMENT_BYTES_MICRO / EDGE / BASE` | `u64` | `2 / 8 / 32 MiB` | `[F]` | Log-Segmentgrößen, vorab genullt, nie wiederverwendet (`D-207`). |
 | `ERASE_RESERVE_MIN_MICRO / EDGE / BASE` | `u64` | `16 / 64 / 192 MiB` | `[F]` | `≥ ceil(1,33 · B_min)` für garantiertes Umlagern bei vollem Datenträger (`D-201`). |
-| `IO_ALIGN` | `usize` | `4_096` | `[F]` | Ausrichtung von Gruppen, Blöcken und Superblock-Plätzen (`D-207`). |
+| `IO_ALIGN` | `usize` | `4_096` | `[F]` | Ausrichtung aller versiegelten Dateien, Blöcke, Superblock-Plätze und Format-9-Log-Gruppen (`INV-LOG-1`, `D-207`, `D-208`). |
 | `INLINE_VALUE_MAX` | `usize` | `128` | `[P]` | Größter direkt im Schlüsselindex gespeicherter Wert ohne Personenbezug (`D-207`). |
 | `IDEMPOTENCY_WINDOW` / `_MICRO` | `usize` | `65_536` / `16_384` | `[F]` / `[P]` | Gemerkte Idempotenzschlüssel (`D-207`). |
 | `GROUP_WINDOW_MS` / `GROUP_MAX_ITEMS` | `u64` / `usize` | `500` / `16` | `[P]` | Sammeln der Spuren P1 bis P3 (`D-187`, `D-207`). |
@@ -523,6 +524,12 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | `DEADLINE_CHECK_STRIDE` | `usize` | `64` | `[P]` | Kooperative Abbruchprüfung in allen CPU-Suchschleifen (`D-204`). |
 | `P0_QUEUE_RATIO` | `f64` | `0.5` | `[F]` | Reservierte P0-Hälfte mit Coalescing + `CTX_ERR_P0_OVERFLOW` (`D-204`). |
 | `AEAD_MAX_MESSAGES_PER_SUBKEY` | `u64` | `1 << 30` | `[F]` | Konservative Key-Rotation-Schwelle für AES-256-GCM-SIV (`D-203`). |
+| `MAX_BATCH_DOCS` | `usize` | `64` | `[P]` | Obergrenze je `upsert_batch`-Aufruf (`B-751`, `D-208`). |
+| `MAX_CUTOVER_RETRIES` | `usize` | `64` | `[F]` | Harte Retry-Grenze bei ≥ 2 überlappenden Cutovern (`INV-CUTOVER-1`, `D-208`). |
+| `HNSW_MIN_VECTORS` | `usize` | `5_000` | `[P]` | Schwelle ab der `Edge`/`Standard` segmentiertes HNSW statt Flat-SQ8 nutzt (`D-208`). |
+| `FLAT_TAIL_FLUSH_THRESHOLD` / `MAX_HNSW_SEGMENT_VECTORS` | `usize` | `4_096` / `32_768` | `[P]` | Flat-Tail-Kappe und maximale Segmentgröße im segmentierten HNSW (`D-208`). |
+| `WAL_CHECKPOINT_MAX_FRAMES_MICRO / EDGE / BASE` | `u64` | `1_000 / 2_000 / 4_000` | `[P]` | Auto-Checkpoint-Cap zur Begrenzung der Crash-Open-Zeit (`D-208`). |
+| `INSTANT_REPLAY_FRAME_LIMIT` / `REPLAY_BATCH_FRAMES` | `usize` | `2_000` / `256` | `[P]` | Sofort-Replay-Grenze (+ `IndexCatchingUp`) und Batchgröße der Replay-Pipeline (`D-208`). |
 | `ARGON2_MEM_KIB_MICRO / EDGE` | `u32` | `19_456 / 65_536` | `[F]` | RFC-9106-/OWASP-Speicherhärte ohne Micro-OOM (`D-203`). |
 | `RRF_K` | `f64` | `60.0` | `[F]` | Reciprocal Rank Fusion Konstante. |
 | `BM25_K1` / `BM25_B` | `f64` | `1.5` / `0.75` | `[F]` | Standard-BM25-Parameter. |

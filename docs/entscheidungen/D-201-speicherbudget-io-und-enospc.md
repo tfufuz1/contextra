@@ -1,6 +1,6 @@
 # D-201 — Hartes Speicherbudget, ENOSPC-Kopplung, fsyncgate und Flash-Schutz
 
-**Status:** Angenommen, 2026-12-16, revidiert 2026-12-17 (`D-207`), Umsetzung `B-532`, `B-534` · **Ergänzt:** `D-176`, `D-182`, `D-183`, `D-192`, `D-196`, `D-199` · **SPEC:** §4, §5
+**Status:** Angenommen, 2026-12-16, revidiert 2026-12-17 (`D-207`) und 2026-12-18 (`D-208`), Umsetzung `B-202`, `B-204`, `B-250`, `B-350`, `B-532`, `B-534`, `B-546` · **Ergänzt:** `D-176`, `D-182`, `D-183`, `D-192`, `D-196`, `D-199` · **SPEC:** §4, §5, §9.1
 
 ## Kontext
 Das technische Audit der Robotik-Spezifikation hat vier kritische Systemprogrammierungs-Blocker aufgedeckt, die sowohl im B2B-Einsatz als auch auf Embedded-/UMA-Hardware (z. B. NVIDIA Jetson Orin) zu OOM-Kills, Datenverlust oder Löschversagen führen:
@@ -11,7 +11,8 @@ Das technische Audit der Robotik-Spezifikation hat vier kritische Systemprogramm
 
 ## Entscheidung
 1. **SQ8-in-RAM + `f32`-Nachbewertung & `MemoryGovernor`:**
-   - In allen Profilen verbleiben für die Vektorsuche ausschließlich `SQ8`-Codes + 16 B Quantisierungsparameter (`~38,1 MiB` bei 100k×384d) und Graph-Adjazenzlisten im RAM (`≤ 72 MiB` Kappe); exakte `f32`-Vektoren stehen genau einmal auf der Platte, im selben Log-Record wie der Text, und werden nur für die Top-`3·k` Kandidaten gelesen.
+   - In allen Profilen verbleiben für die Vektorsuche ausschließlich `SQ8`-Codes + 16 B Quantisierungsparameter (`38,1 MiB`) und HNSW-Topologie (`M = 16`, `~18,4 MiB` → **`56,5 MiB` real** bei 100k×384d, innerhalb der `Edge`-Vektor-Kappe `72 MiB` bzw. Phase-2-Gate `≤ 60 MiB`, `D-208`); exakte `f32`-Vektoren stehen genau einmal auf der Platte, im selben Log-Record wie der Text, und werden nur für die Top-`3·k` Kandidaten gelesen.
+   - **Selektives `mlock`-Pinning (`B-202`, `D-208`):** Ausschließlich Schlüsselmaterial und Krypto-Scratchpads (`≤ 512 KiB`, passt sicher in `RLIMIT_MEMLOCK = 8 MiB`); niemals `mlockall`.
    - `contextra-simd` erhält ARM64-NEON-`u8`- und `f32_bytes`-Kerne mit Skalar-Differenztests.
    - Umlagern und Zusammenführen arbeiten streamend mit festen Budgets je Profil (`8 / 32 / 128 MiB`).
    - Ein zentraler `MemoryGovernor` (auf `BudgetLedger`) überwacht `Σ Teilbudgets ≤ 0,88 · max_ram_mb` und löst ab > 80 % Auslastung Cache-Verkleinerung und Reflexionspause aus.
@@ -29,10 +30,10 @@ Das technische Audit der Robotik-Spezifikation hat vier kritische Systemprogramm
    - Nach einem Sync-Fehler wird nie auf demselben Handle wiederholt. `reload_cold` schließt alle Dateideskriptoren, verwirft den gesamten RAM-Zustand, ruft `POSIX_FADV_DONTNEED` und liest Superblock, Checkpoint und Log-Ende mit `O_DIRECT`. Gelingt das nicht, bleibt der Store lesend (`D-207` Abschnitt 3.7.4).
    - `prepare_shutdown(budget)` hält diese Reihenfolge ein: (1) Reflexion, Umlagern und Indexbau abbrechen, (2) Annahme neuer Beobachtungen schließen (laufende P0-Gruppe beenden), (3) letzte Gruppe schreiben und per `fdatasync` sichern, (4) Checkpoint bei ausreichendem Budget, (5) Superblock als sauber geschlossen markieren und `LOCK` freigeben.
 5. **Log-Segmente, Prüfsummen und `doctor`:**
-   - Log-Segmente werden vorab genullt und **nie wiederverwendet**. Wiederverwendung spart nur das Nullen, das die Byteprüfung nach einer Löschung ohnehin braucht, und ließe alte Bytes überleben.
+   - Log-Segmente werden standardmäßig vorab genullt (4-KiB-Prezero + Hintergrund-Pre-Warming `9f7752f15` zur Vermeidung der Linux-≥-6.16-Large-Folio-Verzerrung; Kippbedingung `M1` für `fallocate` in `Micro`/`Edge`) und **nie wiederverwendet**. Der aktive WAL-Schreibmodus (`pwrite + fdatasync` 4 KiB vs. `O_DIRECT | pwritev2(RWF_DSYNC)` 4 KiB) wird durch `EXP-1`/`EXP-2`/`M5` entschieden (`D-207`, `D-208`).
    - Eine BLAKE3-128-Kette über Vorgänger, `store_id`, `segment_id`, Offset und Inhalt ersetzt Segment-Epoche, End-Prüfsumme und `prev_tag`. CRC-32C wird nicht eingeführt; für kurze Köpfe genügt CRC-32.
    - `contextra doctor` prüft `/proc/mounts` (`barrier=1`, `data=ordered`), `/sys/block/<dev>/queue/fua`, NVMe-VWC sowie eine `fsync`-Latenzprobe (Warnung bei `< 20 µs`).
-   - Flash-Schutz: gestaffelte WA-Alarmgrenzen (`> 4` Micro, `> 6` Edge, `> 8` Standard/Regulated) plus explizites `max_physical_bytes_per_day`-TBW-Budget. Das Schreibziel liegt darunter: ≤ 4× (`Micro`), ≤ 3,5× (`Edge`, `Standard`), gemessen mit M1.
+   - Flash-Schutz: gestaffelte WA-Alarmgrenzen (`> 4` Micro, `> 6` Edge, `> 8` Standard/Regulated) plus explizites `max_physical_bytes_per_day`-TBW-Budget. Das Schreibziel liegt darunter: ≤ 4× (`Micro`), ≤ 3,5× (`Edge`, `Standard`), gemessen ausschließlich über `/sys/block/*/stat`, cgroup v2 `io.stat` und SMART/EXT_CSD (`M1` / `EXP-1`).
 
 ## Abnahme
-100k×384d-Edge-RSS real ≤ 512 MiB (Ziel ≤ 400 MiB) auf R1/R2; ARM64-NEON-`u8`-Differenztests grün; `ENOSPC`-Test auf kleinem `ext4` grün; `prepare_shutdown`-Prioritätstest unter laufender Umlagerung grün; `TxBuffer` vollständig aus `contextra-store` entfernt.
+100k×384d-Edge-RSS **`≤ 220 MiB` Ziel (`≤ 250 MiB` Hard-Gate, Vektor-RAM `≤ 60 MiB`, `Edge`-Pool-Grenze `450 MiB` / `max_ram_mb 512 MiB`)** auf R1/R2; ARM64-NEON-`u8`-Differenztests grün; `ENOSPC`-Test auf kleinem `ext4` grün; `prepare_shutdown`-Prioritätstest unter laufender Umlagerung grün; `TxBuffer` vollständig aus `contextra-store` entfernt.

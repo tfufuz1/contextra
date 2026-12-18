@@ -1,6 +1,6 @@
 # D-188 — Herkunft, Roboterzeit und Vertrauen ohne neuen Formatbruch
 
-**Status:** Angenommen, revidiert 2026-12-17 (`D-207`), Umsetzung `B-47` · **SPEC:** §8.4
+**Status:** Angenommen, revidiert 2026-12-17 (`D-207`), Umsetzung `B-47` · **SPEC:** §8.2, §10.2 (Gate B-4)
 
 ## Kontext
 Wahrnehmungen brauchen Quelle, Zeit und Vertrauensstufe. Im Code fehlt das. `ProvenanceRecord` in `crates/contextra-types/src/provenance.rs` beschreibt etwas anderes, nämlich welche Suchsignale zu einem Treffer führten. Der vorhandene Typ `MemoryType` wird wiederverwendet. `DecayFunction` erscheint nicht an `Observation`, solange nichts verfällt. `ChunkRecord` trägt aber typisierte, sortierte Metadaten (`BTreeMap<String, MetadataScalar>`), und `FilterExpr` filtert darauf **vor** dem Score (**Statisch geprüft**).
@@ -32,12 +32,13 @@ Ein Löschauftrag je Dokument wäre für eine ganze Quelle zu teuer, der Löschw
 | `_ctx.source_id` | `Str` (≤ 128 Byte) | ja |
 | `_ctx.clock_id` | `Str` (32 Hex-Zeichen) | ja |
 | `_ctx.clock_kind` | `Str` (`"boot"` oder `"process"`) | ja |
-| `_ctx.mono_ns` | `Int(i64)` (geprüft `>= 0`) | **nein**, im `TimeIndex` (Nr. 3) |
+| `_ctx.boot_epoch` | `Int(i64)` (monotoner Epochenzähler über Reboots, `D-202`) | **nein**, im `TimeIndex` (Nr. 3) |
+| `_ctx.mono_ns` *(alias `boottime_ns` bei `clock_kind = "boot"`)* | `Int(i64)` (geprüft `>= 0`) | **nein**, im `TimeIndex` (Nr. 3) |
 | `_ctx.wall_ms` | `Int(i64)` (nur wenn `Some`) | **nein**, im `TimeIndex` (Nr. 3) |
 | `_ctx.confidence` | `FloatBits(f64::from(c).to_bits())` (nur wenn `Some`) | **nein** |
 
 3. **Zeitindex im RAM (`TimeIndex`):**
-   - Je `clock_id` parallele Arrays `TimeSeries { ts: Vec<i64>, slots: Vec<u32> }` (**12 Byte/Eintrag**, ohne Struct-Padding → `mono_ns` + `wall_ms` = **24 Byte/Beobachtung** ≤ 32 Byte) plus ein kleiner `BTreeSet<(i64, u32)>`-Tail (Merge ab 1.024 Einträgen) für $O(\log N)$ Einfügen bei überholendem P0 (`D-187` Nr. 10) ohne $O(N)$-Verschiebung unter `CollectionView::state.write()`.
+   - Je `clock_id` parallele Arrays `TimeSeries { ts: Vec<i64>, slots: Vec<u32> }` (**12 Byte/Eintrag**, ohne Struct-Padding → `mono_ns` + `wall_ms` = **24 Byte/Beobachtung** ≤ 32 Byte) plus ein kleiner `BTreeSet<(i64, u32)>`-Tail (Merge ab 1.024 Einträgen) für $O(\log N)$ Einfügen bei überholendem P0 (`D-187` Nr. 9) ohne $O(N)$-Verschiebung unter `CollectionView::state.write()`.
    - **Pflicht-Hook bei Cutover (`rekey_view` in `crates/contextra-engine/src/apply/mod.rs`):** `TimeIndex::remap(&moved)` läuft neben `MetadataIndex::remap` und `TextView::remap` und verwirft zurückgezogene Slots.
    - Treffer aus `TimeIndex` werden immer mit `vis.visible_bitmap(seq)`, ACL, Taint und `ErasureGate` in `QueryScope` geschnitten.
    - **Suchparameter `TimeWindow`:** `MonoRange { clock_id, from_ns, to_ns }`, `RecentMono { duration_ns }`, `WallRange { from_ms, to_ms }`. Filtert auf Ganzzahlen **vor** Score und Top-k. Relative Fenster nutzen immer die monotone Uhr. Beobachtungen ohne Weltzeit fehlen in `WallRange`, ihre Anzahl steht als `omitted_without_wall_clock: u64` in der Antwort. Normale Beobachtungssuchen filtern standardmäßig auf `_ctx.record_kind = "observation"`.

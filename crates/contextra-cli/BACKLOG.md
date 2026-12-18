@@ -12,7 +12,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-851` | P2 | CLI-Löschbefehl und Nachweis vereinheitlichen (`SPEC §9.3`): `delete` = logisches Retire, `erase <quelle> --stage purged` = physisches Löschen, `verify-proof <datei> --pubkey <datei>` (1.0), `export`/`import` (HPKE, 1.0), Exit-Codes `9` (Deadline) und `10` (Policy/`LegalHold`) ergänzen. | `B-301`, `B-302` | `D-203` | Soll |
 | `B-852` | P2 | `contextra doctor` um Linux-Hardware-Prüfungen (`/proc/mounts` `barrier=1`/`data=ordered`, `/sys/block/<dev>/queue/fua`, NVMe-VWC, `fsync`-Latenzprobe `< 20 µs`, RTC-/NTS-Prüfung in `Regulated`) erweitern. | `B-203` | `D-201`, `D-203` | Soll |
-| `B-39c` | P4 | Unterkommando `wal repair`. | `B-39b` | `D-171` | Soll |
+| `B-39c` | P4 | Unterkommando `wal repair`. | — | `D-171` | Soll |
 | `B-32` | P4 | Unterkommando `reembed`. | `B-26` | `D-171` | Soll |
 | `B-850` | P4 | README mit Kommandos, Exit-Codes (`0`, `2`–`10`) und Umgebungsvariablen anlegen. | — | `D-179` | Statisch geprüft |
 

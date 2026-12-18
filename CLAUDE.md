@@ -21,7 +21,7 @@ Wer hier arbeitet, entscheidet selbst, wenn es dem Produkt hilft. Das gilt auch 
 Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 
 1. [`docs/SPEC.md`](docs/SPEC.md) (v10.1) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (Dual-Purpose: DSGVO-RAG + Physical AI auf einem Kern).
-2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 21) — Index, eine Datei je Entscheidung ab `D-180` bis `D-208` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
+2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 22) — Index, eine Datei je Entscheidung ab `D-180` bis `D-208` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
 3. [`capabilities.toml`](capabilities.toml) — Ringe und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
 4. `BACKLOG.md` je Crate — offene Arbeit dieses Crates; [`BACKLOG.md`](BACKLOG.md) der Wurzel — Regeln, Verträge über mehrere Crates (`D-194`). Keine `PLAN.md` oder `HANDOFF.md`.
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
@@ -74,9 +74,9 @@ Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-b
 ## Architektur (Kurzfassung)
 
 - **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys`, `contextra-simd` (und ab 1.1 `contextra-ffi`).
-- **Speicherkern (`SPEC §5`, `D-207`):** Zwei Kerne unterscheiden.
-  - **Ist (heutiger Kern, `STORE_FORMAT = 8`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `CSG2`-Segmente). Er wird zuerst abgenommen (`D-207` Abschnitt 1.5, `B-539`). Erlaubt sind Korrekturen für Befunde der Abnahme, keine neuen Funktionen und keine Formatänderung.
-  - **Entwurf (neuer Kern, Zielformat 9):** ein Wert-Log als einzige Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Suchindizes als ersetzbarer Cache, kein `tokio` im Store. Kein Code dafür, bevor die Abnahme zum Neubau führt. Byte-Layouts und Signaturen nur nach `D-207` Abschnitt 3; Abweichungen zuerst dort ändern.
+- **Speicherkern (`SPEC §5`, `D-207`, `D-208`):** Zwei Kerne unterscheiden (Hybridlösung `H1`/`H3` verworfen; `F2` ausschließlich schlafender Notfall-Fallback).
+  - **Ist (heutiger Kern, `STORE_FORMAT = 8`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `CSG2`-Segmente). Er wird in Phase 1 abgenommen (`D-207` Abschnitt 1.5, `B-539`). Erlaubt sind Befund-Korrekturen der Abnahme und formatunabhängige Spur-A-Korrekturen (`D-208`: `B-55b`, `B-546`, `B-547`, `B-549`), keine neuen Fachfunktionen und keine Format-9-Vorgriffe.
+  - **Entwurf (neuer Kern, Zielformat 9):** ein Wert-Log als einzige Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Suchindizes als ersetzbarer Cache, kein `tokio` im Store. Kein Code dafür, bevor die Abnahme zum Neubau führt (`D-207` Wellen 0–3). Byte-Layouts und Signaturen nur nach `D-207` Abschnitt 3; Abweichungen zuerst dort ändern.
   - Lesepfad: `O_DIRECT` + S3-FIFO (`D-196`), kein `mmap`.
 - **Dual-Purpose & EPAG (`SPEC §2–§8`, `D-180`, `D-200`):** B2B-DSGVO-RAG und Physical AI teilen sich denselben Kern über vier kanonische Nähte (`CommitApplier`+`_ctx.`, `QueryScope`+`SearchBudget`, `ErasureLayer`+`LayerScanner`, `I-FAS-2`-Sub-Handles). Historische Algorithmen werden strikt per EPAG wiederhergestellt; adaptive Module (`contextra-adapt`, 1.2) unterliegen der Schattenpflicht (`INV-ROB-8`).
 - **Löschsemantik (`D-01`, `D-34`, `D-158`, `D-203`):** `delete` ist überall (Rust-API, MCP, künftig CLI) logisches Ausblenden (`Retired`); physische Bereinigung erfolgt über `erase(…, Purged)` (CLI: `contextra erase --stage purged`; der 0.x-Befehl `contextra delete` wird vor 1.0 als eindeutiges `contextra erase` vereinheitlicht). Kombiniert mit getrenntem Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`) und zweistufigem `verify-erased`; `LegalHold` → `Restricted` + `Hold-DEK`. Garantiegrenze nach `SPEC §9.2` beachten.

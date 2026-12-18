@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-35` | P4 | Freigabe ab Release 1.1 (`E-9`, Feature `checkpoint` Default aus) erst nach: (1) Tombstone-Manifest-Restore-Sperre (verhindert Wiederbelebung gelöschter Daten), (2) `WitnessLayer::Checkpoints`-Scanner (`c1`–`c7`), (3) RAII-`CheckpointGuard` ohne blockierendes I/O bei Drop, (4) Verbot von Hardlink-Checkpoints im Profil `Regulated`. | `B-300` | `D-193`, `D-200`, `D-207` | Soll |
+| `B-35` | P3 | Freigabe ab Release 1.1 (`E-9`, Gate B-6, Feature `checkpoint` Default aus) erst nach: (1) Tombstone-Manifest-Restore-Sperre (verhindert Wiederbelebung gelöschter Daten), (2) `WitnessLayer::Checkpoints`-Scanner (`c1`–`c7`), (3) RAII-`CheckpointGuard` ohne blockierendes I/O bei Drop, (4) Verbot von Hardlink-Checkpoints im Profil `Regulated`. | `B-300` | `D-193`, `D-200`, `D-207` | Soll |
 
 ## Spezifikationen
 
