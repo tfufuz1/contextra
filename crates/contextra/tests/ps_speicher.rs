@@ -54,7 +54,8 @@ async fn open(path: &std::path::Path) -> Contextra {
     contextra::open(path).await.unwrap()
 }
 
-/// Ersetzt das Dokument `range`-mal und liefert die Speicherzunahme ab dem 1.000. Update.
+/// Ersetzt das Dokument `range`-mal und liefert die Speicherzunahme ab dem 1.000. Update
+/// (Baseline nach erzwungener Verdichtung).
 async fn churn(db: &Contextra, range: std::ops::RangeInclusive<u32>) -> u64 {
     let name = CollectionName::try_new("c".to_string()).unwrap();
     let col = db.collection(&name).await.unwrap();
@@ -63,6 +64,10 @@ async fn churn(db: &Contextra, range: std::ops::RangeInclusive<u32>) -> u64 {
     for version in range {
         col.upsert(write(version)).await.unwrap();
         if version == baseline_at {
+            // Verdichtung und ihr Speicherbedarf (liest alle SSTables) laufen sonst zu
+            // einem unbestimmten Zeitpunkt im Hintergrund. Einmal erzwungen, liegt der
+            // Einmalaufbau sicher in der Baseline; Wachstum danach bliebe ein echter Befund.
+            db.compact_now(&name).await.unwrap();
             baseline = rss_kib();
         }
     }
