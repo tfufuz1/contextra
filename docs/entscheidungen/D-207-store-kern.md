@@ -256,7 +256,7 @@ Jedes `fdatasync` schreibt mindestens eine 4-KiB-Seite. Mit Nutzlast `N`, Kopfko
 | 3 KiB einzeln | 1,3× | 2,7× |
 | 3 KiB, 16 je Gruppe | 1,1× | 2,2× |
 
-Dazu kommen Schlüsselindex 0,05–0,45×, Index-Cache 0,4–0,9× und Umlagerung (nur bei Überschreiben) [H]. Das Ziel für Dokumentlast ist deshalb **≤ 3,5×** und nicht 1,6×. **Folge:** P1 bis P3 werden gesammelt (höchstens 500 ms oder 16 Einträge, `D-187`); P0 schreibt sofort oder mit konfigurierbarem Coalescing-Fenster (`p0_coalesce_us`, Standard 0, für `Latest-Value-Register` Überschreibung im P0-Ring vor `fdatasync`). `Latest-Value-Register` ohne `commit().wait()` ist best-effort im RAM + Checkpoint, nicht je Einzel-Update `fdatasync`-gesichert.
+Dazu kommen Schlüsselindex 0,05–0,45×, Index-Cache 0,4–0,9× und Umlagerung (nur bei Überschreiben) [H]. Das Ziel für Dokumentlast ist deshalb **≤ 3,5×** und nicht 1,6×. **Folge:** P1 bis P3 werden gesammelt (höchstens `GROUP_WINDOW_US_MAX = 250` Mikrosekunden oder 16 Einträge, `D-187`, korrigiert durch `D-209`: Der frühere Wert in Millisekunden war mit dem Latenzziel „Einzel-Commit `≤ 1,2×` Roh-`fdatasync`“ unvereinbar); P0 schreibt sofort oder mit konfigurierbarem Coalescing-Fenster (`p0_coalesce_us`, Standard 0, für `Latest-Value-Register` Überschreibung im P0-Ring vor `fdatasync`). `Latest-Value-Register` ohne `commit().wait()` ist best-effort im RAM + Checkpoint, nicht je Einzel-Update `fdatasync`-gesichert.
 
 ### 2.4 Rückverfolgung aller Befunde
 

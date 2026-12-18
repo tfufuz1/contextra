@@ -276,7 +276,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 
 ### 5.4 Schreiben, Gruppen und Idempotenz (Soll)
 
-- **Schreibspuren P0–P3:** P0 wird sofort geschrieben (oder mit optionalem `p0_coalesce_us`-Fenster / Überschreiben im Ring für `Latest-Value-Register`). P1 bis P3 werden höchstens 500 ms oder bis 16 Einträge gesammelt [P]. Ein Achtel jeder Gruppe ist für niedrigere Spuren reserviert [P]. Eine volle Spur lehnt sofort ab.
+- **Schreibspuren P0–P3:** P0 wird sofort geschrieben (oder mit optionalem `p0_coalesce_us`-Fenster / Überschreiben im Ring für `Latest-Value-Register`). P1 bis P3 werden höchstens `GROUP_WINDOW_US_MAX = 250` **Mikrosekunden** oder bis 16 Einträge gesammelt [P]; ein Solo-Schreiber wartet `0 µs`, gesammelt wird erst ab `≥ 2` parallelen Schreibern (`D-209`). Ein Achtel jeder Gruppe ist für niedrigere Spuren reserviert [P]. Eine volle Spur lehnt sofort ab.
 - **Ein `fdatasync` je Gruppe.** Segmente sind vorab genullt und werden nie wiederverwendet, weil alte Bytes sonst eine Löschung überleben würden.
 - **Reihenfolge:** `fdatasync` → `confirmed_seq` → Zeigertabelle → `visible_seq` → Antwort (`INV-LOG-3`); schweres Index-Apply (`CommitApplier`) läuft entkoppelt über den `ComputePool`.
 - **Ergebnis:** `Committed`, `Rejected` (sicher nicht geschrieben) oder `DurabilityOutcomeUnknown`. Im dritten Fall ist die Wiederholung nur mit demselben `IdempotencyKey` zulässig. Der Store merkt sich 65.536 Schlüssel (`Micro` 16.384) und lehnt ältere ab, statt doppelt zu schreiben (`INV-IDEM-1`).
@@ -314,6 +314,15 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 3. **Entscheidung:** Besteht der Kern, wird er gehärtet und trägt Release 1.0. Treten zwei strukturelle Defekte auf oder verfehlt er Schreibverstärkung **und** Löschkosten, folgt der Neubau in vier Wellen.
 
 Bis zur Entscheidung entsteht kein Code für Format 9. Ein Release enthält nie beide Kerne.
+
+**Reihenfolge der Umsetzung (verbindlich; Einzelheiten je Aufgabe in der `BACKLOG.md` des Crates).** Die Abnahme stützt sich auf Messwerte, und die Messwerkzeuge sind noch nicht messbereit. Daraus folgt eine feste Kette, die nicht umgangen wird:
+
+1. **Messhygiene** (`B-1071`, `benchmarks/contextra-bench`): `HdrHistogram` mit Coordinated-Omission-Korrektur im Last-Harness und `POSIX_FADV_DONTNEED` vor Kaltläufen. Ohne beides sind p99-Werte systematisch zu gut und „Kaltstart" keine Kaltmessung. `B-1071` ist der einzige startbare Eintrag seines Crates und blockiert alle folgenden Punkte.
+2. **Messungen** `M1` (`B-1060`, Schreibverstärkung über `/sys/block/*/stat` und cgroup v2, nie `/proc/self/io` allein), `M3` (`B-1061`), `M4` (`B-1062`), `M7` (`B-1063`), `M5`/`EXP-3` (`B-1064`) sowie der R1-Lauf (`B-34`).
+3. **Abnahme** `B-539` mit `AB-1`…`AB-6` (`D-207` Abschnitt 1.5) auf einem festen Commit.
+4. **Entscheidung** nach `D-207` Abschnitt 1.5: Härten (`S2a`) oder Neubau in vier Wellen (`S2b`, `kern9`).
+
+Parallel und formatunabhängig laufen die Spur-A-Arbeiten (`D-208`): `B-43e` (Clean Open), `B-50b` (eigener `ComputePool` statt `rayon`-in-`tokio`; ohne die Einzelaufrufer-Baseline aus `B-712` nicht abnehmbar), `B-546`, `B-547`, `B-549` sowie `B-55b` und `B-548`. Sie sind auf beiden Wegen nötig und warten deshalb nicht auf die Entscheidung.
 
 ### 5.9 Kanonische Verträge des Zielkerns (`D-209`, verbindlich für alle Crates)
 
@@ -531,6 +540,9 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | `IDEMPOTENCY_WINDOW` / `_MICRO` | `usize` | `65_536` / `16_384` | `[F]` / `[P]` | Gemerkte Idempotenzschlüssel (`D-207`). |
 | `GROUP_WINDOW_US_MAX` / `GROUP_MAX_ITEMS` | `u64` / `usize` | `250` / `16` | `[P]` | Sammeln der Spuren P1 bis P3 (`D-187`, `D-207`, `D-209`). Einheit ist **Mikrosekunden**: Ein Solo-Schreiber wartet `0 µs`, ab `≥ 2` parallelen Schreibern höchstens `250 µs`. Der frühere Wert `GROUP_WINDOW_MS = 500` war mit dem Latenzziel „Einzel-Commit `≤ 1,2×` Roh-`fdatasync`“ (gemessen 2,21 ms, `EXP-2`) um Faktor 2000 unvereinbar. |
 | `SNAPSHOT_LEASE_SECS` | `u64` | `30` | `[P]` | Höchstlebensdauer eines Lese-Snapshots (`D-207`). |
+| `PT_FANOUT` / `PT_ENTRY_BYTES` | `usize` | `32` / `48` | `[P]` / `[F]` | Verzweigungsgrad und Eintragsgröße der strukturteilenden Zeigertabelle; `32` hält eine Pfadkopie bei 1 Mio. Schlüsseln bei vier Ebenen (`INV-VIEW-2`, `D-209`). |
+| `KEYRUN_MAX_DELTAS` / `KEYRUN_RESTART_INTERVAL` | `usize` | `4` / `16` | `[F]` / `[P]` | Höchstzahl der Delta-Läufe neben der Basis und Restart-Abstand im Schlüssellauf; begrenzt die Sondierungen je Punktlesen (`D-207`). |
+| `MAX_LOCKED_VAULT_BYTES` | `usize` | `524_288` | `[F]` | Obergrenze des `mlock`-Vaults für Schlüsselmaterial (512 KiB, `contextra-sys`, `B-202`). |
 | `RELOCATE_DEAD_RATIO_BPS` | `u16` | `5_000` | `[P]` | Anteil toter Bytes in Basispunkten (50,00 %), ab dem ein Segment umgelagert wird (`D-207`, `D-209`). Ganzzahlig statt `f64`, weil die Schwelle Entscheidungslogik ist und bitgleiche Ergebnisse zugesichert sind (`D-185`, `R-8`). |
 | `PURGE_DEADLINE_HOURS_REGULATED / BASE` | `u32` | `24 / 168` | `[P]` | Frist bis zur physischen Entfernung (`D-207`). |
 | `OFFLINE_PII_GRACE_DAYS_REGULATED / BASE` | `u8` | `0 / 7` | `[F]` | Offline-Frist für Höchstfristen (`D-203`, `D-207`). |

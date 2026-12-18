@@ -242,6 +242,12 @@ VERTRAG_ABGELOEST: tuple[tuple[str, str, str], ...] = (
     (r"\bRELOCATE_DEAD_RATIO\b(?!_BPS)", "RELOCATE_DEAD_RATIO_BPS", "ganzzahlige Basispunkte statt f64 (D-185)"),
     (r"`seg-(?:\*|\{id|<id>)[^`]*\.cseg`", "log-<id>.cseg / idx-<id>.cseg", "zwei Präfixe trennen Wahrheit von Cache ohne Dateiöffnung"),
     (r"ExpectedVersion::\{[^}]*Exactly\(u64\)", "Exactly(KeyVersion)", "KeyVersion(NonZeroU64) statt nacktem u64"),
+    # Prosa-Form derselben Werte: Ein Konstantenname allein genuegt nicht, weil
+    # SPEC die Werte auch ausgeschrieben fuehrt (dort stand 500 ms bis D-209).
+    (r"500\s*ms[^.]{0,40}(?:gesammelt|Sammeln)|(?:gesammelt|Sammeln)[^.]{0,40}500\s*ms",
+     "250 Mikrosekunden", "ausgeschriebenes Sammelfenster muss der Konstante folgen"),
+    (r"(?:Anteil toter Bytes|tote[rn]? Bytes)[^.]{0,30}\b0[.,]5\b",
+     "5_000 Basispunkte", "ausgeschriebene Umlagerungsschwelle muss ganzzahlig sein"),
 )
 VERTRAG_AUSNAHME = ("D-209", "abgelöst", "abgeloest", "vorher", "früher", "frueher", "CTX-07", "Entwurf")
 
@@ -320,6 +326,8 @@ def self_test() -> int:
                 "Sammeln nach `GROUP_WINDOW_MS`.\n", encoding="utf-8")),
             ("K11", lambda r: (r / "README.md").write_text(
                 "Dateien heissen `seg-<id>.cseg`.\n", encoding="utf-8")),
+            ("K11", lambda r: (r / "README.md").write_text(
+                "Eintraege werden hoechstens 500 ms gesammelt.\n", encoding="utf-8")),
             ("K10", lambda r: (r / "crates/contextra-store/Cargo.toml").write_text("", encoding="utf-8")),
             ("K10", lambda r: (r / "BACKLOG.md").write_text(row("B-1") + row("B-1"), encoding="utf-8")),
             ("K10", lambda r: (r / "BACKLOG.md").write_text(
