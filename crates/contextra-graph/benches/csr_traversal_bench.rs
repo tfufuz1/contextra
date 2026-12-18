@@ -32,7 +32,7 @@ fn build_test_graph(n_nodes: usize, n_edges: usize) -> Arc<CsrGraph> {
         for i in 0..n_nodes {
             graph
                 .insert_entity_direct(Entity::new(
-                    EntityId::new(i as u64),
+                    EntityId::new(i as u64 + 1),
                     format!("Node_{i}"),
                     "TestEntity",
                 ))
@@ -48,8 +48,8 @@ fn build_test_graph(n_nodes: usize, n_edges: usize) -> Arc<CsrGraph> {
                 .as_ref()
                 .add_edge(
                     contextra_types::Edge::new(
-                        EntityId::new(src as u64),
-                        EntityId::new(dst as u64),
+                        EntityId::new(src as u64 + 1),
+                        EntityId::new(dst as u64 + 1),
                         "link",
                     )
                     .with_weight(1.0),
@@ -78,8 +78,8 @@ fn build_test_graph_with_pending(
                 .as_ref()
                 .add_edge(
                     contextra_types::Edge::new(
-                        EntityId::new(src as u64),
-                        EntityId::new(dst as u64),
+                        EntityId::new(src as u64 + 1),
+                        EntityId::new(dst as u64 + 1),
                         "pending_rel",
                     )
                     .with_weight(1.0),
@@ -105,7 +105,7 @@ fn bench_csr_traversal(c: &mut Criterion) {
                 b.iter(|| {
                     black_box(
                         graph
-                            .traverse(black_box(EntityId::new(0)), 2)
+                            .traverse(black_box(EntityId::new(1)), 2)
                             .expect("Traversierung"),
                     )
                 });
@@ -117,7 +117,7 @@ fn bench_csr_traversal(c: &mut Criterion) {
             BenchmarkId::new("get_neighbors", format!("n={n}_e={e}")),
             &n,
             |b, _| {
-                b.iter(|| black_box(graph.neighbors(black_box(EntityId::new(0)))));
+                b.iter(|| black_box(graph.neighbors(black_box(EntityId::new(1)))));
             },
         );
 
@@ -130,7 +130,7 @@ fn bench_csr_traversal(c: &mut Criterion) {
                 b.iter(|| {
                     black_box(
                         graph_dirty
-                            .traverse(black_box(EntityId::new(0)), 2)
+                            .traverse(black_box(EntityId::new(1)), 2)
                             .expect("Traversierung"),
                     )
                 });
@@ -149,11 +149,11 @@ fn build_hub(degree: u64) -> CsrGraph {
     block_on(async {
         for i in 0..degree + 2 {
             graph
-                .insert_entity_direct(Entity::new(EntityId::new(i), "N", "Node"))
+                .insert_entity_direct(Entity::new(EntityId::new(i + 1), "N", "Node"))
                 .unwrap();
         }
         for (src, dst) in std::iter::once((0, 1)).chain((2..degree + 2).map(|leaf| (1, leaf))) {
-            let edge = Edge::new(EntityId::new(src), EntityId::new(dst), "link");
+            let edge = Edge::new(EntityId::new(src + 1), EntityId::new(dst + 1), "link");
             graph.add_edge(edge).unwrap();
         }
         graph.compact();
@@ -176,8 +176,8 @@ fn bench_mutation_and_compaction(c: &mut Criterion) {
                     block_on(async {
                         for i in 0..10_000u64 {
                             let edge = Edge::new(
-                                EntityId::new(i),
-                                EntityId::new((i + 1) % 10_000),
+                                EntityId::new(i + 1),
+                                EntityId::new((i + 1) % 10_000 + 1),
                                 "link",
                             );
                             graph.add_edge(edge).unwrap();
@@ -223,7 +223,7 @@ fn bench_hub_and_ppr(c: &mut Criterion) {
             b.iter(|| {
                 black_box(
                     graph
-                        .traverse(black_box(EntityId::new(0)), 2)
+                        .traverse(black_box(EntityId::new(1)), 2)
                         .expect("Traversierung"),
                 )
             });

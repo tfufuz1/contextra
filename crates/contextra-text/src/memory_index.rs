@@ -216,11 +216,12 @@ impl MemoryTextIndex {
         let in_doc_lengths = snap.doc_lengths.contains_key(key);
         let is_tombstone = snap.tombstones.contains(key);
         // Schlüssel außerhalb des DocId-Bereichs kann in keinem Posting stehen.
-        let target_raw = DocIdRaw::try_from(key.0).ok();
         let mut occurrences = 0;
-        for list in snap.postings.values() {
-            if list.iter().any(|p| Some(p.doc_id) == target_raw) {
-                occurrences += 1;
+        if let Ok(target_raw) = DocIdRaw::try_from(key.0) {
+            for list in snap.postings.values() {
+                if list.iter().any(|p| p.doc_id == target_raw) {
+                    occurrences += 1;
+                }
             }
         }
         KeyInspection {
