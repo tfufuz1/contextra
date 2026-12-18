@@ -10,11 +10,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 Der heutige Kern wird zuerst abgenommen (`B-539`, [`D-207`](../../docs/entscheidungen/D-207-store-kern.md) Abschnitt 1.5). Besteht er, wird er gehärtet, und `B-527`, `B-529` bis `B-538` entfallen. Führt die Abnahme zum Neubau, wächst der neue Kern hinter dem Feature `kern9` (Vorgabe aus) neben dem alten.
 
-**Bis dahin entsteht kein Code für Format 9.** Im heutigen Kern sind Befund-Korrekturen der Abnahme sowie formatunabhängige Spur-A-Korrekturen (`D-208`: `B-55b`, `B-546`, `B-547`, `B-549`) erlaubt, keine neuen Fachfunktionen und keine Format-9-Vorgriffe.
+**Bis dahin entsteht kein Code für Format 9.** Im heutigen Kern sind Befund-Korrekturen der Abnahme sowie formatunabhängige Spur-A-Korrekturen (`D-208`: `B-546`, `B-547`, `B-549`) erlaubt, keine neuen Fachfunktionen und keine Format-9-Vorgriffe.
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-55b` | P0 | Atomare Collection-Anlage: `CreateCollection` + `BindFingerprint` (`expected_dim`, `fingerprint_bytes`) in einem einzigen `MFW5`-Frame im Store verarbeiten und beim Replay wiederherstellen. Vertrag: Wurzel, `B-55`. | `B-55a` | `D-208` | Statisch geprüft |
 | `B-542` | P0 | Miri-Partitionierung: reine Codec-/MemTable-/Bloom-/SSTable-Tests gegen `InMemoryVfs` mit `cfg!(miri)`-skalierten Iterationen (< 3 min) lauffähig machen; `RealFs`-Tests mit `#[cfg_attr(miri, ignore = "requires OS fsync")]` markieren (kein Fake-`fsync` in `contextra-sys`). | — | `D-208` | Verifiziert |
 | `B-546` | P1 | `SstableReader` (`src/sstable/reader.rs`) an echtes `O_DIRECT` (beendet Double Buffering), Linux-6.14-`RWF_DONTCACHE` für Streaming/Compaction und QD4-Batch-Prefetch für Top-`3·k`-Rerank anschließen. | — | `D-196`, `D-208` | Statisch geprüft |
 | `B-549` | P1 | Zero-Copy-`BorrowingCursor` für Format 8 (`src/sstable/cursor.rs`, `advance() -> Result<Option<(&[u8], &[u8])>>`, exponentielles Auto-Readahead `8→256 KiB`, Prefix-Kompression `restart_interval = 16`): beseitigt `Vec<KvPair>`-Allokation (Ziel Range-Scan `≤ 80 µs`, 0 Allocs). | — | `D-208` | Soll |

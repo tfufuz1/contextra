@@ -10,7 +10,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-55a` | P0 | `CommitRequest::CreateCollection` um `expected_dim: Option<u32>` und `fingerprint_bytes: Option<Vec<u8>>` erweitern, sodass Collection-Anlage und Fingerabdruck-Bindung atomar in einem Frame erfolgen. Vertrag: Wurzel, `B-55`. | — | `D-208` | Statisch geprüft |
 | `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` / `RWF_DONTCACHE`-Hinweis erweitern. | — | `D-196`, `D-201`, `D-207`, `D-208` | Statisch geprüft |
 | `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Superblock). | — | `D-202` | Soll |
 | `B-53b` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. | — | `D-119` | Statisch geprüft |

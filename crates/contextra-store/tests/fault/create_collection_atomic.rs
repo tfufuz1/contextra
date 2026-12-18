@@ -105,11 +105,15 @@ async fn state(store: &LsmStorage) -> (bool, bool) {
 async fn matrix<F, Fut>(create: F) -> (u64, u64)
 where
     F: Fn(Arc<LsmStorage>) -> Fut,
-    Fut: std::future::Future<Output = ()>,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     // Probelauf: Op-Spanne der Anlage.
     let (vfs, real) = fresh_vfs(7);
-    let store = Arc::new(LsmStorage::open(cfg(&vfs, real.path())).await.expect("open"));
+    let store = Arc::new(
+        LsmStorage::open(cfg(&vfs, real.path()))
+            .await
+            .expect("open"),
+    );
     let base = vfs.op_count();
     create(Arc::clone(&store)).await;
     let total = vfs.op_count();
@@ -125,7 +129,11 @@ where
     for point in base..=total {
         for policy in &policies {
             let (vfs, real) = fresh_vfs(7);
-            let store = Arc::new(LsmStorage::open(cfg(&vfs, real.path())).await.expect("open"));
+            let store = Arc::new(
+                LsmStorage::open(cfg(&vfs, real.path()))
+                    .await
+                    .expect("open"),
+            );
             vfs.crash_after(point);
             let task = tokio::spawn(create(Arc::clone(&store)));
             // Nach dem Crashpunkt schlagen Operationen fehl; Panics des Szenarios sind erwartet.
@@ -149,7 +157,10 @@ where
 async fn p6_ingest_create_collection_prefix_matrix() {
     let (points, broken) = matrix(|s| async move { create_atomic(&s).await }).await;
     assert!(points > 0);
-    assert_eq!(broken, 0, "Collection ohne Bindung in {broken}/{points} Präfixen");
+    assert_eq!(
+        broken, 0,
+        "Collection ohne Bindung in {broken}/{points} Präfixen"
+    );
 }
 
 #[tokio::test]
@@ -164,18 +175,28 @@ async fn p6_ingest_create_collection_matrix_positive_control() {
 #[tokio::test]
 async fn create_collection_validates_binding_fields() {
     let (vfs, real) = fresh_vfs(1);
-    let store = LsmStorage::open(cfg(&vfs, real.path())).await.expect("open");
+    let store = LsmStorage::open(cfg(&vfs, real.path()))
+        .await
+        .expect("open");
     let req = |dim, fp: Option<&[u8]>| CommitRequest::CreateCollection {
         tenant: TenantId::SYSTEM,
         name: name(),
         expected_dim: dim,
         fingerprint_bytes: fp.map(<[u8]>::to_vec),
     };
-    for r in [req(Some(DIM), None), req(None, Some(FP)), req(Some(0), Some(FP))] {
+    for r in [
+        req(Some(DIM), None),
+        req(None, Some(FP)),
+        req(Some(0), Some(FP)),
+    ] {
         let out = store.submit_commit(r).await;
         assert!(matches!(out, CommitOutcome::Rejected(_)), "{out:?}");
     }
-    assert_eq!(state(&store).await, (false, false), "Ablehnung mutiert nicht");
+    assert_eq!(
+        state(&store).await,
+        (false, false),
+        "Ablehnung mutiert nicht"
+    );
     assert!(matches!(
         store.submit_commit(req(Some(DIM), Some(FP))).await,
         CommitOutcome::Committed(_)
