@@ -257,6 +257,129 @@ pub fn fadvise_random(_file: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// Reserviert physischen Speicherplatz für `[offset, offset + len)` via `fallocate(0)` (`B-205`, `B-540`).
+///
+/// Ermöglicht < 5 ms Startzeit für `EraseReserve::fill()` statt synchroner 128-MiB-Nullung.
+/// Liefert `Unsupported`, falls das Dateisystem `fallocate` nicht unterstützt (`EOPNOTSUPP`/`ENOSYS`).
+#[cfg(target_os = "linux")]
+pub fn fallocate_reserve(file: &File, offset: u64, len: u64) -> io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+
+    if len == 0 {
+        return Ok(());
+    }
+    let off = libc::off_t::try_from(offset)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset overflow"))?;
+    let length = libc::off_t::try_from(len)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "len overflow"))?;
+    loop {
+        // SAFETY: `file.as_raw_fd()` ist ein gültiger, geöffneter Dateideskriptor für die Dauer des Aufrufs.
+        let rc = unsafe { libc::fallocate(file.as_raw_fd(), 0, off, length) };
+        if rc == 0 {
+            return Ok(());
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        if matches!(err.raw_os_error(), Some(libc::EOPNOTSUPP | libc::ENOSYS)) {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, err));
+        }
+        return Err(err);
+    }
+}
+
+/// Fallback auf Nicht-Linux-Plattformen.
+#[cfg(not(target_os = "linux"))]
+pub fn fallocate_reserve(_file: &File, _offset: u64, _len: u64) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "fallocate_reserve is only supported on Linux",
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn pwritev2_flags(
+    file: &File,
+    iovs: &[io::IoSlice<'_>],
+    offset: u64,
+    flags: libc::c_int,
+) -> io::Result<usize> {
+    use std::os::unix::io::AsRawFd;
+
+    if iovs.is_empty() {
+        return Ok(0);
+    }
+    let off = libc::off_t::try_from(offset)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset overflow"))?;
+    let iovcnt = libc::c_int::try_from(iovs.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "iovec count overflow"))?;
+    loop {
+        // SAFETY: `file.as_raw_fd()` ist gültig und `iovs` zeigt auf `iovcnt` gültige `IoSlice`-Einträge (ABI-kompatibel zu `libc::iovec`).
+        let n = unsafe {
+            libc::pwritev2(
+                file.as_raw_fd(),
+                iovs.as_ptr().cast::<libc::iovec>(),
+                iovcnt,
+                off,
+                flags,
+            )
+        };
+        if n >= 0 {
+            return usize::try_from(n)
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "write count overflow"));
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        if matches!(
+            err.raw_os_error(),
+            Some(libc::EOPNOTSUPP | libc::ENOSYS | libc::EINVAL)
+        ) {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, err));
+        }
+        return Err(err);
+    }
+}
+
+/// Positional-Vectored-Write mit `RWF_DSYNC` (`B-205`, für `O_DIRECT | RWF_DSYNC` Log-Writes).
+#[cfg(target_os = "linux")]
+pub fn pwritev2_dsync(file: &File, iovs: &[io::IoSlice<'_>], offset: u64) -> io::Result<usize> {
+    pwritev2_flags(file, iovs, offset, libc::RWF_DSYNC)
+}
+
+/// Fallback auf Nicht-Linux-Plattformen.
+#[cfg(not(target_os = "linux"))]
+pub fn pwritev2_dsync(_file: &File, _iovs: &[io::IoSlice<'_>], _offset: u64) -> io::Result<usize> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "pwritev2_dsync is only supported on Linux",
+    ))
+}
+
+/// Positional-Vectored-Write mit Linux-6.14-`RWF_DONTCACHE` (`0x80`) für Streaming/Compaction (`B-205`).
+///
+/// Liefert `Unsupported` auf älteren Kerneln ohne `RWF_DONTCACHE`.
+#[cfg(target_os = "linux")]
+pub fn pwritev2_dontcache(file: &File, iovs: &[io::IoSlice<'_>], offset: u64) -> io::Result<usize> {
+    const LINUX_RWF_DONTCACHE: libc::c_int = 0x0000_0080;
+    pwritev2_flags(file, iovs, offset, LINUX_RWF_DONTCACHE)
+}
+
+/// Fallback auf Nicht-Linux-Plattformen.
+#[cfg(not(target_os = "linux"))]
+pub fn pwritev2_dontcache(
+    _file: &File,
+    _iovs: &[io::IoSlice<'_>],
+    _offset: u64,
+) -> io::Result<usize> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "pwritev2_dontcache is only supported on Linux",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,6 +498,47 @@ mod tests {
                     "unexpected open_direct_readonly error: {e}"
                 );
             }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[cfg_attr(miri, ignore)]
+    #[test]
+    fn fallocate_reserve_and_pwritev2_work_on_real_fs() {
+        use std::os::unix::fs::MetadataExt;
+
+        let base = std::path::PathBuf::from("target/sys-direct-io-test");
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = tempfile::tempdir_in(&base).unwrap();
+        let path = dir.path().join("reserve.bin");
+
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        match fallocate_reserve(&f, 0, 1024 * 1024) {
+            Ok(()) => {
+                let meta = f.metadata().unwrap();
+                assert_eq!(meta.len(), 1024 * 1024);
+                assert!(meta.blocks() > 0);
+            }
+            Err(e) => {
+                assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+            }
+        }
+
+        let buf = [0x77u8; 512];
+        let iov = [io::IoSlice::new(&buf)];
+        match pwritev2_dsync(&f, &iov, 0) {
+            Ok(n) => assert_eq!(n, 512),
+            Err(e) => assert_eq!(e.kind(), io::ErrorKind::Unsupported),
+        }
+        match pwritev2_dontcache(&f, &iov, 512) {
+            Ok(n) => assert_eq!(n, 512),
+            Err(e) => assert_eq!(e.kind(), io::ErrorKind::Unsupported),
         }
     }
 }

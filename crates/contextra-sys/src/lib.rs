@@ -54,7 +54,8 @@ pub use acl_win32::{set_restrictive_file_acl, verify_file_acl_owner_only};
 pub use boot::{boot_id, boot_sample, boottime_nanos, parse_boot_id_uuid, read_boot_id_from_path};
 pub use dir::{sync_dir, DirSyncStatus, SyncDirError};
 pub use direct_io::{
-    fadvise_dontneed, fadvise_random, open_direct_readonly, pread_aligned, AlignedBuffer, IO_ALIGN,
+    fadvise_dontneed, fadvise_random, fallocate_reserve, open_direct_readonly, pread_aligned,
+    pwritev2_dontcache, pwritev2_dsync, AlignedBuffer, IO_ALIGN,
 };
 pub use dirlock::{DirLock, DIR_LOCK_FILE};
 pub use durability::{
