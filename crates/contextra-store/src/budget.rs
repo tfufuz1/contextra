@@ -11,6 +11,25 @@ use loom::sync::atomic::{AtomicU64, Ordering};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+/// 128-Byte-Padding gegen False Sharing auf heißen Budget-Zählern (`B-545`).
+#[derive(Debug)]
+#[repr(align(128))]
+struct PaddedAtomicU64(AtomicU64);
+
+impl PaddedAtomicU64 {
+    fn new(v: u64) -> Self {
+        Self(AtomicU64::new(v))
+    }
+}
+
+impl std::ops::Deref for PaddedAtomicU64 {
+    type Target = AtomicU64;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 /// Lock-freie Buchführung über `AtomicU64`-Zähler (`SPEC §4 R-5`, `§9.1`).
 #[derive(Debug)]
 pub struct BudgetLedger {
@@ -18,12 +37,12 @@ pub struct BudgetLedger {
     write_share_bytes: u64,
     /// MemTables plus In-Flight. Die Zulassung entscheidet allein über diesen Zähler,
     /// damit das Umbuchen beim Apply nie Platz vortäuscht (`SB-32`, Loom `loom_budget`).
-    write_used: AtomicU64,
+    write_used: PaddedAtomicU64,
     /// Teilmenge von `write_used`: reserviert, noch nicht angewandt.
-    in_flight_used: AtomicU64,
-    block_cache_used: AtomicU64,
-    posting_cache_used: AtomicU64,
-    vector_used: AtomicU64,
+    in_flight_used: PaddedAtomicU64,
+    block_cache_used: PaddedAtomicU64,
+    posting_cache_used: PaddedAtomicU64,
+    vector_used: PaddedAtomicU64,
 }
 
 impl BudgetLedger {
@@ -34,11 +53,11 @@ impl BudgetLedger {
         Self {
             max_memory_bytes,
             write_share_bytes,
-            write_used: AtomicU64::new(0),
-            in_flight_used: AtomicU64::new(0),
-            block_cache_used: AtomicU64::new(0),
-            posting_cache_used: AtomicU64::new(0),
-            vector_used: AtomicU64::new(0),
+            write_used: PaddedAtomicU64::new(0),
+            in_flight_used: PaddedAtomicU64::new(0),
+            block_cache_used: PaddedAtomicU64::new(0),
+            posting_cache_used: PaddedAtomicU64::new(0),
+            vector_used: PaddedAtomicU64::new(0),
         }
     }
 
@@ -47,11 +66,11 @@ impl BudgetLedger {
         Self {
             max_memory_bytes,
             write_share_bytes,
-            write_used: AtomicU64::new(0),
-            in_flight_used: AtomicU64::new(0),
-            block_cache_used: AtomicU64::new(0),
-            posting_cache_used: AtomicU64::new(0),
-            vector_used: AtomicU64::new(0),
+            write_used: PaddedAtomicU64::new(0),
+            in_flight_used: PaddedAtomicU64::new(0),
+            block_cache_used: PaddedAtomicU64::new(0),
+            posting_cache_used: PaddedAtomicU64::new(0),
+            vector_used: PaddedAtomicU64::new(0),
         }
     }
 

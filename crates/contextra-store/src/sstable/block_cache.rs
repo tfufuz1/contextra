@@ -368,11 +368,28 @@ pub trait BlockCacheBackend: Send + Sync {
 
 pub type BlockCacheShard = S3FifoCacheBackend;
 
-pub struct BlockCache {
-    shards: Vec<BlockCacheShard>,
-    hash_builder: ahash::RandomState,
+/// 128-Byte-ausgerichteter Shard (`B-545`, `D-208`): verhindert Cache-Line-Ping-Pong
+/// (x86 L2 Spatial Prefetcher + ARM big.LITTLE) auf den `hits`/`misses`-Zählern.
+#[repr(align(128))]
+struct PaddedShard {
+    backend: BlockCacheShard,
     hits: AtomicU64,
     misses: AtomicU64,
+}
+
+impl PaddedShard {
+    fn new(cap_shard: usize) -> Self {
+        Self {
+            backend: BlockCacheShard::new(cap_shard),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+        }
+    }
+}
+
+pub struct BlockCache {
+    shards: Vec<PaddedShard>,
+    hash_builder: ahash::RandomState,
 }
 
 impl BlockCache {
@@ -385,7 +402,7 @@ impl BlockCache {
         let cap_shard = capacity_per_shard.max(1);
 
         let shards = (0..num_shards)
-            .map(|_| BlockCacheShard::new(cap_shard))
+            .map(|_| PaddedShard::new(cap_shard))
             .collect();
 
         // P28 / B11: Deterministic documented seeds for BlockCache shard hashing.
@@ -402,8 +419,6 @@ impl BlockCache {
                 BLOCK_CACHE_SEED_2,
                 BLOCK_CACHE_SEED_3,
             ),
-            hits: AtomicU64::new(0),
-            misses: AtomicU64::new(0),
         }
     }
 
@@ -416,19 +431,18 @@ impl BlockCache {
     /// Shard für `(file_id, offset)`. `new_with_shards` erzwingt ≥ 1 Shard und
     /// `shard_idx < len`, `None` ist daher unerreichbar und wird als Cache-Miss behandelt.
     #[inline]
-    fn shard(&self, file_id: u64, offset: u64) -> Option<&BlockCacheShard> {
+    fn shard(&self, file_id: u64, offset: u64) -> Option<&PaddedShard> {
         self.shards.get(self.shard_idx(file_id, offset))
     }
 
     #[inline]
     pub fn get(&self, file_id: u64, offset: u64) -> Option<Bytes> {
-        let res = self
-            .shard(file_id, offset)
-            .and_then(|s| s.get(&(file_id, offset)));
+        let shard = self.shard(file_id, offset)?;
+        let res = shard.backend.get(&(file_id, offset));
         if res.is_some() {
-            self.hits.fetch_add(1, Ordering::Relaxed);
+            shard.hits.fetch_add(1, Ordering::Relaxed);
         } else {
-            self.misses.fetch_add(1, Ordering::Relaxed);
+            shard.misses.fetch_add(1, Ordering::Relaxed);
         }
         res
     }
@@ -436,13 +450,13 @@ impl BlockCache {
     #[inline]
     pub fn insert(&self, file_id: u64, offset: u64, data: Bytes) {
         if let Some(s) = self.shard(file_id, offset) {
-            s.insert((file_id, offset), data);
+            s.backend.insert((file_id, offset), data);
         }
     }
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.shards.iter().map(|s| s.len()).sum()
+        self.shards.iter().map(|s| s.backend.len()).sum()
     }
 
     #[inline]
@@ -453,35 +467,41 @@ impl BlockCache {
     #[inline]
     pub fn contains(&self, file_id: u64, offset: u64) -> bool {
         self.shard(file_id, offset)
-            .is_some_and(|s| s.contains(&(file_id, offset)))
+            .is_some_and(|s| s.backend.contains(&(file_id, offset)))
     }
 
     /// Returns the total number of cache hits recorded.
     #[inline]
     pub fn hits(&self) -> u64 {
-        self.hits.load(Ordering::Relaxed)
+        self.shards
+            .iter()
+            .map(|s| s.hits.load(Ordering::Relaxed))
+            .sum()
     }
 
     /// Returns the total number of cache misses recorded.
     #[inline]
     pub fn misses(&self) -> u64 {
-        self.misses.load(Ordering::Relaxed)
+        self.shards
+            .iter()
+            .map(|s| s.misses.load(Ordering::Relaxed))
+            .sum()
     }
 
     /// Returns current memory usage in bytes across all shards.
     pub fn current_bytes(&self) -> usize {
-        self.shards.iter().map(|s| s.current_bytes()).sum()
+        self.shards.iter().map(|s| s.backend.current_bytes()).sum()
     }
 
     /// Gesamtkapazität aller Shards in Bytes (Obergrenze von [`Self::current_bytes`]).
     pub fn capacity_bytes(&self) -> usize {
-        self.shards.iter().map(|s| s.capacity_bytes()).sum()
+        self.shards.iter().map(|s| s.backend.capacity_bytes()).sum()
     }
 
     /// Evicts all cached blocks belonging to `file_id` across all shards.
     pub fn evict_file(&self, file_id: u64) {
         for shard in &self.shards {
-            shard.evict_file(file_id);
+            shard.backend.evict_file(file_id);
         }
     }
 }
