@@ -18,7 +18,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-354` | P3 | RaBitQ (`src/quantize_rabitq.rs`, Feature `rabitq`, Default aus, wiederhergestellt aus `b792f7f32`) mit G3/G4-Gate messen: Recall-Verlust ≤ 0,01 bei ≥ 4× kleinerem RAM als SQ8 (SPEC Ring 0, 1.2), Baseline nur mit neuer Messung. | — | `D-200` | Soll |
 | `B-355` | P4 | DiskANN (Vamana, Quarantäne `restore/quarantine/10-katc-graph-vector/b792f7f32/…/diskann/`) zurückgestellt: eigenes On-Disk-Format und eigene Persistenz kollidieren mit dem Store-Kern und `#![forbid(unsafe_code)]`; Wiederaufnahme nur als Index-Cache-Datei über den Store mit `O_DIRECT` (kein `mmap`), Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-207` | Soll |
 | `B-352` | P3 | `AdaptiveEfStateMachine` (`src/hnsw/adaptive_ef.rs`, derzeit `#[cfg(test)]`) hinter Feature `adaptive-ef` (Default aus) für G3-Schattenmessung freigeben. | `B-45d` | `D-195`, `D-200` | Statisch geprüft |
-| `B-44c` | P2 | `src/fixed_hasher.rs` durch `DetMap` ersetzen (Gate A-2 / Release 1.0). | — | `D-185` | Soll |
 | `B-53e` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. README nennt das entfernte Feature `ports-compat`. | — | `D-119` | Statisch geprüft |
 | `B-356` | P2 | Persistenz auf den Port `IndexCache` umstellen: SQ8-Codes und Graphtopologie als Bytes liefern, eigenen Dateischreibweg samt `mmap` und Kante zu `contextra-sys` entfernen. Der Graph speichert nur Slots, keine `doc_key` und keine Vektoren; zwei registrierte Locks statt neun. | `B-152`, `B-350` | `D-207` | Soll |
 

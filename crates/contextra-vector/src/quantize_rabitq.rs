@@ -391,7 +391,7 @@ mod tests {
             gt_distances.select_nth_unstable_by(top_k - 1, |a, b| {
                 a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
             });
-            let gt_top_k: crate::fixed_hasher::FixedHashSet<usize> =
+            let gt_top_k: contextra_types::det::DetSet<usize> =
                 gt_distances[..top_k].iter().map(|&(idx, _)| idx).collect();
 
             // RaBitQ asymmetric distance estimation
@@ -407,7 +407,7 @@ mod tests {
             rabitq_distances.select_nth_unstable_by(top_k - 1, |a, b| {
                 a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
             });
-            let rabitq_top_k: crate::fixed_hasher::FixedHashSet<usize> = rabitq_distances[..top_k]
+            let rabitq_top_k: contextra_types::det::DetSet<usize> = rabitq_distances[..top_k]
                 .iter()
                 .map(|&(idx, _)| idx)
                 .collect();

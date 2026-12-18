@@ -1,4 +1,4 @@
-use crate::fixed_hasher::new_fixed_hashset;
+use contextra_types::det::{DetBuildHasher, DetSet};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::atomic::Ordering;
@@ -72,7 +72,8 @@ impl HnswIndexCore {
             f32: query,
             sq8: query_quantized,
         } = query;
-        let mut visited = new_fixed_hashset(ef.saturating_mul(4));
+        let mut visited: DetSet<_> =
+            DetSet::with_capacity_and_hasher(ef.saturating_mul(4), DetBuildHasher);
         let mut candidates = BinaryHeap::new();
         let mut results = BinaryHeap::new();
 

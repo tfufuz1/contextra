@@ -19,7 +19,6 @@ contextra-simd = { workspace = true }
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 contextra-sys = { workspace = true }
-ahash = { workspace = true }
 parking_lot = { workspace = true }
 roaring = { workspace = true }
 tracing = { workspace = true }

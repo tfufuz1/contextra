@@ -43,7 +43,6 @@ pub mod quantize_rabitq;
 pub mod scan;
 
 pub mod acorn;
-pub(crate) mod fixed_hasher;
 
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
 pub use flat::{FlatIndex, FlatScratch};
