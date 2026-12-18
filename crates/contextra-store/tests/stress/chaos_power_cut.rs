@@ -13,56 +13,81 @@ use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::ContextraError;
 use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
-use std::fs;
-use std::io::{BufRead, BufReader};
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tempfile::TempDir;
 
-/// Baut `chaos_writer` immer neu (No-op, wenn aktuell), damit nie ein Writer eines
-/// älteren Stands getötet wird, und liefert den von cargo gemeldeten Pfad.
+/// Self-Dispatch über `std::env::current_exe()`, damit auch Sanitizer-Läufe (TSan/ASan)
+/// exakt dasselbe instrumentierte Binary im Kindprozess ausführen (`B-541`).
 fn get_chaos_writer_bin() -> PathBuf {
-    // `target/[<triple>/]<profil>/deps/<test>`: Das Beispiel nutzt dasselbe Profil.
-    let profile = std::env::current_exe()
-        .ok()
-        .and_then(|p| {
-            p.parent()
-                .and_then(|deps| deps.parent())
-                .and_then(|dir| dir.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-        })
-        .map(|dir| if dir == "debug" { "dev".into() } else { dir })
-        .expect("Failed to derive cargo profile from test executable path");
+    std::env::current_exe().expect("Failed to resolve current_exe for chaos child dispatch")
+}
 
-    let output = Command::new("cargo")
-        .args([
-            "build",
-            "--example",
-            "chaos_writer",
-            "-p",
-            "contextra-store",
-        ])
-        .args(["--locked", "--profile", &profile])
-        .arg("--message-format=json-render-diagnostics")
-        .stderr(Stdio::inherit())
-        .output()
-        .expect("Failed to build chaos_writer example via cargo");
-    assert!(
-        output.status.success(),
-        "Building chaos_writer example failed"
+async fn run_chaos_writer_child() {
+    use contextra_types::TxId;
+
+    let storage_dir = PathBuf::from(
+        std::env::var_os("CHAOS_DB_PATH").expect("CHAOS_DB_PATH missing in chaos child"),
+    );
+    let n_writes: usize = std::env::var("CHAOS_N_WRITES")
+        .expect("CHAOS_N_WRITES missing in chaos child")
+        .parse()
+        .expect("Invalid CHAOS_N_WRITES");
+    let ground_truth_log_path = PathBuf::from(
+        std::env::var_os("CHAOS_GT_LOG").expect("CHAOS_GT_LOG missing in chaos child"),
     );
 
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter(|msg| msg["target"]["name"] == "chaos_writer")
-        .find_map(|msg| msg["executable"].as_str().map(PathBuf::from))
-        .expect("cargo reported no chaos_writer executable")
+    let config = LsmConfig {
+        path: storage_dir,
+        ..Default::default()
+    };
+
+    let storage = LsmStorage::new(config)
+        .await
+        .expect("LsmStorage::new in chaos child");
+
+    let mut log_file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&ground_truth_log_path)
+        .expect("open ground truth log in chaos child");
+
+    for i in 1..=n_writes {
+        let key_str = format!("key-{:06}", i);
+        let val_str = format!("val-{:06}-{}", i, rand::random::<u64>());
+
+        writeln!(log_file, "START {} {} {}", i, key_str, val_str).expect("write START");
+        log_file.flush().expect("flush START");
+        log_file.sync_all().expect("sync START");
+
+        let tx = TxId::new(i as u64);
+        storage
+            .put(tx, key_str.as_bytes(), val_str.as_bytes())
+            .await
+            .expect("put in chaos child");
+        storage.commit(tx).await.expect("commit in chaos child");
+
+        writeln!(log_file, "COMMITTED {} {} {}", i, key_str, val_str).expect("write COMMITTED");
+        log_file.flush().expect("flush COMMITTED");
+        log_file.sync_all().expect("sync COMMITTED");
+
+        println!("ACK {i}");
+        std::io::stdout().flush().expect("flush ACK");
+
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]
 async fn test_chaos_power_cut_sigkill_recovery() {
+    if std::env::var_os("CHAOS_CHILD").is_some() {
+        run_chaos_writer_child().await;
+        return;
+    }
+
     let chaos_writer_bin = get_chaos_writer_bin();
     let num_iterations = 10;
 
@@ -73,14 +98,20 @@ async fn test_chaos_power_cut_sigkill_recovery() {
 
         let n_writes = 100;
 
-        // 1. Spawn chaos_writer subprocess with stdout pipe for K-020 ACK witness
+        // 1. Spawn self-dispatched chaos child with stdout pipe for K-020 ACK witness
         let mut child = Command::new(&chaos_writer_bin)
-            .arg(&db_path)
-            .arg(n_writes.to_string())
-            .arg(&gt_log_path)
+            .args([
+                "--exact",
+                "chaos_power_cut::test_chaos_power_cut_sigkill_recovery",
+                "--nocapture",
+            ])
+            .env("CHAOS_CHILD", "1")
+            .env("CHAOS_DB_PATH", &db_path)
+            .env("CHAOS_N_WRITES", n_writes.to_string())
+            .env("CHAOS_GT_LOG", &gt_log_path)
             .stdout(Stdio::piped())
             .spawn()
-            .expect("Failed to spawn chaos_writer process");
+            .expect("Failed to spawn chaos_writer child process");
 
         let child_stdout = child
             .stdout
