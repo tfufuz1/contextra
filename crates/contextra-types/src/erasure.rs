@@ -730,7 +730,7 @@ impl From<ErasureError> for ContextraError {
             ErasureError::Busy { .. } => ContextraError::Overloaded {
                 retry_after_ms: ERASURE_BUSY_RETRY_AFTER_MS,
             },
-            ErasureError::Io(_) => ContextraError::Storage("erasure io error".into()),
+            ErasureError::Io(cause) => ContextraError::Storage(format!("erasure io error: {cause}").into()),
             // Kein Platz entspricht dem ENOSPC-Degradationsmodus (R-10), nicht einem Storage-Defekt.
             ErasureError::InsufficientSpace { .. } => ContextraError::ReadOnlyDegraded,
             ErasureError::InvalidTarget(reason) => ContextraError::InvalidInput(reason.into()),

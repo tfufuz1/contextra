@@ -277,10 +277,23 @@ pub(crate) async fn erase_compact_tick(
 
             cx.budget.acquire(IoClass::Erase, old_size).await?;
 
-            let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-            let final_name = format!("{}.erase.{:06}.sst", old_name, count % 1_000_000);
-            let final_path = deps.data_dir.join(&final_name);
-            let tmp_name = format!("{}.erase.tmp", old_name);
+            // Der Ersatzname trägt die Purge-Folge nicht weiter (sonst wächst er je Durchlauf
+            // um ~18 Bytes bis `ENAMETOOLONG`, scale-100k Erase). Kollisionen nach einem
+            // Neustart (Zähler beginnt bei 0) werden durch Weiterzählen vermieden.
+            let final_path = loop {
+                let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
+                let name = erase_replacement_name(&old_name, count);
+                let path = deps.data_dir.join(&name);
+                if !deps
+                    .io
+                    .exists(&path)
+                    .await
+                    .map_err(|e| ErasureError::Io(e.to_string()))?
+                {
+                    break path;
+                }
+            };
+            let tmp_name = format!("{}.erase.tmp", erase_base_name(&old_name));
             let tmp_path = deps.data_dir.join(&tmp_name);
 
             // Journal: TempFile vor Erstellung (§7.3.3.2)
@@ -983,6 +996,16 @@ pub(crate) fn collect_temp_file_paths(data_dir: &Path, records: &[JournalRecord]
     out
 }
 
+/// Basisname eines SSTable ohne angehängte Purge-Folge (`<basis>.erase.NNNNNN.sst`).
+fn erase_base_name(name: &str) -> &str {
+    name.split_once(".erase.").map_or(name, |(base, _)| base)
+}
+
+/// Name des 1:1-Ersatzes; Länge bleibt unabhängig von der Zahl früherer Purges beschränkt.
+fn erase_replacement_name(old_name: &str, count: u64) -> String {
+    format!("{}.erase.{:06}.sst", erase_base_name(old_name), count % 1_000_000)
+}
+
 #[cfg(test)]
 mod ka01_tests {
     use super::KernelStoreScanner;
@@ -1057,4 +1080,16 @@ mod ka01_tests {
         storage.commit(TxId(2)).await.unwrap();
         check("befuellt");
     }
+    /// Befund scale-100k: Wiederholte Purges dürfen den Dateinamen nicht verlängern.
+    #[test]
+    fn erase_replacement_name_bleibt_beschraenkt() {
+        let mut name = "000004.sst".to_string();
+        for n in 0..1000u64 {
+            name = super::erase_replacement_name(&name, n);
+        }
+        assert!(name.len() < 64, "Name wächst: {} Bytes", name.len());
+        assert_eq!(super::erase_base_name(&name), "000004.sst");
+        assert_eq!(super::erase_base_name("sst-1-2.sst"), "sst-1-2.sst");
+    }
+
 }

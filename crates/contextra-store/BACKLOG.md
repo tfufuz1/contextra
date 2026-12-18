@@ -75,3 +75,5 @@ Alles Folgende beschreibt den **alten Kern** (Format 8) und entfällt mit `B-537
 - **Fail-safe-Grenze:** `Purged` wird erst mit dem nächsten Snapshot dauerhaft; nach einem Absturz davor erscheint die Quelle wieder als `Retired` (erneutes `erase` ist idempotent). Eine WAL-feste Markierung bräuchte ein neues `WalOp` in `contextra-ports` (Haltepunkt).
 - **Fixtures:** Die SST-Dateischlüssel werden aus dem **Dateinamen** abgeleitet. `sst_mfsx_v5_sealed.sst` muss beim Lesen unter genau diesem Namen liegen. Neue Golden-Fixtures brauchen eine Zeile in `tests/fixtures/golden/CHECKSUMS.blake3` (sortiert nach Name).
 - **Ungeprüft:** Messung der Auswirkung auf Bereichs-Pruning/Bloom-Pfad (Index und Bloom werden einmal beim `open` entschlüsselt); Nebenläufigkeitstests 20× wiederholt; Windows.
+
+- 2026-12-18 `scale-100k` Erase: Ersatz-SSTable-Name wuchs je Purge um `.erase.NNNNNN.sst` bis `ENAMETOOLONG` (Fehlertext war durch `From<ErasureError>` verloren und trägt jetzt die Ursache). `erase_replacement_name` hält den Namen beschränkt, Kollision per `io.exists`. Verifiziert: scale-100k 2000 Docs inkl. Erase/Reopen; 10000/30000 ungemessen.
