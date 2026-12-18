@@ -10,7 +10,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-752` | P0 | `tests/ps_speicher.rs` auf deterministisches `CountingAlloc` (`B-904`) / `dhat` umstellen, `#[cfg(not(sanitize = "address"))]` ergänzen und Ursache des Release-Parallel-Spikes (`+45,25 MiB` in `stress__contextra__par_1` vom 17.12.) prüfen/beheben (ASan-Guard in `redb_operation_sequence.rs` und `ASAN_OPTIONS` erledigt in `404ab9346`). | `B-904` | `D-208` | Verifiziert |
 | `B-750` | P2 | Öffentliche Fassaden-Methode `Contextra::quiesce(timeout: Duration)` (wartet auf laufende Hintergrundarbeit, meldet Reste). Bis dahin nutzen Messwerkzeuge `close()` + zweites Öffnen/Schließen als Ersatz. | — | `D-207` | Soll |
 | `B-751` | P1 | Batch-Schreibpfad `CollectionHandle::upsert_batch(&self, writes: Vec<DocumentWrite>) -> Result<Vec<WriteOutcome>>` (`MAX_BATCH_DOCS = 64`, ein Commit & `fdatasync` je Batch) zur Reduktion der Geräte-WA auf `4Kn`-Medien und für schnellen Korpusaufbau in `storebench`. | — | `D-184`, `D-208` | Soll |
 | `B-45f` | P3 | `search_within` und `recall_within` mit Frist, Tokio-Umsetzung des `DeadlineTimer`-Ports, Rückkehr spätestens 2 ms nach der Frist. Bisherige Methoden bleiben. | `B-45e` | `D-186` | Soll |
