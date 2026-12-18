@@ -309,7 +309,7 @@ pub struct SegmentHeader {
 }
 
 /// Parst einen [`SegmentHeader`] aus fremden Bytes ohne Panics (SPEC §8.3).
-pub fn parse_segment_header(bytes: &[u8]) -> Result<SegmentHeader> {
+pub(crate) fn parse_segment_header(bytes: &[u8]) -> Result<SegmentHeader> {
     if bytes.len() < SEGMENT_HEADER_SIZE {
         return Err(VectorError::Io("Segment header truncated".into()));
     }

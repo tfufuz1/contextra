@@ -354,13 +354,13 @@ impl FlatIndex {
 
     /// Liefert den gespeicherten `f32`-Rohvektor für `slot`, falls vorhanden.
     #[inline]
-    pub fn get_raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
+    pub(crate) fn get_raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
         let (page, off) = self.page_of(slot.0)?;
         page.raw.get(span(off, self.dimension)?)
     }
 
     /// Belegte Slots ab `start` in aufsteigender Reihenfolge.
-    pub fn slots_from(&self, start: u32) -> impl Iterator<Item = u32> + '_ {
+    pub(crate) fn slots_from(&self, start: u32) -> impl Iterator<Item = u32> + '_ {
         let first_page = locate(start).map_or(usize::MAX, |(page, _)| page);
         self.pages
             .iter()

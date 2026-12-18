@@ -1,5 +1,5 @@
 // Bench über die Fassade `VectorIndex` (SPEC §10.2, PLAN VEC-WP-51).
-// Gruppen: Flat-Scan SQ8 + Rescoring (20k×384), HNSW-Präfix ef=64, gefiltert 1 %.
+// Gruppen: Flat-Scan SQ8 + Rescoring (20k×384), exakter f32-Flat-Scan, HNSW-Präfix ef=64, gefiltert 1 %.
 // Größe per Umgebung `CONTEXTRA_BENCH_N` (Standard 20 000). Daten: gleichverteilte,
 // normierte Zufallsvektoren mit festem Seed — für Latenz geeignet, nicht für Recall
 // (Recall-Gates laufen gegen die echte Fixture, VEC-WP-50).
@@ -11,6 +11,7 @@
     clippy::cast_possible_truncation
 )]
 
+use contextra_vector::distance::compute_distance_trusted;
 use contextra_vector::flat::{FlatIndex, FlatScratch};
 use contextra_vector::types::{ChunkSlot, DistanceMetric};
 use contextra_vector::{SearchRequest, VectorIndex};
@@ -75,7 +76,10 @@ fn bench_vector_index(c: &mut Criterion) {
         })
     });
 
-    // B-8: roher Flat-Scan mit wiederverwendetem Scratch (0 Allokationen, `VEC-WP-21`).
+    // B-8: `FlatIndex` mit wiederverwendetem Scratch (0 Allokationen, `VEC-WP-21`).
+    // B-360: `FlatIndex` quantisiert intern zu SQ8 (SQ8-Grobscan + f32-Nachbewertung); der Name
+    // `flat_20k_384_scratch` bleibt als stabile Bench-Kennung erhalten, misst aber den SQ8-Pfad.
+    // Der echte f32-Scan steht in `flat_f32_exact_k10`.
     let mut raw = FlatIndex::new(DIM, DistanceMetric::Cosine).expect("flat");
     for (i, v) in unit_vectors(n, 7).iter().enumerate() {
         raw.insert(ChunkSlot(i as u32), v).expect("insert");
@@ -88,6 +92,29 @@ fn bench_vector_index(c: &mut Criterion) {
             raw.search_into(&queries[qi], 10, &all, &mut scratch, &mut out)
                 .expect("s");
             black_box(&out);
+        })
+    });
+
+    // B-360: echter exakter f32-Flat-Scan über rohe Vektoren (kein SQ8), Top-10 per Selektion.
+    let raw_f32 = unit_vectors(n, 7);
+    let mut dists: Vec<(f32, u32)> = Vec::with_capacity(n);
+    group.bench_function(BenchmarkId::new("flat_f32_exact_k10", n), |b| {
+        b.iter(|| {
+            qi = (qi + 1) % queries.len();
+            dists.clear();
+            for (slot, v) in raw_f32.iter().enumerate() {
+                let slot = slot as u32;
+                if all.contains(slot) {
+                    let d = compute_distance_trusted(&queries[qi], v, DistanceMetric::Cosine)
+                        .expect("d");
+                    dists.push((d, slot));
+                }
+            }
+            let k = 10.min(dists.len());
+            dists.select_nth_unstable_by(k.saturating_sub(1), |a, b| a.0.total_cmp(&b.0));
+            dists.truncate(k);
+            dists.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            black_box(&dists);
         })
     });
 

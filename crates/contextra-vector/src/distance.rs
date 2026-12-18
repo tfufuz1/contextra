@@ -137,19 +137,24 @@ pub fn euclidean_distance(a: &[f32], b: &[f32]) -> Result<f32> {
 
 /// Berechnet die quadrierte euklidische Distanz zwischen zwei `u8`-Vektoren (fail-closed).
 #[inline]
-pub fn try_euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> Result<u32> {
+#[cfg(test)]
+pub(crate) fn try_euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> Result<u32> {
     contextra_simd::euclidean_distance_sq_u8(a, b).map_err(map_simd_err)
 }
 
 /// Berechnet das ganzzahlige Skalarprodukt zwischen zwei `u8`-Vektoren (fail-closed).
 #[inline]
-pub fn try_dot_product_u8(a: &[u8], b: &[u8]) -> Result<u32> {
+pub(crate) fn try_dot_product_u8(a: &[u8], b: &[u8]) -> Result<u32> {
     contextra_simd::dot_product_u8(a, b).map_err(map_simd_err)
 }
 
 /// Berechnet die Kosinus-Komponenten (`dot`, `norm_a_sq`, `norm_b_sq`) für zwei `u8`-Vektoren (fail-closed).
 #[inline]
-pub fn try_cosine_similarity_parts_u8(a: &[u8], b: &[u8]) -> Result<CosineSimilarityPartsU8> {
+#[cfg(test)]
+pub(crate) fn try_cosine_similarity_parts_u8(
+    a: &[u8],
+    b: &[u8],
+) -> Result<CosineSimilarityPartsU8> {
     contextra_simd::cosine_similarity_parts_u8(a, b)
         .map(|p| CosineSimilarityPartsU8 {
             dot: p.dot,
