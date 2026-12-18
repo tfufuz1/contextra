@@ -1,6 +1,12 @@
 // FILE-CONTEXT
 // ZWECK: B-250 Differenztest NEON-u8-/f32_bytes-Kerne gegen Skalar (nur aarch64).
 #![cfg(target_arch = "aarch64")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 
 use contextra_simd::{Dispatcher, SimdTarget};
 
@@ -10,7 +16,7 @@ fn gen(seed: &mut u64, n: usize) -> Vec<u8> {
             *seed = seed
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
-            (*seed >> 33) as u8
+            ((*seed >> 33) & 0xff) as u8
         })
         .collect()
 }

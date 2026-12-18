@@ -173,6 +173,29 @@ pub(crate) unsafe fn dot_product_neon(a: &[f32], b: &[f32]) -> f32 {
     -dot
 }
 
+// ANCHOR[contextra-simd:NEON-UDOT]
+/// `UDOT`-Befehl per Inline-Assembler (`vdotq_u32` ist in Rust 1.89 noch instabil).
+///
+/// # Safety
+/// CPU muss `dotprod` unterstützen.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon,dotprod")]
+#[inline]
+// SAFETY: Preconditions (target feature availability) verified by caller.
+unsafe fn udot_u32(mut acc: uint32x4_t, a: uint8x16_t, b: uint8x16_t) -> uint32x4_t {
+    // SAFETY: Reiner Registerbefehl ohne Speicherzugriff; `dotprod` ist per Attribut aktiv.
+    unsafe {
+        core::arch::asm!(
+            "udot {acc:v}.4s, {a:v}.16b, {b:v}.16b",
+            acc = inout(vreg) acc,
+            a = in(vreg) a,
+            b = in(vreg) b,
+            options(pure, nomem, nostack),
+        );
+    }
+    acc
+}
+
 // ANCHOR[contextra-simd:NEON-U8]
 // Ganzzahl-Kerne (u8): Ergebnis exakt gleich dem Skalar (D-208 §4.1). Beide Varianten (Basis mit
 // `vmull_u8` + `vpadalq_u16`, `dotprod` mit `vdotq_u32`) summieren in `u32` ohne Zwischenrundung.
@@ -251,7 +274,7 @@ pub(crate) unsafe fn dot_product_u8_neon_dotprod(a: &[u8], b: &[u8]) -> u32 {
         // SAFETY: `i + 16 <= len <= a.len(), b.len()`; unausgerichtetes Laden ist erlaubt.
         let (va, vb) = unsafe { (vld1q_u8(a.as_ptr().add(i)), vld1q_u8(b.as_ptr().add(i))) };
         // SAFETY: `dotprod` per Attribut aktiv, Operanden gültige Register.
-        acc = unsafe { vdotq_u32(acc, va, vb) };
+        acc = unsafe { udot_u32(acc, va, vb) };
         i += 16;
     }
     // SAFETY: `neon` aktiv, `acc` gültiges Register.
@@ -306,7 +329,7 @@ pub(crate) unsafe fn euclidean_distance_sq_u8_neon_dotprod(a: &[u8], b: &[u8]) -
         // SAFETY: `dotprod` per Attribut aktiv, Operanden gültige Register.
         acc = unsafe {
             let d = vabdq_u8(va, vb);
-            vdotq_u32(acc, d, d)
+            udot_u32(acc, d, d)
         };
         i += 16;
     }
@@ -380,9 +403,9 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_neon_dotprod(
         let (va, vb) = unsafe { (vld1q_u8(a.as_ptr().add(i)), vld1q_u8(b.as_ptr().add(i))) };
         // SAFETY: `dotprod` per Attribut aktiv, Operanden gültige Register.
         unsafe {
-            d = vdotq_u32(d, va, vb);
-            na = vdotq_u32(na, va, va);
-            nb = vdotq_u32(nb, vb, vb);
+            d = udot_u32(d, va, vb);
+            na = udot_u32(na, va, va);
+            nb = udot_u32(nb, vb, vb);
         }
         i += 16;
     }
@@ -415,9 +438,9 @@ unsafe fn load_f32x4_le(b_bytes: &[u8], off: usize) -> float32x4_t {
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
 fn le_f32_at(b_bytes: &[u8], i: usize) -> Option<f32> {
-    let chunk = b_bytes.get(i * 4..i * 4 + 4)?;
-    let arr: [u8; 4] = chunk.try_into().ok()?;
-    Some(f32::from_le_bytes(arr))
+    let chunk = b_bytes.get(i * 4..)?;
+    let arr = chunk.first_chunk::<4>()?;
+    Some(f32::from_le_bytes(*arr))
 }
 
 /// Cosinus-Distanz `f32` gegen rohe LE-`f32`-Bytes (NEON).

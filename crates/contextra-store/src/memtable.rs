@@ -913,14 +913,15 @@ mod tests {
     fn test_concurrent_put_no_data_loss() {
         // Write 1000 keys from 8 threads, verify all are readable.
         use std::sync::Arc;
+        let (threads, per_thread): (u64, u64) = if cfg!(miri) { (3, 6) } else { (8, 125) };
         let mt = Arc::new(MemTable::new());
-        let handles: Vec<_> = (0..8u64)
+        let handles: Vec<_> = (0..threads)
             .map(|t| {
                 let mt = Arc::clone(&mt);
                 std::thread::spawn(move || {
-                    for i in 0..125u64 {
+                    for i in 0..per_thread {
                         let key = Bytes::from(format!("key-{}-{}", t, i));
-                        mt.put(key, Bytes::from("val"), t * 125 + i + 1, t);
+                        mt.put(key, Bytes::from("val"), t * per_thread + i + 1, t);
                     }
                 })
             })
@@ -928,7 +929,7 @@ mod tests {
         for h in handles {
             h.join().expect("thread panicked"); // #[cfg(test)]
         }
-        assert_eq!(mt.iter_latest().len(), 1000);
+        assert_eq!(mt.iter_latest().len() as u64, threads * per_thread);
     }
 
     #[test]
@@ -1152,5 +1153,25 @@ mod tests {
         let latest = mt.iter_latest();
         assert_eq!(latest.len(), 1);
         assert_eq!(latest[0].2, 30);
+    }
+}
+
+/// Miri-Partition (B-542): reine MemTable-Tests, Präfix `miri_`.
+#[cfg(test)]
+mod miri_memtable {
+    use super::*;
+
+    #[test]
+    fn miri_memtable_put_get_scan_rollback() {
+        let n: u64 = if cfg!(miri) { 24 } else { 2048 };
+        let mt = MemTable::new();
+        for i in 0..n {
+            let k = format!("key{i:05}");
+            mt.put(Bytes::from(k), Bytes::from(vec![1u8; 8]), i + 1, 1);
+        }
+        assert_eq!(mt.iter_latest().len() as u64, n);
+        assert!(mt.get(b"key00000").is_some());
+        mt.rollback(1);
+        assert!(mt.get(b"key00000").is_none());
     }
 }

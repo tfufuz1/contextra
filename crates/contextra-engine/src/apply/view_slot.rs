@@ -21,11 +21,11 @@ use contextra_types::{CommitSeq, ContextraError, Result};
 use std::sync::Arc as StdArc;
 
 #[cfg(not(contextra_engine_loom))]
+use parking_lot::RwLock;
+#[cfg(not(contextra_engine_loom))]
 pub(crate) use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(not(contextra_engine_loom))]
 pub(crate) use std::sync::Arc as SyncArc;
-#[cfg(not(contextra_engine_loom))]
-use parking_lot::RwLock;
 
 #[cfg(contextra_engine_loom)]
 pub(crate) use loom::sync::atomic::{AtomicUsize, Ordering};
@@ -93,6 +93,14 @@ pub struct ConsistentSnapshot<P, V: CutoverView> {
     pub pin: P,
     pub view: StdArc<V>,
     pub(crate) _prev_guard: Option<PrevPinGuard<V>>,
+}
+
+impl<P, V: CutoverView> ConsistentSnapshot<P, V> {
+    /// Gibt `true` zurück, wenn dieser Snapshot über `previous` aufgelöst wurde.
+    #[cfg_attr(not(contextra_engine_loom), allow(dead_code))]
+    pub fn used_previous(&self) -> bool {
+        self._prev_guard.is_some()
+    }
 }
 
 impl<V: CutoverView> ViewSlotCell<V> {
@@ -220,10 +228,8 @@ where
             Err(_rejected_pin) => {
                 if retries >= max_retries {
                     return Err(ContextraError::Conflict(
-                        format!(
-                            "Cutover-Snapshot nach {max_retries} Wiederholungen nicht stabil"
-                        )
-                        .into(),
+                        format!("Cutover-Snapshot nach {max_retries} Wiederholungen nicht stabil")
+                            .into(),
                     ));
                 }
                 retries = retries.saturating_add(1);

@@ -136,6 +136,7 @@ fn test_block_binary_search_duplicate_keys_returns_first_index() {
     assert_eq!(first_idx, Some(0));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_sstable_bloom_integration() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -158,6 +159,7 @@ async fn test_sstable_bloom_integration() {
     assert!(res.is_none());
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_mmap_read_correct_values() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -189,6 +191,7 @@ async fn test_mmap_read_correct_values() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_mmap_concurrent_readers() {
     use std::sync::Arc;
@@ -227,6 +230,7 @@ async fn test_mmap_concurrent_readers() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_sstable_scan_prefix() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -255,6 +259,7 @@ async fn test_sstable_scan_prefix() {
     assert!(non.is_empty());
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_sstable_scan_range() {
     use std::ops::Bound;
@@ -297,6 +302,7 @@ async fn test_sstable_scan_range() {
     assert_eq!(res[0].0.as_ref(), b"a");
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_sstable_v2_multi_version_get_at() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -336,6 +342,7 @@ async fn test_sstable_v2_multi_version_get_at() {
     assert!(res_5.is_none());
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_mfsx_bloom_filter_crc_recovery_no_false_rejections() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -390,6 +397,7 @@ async fn test_mfsx_bloom_filter_crc_recovery_no_false_rejections() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_bloom_filter_integration() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -471,6 +479,7 @@ async fn test_bloom_filter_integration() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_sstable_block_crc_corruption() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -590,6 +599,7 @@ async fn test_block_cache_byte_capacity_eviction_threshold() {
     assert!(cache.contains(file_id, offsets[1]));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_sstable_builder_duplicate_keys_coexist() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -668,6 +678,7 @@ fn test_block_builder_min_max_clamping() {
     assert_eq!(bb_huge.block_size, 64 * 1024);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_sstable_builder_rejects_empty_and_oversized_inputs() {
     let tmp = TempDir::new().expect("temp dir"); // #[cfg(test)]
@@ -802,6 +813,7 @@ async fn test_sharded_block_cache_concurrency_stress() {
     assert!(!cache.is_empty());
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_block_cache_shards_config_validation() {
     use crate::lsm::{LsmConfig, LsmStorage};
@@ -918,6 +930,7 @@ async fn test_block_cache_32_concurrent_readers_hotset_latency() {
         );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn b501_default_sstable_uses_pread_not_mmap() {
     let dir = tempfile::tempdir().expect("tempdir");

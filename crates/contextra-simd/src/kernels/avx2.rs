@@ -21,6 +21,7 @@
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
+#[cfg(target_arch = "x86_64")]
 use crate::kernels::scalar::CosineSimilarityPartsU8;
 
 // ANCHOR[contextra-simd:AVX2-COSINE-F32]

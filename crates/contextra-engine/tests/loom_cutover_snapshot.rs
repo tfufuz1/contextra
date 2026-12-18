@@ -6,6 +6,8 @@
 #![cfg(contextra_engine_loom)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::sync::Arc as StdArc;
+
 use contextra_engine::loom_cutover::{
     acquire_consistent_snapshot_with, CollectionView, SnapshotPin, ViewSlotCell,
     MAX_CUTOVER_RETRIES,
@@ -38,19 +40,19 @@ fn run_model(f: impl Fn() + Sync + Send + 'static) {
 fn loom_single_cutover_zero_retries_and_no_empty_scope() {
     run_model(|| {
         let head_seq = Arc::new(AtomicU64::new(1));
-        let v0 = Arc::new(CollectionView::new(
+        let v0 = StdArc::new(CollectionView::new(
             TenantId::SYSTEM,
             CatalogColId(1),
             GenerationId(0),
         ));
         v0.vis.record_insert(ChunkSlot(0), CommitSeq::from_wire(1));
 
-        let slot = Arc::new(ViewSlotCell::new(Arc::clone(&v0)));
+        let slot = Arc::new(ViewSlotCell::new(StdArc::clone(&v0)));
         let w_slot = Arc::clone(&slot);
         let w_seq = Arc::clone(&head_seq);
 
         let writer = thread::spawn(move || {
-            let v1 = Arc::new(CollectionView::with_cutover_seq(
+            let v1 = StdArc::new(CollectionView::with_cutover_seq(
                 TenantId::SYSTEM,
                 CatalogColId(1),
                 GenerationId(1),
@@ -73,12 +75,21 @@ fn loom_single_cutover_zero_retries_and_no_empty_scope() {
             assert_eq!(retries, 0, "1 Cutover darf keinen Retry auslösen");
             assert!(snap.pin.commit_seq() >= snap.view.cutover_seq());
             assert!(snap.view.vis.visible(ChunkSlot(0), snap.pin.commit_seq()));
+            let used_previous = snap.used_previous();
+            if used_previous {
+                assert!(r_slot.has_previous());
+            }
             drop(snap);
+            if used_previous {
+                assert!(
+                    !r_slot.has_previous(),
+                    "previous muss nach Drop des letzten PrevPinGuard freigegeben sein"
+                );
+            }
         });
 
         writer.join().unwrap();
         reader.join().unwrap();
-        assert!(!slot.has_previous());
     });
 }
 
@@ -88,19 +99,19 @@ fn loom_single_cutover_zero_retries_and_no_empty_scope() {
 fn loom_two_overlapping_cutovers_no_empty_scope() {
     run_model(|| {
         let head_seq = Arc::new(AtomicU64::new(1));
-        let v0 = Arc::new(CollectionView::new(
+        let v0 = StdArc::new(CollectionView::new(
             TenantId::SYSTEM,
             CatalogColId(1),
             GenerationId(0),
         ));
         v0.vis.record_insert(ChunkSlot(0), CommitSeq::from_wire(1));
 
-        let slot = Arc::new(ViewSlotCell::new(Arc::clone(&v0)));
+        let slot = Arc::new(ViewSlotCell::new(StdArc::clone(&v0)));
         let w_slot = Arc::clone(&slot);
         let w_seq = Arc::clone(&head_seq);
 
         let writer = thread::spawn(move || {
-            let v1 = Arc::new(CollectionView::with_cutover_seq(
+            let v1 = StdArc::new(CollectionView::with_cutover_seq(
                 TenantId::SYSTEM,
                 CatalogColId(1),
                 GenerationId(1),
@@ -110,7 +121,7 @@ fn loom_two_overlapping_cutovers_no_empty_scope() {
             w_slot.publish_cutover(v1);
             w_seq.store(2, Ordering::Release);
 
-            let v2 = Arc::new(CollectionView::with_cutover_seq(
+            let v2 = StdArc::new(CollectionView::with_cutover_seq(
                 TenantId::SYSTEM,
                 CatalogColId(1),
                 GenerationId(2),

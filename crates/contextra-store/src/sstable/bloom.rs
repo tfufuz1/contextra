@@ -254,3 +254,35 @@ impl BloomFilter {
         })
     }
 }
+
+/// Miri-Partition (B-542): reine Codec-Tests ohne Dateizugriff, Präfix `miri_`.
+#[cfg(test)]
+mod miri_bloom {
+    use super::*;
+
+    #[test]
+    fn miri_bloom_roundtrip_and_membership() {
+        let n: u32 = if cfg!(miri) { 64 } else { 4096 };
+        let mut bf = BloomFilter::new(n as usize, 0.01);
+        for i in 0..n {
+            bf.insert(&i.to_be_bytes());
+        }
+        for i in 0..n {
+            assert!(bf.may_contain(&i.to_be_bytes()));
+        }
+        let back = BloomFilter::from_bytes(&bf.to_bytes()).expect("roundtrip");
+        for i in 0..n {
+            assert!(back.may_contain(&i.to_be_bytes()));
+        }
+    }
+
+    #[test]
+    fn miri_bloom_rejects_truncated_input() {
+        let mut bf = BloomFilter::new(8, 0.01);
+        bf.insert(b"k");
+        let bytes = bf.to_bytes();
+        for cut in 0..bytes.len().min(32) {
+            let _ = BloomFilter::from_bytes(bytes.get(..cut).unwrap_or(&[]));
+        }
+    }
+}

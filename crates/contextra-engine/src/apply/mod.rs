@@ -25,10 +25,12 @@ use std::sync::Arc;
 use view_slot::{SyncArc, ViewSlotCell};
 use views::{CollectionView, TextView};
 
+type ViewSlotMap = BTreeMap<(TenantId, CatalogColId), SyncArc<ViewSlotCell<CollectionView>>>;
+
 /// Engine-Applier, der alle dauerhaften WAL-Batches in die RAM-Sichten übernimmt.
 pub struct EngineApplier {
     /// Katalog der Collection-Slots (Lock-Rang 1 vor `ViewSlotCell::inner`, `SPEC §4 R-5`).
-    views: RwLock<BTreeMap<(TenantId, CatalogColId), SyncArc<ViewSlotCell<CollectionView>>>>,
+    views: RwLock<ViewSlotMap>,
     applied_seq: AtomicU64,
 }
 

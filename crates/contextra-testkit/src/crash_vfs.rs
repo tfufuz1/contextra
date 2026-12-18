@@ -150,6 +150,13 @@ pub enum CrashPolicy {
         /// Pfadpräfix der Kandidaten.
         path_prefix: PathBuf,
     },
+    /// Sektor-Modell (B-901): Ohne Barriere (`sync`) landet jeder ungesyncte Sektor im
+    /// flüchtigen Cache; beim Crash überlebt eine seed-gewählte Teilmenge in seed-gewählter
+    /// Reihenfolge (Umordnung zwischen Barrieren).
+    ReorderSectors {
+        /// Sektorgröße (≥ 1).
+        sector: u32,
+    },
 }
 
 /// Inhalt eines Pfades in beiden Zuständen (`None` = Name existiert dort nicht).
@@ -338,6 +345,14 @@ struct Fault {
     kind: ErrKind,
 }
 
+/// Kurzschreiben: `write_at` übernimmt nur `keep` Bytes und meldet `Ok(keep)`.
+#[derive(Debug, Clone)]
+struct ShortWrite {
+    prefix: PathBuf,
+    remaining: u64,
+    keep: usize,
+}
+
 #[derive(Debug)]
 struct State {
     seed: CrashSeed,
@@ -352,6 +367,8 @@ struct State {
     crashed: bool,
     sync_faults: Vec<Fault>,
     write_faults: Vec<Fault>,
+    short_writes: Vec<ShortWrite>,
+    op_fault: Option<(u64, ErrKind)>,
     log: Vec<OpRecord>,
     marks: Vec<(String, u64)>,
 }
@@ -404,6 +421,12 @@ impl State {
     fn begin(&mut self) -> io::Result<()> {
         self.alive()?;
         let next = self.op_count.saturating_add(1);
+        if let Some((n, kind)) = self.op_fault {
+            if next == n {
+                self.op_fault = None;
+                return Err(kind.to_error());
+            }
+        }
         if self.crash_before.is_some_and(|n| next >= n) {
             self.crashed = true;
             return Err(interrupted());
@@ -421,6 +444,19 @@ impl State {
         if self.crash_after.is_some_and(|n| self.op_count >= n) {
             self.crashed = true;
         }
+    }
+
+    /// Liefert `Some(keep)`, wenn ein Kurzschreib-Plan für `path` greift.
+    fn short_keep(&mut self, path: &Path) -> Option<usize> {
+        let mut keep = None;
+        for f in self.short_writes.iter_mut().filter(|f| under(path, &f.prefix)) {
+            if f.remaining == 0 {
+                keep = Some(f.keep);
+            } else {
+                f.remaining -= 1;
+            }
+        }
+        keep
     }
 
     fn fault(faults: &mut [Fault], path: &Path) -> io::Result<()> {
@@ -540,6 +576,9 @@ impl State {
                 CrashPolicy::TornTail { sector } => {
                     torn(inode, u64::from((*sector).max(1)), &mut rng)
                 }
+                CrashPolicy::ReorderSectors { sector } => {
+                    reordered(inode, u64::from((*sector).max(1)), &mut rng)
+                }
                 _ => inode.durable.clone(),
             };
             data.insert(*ino, content);
@@ -566,6 +605,54 @@ impl State {
         }
         (names, data)
     }
+}
+
+/// Zerlegt die ungesyncte Schreibfolge in Sektorstücke, wählt seed-deterministisch eine
+/// Teilmenge und wendet sie in seed-gewählter Reihenfolge auf den durablen Stand an.
+fn reordered(inode: &Inode, sector: u64, rng: &mut XorShift) -> Vec<u8> {
+    enum Piece {
+        Data(u64, Vec<u8>),
+        Len(u64),
+    }
+    let mut pieces = Vec::new();
+    for op in &inode.unsynced {
+        match op {
+            DataOp::SetLen(n) => pieces.push(Piece::Len(*n)),
+            DataOp::Write { offset, data } => {
+                let mut pos = 0usize;
+                while pos < data.len() {
+                    let abs = offset.saturating_add(pos as u64);
+                    let room = usize::try_from(sector - abs % sector).unwrap_or(usize::MAX);
+                    let take = room.min(data.len() - pos);
+                    if let Some(chunk) = data.get(pos..pos + take) {
+                        pieces.push(Piece::Data(abs, chunk.to_vec()));
+                    }
+                    pos += take;
+                }
+            }
+        }
+    }
+    pieces.retain(|_| rng.below(2) == 1);
+    // Fisher-Yates mit dem deterministischen Rng.
+    let mut i = pieces.len();
+    while i > 1 {
+        let j = usize::try_from(rng.below(i as u64)).unwrap_or(0);
+        i -= 1;
+        pieces.swap(i, j);
+    }
+    let mut out = inode.durable.clone();
+    for piece in pieces {
+        match piece {
+            Piece::Len(n) => out.resize(usize::try_from(n).unwrap_or(out.len()), 0),
+            Piece::Data(off, d) => {
+                let Ok(off) = usize::try_from(off) else { continue };
+                if splice(&mut out, off, &d).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Wendet ein seed-gewähltes Byte-Präfix der ungesyncten Schreibfolge an.
@@ -660,6 +747,8 @@ impl CrashVfs {
                 crashed: false,
                 sync_faults: Vec::new(),
                 write_faults: Vec::new(),
+                short_writes: Vec::new(),
+                op_fault: None,
                 log: Vec::new(),
                 marks: Vec::new(),
             })),
@@ -719,6 +808,22 @@ impl CrashVfs {
             remaining: after,
             kind: errno,
         });
+    }
+
+    /// Kurzschreiben (B-901): `write_at` unter `path_prefix` übernimmt nach `after`
+    /// erfolgreichen Schreibvorgängen dauerhaft nur `keep` Bytes und meldet `Ok(keep)`.
+    pub fn short_write(&self, path_prefix: &Path, after: u64, keep: usize) {
+        self.state.lock().short_writes.push(ShortWrite {
+            prefix: path_prefix.to_path_buf(),
+            remaining: after,
+            keep,
+        });
+    }
+
+    /// Die `n`-te mutierende Operation (1-basiert) schlägt einmalig mit `errno` fehl
+    /// (EIO/ENOSPC bei Op n); sie wird nicht ausgeführt und nicht gezählt.
+    pub fn fail_op(&self, n: u64, errno: ErrKind) {
+        self.state.lock().op_fault = Some((n, errno));
     }
 
     /// Testhilfe: Hardlink (zwei Namen, ein Inode). Nicht Teil des `Vfs`-Ports.
@@ -830,12 +935,17 @@ impl VfsFile for CrashFile {
         let mut s = self.state.lock();
         s.begin()?;
         State::fault(&mut s.write_faults, &self.path)?;
+        let short = s.short_keep(&self.path);
         let append = self.opts.append;
         let inode = s.inode(self.ino)?;
         let offset = if append {
             inode.volatile.len() as u64
         } else {
             offset
+        };
+        let buf = match short {
+            Some(k) if k < buf.len() => buf.get(..k).unwrap_or(buf),
+            _ => buf,
         };
         // POSIX: ein Schreibvorgang der Länge 0 verlängert die Datei nicht.
         if !buf.is_empty() {

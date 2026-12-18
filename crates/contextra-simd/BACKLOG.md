@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-250` | P1 | ARM64-NEON-Kerne für `u8` (SQ8: `dot_product_u8`, `euclidean_distance_sq_u8`, `cosine_similarity_parts_u8` via `sdot`/`udot` ab ARMv8.2+ Orin NX und `vmull_u8`+`vpadalq_u16` für ARMv8.0 Cortex-A53) und `f32_bytes` inkl. Skalar-Differenztests ergänzen. | — | `D-201`, `D-208` | Statisch geprüft |
+| `B-250` | P1 | NEON-u8-/`f32_bytes`-Kerne sind implementiert und verdrahtet (`kernels/neon.rs`, `dispatch.rs`, `tests/neon_u8_differential.rs`). Offen: Differenztest auf aarch64-Hardware oder qemu ausführen (hier nur `clippy --target aarch64` grün, nicht ausgeführt); `udot` per Inline-Asm, weil `vdotq_u32` in 1.89 instabil ist. | — | `D-201`, `D-208` | Statisch geprüft |
 | `B-252` | P1 | 4-Vektor-Batch-Kerne `batch_dot_u8_i8_x4` für AVX2 (`vpmaddubsw` mit `i16`-Sättigungsschutz), AVX-512-VNNI (`vpdpbusd`) und NEON, vektorisiertes `euclidean_distance_sq_f32_u8` sowie fused `validate_and_norm_sq_avx2`/`neon` (branchlose Bitmaske `0x7F80_0000` + L2-Norm in einem Durchlauf) implementieren (`E4`). | `B-250` | `D-208` | Statisch geprüft |
 | `B-58a` | P1 | Cross-ISA-Determinismus (`x86_64 == aarch64`): bit-exakte `i32`-Akkumulation für SQ8-Bulk-Scans sowie feste, FMA-freie `f64`-Reduktion für Top-`3·k`-`f32`-Rescoring bereitstellen. Vertrag: Wurzel, `B-58`. | `B-250` | `D-208` | Soll |
 | `B-53c` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |

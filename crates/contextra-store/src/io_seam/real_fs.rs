@@ -323,6 +323,7 @@ mod tests {
 
     /// RP-8 8.3: Nach der Delegation an `contextra_sys::sync_dir` bleibt ein fehlendes
     /// Verzeichnis `NotFound`, ein vorhandenes wird ohne Fehler synchronisiert.
+    #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
     #[test]
     fn real_fs_sync_dir_delegates_and_keeps_notfound() {
         let d = tempfile::tempdir().unwrap();

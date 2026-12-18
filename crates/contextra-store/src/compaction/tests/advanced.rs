@@ -4,6 +4,7 @@
 
 use super::*;
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test(flavor = "multi_thread")]
 async fn test_compaction_stress_and_gc() {
     use crate::lsm::{LsmConfig, LsmStorage};
@@ -144,6 +145,7 @@ async fn test_compaction_stress_and_gc() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_swap_maintains_shadowing_order_without_restart() {
     let tmp = TempDir::new().expect("temp dir");
@@ -267,6 +269,7 @@ async fn test_compaction_swap_maintains_shadowing_order_without_restart() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_phantom_data_after_partial_compaction() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -381,6 +384,7 @@ async fn test_phantom_data_after_partial_compaction() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test(flavor = "multi_thread")]
 async fn test_compaction_pressure_awareness() {
     use crate::system_pressure::{PressureLevel, SystemPressure};
@@ -512,6 +516,7 @@ async fn test_compaction_pressure_awareness() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_cancellation() {
     let registry = Arc::new(SnapshotRegistry::new());
@@ -572,6 +577,7 @@ async fn test_compaction_cancellation() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_concurrent_flush_and_compact_is_safe() {
     use crate::lsm::{LsmConfig, LsmStorage};
@@ -669,6 +675,7 @@ async fn test_concurrent_flush_and_compact_is_safe() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_single_lock_candidate_selection_concurrency() {
     let tmp = TempDir::new().expect("temp dir");
@@ -748,6 +755,7 @@ async fn test_compaction_single_lock_candidate_selection_concurrency() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_mvcc_floor_version_retained_for_active_snapshot() {
     let tmp = TempDir::new().expect("temp dir");
@@ -884,6 +892,7 @@ async fn test_chain_linkage_tier_grouping() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_concurrent_rollback_flush_no_panic() {
     let tmp = TempDir::new().expect("temp dir");
@@ -975,6 +984,7 @@ async fn test_compaction_concurrent_rollback_flush_no_panic() {
     let _ = mutator_handle.await;
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_tombstone_retention_floor_with_active_snapshot() {
     use contextra_types::TOMBSTONE_BIT;

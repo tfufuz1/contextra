@@ -22,6 +22,7 @@ async fn create_test_sstable(
     Arc::new(SstableReader::open(&path, bc).await.expect("open sst")) // expect
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[test]
 fn test_prop_compaction_tombstone_masking_latest_operation_wins() {
     use proptest::prelude::*;
@@ -131,6 +132,7 @@ fn test_prop_compaction_tombstone_masking_latest_operation_wins() {
     });
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_candidate_selection_follows_chronological_order() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -216,6 +218,7 @@ async fn test_compaction_candidate_selection_follows_chronological_order() {
     assert_eq!(seq, 20);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_mvcc_retention_floor_version_retained_for_snapshot() {
     let tmp = TempDir::new().expect("temp dir");
@@ -276,6 +279,7 @@ async fn test_mvcc_retention_floor_version_retained_for_snapshot() {
     assert_eq!(entries[1].2, 90);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_mvcc_retention_older_versions_below_floor_discarded() {
     let tmp = TempDir::new().expect("temp dir");
@@ -344,6 +348,7 @@ async fn test_mvcc_retention_older_versions_below_floor_discarded() {
     assert_eq!(entries[1].2, 90);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_merge_deduplication() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -397,6 +402,7 @@ async fn test_merge_deduplication() {
     assert_eq!(entries[0].2, 3);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_tombstone_gc_stream_advancement_preserves_subsequent_keys() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -457,6 +463,7 @@ async fn test_tombstone_gc_stream_advancement_preserves_subsequent_keys() {
     assert_eq!(entries[2].1.as_ref(), b"val-d");
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_tombstone_gc() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -501,6 +508,7 @@ async fn test_tombstone_gc() {
     assert_eq!(entries[0].0.as_ref(), b"alive");
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_tombstone_preserved_with_active_snapshot() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -544,6 +552,7 @@ async fn test_tombstone_preserved_with_active_snapshot() {
     assert_eq!(entries.len(), 2); // Both preserved
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_maybe_compact_full_cycle() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -616,6 +625,7 @@ async fn test_maybe_compact_full_cycle() {
     assert_eq!(entries.len(), 6); // 3 SSTables × 2 entries each
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_no_compaction_below_threshold() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -662,6 +672,7 @@ async fn test_no_compaction_below_threshold() {
     assert_eq!(sstables.read().await.len(), 2);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_aborts_on_concurrent_modification() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -717,6 +728,7 @@ async fn test_compaction_aborts_on_concurrent_modification() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_removes_uuid_sidecar_files() {
     let tmp = TempDir::new().expect("temp dir");
@@ -804,6 +816,7 @@ async fn test_compaction_removes_uuid_sidecar_files() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_swap_restores_shadowing_order_without_restart() {
     let tmp = TempDir::new().expect("temp dir");
@@ -895,6 +908,7 @@ async fn test_compaction_swap_restores_shadowing_order_without_restart() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_swap_debug_assert_detects_unsorted_list() {
     let tmp = TempDir::new().expect("temp dir");
@@ -929,6 +943,7 @@ async fn test_compaction_swap_debug_assert_detects_unsorted_list() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_aborts_when_peak_memory_exceeds_limit() {
     let tmp = TempDir::new().expect("temp dir");
@@ -996,6 +1011,7 @@ async fn test_compaction_aborts_when_peak_memory_exceeds_limit() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_succeeds_when_peak_memory_within_limit() {
     let tmp = TempDir::new().expect("temp dir");
@@ -1043,6 +1059,7 @@ async fn test_compaction_succeeds_when_peak_memory_within_limit() {
     assert!(compacted, "Compaction should complete successfully");
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compaction_backpressure_timeout_exceeded() {
     let tmp = TempDir::new().expect("temp dir");
@@ -1099,6 +1116,7 @@ async fn test_compaction_backpressure_timeout_exceeded() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[test]
 fn test_generate_sst_path_uniqueness() {
     let tmp = TempDir::new().expect("temp dir"); // expect
@@ -1122,6 +1140,7 @@ fn test_generate_sst_path_uniqueness() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compact_all_and_compact_range_neutral_maintenance() {
     let tmp = TempDir::new().expect("temp dir");

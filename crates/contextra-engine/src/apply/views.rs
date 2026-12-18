@@ -586,6 +586,7 @@ impl CollectionView {
     }
 
     /// Sequenz, ab der diese Sicht nach einem Cutover gültig ist.
+    #[cfg_attr(not(any(test, contextra_engine_loom)), allow(dead_code))]
     pub fn cutover_seq(&self) -> CommitSeq {
         self.cutover_seq
     }

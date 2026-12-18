@@ -383,7 +383,10 @@ async fn cutover_ueberlappend_retry_und_limit_conflict() {
     })
     .await
     .unwrap();
-    assert_eq!(retries, 1, "2 überlappende Cutover müssen genau 1 Retry auslösen");
+    assert_eq!(
+        retries, 1,
+        "2 überlappende Cutover müssen genau 1 Retry auslösen"
+    );
 
     // Fall 2: dauerhaft ≥ 2 überlappende Cutover > MAX_CUTOVER_RETRIES = 64 → Err(Conflict).
     let slot_cell = col.scope_view_slot();

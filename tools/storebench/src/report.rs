@@ -84,8 +84,9 @@ impl EnvironmentInfo {
     }
 }
 
-/// Mindestanzahl an Wiederholungen für eine belastbare Entscheidung (B-1104).
-pub const MIN_DECISIVE_REPEATS: usize = 5;
+/// Mindestanzahl an Wiederholungen für eine belastbare Vergleichsentscheidung
+/// storebench gegen SQLite (B-1104, B-1071: Vergleichsläufe n ≥ 10).
+pub const MIN_DECISIVE_REPEATS: usize = 10;
 
 /// Mechanische Auswertung der vorab festgeschriebenen Entscheidungsregel.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -550,11 +551,11 @@ mod tests {
     }
 
     #[test]
-    fn b1104_repeats_below_five_is_not_decisive() {
+    fn b1071_repeats_below_ten_is_not_decisive() {
         let ctx = dummy_results(200.0, 10.0, 0.0, 0.90, 5.0);
         let sql = dummy_results(400.0, 50.0, 5.0, 0.80, 5.0);
 
-        let eval_low = evaluate_rule(&ctx, &sql, 3);
+        let eval_low = evaluate_rule(&ctx, &sql, 9);
         assert!(!eval_low.decisive);
         assert!(eval_low.recommendation.contains("Nicht entscheidungsfähig"));
 

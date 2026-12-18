@@ -43,6 +43,12 @@ pub mod conformance;
 /// Vertragsprüfungen für Port-Implementierungen (aus `contextra-ports`, F1.3).
 pub mod contract;
 
+/// Bestätigungsprotokoll außerhalb des Prüflings (B-901).
+pub mod ack_log;
+
+/// Simulationsuhr mit Sprüngen (B-901).
+pub mod sim_clock;
+
 /// Absturzfähiges Dateisystem und systematische Crash-Schleife.
 #[cfg(feature = "erasure-conformance")]
 pub mod crash_vfs;
