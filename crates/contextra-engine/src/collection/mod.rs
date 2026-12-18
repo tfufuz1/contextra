@@ -460,10 +460,7 @@ impl CollectionHandle {
     ) -> Result<ExplainResponse> {
         self.ensure_open()?;
         self.check_tenant(principal)?;
-        let pin = self.storage.pin_current();
-        #[cfg(test)]
-        pin_view_hook::fire();
-        let view = self.scope_view();
+        let (pin, view) = self.pin_with_view();
         let manifest = {
             let state = view.state.read();
             state.manifests.get(doc_key).cloned()
@@ -826,8 +823,7 @@ impl CollectionHandle {
         // I-ENG-9: Der Handle besitzt den Mandanten; ein fremder Principal sieht nichts
         // und erfährt auch nicht, ob die Collection existiert (`EN-2`).
         self.check_tenant(principal)?;
-        let pin = self.storage.pin_current();
-        let view = self.scope_view();
+        let (pin, view) = self.pin_with_view();
         QueryScope::build(
             pin,
             view,
@@ -836,6 +832,27 @@ impl CollectionHandle {
             Arc::clone(&self.erasure_gate),
             opts,
         )
+    }
+
+    /// Pin und Sicht aus demselben Zeitraum (`B-712`): Ein Cutover zwischen beiden schlüsselt
+    /// die Sicht um (Slots erst ab der Cutover-Sequenz sichtbar). Ein älterer Pin sähe darin
+    /// nichts. Ändert sich die Sicht nach dem Pin, wird neu gepinnt.
+    fn pin_with_view(
+        &self,
+    ) -> (
+        contextra_store::txn::SnapshotGuard,
+        Arc<crate::apply::views::CollectionView>,
+    ) {
+        loop {
+            let before = self.scope_view();
+            let pin = self.storage.pin_current();
+            #[cfg(test)]
+            pin_view_hook::fire();
+            let after = self.scope_view();
+            if Arc::ptr_eq(&before, &after) {
+                return (pin, after);
+            }
+        }
     }
 
     /// Mandantenprüfung (`I-ENG-9`): kein Warten, keine Auskunft über die Collection.
