@@ -24,3 +24,5 @@ Die Tests setzen voraus:
 
 `CONTEXTRA_MCP_BIN=<contextra-mcp-server>` ersetzt `contextra mcp`.
 Mit einem `test-utils`-Build und `CONTEXTRA_E2E_PROVIDER=mock` erreicht `E2E-1` den Löschpfad.
+
+`e2e_3_kill_during_bulk_ingest` killt erst, wenn der Ingest ein WAL-Segment angelegt hat (also committet). Ein fester Kill-Zeitpunkt (400 ms) lag in der Startphase, in der nur `RESERVE` existiert und noch keine Collection angelegt ist. `search` meldet dort zu Recht Exit 3 (`collection not found`), der Test prüfte dann nichts.

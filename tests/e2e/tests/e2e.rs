@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::Stdio;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use contextra_e2e::{
     cli, cli_command, cli_search, containing, ensure, fixtures, hits, is_degraded, FakeOllama, Mcp,
@@ -211,6 +211,19 @@ fn bulk_canaries(i: usize) -> (String, String) {
     (format!("kopf{tag}"), format!("ende{tag}"))
 }
 
+fn wal_segment_exists(data: &Path) -> Res<bool> {
+    let Ok(entries) = std::fs::read_dir(data) else {
+        return Ok(false);
+    };
+    for entry in entries {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        if name.to_string_lossy().starts_with("wal_") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 #[test]
 #[cfg_attr(
     not(any(target_os = "linux", target_os = "windows")),
@@ -234,13 +247,30 @@ fn e2e_3_kill_during_bulk_ingest() -> Res {
         .stdout(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
-    thread::sleep(Duration::from_millis(400));
+    // Erst killen, wenn der Ingest committet (WAL-Segment existiert, Collection angelegt).
+    // Ein fester Zeitpunkt trifft die Startphase (nur `RESERVE`, kein WAL): Dort gibt es
+    // noch keine Collection, `search` meldet zu Recht Exit 3 und der Test prüfte nichts.
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return Err(if status.success() {
+                "ingest endete vor dem Kill: Korpus zu klein oder Kill zu spät".into()
+            } else {
+                format!("ingest scheitert vor dem Kill: {status}")
+            });
+        }
+        if wal_segment_exists(data.path())? {
+            break;
+        }
+        ensure(
+            start.elapsed() < Duration::from_secs(60),
+            "ingest legt binnen 60 s kein WAL-Segment an",
+        )?;
+        thread::sleep(Duration::from_millis(20));
+    }
+    thread::sleep(Duration::from_millis(150));
     if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-        return Err(if status.success() {
-            "ingest endete vor dem Kill: Korpus zu klein oder Kill zu spät".into()
-        } else {
-            format!("ingest scheitert vor dem Kill: {status}")
-        });
+        return Err(format!("ingest endete vor dem Kill: {status}"));
     }
     // `kill` ist unter Unix SIGKILL, unter Windows TerminateProcess.
     child.kill().map_err(|e| e.to_string())?;
