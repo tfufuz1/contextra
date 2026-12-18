@@ -74,6 +74,17 @@ impl EraseReserve {
             .io
             .vfs()
             .open(path, &contextra_ports::VfsOpenOptions::write_create())?;
+        // Schneller Pfad: physische Blockallokation via `fallocate(0)` (< 5 ms für 128 MiB, `B-540`).
+        // Bei Dateisystemen ohne `fallocate`-Unterstützung (`Unsupported`) erfolgt der Rückfall
+        // auf das bisherige genullte Schreiben.
+        match file.preallocate(0, self.bytes) {
+            Ok(()) => {
+                file.sync_all()?;
+                return self.io.vfs().sync_dir(&self.data_dir);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Unsupported => {}
+            Err(err) => return Err(ContextraError::Io(err)),
+        }
         let mut out = AppendFile::new(file, 0);
         let zeros = vec![0u8; ZERO_CHUNK_BYTES];
         let mut done = 0u64;

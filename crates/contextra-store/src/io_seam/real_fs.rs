@@ -311,6 +311,10 @@ impl VfsFile for RealFsFile {
     fn sync_all(&self) -> std::io::Result<()> {
         contextra_sys::durable::sync_file_all(&self.file)
     }
+
+    fn preallocate(&self, offset: u64, len: u64) -> std::io::Result<()> {
+        contextra_sys::fallocate_reserve(&self.file, offset, len)
+    }
 }
 
 #[cfg(test)]

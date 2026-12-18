@@ -166,6 +166,17 @@ pub trait VfsFile: Send + Sync {
     /// # Crash
     /// Bewirkt Haltbarkeit aller Datenblöcke und Inode-Metadaten (z. B. Dateilänge).
     fn sync_all(&self) -> std::io::Result<()>;
+
+    /// Reserviert physischen Speicherplatz für `[offset, offset + len)` (`fallocate(0)`).
+    ///
+    /// Standardimplementierung liefert `Unsupported`, sodass Aufrufer auf genulltes Schreiben
+    /// zurückfallen können (`B-205`, `B-540`).
+    fn preallocate(&self, _offset: u64, _len: u64) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "preallocate is not supported by this VfsFile",
+        ))
+    }
 }
 
 /// Abstract object-safe Virtual File System interface.
