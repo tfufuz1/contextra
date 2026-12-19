@@ -74,6 +74,7 @@ fn len(layout: Layout) -> u64 {
 // Verträge von `GlobalAlloc` (Layout, Zeigerherkunft) gehen daher unverändert auf den Aufrufer
 // über. Die Zähler sind atomar, rufen nie den Allokator auf und können nicht panicken.
 unsafe impl<A: GlobalAlloc> GlobalAlloc for CountingAlloc<A> {
+    // SAFETY: Der Vertrag von `GlobalAlloc::alloc` gilt unverändert und wird an `inner` delegiert.
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: `layout` stammt vom Aufrufer und erfüllt dessen Vertrag; unverändert weitergereicht.
         let ptr = unsafe { self.inner.alloc(layout) };
@@ -84,6 +85,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for CountingAlloc<A> {
         ptr
     }
 
+    // SAFETY: Der Vertrag von `GlobalAlloc::alloc_zeroed` gilt unverändert und wird an `inner` delegiert.
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         // SAFETY: wie `alloc`.
         let ptr = unsafe { self.inner.alloc_zeroed(layout) };
@@ -94,6 +96,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for CountingAlloc<A> {
         ptr
     }
 
+    // SAFETY: Der Vertrag von `GlobalAlloc::dealloc` gilt unverändert und wird an `inner` delegiert.
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: `ptr`/`layout` stammen laut Vertrag aus einem früheren `alloc` dieses
         // Allokators und werden unverändert an `inner` gereicht.
@@ -101,6 +104,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for CountingAlloc<A> {
         self.sub(len(layout));
     }
 
+    // SAFETY: Der Vertrag von `GlobalAlloc::realloc` gilt unverändert und wird an `inner` delegiert.
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         // SAFETY: Vertrag von `realloc` (Zeiger aus diesem Allokator, gültiges Layout,
         // `new_size` > 0) liegt beim Aufrufer; unverändert weitergereicht.

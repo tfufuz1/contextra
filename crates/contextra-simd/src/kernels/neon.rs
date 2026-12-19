@@ -453,8 +453,8 @@ fn le_f32_at(b_bytes: &[u8], i: usize) -> Option<f32> {
 pub(crate) unsafe fn cosine_distance_f32_bytes_neon(a: &[f32], b_bytes: &[u8]) -> f32 {
     let len = a.len().min(b_bytes.len() / 4);
     let mut i = 0;
-    // SAFETY: `neon` ist per Attribut aktiv; reine Registerinitialisierung.
     let (mut dv, mut av, mut bv) =
+        // SAFETY: `neon` ist per Attribut aktiv; reine Registerinitialisierung.
         unsafe { (vdupq_n_f32(0.0), vdupq_n_f32(0.0), vdupq_n_f32(0.0)) };
     while i + 4 <= len {
         // SAFETY: `i + 4 <= len <= a.len()` und `(i+4)*4 <= b_bytes.len()`.
