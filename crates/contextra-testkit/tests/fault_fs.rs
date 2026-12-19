@@ -153,3 +153,46 @@ fn sim_clock_springt_deterministisch_und_monoton_bleibt() {
     }
     assert_eq!(a.monotonic_nanos(), mono);
 }
+
+#[test]
+fn b528_300_zyklen_sektor_umordnung_und_positivkontrolle() {
+    // 300 Zyklen × 12 quittierte Writes = 3.600 Quittungen über 512-B-Sektor-Umordnung.
+    let mut total_acks = 0u64;
+    for cycle in 0..300u64 {
+        let v = fresh(10_000 + cycle);
+        let acks = AckLog::new();
+        let f = v.open(Path::new(F), &rw()).unwrap();
+        v.sync_dir(Path::new("/d")).unwrap();
+        for i in 0..12u64 {
+            let mut sector = [0u8; 512];
+            let id = cycle * 12 + i;
+            sector[..8].copy_from_slice(&(id + 1).to_le_bytes());
+            f.write_at(&sector, i * 512).unwrap();
+            f.sync_data().unwrap();
+            acks.ack(id);
+            total_acks += 1;
+        }
+        let r = v.restart(CrashPolicy::ReorderSectors { sector: 512 });
+        let data = r.read(Path::new(F)).unwrap();
+        let rec: Vec<u64> = data
+            .chunks(512)
+            .filter_map(|c| {
+                if c.len() == 512 {
+                    let raw = u64::from_le_bytes(c[..8].try_into().ok()?);
+                    raw.checked_sub(1)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        acks.check_recovered(rec.clone()).unwrap();
+
+        // Positivkontrolle (R-12): eine künstlich verschluckte Quittung muss auffallen.
+        if cycle == 0 {
+            let mut missing_one = rec;
+            missing_one.pop();
+            assert!(acks.check_recovered(missing_one).is_err());
+        }
+    }
+    assert!(total_acks >= 3_500);
+}
