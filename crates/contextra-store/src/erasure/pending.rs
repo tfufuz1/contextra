@@ -5,7 +5,7 @@
 
 use crate::erasure::journal::ByteReader;
 use crate::io_seam::StoreIo;
-use contextra_types::{ContextraError, ErasureError};
+use contextra_types::{ContextraError, ErasureError, ErasureIoStage, PendingListDefect};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -54,17 +54,17 @@ impl PendingDelete {
     ) -> Result<Self, ErasureError> {
         io.create_dir_all(erasure_dir)
             .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
+            .map_err(|e| ErasureError::from((ErasureIoStage::Scan, &e)))?;
         let list_path = erasure_dir.join(PDL_FILE_NAME);
         let entries = if io
             .exists(&list_path)
             .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?
+            .map_err(|e| ErasureError::from((ErasureIoStage::Scan, &e)))?
         {
             let bytes = io
                 .read(&list_path)
                 .await
-                .map_err(|e| ErasureError::Io(e.to_string()))?;
+                .map_err(|e| ErasureError::from((ErasureIoStage::Scan, &e)))?;
             Self::decode(&bytes)?
         } else {
             BTreeSet::new()
@@ -137,47 +137,55 @@ impl PendingDelete {
             return Ok(BTreeSet::new());
         }
         if bytes.len() < 16 {
-            return Err(ErasureError::Io("pending-delete.list truncated".into()));
+            return Err(ErasureError::PendingListCorrupt(
+                PendingListDefect::Truncated,
+            ));
         }
         if bytes.get(..8) != Some(PDL_MAGIC.as_slice()) {
-            return Err(ErasureError::Io("invalid pending-delete.list magic".into()));
+            return Err(ErasureError::PendingListCorrupt(
+                PendingListDefect::BadMagic,
+            ));
         }
         let payload_end = bytes.len() - 4;
         let payload = bytes
             .get(..payload_end)
-            .ok_or_else(|| ErasureError::Io("invalid pending-delete.list".into()))?;
+            .ok_or(ErasureError::PendingListCorrupt(
+                PendingListDefect::InvalidPayload,
+            ))?;
         let crc_bytes: [u8; 4] = bytes
             .get(payload_end..)
             .and_then(|s| s.first_chunk().copied())
-            .ok_or_else(|| ErasureError::Io("missing pending-delete.list crc".into()))?;
+            .ok_or(ErasureError::PendingListCorrupt(
+                PendingListDefect::MissingCrc,
+            ))?;
         let expected_crc = u32::from_le_bytes(crc_bytes);
         if crc32fast::hash(payload) != expected_crc {
-            return Err(ErasureError::Io("pending-delete.list crc mismatch".into()));
+            return Err(ErasureError::PendingListCorrupt(
+                PendingListDefect::CrcMismatch,
+            ));
         }
 
-        let mut r = ByteReader::new(
-            payload
-                .get(8..)
-                .ok_or_else(|| ErasureError::Io("pending-delete.list header error".into()))?,
-        );
+        let mut r = ByteReader::new(payload.get(8..).ok_or(ErasureError::PendingListCorrupt(
+            PendingListDefect::HeaderError,
+        ))?);
         let n = r.read_u32()? as usize;
         let mut set = BTreeSet::new();
         for _ in 0..n {
             let len = r.read_u16()? as usize;
             let pbytes = r.read_bytes(len)?;
             let s = std::str::from_utf8(pbytes)
-                .map_err(|_| ErasureError::Io("invalid utf-8 in pending-delete".into()))?;
+                .map_err(|_| ErasureError::PendingListCorrupt(PendingListDefect::InvalidUtf8))?;
             let path = Path::new(s);
             if !Self::is_safe_relative(path) {
-                return Err(ErasureError::Io(
-                    "pending-delete.list contains an unsafe path".into(),
+                return Err(ErasureError::PendingListCorrupt(
+                    PendingListDefect::UnsafePath,
                 ));
             }
             set.insert(s.to_string());
         }
         if !r.is_empty() {
-            return Err(ErasureError::Io(
-                "pending-delete.list contains trailing bytes".into(),
+            return Err(ErasureError::PendingListCorrupt(
+                PendingListDefect::TrailingBytes,
             ));
         }
         Ok(set)
@@ -212,7 +220,7 @@ impl PendingDelete {
             self.io
                 .write_atomic(&self.list_path, encoded)
                 .await
-                .map_err(|e| ErasureError::Io(e.to_string()))?;
+                .map_err(|e| ErasureError::from((ErasureIoStage::Rewrite, &e)))?;
         }
 
         self.drain_pending().await
@@ -341,15 +349,16 @@ impl PendingDelete {
                     remaining = st.entries.len(),
                     "erasure_pending_delete_remaining exceeded retry limit"
                 );
+            } else {
+                self.notify.notify_one();
             }
-            self.notify.notify_one();
         }
 
         let encoded = Self::encode(&st.entries)?;
         self.io
             .write_atomic(&self.list_path, encoded)
             .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
+            .map_err(|e| ErasureError::from((ErasureIoStage::Rewrite, &e)))?;
 
         Ok(removed_count)
     }
@@ -385,5 +394,29 @@ mod tests {
         assert_eq!(removed, 2);
         assert!(!f1.exists());
         assert!(pdl.state.lock().await.entries.is_empty());
+    }
+
+    #[test]
+    fn pending_decode_defekt_ist_strukturiert() {
+        assert!(matches!(
+            PendingDelete::decode(b"short"),
+            Err(ErasureError::PendingListCorrupt(
+                PendingListDefect::Truncated
+            ))
+        ));
+        assert!(matches!(
+            PendingDelete::decode(b"BADMAGIC01234567"),
+            Err(ErasureError::PendingListCorrupt(
+                PendingListDefect::BadMagic
+            ))
+        ));
+        let mut bad_crc = vec![0u8; 16];
+        bad_crc[..8].copy_from_slice(PDL_MAGIC);
+        assert!(matches!(
+            PendingDelete::decode(&bad_crc),
+            Err(ErasureError::PendingListCorrupt(
+                PendingListDefect::CrcMismatch
+            ))
+        ));
     }
 }

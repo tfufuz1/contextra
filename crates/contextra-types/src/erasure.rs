@@ -672,6 +672,47 @@ impl fmt::Display for ErasureIoStage {
     }
 }
 
+/// Strukturierter Formatbefund beim Dekodieren von `pending-delete.list` (`B-545`, `R-6`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PendingListDefect {
+    /// Datei kürzer als Mindestkopf.
+    Truncated,
+    /// Magische Bytes stimmen nicht überein.
+    BadMagic,
+    /// Nutzdatenbereich ungültig.
+    InvalidPayload,
+    /// CRC-Prüfsumme fehlt.
+    MissingCrc,
+    /// CRC-Prüfsumme weicht ab.
+    CrcMismatch,
+    /// Kopffeld nicht lesbar.
+    HeaderError,
+    /// Pfad ist kein gültiges UTF-8.
+    InvalidUtf8,
+    /// Pfad verlässt das Store-Verzeichnis oder ist unsicher.
+    UnsafePath,
+    /// Unerwartete Restbytes am Dateiende.
+    TrailingBytes,
+}
+
+impl fmt::Display for PendingListDefect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let label = match self {
+            Self::Truncated => "truncated",
+            Self::BadMagic => "bad_magic",
+            Self::InvalidPayload => "invalid_payload",
+            Self::MissingCrc => "missing_crc",
+            Self::CrcMismatch => "crc_mismatch",
+            Self::HeaderError => "header_error",
+            Self::InvalidUtf8 => "invalid_utf8",
+            Self::UnsafePath => "unsafe_path",
+            Self::TrailingBytes => "trailing_bytes",
+        };
+        write!(f, "{label}")
+    }
+}
+
 /// Fehlertyp der Löschkette.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -736,6 +777,9 @@ pub enum ErasureError {
         /// Optionale Betriebssystem-Fehlernummer (`raw_os_error`).
         os_errno: Option<i32>,
     },
+    /// Strukturierter Formatbefund in `pending-delete.list` (`B-545`, `R-6`).
+    #[error("pending-delete.list corrupt: {0}")]
+    PendingListCorrupt(PendingListDefect),
 }
 
 impl ErasureError {
@@ -754,7 +798,8 @@ impl ErasureError {
             | Self::IdempotencyConflict
             | Self::ScopeAmbiguous
             | Self::NotFound
-            | Self::InvalidTransition => LayerErrorKind::Permanent,
+            | Self::InvalidTransition
+            | Self::PendingListCorrupt(_) => LayerErrorKind::Permanent,
             Self::Layer { kind, .. } => *kind,
         }
     }
@@ -786,6 +831,9 @@ impl From<ErasureError> for ContextraError {
             ErasureError::IoStage { stage, os_errno } => ContextraError::Storage(
                 format!("erasure io error at {stage} (errno: {os_errno:?})").into(),
             ),
+            ErasureError::PendingListCorrupt(defect) => {
+                ContextraError::Storage(format!("pending-delete.list corrupt: {defect}").into())
+            }
             // Kein Platz entspricht dem ENOSPC-Degradationsmodus (R-10), nicht einem Storage-Defekt.
             ErasureError::InsufficientSpace { .. } => ContextraError::ReadOnlyDegraded,
             ErasureError::InvalidTarget(reason) => ContextraError::InvalidInput(reason.into()),

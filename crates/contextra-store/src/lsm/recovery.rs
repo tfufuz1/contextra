@@ -107,6 +107,7 @@ async fn remove_stale_wal_segments(
     dir: &std::path::Path,
     segments: &mut Vec<(u32, std::path::PathBuf)>,
     min_replay_seg_id: u32,
+    sync_dir_failed_total: &mut u64,
 ) -> u64 {
     let (stale, keep): (Vec<_>, Vec<_>) = std::mem::take(segments)
         .into_iter()
@@ -121,6 +122,7 @@ async fn remove_stale_wal_segments(
     }
     if removed > 0 {
         if let Err(e) = store_io.sync_dir(dir).await {
+            *sync_dir_failed_total = sync_dir_failed_total.saturating_add(1);
             tracing::warn!("Open-Inventur: sync_dir nach WAL-Aufräumen fehlgeschlagen: {e}");
         }
     }
@@ -309,9 +311,32 @@ impl LsmStorage {
         // maßgeblich ist die Wiederholung unter der Sperre (SB-28).
         preflight(&config, &store_io).await?;
 
+        // B-55c: Vor `create_dir_all` fehlende Zwischenverzeichnisse merken, danach bis zum
+        // Elternverzeichnis syncen (relative Pfade: `Some("")` -> `"."`).
+        let mut dirs_to_sync = Vec::new();
+        let mut cur = config.path.as_path();
+        while !cur.as_os_str().is_empty() && !vfs.exists(cur)? {
+            let parent = crate::io_seam::parent_dir(cur);
+            dirs_to_sync.push(parent.to_path_buf());
+            if parent == cur || parent == std::path::Path::new(".") {
+                break;
+            }
+            cur = parent;
+        }
         vfs.create_dir_all(&config.path)?;
-        if let Some(parent) = config.path.parent() {
-            vfs.sync_dir(parent)?;
+        if dirs_to_sync.is_empty() {
+            if let Some(parent) = config.path.parent() {
+                let norm = if parent.as_os_str().is_empty() {
+                    std::path::Path::new(".")
+                } else {
+                    parent
+                };
+                vfs.sync_dir(norm)?;
+            }
+        } else {
+            for p in dirs_to_sync {
+                vfs.sync_dir(&p)?;
+            }
         }
 
         let dir_lock = super::lifetime::acquire_dir_lock(
@@ -661,11 +686,13 @@ impl LsmStorage {
         let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
         // I-STO-7: Segmente unter dem Checkpoint stammen aus einem Absturz zwischen Manifest
         // und Unlink; der Replay überspringt sie ohnehin, also gleich entfernen.
+        let mut sync_dir_failed_total = 0u64;
         let stale_wal_deleted = remove_stale_wal_segments(
             &store_io,
             &config.path,
             &mut wal_segments,
             min_replay_seg_id,
+            &mut sync_dir_failed_total,
         )
         .await;
         let quarantine_files = count_quarantine_files(&store_io, &config.path)?;
@@ -682,6 +709,7 @@ impl LsmStorage {
             stale_wal_deleted,
             quarantine_files,
             cleanup_failed_total,
+            sync_dir_failed_total,
             ..OpenReport::default()
         };
         let mut replay_memtable = MemTable::new();

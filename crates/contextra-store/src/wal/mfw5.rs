@@ -85,6 +85,8 @@ pub struct OpenReport {
     /// Aufräumschritte beim Öffnen, die fehlschlugen (`B-41a`, `D-182`). Das Öffnen bleibt
     /// erfolgreich; die Dateien bleiben liegen und werden beim nächsten Öffnen erneut versucht.
     pub cleanup_failed_total: u64,
+    /// `sync_dir`-Fehler beim Aufräumen veralteter WAL-Segmente (`B-55c`).
+    pub sync_dir_failed_total: u64,
 }
 
 impl Default for OpenReport {
@@ -100,6 +102,7 @@ impl Default for OpenReport {
             stale_wal_deleted: 0,
             quarantine_files: 0,
             cleanup_failed_total: 0,
+            sync_dir_failed_total: 0,
         }
     }
 }

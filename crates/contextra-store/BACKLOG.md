@@ -33,14 +33,13 @@ Zu den startbaren Einträgen (`B-542`, `B-545` bis `B-549`, `B-528`) steht die a
 | `B-541` | P1 | **Welle 0 (Vorgriff auf Format 9S, `D-209`):** `CommitSink` auf `submit_opaque(lane, ops) -> Box<dyn CommitHandle>` umstellen (nicht-blockierend, wie `D-207` §3.2 es vorsah); `commit_opaque_blocking` nur als Standard-Impl für Verwaltungs-/CLI-Pfade. `tests/arch`-Gate verbietet Aufrufe der blockierenden Form aus Ring 3 (`INV-ASYNC-1`); einmal absichtlich rot zeigen (`R-12`). | `B-527`, `B-539` (Neubau) | `D-207`, `D-209` | Soll |
 | `B-543` | P1 | **Welle 0 (`D-209`):** Prüfsummen-Entlastung des Commit-Threads im Codec: `X`-Seed ohne Offset (`store_id`), `K` über `frame[0..64] ‖ X_1 ‖ … ‖ X_r` statt über die Rumpfbytes. Golden-Fixtures **vor** der Erzeugung auf die neue Herleitung ziehen; Negativ-Fixtures „alter Seed“ und „alte Kette“ mit erwartetem `ChecksumMismatch`. `EXP-2` führt den Prüfsummen-Anteil an der Commit-Latenz als eigene Messgröße. | `B-527`, `B-539` (Neubau) | `D-207`, `D-209` | Soll |
 | `B-544` | P1 | **Welle 0 (`D-209`):** `ProfileId` (`From<DeploymentProfile>` / `TryFrom<u32>`) für `store.sb` Offset 12 — nie `as u32`, weil `DeploymentProfile` heute mit `Standard` beginnt (`contextra-types/src/profile.rs:5-13`) und `Micro` jede implizite Diskriminante verschiebt. Golden-Test `sb_profile_id_roundtrip` (alle vier Werte, `0` und `>= 5` → `UnsupportedProfile`). | `B-527`, `B-539` (Neubau) | `D-209` | Soll |
-| `B-545` | P2 | Fehlerkontext im Löschpfad: `erasure/pending.rs:57,62,67` verliert die Ursache über `ErasureError::Io(e.to_string())`, `pending.rs:140-169` kodiert neun Befunde als freien Text. Auf `ContextraError::ErasureIo { stage, os_errno }` umstellen (`S-13`, `P08`; formatunabhängig, gilt für beide Kerne). | — | `D-203`, `D-208`, `D-209` | Statisch geprüft |
 | `B-50c` | P2 | Test auf einem echten, kleinen, vollen `ext4`: Lesen und Löschen gehen, danach nimmt der Store wieder Schreibvorgänge an (RT-03; gilt für den nach `B-539` gewählten Kern). | `B-539` | `D-192`, `D-207` | Soll |
 | `B-536` | P2 | **Welle 3:** Index-Cache: Dateien der Art 4 mit `covered_seq` und `fingerprint`, Umsetzung des Ports `IndexCache`, Öffnen trotz fehlender oder defekter Datei. | `B-152`, `B-532` | `D-184`, `D-207` | Soll |
 | `B-537` | P2 | **Welle 3:** Umschalten, dann alten Kern, `StorageEngine`-Umsetzung, Feature `kern9` sowie `ahash`, `rand` und `tokio` entfernen. Im selben Commit `capabilities.toml`, `deny.toml`, `docs_consistency` (K8), `erasure_gates` und Workspace-Karte nachziehen. | `B-535`, `B-536`, `B-713` | `D-194`, `D-207` | Soll |
 | `B-40` | P2 | Dauerlauf auf dem Kern, der nach `B-539` bleibt (bei Neubau nach `B-537`): 100.000 Dokumente, öffnen, `doctor`, zehnmal ohne Befund; `dm-log-writes`; 1.000 harte Stromtrennungen für die Feldfreigabe. | `B-539` | `D-195`, `D-207` | Soll |
 | `B-538` | P3 | Latest-Value-Register: letzter Wert je Register ohne Verlauf, Teil des Checkpoints, Lesen ohne Plattenzugriff. | `B-532` | `D-207` | Soll |
 | `B-53h` | P4 | `API.md` ist veraltet: entfernen und auf Rustdoc verweisen, sobald der neue Kern aktiv ist. | `B-537` | `D-119` | Statisch geprüft |
-| `B-55c` | P1 | Löschpfad und I/O-Fehler härten (Deep-Research-Audit, am Code belegt): Quarantänefrist nur im RAM, `sync_dir`-Fehler nur gewarnt, `write_atomic` nach `rename`, `PendingDelete`-Retry ohne Backoff, Recovery-`sync_dir` ohne Zähler. Siehe Abschnitt `B-55c`. | — | `D-01`, `D-209` | Verifiziert |
+| `B-55c` | P1 | Löschpfad und I/O-Fehler härten (Rest): Quarantäne-Erstzeitpunkt dauerhaft ablegen (BootClock-fähig), `write_atomic` eigene Ergebnisklasse „ersetzt, Sync offen“, exponentielles Backoff in `pending.rs`, `tmpfs` nicht mehr still als `Local` zulassen, `SysFsClass::OverlayFs`/`VirtioFs`, rote `CrashVfs`-Tests je Punkt. Erledigt: `discard_quarantine`/`scan_and_prune_quarantine` `sync_dir` fail-closed, `pending.rs` `failed_parents`-Filter + Stopp nach `retry_limit`, `rollback_error` Poison außer `NoSpace`, `OpenReport::sync_dir_failed_total`, Zwischenverzeichnisse/relative `parent_dir` in `lsm/recovery.rs`. | — | `D-01`, `D-209` | Verifiziert |
 
 ## Abhängig vom Ergebnis der Abnahme
 
@@ -152,23 +151,6 @@ Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungssch
 **Abnahme.** `M2`: 0 verlorene und 0 halbe Commits, 0 geöffnete Inkonsistenzen; Positivkontrolle dokumentiert.
 
 **Fallstricke.** Kein Parallel-Framework neben `CrashVfs`/`AckLog`/`SimClock` aufbauen — darauf aufsetzen. Läufe auf `tmpfs` sind wertlos (`require_real_fsync_in`, `B-1071`).
-
-### `B-545` — Fehlerkontext im Löschpfad
-
-**Befund.** `ErasureError::IoStage { stage, os_errno }` existiert bereits (`contextra-types/src/erasure.rs:733`, `ErasureIoStage` mit `Scan | Rewrite | Sync | Swap | Unlink | Reserve` ab Z. 647). `erasure/pending.rs` nutzt sie nicht: Z. 57, 62, 67, 215 und 343 verlieren die Ursache (5 × `map_err(|e| ErasureError::Io(e.to_string()))`) über `ErasureError::Io(e.to_string())`, und `decode` (Z. 135–186) kodiert neun Befunde als freien Text (Z. 140, 143, 148, 152, 155, 161, 169, 172, 179) (`"pending-delete.list truncated"`, `"… crc mismatch"`, `"invalid utf-8 in pending-delete"` …). `From<ErasureError> for ContextraError` (Z. 776) bildet beide Formen auf `ContextraError::Storage(String)` ab — daher der nichtssagende Text `Storage("erasure io error")` im `scale-100k`-Abbruch (`P08`).
-
-**Ziel.** Jeder I/O-Fehler des Löschpfads trägt Stufe und `raw_os_error`, PII-frei, ohne Pfadbytes.
-
-**Umsetzung.**
-1. Die fünf `map_err(|e| ErasureError::Io(e.to_string()))`-Stellen auf `IoStage { stage, os_errno: e.raw_os_error() }` umstellen; Stufe je Aufrufstelle: `open`/Lesen → `Scan`, Schreiben der Liste → `Rewrite`, Sync → `Sync`, `remove_after_commit` → `Unlink`.
-2. Die neun Textbefunde in `decode` auf eine eigene, strukturierte Variante führen — **nicht** auf `IoStage`, denn es sind Formatbefunde, keine I/O-Fehler. Kandidat: `ErasureError::InvalidTarget` ist belegt; sauberer ist eine neue Variante am Ende des Enums (`#[non_exhaustive]` erlaubt das) mit einem `PendingListDefect`-Code statt freiem Text.
-3. `From<ErasureError> for ContextraError` (Z. 783–788) so lassen, bis `ContextraError::ErasureIo { stage, os_errno }` existiert — das ist Arbeit in `contextra-types` (`B-101`); danach projiziert `IoStage` verlustfrei statt über `Storage(String)`.
-
-**Roter Test zuerst.** `pending_io_fehler_traegt_stufe_und_errno`: über `CrashVfs` ein `ENOSPC` beim Schreiben der Liste erzwingen und prüfen, dass der Fehler `IoStage { stage: Rewrite, os_errno: Some(28) }` ist, nicht `Io(_)`.
-
-**Abnahme.** `cargo test -p contextra-store --features fault-injection --test fault --locked` grün; kein `ErasureError::Io(` mehr in `erasure/pending.rs`; `scale-100k` meldet im Abbruchfall Stufe und `errno`.
-
-**Fallstricke.** Keine Pfadnamen und keine Schlüsselbytes in den Fehler (`R-6`, 0 PII). `ErasureError::Io` nicht entfernen, solange andere Module es nutzen — erst ergänzen, dann umstellen (`D-194`).
 
 ### `B-55c` — Löschpfad und I/O-Fehler härten (Befund-Korrekturen der Abnahme)
 

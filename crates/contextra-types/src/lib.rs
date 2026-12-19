@@ -84,7 +84,7 @@ pub mod witness;
 pub use erasure::{
     AwaitLevel, Cursor, EraseTarget, ErasureError, ErasureException, ErasureIoStage, ErasurePolicy,
     ErasureReason, ErasureState, ErasureStatus, Guarantee, LayerErrorKind, LayerProgress,
-    LayerState, LayerStatus, ReinsertPolicy, TargetKind,
+    LayerState, LayerStatus, PendingListDefect, ReinsertPolicy, TargetKind,
 };
 #[allow(deprecated)]
 pub use ids::{
