@@ -294,6 +294,8 @@ pub struct StoreErasureKernel {
     sealed_flags_cache: Arc<parking_lot::RwLock<BTreeMap<ErasureId, Arc<AtomicBool>>>>,
     global_collapse: Arc<parking_lot::RwLock<Arc<CollapseMap>>>,
     erasure_log_key: [u8; 32],
+    /// Erstzeitpunkt je Quarantäne-Datei, nur im RAM. Nach einem Neustart beginnt die
+    /// Aufbewahrungsfrist neu (konservativ: nie früher löschen als zugesagt; B-55c).
     quarantine_first_seen: parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
 }
 
@@ -1969,4 +1971,40 @@ fn scan_and_prune_quarantine(
         }
     }
     Ok(blockers)
+}
+
+#[cfg(test)]
+mod quarantine_restart_tests {
+    use super::*;
+    use contextra_testkit::ManualClock;
+
+    /// B-55c: Der Erstzeitpunkt liegt nur im RAM. Nach einem Neustart beginnt die
+    /// Aufbewahrungsfrist bewusst neu (konservativ: nie früher löschen als zugesagt).
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[test]
+    fn neustart_setzt_quarantaene_frist_neu() {
+        let dir = tempfile::tempdir().unwrap();
+        let q = dir.path().join("quarantine");
+        std::fs::create_dir_all(&q).unwrap();
+        let f = q.join("seg-1.quar");
+        std::fs::write(&f, b"x").unwrap();
+        let io = crate::io_seam::StoreEnv::system().io;
+        let retention = std::time::Duration::from_secs(100);
+        let clock = ManualClock::new(1_000_000_000_000);
+
+        let seen = parking_lot::Mutex::new(BTreeMap::new());
+        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+        clock.advance(std::time::Duration::from_secs(90));
+        // „Neustart“: leere Map. Frist läuft ab jetzt neu, obwohl 90 s vergangen sind.
+        let seen = parking_lot::Mutex::new(BTreeMap::new());
+        clock.advance(std::time::Duration::from_secs(50));
+        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+        assert!(
+            f.exists(),
+            "Datei darf nach Neustart nicht vor Fristende fallen"
+        );
+        clock.advance(std::time::Duration::from_secs(100));
+        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+        assert!(!f.exists());
+    }
 }
