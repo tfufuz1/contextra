@@ -167,7 +167,13 @@ Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungssch
 
 **Umsetzung.** (1) Quarantäne-Erstzeitpunkt dauerhaft ablegen (BootClock-fähig) oder konservativ beim Start neu setzen und dokumentieren. (2) `sync_dir` nach `remove_file` und Fehler fail-closed (`Quarantäne bleibt`, Zähler). (3) Eigene Ergebnisklasse „ersetzt, Sync offen“. (4) Exponentielles Backoff, Obergrenze. (5) Zähler im `OpenReport` (nur Ende anhängen). (6) Deskriptor nach `EIO` sofort vergiften. (7) Zwischenverzeichnisse bis zur Wurzel syncen, `parent_dir` normalisieren.
 
-**Stand 2026-12-19 (Code geprüft).** Umgesetzt im Arbeitsbaum: Punkt 2 (`discard_quarantine` liefert `Err`, `scan_and_prune_quarantine` synct je Verzeichnis nach `remove_file`), Punkt 3 (`real_fs.rs` nennt „ersetzt, Sync offen“ im Fehlertext; eigene Fehlerklasse fehlt noch), Punkt 4 teilweise (`pending.rs` zählt nur bestätigte Einträge, Backoff fehlt), Punkt 6 (`rollback_error` vergiftet außer bei `NoSpace`). Offen: Punkt 1 (Frist dauerhaft), 5 (Zähler `OpenReport`), 7 (Zwischenverzeichnisse), Backoff aus 4, `tmpfs` weiter als `Local` zugelassen (nur Warnung), `SysFsClass::OverlayFs` nicht als eigene Klasse. Rote Tests je Punkt fehlen noch.
+**Stand 2026-12-19 (Code geprüft, nach `9c32d3ec9`).** Erledigt: Punkt 2 (`discard_quarantine` liefert `Err`, `scan_and_prune_quarantine` synct je Verzeichnis), Punkt 4 Mechanik (`pending.rs`: `backoff_ms` 100 ms…60 s, `retry_backoff()` über `ErasureLayer::pending_retry_backoff` und `LsmStorage::erasure_pending_retry_backoff`; Fehlerfall feuert kein `notify_one` mehr; `failed_parents`-Filter, Stopp nach `retry_limit`), Punkt 5/7 (`OpenReport::sync_dir_failed_total`, `parent_dir`/Zwischenverzeichnisse), Punkt 6 (`rollback_error` vergiftet außer bei `NoSpace`). **Offen für den nächsten Implementierer:**
+1. Punkt 3: eigene Ergebnisklasse „ersetzt, Sync offen“ statt Fehlertext in `real_fs.rs`.
+2. Punkt 1: Quarantäne-Erstzeitpunkt (`quarantine_first_seen`, `erasure/mod.rs`) dauerhaft ablegen oder konservativ beim Start neu setzen und dokumentieren.
+3. `tmpfs` nicht mehr als `Local` zulassen (heute nur Warnung); `SysFsClass::OverlayFs`/`VirtioFs` als eigene Klassen.
+4. **Backoff hat keinen Verbraucher:** Im Workspace wartet niemand auf `erasure_pending_delete_notify()`. Ein Worker muss `retry_backoff()` abwarten (Clock/`tokio::time`, kein `std::time`-Zufall) und danach `drain_pending` erneut aufrufen, sonst bleibt der Retry untätig. Eigenen Eintrag in der Engine anlegen, falls der Worker dort lebt.
+5. Rote `CrashVfs`-Tests je Punkt (`--features fault-injection`); für das Backoff fehlt ein Test, der das Verhalten über mehrere Fehlversuche belegt (bisher nur die reine Funktion `backoff_ms`).
+Nicht gelaufen nach `9c32d3ec9`: voller Store-Test, `--test fault`, Loom, Miri, `gate.sh fast`.
 
 **Roter Test zuerst.** Je Punkt ein `CrashVfs`-Test mit injiziertem `sync_dir`-Fehler (`--features fault-injection`).
 
