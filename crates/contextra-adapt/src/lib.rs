@@ -47,7 +47,9 @@ mod tests {
     #[test]
     fn default_feature_liste_ist_leer() {
         assert!(
-            CARGO_TOML.lines().any(|l| l.replace(' ', "") == "default=[]"),
+            CARGO_TOML
+                .lines()
+                .any(|l| l.replace(' ', "") == "default=[]"),
             "adaptive Module müssen standardmäßig aus sein (INV-ROB-8)"
         );
     }
