@@ -64,6 +64,11 @@ path = "tests/fault/main.rs"
 required-features = ["fault-injection"]
 
 [[test]]
+name = "scan_alloc"
+path = "tests/scan_alloc.rs"
+required-features = ["test-hooks"]
+
+[[test]]
 name = "differential"
 path = "tests/differential/main.rs"
 

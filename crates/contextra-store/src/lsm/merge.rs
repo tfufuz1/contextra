@@ -46,6 +46,43 @@ impl KeyRange<'_> {
     }
 }
 
+/// Besitzende Bereichsgrenzen (für Scans, die den Aufrufer überleben, `B-549`).
+#[derive(Clone)]
+pub(super) struct OwnedKeyRange {
+    pub(super) start: Bound<Bytes>,
+    pub(super) end: Bound<Bytes>,
+}
+
+impl OwnedKeyRange {
+    pub(super) fn from_borrowed(range: KeyRange<'_>) -> Self {
+        fn own(b: Bound<&[u8]>) -> Bound<Bytes> {
+            match b {
+                Bound::Included(k) => Bound::Included(Bytes::copy_from_slice(k)),
+                Bound::Excluded(k) => Bound::Excluded(Bytes::copy_from_slice(k)),
+                Bound::Unbounded => Bound::Unbounded,
+            }
+        }
+        Self {
+            start: own(range.start),
+            end: own(range.end),
+        }
+    }
+
+    pub(super) fn borrow(&self) -> KeyRange<'_> {
+        fn lend(b: &Bound<Bytes>) -> Bound<&[u8]> {
+            match b {
+                Bound::Included(k) => Bound::Included(k.as_ref()),
+                Bound::Excluded(k) => Bound::Excluded(k.as_ref()),
+                Bound::Unbounded => Bound::Unbounded,
+            }
+        }
+        KeyRange {
+            start: lend(&self.start),
+            end: lend(&self.end),
+        }
+    }
+}
+
 /// Sichtbarkeitshorizont eines Scans.
 #[derive(Clone, Copy)]
 pub(super) struct Visibility {
@@ -152,17 +189,17 @@ impl Source {
 }
 
 /// Merge über alle Quellen eines Snapshots. Synchron; Aufrufer geben selbst ab.
-pub(super) struct MergeScan<'a> {
-    range: KeyRange<'a>,
+pub(super) struct MergeScan {
+    range: OwnedKeyRange,
     vis: Visibility,
     /// Quellen in Alterreihenfolge samt vorausgelesenem Kopf.
     sources: Vec<(Source, Option<Version>)>,
 }
 
-impl<'a> MergeScan<'a> {
+impl MergeScan {
     /// `range` muss gültige Grenzen haben ([`crate::memtable::is_valid_range_bounds`]).
     pub(super) fn new(
-        range: KeyRange<'a>,
+        range: KeyRange<'_>,
         vis: Visibility,
         sstables: impl IntoIterator<Item = Arc<SstableReader>>,
         memtables: impl IntoIterator<Item = Arc<MemTable>>,
@@ -187,7 +224,7 @@ impl<'a> MergeScan<'a> {
             }
         }
         Ok(Self {
-            range,
+            range: OwnedKeyRange::from_borrowed(range),
             vis,
             sources,
         })
@@ -207,7 +244,7 @@ impl<'a> MergeScan<'a> {
         let mut winner: Option<Version> = None;
         for (source, head) in &mut self.sources {
             if head.as_ref().is_some_and(|v| v.key == key) {
-                let next = source.next_visible(self.range, self.vis)?;
+                let next = source.next_visible(self.range.borrow(), self.vis)?;
                 if let Some(version) = std::mem::replace(head, next) {
                     if winner.as_ref().is_none_or(|w| newer(version.seq, w.seq)) {
                         winner = Some(version);

@@ -2,7 +2,7 @@
 //!
 //! Merged Iteratoren ueber MemTable und SSTables mit Snapshot-Sichtbarkeit.
 
-use super::merge::{KeyRange, MergeScan, Visibility, MEMTABLE_BATCH};
+use super::merge::{KeyRange, MergeScan, OwnedKeyRange, Version, Visibility, MEMTABLE_BATCH};
 use super::*;
 use crate::memtable::is_valid_range_bounds;
 use contextra_ports::gate::ReadGate;
@@ -225,5 +225,184 @@ impl LsmStorage {
         }
 
         Ok(page)
+    }
+}
+
+/// Zeigerbasierter Scan ohne Allokation je Eintrag (`B-549`).
+///
+/// Besitzt die beim Start gezogenen Handles (SSTables, MemTables) und die Bereichsgrenzen;
+/// kein Lock wird gehalten. `advance` liefert Schlüssel und Wert als Slices, die bis zum
+/// nächsten Aufruf gültig sind. Das Löschgate wird je Zugriff live geprüft (`INV-DELETE-2`).
+pub(crate) struct BorrowingScan {
+    merge: MergeScan,
+    range: OwnedKeyRange,
+    vis: Visibility,
+    ssts: Vec<std::sync::Arc<SstableReader>>,
+    mems: Vec<std::sync::Arc<crate::memtable::MemTable>>,
+    gate: std::sync::Arc<crate::erasure::gate::StoreGate>,
+    current: Option<Version>,
+}
+
+#[cfg_attr(
+    not(feature = "test-hooks"),
+    expect(dead_code, reason = "B-549: Aufrufer folgt mit dem KvCursor-Port")
+)]
+impl LsmStorage {
+    /// Öffnet einen [`BorrowingScan`] über `[start, end)`-Grenzen. Einziger `.await`: Handles ziehen.
+    pub(crate) async fn open_borrowing_scan(
+        &self,
+        start: Bound<&[u8]>,
+        end: Bound<&[u8]>,
+        max_seq: u64,
+    ) -> Result<BorrowingScan> {
+        self.compaction_engine.record_read_op();
+        let (mems, ssts, vis) = {
+            let state = self.state.read().await;
+            let sstables = self.sstables.read().await;
+            let visible = self.pipeline.visible_seq_u64();
+            let vis = Visibility {
+                snapshot_seq: (max_seq & !TOMBSTONE_BIT).min(visible),
+                last_tx: visible,
+            };
+            let mut mems = state.immutable_memtables.clone();
+            mems.push(std::sync::Arc::clone(&state.memtable));
+            let ssts = sstables
+                .iter()
+                .filter(|sst| overlaps(sst, start, end))
+                .cloned()
+                .collect::<Vec<_>>();
+            (mems, ssts, vis)
+        };
+        for sst in &ssts {
+            super::ops::read::ensure_history(sst, vis.snapshot_seq)?;
+        }
+        let range = OwnedKeyRange::from_borrowed(KeyRange { start, end });
+        let merge = if is_valid_range_bounds(start, end) {
+            MergeScan::new(
+                range.borrow(),
+                vis,
+                ssts.iter().cloned(),
+                mems.iter().cloned(),
+                None,
+            )?
+        } else {
+            MergeScan::new(
+                KeyRange {
+                    start: Bound::Unbounded,
+                    end: Bound::Unbounded,
+                },
+                vis,
+                std::iter::empty(),
+                std::iter::empty(),
+                None,
+            )?
+        };
+        Ok(BorrowingScan {
+            merge,
+            range,
+            vis,
+            ssts,
+            mems,
+            gate: std::sync::Arc::clone(self.erasure.gate_ref()),
+            current: None,
+        })
+    }
+}
+
+#[cfg_attr(
+    not(feature = "test-hooks"),
+    expect(dead_code, reason = "B-549: Aufrufer folgt mit dem KvCursor-Port")
+)]
+impl BorrowingScan {
+    /// Nächster sichtbarer, nicht gelöschter Eintrag; `None` am Ende.
+    pub(crate) fn advance(&mut self) -> Result<Option<(&[u8], &[u8])>> {
+        loop {
+            let Some(version) = self.merge.next_version()? else {
+                self.current = None;
+                return Ok(None);
+            };
+            if (version.seq & TOMBSTONE_BIT) != 0
+                || (self.gate.is_active()
+                    && self
+                        .gate
+                        .check_version(&version.key, contextra_types::Seq(version.seq))
+                        .is_blocked())
+            {
+                continue;
+            }
+            let cur = self.current.insert(version);
+            return Ok(Some((cur.key.as_ref(), cur.value.as_ref())));
+        }
+    }
+
+    /// Setzt den Scan auf den ersten Schlüssel `>= target` (innerhalb des Bereichs).
+    pub(crate) fn seek(&mut self, target: &[u8]) -> Result<()> {
+        let start = match self.range.borrow().start {
+            Bound::Included(s) if s > target => Bound::Included(s),
+            Bound::Excluded(s) if s >= target => Bound::Excluded(s),
+            _ => Bound::Included(target),
+        };
+        let end = self.range.borrow().end;
+        let merge = if is_valid_range_bounds(start, end) {
+            MergeScan::new(
+                KeyRange { start, end },
+                self.vis,
+                self.ssts.iter().cloned(),
+                self.mems.iter().cloned(),
+                None,
+            )?
+        } else {
+            MergeScan::new(
+                KeyRange {
+                    start: Bound::Unbounded,
+                    end: Bound::Unbounded,
+                },
+                self.vis,
+                std::iter::empty(),
+                std::iter::empty(),
+                None,
+            )?
+        };
+        self.merge = merge;
+        self.current = None;
+        Ok(())
+    }
+}
+
+/// Testzugang zu [`BorrowingScan`] (`B-549`); nur mit `test-hooks`.
+#[cfg(feature = "test-hooks")]
+pub struct BorrowingScanProbe(BorrowingScan);
+
+#[cfg(feature = "test-hooks")]
+impl BorrowingScanProbe {
+    /// Nächster Eintrag; liefert nur die Längen, damit nichts kopiert wird.
+    pub fn advance_lens(&mut self) -> Result<Option<(usize, usize)>> {
+        Ok(self.0.advance()?.map(|(k, v)| (k.len(), v.len())))
+    }
+
+    /// Setzt auf den ersten Schlüssel `>= target`.
+    pub fn seek(&mut self, target: &[u8]) -> Result<()> {
+        self.0.seek(target)
+    }
+
+    /// Aktueller Schlüssel (nach `advance_lens`) als Kopie.
+    pub fn current_key(&self) -> Option<Vec<u8>> {
+        self.0.current.as_ref().map(|v| v.key.to_vec())
+    }
+}
+
+#[cfg(feature = "test-hooks")]
+impl LsmStorage {
+    /// Öffnet einen Probe-Scan über alle Schlüssel mit `prefix`.
+    pub async fn borrowing_scan_probe(&self, prefix: &[u8]) -> Result<BorrowingScanProbe> {
+        let end = upper_bound_for_prefix(prefix);
+        let scan = self
+            .open_borrowing_scan(
+                Bound::Included(prefix),
+                end.as_deref().map_or(Bound::Unbounded, Bound::Excluded),
+                u64::MAX,
+            )
+            .await?;
+        Ok(BorrowingScanProbe(scan))
     }
 }
