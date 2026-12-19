@@ -20,9 +20,9 @@ Zu den startbaren Einträgen (`B-542`, `B-545` bis `B-549`, `B-528`) steht die a
 | `B-546` | P1 | `SstableReader` (`src/sstable/reader.rs`) an echtes `O_DIRECT` (beendet Double Buffering), Linux-6.14-`RWF_DONTCACHE` für Streaming/Compaction und QD4-Batch-Prefetch für Top-`3·k`-Rerank anschließen. | — | `D-196`, `D-208` | Statisch geprüft |
 | `B-549` | P1 | Leihender Scan ohne `Vec<KvPair>` für Format 8 (Ziel Range-Scan `≤ 80 µs`, 0 Allocs). **Präzisiert:** `SstableCursor` und `MergeScan` sind bereits zero-copy und synchron; die Allokation entsteht erst in `merge_visible` (`ScanPage::entries`) und `scan_prefix_blocks`. Zu tun ist das Durchreichen des vorhandenen Merge-Iterators, kein Neubau. Spez. unten. | — | `D-208`, `D-209` | Statisch geprüft |
 | `B-547` | P1 | Kaltstart Crash-Open (`≤ 500 ms` bei 10k Frames): profilabhängiges `WAL_CHECKPOINT_MAX_FRAMES` (`Micro 1_000`, `Edge 2_000`, `Standard 4_000`), `INSTANT_REPLAY_FRAME_LIMIT = 2_000` und parallele `rayon`-Batch-Pipeline (`REPLAY_BATCH_FRAMES = 256`) für Analyse/Quantisierung bei strikt sequenzieller `CommitSeq`-Apply-Reihenfolge. | — | `D-184`, `D-208` | Soll |
-| `B-539` | P1 | **Abnahme des heutigen Kerns:** AB-1 bis AB-6 aus `D-207` Abschnitt 1.5 auf einem festen Commit mit Release-Binary und echtem `fsync` (inkl. `EXP-1`/`EXP-2` Hardware-WA und vollständiger ASan/TSan-Abdeckung über **alle** 13 Store-Targets ohne Früh-Abbruch). Reihenfolge: AB-1, AB-2, AB-3, AB-4, dann AB-5 und AB-6. Das Ergebnis je Prüfung und die daraus folgende Zeile der Entscheidungsregel kommen in `D-207`. | `B-528`, `B-1060`, `B-542`, `B-752` | `D-183`, `D-207`, `D-208` | Ungeprüft |
+| `B-539` | P1 | **Abnahme des heutigen Kerns:** AB-1 bis AB-6 aus `D-207` Abschnitt 1.5 auf einem festen Commit mit Release-Binary und echtem `fsync` (inkl. `EXP-1`/`EXP-2` Hardware-WA und vollständiger ASan/TSan-Abdeckung über **alle** 13 Store-Targets ohne Früh-Abbruch). Reihenfolge: AB-1, AB-2, AB-3, AB-4, dann AB-5 und AB-6. Das Ergebnis je Prüfung und die daraus folgende Zeile der Entscheidungsregel kommen in `D-207`. | `B-528`, `B-1060`, `B-542` | `D-183`, `D-207`, `D-208` | Ungeprüft |
 | `B-527` | P1 | **Welle 0:** Codecs ohne I/O für Superblock, Segmentkopf, Frame, Record, Schlüssellauf und Checkpoint; Golden-Dateien; je Format ein Fuzzer. | `B-539` (Neubau) | `D-207` | Soll |
-| `B-528` | P1 | **Stufe S0, für beide Wege:** Absturz-Testrahmen: LazyFS-Läufer mit Bestätigungsprotokoll (M2) und `FaultFs` mit Sektor- und Reihenfolgemodell, zuerst für den heutigen Kern; Byte-Enumeration über Superblock nur bei Neubau. Einmal rot zeigen (`R-12`). | `B-901` | `D-183`, `D-207` | Soll |
+| `B-528` | P1 | **Stufe S0, für beide Wege:** Absturz-Testrahmen: LazyFS-Läufer mit Bestätigungsprotokoll (M2) und `FaultFs` mit Sektor- und Reihenfolgemodell, zuerst für den heutigen Kern; Byte-Enumeration über Superblock nur bei Neubau. Einmal rot zeigen (`R-12`). | — | `D-183`, `D-207` | Soll |
 | `B-529` | P1 | **Welle 1:** Log-Segmente, Commit-Thread, Schreibspuren P0–P3, `CommitTicket`, Dokument-OCC, Idempotenztabelle. | `B-527`, `B-528`, `B-539` (Neubau) | `D-187`, `D-207` | Soll |
 | `B-530` | P1 | **Welle 1:** Zeigertabelle, Schlüssel-Läufe (höchstens vier Deltas und eine Basis), leihender Cursor, `log_scan`. Die Zeigertabelle ist **strukturteilend** (kopierpfad-B-Baum, `PT_FANOUT = 32`, `PointerEntry` 48 B): eine Publikation kostet `O(k · log32 n)`, nie `O(n)` (`INV-VIEW-2`). Drei Gates: `pt_commit_is_logarithmic` (über `CountingAlloc`), `pt_reader_sees_no_torn_view` (Loom, 1 Schreiber + 2 Leser), `pt_resident_bytes_matches_ledger` (`Pool::PointerTable`). | `B-529` | `D-207`, `D-209` | Soll |
 | `B-531` | P1 | **Welle 1:** `StoreView`, Snapshots mit Ablaufzeit, Lesepfad mit `O_DIRECT` über S3-FIFO, große Records am Cache vorbei. `StoreView` trägt `pointer_table`, `key_runs` und `segments` — ein Leser berührt nach `ViewCell::load_full()` keinen weiteren gemeinsamen Zustand (`INV-VIEW-2`). Das Löschgate liegt **nicht** in der Sicht, sondern wird je Zugriff live über `ReadGate` geprüft (eine `Relaxed`-Last), damit `erase` auch für laufende Snapshots sofort wirkt (`INV-DELETE-2`). `get_many_sorted` nimmt einen Aufrufer-Puffer `&mut [Option<RecordRef>]` (0 Allocs im Rerank-Pfad). | `B-530` | `D-196`, `D-207`, `D-209` | Soll |
@@ -40,7 +40,6 @@ Zu den startbaren Einträgen (`B-542`, `B-545` bis `B-549`, `B-528`) steht die a
 | `B-40` | P2 | Dauerlauf auf dem Kern, der nach `B-539` bleibt (bei Neubau nach `B-537`): 100.000 Dokumente, öffnen, `doctor`, zehnmal ohne Befund; `dm-log-writes`; 1.000 harte Stromtrennungen für die Feldfreigabe. | `B-539` | `D-195`, `D-207` | Soll |
 | `B-538` | P3 | Latest-Value-Register: letzter Wert je Register ohne Verlauf, Teil des Checkpoints, Lesen ohne Plattenzugriff. | `B-532` | `D-207` | Soll |
 | `B-53h` | P4 | `API.md` ist veraltet: entfernen und auf Rustdoc verweisen, sobald der neue Kern aktiv ist. | `B-537` | `D-119` | Statisch geprüft |
-| `B-548` | P1 | `D-109`-Gate rot: `lsm/reserve.rs:82` ruft `file.sync_all()` außerhalb `contextra-sys` (`arch d109_kein_sync_all_ausserhalb_sys`). Roter Test: `cargo test -p contextra-arch-tests --test arch d109`. Fix: Sync über einen Port in `contextra-sys` bzw. `AppendFile` führen, Gate nicht lockern. | — | `D-109`, `B-540` | Verifiziert |
 | `B-55c` | P1 | Löschpfad und I/O-Fehler härten (Deep-Research-Audit, am Code belegt): Quarantänefrist nur im RAM, `sync_dir`-Fehler nur gewarnt, `write_atomic` nach `rename`, `PendingDelete`-Retry ohne Backoff, Recovery-`sync_dir` ohne Zähler. Siehe Abschnitt `B-55c`. | — | `D-01`, `D-209` | Verifiziert |
 
 ## Abhängig vom Ergebnis der Abnahme
@@ -65,23 +64,6 @@ Reihenfolge, Umfang, Gates und Abbruchregeln je Welle: `D-207` Abschnitt 6.1. Ro
 ## Implementierungsspezifikation je Aufgabe
 
 Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungsschritte, roter Test zuerst, Abnahme, Fallstricke. Die Tabelle oben bleibt die Übersicht; hier steht, was zu tun ist. Zeilenangaben sind Stand des genannten Commits — verbindlich ist das Symbol (`D-209` Abschnitt 7).
-
-### `B-548` — `sync_all` außerhalb `contextra-sys` (`D-109`-Gate rot)
-
-**Befund (verifiziert).** `crates/contextra-store/src/lsm/reserve.rs:82` ruft im `fallocate`-Schnellpfad `file.sync_all()` direkt auf `dyn VfsFile` auf. Der Aufruf kam mit `B-540` hinzu; `crates/contextra-store/src/lsm/reserve.rs` steht **nicht** in `SYNC_AUSNAHMEN` (`tests/arch/src/lib.rs:939 ff.`), daher zählt `check_sync_ausserhalb_sys` einen Verstoß und `d109_kein_sync_all_ausserhalb_sys` (`tests/arch/tests/arch.rs:250`) schlägt fehl. Der langsame Pfad derselben Funktion ist bereits konform: Er geht über `AppendFile::append_durable` (`io_seam/append_file.rs`, Ausnahme mit `max` in der Liste).
-
-**Ziel.** Gate grün ohne Lockerung der Ausnahmeliste (die Liste darf nur sinken, `tests/arch/src/lib.rs`).
-
-**Umsetzung.**
-1. In `EraseReserve::fill` den `Ok(())`-Zweig von `preallocate` auf denselben Durability-Pfad legen wie den Nullschreib-Zweig: `AppendFile::new(file, self.bytes)` erzeugen und dessen `sync_all()` (`io_seam/append_file.rs:134`) aufrufen, statt `file.sync_all()`. `AppendFile::new` nimmt `Box<dyn VfsFile>` und eine bereits festgeschriebene Länge — nach `preallocate` ist das `self.bytes`, es wird nichts angehängt.
-2. Fehler weiter über `fault_to_error` abbilden, damit `IoFault` nicht verschluckt wird (kein `let _ =`, kein `.ok()`).
-3. `sync_dir` bleibt unverändert über `self.io.vfs().sync_dir(...)`.
-
-**Roter Test zuerst.** `cargo test -p contextra-arch-tests --locked --test arch d109` muss **vor** der Änderung rot sein (Befund bestätigen, `R-12` ist hier bereits erfüllt, da das Gate real rot steht). Danach grün, ohne neue Zeile in `SYNC_AUSNAHMEN`.
-
-**Abnahme.** `d109_kein_sync_all_ausserhalb_sys` grün; `cargo test -p contextra-store --locked --test core wal_reserve` grün (die Reserve-Tests setzen 4 KiB, `wal_reserve.rs`); `SYNC_AUSNAHMEN` unverändert.
-
-**Fallstricke.** Nicht den `preallocate`-Zweig entfernen — er ist der `B-540`-Schnellpfad (< 5 ms für 128 MiB). Nicht `sync_data` statt `sync_all` nehmen: Nach `fallocate` muss auch die Größenänderung dauerhaft sein. Die Ausnahmeliste nicht erweitern, sonst steigt sie statt zu sinken.
 
 ### `B-542` — Miri-Markierung für fremde Testmodule (P0-Rest)
 
@@ -203,7 +185,7 @@ Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungssch
 
 **Umsetzung.** (1) Quarantäne-Erstzeitpunkt dauerhaft ablegen (BootClock-fähig) oder konservativ beim Start neu setzen und dokumentieren. (2) `sync_dir` nach `remove_file` und Fehler fail-closed (`Quarantäne bleibt`, Zähler). (3) Eigene Ergebnisklasse „ersetzt, Sync offen“. (4) Exponentielles Backoff, Obergrenze. (5) Zähler im `OpenReport` (nur Ende anhängen). (6) Deskriptor nach `EIO` sofort vergiften. (7) Zwischenverzeichnisse bis zur Wurzel syncen, `parent_dir` normalisieren.
 
-**Stand 2026-12-19 (Code geprüft).** Umgesetzt im Arbeitsbaum: Punkt 2 (`discard_quarantine` liefert `Err`, `scan_and_prune_quarantine` synct je Verzeichnis nach `remove_file`), Punkt 3 (`real_fs.rs` nennt „ersetzt, Sync offen“ im Fehlertext; eigene Fehlerklasse fehlt noch), Punkt 4 teilweise (`pending.rs` zählt nur bestätigte Einträge, Backoff fehlt), Punkt 6 (`rollback_error` vergiftet außer bei `NoSpace`). Offen: Punkt 1 (Frist dauerhaft), 5 (Zähler `OpenReport`), 7 (Zwischenverzeichnisse), Backoff aus 4, `tmpfs` weiter als `Local` zugelassen (nur Warnung), `SysFsClass::OverlayFs` nicht als eigene Klasse. Rote Tests je Punkt fehlen noch. `B-548` ist im Arbeitsbaum behoben (`reserve.rs` über `sync_written`), Gate-Lauf steht aus.
+**Stand 2026-12-19 (Code geprüft).** Umgesetzt im Arbeitsbaum: Punkt 2 (`discard_quarantine` liefert `Err`, `scan_and_prune_quarantine` synct je Verzeichnis nach `remove_file`), Punkt 3 (`real_fs.rs` nennt „ersetzt, Sync offen“ im Fehlertext; eigene Fehlerklasse fehlt noch), Punkt 4 teilweise (`pending.rs` zählt nur bestätigte Einträge, Backoff fehlt), Punkt 6 (`rollback_error` vergiftet außer bei `NoSpace`). Offen: Punkt 1 (Frist dauerhaft), 5 (Zähler `OpenReport`), 7 (Zwischenverzeichnisse), Backoff aus 4, `tmpfs` weiter als `Local` zugelassen (nur Warnung), `SysFsClass::OverlayFs` nicht als eigene Klasse. Rote Tests je Punkt fehlen noch.
 
 **Roter Test zuerst.** Je Punkt ein `CrashVfs`-Test mit injiziertem `sync_dir`-Fehler (`--features fault-injection`).
 
