@@ -212,3 +212,10 @@ Alles Folgende beschreibt den **alten Kern** (Format 8) und entfällt mit `B-537
 ### Übergabe aus `contextra-types` (`c49b6d543`, Zuständigkeit ST-A/`B-547`)
 
 - **Erledigt (Statisch geprüft, Test nach dem Code, nicht gelaufen: `iso.sh` lehnte wegen 957 MiB freiem RAM ab):** `segments.rs` `DEFAULT_ERASE_RESERVE_BYTES = ERASE_RESERVE_MIN_BASE` (264 MiB, vorher 128 MiB und damit unter `INV-ENOSPC-1`), neu `erase_reserve_min_bytes(DeploymentProfile)` (Micro/Edge/Base = 20/72/264 MiB), Tests `segments::reserve_tests`. Offen: Aufruf `tools/cc/iso.sh cargo test -p contextra-store --locked --lib -- segments::reserve_tests`; profilabhängige Auswahl im Builder (`contextra`, kein Profilfeld) und in `lsm/recovery.rs` (`reserve.bytes() == 0`-Fallback nutzt weiter den Standardwert); Abweichungen der Konstanten an ST-A melden.
+
+## Übergabe WP-04 (Nachtmessung)
+
+- **WP-04a erledigt:** `e2e_3_kill_during_bulk_ingest` killt erst nach physisch geschriebenem `MFW5_FRAME_SYNC` (Offset 24 einer `wal_*`-Datei). Offen: 5/5-Wiederholung unter Last, nur 1/1 gemessen.
+- **WP-04b offen, nachts messen:** `python3 tools/bench/bench_verify.py --only store --suites asan,tsan` (alle 13 Store-Targets). Beim 9-Minuten-Limit ohne Ergebnis abgebrochen. Ein echter Befund wird P0 mit rotem Reproduzierer.
+- **Grün gemessen:** `registration_gate` (pub_fns 114 von 115), `kernel_ulp_randlaengen`, `contextra-adapt --all-features`, `r1_measure_smoke`, `ps_speicher_alloc`, `csr_traversal_bench -- --test`, `cargo fuzz list`.
+- **Lint-Befund behoben:** `tests/core/tmpfs_klasse.rs` ohne `.ok()` (Fehler beim Anlegen des Tempdirs werden gemeldet). Kompilierprobe stand aus: Fremdänderung in `src/lsm/engine.rs:241` (E0107) brach den Build; danach `gate lint` und `cargo test -p contextra-store --test core tmpfs` wiederholen.
