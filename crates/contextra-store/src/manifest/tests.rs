@@ -60,6 +60,7 @@ fn manifest_v2_batch_and_snapshot_frames_roundtrip() {
     assert_eq!(restored.wal_hwm(), state.wal_hwm());
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn manifest_append_batch_is_one_frame_and_validation_is_atomic() {
     let dir = tempdir().expect("tempdir");
@@ -130,6 +131,7 @@ async fn manifest_append_batch_is_one_frame_and_validation_is_atomic() {
         .contains_key(Path::new("batch-b.sst")));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn manifest_rollover_keeps_wal_hwm_and_dead_sstables() {
     let dir = tempdir().expect("tempdir");
@@ -165,6 +167,7 @@ async fn manifest_rollover_keeps_wal_hwm_and_dead_sstables() {
         .any(|(name, _)| name == &live));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn manifest_rollover_racing_append_keeps_both_catalog_entries() {
     let dir = tempdir().expect("tempdir");
@@ -219,6 +222,7 @@ async fn manifest_load_propagates_vfs_read_errors() {
     assert!(Manifest::load_with_io(&path, io).await.is_err());
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn manifest_open_truncates_torn_tail_before_next_append() {
     let dir = tempdir().expect("tempdir");
@@ -402,6 +406,7 @@ async fn manifest_append_enospc_midframe() {
     assert!(!state.live().contains_key(Path::new("lost.sst")));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn manifest_v1_is_migrated_with_backup_to_v2_snapshot() {
     let dir = tempdir().expect("tempdir");
@@ -461,6 +466,7 @@ fn test_manifest_entry_roundtrip() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_manifest_crc_corruption_detection() {
     let dir = tempdir().expect("tempdir");
@@ -498,6 +504,7 @@ async fn test_manifest_crc_corruption_detection() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn manifest_rejects_complete_malformed_final_frame() {
     let dir = tempdir().expect("tempdir");
@@ -548,6 +555,7 @@ async fn manifest_rejects_complete_malformed_final_frame() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_manifest_truncated_tail_recovery() {
     let dir = tempdir().expect("tempdir");
@@ -584,6 +592,7 @@ async fn test_manifest_truncated_tail_recovery() {
     assert_eq!(loaded[0], entry1);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_manifest_replace_tail_truncation_discards_incomplete_replace() {
     let dir = tempdir().expect("tempdir");
@@ -678,6 +687,7 @@ fn test_reconstruct_valid_sstables() {
     assert!(!dead.contains(Path::new("sst-compact-1.sst")));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_manifest_rollover_reduces_size_and_preserves_live_sstables() {
     let dir = tempdir().expect("tempdir");
@@ -760,6 +770,7 @@ async fn test_manifest_rollover_reduces_size_and_preserves_live_sstables() {
         .any(|(p, _)| p == Path::new("sst-0051.sst")));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_manifest_rollover_crash_injection_preserves_old_manifest() {
     use crate::lsm::{LsmConfig, LsmStorage};
@@ -833,6 +844,7 @@ async fn test_manifest_rollover_crash_injection_preserves_old_manifest() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_manifest_rollover_restart_recovery() {
     let dir = tempdir().expect("tempdir");
@@ -874,6 +886,7 @@ async fn test_manifest_rollover_restart_recovery() {
         .any(|(p, _)| p == Path::new("sst-20.sst")));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_manifest_explicit_rollover() {
     let dir = tempdir().expect("tempdir");
@@ -894,6 +907,7 @@ async fn test_manifest_explicit_rollover() {
     assert_eq!(loaded[0], entry1);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_manifest_poisoning_on_fsync_failure() {
     let dir = tempdir().expect("tempdir");

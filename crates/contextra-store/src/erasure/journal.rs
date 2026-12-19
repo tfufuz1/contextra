@@ -1759,6 +1759,7 @@ mod tests {
     }
 
     /// TST-STORE-JRN-1: Round-Trip aller 16 Frame-Typen.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn test_jrn_1_roundtrip_all_16_types() {
         let dir = tempfile::tempdir().unwrap();
@@ -1814,6 +1815,7 @@ mod tests {
     }
 
     /// TST-STORE-JRN-3: CP-13/CP-14 (Torn Tail vs. Korruption in der Mitte).
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn test_jrn_3_torn_tail_vs_mid_corruption() {
         let dir = tempfile::tempdir().unwrap();
@@ -1867,6 +1869,7 @@ mod tests {
 
     /// TST-STORE-JRN-4: Ein Einzelbitflip in einem Frame vor dem letzten darf bestätigte
     /// Folgeframes weder still verwerfen noch ihre Bytes von der Platte kürzen.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn test_jrn_4_bitflip_vor_dem_letzten_frame_verwirft_nichts_still() {
         let dir = tempfile::tempdir().unwrap();
@@ -1918,6 +1921,7 @@ mod tests {
 
     /// TST-STORE-JRN-6: Schnitt an jedem Byte des letzten Frames heilt als Torn Tail,
     /// mit und ohne vorallokierten Nullbereich dahinter.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn test_jrn_6_schnitt_an_jedem_byte_des_letzten_frames_heilt() {
         let dir = tempfile::tempdir().unwrap();
@@ -1964,6 +1968,7 @@ mod tests {
     }
 
     /// TST-STORE-JRN-5: Rollover/Verdichtung entfernt Zielbytes (Plan-Blob) nach Completed.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn test_jrn_5_compaction_removes_target_bytes() {
         let dir = tempfile::tempdir().unwrap();

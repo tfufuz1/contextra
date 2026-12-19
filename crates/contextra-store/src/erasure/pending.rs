@@ -367,6 +367,7 @@ mod tests {
         assert!(!PendingDelete::is_safe_relative(Path::new("")));
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn test_pending_delete_roundtrip_and_not_found() {
         let dir = tempfile::tempdir().unwrap();

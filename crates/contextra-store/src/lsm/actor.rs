@@ -2295,6 +2295,7 @@ mod tests {
         (init, lifetime)
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn actor_pipeline_assigns_seq_and_slots_and_fcw_and_catalog() {
         let dir = tempfile::tempdir().unwrap();
@@ -2563,6 +2564,7 @@ mod tests {
         handle.shutdown().await.unwrap();
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn t_out_2_and_3_poison_and_budget_rejection_boundaries() {
         // Budget boundary test: batch over budget => Rejected, nothing written
@@ -2589,6 +2591,7 @@ mod tests {
 
     /// `B-514`: Auch der Fehlerpfad des Writers meldet `shutdown` erst nach dem Drain des Appliers.
     #[cfg(feature = "fault-injection")]
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn shutdown_queued_during_failing_sync_waits_for_applier() {
         use std::time::Duration;
@@ -2669,6 +2672,7 @@ mod tests {
         ));
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn manifest_slots_match_receipt() {
         use crate::record::{
@@ -2826,6 +2830,7 @@ mod tests {
     }
 
     /// `SB-32`: Die Frist läuft über den `Clock`-Port; freiwerdendes Budget beendet das Warten.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn sb32_submit_waits_for_budget_until_write_deadline() {
         let dir = tempfile::tempdir().unwrap();
@@ -2871,6 +2876,7 @@ mod tests {
         handle.shutdown().await.unwrap();
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn retire_with_stale_generation_is_rejected() {
         let dir = tempfile::tempdir().unwrap();

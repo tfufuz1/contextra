@@ -1024,6 +1024,7 @@ mod ka01_tests {
 
     /// KA-01: Ein blinder Scanner (Prädikat schlägt nie an) darf keinen Nachweis erzeugen,
     /// in keiner Schicht und unabhängig davon, ob die Schicht Daten hält.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn blind_store_scanner_never_mints_witness() {
         let dir = tempfile::tempdir().unwrap();

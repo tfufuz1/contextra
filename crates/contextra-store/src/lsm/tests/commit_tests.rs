@@ -10,6 +10,7 @@ use super::*;
 use contextra_testkit::ManualClock;
 use tempfile::TempDir;
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_clock_port_integration_with_manual_clock() {
     let tmp = TempDir::new().expect("temp dir");
@@ -147,6 +148,7 @@ async fn test_overwrite() {
     assert_eq!(val, Some(bytes::Bytes::from_static(b"val2")));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_input_boundary_guards() {
     let tmp = TempDir::new().expect("temp dir");
@@ -262,6 +264,7 @@ async fn test_sequence_numbers_strictly_monotonic_across_concurrent_commits() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_system_pressure_monitor_integration() {
     let tmp = TempDir::new().expect("temp dir");
@@ -282,6 +285,7 @@ async fn test_system_pressure_monitor_integration() {
     storage.shutdown();
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_delete_memory_capacity_exceeded() {
     let tmp = TempDir::new().expect("temp dir");
@@ -314,6 +318,7 @@ async fn test_delete_memory_capacity_exceeded() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_memory_only_commit_succeeds() {
     let tmp = TempDir::new().expect("temp dir");

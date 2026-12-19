@@ -436,6 +436,7 @@ async fn test_scan_prefix_at_tombstone_isolation() {
     assert!(res_seq2.is_empty());
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[test]
 fn test_prop_lsm_scan_prefix_at_consistency() {
     use proptest::prelude::*;

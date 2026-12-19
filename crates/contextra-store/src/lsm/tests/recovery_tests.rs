@@ -5,6 +5,7 @@
 use super::*;
 use tempfile::TempDir;
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn recovery_policy_fails_or_quarantines_unmanifested_sstables() {
     let tmp = TempDir::new().expect("temp dir");
@@ -82,6 +83,7 @@ async fn test_rollback_to_tx_rejects_past_commit_seq_on_append_only_mfw5() {
     assert_eq!(storage.get(b"key2").await.expect("get"), None);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_wal_survives_process_restart() {
     let tmp = TempDir::new().expect("temp dir");
@@ -114,6 +116,7 @@ async fn test_wal_survives_process_restart() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_recovery_scan_ignores_and_removes_tmp_files() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -143,6 +146,7 @@ async fn test_recovery_scan_ignores_and_removes_tmp_files() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_startup_flush_before_wal_cleanup() {
     let tmp = TempDir::new().expect("temp dir");
@@ -206,6 +210,7 @@ async fn test_startup_flush_before_wal_cleanup() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_wal_uuid_sidecar_cleaned_up_on_startup() {
     let tmp = TempDir::new().expect("temp dir");
@@ -254,6 +259,7 @@ async fn test_wal_uuid_sidecar_cleaned_up_on_startup() {
 
 /// `SB-19` (PLAN Schritt 2): Der Block-Cache bekommt seinen Anteil aus `max_ram_mb`
 /// (SPEC §11: 25 %), ohne feste Untergrenze darüber.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn block_cache_respects_budget() {
     let tmp = TempDir::new().expect("temp dir");

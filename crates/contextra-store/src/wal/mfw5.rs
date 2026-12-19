@@ -1687,6 +1687,7 @@ mod tests {
     }
 
     /// `D-183`: Nur ein abgerissener `MFW5`-Header ohne Inhalt dahinter gilt als unbegonnen.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
     fn unstarted_segment_bleibt_bei_fremdem_inhalt_fail_closed() {
         let dir = tempfile::tempdir().unwrap();
@@ -1722,6 +1723,7 @@ mod tests {
         assert_eq!(classify(&fremde_version, &[]), None, "fremde Version");
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
     fn mfw5_plaintext_and_aead_roundtrip_and_three_way_tail() {
         let dir = tempfile::tempdir().unwrap();
@@ -1869,6 +1871,7 @@ mod tests {
         );
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
     fn mfw5_aead_chained_roundtrip_and_downgrade_rejection() {
         let dir = tempfile::tempdir().unwrap();
@@ -1958,6 +1961,7 @@ mod tests {
         );
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
     fn mfw5_rejects_legacy_headers_and_i_wal_1_seq_gaps() {
         let dir = tempfile::tempdir().unwrap();
@@ -2032,6 +2036,7 @@ mod tests {
         );
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
     fn f14_wal_inspect_and_repair_handles_torn_tail() {
         let dir = tempfile::tempdir().unwrap();
@@ -2096,6 +2101,7 @@ mod tests {
         assert!(after[0].error.is_none());
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
     fn zero_tail_is_clean_eof() {
         let dir = tempfile::tempdir().unwrap();
@@ -2305,6 +2311,7 @@ mod tests {
     }
 
     /// Gate A-1 / `D-183`: Abbruch an jedem Byte liefert genau die vollständigen Frames.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
     fn schnitt_an_jedem_byte_liefert_genau_die_vollstaendigen_frames() {
         let km = test_km();
@@ -2335,6 +2342,7 @@ mod tests {
         }
     }
 
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
     fn zero_hole_followed_by_valid_frame_is_corruption() {
         let dir = tempfile::tempdir().unwrap();

@@ -32,6 +32,7 @@ async fn test_sstable_ordering_after_consecutive_flushes() {
     assert_eq!(final_val, Some(bytes::Bytes::from_static(b"val-10")));
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_flush_creates_sstable() {
     let tmp = TempDir::new().expect("temp dir");
@@ -77,6 +78,7 @@ async fn test_flush_creates_sstable() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_pin_unpin_checkpoint_prevents_gc() {
     let tmp = TempDir::new().expect("temp dir");
@@ -138,6 +140,7 @@ async fn test_pin_unpin_checkpoint_prevents_gc() {
         .unwrap();
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_compaction_roundtrip() {
     let tmp = TempDir::new().expect("temp dir");
@@ -184,6 +187,7 @@ async fn test_compaction_roundtrip() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_close_durability() {
     let tmp = TempDir::new().unwrap();

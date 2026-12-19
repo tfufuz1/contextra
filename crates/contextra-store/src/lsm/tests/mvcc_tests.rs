@@ -24,6 +24,7 @@ async fn test_storage() -> (LsmStorage, TempDir) {
     (storage, tmp)
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_delete_prefix_batch_single_tx_buffer_lock() {
     let dir = tempfile::tempdir().unwrap();
@@ -257,6 +258,7 @@ async fn test_concurrent_get_and_flush_latency() {
     );
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_two_instances_independent_flush_counters() {
     let tmp1 = TempDir::new().unwrap();
@@ -293,6 +295,7 @@ async fn test_two_instances_independent_flush_counters() {
     assert_eq!(storage2.last_applied_seq(), 1);
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_parallel_flush_counter_no_race() {
     let tmp1 = TempDir::new().unwrap();
@@ -507,6 +510,7 @@ async fn test_put_if_absent_no_commit_mutex_hold() {
     assert!(res_c, "Tx C must successfully stage key_other concurrently");
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_commit_mutex_released_before_flusher_await() {
     let tmp = TempDir::new().expect("temp dir");
@@ -553,6 +557,7 @@ async fn test_commit_mutex_released_before_flusher_await() {
     }
 }
 
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn test_snapshot_single_load_invariant() {
     let tmp = tempfile::tempdir().unwrap();

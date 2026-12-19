@@ -297,6 +297,7 @@ mod cancel_tests {
 
     /// Nach einem zwischen `rename` und Handle-Tausch abgebrochenen Rollover darf kein
     /// Append mehr als erfolgreich gelten, der beim nächsten Laden fehlt.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn cancelled_rollover_never_loses_acknowledged_appends() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -334,6 +335,7 @@ mod cancel_tests {
 
     /// WPS-04: Rollover nach einem Purge-Eintrag ohne Segmente darf die alte Segmentkette nicht
     /// zum vollständigen Stand bei `applied_seq` machen (sonst fehlten beim Restore Commits).
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[tokio::test]
     async fn rollover_keeps_segment_state_behind_applied_seq() {
         use crate::manifest::{state::ManifestState, FusedFlushArtifacts};

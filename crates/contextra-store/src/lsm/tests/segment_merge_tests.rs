@@ -148,6 +148,7 @@ async fn assert_all_manifest_segments_exist(store: &LsmStorage, data_dir: &std::
 /// P1: Deterministischer Interleaving-Test — Merge schreibt ohne `flush_mutex`,
 /// danach räumt ein Flush-Commit mit Sweep die unreferenzierte Merge-Datei ab,
 /// und `commit_window` trägt die gelöschte Datei ins Manifest ein.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn p1_flush_sweep_must_not_delete_in_progress_merge_output() {
     let dir = TempDir::new().unwrap();
@@ -214,6 +215,7 @@ async fn p1_flush_sweep_must_not_delete_in_progress_merge_output() {
 
 /// P2: Nach einem Neustart ohne Änderung an `artifacts_seq` darf ein zweites Merge-Fenster
 /// mit demselben `slot_lo` und Zählerstand keine Eingabedatei überschreiben und löschen.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn p2_restart_segment_counter_must_not_collide_with_merge_input() {
     let dir = TempDir::new().unwrap();
@@ -322,6 +324,7 @@ async fn p2_restart_segment_counter_must_not_collide_with_merge_input() {
 /// 1. Absturz vor `rename`: Rest in `staging/` wird beim Öffnen entfernt.
 /// 2. Absturz nach `rename`, vor Manifest-Commit: Waise in `data_dir` wird von der Open-Inventur entfernt.
 /// 3. Absturz nach Manifest-Commit, vor `remove_after_commit`: alte Eingaben räumt der nächste Flush ab.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn p1_publication_crash_windows_leave_manifest_consistent_on_reopen() {
     let dir = TempDir::new().unwrap();
@@ -372,6 +375,7 @@ async fn p1_publication_crash_windows_leave_manifest_consistent_on_reopen() {
 }
 
 /// P1 Stufe 2: `drain_pending` darf eine noch vom Manifest referenzierte Datei niemals löschen.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn p1_stage2_drain_pending_skips_manifest_referenced_file() {
     let dir = TempDir::new().unwrap();
@@ -509,6 +513,7 @@ async fn b511_boot_drain_keeps_manifest_referenced_sstable() {
 
 /// B-511, Gegenprobe: Ein nicht referenzierter Eintrag wird beim Öffnen weiterhin gelöscht
 /// und im `BootReport` gezählt (CP-17).
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn b511_boot_drain_removes_unreferenced_entry() {
     let dir = TempDir::new().unwrap();
@@ -537,6 +542,7 @@ async fn b511_boot_drain_removes_unreferenced_entry() {
 /// B-511: Die Namen aus `pending-delete.list` gelten erst unter `flush_mutex`. Kommt ein Name
 /// dazu, während `commit_window` auf den Lock wartet, darf er nicht erneut vergeben werden:
 /// ein laufender Abbau mit älterem Manifest-Snapshot löschte sonst die neue Datei.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
 #[tokio::test]
 async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
     let dir = TempDir::new().unwrap();
