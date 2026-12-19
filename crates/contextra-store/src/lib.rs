@@ -136,4 +136,4 @@ pub use tenant_codec::{TenantKeyCodec, TenantScopedStorage};
 pub mod io_seam;
 #[cfg(not(contextra_loom))]
 pub use erasure::{BootReport, StoreErasureConfig, StoreErasureKernel};
-pub use io_seam::{RealFs, RealFsFile, StoreEnv, StoreIo};
+pub use io_seam::{is_replaced_sync_open, RealFs, RealFsFile, ReplacedSyncOpen, StoreEnv, StoreIo};

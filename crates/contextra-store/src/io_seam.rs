@@ -34,6 +34,55 @@ pub fn temp_path_for(target: &Path) -> PathBuf {
     ))
 }
 
+/// Marker im `io::Error`-Quellfehler: Das Ziel ist per `rename` ersetzt, der abschließende
+/// `sync_dir` schlug fehl (B-55c). Der Ausgang nach einem Absturz ist mehrdeutig (neu oder alt);
+/// der Aufrufer darf die Datei weder als unverändert noch als durabel behandeln.
+#[derive(Debug)]
+pub struct ReplacedSyncOpen {
+    /// Ziel der atomaren Ersetzung.
+    pub path: std::path::PathBuf,
+    /// Meldung des fehlgeschlagenen `sync_dir`.
+    pub cause: String,
+}
+
+impl std::fmt::Display for ReplacedSyncOpen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "rename von {} erfolgt, sync_dir fehlgeschlagen (Ausgang mehrdeutig): {}",
+            self.path.display(),
+            self.cause
+        )
+    }
+}
+
+impl std::error::Error for ReplacedSyncOpen {}
+
+/// Ergebnisklasse „ersetzt, Sync offen“: `true`, wenn `err` von [`wrap_replaced_sync_open`] stammt.
+#[must_use]
+pub fn is_replaced_sync_open(err: &ContextraError) -> bool {
+    match err {
+        ContextraError::Io(io) => io
+            .get_ref()
+            .is_some_and(|inner| inner.is::<ReplacedSyncOpen>()),
+        _ => false,
+    }
+}
+
+/// Markiert einen `sync_dir`-Fehler nach erfolgreichem `rename` als „ersetzt, Sync offen“.
+pub(crate) fn wrap_replaced_sync_open(path: &Path, err: ContextraError) -> ContextraError {
+    match err {
+        ContextraError::Io(io) => ContextraError::Io(std::io::Error::new(
+            io.kind(),
+            ReplacedSyncOpen {
+                path: path.to_path_buf(),
+                cause: io.to_string(),
+            },
+        )),
+        other => other,
+    }
+}
+
 /// Elternverzeichnis von `path`; leerer Elternpfad bedeutet das aktuelle Verzeichnis.
 pub(crate) fn parent_dir(path: &Path) -> &Path {
     match path.parent() {
@@ -90,7 +139,8 @@ fn copy_durable_blocking(vfs: &dyn Vfs, from: &Path, to: &Path) -> Result<u64> {
         let _ = vfs.remove_file(&tmp);
         return Err(e);
     }
-    vfs.sync_dir(parent_dir(to))?;
+    vfs.sync_dir(parent_dir(to))
+        .map_err(|e| wrap_replaced_sync_open(to, e))?;
     Ok(total)
 }
 

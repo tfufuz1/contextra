@@ -104,16 +104,8 @@ impl RealFs {
         // F-03: Ab hier ist das Ziel schon ersetzt. Scheitert nur `sync_dir`, ist der Ausgang
         // mehrdeutig (neu oder alt nach Stromausfall), nicht „nichts geschrieben". Der Fehler
         // nennt das ausdrücklich; Aufrufer dürfen die Datei nicht als unverändert behandeln.
-        self.sync_dir(super::parent_dir(path)).map_err(|e| match e {
-            ContextraError::Io(io) => ContextraError::Io(std::io::Error::new(
-                io.kind(),
-                format!(
-                    "write_atomic: rename von {} erfolgt, sync_dir fehlgeschlagen (Ausgang mehrdeutig): {io}",
-                    path.display()
-                ),
-            )),
-            other => other,
-        })
+        self.sync_dir(super::parent_dir(path))
+            .map_err(|e| super::wrap_replaced_sync_open(path, e))
     }
 }
 

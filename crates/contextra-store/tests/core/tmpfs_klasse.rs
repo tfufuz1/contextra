@@ -8,16 +8,27 @@ fn shm_dir() -> Option<tempfile::TempDir> {
     if !p.is_dir() {
         return None;
     }
-    tempfile::Builder::new().prefix("ctx-b55c-").tempdir_in(p).ok()
+    tempfile::Builder::new()
+        .prefix("ctx-b55c-")
+        .tempdir_in(p)
+        .ok()
 }
 
 #[tokio::test]
 async fn tmpfs_wird_ohne_optin_abgelehnt() {
     let Some(dir) = shm_dir() else { return };
-    let cfg = LsmConfig { path: dir.path().to_path_buf(), ..Default::default() };
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
     let res = LsmStorage::open(cfg).await;
     assert!(
-        matches!(res, Err(ContextraError::UnsupportedFilesystem { class: FsClass::Tmpfs })),
+        matches!(
+            res,
+            Err(ContextraError::UnsupportedFilesystem {
+                class: FsClass::Tmpfs
+            })
+        ),
         "tmpfs muss abgelehnt werden"
     );
 }
