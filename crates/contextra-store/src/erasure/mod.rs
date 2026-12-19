@@ -1904,9 +1904,11 @@ impl StoreErasureKernel {
                     Err(e) => return Err(ErasureError::Io(e.to_string())),
                 }
             }
-            if let Err(e) = vfs.sync_dir(&dir) {
-                tracing::warn!("sync_dir after discard_quarantine failed: {e}");
-            }
+            // F-01: Ohne bestätigtes `sync_dir` kann ein Stromausfall die entfernte
+            // Quarantäne-Datei samt personenbezogenen Daten zurückbringen. Fehler also
+            // melden statt Erfolg vorzutäuschen; der Aufrufer wiederholt.
+            vfs.sync_dir(&dir)
+                .map_err(|e| ErasureError::Io(format!("sync_dir nach discard_quarantine: {e}")))?;
         }
         Ok(removed)
     }
@@ -1937,6 +1939,7 @@ fn scan_and_prune_quarantine(
             }
             Err(e) => return Err(ErasureError::Io(e.to_string())),
         };
+        let mut removed_any = false;
         for name in names {
             let path = dir.join(&name);
             let observed_since = *seen.entry(path.clone()).or_insert(now_ns);
@@ -1948,9 +1951,16 @@ fn scan_and_prune_quarantine(
                     Err(e) => return Err(ErasureError::Io(e.to_string())),
                 }
                 seen.remove(&path);
+                removed_any = true;
             } else {
                 blockers.push(path);
             }
+        }
+        // F-01: Entfernungen erst nach bestätigtem `sync_dir` als dauerhaft behandeln.
+        if removed_any {
+            vfs.sync_dir(&dir).map_err(|e| {
+                ErasureError::Io(format!("sync_dir nach Quarantäne-Bereinigung: {e}"))
+            })?;
         }
     }
     Ok(blockers)

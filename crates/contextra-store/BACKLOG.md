@@ -203,6 +203,8 @@ Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungssch
 
 **Umsetzung.** (1) Quarantäne-Erstzeitpunkt dauerhaft ablegen (BootClock-fähig) oder konservativ beim Start neu setzen und dokumentieren. (2) `sync_dir` nach `remove_file` und Fehler fail-closed (`Quarantäne bleibt`, Zähler). (3) Eigene Ergebnisklasse „ersetzt, Sync offen“. (4) Exponentielles Backoff, Obergrenze. (5) Zähler im `OpenReport` (nur Ende anhängen). (6) Deskriptor nach `EIO` sofort vergiften. (7) Zwischenverzeichnisse bis zur Wurzel syncen, `parent_dir` normalisieren.
 
+**Stand 2026-12-19 (Code geprüft).** Umgesetzt im Arbeitsbaum: Punkt 2 (`discard_quarantine` liefert `Err`, `scan_and_prune_quarantine` synct je Verzeichnis nach `remove_file`), Punkt 3 (`real_fs.rs` nennt „ersetzt, Sync offen“ im Fehlertext; eigene Fehlerklasse fehlt noch), Punkt 4 teilweise (`pending.rs` zählt nur bestätigte Einträge, Backoff fehlt), Punkt 6 (`rollback_error` vergiftet außer bei `NoSpace`). Offen: Punkt 1 (Frist dauerhaft), 5 (Zähler `OpenReport`), 7 (Zwischenverzeichnisse), Backoff aus 4, `tmpfs` weiter als `Local` zugelassen (nur Warnung), `SysFsClass::OverlayFs` nicht als eigene Klasse. Rote Tests je Punkt fehlen noch. `B-548` ist im Arbeitsbaum behoben (`reserve.rs` über `sync_written`), Gate-Lauf steht aus.
+
 **Roter Test zuerst.** Je Punkt ein `CrashVfs`-Test mit injiziertem `sync_dir`-Fehler (`--features fault-injection`).
 
 **Abnahme.** `cargo test -p contextra-store --features fault-injection --test fault --locked` grün, Zero-Panic-Clippy grün. Nur Format 8, kein Vorgriff auf Format 9; Grundlage der Format-9S-Gegenstücke ist `D-209`.
