@@ -211,13 +211,34 @@ fn bulk_canaries(i: usize) -> (String, String) {
     (format!("kopf{tag}"), format!("ende{tag}"))
 }
 
-fn wal_segment_exists(data: &Path) -> Res<bool> {
+/// Wahr, sobald ein WAL-Segment den ersten `MFW5`-Frame physisch trägt.
+///
+/// Das Segment wird in 1-MiB-Schritten vorab genullt; die bloße Existenz der Datei
+/// sagt nichts über einen Commit. Header: 24 Byte (`MFW5_HEADER_LEN`), danach folgt der
+/// Frame-Sync `0xC7F5_A5C7` (Little-Endian, `wal/mfw5.rs`).
+fn wal_has_written_frame(data: &Path) -> Res<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    const MFW5_HEADER_LEN: u64 = 24;
+    const MFW5_SYNC_LE: [u8; 4] = 0xC7F5_A5C7u32.to_le_bytes();
     let Ok(entries) = std::fs::read_dir(data) else {
         return Ok(false);
     };
     for entry in entries {
-        let name = entry.map_err(|e| e.to_string())?.file_name();
-        if name.to_string_lossy().starts_with("wal_") {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        let is_wal = path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("wal_"));
+        if !is_wal {
+            continue;
+        }
+        let Ok(mut file) = std::fs::File::open(&path) else {
+            continue;
+        };
+        if file.seek(SeekFrom::Start(MFW5_HEADER_LEN)).is_err() {
+            continue;
+        }
+        let mut magic = [0u8; 4];
+        if file.read_exact(&mut magic).is_ok() && magic == MFW5_SYNC_LE {
             return Ok(true);
         }
     }
@@ -247,7 +268,7 @@ fn e2e_3_kill_during_bulk_ingest() -> Res {
         .stdout(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
-    // Erst killen, wenn der Ingest committet (WAL-Segment existiert, Collection angelegt).
+    // Erst killen, wenn der Ingest committet (erster WAL-Frame liegt vor, Collection angelegt).
     // Ein fester Zeitpunkt trifft die Startphase (nur `RESERVE`, kein WAL): Dort gibt es
     // noch keine Collection, `search` meldet zu Recht Exit 3 und der Test prüfte nichts.
     let start = Instant::now();
@@ -259,12 +280,12 @@ fn e2e_3_kill_during_bulk_ingest() -> Res {
                 format!("ingest scheitert vor dem Kill: {status}")
             });
         }
-        if wal_segment_exists(data.path())? {
+        if wal_has_written_frame(data.path())? {
             break;
         }
         ensure(
             start.elapsed() < Duration::from_secs(60),
-            "ingest legt binnen 60 s kein WAL-Segment an",
+            "ingest legt binnen 60 s keinen WAL-Frame",
         )?;
         thread::sleep(Duration::from_millis(20));
     }
