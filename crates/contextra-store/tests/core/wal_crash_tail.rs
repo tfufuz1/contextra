@@ -263,11 +263,18 @@ async fn b526_buffered_rotation_macht_das_abgeloeste_segment_dauerhaft() {
         memtable_size_limit: 256 * 1024,
         ..cfg(dir, vfs)
     };
+    // Zählt nur Segmente mit geschriebenem Kopf. Das Pre-Warming (`B-544`) legt das nächste
+    // Segment schon bei halber Füllung vorab an (nur Nullen); das ist noch keine Rotation.
     let segmente = || {
         vfs.snapshot_tree()
             .files
-            .keys()
-            .filter(|p| p.extension().is_some_and(|e| e == "wal"))
+            .iter()
+            .filter(|(p, _)| p.extension().is_some_and(|e| e == "wal"))
+            .filter(|(_, f)| {
+                f.volatile
+                    .as_deref()
+                    .is_some_and(|b| b.starts_with(contextra_store::wal::mfw5::MFW5_MAGIC))
+            })
             .count()
     };
     let s = LsmStorage::open(config(&vfs)).await.expect("open");

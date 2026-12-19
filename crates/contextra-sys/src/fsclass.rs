@@ -80,6 +80,10 @@ fn classify_os_fs(path: &Path) -> SysFsClass {
         0x6969 | 0xFF53_4D42 | 0xFE53_4D42 | 0x517B => SysFsClass::Network,
         // FUSE / FUSEBLK
         0x6573_5546 | 0x6573_5543 => SysFsClass::Fuse,
+        // virtiofs: FUSE-Protokoll zum Host; `fsync`-Semantik hängt vom Host ab (B-7).
+        0x6A65_6A63 => SysFsClass::Fuse,
+        // overlayfs: bewusst `Unknown` (Durability hängt vom unteren/oberen Dateisystem, B-7).
+        0x794C_7630 => SysFsClass::Unknown,
         // MSDOS / VFAT / EXFAT
         0x4D44 | 0x2011_BAB0 => SysFsClass::FatExfat,
         // BTRFS / ZFS

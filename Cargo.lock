@@ -756,7 +756,6 @@ dependencies = [
 name = "contextra-vector"
 version = "0.1.0"
 dependencies = [
- "ahash",
  "blake3",
  "contextra-ports",
  "contextra-simd",

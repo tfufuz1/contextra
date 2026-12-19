@@ -654,7 +654,17 @@ async fn seg_lease_blocks_unlink_until_released() {
     let err = try_purge(&store, id)
         .await
         .expect_err("Lease muss die Phase offen halten");
-    assert!(matches!(err, ErasureError::Io(_)), "{err:?}");
+    // Seit `B-56b` meldet die offene Löschphase die Stufe typisiert (`IoStage`).
+    assert!(
+        matches!(
+            err,
+            ErasureError::IoStage {
+                stage: contextra_types::ErasureIoStage::Unlink,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
     assert!(
         files_containing(dir.path(), CANARY.as_bytes())
             .iter()

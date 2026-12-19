@@ -1003,7 +1003,11 @@ fn erase_base_name(name: &str) -> &str {
 
 /// Name des 1:1-Ersatzes; Länge bleibt unabhängig von der Zahl früherer Purges beschränkt.
 fn erase_replacement_name(old_name: &str, count: u64) -> String {
-    format!("{}.erase.{:06}.sst", erase_base_name(old_name), count % 1_000_000)
+    format!(
+        "{}.erase.{:06}.sst",
+        erase_base_name(old_name),
+        count % 1_000_000
+    )
 }
 
 #[cfg(test)]
@@ -1091,5 +1095,4 @@ mod ka01_tests {
         assert_eq!(super::erase_base_name(&name), "000004.sst");
         assert_eq!(super::erase_base_name("sst-1-2.sst"), "sst-1-2.sst");
     }
-
 }

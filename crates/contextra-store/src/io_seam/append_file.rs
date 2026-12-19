@@ -118,6 +118,15 @@ impl AppendFile {
     }
 
     fn rollback_error(&mut self, error: IoFault, _written: usize) -> Result<(), IoFault> {
+        // H-01 (fsyncgate): Nach einem unklaren Schreibfehler (`EIO`, Kurzschreiben) kann der
+        // Kernel Seiten schon als sauber markiert haben. Ein weiteres `fsync` auf demselben
+        // Deskriptor dürfte dann „Erfolg" melden, ohne dass Daten dauerhaft sind. Darum nur bei
+        // eindeutigem Platzmangel (`NoSpace`, kein Write-back-Fehler) zurückrollen; sonst
+        // vergiftet der Handle sofort, der Ursprungsfehler bleibt sichtbar.
+        if !matches!(error, IoFault::NoSpace { .. }) {
+            self.poisoned = true;
+            return Err(error);
+        }
         if self.file.set_len(self.committed_len).is_err() || self.file.sync_data().is_err() {
             self.poisoned = true;
             return Err(IoFault::Poisoned);

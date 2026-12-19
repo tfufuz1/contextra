@@ -591,9 +591,10 @@ async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
     );
     drop(snap);
 
-    // Ein nicht löschbarer Eintrag hält die ganze Liste offen (`had_error`).
-    let blocker = dir.path().join("b511-blocker");
-    std::fs::create_dir_all(blocker.join("inhalt")).unwrap();
+    // Seit `B-56b` fällt jeder Eintrag einzeln aus der Liste, sobald er entfernt (oder nicht
+    // mehr vorhanden) ist. Ein vorgemerkter Name bleibt nur, wenn er nicht löschbar ist: Ein
+    // nicht leeres Verzeichnis unter genau diesem Namen hält den Eintrag offen.
+    std::fs::create_dir_all(dir.path().join(&reserved).join("inhalt")).unwrap();
 
     let guard = deps.flush_mutex.lock().await;
     let mut commit = Box::pin(commit_window(&store.flush_ctx, &inputs, merged));
@@ -601,12 +602,12 @@ async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
 
     let pending = store.flush_ctx.erasure.pending_ref();
     pending
-        .remove_after_commit(&[dir.path().join(&reserved), blocker])
+        .remove_after_commit(&[dir.path().join(&reserved)])
         .await
         .unwrap();
     assert!(
         pending.snapshot_entries().await.contains(&reserved),
-        "Voraussetzung: der Eintrag steht noch aus, obwohl die Datei fehlt"
+        "Voraussetzung: der nicht löschbare Eintrag steht noch aus"
     );
     deps.segment_counter.store(counter, Ordering::Relaxed);
     drop(guard);

@@ -29,7 +29,13 @@ pub(crate) use crate::util::next_temp_file_counter;
 
 fn map_fs_class(sys: SysFsClass) -> FsClass {
     match sys {
-        SysFsClass::Local | SysFsClass::Tmpfs => FsClass::Local,
+        SysFsClass::Local => FsClass::Local,
+        SysFsClass::Tmpfs => {
+            // B-7: `fsync` ist auf tmpfs wirkungslos. Weiter als `Local` zugelassen (Tests,
+            // Entwicklung), aber nie still: Der Store ist dort nicht dauerhaft.
+            tracing::warn!("Datenverzeichnis liegt auf tmpfs/ramfs: keine Dauerhaftigkeit");
+            FsClass::Local
+        }
         SysFsClass::CowWithHint => FsClass::CowWithHint,
         SysFsClass::Network => FsClass::Network,
         SysFsClass::Fuse => FsClass::Fuse,

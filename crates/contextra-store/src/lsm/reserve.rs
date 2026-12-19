@@ -79,7 +79,7 @@ impl EraseReserve {
         // auf das bisherige genullte Schreiben.
         match file.preallocate(0, self.bytes) {
             Ok(()) => {
-                file.sync_all()?;
+                crate::io_seam::sync_written(file.as_ref(), true)?;
                 return self.io.vfs().sync_dir(&self.data_dir);
             }
             Err(err) if err.kind() == std::io::ErrorKind::Unsupported => {}

@@ -304,12 +304,21 @@ impl PendingDelete {
             }
         }
 
+        // F-04: Ein entfernter Eintrag gilt erst nach bestätigtem `sync_dir` seines Verzeichnisses
+        // als erledigt. Sonst könnte ein Stromausfall die Datei samt Nutzdaten zurückbringen,
+        // während die Liste sie schon als gelöscht führt.
+        let mut failed_parents = BTreeSet::new();
         for parent in parents_to_sync {
             if let Err(e) = self.io.sync_dir(&parent).await {
                 tracing::warn!(dir = ?parent, error = %e, "pending-delete sync_dir failed");
                 had_error = true;
+                failed_parents.insert(parent);
             }
         }
+        removed_rel.retain(|rel| {
+            let parent = self.to_absolute(rel).parent().map(Path::to_path_buf);
+            !parent.is_some_and(|p| failed_parents.contains(&p))
+        });
 
         let removed_count = u32::try_from(removed_rel.len()).unwrap_or(u32::MAX);
         for rel in &removed_rel {

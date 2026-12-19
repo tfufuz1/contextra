@@ -11,6 +11,16 @@ Informativ (Rang 7 in `CLAUDE.md`). Recherchen liefern Thesen, keine Vorgaben. V
 | [Lösungsarchitektur für die acht ungelösten Kernprobleme](<../Entscheidungsreife Lösungsarchitektur für die acht ungelösten Kernprobleme von Contextra.md>) | Härtung des heutigen Kerns, Befunde SW-xx | Rückfall F1, `DurableFileWitness` |
 | [Lösungsarchitektur für Contextra](<../Entscheidungsreife Lösungsarchitektur für Contextra.md>) | Abgleich von SPEC und Code, RAM-Modelle | Korrekturen in Abschnitt 0.2 |
 
+## Audit-Berichte Dezember 2026 (ausgewertet in [`D-210`](../entscheidungen/D-210-tiefenaudit-konsolidierung.md))
+
+| Dokument | Inhalt | Verwendet für |
+| --- | --- | --- |
+| [Tiefenaudit und Revisionspaket Format 8, 9S](<Contextra-Store Tiefenaudit und Revisionspaket Format 8, Format 9S und Master-Spezifikation v10.1.md>) | `D-NEU-1..12`, elf neue Invarianten | SPEC §4–§5, `Format_9S` |
+| [Audit- und Spezifikationsbericht blinde Flecken](<Audit- und Spezifikationsbericht Schließung der blinden Flecken im Contextra-Speicherkern (Format 9S & SPEC v10.1).md>) | `B-1..B-10`, `Z-1..Z-10` | Reserve, `KeyVersion`, Bloom, `Pad`, `ErasureLedger` |
+| [Einheitliche Spezifikation v11.0](<Contextra — Einheitliche Spezifikation (v11.0, nicht normativ).md>) | Zusammenführungsentwurf, **nicht normativ** (Chat-Artefakte, alte Reserveformel) | nur Steinbruch |
+| [Speicherkern: Tiefenanalyse und Ursachenbeweis](<Contextra Speicherkern — Tiefenanalyse, Ursachenbeweis und Implementierungsarchitektur für Physical AI.md>) | Ursachenanalyse Speicherkern | `D-207` |
+| [Wurzelkorrektur von 20 Schwachstellen](<Contextra Wurzelkorrektur von 20 Schwachstellen eines Physical-AI-Speicherkerns.md>) | `P01`–`P20` | `D-208` |
+
 ## Retrieval und Gedächtnis
 
 | Dokument | Inhalt |
