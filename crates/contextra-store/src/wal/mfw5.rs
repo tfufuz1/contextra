@@ -35,6 +35,19 @@ pub const MFW5_FRAME_SYNC: u32 = 0xC7F5_A5C7;
 pub const MAX_MFW5_PAYLOAD_LEN: usize = crate::limits::MAX_FRAME_PAYLOAD;
 /// Größe des Streaming-Lesepuffers (`I-9`: 1 MiB).
 pub const STREAM_READ_CHUNK_BYTES: usize = 1024 * 1024;
+/// Schwelle für sofortigen Single-Thread-WAL-Replay ohne Batch-Pipeline (`B-547`, `D-208`).
+pub const INSTANT_REPLAY_FRAME_LIMIT: u64 = 2_000;
+/// Zielgröße eines Replay-Stapels für parallele Vorbereitung bei sequenziellem Apply (`B-547`).
+pub const REPLAY_BATCH_FRAMES: usize = 256;
+/// Profilabhängige Obergrenze für offene WAL-Frames vor Checkpoint (`B-547`, `D-184`, `D-208`).
+/// (`Micro = 1_000` folgt mit `B-100`, sobald `DeploymentProfile::Micro` existiert.)
+pub const fn wal_checkpoint_max_frames(profile: contextra_types::DeploymentProfile) -> u64 {
+    match profile {
+        contextra_types::DeploymentProfile::Edge => 2_000,
+        contextra_types::DeploymentProfile::Standard
+        | contextra_types::DeploymentProfile::Regulated => 4_000,
+    }
+}
 
 /// Politik für ein mehrdeutiges WAL-Ende (`D-81`, `D-91`, `D-96`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -87,6 +100,10 @@ pub struct OpenReport {
     pub cleanup_failed_total: u64,
     /// `sync_dir`-Fehler beim Aufräumen veralteter WAL-Segmente (`B-55c`).
     pub sync_dir_failed_total: u64,
+    /// Anzahl gelieferter Replay-Stapel (`B-547`).
+    pub batches_replayed: u64,
+    /// Reine Dekodierzeit beim WAL-Replay in Nanosekunden (`B-547`).
+    pub decode_elapsed_ns: u64,
 }
 
 impl Default for OpenReport {
@@ -103,6 +120,8 @@ impl Default for OpenReport {
             quarantine_files: 0,
             cleanup_failed_total: 0,
             sync_dir_failed_total: 0,
+            batches_replayed: 0,
+            decode_elapsed_ns: 0,
         }
     }
 }
