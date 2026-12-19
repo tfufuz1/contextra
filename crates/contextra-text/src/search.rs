@@ -148,8 +148,9 @@ pub fn search(
     Ok(hits)
 }
 
-/// Taktung der Abbruchprüfung: `should_stop` wird nach je 256 bearbeiteten Kandidaten gefragt.
-const STOP_TAKT: u64 = 256;
+/// Taktung der Abbruchprüfung: `should_stop` wird nach je `DEADLINE_CHECK_STRIDE` (64, `D-204`)
+/// bearbeiteten Kandidaten gefragt.
+const STOP_TAKT: u64 = contextra_types::DEADLINE_CHECK_STRIDE as u64;
 
 /// Wie [`search`], prüft aber `should_stop` alle [`STOP_TAKT`] Kandidaten und bricht dann ab.
 ///
@@ -402,9 +403,9 @@ mod tests {
         }
     }
 
-    /// B-45c / D-186 Punkt 6: `should_stop` wird alle 256 Kandidaten geprüft und bricht ab.
+    /// B-403 / D-204: `should_stop` wird alle 64 Kandidaten geprüft und bricht ab.
     #[test]
-    fn abbruch_prueft_alle_256_kandidaten() {
+    fn abbruch_prueft_alle_64_kandidaten() {
         let cfg = AnalyzerConfig::default();
         let mut tail = TextTail::new(TextTailLimits::default());
         let mut analysis = Analysis::default();
@@ -418,7 +419,7 @@ mod tests {
         let q = crate::analyzer::analyze_query("alpha", &cfg).unwrap();
         let params = Bm25Params::default();
 
-        // Ohne Abbruch: gleiches Ergebnis wie `search`, mindestens zwei Prüfungen (bei 256 und 512).
+        // Ohne Abbruch: gleiches Ergebnis wie `search`, mindestens neun Prüfungen (bei 64, 128, …).
         let aufrufe = std::cell::Cell::new(0u32);
         let nie = || {
             aufrufe.set(aufrufe.get() + 1);
@@ -427,11 +428,11 @@ mod tests {
         let (voll, gekuerzt) =
             search_stoppable(&sources, &q, &allowed, &stats, &params, 5, &nie).unwrap();
         assert!(!gekuerzt);
-        assert!(aufrufe.get() >= 2, "Prüfungen: {}", aufrufe.get());
+        assert!(aufrufe.get() >= 9, "Prüfungen: {}", aufrufe.get());
         let referenz = search(&sources, &q, &allowed, &stats, &params, 5).unwrap();
         assert_eq!(voll, referenz);
 
-        // Sofortiger Abbruch: erste Prüfung bei Kandidat 256, danach kein weiterer Aufruf.
+        // Sofortiger Abbruch: erste Prüfung bei Kandidat 64, danach kein weiterer Aufruf.
         let aufrufe = std::cell::Cell::new(0u32);
         let immer = || {
             aufrufe.set(aufrufe.get() + 1);

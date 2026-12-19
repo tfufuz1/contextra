@@ -18,7 +18,7 @@ use crate::error::{Result, TextError};
 use crate::morphology::{normalize_umlauts, GermanCompoundSplitter};
 
 /// Version der Termbildung. Jede Änderung, die andere Terme erzeugt, hebt sie an.
-pub const ANALYZER_VERSION: u16 = 2;
+pub const ANALYZER_VERSION: u16 = 3;
 
 /// Längste Eingabe in Bytes, die der Komposita-Zerleger annimmt.
 const SPLITTER_MAX_BYTES: usize = 128;
@@ -221,6 +221,12 @@ pub fn analyze(text: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<(
                 if word != core {
                     out.push(normalize_umlauts(word), 0, max)?;
                 }
+                // `joint_3`: Unicode hält den Unterstrich im Wort, die Teile kommen dazu (B-404).
+                if word.contains('_') {
+                    for part in word.split('_').filter(|p| !p.is_empty()) {
+                        out.push(normalize_umlauts(part), 0, max)?;
+                    }
+                }
             }
         } else {
             for word in chunk.unicode_words() {
@@ -393,7 +399,22 @@ fn is_identifier(chunk: &str) -> bool {
         && chunk
             .trim_matches(|c: char| !c.is_alphanumeric())
             .contains(['.', '-', '/', ':', '_']);
-    email || url || numbered
+    email || url || numbered || is_symbolic_identifier(chunk)
+}
+
+/// Robotik- und Code-Kennungen ohne Ziffer (B-404): `base_link` (Unterstrich zwischen
+/// Buchstaben/Ziffern) oder Pfad mit führendem `/` (`/arm/joint`).
+fn is_symbolic_identifier(chunk: &str) -> bool {
+    let snake = chunk
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .split('_')
+        .filter(|p| !p.is_empty())
+        .count()
+        > 1;
+    let path = chunk
+        .strip_prefix('/')
+        .is_some_and(|rest| rest.chars().next().is_some_and(char::is_alphanumeric));
+    snake || path
 }
 
 /// Ländercode plus zwei Prüfziffern, danach nur Buchstaben und Ziffern.

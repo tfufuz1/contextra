@@ -151,12 +151,12 @@ fn anfrage_ist_dedupliziert_und_nach_bytes_sortiert() {
 /// den Wert neu festhalten.
 #[test]
 fn fingerprint_ist_festgehalten() {
-    assert_eq!(contextra_text::ANALYZER_VERSION, 2);
+    assert_eq!(contextra_text::ANALYZER_VERSION, 3);
     let hex: String = analyzer_fingerprint(&AnalyzerConfig::default())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    assert_eq!(hex, "c548baf4a94b2f01baca8f63571371d8");
+    assert_eq!(hex, "50fda4324f2d74a5d9b809fea31c282a");
 }
 
 proptest! {
@@ -333,4 +333,107 @@ fn komposita_golden_liste_und_abweichungen() {
         unexpected.len(),
         unexpected.join("\n")
     );
+}
+
+/// B-403: Jeder verhaltensrelevante Eingang geht in den Abdruck ein; Grenzen nicht.
+#[test]
+fn fingerprint_reagiert_auf_jeden_eingang() {
+    let basis = AnalyzerConfig::default();
+    let fp = analyzer_fingerprint(&basis);
+    assert_eq!(fp, analyzer_fingerprint(&basis), "deterministisch");
+
+    let en = AnalyzerConfig {
+        lang: Lang::En,
+        ..basis
+    };
+    assert_ne!(fp, analyzer_fingerprint(&en), "Sprache");
+
+    let legal = AnalyzerConfig {
+        domains: DomainSet {
+            legal: true,
+            medical: false,
+        },
+        ..basis
+    };
+    let medical = AnalyzerConfig {
+        domains: DomainSet {
+            legal: false,
+            medical: true,
+        },
+        ..basis
+    };
+    let beide = AnalyzerConfig {
+        domains: DomainSet {
+            legal: true,
+            medical: true,
+        },
+        ..basis
+    };
+    let alle = [
+        fp,
+        analyzer_fingerprint(&legal),
+        analyzer_fingerprint(&medical),
+        analyzer_fingerprint(&beide),
+    ];
+    for (i, a) in alle.iter().enumerate() {
+        for b in alle.iter().skip(i + 1) {
+            assert_ne!(a, b, "DomainSet");
+        }
+    }
+
+    let mut grenzen = basis;
+    grenzen.limits.max_terms = basis.limits.max_terms.saturating_sub(1);
+    assert_eq!(
+        fp,
+        analyzer_fingerprint(&grenzen),
+        "Grenzen ändern keine Terme"
+    );
+}
+
+fn terme(text: &str) -> Vec<String> {
+    run(text, &AnalyzerConfig::default()).0
+}
+
+/// B-404: Kennungen bleiben als ganzes Token und werden zusätzlich zerlegt.
+#[test]
+fn kennung_bleibt_als_ganzes_token() {
+    let t = terme("ERR-4021");
+    assert!(
+        ["err-4021", "err", "4021"]
+            .iter()
+            .all(|x| t.iter().any(|y| y == x)),
+        "{t:?}"
+    );
+    let t = terme("base_link");
+    assert!(
+        ["base_link", "base", "link"]
+            .iter()
+            .all(|x| t.iter().any(|y| y == x)),
+        "{t:?}"
+    );
+    let t = terme("/arm/joint_3");
+    assert!(
+        ["/arm/joint_3", "arm", "joint", "3"]
+            .iter()
+            .all(|x| t.iter().any(|y| y == x)),
+        "{t:?}"
+    );
+    let t = terme("/arm/joint");
+    assert!(
+        ["/arm/joint", "arm", "joint"]
+            .iter()
+            .all(|x| t.iter().any(|y| y == x)),
+        "{t:?}"
+    );
+    // Anfrage und Dokument treffen sich auf dem ganzen Token.
+    let q = analyze_query("ERR-4021", &AnalyzerConfig::default()).unwrap();
+    assert!(q.iter().any(|x| x.as_str() == "err-4021"));
+}
+
+/// Gewöhnliche Wörter ohne Kennungsform bleiben unverändert.
+#[test]
+fn gewoehnliche_woerter_sind_keine_kennung() {
+    assert_eq!(terme("Haus Hof"), ["haus", "hof"]);
+    let t = terme("Haus");
+    assert!(!t.iter().any(|x| x.contains('_') || x.contains('/')));
 }
