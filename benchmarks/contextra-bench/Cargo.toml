@@ -36,6 +36,7 @@ path = "src/bin/r1_measure.rs"
 [dependencies]
 contextra-types = { workspace = true }
 contextra-store = { workspace = true }
+contextra-sys = { workspace = true }
 contextra-vector = { workspace = true }
 contextra-engine = { workspace = true }
 tokio = { workspace = true }
@@ -58,7 +59,6 @@ harness = false
 
 [dev-dependencies]
 contextra-ports = { workspace = true }
-contextra-sys = { workspace = true }
 contextra-testkit = { workspace = true }
 criterion = { workspace = true }
 libc = "0.2"

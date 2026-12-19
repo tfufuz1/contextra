@@ -8,9 +8,10 @@
 
 use contextra_bench::engine_harness::BenchStore;
 use contextra_bench::r1::{
-    dir_total_bytes, doc_key, doc_text, median, percentile, proc_io_stats, proc_smaps_rollup,
-    proc_status_bytes, questions, wal_bytes, BuildInfo, Direction, HostInfo, Metric, R1Report,
-    SplitMix, BUILD_INFO_FILE, QUESTION_COUNT, UNCHECKED_ON_R1,
+    dir_total_bytes, doc_key, doc_text, drop_page_cache_dir, median, percentile, proc_io_stats,
+    proc_smaps_rollup, proc_status_bytes, questions, require_real_fsync_in, wal_bytes, BuildInfo,
+    Direction, HostInfo, Metric, R1Report, SplitMix, BUILD_INFO_FILE, QUESTION_COUNT,
+    UNCHECKED_ON_R1,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -179,6 +180,8 @@ fn read_build_info(dir: &Path) -> Result<BuildInfo, BoxErr> {
 }
 
 async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
+    require_real_fsync_in(dir)?;
+    let _advised = drop_page_cache_dir(dir)?;
     let qs = questions(a.docs)?;
     let build_info = read_build_info(dir)?;
     let host = HostInfo::detect(&dir.to_string_lossy())?;

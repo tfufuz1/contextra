@@ -4133,15 +4133,23 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             f"(ABGEBROCHEN: {cnt.get('ABGEBROCHEN', 0)}, PENDING: {cnt.get('PENDING', 0)})",
             "",
         ]
+    _rep_eff = ctx.args.repeat if ctx.args.repeat is not None else ctx.prof["repeat"]
+    _rep_warn = hygiene.repetition_gate(_rep_eff)
+    _therm_conflicts = hygiene.profile_thermal_conflicts(
+        float(ctx.prof.get("thermal_pause_c", 0.0)),
+        float(ctx.prof.get("thermal_abort_c", 0.0)),
+    )
     L += [
          f"- Commit `{meta['commit']}` ({meta['commit_date']}), Branch `{meta['branch']}`, ungespeicherte Aenderungen: {meta['dirty']}, "
          f"Cargo.lock `{(meta.get('lock_sha256') or 'FEHLT')[:12]}`, reproduzierbar: {'ja' if repro else 'NEIN'}",
          f"- Start {meta['start']}, Dauer {meta['duration_min']} min, Profil `{ctx.args.profil}`, Wiederholungen je Bench "
-         f"{ctx.args.repeat if ctx.args.repeat is not None else ctx.prof['repeat']} (adaptiv bis 5 bei CV > {NOISY_CV:g} %)",
+         f"{_rep_eff} (adaptiv bis 5 bei CV > {NOISY_CV:g} %){f' — **{_rep_warn}**' if _rep_warn else ''}",
          f"- Host: {meta['host']}", f"- CPU: {meta['cpu']}", f"- Toolchain: {meta['rustc']}",
          f"- Messverzeichnis: `{ctx.data_dir}`, fsync wirksam: {ctx.durability_valid}",
          f"- native: {ctx.args.native}, Overflow-Checks aus: {ctx.args.no_overflow_checks}, tune: {ctx.args.tune}", "",
          "## Gesamt", ""]
+    for _tc in _therm_conflicts:
+        L += [f"- **Thermik-Konflikt im Profil `{ctx.args.profil}`:** {_tc}"]
     L += [f"- **{k}**: {v}" for k, v in sorted(cnt.items(), key=lambda kv: STATUS_ORDER.get(kv[0], 9))]
     if ctx.smoke:
         L += ["", "**Profil smoke: Funktionstest der Pipeline, keine Messaussage.**"]

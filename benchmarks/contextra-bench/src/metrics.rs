@@ -10,6 +10,7 @@
 //! Alle Metrik-Funktionen sind autark, frei von Fremdabhängigkeiten und
 //! mit unabhängig handberechneten Testvektoren abgesichert.
 
+use hdrhistogram::Histogram;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -170,6 +171,66 @@ pub fn calculate_latency_percentiles(mut latencies: Vec<Duration>) -> (u64, u64,
     };
 
     (percentile(50), percentile(95), percentile(99))
+}
+
+/// Latenz-Histogramm mit und ohne Coordinated-Omission-Korrektur (`B-1071`, `D-208`).
+///
+/// Ein Lastgenerator, der auf seine eigene Antwort wartet, versäumt während einer
+/// Stall-Phase alle fälligen Anfragen. `corrected` füllt diese Lücken mit
+/// `record_correcting_coordinated_omission` auf, damit p99 nicht systematisch zu gut wirkt.
+pub struct CoLatencyHistogram {
+    raw: Histogram<u64>,
+    corrected: Histogram<u64>,
+}
+
+impl CoLatencyHistogram {
+    /// Erzeugt ein Histogramm (1 µs bis 60 s, 3 signifikante Stellen).
+    pub fn new() -> Result<Self, String> {
+        let make = || {
+            Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)
+                .map_err(|e| format!("HdrHistogram init: {e}"))
+        };
+        Ok(Self {
+            raw: make()?,
+            corrected: make()?,
+        })
+    }
+
+    /// Zeichnet eine Messung (`value_us`) mit erwartetem Ankunftstakt (`expected_interval_us`) auf.
+    pub fn record(&mut self, value_us: u64, expected_interval_us: u64) -> Result<(), String> {
+        let clamped = value_us.clamp(1, 60_000_000);
+        self.raw
+            .record(clamped)
+            .map_err(|e| format!("HdrHistogram raw record: {e}"))?;
+        if expected_interval_us > 0 {
+            self.corrected
+                .record_correct(clamped, expected_interval_us)
+                .map_err(|e| format!("HdrHistogram CO record: {e}"))?;
+        } else {
+            self.corrected
+                .record(clamped)
+                .map_err(|e| format!("HdrHistogram corrected record: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// Unkorrigierte Perzentile `(p50, p95, p99)` in Mikrosekunden.
+    pub fn raw_percentiles_us(&self) -> (u64, u64, u64) {
+        (
+            self.raw.value_at_quantile(0.50),
+            self.raw.value_at_quantile(0.95),
+            self.raw.value_at_quantile(0.99),
+        )
+    }
+
+    /// CO-korrigierte Perzentile `(p50, p95, p99)` in Mikrosekunden.
+    pub fn corrected_percentiles_us(&self) -> (u64, u64, u64) {
+        (
+            self.corrected.value_at_quantile(0.50),
+            self.corrected.value_at_quantile(0.95),
+            self.corrected.value_at_quantile(0.99),
+        )
+    }
 }
 
 /// Liest den aktuellen VmRSS (Resident Set Size) in Bytes aus /proc/self/status (Linux)
@@ -339,5 +400,24 @@ mod tests {
         assert_eq!(p50, 50);
         assert_eq!(p95, 95);
         assert_eq!(p99, 99);
+    }
+
+    #[test]
+    fn co_korrektur_erkennt_stall_phase() -> Result<(), String> {
+        // 100 schnelle Anfragen (100 µs) + 1 Stall (50 ms) bei erwartetem 1-ms-Takt.
+        // Ohne CO-Korrektur liegt p99 bei ~100 µs (systematisch zu gut);
+        // mit CO-Korrektur dominieren die während des Stalls versäumten Anfragen.
+        let mut hist = CoLatencyHistogram::new()?;
+        for _ in 0..100 {
+            hist.record(100, 1_000)?;
+        }
+        hist.record(50_000, 1_000)?;
+        let (_, _, raw_p99) = hist.raw_percentiles_us();
+        let (_, _, co_p99) = hist.corrected_percentiles_us();
+        assert!(
+            co_p99 > raw_p99.saturating_mul(10),
+            "CO-Korrektur muss Stall-Phase sichtbar machen: raw_p99={raw_p99} µs, co_p99={co_p99} µs"
+        );
+        Ok(())
     }
 }

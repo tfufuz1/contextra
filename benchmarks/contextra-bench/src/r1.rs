@@ -270,6 +270,74 @@ impl HostInfo {
     }
 }
 
+/// Verweigert Messmedien ohne echtes `fsync` (`tmpfs`, `ramfs`) (`B-1071`, `B-1066`).
+pub fn require_real_fsync_in(dir: &std::path::Path) -> Result<(), String> {
+    let mounts =
+        std::fs::read_to_string("/proc/mounts").map_err(|e| format!("/proc/mounts: {e}"))?;
+    require_real_fsync_with_mounts(dir, &mounts)
+}
+
+/// Testbare Variante von [`require_real_fsync_in`].
+pub fn require_real_fsync_with_mounts(dir: &std::path::Path, mounts: &str) -> Result<(), String> {
+    let fs = fs_type_for(mounts, &dir.to_string_lossy());
+    if matches!(fs.as_deref(), Some("tmpfs" | "ramfs")) {
+        return Err(format!(
+            "Messmedium '{}' ({:?}) hat kein echtes fsync — Benchmark abgelehnt (B-1071)",
+            dir.display(),
+            fs
+        ));
+    }
+    Ok(())
+}
+
+/// Verdrängt vor einer Kaltmessung alle regulären Dateien unter `dir` via `POSIX_FADV_DONTNEED`
+/// aus dem Page Cache (`B-1071`, `D-208`). Gibt die Anzahl der behandelten Dateien zurück.
+pub fn drop_page_cache_dir(dir: &std::path::Path) -> Result<usize, String> {
+    if !dir.exists() {
+        return Ok(0);
+    }
+    let mut stack = vec![dir.to_path_buf()];
+    let mut advised = 0usize;
+    while let Some(cur) = stack.pop() {
+        let entries =
+            std::fs::read_dir(&cur).map_err(|e| format!("read_dir '{}': {e}", cur.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("dir entry '{}': {e}", cur.display()))?;
+            let path = entry.path();
+            let meta = std::fs::symlink_metadata(&path)
+                .map_err(|e| format!("metadata '{}': {e}", path.display()))?;
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() {
+                let len = meta.len();
+                let file = std::fs::File::open(&path)
+                    .map_err(|e| format!("open '{}': {e}", path.display()))?;
+                contextra_sys::fadvise_dontneed(&file, 0, len)
+                    .map_err(|e| format!("fadvise_dontneed '{}': {e}", path.display()))?;
+                advised = advised.saturating_add(1);
+            }
+        }
+    }
+    Ok(advised)
+}
+
+/// Liest `memory.current` der aktuellen cgroup v2 in Bytes (`B-1071`).
+pub fn cgroup_memory_current_bytes() -> Result<u64, String> {
+    let cg = std::fs::read_to_string("/proc/self/cgroup")
+        .map_err(|e| format!("/proc/self/cgroup: {e}"))?;
+    let rel = cg
+        .lines()
+        .find_map(|l| l.strip_prefix("0::"))
+        .ok_or_else(|| "keine cgroup-v2-Zeile (0::)".to_string())?;
+    let p = std::path::PathBuf::from("/sys/fs/cgroup")
+        .join(rel.trim_start_matches('/'))
+        .join("memory.current");
+    let raw = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    raw.trim()
+        .parse::<u64>()
+        .map_err(|e| format!("{} parse: {e}", p.display()))
+}
+
 /// Liest einen `kB`-Wert (z. B. `VmRSS`, `VmHWM`) aus `/proc/self/status` in Bytes.
 ///
 /// # Errors
@@ -746,5 +814,16 @@ mod tests {
         assert_eq!(m.status, "Nur Pflicht erreicht (R1)");
         let m = Metric::new("rec", "", 0.5, 0.95, 0.95, Direction::HigherIsBetter, true);
         assert_eq!(m.status, "Pflicht verfehlt (R1)");
+    }
+
+    #[test]
+    fn require_real_fsync_verweigert_tmpfs() {
+        let mounts = "tmpfs /tmp tmpfs rw,nosuid,nodev 0 0\n/dev/nvme0n1p1 / ext4 rw 0 0\n";
+        assert!(
+            require_real_fsync_with_mounts(std::path::Path::new("/tmp/bench"), mounts).is_err()
+        );
+        assert!(
+            require_real_fsync_with_mounts(std::path::Path::new("/data/bench"), mounts).is_ok()
+        );
     }
 }
