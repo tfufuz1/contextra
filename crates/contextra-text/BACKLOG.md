@@ -14,6 +14,15 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Spezifikationen
 
+## Übergaben an andere Crates
+
+Dieses Crate ist abgeschlossen, soweit es ohne die Ports des Zielkerns geht. Offen ist nur die Verdrahtung außerhalb:
+
+- **`contextra-engine` (`B-713`):** Beim Öffnen des Textindex `analyzer_fingerprint(&cfg)` mit dem gespeicherten Abdruck vergleichen und bei Abweichung neu bauen. `search_stoppable` mit `should_stop` aus der Abfragefrist (`D-204`) aufrufen. Beides wird außerhalb von `contextra-text` heute nirgends verwendet (Grep `analyzer_fingerprint|search_stoppable`: keine Fundstelle).
+- **Bestehende Textindizes:** Wegen `ANALYZER_VERSION = 3` (`B-404`) müssen sie einmal neu gebaut werden.
+- **`contextra-ports` (`B-152`) und `contextra-store` (`B-536`):** Voraussetzung für `B-405`.
+- **Messung (`tools/bench/bench_all.py`):** Ungeprüft. Der Abbruchtakt 64 statt 256 und die zusätzlichen Kennungs-Terme verändern Suchzeit und Indexgröße, daher neue Baseline messen, nicht vorhandene Werte übernehmen.
+
 ## Wissen für Änderungen
 
 - Kennungen (`ERR-4021`, `base_link`, `/arm/joint`) bleiben als ganzes Token und werden zusätzlich zerlegt (`ANALYZER_VERSION = 3`, `B-404`). Jede weitere Änderung der Termbildung hebt die Version an und schreibt den Golden-Abdruck in `tests/analyzer_golden.rs` neu fest.

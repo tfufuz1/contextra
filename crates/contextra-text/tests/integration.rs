@@ -31,6 +31,8 @@ mod domain_vocab_quality;
 mod fault_injection_limits_test;
 #[path = "index_purge_proptests.rs"]
 mod index_purge_proptests;
+#[path = "kennung_suche.rs"]
+mod kennung_suche;
 #[path = "pipeline_analyzer_tests.rs"]
 mod pipeline_analyzer_tests;
 #[path = "pipeline_identity_regression.rs"]
