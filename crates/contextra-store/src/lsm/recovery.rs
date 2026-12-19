@@ -30,18 +30,15 @@ pub(crate) use crate::util::next_temp_file_counter;
 fn map_fs_class(sys: SysFsClass) -> FsClass {
     match sys {
         SysFsClass::Local => FsClass::Local,
-        SysFsClass::Tmpfs => {
-            // B-7: `fsync` ist auf tmpfs wirkungslos. Weiter als `Local` zugelassen (Tests,
-            // Entwicklung), aber nie still: Der Store ist dort nicht dauerhaft.
-            tracing::warn!("Datenverzeichnis liegt auf tmpfs/ramfs: keine Dauerhaftigkeit");
-            FsClass::Local
-        }
+        SysFsClass::Tmpfs => FsClass::Tmpfs,
         SysFsClass::CowWithHint => FsClass::CowWithHint,
         SysFsClass::Network => FsClass::Network,
         SysFsClass::Fuse => FsClass::Fuse,
         SysFsClass::CloudSync => FsClass::CloudSync,
         SysFsClass::FatExfat => FsClass::FatExfat,
         SysFsClass::Unknown => FsClass::Unknown,
+        SysFsClass::OverlayFs => FsClass::OverlayFs,
+        SysFsClass::VirtioFs => FsClass::VirtioFs,
     }
 }
 
@@ -296,7 +293,12 @@ impl LsmStorage {
 
         // F1.3 / INV-ENOSPC-1 (`D-57`, `D-201`): Dateisystemklasse vor jedem Schreibzugriff prüfen.
         let fs_class = map_fs_class(classify_filesystem(&config.path));
+        // B-55c: `tmpfs` nie still als `Local`: ohne ausdrückliches Opt-in abgelehnt.
+        if matches!(fs_class, FsClass::OverlayFs) {
+            tracing::warn!("Datenverzeichnis liegt auf overlayfs: Dauerhaftigkeit unbelegt");
+        }
         if fs_class.is_rejected()
+            || (matches!(fs_class, FsClass::Tmpfs) && !config.allow_volatile_fs)
             || (config.reject_cow_fs && matches!(fs_class, FsClass::CowWithHint))
         {
             return Err(ContextraError::UnsupportedFilesystem { class: fs_class });

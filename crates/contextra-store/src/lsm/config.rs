@@ -74,6 +74,10 @@ pub struct LsmConfig {
     /// Lehnt Copy-on-Write-Dateisysteme (`btrfs`, `ZFS`) beim Öffnen fail-closed ab
     /// (`INV-ENOSPC-1`, `D-201`). Pflicht in `Micro`, `Edge` und `Regulated`.
     pub reject_cow_fs: bool,
+    /// Erlaubt `tmpfs`/`ramfs` als Datenverzeichnis (nur Tests, Entwicklung; `B-55c`).
+    ///
+    /// Vorgabe `false`: `fsync` ist dort wirkungslos, der Store wäre nicht dauerhaft.
+    pub allow_volatile_fs: bool,
 }
 
 /// Startup handling for SSTables that are absent from an otherwise valid manifest.
@@ -116,6 +120,7 @@ impl Default for LsmConfig {
             erase_reserve_bytes: 0,
             use_mmap: false,
             reject_cow_fs: false,
+            allow_volatile_fs: false,
         }
     }
 }

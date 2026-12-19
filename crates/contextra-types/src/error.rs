@@ -239,7 +239,7 @@ pub struct ModelMismatchDetail {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub enum FsClass {
-    /// Lokales POSIX-/NTFS-Dateisystem ohne CoW-Besonderheit (`ext4`, `xfs`, `ntfs`, `tmpfs`).
+    /// Lokales POSIX-/NTFS-Dateisystem ohne CoW-Besonderheit (`ext4`, `xfs`, `ntfs`).
     Local,
     /// Lokales Copy-on-Write-Dateisystem mit Hinweis (`btrfs`, `zfs`, `apfs`, `refs`).
     CowWithHint,
@@ -253,6 +253,13 @@ pub enum FsClass {
     FatExfat,
     /// Nicht klassifizierbares Dateisystem.
     Unknown,
+    /// Arbeitsspeicher-Dateisystem (`tmpfs`, `ramfs`): `fsync` ist wirkungslos, der Store wäre
+    /// nicht dauerhaft. Abgelehnt, außer die Konfiguration erlaubt flüchtige Ablage ausdrücklich.
+    Tmpfs,
+    /// `overlayfs`: Dauerhaftigkeit hängt vom unteren/oberen Dateisystem ab, wird zugelassen.
+    OverlayFs,
+    /// `virtiofs`: FUSE-Protokoll zum Host, `fsync`-Semantik hängt vom Host ab — abgelehnt.
+    VirtioFs,
 }
 
 impl FsClass {
@@ -261,7 +268,7 @@ impl FsClass {
     pub const fn is_rejected(self) -> bool {
         matches!(
             self,
-            Self::Network | Self::Fuse | Self::CloudSync | Self::FatExfat
+            Self::Network | Self::Fuse | Self::CloudSync | Self::FatExfat | Self::VirtioFs
         )
     }
 
