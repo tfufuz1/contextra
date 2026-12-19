@@ -47,6 +47,7 @@ impl ComputePoolConfig {
             .map(std::num::NonZeroUsize::get)
             .unwrap_or(1);
         match profile {
+            DeploymentProfile::Micro => Self::micro(),
             DeploymentProfile::Edge | DeploymentProfile::Regulated => {
                 let capped = cores.clamp(1, 2);
                 Self {
