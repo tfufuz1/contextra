@@ -61,11 +61,10 @@ pub trait StorageEngine: Send + Sync + 'static {
         })
     }
 
-    /// Retrieves a value by key tracked within transaction `tx_id` for SSI read-set validation.
+    /// Retrieves a value by key within transaction `tx_id`.
     ///
-    /// # ReadSet Tracking
-    /// Untracked: Default implementation delegates to [`StorageEngine::get`] and registriert KEINE Lesezugriffe im ReadSet.
-    /// Concrete SSI-enabled engines (e.g. `LsmStorage`) override this method to record keys in the transaction's `ReadSet`.
+    /// Default implementation delegates to [`StorageEngine::get`]. Es gibt kein
+    /// Lese-Tracking (SSI/`ReadSet` gestrichen, `D-201`).
     fn get_tracked<'a>(
         &'a self,
         _tx_id: TxId,
@@ -74,11 +73,10 @@ pub trait StorageEngine: Send + Sync + 'static {
         self.get(key)
     }
 
-    /// Retrieves a value by key at `seq` tracked within transaction `tx_id` for SSI read-set validation.
+    /// Retrieves a value by key at `seq` within transaction `tx_id`.
     ///
-    /// # ReadSet Tracking
-    /// Untracked: Default implementation delegates to [`StorageEngine::get_at_seq`] and registriert KEINE Lesezugriffe im ReadSet.
-    /// Concrete SSI-enabled engines (e.g. `LsmStorage`) override this method to record keys in the transaction's `ReadSet`.
+    /// Default implementation delegates to [`StorageEngine::get_at_seq`]. Kein
+    /// Lese-Tracking (`D-201`).
     fn get_at_seq_tracked<'a>(
         &'a self,
         _tx_id: TxId,
@@ -88,11 +86,10 @@ pub trait StorageEngine: Send + Sync + 'static {
         self.get_at_seq(key, seq)
     }
 
-    /// Scans a range of keys with given prefix tracked within transaction `tx_id` for SSI read-set validation.
+    /// Scans keys with the given prefix within transaction `tx_id`.
     ///
-    /// # ReadSet Tracking
-    /// Untracked: Default implementation delegates to [`StorageEngine::scan_prefix`] and registriert KEINE Lesezugriffe im ReadSet.
-    /// Concrete SSI-enabled engines (e.g. `LsmStorage`) override this method to record keys/prefixes in the transaction's `ReadSet`.
+    /// Default implementation delegates to [`StorageEngine::scan_prefix`]. Kein
+    /// Lese-Tracking (`D-201`).
     #[allow(clippy::type_complexity)]
     fn scan_prefix_tracked<'a>(
         &'a self,
@@ -102,7 +99,8 @@ pub trait StorageEngine: Send + Sync + 'static {
         self.scan_prefix(prefix)
     }
 
-    /// Returns `true` if this storage engine implementation actively tracks read-sets for SSI validation.
+    /// Fähigkeitsabfrage für Lese-Tracking. Seit `D-201` gibt es kein SSI; die
+    /// Methode bleibt bis `B-153` aus Kompatibilitätsgründen bestehen.
     ///
     /// Default implementation returns `false`.
     ///

@@ -201,6 +201,35 @@ pub trait Vfs: Send + Sync + 'static {
         )))
     }
 
+    /// Öffnet `path` für direkte I/O (`O_DIRECT`, `D-196`), ohne Seitencache.
+    ///
+    /// Default: [`std::io::ErrorKind::Unsupported`]. Aufrufer fallen dann auf
+    /// [`Vfs::open`] zurück. Optional; nur Adapter auf dem echten Dateisystem
+    /// überschreiben dies.
+    ///
+    /// # Fehler
+    /// Liefert [`ContextraError::Io`](crate::error::ContextraError::Io); im Default
+    /// mit `ErrorKind::Unsupported`.
+    ///
+    /// # Crash
+    /// Wie [`Vfs::open`]; keine implizite Datenpersistenz.
+    fn open_direct(&self, _path: &Path) -> Result<Box<dyn VfsFile>> {
+        Err(crate::ContextraError::Io(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "open_direct is not supported by default in this Vfs implementation",
+        )))
+    }
+
+    /// Hinweis: Seiten von `file` im Bereich `offset..offset+len` werden nicht mehr
+    /// gebraucht (`posix_fadvise(DONTNEED)`; `RWF_DONTCACHE` wo verfügbar).
+    ///
+    /// Reiner Hinweis ohne Fehlerpfad; Default ist ein No-Op.
+    fn advise_dontneed(&self, _file: &dyn VfsFile, _offset: u64, _len: u64) {}
+
+    /// Hinweis: `file` wird wahlfrei gelesen (`posix_fadvise(RANDOM)`), Vorlesen
+    /// ist unerwünscht. Reiner Hinweis; Default ist ein No-Op.
+    fn advise_random(&self, _file: &dyn VfsFile) {}
+
     /// Reads data from byte offset `offset` into `buf` for file at `path`.
     ///
     /// # Fehler
@@ -412,6 +441,18 @@ impl<T: Vfs + ?Sized> Vfs for Arc<T> {
 
     fn open(&self, path: &Path, opts: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
         (**self).open(path, opts)
+    }
+
+    fn open_direct(&self, path: &Path) -> Result<Box<dyn VfsFile>> {
+        (**self).open_direct(path)
+    }
+
+    fn advise_dontneed(&self, file: &dyn VfsFile, offset: u64, len: u64) {
+        (**self).advise_dontneed(file, offset, len)
+    }
+
+    fn advise_random(&self, file: &dyn VfsFile) {
+        (**self).advise_random(file)
     }
 
     fn read_at(&self, path: &Path, offset: u64, buf: &mut [u8]) -> Result<usize> {
