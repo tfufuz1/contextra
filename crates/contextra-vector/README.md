@@ -16,7 +16,7 @@ Der Baustein kann isoliert in beliebigen Rust-Systemen als eigenständige Vektor
 - **Status:** 🟡 Autarkie in Arbeit: `contextra-types`/`-sys` werden im Kern noch ungegatet genutzt (siehe Implementierungsspezifikation WP-1); `cargo check --no-default-features --features std` ist noch nicht grün.
 - **Sicherheits-Invariante:** `#![forbid(unsafe_code)]`
 - **Zero-Panic-Doktrin:** Kein `unwrap()`, `expect()`, `panic!` im Produktionscode.
-- **Abhängigkeiten (Produktion):** Reine Standard- und Third-Party-Bibliotheken (`ahash`, `parking_lot`, `thiserror`, `blake3`, `zeroize`, `roaring`). Interne Abhängigkeiten sind als optional deklariert, im Kern aber noch nicht vollständig hinter `ports-compat` gekapselt (WP-1).
+- **Abhängigkeiten (Produktion):** Reine Standard- und Third-Party-Bibliotheken (`ahash`, `parking_lot`, `thiserror`, `blake3`, `zeroize`, `roaring`).
 
 ## Features
 

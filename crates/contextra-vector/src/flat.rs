@@ -22,6 +22,7 @@ use roaring::RoaringBitmap;
 
 use crate::distance::{compute_distance_trusted, try_dot_product_u8, validate_for_metric};
 use crate::error::{Result, VectorError};
+use crate::stop::{StopFn, StopGate};
 use crate::types::{ChunkSlot, DistanceMetric};
 
 /// Slots je Seite. Eine Seite ist die Einheit für Copy-on-Write: ein Snapshot teilt alle Seiten,
@@ -143,6 +144,21 @@ fn sq8_distance(metric: DistanceMetric, q: &Query, code: &[u8], x: Sq8Params) ->
 pub struct FlatScratch {
     query: Query,
     heap: BinaryHeap<HeapCandidate>,
+    /// Letzte Suche wurde kooperativ abgebrochen (`B-45d`); Ergebnis ist ein Teilergebnis.
+    stopped: bool,
+}
+
+impl FlatScratch {
+    #[inline]
+    pub(crate) fn set_stopped(&mut self, v: bool) {
+        self.stopped = v;
+    }
+
+    /// `true`, wenn die letzte Suche mit diesem Scratch wegen `should_stop` vorzeitig endete.
+    #[inline]
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
 }
 
 /// Eine Seite fester Größe: SQ8-Codes und `f32`-Rohvektoren für `PAGE_SLOTS` aufeinanderfolgende Slots.
@@ -433,7 +449,27 @@ impl FlatIndex {
         scratch: &mut FlatScratch,
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
+        self.search_range_stoppable_into(query, k, allowed, min_slot, None, scratch, out)
+    }
+
+    /// Wie [`Self::search_range_into`] mit kooperativem Abbruch (`B-45d`).
+    ///
+    /// Alle `DEADLINE_CHECK_STRIDE` bewerteten Kandidaten wird `stop` gefragt. Bei Abbruch
+    /// werden die bis dahin gesammelten Kandidaten normal `f32`-nachbewertet und sortiert
+    /// (Teilergebnis, nie Fehler); `scratch.stopped()` kennzeichnet es.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn search_range_stoppable_into(
+        &self,
+        query: &[f32],
+        k: usize,
+        allowed: &RoaringBitmap,
+        min_slot: u32,
+        stop: Option<StopFn<'_>>,
+        scratch: &mut FlatScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
         out.clear();
+        scratch.stopped = false;
         self.check_dimension(query)?;
         validate_for_metric(self.metric, query)?;
 
@@ -441,7 +477,12 @@ impl FlatIndex {
             return Ok(());
         }
 
-        let FlatScratch { query: q, heap } = scratch;
+        let FlatScratch {
+            query: q,
+            heap,
+            stopped,
+        } = scratch;
+        let mut gate = StopGate::new(stop);
         q.prepare(query);
         let rescore_k = k.saturating_mul(2).max(64);
         heap.clear();
@@ -449,12 +490,12 @@ impl FlatIndex {
 
         let metric = self.metric;
         let dim = self.dimension;
-        let mut push_candidate = |slot: u32, page: &Page, off: usize| -> Result<()> {
+        let mut push_candidate = |slot: u32, page: &Page, off: usize| -> Result<bool> {
             let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
-                return Ok(());
+                return Ok(false);
             };
             let Some(&params) = page.params.get(off) else {
-                return Ok(());
+                return Ok(false);
             };
             let cand = HeapCandidate {
                 distance: sq8_distance(metric, q, code, params)?,
@@ -468,9 +509,10 @@ impl FlatIndex {
                     heap.push(cand);
                 }
             }
-            Ok(())
+            Ok(gate.tick())
         };
 
+        let mut halted = false;
         let range_count = allowed.range_cardinality(min_slot..self.next_slot);
         if range_count == 0 {
             return Ok(());
@@ -478,7 +520,10 @@ impl FlatIndex {
         if range_count <= u64::try_from(self.pages.len()).unwrap_or(u64::MAX) {
             for slot in allowed.range(min_slot..self.next_slot) {
                 if let Some((page, off)) = self.page_of(slot) {
-                    push_candidate(slot, page, off)?;
+                    if push_candidate(slot, page, off)? {
+                        halted = true;
+                        break;
+                    }
                 }
             }
         } else {
@@ -515,12 +560,17 @@ impl FlatIndex {
                     if slot < min_slot {
                         continue;
                     }
-                    if all_allowed || allowed.contains(slot) {
-                        push_candidate(slot, page, off)?;
+                    if (all_allowed || allowed.contains(slot)) && push_candidate(slot, page, off)? {
+                        halted = true;
+                        break;
                     }
+                }
+                if halted {
+                    break;
                 }
             }
         }
+        *stopped = halted;
 
         out.reserve(heap.len());
         for cand in heap.drain() {

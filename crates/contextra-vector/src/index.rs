@@ -232,6 +232,8 @@ pub struct SearchRequest<'a> {
     pub allowed: &'a RoaringBitmap,
     /// Optionales `ef_search` für den HNSW-Anteil.
     pub ef: Option<usize>,
+    /// Kooperativer Abbruch (`B-45d`): alle `DEADLINE_CHECK_STRIDE` Kandidaten geprüft.
+    pub should_stop: Option<crate::stop::StopFn<'a>>,
 }
 
 impl<'a> SearchRequest<'a> {
@@ -243,7 +245,15 @@ impl<'a> SearchRequest<'a> {
             k,
             allowed,
             ef: None,
+            should_stop: None,
         }
+    }
+
+    /// Setzt die Abbruchprüfung (`B-45d`); bei `true` kommt das bisherige Teilergebnis zurück.
+    #[inline]
+    pub fn with_should_stop(mut self, f: &'a dyn Fn() -> bool) -> Self {
+        self.should_stop = Some(crate::stop::StopFn(f));
+        self
     }
 
     /// Setzt ein explizites `ef_search` für den HNSW-Beschleuniger; effektiv gilt `max(ef, 2·k)`.
@@ -254,8 +264,8 @@ impl<'a> SearchRequest<'a> {
     }
 }
 
-/// Untergrenze für `ef_search` bei Kandidatensuchen, deren Treffer danach fusioniert werden (`D-208`, `B-358`).
-pub const RECALL_EF_FLOOR: usize = 128;
+/// Untergrenze für `ef_search` bei fusionierten Kandidatensuchen (`D-208`, `B-358`); einzige Definition in `contextra-types` (`R-14`).
+pub use contextra_types::RECALL_EF_FLOOR;
 
 /// Standard-Zielrecall für die Selbstkalibrierung von `ef` (`E-7`, `VEC-WP-61`).
 pub const DEFAULT_TARGET_RECALL: f32 = 0.98;
@@ -384,6 +394,15 @@ pub struct SearchScratch {
     tail_hits: Vec<(ChunkSlot, f32)>,
 }
 
+impl SearchScratch {
+    /// `true`, wenn die letzte Suche wegen `should_stop` vorzeitig endete (`B-45d`): das
+    /// Ergebnis ist dann ein gültiges Teilergebnis, kein vollständiges.
+    #[inline]
+    pub fn stopped(&self) -> bool {
+        self.flat.stopped() || self.hnsw.stopped()
+    }
+}
+
 /// Ergebnisvertrag (`VEC-WP-24`): gleiche Ablehnung auf allen Suchpfaden, unabhängig vom
 /// Inhalt von `allowed`.
 fn validate_request(req: &SearchRequest<'_>) -> Result<()> {
@@ -476,6 +495,8 @@ impl View {
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
         out.clear();
+        scratch.flat.set_stopped(false);
+        scratch.hnsw.reset_stopped();
         validate_request(req)?;
         let Some(ref flat) = self.flat else {
             return Ok(());
@@ -496,19 +517,40 @@ impl View {
                 hnsw
             }
             _ => {
-                return flat.search_into(req.query, req.k, req.allowed, &mut scratch.flat, out);
+                return flat.search_range_stoppable_into(
+                    req.query,
+                    req.k,
+                    req.allowed,
+                    0,
+                    req.should_stop,
+                    &mut scratch.flat,
+                    out,
+                );
             }
         };
 
         let hnsw_allowed_len = req.allowed.range_cardinality(0..self.covered);
         if hnsw_allowed_len > 0 {
             hnsw.search_allowed_prefix_into(req, self.covered, &mut scratch.hnsw, out)?;
+            if scratch.hnsw.stopped() {
+                // Teilergebnis (`B-45d`): kein Fallback, kein Tail; nach Distanz sortiert.
+                scratch.flat.set_stopped(true);
+                return Ok(());
+            }
             let expected = usize::try_from(hnsw_allowed_len)
                 .unwrap_or(usize::MAX)
                 .min(req.k);
             if out.len() < expected {
                 self.acorn_fallbacks.fetch_add(1, Ordering::Relaxed);
-                return flat.search_into(req.query, req.k, req.allowed, &mut scratch.flat, out);
+                return flat.search_range_stoppable_into(
+                    req.query,
+                    req.k,
+                    req.allowed,
+                    0,
+                    req.should_stop,
+                    &mut scratch.flat,
+                    out,
+                );
             }
         }
 
@@ -517,11 +559,12 @@ impl View {
             .range_cardinality(self.covered..flat.next_slot())
             > 0
         {
-            flat.search_range_into(
+            flat.search_range_stoppable_into(
                 req.query,
                 req.k,
                 req.allowed,
                 self.covered,
+                req.should_stop,
                 &mut scratch.flat,
                 &mut scratch.tail_hits,
             )?;

@@ -41,6 +41,7 @@ pub mod quantize;
 #[cfg(feature = "rabitq")]
 pub mod quantize_rabitq;
 pub mod scan;
+pub mod stop;
 
 pub mod acorn;
 
@@ -57,6 +58,7 @@ pub use persistence::{HnswHeader, HnswHeaderFields, MmapIndex};
 pub use quantize::ScalarQuantizer;
 /// Von `SearchRequest::allowed` verlangter Bitmap-Typ; Aufrufer brauchen so keine eigene `roaring`-Kante.
 pub use roaring::RoaringBitmap;
+pub use stop::{StopFn, DEADLINE_CHECK_STRIDE};
 pub use types::{
     layer_rng, ChunkSlot, Clock, DistanceMetric, MetricsSink, Rng, SeededRng, SlotHit,
 };

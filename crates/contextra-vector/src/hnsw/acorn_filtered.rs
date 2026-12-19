@@ -10,6 +10,7 @@ use std::collections::BinaryHeap;
 use std::sync::atomic::Ordering;
 
 use crate::error::Result;
+use crate::stop::{StopFn, StopGate};
 use crate::types::ChunkSlot;
 
 use super::batch::SearchContext;
@@ -70,6 +71,21 @@ pub(crate) struct HnswScratch {
     neighbors: Vec<u32>,
     hop2_neighbors: Vec<u32>,
     query_sq8: Vec<u8>,
+    /// Letzte Suche endete kooperativ vorzeitig (`B-45d`).
+    stopped: bool,
+}
+
+impl HnswScratch {
+    /// `true`, wenn die letzte Suche wegen `should_stop` ein Teilergebnis lieferte.
+    #[inline]
+    pub(crate) fn reset_stopped(&mut self) {
+        self.stopped = false;
+    }
+
+    #[inline]
+    pub(crate) fn stopped(&self) -> bool {
+        self.stopped
+    }
 }
 
 /// Treffer der Ergebnismenge; Max-Heap über `(distance, slot)`.
@@ -206,21 +222,24 @@ impl HnswIndex {
     ) -> Result<Vec<(ChunkSlot, f32)>> {
         let mut scratch = HnswScratch::default();
         let mut out = Vec::new();
-        self.search_acorn_into(query, k, ef, predicate, &mut scratch, &mut out)?;
+        self.search_acorn_into(query, k, ef, predicate, None, &mut scratch, &mut out)?;
         Ok(out)
     }
 
     /// Wie [`Self::search_acorn`], schreibt nach `out` und nutzt `scratch` wieder (`VEC-WP-23`).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn search_acorn_into(
         &self,
         query: &[f32],
         k: usize,
         ef: usize,
         predicate: &dyn Fn(ChunkSlot) -> bool,
+        stop: Option<StopFn<'_>>,
         scratch: &mut HnswScratch,
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
         out.clear();
+        scratch.stopped = false;
         if k == 0 {
             return Ok(());
         }
@@ -264,7 +283,9 @@ impl HnswIndex {
             neighbors,
             hop2_neighbors,
             query_sq8,
+            stopped,
         } = scratch;
+        let mut gate = StopGate::new(stop);
         let query_q = use_sq8.then_some(query_sq8.as_slice());
         visited.reset(total_nodes);
         candidates.clear();
@@ -288,7 +309,7 @@ impl HnswIndex {
             }
         }
 
-        while let Some(Reverse(current)) = candidates.pop() {
+        'search: while let Some(Reverse(current)) = candidates.pop() {
             if results.len() >= ef
                 && results
                     .peek()
@@ -305,6 +326,10 @@ impl HnswIndex {
                 let n = n as usize;
                 if !visited.insert(n) {
                     continue;
+                }
+                // Feste Kandidatenzahl statt Uhr (`INV-SEARCH-3`): jeder besuchte Knoten zählt.
+                if gate.tick() {
+                    break;
                 }
                 if let Some(slot) = core.admit(n, &ctx, deleted, predicate)? {
                     expansion.push((n, slot));
@@ -330,6 +355,9 @@ impl HnswIndex {
             }
 
             for &(idx, slot) in expansion.iter() {
+                if gate.tick() {
+                    break;
+                }
                 let distance = core.resolve_dist(idx, query, query_q, &ctx)?;
                 let better =
                     results.len() < ef || results.peek().is_some_and(|w| distance < w.distance);
@@ -348,7 +376,11 @@ impl HnswIndex {
                     }
                 }
             }
+            if gate.stopped() {
+                break 'search;
+            }
         }
+        *stopped = gate.stopped();
 
         out.reserve(results.len());
         for h in results.drain() {
