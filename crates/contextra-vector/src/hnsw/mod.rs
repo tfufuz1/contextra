@@ -15,8 +15,8 @@
 //!
 //! Invariante: Kein Lock-Guard darf über I/O oder `.await`-Grenzen gehalten werden.
 
-#[cfg(test)]
-pub(crate) mod adaptive_ef;
+#[cfg(any(test, feature = "adaptive-ef"))]
+pub mod adaptive_ef;
 pub(crate) mod arena;
 pub(crate) mod clock;
 pub mod sq8_bias;

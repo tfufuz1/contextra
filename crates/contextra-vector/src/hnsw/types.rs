@@ -127,7 +127,7 @@ pub struct HnswHotCore {
     pub ram_entry_point: AtomicU32,
     pub max_layer: AtomicU64,
     pub ml: f64,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "adaptive-ef"))]
     pub deleted_count: AtomicU64,
     pub write_mutex: Mutex<()>,
     #[cfg(test)]
@@ -281,7 +281,7 @@ impl HnswIndex {
                     ram_entry_point: AtomicU32::new(SENTINEL_NO_ENTRY_POINT),
                     max_layer: AtomicU64::new(0),
                     ml,
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "adaptive-ef"))]
                     deleted_count: AtomicU64::new(0),
                     write_mutex: Mutex::new(()),
                     #[cfg(test)]
@@ -377,7 +377,7 @@ impl HnswIndex {
                     ram_entry_point: AtomicU32::new(SENTINEL_NO_ENTRY_POINT),
                     max_layer: AtomicU64::new(0),
                     ml,
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "adaptive-ef"))]
                     deleted_count: AtomicU64::new(0),
                     write_mutex: Mutex::new(()),
                     #[cfg(test)]

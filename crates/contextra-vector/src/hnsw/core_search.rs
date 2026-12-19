@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use roaring::RoaringTreemap;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "adaptive-ef"))]
 use super::adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfStats};
 use super::arena::BacklinkTable;
 use super::batch::{PreparedInsert, SearchContext};
@@ -13,7 +13,7 @@ use super::types::{Candidate, HnswIndex, HnswIndexCore};
 use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::ChunkSlot;
-#[cfg(test)]
+#[cfg(any(test, feature = "adaptive-ef"))]
 use crate::types::SlotHit;
 
 /// Anfragevektor für [`HnswIndexCore::traverse`]: Rohwerte und optional die SQ8-Codes derselben Anfrage.
@@ -134,10 +134,10 @@ impl HnswIndexCore {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "adaptive-ef"))]
 impl HnswIndex {
     /// Performs an adaptive search (Ada-ef) with custom document filter predicate.
-    pub(crate) fn search_adaptive_filtered(
+    pub fn search_adaptive_filtered(
         &self,
         query: &[f32],
         k: usize,
@@ -149,7 +149,7 @@ impl HnswIndex {
     }
 
     /// Performs an adaptive search (Ada-ef) returning scored documents along with execution statistics.
-    pub(crate) fn search_adaptive_with_stats(
+    pub fn search_adaptive_with_stats(
         &self,
         query: &[f32],
         k: usize,

@@ -66,7 +66,7 @@ impl ReadView<'_> {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "adaptive-ef"))]
     pub(super) fn nodes(&self) -> &[HnswNode] {
         &self.nodes
     }
@@ -75,7 +75,7 @@ impl ReadView<'_> {
         &self.deleted
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "adaptive-ef"))]
     pub(super) fn mmap_node_count(&self) -> usize {
         self.mmap_node_count
     }
@@ -89,7 +89,7 @@ impl ReadView<'_> {
     }
 
     /// Global and RAM entry point; falls back to the first live node and publishes it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "adaptive-ef"))]
     pub(super) fn entry_points(&self) -> Vec<usize> {
         let mut ep = Vec::new();
         self.entry_points_into(&mut ep);

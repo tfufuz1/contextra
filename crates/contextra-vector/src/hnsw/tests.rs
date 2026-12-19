@@ -793,3 +793,76 @@ fn filtered_sq8_recall_within_f32_minus_0005() {
         "sq8 recall {recall_sq8:.4} < f32 recall {recall_f32:.4} - 0.005"
     );
 }
+
+fn adaptive_index(n: u32) -> HnswIndex {
+    let index = HnswIndex::try_new(test_config(4)).expect("index");
+    for i in 0..n {
+        let f = i as f32;
+        index
+            .insert_sync(
+                ChunkSlot(i),
+                &[
+                    (f * 0.37).sin(),
+                    (f * 0.11).cos(),
+                    (f * 0.73).sin(),
+                    f / 400.0,
+                ],
+            )
+            .expect("insert");
+    }
+    index
+}
+
+#[test]
+fn test_adaptive_search_matches_fixed_ef_top_k() {
+    let index = adaptive_index(400);
+    let q = [0.2_f32, 0.9, -0.3, 0.5];
+    let policy = crate::hnsw::adaptive_ef::AdaptiveEfPolicy::default();
+    let (hits, stats) = index
+        .search_adaptive_with_stats(&q, 10, &policy, None)
+        .expect("adaptiv");
+    let fixed = index.search_for_test(&q, 10).expect("fest");
+    assert_eq!(hits.len(), 10);
+    let fixed_ids: Vec<_> = fixed.iter().map(|h| h.0).collect();
+    let overlap = hits
+        .iter()
+        .filter(|h| fixed_ids.contains(&h.doc_id))
+        .count();
+    assert!(overlap >= 9, "Überlappung {overlap}/10 zu gering");
+    assert!(stats.rounds >= 1);
+    assert!(stats.final_ef >= policy.min_ef && stats.final_ef <= policy.max_ef);
+    // Determinismus: gleicher Aufruf, gleiches Ergebnis.
+    let (again, stats2) = index
+        .search_adaptive_with_stats(&q, 10, &policy, None)
+        .expect("adaptiv");
+    assert_eq!(stats, stats2);
+    assert_eq!(
+        hits.iter().map(|h| h.doc_id).collect::<Vec<_>>(),
+        again.iter().map(|h| h.doc_id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn test_adaptive_search_respects_filter() {
+    let index = adaptive_index(200);
+    let policy = crate::hnsw::adaptive_ef::AdaptiveEfPolicy::default();
+    let even = |s: ChunkSlot| s.0 % 2 == 0;
+    let hits = index
+        .search_adaptive_filtered(&[0.2, 0.9, -0.3, 0.5], 5, &policy, Some(&even))
+        .expect("adaptiv");
+    assert!(!hits.is_empty());
+    assert!(hits.iter().all(|h| h.doc_id.0 % 2 == 0));
+}
+
+#[test]
+fn test_adaptive_search_rejects_invalid_policy() {
+    let index = adaptive_index(10);
+    let policy = crate::hnsw::adaptive_ef::AdaptiveEfPolicy {
+        growth_factor: 1.0,
+        ..Default::default()
+    };
+    let err = index
+        .search_adaptive_with_stats(&[0.0; 4], 3, &policy, None)
+        .err();
+    assert!(matches!(err, Some(VectorError::InvalidInput(_))), "{err:?}");
+}

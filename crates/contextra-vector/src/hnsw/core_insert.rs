@@ -510,7 +510,7 @@ impl HnswIndexCore {
         self.apply_insert(prepared, tx_id)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "adaptive-ef"))]
     pub(crate) fn connectivity_score(&self) -> f64 {
         let deleted = self.hot.deleted_count.load(Ordering::SeqCst);
         let mmap_count = self
@@ -524,6 +524,6 @@ impl HnswIndexCore {
         if total == 0 {
             return 1.0;
         }
-        (1.0 - deleted as f64 / total as f64).max(0.0)
+        (1.0_f64 - deleted as f64 / total as f64).max(0.0)
     }
 }
