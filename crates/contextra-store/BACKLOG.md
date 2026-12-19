@@ -41,6 +41,7 @@ Zu den startbaren Einträgen (`B-542`, `B-545` bis `B-549`, `B-528`) steht die a
 | `B-538` | P3 | Latest-Value-Register: letzter Wert je Register ohne Verlauf, Teil des Checkpoints, Lesen ohne Plattenzugriff. | `B-532` | `D-207` | Soll |
 | `B-53h` | P4 | `API.md` ist veraltet: entfernen und auf Rustdoc verweisen, sobald der neue Kern aktiv ist. | `B-537` | `D-119` | Statisch geprüft |
 | `B-548` | P1 | `D-109`-Gate rot: `lsm/reserve.rs:82` ruft `file.sync_all()` außerhalb `contextra-sys` (`arch d109_kein_sync_all_ausserhalb_sys`). Roter Test: `cargo test -p contextra-arch-tests --test arch d109`. Fix: Sync über einen Port in `contextra-sys` bzw. `AppendFile` führen, Gate nicht lockern. | — | `D-109`, `B-540` | Verifiziert |
+| `B-55c` | P1 | Löschpfad und I/O-Fehler härten (Deep-Research-Audit, am Code belegt): Quarantänefrist nur im RAM, `sync_dir`-Fehler nur gewarnt, `write_atomic` nach `rename`, `PendingDelete`-Retry ohne Backoff, Recovery-`sync_dir` ohne Zähler. Siehe Abschnitt `B-55c`. | — | `D-01`, `D-209` | Verifiziert |
 
 ## Abhängig vom Ergebnis der Abnahme
 
@@ -186,6 +187,27 @@ Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungssch
 **Abnahme.** `cargo test -p contextra-store --features fault-injection --test fault --locked` grün; kein `ErasureError::Io(` mehr in `erasure/pending.rs`; `scale-100k` meldet im Abbruchfall Stufe und `errno`.
 
 **Fallstricke.** Keine Pfadnamen und keine Schlüsselbytes in den Fehler (`R-6`, 0 PII). `ErasureError::Io` nicht entfernen, solange andere Module es nutzen — erst ergänzen, dann umstellen (`D-194`).
+
+### `B-55c` — Löschpfad und I/O-Fehler härten (Befund-Korrekturen der Abnahme)
+
+**Befund (am Code belegt, Deep-Research-Audit, Stand `b8a03fcca`).**
+1. `erasure/mod.rs:297` `quarantine_first_seen` liegt nur im RAM und nutzt `clock.now_unix_nanos()` (Z. 1922, 1942); die Frist startet nach Neustart neu.
+2. `erasure/mod.rs:1877–1912` `discard_quarantine` loggt einen `sync_dir`-Fehler nur (`tracing::warn!`) und meldet `Ok`; `scan_and_prune_quarantine` (Z. 1915–1957) ruft nach `remove_file` kein `sync_dir` auf.
+3. `io_seam/real_fs.rs:96–104` `write_atomic_with` und `io_seam.rs:85–93` `copy_durable_blocking` geben nach erfolgreichem `rename` einen `sync_dir`-Fehler undifferenziert zurück (Aufrufer kann „Datei ersetzt, Namensdauer unbekannt“ nicht erkennen).
+4. `erasure/pending.rs:308–337`: Nach `retry_limit` wird nur geloggt, `notify_one()` feuert unbegrenzt ohne Backoff weiter.
+5. `lsm/recovery.rs:117–119` `remove_stale_wal_segments`: `sync_dir`-Fehler nur `warn!`, kein Zähler im `OpenReport`.
+6. `io_seam/append_file.rs:120–126` `rollback_error` und `:110–118` `truncate_durable` vergiften den Dateideskriptor nur bei Fehlschlag von `set_len`/`sync_data`; nach einem `EIO` kann ein später erfolgreiches `sync_data` Schreibfehler verdecken (fsyncgate).
+7. `lsm/recovery.rs:306–309`: Eltern-`sync_dir` existiert, aber nicht für von `create_dir_all` neu angelegte Zwischenverzeichnisse; bei relativen Pfaden ist `parent()` `Some("")` statt `"."`.
+
+**Ziel.** Kein Erfolg vor Dauerhaftigkeit: Fehler beim Namenssync sind sichtbar (Zähler, Fehlerklasse), Fristen überleben den Neustart, Retries haben Backoff und Obergrenze.
+
+**Umsetzung.** (1) Quarantäne-Erstzeitpunkt dauerhaft ablegen (BootClock-fähig) oder konservativ beim Start neu setzen und dokumentieren. (2) `sync_dir` nach `remove_file` und Fehler fail-closed (`Quarantäne bleibt`, Zähler). (3) Eigene Ergebnisklasse „ersetzt, Sync offen“. (4) Exponentielles Backoff, Obergrenze. (5) Zähler im `OpenReport` (nur Ende anhängen). (6) Deskriptor nach `EIO` sofort vergiften. (7) Zwischenverzeichnisse bis zur Wurzel syncen, `parent_dir` normalisieren.
+
+**Roter Test zuerst.** Je Punkt ein `CrashVfs`-Test mit injiziertem `sync_dir`-Fehler (`--features fault-injection`).
+
+**Abnahme.** `cargo test -p contextra-store --features fault-injection --test fault --locked` grün, Zero-Panic-Clippy grün. Nur Format 8, kein Vorgriff auf Format 9; Grundlage der Format-9S-Gegenstücke ist `D-209`.
+
+**Fallstricke.** Punkt 6 prüfen, ob ein Poisonen zusätzliche Fehlerpfade im `CommitHandle` erzeugt. Zahlen des Audits (`N-01`: 77.596 / 311.068 / 1.244.956 Schlüssel je KeyRun, 64 B je Eintrag) gelten für 9S und sind in `B-543` zu übernehmen, nicht hier.
 
 ## Wissen für Änderungen
 

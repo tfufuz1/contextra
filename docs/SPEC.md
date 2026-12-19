@@ -1,6 +1,6 @@
 # Contextra – Master-Spezifikation (v10.1 — Unified Dual-Purpose Core)
 
-*Stand: 2026-12-18 · Code-Basis: `HEAD 6a0c70380` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 22, aktiv `D-180` bis `D-209`)*
+*Stand: 2026-12-18 · Code-Basis: `HEAD b8a03fcca` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 22, aktiv `D-180` bis `D-209`)*
 
 *Neu in v10.1 (`D-208`): Konsolidierung des 8,5-h-End-to-End-Laufs (17.12.2026) und der Tiefenanalysen (`P01`–`P20`). Korrigiert die Vektor-RAM-Rechnung in §5.7 (56,5 MiB real für 100k×384d SQ8+HNSW statt 36,6 MiB), ergänzt Cross-ISA-Determinismus (`i32` + FMA-freies `f64`), ARM64-NEON-/AVX2-Batch-Kerne, segmentiertes HNSW (`calibrate_ef()`, `RECALL_EF_FLOOR = 128`), `ViewSlot`-Cutover-Isolation, atomare `CreateCollection`+`BindFingerprint`, `ErasureIoStage`, `EntityId(NonZeroU64)`, 128-B-`CachePadded`-`BlockCache`, `O_DIRECT|RWF_DSYNC`/`RWF_DONTCACHE`, `FusionMode::Convex`, kommerzielle Embedding-Lizenz-Policy (keine CC-BY-NC-Modelle), selektives `mlock`-Pinning (`≤ 512 KiB`), `PREEMPT_RT`-Jitter-Gates sowie verbindliche Benchmark-Messhygiene.*
 
@@ -240,7 +240,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 
 ### 5.1 Ist-Stand am HEAD (`STORE_FORMAT = 8`, Verifiziert / Statisch geprüft)
 
-- **Schreibweg:** `LsmStorage::submit_commit` schreibt je Commit einen `MFW5`-Frame, sichert Gruppen mit einem `fdatasync` und wendet sie auf MemTable und Engine-Sichten an. Am `HEAD 6a0c70380` umgesetzt (`D-208`): `WAL_ZERO_BUF_BYTES = 4 KiB` (vermeidet die ~16×-Large-Folio-Verzerrung auf Linux ≥ 6.16) + Hintergrund-Pre-Warming für Segmentrotation (`9f7752f15`), `EraseReserve::fill()` via `fallocate(0)` statt synchroner 128-MiB-Nullung (`427667c71`), 128-B-`CachePadded`-Shards für `BlockCache` und `BudgetLedger` (`9af012a9d`), PII-freies `ErasureIoStage` + `flush_mutex`-Synchronisation (`3c768ac10`) sowie der HNSW-Klippen-Fix `search_into >=` / `RECALL_EF_FLOOR = 128` / `calibrate_ef` (`c04fc47a4`).
+- **Schreibweg:** `LsmStorage::submit_commit` schreibt je Commit einen `MFW5`-Frame, sichert Gruppen mit einem `fdatasync` und wendet sie auf MemTable und Engine-Sichten an. Am `HEAD b8a03fcca` umgesetzt (`D-208`): `WAL_ZERO_BUF_BYTES = 4 KiB` (vermeidet die ~16×-Large-Folio-Verzerrung auf Linux ≥ 6.16) + Hintergrund-Pre-Warming für Segmentrotation (`9f7752f15`), `EraseReserve::fill()` via `fallocate(0)` statt synchroner 128-MiB-Nullung (`427667c71`), 128-B-`CachePadded`-Shards für `BlockCache` und `BudgetLedger` (`9af012a9d`), PII-freies `ErasureIoStage` + `flush_mutex`-Synchronisation (`3c768ac10`) sowie der HNSW-Klippen-Fix `search_into >=` / `RECALL_EF_FLOOR = 128` / `calibrate_ef` (`c04fc47a4`).
 - **Ablage:** Inhalte liegen doppelt vor, als SSTable V5 und als `CSG2`-Segment. Das Manifest (Magic `CMAN`, lesbare Altform `MFMN`) verweist auf beide.
 - **Vorgaben im Code:** `use_mmap = false`, `S3FifoCacheBackend`, `WalTailPolicy::Quarantine`, `erase_reserve_bytes = 0`, `reject_cow_fs = false`. `SstableReader` nutzt noch kein `O_DIRECT` (`B-546`, Double Buffering). Eine Dateigrößen-Kappe gibt es nicht.
 - **Bekannte Schwächen:** Das Manifest kann auf eine fehlende Datei zeigen (`D-207` Abschnitt 2.4, früher `B-511`); Segmente sind nach einem Absturz nur nutzbar, wenn sie auf dem letzten Stand sind; reale Format-8-Geräte-WA bei `grp = 1` liegt durch Prezero + Doppelflush bei ~6,0–6,1× (`D-208`).
@@ -267,7 +267,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 | `log-<id>.cseg` | Segmentkopf und Frames; Art „Log“ oder „umgelagert“ | BLAKE3-128-Kette über `store_id`, `segment_id`, Offset und Inhalt |
 | `idx-<id>.cseg` | Schlüssellauf oder Index-Cache | Prüfsumme oder AEAD je 4-KiB-Block |
 | `keys/` | `keys.hdr`, `subjects.kdb` mit zwei Plätzen | AEAD, Epochen-Schlüssel |
-| `RESERVE`, `LOCK` | Platzreserve, Verzeichnissperre | – |
+| `RESERVE`, `.dirlock` | Platzreserve, Verzeichnissperre | – |
 
 - **Frame:** 64-Byte-Kopf, Records, 16-Byte-Kette. Die Kette bindet den Kopf und die `XXH3-64`-Werte der enthaltenen Records, nicht deren Rumpfbytes (`D-209`): Der Ein-Schreiber-Commit-Thread rechnet damit keinen Durchlauf mehr über die Nutzbytes. Der Kopf trägt `durable_seq`, die höchste beim Schreiben bereits bestätigte `CommitSeq`. Eine Gruppe endet an einer 4-KiB-Grenze; bestätigte Seiten werden nie überschrieben (`INV-LOG-1`).
 - **Record:** Einheit des Lesens und Verschlüsselns. Der 104-Byte-Kopf nennt `CommitSeq`, Collection, Generation, `subject_id`, Quelle, `dek_id`, Boot-Epoche (`u64`), Boot-Zeit, `index_key_hash` (`BLAKE3-128`), `XXH3-64` (Seed `store_id`, **adressunabhängig**, daher vom Aufrufer vorberechenbar und bei Umlagerung unverändert übertragbar, `D-209`) und in Art-2-Segmenten den keyed `BLAKE3-128`-Record-MAC (`M_rec`, adressgebunden). Fachfelder wie Vertrauen oder Gültigkeitszeit bleiben `_ctx.`-Metadaten.
