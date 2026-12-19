@@ -211,4 +211,4 @@ Alles Folgende beschreibt den **alten Kern** (Format 8) und entfällt mit `B-537
 
 ### Übergabe aus `contextra-types` (`c49b6d543`, Zuständigkeit ST-A/`B-547`)
 
-- `segments.rs:13` `DEFAULT_ERASE_RESERVE_BYTES = 2 * DEFAULT_MAX_REWRITE_FILE_BYTES` an `contextra_types::ERASE_RESERVE_MIN_*` (Micro/Edge/Base = 20/72/264 MiB, INV-ENOSPC-1) koppeln; Abweichungen der Konstanten an ST-A melden.
+- **Erledigt (Statisch geprüft, Test nach dem Code, nicht gelaufen: `iso.sh` lehnte wegen 957 MiB freiem RAM ab):** `segments.rs` `DEFAULT_ERASE_RESERVE_BYTES = ERASE_RESERVE_MIN_BASE` (264 MiB, vorher 128 MiB und damit unter `INV-ENOSPC-1`), neu `erase_reserve_min_bytes(DeploymentProfile)` (Micro/Edge/Base = 20/72/264 MiB), Tests `segments::reserve_tests`. Offen: Aufruf `tools/cc/iso.sh cargo test -p contextra-store --locked --lib -- segments::reserve_tests`; profilabhängige Auswahl im Builder (`contextra`, kein Profilfeld) und in `lsm/recovery.rs` (`reserve.bytes() == 0`-Fallback nutzt weiter den Standardwert); Abweichungen der Konstanten an ST-A melden.
