@@ -25,6 +25,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Erledigt in `-types`:** `DeploymentProfile::Micro`, `RetentionClass` (`LegalHold { reason_id: u64 }`), `StepFloor` an `access_count >= 50` gekoppelt, `src/constants.rs` (alle Konstanten aus `SPEC` Anhang A, `ERASE_RESERVE_MIN` = `20/72/264 MiB`, `MAX_LOCKED_VAULT_BYTES`, `INV-ENOSPC-1` als Const-Assert).
 - **Offen (fremde Crates, Übergabe an `B-547`):** `EraseStage::Restricted` liegt in `contextra-engine/src/erasure/mod.rs:45` (Folgen: `contextra/src/erase.rs`, `contextra-mcp/src/tools_erase.rs:63-68` exhaustives Match). Doppeldefinitionen ablösen und auf `contextra_types::constants` verweisen: `contextra-vector/src/index.rs:258` (`RECALL_EF_FLOOR`), `contextra-store/src/segments.rs:13` (`DEFAULT_ERASE_RESERVE_BYTES`), `contextra-engine/src/collection/mod.rs:124` (`MAX_RECORD_BYTES`).
 - **Abnahme.** `rg 'ERASE_RESERVE_MIN|RECALL_EF_FLOOR' crates` zeigt je Konstante genau eine Definition.
+- **Übergabe `B-202` (`contextra-sys`).** `MAX_LOCKED_VAULT_BYTES` ist hier fertig (`constants.rs:34`). `contextra-sys` darf `contextra-types` laut `capabilities.toml` noch nicht importieren (`may_depend_on = []`); die Kante ergänzt der Agent von `B-202`, in `types` ist nichts zu tun.
 
 ### `B-47a`: `Origin`, `Observation` & `_ctx.*`-Konstanten
 
