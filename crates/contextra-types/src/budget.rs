@@ -4,8 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Kooperative Abbruchprüfung alle `DEADLINE_CHECK_STRIDE` Schritte in Suchschleifen (`SPEC Anhang A`, `D-204`).
-pub const DEADLINE_CHECK_STRIDE: usize = 64;
+pub use crate::constants::DEADLINE_CHECK_STRIDE;
 
 /// Komponente, die bei Fristablauf oder Engpass ein Degradierungssignal auslöst (`D-186`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

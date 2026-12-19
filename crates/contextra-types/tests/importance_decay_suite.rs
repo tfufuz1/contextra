@@ -43,10 +43,10 @@ fn test_decay_function_none_variant() {
     let t_created = TxId::new(100);
     let t_now = TxId::new(1_000_000);
 
-    let factor = decay.decay_factor(t_created, t_now);
+    let factor = decay.decay_factor(t_created, t_now, 0);
     assert_eq!(factor, 1.0);
 
-    let factor_wall = decay.decay_factor_wallclock(1_000, 2_000_000, t_created, t_now);
+    let factor_wall = decay.decay_factor_wallclock(1_000, 2_000_000, t_created, t_now, 0);
     assert_eq!(factor_wall, 1.0);
 }
 
@@ -60,23 +60,23 @@ fn test_decay_function_exponential_variant() {
     let t_at_half_life = TxId::new(100 + half_life_tx);
     let t_at_two_half_lives = TxId::new(100 + 2 * half_life_tx);
 
-    let f0 = decay.decay_factor(t0, t0);
+    let f0 = decay.decay_factor(t0, t0, 0);
     assert_eq!(f0, 1.0);
 
-    let f_half = decay.decay_factor(t0, t_at_half_life);
+    let f_half = decay.decay_factor(t0, t_at_half_life, 0);
     assert!(
         (f_half - 0.5).abs() < 1e-4,
         "At half life, factor must be ~0.5"
     );
 
-    let f_two = decay.decay_factor(t0, t_at_two_half_lives);
+    let f_two = decay.decay_factor(t0, t_at_two_half_lives, 0);
     assert!(
         (f_two - 0.25).abs() < 1e-4,
         "At two half lives, factor must be ~0.25"
     );
 
     // Out-of-order transaction safety (now < created)
-    let f_past = decay.decay_factor(t_at_half_life, t0);
+    let f_past = decay.decay_factor(t_at_half_life, t0, 0);
     assert_eq!(f_past, 1.0);
 }
 
@@ -89,32 +89,29 @@ fn test_decay_function_wallclock_exponential() {
     let t0 = TxId::new(10);
     let t1 = TxId::new(20);
 
-    let f_same = decay_wall.decay_factor_wallclock(1000, 1000, t0, t0);
+    let f_same = decay_wall.decay_factor_wallclock(1000, 1000, t0, t0, 0);
     assert_eq!(f_same, 1.0);
 
-    let f_half = decay_wall.decay_factor_wallclock(1000, 1000 + half_life_secs, t0, t1);
+    let f_half = decay_wall.decay_factor_wallclock(1000, 1000 + half_life_secs, t0, t1, 0);
     assert!((f_half - 0.5).abs() < 1e-4);
 
-    let f_past = decay_wall.decay_factor_wallclock(1000 + half_life_secs, 1000, t1, t0);
+    let f_past = decay_wall.decay_factor_wallclock(1000 + half_life_secs, 1000, t1, t0, 0);
     assert_eq!(f_past, 1.0);
 }
 
 #[test]
-/// Prüft die Stufenfunktion `StepFloor` vor und nach Überschreiten der Zugriffsschwelle.
+/// `StepFloor` koppelt die Untergrenze 0,5 an die Zugriffszahl, nicht an die Zeit.
 fn test_decay_function_step_floor_variant() {
     let decay = DecayFunction::StepFloor {
-        access_count_floor: 10,
+        half_life_tx: 10,
+        access_count_floor: 50,
     };
+    let t0 = TxId::new(0);
+    let spaet = TxId::new(10_000);
 
-    let t0 = TxId::new(100);
-    let t_before = TxId::new(105);
-    let t_after = TxId::new(115);
-
-    let factor_before = decay.decay_factor(t0, t_before);
-    assert_eq!(factor_before, 1.0);
-
-    let factor_after = decay.decay_factor(t0, t_after);
-    assert_eq!(factor_after, 0.5);
+    assert!(decay.decay_factor(t0, TxId::new(20), 0) < 0.5);
+    assert!(decay.decay_factor(t0, spaet, 49) < 0.5);
+    assert_eq!(decay.decay_factor(t0, spaet, 50), 0.5);
 }
 
 #[test]

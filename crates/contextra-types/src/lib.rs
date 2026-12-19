@@ -27,6 +27,9 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+/// Zentrale Konstanten (`SPEC Anhang A`, `B-100`).
+pub mod constants;
+pub use constants::*;
 /// Suchbudget und Degradierungssignale (`B-45a`, `D-186`).
 pub mod budget;
 pub use budget::{DegradedSignal, SearchBudget, DEADLINE_CHECK_STRIDE};
@@ -54,7 +57,7 @@ pub mod narrow;
 pub use narrow::try_narrow;
 /// Einsatzprofil (`DeploymentProfile`, `B-101`, `D-192`).
 pub mod profile;
-pub use profile::DeploymentProfile;
+pub use profile::{DeploymentProfile, RetentionClass};
 /// Auditierbare Herkunftsnachweise (`ProvenanceRecord`, `SignalContribution`).
 pub mod provenance;
 pub use provenance::{ProvenanceRecord, SignalContribution};
@@ -100,8 +103,8 @@ pub use durability::DurabilityMode;
 pub use error::{
     CapabilityUnsupportedDetail, ChecksumMismatchDetail, ContextraError, CrossDeviceLinkDetail,
     ErrorClass, FsClass, HnswDeletionError, LimitExceededDetail, ModelLoadDetail,
-    ModelMismatchDetail, OrphanedVectorReferenceDetail, PoisonCauseKind, Result,
-    SegmentCorruptDetail, TimeoutDetail, WalCorruptionDetail, WalTailAmbiguousDetail,
+    ModelMismatchDetail, ObserveRejectReason, OrphanedVectorReferenceDetail, PoisonCauseKind,
+    Result, SegmentCorruptDetail, TimeoutDetail, WalCorruptionDetail, WalTailAmbiguousDetail,
     WalTruncationDetectedDetail,
 };
 pub use error_dto::ContextraErrorDto;

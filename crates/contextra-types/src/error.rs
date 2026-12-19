@@ -80,30 +80,18 @@ impl From<u64> for StepId {
     }
 }
 
-/// Declarative agent directive controlling segment caching, pinning, and eviction lifecycle.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-// ANCHOR[contextra-types:ERR-003]
-pub enum CacheDirective {
-    /// Segment is explicitly pinned in memory until TTL expiration or explicit release.
-    Pin {
-        /// Optional maximum duration for which the segment remains pinned. `None` indicates indefinite pinning.
-        ttl: Option<std::time::Duration>,
-    },
-    /// Segment must never be inserted into the cache.
-    NeverCache,
-    /// Standard automatic cache insertion and eviction management.
-    Auto,
-    /// Transient step segment automatically released after completion of the specified step.
-    ReleaseAfterStep {
-        /// Step ID after whose completion this segment should be released.
-        step_id: StepId,
-    },
-}
-
-impl Default for CacheDirective {
-    fn default() -> Self {
-        Self::Auto
-    }
+/// Grund, aus dem eine Beobachtung abgewiesen wird (`B-101`, `D-204`: `CTX_ERR_P0_OVERFLOW`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub enum ObserveRejectReason {
+    /// Die P0-Reserve der Queue ist erschöpft.
+    P0Overflow,
+    /// Die Lane ist voll.
+    LaneFull,
+    /// Das Budget ist aufgebraucht.
+    BudgetExhausted,
+    /// Der Empfänger ist geschlossen.
+    Closed,
 }
 
 /// Ursache eines vergifteten Persistenz-Handles (`R-4`, `INV-FSYNC-1`).
@@ -1413,22 +1401,11 @@ mod tests {
     }
 
     #[test]
-    fn test_step_id_and_cache_directive() {
+    fn test_step_id() {
         let step = StepId::new(42);
         assert_eq!(step.inner(), 42);
         assert_eq!(format!("{step}"), "StepId(42)");
         assert_eq!(StepId::from(42), step);
-
-        let dir_auto = CacheDirective::default();
-        assert_eq!(dir_auto, CacheDirective::Auto);
-
-        let dir_pin = CacheDirective::Pin { ttl: None };
-        assert!(matches!(dir_pin, CacheDirective::Pin { ttl: None }));
-
-        let dir_step = CacheDirective::ReleaseAfterStep { step_id: step };
-        assert!(
-            matches!(dir_step, CacheDirective::ReleaseAfterStep { step_id: s } if s.inner() == 42)
-        );
     }
 
     #[test]

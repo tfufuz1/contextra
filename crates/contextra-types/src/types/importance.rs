@@ -89,9 +89,15 @@ pub enum DecayFunction {
         /// Half-life in transaction count.
         half_life_tx: u64,
     },
-    /// Step decay function that steps down to a floor factor after a transaction threshold.
+    /// Exponentielle Abnahme in `TxId`-Distanz mit Untergrenze `0.5` für oft genutzte Einträge.
+    ///
+    /// Ab `access_count >= access_count_floor` fällt der Faktor nie unter `0.5`
+    /// (Verstärkung durch Nutzung, nicht durch Zeit); ohne ausreichende Nutzung
+    /// verfällt er unbegrenzt gegen `0.0`.
     StepFloor {
-        /// Transaction distance threshold before step reduction.
+        /// Halbwertszeit in Transaktionen.
+        half_life_tx: u64,
+        /// Mindestanzahl Zugriffe, ab der die Untergrenze `0.5` gilt.
         access_count_floor: u32,
     },
     /// Exponential decay measured in wall-clock seconds (bi-temporal decoupling).
@@ -114,7 +120,7 @@ impl DecayFunction {
     /// For `Exponential` and `StepFloor`, decay is measured in TxId distance (mutation events),
     /// NOT wall-clock time. In systems with high background activity, TxIds advance rapidly
     /// causing premature decay. Use `WallClockExponential` for time-based decay.
-    pub fn decay_factor(&self, created_at_tx: TxId, now_tx: TxId) -> f32 {
+    pub fn decay_factor(&self, created_at_tx: TxId, now_tx: TxId, access_count: u32) -> f32 {
         let created_raw = created_at_tx.inner();
         let now_raw = now_tx.inner();
 
@@ -136,11 +142,19 @@ impl DecayFunction {
                     0.5f32.powf(elapsed_tx as f32 / *half_life_tx as f32)
                 }
             }
-            Self::StepFloor { access_count_floor } => {
-                if elapsed_tx < (*access_count_floor as u64) {
-                    1.0
+            Self::StepFloor {
+                half_life_tx,
+                access_count_floor,
+            } => {
+                let decayed = if *half_life_tx == 0 {
+                    0.0
                 } else {
-                    0.5
+                    0.5f32.powf(elapsed_tx as f32 / *half_life_tx as f32)
+                };
+                if access_count >= *access_count_floor {
+                    decayed.max(0.5)
+                } else {
+                    decayed
                 }
             }
             Self::WallClockExponential { .. } => {
@@ -173,6 +187,7 @@ impl DecayFunction {
         now_epoch_secs: u64,
         created_at_tx: TxId,
         now_tx: TxId,
+        access_count: u32,
     ) -> f32 {
         match self {
             Self::WallClockExponential { half_life_secs } => {
@@ -190,7 +205,7 @@ impl DecayFunction {
                     factor.clamp(0.0, 1.0)
                 }
             }
-            _ => self.decay_factor(created_at_tx, now_tx),
+            _ => self.decay_factor(created_at_tx, now_tx, access_count),
         }
     }
 }
@@ -205,6 +220,9 @@ pub struct MemoryImportance {
     pub decay: DecayFunction,
     /// Transaction ID when the memory item was created.
     pub created_at_tx: TxId,
+    /// Bisherige Zugriffe; koppelt `StepFloor` an Nutzung statt an Zeit.
+    #[serde(default)]
+    pub access_count: u32,
 }
 
 impl MemoryImportance {
@@ -214,6 +232,7 @@ impl MemoryImportance {
             base_score,
             decay,
             created_at_tx,
+            access_count: 0,
         }
     }
 
@@ -222,7 +241,9 @@ impl MemoryImportance {
     /// # Zero-Panic Guarantee
     /// Always returns a valid `f32` in `[0.0, 1.0]`.
     pub fn effective_score(&self, now_tx: TxId) -> f32 {
-        let factor = self.decay.decay_factor(self.created_at_tx, now_tx);
+        let factor = self
+            .decay
+            .decay_factor(self.created_at_tx, now_tx, self.access_count);
         let effective = self.base_score.value() * factor;
         if effective.is_nan() || !effective.is_finite() {
             0.0
@@ -252,7 +273,7 @@ mod tests {
         let decay = DecayFunction::None;
         let created = TxId::new(10);
         let now = TxId::new(100);
-        assert_eq!(decay.decay_factor(created, now), 1.0);
+        assert_eq!(decay.decay_factor(created, now, 0), 1.0);
     }
 
     #[test]
@@ -261,31 +282,39 @@ mod tests {
         let created = TxId::new(10);
 
         // Same TxId -> 1.0
-        assert_eq!(decay.decay_factor(created, TxId::new(10)), 1.0);
+        assert_eq!(decay.decay_factor(created, TxId::new(10), 0), 1.0);
         // 1 half life elapsed -> 0.5
-        assert_eq!(decay.decay_factor(created, TxId::new(20)), 0.5);
+        assert_eq!(decay.decay_factor(created, TxId::new(20), 0), 0.5);
         // 2 half lives elapsed -> 0.25
-        assert_eq!(decay.decay_factor(created, TxId::new(30)), 0.25);
+        assert_eq!(decay.decay_factor(created, TxId::new(30), 0), 0.25);
 
         // Zero half life handling
         let zero_decay = DecayFunction::Exponential { half_life_tx: 0 };
-        assert_eq!(zero_decay.decay_factor(created, TxId::new(20)), 0.0);
+        assert_eq!(zero_decay.decay_factor(created, TxId::new(20), 0), 0.0);
     }
 
     #[test]
     fn test_decay_factor_step_floor() {
         let decay = DecayFunction::StepFloor {
-            access_count_floor: 5,
+            half_life_tx: 10,
+            access_count_floor: 50,
         };
-        let created = TxId::new(10);
+        let created = TxId::new(0);
+        let spaet = TxId::new(1_000);
 
-        // Before threshold
-        assert_eq!(decay.decay_factor(created, TxId::new(12)), 1.0);
-        assert_eq!(decay.decay_factor(created, TxId::new(14)), 1.0);
-
-        // At / after threshold
-        assert_eq!(decay.decay_factor(created, TxId::new(15)), 0.5);
-        assert_eq!(decay.decay_factor(created, TxId::new(25)), 0.5);
+        // 0 Nutzungen: verfällt unter 0,5 und gegen 0.
+        assert!(decay.decay_factor(created, TxId::new(20), 0) < 0.5);
+        assert!(decay.decay_factor(created, spaet, 0) < 1e-6);
+        // Knapp unter der Schwelle: noch keine Untergrenze.
+        assert!(decay.decay_factor(created, spaet, 49) < 0.5);
+        // Ab 50 Nutzungen: nie unter 0,5, unabhängig von der Zeit.
+        assert_eq!(decay.decay_factor(created, spaet, 50), 0.5);
+        assert_eq!(
+            decay.decay_factor(created, TxId::new(u64::MAX), u32::MAX),
+            0.5
+        );
+        // Frühe Phase bleibt exponentiell (0,5^(10/10) = 0,5, 0,5^(5/10) > 0,5).
+        assert!(decay.decay_factor(created, TxId::new(5), 50) > 0.5);
     }
 
     #[test]
@@ -294,7 +323,7 @@ mod tests {
         let created = TxId::new(50);
         let now = TxId::new(10); // now < created
 
-        assert_eq!(decay.decay_factor(created, now), 1.0);
+        assert_eq!(decay.decay_factor(created, now, 0), 1.0);
     }
 
     #[test]
@@ -320,25 +349,35 @@ mod tests {
         let now_tx = TxId::new(100);
 
         // TxId-based decay_factor returns 1.0 (requires wall-clock time)
-        assert_eq!(decay.decay_factor(created_tx, now_tx), 1.0);
+        assert_eq!(decay.decay_factor(created_tx, now_tx, 0), 1.0);
 
         // Same time -> 1.0
-        let f0 = decay.decay_factor_wallclock(created_epoch, created_epoch, created_tx, now_tx);
+        let f0 = decay.decay_factor_wallclock(created_epoch, created_epoch, created_tx, now_tx, 0);
         assert_eq!(f0, 1.0);
 
         // 1 half-life elapsed (3600 secs) -> 0.5
-        let f1 =
-            decay.decay_factor_wallclock(created_epoch, created_epoch + 3600, created_tx, now_tx);
+        let f1 = decay.decay_factor_wallclock(
+            created_epoch,
+            created_epoch + 3600,
+            created_tx,
+            now_tx,
+            0,
+        );
         assert!((f1 - 0.5).abs() < 1e-5);
 
         // 2 half-lives elapsed (7200 secs) -> 0.25
-        let f2 =
-            decay.decay_factor_wallclock(created_epoch, created_epoch + 7200, created_tx, now_tx);
+        let f2 = decay.decay_factor_wallclock(
+            created_epoch,
+            created_epoch + 7200,
+            created_tx,
+            now_tx,
+            0,
+        );
         assert!((f2 - 0.25).abs() < 1e-5);
 
         // Out of order timestamps (now < created) -> 1.0
         let f_rev =
-            decay.decay_factor_wallclock(created_epoch + 100, created_epoch, created_tx, now_tx);
+            decay.decay_factor_wallclock(created_epoch + 100, created_epoch, created_tx, now_tx, 0);
         assert_eq!(f_rev, 1.0);
     }
 }

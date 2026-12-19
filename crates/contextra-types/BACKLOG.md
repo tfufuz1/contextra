@@ -20,15 +20,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Spezifikationen
 
-### `B-100`: Profile, Compliance-Typen, `StepFloor` & Konstanten (`R-14`)
+### `B-100`: Rest — `EraseStage::Restricted` & Verdrahtung der Konstanten (`R-14`)
 
-- **Zieldateien:** `src/profile.rs`, `src/types/importance.rs`, `src/constants.rs` (oder `src/lib.rs`), `src/erasure.rs`.
-- **Umsetzung:**
-  1. `DeploymentProfile::Micro` in `src/profile.rs` ergänzen (`max_ram_mb = 128`, `reject_cow_fs = true`).
-  2. `RetentionClass` (`StandardPii { max_ttl_days: u32 }`, `StatutoryLog { min_retention_days: u32 }`, `LegalHold { reason_id: Box<str> }`) und `EraseStage::Restricted` definieren.
-  3. In `DecayFunction::StepFloor` (`src/types/importance.rs`) den 0,5-Boden zwingend an `access_count >= 50` koppeln (`max(0.5, 0.5^(elapsed / h_proc))` gdw. `access_count >= 50`, sonst `0.5^(elapsed / h_proc)`), nicht an `elapsed < floor`.
-  4. Alle Konstanten aus `SPEC.md` Anhang A exakt einmal hier definieren (`R-14`): `MAX_FILE_BYTES_MICRO/EDGE/BASE` (`4/16/64 MiB`), `LOG_SEGMENT_BYTES_MICRO/EDGE/BASE` (`2/8/32 MiB`), `MAX_RECORD_BYTES_MICRO/EDGE/BASE` (`256 KiB / 1 MiB / 4 MiB`), `ERASE_RESERVE_MIN_MICRO/EDGE/BASE` (`16/64/192 MiB`), `EXACT_SQ8_SCAN_THRESHOLD = 5_000`, `DEADLINE_CHECK_STRIDE = 64`, `P0_QUEUE_RATIO = 0.5`, `AEAD_MAX_MESSAGES_PER_SUBKEY = 1 << 30`, `ARGON2_MEM_KIB_MICRO/EDGE` (`19_456 / 65_536`).
-- **Tests:** Property-/Unit-Test für `StepFloor` (0 Nutzungen verfällt unter 0,5; ≥ 50 Nutzungen nie unter 0,5); `INV-ENOSPC-1`-Compile-/Unit-Check für `ERASE_RESERVE_MIN >= ceil(1.33 * B_min)`.
+- **Erledigt in `-types`:** `DeploymentProfile::Micro`, `RetentionClass` (`LegalHold { reason_id: u64 }`), `StepFloor` an `access_count >= 50` gekoppelt, `src/constants.rs` (alle Konstanten aus `SPEC` Anhang A, `ERASE_RESERVE_MIN` = `20/72/264 MiB`, `MAX_LOCKED_VAULT_BYTES`, `INV-ENOSPC-1` als Const-Assert).
+- **Offen (fremde Crates, Übergabe an `B-547`):** `EraseStage::Restricted` liegt in `contextra-engine/src/erasure/mod.rs:45` (Folgen: `contextra/src/erase.rs`, `contextra-mcp/src/tools_erase.rs:63-68` exhaustives Match). Doppeldefinitionen ablösen und auf `contextra_types::constants` verweisen: `contextra-vector/src/index.rs:258` (`RECALL_EF_FLOOR`), `contextra-store/src/segments.rs:13` (`DEFAULT_ERASE_RESERVE_BYTES`), `contextra-engine/src/collection/mod.rs:124` (`MAX_RECORD_BYTES`).
+- **Abnahme.** `rg 'ERASE_RESERVE_MIN|RECALL_EF_FLOOR' crates` zeigt je Konstante genau eine Definition.
 
 ### `B-47a`: `Origin`, `Observation` & `_ctx.*`-Konstanten
 
@@ -45,26 +41,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Roter Test zuerst.** In `-types`: `entity_id_lehnt_null_ab` (`EntityId::new(0).is_none()`). In `-graph`: ein Test, der einen leeren Platz anlegt und liest, ohne `EntityId(0)` zu verwenden — vor Schritt 1 rot.
 - **Abnahme.** `rg 'EntityId::new\(0\)|EntityId\(0\)' crates/` liefert außerhalb von Tests 0 Treffer; `cargo test -p contextra-graph --locked` grün; `size_of::<Option<EntityId>>() == 8` als `const`-Zusicherung (der eigentliche Gewinn).
 - **Fallstricke.** Das öffentliche Tupelfeld `pub u64` ersatzlos zu schließen, bricht jeden externen Aufrufer — deshalb `get()` **und** `inner()` übergangsweise anbieten. `EntityId` wird serialisiert (`serde_roundtrips_suite.rs`): Die Null muss beim Deserialisieren fail-closed abgelehnt werden, nicht stillschweigend zu `1` werden.
-
-### `B-101`: `ObserveRejectReason::P0Overflow`, `ContextraError`-Lücken
-
-- **Befund (statisch geprüft).** `ContextraError::UnsupportedFilesystem { .. }` **existiert bereits** (`src/error.rs:561`, mit `FsClass`-Varianten ab Z. 246 und Einordnung in Z. 694). Offen sind damit nur: eine `Panic`-Variante (im Crate nicht vorhanden; Z. 7/14/19 beschreiben nur das Zero-Panic-Prinzip) und `ObserveRejectReason::P0Overflow` — der Typ `ObserveRejectReason` existiert workspace-weit noch **gar nicht**.
-- **Umsetzung.**
-  1. `ObserveRejectReason` neu anlegen (`P0Overflow`, `LaneFull`, `BudgetExhausted`, `Closed`), `#[non_exhaustive]`. Die Kennung `CTX_ERR_P0_OVERFLOW` der C-ABI bildet darauf ab (`D-204`).
-  2. `ContextraError::Panic` **nur** anhängen, wenn ein Aufrufer sie wirklich braucht — der Kern ist zero-panic, eine Panic-Variante ist nur für die FFI-Grenze sinnvoll, die einen fremden Panic abfangen muss (`contextra-ffi`, ab 1.1). Solange `contextra-ffi` nicht existiert, ist die Variante unbegründet: in diesem Fall den Punkt streichen statt auf Vorrat zu bauen.
-  3. Jede neue Variante **am Ende** anhängen und `size_of::<ContextraError>() <= 24` nicht verletzen (`src/error.rs:617` hält die Zusicherung bereits).
-- **Abnahme.** `const _: () = assert!(size_of::<ContextraError>() <= 24)` bleibt grün; `ObserveRejectReason` ist in `-types` definiert und nirgends sonst (`R-14`).
-
-### `B-102`: Ungenutzte öffentliche API entfernen oder begründen
-
-- **Befund.** Sieben Kandidaten benannt (`HybridQuery(Builder)`, `FusionStrategy`, `TlHfdParams`, `MemoryLink`, `CacheDirective`, `HnswDeletionError`, `ManifestSchemaVersion`). Das frühere `pub fn`-Zähl-Gate ist eine String-Match-Heuristik und wird durch `B-952` (`cargo-public-api` + `syn`-AST) ersetzt; bis dahin ist „Budget 150" eine Richtzahl, kein durchgesetztes Gate.
-- **Umsetzung.** Je Kandidat entscheiden und **begründen**, nicht pauschal streichen: (a) Produktiv genutzt → bleibt. (b) Nur in Tests genutzt → nach `contextra-testkit` oder hinter `cfg(test)`. (c) Nirgends genutzt und ohne benannte künftige Verwendung → entfernen. `ManifestSchemaVersion` entfällt ohnehin mit dem alten Kern (`B-537`) und ist deshalb hier nicht zu bearbeiten.
-- **Fusionsgewichte (E2):** Nicht anfassen. Die Umstellung Text 0,65 / Vektor 0,35 ist erst nach einer Recall-Messung zulässig (`D-206`, `B-102`-Vermerk) — eine Änderung vorher wäre eine Produktwirkung ohne Beleg.
-- **Abnahme.** Für jeden der sieben Kandidaten steht im Commit eine Zeile mit Entscheidung und Grund; `cargo test --workspace --locked` grün.
-
-### `B-53a`: `API.md`
-
-- `crates/contextra-types/API.md` ist veraltet. Entfernen und auf Rustdoc verweisen (`D-119`, gleiches Vorgehen wie `B-53h` im Store). Keine zweite Pflegequelle für dieselbe Information.
 
 ### `B-103`: Store-Kern-Typen (wartet auf `B-539`)
 

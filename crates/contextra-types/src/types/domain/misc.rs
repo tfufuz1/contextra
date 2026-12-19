@@ -339,6 +339,7 @@ impl MemoryType {
             },
             MemoryType::Semantic => crate::types::importance::DecayFunction::None,
             MemoryType::Procedural => crate::types::importance::DecayFunction::StepFloor {
+                half_life_tx: 10_000,
                 access_count_floor: 50, // Verstärkt durch Nutzung
             },
             MemoryType::Working => crate::types::importance::DecayFunction::Exponential {

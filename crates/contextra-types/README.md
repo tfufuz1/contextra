@@ -42,3 +42,7 @@ assert_eq!(doc.as_u64(), 42);
 assert!(tenant.is_system());
 assert_eq!(tx.as_u64(), 1);
 ```
+
+## API-Referenz
+
+Die öffentliche Schnittstelle steht ausschließlich in der Rustdoc: `cargo doc -p contextra-types --no-deps --open`. Eine handgepflegte `API.md` gibt es nicht mehr (`B-53a`).

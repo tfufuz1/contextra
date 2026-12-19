@@ -11,7 +11,6 @@
     clippy::cast_sign_loss
 )]
 
-use contextra_types::error::{CacheDirective, StepId};
 use contextra_types::*;
 use proptest::prelude::*;
 
@@ -58,26 +57,6 @@ fn test_retrieval_strategy_variants_and_display() {
     check_serde_json_roundtrip(&g);
     check_serde_json_roundtrip(&h);
     check_serde_json_roundtrip(&glob);
-}
-
-#[test]
-/// Prüft Cache-Direktiven-Varianten und deren JSON-Serialisierung.
-fn test_cache_directive_variants_and_serde() {
-    let auto = CacheDirective::Auto;
-    let never = CacheDirective::NeverCache;
-    let pin_ttl = CacheDirective::Pin {
-        ttl: Some(std::time::Duration::from_secs(300)),
-    };
-    let release_step = CacheDirective::ReleaseAfterStep {
-        step_id: StepId::new(99),
-    };
-
-    assert_eq!(CacheDirective::default(), CacheDirective::Auto);
-
-    check_serde_json_roundtrip(&auto);
-    check_serde_json_roundtrip(&never);
-    check_serde_json_roundtrip(&pin_ttl);
-    check_serde_json_roundtrip(&release_step);
 }
 
 #[test]
