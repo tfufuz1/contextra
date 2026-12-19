@@ -1545,6 +1545,12 @@ mod tests {
     }
 
     proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config {
+            cases: if cfg!(miri) { 8 } else { 256 },
+            // `None` statt `Off`: Off ruft beim Laden noch `getcwd` (Miri-Isolation).
+            failure_persistence: if cfg!(miri) { None } else { proptest::test_runner::Config::default().failure_persistence },
+            ..proptest::test_runner::Config::default()
+        })]
         // Eigenschaftstest: Verifiziert die minimale aktive Sequenznummer über zufällige Registrierungen.
         #[test]
         fn test_prop_snapshot_registry_min_active(

@@ -40,9 +40,9 @@ pub const INSTANT_REPLAY_FRAME_LIMIT: u64 = 2_000;
 /// Zielgröße eines Replay-Stapels für parallele Vorbereitung bei sequenziellem Apply (`B-547`).
 pub const REPLAY_BATCH_FRAMES: usize = 256;
 /// Profilabhängige Obergrenze für offene WAL-Frames vor Checkpoint (`B-547`, `D-184`, `D-208`).
-/// (`Micro = 1_000` folgt mit `B-100`, sobald `DeploymentProfile::Micro` existiert.)
 pub const fn wal_checkpoint_max_frames(profile: contextra_types::DeploymentProfile) -> u64 {
     match profile {
+        contextra_types::DeploymentProfile::Micro => 1_000,
         contextra_types::DeploymentProfile::Edge => 2_000,
         contextra_types::DeploymentProfile::Standard
         | contextra_types::DeploymentProfile::Regulated => 4_000,
@@ -2311,11 +2311,13 @@ mod tests {
 
     /// `I-10`: Schaden vor einem gültigen Frame ist nie ein Torn Tail.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
     fn bitflip_vor_dem_letzten_frame_stoppt_replay_klartext() {
         pruefe_replay(None);
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
     fn bitflip_vor_dem_letzten_frame_stoppt_replay_aead() {
         pruefe_replay(Some(&test_km()));
     }
@@ -2323,11 +2325,13 @@ mod tests {
     /// Gate A-7: `verify-erased` liest das WAL über diesen Scan. `Ok` nach einem
     /// vorzeitigen Halt würde ungelesene Frames als gelöscht bezeugen.
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
     fn bitflip_vor_dem_letzten_frame_stoppt_readonly_scan_klartext() {
         pruefe_scan(None);
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
     fn bitflip_vor_dem_letzten_frame_stoppt_readonly_scan_aead() {
         pruefe_scan(Some(&test_km()));
     }

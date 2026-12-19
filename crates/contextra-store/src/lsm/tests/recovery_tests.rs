@@ -49,6 +49,7 @@ async fn recovery_policy_fails_or_quarantines_unmanifested_sstables() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_rollback_to_tx_rejects_past_commit_seq_on_append_only_mfw5() {
     let (storage, _tmp) = test_storage().await;
 

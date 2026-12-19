@@ -700,7 +700,8 @@ async fn test_sstable_builder_rejects_empty_and_oversized_inputs() {
 
 #[test]
 fn test_binary_search_vs_linear_search_equivalence() {
-    for num_entries in 1..=64 {
+    let max_entries = if cfg!(miri) { 6 } else { 64 };
+    for num_entries in 1..=max_entries {
         let mut builder = BlockBuilder::new(64 * 1024);
         let mut expected_entries = Vec::new();
         for i in 0..num_entries {

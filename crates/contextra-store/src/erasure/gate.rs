@@ -699,7 +699,22 @@ mod tests {
         assert_eq!(gate.check(b"t:70:k1"), GateDecision::Open);
     }
 
+    /// Unter Miri: wenige Fälle, keine Datei-Persistenz (kein `getcwd`).
+    fn miri_safe_proptest_config() -> ProptestConfig {
+        if cfg!(miri) {
+            ProptestConfig {
+                cases: 8,
+                // `None` statt `FileFailurePersistence::Off`: Off ruft beim Laden noch `getcwd`.
+                failure_persistence: None,
+                ..ProptestConfig::default()
+            }
+        } else {
+            ProptestConfig::default()
+        }
+    }
+
     proptest! {
+        #![proptest_config(miri_safe_proptest_config())]
         /// TST-STORE-GATE-1: Vergleich gegen Brute-Force-Modell.
         #[test]
         fn prop_gate_matches_bruteforce(

@@ -6,6 +6,7 @@ use super::*;
 use std::sync::atomic::Ordering;
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_sstable_ordering_after_consecutive_flushes() {
     let (storage, _tmp) = test_storage().await;
 
@@ -217,6 +218,7 @@ async fn test_close_durability() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_flush_phase3_failure_retains_immutable_memtable_and_data() {
     let (storage, tmp) = test_storage().await;
     let tx = TxId::new(1);

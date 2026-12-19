@@ -1095,11 +1095,13 @@ mod tests {
             );
         }
 
+        // Unter Miri kürzer (B-542).
+        let (w_end, scans): (u64, usize) = if cfg!(miri) { (60, 3) } else { (150, 100) };
         let mt_writer = Arc::clone(&mt);
         let mt_scanner = Arc::clone(&mt);
 
-        let writer_handle = std::thread::spawn(move || {
-            for i in 50..150u64 {
+        let mut writer_handle = Some(std::thread::spawn(move || {
+            for i in 50..w_end {
                 mt_writer.put(
                     Bytes::from(format!("doc:{:03}", i)),
                     Bytes::from(format!("val_{}", i)),
@@ -1107,18 +1109,26 @@ mod tests {
                     2,
                 );
             }
-        });
+        }));
 
+        if cfg!(miri) {
+            // parking_lot-Wartepfad nutzt Integer→Pointer-Casts (strict-provenance): keine Überlappung.
+            if let Some(h) = writer_handle.take() {
+                h.join().expect("writer finished"); // #[cfg(test)]
+            }
+        }
         let scanner_handle = std::thread::spawn(move || {
-            for _ in 0..100 {
+            for _ in 0..scans {
                 let mut target = BTreeMap::new();
                 mt_scanner.scan_prefix_into(b"doc:", 200, TxId(2), &mut target);
-                assert!(target.len() >= 50 && target.len() <= 150);
+                assert!(target.len() >= 50 && target.len() as u64 <= w_end);
             }
         });
 
-        writer_handle.join().expect("writer finished"); // #[cfg(test)]
         scanner_handle.join().expect("scanner finished"); // #[cfg(test)]
+        if let Some(h) = writer_handle.take() {
+            h.join().expect("writer finished"); // #[cfg(test)]
+        }
     }
 
     #[test]

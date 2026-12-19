@@ -501,12 +501,14 @@ async fn boot_drain_keeps_referenced(pick_sstable: bool) {
 
 /// B-511: Der Abbau beim Öffnen darf erst mit geladenem Manifest laufen (CSG2-Segment).
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn b511_boot_drain_keeps_manifest_referenced_segment() {
     boot_drain_keeps_referenced(false).await;
 }
 
 /// B-511: wie oben, für eine SSTable aus `live()`.
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn b511_boot_drain_keeps_manifest_referenced_sstable() {
     boot_drain_keeps_referenced(true).await;
 }

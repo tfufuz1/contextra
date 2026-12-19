@@ -55,6 +55,7 @@ async fn test_delete_prefix_batch_single_tx_buffer_lock() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_flush_during_read_transaction_snapshot_isolation() {
     let (storage, _tmp) = test_storage().await;
 
@@ -82,6 +83,7 @@ async fn test_flush_during_read_transaction_snapshot_isolation() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_concurrent_flush_and_get_at_seq_isolation() {
     let (storage, _tmp) = test_storage().await;
     let storage = Arc::new(storage);
@@ -143,6 +145,7 @@ async fn test_concurrent_flush_and_get_at_seq_isolation() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_flush_during_active_snapshot_isolation_stress() {
     let (storage, _tmp) = test_storage().await;
     let storage = Arc::new(storage);
@@ -208,6 +211,7 @@ async fn test_flush_during_active_snapshot_isolation_stress() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_concurrent_get_and_flush_latency() {
     let (storage, _tmp) = test_storage().await;
     let storage = Arc::new(storage);
@@ -346,6 +350,7 @@ async fn test_parallel_flush_counter_no_race() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_lsm_put_if_absent_parallel_two_tasks() {
     let (storage, _tmp) = test_storage().await;
     let storage = Arc::new(storage);
@@ -388,6 +393,7 @@ async fn test_lsm_put_if_absent_parallel_two_tasks() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_put_if_absent_succeeds_alongside_flush() {
     let (storage, _tmp) = test_storage().await;
     let storage = Arc::new(storage);
@@ -405,6 +411,7 @@ async fn test_put_if_absent_succeeds_alongside_flush() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_put_if_absent_sees_uncommitted_concurrent_stage() {
     let (storage, _tmp) = test_storage().await;
 
@@ -423,6 +430,7 @@ async fn test_put_if_absent_sees_uncommitted_concurrent_stage() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_lsm_put_if_absent_stress_200_tasks() {
     let (storage, _tmp) = test_storage().await;
     let storage = Arc::new(storage);
@@ -474,6 +482,7 @@ async fn test_lsm_put_if_absent_stress_200_tasks() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_put_if_absent_no_commit_mutex_hold() {
     let (storage, _tmp) = test_storage().await;
 

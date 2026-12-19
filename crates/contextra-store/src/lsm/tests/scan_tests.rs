@@ -6,6 +6,7 @@ use super::*;
 use std::ops::Bound;
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_get_nonexistent() {
     let (storage, _tmp) = test_storage().await;
     let val = storage.get(b"nonexistent").await.expect("get");
@@ -13,6 +14,7 @@ async fn test_get_nonexistent() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_get_records_read_op() {
     let (storage, _tmp) = test_storage().await;
 
@@ -28,6 +30,7 @@ async fn test_get_records_read_op() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_range() {
     let (storage, _tmp) = test_storage().await;
 
@@ -53,6 +56,7 @@ async fn test_scan_range() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_bounded_scan_and_prefix_bounded_limits_candidate_evaluation() {
     let (storage, _tmp) = test_storage().await;
     let tx = TxId::new(1);
@@ -84,6 +88,7 @@ async fn test_bounded_scan_and_prefix_bounded_limits_candidate_evaluation() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_mvcc_snapshot_isolation() {
     let (storage, _tmp) = test_storage().await;
 
@@ -104,6 +109,7 @@ async fn test_mvcc_snapshot_isolation() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_prefix_at_uncommitted_isolation() {
     let (storage, _tmp) = test_storage().await;
 
@@ -121,6 +127,7 @@ async fn test_scan_prefix_at_uncommitted_isolation() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_get_at_seq_mvcc_sequence_correctness() {
     let (storage, _tmp) = test_storage().await;
 
@@ -151,6 +158,7 @@ async fn test_get_at_seq_mvcc_sequence_correctness() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_bounded_respects_accumulator_ceiling_with_wide_range() {
     let (storage, _tmp) = test_storage().await;
     let tx = TxId::new(1);
@@ -177,6 +185,7 @@ async fn test_scan_bounded_respects_accumulator_ceiling_with_wide_range() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_bounded_pagination_matches_full_scan() {
     let (storage, _tmp) = test_storage().await;
     let tx = TxId::new(1);
@@ -224,6 +233,7 @@ async fn test_scan_bounded_pagination_matches_full_scan() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_prefix_bounded_pagination() {
     let (storage, _tmp) = test_storage().await;
     let tx = TxId::new(1);
@@ -268,6 +278,7 @@ async fn test_scan_prefix_bounded_pagination() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_bounded_respects_limit_and_cursor() {
     let (storage, _tmp) = test_storage().await;
     let tx = TxId::new(1);
@@ -315,6 +326,7 @@ async fn test_scan_bounded_respects_limit_and_cursor() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_bounded_rejects_oversized_internal_merge() {
     let (storage, _tmp) = test_storage().await;
     let tx = TxId::new(1);
@@ -338,6 +350,7 @@ async fn test_scan_bounded_rejects_oversized_internal_merge() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_prefix_memtable_shadows_sstable() {
     let (storage, _tmp) = test_storage().await;
 
@@ -360,6 +373,7 @@ async fn test_scan_prefix_memtable_shadows_sstable() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_prefix_at_snapshot_isolation() {
     let (storage, _tmp) = test_storage().await;
     let tx1 = TxId::new(1);
@@ -380,6 +394,7 @@ async fn test_scan_prefix_at_snapshot_isolation() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_prefix_at_mvcc_sequence_filtering() {
     let (storage, _tmp) = test_storage().await;
 
@@ -412,6 +427,7 @@ async fn test_scan_prefix_at_mvcc_sequence_filtering() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_scan_prefix_at_tombstone_isolation() {
     let (storage, _tmp) = test_storage().await;
 

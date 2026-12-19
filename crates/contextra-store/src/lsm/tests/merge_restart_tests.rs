@@ -72,6 +72,7 @@ async fn run_cycles(seed: u64) {
 
 /// Variante A, kurz für den normalen Lauf: drei feste Seeds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn b40_reopen_after_close_during_merge_keeps_referenced_files() {
     for seed in 0..3u64 {
         run_cycles(seed).await;

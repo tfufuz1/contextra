@@ -38,6 +38,7 @@ async fn test_clock_port_integration_with_manual_clock() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_put_get_roundtrip() {
     let (storage, _tmp) = test_storage().await;
     let tx = TxId::new(1);
@@ -50,6 +51,7 @@ async fn test_put_get_roundtrip() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_delete() {
     let (storage, _tmp) = test_storage().await;
     let tx1 = TxId::new(1);
@@ -66,6 +68,7 @@ async fn test_delete() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_delete_prefix_removes_all_matching_keys() {
     let (storage, _tmp) = test_storage().await;
     let tx1 = TxId::new(1);
@@ -91,6 +94,7 @@ async fn test_delete_prefix_removes_all_matching_keys() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_lsm_storage_delete_many_uses_single_batch() {
     let (storage, _tmp) = test_storage().await;
     let tx1 = TxId::new(1);
@@ -121,6 +125,7 @@ async fn test_lsm_storage_delete_many_uses_single_batch() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_rollback() {
     let (storage, _tmp) = test_storage().await;
     let tx = TxId::new(1);
@@ -133,6 +138,7 @@ async fn test_rollback() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_overwrite() {
     let (storage, _tmp) = test_storage().await;
 
@@ -205,6 +211,7 @@ async fn test_input_boundary_guards() {
 
 #[cfg(feature = "fault-injection")]
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_lsm_commit_append_failure_poisons_store() {
     let (storage, _tmp) = test_storage().await;
 
@@ -238,6 +245,7 @@ async fn test_lsm_commit_append_failure_poisons_store() {
 }
 
 #[tokio::test]
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 async fn test_sequence_numbers_strictly_monotonic_across_concurrent_commits() {
     let storage = Arc::new(test_storage().await.0);
     let mut handles = Vec::new();

@@ -155,14 +155,12 @@ impl DurablePins {
 mod tests {
     use super::*;
 
-    const GOLDEN: &str = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/golden/pins_v1.bin"
-    );
+    /// Eingebettet statt per `fs::read`, damit der Decoder auch unter Miri läuft.
+    const GOLDEN: &[u8] = include_bytes!("../../tests/fixtures/golden/pins_v1.bin");
 
     #[test]
     fn golden_pins_v1_decodes_and_reencodes() {
-        let bytes = std::fs::read(GOLDEN).expect("fixture");
+        let bytes = GOLDEN.to_vec();
         let expected = Counts::from([(3, 1), (4_000_000_000_000, 2)]);
         assert_eq!(decode(&bytes).expect("decode"), expected);
         assert_eq!(encode(&expected).expect("encode"), bytes);
@@ -170,7 +168,7 @@ mod tests {
 
     #[test]
     fn every_truncation_and_bit_flip_is_rejected() {
-        let bytes = std::fs::read(GOLDEN).expect("fixture");
+        let bytes = GOLDEN.to_vec();
         for len in 0..bytes.len() {
             assert!(decode(bytes.get(..len).expect("prefix")).is_err());
         }
