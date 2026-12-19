@@ -63,3 +63,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - Änderungen am Graphaufbau oder an der Quantisierung brauchen einen Recall-Vergleich gegen `benchmarks/contextra-bench/baseline_recall.json`.
 - Der Suchpfad ist strikt lesend. `NaN`, `±∞` und Nullvektoren werden am Eingang fail-closed abgelehnt.
 - Größenschranke (B-353): `distance::validate_index_vector` lehnt Vektoren mit `max|xᵢ|²·n·32 > f32::MAX` mit `InvalidInput` ab (Insert und Query, Flat, HNSW, ACORN). `validate_vector` bleibt die reine Endlichkeitsprüfung. Der Cosine-Nenner wird als `sqrt(‖q‖²)·sqrt(‖x‖²)` gebildet. Der erste Insert wird vor `FlatIndex::new` geprüft, damit eine abgelehnte Eingabe die Dimension nicht festlegt. Tests: `tests/overflow_guard.rs`. Die Funktion bleibt `pub(crate)` (Budget `pub fn` ≤ 120 in `registration_gate`).
+
+### Übergabe aus `contextra-types` (`c49b6d543`)
+
+- `index.rs:258` `pub const RECALL_EF_FLOOR: usize = 128` durch `pub use contextra_types::RECALL_EF_FLOOR` ersetzen (R-14, Konstante genau einmal).

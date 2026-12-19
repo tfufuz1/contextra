@@ -208,3 +208,7 @@ Alles Folgende beschreibt den **alten Kern** (Format 8) und entfällt mit `B-537
 - **Ungeprüft:** Messung der Auswirkung auf Bereichs-Pruning/Bloom-Pfad (Index und Bloom werden einmal beim `open` entschlüsselt); Nebenläufigkeitstests 20× wiederholt; Windows.
 
 - 2026-12-18 `scale-100k` Erase: Ersatz-SSTable-Name wuchs je Purge um `.erase.NNNNNN.sst` bis `ENAMETOOLONG` (Fehlertext war durch `From<ErasureError>` verloren und trägt jetzt die Ursache). `erase_replacement_name` hält den Namen beschränkt, Kollision per `io.exists`. Verifiziert: scale-100k 2000 Docs inkl. Erase/Reopen; 10000/30000 ungemessen.
+
+### Übergabe aus `contextra-types` (`c49b6d543`, Zuständigkeit ST-A/`B-547`)
+
+- `segments.rs:13` `DEFAULT_ERASE_RESERVE_BYTES = 2 * DEFAULT_MAX_REWRITE_FILE_BYTES` an `contextra_types::ERASE_RESERVE_MIN_*` (Micro/Edge/Base = 20/72/264 MiB, INV-ENOSPC-1) koppeln; Abweichungen der Konstanten an ST-A melden.

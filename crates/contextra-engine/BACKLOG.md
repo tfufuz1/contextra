@@ -75,3 +75,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - Kein Hintergrund-Rebuild mit vorläufigen Treffern, solange Taint fehlt (`D-184`).
 - `B-703`, `B-704` und `B-706` sind im Code (`6d0283b73`, `2685016d9`, `contextra_engine::search::scope`). Regeln daraus: `source_record` kennt nur die aktuelle Generation, ältere immer seitenweise durchsuchen; `mark_source_purged` nur nach `Purged`; den Suchplatz besitzt der Blocking-Task, nicht der Aufrufer; Pin erst nach dem Warten nehmen; kein `block_in_place`.
 - Cutover zwischen Pin und Sicht (`cutover_zwischen_pin_und_sicht_leert_scope_nicht`): Die umgeschlüsselte Sicht macht ihre Slots erst ab der Cutover-Sequenz sichtbar, ein älterer Pin sähe darin nichts. `Collection::pin_with_view` pinnt neu, bis die Sicht vor und nach dem Pin dieselbe ist (`build_scope`, `explain`). Der Test war vorher nicht verdrahtet: `build_scope` feuerte `pin_view_hook` nicht und der Test prüfte nur eine Generation, die nie erreicht wurde.
+
+### Übergabe aus `contextra-types` (`c49b6d543`)
+
+- `EraseStage::Restricted` ergänzen (`erasure/mod.rs:45`, bisher Retired/Gated/Purging/Purged). Folgen: `contextra/src/erase.rs`, `contextra/src/lib.rs`, `contextra/tests/ps_loeschen.rs`, exhaustives Match in `contextra-mcp/src/tools_erase.rs:63-68`.
+- `collection/mod.rs:124` `MAX_RECORD_BYTES` (4 MiB) durch `contextra_types::MAX_RECORD_BYTES_BASE` ersetzen (R-14).
+- Neue Signaturen in types: `decay_factor`/`decay_factor_wallclock` haben zusätzlich `access_count: u32`; `MemoryImportance.access_count` neu. Aufrufer prüfen (`rg` fand bisher keinen externen).
+- Abnahme: `rg 'ERASE_RESERVE_MIN|RECALL_EF_FLOOR' crates` zeigt je Konstante genau eine Definition.

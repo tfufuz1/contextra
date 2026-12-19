@@ -31,3 +31,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - `sandbox.rs` `TOOL_REGISTRY` (Kategorie `DatabaseRead|Write|Erase|CodeExecution`, `INV-MCP-1`) ist Single Source of Truth für `tools/list`.
 - `contextra_recall` (`tools_recall.rs`): die `install.key`-Rahmung erzeugt ausschließlich `CollectionHandle::recall`; `content_provenance = retrieved_untrusted_data` bleibt Pflicht.
 - `contextra_erase` erfordert `--allow-erase` und `confirm: true` (`INV-MCP-2`).
+
+### Übergabe aus `contextra-types` (`c49b6d543`)
+
+- `tools_erase.rs:63-68`: exhaustives Match auf `EraseStage` muss `Restricted` behandeln, sobald die Engine die Variante einführt.
