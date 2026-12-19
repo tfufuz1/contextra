@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` / `RWF_DONTCACHE`-Hinweis erweitern. | — | `D-196`, `D-201`, `D-207`, `D-208` | Statisch geprüft |
+| `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` / `RWF_DONTCACHE`-Hinweis erweitern. | — | `D-196`, `D-201`, `D-207`, `D-208` | Umgesetzt, ungetestet (siehe Übergabe) |
 | `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Superblock). | — | `D-202` | Soll |
 | `B-53b` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. | — | `D-119` | Statisch geprüft |
 | `B-152` | P1 | Neue synchrone Ports `KvRead`, `KvCursor`, `CommitSink` (+ `CommitHandle`), `IndexCache`, `BackupSource`, `Vfs9`; `CommitApplier` um `apply_view(&DurableView)` mit geliehenen Werten **ergänzen** (`apply_batch` bleibt bis `B-153`); `Vfs` um `fs_class` erweitern (`preallocate` existiert bereits auf `VfsFile`). Nur ergänzen, nichts entfernen. Verträge: `SPEC` §5.9, `D-207` Abschnitte 3.2 und 3.3. | `B-103`, `B-539` (Neubau) | `D-207`, `D-209` | Soll |
@@ -19,6 +19,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 ## Spezifikationen
 
 ### `B-150`: `Vfs`-I/O-Erweiterungen & SSI-Bereinigung
+
+- **Übergabe (Stand 2026-12-19, nicht committet).** Im Arbeitsbaum liegen `src/vfs.rs` (Defaults `open_direct` → `Io(Unsupported)`, `advise_dontneed`, `advise_random` als No-Op, Weiterleitung in `impl Vfs for Arc<T>`), `src/storage.rs` (SSI-/`ReadSet`-Kommentare ersetzt; die `*_tracked`-Methoden und `supports_ssi_tracking` bleiben bis `B-153`, weil `engine` und `testkit` sie aufrufen) und neu `tests/vfs_io_hinweise.rs` (noch nicht per `git add`).
+- **Offen für den Nachfolger:** (1) Roten Test zeigen: Defaults kurz auskommentieren, `tools/cc/iso.sh cargo test -p contextra-ports --locked --test vfs_io_hinweise`, zurücksetzen. (2) `cargo test -p contextra-ports`, `cargo test -p contextra-arch-tests`, beide Clippy-Läufe. (3) Bei grün: `git add crates/contextra-ports/tests/vfs_io_hinweise.rs`, committen, diesen Eintrag samt Tabellenzeile entfernen. Bisher lief nichts, weil `iso.sh` wegen zu wenig freiem Speicher (< 2500 MiB) nicht startete.
+- **Nicht in `B-150`:** Implementierung der Methoden in `contextra-store` (eigener Auftrag).
 
 - **Zieldateien:** `src/vfs.rs` (bzw. `Vfs`-Trait), `src/storage.rs`.
 - **Umsetzung:**
