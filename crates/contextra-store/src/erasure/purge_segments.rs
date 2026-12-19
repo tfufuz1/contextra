@@ -368,7 +368,19 @@ pub(crate) fn scan_segments_sync(
     kind: Csg2Kind,
     mut visit: impl FnMut([u8; 32], &[u8]),
 ) -> Result<()> {
-    let Some(artifacts) = deps.manifest.try_latest_artifacts() else {
+    // Der Manifest-Zustand ist nur während eines Commits kurz gesperrt; ein paralleler
+    // Schreiber darf den Scan nicht scheitern lassen. Begrenzt wiederholen, erst danach
+    // der wiederholbare Fehler (kein stiller Erfolg).
+    const SPERR_VERSUCHE: u32 = 20_000;
+    let mut artifacts = None;
+    for _ in 0..SPERR_VERSUCHE {
+        artifacts = deps.manifest.try_latest_artifacts();
+        if artifacts.is_some() {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    let Some(artifacts) = artifacts else {
         return Err(contextra_types::ContextraError::Storage(
             "manifest locked during synchronous segment scan".into(),
         ));
