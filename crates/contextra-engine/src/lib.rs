@@ -28,6 +28,7 @@ pub mod apply;
 pub(crate) mod apply;
 pub(crate) mod collection;
 pub(crate) mod commit;
+pub mod compute_pool;
 pub(crate) mod engine;
 pub(crate) mod erasure;
 #[cfg(feature = "decay-controller")]

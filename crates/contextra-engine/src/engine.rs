@@ -9,7 +9,6 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rayon::prelude::*;
 
 use contextra_crypto::{InstallKey, KeyManager, KeyProvider, KeyResolveContext, SameDevicePolicy};
 use contextra_ports::CommitRequest;
@@ -477,10 +476,9 @@ async fn load_records(
             if !live.is_empty() {
                 // Die Analyse ist der teure Teil und je Datensatz unabhängig; blockweise Verarbeitung
                 // begrenzt den Spitzen-RAM (P5).
-                let analyses: Vec<_> = live
-                    .par_iter()
-                    .map(|(slot, record_text)| (*slot, analyze_text(record_text)))
-                    .collect();
+                let analyses = crate::compute_pool::par_map(&live, |(slot, record_text)| {
+                    (*slot, analyze_text(record_text))
+                });
                 for (slot, analysis) in analyses {
                     analysis
                         .and_then(|a| text.insert_analysis(slot, &a))

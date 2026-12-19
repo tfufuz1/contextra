@@ -38,7 +38,7 @@ pub fn run_signals_parallel(
     query_text: Option<&str>,
     candidate_k: usize,
 ) -> (SignalOutput, SignalOutput) {
-    rayon::join(
+    crate::compute_pool::join(
         || run_vector_signal(scope, query_vector, candidate_k),
         || run_text_signal(scope, query_text, candidate_k),
     )
