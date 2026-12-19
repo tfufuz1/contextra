@@ -898,6 +898,11 @@ impl StoreErasureKernel {
         self.pending.notify_handle()
     }
 
+    /// Wartezeit bis zum nächsten `drain_pending`-Versuch nach Fehlschlägen (`B-55c`).
+    pub async fn pending_retry_backoff(&self) -> std::time::Duration {
+        self.pending.retry_backoff().await
+    }
+
     /// Registriert Version-Collapse-Einträge (A-1) durabel im Journal und RAM (§7.2).
     ///
     /// # Fehler

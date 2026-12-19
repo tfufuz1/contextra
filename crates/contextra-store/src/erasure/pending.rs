@@ -36,6 +36,23 @@ struct PendingState {
     retries: u32,
 }
 
+/// Untergrenze des Wiederholungsabstands nach einem Fehlversuch (`B-55c`).
+const BACKOFF_BASE_MS: u64 = 100;
+/// Obergrenze des Wiederholungsabstands (`B-55c`).
+const BACKOFF_MAX_MS: u64 = 60_000;
+
+/// Exponentieller Wiederholungsabstand: `100 ms · 2^(retries-1)`, gedeckelt auf 60 s.
+/// `0` Fehlversuche ergeben keinen Abstand.
+pub(crate) fn backoff_ms(retries: u32) -> u64 {
+    if retries == 0 {
+        return 0;
+    }
+    let shift = (retries - 1).min(20);
+    BACKOFF_BASE_MS
+        .saturating_mul(1u64 << shift)
+        .min(BACKOFF_MAX_MS)
+}
+
 impl PendingDelete {
     fn is_safe_relative(path: &Path) -> bool {
         !path.as_os_str().is_empty()
@@ -226,6 +243,11 @@ impl PendingDelete {
         self.drain_pending().await
     }
 
+    /// Wartezeit bis zum nächsten Versuch nach Fehlschlägen (exponentiell, gedeckelt).
+    pub async fn retry_backoff(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(backoff_ms(self.state.lock().await.retries))
+    }
+
     /// Ob noch Einträge auf ihre Löschung warten (`seal` verweigert dann, WPS-06).
     pub async fn has_outstanding(&self) -> bool {
         !self.state.lock().await.entries.is_empty()
@@ -349,9 +371,8 @@ impl PendingDelete {
                     remaining = st.entries.len(),
                     "erasure_pending_delete_remaining exceeded retry limit"
                 );
-            } else {
-                self.notify.notify_one();
             }
+            // Kein sofortiges `notify_one()`: der Aufrufer wartet `retry_backoff()` ab (`B-55c`).
         }
 
         let encoded = Self::encode(&st.entries)?;
@@ -367,6 +388,16 @@ impl PendingDelete {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backoff_waechst_exponentiell_und_ist_gedeckelt() {
+        assert_eq!(backoff_ms(0), 0);
+        assert_eq!(backoff_ms(1), 100);
+        assert_eq!(backoff_ms(2), 200);
+        assert_eq!(backoff_ms(4), 800);
+        assert_eq!(backoff_ms(100), 60_000);
+        assert_eq!(backoff_ms(u32::MAX), 60_000);
+    }
 
     #[test]
     fn pending_paths_must_be_safe_and_store_relative() {

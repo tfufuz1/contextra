@@ -224,6 +224,11 @@ impl LsmStorage {
         self.erasure.pending_delete_notify()
     }
 
+    /// Wartezeit bis zum nächsten Pending-Delete-Versuch (exponentiell, gedeckelt, `B-55c`).
+    pub async fn erasure_pending_retry_backoff(&self) -> std::time::Duration {
+        self.erasure.pending_retry_backoff().await
+    }
+
     /// Liefert den Boot-Bericht des Erasure-Kernels.
     pub fn erasure_boot_report(&self) -> crate::erasure::BootReport {
         self.erasure_boot_report.clone()
