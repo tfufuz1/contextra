@@ -31,7 +31,7 @@ Die FADE-Umlagerung entschlüsselt nie und braucht keinen Subjekt-Schlüssel, be
 
 ### 4. Prüfsummen-Entlastung des Commit-Threads
 
-- **`X`-Seed adressunabhängig** (`store_id ‖ segment_id` statt `‖ off`): Der Aufrufer-Thread berechnet `X` beim Kodieren vorab, die FADE-Umlagerung überträgt `X` unverändert. Abweichung von `D-207 §3.6.4`.
+- **`X`-Seed adressunabhängig** (`store_id` statt `‖ off`): Der Aufrufer-Thread berechnet `X` beim Kodieren vorab, die FADE-Umlagerung überträgt `X` unverändert. Abweichung von `D-207 §3.6.4`.
 - **`K` über `frame[0..64] ‖ X_1 ‖ … ‖ X_r`** statt über `frame[0..64+n]`: Aufwand je Frame sinkt von `O(n)` auf `O(64 + 8·r)`. Abweichung von `D-207 §3.6.2`.
 
 Zusammen rechnet `ctx-commit` damit **keinen Durchlauf mehr über die Nutzbytes**. Der Schutz gegen Fehladressierung innerhalb eines Segments bleibt über `K` (bindet `off`) und `M_rec`; den Rumpfschutz leisten bei `cipher_id = 1` das AEAD-Tag samt `CMT-4`, bei `cipher_id = 0` wie bisher allein `X` als Korruptionsschutz (unverschlüsselte Stores haben definitionsgemäß keinen Manipulationsschutz im Datenpfad; Fremddateien fängt der Segmentkopf-Hash `H` über `store_id`).
