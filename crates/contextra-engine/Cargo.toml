@@ -135,3 +135,8 @@ required-features = ["test-utils"]
 name = "upsert_batch"
 path = "tests/upsert_batch.rs"
 required-features = ["test-utils"]
+
+[[test]]
+name = "pending_delete_worker"
+path = "tests/pending_delete_worker.rs"
+required-features = ["test-utils"]
