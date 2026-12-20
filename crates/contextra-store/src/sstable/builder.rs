@@ -344,7 +344,7 @@ impl SstableBuilder {
         })?;
         while written < buf.len() {
             let rest = buf.get(written..).unwrap_or_default();
-            let res = file.write_at(rest, offset.saturating_add(written as u64));
+            let res = file.write_at_dontcache(rest, offset.saturating_add(written as u64));
             match res {
                 Ok(0) => {
                     self.poisoned = true;
@@ -645,6 +645,12 @@ impl SstableBuilder {
                 return Err(ContextraError::Io(e));
             }
         };
+
+        // B-546: Versiegelte SSTable-Seiten aus dem Page Cache verdrängen, bevor der
+        // Writer-FD geschlossen und anschließend über `O_DIRECT` gelesen wird.
+        if let Err(e) = file.advise_dontneed(0, file_size) {
+            tracing::debug!("fadvise(dontneed) after SSTable sync failed: {e}");
+        }
 
         // Drop file handle before renaming (critical on Windows)
         drop(self.file.take());

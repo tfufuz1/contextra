@@ -1894,42 +1894,50 @@ impl StoreErasureKernel {
     /// Verwirft alle Dateien in `quarantine/` und `wal.quarantine/` explizit (`D-91`).
     pub fn discard_quarantine(&self) -> Result<usize, ErasureError> {
         let deps = self.deps_ref()?;
-        let mut removed = 0usize;
-        let mut seen = self.quarantine_first_seen.lock();
-        let vfs = deps.io.vfs();
-        for sub in ["quarantine", "wal.quarantine"] {
-            let dir = deps.data_dir.join(sub);
-            let names = match vfs.list_dir(&dir) {
-                Ok(n) => n,
-                Err(contextra_types::ContextraError::NotFound(_)) => continue,
-                Err(contextra_types::ContextraError::Io(e))
-                    if e.kind() == std::io::ErrorKind::NotFound =>
-                {
-                    continue
-                }
-                Err(e) => return Err(ErasureError::Io(e.to_string())),
-            };
-            for name in names {
-                let path = dir.join(&name);
-                match vfs.remove_file(&path) {
-                    Ok(()) => {
-                        seen.remove(&path);
-                        removed += 1;
-                    }
-                    Err(contextra_types::ContextraError::NotFound(_)) => {}
-                    Err(contextra_types::ContextraError::Io(e))
-                        if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(ErasureError::Io(e.to_string())),
-                }
-            }
-            // F-01: Ohne bestätigtes `sync_dir` kann ein Stromausfall die entfernte
-            // Quarantäne-Datei samt personenbezogenen Daten zurückbringen. Fehler also
-            // melden statt Erfolg vorzutäuschen; der Aufrufer wiederholt.
-            vfs.sync_dir(&dir)
-                .map_err(|e| ErasureError::Io(format!("sync_dir nach discard_quarantine: {e}")))?;
-        }
-        Ok(removed)
+        discard_quarantine_in_io(&deps.io, &deps.data_dir, &self.quarantine_first_seen)
     }
+}
+
+fn discard_quarantine_in_io(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &Path,
+    seen_map: &parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
+) -> Result<usize, ErasureError> {
+    let mut removed = 0usize;
+    let mut seen = seen_map.lock();
+    let vfs = io.vfs();
+    for sub in ["quarantine", "wal.quarantine"] {
+        let dir = data_dir.join(sub);
+        let names = match vfs.list_dir(&dir) {
+            Ok(n) => n,
+            Err(contextra_types::ContextraError::NotFound(_)) => continue,
+            Err(contextra_types::ContextraError::Io(e))
+                if e.kind() == std::io::ErrorKind::NotFound =>
+            {
+                continue
+            }
+            Err(e) => return Err(ErasureError::Io(e.to_string())),
+        };
+        for name in names {
+            let path = dir.join(&name);
+            match vfs.remove_file(&path) {
+                Ok(()) => {
+                    seen.remove(&path);
+                    removed += 1;
+                }
+                Err(contextra_types::ContextraError::NotFound(_)) => {}
+                Err(contextra_types::ContextraError::Io(e))
+                    if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(ErasureError::Io(e.to_string())),
+            }
+        }
+        // F-01: Ohne bestätigtes `sync_dir` kann ein Stromausfall die entfernte
+        // Quarantäne-Datei samt personenbezogenen Daten zurückbringen. Fehler also
+        // melden statt Erfolg vorzutäuschen; der Aufrufer wiederholt.
+        vfs.sync_dir(&dir)
+            .map_err(|e| ErasureError::Io(format!("sync_dir nach discard_quarantine: {e}")))?;
+    }
+    Ok(removed)
 }
 
 fn scan_and_prune_quarantine(
@@ -2017,5 +2025,52 @@ mod quarantine_restart_tests {
         clock.advance(std::time::Duration::from_secs(100));
         scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
         assert!(!f.exists());
+    }
+
+    /// `B-55c`: Schlägt `sync_dir` nach dem Entfernen abgelaufener Quarantäne-Dateien fehl,
+    /// muss `scan_and_prune_quarantine` fail-closed `Err(ErasureError::Io(_))` melden.
+    #[cfg(feature = "fault-injection")]
+    #[test]
+    fn scan_and_prune_quarantine_sync_dir_fehler_ist_fail_closed() {
+        use contextra_ports::Vfs;
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+
+        let vfs = CrashVfs::new(CrashSeed(55));
+        let data_dir = Path::new("/store");
+        let q_dir = data_dir.join("quarantine");
+        vfs.create_dir_all(&q_dir).unwrap();
+        vfs.sync_dir(Path::new("/")).unwrap();
+        vfs.write_atomic(&q_dir.join("seg-1.quar"), b"pii").unwrap();
+        vfs.fail_sync(&q_dir, 0, ErrKind::Io);
+
+        let io = crate::io_seam::StoreIo::new(Arc::new(vfs));
+        let clock = ManualClock::new(1_000_000_000_000);
+        let seen = parking_lot::Mutex::new(BTreeMap::new());
+        let err =
+            scan_and_prune_quarantine(&io, data_dir, std::time::Duration::ZERO, &clock, &seen)
+                .expect_err("sync_dir-Fehler muss fail-closed gemeldet werden");
+        assert!(matches!(err, ErasureError::Io(_)), "unerwartet: {err:?}");
+    }
+
+    /// `B-55c`: Schlägt `sync_dir` in `discard_quarantine` fehl, meldet der Aufruf `Err`.
+    #[cfg(feature = "fault-injection")]
+    #[tokio::test]
+    async fn discard_quarantine_sync_dir_fehler_ist_fail_closed() {
+        use contextra_ports::Vfs;
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+
+        let vfs = CrashVfs::new(CrashSeed(55));
+        let data_dir = Path::new("/store");
+        let q_dir = data_dir.join("quarantine");
+        vfs.create_dir_all(&q_dir).unwrap();
+        vfs.sync_dir(Path::new("/")).unwrap();
+        vfs.write_atomic(&q_dir.join("seg-2.quar"), b"pii").unwrap();
+        vfs.fail_sync(&q_dir, 0, ErrKind::Io);
+
+        let io = crate::io_seam::StoreIo::new(Arc::new(vfs));
+        let err =
+            discard_quarantine_in_io(&io, data_dir, &parking_lot::Mutex::new(BTreeMap::new()))
+                .expect_err("sync_dir-Fehler muss fail-closed gemeldet werden");
+        assert!(matches!(err, ErasureError::Io(_)), "unerwartet: {err:?}");
     }
 }

@@ -110,6 +110,20 @@ pub trait VfsFile: Send + Sync {
     /// Schreibt Datenblöcke; Persistenz erfordert nachfolgendes `sync_data` oder `sync_all`.
     fn write_at(&self, buf: &[u8], offset: u64) -> std::io::Result<usize>;
 
+    /// Positionsbezogenes Schreiben ohne Page-Cache-Verschmutzung (`RWF_DONTCACHE`, `B-546`).
+    ///
+    /// Auf Dateisystemen oder Plattformen ohne Unterstützung fällt die Implementierung
+    /// transparent auf [`Self::write_at`] zurück.
+    fn write_at_dontcache(&self, buf: &[u8], offset: u64) -> std::io::Result<usize> {
+        self.write_at(buf, offset)
+    }
+
+    /// Hinweis an das Betriebssystem, dass Seiten in `[offset, offset + len)` aus dem
+    /// Page Cache verdrängt werden dürfen (`POSIX_FADV_DONTNEED`, `B-546`).
+    fn advise_dontneed(&self, _offset: u64, _len: u64) -> std::io::Result<()> {
+        Ok(())
+    }
+
     /// Appends bytes at the current end of the file using positional I/O.
     ///
     /// Callers that need a multi-call append transaction must serialize access to this file

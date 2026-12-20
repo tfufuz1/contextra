@@ -228,12 +228,15 @@ impl LsmStorage {
     }
 }
 
+/// Anzahl besuchter Versionen zwischen zwei kooperativen Abbruchprüfungen (`B-549`).
+pub const SCAN_STOP_CHECK_STRIDE: usize = 64;
+
 /// Zeigerbasierter Scan ohne Allokation je Eintrag (`B-549`).
 ///
 /// Besitzt die beim Start gezogenen Handles (SSTables, MemTables) und die Bereichsgrenzen;
 /// kein Lock wird gehalten. `advance` liefert Schlüssel und Wert als Slices, die bis zum
 /// nächsten Aufruf gültig sind. Das Löschgate wird je Zugriff live geprüft (`INV-DELETE-2`).
-pub(crate) struct BorrowingScan {
+pub struct BorrowingScan {
     merge: MergeScan,
     range: OwnedKeyRange,
     vis: Visibility,
@@ -241,13 +244,31 @@ pub(crate) struct BorrowingScan {
     mems: Vec<std::sync::Arc<crate::memtable::MemTable>>,
     gate: std::sync::Arc<crate::erasure::gate::StoreGate>,
     current: Option<Version>,
+    visited: usize,
 }
 
-#[cfg_attr(
-    not(feature = "test-hooks"),
-    expect(dead_code, reason = "B-549: Aufrufer folgt mit dem KvCursor-Port")
-)]
 impl LsmStorage {
+    /// Öffnet einen [`BorrowingScan`] über `[start, end]`-Grenzen. Einziger `.await`: Handles ziehen.
+    pub async fn open_range_cursor(
+        &self,
+        start: Bound<&[u8]>,
+        end: Bound<&[u8]>,
+        max_seq: u64,
+    ) -> Result<BorrowingScan> {
+        self.open_borrowing_scan(start, end, max_seq).await
+    }
+
+    /// Öffnet einen [`BorrowingScan`] über alle Schlüssel mit `prefix`. Einziger `.await`: Handles ziehen.
+    pub async fn open_prefix_cursor(&self, prefix: &[u8], max_seq: u64) -> Result<BorrowingScan> {
+        let end = upper_bound_for_prefix(prefix);
+        self.open_borrowing_scan(
+            Bound::Included(prefix),
+            end.as_deref().map_or(Bound::Unbounded, Bound::Excluded),
+            max_seq,
+        )
+        .await
+    }
+
     /// Öffnet einen [`BorrowingScan`] über `[start, end)`-Grenzen. Einziger `.await`: Handles ziehen.
     pub(crate) async fn open_borrowing_scan(
         &self,
@@ -305,22 +326,40 @@ impl LsmStorage {
             mems,
             gate: std::sync::Arc::clone(self.erasure.gate_ref()),
             current: None,
+            visited: 0,
         })
     }
 }
 
-#[cfg_attr(
-    not(feature = "test-hooks"),
-    expect(dead_code, reason = "B-549: Aufrufer folgt mit dem KvCursor-Port")
-)]
 impl BorrowingScan {
     /// Nächster sichtbarer, nicht gelöschter Eintrag; `None` am Ende.
-    pub(crate) fn advance(&mut self) -> Result<Option<(&[u8], &[u8])>> {
+    pub fn advance(&mut self) -> Result<Option<(&[u8], &[u8])>> {
+        self.advance_inner(None)
+    }
+
+    /// Wie [`Self::advance`], prüft aber alle [`SCAN_STOP_CHECK_STRIDE`] besuchten Versionen
+    /// `stop()` und bricht mit [`ContextraError::Timeout`] ab, sobald `true` zurückkommt.
+    pub fn advance_stoppable(&mut self, stop: &dyn Fn() -> bool) -> Result<Option<(&[u8], &[u8])>> {
+        self.advance_inner(Some(stop))
+    }
+
+    fn advance_inner(&mut self, stop: Option<&dyn Fn() -> bool>) -> Result<Option<(&[u8], &[u8])>> {
         loop {
             let Some(version) = self.merge.next_version()? else {
                 self.current = None;
                 return Ok(None);
             };
+            self.visited = self.visited.wrapping_add(1);
+            if let Some(check) = stop {
+                if self.visited % SCAN_STOP_CHECK_STRIDE == 0 && check() {
+                    return Err(ContextraError::Timeout(Box::new(
+                        contextra_types::TimeoutDetail {
+                            operation: "borrowing_scan".to_string(),
+                            timeout_ms: 0,
+                        },
+                    )));
+                }
+            }
             if (version.seq & TOMBSTONE_BIT) != 0
                 || (self.gate.is_active()
                     && self
@@ -336,7 +375,7 @@ impl BorrowingScan {
     }
 
     /// Setzt den Scan auf den ersten Schlüssel `>= target` (innerhalb des Bereichs).
-    pub(crate) fn seek(&mut self, target: &[u8]) -> Result<()> {
+    pub fn seek(&mut self, target: &[u8]) -> Result<()> {
         let start = match self.range.borrow().start {
             Bound::Included(s) if s > target => Bound::Included(s),
             Bound::Excluded(s) if s >= target => Bound::Excluded(s),

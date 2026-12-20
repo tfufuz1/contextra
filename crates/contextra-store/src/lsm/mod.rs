@@ -98,6 +98,7 @@ pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
 pub(crate) mod health;
 pub use catalog_state::{SourceRecord, SourceState};
 pub use engine::{LsmStorage, StorageHealth, STORE_CLOSED_MSG};
+pub use scan::{BorrowingScan, SCAN_STOP_CHECK_STRIDE};
 
 pub(super) use crate::limits::validate_key;
 pub(super) use guard::LsmState;

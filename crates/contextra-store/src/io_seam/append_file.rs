@@ -150,3 +150,106 @@ impl AppendFile {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct ScriptedFile {
+        write_err: Option<io::ErrorKind>,
+        sync_data_calls: Arc<AtomicUsize>,
+        set_len_calls: Arc<AtomicUsize>,
+        sync_all_calls: Arc<AtomicUsize>,
+    }
+
+    impl VfsFile for ScriptedFile {
+        fn read_at(&self, _buf: &mut [u8], _offset: u64) -> io::Result<usize> {
+            Ok(0)
+        }
+        fn write_at(&self, buf: &[u8], _offset: u64) -> io::Result<usize> {
+            if let Some(kind) = self.write_err {
+                return Err(io::Error::new(kind, "injected"));
+            }
+            Ok(buf.len())
+        }
+        fn sync_data(&self) -> io::Result<()> {
+            self.sync_data_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn sync_all(&self) -> io::Result<()> {
+            self.sync_all_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn set_len(&self, _size: u64) -> io::Result<()> {
+            self.set_len_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn len(&self) -> io::Result<u64> {
+            Ok(0)
+        }
+    }
+
+    /// `B-55c` (fsyncgate): Nach `EIO` wird das Handle sofort vergiftet; es folgt kein
+    /// maskierendes `sync_data` und spätere Aufrufe liefern `IoFault::Poisoned`.
+    #[test]
+    fn eio_vergiftet_handle_ohne_rollback_sync() {
+        let sync_data = Arc::new(AtomicUsize::new(0));
+        let set_len = Arc::new(AtomicUsize::new(0));
+        let sync_all = Arc::new(AtomicUsize::new(0));
+        let mut af = AppendFile::new(
+            Box::new(ScriptedFile {
+                write_err: Some(io::ErrorKind::Other),
+                sync_data_calls: Arc::clone(&sync_data),
+                set_len_calls: Arc::clone(&set_len),
+                sync_all_calls: Arc::clone(&sync_all),
+            }),
+            16,
+        );
+
+        let err = af
+            .append_durable(b"payload")
+            .expect_err("EIO muss scheitern");
+        assert!(matches!(err, IoFault::PartialWrite { .. }));
+        assert_eq!(
+            sync_data.load(Ordering::SeqCst),
+            0,
+            "kein maskierendes sync_data"
+        );
+        assert_eq!(set_len.load(Ordering::SeqCst), 0, "kein rollback nach EIO");
+        assert!(matches!(af.append_durable(b"x"), Err(IoFault::Poisoned)));
+        assert!(matches!(af.sync_all(), Err(IoFault::Poisoned)));
+        assert_eq!(sync_all.load(Ordering::SeqCst), 0);
+    }
+
+    /// `B-55c`: Eindeutiges `ENOSPC` rollt zurück und hält das Handle benutzbar.
+    #[test]
+    fn enospc_rollt_zurueck_ohne_handle_zu_vergiften() {
+        let sync_data = Arc::new(AtomicUsize::new(0));
+        let set_len = Arc::new(AtomicUsize::new(0));
+        let sync_all = Arc::new(AtomicUsize::new(0));
+        let mut af = AppendFile::new(
+            Box::new(ScriptedFile {
+                write_err: Some(io::ErrorKind::StorageFull),
+                sync_data_calls: Arc::clone(&sync_data),
+                set_len_calls: Arc::clone(&set_len),
+                sync_all_calls: Arc::clone(&sync_all),
+            }),
+            16,
+        );
+
+        let err = af
+            .append_durable(b"payload")
+            .expect_err("ENOSPC muss scheitern");
+        assert!(matches!(err, IoFault::NoSpace { .. }));
+        assert_eq!(set_len.load(Ordering::SeqCst), 1);
+        assert_eq!(sync_data.load(Ordering::SeqCst), 1);
+        assert_eq!(af.committed_len(), 16);
+        assert!(
+            af.sync_all().is_ok(),
+            "Handle darf nach erfolgreichem ENOSPC-Rollback nicht vergiftet sein"
+        );
+        assert_eq!(sync_all.load(Ordering::SeqCst), 1);
+    }
+}

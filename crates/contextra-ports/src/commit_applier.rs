@@ -378,6 +378,19 @@ pub trait CommitApplier: Send + Sync {
     fn apply_batch(&self, batch: &DurableBatch)
         -> std::result::Result<(), ApplyInvariantViolation>;
 
+    /// Wendet einen nach `CommitSeq` geordneten Replay-Stapel (bis `REPLAY_BATCH_FRAMES`)
+    /// deterministisch an (`B-547`). Die Reihenfolge bleibt strikt sequenziell; Implementierungen
+    /// können Vorberechnung (z. B. Tokenisierung/SQ8) je Stapel bündeln.
+    fn apply_batches_replay(
+        &self,
+        batches: &[DurableBatch],
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        for batch in batches {
+            self.apply_batch(batch)?;
+        }
+        Ok(())
+    }
+
     /// Friert Sichten für einen verschmolzenen Flush bei `seq` ein (`V4`, `D-80`).
     /// `Err`, solange `seq` noch nicht angewendet ist.
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews>;

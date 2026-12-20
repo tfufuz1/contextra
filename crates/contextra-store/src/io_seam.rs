@@ -10,6 +10,7 @@ mod real_fs;
 
 pub use env::{FreeSpaceProbe, StoreEnv};
 pub(crate) use real_fs::sync_written;
+pub(crate) use real_fs::DirectReadFile;
 pub use real_fs::{RealFs, RealFsFile};
 
 /// Blockgröße der streamenden Kopie in [`StoreIo::copy_durable`].

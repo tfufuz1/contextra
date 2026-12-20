@@ -237,18 +237,49 @@ impl AsRef<[u8]> for MapOwner {
 /// Byte-Quelle einer versiegelten SSTable (`INV-SEAL-1`: nach dem `rename` nie in-place
 /// verändert oder gekürzt, Entfernen nur per `unlink`).
 pub(super) enum BlockSource {
-    /// Echtes Dateisystem: ganze Datei gemappt, Ausschnitte ohne Kopie.
+    /// Echtes Dateisystem (`D-196`, `B-546`): 4-KiB-ausgerichtetes `O_DIRECT`-Lesen ohne
+    /// Double Buffering im Page Cache.
+    Direct {
+        file: Arc<crate::io_seam::DirectReadFile>,
+        len: u64,
+    },
+    /// Echtes Dateisystem (nur bei explizitem `use_mmap`): ganze Datei gemappt.
     Mapped { bytes: Bytes, map: Arc<SealedMap> },
-    /// Test-/Fault-VFS (und Fallback): synchrones `read_at`.
+    /// Test-/Fault-VFS (und Fallback bei `tmpfs` ohne `O_DIRECT`): synchrones `read_at`.
     File(Arc<dyn VfsFile>),
 }
 
 impl BlockSource {
     fn open(vfs: &dyn Vfs, path: &Path, use_mmap: bool) -> Result<(Self, u64)> {
-        let file = vfs.open(path, &VfsOpenOptions::read_only())?;
-        let file_size = file.len().map_err(ContextraError::Io)?;
-        // D-196 (B-501): `pread` (`BlockSource::File`) ist Standard. `mmap` wird nur bei
-        // explizit gesetztem `use_mmap` außerhalb von Miri und Windows aktiviert.
+        let file_size = vfs.len(path)?;
+        // D-196 / B-546: `O_DIRECT` ist Standard auf echten Dateisystemen, damit der
+        // BlockCache der einzige Puffer bleibt. `mmap` nur auf ausdrücklichen Wunsch.
+        if !use_mmap && !cfg!(miri) && !cfg!(windows) && file_size > 0 {
+            if let Some(raw) = vfs.open_sealed_source(path)? {
+                // Gepufferten FD vor dem `O_DIRECT`-Open verdrängen und schließen.
+                crate::io_seam::DirectReadFile::evict_and_drop(raw, file_size);
+                match crate::io_seam::DirectReadFile::open_readonly(path) {
+                    Ok(direct) => {
+                        return Ok((
+                            Self::Direct {
+                                file: Arc::new(direct),
+                                len: file_size,
+                            },
+                            file_size,
+                        ));
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                        // z. B. `tmpfs` in Tests: lautlos auf gepuffertes `pread` zurückfallen.
+                    }
+                    Err(e) => {
+                        tracing::warn!(
+                            path = %path.display(),
+                            "O_DIRECT open failed, falling back to buffered pread: {e}"
+                        );
+                    }
+                }
+            }
+        }
         if use_mmap && !cfg!(miri) && !cfg!(windows) && file_size > 0 {
             if let Some(raw) = vfs.open_sealed_source(path)? {
                 match SealedFile::new_verified(raw, file_size).and_then(|f| f.map_readonly()) {
@@ -266,12 +297,69 @@ impl BlockSource {
                 }
             }
         }
+        let file = vfs.open(path, &VfsOpenOptions::read_only())?;
         Ok((Self::File(Arc::from(file)), file_size))
     }
 
-    /// Liest exakt `len` Bytes ab `offset` (gemappt: ohne Kopie).
+    /// Liest exakt `len` Bytes ab `offset` (gemappt: ohne Kopie, direkt: 4-KiB-aligned).
     fn read(&self, offset: u64, len: usize) -> std::io::Result<Bytes> {
         match self {
+            Self::Direct {
+                file,
+                len: file_size,
+            } => {
+                let end = offset.checked_add(len as u64).ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "read beyond end of SSTable",
+                    )
+                })?;
+                if end > *file_size {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "read beyond end of SSTable",
+                    ));
+                }
+                if len == 0 {
+                    return Ok(Bytes::new());
+                }
+                let align = contextra_sys::IO_ALIGN as u64;
+                let aligned_off = (offset / align) * align;
+                let lead = usize::try_from(offset - aligned_off).map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "alignment offset overflow",
+                    )
+                })?;
+                let need = lead.checked_add(len).ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "direct read length overflow",
+                    )
+                })?;
+                let aligned_len =
+                    contextra_sys::direct_io::round_up_align(need).ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "direct read aligned length overflow",
+                        )
+                    })?;
+                let mut aligned_buf = contextra_sys::AlignedBuffer::new_zeroed(aligned_len)?;
+                let n = file.pread_aligned(aligned_off, &mut aligned_buf)?;
+                if n < need {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "short direct read on SSTable",
+                    ));
+                }
+                let slice = aligned_buf.as_slice().get(lead..need).ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "direct read slice out of bounds",
+                    )
+                })?;
+                Ok(Bytes::copy_from_slice(slice))
+            }
             Self::Mapped { bytes, .. } => {
                 let range = contextra_types::try_narrow::<_, usize>(offset)
                     .and_then(|start| Some(start..start.checked_add(len)?))
@@ -892,6 +980,114 @@ impl SstableReader {
         )?;
         self.block_cache.insert(self.file_id, offset, block.clone());
         Ok(block)
+    }
+
+    /// `true`, wenn diese SSTable direkt ohne Page Cache (`O_DIRECT`) gelesen wird (`B-546`).
+    pub fn is_direct_io(&self) -> bool {
+        matches!(self.source, BlockSource::Direct { .. })
+    }
+
+    /// Liefert `(offset, next_offset)`-Paare aller Datenblöcke dieser SSTable (für QD4-Prefetch).
+    pub fn block_ranges(&self) -> Vec<(u64, u64)> {
+        let mut ranges = Vec::with_capacity(self.index.len());
+        for idx in 0..self.index.len() {
+            let Some(&(_, offset)) = self.index.get(idx) else {
+                continue;
+            };
+            let next_offset = self
+                .index
+                .get(idx + 1)
+                .map_or(self.index_offset, |&(_, o)| o);
+            ranges.push((offset, next_offset));
+        }
+        ranges
+    }
+
+    /// Liest mehrere Blöcke mit bis zu `QD = 4` parallelen I/O-Anforderungen (`B-546`).
+    ///
+    /// Cache-Treffer werden sofort in `out` abgelegt (ohne Allokation für `out`).
+    pub fn get_blocks_sync(&self, ranges: &[(u64, u64)], out: &mut [Option<Bytes>]) -> Result<()> {
+        self.get_blocks_sync_with_qd(ranges, out, 4)
+    }
+
+    /// Wie [`Self::get_blocks_sync`], mit begrenzter Queue-Tiefe `max_qd` (`1..=4`,
+    /// auf `Micro`/`Edge` mit halbduplexer eMMC auf `1` setzbar).
+    pub fn get_blocks_sync_with_qd(
+        &self,
+        ranges: &[(u64, u64)],
+        out: &mut [Option<Bytes>],
+        max_qd: usize,
+    ) -> Result<()> {
+        let count = ranges.len().min(out.len());
+        let mut misses: Vec<(usize, u64, u64)> = Vec::new();
+        for idx in 0..count {
+            let Some(&(offset, next_offset)) = ranges.get(idx) else {
+                continue;
+            };
+            if let Some(cached) = self.block_cache.get(self.file_id, offset) {
+                if let Some(slot) = out.get_mut(idx) {
+                    *slot = Some(cached);
+                }
+            } else {
+                misses.push((idx, offset, next_offset));
+            }
+        }
+        let qd = max_qd.clamp(1, 4);
+        if qd <= 1 || misses.len() <= 1 {
+            for (idx, offset, next_offset) in misses {
+                let block = Self::read_block_from(
+                    &self.source,
+                    offset,
+                    next_offset,
+                    &self.key_manager,
+                    self.has_crc,
+                    &self.file_path,
+                )?;
+                self.block_cache.insert(self.file_id, offset, block.clone());
+                if let Some(slot) = out.get_mut(idx) {
+                    *slot = Some(block);
+                }
+            }
+            return Ok(());
+        }
+
+        for chunk in misses.chunks(qd) {
+            let fetched: Vec<Result<(usize, u64, Bytes)>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk
+                    .iter()
+                    .copied()
+                    .map(|(idx, offset, next_offset)| {
+                        scope.spawn(move || {
+                            let block = Self::read_block_from(
+                                &self.source,
+                                offset,
+                                next_offset,
+                                &self.key_manager,
+                                self.has_crc,
+                                &self.file_path,
+                            )?;
+                            Ok((idx, offset, block))
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| {
+                        h.join().map_err(|_| {
+                            ContextraError::Storage("QD4 block prefetch worker panicked".into())
+                        })?
+                    })
+                    .collect()
+            });
+            for res in fetched {
+                let (idx, offset, block) = res?;
+                self.block_cache.insert(self.file_id, offset, block.clone());
+                if let Some(slot) = out.get_mut(idx) {
+                    *slot = Some(block);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Synchronously scans all keys and raw sequence numbers in this SSTable without blocking an async runtime.

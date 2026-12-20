@@ -82,6 +82,7 @@ pub struct FlushBarrierSnapshot {
 pub(crate) struct FlushTrigger {
     pub(crate) notify: Arc<tokio::sync::Notify>,
     pub(crate) limit_bytes: usize,
+    pub(crate) max_wal_frames: u64,
 }
 
 /// Konfigurations- und Initialparameter für den WAL-Writer-Aktor beim Store-Start.
@@ -2058,6 +2059,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
     // späterer WAL-Fehler des Writers vergiftet zwar den Store, ändert aber nichts daran,
     // dass bereits übergebene Batches dauerhaft sind; sie werden angewendet und quittiert.
     let mut apply_broken = false;
+    let mut frames_since_flush: u64 = 0;
     while let Some(msg) = rx.recv().await {
         match msg {
             ApplierMsg::Shutdown { reply } => {
@@ -2105,6 +2107,9 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                         sealed_wal_path,
                     })
                 });
+                if res.is_ok() {
+                    frames_since_flush = 0;
+                }
                 send_reply(reply, res);
             }
             ApplierMsg::Batch {
@@ -2133,9 +2138,14 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     reservation.settle_to_memtable(after.saturating_sub(before) as u64);
                     after
                 };
-                // ST-18: Limit erreicht -> Flush-Schleife wecken (Signale fallen zusammen).
+                // ST-18 / B-547: Byte-Limit oder WAL-Frame-Takt erreicht -> Flush-Schleife wecken
+                // (Signale fallen zusammen).
+                frames_since_flush = frames_since_flush.saturating_add(1);
                 if let Some(trigger) = &ctx.flush_trigger {
-                    if memtable_size >= trigger.limit_bytes {
+                    if memtable_size >= trigger.limit_bytes
+                        || (trigger.max_wal_frames > 0
+                            && frames_since_flush >= trigger.max_wal_frames)
+                    {
                         trigger.notify.notify_one();
                     }
                 }

@@ -78,6 +78,9 @@ pub struct LsmConfig {
     ///
     /// Vorgabe `false`: `fsync` ist dort wirkungslos, der Store wäre nicht dauerhaft.
     pub allow_volatile_fs: bool,
+    /// Maximale Anzahl WAL-Frames seit dem letzten Checkpoint, bevor der Wartungspfad einen
+    /// Hintergrund-Flush anstößt (`B-547`). `0` deaktiviert die Frame-Anzahl-Auslösung.
+    pub wal_checkpoint_max_frames: u64,
 }
 
 /// Startup handling for SSTables that are absent from an otherwise valid manifest.
@@ -121,6 +124,9 @@ impl Default for LsmConfig {
             use_mmap: false,
             reject_cow_fs: false,
             allow_volatile_fs: false,
+            wal_checkpoint_max_frames: crate::wal::mfw5::wal_checkpoint_max_frames(
+                contextra_types::DeploymentProfile::default(),
+            ),
         }
     }
 }

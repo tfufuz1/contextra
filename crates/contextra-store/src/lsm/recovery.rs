@@ -791,126 +791,149 @@ impl LsmStorage {
                 current_tag,
             )?;
 
-            while let Some(batch) = reader.next_batch()? {
-                // D-92: Alt-Keys im Replay strikt verweigern.
-                let legacy = batch.ops.iter().any(|op| match op {
-                    WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => {
-                        key.as_ref().starts_with(b"__tx_intent:")
+            let mut replay_chunk = Vec::with_capacity(crate::wal::mfw5::REPLAY_BATCH_FRAMES);
+            while reader
+                .next_batch_chunk(crate::wal::mfw5::REPLAY_BATCH_FRAMES, &mut replay_chunk)?
+                > 0
+            {
+                // 1. Vorvalidierung & Katalogzustand in strenger `CommitSeq`-Reihenfolge.
+                for batch in &replay_chunk {
+                    // D-92: Alt-Keys im Replay strikt verweigern.
+                    let legacy = batch.ops.iter().any(|op| match op {
+                        WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => {
+                            key.as_ref().starts_with(b"__tx_intent:")
+                        }
+                        _ => false,
+                    });
+                    if legacy {
+                        return Err(ContextraError::UnsupportedStoreVersion {
+                            found: "legacy __tx_intent key in WAL".into(),
+                        });
                     }
-                    _ => false,
-                });
-                if legacy {
-                    return Err(ContextraError::UnsupportedStoreVersion {
-                        found: "legacy __tx_intent key in WAL".into(),
-                    });
-                }
-                // SB-31: ablehnen statt später bei jedem Flush zu scheitern; nichts wird verworfen.
-                crate::limits::check_replayable(&batch.ops, batch.commit_seq.as_u64())?;
-                // Dieselbe Mutation wie im Aktor (ST-05): ein Frame, den der Aktor zugelassen
-                // hat, muss sich hier anwenden lassen; sonst ist das WAL nicht vertrauenswürdig.
-                if initial_state.apply_batch(&batch.ops).is_err() {
-                    return Err(ContextraError::WalApplyFailed {
-                        seq: batch.commit_seq.as_u64(),
-                    });
-                }
-
-                // T-APPLY-2 (`D-90`): Deterministische Invariantenverletzung stoppt Open fail-closed.
-                // WPS-03: Frames `<= S` stecken schon in den restaurierten Sichten.
-                if batch.commit_seq > applier_from_seq {
-                    if let Err(violation) = applier.apply_batch(&batch) {
+                    // SB-31: ablehnen statt später bei jedem Flush zu scheitern; nichts wird verworfen.
+                    crate::limits::check_replayable(&batch.ops, batch.commit_seq.as_u64())?;
+                    // Dieselbe Mutation wie im Aktor (ST-05): ein Frame, den der Aktor zugelassen
+                    // hat, muss sich hier anwenden lassen; sonst ist das WAL nicht vertrauenswürdig.
+                    if initial_state.apply_batch(&batch.ops).is_err() {
                         return Err(ContextraError::WalApplyFailed {
-                            seq: violation.seq.as_u64(),
+                            seq: batch.commit_seq.as_u64(),
                         });
                     }
                 }
 
-                if batch.commit_seq > base_checkpoint_seq
-                    && time_index
-                        .entries()
-                        .last()
-                        .is_none_or(|&(_, last_ti_seq)| batch.commit_seq > last_ti_seq)
+                // 2. Stapel-Replay auf dem `CommitApplier` (`B-547`): Frames `<= S` stecken schon
+                //    in den restaurierten Sichten (`WPS-03`). Die Anwendung bleibt strikt
+                //    sequenziell nach `CommitSeq`.
+                if let Some(first_idx) = replay_chunk
+                    .iter()
+                    .position(|b| b.commit_seq > applier_from_seq)
                 {
-                    time_index.record(batch.commit_unix_ms, batch.commit_seq)?;
-                }
-
-                // ST-01: Frames bis `sst_hwm` liegen schon in SSTables (z. B. aus einem
-                // früheren Replay-Flush). Sie laufen durch Applier und Zustandsaufbau, aber
-                // nicht erneut in die MemTable; sonst entstünden bei jedem Öffnen neue SSTs.
-                if batch.commit_seq <= sst_hwm {
-                    continue;
-                }
-
-                // Filter ggf. über aktives Erasure-Gate (`MayDrop`).
-                if gate_active {
-                    let seq_val = batch.commit_seq.as_u64();
-                    for op in &batch.ops {
-                        match op {
-                            WalOp::KvPut { key, value } => {
-                                if gate.discard_rule(key.as_ref(), contextra_types::Seq(seq_val))
-                                    != contextra_ports::gate::DiscardRule::MayDrop
-                                {
-                                    replay_memtable.put(
-                                        key.clone(),
-                                        value.clone(),
-                                        seq_val,
-                                        seq_val,
-                                    );
-                                }
-                            }
-                            WalOp::KvDelete { key } => {
-                                if gate.discard_rule(key.as_ref(), contextra_types::Seq(seq_val))
-                                    != contextra_ports::gate::DiscardRule::MayDrop
-                                {
-                                    replay_memtable.put(
-                                        key.clone(),
-                                        Bytes::new(),
-                                        seq_val | TOMBSTONE_BIT,
-                                        seq_val,
-                                    );
-                                }
-                            }
-                            _ => super::actor::apply_op_to_memtable(&replay_memtable, op, seq_val),
+                    if let Some(applier_slice) = replay_chunk.get(first_idx..) {
+                        if let Err(violation) = applier.apply_batches_replay(applier_slice) {
+                            return Err(ContextraError::WalApplyFailed {
+                                seq: violation.seq.as_u64(),
+                            });
                         }
                     }
-                } else {
-                    apply_batch_to_memtable(&replay_memtable, &batch);
                 }
 
-                // T-APPLY-1 (`D-90`): Inkrementeller SSTable-Flush bei Budgetüberschreitung während WAL-Replay.
-                if replay_memtable.size() as u64 >= replay_flush_threshold {
-                    let count = segment_counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let sst_path = config.path.join(format!(
-                        "sst-{:020}-{:06}.sst",
-                        batch.commit_seq.as_u64(),
-                        count % 1_000_000
-                    ));
-                    let mut builder = SstableBuilder::create_with_vfs(
-                        &sst_path,
-                        key_manager.clone(),
-                        Arc::clone(&vfs),
-                    )
-                    .await?
-                    .with_max_seq_override(batch.commit_seq.as_u64());
-                    for (k, v, seq, tx) in replay_memtable.iter() {
-                        builder.add(&k, &v, seq, tx).await?;
+                // 3. `TimeIndex`, `replay_memtable` & inkrementeller Flush je Batch.
+                for batch in &replay_chunk {
+                    if batch.commit_seq > base_checkpoint_seq
+                        && time_index
+                            .entries()
+                            .last()
+                            .is_none_or(|&(_, last_ti_seq)| batch.commit_seq > last_ti_seq)
+                    {
+                        time_index.record(batch.commit_unix_ms, batch.commit_seq)?;
                     }
-                    builder.finish().await?;
-                    let reader = SstableReader::open_with_vfs_opts(
-                        &sst_path,
-                        Arc::clone(&block_cache),
-                        key_manager.clone(),
-                        Arc::clone(&vfs),
-                        config.use_mmap,
-                    )
-                    .await?;
-                    manifest
-                        .append(&ManifestEntry::Add {
-                            path: sst_path,
-                            max_tx: batch.commit_seq.as_u64(),
-                        })
+
+                    // ST-01: Frames bis `sst_hwm` liegen schon in SSTables (z. B. aus einem
+                    // früheren Replay-Flush). Sie laufen durch Applier und Zustandsaufbau, aber
+                    // nicht erneut in die MemTable; sonst entstünden bei jedem Öffnen neue SSTs.
+                    if batch.commit_seq <= sst_hwm {
+                        continue;
+                    }
+
+                    // Filter ggf. über aktives Erasure-Gate (`MayDrop`).
+                    if gate_active {
+                        let seq_val = batch.commit_seq.as_u64();
+                        for op in &batch.ops {
+                            match op {
+                                WalOp::KvPut { key, value } => {
+                                    if gate
+                                        .discard_rule(key.as_ref(), contextra_types::Seq(seq_val))
+                                        != contextra_ports::gate::DiscardRule::MayDrop
+                                    {
+                                        replay_memtable.put(
+                                            key.clone(),
+                                            value.clone(),
+                                            seq_val,
+                                            seq_val,
+                                        );
+                                    }
+                                }
+                                WalOp::KvDelete { key } => {
+                                    if gate
+                                        .discard_rule(key.as_ref(), contextra_types::Seq(seq_val))
+                                        != contextra_ports::gate::DiscardRule::MayDrop
+                                    {
+                                        replay_memtable.put(
+                                            key.clone(),
+                                            Bytes::new(),
+                                            seq_val | TOMBSTONE_BIT,
+                                            seq_val,
+                                        );
+                                    }
+                                }
+                                _ => super::actor::apply_op_to_memtable(
+                                    &replay_memtable,
+                                    op,
+                                    seq_val,
+                                ),
+                            }
+                        }
+                    } else {
+                        apply_batch_to_memtable(&replay_memtable, batch);
+                    }
+
+                    // T-APPLY-1 (`D-90`): Inkrementeller SSTable-Flush bei Budgetüberschreitung während WAL-Replay.
+                    if replay_memtable.size() as u64 >= replay_flush_threshold {
+                        let count =
+                            segment_counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let sst_path = config.path.join(format!(
+                            "sst-{:020}-{:06}.sst",
+                            batch.commit_seq.as_u64(),
+                            count % 1_000_000
+                        ));
+                        let mut builder = SstableBuilder::create_with_vfs(
+                            &sst_path,
+                            key_manager.clone(),
+                            Arc::clone(&vfs),
+                        )
+                        .await?
+                        .with_max_seq_override(batch.commit_seq.as_u64());
+                        for (k, v, seq, tx) in replay_memtable.iter() {
+                            builder.add(&k, &v, seq, tx).await?;
+                        }
+                        builder.finish().await?;
+                        let reader = SstableReader::open_with_vfs_opts(
+                            &sst_path,
+                            Arc::clone(&block_cache),
+                            key_manager.clone(),
+                            Arc::clone(&vfs),
+                            config.use_mmap,
+                        )
                         .await?;
-                    sstables_vec.push(Arc::new(reader));
-                    replay_memtable = MemTable::new();
+                        manifest
+                            .append(&ManifestEntry::Add {
+                                path: sst_path,
+                                max_tx: batch.commit_seq.as_u64(),
+                            })
+                            .await?;
+                        sstables_vec.push(Arc::new(reader));
+                        replay_memtable = MemTable::new();
+                    }
                 }
             }
 
@@ -1144,6 +1167,7 @@ impl LsmStorage {
                 limit_bytes: config.memtable_size_limit.min(
                     usize::try_from(budget_ledger.write_share_bytes() / 2).unwrap_or(usize::MAX),
                 ),
+                max_wal_frames: config.wal_checkpoint_max_frames,
             }),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),

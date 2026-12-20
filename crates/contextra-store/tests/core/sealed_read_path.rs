@@ -168,3 +168,126 @@ async fn multi_get_at_matches_individual_reads() {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sstable_direct_io_unaligned_und_eof_lesen() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&base).expect("target/tmp");
+    let dir = tempfile::Builder::new()
+        .prefix("ctx-b546-")
+        .tempdir_in(&base)
+        .expect("tempdir");
+    let path = dir.path().join("direct-unaligned.sst");
+    let mut builder = SstableBuilder::create(&path).await.expect("create");
+    for i in 0..300usize {
+        let k = format!("d/{i:04}");
+        let v = vec![(i % 251) as u8; 17 + (i % 97)];
+        builder
+            .add(k.as_bytes(), &v, i as u64 + 1, 1)
+            .await
+            .expect("add");
+    }
+    builder.finish().await.expect("finish");
+
+    let cache = Arc::new(BlockCache::new(1 << 20));
+    let reader = open(&path, cache, false).await;
+    assert!(!reader.is_memory_mapped());
+    // Auf ext4/NVMe ist `O_DIRECT` aktiv; auf einem tmpfs-Bind-Mount greift der Fallback.
+    for i in 0..300usize {
+        let k = format!("d/{i:04}");
+        let expected = vec![(i % 251) as u8; 17 + (i % 97)];
+        let (got, _, _) = reader.get(k.as_bytes()).await.expect("get").expect("hit");
+        assert_eq!(got.as_ref(), expected.as_slice());
+    }
+    let all = reader
+        .scan_range(std::ops::Bound::Unbounded, std::ops::Bound::Unbounded)
+        .await
+        .expect("scan");
+    assert_eq!(all.len(), 300);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sstable_direct_io_tmpfs_fallback() {
+    let shm = Path::new("/dev/shm");
+    if !shm.is_dir() {
+        return;
+    }
+    let dir = tempfile::Builder::new()
+        .prefix("ctx-b546-shm-")
+        .tempdir_in(shm)
+        .expect("shm tempdir");
+    let path = dir.path().join("tmpfs.sst");
+    build(&path, 50).await;
+    let cache = Arc::new(BlockCache::new(1 << 20));
+    let reader = open(&path, cache, false).await;
+    assert!(!reader.is_memory_mapped());
+    assert!(reader.get(&key(42)).await.expect("get").is_some());
+}
+
+#[tokio::test]
+async fn sstable_get_blocks_sync_qd4_und_qd1() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("qd.sst");
+    build(&path, 1_000).await;
+    let cache = Arc::new(BlockCache::new(1 << 20));
+    let reader = open(&path, cache, false).await;
+    let offsets = reader.block_ranges();
+    assert!(offsets.len() >= 2, "erwarte mehrere Blöcke");
+    let mut out_qd4: Vec<Option<bytes::Bytes>> = vec![None; offsets.len()];
+    reader.get_blocks_sync(&offsets, &mut out_qd4).expect("qd4");
+    assert!(out_qd4.iter().all(Option::is_some));
+
+    let mut out_qd1: Vec<Option<bytes::Bytes>> = vec![None; offsets.len()];
+    reader
+        .get_blocks_sync_with_qd(&offsets, &mut out_qd1, 1)
+        .expect("qd1");
+    assert_eq!(out_qd4, out_qd1);
+}
+
+#[cfg(target_os = "linux")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "D-93/none-is-meaning: cgroup memory.stat ist außerhalb von cgroup v2 optional; None überspringt die Messung"
+)]
+fn read_cgroup_file_bytes() -> Option<u64> {
+    let cg = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let rel = cg.lines().next()?.rsplit(':').next()?;
+    let stat_path = format!("/sys/fs/cgroup{rel}/memory.stat");
+    let stat = std::fs::read_to_string(stat_path).ok()?;
+    for line in stat.lines() {
+        let mut parts = line.split_whitespace();
+        if parts.next() == Some("file") {
+            return parts.next()?.parse().ok();
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sstable_direct_io_hat_keinen_page_cache_zuwachs() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&base).expect("target/tmp");
+    let dir = tempfile::Builder::new()
+        .prefix("ctx-b546-pc-")
+        .tempdir_in(&base)
+        .expect("tempdir");
+    let path = dir.path().join("page-cache.sst");
+    build(&path, 500).await;
+
+    let cache = Arc::new(BlockCache::new(1 << 20));
+    let reader = open(&path, cache, false).await;
+    assert!(!reader.is_memory_mapped());
+    let before = read_cgroup_file_bytes();
+    for i in 0..200usize {
+        assert!(reader.get(&key(i)).await.expect("get").is_some());
+    }
+    if let (Some(b), Some(a)) = (before, read_cgroup_file_bytes()) {
+        // Schranke analog `rt08`: 2 * LOG_SEGMENT_BYTES + 16 MiB (hier 64 MiB).
+        let growth = a.saturating_sub(b);
+        let limit = 2 * 22 * 1024 * 1024 + 16 * 1024 * 1024;
+        assert!(growth <= limit, "Page-Cache-Zuwachs {growth} B > {limit} B");
+    }
+}

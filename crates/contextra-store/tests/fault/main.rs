@@ -12,6 +12,7 @@
 #![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
+mod b55c_hardening;
 mod commit_core_batch_rollback;
 mod create_collection_atomic;
 mod disk_full_during_write;

@@ -1220,6 +1220,25 @@ impl Mfw5SegmentReader {
         }
     }
 
+    /// Liest bis zu `max_frames` aufeinanderfolgende Batches in `out` (`B-547`).
+    ///
+    /// Gibt die Anzahl der gelesenen Batches zurück (`0` am Segmentende).
+    pub fn next_batch_chunk(
+        &mut self,
+        max_frames: usize,
+        out: &mut Vec<DurableBatch>,
+    ) -> Result<usize> {
+        out.clear();
+        let limit = max_frames.max(1);
+        for _ in 0..limit {
+            let Some(batch) = self.next_batch()? else {
+                break;
+            };
+            out.push(batch);
+        }
+        Ok(out.len())
+    }
+
     /// Schließt den Segment-Leser ab und liefert Header + Replay-Bericht.
     pub fn finish(self) -> (Mfw5Header, Mfw5ReplayReport) {
         (self.header, self.report)

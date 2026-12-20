@@ -6,7 +6,9 @@
 //! bereit: mmap-Quelle (roher Dateideskriptor) und strikt geprüftes `set_readonly`.
 
 use contextra_ports::{ContextraError, Result, Vfs, VfsFile, VfsOpenOptions};
+use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 fn not_found_or_io(path: &Path, e: std::io::Error) -> ContextraError {
     if e.kind() == std::io::ErrorKind::NotFound {
@@ -247,20 +249,51 @@ impl Vfs for RealFs {
     }
 }
 
-/// Standard [`VfsFile`] handle based on [`std::fs::File`].
+/// Direkt lesbares Dateihandle (`O_DIRECT`, `B-546`) für versiegelte SSTables.
+#[derive(Debug)]
+pub(crate) struct DirectReadFile {
+    file: File,
+}
+
+impl DirectReadFile {
+    /// Öffnet `path` schreibgeschützt mit `O_DIRECT` (liefert `Unsupported`, z. B. auf `tmpfs`).
+    pub(crate) fn open_readonly(path: &Path) -> std::io::Result<Self> {
+        contextra_sys::open_direct_readonly(path).map(|file| Self { file })
+    }
+
+    /// Liest ab einem 4-KiB-ausgerichteten `offset` in den ausgerichteten Puffer.
+    pub(crate) fn pread_aligned(
+        &self,
+        offset: u64,
+        buf: &mut contextra_sys::AlignedBuffer,
+    ) -> std::io::Result<usize> {
+        contextra_sys::pread_aligned(&self.file, offset, buf)
+    }
+
+    /// Verdrängt den gepufferten Bereich via `POSIX_FADV_DONTNEED` und schließt den
+    /// gepufferten FD, bevor ein `O_DIRECT`-FD geöffnet wird.
+    pub(crate) fn evict_and_drop(raw: File, len: u64) {
+        if let Err(e) = contextra_sys::fadvise_dontneed(&raw, 0, len) {
+            tracing::debug!("fadvise(dontneed) before O_DIRECT failed: {e}");
+        }
+        drop(raw);
+    }
+}
+
+/// Standard [`VfsFile`] handle based on [`File`].
 #[derive(Debug)]
 pub struct RealFsFile {
-    file: std::fs::File,
+    file: File,
 }
 
 impl RealFsFile {
     /// Creates a new `RealFsFile` from an open file handle.
-    pub fn new(file: std::fs::File) -> Self {
+    pub fn new(file: File) -> Self {
         Self { file }
     }
 
     /// Returns a reference to the inner file.
-    pub fn file(&self) -> &std::fs::File {
+    pub fn file(&self) -> &File {
         &self.file
     }
 }
@@ -298,6 +331,25 @@ impl VfsFile for RealFsFile {
         {
             compile_error!("Unsupported target OS for positional VfsFile");
         }
+    }
+
+    fn write_at_dontcache(&self, buf: &[u8], offset: u64) -> std::io::Result<usize> {
+        static DONTCACHE_SUPPORTED: AtomicBool = AtomicBool::new(true);
+        if DONTCACHE_SUPPORTED.load(Ordering::Relaxed) {
+            let iov = [std::io::IoSlice::new(buf)];
+            match contextra_sys::pwritev2_dontcache(&self.file, &iov, offset) {
+                Ok(n) => return Ok(n),
+                Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                    DONTCACHE_SUPPORTED.store(false, Ordering::Relaxed);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        self.write_at(buf, offset)
+    }
+
+    fn advise_dontneed(&self, offset: u64, len: u64) -> std::io::Result<()> {
+        contextra_sys::fadvise_dontneed(&self.file, offset, len)
     }
 
     fn set_len(&self, len: u64) -> std::io::Result<()> {
