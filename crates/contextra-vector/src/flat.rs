@@ -161,7 +161,16 @@ impl FlatScratch {
     }
 }
 
-/// Eine Seite fester Größe: SQ8-Codes und `f32`-Rohvektoren für `PAGE_SLOTS` aufeinanderfolgende Slots.
+/// Austauschbare Quelle für Vollpräzisions-`f32`-Vektoren beim Top-`3·k`-Rescoring (`B-350`).
+///
+/// Im alten Kern liefert `CSG2` die Vektoren, im neuen Kern der Log-Record.
+/// Auf eMMC im L1-Pfad kann das Rescoring per `None` abgeschaltet werden.
+pub trait RescoreReader: Send + Sync {
+    /// Lädt den vollen `f32`-Vektor für `slot`, falls vorhanden.
+    fn read_vector(&self, slot: ChunkSlot) -> Result<Option<Vec<f32>>>;
+}
+
+/// Eine Seite fester Größe: SQ8-Codes und optional `f32`-Rohvektoren für `PAGE_SLOTS` Slots.
 #[derive(Debug, Clone)]
 struct Page {
     codes: Vec<u8>,
@@ -172,11 +181,16 @@ struct Page {
 }
 
 impl Page {
-    fn new(dimension: usize) -> Self {
+    fn new(dimension: usize, store_raw: bool) -> Self {
+        let raw = if store_raw {
+            vec![0.0; PAGE_SLOTS.saturating_mul(dimension)]
+        } else {
+            Vec::new()
+        };
         Self {
             codes: vec![0; PAGE_SLOTS.saturating_mul(dimension)],
             params: vec![Sq8Params::default(); PAGE_SLOTS],
-            raw: vec![0.0; PAGE_SLOTS.saturating_mul(dimension)],
+            raw,
             present: 0,
         }
     }
@@ -259,6 +273,10 @@ pub struct FlatIndex {
     len: usize,
     /// Eins hinter dem höchsten belegten Slot (`0` bei leerem Index).
     next_slot: u32,
+    /// `true`: hält `f32`-Rohvektoren zusätzlich im RAM (Altverhalten).
+    /// `false` (`new_sq8_only`, `B-350`): nur SQ8-Codes im RAM (−75 % Vektor-RAM),
+    /// Rescoring läuft über [`RescoreReader`].
+    store_raw: bool,
 }
 
 impl FlatIndex {
@@ -275,7 +293,35 @@ impl FlatIndex {
             pages: Vec::new(),
             len: 0,
             next_slot: 0,
+            store_raw: true,
         })
+    }
+
+    /// Erzeugt einen SQ8-Only-`FlatIndex` ohne `raw: Vec<f32>` im RAM (`B-350`).
+    ///
+    /// Reduziert den Vektor-RAM um ~72–75 %; Vollpräzisions-Rescoring erfolgt
+    /// über [`Self::search_with_rescore`] und einen [`RescoreReader`].
+    pub(crate) fn new_sq8_only(dimension: usize, metric: DistanceMetric) -> Result<Self> {
+        let mut idx = Self::new(dimension, metric)?;
+        idx.store_raw = false;
+        Ok(idx)
+    }
+
+    /// Geschätzte Byte-Größe aller Vektorpuffer (Codes + Params + optional Raw) im RAM.
+    #[allow(dead_code)]
+    pub(crate) fn estimated_vector_bytes(&self) -> usize {
+        let mut total = 0usize;
+        for page in self.pages.iter().flatten() {
+            total = total
+                .saturating_add(page.codes.len())
+                .saturating_add(
+                    page.params
+                        .len()
+                        .saturating_mul(std::mem::size_of::<Sq8Params>()),
+                )
+                .saturating_add(page.raw.len().saturating_mul(std::mem::size_of::<f32>()));
+        }
+        total
     }
 
     /// Fügt einen Vektor für `slot` ein (oder überschreibt ihn bei erneutem Aufruf).
@@ -305,24 +351,35 @@ impl FlatIndex {
             self.pages.resize(page_idx.saturating_add(1), None);
         }
         let dimension = self.dimension;
+        let store_raw = self.store_raw;
         let entry = self
             .pages
             .get_mut(page_idx)
             .ok_or_else(|| VectorError::Index("FlatIndex page missing".into()))?;
-        let page = Arc::make_mut(entry.get_or_insert_with(|| Arc::new(Page::new(dimension))));
+        let page =
+            Arc::make_mut(entry.get_or_insert_with(|| Arc::new(Page::new(dimension, store_raw))));
         let code = page
             .codes
             .get_mut(range.clone())
             .ok_or_else(|| VectorError::Index("FlatIndex code range out of bounds".into()))?;
-        let params = quantize_into(vector, code);
+        let norm_buf;
+        let stored_vec: &[f32] = if self.metric == DistanceMetric::Cosine && !store_raw {
+            norm_buf = crate::distance::l2_normalize_cosine(vector)?;
+            &norm_buf
+        } else {
+            vector
+        };
+        let params = quantize_into(stored_vec, code);
         *page
             .params
             .get_mut(off)
             .ok_or_else(|| VectorError::Index("FlatIndex params out of bounds".into()))? = params;
-        page.raw
-            .get_mut(range)
-            .ok_or_else(|| VectorError::Index("FlatIndex raw range out of bounds".into()))?
-            .copy_from_slice(vector);
+        if store_raw {
+            page.raw
+                .get_mut(range)
+                .ok_or_else(|| VectorError::Index("FlatIndex raw range out of bounds".into()))?
+                .copy_from_slice(vector);
+        }
         if !page.has(off) {
             page.present |= 1u128 << off;
             self.len = self.len.saturating_add(1);
@@ -368,11 +425,92 @@ impl FlatIndex {
         page.has(off).then_some((page, off))
     }
 
-    /// Liefert den gespeicherten `f32`-Rohvektor für `slot`, falls vorhanden.
+    /// Liefert den gespeicherten `f32`-Rohvektor für `slot`, falls vorhanden und `store_raw == true`.
     #[inline]
     pub(crate) fn get_raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
+        if !self.store_raw {
+            return None;
+        }
         let (page, off) = self.page_of(slot.0)?;
         page.raw.get(span(off, self.dimension)?)
+    }
+
+    /// Suche mit SQ8-Grobscan und austauschbarem [`RescoreReader`] (`B-350`, `B-58b`).
+    ///
+    /// Top-`3·k` (mindestens 64) Kandidaten werden über `rescore` (oder In-RAM `raw`, falls
+    /// `store_raw == true`) mit dem kanonischen, FMA-freien `f64`-Kernel nachbewertet.
+    /// Ist `rescore` `None` und `!store_raw` (z. B. L1-Pfad auf eMMC ohne Disk-Rerank),
+    /// wird direkt das SQ8-Ranking geliefert.
+    #[allow(dead_code)]
+    pub(crate) fn search_with_rescore(
+        &self,
+        query: &[f32],
+        k: usize,
+        allowed: &RoaringBitmap,
+        rescore: Option<&dyn RescoreReader>,
+        scratch: &mut FlatScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        out.clear();
+        scratch.stopped = false;
+        self.check_dimension(query)?;
+        validate_for_metric(self.metric, query)?;
+        if k == 0 || allowed.is_empty() || self.is_empty() {
+            return Ok(());
+        }
+        let FlatScratch { query: q, heap, .. } = scratch;
+        q.prepare(query);
+        let rescore_k = k.saturating_mul(3).max(64);
+        heap.clear();
+        heap.reserve(rescore_k.saturating_add(1));
+        for slot in allowed.iter() {
+            if let Some((page, off)) = self.page_of(slot) {
+                let Some(code) = span(off, self.dimension).and_then(|r| page.codes.get(r)) else {
+                    continue;
+                };
+                let Some(&params) = page.params.get(off) else {
+                    continue;
+                };
+                let cand = HeapCandidate {
+                    distance: sq8_distance(self.metric, q, code, params)?,
+                    slot,
+                };
+                if heap.len() < rescore_k {
+                    heap.push(cand);
+                } else if let Some(&worst) = heap.peek() {
+                    if cand < worst {
+                        let _ = heap.pop();
+                        heap.push(cand);
+                    }
+                }
+            }
+        }
+        let mut exact_list: Vec<(ChunkSlot, f64)> = Vec::with_capacity(heap.len());
+        for cand in heap.drain() {
+            let slot = ChunkSlot(cand.slot);
+            if let Some(reader) = rescore {
+                if let Some(full) = reader.read_vector(slot)? {
+                    let d = crate::distance::canonical_rescore_distance(query, &full, self.metric)?;
+                    exact_list.push((slot, d));
+                }
+            } else if let Some(raw_vec) = self.get_raw_vector(slot) {
+                let d = crate::distance::canonical_rescore_distance(query, raw_vec, self.metric)?;
+                exact_list.push((slot, d));
+            } else {
+                exact_list.push((slot, f64::from(cand.distance)));
+            }
+        }
+        exact_list.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        exact_list.truncate(k);
+        out.reserve(exact_list.len());
+        for (slot, d) in exact_list {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "API-Rueckgabetyp ist f32; Sortierung erfolgte in f64"
+            )]
+            out.push((slot, d as f32));
+        }
+        Ok(())
     }
 
     /// Belegte Slots ab `start` in aufsteigender Reihenfolge.
@@ -627,7 +765,7 @@ mod sq8_tests {
 
     #[test]
     fn drop_zeroizes_page_buffers() {
-        let mut page = Page::new(8);
+        let mut page = Page::new(8, true);
         page.codes.fill(0xAA);
         page.raw.fill(1.25);
         page.params[0] = Sq8Params {
@@ -638,5 +776,86 @@ mod sq8_tests {
         };
         page.present = 1;
         drop(page);
+    }
+
+    struct MemRescore(std::collections::BTreeMap<u32, Vec<f32>>);
+    impl RescoreReader for MemRescore {
+        fn read_vector(&self, slot: ChunkSlot) -> Result<Option<Vec<f32>>> {
+            Ok(self.0.get(&slot.0).cloned())
+        }
+    }
+
+    #[test]
+    fn sq8_only_ram_reduktion_und_rescore_reader() {
+        let dim = 384usize;
+        let mut full = FlatIndex::new(dim, DistanceMetric::Cosine).unwrap();
+        let mut sq8 = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
+        let mut reader = MemRescore(std::collections::BTreeMap::new());
+        for i in 0..200u32 {
+            let v: Vec<f32> = (0..dim)
+                .map(|j| ((i as f32 * 0.37 + j as f32 * 0.11).sin()) + 0.05)
+                .collect();
+            full.insert(ChunkSlot(i), &v).unwrap();
+            sq8.insert(ChunkSlot(i), &v).unwrap();
+            reader.0.insert(i, v);
+        }
+        let full_bytes = full.estimated_vector_bytes();
+        let sq8_bytes = sq8.estimated_vector_bytes();
+        assert!(
+            sq8_bytes * 10 <= full_bytes * 4,
+            "SQ8-RAM muss >= 60% kleiner sein: sq8={sq8_bytes} full={full_bytes}"
+        );
+        let q: Vec<f32> = (0..dim).map(|j| (j as f32 * 0.11).sin() + 0.05).collect();
+        let allowed: RoaringBitmap = (0..200u32).collect();
+        let mut out_full = Vec::new();
+        let mut out_sq8 = Vec::new();
+        let mut scratch = FlatScratch::default();
+        full.search_with_rescore(&q, 10, &allowed, None, &mut scratch, &mut out_full)
+            .unwrap();
+        sq8.search_with_rescore(&q, 10, &allowed, Some(&reader), &mut scratch, &mut out_sq8)
+            .unwrap();
+        assert_eq!(out_full.len(), 10);
+        assert_eq!(out_sq8.len(), 10);
+        assert_eq!(out_sq8[0].0, ChunkSlot(0));
+        assert_eq!(
+            out_full.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            out_sq8.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            "Top-10 nach Rescoring muss identisch sein"
+        );
+    }
+
+    #[test]
+    fn sq8_only_cosine_lehnt_nullvektor_ab() {
+        let mut sq8 = FlatIndex::new_sq8_only(8, DistanceMetric::Cosine).unwrap();
+        let err = sq8.insert(ChunkSlot(0), &[0.0f32; 8]);
+        assert!(
+            err.is_err(),
+            "Nullvektor muss unter Cosine abgelehnt werden"
+        );
+    }
+
+    #[test]
+    fn b351_exact_sq8_bitmap_scan_bei_1_prozent_selektivitaet() {
+        let dim = 32usize;
+        let mut sq8 = FlatIndex::new_sq8_only(dim, DistanceMetric::Euclidean).unwrap();
+        let mut reader = MemRescore(std::collections::BTreeMap::new());
+        let mut allowed = RoaringBitmap::new();
+        for i in 0..1000u32 {
+            let v: Vec<f32> = (0..dim)
+                .map(|j| ((i as f32 * 0.29 + j as f32 * 0.17).cos()) * 2.0)
+                .collect();
+            sq8.insert(ChunkSlot(i), &v).unwrap();
+            reader.0.insert(i, v);
+            if i % 100 == 7 {
+                allowed.insert(i);
+            }
+        }
+        assert!(allowed.len() as usize <= crate::acorn::EXACT_SQ8_SCAN_THRESHOLD);
+        let q = reader.0.get(&7).cloned().unwrap();
+        let hits =
+            crate::acorn::exact_sq8_bitmap_scan(&sq8, &q, 5, &allowed, Some(&reader)).unwrap();
+        assert_eq!(hits.len(), 5);
+        assert_eq!(hits[0].0, ChunkSlot(7));
+        assert!(hits.iter().all(|(s, _)| allowed.contains(s.0)));
     }
 }

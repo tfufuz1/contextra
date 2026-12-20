@@ -423,8 +423,72 @@ impl ScalarQuantizer {
         Ok(dequantized)
     }
 
+    /// Vorberechneter schneller Integer-Dot-Zustand für per-Dimension SQ8 (`B-350`):
+    /// `q·x = K_q + w_scale · Σ (w_i · c_i)` mit `K_q = Σ q_i·m_i` in `f64`
+    /// und `w_i = round((q_i·s_i) / w_scale) ∈ [-127, 127]`.
+    pub(crate) fn prepare_i8_query(&self, query: &[f32]) -> (f64, f64, Vec<i8>) {
+        let mut k_q = 0.0f64;
+        let mut max_w = 0.0f64;
+        let mut w_f64 = Vec::with_capacity(self.dimension.min(query.len()));
+        for ((&qi, &inv_s), &min_v) in query
+            .iter()
+            .zip(self.inv_scales.iter())
+            .zip(self.mins.iter())
+            .take(self.dimension)
+        {
+            let qd = f64::from(qi);
+            k_q += qd * f64::from(min_v);
+            let w = qd * f64::from(inv_s);
+            let aw = w.abs();
+            if aw > max_w {
+                max_w = aw;
+            }
+            w_f64.push(w);
+        }
+        let w_scale = if max_w > 0.0 { max_w / 127.0 } else { 0.0 };
+        let inv_w = if w_scale > 0.0 { 1.0 / w_scale } else { 0.0 };
+        let mut q_i8 = Vec::with_capacity(w_f64.len());
+        for w in w_f64 {
+            let scaled = (w * inv_w).round().clamp(-127.0, 127.0);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "auf -127..=127 geklemmt und gerundet"
+            )]
+            let v = scaled as i8;
+            q_i8.push(v);
+        }
+        (k_q, w_scale, q_i8)
+    }
+
+    /// 4-Vektor-Batch-Skalarprodukt `q · x_j` über den exakten `u8 × i8 -> i32`-Kernel (`B-350`).
+    #[allow(dead_code)]
+    pub(crate) fn asymmetric_dot_batch_x4(
+        &self,
+        query: &[f32],
+        codes: [&[u8]; 4],
+    ) -> crate::error::Result<[f64; 4]> {
+        for c in codes {
+            if c.len() != query.len() {
+                return Err(crate::error::VectorError::InvalidInput(
+                    "Vector dimensions must match".into(),
+                ));
+            }
+        }
+        let (k_q, w_scale, q_i8) = self.prepare_i8_query(query);
+        let mut raw = [0i32; 4];
+        contextra_simd::batch_dot_u8_i8_x4(&q_i8, codes, &mut raw)
+            .map_err(|e| crate::error::VectorError::InvalidInput(e.to_string()))?;
+        Ok([
+            k_q + w_scale * f64::from(raw[0]),
+            k_q + w_scale * f64::from(raw[1]),
+            k_q + w_scale * f64::from(raw[2]),
+            k_q + w_scale * f64::from(raw[3]),
+        ])
+    }
+
     /// Computes the asymmetric distance between an exact query and a quantized vector.
-    /// Optimized for zero allocations via inline dequantization.
+    /// Uses the fast integer `u8 × i8 -> i32` dot path for `DotProduct` (`B-350`)
+    /// and the vectorized `euclidean_distance_sq_f32_u8` kernel for `Euclidean`.
     pub fn asymmetric_dist(
         &self,
         query: &[f32],
@@ -439,10 +503,10 @@ impl ScalarQuantizer {
 
         let acc = match crate::distance::kernel_metric(metric)? {
             contextra_simd::KernelMetric::Cosine => {
-                // For per-dimension scaling, we must dequantize each component
-                let mut dot = 0.0;
-                let mut norm_q_sq = 0.0;
-                let mut norm_d_sq = 0.0;
+                // For per-dimension scaling, we compute exact dot and norms in f64
+                let mut dot = 0.0f64;
+                let mut norm_q_sq = 0.0f64;
+                let mut norm_d_sq = 0.0f64;
 
                 for (((&qi, &qu8), &inv_s), &min_v) in query
                     .iter()
@@ -451,9 +515,10 @@ impl ScalarQuantizer {
                     .zip(self.mins.iter())
                     .take(self.dimension)
                 {
-                    let di = f32::from(qu8) * inv_s + min_v;
-                    dot += qi * di;
-                    norm_q_sq += qi * qi;
+                    let qd = f64::from(qi);
+                    let di = f64::from(qu8) * f64::from(inv_s) + f64::from(min_v);
+                    dot += qd * di;
+                    norm_q_sq += qd * qd;
                     norm_d_sq += di * di;
                 }
 
@@ -461,7 +526,12 @@ impl ScalarQuantizer {
                     1.0
                 } else {
                     let sim = dot / (norm_q_sq.sqrt() * norm_d_sq.sqrt());
-                    (1.0 - sim).max(0.0)
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "Cosine-Distanz liegt in [0.0, 2.0]"
+                    )]
+                    let d = (1.0 - sim).max(0.0) as f32;
+                    d
                 }
             }
             contextra_simd::KernelMetric::Euclidean => {
@@ -470,18 +540,14 @@ impl ScalarQuantizer {
                 dist_sq.sqrt()
             }
             contextra_simd::KernelMetric::DotProduct => {
-                let mut dot = 0.0;
-                for (((&qi, &qu8), &inv_s), &min_v) in query
-                    .iter()
-                    .zip(quantized.iter())
-                    .zip(self.inv_scales.iter())
-                    .zip(self.mins.iter())
-                    .take(self.dimension)
-                {
-                    let di = f32::from(qu8) * inv_s + min_v;
-                    dot += qi * di;
-                }
-                -dot
+                let (k_q, w_scale, q_i8) = self.prepare_i8_query(query);
+                let dot_i32 = contextra_simd::canonical_dot_u8_i8_i32(&q_i8, quantized);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "Rueckgabewert der bestehenden API ist f32"
+                )]
+                let d = -(k_q + w_scale * f64::from(dot_i32)) as f32;
+                d
             }
         };
         Ok(acc)

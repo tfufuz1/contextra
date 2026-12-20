@@ -166,17 +166,76 @@ pub(crate) fn try_cosine_similarity_parts_u8(
 
 /// Quadrierte euklidische Distanz zwischen einem `f32`-Vektor und SQ8-Codes,
 /// dequantisiert je Dimension mit `alphas`/`mins` (`zip`-Semantik bei ungleichen Längen).
+/// Delegiert an den vektorisierten Dispatch-Kernel in `contextra-simd` (B-252/B-350).
 #[inline]
 pub fn euclidean_distance_sq_f32_u8(a: &[f32], b: &[u8], alphas: &[f32], mins: &[f32]) -> f32 {
-    let mut sum = 0.0f32;
-    for (((&x, &y_u8), &alpha), &min_val) in
-        a.iter().zip(b.iter()).zip(alphas.iter()).zip(mins.iter())
-    {
-        let y_f32 = (y_u8 as f32) * alpha + min_val;
-        let diff = x - y_f32;
-        sum += diff * diff;
+    contextra_simd::euclidean_distance_sq_f32_u8(a, b, alphas, mins)
+}
+
+/// Fused validierter Vektor mit vorberechnetem L2-Normquadrat (B-252/B-58b).
+#[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
+pub(crate) struct ValidatedVec<'a> {
+    pub(crate) slice: &'a [f32],
+    pub(crate) norm_sq: f32,
+}
+
+/// Prüft Endlichkeit + Norm in einem Durchlauf (`contextra_simd::validate_and_norm_sq`)
+/// sowie die Overflow-Schranke aus B-353.
+#[inline]
+#[allow(dead_code)]
+pub(crate) fn validate_and_norm_sq_checked(vec: &[f32]) -> Result<ValidatedVec<'_>> {
+    let norm_sq = contextra_simd::validate_and_norm_sq(vec)
+        .ok_or_else(|| VectorError::InvalidInput("NaN or Infinity detected in vector".into()))?;
+    let max_abs = f64::from(vec.iter().fold(0.0f32, |m, x| m.max(x.abs())));
+    #[expect(clippy::cast_precision_loss, reason = "Schranke, Rundung unerheblich")]
+    let n = vec.len() as f64;
+    if max_abs * max_abs * n * MAGNITUDE_HEADROOM > f64::from(f32::MAX) {
+        return Err(VectorError::InvalidInput(
+            "vector magnitude would overflow f32 distance computation".into(),
+        ));
     }
-    sum
+    Ok(ValidatedVec {
+        slice: vec,
+        norm_sq,
+    })
+}
+
+/// L2-normalisiert einen Vektor für `DistanceMetric::Cosine` (B-58b).
+/// Nullvektoren werden gemäß Nullvektor-Policy (V2) mit `InvalidInput` abgelehnt.
+pub(crate) fn l2_normalize_cosine(vec: &[f32]) -> Result<Vec<f32>> {
+    let v = validate_and_norm_sq_checked(vec)?;
+    let norm = f64::from(v.norm_sq).sqrt();
+    if norm == 0.0 || !norm.is_finite() {
+        return Err(VectorError::InvalidInput(
+            "Nullvektor hat unter Cosine keine Richtung".into(),
+        ));
+    }
+    let inv = 1.0 / norm;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Einheitsvektor liegt in [-1.0, 1.0]"
+    )]
+    let out = v
+        .slice
+        .iter()
+        .map(|&x| (f64::from(x) * inv) as f32)
+        .collect();
+    Ok(out)
+}
+
+/// Kanonische, FMA-freie `f64`-Distanz für bitgleiches Top-`3·k`-Rescoring (B-58b).
+#[inline]
+pub(crate) fn canonical_rescore_distance(
+    a: &[f32],
+    b: &[f32],
+    metric: DistanceMetric,
+) -> Result<f64> {
+    Ok(contextra_simd::canonical_distance_f64(
+        a,
+        b,
+        kernel_metric(metric)?,
+    ))
 }
 
 #[cfg(test)]

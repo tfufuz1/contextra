@@ -44,9 +44,10 @@ pub mod scan;
 pub mod stop;
 
 pub mod acorn;
+pub mod segmented_hnsw;
 
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
-pub use flat::{FlatIndex, FlatScratch};
+pub use flat::{FlatIndex, FlatScratch, RescoreReader};
 pub use hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{
     recommended_ef, recommended_ef_with_cert, BuildJob, BuiltGraph, EfCertificate, FrozenVectors,
