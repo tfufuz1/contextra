@@ -906,7 +906,10 @@ mod tests {
             GraphTraversalStrategy::Hops { max_hops: 3 }
         );
         assert_eq!(query.filter, Some(filter));
-        assert_eq!(query.same_community_as, Some(EntityId::try_new(100).unwrap()));
+        assert_eq!(
+            query.same_community_as,
+            Some(EntityId::try_new(100).unwrap())
+        );
         assert_eq!(
             query.memory_type_filter,
             Some(vec![MemoryType::Episodic, MemoryType::Semantic])

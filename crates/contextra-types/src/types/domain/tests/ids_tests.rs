@@ -108,7 +108,7 @@ fn test_doc_id_multibyte_unicode_keys() {
         assert!(doc_id.inner() > 0);
         let entity_id =
             EntityId::from_key(key).expect("multibyte unicode key should derive entity_id"); // expect #[cfg(test)]
-        assert_eq!(entity_id, EntityId::from_doc_id(doc_id));
+        assert_eq!(Some(entity_id), EntityId::from_doc_id(doc_id));
     }
 }
 
@@ -121,7 +121,7 @@ fn test_entity_id_methods() {
     assert_eq!(entity_id.as_bytes(), b"12345");
 
     let doc_id = DocId::new(998877);
-    let derived_entity = EntityId::from_doc_id(doc_id);
+    let derived_entity = EntityId::from_doc_id(doc_id).unwrap();
     assert_eq!(derived_entity.inner(), 998877);
 
     // Schlüssel laufen ausschließlich über `from_key` (S7): "12345" wird gehasht, nicht geparst.
@@ -153,8 +153,11 @@ fn test_entity_id_from_key_empty_err() {
 /// `B-57a`: `EntityId` muss `0` ablehnen.
 #[test]
 fn entity_id_lehnt_null_ab() {
+    assert_eq!(EntityId::new(0), None);
     assert_eq!(EntityId::try_new(0), None);
-    let id = EntityId::try_new(42).expect("42 ist gültig");
+    assert!(EntityId::try_from(0u64).is_err());
+    assert_eq!(EntityId::from_doc_id(DocId::new(0)), None);
+    let id = EntityId::new(42).expect("42 ist gültig");
     assert_eq!(id.get(), 42);
     assert_eq!(id.inner(), 42);
 }
@@ -345,7 +348,7 @@ fn test_tx_id_invalid_sentinel_and_conversion_boundary() {
     assert_eq!(format!("{}", TxId::INVALID), "TxId(0)");
 
     let doc_id = DocId::new(42);
-    let entity_id = EntityId::from_doc_id(doc_id);
+    let entity_id = EntityId::from_doc_id(doc_id).unwrap();
     assert_eq!(entity_id.inner(), 42);
     assert_eq!(entity_id.as_bytes(), b"42");
 }

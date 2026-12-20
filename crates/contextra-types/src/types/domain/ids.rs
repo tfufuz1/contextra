@@ -13,6 +13,7 @@
 
 use crate::error::{ContextraError, Result};
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroU64;
 
 ///
 /// LAYER-BEGRÜNDUNG: TenantId ist Abhängigkeit für Mandanten-Isolation (Layer 4).
@@ -251,73 +252,78 @@ mod doc_id_conversion_tests {
     }
 }
 
-/// Internal entity identifier for graph nodes.
+/// Internal entity identifier for graph nodes (nie `0`, *Illegal State Unrepresentable*, `B-57a`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(transparent)]
 // ANCHOR[contextra-types:ID-ENTITY]
-pub struct EntityId(pub u64);
+pub struct EntityId(NonZeroU64);
+
+const _: () = assert!(std::mem::size_of::<Option<EntityId>>() == 8);
 
 impl EntityId {
-    /// Creates a new `EntityId` wrapping the provided `u64` identifier.
+    /// Creates a new `EntityId`, returning `None` if `id == 0` (`B-57a`).
     #[inline]
-    pub const fn new(id: u64) -> Self {
-        Self(id)
+    pub const fn new(id: u64) -> Option<Self> {
+        Self::try_new(id)
     }
 
-    /// Sicherer Konstruktor: lehnt `0` ab (`B-57a`, Vorbereitung auf `NonZeroU64`).
+    /// Sicherer Konstruktor: lehnt `0` ab (`B-57a`).
     #[inline]
     pub const fn try_new(id: u64) -> Option<Self> {
-        if id == 0 {
-            None
-        } else {
-            Some(Self(id))
+        match NonZeroU64::new(id) {
+            Some(nz) => Some(Self(nz)),
+            None => None,
         }
     }
 
     /// Liefert die zugrundeliegende `u64`-Kennung (`B-57a`).
     #[inline]
     pub const fn get(self) -> u64 {
-        self.0
+        self.0.get()
     }
 
-    /// Returns the inner raw `u64` identifier.
+    /// Returns the inner raw `u64` identifier (Übergangs-Alias für [`Self::get`]).
     #[inline]
     pub const fn inner(self) -> u64 {
-        self.0
+        self.0.get()
     }
 
     /// Deprecated backwards compatibility alias for .
-    #[deprecated(note = "Nutze inner()")]
+    #[deprecated(note = "Nutze get()")]
     #[inline]
     pub const fn as_u64(self) -> u64 {
-        self.0
+        self.0.get()
     }
 
     /// Converts the entity identifier into its string byte representation.
     pub fn as_bytes(&self) -> Vec<u8> {
-        self.0.to_string().into_bytes()
+        self.0.get().to_string().into_bytes()
     }
 
-    /// Creates an `EntityId` directly from a `DocId`.
-    pub fn from_doc_id(doc_id: DocId) -> Self {
-        Self(doc_id.inner())
+    /// Creates an `EntityId` from a `DocId`, returning `None` if `doc_id == 0`.
+    pub const fn from_doc_id(doc_id: DocId) -> Option<Self> {
+        Self::try_new(doc_id.inner())
     }
 
     /// Derives an `EntityId` from a string key using the first 8 bytes of its BLAKE3 hash.
     ///
     /// # Errors
-    /// Returns `ContextraError::InvalidInput` if `key` is empty, mirroring `DocId::from_key`.
+    /// Returns `ContextraError::InvalidInput` if `key` is empty or hashes to `0`, mirroring `DocId::from_key`.
     ///
     /// Es gibt bewusst keine `From<&str>`-Umwandlung: `"42"` und `from_key("42")` lieferten
-    /// sonst unterschiedliche Ids (S7). Zahlen werden über `From<u64>` übergeben.
+    /// sonst unterschiedliche Ids (S7). Zahlen werden über `TryFrom<u64>` übergeben.
     pub fn from_key(key: &str) -> Result<Self> {
-        DocId::from_key(key).map(|d| Self(d.inner()))
+        let doc_id = DocId::from_key(key)?;
+        Self::from_doc_id(doc_id)
+            .ok_or_else(|| ContextraError::InvalidInput("EntityId cannot be 0".into()))
     }
 }
 
-impl From<u64> for EntityId {
-    fn from(id: u64) -> Self {
-        Self(id)
+impl TryFrom<u64> for EntityId {
+    type Error = ContextraError;
+
+    fn try_from(id: u64) -> Result<Self> {
+        Self::try_new(id).ok_or_else(|| ContextraError::InvalidInput("EntityId cannot be 0".into()))
     }
 }
 
@@ -331,7 +337,7 @@ fn hash_key_u64(s: &str) -> u64 {
 
 impl std::fmt::Display for EntityId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "EntityId({})", self.0)
+        write!(f, "EntityId({})", self.0.get())
     }
 }
 

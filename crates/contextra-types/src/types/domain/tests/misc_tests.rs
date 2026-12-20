@@ -64,6 +64,8 @@ fn test_serialization_roundtrips() {
     let ser = serde_json::to_string(&ent).unwrap(); // unwrap
     let deser: EntityId = serde_json::from_str(&ser).unwrap(); // unwrap
     assert_eq!(ent, deser);
+    // 0 wird beim Deserialisieren fail-closed abgelehnt (`B-57a`).
+    assert!(serde_json::from_str::<EntityId>("0").is_err());
 }
 
 #[test]
@@ -86,10 +88,14 @@ fn test_entity_and_edge() {
     let deser_entity: Entity = serde_json::from_str(&entity_json).expect("Entity deserialization");
     assert_eq!(entity, deser_entity);
 
-    let edge = Edge::new(EntityId::try_new(1).unwrap(), EntityId::try_new(2).unwrap(), "rel")
-        .with_weight(0.5)
-        .with_tx_validity(Some(TxId::new(10)), Some(TxId::new(20)))
-        .with_business_validity(Some(1672531200000), Some(1767139200000));
+    let edge = Edge::new(
+        EntityId::try_new(1).unwrap(),
+        EntityId::try_new(2).unwrap(),
+        "rel",
+    )
+    .with_weight(0.5)
+    .with_tx_validity(Some(TxId::new(10)), Some(TxId::new(20)))
+    .with_business_validity(Some(1672531200000), Some(1767139200000));
     assert_eq!(edge.from.inner(), 1);
     assert_eq!(edge.to.inner(), 2);
     assert_eq!(&*edge.label, "rel");

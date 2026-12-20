@@ -10,7 +10,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-57a` | P1 | `EntityId` (`src/types/domain/ids.rs:258`) von `EntityId(pub u64)` auf `EntityId(NonZeroU64)` mit `new(u64) -> Option<Self>` und `get() -> u64` umstellen (*Illegal State Unrepresentable*). Vertrag: Wurzel, `B-57`. | — | `D-208` | Statisch geprüft |
 | `B-100` | P2 | `DeploymentProfile::Micro`, `RetentionClass`/`LegalHold`/`EraseStage::Restricted`, korrigiertes `StepFloor` (`access_count >= 50`) und Kernkonstanten aus SPEC Anhang A (`MAX_FILE_BYTES_*`, `LOG_SEGMENT_BYTES_*`, `MAX_RECORD_BYTES_*`, `ERASE_RESERVE_MIN_*`, `EXACT_SQ8_SCAN_THRESHOLD`, `DEADLINE_CHECK_STRIDE`, `P0_QUEUE_RATIO`, `AEAD_MAX_MESSAGES_PER_SUBKEY`, `ARGON2_MEM_KIB_*`, `RECALL_EF_FLOOR = 128`) ergänzen. | — | `D-192`, `D-201`, `D-202`, `D-203`, `D-204`, `D-208` | Soll |
 | `B-101` | P2 | `ObserveRejectReason::P0Overflow` und `ContextraError`-Varianten für `UnsupportedFilesystem` / `Panic` (unter Beibehaltung `size_of::<ContextraError>() <= 24`, `R-6`) prüfen/ergänzen. | — | `D-187`, `D-201`, `D-204` | Soll |
 | `B-47a` | P3 | `Observation`, `Origin`, `SourceKind`, `Trust`, `ClockKind` anlegen. `Origin` ist Pflicht im Konstruktor, kein `Default`; `mono_ns <= i64::MAX` geprüft. Konstanten für die `_ctx.`-Felder (inkl. `_ctx.record_kind`) hier und nirgends sonst. `MemoryType` ja, `DecayFunction` nein. Compile-Fail-Test. | — | `D-188`, `D-189` | Soll |
@@ -31,17 +30,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Umsetzung:** `Origin` (`SourceKind`, `source_id`, `clock_id`, `ClockKind`, `boot_epoch`, `boottime_ns`, `wall_ns`, `Trust`, `confidence`) ohne `Default`; `confidence`/`importance` auf Endlichkeit + `[0.0, 1.0]` prüfen (fail-closed, nie still klemmen); `pinned` nur mit `Trust::{HumanProvided, System}`.
 - **Tests:** `trybuild` Compile-Fail-Test, dass `Observation` ohne `Origin` nicht konstruierbar ist.
-
-### `B-57a`: `EntityId` auf `NonZeroU64` (Sentinel in `contextra-graph` zuerst ablösen)
-
-- **Befund (statisch geprüft).** `src/types/domain/ids.rs:258` definiert `EntityId(pub u64)` mit `new(id) -> Self` (infallibel) und `inner()`. Das öffentliche Tupelfeld erlaubt jedem Crate, `EntityId(0)` zu bauen — und `contextra-graph` **tut das absichtlich**: `csr/inner/mod.rs:45` erzeugt mit `Entity::new(EntityId::new(0), "", "")` einen `sentinel_entity` für leere Plätze im Entitätsvektor, und `csr/graph_index/mutations.rs:94-97` dokumentiert `EntityId(0)` als Belegungsmarke. Gefiltert wird an drei Stellen über `e.id != EntityId::new(0)` (`csr/graph_read/mod.rs:109`, `csr/graph_index/mod.rs:70`, `csr/inner/mod.rs:123`).
-- **Folge.** Die Umstellung auf `NonZeroU64` ist **nicht** lokal in `-types` machbar: Sie entzieht `contextra-graph` seine Belegungsmarke. Reihenfolge nach `D-194` (ergänzen → umstellen → entfernen):
-  1. In `contextra-graph` den Sentinel durch eine explizite Belegung ersetzen — entweder `Vec<Option<Entity>>` oder ein getrenntes Belegungs-Bitset. Ein Bitset hält die Kompaktheit des Vektors und vermeidet `Option`-Padding je Eintrag; die Wahl entscheidet der Speichervergleich bei 100k Entitäten.
-  2. Erst danach in `-types`: `EntityId(NonZeroU64)`, `new(u64) -> Option<Self>`, `get() -> u64`; `inner()` bleibt als Alias bestehen, bis alle Aufrufer umgestellt sind.
-  3. `EntityId` kommt in 68 Dateien vor, überwiegend in `contextra-graph` — die Umstellung läuft crate-weise, nicht in einem Commit.
-- **Roter Test zuerst.** In `-types`: `entity_id_lehnt_null_ab` (`EntityId::new(0).is_none()`). In `-graph`: ein Test, der einen leeren Platz anlegt und liest, ohne `EntityId(0)` zu verwenden — vor Schritt 1 rot.
-- **Abnahme.** `rg 'EntityId::new\(0\)|EntityId\(0\)' crates/` liefert außerhalb von Tests 0 Treffer; `cargo test -p contextra-graph --locked` grün; `size_of::<Option<EntityId>>() == 8` als `const`-Zusicherung (der eigentliche Gewinn).
-- **Fallstricke.** Das öffentliche Tupelfeld `pub u64` ersatzlos zu schließen, bricht jeden externen Aufrufer — deshalb `get()` **und** `inner()` übergangsweise anbieten. `EntityId` wird serialisiert (`serde_roundtrips_suite.rs`): Die Null muss beim Deserialisieren fail-closed abgelehnt werden, nicht stillschweigend zu `1` werden.
 
 ### `B-103`: Store-Kern-Typen (wartet auf `B-539`)
 
