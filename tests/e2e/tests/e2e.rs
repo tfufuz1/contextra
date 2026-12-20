@@ -271,6 +271,10 @@ fn e2e_3_kill_during_bulk_ingest() -> Res {
     // Erst killen, wenn der Ingest committet (erster WAL-Frame liegt vor, Collection angelegt).
     // Ein fester Zeitpunkt trifft die Startphase (nur `RESERVE`, kein WAL): Dort gibt es
     // noch keine Collection, `search` meldet zu Recht Exit 3 und der Test prüfte nichts.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Testharness: Wanduhr-Frist für das Warten auf den ersten WAL-Frame"
+    )]
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {

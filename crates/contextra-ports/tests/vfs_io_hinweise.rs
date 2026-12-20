@@ -1,6 +1,6 @@
 //! Vertragstest `B-150`: `open_direct`, `advise_dontneed`, `advise_random` auf `Vfs`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};

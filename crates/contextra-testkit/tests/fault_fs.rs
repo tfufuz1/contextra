@@ -178,7 +178,7 @@ fn b528_300_zyklen_sektor_umordnung_und_positivkontrolle() {
             .chunks(512)
             .filter_map(|c| {
                 if c.len() == 512 {
-                    let raw = u64::from_le_bytes(c[..8].try_into().ok()?);
+                    let raw = u64::from_le_bytes(*c.first_chunk::<8>()?);
                     raw.checked_sub(1)
                 } else {
                     None

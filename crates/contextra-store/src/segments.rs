@@ -115,6 +115,6 @@ mod reserve_tests {
 
     #[test]
     fn standard_reserve_deckt_zwei_neuschreib_dateien() {
-        assert!(DEFAULT_ERASE_RESERVE_BYTES >= 2 * DEFAULT_MAX_REWRITE_FILE_BYTES);
+        const { assert!(DEFAULT_ERASE_RESERVE_BYTES >= 2 * DEFAULT_MAX_REWRITE_FILE_BYTES) };
     }
 }

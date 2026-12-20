@@ -2,6 +2,8 @@
 //!
 //! Eigenes Test-Binary: `CountingAlloc` zählt prozessweit.
 
+#![allow(clippy::expect_used)]
+
 use contextra_ports::StorageEngine;
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_sys::counting_alloc::CountingAlloc;
