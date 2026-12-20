@@ -280,7 +280,7 @@ mod tests {
         }
         fn set_len(&self, _size: u64) -> io::Result<()> {
             self.set_len_calls.fetch_add(1, Ordering::SeqCst);
-            Err(io::Error::new(io::ErrorKind::Other, "set_len EIO"))
+            Err(io::Error::other("set_len EIO"))
         }
         fn len(&self) -> io::Result<u64> {
             Ok(16)
