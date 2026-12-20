@@ -149,6 +149,15 @@ fn test_entity_id_from_key_empty_err() {
     assert!(EntityId::from_key("node_1").is_ok());
 }
 
+/// `B-57a`: `EntityId` muss `0` ablehnen.
+#[test]
+fn entity_id_lehnt_null_ab() {
+    assert_eq!(EntityId::try_new(0), None);
+    let id = EntityId::try_new(42).expect("42 ist gültig");
+    assert_eq!(id.get(), 42);
+    assert_eq!(id.inner(), 42);
+}
+
 #[test]
 /// Prüft Konsistenz und Transitivität der Ordnungsrelation von `TxId`.
 fn tx_id_ordering_is_consistent() {

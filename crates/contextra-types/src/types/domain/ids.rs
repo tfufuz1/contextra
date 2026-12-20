@@ -264,6 +264,22 @@ impl EntityId {
         Self(id)
     }
 
+    /// Sicherer Konstruktor: lehnt `0` ab (`B-57a`, Vorbereitung auf `NonZeroU64`).
+    #[inline]
+    pub const fn try_new(id: u64) -> Option<Self> {
+        if id == 0 {
+            None
+        } else {
+            Some(Self(id))
+        }
+    }
+
+    /// Liefert die zugrundeliegende `u64`-Kennung (`B-57a`).
+    #[inline]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
     /// Returns the inner raw `u64` identifier.
     #[inline]
     pub const fn inner(self) -> u64 {
