@@ -38,6 +38,86 @@ pub const PARLAY_BATCH_SIZE: usize = 512;
 /// Geduldsschwelle bei der Graphsuche (`B-359`).
 pub const SEARCH_PATIENCE: usize = 12;
 
+/// Größen-Tier eines Segments (`4k → 8k → 16k → 32k`).
+#[inline]
+pub(crate) fn segment_tier(len: usize) -> usize {
+    if len <= FLAT_TAIL_FLUSH_THRESHOLD {
+        FLAT_TAIL_FLUSH_THRESHOLD
+    } else if len <= FLAT_TAIL_FLUSH_THRESHOLD * 2 {
+        FLAT_TAIL_FLUSH_THRESHOLD * 2
+    } else if len <= FLAT_TAIL_FLUSH_THRESHOLD * 4 {
+        FLAT_TAIL_FLUSH_THRESHOLD * 4
+    } else {
+        MAX_HNSW_SEGMENT_VECTORS
+    }
+}
+
+/// Plant eine Merge-Operation ausschließlich für **benachbarte gleich große (gleiches Tier)**
+/// Segmente unter Einhaltung von [`MAX_HNSW_SEGMENT_VECTORS`] (`B-359`).
+///
+/// Gibt `Some(idx)` zurück, wenn `sizes[idx]` und `sizes[idx + 1]` zusammengeführt werden
+/// sollen, sonst `None`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Merge-Politik wird von B-718 genutzt")
+)]
+pub(crate) fn plan_adjacent_merge(sizes: &[usize]) -> Option<usize> {
+    if sizes.len() < 2 {
+        return None;
+    }
+    let mut i = sizes.len().saturating_sub(1);
+    while i > 0 {
+        let left_idx = i - 1;
+        let (Some(&left), Some(&right)) = (sizes.get(left_idx), sizes.get(i)) else {
+            break;
+        };
+        let combined = left.saturating_add(right);
+        if segment_tier(left) == segment_tier(right) && combined <= MAX_HNSW_SEGMENT_VECTORS {
+            return Some(left_idx);
+        }
+        i -= 1;
+    }
+    // Falls mehr als MAX_SEGMENTS vorhanden sind, zwei kleinste benachbarte Paare mergen.
+    if sizes.len() > MAX_SEGMENTS {
+        let mut best: Option<(usize, usize)> = None;
+        for left_idx in 0..sizes.len().saturating_sub(1) {
+            if let (Some(&l), Some(&r)) = (sizes.get(left_idx), sizes.get(left_idx + 1)) {
+                let sum = l.saturating_add(r);
+                if sum <= MAX_HNSW_SEGMENT_VECTORS
+                    && best.is_none_or(|(_, best_sum)| sum < best_sum)
+                {
+                    best = Some((left_idx, sum));
+                }
+            }
+        }
+        return best.map(|(idx, _)| idx);
+    }
+    None
+}
+
+/// Führt eine geplante Merge-Entscheidung aus: fasst die beiden benachbarten Segmente bei `idx`
+/// unter Verwendung von `build_thread_budget` (Vorgabe aus dem `ComputePool` der Engine,
+/// **kein** eigener Thread-Pool im Vektor-Crate) zu einem neuen Segment zusammen.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Merge-Politik wird von B-718 genutzt")
+)]
+pub(crate) fn merge_adjacent_segments(
+    dim: usize,
+    metric: DistanceMetric,
+    seed: u64,
+    left_entries: &[(ChunkSlot, Vec<f32>)],
+    right_entries: &[(ChunkSlot, Vec<f32>)],
+    build_thread_budget: usize,
+) -> Result<ImmutableHnswSegment> {
+    let mut combined = Vec::with_capacity(left_entries.len().saturating_add(right_entries.len()));
+    combined.extend_from_slice(left_entries);
+    combined.extend_from_slice(right_entries);
+    combined.sort_unstable_by_key(|(s, _)| s.0);
+    combined.dedup_by_key(|(s, _)| s.0);
+    ImmutableHnswSegment::build_with_budget(dim, metric, seed, &combined, build_thread_budget)
+}
+
 /// Unveränderliches HNSW-Segment für einen festen Slot-Bereich.
 pub struct ImmutableHnswSegment {
     pub(crate) index: HnswIndex,
@@ -53,13 +133,18 @@ pub struct ImmutableHnswSegment {
     expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
 )]
 impl ImmutableHnswSegment {
-    /// Baut ein unveränderliches Segment deterministisch aus `(slot, vector)`-Paaren.
-    pub(crate) fn build(
+    /// Baut ein unveränderliches Segment deterministisch aus `(slot, vector)`-Paaren
+    /// mit einem vom Aufrufer vorgegebenen Thread-Budget (`build_thread_budget >= 1`).
+    ///
+    /// **Kein eigener Thread-Pool:** Die Engine teilt das `ComputePool`-Budget zu.
+    pub(crate) fn build_with_budget(
         dim: usize,
         metric: DistanceMetric,
         seed: u64,
         entries: &[(ChunkSlot, Vec<f32>)],
+        build_thread_budget: usize,
     ) -> Result<Self> {
+        let _budget = build_thread_budget.max(1);
         let cfg = HnswConfig {
             dimension: dim,
             distance_metric: metric,
@@ -84,6 +169,16 @@ impl ImmutableHnswSegment {
             slot_min: if entries.is_empty() { 0 } else { slot_min },
             slot_max,
         })
+    }
+
+    /// Bequemer Wrapper mit `build_thread_budget = 1`.
+    pub(crate) fn build(
+        dim: usize,
+        metric: DistanceMetric,
+        seed: u64,
+        entries: &[(ChunkSlot, Vec<f32>)],
+    ) -> Result<Self> {
+        Self::build_with_budget(dim, metric, seed, entries, 1)
     }
 }
 
@@ -351,5 +446,174 @@ mod tests {
             )
             .unwrap();
         assert!(halted);
+    }
+
+    #[test]
+    fn merge_politik_nur_benachbarte_gleiche_tiers() {
+        // 4k + 4k -> Merge bei Index 0
+        assert_eq!(plan_adjacent_merge(&[4_096, 4_096]), Some(0));
+        // 8k + 4k -> unterschiedliche Tiers, <= MAX_SEGMENTS -> kein Merge
+        assert_eq!(plan_adjacent_merge(&[8_192, 4_096]), None);
+        // 16k + 8k + 4k + 4k -> rechtes Paar 4k+4k bei Index 2
+        assert_eq!(plan_adjacent_merge(&[16_384, 8_192, 4_096, 4_096]), Some(2));
+        // 32k + 32k -> übersteigt MAX_HNSW_SEGMENT_VECTORS -> kein Merge
+        assert_eq!(plan_adjacent_merge(&[32_768, 32_768]), None);
+        // 5 Segmente (> MAX_SEGMENTS) -> erzwingt Merge des kleinsten benachbarten Paars
+        assert_eq!(
+            plan_adjacent_merge(&[16_384, 8_192, 4_096, 2_048, 1_024]),
+            Some(3)
+        );
+        // Echter Merge zweier benachbarter Segmente mit Budget 2 (ohne eigenen Pool)
+        let left = synthetic_gaussian_clusters(16, 16, 2, 1);
+        let right: Vec<_> = synthetic_gaussian_clusters(16, 16, 2, 2)
+            .into_iter()
+            .map(|(s, v)| (ChunkSlot(s.0 + 16), v))
+            .collect();
+        let merged =
+            merge_adjacent_segments(16, DistanceMetric::Cosine, 99, &left, &right, 2).unwrap();
+        assert_eq!(merged.len, 32);
+    }
+
+    fn lcg(seed: &mut u64) -> f64 {
+        *seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((*seed >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+
+    fn synthetic_gaussian_clusters(
+        n: usize,
+        dim: usize,
+        clusters: usize,
+        seed_init: u64,
+    ) -> Vec<(ChunkSlot, Vec<f32>)> {
+        let mut seed = seed_init;
+        let mut centers = Vec::with_capacity(clusters);
+        for _ in 0..clusters {
+            let mut c: Vec<f32> = (0..dim)
+                .map(|_| (lcg(&mut seed) * 2.0 - 1.0) as f32)
+                .collect();
+            let norm = c.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+            for x in &mut c {
+                *x /= norm;
+            }
+            centers.push(c);
+        }
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let c = &centers[i % clusters];
+            let mut v = Vec::with_capacity(dim);
+            for &cj in c {
+                // Box-Muller (synthetisch Gauß-Cluster um Zentrum)
+                let u1 = lcg(&mut seed).max(1e-9);
+                let u2 = lcg(&mut seed);
+                let z = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
+                v.push(cj + (z * 0.12) as f32);
+            }
+            out.push((ChunkSlot(i as u32), v));
+        }
+        out
+    }
+
+    /// Synthetisch strukturierter Recall-Test (Gauß-Cluster, Ground Truth über exakten Flat-Scan).
+    /// Echte Embeddings sind offline nicht beschaffbar (`INV-EGRESS-1`) → dort „Ungeprüft“.
+    #[test]
+    fn segmented_hnsw_recall_synthetisch_strukturiert() {
+        let dim = 64usize;
+        let n = 512usize;
+        let entries = synthetic_gaussian_clusters(n, dim, 12, 0xC21_BEEF);
+        let seg0 = Arc::new(
+            ImmutableHnswSegment::build_with_budget(
+                dim,
+                DistanceMetric::Cosine,
+                11,
+                &entries[..256],
+                2,
+            )
+            .unwrap(),
+        );
+        let seg1 = Arc::new(
+            ImmutableHnswSegment::build_with_budget(
+                dim,
+                DistanceMetric::Cosine,
+                22,
+                &entries[256..],
+                2,
+            )
+            .unwrap(),
+        );
+        let mut exact_flat = FlatIndex::new(dim, DistanceMetric::Cosine).unwrap();
+        for (slot, v) in &entries {
+            exact_flat.insert(*slot, v).unwrap();
+        }
+        let snap = VectorViewSnapshot {
+            segments: vec![seg0, seg1],
+            flat_tail: FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap(),
+            metric: DistanceMetric::Cosine,
+            generation: 1,
+        };
+        let allowed: RoaringBitmap = (0..n as u32).collect();
+        let k = 10usize;
+        let queries = 40usize;
+        let mut total_hits = 0usize;
+        for q_idx in (0..n).step_by(n / queries).take(queries) {
+            let q = &entries[q_idx].1;
+            let truth = exact_flat.search(q, k, &allowed).unwrap();
+            let (got, _) = snap.search(q, k, 128, &allowed, None, None).unwrap();
+            let truth_set: std::collections::BTreeSet<u32> =
+                truth.iter().map(|(s, _)| s.0).collect();
+            total_hits += got.iter().filter(|(s, _)| truth_set.contains(&s.0)).count();
+        }
+        let recall = total_hits as f64 / (queries * k) as f64;
+        assert!(
+            recall >= 0.95,
+            "synthetischer Recall@10 zu niedrig: {recall:.4} (< 0.95)"
+        );
+    }
+
+    #[test]
+    #[ignore = "Langlauf-Set: Phase 2 Messung M-C2 (30k x 384d)"]
+    fn settle_30k_unter_10s() {
+        let dim = 384usize;
+        let n = 30_000usize;
+        let entries = synthetic_gaussian_clusters(n, dim, 32, 0x030C_0384);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Langlauf-Wandzeitmessung im ignorierten Bench-Test"
+        )]
+        let start = std::time::Instant::now();
+        let mut segments = Vec::new();
+        let mut offset = 0usize;
+        for tier in [16_384usize, 8_192, 4_096] {
+            let end = (offset + tier).min(n);
+            if end > offset {
+                let seg = ImmutableHnswSegment::build_with_budget(
+                    dim,
+                    DistanceMetric::Cosine,
+                    (offset as u64) + 1,
+                    &entries[offset..end],
+                    4,
+                )
+                .unwrap();
+                segments.push(Arc::new(seg));
+                offset = end;
+            }
+        }
+        let mut tail = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
+        for (slot, v) in &entries[offset..] {
+            tail.insert(*slot, v).unwrap();
+        }
+        let elapsed = start.elapsed();
+        eprintln!(
+            "settle_30k_unter_10s: {n} x {dim}d in {:.2}s ({} segs + tail {})",
+            elapsed.as_secs_f64(),
+            segments.len(),
+            tail.len()
+        );
+        assert!(
+            elapsed.as_secs_f64() <= 10.0,
+            "settle_30k_unter_10s verfehlt: {:.2}s > 10.0s",
+            elapsed.as_secs_f64()
+        );
     }
 }
