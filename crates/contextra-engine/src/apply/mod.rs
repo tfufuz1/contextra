@@ -269,10 +269,11 @@ impl Default for EngineApplier {
     }
 }
 
-impl CommitApplier for EngineApplier {
-    fn apply_batch(
+impl EngineApplier {
+    fn apply_batch_inner(
         &self,
         batch: &DurableBatch,
+        mut prepared: Option<&mut BTreeMap<usize, PreparedPutRecord>>,
     ) -> std::result::Result<(), ApplyInvariantViolation> {
         let seq = batch.commit_seq;
         let seq_u64 = seq.as_u64();
@@ -307,14 +308,39 @@ impl CommitApplier for EngineApplier {
                     slot,
                     record_bytes,
                 } => {
-                    // Erst dekodieren, dann die Sicht ändern: ein defekter Datensatz bricht
-                    // den Batch ab, statt den Slot ohne Text und Taint sichtbar zu machen (EN-7).
-                    let rec =
-                        ChunkRecord::decode(record_bytes).map_err(|e| ApplyInvariantViolation {
-                            seq,
-                            op_index,
-                            reason: format!("ungültiger ChunkRecord im WAL: {e}").into(),
-                        })?;
+                    // Erst dekodieren (oder vorberechnetes Ergebnis aus dem Replay-Stapel nutzen),
+                    // dann die Sicht ändern: ein defekter Datensatz bricht den Batch ab, statt
+                    // den Slot ohne Text und Taint sichtbar zu machen (EN-7, B-716).
+                    let (rec, pre_analysis) = match prepared
+                        .as_deref_mut()
+                        .and_then(|map| map.remove(&op_index))
+                    {
+                        Some(PreparedPutRecord::Ready { rec, analysis }) => (rec, Some(analysis)),
+                        Some(PreparedPutRecord::DecodeErr(msg)) => {
+                            return Err(ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: format!("ungültiger ChunkRecord im WAL: {msg}").into(),
+                            });
+                        }
+                        Some(PreparedPutRecord::AnalyzeErr(msg)) => {
+                            return Err(ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: format!("Textindex: {msg}").into(),
+                            });
+                        }
+                        None => (
+                            ChunkRecord::decode(record_bytes).map_err(|e| {
+                                ApplyInvariantViolation {
+                                    seq,
+                                    op_index,
+                                    reason: format!("ungültiger ChunkRecord im WAL: {e}").into(),
+                                }
+                            })?,
+                            None,
+                        ),
+                    };
                     let view = self.get_or_create_view(*tenant, *col, *gen);
                     view.observe_slot(*slot);
                     view.total_slots.fetch_add(1, Ordering::AcqRel);
@@ -331,13 +357,15 @@ impl CommitApplier for EngineApplier {
                                 op_index,
                                 reason: format!("Relationsindex: {e}").into(),
                             })?;
-                        st.text
-                            .insert(*slot, &rec.text)
-                            .map_err(|e| ApplyInvariantViolation {
-                                seq,
-                                op_index,
-                                reason: format!("Textindex: {e}").into(),
-                            })?;
+                        let text_res = match pre_analysis {
+                            Some(analysis) => st.text.insert_analysis(*slot, &analysis),
+                            None => st.text.insert(*slot, &rec.text),
+                        };
+                        text_res.map_err(|e| ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason: format!("Textindex: {e}").into(),
+                        })?;
                     }
                     // Sichtbarkeit erst nach Aktualisierung der Sekundärdaten publizieren (Release)
                     view.vis.record_insert(*slot, seq);
@@ -436,6 +464,88 @@ impl CommitApplier for EngineApplier {
 
         self.applied_seq.store(seq_u64, Ordering::Release);
         Ok(())
+    }
+
+    /// Berechnet Dekodierung und Textanalyse eines Replay-Stapels parallel vor (`B-716`) und
+    /// spielt die Batches anschließend strikt sequenziell in `CommitSeq`-Reihenfolge ein.
+    fn apply_batches_replay_with<F>(
+        &self,
+        batches: &[DurableBatch],
+        par_prepare: F,
+    ) -> std::result::Result<(), ApplyInvariantViolation>
+    where
+        F: Fn(&[(usize, usize, &[u8])]) -> Vec<(usize, usize, PreparedPutRecord)>,
+    {
+        if batches.is_empty() {
+            return Ok(());
+        }
+        let cur = self.applied_seq.load(Ordering::Acquire);
+        let mut work: Vec<(usize, usize, &[u8])> = Vec::new();
+        for (batch_idx, batch) in batches.iter().enumerate() {
+            if batch.commit_seq.as_u64() <= cur {
+                continue;
+            }
+            for (op_idx, op) in batch.ops.iter().enumerate() {
+                if let WalOp::PutRecord { record_bytes, .. } = op {
+                    work.push((batch_idx, op_idx, record_bytes.as_ref()));
+                }
+            }
+        }
+
+        let mut prepared_by_batch: BTreeMap<usize, BTreeMap<usize, PreparedPutRecord>> =
+            BTreeMap::new();
+        if work.len() > 1 {
+            for (batch_idx, op_idx, result) in par_prepare(&work) {
+                prepared_by_batch
+                    .entry(batch_idx)
+                    .or_default()
+                    .insert(op_idx, result);
+            }
+        }
+
+        for (batch_idx, batch) in batches.iter().enumerate() {
+            self.apply_batch_inner(batch, prepared_by_batch.get_mut(&batch_idx))?;
+        }
+        Ok(())
+    }
+}
+
+enum PreparedPutRecord {
+    Ready {
+        rec: ChunkRecord,
+        analysis: contextra_text::Analysis,
+    },
+    DecodeErr(String),
+    AnalyzeErr(String),
+}
+
+fn prepare_put_record(record_bytes: &[u8]) -> PreparedPutRecord {
+    match ChunkRecord::decode(record_bytes) {
+        Err(e) => PreparedPutRecord::DecodeErr(e.to_string()),
+        Ok(rec) => match views::analyze_text(&rec.text) {
+            Ok(analysis) => PreparedPutRecord::Ready { rec, analysis },
+            Err(e) => PreparedPutRecord::AnalyzeErr(e.to_string()),
+        },
+    }
+}
+
+impl CommitApplier for EngineApplier {
+    fn apply_batch(
+        &self,
+        batch: &DurableBatch,
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        self.apply_batch_inner(batch, None)
+    }
+
+    fn apply_batches_replay(
+        &self,
+        batches: &[DurableBatch],
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        self.apply_batches_replay_with(batches, |work| {
+            crate::compute_pool::par_map(work, |&(batch_idx, op_idx, bytes)| {
+                (batch_idx, op_idx, prepare_put_record(bytes))
+            })
+        })
     }
 
     fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
@@ -861,5 +971,89 @@ mod freeze_delta_tests {
         legacy.restore(&frozen).unwrap();
         let v_leg = legacy.view(TenantId::SYSTEM, CatalogColId(1)).unwrap();
         assert!(!v_leg.state.read().text.is_restored_from_segments());
+    }
+
+    /// `B-716`: `apply_batches_replay` liefert für `threads ∈ {1, 2, 8}` bitgleiche
+    /// Ergebnisse wie sequenzielles `apply_batch`.
+    #[test]
+    fn apply_batches_replay_bitgleich_threads_1_2_8() {
+        use crate::compute_pool::{ComputePool, ComputePoolConfig};
+        use contextra_store::record::{ChunkRecord, RecordFlags};
+
+        let tenant = TenantId::SYSTEM;
+        let col = CatalogColId(1);
+        let gen = GenerationId(0);
+        let mut batches = Vec::with_capacity(64);
+        for i in 0u64..64 {
+            let slot = ChunkSlot(i as u32);
+            let rec = ChunkRecord {
+                doc_key: DocKey::try_new(format!("doc-{i}").into_bytes()).unwrap(),
+                chunk_index: 0,
+                section_id: String::new(),
+                text: format!(
+                    "Contextra Retrieval Gedächtnis Dokument {i} mit Determinismus und Suche"
+                ),
+                metadata: BTreeMap::new(),
+                flags: RecordFlags::new(i % 5 == 0, 0),
+            };
+            let record_bytes = rec.encode().unwrap();
+            batches.push(DurableBatch {
+                commit_seq: CommitSeq::from_wire(i + 1),
+                applied_bytes: 0,
+                commit_unix_ms: 0,
+                ops: vec![WalOp::PutRecord {
+                    tenant,
+                    col,
+                    gen,
+                    slot,
+                    record_bytes: record_bytes.into(),
+                }],
+            });
+        }
+
+        // Sequenzielle Referenz
+        let seq_applier = EngineApplier::new();
+        for batch in &batches {
+            seq_applier.apply_batch(batch).unwrap();
+        }
+        let seq_seq = seq_applier.applied_seq();
+        let seq_view = seq_applier.view(tenant, col).unwrap();
+        let seq_visible = seq_view.vis.visible_bitmap(seq_seq, 64);
+        let seq_tainted = seq_view.state.read().tainted.clone();
+        let (seq_postings, seq_lengths) = seq_view.state.read().text.freeze(|_| true);
+
+        for threads in [1usize, 2, 8] {
+            let pool = ComputePool::new(ComputePoolConfig {
+                l1_permits: threads,
+                l2_permits: threads,
+                threads,
+                max_waiters_per_class: 16,
+            })
+            .unwrap();
+            let par_applier = EngineApplier::new();
+            par_applier
+                .apply_batches_replay_with(&batches, |work| {
+                    pool.par_map(work, |&(batch_idx, op_idx, bytes)| {
+                        (batch_idx, op_idx, prepare_put_record(bytes))
+                    })
+                })
+                .unwrap();
+
+            assert_eq!(par_applier.applied_seq(), seq_seq, "threads={threads}");
+            let par_view = par_applier.view(tenant, col).unwrap();
+            assert_eq!(
+                par_view.vis.visible_bitmap(seq_seq, 64),
+                seq_visible,
+                "threads={threads}"
+            );
+            assert_eq!(
+                par_view.state.read().tainted,
+                seq_tainted,
+                "threads={threads}"
+            );
+            let (par_postings, par_lengths) = par_view.state.read().text.freeze(|_| true);
+            assert_eq!(par_postings, seq_postings, "threads={threads}");
+            assert_eq!(par_lengths, seq_lengths, "threads={threads}");
+        }
     }
 }
