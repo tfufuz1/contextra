@@ -453,3 +453,72 @@ async fn get_bleibt_bei_cutover_konsistent() {
     let loaded = col.get(&k, &principal, opts).await.unwrap();
     assert_eq!(loaded.chunks.len(), 1);
 }
+
+/// P09-Nachlauf: Ein Cutover zwischen Pin und Generation in `manifest_ops_for_erase`
+/// darf keine leere Op-Liste liefern (sonst Löschlücke nach Compaction).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cutover_zwischen_pin_und_sicht_in_manifest_ops_for_erase_konsistent() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    for i in 0..3 {
+        col.insert(doc_write(&name, &format!("d{i}"), &[], false, "hallo welt"))
+            .await
+            .unwrap();
+    }
+    let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fired_hook = Arc::clone(&fired);
+    let c = col.clone();
+    super::pin_view_hook::set(move || {
+        fired_hook.store(true, std::sync::atomic::Ordering::SeqCst);
+        let rt = tokio::runtime::Handle::current();
+        let inner = c.clone();
+        std::thread::spawn(move || {
+            assert!(rt.block_on(inner.compact_now()).unwrap(), "kein Cutover");
+        })
+        .join()
+        .unwrap();
+    });
+
+    let ops = col.manifest_ops_for_erase(&[ChunkSlot(0)]).await.unwrap();
+    assert!(
+        fired.load(std::sync::atomic::Ordering::SeqCst),
+        "pin_view_hook muss in manifest_ops_for_erase feuern"
+    );
+    assert!(
+        !ops.is_empty(),
+        "manifest_ops_for_erase darf bei Cutover keine leeren Ops liefern (Löschlücke!)"
+    );
+}
+
+/// P09-Nachlauf: Ein Cutover zwischen Pin und Generation in `upsert_batch_once`
+/// muss über denselben atomaren Snapshot laufen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cutover_zwischen_pin_und_sicht_in_upsert_batch_konsistent() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d0", &[], false, "basis"))
+        .await
+        .unwrap();
+    let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fired_hook = Arc::clone(&fired);
+    let c = col.clone();
+    super::pin_view_hook::set(move || {
+        fired_hook.store(true, std::sync::atomic::Ordering::SeqCst);
+        let rt = tokio::runtime::Handle::current();
+        let inner = c.clone();
+        std::thread::spawn(move || {
+            assert!(rt.block_on(inner.compact_now()).unwrap(), "kein Cutover");
+        })
+        .join()
+        .unwrap();
+    });
+
+    let writes = vec![
+        doc_write(&name, "d1", &[], false, "eins"),
+        doc_write(&name, "d2", &[], false, "zwei"),
+    ];
+    let outcomes = col.upsert_batch_once(&writes).await.unwrap();
+    assert!(
+        fired.load(std::sync::atomic::Ordering::SeqCst),
+        "pin_view_hook muss in upsert_batch_once feuern"
+    );
+    assert_eq!(outcomes.len(), 2);
+}

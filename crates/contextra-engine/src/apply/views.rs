@@ -591,6 +591,12 @@ impl CollectionView {
         self.cutover_seq
     }
 
+    /// Generation dieser Sicht (für Loom-Tests gegen die echten Cutover-Typen, `P09`).
+    #[cfg(contextra_engine_loom)]
+    pub const fn generation(&self) -> GenerationId {
+        self.gen
+    }
+
     /// Aktualisiert `next_slot` monoton auf mindestens `slot + 1`.
     pub(crate) fn observe_slot(&self, slot: ChunkSlot) {
         let candidate = slot.as_u32().saturating_add(1);

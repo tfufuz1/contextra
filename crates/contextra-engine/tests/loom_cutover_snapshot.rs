@@ -149,3 +149,70 @@ fn loom_two_overlapping_cutovers_no_empty_scope() {
         reader.join().unwrap();
     });
 }
+
+/// P09-Nachlauf (Erase-Pfad): `manifest_ops_for_erase` bezieht Pin und Generation aus
+/// demselben `ConsistentSnapshot`. Auch bei gleichzeitigem Cutover von `gen=0` auf `gen=1`
+/// muss die sichtbare Slot-Menge für `snap.pin.commit_seq()` zur `snap.view.gen` passen
+/// — niemals alte Sequenz mit neuer Generation (Löschlücke).
+#[test]
+fn loom_erase_snapshot_matches_generation_and_slots() {
+    run_model(|| {
+        let head_seq = Arc::new(AtomicU64::new(1));
+        let v0 = StdArc::new(CollectionView::new(
+            TenantId::SYSTEM,
+            CatalogColId(1),
+            GenerationId(0),
+        ));
+        v0.vis.record_insert(ChunkSlot(0), CommitSeq::from_wire(1));
+
+        let slot = Arc::new(ViewSlotCell::new(StdArc::clone(&v0)));
+        let w_slot = Arc::clone(&slot);
+        let w_seq = Arc::clone(&head_seq);
+
+        let writer = thread::spawn(move || {
+            let v1 = StdArc::new(CollectionView::with_cutover_seq(
+                TenantId::SYSTEM,
+                CatalogColId(1),
+                GenerationId(1),
+                CommitSeq::from_wire(2),
+            ));
+            // In Generation 1 ist das umgeschlüsselte Dokument ab seq=2 sichtbar.
+            v1.vis.record_insert(ChunkSlot(0), CommitSeq::from_wire(2));
+            w_slot.publish_cutover(v1);
+            w_seq.store(2, Ordering::Release);
+        });
+
+        let r_slot = Arc::clone(&slot);
+        let r_seq = Arc::clone(&head_seq);
+        let eraser = thread::spawn(move || {
+            let (snap, retries) = acquire_consistent_snapshot_with(
+                &r_slot,
+                || Ok(LoomPin(CommitSeq::from_wire(r_seq.load(Ordering::Acquire)))),
+                MAX_CUTOVER_RETRIES,
+            )
+            .unwrap();
+            assert_eq!(retries, 0, "1 Cutover darf keinen Retry auslösen");
+            let pin_seq = snap.pin.commit_seq();
+            let gen = snap.view.generation();
+            if gen == GenerationId(0) {
+                assert!(
+                    snap.view.vis.visible(ChunkSlot(0), pin_seq),
+                    "Erase-Snapshot auf gen=0 muss Slot 0 bei {pin_seq:?} sehen"
+                );
+            } else {
+                assert_eq!(gen, GenerationId(1));
+                assert!(
+                    pin_seq >= CommitSeq::from_wire(2),
+                    "Erase-Snapshot darf gen=1 nie mit alter seq={pin_seq:?} paaren"
+                );
+                assert!(
+                    snap.view.vis.visible(ChunkSlot(0), pin_seq),
+                    "Erase-Snapshot auf gen=1 muss Slot 0 bei {pin_seq:?} sehen"
+                );
+            }
+        });
+
+        writer.join().unwrap();
+        eraser.join().unwrap();
+    });
+}

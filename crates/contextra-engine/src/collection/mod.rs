@@ -306,9 +306,9 @@ impl CollectionHandle {
             },
         }
 
-        let pin = self.storage.pin_current();
-        pin.check_valid()?;
-        let pin_seq = pin.commit_seq().as_u64();
+        let snapshot = self.acquire_consistent_snapshot()?;
+        let pin_seq = snapshot.pin.commit_seq().as_u64();
+        let gen = snapshot.view.gen;
 
         let mut batch_ops = Vec::new();
         let mut entries = Vec::with_capacity(writes.len());
@@ -331,7 +331,7 @@ impl CollectionHandle {
                 WriteTarget {
                     tenant: self.tenant,
                     col: self.col,
-                    gen: self.current_gen(),
+                    gen,
                     name: &self.name,
                     dim: self.expected_dim,
                 },
@@ -387,7 +387,7 @@ impl CollectionHandle {
                 }
             }
         }
-        drop(pin);
+        drop(snapshot);
 
         if batch_ops.is_empty() {
             return Ok(entries
@@ -891,21 +891,26 @@ impl CollectionHandle {
 
     /// Manifest-Ops aller Dokumente, denen einer der `slots` gehört. Unbekannte Slots
     /// bleiben unberücksichtigt, ihr `Retire` weist der Store ab.
+    ///
+    /// Bezieht Pin und Generation atomar über [`Self::acquire_consistent_snapshot`] (`P09`,
+    /// `INV-CUTOVER-1`), damit ein paralleler Compaction-Cutover keine alte `CommitSeq` mit
+    /// einer neuen Slot-Nummerierung paart (sonst Löschlücke).
     async fn manifest_ops_for_erase(&self, slots: &[ChunkSlot]) -> Result<Vec<StagedOp>> {
-        let pin = self.storage.pin_current();
-        let gen = self.current_gen();
+        let snapshot = self.acquire_consistent_snapshot()?;
+        let pin_seq = snapshot.pin.commit_seq().as_u64();
+        let gen = snapshot.view.gen;
         let mut owners = BTreeMap::new();
         for &slot in slots {
             let key = record_key(self.tenant, self.col, gen, slot);
             if let Some(bytes) = self
                 .storage
-                .get_at_seq_tracked(TxId::new(0), &key, pin.seq_no())
+                .get_at_seq_tracked(TxId::new(0), &key, pin_seq)
                 .await?
             {
                 let doc_key = ChunkRecord::decode(&bytes)?.doc_key;
                 if let Entry::Vacant(slot_owner) = owners.entry(doc_key) {
                     let manifest = self
-                        .read_existing_manifest_under_pin(slot_owner.key())
+                        .read_existing_manifest_at_seq(slot_owner.key(), pin_seq)
                         .await?;
                     slot_owner.insert(manifest);
                 }
@@ -1205,12 +1210,11 @@ impl CollectionHandle {
         }
     }
 
-    async fn read_existing_manifest_under_pin(
+    async fn read_existing_manifest_at_seq(
         &self,
         doc_key: &DocKey,
+        seq: u64,
     ) -> Result<Option<DocumentManifest>> {
-        let pin = self.storage.pin_current();
-        let seq = pin.seq_no();
         let m_key = manifest_key(self.tenant, self.col, doc_key);
         let Some(raw_manifest) = self
             .storage
@@ -1221,6 +1225,15 @@ impl CollectionHandle {
         };
         let manifest = DocumentManifest::decode(&raw_manifest)?;
         Ok(Some(manifest))
+    }
+
+    async fn read_existing_manifest_under_pin(
+        &self,
+        doc_key: &DocKey,
+    ) -> Result<Option<DocumentManifest>> {
+        let pin = self.storage.pin_current();
+        self.read_existing_manifest_at_seq(doc_key, pin.seq_no())
+            .await
     }
 
     async fn wait_visible(&self, target: CommitSeq) -> Result<()> {
