@@ -26,6 +26,153 @@ use crate::corpus::{
     DEFAULT_VECTOR_DIM,
 };
 
+/// Momentaufnahme der Messhygiene (`D-207 §5.2`, `B-1071`, `WP-D`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HygieneSnapshot {
+    pub pswpin: u64,
+    pub pswpout: u64,
+    pub governor: Option<String>,
+    pub max_temp_millic: Option<i64>,
+    pub filesystem: String,
+}
+
+impl HygieneSnapshot {
+    pub fn capture(filesystem: &str) -> Self {
+        let vmstat = std::fs::read_to_string("/proc/vmstat").unwrap_or_default();
+        let mut pswpin = 0u64;
+        let mut pswpout = 0u64;
+        for line in vmstat.lines() {
+            let mut parts = line.split_whitespace();
+            match (
+                parts.next(),
+                parts.next().and_then(|v| v.parse::<u64>().ok()),
+            ) {
+                (Some("pswpin"), Some(v)) => pswpin = v,
+                (Some("pswpout"), Some(v)) => pswpout = v,
+                _ => {}
+            }
+        }
+        let governor =
+            std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+        let mut max_temp_millic: Option<i64> = None;
+        if let Ok(entries) = std::fs::read_dir("/sys/class/thermal") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !name.starts_with("thermal_zone") {
+                    continue;
+                }
+                if let Ok(raw) = std::fs::read_to_string(entry.path().join("temp")) {
+                    if let Ok(t) = raw.trim().parse::<i64>() {
+                        max_temp_millic = Some(max_temp_millic.map_or(t, |cur| cur.max(t)));
+                    }
+                }
+            }
+        }
+        Self {
+            pswpin,
+            pswpout,
+            governor,
+            max_temp_millic,
+            filesystem: filesystem.to_string(),
+        }
+    }
+}
+
+/// Auswertung der Messhygiene (`valid == false` → `INVALID`, `D-207 §5.2`, `WP-D`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HygieneReport {
+    pub valid: bool,
+    pub swap_in_delta: u64,
+    pub swap_out_delta: u64,
+    pub governor_before: Option<String>,
+    pub governor_after: Option<String>,
+    pub max_temp_millic: Option<i64>,
+    pub filesystem: String,
+    pub invalid_reasons: Vec<String>,
+}
+
+const MAX_THERMAL_MILLIC: i64 = 85_000;
+
+impl HygieneReport {
+    pub fn evaluate(before: &HygieneSnapshot, after: &HygieneSnapshot) -> Self {
+        let swap_in_delta = after.pswpin.saturating_sub(before.pswpin);
+        let swap_out_delta = after.pswpout.saturating_sub(before.pswpout);
+        let max_temp_millic = match (before.max_temp_millic, after.max_temp_millic) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let mut invalid_reasons = Vec::new();
+        if swap_in_delta > 0 || swap_out_delta > 0 {
+            invalid_reasons.push(format!(
+                "Swap-Aktivität während Messung (pswpin+{swap_in_delta}, pswpout+{swap_out_delta})"
+            ));
+        }
+        if after.filesystem == "tmpfs" || before.filesystem == "tmpfs" {
+            invalid_reasons.push("Dateisystem ist tmpfs (echtes fsync erforderlich)".to_string());
+        }
+        if let Some(temp) = max_temp_millic {
+            if temp > MAX_THERMAL_MILLIC {
+                invalid_reasons.push(format!(
+                    "Temperatur überschritten ({} m°C > {MAX_THERMAL_MILLIC} m°C)",
+                    temp
+                ));
+            }
+        }
+        if before.governor != after.governor {
+            invalid_reasons.push(format!(
+                "CPU-Governor wechselte ({:?} -> {:?})",
+                before.governor, after.governor
+            ));
+        }
+        Self {
+            valid: invalid_reasons.is_empty(),
+            swap_in_delta,
+            swap_out_delta,
+            governor_before: before.governor.clone(),
+            governor_after: after.governor.clone(),
+            max_temp_millic,
+            filesystem: after.filesystem.clone(),
+            invalid_reasons,
+        }
+    }
+}
+
+/// Leert den Seiten-Cache für alle regulären Dateien unter `dir` via `POSIX_FADV_DONTNEED`.
+/// Versucht zusätzlich `/proc/sys/vm/drop_caches`, falls der Prozess Schreibrechte (root) hat.
+pub fn evict_dir_page_cache(dir: &Path) -> Result<usize, ContextraError> {
+    fn walk(path: &Path, count: &mut usize) -> Result<(), ContextraError> {
+        let entries = std::fs::read_dir(path)?;
+        for entry in entries {
+            let entry = entry?;
+            let p = entry.path();
+            if p.is_dir() {
+                walk(&p, count)?;
+            } else if p.is_file() {
+                let f = File::open(&p)?;
+                contextra_sys::fadvise_dontneed(&f, 0, 0)?;
+                *count += 1;
+            }
+        }
+        Ok(())
+    }
+    let mut count = 0usize;
+    if dir.exists() {
+        walk(dir, &mut count)?;
+    }
+    if let Ok(mut dc) = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/proc/sys/vm/drop_caches")
+    {
+        let _ = dc.write_all(b"3\n");
+    }
+    Ok(count)
+}
+
 /// Zusammengefasste Statistik über Wiederholungen.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SummaryStats {
@@ -462,7 +609,11 @@ pub fn worker_coldstart(
     kind: BackendKind,
     dir: &Path,
     dim: usize,
+    cold_cache: bool,
 ) -> Result<ColdStartSample, ContextraError> {
+    if cold_cache {
+        let _ = evict_dir_page_cache(dir)?;
+    }
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
     let t0 = Instant::now();
@@ -1181,13 +1332,14 @@ pub fn measure_coldstart(
     db_dir: &Path,
     dim: usize,
     repeats: usize,
+    cold_cache: bool,
 ) -> Result<(SummaryStats, SummaryStats), MeasureFailure> {
     let mut total_ms = Vec::with_capacity(repeats);
     let mut open_ms = Vec::with_capacity(repeats);
     for _ in 0..repeats {
         let work_tmp = bench_tempdir()?;
         copy_dir_reflink(db_dir, work_tmp.path())?;
-        let s: ColdStartSample = match spawn_worker_json(&[
+        let mut args = vec![
             "worker-coldstart".into(),
             "--backend".into(),
             kind.as_str().into(),
@@ -1195,7 +1347,11 @@ pub fn measure_coldstart(
             work_tmp.path().display().to_string(),
             "--dim".into(),
             dim.to_string(),
-        ]) {
+        ];
+        if cold_cache {
+            args.push("--cold-cache".into());
+        }
+        let s: ColdStartSample = match spawn_worker_json(&args) {
             Ok(s) => s,
             Err(e) => {
                 let reason = e.to_string();

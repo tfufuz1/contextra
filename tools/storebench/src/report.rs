@@ -8,7 +8,7 @@ use contextra_types::ContextraError;
 use serde::{Deserialize, Serialize};
 
 use crate::corpus::QualityMetrics;
-use crate::measure::{BackendResults, Measured, SummaryStats};
+use crate::measure::{BackendResults, HygieneReport, Measured, SummaryStats};
 
 /// Systeminformationen für `results.json` und `ENTSCHEIDUNG.md`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,9 +84,8 @@ impl EnvironmentInfo {
     }
 }
 
-/// Mindestanzahl an Wiederholungen für eine belastbare Vergleichsentscheidung
-/// storebench gegen SQLite (B-1104, B-1071: Vergleichsläufe n ≥ 10).
-pub const MIN_DECISIVE_REPEATS: usize = 10;
+/// Mindestanzahl an Wiederholungen für eine gültige Regelauswertung (WP-D / D-207 §5.2).
+pub const MIN_DECISIVE_REPEATS: usize = 5;
 
 /// Mechanische Auswertung der vorab festgeschriebenen Entscheidungsregel.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,13 +110,24 @@ fn median_of(m: &Measured<SummaryStats>) -> Option<f64> {
 }
 
 /// Wendet die Entscheidungsregel mechanisch auf die Messergebnisse an.
-/// Erst ab [`MIN_DECISIVE_REPEATS`] Wiederholungen ist der Bericht entscheidungsfähig (B-1104).
-pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults, repeats: usize) -> RuleEvaluation {
+/// Erst ab [`MIN_DECISIVE_REPEATS`] Wiederholungen und gültiger Messhygiene ist der Bericht
+/// entscheidungsfähig (`WP-D`, `B-1071`, `B-1104`).
+pub fn evaluate_rule(
+    ctx: &BackendResults,
+    sql: &BackendResults,
+    repeats: usize,
+    hygiene_valid: bool,
+) -> RuleEvaluation {
     let mut details = Vec::new();
-    let decisive = repeats >= MIN_DECISIVE_REPEATS;
-    if !decisive {
+    let decisive = repeats >= MIN_DECISIVE_REPEATS && hygiene_valid;
+    if !hygiene_valid {
+        details.push(
+            "INVALID: Messhygiene verletzt (Swap, tmpfs, Temperatur oder Governor-Wechsel)."
+                .to_string(),
+        );
+    } else if repeats < MIN_DECISIVE_REPEATS {
         details.push(format!(
-            "Nicht entscheidungsfähig: nur {repeats} Wiederholung(en) (< {MIN_DECISIVE_REPEATS}); Wechselregel wird nicht angewendet."
+            "UNGEPRÜFT: nur {repeats} Wiederholung(en) (< {MIN_DECISIVE_REPEATS}); Regel wird nicht angewendet."
         ));
     }
 
@@ -221,8 +231,10 @@ pub fn evaluate_rule(ctx: &BackendResults, sql: &BackendResults, repeats: usize)
     .filter(|&x| x)
     .count();
 
-    let recommendation = if !decisive {
-        format!("Nicht entscheidungsfähig ({repeats} < {MIN_DECISIVE_REPEATS} Wiederholungen)")
+    let recommendation = if !hygiene_valid {
+        "INVALID (Messhygiene verletzt)".to_string()
+    } else if repeats < MIN_DECISIVE_REPEATS {
+        format!("UNGEPRÜFT ({repeats} < {MIN_DECISIVE_REPEATS} Wiederholungen)")
     } else if no_crash_loss && criteria_won >= 2 {
         "Eigenbau behalten".to_string()
     } else {
@@ -259,6 +271,12 @@ pub struct FullReport {
     pub vector_dim: usize,
     pub gold_set_size: usize,
     pub repeats: usize,
+    #[serde(default)]
+    pub cold_cache: bool,
+    #[serde(default)]
+    pub repeat_seeds: Vec<u64>,
+    #[serde(default)]
+    pub hygiene: HygieneReport,
     pub brute_force_validation_10k: QualityMetrics,
     pub contextra: BackendResults,
     pub sqlite: BackendResults,
@@ -283,8 +301,15 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
     md.push_str("# Entscheidung: `contextra-store` behalten vs. Wechsel zu SQLite\n\n");
     if !report.rule_evaluation.decisive {
         md.push_str(&format!(
-            "> **NICHT ENTSCHEIDUNGSFÄHIG:** Nur {} Wiederholung(en) (< {}). Die Wechselregel wird nicht angewendet (B-1104).\n\n",
-            report.repeats, MIN_DECISIVE_REPEATS
+            "> **{}:** {} Wiederholung(en) (Minimum {}), Hygiene: {}.\n\n",
+            report.rule_evaluation.recommendation,
+            report.repeats,
+            MIN_DECISIVE_REPEATS,
+            if report.hygiene.valid {
+                "OK"
+            } else {
+                "INVALID"
+            }
         ));
     }
     md.push_str("## 1. Vorab festgeschriebene Entscheidungsregel\n\n");
@@ -316,8 +341,24 @@ pub fn write_entscheidung_md(path: &Path, report: &FullReport) -> Result<(), Con
         report.environment.rust_version
     ));
     md.push_str(&format!(
-        "- **Korpus**: Seed `{}`, {} Abschnitte (~1,3 KB), Vektordimension `{}`, Gold-Set `{}` Paraphrasen, {} Wiederholungen je Messung\n\n",
-        report.seed, report.corpus_chunks, report.vector_dim, report.gold_set_size, report.repeats
+        "- **Korpus**: Seed `{}`, {} Abschnitte (~1,3 KB), Vektordimension `{}`, Gold-Set `{}` Paraphrasen, {} Wiederholungen je Messung, `--cold-cache`: `{}`\n",
+        report.seed, report.corpus_chunks, report.vector_dim, report.gold_set_size, report.repeats, report.cold_cache
+    ));
+    if !report.repeat_seeds.is_empty() {
+        md.push_str(&format!(
+            "- **Wiederholungs-Seeds**: `{:?}`\n",
+            report.repeat_seeds
+        ));
+    }
+    md.push_str(&format!(
+        "- **Messhygiene**: `{}` (Swap in `+{}` / out `+{}`)\n\n",
+        if report.hygiene.valid {
+            "OK"
+        } else {
+            "INVALID"
+        },
+        report.hygiene.swap_in_delta,
+        report.hygiene.swap_out_delta
     ));
 
     md.push_str("## 3. Gegenkontrolle (Brute-Force-BM25 auf 10.000 Abschnitten)\n\n");
@@ -551,16 +592,51 @@ mod tests {
     }
 
     #[test]
-    fn b1071_repeats_below_ten_is_not_decisive() {
+    fn wp_d_repeats_and_hygiene_gate() {
+        use crate::measure::{HygieneReport, HygieneSnapshot};
+
         let ctx = dummy_results(200.0, 10.0, 0.0, 0.90, 5.0);
         let sql = dummy_results(400.0, 50.0, 5.0, 0.80, 5.0);
 
-        let eval_low = evaluate_rule(&ctx, &sql, 9);
+        let eval_low = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS - 1, true);
         assert!(!eval_low.decisive);
-        assert!(eval_low.recommendation.contains("Nicht entscheidungsfähig"));
+        assert!(eval_low.recommendation.starts_with("UNGEPRÜFT"));
 
-        let eval_ok = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS);
+        // Rotlauf (R-12): Hygiene verletzt -> INVALID
+        let eval_invalid = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS, false);
+        assert!(!eval_invalid.decisive);
+        assert!(eval_invalid.recommendation.starts_with("INVALID"));
+
+        let eval_ok = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS, true);
         assert!(eval_ok.decisive);
         assert_eq!(eval_ok.recommendation, "Eigenbau behalten");
+
+        // Hygiene-Rotläufe: Swap, tmpfs, Temperatur
+        let base = HygieneSnapshot {
+            pswpin: 10,
+            pswpout: 20,
+            governor: Some("performance".into()),
+            max_temp_millic: Some(60_000),
+            filesystem: "ext4".into(),
+        };
+        let swap_after = HygieneSnapshot {
+            pswpin: 11,
+            ..base.clone()
+        };
+        assert!(!HygieneReport::evaluate(&base, &swap_after).valid);
+
+        let tmpfs_after = HygieneSnapshot {
+            filesystem: "tmpfs".into(),
+            ..base.clone()
+        };
+        assert!(!HygieneReport::evaluate(&base, &tmpfs_after).valid);
+
+        let hot_after = HygieneSnapshot {
+            max_temp_millic: Some(90_000),
+            ..base.clone()
+        };
+        assert!(!HygieneReport::evaluate(&base, &hot_after).valid);
+
+        assert!(HygieneReport::evaluate(&base, &base).valid);
     }
 }

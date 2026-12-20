@@ -14,7 +14,8 @@ use storebench::measure::{
     measure_search_under_load, measure_write_throughput, preserve_evidence_dir,
     read_mem_available_mib, run_prepare_db, run_recall_validation, worker_coldstart,
     worker_consistency_check, worker_crash_writer, worker_erasure, worker_quiesce, worker_rss,
-    worker_search, worker_search_under_load, worker_write, BackendResults, Measured,
+    worker_search, worker_search_under_load, worker_write, BackendResults, HygieneReport,
+    HygieneSnapshot, Measured,
 };
 use storebench::report::{
     evaluate_rule, write_entscheidung_md, EnvironmentInfo, FullReport, StageReport,
@@ -40,6 +41,7 @@ struct CliArgs {
     rep: usize,
     start_seq: usize,
     stages: bool,
+    cold_cache: bool,
 }
 
 fn parse_args() -> Result<CliArgs, ContextraError> {
@@ -54,7 +56,7 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
         dir: None,
         count: DEFAULT_NUM_CHUNKS,
         dim: default_dim(),
-        repeats: 3,
+        repeats: 5,
         settle_secs: 300,
         crash_cycles: 1000,
         crash_acks: 10,
@@ -62,11 +64,16 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
         rep: 0,
         start_seq: 0,
         stages: false,
+        cold_cache: false,
     };
 
     while let Some(flag) = args.next() {
         if flag == "--stages" || flag == "--stufen" {
             cfg.stages = true;
+            continue;
+        }
+        if flag == "--cold-cache" {
+            cfg.cold_cache = true;
             continue;
         }
         let val = args.next().ok_or_else(|| {
@@ -92,7 +99,7 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
                     .parse()
                     .map_err(|_| ContextraError::InvalidInput("ungueltiger --dim".into()))?;
             }
-            "--repeats" => {
+            "--repeats" | "--repeat" => {
                 cfg.repeats = val
                     .parse()
                     .map_err(|_| ContextraError::InvalidInput("ungueltiger --repeats".into()))?;
@@ -258,11 +265,16 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
             Ok(dir) => match run_prepare_db(kind, dir.path(), cfg.count, cfg.seed, cfg.dim) {
                 Ok(bstats) => match check_db_consistency(kind, dir.path(), cfg.dim) {
                     Ok(()) => {
-                        let (cst, cso) =
-                            match measure_coldstart(kind, dir.path(), cfg.dim, cfg.repeats) {
-                                Ok((t, o)) => (Measured::Ok { data: t }, Measured::Ok { data: o }),
-                                Err(e) => (Measured::failed(&e), Measured::failed(&e)),
-                            };
+                        let (cst, cso) = match measure_coldstart(
+                            kind,
+                            dir.path(),
+                            cfg.dim,
+                            cfg.repeats,
+                            cfg.cold_cache,
+                        ) {
+                            Ok((t, o)) => (Measured::Ok { data: t }, Measured::Ok { data: o }),
+                            Err(e) => (Measured::failed(&e), Measured::failed(&e)),
+                        };
                         let load_res = match measure_search_under_load(
                             kind,
                             dir.path(),
@@ -469,7 +481,12 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
             );
         }
         "worker-coldstart" => {
-            let s = worker_coldstart(require_backend(&cfg)?, require_dir(&cfg)?, cfg.dim)?;
+            let s = worker_coldstart(
+                require_backend(&cfg)?,
+                require_dir(&cfg)?,
+                cfg.dim,
+                cfg.cold_cache,
+            )?;
             println!(
                 "{}",
                 serde_json::to_string(&s)
@@ -552,7 +569,11 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
         }
         "all" => {
             let env = EnvironmentInfo::collect(Path::new("."));
+            let hygiene_before = HygieneSnapshot::capture(&env.filesystem);
             let validation = run_recall_validation(cfg.seed)?;
+            let repeat_seeds: Vec<u64> = (0..cfg.repeats)
+                .map(|r| cfg.seed.wrapping_add(r as u64))
+                .collect();
             let mut stages = Vec::new();
             if cfg.stages {
                 for &stage_count in &[10_000usize, 25_000, 50_000, 100_000] {
@@ -576,6 +597,7 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                         rep: cfg.rep,
                         start_seq: cfg.start_seq,
                         stages: false,
+                        cold_cache: cfg.cold_cache,
                     };
                     let ctx_s = measure_backend(BackendKind::Contextra, &stage_cfg);
                     let sql_s = measure_backend(BackendKind::Sqlite, &stage_cfg);
@@ -594,7 +616,9 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                     measure_backend(BackendKind::Sqlite, &cfg),
                 )
             };
-            let rule_eval = evaluate_rule(&contextra_res, &sqlite_res, cfg.repeats);
+            let hygiene_after = HygieneSnapshot::capture(&env.filesystem);
+            let hygiene = HygieneReport::evaluate(&hygiene_before, &hygiene_after);
+            let rule_eval = evaluate_rule(&contextra_res, &sqlite_res, cfg.repeats, hygiene.valid);
             let report = FullReport {
                 environment: env,
                 seed: cfg.seed,
@@ -602,6 +626,9 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 vector_dim: cfg.dim,
                 gold_set_size: GOLD_SET_SIZE,
                 repeats: cfg.repeats,
+                cold_cache: cfg.cold_cache,
+                repeat_seeds,
+                hygiene,
                 brute_force_validation_10k: validation,
                 contextra: contextra_res,
                 sqlite: sqlite_res,

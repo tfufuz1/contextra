@@ -2531,6 +2531,7 @@ name = "storebench"
 version = "0.1.0"
 dependencies = [
  "contextra",
+ "contextra-sys",
  "contextra-text",
  "contextra-types",
  "rand 0.8.8",

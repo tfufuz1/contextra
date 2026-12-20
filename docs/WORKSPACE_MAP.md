@@ -29,7 +29,7 @@
 | `contextra-bench` | Tooling | alpha | nein | `benchmarks/contextra-bench` | `contextra-engine`, `contextra-store`, `contextra-sys`, `contextra-types`, `contextra-vector` | `external-benchmarks` |
 | `contextra-e2e` | Tooling | alpha | nein | `tests/e2e` | – | `acceptance` |
 | `contextra-testkit` | Tooling | beta | ja | `crates/contextra-testkit` | `contextra-ports`, `contextra-types` | `erasure-conformance`, `testkit` (Default: `testkit`, `erasure-conformance`) |
-| `storebench` | Tooling | – | nein | `tools/storebench` | `contextra-text`, `contextra-types`, `contextra` | – |
+| `storebench` | Tooling | – | nein | `tools/storebench` | `contextra-sys`, `contextra-text`, `contextra-types`, `contextra` | – |
 
 ## Test-Erreichbarkeit (`autotests = false`)
 

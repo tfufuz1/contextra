@@ -22,6 +22,7 @@ path = "src/main.rs"
 
 [dependencies]
 contextra = { workspace = true }
+contextra-sys = { workspace = true }
 contextra-text = { workspace = true }
 contextra-types = { workspace = true }
 rusqlite = { version = "0.41.1", features = ["bundled"] }
