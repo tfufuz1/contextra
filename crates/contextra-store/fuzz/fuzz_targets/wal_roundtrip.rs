@@ -6,6 +6,9 @@ use libfuzzer_sys::fuzz_target;
 use tempfile::tempdir;
 
 fuzz_target!(|data: &[u8]| {
+    #[cfg(feature = "selftest-panic")]
+    panic!("WP-B selftest: absichtlicher Rotlauf (R-12)");
+
     let Ok(dir) = tempdir() else {
         return;
     };

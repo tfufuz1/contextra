@@ -10,6 +10,10 @@ edition = "2021"
 [package.metadata]
 cargo-fuzz = true
 
+[features]
+# Nur für die CI-Positivkontrolle (WP-B selftest=true, R-12); nie im Release.
+selftest-panic = []
+
 [dependencies]
 libfuzzer-sys = "0.4"
 arbitrary = { version = "1.4", features = ["derive"] }

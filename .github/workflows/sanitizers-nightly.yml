@@ -1,0 +1,89 @@
+name: Sanitizers & Miri (Nightly, WP-E2 / AB-2)
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NIGHTLY_TOOLCHAIN: nightly-2026-12-01
+  HOST_TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  store-targets-inventory:
+    name: Inventory contextra-store targets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export contextra-store target list via cargo metadata
+        run: |
+          python3 -c '
+          import json, subprocess
+          m = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"]))
+          for p in m["packages"]:
+              if p["name"] == "contextra-store":
+                  targets = [{"name": t["name"], "kind": t["kind"], "required_features": t.get("required-features", [])} for t in p["targets"]]
+                  print(json.dumps(targets, indent=2))
+          ' > store-targets.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-targets-inventory
+          path: store-targets.json
+
+  tsan:
+    name: ThreadSanitizer (contextra-store)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: "-Zsanitizer=thread"
+      TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned nightly toolchain with rust-src
+        run: rustup toolchain install "${NIGHTLY_TOOLCHAIN}" --profile minimal --component rust-src
+      - name: Run TSan over contextra-store targets
+        run: |
+          set -euo pipefail
+          cargo "+${NIGHTLY_TOOLCHAIN}" test -Zbuild-std --target "${HOST_TARGET}" --locked --no-fail-fast -p contextra-store \
+            --lib --test core --test differential --test stress --test sync_facade \
+            --test proc_fd_exhaustion --test proc_resource_leaks --test txn
+          cargo "+${NIGHTLY_TOOLCHAIN}" test -Zbuild-std --target "${HOST_TARGET}" --locked --no-fail-fast -p contextra-store \
+            --features fault-injection --test fault
+          cargo "+${NIGHTLY_TOOLCHAIN}" test -Zbuild-std --target "${HOST_TARGET}" --locked --no-fail-fast -p contextra-store \
+            --features test-hooks --test scan_alloc
+
+  asan:
+    name: AddressSanitizer (contextra-store)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: "-Zsanitizer=address"
+      ASAN_OPTIONS: "detect_stack_use_after_return=1:quarantine_size_mb=16:detect_leaks=1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned nightly toolchain with rust-src
+        run: rustup toolchain install "${NIGHTLY_TOOLCHAIN}" --profile minimal --component rust-src
+      - name: Run ASan over contextra-store targets
+        run: |
+          set -euo pipefail
+          cargo "+${NIGHTLY_TOOLCHAIN}" test -Zbuild-std --target "${HOST_TARGET}" --locked --no-fail-fast -p contextra-store \
+            --lib --test core --test differential --test stress --test sync_facade \
+            --test proc_fd_exhaustion --test proc_resource_leaks --test txn
+          cargo "+${NIGHTLY_TOOLCHAIN}" test -Zbuild-std --target "${HOST_TARGET}" --locked --no-fail-fast -p contextra-store \
+            --features fault-injection --test fault
+          cargo "+${NIGHTLY_TOOLCHAIN}" test -Zbuild-std --target "${HOST_TARGET}" --locked --no-fail-fast -p contextra-store \
+            --features test-hooks --test scan_alloc
+
+  miri-store:
+    name: Miri (contextra-store --lib)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned nightly toolchain with miri
+        run: rustup toolchain install "${NIGHTLY_TOOLCHAIN}" --profile minimal --component miri
+      - name: Run Miri on contextra-store lib
+        run: cargo "+${NIGHTLY_TOOLCHAIN}" miri test -p contextra-store --locked --lib

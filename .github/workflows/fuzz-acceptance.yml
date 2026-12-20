@@ -1,0 +1,71 @@
+name: Fuzzing Acceptance (AB-1, 1h je Target)
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "Abnahme-Commit-SHA (leer = aktueller HEAD)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  NIGHTLY_TOOLCHAIN: nightly-2026-12-01
+  CARGO_FUZZ_VERSION: "0.12.0"
+
+jobs:
+  fuzz-acceptance:
+    name: AB-1 Fuzz ${{ matrix.target }} (3600 s)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - wal_roundtrip
+          - wal_mutation_chaos
+          - fuzz_sstable_binary_search
+          - fuzz_manifest_load
+          - fuzz_wal_replay
+          - fuzz_memtable_concurrent
+          - fuzz_compaction_interleave
+          - fuzz_recovery_arbitrary_state
+          - fuzz_sstable_block_footer
+          - fuzz_tenant_codec
+          - fuzz_csg2_decode
+          - fuzz_inspect_frame_slice
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha || github.sha }}
+      - name: Install pinned nightly toolchain
+        run: rustup toolchain install "${NIGHTLY_TOOLCHAIN}" --profile minimal
+      - name: Install cargo-fuzz
+        run: cargo "+${NIGHTLY_TOOLCHAIN}" install cargo-fuzz --locked --version "${CARGO_FUZZ_VERSION}"
+      - name: Restore fuzz corpus cache
+        uses: actions/cache@v4
+        with:
+          path: crates/contextra-store/fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ hashFiles('crates/contextra-store/fuzz/fuzz_targets/${{ matrix.target }}.rs', 'crates/contextra-store/tests/fixtures/**') }}
+          restore-keys: |
+            fuzz-corpus-${{ matrix.target }}-
+      - name: Seed corpus from fixtures and golden files
+        run: |
+          mkdir -p "crates/contextra-store/fuzz/corpus/${{ matrix.target }}"
+          cp -n crates/contextra-store/tests/fixtures/*.sst "crates/contextra-store/fuzz/corpus/${{ matrix.target }}/" || true
+          cp -n crates/contextra-store/tests/fixtures/golden/* "crates/contextra-store/fuzz/corpus/${{ matrix.target }}/" || true
+      - name: Run fuzz target (3600 s)
+        working-directory: crates/contextra-store
+        run: |
+          cargo "+${NIGHTLY_TOOLCHAIN}" fuzz run "${{ matrix.target }}" -- \
+            -max_total_time=3600 -rss_limit_mb=2048 -timeout=30
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab1-fuzz-artifacts-${{ matrix.target }}
+          path: crates/contextra-store/fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: warn
