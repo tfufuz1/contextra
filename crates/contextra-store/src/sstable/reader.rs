@@ -1553,13 +1553,22 @@ where
     while done < need {
         let off = aligned_off
             .checked_add(u64::try_from(done).map_err(|_| {
-                std::io::Error::new(std::io::ErrorKind::InvalidInput, "direct read offset overflow")
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "direct read offset overflow",
+                )
             })?)
             .ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::InvalidInput, "direct read offset overflow")
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "direct read offset overflow",
+                )
             })?;
         let tail = buf.get_mut(done..).ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "short direct read on SSTable")
+            std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "short direct read on SSTable",
+            )
         })?;
         match read_chunk(off, tail) {
             Ok(0) => {
@@ -1607,7 +1616,10 @@ mod b546_tests {
         let res = pread_aligned_exact(0, align * 2, align, &mut buf, |off, dst| {
             step += 1;
             match step {
-                1 => Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "EINTR")),
+                1 => Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "EINTR",
+                )),
                 2 => {
                     assert_eq!(off, 0);
                     dst.iter_mut().take(align).for_each(|b| *b = 0xAA);
@@ -1622,7 +1634,9 @@ mod b546_tests {
             }
         });
         assert!(res.is_ok(), "EINTR + Teil-Reads müssen gelingen: {res:?}");
-        assert!(buf.get(..align).is_some_and(|s| s.iter().all(|&b| b == 0xAA)));
+        assert!(buf
+            .get(..align)
+            .is_some_and(|s| s.iter().all(|&b| b == 0xAA)));
         assert!(buf
             .get(align..align * 2)
             .is_some_and(|s| s.iter().all(|&b| b == 0xBB)));

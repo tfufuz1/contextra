@@ -128,7 +128,8 @@ async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
                 },
             ];
             storage.manifest.append_batch(&manifest_entries).await?;
-            *storage.wal_anchor.lock() = (wal_checkpoint.min_replay_seg_id, wal_checkpoint.anchor_tag);
+            *storage.wal_anchor.lock() =
+                (wal_checkpoint.min_replay_seg_id, wal_checkpoint.anchor_tag);
             cleanup_sealed_wals(&storage.sealed_wal_paths, ctx.erasure.pending_ref()).await;
             return Ok(());
         }

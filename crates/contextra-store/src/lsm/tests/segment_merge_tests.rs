@@ -699,7 +699,10 @@ async fn b511_commit_window_preserves_segment_on_manifest_poison() {
     vfs.fail_write(&data_dir.join("MANIFEST"), 0, ErrKind::Io);
 
     let res = commit_window(&store.flush_ctx, &inputs, merged).await;
-    assert!(res.is_err(), "commit_window muss bei Manifest-EIO scheitern");
+    assert!(
+        res.is_err(),
+        "commit_window muss bei Manifest-EIO scheitern"
+    );
     assert!(
         deps.manifest.is_poisoned(),
         "Manifest muss nach EIO vergiftet sein"

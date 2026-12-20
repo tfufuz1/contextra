@@ -179,7 +179,12 @@ impl LsmStorage {
         let sst = if moves.is_empty() {
             None
         } else {
-            let pending_names = self.flush_ctx.erasure.pending_ref().snapshot_entries().await;
+            let pending_names = self
+                .flush_ctx
+                .erasure
+                .pending_ref()
+                .snapshot_entries()
+                .await;
             let path = loop {
                 let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
                 let name = format!("sst-{snapshot_seq:020}-{:06}.stage.sst", count % 1_000_000);

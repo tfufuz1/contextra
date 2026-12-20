@@ -1016,7 +1016,9 @@ impl LsmStorage {
                 drop(sst);
                 match store_io.remove_file(&path).await {
                     Ok(()) => removed_stage = true,
-                    Err(e) => note_cleanup_failure(&mut open_report.cleanup_failed_total, &path, &e),
+                    Err(e) => {
+                        note_cleanup_failure(&mut open_report.cleanup_failed_total, &path, &e)
+                    }
                 }
             }
             if removed_stage {
