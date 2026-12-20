@@ -254,15 +254,16 @@ async fn test_graph_index_empty_and_unknown_queries() {
     let graph = InMemoryGraphIndex::new();
 
     // Neighbors of unknown node
-    let nbs = graph.neighbors(EntityId::new(999));
+    let e = |id| EntityId::try_new(id).unwrap();
+    let nbs = graph.neighbors(e(999));
     assert!(nbs.is_empty());
 
     // Traversal on unknown node
-    let trav = graph.traverse(EntityId::new(999), 3);
+    let trav = graph.traverse(e(999), 3);
     assert!(trav.is_empty());
 
     // Traversal with 0 max_hops
-    let trav_zero = graph.traverse(EntityId::new(999), 0);
+    let trav_zero = graph.traverse(e(999), 0);
     assert!(trav_zero.is_empty());
 
     // Graph length and stats on empty graph
@@ -277,12 +278,13 @@ async fn test_graph_index_remove_nonexistent_edge() {
     let graph = InMemoryGraphIndex::new();
     let tx = TxId::new(1);
 
+    let e = |id| EntityId::try_new(id).unwrap();
     // Removing edge that does not exist is harmless
-    graph.add_entity(tx, Entity::new(EntityId::new(1), "A", "T"));
-    graph.remove_edge(tx, EntityId::new(1), EntityId::new(2));
+    graph.add_entity(tx, Entity::new(e(1), "A", "T"));
+    graph.remove_edge(tx, e(1), e(2));
     graph.commit(tx);
     assert_eq!(graph.len(), 1);
-    assert!(graph.neighbors(EntityId::new(1)).is_empty());
+    assert!(graph.neighbors(e(1)).is_empty());
 }
 
 #[tokio::test]
@@ -290,15 +292,16 @@ async fn test_graph_index_duplicate_entities_and_edges() {
     let graph = InMemoryGraphIndex::new();
     let tx = TxId::new(10);
 
+    let e = |id| EntityId::try_new(id).unwrap();
     // Add entity twice
-    let e1 = Entity::new(EntityId::new(1), "Original", "TypeA");
-    let e1_dup = Entity::new(EntityId::new(1), "Updated", "TypeA");
+    let e1 = Entity::new(e(1), "Original", "TypeA");
+    let e1_dup = Entity::new(e(1), "Updated", "TypeA");
     graph.add_entity(tx, e1);
     graph.add_entity(tx, e1_dup);
 
     // Add edge twice
-    let edge1 = Edge::new(EntityId::new(1), EntityId::new(2), "rel");
-    let edge2 = Edge::new(EntityId::new(1), EntityId::new(2), "rel");
+    let edge1 = Edge::new(e(1), e(2), "rel");
+    let edge2 = Edge::new(e(1), e(2), "rel");
     graph.add_edge(tx, edge1);
     graph.add_edge(tx, edge2);
 
@@ -311,8 +314,8 @@ async fn test_graph_index_duplicate_entities_and_edges() {
     assert_eq!(stats.num_edges, 1);
 
     // Neighbors should not duplicate EntityId(2)
-    let nbs = graph.neighbors(EntityId::new(1));
-    assert_eq!(nbs, vec![EntityId::new(2)]);
+    let nbs = graph.neighbors(e(1));
+    assert_eq!(nbs, vec![e(2)]);
 }
 
 #[tokio::test]
@@ -320,12 +323,13 @@ async fn test_graph_index_cycle_and_decay_traversal() {
     let graph = InMemoryGraphIndex::new();
     let tx = TxId::new(20);
 
+    let e = |id| EntityId::try_new(id).unwrap();
     // Create a triangle cycle: 1 -> 2 -> 3 -> 1
-    let mut e1 = Edge::new(EntityId::new(1), EntityId::new(2), "link");
+    let mut e1 = Edge::new(e(1), e(2), "link");
     e1.weight = 1.0;
-    let mut e2 = Edge::new(EntityId::new(2), EntityId::new(3), "link");
+    let mut e2 = Edge::new(e(2), e(3), "link");
     e2.weight = 1.0;
-    let mut e3 = Edge::new(EntityId::new(3), EntityId::new(1), "link");
+    let mut e3 = Edge::new(e(3), e(1), "link");
     e3.weight = 1.0;
 
     graph.add_edge(tx, e1);
@@ -334,7 +338,7 @@ async fn test_graph_index_cycle_and_decay_traversal() {
     graph.commit(tx);
 
     // Traversal from 1 for 5 hops: cycle should not loop infinitely
-    let trav = graph.traverse(EntityId::new(1), 5);
+    let trav = graph.traverse(e(1), 5);
     assert!(!trav.is_empty());
 
     // Traversal results are sorted descending by score
@@ -350,7 +354,7 @@ async fn test_graph_index_rollback() {
     let graph = InMemoryGraphIndex::new();
     let tx = TxId::new(30);
 
-    let e = Entity::new(EntityId::new(10), "RollbackNode", "Test");
+    let e = Entity::new(EntityId::try_new(10).unwrap(), "RollbackNode", "Test");
     graph.add_entity(tx, e);
     graph.rollback(tx);
     graph.commit(tx);

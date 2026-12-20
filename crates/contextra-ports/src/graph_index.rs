@@ -120,9 +120,10 @@ mod tests {
             _: usize,
             _: &dyn SourceScope,
         ) -> Result<Vec<(EntityId, f32)>> {
-            Ok(match start.0 {
-                1 => vec![(EntityId::new(2), 0.8), (EntityId::new(3), 0.4)],
-                3 => vec![(EntityId::new(2), 0.8)],
+            let e = |v| EntityId::try_new(v).unwrap();
+            Ok(match start.get() {
+                1 => vec![(e(2), 0.8), (e(3), 0.4)],
+                3 => vec![(e(2), 0.8)],
                 _ => Vec::new(),
             })
         }
@@ -147,12 +148,9 @@ mod tests {
 
     #[test]
     fn multi_traverse_at_nimmt_das_maximum_und_sortiert_stabil() -> Result<()> {
-        let ergebnis =
-            Kette.multi_traverse_at(&[EntityId::new(1), EntityId::new(3)], 2, &AllSources)?;
-        assert_eq!(
-            ergebnis,
-            vec![(EntityId::new(2), 0.8), (EntityId::new(3), 0.4)]
-        );
+        let e = |v| EntityId::try_new(v).unwrap();
+        let ergebnis = Kette.multi_traverse_at(&[e(1), e(3)], 2, &AllSources)?;
+        assert_eq!(ergebnis, vec![(e(2), 0.8), (e(3), 0.4)]);
         Ok(())
     }
 

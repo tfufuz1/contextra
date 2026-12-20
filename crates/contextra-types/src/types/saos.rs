@@ -891,7 +891,7 @@ mod tests {
             .with_graph_start_node("node_42")
             .with_graph_strategy(GraphTraversalStrategy::Hops { max_hops: 3 })
             .with_filter(filter.clone())
-            .with_same_community_as(EntityId::new(100))
+            .with_same_community_as(EntityId::try_new(100).unwrap())
             .with_memory_type_filter(vec![MemoryType::Episodic, MemoryType::Semantic])
             .with_include_superseded(true)
             .with_k(25)
@@ -906,7 +906,7 @@ mod tests {
             GraphTraversalStrategy::Hops { max_hops: 3 }
         );
         assert_eq!(query.filter, Some(filter));
-        assert_eq!(query.same_community_as, Some(EntityId::new(100)));
+        assert_eq!(query.same_community_as, Some(EntityId::try_new(100).unwrap()));
         assert_eq!(
             query.memory_type_filter,
             Some(vec![MemoryType::Episodic, MemoryType::Semantic])

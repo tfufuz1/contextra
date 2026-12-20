@@ -115,7 +115,8 @@ fn test_doc_id_multibyte_unicode_keys() {
 #[test]
 /// Prüft Hilfsmethoden und String-Konvertierungen von `EntityId`.
 fn test_entity_id_methods() {
-    let entity_id = EntityId::new(12345);
+    let entity_id = EntityId::try_new(12345).unwrap();
+    assert_eq!(entity_id.get(), 12345);
     assert_eq!(entity_id.inner(), 12345);
     assert_eq!(entity_id.as_bytes(), b"12345");
 

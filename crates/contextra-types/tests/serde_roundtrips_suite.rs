@@ -40,7 +40,7 @@ fn test_exhaustive_serde_json_strings_and_bytes() {
     assert_eq!(json_d, "123456789");
     assert_eq!(serde_json::from_str::<DocId>("123456789").unwrap(), doc);
 
-    let entity_id = EntityId::new(987654321);
+    let entity_id = EntityId::try_new(987654321).unwrap();
     let json_e = serde_json::to_string(&entity_id).unwrap();
     assert_eq!(json_e, "987654321");
     assert_eq!(
@@ -166,7 +166,7 @@ fn test_entity_and_edge_attribute_maps() {
     attrs.insert("active".to_string(), serde_json::json!(true));
 
     let entity = Entity {
-        id: EntityId::new(1),
+        id: EntityId::try_new(1).unwrap(),
         name: Arc::from("Agent Alpha"),
         entity_type: Arc::from("SystemAgent"),
         attributes: attrs,
@@ -174,6 +174,6 @@ fn test_entity_and_edge_attribute_maps() {
 
     let json = serde_json::to_string(&entity).unwrap();
     let deser: Entity = serde_json::from_str(&json).unwrap();
-    assert_eq!(deser.id, EntityId::new(1));
+    assert_eq!(deser.id, EntityId::try_new(1).unwrap());
     assert_eq!(deser.attributes.get("level"), Some(&serde_json::json!(5)));
 }

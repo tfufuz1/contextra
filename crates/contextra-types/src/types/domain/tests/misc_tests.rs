@@ -60,7 +60,7 @@ fn test_serialization_roundtrips() {
     assert_eq!(tx, deser);
 
     // EntityId
-    let ent = EntityId::new(999);
+    let ent = EntityId::try_new(999).unwrap();
     let ser = serde_json::to_string(&ent).unwrap(); // unwrap
     let deser: EntityId = serde_json::from_str(&ser).unwrap(); // unwrap
     assert_eq!(ent, deser);
@@ -69,7 +69,7 @@ fn test_serialization_roundtrips() {
 #[test]
 /// Testet Konstruktion, bitemporale Gültigkeit und Serialisierung von `Entity` und `Edge`.
 fn test_entity_and_edge() {
-    let mut entity = Entity::new(EntityId::new(1), "node1", "typeA");
+    let mut entity = Entity::new(EntityId::try_new(1).unwrap(), "node1", "typeA");
     entity
         .attributes
         .insert("key1".to_string(), serde_json::json!("val1"));
@@ -86,7 +86,7 @@ fn test_entity_and_edge() {
     let deser_entity: Entity = serde_json::from_str(&entity_json).expect("Entity deserialization");
     assert_eq!(entity, deser_entity);
 
-    let edge = Edge::new(EntityId::new(1), EntityId::new(2), "rel")
+    let edge = Edge::new(EntityId::try_new(1).unwrap(), EntityId::try_new(2).unwrap(), "rel")
         .with_weight(0.5)
         .with_tx_validity(Some(TxId::new(10)), Some(TxId::new(20)))
         .with_business_validity(Some(1672531200000), Some(1767139200000));
@@ -127,15 +127,17 @@ fn test_entity_and_edge() {
 #[test]
 /// Prüft Validierungslogik bei der falliblen Konstruktion (`try_new`) von `Entity` und `Edge`.
 fn test_entity_and_edge_try_new_validation() {
-    assert!(Entity::try_new(EntityId::new(1), "", "Person").is_err());
-    assert!(Entity::try_new(EntityId::new(1), "Alice", "   ").is_err());
-    let valid_ent = Entity::try_new(EntityId::new(1), "Alice", "Person").unwrap(); // unwrap
+    let e1 = EntityId::try_new(1).unwrap();
+    let e2 = EntityId::try_new(2).unwrap();
+    assert!(Entity::try_new(e1, "", "Person").is_err());
+    assert!(Entity::try_new(e1, "Alice", "   ").is_err());
+    let valid_ent = Entity::try_new(e1, "Alice", "Person").unwrap(); // unwrap
     assert_eq!(&*valid_ent.name, "Alice");
 
-    assert!(Edge::try_new(EntityId::new(1), EntityId::new(2), "", 1.0).is_err());
-    assert!(Edge::try_new(EntityId::new(1), EntityId::new(2), "KNOWS", f32::NAN).is_err());
-    assert!(Edge::try_new(EntityId::new(1), EntityId::new(2), "KNOWS", -0.5).is_err());
-    let valid_edge = Edge::try_new(EntityId::new(1), EntityId::new(2), "KNOWS", 0.8).unwrap(); // unwrap
+    assert!(Edge::try_new(e1, e2, "", 1.0).is_err());
+    assert!(Edge::try_new(e1, e2, "KNOWS", f32::NAN).is_err());
+    assert!(Edge::try_new(e1, e2, "KNOWS", -0.5).is_err());
+    let valid_edge = Edge::try_new(e1, e2, "KNOWS", 0.8).unwrap(); // unwrap
     assert_eq!(valid_edge.weight, 0.8);
 }
 
@@ -206,9 +208,9 @@ proptest::proptest! {
         prop_assert_eq!(tx, deser);
     }
 
-        /// Property-Test: EntityId übersteht beliebige u64-Werte im JSON-Roundtrip.
-    fn prop_entityid_serialization(id in proptest::num::u64::ANY) {
-        let ent = EntityId::new(id);
+        /// Property-Test: EntityId übersteht beliebige NonZeroU64-Werte im JSON-Roundtrip.
+    fn prop_entityid_serialization(id in 1u64..=u64::MAX) {
+        let ent = EntityId::try_new(id).unwrap();
         let ser = serde_json::to_string(&ent).unwrap(); // unwrap
         let deser: EntityId = serde_json::from_str(&ser).unwrap(); // unwrap
         prop_assert_eq!(ent, deser);
@@ -226,12 +228,13 @@ proptest::proptest! {
 #[test]
 /// Prüft, dass leere Namen und Typen bei `Entity::try_new` zuverlässig abgewiesen werden.
 fn test_entity_try_new_invalid_inputs() {
-    let res_empty_name = Entity::try_new(EntityId::new(1), "", "Person");
+    let e1 = EntityId::try_new(1).unwrap();
+    let res_empty_name = Entity::try_new(e1, "", "Person");
     assert!(
         matches!(res_empty_name, Err(ContextraError::InvalidInput(msg)) if msg.contains("Entity name cannot be empty"))
     );
 
-    let res_empty_type = Entity::try_new(EntityId::new(1), "Alice", "");
+    let res_empty_type = Entity::try_new(e1, "Alice", "");
     assert!(
         matches!(res_empty_type, Err(ContextraError::InvalidInput(msg)) if msg.contains("Entity type cannot be empty"))
     );
@@ -240,8 +243,8 @@ fn test_entity_try_new_invalid_inputs() {
 #[test]
 /// Prüft, dass leere Labels, NaN, unendliche und negative Kantengewichte bei `Edge::try_new` abgewiesen werden.
 fn test_edge_try_new_invalid_inputs() {
-    let e1 = EntityId::new(1);
-    let e2 = EntityId::new(2);
+    let e1 = EntityId::try_new(1).unwrap();
+    let e2 = EntityId::try_new(2).unwrap();
 
     let res_empty_type = Edge::try_new(e1, e2, "", 0.5);
     assert!(

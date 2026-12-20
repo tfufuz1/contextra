@@ -134,23 +134,26 @@ proptest! {
 #[test]
 /// Prüft Konstruktion und Validierung von `Entity` auf leere Namen und Typen.
 fn test_entity_construction_and_validation() {
-    let e_ok = Entity::try_new(EntityId::new(10), "Valid Name", "ValidType").unwrap();
-    assert_eq!(e_ok.id, EntityId::new(10));
+    let e10 = EntityId::try_new(10).unwrap();
+    let e_ok = Entity::try_new(e10, "Valid Name", "ValidType").unwrap();
+    assert_eq!(e_ok.id, e10);
     assert_eq!(&*e_ok.name, "Valid Name");
     assert_eq!(&*e_ok.entity_type, "ValidType");
 
-    assert!(Entity::try_new(EntityId::new(10), "", "Type").is_err());
-    assert!(Entity::try_new(EntityId::new(10), "   ", "Type").is_err());
-    assert!(Entity::try_new(EntityId::new(10), "Name", "").is_err());
-    assert!(Entity::try_new(EntityId::new(10), "Name", "   ").is_err());
+    assert!(Entity::try_new(e10, "", "Type").is_err());
+    assert!(Entity::try_new(e10, "   ", "Type").is_err());
+    assert!(Entity::try_new(e10, "Name", "").is_err());
+    assert!(Entity::try_new(e10, "Name", "   ").is_err());
 }
 
 #[test]
 /// Prüft Konstruktion, Builder-Methoden und Validierungsregeln von `Edge`.
 fn test_edge_construction_and_builder_chain() {
-    let edge_ok = Edge::try_new(EntityId::new(1), EntityId::new(2), "RELATES_TO", 1.5).unwrap();
-    assert_eq!(edge_ok.from, EntityId::new(1));
-    assert_eq!(edge_ok.to, EntityId::new(2));
+    let e1 = EntityId::try_new(1).unwrap();
+    let e2 = EntityId::try_new(2).unwrap();
+    let edge_ok = Edge::try_new(e1, e2, "RELATES_TO", 1.5).unwrap();
+    assert_eq!(edge_ok.from, e1);
+    assert_eq!(edge_ok.to, e2);
     assert_eq!(&*edge_ok.label, "RELATES_TO");
     assert_eq!(edge_ok.weight, 1.5);
 
@@ -173,11 +176,11 @@ fn test_edge_construction_and_builder_chain() {
     assert_eq!(updated2.tx_valid_to, None);
 
     // Validation failures
-    assert!(Edge::try_new(EntityId::new(1), EntityId::new(2), "", 1.0).is_err());
-    assert!(Edge::try_new(EntityId::new(1), EntityId::new(2), "   ", 1.0).is_err());
-    assert!(Edge::try_new(EntityId::new(1), EntityId::new(2), "REL", -0.5).is_err());
-    assert!(Edge::try_new(EntityId::new(1), EntityId::new(2), "REL", f32::NAN).is_err());
-    assert!(Edge::try_new(EntityId::new(1), EntityId::new(2), "REL", f32::INFINITY).is_err());
+    assert!(Edge::try_new(e1, e2, "", 1.0).is_err());
+    assert!(Edge::try_new(e1, e2, "   ", 1.0).is_err());
+    assert!(Edge::try_new(e1, e2, "REL", -0.5).is_err());
+    assert!(Edge::try_new(e1, e2, "REL", f32::NAN).is_err());
+    assert!(Edge::try_new(e1, e2, "REL", f32::INFINITY).is_err());
 }
 
 #[test]
