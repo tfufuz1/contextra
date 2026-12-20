@@ -1,0 +1,175 @@
+{
+  "disclaimer": "Messung mit synthetischem deutschem Korpus; Ungeprüft auf R1, solange r1_confirmed=false. Kaltstart ohne geleerten Page-Cache. Embedding-Inferenz nicht enthalten (Zufallsvektoren). RSS-Ziele aus SPEC §5 gelten für Kaltstart; Ingest- und Abfrage-RSS sind Beobachtungen.",
+  "r1_confirmed": false,
+  "host": {
+    "logical_cpus": 8,
+    "mem_total_kib": 10120436,
+    "data_fs_type": "ext4"
+  },
+  "docs": 10000,
+  "dim": 384,
+  "seed": 42,
+  "questions": 60,
+  "queries": 500,
+  "build_secs": 27.93532262,
+  "start_mit_wal_rest": false,
+  "wal_rest_bytes": 0,
+  "page_cache_dropped": false,
+  "open_ms": 322.251655,
+  "open_engine_ms": 322.225766,
+  "open_collection_ms": 0.024215,
+  "open_frames_replayed": 0,
+  "open_segments_loaded": 3,
+  "first_query_ms": 4.11433,
+  "logical_payload_bytes": 18711399,
+  "physical_write_bytes": 112508928,
+  "disk_bytes_after_build": 29233061,
+  "write_amplification": 6.012854944731818,
+  "space_amplification": 1.5623129515863563,
+  "smaps_open": {
+    "rss_bytes": 65798144,
+    "pss_bytes": 62929920,
+    "pss_anon_bytes": 59396096,
+    "pss_file_bytes": 3533824,
+    "private_dirty_bytes": 59396096,
+    "swap_pss_bytes": 0
+  },
+  "smaps_end": {
+    "rss_bytes": 67350528,
+    "pss_bytes": 64463872,
+    "pss_anon_bytes": 60817408,
+    "pss_file_bytes": 3646464,
+    "private_dirty_bytes": 60817408,
+    "swap_pss_bytes": 0
+  },
+  "metrics": [
+    {
+      "name": "rss_nach_oeffnen",
+      "unit": "MiB",
+      "value": 62.75,
+      "pflicht": 1024.0,
+      "ziel": 512.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "rss_nach_ingest",
+      "unit": "MiB",
+      "value": 50.01171875,
+      "pflicht": 1024.0,
+      "ziel": 512.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "rss_nach_abfragen",
+      "unit": "MiB",
+      "value": 64.23046875,
+      "pflicht": 1024.0,
+      "ziel": 512.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "rss_spitze_vmhwm",
+      "unit": "MiB",
+      "value": 65.4765625,
+      "pflicht": 1024.0,
+      "ziel": 512.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "kaltstart_bis_erste_suche",
+      "unit": "s",
+      "value": 0.328286303,
+      "pflicht": 5.0,
+      "ziel": 2.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "oeffnen_ms",
+      "unit": "ms",
+      "value": 322.251655,
+      "pflicht": 5000.0,
+      "ziel": 1500.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "oeffnen_engine_ms",
+      "unit": "ms",
+      "value": 322.225766,
+      "pflicht": 5000.0,
+      "ziel": 1500.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "erste_suche_ms",
+      "unit": "ms",
+      "value": 4.11433,
+      "pflicht": 100.0,
+      "ziel": 20.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "write_amplification",
+      "unit": "x",
+      "value": 6.012854944731818,
+      "pflicht": 6.0,
+      "ziel": 3.5,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "space_amplification",
+      "unit": "x",
+      "value": 1.5623129515863563,
+      "pflicht": 4.0,
+      "ziel": 2.5,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "bm25_p50",
+      "unit": "ms",
+      "value": 0.422432,
+      "pflicht": 10.0,
+      "ziel": 10.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "bm25_p95",
+      "unit": "ms",
+      "value": 3.56456,
+      "pflicht": 30.0,
+      "ziel": 30.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "top1_nutzlast_median",
+      "unit": "Byte",
+      "value": 398.0,
+      "pflicht": 2048.0,
+      "ziel": 2048.0,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "top1_trefferquote",
+      "unit": "Anteil",
+      "value": 1.0,
+      "pflicht": 0.95,
+      "ziel": 0.95,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "recall_at_10",
+      "unit": "Anteil",
+      "value": 1.0,
+      "pflicht": 0.95,
+      "ziel": 0.95,
+      "status": "Ungeprüft auf R1"
+    },
+    {
+      "name": "pss_anon_nach_oeffnen",
+      "unit": "MiB",
+      "value": 56.64453125,
+      "pflicht": 512.0,
+      "ziel": 400.0,
+      "status": "Ungeprüft auf R1"
+    }
+  ]
+}

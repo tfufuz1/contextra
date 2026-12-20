@@ -190,6 +190,17 @@ use contextra_ports::{ContextraError, Result, Vfs, VfsFile, VfsOpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Monotone Wanduhr für reine Diagnosemessung (z. B. WAL-Dekodierzeit, `ST-15`).
+///
+/// Nur für Metriken, nie für Entscheidungslogik; die Uhr bleibt in `io_seam/`.
+pub(crate) fn diagnose_monotonic_nanos() -> u64 {
+    use contextra_ports::Clock as _;
+    static CLOCK: std::sync::OnceLock<contextra_ports::SystemClock> = std::sync::OnceLock::new();
+    CLOCK
+        .get_or_init(contextra_ports::SystemClock::new)
+        .monotonic_nanos()
+}
+
 /// Central Store I/O abstraction (`StoreIo`) wrapping `Arc<dyn Vfs>`.
 #[derive(Clone)]
 pub struct StoreIo {

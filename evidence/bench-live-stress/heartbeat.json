@@ -1,0 +1,13 @@
+{
+  "pid": 194397,
+  "updated_at": "2026-12-19T22:00:55+00:00",
+  "epoch": 1797717655.115,
+  "step_idx": 148,
+  "step_name": "final",
+  "status": "FINISHED",
+  "final": true,
+  "stop_reason": "Abbruch durch Signal SIGTERM",
+  "mem_available_mb": 6711.2,
+  "swap_used_mb": 2266.2,
+  "psi_memory": null
+}

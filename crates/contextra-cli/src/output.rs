@@ -87,6 +87,7 @@ fn stage_label(stage: EraseStage) -> &'static str {
         EraseStage::Gated => "gated",
         EraseStage::Purging => "purging",
         EraseStage::Purged => "purged",
+        EraseStage::Restricted => "restricted",
     }
 }
 

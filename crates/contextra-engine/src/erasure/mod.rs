@@ -52,6 +52,9 @@ pub enum EraseStage {
     Purging,
     /// Aus allen aktiven Dateien entfernt, belegt durch Scanner-Nachweise (`D-102`).
     Purged,
+    /// `LegalHold`: Daten bleiben unter `Hold-DEK` erhalten, sind aber für reguläre
+    /// Lesewege gesperrt (`D-203`). Keine Löschung, daher kein `Purged`.
+    Restricted,
 }
 
 /// Ergebnis einer Löschoperation.

@@ -1,0 +1,9 @@
+schritt,schluessel,wert
+unsafe_inventar,unsafe_simd,369
+unsafe_inventar,unsafe_sys,55
+panic_flaeche,panic_infer-http,29
+arch_gate,tests_ok,35
+store_fault_injection,tests_ok,25
+fsync_syscall_check,fsync_calls,11244
+fsync_syscall_check,fsync_fehlgeschlagen,0
+fsync_syscall_check,fsync_median_us,2117.0

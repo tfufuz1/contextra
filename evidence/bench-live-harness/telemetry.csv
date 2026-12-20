@@ -1,0 +1,17 @@
+schritt,status,qualitaet,temp_vor_c,temp_peak_c,temp_nach_c,swap_io_seiten,major_faults,governor,rss_mb,mem_avail_min_mb,swap_belegt_mb,psi_mem_some_avg10,psi_mem_full_avg10,gruende
+system_deps,PASS,N/A,52.6,52.6,52.6,0,0,performance,0.0,6698.8,2406.1,,,
+rust_toolchain,PASS,N/A,52.8,52.9,52.9,0,0,performance,0.0,6673.0,2406.1,,,
+workspace_metadata,PASS,N/A,53.0,53.2,53.2,0,0,performance,0.0,6657.2,2406.1,,,
+cargo_fetch,PASS,N/A,53.4,54.1,54.1,0,0,performance,0.0,6657.2,2406.1,,,
+messumgebung,INFO,N/A,54.1,54.1,53.8,1,2,performance,0.0,6667.8,2406.1,,,
+harness_build,PASS,N/A,54.9,71.0,66.1,6594,7222,performance,973.1,5901.1,2381.7,,,
+harness_cli_probe,PASS,N/A,66.1,66.1,66.0,0,0,performance,0.0,6632.5,2381.7,,,
+harness_synthetisch,PASS,CLEAN,65.8,65.8,64.5,0,0,performance,35.8,6632.5,2381.7,,,"ruhender Desktop-Swap (2382 MiB belegt, 0 Seiten I/O)"
+harness_bm25_de_mini,PASS,CLEAN,64.5,64.5,64.0,0,0,performance,35.8,6638.6,2381.7,,,"ruhender Desktop-Swap (2382 MiB belegt, 0 Seiten I/O)"
+harness_ann_synthetisch,FAIL,INVALID,64.2,65.9,62.8,1,2,performance,42.5,6622.9,2381.7,,,"Swap-I/O waehrend Messung (1 Seiten, erlaubt 0)"
+harness_scale__2000,PASS,CLEAN,63.0,63.0,60.2,0,1,performance,35.7,6624.6,2381.7,,,"ruhender Desktop-Swap (2382 MiB belegt, 0 Seiten I/O)"
+harness_scale__10000,PASS,CLEAN,60.4,61.2,60.5,0,0,performance,121.6,6505.9,2381.7,,,"ruhender Desktop-Swap (2382 MiB belegt, 0 Seiten I/O)"
+harness_scale__30000,FAIL,INVALID,60.8,67.8,67.6,600,3765,performance,424.9,6209.3,2380.3,,,"Swap-I/O waehrend Messung (600 Seiten, erlaubt 0)"
+harness_r1_measure,FAIL,INVALID,67.5,67.5,63.2,12,306,performance,127.3,6414.4,2380.2,,,"Swap-I/O waehrend Messung (12 Seiten, erlaubt 0)"
+harness_r1_measure_wal_rest,FAIL,INVALID,63.1,65.6,64.6,251,28,performance,134.6,6420.6,2381.2,,,"Swap-I/O waehrend Messung (251 Seiten, erlaubt 0)"
+storebench_build,ABGEBROCHEN,N/A,64.4,96.0,93.2,101545,24454,performance,971.6,1246.9,2613.0,,,

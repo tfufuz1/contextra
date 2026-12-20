@@ -42,6 +42,14 @@ const MIXED_WRITE_BATCH_SIZE: usize = 50;
 const SCAN_RANGE_LIMIT: usize = 10_000;
 const TX_BATCH_SIZE: usize = 5_000;
 
+/// Begrenzt `LsmConfig::max_ram_mb` fuer alle Contextra-Instanzen dieser Bench (WP-03).
+/// `LsmConfig::default_max_ram_mb()` reserviert 25% des physischen RAM (SPEC §9.1, `D-55`);
+/// auf dem 10-GiB-Messrechner sind das ~2,5 GiB je Instanz. Zusammen mit redb (mmap) und
+/// den materialisierten KV-Datensaetzen loeste das unter `MemorySwapMax=0` Swap-Thrashing
+/// aus (Referenzbefund: 8.589 Swap-Seiten, INVALID). Festes Budget je Contextra-Instanz,
+/// unabhaengig vom Speicher des Messrechners; `WRITE_KEY_COUNT` bleibt unveraendert.
+const BENCH_MAX_RAM_MB: u64 = 256;
+
 #[derive(Clone)]
 enum KvOp {
     Read(Vec<u8>),
@@ -100,11 +108,30 @@ fn generate_mixed_ops(dataset: &[(Vec<u8>, Vec<u8>)], count: usize, seed: u64) -
 async fn create_contextra_store(dir: &Path) -> LsmStorage {
     let config = LsmConfig {
         path: dir.to_path_buf(),
+        max_ram_mb: BENCH_MAX_RAM_MB,
         ..Default::default()
     };
     LsmStorage::new(config)
         .await
         .expect("Failed to create Contextra LsmStorage")
+}
+
+/// Baut und befuellt eine Contextra-LSM-Instanz; Rueckgabe haelt `TempDir` und `LsmStorage`
+/// zusammen, damit Aufrufer beide im selben Scope droppen koennen, bevor die zweite Engine
+/// aufgebaut wird (WP-03: keine zwei parallel befuellten 1M-Instanzen).
+async fn setup_populated_contextra(dataset: &[(Vec<u8>, Vec<u8>)]) -> (TempDir, LsmStorage) {
+    let tmp = bench_temp_dir();
+    let db = create_contextra_store(tmp.path()).await;
+    populate_contextra(&db, dataset).await;
+    (tmp, db)
+}
+
+/// Baut und befuellt eine redb-Instanz; siehe [`setup_populated_contextra`].
+fn setup_populated_redb(dataset: &[(Vec<u8>, Vec<u8>)]) -> (TempDir, RedbDb) {
+    let tmp = bench_temp_dir();
+    let db = create_redb(tmp.path());
+    populate_redb(&db, dataset);
+    (tmp, db)
 }
 
 async fn populate_contextra(db: &LsmStorage, dataset: &[(Vec<u8>, Vec<u8>)]) {
@@ -230,41 +257,40 @@ fn bench_random_read_100k(c: &mut Criterion) {
     let dataset = generate_kv_pairs(WRITE_KEY_COUNT, 42);
     let read_keys = generate_random_read_keys(&dataset, READ_KEY_COUNT, 99);
 
-    // Setup pre-populated stores
-    let tmp_ctx = bench_temp_dir();
-    let db_ctx = rt.block_on(async {
-        let db = create_contextra_store(tmp_ctx.path()).await;
-        populate_contextra(&db, &dataset).await;
-        db
-    });
-
-    let tmp_redb = bench_temp_dir();
-    let db_redb = create_redb(tmp_redb.path());
-    populate_redb(&db_redb, &dataset);
-
-    // Contextra-LSM
-    group.bench_function(BenchmarkId::new("Contextra-LSM", READ_KEY_COUNT), |b| {
-        b.to_async(&rt).iter(|| async {
-            for k in &read_keys {
-                let res = db_ctx.get(k).await.expect("Contextra get failed");
-                black_box(res);
-            }
+    // Contextra-LSM: eigener Scope, damit db_ctx/tmp_ctx freigegeben sind, bevor redb
+    // (zweite 1M-Instanz) aufgebaut wird (WP-03, Referenzbefund 8.589 Swap-Seiten).
+    {
+        let (tmp_ctx, db_ctx) = rt.block_on(setup_populated_contextra(&dataset));
+        group.bench_function(BenchmarkId::new("Contextra-LSM", READ_KEY_COUNT), |b| {
+            b.to_async(&rt).iter(|| async {
+                for k in &read_keys {
+                    let res = db_ctx.get(k).await.expect("Contextra get failed");
+                    black_box(res);
+                }
+            });
         });
-    });
+        drop(db_ctx);
+        drop(tmp_ctx);
+    }
 
-    // redb
-    group.bench_function(BenchmarkId::new("redb", READ_KEY_COUNT), |b| {
-        b.iter(|| {
-            let read_txn = db_redb.begin_read().expect("redb begin_read failed");
-            let table = read_txn
-                .open_table(REDB_TABLE)
-                .expect("redb open_table failed");
-            for k in &read_keys {
-                let res = table.get(k.as_slice()).expect("redb get failed");
-                black_box(res);
-            }
+    // redb: erst jetzt aufbauen, Contextra-Instanz ist bereits freigegeben.
+    {
+        let (tmp_redb, db_redb) = setup_populated_redb(&dataset);
+        group.bench_function(BenchmarkId::new("redb", READ_KEY_COUNT), |b| {
+            b.iter(|| {
+                let read_txn = db_redb.begin_read().expect("redb begin_read failed");
+                let table = read_txn
+                    .open_table(REDB_TABLE)
+                    .expect("redb open_table failed");
+                for k in &read_keys {
+                    let res = table.get(k.as_slice()).expect("redb get failed");
+                    black_box(res);
+                }
+            });
         });
-    });
+        drop(db_redb);
+        drop(tmp_redb);
+    }
 
     group.finish();
 }
@@ -407,71 +433,73 @@ fn bench_scan_10k_range(c: &mut Criterion) {
     let start_key = format!("key_{:08}", 10_000).into_bytes();
     let end_key = format!("key_{:08}", 20_000).into_bytes();
 
-    // Setup pre-populated stores
-    let tmp_ctx = bench_temp_dir();
-    let db_ctx = rt.block_on(async {
-        let db = create_contextra_store(tmp_ctx.path()).await;
-        populate_contextra(&db, &dataset).await;
-        db
-    });
-
-    let tmp_redb = bench_temp_dir();
-    let db_redb = create_redb(tmp_redb.path());
-    populate_redb(&db_redb, &dataset);
-
-    // Contextra-LSM
-    group.bench_function(BenchmarkId::new("Contextra-LSM", SCAN_RANGE_LIMIT), |b| {
-        b.to_async(&rt).iter(|| async {
-            let res = db_ctx
-                .scan(
-                    Bound::Included(start_key.as_slice()),
-                    Bound::Excluded(end_key.as_slice()),
-                    Some(SCAN_RANGE_LIMIT),
-                )
-                .await
-                .expect("Contextra scan failed");
-            black_box(res);
+    // Contextra-LSM: eigener Scope, damit db_ctx/tmp_ctx freigegeben sind, bevor redb
+    // aufgebaut wird (WP-03, keine zwei parallel befuellten Instanzen).
+    {
+        let (tmp_ctx, db_ctx) = rt.block_on(setup_populated_contextra(&dataset));
+        group.bench_function(BenchmarkId::new("Contextra-LSM", SCAN_RANGE_LIMIT), |b| {
+            b.to_async(&rt).iter(|| async {
+                let res = db_ctx
+                    .scan(
+                        Bound::Included(start_key.as_slice()),
+                        Bound::Excluded(end_key.as_slice()),
+                        Some(SCAN_RANGE_LIMIT),
+                    )
+                    .await
+                    .expect("Contextra scan failed");
+                black_box(res);
+            });
         });
-    });
+        drop(db_ctx);
+        drop(tmp_ctx);
+    }
 
-    // redb (geliehene Slices ohne Kopie — ungleiche Arbeit zu Contextra::scan)
-    group.bench_function(BenchmarkId::new("redb_borrowed", SCAN_RANGE_LIMIT), |b| {
-        b.iter(|| {
-            let read_txn = db_redb.begin_read().expect("redb begin_read failed");
-            let table = read_txn
-                .open_table(REDB_TABLE)
-                .expect("redb open_table failed");
-            let range = table
-                .range(start_key.as_slice()..end_key.as_slice())
-                .expect("redb range scan failed");
-            let mut count = 0;
-            for item in range.take(SCAN_RANGE_LIMIT) {
-                let pair = item.expect("redb row decode failed");
-                black_box(pair);
-                count += 1;
-            }
-            black_box(count);
-        });
-    });
+    // redb: erst jetzt aufbauen, Contextra-Instanz ist bereits freigegeben.
+    {
+        let (tmp_redb, db_redb) = setup_populated_redb(&dataset);
 
-    // redb (kopierte Paare — gleiche Arbeit wie Contextra::scan, B-1067)
-    group.bench_function(BenchmarkId::new("redb_copied", SCAN_RANGE_LIMIT), |b| {
-        b.iter(|| {
-            let read_txn = db_redb.begin_read().expect("redb begin_read failed");
-            let table = read_txn
-                .open_table(REDB_TABLE)
-                .expect("redb open_table failed");
-            let range = table
-                .range(start_key.as_slice()..end_key.as_slice())
-                .expect("redb range scan failed");
-            let mut out = Vec::with_capacity(SCAN_RANGE_LIMIT);
-            for item in range.take(SCAN_RANGE_LIMIT) {
-                let (k, v) = item.expect("redb row decode failed");
-                out.push((k.value().to_vec(), v.value().to_vec()));
-            }
-            black_box(out);
+        // redb (geliehene Slices ohne Kopie — ungleiche Arbeit zu Contextra::scan)
+        group.bench_function(BenchmarkId::new("redb_borrowed", SCAN_RANGE_LIMIT), |b| {
+            b.iter(|| {
+                let read_txn = db_redb.begin_read().expect("redb begin_read failed");
+                let table = read_txn
+                    .open_table(REDB_TABLE)
+                    .expect("redb open_table failed");
+                let range = table
+                    .range(start_key.as_slice()..end_key.as_slice())
+                    .expect("redb range scan failed");
+                let mut count = 0;
+                for item in range.take(SCAN_RANGE_LIMIT) {
+                    let pair = item.expect("redb row decode failed");
+                    black_box(pair);
+                    count += 1;
+                }
+                black_box(count);
+            });
         });
-    });
+
+        // redb (kopierte Paare — gleiche Arbeit wie Contextra::scan, B-1067)
+        group.bench_function(BenchmarkId::new("redb_copied", SCAN_RANGE_LIMIT), |b| {
+            b.iter(|| {
+                let read_txn = db_redb.begin_read().expect("redb begin_read failed");
+                let table = read_txn
+                    .open_table(REDB_TABLE)
+                    .expect("redb open_table failed");
+                let range = table
+                    .range(start_key.as_slice()..end_key.as_slice())
+                    .expect("redb range scan failed");
+                let mut out = Vec::with_capacity(SCAN_RANGE_LIMIT);
+                for item in range.take(SCAN_RANGE_LIMIT) {
+                    let (k, v) = item.expect("redb row decode failed");
+                    out.push((k.value().to_vec(), v.value().to_vec()));
+                }
+                black_box(out);
+            });
+        });
+
+        drop(db_redb);
+        drop(tmp_redb);
+    }
 
     group.finish();
 }
@@ -532,6 +560,9 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
         let db = RedbDb::create(&redb_db_path).expect("Failed to create redb database");
         populate_redb(&db, &dataset);
     }
+    // Dataset (1M KV-Paare) wird nur zum Befuellen gebraucht; danach lesen die
+    // Recovery-Laeufe ausschliesslich vom Messmedium (WP-03, Referenzbefund Swap-Thrashing).
+    drop(dataset);
 
     // Contextra-LSM Recovery (nach sauberem close())
     group.bench_function(
@@ -544,6 +575,7 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
                     for _ in 0..iters {
                         let config = LsmConfig {
                             path: ctx_path.clone(),
+                            max_ram_mb: BENCH_MAX_RAM_MB,
                             ..Default::default()
                         };
                         let start = Instant::now();
@@ -570,6 +602,7 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
                     for _ in 0..iters {
                         let config = LsmConfig {
                             path: ctx_unclean_path.clone(),
+                            max_ram_mb: BENCH_MAX_RAM_MB,
                             ..Default::default()
                         };
                         let start = Instant::now();

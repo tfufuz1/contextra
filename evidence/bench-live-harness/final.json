@@ -1,0 +1,7 @@
+{
+  "final": true,
+  "pid": 547179,
+  "finished_at": "2026-12-20T08:09:57+00:00",
+  "stop_reason": "Abbruch wegen Swap-Thrashing (Swap-Thrashing (101025 Seiten, MemAvailable=1246.9 MiB))",
+  "exit_code": 1
+}

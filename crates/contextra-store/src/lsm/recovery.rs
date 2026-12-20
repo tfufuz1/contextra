@@ -918,6 +918,12 @@ impl LsmStorage {
             open_report.frames_replayed = open_report
                 .frames_replayed
                 .saturating_add(seg_rep.frames_replayed);
+            open_report.batches_replayed = open_report
+                .batches_replayed
+                .saturating_add(seg_rep.batches_replayed());
+            open_report.decode_elapsed_ns = open_report
+                .decode_elapsed_ns
+                .saturating_add(seg_rep.decode_elapsed_ns);
             open_report.wal_torn_tail_total = open_report
                 .wal_torn_tail_total
                 .saturating_add(seg_rep.wal_torn_tail_total);

@@ -1,0 +1,25 @@
+nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,quality,detail,validitaet,log,befehl,hinweis
+0,setup,system_deps,PASS,,0.0,0.0,0.0,0.0,,"cc, git, curl, make vorhanden",,logs/000_system_deps.log,,
+1,setup,rust_toolchain,PASS,,0.1,0.0,0.0,0.0,,cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0,,logs/001_rust_toolchain.log,,
+2,setup,workspace_metadata,PASS,,0.1,0.0,0.0,0.0,,"22 Workspace-Crates, 22 ausgewaehlt, target=<REPO>/target",,logs/002_workspace_metadata.log,,
+3,setup,cargo_fetch,PASS,,0.7,0.0,0.0,0.0,,Abhaengigkeiten offline im Cache vorhanden,,logs/003_cargo_fetch.log,,
+4,setup,messumgebung,INFO,,178.5,0.0,0.0,0.0,,"Swap belegt (2295 MiB), aber ruhend (0 Seiten I/O -> kein Messabbruch); RLIMIT_MEMLOCK hard=8192 KiB: mlock(FailClosed) in sys_bench/Compliance-Profil scheitert wahrscheinlich (limits.conf / `ulimit -Hl unlimited`); Arbeitsbaum dirty: Lauf nicht exakt reproduzierbar (worktree.patch liegt bei)",,logs/004_messumgebung.log,,
+5,build,build__store__lsm_commit_probe_bench,PASS,0,177.7,169.7,4.6,965.1,,,,logs/005_build__store__lsm_commit_probe_bench.log,cargo bench -p contextra-store --bench lsm_commit_probe_bench --locked --no-run,
+6,check,unsafe_inventar,PASS,,2.3,0.0,0.0,0.0,,"424 unsafe in 2 Crates (nur Inseln; Miri/ASan-Status siehe Abdeckungsmatrix): simd=369, sys=55",,logs/006_unsafe_inventar.log,,
+7,check,panic_flaeche,PASS,,0.8,0.0,0.0,0.0,,29 unwrap/expect/panic!/todo im Produktionscode (Slice-Indexierung: siehe clippy): infer-http=29,,logs/007_panic_flaeche.log,,
+8,check,fmt,PASS,0,4.9,4.5,0.2,81.0,,,,logs/008_fmt.log,cargo fmt --all -- --check,
+9,check,clippy,FAIL,,338.7,275.4,47.4,763.8,,"18/22 Crates gruen; rot: e2e(2), ports(2), store(13), testkit(2)",,logs/009_clippy.log,,
+10,check,check_tooling,PASS,,0.2,0.0,0.0,0.0,,"cargo-deny, cargo-audit vorhanden",,logs/010_check_tooling.log,,
+11,check,deny,PASS,0,2.3,1.8,1.0,150.4,,,,logs/011_deny.log,cargo deny check,
+12,check,audit,PASS,0,2.4,0.7,0.6,101.3,,,,logs/012_audit.log,cargo audit,
+13,check,zero_panic_clippy,PASS,,199.3,173.2,18.7,685.7,,Zero-Panic-Gate fuer alle 22 Crates gruen,,logs/013_zero_panic_clippy.log,,"Zero-Panic-Gate Produktionscode je Crate (SPEC R-1, D-85)"
+14,check,arch_gate,FAIL,101,9.1,4.5,0.3,59.2,,"error: test failed, to rerun pass `-p contextra-arch-tests --test arch`",,logs/014_arch_gate.log,cargo test -p contextra-arch-tests --locked,"Ring-, Unsafe- und Kanten-Gate (tests/arch)"
+15,check,gate_erasure_gates,PASS,0,1.8,1.6,0.0,36.2,,,,logs/015_gate_erasure_gates.log,bash -c python3 tools/checks/erasure_gates.py --self-test && python3 tools/checks/erasure_gates.py,Repo-Gate aus CLAUDE.md
+16,check,gate_no_global_faults,PASS,0,1.3,1.1,0.0,36.2,,,,logs/016_gate_no_global_faults.log,bash -c python3 tools/checks/check_no_global_faults.py --self-test && python3 tools/checks/check_no_global_faults.py,Repo-Gate aus CLAUDE.md
+17,check,gate_bench_inventory,PASS,0,0.2,0.1,0.0,36.1,,,,logs/017_gate_bench_inventory.log,bash -c python3 tools/checks/bench_inventory_gate.py --self-test,Repo-Gate aus CLAUDE.md
+18,check,gate_docs_consistency,FAIL,1,7.1,1.7,2.5,36.2,,rc=1,,logs/018_gate_docs_consistency.log,bash -c python3 tools/checks/docs_consistency.py --self-test && python3 tools/checks/docs_consistency.py,Repo-Gate aus CLAUDE.md
+19,check,gate_workspace_map,FAIL,1,0.4,0.2,0.1,36.2,,rc=1,,logs/019_gate_workspace_map.log,bash -c python3 tools/extract/generate_workspace_map.py --check,Repo-Gate aus CLAUDE.md
+20,check,gate_git_hygiene,PASS,0,0.4,0.1,0.2,36.2,,,,logs/020_gate_git_hygiene.log,bash -c tools/checks/check_git_hygiene.sh --self-test && tools/checks/check_git_hygiene.sh,Repo-Gate aus CLAUDE.md
+21,check,gate_release_ohne_fault,PASS,0,347.1,308.1,33.2,984.7,,,,logs/021_gate_release_ohne_fault.log,bash -c tools/checks/check_release_without_fault_code.sh,Repo-Gate aus CLAUDE.md
+22,check,store_fault_injection,PASS,0,51.9,52.2,7.2,808.8,,,,logs/022_store_fault_injection.log,cargo test -p contextra-store --features fault-injection --test fault --locked,Fault-Injection-Test des Stores
+23,check,fsync_syscall_check,PASS,,40.3,0.0,0.0,0.0,,"11244 Sync-Syscalls, fsync/fdatasync-Median 2117.0 us (Wanduhrzeit, inklusive strace-Overhead)",,logs/023_fsync_syscall_check.log,,

@@ -1,0 +1,7 @@
+{
+  "final": true,
+  "pid": 194397,
+  "finished_at": "2026-12-19T22:00:55+00:00",
+  "stop_reason": "Abbruch durch Signal SIGTERM",
+  "exit_code": 1
+}

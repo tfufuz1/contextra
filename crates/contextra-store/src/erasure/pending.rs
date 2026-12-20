@@ -248,6 +248,41 @@ impl PendingDelete {
         std::time::Duration::from_millis(backoff_ms(self.state.lock().await.retries))
     }
 
+    /// Wiederholt `drain_pending`, solange Fehlversuche (`retries > 0`) Einträge übrig lassen
+    /// (`B-55c`, Punkt 4). Zwischen den Versuchen wartet es `retry_backoff()` über die
+    /// Tokio-Uhr ab; `stop` bricht die Wartezeit ab. Endet mit `Ok(true)`, wenn die Liste leer
+    /// ist, mit `Ok(false)` bei Abbruch oder wenn das Versuchslimit erreicht ist.
+    ///
+    /// # Fehler
+    /// Fehler der Liste selbst (Schreiben der Liste) werden durchgereicht.
+    pub async fn retry_until_drained(&self, stop: &Notify) -> Result<bool, ErasureError> {
+        loop {
+            if !self.has_outstanding().await {
+                return Ok(true);
+            }
+            self.drain_pending().await?;
+            let (outstanding, retries) = {
+                let st = self.state.lock().await;
+                (!st.entries.is_empty(), st.retries)
+            };
+            if !outstanding {
+                return Ok(true);
+            }
+            if retries == 0 {
+                // Nur Lease-Wartezustand: `notify_one` weckt den nächsten Lauf.
+                return Ok(false);
+            }
+            if retries >= self.retry_limit {
+                return Ok(false);
+            }
+            let wait = self.retry_backoff().await;
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = stop.notified() => return Ok(false),
+            }
+        }
+    }
+
     /// Ob noch Einträge auf ihre Löschung warten (`seal` verweigert dann, WPS-06).
     pub async fn has_outstanding(&self) -> bool {
         !self.state.lock().await.entries.is_empty()
@@ -397,6 +432,42 @@ mod tests {
         assert_eq!(backoff_ms(4), 800);
         assert_eq!(backoff_ms(100), 60_000);
         assert_eq!(backoff_ms(u32::MAX), 60_000);
+    }
+
+    /// `B-55c`: Mehrere Fehlversuche in Folge laufen mit wachsendem Abstand und enden am Limit.
+    #[tokio::test(start_paused = true)]
+    async fn retry_until_drained_wartet_backoff_ab_und_stoppt_am_limit() {
+        use contextra_ports::Vfs;
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+
+        let vfs = CrashVfs::new(CrashSeed(55));
+        for d in ["/d", "/d/data", "/e"] {
+            vfs.create_dir_all(Path::new(d)).unwrap();
+        }
+        vfs.sync_dir(Path::new("/")).unwrap();
+        vfs.write_atomic(Path::new("/d/data/a.sst"), b"x").unwrap();
+        let io = StoreIo::new(Arc::new(vfs.clone()));
+        let pdl = PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), 4)
+            .await
+            .unwrap();
+        // Jedes `sync_dir` unter dem Datenverzeichnis scheitert dauerhaft.
+        vfs.fail_sync(Path::new("/d/data"), 0, ErrKind::Io);
+        let _ = pdl
+            .remove_after_commit(&[PathBuf::from("/d/data/a.sst")])
+            .await;
+        assert!(pdl.has_outstanding().await, "Eintrag muss offen bleiben");
+        let start = tokio::time::Instant::now();
+        let stop = Notify::new();
+        let drained = pdl.retry_until_drained(&stop).await.unwrap();
+        assert!(!drained, "Limit erreicht, Liste nicht leer");
+        assert!(pdl.has_outstanding().await);
+        assert_eq!(pdl.state.lock().await.retries, 4);
+        // Nach dem ersten Fehlversuch (in `remove_after_commit`) folgen 200 ms und 400 ms.
+        assert!(
+            start.elapsed() >= std::time::Duration::from_millis(600),
+            "Backoff wurde nicht abgewartet: {:?}",
+            start.elapsed()
+        );
     }
 
     #[test]

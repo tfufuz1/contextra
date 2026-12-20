@@ -551,6 +551,15 @@ pub struct Mfw5ReplayReport {
     pub wal_torn_tail_total: u64,
     pub wal_tail_loss: Option<WalTailLossReport>,
     pub recovered_with_loss: bool,
+    /// Reine Dekodier- und Prüfzeit der Frames in Nanosekunden (`B-547`, reine Messung).
+    pub decode_elapsed_ns: u64,
+}
+
+impl Mfw5ReplayReport {
+    /// Anzahl der Replay-Stapel zu je `REPLAY_BATCH_FRAMES` Frames (aufgerundet, `B-547`).
+    pub fn batches_replayed(&self) -> u64 {
+        self.frames_replayed.div_ceil(REPLAY_BATCH_FRAMES as u64)
+    }
 }
 
 #[derive(Debug)]
@@ -1047,12 +1056,16 @@ impl Mfw5SegmentReader {
                 }
             }
 
+            let decode_start = crate::io_seam::diagnose_monotonic_nanos();
             let check = inspect_frame_slice(
                 &self.buf,
                 self.header,
                 self.offset,
                 &self.report.last_tag,
                 self.key_manager.as_deref(),
+            );
+            self.report.decode_elapsed_ns = self.report.decode_elapsed_ns.saturating_add(
+                crate::io_seam::diagnose_monotonic_nanos().saturating_sub(decode_start),
             );
             let check = if matches!(check, FrameCheck::CleanEof)
                 && !self.buf.is_empty()
@@ -2417,5 +2430,70 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, ContextraError::WalCorruption { .. }));
+    }
+    /// `B-547`: 10 000 Frames werden vollständig gelesen, in Stapel gezählt und die
+    /// Dekodierzeit wird gemessen. Die Zeitgrenze von 500 ms gilt nur im Release-Profil.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[test]
+    fn crash_open_10k_frames_unter_500ms() {
+        let dir = tempfile::tempdir().unwrap();
+        let seg = dir.path().join("wal_00000001.wal");
+        let qdir = dir.path().join("wal.quarantine");
+        let io = crate::io_seam::StoreEnv::system().io;
+        let hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: 0,
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 1,
+        };
+        const FRAMES: u64 = 10_000;
+        let mut raw = hdr.encode().to_vec();
+        for seq in 1..=FRAMES {
+            let b = sample_batch(seq, seq);
+            let (f, _) = encode_frame(
+                &b,
+                1,
+                raw.len() as u64,
+                &[0u8; 16],
+                &[0u8; 8],
+                u32::try_from(seq).unwrap(),
+                None,
+            )
+            .unwrap();
+            raw.extend_from_slice(&f);
+        }
+        std::fs::write(&seg, &raw).unwrap();
+
+        let clock = contextra_ports::clock::SystemClock::new();
+        let start = contextra_ports::clock::Clock::monotonic_nanos(&clock);
+        let mut seen = 0u64;
+        let (_, rep) = replay_segment_streaming(
+            &io,
+            &seg,
+            &qdir,
+            None,
+            WalTailPolicy::Quarantine,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |_| {
+                seen += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+        let elapsed = std::time::Duration::from_nanos(
+            contextra_ports::clock::Clock::monotonic_nanos(&clock) - start,
+        );
+        assert_eq!(seen, FRAMES);
+        assert_eq!(rep.frames_replayed, FRAMES);
+        assert_eq!(
+            rep.batches_replayed(),
+            FRAMES.div_ceil(REPLAY_BATCH_FRAMES as u64)
+        );
+        assert!(rep.decode_elapsed_ns > 0, "Dekodierzeit nicht gemessen");
+        assert!(u128::from(rep.decode_elapsed_ns) <= elapsed.as_nanos());
+        #[cfg(not(debug_assertions))]
+        assert!(elapsed.as_millis() < 500, "Replay dauerte {elapsed:?}");
     }
 }

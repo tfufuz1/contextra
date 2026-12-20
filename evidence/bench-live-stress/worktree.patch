@@ -1,0 +1,1025 @@
+diff --git a/benchmarks/contextra-bench/benches/competitive_kv.rs b/benchmarks/contextra-bench/benches/competitive_kv.rs
+index 315970d09..b81707f68 100644
+--- a/benchmarks/contextra-bench/benches/competitive_kv.rs
++++ b/benchmarks/contextra-bench/benches/competitive_kv.rs
+@@ -42,6 +42,14 @@ const MIXED_WRITE_BATCH_SIZE: usize = 50;
+ const SCAN_RANGE_LIMIT: usize = 10_000;
+ const TX_BATCH_SIZE: usize = 5_000;
+ 
++/// Begrenzt `LsmConfig::max_ram_mb` fuer alle Contextra-Instanzen dieser Bench (WP-03).
++/// `LsmConfig::default_max_ram_mb()` reserviert 25% des physischen RAM (SPEC §9.1, `D-55`);
++/// auf dem 10-GiB-Messrechner sind das ~2,5 GiB je Instanz. Zusammen mit redb (mmap) und
++/// den materialisierten KV-Datensaetzen loeste das unter `MemorySwapMax=0` Swap-Thrashing
++/// aus (Referenzbefund: 8.589 Swap-Seiten, INVALID). Festes Budget je Contextra-Instanz,
++/// unabhaengig vom Speicher des Messrechners; `WRITE_KEY_COUNT` bleibt unveraendert.
++const BENCH_MAX_RAM_MB: u64 = 256;
++
+ #[derive(Clone)]
+ enum KvOp {
+     Read(Vec<u8>),
+@@ -100,6 +108,7 @@ fn generate_mixed_ops(dataset: &[(Vec<u8>, Vec<u8>)], count: usize, seed: u64) -
+ async fn create_contextra_store(dir: &Path) -> LsmStorage {
+     let config = LsmConfig {
+         path: dir.to_path_buf(),
++        max_ram_mb: BENCH_MAX_RAM_MB,
+         ..Default::default()
+     };
+     LsmStorage::new(config)
+@@ -107,6 +116,24 @@ async fn create_contextra_store(dir: &Path) -> LsmStorage {
+         .expect("Failed to create Contextra LsmStorage")
+ }
+ 
++/// Baut und befuellt eine Contextra-LSM-Instanz; Rueckgabe haelt `TempDir` und `LsmStorage`
++/// zusammen, damit Aufrufer beide im selben Scope droppen koennen, bevor die zweite Engine
++/// aufgebaut wird (WP-03: keine zwei parallel befuellten 1M-Instanzen).
++async fn setup_populated_contextra(dataset: &[(Vec<u8>, Vec<u8>)]) -> (TempDir, LsmStorage) {
++    let tmp = bench_temp_dir();
++    let db = create_contextra_store(tmp.path()).await;
++    populate_contextra(&db, dataset).await;
++    (tmp, db)
++}
++
++/// Baut und befuellt eine redb-Instanz; siehe [`setup_populated_contextra`].
++fn setup_populated_redb(dataset: &[(Vec<u8>, Vec<u8>)]) -> (TempDir, RedbDb) {
++    let tmp = bench_temp_dir();
++    let db = create_redb(tmp.path());
++    populate_redb(&db, dataset);
++    (tmp, db)
++}
++
+ async fn populate_contextra(db: &LsmStorage, dataset: &[(Vec<u8>, Vec<u8>)]) {
+     let mut tx_counter = 1u64;
+     for chunk in dataset.chunks(TX_BATCH_SIZE) {
+@@ -230,41 +257,40 @@ fn bench_random_read_100k(c: &mut Criterion) {
+     let dataset = generate_kv_pairs(WRITE_KEY_COUNT, 42);
+     let read_keys = generate_random_read_keys(&dataset, READ_KEY_COUNT, 99);
+ 
+-    // Setup pre-populated stores
+-    let tmp_ctx = bench_temp_dir();
+-    let db_ctx = rt.block_on(async {
+-        let db = create_contextra_store(tmp_ctx.path()).await;
+-        populate_contextra(&db, &dataset).await;
+-        db
+-    });
+-
+-    let tmp_redb = bench_temp_dir();
+-    let db_redb = create_redb(tmp_redb.path());
+-    populate_redb(&db_redb, &dataset);
+-
+-    // Contextra-LSM
+-    group.bench_function(BenchmarkId::new("Contextra-LSM", READ_KEY_COUNT), |b| {
+-        b.to_async(&rt).iter(|| async {
+-            for k in &read_keys {
+-                let res = db_ctx.get(k).await.expect("Contextra get failed");
+-                black_box(res);
+-            }
++    // Contextra-LSM: eigener Scope, damit db_ctx/tmp_ctx freigegeben sind, bevor redb
++    // (zweite 1M-Instanz) aufgebaut wird (WP-03, Referenzbefund 8.589 Swap-Seiten).
++    {
++        let (tmp_ctx, db_ctx) = rt.block_on(setup_populated_contextra(&dataset));
++        group.bench_function(BenchmarkId::new("Contextra-LSM", READ_KEY_COUNT), |b| {
++            b.to_async(&rt).iter(|| async {
++                for k in &read_keys {
++                    let res = db_ctx.get(k).await.expect("Contextra get failed");
++                    black_box(res);
++                }
++            });
+         });
+-    });
++        drop(db_ctx);
++        drop(tmp_ctx);
++    }
+ 
+-    // redb
+-    group.bench_function(BenchmarkId::new("redb", READ_KEY_COUNT), |b| {
+-        b.iter(|| {
+-            let read_txn = db_redb.begin_read().expect("redb begin_read failed");
+-            let table = read_txn
+-                .open_table(REDB_TABLE)
+-                .expect("redb open_table failed");
+-            for k in &read_keys {
+-                let res = table.get(k.as_slice()).expect("redb get failed");
+-                black_box(res);
+-            }
++    // redb: erst jetzt aufbauen, Contextra-Instanz ist bereits freigegeben.
++    {
++        let (tmp_redb, db_redb) = setup_populated_redb(&dataset);
++        group.bench_function(BenchmarkId::new("redb", READ_KEY_COUNT), |b| {
++            b.iter(|| {
++                let read_txn = db_redb.begin_read().expect("redb begin_read failed");
++                let table = read_txn
++                    .open_table(REDB_TABLE)
++                    .expect("redb open_table failed");
++                for k in &read_keys {
++                    let res = table.get(k.as_slice()).expect("redb get failed");
++                    black_box(res);
++                }
++            });
+         });
+-    });
++        drop(db_redb);
++        drop(tmp_redb);
++    }
+ 
+     group.finish();
+ }
+@@ -407,71 +433,73 @@ fn bench_scan_10k_range(c: &mut Criterion) {
+     let start_key = format!("key_{:08}", 10_000).into_bytes();
+     let end_key = format!("key_{:08}", 20_000).into_bytes();
+ 
+-    // Setup pre-populated stores
+-    let tmp_ctx = bench_temp_dir();
+-    let db_ctx = rt.block_on(async {
+-        let db = create_contextra_store(tmp_ctx.path()).await;
+-        populate_contextra(&db, &dataset).await;
+-        db
+-    });
+-
+-    let tmp_redb = bench_temp_dir();
+-    let db_redb = create_redb(tmp_redb.path());
+-    populate_redb(&db_redb, &dataset);
+-
+-    // Contextra-LSM
+-    group.bench_function(BenchmarkId::new("Contextra-LSM", SCAN_RANGE_LIMIT), |b| {
+-        b.to_async(&rt).iter(|| async {
+-            let res = db_ctx
+-                .scan(
+-                    Bound::Included(start_key.as_slice()),
+-                    Bound::Excluded(end_key.as_slice()),
+-                    Some(SCAN_RANGE_LIMIT),
+-                )
+-                .await
+-                .expect("Contextra scan failed");
+-            black_box(res);
++    // Contextra-LSM: eigener Scope, damit db_ctx/tmp_ctx freigegeben sind, bevor redb
++    // aufgebaut wird (WP-03, keine zwei parallel befuellten Instanzen).
++    {
++        let (tmp_ctx, db_ctx) = rt.block_on(setup_populated_contextra(&dataset));
++        group.bench_function(BenchmarkId::new("Contextra-LSM", SCAN_RANGE_LIMIT), |b| {
++            b.to_async(&rt).iter(|| async {
++                let res = db_ctx
++                    .scan(
++                        Bound::Included(start_key.as_slice()),
++                        Bound::Excluded(end_key.as_slice()),
++                        Some(SCAN_RANGE_LIMIT),
++                    )
++                    .await
++                    .expect("Contextra scan failed");
++                black_box(res);
++            });
+         });
+-    });
++        drop(db_ctx);
++        drop(tmp_ctx);
++    }
+ 
+-    // redb (geliehene Slices ohne Kopie — ungleiche Arbeit zu Contextra::scan)
+-    group.bench_function(BenchmarkId::new("redb_borrowed", SCAN_RANGE_LIMIT), |b| {
+-        b.iter(|| {
+-            let read_txn = db_redb.begin_read().expect("redb begin_read failed");
+-            let table = read_txn
+-                .open_table(REDB_TABLE)
+-                .expect("redb open_table failed");
+-            let range = table
+-                .range(start_key.as_slice()..end_key.as_slice())
+-                .expect("redb range scan failed");
+-            let mut count = 0;
+-            for item in range.take(SCAN_RANGE_LIMIT) {
+-                let pair = item.expect("redb row decode failed");
+-                black_box(pair);
+-                count += 1;
+-            }
+-            black_box(count);
++    // redb: erst jetzt aufbauen, Contextra-Instanz ist bereits freigegeben.
++    {
++        let (tmp_redb, db_redb) = setup_populated_redb(&dataset);
++
++        // redb (geliehene Slices ohne Kopie — ungleiche Arbeit zu Contextra::scan)
++        group.bench_function(BenchmarkId::new("redb_borrowed", SCAN_RANGE_LIMIT), |b| {
++            b.iter(|| {
++                let read_txn = db_redb.begin_read().expect("redb begin_read failed");
++                let table = read_txn
++                    .open_table(REDB_TABLE)
++                    .expect("redb open_table failed");
++                let range = table
++                    .range(start_key.as_slice()..end_key.as_slice())
++                    .expect("redb range scan failed");
++                let mut count = 0;
++                for item in range.take(SCAN_RANGE_LIMIT) {
++                    let pair = item.expect("redb row decode failed");
++                    black_box(pair);
++                    count += 1;
++                }
++                black_box(count);
++            });
+         });
+-    });
+ 
+-    // redb (kopierte Paare — gleiche Arbeit wie Contextra::scan, B-1067)
+-    group.bench_function(BenchmarkId::new("redb_copied", SCAN_RANGE_LIMIT), |b| {
+-        b.iter(|| {
+-            let read_txn = db_redb.begin_read().expect("redb begin_read failed");
+-            let table = read_txn
+-                .open_table(REDB_TABLE)
+-                .expect("redb open_table failed");
+-            let range = table
+-                .range(start_key.as_slice()..end_key.as_slice())
+-                .expect("redb range scan failed");
+-            let mut out = Vec::with_capacity(SCAN_RANGE_LIMIT);
+-            for item in range.take(SCAN_RANGE_LIMIT) {
+-                let (k, v) = item.expect("redb row decode failed");
+-                out.push((k.value().to_vec(), v.value().to_vec()));
+-            }
+-            black_box(out);
++        // redb (kopierte Paare — gleiche Arbeit wie Contextra::scan, B-1067)
++        group.bench_function(BenchmarkId::new("redb_copied", SCAN_RANGE_LIMIT), |b| {
++            b.iter(|| {
++                let read_txn = db_redb.begin_read().expect("redb begin_read failed");
++                let table = read_txn
++                    .open_table(REDB_TABLE)
++                    .expect("redb open_table failed");
++                let range = table
++                    .range(start_key.as_slice()..end_key.as_slice())
++                    .expect("redb range scan failed");
++                let mut out = Vec::with_capacity(SCAN_RANGE_LIMIT);
++                for item in range.take(SCAN_RANGE_LIMIT) {
++                    let (k, v) = item.expect("redb row decode failed");
++                    out.push((k.value().to_vec(), v.value().to_vec()));
++                }
++                black_box(out);
++            });
+         });
+-    });
++
++        drop(db_redb);
++        drop(tmp_redb);
++    }
+ 
+     group.finish();
+ }
+@@ -532,6 +560,9 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
+         let db = RedbDb::create(&redb_db_path).expect("Failed to create redb database");
+         populate_redb(&db, &dataset);
+     }
++    // Dataset (1M KV-Paare) wird nur zum Befuellen gebraucht; danach lesen die
++    // Recovery-Laeufe ausschliesslich vom Messmedium (WP-03, Referenzbefund Swap-Thrashing).
++    drop(dataset);
+ 
+     // Contextra-LSM Recovery (nach sauberem close())
+     group.bench_function(
+@@ -544,6 +575,7 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
+                     for _ in 0..iters {
+                         let config = LsmConfig {
+                             path: ctx_path.clone(),
++                            max_ram_mb: BENCH_MAX_RAM_MB,
+                             ..Default::default()
+                         };
+                         let start = Instant::now();
+@@ -570,6 +602,7 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
+                     for _ in 0..iters {
+                         let config = LsmConfig {
+                             path: ctx_unclean_path.clone(),
++                            max_ram_mb: BENCH_MAX_RAM_MB,
+                             ..Default::default()
+                         };
+                         let start = Instant::now();
+diff --git a/crates/contextra-cli/src/output.rs b/crates/contextra-cli/src/output.rs
+index 163b49078..3813bcf3c 100644
+--- a/crates/contextra-cli/src/output.rs
++++ b/crates/contextra-cli/src/output.rs
+@@ -87,6 +87,7 @@ fn stage_label(stage: EraseStage) -> &'static str {
+         EraseStage::Gated => "gated",
+         EraseStage::Purging => "purging",
+         EraseStage::Purged => "purged",
++        EraseStage::Restricted => "restricted",
+     }
+ }
+ 
+diff --git a/crates/contextra-engine/BACKLOG.md b/crates/contextra-engine/BACKLOG.md
+index dec60fd0c..9a39fdfd8 100644
+--- a/crates/contextra-engine/BACKLOG.md
++++ b/crates/contextra-engine/BACKLOG.md
+@@ -19,7 +19,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
+ | `B-50b` | P1 | **Rest (Code umgesetzt):** `src/compute_pool.rs` (`ComputePool::run`/`try_run` über `oneshot`, `L1`/`L2`-Permits, `Micro = 1`, `Edge`/`Regulated ≤ 2`, 1-Kern-Bypass); `search/signals.rs` und `engine.rs` nutzen nur noch `compute_pool::{join, par_map}` (0 direkte `rayon::`-Aufrufe außerhalb). **Offen:** Einzelaufrufer-Baseline aus `B-712` für die Abnahme (`≤ 5 %` Regression). | `B-712` | `D-192`, `D-198`, `D-204`, `D-208` | Verifiziert |
+ | `B-43e` | P1 | Clean Open (`≤ 50 ms` `Edge`/`Standard` bzw. `≤ 300 ms` `Micro`, Kaltcache, Spur A Format-unabhängig): Text, Vektor, `MetadataIndex` und `VisTable` aus flachen Index-Snapshots (`covered_seq` + `fingerprint`) laden und ab `covered_seq` nachspielen statt `load_records`-SSTable-Vollscan (auf Format 8 über bestehenden Dateipfad, bei Pfad B später über `IndexCache` `B-536`/`B-713`); Aufbau fehlender Text-/Vektordateien im Hintergrund mit `degraded_signals` (Taint, Rechte und Sichtbarkeit vor erstem Treffer vollständig). | `B-403` | `D-184`, `D-202`, `D-207`, `D-208` | Soll |
+ | `B-26` | P2 | Wechsel des Embedding-Modells: `reembed_bind_fingerprint` (`src/collection/mod.rs`) lehnt heute mit `ModelMismatch` ab. Atomaren Wechsel über neue `GenerationId` + Doppelleser umsetzen (`SPEC §6.2`). | — | `D-179` | Statisch geprüft |
+-| `B-701` | P4 | `src/metrics_names.rs` ist toter Code (`expect(dead_code)`, `EN-MET-1`): an `MetricsSink` anschließen oder entfernen. | — | `D-179` | Statisch geprüft |
+ | `B-707` | P3 | Relationen (`D-202`) über MCP und CLI anbieten: `relations_of`, `find_paths`, Kaskadenlöschung. Dabei `_ctx.relations` aus der rohen Metadatenausgabe (`document_to_json`) nehmen und als eigenes Feld ausgeben. Aufbauzeit und RAM des `RelationIndex` bei 100.000 Chunks messen. | — | `D-202` | Soll |
+ | `B-712` | P2 | Nachweise zur erledigten Nebenläufigkeitsarbeit: RSS-Spitze von `erase` bei 100.000 Chunks (`scale-100k` misst jetzt eine Purged-Lösch-Phase mit RSS vorher/Spitze/nachher und p50/p99 je Dokument im Feld `erase`; Messwert bei 100.000 steht im Nachtlauf noch aus), (Bench `engine_end_to_end/search_hybrid_top10_{1,16}_callers` in `engine_core_bench` misst die mittlere Latenz je Aufrufer bei 1 und 16 Aufrufern; gedrosselter Probelauf unter iso.sh: 0,74 ms bei 1, 3,6 ms bei 16 Aufrufern auf 4 Worker. Das Gate "höchstens 5 % langsamer bei einem" braucht eine Vorher-Messung des Einzelaufrufers im Nachtlauf (`--save-baseline`).) (Erledigt: 100-Runden-Test `upsert_erase_100_rounds` und Streifen-Deduplizierung `write_many`/`purge_many` in `DocLocks`.) | — | `D-197`, `D-198`, `D-207` | Ungeprüft |
+ | `B-713` | P2 | Engine auf den neuen Kern umstellen: `EngineApplier` mit geliehenen Werten, Löschkette mit einem Löschlauf, `try_observe`-Stapel mit Spur und Idempotenzschlüssel, Nachbewertung und Anzeigetext aus demselben Record. | `B-152`, `B-535`, `B-43e` | `D-194`, `D-207` | Soll |
+@@ -48,11 +47,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
+ - **Fallstricke.** Dieselbe Cutover-Falle wie unter „Wissen für Änderungen": Ein Pin vor dem Cutover sieht in der umgeschlüsselten Sicht nichts. `pin_with_view` so nutzen, dass die Sicht vor und nach dem Pin dieselbe ist. Während des Doppelleserbetriebs sind Treffer aus zwei Modellen **nicht** vergleichbar — die Fusion muss je Generation getrennt normalisieren, sonst verschiebt der Wechsel stillschweigend das Ranking.
+ - **Abnahme.** Ein Test, der während eines laufenden Wechsels sucht und für jedes Dokument genau einen Treffer erhält (keine Duplikate aus beiden Generationen).
+ 
+-### `B-701`: `metrics_names.rs` (toter Code)
+-
+-- **Befund.** 108 Zeilen mit `expect(dead_code)` (`EN-MET-1`). Entweder an `MetricsSink` anschließen oder entfernen.
+-- **Entscheidungsregel.** Anschließen nur, wenn die Namen tatsächlich von einem Abnahmegate oder `contextra doctor` gelesen werden. Sonst entfernen: Eine zweite, ungenutzte Namensquelle driftet garantiert von den echten Metriknamen weg. Das ist die einfachere und damit vorzuziehende Lösung, solange kein Leser benannt ist.
+-
+ ### `B-707`: Relationen über MCP und CLI
+ 
+ - **Umsetzung.** `relations_of`, `find_paths` und Kaskadenlöschung anbieten. `_ctx.relations` **nicht** aus der rohen Metadatenausgabe von `document_to_json` mitlaufen lassen, sondern als eigenes Feld ausgeben — sonst erscheint ein internes `_ctx.`-Feld in der öffentlichen Antwort.
+@@ -76,9 +70,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
+ - `B-703`, `B-704` und `B-706` sind im Code (`6d0283b73`, `2685016d9`, `contextra_engine::search::scope`). Regeln daraus: `source_record` kennt nur die aktuelle Generation, ältere immer seitenweise durchsuchen; `mark_source_purged` nur nach `Purged`; den Suchplatz besitzt der Blocking-Task, nicht der Aufrufer; Pin erst nach dem Warten nehmen; kein `block_in_place`.
+ - Cutover zwischen Pin und Sicht (`cutover_zwischen_pin_und_sicht_leert_scope_nicht`): Die umgeschlüsselte Sicht macht ihre Slots erst ab der Cutover-Sequenz sichtbar, ein älterer Pin sähe darin nichts. `Collection::pin_with_view` pinnt neu, bis die Sicht vor und nach dem Pin dieselbe ist (`build_scope`, `explain`). Der Test war vorher nicht verdrahtet: `build_scope` feuerte `pin_view_hook` nicht und der Test prüfte nur eine Generation, die nie erreicht wurde.
+ 
+-### Übergabe aus `contextra-types` (`c49b6d543`)
++### Übergabe aus `contextra-types` (erledigt)
+ 
+-- `EraseStage::Restricted` ergänzen (`erasure/mod.rs:45`, bisher Retired/Gated/Purging/Purged). Folgen: `contextra/src/erase.rs`, `contextra/src/lib.rs`, `contextra/tests/ps_loeschen.rs`, exhaustives Match in `contextra-mcp/src/tools_erase.rs:63-68`.
+-- `collection/mod.rs:124` `MAX_RECORD_BYTES` (4 MiB) durch `contextra_types::MAX_RECORD_BYTES_BASE` ersetzen (R-14).
+-- Neue Signaturen in types: `decay_factor`/`decay_factor_wallclock` haben zusätzlich `access_count: u32`; `MemoryImportance.access_count` neu. Aufrufer prüfen (`rg` fand bisher keinen externen).
+-- Abnahme: `rg 'ERASE_RESERVE_MIN|RECALL_EF_FLOOR' crates` zeigt je Konstante genau eine Definition.
++- `EraseStage::Restricted` ergänzt (`erasure/mod.rs`, Labels in `contextra-mcp` und `contextra-cli`); `MAX_RECORD_BYTES` verweist auf `contextra_types::MAX_RECORD_BYTES_BASE`; `metrics_names.rs` entfernt (`B-701`, kein benannter Leser).
++- Offen: `Restricted` wird noch von keinem Pfad erzeugt (kommt mit `LegalHold`/`Hold-DEK`, `D-203`). `decay_factor(_wallclock)` mit `access_count`: kein externer Aufrufer in `rg` gefunden.
+diff --git a/crates/contextra-engine/src/collection/mod.rs b/crates/contextra-engine/src/collection/mod.rs
+index 0c810a30d..645f14a78 100644
+--- a/crates/contextra-engine/src/collection/mod.rs
++++ b/crates/contextra-engine/src/collection/mod.rs
+@@ -120,8 +120,8 @@ pub struct BulkOutcome {
+ /// Maximale Anzahl an Dokumenten pro `upsert_batch`-Aufruf (`D-208 §3.4`, `B-751`).
+ pub const MAX_BATCH_DOCS: usize = 64;
+ 
+-/// Maximale Größe eines einzelnen `ChunkRecord` im Batch (`[P]`, `SPEC Anhang A`: `MAX_RECORD_BYTES_BASE`, fehlt noch in `types`/`B-100`).
+-pub(crate) const MAX_RECORD_BYTES: usize = 4 * 1024 * 1024;
++/// Maximale Größe eines einzelnen `ChunkRecord` im Batch (`SPEC Anhang A`, eine Definition in `contextra-types`, R-14).
++pub(crate) const MAX_RECORD_BYTES: usize = contextra_types::MAX_RECORD_BYTES_BASE;
+ 
+ /// Maximale Gruppen-Item-Anzahl für das WAL-Batch-Budget (`[P]`, `SPEC Anhang A`: `GROUP_MAX_ITEMS`, fehlt noch in `types`/`B-103`).
+ pub(crate) const GROUP_MAX_ITEMS: usize = 16;
+diff --git a/crates/contextra-engine/src/erasure/mod.rs b/crates/contextra-engine/src/erasure/mod.rs
+index d313fb36c..9fe6fd1e6 100644
+--- a/crates/contextra-engine/src/erasure/mod.rs
++++ b/crates/contextra-engine/src/erasure/mod.rs
+@@ -52,6 +52,9 @@ pub enum EraseStage {
+     Purging,
+     /// Aus allen aktiven Dateien entfernt, belegt durch Scanner-Nachweise (`D-102`).
+     Purged,
++    /// `LegalHold`: Daten bleiben unter `Hold-DEK` erhalten, sind aber für reguläre
++    /// Lesewege gesperrt (`D-203`). Keine Löschung, daher kein `Purged`.
++    Restricted,
+ }
+ 
+ /// Ergebnis einer Löschoperation.
+diff --git a/crates/contextra-engine/src/lib.rs b/crates/contextra-engine/src/lib.rs
+index 60dbab4ac..985182a3d 100644
+--- a/crates/contextra-engine/src/lib.rs
++++ b/crates/contextra-engine/src/lib.rs
+@@ -33,11 +33,6 @@ pub(crate) mod engine;
+ pub(crate) mod erasure;
+ #[cfg(feature = "decay-controller")]
+ pub mod maintenance;
+-#[expect(
+-    dead_code,
+-    reason = "Instrumentierung noch nicht verdrahtet (EN-MET-1)"
+-)]
+-pub(crate) mod metrics_names;
+ pub(crate) mod packer;
+ pub mod relations;
+ pub mod search;
+diff --git a/crates/contextra-engine/src/metrics_names.rs b/crates/contextra-engine/src/metrics_names.rs
+deleted file mode 100644
+index 91c102b47..000000000
+--- a/crates/contextra-engine/src/metrics_names.rs
++++ /dev/null
+@@ -1,108 +0,0 @@
+-//! Metric names constants and safe recording helpers for contextra-engine operational observability.
+-//!
+-//! Complies with Spezifikation v17 Teil 2.2 & 11.
+-
+-/// Metric name for engine commit latency histogram observations.
+-pub const COMMIT_LATENCY: &str = "commit.latency";
+-
+-/// Metric name for index rebuild duration histogram observations.
+-pub const REBUILD_DURATION: &str = "rebuild.duration";
+-
+-/// Metric name for system backpressure level gauge readings (0.0 = Normal, 1.0 = Elevated, 2.0 = Critical).
+-pub const BACKPRESSURE_LEVEL: &str = "backpressure.level";
+-
+-/// Metric name for checkpoint operation duration histogram observations.
+-pub const CHECKPOINT_DURATION: &str = "checkpoint.duration";
+-
+-/// Reserved metric name for vector signal search latency observations.
+-pub const SEARCH_LATENCY_VECTOR: &str = "search.latency.vector";
+-
+-/// Reserved metric name for text signal search latency observations.
+-pub const SEARCH_LATENCY_TEXT: &str = "search.latency.text";
+-
+-/// Reserved metric name for graph signal search latency observations.
+-pub const SEARCH_LATENCY_GRAPH: &str = "search.latency.graph";
+-
+-/// Metric name for document insert operation duration histogram observations.
+-pub const INSERT_LATENCY: &str = "insert.latency";
+-
+-/// Metric name for expired or decayed document reaper count observations.
+-pub const REAPER_DOCS_REAPED: &str = "reaper.docs_reaped";
+-
+-/// Helper to record a histogram metric best-effort without allowing panics to propagate.
+-#[expect(
+-    clippy::let_underscore_must_use,
+-    reason = "D-93/best-effort-telemetry: Panik im Metrik-Sink wird bewusst verworfen"
+-)]
+-pub fn record_histogram_safe(
+-    sink: &dyn contextra_ports::MetricsSink,
+-    name: &str,
+-    value: f64,
+-    labels: &[(&str, &str)],
+-) {
+-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+-        sink.record_histogram(name, value, labels);
+-    }));
+-}
+-
+-/// Helper to record a gauge metric best-effort without allowing panics to propagate.
+-#[expect(
+-    clippy::let_underscore_must_use,
+-    reason = "D-93/best-effort-telemetry: Panik im Metrik-Sink wird bewusst verworfen"
+-)]
+-pub fn record_gauge_safe(
+-    sink: &dyn contextra_ports::MetricsSink,
+-    name: &str,
+-    value: f64,
+-    labels: &[(&str, &str)],
+-) {
+-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+-        sink.record_gauge(name, value, labels);
+-    }));
+-}
+-
+-/// Helper to record a counter metric best-effort without allowing panics to propagate.
+-#[expect(
+-    clippy::let_underscore_must_use,
+-    reason = "D-93/best-effort-telemetry: Panik im Metrik-Sink wird bewusst verworfen"
+-)]
+-pub fn record_counter_safe(
+-    sink: &dyn contextra_ports::MetricsSink,
+-    name: &str,
+-    value: u64,
+-    labels: &[(&str, &str)],
+-) {
+-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+-        sink.record_counter(name, value, labels);
+-    }));
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-    use contextra_ports::MetricsSink;
+-
+-    struct PanickingSink;
+-
+-    impl MetricsSink for PanickingSink {
+-        fn record_counter(&self, _name: &str, _value: u64, _labels: &[(&str, &str)]) {
+-            panic!("counter sink panic");
+-        }
+-
+-        fn record_gauge(&self, _name: &str, _value: f64, _labels: &[(&str, &str)]) {
+-            panic!("gauge sink panic");
+-        }
+-
+-        fn record_histogram(&self, _name: &str, _value: f64, _labels: &[(&str, &str)]) {
+-            panic!("histogram sink panic");
+-        }
+-    }
+-
+-    #[test]
+-    fn panicking_sink_is_swallowed_by_safe_helpers() {
+-        let sink = PanickingSink;
+-        record_counter_safe(&sink, INSERT_LATENCY, 1, &[("col", "default")]);
+-        record_gauge_safe(&sink, BACKPRESSURE_LEVEL, 1.0, &[]);
+-        record_histogram_safe(&sink, COMMIT_LATENCY, 0.5, &[]);
+-    }
+-}
+diff --git a/crates/contextra-mcp/src/tools_erase.rs b/crates/contextra-mcp/src/tools_erase.rs
+index 21c432aae..a5186325f 100644
+--- a/crates/contextra-mcp/src/tools_erase.rs
++++ b/crates/contextra-mcp/src/tools_erase.rs
+@@ -66,6 +66,7 @@ fn stage_label(stage: EraseStage) -> &'static str {
+         EraseStage::Gated => "gated",
+         EraseStage::Purging => "purging",
+         EraseStage::Purged => "purged",
++        EraseStage::Restricted => "restricted",
+     }
+ }
+ 
+diff --git a/crates/contextra-ports/BACKLOG.md b/crates/contextra-ports/BACKLOG.md
+index 4a63b2e04..d7c0352dd 100644
+--- a/crates/contextra-ports/BACKLOG.md
++++ b/crates/contextra-ports/BACKLOG.md
+@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
+ 
+ | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+ | --- | --- | --- | --- | --- | --- |
+-| `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` / `RWF_DONTCACHE`-Hinweis erweitern. | — | `D-196`, `D-201`, `D-207`, `D-208` | Umgesetzt, ungetestet (siehe Übergabe) |
++| `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` / `RWF_DONTCACHE`-Hinweis erweitern. | — | `D-196`, `D-201`, `D-207`, `D-208` | Ungeprüft |
+ | `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Superblock). | — | `D-202` | Soll |
+ | `B-53b` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. | — | `D-119` | Statisch geprüft |
+ | `B-152` | P1 | Neue synchrone Ports `KvRead`, `KvCursor`, `CommitSink` (+ `CommitHandle`), `IndexCache`, `BackupSource`, `Vfs9`; `CommitApplier` um `apply_view(&DurableView)` mit geliehenen Werten **ergänzen** (`apply_batch` bleibt bis `B-153`); `Vfs` um `fs_class` erweitern (`preallocate` existiert bereits auf `VfsFile`). Nur ergänzen, nichts entfernen. Verträge: `SPEC` §5.9, `D-207` Abschnitte 3.2 und 3.3. | `B-103`, `B-539` (Neubau) | `D-207`, `D-209` | Soll |
+diff --git a/crates/contextra-ports/tests/vfs_io_hinweise.rs b/crates/contextra-ports/tests/vfs_io_hinweise.rs
+index df16647bd..5ee5482b6 100644
+--- a/crates/contextra-ports/tests/vfs_io_hinweise.rs
++++ b/crates/contextra-ports/tests/vfs_io_hinweise.rs
+@@ -1,6 +1,6 @@
+ //! Vertragstest `B-150`: `open_direct`, `advise_dontneed`, `advise_random` auf `Vfs`.
+ 
+-#![allow(clippy::unwrap_used, clippy::expect_used)]
++#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+ 
+ use std::path::Path;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+diff --git a/crates/contextra-store/src/erasure/mod.rs b/crates/contextra-store/src/erasure/mod.rs
+index 98025cc71..fe8389cd1 100644
+--- a/crates/contextra-store/src/erasure/mod.rs
++++ b/crates/contextra-store/src/erasure/mod.rs
+@@ -905,6 +905,17 @@ impl StoreErasureKernel {
+         self.pending.retry_backoff().await
+     }
+ 
++    /// Arbeitet fehlgeschlagene Pending-Deletes mit exponentiellem Backoff ab (`B-55c`).
++    ///
++    /// # Fehler
++    /// Fehler beim Schreiben der Pending-Liste.
++    pub async fn pending_retry_until_drained(
++        &self,
++        stop: &tokio::sync::Notify,
++    ) -> Result<bool, ErasureError> {
++        self.pending.retry_until_drained(stop).await
++    }
++
+     /// Registriert Version-Collapse-Einträge (A-1) durabel im Journal und RAM (§7.2).
+     ///
+     /// # Fehler
+diff --git a/crates/contextra-store/src/erasure/pending.rs b/crates/contextra-store/src/erasure/pending.rs
+index 53ebfa6e5..1ba49c6ec 100644
+--- a/crates/contextra-store/src/erasure/pending.rs
++++ b/crates/contextra-store/src/erasure/pending.rs
+@@ -248,6 +248,41 @@ impl PendingDelete {
+         std::time::Duration::from_millis(backoff_ms(self.state.lock().await.retries))
+     }
+ 
++    /// Wiederholt `drain_pending`, solange Fehlversuche (`retries > 0`) Einträge übrig lassen
++    /// (`B-55c`, Punkt 4). Zwischen den Versuchen wartet es `retry_backoff()` über die
++    /// Tokio-Uhr ab; `stop` bricht die Wartezeit ab. Endet mit `Ok(true)`, wenn die Liste leer
++    /// ist, mit `Ok(false)` bei Abbruch oder wenn das Versuchslimit erreicht ist.
++    ///
++    /// # Fehler
++    /// Fehler der Liste selbst (Schreiben der Liste) werden durchgereicht.
++    pub async fn retry_until_drained(&self, stop: &Notify) -> Result<bool, ErasureError> {
++        loop {
++            if !self.has_outstanding().await {
++                return Ok(true);
++            }
++            self.drain_pending().await?;
++            let (outstanding, retries) = {
++                let st = self.state.lock().await;
++                (!st.entries.is_empty(), st.retries)
++            };
++            if !outstanding {
++                return Ok(true);
++            }
++            if retries == 0 {
++                // Nur Lease-Wartezustand: `notify_one` weckt den nächsten Lauf.
++                return Ok(false);
++            }
++            if retries >= self.retry_limit {
++                return Ok(false);
++            }
++            let wait = self.retry_backoff().await;
++            tokio::select! {
++                () = tokio::time::sleep(wait) => {}
++                () = stop.notified() => return Ok(false),
++            }
++        }
++    }
++
+     /// Ob noch Einträge auf ihre Löschung warten (`seal` verweigert dann, WPS-06).
+     pub async fn has_outstanding(&self) -> bool {
+         !self.state.lock().await.entries.is_empty()
+@@ -399,6 +434,42 @@ mod tests {
+         assert_eq!(backoff_ms(u32::MAX), 60_000);
+     }
+ 
++    /// `B-55c`: Mehrere Fehlversuche in Folge laufen mit wachsendem Abstand und enden am Limit.
++    #[tokio::test(start_paused = true)]
++    async fn retry_until_drained_wartet_backoff_ab_und_stoppt_am_limit() {
++        use contextra_ports::Vfs;
++        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
++
++        let vfs = CrashVfs::new(CrashSeed(55));
++        for d in ["/d", "/d/data", "/e"] {
++            vfs.create_dir_all(Path::new(d)).unwrap();
++        }
++        vfs.sync_dir(Path::new("/")).unwrap();
++        vfs.write_atomic(Path::new("/d/data/a.sst"), b"x").unwrap();
++        let io = StoreIo::new(Arc::new(vfs.clone()));
++        let pdl = PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), 4)
++            .await
++            .unwrap();
++        // Jedes `sync_dir` unter dem Datenverzeichnis scheitert dauerhaft.
++        vfs.fail_sync(Path::new("/d/data"), 0, ErrKind::Io);
++        let _ = pdl
++            .remove_after_commit(&[PathBuf::from("/d/data/a.sst")])
++            .await;
++        assert!(pdl.has_outstanding().await, "Eintrag muss offen bleiben");
++        let start = tokio::time::Instant::now();
++        let stop = Notify::new();
++        let drained = pdl.retry_until_drained(&stop).await.unwrap();
++        assert!(!drained, "Limit erreicht, Liste nicht leer");
++        assert!(pdl.has_outstanding().await);
++        assert_eq!(pdl.state.lock().await.retries, 4);
++        // Nach dem ersten Fehlversuch (in `remove_after_commit`) folgen 200 ms und 400 ms.
++        assert!(
++            start.elapsed() >= std::time::Duration::from_millis(600),
++            "Backoff wurde nicht abgewartet: {:?}",
++            start.elapsed()
++        );
++    }
++
+     #[test]
+     fn pending_paths_must_be_safe_and_store_relative() {
+         assert!(PendingDelete::is_safe_relative(Path::new("sst-1.sst")));
+diff --git a/crates/contextra-store/src/io_seam.rs b/crates/contextra-store/src/io_seam.rs
+index eaea72381..568085eb2 100644
+--- a/crates/contextra-store/src/io_seam.rs
++++ b/crates/contextra-store/src/io_seam.rs
+@@ -190,6 +190,17 @@ use contextra_ports::{ContextraError, Result, Vfs, VfsFile, VfsOpenOptions};
+ use std::path::{Path, PathBuf};
+ use std::sync::Arc;
+ 
++/// Monotone Wanduhr für reine Diagnosemessung (z. B. WAL-Dekodierzeit, `ST-15`).
++///
++/// Nur für Metriken, nie für Entscheidungslogik; die Uhr bleibt in `io_seam/`.
++pub(crate) fn diagnose_monotonic_nanos() -> u64 {
++    use contextra_ports::Clock as _;
++    static CLOCK: std::sync::OnceLock<contextra_ports::SystemClock> = std::sync::OnceLock::new();
++    CLOCK
++        .get_or_init(contextra_ports::SystemClock::new)
++        .monotonic_nanos()
++}
++
+ /// Central Store I/O abstraction (`StoreIo`) wrapping `Arc<dyn Vfs>`.
+ #[derive(Clone)]
+ pub struct StoreIo {
+diff --git a/crates/contextra-store/src/lsm/engine.rs b/crates/contextra-store/src/lsm/engine.rs
+index 829c374be..7747fb547 100644
+--- a/crates/contextra-store/src/lsm/engine.rs
++++ b/crates/contextra-store/src/lsm/engine.rs
+@@ -229,6 +229,26 @@ impl LsmStorage {
+         self.erasure.pending_retry_backoff().await
+     }
+ 
++    /// Verbraucher des Pending-Delete-Backoffs (`B-55c`): wartet auf
++    /// [`Self::erasure_pending_delete_notify`] und arbeitet die Liste mit Backoff ab, bis
++    /// `stop` ausgelöst wird. Der Aufrufer (Engine) startet es als Hintergrundaufgabe.
++    ///
++    /// # Fehler
++    /// Fehler beim Schreiben der Pending-Liste beenden die Schleife.
++    pub async fn run_pending_delete_worker(
++        &self,
++        stop: Arc<tokio::sync::Notify>,
++    ) -> std::result::Result<(), contextra_types::ErasureError> {
++        let wake = self.erasure.pending_delete_notify();
++        loop {
++            self.erasure.pending_retry_until_drained(&stop).await?;
++            tokio::select! {
++                () = wake.notified() => {}
++                () = stop.notified() => return Ok(()),
++            }
++        }
++    }
++
+     /// Liefert den Boot-Bericht des Erasure-Kernels.
+     pub fn erasure_boot_report(&self) -> crate::erasure::BootReport {
+         self.erasure_boot_report.clone()
+diff --git a/crates/contextra-store/src/lsm/recovery.rs b/crates/contextra-store/src/lsm/recovery.rs
+index 6c76a8b52..f5dc44d45 100644
+--- a/crates/contextra-store/src/lsm/recovery.rs
++++ b/crates/contextra-store/src/lsm/recovery.rs
+@@ -918,6 +918,12 @@ impl LsmStorage {
+             open_report.frames_replayed = open_report
+                 .frames_replayed
+                 .saturating_add(seg_rep.frames_replayed);
++            open_report.batches_replayed = open_report
++                .batches_replayed
++                .saturating_add(seg_rep.batches_replayed());
++            open_report.decode_elapsed_ns = open_report
++                .decode_elapsed_ns
++                .saturating_add(seg_rep.decode_elapsed_ns);
+             open_report.wal_torn_tail_total = open_report
+                 .wal_torn_tail_total
+                 .saturating_add(seg_rep.wal_torn_tail_total);
+diff --git a/crates/contextra-store/src/segments.rs b/crates/contextra-store/src/segments.rs
+index 865ac0ca9..45d5026a1 100644
+--- a/crates/contextra-store/src/segments.rs
++++ b/crates/contextra-store/src/segments.rs
+@@ -115,6 +115,6 @@ mod reserve_tests {
+ 
+     #[test]
+     fn standard_reserve_deckt_zwei_neuschreib_dateien() {
+-        assert!(DEFAULT_ERASE_RESERVE_BYTES >= 2 * DEFAULT_MAX_REWRITE_FILE_BYTES);
++        const { assert!(DEFAULT_ERASE_RESERVE_BYTES >= 2 * DEFAULT_MAX_REWRITE_FILE_BYTES) };
+     }
+ }
+diff --git a/crates/contextra-store/src/wal/mfw5.rs b/crates/contextra-store/src/wal/mfw5.rs
+index 150ddec48..9bfc4fd5e 100644
+--- a/crates/contextra-store/src/wal/mfw5.rs
++++ b/crates/contextra-store/src/wal/mfw5.rs
+@@ -551,6 +551,15 @@ pub struct Mfw5ReplayReport {
+     pub wal_torn_tail_total: u64,
+     pub wal_tail_loss: Option<WalTailLossReport>,
+     pub recovered_with_loss: bool,
++    /// Reine Dekodier- und Prüfzeit der Frames in Nanosekunden (`B-547`, reine Messung).
++    pub decode_elapsed_ns: u64,
++}
++
++impl Mfw5ReplayReport {
++    /// Anzahl der Replay-Stapel zu je `REPLAY_BATCH_FRAMES` Frames (aufgerundet, `B-547`).
++    pub fn batches_replayed(&self) -> u64 {
++        self.frames_replayed.div_ceil(REPLAY_BATCH_FRAMES as u64)
++    }
+ }
+ 
+ #[derive(Debug)]
+@@ -1047,6 +1056,7 @@ impl Mfw5SegmentReader {
+                 }
+             }
+ 
++            let decode_start = crate::io_seam::diagnose_monotonic_nanos();
+             let check = inspect_frame_slice(
+                 &self.buf,
+                 self.header,
+@@ -1054,6 +1064,9 @@ impl Mfw5SegmentReader {
+                 &self.report.last_tag,
+                 self.key_manager.as_deref(),
+             );
++            self.report.decode_elapsed_ns = self.report.decode_elapsed_ns.saturating_add(
++                crate::io_seam::diagnose_monotonic_nanos().saturating_sub(decode_start),
++            );
+             let check = if matches!(check, FrameCheck::CleanEof)
+                 && !self.buf.is_empty()
+                 && !self.eof_reached
+@@ -2418,4 +2431,69 @@ mod tests {
+         .unwrap_err();
+         assert!(matches!(err, ContextraError::WalCorruption { .. }));
+     }
++    /// `B-547`: 10 000 Frames werden vollständig gelesen, in Stapel gezählt und die
++    /// Dekodierzeit wird gemessen. Die Zeitgrenze von 500 ms gilt nur im Release-Profil.
++    #[cfg_attr(miri, ignore = "requires OS fsync")]
++    #[test]
++    fn crash_open_10k_frames_unter_500ms() {
++        let dir = tempfile::tempdir().unwrap();
++        let seg = dir.path().join("wal_00000001.wal");
++        let qdir = dir.path().join("wal.quarantine");
++        let io = crate::io_seam::StoreEnv::system().io;
++        let hdr = Mfw5Header {
++            version: MFW5_FORMAT_VERSION,
++            flags: 0,
++            first_seq: CommitSeq::from_wire(1),
++            seg_id: 1,
++        };
++        const FRAMES: u64 = 10_000;
++        let mut raw = hdr.encode().to_vec();
++        for seq in 1..=FRAMES {
++            let b = sample_batch(seq, seq);
++            let (f, _) = encode_frame(
++                &b,
++                1,
++                raw.len() as u64,
++                &[0u8; 16],
++                &[0u8; 8],
++                u32::try_from(seq).unwrap(),
++                None,
++            )
++            .unwrap();
++            raw.extend_from_slice(&f);
++        }
++        std::fs::write(&seg, &raw).unwrap();
++
++        let clock = contextra_ports::clock::SystemClock::new();
++        let start = contextra_ports::clock::Clock::monotonic_nanos(&clock);
++        let mut seen = 0u64;
++        let (_, rep) = replay_segment_streaming(
++            &io,
++            &seg,
++            &qdir,
++            None,
++            WalTailPolicy::Quarantine,
++            DurabilityMode::Synced,
++            CommitSeq::from_wire(1),
++            [0u8; 16],
++            |_| {
++                seen += 1;
++                Ok(())
++            },
++        )
++        .unwrap();
++        let elapsed = std::time::Duration::from_nanos(
++            contextra_ports::clock::Clock::monotonic_nanos(&clock) - start,
++        );
++        assert_eq!(seen, FRAMES);
++        assert_eq!(rep.frames_replayed, FRAMES);
++        assert_eq!(
++            rep.batches_replayed(),
++            FRAMES.div_ceil(REPLAY_BATCH_FRAMES as u64)
++        );
++        assert!(rep.decode_elapsed_ns > 0, "Dekodierzeit nicht gemessen");
++        assert!(u128::from(rep.decode_elapsed_ns) <= elapsed.as_nanos());
++        #[cfg(not(debug_assertions))]
++        assert!(elapsed.as_millis() < 500, "Replay dauerte {elapsed:?}");
++    }
+ }
+diff --git a/crates/contextra-store/tests/scan_alloc.rs b/crates/contextra-store/tests/scan_alloc.rs
+index ef2f7e630..e99fb2c17 100644
+--- a/crates/contextra-store/tests/scan_alloc.rs
++++ b/crates/contextra-store/tests/scan_alloc.rs
+@@ -2,6 +2,8 @@
+ //!
+ //! Eigenes Test-Binary: `CountingAlloc` zählt prozessweit.
+ 
++#![allow(clippy::expect_used)]
++
+ use contextra_ports::StorageEngine;
+ use contextra_store::{LsmConfig, LsmStorage};
+ use contextra_sys::counting_alloc::CountingAlloc;
+diff --git a/crates/contextra-testkit/tests/fault_fs.rs b/crates/contextra-testkit/tests/fault_fs.rs
+index 5528fc6a3..4e60a0d51 100644
+--- a/crates/contextra-testkit/tests/fault_fs.rs
++++ b/crates/contextra-testkit/tests/fault_fs.rs
+@@ -178,7 +178,7 @@ fn b528_300_zyklen_sektor_umordnung_und_positivkontrolle() {
+             .chunks(512)
+             .filter_map(|c| {
+                 if c.len() == 512 {
+-                    let raw = u64::from_le_bytes(c[..8].try_into().ok()?);
++                    let raw = u64::from_le_bytes(*c.first_chunk::<8>()?);
+                     raw.checked_sub(1)
+                 } else {
+                     None
+diff --git a/crates/contextra-vector/BACKLOG.md b/crates/contextra-vector/BACKLOG.md
+index df395a4a5..01320bd3c 100644
+--- a/crates/contextra-vector/BACKLOG.md
++++ b/crates/contextra-vector/BACKLOG.md
+@@ -14,7 +14,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
+ | `B-359` | P1 | Segmentiertes HNSW (`src/segmented_hnsw.rs`) statt Voll-Rebuild ab Slot 0 (beseitigt 60–106 s Settle-Klippe und `RwLock`-Churn in `core_insert.rs`): `VectorViewSnapshot` mit max. 4 unveränderlichen Segmenten (`4k→8k→16k→32k`, `MAX_HNSW_SEGMENT_VECTORS = 32_768`) + `Sq8FlatTail` (`≤ 4_096`), Lock-freier ParlayANN-Batch-Build (`B = 512`), `calibrate_ef(64, seed)`, `Patience = 12` und Software-Prefetch `neighbors[i+2]`. Ziel: Settle(30k) `≤ 10 s`, Search p50 `≤ 1,5 ms`. | `B-350` | `D-208` | Soll |
+ | `B-58b` | P1 | Cross-ISA-Determinismus und L2-Normalisierung: SQ8-Bulk-Scan mit bit-exakter `i32`-Akkumulation + FMA-freies `f64`-Top-`3·k`-Rescoring (`x86_64 == aarch64` SHA-256 bitgleich) sowie L2-Normalisierung beim Insert für `DistanceMetric::Cosine` (~40 % schneller ohne `sqrt()`). Vertrag: Wurzel, `B-58`. | `B-58a`, `B-350` | `D-208` | Soll |
+ | `B-351` | P2 | Kostenbasierter exakter SQ8-Bitmap-Scan (`|allowed| <= EXACT_SQ8_SCAN_THRESHOLD = 5_000`), ACORN-1 (2-Hop zur Suchzeit, 0 RAM-Aufschlag) / Build-Time-ACORN-γ (Query-`gamma` aus `ScopeConstraint` entfernen). | `B-350` | `D-202` | Soll |
+-| `B-354` | P3 | RaBitQ (`src/quantize_rabitq.rs`, Feature `rabitq`, Default aus, wiederhergestellt aus `b792f7f32`) mit G3/G4-Gate messen: Recall-Verlust ≤ 0,01 bei ≥ 4× kleinerem RAM als SQ8 (SPEC Ring 0, 1.2), Baseline nur mit neuer Messung. | — | `D-200` | Übergabe: Messung durch `tools/bench/bench_all.py` (Modul und 5 Unit-Tests grün, kein Konsument in Index/Bench; Verdrahtung in den Bench ist Teil der Messung, nur echte Werte) |
++| `B-354` | P3 | RaBitQ (`src/quantize_rabitq.rs`, Feature `rabitq`, Default aus, wiederhergestellt aus `b792f7f32`) mit G3/G4-Gate messen: Recall-Verlust ≤ 0,01 bei ≥ 4× kleinerem RAM als SQ8 (SPEC Ring 0, 1.2), Baseline nur mit neuer Messung. | — | `D-200` | Ungeprüft |
+ | `B-355` | P4 | DiskANN (Vamana, Quarantäne `restore/quarantine/10-katc-graph-vector/b792f7f32/…/diskann/`) zurückgestellt: eigenes On-Disk-Format und eigene Persistenz kollidieren mit dem Store-Kern und `#![forbid(unsafe_code)]`; Wiederaufnahme nur als Index-Cache-Datei über den Store mit `O_DIRECT` (kein `mmap`), Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-207` | Soll |
+ | `B-356` | P2 | Persistenz auf den Port `IndexCache` umstellen: SQ8-Codes und Graphtopologie als Bytes liefern, eigenen Dateischreibweg samt `mmap` und Kante zu `contextra-sys` entfernen. Der Graph speichert nur Slots, keine `doc_key` und keine Vektoren; zwei registrierte Locks statt neun. | `B-152`, `B-350` | `D-207` | Soll |
+ 
+diff --git a/crates/contextra-vector/src/flat.rs b/crates/contextra-vector/src/flat.rs
+index 025cc8de8..5a4c49012 100644
+--- a/crates/contextra-vector/src/flat.rs
++++ b/crates/contextra-vector/src/flat.rs
+@@ -449,7 +449,7 @@ impl FlatIndex {
+         scratch: &mut FlatScratch,
+         out: &mut Vec<(ChunkSlot, f32)>,
+     ) -> Result<()> {
+-        self.search_range_stoppable_into(query, k, allowed, min_slot, None, scratch, out)
++        self.search_range_stoppable_into(query, k, allowed, min_slot, None, (scratch, out))
+     }
+ 
+     /// Wie [`Self::search_range_into`] mit kooperativem Abbruch (`B-45d`).
+@@ -457,7 +457,6 @@ impl FlatIndex {
+     /// Alle `DEADLINE_CHECK_STRIDE` bewerteten Kandidaten wird `stop` gefragt. Bei Abbruch
+     /// werden die bis dahin gesammelten Kandidaten normal `f32`-nachbewertet und sortiert
+     /// (Teilergebnis, nie Fehler); `scratch.stopped()` kennzeichnet es.
+-    #[allow(clippy::too_many_arguments)]
+     pub(crate) fn search_range_stoppable_into(
+         &self,
+         query: &[f32],
+@@ -465,8 +464,7 @@ impl FlatIndex {
+         allowed: &RoaringBitmap,
+         min_slot: u32,
+         stop: Option<StopFn<'_>>,
+-        scratch: &mut FlatScratch,
+-        out: &mut Vec<(ChunkSlot, f32)>,
++        (scratch, out): (&mut FlatScratch, &mut Vec<(ChunkSlot, f32)>),
+     ) -> Result<()> {
+         out.clear();
+         scratch.stopped = false;
+diff --git a/crates/contextra-vector/src/hnsw/acorn_filtered.rs b/crates/contextra-vector/src/hnsw/acorn_filtered.rs
+index b157d5c83..543d12b16 100644
+--- a/crates/contextra-vector/src/hnsw/acorn_filtered.rs
++++ b/crates/contextra-vector/src/hnsw/acorn_filtered.rs
+@@ -222,12 +222,11 @@ impl HnswIndex {
+     ) -> Result<Vec<(ChunkSlot, f32)>> {
+         let mut scratch = HnswScratch::default();
+         let mut out = Vec::new();
+-        self.search_acorn_into(query, k, ef, predicate, None, &mut scratch, &mut out)?;
++        self.search_acorn_into(query, k, ef, predicate, None, (&mut scratch, &mut out))?;
+         Ok(out)
+     }
+ 
+     /// Wie [`Self::search_acorn`], schreibt nach `out` und nutzt `scratch` wieder (`VEC-WP-23`).
+-    #[allow(clippy::too_many_arguments)]
+     pub(crate) fn search_acorn_into(
+         &self,
+         query: &[f32],
+@@ -235,8 +234,7 @@ impl HnswIndex {
+         ef: usize,
+         predicate: &dyn Fn(ChunkSlot) -> bool,
+         stop: Option<StopFn<'_>>,
+-        scratch: &mut HnswScratch,
+-        out: &mut Vec<(ChunkSlot, f32)>,
++        (scratch, out): (&mut HnswScratch, &mut Vec<(ChunkSlot, f32)>),
+     ) -> Result<()> {
+         out.clear();
+         scratch.stopped = false;
+diff --git a/crates/contextra-vector/src/hnsw/core_search.rs b/crates/contextra-vector/src/hnsw/core_search.rs
+index 565b62f3a..14758286b 100644
+--- a/crates/contextra-vector/src/hnsw/core_search.rs
++++ b/crates/contextra-vector/src/hnsw/core_search.rs
+@@ -453,8 +453,7 @@ impl HnswIndex {
+             ef,
+             &|slot: ChunkSlot| slot.0 < covered && allowed.contains(slot.0),
+             req.should_stop,
+-            scratch,
+-            out,
++            (scratch, out),
+         )
+     }
+ }
+diff --git a/crates/contextra-vector/src/index.rs b/crates/contextra-vector/src/index.rs
+index 2ddec1f9e..9e3cadda3 100644
+--- a/crates/contextra-vector/src/index.rs
++++ b/crates/contextra-vector/src/index.rs
+@@ -523,8 +523,7 @@ impl View {
+                     req.allowed,
+                     0,
+                     req.should_stop,
+-                    &mut scratch.flat,
+-                    out,
++                    (&mut scratch.flat, out),
+                 );
+             }
+         };
+@@ -548,8 +547,7 @@ impl View {
+                     req.allowed,
+                     0,
+                     req.should_stop,
+-                    &mut scratch.flat,
+-                    out,
++                    (&mut scratch.flat, out),
+                 );
+             }
+         }
+@@ -565,8 +563,7 @@ impl View {
+                 req.allowed,
+                 self.covered,
+                 req.should_stop,
+-                &mut scratch.flat,
+-                &mut scratch.tail_hits,
++                (&mut scratch.flat, &mut scratch.tail_hits),
+             )?;
+             out.extend_from_slice(&scratch.tail_hits);
+         }
+diff --git a/docs/BENCHMARK_SPEZIFIKATION_2026-12-17.md b/docs/BENCHMARK_SPEZIFIKATION_2026-12-17.md
+index f48dba33e..e9edb01d2 100644
+--- a/docs/BENCHMARK_SPEZIFIKATION_2026-12-17.md
++++ b/docs/BENCHMARK_SPEZIFIKATION_2026-12-17.md
+@@ -755,3 +755,15 @@ Alle drei Stufen (`2000`, `10000`, `30000` Chunks) erreichten ihre Zieldokumente
+ 3. **TSan-Subprozess-Build (`chaos_writer`):** `chaos_power_cut` so anpassen, dass `target/`-Profile unter `-Zbuild-std` / TSan nicht am generierten Profilnamen (`b01ac59838ebdade`) scheitern.
+ 4. **Messumgebung für belastbare `competitive_kv`- & `storebench`-Entscheidungen:** Mindestens `>= 5` Wiederholungen ohne Swap-Paging (`swapoff` / mehr freier RAM) und mit `RLIMIT_MEMLOCK = unlimited` durchführen, sowie echte Embedding-Korpora für Hybrid- und Reranking-Validierung ergänzen.
+ 5. **`contextra-adapt`:** Unit-Tests in `crates/contextra-adapt/src/` ergänzen (aktuell `0` Tests).
++
++## 10. Wiederholungslauf nach den Store-Änderungen (Stand 2026-12-19)
++
++Der Nachtlauf wird mit denselben Profilen und Limits wie in Abschnitt 5 wiederholt (`python3 tools/ctx.py bench-nacht --profil laptop --compare-prev --max-hours 8`). Diese Tabelle nennt, was sich im Store seit dem Lauf vom 2026-12-17 geändert hat und woran der Wiederholungslauf es misst. Stand der Verifikation je Zeile steht in `crates/contextra-store/BACKLOG.md`; „Soll“ heißt: Code ist da, die Messung liefert der Nachtlauf.
++
++| Befund | Änderung | Messpunkt im Wiederholungslauf | Soll |
++|---|---|---|---|
++| `B-542` | FS-Tests unter Miri ausgewiesen (`ignore = "requires OS fsync"`), `proptest` ohne `getcwd`, Fixture per `include_bytes` | `miri__store__sb`, `miri__store__tb` (§7) | je < 180 s, 0 Fehler, ≥ 50 aktive Tests |
++| `B-547` | Löschreserve = `ERASE_RESERVE_MIN_*` je Profil (Standard 264 MiB statt 128 MiB); Micro-Checkpoint-Takt 1 000 Frames | Kaltstart 10k Chunks (§6.3), `disk_full_*` im Fault-Lauf | kein Unterschreiten von `INV-ENOSPC-1`; Kaltstart-Werte neu messen, keine Baseline anheben |
++| `B-55c` | Pending-Delete-Backoff hat einen Verbraucher (`retry_until_drained`, `LsmStorage::run_pending_delete_worker`); Test `erasure::pending::tests::retry_until_drained_*` | `store_fault_injection` (§5), `store` Stress | 0 rot, 0 flaky |
++
++Hinweis zur Messhygiene (§9.3 Punkt 4): Vor dem Lauf `python3 tools/ctx.py bench-doctor` ausführen und genug freien RAM sicherstellen (`tools/cc/iso.sh` startet unter 2 500 MiB nicht). Ein DEGRADED-Lauf ist keine Entscheidungsgrundlage und ändert keine Baseline.
+diff --git a/docs/WORKSPACE_MAP.md b/docs/WORKSPACE_MAP.md
+index 92d469015..c8586396d 100644
+--- a/docs/WORKSPACE_MAP.md
++++ b/docs/WORKSPACE_MAP.md
+@@ -18,7 +18,7 @@
+ | `contextra-sys` | Ring 0 | beta | ja | `crates/contextra-sys` | – | – |
+ | `contextra-text` | Ring 0 | beta | ja | `crates/contextra-text` | `contextra-ports` (opt), `contextra-types` | `bm25f`, `domain-vocabs`, `inspect`, `std`, `types-compat` (Default: `std`, `types-compat`, `domain-vocabs`) |
+ | `contextra-types` | Ring 0 | beta | ja | `crates/contextra-types` | – | – |
+-| `contextra-vector` | Ring 0 | beta | ja | `crates/contextra-vector` | `contextra-ports`, `contextra-simd`, `contextra-sys`, `contextra-types` | `mmap`, `rabitq` |
++| `contextra-vector` | Ring 0 | beta | ja | `crates/contextra-vector` | `contextra-ports`, `contextra-simd`, `contextra-sys`, `contextra-types` | `adaptive-ef`, `mmap`, `rabitq` |
+ | `contextra-checkpoint` | Ring 1 | alpha | nein | `crates/contextra-checkpoint` | `contextra-ports`, `contextra-types` | `fault-injection` |
+ | `contextra-store` | Ring 1 | beta | ja | `crates/contextra-store` | `contextra-crypto`, `contextra-ports`, `contextra-sys`, `contextra-types` | `fault-injection`, `memory-only-storage`, `test-hooks` |
+ | `contextra-infer-http` | Ring 2 | alpha | nein | `crates/contextra-infer-http` | `contextra-ports`, `contextra-types` (opt) | `client`, `http`, `ports-compat`, `types-compat` (Default: `client`, `ports-compat`) |
+diff --git a/tests/e2e/tests/e2e.rs b/tests/e2e/tests/e2e.rs
+index 672a6f8c8..86c0b23e5 100644
+--- a/tests/e2e/tests/e2e.rs
++++ b/tests/e2e/tests/e2e.rs
+@@ -271,6 +271,10 @@ fn e2e_3_kill_during_bulk_ingest() -> Res {
+     // Erst killen, wenn der Ingest committet (erster WAL-Frame liegt vor, Collection angelegt).
+     // Ein fester Zeitpunkt trifft die Startphase (nur `RESERVE`, kein WAL): Dort gibt es
+     // noch keine Collection, `search` meldet zu Recht Exit 3 und der Test prüfte nichts.
++    #[expect(
++        clippy::disallowed_methods,
++        reason = "Testharness: Wanduhr-Frist für das Warten auf den ersten WAL-Frame"
++    )]
+     let start = Instant::now();
+     loop {
+         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {

@@ -120,8 +120,8 @@ pub struct BulkOutcome {
 /// Maximale Anzahl an Dokumenten pro `upsert_batch`-Aufruf (`D-208 §3.4`, `B-751`).
 pub const MAX_BATCH_DOCS: usize = 64;
 
-/// Maximale Größe eines einzelnen `ChunkRecord` im Batch (`[P]`, `SPEC Anhang A`: `MAX_RECORD_BYTES_BASE`, fehlt noch in `types`/`B-100`).
-pub(crate) const MAX_RECORD_BYTES: usize = 4 * 1024 * 1024;
+/// Maximale Größe eines einzelnen `ChunkRecord` im Batch (`SPEC Anhang A`, eine Definition in `contextra-types`, R-14).
+pub(crate) const MAX_RECORD_BYTES: usize = contextra_types::MAX_RECORD_BYTES_BASE;
 
 /// Maximale Gruppen-Item-Anzahl für das WAL-Batch-Budget (`[P]`, `SPEC Anhang A`: `GROUP_MAX_ITEMS`, fehlt noch in `types`/`B-103`).
 pub(crate) const GROUP_MAX_ITEMS: usize = 16;

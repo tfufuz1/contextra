@@ -1,0 +1,14 @@
+nr,gruppe,schritt,status,rc,sekunden,cpu_user_s,cpu_sys_s,rss_mb,quality,detail,validitaet,log,befehl,hinweis
+0,setup,system_deps,PASS,,0.0,0.0,0.0,0.0,,"cc, git, curl, make vorhanden",,logs/000_system_deps.log,,
+1,setup,rust_toolchain,PASS,,0.1,0.0,0.0,0.0,,cargo 1.89.0 (c24e10642 2025-06-23) | Pin 1.89.0,,logs/001_rust_toolchain.log,,
+2,setup,workspace_metadata,PASS,,0.1,0.0,0.0,0.0,,"22 Workspace-Crates, 1 ausgewaehlt, target=<REPO>/target",,logs/002_workspace_metadata.log,,
+3,setup,cargo_fetch,PASS,,0.5,0.0,0.0,0.0,,Abhaengigkeiten offline im Cache vorhanden,,logs/003_cargo_fetch.log,,
+4,setup,messumgebung,INFO,,2.4,0.0,0.0,0.0,,"Swap belegt (2421 MiB), aber ruhend (0 Seiten I/O -> kein Messabbruch); RLIMIT_MEMLOCK hard=8192 KiB: mlock(FailClosed) in sys_bench/Compliance-Profil scheitert wahrscheinlich (limits.conf / `ulimit -Hl unlimited`); Arbeitsbaum dirty: Lauf nicht exakt reproduzierbar (worktree.patch liegt bei)",,logs/004_messumgebung.log,,
+5,stress,stress_build__vector,PASS,,2.2,1.7,0.4,232.5,,Test-Build ok [+fast-build],,logs/005_stress_build__vector.log,,"Test-Build (--no-run, feingranular)"
+6,stress,stress__vector__par_1,PASS,,165.1,230.5,4.1,141.5,,"196 Tests (par#1), 0 rot, 0 flaky gesamt, 0 Hang/Timeout/Crash [nextest +fast-build], 1 Waermepause(n): Zeitgrenzen in Tests nicht wertbar",,logs/006_stress__vector__par_1.log,,"Stress-Einzellauf par#1, Release"
+7,stress,stress__vector__t1_2,PASS,,213.3,207.7,3.5,88.8,,"196 Tests (t1#2), 0 rot, 0 flaky gesamt, 0 Hang/Timeout/Crash [nextest +fast-build]",,logs/007_stress__vector__t1_2.log,,"Stress-Einzellauf t1#2, Release"
+8,stress,stress__vector__t2n_3,PASS,,160.4,213.7,3.6,118.6,,"196 Tests (t2n#3), 0 rot, 0 flaky gesamt, 0 Hang/Timeout/Crash [nextest +fast-build]",,logs/008_stress__vector__t2n_3.log,,"Stress-Einzellauf t2n#3, Release"
+9,stress,stress__vector__par_4,PASS,,165.1,230.8,4.1,141.3,,"196 Tests (par#4), 0 rot, 0 flaky gesamt, 0 Hang/Timeout/Crash [nextest +fast-build], 1 Waermepause(n): Zeitgrenzen in Tests nicht wertbar",,logs/009_stress__vector__par_4.log,,"Stress-Einzellauf par#4, Release"
+10,stress,stress__vector__t1_5,PASS,,214.1,208.3,3.5,88.7,,"196 Tests (t1#5), 0 rot, 0 flaky gesamt, 0 Hang/Timeout/Crash [nextest +fast-build]",,logs/010_stress__vector__t1_5.log,,"Stress-Einzellauf t1#5, Release"
+11,stress,stress__vector__t2n_6,PASS,,160.5,213.9,3.7,118.6,,"196 Tests (t2n#6), 0 rot, 0 flaky gesamt, 0 Hang/Timeout/Crash [nextest +fast-build]",,logs/011_stress__vector__t2n_6.log,,"Stress-Einzellauf t2n#6, Release"
+12,stress,stress_doc__vector,PASS,,0.7,0.4,0.2,115.5,,"0 Doctests, 0 rot (rc=0)",,logs/012_stress_doc__vector.log,,Doctests Release

@@ -755,3 +755,15 @@ Alle drei Stufen (`2000`, `10000`, `30000` Chunks) erreichten ihre Zieldokumente
 3. **TSan-Subprozess-Build (`chaos_writer`):** `chaos_power_cut` so anpassen, dass `target/`-Profile unter `-Zbuild-std` / TSan nicht am generierten Profilnamen (`b01ac59838ebdade`) scheitern.
 4. **Messumgebung für belastbare `competitive_kv`- & `storebench`-Entscheidungen:** Mindestens `>= 5` Wiederholungen ohne Swap-Paging (`swapoff` / mehr freier RAM) und mit `RLIMIT_MEMLOCK = unlimited` durchführen, sowie echte Embedding-Korpora für Hybrid- und Reranking-Validierung ergänzen.
 5. **`contextra-adapt`:** Unit-Tests in `crates/contextra-adapt/src/` ergänzen (aktuell `0` Tests).
+
+## 10. Wiederholungslauf nach den Store-Änderungen (Stand 2026-12-19)
+
+Der Nachtlauf wird mit denselben Profilen und Limits wie in Abschnitt 5 wiederholt (`python3 tools/ctx.py bench-nacht --profil laptop --compare-prev --max-hours 8`). Diese Tabelle nennt, was sich im Store seit dem Lauf vom 2026-12-17 geändert hat und woran der Wiederholungslauf es misst. Stand der Verifikation je Zeile steht in `crates/contextra-store/BACKLOG.md`; „Soll“ heißt: Code ist da, die Messung liefert der Nachtlauf.
+
+| Befund | Änderung | Messpunkt im Wiederholungslauf | Soll |
+|---|---|---|---|
+| `B-542` | FS-Tests unter Miri ausgewiesen (`ignore = "requires OS fsync"`), `proptest` ohne `getcwd`, Fixture per `include_bytes` | `miri__store__sb`, `miri__store__tb` (§7) | je < 180 s, 0 Fehler, ≥ 50 aktive Tests |
+| `B-547` | Löschreserve = `ERASE_RESERVE_MIN_*` je Profil (Standard 264 MiB statt 128 MiB); Micro-Checkpoint-Takt 1 000 Frames | Kaltstart 10k Chunks (§6.3), `disk_full_*` im Fault-Lauf | kein Unterschreiten von `INV-ENOSPC-1`; Kaltstart-Werte neu messen, keine Baseline anheben |
+| `B-55c` | Pending-Delete-Backoff hat einen Verbraucher (`retry_until_drained`, `LsmStorage::run_pending_delete_worker`); Test `erasure::pending::tests::retry_until_drained_*` | `store_fault_injection` (§5), `store` Stress | 0 rot, 0 flaky |
+
+Hinweis zur Messhygiene (§9.3 Punkt 4): Vor dem Lauf `python3 tools/ctx.py bench-doctor` ausführen und genug freien RAM sicherstellen (`tools/cc/iso.sh` startet unter 2 500 MiB nicht). Ein DEGRADED-Lauf ist keine Entscheidungsgrundlage und ändert keine Baseline.

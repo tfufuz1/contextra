@@ -905,6 +905,17 @@ impl StoreErasureKernel {
         self.pending.retry_backoff().await
     }
 
+    /// Arbeitet fehlgeschlagene Pending-Deletes mit exponentiellem Backoff ab (`B-55c`).
+    ///
+    /// # Fehler
+    /// Fehler beim Schreiben der Pending-Liste.
+    pub async fn pending_retry_until_drained(
+        &self,
+        stop: &tokio::sync::Notify,
+    ) -> Result<bool, ErasureError> {
+        self.pending.retry_until_drained(stop).await
+    }
+
     /// Registriert Version-Collapse-Einträge (A-1) durabel im Journal und RAM (§7.2).
     ///
     /// # Fehler

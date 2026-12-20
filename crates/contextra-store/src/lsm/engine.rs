@@ -229,6 +229,26 @@ impl LsmStorage {
         self.erasure.pending_retry_backoff().await
     }
 
+    /// Verbraucher des Pending-Delete-Backoffs (`B-55c`): wartet auf
+    /// [`Self::erasure_pending_delete_notify`] und arbeitet die Liste mit Backoff ab, bis
+    /// `stop` ausgelöst wird. Der Aufrufer (Engine) startet es als Hintergrundaufgabe.
+    ///
+    /// # Fehler
+    /// Fehler beim Schreiben der Pending-Liste beenden die Schleife.
+    pub async fn run_pending_delete_worker(
+        &self,
+        stop: Arc<tokio::sync::Notify>,
+    ) -> std::result::Result<(), contextra_types::ErasureError> {
+        let wake = self.erasure.pending_delete_notify();
+        loop {
+            self.erasure.pending_retry_until_drained(&stop).await?;
+            tokio::select! {
+                () = wake.notified() => {}
+                () = stop.notified() => return Ok(()),
+            }
+        }
+    }
+
     /// Liefert den Boot-Bericht des Erasure-Kernels.
     pub fn erasure_boot_report(&self) -> crate::erasure::BootReport {
         self.erasure_boot_report.clone()
