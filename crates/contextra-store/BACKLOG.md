@@ -166,15 +166,12 @@ Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungssch
 
 **Umsetzung.** (1) Quarantäne-Erstzeitpunkt dauerhaft ablegen (BootClock-fähig) oder konservativ beim Start neu setzen und dokumentieren. (2) `sync_dir` nach `remove_file` und Fehler fail-closed (`Quarantäne bleibt`, Zähler). (3) Eigene Ergebnisklasse „ersetzt, Sync offen“. (4) Exponentielles Backoff, Obergrenze. (5) Zähler im `OpenReport` (nur Ende anhängen). (6) Deskriptor nach `EIO` sofort vergiften. (7) Zwischenverzeichnisse bis zur Wurzel syncen, `parent_dir` normalisieren.
 
-**Stand 2026-12-20 (nach `B-55c`-Folgekorrekturen):** Zusätzlich geschlossen: Lost-Wakeup im `PendingDelete`-Worker (`retry_until_drained` wartet `retry_backoff()` vor erneutem Versuch, `drain_pending` weckt bei `had_error && retries < retry_limit`), `sync_dir` nach Startup-Cleanup/`.tmp`/toten SSTs und `orphan_stages` in `lsm/recovery.rs` (`sync_dir_failed_total`), `ReplacedSyncOpen` + `parent_dir` in `SstableBuilder::finish` und `Manifest::rollover`, `sync_dir` im Compaction-Fallback (`pending_delete == None`), sowie `wal_anchor`-Update im leeren `flush_inner`-Zweig. Tests `erasure::pending::tests::b55c_*` und `tests/fault/b55c_hardening.rs` grün. Rest: Worker-Start in `contextra-engine` (`B-55d`), `stop`-Signal beim Verlassen von `retry_until_drained`.
-
-**Stand 2026-12-19 (Code geprüft, nach `9c32d3ec9`).** Erledigt: Punkt 2 (`discard_quarantine` liefert `Err`, `scan_and_prune_quarantine` synct je Verzeichnis), Punkt 4 Mechanik (`pending.rs`: `backoff_ms` 100 ms…60 s, `retry_backoff()` über `ErasureLayer::pending_retry_backoff` und `LsmStorage::erasure_pending_retry_backoff`; Fehlerfall feuert kein `notify_one` mehr; `failed_parents`-Filter, Stopp nach `retry_limit`), Punkt 5/7 (`OpenReport::sync_dir_failed_total`, `parent_dir`/Zwischenverzeichnisse), Punkt 6 (`rollback_error` vergiftet außer bei `NoSpace`). **Offen für den nächsten Implementierer:**
-1. Punkt 3: eigene Ergebnisklasse „ersetzt, Sync offen“ statt Fehlertext in `real_fs.rs`.
-2. Punkt 1: Quarantäne-Erstzeitpunkt (`quarantine_first_seen`, `erasure/mod.rs`) dauerhaft ablegen oder konservativ beim Start neu setzen und dokumentieren.
-~~3. `tmpfs` nicht mehr als `Local` zulassen (heute nur Warnung); `SysFsClass::OverlayFs`/`VirtioFs` als eigene Klassen.~~ erledigt
-4. **Backoff hat keinen Verbraucher:** Im Workspace wartet niemand auf `erasure_pending_delete_notify()`. Ein Worker muss `retry_backoff()` abwarten (Clock/`tokio::time`, kein `std::time`-Zufall) und danach `drain_pending` erneut aufrufen, sonst bleibt der Retry untätig. Eigenen Eintrag in der Engine anlegen, falls der Worker dort lebt.
-5. Rote `CrashVfs`-Tests je Punkt (`--features fault-injection`); für das Backoff fehlt ein Test, der das Verhalten über mehrere Fehlversuche belegt (bisher nur die reine Funktion `backoff_ms`).
-Nicht gelaufen nach `9c32d3ec9`: voller Store-Test, `--test fault`, Loom, Miri, `gate.sh fast`.
+**Stand 2026-12-20 (nach `ead344c7c`).** Erledigt: alle 7 Punkte (`quarantine_first_seen` konservativ beim Start neu gesetzt + dokumentiert/getestet, `discard_quarantine` & `scan_and_prune_quarantine` `sync_dir` fail-closed, `ReplacedSyncOpen` in `real_fs`, `io_seam`, `SstableBuilder::finish` & `Manifest::rollover`, `PendingDelete` exponentielles Backoff + Lost-Wakeup behoben, `OpenReport::sync_dir_failed_total` inkl. Startup-Cleanup & `orphan_stages`, `io_seam::parent_dir`/Zwischenverzeichnisse, fsyncgate in `append_file.rs`, `sync_dir` im Compaction-Fallback, `wal_anchor`-Update im leeren `flush_inner`-Zweig, `tmpfs`/`overlayfs`/`virtiofs`-Klassen). **Offen für den nächsten Implementierer:**
+1. Worker-Start in `contextra-engine` (`B-55d`, `LsmStorage::run_pending_delete_worker` hat noch keinen Aufrufer).
+2. `stop`-Signal beim Verlassen von `retry_until_drained` (bei gleichzeitiger Nutzung von `Notify` für Backoff-Sleep und äußeres `select!` kann ein Permit verloren gehen — `CancellationToken`/`AtomicBool` erwägen).
+3. `StoreErasureKernel::seal` (`src/erasure/mod.rs:1465-1474`) hält `self.clock.read()` über blockierendes Verzeichnis-I/O in einer `async fn`.
+4. `quarantine_first_seen` nutzt weiter `clock.now_unix_nanos()` statt monotoner Boot-Uhr (`D-188`).
+5. `is_replaced_sync_open` hat im Produktionscode noch keinen auswertenden Aufrufer (nur `tests/fault/replaced_sync_open.rs`).
 
 **Roter Test zuerst.** Je Punkt ein `CrashVfs`-Test mit injiziertem `sync_dir`-Fehler (`--features fault-injection`).
 
@@ -213,6 +210,34 @@ Alles Folgende beschreibt den **alten Kern** (Format 8) und entfällt mit `B-537
 ### Übergabe aus `contextra-types` (`c49b6d543`, Zuständigkeit ST-A/`B-547`)
 
 - **Verifiziert (2026-12-20):** `segments::reserve_tests` (2/2 grün) und `tests/core/tmpfs_klasse.rs` (2/2 grün). Offen: profilabhängige Auswahl im Builder (`contextra`, kein Profilfeld) und in `lsm/recovery.rs` (`reserve.bytes() == 0`-Fallback nutzt weiter den Standardwert); Abweichungen der Konstanten an ST-A melden.
+
+## Übergabe Format-8-Fehlerbehebung (2026-12-20, lokal auf `main`, nicht gepusht)
+
+**Erledigte Commits (jeweils mit rotem Test vor dem Fix, nur `crates/contextra-store/`):**
+- `a0cc800cf` (`B-514`): fsyncgate (`AppendFile::truncate_durable` prüft/setzt `poisoned`, `ErrorKind::WriteZero` → `IoFault::WriteZero` mit sofortigem Poison), `Manifest::append_batch` vergiftet bei allen Nicht-`NoSpace`-`IoFault`-Fehlern, `LsmStorage::{health,ensure_open,close_once}` prüfen `manifest.is_poisoned()`. (Clippy-Nachzug `9b8e56027`.)
+- `ead344c7c` (`B-55c`): Lost-Wakeup in `PendingDelete`, `sync_dir` nach Startup-Cleanup / `orphan_stages` / Compaction-Fallback, `ReplacedSyncOpen` + `parent_dir` in `SstableBuilder::finish` & `Manifest::rollover`, `wal_anchor`-Update im leeren `flush_inner`-Zweig.
+- `9b94d7ec8` (`B-511`): `segment_merge::commit_window` erhält `CSG2`-Segment bei Manifest-Poison (`was_poisoned`-Guard), `FlushCommit::run` bildet `keep_artifacts` erst nach dem Commit aus dem durablen Manifest, alle SSTable-Namensgeneratoren (`flush_inner`, `CompactionEngine::generate_sst_path_excluding`, `erase_compact_tick`, `erase_wal_cut_inner`, `stage_collection`) überspringen `pending-delete.list`. (Test-Nachzug `c6e9fadde`: `test_flush_phase3_failure_retains_immutable_memtable_and_data` blockiert `sst-*.sst.tmp.{pid}` statt Zielpfad.)
+- `9a5bb4323` (`B-546`, `B-542`): `EINTR`- und Kurzread-Schleife (`pread_aligned_exact`) im `O_DIRECT`-Lesepfad; `#[cfg_attr(miri, ignore = "requires OS tempdir/read_dir")]` auf `engine/memory_only.rs::test_in_memory_store_zero_disk_io`.
+- `d3123e201`: `cargo fmt -p contextra-store`.
+
+**Grüne Gates (sequenziell mit `TMPDIR="$PWD/target/tmp" CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=1`, da `tools/cc/iso.sh` in der Sandbox mangels `systemd-run --user` blockiert war):**
+- `cargo fmt --all -- --check`: exit 0
+- `docs_consistency.py` (0 Befunde), `check_no_global_faults.py` (0 Verstöße), `erasure_gates.py` (405 Dateien, 0 Verstöße)
+- `cargo clippy -p contextra-store --all-targets --locked -- -D warnings`: exit 0
+- Zero-Panic `clippy --lib --bins --locked -- -F ...`: exit 0
+- `cargo test -p contextra-store --locked --lib`: 310/311 grün, 1 fehlgeschlagen (`test_flush_phase3_failure_retains_immutable_memtable_and_data`, danach in `c6e9fadde` 1/1 grün), 1 ignored
+- `cargo test -p contextra-store --locked --features fault-injection --test fault`: 29/29 grün
+- `cargo test -p contextra-store --locked --test core`: 408/408 grün (7 ignored)
+- `RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_gate`: 3/3 grün *(2 vorbestehende `unused_imports`-Warnings in `src/io_seam.rs:12-13` unter `contextra_loom`)*
+- `cargo test -p contextra-arch-tests --locked`: 57/57 grün (1 ignored: `v0_red_d94_kein_u64_max_in_seq_pfad`)
+
+**Offen für die nächsten Implementierer:**
+- **Format-8-Grenze (`B-500`):** `CatalogState::encode` schreibt `Purged`-`DocKey` im `ACT7`-Snapshot; `erasure/journal.rs` speichert `KeyPattern::Exact` unverschlüsselt → erst mit Formatbruch (`B-535`).
+- **Werkzeuge fehlen (`B-528`):** `lazyfs` und `replay-log` auf diesem Host nicht installiert; echte LazyFS-/`dm-log-writes`-Läufe ungeprüft.
+- **Messungen offen:** `B-542` Miri SB/TB `< 180 s` (`bench_verify --suite miri`), `B-546` Hardware-Entscheidung `EXP-3`/`M5`, `B-539` / `B-40` (AB-1…AB-6, `p6_full_*`, 20×-Wiederholung, 1-h-Fuzzer, ASan/TSan über alle 13 Store-Targets, `10 × 100.000` Dokumente, Hardware-WA `EXP-1`/`EXP-2`).
+- **Kleine Aufräumreste:** 2 `unused_imports`-Warnings in `src/io_seam.rs:12-13` unter `cfg(contextra_loom)`; `B-55c`-Reste oben (`stop`-Signal, `seal()`-Lock über I/O, `quarantine_first_seen`-BootClock, produktiver Aufrufer für `is_replaced_sync_open`).
+- **Fremd-Crates:** `B-55d` (Worker-Start) und `B-716` (Batch-Replay) in `contextra-engine`; `KvCursor`-Umstellung (`B-549`); profilabhängiger Builder (`erase_reserve_bytes`) in `contextra`.
+- **Hinweis `D-207` §1.5:** Zusätzlich zu den 2 früher geschlossenen `B-511`-Wegen wurden 3 weitere strukturelle Defektmechanismen im Zusammenspiel Manifest/SSTable/`CSG2`/`pending-delete.list` bestätigt und behoben (`9b94d7ec8`). Die Entscheidung Härten vs. Neubau trifft allein `B-539`.
 
 ## Übergabe WP-04 (Nachtmessung)
 
