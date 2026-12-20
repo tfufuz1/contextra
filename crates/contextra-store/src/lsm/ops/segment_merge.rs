@@ -252,12 +252,17 @@ pub(crate) async fn commit_window(
             })
             .collect();
         let entries = state.replace_artifacts_entries(artifacts);
+        let was_poisoned = deps.manifest.is_poisoned();
         let append_res = {
             let _catalog = deps.catalog_mutex.lock().await;
             deps.manifest.append_batch(&entries).await
         };
         if let Err(e) = append_res {
-            remove_best_effort(&deps.io, &final_path, "uncommitted Segment").await;
+            // B-511: Vergiftete `append_batch`-Fehler können das Segment bereits durabel
+            // im Manifest referenziert haben; wie `OutputGuard::commit_via` erhalten.
+            if was_poisoned || !deps.manifest.is_poisoned() {
+                remove_best_effort(&deps.io, &final_path, "uncommitted Segment").await;
+            }
             return Err(e);
         }
         Ok(true)

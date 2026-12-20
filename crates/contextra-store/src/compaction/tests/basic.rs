@@ -1141,6 +1141,66 @@ fn test_generate_sst_path_uniqueness() {
 }
 
 #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
+#[test]
+fn b511_sstable_name_generator_skips_pending_delete_entries() {
+    let tmp = TempDir::new().expect("temp dir");
+    let engine = CompactionEngine::new(
+        CompactionConfig::default(),
+        Arc::new(SnapshotRegistry::new()),
+        create_block_cache(1),
+        None,
+        Arc::new(contextra_ports::ResourceTracker::new(
+            contextra_ports::ResourceBudget {
+                memory_limit: 1024 * 1024,
+            },
+        )),
+        None,
+    );
+    let first = engine.generate_sst_path(tmp.path()).expect("first");
+    let first_name = first
+        .file_name()
+        .and_then(|n| n.to_str())
+        .expect("file name")
+        .to_owned();
+    let mut excluded = std::collections::BTreeSet::new();
+    // Alle nächsten Kandidaten aus dem direkten Fenster sperren und prüfen,
+    // dass `generate_sst_path_excluding` keinen gesperrten Namen vergibt.
+    excluded.insert(first_name);
+    let probe = engine
+        .generate_sst_path_excluding(tmp.path(), &excluded)
+        .expect("probe");
+    let probe_name = probe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .expect("probe name");
+    assert!(
+        !excluded.contains(probe_name),
+        "B-511: gesperrter Pending-Delete-Name wurde erneut vergeben: {probe_name}"
+    );
+    // Nächsten erwarteten Kandidaten aus dem Dateinamen ableiten (`seq + 1`, `cnt + 1`) und sperren.
+    let stripped = probe_name
+        .strip_prefix("sst-compact-")
+        .and_then(|s| s.strip_suffix(".sst"))
+        .expect("format");
+    let (seq_s, cnt_s) = stripped.split_once('-').expect("dash");
+    let next_seq = seq_s.parse::<u64>().expect("seq").saturating_add(1);
+    let next_cnt = cnt_s.parse::<u64>().expect("cnt").saturating_add(1);
+    let blocked_name = format!("sst-compact-{:020}-{:04}.sst", next_seq, next_cnt % 10000);
+    excluded.insert(blocked_name.clone());
+    let chosen = engine
+        .generate_sst_path_excluding(tmp.path(), &excluded)
+        .expect("chosen");
+    let chosen_name = chosen
+        .file_name()
+        .and_then(|n| n.to_str())
+        .expect("chosen name");
+    assert_ne!(
+        chosen_name, blocked_name,
+        "B-511: explizit in excluded gesetzter nächster Kandidat muss übersprungen werden"
+    );
+}
+
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
 async fn test_compact_all_and_compact_range_neutral_maintenance() {
     let tmp = TempDir::new().expect("temp dir");

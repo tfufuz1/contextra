@@ -632,3 +632,90 @@ async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
     assert_all_manifest_segments_exist(&store, dir.path()).await;
     store.close().await.unwrap();
 }
+
+/// B-511: Wenn `manifest.append_batch` während `commit_window` das Manifest vergiftet
+/// (z. B. `sync_data`-Fehler nach geschriebenem Frame), darf das umbenannte Segment
+/// nicht per `remove_best_effort` gelöscht werden — sonst scheitert das nächste `open()`.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
+#[cfg(feature = "fault-injection")]
+#[tokio::test]
+async fn b511_commit_window_preserves_segment_on_manifest_poison() {
+    use contextra_ports::Vfs;
+    use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+
+    let tmp = TempDir::new().unwrap();
+    let data_dir = tmp.path();
+    let vfs = CrashVfs::new(CrashSeed(5110));
+    vfs.create_dir_all(data_dir).unwrap();
+    vfs.sync_dir(std::path::Path::new("/")).unwrap();
+
+    let cfg = LsmConfig {
+        path: data_dir.to_path_buf(),
+        env: crate::io_seam::StoreEnv::with_io(crate::io_seam::StoreIo::new(Arc::new(vfs.clone()))),
+        allow_volatile_fs: true,
+        ..Default::default()
+    };
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(MiniApplier::default()))
+        .await
+        .unwrap();
+    store.set_segment_merge_paused(true);
+    setup_collection(&store).await;
+    for slot in 0..=(MAX_SEGMENT_CHAIN as u32 + 1) {
+        put_slot(&store, slot).await;
+        store.force_flush().await.unwrap();
+    }
+
+    let deps = &store.flush_ctx.deps;
+    let snap = deps.manifest.state_snapshot().await;
+    let segments = &snap.latest_artifacts().segments;
+    let window = pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
+        .expect("Merge-Fenster");
+    let inputs: Vec<_> = window
+        .iter()
+        .filter_map(|&i| segments.get(i).cloned())
+        .collect();
+    let merged = merge_window(
+        &deps.io,
+        &deps.data_dir,
+        snap.artifacts_seq().as_u64(),
+        0,
+        deps.key_manager.as_deref(),
+        &inputs,
+    )
+    .await
+    .unwrap();
+    drop(snap);
+
+    let before_files: std::collections::BTreeSet<_> = deps
+        .io
+        .read_dir(data_dir)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "csg"))
+        .collect();
+
+    // Schreibvorgang auf MANIFEST vergiften, nachdem das neue Segment umbenannt wurde.
+    vfs.fail_write(&data_dir.join("MANIFEST"), 0, ErrKind::Io);
+
+    let res = commit_window(&store.flush_ctx, &inputs, merged).await;
+    assert!(res.is_err(), "commit_window muss bei Manifest-EIO scheitern");
+    assert!(
+        deps.manifest.is_poisoned(),
+        "Manifest muss nach EIO vergiftet sein"
+    );
+
+    let after_files: std::collections::BTreeSet<_> = deps
+        .io
+        .read_dir(data_dir)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "csg"))
+        .collect();
+    let added: Vec<_> = after_files.difference(&before_files).collect();
+    assert!(
+        !added.is_empty(),
+        "B-511: neues CSG2-Segment wurde nach Manifest-Poison gelöscht"
+    );
+}

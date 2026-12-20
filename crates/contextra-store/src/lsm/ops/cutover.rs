@@ -179,11 +179,15 @@ impl LsmStorage {
         let sst = if moves.is_empty() {
             None
         } else {
-            let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-            let path = deps.data_dir.join(format!(
-                "sst-{snapshot_seq:020}-{:06}.stage.sst",
-                count % 1_000_000
-            ));
+            let pending_names = self.flush_ctx.erasure.pending_ref().snapshot_entries().await;
+            let path = loop {
+                let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
+                let name = format!("sst-{snapshot_seq:020}-{:06}.stage.sst", count % 1_000_000);
+                let candidate = deps.data_dir.join(&name);
+                if !pending_names.contains(&name) && !deps.io.exists(&candidate).await? {
+                    break candidate;
+                }
+            };
             let mut builder = SstableBuilder::create_with_vfs(
                 &path,
                 deps.key_manager.clone(),

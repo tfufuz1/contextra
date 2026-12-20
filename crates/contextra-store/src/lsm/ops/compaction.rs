@@ -133,12 +133,25 @@ async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
             return Ok(());
         }
 
-        let count = storage.segment_counter.fetch_add(1, Ordering::Relaxed);
-        let sst_path = storage.data_dir.join(format!(
-            "sst-{:020}-{:06}.sst",
-            cut_seq.as_u64(),
-            count % 1_000_000
-        ));
+        let pending_names = ctx.erasure.pending_ref().snapshot_entries().await;
+        let sst_path = {
+            const MAX_NAME_PROBES: usize = 10_000;
+            let mut chosen = None;
+            for _ in 0..MAX_NAME_PROBES {
+                let count = storage.segment_counter.fetch_add(1, Ordering::Relaxed);
+                let name = format!("sst-{:020}-{:06}.sst", cut_seq.as_u64(), count % 1_000_000);
+                let candidate = storage.data_dir.join(&name);
+                if !pending_names.contains(&name) && !storage.io.exists(&candidate).await? {
+                    chosen = Some(candidate);
+                    break;
+                }
+            }
+            chosen.ok_or_else(|| {
+                ContextraError::invalid_input(
+                    "no free flush SSTable name found within the probe budget",
+                )
+            })?
+        };
 
         let phase3_res: Result<()> = build_and_commit_flush_sstable(
             ctx,
@@ -626,7 +639,6 @@ async fn build_and_commit_flush_sstable(
     )
     .await?;
 
-    let keep_artifacts = derived_artifact_names(&artifacts);
     let manifest_entries = vec![
         crate::manifest::ManifestEntry::Add {
             path: sst_path.clone(),
@@ -658,7 +670,6 @@ async fn build_and_commit_flush_sstable(
         budget: Arc::clone(&storage.budget),
         budget_ledger: Arc::clone(storage.pipeline.budget()),
         to_flush,
-        keep_artifacts,
     };
 
     let bytes_freed = storage
@@ -793,7 +804,6 @@ async fn cleanup_obsolete_artifacts(
 struct FlushCommit {
     io: crate::io_seam::StoreIo,
     data_dir: PathBuf,
-    keep_artifacts: std::collections::BTreeSet<String>,
     _flush_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
     catalog_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
     manifest: Arc<crate::manifest::Manifest>,
@@ -833,13 +843,18 @@ impl FlushCommit {
         drop(state);
         drop(self.catalog_lock);
 
+        // B-511: Keep-Set erst aus dem durablen Nach-Commit-Manifest ableiten, damit bei leerem
+        // `FusedFlushArtifacts` übernommene Live-Artefakte nie in `pending-delete.list` landen.
+        let keep_artifacts =
+            derived_artifact_names(self.manifest.state_snapshot().await.latest_artifacts());
+
         cleanup_sealed_wals(&self.sealed_wal_paths, &self.pending_delete).await;
         // Der Flush ist bereits durabel; ein Aufräumfehler darf ihn nicht als
         // fehlgeschlagen melden. Liegengebliebenes räumt der nächste Flush ab.
         if let Err(e) = cleanup_obsolete_artifacts(
             &self.io,
             &self.data_dir,
-            &self.keep_artifacts,
+            &keep_artifacts,
             self.wal_anchor_next.0,
             &self.pending_delete,
         )

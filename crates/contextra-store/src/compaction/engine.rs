@@ -559,7 +559,11 @@ impl CompactionEngine {
 
         // Perform the merge
         let min_snapshot_seq = self.snapshot_registry.min_active_seqno();
-        let output_path = self.generate_sst_path(data_path)?;
+        let excluded = match self.pending_delete {
+            Some(ref pending) => pending.snapshot_entries().await,
+            None => std::collections::BTreeSet::new(),
+        };
+        let output_path = self.generate_sst_path_excluding(data_path, &excluded)?;
         // Hard guard (F-04): the output must never be one of the inputs. Otherwise the
         // merge overwrites its own input, and the old-path cleanup later deletes the output.
         if input_ssts
@@ -1112,6 +1116,17 @@ impl CompactionEngine {
     /// skipped (never overwritten): each probe consumes one counter value, so the scan
     /// is amortised over the process lifetime (F-04).
     pub fn generate_sst_path(&self, data_path: &std::path::Path) -> Result<PathBuf> {
+        let excluded = std::collections::BTreeSet::new();
+        self.generate_sst_path_excluding(data_path, &excluded)
+    }
+
+    /// Wie [`Self::generate_sst_path`], überspringt zusätzlich alle in `excluded`
+    /// genannten Dateinamen (z. B. aus `pending-delete.list`, `B-511`).
+    pub(crate) fn generate_sst_path_excluding(
+        &self,
+        data_path: &std::path::Path,
+        excluded: &std::collections::BTreeSet<String>,
+    ) -> Result<PathBuf> {
         // Bounded: a directory that answers "exists" for every candidate must not hang compaction.
         const MAX_NAME_PROBES: usize = 10_000;
         for _ in 0..MAX_NAME_PROBES {
@@ -1119,10 +1134,13 @@ impl CompactionEngine {
             let count = self
                 .compaction_counter
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let candidate =
-                data_path.join(format!("sst-compact-{:020}-{:04}.sst", seq, count % 10000));
+            let name = format!("sst-compact-{:020}-{:04}.sst", seq, count % 10000);
+            let candidate = data_path.join(&name);
             let uuid_sidecar = PathBuf::from(format!("{}.uuid", candidate.display()));
-            if !self.vfs.exists(&candidate)? && !self.vfs.exists(&uuid_sidecar)? {
+            if !excluded.contains(&name)
+                && !self.vfs.exists(&candidate)?
+                && !self.vfs.exists(&uuid_sidecar)?
+            {
                 return Ok(candidate);
             }
         }

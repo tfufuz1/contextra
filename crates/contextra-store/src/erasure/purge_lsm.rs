@@ -280,15 +280,17 @@ pub(crate) async fn erase_compact_tick(
             // Der Ersatzname trägt die Purge-Folge nicht weiter (sonst wächst er je Durchlauf
             // um ~18 Bytes bis `ENAMETOOLONG`, scale-100k Erase). Kollisionen nach einem
             // Neustart (Zähler beginnt bei 0) werden durch Weiterzählen vermieden.
+            let pending_names = pending.snapshot_entries().await;
             let final_path = loop {
                 let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
                 let name = erase_replacement_name(&old_name, count);
                 let path = deps.data_dir.join(&name);
-                if !deps
-                    .io
-                    .exists(&path)
-                    .await
-                    .map_err(|e| ErasureError::Io(e.to_string()))?
+                if !pending_names.contains(&name)
+                    && !deps
+                        .io
+                        .exists(&path)
+                        .await
+                        .map_err(|e| ErasureError::Io(e.to_string()))?
                 {
                     break path;
                 }
@@ -512,12 +514,25 @@ async fn erase_wal_cut_inner(
             }
 
             if !key_map.is_empty() {
-                let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-                let sst_path = deps.data_dir.join(format!(
-                    "sst-{:020}-{:06}.sst",
-                    barrier.cut_seq.as_u64(),
-                    count % 1_000_000
-                ));
+                let pending_names = pending.snapshot_entries().await;
+                let sst_path = loop {
+                    let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
+                    let name = format!(
+                        "sst-{:020}-{:06}.sst",
+                        barrier.cut_seq.as_u64(),
+                        count % 1_000_000
+                    );
+                    let path = deps.data_dir.join(&name);
+                    if !pending_names.contains(&name)
+                        && !deps
+                            .io
+                            .exists(&path)
+                            .await
+                            .map_err(|e| ErasureError::Io(e.to_string()))?
+                    {
+                        break path;
+                    }
+                };
 
                 let mut builder = SstableBuilder::create_with_vfs(
                     &sst_path,
