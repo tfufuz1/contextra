@@ -1,11 +1,11 @@
 <img width="3168" height="1344" alt="CONTEXTRA Banner" src="https://github.com/user-attachments/assets/443fa9d1-7b8f-4ffe-aa61-46e85f5a414a" />
 
 <p align="center"><b>CONTEXTRA</b></p>
-<p align="center"><i>Lokale, eingebettete Dual-Purpose-Wissens-, Retrieval- und Physical-AI-Gedächtnis-Engine in Rust: deutsche Volltextsuche, SQ8/HNSW/ACORN-Vektoren, crash-sichere Datenhaltung und verifizierbares physisches Löschen auf einem gehärteten Kern.</i></p>
+<p align="center"><i>Lokale, eingebettete Dual-Purpose-Wissens-, Retrieval- und Physical-AI-Gedächtnis-Engine in Rust: deutsche Volltextsuche, SQ8/HNSW/ACORN-Vektoren, gegen Prozessabsturz und Fehlerinjektion geprüfte Datenhaltung und verifizierbares physisches Löschen.</i></p>
 
 ---
 
-> **Projektstand (Stand 2026-12-17, `HEAD 43d8590ab`):** CONTEXTRA befindet sich in aktiver Entwicklung vor Version 1.0. Die verbindliche Master-Spezifikation steht in [`docs/SPEC.md`](docs/SPEC.md) (v10.0), das Entscheidungsregister in [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 20), die priorisierte Arbeitsliste in [`BACKLOG.md`](BACKLOG.md) und die automatisch generierte Crate-Karte in [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md). Nachfolgend wird strikt zwischen **Ist-Stand im Code** und **Soll / Ziel (1.0 / 1.1 / 1.2)** getrennt.
+> **Projektstand (Stand 2026-12-20):** CONTEXTRA befindet sich in aktiver Entwicklung vor Version 1.0. Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`). <!-- claim:C-01 --> Die verbindliche Master-Spezifikation steht in [`docs/SPEC.md`](docs/SPEC.md), das Entscheidungsregister in [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md), externe Aussagen und Kennzahlen in [`docs/CLAIMS.md`](docs/CLAIMS.md), die priorisierte Arbeitsliste in [`BACKLOG.md`](BACKLOG.md) und die automatisch generierte Crate-Karte in [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md). Nachfolgend wird strikt zwischen **Ist-Stand im Code** und **Soll / Ziel (1.0 / 1.1 / 1.2)** getrennt.
 
 ---
 
@@ -19,19 +19,19 @@ Kernmerkmale:
 - **Vollständig lokal & offline (`INV-EGRESS-1`):** Keine Cloud-Pflicht, kein offener Netzwerk-Port im Kern.
 - **Deutsche & mehrsprachige Volltextsuche (`contextra-text`):** BM25 + Block-Max-WAND + `search_stoppable` mit deutschem Analyzer (`ß`→`ss`, Umlaute, Komposita-Zerlegung) und optionalem Feature `domain-vocabs`.
 - **Vektorsuche (`contextra-vector`, `contextra-simd`, `contextra-infer-http`):** Flat/SQ8, HNSW und ACORN; lokale Embeddings (z. B. Ollama) optional, ohne Embedder arbeitet BM25-only degradiert weiter.
-- **Crash-sichere Persistenz (`contextra-store`):** Eigener Speicher mit atomaren Commits und Fehlerinjektions-Tests. **Ist:** LSM mit `MFW5`-WAL und `CSG2`-Segmenten (`STORE_FORMAT = 8`). **Als Nächstes:** vollständige Abnahme dieses Kerns; davon hängt ab, ob er gehärtet oder neu gebaut wird ([`D-207`](docs/entscheidungen/D-207-store-kern.md)).
+- **Gegen Prozessabsturz und Fehlerinjektion geprüfte Persistenz (`contextra-store`):** Eigener Speicher mit atomaren Commits und Fehlerinjektions-Tests (`C-01`, `C-06`). **Ist:** LSM mit `MFW5`-WAL und `CSG2`-Segmenten (`STORE_FORMAT = 8`). **Als Nächstes:** vollständige Abnahme dieses Kerns; davon hängt ab, ob er gehärtet oder neu gebaut wird ([`D-207`](docs/entscheidungen/D-207-store-kern.md)).
 - **Verifizierbares Löschen & EU-Compliance:** Physische Entfernung aus aktiven Dateien im `data_dir`, `contextra verify-erased`, Subject-DEK-`CryptoShred` und Ed25519-`DeletionProof` (Soll 1.0) innerhalb einer klar dokumentierten Garantiegrenze.
 
 ---
 
 ## Ist-Stand im Code (Verifiziert / Statisch geprüft)
 
-- **Rust-Bibliothek (`crates/contextra`):** Öffentliche Fassade (`Contextra`, `ContextraBuilder`, `open`, `ingest_path`, `search_text`, `recall`, `compact`, `compact_now`, `delete_source`, `purge`, `change_passphrase`, `doctor`, `close`, `verify_erased`, `wal_inspect`, `wal_repair`; begrenzt auf ≤ 20 Methoden per `I-FAS-2`). Baut mit Default-Features und mit `--no-default-features`.
+- **Rust-Bibliothek (`crates/contextra`):** Öffentliche Fassade (`Contextra`, `ContextraBuilder`, `open`, `ingest_path`, `search_text`, `recall`, `compact`, `compact_now`, `delete_source`, `purge`, `change_passphrase`, `doctor`, `close`, `verify_erased`, `wal_inspect`, `wal_repair`; begrenzt auf ≤ 20 Methoden per `I-FAS-2`, `C-02`). Baut mit Default-Features und mit `--no-default-features`.
 - **CLI-Binary (`contextra` aus `crates/contextra-cli`):** `ingest`, `search`, `delete`, `verify-erased`, `doctor`, `wal inspect`, `mcp`, `--help`, `--version`.
-- **Stdio-MCP-Server (`crates/contextra-mcp`):** 14 registrierte Tools in drei Rechte-Stufen (Standard: nur Lesen; `--allow-write`: Schreiben/Retire/Compact; `--allow-erase` + `confirm: true`: physisches `contextra_erase`).
+- **Stdio-MCP-Server (`crates/contextra-mcp`):** 14 registrierte Tools in drei Rechte-Stufen (`C-03`; Standard: nur Lesen; `--allow-write`: Schreiben/Retire/Compact; `--allow-erase` + `confirm: true`: physisches `contextra_erase`).
 - **Ingest (`crates/contextra-ingest`):** Einziger Chunker; `fmt-text` Default, Office-/E-Mail-Parser optional.
-- **Bekannte Grenzen des heutigen Speicherkerns:** 100.000 Dokumente überschreiten das RAM-Budget, der Kaltstart liest den ganzen Bestand, und nach einem Absturz kann in seltenen Fällen das Öffnen fehlschlagen. Der neue Kern behebt das, ist aber noch nicht begonnen.
-- **Vorbereitete Physical-AI- & Graph-Bausteine im Workspace:** `DeploymentProfile`, `SearchBudget`, `DegradedSignal`, `DecayFunction`, `DetMap` (`contextra-types`), `BootClock`/`DeadlineTimer` (`contextra-ports`/`contextra-sys`), `ACORN`/`SQ8` (`contextra-vector`), `search_stoppable` (`contextra-text`), `contextra-graph` (10.545 LOC, entkoppelt) und `contextra-checkpoint` (ruht bis `E-9`).
+- **Bekannte Grenzen des heutigen Speicherkerns:** Verhalten bei 100.000 Dokumenten (RSS, Öffnungszeit, `B-511`) ist am HEAD noch nicht als Gate verifiziert (`C-04`). Nach einem Absturz kann in seltenen Fällen das Öffnen fehlschlagen (`B-511`). Ob der Kern gehärtet oder neu gebaut wird, entscheidet die Abnahme `B-539` nach [`D-207`](docs/entscheidungen/D-207-store-kern.md) (`C-01`).
+- **Vorbereitete Physical-AI-Bausteine im Workspace:** `DeploymentProfile`, `SearchBudget`, `DegradedSignal`, `DecayFunction`, `DetMap` (`contextra-types`), `BootClock`/`DeadlineTimer` (`contextra-ports`/`contextra-sys`), `ACORN`/`SQ8` (`contextra-vector`), `search_stoppable` (`contextra-text`). (`contextra-graph`, `contextra-adapt` und `contextra-checkpoint` wurden per Tag `archive/graph-adapt-checkpoint-20261221` archiviert und aus dem Workspace entfernt.)
 
 ### Schnellstart (Build & Tests)
 

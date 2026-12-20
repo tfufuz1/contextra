@@ -1,3 +1,5 @@
+> **Veraltet (Stand 2026-12-20):** Überholt/ungeprüft — Zahlen (u. a. 1.064 MiB aus Commit 6e6cd1f) gelten nicht als aktueller Stand; maßgeblich sind `docs/CLAIMS.md` und `D-207`.
+
 # Entscheidungsreife Lösungsarchitektur für Contextra (Commit 6e6cd1f)
 
 ## 1. Executive Summary

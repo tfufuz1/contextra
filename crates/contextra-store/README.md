@@ -2,7 +2,7 @@
 
 > Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md) §5, [`D-207`](../../docs/entscheidungen/D-207-store-kern.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](BACKLOG.md).
 
-Eingebetteter, crash-sicherer Speicher (Ring 1, Klasse B, `#![forbid(unsafe_code)]`).
+Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`). (Ring 1, Klasse B, `#![forbid(unsafe_code)]`, `C-01` in [`docs/CLAIMS.md`](../../docs/CLAIMS.md)).
 
 ## Zwei Kerne, ein Crate
 

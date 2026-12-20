@@ -266,6 +266,55 @@ def check_k11_vertraege(ctx: Ctx) -> None:
                     )
 
 
+def check_k12_claims(ctx: Ctx) -> None:
+    """K12: Claims-as-Code (`WP-J`) — Register, Store-Status-Satz und Kennzahlen in README.md."""
+    claims_rel = "docs/CLAIMS.md"
+    claims_path = ctx.root / claims_rel
+    if not claims_path.exists():
+        ctx.err("K12", claims_rel, "Claims-Register docs/CLAIMS.md fehlt")
+        return
+
+    claim_ids: set[str] = set()
+    row_re = re.compile(r"^\|\s*`(C-\d+)`\s*\|[^|]+\|[^|]+\|\s*([VSHU])\s*\|")
+    for line in claims_path.read_text(encoding="utf-8").splitlines():
+        if m := row_re.match(line):
+            claim_ids.add(m.group(1))
+    if not claim_ids:
+        ctx.err("K12", claims_rel, "Keine gültigen Claim-Zeilen (`C-<n>` mit Klasse V/S/H/U) gefunden")
+
+    status_phrases = ("Format 8", "Prozessabsturz", "Fehlerinjektion", "Stromausfall-Festigkeit", "B-539")
+    status_targets = (
+        "README.md",
+        "crates/contextra-store/README.md",
+        "docs/entscheidungen/D-207-store-kern.md",
+    )
+    for rel in status_targets:
+        p = ctx.root / rel
+        if not p.exists():
+            continue
+        text = p.read_text(encoding="utf-8")
+        missing = [ph for ph in status_phrases if ph not in text]
+        if missing:
+            ctx.err("K12", rel, f"Store-Status-Satz unvollständig (fehlt: {', '.join(missing)})")
+
+    readme_path = ctx.root / "README.md"
+    if readme_path.exists():
+        metric_re = re.compile(r"\b\d[\d.,]*\s*(?:MiB|ms|Docs/s|LOC)\b")
+        claim_ref_re = re.compile(r"\b(C-\d+)\b")
+        in_code = False
+        for lineno, line in enumerate(readme_path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.strip().startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code or "STORE_FORMAT = 8" in line:
+                continue
+            if metric_re.search(line):
+                refs = claim_ref_re.findall(line)
+                valid_refs = [r for r in refs if r in claim_ids]
+                if not valid_refs:
+                    ctx.err("K12", f"README.md:{lineno}", "Leistungs-/Größenkennzahl ohne gültige Claim-ID (C-<n>)")
+
+
 def run_all(root: Path, skip_cargo: bool = False) -> list[str]:
     ctx = Ctx(root)
     check_k1_ids(ctx)
@@ -278,22 +327,39 @@ def run_all(root: Path, skip_cargo: bool = False) -> list[str]:
     check_k8_store_format(ctx)
     check_k9_retired_refs(ctx)
     check_k11_vertraege(ctx)
+    check_k12_claims(ctx)
     for msg in backlog.check(root):
         ctx.err("K10", "Backlog", msg)
     return ctx.errors
 
 
 def self_test() -> int:
+    status_satz = (
+        "Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; "
+        "Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten "
+        "sind noch nicht nachgewiesen (Abnahme `B-539`)."
+    )
+
     def make_clean(base: Path) -> None:
         (base / "docs/entscheidungen").mkdir(parents=True)
         (base / "docs/entscheidungen/01.md").write_text("### D-01 Test\n", encoding="utf-8")
+        (base / "docs/entscheidungen/D-207-store-kern.md").write_text(
+            f"# D-207\n{status_satz}\n", encoding="utf-8"
+        )
+        (base / "docs/CLAIMS.md").write_text(
+            "| Claim-ID | Aussage | Evidenz-ID | Klasse | Ablaufdatum |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| `C-01` | Store-Status | `B-539` | V | 2027-03-05 |\n",
+            encoding="utf-8",
+        )
         (base / "docs/SPEC.md").write_text("# SPEC\nSiehe `D-01` und `BACKLOG.md`.\n", encoding="utf-8")
         (base / "docs/ENTSCHEIDUNGEN.md").write_text("# Register\n", encoding="utf-8")
         (base / "docs/WORKSPACE_MAP.md").write_text("# Map\n", encoding="utf-8")
         (base / "BACKLOG.md").write_text("# Backlog\n", encoding="utf-8")
         (base / "CLAUDE.md").write_text("# CLAUDE\n", encoding="utf-8")
-        (base / "README.md").write_text("# README\n", encoding="utf-8")
+        (base / "README.md").write_text(f"# README\n{status_satz}\n", encoding="utf-8")
         (base / "crates/contextra-store/src/manifest").mkdir(parents=True)
+        (base / "crates/contextra-store/README.md").write_text(f"# Store\n{status_satz}\n", encoding="utf-8")
         (base / "crates/contextra-store/src/manifest/core.rs").write_text(
             "pub const STORE_FORMAT: u32 = 8;\n", encoding="utf-8"
         )
@@ -332,6 +398,10 @@ def self_test() -> int:
             ("K10", lambda r: (r / "BACKLOG.md").write_text(row("B-1") + row("B-1"), encoding="utf-8")),
             ("K10", lambda r: (r / "BACKLOG.md").write_text(
                 row("B-1", "`B-2`") + row("B-2", "`B-1`"), encoding="utf-8")),
+            ("K12", lambda r: (r / "README.md").write_text("# README ohne Status\n", encoding="utf-8")),
+            ("K12", lambda r: (r / "README.md").write_text(
+                f"# README\n{status_satz}\nBraucht nur 94,1 MiB RAM.\n", encoding="utf-8"
+            )),
         ]
         for nr, (code, mutate) in enumerate(probes):
             d = Path(td) / f"probe_{nr}_{code}"
