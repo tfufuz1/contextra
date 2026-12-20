@@ -49,7 +49,7 @@ Contextra ist eine **eingebettete, crash-sichere, budgetgebundene Wissens-, Retr
 1. **Crash-sicher:** Jeder Commit ist genau ein atomarer Log-Frame mit monotoner `CommitSeq` (`INV-COMMIT-1`). Nach Stromausfall startet der Store konsistent (`INV-RECOVER-1`).
 2. **Budgetgebunden:** RAM (`max_ram_mb`), CPU-Fristen, Flash-Schreibvolumen (`WA`, TBW) und I/O-Bandbreite sind hart begrenzt.
 3. **Nie im Regelkreis (`INV-ROB-1`):** Contextra steuert keine Aktoren und liegt niemals im Pfad einer Sicherheitsfunktion.
-4. **Erklärbar & deterministisch:** Jedes Ergebnis trägt Herkunft, Zeit, Vertrauensstufe und Signal-Provenienz; gleiche Eingabe + Zustand + Seed liefern bytegleiche Ergebnisse.
+4. **Erklärbar & deterministisch:** Jedes Ergebnis trägt Herkunft, Zeit, Vertrauensstufe und Signal-Provenienz; gleiche Eingabe + Zustand + Seed liefern bytegleiche **Rankings über den kanonischen Pfad** (`i32`-Akkumulation im SQ8-Bulk-Scan + feste, FMA-freie 8-Bahn-`f64`-Reduktion im Top-`3·k`-Rescoring, Tie-Break `(distance.total_cmp, slot)`). Die schnellen `f32`-SIMD-Distanzkernel selbst sind **nicht** Teil der Bitgleichheitszusage (`D-208`).
 5. **Nachweisbar löschbar:** Physische Entfernung aus aktiven Dateien in `data_dir` plus Subject-DEK-`CryptoShred` und extern prüfbarer Ed25519-`DeletionProof` innerhalb der klar dokumentierten Garantiegrenze (§9.2).
 6. **Offline (`INV-EGRESS-1`):** Kein Netzwerkport im Kern, keine Cloud-Pflicht, kein Cloud-Egress-Pfad im gesamten Kern und Robotikprofil.
 
