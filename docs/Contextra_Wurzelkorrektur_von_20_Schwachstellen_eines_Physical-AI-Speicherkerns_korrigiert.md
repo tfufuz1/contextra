@@ -1,8 +1,10 @@
 # Contextra: Wurzelkorrektur von 20 Schwachstellen eines Physical-AI-Speicherkerns
 
+> **Korrekturstand (Prüfung am 2026-12-20 gegen `tfufuz1/contextra`, HEAD `9ffe4f13b`):** Behauptungen, die im aktuellen Code, in der Git-Historie oder im repo-eigenen Statusregister `docs/entscheidungen/D-208-…` widerlegt sind, wurden ersetzt. Befunde, die weiter bestehen, bleiben stehen und sind mit Status und Beleg (Datei:Zeile bzw. Commit) versehen. Die Statuslabels lauten **Behoben**, **Teilbehoben**, **Offen**. Nicht erneut ausgeführt wurden Tests, Benchmarks und Hardwaremessungen (R0/R1/R2); Messzahlen gelten als historische Messwerte des Messstands `f9e595156`.
+
 ## 1. Executive Summary
 
-Die quellenbasierte Code-Auditierung von Contextra (HEAD `96cf9c860`, Messlauf `bench-20261217T164344Z-f9e595156` auf Format 8) und der Abgleich mit dem Stand der Systemforschung korrigieren das ursprüngliche Fehlerbild grundlegend. Fünf prominente Fehlschläge — die gemeldete Write Amplification von `38,78×` (P01), die Einzel-Commit-Latenz von `7,34 ms` in `wal_bench` (P03), der ASan-RSS-Spike von `+83,2 MiB` (P07), der `dot`-Proptest bei `n = 385` (P11) sowie der `7–13×`-NaN-Validierungs-Overhead (P12) — sind ganz oder überwiegend **Mess-, Benchmark- oder Test-Orakel-Artefakte**. Gleichzeitig legt die direkte Code-Prüfung **echte strukturelle Defekte** offen, die das Dossier teils fehlverortet oder unterschätzt hat: ein nicht-atomares Cutover-Fenster in `build_scope`/`explain` (P09), komplett fehlende `aarch64`-NEON-`u8`-Kerne und eine Fehlinterpretation von `hnsw_bench` (P06), eine doppelte Vektorhaltung (`f32` + `SQ8` in `FlatIndex` plus Vollkopie im HNSW-Rebuild, P05/P07), ein nicht an `O_DIRECT` angebundener `SstableReader` (P13), ein O(N)-Segment-Rewrite mit abgeschnittenem Fehlerkontext beim DSGVO-Löschen (P08) sowie eine Rechenlücke in SPEC §5.7 (`36,6 MiB` erfassen bei `100k × 384 d` nur rohe SQ8-Codes ohne HNSW-Topologie und Parameter; real sind es `56,5 MiB`).
+Die quellenbasierte Code-Auditierung von Contextra (Audit-HEAD `96cf9c860`, im Klon nicht auffindbar; Prüfung hier gegen HEAD `9ffe4f13b`, Messlauf `bench-20261217T164344Z-f9e595156` auf Format 8) und der Abgleich mit dem Stand der Systemforschung korrigieren das ursprüngliche Fehlerbild grundlegend. Fünf prominente Fehlschläge — die gemeldete Write Amplification von `38,78×` (P01), die Einzel-Commit-Latenz von `7,34 ms` in `wal_bench` (P03), der ASan-RSS-Spike von `+83,2 MiB` (P07), der `dot`-Proptest bei `n = 385` (P11) sowie der `7–13×`-NaN-Validierungs-Overhead (P12) — sind ganz oder überwiegend **Mess-, Benchmark- oder Test-Orakel-Artefakte**. Gleichzeitig legt die direkte Code-Prüfung **echte strukturelle Defekte** offen, die das Dossier teils fehlverortet oder unterschätzt hat: ein nicht-atomares Cutover-Fenster in `build_scope`/`explain` (P09), komplett fehlende `aarch64`-NEON-`u8`-Kerne und eine Fehlinterpretation von `hnsw_bench` (P06), eine doppelte Vektorhaltung (`f32` + `SQ8` in `FlatIndex` plus Vollkopie im HNSW-Rebuild, P05/P07), ein nicht an `O_DIRECT` angebundener `SstableReader` (P13), ein O(N)-Segment-Rewrite mit abgeschnittenem Fehlerkontext beim DSGVO-Löschen (P08) sowie eine Rechenlücke in SPEC §5.7 (`36,6 MiB` erfassen bei `100k × 384 d` nur rohe SQ8-Codes ohne HNSW-Topologie und Parameter; real sind es `56,5 MiB`).
 
   
 
@@ -21,7 +23,7 @@ Die quellenbasierte Code-Auditierung von Contextra (HEAD `96cf9c860`, Messlauf `
 5. **Geordneter Übergang auf Format 9 (P02, P04, P13, P15, P17; ~14 PW integriert in Welle 2):** Ablösung der `40.644 LoC` Doppelpersistenz (`SSTable V5` + `CSG2` + `MANIFEST` + `tokio`) durch einen synchronen Value-Log-Kern mit Ping-Pong-Superblock, flachen Binär-Index-Caches (`Open ≤ 50 ms` clean / `≤ 500 ms` nach 10k Frames) und echter DST-/Loom-/Miri-Prüfbarkeit.
     
 
-**Härten-vs.-Neubau-Empfehlung (D-207):** **Welle-1-Stabilisierung & faire Zielhardware-Abnahme (7,0 PW), gefolgt vom kontrollierten Neubau auf Format 9 (~14 PW für den Store-Kern) statt dauerhaftem Härten von Format 8.** Formal lösen bereits mehrere verifizierte strukturelle Defekte (`B-511` Manifest-Fehldatei, `P08` O(N)-Segment-Erase/`scale-100k`-Abbruch, `tokio`-Kopplung im Store) das erste Abbruchkriterium aus D-207 §1.5 aus. Vor dem Umbau muss Welle 1 dennoch zuerst eine valide Zielhardware-Baseline (R0/R2/R1) erzeugen. Als dokumentierte Abkürzung bei knappem Budget (< 10 PW für den Store) taugt der **Hybrid-Ansatz** (Format-9 Value-Log + `redb` über `StorageBackend` als reiner, PII-freier Hash-Zeigerindex, ~8–10 PW).
+**Härten-vs.-Neubau-Empfehlung (D-207):** **Welle-1-Stabilisierung & faire Zielhardware-Abnahme (7,0 PW), gefolgt vom kontrollierten Neubau auf Format 9 (~14 PW für den Store-Kern) statt dauerhaftem Härten von Format 8.** Formal lösen bereits mehrere verifizierte strukturelle Defekte (`B-511` Manifest-Fehldatei, `P08` O(N)-Segment-Erase/`scale-100k`-Abbruch, `tokio`-Kopplung im Store) das erste Abbruchkriterium aus D-207 §1.5 aus. Vor dem Umbau muss Welle 1 dennoch zuerst eine valide Zielhardware-Baseline (R0/R2/R1) erzeugen. Der **Hybrid-Ansatz** wurde im Repo-Register `D-208` verworfen (Stage-Gate `B-539`); er bleibt nur Ausweichoption, falls das Gate verfehlt wird, und war mit ~8–10 PW (ursprünglich bei knappem Budget < 10 PW) veranschlagt (Format-9 Value-Log + `redb` über `StorageBackend` als reiner, PII-freier Hash-Zeigerindex, ~8–10 PW).
 
   
 
@@ -31,22 +33,24 @@ Die quellenbasierte Code-Auditierung von Contextra (HEAD `96cf9c860`, Messlauf `
 
 |**ID**|**Ursprüngliche Diagnose**|**Code-/Evidenz-Korrektur (verifiziert)**|**Klassifikation**|
 |---|---|---|---|
-|**P01**|`38,78×` WA durch Schreibmuster/Journal|`prezero` in `64 KiB`-Schritten erzeugt ab Linux 6.16 ext4-Large-Folios; `write_bytes` bucht je Commit `64 KiB` (16× Artefakt). Reale Geräte-WA: **~2,96×** (WAL-Writes), inkl. Prezero & Format-8-Flush **~6,0–6,1×**.|Messartefakt + echter Resthebel|
+|**P01**|`38,78×` WA durch Schreibmuster/Journal|Messstand: `prezero` schrieb in `64 KiB`-Schritten; ab Linux 6.16 erzeugte ext4 Large Folios, `write_bytes` buchte je Commit `64 KiB` (16× Artefakt). Seit `9f7752f15` (`B-544`) prezeroed der WAL-Pfad mit `4 KiB` (`actor.rs:1415`). Reale Geräte-WA des Messstands: **~2,96×** (WAL-Writes), inkl. Prezero & Format-8-Flush **~6,0–6,1×**. Offen: WA-Messung über `/sys/block` (`B-1060`/`EXP-1`), Batching (`B-751`).|Messartefakt (behoben) + Resthebel (offen)|
 |**P03**|Single-Commit `7,34 ms` = `3,3×` Roh-`fdatasync`|`wal_bench` erstellt `LsmStorage::new` **in** `iter_custom`; Erst-Commit zahlt `prezero` + `sync_all` + `sync_dir`. Stationär liegen `engine_core_bench` bei `2,34 ms` (`1,06×`) und `lsm_commit_probe_bench` bei `2,43 ms` (`1,10×`).|Benchmark-Artefakt + Prezero-Spike|
-|**P06**|`flat_sq8_k10` ≈ `flat_20k_384_scratch` (f32) wegen `asymmetric_dist`|Beide `hnsw_bench`-Fälle testen denselben SQ8-`FlatIndex` (~`5 GB/s`statt`19 GB/s`RAM-Limit!). Zudem ist`euclidean_distance_sq_f32_u8`nur skalar, und auf **ARM64 fehlt`dot_product_u8_neon` komplett**.|Benchmark-Missdeutung + echter ARM64-Defekt|
+|**P06**|`flat_sq8_k10` ≈ `flat_20k_384_scratch` (f32) wegen `asymmetric_dist`|Beide `hnsw_bench`-Fälle testen denselben SQ8-`FlatIndex` (~`5 GB/s` statt `19 GB/s` RAM-Limit). `euclidean_distance_sq_f32_u8` ist in `contextra-vector` und `contextra-simd` weiterhin nur skalar. Die ARM64-`u8`-NEON-Kerne sind dagegen vorhanden (`dot_product_u8_neon`, `kernels/neon.rs:240`, Dispatch `dispatch.rs:211/218`, `B-250`), aber nur statisch geprüft.|Benchmark-Missdeutung (offen) + SIMD-Lücke (offen); ARM64-Defekt behoben, Hardware-Test offen|
 |**P07**|ASan-RSS-Spike `+83,2 MiB` = Leak; SPEC `36,6 MiB` SQ8+HNSW|ASan-Quarantäne (`256 MiB` Default) entwertet RSS-Gates. `36,6 MiB` decken bei `100k×384 d` nur rohe SQ8-Codes (real `56,5 MiB` mit HNSW `M=16`), und `FlatIndex` hält heute `f32 + SQ8` doppelt (`184,6 MiB`).|Messfehler + SPEC-Rechenfehler + Produktdefekt|
-|**P09**|Test rot durch Cutover-Race|Test-Rotlauf entsteht, weil `pin_view_hook::fire()` nur in `explain()` steht, nicht in `build_scope()`. Das echte Race (`pin_current()` → `scope_view()`) ist in beiden Pfaden offen.|Test-Mismatch + echter Produktdefekt|
-|**P10**|Collection-Durability gebrochen (`e2e_3`)|Primär Test-Race (`SIGKILL` nach `400 ms` vs. `Engine::open` ~`300 ms`) + CLI-Semantik (`NotFound`Exit 3). Echt ist die Zwei-Commit-Lücke zwischen`CreateCollection`und`BindFingerprint`.|Test-Race + echter Atomaritätsdefekt|
+|**P09**|Test rot durch Cutover-Race|Der Rotlauf entstand, weil `pin_view_hook::fire()` im Messstand nur in `explain()` stand. Im HEAD liegt der Hook in `acquire_consistent_snapshot()` (`collection/mod.rs:1092`) und wird von `build_scope()`, `explain()` und einem weiteren Lesepfad genutzt (`B-714`, `bc555b32c`). Offen: Loom-Modell des Cutovers und der Konflikt bei ≥ 2 überlappenden Cutovern (`MAX_CUTOVER_RETRIES = 64`).|Test-Mismatch (behoben) + Produktdefekt (teilbehoben)|
+|**P10**|Collection-Durability gebrochen (`e2e_3`)|Im Messstand tötete der Test blind nach `400 ms`. `e2e_3` pollt jetzt auf den ersten WAL-Frame (`4f5755268`, `tests/e2e/tests/e2e.rs:253-300`). Die Zwei-Commit-Lücke zwischen `CreateCollection` und `BindFingerprint` ist im Code geschlossen: Katalog und Bindung liegen in einem WAL-Frame (`engine.rs:236`, `B-55`). Offen: Nachweis per `e2e_kill_discriminator` (`EXP-5`).|Test-Race (behoben) + Atomaritätsdefekt (im Code behoben, Nachweis offen)|
 |**P11**|Flakiger AVX2-`dot`-Kernel bei `n = 385`|AVX2 (`0,0338020`) ist 3,5× genauer als die naive Skalar-Referenz (`0,0335884`; exakt `0,0338880`, $\kappa \approx 2,63\times 10^5$). Orakel-Toleranz `1e-4` ignoriert Konditionszahl; Cross-ISA-Determinismus fehlt.|Test-Orakel-Fehler + SPEC-Widerspruch|
 |**P12**|`7–13×` NaN-Validierungs-Overhead im Produkt|`compute_distance` wird produktiv nur in `acorn/naive_reference.rs` genutzt; Hotpaths nutzen `compute_distance_trusted`. Real bleiben skalare Grenzprüfung und ~40 % Einsparpotenzial durch L2-Normalisierung.|Benchmark-Artefakt + Optimierungschance|
-|**P13**|`O_DIRECT` + S3-FIFO aktiv aber langsam|`sstable/reader.rs` nutzt überhaupt kein `O_DIRECT` (nur gepuffertes `read_at`/`mmap`). `sys_bench` verglich warmen Page-Cache (`1,03 µs`) mit rohem NVMe-QD1 (`103 µs`).|Messlücke + SPEC-Code-Lücke|
-|**P18**|`loom__store` komplett Attrappe|Alle 4 Store-Loom-Tests importieren Produktionscode (`loom_gate` nutzt `GateModel` → `StoreGate`; Regex traf `struct FsModel`). Echt fehlt Loom für `LsmStorage`/`actor.rs` wegen `tokio`.|Regex-False-Positive + echter Architekturschaden|
+|**P13**|`O_DIRECT` + S3-FIFO aktiv aber langsam|`sstable/reader.rs` öffnet seit `B-546` (`9a5bb4323`) per `O_DIRECT` (`reader.rs:253-290`); `mmap` nur auf ausdrücklichen Wunsch. `sys_bench` verglich warmen Page-Cache (`1,03 µs`) mit rohem NVMe-QD1 (`103 µs`). Offen: Kalt-/Warm-Matrix, `RWF_DONTCACHE`, QD4 und S3-FIFO-Vergleich (`EXP-3`, `B-1064`).|Messlücke (teilweise behoben) + Restmatrix (offen)|
+|**P18**|`loom__store` komplett Attrappe|`loom_erasure` ist entfernt (Testkit: `fe6f36292`, `B-902`; Store-Variante `loom_erasure_gate.rs`: `ef3fb9071`). Verbleibend im Store: `loom_gate` (3 Tests, `GateModel` → produktiver Gate-Code), `loom_budget` (1) und `loom_sync_facade` (1). Offen: Loom für `LsmStorage`/`actor.rs` (`B-714`).|Attrappe behoben; Architekturlücke offen|
 
 ---
 
 ## 2. Tiefenanalyse und Wurzelkorrekturen (P01–P20)
 
 ### P01 – Write Amplification 38,8× (Messartefakt vs. echte Geräte-WA)
+
+> **Status am HEAD `9ffe4f13b`: Teilbehoben.** 4-KiB-Prezero umgesetzt (`9f7752f15`, `B-544`; `WAL_ZERO_BUF_BYTES = 4 * 1024`, `actor.rs:1415`). Das 64-KiB-Artefakt ist damit im WAL-Pfad entfallen. Offen: WA-Messung über Blockgeräte-Zähler (`B-1060`, `EXP-1`) und `upsert_batch` (`B-751`).
 
 #### 1. Diagnose-Prüfung
 
@@ -58,7 +62,7 @@ Im Messlauf `r1_measure` (`10.000` Chunks, `dim = 384`, `17,84 MiB` = `18,71 MB`
 
   
 
-Die Code-Inspektion von `crates/contextra-store/src/lsm/actor.rs:1194-1207` (`prezero`), `1330-1331` (`WAL_PREZERO_CHUNK_BYTES = 1 MiB`, `WAL_ZERO_BUF_BYTES = 64 KiB`) und `1405-1413` (`write_wal_batch`) bestätigt den Befund aus Addendum v2. Auf dem Messkernel `Linux 7.3.3-1-liquorix` (ext4 mit Large Folios ab Linux 6.16) erzeugt das `64 KiB`-Prezeroing `64 KiB`-Folios im Page-Cache. Die Kontrollrechnung über alle drei Messläufe bestätigt das Large-Folio-Modell mit `< 3 %` Abweichung: `65.536 B` pro Commit (inkl. Folio-Grenzkreuzung) ergeben `36,20×` bei `1.870,3 B` Nutzlast (gemessen WAL-Rest: `37,22×`), `116,10×` bei `572 B` (gemessen `scale-100k`: `116,0×`) und `181,37×` bei `365 B` (gemessen `r1_measure_smoke`: `179,76×`). Das Experiment `tools/wa_probe/wa_probe.py` (Addendum v2, Linux 6.18, ext4 auf virtio) weist direkt nach: `z64 + fdatasync` zeigt `67.633 B/Commit` (`32,2×`) in `/proc/self/io write_bytes`, aber nur `6.219 B/Commit` (`2,96×`) auf Blockgeräte-Ebene (`/sys/block/vda/stat`) — identisch zu `z4 + fdatasync` (`6.192 B` `write_bytes` / `6.219 B` Gerät).
+Im Messstand lauteten die Code-Stellen `crates/contextra-store/src/lsm/actor.rs:1194-1207` (`prezero`), `1330-1331` (`WAL_PREZERO_CHUNK_BYTES = 1 MiB`, `WAL_ZERO_BUF_BYTES = 64 KiB`) und `1405-1413` (`write_wal_batch`). Im HEAD `9ffe4f13b` steht `WAL_ZERO_BUF_BYTES = 4 * 1024` (`actor.rs:1415`, `B-544`). Das Modell unten beschreibt deshalb den historischen Stand. Die Kontrollrechnung über die drei Messläufe bestätigt das Large-Folio-Modell mit `< 3 %` Abweichung: `65.536 B` pro Commit (inkl. Folio-Grenzkreuzung) ergeben `36,20×` bei `1.870,3 B` Nutzlast (gemessen WAL-Rest: `37,22×`), `116,10×` bei `572 B` (gemessen `scale-100k`: `116,0×`) und `181,37×` bei `365 B` (gemessen `r1_measure_smoke`: `179,76×`). Das Experiment `tools/wa_probe/wa_probe.py` (Addendum v2, Linux 6.18, ext4 auf virtio) weist direkt nach: `z64 + fdatasync` zeigt `67.633 B/Commit` (`32,2×`) in `/proc/self/io write_bytes`, aber nur `6.219 B/Commit` (`2,96×`) auf Blockgeräte-Ebene (`/sys/block/vda/stat`) — identisch zu `z4 + fdatasync` (`6.192 B` `write_bytes` / `6.219 B` Gerät).
 
   
 
@@ -68,7 +72,7 @@ Die frühere Dossier-Aussage, doppelte Persistenz spiele keine Rolle, gilt jedoc
 
 #### 2. Wurzelursache
 
-Auf Messebene ruft der Linux-Kernel in `mm/page-writeback.c::folio_account_dirtied()` beim Dirty-Setzen eines Folios `task_io_account_write(nr * PAGE_SIZE)` für die gesamte Folio-Größe auf. Weil `lsm/actor.rs::prezero` in `64 KiB`-Schritten schreibt, erzeugt ext4 ab Linux 6.16 Order-4-Folios (`64 KiB`, `nr = 16`); jeder einzelne 2,1-KiB-Commit samt `fdatasync` markiert das komplette 64-KiB-Folio erneut dirty und addiert `65.536 B` auf `/proc/self/io write_bytes`, obwohl nur die betroffenen `4 KiB`-Blöcke das Blockgerät erreichen. Auf physischer Ebene entsteht die verbleibende echte WA (~~`4,46×`~~ ~~im WAL + `~~1,56–1,64×`im Format-8-Flush bei`grp = 1`) durch einmaliges Prezeroing (+`1,12×`), wiederholtes Überschreiben halb gefüllter` 4 KiB`-Seiten bei ungepolsterten 2,1-KiB-Commits (im Mittel 1,51 Seiten je Commit), doppelte Persistenz in` SSTable V5`+`CSG2` sowie FTL-Garbage-Collection auf Flash-Medien.
+Auf Messebene ruft der Linux-Kernel in `mm/page-writeback.c::folio_account_dirtied()` beim Dirty-Setzen eines Folios `task_io_account_write(nr * PAGE_SIZE)` für die gesamte Folio-Größe auf. Weil `lsm/actor.rs::prezero` im Messstand in `64 KiB`-Schritten schrieb (HEAD: `4 KiB`, `B-544`), erzeugt ext4 ab Linux 6.16 Order-4-Folios (`64 KiB`, `nr = 16`); jeder einzelne 2,1-KiB-Commit samt `fdatasync` markiert das komplette 64-KiB-Folio erneut dirty und addiert `65.536 B` auf `/proc/self/io write_bytes`, obwohl nur die betroffenen `4 KiB`-Blöcke das Blockgerät erreichen. Auf physischer Ebene entsteht die verbleibende echte WA (~~`4,46×`~~ ~~im WAL + `~~1,56–1,64×`im Format-8-Flush bei`grp = 1`) durch einmaliges Prezeroing (+`1,12×`), wiederholtes Überschreiben halb gefüllter` 4 KiB`-Seiten bei ungepolsterten 2,1-KiB-Commits (im Mittel 1,51 Seiten je Commit), doppelte Persistenz in` SSTable V5`+`CSG2` sowie FTL-Garbage-Collection auf Flash-Medien.
 
   
 
@@ -160,6 +164,8 @@ Ausführung von **Experiment E1** (`wa_probe_v2.py`, Abschnitt 5) auf R0 (eMMC),
 ---
 
 ### P02 – Doppelte Persistenz (SSTable V5 + CSG2 + WAL) und Entscheidung Härten vs. Neubau
+
+> **Status: Offen.** Die Doppelpersistenz `SSTable V5` + `CSG2` + WAL besteht fort (`crates/contextra-store/src/sstable/builder.rs:15`). Die Hybrid-Abkürzung ist im Repo-Register `D-208` verworfen; die Entscheidung läuft über das Stage-Gate `B-539` (`B-527`–`B-537`).
 
 #### 1. Diagnose-Prüfung
 
@@ -260,6 +266,8 @@ Format-9-Golden-Files, `cargo-fuzz`, Kani-Proofs für Superblock-Slot-Auswahl un
 ---
 
 ### P03 – Commit-Latenz (7,34 ms vs. 2,21 ms Roh-`fdatasync` und Group-Commit-Kurve)
+
+> **Status: Teilbehoben.** `wal_bench` legt den Store außerhalb von `iter_custom` an (`crates/contextra-store/benches/wal_bench.rs:94-101`, `B-548`); das Pre-Warming gegen den Erst-Commit-Stall ist mit `9f7752f15` umgesetzt. Die Stationärwerte (`2,34 ms`) sind historische Messwerte.
 
 #### 1. Diagnose-Prüfung
 
@@ -362,6 +370,8 @@ impl AdaptiveBatchPolicy {
 
 ### P04 – Kaltstart (WAL-Replay 2,76 s, Clean Open 301–490 ms, RSS 101 MiB)
 
+> **Status: Offen.** Am Code des Kaltstarts wurde nichts geändert: `Engine::open` ruft weiterhin `reload_manifests` (`crates/contextra-engine/src/engine.rs:135`, `:401`) und darin `load_records` (`:416`) auf. Offen laut `D-208`: `B-43e`, `B-547`, `B-1063`.
+
 #### 1. Diagnose-Prüfung
 
 **Status: Bestätigt.**
@@ -456,6 +466,8 @@ pub fn replay_batches_pipelined(
 
 ### P05 – HNSW als Voll-Rebuild (Settle 60–106 s, Latenzklippe 20k → 30k)
 
+> **Status: Teilbehoben.** Die Latenzklippe ist behoben: die Schwelle nutzt `>=` (`crates/contextra-vector/src/index.rs:513`), `finish_build` ruft `calibrate_ef(64, …)` auf (`crates/contextra-engine/src/apply/views.rs:123`), und `RECALL_EF_FLOOR` ist `128` (`crates/contextra-types/src/constants.rs:46`; `c04fc47a4`, `B-358`). Offen: Parallelisierung des Aufbaus und Ablösung des Voll-Rebuilds (`B-359`).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Bestätigt (mit vier konkreten Code-Bremsen in** **`core_insert.rs`** **und** **`index.rs`** **präzisiert).**
@@ -549,6 +561,8 @@ pub struct VectorViewSnapshot {
 
 ### P06 – Linearer Flat-Scan und nicht beschleunigte SQ8-Kernel
 
+> **Status: Teilbehoben.** ARM64-`u8`-NEON-Kerne sind vorhanden (`kernels/neon.rs:240`, `B-250`); der Hardware-Differenztest ist offen. Offen bleiben: `euclidean_distance_sq_f32_u8` ist skalar, der `hnsw_bench`-Vergleich (`B-360`), der 4×-Batch-Kern (`B-252`) und der Cross-ISA-Determinismus (`B-58a`).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Korrigiert (drei direkte Widersprüche zwischen Dossier und Code aufgedeckt — der echte ARM64- und SIMD-Defekt ist gravierender als gemeldet).**
@@ -563,7 +577,7 @@ Das Dossier folgerte aus `hnsw_bench` (`flat_sq8_k10` `1,62 ms` ≈ `flat_20k_38
     
 2. **Warum erreicht** **`FlatIndex`** **SQ8 nur** **`~5 GB/s`****?** Pro einzelnem Vektor zahlt `flat.rs:111-135, 293-364`: einen indirekten Dispatch-Aufruf (`try_dot_product_u8`, `dispatch.rs:513-528`), ein nicht-VNNI AVX2-Kernel mit `unpacklo/hi + madd_epi16` (`avx2.rs:562-616`), ein skalares `sqrt()` pro Vektor für Cosine (`flat.rs:127`), Page-Sprünge über 128-Slot-Strukturen mit beiliegendem `raw: Vec<f32>` (`flat.rs:149-155`) und einzelne `BinaryHeap`-Checks statt geblocktem 4-Vektor-Batching.
     
-3. **Zwei gravierende, im Dossier unerkannte SIMD-Lücken:** Erstens existiert `euclidean_distance_sq_f32_u8` in `contextra-simd` **ausschließlich skalar** (`crates/contextra-simd/src/kernels/scalar.rs:362-372`, kein AVX2/AVX-512/NEON). Zweitens existiert auf **ARM64 (****`aarch64`** **— den Hauptzielplattformen R0 und R2!) überhaupt kein** **`dot_product_u8_neon`** (`crates/contextra-simd/src/dispatch.rs:180-187`, `crates/contextra-simd/BACKLOG.md:14` `B-250`) — der gesamte SQ8-Pfad fällt auf Cortex-A und Jetson Orin NX still auf `scalar::*` zurück!
+3. **Zwei gravierende, im Dossier unerkannte SIMD-Lücken:** Erstens existiert `euclidean_distance_sq_f32_u8` in `contextra-simd` **ausschließlich skalar** (`crates/contextra-simd/src/kernels/scalar.rs:362-372`, kein AVX2/AVX-512/NEON). Zweitens existieren auf **ARM64 (`aarch64`, Zielplattformen R0 und R2)** die `u8`-NEON-Kerne `dot_product_u8_neon` und `dot_product_u8_neon_dotprod` (`crates/contextra-simd/src/kernels/neon.rs:240`, `:268`; Dispatch `dispatch.rs:211/218`, `B-250`). **Status:** Der frühere Befund „fehlt komplett“ ist widerlegt. Offen ist, dass die Differenztests auf aarch64-Hardware oder unter qemu nicht ausgeführt wurden (`B-250`, `EXP-4`), und dass `euclidean_distance_sq_f32_u8` weiterhin nur skalar (`scalar.rs:367`) vorliegt.
     
 
 #### 2. Wurzelursache
@@ -640,6 +654,8 @@ pub fn batch_dot_u8_i8_x4(
 ---
 
 ### P07 – RAM-Footprint, ASan-Spike und Speicherflake
+
+> **Status: Teilbehoben.** Der ASan-RSS-Guard und `quarantine_size_mb=16` sind umgesetzt (`404ab9346`, `6a0c70380`). Offen: `FlatIndex` hält weiterhin `f32`-Rohseiten neben den SQ8-Codes (`crates/contextra-vector/src/flat.rs:164-179`, Struct `Page` mit `raw: Vec<f32>` und `codes`); `CountingAlloc` (`B-904`) und `ps_speicher` (`B-752`) sind offen.
 
 #### 1. Diagnose-Prüfung
 
@@ -740,6 +756,8 @@ In `ps_speicher::f01` und `differential_redb_under_memory_pressure_large_values`
 
 ### P08 – Erase: O(N)-Segment-Rewrite, verlorener Fehlerkontext, `scale-100k`-Abbruch
 
+> **Status: Teilbehoben.** ENAMETOOLONG beim wiederholten Erase ist behoben (`1bc76992e`, `erase_replacement_name`). `ErasureIoStage` ist PII-frei (`514c8a1c8`, `crates/contextra-types/src/erasure.rs:647`), und `erase_segments_cost` läuft unter `flush_mutex` (`3c768ac10`, `crates/contextra-store/src/erasure/purge_segments.rs:199-210`, `B-56b`). Offen: das O(N)-Segmentumschreiben und der Subject-DEK-CryptoShred (`B-535`).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Bestätigt (und Fehlerpfad in** **`erasure/pending.rs`****,** **`segment_merge.rs`** **und** **`types/erasure.rs`** **am Code präzisiert).**
@@ -835,13 +853,15 @@ In `erasure/pending.rs` und `purge_segments.rs` werden `LeaseCheck::PendingBacku
 
 ### P09 – Cutover-Race: Pin (`CommitSeq`) und View (`Generation`) nicht atomar
 
+> **Status: Teilbehoben.** Die Pin/View-Konsistenz läuft über `acquire_consistent_snapshot()` (`crates/contextra-engine/src/collection/mod.rs:1077-1100`, `bc555b32c`, `B-714`). Offen: Loom-Nachweis für den Cutover und der Konflikt bei ≥ 2 überlappenden Cutovern.
+
 #### 1. Diagnose-Prüfung
 
 **Status: Bestätigt + Korrigiert (Test-Bug UND echtes Produktions-Race beide am Code belegt).**
 
   
 
-Die Prüfung von `crates/contextra-engine/src/collection/mod.rs` und `search_slots_tests.rs` belegt beide Befunde: `search_slots_tests.rs:195-231` (`cutover_zwischen_pin_und_sicht_leert_scope_nicht`) installiert `pin_view_hook::set(...)` und ruft `build_scope()` auf, doch `pin_view_hook::fire()` steht ausschließlich in `explain()` (`collection/mod.rs:465`), nicht in `build_scope()` (`collection/mod.rs:820-839`) — der Hook feuert nie, `compact_now()` läuft nicht, und `GenerationId(0) != GenerationId(1)` scheitert 6/6-mal sowie unter TSan. Gleichzeitig existiert das **echte Produkt-Race** unverändert in beiden Funktionen: Erst wird `storage.pin_current()` (`CommitSeq = S`) gelesen und erst danach separat `scope_view()` (`GenerationId = G`). Ein dazwischenliegender `CompactCutover` (bei `S' > S`) liefert eine neue Generation `G + 1` mit umnummerierten Slots (`ins_seq ≥ S' > S`), was den `QueryScope` leert (`INV-SEARCH-1`-Verletzung).
+Im Messstand war `pin_view_hook::fire()` ausschließlich in `explain()` verankert, nicht in `build_scope()`. Der Hook feuerte daher nie, `compact_now()` lief nicht, und der Test scheiterte. **Status im HEAD (Teilbehoben):** `build_scope()` (`collection/mod.rs:1063`), `explain()` (`:700`) und ein weiterer Lesepfad (`:590`) nutzen dieselbe Methode `acquire_consistent_snapshot()` (`:1077-1100`), in der `fire()` bei `:1092` steht. Das Pin→View-Race ist damit über `ViewSlot { current, previous }` und begrenzte Retries behandelt (`B-714`, `bc555b32c`). Offen bleiben der Loom-Nachweis des Cutovers sowie der Fall von zwei überlappenden Cutovern, der weiterhin `Conflict` liefert.
 
   
 
@@ -876,7 +896,7 @@ Die Snapshot-Sequenznummer im `LsmStorage` und die Generations-Sicht (`Arc<Colle
 
 #### 5. Empfehlung und Rust-Design
 
-**Empfehlung: Option O2 (und in Format 9 zusätzlich Bündelung in** **`ArcSwap<StoreView>`****).** Sowohl `build_scope()` (`collection/mod.rs:820`), `explain()` (`collection/mod.rs:455`) als auch `get()` rufen eine einzige gemeinsame Methode `acquire_consistent_snapshot()` auf. Damit greift `pin_view_hook::fire()` in beiden Pfaden, `compact_now()` schaltet `applier.view` auf `GenerationId(1)` um, und der laufende Leser erhält konsistent `previous` (Generation 0 passend zu `pin.seq()`) mit `allowed.len() == 3` — völlig ohne Blockieren.
+**Empfehlung: Option O2 (im HEAD umgesetzt, `B-714`; in Format 9 zusätzlich Bündelung in** **`ArcSwap<StoreView>`****).** Sowohl `build_scope()` (`collection/mod.rs:1054`), `explain()` (`collection/mod.rs:692`) als auch `get()` rufen eine einzige gemeinsame Methode `acquire_consistent_snapshot()` auf. Damit greift `pin_view_hook::fire()` in beiden Pfaden, `compact_now()` schaltet `applier.view` auf `GenerationId(1)` um, und der laufende Leser erhält konsistent `previous` (Generation 0 passend zu `pin.seq()`) mit `allowed.len() == 3` — völlig ohne Blockieren.
 
   
 
@@ -932,19 +952,21 @@ pub struct ViewSlot {
 
 ### P10 – Bulk-Ingest-Kill (`collection not found: default`) und Atomarer Doppelcommit
 
+> **Status: Behoben im Code, Nachweis offen.** `e2e_3` pollt auf den ersten WAL-Frame (`4f5755268`). Katalog und Bindung der Collection liegen in einem WAL-Frame (`crates/contextra-engine/src/engine.rs:236`, `B-55`). Offen: Lauf des Kill-Diskriminators (`EXP-5`).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Korrigiert (E2E-Fehler ist ein Test-Race + CLI-Semantikfrage; der echte Produktdefekt ist die nicht-atomare Zwei-Commit-Anlage in** **`Engine::create_collection`****).**
 
   
 
-In `tests/e2e/tests/e2e.rs:210-275` (`e2e_3_kill_during_bulk_ingest`) sendet der Test blind nach `sleep(400 ms)` `SIGKILL` und sucht danach direkt nach einem Kanarienwort. Weil `Engine::open` auf dem Laptop allein `~300 ms` benötigt, trifft der Kill das Fenster vor Abschluss des ersten Collection-Commits; die CLI liefert korrekt Exit 3 (`collection not found: default`), was der Test fälschlich als Crash-Bug wertet. Der **echte Produktdefekt** liegt in `crates/contextra-engine/src/engine.rs:188-236`: `Engine::create_collection` führt zwei separate `submit_commit`-Aufrufe aus — erst `CommitRequest::CreateCollection` (Zeile 215), dann `CommitRequest::BindFingerprint` (Zeile 228). Ein Absturz dazwischen hinterlässt eine Collection mit `expected_dim = 0`, sodass die spätere Wiederaufnahme von `Contextra::ingest_path` (`crates/contextra/src/lib.rs:134-173`) dauerhaft mit `ModelMismatch` scheitert.
+Im Messstand sendete `tests/e2e/tests/e2e.rs` (`e2e_3_kill_during_bulk_ingest`) blind nach `sleep(400 ms)` `SIGKILL`. **Status (Teilbehoben/Behoben im Code):** Der Test wartet jetzt bis `wal_has_written_frame` wahr ist (`e2e.rs:271-296`, `4f5755268`). Der Produktdefekt aus der Zwei-Commit-Anlage ist im HEAD geschlossen: `Engine::create_collection` schreibt `CreateCollection` mit `expected_dim` und `fingerprint_bytes` in einem einzigen Commit (`crates/contextra-engine/src/engine.rs:236`, `B-55`). `reembed_bind_fingerprint` (`collection/mod.rs:1014`) ist davon getrennt und bleibt ein eigener, bewusst separater Vorgang (`AP-11`).
 
   
 
 #### 2. Wurzelursache
 
-Die Aufspaltung einer logischen DDL-Operation (Collection anlegen + Modellbindung setzen) in zwei unverkettete WAL-Commits verletzt `INV-COMMIT-1` und erzeugt ein persistentes Halbzustands-Fenster, während `e2e_3` per blindem `sleep(400 ms)` vor dem ersten Commit tötet.
+Die frühere Aufspaltung einer logischen DDL-Operation in zwei unverkettete WAL-Commits verletzte `INV-COMMIT-1`. Im HEAD ist sie geschlossen (ein Frame, `engine.rs:236`). Offen bleibt der Nachweis per `e2e_kill_discriminator` und `p6_ingest_create_collection_prefix_matrix` (`EXP-5`, `B-55`).
 
   
 
@@ -1014,6 +1036,8 @@ pub enum CommitRequest {
 ---
 
 ### P11 – SIMD-Numerik (`dot` n = 385 Orakel-Fehler) und Cross-ISA-Determinismus
+
+> **Status: Erledigt.** Der `dot`-Proptest prüft gegen ein exaktes `f64`-Orakel mit Higham-Schranke und 0-ULP-Tail-Test (`372ff672c`, `B-251`, `crates/contextra-simd/tests/kernel_ulp_randlaengen.rs`). Offen bleibt der Cross-ISA-Determinismus (`B-58a`).
 
 #### 1. Diagnose-Prüfung
 
@@ -1103,6 +1127,8 @@ Persistierter Proptest-Seed (`n = 385`) besteht deterministisch auf AVX2, AVX-51
 
 ### P12 – NaN/Inf-Validierung (Benchmark-Artefakt) und Normalisierung
 
+> **Status: Offen.** Hotpaths nutzen bereits `compute_distance_trusted` (`crates/contextra-vector/src/flat.rs:23`, `crates/contextra-vector/src/hnsw/core_rebuild.rs:66`); der Benchmark misst den validierenden Pfad `compute_distance`. Offen laut `D-208`: die fusionierte Endlichkeitsprüfung mit `ValidatedVec` (`B-252`).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Korrigiert (der 7–13×-Overhead ist überwiegend ein Benchmark-Artefakt; zwei gezielte Optimierungen bleiben produktiv sinnvoll).**
@@ -1187,13 +1213,15 @@ Property-/Edge-Case-Tests für `is_all_finite` (`0.0`, `-0.0`, Subnormals, `±IN
 
 ### P13 – I/O-Strategie: `O_DIRECT` + S3-FIFO vs. Page-Cache vs. `RWF_DONTCACHE`
 
+> **Status: Teilbehoben.** `SstableReader` liest per `O_DIRECT` (`B-546`, `9a5bb4323`). Offen: Kalt-/Warm-Matrix mit `RWF_DONTCACHE`, QD4 und S3-FIFO-Vergleich (`EXP-3`, `B-1064`).
+
 #### 1. Diagnose-Prüfung
 
-**Status: Bestätigt + Korrigiert (Code-Lücke entdeckt:** **`sstable/reader.rs`** **nutzt überhaupt kein** **`O_DIRECT`****!).**
+**Status (HEAD `9ffe4f13b`): Teilbehoben.** Die ursprünglich entdeckte Lücke (kein `O_DIRECT` im Lesepfad) ist mit `B-546` behoben; offen sind die Messmatrix und Cache-Strategie (`EXP-3`).
 
   
 
-In `sys_bench` wurden `buffered_fadvise_point_read_4k` (`1,03 µs`) und `buffered_fadvise_rerank_30x4k` (`30,9 µs`) mit **warmem Page-Cache** gemessen, während `o_direct_point_read_4k` (`103 µs`) und `o_direct_rerank_30x4k` (`3,11 ms`) echte NVMe-QD1-Zugriffe darstellten — der `100×`-Faktor ist ein reiner Warm-vs.-Cold-Vergleich. Gleichzeitig zeigt die Code-Inspektion von `crates/contextra-store/src/sstable/reader.rs:206-224, 319-599`, dass **`SstableReader`** **im HEAD überhaupt kein** **`O_DIRECT`** **verwendet** (`B-501` im Backlog offen): `BlockSource::File` liest per gepuffertem `read_at` durch den Page-Cache und legt die Blöcke zusätzlich im `S3FifoCacheBackend` ab (Double Buffering!). Echt kritisch bleibt der `30 × 4 KiB`-Rerank im Kaltpfad: seriell (`QD1`) dauert er `3,11 ms` auf NVMe und schätzungsweise `15–45 ms` auf eMMC 5.1.
+In `sys_bench` wurden `buffered_fadvise_point_read_4k` (`1,03 µs`) und `buffered_fadvise_rerank_30x4k` (`30,9 µs`) mit **warmem Page-Cache** gemessen, während `o_direct_point_read_4k` (`103 µs`) und `o_direct_rerank_30x4k` (`3,11 ms`) echte NVMe-QD1-Zugriffe darstellten — der `100×`-Faktor ist ein reiner Warm-vs.-Cold-Vergleich. **Status im HEAD (Teilbehoben):** `SstableReader` öffnet seit `B-546` (`9a5bb4323`, `D-196`) standardmäßig per `O_DIRECT` (`crates/contextra-store/src/sstable/reader.rs:253-290`, `DirectReadFile` in `io_seam/real_fs.rs:254`). `mmap` ist nur bei ausdrücklichem Wunsch aktiv; ein gepuffertes `pread` bleibt Fallback für `tmpfs` und Testdateisysteme. Offen bleibt, dass der Kaltpfad nicht gegen eine Kalt-/Warm-Matrix mit `RWF_DONTCACHE` und QD4 gemessen ist (`EXP-3`, `B-1064`). Der `30 × 4 KiB`-Rerank im Kaltpfad (`3,11 ms` auf NVMe seriell) bleibt als Schätzwert zu bewerten.
 
   
 
@@ -1256,6 +1284,8 @@ Format 8 betreibt Double Buffering (OS Page-Cache + ungetesteter S3-FIFO-Cache o
 ---
 
 ### P14 – Concurrency-Skalierung, `rayon`-in-`tokio`, Lock-Contention
+
+> **Status: Teilbehoben.** `BlockCache`-Shards und `BudgetLedger` sind mit 128-Byte-Padding versehen (`9af012a9d`, `B-545`). Offen: die `rayon`-Kopplung in `contextra-engine` (`crates/contextra-engine/src/compute_pool.rs`) und die Lock-Contention-Messung (`B-50b`).
 
 #### 1. Diagnose-Prüfung
 
@@ -1356,6 +1386,8 @@ Auf 1-Kern-Profilen (`self.threads == 1`) umgeht `run_signals_parallel` `rayon::
 
 ### P15 – Range-Scan und Zero-Copy-Lesepfad gegen `redb`
 
+> **Status: Offen.** Der Range-Scan liefert weiterhin `Vec<KvPair>` (`crates/contextra-store/src/engine/memory_only.rs:213`, `:237`, `:257`; `tenant_codec.rs:144`). Offen: `B-549` (Format 8) und `B-530` (Format 9).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Bestätigt (****`redb_comparative_bench`****;** **`competitive_kv`** **war wegen 8.589 Swap-Seiten INVALID).**
@@ -1430,6 +1462,8 @@ Swap-freie Wiederholung von `redb_comparative_bench` und `competitive_kv` (5 Lä
 ---
 
 ### P16 – Hybrid-Retrieval-Qualität ungemessen (Echte Embeddings, Fusion, Kalibrierung)
+
+> **Status: Offen.** Die Retrieval-Qualität ist ungemessen. `EXP-6` (`german_hybrid_eval`) existiert nur als Spezifikation (`benchmarks/contextra-bench/BACKLOG.md`). Offen: `B-715`, `B-710`, `B-1069`; die Lizenzpolicy ist verbindlich.
 
 #### 1. Diagnose-Prüfung
 
@@ -1520,6 +1554,8 @@ pub enum FusionMode {
 
 ### P17 – Physical-AI-Echtzeit: Tail-Latenz, Jitter, `mlock`, Schreibpfad P0
 
+> **Status: Offen.** Im Code gibt es keinen `mlock`-Vault und keine `rtrb`- oder `try_observe`-Implementierung; `mlock` taucht nur als Konstante in `crates/contextra-types/src/constants.rs` auf. Offen: `B-202`, `B-46`, `B-1070` (`EXP-7`).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Bestätigt (wichtige Code-Lücke verifiziert: weder** **`mlock`****-Vault** **`B-202`** **noch** **`try_observe`** **`B-46`** **sind am HEAD implementiert!).**
@@ -1604,6 +1640,8 @@ Parallel wird der selektive `mlock`-Vault (`crates/contextra-sys/src/vault.rs`, 
 
 ### P18 – Verifikationsarchitektur: Loom-Attrappen, Miri-Timeout, TSan-Fehler, DST
 
+> **Status: Teilbehoben.** Die Attrappe `loom_erasure` ist entfernt (Testkit: `fe6f36292`, `B-902`; Store-Variante `loom_erasure_gate.rs`: `ef3fb9071`). Im Store verbleiben `loom_gate` (3 Tests, `GateModel` → produktiver Gate-Code), `loom_budget` (1) und `loom_sync_facade` (1). Offen: Loom für `LsmStorage`/`actor.rs` (`B-714`) und die Miri-Partition (`B-542`).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Bestätigt + Präzisiert (wichtige Korrektur bei** **`loom__store`****; exakte Ursachen bei TSan und Miri am Code lokalisiert).**
@@ -1677,6 +1715,8 @@ Die `tokio`-Kopplung im Speicherkern schließt LSM, Manifest und Compaction von 
 
 ### P19 – Messmethodik und Referenzhardware
 
+> **Status: Teilbehoben.** Messhygiene-Werkzeuge existieren (`tools/bench/bench_lib/hygiene.py`, `tools/cc/iso.sh`). Offen: die vollständige Messhygiene-Regelung und das Gate (`B-1071`).
+
 #### 1. Diagnose-Prüfung
 
 **Status: Bestätigt.**
@@ -1744,6 +1784,8 @@ Kompletter R1-Referenzlauf mit `0` INVALID- und `0` DEGRADED-Schritten (`≥ 5` 
 ---
 
 ### P20 – Sechs Hygienefehler und API-Budget-Governance (Goodhart-Gate)
+
+> **Status: Teilbehoben.** Laut `D-208` sind 4 von 6 Gate-Blockern erledigt (`ac0346e3b`, `0067b28bc`). Eine grep-Zählung ergibt 125 `pub fn` in `crates/contextra-vector/src`; das Budget ≤ 120 ist nicht bestätigt. Offen: `B-57`, `B-1152`, `B-357`, `B-952`.
 
 #### 1. Diagnose-Prüfung
 
@@ -2259,3 +2301,25 @@ grep -E "^T:|# Max Latencies" /tmp/e7_cyclictest.txt
 |77|`pyperf` Linux Isolation, `perf`, VIBE (2025), GitHub ARM64 Runners, `nvme-cli` & `mmc-utils`|`https://pyperf.readthedocs.io/en/latest/system.html` / `https://arxiv.org/html/2505.17810v3` / `https://blog.github.com/news-insights/product-news/arm64-on-github-actions-powering-faster-more-efficient-build-systems/` / `https://docs.kernel.org/driver-api/mmc/mmc-tools.html`|2024–2026|Primär/Sekundär|P01, P19|
 |78|`std::num::NonZeroU64`, `cargo-public-api`, `cargo-semver-checks`, Rust API Guidelines & `cargo-fuzz`|`https://doc.rust-lang.org/core/num/type.NonZeroU64.html?search=` / `https://github.com/cargo-public-api/cargo-public-api` / `https://crates.io/crates/cargo-semver-checks` / `https://rust-lang.github.io/api-guidelines/checklist.html` / `https://fuzze.rs/blog/fuzzing-rust-end-to-end`|2025/2026|Primär|P20|
 |79|LanceDB Embedded Rust Architecture & Benchmarks (v0.40–0.42)|`https://docs.rs/lancedb` / `https://docs.lancedb.com/enterprise/v1-16-1/basics/embedded-vs-enterprise` / `https://balazscsorba.com/blog/lancedb`|Sept–Okt 2026|Primär/Sekundär|Q4|
+
+---
+
+## Anhang K — Korrekturprotokoll (Prüfung gegen HEAD `9ffe4f13b`)
+
+| Stelle | Vorher | Nachher (verifiziert) | Beleg |
+|---|---|---|---|
+| Kopf | HEAD `96cf9c860` | Commit im Klon nicht vorhanden; Prüfung gegen `9ffe4f13b` | `git cat-file -t 96cf9c860` ohne Treffer |
+| P01 Prezero | `64 KiB` | `4 KiB` (Behoben) | `crates/contextra-store/src/lsm/actor.rs:1415`, `9f7752f15` |
+| P02 Hybrid | als Abkürzung empfohlen | verworfen (Repo-Register) | `docs/entscheidungen/D-208…`, Zeile zu P02 |
+| P03 `wal_bench` | `LsmStorage::new` in `iter_custom` | außerhalb, stationär (Teilbehoben) | `wal_bench.rs:94-101`, `B-548` |
+| P05 Klippe | `>` ohne Kalibrierung, `RECALL_EF_FLOOR = 800` | `>=`, `calibrate_ef` in `finish_build`, `RECALL_EF_FLOOR = 128` (Behoben) | `index.rs:513`, `views.rs:123`, `constants.rs:46`, `c04fc47a4` |
+| P06 ARM64 | `dot_product_u8_neon` fehlt | vorhanden, nur statisch geprüft (Behoben, HW offen) | `kernels/neon.rs:240`, `dispatch.rs:211/218`, `B-250` |
+| P07 ASan | ungeprüfter Quarantäne-Spike | `quarantine_size_mb=16` + Guard (Teilbehoben) | `404ab9346` |
+| P09 Hook | `fire()` nur in `explain()` | in `acquire_consistent_snapshot()` (Teilbehoben) | `collection/mod.rs:1092`, `bc555b32c` |
+| P10 Test | `sleep(400 ms)` | WAL-Frame-Poll (Behoben) | `tests/e2e/tests/e2e.rs:271-296`, `4f5755268` |
+| P10 Atomarität | zwei Commits | ein WAL-Frame (Behoben) | `crates/contextra-engine/src/engine.rs:236`, `B-55` |
+| P11 Orakel | Toleranz `1e-4` | exaktes `f64`-Orakel (Erledigt) | `372ff672c`, `B-251` |
+| P13 `O_DIRECT` | nicht genutzt | Standard-Pfad (Teilbehoben) | `reader.rs:253-290`, `9a5bb4323`, `B-546` |
+| P18 Loom | 4 Attrappen-Tests | `loom_erasure` entfernt, 5 Tests in 3 Dateien (Teilbehoben) | `fe6f36292`, `crates/contextra-store/tests/loom_*.rs` |
+
+**Nicht geprüft oder nicht ausgeführt:** Tests, Benchmarks und Hardwaremessungen wurden nicht erneut laufen gelassen. Der Rekey-Befund in `rekey_view` (`crates/contextra-engine/src/apply/mod.rs:209`) wurde nicht verifiziert und steht deshalb als Prüfauftrag.

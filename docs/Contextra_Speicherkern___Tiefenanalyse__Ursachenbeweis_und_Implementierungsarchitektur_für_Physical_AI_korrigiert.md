@@ -1,6 +1,8 @@
 # Contextra Speicherkern — Tiefenanalyse, Ursachenbeweis und Implementierungsarchitektur für Physical AI
 
-Die Auswertung der vollständigen Messbasis vom 17.12.2026 (`Commit f9e595156`, 286 Schritte, `0 SKIPPED`) und des zugrunde liegenden Rust-Quelltextes belegt, dass Contextras größte Zielverfehlungen — die Write Amplification von **38,78x** (`r1-measure`, `CLEAN`) bzw. **116,5x** (`scale-100k`, `CLEAN`), der Kaltstart von **2,76 s** bei unbereinigtem WAL (`CLEAN`), der Suchlatenz-Sprung von **1,70 ms auf 6,15 ms** bei 30.000 Dokumenten (`CLEAN`), der **7,2–13,9x**-Overhead der öffentlichen Vektor-Distanz-API (`DEGRADED`/`CLEAN`) und sämtliche reproduzierbaren Testfehler — **überwiegend keine unheilbaren Format-8-Grenzen sind**, sondern präzise lokalisierbare Implementierungs- und Konfigurationsfehler in `actor.rs`, `engine.rs`, `index.rs`, `views.rs`, `collection/mod.rs`, `purge_segments.rs`, `reserve.rs` und den Test-Harnesses. **[EMPFEHLUNG]** Ein sofortiger Neubau auf Zielformat 9 (`D-207`) ist **nicht** ratsam: Zuerst schließen die Wellen 0 bis 2 (rund 46–62 Personentage) alle Korrektheits-, WA-, Kaltstart-, HNSW-, SIMD- und RSS-Defekte im bestehenden Bestand; erst nach diesem bereinigten Stand entscheidet die formale Abnahme `AB-1..AB-6` (`D-207` §1.5) faktenbasiert, ob Format 8 Release 1.0 trägt und Zielformat 9 gezielt als Physical-AI-Flash- und Subject-DEK-Kern nachgezogen wird.
+> **Korrekturstand (Prüfung am 2026-12-20 gegen `tfufuz1/contextra`, HEAD `9ffe4f13b`):** Aussagen, die im aktuellen Quelltext oder in der Git-Historie widerlegt sind, wurden ersetzt; bestehende Defekte bleiben mit Status und Beleg (Datei:Zeile bzw. Commit). Labels: **Behoben**, **Teilbehoben**, **Offen**. Die Messläufe (`storebench`, `r1-measure`, `scale-100k`) wurden nicht wiederholt; ihre Zahlen gelten als historische Messwerte des Messstands `f9e595156`.
+
+Die Auswertung der vollständigen Messbasis vom 17.12.2026 (`Commit f9e595156`, 286 Schritte, `0 SKIPPED`; dieser Commit ist im Klon `tfufuz1/contextra` nicht vorhanden) und des zugrunde liegenden Rust-Quelltextes belegt, dass Contextras größte Zielverfehlungen — die Write Amplification von **38,78x** (`r1-measure`, `CLEAN`) bzw. **116,5x** (`scale-100k`, `CLEAN`), der Kaltstart von **2,76 s** bei unbereinigtem WAL (`CLEAN`), der Suchlatenz-Sprung von **1,70 ms auf 6,15 ms** bei 30.000 Dokumenten (`CLEAN`), der **7,2–13,9x**-Overhead der öffentlichen Vektor-Distanz-API (`DEGRADED`/`CLEAN`) und sämtliche reproduzierbaren Testfehler — **überwiegend keine unheilbaren Format-8-Grenzen sind**, sondern präzise lokalisierbare Implementierungs- und Konfigurationsfehler in `actor.rs`, `engine.rs`, `index.rs`, `views.rs`, `collection/mod.rs`, `purge_segments.rs`, `reserve.rs` und den Test-Harnesses. **[EMPFEHLUNG]** Ein sofortiger Neubau auf Zielformat 9 (`D-207`) ist **nicht** ratsam: Zuerst schließen die Wellen 0 bis 2 (rund 46–62 Personentage) alle Korrektheits-, WA-, Kaltstart-, HNSW-, SIMD- und RSS-Defekte im bestehenden Bestand; erst nach diesem bereinigten Stand entscheidet die formale Abnahme `AB-1..AB-6` (`D-207` §1.5) faktenbasiert, ob Format 8 Release 1.0 trägt und Zielformat 9 gezielt als Physical-AI-Flash- und Subject-DEK-Kern nachgezogen wird.
 
   
 
@@ -10,15 +12,15 @@ Die Auswertung der vollständigen Messbasis vom 17.12.2026 (`Commit f9e595156`, 
 
 ### Top-5-Wurzelursachen (Code- und Benchmark-Audit)
 
-1. **P1 — 38,78x / 116x Write Amplification entsteht zu 96 % im unkompaktierten WAL-Pfad:** **[BEFUND]** Im Lauf `r1_measure_wal_rest` (`CLEAN`, `0` Flushes, `0` Compactions) erzeugt jeder der `10.002` Frames bei `1,87 KB` Nutzlast exakt `69.625 B` in `/proc/self/io write_bytes` (`37,22x`), während der abschließende Flush im Clean-Lauf nur `+29,26 MB` (`+1,56x`) addiert. **[HYPOTHESE]** Das 64-KiB-Prezero (`WAL_ZERO_BUF_BYTES = 64 KiB`, `lsm/actor.rs:1331`) allokiert unter `Linux 7.3.3` (`ext4` Large Folios seit Linux 6.16) 64-KiB-Folios, die bei jedem einzelnen 2,1-KiB-Commit erneut über `folio_account_dirtied` mit `65.536 B` verbucht werden (Modellabweichung `+0,13 %` zu gemessenen `696,4 MB`), verstärkt durch Einzel-Commits ohne Batching (`B-751`) und doppelte Ablage (`SSTable` + `CSG2`).
+1. **P1 — 38,78x / 116x Write Amplification entsteht zu 96 % im unkompaktierten WAL-Pfad:** **[BEFUND]** Im Lauf `r1_measure_wal_rest` (`CLEAN`, `0` Flushes, `0` Compactions) erzeugt jeder der `10.002` Frames bei `1,87 KB` Nutzlast exakt `69.625 B` in `/proc/self/io write_bytes` (`37,22x`), während der abschließende Flush im Clean-Lauf nur `+29,26 MB` (`+1,56x`) addiert. **[HYPOTHESE]** Das 64-KiB-Prezero im Messstand (`WAL_ZERO_BUF_BYTES = 64 KiB`, `lsm/actor.rs:1331`; im HEAD `4 * 1024` bei `actor.rs:1415`, `9f7752f15`/`B-544`) allokiert unter `Linux 7.3.3` (`ext4` Large Folios seit Linux 6.16) 64-KiB-Folios, die bei jedem einzelnen 2,1-KiB-Commit erneut über `folio_account_dirtied` mit `65.536 B` verbucht werden (Modellabweichung `+0,13 %` zu gemessenen `696,4 MB`), verstärkt durch Einzel-Commits ohne Batching (`B-751`) und doppelte Ablage (`SSTable` + `CSG2`).
     
-2. **P3 — Skalierungsknick 20k → 30k (1,70 ms → 6,15 ms, Settle 60 s → 106 s) durch Off-by-One-Schwelle und unkalibriertes** **`ef = 800`****:** **[BEFUND]** `apply/views.rs:21` setzt `HNSW_MIN_VECTORS = 20_000`, doch `contextra-vector/src/index.rs::VectorReader::search_into` schaltet erst bei `self.len() > flat_threshold` (strikt größer) auf HNSW um; zugleich ruft `VectorState::finish_build` (`views.rs:119`) niemals `calibrate_ef()` auf, weshalb ab 30k der HNSW-Pfad mit dem Zufallsvektor-Notwert `RECALL_EF_FLOOR = 800` (`index.rs:261`) sucht und `due()` (`views.rs:144`) bei 30k einen zweiten vollständigen Single-Thread-Rebuild von `0..30k` erzwingt.
+2. **P3 — Skalierungsknick 20k → 30k (1,70 ms → 6,15 ms, Settle 60 s → 106 s) — im Messstand durch Off-by-One-Schwelle und unkalibriertes `ef`; im HEAD teilbehoben:** **[BEFUND, Messstand]** `apply/views.rs:21` setzt `HNSW_MIN_VECTORS = 20_000`; `contextra-vector/src/index.rs` schaltete mit `self.len() > flat_threshold` erst strikt darüber um, und `finish_build` rief kein `calibrate_ef()` auf. **[BEFUND, HEAD `9ffe4f13b`]** Die Schwelle prüft mit `>=` (`index.rs:513`), `finish_build` ruft `calibrate_ef(64, …)` auf (`apply/views.rs:123`), und `RECALL_EF_FLOOR` ist `128` (`contextra-types/src/constants.rs:46`; `c04fc47a4`, `B-358`). **[OFFEN]** Ein paralleler Aufbau ist nicht belegt (`B-359`); `due()` (`views.rs:145`) bleibt als Settle-Ursache zu prüfen.
     
 3. **P2 & P14 — Kaltstart (2,76 s / 485 ms) und RSS (101 MiB) durch doppelte Vektor-Haltung und sequenziellen Voll-Replay/Scan:** **[BEFUND]** `FlatIndex::Page` (`contextra-vector/src/flat.rs`) speichert `raw: Vec<f32>` und `codes: Vec<u8>` doppelt im RAM; `Engine::open` (`engine.rs`) erzwingt nach jedem sauberen Öffnen zwei Vollscans (`reload_manifests` + `load_records`), und unbereinigte WAL-Frames durchlaufen single-threaded die deutsche Morphologie-Analyse und SQ8-Quantisierung (`245,6 µs/Frame` inkrementell bzw. `275,8 µs/Frame` brutto).
     
-4. **P6 & P10 — Konkrete Nebenläufigkeits- und Start-Bugs statt grundsätzlicher Durability-Lücken:** **[BEFUND]** In P6 (`cutover_zwischen_pin_und_sicht_leert_scope_nicht`) wird `pin_view_hook::fire()` nur in `explain()` aufgerufen, nicht in `build_scope()` (`collection/mod.rs:601`), und verdeckt darunter einen echten Produktionsfehler in `rekey_view` (`apply/mod.rs`), das umgeschlüsselten Slots die neue Cutover-`seq` zuweist, wodurch ältere gepinnte Snapshots einen leeren Scope erhalten. In P10 (`e2e_3_kill_during_bulk_ingest`) tötet der starre `400 ms`-Kill den Prozess während `EraseReserve::fill()` (`lsm/reserve.rs`: 128 MiB synchrone Nullen mit `32 × fdatasync`), noch bevor `CreateCollection` überhaupt gesendet wird.
+4. **P6 & P10 — Nebenläufigkeits- und Start-Befunde:** **[BEFUND, Messstand]** `pin_view_hook::fire()` stand nur in `explain()`, nicht in `build_scope()`. **[BEFUND, HEAD]** Hook und Pin→View-Konsistenz liegen in `acquire_consistent_snapshot()` (`crates/contextra-engine/src/collection/mod.rs:1077-1100`, `B-714`), das `build_scope()` und `explain()` gemeinsam nutzen. Der in der Tiefenanalyse vermutete Fehler in `rekey_view` (`crates/contextra-engine/src/apply/mod.rs:209`) wurde nicht geprüft und steht als Prüfauftrag. **[BEFUND P10, Messstand]** Der starre `400 ms`-Kill traf vor dem ersten Commit, und `EraseReserve::fill()` schrieb 128 MiB synchron. Im HEAD gilt: `e2e_3` pollt auf den ersten WAL-Frame (`4f5755268`), `CreateCollection` und Bindung liegen in einem Frame (`engine.rs:236`, `B-55`), und `EraseReserve::fill()` nutzt `fallocate(0)` (`B-540`, `427667c71`).
     
-5. **P4, P5 & P9 — Lokale Validierungs-, Numerik- und Diagnosefehler:** **[BEFUND]** `compute_distance` (`vector/src/distance.rs:77`) verliert `7,2–13,9x` durch zwei skalare `is_finite()`-Scans; der SIMD-`dot`-Fehler bei `n = 385` (`P5`) ist kein AVX2-Tail-Bug, sondern eine numerisch unzulässige Testschranke bei Auslöschung; und der `scale-100k`-Abbruch (`P9`) wird durch das verlustbehaftete Mapping `ErasureError::Io(_) => Storage("erasure io error")` (`contextra-types/src/erasure.rs:733`) maskiert, wobei `purge_segments.rs:216` (`erase_segments_cost` ohne `flush_mutex`) der wahrscheinlichste Auslöser im Race mit `segment_merge` ist.
+5. **P4, P5 & P9 — Lokale Validierungs-, Numerik- und Diagnosefehler:** **[BEFUND]** `compute_distance` (`crates/contextra-vector/src/distance.rs:98`; Messstand-Zeile 77) validiert weiterhin mit zwei skalaren `is_finite()`-Scans. Hotpaths nutzen bereits `compute_distance_trusted` (`distance.rs:107`). Der `dot`-Fehler bei `n = 385` (P5) ist behoben (`372ff672c`, `B-251`). Beim Erase (P9) ist ENAMETOOLONG behoben (`1bc76992e`), `erase_segments_cost` läuft unter `flush_mutex` (`crates/contextra-store/src/erasure/purge_segments.rs:199-210`, `B-56b`), und die Fehlerkette trägt Stufe und errno (`crates/contextra-types/src/erasure.rs:829-832`) statt des früheren `Storage("erasure io error")`. **Offen:** das O(N)-Segmentumschreiben (`B-535`).
     
 
 ### Erwarteter Gesamteffekt auf die R1-Zielwerte (10k Chunks, dim 384, R1-NVMe)
@@ -54,8 +56,8 @@ Die 16 Probleme bilden keinen losen Aufgabenkatalog, sondern ein gekoppeltes Sys
 |**P1 (WA 38,8x) ↔ P2 (Kaltstart)**|Zielkonflikt Checkpoint-Frequenz|Zuerst `P1` (4-KiB-aligned WAL + `fallocate`/Batching) lösen; erst dann inkrementelle Delta-Checkpoints alle 1.000–2.000 Docs einführen (`+0,022–0,045x` Fix-WA bei `≤ 90 ms` Open).|
 |**P1 (WA) ↔ P11 (Commit-Latenz)**|Gemeinsamer Pfad in `lsm/actor.rs`|`prezero(1 MiB)` erzeugt sowohl doppeltes Schreibvolumen als auch periodische `sync_all`/`sync_dir`-Latenzausreißer; Hintergrund-Standby-Segmente lösen beide Probleme gemeinsam.|
 |**P4 (Distanz-API) → P12 (****`pub fn`****-Budget)**|Sichtbarkeitsbudget `126 > 120`|Redundante Einzelmetrik-Wrapper in `contextra-vector` streichen und durch `ValidatedVec` + `compute_distance` ersetzen (`126 → 115 pub fn ≤ 120`).|
-|**P6 (Cutover-Race) → P9 (Erase-Abbruch)**|Generationen-Konsistenz|`erase` muss alle Generationen konsistent erfassen (`older_generations`), während `compact_now()` umschaltet; `P6` (`pin_consistent_view`) zuerst fixen, dann `P9` (`flush_mutex` in `erase_segments_cost`).|
-|**P3 (HNSW) ↔ P13 (Echte Korpora) ↔ P14 (RSS)**|Kalibrierung & Vektor-RAM|`RECALL_EF_FLOOR = 800` stammt aus Zufallsvektoren; echte Embeddings (`P13`) kalibrieren `ef` auf `64..128` (`P3`) und validieren `SQ8-only + Disk-f32-Rerank` (`P14`).|
+|**P6 (Cutover-Race) → P9 (Erase-Abbruch)**|Generationen-Konsistenz|`erase` muss alle Generationen konsistent erfassen (`older_generations`), während `compact_now()` umschaltet; `P6` (Pin/View-Konsistenz über `acquire_consistent_snapshot`, `B-714`) ist im HEAD teilbehoben; der `flush_mutex` in `erase_segments_cost` ist bereits umgesetzt (`B-56b`).|
+|**P3 (HNSW) ↔ P13 (Echte Korpora) ↔ P14 (RSS)**|Kalibrierung & Vektor-RAM|`RECALL_EF_FLOOR` war im Messstand `800` (aus Zufallsvektoren) und ist im HEAD `128` (`contextra-types/src/constants.rs:46`); echte Embeddings (`P13`) kalibrieren `ef` auf `64..128` (`P3`) und validieren `SQ8-only + Disk-f32-Rerank` (`P14`).|
 |**P1, P2, P9, P11, P13 → P16 (Format 8 vs. 9)**|Abnahmetor `AB-1..AB-6`|Formale Go/No-Go-Entscheidung (`D-207` §1.5) fällt erst auf bereinigten NVMe-/eMMC-Messungen am Ende von Welle 2.|
 
 ### Optimale Umsetzungsreihenfolge (Wellen 0 bis 3)
@@ -72,6 +74,8 @@ Die 16 Probleme bilden keinen losen Aufgabenkatalog, sondern ein gekoppeltes Sys
 ## 3. Problem-Kapitel P1–P16
 
 ### P1 — Write Amplification 38,8x (R1 verfehlt um Faktor 6,5; Pflicht ≤ 6,0x)
+
+> **Status am HEAD `9ffe4f13b`: Teilbehoben.** 4-KiB-Prezero (`9f7752f15`, `B-544`; `WAL_ZERO_BUF_BYTES = 4 * 1024` in `crates/contextra-store/src/lsm/actor.rs:1415`). Offen: Batching (`B-751`), WA-Messung über Blockgeräte-Zähler (`B-1060`, `EXP-1`) und die Abnahme `AB-5`.
 
 #### 1. Zusammenfassung des Befunds
 
@@ -209,6 +213,8 @@ Für einen typischen R1-Chunk (`dim = 384`, `logical = 1.871 B`: `1.536 B` `f32`
 
 ### P2 — Kaltstart mit unbereinigtem WAL: 2,76 s für 10.002 Frames; `storebench`-Open 485 ms vs. SQLite 0,9 ms
 
+> **Status: Offen.** Der Kaltstart-Pfad ist unverändert: `Engine::open` führt `reload_manifests` und `load_records` aus (`crates/contextra-engine/src/engine.rs:135`, `:401-417`). Offen laut `D-208`: `B-43e`, `B-547`, `B-1063`. Zur Hybrid-Option siehe Repo-Register `D-208` (verworfen).
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** In `r1_measure.json` (`CLEAN`, `10.000` Chunks, `dim = 384`) öffnet Contextra im sauberen Zustand (3 Segmente geladen, 0 WAL-Frames) in **`301,20 ms`** (`open_engine_ms = 301,17 ms`, `open_collection_ms = 0,024 ms`). Mit `22.020.096 B` (`21,0 MiB`) unbereinigtem WAL-Rest (`r1_measure_wal_rest.json`, `CLEAN`, `10.002` Frames, `0` Segmente) steigt `open_ms` auf **`2.758,12 ms`** (`275,8 µs/Frame` brutto bzw. `245,6 µs/Frame` inkrementell über Clean-Open) und verfehlt das R1-Ziel (`oeffnen_ms ≤ 1.500 ms`, `kaltstart_bis_erste_suche ≤ 2,0 s`). In `storebench.json` (`DEGRADED`, `10k` Chunks) benötigt `cold_start_open_ms` **`485,54 ms`** gegenüber **`0,88 ms`** bei SQLite (`551x` langsamer). _(Hinweis:_ _`competitive_kv`_ _ist_ _`INVALID`_ _durch Swap-Thrashing und dient hier nicht als Beleg.)_
@@ -318,6 +324,8 @@ Modellrechnung aus der gemessenen inkrementellen Replay-Rate (`245,6 µs/Frame`,
 
 ### P3 — Skalierungsknick 20k → 30k Dokumente und Index-„Settle“ 60–106 s
 
+> **Status: Teilbehoben (Kern behoben).** `>=` in der Schwelle (`crates/contextra-vector/src/index.rs:513`), `calibrate_ef` in `finish_build` (`crates/contextra-engine/src/apply/views.rs:123`), `RECALL_EF_FLOOR = 128` (`crates/contextra-types/src/constants.rs:46`; `c04fc47a4`, `B-358`). Offen: paralleler Batch-Aufbau und Base+Delta-HNSW (`B-359`).
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** Im Skalierungs-Harness `scale__30000.json` (`CLEAN`, `dim = 128`, Zufallsvektoren) steigt `search_p50` zwischen 10k und 20k linear von `0,948 ms` auf `1,705 ms` (`settle_secs`: `0,002 s` → `60,23 s`), springt jedoch bei 30k abrupt um Faktor **3,6x** auf **`6,149 ms`** (`search_p99 = 6,883 ms`) bei gleichzeitig **`105,86 s`** **Settle-Zeit** und `131,4 MiB` RSS. Bemerkenswert ist, dass `hybrid_p50` bei 30k (`6,013 ms`) praktisch deckungsgleich zur reinen Vektorsuche (`6,149 ms`) liegt, sodass der Text-Index (`wand.rs` / `memory_index.rs`) **nicht** die Ursache des Sprungs ist. Die Schwellen liegen in `crates/contextra-engine/src/apply/views.rs:21-23, 140-145` (`HNSW_MIN_VECTORS = 20_000`, `HNSW_MIN_TAIL = 8_192`) sowie `crates/contextra-vector/src/index.rs:261` (`RECALL_EF_FLOOR = 800`) und `VectorReader::search_into`.
@@ -420,6 +428,8 @@ Modellrechnung aus der gemessenen inkrementellen Replay-Rate (`245,6 µs/Frame`,
 ---
 
 ### P4 — `contextra-vector`: öffentliche Distanz-API 7–14x langsamer als der vertrauenswürdige Pfad
+
+> **Status: Offen.** `compute_distance` validiert weiterhin per Scan (`crates/contextra-vector/src/distance.rs:98`); `compute_distance_trusted` (`:107`) wird in Hotpaths genutzt. Offen: fusionierte Prüfung (`B-252`, `ValidatedVec`) und das `pub fn`-Budget (grep-Zählung in `contextra-vector/src`: 125; Ziel ≤ 120).
 
 #### 1. Zusammenfassung des Befunds
 
@@ -553,6 +563,8 @@ Modellrechnung aus der gemessenen inkrementellen Replay-Rate (`245,6 µs/Frame`,
 
 ### P5 — SIMD-Ergebnisabweichung `dot` bei `n = 385` (flaky 5/6 + ASan)
 
+> **Status: Erledigt.** Das `f64`-Orakel mit Higham-Schranke und der 0-ULP-Tail-Test sind umgesetzt (`372ff672c`, `B-251`). Die Ursache war ein unzulässiges Testorakel, kein AVX2-Tail-Fehler (`crates/contextra-simd/tests/kernel_ulp_randlaengen.rs`).
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** Der Proptest `kernels_stimmen_mit_skalar_auf_randlaengen` (`crates/contextra-simd/tests/kernel_ulp_randlaengen.rs:20-38`, Failure an Zeile `37`) scheitert in **5 von 6** Release-Stress-Läufen (`par#1` ok, `t1#2`, `t2n#3`, `par#4`, `t1#5`, `t2n#6` FAILED) sowie unter `san__asan__simd` bei `dot n=385`. Der Test erzeugt Zufallsvektoren `a, b` aus `[-10.0f32, 10.0]` der Länge `n ∈ [1, 15, 16, 17, 383, 384, 385]` und prüft `|a - b| <= 1e-4 * max(|a|, |b|, 1.0)` zwischen `dot_product_distance` (AVX2+FMA) und `dot_product_scalar`.
@@ -649,6 +661,8 @@ Dazu ein deterministischer **0-ULP-Tail-Test** für alle `n ∈ [1, 7, 8, 9, 15,
 ---
 
 ### P6 — Engine-Cutover-Race: `cutover_zwischen_pin_und_sicht_leert_scope_nicht` (6/6 rot + TSan)
+
+> **Status: Teilbehoben.** Der Snapshot-Pfad läuft über `acquire_consistent_snapshot()` mit `MAX_CUTOVER_RETRIES = 64` (`crates/contextra-engine/src/collection/mod.rs:1077-1100`, `B-714`). Der Test `cutover_zwischen_pin_und_sicht_leert_scope_nicht` existiert (`crates/contextra-engine/src/collection/search_slots_tests.rs:202`). Nicht geprüft: ob er im HEAD grün ist (kein Testlauf). Offen: Loom-Modell des Cutovers.
 
 #### 1. Zusammenfassung des Befunds
 
@@ -754,6 +768,8 @@ Dazu ein deterministischer **0-ULP-Tail-Test** für alle `n ∈ [1, 7, 8, 9, 15,
 
 ### P7 — Loom-„Attrappen“ (`loom__store` 15 Tests, `loom__testkit` 8 Tests)
 
+> **Status: Teilbehoben; Zählung korrigiert.** Die Attrappe `loom_erasure` ist entfernt (Testkit: `fe6f36292`, `B-902`; Store-Variante `loom_erasure_gate.rs`: `ef3fb9071`). Im Store gibt es heute 5 `#[test]`-Loom-Tests in 3 Dateien (`crates/contextra-store/tests/loom_budget.rs`, `loom_gate.rs`, `loom_sync_facade.rs`); `contextra-testkit` enthält keine Loom-Tests. Die Angaben „15 Tests“ und „8 Tests“ sind nicht reproduzierbar. Offen: Loom und Shuttle für `LsmStorage` (`B-714`).
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** Im Tiefenprüfungs-Gate (`BENCHMARK_SPEZIFIKATION` §7.2) scheitern `loom__store` (15 gemeldete Tests in `loom_gate`) und `loom__testkit` (8 Tests in `loom_erasure`) als **ATTRAPPE**, weil sie lokale Mock-Modelle statt produktiver Typen testen; echte Produktions-Loom-Tests bestehen nur in `engine` (3) und `vector` (3). In den Anhängen liegt `crates/contextra-store/tests/loom_gate.rs` mit 3 Tests vor (2 prüfen den gekapselten `StoreGate`, 1 modelliert eine lokale `struct FsModel`); die übrigen 12 Tests sowie `crates/contextra-testkit/tests/loom_erasure.rs` sind nicht in den Anhängen enthalten.
@@ -854,6 +870,8 @@ Dazu ein deterministischer **0-ULP-Tail-Test** für alle `n ∈ [1, 7, 8, 9, 15,
 
 ### P8 — `contextra-store` unter ASan: RSS-Anstieg 83,22 MiB bei 1,40 MiB Nutzlast (+ flaky `f01_updates`)
 
+> **Status: Teilbehoben.** ASan-Guard in `redb_operation_sequence` und `ASAN_OPTIONS=quarantine_size_mb=16` (`404ab9346`, `6a0c70380`). Offen: `CountingAlloc` (`B-904`) und die Umstellung von `ps_speicher` (`B-752`).
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** Unter `san__asan__store` scheitert `differential_redb_under_memory_pressure_large_values` (`crates/contextra-store/tests/differential/redb_operation_sequence.rs:852-870`, Panic Zeile `866` im Messlauf): Bei Op-Index 20 (`Op::Compact`) wächst Prozess-RSS (`/proc/self/statm`) um **`87.261.184 B`** **(****`83,22 MiB`****)** bei `1.465.500 B` (`1,40 MiB`) geschriebener Nutzlast und überschreitet die Schwelle `3 × 1.465.500 + 64 MiB = 71.505.364 B`. Alle 6 regulären Release-Läufe bestehen diesen Test (`0` Fehler). Parallel dazu ist `crates/contextra/tests/ps_speicher.rs:73-88` (`f01_updates_lassen_den_speicher_nicht_wachsen`) unter `par#1` flaky (`Zunahme 46.336 KiB > 20.480 KiB`; `t1#2` und `t2n#3` bestanden).
@@ -945,6 +963,8 @@ MALLOC_ARENA_MAX=2 cargo test --release -p contextra --test ps_speicher f01_upda
 ---
 
 ### P9 — Erase-Abbruch im Scale-Harness: `Storage("erasure io error")`
+
+> **Status: Teilbehoben.** ENAMETOOLONG ist behoben (`1bc76992e`); `ErasureIoStage` ist PII-frei (`514c8a1c8`); `erase_segments_cost` läuft unter `flush_mutex` (`3c768ac10`, `purge_segments.rs:199-210`, `B-56b`); die Fehlerkette zeigt Stufe und errno (`contextra-types/src/erasure.rs:829-832`). Offen: O(N)-Segmentumschreiben (`B-535`); der `scale-100k`-Lauf bei 100.000 Chunks ist ausstehend.
 
 #### 1. Zusammenfassung des Befunds
 
@@ -1050,6 +1070,8 @@ RUST_LOG=contextra_store::erasure=debug,contextra_store::lsm::ops::segment_merge
 
 ### P10 — E2E-Crash: `e2e_3_kill_during_bulk_ingest` (`exit status 3: collection not found: default`)
 
+> **Status: Behoben im Code, Nachweis offen.** `e2e_3` pollt auf den ersten WAL-Frame (`tests/e2e/tests/e2e.rs:271-296`, `4f5755268`). Katalog und Bindung liegen in einem Frame (`crates/contextra-engine/src/engine.rs:236`, `B-55`). Offen: der Lauf `e2e_kill_discriminator` (`EXP-5`).
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** Der Acceptance-Test `e2e_3_kill_during_bulk_ingest` (`tests/e2e/tests/e2e.rs:195-245`) scheitert deterministisch in 3/3 Stress-Läufen und im `acceptance`-Gate. Er startet `contextra ingest <korpus>` (2.000 Markdown-Dateien), wartet starr `400 ms` (`e2e.rs:213`), sendet `SIGKILL` (`e2e.rs:222`) und fragt danach per `contextra search "kopfaaaa" --json` ab — was mit Exit-Code `3` (`Not found: collection not found: default`) fehlschlägt.
@@ -1127,6 +1149,8 @@ RUST_LOG=contextra_store::erasure=debug,contextra_store::lsm::ops::segment_merge
 
 ### P11 — Einzel-Writer-Latenz: 7,3–7,9 ms pro durablem Commit vs. 2,34 ms (`engine_core_bench`)
 
+> **Status: Teilbehoben.** `wal_bench` misst stationär (`B-548`, `crates/contextra-store/benches/wal_bench.rs:94-101`), der Zeropuffer ist 4 KiB (`9f7752f15`). Die Messwerte `7,3–7,9 ms` sind historisch. Offen: Neumessung auf Zielhardware.
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** Auf der Referenz-NVMe (`ext4`, `noatime`) liefert die Hardware-Probe `Overwrite-fsync` Median `4,68 ms`, `Append-fsync` `5,48 ms` (`p99 = 30,88 ms`) und `wal_bench::prezeroed_write_at_sync_data` (`CLEAN`) **`2,21 ms`** (`growing_write_at_sync_all = 5,71 ms`). Dagegen messen `wal_bench::MFW5_Commit_Throughput/1` (`CLEAN`) **`7,34 ms`** (`136 Elem/s`) und `lsm_concurrency_bench::commit_tps_writers/1` (`DEGRADED`) **`7,87 ms`** (`127 Elem/s`), während `lsm_commit_probe_bench` (`CLEAN`, `1.000` Commits) **`2,43 ms/Commit`** und `engine_core_bench::insert_durable_fsync_per_commit` (`CLEAN`) **`2,34 ms`** erreichen. Gruppen-Commit (32 Writer) skaliert bereits **25,2x** (`3.200 Elem/s` bei `10,0 ms`, `DEGRADED`). (`engine_core_bench.rs` ist nicht in den Anhängen enthalten.)
@@ -1202,6 +1226,8 @@ RUST_LOG=contextra_store::erasure=debug,contextra_store::lsm::ops::segment_merge
 ---
 
 ### P12 — `contextra-bench` / Harness- & Gate-Defekte (7 schnell behebbare Gate-Blocker)
+
+> **Status: Teilbehoben.** Laut `D-208` sind 4 von 6 Gate-Blockern erledigt (`ac0346e3b`, `0067b28bc`). Offen: die übrigen Gate-Blocker (`B-57`, `B-1152`, `B-357`, `B-952`).
 
 #### 1. Zusammenfassung des Befunds
 
@@ -1310,6 +1336,8 @@ RUST_LOG=contextra_store::erasure=debug,contextra_store::lsm::ops::segment_merge
 
 ### P13 — Messlücken und Messvalidität
 
+> **Status: Offen.** Die Messlücken bestehen: die Korpora `GermanQuAD`/`MIRACL-de`/`GerDaLIR` und die Zielhardware-Matrix sind nicht gemessen (`EXP-3`, `EXP-6`; `B-1064`, `B-1069`). Die Erkenntnis zum `O_DIRECT`-Lesepfad ist mit `B-546` behoben.
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** Die Baseline vom 17.12.2026 weist sechs kritische Messlücken auf: (1) Alle R1- und `scale-100k`-Vektoren sind **Zufallsvektoren** (Recall `1,0` nicht aussagekräftig); (2) Hybrid-Qualität gegen das beste Einzelsignal sowie Cross-Encoder-Reranking (`Capability unsupported: onnx-reranker`) sind **nicht gemessen**; (3) `storebench` lief nur `3` statt `≥ 5` Wiederholungen bei `94,2 °C` Thermik und `34` Swap-Seiten (`DEGRADED`, nicht entscheidungsfähig); (4) `competitive_kv` ist durch `8.589` Swap-Seiten **`INVALID`**; (5) `sys::write_all_durable_4k` hat `CV = 37,07 %` (nicht belastbar); (6) `page_cache_dropped = false` und `r1_confirmed = false`.
@@ -1401,6 +1429,8 @@ RUST_LOG=contextra_store::erasure=debug,contextra_store::lsm::ops::segment_merge
 
 ### P14 — Speicherverbrauch/Overhead gegenüber SQLite (10,7x RSS, 48x Kaltstart bei `storebench`)
 
+> **Status: Offen (nicht reproduzierbar ohne Zielhardware).** Der Vergleich mit SQLite (`storebench`) ist nicht erneut gemessen. Teilweise behoben: 128-Byte-Padding für `BlockCache` und `BudgetLedger` (`9af012a9d`, `B-545`).
+
 #### 1. Zusammenfassung des Befunds
 
 **[BEFUND]** In `storebench.json` (`DEGRADED`, `n = 3`, `10.000` Abschnitte, `dim = 384`, Thermik `94,2 °C`, `34` Swap-Seiten) belegt Contextra **`101,1 MiB`** **RSS** vs. **`9,4 MiB`** bei SQLite (`10,7x`) und öffnet in **`485,5 ms`** (`cold_start_total = 490,6 ms`) vs. **`0,88 ms`** (`10,17 ms` gesamt) bei SQLite (`48,2x` langsamer gesamt). Zugleich schlägt Contextra SQLite bei der 1T-Suche um **`7,7x`** (`3,22 ms` vs. `24,87 ms`), bei der 8T-Suche um **`3,2x`** (`11,90 ms` vs. `37,88 ms`), beim durablen Schreiben um **`2,9x`** (`352,5` vs. `121,1 Docs/s`), bei paralleler Last (`p99.9 = 7,02 ms` vs. SQLite `overloaded = true`, `max = 78,4 s`) und beim Löschnachweis (`0` vs. `2` Treffer). `tools/storebench` ist nicht in den Anhängen enthalten.
@@ -1471,6 +1501,8 @@ RUST_LOG=contextra_store::erasure=debug,contextra_store::lsm::ops::segment_merge
 ---
 
 ### P15 — Kleinere Beobachtungen mit Optimierungspotenzial
+
+> **Status: Offen.** Der Range-Scan liefert weiterhin `Vec<KvPair>` (`crates/contextra-store/src/engine/memory_only.rs:213`, `tenant_codec.rs:144`). Offen: `B-549` (Format 8), `B-530` (Format 9).
 
 #### 1. Zusammenfassung des Befunds
 
@@ -1554,6 +1586,8 @@ RUST_LOG=contextra_store::erasure=debug,contextra_store::lsm::ops::segment_merge
 ---
 
 ### P16 — Architekturfrage: Format 8 korrigieren oder Zielformat 9 bauen?
+
+> **Status: Offen.** Die Entscheidung ist im Repo-Register `D-208` festgelegt: der Hybrid-Ansatz ist verworfen; die Gate-Entscheidung läuft über `B-539` (Stage-Gate, `D-207` §1.5). Die Empfehlung dieses Kapitels muss daran angeglichen werden.
 
 #### 1. Zusammenfassung des Befunds
 
@@ -1927,3 +1961,21 @@ Die konsolidierte Zielarchitektur trennt Schreib-Durability, Index-Caching, lock
 |**Reines Crypto-Shredding ohne physische FADE-Bereinigung**|P9|Verfehlt verschärfte Aufsichtsanforderungen (EDPB Guidelines 02/2025 & CEF 2025 Report 2026; NIST SP 800-88 Rev. 2) bei dauerhafter Chiffretext-Retention; nur die zweistufige Kombination aus sofortigem `Subject-DEK`-Widerruf und fristgebundener Segment-Umlagerung ist auditfest.|
 |**Ersatz von** **`XxHash3_64`** **im** **`MemTable`****-Sharding durch** **`foldhash`**|P15|`memtable.rs:150` nutzt bereits `XxHash3_64` (nicht BLAKE3); `foldhash` garantiert keine versionsübergreifende Hash-Stabilität (`D-185`).|
 |**Reine ASan-Schwellen-Erhöhung in** **`redb_operation_sequence.rs`**|P8|Verdeckt reale Memory-Leaks unter einem 256-MiB-Quarantäne-Rauschen; stattdessen strikte Trennung in LSan (`detect_leaks=1`) unter ASan und `dhat-rs`-Live-Heap-Gates im Normalbau.|
+
+---
+
+## Anhang K — Korrekturprotokoll (Prüfung gegen HEAD `9ffe4f13b`)
+
+| Stelle | Vorher | Nachher (verifiziert) | Beleg |
+|---|---|---|---|
+| Kopf | Commit `f9e595156` | nicht im Klon vorhanden; Messwerte als historisch gekennzeichnet | `git cat-file -t f9e595156` ohne Treffer |
+| Top-5 #1 | Prezero `64 KiB` | `4 * 1024` (Teilbehoben) | `actor.rs:1415`, `9f7752f15` |
+| Top-5 #2 / P3 | `>` strikt, kein `calibrate_ef`, `RECALL_EF_FLOOR = 800` | `>=`, `calibrate_ef` in `finish_build`, `RECALL_EF_FLOOR = 128` (Teilbehoben) | `index.rs:513`, `views.rs:123`, `constants.rs:46`, `c04fc47a4` |
+| Top-5 #4 / P6 | `pin_view_hook::fire()` nur in `explain()`; `400 ms`-Kill | Hook in `acquire_consistent_snapshot()`; WAL-Frame-Poll; ein Commit (Behoben bzw. Teilbehoben) | `collection/mod.rs:1092`, `e2e.rs:271-296`, `engine.rs:236` |
+| Top-5 #5 / P9 | `compute_distance` Zeile 77; Erase ohne `flush_mutex`; generische Fehlermeldung | Zeile 98; `flush_mutex` gesetzt; Fehlerkette mit Stufe und errno (Behoben bzw. Teilbehoben) | `distance.rs:98`, `purge_segments.rs:199-210`, `erasure.rs:829-832` |
+| Matrix P3 / P6 | `RECALL_EF_FLOOR = 800`; `pin_consistent_view` als Vorbedingung | `128`; `acquire_consistent_snapshot` (B-714) | `constants.rs:46`, `collection/mod.rs:1077` |
+| P7 | `loom__store` 15 Tests, `loom__testkit` 8 Tests | 5 Tests in 3 Dateien; `testkit` ohne Loom-Tests | `crates/contextra-store/tests/loom_*.rs` |
+| P11 | `wal_bench` mit `LsmStorage::new` in `iter_custom` | außerhalb, stationär (Teilbehoben) | `wal_bench.rs:94-101`, `B-548` |
+| P5 | `dot`-Proptest rot bei `n = 385` | Erledigt | `372ff672c`, `B-251` |
+
+**Nicht geprüft oder nicht ausgeführt:** Tests, Benchmarks und Messläufe wurden nicht wiederholt. Die Behauptung zu `rekey_view` (`crates/contextra-engine/src/apply/mod.rs:209`) ist ungeprüft. Die Zählungen aus P7 sind nicht reproduzierbar.
