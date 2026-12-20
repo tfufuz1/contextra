@@ -345,13 +345,33 @@ impl BlockSource {
                         )
                     })?;
                 let mut aligned_buf = contextra_sys::AlignedBuffer::new_zeroed(aligned_len)?;
-                let n = file.pread_aligned(aligned_off, &mut aligned_buf)?;
-                if n < need {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::UnexpectedEof,
-                        "short direct read on SSTable",
-                    ));
-                }
+                pread_aligned_exact(
+                    aligned_off,
+                    need,
+                    contextra_sys::IO_ALIGN,
+                    aligned_buf.as_mut_slice(),
+                    |off, dst| {
+                        // Safe slicing into aligned chunk: `off` and `dst.len()` stay aligned
+                        // because `pread_aligned_exact` only advances by multiples of `IO_ALIGN`.
+                        let len = dst.len();
+                        let mut tmp = contextra_sys::AlignedBuffer::new_zeroed(len)?;
+                        let n = file.pread_aligned(off, &mut tmp)?;
+                        let src = tmp.as_slice().get(..n).ok_or_else(|| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "direct read returned more bytes than buffer length",
+                            )
+                        })?;
+                        let out = dst.get_mut(..n).ok_or_else(|| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "direct read target slice out of bounds",
+                            )
+                        })?;
+                        out.copy_from_slice(src);
+                        Ok(n)
+                    },
+                )?;
                 let slice = aligned_buf.as_slice().get(lead..need).ok_or_else(|| {
                     std::io::Error::new(
                         std::io::ErrorKind::UnexpectedEof,
@@ -1514,5 +1534,105 @@ impl SstableReader {
         }
 
         Ok(results)
+    }
+}
+
+/// Liest mindestens `need` Bytes aus einer `O_DIRECT`-Datei ab `aligned_off` in `buf`.
+/// Wiederholt bei `EINTR` und bei ausgerichteten Kurzreads (`0 < n < need`, `n % align == 0`).
+fn pread_aligned_exact<F>(
+    aligned_off: u64,
+    need: usize,
+    align: usize,
+    buf: &mut [u8],
+    mut read_chunk: F,
+) -> std::io::Result<()>
+where
+    F: FnMut(u64, &mut [u8]) -> std::io::Result<usize>,
+{
+    let mut done = 0usize;
+    while done < need {
+        let off = aligned_off
+            .checked_add(u64::try_from(done).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "direct read offset overflow")
+            })?)
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "direct read offset overflow")
+            })?;
+        let tail = buf.get_mut(done..).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "short direct read on SSTable")
+        })?;
+        match read_chunk(off, tail) {
+            Ok(0) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "short direct read on SSTable",
+                ));
+            }
+            Ok(n) if n > tail.len() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "direct read returned more bytes than buffer length",
+                ));
+            }
+            Ok(n) => {
+                done = done.checked_add(n).ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "direct read progress overflow",
+                    )
+                })?;
+                if done < need && (align == 0 || n % align != 0) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "unaligned short direct read on SSTable",
+                    ));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod b546_tests {
+    use super::pread_aligned_exact;
+
+    #[test]
+    fn b546_direct_read_handles_eintr_and_partial_aligned_reads() {
+        let align = 4096usize;
+        let mut buf = vec![0u8; align * 2];
+        let mut step = 0usize;
+        let res = pread_aligned_exact(0, align * 2, align, &mut buf, |off, dst| {
+            step += 1;
+            match step {
+                1 => Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "EINTR")),
+                2 => {
+                    assert_eq!(off, 0);
+                    dst.iter_mut().take(align).for_each(|b| *b = 0xAA);
+                    Ok(align)
+                }
+                3 => {
+                    assert_eq!(off, align as u64);
+                    dst.iter_mut().take(align).for_each(|b| *b = 0xBB);
+                    Ok(align)
+                }
+                _ => Ok(0),
+            }
+        });
+        assert!(res.is_ok(), "EINTR + Teil-Reads müssen gelingen: {res:?}");
+        assert!(buf.get(..align).is_some_and(|s| s.iter().all(|&b| b == 0xAA)));
+        assert!(buf
+            .get(align..align * 2)
+            .is_some_and(|s| s.iter().all(|&b| b == 0xBB)));
+
+        // Echtes EOF vor `need` muss weiter UnexpectedEof liefern.
+        let mut eof_buf = vec![0u8; align * 2];
+        let eof_res = pread_aligned_exact(0, align * 2, align, &mut eof_buf, |_off, _dst| Ok(0));
+        assert!(matches!(
+            eof_res,
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof
+        ));
     }
 }

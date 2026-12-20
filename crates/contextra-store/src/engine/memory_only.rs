@@ -398,6 +398,7 @@ mod tests {
         assert!(store.get(b"key_t2").await.unwrap().is_none());
     }
 
+    #[cfg_attr(miri, ignore = "requires OS tempdir/read_dir")]
     #[tokio::test]
     async fn test_in_memory_store_zero_disk_io() {
         let temp_dir = tempfile::tempdir().unwrap();
