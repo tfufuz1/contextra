@@ -204,6 +204,16 @@ impl PendingDeleteWorker {
     }
 }
 
+impl Drop for PendingDeleteWorker {
+    fn drop(&mut self) {
+        self.stop_flag.store(true, Ordering::Release);
+        self.stop_notify.notify_waiters();
+        if let Some(handle) = self.handle.take() {
+            handle.abort();
+        }
+    }
+}
+
 async fn run_pending_delete_loop<F, Fut>(
     run: F,
     stop_flag: Arc<AtomicBool>,
@@ -584,47 +594,62 @@ async fn load_records(
         applier.applied_seq(),
         view.next_slot.load(Ordering::Acquire),
     );
-    storage
-        .scan_prefix_blocks(&record_prefix(tenant, col, view.gen), |chunk| {
-            let mut live = if skip_text_rebuild {
-                Vec::new()
-            } else {
-                Vec::with_capacity(chunk.len())
-            };
-            for (key, value) in chunk {
-                let Some((_, _, _, slot)) = decode_record_key(key) else {
-                    return Err(ContextraError::Serialization(
-                        "unreadable chunk record key".into(),
-                    ));
-                };
-                let record = ChunkRecord::decode(value)?;
-                if record.flags.tainted {
-                    tainted.insert(slot.as_u32());
-                }
-                if visible.contains(slot.as_u32()) {
-                    metadata.insert(slot, &record.metadata);
-                    relations.insert(slot, &record)?;
-                    if !skip_text_rebuild {
-                        live.push((slot, record.text));
-                    }
-                }
-            }
-            if !live.is_empty() {
-                // Die Analyse ist der teure Teil und je Datensatz unabhängig; blockweise Verarbeitung
-                // begrenzt den Spitzen-RAM (P5).
-                let analyses = crate::compute_pool::par_map(&live, |(slot, record_text)| {
-                    (*slot, analyze_text(record_text))
-                });
-                for (slot, analysis) in analyses {
-                    analysis
-                        .and_then(|a| text.insert_analysis(slot, &a))
-                        .map_err(|e| ContextraError::Internal(format!("Textindex: {e}").into()))?;
-                }
-            }
-            Ok(())
-        })
+    let mut cursor = storage
+        .open_prefix_cursor(
+            &record_prefix(tenant, col, view.gen),
+            applier.applied_seq().as_u64(),
+        )
         .await?;
+    let mut live: Vec<(contextra_types::ChunkSlot, String)> = if skip_text_rebuild {
+        Vec::new()
+    } else {
+        Vec::with_capacity(LOAD_TEXT_BATCH_SIZE)
+    };
+    while let Some((key, value)) = cursor.advance()? {
+        let Some((_, _, _, slot)) = decode_record_key(key) else {
+            return Err(ContextraError::Serialization(
+                "unreadable chunk record key".into(),
+            ));
+        };
+        let record = ChunkRecord::decode(value)?;
+        if record.flags.tainted {
+            tainted.insert(slot.as_u32());
+        }
+        if visible.contains(slot.as_u32()) {
+            metadata.insert(slot, &record.metadata);
+            relations.insert(slot, &record)?;
+            if !skip_text_rebuild {
+                live.push((slot, record.text));
+                if live.len() >= LOAD_TEXT_BATCH_SIZE {
+                    flush_text_batch(&mut text, &mut live)?;
+                }
+            }
+        }
+    }
+    if !live.is_empty() {
+        flush_text_batch(&mut text, &mut live)?;
+    }
     Ok((tainted, text, metadata, relations))
+}
+
+const LOAD_TEXT_BATCH_SIZE: usize = 256;
+
+fn flush_text_batch(
+    text: &mut TextView,
+    live: &mut Vec<(contextra_types::ChunkSlot, String)>,
+) -> Result<()> {
+    // Die Analyse ist der teure Teil und je Datensatz unabhängig; blockweise Verarbeitung
+    // begrenzt den Spitzen-RAM (P5).
+    let analyses = crate::compute_pool::par_map(live, |(slot, record_text)| {
+        (*slot, analyze_text(record_text))
+    });
+    for (slot, analysis) in analyses {
+        analysis
+            .and_then(|a| text.insert_analysis(slot, &a))
+            .map_err(|e| ContextraError::Internal(format!("Textindex: {e}").into()))?;
+    }
+    live.clear();
+    Ok(())
 }
 
 #[cfg(test)]

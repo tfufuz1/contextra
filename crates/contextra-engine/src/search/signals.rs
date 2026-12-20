@@ -4,7 +4,7 @@
 //! mit paralleler Ausführung über `rayon::join` (`AP-5`, `AP-7`, `D-72`, `D-100`, `I-ENG-8`).
 
 use contextra_text::tail::PostingSource;
-use contextra_text::{analyze_query, search, Bm25Params, LOCAL_MAX_SEARCH_K};
+use contextra_text::{analyze_query, Bm25Params, LOCAL_MAX_SEARCH_K};
 use contextra_vector::index::SearchRequest;
 
 use crate::apply::views::analyzer_config;
@@ -119,6 +119,35 @@ pub fn run_text_signal(
     query_text: Option<&str>,
     candidate_k: usize,
 ) -> SignalOutput {
+    run_text_signal_stoppable(scope, query_text, candidate_k, &|| false)
+}
+
+/// Kooperativ abbrechbares Textsignal (`B-719`, `B-403`, `D-204`).
+///
+/// Übergibt `should_stop` an `contextra_text::search::search_stoppable`. Wurde die
+/// Bewertung vorzeitig beendet, trägt der Rückgabewert `degraded = true`.
+pub fn run_text_signal_stoppable(
+    scope: &QueryScope,
+    query_text: Option<&str>,
+    candidate_k: usize,
+    should_stop: &dyn Fn() -> bool,
+) -> SignalOutput {
+    run_text_signal_on_view(
+        &scope.view,
+        &scope.allowed,
+        query_text,
+        candidate_k,
+        should_stop,
+    )
+}
+
+fn run_text_signal_on_view(
+    view: &crate::apply::views::CollectionView,
+    allowed: &roaring::RoaringBitmap,
+    query_text: Option<&str>,
+    candidate_k: usize,
+    should_stop: &dyn Fn() -> bool,
+) -> SignalOutput {
     let Some(q_text) = query_text else {
         return SignalOutput {
             hits: Vec::new(),
@@ -129,14 +158,14 @@ pub fn run_text_signal(
         hits: Vec::new(),
         degraded,
     };
-    if candidate_k == 0 || scope.allowed.is_empty() {
+    if candidate_k == 0 || allowed.is_empty() {
         return empty(false);
     }
     let Ok(terms) = analyze_query(q_text, &analyzer_config()) else {
         return empty(true);
     };
 
-    let state = scope.view.state.read();
+    let state = view.state.read();
     let two_sources: [&dyn PostingSource; 2];
     let one_source: [&dyn PostingSource; 1];
     let sources: &[&dyn PostingSource] = if let Some(ref seg) = state.text.segments {
@@ -146,16 +175,24 @@ pub fn run_text_signal(
         one_source = [&state.text.tail];
         &one_source
     };
-    // Statistik strikt über `scope.allowed` (I-ENG-8), mit O(1)-/Differenz-Schnellpfad (S4c).
-    let stats = state.text.stats_over(&scope.allowed);
+    // Statistik strikt über `allowed` (I-ENG-8), mit O(1)-/Differenz-Schnellpfad (S4c).
+    let stats = state.text.stats_over(allowed);
     if terms.is_empty() || stats.n == 0 {
         return empty(false);
     }
     // `PS §6.2`: k1 = 1,2 und b = 0,75.
     let params = Bm25Params { k1: 1.2, b: 0.75 };
     let k = candidate_k.min(LOCAL_MAX_SEARCH_K);
-    match search(sources, &terms, &scope.allowed, &stats, &params, k) {
-        Ok(hits) => SignalOutput {
+    match contextra_text::search::search_stoppable(
+        sources,
+        &terms,
+        allowed,
+        &stats,
+        &params,
+        k,
+        should_stop,
+    ) {
+        Ok((hits, truncated)) => SignalOutput {
             hits: hits
                 .into_iter()
                 .map(|h| SignalHit {
@@ -163,8 +200,44 @@ pub fn run_text_signal(
                     score: h.score,
                 })
                 .collect(),
-            degraded: false,
+            degraded: truncated,
         },
         Err(_) => empty(true),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod stoppable_tests {
+    use super::*;
+    use crate::apply::views::CollectionView;
+    use contextra_types::{CatalogColId, ChunkSlot, GenerationId, TenantId};
+    use roaring::RoaringBitmap;
+
+    #[test]
+    fn b719_text_signal_stoppable_bricht_kooperativ_ab() {
+        let view = CollectionView::new(TenantId::SYSTEM, CatalogColId(1), GenerationId(0));
+        let mut allowed = RoaringBitmap::new();
+        {
+            let mut st = view.state.write();
+            for i in 0u32..80 {
+                st.text
+                    .insert(ChunkSlot(i), &format!("contextra retrieval test {i}"))
+                    .unwrap();
+                allowed.insert(i);
+            }
+        }
+
+        let full =
+            run_text_signal_on_view(&view, &allowed, Some("contextra retrieval"), 10, &|| false);
+        assert!(!full.degraded);
+        assert_eq!(full.hits.len(), 10);
+
+        let stopped =
+            run_text_signal_on_view(&view, &allowed, Some("contextra retrieval"), 10, &|| true);
+        assert!(
+            stopped.degraded,
+            "sofortiges should_stop muss degraded = true melden"
+        );
     }
 }
