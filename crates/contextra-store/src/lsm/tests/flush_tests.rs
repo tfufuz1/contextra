@@ -233,10 +233,13 @@ async fn test_flush_phase3_failure_retains_immutable_memtable_and_data() {
         .deps
         .segment_counter
         .load(Ordering::Relaxed);
-    let sst_path = tmp
-        .path()
-        .join(format!("sst-{:020}-{:06}.sst", seq, count % 1_000_000));
-    tokio::fs::create_dir(&sst_path).await.unwrap();
+    let sst_tmp_path = tmp.path().join(format!(
+        "sst-{:020}-{:06}.sst.tmp.{}",
+        seq,
+        count % 1_000_000,
+        std::process::id()
+    ));
+    tokio::fs::create_dir(&sst_tmp_path).await.unwrap();
 
     let res = storage.force_flush().await;
     assert!(
