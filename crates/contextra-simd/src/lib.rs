@@ -28,6 +28,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![allow(unused_unsafe)]
 
+// Kanonischer, FMA-freier f64-Reduktionspfad und exakte i32-SQ8-Akkumulation (B-58a).
+pub mod canonical;
 // ANCHOR[contextra-simd:CORE-MOD-DISPATCH]
 // Dynamische CPU-Erkennung und Funktionszeiger-Auswahl.
 pub mod dispatch;
@@ -36,23 +38,32 @@ pub mod error;
 // Hardwarespezifische Rechenkerne (Scalar, AVX2, AVX-512, NEON).
 pub mod kernels;
 pub mod metric;
+// Fused Eingangsgrenzen-Validierung (B-252), bewusst getrennt von `kernels/` und `dispatch.rs`.
+pub mod validate;
 
+pub use canonical::{
+    canonical_distance_f64, canonical_dot_f64, canonical_dot_u8_i8_i32, canonical_euclidean_sq_f64,
+    canonical_norm_sq_f64,
+};
 pub use dispatch::{
-    cosine_distance, cosine_distance_f32_bytes, cosine_similarity_parts_u8, dot_product_distance,
-    dot_product_distance_f32_bytes, dot_product_u8, euclidean_distance,
-    euclidean_distance_f32_bytes, euclidean_distance_sq_u8, Dispatcher, SimdTarget,
+    batch_dot_u8_i8_x4, cosine_distance, cosine_distance_f32_bytes, cosine_similarity_parts_u8,
+    dot_product_distance, dot_product_distance_f32_bytes, dot_product_u8, euclidean_distance,
+    euclidean_distance_f32_bytes, euclidean_distance_sq_f32_u8, euclidean_distance_sq_u8,
+    Dispatcher, SimdTarget,
 };
 #[cfg(test)]
 pub use dispatch::{get_dispatch_override, set_dispatch_override, SimdPathOverride};
 pub use error::{Error, Result, SimdError};
 pub use kernels::scalar::{
-    cosine_distance_f32_bytes_scalar, cosine_distance_scalar, cosine_similarity_parts_f32_u8,
-    cosine_similarity_parts_u8_scalar, dot_product_f32_bytes_scalar, dot_product_f32_u8,
-    dot_product_scalar, dot_product_u8_scalar, euclidean_distance_f32_bytes_scalar,
-    euclidean_distance_scalar, euclidean_distance_sq_f32_u8, euclidean_distance_sq_u8_scalar,
-    normalize_inplace, CosineSimilarityPartsF32U8, CosineSimilarityPartsU8,
+    batch_dot_u8_i8_x4_scalar, cosine_distance_f32_bytes_scalar, cosine_distance_scalar,
+    cosine_similarity_parts_f32_u8, cosine_similarity_parts_u8_scalar,
+    dot_product_f32_bytes_scalar, dot_product_f32_u8, dot_product_scalar, dot_product_u8_scalar,
+    euclidean_distance_f32_bytes_scalar, euclidean_distance_scalar,
+    euclidean_distance_sq_u8_scalar, normalize_inplace, CosineSimilarityPartsF32U8,
+    CosineSimilarityPartsU8,
 };
 pub use metric::KernelMetric;
+pub use validate::{validate_and_norm_sq, validate_and_norm_sq_scalar};
 
 // ANCHOR[contextra-simd:CORE-COMPUTE-DIST-TRUSTED]
 /// Berechnet die Distanz zwischen zwei `f32`-Vektoren. **Vorbedingung:** beide Eingaben sind endlich (kein NaN/±Inf). Die Prüfung macht `contextra-vector` einmal beim Einfügen, nicht dieser Crate.

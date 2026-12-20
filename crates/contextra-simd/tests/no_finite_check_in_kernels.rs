@@ -1,7 +1,9 @@
-//! Gate (PLAN.md Schritt 1, `F1.3`): Die Kernels und der Dispatch enthalten keine NaN/Inf-Prüfung.
-//! Die Prüfung gehört an die Einfügegrenze in `contextra-vector`; Kernels setzen endliche
-//! Eingaben voraus. Rot, solange `all_finite`-Kernels oder Bit-Prädikate in `src/kernels` oder
-//! `src/dispatch.rs` stehen.
+//! Gate (PLAN.md Schritt 1, `F1.3`): Die **Distanz**kernels (`src/kernels/`) und der Dispatch
+//! (`src/dispatch.rs`) enthalten keine NaN/Inf-Prüfung. Die fused Eingangsgrenzen-Prüfung
+//! (`B-252`, Exponentenmaske `0x7F80_0000` + L2-Norm in einem Durchlauf) liegt bewusst in einem
+//! eigenen Modul `src/validate.rs` und wird nur an der Einfügegrenze in `contextra-vector`
+//! gerufen; Distanzkernels setzen weiter endliche Eingaben voraus.
+//! Rot, solange Endlichkeitsprüfungen in `src/kernels` oder `src/dispatch.rs` stehen.
 
 use std::fs;
 use std::path::{Path, PathBuf};

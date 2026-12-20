@@ -883,3 +883,151 @@ pub(crate) unsafe fn hsum256_epi32_avx2(v: __m256i) -> i32 {
     // SAFETY: Target feature `avx2` is enabled and `v32` contains a valid 32-bit int at lane 0.
     unsafe { _mm_cvtsi128_si32(v32) }
 }
+
+// ANCHOR[contextra-simd:AVX2-BATCH-DOT-U8-I8-X4]
+/// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × i8 -> i32` mit AVX2.
+///
+/// Nutzt bewusst `_mm256_cvtepu8_epi16` + `_mm256_cvtepi8_epi16` + `_mm256_madd_epi16`
+/// statt `vpmaddubsw`: `vpmaddubsw` sättigt `i16` bei `255 * 127 * 2 > 32767`,
+/// während `madd_epi16` auf `i16`-erweiterten Operanden direkt exakt in `i32` akkumuliert
+/// (`255 * 128 * 2 = 65280`, null Sättigung für alle `u8 ∈ [0,255]`, `i8 ∈ [-128,127]`).
+///
+/// # Safety
+/// Caller must ensure that target CPU supports `avx2`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+pub(crate) unsafe fn batch_dot_u8_i8_x4_avx2(
+    query_i8: &[i8],
+    vecs_u8: [&[u8]; 4],
+    out_i32: &mut [i32; 4],
+) {
+    let len = query_i8
+        .len()
+        .min(vecs_u8[0].len())
+        .min(vecs_u8[1].len())
+        .min(vecs_u8[2].len())
+        .min(vecs_u8[3].len());
+    let mut i = 0usize;
+
+    // SAFETY: `avx2` ist per Attribut aktiv; reine Registerinitialisierung.
+    let (mut acc0, mut acc1, mut acc2, mut acc3) = unsafe {
+        (
+            _mm256_setzero_si256(),
+            _mm256_setzero_si256(),
+            _mm256_setzero_si256(),
+            _mm256_setzero_si256(),
+        )
+    };
+
+    while i + 16 <= len {
+        // SAFETY: `i + 16 <= len` garantiert 16 lesbare Elemente in allen fünf Slices;
+        // `_mm_loadu_si128` erlaubt unausgerichtete Zugriffe.
+        unsafe {
+            let q128 = _mm_loadu_si128(query_i8.as_ptr().add(i) as *const __m128i);
+            let q16 = _mm256_cvtepi8_epi16(q128);
+
+            let v0 =
+                _mm256_cvtepu8_epi16(_mm_loadu_si128(vecs_u8[0].as_ptr().add(i) as *const __m128i));
+            let v1 =
+                _mm256_cvtepu8_epi16(_mm_loadu_si128(vecs_u8[1].as_ptr().add(i) as *const __m128i));
+            let v2 =
+                _mm256_cvtepu8_epi16(_mm_loadu_si128(vecs_u8[2].as_ptr().add(i) as *const __m128i));
+            let v3 =
+                _mm256_cvtepu8_epi16(_mm_loadu_si128(vecs_u8[3].as_ptr().add(i) as *const __m128i));
+
+            acc0 = _mm256_add_epi32(acc0, _mm256_madd_epi16(v0, q16));
+            acc1 = _mm256_add_epi32(acc1, _mm256_madd_epi16(v1, q16));
+            acc2 = _mm256_add_epi32(acc2, _mm256_madd_epi16(v2, q16));
+            acc3 = _mm256_add_epi32(acc3, _mm256_madd_epi16(v3, q16));
+        }
+        i += 16;
+    }
+
+    // SAFETY: `avx2` ist aktiv; alle Akkumulatoren sind gültige `__m256i`-Register.
+    let (mut s0, mut s1, mut s2, mut s3) = unsafe {
+        (
+            hsum256_epi32_avx2(acc0),
+            hsum256_epi32_avx2(acc1),
+            hsum256_epi32_avx2(acc2),
+            hsum256_epi32_avx2(acc3),
+        )
+    };
+
+    while i < len {
+        // SAFETY: `i < len` garantiert gültige Indizes in `query_i8` und allen vier `vecs_u8`.
+        unsafe {
+            let q = i32::from(*query_i8.get_unchecked(i));
+            s0 = s0.wrapping_add(i32::from(*vecs_u8[0].get_unchecked(i)) * q);
+            s1 = s1.wrapping_add(i32::from(*vecs_u8[1].get_unchecked(i)) * q);
+            s2 = s2.wrapping_add(i32::from(*vecs_u8[2].get_unchecked(i)) * q);
+            s3 = s3.wrapping_add(i32::from(*vecs_u8[3].get_unchecked(i)) * q);
+        }
+        i += 1;
+    }
+
+    *out_i32 = [s0, s1, s2, s3];
+}
+
+// ANCHOR[contextra-simd:AVX2-EUCLIDEAN-SQ-F32-U8]
+/// Vektorisierte quadrierte euklidische Distanz `f32` vs. SQ8-dequantisierte `u8` (AVX2).
+///
+/// # Safety
+/// Caller must ensure that target CPU supports `avx2` and `fma`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2", enable = "fma")]
+// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+pub(crate) unsafe fn euclidean_distance_sq_f32_u8_avx2(
+    a: &[f32],
+    b: &[u8],
+    alphas: &[f32],
+    mins: &[f32],
+) -> f32 {
+    let len = a.len().min(b.len()).min(alphas.len()).min(mins.len());
+    let mut i = 0usize;
+
+    // SAFETY: `avx2` ist aktiv; reine Registerinitialisierung.
+    let mut sum_v = unsafe { _mm256_setzero_ps() };
+
+    while i + 8 <= len {
+        // SAFETY: `i + 8 <= len` garantiert 8 lesbare Elemente in `a`, `b`, `alphas`, `mins`.
+        unsafe {
+            let va = _mm256_loadu_ps(a.as_ptr().add(i));
+            let vb_u8 = _mm_loadl_epi64(b.as_ptr().add(i) as *const __m128i);
+            let vb_i32 = _mm256_cvtepu8_epi32(vb_u8);
+            let vb = _mm256_cvtepi32_ps(vb_i32);
+            let valpha = _mm256_loadu_ps(alphas.as_ptr().add(i));
+            let vmin = _mm256_loadu_ps(mins.as_ptr().add(i));
+            let y = _mm256_fmadd_ps(vb, valpha, vmin);
+            let diff = _mm256_sub_ps(va, y);
+            sum_v = _mm256_fmadd_ps(diff, diff, sum_v);
+        }
+        i += 8;
+    }
+
+    // SAFETY: `avx2` ist aktiv; `sum_v` ist ein gültiges `__m256`-Register.
+    let mut sum = unsafe {
+        let lo = _mm256_castps256_ps128(sum_v);
+        let hi = _mm256_extractf128_ps(sum_v, 1);
+        let s128 = _mm_add_ps(lo, hi);
+        let s64 = _mm_add_ps(s128, _mm_movehl_ps(s128, s128));
+        let s32 = _mm_add_ss(s64, _mm_shuffle_ps(s64, s64, 1));
+        _mm_cvtss_f32(s32)
+    };
+
+    while i < len {
+        // SAFETY: `i < len` garantiert gültige Indizes in allen vier Slices.
+        unsafe {
+            let x = *a.get_unchecked(i);
+            let y_u8 = *b.get_unchecked(i);
+            let alpha = *alphas.get_unchecked(i);
+            let min_val = *mins.get_unchecked(i);
+            let y_f32 = (y_u8 as f32) * alpha + min_val;
+            let diff = x - y_f32;
+            sum += diff * diff;
+        }
+        i += 1;
+    }
+
+    sum
+}

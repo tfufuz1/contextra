@@ -803,3 +803,78 @@ pub(crate) unsafe fn hsum512_epi32_avx512(v: __m512i) -> i32 {
     // SAFETY: Target feature `avx512f` is enabled and `v32` contains a valid 32-bit int at lane 0.
     unsafe { _mm_cvtsi128_si32(v32) }
 }
+
+// ANCHOR[contextra-simd:AVX512-BATCH-DOT-U8-I8-X4]
+/// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × i8 -> i32` mit AVX-512-VNNI (`vpdpbusd`).
+///
+/// `_mm512_dpbusd_epi32` akkumuliert `u8 * i8` direkt in `i32` ohne `i16`-Sättigung.
+///
+/// # Safety
+/// Caller must ensure that target CPU supports `avx512f`, `avx512bw`, and `avx512vnni`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx512vnni")]
+// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+pub(crate) unsafe fn batch_dot_u8_i8_x4_avx512vnni(
+    query_i8: &[i8],
+    vecs_u8: [&[u8]; 4],
+    out_i32: &mut [i32; 4],
+) {
+    let len = query_i8
+        .len()
+        .min(vecs_u8[0].len())
+        .min(vecs_u8[1].len())
+        .min(vecs_u8[2].len())
+        .min(vecs_u8[3].len());
+    let mut i = 0usize;
+
+    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
+    let (mut acc0, mut acc1, mut acc2, mut acc3) = unsafe {
+        (
+            _mm512_setzero_si512(),
+            _mm512_setzero_si512(),
+            _mm512_setzero_si512(),
+            _mm512_setzero_si512(),
+        )
+    };
+
+    while i + 64 <= len {
+        // SAFETY: `i + 64 <= len` garantiert 64 lesbare Bytes in allen fünf Slices.
+        unsafe {
+            let q = _mm512_loadu_si512(query_i8.as_ptr().add(i) as *const __m512i);
+            let v0 = _mm512_loadu_si512(vecs_u8[0].as_ptr().add(i) as *const __m512i);
+            let v1 = _mm512_loadu_si512(vecs_u8[1].as_ptr().add(i) as *const __m512i);
+            let v2 = _mm512_loadu_si512(vecs_u8[2].as_ptr().add(i) as *const __m512i);
+            let v3 = _mm512_loadu_si512(vecs_u8[3].as_ptr().add(i) as *const __m512i);
+
+            acc0 = _mm512_dpbusd_epi32(acc0, v0, q);
+            acc1 = _mm512_dpbusd_epi32(acc1, v1, q);
+            acc2 = _mm512_dpbusd_epi32(acc2, v2, q);
+            acc3 = _mm512_dpbusd_epi32(acc3, v3, q);
+        }
+        i += 64;
+    }
+
+    // SAFETY: `avx512f` ist aktiv; alle Akkumulatoren sind gültige `__m512i`-Register.
+    let (mut s0, mut s1, mut s2, mut s3) = unsafe {
+        (
+            hsum512_epi32_avx512(acc0),
+            hsum512_epi32_avx512(acc1),
+            hsum512_epi32_avx512(acc2),
+            hsum512_epi32_avx512(acc3),
+        )
+    };
+
+    while i < len {
+        // SAFETY: `i < len` garantiert gültige Indizes in allen fünf Slices.
+        unsafe {
+            let q = i32::from(*query_i8.get_unchecked(i));
+            s0 = s0.wrapping_add(i32::from(*vecs_u8[0].get_unchecked(i)) * q);
+            s1 = s1.wrapping_add(i32::from(*vecs_u8[1].get_unchecked(i)) * q);
+            s2 = s2.wrapping_add(i32::from(*vecs_u8[2].get_unchecked(i)) * q);
+            s3 = s3.wrapping_add(i32::from(*vecs_u8[3].get_unchecked(i)) * q);
+        }
+        i += 1;
+    }
+
+    *out_i32 = [s0, s1, s2, s3];
+}

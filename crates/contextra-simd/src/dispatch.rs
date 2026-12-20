@@ -92,6 +92,8 @@ pub(crate) struct KernelSelection {
     pub u8_cos_backend: &'static str,
 }
 
+type EuclideanSqF32U8Fn = unsafe fn(&[f32], &[u8], &[f32], &[f32]) -> f32;
+
 /// Einmalig initialisierte Funktionszeiger-Tabelle für branch-freien SIMD-Dispatch (WP-14).
 #[derive(Clone, Copy)]
 pub struct KernelTable {
@@ -105,6 +107,8 @@ pub struct KernelTable {
     pub dot_u8: unsafe fn(&[u8], &[u8]) -> u32,
     pub euclidean_sq_u8: unsafe fn(&[u8], &[u8]) -> u32,
     pub cosine_parts_u8: unsafe fn(&[u8], &[u8]) -> CosineSimilarityPartsU8,
+    pub batch_dot_u8_i8_x4: unsafe fn(&[i8], [&[u8]; 4], &mut [i32; 4]),
+    pub euclidean_sq_f32_u8: EuclideanSqF32U8Fn,
 }
 
 impl KernelTable {
@@ -126,6 +130,8 @@ impl KernelTable {
             dot_u8: scalar::dot_product_u8_scalar,
             euclidean_sq_u8: scalar::euclidean_distance_sq_u8_scalar,
             cosine_parts_u8: scalar::cosine_similarity_parts_u8_scalar,
+            batch_dot_u8_i8_x4: scalar::batch_dot_u8_i8_x4_scalar,
+            euclidean_sq_f32_u8: scalar::euclidean_distance_sq_f32_u8,
         }
     }
 
@@ -158,6 +164,8 @@ impl KernelTable {
                 table.dot_u8 = avx2::dot_product_u8_avx2;
                 table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
                 table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+                table.batch_dot_u8_i8_x4 = avx2::batch_dot_u8_i8_x4_avx2;
+                table.euclidean_sq_f32_u8 = avx2::euclidean_distance_sq_f32_u8_avx2;
                 Ok(table)
             }
             #[cfg(all(target_arch = "x86_64", feature = "simd-avx512"))]
@@ -178,6 +186,7 @@ impl KernelTable {
                         table.selection.u8_cos_backend = "avx512vnni";
                         table.dot_u8 = avx512::dot_product_u8_avx512vnni;
                         table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512vnni;
+                        table.batch_dot_u8_i8_x4 = avx512::batch_dot_u8_i8_x4_avx512vnni;
                     } else {
                         table.selection.u8_dot_backend = "avx512bw";
                         table.selection.u8_cos_backend = "avx512bw";
@@ -204,6 +213,8 @@ impl KernelTable {
                 table.cosine_f32_bytes = neon::cosine_distance_f32_bytes_neon;
                 table.euclidean_f32_bytes = neon::euclidean_distance_f32_bytes_neon;
                 table.dot_f32_bytes = neon::dot_product_f32_bytes_neon;
+                table.batch_dot_u8_i8_x4 = neon::batch_dot_u8_i8_x4_neon;
+                table.euclidean_sq_f32_u8 = neon::euclidean_distance_sq_f32_u8_neon;
                 if std::arch::is_aarch64_feature_detected!("dotprod") {
                     table.selection.u8_dot_backend = "neon-dotprod";
                     table.selection.u8_euc_backend = "neon-dotprod";
@@ -446,6 +457,43 @@ impl Dispatcher {
         Ok(unsafe { (table.dot_u8)(a, b) })
     }
 
+    /// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × i8 -> i32` (B-252).
+    #[inline]
+    pub fn batch_dot_u8_i8_x4(
+        &self,
+        query_i8: &[i8],
+        vecs_u8: [&[u8]; 4],
+        out_i32: &mut [i32; 4],
+    ) -> Result<()> {
+        let qlen = query_i8.len();
+        for v in vecs_u8 {
+            if v.len() != qlen {
+                return Err(SimdError::DimensionMismatch {
+                    left: qlen,
+                    right: v.len(),
+                });
+            }
+        }
+        let table = self.resolve_table()?;
+        // SAFETY: Alle fünf Slices haben identische Länge; `KernelTable` hält nur geprüfte Kernel.
+        unsafe { (table.batch_dot_u8_i8_x4)(query_i8, vecs_u8, out_i32) };
+        Ok(())
+    }
+
+    /// Vektorisierte quadrierte euklidische Distanz `f32` vs. SQ8-dequantisierte `u8` (B-252).
+    #[inline]
+    pub fn euclidean_distance_sq_f32_u8(
+        &self,
+        a: &[f32],
+        b: &[u8],
+        alphas: &[f32],
+        mins: &[f32],
+    ) -> Result<f32> {
+        let table = self.resolve_table()?;
+        // SAFETY: `KernelTable` hält nur geprüfte Kernel; Kernel beschränken sich auf `min`-Länge.
+        Ok(unsafe { (table.euclidean_sq_f32_u8)(a, b, alphas, mins) })
+    }
+
     /// Computes squared Euclidean distance ($\|a - b\|_2^2$) between two `u8` byte slices.
     #[inline]
     pub fn euclidean_distance_sq_u8(&self, a: &[u8], b: &[u8]) -> Result<u32> {
@@ -477,6 +525,62 @@ impl Dispatcher {
         // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
         Ok(unsafe { (table.cosine_parts_u8)(a, b) })
     }
+}
+
+/// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × i8 -> i32` mit Laufzeit-Dispatch (B-252).
+///
+/// Garantiert bitgleiche `i32`-Ergebnisse über AVX-512-VNNI, AVX2, NEON und Scalar
+/// ohne `i16`-Sättigung (auch für Extremwerte `255 × +127` / `255 × -128`).
+#[inline]
+pub fn batch_dot_u8_i8_x4(
+    query_i8: &[i8],
+    vecs_u8: [&[u8]; 4],
+    out_i32: &mut [i32; 4],
+) -> Result<()> {
+    #[cfg(test)]
+    if let Some(forced) = get_dispatch_override() {
+        return Dispatcher::new(forced).batch_dot_u8_i8_x4(query_i8, vecs_u8, out_i32);
+    }
+    #[cfg(feature = "std")]
+    {
+        let qlen = query_i8.len();
+        for v in vecs_u8 {
+            if v.len() != qlen {
+                return Err(SimdError::DimensionMismatch {
+                    left: qlen,
+                    right: v.len(),
+                });
+            }
+        }
+        // SAFETY: Alle fünf Slices haben gleiche Länge; `kernel_table()` prüft CPU-Features bei Init.
+        unsafe { (kernel_table().batch_dot_u8_i8_x4)(query_i8, vecs_u8, out_i32) };
+        Ok(())
+    }
+    #[cfg(not(feature = "std"))]
+    Dispatcher::auto().batch_dot_u8_i8_x4(query_i8, vecs_u8, out_i32)
+}
+
+/// Vektorisierte quadrierte euklidische Distanz `f32` vs. SQ8-dequantisierte `u8` (B-252).
+///
+/// Nutzt per Laufzeit-Dispatch AVX2+FMA, NEON oder die skalare Referenz (`zip`-Semantik
+/// auf der kürzesten Slice-Länge).
+#[inline]
+pub fn euclidean_distance_sq_f32_u8(a: &[f32], b: &[u8], alphas: &[f32], mins: &[f32]) -> f32 {
+    #[cfg(test)]
+    if let Some(forced) = get_dispatch_override() {
+        return Dispatcher::new(forced)
+            .euclidean_distance_sq_f32_u8(a, b, alphas, mins)
+            .unwrap_or_else(|_| scalar::euclidean_distance_sq_f32_u8(a, b, alphas, mins));
+    }
+    #[cfg(feature = "std")]
+    {
+        // SAFETY: `kernel_table()` prüft CPU-Features bei Init; Kernel beschränken sich auf `min`-Länge.
+        unsafe { (kernel_table().euclidean_sq_f32_u8)(a, b, alphas, mins) }
+    }
+    #[cfg(not(feature = "std"))]
+    Dispatcher::auto()
+        .euclidean_distance_sq_f32_u8(a, b, alphas, mins)
+        .unwrap_or_else(|_| scalar::euclidean_distance_sq_f32_u8(a, b, alphas, mins))
 }
 
 // ANCHOR[contextra-simd:DISP-COSINE-F32]

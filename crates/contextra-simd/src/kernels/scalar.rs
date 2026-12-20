@@ -406,6 +406,44 @@ pub fn cosine_similarity_parts_f32_u8(a: &[f32], b: &[u8]) -> CosineSimilarityPa
     }
 }
 
+// ANCHOR[contextra-simd:SCAL-BATCH-DOT-U8-I8-X4]
+/// Skalare Referenz für das exakte 4-Vektor-Batch-Skalarprodukt `u8 × i8 -> i32`.
+///
+/// Berechnet für `j ∈ 0..4`: `out[j] = Σ (vecs_u8[j][i] as i32) * (query_i8[i] as i32)`
+/// ohne Sättigung oder Rundung.
+#[inline]
+pub fn batch_dot_u8_i8_x4_scalar(query_i8: &[i8], vecs_u8: [&[u8]; 4], out_i32: &mut [i32; 4]) {
+    let mut acc0 = 0i32;
+    let mut acc1 = 0i32;
+    let mut acc2 = 0i32;
+    let mut acc3 = 0i32;
+    let len = query_i8
+        .len()
+        .min(vecs_u8[0].len())
+        .min(vecs_u8[1].len())
+        .min(vecs_u8[2].len())
+        .min(vecs_u8[3].len());
+    for i in 0..len {
+        let Some(&q) = query_i8.get(i) else {
+            break;
+        };
+        let q32 = i32::from(q);
+        if let Some(&v0) = vecs_u8[0].get(i) {
+            acc0 = acc0.wrapping_add(i32::from(v0) * q32);
+        }
+        if let Some(&v1) = vecs_u8[1].get(i) {
+            acc1 = acc1.wrapping_add(i32::from(v1) * q32);
+        }
+        if let Some(&v2) = vecs_u8[2].get(i) {
+            acc2 = acc2.wrapping_add(i32::from(v2) * q32);
+        }
+        if let Some(&v3) = vecs_u8[3].get(i) {
+            acc3 = acc3.wrapping_add(i32::from(v3) * q32);
+        }
+    }
+    *out_i32 = [acc0, acc1, acc2, acc3];
+}
+
 // ANCHOR[contextra-simd:SCAL-NORMALIZE-INPLACE]
 /// Normalizes a vector in-place to unit L2 length.
 ///
