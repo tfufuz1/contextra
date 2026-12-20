@@ -449,7 +449,7 @@ impl FlatIndex {
         scratch: &mut FlatScratch,
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
-        self.search_range_stoppable_into(query, k, allowed, min_slot, None, scratch, out)
+        self.search_range_stoppable_into(query, k, allowed, min_slot, None, (scratch, out))
     }
 
     /// Wie [`Self::search_range_into`] mit kooperativem Abbruch (`B-45d`).
@@ -457,7 +457,6 @@ impl FlatIndex {
     /// Alle `DEADLINE_CHECK_STRIDE` bewerteten Kandidaten wird `stop` gefragt. Bei Abbruch
     /// werden die bis dahin gesammelten Kandidaten normal `f32`-nachbewertet und sortiert
     /// (Teilergebnis, nie Fehler); `scratch.stopped()` kennzeichnet es.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn search_range_stoppable_into(
         &self,
         query: &[f32],
@@ -465,8 +464,7 @@ impl FlatIndex {
         allowed: &RoaringBitmap,
         min_slot: u32,
         stop: Option<StopFn<'_>>,
-        scratch: &mut FlatScratch,
-        out: &mut Vec<(ChunkSlot, f32)>,
+        (scratch, out): (&mut FlatScratch, &mut Vec<(ChunkSlot, f32)>),
     ) -> Result<()> {
         out.clear();
         scratch.stopped = false;

@@ -222,12 +222,11 @@ impl HnswIndex {
     ) -> Result<Vec<(ChunkSlot, f32)>> {
         let mut scratch = HnswScratch::default();
         let mut out = Vec::new();
-        self.search_acorn_into(query, k, ef, predicate, None, &mut scratch, &mut out)?;
+        self.search_acorn_into(query, k, ef, predicate, None, (&mut scratch, &mut out))?;
         Ok(out)
     }
 
     /// Wie [`Self::search_acorn`], schreibt nach `out` und nutzt `scratch` wieder (`VEC-WP-23`).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn search_acorn_into(
         &self,
         query: &[f32],
@@ -235,8 +234,7 @@ impl HnswIndex {
         ef: usize,
         predicate: &dyn Fn(ChunkSlot) -> bool,
         stop: Option<StopFn<'_>>,
-        scratch: &mut HnswScratch,
-        out: &mut Vec<(ChunkSlot, f32)>,
+        (scratch, out): (&mut HnswScratch, &mut Vec<(ChunkSlot, f32)>),
     ) -> Result<()> {
         out.clear();
         scratch.stopped = false;

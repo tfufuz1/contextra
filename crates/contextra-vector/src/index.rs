@@ -523,8 +523,7 @@ impl View {
                     req.allowed,
                     0,
                     req.should_stop,
-                    &mut scratch.flat,
-                    out,
+                    (&mut scratch.flat, out),
                 );
             }
         };
@@ -548,8 +547,7 @@ impl View {
                     req.allowed,
                     0,
                     req.should_stop,
-                    &mut scratch.flat,
-                    out,
+                    (&mut scratch.flat, out),
                 );
             }
         }
@@ -565,8 +563,7 @@ impl View {
                 req.allowed,
                 self.covered,
                 req.should_stop,
-                &mut scratch.flat,
-                &mut scratch.tail_hits,
+                (&mut scratch.flat, &mut scratch.tail_hits),
             )?;
             out.extend_from_slice(&scratch.tail_hits);
         }

@@ -453,8 +453,7 @@ impl HnswIndex {
             ef,
             &|slot: ChunkSlot| slot.0 < covered && allowed.contains(slot.0),
             req.should_stop,
-            scratch,
-            out,
+            (scratch, out),
         )
     }
 }
