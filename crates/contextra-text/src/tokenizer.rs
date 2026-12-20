@@ -88,7 +88,10 @@ fn segment_text<'a>(text: &'a str) -> Vec<TextSegment<'a>> {
     let mut last_idx = 0;
 
     while last_idx < text.len() {
-        if let Some(mat) = re.find(&text[last_idx..]) {
+        let Some(slice) = text.get(last_idx..) else {
+            break;
+        };
+        if let Some(mat) = re.find(slice) {
             let start = last_idx + mat.start();
             let raw_match = mat.as_str();
             let cleaned = clean_protected_match(raw_match);
@@ -99,7 +102,9 @@ fn segment_text<'a>(text: &'a str) -> Vec<TextSegment<'a>> {
             }
 
             if start > last_idx {
-                segments.push(TextSegment::Regular(&text[last_idx..start]));
+                if let Some(prefix) = text.get(last_idx..start) {
+                    segments.push(TextSegment::Regular(prefix));
+                }
             }
 
             segments.push(TextSegment::Protected(cleaned.to_lowercase()));
@@ -107,8 +112,8 @@ fn segment_text<'a>(text: &'a str) -> Vec<TextSegment<'a>> {
             let match_end = start + cleaned.len();
             last_idx = match_end;
         } else {
-            if last_idx < text.len() {
-                segments.push(TextSegment::Regular(&text[last_idx..]));
+            if !slice.is_empty() {
+                segments.push(TextSegment::Regular(slice));
             }
             break;
         }
@@ -521,12 +526,12 @@ impl Analyzer for AnalyzerPipeline {
                     .into());
                 }
                 OverflowPolicy::Truncate => {
-                    // Strikt an UTF-8 Zeichengrenze abschneiden
+                    // Strikt an UTF-8 Zeichengrenze abschneiden (ohne `string_slice`-Indexierung)
                     let mut cut = self.limits.max_input_length;
                     while cut > 0 && !text.is_char_boundary(cut) {
                         cut = cut.saturating_sub(1);
                     }
-                    &text[..cut]
+                    text.get(..cut).unwrap_or("")
                 }
             }
         } else {
@@ -693,7 +698,9 @@ impl Analyzer for AnalyzerPipeline {
         }
 
         let hash = hasher.finalize();
-        format!("{}-v{}-{}", self.name, self.version, &hash.to_hex()[..16])
+        let hex = hash.to_hex();
+        let short = hex.as_str().get(..16).unwrap_or(hex.as_str());
+        format!("{}-v{}-{}", self.name, self.version, short)
     }
 }
 
@@ -710,6 +717,28 @@ mod tests {
         fn test_tokenizer_never_panics(s in ".*") {
             let _ = DefaultTokenizer.tokenize(&s);
         }
+    }
+
+    #[test]
+    fn test_umlaut_url_und_utf8_truncate_ohne_panic() {
+        let sample = "Größe prüfen: https://example.org/straße?q=äöüß über die Brücke.";
+        let toks = DefaultTokenizer.tokenize(sample);
+        assert!(toks.iter().any(|t| t == "größe"));
+        assert!(toks.iter().any(|t| t == "prüfen"));
+        assert!(toks.iter().any(|t| t.starts_with("https://example.org/")));
+
+        let german = "äöüßÄÖÜ";
+        // Byte-Grenzen mitten in 2-Byte-UTF-8-Zeichen dürfen weder paniken noch Zeichen zerreißen.
+        for limit in 0..=german.len() {
+            let mut pipeline = AnalyzerPipeline::default_german();
+            pipeline.limits.max_input_length = limit;
+            pipeline.limits.overflow_policy = OverflowPolicy::Truncate;
+            let _ = pipeline.analyze(german).expect("UTF-8 truncate ohne Panic");
+        }
+    }
+
+    proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(10000))]
 
         #[test]
         fn test_german_tokenizer_never_panics(s in ".*") {
