@@ -382,6 +382,12 @@ impl CollectionHandle {
         else {
             return Ok(out);
         };
+        #[cfg(test)]
+        current_records_hook::fire();
+        // `source.gen` stammt aus dem zuvor gelesenen `source_record` (nicht `current_gen()`),
+        // sodass ein paralleler Cutover hier nie eine alte `CommitSeq` mit einer neuen
+        // Generation paart. Der folgende Test `cutover_zwischen_source_record_und_pin_in_current_records_konsistent`
+        // belegt, dass ein Cutover zwischen `source_record` und `pin_current` keine Datensätze verliert.
         let pin = self.storage.pin_current();
         let seq = pin.seq_no();
         for slot in source.slots {
@@ -501,10 +507,36 @@ impl CollectionHandle {
         if let Some(view) = self.applier.view(self.tenant, self.col) {
             view.purge_text_now();
         }
+        // Code-Beweis (`INV-CUTOVER-1`, B-R2-1): `pin` liefert hier ausschließlich
+        // `pin.seq_no()` als eindeutige Eingabe für `erasure_id` und wird sofort gedroppt.
+        // An dieser Stelle werden weder Generation noch View noch Datensätze unter `pin` gelesen.
         let pin = self.storage.pin_current();
         let id = kernel::erasure_id(self.tenant, pin.seq_no(), &keys);
         drop(pin);
         kernel::purge_document(&self.storage, id, self.tenant, target, keys).await?;
         Ok(EraseStage::Purged)
+    }
+}
+
+/// Test-Hook zwischen `source_record` und `pin_current` in `current_records_except` (`B-R2-1`).
+#[cfg(test)]
+pub(super) mod current_records_hook {
+    use std::cell::RefCell;
+
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    pub(in crate::collection) fn set(f: impl FnOnce() + 'static) {
+        HOOK.with(|h| *h.borrow_mut() = Some(Box::new(f)));
+    }
+
+    pub(super) fn fire() {
+        let hook = HOOK.with(|h| h.borrow_mut().take());
+        if let Some(f) = hook {
+            f();
+        }
     }
 }

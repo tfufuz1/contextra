@@ -522,3 +522,37 @@ async fn cutover_zwischen_pin_und_sicht_in_upsert_batch_konsistent() {
     );
     assert_eq!(outcomes.len(), 2);
 }
+
+/// B-R2-1: Ein Cutover zwischen `source_record` und `pin_current` in `current_records`
+/// darf keinen Datensatz verlieren (Löschlücke im Erase-Pfad).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cutover_zwischen_source_record_und_pin_in_current_records_konsistent() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d0", &[], false, "zu loeschender inhalt"))
+        .await
+        .unwrap();
+    let k = DocKey::try_new(b"d0".to_vec()).unwrap();
+    let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fired_hook = Arc::clone(&fired);
+    let c = col.clone();
+    super::purge::current_records_hook::set(move || {
+        fired_hook.store(true, std::sync::atomic::Ordering::SeqCst);
+        let rt = tokio::runtime::Handle::current();
+        let inner = c.clone();
+        std::thread::spawn(move || {
+            assert!(rt.block_on(inner.compact_now()).unwrap(), "kein Cutover");
+        })
+        .join()
+        .unwrap();
+    });
+
+    let records = col.current_records(&k).await.unwrap();
+    assert!(
+        fired.load(std::sync::atomic::Ordering::SeqCst),
+        "current_records_hook muss in current_records_except feuern"
+    );
+    assert!(
+        !records.keys.is_empty(),
+        "current_records darf bei Cutover zwischen source_record und pin_current nicht leer sein"
+    );
+}
