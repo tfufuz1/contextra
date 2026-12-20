@@ -174,7 +174,6 @@ pub fn euclidean_distance_sq_f32_u8(a: &[f32], b: &[u8], alphas: &[f32], mins: &
 
 /// Fused validierter Vektor mit vorberechnetem L2-Normquadrat (B-252/B-58b).
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)]
 pub(crate) struct ValidatedVec<'a> {
     pub(crate) slice: &'a [f32],
     pub(crate) norm_sq: f32,
@@ -183,7 +182,6 @@ pub(crate) struct ValidatedVec<'a> {
 /// Prüft Endlichkeit + Norm in einem Durchlauf (`contextra_simd::validate_and_norm_sq`)
 /// sowie die Overflow-Schranke aus B-353.
 #[inline]
-#[allow(dead_code)]
 pub(crate) fn validate_and_norm_sq_checked(vec: &[f32]) -> Result<ValidatedVec<'_>> {
     let norm_sq = contextra_simd::validate_and_norm_sq(vec)
         .ok_or_else(|| VectorError::InvalidInput("NaN or Infinity detected in vector".into()))?;

@@ -39,15 +39,19 @@ pub const PARLAY_BATCH_SIZE: usize = 512;
 pub const SEARCH_PATIENCE: usize = 12;
 
 /// Unveränderliches HNSW-Segment für einen festen Slot-Bereich.
-#[allow(dead_code)]
 pub struct ImmutableHnswSegment {
     pub(crate) index: HnswIndex,
     pub(crate) len: usize,
+    #[expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")]
     pub(crate) slot_min: u32,
+    #[expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")]
     pub(crate) slot_max: u32,
 }
 
-#[allow(dead_code)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
+)]
 impl ImmutableHnswSegment {
     /// Baut ein unveränderliches Segment deterministisch aus `(slot, vector)`-Paaren.
     pub(crate) fn build(
@@ -84,7 +88,10 @@ impl ImmutableHnswSegment {
 }
 
 /// Unveränderliche Gesamtsicht für Leser (`B-359`): höchstens [`MAX_SEGMENTS`] Segmente + Tail.
-#[allow(dead_code)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
+)]
 pub struct VectorViewSnapshot {
     pub(crate) segments: Vec<Arc<ImmutableHnswSegment>>,
     pub(crate) flat_tail: FlatIndex,
@@ -92,10 +99,16 @@ pub struct VectorViewSnapshot {
     pub(crate) generation: u64,
 }
 
-#[allow(dead_code)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
+)]
 impl VectorViewSnapshot {
     /// Gesamtzahl aller Vektoren über Segmente + Tail.
-    #[allow(dead_code)]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
+    )]
     pub(crate) fn total_len(&self) -> usize {
         self.segments
             .iter()
@@ -179,12 +192,14 @@ impl VectorViewSnapshot {
 }
 
 /// Atomare Snapshot-Zelle für segmentiertes HNSW (`B-359`).
-#[allow(dead_code)]
 pub(crate) struct SegmentedHnswCell {
     current: RwLock<Arc<VectorViewSnapshot>>,
 }
 
-#[allow(dead_code)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
+)]
 impl SegmentedHnswCell {
     pub(crate) fn new(dim: usize, metric: DistanceMetric) -> Result<Self> {
         let flat_tail = FlatIndex::new_sq8_only(dim, metric)?;

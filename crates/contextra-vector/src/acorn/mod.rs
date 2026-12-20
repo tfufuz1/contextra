@@ -25,7 +25,10 @@ pub const ACORN_M_BETA: usize = 32;
 ///
 /// Führt bei `allowed.len() <= EXACT_SQ8_SCAN_THRESHOLD` direkt den exakten
 /// SQ8-Scan über `allowed` mit optionalem [`crate::flat::RescoreReader`] aus.
-#[allow(dead_code)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "wird von B-709 in contextra-engine verdrahtet")
+)]
 pub(crate) fn exact_sq8_bitmap_scan(
     flat: &crate::flat::FlatIndex,
     query: &[f32],

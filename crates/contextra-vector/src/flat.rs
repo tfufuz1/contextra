@@ -308,7 +308,10 @@ impl FlatIndex {
     }
 
     /// Geschätzte Byte-Größe aller Vektorpuffer (Codes + Params + optional Raw) im RAM.
-    #[allow(dead_code)]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "RAM-Budget-Messhilfe für B-350/B-717")
+    )]
     pub(crate) fn estimated_vector_bytes(&self) -> usize {
         let mut total = 0usize;
         for page in self.pages.iter().flatten() {
@@ -441,7 +444,6 @@ impl FlatIndex {
     /// `store_raw == true`) mit dem kanonischen, FMA-freien `f64`-Kernel nachbewertet.
     /// Ist `rescore` `None` und `!store_raw` (z. B. L1-Pfad auf eMMC ohne Disk-Rerank),
     /// wird direkt das SQ8-Ranking geliefert.
-    #[allow(dead_code)]
     pub(crate) fn search_with_rescore(
         &self,
         query: &[f32],

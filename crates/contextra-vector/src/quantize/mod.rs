@@ -461,7 +461,7 @@ impl ScalarQuantizer {
     }
 
     /// 4-Vektor-Batch-Skalarprodukt `q · x_j` über den exakten `u8 × i8 -> i32`-Kernel (`B-350`).
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "Batch-Scan-Pfad für B-350/B-717")]
     pub(crate) fn asymmetric_dot_batch_x4(
         &self,
         query: &[f32],
