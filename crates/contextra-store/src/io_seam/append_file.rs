@@ -62,7 +62,7 @@ impl AppendFile {
                     return Err(IoFault::Poisoned);
                 }
                 Err(error) if error.kind() == io::ErrorKind::WriteZero => {
-                    return self.rollback_error(IoFault::NoSpace { written }, written)
+                    return self.rollback_error(IoFault::WriteZero { written }, written)
                 }
                 Err(error) if error.kind() == io::ErrorKind::StorageFull => {
                     return self.rollback_error(IoFault::NoSpace { written }, written)
@@ -108,7 +108,13 @@ impl AppendFile {
     }
 
     pub(crate) fn truncate_durable(&mut self, len: u64) -> io::Result<()> {
-        self.file.set_len(len)?;
+        if self.poisoned {
+            return Err(io::Error::other("append file is poisoned"));
+        }
+        if let Err(error) = self.file.set_len(len) {
+            self.poisoned = true;
+            return Err(error);
+        }
         if let Err(error) = self.file.sync_data() {
             self.poisoned = true;
             return Err(error);
@@ -251,5 +257,101 @@ mod tests {
             "Handle darf nach erfolgreichem ENOSPC-Rollback nicht vergiftet sein"
         );
         assert_eq!(sync_all.load(Ordering::SeqCst), 1);
+    }
+
+    struct SetLenErrFile {
+        set_len_calls: Arc<AtomicUsize>,
+        sync_data_calls: Arc<AtomicUsize>,
+    }
+
+    impl VfsFile for SetLenErrFile {
+        fn read_at(&self, _buf: &mut [u8], _offset: u64) -> io::Result<usize> {
+            Ok(0)
+        }
+        fn write_at(&self, buf: &[u8], _offset: u64) -> io::Result<usize> {
+            Ok(buf.len())
+        }
+        fn sync_data(&self) -> io::Result<()> {
+            self.sync_data_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn sync_all(&self) -> io::Result<()> {
+            Ok(())
+        }
+        fn set_len(&self, _size: u64) -> io::Result<()> {
+            self.set_len_calls.fetch_add(1, Ordering::SeqCst);
+            Err(io::Error::new(io::ErrorKind::Other, "set_len EIO"))
+        }
+        fn len(&self) -> io::Result<u64> {
+            Ok(16)
+        }
+    }
+
+    /// `B-514` (fsyncgate): `truncate_durable` muss ein bereits vergiftetes Handle ablehnen
+    /// (kein `set_len`/`sync_data`) und bei `set_len`-Fehler das Handle vergiften.
+    #[test]
+    fn b514_truncate_durable_rejects_poisoned_and_poisons_on_set_len_error() {
+        let sync_data = Arc::new(AtomicUsize::new(0));
+        let set_len = Arc::new(AtomicUsize::new(0));
+        let sync_all = Arc::new(AtomicUsize::new(0));
+        let mut af = AppendFile::new(
+            Box::new(ScriptedFile {
+                write_err: Some(io::ErrorKind::Other),
+                sync_data_calls: Arc::clone(&sync_data),
+                set_len_calls: Arc::clone(&set_len),
+                sync_all_calls: Arc::clone(&sync_all),
+            }),
+            16,
+        );
+
+        let _ = af.append_durable(b"payload").expect_err("EIO");
+        assert!(
+            af.truncate_durable(8).is_err(),
+            "truncate_durable auf vergiftetem Handle muss fehlschlagen"
+        );
+        assert_eq!(set_len.load(Ordering::SeqCst), 0);
+        assert_eq!(sync_data.load(Ordering::SeqCst), 0);
+
+        let set_len2 = Arc::new(AtomicUsize::new(0));
+        let sync_data2 = Arc::new(AtomicUsize::new(0));
+        let mut af2 = AppendFile::new(
+            Box::new(SetLenErrFile {
+                set_len_calls: Arc::clone(&set_len2),
+                sync_data_calls: Arc::clone(&sync_data2),
+            }),
+            16,
+        );
+        assert!(af2.truncate_durable(8).is_err());
+        assert_eq!(set_len2.load(Ordering::SeqCst), 1);
+        assert!(
+            matches!(af2.sync_all(), Err(IoFault::Poisoned)),
+            "set_len-Fehler muss Handle vergiften"
+        );
+    }
+
+    /// `B-514`: `ErrorKind::WriteZero` ist kein eindeutiges `NoSpace`, sondern vergiftet sofort.
+    #[test]
+    fn b514_append_durable_write_zero_err_poisons_immediately() {
+        let sync_data = Arc::new(AtomicUsize::new(0));
+        let set_len = Arc::new(AtomicUsize::new(0));
+        let sync_all = Arc::new(AtomicUsize::new(0));
+        let mut af = AppendFile::new(
+            Box::new(ScriptedFile {
+                write_err: Some(io::ErrorKind::WriteZero),
+                sync_data_calls: Arc::clone(&sync_data),
+                set_len_calls: Arc::clone(&set_len),
+                sync_all_calls: Arc::clone(&sync_all),
+            }),
+            16,
+        );
+
+        let err = af.append_durable(b"payload").expect_err("WriteZero");
+        assert!(
+            matches!(err, IoFault::WriteZero { .. }),
+            "erwartet WriteZero, war {err:?}"
+        );
+        assert_eq!(set_len.load(Ordering::SeqCst), 0);
+        assert_eq!(sync_data.load(Ordering::SeqCst), 0);
+        assert!(matches!(af.sync_all(), Err(IoFault::Poisoned)));
     }
 }

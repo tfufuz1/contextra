@@ -12,6 +12,7 @@
 #![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
+mod b514_manifest_poison;
 mod b55c_hardening;
 mod commit_core_batch_rollback;
 mod create_collection_atomic;

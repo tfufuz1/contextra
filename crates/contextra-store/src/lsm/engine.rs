@@ -291,6 +291,11 @@ impl LsmStorage {
         if let Some(cause) = self.pipeline.poison_cause() {
             return Err(ContextraError::Poisoned { cause });
         }
+        if self.manifest.is_poisoned() {
+            return Err(ContextraError::Poisoned {
+                cause: contextra_types::PoisonCauseKind::WriteFailed,
+            });
+        }
         Ok(())
     }
 
@@ -340,6 +345,15 @@ impl LsmStorage {
                 self.wait_shutdown().await;
                 self.lifetime.release_lock();
                 return Err(ContextraError::Poisoned { cause });
+            }
+            if self.manifest.is_poisoned() {
+                #[expect(clippy::let_underscore_must_use, reason = "D-93/none-is-meaning: Manifest ist vergiftet; Poisoned wird unten gemeldet und überlagert jeden Shutdown-Fehler")]
+                let _ = self.pipeline.shutdown().await;
+                self.wait_shutdown().await;
+                self.lifetime.release_lock();
+                return Err(ContextraError::Poisoned {
+                    cause: contextra_types::PoisonCauseKind::WriteFailed,
+                });
             }
             let flush_res = self.flush().await;
             let shut_res = self.pipeline.shutdown().await;
@@ -433,7 +447,10 @@ impl LsmStorage {
 
     /// Returns the current storage health status.
     pub fn health(&self) -> StorageHealth {
-        if self.pipeline.is_poisoned() || self.health.is_journal_poisoned() {
+        if self.pipeline.is_poisoned()
+            || self.health.is_journal_poisoned()
+            || self.manifest.is_poisoned()
+        {
             StorageHealth::JournalPoisoned
         } else if self.pipeline.is_read_only_degraded() {
             StorageHealth::DiskFull

@@ -455,7 +455,7 @@ impl Manifest {
             let appended = file.lock().append_durable(&batch_bytes);
             match &appended {
                 Ok(()) => *state = next_state,
-                Err(IoFault::SyncFailed(_) | IoFault::Poisoned) => {
+                Err(err) if !matches!(err, IoFault::NoSpace { .. }) => {
                     is_poisoned.store(true, Ordering::SeqCst);
                 }
                 Err(_) => {}
