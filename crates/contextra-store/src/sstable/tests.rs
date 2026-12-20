@@ -890,8 +890,9 @@ async fn test_block_cache_32_concurrent_readers_hotset_latency() {
 
     cache.insert(file_id, offset, val.clone());
 
-    let num_readers = 32;
-    let reads_per_reader = 10_000;
+    // Unter Miri (Einzelthread-Interpreter) auf einen kurzen Korrektheitslauf begrenzen (`B-542`).
+    let num_readers = if cfg!(miri) { 4 } else { 32 };
+    let reads_per_reader = if cfg!(miri) { 50 } else { 10_000 };
     let total_hits = Arc::new(AtomicUsize::new(0));
 
     let start = Instant::now();
