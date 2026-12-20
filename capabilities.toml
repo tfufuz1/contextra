@@ -23,19 +23,6 @@ ci_class = 'pr'
 spec = ['A2', 'A3', 'A4', '0', '2', '3', '4', '5', '6', '7', '8', '9', '12', '13', '15', '16', '17', '18', '19', '20', '21', 'B', 'D']
 test = "cargo test -p contextra --locked"
 
-[crates.contextra-checkpoint]
-klasse = 'B'
-ring = 'Ring 1'
-maturity = 'alpha'
-description = 'Persistent Checkpoint Engine und Blake3 Manifest-Verifikation'
-capabilities = ['blake3-checkpoints', 'orphan-recovery']
-path = "crates/contextra-checkpoint"
-unsafe_island = false
-may_depend_on = ['contextra-ports', 'contextra-types']
-ci_class = 'pr'
-spec = ['A2', '0', '4', '20']
-test = "cargo test -p contextra-checkpoint --locked"
-
 [crates.contextra-cli]
 klasse = 'C'
 ring = 'Ring 4'
@@ -75,19 +62,6 @@ ci_class = 'pr'
 spec = ['10', '11']
 test = "cargo test -p contextra-e2e --features acceptance --locked"
 
-[crates.contextra-adapt]
-klasse = 'C'
-ring = 'Ring 3'
-maturity = 'alpha'
-description = 'Adaptive Regler (PID-Poolgröße, RIE-Greedy, Schattenprotokoll) als reine Berechnung, Features default aus, Schattenpflicht INV-ROB-8'
-capabilities = ['pid-pool-controller', 'lyapunov-drift-watcher', 'rie-greedy-profile', 'shadow-mode-sink']
-path = "crates/contextra-adapt"
-unsafe_island = false
-may_depend_on = []
-ci_class = 'pr'
-spec = ['A2', '0', '4', '20']
-test = "cargo test -p contextra-adapt --locked --features pid,lyapunov,rie-greedy,shadow-mode,drift,offpolicy,bandit,flow-thompson"
-
 [crates.contextra-engine]
 klasse = 'C'
 ring = 'Ring 3'
@@ -100,19 +74,6 @@ may_depend_on = ['contextra-crypto', 'contextra-ports', 'contextra-store', 'cont
 ci_class = 'pr'
 spec = ['A2', 'A3', '0', '4', '20']
 test = "cargo test -p contextra-engine --locked"
-
-[crates.contextra-graph]
-klasse = 'A'
-ring = 'Ring 0'
-maturity = 'deferred'
-description = 'CSR-Graph mit Traversierung und Personalized PageRank (optional, Default aus, D-134)'
-capabilities = ['csr-traversal', 'personalized-pagerank', 'edge-reinforcement', 'hyperedges', 'session-dag', 'percolation']
-path = "crates/contextra-graph"
-unsafe_island = false
-may_depend_on = ['contextra-ports', 'contextra-types']
-ci_class = 'pr'
-spec = ['A2', 'A3', 'A4', '0', '4', '6', '13', '15', '17', '21', 'B', 'D']
-test = "cargo test -p contextra-graph --locked"
 
 [crates.contextra-infer-http]
 klasse = 'A'

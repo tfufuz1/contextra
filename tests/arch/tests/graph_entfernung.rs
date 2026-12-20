@@ -100,17 +100,13 @@ fn g1_selbsttest_symbolsuche() -> Result<(), String> {
     Ok(())
 }
 
-/// Pfade entfallener Graph-Module (graph `G2`, `D-134`, angepasst an EPAG `D-200`/`D-202`:
-/// `hyperedge.rs` und `percolation.rs` wurden laut SPEC §3.2/§7.1 wiederhergestellt).
-const ENTFALLENE_PFADE: [&str; 5] = [
-    "crates/contextra-graph/src/community",
-    "crates/contextra-graph/src/community.rs",
-    "crates/contextra-graph/src/path_rag",
-    "crates/contextra-graph/src/cascade.rs",
+/// Pfade entfallener Graph-Module (graph `G2`, `D-134`, WP-F).
+const ENTFALLENE_PFADE: [&str; 2] = [
+    "crates/contextra-graph",
     "crates/contextra-ports/src/graph.rs",
 ];
 
-/// Port-Symbole entfallener Module; geprüft in `contextra-ports`, `contextra-testkit`, `contextra-graph`.
+/// Port-Symbole entfallener Module; geprüft in `contextra-ports`, `contextra-testkit`.
 const ENTFALLENE_PORT_SYMBOLE: [&str; 4] = [
     "GraphCollectionMutation",
     "CommunityResolver",
@@ -126,7 +122,7 @@ fn g2_entfallene_graph_module_fehlen() -> Result<(), String> {
         .filter(|p| root.join(p).exists())
         .map(|p| format!("vorhanden: {p}"))
         .collect();
-    for krate in ["contextra-ports", "contextra-testkit", "contextra-graph"] {
+    for krate in ["contextra-ports", "contextra-testkit"] {
         let mut dateien = Vec::new();
         rs_dateien(&root.join("crates").join(krate), &mut dateien);
         dateien.push(root.join("crates").join(krate).join("Cargo.toml"));
@@ -155,43 +151,7 @@ fn g2_entfallene_graph_module_fehlen() -> Result<(), String> {
     }
 }
 
-/// Sperrklinke für die öffentliche Oberfläche von `contextra-graph` (graph `G2`, `GX-8`).
-/// Nach EPAG-Wiederherstellung von `hyperedge.rs`, `percolation.rs` und `session_dag.rs`
-/// (`D-200`, `D-202`, SPEC §3.2/§7.1) auf 107 eingerastet. Nur senken, nie unkontrolliert anheben.
-const GRAPH_PUB_FN_MAX: usize = 107;
-
-fn zaehle_pub_fn(src: &str) -> usize {
-    strip_comments_and_strings(src)
-        .lines()
-        .map(str::trim_start)
-        .filter(|z| z.starts_with("pub fn ") || z.starts_with("pub async fn "))
-        .count()
-}
-
-#[test]
-fn g2_graph_pub_fn_sperrklinke() -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-graph/src");
-    let mut dateien = Vec::new();
-    rs_dateien(&root, &mut dateien);
-    let mut summe = 0;
-    for datei in &dateien {
-        let rel = datei.strip_prefix(&root).map_err(|e| e.to_string())?;
-        if rel.components().any(|c| c.as_os_str() == "tests") {
-            continue;
-        }
-        let src = std::fs::read_to_string(datei)
-            .map_err(|e| format!("{} nicht lesbar: {e}", datei.display()))?;
-        summe += zaehle_pub_fn(&src);
-    }
-    if summe > GRAPH_PUB_FN_MAX {
-        return Err(format!(
-            "contextra-graph hat {summe} pub fn, erlaubt {GRAPH_PUB_FN_MAX} (GX-8)"
-        ));
-    }
-    Ok(())
-}
-
-/// `bincode` (`RUSTSEC-2025-0141`) und `arc-swap` entfallen im Graph (graph `G3`, `D-33`, `D-134`).
+/// `bincode` (`RUSTSEC-2025-0141`) und `arc-swap` sind verboten (graph `G3`, `D-33`, `D-134`).
 const G3_VERBOTENE_ABHAENGIGKEITEN: [&str; 2] = ["bincode", "arc-swap"];
 
 /// Liefert die verbotenen Abhängigkeiten aus den `[dependencies]`-Abschnitten eines Manifests.
@@ -214,21 +174,6 @@ fn verbotene_abhaengigkeiten(manifest: &str) -> Vec<&'static str> {
         }
     }
     treffer
-}
-
-#[test]
-fn g3_graph_ohne_bincode_und_arc_swap() -> Result<(), String> {
-    let manifest =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-graph/Cargo.toml");
-    let src = std::fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
-    let treffer = verbotene_abhaengigkeiten(&src);
-    if treffer.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "contextra-graph hängt ab von {treffer:?} (graph G3)"
-        ))
-    }
 }
 
 /// types `F1.5` Schritt 4 (`D-126`, `W-53`): `contextra-types` ohne `bincode`, auch nicht in Tests.
@@ -299,11 +244,8 @@ fn g4_selbsttest_default_members() {
     );
 }
 
-/// Dateien, die den `GraphIndex`-Vertrag definieren oder implementieren (`I-GRA-4`).
-const GRAPH_TRAIT_DATEIEN: [&str; 2] = [
-    "crates/contextra-ports/src/graph_index.rs",
-    "crates/contextra-graph/src/csr/graph_index/mod.rs",
-];
+/// Dateien, die den `GraphIndex`-Vertrag definieren (`I-GRA-4`).
+const GRAPH_TRAIT_DATEIEN: [&str; 1] = ["crates/contextra-ports/src/graph_index.rs"];
 
 /// Liefert die Verstöße gegen `I-GRA-4`: `async`, `.await`, `BoxFuture` oder `tokio` im Code.
 fn async_spuren(src: &str) -> Vec<&'static str> {
@@ -340,75 +282,6 @@ fn g4_selbsttest_async_spuren() {
         vec!["async ", "BoxFuture"]
     );
     assert!(async_spuren("// async BoxFuture tokio\nfn a(&self) -> usize { 1 }").is_empty());
-}
-
-/// Dateien, in denen `TxId` als Schreib-Transaktion oder Datenmodell-Metadatum erlaubt bleibt (`I-GRA-5`).
-/// Der Persistenz-Adapter schreibt über `StorageEngine` (bis `G7`); `hyperedge.rs` und
-/// `session_dag.rs` tragen `Option<TxId>` nur als Metadatenfeld, nicht als Sichtbarkeitsfilter.
-const TXID_ERLAUBT: [&str; 4] = [
-    "graph_persist.rs",
-    "test_doubles.rs",
-    "hyperedge.rs",
-    "session_dag.rs",
-];
-
-/// Schneidet Testmodule (`#[cfg(test)] mod …`) ab und entfernt Kommentare und Zeichenketten.
-fn produktionscode(src: &str) -> String {
-    let code = strip_comments_and_strings(src);
-    let ende = code
-        .match_indices("#[cfg(test)]")
-        .find(|(i, m)| {
-            code.get(i + m.len()..)
-                .is_some_and(|rest| rest.trim_start().starts_with("mod "))
-        })
-        .map_or(code.len(), |(i, _)| i);
-    code.get(..ende).unwrap_or_default().to_string()
-}
-
-/// `I-GRA-5` (graph `G5`, `D-150`): keine Sichtbarkeitsentscheidung im Graph nutzt `TxId`.
-#[test]
-fn g5_graph_sichtbarkeit_ohne_txid() -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/contextra-graph/src");
-    let mut dateien = Vec::new();
-    rs_dateien(&root, &mut dateien);
-    if dateien.is_empty() {
-        return Err(format!("keine Quellen unter {}", root.display()));
-    }
-    let mut verstoesse = Vec::new();
-    for pfad in dateien {
-        let name = pfad
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
-        // Nur relativ zur Wurzel prüfen: der Wurzelpfad selbst enthält `tests/arch`.
-        let relativ = pfad.strip_prefix(&root).unwrap_or(&pfad);
-        let ist_testdatei = relativ.components().any(|c| c.as_os_str() == "tests");
-        if ist_testdatei || TXID_ERLAUBT.contains(&name) {
-            continue;
-        }
-        let src = std::fs::read_to_string(&pfad).map_err(|e| format!("{}: {e}", pfad.display()))?;
-        if produktionscode(&src).contains("TxId") {
-            verstoesse.push(pfad.display().to_string());
-        }
-    }
-    if verstoesse.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "I-GRA-5 verletzt (graph G5, D-150): {verstoesse:#?}"
-        ))
-    }
-}
-
-#[test]
-fn g5_selbsttest_produktionscode() {
-    assert!(produktionscode("fn a(t: TxId) {}").contains("TxId"));
-    assert!(
-        !produktionscode("// TxId\nfn a() {}\n#[cfg(test)]\nmod tests { use TxId; }")
-            .contains("TxId")
-    );
-    // `#[cfg(test)]` an einer Funktion schneidet nicht ab.
-    assert!(produktionscode("#[cfg(test)]\nfn h() {}\nfn a(t: TxId) {}").contains("TxId"));
 }
 
 /// `B-03` (`RUSTSEC-2025-0141`): `bincode` ist aus dem gesamten Abhängigkeitsbaum entfernt.

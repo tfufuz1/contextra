@@ -424,10 +424,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "contextra-adapt"
-version = "0.1.0"
-
-[[package]]
 name = "contextra-arch-tests"
 version = "0.1.0"
 dependencies = [
@@ -457,22 +453,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "contextra-checkpoint"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "contextra-ports",
- "contextra-testkit",
- "contextra-types",
- "proptest",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -547,26 +527,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
-]
-
-[[package]]
-name = "contextra-graph"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "blake3",
- "bytes",
- "contextra-graph",
- "contextra-ports",
- "contextra-types",
- "criterion",
- "parking_lot",
- "proptest",
- "serde",
- "serde_json",
- "thiserror",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

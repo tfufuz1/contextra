@@ -40,7 +40,6 @@ deny = [
         "contextra-bench",
         "contextra-cli",
         "contextra-infer-http",
-        "contextra-checkpoint", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "contextra-crypto", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "contextra-engine",
         "contextra-mcp",

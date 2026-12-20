@@ -37,13 +37,10 @@ pub const RING_TABLE: &[(&str, Ring)] = &[
     ("contextra-crypto", Ring::Ring0),
     ("contextra-vector", Ring::Ring0),
     ("contextra-text", Ring::Ring0),
-    ("contextra-graph", Ring::Ring0),
     ("contextra-store", Ring::Ring1),
-    ("contextra-checkpoint", Ring::Ring1),
     ("contextra-infer-http", Ring::Ring2),
     ("contextra-ingest", Ring::Ring2),
     ("contextra-engine", Ring::Ring3),
-    ("contextra-adapt", Ring::Ring3),
     ("contextra", Ring::Ring4),
     ("contextra-mcp", Ring::Ring4),
     ("contextra-cli", Ring::Ring4),
@@ -73,12 +70,6 @@ const TOKIO_DEV_GRUND: &str = "tokio nur als Dev-Dependency fuer async-Tests in 
 
 /// Offene Ausnahmen (Stand F4-07). Abschluss erst nach Auftraggeber-Entscheidung.
 pub const ALLOWLIST: &[Ausnahme] = &[
-    Ausnahme {
-        von: "contextra-checkpoint",
-        nach: "contextra-testkit",
-        grund: HARNESS_GRUND,
-        bis: AUSNAHME_BIS,
-    },
     Ausnahme {
         von: "contextra-crypto",
         nach: "contextra-testkit",
@@ -938,12 +929,6 @@ pub struct SyncAusnahme {
 /// Offene Ausnahmen, Stand 2026-12-09.
 pub const SYNC_AUSNAHMEN: &[SyncAusnahme] = &[
     SyncAusnahme {
-        pfad: "crates/contextra-checkpoint/src/hardlink_cloner.rs",
-        max: 2,
-        grund: "W-73/D-137: eigener fsync-Pfad; entfällt mit checkpoint Schritt 1 (F1.5)",
-        seit: "2026-12-09",
-    },
-    SyncAusnahme {
         pfad: "crates/contextra-testkit/src/contract/conformance.rs",
         max: 2,
         grund: "Konformanzsuite prüft VfsFile-Verhalten; Ablösung mit store V0",
@@ -1342,7 +1327,7 @@ mod tests {
 
     #[test]
     fn selbstbezug_ist_keine_kante() {
-        let v = check_layering(&[krate("contextra-graph", &["contextra-graph"])]);
+        let v = check_layering(&[krate("contextra-text", &["contextra-text"])]);
         assert!(v.is_empty(), "{v:?}");
     }
 

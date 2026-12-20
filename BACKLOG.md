@@ -33,9 +33,7 @@ Offene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Crates, das 
 | [`contextra-crypto`](crates/contextra-crypto/BACKLOG.md) | `B-300`…`B-349` | `store`, `engine` |
 | [`contextra-vector`](crates/contextra-vector/BACKLOG.md) | `B-350`…`B-399` | `engine` |
 | [`contextra-text`](crates/contextra-text/BACKLOG.md) | `B-400`…`B-449` | `engine` |
-| [`contextra-graph`](crates/contextra-graph/BACKLOG.md) | `B-450`…`B-499` | niemandem (zurückgestellt, nicht im Produkt) |
 | [`contextra-store`](crates/contextra-store/BACKLOG.md) | `B-500`…`B-549` | `engine`, Fassade, `bench` |
-| [`contextra-checkpoint`](crates/contextra-checkpoint/BACKLOG.md) | `B-550`…`B-599` | niemandem (ruht) |
 | [`contextra-ingest`](crates/contextra-ingest/BACKLOG.md) | `B-600`…`B-649` | Fassade |
 | [`contextra-infer-http`](crates/contextra-infer-http/BACKLOG.md) | `B-650`…`B-699` | Fassade |
 | [`contextra-engine`](crates/contextra-engine/BACKLOG.md) | `B-700`…`B-749` | Fassade, `bench` |
@@ -47,7 +45,6 @@ Offene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Crates, das 
 | [`contextra-e2e`](tests/e2e/BACKLOG.md) | `B-1000`…`B-1049` | der Release-Freigabe |
 | [`contextra-bench`](benchmarks/contextra-bench/BACKLOG.md) | `B-1050`…`B-1099` | niemandem |
 | [`storebench`](tools/storebench/BACKLOG.md) | `B-1100`…`B-1149` | niemandem |
-| [`contextra-adapt`](crates/contextra-adapt/BACKLOG.md) | `B-1150`…`B-1199` | niemandem (Features aus) |
 
 ## Verträge über mehrere Crates
 
