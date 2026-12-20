@@ -480,6 +480,8 @@ impl LsmStorage {
         let mut sst_files = Vec::new();
         let mut adopted_entries = std::collections::BTreeSet::new();
         let mut reported_orphans = Vec::new();
+        let mut cleanup_removed_any = false;
+        let mut cleanup_sync_dir_failed = 0u64;
         let dir_entries = store_io
             .read_dir(&config.path)
             .await
@@ -493,8 +495,9 @@ impl LsmStorage {
                 || file_name.starts_with("MANIFEST.new.")
                 || crate::io_seam::is_legacy_temp_name(file_name)
             {
-                if let Err(e) = store_io.remove_file(&path).await {
-                    note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
+                match store_io.remove_file(&path).await {
+                    Ok(()) => cleanup_removed_any = true,
+                    Err(e) => note_cleanup_failure(&mut cleanup_failed_total, &path, &e),
                 }
             } else if path.extension().is_some_and(|ext| ext == "sst") {
                 if let Some(ref valid_set) = valid_manifest_sstables {
@@ -507,8 +510,9 @@ impl LsmStorage {
                         || file_name.contains(".erase.")
                         || file_name.contains(".stage.")
                     {
-                        if let Err(e) = store_io.remove_file(&path).await {
-                            note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
+                        match store_io.remove_file(&path).await {
+                            Ok(()) => cleanup_removed_any = true,
+                            Err(e) => note_cleanup_failure(&mut cleanup_failed_total, &path, &e),
                         }
                     } else {
                         match recovery_policy {
@@ -563,6 +567,12 @@ impl LsmStorage {
                     reported_orphans.push(path.clone());
                     sst_files.push(path);
                 }
+            }
+        }
+        if cleanup_removed_any {
+            if let Err(e) = store_io.sync_dir(&config.path).await {
+                cleanup_sync_dir_failed = cleanup_sync_dir_failed.saturating_add(1);
+                tracing::warn!(dir = ?config.path, error = %e, "B-55c: sync_dir nach Startup-Cleanup fehlgeschlagen");
             }
         }
         erasure_boot_report.orphans = reported_orphans;
@@ -688,7 +698,7 @@ impl LsmStorage {
         let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
         // I-STO-7: Segmente unter dem Checkpoint stammen aus einem Absturz zwischen Manifest
         // und Unlink; der Replay überspringt sie ohnehin, also gleich entfernen.
-        let mut sync_dir_failed_total = 0u64;
+        let mut sync_dir_failed_total = cleanup_sync_dir_failed;
         let stale_wal_deleted = remove_stale_wal_segments(
             &store_io,
             &config.path,
@@ -999,12 +1009,21 @@ impl LsmStorage {
                 })
                 .collect();
             manifest.append_batch(&removals).await?;
+            let mut removed_stage = false;
             for sst in orphan_stages {
                 let path = sst.file_path().to_path_buf();
                 block_cache.evict_file(sst.file_id());
                 drop(sst);
-                if let Err(e) = store_io.remove_file(&path).await {
-                    note_cleanup_failure(&mut open_report.cleanup_failed_total, &path, &e);
+                match store_io.remove_file(&path).await {
+                    Ok(()) => removed_stage = true,
+                    Err(e) => note_cleanup_failure(&mut open_report.cleanup_failed_total, &path, &e),
+                }
+            }
+            if removed_stage {
+                if let Err(e) = store_io.sync_dir(&config.path).await {
+                    open_report.sync_dir_failed_total =
+                        open_report.sync_dir_failed_total.saturating_add(1);
+                    tracing::warn!(dir = ?config.path, error = %e, "B-55c: sync_dir nach orphan_stages-Cleanup fehlgeschlagen");
                 }
             }
         }

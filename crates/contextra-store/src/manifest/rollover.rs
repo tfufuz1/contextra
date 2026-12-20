@@ -151,8 +151,9 @@ impl Manifest {
             })?;
             renamed = true;
 
-            if let Some(parent) = self.path.parent() {
-                self.io.sync_dir(parent).await?;
+            let parent = crate::io_seam::parent_dir(&self.path);
+            if let Err(e) = self.io.sync_dir(parent).await {
+                return Err(crate::io_seam::wrap_replaced_sync_open(&self.path, e));
             }
 
             let options = VfsOpenOptions {

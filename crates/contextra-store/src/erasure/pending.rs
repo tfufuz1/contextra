@@ -257,8 +257,22 @@ impl PendingDelete {
     /// Fehler der Liste selbst (Schreiben der Liste) werden durchgereicht.
     pub async fn retry_until_drained(&self, stop: &Notify) -> Result<bool, ErasureError> {
         loop {
-            if !self.has_outstanding().await {
+            let (outstanding, retries) = {
+                let st = self.state.lock().await;
+                (!st.entries.is_empty(), st.retries)
+            };
+            if !outstanding {
                 return Ok(true);
+            }
+            if retries >= self.retry_limit {
+                return Ok(false);
+            }
+            if retries > 0 {
+                let wait = self.retry_backoff().await;
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = stop.notified() => return Ok(false),
+                }
             }
             self.drain_pending().await?;
             let (outstanding, retries) = {
@@ -274,11 +288,6 @@ impl PendingDelete {
             }
             if retries >= self.retry_limit {
                 return Ok(false);
-            }
-            let wait = self.retry_backoff().await;
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                () = stop.notified() => return Ok(false),
             }
         }
     }
@@ -406,8 +415,10 @@ impl PendingDelete {
                     remaining = st.entries.len(),
                     "erasure_pending_delete_remaining exceeded retry limit"
                 );
+            } else {
+                // B-55c: Schlafenden Worker wecken; `retry_until_drained` wartet `retry_backoff()` ab.
+                self.notify.notify_one();
             }
-            // Kein sofortiges `notify_one()`: der Aufrufer wartet `retry_backoff()` ab (`B-55c`).
         }
 
         let encoded = Self::encode(&st.entries)?;
@@ -467,6 +478,60 @@ mod tests {
             start.elapsed() >= std::time::Duration::from_millis(600),
             "Backoff wurde nicht abgewartet: {:?}",
             start.elapsed()
+        );
+    }
+
+    /// `B-55c`: Ein bereits auf `pending_delete_notify()` parkender Worker muss nach einem
+    /// fehlgeschlagenen `remove_after_commit` geweckt werden und den Eintrag abarbeiten.
+    #[tokio::test(start_paused = true)]
+    async fn b55c_worker_wakes_after_failed_remove_after_commit() {
+        use contextra_ports::Vfs;
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+
+        let vfs = CrashVfs::new(CrashSeed(5503));
+        for d in ["/d", "/d/data", "/e"] {
+            vfs.create_dir_all(Path::new(d)).unwrap();
+        }
+        vfs.sync_dir(Path::new("/")).unwrap();
+        vfs.write_atomic(Path::new("/d/data/a.sst"), b"x").unwrap();
+        let io = StoreIo::new(Arc::new(vfs.clone()));
+        let pdl = Arc::new(
+            PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), 4)
+                .await
+                .unwrap(),
+        );
+        let wake = pdl.notify_handle();
+        let stop = Arc::new(Notify::new());
+        let pdl_worker = Arc::clone(&pdl);
+        let stop_worker = Arc::clone(&stop);
+        let worker = tokio::spawn(async move {
+            loop {
+                pdl_worker.retry_until_drained(&stop_worker).await.unwrap();
+                tokio::select! {
+                    () = wake.notified() => {}
+                    () = stop_worker.notified() => return,
+                }
+            }
+        });
+        // Worker sicher in `wake.notified()` parken lassen.
+        tokio::task::yield_now().await;
+
+        // Einmaliges `sync_dir`-Versagen erzwingen; danach erholt sich das VFS.
+        vfs.fail_sync(Path::new("/d/data"), 0, ErrKind::Io);
+        let _ = pdl
+            .remove_after_commit(&[PathBuf::from("/d/data/a.sst")])
+            .await;
+        assert!(pdl.has_outstanding().await, "Eintrag muss offen bleiben");
+
+        // Genug Zeit für den Backoff geben (100 ms + 200 ms): der geparkte Worker muss aufwachen
+        // und mindestens einen weiteren Versuch unternehmen (`retries >= 2`).
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let retries_after = pdl.state.lock().await.retries;
+        worker.abort();
+        let _ = worker.await;
+        assert!(
+            retries_after >= 2,
+            "Worker wurde nach fehlgeschlagenem remove_after_commit nicht geweckt (Lost-Wakeup, retries={retries_after})"
         );
     }
 

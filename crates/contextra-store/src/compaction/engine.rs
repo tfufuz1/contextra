@@ -161,19 +161,36 @@ impl CompactionCommit {
                 tracing::warn!("Pending-delete for compacted SSTables deferred: {}", e);
             }
         } else {
+            let mut parents_to_sync = std::collections::BTreeSet::new();
             for path in &self.old_paths {
-                if let Err(e) = self.vfs.remove_file(path) {
-                    tracing::warn!("Failed to delete compacted SSTable {:?}: {}", path, e);
+                match self.vfs.remove_file(path) {
+                    Ok(()) => {
+                        parents_to_sync.insert(crate::io_seam::parent_dir(path).to_path_buf());
+                    }
+                    Err(e) => {
+                        tracing::warn!("Failed to delete compacted SSTable {:?}: {}", path, e);
+                    }
                 }
                 let uuid_sidecar = PathBuf::from(format!("{}.uuid", path.display()));
                 if matches!(self.vfs.exists(&uuid_sidecar), Ok(true)) {
-                    if let Err(e) = self.vfs.remove_file(&uuid_sidecar) {
-                        tracing::debug!(
-                            "Could not remove SSTable UUID sidecar {:?}: {} (non-critical)",
-                            uuid_sidecar,
-                            e
-                        );
+                    match self.vfs.remove_file(&uuid_sidecar) {
+                        Ok(()) => {
+                            parents_to_sync
+                                .insert(crate::io_seam::parent_dir(&uuid_sidecar).to_path_buf());
+                        }
+                        Err(e) => {
+                            tracing::debug!(
+                                "Could not remove SSTable UUID sidecar {:?}: {} (non-critical)",
+                                uuid_sidecar,
+                                e
+                            );
+                        }
                     }
+                }
+            }
+            for parent in parents_to_sync {
+                if let Err(e) = self.vfs.sync_dir(&parent) {
+                    tracing::warn!(dir = ?parent, error = %e, "B-55c: sync_dir nach Compaction-Cleanup fehlgeschlagen");
                 }
             }
         }

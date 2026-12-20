@@ -663,11 +663,11 @@ impl SstableBuilder {
         }
 
         // 3. sync_dir on parent directory
-        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        let parent = crate::io_seam::parent_dir(&self.path);
         if let Err(e) = self.vfs.sync_dir(parent) {
             self.poisoned = true;
-            // Failure on sync_dir after rename: fail-closed (INV-FSYNC-1)
-            return Err(e);
+            // Failure on sync_dir after rename: fail-closed (INV-FSYNC-1, B-55c)
+            return Err(crate::io_seam::wrap_replaced_sync_open(&self.path, e));
         }
 
         self.finished = true;
