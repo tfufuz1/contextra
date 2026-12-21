@@ -567,9 +567,14 @@ async fn reload_collections_single_scan(
     derived_rebuild_needed: bool,
 ) -> Result<()> {
     for (tenant, col) in applier.view_ids() {
-        let (_scans, pending_text) =
-            reload_one_collection_single_scan(storage, applier, tenant, col, derived_rebuild_needed)
-                .await?;
+        let (_scans, pending_text) = reload_one_collection_single_scan(
+            storage,
+            applier,
+            tenant,
+            col,
+            derived_rebuild_needed,
+        )
+        .await?;
         if let Some((view, live_text)) = pending_text {
             // `RankingAsync` (`Z-9`): Text-Tokenisierung außerhalb des synchronen Open-Pfads.
             tokio::task::spawn_blocking(move || {
@@ -610,7 +615,10 @@ async fn reload_one_collection_single_scan(
     derived_rebuild_needed: bool,
 ) -> Result<(
     usize,
-    Option<(Arc<crate::apply::views::CollectionView>, Vec<(contextra_types::ChunkSlot, String)>)>,
+    Option<(
+        Arc<crate::apply::views::CollectionView>,
+        Vec<(contextra_types::ChunkSlot, String)>,
+    )>,
 )> {
     let Some(view) = applier.view(tenant, col) else {
         return Ok((0, None));
@@ -800,7 +808,9 @@ mod clean_open_tests {
     #[tokio::test]
     async fn security_index_rebuilding_fails_closed() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::open(EngineConfig::at_path(dir.path())).await.unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path()))
+            .await
+            .unwrap();
         let tenant = TenantId(1);
         let col = engine
             .create_collection(tenant, CollectionName::try_new("f01").unwrap(), 0, b"")
@@ -834,7 +844,9 @@ mod clean_open_tests {
     #[tokio::test]
     async fn single_scan_rebuilds_mandatory_sync_and_excludes_deleted() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::open(EngineConfig::at_path(dir.path())).await.unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path()))
+            .await
+            .unwrap();
         let tenant = TenantId(1);
         let col = engine
             .create_collection(tenant, CollectionName::try_new("f01b").unwrap(), 0, b"")
@@ -897,7 +909,10 @@ mod clean_open_tests {
             );
             (live_match.len(), del_match.len(), st.manifests.len())
         };
-        assert_eq!(allowed.0, 1, "lebender Datensatz im MandatorySync-MetadataIndex");
+        assert_eq!(
+            allowed.0, 1,
+            "lebender Datensatz im MandatorySync-MetadataIndex"
+        );
         assert_eq!(
             allowed.1, 0,
             "gelöschter Datensatz darf nicht im MandatorySync-MetadataIndex auftauchen"

@@ -9,11 +9,9 @@
 //!   Überlaufprüfung (`checked_*`, harte Obergrenzen). Ein `BLAKE3`-Trailer erkennt
 //!   jede Bit-Änderung.
 
-use std::sync::Arc;
-
 use roaring::RoaringTreemap;
 
-use crate::error::{CorruptKind, FormatError, Result, VectorError};
+use crate::error::{CorruptKind, FormatError, Result, Section, VectorError};
 use crate::flat::{FlatIndex, Sq8Params};
 use crate::types::{ChunkSlot, DistanceMetric};
 
@@ -53,25 +51,34 @@ pub(crate) const MAX_CODEC_SEGMENTS: usize = 16;
 /// Größe des `BLAKE3`-Prüfsummen-Trailers in Bytes.
 const TRAILER_LEN: usize = 32;
 
-/// Kodiert [`DistanceMetric`] als stabiles Byte.
-pub(crate) fn metric_to_u8(metric: DistanceMetric) -> u8 {
+/// Erzeugt einen PII-freien Korruptionsfehler mit Abschnitt und Byte-Offset.
+fn corrupt(section: Section, offset: usize, kind: CorruptKind) -> VectorError {
+    VectorError::Corrupt {
+        section,
+        offset: u64::try_from(offset).unwrap_or(u64::MAX),
+        kind,
+    }
+}
+
+/// Kodiert [`DistanceMetric`] als stabiles Byte (fail-closed bei unbekannten Varianten).
+pub(crate) fn metric_to_u8(metric: DistanceMetric) -> Result<u8> {
     match metric {
-        DistanceMetric::Cosine => 0,
-        DistanceMetric::Euclidean => 1,
-        DistanceMetric::DotProduct => 2,
+        DistanceMetric::Cosine => Ok(0),
+        DistanceMetric::Euclidean => Ok(1),
+        DistanceMetric::DotProduct => Ok(2),
+        _ => Err(VectorError::Unsupported(
+            "nicht unterstützte Distanzmetrik im Codec".into(),
+        )),
     }
 }
 
 /// Dekodiert [`DistanceMetric`] aus einem Byte (fail-closed).
-pub(crate) fn metric_from_u8(tag: u8) -> Result<DistanceMetric> {
+pub(crate) fn metric_from_u8(tag: u8, section: Section, offset: usize) -> Result<DistanceMetric> {
     match tag {
         0 => Ok(DistanceMetric::Cosine),
         1 => Ok(DistanceMetric::Euclidean),
         2 => Ok(DistanceMetric::DotProduct),
-        other => Err(VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Other,
-            detail: format!("unbekanntes Metrik-Tag im Codec: {other}"),
-        })),
+        _ => Err(corrupt(section, offset, CorruptKind::OutOfBounds)),
     }
 }
 
@@ -79,11 +86,20 @@ pub(crate) fn metric_from_u8(tag: u8) -> Result<DistanceMetric> {
 struct Cursor<'a> {
     buf: &'a [u8],
     pos: usize,
+    section: Section,
 }
 
 impl<'a> Cursor<'a> {
-    fn new(buf: &'a [u8]) -> Self {
-        Self { buf, pos: 0 }
+    fn new(buf: &'a [u8], section: Section) -> Self {
+        Self {
+            buf,
+            pos: 0,
+            section,
+        }
+    }
+
+    fn err(&self, kind: CorruptKind) -> VectorError {
+        corrupt(self.section.clone(), self.pos, kind)
     }
 
     fn remaining(&self) -> usize {
@@ -92,173 +108,116 @@ impl<'a> Cursor<'a> {
 
     fn ensure(&self, n: usize) -> Result<()> {
         if self.remaining() < n {
-            return Err(VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Truncated,
-                detail: format!(
-                    "Codec-Puffer abgeschnitten: {n} Bytes benötigt, {} verfügbar",
-                    self.remaining()
-                ),
-            }));
+            return Err(self.err(CorruptKind::Truncated));
         }
         Ok(())
     }
 
     fn read_bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         self.ensure(n)?;
-        let end = self.pos.checked_add(n).ok_or_else(|| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Truncated,
-                detail: "Codec-Cursor-Überlauf".into(),
-            })
-        })?;
-        let slice = self.buf.get(self.pos..end).ok_or_else(|| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Truncated,
-                detail: "Codec-Slice außerhalb der Grenzen".into(),
-            })
-        })?;
+        let end = self
+            .pos
+            .checked_add(n)
+            .ok_or_else(|| self.err(CorruptKind::OutOfBounds))?;
+        let slice = self
+            .buf
+            .get(self.pos..end)
+            .ok_or_else(|| self.err(CorruptKind::Truncated))?;
         self.pos = end;
         Ok(slice)
     }
 
     fn read_u8(&mut self) -> Result<u8> {
         let s = self.read_bytes(1)?;
-        s.first().copied().ok_or_else(|| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Truncated,
-                detail: "fehlendes Byte im Codec".into(),
-            })
-        })
+        s.first()
+            .copied()
+            .ok_or_else(|| self.err(CorruptKind::Truncated))
     }
 
     fn read_u16_le(&mut self) -> Result<u16> {
         let s = self.read_bytes(2)?;
-        let arr: [u8; 2] = s.try_into().map_err(|_| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Truncated,
-                detail: "u16 abgeschnitten".into(),
-            })
-        })?;
+        let arr: [u8; 2] = s.try_into().map_err(|_| self.err(CorruptKind::Truncated))?;
         Ok(u16::from_le_bytes(arr))
     }
 
     fn read_u32_le(&mut self) -> Result<u32> {
         let s = self.read_bytes(4)?;
-        let arr: [u8; 4] = s.try_into().map_err(|_| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Truncated,
-                detail: "u32 abgeschnitten".into(),
-            })
-        })?;
+        let arr: [u8; 4] = s.try_into().map_err(|_| self.err(CorruptKind::Truncated))?;
         Ok(u32::from_le_bytes(arr))
     }
 
     fn read_u64_le(&mut self) -> Result<u64> {
         let s = self.read_bytes(8)?;
-        let arr: [u8; 8] = s.try_into().map_err(|_| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Truncated,
-                detail: "u64 abgeschnitten".into(),
-            })
-        })?;
+        let arr: [u8; 8] = s.try_into().map_err(|_| self.err(CorruptKind::Truncated))?;
         Ok(u64::from_le_bytes(arr))
     }
 
     fn read_f32_le(&mut self) -> Result<f32> {
+        let pos = self.pos;
         let bits = self.read_u32_le()?;
         let val = f32::from_bits(bits);
         if !val.is_finite() {
-            return Err(VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: "nicht-endlicher f32-Wert im Codec".into(),
-            }));
+            return Err(corrupt(self.section.clone(), pos, CorruptKind::OutOfBounds));
         }
         Ok(val)
     }
 
     fn finish(self) -> Result<()> {
         if self.remaining() != 0 {
-            return Err(VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: format!("{} überzählige Bytes im Codec-Puffer", self.remaining()),
-            }));
+            return Err(self.err(CorruptKind::OutOfBounds));
         }
         Ok(())
     }
 }
 
 /// Prüft Gesamtlänge, Magic, Version und `BLAKE3`-Trailer; liefert den Payload-Slice.
-fn verify_frame<'a>(bytes: &'a [u8], expected_magic: [u8; 4]) -> Result<&'a [u8]> {
+fn verify_frame<'a>(
+    bytes: &'a [u8],
+    expected_magic: [u8; 4],
+    section: Section,
+) -> Result<&'a [u8]> {
     if bytes.len() > MAX_CODEC_BYTES {
-        return Err(VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Other,
-            detail: format!(
-                "Codec-Puffer überschreitet Obergrenze: {} > {MAX_CODEC_BYTES}",
-                bytes.len()
-            ),
-        }));
+        return Err(corrupt(section, 0, CorruptKind::OutOfBounds));
     }
     let min_len = 4usize.saturating_add(4).saturating_add(TRAILER_LEN);
     if bytes.len() < min_len {
-        return Err(VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Truncated,
-            detail: format!("Codec-Frame zu kurz: {} < {min_len}", bytes.len()),
-        }));
+        return Err(corrupt(
+            Section::Header,
+            bytes.len(),
+            CorruptKind::Truncated,
+        ));
     }
     let payload_end = bytes.len().saturating_sub(TRAILER_LEN);
-    let body = bytes.get(..payload_end).ok_or_else(|| {
-        VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Truncated,
-            detail: "Codec-Body fehlt".into(),
-        })
-    })?;
-    let expected_hash = bytes.get(payload_end..).ok_or_else(|| {
-        VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Truncated,
-            detail: "Codec-Prüfsumme fehlt".into(),
-        })
-    })?;
+    let body = bytes
+        .get(..payload_end)
+        .ok_or_else(|| corrupt(section.clone(), 0, CorruptKind::Truncated))?;
+    let expected_hash = bytes
+        .get(payload_end..)
+        .ok_or_else(|| corrupt(Section::Trailer, payload_end, CorruptKind::Truncated))?;
     let actual_hash = blake3::hash(body);
     if actual_hash.as_bytes().as_slice() != expected_hash {
-        return Err(VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Checksum,
-            detail: "BLAKE3-Prüfsumme im Codec stimmt nicht überein".into(),
-        }));
+        return Err(corrupt(
+            Section::Trailer,
+            payload_end,
+            CorruptKind::Checksum,
+        ));
     }
-    let magic = body.get(..4).ok_or_else(|| {
-        VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Truncated,
-            detail: "Codec-Magic fehlt".into(),
-        })
-    })?;
+    let magic = body
+        .get(..4)
+        .ok_or_else(|| corrupt(Section::Header, 0, CorruptKind::Truncated))?;
     if magic != expected_magic {
-        return Err(VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Magic,
-            detail: "ungültige Magic-Bytes im Codec".into(),
-        }));
+        return Err(VectorError::Format(FormatError::BadMagic));
     }
     let ver_bytes: [u8; 4] = body
         .get(4..8)
         .and_then(|s| s.try_into().ok())
-        .ok_or_else(|| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Truncated,
-                detail: "Codec-Version fehlt".into(),
-            })
-        })?;
+        .ok_or_else(|| corrupt(Section::Header, 4, CorruptKind::Truncated))?;
     let version = u32::from_le_bytes(ver_bytes);
     if version != CODEC_VERSION {
-        return Err(VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Version,
-            detail: format!("nicht unterstützte Codec-Version {version} (erwartet {CODEC_VERSION})"),
-        }));
+        return Err(VectorError::Format(FormatError::UnsupportedVersion));
     }
-    body.get(8..).ok_or_else(|| {
-        VectorError::Format(FormatError::Corrupt {
-            kind: CorruptKind::Truncated,
-            detail: "Codec-Payload fehlt".into(),
-        })
-    })
+    body.get(8..)
+        .ok_or_else(|| corrupt(section, 8, CorruptKind::Truncated))
 }
 
 /// Schließt ein Frame mit `BLAKE3`-Prüfsumme ab.
@@ -272,7 +231,7 @@ fn finalize_frame(mut buf: Vec<u8>) -> Vec<u8> {
 ///
 /// Speichert ausschließlich Slots (`ChunkSlot`), `deleted_nodes` und Nachbarlisten je Layer.
 /// Enthält **keine** `doc_key` und **keine** Vektoren (`f32` oder `u8`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HnswTopologyCodec {
     pub(crate) dimension: u32,
     pub(crate) metric: DistanceMetric,
@@ -299,7 +258,7 @@ impl HnswTopologyCodec {
         hasher.update(&GRAPH_CODEC_MAGIC);
         hasher.update(&CODEC_VERSION.to_le_bytes());
         hasher.update(&self.dimension.to_le_bytes());
-        hasher.update(&[metric_to_u8(self.metric)]);
+        hasher.update(&[metric_to_u8(self.metric).unwrap_or(u8::MAX)]);
         hasher.update(&self.m.to_le_bytes());
         hasher.update(&self.ef_construction.to_le_bytes());
         hasher.update(&self.ef_search.to_le_bytes());
@@ -350,7 +309,7 @@ impl HnswTopologyCodec {
         buf.extend_from_slice(&GRAPH_CODEC_MAGIC);
         buf.extend_from_slice(&CODEC_VERSION.to_le_bytes());
         buf.extend_from_slice(&self.dimension.to_le_bytes());
-        buf.push(metric_to_u8(self.metric));
+        buf.push(metric_to_u8(self.metric)?);
         buf.extend_from_slice(&self.m.to_le_bytes());
         buf.extend_from_slice(&self.ef_construction.to_le_bytes());
         buf.extend_from_slice(&self.ef_search.to_le_bytes());
@@ -407,19 +366,22 @@ impl HnswTopologyCodec {
     ///
     /// Allokiert erst nach vollständiger Längen- und Überlaufprüfung.
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
-        let payload = verify_frame(bytes, GRAPH_CODEC_MAGIC)?;
-        let mut cur = Cursor::new(payload);
+        let payload = verify_frame(bytes, GRAPH_CODEC_MAGIC, Section::Connections)?;
+        let mut cur = Cursor::new(payload, Section::Connections);
 
+        let dim_pos = cur.pos;
         let dimension = cur.read_u32_le()?;
         let dim_usize = usize::try_from(dimension)
             .map_err(|_| VectorError::InvalidInput("Dimension überläuft usize".into()))?;
         if dim_usize == 0 || dim_usize > MAX_CODEC_DIM {
-            return Err(VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: format!("ungültige Dimension {dim_usize} im Graph-Codec"),
-            }));
+            return Err(corrupt(
+                Section::Connections,
+                dim_pos,
+                CorruptKind::OutOfBounds,
+            ));
         }
-        let metric = metric_from_u8(cur.read_u8()?)?;
+        let metric_pos = cur.pos;
+        let metric = metric_from_u8(cur.read_u8()?, Section::Connections, metric_pos)?;
         let m = cur.read_u32_le()?;
         let ef_construction = cur.read_u32_le()?;
         let ef_search = cur.read_u32_le()?;
@@ -427,22 +389,22 @@ impl HnswTopologyCodec {
         let ram_entry_point = cur.read_u32_le()?;
         let max_layer = cur.read_u64_le()?;
 
+        let node_pos = cur.pos;
         let node_count = usize::try_from(cur.read_u32_le()?)
             .map_err(|_| VectorError::InvalidInput("Knotenanzahl überläuft usize".into()))?;
         if node_count > MAX_CODEC_NODES {
-            return Err(VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: format!("Knotenanzahl {node_count} > {MAX_CODEC_NODES}"),
-            }));
+            return Err(corrupt(
+                Section::Connections,
+                node_pos,
+                CorruptKind::OutOfBounds,
+            ));
         }
+        let del_pos = cur.pos;
         let del_count = usize::try_from(cur.read_u32_le()?)
             .map_err(|_| VectorError::InvalidInput("deleted_nodes überläuft usize".into()))?;
-        let del_bytes = del_count.checked_mul(8).ok_or_else(|| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: "Überlauf bei deleted_nodes-Größe".into(),
-            })
-        })?;
+        let del_bytes = del_count
+            .checked_mul(8)
+            .ok_or_else(|| corrupt(Section::Connections, del_pos, CorruptKind::OutOfBounds))?;
         cur.ensure(del_bytes)?;
         let mut deleted_nodes = RoaringTreemap::new();
         for _ in 0..del_count {
@@ -450,46 +412,41 @@ impl HnswTopologyCodec {
         }
 
         // Mindestgröße je Knoten: 4 Byte Slot + 2 Byte layer_count.
-        let min_nodes_bytes = node_count.checked_mul(6).ok_or_else(|| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: "Überlauf bei Knoten-Mindestgröße".into(),
-            })
-        })?;
+        let min_nodes_bytes = node_count
+            .checked_mul(6)
+            .ok_or_else(|| corrupt(Section::Connections, node_pos, CorruptKind::OutOfBounds))?;
         cur.ensure(min_nodes_bytes)?;
 
         let mut node_slots = Vec::with_capacity(node_count);
         let mut node_layers = Vec::with_capacity(node_count);
         for _ in 0..node_count {
             let slot = cur.read_u32_le()?;
+            let layer_pos = cur.pos;
             let layer_count = usize::from(cur.read_u16_le()?);
             if layer_count > MAX_CODEC_LAYERS {
-                return Err(VectorError::Format(FormatError::Corrupt {
-                    kind: CorruptKind::Other,
-                    detail: format!("Layer-Anzahl {layer_count} > {MAX_CODEC_LAYERS}"),
-                }));
+                return Err(corrupt(
+                    Section::Connections,
+                    layer_pos,
+                    CorruptKind::OutOfBounds,
+                ));
             }
             let min_layer_bytes = layer_count.checked_mul(2).ok_or_else(|| {
-                VectorError::Format(FormatError::Corrupt {
-                    kind: CorruptKind::Other,
-                    detail: "Überlauf bei Layer-Mindestgröße".into(),
-                })
+                corrupt(Section::Connections, layer_pos, CorruptKind::OutOfBounds)
             })?;
             cur.ensure(min_layer_bytes)?;
             let mut layers = Vec::with_capacity(layer_count);
             for _ in 0..layer_count {
+                let deg_pos = cur.pos;
                 let deg = usize::from(cur.read_u16_le()?);
                 if deg > MAX_CODEC_LAYER_DEGREE {
-                    return Err(VectorError::Format(FormatError::Corrupt {
-                        kind: CorruptKind::Other,
-                        detail: format!("Layer-Grad {deg} > {MAX_CODEC_LAYER_DEGREE}"),
-                    }));
+                    return Err(corrupt(
+                        Section::Connections,
+                        deg_pos,
+                        CorruptKind::BadNeighbor,
+                    ));
                 }
                 let conn_bytes = deg.checked_mul(4).ok_or_else(|| {
-                    VectorError::Format(FormatError::Corrupt {
-                        kind: CorruptKind::Other,
-                        detail: "Überlauf bei Nachbarlisten-Größe".into(),
-                    })
+                    corrupt(Section::Connections, deg_pos, CorruptKind::OutOfBounds)
                 })?;
                 cur.ensure(conn_bytes)?;
                 let mut conns = Vec::with_capacity(deg);
@@ -531,7 +488,7 @@ impl FlatIndex {
         hasher.update(&FLAT_CODEC_MAGIC);
         hasher.update(&CODEC_VERSION.to_le_bytes());
         hasher.update(&(self.dimension() as u64).to_le_bytes());
-        hasher.update(&[metric_to_u8(self.metric())]);
+        hasher.update(&[metric_to_u8(self.metric()).unwrap_or(u8::MAX)]);
         // SQ8-Format-Tag (1 = per-vector affine SQ8 mit lo, step, csum, norm_sq).
         hasher.update(&[1u8]);
         hasher.update(&(self.len() as u64).to_le_bytes());
@@ -586,7 +543,7 @@ impl FlatIndex {
         let count_u32 = u32::try_from(count)
             .map_err(|_| VectorError::InvalidInput("Slot-Anzahl überläuft u32".into()))?;
         buf.extend_from_slice(&dim_u32.to_le_bytes());
-        buf.push(metric_to_u8(self.metric()));
+        buf.push(metric_to_u8(self.metric())?);
         buf.extend_from_slice(&count_u32.to_le_bytes());
 
         self.for_each_sq8_entry(|slot, params, code| {
@@ -604,43 +561,36 @@ impl FlatIndex {
     ///
     /// Prüft Längen, Dimension, Metrik und `BLAKE3`-Trailer **vor** jeder Allokation.
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
-        let payload = verify_frame(bytes, FLAT_CODEC_MAGIC)?;
-        let mut cur = Cursor::new(payload);
+        let payload = verify_frame(bytes, FLAT_CODEC_MAGIC, Section::Vectors)?;
+        let mut cur = Cursor::new(payload, Section::Vectors);
 
+        let dim_pos = cur.pos;
         let dim_u32 = cur.read_u32_le()?;
         let dim = usize::try_from(dim_u32)
             .map_err(|_| VectorError::InvalidInput("Dimension überläuft usize".into()))?;
         if dim == 0 || dim > MAX_CODEC_DIM {
-            return Err(VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: format!("ungültige Dimension {dim} im FlatIndex-Codec"),
-            }));
+            return Err(corrupt(Section::Vectors, dim_pos, CorruptKind::OutOfBounds));
         }
-        let metric = metric_from_u8(cur.read_u8()?)?;
+        let metric_pos = cur.pos;
+        let metric = metric_from_u8(cur.read_u8()?, Section::Vectors, metric_pos)?;
+        let count_pos = cur.pos;
         let count_u32 = cur.read_u32_le()?;
         let count = usize::try_from(count_u32)
             .map_err(|_| VectorError::InvalidInput("Slot-Anzahl überläuft usize".into()))?;
         if count > MAX_CODEC_SLOTS {
-            return Err(VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: format!("Slot-Anzahl {count} > {MAX_CODEC_SLOTS}"),
-            }));
+            return Err(corrupt(
+                Section::Vectors,
+                count_pos,
+                CorruptKind::OutOfBounds,
+            ));
         }
         let entry_size = 4usize
             .checked_add(16)
             .and_then(|v| v.checked_add(dim))
-            .ok_or_else(|| {
-                VectorError::Format(FormatError::Corrupt {
-                    kind: CorruptKind::Other,
-                    detail: "Eintragsgröße läuft über".into(),
-                })
-            })?;
-        let expected_bytes = count.checked_mul(entry_size).ok_or_else(|| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: "Payload-Länge läuft über".into(),
-            })
-        })?;
+            .ok_or_else(|| corrupt(Section::Vectors, dim_pos, CorruptKind::OutOfBounds))?;
+        let expected_bytes = count
+            .checked_mul(entry_size)
+            .ok_or_else(|| corrupt(Section::Vectors, count_pos, CorruptKind::OutOfBounds))?;
         cur.ensure(expected_bytes)?;
 
         let mut index = Self::new_sq8_only(dim, metric)?;
@@ -678,7 +628,7 @@ impl EncodedView {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&VIEW_CODEC_MAGIC);
         hasher.update(&CODEC_VERSION.to_le_bytes());
-        hasher.update(&[metric_to_u8(self.metric)]);
+        hasher.update(&[metric_to_u8(self.metric).unwrap_or(u8::MAX)]);
         hasher.update(&self.generation.to_le_bytes());
         hasher.update(&(self.tail_bytes.len() as u64).to_le_bytes());
         hasher.update(&self.tail_bytes);
@@ -701,7 +651,7 @@ impl EncodedView {
         let mut buf = Vec::new();
         buf.extend_from_slice(&VIEW_CODEC_MAGIC);
         buf.extend_from_slice(&CODEC_VERSION.to_le_bytes());
-        buf.push(metric_to_u8(self.metric));
+        buf.push(metric_to_u8(self.metric)?);
         buf.extend_from_slice(&self.generation.to_le_bytes());
         let tail_len = u32::try_from(self.tail_bytes.len())
             .map_err(|_| VectorError::InvalidInput("tail_bytes überläuft u32".into()))?;
@@ -726,27 +676,23 @@ impl EncodedView {
 
     /// Dekodiert eine prüfsummengeschützte Ansicht mit Längenprüfung vor jeder Allokation.
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
-        let payload = verify_frame(bytes, VIEW_CODEC_MAGIC)?;
-        let mut cur = Cursor::new(payload);
-        let metric = metric_from_u8(cur.read_u8()?)?;
+        let payload = verify_frame(bytes, VIEW_CODEC_MAGIC, Section::Header)?;
+        let mut cur = Cursor::new(payload, Section::Header);
+        let metric_pos = cur.pos;
+        let metric = metric_from_u8(cur.read_u8()?, Section::Header, metric_pos)?;
         let generation = cur.read_u64_le()?;
         let tail_len = usize::try_from(cur.read_u32_le()?)
             .map_err(|_| VectorError::InvalidInput("tail_len überläuft usize".into()))?;
         let tail_bytes = cur.read_bytes(tail_len)?.to_vec();
+        let seg_pos = cur.pos;
         let seg_count = usize::try_from(cur.read_u32_le()?)
             .map_err(|_| VectorError::InvalidInput("Segmentzahl überläuft usize".into()))?;
         if seg_count > MAX_CODEC_SEGMENTS {
-            return Err(VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: format!("Segmentzahl {seg_count} > {MAX_CODEC_SEGMENTS}"),
-            }));
+            return Err(corrupt(Section::Header, seg_pos, CorruptKind::OutOfBounds));
         }
-        let min_seg_headers = seg_count.checked_mul(4).ok_or_else(|| {
-            VectorError::Format(FormatError::Corrupt {
-                kind: CorruptKind::Other,
-                detail: "Überlauf bei Segment-Header-Größe".into(),
-            })
-        })?;
+        let min_seg_headers = seg_count
+            .checked_mul(4)
+            .ok_or_else(|| corrupt(Section::Header, seg_pos, CorruptKind::OutOfBounds))?;
         cur.ensure(min_seg_headers)?;
         let mut segment_topologies = Vec::with_capacity(seg_count);
         for _ in 0..seg_count {
@@ -844,12 +790,10 @@ impl crate::hnsw::HnswIndex {
             let mut layers = Vec::with_capacity(max_l.saturating_add(1));
             for layer in 0..=max_l {
                 let mut conns = Vec::new();
-                self.inner.hot.arena.read_ram_node_connections_into(
-                    node_idx,
-                    layer,
-                    cfg.m,
-                    &mut conns,
-                );
+                self.inner
+                    .hot
+                    .arena
+                    .read_ram_node_connections_into(node_idx, layer, cfg.m, &mut conns);
                 layers.push(conns);
             }
             node_layers.push(layers);
@@ -878,6 +822,7 @@ mod tests {
     use crate::flat::FlatIndex;
     use crate::segmented_hnsw::{ImmutableHnswSegment, SegmentedHnswCell, VectorViewSnapshot};
     use roaring::RoaringBitmap;
+    use std::sync::Arc;
 
     fn sample_vec(seed: usize, dim: usize) -> Vec<f32> {
         (0..dim)
@@ -1060,11 +1005,23 @@ mod tests {
         // Trailer: 32 BLAKE3
         assert_eq!(encoded.len(), 17 + 24 + 32);
         assert_eq!(&encoded[..4], b"CTXF");
-        assert_eq!(u32::from_le_bytes([encoded[4], encoded[5], encoded[6], encoded[7]]), 1);
-        assert_eq!(u32::from_le_bytes([encoded[8], encoded[9], encoded[10], encoded[11]]), 4);
+        assert_eq!(
+            u32::from_le_bytes([encoded[4], encoded[5], encoded[6], encoded[7]]),
+            1
+        );
+        assert_eq!(
+            u32::from_le_bytes([encoded[8], encoded[9], encoded[10], encoded[11]]),
+            4
+        );
         assert_eq!(encoded[12], 0);
-        assert_eq!(u32::from_le_bytes([encoded[13], encoded[14], encoded[15], encoded[16]]), 1);
-        assert_eq!(u32::from_le_bytes([encoded[17], encoded[18], encoded[19], encoded[20]]), 7);
+        assert_eq!(
+            u32::from_le_bytes([encoded[13], encoded[14], encoded[15], encoded[16]]),
+            1
+        );
+        assert_eq!(
+            u32::from_le_bytes([encoded[17], encoded[18], encoded[19], encoded[20]]),
+            7
+        );
 
         // Golden-Hash als Regressionsanker für Cross-ISA-Bitstabilität.
         let golden_fp = flat.fingerprint();

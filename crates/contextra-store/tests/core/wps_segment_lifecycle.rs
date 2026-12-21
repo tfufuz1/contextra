@@ -569,9 +569,11 @@ async fn t_seg_2_no_double_apply_after_restore() {
     store.close().await.unwrap();
 }
 
-/// T-SEG-3: Ein beschädigtes Segment ergibt beim Öffnen einen typisierten Fehler (fail-closed).
+/// T-SEG-3 (`S-01` Fail-soft, `B-520`): Ein beschädigtes abgeleitetes `CSG2`-Segment verhindert
+/// das Öffnen nicht; es wird erkannt, aus dem Manifest entfernt und als `derived_rebuild_needed`
+/// gemeldet. SSTable, WAL und Manifest bleiben fail-closed.
 #[tokio::test]
-async fn t_seg_3_corrupt_segment_is_typed_error() {
+async fn t_seg_3_corrupt_segment_opens_degraded_fail_soft() {
     let dir = tempdir().unwrap();
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
@@ -585,25 +587,33 @@ async fn t_seg_3_corrupt_segment_is_typed_error() {
         seed_one_chunk_and_flush(&store).await;
         store.close().await.unwrap();
     }
-    let seg = std::fs::read_dir(dir.path())
+    let mut segs: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .map(|e| e.unwrap().path())
-        .find(|p| {
+        .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with("vec-") && n.ends_with(".csg"))
         })
-        .expect("Vektorsegment vorhanden");
+        .collect();
+    segs.sort();
+    let seg = segs.into_iter().next().expect("Vektorsegment vorhanden");
     let mut bytes = std::fs::read(&seg).unwrap();
     bytes[100] ^= 0xFF;
     std::fs::write(&seg, bytes).unwrap();
 
-    let res = LsmStorage::open_with_applier(cfg, Arc::new(RecordingVectorApplier::default())).await;
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(RecordingVectorApplier::default()))
+        .await
+        .expect("S-01 fail-soft: defektes abgeleitetes CSG2-Segment darf Open nicht blockieren");
     assert!(
-        matches!(res, Err(contextra_types::ContextraError::SegmentCorrupt(_))),
-        "T-SEG-3: erwartet SegmentCorrupt, erhalten {:?}",
-        res.err()
+        store.open_report().derived_segments_degraded_total >= 1,
+        "T-SEG-3: degraded-Zähler muss >= 1 sein"
     );
+    assert!(
+        store.derived_rebuild_needed(),
+        "T-SEG-3: derived_rebuild_needed muss gesetzt sein"
+    );
+    store.close().await.unwrap();
 }
 
 /// T-GATE-1 (`D-99`): Ein vom Löschgate gesperrter Slot schreibt keine Nutzbytes in Segmente.

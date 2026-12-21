@@ -327,5 +327,5 @@ fn commit_applier_apply_view_default_entspricht_apply_batch() {
 
     let recorded = applier.batches.lock().expect("lock");
     assert_eq!(recorded.len(), 2);
-    assert_eq!(recorded[0], recorded[1]);
+    assert_eq!(recorded.first(), recorded.get(1));
 }

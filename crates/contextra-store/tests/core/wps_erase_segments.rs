@@ -506,9 +506,14 @@ async fn run_seg_crash_case(fault: SegFault) {
         vfs: SegFaultVfs::default(),
         manifest_fail: Arc::default(),
     });
+    let clock = Arc::new(contextra_testkit::ManualClock::new(
+        1_700_000_000_000_000_000,
+    ));
+    let mut env = StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>));
+    env.clock = Arc::clone(&clock) as Arc<dyn contextra_ports::Clock>;
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
-        env: StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>)),
+        env,
         ..Default::default()
     };
     let store = LsmStorage::open_with_applier(cfg.clone(), Arc::new(DeltaApplier::default()))
@@ -554,6 +559,7 @@ async fn run_seg_crash_case(fault: SegFault) {
     shared.vfs.arm(SegFault::Off);
     shared.manifest_fail.store(false, Ordering::SeqCst);
 
+    let retention = cfg.quarantine_retention;
     let applier = Arc::new(DeltaApplier::default());
     let store = LsmStorage::open_with_applier(cfg, applier.clone())
         .await
@@ -562,20 +568,28 @@ async fn run_seg_crash_case(fault: SegFault) {
     let receipt = kernel.accept(&req, &scope).await.unwrap();
     assert!(receipt.existing);
     try_purge(&store, id).await.unwrap();
-    let clock = SystemClock::new();
     let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
     let witnesses: Vec<_> = kernel
         .store_scanners()
         .into_iter()
         .map(|s| {
             let w = s
-                .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                .scan(&ctx, &scope, ScanTechnique::Structural, clock.as_ref())
                 .unwrap();
             assert_eq!(w.remaining(), 0, "{fault:?}: Rest in {}", w.layer());
             w
         })
         .collect();
-    let seal = kernel.seal(id, &witnesses).await.unwrap();
+    // B-521 (FB-05): Bei noch laufender Quarantäne-Retention blockiert `seal` bewusst
+    // mit `Busy`; nach Ablauf der Frist (`ManualClock::advance`) gelingt `seal`.
+    let seal = match kernel.seal(id, &witnesses).await {
+        Ok(s) => s,
+        Err(ErasureError::Busy { active }) if active > 0 => {
+            clock.advance(retention.saturating_add(std::time::Duration::from_secs(1)));
+            kernel.seal(id, &witnesses).await.unwrap()
+        }
+        Err(other) => panic!("unerwarteter Fehler bei seal: {other:?}"),
+    };
     assert!(seal.guarantee.purged);
     kernel.complete(id).await.unwrap();
 
@@ -757,9 +771,14 @@ async fn seg_rewrite_bundles_jobs_with_started_purge() {
         vfs: SegFaultVfs::default(),
         manifest_fail: Arc::default(),
     });
+    let clock = Arc::new(contextra_testkit::ManualClock::new(
+        1_700_000_000_000_000_000,
+    ));
+    let mut env = StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>));
+    env.clock = Arc::clone(&clock) as Arc<dyn contextra_ports::Clock>;
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
-        env: StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>)),
+        env,
         ..Default::default()
     };
     let store = LsmStorage::open_with_applier(cfg, Arc::new(DeltaApplier::default()))
@@ -1028,9 +1047,14 @@ async fn run_purge_flush_crash_case(fault: SegFault) {
         vfs: SegFaultVfs::default(),
         manifest_fail: Arc::default(),
     });
+    let clock = Arc::new(contextra_testkit::ManualClock::new(
+        1_700_000_000_000_000_000,
+    ));
+    let mut env = StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>));
+    env.clock = Arc::clone(&clock) as Arc<dyn contextra_ports::Clock>;
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
-        env: StoreEnv::with_io(StoreIo::new(Arc::clone(&shared) as Arc<dyn Vfs>)),
+        env,
         ..Default::default()
     };
     let applier = Arc::new(DeltaApplier::default());

@@ -12,6 +12,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-600` | P2 | Frühere Befunde am Code nachprüfen und dann beheben oder streichen: PDF-Extraktion ohne echte Speichergrenze (`src/limits.rs` begrenzt Seiten und entpackte Bytes), kein getrennter Prozess für fehlerhafte Dateien. Test: präpariertes PDF unter `ISO_MEM=1G`. | — | — | Ungeprüft |
 | `B-601` | P2 | PDF-, DOCX-, RTF-, LaTeX- und E-Mail-Extraktoren hinter optionalem Cargo-Feature `ingest-office` entkoppeln (im CLI standardmäßig an, für schlanke Edge-/Robotik-Builds per `--no-default-features` abwählbar). | — | `D-195`, `D-200` | Soll |
+| `B-603` | P2 | **Fuzz-Crate `quick-xml = "0.41"` ergänzt (FB-13):** in `fuzz/Cargo.toml` eingetragen. **Offen:** `fuzz/Cargo.lock` aktualisieren und `cargo +nightly fuzz build fuzz_safe_xml` auf Nightly prüfen. | — | `D-194` | Statisch geprüft |
 | `B-602` | P2 | Chunker-Größenbegrenzung je Profil (`MAX_RECORD_BYTES`: `256 KiB` Micro, `1 MiB` Edge, `4 MiB` Standard/Regulated) erzwingen, sodass 10-MiB-Rohdokumente (`MAX_INGEST_DOC_BYTES`) verlustfrei in WAL-konforme Chunks zerlegt werden (`D-201`). | `B-100` | `D-201` | Soll |
 
 ## Spezifikationen

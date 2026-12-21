@@ -94,9 +94,7 @@ impl TryFrom<u8> for WallTrust {
 /// Fusionsmodus der hybriden Suche (`WS-8`, `D-208`, `D-211`).
 ///
 /// In Release 1.0 liefert `ConvexCombination` in der Engine den Fehler „nicht unterstützt“.
-#[derive(
-    Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize,
-)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum FusionMode {
     /// Gewichtete Reciprocal Rank Fusion (`RRF_K = 60`).
@@ -179,7 +177,9 @@ impl TryFrom<i32> for FfiStatusCode {
             20 => Ok(Self::CTX_ERR_NOT_FOUND),
             21 => Ok(Self::CTX_ERR_CONFLICT),
             22 => Ok(Self::CTX_ERR_BUSY),
-            _ => Err(ContextraError::InvalidInput("invalid ffi status code".into())),
+            _ => Err(ContextraError::InvalidInput(
+                "invalid ffi status code".into(),
+            )),
         }
     }
 }
@@ -234,7 +234,8 @@ impl TryFrom<u64> for SubjectId {
     type Error = ContextraError;
 
     fn try_from(raw: u64) -> Result<Self, Self::Error> {
-        Self::try_new(raw).ok_or_else(|| ContextraError::InvalidInput("subject id must not be 0".into()))
+        Self::try_new(raw)
+            .ok_or_else(|| ContextraError::InvalidInput("subject id must not be 0".into()))
     }
 }
 
@@ -272,6 +273,7 @@ impl TryFrom<u64> for RegisterId {
     type Error = ContextraError;
 
     fn try_from(raw: u64) -> Result<Self, Self::Error> {
-        Self::try_new(raw).ok_or_else(|| ContextraError::InvalidInput("register id must not be 0".into()))
+        Self::try_new(raw)
+            .ok_or_else(|| ContextraError::InvalidInput("register id must not be 0".into()))
     }
 }

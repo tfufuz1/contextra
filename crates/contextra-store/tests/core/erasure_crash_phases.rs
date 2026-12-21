@@ -275,6 +275,7 @@ enum CrashPoint {
 struct Fixture {
     dir: TempDir,
     vfs: Arc<PhaseFaultVfs>,
+    clock: Arc<contextra_testkit::ManualClock>,
     victim_keys: Vec<Vec<u8>>,
     neighbor_key: Vec<u8>,
     req: EraseRequest,
@@ -283,11 +284,12 @@ struct Fixture {
 
 impl Fixture {
     async fn open(&self) -> LsmStorage {
+        let mut env =
+            contextra_store::StoreEnv::with_io(StoreIo::new(Arc::clone(&self.vfs) as Arc<dyn Vfs>));
+        env.clock = Arc::clone(&self.clock) as Arc<dyn contextra_ports::Clock>;
         LsmStorage::open(LsmConfig {
             path: self.dir.path().to_path_buf(),
-            env: contextra_store::StoreEnv::with_io(StoreIo::new(
-                Arc::clone(&self.vfs) as Arc<dyn Vfs>
-            )),
+            env,
             ..Default::default()
         })
         .await
@@ -331,6 +333,9 @@ async fn setup() -> (Fixture, LsmStorage) {
     let fx = Fixture {
         dir: tempdir().unwrap(),
         vfs: Arc::new(PhaseFaultVfs::new()),
+        clock: Arc::new(contextra_testkit::ManualClock::new(
+            1_700_000_000_000_000_000,
+        )),
         victim_keys: vec![kv_sst_a.clone(), kv_sst_b.clone(), kv_wal.clone()],
         neighbor_key: kn.clone(),
         req,
@@ -432,19 +437,29 @@ async fn purge_to_end(storage: &LsmStorage, id: ErasureId) {
     panic!("purge_store terminiert nicht deterministisch (1000 Ticks)");
 }
 
-async fn scan_and_seal(storage: &LsmStorage, plan: &ResolvedScope) {
+async fn scan_and_seal(fx: &Fixture, storage: &LsmStorage, plan: &ResolvedScope) {
     let kernel = storage.erasure_kernel();
-    let clock = SystemClock::new();
     let ctx = RequestContext::new(TenantId::try_new(7).unwrap(), TxId(999));
     let witnesses: Vec<_> = kernel
         .store_scanners()
         .into_iter()
         .map(|s| {
-            s.scan(&ctx, plan, ScanTechnique::Structural, &clock)
+            s.scan(&ctx, plan, ScanTechnique::Structural, fx.clock.as_ref())
                 .unwrap()
         })
         .collect();
-    let seal = kernel.seal(plan.id, &witnesses).await.expect("seal");
+    // B-521 (FB-05): Bei noch laufender Quarantäne-Retention blockiert `seal` bewusst
+    // mit `Busy`; nach Ablauf der Frist (`ManualClock::advance`) gelingt `seal`.
+    let seal = match kernel.seal(plan.id, &witnesses).await {
+        Ok(s) => s,
+        Err(ErasureError::Busy { active }) if active > 0 => {
+            let retention = LsmConfig::default().quarantine_retention;
+            fx.clock
+                .advance(retention.saturating_add(std::time::Duration::from_secs(1)));
+            kernel.seal(plan.id, &witnesses).await.expect("seal")
+        }
+        Err(other) => panic!("seal: {other:?}"),
+    };
     assert!(seal.guarantee.gated && seal.guarantee.purged);
 }
 
@@ -463,7 +478,7 @@ async fn resume_to_completion(fx: &Fixture, storage: &LsmStorage) {
     let state = state_of(storage, id);
     if !matches!(state, ErasureState::Sealed | ErasureState::Completed) {
         purge_to_end(storage, id).await;
-        scan_and_seal(storage, &fx.plan).await;
+        scan_and_seal(fx, storage, &fx.plan).await;
     }
     if !matches!(state_of(storage, id), ErasureState::Completed) {
         kernel.complete(id).await.expect("complete");
@@ -531,7 +546,7 @@ async fn run_crash_case(point: CrashPoint) {
             CrashPoint::AfterPurge => purge_to_end(&storage, id).await,
             CrashPoint::AfterSeal => {
                 purge_to_end(&storage, id).await;
-                scan_and_seal(&storage, &fx.plan).await;
+                scan_and_seal(&fx, &storage, &fx.plan).await;
             }
             CrashPoint::AfterAccept => {}
         }
@@ -975,6 +990,9 @@ async fn crash_between_swap_commit_and_pending_entry_leaves_no_orphan() {
     let crashed = Fixture {
         dir: image,
         vfs: Arc::new(PhaseFaultVfs::new()),
+        clock: Arc::new(contextra_testkit::ManualClock::new(
+            1_700_000_000_000_000_000,
+        )),
         victim_keys: fx.victim_keys.clone(),
         neighbor_key: fx.neighbor_key.clone(),
         req: fx.req.clone(),

@@ -1298,10 +1298,7 @@ fn tools_list_entspricht_spec_9_3() {
         TOOL_REGISTRY.len(),
         "Doppelte Werkzeugnamen in TOOL_REGISTRY"
     );
-    assert_eq!(
-        actual, expected,
-        "TOOL_REGISTRY weicht von SPEC §9.3 ab"
-    );
+    assert_eq!(actual, expected, "TOOL_REGISTRY weicht von SPEC §9.3 ab");
     assert!(
         !actual.contains_key("contextra_forget"),
         "contextra_forget darf nicht registriert sein"
@@ -1337,14 +1334,16 @@ async fn contextra_erase_abgelehnt_ohne_allow_erase_oder_confirm() {
     // 2. Mit allow_erase wird jedes nicht-`true` confirm abgelehnt (INV-MCP-2).
     let (base, _tmp2) = create_mock_server_with_write(true).await;
     let server_erase = Arc::new(
-        McpServer::with_sandbox(
-            base.db.clone(),
-            base.embedder.clone(),
-            base.sandbox.clone(),
-        )
-        .with_erase_enabled(true),
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true),
     );
-    for confirm_val in [None, Some(json!(false)), Some(json!("true")), Some(json!(1)), Some(Value::Null)] {
+    for confirm_val in [
+        None,
+        Some(json!(false)),
+        Some(json!("true")),
+        Some(json!(1)),
+        Some(Value::Null),
+    ] {
         let mut params = json!({
             "scope": "document",
             "collection": "default",
@@ -1352,9 +1351,14 @@ async fn contextra_erase_abgelehnt_ohne_allow_erase_oder_confirm() {
             "reason": "user_request"
         });
         if let Some(v) = confirm_val {
-            params.as_object_mut().expect("object").insert("confirm".to_string(), v);
+            params
+                .as_object_mut()
+                .expect("object")
+                .insert("confirm".to_string(), v);
         }
-        let resp = server_erase.handle(make_request("contextra_erase", params)).await;
+        let resp = server_erase
+            .handle(make_request("contextra_erase", params))
+            .await;
         let err = resp
             .error
             .expect("contextra_erase ohne confirm: true muss abgelehnt werden");

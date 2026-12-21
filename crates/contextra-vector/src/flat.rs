@@ -511,7 +511,8 @@ impl FlatIndex {
                 let Ok(slot_u32) = u32::try_from(slot_usize) else {
                     continue;
                 };
-                let (Some(&params), Some(range)) = (page.params.get(off), span(off, self.dimension))
+                let (Some(&params), Some(range)) =
+                    (page.params.get(off), span(off, self.dimension))
                 else {
                     continue;
                 };

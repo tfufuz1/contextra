@@ -2010,6 +2010,11 @@ def make_stress(crate: str) -> Callable:
                 chunk = read_from(Path(step.log), pos)
                 bad = set(re.findall(r'could not compile `[^`]+` \(test "([^"]+)"\)', chunk))
                 if not bad and feat_args and "could not compile" in chunk:
+                    # FB-16: Nur als Feature-Defekt zurückfallen, wenn ein optionales Feature
+                    # nicht selbst wegen eines fehlgeschlagenen Abhängigkeits-Builds scheiterte.
+                    if "error[E" in chunk or "required-features" in chunk:
+                        return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "unbekannt") + \
+                            (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
                     feature_fallback_fail = True
                     fh.write("\n# FEATURE_BUILD_FAIL: Fallback auf Default-Features fuer Stresslauf\n")
                     fh.flush()
@@ -2236,6 +2241,11 @@ def make_stress_build(crate: str) -> Callable:
                 chunk = read_from(Path(step.log), pos)
                 bad = set(re.findall(r'could not compile `[^`]+` \(test "([^"]+)"\)', chunk))
                 if not bad and feat_args and "could not compile" in chunk:
+                    # FB-16: Nur als Feature-Defekt zurückfallen, wenn ein optionales Feature
+                    # nicht selbst wegen eines fehlgeschlagenen Abhängigkeits-Builds scheiterte.
+                    if "error[E" in chunk or "required-features" in chunk:
+                        return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "unbekannt") + \
+                            (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
                     feature_fallback_fail = True
                     fh.write("\n# FEATURE_BUILD_FAIL: Fallback auf Default-Features fuer Stresslauf\n")
                     fh.flush()

@@ -1,4 +1,5 @@
 //! Test-Suite für die Verträge V1–V3 (`B-103`, `D-207`, `D-209`, `D-211`).
+#![allow(clippy::expect_used)] // Test-Assertions in Integrationstest-Suite (B-105).
 
 use contextra_types::{
     CommitLane, CommitSeq, DeploymentProfile, IdempotencyKey, ProfileId, WallTrust,

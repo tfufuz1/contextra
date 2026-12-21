@@ -71,7 +71,9 @@ impl TryFrom<u32> for ProfileId {
             2 => Ok(Self::EDGE),
             3 => Ok(Self::STANDARD),
             4 => Ok(Self::REGULATED),
-            _ => Err(ContextraError::InvalidInput("unsupported profile id".into())),
+            _ => Err(ContextraError::InvalidInput(
+                "unsupported profile id".into(),
+            )),
         }
     }
 }

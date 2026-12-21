@@ -1,4 +1,5 @@
 //! Test-Suite für `WS-8`-Anker (`FusionMode`, `FfiStatusCode`, `SubjectId`, `RegisterId`; `B-103`).
+#![allow(clippy::expect_used)] // Test-Assertions in Integrationstest-Suite (B-105).
 
 use contextra_types::{ErrorClass, FfiStatusCode, FusionMode, RegisterId, SubjectId};
 
@@ -83,7 +84,10 @@ fn subject_id_und_register_id_nonzero_und_roundtrip() {
     assert_eq!(u64::from(s), 42);
     assert_eq!(SubjectId::try_from(42).expect("gültig"), s);
     let sj = serde_json::to_string(&s).expect("serialisierbar");
-    assert_eq!(serde_json::from_str::<SubjectId>(&sj).expect("deserialisierbar"), s);
+    assert_eq!(
+        serde_json::from_str::<SubjectId>(&sj).expect("deserialisierbar"),
+        s
+    );
 
     assert!(RegisterId::try_new(0).is_none());
     assert!(RegisterId::try_from(0).is_err());
@@ -92,7 +96,10 @@ fn subject_id_und_register_id_nonzero_und_roundtrip() {
     assert_eq!(u64::from(r), u64::MAX);
     assert_eq!(RegisterId::try_from(u64::MAX).expect("gültig"), r);
     let rj = serde_json::to_string(&r).expect("serialisierbar");
-    assert_eq!(serde_json::from_str::<RegisterId>(&rj).expect("deserialisierbar"), r);
+    assert_eq!(
+        serde_json::from_str::<RegisterId>(&rj).expect("deserialisierbar"),
+        r
+    );
 }
 
 #[test]

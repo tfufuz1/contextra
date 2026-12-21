@@ -109,16 +109,70 @@ def loom_models(files: dict) -> tuple:
 
 
 def _strip_cfg_test_blocks(text: str) -> str:
-    """Entfernt Kommentarzeilen und jedes `#[cfg(test)]`-Item (Klammerzaehlung)."""
+    """Entfernt Kommentarzeilen und jedes `#[cfg(test)]`-Item (Klammerzaehlung mit String-/Kommentar-Erkennung)."""
     text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
+    n = len(text)
     out, pos = [], 0
     for m in re.finditer(r"#\[cfg\((?:all\()?\s*test\b[^\]]*\]", text):
         if m.start() < pos:
             continue
         out.append(text[pos:m.start()])
         i, depth = m.end(), 0
-        while i < len(text):
+        while i < n:
             c = text[i]
+            # Zeilenkommentar
+            if c == "/" and i + 1 < n and text[i + 1] == "/":
+                j = text.find("\n", i + 2)
+                i = n if j < 0 else j + 1
+                continue
+            # Blockkommentar (geschachtelt)
+            if c == "/" and i + 1 < n and text[i + 1] == "*":
+                i += 2
+                bc = 1
+                while i < n and bc > 0:
+                    if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                        bc += 1
+                        i += 2
+                    elif text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                        bc -= 1
+                        i += 2
+                    else:
+                        i += 1
+                continue
+            # Raw-String r#"..."#
+            if c == "r" and i + 1 < n and (text[i + 1] == '"' or text[i + 1] == "#"):
+                j = i + 1
+                hashes = 0
+                while j < n and text[j] == "#":
+                    hashes += 1
+                    j += 1
+                if j < n and text[j] == '"':
+                    end_pat = '"' + ("#" * hashes)
+                    k = text.find(end_pat, j + 1)
+                    i = n if k < 0 else k + len(end_pat)
+                    continue
+            # Normales String-Literal "..."
+            if c == '"':
+                i += 1
+                while i < n:
+                    if text[i] == "\\":
+                        i += 2
+                    elif text[i] == '"':
+                        i += 1
+                        break
+                    else:
+                        i += 1
+                continue
+            # Char-Literal '{', '}', '\n' (nicht mit Lifetime 'a verwechseln)
+            if c == "'":
+                if i + 2 < n and text[i + 1] == "\\" and text[i + 2] != "'":
+                    k = text.find("'", i + 3)
+                    if k != -1 and k - i <= 10:
+                        i = k + 1
+                        continue
+                elif i + 2 < n and text[i + 2] == "'":
+                    i += 3
+                    continue
             if c == "{":
                 depth += 1
             elif c == "}":

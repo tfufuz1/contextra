@@ -834,10 +834,16 @@ impl LsmStorage {
                 current_tag,
             )?;
 
+            let replay_chunk_max_bytes = usize::try_from(replay_flush_threshold / 2)
+                .unwrap_or(usize::MAX)
+                .min(crate::wal::mfw5::REPLAY_BATCH_MAX_BYTES)
+                .max(1);
             let mut replay_chunk = Vec::with_capacity(crate::wal::mfw5::REPLAY_BATCH_FRAMES);
-            while reader
-                .next_batch_chunk(crate::wal::mfw5::REPLAY_BATCH_FRAMES, &mut replay_chunk)?
-                > 0
+            while reader.next_batch_chunk_bounded(
+                crate::wal::mfw5::REPLAY_BATCH_FRAMES,
+                replay_chunk_max_bytes,
+                &mut replay_chunk,
+            )? > 0
             {
                 // 1. Vorvalidierung & Katalogzustand in strenger `CommitSeq`-Reihenfolge.
                 for batch in &replay_chunk {

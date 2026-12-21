@@ -247,7 +247,7 @@ async fn veraltete_vorpruefung_oeffnet_keinen_verschluesselten_store_ohne_passph
 }
 
 /// Ein nach der Vorprüfung angelegter Store gilt unter der Sperre als bestehend: Die
-/// Open-Inventur entfernt verwaiste abgeleitete Dateien (WPS-05).
+/// Open-Inventur verschiebt verwaiste abgeleitete Dateien im ersten Schritt nach `orphan/` (WPS-05, `B-522`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn veraltete_vorpruefung_ueberspringt_keine_open_inventur() {
     let dir = tempdir().unwrap();
@@ -271,11 +271,12 @@ async fn veraltete_vorpruefung_ueberspringt_keine_open_inventur() {
     )
     .await
     .expect("Open nach fremder Neuanlage");
+    let quarantined = store.open_report().orphan_derived_quarantined;
     let deleted = store.open_report().orphan_derived_deleted;
     let still_there = path.join("time_index-99.bin").exists();
     store.close().await.unwrap();
     assert!(
-        !still_there && deleted == 1,
-        "Open-Inventur übersprungen (veraltetes Fresh): entfernt={deleted}, Datei noch da={still_there}"
+        !still_there && quarantined == 1 && deleted == 0,
+        "Open-Inventur übersprungen oder falsch gestuft (veraltetes Fresh): quarantaene={quarantined}, entfernt={deleted}, Datei noch da={still_there}"
     );
 }

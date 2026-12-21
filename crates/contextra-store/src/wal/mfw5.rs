@@ -39,6 +39,9 @@ pub const STREAM_READ_CHUNK_BYTES: usize = 1024 * 1024;
 pub const INSTANT_REPLAY_FRAME_LIMIT: u64 = 2_000;
 /// Zielgröße eines Replay-Stapels für parallele Vorbereitung bei sequenziellem Apply (`B-547`).
 pub const REPLAY_BATCH_FRAMES: usize = 256;
+/// Byte-Obergrenze eines Replay-Stapels (`B-523`): verhindert, dass große Werte
+/// (z. B. 256 × 256 KiB = 64 MiB) die RSS-Schranke beim Replay sprengen.
+pub const REPLAY_BATCH_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Profilabhängige Obergrenze für offene WAL-Frames vor Checkpoint (`B-547`, `D-184`, `D-208`).
 pub const fn wal_checkpoint_max_frames(profile: contextra_types::DeploymentProfile) -> u64 {
     match profile {
@@ -1229,20 +1232,40 @@ impl Mfw5SegmentReader {
         }
     }
 
-    /// Liest bis zu `max_frames` aufeinanderfolgende Batches in `out` (`B-547`).
+    /// Liest bis zu `max_frames` aufeinanderfolgende Batches in `out` (`B-547`, `B-523`).
     ///
-    /// Gibt die Anzahl der gelesenen Batches zurück (`0` am Segmentende).
+    /// Begrenzt den Stapel zusätzlich auf [`REPLAY_BATCH_MAX_BYTES`]. Gibt die Anzahl
+    /// der gelesenen Batches zurück (`0` am Segmentende).
     pub fn next_batch_chunk(
         &mut self,
         max_frames: usize,
         out: &mut Vec<DurableBatch>,
     ) -> Result<usize> {
+        self.next_batch_chunk_bounded(max_frames, REPLAY_BATCH_MAX_BYTES, out)
+    }
+
+    /// Liest bis zu `max_frames` und maximal `max_bytes` Nutzlast in `out` (`B-523`).
+    ///
+    /// Ein einzelner größerer Batch wird immer gelesen, damit der Replay Fortschritt macht.
+    pub fn next_batch_chunk_bounded(
+        &mut self,
+        max_frames: usize,
+        max_bytes: usize,
+        out: &mut Vec<DurableBatch>,
+    ) -> Result<usize> {
         out.clear();
         let limit = max_frames.max(1);
+        let byte_limit = max_bytes.max(1);
+        let mut bytes_used = 0usize;
         for _ in 0..limit {
+            if bytes_used >= byte_limit && !out.is_empty() {
+                break;
+            }
             let Some(batch) = self.next_batch()? else {
                 break;
             };
+            let batch_bytes = usize::try_from(batch.applied_bytes).unwrap_or(usize::MAX);
+            bytes_used = bytes_used.saturating_add(batch_bytes);
             out.push(batch);
         }
         Ok(out.len())

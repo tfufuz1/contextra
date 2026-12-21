@@ -279,9 +279,13 @@ proptest! {
         let n = df + n_delta;
         let score1 = score_term(tf, doc_len1, avg_doc_len, df, n);
         let score2 = score_term(tf, doc_len2, avg_doc_len, df, n);
+        // B-406 (FB-08): In f32 kann eine Doc-Längen-Änderung von +1 unterhalb der
+        // relativen Auflösung (halbes ULP ~5,96e-8) liegen, sodass beide gerundeten
+        // Scores bitgleich sind (z. B. tf=7843, doc_len1=13783, doc_len_delta=1,
+        // avg_doc_len=5513.65, df=1 => 0.7189131). Rundung ist monoton, daher >=.
         prop_assert!(
-            score1 > score2,
-            "Expected score(doc_len1={}) > score(doc_len2={}), got score1={}, score2={}",
+            score1 >= score2,
+            "Expected score(doc_len1={}) >= score(doc_len2={}), got score1={}, score2={}",
             doc_len1, doc_len2, score1, score2
         );
     }
