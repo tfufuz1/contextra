@@ -35,13 +35,13 @@ pub const MAX_SLOT_GAP: u32 = 1 << 20;
 
 /// Affine SQ8-Kalibrierung eines Vektors: `x̂ᵢ = lo + step · cᵢ`.
 #[derive(Debug, Clone, Copy, Default)]
-struct Sq8Params {
-    lo: f32,
-    step: f32,
+pub(crate) struct Sq8Params {
+    pub(crate) lo: f32,
+    pub(crate) step: f32,
     /// `Σ cᵢ` (Offset-Korrektur im Integer-Skalarprodukt).
-    csum: f32,
+    pub(crate) csum: f32,
     /// `‖x̂‖²` der Rekonstruktion (für Euklid und Kosinus im Grobscan).
-    norm_sq: f32,
+    pub(crate) norm_sq: f32,
 }
 
 /// Quantisiert `vector` mit eigener Kalibrierung nach `out`.
@@ -402,6 +402,177 @@ impl FlatIndex {
                 .ok_or_else(|| VectorError::Index("FlatIndex raw range out of bounds".into()))?
                 .copy_from_slice(vector);
         }
+        if !page.has(off) {
+            page.present |= 1u128 << off;
+            self.len = self.len.saturating_add(1);
+        }
+        self.next_slot = self.next_slot.max(slot.0.saturating_add(1));
+        Ok(())
+    }
+
+    /// Erzeugt einen neuen, unabhängigen `FlatIndex` mit umgeschlüsselten Slots (`B-359`).
+    ///
+    /// Überträgt SQ8-Codes, Parameter und optionale Rohvektoren bit-identisch ohne
+    /// Neuquantisierung. Slots mit `old_to_new[old] == u32::MAX` (oder außerhalb der Karte)
+    /// werden weggelassen. Die Quellinstanz bleibt unverändert.
+    pub(crate) fn remapped(&self, old_to_new: &[u32]) -> Result<Self> {
+        let mut out = if self.store_raw {
+            Self::new(self.dimension, self.metric)?
+        } else {
+            Self::new_sq8_only(self.dimension, self.metric)?
+        };
+        let dim = self.dimension;
+        for (page_idx, page_opt) in self.pages.iter().enumerate() {
+            let Some(src_page) = page_opt.as_deref() else {
+                continue;
+            };
+            for off in 0..PAGE_SLOTS {
+                if !src_page.has(off) {
+                    continue;
+                }
+                let Some(old_slot_usize) = page_idx
+                    .checked_mul(PAGE_SLOTS)
+                    .and_then(|base| base.checked_add(off))
+                else {
+                    return Err(VectorError::Index("FlatIndex remap slot overflow".into()));
+                };
+                let new_slot = old_to_new.get(old_slot_usize).copied().unwrap_or(u32::MAX);
+                if new_slot == u32::MAX {
+                    continue;
+                }
+                let (dst_page_idx, dst_off) = locate(new_slot)
+                    .ok_or_else(|| VectorError::Index("ChunkSlot overflows usize".into()))?;
+                let src_range = span(off, dim)
+                    .ok_or_else(|| VectorError::Index("FlatIndex src offset overflow".into()))?;
+                let dst_range = span(dst_off, dim)
+                    .ok_or_else(|| VectorError::Index("FlatIndex dst offset overflow".into()))?;
+                if dst_page_idx >= out.pages.len() {
+                    out.pages.resize(dst_page_idx.saturating_add(1), None);
+                }
+                let entry = out
+                    .pages
+                    .get_mut(dst_page_idx)
+                    .ok_or_else(|| VectorError::Index("FlatIndex dst page missing".into()))?;
+                let dst_page = Arc::make_mut(
+                    entry.get_or_insert_with(|| Arc::new(Page::new(dim, out.store_raw))),
+                );
+                let src_codes = src_page.codes.get(src_range.clone()).ok_or_else(|| {
+                    VectorError::Index("FlatIndex src code range out of bounds".into())
+                })?;
+                let dst_codes = dst_page.codes.get_mut(dst_range.clone()).ok_or_else(|| {
+                    VectorError::Index("FlatIndex dst code range out of bounds".into())
+                })?;
+                dst_codes.copy_from_slice(src_codes);
+                let src_param = src_page
+                    .params
+                    .get(off)
+                    .copied()
+                    .ok_or_else(|| VectorError::Index("FlatIndex src param missing".into()))?;
+                *dst_page
+                    .params
+                    .get_mut(dst_off)
+                    .ok_or_else(|| VectorError::Index("FlatIndex dst param missing".into()))? =
+                    src_param;
+                if out.store_raw {
+                    let src_raw = src_page.raw.get(src_range).ok_or_else(|| {
+                        VectorError::Index("FlatIndex src raw range out of bounds".into())
+                    })?;
+                    let dst_raw = dst_page.raw.get_mut(dst_range).ok_or_else(|| {
+                        VectorError::Index("FlatIndex dst raw range out of bounds".into())
+                    })?;
+                    dst_raw.copy_from_slice(src_raw);
+                }
+                if !dst_page.has(dst_off) {
+                    dst_page.present |= 1u128 << dst_off;
+                    out.len = out.len.saturating_add(1);
+                }
+                out.next_slot = out.next_slot.max(new_slot.saturating_add(1));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Iteriert deterministisch in aufsteigender Slot-Reihenfolge über alle SQ8-Einträge (`B-356`).
+    pub(crate) fn for_each_sq8_entry(&self, mut f: impl FnMut(ChunkSlot, Sq8Params, &[u8])) {
+        for (page_idx, page_opt) in self.pages.iter().enumerate() {
+            let Some(page) = page_opt.as_deref() else {
+                continue;
+            };
+            for off in 0..PAGE_SLOTS {
+                if !page.has(off) {
+                    continue;
+                }
+                let Some(slot_usize) = page_idx
+                    .checked_mul(PAGE_SLOTS)
+                    .and_then(|base| base.checked_add(off))
+                else {
+                    continue;
+                };
+                let Ok(slot_u32) = u32::try_from(slot_usize) else {
+                    continue;
+                };
+                let (Some(&params), Some(range)) = (page.params.get(off), span(off, self.dimension))
+                else {
+                    continue;
+                };
+                let Some(code) = page.codes.get(range) else {
+                    continue;
+                };
+                f(ChunkSlot(slot_u32), params, code);
+            }
+        }
+    }
+
+    /// Fügt einen bereits quantisierten SQ8-Eintrag direkt ein (für den `IndexCache`-Codec, `B-356`).
+    pub(crate) fn insert_sq8_raw(
+        &mut self,
+        slot: ChunkSlot,
+        params: Sq8Params,
+        code: &[u8],
+    ) -> Result<()> {
+        if code.len() != self.dimension {
+            return Err(VectorError::DimensionMismatch {
+                expected: self.dimension,
+                actual: code.len(),
+            });
+        }
+        if !params.lo.is_finite()
+            || !params.step.is_finite()
+            || !params.csum.is_finite()
+            || !params.norm_sq.is_finite()
+        {
+            return Err(VectorError::InvalidInput(
+                "Sq8Params enthalten nicht-endliche Werte".into(),
+            ));
+        }
+        if slot.0 > self.next_slot.saturating_add(MAX_SLOT_GAP) {
+            return Err(VectorError::InvalidInput(format!(
+                "slot {} liegt mehr als {MAX_SLOT_GAP} hinter dem höchsten Slot {}",
+                slot.0, self.next_slot
+            )));
+        }
+        let (page_idx, off) =
+            locate(slot.0).ok_or_else(|| VectorError::Index("ChunkSlot overflows usize".into()))?;
+        let range = span(off, self.dimension)
+            .ok_or_else(|| VectorError::Index("FlatIndex offset overflow".into()))?;
+        if page_idx >= self.pages.len() {
+            self.pages.resize(page_idx.saturating_add(1), None);
+        }
+        let dim = self.dimension;
+        let store_raw = self.store_raw;
+        let entry = self
+            .pages
+            .get_mut(page_idx)
+            .ok_or_else(|| VectorError::Index("FlatIndex page missing".into()))?;
+        let page = Arc::make_mut(entry.get_or_insert_with(|| Arc::new(Page::new(dim, store_raw))));
+        page.codes
+            .get_mut(range)
+            .ok_or_else(|| VectorError::Index("FlatIndex code range out of bounds".into()))?
+            .copy_from_slice(code);
+        *page
+            .params
+            .get_mut(off)
+            .ok_or_else(|| VectorError::Index("FlatIndex params out of bounds".into()))? = params;
         if !page.has(off) {
             page.present |= 1u128 << off;
             self.len = self.len.saturating_add(1);

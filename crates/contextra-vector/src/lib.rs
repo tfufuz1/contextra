@@ -27,6 +27,7 @@
     )
 )]
 pub(crate) mod casting;
+pub(crate) mod codec;
 
 pub mod error;
 pub mod types;
@@ -60,6 +61,4 @@ pub use quantize::ScalarQuantizer;
 /// Von `SearchRequest::allowed` verlangter Bitmap-Typ; Aufrufer brauchen so keine eigene `roaring`-Kante.
 pub use roaring::RoaringBitmap;
 pub use stop::{StopFn, DEADLINE_CHECK_STRIDE};
-pub use types::{
-    layer_rng, ChunkSlot, Clock, DistanceMetric, MetricsSink, Rng, SeededRng, SlotHit,
-};
+pub use types::{ChunkSlot, Clock, DistanceMetric, MetricsSink, Rng, SeededRng, SlotHit};

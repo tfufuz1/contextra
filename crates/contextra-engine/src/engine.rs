@@ -14,8 +14,8 @@ use bytes::Bytes;
 use contextra_crypto::{InstallKey, KeyManager, KeyProvider, KeyResolveContext, SameDevicePolicy};
 use contextra_ports::CommitRequest;
 use contextra_store::record::{
-    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_prefix,
-    record_prefix, ChunkRecord, DocumentManifest,
+    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, ChunkRecord,
+    DocumentManifest,
 };
 use contextra_store::{LsmConfig, LsmStorage, OpenReport};
 use contextra_types::{
@@ -267,7 +267,8 @@ impl Engine {
         let install_key = Arc::new(install_key);
 
         let storage = Arc::new(storage);
-        reload_manifests(&storage, &applier).await?;
+        let derived_rebuild_needed = storage.derived_rebuild_needed();
+        reload_collections_single_scan(&storage, &applier, derived_rebuild_needed).await?;
         let erasure_gate = Arc::new(ErasureGate::new());
         let search_limit = config.max_concurrent_searches.map_or_else(
             || std::thread::available_parallelism().map_or(1, NonZeroUsize::get),
@@ -542,95 +543,184 @@ pub(crate) async fn read_binding(
 
 /// Füllt Manifeste und ACL-Bitmaps aller Sichten aus dem KV-Bestand (Gegenstück zu
 /// `EngineApplier::restore`, das sie aus Segmenten nicht herstellt).
+/// Gemeinsames Schlüsselpräfix einer Collection für Manifeste (`:dm:`) und Records (`:g:`).
+///
+/// Wegen `b'd' < b'g'` liefert ein einziger `BorrowingScan` über dieses Präfix zuerst alle
+/// Dokument-Manifeste und danach alle Chunk-Datensätze (`F-01`, `B-43e`).
+fn collection_prefix(tenant: TenantId, col: CatalogColId) -> Vec<u8> {
+    format!("t:{}:c:{}:", tenant.as_u64(), col.as_u32()).into_bytes()
+}
+
+/// Liest Manifeste, Taint, Metadaten, Relationen und optional Text jeder Collection aus
+/// **genau einem** `BorrowingScan` (`F-01`, `B-43e`, `Z-9`).
+///
+/// Bei `derived_rebuild_needed == true` werden die `MandatorySync`-Schichten (`VisTable`,
+/// `MetadataIndex`, `RelationIndex`, ACL/Taint) synchron vor dem ersten Treffer aufgebaut
+/// (bis dahin bleibt `security_index_ready == false` → fail-closed), während `TextView`
+/// (`RankingAsync`) asynchron im Hintergrund nachgezogen wird.
 ///
 /// Ohne diesen Schritt wäre nach einem sauberen `close` jedes Dokument unsichtbar,
 /// weil der Store dann ohne WAL-Replay bis zum Segmentstand öffnet.
-async fn reload_manifests(storage: &LsmStorage, applier: &EngineApplier) -> Result<()> {
+async fn reload_collections_single_scan(
+    storage: &Arc<LsmStorage>,
+    applier: &EngineApplier,
+    derived_rebuild_needed: bool,
+) -> Result<()> {
     for (tenant, col) in applier.view_ids() {
-        let pairs = storage
-            .scan_prefix_tracked(TxId::new(0), &manifest_prefix(tenant, col))
-            .await?;
-        let mut manifests = Vec::with_capacity(pairs.len());
-        for (key, value) in &pairs {
-            let Some((_, _, doc_key)) = decode_manifest_key(key) else {
-                return Err(ContextraError::Serialization(
-                    "unreadable document manifest key".into(),
-                ));
-            };
-            manifests.push((doc_key, DocumentManifest::decode(value)?));
+        let (_scans, pending_text) =
+            reload_one_collection_single_scan(storage, applier, tenant, col, derived_rebuild_needed)
+                .await?;
+        if let Some((view, live_text)) = pending_text {
+            // `RankingAsync` (`Z-9`): Text-Tokenisierung außerhalb des synchronen Open-Pfads.
+            tokio::task::spawn_blocking(move || {
+                let mut text = TextView::default();
+                let mut batch = Vec::with_capacity(LOAD_TEXT_BATCH_SIZE);
+                for item in live_text {
+                    batch.push(item);
+                    if batch.len() >= LOAD_TEXT_BATCH_SIZE {
+                        if let Err(e) = flush_text_batch(&mut text, &mut batch) {
+                            tracing::warn!(error = %e, "asynchroner Text-Rebuild abgebrochen");
+                            return;
+                        }
+                    }
+                }
+                if !batch.is_empty() {
+                    if let Err(e) = flush_text_batch(&mut text, &mut batch) {
+                        tracing::warn!(error = %e, "asynchroner Text-Rebuild abgebrochen");
+                        return;
+                    }
+                }
+                let mut st = view.state.write();
+                if !st.text.is_restored_from_segments() {
+                    st.text = text;
+                }
+            });
         }
-        let (tainted, text, metadata, relations) =
-            load_records(storage, applier, tenant, col).await?;
-        applier.reload_manifests(tenant, col, manifests, tainted, text, (metadata, relations));
     }
     Ok(())
 }
 
-/// Liest alle Datensätze der aktuellen Generation: Taint-Markierung (EN-3) und Textsicht.
-///
-/// `restore` stellt beides nicht her. Ohne Taint griffe der Filter nach einem Neustart erst in
-/// der Hydration, also nach Top-k (`I-ENG-4`). Die Textsicht entsteht hier aus den Chunk-Texten
-/// der sichtbaren Slots neu, damit nach einem Analyzer-Wechsel keine alten Terme bleiben.
-/// Ein Präfix-Scan je Collection; Kosten O(Datensätze) einmal beim Öffnen.
-async fn load_records(
+/// Führt genau einen `BorrowingScan` über `t:{tenant}:c:{col}:` aus und gibt
+/// `(scan_count, optionaler asynchroner Text-Nachzug)` zurück.
+async fn reload_one_collection_single_scan(
     storage: &LsmStorage,
     applier: &EngineApplier,
     tenant: TenantId,
     col: CatalogColId,
+    derived_rebuild_needed: bool,
 ) -> Result<(
-    roaring::RoaringBitmap,
-    TextView,
-    MetadataIndex,
-    RelationIndex,
+    usize,
+    Option<(Arc<crate::apply::views::CollectionView>, Vec<(contextra_types::ChunkSlot, String)>)>,
 )> {
+    let Some(view) = applier.view(tenant, col) else {
+        return Ok((0, None));
+    };
+    if derived_rebuild_needed {
+        view.set_security_index_ready(false);
+    }
+
+    let applied_seq = applier.applied_seq();
+    let skip_text_rebuild = view.state.read().text.is_restored_from_segments();
+    let vis_from_view = view
+        .vis
+        .visible_bitmap(applied_seq, view.next_slot.load(Ordering::Acquire));
+
+    let mut manifests = Vec::new();
+    let mut kv_visible = roaring::RoaringBitmap::new();
     let mut relations = RelationIndex::default();
     let mut tainted = roaring::RoaringBitmap::new();
     let mut text = TextView::default();
     let mut metadata = MetadataIndex::default();
-    let Some(view) = applier.view(tenant, col) else {
-        return Ok((tainted, text, metadata, relations));
-    };
-    let skip_text_rebuild = view.state.read().text.is_restored_from_segments();
-    let visible = view.vis.visible_bitmap(
-        applier.applied_seq(),
-        view.next_slot.load(Ordering::Acquire),
-    );
-    let mut cursor = storage
-        .open_prefix_cursor(
-            &record_prefix(tenant, col, view.gen),
-            applier.applied_seq().as_u64(),
-        )
-        .await?;
-    let mut live: Vec<(contextra_types::ChunkSlot, String)> = if skip_text_rebuild {
+    let mut live_batch: Vec<(contextra_types::ChunkSlot, String)> = if skip_text_rebuild {
         Vec::new()
     } else {
         Vec::with_capacity(LOAD_TEXT_BATCH_SIZE)
     };
+    let mut async_text: Vec<(contextra_types::ChunkSlot, String)> = Vec::new();
+
+    // Genau ein BorrowingScan über Manifeste (`:dm:`) und Records (`:g:`).
+    // `BorrowingScan::advance` filtert Tombstones und aktive `StoreGate`-Sperren live (`INV-DELETE-2`).
+    let mut cursor = storage
+        .open_prefix_cursor(&collection_prefix(tenant, col), applied_seq.as_u64())
+        .await?;
+    let scan_count = 1usize;
+
     while let Some((key, value)) = cursor.advance()? {
-        let Some((_, _, _, slot)) = decode_record_key(key) else {
-            return Err(ContextraError::Serialization(
-                "unreadable chunk record key".into(),
-            ));
-        };
-        let record = ChunkRecord::decode(value)?;
-        if record.flags.tainted {
-            tainted.insert(slot.as_u32());
+        if let Some((k_tenant, k_col, doc_key)) = decode_manifest_key(key) {
+            if k_tenant != tenant || k_col != col {
+                continue;
+            }
+            let manifest = DocumentManifest::decode(value)?;
+            if derived_rebuild_needed && manifest.gen == view.gen {
+                for &slot in &manifest.chunk_slots {
+                    kv_visible.insert(slot.as_u32());
+                }
+            }
+            manifests.push((doc_key, manifest));
+            continue;
         }
-        if visible.contains(slot.as_u32()) {
-            metadata.insert(slot, &record.metadata);
-            relations.insert(slot, &record)?;
-            if !skip_text_rebuild {
-                live.push((slot, record.text));
-                if live.len() >= LOAD_TEXT_BATCH_SIZE {
-                    flush_text_batch(&mut text, &mut live)?;
+        if let Some((k_tenant, k_col, k_gen, slot)) = decode_record_key(key) {
+            if k_tenant != tenant || k_col != col || k_gen != view.gen {
+                continue;
+            }
+            let record = ChunkRecord::decode(value)?;
+            if record.flags.tainted {
+                tainted.insert(slot.as_u32());
+            }
+            let is_visible = if derived_rebuild_needed {
+                // Annahme [A]: Bei gekürzter WAL / fehlendem Derived-Cache stammt `visible`
+                // aus den lebenden `:dm:`-Manifesten desselben Scans (`b'd' < b'g'`).
+                kv_visible.contains(slot.as_u32())
+            } else {
+                vis_from_view.contains(slot.as_u32())
+            };
+            if is_visible {
+                metadata.insert(slot, &record.metadata);
+                relations.insert(slot, &record)?;
+                if !skip_text_rebuild {
+                    if derived_rebuild_needed {
+                        async_text.push((slot, record.text));
+                    } else {
+                        live_batch.push((slot, record.text));
+                        if live_batch.len() >= LOAD_TEXT_BATCH_SIZE {
+                            flush_text_batch(&mut text, &mut live_batch)?;
+                        }
+                    }
                 }
             }
         }
     }
-    if !live.is_empty() {
-        flush_text_batch(&mut text, &mut live)?;
+
+    if derived_rebuild_needed {
+        // Synchroner Nachzug der `VisTable` (`MandatorySync`) aus den lebenden Manifesten.
+        for slot_u32 in kv_visible.iter() {
+            let slot = contextra_types::ChunkSlot(slot_u32);
+            view.observe_slot(slot);
+            if !view.vis.visible(slot, applied_seq) {
+                view.vis.record_insert(slot, applied_seq);
+            }
+        }
+        applier.reload_manifests(tenant, col, manifests, tainted, None, (metadata, relations));
+        let pending = if skip_text_rebuild || async_text.is_empty() {
+            None
+        } else {
+            Some((view, async_text))
+        };
+        return Ok((scan_count, pending));
     }
-    Ok((tainted, text, metadata, relations))
+
+    if !live_batch.is_empty() {
+        flush_text_batch(&mut text, &mut live_batch)?;
+    }
+    applier.reload_manifests(
+        tenant,
+        col,
+        manifests,
+        tainted,
+        Some(text),
+        (metadata, relations),
+    );
+    Ok((scan_count, None))
 }
 
 const LOAD_TEXT_BATCH_SIZE: usize = 256;
@@ -697,5 +787,123 @@ mod pending_worker_tests {
 
         assert!(!called.load(Ordering::Acquire));
         assert!(!health.snapshot().degraded);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod clean_open_tests {
+    use super::*;
+    use crate::collection::{SearchQuery, WriteChunk, WriteDocument};
+    use contextra_types::{DocKey, FilterExpr};
+
+    #[tokio::test]
+    async fn security_index_rebuilding_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path())).await.unwrap();
+        let tenant = TenantId(1);
+        let col = engine
+            .create_collection(tenant, CollectionName::try_new("f01").unwrap(), 0, b"")
+            .await
+            .unwrap();
+
+        let mut doc = WriteDocument::new(DocKey::try_new(b"doc-1".to_vec()).unwrap());
+        doc.chunks.push(WriteChunk::new("sicherer inhalt"));
+        col.upsert(doc, None).await.unwrap();
+
+        let view = engine.applier.view(tenant, col.col_id()).unwrap();
+        view.set_security_index_ready(false);
+
+        let mut q = SearchQuery::new(tenant, 5);
+        q.text = Some("sicherer".to_string());
+        let resp = col.search(q).await.unwrap();
+        assert!(resp.hits.is_empty(), "fail-closed muss hits=[] liefern");
+        assert!(resp.degraded);
+        assert!(resp.security_index_rebuilding);
+
+        view.set_security_index_ready(true);
+        let mut q2 = SearchQuery::new(tenant, 5);
+        q2.text = Some("sicherer".to_string());
+        let resp2 = col.search(q2).await.unwrap();
+        assert!(!resp2.security_index_rebuilding);
+        assert_eq!(resp2.hits.len(), 1);
+
+        engine.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn single_scan_rebuilds_mandatory_sync_and_excludes_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path())).await.unwrap();
+        let tenant = TenantId(1);
+        let col = engine
+            .create_collection(tenant, CollectionName::try_new("f01b").unwrap(), 0, b"")
+            .await
+            .unwrap();
+
+        let mut live = WriteDocument::new(DocKey::try_new(b"live-doc".to_vec()).unwrap());
+        let mut live_chunk = WriteChunk::new("sichtbarer eintrag");
+        live_chunk
+            .metadata
+            .insert("tag".to_string(), serde_json::json!("aktiv"));
+        live.chunks.push(live_chunk);
+        col.upsert(live, None).await.unwrap();
+
+        let mut del = WriteDocument::new(DocKey::try_new(b"del-doc".to_vec()).unwrap());
+        let mut del_chunk = WriteChunk::new("geloeschter eintrag");
+        del_chunk
+            .metadata
+            .insert("tag".to_string(), serde_json::json!("geloescht"));
+        del.chunks.push(del_chunk);
+        col.upsert(del, None).await.unwrap();
+
+        // Logisch löschen (`Retired`).
+        col.delete(&DocKey::try_new(b"del-doc".to_vec()).unwrap())
+            .await
+            .unwrap();
+
+        let (scans, pending_text) = reload_one_collection_single_scan(
+            &engine.storage,
+            &engine.applier,
+            tenant,
+            col.col_id(),
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(scans, 1, "genau ein BorrowingScan erwartet");
+        assert!(
+            pending_text.is_some(),
+            "RankingAsync-Text bleibt für den asynchronen Nachzug"
+        );
+
+        let view = engine.applier.view(tenant, col.col_id()).unwrap();
+        assert!(view.is_security_index_ready());
+
+        let allowed = {
+            let st = view.state.read();
+            let all = view.vis.visible_bitmap(
+                engine.applier.applied_seq(),
+                view.next_slot.load(Ordering::Acquire),
+            );
+            let live_match = st.metadata.eval(
+                &FilterExpr::Eq("tag".to_string(), serde_json::json!("aktiv")),
+                &all,
+            );
+            let del_match = st.metadata.eval(
+                &FilterExpr::Eq("tag".to_string(), serde_json::json!("geloescht")),
+                &all,
+            );
+            (live_match.len(), del_match.len(), st.manifests.len())
+        };
+        assert_eq!(allowed.0, 1, "lebender Datensatz im MandatorySync-MetadataIndex");
+        assert_eq!(
+            allowed.1, 0,
+            "gelöschter Datensatz darf nicht im MandatorySync-MetadataIndex auftauchen"
+        );
+        assert_eq!(allowed.2, 1, "nur das lebende Manifest geladen");
+
+        engine.close().await.unwrap();
     }
 }

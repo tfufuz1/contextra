@@ -618,7 +618,12 @@ async fn build_and_commit_flush_sstable(
         }
     }
 
-    builder.finish().await?;
+    if let Err(err) = builder.finish().await {
+        if crate::io_seam::is_replaced_sync_open(&err) {
+            storage.io.write_stats().record_replaced_sync_open();
+        }
+        return Err(err);
+    }
 
     let reader = SstableReader::open_with_vfs_opts(
         &sst_path,

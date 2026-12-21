@@ -53,6 +53,30 @@ const MAX_BATCH_COMMITS: usize = 128;
 /// Begrenzt den Schreibpuffer, damit ein Batch aus vielen großen Anfragen den
 /// RAM nicht unbegrenzt belegt; der Rest wartet im gebundenen Eingangskanal.
 const MAX_BATCH_BYTES: u64 = 8 * 1024 * 1024;
+/// Nach großen WAL-Batches wird `ctx.write_buf` auf höchstens 256 KiB geschrumpft (`B-548`).
+const WAL_WRITE_BUF_SHRINK_CAP: usize = 256 * 1024;
+
+/// Schrumpft den wiederverwendeten WAL-Schreibpuffer nach einem großen Batch (`B-548`).
+fn shrink_write_buf(buf: &mut Vec<u8>) {
+    if buf.capacity() > WAL_WRITE_BUF_SHRINK_CAP {
+        buf.shrink_to(WAL_WRITE_BUF_SHRINK_CAP);
+    }
+}
+
+/// Nullt `[from, target)` vor, synchronisiert und verdrängt die Seiten per `fadvise(DONTNEED)`
+/// aus dem Page-Cache (`B-548`).
+fn prezero_sync_and_advise(
+    file: &dyn contextra_ports::VfsFile,
+    from: u64,
+    target: u64,
+) -> std::io::Result<()> {
+    prezero(file, from, target)?;
+    crate::io_seam::sync_written(file, true)?;
+    if let Err(e) = file.advise_dontneed(from, target.saturating_sub(from)) {
+        tracing::debug!("fadvise(dontneed) after bg_prezero failed: {e}");
+    }
+    Ok(())
+}
 
 /// Ergebnis einer `FlushBarrier` durch die Pipeline (`D-80`, `V4`).
 #[derive(Debug)]
@@ -1161,8 +1185,7 @@ impl WalWriterActorCtx {
         let seg_id = self.seg_id;
         let io = self.io.clone();
         let handle = tokio::task::spawn_blocking(move || {
-            prezero(file.as_ref(), from, target)?;
-            crate::io_seam::sync_written(file.as_ref(), true)?;
+            prezero_sync_and_advise(file.as_ref(), from, target)?;
             io.write_stats().record_write(
                 crate::io_seam::IoWriteCategory::Wal,
                 target.saturating_sub(from),
@@ -2151,7 +2174,8 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                 )
                             })
                         };
-                    if let Some(buf) = returned_buf {
+                    if let Some(mut buf) = returned_buf {
+                        shrink_write_buf(&mut buf);
                         ctx.write_buf = buf;
                     }
                     let io_res = io_res.map(|(file, new_prealloc)| {
@@ -3253,5 +3277,63 @@ mod tests {
         assert!(stats.write_amplification() > 0.0);
 
         store.close().await.unwrap();
+    }
+
+    #[test]
+    fn b548_write_buf_shrinks_after_large_commit() {
+        let mut buf = Vec::with_capacity(2 * 1024 * 1024);
+        buf.extend_from_slice(&[0xABu8; 1024]);
+        buf.clear();
+        shrink_write_buf(&mut buf);
+        assert!(
+            buf.capacity() <= WAL_WRITE_BUF_SHRINK_CAP,
+            "write_buf capacity {} überschreitet {WAL_WRITE_BUF_SHRINK_CAP}",
+            buf.capacity()
+        );
+    }
+
+    #[test]
+    fn b548_bg_prezero_calls_advise_dontneed() {
+        struct CountingFile {
+            sync_all_calls: AtomicU64,
+            sync_data_calls: AtomicU64,
+            advise_ranges: parking_lot::Mutex<Vec<(u64, u64)>>,
+        }
+        impl contextra_ports::VfsFile for CountingFile {
+            fn read_at(&self, _buf: &mut [u8], _offset: u64) -> std::io::Result<usize> {
+                Ok(0)
+            }
+            fn write_at(&self, buf: &[u8], _offset: u64) -> std::io::Result<usize> {
+                Ok(buf.len())
+            }
+            fn set_len(&self, _len: u64) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn len(&self) -> std::io::Result<u64> {
+                Ok(0)
+            }
+            fn sync_data(&self) -> std::io::Result<()> {
+                self.sync_data_calls.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            }
+            fn sync_all(&self) -> std::io::Result<()> {
+                self.sync_all_calls.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            }
+            fn advise_dontneed(&self, offset: u64, len: u64) -> std::io::Result<()> {
+                self.advise_ranges.lock().push((offset, len));
+                Ok(())
+            }
+        }
+
+        let f = CountingFile {
+            sync_all_calls: AtomicU64::new(0),
+            sync_data_calls: AtomicU64::new(0),
+            advise_ranges: parking_lot::Mutex::new(Vec::new()),
+        };
+        prezero_sync_and_advise(&f, 4096, 8192).unwrap();
+        assert_eq!(f.sync_all_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(f.sync_data_calls.load(Ordering::Relaxed), 0);
+        assert_eq!(*f.advise_ranges.lock(), vec![(4096, 4096)]);
     }
 }

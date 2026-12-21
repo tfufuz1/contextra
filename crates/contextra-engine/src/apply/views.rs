@@ -517,6 +517,10 @@ pub struct CollectionView {
     pub(crate) state: RwLock<CollectionViewState>,
     /// Kooperatives Abbruch-Flag für laufende Hintergrund-HNSW-Aufbauten (`E-05`).
     pub(crate) hnsw_cancel: Arc<AtomicBool>,
+    /// `true`, sobald die `MandatorySync`-Schichten (`VisTable`, `MetadataIndex`,
+    /// `RelationIndex`, ACL/Taint) vollständig synchron aufgebaut sind (`Z-9`, `F-01`, `D-184`).
+    /// Solange `false`, antwortet die Suche fail-closed (`hits = []`, `security_index_rebuilding`).
+    security_index_ready: AtomicBool,
     /// Lesestände laufender Anfragen: `CommitSeq -> Anzahl`.
     readers: Mutex<BTreeMap<CommitSeq, usize>>,
 }
@@ -591,8 +595,19 @@ impl CollectionView {
             retired_slots: AtomicU64::new(0),
             readers: Mutex::default(),
             hnsw_cancel: Arc::new(AtomicBool::new(false)),
+            security_index_ready: AtomicBool::new(true),
             state: RwLock::new(CollectionViewState::default()),
         }
+    }
+
+    /// Prüft, ob die `MandatorySync`-Sicherheitsschichten vollständig bereit sind (`Z-9`, `F-01`).
+    pub(crate) fn is_security_index_ready(&self) -> bool {
+        self.security_index_ready.load(Ordering::Acquire)
+    }
+
+    /// Markiert den Zustand der `MandatorySync`-Sicherheitsschichten (`Z-9`, `F-01`).
+    pub(crate) fn set_security_index_ready(&self, ready: bool) {
+        self.security_index_ready.store(ready, Ordering::Release);
     }
 
     /// Signalisiert laufenden Hintergrund-HNSW-Aufbauten den kooperativen Abbruch (`E-05`).

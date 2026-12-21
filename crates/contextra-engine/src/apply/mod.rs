@@ -87,7 +87,7 @@ impl EngineApplier {
         col: CatalogColId,
         manifests: Vec<(DocKey, DocumentManifest)>,
         tainted: RoaringBitmap,
-        text: TextView,
+        text: Option<TextView>,
         (metadata, relations): (MetadataIndex, crate::relations::index::RelationIndex),
     ) {
         let Some(view) = self.view(tenant, col) else {
@@ -98,14 +98,18 @@ impl EngineApplier {
         st.acl_by_label.clear();
         st.no_acl.clear();
         st.tainted = tainted;
-        if !st.text.is_restored_from_segments() {
-            st.text = text;
+        if let Some(text_view) = text {
+            if !st.text.is_restored_from_segments() {
+                st.text = text_view;
+            }
         }
         st.metadata = metadata;
         st.relations = relations;
         for (doc_key, manifest) in manifests {
             st.index_manifest(doc_key, manifest);
         }
+        drop(st);
+        view.set_security_index_ready(true);
     }
 
     /// Alle `(TenantId, CatalogColId)` mit einer Sicht.

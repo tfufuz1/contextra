@@ -959,7 +959,14 @@ impl LsmStorage {
                         for (k, v, seq, tx) in replay_memtable.iter() {
                             builder.add(&k, &v, seq, tx).await?;
                         }
-                        builder.finish().await?;
+                        if let Err(err) = builder.finish().await {
+                            if crate::io_seam::is_replaced_sync_open(&err) {
+                                store_io.write_stats().record_replaced_sync_open();
+                                open_report.replaced_sync_open_total =
+                                    open_report.replaced_sync_open_total.saturating_add(1);
+                            }
+                            return Err(err);
+                        }
                         let reader = SstableReader::open_with_vfs_opts(
                             &sst_path,
                             Arc::clone(&block_cache),
@@ -1331,11 +1338,8 @@ impl LsmStorage {
             storage.pipeline.set_read_only_degraded(true).await;
         }
 
-        // `SB-33`: Neuschreib-Reserve plus eine volle MemTable müssen wieder passen.
-        let reserve_bytes = match reserve.bytes() {
-            0 => crate::segments::DEFAULT_ERASE_RESERVE_BYTES,
-            bytes => bytes,
-        };
+        // `SB-33`, `INV-ENOSPC-1`: Neuschreib-Reserve plus eine volle MemTable müssen wieder passen.
+        let reserve_bytes = resolve_reserve_fallback(reserve.bytes(), storage.config.profile);
         let required_free = reserve_bytes
             .saturating_add(u64::try_from(storage.config.memtable_size_limit).unwrap_or(u64::MAX));
         spawner.spawn(super::flush::run_space_recovery(
@@ -1445,4 +1449,58 @@ async fn handle_orphan_derived_inventory(
         io.sync_dir(data_dir).await?;
     }
     Ok((quarantined, deleted))
+}
+
+/// Bestimmt die Soll-Reservegröße für `run_space_recovery` (`INV-ENOSPC-1`):
+/// Ist `reserve_bytes == 0`, greift der profilabhängige Mindestwert aus `segments.rs`,
+/// ohne Profil der bisherige Standardwert [`DEFAULT_ERASE_RESERVE_BYTES`].
+///
+/// [`DEFAULT_ERASE_RESERVE_BYTES`]: crate::segments::DEFAULT_ERASE_RESERVE_BYTES
+pub(crate) const fn resolve_reserve_fallback(
+    reserve_bytes: u64,
+    profile: Option<contextra_types::DeploymentProfile>,
+) -> u64 {
+    if reserve_bytes != 0 {
+        return reserve_bytes;
+    }
+    match profile {
+        Some(p) => crate::segments::erase_reserve_min_bytes(p),
+        None => crate::segments::DEFAULT_ERASE_RESERVE_BYTES,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_reserve_fallback;
+    use contextra_types::{
+        DeploymentProfile, ERASE_RESERVE_MIN_BASE, ERASE_RESERVE_MIN_EDGE, ERASE_RESERVE_MIN_MICRO,
+    };
+
+    #[test]
+    fn reserve_fallback_folgt_dem_profil() {
+        assert_eq!(
+            resolve_reserve_fallback(0, Some(DeploymentProfile::Micro)),
+            ERASE_RESERVE_MIN_MICRO
+        );
+        assert_eq!(
+            resolve_reserve_fallback(0, Some(DeploymentProfile::Edge)),
+            ERASE_RESERVE_MIN_EDGE
+        );
+        assert_eq!(
+            resolve_reserve_fallback(0, Some(DeploymentProfile::Standard)),
+            ERASE_RESERVE_MIN_BASE
+        );
+        assert_eq!(
+            resolve_reserve_fallback(0, Some(DeploymentProfile::Regulated)),
+            ERASE_RESERVE_MIN_BASE
+        );
+        assert_eq!(
+            resolve_reserve_fallback(0, None),
+            crate::segments::DEFAULT_ERASE_RESERVE_BYTES
+        );
+        assert_eq!(
+            resolve_reserve_fallback(4096, Some(DeploymentProfile::Micro)),
+            4096
+        );
+    }
 }

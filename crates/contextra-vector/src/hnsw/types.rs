@@ -263,6 +263,111 @@ pub enum RebuildStatus {
 }
 
 impl HnswIndex {
+    /// Erzeugt eine unabhängige Tiefenkopie dieses Index für nicht-mutierendes Remapping (`B-359`).
+    ///
+    /// Leser auf der Quellinstanz sehen keine Änderungen an der Kopie.
+    pub(crate) fn deep_clone(&self) -> Result<Self> {
+        let _layout = self.inner.hot.layout_lock.read();
+        let src_nodes = self.inner.hot.nodes.read();
+        let src_doc_to_node = self.inner.hot.doc_to_node.read();
+        let src_deleted = self.inner.cold.deleted_nodes.read();
+        let src_quantizer = self.inner.cold.quantizer.read();
+        let src_offsets = self.inner.hot.arena.offsets.read();
+        let src_capacities = self.inner.hot.arena.capacities.read();
+        let src_count_offsets = self.inner.hot.arena.count_offsets.read();
+        let src_counts = self.inner.hot.arena.counts.read();
+        let src_arena = self.inner.hot.arena.arena.read();
+
+        let cloned_nodes: Vec<HnswNode> = src_nodes
+            .iter()
+            .map(|n| HnswNode {
+                doc_id: n.doc_id,
+                vector: n.vector.clone(),
+                #[cfg(test)]
+                max_layer: n.max_layer,
+                committed_tx: n.committed_tx,
+            })
+            .collect();
+
+        let entry_point = self.inner.hot.entry_point.load(Ordering::Acquire);
+        let ram_entry_point = self.inner.hot.ram_entry_point.load(Ordering::Acquire);
+        let max_layer = self.inner.hot.max_layer.load(Ordering::Acquire);
+        let visited_dead_nodes = self.inner.cold.visited_dead_nodes.load(Ordering::Relaxed);
+
+        Ok(Self {
+            inner: std::sync::Arc::new(HnswIndexCore {
+                hot: HnswHotCore {
+                    nodes: RwLock::new(cloned_nodes),
+                    doc_to_node: RwLock::new(src_doc_to_node.clone()),
+                    entry_point: AtomicU32::new(entry_point),
+                    ram_entry_point: AtomicU32::new(ram_entry_point),
+                    max_layer: AtomicU64::new(max_layer),
+                    ml: self.inner.hot.ml,
+                    #[cfg(any(test, feature = "adaptive-ef"))]
+                    deleted_count: AtomicU64::new(
+                        self.inner.hot.deleted_count.load(Ordering::Relaxed),
+                    ),
+                    write_mutex: Mutex::new(()),
+                    #[cfg(test)]
+                    last_tx_id: AtomicU64::new(self.inner.hot.last_tx_id.load(Ordering::Relaxed)),
+                    #[cfg(test)]
+                    rebuilding: AtomicBool::new(false),
+                    #[cfg(test)]
+                    rebuild_condvar: parking_lot::Condvar::new(),
+                    layout_lock: RwLock::new(()),
+                    #[cfg(test)]
+                    after_traversal_hook: Mutex::new(None),
+                    #[cfg(test)]
+                    before_traversal_hook: Mutex::new(None),
+                    arena: HnswArena {
+                        arena: RwLock::new(src_arena.clone()),
+                        offsets: RwLock::new(src_offsets.clone()),
+                        capacities: RwLock::new(src_capacities.clone()),
+                        count_offsets: RwLock::new(src_count_offsets.clone()),
+                        counts: RwLock::new(src_counts.clone()),
+                    },
+                },
+                cold: HnswColdCore {
+                    config: self.inner.cold.config.clone(),
+                    validation_error: self.inner.cold.validation_error.clone(),
+                    quantizer: RwLock::new(src_quantizer.clone()),
+                    #[cfg(test)]
+                    sq8_bias: RwLock::new(self.inner.cold.sq8_bias.read().clone()),
+                    mmap_index: RwLock::new(None),
+                    #[cfg(test)]
+                    durability: crate::persistence::durable::DurabilityState::new(),
+                    #[cfg(test)]
+                    save_mutex: Mutex::new(()),
+                    #[cfg(test)]
+                    rebuild_count: AtomicU64::new(
+                        self.inner.cold.rebuild_count.load(Ordering::Relaxed),
+                    ),
+                    visited_dead_nodes: AtomicU64::new(visited_dead_nodes),
+                    deleted_nodes: RwLock::new(src_deleted.clone()),
+                    #[cfg(test)]
+                    erased_docs: RwLock::new(std::sync::Arc::clone(
+                        &self.inner.cold.erased_docs.read(),
+                    )),
+                    rng: std::sync::Arc::clone(&self.inner.cold.rng),
+                    #[cfg(test)]
+                    clock: RwLock::new(std::sync::Arc::clone(&self.inner.cold.clock.read())),
+                    #[cfg(test)]
+                    metrics_sink: RwLock::new(std::sync::Arc::clone(
+                        &self.inner.cold.metrics_sink.read(),
+                    )),
+                    #[cfg(test)]
+                    last_rebuild_nanos: AtomicU64::new(0),
+                    #[cfg(test)]
+                    consecutive_rapid_rebuilds: AtomicU32::new(0),
+                    #[cfg(test)]
+                    fault_injection_insert_target: AtomicU64::new(0),
+                    #[cfg(test)]
+                    fault_injection_insert_count: AtomicU64::new(0),
+                },
+            }),
+        })
+    }
+
     /// Creates a new HNSW index with explicit random number generator and clock injection for full determinism (B11).
     pub(crate) fn try_new_with_rng_and_clock(
         config: HnswConfig,

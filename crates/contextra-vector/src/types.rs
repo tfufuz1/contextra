@@ -62,7 +62,7 @@ const SPLITMIX_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 ///
 /// `contextra_ports::SeededRng::new(s)` liefert zuerst `mix(s + γ)`, der frühere lokale Generator
 /// `mix(s)` (Seed 0 wurde auf γ abgebildet). Die Verschiebung um −γ hält Ebenen und Recall bitgleich.
-pub fn layer_rng(seed: u64) -> SeededRng {
+pub(crate) fn layer_rng(seed: u64) -> SeededRng {
     let start = if seed == 0 { SPLITMIX_GAMMA } else { seed };
     SeededRng::new(start.wrapping_sub(SPLITMIX_GAMMA))
 }

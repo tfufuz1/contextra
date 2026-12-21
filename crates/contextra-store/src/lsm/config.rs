@@ -81,6 +81,12 @@ pub struct LsmConfig {
     /// Maximale Anzahl WAL-Frames seit dem letzten Checkpoint, bevor der Wartungspfad einen
     /// Hintergrund-Flush anstößt (`B-547`). `0` deaktiviert die Frame-Anzahl-Auslösung.
     pub wal_checkpoint_max_frames: u64,
+    /// Optionales Einsatzprofil für profilabhängige Vorgaben (`RESERVE`-Fallback, `INV-ENOSPC-1`).
+    /// `None` behält den bisherigen Standardwert ([`DEFAULT_ERASE_RESERVE_BYTES`]) bei.
+    ///
+    /// [`DEFAULT_ERASE_RESERVE_BYTES`]: crate::segments::DEFAULT_ERASE_RESERVE_BYTES
+    #[serde(skip)]
+    pub profile: Option<contextra_types::DeploymentProfile>,
 }
 
 /// Startup handling for SSTables that are absent from an otherwise valid manifest.
@@ -127,6 +133,7 @@ impl Default for LsmConfig {
             wal_checkpoint_max_frames: crate::wal::mfw5::wal_checkpoint_max_frames(
                 contextra_types::DeploymentProfile::default(),
             ),
+            profile: None,
         }
     }
 }

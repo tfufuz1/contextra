@@ -86,6 +86,9 @@ pub struct SearchResponse {
     pub seq: CommitSeq,
     pub hits: Vec<HydratedHit>,
     pub degraded: bool,
+    /// `true`, wenn die `MandatorySync`-Schichten noch aufgebaut werden und die
+    /// Suche fail-closed mit `hits = []` geantwortet hat (`Z-9`, `F-01`, `D-184`).
+    pub security_index_rebuilding: bool,
 }
 
 /// Geladenes Dokument über `CollectionHandle::get`.
@@ -748,64 +751,77 @@ impl CollectionHandle {
             .map_err(|_| ContextraError::Closed)?;
         let this = self.clone();
 
-        let (scope, fused, degraded) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let _slot = permit;
-            let scope =
-                this.build_scope(&query.principal, query.filter.as_ref(), query.scope_opts)?;
-            scope.check_not_expired()?;
-            // Der Applier läuft ohne Tokio-Laufzeit; den Hintergrundaufbau stößt die Suche an.
-            // Hier (Blocking-Pool) ist das Handle vorhanden, unter `rayon::join` nicht.
-            crate::apply::views::maybe_spawn_hnsw_build(&scope.view);
-            let (vec_out, text_out) = run_signals_parallel(
-                &scope,
-                query.vector.as_deref(),
-                query.text.as_deref(),
-                candidate_k,
-            );
-
-            let degraded = vec_out.degraded || text_out.degraded;
-            match query.degrade_policy {
-                DegradePolicy::BestEffortDegrade => {}
-                DegradePolicy::FailFast if degraded => {
-                    return Err(ContextraError::Internal(
-                        "search degraded under FailFast policy".into(),
-                    ));
+        let (scope, fused, degraded, security_index_rebuilding) =
+            tokio::task::spawn_blocking(move || -> Result<_> {
+                let _slot = permit;
+                let scope =
+                    this.build_scope(&query.principal, query.filter.as_ref(), query.scope_opts)?;
+                scope.check_not_expired()?;
+                // Fail-closed (`D-184`, `Z-9`, `F-01`): Solange MandatorySync-Schichten
+                // (VisTable, MetadataIndex, RelationIndex, ACL/Taint) nicht bereit sind,
+                // niemals vorläufige oder ungefilterte Treffer ausliefern.
+                if !scope.view.is_security_index_ready() {
+                    return Ok((scope, Vec::new(), true, true));
                 }
-                DegradePolicy::RequirePrimarySignal if vec_out.degraded => {
-                    return Err(ContextraError::Internal(
-                        "primary vector signal degraded under RequirePrimarySignal policy".into(),
-                    ));
+                // Der Applier läuft ohne Tokio-Laufzeit; den Hintergrundaufbau stößt die Suche an.
+                // Hier (Blocking-Pool) ist das Handle vorhanden, unter `rayon::join` nicht.
+                crate::apply::views::maybe_spawn_hnsw_build(&scope.view);
+                let (vec_out, text_out) = run_signals_parallel(
+                    &scope,
+                    query.vector.as_deref(),
+                    query.text.as_deref(),
+                    candidate_k,
+                );
+
+                let degraded = vec_out.degraded || text_out.degraded;
+                match query.degrade_policy {
+                    DegradePolicy::BestEffortDegrade => {}
+                    DegradePolicy::FailFast if degraded => {
+                        return Err(ContextraError::Internal(
+                            "search degraded under FailFast policy".into(),
+                        ));
+                    }
+                    DegradePolicy::RequirePrimarySignal if vec_out.degraded => {
+                        return Err(ContextraError::Internal(
+                            "primary vector signal degraded under RequirePrimarySignal policy"
+                                .into(),
+                        ));
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
 
-            let fused = fuse_weighted(
-                &[
-                    WeightedSignal {
-                        weight: query.vector_weight,
-                        hits: &vec_out.hits,
-                    },
-                    WeightedSignal {
-                        weight: query.text_weight,
-                        hits: &text_out.hits,
-                    },
-                ],
-                query.k,
-            );
+                let fused = fuse_weighted(
+                    &[
+                        WeightedSignal {
+                            weight: query.vector_weight,
+                            hits: &vec_out.hits,
+                        },
+                        WeightedSignal {
+                            weight: query.text_weight,
+                            hits: &text_out.hits,
+                        },
+                    ],
+                    query.k,
+                );
 
-            Ok((scope, fused, degraded))
-        })
-        .await
-        .map_err(|e| {
-            ContextraError::Internal(format!("search worker join failed: {e}").into())
-        })??;
+                Ok((scope, fused, degraded, false))
+            })
+            .await
+            .map_err(|e| {
+                ContextraError::Internal(format!("search worker join failed: {e}").into())
+            })??;
 
         let seq = scope.seq();
-        let hits = hydrate_once(&self.storage, &scope, &fused).await?;
+        let hits = if security_index_rebuilding {
+            Vec::new()
+        } else {
+            hydrate_once(&self.storage, &scope, &fused).await?
+        };
         Ok(SearchResponse {
             seq,
             hits,
             degraded,
+            security_index_rebuilding,
         })
     }
 

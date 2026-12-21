@@ -108,6 +108,8 @@ pub struct OpenReport {
     pub derived_segments_degraded_total: u64,
     /// Beim Öffnen konservativ nach `orphan/` verschobene unbekannte abgeleitete Dateien (S-01).
     pub orphan_derived_quarantined: u64,
+    /// Anzahl `ReplacedSyncOpen`-Fehler beim Öffnen (`B-55c`).
+    pub replaced_sync_open_total: u64,
 }
 
 impl Default for OpenReport {
@@ -128,6 +130,7 @@ impl Default for OpenReport {
             decode_elapsed_ns: 0,
             derived_segments_degraded_total: 0,
             orphan_derived_quarantined: 0,
+            replaced_sync_open_total: 0,
         }
     }
 }

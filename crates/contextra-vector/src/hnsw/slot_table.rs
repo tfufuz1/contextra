@@ -33,6 +33,27 @@ impl SlotTable {
         Self::default()
     }
 
+    /// Liefert `(aktive_slots, min_slot, max_slot)` in O(n) über die belegten Tabelleneinträge.
+    pub(crate) fn active_bounds(&self) -> (usize, u32, u32) {
+        let mut count = 0usize;
+        let mut min_slot = u32::MAX;
+        let mut max_slot = 0u32;
+        for (p, entry) in self.entries.iter().enumerate() {
+            if entry.is_some() {
+                if let Ok(slot) = u32::try_from(p) {
+                    count = count.saturating_add(1);
+                    min_slot = min_slot.min(slot);
+                    max_slot = max_slot.max(slot);
+                }
+            }
+        }
+        if count == 0 {
+            (0, 0, 0)
+        } else {
+            (count, min_slot, max_slot)
+        }
+    }
+
     /// Anzahl belegter Slots.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {

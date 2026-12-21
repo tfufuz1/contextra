@@ -592,6 +592,7 @@ impl HnswIndex {
         let _layout = self.inner.hot.layout_lock.write();
         let mut nodes = self.inner.hot.nodes.write();
         let mut doc_to_node = self.inner.hot.doc_to_node.write();
+        let mut deleted_nodes = self.inner.cold.deleted_nodes.write();
         let mut new_table = super::slot_table::SlotTable::new();
         for (node_idx, node) in nodes.iter_mut().enumerate() {
             let old_idx = usize::try_from(node.doc_id.0).unwrap_or(usize::MAX);
@@ -601,6 +602,10 @@ impl HnswIndex {
                     super::types::VectorData::F32(v) => v.zeroize(),
                     super::types::VectorData::U8(v) => v.zeroize(),
                 }
+                node.doc_id = ChunkSlot(u32::MAX);
+                if let Ok(idx_u64) = u64::try_from(node_idx) {
+                    deleted_nodes.insert(idx_u64);
+                }
             } else {
                 node.doc_id = ChunkSlot(mapped);
                 new_table.insert(ChunkSlot(mapped), node_idx)?;
@@ -608,6 +613,11 @@ impl HnswIndex {
         }
         *doc_to_node = new_table;
         Ok(())
+    }
+
+    /// Liefert `(aktive_slots, min_slot, max_slot)` auf Basis von `doc_to_node` (O(n), `B-359`).
+    pub(crate) fn active_slot_bounds(&self) -> (usize, u32, u32) {
+        self.inner.hot.doc_to_node.read().active_bounds()
     }
 
     /// Markiert `id` im Graphen als gelöscht. Nur für Graph-Tests: der Produktionspfad

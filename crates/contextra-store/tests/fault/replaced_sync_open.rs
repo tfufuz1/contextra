@@ -28,6 +28,7 @@ async fn copy_durable_sync_dir_fehler_ist_ersetzt_sync_offen() {
         .await
         .expect_err("sync_dir muss scheitern");
     assert!(is_replaced_sync_open(&err), "Klasse fehlt: {err}");
+    assert_eq!(io.write_stats().replaced_sync_open_total(), 1);
 }
 
 #[tokio::test]
@@ -41,4 +42,5 @@ async fn copy_durable_fehler_vor_rename_ist_nicht_ersetzt() {
         .await
         .expect_err("sync_all muss scheitern");
     assert!(!is_replaced_sync_open(&err), "fälschlich markiert: {err}");
+    assert_eq!(io.write_stats().replaced_sync_open_total(), 0);
 }

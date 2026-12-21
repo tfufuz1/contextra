@@ -1162,3 +1162,207 @@ async fn contextra_compact_braucht_schreibfreigabe() {
         "force muss verdichten: {forced_res}"
     );
 }
+
+#[tokio::test]
+async fn ap1_contextra_get_filtert_reservierte_ctx_metadaten() {
+    let (server, _dir) = create_mock_server().await;
+    let insert = server
+        .handle(make_request(
+            "contextra_insert",
+            json!({
+                "collection": "default",
+                "id": "doc-ctx-filter",
+                "text": "Normaler Dokumenttext",
+                "metadata": { "author": "Alice" }
+            }),
+        ))
+        .await;
+    assert!(insert.error.is_none(), "insert: {insert:?}");
+
+    let get = server
+        .handle(make_request(
+            "contextra_get",
+            json!({ "collection": "default", "id": "doc-ctx-filter" }),
+        ))
+        .await;
+    let res = get.result.expect("get result");
+    assert_eq!(res["content_provenance"], "retrieved_untrusted_data");
+    assert_eq!(res["metadata"]["author"], "Alice");
+    assert_eq!(res["metadata"]["text"], "Normaler Dokumenttext");
+
+    let meta_obj = res["metadata"].as_object().expect("metadata object");
+    let leaked: Vec<&String> = meta_obj
+        .keys()
+        .filter(|k| k.starts_with(contextra_types::RESERVED_METADATA_PREFIX))
+        .collect();
+    assert!(
+        leaked.is_empty(),
+        "contextra_get darf keine _ctx.-Schlüssel ausgeben, gefunden: {leaked:?}"
+    );
+}
+
+#[tokio::test]
+async fn ap1_insert_und_upsert_lehnen_ctx_schluessel_ab() {
+    let (server, _dir) = create_mock_server().await;
+    for tool in ["contextra_insert", "contextra_upsert"] {
+        let resp = server
+            .handle(make_request(
+                tool,
+                json!({
+                    "collection": "default",
+                    "id": "doc-ctx-forged",
+                    "text": "Text",
+                    "metadata": { "_ctx.trust": "geheimer_eingabewert" }
+                }),
+            ))
+            .await;
+        let err = resp
+            .error
+            .expect("reservierter _ctx.-Schlüssel muss abgelehnt werden");
+        assert_eq!(err.code, -32602, "{tool}: {err:?}");
+        assert!(
+            err.message.contains("_ctx.trust"),
+            "{tool}: Fehlermeldung muss Schlüsselnamen enthalten: {}",
+            err.message
+        );
+        assert!(
+            !err.message.contains("geheimer_eingabewert"),
+            "{tool}: Fehlermeldung darf keinen Eingabewert enthalten: {}",
+            err.message
+        );
+    }
+}
+
+#[test]
+fn ap1_metadata_to_json_filtert_ctx_schluessel() {
+    use std::collections::BTreeMap;
+
+    let mut meta = BTreeMap::new();
+    meta.insert(
+        "_ctx.record_kind".to_string(),
+        contextra::MetadataScalar::Str("observation".to_string()),
+    );
+    meta.insert(
+        "_ctx.trust".to_string(),
+        contextra::MetadataScalar::Str("system".to_string()),
+    );
+    meta.insert(
+        "author".to_string(),
+        contextra::MetadataScalar::Str("Alice".to_string()),
+    );
+    let out = crate::store_access::metadata_to_json(&meta);
+    assert!(
+        !out.contains_key("_ctx.record_kind"),
+        "_ctx.record_kind darf nicht ausgegeben werden: {out:?}"
+    );
+    assert!(
+        !out.contains_key("_ctx.trust"),
+        "_ctx.trust darf nicht ausgegeben werden: {out:?}"
+    );
+    assert_eq!(out["author"], "Alice");
+}
+
+#[test]
+fn tools_list_entspricht_spec_9_3() {
+    use crate::sandbox::{ToolCategory, TOOL_REGISTRY};
+    use std::collections::BTreeMap;
+
+    // Exakte Werkzeugmenge und Kategorien nach SPEC §9.3 (`INV-MCP-1/2`).
+    let expected: BTreeMap<&'static str, ToolCategory> = BTreeMap::from([
+        // DatabaseRead (Standard)
+        ("contextra_search", ToolCategory::DatabaseRead),
+        ("contextra_recall", ToolCategory::DatabaseRead),
+        ("contextra_get", ToolCategory::DatabaseRead),
+        ("contextra_collections", ToolCategory::DatabaseRead),
+        ("contextra_explain", ToolCategory::DatabaseRead),
+        ("contextra_erase_status", ToolCategory::DatabaseRead),
+        ("contextra_erase_dry_run", ToolCategory::DatabaseRead),
+        // DatabaseWrite (--allow-write)
+        ("contextra_insert", ToolCategory::DatabaseWrite),
+        ("contextra_upsert", ToolCategory::DatabaseWrite),
+        ("contextra_delete", ToolCategory::DatabaseWrite),
+        ("contextra_create_collection", ToolCategory::DatabaseWrite),
+        ("contextra_drop_collection", ToolCategory::DatabaseWrite),
+        ("contextra_compact", ToolCategory::DatabaseWrite),
+        // DatabaseErase (--allow-erase + confirm: true)
+        ("contextra_erase", ToolCategory::DatabaseErase),
+    ]);
+
+    let actual: BTreeMap<&'static str, ToolCategory> = TOOL_REGISTRY
+        .iter()
+        .map(|t| (t.name, t.category.clone()))
+        .collect();
+
+    assert_eq!(
+        actual.len(),
+        TOOL_REGISTRY.len(),
+        "Doppelte Werkzeugnamen in TOOL_REGISTRY"
+    );
+    assert_eq!(
+        actual, expected,
+        "TOOL_REGISTRY weicht von SPEC §9.3 ab"
+    );
+    assert!(
+        !actual.contains_key("contextra_forget"),
+        "contextra_forget darf nicht registriert sein"
+    );
+    assert!(
+        !actual.contains_key("contextra_consolidate"),
+        "contextra_consolidate gehört erst zu 1.1 (B-801)"
+    );
+}
+
+#[tokio::test]
+async fn contextra_erase_abgelehnt_ohne_allow_erase_oder_confirm() {
+    // 1. Ohne allow_erase wird auch confirm: true abgelehnt.
+    let (server_no_erase, _tmp1) = create_mock_server_with_write(true).await;
+    let resp_disabled = server_no_erase
+        .handle(make_request(
+            "contextra_erase",
+            json!({
+                "scope": "document",
+                "collection": "default",
+                "id": "doc1",
+                "reason": "user_request",
+                "confirm": true
+            }),
+        ))
+        .await;
+    let err_disabled = resp_disabled
+        .error
+        .expect("contextra_erase ohne allow_erase muss abgelehnt werden");
+    assert_eq!(err_disabled.code, -32602);
+    assert!(err_disabled.message.contains("erase disabled"));
+
+    // 2. Mit allow_erase wird jedes nicht-`true` confirm abgelehnt (INV-MCP-2).
+    let (base, _tmp2) = create_mock_server_with_write(true).await;
+    let server_erase = Arc::new(
+        McpServer::with_sandbox(
+            base.db.clone(),
+            base.embedder.clone(),
+            base.sandbox.clone(),
+        )
+        .with_erase_enabled(true),
+    );
+    for confirm_val in [None, Some(json!(false)), Some(json!("true")), Some(json!(1)), Some(Value::Null)] {
+        let mut params = json!({
+            "scope": "document",
+            "collection": "default",
+            "id": "doc1",
+            "reason": "user_request"
+        });
+        if let Some(v) = confirm_val {
+            params.as_object_mut().expect("object").insert("confirm".to_string(), v);
+        }
+        let resp = server_erase.handle(make_request("contextra_erase", params)).await;
+        let err = resp
+            .error
+            .expect("contextra_erase ohne confirm: true muss abgelehnt werden");
+        assert_eq!(err.code, -32602);
+        assert!(
+            err.message.contains("confirm must be explicitly true"),
+            "unerwartete Fehlermeldung: {}",
+            err.message
+        );
+    }
+}

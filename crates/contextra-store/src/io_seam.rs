@@ -9,7 +9,9 @@ mod env;
 mod real_fs;
 
 pub use env::{FreeSpaceProbe, StoreEnv};
+#[cfg(not(contextra_loom))]
 pub(crate) use real_fs::sync_written;
+#[cfg(not(contextra_loom))]
 pub(crate) use real_fs::DirectReadFile;
 pub use real_fs::{RealFs, RealFsFile};
 
@@ -256,6 +258,8 @@ pub struct IoWriteStatsSnapshot {
     pub erase_bytes_written: u64,
     /// Anzahl synchroner Inline-Prezero-Rückfälle im WAL-Commit-Pfad (S-05).
     pub wal_inline_prezero_total: u64,
+    /// Anzahl `ReplacedSyncOpen`-Fehler (`rename` erfolgt, `sync_dir` fehlgeschlagen; `B-55c`).
+    pub replaced_sync_open_total: u64,
 }
 
 impl IoWriteStatsSnapshot {
@@ -300,6 +304,7 @@ pub struct IoWriteStats {
     erase_bytes_read: std::sync::atomic::AtomicU64,
     erase_bytes_written: std::sync::atomic::AtomicU64,
     wal_inline_prezero_total: std::sync::atomic::AtomicU64,
+    replaced_sync_open_total: std::sync::atomic::AtomicU64,
 }
 
 impl IoWriteStats {
@@ -357,6 +362,19 @@ impl IoWriteStats {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Zählt einen `ReplacedSyncOpen`-Fehler (`B-55c`).
+    pub fn record_replaced_sync_open(&self) {
+        self.replaced_sync_open_total
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Anzahl der bisher beobachteten `ReplacedSyncOpen`-Fehler (`B-55c`).
+    #[must_use]
+    pub fn replaced_sync_open_total(&self) -> u64 {
+        self.replaced_sync_open_total
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Liefert eine konsistente Momentaufnahme aller Zähler.
     #[must_use]
     pub fn snapshot(&self) -> IoWriteStatsSnapshot {
@@ -377,6 +395,7 @@ impl IoWriteStats {
             erase_bytes_read: self.erase_bytes_read.load(Ordering::Relaxed),
             erase_bytes_written: self.erase_bytes_written.load(Ordering::Relaxed),
             wal_inline_prezero_total: self.wal_inline_prezero_total.load(Ordering::Relaxed),
+            replaced_sync_open_total: self.replaced_sync_open_total.load(Ordering::Relaxed),
         }
     }
 }
@@ -538,9 +557,15 @@ impl StoreIo {
     pub async fn write_atomic(&self, path: &Path, data: Vec<u8>) -> Result<()> {
         let vfs = Arc::clone(&self.vfs);
         let p = path.to_path_buf();
-        tokio::task::spawn_blocking(move || vfs.write_atomic(&p, &data))
+        let res = tokio::task::spawn_blocking(move || vfs.write_atomic(&p, &data))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?;
+        if let Err(ref err) = res {
+            if is_replaced_sync_open(err) {
+                self.write_stats.record_replaced_sync_open();
+            }
+        }
+        res
     }
 
     /// Marks `path` read-only through the configured VFS.
@@ -572,9 +597,16 @@ impl StoreIo {
     pub async fn copy_durable(&self, from: &Path, to: &Path) -> Result<u64> {
         let vfs = Arc::clone(&self.vfs);
         let (from, to) = (from.to_path_buf(), to.to_path_buf());
-        tokio::task::spawn_blocking(move || copy_durable_blocking(vfs.as_ref(), &from, &to))
-            .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
+        let res =
+            tokio::task::spawn_blocking(move || copy_durable_blocking(vfs.as_ref(), &from, &to))
+                .await
+                .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?;
+        if let Err(ref err) = res {
+            if is_replaced_sync_open(err) {
+                self.write_stats.record_replaced_sync_open();
+            }
+        }
+        res
     }
 
     /// Creates directories along `path`.

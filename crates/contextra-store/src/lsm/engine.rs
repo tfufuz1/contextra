@@ -240,8 +240,14 @@ impl LsmStorage {
         stop: Arc<tokio::sync::Notify>,
     ) -> std::result::Result<(), contextra_types::ErasureError> {
         let wake = self.erasure.pending_delete_notify();
+        let stop_flag = std::sync::atomic::AtomicBool::new(false);
         loop {
-            self.erasure.pending_retry_until_drained(&stop).await?;
+            self.erasure
+                .pending_retry_until_drained_with_flag(&stop_flag, &stop)
+                .await?;
+            if stop_flag.load(Ordering::Acquire) {
+                return Ok(());
+            }
             tokio::select! {
                 () = wake.notified() => {}
                 () = stop.notified() => return Ok(()),
@@ -450,6 +456,7 @@ impl LsmStorage {
         if self.pipeline.is_poisoned()
             || self.health.is_journal_poisoned()
             || self.manifest.is_poisoned()
+            || self.replaced_sync_open_total() > 0
         {
             StorageHealth::JournalPoisoned
         } else if self.pipeline.is_read_only_degraded() {
@@ -459,6 +466,18 @@ impl LsmStorage {
         } else {
             StorageHealth::Healthy
         }
+    }
+
+    /// Anzahl der beobachteten `ReplacedSyncOpen`-Fehler (`rename` erfolgt, `sync_dir`
+    /// fehlgeschlagen; `B-55c`). Ein Wert `> 0` kippt [`Self::health`] auf
+    /// [`StorageHealth::JournalPoisoned`].
+    #[must_use]
+    pub fn replaced_sync_open_total(&self) -> u64 {
+        self.flush_ctx
+            .deps
+            .io
+            .write_stats()
+            .replaced_sync_open_total()
     }
 
     /// `true`, wenn abgeleitete `CSG2`-Segmente beim Öffnen fehlten oder defekt waren und

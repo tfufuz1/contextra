@@ -480,6 +480,35 @@ mod tests {
         assert!(err_msg.contains("überschritt Timeout 50ms"));
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn ap2_timeout_liefert_sandbox_timeout_statt_internal() {
+        let policy = SandboxPolicy {
+            allow_db_reads: true,
+            allow_db_writes: false,
+            allow_code_execution: false,
+            allow_cloud_egress: false,
+            max_execution_ms: 50,
+        };
+        let sandbox = McpSandbox::new(policy);
+
+        let slow_fut = async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            Ok::<(), ContextraError>(())
+        };
+
+        let err = sandbox
+            .execute_with_timeout("contextra_search", slow_fut)
+            .await
+            .expect_err("Timeout muss einen Fehler liefern");
+        assert!(
+            matches!(err, ContextraError::SandboxTimeout(_)),
+            "erwartet SandboxTimeout, erhalten: {err:?}"
+        );
+        let msg = err.to_string();
+        assert!(msg.contains("contextra_search"), "msg={msg}");
+        assert!(msg.contains("50ms"), "msg={msg}");
+    }
+
     #[test]
     fn test_sandbox_validate_tool_call_method_length_checks() {
         let sandbox = McpSandbox::new(SandboxPolicy::default());

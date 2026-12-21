@@ -352,7 +352,12 @@ impl CutoverJob {
     /// Schließt die Stage-SST ab und meldet sie an (Manifest `Add`, dann Reader-Liste).
     async fn register(&self, path: PathBuf, builder: SstableBuilder) -> Result<Arc<SstableReader>> {
         let deps = &self.deps;
-        builder.finish().await?;
+        if let Err(err) = builder.finish().await {
+            if crate::io_seam::is_replaced_sync_open(&err) {
+                deps.io.write_stats().record_replaced_sync_open();
+            }
+            return Err(err);
+        }
         let reader = Arc::new(
             SstableReader::open_with_vfs_opts(
                 &path,

@@ -916,6 +916,20 @@ impl StoreErasureKernel {
         self.pending.retry_until_drained(stop).await
     }
 
+    /// Wie [`Self::pending_retry_until_drained`], mit persistentem `stop_flag` (`B-55c`).
+    ///
+    /// # Fehler
+    /// Fehler beim Schreiben der Pending-Liste.
+    pub async fn pending_retry_until_drained_with_flag(
+        &self,
+        stop_flag: &AtomicBool,
+        stop: &tokio::sync::Notify,
+    ) -> Result<bool, ErasureError> {
+        self.pending
+            .retry_until_drained_with_flag(stop_flag, stop)
+            .await
+    }
+
     /// Registriert Version-Collapse-Einträge (A-1) durabel im Journal und RAM (§7.2).
     ///
     /// # Fehler
@@ -1466,16 +1480,15 @@ impl ErasureKernel for StoreErasureKernel {
 
             let deps = self.deps_ref()?;
             // D-91: Nicht abgelaufene Dateien in quarantine/ oder wal.quarantine/ blockieren `Sealed`!
-            let blockers = {
-                let clk = self.clock.read();
-                scan_and_prune_quarantine(
-                    &deps.io,
-                    &deps.data_dir,
-                    deps.quarantine_retention,
-                    clk.as_ref(),
-                    &self.quarantine_first_seen,
-                )?
-            };
+            // B-55c: Uhr-Guard vor dem blockierenden Verzeichnis-I/O sofort freigeben.
+            let clk = Arc::clone(&*self.clock.read());
+            let blockers = scan_and_prune_quarantine(
+                &deps.io,
+                &deps.data_dir,
+                deps.quarantine_retention,
+                clk.as_ref(),
+                &self.quarantine_first_seen,
+            )?;
             if !blockers.is_empty() {
                 return Err(ErasureError::Busy {
                     active: u32::try_from(blockers.len()).unwrap_or(u32::MAX),

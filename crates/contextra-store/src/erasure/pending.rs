@@ -8,6 +8,7 @@ use crate::io_seam::StoreIo;
 use contextra_types::{ContextraError, ErasureError, ErasureIoStage, PendingListDefect};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{Mutex, Notify};
 
@@ -256,7 +257,24 @@ impl PendingDelete {
     /// # Fehler
     /// Fehler der Liste selbst (Schreiben der Liste) werden durchgereicht.
     pub async fn retry_until_drained(&self, stop: &Notify) -> Result<bool, ErasureError> {
+        let stop_flag = AtomicBool::new(false);
+        self.retry_until_drained_with_flag(&stop_flag, stop).await
+    }
+
+    /// Wie [`Self::retry_until_drained`], merkt sich aber ein empfangenes Stoppsignal dauerhaft
+    /// in `stop_flag`, sodass ein äußeres `select!` kein Permit verlieren kann (`B-55c`).
+    ///
+    /// # Fehler
+    /// Fehler der Liste selbst (Schreiben der Liste) werden durchgereicht.
+    pub async fn retry_until_drained_with_flag(
+        &self,
+        stop_flag: &AtomicBool,
+        stop: &Notify,
+    ) -> Result<bool, ErasureError> {
         loop {
+            if stop_flag.load(Ordering::Acquire) {
+                return Ok(false);
+            }
             let (outstanding, retries) = {
                 let st = self.state.lock().await;
                 (!st.entries.is_empty(), st.retries)
@@ -271,10 +289,19 @@ impl PendingDelete {
                 let wait = self.retry_backoff().await;
                 tokio::select! {
                     () = tokio::time::sleep(wait) => {}
-                    () = stop.notified() => return Ok(false),
+                    () = stop.notified() => {
+                        stop_flag.store(true, Ordering::Release);
+                        return Ok(false);
+                    }
+                }
+                if stop_flag.load(Ordering::Acquire) {
+                    return Ok(false);
                 }
             }
             self.drain_pending().await?;
+            if stop_flag.load(Ordering::Acquire) {
+                return Ok(false);
+            }
             let (outstanding, retries) = {
                 let st = self.state.lock().await;
                 (!st.entries.is_empty(), st.retries)
@@ -595,5 +622,65 @@ mod tests {
                 PendingListDefect::CrcMismatch
             ))
         ));
+    }
+
+    /// `B-55c`: Ein `stop`-Signal während des Backoff-Schlafs setzt `stop_flag`,
+    /// sodass weder `retry_until_drained_with_flag` noch eine äußere Worker-Schleife
+    /// das Permit verliert (20 deterministische Runden).
+    #[tokio::test(start_paused = true)]
+    async fn b55c_stop_during_backoff_never_loses_wakeup() {
+        use contextra_ports::Vfs;
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+
+        for round in 0..20u64 {
+            let vfs = CrashVfs::new(CrashSeed(55_000 + round));
+            for d in ["/d", "/d/data", "/e"] {
+                vfs.create_dir_all(Path::new(d)).unwrap();
+            }
+            vfs.sync_dir(Path::new("/")).unwrap();
+            vfs.write_atomic(Path::new("/d/data/a.sst"), b"x").unwrap();
+            let io = StoreIo::new(Arc::new(vfs.clone()));
+            let pdl = Arc::new(
+                PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), 8)
+                    .await
+                    .unwrap(),
+            );
+            vfs.fail_sync(Path::new("/d/data"), 0, ErrKind::Io);
+            let _ = pdl
+                .remove_after_commit(&[PathBuf::from("/d/data/a.sst")])
+                .await;
+            assert!(pdl.has_outstanding().await);
+
+            let wake = pdl.notify_handle();
+            let stop = Arc::new(Notify::new());
+            let stop_flag = Arc::new(AtomicBool::new(false));
+            let pdl_w = Arc::clone(&pdl);
+            let stop_w = Arc::clone(&stop);
+            let flag_w = Arc::clone(&stop_flag);
+            let worker = tokio::spawn(async move {
+                loop {
+                    pdl_w
+                        .retry_until_drained_with_flag(&flag_w, &stop_w)
+                        .await
+                        .unwrap();
+                    if flag_w.load(Ordering::Acquire) {
+                        return;
+                    }
+                    tokio::select! {
+                        () = wake.notified() => {}
+                        () = stop_w.notified() => return,
+                    }
+                }
+            });
+
+            // Worker in den Backoff-Sleep laufen lassen.
+            tokio::task::yield_now().await;
+            stop.notify_one();
+            tokio::time::timeout(std::time::Duration::from_secs(1), worker)
+                .await
+                .expect("Worker darf nach stop während Backoff nicht hängen")
+                .unwrap();
+            assert!(stop_flag.load(Ordering::Acquire));
+        }
     }
 }

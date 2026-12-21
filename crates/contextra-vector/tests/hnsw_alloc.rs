@@ -1,42 +1,19 @@
-#![allow(unsafe_code)]
 #![allow(clippy::unwrap_used, clippy::cast_precision_loss)]
 //! `VEC-WP-23`: Der HNSW-Suchpfad (inkl. ACORN und Tail-Union) allokiert im
 //! eingeschwungenen Zustand nicht.
 //!
 //! Eigenes Test-Binary mit genau einem Test: der Zähler ist prozessweit.
 
+use contextra_sys::counting_alloc::CountingAlloc;
 use contextra_vector::types::{ChunkSlot, DistanceMetric};
 use contextra_vector::{RoaringBitmap, SearchRequest, SearchScratch, VectorConfig, VectorWriter};
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-struct CountingAllocator;
-
-static ALLOC_COUNT: AtomicU64 = AtomicU64::new(0);
-
-// SAFETY: `CountingAllocator` implements `GlobalAlloc` by delegating directly to `std::alloc::System`.
-// Invariants & Safety Proof:
-// 1. Thread Safety: Atomic counter increments (`ALLOC_COUNT`) use relaxed atomic operations, preserving `Sync` safety.
-// 2. Memory Safety: All heap allocations and deallocations are forwarded unchanged to `std::alloc::System`.
-// 3. Trait Contract: `alloc` and `dealloc` obey all layout and pointer invariants required by the `GlobalAlloc` contract.
-unsafe impl GlobalAlloc for CountingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: `layout` is guaranteed valid by caller of `GlobalAlloc::alloc`.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` and `layout` are guaranteed valid by caller of `GlobalAlloc::dealloc`.
-        unsafe { System.dealloc(ptr, layout) };
-    }
-}
+use std::alloc::System;
 
 #[global_allocator]
-static A: CountingAllocator = CountingAllocator;
+static A: CountingAlloc<System> = CountingAlloc::new(System);
 
 fn alloc_count() -> u64 {
-    ALLOC_COUNT.load(Ordering::Relaxed)
+    A.snapshot().allocs
 }
 
 #[test]

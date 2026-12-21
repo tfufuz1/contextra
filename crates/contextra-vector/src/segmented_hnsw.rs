@@ -183,15 +183,33 @@ impl ImmutableHnswSegment {
     }
 
     /// Nummeriert die Slot-Zuordnungen des Segments in-place um (O(n), keine Distanzberechnung, `V-01`).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "wird für exklusiven Generationswechsel ohne Rebuild genutzt (V-01)"
-        )
-    )]
+    ///
+    /// Wird intern von [`Self::remapped`] auf einer unabhängigen Kopie genutzt,
+    /// damit geteilte `Arc`-Segmente niemals unter `&self` mutiert werden.
     pub(crate) fn remap_slots(&self, old_to_new: &[u32]) -> Result<()> {
         self.index.remap_slots(old_to_new)
+    }
+
+    /// Erzeugt ein neues, unabhängiges Segment mit umgeschlüsselten Slots (`B-359`).
+    ///
+    /// Geteilte `Arc`-Instanzen bleiben unverändert; entfernte Slots (`u32::MAX`)
+    /// werden in der neuen Kopie über `remap_slots` mit `Zeroize` überschrieben.
+    pub(crate) fn remapped(&self, old_to_new: &[u32]) -> Result<Self> {
+        let cloned_index = self.index.deep_clone()?;
+        let cloned = Self {
+            index: cloned_index,
+            len: 0,
+            slot_min: 0,
+            slot_max: 0,
+        };
+        cloned.remap_slots(old_to_new)?;
+        let (len, slot_min, slot_max) = cloned.index.active_slot_bounds();
+        Ok(Self {
+            index: cloned.index,
+            len,
+            slot_min,
+            slot_max,
+        })
     }
 }
 
@@ -221,6 +239,27 @@ impl VectorViewSnapshot {
         self.segments
             .iter()
             .fold(self.flat_tail.len(), |acc, s| acc.saturating_add(s.len))
+    }
+
+    /// Erzeugt eine neue, unabhängige Gesamtsicht mit umgeschlüsselten Slots (`B-359`).
+    ///
+    /// Geteilte `Arc`-Segmente werden nicht mutiert; entfernte Slots (`u32::MAX`)
+    /// werden in den neuen Segmentkopien mit `Zeroize` überschrieben und im Tail entfernt.
+    pub(crate) fn remapped(&self, old_to_new: &[u32]) -> Result<Self> {
+        let mut segments = Vec::with_capacity(self.segments.len());
+        for seg in &self.segments {
+            let mapped = seg.remapped(old_to_new)?;
+            if mapped.len > 0 {
+                segments.push(Arc::new(mapped));
+            }
+        }
+        let flat_tail = self.flat_tail.remapped(old_to_new)?;
+        Ok(Self {
+            segments,
+            flat_tail,
+            metric: self.metric,
+            generation: self.generation.saturating_add(1),
+        })
     }
 
     /// Durchsucht alle Segmente + SQ8-Flat-Tail mit kooperativem Abbruch (`DEADLINE_CHECK_STRIDE = 64`)
@@ -334,6 +373,18 @@ impl SegmentedHnswCell {
     pub(crate) fn load(&self) -> Arc<VectorViewSnapshot> {
         Arc::clone(&self.current.read())
     }
+
+    /// Erzeugt eine neue, unabhängige Zelle mit umgeschlüsselten Slots (`B-359`, `rekey_view`).
+    ///
+    /// Die Quellsicht bleibt vollständig unverändert; gleichzeitige Leser sehen
+    /// weiterhin ausschließlich den alten Stand.
+    pub(crate) fn remapped(&self, old_to_new: &[u32]) -> Result<Self> {
+        let src = self.load();
+        let next = src.remapped(old_to_new)?;
+        Ok(Self {
+            current: RwLock::new(Arc::new(next)),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -426,6 +477,119 @@ mod tests {
         // Synthetischer Cluster-0-Test: mindestens 8/10 Treffer stammen aus Cluster 0.
         let c0 = hits.iter().filter(|(s, _)| s.0 % 4 == 0).count();
         assert!(c0 >= 8, "cluster-0 purity zu niedrig: {c0}/10");
+
+        done.store(true, Ordering::Relaxed);
+        reader.join().unwrap();
+    }
+
+    #[test]
+    fn remapped_bitgleich_nicht_mutierend_und_concurrent_sicher() {
+        let dim = 32usize;
+        let seg_entries: Vec<_> = (0..48u32)
+            .map(|i| (ChunkSlot(i), cluster_vec((i % 4) as usize, i as usize, dim)))
+            .collect();
+        let seg = Arc::new(
+            ImmutableHnswSegment::build(dim, DistanceMetric::Cosine, 1234, &seg_entries).unwrap(),
+        );
+        let mut tail = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
+        for i in 48..64u32 {
+            tail.insert(
+                ChunkSlot(i),
+                &cluster_vec((i % 4) as usize, i as usize, dim),
+            )
+            .unwrap();
+        }
+        let cell = Arc::new(SegmentedHnswCell::new(dim, DistanceMetric::Cosine).unwrap());
+        cell.publish(VectorViewSnapshot {
+            segments: vec![seg],
+            flat_tail: tail,
+            metric: DistanceMetric::Cosine,
+            generation: 1,
+        });
+
+        let query = cluster_vec(0, 777, dim);
+        let allowed_all: RoaringBitmap = (0..64u32).collect();
+        let (before_hits, _) = cell
+            .load()
+            .search(&query, 10, 64, &allowed_all, None, None)
+            .unwrap();
+        assert_eq!(before_hits.len(), 10);
+
+        // Slot 0 (Segment) und Slot 52 (Tail) entfernen; alle anderen um +100 verschieben.
+        let removed_seg = 0u32;
+        let removed_tail = 52u32;
+        let mut map = vec![u32::MAX; 64];
+        for (old, dst) in map.iter_mut().enumerate() {
+            let old_u32 = old as u32;
+            if old_u32 != removed_seg && old_u32 != removed_tail {
+                *dst = old_u32 + 100;
+            }
+        }
+
+        // Gleichzeitiger Leser auf der alten Sicht darf keinerlei Remap-Auswirkungen sehen.
+        let done = Arc::new(AtomicBool::new(false));
+        let reader_cell = Arc::clone(&cell);
+        let reader_done = Arc::clone(&done);
+        let reader_q = query.clone();
+        let reader_allowed = allowed_all.clone();
+        let reader_expected = before_hits.clone();
+        let reader = thread::spawn(move || {
+            while !reader_done.load(Ordering::Relaxed) {
+                let snap = reader_cell.load();
+                let (got, _) = snap
+                    .search(&reader_q, 10, 64, &reader_allowed, None, None)
+                    .unwrap();
+                assert_eq!(got, reader_expected, "alte Sicht wurde mutiert!");
+                assert_eq!(snap.total_len(), 64);
+            }
+        });
+
+        let remapped_cell = cell.remapped(&map).unwrap();
+        let new_snap = remapped_cell.load();
+        assert_eq!(new_snap.total_len(), 62);
+
+        // Alle neuen Slots + alte entfernte Slots erlauben, um sicherzustellen, dass
+        // entfernte Slots nirgends mehr auftauchen.
+        let mut allowed_new: RoaringBitmap = (100..164u32).collect();
+        allowed_new.insert(removed_seg);
+        allowed_new.insert(removed_tail);
+        let (after_hits, _) = new_snap
+            .search(&query, 10, 64, &allowed_new, None, None)
+            .unwrap();
+        assert!(
+            after_hits
+                .iter()
+                .all(|(s, _)| s.0 != removed_seg && s.0 != removed_tail && s.0 >= 100),
+            "entfernte oder alte Slots in remapped gefunden: {after_hits:?}"
+        );
+
+        // Reines Umbenennen (ohne Löschung) muss bis auf die Slot-Abbildung bit-identisch sein.
+        let shift_only: Vec<u32> = (0..64u32).map(|i| i + 200).collect();
+        let shifted_cell = cell.remapped(&shift_only).unwrap();
+        let allowed_shifted: RoaringBitmap = (200..264u32).collect();
+        let (shifted_hits, _) = shifted_cell
+            .load()
+            .search(&query, 10, 64, &allowed_shifted, None, None)
+            .unwrap();
+        let expected_shifted: Vec<(ChunkSlot, u32)> = before_hits
+            .iter()
+            .map(|(s, d)| (ChunkSlot(s.0 + 200), d.to_bits()))
+            .collect();
+        let actual_shifted: Vec<(ChunkSlot, u32)> = shifted_hits
+            .iter()
+            .map(|(s, d)| (*s, d.to_bits()))
+            .collect();
+        assert_eq!(
+            actual_shifted, expected_shifted,
+            "Suchergebnisse nach remapped nicht bit-identisch bis auf Slot-Abbildung"
+        );
+
+        // Quellsicht bleibt unverändert.
+        let (after_src_hits, _) = cell
+            .load()
+            .search(&query, 10, 64, &allowed_all, None, None)
+            .unwrap();
+        assert_eq!(after_src_hits, before_hits);
 
         done.store(true, Ordering::Relaxed);
         reader.join().unwrap();
