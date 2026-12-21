@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-405` | P2 | Textindex über den Port `IndexCache` speichern und blockweise lesen, sodass `Micro` ohne Postings im RAM auskommt. Suche unter `search_stoppable` unverändert. | `B-152` | `D-207` | Soll |
+| `B-405` | P2 | Textindex auf synchrone Ports (`IndexCache` + `KvRead`, `Single-Truth-8R` Phase 3 `C5.4`, `D-211`) umstellen und blockweise lesen (`Micro` ohne Postings im RAM); `futures = "0.3"` und alle 209 `async fn` vollständig entfernen. Suche unter `search_stoppable` unverändert. | `B-152` | `D-207`, `D-211` | Soll |
 
 ## Spezifikationen
 

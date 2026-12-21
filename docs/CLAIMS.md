@@ -7,7 +7,7 @@ Evidenzklassen wie im Repository: **V** verifiziert · **S** statisch geprüft �
 
 | Claim-ID | Aussage | Evidenz-ID | Klasse | Ablaufdatum |
 | --- | --- | --- | --- | --- |
-| `C-01` | Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`). | `B-539`, `D-207`, `target/reports/storebench-acks/r.md` | V | 2027-03-05 |
+| `C-01` | Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`, Zielarchitektur `O7 Single-Truth-8R` nach `D-211`). | `B-539`, `D-207`, `D-211`, `target/reports/storebench-acks/r.md` | V | 2027-03-05 |
 | `C-02` | Öffentliche Fassade `Contextra` ist per Architektur-Gate `I-FAS-2` auf höchstens 20 öffentliche Methoden begrenzt. | `tests/arch/tests/fassade.rs` (`fas2_contextra_hoechstens_20_pub_fn`) | V | 2027-06-30 |
 | `C-03` | Der Stdio-MCP-Server registriert 14 Tools in drei Rechte-Stufen. | `crates/contextra-mcp/src/tests.rs` (`EXPECTED_TOOLS`) | S | 2027-06-30 |
 | `C-04` | Dauerhaftigkeit, Öffnungszeit und RSS bei 100.000 Dokumenten sind am HEAD nicht als Gate verifiziert (Abnahme `B-539` / `AB-4`). | `D-207 §5.1`, `B-539`, `B-1072` | U | 2027-03-05 |

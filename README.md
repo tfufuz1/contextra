@@ -5,7 +5,7 @@
 
 ---
 
-> **Projektstand (Stand 2026-12-20):** CONTEXTRA befindet sich in aktiver Entwicklung vor Version 1.0. Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`). <!-- claim:C-01 --> Die verbindliche Master-Spezifikation steht in [`docs/SPEC.md`](docs/SPEC.md), das Entscheidungsregister in [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md), externe Aussagen und Kennzahlen in [`docs/CLAIMS.md`](docs/CLAIMS.md), die priorisierte Arbeitsliste in [`BACKLOG.md`](BACKLOG.md) und die automatisch generierte Crate-Karte in [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md). Nachfolgend wird strikt zwischen **Ist-Stand im Code** und **Soll / Ziel (1.0 / 1.1 / 1.2)** getrennt.
+> **Projektstand (Stand 2026-12-21):** CONTEXTRA befindet sich in aktiver Entwicklung vor Version 1.0. Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`). <!-- claim:C-01 --> Verbindliche 1.0-Speicherkern-Entscheidung ist **`O7 — Single-Truth-8R`** ([`D-211`](docs/entscheidungen/D-211-single-truth-8r-architekturentscheid.md), [`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md)). Die verbindliche Master-Spezifikation steht in [`docs/SPEC.md`](docs/SPEC.md), das Entscheidungsregister in [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md), externe Aussagen und Kennzahlen in [`docs/CLAIMS.md`](docs/CLAIMS.md), die priorisierte Arbeitsliste in [`BACKLOG.md`](BACKLOG.md) und die automatisch generierte Crate-Karte in [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md). Nachfolgend wird strikt zwischen **Ist-Stand im Code** und **Soll / Ziel (1.0 / 1.1 / 1.2)** getrennt.
 
 ---
 
@@ -19,7 +19,7 @@ Kernmerkmale:
 - **Vollständig lokal & offline (`INV-EGRESS-1`):** Keine Cloud-Pflicht, kein offener Netzwerk-Port im Kern.
 - **Deutsche & mehrsprachige Volltextsuche (`contextra-text`):** BM25 + Block-Max-WAND + `search_stoppable` mit deutschem Analyzer (`ß`→`ss`, Umlaute, Komposita-Zerlegung) und optionalem Feature `domain-vocabs`.
 - **Vektorsuche (`contextra-vector`, `contextra-simd`, `contextra-infer-http`):** Flat/SQ8, HNSW und ACORN; lokale Embeddings (z. B. Ollama) optional, ohne Embedder arbeitet BM25-only degradiert weiter.
-- **Gegen Prozessabsturz und Fehlerinjektion geprüfte Persistenz (`contextra-store`):** Eigener Speicher mit atomaren Commits und Fehlerinjektions-Tests (`C-01`, `C-06`). **Ist:** LSM mit `MFW5`-WAL und `CSG2`-Segmenten (`STORE_FORMAT = 8`). **Als Nächstes:** vollständige Abnahme dieses Kerns; davon hängt ab, ob er gehärtet oder neu gebaut wird ([`D-207`](docs/entscheidungen/D-207-store-kern.md)).
+- **Gegen Prozessabsturz und Fehlerinjektion geprüfte Persistenz (`contextra-store`):** Eigener Speicher mit atomaren Commits und Fehlerinjektions-Tests (`C-01`, `C-06`). **Ist:** LSM mit `MFW5`-WAL, `SSTable V5` und `CSG2`-Segmenten (`STORE_FORMAT = 8`). **Ziel 1.0 (`D-211` `Single-Truth-8R`):** Reduktion auf `MFW5`-WAL + `SSTable V5` + `MANIFEST` v3 als einzige Wahrheit ohne `CSG2`/`ACT7`, Lethe/FADE-Compaction, ersetzbare `IndexCache`-Dateien (`Z-9`) und synchroner `0-tokio`-Kern; anschließend revidierte Abnahme `B-539` ([`D-207`](docs/entscheidungen/D-207-store-kern.md) §1.5, [`D-211`](docs/entscheidungen/D-211-single-truth-8r-architekturentscheid.md)).
 - **Verifizierbares Löschen & EU-Compliance:** Physische Entfernung aus aktiven Dateien im `data_dir`, `contextra verify-erased`, Subject-DEK-`CryptoShred` und Ed25519-`DeletionProof` (Soll 1.0) innerhalb einer klar dokumentierten Garantiegrenze.
 
 ---
@@ -30,7 +30,7 @@ Kernmerkmale:
 - **CLI-Binary (`contextra` aus `crates/contextra-cli`):** `ingest`, `search`, `delete`, `verify-erased`, `doctor`, `wal inspect`, `mcp`, `--help`, `--version`.
 - **Stdio-MCP-Server (`crates/contextra-mcp`):** 14 registrierte Tools in drei Rechte-Stufen (`C-03`; Standard: nur Lesen; `--allow-write`: Schreiben/Retire/Compact; `--allow-erase` + `confirm: true`: physisches `contextra_erase`).
 - **Ingest (`crates/contextra-ingest`):** Einziger Chunker; `fmt-text` Default, Office-/E-Mail-Parser optional.
-- **Bekannte Grenzen des heutigen Speicherkerns:** Verhalten bei 100.000 Dokumenten (RSS, Öffnungszeit, `B-511`) ist am HEAD noch nicht als Gate verifiziert (`C-04`). Nach einem Absturz kann in seltenen Fällen das Öffnen fehlschlagen (`B-511`). Ob der Kern gehärtet oder neu gebaut wird, entscheidet die Abnahme `B-539` nach [`D-207`](docs/entscheidungen/D-207-store-kern.md) (`C-01`).
+- **Bekannte Grenzen des heutigen Speicherkerns:** Verhalten bei 100.000 Dokumenten (RSS, Öffnungszeit, `B-511`) ist am HEAD noch nicht als Gate verifiziert (`C-04`). Nach einem Absturz kann in seltenen Fällen das Öffnen fehlschlagen (`B-511`). Die Ursache (`CSG2`/`ACT7`-Doppelpersistenz) wird mit **`O7 — Single-Truth-8R`** (`D-211`) entfernt und über die revidierte Abnahme `B-539` ([`D-207`](docs/entscheidungen/D-207-store-kern.md) §1.5) verifiziert (`C-01`).
 - **Vorbereitete Physical-AI-Bausteine im Workspace:** `DeploymentProfile`, `SearchBudget`, `DegradedSignal`, `DecayFunction`, `DetMap` (`contextra-types`), `BootClock`/`DeadlineTimer` (`contextra-ports`/`contextra-sys`), `ACORN`/`SQ8` (`contextra-vector`), `search_stoppable` (`contextra-text`). (`contextra-graph`, `contextra-adapt` und `contextra-checkpoint` wurden per Tag `archive/graph-adapt-checkpoint-20261221` archiviert und aus dem Workspace entfernt.)
 
 ### Schnellstart (Build & Tests)
@@ -55,7 +55,7 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 
 ## Zielbild (Soll / Ziel, `SPEC §2.4` & `D-195`)
 
-- **Release 1.0 (Verified Core & Compliance Bridge — Gate A):** Speicherkern nach bestandener Abnahme, gehärtet oder neu gebaut (`D-207`), samt `O_DIRECT` + S3-FIFO (`D-196`), `INV-ENOSPC-1` + CoW-FS-Sperre und kaltem Neuladen nach Sync-Fehlern, SQ8-in-RAM + `f32`-Nachbewertung aus dem Log + ARM64-NEON-`u8` (`D-201`), Pre-Scope-Retrieval + SQ8-Crossover + Rohfeature-Kalibrierung (`D-202`), Subject-DEK-`CryptoShred` + Ed25519-`DeletionProof` + PII-freies Audit-Log + `RetentionClass`/`LegalHold` + HPKE-Export + CRA-SBOM (`D-203`).
+- **Release 1.0 (Verified Core & Compliance Bridge — Gate A):** Synchroner `0-tokio`-Speicherkern **`Single-Truth-8R`** (`D-211`, `D-207 §1.5`), samt `O_DIRECT` + S3-FIFO (`D-196`, Laufzeit-Kernel-Detection für Linux 5.15/6.8+), `INV-ENOSPC-1` + CoW-FS-Sperre und kaltem Neuladen nach Sync-Fehlern, SQ8-in-RAM + `f32`-Nachbewertung direkt aus `SSTable V5` + ARM64-NEON-`u8` (`D-201`), Pre-Scope-Retrieval + SQ8-Crossover (`D-202`), Subject-DEK-`CryptoShred` (`keys/subjects.kdb`) + Lethe/FADE-Compaction + Ed25519-`DeletionProof` v4 + PII-freies Audit-Log + `RetentionClass`/`LegalHold` + HPKE-Export + `mlock`-Vault + CRA-SBOM (`D-203`).
 - **Release 1.1 (Physical-AI-Profil, C-ABI, Weltmodell & Kognition — Gate B):** `search_within`/`recall_within` (L1/L2), `try_observe` (P0–P3 + P0-Coalescing), `(boot_epoch, CLOCK_BOOTTIME)` + `TimeIndex`, `erase_source`, `RetentionPin`, Profil `Micro`, gehärtete C-ABI (`contextra-ffi`) + externe ROS-2-Brücke (Actions), vertikale `_ctx.relations`/Graph-Verschmelzung (Basis `contextra-graph` archiviert unter Tag `archive/graph-adapt-checkpoint-20261221`), Clean-Room-Habituation, korrigierter `StepFloor`, Konsolidierung Stufe 1 (mit Art.-17-Kaskade), `ClmScratchpad`, Sicherungen nach `E-9`.
 - **Release 1.2 (Schatten-Adaptivität & Großskalierung — Gate C):** `contextra-adapt` (aktuell archiviert unter Tag `archive/graph-adapt-checkpoint-20261221`; Velocity-PI, JSD-CUSUM + Catoni-CUSUM, Cholesky-Discounted-LinUCB, FC-TS, IPS, Replicator — zwingend im Schattenmodus), DiskANN, RaBitQ, Konsolidierung Stufe 2 + GASP, `contextra-py`.
 - **Lizenz vor 1.0 (`B-30`):** Geplante Umstellung auf Dual-Licensing (**AGPLv3 + kommerzielle OEM-Lizenz** + Startup-/Pilot-Evaluierungslizenz, `D-172`, `D-195`). Aktuell deklariert `Cargo.toml` noch `MIT OR Apache-2.0`.
@@ -66,11 +66,13 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 
 | Datei | Zweck |
 | --- | --- |
-| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v10.1 — Unified Dual-Purpose Core) |
+| [`docs/SPEC.md`](docs/SPEC.md) | Einzige Master-Spezifikation (v10.2 — Unified Dual-Purpose Core) |
+| [`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md) | Technische Implementierungsspezifikation für `O7 — Single-Truth-8R` (Release 1.0) |
 | [`BACKLOG.md`](BACKLOG.md) | Regeln und Verträge über mehrere Crates; offene Arbeit steht je Crate in dessen `BACKLOG.md` |
 | [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md) | Automatisch generierte Crate-, Abhängigkeits- und Feature-Karte |
-| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister Rev. 24 (`D-180` bis `D-210`, ältere Kennungen als Verzeichnis) |
-| [`D-207`](docs/entscheidungen/D-207-store-kern.md) | Speicherkern: Abnahme des heutigen Kerns, Entscheidungsregel, Zielentwurf des neuen Kerns |
+| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister Rev. 25 (`D-180` bis `D-211`, ältere Kennungen als Verzeichnis) |
+| [`D-211`](docs/entscheidungen/D-211-single-truth-8r-architekturentscheid.md) | Finaler Speicherkern-Entscheid `O7 — Single-Truth-8R`, VoI-Stufenpfad & dreistufige Eskalation |
+| [`D-207`](docs/entscheidungen/D-207-store-kern.md) | Revidierte Abnahmeregeln (§1.5) und Zielentwurf des bedingten Fallbacks Format 9S |
 | [`docs/research/INDEX.md`](docs/research/INDEX.md) | Verzeichnis der Recherchen (informativ) |
 | [`CLAUDE.md`](CLAUDE.md) | Arbeits- und Code-Regeln für Entwicklung und LLM-Sessions |
 | [`tools/README.md`](tools/README.md) | Leitfaden für Benchmarks, Gates und Audit-Skripte |

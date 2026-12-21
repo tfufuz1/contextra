@@ -1,6 +1,6 @@
 # Contextra — Offene Code-Befunde, Architekturlücken & Benchmark-Stand
 
-**Stand:** 2026-12-21 · **Code-Referenz:** `main` (`4ae26bae6`, 19 Workspace-Crates) · **Store-Format:** `STORE_FORMAT = 8`  
+**Stand:** 2026-12-21 · **Code-Referenz:** `main` (`82611d4e0`, 19 Workspace-Crates) · **Store-Format:** `STORE_FORMAT = 8` · **Verbindliche Zielarchitektur:** **`O7 — Single-Truth-8R`** ([`D-211`](entscheidungen/D-211-single-truth-8r-architekturentscheid.md), [`docs/SPEC-IMPL-8R.md`](SPEC-IMPL-8R.md))  
 **Ersetzt für den Ist-Stand die veralteten Dokumente:**
 - `docs/PROBLEM_DOSSIER.md` (Stand 2026-12-18)
 - `docs/Contextra_Speicherkern___Tiefenanalyse__Ursachenbeweis_und_Implementierungsarchitektur_für_Physical_AI_korrigiert.md` (Stand 2026-12-18)
@@ -57,9 +57,9 @@
   - `STORE_FORMAT = 8` (`crates/contextra-store/src/manifest/core.rs:28`, `contextra-store/src` ≈ 49.400 LoC, `tokio`-gekoppelt) persistiert Nutzdaten weiterhin doppelt: primäre SSTables (V5) **plus** abgeleitete `CSG2`-Segmente (`vec-*.csg`, `txt-*.csg`, `vis-*.csg`) **plus** `MANIFEST` und `ACT7`/`time_index`.
   - **Aktiver Code-Defekt (`B-511` / S-01-Schnittstelle):** `LsmStorage::open_full` (`crates/contextra-store/src/lsm/recovery.rs:747-792, 1265`) behandelt fehlende oder korrupte abgeleitete `CSG2`-Segmente inzwischen fail-soft, zählt sie in `OpenReport::derived_segments_degraded_total` und setzt `LsmStorage::derived_rebuild_needed() == true` (`crates/contextra-store/src/lsm/engine.rs:467`). **Die Engine fragt dieses Flag jedoch nirgends ab** (`rg derived_rebuild_needed crates/contextra-engine` liefert 0 Treffer): `load_records` (`crates/contextra-engine/src/engine.rs:575-640`) übernimmt blind `view.vis` aus dem degradierten `restore()`-Zustand. Ist ein `vis-*.csg` nach WAL-Truncation beschädigt oder fehlend, bleibt die Sichtbarkeits-Bitmap leer und Metadaten/Relationen/Text werden nicht aus den primären KV-Records rekonstruiert.
   - Die formale Store-Abnahme `B-539` (`AB-1`..`AB-6`, Entscheidung Härtung Format 8 vs. Neubau Format 9S) sowie der 100k-Durability-Soak (`AB-4`/`B-40`, Claims `C-01`, `C-04`) sind vollständig **Ungeprüft**.
-- **Zielkorrektur:**
-  1. Sofort: `Engine::open` / `load_records` muss `storage.derived_rebuild_needed()` prüfen und bei `true` alle abgeleiteten Indizes (`vis`, `vec`, `txt`, `meta`, `rel`) deterministisch aus dem primären KV-Scan neu aufbauen und `derived_segments_degraded_total` als strukturiertes Health-/Audit-Event melden.
-  2. Architekturentscheidung über `B-539` (`AB-1`..`AB-6`) schließen; bei Übergang auf Format 9S alle abgeleiteten `CSG2`-Dateien eliminieren und einen reinen Sync-Store-Kern ohne `tokio` herstellen.
+- **Zielkorrektur (`D-211`, `SPEC-IMPL-8R`):**
+  1. Phase 1 (`WS-1` `C1.4`): `Engine::open` / `load_records` prüft `storage.derived_rebuild_needed()` und baut `MandatorySync`-Sichten (`VisTable`, `MetadataIndex`, `RelationIndex`) synchron vor dem ersten Treffer aus einem einzelnen `BorrowingScan` neu auf (`Z-9`).
+  2. Phase 3 (`WS-4`/`WS-5`): Reduktion auf **`Single-Truth-8R`** (`MFW5`-WAL + `SSTable V5` + `MANIFEST` v3 als einzige Wahrheit, `CSG2`/`ACT7`/`use_mmap` entfernt, Lethe/FADE-Compaction, `0 tokio` im Store, `<= 30.000 Prod-LoC`), danach revidierte Abnahme `B-539` (`D-207 §1.5`). Format 9S bleibt ausschließlich bedingter Fallback (`O2`).
 
 #### F-02 · Write Amplification über R1-Ziel & fehlerhafte WA-Messmethodik (`P01`)
 - **Priorität:** P0 · **Backlog:** `B-1060`, `B-204`, `B-529` · **Evidenz:** Verifiziert (Lauf mit Swap-Warnung) / Statisch geprüft

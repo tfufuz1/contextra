@@ -30,9 +30,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Zu beachten (`D-203`).** Die Doku beschreibt `delete` als logisches Ausblenden (`Retired`) und `erase --stage purged` als physische Bereinigung. Sie darf nicht den Eindruck erwecken, `delete` entferne Daten vom Medium (`D-101`, Gate `K7`). Vor 1.0 wird der 0.x-Befehl `delete` zu `erase` vereinheitlicht — die README benennt den heutigen Stand und den geplanten Schnitt.
 - **Abgrenzung.** Kein zweiter Pflegeort für die Schnittstellenliste (`B-53`): Die README beschreibt den **Gebrauch**, die Signaturen bleiben bei `--help` und Rustdoc.
 
-### `B-39c`: `wal repair` (entfällt voraussichtlich)
+### `B-39c`: `wal repair`
 
-- Der Vertrag in der Wurzel-[`BACKLOG.md`](../../BACKLOG.md) hält fest: `B-39` gilt für den alten Kern und **entfällt mit Format 9** (der neue Kern hat keine `WalTailPolicy`). Vor Arbeitsbeginn ist deshalb die Entscheidung aus `D-207` Abschnitt 1.5 abzuwarten: Führt die Abnahme zum Neubau, wird dieser Eintrag ersatzlos gestrichen statt umgesetzt. Priorität P4 ist aus diesem Grund korrekt und wird nicht angehoben.
+- Gilt für das `MFW5`-WAL in `Single-Truth-8R` (`D-211`) und entfällt nur dann ersatzlos, wenn der bedingte Fallback `O2` (`Format 9S` ohne `WalTailPolicy`) greift. Priorität P4 bleibt unverändert.
 
 ## Wissen für Änderungen
 

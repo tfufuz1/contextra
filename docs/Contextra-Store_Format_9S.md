@@ -1,4 +1,6 @@
-# Contextra-Store Format 9S: Quellenbasierte Implementierungsspezifikation für Reduktion, Verschmelzung und Neuimplementierung
+# Contextra-Store Format 9S: Bedingter Fallback (`O2`) — Quellenbasierte Implementierungsspezifikation
+
+> **Status (2026-12-21, [`D-211`](entscheidungen/D-211-single-truth-8r-architekturentscheid.md)):** **Bedingter Fallback (`O2`), derzeit NICHT aktiv.** Die verbindliche 1.0-Zielarchitektur ist **`O7 — Single-Truth-8R`** (spezifiziert in [`docs/SPEC-IMPL-8R.md`](SPEC-IMPL-8R.md)). Dieses Dokument bleibt vollständig erhalten und wird **ausschließlich** dann aktiviert, wenn eine der harten Umkehrbedingungen aus `D-207 §1.5` / `D-211` eintritt (`EXP-1`-Block-WA `≥ 6,0×` UND `AB-6` FAIL; oder `≥ 2` strukturelle Defekte am eingefrorenen `Single-Truth-8R`-Prüfling unter LazyFS/`dm-log-writes`; oder Phase-3-Aufwand `> 10 PW`). Vor Eintritt einer Umkehrbedingung entsteht **kein** Format-9S-Code.
 
 ## 1. Executive Summary
 

@@ -30,8 +30,8 @@ Der Baustein besitzt im autarken Standalone-Betrieb null interne Abhängigkeiten
 
 ## Neuaufbau und Plattenformat
 
-- `TextTail::from_frozen` baut den RAM-Tail aus dekodierten `CSG2`-Postings neu auf, ohne den Rohtext zu analysieren (B-26). Die Segmente müssen zum aktuellen `ANALYZER_VERSION` passen.
-- Das Plattenlayout der Textschicht (`store_format = 7`) liegt in `src/wire.rs`. `format8` ist der versionierte Codec mit CRC-32 für den Format-8-Schnitt (`D-175`) und noch **nicht verdrahtet**. Im neuen Store-Kern wird der Textindex zur Cache-Datei über den Port `IndexCache` (**Soll**, `B-405`, `D-207`).
+- `TextTail::from_frozen` baut den RAM-Tail aus dekodierten Postings neu auf, ohne den Rohtext zu analysieren (`B-26`). Die Daten müssen zur aktuellen `ANALYZER_VERSION` (`3`) passen.
+- Im Zielbild **`Single-Truth-8R`** (`D-211`, [`docs/SPEC-IMPL-8R.md`](../../docs/SPEC-IMPL-8R.md)) wird der Textindex als ersetzbare Cache-Datei (`Kind 4`, `RankingAsync`) über den synchronen Port `IndexCache` gespeichert und `futures = "0.3"` vollständig aus `contextra-text` entfernt (**Soll**, `B-405`).
 
 ## Export & Standalone-Verifikation
 Der Crate kann mit dem Exporter-Tool vollständig isoliert exportiert und gebaut werden:

@@ -1,6 +1,6 @@
 # D-207 — Speicherkern: ein Log, ein Schlüsselindex, ein Publikationspunkt
 
-**Status:** Zielentwurf angenommen 2026-12-17, **Umsetzung bedingt**: Erst wird der heutige Kern abgenommen (Abschnitt 1.5, `B-539`), dann fällt die Wahl zwischen Härten und Neubau · **Store-Status (`C-01`):** Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`). · **Nachtrag 2026-12-20 (Implementierer-Spezifikation, Abweichungen §1 #3, #4, #9):** (1) `redb` wird nicht als Produktbackend in `storebench` ergänzt und bleibt Mikro-Vergleich auf KV-Ebene (`redb_comparative_bench`). (2) Alleinige Entscheidungsgrundlage für Härten vs. Neubau ist `D-207 §1.5`, nicht die `storebench`-Regel. (3) Gate G0 ist in G0a/G0b/G0c geteilt (LazyFS/`dm-log-writes` in `tools/checks/` sind Gerüste und erfordern Entwicklung). · **Ersetzt bei Neubau:** `D-182`, `D-184` (Stufen 3 und 4) · **Ändert:** `D-183`, `D-187`, `D-188`, `D-192`, `D-193`, `D-195`, `D-196`, `D-197`, `D-199`, `D-200`, `D-201`, `D-202`, `D-203` · **SPEC:** §2.5, §4, §5, §9, §10, Anhang A
+**Status:** Zielentwurf Format 9S (bedingter Fallback `O2`), **revidiert 2026-12-21 durch [`D-211`](D-211-single-truth-8r-architekturentscheid.md):** Verbindliche 1.0-Zielarchitektur ist **`O7 — Single-Truth-8R`** ([`docs/SPEC-IMPL-8R.md`](../SPEC-IMPL-8R.md)); Format 9S (Abschnitt 3) wird ausschließlich bei Eintritt einer Umkehrbedingung aus Abschnitt 1.5 gebaut · **Store-Status (`C-01`):** Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`). · **Ersetzt bei Neubau (`O2`):** `D-182`, `D-184` (Stufen 3 und 4) · **Ändert:** `D-183`, `D-187`, `D-188`, `D-192`, `D-193`, `D-195`, `D-196`, `D-197`, `D-199`, `D-200`, `D-201`, `D-202`, `D-203` · **SPEC:** §2.5, §4, §5, §9, §10, Anhang A
 
 **Kurzfassung.** Dieses Dokument legt fest, wie ein neuer Kern von `contextra-store` aussähe und wann er gebaut wird. Der heutige Kern wurde nach dem letzten großen Messlauf in 100 Commits umgebaut und in dieser Form nie vollständig geprüft. Deshalb entsteht vor der Abnahme kein neuer Kerncode. Der Zielentwurf: ein anfügendes Wert-Log als einzige Wahrheit, darüber ein kleiner Schlüsselindex mit Zeigern ins Log und genau ein Publikationspunkt (Superblock). Textindex, Vektorindex und Metadaten werden zu Cache-Dateien, die aus dem Log neu entstehen können. Damit entfallen doppelte Speicherung, doppelte Verdichtung und doppelte Löschung. Bei einem Neubau bleibt der heutige Kern bis zur Umschaltung in Welle 3 im Produkt; es gibt keinen Code in diesem Dokument, nur Verträge.
 
@@ -99,9 +99,9 @@ Die Recherchen vergeben Nummern doppelt. Dieses Dokument trennt:
 
 ## 1. Grundentscheidung E0
 
-### 1.1 Votum
+### 1.1 Votum (revidiert 2026-12-21 durch [`D-211`](D-211-single-truth-8r-architekturentscheid.md))
 
-**Gewählt: erst abnehmen, dann entscheiden.** Der Zielentwurf (Pfad B, Neubau innerhalb von `contextra-store`) steht und wird nicht weiter verfeinert. Ob er gebaut wird, entscheidet die Abnahme des heutigen Kerns nach 1.5. Eine frühere Fassung dieser Entscheidung hat den Neubau fest beschlossen. Sie stützte sich auf Messungen eines älteren Kerns und auf Abbruchpunkte, die zum Teil die Indizes statt den Kern messen.
+**Gewählte 1.0-Zielarchitektur: `O7 — Single-Truth-8R` mit VoI-gegatetem Stufenpfad (`D-211`, [`docs/SPEC-IMPL-8R.md`](../SPEC-IMPL-8R.md)).** Statt der früheren binären Alternative „unreduziertes Format 8 mit `CSG2` härten vs. sofortiger Vollneubau Format 9S“ wird Format 8 gezielt auf `MFW5`-WAL + `SSTable V5` + atomares `MANIFEST` v3 als alleinige Wahrheit reduziert (`CSG2`/`ACT7`/`use_mmap` entfernt, `0 tokio` im Store) und anschließend nach Abschnitt 1.5 abgenommen. Der nachfolgende Zielentwurf Format 9S (Abschnitt 3) bleibt als **bedingter Fallback `O2`** vollständig spezifiziert, falls eine Umkehrbedingung aus Abschnitt 1.5 eintritt.
 
 | Für den Neubau | Gegen den Neubau |
 | --- | --- |
@@ -174,36 +174,31 @@ Ergebnis rund 16.600 LoC statt 45.622 [H], also etwa 64 % weniger. In den 45.622
 **Übernommen aus dem Bestand:** OS-Insel `contextra-sys`, `S3FifoCacheBackend`, dreiwertiges `CommitOutcome`, Erkenntnis der Vorabnullung (2,11 ms statt 5,46 ms [V]), Lints, 10 Fuzzer, Loom-Gerüst, Differenztests gegen `redb`, Löschmatrix mit Markerdaten.
 **Gestrichen:** `txn/buffer.rs` und alle SSI-Methoden, `FrozenCollectionView` mit `Vec<f32>`, Scan-Rückgabe als Vektor, parallele Verdichtung von SSTables und `CSG2`, fester Bloom-Filter, `u64::MAX`-Sentinels, unsichere Vorgaben, direkte Abhängigkeiten `ahash`, `rand` und `tokio`.
 
-### 1.5 Abnahme des heutigen Kerns und Entscheidungsregel
+### 1.5 Dreistufige Abnahme und Entscheidungsregel (revidiert durch `D-211`)
 
-Alle Prüfungen laufen auf **einem** festgehaltenen Commit, mit Release-Binary, auf `ext4` mit nachgewiesenem `fsync`. Ändert eine Korrektur `contextra-store`, beginnen die betroffenen Prüfungen neu.
+**Vorbedingung (Phase 0 VoI):** Vor Abnahme oder Formatwechsel liegen valide, swap-freie (`MemorySwapMax=0`, `n ≥ 5`, sauberer Commit) Messungen für `M4`, `M7`, `EXP-1`/`EXP-2` (über `/sys/block/*/stat`, cgroup v2 `io.stat`, NVMe SMART / eMMC `EXT_CSD`) und `EXP-3` vor. Läufe mit Status `INVALID` sind für jede Entscheidung gesperrt.
+
+**Prüfling:** Abgenommen wird der auf **`Single-Truth-8R`** (`D-211`, [`docs/SPEC-IMPL-8R.md`](../SPEC-IMPL-8R.md)) reduzierte Speicherkern (`MFW5`-WAL + `SSTable V5` als alleinige Wahrheit, `CSG2`/`ACT7` und `use_mmap` entfernt, `IndexCache` mit `Z-9`-Trennung, `0 tokio` im Store, `keys/subjects.kdb` + Lethe/FADE-SST-Compaction).
 
 | Nr. | Prüfung | Bestanden, wenn |
 | --- | --- | --- |
-| AB-1 | Alle Store-Tests, Fault-Injection, Loom, `p6_full_*`; nebenläufige Tests 20-mal; jeder Fuzzer 1 h | 0 rot. Reine Latenzgrenzen zählen nicht als Korrektheit und wandern in die Benchmarks. |
-| AB-2 | ThreadSanitizer, AddressSanitizer und Miri für `contextra-store` (vollständig über **alle** Targets, kein Früh-Abbruch; ASan mit `ASAN_OPTIONS=detect_stack_use_after_return=1:quarantine_size_mb=16:detect_leaks=1` ohne RSS-Assertion; Miri auf `InMemoryVfs`-Partition `B-542`, `RealFs`-`fsync`-Tests via `#[cfg_attr(miri, ignore)]`) | 0 Befunde |
-| AB-3 | `SIGKILL` bei mindestens 10.000 Dokumenten während Flush und Zusammenführung, danach LazyFS mit ≥ 300 Zyklen | je ≥ 3.500 Bestätigungen, 0 verloren, 0 halbe Commits, 0 verweigerte Öffnungen |
-| AB-4 | 10 × 100.000 Dokumente (384 d): laden, hart beenden, öffnen, `doctor` | 10 von 10 ohne Befund, `B-511` tritt nicht auf |
-| AB-5 | Schreibverstärkung M1 auf NVMe und eMMC (inkl. Hardware-Experimente `EXP-1`/`EXP-2` nach `D-208`), gemessen über `/sys/block/*/stat`, cgroup v2 `io.stat` und SMART/EXT_CSD (nicht `/proc/self/io`), ein Dokument je Commit; mit 16 je Commit nur zur Information | < 6× ohne Sammeln |
-| AB-6 | Physisches Löschen eines Dokuments und einer Quelle bei 100.000 Dokumenten; Löschen bei vollem Datenträger | 0 Restbytes (beide Schreibweisen, mit Positivkontrolle); geschriebene Bytes ≤ 3× dem Schreibmuster des Zielformats [P] |
+| AB-1 | Alle Store-Tests, Fault-Injection, Loom/Shuttle, `p6_full_*`; nebenläufige Tests 20-mal; jeder Fuzzer 1 h | 0 rot. Reine Latenzgrenzen zählen nicht als Korrektheit und wandern in die Benchmarks. |
+| AB-2 | ThreadSanitizer, AddressSanitizer und Miri für `contextra-store` (**target-weise sequenziell** mit cgroup v2 `MemoryMax=6G` und `MemorySwapMax=0`, nie `ulimit -v`; ASan `quarantine_size_mb=16:detect_leaks=1` ohne RSS-Assertion; TSan `history_size=4:halt_on_error=1`; Miri ausschließlich auf `InMemoryVfs`-Partition `B-542`, `< 180 s`) | 0 Befunde |
+| AB-3 | `SIGKILL` bei mindestens 10.000 Dokumenten während Flush und Compaction, danach LazyFS (`≥ 300` Zyklen) sowie `dm-log-writes` (`--check fua`) und `dm-flakey` (`EIO` / `fsyncgate`) | je `≥ 3.500` Bestätigungen, 0 verloren, 0 halbe Commits, 0 verweigerte Öffnungen, `Poisoned` nach `EIO` |
+| AB-4 | 10 × 100.000 Dokumente (384 d): laden, hart beenden, öffnen, `doctor` | 10 von 10 ohne Befund |
+| AB-5 | Schreibverstärkung M1 (`EXP-1`/`EXP-2`) auf NVMe und eMMC über `/sys/block/*/stat`, cgroup v2 `io.stat` und SMART/EXT_CSD (nie `/proc/self/io`), `grp = 1` (2–3 KiB); `grp = 16` zur Information | `< 6,0×` ohne Sammeln (Ziel `≤ 3,5×`) |
+| AB-6 | Physisches Löschen (100 Erases @30k und @100k) inkl. 100 % vollem Loopback-`ext4` mit `RESERVE 20/72/264 MiB` | `0` Restbytes (2-stufiges `verify-erased` mit Positivkontrolle), 100 Erases @30k `≤ 5 s`, geschriebene Bytes `≤ 3×` Zielformat |
 
-**Struktureller Defekt** heißt: bestätigter Verlust, verweigertes Öffnen oder übrig gebliebene gelöschte Daten, deren Ursache im Zusammenspiel von Manifest, SSTables, `CSG2` und `pending-delete.list` liegt.
+**Zählregel (struktureller Defekt):** Ein struktureller Defekt ist ein bestätigter Datenverlust, ein verweigertes Öffnen oder ein `verify-erased`-Restfund aus dem Zusammenspiel von WAL, SSTable, Manifest und Dateilöschung **während** der eingefrorenen Abnahme `AB-1` bis `AB-4` (Vorab-Fixes vor dem Einfrieren zählen prozessual nicht mit; die architektonische Konsequenz aus den historischen `B-511`-`CSG2`-Defekten wird vorab durch Entfernung von `CSG2` vollzogen).
 
 | Ergebnis | Entscheidung |
 | --- | --- |
-| AB-1 bis AB-4 bestanden, höchstens eine der Prüfungen AB-5 und AB-6 verfehlt | **Härten (F1).** Release 1.0 erscheint mit dem heutigen Kern. Abschnitt 3 bleibt Entwurf und wird vor 1.2 neu bewertet. |
-| Ein struktureller Defekt in AB-1 bis AB-4 | Einmal beheben, Abnahme wiederholen. Ein **zweiter** struktureller Defekt, gleich welcher Ursache, führt zum **Neubau**. |
-| AB-5 **und** AB-6 verfehlt | **Neubau**: Dann ist die doppelte Ablage selbst das Problem. |
-| Örtlicher Defekt (Decoder, Grenze, einzelne Sperre) | Beheben, betroffene Prüfung wiederholen. Kein Argument für den Neubau. |
+| `AB-1` bis `AB-4` bestanden (max. ein einmalig behobener struktureller Defekt), `AB-5` (`< 6,0×`) **und** `AB-6` bestanden | **`Single-Truth-8R` für Release 1.0 freigeben.** Abschnitt 3 (`Format 9S`) bleibt bedingter Entwurf. |
+| `AB-1` bis `AB-4` und `AB-6` bestanden, jedoch `AB-5` verfehlt (`Block-WA ≥ 6,0×` bei `grp = 1`) | **Inkrementelle Value-Separation (`Blob-V6`):** Auslagerung von Werten `≥ 1.024 B` in `.ctxb`-Blob-Segmente ohne Format-9S-Neubau (`docs/SPEC-IMPL-8R.md §11.2`, Stop-Loss `≤ 9 PW`). |
+| Ein **zweiter** struktureller Defekt in `AB-1` bis `AB-4` am eingefrorenen `Single-Truth-8R`-Prüfling **oder** gemeinsames Scheitern von `AB-5` **und** `AB-6` **oder** Überschreiten des Phase-3-Aufwandsbudgets (`> 10 PW`) | **Bedingter Fallback `O2` (`Format 9S` / `kern9`):** Neubau nach Abschnitt 3 in Wellen 0–3. |
 
-Die Schwelle 6× galt schon vor der ersten Messung und wird nicht nachträglich verschoben. Die 17.12.-Baseline (`38,8×` in `/proc/self/io`) war ein Linux-Large-Folio-Artefakt (`D-208`); bereinigt liegt Format 8 bei `grp = 1` voraussichtlich bei ~6,0–6,1× (reale Blockgeräte-WA noch per `EXP-1`/`EXP-2` zu messen); dann entscheidet AB-6. RAM (M4) und Öffnungszeit (M7) entscheiden nicht mehr über den Kern. Sie steuern die Arbeit an den Indizes, die auf beiden Wegen nötig ist.
-
-**Erwartung nach heutiger Beweislage [H]:** offen, mit Neigung zum Härten für 1.0 (`redb`-Hybrid `H1` ist durch `redb_comparative_bench` — Contextra 1,34× schneller — endgültig verworfen; `F2` bleibt schlafender Notfall-Fallback, `D-208` §2). Am wenigsten ist über AB-2 (Vollabdeckung), AB-4 und AB-6 bekannt.
-
-- **F1 (Härten), Umfang:** Manifest atomar neu schreiben mit Dateidigest, `DurableFileWitness`, Segmente auch mit Log-Rest laden, Blockscan ohne Sammelgrenze, Dateigrößen-Kappe, kaltes Neuladen nach Poison.
-- **F2 (nur falls bei Pfad B der neue Schlüsselindex `kern9`-Welle 1 nicht besteht oder F1 in denselben Gates scheitert):** Wert-Log bleibt, `redb` speichert nur 48-Byte-Hash-Zeiger (kein Zielentwurf, `D-208` §2.1).
-
-**Stop-Loss:** Welle 1 endet ohne Verlängerung, wenn der Kern 9.000 neue LoC überschreitet oder ihr Gate nach drei Korrekturrunden noch rot ist.
+- **F2 (Notfall-Fallback):** Bleibt ausschließlich schlafender Notfall-Fallback, falls sowohl `O7` als auch der `O2`-Schlüsselindex scheitern (`D-208 §2.1`). Hinweis `K-01`: `redb 5.0.1` erfordert MSRV `1.90` — bei etwaiger Aktivierung von `F2` entweder `redb 2.6.x` (Rust-`1.89.0`-kompatibel) pinnen oder Toolchain-Upgrade `≥ 1.90.0` explizit beschließen.
+- **Stop-Loss (`O2` Welle 1):** Endet ohne Verlängerung bei `> 9.000` neuen **Produktions**-LoC (ohne Tests/Harness) oder rotem Verifikations-Gate nach drei Korrekturrunden.
 
 ---
 
@@ -217,7 +212,7 @@ Die Schwelle 6× galt schon vor der ersten Messung und wird nicht nachträglich 
 | **E1** Index-Persistenz | Index-Dateien sind ein Cache. Fehlt eine oder passt ihr Digest nicht, öffnet der Store trotzdem; die Schicht wird aus dem Log neu gebaut. | Ein defekter Sekundärindex darf keinen Zugriff auf intakte Daten verhindern. Nachspielen ab dem Stand der Datei ersetzt die Alles-oder-nichts-Bedingung `artifacts_seq == applied_seq`. | Gemeinsame Wurzel über alle Dateien: genau dieses Muster erzeugt heute C1 und `B-511`. | A3, `B-43d`, `B-511`, `B-517`, F30, F31, N04, N05 | M7 zeigt: Neuaufbau bei 100.000 Chunks > 30 s auf R2. Dann wird der Textindex zusätzlich im vorletzten Stand gehalten. |
 | **E4** Publikation | `store.sb` mit zwei 4-KiB-Plätzen, zeigt auf `ckpt-<id>.cckp`. Kein Manifest, kein `rename`. | Dateien tragen einmalige Namen und sind unsichtbar, bis der Superblock auf sie zeigt. Ein Schreibvorgang von 4 KiB schaltet den gesamten Stand um. | `SBK2` mit Manifest-Log: ein zweites Log mit eigener Tail-Frage. | C1, F16, F17, F20, SW-01, SW-02, N05 | M2 findet einen Verlust, der auf den Platzwechsel zurückgeht. Dann drei Plätze. |
 | **E5** Log-Format | Variable Frames mit BLAKE3-128-Kette, ein Frame je Commit, Gruppe endet an einer 4-KiB-Grenze. Segmente 2/8/32 MiB, vorab genullt, **nie wiederverwendet**. Werte ≤ 128 Byte ohne Personenbezug liegen direkt im Schlüsselindex. | Bestätigte Seiten werden nie überschrieben. Die Kette deckt Abriss und fremde Segmente mit einem Verfahren ab. Wiederverwendung spart genau das Nullen, das die Byteprüfung nach einer Löschung ohnehin verlangt. | Feste 4-KiB-Verschlüsselungsblöcke: große Records zerfallen in Teile, kleine zahlen den vollen Block doppelt. Recycling: alte Bytes überleben eine Löschung. | C1, F16, F17, F18, `B-515`, SW-11 | M1: Vorabnullung kostet > 40 % der Gesamtschreibmenge und `fallocate` ist ≤ 1,5× langsamer. Dann Vorabnullung nur in `Standard`. |
-| **E3** Lesen und Schreiben | Versiegelte Dateien per `O_DIRECT` über S3-FIFO (128-B-`CachePadded`-Shards) + `RWF_DONTCACHE` für Streaming/Compaction. Aktives Log strikt `4-KiB`-ausgerichtet (`INV-LOG-1`): entweder gepuffert (`pwrite` + `fdatasync`, `POSIX_FADV_DONTNEED` nach Versiegelung) oder `O_DIRECT | pwritev2(RWF_DSYNC)` (dann Lesen aktiver Segmente nur aus Commit-Puffer oder `O_DIRECT`) — entschieden durch `EXP-1`/`EXP-2`/`M5` (`D-208`). `mmap` gibt es nicht, auch nicht als Schalter. | Auf dem Jetson verdrängt der Page Cache GPU-Speicher (53–55 GiB beobachtet [R]). Das aktive Log belegt höchstens eine Segmentgröße. | Gepuffert mit Hinweis `fadvise`: wirkt nur nachträglich und zählt in cgroup v2 mit. | F07, F09, LW-01, AW-07 | M5/`EXP-1`: `O_DIRECT` p99 > 1,3× gepuffert auf NVMe **und** eMMC (oder FUA-Regression). |
+| **E3** Lesen und Schreiben | Versiegelte Dateien per `O_DIRECT` über S3-FIFO (128-B-`CachePadded`-Shards) + Laufzeit-`KernelCapabilities::probe` (Linux ≥ 6.14 `RWF_DONTCACHE`, sonst `POSIX_FADV_DONTNEED` für JetPack 6.x Linux 5.15 / 7.x Linux 6.8; `ext4 data=journal` fail-closed). Aktives Log strikt `4-KiB`-ausgerichtet (`INV-LOG-1`): gepuffert (`pwrite` + `fdatasync`, `POSIX_FADV_DONTNEED` nach Versiegelung) oder `O_DIRECT | pwritev2(RWF_DSYNC)` — entschieden durch `EXP-1`/`EXP-2`/`M5` (`D-208`, `D-211`). `mmap` gibt es nicht, auch nicht als Schalter. | Auf dem Jetson verdrängt der Page Cache GPU-Speicher (53–55 GiB beobachtet [R]). Das aktive Log belegt höchstens eine Segmentgröße. | Gepuffert mit Hinweis `fadvise` als Standard: wirkt nur nachträglich und zählt in cgroup v2 mit. | F07, F09, LW-01, AW-07 | M5/`EXP-3`: `O_DIRECT` Kalt-p99 > 1,3× gepuffert auf NVMe **und** eMMC → formatneutraler Rückfall auf `BufferedNoCache` (`POSIX_FADV_DONTNEED` `< 6.14` / `RWF_DONTCACHE` `≥ 6.14`). |
 | **E8** Fehlerzustand | Nach Sync-Fehler: offene Commits `DurabilityOutcomeUnknown`, Schreiben zu, Lesen nur bis zum letzten bestätigten Stand. Wieder schreibbar erst nach vollständigem kaltem Neuladen mit `O_DIRECT`. Copy-on-Write-Dateisysteme werden abgelehnt. | Linux meldet einen Schreibfehler einmal und markiert die Seite als sauber; ein zweiter `fsync` lügt. Der bestätigte Stand war vor dem Fehler dauerhaft, Lesen bleibt also richtig. | Nur „vergiftet, lesend“: hinterlässt keinen Weg zurück ohne Prozessneustart. | C2, C3, F19, `B-513`, `B-514`, N08, N10, AW-05 | – |
 | **E6** Verschlüsselung | AES-256-GCM-SIV je Record mit BLAKE3-Key-Commitment. Pflicht in `Regulated`, Vorgabe an in `Standard`, wählbar in `Micro` und `Edge`. Die Frame-Kette mit `store_id` gilt immer. Wurzel → Epochen-Schlüssel → Subject-DEK, dazu Ed25519-Nachweis. | Verschlüsselung je Record erlaubt Einzellesen, Umlagern ohne Entschlüsseln und Löschen über den Subject-DEK. Das Primitiv ist vorhanden, geprüft und erreicht im 10-h-Audit 899 MiB/s Encrypt / 879 MiB/s Decrypt [V]; das Commitment schließt die bekannte Lücke von GCM-SIV. | Immer XChaCha20 mit Schlüssel-Ratsche: neues Primitiv ohne Gewinn, weil der Nonce-Raum je Segmentschlüssel reicht; Ratsche je Segment bindet Löschen an Segmentgrenzen. | C4, F24, F25, F26, SW-03, AW-04 | Wycheproof-Vektoren oder externes Review finden einen Fehler in `aes-gcm-siv` 0.11. Dann XChaCha20-Poly1305 hinter derselben `cipher_id`. |
 | **E7** Kernumfang | Minimaler Kern: Schlüssel, Werte, Snapshots, Schreibspuren P0–P3, Latest-Value-Register. Subjekt, Quelle und Boot-Zeit stehen im Record-Kopf. Bitemporalität, Vertrauen und Relationen bleiben `_ctx.`-Felder der Engine. | Der Kern braucht nur, was er selbst auswertet: Subjekt zum Löschen, Quelle für `erase_source`, Boot-Epoche für Fristen. Alles andere im Kopf wäre ein Formatbruch je Fachänderung. | Fachfelder im 64-Byte-Kopf: koppelt Format an Domäne und verdoppelt die Wahrheit aus `D-188`. Verzweigungen (Branches) sind nicht nötig und entfallen. | F01, F02 | Ein Robotik-Pilot braucht Zeitbereichsscans ohne Engine. |
@@ -525,7 +520,7 @@ impl<T, const RANK: u16> RankedGuard<'_, T, RANK> {
 
 ### 3.6 Byte-Formate (Format 9)
 
-Alle Zahlen Little Endian. Reservierte Bytes sind null und werden beim Lesen geprüft. Datei: `data_dir` enthält `store.sb`, `ckpt-<id>.cckp`, `log-<id>.cseg`, `idx-<id>.cseg`, `RESERVE`, `LOCK`. `<id>` ist 16-stellig hexadezimal und wird nie wiederverwendet; damit sind Namen immer gleich lang (beseitigt den Absturz nach 13 Löschungen).
+Alle Zahlen Little Endian. Reservierte Bytes sind null und werden beim Lesen geprüft. Datei: `data_dir` enthält `store.sb`, `ckpt-<id>.cckp`, `log-<id>.cseg`, `idx-<id>.cseg`, `RESERVE`, `.dirlock` (`INV-LOCK-2`, einheitlich statt `LOCK`). `<id>` ist 16-stellig hexadezimal und wird nie wiederverwendet; damit sind Namen immer gleich lang (beseitigt den Absturz nach 13 Löschungen).
 
 #### 3.6.1 Superblock `store.sb` (8.192 Byte, zwei Plätze zu 4.096)
 
@@ -725,7 +720,7 @@ impl PublishedCheckpoint { pub fn remove_obsolete(self) -> Result<RemovalReport>
 - **Umlagern:** Ein Segment wird umgeschrieben, wenn ≥ 50 % seiner Bytes tot sind [P] **oder** sein frühester Löschtermin erreicht ist. Lebende Records wandern unverändert in ein Segment der Art 2.
 - **Löschfrist:** Zurückgezogene Daten sind spätestens nach 24 Stunden (`Regulated`) oder 7 Tagen (sonst) physisch entfernt [P]. Eine Tilgung fällt erst weg, wenn keine ältere Fassung mehr existiert.
 - **Kein zweiter Verdichter:** Umlagern und Zusammenführen laufen im Wartungs-Thread hinter einer I/O-Grenze und brechen an jeder Blockgrenze ab.
-- **Voller Datenträger:** `RESERVE` ist beim Öffnen angelegt und deckt die Umlagerung eines Segments, einen Lauf und zwei Checkpoints. Formel und Werte bleiben: `≥ ⌈1,33 · ⌈1,15 · (MAX_FILE_BYTES + LOG_SEGMENT_BYTES + 4 MiB)⌉⌉`, also 16 / 64 / 192 MiB. Gelöscht wird damit auch bei 100 % Füllstand. Auf Copy-on-Write-Dateisystemen gilt das nicht: Sie werden in allen Profilen abgelehnt. Nur `Standard` kennt die ausdrückliche Ausnahme `allow_cow_fs`; dann entfällt die Zusage `INV-ENOSPC-1`, und `doctor` meldet es.
+- **Voller Datenträger:** `RESERVE` ist beim Öffnen angelegt und deckt die Umlagerung eines Segments, einen Lauf und zwei Checkpoints. Korrigierte Formel (`B-8`, `SPEC Anh. A`): `≥ ⌈1,33 · ⌈1,15 · (2 · MAX_FILE_BYTES + LOG_SEGMENT_BYTES + 2 · C_max)⌉⌉`, also **`20 / 72 / 264 MiB`**. Gelöscht wird damit auch bei 100 % Füllstand. Auf Copy-on-Write-Dateisystemen gilt das nicht: Sie werden in allen Profilen abgelehnt. Nur `Standard` kennt die ausdrückliche Ausnahme `allow_cow_fs`; dann entfällt die Zusage `INV-ENOSPC-1`, und `doctor` meldet es.
 
 #### 3.7.4 Öffnen, Abriss, kaltes Neuladen
 
@@ -912,17 +907,11 @@ Einzeln über `tools/cc/iso.sh`, `MemorySwapMax=0` (0 Swap-Seiten zwingend), `no
 
 ## 6. Umsetzung
 
-### 6.0 Reihenfolge
+### 6.0 Reihenfolge (fortgeschrieben durch [`D-211`](D-211-single-truth-8r-architekturentscheid.md))
 
-| Stufe | Inhalt | Kennungen | Ende |
-| --- | --- | --- | --- |
-| **S0 Werkzeuge** | Messhygiene erzwingen (`B-1071`), Absturz-Testrahmen mit LazyFS (`B-901`, `B-528`); `B-201`, `B-205`, `B-1066`, `B-1067`, `B-1100`–`B-1104` bereits erledigt (`D-208` §1.4). | `B-1071`, `B-901`, `B-528` | jedes Gate einmal rot (`R-12`) |
-| **S1 Abnahme** | AB-1 bis AB-6 auf einem Commit; Fehler beheben, auch `B-511` | `B-539`, `B-1060` | Regel aus 1.5 ergibt eine Zeile |
-| **S1 parallel** | Arbeit für beide Wege: RAM und Laden der Indizes nach M4 und M7, `O_DIRECT`-Messung M5 (`EXP-3`) | `B-1061` bis `B-1064` | Messberichte |
-| **S2a Härten** | F1 aus 1.5 | neue Kennungen nach der Abnahme | Gate A ohne neuen Kern |
-| **S2b Neubau** | Wellen 0 bis 3 nach 6.1 | `B-527`, `B-529` bis `B-538`, dazu `B-103`, `B-152`, `B-204`, `B-303`, `B-951` | 6.3 |
+Die aktive 1.0-Umsetzung folgt dem VoI-gegateten Fünf-Phasen-Pfad für **`O7 — Single-Truth-8R`** in [`D-211`](D-211-single-truth-8r-architekturentscheid.md) und [`docs/SPEC-IMPL-8R.md`](../SPEC-IMPL-8R.md) (Phase 0 Messhygiene & VoI → Phase 1 Spur A Indizes & SIMD → Phase 2 Compliance → Phase 3 `Single-Truth-8R` Store-Reduktion & `0 tokio` → Phase 4 revidierte Abnahme `B-539`).
 
-S2a und S2b schließen sich aus. Bis zum Ende von S1 entsteht kein Code für Format 9.
+Die nachfolgenden Wellen 0–3 (§6.1) gelten **ausschließlich** für den bedingten Fallback **`O2` (`Format 9S` / `kern9`)**, falls eine Umkehrbedingung aus Abschnitt 1.5 eintritt. Vor Eintritt einer Umkehrbedingung entsteht kein Code für Format 9S.
 
 ### 6.1 Wellen (nur bei Neubau)
 
@@ -946,7 +935,7 @@ Summe neu 12.400 LoC. **Feldfreigabe** (nicht Release 1.0) verlangt zusätzlich 
 
 ### 6.3 Abnahme dieser Entscheidung
 
-Erfüllt, wenn S1 abgeschlossen ist und der gewählte Weg sein Ende erreicht: bei Härten Gate A ohne neuen Kern, bei Neubau Welle 3 samt Entfernen des alten Kerns. Bis dahin ist Format 8 **Ist**, Format 9 **Entwurf**.
+Erfüllt, wenn die revidierte Abnahme `B-539` (Abschnitt 1.5) am eingefrorenen `Single-Truth-8R`-Prüfling bestanden ist (`D-211`) — bzw. im bedingten Eskalationsfall nach Abschluss von `Blob-V6` oder `O2`-Welle 3. Bis zum Eintritt einer Umkehrbedingung ist `Single-Truth-8R` (`STORE_FORMAT = 8`, `MANIFEST` v3) der aktive 1.0-Pfad und Format 9S bedingter Fallback.
 
 ---
 

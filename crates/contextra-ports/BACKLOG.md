@@ -12,8 +12,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` / `RWF_DONTCACHE`-Hinweis erweitern. | — | `D-196`, `D-201`, `D-207`, `D-208` | Ungeprüft |
 | `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Superblock). | — | `D-202` | Soll |
-| `B-152` | P1 | Neue synchrone Ports `KvRead`, `KvCursor`, `CommitSink` (+ `CommitHandle`), `IndexCache`, `BackupSource`, `Vfs9`; `CommitApplier` um `apply_view(&DurableView)` mit geliehenen Werten **ergänzen** (`apply_batch` bleibt bis `B-153`); `Vfs` um `fs_class` erweitern (`preallocate` existiert bereits auf `VfsFile`). Nur ergänzen, nichts entfernen. Verträge: `SPEC` §5.9, `D-207` Abschnitte 3.2 und 3.3. | `B-103`, `B-539` (Neubau) | `D-207`, `D-209` | Soll |
-| `B-153` | P2 | `StorageEngine`, `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR`, `FrozenViews` und `FrozenCollectionView` entfernen, sobald kein Aufrufer mehr existiert. | `B-537`, `B-452` | `D-194`, `D-207` | Soll |
+| `B-152` | P1 | Neue synchrone Ports für `Single-Truth-8R` (Phase 3 `WS-5` `C5.2`, `D-211`): `KvRead`, `KvCursor`, `CommitSink` (+ `CommitHandle`), `IndexCache`, `BackupSource`; `CommitApplier` um `apply_view(&DurableView)` mit geliehenen Werten **ergänzen** (`apply_batch` bleibt bis `B-153`); `Vfs` um `fs_class` erweitern (`preallocate` existiert bereits auf `VfsFile`). Nur ergänzen, nichts entfernen. Verträge: `SPEC` §5.9, `D-207` Abschnitte 3.2/3.3, `docs/SPEC-IMPL-8R.md §8.4`. | `B-103` | `D-207`, `D-209`, `D-211` | Soll |
+| `B-153` | P2 | `StorageEngine` (27 `BoxFuture`-Methoden), `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR`, `FrozenViews` und `FrozenCollectionView` entfernen, sobald kein Aufrufer mehr existiert (`Single-Truth-8R` Phase 3 `C5.4`). | `B-537` | `D-194`, `D-207`, `D-211` | Soll |
 
 ## Spezifikationen
 

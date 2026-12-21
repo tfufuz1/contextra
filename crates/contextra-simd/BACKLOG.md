@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-250` | P1 | NEON-u8-/`f32_bytes`-Kerne sind implementiert und verdrahtet (`kernels/neon.rs`, `dispatch.rs`, `tests/neon_u8_differential.rs`); `clippy --target aarch64-unknown-linux-gnu --lib -- -D warnings` grün. Offen (in dieser Umgebung kein `qemu-aarch64`/`gcc-aarch64-linux-gnu` installiert): `sudo apt install qemu-user gcc-aarch64-linux-gnu && CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="qemu-aarch64 -cpu max" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc cargo test -p contextra-simd --target aarch64-unknown-linux-gnu --test neon_u8_differential --locked` (auch ohne `-cpu max` für Baseline-NEON). | — | `D-201`, `D-208` | Ungeprüft |
+| `B-250` | P1 | **Phase 1 (`WS-2`, `F-09`, `D-211`):** (1) Alle 5 Scalar-Fallbacks in `SimdTarget::Avx512` (`dispatch.rs`) auf AVX-512-VNNI/AVX2 verdrahten (`0` Scalar-Fallbacks); (2) 3 fehlende NEON-SQ8-Kernels (`batch_dot_u8_u8_x4_neon` mit `dotprod`/ARMv8.0-Baseline sowie FMA-freie `f64`-`cosine_parts_{f32,u8}_u8_scaled_neon` — kein `vfmaq_f32`/`vfmaq_f64`) ergänzen; (3) alle 17 fehlenden `// SAFETY:`-Kommentare in `dispatch.rs` ergänzen; (4) `ValidatedVec<'a>` + `validate_and_norm_sq` (`distance.rs`); (5) Cross-ISA-SHA-256-Parität (`EXP-4`) unter `qemu-aarch64 -cpu max` (R2) und `-cpu cortex-a53` (R0) verifizieren. | — | `D-201`, `D-208`, `D-211` | Ungeprüft |
 
 ## Spezifikationen
 

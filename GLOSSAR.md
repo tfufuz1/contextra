@@ -2,7 +2,7 @@
 
 Dieses Glossar erklärt die Fachbegriffe der Contextra-Codebasis: Datenhaltung, Nebenläufigkeit, Löschung, Suche, Ingest, Sicherheit und Prüfwerkzeuge. Es richtet sich an Entwickler, die den Code lesen oder ändern. Jeder Eintrag nennt, wo der Begriff im Code oder in der Spezifikation vorkommt.
 
-**Stand:** SPEC v7.2, Register Rev. 17 (2026-12-15). Bei Abweichungen gelten SPEC und Register; danach der Code am HEAD.
+**Stand:** SPEC v10.2, Register Rev. 25 (`D-180` bis `D-211`, 2026-12-21). Bei Abweichungen gelten SPEC und Register (`D-211` / [`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md)); danach der Code am HEAD.
 
 ## Lesehilfe
 
@@ -33,7 +33,10 @@ Dieses Glossar erklärt die Fachbegriffe der Contextra-Codebasis: Datenhaltung, 
 | **Heading-Pfad** (`heading_path`) | Liste der Überschriften, unter denen ein Chunk steht (höchstens 6 Ebenen). Er wird dem Embedding-Text vorangestellt und im Volltextindex gesondert gewichtet. Im Chunker gibt es bisher nur die Überschriftenebene (`heading_level`), den vollen Pfad noch nicht. | SPEC §7.3, `crates/contextra-ingest/src/chunking/prose/split.rs` | Teilweise |
 | **Abschnitt** (`section_id`) | Kennung eines Abschnitts. Chunks mit derselben `section_id` können beim Abruf zusammengeführt werden. | SPEC §7.3, §8.6 | Teilweise |
 | **Dokument-Manifest** | Metadaten eines Dokuments unter dem Schlüssel `t:{tenant}:c:{col_id}:dm:{doc_key}`. Enthält Inhalts-Hash, Chunk-Anzahl, Slots, Generation, Quelle, ACL-Labels, Fingerprint und Version. **Nicht zu verwechseln mit dem Store-Manifest** (siehe unten). | `crates/contextra-engine`, SPEC §5.1 | Ist |
-| **Store-Manifest** (`MANIFEST`) | Datei, in der der Store seinen Zustand festhält: welche SSTables aktiv sind, bis zu welchem `CommitSeq` angewendet wurde, Format-Marker (`store_format = 5` ab `V3`) und WAL-Checkpoints. Wird atomar ersetzt. | SPEC §5.1, §6.3 | Ist |
+| **Store-Manifest** (`MANIFEST`) | Datei, in der der Store seinen Zustand festhält: aktive SSTables mit `BLAKE3`-Digests, `visible_seq`, `erased_through_seq`, Format-Marker (`STORE_FORMAT = 8`, `MANIFEST` v3 in `Single-Truth-8R`) und WAL-Checkpoints. Wird atomar ersetzt (`DurableFileWitness`). | SPEC §5.1, `D-211` | Ist / Teilweise |
+| **Single-Truth-8R (`O7`)** | Verbindliche 1.0-Speicherkern-Architektur (`D-211`): `MFW5`-WAL + `SSTable V5` + `MANIFEST` v3 als alleinige Wahrheit (ohne `CSG2`/`ACT7`), Lethe/FADE-Compaction, ersetzbare `IndexCache`-Dateien (`Kind 4`, `Z-9`), synchroner `0-tokio`-Kern. | `D-211`, `docs/SPEC-IMPL-8R.md` | Soll |
+| **`IndexCache` (`Kind 4`)** | Ersetzbare, aus `SSTable V5` neu bildbare Index-Cache-Dateien (`idx-{id:016x}.cseg`) mit `Z-9`-Sichtklassentrennung (`MandatorySync`: Vis/Meta/Relation vs. `RankingAsync`: Text/Vektor). | SPEC §5.2, `D-211` | Soll |
+| **Lethe / FADE** | Tombstone-Compaction mit geometrischen Level-TTLs und 10-Bit-Blocked-`subject_bloom` je SSTable, die Art.-17-Löschfristen (24 h `Regulated`, 7 d sonst) ohne Vollkompaktierung einhält. | `D-211`, `docs/SPEC-IMPL-8R.md §7.3` | Soll |
 | **Content-Hash** (`content_hash`) | BLAKE3-Hash über den normalisierten Volltext eines Dokuments. Dient der Erkennung unveränderter Dokumente. | SPEC §5.1, R-8 | Ist |
 | **Fingerprint** (`embedding_fingerprint`) | Beschreibung des verwendeten Embedding-Modells (Anbieter, Modell, Dimension, Normalisierung). Wird beim ersten Einfügen festgeschrieben. Eine Abweichung führt zu `ModelMismatch`. | SPEC §7.1 (`D-48`) | Ist |
 | **Embedding** | Numerischer Vektor, der die Bedeutung eines Textes repräsentiert. Ermöglicht die Suche nach Sinn statt nach Wortlaut. | `contextra-infer-http`, `contextra-vector` | Ist |
@@ -103,7 +106,7 @@ Contextra ist als Workspace aus vielen Crates aufgebaut. Die Crates sind in Ring
 | **`Poisoned`** | Fehlerzustand, in den ein Handle nach einem echten I/O-Fehler beim `fsync` übergeht. Es wird nie erneut `fsync` versucht. Der Store nimmt keine weiteren Commits an. | `ContextraError::Poisoned`, R-4, R-10 | Ist |
 | **`DurabilityOutcomeUnknown`** | Fehler, wenn unklar ist, ob ein Commit durchgegangen ist, etwa nach einem `fsync`-Fehler. Der Aufrufer darf nicht davon ausgehen, dass nichts geschrieben wurde. | `ContextraError`, R-10 | Ist |
 | **`ReadOnlyDegraded`** | Betriebszustand bei Platzmangel (ENOSPC). Lesen funktioniert weiter, Schreiben liefert den Fehler, `erase` bleibt möglich. | `ContextraError`, R-10 | Ist |
-| **Erase-Reserve** (`RESERVE`) | Vorab reservierter Speicher, damit `erase` auch bei vollem Datenträger neu schreiben kann. Standard: 128 MiB. | R-10, `D-56` | Teilweise |
+| **Erase-Reserve** (`RESERVE`) | Vorab reservierter Speicher, damit `erase` auch bei 100 % vollem Datenträger neu schreiben kann (`INV-ENOSPC-1`): **`20 / 72 / 264 MiB`** (`Micro / Edge / Standard+Regulated`, `B-8`). | SPEC §2.5, Anh. A, `D-211` | Teilweise |
 | **Crash-Test** | Test, der einen Absturz an festgelegten Stellen künstlich auslöst und danach den Zustand prüft. Siehe `CrashVfs` und `fault`-Tests in `contextra-store`. | `contextra-testkit`, `crates/contextra-store/tests/` | Ist |
 | **Fail-stop** | Verhalten, bei dem der Store bei einer Beschädigung sofort abbricht, statt weiterzuarbeiten oder etwas zu überspringen. | R-10 | Ist |
 
@@ -120,10 +123,9 @@ Contextra ist als Workspace aus vielen Crates aufgebaut. Die Crates sind in Ring
 | **FlushBarrier** | Mechanismus, der einen Flush durch die Commit-Pipeline synchronisiert, damit der Stand konsistent ist. | SPEC §6.9 | Teilweise |
 | **Compaction** | Hintergrundprozess, der mehrere SSTables zu einer zusammenführt und dabei gelöschte Einträge entfernt. | SPEC §5.4 | Ist |
 | **`compact()`** (öffentliche Operation) | Entfernt retirierte Chunks aus Segmenten und Index. Läuft zweiphasig mit einer neuen `GenerationId`. | SPEC §5.4 (`D-86`) | Teilweise |
-| **Block-Cache** | Speicher für häufig gelesene Blöcke. Verwendet die SIEVE-Verdrängungsstrategie. | `crates/contextra-store/src/sstable/block_cache.rs` | Ist |
-| **SIEVE** | Verdrängungsverfahren für Caches, das ältere, selten genutzte Einträge zuerst entfernt. Verwendet für den Block-Cache und den Query-Embedding-Cache. | `block_cache.rs`, SPEC §7.4 | Ist |
-| **`SealedMap`** | Speicherabbildung einer versiegelten, unveränderlichen Datei, die ohne Kopie gelesen wird. | SPEC §6.4 | Teilweise |
-| **`mmap`** (Speicherabbildung) | Der Inhalt einer Datei wird in den Adressraum des Prozesses eingeblendet, statt ihn zu kopieren. | `contextra-sys` | Ist |
+| **Block-Cache** | Speicher für häufig gelesene Blöcke. Verwendet die scan-resistente **S3-FIFO**-Verdrängungsstrategie mit 128-B-`CachePadded`-Shards (ersetzt früheres SIEVE, `D-196`). | `crates/contextra-store/src/sstable/block_cache.rs`, `D-196` | Ist |
+| **S3-FIFO** | Scan-resistentes Cache-Verdrängungsverfahren (SOSP 2023), das One-Hit-Wonders und Compaction-Scans über eine kleine Eingangs-Queue abfiltert (`D-196`). | `block_cache.rs`, SPEC §5.7 | Ist |
+| **`O_DIRECT`** | Direkter 4-KiB-ausgerichteter Dateizugriff ohne Linux Page Cache (verhindert Doppelpufferung und Jetson-UMA-GPU-Verdrängung); `mmap` ist dauerhaft ausgeschlossen (`D-196`). | `contextra-sys`, `D-196`, `D-211` | Teilweise |
 | **Sequenzierung** (`CommitSeq`) | Jeder Commit-Batch bekommt eine streng wachsende Nummer. Sie ist die einzige Zeitachse der Datenbank. | `contextra-types/src/ids.rs` | Ist |
 | **`TimeIndex`** | Zuordnung von Commit-Zeitpunkten zu `CommitSeq`. Wird für Abfragen nach Zeitpunkt (`as_of`) benutzt. | SPEC §6.9 (`T-15`) | Teilweise |
 | **Checkpoint** | Konsistente Kopie des Datenbestands (Sicherung). Das frühere Crate `contextra-checkpoint` ist unter Tag `archive/graph-adapt-checkpoint-20261221` archiviert. Kopien außerhalb des Datenverzeichnisses erfasst `erase` nicht (SPEC §5.5). | `D-137`, `D-207` | Archiviert |

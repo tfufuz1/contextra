@@ -10,11 +10,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-350` | P1 | **Crate-Anteil umgesetzt (`RescoreReader`, `FlatIndex::new_sq8_only`, schneller `u8×i8→i32`-Pfad in `ScalarQuantizer::asymmetric_dist`, vektorisiertes `euclidean_distance_sq_f32_u8`).** Offen: `store_raw = true`-Altverhalten erst entfernen, sobald `contextra-engine` (`B-717`) `RescoreReader` über `CSG2` verdrahtet hat. | `B-717` | `D-201`, `D-207`, `D-208` | Verifiziert |
-| `B-359` | P1 | **Statisch geprüft + Unit (`src/segmented_hnsw.rs`):** `ImmutableHnswSegment::build_with_budget`, `plan_adjacent_merge`, `merge_adjacent_segments`, `VectorViewSnapshot`, `SegmentedHnswCell`, synthetischer Gauß-Cluster-Recall@10 `≥ 0,95` und `settle_30k_unter_10s` (ignored Langlauf) vorhanden. Offen: `M-C2` auf sauberer (swap-freier, `< 85 °C`) Hardware messen + Engine-Adoption (`B-718`). | `B-718` | `D-208` | Statisch geprüft |
+| `B-350` | P1 | **Crate-Anteil umgesetzt (`RescoreReader`, `FlatIndex::new_sq8_only`, schneller `u8×i8→i32`-Pfad in `ScalarQuantizer::asymmetric_dist`, vektorisiertes `euclidean_distance_sq_f32_u8`).** Offen: `store_raw = true`-Altverhalten und `raw: Vec<f32>` vollständig entfernen, sobald `contextra-engine` (`B-717`) `StoreRescoreReader` direkt auf `SSTable V5` verdrahtet hat (`D-211`). | `B-717` | `D-201`, `D-207`, `D-208`, `D-211` | Verifiziert |
+| `B-359` | P1 | **Teilweise umgesetzt (`src/segmented_hnsw.rs`, `src/index.rs`, `src/hnsw/core_{insert,search}.rs`, 2026-12-21):** `insert_batch_sync` (ParlayANN-Warmup `BOOTSTRAP_NODES = 64`, `std::thread::scope`, bitgleich für Threads 1/2/8), Lock-Trennung in `insert_sync` (`compute_insert` außerhalb `write_mutex`), `BuildJob::run` übernimmt bestehende Segmente und baut nur den Tail `[prev_covered, upto)` (+ Tombstone-Einzelrebuild `> SEGMENT_TOMBSTONE_REBUILD_RATIO` und `plan_adjacent_merge`/`merge_adjacent_segments`), `View::search_into` fragt alle Segmente + Tail kanonisch ab, `#[expect(dead_code)]` 9→4. **Tests grün:** `contextra-vector --lib` 91/0 (1 ignored), `compact_zeroize` 4/0, `reader_writer` 13/0, Clippy 0 Warnungen, `pub fn` 120/120. **Offen:** `perf record -g` auf `hnsw_insert_bench` (blockiert durch `kernel.perf_event_paranoid = 2`), `M-C2` auf sauberer (swap-freier, `< 85 °C`) Hardware, `remap_slots` im Produktionspfad (`rekey_view` in `B-718`), 14 interne `pub fn` auf `pub(crate)` zurückstufen (`126 → 112 ≤ 120`, `WS-7`). | `B-717` | `D-208`, `D-211` | Ungeprüft |
 | `B-354` | P3 | RaBitQ (`src/quantize_rabitq.rs`, Feature `rabitq`, Default aus, wiederhergestellt aus `b792f7f32`) mit G3/G4-Gate messen: Recall-Verlust ≤ 0,01 bei ≥ 4× kleinerem RAM als SQ8 (SPEC Ring 0, 1.2), Baseline nur mit neuer Messung. | — | `D-200` | Ungeprüft |
 | `B-355` | P4 | DiskANN (Vamana, Quarantäne `restore/quarantine/10-katc-graph-vector/b792f7f32/…/diskann/`) zurückgestellt: eigenes On-Disk-Format und eigene Persistenz kollidieren mit dem Store-Kern und `#![forbid(unsafe_code)]`; Wiederaufnahme nur als Index-Cache-Datei über den Store mit `O_DIRECT` (kein `mmap`), Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-207` | Soll |
-| `B-356` | P2 | Persistenz auf den Port `IndexCache` umstellen: SQ8-Codes und Graphtopologie als Bytes liefern, eigenen Dateischreibweg samt `mmap` und Kante zu `contextra-sys` entfernen. Der Graph speichert nur Slots, keine `doc_key` und keine Vektoren; zwei registrierte Locks statt neun. | `B-152`, `B-350` | `D-207` | Soll |
+| `B-356` | P2 | Persistenz auf den Port `IndexCache` (`Single-Truth-8R` Phase 3 `C5.4`, `D-211`) umstellen: SQ8-Codes und Graphtopologie als Bytes liefern, eigenen Dateischreibweg samt `mmap`/`MmapIndex` und Kante zu `contextra-sys` entfernen. Der Graph speichert nur Slots, keine `doc_key` und keine Vektoren; zwei registrierte Locks statt neun. | `B-152`, `B-350` | `D-207`, `D-211` | Soll |
 
 ## Spezifikationen
 
@@ -22,7 +22,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Befund (Statisch geprüft):** `FlatIndex::Page` (`src/flat.rs:149-155`) hält aktuell sowohl `codes: Vec<u8>` als auch `raw: Vec<f32>` im RAM.
 - **Umsetzung:**
-  1. In `FlatIndex` (und optionalem SQ8-Modus in `HnswIndex`) einen `RescoreReader`-Callback/Trait einführen, der Vollpräzisions-`f32`-Vektoren nur für die Top-`3·k` Kandidaten per `ChunkSlot` nachlädt. Die Quelle bleibt austauschbar: im alten Kern `CSG2`, im neuen der Log-Record (`B-356`).
+  1. In `FlatIndex` (und optionalem SQ8-Modus in `HnswIndex`) einen `RescoreReader`-Callback/Trait einführen, der Vollpräzisions-`f32`-Vektoren nur für die Top-`3·k` Kandidaten per `ChunkSlot` direkt aus `SSTable V5` nachlädt (`B-717`, `D-211`; kein `CSG2`-Wegwerfcode).
   2. In allen Profilen wird `raw: Vec<f32>` im RAM-Index nicht mehr gehalten (`codes` + `Sq8Params` = ~38,1 MiB + ~18,4 MiB HNSW-Topologie = **56,5 MiB real** bei 100k×384d; in `Micro` ≤ 50k×384d ≈ 19,1 MiB Flat-SQ8). Auf eMMC im L1-Pfad ist das Disk-Rerank abschaltbar.
 - **Tests:** Recall@10-Differenztest gegen `baseline_recall.json` (Verlust `≤ 0,01` mit Rescoring) sowie RSS-Vergleichstest (Reduktion um > 60 % Vektor-RAM).
 
@@ -49,6 +49,21 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - `B-352` erledigt: Feature `adaptive-ef` (Default aus) gibt `hnsw::adaptive_ef` und `search_adaptive_filtered`/`search_adaptive_with_stats` frei; 4 Tests (Top-k-Überlappung, Filter, Policy-Validierung, Determinismus). Übergabe: G3-Schattenmessung (`INV-ROB-8`) durch den Nutzer; `insert_sync` ist `pub(crate)`, daher nur Unit-Tests, kein externer Integrationstest.
 - Kooperativer Abbruch (`B-45d`, erledigt): `SearchRequest::with_should_stop`, `SearchScratch::stopped()`, Prüfung alle `DEADLINE_CHECK_STRIDE` Kandidaten (`src/stop.rs`), Flat, HNSW/ACORN und Tail. Das Trait `FilteredIndex` blieb unverändert; der Abbruch läuft über `search_acorn_into` und die Fassade. Folgearbeit `B-45e` (Engine) wertet `stopped()` aus. Tests: `tests/deadline_stop.rs`.
+
+### Übergabe `V-02 / V-01 / V-05` (Stand 2026-12-21)
+
+- **Umgesetzt & verifiziert:** Lock-Trennung in `insert_sync` (`compute_insert` außerhalb `write_mutex`), deterministische Batch-Parallelisierung `insert_batch_sync` (bitgleich für Threadzahl 1, 2, 8; Test `batch_build_bitgleich_fuer_threads_1_2_8`), segmentierter `BuildJob::run` + `View::search_into` in `src/index.rs`, `remap_slots` (O(n) mit `Zeroize` für entfernte Slots), `benchmarks/data/fetch_embeddings.sh` (`intfloat/multilingual-e5-small`, 384d, SHA-256-Prüfung).
+- **Offene Lücken / Ungeprüft:**
+  - `perf record -g` auf `target/release/deps/hnsw_insert_bench-3f6d4d23368db43e` blockiert durch Host-Kernel `kernel.perf_event_paranoid = 2` (sowohl `cpu/cycles/Pu` als auch `cpu-clock:u`).
+  - `benchmarks/data/fetch_embeddings.sh` nicht ausgeführt (kein Netzwerkzugang in Sandbox); reale Embedding-Recall-Matrix (`V-05`) steht aus.
+  - `remap_slots` ohne Produktionsaufrufer (`compact_into(&self, ...)` darf geteilte `Arc`-Segmente nicht unter `&self` mutieren; 2 `dead_code`-Warnungen in `--lib --tests`).
+  - `B-350`/`B-717`: `StoreRescoreReader`-Verdrahtung direkt auf `SSTable V5` und Aktivierung von `FlatIndex::new_sq8_only` in `contextra-engine` noch offen (`D-211`).
+
+### Übergabe Hintergrund-Kalibrierung (`B-359`, Stand 2026-12-21)
+
+- **Umgesetzt & verifiziert (via `contextra-engine` `apply::` 22/22 grün):**
+  - `calibrate_ef_for_snapshot(...)` in `src/index.rs` extrahiert (inkl. Selbsttreffer-Ausschluss und `target_reached`); wird von `VectorWriter::calibrate_ef` und optional von `BuildJob::run` (`BuildJob::with_ef_calibration(sample_count, seed)`) genutzt und prüft `cancel` kooperativ.
+  - `BuiltGraph` transportiert `ef_cert: Option<EfCertificate>`; `VectorWriter::publish_build` übernimmt das Zertifikat atomar ohne Kalibrierung unter der Engine-Schreibsperre.
 
 ### Übergabe `hnsw_recall_probe` (Livelauf 2026-12-20)
 

@@ -20,8 +20,8 @@ Wer hier arbeitet, entscheidet selbst, wenn es dem Produkt hilft. Das gilt auch 
 
 Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 
-1. [`docs/SPEC.md`](docs/SPEC.md) (v10.1) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (Dual-Purpose: DSGVO-RAG + Physical AI auf einem Kern).
-2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 24) — Index, eine Datei je Entscheidung ab `D-180` bis `D-210` unter `docs/entscheidungen/`. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
+1. [`docs/SPEC.md`](docs/SPEC.md) (v10.2) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (Dual-Purpose: DSGVO-RAG + Physical AI auf einem Kern).
+2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 25) — Index, eine Datei je Entscheidung ab `D-180` bis `D-211` unter `docs/entscheidungen/`, ergänzt durch die verbindliche technische Implementierungsspezifikation [`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md) für **`O7 — Single-Truth-8R`**. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
 3. [`capabilities.toml`](capabilities.toml) — Ringe und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
 4. `BACKLOG.md` je Crate — offene Arbeit dieses Crates; [`BACKLOG.md`](BACKLOG.md) der Wurzel — Regeln, Verträge über mehrere Crates (`D-194`). Keine `PLAN.md` oder `HANDOFF.md`.
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
@@ -74,10 +74,10 @@ Nicht-`default-members` (`contextra-infer-http`, `contextra-bench`, `contextra-e
 ## Architektur (Kurzfassung)
 
 - **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys`, `contextra-simd` (und ab 1.1 `contextra-ffi`).
-- **Speicherkern (`SPEC §5`, `D-207`, `D-208`):** Zwei Kerne unterscheiden (Hybridlösung `H1`/`H3` verworfen; `F2` ausschließlich schlafender Notfall-Fallback).
-  - **Ist (heutiger Kern, `STORE_FORMAT = 8`):** `contextra-engine` schreibt ausschließlich über `LsmStorage::submit_commit` (`MFW5`-WAL-Frame, atomare `CommitSeq`, `CSG2`-Segmente). Er wird in Phase 1 abgenommen (`D-207` Abschnitt 1.5, `B-539`). Erlaubt sind Befund-Korrekturen der Abnahme und formatunabhängige Spur-A-Korrekturen (`D-208`: `B-55b`, `B-546`, `B-547`, `B-549`), keine neuen Fachfunktionen und keine Format-9-Vorgriffe.
-  - **Entwurf (neuer Kern, Zielformat 9):** ein Wert-Log als einzige Wahrheit, Schlüsselindex mit Zeigern, Superblock als einziger Publikationspunkt, Suchindizes als ersetzbarer Cache, kein `tokio` im Store. Kein Code dafür, bevor die Abnahme zum Neubau führt (`D-207` Wellen 0–3). Byte-Layouts und Signaturen nur nach `D-207` Abschnitt 3; Abweichungen zuerst dort ändern.
-  - Lesepfad: `O_DIRECT` + S3-FIFO (`D-196`), kein `mmap`.
+- **Speicherkern (`SPEC §5`, `D-207`, `D-208`, `D-211`):** Finaler 1.0-Architekturentscheid ist **`O7 — Single-Truth-8R`** ([`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md)). Fremd-Engines (`O4`) sind eliminiert; `F2` (`redb`-Zeigerindex) bleibt ausschließlich schlafender Notfall-Fallback.
+  - **Ist → Ziel 1.0 (`Single-Truth-8R`, `STORE_FORMAT = 8`, `MANIFEST` v3):** Reduktion des heutigen Kerns auf `MFW5`-WAL und `SSTable V5` als alleinige Datenwahrheit; vollständige Entfernung von `CSG2`/`ACT7` und `use_mmap`; atomares `MANIFEST` v3 (`BLAKE3`-Digests + `DurableFileWitness`); Lethe/FADE-Tombstone-Compaction + `keys/subjects.kdb` (`RESERVE 20/72/264 MiB`); ersetzbare `IndexCache`-Dateien (`Kind 4`, `Z-9`: `MandatorySync` vs. `RankingAsync`); synchroner `0-tokio`-Kern (`CommitActor`/`MaintActor`, `CommitTicket`, Compile-Time-`RankedMutex`, `<= 30.000 Prod-LoC` in `contextra-store/src`). Umsetzung streng nach dem VoI-gegateten Fünf-Phasen-Pfad (Phase 0 Messhygiene & VoI → Phase 1 Spur A Indizes/SIMD → Phase 2 Compliance → Phase 3 `Single-Truth-8R` & `0 tokio` → Phase 4 Verifikation & revidierte Abnahme `B-539`).
+  - **Bedingte Eskalation (`D-207 §1.5`, `D-211`):** Bei reinem `AB-5`-Verstoß (`Block-WA ≥ 6,0×` mit bestandenem `AB-6`) greift inkrementelles `Blob-V6` (`docs/SPEC-IMPL-8R.md §11.2`). **Format 9S (`O2`, [`docs/Contextra-Store_Format_9S.md`](docs/Contextra-Store_Format_9S.md))** ist ausschließlich bedingter Fallback bei `≥ 2` strukturellen Defekten am eingefrorenen 8R-Prüfling, gemeinsamem Scheitern von `AB-5` + `AB-6` oder Phase-3-Aufwand `> 10 PW`; vorher entsteht kein Format-9S-Code.
+  - Lesepfad: `O_DIRECT` + S3-FIFO (`D-196`) mit Laufzeit-`KernelCapabilities::probe` (Fallbacks für JetPack 6.x Linux 5.15 & 7.x Linux 6.8; formatneutraler `BufferedNoCache`-Fallback nach `EXP-3`), kein `mmap`.
 - **Dual-Purpose & EPAG (`SPEC §2–§8`, `D-180`, `D-200`):** B2B-DSGVO-RAG und Physical AI teilen sich denselben Kern über vier kanonische Nähte (`CommitApplier`+`_ctx.`, `QueryScope`+`SearchBudget`, `ErasureLayer`+`LayerScanner`, `I-FAS-2`-Sub-Handles). Historische Algorithmen werden strikt per EPAG wiederhergestellt; adaptive Module (`contextra-adapt`, 1.2) unterliegen der Schattenpflicht (`INV-ROB-8`).
 - **Löschsemantik (`D-01`, `D-34`, `D-158`, `D-203`):** `delete` ist überall (Rust-API, MCP, künftig CLI) logisches Ausblenden (`Retired`); physische Bereinigung erfolgt über `erase(…, Purged)` (CLI: `contextra erase --stage purged`; der 0.x-Befehl `contextra delete` wird vor 1.0 als eindeutiges `contextra erase` vereinheitlicht). Kombiniert mit getrenntem Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`) und zweistufigem `verify-erased`; `LegalHold` → `Restricted` + `Hold-DEK`. Garantiegrenze nach `SPEC §9.2` beachten.
 
@@ -96,7 +96,8 @@ Nicht-`default-members` (`contextra-infer-http`, `contextra-bench`, `contextra-e
 1. **Verstehen:** Befund direkt am Code prüfen (Doku nie ungeprüft übernehmen).
 2. **Baseline & Test zuerst:** Betroffene Tests laufen lassen; bei Fehlern zuerst einen roten Test schreiben.
 3. **Umsetzen & Prüfen:** Einfachste korrekte Lösung; `fmt`, beide `clippy`-Läufe, Tests mit `--locked` prüfen; bei Nebenläufigkeit mehrfach und unter Loom testen.
-4. **Berichten:** Strikt trennen zwischen **Verifiziert**, **Statisch geprüft**, **Soll / Ziel** und **Ungeprüft**.
+4. **Backlog als Protokoll pflegen (`D-194`):** Das `BACKLOG.md` je Crate während größerer Aufgaben zwischendrin aktuell halten. Nach jeder abgeschlossenen Aufgabe die `BACKLOG.md` aller betroffenen Crates **und** die Wurzel-[`BACKLOG.md`](BACKLOG.md) überarbeiten und alles Wichtige für nachfolgende Implementierer festhalten (Ergebnis, Commit-Hash, verifizierte Tests/Messwerte, offene Reste, Schnittstellenänderungen). Keine separaten `HANDOFF.md`- oder `PLAN.md`-Dateien anlegen.
+5. **Berichten:** Strikt trennen zwischen **Verifiziert**, **Statisch geprüft**, **Soll / Ziel** und **Ungeprüft**.
 
 **Anti-Patterns:** Fehler verschlucken (`let _ =`, `.ok()`, nur `warn!`), Erfolg vor Dauerhaftigkeit melden, blockierende I/O auf dem Tokio-Executor, unbegrenzte Queues, Stubs die Erfolg vortäuschen, Tests abschwächen oder ignorieren.
 

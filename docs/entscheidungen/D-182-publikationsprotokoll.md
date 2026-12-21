@@ -1,8 +1,8 @@
 # D-182 — Publikation und Aufräumen von Segmentdateien
 
-**Status:** Gilt für den heutigen Kern (Format 8). Wird nur ersetzt, wenn die Abnahme nach `D-207` Abschnitt 1.5 zum Neubau führt · **SPEC:** §5.1
+**Status:** Gilt bis Abschluss von Phase 3 (`Single-Truth-8R`, [`D-211`](D-211-single-truth-8r-architekturentscheid.md)); wird in Phase 3 (`WS-4` `C4.1`–`C4.3`) durch atomares `MANIFEST` v3 + `DurableFileWitness` (ohne `CSG2`/`segment_merge`/`staging/`) abgelöst · **SPEC:** §5.1, §5.8
 
-**Was sich ändert:** Im neuen Kern gibt es kein Manifest, kein `staging/` und kein `flush_mutex`. Dateien mit einmaligen Namen werden gesichert und erst durch den Superblock sichtbar (`D-207` Abschnitt 3.7.3). Das Aufräumen nach Option B (Verzeichnis minus Referenzen) bleibt als Idee erhalten.
+**Was sich ändert (`D-211` / `D-207`):** In **`Single-Truth-8R`** (`D-211`) entfallen `CSG2`-Segmente, `segment_merge` und `staging/` ersatzlos; SSTables werden über `DurableFileWitness` (`fdatasync` + `sync_dir`) und atomares `MANIFEST` v3 (`MANIFEST.{gen:016x}.tmp -> pwrite -> fdatasync -> rename -> sync_dir`) veröffentlicht. Im bedingten Fallback `O2` (`Format 9S`, `D-207`) entfällt auch das Manifest zugunsten von `store.sb`. Das Aufräumen nach Option B (Verzeichnis minus Referenzen) bleibt als Grundprinzip erhalten.
 
 ## Kontext
 Ein Merge schrieb seine Ausgabe früher direkt ins Datenverzeichnis. Ein gleichzeitiger Flush konnte sie beim Aufräumen löschen, obwohl das Manifest sie danach referenzierte. Nach einem Neustart konnte zudem ein Dateiname erneut vergeben werden. Die Robotik-Analyse führt beides als offen (A-01, A-02). **Am HEAD ist beides behoben:** Merge nach `staging/`, Umbenennen unter `flush_mutex`, gemeinsame Namensvergabe für Flush, Merge und Purge, Leeren von `staging/` beim Öffnen. Die vier Tests in `crates/contextra-store/src/lsm/tests/segment_merge_tests.rs` sind grün (**Verifiziert**).

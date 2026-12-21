@@ -1,20 +1,21 @@
 # contextra-store
 
-> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md) §5, [`D-207`](../../docs/entscheidungen/D-207-store-kern.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](BACKLOG.md).
+> Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md) §5, [`D-211`](../../docs/entscheidungen/D-211-single-truth-8r-architekturentscheid.md), [`docs/SPEC-IMPL-8R.md`](../../docs/SPEC-IMPL-8R.md), [`D-207`](../../docs/entscheidungen/D-207-store-kern.md) §1.5 und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](BACKLOG.md).
 
 Der Store-Kern (Format 8) ist gegen Prozessabsturz und Fehlerinjektion geprüft; Stromausfall-Festigkeit auf Blockgeräten und Dauerhaftigkeit bei 100.000 Dokumenten sind noch nicht nachgewiesen (Abnahme `B-539`). (Ring 1, Klasse B, `#![forbid(unsafe_code)]`, `C-01` in [`docs/CLAIMS.md`](../../docs/CLAIMS.md)).
 
-## Zwei Kerne, ein Crate
+## Architektur-Entwicklung (`D-211` `Single-Truth-8R`)
 
-| | Alter Kern (heute aktiv) | Neuer Kern (Entwurf, `D-207`) |
-| --- | --- | --- |
-| Format | `STORE_FORMAT = 8` | Zielformat 9 |
-| Wahrheit | SSTables **und** `CSG2`-Segmente | ein anfügendes Wert-Log |
-| Veröffentlichung | Manifest und mehrere Dateien | Superblock mit zwei Plätzen |
-| Indizes | Teil der Wahrheit | ersetzbarer Cache |
-| Pflege | Abnahme `B-539`, Korrekturen für deren Befunde | nur falls die Abnahme zum Neubau führt: Wellen 0 bis 3, `B-527` bis `B-538` |
+| | Ist-Stand am HEAD | Ziel 1.0 (`Single-Truth-8R`, `D-211`) | Bedingter Fallback `O2` (`Format 9S`, `D-207`) |
+| --- | --- | --- | --- |
+| Format | `STORE_FORMAT = 8` (`MANIFEST` v1/v2) | `STORE_FORMAT = 8` (`MANIFEST` v3) | Zielformat 9 (`store.sb`) |
+| Wahrheit | `SSTable V5` **und** `CSG2`/`ACT7` | **`MFW5`-WAL + `SSTable V5`** (alleinige Wahrheit) | Wert-Log + `KeyRunShard`s |
+| Veröffentlichung | Manifest + `pending-delete.list` | Atomares `MANIFEST` v3 (`BLAKE3` + `DurableFileWitness`) | 2×4-KiB-Ping-Pong-Superblock |
+| Indizes | `CSG2`-Segmente fest gekoppelt | Ersetzbarer `IndexCache` (`Kind 4`, `Z-9`) | Ersetzbarer `IndexCache` (`Kind 4`, `Z-9`) |
+| Threading & Deps | `tokio` (`spawn_blocking`) | Synchron (`ctx-commit`/`ctx-maint`, `0 tokio`, `0 unsafe`) | Synchron (`0 tokio`, `0 unsafe`) |
+| Status | Aktiv im Arbeitsbaum | **Verbindliche 1.0-Umsetzung** (Phasen 0–4) | Nur bei Eskalation nach `D-207 §1.5` (0 Code) |
 
-Vom neuen Kern ist noch **kein Code** vorhanden. Alles Weitere auf dieser Seite beschreibt den alten Kern.
+Alles Weitere auf dieser Seite beschreibt den aktuellen Arbeitsbaum vor Abschluss von Phase 3.
 
 ## Schreibpfad (alter Kern)
 

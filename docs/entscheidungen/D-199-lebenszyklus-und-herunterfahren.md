@@ -30,7 +30,7 @@ Zugleich begrenzt `crates/contextra/tests/api_surface.rs` die Zahl öffentlicher
    - `ObservationHandle<'_>` bündelt `try_observe`, `observe_durable`, `flush`, `erase_source` und `set_retention_pin`.
    - Domänen-APIs werden über geborgte Sub-Handles (`observations()`, `relations()`/`graph()`, `maintenance()`, `compliance()`) gebündelt, sodass `Contextra` sicher `≤ 20` öffentliche Methoden (`I-FAS-2`) einhält. `wal_repair` wird wie `wal_inspect` als freie Funktion in `crates/contextra/src/wal.rs` exportiert (nur für Format 8).
 
-5. **Anteil des Stores (`D-207`):** Der Store hat eigene Threads statt Tokio-Tasks. Er sichert die letzte Gruppe, schreibt bei ausreichendem Budget einen Checkpoint und markiert zuletzt den Superblock als sauber geschlossen. Läuft das Budget ab, fehlt nur diese Markierung, und das nächste Öffnen spielt das Log nach. `close()` wartet auf beide Threads, bevor `LOCK` freigegeben wird.
+5. **Anteil des Stores (`D-211` / `D-207`):** Der Store hat zwei eigene OS-Threads (`ctx-commit`, `ctx-maint`) statt Tokio-Tasks. Er stoppt `MaintActor`, leert die Commit-Queue, sichert die letzte Gruppe per `fdatasync` und schreibt `MANIFEST` v3 (bzw. im bedingten 9S-Fallback Checkpoint + `store.sb` als sauber geschlossen). Läuft das Budget ab, spielt das nächste Öffnen das Log nach. `close()` wartet auf beide Threads, bevor `.dirlock` (`INV-LOCK-2`) freigegeben wird.
 
 ## Konsequenzen
 - `api_surface.rs` bleibt unter der 20-Methoden-Schranke ohne Aufweichung von `I-FAS-2`.

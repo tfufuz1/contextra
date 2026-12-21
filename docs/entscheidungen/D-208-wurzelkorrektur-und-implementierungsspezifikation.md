@@ -1,12 +1,12 @@
 # D-208 — Wurzelkorrektur, Hybrid-Entscheidung und Implementierungsspezifikation (P01–P20)
 
-**Status:** Angenommen 2026-12-18 (Rev. 3 — konsolidiert & widerspruchsfrei) · **Code-Basis:** `HEAD 6a0c70380` · **Ergänzt / Präzisiert:** `D-184`, `D-185`, `D-186`, `D-187`, `D-195`, `D-196`, `D-197`, `D-198`, `D-201`, `D-202`, `D-203`, `D-204`, `D-207` · **SPEC:** §2.5, §4, §5, §6, §8, §9, §10, Anhang A
+**Status:** Angenommen 2026-12-18 (Rev. 3; Store-Entscheidung §2.2 fortgeschrieben 2026-12-21 in [`D-211`](D-211-single-truth-8r-architekturentscheid.md) → **`O7 — Single-Truth-8R`**) · **Code-Basis:** `HEAD 6a0c70380` · **Ergänzt / Präzisiert:** `D-184`, `D-185`, `D-186`, `D-187`, `D-195`, `D-196`, `D-197`, `D-198`, `D-201`, `D-202`, `D-203`, `D-204`, `D-207` · **SPEC:** §2.5, §4, §5, §6, §8, §9, §10, Anhang A
 
 **Kurzfassung.** Der 8,5-Stunden-End-to-End-Lauf vom 17./18.12.2026 (`evidence/bench-20261217T164344Z-f9e595156/`, Commit `f9e595156`, 286 Schritte, 233 grün, 50 rot, 1 Timeout, 1 Partial, 1 Info) sowie die Tiefenanalysen (`PROBLEM_DOSSIER.md`, beide Deep-Research-Berichte unter `docs/` und die Store-Entwürfe in `docs/physical-ai/`) belegen das harte Durability- und Löschfundament des Kerns (5/5 erschöpfende Power-Loss-P6-Tests, 753/753 Store-Tests über 6 Läufe ohne Flake, 11.244 echte `fsync`/`fdatasync`-Syscalls via `strace`, 50 `SIGKILL`-Zyklen mit 4.788 quittierten Writes und 0 Verlusten, 0 Byte-Residuen nach Löschung gegenüber 2 bei SQLite). Zugleich trennen die Analysen **fünf Mess- und Test-Artefakte** sauber von **realen Produkt-, Korrektheits- und Architekturdefekten**. Dieses Dokument fixiert den Stand am `HEAD 6a0c70380` (16 bearbeitete Befundgruppen / 18 Commits), entscheidet die **Hybridlösung aus `docs/physical-ai/`** endgültig, legt die drei Produkt-Phasen (**Phase 1–3**, klar getrennt von den optionalen `kern9`-**Wellen 0–3** in `D-207 §6.1`) sowie die Experimente **`EXP-1`–`EXP-7`** (klar getrennt von den Architektur-Achsen `E1`–`E10` in `D-207 §2.1`) fest und verknüpft `PROBLEM_DOSSIER.md` (`P01`–`P20`) 1:1 mit den Backlogs.
 
 **Namenskonvention (widerspruchsfrei zu `D-207`):**
-- **Produkt-Phasen (`D-208`):** `Phase 1` (Stabilisierung & Abnahme, entspricht `D-207 S0/S1`), `Phase 2` (Leistung, Vektor, Concurrency & Store-Entscheidung = Format-unabhängige Spur A + `S2a` Härten / `S2b` Neubau, Release 1.0 / Gate A), `Phase 3` (Physical AI, DE-Retrieval, Kalibrierung & Formale Härtung, Release 1.1 / Gate B).
-- **Store-Neubau-Wellen (`D-207 §6.1`):** `Welle 0`–`Welle 3` bezeichnen ausschließlich die vier Bauwellen des optionalen Format-9-Kerns (`S2b`, `kern9`).
+- **Produkt-Phasen (fortgeschrieben in `D-211`):** Die 3 früheren Produkt-Phasen aus `D-208` sind in `D-211` / [`docs/SPEC-IMPL-8R.md`](../SPEC-IMPL-8R.md) zum VoI-gegateten Fünf-Phasen-Pfad (Phase 0 Messhygiene & VoI → Phase 1 Spur A Indizes & SIMD → Phase 2 Compliance → Phase 3 `Single-Truth-8R` & `0 tokio` → Phase 4 Verifikation & revidierte Abnahme `B-539`) verfeinert worden.
+- **Fallback-Wellen (`D-207 §6.1`):** `Welle 0`–`Welle 3` bezeichnen ausschließlich die vier Bauwellen des bedingten Fallbacks `O2` (`Format 9S` / `kern9`, nur bei Eskalation nach `D-207 §1.5`).
 - **Experimente (`D-208`):** `EXP-1`–`EXP-7` (ergänzen/konkretisieren `M1`–`M7` aus `D-207 §5.2`); `E1`–`E10` sind ausschließlich die Architektur-Achsen aus `D-207 §2.1`.
 - **Aufwand (`D-207 §0.1 A5`):** Angabe in Code-Umfang (LoC) und Mindest-Messlaufzeit, nicht in Personenwochen.
 
@@ -74,23 +74,18 @@ Anhand der realen Messwerte aus `evidence/bench-20261217T164344Z-f9e595156/` (`r
    - **Architekturbrüche:** `redb` erzeugt 44–60× CoW-Write-Amplification auf kleinen Updates (zerstört eMMC-Lebensdauer), behält gelöschte Nutzdaten in der CoW-Freelist bis `compact()` (bricht `verify-erased` & `INV-ENOSPC-1`), bietet kein natives `O_DIRECT` (Page-Cache-Verdrängung auf Jetson UMA) und zerreißt `INV-COMMIT-1` zwischen `redb` und `CSG2`.
 2. **Variante H2 / `D-207` Fallback `F2` (Format-9-Wert-Log + `redb` nur für 48-Byte-Hash-Zeiger) — NICHT NOTWENDIG als Zielarchitektur (reiner Notfall-Fallback):**
    - Auch mit `redb` müssen ~7.500 LoC des neuen Kerns (Wert-Log, Superblock, Commit-Thread, Erasure, Index-Caches) selbst gebaut werden. Der Verzicht auf den ~1.400-LoC-Schlüssellauf-Index erkauft eine **zweite Commit-Datei** (`store.sb` + `redb`), den Verlust von `O_DIRECT` auf dem Schlüsselindex und eine externe Ring-1-Speicherabhängigkeit.
-   - **Verbindlicher `F2`-Trigger (identisch zu `D-207 §1.5`):** `F2` bleibt ausschließlich schlafender Notfall-Fallback — ausgelöst **nur**, wenn bei Pfad B (`S2b` Neubau) die eigenen Key-Runs in `kern9`-Welle 1 am Stop-Loss scheitern (oder `F1` in denselben Gates scheitert und kein reines `kern9` gebaut werden kann).
+   - **Verbindlicher `F2`-Trigger (identisch zu `D-207 §1.5`):** `F2` bleibt ausschließlich schlafender Notfall-Fallback — ausgelöst **nur**, wenn sowohl `O7` (`Single-Truth-8R`) als auch der eigene Schlüsselindex im bedingten Fallback `O2` (`kern9`-Welle 1) scheitern.
 3. **Variante H3 (`K5`: Wert-Log + CoW-B-Tree für Katalog/Relationen) — VERWORFEN:** Zwei Engines für einen kleinen Katalog erhöhen die Komplexität ohne Messgewinn.
 
-### 2.2 Verbindliches Stage-Gate: Format 8 vs. reines Format 9 (`kern9`)
+### 2.2 Verbindliches Stage-Gate (fortgeschrieben in `D-211`: `O7 — Single-Truth-8R`)
 
-Die großen Engpässe der 17.12.-Baseline (Large-Folio, HNSW-Klippe/Rebuild, SQ8/ARM64, Cutover, `RESERVE`, `BlockCache`, `load_records`) liegen zu ~85 % **oberhalb oder unabhängig von Format 8**. Gleichzeitig trägt Format 8 ~41.400 LoC Altlasten (`SSTable` + `CSG2`-Doppelpersistenz, `B-511`, O(N)-Erase, `tokio` im Store).
+Die großen Engpässe der 17.12.-Baseline (Large-Folio, HNSW-Klippe/Rebuild, SQ8/ARM64, Cutover, `RESERVE`, `BlockCache`, `load_records`) liegen zu ~85 % **oberhalb oder unabhängig von Format 8**. Gleichzeitig trägt Format 8 Altlasten aus der `CSG2`/`ACT7`-Doppelpersistenz (`B-511`, `O(N)`-Erase, `tokio` im Store).
 
-**Verbindlicher Zwei-Spuren-Plan (harmonisiert mit `D-207 §1.5 & §6.0`):**
-
-1. **Phase 1 (`D-207 S0/S1`) sofort auf Format 8 abschließen:** Alle offenen P0/P1-Korrekturen (Korrektheit, Sanitizer-Vollabdeckung, Messhygiene `B-1071`, Hardware-Experimente `EXP-1`/`EXP-2`) und Abnahme `AB-1`..`AB-6` (`B-539`). Zulässig im heutigen Kern sind ausschließlich Befund-Korrekturen aus Phase 1 und formatunabhängige Leistungs-/Lesepfad-Korrekturen (`B-55b` als Crash-Lücken-Korrektur, `B-546` `O_DIRECT`, `B-547` Replay, `B-549` `BorrowingCursor`), **keine** Format-8-Sackgassen (`Csg2Kind::Meta` o. Ä.) und kein Format-9-Code vor `B-539`.
-2. **Spur A (Format-unabhängig, sofort parallel in Phase 2 / Release 1.0):** ARM64-NEON-`u8` (`B-250`), Batch-SIMD & Cross-ISA-Determinismus (`B-252`, `B-58`), SQ8-Only-`FlatIndex` (`B-350`), segmentiertes ParlayANN-HNSW (`B-359`), `ComputePool` (`B-50b`), `ViewSlot` (`B-714`), `SstableReader` `O_DIRECT` (`B-546`), `BorrowingCursor` (`B-549`), Clean-Open-Index-Cache (`B-43e`), `mlock`-Vault (`B-202`) und Argon2id `p = 4` (`B-302`).
-3. **Binäre Go/No-Go-Entscheidung nach `B-539` (`D-207 §1.5`):**
-   - **Pfad A (`S2a` Format-8-Härtung für Release 1.0):** Wenn `AB-1`..`AB-4` grün sind und höchstens eine von `AB-5`/`AB-6` verfehlt wird. Format 9 wird vor **Release 1.2** neu bewertet (`D-207 §1.5`).
-   - **Pfad B (`S2b` reines Format 9 `kern9` in den `D-207`-Wellen 0–3, ~12.400 neue LoC, −41.400 Altcode):** Wenn ein zweiter struktureller Defekt in `AB-1`..`AB-4` auftritt **oder** `AB-5` (reale Geräte-WA `< 6×` ohne Sammeln) **und** `AB-6` (Erase-Schreibkosten) verfehlt werden.
-4. **Migrationsregel (widerspruchsfrei zu `D-207 §0.1 A1` und `SPEC §5.3`):**
-   - **Vor Release 1.0 (Pfad B):** Keine Bestände im Feld → Format 8 wird mit `UnsupportedStoreVersion` abgelehnt (bei realen Pilotdaten Exportwerkzeug im alten Kern vor `kern9`-Welle 3).
-   - **Ab Release 1.0 (Pfad A → späteres Format 9 vor 1.2):** Ab Release 1.0 gilt Migrationspflicht (`SPEC §5.3`); ein späterer Formatwechsel liefert ein explizites Export-/Migrationswerkzeug.
+**Verbindliche Fortschreibung durch [`D-211`](D-211-single-truth-8r-architekturentscheid.md) (`SPEC-IMPL-8R`):** Die frühere binäre Wahl „unreduziertes Format 8 härten (`S2a`) vs. Neubau Format 9S (`S2b`)“ wird durch den **VoI-gegateten Fünf-Phasen-Pfad `O7 — Single-Truth-8R`** ersetzt:
+1. **Phase 0 (Messhygiene & VoI):** `B-1071`, `B-1072`, `B-548`, `M4`/`M7`/`EXP-1` (SST-only-Sondierung)/`EXP-2`/`EXP-3`.
+2. **Phase 1 & 2 (formatunabhängige Spur A + Compliance):** SQ8-only direkt auf `SSTable V5` (`B-717`/`B-350`), segmentiertes HNSW auf `ComputePool` L2 (`B-718`/`B-359`), `IndexCache` (`B-43e`, `Z-9`), AVX-512/NEON-Parität (`B-250`, `B-58`), `mlock`-Vault (`B-202`), `subjects.kdb` (`B-300`), Ed25519-`DeletionProofV4` (`B-301`), Argon2id `p = 4` (`B-302`).
+3. **Phase 3 (`Single-Truth-8R`):** `CSG2`/`ACT7`/`use_mmap` entfernen, `MFW5` + `SSTable V5` + `MANIFEST` v3 als einzige Wahrheit, Lethe/FADE-Compaction, `0 tokio` im Store (`CommitActor`/`RankedMutex`).
+4. **Phase 4 (revidierte Abnahme `B-539` & dreistufige Eskalation nach `D-207 §1.5`):** Freigabe `Single-Truth-8R` → bei reinem `AB-5`-Verstoß (`≥ 6,0×`) inkrementelles `Blob-V6` → bei `≥ 2` strukturellen Defekten oder `AB-5`+`AB-6`-Fehlschlag oder `> 10 PW` Phase 3 bedingter Fallback `O2` (`Format 9S`). `F2` bleibt schlafender Notfall-Fallback.
 
 ---
 
@@ -130,7 +125,7 @@ Die großen Engpässe der 17.12.-Baseline (Large-Folio, HNSW-Klippe/Rebuild, SQ8
 
 ---
 
-## 4. Konkrete Implementierungsspezifikation — Phase 2 (Spur A + Store-Entscheidung `S2a`/`S2b`, Release 1.0)
+## 4. Konkrete Implementierungsspezifikation — Spur A & `Single-Truth-8R` (Release 1.0, fortgeschrieben in `D-211`)
 
 ### 4.1 ARM64-NEON, 4-Vektor-Batching & Cross-ISA-Determinismus (`B-250`, `B-252`, `B-58`)
 

@@ -8,10 +8,10 @@ Drei externe Recherche-Berichte (Tiefenaudit, Audit- und Spezifikationsbericht, 
 
 ## Festlegung
 
-### 1. Geltungsbereich
+### 1. Geltungsbereich (aktualisiert durch `D-211`)
 
-- **Format 8 (heutiger Kern):** nur formatunabhängige Härtung (`B-55c`, `B-548`, `B-549`): `sync_dir` nach jedem `rename`/`unlink` meldet Fehler statt Erfolg, Poisoning nach `EIO` außer `NoSpace`, Quarantänefrist und PendingDelete-Retry. Keine Format-9-Vorgriffe (`D-207`, `D-208`).
-- **Format 9S (Zielentwurf):** die zwölf Bausteine unten gelten erst, wenn die Abnahme `B-539` zum Neubau führt.
+- **`Single-Truth-8R` (verbindliche 1.0-Zielarchitektur, `D-211`):** Übernimmt alle formatunabhängigen Härtungen (`B-55c`, `B-548`, `B-549`, `ERASE_RESERVE_MIN = 20/72/264 MiB`, `MandatorySync`/`RankingAsync` + `engine_applied_seq`-Klammerung `Z-9`, `fsyncgate` + `O_DIRECT`-`reload_cold()`, `subjects.kdb`-Altslot-Nachlauf, `INV-LOCK-2` `.dirlock`, `INV-CLOCK-1` Dual-Frist, `INV-BACKUP-1` `ErasureLedger`) auf `MFW5`-WAL + `SSTable V5` + `MANIFEST` v3 + Lethe/FADE-Compaction (ohne `CSG2`/`ACT7`, `0 tokio`).
+- **Format 9S (bedingter Fallback `O2`):** Die Format-9S-spezifischen Bausteine (`store.sb`, `CFR9`-Wert-Log, `KeyRunShard`s) gelten erst, wenn eine Umkehrbedingung aus `D-207 §1.5` / `D-211` zum Neubau führt.
 
 ### 2. Die zwölf Bausteine (Format 9S)
 
@@ -40,7 +40,7 @@ Weitere am Code geprüfte Übernahmen aus dem Audit-Bericht: `KeyVersion` = muti
 
 ### 4. Dokument-Governance
 
-- Normativ bleiben nur `docs/SPEC.md`, `docs/Contextra-Store_Format_9S.md` (Zielentwurf, Rang unter der SPEC), die Entscheidungen und die `BACKLOG.md` je Crate.
+- Normativ bleiben `docs/SPEC.md` (v10.2), die Entscheidungen (`D-180` bis `D-211`), die technische Implementierungsspezifikation [`docs/SPEC-IMPL-8R.md`](../SPEC-IMPL-8R.md) (verbindlich für 1.0, Rang unter der SPEC), [`docs/Contextra-Store_Format_9S.md`](../Contextra-Store_Format_9S.md) (nur bedingter Fallback `O2`), `capabilities.toml` und die `BACKLOG.md` je Crate.
 - Recherche- und Audit-Berichte gehören nach `docs/research/` und werden in [`docs/research/INDEX.md`](../research/INDEX.md) geführt. Sie liefern Thesen, keine Vorgaben.
 - Befunde, die am Code nicht belegt sind, bleiben im Backlog als „ungeprüft“ markiert und gelten nicht als Vertrag.
 
