@@ -507,3 +507,169 @@ proptest! {
         });
     }
 }
+
+/// Baut kodierte `PL\x02\x00`-Postinglisten aus einem Dokumentkorpus für den direkten
+/// Byte-Differenztest (ohne Storage, ohne async).
+fn encode_corpus_postings(
+    docs: &BTreeMap<DocId, Vec<String>>,
+) -> (BTreeMap<String, Vec<u8>>, u64, f32) {
+    use contextra_text::posting_list::{Posting, PostingList};
+
+    let mut per_term: BTreeMap<String, Vec<Posting>> = BTreeMap::new();
+    let mut total_tokens = 0usize;
+    for (&doc_id, toks) in docs {
+        let doc_len = u32::try_from(toks.len()).expect("doc_len fits u32");
+        total_tokens = total_tokens.saturating_add(toks.len());
+        let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
+        for tok in toks {
+            let entry = counts.entry(tok.as_str()).or_insert(0);
+            *entry = entry.saturating_add(1);
+        }
+        for (term, tf) in counts {
+            per_term
+                .entry(term.to_string())
+                .or_default()
+                .push(Posting::new(doc_id, tf, doc_len));
+        }
+    }
+
+    let encoded = per_term
+        .into_iter()
+        .map(|(term, postings)| {
+            let bytes = PostingList::new(postings)
+                .encode_compact()
+                .expect("encode posting list");
+            (term, bytes)
+        })
+        .collect();
+
+    let total_docs = u64::try_from(docs.len()).expect("total_docs fits u64");
+    let avg_doc_len = if total_docs > 0 {
+        let avg_x1000 = round_to_u32((total_tokens as f64 / total_docs as f64) * 1000.0);
+        avg_x1000 as f32 / 1000.0
+    } else {
+        0.0
+    };
+    (encoded, total_docs, avg_doc_len)
+}
+
+#[test]
+fn test_wand_bytes_differential_multiblock_and_allowed() {
+    use contextra_text::wand::block_max_wand_search_bytes;
+
+    let vocab = [
+        "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta",
+    ];
+    let mut rng_state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next_u32 = || {
+        rng_state = rng_state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (rng_state >> 32) as u32
+    };
+
+    // > 2 full blocks (BLOCK_SIZE = 64) so block skipping is exercised.
+    let num_docs = 175usize;
+    let mut docs: BTreeMap<DocId, Vec<String>> = BTreeMap::new();
+    for i in 1..=num_docs {
+        let doc_id = DocId::new(i as _);
+        let len = (next_u32() % 20) as usize + 3;
+        let mut words = Vec::with_capacity(len);
+        // "alpha" appears in every doc to force multi-block lists.
+        words.push("alpha");
+        for _ in 1..len {
+            let idx = (next_u32() as usize) % vocab.len();
+            words.push(*vocab.get(idx).expect("vocab idx"));
+        }
+        let text = words.join(" ");
+        docs.insert(doc_id, DefaultTokenizer.tokenize(&text));
+    }
+
+    let (encoded, total_docs, avg_doc_len) = encode_corpus_postings(&docs);
+    let query_terms = ["alpha", "beta", "gamma", "delta"];
+    let forward: Vec<(&str, &[u8])> = query_terms
+        .iter()
+        .filter_map(|&t| encoded.get(t).map(|b| (t, b.as_slice())))
+        .collect();
+    let mut reversed = forward.clone();
+    reversed.reverse();
+
+    let query_str = query_terms.join(" ");
+    for k in [1usize, 5, 10, 50, 200] {
+        // Without filtering (all docs allowed)
+        let ref_all = naive_bm25_reference(&docs, &query_str, k);
+        let (res_fwd, cut_fwd) =
+            block_max_wand_search_bytes(&forward, &|_| true, k, total_docs, avg_doc_len, &|| false)
+                .expect("wand bytes forward");
+        let (res_rev, cut_rev) =
+            block_max_wand_search_bytes(&reversed, &|_| true, k, total_docs, avg_doc_len, &|| {
+                false
+            })
+            .expect("wand bytes reversed");
+        assert!(!cut_fwd && !cut_rev);
+        assert_wand_matches_reference(&res_fwd.results, &ref_all, &format!("bytes fwd k={k}"));
+        assert_wand_matches_reference(&res_rev.results, &ref_all, &format!("bytes rev k={k}"));
+
+        // With `allowed` filter (only every 3rd doc allowed); df stays corpus-wide like
+        // `block_max_wand_search(..., candidate_blocked, ...)`.
+        let allowed_fn = |id: DocId| id.inner() % 3 == 0;
+        let (res_filt_fwd, cut_ff) =
+            block_max_wand_search_bytes(&forward, &allowed_fn, k, total_docs, avg_doc_len, &|| {
+                false
+            })
+            .expect("wand bytes filtered forward");
+        let (res_filt_rev, cut_fr) = block_max_wand_search_bytes(
+            &reversed,
+            &allowed_fn,
+            k,
+            total_docs,
+            avg_doc_len,
+            &|| false,
+        )
+        .expect("wand bytes filtered reversed");
+        assert!(!cut_ff && !cut_fr);
+        assert_eq!(res_filt_fwd.results.len(), res_filt_rev.results.len());
+        for ((d1, s1), (d2, s2)) in res_filt_fwd.results.iter().zip(&res_filt_rev.results) {
+            assert!(allowed_fn(*d1), "filtered doc {d1:?} must satisfy allowed");
+            assert_eq!(d1, d2, "ordering must not depend on term order");
+            assert!((s1 - s2).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn test_wand_bytes_deadline_stride_64_and_corrupt_err() {
+    use contextra_text::wand::block_max_wand_search_bytes;
+
+    let mut docs: BTreeMap<DocId, Vec<String>> = BTreeMap::new();
+    for i in 1..=250u64 {
+        docs.insert(DocId::new(i as _), vec!["alpha".to_string()]);
+    }
+    let (encoded, total_docs, avg_doc_len) = encode_corpus_postings(&docs);
+    let term_bytes = [("alpha", encoded.get("alpha").expect("alpha").as_slice())];
+
+    let checks = std::cell::Cell::new(0u32);
+    let stop_now = || {
+        checks.set(checks.get().saturating_add(1));
+        true
+    };
+    let (partial, gekuerzt) = block_max_wand_search_bytes(
+        &term_bytes,
+        &|_| true,
+        10,
+        total_docs,
+        avg_doc_len,
+        &stop_now,
+    )
+    .expect("wand bytes stoppable");
+    assert!(gekuerzt);
+    assert_eq!(checks.get(), 1);
+    assert!(partial.results.len() <= 10);
+
+    // Beschädigte Bytes liefern Err ohne Panic.
+    let bad = [("alpha", b"BAD!".as_slice())];
+    assert!(
+        block_max_wand_search_bytes(&bad, &|_| true, 5, 1, 1.0, &|| false).is_err(),
+        "corrupt posting bytes must return Err"
+    );
+}

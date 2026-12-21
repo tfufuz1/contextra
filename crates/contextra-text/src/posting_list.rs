@@ -206,7 +206,11 @@ impl PostingList {
     // ANCHOR[contextra-text:POST-014]
     /// Kodiert die Posting-Liste in das kompakte Binärformat mit Delta-Varint-Kompression.
     pub fn encode_compact(&self) -> Result<Vec<u8>, ContextraError> {
-        let mut buf = Vec::with_capacity(4 + 8 + self.postings.len() * 8);
+        let mut buf = Vec::with_capacity(
+            4usize
+                .saturating_add(8)
+                .saturating_add(self.postings.len().saturating_mul(8)),
+        );
         buf.extend_from_slice(POSTING_LIST_V2_MAGIC);
         encode_varint(self.postings.len() as u64, &mut buf);
 
@@ -317,6 +321,177 @@ impl PostingList {
             })?;
             Ok(Self { postings, blocks })
         }
+    }
+}
+
+/// Allokationsfreier, blockweiser Dekodierer für geliehene `PL\x02\x00`-Postinglisten.
+///
+/// Dekodiert jeweils höchstens [`BLOCK_SIZE`] (64) Postings in einen vom Aufrufer bereitgestellten
+/// Stack-Puffer und berechnet dabei die [`PostingBlockInfo`]-Metadaten des Blocks, ohne die
+/// gesamte Postingliste im Heap zu halten.
+#[derive(Debug, Clone)]
+pub struct PostingBlocks<'a> {
+    bytes: &'a [u8],
+    offset: usize,
+    total_count: usize,
+    remaining: usize,
+    prev_doc_id: DocIdRaw,
+    is_first: bool,
+}
+
+impl<'a> PostingBlocks<'a> {
+    /// Öffnet eine geliehene `PL\x02\x00`-Postingliste ohne Heap-Allokation.
+    ///
+    /// # Fehler
+    /// Liefert [`ContextraError::Storage`] bei fehlendem V2-Magic, beschädigtem Längen-Varint
+    /// oder unplausibel großer Eintragszahl.
+    pub fn new(bytes: &'a [u8]) -> Result<Self, ContextraError> {
+        if !bytes.starts_with(POSTING_LIST_V2_MAGIC) {
+            return Err(ContextraError::Storage(
+                "Posting list missing PL\\x02\\x00 magic".to_string().into(),
+            ));
+        }
+        let mut offset = POSTING_LIST_V2_MAGIC.len();
+        let count_u64 = decode_varint(bytes, &mut offset)?;
+        let total_count = usize::try_from(count_u64).map_err(|_| {
+            ContextraError::Storage(
+                "Posting list count exceeds usize capacity"
+                    .to_string()
+                    .into(),
+            )
+        })?;
+        if total_count > 100_000_000 {
+            return Err(ContextraError::Storage(
+                format!("Oversized posting list count: {total_count}").into(),
+            ));
+        }
+        let remaining_bytes = bytes.len().saturating_sub(offset);
+        if total_count > remaining_bytes {
+            return Err(ContextraError::Storage(
+                "Declared posting count exceeds available byte buffer"
+                    .to_string()
+                    .into(),
+            ));
+        }
+        Ok(Self {
+            bytes,
+            offset,
+            total_count,
+            remaining: total_count,
+            prev_doc_id: 0,
+            is_first: true,
+        })
+    }
+
+    /// Gesamtzahl der Postings laut Header (ohne die Liste vollständig zu dekodieren).
+    #[inline]
+    pub fn total_count(&self) -> usize {
+        self.total_count
+    }
+
+    /// Dekodiert den nächsten Block von bis zu [`BLOCK_SIZE`] Postings in `buf`.
+    ///
+    /// Liefert `Ok(Some((filled, info)))`, `Ok(None)` am regulären Ende (inkl. Prüfung auf
+    /// überzählige Bytes) oder `Err(...)` bei beschädigtem Inhalt.
+    pub fn next_block(
+        &mut self,
+        buf: &mut [Posting; BLOCK_SIZE],
+    ) -> Result<Option<(usize, PostingBlockInfo)>, ContextraError> {
+        if self.remaining == 0 {
+            if self.offset != self.bytes.len() {
+                return Err(ContextraError::Storage(
+                    format!(
+                        "Extra trailing bytes after posting list decoding: {} remaining",
+                        self.bytes.len().saturating_sub(self.offset)
+                    )
+                    .into(),
+                ));
+            }
+            return Ok(None);
+        }
+
+        let to_read = self.remaining.min(BLOCK_SIZE);
+        let mut max_doc_id: DocIdRaw = 0;
+        let mut max_tf: u32 = 0;
+        let mut min_doc_len: u32 = u32::MAX;
+        let mut filled = 0usize;
+
+        for slot in buf.iter_mut().take(to_read) {
+            let delta = decode_docid_delta(self.bytes, &mut self.offset)?;
+            let tf_u64 = decode_varint(self.bytes, &mut self.offset)?;
+            let doc_len_u64 = decode_varint(self.bytes, &mut self.offset)?;
+
+            if !self.is_first && delta == 0 {
+                return Err(ContextraError::Storage(
+                    "Non-monotonic delta: subsequent doc_id delta must be > 0"
+                        .to_string()
+                        .into(),
+                ));
+            }
+
+            let doc_id = self.prev_doc_id.checked_add(delta).ok_or_else(|| {
+                ContextraError::Storage("DocId overflow during delta decoding".to_string().into())
+            })?;
+            let tf = u32::try_from(tf_u64)
+                .map_err(|_| ContextraError::Storage("TF overflow in varint".to_string().into()))?;
+            let doc_len = u32::try_from(doc_len_u64).map_err(|_| {
+                ContextraError::Storage("DocLen overflow in varint".to_string().into())
+            })?;
+
+            *slot = Posting {
+                doc_id,
+                tf,
+                doc_len,
+            };
+            self.prev_doc_id = doc_id;
+            self.is_first = false;
+
+            max_doc_id = doc_id;
+            if tf > max_tf {
+                max_tf = tf;
+            }
+            if doc_len < min_doc_len {
+                min_doc_len = doc_len;
+            }
+            filled = filled.saturating_add(1);
+        }
+
+        self.remaining = self.remaining.saturating_sub(filled);
+        if min_doc_len == u32::MAX {
+            min_doc_len = 0;
+        }
+        Ok(Some((
+            filled,
+            PostingBlockInfo {
+                max_doc_id,
+                max_tf,
+                min_doc_len,
+            },
+        )))
+    }
+
+    /// Überspringt Blöcke mit `max_doc_id < target` und dekodiert den ersten Block, der eine
+    /// Dokument-ID `>= target` enthalten kann.
+    ///
+    /// Liefert `Ok(Some((filled, pos, info)))` mit dem Index `pos` des ersten Eintrags
+    /// `doc_id >= target` innerhalb von `buf[..filled]`, oder `Ok(None)`, falls kein solcher
+    /// Eintrag mehr folgt.
+    pub fn seek(
+        &mut self,
+        target: DocIdRaw,
+        buf: &mut [Posting; BLOCK_SIZE],
+    ) -> Result<Option<(usize, usize, PostingBlockInfo)>, ContextraError> {
+        while let Some((filled, info)) = self.next_block(buf)? {
+            if info.max_doc_id >= target {
+                if let Some(slice) = buf.get(..filled) {
+                    let pos = slice.partition_point(|p| p.doc_id < target);
+                    if pos < filled {
+                        return Ok(Some((filled, pos, info)));
+                    }
+                }
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -620,5 +795,76 @@ mod tests {
         let invalid_bytes = b"PL\x02\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff";
         let res = PostingList::decode_compact(invalid_bytes);
         assert!(res.is_err());
+    }
+
+    #[test]
+    fn test_posting_blocks_stream_and_seek() {
+        let count = BLOCK_SIZE * 2 + 19;
+        let mut postings = Vec::with_capacity(count);
+        for i in 0..count {
+            let doc_id = u64::try_from((i + 1) * 3).expect("fits u64");
+            let tf = u32::try_from((i % 7) + 1).expect("fits u32");
+            let doc_len = u32::try_from(40 + (i % 50)).expect("fits u32");
+            postings.push(Posting::new(DocId::new(doc_id as _), tf, doc_len));
+        }
+        let list = PostingList::new(postings);
+        let bytes = list.encode_compact().expect("encode");
+
+        // Sequenziell blockweise lesen muss exakt zu decode_compact passen.
+        let mut reader = PostingBlocks::new(&bytes).expect("open blocks");
+        assert_eq!(reader.total_count(), count);
+        let mut buf = [Posting {
+            doc_id: 0,
+            tf: 0,
+            doc_len: 0,
+        }; BLOCK_SIZE];
+        let mut collected = Vec::new();
+        let mut collected_blocks = Vec::new();
+        while let Some((filled, info)) = reader.next_block(&mut buf).expect("next block") {
+            let slice = buf.get(..filled).expect("slice in range");
+            collected.extend_from_slice(slice);
+            collected_blocks.push(info);
+        }
+        assert_eq!(collected.as_slice(), list.as_slice());
+        assert_eq!(collected_blocks.as_slice(), list.blocks());
+
+        // Seek über Blockgrenzen hinweg.
+        let mut seeker = PostingBlocks::new(&bytes).expect("open seek");
+        let target = u64::try_from((BLOCK_SIZE + 5) * 3).expect("fits u64");
+        let (filled, pos, info) = seeker
+            .seek(target, &mut buf)
+            .expect("seek ok")
+            .expect("target exists");
+        assert!(info.max_doc_id >= target);
+        assert!(pos < filled);
+        assert_eq!(buf.get(pos).expect("pos in range").doc_id, target);
+
+        // Seek hinter das Listenende liefert Ok(None).
+        let mut past_end = PostingBlocks::new(&bytes).expect("open past end");
+        assert!(past_end
+            .seek(u64::MAX, &mut buf)
+            .expect("seek ok")
+            .is_none());
+
+        // Überzählige Bytes am Ende sind ein Fehler.
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        let mut bad = PostingBlocks::new(&trailing).expect("header ok");
+        let mut saw_err = false;
+        loop {
+            match bad.next_block(&mut buf) {
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(_) => {
+                    saw_err = true;
+                    break;
+                }
+            }
+        }
+        assert!(saw_err, "trailing bytes must be rejected");
+
+        // Falsches Magic und überlange Längenangabe liefern Err ohne Panic.
+        assert!(PostingBlocks::new(b"BAD!").is_err());
+        assert!(PostingBlocks::new(b"PL\x02\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff").is_err());
     }
 }

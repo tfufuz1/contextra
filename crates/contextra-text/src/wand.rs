@@ -14,9 +14,11 @@
 //! Maximalscore den aktuellen Schwellenwert der Top-K-Treffer nicht übersteigen kann.
 
 use crate::bm25::score_term;
-use crate::posting_list::{DocIdRaw, Posting, PostingList, BLOCK_SIZE};
+use crate::posting_list::{
+    DocIdRaw, Posting, PostingBlockInfo, PostingBlocks, PostingList, BLOCK_SIZE,
+};
 use contextra_ports::StorageEngine;
-use contextra_types::{ContextraError, DocId, Result, MAX_SEARCH_K};
+use contextra_types::{ContextraError, DocId, Result, DEADLINE_CHECK_STRIDE, MAX_SEARCH_K};
 use std::collections::{BTreeMap, BinaryHeap};
 use std::sync::Arc;
 
@@ -637,10 +639,339 @@ pub async fn block_max_wand_search<S: StorageEngine>(
         }
     }
 
+    // `into_sorted_vec` liefert absteigende Score-, aufsteigende DocId-Ordnung.
     Ok(WandSearchResult {
         results: top_k.into_sorted_vec(),
         evaluated_docs_count,
     })
+}
+
+/// Taktung der Abbruchprüfung: `should_stop` wird alle `DEADLINE_CHECK_STRIDE` (64, `D-204`)
+/// bearbeiteten Kandidaten gefragt.
+const STOP_TAKT: u64 = DEADLINE_CHECK_STRIDE as u64;
+
+fn stop_nach_kandidat(geprueft: &mut u64, should_stop: &dyn Fn() -> bool) -> bool {
+    *geprueft = geprueft.saturating_add(1);
+    *geprueft % STOP_TAKT == 0 && should_stop()
+}
+
+/// Stack-gepufferter Block-Cursor über geliehene `PL\x02\x00`-Bytes (keine Heap-Allokation
+/// für Postings oder Block-Metadaten).
+struct BytesTermCursor<'a> {
+    term: &'a str,
+    reader: PostingBlocks<'a>,
+    buf: [Posting; BLOCK_SIZE],
+    filled: usize,
+    pos: usize,
+    exhausted: bool,
+    df: u32,
+    term_max_score: f32,
+    block_max_score: f32,
+    block_info: PostingBlockInfo,
+}
+
+impl<'a> BytesTermCursor<'a> {
+    fn new(
+        term: &'a str,
+        bytes: &'a [u8],
+        total_docs: u32,
+        avg_doc_len: f32,
+    ) -> Result<Option<Self>> {
+        let reader = PostingBlocks::new(bytes)?;
+        let df = u32::try_from(reader.total_count()).unwrap_or(u32::MAX);
+        if df == 0 {
+            return Ok(None);
+        }
+        // Konservative globale Obergrenze ohne Vorab-Dekodierung aller Blöcke:
+        // Für tf -> ∞ und doc_len -> 0 nähert sich score_term seinem Supremum idf * (k1 + 1).
+        let term_max_score = score_term(u32::MAX, 0, avg_doc_len, df, total_docs);
+        let mut cursor = Self {
+            term,
+            reader,
+            buf: [Posting {
+                doc_id: 0,
+                tf: 0,
+                doc_len: 0,
+            }; BLOCK_SIZE],
+            filled: 0,
+            pos: 0,
+            exhausted: false,
+            df,
+            term_max_score,
+            block_max_score: 0.0,
+            block_info: PostingBlockInfo::default(),
+        };
+        if !cursor.load_next_block(total_docs, avg_doc_len)? {
+            return Ok(None);
+        }
+        Ok(Some(cursor))
+    }
+
+    fn load_next_block(&mut self, total_docs: u32, avg_doc_len: f32) -> Result<bool> {
+        match self.reader.next_block(&mut self.buf)? {
+            Some((filled, info)) => {
+                self.filled = filled;
+                self.pos = 0;
+                self.block_info = info;
+                self.block_max_score = score_term(
+                    info.max_tf,
+                    info.min_doc_len,
+                    avg_doc_len,
+                    self.df,
+                    total_docs,
+                );
+                Ok(true)
+            }
+            None => {
+                self.filled = 0;
+                self.pos = 0;
+                self.exhausted = true;
+                self.block_max_score = 0.0;
+                Ok(false)
+            }
+        }
+    }
+
+    #[inline]
+    fn current_posting(&self) -> Option<&Posting> {
+        if self.exhausted || self.pos >= self.filled {
+            return None;
+        }
+        self.buf.get(self.pos)
+    }
+
+    #[inline]
+    fn current_doc_id(&self) -> Option<DocIdRaw> {
+        self.current_posting().map(|p| p.doc_id)
+    }
+
+    #[inline]
+    fn block_max_score_at_doc_id(&self, doc_id: DocIdRaw) -> f32 {
+        if let Some(p) = self.current_posting() {
+            if p.doc_id == doc_id {
+                return self.block_max_score;
+            }
+        }
+        0.0
+    }
+
+    /// Positioniert den Cursor auf das erste Posting mit `doc_id >= target`.
+    fn advance_to(&mut self, target: DocIdRaw, total_docs: u32, avg_doc_len: f32) -> Result<()> {
+        if self.exhausted {
+            return Ok(());
+        }
+        if self.block_info.max_doc_id >= target {
+            if let Some(slice) = self.buf.get(self.pos..self.filled) {
+                let offset = slice.partition_point(|p| p.doc_id < target);
+                self.pos = self.pos.saturating_add(offset);
+                if self.pos < self.filled {
+                    return Ok(());
+                }
+            }
+        }
+        match self.reader.seek(target, &mut self.buf)? {
+            Some((filled, pos, info)) => {
+                self.filled = filled;
+                self.pos = pos;
+                self.block_info = info;
+                self.block_max_score = score_term(
+                    info.max_tf,
+                    info.min_doc_len,
+                    avg_doc_len,
+                    self.df,
+                    total_docs,
+                );
+            }
+            None => {
+                self.filled = 0;
+                self.pos = 0;
+                self.exhausted = true;
+                self.block_max_score = 0.0;
+            }
+        }
+        Ok(())
+    }
+
+    /// Rückt um genau ein Posting vor (und bei Blockende in den nächsten Block).
+    fn step(&mut self, total_docs: u32, avg_doc_len: f32) -> Result<()> {
+        if self.exhausted {
+            return Ok(());
+        }
+        self.pos = self.pos.saturating_add(1);
+        if self.pos >= self.filled {
+            let _ = self.load_next_block(total_docs, avg_doc_len)?;
+        }
+        Ok(())
+    }
+}
+
+/// Synchroner, I/O-freier Block-Max-WAND über geliehenen `PL\x02\x00`-Postinglisten (`&[u8]`).
+///
+/// Dekodiert jeweils nur einen Block von [`BLOCK_SIZE`] (64) Postings auf dem Stack, ohne die
+/// gesamte Postingliste im RAM zu halten (Vorarbeit für `B-405` / `KvRead::get_many_sorted`).
+/// Prüft `should_stop` kooperativ alle [`DEADLINE_CHECK_STRIDE`] (64) Kandidaten (`D-204`).
+///
+/// Liefert `(WandSearchResult, gekürzt)`. `gekürzt` ist `true`, wenn `should_stop` die Suche
+/// beendet hat.
+///
+/// # Fehler
+/// Liefert [`ContextraError::Storage`] bei beschädigten Postinglisten-Bytes.
+pub fn block_max_wand_search_bytes(
+    term_bytes: &[(&str, &[u8])],
+    allowed: &dyn Fn(DocId) -> bool,
+    k: usize,
+    total_docs: u64,
+    avg_doc_len: f32,
+    should_stop: &dyn Fn() -> bool,
+) -> Result<(WandSearchResult, bool)> {
+    if term_bytes.is_empty() || k == 0 {
+        return Ok((
+            WandSearchResult {
+                results: Vec::new(),
+                evaluated_docs_count: 0,
+            },
+            false,
+        ));
+    }
+
+    let total_docs_u32 = u32::try_from(total_docs).unwrap_or(u32::MAX).max(1);
+    let mut cursors: Vec<BytesTermCursor<'_>> = Vec::with_capacity(term_bytes.len());
+    for &(term, bytes) in term_bytes {
+        if let Some(cursor) = BytesTermCursor::new(term, bytes, total_docs_u32, avg_doc_len)? {
+            cursors.push(cursor);
+        }
+    }
+
+    if cursors.is_empty() {
+        return Ok((
+            WandSearchResult {
+                results: Vec::new(),
+                evaluated_docs_count: 0,
+            },
+            false,
+        ));
+    }
+
+    let mut top_k = BoundedTopK::new(k);
+    let mut evaluated_docs_count = 0usize;
+    let mut geprueft: u64 = 0;
+    let mut gekuerzt = false;
+
+    loop {
+        cursors.retain(|c| c.current_doc_id().is_some());
+        if cursors.is_empty() {
+            break;
+        }
+
+        cursors.sort_by(|a, b| {
+            a.current_doc_id()
+                .unwrap_or(DocIdRaw::MAX)
+                .cmp(&b.current_doc_id().unwrap_or(DocIdRaw::MAX))
+                .then_with(|| a.term.cmp(b.term))
+        });
+
+        let threshold = top_k.min_threshold();
+        let mut accum_max_score = 0.0f32;
+        let mut pivot_idx = None;
+        for (idx, c) in cursors.iter().enumerate() {
+            accum_max_score += c.term_max_score;
+            if accum_max_score > threshold {
+                pivot_idx = Some(idx);
+                break;
+            }
+        }
+
+        let Some(pivot_idx) = pivot_idx else {
+            break;
+        };
+        let Some(pivot_doc_id) = cursors
+            .get(pivot_idx)
+            .and_then(BytesTermCursor::current_doc_id)
+        else {
+            break;
+        };
+        let Some(min_doc_id) = cursors.first().and_then(BytesTermCursor::current_doc_id) else {
+            break;
+        };
+
+        if min_doc_id == pivot_doc_id {
+            if stop_nach_kandidat(&mut geprueft, should_stop) {
+                gekuerzt = true;
+                break;
+            }
+
+            let doc_id = DocId::new(pivot_doc_id as _);
+
+            if !allowed(doc_id) {
+                for c in &mut cursors {
+                    if c.current_doc_id() == Some(pivot_doc_id) {
+                        c.step(total_docs_u32, avg_doc_len)?;
+                    }
+                }
+                continue;
+            }
+
+            let block_max_sum: f32 = cursors
+                .iter()
+                .filter(|c| c.current_doc_id() == Some(pivot_doc_id))
+                .map(|c| c.block_max_score_at_doc_id(pivot_doc_id))
+                .sum();
+
+            if top_k.capacity > 0
+                && top_k.heap.len() >= top_k.capacity
+                && block_max_sum <= threshold
+            {
+                for c in &mut cursors {
+                    if c.current_doc_id() == Some(pivot_doc_id) {
+                        c.step(total_docs_u32, avg_doc_len)?;
+                    }
+                }
+                continue;
+            }
+
+            let mut total_score = 0.0f32;
+            let mut has_valid_term = false;
+            for c in &mut cursors {
+                if c.current_doc_id() == Some(pivot_doc_id) {
+                    if let Some(posting) = c.current_posting() {
+                        let score = score_term(
+                            posting.tf,
+                            posting.doc_len,
+                            avg_doc_len,
+                            c.df,
+                            total_docs_u32,
+                        );
+                        total_score += score;
+                        has_valid_term = true;
+                    }
+                    c.step(total_docs_u32, avg_doc_len)?;
+                }
+            }
+
+            if has_valid_term {
+                evaluated_docs_count = evaluated_docs_count.saturating_add(1);
+                top_k.push(doc_id, total_score);
+            }
+        } else {
+            for c in &mut cursors {
+                if let Some(cur_id) = c.current_doc_id() {
+                    if cur_id < pivot_doc_id {
+                        c.advance_to(pivot_doc_id, total_docs_u32, avg_doc_len)?;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok((
+        WandSearchResult {
+            results: top_k.into_sorted_vec(),
+            evaluated_docs_count,
+        },
+        gekuerzt,
+    ))
 }
 
 #[cfg(test)]
