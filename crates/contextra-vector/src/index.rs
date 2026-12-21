@@ -14,8 +14,12 @@ use roaring::RoaringBitmap;
 use crate::error::{Result, VectorError};
 use crate::flat::FlatIndex;
 use crate::hnsw::types::DEFAULT_LAYER_SEED;
-use crate::hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};
+use crate::hnsw::{HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 use crate::publish::PublishCell;
+use crate::segmented_hnsw::{
+    merge_adjacent_segments, plan_adjacent_merge, ImmutableHnswSegment,
+    SEGMENT_TOMBSTONE_REBUILD_RATIO,
+};
 use crate::types::{layer_rng, ChunkSlot, DistanceMetric};
 
 /// Standard-Byte-Budget des reinen Flat-Scans (Vektoren × Dimension × 4 Byte `f32`, B-26).
@@ -111,18 +115,23 @@ pub enum PublishOutcome {
     Stale,
 }
 
-/// Reiner CPU-Job für den HNSW-Aufbau über `[0, upto)` (`PLAN` §5.3).
+/// Reiner CPU-Job für den segmentierten HNSW-Aufbau über `[0, upto)` (`PLAN` §5.3, `V-01`/`B-718`).
 ///
-/// Hält einen Snapshot der Eingabe (geteilte Flat-Seiten), kein I/O, keine Wanduhr.
+/// Übernimmt bestehende unveränderliche Segmente für `[0, prev_covered)` und baut nur noch
+/// den ungedeckten Tail `[prev_covered, upto)` als neues Segment hinzu. Benachbarte gleich
+/// große Tiers werden anschließend per [`plan_adjacent_merge`] zusammengeführt.
 /// Ergebnis deterministisch für `(Eingabe, build_seed)`. Läuft auf dem Rechen-Pool der Engine.
 pub struct BuildJob {
     flat: FlatIndex,
     upto: u32,
+    prev_covered: u32,
+    prev_segments: Vec<Arc<ImmutableHnswSegment>>,
     retired: RoaringBitmap,
     metric: DistanceMetric,
     seed: u64,
     generation: u64,
     rewrite_seq: u64,
+    build_thread_budget: usize,
     /// Optional `(sample_count, seed)` for background `ef_search` calibration.
     calib_samples: Option<(usize, u64)>,
 }
@@ -139,48 +148,169 @@ impl BuildJob {
         self
     }
 
-    /// Baut den Graphen aus den Roh-`f32` aller nicht zurückgezogenen Slots `< upto`.
-    ///
-    /// Prüft `cancel` alle [`CANCEL_CHECK_INTERVAL`] Vektoren; ein Abbruch liefert
-    /// [`VectorError::Cancelled`] und lässt den Schreiber unverändert.
-    pub fn run(self, cancel: &AtomicBool) -> Result<BuiltGraph> {
-        let hnsw = HnswIndex::try_new_with_rng(
-            HnswConfig {
-                dimension: self.flat.dimension(),
-                distance_metric: self.metric,
-                ..HnswConfig::default()
-            },
-            Arc::new(layer_rng(self.seed)),
-        )?;
-        let input = self
+    /// Sammelt alle nicht zurückgezogenen `(slot, vector)`-Paare im Bereich `[start, end)`.
+    fn collect_entries(
+        &self,
+        start: u32,
+        end: u32,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<(ChunkSlot, Vec<f32>)>> {
+        let mut entries = Vec::new();
+        for (i, slot) in self
             .flat
-            .slots_from(0)
-            .take_while(|&slot| slot < self.upto)
-            .filter(|&slot| !self.retired.contains(slot));
-        let mut graph_len = 0usize;
-        for (i, slot) in input.enumerate() {
+            .slots_from(start)
+            .take_while(|&slot| slot < end)
+            .filter(|&slot| !self.retired.contains(slot))
+            .enumerate()
+        {
             if i % CANCEL_CHECK_INTERVAL == 0 && cancel.load(Ordering::Relaxed) {
                 return Err(VectorError::Cancelled);
             }
             if let Some(vector) = self.flat.get_raw_vector(ChunkSlot(slot)) {
-                hnsw.insert_sync(ChunkSlot(slot), vector)?;
-                graph_len = graph_len.saturating_add(1);
+                entries.push((ChunkSlot(slot), vector.to_vec()));
             }
         }
-        let ef_cert = match self.calib_samples {
-            Some((sample_count, calib_seed)) => Some(calibrate_ef_for_snapshot(
-                &self.flat,
-                &hnsw,
-                self.upto,
-                &self.retired,
-                sample_count,
-                calib_seed,
-                Some(cancel),
-            )?),
-            None => None,
+        Ok(entries)
+    }
+
+    /// Baut oder erweitert die unveränderlichen HNSW-Segmente über `[0, upto)`.
+    ///
+    /// - Liegen bereits gültige Segmente für `[0, prev_covered)` vor und ist `prev_covered < upto`,
+    ///   wird **kein** Voll-Rebuild ab Slot 0 ausgelöst: nur das Tail-Segment `[prev_covered, upto)`
+    ///   wird gebaut und angehängt.
+    /// - Überschreitet der Tombstone-Anteil eines einzelnen Segments
+    ///   [`SEGMENT_TOMBSTONE_REBUILD_RATIO`], wird nur dieses Segment neu gebaut.
+    /// - Benachbarte gleich große Tiers werden über [`plan_adjacent_merge`] zusammengeführt.
+    pub fn run(self, cancel: &AtomicBool) -> Result<BuiltGraph> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(VectorError::Cancelled);
+        }
+        let dim = self.flat.dimension();
+        let budget = self.build_thread_budget.max(1);
+        let reuse_prev = self.prev_covered > 0
+            && self.prev_covered <= self.upto
+            && !self.prev_segments.is_empty();
+
+        let mut segments: Vec<Arc<ImmutableHnswSegment>> = Vec::new();
+        if reuse_prev {
+            for (seg_idx, seg) in self.prev_segments.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(VectorError::Cancelled);
+                }
+                let retired_in_seg = self.retired.range_cardinality(seg.slot_min..=seg.slot_max);
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "Tombstone-Anteil zur Rebuild-Entscheidung"
+                )]
+                let ratio = if seg.len > 0 {
+                    retired_in_seg as f32 / seg.len as f32
+                } else {
+                    0.0
+                };
+                if ratio > SEGMENT_TOMBSTONE_REBUILD_RATIO {
+                    let entries =
+                        self.collect_entries(seg.slot_min, seg.slot_max.saturating_add(1), cancel)?;
+                    if !entries.is_empty() {
+                        let rebuilt = ImmutableHnswSegment::build_with_budget(
+                            dim,
+                            self.metric,
+                            self.seed.wrapping_add(seg_idx as u64),
+                            &entries,
+                            budget,
+                        )?;
+                        segments.push(Arc::new(rebuilt));
+                    }
+                } else {
+                    segments.push(Arc::clone(seg));
+                }
+            }
+            if self.prev_covered < self.upto {
+                let tail_entries = self.collect_entries(self.prev_covered, self.upto, cancel)?;
+                if !tail_entries.is_empty() {
+                    let tail_seg = ImmutableHnswSegment::build_with_budget(
+                        dim,
+                        self.metric,
+                        self.seed.wrapping_add(u64::from(self.prev_covered)),
+                        &tail_entries,
+                        budget,
+                    )?;
+                    segments.push(Arc::new(tail_seg));
+                }
+            }
+        } else {
+            let all_entries = self.collect_entries(0, self.upto, cancel)?;
+            if !all_entries.is_empty() {
+                let seg = ImmutableHnswSegment::build_with_budget(
+                    dim,
+                    self.metric,
+                    self.seed,
+                    &all_entries,
+                    budget,
+                )?;
+                segments.push(Arc::new(seg));
+            }
+        }
+
+        // Benachbarte gleich große Segmente zusammenführen (begrenzt auf MAX_SEGMENTS).
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(VectorError::Cancelled);
+            }
+            let sizes: Vec<usize> = segments.iter().map(|s| s.len).collect();
+            let Some(merge_idx) = plan_adjacent_merge(&sizes) else {
+                break;
+            };
+            let (Some(left), Some(right)) = (segments.get(merge_idx), segments.get(merge_idx + 1))
+            else {
+                break;
+            };
+            let left_entries =
+                self.collect_entries(left.slot_min, left.slot_max.saturating_add(1), cancel)?;
+            let right_entries =
+                self.collect_entries(right.slot_min, right.slot_max.saturating_add(1), cancel)?;
+            let merged = merge_adjacent_segments(
+                dim,
+                self.metric,
+                self.seed.wrapping_add(merge_idx as u64),
+                &left_entries,
+                &right_entries,
+                budget,
+            )?;
+            segments.splice(merge_idx..=merge_idx + 1, [Arc::new(merged)]);
+        }
+
+        let graph_len = segments
+            .iter()
+            .fold(0usize, |acc, s| acc.saturating_add(s.len));
+        let ef_cert = match (self.calib_samples, segments.first()) {
+            (Some((sample_count, calib_seed)), Some(first_seg)) if segments.len() == 1 => {
+                Some(calibrate_ef_for_snapshot(
+                    &self.flat,
+                    &first_seg.index,
+                    self.upto,
+                    &self.retired,
+                    sample_count,
+                    calib_seed,
+                    Some(cancel),
+                )?)
+            }
+            (Some((sample_count, calib_seed)), Some(first_seg)) => {
+                // Multi-Segment: Kalibrierung gegen das erste Segment auf seinem Bereich.
+                let seg_end = first_seg.slot_max.saturating_add(1).min(self.upto);
+                Some(calibrate_ef_for_snapshot(
+                    &self.flat,
+                    &first_seg.index,
+                    seg_end,
+                    &self.retired,
+                    sample_count,
+                    calib_seed,
+                    Some(cancel),
+                )?)
+            }
+            _ => None,
         };
         Ok(BuiltGraph {
-            hnsw,
+            segments,
             graph_len,
             upto: self.upto,
             retired: self.retired,
@@ -377,7 +507,7 @@ impl FrozenVectors {
 
 /// Fertiger Graph aus [`BuildJob::run`]; wird über [`VectorWriter::publish_build`] aktiv.
 pub struct BuiltGraph {
-    hnsw: HnswIndex,
+    segments: Vec<Arc<ImmutableHnswSegment>>,
     graph_len: usize,
     upto: u32,
     retired: RoaringBitmap,
@@ -594,7 +724,7 @@ fn validate_request(req: &SearchRequest<'_>) -> Result<()> {
 #[derive(Clone)]
 struct View {
     flat: Option<FlatIndex>,
-    hnsw: Option<Arc<HnswIndex>>,
+    segments: Vec<Arc<ImmutableHnswSegment>>,
     /// Präfixgrenze dieses Standes: Slots `< covered` sucht der HNSW, den Rest der Flat-Tail.
     /// Slots, die der Graph erst nach dem Snapshot aufnimmt, liegen für den Snapshot
     /// oberhalb seiner Grenze und bleiben damit im Tail.
@@ -615,7 +745,7 @@ impl View {
     fn empty(flat_threshold: usize) -> Self {
         Self {
             flat: None,
-            hnsw: None,
+            segments: Vec::new(),
             covered: 0,
             tail_len: 0,
             retired_in_graph: 0,
@@ -675,38 +805,48 @@ impl View {
 
         let flat_threshold = resolve_flat_threshold(self.flat_threshold, flat.dimension());
         let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
-        let hnsw = match self.hnsw {
-            Some(ref hnsw)
-                if self.len() >= flat_threshold
-                    && allowed_count > flat_threshold
-                    && self.covered > 0 =>
-            {
-                hnsw
-            }
-            _ => {
-                return flat.search_range_stoppable_into(
-                    req.query,
-                    req.k,
-                    req.allowed,
-                    0,
-                    req.should_stop,
-                    (&mut scratch.flat, out),
-                );
-            }
-        };
+        if self.segments.is_empty()
+            || self.len() < flat_threshold
+            || allowed_count <= flat_threshold
+            || self.covered == 0
+        {
+            return flat.search_range_stoppable_into(
+                req.query,
+                req.k,
+                req.allowed,
+                0,
+                req.should_stop,
+                (&mut scratch.flat, out),
+            );
+        }
 
-        let hnsw_allowed_len = req.allowed.range_cardinality(0..self.covered);
-        if hnsw_allowed_len > 0 {
-            hnsw.search_allowed_prefix_into(req, self.covered, &mut scratch.hnsw, out)?;
+        // Segmentierte HNSW-Abfrage: jedes Segment separat mit ACORN; bei Unterfüllung
+        // fällt die Anfrage auf den exakten SQ8-Scan zurück (V-01).
+        for seg in &self.segments {
+            let seg_end = seg.slot_max.saturating_add(1).min(self.covered);
+            let seg_allowed_len = req.allowed.range_cardinality(seg.slot_min..seg_end);
+            if seg_allowed_len == 0 {
+                continue;
+            }
+            seg.index.search_allowed_prefix_into(
+                req,
+                seg_end,
+                &mut scratch.hnsw,
+                &mut scratch.tail_hits,
+            )?;
             if scratch.hnsw.stopped() {
                 // Teilergebnis (`B-45d`): kein Fallback, kein Tail; nach Distanz sortiert.
                 scratch.flat.set_stopped(true);
+                out.extend_from_slice(&scratch.tail_hits);
+                out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+                out.dedup_by(|a, b| a.0 == b.0);
+                out.truncate(req.k);
                 return Ok(());
             }
-            let expected = usize::try_from(hnsw_allowed_len)
+            let expected = usize::try_from(seg_allowed_len)
                 .unwrap_or(usize::MAX)
                 .min(req.k);
-            if out.len() < expected {
+            if scratch.tail_hits.len() < expected {
                 self.acorn_fallbacks.fetch_add(1, Ordering::Relaxed);
                 return flat.search_range_stoppable_into(
                     req.query,
@@ -717,6 +857,7 @@ impl View {
                     (&mut scratch.flat, out),
                 );
             }
+            out.extend_from_slice(&scratch.tail_hits);
         }
 
         if req
@@ -735,8 +876,8 @@ impl View {
             out.extend_from_slice(&scratch.tail_hits);
         }
 
-        // Präfix und Tail sind disjunkt; es gibt keine Doppelten.
         out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        out.dedup_by(|a, b| a.0 == b.0);
         out.truncate(req.k);
         Ok(())
     }
@@ -922,14 +1063,20 @@ impl VectorWriter {
         if upto == 0 {
             return None;
         }
+        let build_thread_budget = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(4);
         Some(BuildJob {
             flat: flat.clone(),
             upto,
+            prev_covered: self.work.covered,
+            prev_segments: self.work.segments.clone(),
             retired: self.retired.clone(),
             metric: self.config.metric,
             seed: self.config.build_seed,
             generation: self.generation,
             rewrite_seq: self.rewrite_seq,
+            build_thread_budget,
             calib_samples: None,
         })
     }
@@ -956,7 +1103,7 @@ impl VectorWriter {
         self.work.covered = built.upto;
         self.work.retired_in_graph = retired_in_graph;
         self.work.graph_len = built.graph_len;
-        self.work.hnsw = Some(Arc::new(built.hnsw));
+        self.work.segments = built.segments;
         self.work.ef_cert = built.ef_cert;
         self.generation = self.generation.wrapping_add(1);
         self.publish();
@@ -966,16 +1113,23 @@ impl VectorWriter {
     /// Kalibriert `ef_search` gegen den exakten Flat-Scan auf bis zu `sample_count.min(200)`
     /// deterministischen Stichproben (`VEC-WP-61`, Ziel-Recall `0.98`) und veröffentlicht das Zertifikat.
     pub fn calibrate_ef(&mut self, sample_count: usize, seed: u64) -> Result<EfCertificate> {
-        let cert = match (self.work.flat.as_ref(), self.work.hnsw.as_ref()) {
-            (Some(flat), Some(hnsw)) => calibrate_ef_for_snapshot(
-                flat,
-                hnsw,
-                self.work.covered,
-                &self.retired,
-                sample_count,
-                seed,
-                None,
-            )?,
+        let cert = match (self.work.flat.as_ref(), self.work.segments.first()) {
+            (Some(flat), Some(first_seg)) => {
+                let seg_end = if self.work.segments.len() == 1 {
+                    self.work.covered
+                } else {
+                    first_seg.slot_max.saturating_add(1).min(self.work.covered)
+                };
+                calibrate_ef_for_snapshot(
+                    flat,
+                    &first_seg.index,
+                    seg_end,
+                    &self.retired,
+                    sample_count,
+                    seed,
+                    None,
+                )?
+            }
             _ => EfCertificate {
                 ef: RECALL_EF_FLOOR,
                 target_recall: DEFAULT_TARGET_RECALL,

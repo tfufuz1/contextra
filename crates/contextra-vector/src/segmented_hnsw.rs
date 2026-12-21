@@ -64,10 +64,6 @@ pub(crate) fn segment_tier(len: usize) -> usize {
 ///
 /// Gibt `Some(idx)` zurück, wenn `sizes[idx]` und `sizes[idx + 1]` zusammengeführt werden
 /// sollen, sonst `None`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Merge-Politik wird von B-718 genutzt")
-)]
 pub(crate) fn plan_adjacent_merge(sizes: &[usize]) -> Option<usize> {
     if sizes.len() < 2 {
         return None;
@@ -111,10 +107,6 @@ pub(crate) fn plan_adjacent_merge(sizes: &[usize]) -> Option<usize> {
 /// Führt eine geplante Merge-Entscheidung aus: fasst die beiden benachbarten Segmente bei `idx`
 /// unter Verwendung von `build_thread_budget` (Vorgabe aus dem `ComputePool` der Engine,
 /// **kein** eigener Thread-Pool im Vektor-Crate) zu einem neuen Segment zusammen.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Merge-Politik wird von B-718 genutzt")
-)]
 pub(crate) fn merge_adjacent_segments(
     dim: usize,
     metric: DistanceMetric,
@@ -135,23 +127,16 @@ pub(crate) fn merge_adjacent_segments(
 pub struct ImmutableHnswSegment {
     pub(crate) index: HnswIndex,
     pub(crate) len: usize,
-    #[expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")]
     pub(crate) slot_min: u32,
-    #[expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")]
     pub(crate) slot_max: u32,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
-)]
 impl ImmutableHnswSegment {
     /// Baut ein unveränderliches Segment deterministisch aus `(slot, vector)`-Paaren.
     ///
-    /// **Hinweis (V-01):** Der Aufbau läuft aktuell deterministisch sequenziell auf dem
-    /// Aufrufer-Thread (kein eigener Thread-Pool im Vektor-Crate). `build_thread_budget`
-    /// wird für die spätere Batch-Parallelisierung auf Basis von `compute_insert`/`apply_insert`
-    /// (V-02) durchgereicht.
+    /// Nutzt die deterministische Batch-Parallelisierung (`insert_batch_sync`, `V-01`/`V-02`)
+    /// mit `build_thread_budget` Worker-Scopes (`std::thread::scope`, kein eigener dauerhafter
+    /// Thread-Pool im Vektor-Crate). Liefert für Threadzahl 1, 2 und 8 bitgleiche Graphen.
     pub(crate) fn build_with_budget(
         dim: usize,
         metric: DistanceMetric,
@@ -159,7 +144,7 @@ impl ImmutableHnswSegment {
         entries: &[(ChunkSlot, Vec<f32>)],
         build_thread_budget: usize,
     ) -> Result<Self> {
-        let _budget = build_thread_budget.max(1);
+        let budget = build_thread_budget.max(1);
         let cfg = HnswConfig {
             dimension: dim,
             distance_metric: metric,
@@ -172,11 +157,11 @@ impl ImmutableHnswSegment {
         let mut slot_min = u32::MAX;
         let mut slot_max = 0u32;
         for chunk in entries.chunks(PARLAY_BATCH_SIZE) {
-            for (slot, vec) in chunk {
+            for (slot, _) in chunk {
                 slot_min = slot_min.min(slot.0);
                 slot_max = slot_max.max(slot.0);
-                index.insert_sync(*slot, vec)?;
             }
+            index.insert_batch_sync(chunk, budget)?;
         }
         Ok(Self {
             index,
@@ -187,6 +172,7 @@ impl ImmutableHnswSegment {
     }
 
     /// Bequemer Wrapper mit `build_thread_budget = 1`.
+    #[cfg(test)]
     pub(crate) fn build(
         dim: usize,
         metric: DistanceMetric,
@@ -194,6 +180,18 @@ impl ImmutableHnswSegment {
         entries: &[(ChunkSlot, Vec<f32>)],
     ) -> Result<Self> {
         Self::build_with_budget(dim, metric, seed, entries, 1)
+    }
+
+    /// Nummeriert die Slot-Zuordnungen des Segments in-place um (O(n), keine Distanzberechnung, `V-01`).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "wird für exklusiven Generationswechsel ohne Rebuild genutzt (V-01)"
+        )
+    )]
+    pub(crate) fn remap_slots(&self, old_to_new: &[u32]) -> Result<()> {
+        self.index.remap_slots(old_to_new)
     }
 }
 
@@ -487,6 +485,26 @@ mod tests {
         let merged =
             merge_adjacent_segments(16, DistanceMetric::Cosine, 99, &left, &right, 2).unwrap();
         assert_eq!(merged.len, 32);
+    }
+
+    #[test]
+    fn batch_build_bitgleich_fuer_threads_1_2_8() {
+        let dim = 32usize;
+        let entries = synthetic_gaussian_clusters(256, dim, 8, 0xB47C_1280);
+        let seg_1 =
+            ImmutableHnswSegment::build_with_budget(dim, DistanceMetric::Cosine, 77, &entries, 1)
+                .unwrap();
+        let seg_2 =
+            ImmutableHnswSegment::build_with_budget(dim, DistanceMetric::Cosine, 77, &entries, 2)
+                .unwrap();
+        let seg_8 =
+            ImmutableHnswSegment::build_with_budget(dim, DistanceMetric::Cosine, 77, &entries, 8)
+                .unwrap();
+        let snap_1 = seg_1.index.debug_adjacency_snapshot(16);
+        let snap_2 = seg_2.index.debug_adjacency_snapshot(16);
+        let snap_8 = seg_8.index.debug_adjacency_snapshot(16);
+        assert_eq!(snap_1, snap_2, "Threadzahl 1 vs. 2 nicht bitgleich");
+        assert_eq!(snap_1, snap_8, "Threadzahl 1 vs. 8 nicht bitgleich");
     }
 
     #[test]

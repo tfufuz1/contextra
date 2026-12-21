@@ -10,6 +10,7 @@ use contextra_text::{
 };
 use contextra_types::{CatalogColId, ChunkSlot, CommitSeq, DocKey, GenerationId, TenantId};
 use contextra_vector::index::{PublishOutcome, VectorConfig, VectorReader, VectorWriter};
+use contextra_vector::segmented_hnsw::FLAT_TAIL_FLUSH_THRESHOLD;
 use contextra_vector::DistanceMetric;
 use parking_lot::{Mutex, RwLock};
 use roaring::RoaringBitmap;
@@ -17,16 +18,14 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// Ab dieser Vektorzahl baut ein Hintergrundjob den HNSW; darunter sucht der Index exakt (Flat).
+/// Ab dieser Vektorzahl baut ein Hintergrundjob die ersten HNSW-Segmente; darunter sucht der Index exakt (Flat).
 const HNSW_MIN_VECTORS: usize = 20_000;
-/// Untergrenze des ungedeckten Tails, ab der ein Neuaufbau geplant wird.
-const HNSW_MIN_TAIL: usize = 8_192;
 
-/// Vektorindex einer Collection-Sicht: Flat-Tail plus nachgeführter HNSW (`P8.4`, `I-19`, `I-20`).
+/// Vektorindex einer Collection-Sicht: Flat-Tail plus segmentierter HNSW (`B-718`, `V-01`, `I-19`, `I-20`).
 ///
 /// Der Applier schreibt nur in den Flat-Tail und wartet nie auf den Graphen. Ein Hintergrundjob
-/// baut den HNSW aus einem Snapshot des Tails und veröffentlicht ihn atomar. Bis dahin (und für
-/// den Tail danach) sucht der Index exakt, `HNSW([0,covered)) ∪ Flat([covered,next))`.
+/// flusht den ungedeckten Tail ab [`FLAT_TAIL_FLUSH_THRESHOLD`] (4.096) in ein neues unveränderliches
+/// HNSW-Segment und führt benachbarte gleich große Tiers zusammen — ohne Voll-Rebuild ab Slot 0.
 pub(crate) struct VectorState {
     writer: VectorWriter,
     reader: VectorReader,
@@ -34,15 +33,15 @@ pub(crate) struct VectorState {
     dirty: bool,
     /// Ein Aufbaujob läuft; es läuft nie mehr als einer je Sicht.
     building: bool,
-    /// Vektorzahl, ab der ein HNSW gebaut wird.
+    /// Vektorzahl, ab der HNSW-Segmente gebaut werden.
     min_vectors: usize,
-    /// Untergrenze des ungedeckten Tails für einen Neuaufbau.
+    /// Flush-Schwelle des ungedeckten Tails für ein neues Segment.
     min_tail: usize,
 }
 
 impl Default for VectorState {
     fn default() -> Self {
-        Self::with_thresholds(HNSW_MIN_VECTORS, HNSW_MIN_TAIL)
+        Self::with_thresholds(HNSW_MIN_VECTORS, FLAT_TAIL_FLUSH_THRESHOLD)
     }
 }
 
@@ -140,12 +139,13 @@ impl VectorState {
         !self.building && !self.due()
     }
 
-    /// Ein Neuaufbau ist fällig: genug Vektoren, kein Job in Arbeit, ungedeckter Tail groß genug.
+    /// Ein Segment-Flush ist fällig: genug Vektoren, kein Job in Arbeit, ungedeckter Tail hat
+    /// `min_tail` erreicht (Standard: `FLAT_TAIL_FLUSH_THRESHOLD = 4_096`, kein `covered / 2`).
     fn due(&self) -> bool {
         let len = self.writer.len();
         let covered = self.writer.hnsw_covered();
         let tail = len.saturating_sub(covered);
-        !self.building && len >= self.min_vectors && tail >= self.min_tail.max(covered / 2)
+        !self.building && len >= self.min_vectors && tail >= self.min_tail
     }
 }
 

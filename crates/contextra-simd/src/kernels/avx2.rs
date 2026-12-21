@@ -1076,20 +1076,44 @@ pub(crate) unsafe fn batch_dot_u8_u8_x4_avx2(
             let q_hi = _mm256_unpackhi_epi8(q, zero);
 
             let v0 = _mm256_loadu_si256(vecs_u8[0].as_ptr().add(i) as *const __m256i);
-            acc0 = _mm256_add_epi32(acc0, _mm256_madd_epi16(_mm256_unpacklo_epi8(v0, zero), q_lo));
-            acc0 = _mm256_add_epi32(acc0, _mm256_madd_epi16(_mm256_unpackhi_epi8(v0, zero), q_hi));
+            acc0 = _mm256_add_epi32(
+                acc0,
+                _mm256_madd_epi16(_mm256_unpacklo_epi8(v0, zero), q_lo),
+            );
+            acc0 = _mm256_add_epi32(
+                acc0,
+                _mm256_madd_epi16(_mm256_unpackhi_epi8(v0, zero), q_hi),
+            );
 
             let v1 = _mm256_loadu_si256(vecs_u8[1].as_ptr().add(i) as *const __m256i);
-            acc1 = _mm256_add_epi32(acc1, _mm256_madd_epi16(_mm256_unpacklo_epi8(v1, zero), q_lo));
-            acc1 = _mm256_add_epi32(acc1, _mm256_madd_epi16(_mm256_unpackhi_epi8(v1, zero), q_hi));
+            acc1 = _mm256_add_epi32(
+                acc1,
+                _mm256_madd_epi16(_mm256_unpacklo_epi8(v1, zero), q_lo),
+            );
+            acc1 = _mm256_add_epi32(
+                acc1,
+                _mm256_madd_epi16(_mm256_unpackhi_epi8(v1, zero), q_hi),
+            );
 
             let v2 = _mm256_loadu_si256(vecs_u8[2].as_ptr().add(i) as *const __m256i);
-            acc2 = _mm256_add_epi32(acc2, _mm256_madd_epi16(_mm256_unpacklo_epi8(v2, zero), q_lo));
-            acc2 = _mm256_add_epi32(acc2, _mm256_madd_epi16(_mm256_unpackhi_epi8(v2, zero), q_hi));
+            acc2 = _mm256_add_epi32(
+                acc2,
+                _mm256_madd_epi16(_mm256_unpacklo_epi8(v2, zero), q_lo),
+            );
+            acc2 = _mm256_add_epi32(
+                acc2,
+                _mm256_madd_epi16(_mm256_unpackhi_epi8(v2, zero), q_hi),
+            );
 
             let v3 = _mm256_loadu_si256(vecs_u8[3].as_ptr().add(i) as *const __m256i);
-            acc3 = _mm256_add_epi32(acc3, _mm256_madd_epi16(_mm256_unpacklo_epi8(v3, zero), q_lo));
-            acc3 = _mm256_add_epi32(acc3, _mm256_madd_epi16(_mm256_unpackhi_epi8(v3, zero), q_hi));
+            acc3 = _mm256_add_epi32(
+                acc3,
+                _mm256_madd_epi16(_mm256_unpacklo_epi8(v3, zero), q_lo),
+            );
+            acc3 = _mm256_add_epi32(
+                acc3,
+                _mm256_madd_epi16(_mm256_unpackhi_epi8(v3, zero), q_hi),
+            );
         }
         i += 32;
     }

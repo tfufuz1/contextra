@@ -419,11 +419,195 @@ impl HnswIndex {
     }
 
     /// Synchroner Insert-Pfad für `VectorIndex` (Ring 0, ohne `.await`).
+    ///
+    /// Lock-Trennung (`V-02`): `compute_insert` läuft außerhalb von `write_mutex` nur unter
+    /// Shared-Locks; nur `apply_insert` hält `write_mutex`. Hat ein anderer Schreiber zwischen
+    /// Prepare und Apply einen Knoten angehängt, wird unter `write_mutex` einmal neu berechnet.
+    #[cfg(test)]
     pub(crate) fn insert_sync(&self, id: ChunkSlot, embedding: &[f32]) -> Result<()> {
         self.ensure_valid_config()?;
         crate::distance::validate_for_metric(self.inner.cold.config.distance_metric, embedding)?;
+        let prepared = self.inner.compute_insert(id, embedding)?;
         let _guard = self.inner.hot.write_mutex.lock();
-        self.inner.do_insert(id, embedding, 1)
+        let mmap_node_count = self
+            .inner
+            .cold
+            .mmap_index
+            .read()
+            .as_ref()
+            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
+            .transpose()?
+            .unwrap_or(0);
+        let expected_idx = mmap_node_count.saturating_add(self.inner.hot.nodes.read().len());
+        if prepared.new_idx == expected_idx {
+            self.inner.apply_insert(prepared, 1)
+        } else {
+            self.inner.do_insert(id, embedding, 1)
+        }
+    }
+
+    /// Deterministisches Batch-Insert mit `threads` Worker-Threads (`std::thread::scope`,
+    /// kein eigener dauerhafter Thread-Pool im Vektor-Crate, `V-01`/`V-02`).
+    ///
+    /// - Phase 1 (parallel, nur Shared-Locks): berechnet jedes Element gegen den unveränderten
+    ///   Vor-Batch-Stand mit vorab in fester Reihenfolge gezogenen Ebenen (`layer_override`).
+    /// - Phase 2 (sequenziell unter `write_mutex`): trägt Knoten und Backlinks in fester
+    ///   Reihenfolge ein.
+    ///
+    /// Liefert für Threadzahl 1, 2 und 8 **bitgleiche** Graphen (gleiche Eingabe, gleicher Seed).
+    pub(crate) fn insert_batch_sync(
+        &self,
+        entries: &[(ChunkSlot, Vec<f32>)],
+        threads: usize,
+    ) -> Result<()> {
+        self.ensure_valid_config()?;
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let metric = self.inner.cold.config.distance_metric;
+        for (_, vec) in entries {
+            crate::distance::validate_for_metric(metric, vec)?;
+        }
+
+        // Warmup (ParlayANN-Prinzip): kleine Start-Batches bzw. Bootstrap bis 64 Knoten,
+        // damit parallele Batches gegen eine echte Nachbarschaft suchen statt gegen einen
+        // einzelnen Startknoten (Stern-Graph). Die Grenzen sind unabhängig von `threads`,
+        // daher bleibt das Ergebnis für Threadzahl 1, 2 und 8 bitgleich.
+        const BOOTSTRAP_NODES: usize = 64;
+        let mut rest = entries;
+        let current_nodes = self.inner.hot.nodes.read().len();
+        if current_nodes < BOOTSTRAP_NODES {
+            let need = BOOTSTRAP_NODES
+                .saturating_sub(current_nodes)
+                .min(rest.len());
+            let _guard = self.inner.hot.write_mutex.lock();
+            for (slot, vec) in rest.get(..need).unwrap_or(&[]) {
+                self.inner.do_insert(*slot, vec, 1)?;
+            }
+            rest = rest.get(need..).unwrap_or(&[]);
+        }
+        if rest.is_empty() {
+            return Ok(());
+        }
+
+        while !rest.is_empty() {
+            let cur_len = self.inner.hot.nodes.read().len();
+            // Batch höchstens so groß wie der bereits existierende Graph (ParlayANN-Wachstumsregel).
+            let sub_len = rest.len().min(cur_len.max(1));
+            let sub = rest.get(..sub_len).unwrap_or(rest);
+            rest = rest.get(sub_len..).unwrap_or(&[]);
+
+            // Ebenen deterministisch in fester Reihenfolge vorab ziehen.
+            let layers: Vec<usize> = (0..sub.len()).map(|_| self.inner.random_layer()).collect();
+
+            let worker_count = threads.max(1).min(sub.len());
+            let chunk_size = sub.len().div_ceil(worker_count);
+            let prepared_chunks: Result<Vec<Vec<super::batch::PreparedInsert>>> =
+                std::thread::scope(|scope| {
+                    let mut handles = Vec::with_capacity(worker_count);
+                    for (chunk_idx, entry_chunk) in sub.chunks(chunk_size).enumerate() {
+                        let base_offset = chunk_idx.saturating_mul(chunk_size);
+                        let layer_chunk = layers
+                            .get(base_offset..base_offset.saturating_add(entry_chunk.len()))
+                            .unwrap_or(&[]);
+                        let core = &self.inner;
+                        handles.push(scope.spawn(
+                            move || -> Result<Vec<super::batch::PreparedInsert>> {
+                                let mut out = Vec::with_capacity(entry_chunk.len());
+                                for (local_idx, ((slot, vec), &layer)) in
+                                    entry_chunk.iter().zip(layer_chunk.iter()).enumerate()
+                                {
+                                    let mut batch_ctx = super::batch::BatchContext::new(core);
+                                    let prep = core.compute_insert_with_layer_override(
+                                        *slot,
+                                        vec,
+                                        base_offset.saturating_add(local_idx),
+                                        &mut [],
+                                        &mut batch_ctx,
+                                        Some(layer),
+                                    )?;
+                                    out.push(prep);
+                                }
+                                Ok(out)
+                            },
+                        ));
+                    }
+                    let mut collected = Vec::with_capacity(handles.len());
+                    for h in handles {
+                        let res = h.join().map_err(|_| {
+                            VectorError::Index("HNSW batch worker panicked".into())
+                        })??;
+                        collected.push(res);
+                    }
+                    Ok(collected)
+                });
+
+            let mut prepared_all = Vec::with_capacity(sub.len());
+            for chunk in prepared_chunks? {
+                prepared_all.extend(chunk);
+            }
+
+            let _guard = self.inner.hot.write_mutex.lock();
+            self.inner
+                .apply_prepared_batch_deterministic(prepared_all, 1)?;
+        }
+        Ok(())
+    }
+
+    /// Liefert einen deterministischen Snapshot der Adjazenzlisten (nur für Tests).
+    #[cfg(test)]
+    pub(crate) fn debug_adjacency_snapshot(&self, m: usize) -> Vec<Vec<Vec<u32>>> {
+        let nodes_len = self.inner.hot.nodes.read().len();
+        let mut out = Vec::with_capacity(nodes_len);
+        for ram_idx in 0..nodes_len {
+            let max_layer = self
+                .inner
+                .hot
+                .nodes
+                .read()
+                .get(ram_idx)
+                .map_or(0, |n| n.max_layer);
+            let mut layers = Vec::with_capacity(max_layer + 1);
+            for layer in 0..=max_layer {
+                layers.push(
+                    self.inner
+                        .hot
+                        .arena
+                        .get_ram_node_connections(ram_idx, layer, m),
+                );
+            }
+            out.push(layers);
+        }
+        out
+    }
+
+    /// Nummeriert alle `ChunkSlot`-Zuordnungen in-place um (O(n), keine Distanzberechnung, `V-01`).
+    ///
+    /// Wird beim Generationswechsel (`rekey_view`) genutzt, damit der Graph nicht verworfen
+    /// werden muss. Slots ohne gültige Zuordnung (`u32::MAX`) werden aus `doc_to_node` entfernt
+    /// und ihr Vektor genullt (DSGVO).
+    pub(crate) fn remap_slots(&self, old_to_new: &[u32]) -> Result<()> {
+        use zeroize::Zeroize;
+        let _guard = self.inner.hot.write_mutex.lock();
+        let _layout = self.inner.hot.layout_lock.write();
+        let mut nodes = self.inner.hot.nodes.write();
+        let mut doc_to_node = self.inner.hot.doc_to_node.write();
+        let mut new_table = super::slot_table::SlotTable::new();
+        for (node_idx, node) in nodes.iter_mut().enumerate() {
+            let old_idx = usize::try_from(node.doc_id.0).unwrap_or(usize::MAX);
+            let mapped = old_to_new.get(old_idx).copied().unwrap_or(u32::MAX);
+            if mapped == u32::MAX {
+                match &mut node.vector {
+                    super::types::VectorData::F32(v) => v.zeroize(),
+                    super::types::VectorData::U8(v) => v.zeroize(),
+                }
+            } else {
+                node.doc_id = ChunkSlot(mapped);
+                new_table.insert(ChunkSlot(mapped), node_idx)?;
+            }
+        }
+        *doc_to_node = new_table;
+        Ok(())
     }
 
     /// Markiert `id` im Graphen als gelöscht. Nur für Graph-Tests: der Produktionspfad
