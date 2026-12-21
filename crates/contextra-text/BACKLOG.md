@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-405` | P2 | Textindex auf synchrone Ports (`IndexCache` + `KvRead`, `Single-Truth-8R` Phase 3 `C5.4`, `D-211`) umstellen und blockweise lesen (`Micro` ohne Postings im RAM); `futures = "0.3"` und alle 209 `async fn` vollständig entfernen. Suche unter `search_stoppable` unverändert. | `B-152` | `D-207`, `D-211` | Soll |
+| `B-405` | P2 | Textindex auf synchrone Ports (`IndexCache` + `KvRead`, `Single-Truth-8R` Phase 3 `C5.4`, `D-211`) umstellen und blockweise lesen (`Micro` ohne Postings im RAM); `futures = "0.3"` (`futures::executor::block_on` in `inverted/scanner.rs:33`) und alle 69 `async fn` (37 in Produktionscode: `inverted/index_struct.rs` 20, `lib.rs` 11, `stream.rs` 3, `erasure.rs` 2, `wand.rs` 1; 32 in Tests) durch Entfernung von `StorageEngine` auflösen. Synchroner, blockweiser Kern auf geliehenen `PL\x02\x00`-Bytes steht bereits (`PostingBlocks`, `block_max_wand_search_bytes`). | `B-152`, `B-153`, `B-536` | `D-207`, `D-211` | Soll |
 
 ## Spezifikationen
 
@@ -18,10 +18,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 Dieses Crate ist abgeschlossen, soweit es ohne die Ports des Zielkerns geht. Offen ist nur die Verdrahtung außerhalb:
 
+- **`contextra-text` (Welle 1, Vorarbeit `B-405`):**
+  - `src/posting_list.rs`: `PostingBlocks<'a>` dekodiert `PL\x02\x00`-Postinglisten blockweise (`BLOCK_SIZE = 64`) in einen Stack-Puffer ohne Heap-Allokation, inklusive `seek` und `PostingBlockInfo`.
+  - `src/wand.rs`: `block_max_wand_search_bytes` führt Block-Max-WAND synchron und I/O-frei auf geliehenen Bytes (`&[(&str, &[u8])]`) + `allowed` mit kooperativem `should_stop` im Takt `DEADLINE_CHECK_STRIDE` (64) aus. Kein neuer öffentlicher Port/Trait eingeführt (`R-14`).
+  - `src/tokenizer.rs` & `src/posting_list.rs`: `clippy::string_slice` und geprüfte Arithmetik (`saturating_*`) gehärtet; Multibyte-`Truncate`-Test und `PostingBlocks`-Tests ergänzt.
 - **`contextra-engine`:** `analyzer_fingerprint(&cfg)` (`apply/views.rs`) und `search_stoppable` (`search/signals.rs`) sind inzwischen verdrahtet. Offen bleibt die Prüfung/Neubau-Strategie beim Öffnen alter Textindizes (`B-43e`/`B-713`).
 - **Bestehende Textindizes:** Wegen `ANALYZER_VERSION = 3` (`B-404`) müssen sie einmal neu gebaut werden.
-- **`contextra-ports` (`B-152`) und `contextra-store` (`B-536`):** Voraussetzung für `B-405`.
-- **Messung (`tools/bench/bench_all.py`):** Ungeprüft. Der Abbruchtakt 64 statt 256 und die zusätzlichen Kennungs-Terme verändern Suchzeit und Indexgröße, daher neue Baseline messen, nicht vorhandene Werte übernehmen.
+- **`contextra-ports` (`B-152`, `B-153`) und `contextra-store` (`B-536`):** Voraussetzung für `B-405`.
+- **Messung (`tools/bench/bench_all.py`):** **Ungeprüft.** Der Abbruchtakt 64 statt 256 und die zusätzlichen Kennungs-Terme verändern Suchzeit und Indexgröße, daher neue Baseline messen, nicht vorhandene Werte übernehmen.
 
 ## Wissen für Änderungen
 
