@@ -547,7 +547,7 @@ impl Analyzer for AnalyzerPipeline {
                 match self.limits.overflow_policy {
                     OverflowPolicy::Error => {
                         return Err(crate::error::TextError::CapacityExceeded {
-                            requested: tokens.len() + 1,
+                            requested: tokens.len().saturating_add(1),
                             maximum: self.limits.max_tokens_per_doc,
                         }
                         .into());
@@ -559,13 +559,14 @@ impl Analyzer for AnalyzerPipeline {
             match seg {
                 TextSegment::Regular(s) => {
                     // Offset von s innerhalb input_to_process bestimmen
-                    let s_offset = s.as_ptr() as usize - input_to_process.as_ptr() as usize;
+                    let s_offset =
+                        (s.as_ptr() as usize).saturating_sub(input_to_process.as_ptr() as usize);
 
                     for (word_offset, word) in s.unicode_word_indices() {
                         if tokens.len() >= self.limits.max_tokens_per_doc {
                             if self.limits.overflow_policy == OverflowPolicy::Error {
                                 return Err(crate::error::TextError::CapacityExceeded {
-                                    requested: tokens.len() + 1,
+                                    requested: tokens.len().saturating_add(1),
                                     maximum: self.limits.max_tokens_per_doc,
                                 }
                                 .into());
@@ -987,7 +988,10 @@ mod tests {
             assert!(text.is_char_boundary(t.start_offset));
             assert!(text.is_char_boundary(t.end_offset));
             assert!(t.start_offset < t.end_offset);
-            assert_eq!(&text[t.start_offset..t.end_offset].to_lowercase(), &t.term);
+            let slice = text
+                .get(t.start_offset..t.end_offset)
+                .expect("token offsets must lie on char boundaries");
+            assert_eq!(slice.to_lowercase(), t.term);
         }
     }
 
@@ -1027,6 +1031,31 @@ mod tests {
         assert!(!tokens.is_empty());
         for t in tokens {
             assert!(t.end_offset <= 10);
+        }
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn test_analyzer_pipeline_truncate_multibyte_char_boundaries() {
+        // Umlaut, Eszett und kombinierendes Akzentzeichen an ungeraden Bytegrenzen.
+        let samples = ["übermäßig groß", "Straße und Brücke", "e\u{0301}clair über"];
+        for text in samples {
+            for max_len in 0..=text.len() {
+                let limits = PipelineLimits {
+                    max_input_length: max_len,
+                    max_token_length: 256,
+                    max_tokens_per_doc: 1000,
+                    overflow_policy: OverflowPolicy::Truncate,
+                };
+                let p = AnalyzerPipeline::new("test_trunc", 1).with_limits(limits);
+                let tokens = p.analyze(text).expect("truncate must never panic");
+                for t in &tokens {
+                    assert!(text.is_char_boundary(t.start_offset));
+                    assert!(text.is_char_boundary(t.end_offset));
+                    assert!(t.start_offset <= t.end_offset);
+                    assert!(t.end_offset <= max_len);
+                }
+            }
         }
     }
 }
