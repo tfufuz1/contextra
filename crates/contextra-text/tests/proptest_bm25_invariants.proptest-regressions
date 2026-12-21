@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc 1d9349ab305e9ba53bd791482f9b771475b4836f2eb30787472bc47b1a083da0 # shrinks to q = "im", k = 1, doc_id_raw = 1
 cc f3127fc5adb1a9b97426b3b214480d05efe314cd251df249f826adb18179c93b # shrinks to q = "aa", k = 1, doc_id_raw = 1
+cc 17d0d713ba13a553fc3f10142fe86b263555315a3dac745329bcf31864e8f750 # shrinks to tf = 7843, doc_len1 = 13783, doc_len_delta = 1, avg_doc_len = 5513.65, df = 1, n_delta = 0

@@ -1,0 +1,20 @@
+crate,status,fehler,sekunden,detail
+contextra,FAIL,57,16.5,error[E0599]: no variant named `Corrupt` found for enum `error::FormatError` | error[E0599]: no variant or associated item named `Other` found for enum `error::CorruptKind` in the current scope | error[E0599]: no variant named `Corrupt` found for enum `error::FormatError`
+arch-tests,PASS,0,2.5,ok
+bench,FAIL,57,15.4,error[E0599]: no variant named `Corrupt` found for enum `error::FormatError` | error[E0599]: no variant or associated item named `Other` found for enum `error::CorruptKind` in the current scope | error[E0599]: no variant named `Corrupt` found for enum `error::FormatError`
+cli,FAIL,57,5.0,error[E0599]: no variant named `Corrupt` found for enum `error::FormatError` | error[E0599]: no variant or associated item named `Other` found for enum `error::CorruptKind` in the current scope | error[E0599]: no variant named `Corrupt` found for enum `error::FormatError`
+crypto,PASS,0,8.1,ok
+e2e,PASS,0,1.1,ok
+engine,FAIL,57,10.2,error[E0599]: no variant named `Corrupt` found for enum `error::FormatError` | error[E0599]: no variant or associated item named `Other` found for enum `error::CorruptKind` in the current scope | error[E0599]: no variant named `Corrupt` found for enum `error::FormatError`
+infer-http,PASS,0,8.5,ok
+ingest,PASS,0,12.6,ok
+mcp,FAIL,57,12.5,error[E0599]: no variant named `Corrupt` found for enum `error::FormatError` | error[E0599]: no variant or associated item named `Other` found for enum `error::CorruptKind` in the current scope | error[E0599]: no variant named `Corrupt` found for enum `error::FormatError`
+ports,FAIL,3,5.8,"error: indexing may panic | error: indexing may panic | error: could not compile `contextra-ports` (test ""port_vertraege"") due to 2 previous errors"
+simd,PASS,0,2.5,ok
+store,PASS,0,66.4,ok
+sys,PASS,0,5.8,ok
+testkit,PASS,0,10.9,ok
+text,PASS,0,10.0,ok
+types,FAIL,17,6.5,error: used `expect()` on a `Result` value | error: used `expect()` on a `Result` value | error: used `expect()` on a `Result` value
+vector,FAIL,58,4.7,error: unused import: `std::sync::Arc` | error[E0599]: no variant named `Corrupt` found for enum `error::FormatError` | error[E0599]: no variant or associated item named `Other` found for enum `error::CorruptKind` in the current scope
+storebench,FAIL,57,4.4,error[E0599]: no variant named `Corrupt` found for enum `error::FormatError` | error[E0599]: no variant or associated item named `Other` found for enum `error::CorruptKind` in the current scope | error[E0599]: no variant named `Corrupt` found for enum `error::FormatError`
