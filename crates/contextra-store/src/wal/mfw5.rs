@@ -929,6 +929,7 @@ pub struct Mfw5SegmentReader {
     header: Mfw5Header,
     report: Mfw5ReplayReport,
     buf: Vec<u8>,
+    buf_pos: usize,
     read_chunk: Vec<u8>,
     offset: u64,
     read_pos: u64,
@@ -1001,6 +1002,7 @@ impl Mfw5SegmentReader {
             header,
             report,
             buf: Vec::with_capacity(STREAM_READ_CHUNK_BYTES),
+            buf_pos: 0,
             read_chunk: vec![0u8; STREAM_READ_CHUNK_BYTES],
             offset: MFW5_HEADER_LEN as u64,
             read_pos: MFW5_HEADER_LEN as u64,
@@ -1008,6 +1010,24 @@ impl Mfw5SegmentReader {
             expected_seq: None,
             finished: false,
         })
+    }
+
+    /// Liefert den unkonsumierten Rest des Lesepuffers (`O(1)`).
+    #[inline]
+    fn remaining(&self) -> &[u8] {
+        self.buf.get(self.buf_pos..).unwrap_or(&[])
+    }
+
+    /// Entfernt bereits verarbeitete Bytes erst vor dem nächsten Nachladen (`O(N)` statt `O(N²)`).
+    fn compact_buf(&mut self) {
+        if self.buf_pos > 0 {
+            if self.buf_pos >= self.buf.len() {
+                self.buf.clear();
+            } else {
+                self.buf.drain(..self.buf_pos);
+            }
+            self.buf_pos = 0;
+        }
     }
 
     /// Liefert den nächsten gültigen [`DurableBatch`] oder `None` am Segment-Ende.
@@ -1021,8 +1041,12 @@ impl Mfw5SegmentReader {
             // nie als zerrissener Tail gelten und abgeschnitten werden.
             let mut first_fill = true;
             while !self.eof_reached
-                && (self.buf.len() < 8 || (first_fill && self.buf.len() < STREAM_READ_CHUNK_BYTES))
+                && (self.remaining().len() < 8
+                    || (first_fill && self.remaining().len() < STREAM_READ_CHUNK_BYTES))
             {
+                if first_fill {
+                    self.compact_buf();
+                }
                 first_fill = false;
                 let n = vfs_read_chunk_at(&*self.file, self.read_pos, &mut self.read_chunk)?;
                 self.read_pos = self.read_pos.saturating_add(n as u64);
@@ -1033,11 +1057,11 @@ impl Mfw5SegmentReader {
                 }
             }
 
-            if self.buf.len() >= 8
-                && self.buf.get(0..4) == Some(MFW5_FRAME_SYNC.to_le_bytes().as_slice())
+            if self.remaining().len() >= 8
+                && self.remaining().get(0..4) == Some(MFW5_FRAME_SYNC.to_le_bytes().as_slice())
             {
                 if let Some(len_slice) = self
-                    .buf
+                    .remaining()
                     .get(4..8)
                     .and_then(|s| s.first_chunk::<4>().copied())
                 {
@@ -1049,7 +1073,8 @@ impl Mfw5SegmentReader {
                         };
                         if len_usize > 0 && len_usize <= MAX_MFW5_PAYLOAD_LEN {
                             if let Some(need) = len_usize.checked_add(overhead) {
-                                while !self.eof_reached && self.buf.len() < need {
+                                while !self.eof_reached && self.remaining().len() < need {
+                                    self.compact_buf();
                                     let n = vfs_read_chunk_at(
                                         &*self.file,
                                         self.read_pos,
@@ -1070,7 +1095,7 @@ impl Mfw5SegmentReader {
 
             let decode_start = crate::io_seam::diagnose_monotonic_nanos();
             let check = inspect_frame_slice(
-                &self.buf,
+                self.remaining(),
                 self.header,
                 self.offset,
                 &self.report.last_tag,
@@ -1080,7 +1105,7 @@ impl Mfw5SegmentReader {
                 crate::io_seam::diagnose_monotonic_nanos().saturating_sub(decode_start),
             );
             let check = if matches!(check, FrameCheck::CleanEof)
-                && !self.buf.is_empty()
+                && !self.remaining().is_empty()
                 && !self.eof_reached
                 && !remaining_stream_is_all_zeros(
                     &*self.file,
@@ -1154,7 +1179,7 @@ impl Mfw5SegmentReader {
                     self.report.last_tag = tag;
                     self.offset = self.offset.saturating_add(frame_len as u64);
                     self.report.valid_end_offset = self.offset;
-                    self.buf.drain(..frame_len);
+                    self.buf_pos = self.buf_pos.saturating_add(frame_len);
                     Ok(Some(batch))
                 }
                 FrameCheck::Torn => {
