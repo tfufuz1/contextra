@@ -272,9 +272,34 @@ fn recommended_ef_without_certificate_is_floor() {
         target_recall: 0.98,
         sample_count: 50,
         seed: 1,
+        target_reached: true,
     };
     assert_eq!(recommended_ef_with_cert(10, Some(cert)), 64);
     assert_eq!(recommended_ef_with_cert(30, Some(cert)), 120);
+}
+
+#[test]
+fn calibrate_ef_excludes_self_hit_and_falls_back_to_max_ef() {
+    use std::sync::atomic::AtomicBool;
+
+    let dim = 16;
+    let mut writer = VectorWriter::new(VectorConfig {
+        metric: DistanceMetric::Cosine,
+        flat_threshold: 0,
+        tail_limit: 10,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    let _ = writer.insert(ChunkSlot(0), &vec_for(0, dim)).unwrap();
+    let job = writer.build_job(1).unwrap();
+    let built = job.run(&AtomicBool::new(false)).unwrap();
+    let _ = writer.publish_build(built).unwrap();
+
+    // Mit nur einem Vektor darf der Selbsttreffer nicht in den Recall einfließen:
+    // Wahrheitsmenge bleibt leer, Ziel wird nicht erreicht -> Rückfall auf ef = 800.
+    let cert = writer.calibrate_ef(1, 7).unwrap();
+    assert!(!cert.target_reached);
+    assert_eq!(cert.ef, 800);
+    assert_eq!(writer.reader().ef_certificate(), Some(cert));
 }
 
 #[test]

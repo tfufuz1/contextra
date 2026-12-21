@@ -13,7 +13,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-300` | P2 | `SubjectKeyRegistry` im getrennten Schlüsselmedium `keys/subjects.kdb` (Wurzel → Epochen-Schlüssel → Store-DEK und Subject-DEK, zwei Plätze, `Hold-DEK`, Mehr-Subjekt-Dokument-DEK, `ctx_emergency_wipe` inkl. Offline-Recovery-Slot) sowie `ScopeKeyring` (`5eb77c97d`) umsetzen. | `B-202` | `D-200`, `D-203` | Soll |
 | `B-301` | P2 | Ed25519-`DeletionProof` v4 (Anker v3/v4: `ea157f1cb`, `a11f9e579`, `5b213a3b8`) + kanonisches TLV + `ErasureException::LegalHold` + unabhängiger Verifier + PII-freie HMAC-/Ed25519-Auditkette (`b44620591`) per EPAG portieren. | — | `D-200`, `D-203` | Soll |
 | `B-302` | P2 | Krypto-Härtung: Argon2id-Profilparameter (`Micro` 19 MiB / `Edge+` 64 MiB), AES-256-GCM-SIV-AAD-Bindung & Rotationslimit (`2^30`), `KdfParams::DEFAULT` auf `p = 4` (heute 1), TPM2 Signed PCR Policy (`systemd-pcrlock`) + Offline-Recovery-Slot sowie RFC-9180-HPKE-Export/Import. | — | `D-203` | Soll |
-| `B-53d` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
 | `B-303` | P1 | Record-Verschlüsselung für den Store-Kern: AES-256-GCM-SIV mit BLAKE3-Key-Commitment (32 Byte), AAD nach `D-207` Abschnitt 3.6.4, Schlüsselableitung je `dek_id` und `boot_epoch`. Wycheproof-Vektoren, Test mit zwei Schlüsseln für dasselbe Chiffrat. | `B-539` (Neubau) | `D-203`, `D-207` | Soll |
 
 ## Spezifikationen
@@ -48,10 +47,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **AEAD-AAD-Bindung:** Die zugehörigen Daten binden den Record an seinen Platz und seine Schlüsselgeneration, sodass ein an anderer Stelle eingesetztes Chiffrat nicht entschlüsselt. Zusammen mit dem 32-Byte-Key-Commitment (`CMT-4`) verhindert das Schlüsselverwechslung.
 - **Rotation:** `AEAD_MAX_MESSAGES_PER_SUBKEY = 1 << 30` ist eine **harte** Grenze — beim Erreichen wird rotiert, nicht weitergeschrieben. Ein Zähler, der nur warnt, erfüllt die Zusage nicht.
 - **Fallstrick.** Die Umlagerung kopiert Chiffrate unverändert (`SPEC` §5.6). Die AAD darf deshalb **nichts** enthalten, was sich beim Umlagern ändert — insbesondere keinen Datei-Offset. Das ist derselbe Grund, aus dem `D-209` den `XXH3-64`-Seed adressunabhängig gemacht hat.
-
-### `B-53d`: `API.md`
-
-- Entfernen nach dem zentralen Vertrag `B-53` in der Wurzel-[`BACKLOG.md`](../../BACKLOG.md).
 
 ## Wissen für Änderungen
 

@@ -60,10 +60,10 @@ Contextra ist als Workspace aus vielen Crates aufgebaut. Die Crates sind in Ring
 | **`contextra-crypto`** | Verschlüsselung at rest: Schlüsselverwaltung, Frame-Verschlüsselung für das WAL. | Ring 0 | Ist |
 | **`contextra-vector`** | Vektorindex: Flat-Scan, HNSW, SQ8-Quantisierung, Vektorsegmente. | Ring 0 | Ist |
 | **`contextra-text`** | Volltextsuche mit BM25, WAND und deutschem Analyzer. | Ring 0 | Ist |
-| **`contextra-graph`** | Graph-Schicht (CSR, Personalized PageRank). Hinter Feature `graph`, Default aus (`D-58`). | Ring 0 | Ist |
+| **`contextra-graph`** | *Archiviert (`archive/graph-adapt-checkpoint-20261221`):* frühere Graph-Schicht (CSR, Personalized PageRank). Nicht mehr im Workspace. | Ring 0 | Archiviert |
 | **`contextra-rank`** | *Aufgelöst (`D-135`):* Fusion liegt in `crates/contextra-engine/src/search/fusion.rs`, `ProvenanceRecord` und `RRF_K` in `contextra-types`. | Ring 3 (`engine`) | Erledigt |
 | **`contextra-store`** | LSM-Speicherengine mit WAL, SSTables, Manifest, Löschkern und MVCC-Modul `txn/`. | Ring 1 | Ist |
-| **`contextra-checkpoint`** | Backup und Restore. | Ring 1 | Ist |
+| **`contextra-checkpoint`** | *Archiviert (`archive/graph-adapt-checkpoint-20261221`):* früheres Backup- und Restore-Crate. Nicht mehr im Workspace. | Ring 1 | Archiviert |
 | **`contextra-ingest`** | Dateiformat-Extraktion, Normalisierung und strukturbewusstes Chunking. Im Workspace, aber noch ohne Aufrufer. | Ring 2 | Teilweise |
 | **`contextra-engine`** | Kern der Datenbank: Collections, Dokumentmodell, Batch-Commit, Hybrid-Suche, Kontext-Packer, Löschkette. | Ring 3 | Ist |
 | **`contextra`** | Öffentliche Fassade und Builder für Einbettung in eigene Software. | Ring 4 | Ist |
@@ -104,7 +104,7 @@ Contextra ist als Workspace aus vielen Crates aufgebaut. Die Crates sind in Ring
 | **`DurabilityOutcomeUnknown`** | Fehler, wenn unklar ist, ob ein Commit durchgegangen ist, etwa nach einem `fsync`-Fehler. Der Aufrufer darf nicht davon ausgehen, dass nichts geschrieben wurde. | `ContextraError`, R-10 | Ist |
 | **`ReadOnlyDegraded`** | Betriebszustand bei Platzmangel (ENOSPC). Lesen funktioniert weiter, Schreiben liefert den Fehler, `erase` bleibt möglich. | `ContextraError`, R-10 | Ist |
 | **Erase-Reserve** (`RESERVE`) | Vorab reservierter Speicher, damit `erase` auch bei vollem Datenträger neu schreiben kann. Standard: 128 MiB. | R-10, `D-56` | Teilweise |
-| **Crash-Test** | Test, der einen Absturz an festgelegten Stellen künstlich auslöst und danach den Zustand prüft. Siehe `CrashVfs` und `checkpoint_systematic_crash`. | `contextra-testkit`, `crates/contextra-checkpoint/tests/` | Ist |
+| **Crash-Test** | Test, der einen Absturz an festgelegten Stellen künstlich auslöst und danach den Zustand prüft. Siehe `CrashVfs` und `fault`-Tests in `contextra-store`. | `contextra-testkit`, `crates/contextra-store/tests/` | Ist |
 | **Fail-stop** | Verhalten, bei dem der Store bei einer Beschädigung sofort abbricht, statt weiterzuarbeiten oder etwas zu überspringen. | R-10 | Ist |
 
 ---
@@ -126,7 +126,7 @@ Contextra ist als Workspace aus vielen Crates aufgebaut. Die Crates sind in Ring
 | **`mmap`** (Speicherabbildung) | Der Inhalt einer Datei wird in den Adressraum des Prozesses eingeblendet, statt ihn zu kopieren. | `contextra-sys` | Ist |
 | **Sequenzierung** (`CommitSeq`) | Jeder Commit-Batch bekommt eine streng wachsende Nummer. Sie ist die einzige Zeitachse der Datenbank. | `contextra-types/src/ids.rs` | Ist |
 | **`TimeIndex`** | Zuordnung von Commit-Zeitpunkten zu `CommitSeq`. Wird für Abfragen nach Zeitpunkt (`as_of`) benutzt. | SPEC §6.9 (`T-15`) | Teilweise |
-| **Checkpoint** | Konsistente Kopie des Datenbestands (Sicherung). Ab Rev. 13 nur noch per Kopie über `contextra-sys`, keine Hardlinks; eine laufende Sicherung hält eine Datei-Lease. Kopien außerhalb des Datenverzeichnisses erfasst `erase` nicht (SPEC §5.5). | `crates/contextra-checkpoint`, `D-137` | Teilweise |
+| **Checkpoint** | Konsistente Kopie des Datenbestands (Sicherung). Das frühere Crate `contextra-checkpoint` ist unter Tag `archive/graph-adapt-checkpoint-20261221` archiviert. Kopien außerhalb des Datenverzeichnisses erfasst `erase` nicht (SPEC §5.5). | `D-137`, `D-207` | Archiviert |
 | **Restore** | Wiederherstellung aus einem Checkpoint. Der Start erfolgt wie ein normaler Start, ohne Neuaufbau des Index. | SPEC §6.7 | Ist |
 
 ---
@@ -228,7 +228,7 @@ Contextra unterscheidet strikt zwischen „nicht mehr sichtbar machen“ und „
 | **Postings** | Zuordnung eines Wortes zu den Chunks, in denen es vorkommt. | SPEC §8.4 | Ist |
 | **Lexikon** | Liste aller Wörter eines Volltext-Segments. | SPEC §8.4 | Ist |
 | **Deutscher Analyzer** | Textverarbeitung mit Umlaut- und Schreibvarianten (etwa „Straße“ und „Strasse“) sowie Zerlegung langer Komposita. | `crates/contextra-text` | Ist |
-| **Graph-Suche** (CSR, PPR) | Suche über Beziehungen zwischen Entitäten. CSR (Compressed Sparse Row) ist das Speicherformat, PPR (Personalized PageRank) das Verfahren. Nur mit Feature `graph`. | `crates/contextra-graph`, SPEC §8.7 | Ist |
+| **Graph-Suche** (CSR, PPR) | Suche über Beziehungen zwischen Entitäten. CSR (Compressed Sparse Row) ist das Speicherformat, PPR (Personalized PageRank) das Verfahren. Früheres Crate `contextra-graph` ist archiviert (`archive/graph-adapt-checkpoint-20261221`). | SPEC §8.7 | Archiviert |
 | **`SUPERSEDES`** | Verknüpfung, mit der eine neuere Fassung eine ältere ersetzt. Ersetzte Fassungen fallen aus der Suche heraus, bleiben aber abrufbar. | SPEC §8.7 (`E-53`) | Teilweise |
 | **Stichtag** (`as_of`) | Abfrage des Wissensstands zu einem früheren Zeitpunkt. | SPEC §6.9, §8 | Teilweise |
 | **Kontext-Packer** (`recall`) | Baut aus Treffern einen Textblock für das Sprachmodell. Er wählt nach Relevanz und Vielfalt (MMR), begrenzt die Anzahl je Dokument, fasst Nachbarn zusammen und hält das Token-Budget ein. | `crates/contextra-engine`, `crates/contextra/src/lib.rs`, SPEC §8.6 | Teilweise |

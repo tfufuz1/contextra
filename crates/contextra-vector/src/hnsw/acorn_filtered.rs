@@ -26,7 +26,7 @@ pub(crate) struct EpochVisitedSet {
 
 impl EpochVisitedSet {
     /// Bereitet eine neue Traversierung für bis zu `node_cap` Knoten vor (O(1) außer bei Überlauf).
-    fn reset(&mut self, node_cap: usize) {
+    pub(super) fn reset(&mut self, node_cap: usize) {
         if self.epochs.len() < node_cap {
             self.epochs.resize(node_cap, 0);
         }
@@ -45,7 +45,7 @@ impl EpochVisitedSet {
     }
 
     #[inline]
-    fn insert(&mut self, idx: usize) -> bool {
+    pub(super) fn insert(&mut self, idx: usize) -> bool {
         if idx >= self.epochs.len() {
             self.epochs.resize(idx.saturating_add(1), 0);
         }

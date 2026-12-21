@@ -36,7 +36,3 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - Einzige öffentliche Oberfläche des Produkts. `tests/api_surface.rs` hält die Methodenliste fest (Grenze 20): jede neue `pub fn` dort bewusst eintragen und Sub-Handles nutzen.
 - `cli` und `mcp` hängen nur an diesem Crate, nie an `engine` oder `store`.
-
-### Übergabe aus `contextra-types` (`c49b6d543`)
-
-- Mit `EraseStage::Restricted` (Engine) anpassen: `src/erase.rs`, `src/lib.rs`, `tests/ps_loeschen.rs`.

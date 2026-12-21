@@ -1,4 +1,15 @@
-# CONTEXTRA – PROBLEM-DOSSIER (Stand 2026-12-18, Messlauf `bench-20261217T164344Z-f9e595156`, Commit `f9e595156`)
+# CONTEXTRA – PROBLEM-DOSSIER (Historischer Snapshot 2026-12-18, Messlauf `bench-20261217T164344Z-f9e595156`, Commit `f9e595156`)
+
+> **Fortschritt seit Erstellung (Stand `HEAD 7f780d881`, 2026-12-21):** Die Messwerte unten stammen vom 17./18.12.2026. Mehrere Befunde sind inzwischen im Code umgesetzt oder durch Archivierung obsolet; offene Arbeit steht ausschließlich in den `BACKLOG.md`-Dateien je Crate (`D-194`):
+> - **P04 (Kaltstart / WAL-Replay):** `wal_checkpoint_max_frames`, `apply_batches_replay` (parallel über `ComputePool`) und `BorrowingScan` in `load_records` umgesetzt (`B-547`, `B-549`, `B-716`); Release-Kaltcache-Messung offen.
+> - **P05 (HNSW Voll-Rebuild):** `ImmutableHnswSegment`, `VectorViewSnapshot` und `SegmentedHnswCell` in `contextra-vector` umgesetzt (`B-359`, `ff55f5af6`); Engine-Adoption (`B-718`) und saubere Hardware-Messung offen.
+> - **P06 (SQ8-Kernel):** `RescoreReader`, `FlatIndex::new_sq8_only`, `batch_dot_u8_i8_x4` und NEON `u8`/`f32_bytes` umgesetzt (`B-350`, `B-250`, `B-252`, `B-58`); Engine-`CSG2`-Verdrahtung (`B-717`) und ARM64-Lauf offen.
+> - **P09 (Cutover-Race):** `pin_view_hook`/`pin_with_view` sowie atomare Snapshots in `upsert_batch_once` und `manifest_ops_for_erase` umgesetzt (`25a7080ee`).
+> - **P10 (Bulk-Ingest-Kill):** `e2e_3_kill_during_bulk_ingest` killt erst nach physisch geschriebenem `MFW5_FRAME_SYNC` (`WP-04a`).
+> - **P11 (Cross-ISA-Determinismus):** `B-58` (`i32` + FMA-freies `f64`-Rescoring) umgesetzt (`474b0a63b`, `d8b926e4c`), `SPEC` Produktversprechen 4 präzisiert (`ef0f4ab21`).
+> - **P13 (`O_DIRECT`):** `BlockSource::Direct` (`O_DIRECT` + `EINTR`/Kurzread-Schleife) und `write_at_dontcache` in `contextra-store` umgesetzt (`B-546`, `9a5bb4323`); Kalt-vs.-Warm-Hardware-Messung (`EXP-3`/`M5`) offen.
+> - **P15 (Zero-Copy-Scan):** `BorrowingScan` umgesetzt (`B-549`, 0 Heap-Allocs im warmen 10k-Scan); `redb`-Vergleich offen.
+> - **P20 (Gate-/Hygienefehler):** `cargo-fuzz = true` in `contextra-ingest/fuzz/Cargo.toml` gesetzt; `EntityId(NonZeroU64)` umgesetzt (`d010522f1`); `contextra-graph`, `contextra-adapt` und `contextra-checkpoint` wurden archiviert (`archive/graph-adapt-checkpoint-20261221`); `registration_gate` grün (114/115).
 
 Rolle dieses Dokuments: Es ist die Detailgrundlage zum Deep-Research-Prompt. Jedes der 20 Probleme (P01–P20) enthält
 Symptome mit Messwerten, den code-belegten Befund, Code-Anker (Pfad und Marker in den Kontextdateien CTX-04..CTX-09),

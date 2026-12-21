@@ -28,10 +28,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 ### `B-1071`: Messhygiene vollenden — **kritischer Pfad des gesamten Projekts**
 
 - **Lage.** `B-1071` ist der **einzige** startbare Eintrag dieses Crates, und `B-34`, `B-1060` (`M1`/`AB-5`), `B-1061` (`M3`), `B-1062` (`M4`), `B-1063` (`M7`), `B-1064` (`M5`/`EXP-3`) und `B-1070` (`EXP-7`) warten alle darauf. Da die Store-Abnahme `B-539` ihre Zahlen aus `M1`/`M3`/`M4`/`M7` bezieht und die Entscheidung nach `D-207` Abschnitt 1.5 an dieser Abnahme hängt, blockiert dieser Eintrag mittelbar die Architekturentscheidung zwischen Härten und Neubau. Er hat deshalb Vorrang vor jeder Messung und vor jeder Spur-A-Korrektur.
-- **Erledigt (Python-Harness).** `bench_lib/hygiene.py`: Swap 0 Seiten, Turbo-Erkennung AMD/Intel, Thermikschwellen 75/85/88, `n ≥ 5/10`, `grade_quality`, AMD-Boost im Tuning.
-- **Offen (Rust-Seite).**
-  1. `HdrHistogram` mit **Coordinated-Omission-Korrektur**, ausschließlich im Last-Harness. Ohne diese Korrektur misst ein Lastgenerator, der auf seine eigene Antwort wartet, systematisch zu gute p99-Werte — genau die Zahl, auf die sich die Abnahme stützt. Neue Abhängigkeit `hdrhistogram` in `Cargo.toml` **und** `deny.toml` eintragen (`cargo deny check` läuft sonst rot).
-  2. `POSIX_FADV_DONTNEED` über `contextra_sys` vor jedem Kaltlauf — ohne geleerten Page Cache ist „Kaltstart" keine Kaltmessung.
+- **Erledigt (Python- & Rust-Harness):** `bench_lib/hygiene.py` (Swap 0 Seiten, Turbo-Erkennung AMD/Intel, Thermikschwellen 75/85/88, `n ≥ 5/10`, `grade_quality`, AMD-Boost im Tuning), `CoLatencyHistogram` mit CO-Korrektur (`metrics.rs`), `require_real_fsync_in`, `drop_page_cache_dir` (`fadvise_dontneed`), `cgroup_memory_current_bytes`.
+- **Offen:** `storebench`-Anbindung (`fadvise_dontneed` + `cgroup memory.current` im SQLite-Vergleich), `cargo deny check` (Werkzeug/Netz), ARM64-CI + Apache-Otava-Regressionscheck.
 - **Abnahme.** Ein Lauf, der absichtlich überlastet wird, zeigt mit Korrektur deutlich schlechtere p99-Werte als ohne. Bleibt der Unterschied aus, ist die Korrektur nicht wirksam verdrahtet (`R-12`-Gedanke auf die Messung angewandt).
 - **Regel.** Keine Baseline aus einem Lauf, dessen `grade_quality` nicht bestanden hat. Benchmark-Baselines ändern sich nur mit neuer Messung, nie um ein rotes Gate grün zu machen.
 
@@ -43,13 +41,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - Clippy-Fallen im Benchmark-Code: `Instant::now` braucht `#[allow(clippy::disallowed_methods)]` mit Begründung „Benchmark misst Wandzeit“ (P28); `.ok()`/`unwrap_or_default()` sind verboten (`D-93`) — `/proc`-Lesefehler werden als `Result` weitergereicht, nie als 0 gemeldet. `#[tokio::main]` meiden (erzeugt `allow(expect_used)`), Runtime explizit bauen.
 - Neue Adapter für Drittsysteme (Tantivy, LanceDB) erst zusammen mit der echten Anbindung anlegen; `adapters.rs` enthält absichtlich nur Traits (kein `Ok` ohne Arbeit).
 - Benchmark-Baselines (`baseline_*.json`) sind geschützt; Berichte nur nach `target/reports/`.
-
-**MCP-Tools (`contextra-mcp`, Stand `0d61e6ef6`)** — 14 Tools; neue Tools müssen an vier Stellen konsistent sein, sonst schlagen die Zähler-Tests an:
-
-- `sandbox.rs` `TOOL_REGISTRY` (Kategorie `DatabaseRead|Write|Erase`), das handgeschriebene `tools/list` in `server_dispatch.rs`, der Match in `server_tools.rs::call_tool` und die Direktmethoden-Liste in `server_dispatch.rs`. `tools/list` ist **nicht** aus dem Register generiert (doppelte Pflege).
-- Zähler/Erwartungslisten: `src/tests.rs` (`tools.len()`, `EXPECTED_TOOLS`), `tests/dispatch_direct_tests.rs`, `tests/tool_registry_classification.rs`.
-- `contextra_recall` (`tools_recall.rs`): die `install.key`-Rahmung erzeugt ausschließlich `CollectionHandle::recall`; mcp rahmt nichts selbst. Der Kontext läuft als Feld `text` durch `injection_guard.process_result` (Strict redigiert den **ganzen** Kontext) und trägt `content_provenance = retrieved_untrusted_data`. Fehler enthalten keinen Klartext. `contextra_compact` ist `DatabaseWrite` (nur mit `--allow-write`).
-- `idle_does_not_terminate` (`tests.rs`) ist grün und aussagekräftig (120 s pausierte Uhr, danach `ping`, EOF über `shutdown`). Bei scheinbarem Hänger zuerst Cargo-Lock und `/tmp`-Platz prüfen, nicht den Server.
 - Lokale Läufe einzeln über `tools/cc/iso.sh` starten. `/tmp` ist ein tmpfs und zählt als RAM: keine Cargo-Targets und keine großen Testdaten dort ablegen.
 
 Wissen zu `RESERVE` und vollem Datenträger steht nur noch im Backlog von [`contextra-store`](../../crates/contextra-store/BACKLOG.md).

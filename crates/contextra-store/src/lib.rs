@@ -68,6 +68,8 @@ pub mod engine;
 pub mod erasure;
 #[cfg(not(contextra_loom))]
 pub mod file_lease;
+#[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+pub mod file_ledger;
 #[cfg(not(contextra_loom))]
 pub mod io_budget;
 pub mod key_source;

@@ -534,6 +534,8 @@ async fn write_collection_segments(
         manifest_names.insert(file.clone());
         let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         io.write_atomic(&data_dir.join(&file), bytes).await?;
+        io.write_stats()
+            .record_write(crate::io_seam::IoWriteCategory::Csg2Flush, len);
         out.push(crate::manifest::SegmentRef {
             kind,
             tenant: col.tenant,
@@ -827,6 +829,10 @@ impl FlushCommit {
         self.output_guard
             .commit_via(&self.manifest, &self.manifest_entries)
             .await?;
+        self.io.write_stats().record_write(
+            crate::io_seam::IoWriteCategory::SstFlush,
+            self.reader.metadata().file_size,
+        );
 
         *self.wal_anchor.lock() = self.wal_anchor_next;
 

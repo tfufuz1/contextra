@@ -1906,7 +1906,7 @@ fn discard_quarantine_in_io(
     let mut removed = 0usize;
     let mut seen = seen_map.lock();
     let vfs = io.vfs();
-    for sub in ["quarantine", "wal.quarantine"] {
+    for sub in ["quarantine", "wal.quarantine", "orphan"] {
         let dir = data_dir.join(sub);
         let names = match vfs.list_dir(&dir) {
             Ok(n) => n,
@@ -1919,6 +1919,9 @@ fn discard_quarantine_in_io(
             Err(e) => return Err(ErasureError::Io(e.to_string())),
         };
         for name in names {
+            if sub == "orphan" && name == ".open_gen" {
+                continue;
+            }
             let path = dir.join(&name);
             match vfs.remove_file(&path) {
                 Ok(()) => {
@@ -1953,7 +1956,7 @@ fn scan_and_prune_quarantine(
     let mut seen = seen_map.lock();
     let vfs = io.vfs();
 
-    for sub in ["quarantine", "wal.quarantine"] {
+    for sub in ["quarantine", "wal.quarantine", "orphan"] {
         let dir = data_dir.join(sub);
         let names = match vfs.list_dir(&dir) {
             Ok(n) => n,
@@ -1967,6 +1970,9 @@ fn scan_and_prune_quarantine(
         };
         let mut removed_any = false;
         for name in names {
+            if sub == "orphan" && name == ".open_gen" {
+                continue;
+            }
             let path = dir.join(&name);
             let observed_since = *seen.entry(path.clone()).or_insert(now_ns);
             if now_ns.saturating_sub(observed_since) >= retention_ns {

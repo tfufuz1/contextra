@@ -123,12 +123,22 @@ pub struct BuildJob {
     seed: u64,
     generation: u64,
     rewrite_seq: u64,
+    /// Optional `(sample_count, seed)` for background `ef_search` calibration.
+    calib_samples: Option<(usize, u64)>,
 }
 
 /// Prüfintervall für das `cancel`-Flag in [`BuildJob::run`].
 const CANCEL_CHECK_INTERVAL: usize = 64;
 
 impl BuildJob {
+    /// Aktiviert die Kalibrierung von `ef_search` direkt im Hintergrund-Job (`E-05`),
+    /// damit [`VectorWriter::publish_build`] ohne Schreibsperren-Kalibrierung auskommt.
+    #[must_use]
+    pub fn with_ef_calibration(mut self, sample_count: usize, seed: u64) -> Self {
+        self.calib_samples = Some((sample_count, seed));
+        self
+    }
+
     /// Baut den Graphen aus den Roh-`f32` aller nicht zurückgezogenen Slots `< upto`.
     ///
     /// Prüft `cancel` alle [`CANCEL_CHECK_INTERVAL`] Vektoren; ein Abbruch liefert
@@ -157,6 +167,18 @@ impl BuildJob {
                 graph_len = graph_len.saturating_add(1);
             }
         }
+        let ef_cert = match self.calib_samples {
+            Some((sample_count, calib_seed)) => Some(calibrate_ef_for_snapshot(
+                &self.flat,
+                &hnsw,
+                self.upto,
+                &self.retired,
+                sample_count,
+                calib_seed,
+                Some(cancel),
+            )?),
+            None => None,
+        };
         Ok(BuiltGraph {
             hnsw,
             graph_len,
@@ -164,6 +186,7 @@ impl BuildJob {
             retired: self.retired,
             generation: self.generation,
             rewrite_seq: self.rewrite_seq,
+            ef_cert,
         })
     }
 
@@ -171,6 +194,147 @@ impl BuildJob {
     pub fn upto(&self) -> u32 {
         self.upto
     }
+}
+
+/// Kalibriert `ef_search` gegen den exakten Flat-Scan auf bis zu `sample_count.min(200)`
+/// deterministischen Stichproben (`VEC-WP-61`, Ziel-Recall `0.98`).
+///
+/// Läuft rein auf unveränderlichen Snapshots und darf daher im Hintergrund-Job (`BuildJob::run`)
+/// außerhalb jeder Schreibsperre ausgeführt werden (`E-05`).
+fn calibrate_ef_for_snapshot(
+    flat: &FlatIndex,
+    hnsw: &HnswIndex,
+    covered: u32,
+    retired: &RoaringBitmap,
+    sample_count: usize,
+    seed: u64,
+    cancel: Option<&AtomicBool>,
+) -> Result<EfCertificate> {
+    use crate::types::Rng as _;
+
+    if covered == 0 {
+        return Ok(EfCertificate {
+            ef: RECALL_EF_FLOOR,
+            target_recall: DEFAULT_TARGET_RECALL,
+            sample_count: 0,
+            seed,
+            target_reached: false,
+        });
+    }
+
+    let live_prefix: Vec<u32> = flat
+        .slots_from(0)
+        .take_while(|&s| s < covered)
+        .filter(|&s| !retired.contains(s))
+        .collect();
+    if live_prefix.is_empty() {
+        return Ok(EfCertificate {
+            ef: RECALL_EF_FLOOR,
+            target_recall: DEFAULT_TARGET_RECALL,
+            sample_count: 0,
+            seed,
+            target_reached: false,
+        });
+    }
+
+    let n_samples = sample_count.min(200).min(live_prefix.len()).max(1);
+    let rng = layer_rng(seed);
+    let mut allowed = RoaringBitmap::new();
+    for &s in &live_prefix {
+        allowed.insert(s);
+    }
+
+    let mut samples: Vec<u32> = Vec::with_capacity(n_samples);
+    for _ in 0..n_samples {
+        let idx = usize::try_from(rng.next_u64() % (live_prefix.len() as u64)).unwrap_or(0);
+        if let Some(&slot) = live_prefix.get(idx) {
+            samples.push(slot);
+        }
+    }
+
+    const CALIB_K: usize = 10;
+    const EF_GRID: [usize; 6] = [32, 64, RECALL_EF_FLOOR, 200, 400, 800];
+
+    let mut flat_scratch = crate::flat::FlatScratch::default();
+    let mut hnsw_scratch = crate::hnsw::HnswScratch::default();
+    let mut truth_buf = Vec::new();
+    let mut hnsw_buf = Vec::new();
+
+    let mut truths: Vec<Vec<ChunkSlot>> = Vec::with_capacity(samples.len());
+    for &slot in &samples {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Err(VectorError::Cancelled);
+        }
+        if let Some(q) = flat.get_raw_vector(ChunkSlot(slot)) {
+            // Selbsttreffer aus Wahrheit und Ergebnis ausschließen (V-05).
+            let had_self = allowed.remove(slot);
+            flat.search_range_into(q, CALIB_K, &allowed, 0, &mut flat_scratch, &mut truth_buf)?;
+            if had_self {
+                allowed.insert(slot);
+            }
+            truths.push(truth_buf.iter().map(|(s, _)| *s).collect());
+        } else {
+            truths.push(Vec::new());
+        }
+    }
+
+    let mut chosen_ef = *EF_GRID.last().unwrap_or(&800);
+    let mut target_reached = false;
+    for &cand_ef in &EF_GRID {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Err(VectorError::Cancelled);
+        }
+        let mut found = 0usize;
+        let mut total = 0usize;
+        for (&slot, truth) in samples.iter().zip(&truths) {
+            if truth.is_empty() {
+                continue;
+            }
+            if let Some(q) = flat.get_raw_vector(ChunkSlot(slot)) {
+                let had_self = allowed.remove(slot);
+                let req = SearchRequest::new(q, CALIB_K, &allowed).with_ef(cand_ef);
+                hnsw.search_allowed_prefix_into(&req, covered, &mut hnsw_scratch, &mut hnsw_buf)?;
+                if had_self {
+                    allowed.insert(slot);
+                }
+                total = total.saturating_add(truth.len());
+                found = found.saturating_add(
+                    truth
+                        .iter()
+                        .filter(|s| hnsw_buf.iter().any(|(h, _)| h == *s))
+                        .count(),
+                );
+            }
+        }
+        if total > 0 {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "Recall-Verhältnis auf ≤ 2000 Treffern"
+            )]
+            let recall = found as f32 / total as f32;
+            if recall >= DEFAULT_TARGET_RECALL {
+                chosen_ef = cand_ef;
+                target_reached = true;
+                break;
+            }
+        }
+    }
+    if !target_reached {
+        tracing::warn!(
+            ef = chosen_ef,
+            target_recall = DEFAULT_TARGET_RECALL,
+            sample_count = samples.len(),
+            "calibrate_ef: Ziel-Recall nicht erreicht, nutze maximales Gitter-ef"
+        );
+    }
+
+    Ok(EfCertificate {
+        ef: chosen_ef,
+        target_recall: DEFAULT_TARGET_RECALL,
+        sample_count: samples.len(),
+        seed,
+        target_reached,
+    })
 }
 
 /// Eingefrorene Sicht auf den Rohvektor-Bestand für den verschmolzenen `CSG2`-Flush (`E-3`, `D-99`).
@@ -219,6 +383,7 @@ pub struct BuiltGraph {
     retired: RoaringBitmap,
     generation: u64,
     rewrite_seq: u64,
+    ef_cert: Option<EfCertificate>,
 }
 
 /// Suchanfrage für [`VectorIndex::search`] (abgestimmt mit `contextra-engine`).
@@ -284,6 +449,8 @@ pub struct EfCertificate {
     pub sample_count: usize,
     /// Deterministischer Seed für die Stichprobenauswahl.
     pub seed: u64,
+    /// `true`, wenn ein Gitter-`ef` das Ziel erreicht hat; `false` bei Rückfall auf das größte Gitter-`ef` (V-05).
+    pub target_reached: bool,
 }
 
 /// Empfohlenes `ef_search` für `k` Kandidaten: `max(4·k, RECALL_EF_FLOOR)`.
@@ -763,6 +930,7 @@ impl VectorWriter {
             seed: self.config.build_seed,
             generation: self.generation,
             rewrite_seq: self.rewrite_seq,
+            calib_samples: None,
         })
     }
 
@@ -789,7 +957,7 @@ impl VectorWriter {
         self.work.retired_in_graph = retired_in_graph;
         self.work.graph_len = built.graph_len;
         self.work.hnsw = Some(Arc::new(built.hnsw));
-        self.work.ef_cert = None;
+        self.work.ef_cert = built.ef_cert;
         self.generation = self.generation.wrapping_add(1);
         self.publish();
         Ok(PublishOutcome::Published)
@@ -798,124 +966,23 @@ impl VectorWriter {
     /// Kalibriert `ef_search` gegen den exakten Flat-Scan auf bis zu `sample_count.min(200)`
     /// deterministischen Stichproben (`VEC-WP-61`, Ziel-Recall `0.98`) und veröffentlicht das Zertifikat.
     pub fn calibrate_ef(&mut self, sample_count: usize, seed: u64) -> Result<EfCertificate> {
-        use crate::types::Rng as _;
-
-        let (Some(flat), Some(hnsw)) = (self.work.flat.as_ref(), self.work.hnsw.as_ref()) else {
-            let cert = EfCertificate {
+        let cert = match (self.work.flat.as_ref(), self.work.hnsw.as_ref()) {
+            (Some(flat), Some(hnsw)) => calibrate_ef_for_snapshot(
+                flat,
+                hnsw,
+                self.work.covered,
+                &self.retired,
+                sample_count,
+                seed,
+                None,
+            )?,
+            _ => EfCertificate {
                 ef: RECALL_EF_FLOOR,
                 target_recall: DEFAULT_TARGET_RECALL,
                 sample_count: 0,
                 seed,
-            };
-            self.work.ef_cert = Some(cert);
-            self.publish();
-            return Ok(cert);
-        };
-        if self.work.covered == 0 {
-            let cert = EfCertificate {
-                ef: RECALL_EF_FLOOR,
-                target_recall: DEFAULT_TARGET_RECALL,
-                sample_count: 0,
-                seed,
-            };
-            self.work.ef_cert = Some(cert);
-            self.publish();
-            return Ok(cert);
-        }
-
-        let live_prefix: Vec<u32> = flat
-            .slots_from(0)
-            .take_while(|&s| s < self.work.covered)
-            .filter(|&s| !self.retired.contains(s))
-            .collect();
-        if live_prefix.is_empty() {
-            let cert = EfCertificate {
-                ef: RECALL_EF_FLOOR,
-                target_recall: DEFAULT_TARGET_RECALL,
-                sample_count: 0,
-                seed,
-            };
-            self.work.ef_cert = Some(cert);
-            self.publish();
-            return Ok(cert);
-        }
-
-        let n_samples = sample_count.min(200).min(live_prefix.len()).max(1);
-        let rng = layer_rng(seed);
-        let mut allowed = RoaringBitmap::new();
-        for &s in &live_prefix {
-            allowed.insert(s);
-        }
-
-        let mut samples: Vec<u32> = Vec::with_capacity(n_samples);
-        for _ in 0..n_samples {
-            let idx = usize::try_from(rng.next_u64() % (live_prefix.len() as u64)).unwrap_or(0);
-            if let Some(&slot) = live_prefix.get(idx) {
-                samples.push(slot);
-            }
-        }
-
-        const CALIB_K: usize = 10;
-        const EF_GRID: [usize; 6] = [32, 64, RECALL_EF_FLOOR, 200, 400, 800];
-
-        let mut flat_scratch = crate::flat::FlatScratch::default();
-        let mut hnsw_scratch = crate::hnsw::HnswScratch::default();
-        let mut truth_buf = Vec::new();
-        let mut hnsw_buf = Vec::new();
-
-        let mut truths: Vec<Vec<ChunkSlot>> = Vec::with_capacity(samples.len());
-        for &slot in &samples {
-            if let Some(q) = flat.get_raw_vector(ChunkSlot(slot)) {
-                flat.search_range_into(q, CALIB_K, &allowed, 0, &mut flat_scratch, &mut truth_buf)?;
-                truths.push(truth_buf.iter().map(|(s, _)| *s).collect());
-            } else {
-                truths.push(Vec::new());
-            }
-        }
-
-        let mut chosen_ef = RECALL_EF_FLOOR;
-        for &cand_ef in &EF_GRID {
-            let mut found = 0usize;
-            let mut total = 0usize;
-            for (&slot, truth) in samples.iter().zip(&truths) {
-                if truth.is_empty() {
-                    continue;
-                }
-                if let Some(q) = flat.get_raw_vector(ChunkSlot(slot)) {
-                    let req = SearchRequest::new(q, CALIB_K, &allowed).with_ef(cand_ef);
-                    hnsw.search_allowed_prefix_into(
-                        &req,
-                        self.work.covered,
-                        &mut hnsw_scratch,
-                        &mut hnsw_buf,
-                    )?;
-                    total = total.saturating_add(truth.len());
-                    found = found.saturating_add(
-                        truth
-                            .iter()
-                            .filter(|s| hnsw_buf.iter().any(|(h, _)| h == *s))
-                            .count(),
-                    );
-                }
-            }
-            if total > 0 {
-                #[expect(
-                    clippy::cast_precision_loss,
-                    reason = "Recall-Verhältnis auf ≤ 2000 Treffern"
-                )]
-                let recall = found as f32 / total as f32;
-                if recall >= DEFAULT_TARGET_RECALL {
-                    chosen_ef = cand_ef;
-                    break;
-                }
-            }
-        }
-
-        let cert = EfCertificate {
-            ef: chosen_ef,
-            target_recall: DEFAULT_TARGET_RECALL,
-            sample_count: samples.len(),
-            seed,
+                target_reached: false,
+            },
         };
         self.work.ef_cert = Some(cert);
         self.publish();

@@ -52,6 +52,107 @@ pub const ALL_RANKS: [u32; 10] = [
     RANK_SNAPSHOT_REGISTRY,
 ];
 
+/// Eintrag im verbindlichen Lock-Inventar von `contextra-store` (S-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockInventoryEntry {
+    /// Eindeutiger Name der Sperre.
+    pub name: &'static str,
+    /// Rang aus [`ALL_RANKS`].
+    pub rank: u32,
+    /// `true` für `tokio::sync::*`, `false` für `parking_lot`/`std`.
+    pub is_async: bool,
+    /// Ob der Guard über `.await`-Grenzen gehalten wird.
+    pub held_across_await: bool,
+    /// Ob unter diesem Lock Datei-I/O stattfindet.
+    pub file_io_under_lock: bool,
+    /// Begründung / Haltedauer.
+    pub notes: &'static str,
+}
+
+/// Vollständiges Lock-Inventar aller geordneten Sperren in `contextra-store` (S-07).
+pub const LOCK_INVENTORY: &[LockInventoryEntry] = &[
+    LockInventoryEntry {
+        name: "LsmStorage::flush_mutex",
+        rank: RANK_FLUSH_MUTEX,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: true,
+        notes: "Serialisiert Flush-Commit, Segment-Merge-Publikation und Erase-Umschaltung",
+    },
+    LockInventoryEntry {
+        name: "StoreErasureKernel::state",
+        rank: RANK_ERASURE_KERNEL,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: true,
+        notes: "Serialisiert Erasure-Phasen und Journal-Fortschreibung",
+    },
+    LockInventoryEntry {
+        name: "LsmStorage::catalog_mutex",
+        rank: RANK_CATALOG_MUTEX,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: true,
+        notes: "Schützt Manifest-Batch-Publikation gegen gleichzeitige Katalog-Umschaltungen",
+    },
+    LockInventoryEntry {
+        name: "LsmStorage::state",
+        rank: RANK_STATE_RWLOCK,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: false,
+        notes: "Schützt aktive/immutable MemTables im RAM; kurze Haltedauer ohne Datei-I/O",
+    },
+    LockInventoryEntry {
+        name: "LsmStorage::sstables",
+        rank: RANK_SSTABLES_RWLOCK,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: false,
+        notes: "Schützt die aktuelle SSTable-Liste im RAM; Leser klonen nur Arc-Handles",
+    },
+    LockInventoryEntry {
+        name: "MemTable::shards",
+        rank: RANK_MEMTABLE_SHARDS,
+        is_async: false,
+        held_across_await: false,
+        file_io_under_lock: false,
+        notes: "Synchrones Shard-Lock (parking_lot), nie über .await",
+    },
+    LockInventoryEntry {
+        name: "Manifest::operation_lock",
+        rank: RANK_MANIFEST_MUTEX,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: true,
+        notes: "Serialisiert Manifest-Appends und Rollover inkl. durablem fsync",
+    },
+    LockInventoryEntry {
+        name: "S3FifoCacheBackend::state",
+        rank: RANK_BLOCK_CACHE,
+        is_async: false,
+        held_across_await: false,
+        file_io_under_lock: false,
+        notes: "Synchrones Cache-Lock (parking_lot), nie über .await",
+    },
+    LockInventoryEntry {
+        name: "StoreGate::snap",
+        rank: RANK_ERASURE_GATE,
+        is_async: false,
+        held_across_await: false,
+        file_io_under_lock: false,
+        notes: "Synchrones ReadGate-Snapshot-Lock, nie über .await",
+    },
+    LockInventoryEntry {
+        name: "SnapshotRegistry::active",
+        rank: RANK_SNAPSHOT_REGISTRY,
+        is_async: false,
+        held_across_await: false,
+        file_io_under_lock: false,
+        notes: "Synchrones Pin-/Snapshot-Register, nie über .await",
+    },
+];
+
 /// Ränge, unter denen mehrere Instanzen gleichzeitig gehalten werden dürfen.
 pub const fn allows_same_rank(rank: u32) -> bool {
     matches!(rank, RANK_MEMTABLE_SHARDS | RANK_BLOCK_CACHE)
@@ -298,6 +399,32 @@ mod tests {
     fn descending_acquisition_is_rejected() {
         let _high = enter(RANK_STATE_RWLOCK);
         let _low = enter(RANK_FLUSH_MUTEX);
+    }
+
+    #[test]
+    fn s07_lock_inventory_covers_all_ranks_and_forbids_sync_await() {
+        assert_eq!(LOCK_INVENTORY.len(), ALL_RANKS.len());
+        for (entry, &expected_rank) in LOCK_INVENTORY.iter().zip(ALL_RANKS.iter()) {
+            assert_eq!(
+                entry.rank, expected_rank,
+                "Rangabweichung bei {}",
+                entry.name
+            );
+            assert!(!entry.name.is_empty());
+            assert!(!entry.notes.is_empty());
+            if !entry.is_async {
+                assert!(
+                    !entry.held_across_await,
+                    "Synchrones Lock {} darf nie über .await gehalten werden",
+                    entry.name
+                );
+                assert!(
+                    !entry.file_io_under_lock,
+                    "Synchrones Lock {} darf kein Datei-I/O halten",
+                    entry.name
+                );
+            }
+        }
     }
 }
 

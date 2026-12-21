@@ -13,17 +13,26 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 ## Features
 - `test-utils`: Hilfsmittel für Tests
 
-## Verfügbare Tools
-- `contextra_search`: Hybride semantische Suche (Vektor + Text + Graph)
-- `contextra_get`: Dokument anhand der ID abrufen
-- `contextra_collections`: Kollektionen auflisten
-- `contextra_insert`: Neues Dokument indizieren
-- `contextra_upsert`: Dokument idempotent einfügen oder aktualisieren
-- `contextra_delete`: Einzelnes Dokument löschen
-- `contextra_forget`: Alias für `contextra_delete` (Löschen ohne Nachweisobjekt)
-- `contextra_create_collection`: Neue Kollektion anlegen
-- `contextra_drop_collection`: Kollektion löschen
-- `contextra_explain`: Erklärung und Provenienz für Suchergebnisse ausgeben
+## Verfügbare Tools (14 Tools in drei Rechte-Stufen)
+- **Lesen (Standard):**
+  - `contextra_search`: Hybride semantische Suche (Vektor + Text)
+  - `contextra_recall`: Kontext-Packer mit Belegrahmen
+  - `contextra_get`: Dokument anhand der ID abrufen
+  - `contextra_collections`: Kollektionen auflisten
+  - `contextra_explain`: Erklärung und Provenienz für Suchergebnisse ausgeben
+  - `contextra_erase_status`: Status einer Löschung abfragen
+  - `contextra_erase_dry_run`: Vorschau einer physischen Löschung
+- **Schreiben (`--allow-write`):**
+  - `contextra_insert`: Neues Dokument indizieren
+  - `contextra_upsert`: Dokument idempotent einfügen oder aktualisieren
+  - `contextra_delete`: Dokument logisch ausblenden (`Retired`; Bytes bleiben bis `contextra_erase` / `compact`)
+  - `contextra_compact`: Zurückgezogene Einträge verdichten
+  - `contextra_create_collection`: Neue Kollektion anlegen
+  - `contextra_drop_collection`: Kollektion löschen
+- **Physisches Löschen (`--allow-erase` + `confirm: true`):**
+  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`Purged`)
+
+(`contextra_forget` wurde entfernt; vgl. `test_contextra_forget_removed_and_rejected`.)
 
 ## Konfiguration & Umgebungsvariablen
 - `CONTEXTRA_MCP_ALLOW_WRITE`: Steuert Schreibberechtigungen (`1`, `true`, `yes`). Standardmäßig `false` (Nur-Lese-Modus).

@@ -12,7 +12,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-900` | P2 | Erasure-Conformance-Suite (`c1_idempotence` bis `c7_gate_respect`) für neue/wiederhergestellte Layer (`RelationIndex`, `GraphErasure`, `Checkpoints`) sowie Positiv-Kontroll-Test für zweistufiges `verify-erased` bereitstellen. | — | `D-200`, `D-203` | Soll |
 | `B-903` | P3 | 3-Backend-Concurrency-Facade (`std` / `contextra_loom` / `contextra_shuttle` mit `compile_error!` gegen Doppelaktivierung, `SHARD_COUNT = 2`, `STRIPES = 4`) für `memtable`, `block_cache`, `actor` und `ViewSlot` sowie Shuttle-PCT-, `Kani ≥ 6` Codec-Proofs, `cargo-mutants ≥ 85 %` und VOPR-DST-Suites ergänzen (Phase 3 / Release 1.1). | `B-901` | `D-208` | Soll |
-| `B-53k` | P4 | `API.md` ist veraltet: aus dem Code neu schreiben oder entfernen und auf Rustdoc verweisen. | — | `D-119` | Statisch geprüft |
 
 ## Spezifikationen
 
@@ -27,10 +26,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **`SHARD_COUNT = 2` / `STRIPES = 4` unter Loom.** Die Produktionswerte (128-Byte-`CachePadded`-Shards) sprengen den Loom-Zustandsraum. Die verkleinerten Werte müssen **dieselbe** Codebahn nehmen, nicht eine vereinfachte — sonst prüft Loom eine andere Implementierung als die ausgelieferte.
 - **Abnahme.** `RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_gate` bleibt grün; ein absichtlich eingebauter fehlender `Release`-Store lässt das Gate **rot** laufen (`R-12`), bevor der Eintrag als erledigt gilt.
 - **Nachrangig.** `Kani`-Codec-Proofs und `cargo-mutants ≥ 85 %` hängen an dieser Fassade und werden erst danach bewertet.
-
-### `B-53k`: `API.md`
-
-- Entfernen nach dem zentralen Vertrag `B-53` in der Wurzel-[`BACKLOG.md`](../../BACKLOG.md).
 
 ## Wissen für Änderungen
 

@@ -69,7 +69,7 @@ cargo build --release --locked -p contextra-cli
 cargo test -p contextra-e2e --features acceptance --locked
 ```
 
-Nicht-`default-members` (`contextra-graph`, `contextra-infer-http`, `contextra-bench`, `contextra-e2e`, `storebench`) laufen nur mit `--workspace` oder `-p`. Vollständige Crate-, Feature- und Abhängigkeitskarte: [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
+Nicht-`default-members` (`contextra-infer-http`, `contextra-bench`, `contextra-e2e`, `storebench`) laufen nur mit `--workspace` oder `-p`. Vollständige Crate-, Feature- und Abhängigkeitskarte: [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
 
 ## Architektur (Kurzfassung)
 

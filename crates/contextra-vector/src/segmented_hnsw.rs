@@ -29,6 +29,13 @@ pub const MAX_SEGMENTS: usize = 4;
 /// Obergrenze je unveränderlichem HNSW-Segment (`B-359`).
 pub const MAX_HNSW_SEGMENT_VECTORS: usize = 32_768;
 
+/// Fünftes Tier für Bestände > 4 × 32k = 131.072 Vektoren, damit `MAX_SEGMENTS`
+/// auch bei 200k+ Vektoren strikt eingehalten wird (V-01).
+pub const MAX_HNSW_TIER5_VECTORS: usize = 65_536;
+
+/// Tombstone-Anteil ab dem ein einzelnes Segment zum Neubau markiert wird (V-01).
+pub const SEGMENT_TOMBSTONE_REBUILD_RATIO: f32 = 0.10;
+
 /// Flush-Schwelle des SQ8-Flat-Tails in ein neues Segment (`B-359`).
 pub const FLAT_TAIL_FLUSH_THRESHOLD: usize = 4_096;
 
@@ -77,20 +84,26 @@ pub(crate) fn plan_adjacent_merge(sizes: &[usize]) -> Option<usize> {
         }
         i -= 1;
     }
-    // Falls mehr als MAX_SEGMENTS vorhanden sind, zwei kleinste benachbarte Paare mergen.
+    // Falls mehr als MAX_SEGMENTS vorhanden sind, zwei kleinste benachbarte Paare mergen:
+    // bevorzugt bis MAX_HNSW_TIER5_VECTORS, sonst bedingungslos das kleinste Paar,
+    // damit die Segmentzahl auch oberhalb von 131.072 Vektoren strikt begrenzt bleibt (V-01).
     if sizes.len() > MAX_SEGMENTS {
-        let mut best: Option<(usize, usize)> = None;
+        let mut best_capped: Option<(usize, usize)> = None;
+        let mut best_any: Option<(usize, usize)> = None;
         for left_idx in 0..sizes.len().saturating_sub(1) {
             if let (Some(&l), Some(&r)) = (sizes.get(left_idx), sizes.get(left_idx + 1)) {
                 let sum = l.saturating_add(r);
-                if sum <= MAX_HNSW_SEGMENT_VECTORS
-                    && best.is_none_or(|(_, best_sum)| sum < best_sum)
+                if sum <= MAX_HNSW_TIER5_VECTORS
+                    && best_capped.is_none_or(|(_, best_sum)| sum < best_sum)
                 {
-                    best = Some((left_idx, sum));
+                    best_capped = Some((left_idx, sum));
+                }
+                if best_any.is_none_or(|(_, best_sum)| sum < best_sum) {
+                    best_any = Some((left_idx, sum));
                 }
             }
         }
-        return best.map(|(idx, _)| idx);
+        return best_capped.or(best_any).map(|(idx, _)| idx);
     }
     None
 }
@@ -133,10 +146,12 @@ pub struct ImmutableHnswSegment {
     expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
 )]
 impl ImmutableHnswSegment {
-    /// Baut ein unveränderliches Segment deterministisch aus `(slot, vector)`-Paaren
-    /// mit einem vom Aufrufer vorgegebenen Thread-Budget (`build_thread_budget >= 1`).
+    /// Baut ein unveränderliches Segment deterministisch aus `(slot, vector)`-Paaren.
     ///
-    /// **Kein eigener Thread-Pool:** Die Engine teilt das `ComputePool`-Budget zu.
+    /// **Hinweis (V-01):** Der Aufbau läuft aktuell deterministisch sequenziell auf dem
+    /// Aufrufer-Thread (kein eigener Thread-Pool im Vektor-Crate). `build_thread_budget`
+    /// wird für die spätere Batch-Parallelisierung auf Basis von `compute_insert`/`apply_insert`
+    /// (V-02) durchgereicht.
     pub(crate) fn build_with_budget(
         dim: usize,
         metric: DistanceMetric,
@@ -472,6 +487,26 @@ mod tests {
         let merged =
             merge_adjacent_segments(16, DistanceMetric::Cosine, 99, &left, &right, 2).unwrap();
         assert_eq!(merged.len, 32);
+    }
+
+    #[test]
+    fn segment_anzahl_bleibt_bei_200k_vektoren_begrenzt() {
+        let mut sizes = Vec::new();
+        let mut total = 0usize;
+        while total < 200_000 {
+            sizes.push(FLAT_TAIL_FLUSH_THRESHOLD);
+            total += FLAT_TAIL_FLUSH_THRESHOLD;
+            while let Some(idx) = plan_adjacent_merge(&sizes) {
+                let sum = sizes[idx] + sizes[idx + 1];
+                sizes.splice(idx..=idx + 1, [sum]);
+            }
+            assert!(
+                sizes.len() <= MAX_SEGMENTS,
+                "Segmentzahl {} überschritt MAX_SEGMENTS={MAX_SEGMENTS} bei {total} Vektoren: {sizes:?}",
+                sizes.len()
+            );
+        }
+        assert_eq!(sizes.iter().sum::<usize>(), total);
     }
 
     fn lcg(seed: &mut u64) -> f64 {

@@ -2,7 +2,7 @@
 
 > Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
 
-Betriebssystemnahe Dauerhaftigkeit für Contextra (Ring 0, neben `contextra-simd` die einzige `unsafe`-Insel). Die Schnittstellen beschreibt [`API.md`](API.md).
+Betriebssystemnahe Dauerhaftigkeit für Contextra (Ring 0, neben `contextra-simd` die einzige `unsafe`-Insel). Schnittstellen: `cargo doc -p contextra-sys --no-deps --open` oder `python3 tools/ctx.py kontext -c sys --ebene api`.
 
 ## Inhalt
 

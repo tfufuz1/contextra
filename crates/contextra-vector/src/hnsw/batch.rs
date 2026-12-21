@@ -46,35 +46,40 @@ impl BatchContext {
     }
 }
 
-pub(super) fn get_neighbor_conns_in_batch(
+pub(super) fn get_neighbor_conns_in_batch_into(
     core: &HnswIndexCore,
     neighbor_idx: usize,
     layer: usize,
-    base_batch_idx: usize,
-    mmap_node_count: usize,
+    (base_batch_idx, mmap_node_count): (usize, usize),
     prior_prepared: &[PreparedInsert],
     batch_ctx: &BatchContext,
-) -> Vec<u32> {
+    out: &mut Vec<u32>,
+) {
+    out.clear();
     if neighbor_idx >= base_batch_idx {
         let offset = neighbor_idx - base_batch_idx;
-        return prior_prepared
+        if let Some(conns) = prior_prepared
             .get(offset)
             .and_then(|p| p.final_connections.get(layer))
-            .cloned()
-            .unwrap_or_default();
+        {
+            out.extend_from_slice(conns);
+        }
+        return;
     }
 
     if neighbor_idx < mmap_node_count {
-        return Vec::new();
+        return;
     }
 
     let neighbor_ram_idx = neighbor_idx - mmap_node_count;
     if let Some(conns) = batch_ctx.backlink_map.get(neighbor_ram_idx, layer) {
-        return conns.clone();
+        out.extend_from_slice(conns);
+        return;
     }
 
     core.hot
-        .get_ram_node_connections(neighbor_ram_idx, layer, core.cold.config.m)
+        .arena
+        .read_ram_node_connections_into(neighbor_ram_idx, layer, core.cold.config.m, out);
 }
 
 /// Helper for hybrid resolution of nodes (RAM vs Mmap, plus in-flight batch prepared inserts).

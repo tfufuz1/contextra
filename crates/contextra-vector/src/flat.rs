@@ -113,7 +113,12 @@ impl Query {
 /// `q̂·x̂ = n·a·b + a·s·Σc + t·b·Σd + t·s·Σdᵢcᵢ` mit `q̂ = a + t·d`, `x̂ = b + s·c`; nur `Σdᵢcᵢ`
 /// läuft über den SIMD-Kernel (`u8`×`u8`, `u32`-Akkumulator).
 #[inline]
-fn sq8_distance(metric: DistanceMetric, q: &Query, code: &[u8], x: Sq8Params) -> Result<f32> {
+fn sq8_distance(
+    km: contextra_simd::KernelMetric,
+    q: &Query,
+    code: &[u8],
+    x: Sq8Params,
+) -> Result<f32> {
     let qp = q.params;
     #[expect(
         clippy::cast_precision_loss,
@@ -124,7 +129,7 @@ fn sq8_distance(metric: DistanceMetric, q: &Query, code: &[u8], x: Sq8Params) ->
         + qp.lo * x.step * x.csum
         + qp.step * x.lo * qp.csum
         + qp.step * x.step * dc;
-    Ok(match crate::distance::kernel_metric(metric)? {
+    Ok(match km {
         contextra_simd::KernelMetric::Euclidean => q.norm_sq - 2.0 * dot + x.norm_sq,
         contextra_simd::KernelMetric::DotProduct => -dot,
         contextra_simd::KernelMetric::Cosine => {
@@ -462,6 +467,7 @@ impl FlatIndex {
         }
         let FlatScratch { query: q, heap, .. } = scratch;
         q.prepare(query);
+        let km = crate::distance::kernel_metric(self.metric)?;
         let rescore_k = k.saturating_mul(3).max(64);
         heap.clear();
         heap.reserve(rescore_k.saturating_add(1));
@@ -474,7 +480,7 @@ impl FlatIndex {
                     continue;
                 };
                 let cand = HeapCandidate {
-                    distance: sq8_distance(self.metric, q, code, params)?,
+                    distance: sq8_distance(km, q, code, params)?,
                     slot,
                 };
                 if heap.len() < rescore_k {
@@ -627,6 +633,7 @@ impl FlatIndex {
         heap.reserve(rescore_k.saturating_add(1));
 
         let metric = self.metric;
+        let km = crate::distance::kernel_metric(metric)?;
         let dim = self.dimension;
         let mut push_candidate = |slot: u32, page: &Page, off: usize| -> Result<bool> {
             let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
@@ -636,7 +643,7 @@ impl FlatIndex {
                 return Ok(false);
             };
             let cand = HeapCandidate {
-                distance: sq8_distance(metric, q, code, params)?,
+                distance: sq8_distance(km, q, code, params)?,
                 slot,
             };
             if heap.len() < rescore_k {
@@ -755,12 +762,13 @@ mod sq8_tests {
                 / 2.0
                 * 1.001
                 + 1e-3;
-            let dot_err = (-sq8_distance(DistanceMetric::DotProduct, &q, &code, p).unwrap()
+            let dot_err = (-sq8_distance(contextra_simd::KernelMetric::DotProduct, &q, &code, p)
+                .unwrap()
                 - exact_dot)
                 .abs();
             assert!(dot_err <= bound, "dot {dot_err} > {bound}");
             let exact_cos = compute_distance_trusted(&qv, &x, DistanceMetric::Cosine).unwrap();
-            let cos = sq8_distance(DistanceMetric::Cosine, &q, &code, p).unwrap();
+            let cos = sq8_distance(contextra_simd::KernelMetric::Cosine, &q, &code, p).unwrap();
             assert!((cos - exact_cos).abs() < 0.01, "cos {cos} vs {exact_cos}");
         }
     }

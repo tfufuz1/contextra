@@ -12,7 +12,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` / `RWF_DONTCACHE`-Hinweis erweitern. | — | `D-196`, `D-201`, `D-207`, `D-208` | Ungeprüft |
 | `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Superblock). | — | `D-202` | Soll |
-| `B-53b` | P4 | `API.md` ist veraltet: neu schreiben oder entfernen. | — | `D-119` | Statisch geprüft |
 | `B-152` | P1 | Neue synchrone Ports `KvRead`, `KvCursor`, `CommitSink` (+ `CommitHandle`), `IndexCache`, `BackupSource`, `Vfs9`; `CommitApplier` um `apply_view(&DurableView)` mit geliehenen Werten **ergänzen** (`apply_batch` bleibt bis `B-153`); `Vfs` um `fs_class` erweitern (`preallocate` existiert bereits auf `VfsFile`). Nur ergänzen, nichts entfernen. Verträge: `SPEC` §5.9, `D-207` Abschnitte 3.2 und 3.3. | `B-103`, `B-539` (Neubau) | `D-207`, `D-209` | Soll |
 | `B-153` | P2 | `StorageEngine`, `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR`, `FrozenViews` und `FrozenCollectionView` entfernen, sobald kein Aufrufer mehr existiert. | `B-537`, `B-452` | `D-194`, `D-207` | Soll |
 
@@ -49,10 +48,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Zweck.** Der Superblock führt eine Boot-Kennung, um nach einem Absturz einen Neustart von einer fortgesetzten Sitzung zu unterscheiden (`SPEC` §5.3). Ohne sie ist `boot_epoch` nicht überprüfbar.
 - **Umsetzung.** `fn boot_uuid(&self) -> Option<[u8; 16]>` als Default-Methode mit `None`. Die Linux-Umsetzung liest `/proc/sys/kernel/random/boot_id` — das gehört nach `contextra-sys`, nicht hierher (Ring 0 bleibt I/O-frei). `None` ist kein Fehler: Auf Plattformen ohne Boot-Kennung fällt die Prüfung auf `CLOCK_BOOTTIME`-Monotonie zurück.
 - **Fallstrick.** `/proc` ist in Containern nicht zwingend vorhanden; ein fehlender Pfad liefert `None` und führt **nicht** zum Abbruch des Öffnens.
-
-### `B-53b`: `API.md`
-
-- Veraltet. Entfernen und auf Rustdoc verweisen (`D-119`), wie `B-53a`/`B-53h`.
 
 ### `B-153`: Alte Ports entfernen (wartet auf `B-537`, `B-452`)
 

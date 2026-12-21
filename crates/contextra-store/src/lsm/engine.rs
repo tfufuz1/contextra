@@ -461,6 +461,19 @@ impl LsmStorage {
         }
     }
 
+    /// `true`, wenn abgeleitete `CSG2`-Segmente beim Öffnen fehlten oder defekt waren und
+    /// aus dem KV-Bestand neu aufgebaut werden müssen (S-01 Fail-soft, `IndexCatchingUp`).
+    #[must_use]
+    pub fn derived_rebuild_needed(&self) -> bool {
+        self.health.is_derived_rebuild_needed()
+    }
+
+    /// Liefert eine Momentaufnahme der prozessinternen Schreib- und Sync-Zähler (S-04, S-05).
+    #[must_use]
+    pub fn io_write_stats(&self) -> crate::io_seam::IoWriteStatsSnapshot {
+        self.flush_ctx.deps.io.write_stats().snapshot()
+    }
+
     /// Requests an asynchronous background flush.
     pub fn request_flush(&self) {
         self.flush_notify.notify_one();

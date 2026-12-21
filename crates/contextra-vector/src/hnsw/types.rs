@@ -201,6 +201,7 @@ impl HnswHotCore {
         self.ram_entry_point.store(val, Ordering::Release);
     }
 
+    #[cfg(test)]
     pub(crate) fn get_ram_node_connections(
         &self,
         ram_idx: usize,

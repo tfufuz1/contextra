@@ -202,12 +202,196 @@ pub(crate) fn diagnose_monotonic_nanos() -> u64 {
         .monotonic_nanos()
 }
 
+/// Schreibkategorie für den prozessinternen Write-Amplification-Zähler (S-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IoWriteCategory {
+    /// WAL-Frames und WAL-Vorabfüllung.
+    Wal,
+    /// SSTable-Flush.
+    SstFlush,
+    /// Abgeleitete `CSG2`-Segmente beim Flush.
+    Csg2Flush,
+    /// Zusammengeführte `CSG2`-Segmente beim Segment-Merge.
+    Csg2Merge,
+    /// Manifest-Appends und Rollover.
+    Manifest,
+    /// Lösch-Umschreibungen (SSTable und `CSG2`).
+    Erase,
+    /// Erasure-Journal und Pending-Delete-Liste.
+    Journal,
+    /// Staging-Dateien vor Publikation.
+    Staging,
+}
+
+/// Momentaufnahme der prozessinternen Schreib- und Sync-Zähler (S-04, S-05).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IoWriteStatsSnapshot {
+    /// Geschriebene WAL-Bytes (inkl. Prezero).
+    pub wal_bytes: u64,
+    /// Geschriebene SSTable-Flush-Bytes.
+    pub sst_flush_bytes: u64,
+    /// Geschriebene `CSG2`-Flush-Bytes.
+    pub csg2_flush_bytes: u64,
+    /// Geschriebene `CSG2`-Merge-Bytes.
+    pub csg2_merge_bytes: u64,
+    /// Geschriebene Manifest-Bytes.
+    pub manifest_bytes: u64,
+    /// Geschriebene Erase-Bytes.
+    pub erase_bytes: u64,
+    /// Geschriebene Journal-Bytes.
+    pub journal_bytes: u64,
+    /// Geschriebene Staging-Bytes.
+    pub staging_bytes: u64,
+    /// Nutzlast-Bytes der quittierten Commits.
+    pub commit_payload_bytes: u64,
+    /// Anzahl `sync_data`-Aufrufe.
+    pub sync_data_total: u64,
+    /// Anzahl `sync_all`-Aufrufe.
+    pub sync_all_total: u64,
+    /// Anzahl `sync_dir`-Aufrufe.
+    pub sync_dir_total: u64,
+    /// Gelesene Segment-Bytes beim Löschen (S-04).
+    pub erase_bytes_read: u64,
+    /// Geschriebene Segment-Bytes beim Löschen (S-04).
+    pub erase_bytes_written: u64,
+    /// Anzahl synchroner Inline-Prezero-Rückfälle im WAL-Commit-Pfad (S-05).
+    pub wal_inline_prezero_total: u64,
+}
+
+impl IoWriteStatsSnapshot {
+    /// Summe aller kategorisierten geschriebenen Bytes.
+    #[must_use]
+    pub const fn total_written_bytes(&self) -> u64 {
+        self.wal_bytes
+            .saturating_add(self.sst_flush_bytes)
+            .saturating_add(self.csg2_flush_bytes)
+            .saturating_add(self.csg2_merge_bytes)
+            .saturating_add(self.manifest_bytes)
+            .saturating_add(self.erase_bytes)
+            .saturating_add(self.journal_bytes)
+            .saturating_add(self.staging_bytes)
+    }
+
+    /// Prozessinterne Schreibverstärkung (`total_written_bytes / commit_payload_bytes`).
+    #[must_use]
+    pub fn write_amplification(&self) -> f64 {
+        if self.commit_payload_bytes == 0 {
+            return 0.0;
+        }
+        self.total_written_bytes() as f64 / self.commit_payload_bytes as f64
+    }
+}
+
+/// Atomare Schreib- und Sync-Zähler am [`StoreIo`]-Seam (S-04, S-05).
+#[derive(Debug, Default)]
+pub struct IoWriteStats {
+    wal_bytes: std::sync::atomic::AtomicU64,
+    sst_flush_bytes: std::sync::atomic::AtomicU64,
+    csg2_flush_bytes: std::sync::atomic::AtomicU64,
+    csg2_merge_bytes: std::sync::atomic::AtomicU64,
+    manifest_bytes: std::sync::atomic::AtomicU64,
+    erase_bytes: std::sync::atomic::AtomicU64,
+    journal_bytes: std::sync::atomic::AtomicU64,
+    staging_bytes: std::sync::atomic::AtomicU64,
+    commit_payload_bytes: std::sync::atomic::AtomicU64,
+    sync_data_total: std::sync::atomic::AtomicU64,
+    sync_all_total: std::sync::atomic::AtomicU64,
+    sync_dir_total: std::sync::atomic::AtomicU64,
+    erase_bytes_read: std::sync::atomic::AtomicU64,
+    erase_bytes_written: std::sync::atomic::AtomicU64,
+    wal_inline_prezero_total: std::sync::atomic::AtomicU64,
+}
+
+impl IoWriteStats {
+    /// Addiert geschriebene Bytes einer Kategorie.
+    pub fn record_write(&self, cat: IoWriteCategory, bytes: u64) {
+        use std::sync::atomic::Ordering;
+        let counter = match cat {
+            IoWriteCategory::Wal => &self.wal_bytes,
+            IoWriteCategory::SstFlush => &self.sst_flush_bytes,
+            IoWriteCategory::Csg2Flush => &self.csg2_flush_bytes,
+            IoWriteCategory::Csg2Merge => &self.csg2_merge_bytes,
+            IoWriteCategory::Manifest => &self.manifest_bytes,
+            IoWriteCategory::Erase => &self.erase_bytes,
+            IoWriteCategory::Journal => &self.journal_bytes,
+            IoWriteCategory::Staging => &self.staging_bytes,
+        };
+        counter.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    /// Addiert Commit-Nutzlastbytes.
+    pub fn record_commit_payload(&self, bytes: u64) {
+        self.commit_payload_bytes
+            .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Zählt einen `sync_data`- oder `sync_all`-Aufruf.
+    pub fn record_sync_written(&self, full_sync: bool) {
+        use std::sync::atomic::Ordering;
+        if full_sync {
+            self.sync_all_total.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.sync_data_total.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Zählt einen `sync_dir`-Aufruf.
+    pub fn record_sync_dir(&self) {
+        self.sync_dir_total
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Addiert gelesene und geschriebene Bytes beim Segment-Löschen (S-04).
+    pub fn record_erase_io(&self, bytes_read: u64, bytes_written: u64) {
+        use std::sync::atomic::Ordering;
+        self.erase_bytes_read
+            .fetch_add(bytes_read, Ordering::Relaxed);
+        self.erase_bytes_written
+            .fetch_add(bytes_written, Ordering::Relaxed);
+        self.erase_bytes.fetch_add(bytes_written, Ordering::Relaxed);
+    }
+
+    /// Zählt einen synchronen Inline-Prezero-Rückfall im WAL-Commit-Pfad (S-05).
+    pub fn record_wal_inline_prezero(&self) {
+        self.wal_inline_prezero_total
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Liefert eine konsistente Momentaufnahme aller Zähler.
+    #[must_use]
+    pub fn snapshot(&self) -> IoWriteStatsSnapshot {
+        use std::sync::atomic::Ordering;
+        IoWriteStatsSnapshot {
+            wal_bytes: self.wal_bytes.load(Ordering::Relaxed),
+            sst_flush_bytes: self.sst_flush_bytes.load(Ordering::Relaxed),
+            csg2_flush_bytes: self.csg2_flush_bytes.load(Ordering::Relaxed),
+            csg2_merge_bytes: self.csg2_merge_bytes.load(Ordering::Relaxed),
+            manifest_bytes: self.manifest_bytes.load(Ordering::Relaxed),
+            erase_bytes: self.erase_bytes.load(Ordering::Relaxed),
+            journal_bytes: self.journal_bytes.load(Ordering::Relaxed),
+            staging_bytes: self.staging_bytes.load(Ordering::Relaxed),
+            commit_payload_bytes: self.commit_payload_bytes.load(Ordering::Relaxed),
+            sync_data_total: self.sync_data_total.load(Ordering::Relaxed),
+            sync_all_total: self.sync_all_total.load(Ordering::Relaxed),
+            sync_dir_total: self.sync_dir_total.load(Ordering::Relaxed),
+            erase_bytes_read: self.erase_bytes_read.load(Ordering::Relaxed),
+            erase_bytes_written: self.erase_bytes_written.load(Ordering::Relaxed),
+            wal_inline_prezero_total: self.wal_inline_prezero_total.load(Ordering::Relaxed),
+        }
+    }
+}
+
 /// Central Store I/O abstraction (`StoreIo`) wrapping `Arc<dyn Vfs>`.
 #[derive(Clone)]
 pub struct StoreIo {
     vfs: Arc<dyn Vfs>,
     /// `true` nur für das echte Dateisystem (`RealFs`); nur dort ist mmap möglich.
     real_fs: bool,
+    /// Prozessinterne Schreib- und Sync-Zähler (S-04, S-05).
+    write_stats: Arc<IoWriteStats>,
+    /// Datei-Ledger (`INV-MANIFEST-FILES`, S-01/S-07); im Release-Build abwesend.
+    #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+    ledger: Arc<parking_lot::RwLock<Option<Arc<crate::file_ledger::FileLedger>>>>,
 }
 
 impl std::fmt::Debug for StoreIo {
@@ -222,6 +406,9 @@ impl StoreIo {
         Self {
             vfs: Arc::new(RealFs),
             real_fs: true,
+            write_stats: Arc::new(IoWriteStats::default()),
+            #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+            ledger: Arc::new(parking_lot::RwLock::new(None)),
         }
     }
 
@@ -230,7 +417,41 @@ impl StoreIo {
         Self {
             vfs,
             real_fs: false,
+            write_stats: Arc::new(IoWriteStats::default()),
+            #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+            ledger: Arc::new(parking_lot::RwLock::new(None)),
         }
+    }
+
+    /// Liefert die prozessinternen Schreib- und Sync-Zähler dieses `StoreIo`.
+    #[must_use]
+    pub fn write_stats(&self) -> &Arc<IoWriteStats> {
+        &self.write_stats
+    }
+
+    /// Bindet ein [`crate::file_ledger::FileLedger`] an dieses `StoreIo` (und alle Klone).
+    #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+    pub fn attach_file_ledger(&self, ledger: Arc<crate::file_ledger::FileLedger>) {
+        *self.ledger.write() = Some(ledger);
+    }
+
+    /// Gibt das gebundene [`crate::file_ledger::FileLedger`] zurück, falls vorhanden.
+    #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+    #[must_use]
+    pub fn file_ledger(&self) -> Option<Arc<crate::file_ledger::FileLedger>> {
+        self.ledger.read().clone()
+    }
+
+    /// Prüft einen neuen durablen Manifest-Stand gegen das gebundene Datei-Ledger.
+    #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+    pub(crate) fn verify_manifest_files(
+        &self,
+        state: &crate::manifest::ManifestState,
+    ) -> Result<()> {
+        if let Some(ledger) = self.ledger.read().clone() {
+            ledger.record_and_verify_manifest(self.vfs.as_ref(), state)?;
+        }
+        Ok(())
     }
 
     /// Returns `true` if this port is backed by the real filesystem and can serve mmap.
@@ -367,6 +588,10 @@ impl StoreIo {
 
     /// Removes a file at `path`.
     pub async fn remove_file(&self, path: &Path) -> Result<()> {
+        #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+        if let Some(ledger) = self.ledger.read().clone() {
+            ledger.check_before_remove(path)?;
+        }
         let vfs = Arc::clone(&self.vfs);
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.remove_file(&p))
@@ -469,6 +694,7 @@ impl StoreIo {
 
     /// Syncs directory metadata.
     pub async fn sync_dir(&self, path: &Path) -> Result<()> {
+        self.write_stats.record_sync_dir();
         let vfs = Arc::clone(&self.vfs);
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.sync_dir(&p))

@@ -113,6 +113,13 @@ impl EngineApplier {
         self.views.read().keys().copied().collect()
     }
 
+    /// Bricht laufende Hintergrund-HNSW-Aufbauten aller Sichten kooperativ ab (`E-05`).
+    pub(crate) fn cancel_all_hnsw_builds(&self) {
+        for slot in self.views.read().values() {
+            slot.current().cancel_hnsw_build();
+        }
+    }
+
     pub(crate) fn get_or_create_view_slot(
         &self,
         tenant: TenantId,
@@ -197,6 +204,9 @@ impl EngineApplier {
             let old = slot.current();
             let new = Arc::new(rekey_view(&old, gen, &manifests, seq)?);
             slot.publish_cutover(new);
+            // Laufenden HNSW-Aufbau der abgelösten Generation kooperativ abbrechen,
+            // damit er weder CPU bindet noch die Vorgänger-Sicht unnötig im RAM hält (`E-05`/`E-06`).
+            old.cancel_hnsw_build();
         }
         Ok(())
     }

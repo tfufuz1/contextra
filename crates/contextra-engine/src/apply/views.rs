@@ -116,13 +116,12 @@ impl VectorState {
     /// Übernimmt einen fertigen Graphen. `dirty` fällt nur, wenn er wirklich veröffentlicht wurde
     /// (dann sieht der Leser den ganzen Arbeitsstand). Ein veralteter Graph (`Stale`) ändert
     /// nichts, offene Änderungen bleiben für das nächste `publish` vorgemerkt.
+    /// Die `ef`-Kalibrierung läuft bereits im Hintergrund-Job (`with_ef_calibration`), nicht
+    /// unter dieser Schreibsperre (`E-05`).
     fn finish_build(&mut self, graph: contextra_vector::index::BuiltGraph) {
         match self.writer.publish_build(graph) {
             Ok(PublishOutcome::Published) => {
                 self.dirty = false;
-                if let Err(e) = self.writer.calibrate_ef(64, 0xC0FF_EE42) {
-                    tracing::warn!(error = %e, "HNSW-ef-Kalibrierung fehlgeschlagen");
-                }
             }
             Ok(PublishOutcome::Stale) => {
                 tracing::warn!("HNSW-Aufbau veraltet, wird neu geplant");
@@ -152,31 +151,39 @@ impl VectorState {
 
 /// Plant bei Bedarf einen HNSW-Aufbau und führt ihn auf dem Blocking-Pool aus (`I-19`).
 ///
-/// Ohne Tokio-Laufzeit (reiner Sync-Test) bleibt es beim exakten Flat-Scan. Ein fehlgeschlagener
-/// oder veralteter Aufbau ändert nichts: der Flat-Pfad liefert weiter exakte Treffer.
+/// Ohne Tokio-Laufzeit (reiner Sync-Test) bleibt es beim exakten Flat-Scan. Ein fehlgeschlagener,
+/// abgebrochener oder veralteter Aufbau ändert nichts: der Flat-Pfad liefert weiter exakte Treffer.
 pub(crate) fn maybe_spawn_hnsw_build(view: &Arc<CollectionView>) {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;
     };
-    let job = {
+    let (job, cancel) = {
         let mut st = view.state.write();
-        if !st.vectors.due() {
+        if !st.vectors.due() || view.hnsw_cancel.load(Ordering::Acquire) {
             return;
         }
         let upto = view.next_slot.load(Ordering::Acquire);
-        let Some(job) = st.vectors.writer.build_job(upto) else {
+        let Some(job) = st
+            .vectors
+            .writer
+            .build_job(upto)
+            .map(|j| j.with_ef_calibration(64, 0xC0FF_EE42))
+        else {
             return;
         };
         st.vectors.building = true;
-        job
+        (job, Arc::clone(&view.hnsw_cancel))
     };
     let view = Arc::clone(view);
     drop(handle.spawn_blocking(move || {
-        let built = job.run(&AtomicBool::new(false));
+        let built = job.run(&cancel);
         let mut st = view.state.write();
         st.vectors.building = false;
         match built {
             Ok(graph) => st.vectors.finish_build(graph),
+            Err(contextra_vector::VectorError::Cancelled) => {
+                tracing::debug!("HNSW-Aufbau kooperativ abgebrochen");
+            }
             Err(e) => tracing::error!(error = %e, "HNSW-Aufbau fehlgeschlagen"),
         }
     }));
@@ -508,6 +515,8 @@ pub struct CollectionView {
     pub(crate) total_slots: AtomicU64,
     pub(crate) retired_slots: AtomicU64,
     pub(crate) state: RwLock<CollectionViewState>,
+    /// Kooperatives Abbruch-Flag für laufende Hintergrund-HNSW-Aufbauten (`E-05`).
+    pub(crate) hnsw_cancel: Arc<AtomicBool>,
     /// Lesestände laufender Anfragen: `CommitSeq -> Anzahl`.
     readers: Mutex<BTreeMap<CommitSeq, usize>>,
 }
@@ -581,8 +590,14 @@ impl CollectionView {
             total_slots: AtomicU64::new(0),
             retired_slots: AtomicU64::new(0),
             readers: Mutex::default(),
+            hnsw_cancel: Arc::new(AtomicBool::new(false)),
             state: RwLock::new(CollectionViewState::default()),
         }
+    }
+
+    /// Signalisiert laufenden Hintergrund-HNSW-Aufbauten den kooperativen Abbruch (`E-05`).
+    pub(crate) fn cancel_hnsw_build(&self) {
+        self.hnsw_cancel.store(true, Ordering::Release);
     }
 
     /// Sequenz, ab der diese Sicht nach einem Cutover gültig ist.
@@ -1012,6 +1027,55 @@ mod tests {
         }
         let recall = f64::from(u32::try_from(hit).unwrap_or(0)) / f64::from(queries * 10);
         assert!(recall >= 0.9, "Recall@10 {recall} < 0.9");
+    }
+
+    /// E-05: Ein gesetztes `hnsw_cancel`-Flag verhindert das Starten neuer Aufbauten und
+    /// bricht `BuildJob::run` kooperativ ab, ohne einen Teilgraphen zu veröffentlichen.
+    #[test]
+    fn hnsw_build_respects_view_cancel_flag() {
+        let v = view();
+        fill(&v, MIN_VECTORS + 100);
+        let job = {
+            let st = v.state.read();
+            st.vectors
+                .writer
+                .build_job(MIN_VECTORS + 100)
+                .expect("Job")
+                .with_ef_calibration(8, 0xC0FF_EE42)
+        };
+        v.cancel_hnsw_build();
+        let err = job.run(&v.hnsw_cancel);
+        assert!(
+            matches!(err, Err(contextra_vector::VectorError::Cancelled)),
+            "erwartet Cancelled, bekam {:?}",
+            err.err()
+        );
+        assert_eq!(v.state.read().vectors.hnsw_covered(), 0);
+    }
+
+    /// E-05: `BuildJob::with_ef_calibration` berechnet das Zertifikat außerhalb des
+    /// Schreib-Locks; `finish_build` veröffentlicht Graph und Zertifikat atomar.
+    #[test]
+    fn hnsw_build_attaches_precomputed_ef_cert() {
+        let mut vs = VectorState::with_thresholds(10, 1);
+        for i in 0..32u32 {
+            vs.put(ChunkSlot(i), &vector(i)).unwrap();
+        }
+        vs.publish();
+        let job = vs
+            .writer
+            .build_job(32)
+            .expect("Job")
+            .with_ef_calibration(8, 0xC0FF_EE42);
+        let graph = job.run(&AtomicBool::new(false)).unwrap();
+        assert!(vs.reader().ef_certificate().is_none());
+        vs.finish_build(graph);
+        let cert = vs
+            .reader()
+            .ef_certificate()
+            .expect("ef_certificate muss nach publish_build gesetzt sein");
+        assert!(cert.sample_count > 0);
+        assert_eq!(cert.seed, 0xC0FF_EE42);
     }
 
     fn cosine_distance(a: &[f32], b: &[f32]) -> f32 {

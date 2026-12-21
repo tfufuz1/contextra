@@ -39,3 +39,4 @@ mod recovery_tests;
 mod scan_tests;
 #[cfg(test)]
 mod segment_merge_tests;
+mod sim_tests;

@@ -17,23 +17,20 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Spezifikationen
 
-### `B-950`: `R-1` / `R-5` Architektur-Gates
+### `B-950`: `R-1` / `R-5` Architektur-Gates & `-F`-Clippy-Gate
 
 - **Zieldateien:** `tests/lock_rank.rs` (neu), `.github/workflows/ci.yml`.
 - **Umsetzung:** Statischer Scan über `crates/*/src/**/*.rs` (außer `#[cfg(test)]`), dass jede `Mutex`/`RwLock`-Instanz über Compile-Time-`RankedMutex<T, const RANK: u16>` + `LockScope` (`D-207 §3.5`) typisiert ist.
+- **Clippy ergänzen:** `await_holding_lock`, `await_holding_refcell_ref`, `string_slice`.
+- **Begründung.** `await_holding_lock` setzt `SPEC` §4 R-5 („kein `.await` unter synchronem Lock") maschinell durch — bisher ist diese Regel nur schriftlich. `string_slice` schließt die Lücke, die `indexing_slicing` bei `&s[a..b]` auf `String` lässt: Ein Byte-Index mitten in einem UTF-8-Zeichen paniert, und genau das ist bei deutschen Umlauten im Produkttext realistisch.
+- **Vorgehen.** Zuerst messen, wie viele Stellen anschlagen, dann beheben, dann das Gate scharf schalten — nicht umgekehrt. `-F` verbietet auch `#[allow]`, ein Einzelfall lässt sich also nicht ausnehmen.
+- **Abnahme.** Beide Clippy-Läufe aus `CLAUDE.md` grün; einmal absichtlich rot (`R-12`) mit einem `.await` unter einem `parking_lot`-Guard.
 
 ### `B-952`: `pub fn`-Zähl-Gate durch AST-Prüfung ersetzen
 
 - **Warum.** Das heutige String-Match zählt auch `pub fn` in privaten Modulen, in Tests und in Kommentaren — es misst damit nicht die öffentliche Oberfläche, sondern eine Zeichenkette. Deshalb ist „Pub-Budget 150" derzeit eine Richtzahl und kein durchgesetztes Gate; Backlog-Einträge, die sich darauf berufen (`B-102`, `B-103` in `contextra-types`), müssen das so benennen.
 - **Umsetzung.** `syn`-AST-Prüfung als Stable-Pfad (zählt nur tatsächlich erreichbare Elemente, inklusive `pub use`-Reexporten), `cargo-public-api` auf Nightly als Gegenprobe, `cargo-semver-checks` für Brüche an der veröffentlichten Oberfläche.
 - **Fallstrick.** Die AST-Prüfung muss `#[doc(hidden)]` und `cfg(test)` ausschließen, sonst ersetzt sie eine falsche Zahl durch eine andere. Vor der Übernahme einmal absichtlich rot laufen lassen (`R-12`): ein neu hinzugefügtes `pub fn` muss das Gate reißen.
-
-### `B-950`: `-F`-Clippy-Gate erweitern
-
-- **Ergänzen:** `await_holding_lock`, `await_holding_refcell_ref`, `string_slice`.
-- **Begründung.** `await_holding_lock` setzt `SPEC` §4 R-5 („kein `.await` unter synchronem Lock") maschinell durch — bisher ist diese Regel nur schriftlich. `string_slice` schließt die Lücke, die `indexing_slicing` bei `&s[a..b]` auf `String` lässt: Ein Byte-Index mitten in einem UTF-8-Zeichen paniert, und genau das ist bei deutschen Umlauten im Produkttext realistisch.
-- **Vorgehen.** Zuerst messen, wie viele Stellen anschlagen, dann beheben, dann das Gate scharf schalten — nicht umgekehrt. `-F` verbietet auch `#[allow]`, ein Einzelfall lässt sich also nicht ausnehmen.
-- **Abnahme.** Beide Clippy-Läufe aus `CLAUDE.md` grün; einmal absichtlich rot (`R-12`) mit einem `.await` unter einem `parking_lot`-Guard.
 
 ## Wissen für Änderungen
 

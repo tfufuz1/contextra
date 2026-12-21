@@ -390,6 +390,13 @@ impl LsmStorage {
             Manifest::create_fresh(&manifest_path, &store_io).await?;
         }
         let manifest = Arc::new(Manifest::open_with_io(&manifest_path, store_io.clone()).await?);
+        #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+        {
+            let ledger = Arc::new(crate::file_ledger::FileLedger::new(config.path.clone()));
+            let initial_state = manifest.state_snapshot().await;
+            ledger.sync_manifest_names(&initial_state);
+            store_io.attach_file_ledger(ledger);
+        }
         erasure
             .pending_ref()
             .attach_manifest(Arc::clone(&manifest))?;
@@ -433,26 +440,19 @@ impl LsmStorage {
             )
         };
 
-        // WPS-05 (§3.1, I-STO-7): Open-Inventur. Abgeleitete Dateien ohne Manifest-Verweis
-        // stammen aus einem abgebrochenen Flush oder einem überholten Stand und werden entfernt.
-        // Nur bei bestehendem Store: ein frischer hat kein Manifest, das etwas referenziert.
+        // S-01 / WPS-05: Konservative Open-Inventur. Unbekannte abgeleitete Dateien ohne
+        // Manifest-Verweis werden zuerst nach `orphan/` verschoben und erst nach zwei
+        // weiteren sauberen Öffnungen entfernt.
         let mut orphan_derived_deleted = 0u64;
+        let mut orphan_derived_quarantined = 0u64;
         // B-41a (D-182): Fehlgeschlagenes Aufräumen zählt, bricht das Öffnen aber nicht ab.
         let mut cleanup_failed_total = 0u64;
         if matches!(open_kind, StoreOpenKind::Existing { .. }) {
             let keep = super::ops::compaction::derived_artifact_names(&latest_artifacts);
-            for path in store_io.read_dir(&config.path).await? {
-                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                    continue;
-                };
-                if super::ops::compaction::is_derived_file(name) && !keep.contains(name) {
-                    store_io.remove_file(&config.path.join(name)).await?;
-                    orphan_derived_deleted = orphan_derived_deleted.saturating_add(1);
-                }
-            }
-            if orphan_derived_deleted > 0 {
-                store_io.sync_dir(&config.path).await?;
-            }
+            let (quarantined, deleted) =
+                handle_orphan_derived_inventory(&store_io, &config.path, &keep).await?;
+            orphan_derived_quarantined = quarantined;
+            orphan_derived_deleted = deleted;
         }
 
         // P1 Stufe 1: Nicht veröffentlichte Merge-Reste in `staging/` beim Öffnen abräumen
@@ -718,6 +718,7 @@ impl LsmStorage {
 
         let mut open_report = OpenReport {
             orphan_derived_deleted,
+            orphan_derived_quarantined,
             stale_wal_deleted,
             quarantine_files,
             cleanup_failed_total,
@@ -740,23 +741,55 @@ impl LsmStorage {
                 config.wal_tail_policy
             };
 
-        // WPS-03 (§3.4): Sichten zuerst aus den Segmenten des letzten FusedFlush setzen; der
-        // Applier bekommt danach nur noch Frames `> S`. Ohne Restore-Stand bleibt es beim
-        // vollständigen Replay (Altverhalten, z. B. nach einem Purge-Eintrag ohne Artefakte).
+        // WPS-03 (§3.4) + S-01 Fail-soft: Sichten zuerst aus den Segmenten des letzten
+        // FusedFlush setzen; fehlt ein abgeleitetes `CSG2`-Segment oder ist es defekt,
+        // scheitert das Öffnen nicht, sondern die Kette wird bereinigt und der Store als
+        // `derived_rebuild_needed` markiert. SSTable, WAL und Manifest bleiben fail-closed.
+        let mut derived_rebuild_needed = false;
         let applier_from_seq = match restorable_views_seq {
             Some(s) => {
-                let views = crate::csg2::load_frozen_views(
+                match crate::csg2::load_frozen_views(
                     &store_io,
                     &config.path,
                     &latest_artifacts.segments,
                     s,
                     key_manager.as_deref(),
                 )
-                .await?;
-                applier.restore(&views)?;
-                open_report.segments_loaded =
-                    u64::try_from(latest_artifacts.segments.len()).unwrap_or(u64::MAX);
-                s
+                .await
+                {
+                    Ok(views) => {
+                        applier.restore(&views)?;
+                        open_report.segments_loaded =
+                            u64::try_from(latest_artifacts.segments.len()).unwrap_or(u64::MAX);
+                        s
+                    }
+                    Err(err) => {
+                        let mut broken = 0u64;
+                        for seg in &latest_artifacts.segments {
+                            if crate::csg2::read_checked_segment(&store_io, &config.path, seg)
+                                .await
+                                .is_err()
+                            {
+                                broken = broken.saturating_add(1);
+                            }
+                        }
+                        let degraded = broken.max(1);
+                        tracing::warn!(
+                            error = %err,
+                            degraded_segments = degraded,
+                            seq = s.as_u64(),
+                            "S-01 fail-soft: abgeleitetes CSG2-Segment fehlt oder defekt; Store öffnet im Catch-up-Modus"
+                        );
+                        let st = manifest.state_snapshot().await;
+                        let mut cleaned = st.latest_artifacts().clone();
+                        cleaned.segments.clear();
+                        let entries = st.replace_artifacts_entries(cleaned);
+                        manifest.append_batch(&entries).await?;
+                        open_report.derived_segments_degraded_total = degraded;
+                        derived_rebuild_needed = true;
+                        CommitSeq::ZERO
+                    }
+                }
             }
             None => CommitSeq::ZERO,
         };
@@ -1229,6 +1262,9 @@ impl LsmStorage {
             use_mmap: config.use_mmap,
         };
         erasure.attach_deps(store_deps.clone());
+        if derived_rebuild_needed {
+            health.set_derived_rebuild_needed(true);
+        }
         let flush_ctx = super::ops::compaction::FlushCtx {
             deps: store_deps,
             erasure: Arc::clone(&erasure),
@@ -1318,4 +1354,95 @@ impl LsmStorage {
 
         Ok(storage)
     }
+}
+
+const ORPHAN_OPEN_GEN_FILE: &str = ".open_gen";
+const ORPHAN_RETENTION_OPENS: u64 = 2;
+
+/// S-01: Konservative Open-Inventur für unbekannte abgeleitete Dateien.
+///
+/// Unbekannte Dateien werden nach `<data_dir>/orphan/g{gen:020}-{name}` verschoben statt
+/// sofort gelöscht, und erst nach `ORPHAN_RETENTION_OPENS` weiteren sauberen Öffnungen entfernt.
+async fn handle_orphan_derived_inventory(
+    io: &crate::io_seam::StoreIo,
+    data_dir: &std::path::Path,
+    keep: &std::collections::BTreeSet<String>,
+) -> Result<(u64, u64)> {
+    let orphan_dir = data_dir.join("orphan");
+    let gen_path = orphan_dir.join(ORPHAN_OPEN_GEN_FILE);
+    let prev_gen: u64 = match io.read(&gen_path).await {
+        Ok(bytes) => match std::str::from_utf8(&bytes) {
+            Ok(s) => match s.trim().parse::<u64>() {
+                Ok(n) => n,
+                Err(err) => {
+                    tracing::warn!(error = %err, "S-01: orphan/.open_gen unlesbar, starte bei 0");
+                    0
+                }
+            },
+            Err(err) => {
+                tracing::warn!(error = %err, "S-01: orphan/.open_gen kein UTF-8, starte bei 0");
+                0
+            }
+        },
+        Err(ContextraError::NotFound(_)) => 0,
+        Err(ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(e),
+    };
+    let current_gen = prev_gen.saturating_add(1);
+
+    let mut unknown = Vec::new();
+    for path in io.read_dir(data_dir).await? {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if super::ops::compaction::is_derived_file(name) && !keep.contains(name) {
+            unknown.push(name.to_owned());
+        }
+    }
+
+    let orphan_exists = io.exists(&orphan_dir).await?;
+    if unknown.is_empty() && !orphan_exists {
+        return Ok((0, 0));
+    }
+
+    if !orphan_exists {
+        io.create_dir_all(&orphan_dir).await?;
+    }
+
+    let mut quarantined = 0u64;
+    for name in &unknown {
+        let src = data_dir.join(name);
+        let dst = orphan_dir.join(format!("g{current_gen:020}-{name}"));
+        io.rename(&src, &dst).await?;
+        quarantined = quarantined.saturating_add(1);
+    }
+
+    io.write_atomic(&gen_path, current_gen.to_string().into_bytes())
+        .await?;
+
+    let mut deleted = 0u64;
+    for entry in io.read_dir(&orphan_dir).await? {
+        let Some(name) = entry.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name == ORPHAN_OPEN_GEN_FILE {
+            continue;
+        }
+        if let Some((digits, _)) = name.strip_prefix('g').and_then(|rest| rest.split_once('-')) {
+            if let Ok(born) = digits.parse::<u64>() {
+                if current_gen.saturating_sub(born) >= ORPHAN_RETENTION_OPENS {
+                    io.remove_file(&orphan_dir.join(name)).await?;
+                    deleted = deleted.saturating_add(1);
+                }
+            }
+        }
+    }
+
+    if quarantined > 0 || deleted > 0 {
+        io.sync_dir(&orphan_dir).await?;
+    }
+    if quarantined > 0 {
+        io.sync_dir(data_dir).await?;
+    }
+    Ok((quarantined, deleted))
 }

@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
 use crate::error::Result;
@@ -6,59 +5,12 @@ use crate::error::VectorError;
 use crate::types::ChunkSlot;
 
 use super::batch::{
-    get_neighbor_conns_in_batch, BatchContext, NeighborBacklink, PreparedInsert, SearchContext,
+    get_neighbor_conns_in_batch_into, BatchContext, NeighborBacklink, PreparedInsert, SearchContext,
 };
 use super::config::validate_vector;
 use super::types::{Candidate, HnswIndexCore, HnswNode, VectorData};
 
 impl HnswIndexCore {
-    pub(super) fn resolve_connections<'a>(
-        &self,
-        idx: usize,
-        layer: usize,
-        ctx: &'a SearchContext,
-    ) -> Result<Cow<'a, [u32]>> {
-        let base_batch_idx = ctx.mmap_node_count + ctx.nodes.len();
-        if idx >= base_batch_idx {
-            let prepared_offset = idx - base_batch_idx;
-            if let Some(prepared) = ctx.prior_prepared.get(prepared_offset) {
-                let conns = prepared
-                    .final_connections
-                    .get(layer)
-                    .cloned()
-                    .unwrap_or_default();
-                return Ok(Cow::Owned(conns));
-            }
-        }
-
-        if let Some(mmap) = ctx.mmap {
-            if idx < ctx.mmap_node_count {
-                let record = mmap.get_node_record(idx)?;
-                return Ok(Cow::Owned(mmap.get_connections(&record, layer)?));
-            }
-            let ram_idx = idx - ctx.mmap_node_count;
-            if let Some(bmap) = ctx.backlink_map {
-                if let Some(conns) = bmap.get(ram_idx, layer) {
-                    return Ok(Cow::Owned(conns.clone()));
-                }
-            }
-            let conns = ctx
-                .arena
-                .get_ram_node_connections(ram_idx, layer, self.cold.config.m);
-            return Ok(Cow::Owned(conns));
-        }
-
-        if let Some(bmap) = ctx.backlink_map {
-            if let Some(conns) = bmap.get(idx, layer) {
-                return Ok(Cow::Owned(conns.clone()));
-            }
-        }
-        let conns = ctx
-            .arena
-            .get_ram_node_connections(idx, layer, self.cold.config.m);
-        Ok(Cow::Owned(conns))
-    }
-
     /// Schreibt die Verbindungen von `idx` auf `layer` in `out` (0 Allokationen im RAM-Steady-State).
     pub(super) fn resolve_connections_into(
         &self,
@@ -243,21 +195,23 @@ impl HnswIndexCore {
 
         let current_max_layer = batch_ctx.running_max_layer;
 
+        let mut traverse_scratch = super::core_search::TraverseScratch::default();
         let batch_ref = super::core_search::LayerSearchBatch {
             prior_prepared,
             backlink_map: Some(&batch_ctx.backlink_map),
         };
         for layer in (new_layer + 1..=current_max_layer).rev() {
-            let best = self.search_layer_with_context(
+            let best = self.search_layer_with_scratch(
                 vector,
                 query_quantized.as_deref(),
                 &ep,
-                1,
-                layer,
+                (1, layer),
                 batch_ref,
+                &mut traverse_scratch,
             )?;
             if let Some(closest) = best.first() {
-                ep = vec![closest.index];
+                ep.clear();
+                ep.push(closest.index);
             }
         }
 
@@ -271,13 +225,13 @@ impl HnswIndexCore {
                 }
             }
 
-            let neighbors = self.search_layer_with_context(
+            let neighbors = self.search_layer_with_scratch(
                 vector,
                 query_quantized.as_deref(),
                 &ep,
-                self.cold.config.ef_construction,
-                layer,
+                (self.cold.config.ef_construction, layer),
                 batch_ref,
+                &mut traverse_scratch,
             )?;
             let nodes_read = self.hot.nodes.read();
             let mmap_guard = self.cold.mmap_index.read();
@@ -301,7 +255,8 @@ impl HnswIndexCore {
             if let Some(slot) = final_connections.get_mut(layer) {
                 *slot = selected;
             }
-            ep = neighbors.iter().map(|c| c.index).collect();
+            ep.clear();
+            ep.extend(neighbors.iter().map(|c| c.index));
         }
 
         let base_batch_idx = mmap_node_count + ram_nodes_count;
@@ -311,6 +266,8 @@ impl HnswIndexCore {
         let nodes_read = self.hot.nodes.read();
         let mmap_guard = self.cold.mmap_index.read();
 
+        let mut conn_indices: Vec<u32> =
+            Vec::with_capacity(self.cold.config.m.saturating_mul(2) + 1);
         for layer in (0..=new_layer.min(current_max_layer)).rev() {
             let Some(layer_conns) = final_connections.get(layer) else {
                 continue;
@@ -322,17 +279,16 @@ impl HnswIndexCore {
                     continue;
                 }
 
-                let existing_conns = get_neighbor_conns_in_batch(
+                get_neighbor_conns_in_batch_into(
                     self,
                     neighbor_idx,
                     layer,
-                    base_batch_idx,
-                    mmap_node_count,
+                    (base_batch_idx, mmap_node_count),
                     prior_prepared,
                     batch_ctx,
+                    &mut conn_indices,
                 );
 
-                let mut conn_indices = existing_conns;
                 if !conn_indices.contains(&new_idx_u32) {
                     conn_indices.push(new_idx_u32);
                 }
@@ -382,7 +338,7 @@ impl HnswIndexCore {
                         prior_prepared,
                     )?
                 } else {
-                    conn_indices
+                    conn_indices.clone()
                 };
 
                 if neighbor_idx >= base_batch_idx {

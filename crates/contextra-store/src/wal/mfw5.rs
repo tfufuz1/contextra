@@ -104,6 +104,10 @@ pub struct OpenReport {
     pub batches_replayed: u64,
     /// Reine Dekodierzeit beim WAL-Replay in Nanosekunden (`B-547`).
     pub decode_elapsed_ns: u64,
+    /// Beim Öffnen übersprungene fehlende oder defekte abgeleitete `CSG2`-Segmente (S-01, Fail-soft).
+    pub derived_segments_degraded_total: u64,
+    /// Beim Öffnen konservativ nach `orphan/` verschobene unbekannte abgeleitete Dateien (S-01).
+    pub orphan_derived_quarantined: u64,
 }
 
 impl Default for OpenReport {
@@ -122,6 +126,8 @@ impl Default for OpenReport {
             sync_dir_failed_total: 0,
             batches_replayed: 0,
             decode_elapsed_ns: 0,
+            derived_segments_degraded_total: 0,
+            orphan_derived_quarantined: 0,
         }
     }
 }

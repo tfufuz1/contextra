@@ -18,7 +18,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 Dieses Crate ist abgeschlossen, soweit es ohne die Ports des Zielkerns geht. Offen ist nur die Verdrahtung außerhalb:
 
-- **`contextra-engine` (`B-713`):** Beim Öffnen des Textindex `analyzer_fingerprint(&cfg)` mit dem gespeicherten Abdruck vergleichen und bei Abweichung neu bauen. `search_stoppable` mit `should_stop` aus der Abfragefrist (`D-204`) aufrufen. Beides wird außerhalb von `contextra-text` heute nirgends verwendet (Grep `analyzer_fingerprint|search_stoppable`: keine Fundstelle).
+- **`contextra-engine`:** `analyzer_fingerprint(&cfg)` (`apply/views.rs`) und `search_stoppable` (`search/signals.rs`) sind inzwischen verdrahtet. Offen bleibt die Prüfung/Neubau-Strategie beim Öffnen alter Textindizes (`B-43e`/`B-713`).
 - **Bestehende Textindizes:** Wegen `ANALYZER_VERSION = 3` (`B-404`) müssen sie einmal neu gebaut werden.
 - **`contextra-ports` (`B-152`) und `contextra-store` (`B-536`):** Voraussetzung für `B-405`.
 - **Messung (`tools/bench/bench_all.py`):** Ungeprüft. Der Abbruchtakt 64 statt 256 und die zusätzlichen Kennungs-Terme verändern Suchzeit und Indexgröße, daher neue Baseline messen, nicht vorhandene Werte übernehmen.

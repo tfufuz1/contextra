@@ -654,14 +654,12 @@ async fn seg_lease_blocks_unlink_until_released() {
     let err = try_purge(&store, id)
         .await
         .expect_err("Lease muss die Phase offen halten");
-    // Seit `B-56b` meldet die offene Löschphase die Stufe typisiert (`IoStage`).
+    // Seit `E-02` wird eine durch Leases offen gehaltene Datei als `PendingUnlink` gemeldet
+    // und nicht mehr mit einem echten I/O-Fehler (`IoStage::Unlink`) vermischt.
     assert!(
         matches!(
             err,
-            ErasureError::IoStage {
-                stage: contextra_types::ErasureIoStage::Unlink,
-                ..
-            }
+            ErasureError::PendingUnlink { outstanding_files } if outstanding_files >= 1
         ),
         "{err:?}"
     );

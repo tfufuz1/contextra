@@ -341,20 +341,12 @@ async fn erase_segments_inner(
                 .await
                 .map_err(swap_err)?;
         }
-        pending
-            .remove_after_commit(&obsolete)
-            .await
-            .map_err(|_| ErasureError::IoStage {
-                stage: contextra_types::ErasureIoStage::Unlink,
-                os_errno: None,
-            })?;
+        pending.remove_after_commit(&obsolete).await?;
         // Die alten Dateien tragen noch die Nutzdaten: Phase erst fertig, wenn sie samt
-        // `sync_dir` entfernt sind; sonst wiederholbarer Fehler statt stillem Erfolg.
-        if pending.any_outstanding(&obsolete).await {
-            return Err(ErasureError::IoStage {
-                stage: contextra_types::ErasureIoStage::Unlink,
-                os_errno: None,
-            });
+        // `sync_dir` entfernt sind; sonst `PendingUnlink` (unterscheidbar von echtem I/O-Fehler, E-02).
+        let outstanding_files = pending.count_outstanding(&obsolete).await;
+        if outstanding_files > 0 {
+            return Err(ErasureError::PendingUnlink { outstanding_files });
         }
         Ok((slots_done, freed))
     })

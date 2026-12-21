@@ -427,9 +427,23 @@ impl ScalarQuantizer {
     /// `q·x = K_q + w_scale · Σ (w_i · c_i)` mit `K_q = Σ q_i·m_i` in `f64`
     /// und `w_i = round((q_i·s_i) / w_scale) ∈ [-127, 127]`.
     pub(crate) fn prepare_i8_query(&self, query: &[f32]) -> (f64, f64, Vec<i8>) {
+        let mut w_f64 = Vec::with_capacity(self.dimension.min(query.len()));
+        let mut q_i8 = Vec::with_capacity(self.dimension.min(query.len()));
+        let (k_q, w_scale) = self.prepare_i8_query_into(query, &mut w_f64, &mut q_i8);
+        (k_q, w_scale, q_i8)
+    }
+
+    /// Wiederverwendbare Variante von [`Self::prepare_i8_query`] ohne Allokation im Steady-State.
+    pub(crate) fn prepare_i8_query_into(
+        &self,
+        query: &[f32],
+        w_f64: &mut Vec<f64>,
+        q_i8: &mut Vec<i8>,
+    ) -> (f64, f64) {
+        w_f64.clear();
+        q_i8.clear();
         let mut k_q = 0.0f64;
         let mut max_w = 0.0f64;
-        let mut w_f64 = Vec::with_capacity(self.dimension.min(query.len()));
         for ((&qi, &inv_s), &min_v) in query
             .iter()
             .zip(self.inv_scales.iter())
@@ -447,8 +461,7 @@ impl ScalarQuantizer {
         }
         let w_scale = if max_w > 0.0 { max_w / 127.0 } else { 0.0 };
         let inv_w = if w_scale > 0.0 { 1.0 / w_scale } else { 0.0 };
-        let mut q_i8 = Vec::with_capacity(w_f64.len());
-        for w in w_f64 {
+        for &w in w_f64.iter() {
             let scaled = (w * inv_w).round().clamp(-127.0, 127.0);
             #[expect(
                 clippy::cast_possible_truncation,
@@ -457,7 +470,7 @@ impl ScalarQuantizer {
             let v = scaled as i8;
             q_i8.push(v);
         }
-        (k_q, w_scale, q_i8)
+        (k_q, w_scale)
     }
 
     /// 4-Vektor-Batch-Skalarprodukt `q · x_j` über den exakten `u8 × i8 -> i32`-Kernel (`B-350`).
@@ -503,17 +516,57 @@ impl ScalarQuantizer {
 
         let acc = match crate::distance::kernel_metric(metric)? {
             contextra_simd::KernelMetric::Cosine => {
-                // For per-dimension scaling, we compute exact dot and norms in f64
-                let mut dot = 0.0f64;
-                let mut norm_q_sq = 0.0f64;
-                let mut norm_d_sq = 0.0f64;
-
-                for (((&qi, &qu8), &inv_s), &min_v) in query
+                // Feste 8-Lane-Akkumulatoren über geslicete Puffer: bricht die
+                // Loop-Carried-Dependency auf `dot`/Normen und erlaubt LLVM-Auto-Vektorisierung
+                // ohne `unsafe` und ohne Indexierung (V-04).
+                let n = self
+                    .dimension
+                    .min(query.len())
+                    .min(quantized.len())
+                    .min(self.inv_scales.len())
+                    .min(self.mins.len());
+                let (Some(qs), Some(cs), Some(is), Some(ms)) = (
+                    query.get(..n),
+                    quantized.get(..n),
+                    self.inv_scales.get(..n),
+                    self.mins.get(..n),
+                ) else {
+                    return Ok(1.0);
+                };
+                let mut dot_acc = [0.0f32; 8];
+                let mut nq_acc = [0.0f32; 8];
+                let mut nd_acc = [0.0f32; 8];
+                let q_ch = qs.chunks_exact(8);
+                let c_ch = cs.chunks_exact(8);
+                let i_ch = is.chunks_exact(8);
+                let m_ch = ms.chunks_exact(8);
+                let q_rem = q_ch.remainder();
+                let c_rem = c_ch.remainder();
+                let i_rem = i_ch.remainder();
+                let m_rem = m_ch.remainder();
+                for (((qc, cc), ic), mc) in q_ch.zip(c_ch).zip(i_ch).zip(m_ch) {
+                    for ((((&qi, &qu8), &inv_s), &min_v), ((da, nqa), nda)) in
+                        qc.iter().zip(cc.iter()).zip(ic.iter()).zip(mc.iter()).zip(
+                            dot_acc
+                                .iter_mut()
+                                .zip(nq_acc.iter_mut())
+                                .zip(nd_acc.iter_mut()),
+                        )
+                    {
+                        let di = f32::from(qu8) * inv_s + min_v;
+                        *da += qi * di;
+                        *nqa += qi * qi;
+                        *nda += di * di;
+                    }
+                }
+                let mut dot = dot_acc.iter().map(|&v| f64::from(v)).sum::<f64>();
+                let mut norm_q_sq = nq_acc.iter().map(|&v| f64::from(v)).sum::<f64>();
+                let mut norm_d_sq = nd_acc.iter().map(|&v| f64::from(v)).sum::<f64>();
+                for (((&qi, &qu8), &inv_s), &min_v) in q_rem
                     .iter()
-                    .zip(quantized.iter())
-                    .zip(self.inv_scales.iter())
-                    .zip(self.mins.iter())
-                    .take(self.dimension)
+                    .zip(c_rem.iter())
+                    .zip(i_rem.iter())
+                    .zip(m_rem.iter())
                 {
                     let qd = f64::from(qi);
                     let di = f64::from(qu8) * f64::from(inv_s) + f64::from(min_v);
@@ -554,7 +607,7 @@ impl ScalarQuantizer {
     }
 
     /// Computes symmetric (approximate) distance purely in u8.
-    /// Optimized for zero allocations via inline dequantization.
+    /// Optimized for zero allocations via inline dequantization, computing only the requested metric.
     pub fn symmetric_dist(
         &self,
         q1: &[u8],
@@ -567,28 +620,64 @@ impl ScalarQuantizer {
             ));
         }
 
-        let mut dot = 0.0_f32;
-        let mut norm_a_sq = 0.0_f32;
-        let mut norm_b_sq = 0.0_f32;
-        let mut dist_sq = 0.0_f32;
-
-        for (((&a, &b), &inv_s), &min_v) in q1
-            .iter()
-            .zip(q2.iter())
-            .zip(self.inv_scales.iter())
-            .zip(self.mins.iter())
-            .take(self.dimension)
-        {
-            let v1 = f32::from(a) * inv_s + min_v;
-            let v2 = f32::from(b) * inv_s + min_v;
-            dot += v1 * v2;
-            norm_a_sq += v1 * v1;
-            norm_b_sq += v2 * v2;
-            dist_sq += (v1 - v2).powi(2);
-        }
-
         let acc = match crate::distance::kernel_metric(metric)? {
             contextra_simd::KernelMetric::Cosine => {
+                let n = self
+                    .dimension
+                    .min(q1.len())
+                    .min(q2.len())
+                    .min(self.inv_scales.len())
+                    .min(self.mins.len());
+                let (Some(a_s), Some(b_s), Some(i_s), Some(m_s)) = (
+                    q1.get(..n),
+                    q2.get(..n),
+                    self.inv_scales.get(..n),
+                    self.mins.get(..n),
+                ) else {
+                    return Ok(1.0);
+                };
+                let mut dot_acc = [0.0f32; 8];
+                let mut na_acc = [0.0f32; 8];
+                let mut nb_acc = [0.0f32; 8];
+                let a_ch = a_s.chunks_exact(8);
+                let b_ch = b_s.chunks_exact(8);
+                let i_ch = i_s.chunks_exact(8);
+                let m_ch = m_s.chunks_exact(8);
+                let a_rem = a_ch.remainder();
+                let b_rem = b_ch.remainder();
+                let i_rem = i_ch.remainder();
+                let m_rem = m_ch.remainder();
+                for (((ac, bc), ic), mc) in a_ch.zip(b_ch).zip(i_ch).zip(m_ch) {
+                    for ((((&a, &b), &inv_s), &min_v), ((da, naa), nba)) in
+                        ac.iter().zip(bc.iter()).zip(ic.iter()).zip(mc.iter()).zip(
+                            dot_acc
+                                .iter_mut()
+                                .zip(na_acc.iter_mut())
+                                .zip(nb_acc.iter_mut()),
+                        )
+                    {
+                        let v1 = f32::from(a) * inv_s + min_v;
+                        let v2 = f32::from(b) * inv_s + min_v;
+                        *da += v1 * v2;
+                        *naa += v1 * v1;
+                        *nba += v2 * v2;
+                    }
+                }
+                let mut dot: f32 = dot_acc.iter().sum();
+                let mut norm_a_sq: f32 = na_acc.iter().sum();
+                let mut norm_b_sq: f32 = nb_acc.iter().sum();
+                for (((&a, &b), &inv_s), &min_v) in a_rem
+                    .iter()
+                    .zip(b_rem.iter())
+                    .zip(i_rem.iter())
+                    .zip(m_rem.iter())
+                {
+                    let v1 = f32::from(a) * inv_s + min_v;
+                    let v2 = f32::from(b) * inv_s + min_v;
+                    dot += v1 * v2;
+                    norm_a_sq += v1 * v1;
+                    norm_b_sq += v2 * v2;
+                }
                 if norm_a_sq <= 0.0 || norm_b_sq <= 0.0 {
                     1.0
                 } else {
@@ -596,8 +685,34 @@ impl ScalarQuantizer {
                     (1.0 - sim).max(0.0)
                 }
             }
-            contextra_simd::KernelMetric::Euclidean => dist_sq.sqrt(),
-            contextra_simd::KernelMetric::DotProduct => -dot,
+            contextra_simd::KernelMetric::Euclidean => {
+                let mut dist_sq = 0.0_f32;
+                for ((&a, &b), &inv_s) in q1
+                    .iter()
+                    .zip(q2.iter())
+                    .zip(self.inv_scales.iter())
+                    .take(self.dimension)
+                {
+                    let diff = (f32::from(a) - f32::from(b)) * inv_s;
+                    dist_sq += diff * diff;
+                }
+                dist_sq.sqrt()
+            }
+            contextra_simd::KernelMetric::DotProduct => {
+                let mut dot = 0.0_f32;
+                for (((&a, &b), &inv_s), &min_v) in q1
+                    .iter()
+                    .zip(q2.iter())
+                    .zip(self.inv_scales.iter())
+                    .zip(self.mins.iter())
+                    .take(self.dimension)
+                {
+                    let v1 = f32::from(a) * inv_s + min_v;
+                    let v2 = f32::from(b) * inv_s + min_v;
+                    dot += v1 * v2;
+                }
+                -dot
+            }
         };
         Ok(acc)
     }

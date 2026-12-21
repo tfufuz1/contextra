@@ -28,18 +28,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Spezifikationen
 
-### `B-50b`: Eigener `ComputePool` statt `rayon`-in-`tokio` (P1)
+### `B-50b`: Eigener `ComputePool` statt `rayon`-in-`tokio` (P1, Code umgesetzt)
 
-- **Befund (statisch geprüft).** `rayon` ist in `Cargo.toml:38` als `rayon = "1"` geführt und direkt aufgerufen: `src/search/signals.rs:41` (`rayon::join` für Vektor- und Textsignal, dokumentiert in Z. 4 und 33), `src/engine.rs` (`use rayon::prelude::*`), `src/collection/mod.rs`. Die Suche läuft über `tokio::task::spawn_blocking` (`src/collection/mod.rs:751`) und ruft darin `n::join` auf. `src/compute_pool.rs` existiert **nicht**. Einen `SearchLimiter` mit `L1_PERMITS`/`L2_PERMITS` gibt es workspace-weit noch nicht.
-- **Warum das ein Defekt ist.** Der globale `rayon`-Pool ist unbegrenzt gegenüber dem Profil: `Micro` (1 Kern) bekommt denselben Pool wie `Standard`, und zwei gleichzeitige Suchen teilen sich unkontrolliert alle Kerne. Geschachtelt unter `spawn_blocking` kann ein `n::join` außerdem Tokios Blocking-Threads binden, während die Arbeit auf rayon-Threads wartet — zwei Pools, die nichts voneinander wissen.
-- **Umsetzung.**
-  1. `src/compute_pool.rs` mit `ComputePool::run(class: WorkClass, f: F) -> R`. Die Klassen trennen L1 (kurz, latenzkritisch) von L2 (lang, nachrangig) und haben getrennte Permits: `Micro` = 1, `Edge`/`Regulated` ≤ 2, `Standard` nach Kernzahl.
-  2. Die Trennung vom Tokio-I/O-Executor läuft über `tokio::sync::oneshot`: Der aufrufende Task gibt die Arbeit ab und `await`et den Kanal — **nie** `block_in_place` (das würde den Executor-Thread wieder einspannen).
-  3. **1-Core-Bypass:** Bei einem verfügbaren Kern ruft `run` die Funktion direkt auf, statt `n::join` zu verwenden. Zwei verschachtelte `join` auf einem Kern kosten nur Verwaltung.
-  4. `rayon` bleibt als Umsetzungsdetail **innerhalb** des Pools zulässig, wird aber nirgends sonst mehr direkt aufgerufen.
-- **Roter Test zuerst.** `compute_pool_micro_hat_genau_ein_permit`: Zwei gleichzeitige L1-Aufgaben unter `Micro` laufen nachweislich nacheinander (Zeitstempel über `Clock`, nicht `Instant`). Zweiter Test: Eine L2-Aufgabe verdrängt keine L1-Aufgabe.
-- **Abnahme.** `grep -rn 'rayon::' crates/contextra-engine/src/` liefert außerhalb von `compute_pool.rs` 0 Treffer; `engine_end_to_end/search_hybrid_top10_{1,16}_callers` zeigt bei 16 Aufrufern keine Verschlechterung gegenüber der Baseline und bei 1 Aufrufer höchstens 5 % (die Vorher-Messung des Einzelaufrufers steht noch aus, siehe `B-712` — ohne sie ist das Gate nicht bewertbar).
-- **Fallstricke.** Kein `.await` innerhalb von `run` (`R-5`). Der Pool darf bei Sättigung **nicht** unbegrenzt einreihen — eine volle Klasse lehnt ab oder wartet mit Frist, sonst entsteht genau die unbegrenzte Queue, die `SPEC` §4 verbietet. Die Frist aus `B-45e` wird kooperativ geprüft, weil ein laufender Blocking-Task von außen nicht abbrechbar ist (`D-186`).
+- **Stand (umgesetzt):** `src/compute_pool.rs` existiert mit `L1`/`L2`-Permits (`Micro = 1`, `Edge`/`Regulated ≤ 2`, 1-Kern-Bypass) über `tokio::sync::oneshot`. `search/signals.rs` und `engine.rs` nutzen nur noch `compute_pool::{join, par_map}` (0 direkte `rayon::`-Aufrufe außerhalb von `compute_pool.rs`).
+- **Offen für Abnahme:** Einzelaufrufer-Baseline aus `B-712` (`engine_end_to_end/search_hybrid_top10_{1,16}_callers` mit `--save-baseline`, Gate `≤ 5 %` Regression).
 
 ### `B-26`: Wechsel des Embedding-Modells ohne Neuaufbau
 

@@ -451,6 +451,9 @@ impl Manifest {
         // Speicher selbst nach; Platte und Speicher können so nicht auseinanderlaufen.
         let file = Arc::clone(&self.file);
         let is_poisoned = Arc::clone(&self.is_poisoned);
+        let batch_len = u64::try_from(batch_bytes.len()).unwrap_or(u64::MAX);
+        #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+        let ledger_state = next_state.clone();
         let (operation, appended) = tokio::task::spawn_blocking(move || {
             let appended = file.lock().append_durable(&batch_bytes);
             match &appended {
@@ -479,6 +482,12 @@ impl Manifest {
                 .into(),
             )
         })?;
+        self.io
+            .write_stats()
+            .record_write(crate::io_seam::IoWriteCategory::Manifest, batch_len);
+        self.io.write_stats().record_sync_written(true);
+        #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+        self.io.verify_manifest_files(&ledger_state)?;
         let should_rollover =
             self.file.lock().committed_len() >= super::DEFAULT_ROLLOVER_THRESHOLD_BYTES;
         drop(operation);

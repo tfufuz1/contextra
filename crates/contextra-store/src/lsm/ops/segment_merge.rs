@@ -236,6 +236,18 @@ pub(crate) async fn commit_window(
             remove_best_effort(&deps.io, &final_path, "umbenanntes Segment").await;
             return Err(e);
         }
+        // S-01: Portable Verzeichnisdauerhaftigkeit nach verzeichnisübergreifendem Rename.
+        let staging_dir = deps.data_dir.join("staging");
+        if let Err(e) = deps.io.sync_dir(&staging_dir).await {
+            if !matches!(&e, ContextraError::NotFound(_))
+                && !matches!(&e, ContextraError::Io(io) if io.kind() == std::io::ErrorKind::NotFound)
+            {
+                tracing::warn!(error = %e, "S-01: sync_dir(staging) nach Rename fehlgeschlagen");
+            }
+        }
+        deps.io
+            .write_stats()
+            .record_write(crate::io_seam::IoWriteCategory::Csg2Merge, merged.len);
         merged.file = final_name;
 
         let first = positions.first().copied().unwrap_or(0);

@@ -1,10 +1,10 @@
-use contextra_types::det::{DetBuildHasher, DetSet};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::atomic::Ordering;
 
 use roaring::RoaringTreemap;
 
+use super::acorn_filtered::EpochVisitedSet;
 #[cfg(any(test, feature = "adaptive-ef"))]
 use super::adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfStats};
 use super::arena::BacklinkTable;
@@ -29,23 +29,34 @@ pub(super) struct LayerSearchBatch<'a> {
     pub(super) backlink_map: Option<&'a BacklinkTable>,
 }
 
+/// Wiederverwendbarer Arbeitsspeicher für [`HnswIndexCore::traverse_with_scratch`] (V-02).
+///
+/// Ersetzt die pro Layer neu allozierte `DetSet`-Hashtabelle durch ein epoch-basiertes
+/// Besucht-Array (`EpochVisitedSet`) und hält Heaps sowie Nachbarpuffer warm.
+#[derive(Debug, Default)]
+pub(super) struct TraverseScratch {
+    visited: EpochVisitedSet,
+    candidates: BinaryHeap<Reverse<Candidate>>,
+    results: BinaryHeap<Candidate>,
+    connections: Vec<u32>,
+}
+
 impl HnswIndexCore {
-    /// Insert-path entry point: takes its own `ReadView`. Searches that already
-    /// hold one call [`Self::traverse`] instead.
-    pub(super) fn search_layer_with_context(
+    /// Insert-path entry point with reusable scratch: takes its own `ReadView`.
+    pub(super) fn search_layer_with_scratch(
         &self,
         query: &[f32],
         query_quantized: Option<&[u8]>,
         entry_points: &[usize],
-        ef: usize,
-        layer: usize,
+        (ef, layer): (usize, usize),
         batch: LayerSearchBatch<'_>,
+        scratch: &mut TraverseScratch,
     ) -> Result<Vec<Candidate>> {
         let view = self.read_view()?;
         let mut ctx = view.ctx();
         ctx.prior_prepared = batch.prior_prepared;
         ctx.backlink_map = batch.backlink_map;
-        self.traverse(
+        self.traverse_with_scratch(
             &ctx,
             view.deleted(),
             SearchQuery {
@@ -53,12 +64,13 @@ impl HnswIndexCore {
                 sq8: query_quantized,
             },
             entry_points,
-            ef,
-            layer,
+            (ef, layer),
+            scratch,
         )
     }
 
-    /// Best-first search on one layer. Takes no graph lock itself (V-04).
+    /// Best-first search on one layer using default scratch. Takes no graph lock itself (V-04).
+    #[cfg(any(test, feature = "adaptive-ef"))]
     pub(super) fn traverse(
         &self,
         ctx: &SearchContext<'_>,
@@ -68,14 +80,36 @@ impl HnswIndexCore {
         ef: usize,
         layer: usize,
     ) -> Result<Vec<Candidate>> {
+        let mut scratch = TraverseScratch::default();
+        self.traverse_with_scratch(ctx, deleted, query, entry_points, (ef, layer), &mut scratch)
+    }
+
+    /// Best-first search on one layer with reusable scratch. Takes no graph lock itself (V-04).
+    pub(super) fn traverse_with_scratch(
+        &self,
+        ctx: &SearchContext<'_>,
+        deleted: &RoaringTreemap,
+        query: SearchQuery<'_>,
+        entry_points: &[usize],
+        (ef, layer): (usize, usize),
+        scratch: &mut TraverseScratch,
+    ) -> Result<Vec<Candidate>> {
         let SearchQuery {
             f32: query,
             sq8: query_quantized,
         } = query;
-        let mut visited: DetSet<_> =
-            DetSet::with_capacity_and_hasher(ef.saturating_mul(4), DetBuildHasher);
-        let mut candidates = BinaryHeap::new();
-        let mut results = BinaryHeap::new();
+        let node_cap = ctx
+            .mmap_node_count
+            .saturating_add(ctx.nodes.len())
+            .saturating_add(ctx.prior_prepared.len());
+        scratch.visited.reset(node_cap);
+        scratch.candidates.clear();
+        scratch.results.clear();
+
+        let visited = &mut scratch.visited;
+        let candidates = &mut scratch.candidates;
+        let results = &mut scratch.results;
+        let connections = &mut scratch.connections;
 
         for &ep in entry_points {
             if visited.insert(ep) {
@@ -96,7 +130,7 @@ impl HnswIndexCore {
                 }
             }
 
-            let connections = self.resolve_connections(current.index, layer, ctx)?;
+            self.resolve_connections_into(current.index, layer, ctx, connections)?;
 
             for &neighbor_u32 in connections.iter() {
                 let neighbor = neighbor_u32 as usize;
@@ -128,7 +162,8 @@ impl HnswIndexCore {
             // erfolgt ausschließlich in `rebuild_region` / `rebuild` mit Ersatzkanten.
         }
 
-        let mut vec = results.into_vec();
+        let mut vec = Vec::with_capacity(results.len());
+        vec.extend(results.drain());
         vec.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         Ok(vec)
     }

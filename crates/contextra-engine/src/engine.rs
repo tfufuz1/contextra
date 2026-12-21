@@ -513,6 +513,7 @@ impl Engine {
 
     /// Schließt die Engine sauber (D-199: Hintergrundarbeiter zuerst, dann letzte `fdatasync`-Gruppe).
     pub async fn close(mut self) -> Result<()> {
+        self.applier.cancel_all_hnsw_builds();
         self.pending_worker.shutdown().await;
         self.storage.close().await
     }

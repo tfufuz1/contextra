@@ -780,6 +780,13 @@ pub enum ErasureError {
     /// Strukturierter Formatbefund in `pending-delete.list` (`B-545`, `R-6`).
     #[error("pending-delete.list corrupt: {0}")]
     PendingListCorrupt(PendingListDefect),
+    /// Obsolete Dateien sind nach dem Manifest-Commit noch vorgemerkt (z. B. durch aktive Leases),
+    /// kein I/O-Fehler (`E-02`).
+    #[error("unlink pending for {outstanding_files} file(s)")]
+    PendingUnlink {
+        /// Anzahl noch nicht bestätigter Dateilöschungen.
+        outstanding_files: usize,
+    },
 }
 
 impl ErasureError {
@@ -788,6 +795,7 @@ impl ErasureError {
         match self {
             Self::Io(_)
             | Self::IoStage { .. }
+            | Self::PendingUnlink { .. }
             | Self::Busy { .. }
             | Self::InsufficientSpace { .. } => LayerErrorKind::Retryable,
             Self::JournalPoisoned => LayerErrorKind::Poisoned,
@@ -834,6 +842,9 @@ impl From<ErasureError> for ContextraError {
             ErasureError::PendingListCorrupt(defect) => {
                 ContextraError::Storage(format!("pending-delete.list corrupt: {defect}").into())
             }
+            ErasureError::PendingUnlink { outstanding_files } => ContextraError::Conflict(
+                format!("erasure pending unlink: {outstanding_files} file(s) still held").into(),
+            ),
             // Kein Platz entspricht dem ENOSPC-Degradationsmodus (R-10), nicht einem Storage-Defekt.
             ErasureError::InsufficientSpace { .. } => ContextraError::ReadOnlyDegraded,
             ErasureError::InvalidTarget(reason) => ContextraError::InvalidInput(reason.into()),

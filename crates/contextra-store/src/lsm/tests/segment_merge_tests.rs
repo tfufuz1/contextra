@@ -722,3 +722,244 @@ async fn b511_commit_window_preserves_segment_on_manifest_poison() {
         "B-511: neues CSG2-Segment wurde nach Manifest-Poison gelöscht"
     );
 }
+
+/// S-01 Schritt 1 & 2: Mehrfache erzwungene Segment-Merges mit aktivem `FileLedger`
+/// (`INV-MANIFEST-FILES`), gefolgt von 10 sauberen Reopens ohne fehlende Segmentdateien.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
+#[tokio::test]
+async fn s01_b511_stress_repro_forced_merges_and_reopens() {
+    let dir = TempDir::new().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    };
+
+    let total_slots = (MAX_SEGMENT_CHAIN as u32) * 3 + 4;
+    {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg.clone(), applier)
+            .await
+            .unwrap();
+        store.set_segment_merge_paused(true);
+        setup_collection(&store).await;
+        for slot in 0..total_slots {
+            put_slot(&store, slot).await;
+            store.force_flush().await.unwrap();
+            if slot > 0 && slot % (MAX_SEGMENT_CHAIN as u32) == 0 {
+                store.set_segment_merge_paused(false);
+                let _ = store.force_segment_merge().await.unwrap();
+                store.set_segment_merge_paused(true);
+            }
+        }
+        store.set_segment_merge_paused(false);
+        let merged = store.force_segment_merge().await.unwrap();
+        assert!(merged >= 1 || store.flush_ctx.merge.merged_windows() >= 1);
+        assert_all_manifest_segments_exist(&store, dir.path()).await;
+        assert!(
+            !store
+                .flush_ctx
+                .erasure
+                .pending_ref()
+                .any_outstanding(&[])
+                .await
+        );
+        if let Some(ledger) = store.flush_ctx.deps.io.file_ledger() {
+            assert_eq!(ledger.violation_count(), 0);
+        }
+        store.close().await.unwrap();
+    }
+
+    for round in 0..10 {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg.clone(), applier)
+            .await
+            .unwrap_or_else(|e| panic!("Reopen #{round} fehlgeschlagen: {e}"));
+        assert_eq!(store.open_report().derived_segments_degraded_total, 0);
+        assert!(!store.derived_rebuild_needed());
+        assert_all_manifest_segments_exist(&store, dir.path()).await;
+        assert!(
+            !store
+                .flush_ctx
+                .erasure
+                .pending_ref()
+                .any_outstanding(&[])
+                .await
+        );
+        if let Some(ledger) = store.flush_ctx.deps.io.file_ledger() {
+            assert_eq!(ledger.violation_count(), 0);
+        }
+        store.close().await.unwrap();
+    }
+}
+
+/// S-01 Schritt 3 (Positivkontrolle): Ein absichtlich gelöschtes abgeleitetes `vis`-Segment
+/// darf `open()` nicht scheitern lassen (Fail-soft für abgeleitete Artefakte).
+#[cfg_attr(miri, ignore = "requires OS fsync")]
+#[tokio::test]
+async fn s01_fail_soft_missing_vis_segment_opens_and_flags_rebuild() {
+    let dir = TempDir::new().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    };
+
+    let vis_file = {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg.clone(), applier)
+            .await
+            .unwrap();
+        store.set_segment_merge_paused(true);
+        setup_collection(&store).await;
+        put_slot(&store, 0).await;
+        put_slot(&store, 1).await;
+        store.force_flush().await.unwrap();
+        let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+        let vis = snap
+            .latest_artifacts()
+            .segments
+            .iter()
+            .find(|s| s.kind == crate::csg2::Csg2Kind::Vis)
+            .expect("Vis-Segment im Manifest")
+            .file
+            .clone();
+        store.close().await.unwrap();
+        vis
+    };
+
+    // Absichtlich das abgeleitete Vis-Segment entfernen (S-01 Positivkontrolle).
+    std::fs::remove_file(dir.path().join(&vis_file)).unwrap();
+
+    // 1. Reopen: Fail-soft -> Store öffnet, meldet degradiertes Segment und Rebuild-Bedarf.
+    {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg.clone(), applier)
+            .await
+            .expect("S-01 Fail-soft: fehlendes Vis-Segment darf open() nicht abbrechen");
+        assert!(
+            store.open_report().derived_segments_degraded_total >= 1,
+            "degradierte Segmente müssen gezählt werden"
+        );
+        assert!(
+            store.derived_rebuild_needed(),
+            "Health muss Neuaufbau aus KV signalisieren"
+        );
+        // KV-Bestand (SSTable) bleibt vollständig lesbar.
+        let pairs = store
+            .scan_prefix_tracked(contextra_types::TxId::new(0), b"")
+            .await
+            .unwrap();
+        assert!(
+            pairs.len() >= 2,
+            "KV-Bestand muss trotz fehlendem Vis-Segment lesbar sein (gefunden: {})",
+            pairs.len()
+        );
+        store.close().await.unwrap();
+    }
+
+    // 2. Reopen: Manifest wurde bereinigt, Öffnen ist wieder sauber.
+    {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
+        assert_eq!(store.open_report().derived_segments_degraded_total, 0);
+        assert!(!store.derived_rebuild_needed());
+        store.close().await.unwrap();
+    }
+}
+
+/// S-01 Schritt 4: Unbekannte abgeleitete Dateien werden konservativ nach `orphan/`
+/// verschoben, in `quarantine_has_blockers` (DSGVO/RETENTION) mitgezählt und erst nach
+/// zwei weiteren sauberen Öffnungen entfernt.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
+#[tokio::test]
+async fn s01_orphan_inventory_quarantines_then_deletes_after_two_clean_opens() {
+    let dir = TempDir::new().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    };
+    let orphan_name = "vis-t0-c1-g0-s00000000000000000099-l0000000000-m9999.csg";
+
+    {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg.clone(), applier)
+            .await
+            .unwrap();
+        setup_collection(&store).await;
+        put_slot(&store, 0).await;
+        store.force_flush().await.unwrap();
+        std::fs::write(dir.path().join(orphan_name), b"unknown-derived").unwrap();
+        store.close().await.unwrap();
+    }
+
+    // Open #1: aus data_dir nach orphan/ verschoben, noch nicht gelöscht.
+    {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg.clone(), applier)
+            .await
+            .unwrap();
+        assert!(!dir.path().join(orphan_name).exists());
+        assert_eq!(store.open_report().orphan_derived_quarantined, 1);
+        assert_eq!(store.open_report().orphan_derived_deleted, 0);
+        assert!(
+            store.quarantine_has_blockers().unwrap(),
+            "orphan/ muss unter RETENTION/DSGVO als Blocker erkannt werden"
+        );
+        store.close().await.unwrap();
+    }
+
+    // Open #2 (1. sauberes Öffnen danach): bleibt noch in orphan/.
+    {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg.clone(), applier)
+            .await
+            .unwrap();
+        assert_eq!(store.open_report().orphan_derived_quarantined, 0);
+        assert_eq!(store.open_report().orphan_derived_deleted, 0);
+        store.close().await.unwrap();
+    }
+
+    // Open #3 (2. sauberes Öffnen danach): jetzt endgültig entfernt.
+    {
+        let applier = Arc::new(MiniApplier::default());
+        let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
+        assert_eq!(store.open_report().orphan_derived_quarantined, 0);
+        assert_eq!(store.open_report().orphan_derived_deleted, 1);
+        assert!(!store.quarantine_has_blockers().unwrap());
+        store.close().await.unwrap();
+    }
+}
+
+/// S-01 Schritt 2 (Positivkontrolle, R-12): Das `FileLedger` schlägt sofort an, wenn ein
+/// `remove_file` auf eine noch im Manifest referenzierte Datei versucht wird.
+#[cfg_attr(miri, ignore = "requires OS fsync")]
+#[tokio::test]
+#[should_panic(expected = "INV-MANIFEST-FILES")]
+async fn s01_file_ledger_positive_control_catches_unlink_of_live_manifest_file() {
+    let dir = TempDir::new().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    };
+    let applier = Arc::new(MiniApplier::default());
+    let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
+    store.set_segment_merge_paused(true);
+    setup_collection(&store).await;
+    put_slot(&store, 0).await;
+    store.force_flush().await.unwrap();
+
+    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+    let live_seg = snap
+        .latest_artifacts()
+        .segments
+        .first()
+        .expect("mindestens ein live Segment")
+        .file
+        .clone();
+    // Absichtliche Verletzung: Löschen einer live im Manifest referenzierten Datei.
+    let _ = store
+        .flush_ctx
+        .deps
+        .io
+        .remove_file(&dir.path().join(live_seg))
+        .await;
+}

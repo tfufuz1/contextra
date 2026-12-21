@@ -165,6 +165,7 @@ impl HnswArena {
     }
 
     /// Gets connection list for a node at a specific layer without panicking.
+    #[cfg(test)]
     pub(crate) fn get_ram_node_connections(
         &self,
         ram_idx: usize,

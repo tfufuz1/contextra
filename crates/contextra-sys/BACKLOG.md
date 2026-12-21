@@ -17,12 +17,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Spezifikationen
 
-### `B-202`: `mlock`-Vault (`4e4d6e915`)
+### `B-202`: `mlock`-Vault (EPAG-Wiederherstellung aus `4e4d6e915`, Vertrag: Wurzel „Compliance-Krypto")
 
 - **Zieldateien:** `src/vault.rs`, `src/lib.rs`.
 - **Umsetzung (EPAG):** `LockedRegion::new(len)` (`mlock` + `MADV_DONTDUMP` + `ZeroizeOnDrop`, `RLIMIT_MEMLOCK`-Prüfung, ≤ 512 KiB, niemals `mlockall`) aus Commit `4e4d6e915` extrahieren, zero-panic härten (`R-1`) und `// SAFETY:` je Syscall ergänzen.
-
-### `B-202`: `mlock`-Vault (EPAG-Wiederherstellung, Vertrag: Wurzel „Compliance-Krypto")
 
 - **Befund (geprüft).** `crates/contextra-sys/src/` enthält **kein** `vault.rs`. `MAX_LOCKED_VAULT_BYTES = 524_288` ist vorhanden (`crates/contextra-types/src/constants.rs:34`, Commit `c49b6d543`). Die Wiederherstellung aus dem Git-Anker `4e4d6e915` ist eine Neuanlage.
 - **Übergabe (Stand 2026-12-19, nichts umgesetzt).** Blocker ist die Kante `sys → types`: `capabilities.toml` (`[crates.contextra-sys]`) setzt `may_depend_on = []`, `Cargo.toml` hat keine Abhängigkeit auf `contextra-types`, `fsclass.rs:5` vermeidet sie bewusst. `contextra-types` ist Ring 0 und hängt von keinem Workspace-Crate ab, die Kante schafft also keinen Zyklus. Reihenfolge: (1) `contextra-types` in `capabilities.toml` und `Cargo.toml` eintragen, `python3 tools/extract/generate_workspace_map.py` ausführen, `tools/cc/iso.sh cargo test -p contextra-arch-tests --locked` grün; (2) rote Tests `vault_lehnt_ueber_512_kib_ab`, `vault_ohne_memlock_rechte_meldet_statt_abzubrechen` (unter Miri ignoriert); (3) `LockedRegion`, Re-Export der Konstante aus `lib.rs`. Ist die Kante nicht gewollt, Alternative in einer Entscheidung festhalten: Konstante in `sys` spiegeln und per Test gegen `types` prüfen (widerspricht `R-14`).

@@ -206,6 +206,65 @@ enum ApplierMsg {
     },
 }
 
+/// Adaptive Gruppenbildung für WAL-Commits (`D-208 §4.5`, S-05).
+///
+/// Sammelt nur bei echter Nebenläufigkeit (`in_flight >= min_siblings`) und nie für P0
+/// oder Einzelschreiber (`0 µs` Wartezeit). Die Wartezeit skaliert mit der EWMA der
+/// gemessenen `fdatasync`-Dauer und ist profilabhängig nach oben begrenzt.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AdaptiveBatchPolicy {
+    ewma_sync_us: u64,
+    max_delay_us: u64,
+    min_siblings: usize,
+}
+
+impl AdaptiveBatchPolicy {
+    pub(crate) fn for_profile(profile: contextra_types::DeploymentProfile) -> Self {
+        let max_delay_us = match profile {
+            contextra_types::DeploymentProfile::Micro => 1_500,
+            contextra_types::DeploymentProfile::Edge
+            | contextra_types::DeploymentProfile::Standard
+            | contextra_types::DeploymentProfile::Regulated => 300,
+        };
+        Self {
+            ewma_sync_us: 0,
+            max_delay_us,
+            min_siblings: 2,
+        }
+    }
+
+    pub(crate) fn record_sync_us(&mut self, sample_us: u64) {
+        if sample_us == 0 {
+            return;
+        }
+        if self.ewma_sync_us == 0 {
+            self.ewma_sync_us = sample_us;
+        } else {
+            self.ewma_sync_us = self
+                .ewma_sync_us
+                .saturating_mul(7)
+                .saturating_add(sample_us)
+                / 8;
+        }
+    }
+
+    /// Wartezeit in Mikrosekunden: `0` für P0 und Einzelschreiber (`in_flight < min_siblings`).
+    pub(crate) fn delay_us(&self, in_flight: usize, is_p0: bool) -> u64 {
+        if is_p0 || in_flight < self.min_siblings || self.max_delay_us == 0 {
+            return 0;
+        }
+        (self.ewma_sync_us / 4).min(self.max_delay_us)
+    }
+}
+
+struct InFlightGuard(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
+
 /// Handle auf die laufende `V3`-Commit-Pipeline (`WAL-Writer-Aktor -> Applier-Task`).
 #[derive(Clone)]
 pub struct Mfw5PipelineHandle {
@@ -222,6 +281,7 @@ pub struct Mfw5PipelineHandle {
     read_only_degraded: Arc<AtomicBool>,
     time_index: Arc<parking_lot::RwLock<TimeIndex>>,
     applier: Arc<dyn CommitApplier>,
+    in_flight_commits: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(feature = "fault-injection")]
     pub(crate) faults: crate::wal::WalFaults,
 }
@@ -309,6 +369,7 @@ impl Mfw5PipelineHandle {
         let mut boot_random = [0u8; 8];
         init.rng.fill_bytes(&mut boot_random);
 
+        let in_flight_commits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let writer_ctx = WalWriterActorCtx {
             rx,
             apply_tx,
@@ -341,6 +402,11 @@ impl Mfw5PipelineHandle {
             reserve: Arc::clone(&init.reserve),
             prealloc_unsynced: false,
             next_prewarmed: None,
+            bg_prezero: None,
+            in_flight_commits: Arc::clone(&in_flight_commits),
+            batch_policy: AdaptiveBatchPolicy::for_profile(
+                contextra_types::DeploymentProfile::default(),
+            ),
             #[cfg(feature = "fault-injection")]
             faults: init.faults,
         };
@@ -360,6 +426,7 @@ impl Mfw5PipelineHandle {
             read_only_degraded,
             time_index,
             applier: init.applier,
+            in_flight_commits,
             #[cfg(feature = "fault-injection")]
             faults: handle_faults,
         })
@@ -369,6 +436,8 @@ impl Mfw5PipelineHandle {
     ///
     /// Abbruch der zurückgegebenen Future nach Einreihen bricht Schreiben/Anwenden/Publikation nicht ab (`I-6`).
     pub async fn submit(&self, req: CommitRequest) -> CommitOutcome {
+        self.in_flight_commits.fetch_add(1, Ordering::AcqRel);
+        let _in_flight = InFlightGuard(Arc::clone(&self.in_flight_commits));
         let reservation = match self.reserve_budget(&req).await {
             Ok(reservation) => reservation,
             Err(err) => return CommitOutcome::Rejected(err),
@@ -721,6 +790,10 @@ struct WalWriterActorCtx {
     /// Hintergrund-Pre-Warming für das nächste WAL-Segment (`B-544`), eliminiert 1-MiB-Stalls
     /// im Commit-Hotpath beim Segmentwechsel.
     next_prewarmed: Option<(u32, PrewarmHandle)>,
+    /// Hintergrund-Vornullung des nächsten 1-MiB-Blocks im aktiven WAL-Segment (S-05).
+    bg_prezero: Option<(u32, u64, tokio::task::JoinHandle<std::io::Result<()>>)>,
+    in_flight_commits: Arc<std::sync::atomic::AtomicUsize>,
+    batch_policy: AdaptiveBatchPolicy,
     #[cfg(feature = "fault-injection")]
     faults: crate::wal::WalFaults,
 }
@@ -1049,9 +1122,74 @@ impl WalWriterActorCtx {
             prezero(file.as_ref(), 0, target)?;
             crate::io_seam::sync_written(file.as_ref(), true)?;
             io.vfs().sync_dir(&data_dir).map_err(into_io)?;
+            io.write_stats()
+                .record_write(crate::io_seam::IoWriteCategory::Wal, target);
+            io.write_stats().record_sync_written(true);
+            io.write_stats().record_sync_dir();
             Ok((file, target))
         });
         self.next_prewarmed = Some((next_id, handle));
+    }
+
+    /// S-05: Startet im Hintergrund die Vornullung des nächsten 1-MiB-Blocks im aktiven
+    /// Segment, sobald der vorbereitete Bereich zu mindestens 50 % gefüllt ist.
+    fn maybe_spawn_bg_prezero(&mut self) {
+        if self.durability_mode == DurabilityMode::MemoryOnly
+            || self.is_poisoned()
+            || self.bg_prezero.is_some()
+            || self.preallocated_len == 0
+            || self.preallocated_len >= self.max_segment_bytes
+        {
+            return;
+        }
+        let threshold = self
+            .preallocated_len
+            .saturating_sub(WAL_PREZERO_CHUNK_BYTES / 2);
+        if self.seg_offset < threshold {
+            return;
+        }
+        let Some(file) = self.seg_file.as_ref().map(Arc::clone) else {
+            return;
+        };
+        let from = self.preallocated_len;
+        let target = from
+            .saturating_add(WAL_PREZERO_CHUNK_BYTES)
+            .min(self.max_segment_bytes);
+        if target <= from {
+            return;
+        }
+        let seg_id = self.seg_id;
+        let io = self.io.clone();
+        let handle = tokio::task::spawn_blocking(move || {
+            prezero(file.as_ref(), from, target)?;
+            crate::io_seam::sync_written(file.as_ref(), true)?;
+            io.write_stats().record_write(
+                crate::io_seam::IoWriteCategory::Wal,
+                target.saturating_sub(from),
+            );
+            io.write_stats().record_sync_written(true);
+            Ok(())
+        });
+        self.bg_prezero = Some((seg_id, target, handle));
+    }
+
+    /// Übernimmt eine fertige (oder bei `wait == true` laufende) Hintergrund-Vornullung.
+    async fn poll_bg_prezero(&mut self, wait: bool) {
+        let should_take = match self.bg_prezero.as_ref() {
+            Some((_, _, h)) => wait || h.is_finished(),
+            None => false,
+        };
+        if !should_take {
+            return;
+        }
+        if let Some((seg_id, target, handle)) = self.bg_prezero.take() {
+            if let Ok(Ok(())) = handle.await {
+                if seg_id == self.seg_id {
+                    self.preallocated_len = self.preallocated_len.max(target);
+                    self.prealloc_unsynced = false;
+                }
+            }
+        }
     }
 
     /// Rotiert bei Segment-Größenlimit oder `frame_counter == u32::MAX` (`I-13`).
@@ -1060,6 +1198,10 @@ impl WalWriterActorCtx {
         // Segment ein unbeschriebenes zurück, das die Recovery als Korruption wertet.
         if !self.header_written && self.preallocated_len > 0 {
             return None;
+        }
+        // Laufende Hintergrund-Vornullung des alten Segments sauber beenden.
+        if let Some((_, _, handle)) = self.bg_prezero.take() {
+            let _ = handle.await;
         }
         let old = if self.header_written {
             Some(self.seg_path.clone())
@@ -1488,13 +1630,23 @@ fn write_wal_batch(
     let write_end = offset.saturating_add(bytes.len() as u64);
     let (new_prealloc, grew) = if write_end > ctl.preallocated_len {
         let target = prefill_target(ctl.preallocated_len, write_end, ctl.max_segment_bytes);
+        // S-05: Zähle jeden synchronen Inline-Prezero-Rückfall auf dem Commit-Pfad.
+        io.write_stats().record_wal_inline_prezero();
         prezero(file.as_ref(), ctl.preallocated_len, target)
             .map_err(|e| write_failed("write wal failed", &e))?;
+        io.write_stats().record_write(
+            crate::io_seam::IoWriteCategory::Wal,
+            target.saturating_sub(ctl.preallocated_len),
+        );
         (target, true)
     } else {
         (ctl.preallocated_len, ctl.unsynced_growth)
     };
     write_all_at(bytes, offset)?;
+    io.write_stats().record_write(
+        crate::io_seam::IoWriteCategory::Wal,
+        u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+    );
     if ctl.do_sync {
         if let Some(errno) = ctl.injected_sync_errno {
             return Err((
@@ -1508,6 +1660,7 @@ fn write_wal_batch(
                 format!("WAL fsync failed: {e}"),
             )
         })?;
+        io.write_stats().record_sync_written(grew);
         if ctl.need_header {
             if let Some(parent) = seg_path.parent() {
                 io.vfs().sync_dir(parent).map_err(|e| {
@@ -1724,8 +1877,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 let mut group_bytes = estimate_request_bytes(&req);
                 group.push((req, reservation, reply));
 
-                // Group-Commit-Drain OHNE Leerlauf-Timer (`D-04`), begrenzt nach Anzahl
-                // und geschätzten Bytes (`D-55`).
+                // Group-Commit-Drain (`D-04`, `D-55`) + adaptive Gruppenbildung (S-05, `D-208 §4.5`).
                 while group.len() < MAX_BATCH_COMMITS && group_bytes < MAX_BATCH_BYTES {
                     match ctx.rx.try_recv() {
                         Ok(WriterCmd::Commit {
@@ -1741,6 +1893,54 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                             break;
                         }
                         Err(_) => break,
+                    }
+                }
+                if pending_cmd.is_none()
+                    && group.len() < MAX_BATCH_COMMITS
+                    && group_bytes < MAX_BATCH_BYTES
+                {
+                    let in_flight = ctx.in_flight_commits.load(Ordering::Acquire);
+                    let delay_us = ctx.batch_policy.delay_us(in_flight, false);
+                    if delay_us > 0 {
+                        if let Ok(Some(cmd)) = tokio::time::timeout(
+                            std::time::Duration::from_micros(delay_us),
+                            ctx.rx.recv(),
+                        )
+                        .await
+                        {
+                            match cmd {
+                                WriterCmd::Commit {
+                                    req,
+                                    reservation,
+                                    reply,
+                                } => {
+                                    group_bytes =
+                                        group_bytes.saturating_add(estimate_request_bytes(&req));
+                                    group.push((req, reservation, reply));
+                                    while group.len() < MAX_BATCH_COMMITS
+                                        && group_bytes < MAX_BATCH_BYTES
+                                    {
+                                        match ctx.rx.try_recv() {
+                                            Ok(WriterCmd::Commit {
+                                                req,
+                                                reservation,
+                                                reply,
+                                            }) => {
+                                                group_bytes = group_bytes
+                                                    .saturating_add(estimate_request_bytes(&req));
+                                                group.push((req, reservation, reply));
+                                            }
+                                            Ok(other) => {
+                                                pending_cmd = Some(other);
+                                                break;
+                                            }
+                                            Err(_) => break,
+                                        }
+                                    }
+                                }
+                                other => pending_cmd = Some(other),
+                            }
+                        }
                     }
                 }
 
@@ -1890,11 +2090,19 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     #[cfg(not(feature = "fault-injection"))]
                     let injected_sync_errno: Option<i32> = None;
 
+                    // S-05: Fertige Hintergrund-Vornullung übernehmen (oder bei Bedarf abwarten),
+                    // bevor `write_wal_batch` auf einen Inline-Prezero zurückfällt.
+                    let write_end = ctx
+                        .seg_offset
+                        .saturating_add(u64::try_from(full_write.len()).unwrap_or(u64::MAX));
+                    ctx.poll_bg_prezero(write_end > ctx.preallocated_len).await;
+
                     let seg_path = ctx.seg_path.clone();
                     let vfs = ctx.io.clone();
                     let cached_file = ctx.seg_file.take();
                     let write_offset = ctx.seg_offset;
                     let do_sync = ctx.durability_mode == DurabilityMode::Synced;
+                    let sync_start_ns = ctx.clock.monotonic_nanos();
 
                     type WalIo = std::result::Result<
                         (Arc<dyn contextra_ports::VfsFile>, u64),
@@ -2010,9 +2218,16 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     if need_header {
                         ctx.header_written = true;
                     }
+                    if do_sync {
+                        let elapsed_us =
+                            ctx.clock.monotonic_nanos().saturating_sub(sync_start_ns) / 1_000;
+                        ctx.batch_policy.record_sync_us(elapsed_us);
+                    }
+                    ctx.io.write_stats().record_commit_payload(group_bytes);
                     ctx.seg_offset = working_offset;
                     ctx.prev_tag = working_tag;
                     ctx.frame_counter = working_counter;
+                    ctx.maybe_spawn_bg_prezero();
                     ctx.maybe_spawn_prewarm();
 
                     #[cfg(feature = "fault-injection")]
@@ -2967,5 +3182,76 @@ mod tests {
         assert!(matches!(fresh, CommitOutcome::Committed(_)), "{fresh:?}");
 
         handle.shutdown().await.unwrap();
+    }
+
+    #[test]
+    fn s05_adaptive_batch_policy_zero_for_p0_and_single_writer() {
+        let mut policy =
+            AdaptiveBatchPolicy::for_profile(contextra_types::DeploymentProfile::Standard);
+        policy.record_sync_us(2_000);
+        // Einzelschreiber und P0 bekommen strikt 0 µs Wartezeit (D-208 §4.5).
+        assert_eq!(policy.delay_us(1, false), 0);
+        assert_eq!(policy.delay_us(4, true), 0);
+        // Ab min_siblings = 2 greift die EWMA-gedeckelte Wartezeit (<= 300 µs).
+        let delay = policy.delay_us(2, false);
+        assert!(delay > 0 && delay <= 300, "unexpected delay: {delay}");
+
+        let mut micro = AdaptiveBatchPolicy::for_profile(contextra_types::DeploymentProfile::Micro);
+        micro.record_sync_us(8_000);
+        assert_eq!(micro.delay_us(1, false), 0);
+        assert_eq!(micro.delay_us(8, true), 0);
+        let micro_delay = micro.delay_us(3, false);
+        assert!(
+            micro_delay > 300 && micro_delay <= 1_500,
+            "unexpected micro delay: {micro_delay}"
+        );
+    }
+
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[tokio::test]
+    async fn s05_bg_prezero_and_wa_stats_steady_state() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cfg = crate::lsm::LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..crate::lsm::LsmConfig::default()
+        };
+        let store = crate::lsm::LsmStorage::open(cfg).await.unwrap();
+
+        // Schreibe > 2,2 MiB Nutzlast in 64-KiB-Commits (überschreitet zweimal die 1-MiB-Grenze).
+        let payload = bytes::Bytes::from(vec![0x5Au8; 64 * 1024]);
+        let mut steady_inline_before = 0u64;
+        for i in 0..38u32 {
+            let outcome = store
+                .submit_commit(CommitRequest::SubmitBatch {
+                    ops: vec![StagedOp::KvPut {
+                        key: bytes::Bytes::from(format!("wa-k-{i:04}")),
+                        value: payload.clone(),
+                    }],
+                })
+                .await;
+            assert!(
+                matches!(outcome, CommitOutcome::Committed(_)),
+                "{outcome:?}"
+            );
+            if i == 1 {
+                // Nach der initialen 1-MiB-Segmentanlage muss der Dauerbetrieb ohne Inline-Prezero laufen.
+                steady_inline_before = store.io_write_stats().wal_inline_prezero_total;
+            }
+            // Kurzer Yield, damit der Hintergrund-Prezero-Task bei 50 % Füllung fertig wird.
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+
+        let stats = store.io_write_stats();
+        assert_eq!(
+            stats.wal_inline_prezero_total, steady_inline_before,
+            "S-05: Dauerbetrieb darf keinen Inline-Prezero auf dem Commit-Pfad auslösen (vorher={steady_inline_before}, nachher={})",
+            stats.wal_inline_prezero_total
+        );
+        assert!(stats.wal_bytes > 2 * 1024 * 1024);
+        assert!(stats.commit_payload_bytes > 2 * 1024 * 1024);
+        assert!(stats.sync_data_total > 0);
+        assert!(stats.write_amplification() > 0.0);
+
+        store.close().await.unwrap();
     }
 }

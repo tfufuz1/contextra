@@ -297,14 +297,24 @@ impl PendingDelete {
         !self.state.lock().await.entries.is_empty()
     }
 
+    /// Anzahl der Pfade, die noch in der Liste stehen, also physisch oder per `sync_dir` nicht
+    /// bestätigt entfernt sind (`E-02`).
+    pub async fn count_outstanding(&self, paths: &[PathBuf]) -> usize {
+        let st = self.state.lock().await;
+        paths
+            .iter()
+            .filter(|p| {
+                p.strip_prefix(&self.data_dir)
+                    .is_ok_and(|r| st.entries.contains(r.to_string_lossy().as_ref()))
+            })
+            .count()
+    }
+
     /// Ob einer der Pfade noch in der Liste steht, also physisch oder per `sync_dir` nicht
     /// bestätigt entfernt ist.
+    #[cfg(test)]
     pub async fn any_outstanding(&self, paths: &[PathBuf]) -> bool {
-        let st = self.state.lock().await;
-        paths.iter().any(|p| {
-            p.strip_prefix(&self.data_dir)
-                .is_ok_and(|r| st.entries.contains(r.to_string_lossy().as_ref()))
-        })
+        self.count_outstanding(paths).await > 0
     }
 
     /// Versucht, alle aktuell in der Liste stehenden Dateien physisch zu entfernen.

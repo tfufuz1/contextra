@@ -236,13 +236,13 @@ Alles Folgende beschreibt den **alten Kern** (Format 8) und entfällt mit `B-537
 - **Werkzeuge fehlen (`B-528`):** `lazyfs` und `replay-log` auf diesem Host nicht installiert; echte LazyFS-/`dm-log-writes`-Läufe ungeprüft.
 - **Messungen offen:** `B-542` Miri SB/TB `< 180 s` (`bench_verify --suite miri`), `B-546` Hardware-Entscheidung `EXP-3`/`M5`, `B-539` / `B-40` (AB-1…AB-6, `p6_full_*`, 20×-Wiederholung, 1-h-Fuzzer, ASan/TSan über alle 13 Store-Targets, `10 × 100.000` Dokumente, Hardware-WA `EXP-1`/`EXP-2`).
 - **Kleine Aufräumreste:** 2 `unused_imports`-Warnings in `src/io_seam.rs:12-13` unter `cfg(contextra_loom)`; `B-55c`-Reste oben (`stop`-Signal, `seal()`-Lock über I/O, `quarantine_first_seen`-BootClock, produktiver Aufrufer für `is_replaced_sync_open`).
-- **Fremd-Crates:** `B-55d` (Worker-Start) und `B-716` (Batch-Replay) in `contextra-engine`; `KvCursor`-Umstellung (`B-549`); profilabhängiger Builder (`erase_reserve_bytes`) in `contextra`.
+- **Fremd-Crates:** `KvCursor`-Umstellung (`B-549`); profilabhängiger Builder (`erase_reserve_bytes`) in `contextra`. (`B-55d` Worker-Start in `30d1110f2`/`d814be080` und `B-716` Batch-Replay in `ef5dba60b`/`d814be080` sind in `contextra-engine` umgesetzt.)
 - **Hinweis `D-207` §1.5:** Zusätzlich zu den 2 früher geschlossenen `B-511`-Wegen wurden 3 weitere strukturelle Defektmechanismen im Zusammenspiel Manifest/SSTable/`CSG2`/`pending-delete.list` bestätigt und behoben (`9b94d7ec8`). Die Entscheidung Härten vs. Neubau trifft allein `B-539`.
 
 ## Übergabe WP-04 (Nachtmessung)
 
 - **WP-04a erledigt:** `e2e_3_kill_during_bulk_ingest` killt erst nach physisch geschriebenem `MFW5_FRAME_SYNC` (Offset 24 einer `wal_*`-Datei). Offen: 5/5-Wiederholung unter Last, nur 1/1 gemessen.
 - **WP-04b offen, nachts messen:** `python3 tools/bench/bench_verify.py --only store --suites asan,tsan` (alle 13 Store-Targets). Beim 9-Minuten-Limit ohne Ergebnis abgebrochen. Ein echter Befund wird P0 mit rotem Reproduzierer.
-- **Grün gemessen:** `registration_gate` (pub_fns 114 von 115), `kernel_ulp_randlaengen`, `contextra-adapt --all-features`, `r1_measure_smoke`, `ps_speicher_alloc`, `csr_traversal_bench -- --test`, `cargo fuzz list`.
+- **Grün gemessen (historischer Stand vor Archivierung `archive/graph-adapt-checkpoint-20261221`):** `registration_gate` (pub_fns 114 von 115), `kernel_ulp_randlaengen`, `r1_measure_smoke`, `ps_speicher_alloc`, `cargo fuzz list`.
 - **Lint-Befund behoben:** `tests/core/tmpfs_klasse.rs` ohne `.ok()` (Fehler beim Anlegen des Tempdirs werden gemeldet). Kompilierprobe stand aus: Fremdänderung in `src/lsm/engine.rs:241` (E0107) brach den Build; danach `gate lint` und `cargo test -p contextra-store --test core tmpfs` wiederholen.
 - **Übergabe B-R2-2 (Strang B → Strang A):** Für den Engine-Test von `B-55d` fehlt ein Testzugang auf `LsmStorage`, um eine `pending-delete`-Löschung mit injiziertem `sync_dir`-Fehler zu erzeugen und den Fehler wieder aufzuheben (`erasure` ist `pub(super)`, `open_with_applier` verdrahtet `RealFs` fest). Bitte unter `#[cfg(feature = "fault-injection")]` oder per `CrashVfs`-Einstieg bereitstellen.

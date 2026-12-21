@@ -529,6 +529,12 @@ fn tst_types_09_erasure_error_kind_exhaustive() {
             )),
             LayerErrorKind::Retryable,
         ),
+        (
+            ErasureError::PendingUnlink {
+                outstanding_files: 2,
+            },
+            LayerErrorKind::Retryable,
+        ),
     ];
 
     for (err, expected_kind) in all_variants {
@@ -537,6 +543,14 @@ fn tst_types_09_erasure_error_kind_exhaustive() {
         let msg = ctx_err.to_string();
         assert!(!msg.contains('/'), "PII/Pfad-Leak in Fehlertext: {msg}");
     }
+    let pending: ContextraError = ErasureError::PendingUnlink {
+        outstanding_files: 3,
+    }
+    .into();
+    assert!(
+        matches!(pending, ContextraError::Conflict(_)),
+        "PendingUnlink muss Conflict statt Storage sein: {pending:?}"
+    );
 }
 
 /// TST-TYPES-10: `ErasureId::from_u128(x).as_u128() == x`; `Display` 32 Zeichen; `Debug` <= 4 Byte.

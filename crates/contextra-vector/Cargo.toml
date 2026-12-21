@@ -61,6 +61,10 @@ name = "hnsw_bench"
 harness = false
 
 [[bench]]
+name = "hnsw_insert_bench"
+harness = false
+
+[[bench]]
 name = "distance_nan_impact_bench"
 harness = false
 
