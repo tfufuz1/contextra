@@ -408,7 +408,13 @@ async fn run_differential_with_config(
             }
             // Nur der Prüfling startet neu: `redb` ist das Referenzmodell, sein Neustart prüft
             // nichts am Store und kostete im Debug-Build 45–215 ms je Restart (180-s-Timeout).
+            // Vor dem Reopen explizit `close().await` rufen (`B-525`), damit alle Hintergrund-Tasks
+            // beendet sind und die exklusive Verzeichnissperre synchron freigegeben wird.
             Op::Restart => {
+                storage
+                    .close()
+                    .await
+                    .map_err(|e| TestCaseError::fail(e.to_string()))?;
                 drop(storage);
                 storage = LsmStorage::new(lsm_config.clone())
                     .await
@@ -425,6 +431,10 @@ async fn run_differential_with_config(
     }
 
     assert_full_state_match(&storage, &redb_db, "End of sequence").await?;
+    storage
+        .close()
+        .await
+        .map_err(|e| TestCaseError::fail(e.to_string()))?;
     Ok(())
 }
 
@@ -664,7 +674,13 @@ async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
             }
             // Nur der Prüfling startet neu: `redb` ist das Referenzmodell, sein Neustart prüft
             // nichts am Store und kostete im Debug-Build 45–215 ms je Restart (180-s-Timeout).
+            // Vor dem Reopen explizit `close().await` rufen (`B-525`), damit alle Hintergrund-Tasks
+            // beendet sind und die exklusive Verzeichnissperre synchron freigegeben wird.
             Op::Restart => {
+                storage
+                    .close()
+                    .await
+                    .map_err(|e| TestCaseError::fail(e.to_string()))?;
                 drop(storage);
                 storage = LsmStorage::new(lsm_config.clone())
                     .await
@@ -681,6 +697,10 @@ async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
     }
 
     assert_full_state_match(&storage, &redb_db, "End of large sequence").await?;
+    storage
+        .close()
+        .await
+        .map_err(|e| TestCaseError::fail(e.to_string()))?;
     Ok(())
 }
 

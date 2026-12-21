@@ -725,6 +725,10 @@ impl LsmStorage {
             sync_dir_failed_total,
             ..OpenReport::default()
         };
+        let _t_open_0 = std::time::Instant::now();
+        let mut _t_before_replay = std::time::Duration::ZERO;
+        let mut _t_after_replay = std::time::Duration::ZERO;
+        let mut _t_after_spawn = std::time::Duration::ZERO;
         let mut replay_memtable = MemTable::new();
         let segment_counter = Arc::new(AtomicU64::new(0));
         let snapshot_registry = Arc::new(SnapshotRegistry::with_clock(Arc::clone(&clock_arc)));
@@ -794,6 +798,7 @@ impl LsmStorage {
             None => CommitSeq::ZERO,
         };
 
+        _t_before_replay = _t_open_0.elapsed();
         for (seg_id, seg_path) in &wal_segments {
             if *seg_id < min_replay_seg_id {
                 continue;
@@ -1027,6 +1032,7 @@ impl LsmStorage {
             ));
         }
 
+        _t_after_replay = _t_open_0.elapsed();
         // I-12: Replay-Ende unter retired_hwm_seq ist immer fail-stop (`WalTruncationDetected`).
         if let Some(cp) = wal_checkpoint_v5 {
             if highest_seq < cp.retired_hwm_seq {
@@ -1275,6 +1281,11 @@ impl LsmStorage {
             use_mmap: config.use_mmap,
         };
         erasure.attach_deps(store_deps.clone());
+        _t_after_spawn = _t_open_0.elapsed();
+        eprintln!(
+            "OPEN_PROFILE: before_replay={:?} after_replay={:?} after_spawn={:?}",
+            _t_before_replay, _t_after_replay, _t_after_spawn
+        );
         if derived_rebuild_needed {
             health.set_derived_rebuild_needed(true);
         }

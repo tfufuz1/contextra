@@ -1390,6 +1390,20 @@ def untune(ctx: Ctx) -> None:
     ctx.tuned = []
 
 
+def probe_rustc_vv(cwd: Optional[Path] = None, toolchain: Optional[str] = None, timeout: int = 30) -> str:
+    """Liest `rustc -vV` fuer die Standard- oder eine benannte Toolchain ohne Absturz."""
+    cmd = ["rustc", f"+{toolchain}", "-vV"] if toolchain else ["rustc", "-vV"]
+    try:
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    except (subprocess.SubprocessError, OSError) as exc:
+        return f"nicht verfuegbar ({exc})"
+    if p.returncode == 0 and p.stdout.strip():
+        return p.stdout.strip()
+    detail = (p.stderr or p.stdout).strip().splitlines()
+    msg = detail[0][:160] if detail else f"exit {p.returncode}"
+    return f"nicht verfuegbar ({msg})"
+
+
 def collect_meta(ctx: Ctx, start: dt.datetime) -> dict:
     r = ctx.root
     mem = re.search(r"MemTotal:\s+(\d+)", read(Path("/proc/meminfo")))
@@ -1400,7 +1414,10 @@ def collect_meta(ctx: Ctx, start: dt.datetime) -> dict:
                 dirty=bool(sh("git status --porcelain -- . ':(exclude)evidence'", r)),
                 host=f"{platform.platform()} | {ctx.ncpu} CPUs | {int(mem.group(1)) // 1024 // 1024 if mem else '?'} GiB RAM",
                 cpu=sh("lscpu 2>/dev/null | grep 'Model name' | head -1 | cut -d: -f2").strip() or platform.processor(),
-                rustc=sh("rustc -V", r), start=start.isoformat(timespec="seconds"), duration_min=0.0,
+                rustc=sh("rustc -V", r),
+                rustc_stable_vv=probe_rustc_vv(r),
+                rustc_nightly_vv=probe_rustc_vv(r, ctx.nightly),
+                start=start.isoformat(timespec="seconds"), duration_min=0.0,
                 argv=" ".join(sys.argv), lock_sha256=lock_hash)
 
 
@@ -1408,6 +1425,8 @@ def write_env(ctx: Ctx) -> None:
     m, O = ctx.meta, ctx.outdir
     gov = sh("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null") or "n/a"
     ml = resource.getrlimit(resource.RLIMIT_MEMLOCK) if resource is not None else None
+    stable_vv = m.get("rustc_stable_vv") or probe_rustc_vv(ctx.root)
+    nightly_vv = m.get("rustc_nightly_vv") or probe_rustc_vv(ctx.root, ctx.nightly)
     L = [f"commit: {m.get('commit')} ({m.get('commit_date')}) branch {m.get('branch')}",
          f"dirty: {m.get('dirty')}", f"Cargo.lock sha256: {m.get('lock_sha256') or 'FEHLT'}",
          f"host: {m.get('host')}", f"cpu: {m.get('cpu')}", f"rustc: {m.get('rustc')}",
@@ -1420,7 +1439,12 @@ def write_env(ctx: Ctx) -> None:
          f"target_dir: {ctx.target_dir}", f"mount_target_dir: {json.dumps(mount_info(ctx.target_dir))}",
          f"fsync_probe: {json.dumps(ctx.fsync)}",
          f"durability_valid: {ctx.durability_valid}", f"env_verstoesse: {ctx.env_invalid}",
-         f"native: {ctx.args.native}", f"argv: {m.get('argv')}"]
+         f"native: {ctx.args.native}", f"argv: {m.get('argv')}",
+         "",
+         "--- rustc -vV (stable/default) ---",
+         stable_vv,
+         f"--- rustc -vV ({ctx.nightly}) ---",
+         nightly_vv]
     write_atomic(O / "env.txt", sanitize_paths("\n".join(L) + "\n", ctx.root))
 
 

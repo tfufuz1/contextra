@@ -327,6 +327,15 @@ async fn crash_open_10k_frames_unter_500ms() {
     .expect("reopen");
     let elapsed = t0.elapsed();
     let rep = storage.open_report();
+    eprintln!(
+        "CRASH_OPEN_10K: elapsed={:?} frames={} batches={} decode_ms={:.2} torn={} replaced={}",
+        elapsed,
+        rep.frames_replayed,
+        rep.batches_replayed,
+        rep.decode_elapsed_ns as f64 / 1_000_000.0,
+        rep.wal_torn_tail_total,
+        rep.replaced_sync_open_total,
+    );
     assert_eq!(rep.frames_replayed, total);
     assert_eq!(
         rep.batches_replayed,
