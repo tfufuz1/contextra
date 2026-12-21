@@ -95,6 +95,39 @@ fn bench_vector_index(c: &mut Criterion) {
         })
     });
 
+    // V-04: reiner SQ8-Scan ohne f32-Rescoring über zusammenhängenden `n × DIM`-Puffer.
+    let sq8_buf: Vec<u8> = (0..n.saturating_mul(DIM))
+        .map(|i| (i % 251) as u8)
+        .collect();
+    let mut q_u8 = vec![0u8; DIM];
+    group.bench_function(BenchmarkId::new("flat_sq8_scan_only", n), |b| {
+        b.iter(|| {
+            qi = (qi + 1) % queries.len();
+            let q = &queries[qi];
+            for (dst, &x) in q_u8.iter_mut().zip(q.iter()) {
+                *dst = ((x + 1.0) * 127.5).clamp(0.0, 255.0) as u8;
+            }
+            let mut sum = 0u32;
+            let mut dots = [0u32; 4];
+            let mut off = 0usize;
+            let stride4 = DIM * 4;
+            while off + stride4 <= sq8_buf.len() {
+                let c0 = &sq8_buf[off..off + DIM];
+                let c1 = &sq8_buf[off + DIM..off + DIM * 2];
+                let c2 = &sq8_buf[off + DIM * 2..off + DIM * 3];
+                let c3 = &sq8_buf[off + DIM * 3..off + stride4];
+                let _ = contextra_simd::batch_dot_u8_u8_x4(&q_u8, [c0, c1, c2, c3], &mut dots);
+                sum = sum
+                    .wrapping_add(dots[0])
+                    .wrapping_add(dots[1])
+                    .wrapping_add(dots[2])
+                    .wrapping_add(dots[3]);
+                off += stride4;
+            }
+            black_box(sum);
+        })
+    });
+
     // B-360: echter exakter f32-Flat-Scan über rohe Vektoren (kein SQ8), Top-10 per Selektion.
     let raw_f32 = unit_vectors(n, 7);
     let mut dists: Vec<(f32, u32)> = Vec::with_capacity(n);
@@ -118,25 +151,27 @@ fn bench_vector_index(c: &mut Criterion) {
         })
     });
 
-    let hnsw = build(n, 1_000, true);
-    group.bench_function(BenchmarkId::new("hnsw_ef64_k10", n), |b| {
-        b.iter(|| {
-            qi = (qi + 1) % queries.len();
-            black_box(
-                hnsw.search(&SearchRequest::new(&queries[qi], 10, &all).with_ef(64))
-                    .expect("s"),
-            )
-        })
-    });
-    group.bench_function(BenchmarkId::new("filtered_1pct_k10", n), |b| {
-        b.iter(|| {
-            qi = (qi + 1) % queries.len();
-            black_box(
-                hnsw.search(&SearchRequest::new(&queries[qi], 10, &one_pct).with_ef(64))
-                    .expect("s"),
-            )
-        })
-    });
+    if std::env::var("CONTEXTRA_BENCH_FLAT_ONLY").ok().as_deref() != Some("1") {
+        let hnsw = build(n, 1_000, true);
+        group.bench_function(BenchmarkId::new("hnsw_ef64_k10", n), |b| {
+            b.iter(|| {
+                qi = (qi + 1) % queries.len();
+                black_box(
+                    hnsw.search(&SearchRequest::new(&queries[qi], 10, &all).with_ef(64))
+                        .expect("s"),
+                )
+            })
+        });
+        group.bench_function(BenchmarkId::new("filtered_1pct_k10", n), |b| {
+            b.iter(|| {
+                qi = (qi + 1) % queries.len();
+                black_box(
+                    hnsw.search(&SearchRequest::new(&queries[qi], 10, &one_pct).with_ef(64))
+                        .expect("s"),
+                )
+            })
+        });
+    }
     group.finish();
 }
 

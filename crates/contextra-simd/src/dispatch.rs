@@ -93,6 +93,10 @@ pub(crate) struct KernelSelection {
 }
 
 type EuclideanSqF32U8Fn = unsafe fn(&[f32], &[u8], &[f32], &[f32]) -> f32;
+type CosinePartsF32U8ScaledFn =
+    unsafe fn(&[f32], &[u8], &[f32], &[f32]) -> CosineSimilarityPartsF32U8;
+type CosinePartsU8U8ScaledFn =
+    unsafe fn(&[u8], &[u8], &[f32], &[f32]) -> CosineSimilarityPartsF32U8;
 
 /// Einmalig initialisierte Funktionszeiger-Tabelle für branch-freien SIMD-Dispatch (WP-14).
 #[derive(Clone, Copy)]
@@ -108,7 +112,10 @@ pub struct KernelTable {
     pub euclidean_sq_u8: unsafe fn(&[u8], &[u8]) -> u32,
     pub cosine_parts_u8: unsafe fn(&[u8], &[u8]) -> CosineSimilarityPartsU8,
     pub batch_dot_u8_i8_x4: unsafe fn(&[i8], [&[u8]; 4], &mut [i32; 4]),
+    pub batch_dot_u8_u8_x4: unsafe fn(&[u8], [&[u8]; 4], &mut [u32; 4]),
     pub euclidean_sq_f32_u8: EuclideanSqF32U8Fn,
+    pub cosine_parts_f32_u8_scaled: CosinePartsF32U8ScaledFn,
+    pub cosine_parts_u8_u8_scaled: CosinePartsU8U8ScaledFn,
 }
 
 impl KernelTable {
@@ -131,7 +138,10 @@ impl KernelTable {
             euclidean_sq_u8: scalar::euclidean_distance_sq_u8_scalar,
             cosine_parts_u8: scalar::cosine_similarity_parts_u8_scalar,
             batch_dot_u8_i8_x4: scalar::batch_dot_u8_i8_x4_scalar,
+            batch_dot_u8_u8_x4: scalar::batch_dot_u8_u8_x4_scalar,
             euclidean_sq_f32_u8: scalar::euclidean_distance_sq_f32_u8,
+            cosine_parts_f32_u8_scaled: scalar::cosine_parts_f32_u8_scaled_scalar,
+            cosine_parts_u8_u8_scaled: scalar::cosine_parts_u8_u8_scaled_scalar,
         }
     }
 
@@ -165,7 +175,10 @@ impl KernelTable {
                 table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
                 table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
                 table.batch_dot_u8_i8_x4 = avx2::batch_dot_u8_i8_x4_avx2;
+                table.batch_dot_u8_u8_x4 = avx2::batch_dot_u8_u8_x4_avx2;
                 table.euclidean_sq_f32_u8 = avx2::euclidean_distance_sq_f32_u8_avx2;
+                table.cosine_parts_f32_u8_scaled = avx2::cosine_parts_f32_u8_scaled_avx2;
+                table.cosine_parts_u8_u8_scaled = avx2::cosine_parts_u8_u8_scaled_avx2;
                 Ok(table)
             }
             #[cfg(all(target_arch = "x86_64", feature = "simd-avx512"))]
@@ -480,6 +493,57 @@ impl Dispatcher {
         Ok(())
     }
 
+    /// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × u8 -> u32` (V-04).
+    #[inline]
+    pub fn batch_dot_u8_u8_x4(
+        &self,
+        query_u8: &[u8],
+        vecs_u8: [&[u8]; 4],
+        out_u32: &mut [u32; 4],
+    ) -> Result<()> {
+        let qlen = query_u8.len();
+        for v in vecs_u8 {
+            if v.len() != qlen {
+                return Err(SimdError::DimensionMismatch {
+                    left: qlen,
+                    right: v.len(),
+                });
+            }
+        }
+        let table = self.resolve_table()?;
+        // SAFETY: Alle fünf Slices haben identische Länge; `KernelTable` hält nur geprüfte Kernel.
+        unsafe { (table.batch_dot_u8_u8_x4)(query_u8, vecs_u8, out_u32) };
+        Ok(())
+    }
+
+    /// Vektorisierte Kosinus-Komponenten (`f32` vs. pro-Dimension dequantisierte `u8`, V-04).
+    #[inline]
+    pub fn cosine_parts_f32_u8_scaled(
+        &self,
+        query: &[f32],
+        code: &[u8],
+        inv_scales: &[f32],
+        mins: &[f32],
+    ) -> Result<CosineSimilarityPartsF32U8> {
+        let table = self.resolve_table()?;
+        // SAFETY: `KernelTable` hält nur geprüfte Kernel; Kernel beschränken sich auf `min`-Länge.
+        Ok(unsafe { (table.cosine_parts_f32_u8_scaled)(query, code, inv_scales, mins) })
+    }
+
+    /// Vektorisierte Kosinus-Komponenten zwischen zwei pro-Dimension dequantisierten `u8`-Codes (V-04).
+    #[inline]
+    pub fn cosine_parts_u8_u8_scaled(
+        &self,
+        a: &[u8],
+        b: &[u8],
+        inv_scales: &[f32],
+        mins: &[f32],
+    ) -> Result<CosineSimilarityPartsF32U8> {
+        let table = self.resolve_table()?;
+        // SAFETY: `KernelTable` hält nur geprüfte Kernel; Kernel beschränken sich auf `min`-Länge.
+        Ok(unsafe { (table.cosine_parts_u8_u8_scaled)(a, b, inv_scales, mins) })
+    }
+
     /// Vektorisierte quadrierte euklidische Distanz `f32` vs. SQ8-dequantisierte `u8` (B-252).
     #[inline]
     pub fn euclidean_distance_sq_f32_u8(
@@ -581,6 +645,92 @@ pub fn euclidean_distance_sq_f32_u8(a: &[f32], b: &[u8], alphas: &[f32], mins: &
     Dispatcher::auto()
         .euclidean_distance_sq_f32_u8(a, b, alphas, mins)
         .unwrap_or_else(|_| scalar::euclidean_distance_sq_f32_u8(a, b, alphas, mins))
+}
+
+/// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × u8 -> u32` mit Laufzeit-Dispatch (V-04).
+///
+/// Garantiert bitgleiche `u32`-Ergebnisse über AVX2 und Scalar ohne `i16`-Sättigung.
+#[inline]
+pub fn batch_dot_u8_u8_x4(
+    query_u8: &[u8],
+    vecs_u8: [&[u8]; 4],
+    out_u32: &mut [u32; 4],
+) -> Result<()> {
+    #[cfg(test)]
+    if let Some(forced) = get_dispatch_override() {
+        return Dispatcher::new(forced).batch_dot_u8_u8_x4(query_u8, vecs_u8, out_u32);
+    }
+    #[cfg(feature = "std")]
+    {
+        let qlen = query_u8.len();
+        for v in vecs_u8 {
+            if v.len() != qlen {
+                return Err(SimdError::DimensionMismatch {
+                    left: qlen,
+                    right: v.len(),
+                });
+            }
+        }
+        // SAFETY: Alle fünf Slices haben gleiche Länge; `kernel_table()` prüft CPU-Features bei Init.
+        unsafe { (kernel_table().batch_dot_u8_u8_x4)(query_u8, vecs_u8, out_u32) };
+        Ok(())
+    }
+    #[cfg(not(feature = "std"))]
+    Dispatcher::auto().batch_dot_u8_u8_x4(query_u8, vecs_u8, out_u32)
+}
+
+/// Vektorisierte Kosinus-Komponenten (`f32` vs. pro-Dimension dequantisierte `u8`, V-04).
+#[inline]
+pub fn cosine_parts_f32_u8_scaled(
+    query: &[f32],
+    code: &[u8],
+    inv_scales: &[f32],
+    mins: &[f32],
+) -> CosineSimilarityPartsF32U8 {
+    #[cfg(test)]
+    if let Some(forced) = get_dispatch_override() {
+        return Dispatcher::new(forced)
+            .cosine_parts_f32_u8_scaled(query, code, inv_scales, mins)
+            .unwrap_or_else(|_| {
+                scalar::cosine_parts_f32_u8_scaled_scalar(query, code, inv_scales, mins)
+            });
+    }
+    #[cfg(feature = "std")]
+    {
+        // SAFETY: `kernel_table()` prüft CPU-Features bei Init; Kernel beschränken sich auf `min`-Länge.
+        unsafe { (kernel_table().cosine_parts_f32_u8_scaled)(query, code, inv_scales, mins) }
+    }
+    #[cfg(not(feature = "std"))]
+    Dispatcher::auto()
+        .cosine_parts_f32_u8_scaled(query, code, inv_scales, mins)
+        .unwrap_or_else(|_| {
+            scalar::cosine_parts_f32_u8_scaled_scalar(query, code, inv_scales, mins)
+        })
+}
+
+/// Vektorisierte Kosinus-Komponenten zwischen zwei pro-Dimension dequantisierten `u8`-Codes (V-04).
+#[inline]
+pub fn cosine_parts_u8_u8_scaled(
+    a: &[u8],
+    b: &[u8],
+    inv_scales: &[f32],
+    mins: &[f32],
+) -> CosineSimilarityPartsF32U8 {
+    #[cfg(test)]
+    if let Some(forced) = get_dispatch_override() {
+        return Dispatcher::new(forced)
+            .cosine_parts_u8_u8_scaled(a, b, inv_scales, mins)
+            .unwrap_or_else(|_| scalar::cosine_parts_u8_u8_scaled_scalar(a, b, inv_scales, mins));
+    }
+    #[cfg(feature = "std")]
+    {
+        // SAFETY: `kernel_table()` prüft CPU-Features bei Init; Kernel beschränken sich auf `min`-Länge.
+        unsafe { (kernel_table().cosine_parts_u8_u8_scaled)(a, b, inv_scales, mins) }
+    }
+    #[cfg(not(feature = "std"))]
+    Dispatcher::auto()
+        .cosine_parts_u8_u8_scaled(a, b, inv_scales, mins)
+        .unwrap_or_else(|_| scalar::cosine_parts_u8_u8_scaled_scalar(a, b, inv_scales, mins))
 }
 
 // ANCHOR[contextra-simd:DISP-COSINE-F32]

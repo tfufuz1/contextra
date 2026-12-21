@@ -246,3 +246,32 @@ Alles Folgende beschreibt den **alten Kern** (Format 8) und entfällt mit `B-537
 - **Grün gemessen (historischer Stand vor Archivierung `archive/graph-adapt-checkpoint-20261221`):** `registration_gate` (pub_fns 114 von 115), `kernel_ulp_randlaengen`, `r1_measure_smoke`, `ps_speicher_alloc`, `cargo fuzz list`.
 - **Lint-Befund behoben:** `tests/core/tmpfs_klasse.rs` ohne `.ok()` (Fehler beim Anlegen des Tempdirs werden gemeldet). Kompilierprobe stand aus: Fremdänderung in `src/lsm/engine.rs:241` (E0107) brach den Build; danach `gate lint` und `cargo test -p contextra-store --test core tmpfs` wiederholen.
 - **Übergabe B-R2-2 (Strang B → Strang A):** Für den Engine-Test von `B-55d` fehlt ein Testzugang auf `LsmStorage`, um eine `pending-delete`-Löschung mit injiziertem `sync_dir`-Fehler zu erzeugen und den Fehler wieder aufzuheben (`erasure` ist `pub(super)`, `open_with_applier` verdrahtet `RealFs` fest). Bitte unter `#[cfg(feature = "fault-injection")]` oder per `CrashVfs`-Einstieg bereitstellen.
+
+## Protokoll Principal-Review S-01 / S-05 / S-07 (2026-12-21, lokal im Arbeitsbaum, nicht committet)
+
+**Umgesetzt in `crates/contextra-store/` (strikt disjunkt zu `erasure/pending.rs`, `erasure/purge_segments.rs`, `contextra-engine`, `contextra-vector`, `contextra-types`):**
+- **S-01 (`B-511`, Fail-soft, `orphan/`-Inventur):**
+  - `FileLedger` (`src/file_ledger.rs`, nur `cfg(any(test, feature = "test-hooks"))`) prüft `INV-MANIFEST-FILES`: nach jedem `Manifest::append_batch` (SSTables vorhanden, `CSG2` gegen `csg2::check_segment_ref`) und vor jedem `StoreIo::remove_file`.
+  - Fail-soft für abgeleitete `CSG2`-Segmente in `src/lsm/recovery.rs`: fehlende/defekte Segmente lassen `open()` nicht mehr scheitern, Kette wird bereinigt, `OpenReport::derived_segments_degraded_total` gezählt und `LsmStorage::derived_rebuild_needed()` gesetzt. SSTable/WAL/Manifest bleiben fail-closed.
+  - Konservative `orphan/`-Inventur: unbekannte abgeleitete Dateien werden nach `orphan/g{gen:020}-{name}` verschoben (`orphan_derived_quarantined`), in `quarantine_has_blockers()`/`discard_quarantine()` (`src/erasure/mod.rs`) mitgezählt und erst nach zwei weiteren sauberen Öffnungen entfernt (`orphan_derived_deleted`).
+  - Portables `sync_dir(staging)` nach Rename in `src/lsm/ops/segment_merge.rs`.
+- **S-05 (WAL-Schreibpfad):**
+  - Prozessinterne WA-Zähler `IoWriteStats` in `src/io_seam.rs` (`LsmStorage::io_write_stats()`), Kategorien: `wal`, `sst_flush`, `csg2_flush`, `csg2_merge`, `manifest`, `erase`, `journal`, `staging`, `commit_payload_bytes`, `sync_data_total`, `sync_all_total`, `sync_dir_total`, `wal_inline_prezero_total`.
+  - Hintergrund-Vornullung ab 50 % Füllung (`maybe_spawn_bg_prezero`, `poll_bg_prezero`) in `src/lsm/actor.rs`.
+  - `AdaptiveBatchPolicy` (`D-208 §4.5`) in `src/lsm/actor.rs`: EWMA der Sync-Zeit, `max_delay_us = 300` (Edge/Standard) / `1_500` (Micro), `min_siblings = 2`, `0 µs` für P0 und Einzelschreiber.
+- **S-07 (Nebenläufigkeit & Lock-Inventar):**
+  - `LOCK_INVENTORY` in `src/lsm/lock_order.rs` (prüft alle 10 Ränge und verbietet `.await`/Datei-I/O unter synchronen Locks).
+  - Deterministische Crash-/Reopen-Simulation in `src/lsm/tests/sim_tests.rs` (`current_thread`, `start_paused = true`, `CrashVfs`, `SimClock`, `FileLedger`, Positivkontrolle `R-12`, 10k-Seed-Nachtlauf als `#[ignore]`).
+
+**Verifiziert (grün):**
+- `cargo clippy -p contextra-store --lib --locked -- -D warnings` (13,83 s)
+- Zero-Panic `clippy --lib --locked -- -F ...` (20,82 s) sowie `--features test-hooks` (13,69 s)
+- `cargo test -p contextra-store --locked --lib segment_merge`: **12/12**
+- `cargo test -p contextra-store --locked --lib s05_`: **2/2**
+- `cargo test -p contextra-store --locked --lib s07_`: **3/3** (1 ignored: 10k-Nachtlauf)
+
+**Offen / Ungeprüft:**
+- **Übergabe `contextra-engine` (Annahme `[A]` aus S-01):** `load_records` liest `visible` aus `view.vis` (aus `restore()`); bei `open_report.derived_segments_degraded_total > 0` und bereits gekürzter WAL braucht die Engine einen Nachzug-Pfad aus dem KV-Bestand.
+- **S-04:** wird vom parallelen Agenten in `erasure/pending.rs` und `erasure/purge_segments.rs` umgesetzt.
+- **Gates/Messungen:** `AB-4` (10 × 100k im Release-Binary), `EXP-1` Blockgeräte-WA (NVMe SMART / eMMC `EXT_CSD`), `AB-2` (ASan/TSan über alle 13 Store-Targets), `s07_deterministic_sim_10k_seeds_nightly`.
+- **Git:** Commit steht noch aus (`.git/index.lock` in der Sandbox read-only).

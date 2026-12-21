@@ -108,10 +108,45 @@ impl Query {
     }
 }
 
+/// Berechnet die Grobdistanz aus dem bereits berechneten `u8×u8`-Skalarprodukt `dc` (infallible, V-04).
+#[inline]
+fn sq8_distance_from_dot(
+    km: contextra_simd::KernelMetric,
+    q: &Query,
+    q_norm: f32,
+    x: Sq8Params,
+    dc: u32,
+) -> f32 {
+    let qp = q.params;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "Grobdistanz, Rundung im f32-Fehlerbudget"
+    )]
+    let dc_f = dc as f32;
+    let dot = q.n * qp.lo * x.lo
+        + qp.lo * x.step * x.csum
+        + qp.step * x.lo * qp.csum
+        + qp.step * x.step * dc_f;
+    match km {
+        contextra_simd::KernelMetric::Euclidean => q.norm_sq - 2.0 * dot + x.norm_sq,
+        contextra_simd::KernelMetric::DotProduct => -dot,
+        contextra_simd::KernelMetric::Cosine => {
+            // Getrennte Wurzeln: das Produkt zweier Normquadrate läuft in `f32` über.
+            let denom = q_norm * x.norm_sq.sqrt();
+            if denom <= f32::EPSILON {
+                1.0
+            } else {
+                1.0 - dot / denom
+            }
+        }
+    }
+}
+
 /// Grobdistanz zwischen quantisierter Anfrage und SQ8-Vektor (kleiner = besser).
 ///
 /// `q̂·x̂ = n·a·b + a·s·Σc + t·b·Σd + t·s·Σdᵢcᵢ` mit `q̂ = a + t·d`, `x̂ = b + s·c`; nur `Σdᵢcᵢ`
 /// läuft über den SIMD-Kernel (`u8`×`u8`, `u32`-Akkumulator).
+#[cfg(test)]
 #[inline]
 fn sq8_distance(
     km: contextra_simd::KernelMetric,
@@ -119,29 +154,8 @@ fn sq8_distance(
     code: &[u8],
     x: Sq8Params,
 ) -> Result<f32> {
-    let qp = q.params;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "Grobdistanz, Rundung im f32-Fehlerbudget"
-    )]
-    let dc = try_dot_product_u8(&q.code, code)? as f32;
-    let dot = q.n * qp.lo * x.lo
-        + qp.lo * x.step * x.csum
-        + qp.step * x.lo * qp.csum
-        + qp.step * x.step * dc;
-    Ok(match km {
-        contextra_simd::KernelMetric::Euclidean => q.norm_sq - 2.0 * dot + x.norm_sq,
-        contextra_simd::KernelMetric::DotProduct => -dot,
-        contextra_simd::KernelMetric::Cosine => {
-            // Getrennte Wurzeln: das Produkt zweier Normquadrate läuft in `f32` über.
-            let denom = q.norm_sq.sqrt() * x.norm_sq.sqrt();
-            if denom <= f32::EPSILON {
-                1.0
-            } else {
-                1.0 - dot / denom
-            }
-        }
-    })
+    let dc = try_dot_product_u8(&q.code, code)?;
+    Ok(sq8_distance_from_dot(km, q, q.norm_sq.sqrt(), x, dc))
 }
 
 /// Wiederverwendbarer Arbeitsspeicher für [`FlatIndex::search_into`] (Anfrage-Codes, Heap).
@@ -467,29 +481,126 @@ impl FlatIndex {
         }
         let FlatScratch { query: q, heap, .. } = scratch;
         q.prepare(query);
+        let q_norm = q.norm_sq.sqrt();
         let km = crate::distance::kernel_metric(self.metric)?;
+        let dim = self.dimension;
         let rescore_k = k.saturating_mul(3).max(64);
         heap.clear();
         heap.reserve(rescore_k.saturating_add(1));
-        for slot in allowed.iter() {
-            if let Some((page, off)) = self.page_of(slot) {
-                let Some(code) = span(off, self.dimension).and_then(|r| page.codes.get(r)) else {
-                    continue;
-                };
-                let Some(&params) = page.params.get(off) else {
-                    continue;
-                };
-                let cand = HeapCandidate {
-                    distance: sq8_distance(km, q, code, params)?,
-                    slot,
-                };
-                if heap.len() < rescore_k {
-                    heap.push(cand);
-                } else if let Some(&worst) = heap.peek() {
+        let mut worst_dist = f32::INFINITY;
+        let mut insert_cand = |distance: f32, slot: u32| {
+            if heap.len() < rescore_k {
+                heap.push(HeapCandidate { distance, slot });
+                if heap.len() == rescore_k {
+                    worst_dist = heap.peek().map_or(f32::INFINITY, |w| w.distance);
+                }
+            } else if distance <= worst_dist {
+                let cand = HeapCandidate { distance, slot };
+                if let Some(&worst) = heap.peek() {
                     if cand < worst {
                         let _ = heap.pop();
                         heap.push(cand);
+                        worst_dist = heap.peek().map_or(f32::INFINITY, |w| w.distance);
                     }
+                }
+            }
+        };
+        let range_count = allowed.range_cardinality(0..self.next_slot);
+        if range_count == 0 {
+            return Ok(());
+        }
+        if range_count <= u64::try_from(self.pages.len()).unwrap_or(u64::MAX) {
+            for slot in allowed.range(0..self.next_slot) {
+                if let Some((page, off)) = self.page_of(slot) {
+                    let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
+                        continue;
+                    };
+                    let Some(&params) = page.params.get(off) else {
+                        continue;
+                    };
+                    let d = sq8_distance_from_dot(
+                        km,
+                        q,
+                        q_norm,
+                        params,
+                        try_dot_product_u8(&q.code, code)?,
+                    );
+                    insert_cand(d, slot);
+                }
+            }
+        } else {
+            let page_slots_u32 = u32::try_from(PAGE_SLOTS).unwrap_or(u32::MAX);
+            let mut batch_slots = [0u32; 4];
+            let mut batch_params = [Sq8Params::default(); 4];
+            let mut batch_codes: [&[u8]; 4] = [&[]; 4];
+            let mut dots = [0u32; 4];
+            for (page_idx, page_opt) in self.pages.iter().enumerate() {
+                let Some(page) = page_opt.as_deref() else {
+                    continue;
+                };
+                if page.present == 0 {
+                    continue;
+                }
+                let Ok(page_start) = u32::try_from(page_idx.saturating_mul(PAGE_SLOTS)) else {
+                    break;
+                };
+                if page_start >= self.next_slot {
+                    break;
+                }
+                let page_end = page_start.saturating_add(page_slots_u32);
+                let in_range = allowed.range_cardinality(page_start..page_end);
+                if in_range == 0 {
+                    continue;
+                }
+                let all_allowed = in_range == u64::from(page_slots_u32);
+                let mut batch_len = 0usize;
+                let mut mask = page.present;
+                while mask != 0 {
+                    let off = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    let Ok(off_u32) = u32::try_from(off) else {
+                        continue;
+                    };
+                    let slot = page_start.saturating_add(off_u32);
+                    if !(all_allowed || allowed.contains(slot)) {
+                        continue;
+                    }
+                    let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
+                        continue;
+                    };
+                    let Some(&params) = page.params.get(off) else {
+                        continue;
+                    };
+                    if let (Some(bs), Some(bp), Some(bc)) = (
+                        batch_slots.get_mut(batch_len),
+                        batch_params.get_mut(batch_len),
+                        batch_codes.get_mut(batch_len),
+                    ) {
+                        *bs = slot;
+                        *bp = params;
+                        *bc = code;
+                        batch_len += 1;
+                    }
+                    if batch_len == 4 {
+                        contextra_simd::batch_dot_u8_u8_x4(&q.code, batch_codes, &mut dots)
+                            .map_err(|e| VectorError::InvalidInput(e.to_string()))?;
+                        for ((&s, &p), &dc) in
+                            batch_slots.iter().zip(batch_params.iter()).zip(dots.iter())
+                        {
+                            insert_cand(sq8_distance_from_dot(km, q, q_norm, p, dc), s);
+                        }
+                        batch_len = 0;
+                    }
+                }
+                for ((&s, &p), &code) in batch_slots
+                    .iter()
+                    .zip(batch_params.iter())
+                    .zip(batch_codes.iter())
+                    .take(batch_len)
+                {
+                    let d =
+                        sq8_distance_from_dot(km, q, q_norm, p, try_dot_product_u8(&q.code, code)?);
+                    insert_cand(d, s);
                 }
             }
         }
@@ -634,7 +745,27 @@ impl FlatIndex {
 
         let metric = self.metric;
         let km = crate::distance::kernel_metric(metric)?;
+        let q_norm = q.norm_sq.sqrt();
         let dim = self.dimension;
+        let mut worst_dist = f32::INFINITY;
+        let mut insert_cand = |distance: f32, slot: u32| -> bool {
+            if heap.len() < rescore_k {
+                heap.push(HeapCandidate { distance, slot });
+                if heap.len() == rescore_k {
+                    worst_dist = heap.peek().map_or(f32::INFINITY, |w| w.distance);
+                }
+            } else if distance <= worst_dist {
+                let cand = HeapCandidate { distance, slot };
+                if let Some(&worst) = heap.peek() {
+                    if cand < worst {
+                        let _ = heap.pop();
+                        heap.push(cand);
+                        worst_dist = heap.peek().map_or(f32::INFINITY, |w| w.distance);
+                    }
+                }
+            }
+            gate.tick()
+        };
         let mut push_candidate = |slot: u32, page: &Page, off: usize| -> Result<bool> {
             let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
                 return Ok(false);
@@ -642,19 +773,9 @@ impl FlatIndex {
             let Some(&params) = page.params.get(off) else {
                 return Ok(false);
             };
-            let cand = HeapCandidate {
-                distance: sq8_distance(km, q, code, params)?,
-                slot,
-            };
-            if heap.len() < rescore_k {
-                heap.push(cand);
-            } else if let Some(&worst) = heap.peek() {
-                if cand < worst {
-                    let _ = heap.pop();
-                    heap.push(cand);
-                }
-            }
-            Ok(gate.tick())
+            let distance =
+                sq8_distance_from_dot(km, q, q_norm, params, try_dot_product_u8(&q.code, code)?);
+            Ok(insert_cand(distance, slot))
         };
 
         let mut halted = false;
@@ -674,6 +795,10 @@ impl FlatIndex {
         } else {
             let page_slots_u32 = u32::try_from(PAGE_SLOTS).unwrap_or(u32::MAX);
             let first_page = usize::try_from(min_slot / page_slots_u32).unwrap_or(0);
+            let mut batch_slots = [0u32; 4];
+            let mut batch_params = [Sq8Params::default(); 4];
+            let mut batch_codes: [&[u8]; 4] = [&[]; 4];
+            let mut dots = [0u32; 4];
             for (page_idx, page_opt) in self.pages.iter().enumerate().skip(first_page) {
                 let Some(page) = page_opt.as_deref() else {
                     continue;
@@ -694,6 +819,23 @@ impl FlatIndex {
                     continue;
                 }
                 let all_allowed = eff_start == page_start && in_range == u64::from(page_slots_u32);
+                if all_allowed && page.present == u128::MAX {
+                    let mut slot = page_start;
+                    for (code, &p) in page.codes.chunks_exact(dim).zip(page.params.iter()) {
+                        let dc = try_dot_product_u8(&q.code, code)?;
+                        let d = sq8_distance_from_dot(km, q, q_norm, p, dc);
+                        if insert_cand(d, slot) {
+                            halted = true;
+                            break;
+                        }
+                        slot = slot.saturating_add(1);
+                    }
+                    if halted {
+                        break;
+                    }
+                    continue;
+                }
+                let mut batch_len = 0usize;
                 let mut mask = page.present;
                 while mask != 0 {
                     let off = mask.trailing_zeros() as usize;
@@ -702,12 +844,61 @@ impl FlatIndex {
                         continue;
                     };
                     let slot = page_start.saturating_add(off_u32);
-                    if slot < min_slot {
+                    if slot < min_slot || !(all_allowed || allowed.contains(slot)) {
                         continue;
                     }
-                    if (all_allowed || allowed.contains(slot)) && push_candidate(slot, page, off)? {
-                        halted = true;
-                        break;
+                    let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
+                        continue;
+                    };
+                    let Some(&params) = page.params.get(off) else {
+                        continue;
+                    };
+                    if let (Some(bs), Some(bp), Some(bc)) = (
+                        batch_slots.get_mut(batch_len),
+                        batch_params.get_mut(batch_len),
+                        batch_codes.get_mut(batch_len),
+                    ) {
+                        *bs = slot;
+                        *bp = params;
+                        *bc = code;
+                        batch_len += 1;
+                    }
+                    if batch_len == 4 {
+                        contextra_simd::batch_dot_u8_u8_x4(&q.code, batch_codes, &mut dots)
+                            .map_err(|e| VectorError::InvalidInput(e.to_string()))?;
+                        for ((&s, &p), &dc) in
+                            batch_slots.iter().zip(batch_params.iter()).zip(dots.iter())
+                        {
+                            let d = sq8_distance_from_dot(km, q, q_norm, p, dc);
+                            if insert_cand(d, s) {
+                                halted = true;
+                                break;
+                            }
+                        }
+                        batch_len = 0;
+                        if halted {
+                            break;
+                        }
+                    }
+                }
+                if !halted && batch_len > 0 {
+                    for ((&s, &p), &code) in batch_slots
+                        .iter()
+                        .zip(batch_params.iter())
+                        .zip(batch_codes.iter())
+                        .take(batch_len)
+                    {
+                        let d = sq8_distance_from_dot(
+                            km,
+                            q,
+                            q_norm,
+                            p,
+                            try_dot_product_u8(&q.code, code)?,
+                        );
+                        if insert_cand(d, s) {
+                            halted = true;
+                            break;
+                        }
                     }
                 }
                 if halted {

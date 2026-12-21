@@ -500,8 +500,8 @@ impl ScalarQuantizer {
     }
 
     /// Computes the asymmetric distance between an exact query and a quantized vector.
-    /// Uses the fast integer `u8 × i8 -> i32` dot path for `DotProduct` (`B-350`)
-    /// and the vectorized `euclidean_distance_sq_f32_u8` kernel for `Euclidean`.
+    /// Uses AVX2+FMA dequantized kernels for `Cosine`, `Euclidean`, and `DotProduct`
+    /// with zero heap allocations per call (`V-04`, `B-350`).
     pub fn asymmetric_dist(
         &self,
         query: &[f32],
@@ -514,71 +514,33 @@ impl ScalarQuantizer {
             ));
         }
 
+        let n = self
+            .dimension
+            .min(query.len())
+            .min(quantized.len())
+            .min(self.inv_scales.len())
+            .min(self.mins.len());
+        let (Some(qs), Some(cs), Some(is), Some(ms)) = (
+            query.get(..n),
+            quantized.get(..n),
+            self.inv_scales.get(..n),
+            self.mins.get(..n),
+        ) else {
+            return Ok(match crate::distance::kernel_metric(metric)? {
+                contextra_simd::KernelMetric::Cosine => 1.0,
+                contextra_simd::KernelMetric::Euclidean
+                | contextra_simd::KernelMetric::DotProduct => 0.0,
+            });
+        };
+
         let acc = match crate::distance::kernel_metric(metric)? {
             contextra_simd::KernelMetric::Cosine => {
-                // Feste 8-Lane-Akkumulatoren über geslicete Puffer: bricht die
-                // Loop-Carried-Dependency auf `dot`/Normen und erlaubt LLVM-Auto-Vektorisierung
-                // ohne `unsafe` und ohne Indexierung (V-04).
-                let n = self
-                    .dimension
-                    .min(query.len())
-                    .min(quantized.len())
-                    .min(self.inv_scales.len())
-                    .min(self.mins.len());
-                let (Some(qs), Some(cs), Some(is), Some(ms)) = (
-                    query.get(..n),
-                    quantized.get(..n),
-                    self.inv_scales.get(..n),
-                    self.mins.get(..n),
-                ) else {
-                    return Ok(1.0);
-                };
-                let mut dot_acc = [0.0f32; 8];
-                let mut nq_acc = [0.0f32; 8];
-                let mut nd_acc = [0.0f32; 8];
-                let q_ch = qs.chunks_exact(8);
-                let c_ch = cs.chunks_exact(8);
-                let i_ch = is.chunks_exact(8);
-                let m_ch = ms.chunks_exact(8);
-                let q_rem = q_ch.remainder();
-                let c_rem = c_ch.remainder();
-                let i_rem = i_ch.remainder();
-                let m_rem = m_ch.remainder();
-                for (((qc, cc), ic), mc) in q_ch.zip(c_ch).zip(i_ch).zip(m_ch) {
-                    for ((((&qi, &qu8), &inv_s), &min_v), ((da, nqa), nda)) in
-                        qc.iter().zip(cc.iter()).zip(ic.iter()).zip(mc.iter()).zip(
-                            dot_acc
-                                .iter_mut()
-                                .zip(nq_acc.iter_mut())
-                                .zip(nd_acc.iter_mut()),
-                        )
-                    {
-                        let di = f32::from(qu8) * inv_s + min_v;
-                        *da += qi * di;
-                        *nqa += qi * qi;
-                        *nda += di * di;
-                    }
-                }
-                let mut dot = dot_acc.iter().map(|&v| f64::from(v)).sum::<f64>();
-                let mut norm_q_sq = nq_acc.iter().map(|&v| f64::from(v)).sum::<f64>();
-                let mut norm_d_sq = nd_acc.iter().map(|&v| f64::from(v)).sum::<f64>();
-                for (((&qi, &qu8), &inv_s), &min_v) in q_rem
-                    .iter()
-                    .zip(c_rem.iter())
-                    .zip(i_rem.iter())
-                    .zip(m_rem.iter())
-                {
-                    let qd = f64::from(qi);
-                    let di = f64::from(qu8) * f64::from(inv_s) + f64::from(min_v);
-                    dot += qd * di;
-                    norm_q_sq += qd * qd;
-                    norm_d_sq += di * di;
-                }
-
-                if norm_q_sq <= 0.0 || norm_d_sq <= 0.0 {
+                let parts = contextra_simd::cosine_parts_f32_u8_scaled(qs, cs, is, ms);
+                if parts.norm_a_sq <= 0.0 || parts.norm_b_sq <= 0.0 {
                     1.0
                 } else {
-                    let sim = dot / (norm_q_sq.sqrt() * norm_d_sq.sqrt());
+                    let sim = f64::from(parts.dot)
+                        / (f64::from(parts.norm_a_sq).sqrt() * f64::from(parts.norm_b_sq).sqrt());
                     #[expect(
                         clippy::cast_possible_truncation,
                         reason = "Cosine-Distanz liegt in [0.0, 2.0]"
@@ -588,26 +550,19 @@ impl ScalarQuantizer {
                 }
             }
             contextra_simd::KernelMetric::Euclidean => {
-                let dist_sq =
-                    euclidean_distance_sq_f32_u8(query, quantized, &self.inv_scales, &self.mins);
+                let dist_sq = euclidean_distance_sq_f32_u8(qs, cs, is, ms);
                 dist_sq.sqrt()
             }
             contextra_simd::KernelMetric::DotProduct => {
-                let (k_q, w_scale, q_i8) = self.prepare_i8_query(query);
-                let dot_i32 = contextra_simd::canonical_dot_u8_i8_i32(&q_i8, quantized);
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "Rueckgabewert der bestehenden API ist f32"
-                )]
-                let d = -(k_q + w_scale * f64::from(dot_i32)) as f32;
-                d
+                let parts = contextra_simd::cosine_parts_f32_u8_scaled(qs, cs, is, ms);
+                -parts.dot
             }
         };
         Ok(acc)
     }
 
     /// Computes symmetric (approximate) distance purely in u8.
-    /// Optimized for zero allocations via inline dequantization, computing only the requested metric.
+    /// Optimized for zero allocations via SIMD dequantization (`V-04`), computing only the requested metric.
     pub fn symmetric_dist(
         &self,
         q1: &[u8],
@@ -620,98 +575,58 @@ impl ScalarQuantizer {
             ));
         }
 
+        let n = self
+            .dimension
+            .min(q1.len())
+            .min(q2.len())
+            .min(self.inv_scales.len())
+            .min(self.mins.len());
+        let (Some(a_s), Some(b_s), Some(i_s), Some(m_s)) = (
+            q1.get(..n),
+            q2.get(..n),
+            self.inv_scales.get(..n),
+            self.mins.get(..n),
+        ) else {
+            return Ok(match crate::distance::kernel_metric(metric)? {
+                contextra_simd::KernelMetric::Cosine => 1.0,
+                contextra_simd::KernelMetric::Euclidean
+                | contextra_simd::KernelMetric::DotProduct => 0.0,
+            });
+        };
+
         let acc = match crate::distance::kernel_metric(metric)? {
             contextra_simd::KernelMetric::Cosine => {
-                let n = self
-                    .dimension
-                    .min(q1.len())
-                    .min(q2.len())
-                    .min(self.inv_scales.len())
-                    .min(self.mins.len());
-                let (Some(a_s), Some(b_s), Some(i_s), Some(m_s)) = (
-                    q1.get(..n),
-                    q2.get(..n),
-                    self.inv_scales.get(..n),
-                    self.mins.get(..n),
-                ) else {
-                    return Ok(1.0);
-                };
-                let mut dot_acc = [0.0f32; 8];
-                let mut na_acc = [0.0f32; 8];
-                let mut nb_acc = [0.0f32; 8];
-                let a_ch = a_s.chunks_exact(8);
-                let b_ch = b_s.chunks_exact(8);
-                let i_ch = i_s.chunks_exact(8);
-                let m_ch = m_s.chunks_exact(8);
-                let a_rem = a_ch.remainder();
-                let b_rem = b_ch.remainder();
-                let i_rem = i_ch.remainder();
-                let m_rem = m_ch.remainder();
-                for (((ac, bc), ic), mc) in a_ch.zip(b_ch).zip(i_ch).zip(m_ch) {
-                    for ((((&a, &b), &inv_s), &min_v), ((da, naa), nba)) in
-                        ac.iter().zip(bc.iter()).zip(ic.iter()).zip(mc.iter()).zip(
-                            dot_acc
-                                .iter_mut()
-                                .zip(na_acc.iter_mut())
-                                .zip(nb_acc.iter_mut()),
-                        )
-                    {
-                        let v1 = f32::from(a) * inv_s + min_v;
-                        let v2 = f32::from(b) * inv_s + min_v;
-                        *da += v1 * v2;
-                        *naa += v1 * v1;
-                        *nba += v2 * v2;
-                    }
-                }
-                let mut dot: f32 = dot_acc.iter().sum();
-                let mut norm_a_sq: f32 = na_acc.iter().sum();
-                let mut norm_b_sq: f32 = nb_acc.iter().sum();
-                for (((&a, &b), &inv_s), &min_v) in a_rem
-                    .iter()
-                    .zip(b_rem.iter())
-                    .zip(i_rem.iter())
-                    .zip(m_rem.iter())
-                {
-                    let v1 = f32::from(a) * inv_s + min_v;
-                    let v2 = f32::from(b) * inv_s + min_v;
-                    dot += v1 * v2;
-                    norm_a_sq += v1 * v1;
-                    norm_b_sq += v2 * v2;
-                }
-                if norm_a_sq <= 0.0 || norm_b_sq <= 0.0 {
+                let parts = contextra_simd::cosine_parts_u8_u8_scaled(a_s, b_s, i_s, m_s);
+                if parts.norm_a_sq <= 0.0 || parts.norm_b_sq <= 0.0 {
                     1.0
                 } else {
-                    let sim = dot / (norm_a_sq.sqrt() * norm_b_sq.sqrt());
-                    (1.0 - sim).max(0.0)
+                    let sim = f64::from(parts.dot)
+                        / (f64::from(parts.norm_a_sq).sqrt() * f64::from(parts.norm_b_sq).sqrt());
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "Cosine-Distanz liegt in [0.0, 2.0]"
+                    )]
+                    let d = (1.0 - sim).max(0.0) as f32;
+                    d
                 }
             }
             contextra_simd::KernelMetric::Euclidean => {
                 let mut dist_sq = 0.0_f32;
-                for ((&a, &b), &inv_s) in q1
-                    .iter()
-                    .zip(q2.iter())
-                    .zip(self.inv_scales.iter())
-                    .take(self.dimension)
-                {
-                    let diff = (f32::from(a) - f32::from(b)) * inv_s;
-                    dist_sq += diff * diff;
+                for ((&a, &b), &inv_s) in a_s.iter().zip(b_s.iter()).zip(i_s.iter()) {
+                    let diff_i = i32::from(a) - i32::from(b);
+                    let diff_sq = diff_i * diff_i;
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "diff_i in -255..=255, diff_sq <= 65025 exakt in f32"
+                    )]
+                    let term = (diff_sq as f32) * (inv_s * inv_s);
+                    dist_sq += term;
                 }
                 dist_sq.sqrt()
             }
             contextra_simd::KernelMetric::DotProduct => {
-                let mut dot = 0.0_f32;
-                for (((&a, &b), &inv_s), &min_v) in q1
-                    .iter()
-                    .zip(q2.iter())
-                    .zip(self.inv_scales.iter())
-                    .zip(self.mins.iter())
-                    .take(self.dimension)
-                {
-                    let v1 = f32::from(a) * inv_s + min_v;
-                    let v2 = f32::from(b) * inv_s + min_v;
-                    dot += v1 * v2;
-                }
-                -dot
+                let parts = contextra_simd::cosine_parts_u8_u8_scaled(a_s, b_s, i_s, m_s);
+                -parts.dot
             }
         };
         Ok(acc)

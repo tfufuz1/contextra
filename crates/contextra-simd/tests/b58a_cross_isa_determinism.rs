@@ -247,3 +247,106 @@ fn ranking_sha256_gleich_ueber_alle_isas() {
     }
     assert!(baseline.is_some());
 }
+
+#[test]
+fn batch_dot_u8_u8_x4_bitgleich_und_cosine_parts_paritaet() {
+    let scalar = Dispatcher::new(SimdTarget::Scalar);
+    let targets = [SimdTarget::Avx2, SimdTarget::Avx512, SimdTarget::Neon];
+
+    for &dim in &[0usize, 1, 15, 16, 17, 31, 32, 33, 384, 1536] {
+        let mut seed = 0xB004_u64 ^ dim as u64;
+        let q_u8: Vec<u8> = (0..dim).map(|_| (lcg(&mut seed) >> 56) as u8).collect();
+        let v0: Vec<u8> = (0..dim).map(|_| (lcg(&mut seed) >> 56) as u8).collect();
+        let v1: Vec<u8> = (0..dim).map(|_| (lcg(&mut seed) >> 56) as u8).collect();
+        let v2: Vec<u8> = vec![255u8; dim];
+        let v3: Vec<u8> = vec![0u8; dim];
+        let q_f32: Vec<f32> = (0..dim)
+            .map(|_| ((lcg(&mut seed) >> 40) as f32) / 1e7 - 0.5)
+            .collect();
+        let inv_s: Vec<f32> = (0..dim)
+            .map(|_| 0.001 + ((lcg(&mut seed) >> 48) as f32) / 1e7)
+            .collect();
+        let mins: Vec<f32> = (0..dim)
+            .map(|_| ((lcg(&mut seed) >> 48) as f32) / 1e6 - 0.5)
+            .collect();
+
+        let mut exp_u32 = [0u32; 4];
+        scalar
+            .batch_dot_u8_u8_x4(&q_u8, [&v0, &v1, &v2, &v3], &mut exp_u32)
+            .expect("scalar batch_dot_u8_u8_x4");
+        let exp_asym = scalar
+            .cosine_parts_f32_u8_scaled(&q_f32, &v0, &inv_s, &mins)
+            .expect("scalar cosine_parts_f32_u8_scaled");
+        let exp_sym = scalar
+            .cosine_parts_u8_u8_scaled(&q_u8, &v0, &inv_s, &mins)
+            .expect("scalar cosine_parts_u8_u8_scaled");
+
+        // Extremwerttest: alle 255 × 255
+        let q_max = vec![255u8; dim];
+        let mut exp_max = [0u32; 4];
+        scalar
+            .batch_dot_u8_u8_x4(&q_max, [&v2, &v2, &v2, &v2], &mut exp_max)
+            .expect("scalar max");
+
+        for target in targets {
+            if !target_verfuegbar(target) {
+                continue;
+            }
+            let disp = Dispatcher::new(target);
+            let mut got = [0u32; 4];
+            disp.batch_dot_u8_u8_x4(&q_u8, [&v0, &v1, &v2, &v3], &mut got)
+                .expect("target batch_dot_u8_u8_x4");
+            assert_eq!(got, exp_u32, "{target:?} dim={dim}");
+
+            let mut got_max = [0u32; 4];
+            disp.batch_dot_u8_u8_x4(&q_max, [&v2, &v2, &v2, &v2], &mut got_max)
+                .expect("target max");
+            assert_eq!(got_max, exp_max, "{target:?} max dim={dim}");
+
+            let got_asym = disp
+                .cosine_parts_f32_u8_scaled(&q_f32, &v0, &inv_s, &mins)
+                .expect("target cosine_parts_f32_u8_scaled");
+            let tol = 1e-4 * (dim.max(1) as f32).sqrt();
+            assert!(
+                (got_asym.dot - exp_asym.dot).abs() <= tol,
+                "{target:?} asym dot dim={dim}: {} vs {}",
+                got_asym.dot,
+                exp_asym.dot
+            );
+            assert!(
+                (got_asym.norm_a_sq - exp_asym.norm_a_sq).abs() <= tol,
+                "{target:?} asym na dim={dim}: {} vs {}",
+                got_asym.norm_a_sq,
+                exp_asym.norm_a_sq
+            );
+            assert!(
+                (got_asym.norm_b_sq - exp_asym.norm_b_sq).abs() <= tol,
+                "{target:?} asym nb dim={dim}: {} vs {}",
+                got_asym.norm_b_sq,
+                exp_asym.norm_b_sq
+            );
+
+            let got_sym = disp
+                .cosine_parts_u8_u8_scaled(&q_u8, &v0, &inv_s, &mins)
+                .expect("target cosine_parts_u8_u8_scaled");
+            assert!(
+                (got_sym.dot - exp_sym.dot).abs() <= tol,
+                "{target:?} sym dot dim={dim}: {} vs {}",
+                got_sym.dot,
+                exp_sym.dot
+            );
+            assert!(
+                (got_sym.norm_a_sq - exp_sym.norm_a_sq).abs() <= tol,
+                "{target:?} sym na dim={dim}: {} vs {}",
+                got_sym.norm_a_sq,
+                exp_sym.norm_a_sq
+            );
+            assert!(
+                (got_sym.norm_b_sq - exp_sym.norm_b_sq).abs() <= tol,
+                "{target:?} sym nb dim={dim}: {} vs {}",
+                got_sym.norm_b_sq,
+                exp_sym.norm_b_sq
+            );
+        }
+    }
+}

@@ -131,3 +131,7 @@ path = "tests/differential_prop.rs"
 [[test]]
 name = "recall_gate"
 path = "tests/recall_gate.rs"
+
+[[test]]
+name = "proptest_distance_quantize"
+path = "tests/proptest_distance_quantize.rs"

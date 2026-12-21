@@ -444,6 +444,107 @@ pub fn batch_dot_u8_i8_x4_scalar(query_i8: &[i8], vecs_u8: [&[u8]; 4], out_i32: 
     *out_i32 = [acc0, acc1, acc2, acc3];
 }
 
+// ANCHOR[contextra-simd:SCAL-BATCH-DOT-U8-U8-X4]
+/// Skalare Referenz für das exakte 4-Vektor-Batch-Skalarprodukt `u8 × u8 -> u32` (V-04).
+///
+/// Berechnet für `j ∈ 0..4`: `out[j] = Σ (vecs_u8[j][i] as u32) * (query_u8[i] as u32)`
+/// ohne Sättigung oder Rundung; bitgleich über alle ISAs.
+#[inline]
+pub fn batch_dot_u8_u8_x4_scalar(query_u8: &[u8], vecs_u8: [&[u8]; 4], out_u32: &mut [u32; 4]) {
+    let mut acc0 = 0u32;
+    let mut acc1 = 0u32;
+    let mut acc2 = 0u32;
+    let mut acc3 = 0u32;
+    let len = query_u8
+        .len()
+        .min(vecs_u8[0].len())
+        .min(vecs_u8[1].len())
+        .min(vecs_u8[2].len())
+        .min(vecs_u8[3].len());
+    for i in 0..len {
+        let Some(&q) = query_u8.get(i) else {
+            break;
+        };
+        let q32 = u32::from(q);
+        if let Some(&v0) = vecs_u8[0].get(i) {
+            acc0 = acc0.wrapping_add(u32::from(v0) * q32);
+        }
+        if let Some(&v1) = vecs_u8[1].get(i) {
+            acc1 = acc1.wrapping_add(u32::from(v1) * q32);
+        }
+        if let Some(&v2) = vecs_u8[2].get(i) {
+            acc2 = acc2.wrapping_add(u32::from(v2) * q32);
+        }
+        if let Some(&v3) = vecs_u8[3].get(i) {
+            acc3 = acc3.wrapping_add(u32::from(v3) * q32);
+        }
+    }
+    *out_u32 = [acc0, acc1, acc2, acc3];
+}
+
+// ANCHOR[contextra-simd:SCAL-COSINE-PARTS-F32-U8-SCALED]
+/// Skalare Referenz für Kosinus-Komponenten (`dot`, `norm_a_sq`, `norm_b_sq`) zwischen `f32`
+/// und pro-Dimension affin dequantisierten `u8`-Codes (`c_i * inv_scale_i + min_i`, V-04).
+#[inline]
+pub fn cosine_parts_f32_u8_scaled_scalar(
+    query: &[f32],
+    code: &[u8],
+    inv_scales: &[f32],
+    mins: &[f32],
+) -> CosineSimilarityPartsF32U8 {
+    let mut dot = 0.0f32;
+    let mut norm_a_sq = 0.0f32;
+    let mut norm_b_sq = 0.0f32;
+    for (((&q, &c), &inv_s), &min_v) in query
+        .iter()
+        .zip(code.iter())
+        .zip(inv_scales.iter())
+        .zip(mins.iter())
+    {
+        let d = (c as f32) * inv_s + min_v;
+        dot += q * d;
+        norm_a_sq += q * q;
+        norm_b_sq += d * d;
+    }
+    CosineSimilarityPartsF32U8 {
+        dot,
+        norm_a_sq,
+        norm_b_sq,
+    }
+}
+
+// ANCHOR[contextra-simd:SCAL-COSINE-PARTS-U8-U8-SCALED]
+/// Skalare Referenz für Kosinus-Komponenten zwischen zwei pro-Dimension affin dequantisierten
+/// `u8`-Codes (`c_i * inv_scale_i + min_i`, V-04).
+#[inline]
+pub fn cosine_parts_u8_u8_scaled_scalar(
+    a: &[u8],
+    b: &[u8],
+    inv_scales: &[f32],
+    mins: &[f32],
+) -> CosineSimilarityPartsF32U8 {
+    let mut dot = 0.0f32;
+    let mut norm_a_sq = 0.0f32;
+    let mut norm_b_sq = 0.0f32;
+    for (((&x, &y), &inv_s), &min_v) in a
+        .iter()
+        .zip(b.iter())
+        .zip(inv_scales.iter())
+        .zip(mins.iter())
+    {
+        let v1 = (x as f32) * inv_s + min_v;
+        let v2 = (y as f32) * inv_s + min_v;
+        dot += v1 * v2;
+        norm_a_sq += v1 * v1;
+        norm_b_sq += v2 * v2;
+    }
+    CosineSimilarityPartsF32U8 {
+        dot,
+        norm_a_sq,
+        norm_b_sq,
+    }
+}
+
 // ANCHOR[contextra-simd:SCAL-NORMALIZE-INPLACE]
 /// Normalizes a vector in-place to unit L2 length.
 ///
