@@ -35,6 +35,9 @@ pub mod budget;
 pub use budget::{DegradedSignal, SearchBudget, DEADLINE_CHECK_STRIDE};
 /// Gemeinsamer Binär-Codec (`ByteReader`, `ByteWriter`, `seal_crc`, `open_crc`).
 pub mod codec;
+/// Verträge V1–V3 für den Speicherkern (`B-103`, `D-207`, `D-209`, `D-211`).
+pub mod contracts;
+pub use contracts::{CommitLane, IdempotencyKey, WallTrust};
 /// Deterministische Hash-Container (`DetMap`, `DetSet`, `D-185`).
 pub mod det;
 pub use det::{DetBuildHasher, DetMap, DetSet};
@@ -55,9 +58,9 @@ pub mod model_fingerprint;
 /// Verengende Zahlkonvertierung mit `None` als fachlicher Bedeutung.
 pub mod narrow;
 pub use narrow::try_narrow;
-/// Einsatzprofil (`DeploymentProfile`, `B-101`, `D-192`).
+/// Einsatzprofil (`DeploymentProfile`, `ProfileId`, `B-101`, `B-103`, `D-192`).
 pub mod profile;
-pub use profile::{DeploymentProfile, RetentionClass};
+pub use profile::{DeploymentProfile, ProfileId, RetentionClass};
 /// Auditierbare Herkunftsnachweise (`ProvenanceRecord`, `SignalContribution`).
 pub mod provenance;
 pub use provenance::{ProvenanceRecord, SignalContribution};

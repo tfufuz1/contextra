@@ -45,6 +45,27 @@ pub const ARGON2_MEM_KIB_EDGE: u32 = 65_536;
 /// Untergrenze für `ef` bei der Recall-Suche.
 pub const RECALL_EF_FLOOR: usize = 128;
 
+/// Ausrichtung aller versiegelten Dateien, Blöcke und Log-Gruppen (`[F]`, `SPEC Anhang A`, `B-103`).
+pub const IO_ALIGN: usize = 4_096;
+/// Größter direkt im Schlüsselindex gespeicherter Wert ohne Personenbezug (`[P]`, `SPEC Anhang A`, `B-103`).
+pub const INLINE_VALUE_MAX: usize = 128;
+/// Maximales Group-Commit-Fenster für Spuren P1–P3 in Mikrosekunden (`[P]`, `SPEC Anhang A`, `D-209`, `B-103`).
+pub const GROUP_WINDOW_US_MAX: u64 = 250;
+/// Maximale Anzahl Einträge je Group-Commit (`[P]`, `SPEC Anhang A`, `B-103`).
+pub const GROUP_MAX_ITEMS: usize = 16;
+/// Höchstlebensdauer eines Lese-Snapshots in Sekunden (`[P]`, `SPEC Anhang A`, `B-103`).
+pub const SNAPSHOT_LEASE_SECS: u64 = 30;
+/// Anteil toter Bytes in Basispunkten (50,00 %), ab dem umgelagert wird (`[P]`, `SPEC Anhang A`, `D-209`, `B-103`).
+pub const RELOCATE_DEAD_RATIO_BPS: u16 = 5_000;
+/// Frist bis zur physischen Entfernung im Profil `Regulated` in Stunden (`[P]`, `SPEC Anhang A`, `B-103`).
+pub const PURGE_DEADLINE_HOURS_REGULATED: u32 = 24;
+/// Frist bis zur physischen Entfernung in den übrigen Profilen in Stunden (`[P]`, `SPEC Anhang A`, `B-103`).
+pub const PURGE_DEADLINE_HOURS_BASE: u32 = 168;
+/// Offline-Frist für Höchstfristen (`StandardPii`) im Profil `Regulated` in Tagen (`[F]`, `SPEC Anhang A`, `B-103`).
+pub const OFFLINE_PII_GRACE_DAYS_REGULATED: u8 = 0;
+/// Offline-Frist für Höchstfristen (`StandardPii`) in den übrigen Profilen in Tagen (`[F]`, `SPEC Anhang A`, `B-103`).
+pub const OFFLINE_PII_GRACE_DAYS_BASE: u8 = 7;
+
 /// Kooperative Abbruchprüfung alle `DEADLINE_CHECK_STRIDE` Schritte in Suchschleifen (`D-204`).
 pub const DEADLINE_CHECK_STRIDE: usize = 64;
 

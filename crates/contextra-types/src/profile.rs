@@ -14,6 +14,68 @@ pub enum DeploymentProfile {
     Micro,
 }
 
+use crate::error::ContextraError;
+
+/// Persistierbare, ausdrücklich abgebildete Profilkennung (`SPEC §5.9`, `D-209`, `B-103`).
+///
+/// Darf niemals über `as u32` aus [`DeploymentProfile`] erzeugt werden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[repr(transparent)]
+pub struct ProfileId(u32);
+
+impl ProfileId {
+    /// Kennung für [`DeploymentProfile::Micro`].
+    pub const MICRO: Self = Self(1);
+    /// Kennung für [`DeploymentProfile::Edge`].
+    pub const EDGE: Self = Self(2);
+    /// Kennung für [`DeploymentProfile::Standard`].
+    pub const STANDARD: Self = Self(3);
+    /// Kennung für [`DeploymentProfile::Regulated`].
+    pub const REGULATED: Self = Self(4);
+}
+
+impl From<DeploymentProfile> for ProfileId {
+    fn from(profile: DeploymentProfile) -> Self {
+        match profile {
+            DeploymentProfile::Micro => Self::MICRO,
+            DeploymentProfile::Edge => Self::EDGE,
+            DeploymentProfile::Standard => Self::STANDARD,
+            DeploymentProfile::Regulated => Self::REGULATED,
+        }
+    }
+}
+
+impl From<ProfileId> for DeploymentProfile {
+    fn from(id: ProfileId) -> Self {
+        match id.0 {
+            1 => Self::Micro,
+            2 => Self::Edge,
+            3 => Self::Standard,
+            _ => Self::Regulated,
+        }
+    }
+}
+
+impl From<ProfileId> for u32 {
+    fn from(id: ProfileId) -> Self {
+        id.0
+    }
+}
+
+impl TryFrom<u32> for ProfileId {
+    type Error = ContextraError;
+
+    fn try_from(raw: u32) -> Result<Self, Self::Error> {
+        match raw {
+            1 => Ok(Self::MICRO),
+            2 => Ok(Self::EDGE),
+            3 => Ok(Self::STANDARD),
+            4 => Ok(Self::REGULATED),
+            _ => Err(ContextraError::InvalidInput("unsupported profile id".into())),
+        }
+    }
+}
+
 /// Kalendarische Aufbewahrungsklasse (`SPEC §9.2`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
