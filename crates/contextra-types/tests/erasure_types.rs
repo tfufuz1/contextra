@@ -691,7 +691,7 @@ fn fehler_vor_dem_gate_fuehrt_nie_weiter() {
 /// S3/S6 (AP2): Deserialisierung prüft Referenzen, Fusionsgewichte und Importance.
 #[test]
 fn deserialisierung_prueft_refs_gewichte_und_importance() {
-    use contextra_types::{DocKey, FusionWeights, ImportanceScore, SignalFusionStrategies};
+    use contextra_types::{DocKey, FusionWeights, ImportanceScore};
 
     assert!(serde_json::from_str::<DocKey>("[]").is_err());
     let lang = serde_json::to_string(&vec![1u8; 5000]).unwrap();
@@ -714,8 +714,6 @@ fn deserialisierung_prueft_refs_gewichte_und_importance() {
     assert!(serde_json::from_str::<ImportanceScore>("42").is_err());
     assert!(serde_json::from_str::<ImportanceScore>("-0.1").is_err());
     assert!(serde_json::from_str::<ImportanceScore>("0.7").is_ok());
-
-    assert!(serde_json::from_str::<SignalFusionStrategies>(r#"{"vectr":"Rrf"}"#).is_err());
 }
 
 #[test]

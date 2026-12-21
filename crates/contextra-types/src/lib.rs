@@ -113,7 +113,7 @@ pub use error::{
 pub use error_dto::ContextraErrorDto;
 pub use model_fingerprint::ModelFingerprint;
 pub use retrieval_strategy::RetrievalStrategy;
-pub use schema::{DocIdWidth, ManifestSchemaVersion};
+pub use schema::DocIdWidth;
 pub use tenant_scope::{TenantScopeViolation, TenantScoped};
 pub use tombstone::{SeqBitTombstone, TombstoneSemanticsCheck};
 pub use types::*;

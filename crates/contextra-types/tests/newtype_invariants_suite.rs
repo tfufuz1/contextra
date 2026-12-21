@@ -236,19 +236,10 @@ fn test_query_rewrite_output_methods() {
 }
 
 #[test]
-/// Prüft Schemaversionen und die Bytegrößen von `DocIdWidth`.
+/// Prüft die Bytegrößen von `DocIdWidth`.
 fn test_schema_versions_and_doc_id_width() {
     let width_default = DocIdWidth::current();
     assert_eq!(width_default, DocIdWidth::Bit64);
-
-    for version in [ManifestSchemaVersion::V1, ManifestSchemaVersion::V2] {
-        let byte = version.as_u8();
-        let parsed = ManifestSchemaVersion::from_u8(byte).unwrap();
-        assert_eq!(version, parsed);
-    }
-
-    assert!(ManifestSchemaVersion::from_u8(0).is_err());
-    assert!(ManifestSchemaVersion::from_u8(255).is_err());
 }
 
 #[test]

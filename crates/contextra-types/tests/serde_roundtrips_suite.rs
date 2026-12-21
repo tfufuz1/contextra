@@ -78,33 +78,8 @@ fn test_serde_invalid_json_payloads_rejected() {
 }
 
 #[test]
-/// Prüft die JSON-Serialisierung komplex geschachtelter Strukturen wie `HybridQuery` und `ContextWindow`.
+/// Prüft die JSON-Serialisierung komplex geschachtelter Strukturen wie `ContextWindow`.
 fn test_serde_complex_nested_structures() {
-    let filter = FilterExpr::And(
-        Box::new(FilterExpr::Eq {
-            field: "status".to_string(),
-            value: serde_json::json!("active"),
-        }),
-        Box::new(FilterExpr::Gte {
-            field: "age".to_string(),
-            value: serde_json::json!(18),
-        }),
-    );
-
-    let query = HybridQuery::builder()
-        .with_text_query("nested test")
-        .with_vector_query(vec![0.1, 0.2, 0.3, 0.4])
-        .with_graph_start_node("node_root")
-        .with_filter(filter.clone())
-        .with_k(10)
-        .build()
-        .unwrap();
-
-    let json = serde_json::to_string_pretty(&query).unwrap();
-    let deser: HybridQuery = serde_json::from_str(&json).unwrap();
-    assert_eq!(deser.text_query.as_deref(), Some("nested test"));
-    assert_eq!(deser.filter, Some(filter));
-
     let chunk = ContextChunk {
         doc_id: DocId::new(101),
         content: "Chunk text".to_string(),

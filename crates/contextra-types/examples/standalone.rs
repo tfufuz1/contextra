@@ -4,8 +4,8 @@
 //! Ressourcenbudgets und hybriden Abfragen ohne externe Abhängigkeiten.
 
 use contextra_types::{
-    AutoExtractionMode, DistanceMetric, DocId, Embedding, FilterExpr, FusionStrategy,
-    FusionWeights, HybridQueryBuilder, RequestContext, TenantId, TokenBudget, TxId,
+    AutoExtractionMode, DistanceMetric, DocId, Embedding, FilterExpr, FusionWeights,
+    RequestContext, TenantId, TokenBudget, TxId,
 };
 use serde_json::json;
 
@@ -49,17 +49,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("Filterausdruck gebaut: {:?}", filter);
 
-    // 6. Hybride Suchabfrage (4-Signal Fusion)
-    let query = HybridQueryBuilder::new()
-        .with_text_query("autonome Agenten-Architektur")
-        .with_vector_query(vec![0.1, 0.2, 0.3, 0.4])
-        .with_fusion_strategy(FusionStrategy::Rrf)
-        .with_fusion_weights(FusionWeights::new(0.6, 0.4, 0.0)?)
-        .with_filter(filter)
-        .with_k(10)
-        .build()?;
-
-    println!("HybridQuery erfolgreich konstruiert für K={}", query.k);
+    // 6. Fusionsgewichte
+    let weights = FusionWeights::new(0.6, 0.4, 0.0)?;
+    println!(
+        "FusionWeights: vector={}, text={}",
+        weights.vector(),
+        weights.text()
+    );
     println!(
         "AutoExtractionMode Default: {:?}",
         AutoExtractionMode::default()

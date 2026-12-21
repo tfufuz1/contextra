@@ -83,18 +83,7 @@ fn test_hnsw_deletion_error_variants() {
 }
 
 #[test]
-/// Prüft Eigenschaften und Kompatibilität von `ManifestSchemaVersion` und `DocIdWidth`.
-fn test_manifest_schema_version_and_doc_id_width_properties() {
-    let v1 = ManifestSchemaVersion::V1;
-    assert_eq!(v1.as_u8(), 1);
-    assert_eq!(v1.doc_id_width(), DocIdWidth::Bit64);
-
-    let v2 = ManifestSchemaVersion::V2;
-    assert_eq!(v2.as_u8(), 2);
-    assert_eq!(v2.doc_id_width(), DocIdWidth::Bit128);
-
-    {
-        assert!(v1.is_compatible_with_current_build());
-        assert!(!v2.is_compatible_with_current_build());
-    }
+/// Prüft die aktuelle Breite von `DocIdWidth`.
+fn test_doc_id_width_current() {
+    assert_eq!(DocIdWidth::current(), DocIdWidth::Bit64);
 }
