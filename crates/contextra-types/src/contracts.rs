@@ -1,8 +1,9 @@
 //! Verträge V1–V3 für den Speicherkern (`B-103`, `D-207`, `D-209`, `D-211`).
 
+use core::num::NonZeroU64;
 use serde::{Deserialize, Serialize};
 
-use crate::error::ContextraError;
+use crate::error::{ContextraError, ErrorClass};
 use crate::ids::CommitSeq;
 
 /// Prioritätsspur für Commits (`P0` höchste Priorität bis `P3` niedrigste; `B-103`, `D-207`).
@@ -87,5 +88,190 @@ impl TryFrom<u8> for WallTrust {
             2 => Ok(Self::Synced),
             _ => Err(ContextraError::InvalidInput("invalid wall trust".into())),
         }
+    }
+}
+
+/// Fusionsmodus der hybriden Suche (`WS-8`, `D-208`, `D-211`).
+///
+/// In Release 1.0 liefert `ConvexCombination` in der Engine den Fehler „nicht unterstützt“.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize,
+)]
+#[non_exhaustive]
+pub enum FusionMode {
+    /// Gewichtete Reciprocal Rank Fusion (`RRF_K = 60`).
+    #[default]
+    WeightedRrf,
+    /// Konvexe Kombination normalisierter Rohscores (1.1-Anker).
+    ConvexCombination,
+}
+
+/// Kanonische C-ABI-Statuscodes (`WS-8`, `D-190`, `D-204`, `B-48`).
+///
+/// Zahlenwerte stammen aus der v9.0-Audit-Spezifikation (§371–375) und `D-190`/`D-204`;
+/// bestehende Nummern dürfen nie umnummeriert werden.
+#[allow(non_camel_case_types)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(i32)]
+#[non_exhaustive]
+pub enum FfiStatusCode {
+    /// Aufruf erfolgreich abgeschlossen.
+    CTX_OK = 0,
+    /// Aufruf im degradierten Betrieb abgeschlossen.
+    CTX_DEGRADED = 1,
+    /// Frist abgelaufen oder Snapshot/Pin verfallen.
+    CTX_DEADLINE = 2,
+    /// Aufruf regulär abgewiesen.
+    CTX_REJECTED = 3,
+    /// Ungültige Eingabe oder Argumentfehler.
+    CTX_ERR_INPUT = 10,
+    /// Ungültige Konfiguration.
+    CTX_ERR_CONFIG = 11,
+    /// I/O-Fehler oder unbekannter Ausgang eines Schreibvorgangs.
+    CTX_ERR_IO = 12,
+    /// Integritäts- oder Korruptionsfehler.
+    CTX_ERR_CORRUPT = 13,
+    /// Kapazitäts- oder Budgetgrenze erreicht.
+    CTX_ERR_CAPACITY = 14,
+    /// Reserve für distinkte P0-Ereignisse erschöpft (`INV-ROB-2`/`INV-ROB-9`).
+    CTX_ERR_P0_OVERFLOW = 15,
+    /// Richtlinienverstoß.
+    CTX_ERR_POLICY = 16,
+    /// Handle ist nach einem Fehler vergiftet.
+    CTX_ERR_POISONED = 17,
+    /// Abgefangener Panic an der `extern "C"`-Grenze (`D-204`).
+    CTX_ERR_PANIC = 18,
+    /// Interner Fehler ohne spezifischere Klasse.
+    CTX_ERR_INTERNAL = 19,
+    /// Ziel existiert nicht (oder wurde gelöscht).
+    CTX_ERR_NOT_FOUND = 20,
+    /// Gleichzeitiger Zugriff oder Versionskonflikt.
+    CTX_ERR_CONFLICT = 21,
+    /// Vorübergehend ausgelastet oder aktive Aufrufe bei `ctx_close` (`D-190`).
+    CTX_ERR_BUSY = 22,
+}
+
+impl From<FfiStatusCode> for i32 {
+    fn from(code: FfiStatusCode) -> Self {
+        code as i32
+    }
+}
+
+impl TryFrom<i32> for FfiStatusCode {
+    type Error = ContextraError;
+
+    fn try_from(raw: i32) -> Result<Self, Self::Error> {
+        match raw {
+            0 => Ok(Self::CTX_OK),
+            1 => Ok(Self::CTX_DEGRADED),
+            2 => Ok(Self::CTX_DEADLINE),
+            3 => Ok(Self::CTX_REJECTED),
+            10 => Ok(Self::CTX_ERR_INPUT),
+            11 => Ok(Self::CTX_ERR_CONFIG),
+            12 => Ok(Self::CTX_ERR_IO),
+            13 => Ok(Self::CTX_ERR_CORRUPT),
+            14 => Ok(Self::CTX_ERR_CAPACITY),
+            15 => Ok(Self::CTX_ERR_P0_OVERFLOW),
+            16 => Ok(Self::CTX_ERR_POLICY),
+            17 => Ok(Self::CTX_ERR_POISONED),
+            18 => Ok(Self::CTX_ERR_PANIC),
+            19 => Ok(Self::CTX_ERR_INTERNAL),
+            20 => Ok(Self::CTX_ERR_NOT_FOUND),
+            21 => Ok(Self::CTX_ERR_CONFLICT),
+            22 => Ok(Self::CTX_ERR_BUSY),
+            _ => Err(ContextraError::InvalidInput("invalid ffi status code".into())),
+        }
+    }
+}
+
+impl From<ErrorClass> for FfiStatusCode {
+    fn from(class: ErrorClass) -> Self {
+        match class {
+            ErrorClass::Input => Self::CTX_ERR_INPUT,
+            ErrorClass::NotFound => Self::CTX_ERR_NOT_FOUND,
+            ErrorClass::Conflict => Self::CTX_ERR_CONFLICT,
+            ErrorClass::Overloaded => Self::CTX_ERR_BUSY,
+            ErrorClass::Degraded => Self::CTX_DEGRADED,
+            ErrorClass::Expired => Self::CTX_DEADLINE,
+            ErrorClass::Integrity => Self::CTX_ERR_CORRUPT,
+            ErrorClass::OutcomeUnknown => Self::CTX_ERR_IO,
+            ErrorClass::Internal => Self::CTX_ERR_INTERNAL,
+        }
+    }
+}
+
+/// Streng monotone Betroffenen-ID (nie `0`, *Illegal State Unrepresentable*, `D-207`, `B-103`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(transparent)]
+pub struct SubjectId(NonZeroU64);
+
+const _: () = assert!(core::mem::size_of::<Option<SubjectId>>() == 8);
+
+impl SubjectId {
+    /// Sicherer Konstruktor: lehnt `0` ab.
+    #[inline]
+    pub const fn try_new(id: u64) -> Option<Self> {
+        match NonZeroU64::new(id) {
+            Some(nz) => Some(Self(nz)),
+            None => None,
+        }
+    }
+
+    /// Liefert den inneren `u64`-Wert.
+    #[inline]
+    pub const fn get(self) -> u64 {
+        self.0.get()
+    }
+}
+
+impl From<SubjectId> for u64 {
+    fn from(id: SubjectId) -> Self {
+        id.0.get()
+    }
+}
+
+impl TryFrom<u64> for SubjectId {
+    type Error = ContextraError;
+
+    fn try_from(raw: u64) -> Result<Self, Self::Error> {
+        Self::try_new(raw).ok_or_else(|| ContextraError::InvalidInput("subject id must not be 0".into()))
+    }
+}
+
+/// Kennung eines Latest-Value-Registers (nie `0`, *Illegal State Unrepresentable*, `D-207`, `B-103`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(transparent)]
+pub struct RegisterId(NonZeroU64);
+
+const _: () = assert!(core::mem::size_of::<Option<RegisterId>>() == 8);
+
+impl RegisterId {
+    /// Sicherer Konstruktor: lehnt `0` ab.
+    #[inline]
+    pub const fn try_new(id: u64) -> Option<Self> {
+        match NonZeroU64::new(id) {
+            Some(nz) => Some(Self(nz)),
+            None => None,
+        }
+    }
+
+    /// Liefert den inneren `u64`-Wert.
+    #[inline]
+    pub const fn get(self) -> u64 {
+        self.0.get()
+    }
+}
+
+impl From<RegisterId> for u64 {
+    fn from(id: RegisterId) -> Self {
+        id.0.get()
+    }
+}
+
+impl TryFrom<u64> for RegisterId {
+    type Error = ContextraError;
+
+    fn try_from(raw: u64) -> Result<Self, Self::Error> {
+        Self::try_new(raw).ok_or_else(|| ContextraError::InvalidInput("register id must not be 0".into()))
     }
 }

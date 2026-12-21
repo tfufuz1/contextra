@@ -36,3 +36,5 @@ mod serde_roundtrips_suite;
 mod tenant_scope_isolation;
 #[path = "wire_contract_suite.rs"]
 mod wire_contract_suite;
+#[path = "ws8_anchors_suite.rs"]
+mod ws8_anchors_suite;

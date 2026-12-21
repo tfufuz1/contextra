@@ -37,7 +37,9 @@ pub use budget::{DegradedSignal, SearchBudget, DEADLINE_CHECK_STRIDE};
 pub mod codec;
 /// Verträge V1–V3 für den Speicherkern (`B-103`, `D-207`, `D-209`, `D-211`).
 pub mod contracts;
-pub use contracts::{CommitLane, IdempotencyKey, WallTrust};
+pub use contracts::{
+    CommitLane, FfiStatusCode, FusionMode, IdempotencyKey, RegisterId, SubjectId, WallTrust,
+};
 /// Deterministische Hash-Container (`DetMap`, `DetSet`, `D-185`).
 pub mod det;
 pub use det::{DetBuildHasher, DetMap, DetSet};
