@@ -2,14 +2,17 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::ops::{Bound, Range};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use bytes::Bytes;
 use contextra_ports::erasure::{KeyPattern, KeyScope, Verdict};
 use contextra_ports::{
-    CommitApplier, CommitSeq, ContextraError, DurableBatch, FrozenViews, NoopCommitApplier, Result,
-    Vfs, VfsFile, VfsOpenOptions,
+    ApplyInvariantViolation, CommitApplier, CommitSeq, ContextraError, DurableBatch, DurableView,
+    FrozenViews, FsClass, IndexCache, IndexCacheMeta, KvCursor, KvRead, NoopCommitApplier, Result,
+    Vfs, VfsFile, VfsOpenOptions, WalOp,
 };
 
 /// Zählt nur `set_readonly`; alle anderen Operationen sind hier unbenutzt.
@@ -141,4 +144,188 @@ fn key_scope_deserialize_lehnt_ungueltige_eingaben_ab() {
         Verdict::In,
     )]);
     assert!(serde_json::from_str::<KeyScope>(&zu_gross).is_err());
+}
+
+// ── B-152 Teil A: Objektsicherheit & Default-Verträge ──
+
+struct LeerCursor;
+
+impl KvCursor for LeerCursor {
+    fn advance(&mut self) -> Result<Option<(&[u8], &[u8])>> {
+        Ok(None)
+    }
+
+    fn seek(&mut self, _target: &[u8]) -> Result<()> {
+        Ok(())
+    }
+}
+
+struct LeerKvRead(CommitSeq);
+
+impl KvRead for LeerKvRead {
+    fn seq(&self) -> CommitSeq {
+        self.0
+    }
+
+    fn get(&self, _key: &[u8], out: &mut Vec<u8>) -> Result<bool> {
+        out.clear();
+        Ok(false)
+    }
+
+    fn get_many_sorted(
+        &self,
+        keys: &[&[u8]],
+        buf: &mut Vec<u8>,
+        ranges: &mut Vec<Option<Range<usize>>>,
+    ) -> Result<()> {
+        buf.clear();
+        ranges.clear();
+        ranges.resize(keys.len(), None);
+        Ok(())
+    }
+
+    fn cursor(&self, _start: Bound<&[u8]>, _end: Bound<&[u8]>) -> Result<Box<dyn KvCursor + '_>> {
+        Ok(Box::new(LeerCursor))
+    }
+}
+
+#[derive(Default)]
+struct RamIndexCache {
+    entries: Mutex<std::collections::BTreeMap<String, (IndexCacheMeta, Vec<u8>)>>,
+}
+
+impl IndexCache for RamIndexCache {
+    fn load(
+        &self,
+        name: &str,
+        expected_fingerprint: &[u8; 32],
+    ) -> Result<Option<(IndexCacheMeta, Vec<u8>)>> {
+        let guard = self.entries.lock().expect("lock");
+        let Some((meta, payload)) = guard.get(name) else {
+            return Ok(None);
+        };
+        if &meta.fingerprint != expected_fingerprint {
+            return Ok(None);
+        }
+        Ok(Some((*meta, payload.clone())))
+    }
+
+    fn store(&self, name: &str, meta: IndexCacheMeta, payload: &[u8]) -> Result<()> {
+        self.entries
+            .lock()
+            .expect("lock")
+            .insert(name.to_owned(), (meta, payload.to_vec()));
+        Ok(())
+    }
+
+    fn invalidate(&self, name: &str) -> Result<()> {
+        self.entries.lock().expect("lock").remove(name);
+        Ok(())
+    }
+}
+
+#[test]
+fn b152_objektsicherheit_kv_read_index_cache_cursor() {
+    let kv: Box<dyn KvRead> = Box::new(LeerKvRead(CommitSeq::from_wire(5)));
+    assert_eq!(kv.seq(), CommitSeq::from_wire(5));
+    let mut out = vec![1, 2, 3];
+    assert!(!kv.get(b"k", &mut out).unwrap());
+    assert!(out.is_empty());
+
+    let mut ranges = Vec::new();
+    kv.get_many_sorted(&[b"a", b"b"], &mut out, &mut ranges)
+        .unwrap();
+    assert_eq!(ranges, vec![None, None]);
+
+    let mut cur = kv.cursor(Bound::Unbounded, Bound::Unbounded).unwrap();
+    let dyn_cur: &mut dyn KvCursor = cur.as_mut();
+    dyn_cur.seek(b"a").unwrap();
+    assert_eq!(dyn_cur.advance().unwrap(), None);
+
+    let cache: Arc<dyn IndexCache> = Arc::new(RamIndexCache::default());
+    let fp = [1u8; 32];
+    let other_fp = [2u8; 32];
+    assert!(cache.load("vec", &fp).unwrap().is_none());
+    let meta = IndexCacheMeta {
+        covered_seq: CommitSeq::from_wire(9),
+        fingerprint: fp,
+    };
+    cache.store("vec", meta, b"daten").unwrap();
+    assert_eq!(
+        cache.load("vec", &fp).unwrap(),
+        Some((meta, b"daten".to_vec()))
+    );
+    // Abweichender Fingerabdruck ist fail-soft `Ok(None)`.
+    assert!(cache.load("vec", &other_fp).unwrap().is_none());
+    cache.invalidate("vec").unwrap();
+    cache.invalidate("vec").unwrap();
+    assert!(cache.load("vec", &fp).unwrap().is_none());
+}
+
+#[test]
+fn vfs_fs_class_default_ist_konservativ_unknown() {
+    let pfad = Path::new("store");
+    let konkret = Arc::new(ZaehlVfs::default());
+    assert_eq!(konkret.fs_class(pfad).unwrap(), FsClass::Unknown);
+    let dynamisch: Arc<dyn Vfs> = konkret;
+    assert_eq!(dynamisch.fs_class(pfad).unwrap(), FsClass::Unknown);
+}
+
+#[derive(Default)]
+struct AufzeichnungsApplier {
+    batches: Mutex<Vec<DurableBatch>>,
+}
+
+impl CommitApplier for AufzeichnungsApplier {
+    fn apply_batch(
+        &self,
+        batch: &DurableBatch,
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        self.batches.lock().expect("lock").push(batch.clone());
+        Ok(())
+    }
+
+    fn freeze_at(&self, seq: CommitSeq) -> Result<FrozenViews> {
+        Ok(FrozenViews {
+            seq,
+            collections: Vec::new(),
+        })
+    }
+
+    fn restore(&self, _views: &FrozenViews) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn commit_applier_apply_view_default_entspricht_apply_batch() {
+    let ops = vec![
+        WalOp::KvPut {
+            key: Bytes::from_static(b"k1"),
+            value: Bytes::from_static(b"v1"),
+        },
+        WalOp::KvDelete {
+            key: Bytes::from_static(b"k2"),
+        },
+    ];
+    let batch = DurableBatch {
+        commit_seq: CommitSeq::from_wire(11),
+        commit_unix_ms: 1_234_567,
+        ops: ops.clone(),
+        applied_bytes: 64,
+    };
+    let view = DurableView {
+        commit_seq: batch.commit_seq,
+        commit_unix_ms: batch.commit_unix_ms,
+        ops: &ops,
+        applied_bytes: batch.applied_bytes,
+    };
+
+    let applier = AufzeichnungsApplier::default();
+    applier.apply_batch(&batch).unwrap();
+    applier.apply_view(&view).unwrap();
+
+    let recorded = applier.batches.lock().expect("lock");
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(recorded[0], recorded[1]);
 }

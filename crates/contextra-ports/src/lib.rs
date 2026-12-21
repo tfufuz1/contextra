@@ -51,6 +51,10 @@ pub mod embedding;
 pub mod graph_index;
 /// Unique ID generator port trait and atomic implementation.
 pub mod id_gen;
+/// Synchroner Persistenz-Port `IndexCache` für ableitbare Schichten (`Z-9`, `B-152`).
+pub mod index_cache;
+/// Synchroner Lese-Port `KvRead` und leihender Cursor `KvCursor` (`B-152`).
+pub mod kv_read;
 /// Grounding validator traits and context preparer contracts.
 pub mod lifecycle;
 /// Metrics reporting port trait.
@@ -90,6 +94,8 @@ pub use commit_applier::*;
 pub use embedding::*;
 pub use graph_index::*;
 pub use id_gen::*;
+pub use index_cache::{IndexCache, IndexCacheMeta};
+pub use kv_read::{KvCursor, KvRead};
 pub use lifecycle::*;
 pub use metrics::*;
 pub use observability::*;
@@ -131,6 +137,9 @@ mod dyn_safety {
     fn _assert_dyn_egress_policy(_: Option<&dyn crate::policy::EgressPolicy>) {}
     fn _assert_dyn_backup_source(_: Option<&dyn BackupSource>) {}
     fn _assert_dyn_sync_text_index(_: Option<&dyn SyncTextIndex>) {}
+    fn _assert_dyn_kv_read(_: Option<&dyn KvRead>) {}
+    fn _assert_dyn_kv_cursor(_: Option<&dyn KvCursor>) {}
+    fn _assert_dyn_index_cache(_: Option<&dyn IndexCache>) {}
 
     #[test]
     fn test_ports_reexport_type_id_equality() {
@@ -192,6 +201,9 @@ mod dyn_safety {
         _assert_dyn_egress_policy(None);
         _assert_dyn_backup_source(None);
         _assert_dyn_sync_text_index(None);
+        _assert_dyn_kv_read(None);
+        _assert_dyn_kv_cursor(None);
+        _assert_dyn_index_cache(None);
     }
 }
 

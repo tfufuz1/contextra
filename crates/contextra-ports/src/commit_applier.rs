@@ -245,6 +245,22 @@ pub struct DurableBatch {
     pub applied_bytes: u64,
 }
 
+/// Geliehene Sicht auf einen persistierten, vom Aktor validierten Batch (`B-152`, `D-209`).
+///
+/// Ergänzt [`DurableBatch`] um die allokationsfreie Übergabe per Slice, ohne bestehende
+/// [`CommitApplier::apply_batch`]-Implementierungen zu brechen (`D-194`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DurableView<'a> {
+    /// Strikte Commit-Sequenz (`I-WAL-1`).
+    pub commit_seq: CommitSeq,
+    /// Monoton geklemmter Unix-Millisekunden-Zeitstempel des Frames (`D-87`).
+    pub commit_unix_ms: u64,
+    /// Geliehene Operationen mit vergebenen `ChunkSlot`s.
+    pub ops: &'a [WalOp],
+    /// Reservierte Apply-Speicherkosten im `BudgetLedger` (`D-90`).
+    pub applied_bytes: u64,
+}
+
 /// Fehler einer Invariantenverletzung im eigentlich totalen [`CommitApplier::apply_batch`] (`D-90`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApplyInvariantViolation {
@@ -377,6 +393,23 @@ pub trait CommitApplier: Send + Sync {
     /// Vertrag: siehe Trait-Dokumentation (Reihenfolge, Totalität, Idempotenz).
     fn apply_batch(&self, batch: &DurableBatch)
         -> std::result::Result<(), ApplyInvariantViolation>;
+
+    /// Wendet eine geliehene [`DurableView`] deterministisch und synchron an (`B-152`).
+    ///
+    /// Die Default-Implementierung baut daraus einen [`DurableBatch`] und ruft
+    /// [`Self::apply_batch`] auf, damit alle bestehenden Implementoren kompilieren (`D-194`).
+    fn apply_view(
+        &self,
+        view: &DurableView<'_>,
+    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        let batch = DurableBatch {
+            commit_seq: view.commit_seq,
+            commit_unix_ms: view.commit_unix_ms,
+            ops: view.ops.to_vec(),
+            applied_bytes: view.applied_bytes,
+        };
+        self.apply_batch(&batch)
+    }
 
     /// Wendet einen nach `CommitSeq` geordneten Replay-Stapel (bis `REPLAY_BATCH_FRAMES`)
     /// deterministisch an (`B-547`). Die Reihenfolge bleibt strikt sequenziell; Implementierungen

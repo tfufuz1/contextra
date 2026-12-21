@@ -244,6 +244,15 @@ pub trait Vfs: Send + Sync + 'static {
     /// ist unerwünscht. Reiner Hinweis; Default ist ein No-Op.
     fn advise_random(&self, _file: &dyn VfsFile) {}
 
+    /// Klassifiziert das Dateisystem unter `path` (`SPEC §9.3`, `B-152`).
+    ///
+    /// Der Default liefert konservativ [`FsClass::Unknown`](crate::FsClass::Unknown) und
+    /// behauptet ausdrücklich **kein** sicheres lokales Dateisystem. Plattform-Adapter
+    /// überschreiben diese Methode mit einer echten Dateisystem-Erkennung.
+    fn fs_class(&self, _path: &Path) -> Result<crate::FsClass> {
+        Ok(crate::FsClass::Unknown)
+    }
+
     /// Reads data from byte offset `offset` into `buf` for file at `path`.
     ///
     /// # Fehler
@@ -467,6 +476,10 @@ impl<T: Vfs + ?Sized> Vfs for Arc<T> {
 
     fn advise_random(&self, file: &dyn VfsFile) {
         (**self).advise_random(file)
+    }
+
+    fn fs_class(&self, path: &Path) -> Result<crate::FsClass> {
+        (**self).fs_class(path)
     }
 
     fn read_at(&self, path: &Path, offset: u64, buf: &mut [u8]) -> Result<usize> {
