@@ -164,6 +164,25 @@ impl DeadlineTimer for ManualTimer {
 pub trait BootClock: Send + Sync + 'static {
     /// Liefert `(boot_id, mono_ns)` oder `None`, falls keine Boot-Uhr verfügbar ist.
     fn now(&self) -> Option<([u8; 16], u64)>;
+
+    /// Liefert die Kernel-Boot-UUID, sofern verfügbar (`B-151`, `D-202`).
+    ///
+    /// Default ist `None`: Ring 0 bleibt I/O-frei; die Linux-Umsetzung
+    /// (`/proc/sys/kernel/random/boot_id`) gehört nach `contextra-sys`. Ein fehlender
+    /// `/proc`-Pfad führt nie zum Abbruch des Öffnens.
+    fn boot_uuid(&self) -> Option<[u8; 16]> {
+        None
+    }
+}
+
+impl<T: BootClock + ?Sized> BootClock for Arc<T> {
+    fn now(&self) -> Option<([u8; 16], u64)> {
+        (**self).now()
+    }
+
+    fn boot_uuid(&self) -> Option<[u8; 16]> {
+        (**self).boot_uuid()
+    }
 }
 
 /// Ehrlicher Fallback ohne Kernel-Boot-Kennung: liefert immer `None` (`ClockKind::Process`).
@@ -237,5 +256,26 @@ mod tests {
     fn process_boot_clock_liefert_none() {
         let clock = ProcessBootClock;
         assert!(clock.now().is_none());
+        assert!(clock.boot_uuid().is_none());
+    }
+
+    #[test]
+    fn arc_boot_clock_leitet_boot_uuid_weiter() {
+        struct FesteBootClock([u8; 16]);
+        impl BootClock for FesteBootClock {
+            fn now(&self) -> Option<([u8; 16], u64)> {
+                Some((self.0, 42))
+            }
+            fn boot_uuid(&self) -> Option<[u8; 16]> {
+                Some(self.0)
+            }
+        }
+
+        let uuid = [7u8; 16];
+        let konkret = Arc::new(FesteBootClock(uuid));
+        assert_eq!(konkret.boot_uuid(), Some(uuid));
+        let dynamisch: Arc<dyn BootClock> = konkret;
+        assert_eq!(dynamisch.boot_uuid(), Some(uuid));
+        assert_eq!(dynamisch.now(), Some((uuid, 42)));
     }
 }
