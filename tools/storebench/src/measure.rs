@@ -1208,13 +1208,24 @@ pub fn worker_crash_verify(
 
 // ---------------- Koordinator über Subprozesse ----------------
 
+/// Eigene cgroup je Worker; ohne Swap, damit kein Lauf durch Auslagern verfälscht wird (`B-1071`).
+const SCOPE_ARGS: [&str; 6] = [
+    "--user",
+    "--scope",
+    "--quiet",
+    "--collect",
+    "-p",
+    "MemorySwapMax=0",
+];
+
 /// Lässt sich je Worker eine eigene cgroup anlegen? Ohne sie bleiben die
 /// cgroup-Werte „nicht gemessen“, alle anderen Messungen laufen unverändert.
 fn scope_available() -> bool {
     static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *AVAILABLE.get_or_init(|| {
         Command::new("systemd-run")
-            .args(["--user", "--scope", "--quiet", "--collect", "true"])
+            .args(SCOPE_ARGS)
+            .arg("true")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
@@ -1223,10 +1234,13 @@ fn scope_available() -> bool {
 }
 
 fn worker_command(exe: &Path) -> Command {
-    if scope_available() {
+    build_worker_command(exe, scope_available())
+}
+
+fn build_worker_command(exe: &Path, scoped: bool) -> Command {
+    if scoped {
         let mut cmd = Command::new("systemd-run");
-        cmd.args(["--user", "--scope", "--quiet", "--collect"])
-            .arg(exe);
+        cmd.args(SCOPE_ARGS).arg(exe);
         cmd
     } else {
         Command::new(exe)
@@ -2073,6 +2087,16 @@ mod tests {
         // `/dev/full` lässt sich öffnen, jedes Schreiben scheitert mit ENOSPC.
         assert!(drop_caches(Path::new("/dev/full")).is_err());
         assert!(drop_caches(Path::new("/nicht/vorhanden")).is_ok());
+    }
+
+    #[test]
+    fn worker_scope_verbietet_swap() {
+        let cmd = build_worker_command(Path::new("/x"), true);
+        let args: Vec<_> = cmd.get_args().filter_map(|a| a.to_str()).collect();
+        assert!(
+            args.windows(2).any(|w| w == ["-p", "MemorySwapMax=0"]),
+            "{args:?}"
+        );
     }
 
     #[test]
