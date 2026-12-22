@@ -152,3 +152,30 @@ fn test_entity_and_edge_attribute_maps() {
     assert_eq!(deser.id, EntityId::try_new(1).unwrap());
     assert_eq!(deser.attributes.get("level"), Some(&serde_json::json!(5)));
 }
+
+/// `Debug` landet in Protokollen: weder Inhalt noch Metadaten oder Anfragetext dürfen darin stehen.
+#[test]
+fn debug_ausgaben_enthalten_keine_dokumentinhalte() {
+    let chunk = contextra_types::ContextChunk {
+        doc_id: contextra_types::DocId::new(7),
+        content: "Kontonummer GEHEIM-INHALT".into(),
+        relevance: 0.5,
+        token_count: 3,
+        metadata: Some(serde_json::json!({"mail": "GEHEIM-METADATEN"})),
+        contextual_prefix: Some("GEHEIM-PREFIX".into()),
+        links: Vec::new(),
+    };
+    let rewrite = contextra_types::QueryRewriteOutput::new(
+        Some("GEHEIM-TEXTANFRAGE".into()),
+        Some("GEHEIM-SEMANTIK".into()),
+        vec!["GEHEIM-ANKER".into()],
+    );
+    let entry = contextra_types::ScoredEntry {
+        id: "x".into(),
+        final_score: 1.0,
+        metadata: Some(serde_json::json!({"n": "GEHEIM-EINTRAG"})),
+    };
+    let ausgabe = format!("{chunk:?} {chunk:#?} {rewrite:?} {entry:?}");
+    assert!(!ausgabe.contains("GEHEIM"), "{ausgabe}");
+    assert!(ausgabe.contains("doc_id"), "{ausgabe}");
+}

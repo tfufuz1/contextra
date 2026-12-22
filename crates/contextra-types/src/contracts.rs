@@ -196,6 +196,7 @@ impl From<ErrorClass> for FfiStatusCode {
             ErrorClass::Integrity => Self::CTX_ERR_CORRUPT,
             ErrorClass::OutcomeUnknown => Self::CTX_ERR_IO,
             ErrorClass::Internal => Self::CTX_ERR_INTERNAL,
+            ErrorClass::Deadline => Self::CTX_DEADLINE,
         }
     }
 }

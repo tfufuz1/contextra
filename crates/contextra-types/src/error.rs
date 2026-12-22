@@ -634,6 +634,8 @@ pub enum ErrorClass {
     OutcomeUnknown,
     /// Interner Fehler ohne spezifischere Klasse.
     Internal,
+    /// Eine Frist ist abgelaufen (`SPEC §4 R-6`, CLI-Exit `9` nach `§9.3`).
+    Deadline,
 }
 
 impl ErrorClass {
@@ -706,12 +708,15 @@ impl ContextraError {
             | Self::WalTruncationDetected(_)
             | Self::OrphanedVectorReference(_)
             | Self::SegmentCorrupt(_) => ErrorClass::Integrity,
-            Self::DurabilityOutcomeUnknown { .. } => ErrorClass::OutcomeUnknown,
+            // `CommitTimeout`: Die Wartezeit eines Teilnehmers am Gruppencommit ist abgelaufen,
+            // der Commit kann trotzdem dauerhaft werden. Deshalb nicht `Deadline`.
+            Self::DurabilityOutcomeUnknown { .. } | Self::CommitTimeout { .. } => {
+                ErrorClass::OutcomeUnknown
+            }
             Self::Internal(_)
             | Self::Storage(_)
             | Self::Io(_)
             | Self::Transaction(_)
-            | Self::TransactionTimeout { .. }
             | Self::InvalidSequenceNumber(_)
             | Self::Index(_)
             | Self::Text(_)
@@ -719,20 +724,20 @@ impl ContextraError {
             | Self::ReplayBudgetExceeded { .. }
             | Self::Sandbox(_)
             | Self::MemoryLimitExceeded(_)
-            | Self::SandboxTimeout(_)
-            | Self::Timeout(_)
             | Self::Serialization(_)
             | Self::Json(_)
             | Self::Crypto(_)
             | Self::Cluster(_)
             | Self::ModelLoad(_)
-            | Self::CommitTimeout { .. }
             | Self::KvQuantization(_)
             | Self::Plugin(_)
             | Self::GraphRepairFailed(_)
             | Self::CrossDeviceLink(_)
             | Self::DirSyncUnavailable { .. }
             | Self::EmbeddingFailed(_) => ErrorClass::Internal,
+            Self::TransactionTimeout { .. } | Self::SandboxTimeout(_) | Self::Timeout(_) => {
+                ErrorClass::Deadline
+            }
         }
     }
 

@@ -31,7 +31,7 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
                 tx_id: 1,
                 elapsed_ms: 1,
             },
-            C::Internal,
+            C::Deadline,
         ),
         (ContextraError::Conflict(s("x")), C::Conflict),
         (ContextraError::InvalidSequenceNumber(1), C::Internal),
@@ -57,13 +57,13 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
         ),
         (ContextraError::Sandbox(s("x")), C::Internal),
         (ContextraError::MemoryLimitExceeded(s("x")), C::Internal),
-        (ContextraError::SandboxTimeout(s("x")), C::Internal),
+        (ContextraError::SandboxTimeout(s("x")), C::Deadline),
         (
             ContextraError::Timeout(Box::new(TimeoutDetail {
                 operation: "o".into(),
                 timeout_ms: 1,
             })),
-            C::Internal,
+            C::Deadline,
         ),
         (ContextraError::Serialization(s("x")), C::Internal),
         (
@@ -86,7 +86,12 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
             ContextraError::orphaned_vector_reference("d", "i"),
             C::Integrity,
         ),
-        (ContextraError::CommitTimeout { tx_id: 1 }, C::Internal),
+        // Gruppencommit: Der Commit kann trotz abgelaufener Wartezeit dauerhaft werden; wer das
+        // als abgebrochen liest, hebt z. B. eine Löschsperre zu Unrecht auf.
+        (
+            ContextraError::CommitTimeout { tx_id: 1 },
+            C::OutcomeUnknown,
+        ),
         (ContextraError::KvDeleteModeConfig("x"), C::Input),
         (ContextraError::KvQuantization(s("x")), C::Internal),
         (ContextraError::DurabilityConfig(s("x")), C::Input),
@@ -185,4 +190,16 @@ fn only_overloaded_is_retryable() {
             "{fehler:?}"
         );
     }
+}
+
+#[test]
+fn frist_fehler_melden_den_ffi_status_deadline() {
+    let status = contextra_types::FfiStatusCode::from(
+        ContextraError::Timeout(Box::new(TimeoutDetail {
+            operation: "o".into(),
+            timeout_ms: 1,
+        }))
+        .class(),
+    );
+    assert_eq!(status, contextra_types::FfiStatusCode::CTX_DEADLINE);
 }

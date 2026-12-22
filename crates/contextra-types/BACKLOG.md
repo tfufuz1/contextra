@@ -10,21 +10,12 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-100` | P2 | Rest: Doppeldefinitionen in `contextra-vector`/`contextra-store` auf `contextra_types::constants` umstellen (`Micro`, `RetentionClass`, `StepFloor`, `constants.rs`, `EraseStage::Restricted` und `MAX_RECORD_BYTES` erledigt). | — | `D-192`, `D-201`, `D-202`, `D-203`, `D-204`, `D-208` | Soll |
 | `B-101` | P2 | `ObserveRejectReason::P0Overflow` und `ContextraError`-Varianten für `UnsupportedFilesystem` / `Panic` (unter Beibehaltung `size_of::<ContextraError>() <= 24`, `R-6`) prüfen/ergänzen. | — | `D-187`, `D-201`, `D-204` | Soll |
 | `B-47a` | P3 | `Observation`, `Origin`, `SourceKind`, `Trust`, `ClockKind` anlegen. `Origin` ist Pflicht im Konstruktor, kein `Default`; `mono_ns <= i64::MAX` geprüft. Konstanten für die `_ctx.`-Felder (inkl. `_ctx.record_kind`) hier und nirgends sonst. `MemoryType` ja, `DecayFunction` nein. Compile-Fail-Test. | — | `D-188`, `D-189` | Soll |
 | `B-102` | P2 | Offene Befunde der types-Prüfung (ohne `StepFloor`, das in `B-100` liegt): Fusionsgewichte (E2, erst Recall messen) und ungenutzte öffentliche API entfernen oder begründen (`HybridQuery(Builder)`, `FusionStrategy`, `TlHfdParams`, `MemoryLink`, `CacheDirective`, `HnswDeletionError`, `ManifestSchemaVersion`; Pub-Budget steht bei 150 und darf nicht angehoben werden). | — | `D-202`, `D-179` | Statisch geprüft |
 | `B-103` | P1 | Typen für `Single-Truth-8R` (Phase 3 `D-211`): `CommitLane` (`P0`–`P3`), `IdempotencyKey`, `WallTrust`, `SubjectId`, `RegisterId`, `ProfileId`, `FfiStatusCode` (`WS-8`), `FusionMode` (`WS-8`), Konstanten aus SPEC Anhang A (`IO_ALIGN`, `INLINE_VALUE_MAX`, `GROUP_WINDOW_US_MAX`/`GROUP_MAX_ITEMS`, `SNAPSHOT_LEASE_SECS`, `RELOCATE_DEAD_RATIO_BPS`, `PURGE_DEADLINE_HOURS_*`, `OFFLINE_PII_GRACE_DAYS_*`). Pub-Budget 150 einhalten. | — | `D-207`, `D-209`, `D-211` | Soll |
-| `B-104` | P2 | `ErrorClass::Deadline` ergänzen und `ContextraError::SandboxTimeout`, `Timeout`, `CommitTimeout`, `TransactionTimeout` darauf abbilden (derzeit alle auf `ErrorClass::Internal`, `src/error.rs:714,722-723,729`; CLI-Exit `9` nach `SPEC §9.3`). Benötigt von `contextra-mcp` (AP-2). | — | `SPEC §4 R-6`, `SPEC §9.3` | Statisch geprüft |
 
 ## Spezifikationen
-
-### `B-100`: Rest — `EraseStage::Restricted` & Verdrahtung der Konstanten (`R-14`)
-
-- **Erledigt in `-types`:** `DeploymentProfile::Micro`, `RetentionClass` (`LegalHold { reason_id: u64 }`), `StepFloor` an `access_count >= 50` gekoppelt, `src/constants.rs` (alle Konstanten aus `SPEC` Anhang A, `ERASE_RESERVE_MIN` = `20/72/264 MiB`, `MAX_LOCKED_VAULT_BYTES`, `INV-ENOSPC-1` als Const-Assert).
-- **Offen (fremde Crates):** Doppeldefinitionen ablösen und auf `contextra_types::constants` verweisen: `contextra-vector/src/index.rs:258` (`RECALL_EF_FLOOR`), `contextra-store/src/segments.rs:13` (`DEFAULT_ERASE_RESERVE_BYTES`). (`EraseStage::Restricted` in `contextra-engine`/`contextra-mcp`/`contextra-cli` und `MAX_RECORD_BYTES` in `contextra-engine` sind erledigt.)
-- **Abnahme.** `rg 'ERASE_RESERVE_MIN|RECALL_EF_FLOOR' crates` zeigt je Konstante genau eine Definition.
-- **Übergabe `B-202` (`contextra-sys`).** `MAX_LOCKED_VAULT_BYTES` ist hier fertig (`constants.rs:34`). `contextra-sys` darf `contextra-types` laut `capabilities.toml` noch nicht importieren (`may_depend_on = []`); die Kante ergänzt der Agent von `B-202`, in `types` ist nichts zu tun.
 
 ### `B-47a`: `Origin`, `Observation` & `_ctx.*`-Konstanten
 
@@ -38,6 +29,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - `ProfileId` (`From<DeploymentProfile>` / `TryFrom<u32>`) gehört hierher, nicht in den Store (`SPEC` §5.9, Abschnitt „Profilkennung").
 
 ## Wissen für Änderungen
+
+- `ErrorClass::Deadline` (B-104): `Timeout`, `SandboxTimeout`, `TransactionTimeout`. `CommitTimeout` ist `OutcomeUnknown`, weil der Commit trotz abgelaufener Wartezeit dauerhaft werden kann. `contextra-cli` muss `Deadline` auf Exit `9` abbilden (heute über den Platzhalterarm Exit `1`).
+- `ContextChunk`, `QueryRewriteOutput`, `ScoredEntry` (und in `ports` `WalOp`, `StagedOp`, `FrozenCollectionView`) haben handgeschriebene `Debug`-Ausgaben ohne Inhalte; neue Felder dort mit Bedacht ergänzen.
+- Konstanten aus `constants.rs` sind die einzige Definition (`RECALL_EF_FLOOR`, `ERASE_RESERVE_MIN_*`); `vector` und `store` verweisen darauf (B-100 erledigt).
+- `B-102` (ungenutzte öffentliche Typen) braucht eine nicht additive Änderung und gehört in ein Fenster ohne parallele Arbeit.
 
 - Neue `ContextraError`-Varianten nur am Ende anhängen, `size_of <= 24` Byte (`R-6`).
 - `ProvenanceRecord` beschreibt Suchsignale, nicht die Herkunft einer Beobachtung (`Origin`).

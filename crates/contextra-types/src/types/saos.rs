@@ -116,7 +116,7 @@ impl FusionWeights {
 }
 
 /// A chunk of context for LLM budget allocation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 // ANCHOR[contextra-types:SAOS-CHUNK]
 pub struct ContextChunk {
     /// Document identifier associated with this chunk.
@@ -249,7 +249,7 @@ pub enum OnSignalFailure {
 }
 
 /// Output of a query rewriter containing text, semantic, and graph anchor reformulations.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
 // ANCHOR[contextra-types:SAOS-REWRITE]
 pub struct QueryRewriteOutput {
     /// Textual reformulation intended for lexical keyword search.
@@ -287,7 +287,7 @@ impl QueryRewriteOutput {
 }
 
 /// Evaluated result for hybrid/4-signal search.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 // ANCHOR[contextra-types:SAOS-SCOREDENTRY]
 pub struct ScoredEntry {
     /// Unique result identifier.
@@ -296,6 +296,48 @@ pub struct ScoredEntry {
     pub final_score: f32,
     /// Associated entry metadata.
     pub metadata: Option<serde_json::Value>,
+}
+
+// `Debug` landet in Protokollen und Panikmeldungen: Inhalte, Metadaten und Anfragetexte
+// erscheinen dort nur als Länge bzw. Vorhandensein.
+impl std::fmt::Debug for ContextChunk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContextChunk")
+            .field("doc_id", &self.doc_id)
+            .field("content_bytes", &self.content.len())
+            .field("relevance", &self.relevance)
+            .field("token_count", &self.token_count)
+            .field("has_metadata", &self.metadata.is_some())
+            .field("has_context_prefix", &self.has_context_prefix())
+            .field("links", &self.links.len())
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for QueryRewriteOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QueryRewriteOutput")
+            .field(
+                "text_query_bytes",
+                &self.text_query.as_ref().map(String::len),
+            )
+            .field(
+                "semantic_query_bytes",
+                &self.semantic_query.as_ref().map(String::len),
+            )
+            .field("anchor_entities", &self.anchor_entities.len())
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for ScoredEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScoredEntry")
+            .field("id_bytes", &self.id.len())
+            .field("final_score", &self.final_score)
+            .field("has_metadata", &self.metadata.is_some())
+            .finish()
+    }
 }
 
 #[cfg(test)]
