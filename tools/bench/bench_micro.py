@@ -69,11 +69,12 @@ from bench_lib import (  # noqa: E402
 
 DURABILITY_CRATES = {"durable-fs", "store", "sys", "checkpoint", "engine", "db"}
 
+# Feste n >= 5 in jedem Profil (F-15): weniger Läufe tragen keine Streuungsaussage.
 PROFILES = {
-    "smoke": dict(crit=["--warm-up-time", "0.3", "--measurement-time", "0.5", "--sample-size", "10"], repeat=1, adaptive=False, timeout_min=10),
-    "laptop": dict(crit=["--warm-up-time", "0.5", "--measurement-time", "1.5", "--sample-size", "25"], repeat=3, adaptive=True, timeout_min=15),
-    "eco": dict(crit=["--warm-up-time", "0.5", "--measurement-time", "1.5", "--sample-size", "25"], repeat=3, adaptive=True, timeout_min=15),
-    "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=3, adaptive=True, timeout_min=30),
+    "smoke": dict(crit=["--warm-up-time", "0.3", "--measurement-time", "0.5", "--sample-size", "10"], repeat=5, adaptive=False, timeout_min=10),
+    "laptop": dict(crit=["--warm-up-time", "0.5", "--measurement-time", "1.5", "--sample-size", "25"], repeat=5, adaptive=False, timeout_min=15),
+    "eco": dict(crit=["--warm-up-time", "0.5", "--measurement-time", "1.5", "--sample-size", "25"], repeat=5, adaptive=False, timeout_min=15),
+    "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=5, adaptive=False, timeout_min=30),
     "max": dict(crit=["--warm-up-time", "3", "--measurement-time", "10", "--sample-size", "100"], repeat=5, adaptive=False, timeout_min=60),
 }
 
