@@ -66,6 +66,10 @@ harness = false
 name = "engine_core_bench"
 harness = false
 
+[[bench]]
+name = "recovery_sigkill"
+harness = false
+
 [dev-dependencies]
 contextra-testkit = { workspace = true }
 criterion = { workspace = true }

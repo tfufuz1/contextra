@@ -11,6 +11,7 @@ pub mod engine_harness;
 pub mod matrix;
 pub mod metrics;
 pub mod r1;
+pub mod recovery;
 pub mod regression_gate;
 pub mod retrieval;
 pub mod write_counters;
