@@ -89,6 +89,27 @@ async fn remote_endpoint_requires_opt_in() {
     assert!(!err.is_retryable());
 }
 
+#[tokio::test]
+async fn zugangsdaten_stehen_nicht_im_fehler() {
+    for url in [
+        "http://nutzer:geheim@[kaputt",
+        "http://nutzer:geheim@127.0.0.1:1",
+    ] {
+        for allow_remote_endpoint in [false, true] {
+            let cfg = ProviderConfig {
+                allow_remote_endpoint,
+                ..config(ProviderKind::Ollama, url.into())
+            };
+            let err = build(&cfg).await.expect_err("Fehler");
+            assert!(matches!(err, FactoryError::EgressDenied(_)), "{err:?}");
+            assert!(
+                !format!("{err} {err:?} {cfg:?}").contains("geheim"),
+                "{err}"
+            );
+        }
+    }
+}
+
 #[test]
 fn env_resolution_order() {
     let env = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {

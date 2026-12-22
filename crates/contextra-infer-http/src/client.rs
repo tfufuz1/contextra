@@ -11,11 +11,15 @@ pub mod config;
 #[cfg(feature = "client")]
 mod core;
 #[cfg(feature = "client")]
+mod dns_guard;
+#[cfg(feature = "client")]
 mod errors;
 #[cfg(feature = "client")]
 pub mod policy;
 #[cfg(all(feature = "client", feature = "ports-compat"))]
 mod trait_impls;
+#[cfg(feature = "client")]
+mod transport;
 pub mod validation;
 #[cfg(feature = "client")]
 mod wire;
@@ -24,14 +28,18 @@ mod wire;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
 
+#[cfg(all(test, feature = "client"))]
+#[allow(clippy::unwrap_used)] // Tests: ein Abbruch ist der Befund.
+mod egress_tests;
+
 #[cfg(feature = "client")]
 pub use circuit_breaker::CircuitBreaker;
 pub use config::*;
+#[cfg(feature = "client")]
+pub use core::OllamaClient;
 #[cfg(all(test, feature = "client"))]
 #[allow(unused_imports)]
 pub(crate) use core::{parse_prompt_template, retry_jitter, ParsedPrompt};
-#[cfg(feature = "client")]
-pub use core::{read_response_bytes, read_response_text, OllamaClient};
 #[cfg(feature = "client")]
 pub use errors::*;
 #[cfg(feature = "client")]
@@ -39,3 +47,5 @@ pub use policy::{
     EgressAuditSink, EndpointPolicy, NoopEgressAuditSink, PayloadGate, PermissivePayloadGate,
 };
 pub use validation::*;
+#[cfg(feature = "client")]
+pub(crate) use {policy::redact_endpoint, wire::parse_json};

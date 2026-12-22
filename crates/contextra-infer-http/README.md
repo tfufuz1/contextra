@@ -13,7 +13,7 @@ Kommuniziert mit Ollama-Instanzen für Embedding- und LLM-Inferenz, führt Promp
 ## Merkmale & Eigenschaften (Klasse A)
 
 - **Unabhängig & Autark:** 0 interne Abhängigkeiten im Core-Build (`default = []`).
-- **Feature-Gated I/O:** HTTP-Stack (`reqwest`, `tokio`, `futures`) hinter dem Feature `http`.
+- **Feature-Gated I/O:** HTTP-Stack (`reqwest`, `tokio`, `futures`) hinter dem Feature `client` (Standard).
 - **Typisierte Fehler:** Einheitliches Fehler-Enum `OllamaError` (`#[non_exhaustive]`).
 - **Zero-Panic & Determinismus:** Keine `unwrap()`/`expect()`/`panic!` in Produktionspfaden.
 - **Transitional Compat:** Feature `ports-compat` für temporäre Rückwärtskompatibilität zu `contextra-ports` und `contextra-types`.
@@ -22,7 +22,7 @@ Kommuniziert mit Ollama-Instanzen für Embedding- und LLM-Inferenz, führt Promp
 
 | Feature | Zweck |
 |---|---|
-| `http` | Aktiviert asynchronen HTTP-Client, Embedding-Engine und Netzwerktreiber (`reqwest`, `tokio`). |
+| `client` | Aktiviert asynchronen HTTP-Client, Embedding-Engine und Netzwerktreiber (`reqwest`, `tokio`). |
 | `ports-compat` | Implementiert `contextra-ports`-Traits (`EmbeddingProvider`, `LlmTextGenerator`, etc.) für bestehende Workspace-Konsumenten. |
 
 ## Verwendung
@@ -32,14 +32,14 @@ Kommuniziert mit Ollama-Instanzen für Embedding- und LLM-Inferenz, führt Promp
 python3 tools/ctx.py kontext --crate contextra-infer-http --ebene voll --tests --out target/reports/kontext/contextra-infer-http.md
 ```
 
-### Minimalbeispiel (mit `http`)
+### Minimalbeispiel (mit `client`)
 ```rust,no_run
-#[cfg(feature = "http")]
+#[cfg(feature = "client")]
 use contextra_infer_http::{OllamaClient, OllamaConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(feature = "http")]
+    #[cfg(feature = "client")]
     {
         let client = OllamaClient::new("http://localhost:11434");
         let vector = client.embed("nomic-embed-text", "Hello, world!").await?;
@@ -49,7 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-### Synchrones Prompt-Building (ohne `http`)
+### Synchrones Prompt-Building (ohne `client`)
 ```rust
 use contextra_infer_http::{build_rag_prompt, xml_escape};
 

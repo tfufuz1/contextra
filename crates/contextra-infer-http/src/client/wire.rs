@@ -72,3 +72,17 @@ pub(super) struct OpenAiEmbedding {
     pub(super) index: usize,
     pub(super) embedding: Vec<f32>,
 }
+
+/// Liest JSON vom Server. Der Fehler nennt nur die Art: Der Text von `serde_json` würde
+/// Teile der Antwort wiederholen.
+pub(crate) fn parse_json<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+) -> std::result::Result<T, &'static str> {
+    use serde_json::error::Category;
+    serde_json::from_slice(bytes).map_err(|e| match e.classify() {
+        Category::Io => "unreadable JSON",
+        Category::Syntax => "malformed JSON",
+        Category::Data => "unexpected JSON structure",
+        Category::Eof => "truncated JSON",
+    })
+}

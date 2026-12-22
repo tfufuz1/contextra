@@ -1664,7 +1664,9 @@ fn test_with_rng_builder() {
 #[tokio::test]
 async fn test_client_build_error_fails_closed() {
     let mut client = OllamaClient::new("http://localhost:11434");
-    client.client_build_error = Some("Simulated client construction failure".to_string());
+    client
+        .transport
+        .fail_build("Simulated client construction failure");
 
     let res = client.embed("nomic-embed-text", "hello").await;
     assert!(res.is_err());
@@ -1682,6 +1684,15 @@ impl EgressAuditSink for TestAuditSink {
         self.events
             .lock()
             .push((endpoint.to_string(), allowed, reason.to_string()));
+    }
+}
+
+/// Namensauflösung ohne Netz.
+struct OfflineLookup;
+
+impl reqwest::dns::Resolve for OfflineLookup {
+    fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async { Err(std::io::Error::other("offline").into()) })
     }
 }
 
@@ -1705,9 +1716,12 @@ async fn test_remote_egress_requires_explicit_audit_sink() {
 
     // With custom TestAuditSink -> allowed by policy
     let audit_sink = std::sync::Arc::new(TestAuditSink::default());
-    let client_audited = client.with_audit_sink(audit_sink.clone());
+    let mut client_audited = client.with_audit_sink(audit_sink.clone());
+    client_audited
+        .transport
+        .set_lookup(&config, std::sync::Arc::new(OfflineLookup));
 
-    // Fails due to unreachable host, but policy check passes and logs event!
+    // Fails due to unresolvable host, but policy check passes and logs event!
     let _ = client_audited.embed("nomic-embed-text", "test").await;
     let events = audit_sink.events.lock();
     if let Some(event) = events.first() {
@@ -1730,7 +1744,7 @@ async fn test_loopback_allowed_with_noop_audit_sink() {
     let policy_res = client
         .config()
         .policy
-        .check_endpoint(client.base_url(), client.audit_sink.as_ref());
+        .check_endpoint(client.base_url(), client.transport.audit_sink.as_ref());
     assert!(policy_res.is_ok());
 }
 

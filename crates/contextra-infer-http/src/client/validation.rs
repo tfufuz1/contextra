@@ -60,3 +60,22 @@ pub fn validate_model_name(name: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// Prüft Embeddings vom Server: nicht leer, nur endliche Werte, einheitliche Dimension.
+#[cfg(feature = "client")]
+pub(crate) fn validate_embeddings(embeddings: &[Vec<f32>]) -> Result<()> {
+    let dim = embeddings.first().map_or(0, Vec::len);
+    for (i, embedding) in embeddings.iter().enumerate() {
+        let problem = if embedding.is_empty() {
+            "is empty"
+        } else if embedding.len() != dim {
+            "has a different dimension than the first one"
+        } else if !embedding.iter().all(|x| x.is_finite()) {
+            "contains non-finite values"
+        } else {
+            continue;
+        };
+        return Err(OllamaError::Internal(format!("Embedding {i} {problem}")));
+    }
+    Ok(())
+}

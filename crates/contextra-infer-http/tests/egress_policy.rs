@@ -9,7 +9,9 @@
     clippy::disallowed_methods
 )]
 
-use contextra_infer_http::{Dialect, EgressAuditSink, EndpointPolicy, OllamaClient, OllamaConfig};
+use contextra_infer_http::{
+    Dialect, EgressAuditSink, EndpointPolicy, OllamaClient, OllamaConfig, OllamaError, PayloadGate,
+};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -65,6 +67,7 @@ fn umgehungsadressen_werden_abgelehnt() {
         "http://0.0.0.0:11434",
         "http://[::]:11434",
         "http://[::ffff:8.8.8.8]:11434",
+        "http://[::ffff:169.254.169.254]:80",
         "http://localhost.angreifer.example:11434",
         "http://127.0.0.1.nip.io:11434",
         "http://127.0.0.1@angreifer.example:11434",
@@ -103,15 +106,153 @@ async fn show_model_prueft_den_endpunkt() {
     assert!(err.contains("egress"), "{err}");
 }
 
+/// Ruft jeden Endpunkt auf, der etwas sendet, und liefert Name und Fehler.
+async fn alle_endpunkte(client: &OllamaClient) -> Vec<(&'static str, OllamaError)> {
+    let c = client;
+    vec![
+        ("availability", c.check_availability().await.unwrap_err()),
+        ("list_models", c.list_models().await.unwrap_err()),
+        ("ensure", c.ensure_model_available("m").await.unwrap_err()),
+        (
+            "validate",
+            c.validate_model_available("m").await.unwrap_err(),
+        ),
+        ("show_model", c.show_model("m").await.unwrap_err()),
+        ("embed", c.embed("m", "GEHEIM").await.unwrap_err()),
+        ("batch", c.embed_batch("m", &["GEHEIM"]).await.unwrap_err()),
+        ("text", c.generate_text("m", "GEHEIM").await.unwrap_err()),
+        ("generate", c.generate("m", "GEHEIM").await.unwrap_err()),
+        (
+            "stream",
+            c.generate_text_stream("m", "GEHEIM", |_| async { true })
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "rag",
+            c.chat_with_rag_streaming("m", "frage", "GEHEIM", |_| {})
+                .await
+                .unwrap_err(),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn jeder_endpunkt_lehnt_unzulaessige_ziele_ab() {
+    let (url, hits) = serve("200 OK", "{}".into()).await;
+    // Der Kern leitet 0.0.0.0 an den lokalen Server; ohne Prüfung zählte er Treffer.
+    let url = url.replace("127.0.0.1", "0.0.0.0");
+    for dialect in [Dialect::Ollama, Dialect::OpenAi] {
+        let client = OllamaClient::with_config(OllamaConfig {
+            dialect,
+            ..config(&url)
+        });
+        for (name, err) in alle_endpunkte(&client).await {
+            assert!(
+                matches!(err, OllamaError::EgressViolation(_)),
+                "{name}: {err:?}"
+            );
+        }
+    }
+    assert_eq!(*hits.lock().unwrap(), 0);
+}
+
 #[tokio::test]
 async fn weiterleitungen_werden_nicht_verfolgt() {
     let (target, hits) = serve("200 OK", r#"{"embedding":[1.0]}"#.into()).await;
-    let location: &'static str =
-        Box::leak(format!("307 Temporary Redirect\r\nLocation: {target}/x").into_boxed_str());
-    let (url, _) = serve(location, String::new()).await;
-    let client = OllamaClient::with_config(config(&url));
-    assert!(client.embed("m", "GEHEIMTEXT").await.is_err());
+    for status in ["302 Found", "307 Temporary Redirect"] {
+        let location: &'static str =
+            Box::leak(format!("{status}\r\nLocation: {target}/x").into_boxed_str());
+        let (url, redirects) = serve(location, String::new()).await;
+        let client = OllamaClient::with_config(OllamaConfig {
+            max_retries: 3,
+            ..config(&url)
+        });
+        for (name, err) in alle_endpunkte(&client).await {
+            assert!(
+                matches!(err, OllamaError::EgressViolation(_)),
+                "{name}: {err:?}"
+            );
+        }
+        // Elf Endpunkte, je eine Anfrage: keine Wiederholung, kein Rückfall.
+        assert_eq!(*redirects.lock().unwrap(), 11);
+    }
     assert_eq!(*hits.lock().unwrap(), 0);
+}
+
+/// Weist jeden Text ab, der `GEHEIM` enthält.
+#[derive(Debug)]
+struct Gate;
+
+impl PayloadGate for Gate {
+    fn check_payload(&self, payload: &str) -> Result<(), OllamaError> {
+        if payload.contains("GEHEIM") {
+            return Err(OllamaError::EgressViolation("gate".into()));
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn nutztexte_laufen_immer_durch_das_payload_gate() {
+    let (url, hits) = serve("500 Internal Server Error", String::new()).await;
+    let client = OllamaClient::with_config(OllamaConfig {
+        failure_threshold: 100,
+        ..config(&url)
+    })
+    .with_payload_gate(Arc::new(Gate));
+    for (name, err) in alle_endpunkte(&client).await {
+        let mit_text = !matches!(
+            name,
+            "availability" | "list_models" | "ensure" | "validate" | "show_model"
+        );
+        assert_eq!(
+            matches!(err, OllamaError::EgressViolation(_)),
+            mit_text,
+            "{name}: {err:?}"
+        );
+    }
+    assert_eq!(*hits.lock().unwrap(), 5);
+}
+
+#[test]
+fn freigabe_gilt_nicht_fuer_verbotene_adressen() {
+    let sink = Sink::default();
+    for (host, erlaubt) in [
+        ("169.254.169.254", false),
+        ("[::ffff:169.254.169.254]", false),
+        ("0.0.0.0", false),
+        ("[fe80::1]", false),
+        ("192.168.1.10", true),
+    ] {
+        let url = format!("http://{host}:80");
+        let normalisiert = url.replace("[::ffff:169.254.169.254]", "[::ffff:a9fe:a9fe]");
+        let policy = EndpointPolicy {
+            allow_remote: true,
+            allowed_remote_hosts: vec![normalisiert.trim_start_matches("http://").to_string()],
+            ..Default::default()
+        };
+        assert_eq!(policy.check_endpoint(&url, &sink).is_ok(), erlaubt, "{url}");
+    }
+}
+
+#[tokio::test]
+async fn zugangsdaten_stehen_in_keiner_ausgabe_des_clients() {
+    for url in [
+        "http://nutzer:geheim@127.0.0.1:1",
+        "http://127.0.0.1:1/geheim/v1?key=geheim",
+    ] {
+        let sink = Arc::new(Sink::default());
+        let client = OllamaClient::with_config(config(url)).with_audit_sink(sink.clone());
+        for (name, err) in alle_endpunkte(&client).await {
+            assert!(
+                !format!("{err} {err:?}").contains("geheim"),
+                "{name}: {err}"
+            );
+        }
+        assert!(!format!("{client:?}").contains("geheim"), "{client:?}");
+        assert!(!sink.0.lock().unwrap().join(" ").contains("geheim"));
+    }
 }
 
 #[tokio::test]

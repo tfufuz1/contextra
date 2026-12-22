@@ -6,12 +6,17 @@ pub fn is_transient_network_error(err: &reqwest::Error) -> bool {
 }
 
 /// Classifies a `reqwest::Error` into structured `OllamaError` variants.
+///
+/// `base_url` erscheint wörtlich in der Meldung und darf keine Zugangsdaten enthalten; die
+/// volle URL aus `e` wird entfernt.
 pub fn classify_reqwest_error(e: reqwest::Error, base_url: &str, context: &str) -> OllamaError {
-    if e.is_connect() {
+    let (connect, transient) = (e.is_connect(), is_transient_network_error(&e));
+    let e = e.without_url();
+    if connect {
         OllamaError::Network(format!(
             "Ollama is not reachable at {base_url}: {e}. Ensure Ollama is running (`ollama serve`)."
         ))
-    } else if is_transient_network_error(&e) {
+    } else if transient {
         OllamaError::Timeout(format!("{context} network error at {base_url}: {e}"))
     } else {
         OllamaError::Server(format!("{context} network error at {base_url}: {e}"))

@@ -12,8 +12,8 @@ use std::time::Duration;
 use contextra_ports::EmbeddingProvider;
 
 use crate::client::{
-    Dialect, EgressAuditSink, EndpointPolicy, OllamaClient, OllamaConfig, DEFAULT_BASE_URL,
-    DEFAULT_EMBED_MODEL,
+    redact_endpoint, Dialect, EgressAuditSink, EndpointPolicy, OllamaClient, OllamaConfig,
+    DEFAULT_BASE_URL, DEFAULT_EMBED_MODEL,
 };
 use crate::embedding::OllamaEmbedder;
 use crate::error::OllamaError;
@@ -45,8 +45,8 @@ impl FromStr for ProviderKind {
     }
 }
 
-/// Konfiguration der Fabrik.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Konfiguration der Fabrik. `Debug` zeigt die Basis-URL nur als Schema, Host und Port.
+#[derive(Clone, PartialEq, Eq)]
 pub struct ProviderConfig {
     /// Art des Providers.
     pub kind: ProviderKind,
@@ -60,6 +60,19 @@ pub struct ProviderConfig {
     pub request_timeout: Duration,
     /// Wiederholungen bei vorübergehenden Fehlern (Backoff mit Jitter im Client).
     pub max_retries: u32,
+}
+
+impl std::fmt::Debug for ProviderConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProviderConfig")
+            .field("kind", &self.kind)
+            .field("base_url", &self.base_url.as_deref().map(redact_endpoint))
+            .field("model", &self.model)
+            .field("allow_remote_endpoint", &self.allow_remote_endpoint)
+            .field("request_timeout", &self.request_timeout)
+            .field("max_retries", &self.max_retries)
+            .finish()
+    }
 }
 
 impl ProviderConfig {
@@ -217,7 +230,8 @@ impl EgressAuditSink for TracingAuditSink {
 }
 
 fn host_of(url: &str) -> Result<String, FactoryError> {
-    let denied = |why: String| FactoryError::EgressDenied(format!("ungültige URL '{url}': {why}"));
+    // Ohne die URL selbst: Sie kann Zugangsdaten enthalten.
+    let denied = |why: String| FactoryError::EgressDenied(format!("ungültige URL: {why}"));
     let parsed = reqwest::Url::parse(url).map_err(|e| denied(e.to_string()))?;
     let host = parsed
         .host_str()

@@ -16,8 +16,6 @@ klasse = "A"
 [features]
 default = ["client", "ports-compat"]
 client = ["dep:reqwest", "dep:tokio", "dep:futures", "dep:futures-util"]
-http = ["client"]
-types-compat = ["ports-compat"]
 ports-compat = ["dep:contextra-types"]
 
 [dependencies]
@@ -34,7 +32,8 @@ blake3 = { workspace = true }
 
 # HTTP stack dependencies
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"], optional = true }
-tokio = { workspace = true, optional = true }
+# `net`: Namensauflösung mit Adressprüfung (`INV-EGRESS-1`).
+tokio = { workspace = true, optional = true, features = ["net"] }
 futures = { version = "0.3", optional = true }
 futures-util = { version = "0.3", optional = true }
 

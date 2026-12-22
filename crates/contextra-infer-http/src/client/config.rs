@@ -33,7 +33,9 @@ pub enum Dialect {
 }
 
 /// Configuration options for the Ollama HTTP client.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `Debug` zeigt die Basis-URL nur als Schema, Host und Port.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct OllamaConfig {
     /// Base URL for the Ollama instance (default: `http://localhost:11434`)
     pub base_url: String,
@@ -58,6 +60,29 @@ pub struct OllamaConfig {
     /// Wire-Dialekt der Embedding-Aufrufe (default: Ollama)
     #[serde(default)]
     pub dialect: Dialect,
+}
+
+impl std::fmt::Debug for OllamaConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        #[cfg(feature = "client")]
+        let base_url = super::policy::redact_endpoint(&self.base_url);
+        // Ohne HTTP-Stack fehlt der URL-Parser.
+        #[cfg(not(feature = "client"))]
+        let base_url = "<redacted>";
+        f.debug_struct("OllamaConfig")
+            .field("base_url", &base_url)
+            .field("model", &self.model)
+            .field("request_timeout", &self.request_timeout)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("read_timeout", &self.read_timeout)
+            .field("max_response_bytes", &self.max_response_bytes)
+            .field("max_retries", &self.max_retries)
+            .field("policy", &self.policy)
+            .field("failure_threshold", &self.failure_threshold)
+            .field("circuit_reset_timeout", &self.circuit_reset_timeout)
+            .field("dialect", &self.dialect)
+            .finish()
+    }
 }
 
 impl Default for OllamaConfig {

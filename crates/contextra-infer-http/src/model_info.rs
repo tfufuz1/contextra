@@ -24,14 +24,7 @@ pub struct ModelInfo {
 impl OllamaClient {
     /// Validates that the model exists in Ollama via GET /api/tags before invoking embeddings/chat.
     pub async fn validate_model_available(&self, model: &str) -> Result<()> {
-        crate::client::validate_model_name(model)?;
-        if !self.is_model_available(model).await {
-            return Err(OllamaError::ModelNotFound(format!(
-                "Ollama model '{}' not found. Run: ollama pull {}",
-                model, model
-            )));
-        }
-        Ok(())
+        self.ensure_model_available(model).await
     }
 
     /// Retrieves model info via POST /api/show
@@ -56,38 +49,29 @@ impl OllamaClient {
         let url = format!("{}/api/show", self.base_url());
         let req = ShowRequest { name: model };
 
+        // Der Körper enthält nur den Modellnamen, keine Nutztexte.
         let response = self
-            .client
-            .post(&url)
-            .json(&req)
-            .send()
-            .await
-            .map_err(|e| {
-                crate::client::classify_reqwest_error(e, self.base_url(), "Ollama /api/show")
-            })?;
+            .transport
+            .post(&url, "Ollama /api/show", &req, &[])
+            .await?;
 
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "<body unreadable>".into());
-            let lower = body.to_lowercase();
-            if lower.contains("model") && lower.contains("not found")
-                || status == reqwest::StatusCode::NOT_FOUND
-            {
+        let status = response.status();
+        if !status.is_success() {
+            if response.reports_missing_model().await {
                 return Err(OllamaError::ModelNotFound(format!(
                     "Ollama model '{model}' not found. Run: ollama pull {model}"
                 )));
             }
             return Err(OllamaError::Server(format!(
-                "Ollama show_model HTTP {status}: {body}"
+                "Ollama show_model HTTP {status}"
             )));
         }
 
-        let parsed: ShowResponse = response.json().await.map_err(|e| {
+        let bytes = response.bytes().await?;
+        let parsed: ShowResponse = crate::client::parse_json(&bytes).map_err(|e| {
             OllamaError::Deserialization(format!("Invalid Ollama show response: {e}"))
         })?;
+        self.transport.record_success();
 
         let (param_size, quant_level) = match parsed.details {
             Some(d) => (d.parameter_size, d.quantization_level),

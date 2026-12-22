@@ -1,56 +1,20 @@
-use super::circuit_breaker::CircuitBreaker;
 use super::config::{Dialect, OllamaConfig, MAX_BATCH_SIZE};
-use super::errors::{classify_reqwest_error, is_transient_error};
+use super::errors::is_transient_error;
 use super::policy::{EgressAuditSink, NoopEgressAuditSink, PayloadGate, PermissivePayloadGate};
+use super::transport::Transport;
 use super::validation::{
-    build_rag_prompt, validate_batch_size, validate_model_name, validate_text_length,
+    build_rag_prompt, validate_batch_size, validate_embeddings, validate_model_name,
+    validate_text_length,
 };
 use super::wire::{
-    BatchEmbedRequest, BatchEmbedResponse, ChatMessage, ChatRequest, ChatStreamChunk, EmbedRequest,
-    EmbedResponse, GenerateRequest, GenerateResponse, OpenAiEmbedResponse,
+    parse_json, BatchEmbedRequest, BatchEmbedResponse, ChatMessage, ChatRequest, ChatStreamChunk,
+    EmbedRequest, EmbedResponse, GenerateRequest, GenerateResponse, OpenAiEmbedResponse,
 };
 use crate::error::{OllamaError, Result};
 use contextra_ports::{Clock, Rng, SeededRng, SystemClock};
 
-use futures_util::StreamExt;
 use std::sync::Arc;
 use std::time::Duration;
-
-/// Helper to read HTTP response bytes while strictly enforcing `max_bytes` limit.
-pub async fn read_response_bytes(response: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>> {
-    if let Some(len) = response.content_length() {
-        if usize::try_from(len).unwrap_or(usize::MAX) > max_bytes {
-            return Err(OllamaError::InvalidInput(format!(
-                "Response size limit exceeded: content length {len} bytes exceeds maximum allowed limit of {max_bytes} bytes"
-            )));
-        }
-    }
-    let mut stream = response.bytes_stream();
-    let mut body = Vec::new();
-    while let Some(chunk_res) = stream.next().await {
-        let chunk = chunk_res.map_err(|e| {
-            if e.is_timeout() {
-                OllamaError::Timeout(format!("Network stream read timed out: {e}"))
-            } else {
-                OllamaError::Server(format!("Network stream read error: {e}"))
-            }
-        })?;
-        if body.len() + chunk.len() > max_bytes {
-            return Err(OllamaError::InvalidInput(format!(
-                "Response size limit exceeded: cumulative stream body exceeded maximum allowed limit of {max_bytes} bytes"
-            )));
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
-/// Helper to read HTTP response text while strictly enforcing `max_bytes` limit.
-pub async fn read_response_text(response: reqwest::Response, max_bytes: usize) -> Result<String> {
-    let bytes = read_response_bytes(response, max_bytes).await?;
-    String::from_utf8(bytes)
-        .map_err(|e| OllamaError::Deserialization(format!("Response body is not valid UTF-8: {e}")))
-}
 
 /// Fester Standard-Seed für Retry-Jitter (deterministisch, kein Entropie-Zugriff).
 const DEFAULT_JITTER_SEED: u64 = 0x1234_5678_9ABC_DEF0;
@@ -65,27 +29,17 @@ pub(crate) fn retry_jitter(rng: &dyn Rng) -> Duration {
 #[derive(Clone)]
 pub struct OllamaClient {
     pub(crate) config: OllamaConfig,
-    pub(crate) client: reqwest::Client,
-    pub(crate) client_build_error: Option<String>,
+    /// Einziger Weg ins Netz; prüft jede Anfrage (`INV-EGRESS-1`).
+    pub(crate) transport: Transport,
     pub(crate) rng: Arc<dyn Rng>,
-    pub(crate) clock: Arc<dyn Clock>,
-    pub(crate) audit_sink: Arc<dyn EgressAuditSink>,
-    pub(crate) payload_gate: Arc<dyn PayloadGate>,
-    pub(crate) circuit_breaker: Arc<CircuitBreaker>,
 }
 
 impl std::fmt::Debug for OllamaClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OllamaClient")
             .field("config", &self.config)
-            .field("client", &self.client)
-            .field("client_build_error", &self.client_build_error)
-            .field("rng", &"Arc<dyn Rng>")
-            .field("clock", &"Arc<dyn Clock>")
-            .field("audit_sink", &"Arc<dyn EgressAuditSink>")
-            .field("payload_gate", &"Arc<dyn PayloadGate>")
-            .field("circuit_breaker", &self.circuit_breaker)
-            .finish()
+            .field("transport", &self.transport)
+            .finish_non_exhaustive()
     }
 }
 
@@ -107,45 +61,11 @@ impl OllamaClient {
     /// Note: Intended for local development and testing. If building the underlying HTTP client fails,
     /// the error state is saved internally and subsequent requests will fail-closed.
     pub fn with_config(config: OllamaConfig) -> Self {
-        if let Err(e) = validate_model_name(&config.model) {
-            tracing::warn!(model = %config.model, error = %e, "OllamaConfig contains invalid model name");
+        let client = Self::assemble(config, Arc::new(NoopEgressAuditSink));
+        if let Some(error) = client.transport.build_error() {
+            tracing::error!(error, "Failed to build HTTP client with config");
         }
-
-        let (client, client_build_error) = match reqwest::Client::builder()
-            .timeout(config.request_timeout)
-            .connect_timeout(config.connect_timeout)
-            .read_timeout(config.read_timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .pool_max_idle_per_host(8)
-            .build()
-        {
-            Ok(c) => (c, None),
-            Err(e) => {
-                let err_msg = format!("Failed to build HTTP client with config: {e}");
-                tracing::error!("{}", err_msg);
-                (reqwest::Client::default(), Some(err_msg))
-            }
-        };
-
-        let rng: Arc<dyn Rng> = Arc::new(SeededRng::new(DEFAULT_JITTER_SEED));
-        let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-        let audit_sink: Arc<dyn EgressAuditSink> = Arc::new(NoopEgressAuditSink);
-        let payload_gate: Arc<dyn PayloadGate> = Arc::new(PermissivePayloadGate);
-        let circuit_breaker = Arc::new(CircuitBreaker::new(
-            config.failure_threshold,
-            config.circuit_reset_timeout,
-        ));
-
-        Self {
-            config,
-            client,
-            client_build_error,
-            rng,
-            clock,
-            audit_sink,
-            payload_gate,
-            circuit_breaker,
-        }
+        client
     }
 
     /// Creates a fallible `OllamaClient` with custom configuration parameters and a mandatory audit sink.
@@ -155,37 +75,30 @@ impl OllamaClient {
         config: OllamaConfig,
         audit_sink: Arc<dyn EgressAuditSink>,
     ) -> Result<Self> {
+        let client = Self::assemble(config, audit_sink);
+        match client.transport.build_error() {
+            Some(e) => Err(OllamaError::Internal(format!(
+                "HTTP client construction failed: {e}"
+            ))),
+            None => Ok(client),
+        }
+    }
+
+    fn assemble(config: OllamaConfig, audit_sink: Arc<dyn EgressAuditSink>) -> Self {
         if let Err(e) = validate_model_name(&config.model) {
             tracing::warn!(model = %config.model, error = %e, "OllamaConfig contains invalid model name");
         }
-
-        let client = reqwest::Client::builder()
-            .timeout(config.request_timeout)
-            .connect_timeout(config.connect_timeout)
-            .read_timeout(config.read_timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .pool_max_idle_per_host(8)
-            .build()
-            .map_err(|e| OllamaError::Internal(format!("HTTP client construction failed: {e}")))?;
-
-        let rng: Arc<dyn Rng> = Arc::new(SeededRng::new(DEFAULT_JITTER_SEED));
-        let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-        let payload_gate: Arc<dyn PayloadGate> = Arc::new(PermissivePayloadGate);
-        let circuit_breaker = Arc::new(CircuitBreaker::new(
-            config.failure_threshold,
-            config.circuit_reset_timeout,
-        ));
-
-        Ok(Self {
-            config,
-            client,
-            client_build_error: None,
-            rng,
-            clock,
+        let transport = Transport::new(
+            &config,
             audit_sink,
-            payload_gate,
-            circuit_breaker,
-        })
+            Arc::new(PermissivePayloadGate),
+            Arc::new(SystemClock::new()),
+        );
+        Self {
+            config,
+            transport,
+            rng: Arc::new(SeededRng::new(DEFAULT_JITTER_SEED)),
+        }
     }
 
     /// Sets a custom random number generator for retry jitter computation.
@@ -196,36 +109,20 @@ impl OllamaClient {
 
     /// Sets a custom clock port.
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = clock;
+        self.transport.clock = clock;
         self
     }
 
     /// Sets a custom egress audit sink.
     pub fn with_audit_sink(mut self, audit_sink: Arc<dyn EgressAuditSink>) -> Self {
-        self.audit_sink = audit_sink;
+        self.transport.audit_sink = audit_sink;
         self
     }
 
     /// Sets a custom payload gate.
     pub fn with_payload_gate(mut self, payload_gate: Arc<dyn PayloadGate>) -> Self {
-        self.payload_gate = payload_gate;
+        self.transport.payload_gate = payload_gate;
         self
-    }
-
-    /// Pre-request policy and circuit breaker validation.
-    fn prepare_request(&self) -> Result<()> {
-        if let Some(ref build_err) = self.client_build_error {
-            return Err(OllamaError::Internal(format!(
-                "Client construction failed: {build_err}"
-            )));
-        }
-        self.config
-            .policy
-            .check_endpoint(self.base_url(), self.audit_sink.as_ref())?;
-        self.circuit_breaker
-            .check(self.clock.as_ref())
-            .map_err(|_msg| OllamaError::CircuitBreakerOpen)?;
-        Ok(())
     }
 
     /// Health check verifying Ollama availability via GET /api/tags
@@ -235,49 +132,23 @@ impl OllamaClient {
 
     /// Health check verifying Ollama availability via GET /api/tags
     pub async fn check_availability(&self) -> Result<()> {
-        self.prepare_request()?;
         let url = match self.config.dialect {
             Dialect::Ollama => format!("{}/api/tags", self.base_url()),
             Dialect::OpenAi => self.openai_url("models"),
         };
-        let res_res = self
-            .client
-            .get(&url)
-            .timeout(std::time::Duration::from_secs(3))
-            .send()
-            .await;
-
-        let res = match res_res {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(classify_reqwest_error(
-                    e,
-                    self.base_url(),
-                    "Ollama health check",
-                ));
-            }
-        };
-
-        if !res.status().is_success() {
-            let status = res.status();
-            if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-            }
-            tracing::warn!(
-                base_url = %self.base_url(),
-                status = %status,
-                "Ollama health check at {} returned unsuccessful status",
-                self.base_url()
-            );
+        let response = self
+            .transport
+            .get(&url, "Ollama health check", Some(Duration::from_secs(3)))
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            tracing::warn!(%status, "Ollama health check returned unsuccessful status");
             return Err(OllamaError::Server(format!(
-                "Ollama health check at {} returned HTTP status {}",
-                self.base_url(),
-                status
+                "Ollama health check returned HTTP status {status}"
             )));
         }
 
-        self.circuit_breaker.record_success();
+        self.transport.record_success();
         Ok(())
     }
 
@@ -301,8 +172,9 @@ impl OllamaClient {
         }
         for (i, t) in texts.iter().enumerate() {
             validate_text_length(t, &format!("texts[{i}]"))?;
-            self.payload_gate.check_payload(t)?;
         }
+        // Vorab für alle Texte: Bei einer Ablehnung soll auch kein Teil gesendet werden.
+        self.transport.check_payload(texts)?;
 
         if texts.len() > MAX_BATCH_SIZE {
             let mut all_embeddings = Vec::with_capacity(texts.len());
@@ -324,6 +196,7 @@ impl OllamaClient {
                     "Ollama batch embed returned wrong count, falling back to sequential"
                 );
             }
+            Err(e @ OllamaError::EgressViolation(_)) => return Err(e),
             Err(e) => {
                 tracing::warn!(
                     error = %e,
@@ -340,12 +213,10 @@ impl OllamaClient {
     }
 
     pub async fn try_embed_batch(&self, model: &str, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
-        self.prepare_request()?;
         validate_model_name(model)?;
         validate_batch_size(texts.len())?;
         for (i, t) in texts.iter().enumerate() {
             validate_text_length(t, &format!("texts[{i}]"))?;
-            self.payload_gate.check_payload(t)?;
         }
         if self.config.dialect == Dialect::OpenAi {
             return self.openai_embed(model, texts).await;
@@ -356,29 +227,14 @@ impl OllamaClient {
             input: texts.to_vec(),
         };
 
-        let response = match self.client.post(&url).json(&request).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(classify_reqwest_error(
-                    e,
-                    self.base_url(),
-                    "Batch embed request",
-                ));
-            }
-        };
+        let response = self
+            .transport
+            .post(&url, "Batch embed request", &request, texts)
+            .await?;
 
         if !response.status().is_success() {
             let status = response.status();
-            if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-            }
-            let body = read_response_text(response, self.config.max_response_bytes)
-                .await
-                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
-
-            if status == reqwest::StatusCode::NOT_FOUND || body.to_lowercase().contains("not found")
-            {
+            if response.reports_missing_model().await {
                 return Err(OllamaError::ModelNotFound(format!(
                     "Ollama model '{model}' not found. Run: ollama pull {model}"
                 )));
@@ -389,8 +245,8 @@ impl OllamaClient {
             return Err(OllamaError::Internal(format!("Batch embed HTTP {status}")));
         }
 
-        let bytes = read_response_bytes(response, self.config.max_response_bytes).await?;
-        let parsed: BatchEmbedResponse = serde_json::from_slice(&bytes)
+        let bytes = response.bytes().await?;
+        let parsed: BatchEmbedResponse = parse_json(&bytes)
             .map_err(|e| OllamaError::Internal(format!("Batch embed response parse error: {e}")))?;
 
         if parsed.embeddings.len() != texts.len() {
@@ -401,30 +257,19 @@ impl OllamaClient {
             )));
         }
 
-        self.circuit_breaker.record_success();
+        validate_embeddings(&parsed.embeddings)?;
+
+        self.transport.record_success();
         Ok(parsed.embeddings)
     }
 
     /// List available models in Ollama via GET /api/tags
     pub async fn list_models(&self) -> Result<Vec<String>> {
-        self.prepare_request()?;
         let url = format!("{}/api/tags", self.base_url());
-        let response = match self.client.get(&url).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(OllamaError::Internal(format!(
-                    "Ollama not reachable at {}: {e}",
-                    self.base_url()
-                )));
-            }
-        };
+        let response = self.transport.get(&url, "Ollama list_models", None).await?;
 
         if !response.status().is_success() {
             let status = response.status();
-            if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-            }
             return Err(OllamaError::Server(format!(
                 "Ollama list_models HTTP {status}"
             )));
@@ -439,30 +284,29 @@ impl OllamaClient {
             name: String,
         }
 
-        let bytes = read_response_bytes(response, self.config.max_response_bytes).await?;
-        let tags: TagsResponse = serde_json::from_slice(&bytes)
+        let bytes = response.bytes().await?;
+        let tags: TagsResponse = parse_json(&bytes)
             .map_err(|e| OllamaError::Internal(format!("Invalid Ollama tags response: {e}")))?;
 
-        self.circuit_breaker.record_success();
+        self.transport.record_success();
         Ok(tags.models.into_iter().map(|m| m.name).collect())
     }
 
     /// Verifies if a specific model is available in the Ollama instance.
+    ///
+    /// Any error counts as unavailable; [`Self::ensure_model_available`] reports the cause.
     pub async fn is_model_available(&self, model: &str) -> bool {
-        if validate_model_name(model).is_err() {
-            return false;
-        }
-        match self.list_models().await {
-            Ok(models) => {
-                let req_base = model.split(':').next().unwrap_or(model).to_lowercase();
-                models.iter().any(|m| {
-                    let m_lower = m.to_lowercase();
-                    m_lower == model.to_lowercase()
-                        || m_lower.split(':').next().unwrap_or(&m_lower) == req_base
-                })
-            }
-            Err(_) => false,
-        }
+        matches!(self.has_model(model).await, Ok(true))
+    }
+
+    async fn has_model(&self, model: &str) -> Result<bool> {
+        validate_model_name(model)?;
+        let wanted = model.to_lowercase();
+        let wanted_base = wanted.split(':').next();
+        Ok(self.list_models().await?.iter().any(|m| {
+            let m = m.to_lowercase();
+            m == wanted || m.split(':').next() == wanted_base
+        }))
     }
 
     /// Idempotent text generation with retries for transient failures.
@@ -514,10 +358,8 @@ impl OllamaClient {
         F: FnMut(String) -> Fut + Send,
         Fut: std::future::Future<Output = bool> + Send,
     {
-        self.prepare_request()?;
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
-        self.payload_gate.check_payload(prompt)?;
         if prompt.trim().is_empty() {
             return Err(OllamaError::InvalidInput(
                 "generate_text_stream: prompt is empty".into(),
@@ -531,30 +373,14 @@ impl OllamaClient {
         });
 
         let url = format!("{}/api/chat", self.base_url());
-        let response = match self.client.post(&url).json(&request).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(classify_reqwest_error(
-                    e,
-                    self.base_url(),
-                    "Ollama generate_text_stream",
-                ));
-            }
-        };
+        let mut response = self
+            .transport
+            .post(&url, "Ollama generate_text_stream", &request, &[prompt])
+            .await?;
 
         if !response.status().is_success() {
             let status = response.status();
-            if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-            }
-            let body = read_response_text(response, self.config.max_response_bytes)
-                .await
-                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
-            let lower = body.to_lowercase();
-            if lower.contains("model") && lower.contains("not found")
-                || status == reqwest::StatusCode::NOT_FOUND
-            {
+            if response.reports_missing_model().await {
                 return Err(OllamaError::ModelNotFound(format!(
                     "Ollama model '{model}' not found. Run: ollama pull {model}"
                 )));
@@ -569,24 +395,11 @@ impl OllamaClient {
             )));
         }
 
-        let mut stream = response.bytes_stream();
         let mut full_response = String::new();
         let mut line_buffer: Vec<u8> = Vec::new();
-        let max_bytes = self.config.max_response_bytes;
-        let mut total_bytes = 0usize;
 
-        'outer: while let Some(chunk_result) = stream.next().await {
-            let bytes = chunk_result
-                .map_err(|e| OllamaError::Server(format!("Stream interrupted: {e}")))?;
-
-            total_bytes += bytes.len();
-            if total_bytes > max_bytes {
-                return Err(OllamaError::InvalidInput(format!(
-                    "Response size limit exceeded in stream: cumulative size exceeds {max_bytes} bytes"
-                )));
-            }
-
-            for &b in bytes.as_ref() {
+        'outer: while let Some(bytes) = response.next_chunk().await? {
+            for b in bytes {
                 if b == b'\n' {
                     let mut start = 0;
                     let mut end = line_buffer.len();
@@ -607,7 +420,7 @@ impl OllamaClient {
                     let trimmed = line_buffer.get(start..end).unwrap_or(&[]);
 
                     if !trimmed.is_empty() {
-                        let is_done = match serde_json::from_slice::<ChatStreamChunk>(trimmed) {
+                        let is_done = match parse_json::<ChatStreamChunk>(trimmed) {
                             Ok(chunk) => {
                                 if let Some(msg) = chunk.message {
                                     if !msg.content.is_empty() {
@@ -657,7 +470,7 @@ impl OllamaClient {
         let trimmed = line_buffer.get(start..end).unwrap_or(&[]);
 
         if !trimmed.is_empty() {
-            match serde_json::from_slice::<ChatStreamChunk>(trimmed) {
+            match parse_json::<ChatStreamChunk>(trimmed) {
                 Ok(chunk) => {
                     if let Some(msg) = chunk.message {
                         if !msg.content.is_empty() {
@@ -674,16 +487,14 @@ impl OllamaClient {
             }
         }
 
-        self.circuit_breaker.record_success();
+        self.transport.record_success();
         Ok(full_response)
     }
 
     /// Single generate_text attempt via POST /api/chat.
     pub async fn try_generate_text(&self, model: &str, prompt: &str) -> Result<String> {
-        self.prepare_request()?;
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
-        self.payload_gate.check_payload(prompt)?;
         if prompt.trim().is_empty() {
             return Err(OllamaError::InvalidInput(
                 "generate_text: prompt is empty".into(),
@@ -697,30 +508,14 @@ impl OllamaClient {
         });
 
         let url = format!("{}/api/chat", self.base_url());
-        let response = match self.client.post(&url).json(&request).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(classify_reqwest_error(
-                    e,
-                    self.base_url(),
-                    "Ollama generate_text",
-                ));
-            }
-        };
+        let response = self
+            .transport
+            .post(&url, "Ollama generate_text", &request, &[prompt])
+            .await?;
 
         if !response.status().is_success() {
             let status = response.status();
-            if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-            }
-            let body = read_response_text(response, self.config.max_response_bytes)
-                .await
-                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
-            let lower = body.to_lowercase();
-            if lower.contains("model") && lower.contains("not found")
-                || status == reqwest::StatusCode::NOT_FOUND
-            {
+            if response.reports_missing_model().await {
                 return Err(OllamaError::ModelNotFound(format!(
                     "Ollama model '{model}' not found. Run: ollama pull {model}"
                 )));
@@ -735,8 +530,8 @@ impl OllamaClient {
             )));
         }
 
-        let bytes = read_response_bytes(response, self.config.max_response_bytes).await?;
-        let body: serde_json::Value = serde_json::from_slice(&bytes)
+        let bytes = response.bytes().await?;
+        let body: serde_json::Value = parse_json(&bytes)
             .map_err(|e| OllamaError::Internal(format!("JSON parse error: {e}")))?;
 
         let text = body
@@ -748,7 +543,7 @@ impl OllamaClient {
                 OllamaError::Internal("Ollama response missing message.content".into())
             })?;
 
-        self.circuit_breaker.record_success();
+        self.transport.record_success();
         Ok(text)
     }
 
@@ -792,10 +587,8 @@ impl OllamaClient {
 
     /// Single generate attempt via POST /api/generate (no retry).
     pub async fn try_generate(&self, model: &str, prompt: &str) -> Result<String> {
-        self.prepare_request()?;
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
-        self.payload_gate.check_payload(prompt)?;
         let url = format!("{}/api/generate", self.base_url());
         let request = GenerateRequest {
             model,
@@ -803,30 +596,14 @@ impl OllamaClient {
             stream: false,
         };
 
-        let response = match self.client.post(&url).json(&request).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(classify_reqwest_error(
-                    e,
-                    self.base_url(),
-                    "Ollama generate connection",
-                ));
-            }
-        };
+        let response = self
+            .transport
+            .post(&url, "Ollama generate connection", &request, &[prompt])
+            .await?;
 
         if !response.status().is_success() {
             let status = response.status();
-            if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-            }
-            let body = read_response_text(response, self.config.max_response_bytes)
-                .await
-                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
-            let lower = body.to_lowercase();
-            if lower.contains("model") && lower.contains("not found")
-                || status == reqwest::StatusCode::NOT_FOUND
-            {
+            if response.reports_missing_model().await {
                 return Err(OllamaError::ModelNotFound(format!(
                     "Ollama model '{model}' not found. Run: ollama pull {model}"
                 )));
@@ -841,18 +618,17 @@ impl OllamaClient {
             )));
         }
 
-        let bytes = read_response_bytes(response, self.config.max_response_bytes).await?;
-        let parsed: GenerateResponse = serde_json::from_slice(&bytes)
+        let bytes = response.bytes().await?;
+        let parsed: GenerateResponse = parse_json(&bytes)
             .map_err(|e| OllamaError::Internal(format!("Invalid Ollama generate response: {e}")))?;
 
-        self.circuit_breaker.record_success();
+        self.transport.record_success();
         Ok(parsed.response)
     }
 
     /// Ensures that the specified model exists; returns `OllamaError::ModelNotFound` with helpful instruction if missing.
     pub async fn ensure_model_available(&self, model: &str) -> Result<()> {
-        validate_model_name(model)?;
-        if !self.is_model_available(model).await {
+        if !self.has_model(model).await? {
             return Err(OllamaError::ModelNotFound(format!(
                 "Ollama model '{model}' not found. Run: ollama pull {model}"
             )));
@@ -902,10 +678,8 @@ impl OllamaClient {
 
     /// Single embed attempt via POST /api/embeddings (no retry).
     pub async fn try_embed(&self, model: &str, text: &str) -> Result<Vec<f32>> {
-        self.prepare_request()?;
         validate_model_name(model)?;
         validate_text_length(text, "text")?;
-        self.payload_gate.check_payload(text)?;
         if self.config.dialect == Dialect::OpenAi {
             return self
                 .openai_embed(model, &[text])
@@ -919,30 +693,14 @@ impl OllamaClient {
             prompt: text,
         };
 
-        let response = match self.client.post(&url).json(&request).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(classify_reqwest_error(
-                    e,
-                    self.base_url(),
-                    "Ollama connection",
-                ));
-            }
-        };
+        let response = self
+            .transport
+            .post(&url, "Ollama connection", &request, &[text])
+            .await?;
 
         if !response.status().is_success() {
             let status = response.status();
-            if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-            }
-            let body = read_response_text(response, self.config.max_response_bytes)
-                .await
-                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
-            let lower = body.to_lowercase();
-            if lower.contains("model") && lower.contains("not found")
-                || status == reqwest::StatusCode::NOT_FOUND
-            {
+            if response.reports_missing_model().await {
                 return Err(OllamaError::ModelNotFound(format!(
                     "Ollama model '{model}' not found. Run: ollama pull {model}"
                 )));
@@ -957,12 +715,14 @@ impl OllamaClient {
             )));
         }
 
-        let bytes = read_response_bytes(response, self.config.max_response_bytes).await?;
-        let parsed: EmbedResponse = serde_json::from_slice(&bytes).map_err(|e| {
+        let bytes = response.bytes().await?;
+        let parsed: EmbedResponse = parse_json(&bytes).map_err(|e| {
             OllamaError::Internal(format!("Invalid Ollama embedding response: {e}"))
         })?;
 
-        self.circuit_breaker.record_success();
+        validate_embeddings(std::slice::from_ref(&parsed.embedding))?;
+
+        self.transport.record_success();
         Ok(parsed.embedding)
     }
 
@@ -980,22 +740,14 @@ impl OllamaClient {
             input: texts.to_vec(),
         };
         let url = self.openai_url("embeddings");
-        let response = match self.client.post(&url).json(&request).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(classify_reqwest_error(
-                    e,
-                    self.base_url(),
-                    "Embedding request",
-                ));
-            }
-        };
+        let response = self
+            .transport
+            .post(&url, "Embedding request", &request, texts)
+            .await?;
 
         let status = response.status();
         if !status.is_success() {
             if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
                 return Err(OllamaError::Server(format!("Embedding HTTP {status}")));
             }
             return Err(match status {
@@ -1009,8 +761,8 @@ impl OllamaClient {
             });
         }
 
-        let bytes = read_response_bytes(response, self.config.max_response_bytes).await?;
-        let mut parsed: OpenAiEmbedResponse = serde_json::from_slice(&bytes)
+        let bytes = response.bytes().await?;
+        let mut parsed: OpenAiEmbedResponse = parse_json(&bytes)
             .map_err(|e| OllamaError::Internal(format!("Embedding response parse error: {e}")))?;
 
         // Reihenfolge über `index` herstellen und lückenlos prüfen.
@@ -1024,8 +776,11 @@ impl OllamaClient {
             )));
         }
 
-        self.circuit_breaker.record_success();
-        Ok(parsed.data.into_iter().map(|d| d.embedding).collect())
+        let embeddings: Vec<Vec<f32>> = parsed.data.into_iter().map(|d| d.embedding).collect();
+        validate_embeddings(&embeddings)?;
+
+        self.transport.record_success();
+        Ok(embeddings)
     }
 
     /// Streams RAG chat response token by token via POST /api/chat
@@ -1036,7 +791,6 @@ impl OllamaClient {
         context: &str,
         mut on_token: impl FnMut(String) + Send,
     ) -> Result<String> {
-        self.prepare_request()?;
         validate_model_name(model)?;
         validate_text_length(user_query, "user_query")?;
         validate_text_length(context, "context")?;
@@ -1062,30 +816,19 @@ impl OllamaClient {
         };
 
         let url = format!("{}/api/chat", self.base_url());
-        let response = match self.client.post(&url).json(&request).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-                return Err(classify_reqwest_error(
-                    e,
-                    self.base_url(),
-                    "Ollama chat_with_rag_streaming",
-                ));
-            }
-        };
+        let mut response = self
+            .transport
+            .post(
+                &url,
+                "Ollama chat_with_rag_streaming",
+                &request,
+                &[user_query, context],
+            )
+            .await?;
 
         if !response.status().is_success() {
             let status = response.status();
-            if status.is_server_error() {
-                self.circuit_breaker.record_failure(self.clock.as_ref());
-            }
-            let body = read_response_text(response, self.config.max_response_bytes)
-                .await
-                .unwrap_or_else(|e| format!("<response body unreadable: {e}>"));
-            let lower = body.to_lowercase();
-            if lower.contains("model") && lower.contains("not found")
-                || status == reqwest::StatusCode::NOT_FOUND
-            {
+            if response.reports_missing_model().await {
                 return Err(OllamaError::ModelNotFound(format!(
                     "Ollama model '{model}' not found. Run: ollama pull {model}"
                 )));
@@ -1100,24 +843,11 @@ impl OllamaClient {
             )));
         }
 
-        let mut stream = response.bytes_stream();
         let mut full_response = String::new();
         let mut line_buffer: Vec<u8> = Vec::new();
-        let max_bytes = self.config.max_response_bytes;
-        let mut total_bytes = 0usize;
 
-        'outer: while let Some(chunk_result) = stream.next().await {
-            let bytes = chunk_result
-                .map_err(|e| OllamaError::Server(format!("Stream interrupted: {e}")))?;
-
-            total_bytes += bytes.len();
-            if total_bytes > max_bytes {
-                return Err(OllamaError::InvalidInput(format!(
-                    "Response size limit exceeded in stream: cumulative size exceeds {max_bytes} bytes"
-                )));
-            }
-
-            for &b in bytes.as_ref() {
+        'outer: while let Some(bytes) = response.next_chunk().await? {
+            for b in bytes {
                 if b == b'\n' {
                     let mut start = 0;
                     let mut end = line_buffer.len();
@@ -1138,7 +868,7 @@ impl OllamaClient {
                     let trimmed = line_buffer.get(start..end).unwrap_or(&[]);
 
                     if !trimmed.is_empty() {
-                        let is_done = match serde_json::from_slice::<ChatStreamChunk>(trimmed) {
+                        let is_done = match parse_json::<ChatStreamChunk>(trimmed) {
                             Ok(chunk) => {
                                 if let Some(msg) = chunk.message {
                                     on_token(msg.content.clone());
@@ -1184,7 +914,7 @@ impl OllamaClient {
         let trimmed = line_buffer.get(start..end).unwrap_or(&[]);
 
         if !trimmed.is_empty() {
-            match serde_json::from_slice::<ChatStreamChunk>(trimmed) {
+            match parse_json::<ChatStreamChunk>(trimmed) {
                 Ok(chunk) => {
                     if let Some(msg) = chunk.message {
                         on_token(msg.content.clone());
@@ -1199,7 +929,7 @@ impl OllamaClient {
             }
         }
 
-        self.circuit_breaker.record_success();
+        self.transport.record_success();
         Ok(full_response)
     }
 }

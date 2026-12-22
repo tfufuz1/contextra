@@ -16,13 +16,16 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ### `B-650`: `INV-EGRESS-1`-Härtung
 
-- **Zieldateien:** `src/config.rs`, `src/client.rs`, `tests/egress_policy.rs` (neu).
+- **Erledigt (DR2-16, noch ohne Commit).** `client/transport.rs` besitzt den einzigen `reqwest::Client` (`.no_proxy()`, keine Weiterleitungen, Adressprüfung in `client/dns_guard.rs`, begrenzte Antworten); `tests/egress_single_path.rs` verhindert einen zweiten Weg. Ablehnungen sind `OllamaError::EgressViolation`, ohne Wiederholung, Rückfall oder Breaker-Zählung; eine gescheiterte Auflösung ist dagegen `Network`. Fehler und Audit nennen nur Schema, Host und Port.
+- **Regel des Resolvers.** `localhost` nur auf Loopback. Freigegebene entfernte Namen: private und öffentliche Adressen, nie Loopback, link-lokal, `fd00:ec2::254`, unspezifiziert, Multicast, Broadcast. Eine unzulässige Adresse verwirft die ganze Antwort. Andere Namen werden nicht aufgelöst. IP-Literale prüft `EndpointPolicy::approve`.
+- **Folge.** Ein freigegebener entfernter Name, der auf Loopback zeigt (eigener Rechnername in `/etc/hosts`), wird abgelehnt.
+- **Schnittstellen.** `read_response_bytes` und `read_response_text` sind nicht mehr öffentlich; `ensure_model_available` reicht Netz- und Egress-Fehler durch, statt `ModelNotFound` zu melden.
+- **Offen.** Die Timeout- und Wiederholungswerte (`5 s`/`30 s`/3) und die Modellfingerabdruck-Prüfung haben keinen eigenen CI-Test. Nur das bekannte NAT64-Präfix `64:ff9b::/96` wird auf eingebettete IPv4-Adressen geprüft; netzspezifische NAT64-Präfixe bleiben Restrisiko. Unix-Sockets sind freigebbar, der HTTP-Client kann sie nicht ansprechen.
 
-- **Befund (geprüft).** `src/factory.rs:22` setzt `DEFAULT_OPENAI_BASE_URL = "http://127.0.0.1:8080/v1"` — der Standard ist also bereits lokal. Offen ist die **Durchsetzung**: Ein abweichender Endpunkt wird heute nicht gegen das Profil geprüft.
-- **Umsetzung.** Im Robotik-/Offline-Profil ist allein `localhost` zulässig (`127.0.0.1`, `::1`). Die Prüfung erfolgt auf der **aufgelösten** Adresse, nicht auf dem Hostnamen: Ein Name wie `localhost.angreifer.example` oder ein DNS-Eintrag, der auf eine externe Adresse zeigt, darf nicht durchkommen. Umleitungen werden nicht verfolgt, sonst umgeht ein `302` die Prüfung.
-- **Fail-closed.** Lässt sich die Adresse nicht auflösen oder nicht eindeutig bewerten, wird abgelehnt — nicht versucht. Eine Fehlermeldung nennt den abgelehnten Endpunkt, aber keine Nutzdaten.
-- **Roter Test zuerst.** Je ein Negativtest für einen externen Namen, eine externe IP und einen Namen, der auf eine externe Adresse auflöst; plus ein Positivtest für `127.0.0.1`. Die Tests binden auf `127.0.0.1:0` (wie `src/model_info.rs:141,221` es bereits tut) und brauchen kein Netz.
-- **Abgrenzung.** `contextra-infer-http` ist kein `default-member`; die Tests laufen nur mit `-p contextra-infer-http` oder `--workspace`.
+### Toter Code (noch ohne Commit)
+
+- **Entfernt.** `AsyncEmbedder`, der lokale `TextGenerator` (ohne Implementierung) und die Alias-Features `http`, `types-compat`.
+- **Offen.** Die Abhängigkeiten `regex`, `futures` (samt `dep:futures` in `client`) und `tracing-test` sind unbenutzt. Streichen nur zusammen mit `Cargo.lock`, sonst scheitert jeder `--locked`-Lauf.
 
 ## Wissen für Änderungen
 

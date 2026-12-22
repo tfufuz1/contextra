@@ -1,13 +1,14 @@
 use crate::error::{OllamaError, Result};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 use std::path::PathBuf;
-use std::str::FromStr;
 
 /// Trait for auditing remote egress access attempts.
 pub trait EgressAuditSink: Send + Sync + std::fmt::Debug {
-    /// Called when an egress check is performed for a remote (non-loopback) endpoint.
+    /// Called when an egress check is performed for a remote (non-loopback) endpoint, and for
+    /// every denial. `endpoint` is reduced to scheme, host and port: credentials, path and query
+    /// never reach the audit.
     fn audit_egress(&self, endpoint: &str, allowed: bool, reason: &str);
 
     /// Returns `true` if this audit sink is a no-op sink (default).
@@ -67,124 +68,216 @@ impl EndpointPolicy {
     /// are allowed by default.
     /// Non-loopback destinations require `allow_remote = true` AND matching an entry in `allowed_remote_hosts`.
     /// Every remote usage triggers a call to `audit_sink.audit_egress`.
+    ///
+    /// Geprüft wird hier die URL. Die Adressen, auf die ein Name auflöst, prüft der Resolver
+    /// beim Verbinden nach derselben Regel:
+    /// - `localhost` darf nur auf Loopback zeigen, auch wenn `allow_remote` gesetzt ist.
+    /// - Ein freigegebener entfernter Host darf private und öffentliche Adressen haben, aber nie
+    ///   Loopback, link-lokale (`169.254.0.0/16` mit Cloud-Metadaten, `fe80::/10`),
+    ///   unspezifizierte, Multicast- oder Broadcast-Adressen. Das gilt auch für IP-Literale in
+    ///   der Freigabeliste.
+    ///   Ein solcher Name, der auf Loopback zeigt (etwa der eigene Rechnername), wird damit
+    ///   abgelehnt; für lokale Server gilt `localhost` oder die IP.
+    /// - Jeder andere Name wird gar nicht erst aufgelöst.
     pub fn check_endpoint(&self, endpoint: &str, audit_sink: &dyn EgressAuditSink) -> Result<()> {
-        let url = Url::parse(endpoint).map_err(|e| {
-            OllamaError::EgressViolation(format!("Invalid endpoint URL '{endpoint}': {e}"))
-        })?;
+        self.approve(endpoint, audit_sink).map(|_approved| ())
+    }
 
-        // 1. Userinfo check (user:pass@...)
+    /// Wie [`Self::check_endpoint`], liefert aber die geprüfte URL. Nur sie wird gesendet.
+    pub(super) fn approve(
+        &self,
+        endpoint: &str,
+        audit_sink: &dyn EgressAuditSink,
+    ) -> Result<ApprovedEndpoint> {
+        let deny = |label: &str, reason: &str| {
+            audit_sink.audit_egress(label, false, reason);
+            Err(OllamaError::EgressViolation(format!("{reason} ({label})")))
+        };
+        let url = match Url::parse(endpoint) {
+            Ok(url) => url,
+            Err(e) => return deny(UNREADABLE_ENDPOINT, &format!("Invalid endpoint URL: {e}")),
+        };
+        let label = endpoint_label(&url);
+        match self.decide(&url, audit_sink.is_noop()) {
+            Ok(Destination::Local) => {}
+            Ok(Destination::Remote) => {
+                audit_sink.audit_egress(&label, true, "Approved by allowlist");
+            }
+            Err(reason) => return deny(&label, reason),
+        }
+        Ok(ApprovedEndpoint { url, label })
+    }
+
+    fn decide(
+        &self,
+        url: &Url,
+        noop_audit: bool,
+    ) -> std::result::Result<Destination, &'static str> {
         if !url.username().is_empty() || url.password().is_some() {
-            let reason = "Userinfo in endpoint URL is forbidden";
-            audit_sink.audit_egress(endpoint, false, reason);
-            return Err(OllamaError::EgressViolation(reason.to_string()));
+            return Err("Userinfo in endpoint URL is forbidden");
         }
-
-        let scheme = url.scheme().to_lowercase();
-
-        // 2. Unix socket check
-        if scheme == "unix" {
-            let socket_path = PathBuf::from(url.path());
-            if self.allowed_unix_sockets.contains(&socket_path) {
-                return Ok(());
+        if url.scheme() == "unix" {
+            return if self
+                .allowed_unix_sockets
+                .contains(&PathBuf::from(url.path()))
+            {
+                Ok(Destination::Local)
             } else {
-                let reason = "Unix socket path is not in allowed_unix_sockets";
-                audit_sink.audit_egress(endpoint, false, reason);
-                return Err(OllamaError::EgressViolation(format!(
-                    "Unix socket path '{}' is not allowed by policy",
-                    socket_path.display()
-                )));
-            }
-        }
-
-        if scheme != "http" && scheme != "https" {
-            let reason = "Unsupported scheme in endpoint URL";
-            audit_sink.audit_egress(endpoint, false, reason);
-            return Err(OllamaError::EgressViolation(format!(
-                "Unsupported scheme '{scheme}' in endpoint URL"
-            )));
-        }
-
-        let host_str = match url.host_str() {
-            Some(h) => h.to_lowercase(),
-            None => {
-                let reason = "Missing host in endpoint URL";
-                audit_sink.audit_egress(endpoint, false, reason);
-                return Err(OllamaError::EgressViolation(reason.to_string()));
-            }
-        };
-
-        let raw_ip_str =
-            if host_str.starts_with('[') && host_str.ends_with(']') && host_str.len() >= 2 {
-                host_str.get(1..host_str.len() - 1).unwrap_or(&host_str)
-            } else {
-                &host_str
+                Err("Unix socket path is not in allowed_unix_sockets")
             };
-
-        let port = url.port_or_known_default().unwrap_or(80);
-        let host_port = format!("{host_str}:{port}");
-
-        // 3. Determine if host is loopback
-        let is_loopback = if host_str == "localhost" {
-            true
-        } else if let Ok(ip) = IpAddr::from_str(raw_ip_str) {
-            match ip {
-                IpAddr::V4(v4) => v4.is_loopback(),
-                IpAddr::V6(v6) => {
-                    if v6.is_loopback() {
-                        true
-                    } else if let [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, a, b, c, d] =
-                        v6.octets()
-                    {
-                        let mapped_v4 = Ipv4Addr::new(a, b, c, d);
-                        mapped_v4.is_loopback()
-                    } else {
-                        false
-                    }
-                }
-            }
-        } else {
-            false
+        }
+        if url.scheme() != "http" && url.scheme() != "https" {
+            return Err("Unsupported scheme in endpoint URL");
+        }
+        let Some(host) = url.host_str().map(str::to_lowercase) else {
+            return Err("Missing host in endpoint URL");
         };
+        // `Url` schreibt IPv4 bereits in Normalform (`2130706433`, `0x7f.1` → `127.0.0.1`).
+        let bare_host = host
+            .strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            .unwrap_or(&host);
+        // `Err` heißt hier nur: ein Name, kein IP-Literal.
+        let literal = bare_host.parse::<IpAddr>();
 
-        if is_loopback {
-            return Ok(());
+        if host == LOCALHOST || matches!(literal, Ok(ip) if AddressRule::Loopback.check(ip).is_ok())
+        {
+            return Ok(Destination::Local);
         }
-
-        // 4. Check whether audit sink is NoopEgressAuditSink for remote egress
-        if audit_sink.is_noop() {
-            let reason =
-                "AuditSinkRequired: Remote egress requires an explicit non-noop audit sink";
-            audit_sink.audit_egress(endpoint, false, reason);
-            return Err(OllamaError::EgressViolation(format!(
-                "AuditSinkRequired: Remote egress to '{endpoint}' rejected because NoopEgressAuditSink is active"
-            )));
+        if noop_audit {
+            return Err(
+                "AuditSinkRequired: Remote egress requires an explicit non-noop audit sink",
+            );
         }
-
-        // 5. Remote egress check
         if !self.allow_remote {
-            let reason = "Remote egress rejected: allow_remote is false";
-            audit_sink.audit_egress(endpoint, false, reason);
-            return Err(OllamaError::EgressViolation(format!(
-                "Remote egress to host '{host_str}' rejected by policy (allow_remote = false)"
-            )));
+            return Err("Remote egress rejected: allow_remote is false");
         }
-
-        let matches_allowlist = self.allowed_remote_hosts.iter().any(|entry| {
-            let entry_lower = entry.to_lowercase();
-            entry_lower == host_str || entry_lower == host_port || entry_lower == raw_ip_str
+        let port = url.port_or_known_default().unwrap_or(80);
+        let host_port = format!("{host}:{port}");
+        let listed = self.allowed_remote_hosts.iter().any(|entry| {
+            let entry = entry.to_lowercase();
+            entry == host || entry == host_port || entry == bare_host
         });
-
-        if !matches_allowlist {
-            let reason = "Remote host is not in allowed_remote_hosts allowlist";
-            audit_sink.audit_egress(endpoint, false, reason);
-            return Err(OllamaError::EgressViolation(format!(
-                "Remote host '{host_str}' (or '{host_port}') is not in allowed_remote_hosts allowlist"
-            )));
+        if !listed {
+            return Err("Remote host is not in allowed_remote_hosts allowlist");
         }
+        if let Ok(ip) = literal {
+            AddressRule::Remote.check(ip)?;
+        }
+        Ok(Destination::Remote)
+    }
 
-        // Approved remote egress
-        audit_sink.audit_egress(endpoint, true, "Approved by allowlist");
-        Ok(())
+    /// Adressregel für einen aufzulösenden Namen; `None`, wenn er nicht freigegeben ist.
+    pub(super) fn rule_for_name(&self, name: &str) -> Option<AddressRule> {
+        if name == LOCALHOST {
+            return Some(AddressRule::Loopback);
+        }
+        let listed = self.allow_remote
+            && self.allowed_remote_hosts.iter().any(|entry| {
+                let entry = entry.to_lowercase();
+                // Den Port prüft `decide`; der Resolver kennt ihn nicht.
+                entry.split(':').next() == Some(name)
+            });
+        listed.then_some(AddressRule::Remote)
+    }
+}
+
+const LOCALHOST: &str = "localhost";
+const METADATA_V6: std::net::Ipv6Addr =
+    std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254);
+const UNREADABLE_ENDPOINT: &str = "<unreadable URL>";
+
+enum Destination {
+    Local,
+    Remote,
+}
+
+/// Welche Adressen ein freigegebener Host haben darf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AddressRule {
+    /// Nur Loopback.
+    Loopback,
+    /// Private und öffentliche Unicast-Adressen, kein Loopback.
+    Remote,
+}
+
+impl AddressRule {
+    /// IPv4 in IPv6 (`::ffff:a.b.c.d`) zählt als IPv4. Für entfernte Hosts gilt das auch im
+    /// bekannten NAT64-Präfix `64:ff9b::/96`; für `localhost` nicht, denn über ein Gateway ist
+    /// nichts lokal.
+    pub(super) fn check(self, ip: IpAddr) -> std::result::Result<(), &'static str> {
+        let ip = match (self, ip.to_canonical()) {
+            (Self::Remote, ip) => embedded_nat64(ip),
+            (Self::Loopback, ip) => ip,
+        };
+        let link_local = match ip {
+            IpAddr::V4(v4) => v4.is_link_local(),
+            IpAddr::V6(v6) => v6.is_unicast_link_local(),
+        };
+        let this_network = matches!(ip, IpAddr::V4(v4) if v4.octets().first() == Some(&0));
+        // Cloud-Metadaten über IPv6 liegen im privaten Bereich, nicht im link-lokalen.
+        let metadata = ip == IpAddr::V6(METADATA_V6);
+        match self {
+            Self::Loopback if ip.is_loopback() => Ok(()),
+            Self::Loopback => Err("address is not loopback"),
+            Self::Remote if ip.is_loopback() => Err("loopback address for a remote host"),
+            Self::Remote if link_local => Err("link-local address is forbidden"),
+            Self::Remote if metadata => Err("cloud metadata address is forbidden"),
+            Self::Remote if ip.is_unspecified() || this_network => {
+                Err("unspecified address is forbidden")
+            }
+            Self::Remote
+                if ip.is_multicast() || ip == IpAddr::V4(std::net::Ipv4Addr::BROADCAST) =>
+            {
+                Err("multicast or broadcast address is forbidden")
+            }
+            Self::Remote => Ok(()),
+        }
+    }
+}
+
+/// IPv4-Ziel einer Adresse aus `64:ff9b::/96`, sonst die Adresse selbst.
+fn embedded_nat64(ip: IpAddr) -> IpAddr {
+    let IpAddr::V6(v6) = ip else { return ip };
+    match v6.segments() {
+        [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
+            let [a, b] = high.to_be_bytes();
+            let [c, d] = low.to_be_bytes();
+            IpAddr::V4(std::net::Ipv4Addr::new(a, b, c, d))
+        }
+        _ => ip,
+    }
+}
+
+/// Von [`EndpointPolicy::approve`] freigegebenes Ziel. Die Felder sind privat, damit es
+/// anders nicht entstehen kann.
+pub(super) struct ApprovedEndpoint {
+    url: Url,
+    label: String,
+}
+
+impl ApprovedEndpoint {
+    /// Geprüfte URL und ihre Kurzform für Meldungen.
+    pub(super) fn into_parts(self) -> (Url, String) {
+        (self.url, self.label)
+    }
+}
+
+/// Kurzform für Fehler, Log und Audit: Schema, Host und Port. Zugangsdaten, Pfad und
+/// Abfrage fehlen, sie können Geheimnisse enthalten.
+fn endpoint_label(url: &Url) -> String {
+    match url.scheme() {
+        "http" | "https" => url.origin().ascii_serialization(),
+        "unix" => format!("unix://{}", url.path()),
+        _ => UNREADABLE_ENDPOINT.to_string(),
+    }
+}
+
+/// [`endpoint_label`] für eine noch ungeprüfte Zeichenkette.
+pub(crate) fn redact_endpoint(endpoint: &str) -> String {
+    match Url::parse(endpoint) {
+        Ok(url) => endpoint_label(&url),
+        Err(_unparsable) => UNREADABLE_ENDPOINT.to_string(),
     }
 }
 
