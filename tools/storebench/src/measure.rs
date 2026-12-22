@@ -166,13 +166,19 @@ pub fn evict_dir_page_cache(dir: &Path) -> Result<usize, ContextraError> {
     if dir.exists() {
         walk(dir, &mut count)?;
     }
-    if let Ok(mut dc) = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/proc/sys/vm/drop_caches")
-    {
-        let _ = dc.write_all(b"3\n");
-    }
+    drop_caches(Path::new("/proc/sys/vm/drop_caches"))?;
     Ok(count)
+}
+
+/// Ohne Root reicht `DONTNEED`: fehlende Rechte oder ein fehlendes bzw. schreibgeschütztes
+/// `/proc` sind kein Fehler. Jeder andere Fehler bricht ab, sonst gälte ein warmer Lauf als kalt.
+fn drop_caches(control: &Path) -> Result<(), ContextraError> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied, ReadOnlyFilesystem};
+    match std::fs::OpenOptions::new().write(true).open(control) {
+        Ok(mut dc) => Ok(dc.write_all(b"3\n")?),
+        Err(e) if matches!(e.kind(), NotFound | PermissionDenied | ReadOnlyFilesystem) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Zusammengefasste Statistik über Wiederholungen.
@@ -2060,6 +2066,13 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some("--warm-cache"));
         let args = coldstart_args(BackendKind::Sqlite, Path::new("/x"), 4, true);
         assert_eq!(args.last().map(String::as_str), Some("--cold-cache"));
+    }
+
+    #[test]
+    fn drop_caches_meldet_schreibfehler_und_duldet_fehlende_rechte() {
+        // `/dev/full` lässt sich öffnen, jedes Schreiben scheitert mit ENOSPC.
+        assert!(drop_caches(Path::new("/dev/full")).is_err());
+        assert!(drop_caches(Path::new("/nicht/vorhanden")).is_ok());
     }
 
     #[test]
