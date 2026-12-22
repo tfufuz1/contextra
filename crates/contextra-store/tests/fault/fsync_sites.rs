@@ -42,6 +42,8 @@ pub(crate) struct Hooks {
     pub(crate) enospc_on_wal_copy: AtomicBool,
     /// Jeder `sync_dir` scheitert.
     pub(crate) fail_sync_dir: AtomicBool,
+    /// Jedes `unlink` einer Datei, deren Name dies enthält, scheitert.
+    pub(crate) fail_remove_of: parking_lot::Mutex<Option<&'static str>>,
     /// `preallocate` wie `fallocate` (sonst `Unsupported`).
     preallocate: AtomicBool,
     /// Hält das erste Nullschreiben in die Datei dieses Namens ab diesem Offset an.
@@ -196,6 +198,10 @@ impl Vfs for HookVfs {
         self.inner.rename(from, to)
     }
     fn remove_file(&self, path: &Path) -> Result<()> {
+        let fail = *self.hooks.fail_remove_of.lock();
+        if fail.is_some_and(|part| path.to_string_lossy().contains(part)) {
+            return Err(ContextraError::Io(io::Error::other("injected unlink")));
+        }
         self.inner.remove_file(path)
     }
     fn list_dir(&self, dir: &Path) -> Result<Vec<String>> {

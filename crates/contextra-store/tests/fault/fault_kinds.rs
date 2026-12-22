@@ -12,6 +12,7 @@ use contextra_ports::erasure::{
     ResolvedScope, TargetKind, Verdict,
 };
 use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
+use contextra_ports::Vfs;
 use contextra_ports::{
     BoxFuture, CatalogColId, CommitOutcome, CommitRequest, ErasureId, ErasureKernel,
     RequestContext, StagedOp, StorageEngine,
@@ -621,4 +622,23 @@ async fn ohne_sync_dir_kein_purged() {
     disk.vfs.hooks.fail_sync_dir.store(true, Ordering::SeqCst);
     let res = erase_to_purged(&s).await;
     assert!(res.is_err(), "Purged ohne bestätigtes sync_dir");
+}
+
+/// Eine tote SSTable, die sich beim Öffnen nicht entfernen lässt, kann gelöschte Daten enthalten:
+/// Sie muss für Löschaufträge als ausstehend zählen.
+#[tokio::test]
+async fn nicht_entfernbare_sst_beim_oeffnen_bleibt_ausstehend() {
+    let disk = Disk::new();
+    let s = disk.open(disk.cfg()).await;
+    s.close().await.expect("close");
+    drop(s);
+    let stale = disk.dir().join("sst-000009.erase.1.sst");
+    disk.vfs
+        .inner
+        .write_atomic(&stale, b"Altbestand")
+        .expect("write");
+    *disk.vfs.hooks.fail_remove_of.lock() = Some(".erase.");
+
+    let s = disk.open(disk.cfg()).await;
+    assert!(s.erasure_outstanding_files().await > 0);
 }

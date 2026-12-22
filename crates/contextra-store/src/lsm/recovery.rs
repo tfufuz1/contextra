@@ -531,6 +531,9 @@ impl LsmStorage {
         let mut reported_orphans = Vec::new();
         let mut cleanup_removed_any = false;
         let mut cleanup_sync_dir_failed = 0u64;
+        // B-555: Was sich nicht entfernen lässt, kann gelöschte Daten enthalten und zählt deshalb
+        // für Löschaufträge als ausstehend.
+        let mut unremoved = Vec::new();
         let dir_entries = store_io
             .read_dir(&config.path)
             .await
@@ -546,7 +549,10 @@ impl LsmStorage {
             {
                 match store_io.remove_file(&path).await {
                     Ok(()) => cleanup_removed_any = true,
-                    Err(e) => note_cleanup_failure(&mut cleanup_failed_total, &path, &e),
+                    Err(e) => {
+                        note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
+                        unremoved.push(path);
+                    }
                 }
             } else if path.extension().is_some_and(|ext| ext == "sst") {
                 if let Some(ref valid_set) = valid_manifest_sstables {
@@ -561,7 +567,10 @@ impl LsmStorage {
                     {
                         match store_io.remove_file(&path).await {
                             Ok(()) => cleanup_removed_any = true,
-                            Err(e) => note_cleanup_failure(&mut cleanup_failed_total, &path, &e),
+                            Err(e) => {
+                                note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
+                                unremoved.push(path);
+                            }
                         }
                     } else {
                         match recovery_policy {
@@ -617,6 +626,13 @@ impl LsmStorage {
                     sst_files.push(path);
                 }
             }
+        }
+        if !unremoved.is_empty() {
+            erasure
+                .pending_ref()
+                .remove_after_commit(&unremoved)
+                .await
+                .map_err(|e| ContextraError::Storage(format!("pending-delete: {e}").into()))?;
         }
         if cleanup_removed_any {
             if let Err(e) = store_io.sync_dir(&config.path).await {
@@ -1092,7 +1108,14 @@ impl LsmStorage {
                 match store_io.remove_file(&path).await {
                     Ok(()) => removed_stage = true,
                     Err(e) => {
-                        note_cleanup_failure(&mut open_report.cleanup_failed_total, &path, &e)
+                        note_cleanup_failure(&mut open_report.cleanup_failed_total, &path, &e);
+                        erasure
+                            .pending_ref()
+                            .remove_after_commit(&[path])
+                            .await
+                            .map_err(|e| {
+                                ContextraError::Storage(format!("pending-delete: {e}").into())
+                            })?;
                     }
                 }
             }
