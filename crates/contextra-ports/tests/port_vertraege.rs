@@ -14,10 +14,10 @@ use std::time::Duration;
 use bytes::Bytes;
 use contextra_ports::erasure::{KeyPattern, KeyScope, Verdict};
 use contextra_ports::{
-    ApplyInvariantViolation, ChunkSlot, CommitApplier, CommitHandle, CommitOutcome, CommitReceipt,
-    CommitRequest, CommitSeq, CommitSink, CommitStatus, ContextraError, DurableBatch, DurableView,
-    FrozenViews, FsClass, IndexCache, IndexCacheMeta, KvCursor, KvRead, NoopCommitApplier, Result,
-    StagedOp, Vfs, VfsFile, VfsOpenOptions, WalOp,
+    ApplyInvariantViolation, BackupLease, BackupSet, BackupSource, ChunkSlot, CommitApplier,
+    CommitHandle, CommitOutcome, CommitReceipt, CommitRequest, CommitSeq, CommitSink, CommitStatus,
+    ContextraError, DurableBatch, DurableView, FrozenViews, FsClass, IndexCache, IndexCacheMeta,
+    KvCursor, KvRead, NoopCommitApplier, Result, StagedOp, Vfs, VfsFile, VfsOpenOptions, WalOp,
 };
 use contextra_types::CommitLane;
 
@@ -618,4 +618,44 @@ fn arc_und_box_leiten_auch_ueberschriebene_methoden_weiter() {
     rufe_alle(&boxed);
     let zaehler = sink.0.each_ref().map(|z| z.load(Ordering::SeqCst));
     assert_eq!(zaehler, [3, 3, 3]);
+}
+
+/// Ring 3 hält Tickets und Ports über Thread-Grenzen; fällt eine Schranke weg, soll das hier
+/// auffallen und nicht erst beim Aufrufer.
+#[test]
+fn ports_tragen_die_zugesagten_auto_traits() {
+    fn ticket<T: Future<Output = CommitOutcome> + Send + Unpin>() {}
+    fn geteilt<T: Send + Sync + ?Sized>() {}
+    ticket::<Box<dyn CommitHandle>>();
+    geteilt::<dyn CommitSink>();
+    geteilt::<dyn KvRead>();
+    geteilt::<dyn IndexCache>();
+    geteilt::<dyn BackupSource>();
+}
+
+struct LeerSicherung;
+
+impl BackupSource for LeerSicherung {
+    fn begin_backup(&self) -> Result<BackupSet> {
+        Ok(BackupSet {
+            seq: CommitSeq::from_wire(4),
+            store_format: 8,
+            files: Vec::new(),
+            lease: BackupLease::new(()),
+        })
+    }
+}
+
+fn lies_ueber_bound<K: KvRead, B: BackupSource>(kv: &K, quelle: &B) -> (CommitSeq, CommitSeq) {
+    (kv.seq(), quelle.begin_backup().unwrap().seq)
+}
+
+#[test]
+fn arc_leitet_kv_read_und_backup_source_weiter() {
+    let kv: Arc<dyn KvRead> = Arc::new(LeerKvRead(CommitSeq::from_wire(5)));
+    let quelle: Arc<dyn BackupSource> = Arc::new(LeerSicherung);
+    assert_eq!(
+        lies_ueber_bound(&kv, &quelle),
+        (CommitSeq::from_wire(5), CommitSeq::from_wire(4))
+    );
 }
