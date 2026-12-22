@@ -13,7 +13,7 @@ use contextra_types::{
 };
 
 /// Einzelne Operation innerhalb eines `MFW5`-Batch-Frames (`SPEC §6.3`, `I-15`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum WalOp {
     /// Kanonisch kodierter Chunk-Datensatz `t:{tenant}:c:{col}:r:{slot_be32}`.
     PutRecord {
@@ -80,7 +80,7 @@ pub enum WalOp {
 }
 
 /// Slot-lose vorbereitete Operation aus Schritt 1 (außerhalb des Aktors, `I-2`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum StagedOp {
     /// Einfügen eines neuen Chunks samt optionalem Vektor; `ChunkSlot` vergibt erst Schritt 2.
     PutChunk {
@@ -142,6 +142,158 @@ pub enum StagedOp {
         /// Dokument-Schlüssel.
         doc_key: DocKey,
     },
+}
+
+// `Debug` landet in Protokollen und Panikmeldungen: Datensätze, Manifeste, Schlüssel, Werte,
+// Vektoren und Terme erscheinen dort nur als Länge.
+impl std::fmt::Debug for WalOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PutRecord {
+                tenant,
+                col,
+                gen,
+                slot,
+                record_bytes,
+            } => f
+                .debug_struct("PutRecord")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("gen", gen)
+                .field("slot", slot)
+                .field("record_len", &record_bytes.len())
+                .finish(),
+            Self::PutVector {
+                tenant,
+                col,
+                slot,
+                dim,
+                values: _,
+            } => f
+                .debug_struct("PutVector")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("slot", slot)
+                .field("dim", dim)
+                .finish_non_exhaustive(),
+            Self::Retire {
+                tenant,
+                col,
+                gen,
+                slot,
+            } => f
+                .debug_struct("Retire")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("gen", gen)
+                .field("slot", slot)
+                .finish(),
+            Self::PutManifest {
+                tenant,
+                col,
+                expected_version,
+                doc_key,
+                manifest_bytes,
+            } => f
+                .debug_struct("PutManifest")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("expected_version", expected_version)
+                .field("doc_key", doc_key)
+                .field("manifest_len", &manifest_bytes.len())
+                .finish(),
+            Self::KvPut { key, value } => f
+                .debug_struct("KvPut")
+                .field("key_len", &key.len())
+                .field("value_len", &value.len())
+                .finish(),
+            Self::KvDelete { key } => f
+                .debug_struct("KvDelete")
+                .field("key_len", &key.len())
+                .finish(),
+        }
+    }
+}
+
+impl std::fmt::Debug for StagedOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PutChunk {
+                tenant,
+                col,
+                record_bytes,
+                vector,
+            } => f
+                .debug_struct("PutChunk")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("record_len", &record_bytes.len())
+                .field("vector_dim", &vector.as_ref().map(|(dim, _)| dim))
+                .finish(),
+            Self::Retire {
+                tenant,
+                col,
+                gen,
+                slot,
+            } => f
+                .debug_struct("Retire")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("gen", gen)
+                .field("slot", slot)
+                .finish(),
+            Self::PutManifest {
+                tenant,
+                col,
+                expected_version,
+                doc_key,
+                manifest_bytes,
+            } => f
+                .debug_struct("PutManifest")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("expected_version", expected_version)
+                .field("doc_key", doc_key)
+                .field("manifest_len", &manifest_bytes.len())
+                .finish(),
+            Self::KvPut { key, value } => f
+                .debug_struct("KvPut")
+                .field("key_len", &key.len())
+                .field("value_len", &value.len())
+                .finish(),
+            Self::KvDelete { key } => f
+                .debug_struct("KvDelete")
+                .field("key_len", &key.len())
+                .finish(),
+            Self::DeleteManifest {
+                tenant,
+                col,
+                expected_version,
+                doc_key,
+            } => f
+                .debug_struct("DeleteManifest")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("expected_version", expected_version)
+                .field("doc_key", doc_key)
+                .finish(),
+        }
+    }
+}
+
+impl std::fmt::Debug for FrozenCollectionView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FrozenCollectionView")
+            .field("tenant", &self.tenant)
+            .field("col", &self.col)
+            .field("gen", &self.gen)
+            .field("next_slot", &self.next_slot)
+            .field("vectors", &self.vectors.len())
+            .field("terms", &self.text_postings.len())
+            .field("docs", &self.doc_lengths.len())
+            .field("vis_entries", &self.vis_entries.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Typisierte Anfrage an den WAL-Writer-Aktor (`SPEC §6.9`, `D-89`, `D-97`).
@@ -273,7 +425,7 @@ pub struct ApplyInvariantViolation {
 }
 
 /// Eingefrorene Sicht einer einzelnen Collection-Generation für den V4-Flush (`SPEC §6.9`, `D-69`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct FrozenCollectionView {
     /// Mandant.
     pub tenant: TenantId,

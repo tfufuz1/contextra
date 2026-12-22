@@ -124,6 +124,7 @@ fn recall_fixture_hnsw_and_after_20pct_delete_ge_095() {
 
     let allowed_all: RoaringBitmap = (0..N as u32).collect();
     let recall_hnsw = measure_recall(&vectors, &writer.reader(), &allowed_all, Some(128));
+    println!("HNSW recall@10 = {recall_hnsw:.4}");
     assert!(
         recall_hnsw >= 0.95,
         "HNSW recall@10 = {recall_hnsw:.4} < 0.95"
@@ -138,6 +139,7 @@ fn recall_fixture_hnsw_and_after_20pct_delete_ge_095() {
         }
     }
     let recall_del = measure_recall(&vectors, &writer.reader(), &allowed_after, Some(128));
+    println!("HNSW recall@10 nach 20% retire = {recall_del:.4}");
     assert!(
         recall_del >= 0.95,
         "HNSW recall@10 nach 20% retire = {recall_del:.4} < 0.95"

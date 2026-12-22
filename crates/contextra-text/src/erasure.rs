@@ -154,6 +154,87 @@ impl<S: StorageEngine> TextErasure<S> {
         }
     }
 
+    /// Löscht die Tombstones `tbs:{doc}:{term}` der gelöschten Dokumente. Sie tragen die
+    /// Begriffe im Schlüssel und blieben nach einem vorherigen logischen Löschen sonst zurück.
+    async fn purge_tombstones(
+        &self,
+        cx: &PurgeCx<'_>,
+        docs: &BTreeSet<DocId>,
+        remove_all: bool,
+    ) -> std::result::Result<u64, LayerError> {
+        let prefixes: Vec<Vec<u8>> = if remove_all {
+            vec![self.index.key("tbs:")]
+        } else {
+            docs.iter()
+                .map(|doc| {
+                    let mut prefix = self.index.key_with_id("tbs:", doc.inner());
+                    prefix.push(b':');
+                    prefix
+                })
+                .collect()
+        };
+        let mut bytes_freed = 0u64;
+        for prefix in prefixes {
+            let mut after: Option<Vec<u8>> = None;
+            loop {
+                if cx.cancel.is_cancelled() {
+                    return Err(Self::layer_error(LayerErrorKind::Cancelled, "cancelled"));
+                }
+                let rows = self
+                    .scan_shared_prefix(cx.reader, &prefix, after.as_deref(), 1024)
+                    .await
+                    .map_err(|e| Self::layer_error(e.kind(), "tombstone_scan_failed"))?;
+                if rows.is_empty() {
+                    break;
+                }
+                let bytes: u64 = rows.iter().map(|(k, _)| k.len() as u64).sum();
+                cx.budget
+                    .acquire(contextra_ports::erasure::IoClass::Erase, bytes)
+                    .await
+                    .map_err(|e| Self::layer_error(e.kind(), "io_budget_failed"))?;
+                let tx =
+                    self.tx.begin().await.map_err(|_| {
+                        Self::layer_error(LayerErrorKind::Retryable, "tx_begin_failed")
+                    })?;
+                let mut failed = None;
+                for (key, _) in &rows {
+                    if let Err(e) = self.index.storage().delete(tx, key).await {
+                        failed = Some(e);
+                        break;
+                    }
+                }
+                let result = match failed {
+                    Some(e) => Err(e),
+                    None => self.index.storage().commit(tx).await,
+                };
+                match result {
+                    Ok(()) => bytes_freed = bytes_freed.saturating_add(bytes),
+                    // Wie bei den Postings: Die Lesesperre der Kollektion blockt, die
+                    // Speicherschicht entfernt den ganzen Schlüsselraum.
+                    Err(contextra_types::ContextraError::Erased) if remove_all => {
+                        self.tx.rollback(tx).await.map_err(|_| {
+                            Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
+                        })?;
+                    }
+                    Err(_) => {
+                        self.tx.rollback(tx).await.map_err(|_| {
+                            Self::layer_error(LayerErrorKind::Retryable, "rollback_failed")
+                        })?;
+                        return Err(Self::layer_error(
+                            LayerErrorKind::Retryable,
+                            "tombstone_commit_failed",
+                        ));
+                    }
+                }
+                after = rows.last().map(|(k, _)| k.to_vec());
+                if rows.len() < 1024 {
+                    break;
+                }
+            }
+        }
+        Ok(bytes_freed)
+    }
+
     fn cursor(
         done: u64,
         hash: [u8; 8],
@@ -543,6 +624,10 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                 done += page.len();
             }
             let complete = done >= terms.len();
+            if complete {
+                bytes_freed =
+                    bytes_freed.saturating_add(self.purge_tombstones(cx, &docs, remove_all).await?);
+            }
             if complete && !stats_applied {
                 let mut removed = crate::inverted::RemovedDocStats::default();
                 for doc in &docs {

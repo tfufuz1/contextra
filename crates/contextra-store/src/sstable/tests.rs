@@ -969,3 +969,51 @@ async fn b501_default_sstable_uses_pread_not_mmap() {
         );
     }
 }
+
+/// Der Filter wird auf die echte Schlüsselzahl bemessen: FPR ≤ 1,5 % bei 1k, 100k und 500k
+/// Schlüsseln, kein Fixaufschlag für kleine Tabellen.
+#[tokio::test]
+async fn bloom_filter_is_sized_to_key_count() {
+    for n in [1_000u32, 10_000, 100_000, 500_000] {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("bloom.sst");
+        let mut builder = SstableBuilder::create(&path).await.unwrap();
+        for i in 0..n {
+            // Zwei Versionen je Schlüssel zählen nur einmal.
+            let key = format!("k{i:08}");
+            builder.add(key.as_bytes(), b"v", 2, 0).await.unwrap();
+            builder.add(key.as_bytes(), b"v", 1, 0).await.unwrap();
+        }
+        builder.finish().await.unwrap();
+        let reader = SstableReader::open(&path, create_block_cache(1))
+            .await
+            .unwrap();
+        let bloom = reader.bloom_filter.as_ref().unwrap();
+        assert!((0..n).all(|i| bloom.may_contain(format!("k{i:08}").as_bytes())));
+        let probes = 100_000u32;
+        let hits = (0..probes)
+            .filter(|i| bloom.may_contain(format!("x{i:08}").as_bytes()))
+            .count();
+        let fpr = hits as f64 / f64::from(probes);
+        let bytes = bloom.to_bytes().len();
+        println!("bloom n={n}: fpr={:.3} %, {bytes} B", fpr * 100.0);
+        assert!(fpr <= 0.015, "n={n}: FPR {:.2} %", fpr * 100.0);
+        if n == 10_000 {
+            assert!(bytes <= 15 * 1024, "n={n}: {bytes} B Filter");
+        }
+    }
+}
+
+/// Alte Tabellen mit fest dimensioniertem Filter bleiben lesbar (Bitzahl und k stehen in der Datei).
+#[tokio::test]
+async fn bloom_filter_of_old_fixture_is_read_from_file() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/sst_v3_multi_block.sst");
+    let reader = SstableReader::open(&path, create_block_cache(1))
+        .await
+        .unwrap();
+    let bloom = reader.bloom_filter.as_ref().unwrap();
+    assert!(bloom.num_bits > 100_000, "Fixture trägt den alten Fixfilter");
+    assert!(bloom.may_contain(reader.first_key()));
+    assert!(bloom.may_contain(reader.last_key()));
+}

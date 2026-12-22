@@ -21,6 +21,7 @@ pub const USAGE: &str = "\
 Nutzung:
   contextra ingest <ORDNER|DATEI> [--data-dir <PFAD>] [--collection <NAME>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra search <FRAGE> [--data-dir <PFAD>] [--collection <NAME>] [-k <N>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
+  contextra erase <QUELLE>... [--stage purged|retired] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra delete <QUELLE> [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra verify-erased <QUELLE-ODER-BYTEFOLGE> [--data-dir <PFAD>] [--json]
   contextra doctor [--data-dir <PFAD>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
@@ -34,6 +35,9 @@ Exit-Codes von doctor und wal inspect: 0 gesund, 6 Embedder nicht erreichbar (de
 verfügbar (B-39, B-26) und enden mit Exit 1, ohne Daten zu verändern.
 
 Hinweis zum Löschen:
+  erase entfernt physisch (--stage purged, Standard) oder blendet nur aus (--stage retired:
+  die Bytes bleiben auf der Platte). delete ist die 0.x-Schreibweise für
+  `erase --stage purged` mit einer Quelle und wird vor 1.0 umgestellt.
   Garantie gilt für die Dateien im data_dir, nicht für Sicherungen oder Dateisystem-Snapshots.";
 
 /// Gemeinsame Embedding-Optionen für `mcp`, `ingest` und `search`.
@@ -107,6 +111,32 @@ pub struct DeleteArgs {
     pub json: bool,
 }
 
+/// Stufe von `contextra erase`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EraseStageArg {
+    /// Nur logisch ausblenden.
+    Retired,
+    /// Physisch entfernen.
+    Purged,
+}
+
+/// Argumente von `contextra erase`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct EraseArgs {
+    /// Quellen (Pfade wie beim Einlesen), mindestens eine.
+    pub sources: Vec<String>,
+    /// Zielstufe.
+    pub stage: EraseStageArg,
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
+    /// Ziel-Collection.
+    pub collection: String,
+    /// Optionaler Pfad für den JSON-Löschbericht (ohne Klartext).
+    pub report: Option<PathBuf>,
+    /// Ausgabe als JSON.
+    pub json: bool,
+}
+
 /// Argumente von `contextra verify-erased`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct VerifyErasedArgs {
@@ -169,6 +199,8 @@ pub enum Command {
     Search(SearchArgs),
     /// `contextra delete`.
     Delete(DeleteArgs),
+    /// `contextra erase`.
+    Erase(EraseArgs),
     /// `contextra verify-erased`.
     VerifyErased(VerifyErasedArgs),
     /// `contextra doctor`.
@@ -197,6 +229,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'stat
         Some("ingest") => parse_ingest(args).map(Command::Ingest),
         Some("search") => parse_search(args).map(Command::Search),
         Some("delete") => parse_delete(args).map(Command::Delete),
+        Some("erase") => parse_erase(args).map(Command::Erase),
         Some("verify-erased") => parse_verify_erased(args).map(Command::VerifyErased),
         Some("doctor") => parse_doctor(args).map(Command::Doctor),
         Some("wal") => parse_wal(args),
@@ -442,6 +475,38 @@ fn parse_delete(mut args: impl Iterator<Item = OsString>) -> Result<DeleteArgs, 
     })
 }
 
+fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'static str> {
+    let mut parsed = EraseArgs {
+        sources: Vec::new(),
+        stage: EraseStageArg::Purged,
+        data_dir: None,
+        collection: DEFAULT_COLLECTION.to_string(),
+        report: None,
+        json: false,
+    };
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--data-dir") => parsed.data_dir = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--collection") => parsed.collection = next_text(&mut args)?,
+            Some("--report") => parsed.report = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--json") => parsed.json = true,
+            Some("--stage") => {
+                parsed.stage = match next_text(&mut args)?.as_str() {
+                    "purged" => EraseStageArg::Purged,
+                    "retired" => EraseStageArg::Retired,
+                    _ => return Err(USAGE),
+                }
+            }
+            _ if is_flag(&arg) => return Err(USAGE),
+            _ => parsed.sources.push(arg.into_string().map_err(|_| USAGE)?),
+        }
+    }
+    if parsed.sources.is_empty() {
+        return Err(USAGE);
+    }
+    Ok(parsed)
+}
+
 fn parse_verify_erased(
     mut args: impl Iterator<Item = OsString>,
 ) -> Result<VerifyErasedArgs, &'static str> {
@@ -664,6 +729,24 @@ mod tests {
         assert_eq!(run(&["wal", "repair", "--json"]), Err(USAGE));
         assert_eq!(run(&["doctor", "extra"]), Err(USAGE));
         assert_eq!(run(&["reembed", "--collection"]), Err(USAGE));
+    }
+
+    #[test]
+    fn parses_erase_subcommand() {
+        assert!(matches!(
+            run(&["erase", "a", "b", "--stage", "retired"]),
+            Ok(Command::Erase(EraseArgs { sources, stage: EraseStageArg::Retired, .. }))
+                if sources == ["a", "b"]
+        ));
+        assert!(matches!(
+            run(&["erase", "a"]),
+            Ok(Command::Erase(EraseArgs {
+                stage: EraseStageArg::Purged,
+                ..
+            }))
+        ));
+        assert_eq!(run(&["erase"]), Err(USAGE));
+        assert_eq!(run(&["erase", "a", "--stage", "gated"]), Err(USAGE));
     }
 
     #[test]

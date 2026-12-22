@@ -16,7 +16,8 @@
     clippy::disallowed_methods,
     reason = "Benchmark: Wanduhr-Messung und Bench-Konfiguration über Umgebungsvariablen"
 )]
-use contextra_ports::StorageEngine;
+use bytes::Bytes;
+use contextra_ports::{CommitOutcome, CommitRequest, StagedOp, StorageEngine};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -60,43 +61,57 @@ fn bench_lsm_concurrent_commits(c: &mut Criterion) {
 
     for n_writers in [1usize, 4, 16, 32] {
         group.throughput(Throughput::Elements(n_writers as u64));
+        // F-03: Öffnen (Prezero, `fsync`, `sync_dir`) gehört ins Setup, nicht in die Messung.
+        let tmp = bench_temp_dir();
+        let config = LsmConfig {
+            path: tmp.path().to_path_buf(),
+            ..Default::default()
+        };
+        let engine = Arc::new(rt.block_on(LsmStorage::new(config)).unwrap());
+        // Fortlaufend über alle Messrunden, damit jeder Schlüssel neu ist.
+        let next_round = std::sync::atomic::AtomicU64::new(0);
         group.bench_with_input(
             BenchmarkId::new("commit_tps_writers", n_writers),
             &n_writers,
             |b, &nw| {
-                b.to_async(&rt).iter_custom(|iters| async move {
-                    let tmp = bench_temp_dir();
-                    let config = LsmConfig {
-                        path: tmp.path().to_path_buf(),
-                        ..Default::default()
-                    };
-                    let engine = Arc::new(LsmStorage::new(config).await.unwrap());
-                    let start = Instant::now();
-                    let handles: Vec<_> = (0..nw)
-                        .map(|writer| {
-                            let engine = Arc::clone(&engine);
-                            tokio::spawn(async move {
-                                for iteration in 0..iters {
-                                    let tx = TxId::new(iteration * nw as u64 + writer as u64 + 1);
-                                    let mut key = [0u8; 16];
-                                    key[..8].copy_from_slice(&(writer as u64).to_le_bytes());
-                                    key[8..].copy_from_slice(&iteration.to_le_bytes());
-                                    engine.put(tx, &key, b"v").await.unwrap();
-                                    engine.commit(tx).await.unwrap();
-                                }
+                b.to_async(&rt).iter_custom(|iters| {
+                    let engine = Arc::clone(&engine);
+                    let first = next_round.fetch_add(iters, std::sync::atomic::Ordering::Relaxed);
+                    async move {
+                        let start = Instant::now();
+                        let handles: Vec<_> = (0..nw)
+                            .map(|writer| {
+                                let engine = Arc::clone(&engine);
+                                tokio::spawn(async move {
+                                    for iteration in first..first + iters {
+                                        let mut key = [0u8; 16];
+                                        key[..8].copy_from_slice(&(writer as u64).to_le_bytes());
+                                        key[8..].copy_from_slice(&iteration.to_le_bytes());
+                                        let request = CommitRequest::SubmitBatch {
+                                            ops: vec![StagedOp::KvPut {
+                                                key: Bytes::copy_from_slice(&key),
+                                                value: Bytes::from_static(b"v"),
+                                            }],
+                                        };
+                                        let outcome = engine.submit_commit(request).await;
+                                        assert!(
+                                            matches!(outcome, CommitOutcome::Committed(_)),
+                                            "{outcome:?}"
+                                        );
+                                    }
+                                })
                             })
-                        })
-                        .collect();
-                    for handle in handles {
-                        handle.await.unwrap();
+                            .collect();
+                        for handle in handles {
+                            handle.await.unwrap();
+                        }
+                        start.elapsed()
                     }
-                    let elapsed = start.elapsed();
-                    drop(engine);
-                    drop(tmp);
-                    elapsed
                 });
             },
         );
+        rt.block_on(engine.close()).unwrap();
+        drop(tmp);
     }
     group.finish();
 }

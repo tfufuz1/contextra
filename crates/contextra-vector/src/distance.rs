@@ -29,13 +29,14 @@ pub struct CosineSimilarityPartsU8 {
 /// (D-130); diese Funktion ist die einzige Stelle dafür.
 #[inline]
 pub fn validate_vector(vec: &[f32]) -> Result<()> {
-    if vec.iter().all(|x| x.is_finite()) {
-        Ok(())
-    } else {
-        Err(VectorError::InvalidInput(
-            "NaN or Infinity detected in vector".into(),
-        ))
-    }
+    finite_norm_sq(vec).map(|_| ())
+}
+
+/// Endlichkeitsprüfung und `‖v‖²` in einem vektorisierten Durchlauf.
+#[inline]
+fn finite_norm_sq(vec: &[f32]) -> Result<f32> {
+    contextra_simd::validate_and_norm_sq(vec)
+        .ok_or_else(|| VectorError::InvalidInput("NaN or Infinity detected in vector".into()))
 }
 
 /// Größte zulässige Summe `n · max|xᵢ|²`, geteilt durch `f32::MAX`.
@@ -49,23 +50,33 @@ const MAGNITUDE_HEADROOM: f64 = 32.0;
 ///
 /// Zulässig ist `|xᵢ| ≤ √(f32::MAX / (32·n))`, bei 1536 Dimensionen etwa `8e16`.
 pub(crate) fn validate_index_vector(vec: &[f32]) -> Result<()> {
-    validate_vector(vec)?;
-    let max_abs = f64::from(vec.iter().fold(0.0f32, |m, x| m.max(x.abs())));
+    checked_norm_sq(vec).map(|_| ())
+}
+
+/// Prüfung von [`validate_index_vector`]; liefert dabei `‖v‖²`.
+fn checked_norm_sq(vec: &[f32]) -> Result<f32> {
+    let norm_sq = finite_norm_sq(vec)?;
     #[expect(clippy::cast_precision_loss, reason = "Schranke, Rundung unerheblich")]
-    let n = vec.len() as f64;
-    if max_abs * max_abs * n * MAGNITUDE_HEADROOM > f64::from(f32::MAX) {
-        return Err(VectorError::InvalidInput(
-            "vector magnitude would overflow f32 distance computation".into(),
-        ));
+    let headroom = vec.len() as f64 * MAGNITUDE_HEADROOM;
+    let max = f64::from(f32::MAX);
+    // `‖v‖² ≥ max|xᵢ|²`: mit Faktor 2 Reserve für Rundung ist das Maximum meist nicht nötig.
+    if f64::from(norm_sq) * 2.0 * headroom > max {
+        let max_abs = f64::from(vec.iter().fold(0.0f32, |m, x| m.max(x.abs())));
+        if max_abs * max_abs * headroom > max {
+            return Err(VectorError::InvalidInput(
+                "vector magnitude would overflow f32 distance computation".into(),
+            ));
+        }
     }
-    Ok(())
+    Ok(norm_sq)
 }
 
 /// Wie [`validate_index_vector`], zusätzlich metrikabhängig: Der Nullvektor hat unter `Cosine`
 /// keine Richtung (Distanz undefiniert) und wird abgelehnt, nie still als Distanz 1.0 gewertet.
 pub(crate) fn validate_for_metric(metric: DistanceMetric, vec: &[f32]) -> Result<()> {
-    validate_index_vector(vec)?;
-    if metric == DistanceMetric::Cosine && vec.iter().all(|x| *x == 0.0) {
+    let norm_sq = checked_norm_sq(vec)?;
+    // `‖v‖² == 0` heißt auch: alle Quadrate unterlaufen (Subnormale); das ist kein Nullvektor.
+    if metric == DistanceMetric::Cosine && norm_sq == 0.0 && vec.iter().all(|x| *x == 0.0) {
         return Err(VectorError::InvalidInput(
             "Nullvektor hat unter Cosine keine Richtung".into(),
         ));
@@ -183,19 +194,9 @@ pub(crate) struct ValidatedVec<'a> {
 /// sowie die Overflow-Schranke aus B-353.
 #[inline]
 pub(crate) fn validate_and_norm_sq_checked(vec: &[f32]) -> Result<ValidatedVec<'_>> {
-    let norm_sq = contextra_simd::validate_and_norm_sq(vec)
-        .ok_or_else(|| VectorError::InvalidInput("NaN or Infinity detected in vector".into()))?;
-    let max_abs = f64::from(vec.iter().fold(0.0f32, |m, x| m.max(x.abs())));
-    #[expect(clippy::cast_precision_loss, reason = "Schranke, Rundung unerheblich")]
-    let n = vec.len() as f64;
-    if max_abs * max_abs * n * MAGNITUDE_HEADROOM > f64::from(f32::MAX) {
-        return Err(VectorError::InvalidInput(
-            "vector magnitude would overflow f32 distance computation".into(),
-        ));
-    }
     Ok(ValidatedVec {
         slice: vec,
-        norm_sq,
+        norm_sq: checked_norm_sq(vec)?,
     })
 }
 
@@ -270,6 +271,44 @@ mod tests {
                     "Unaligned byte kernel mismatch for {:?} at dim {dim}: trusted={dist_trusted}, bytes={dist_bytes}, diff={diff}",
                     metric
                 );
+            }
+        }
+    }
+
+    /// Die vektorisierte Prüfung entscheidet wie die elementweise Referenz.
+    #[test]
+    fn validation_matches_elementwise_reference_on_special_values() {
+        let subnormal = f32::from_bits(1);
+        let n = 19usize;
+        let limit = (f64::from(f32::MAX) / (n as f64 * MAGNITUDE_HEADROOM)).sqrt() as f32;
+        let specials = [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            subnormal,
+            -0.0,
+            0.0,
+            limit * 0.999,
+            limit * 1.001,
+            f32::MAX,
+        ];
+        for fill in [0.0, subnormal, 1.0] {
+            for &special in &specials {
+                for pos in [0, 7, 8, 16, n - 1] {
+                    let mut v = vec![fill; n];
+                    v[pos] = special;
+                    let finite = v.iter().all(|x| x.is_finite());
+                    let max = v.iter().fold(0.0f64, |m, x| m.max(f64::from(x.abs())));
+                    let fits = max * max * n as f64 * MAGNITUDE_HEADROOM <= f64::from(f32::MAX);
+                    let zero = v.iter().all(|x| *x == 0.0);
+                    assert_eq!(validate_vector(&v).is_ok(), finite, "{v:?}");
+                    assert_eq!(validate_index_vector(&v).is_ok(), finite && fits, "{v:?}");
+                    assert_eq!(
+                        validate_for_metric(DistanceMetric::Cosine, &v).is_ok(),
+                        finite && fits && !zero,
+                        "{v:?}"
+                    );
+                }
             }
         }
     }

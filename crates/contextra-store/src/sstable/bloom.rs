@@ -135,10 +135,15 @@ impl BloomFilter {
 
     /// Inserts a key into the filter.
     pub fn insert(&mut self, key: &[u8]) {
+        self.insert_pair(self.hash.pair(key));
+    }
+
+    /// Wie [`Self::insert`] für ein bereits mit [`BloomHash::pair`] derselben Hash-Funktion
+    /// berechnetes Paar.
+    pub(super) fn insert_pair(&mut self, (h1, h2): (u64, u64)) {
         if self.num_bits == 0 {
             return;
         }
-        let (h1, h2) = self.hash.pair(key);
         for i in 0..self.num_hashes {
             // Double Hashing: bit_idx = (h1 + i * h2) % num_bits
             // Garantiert gleichmäßige Verteilung ohne Wiederholungen für i < num_bits

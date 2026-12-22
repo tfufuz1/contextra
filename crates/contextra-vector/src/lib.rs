@@ -49,8 +49,10 @@ pub mod scan;
 pub mod stop;
 
 pub mod acorn;
+pub mod build_pool;
 pub mod segmented_hnsw;
 
+pub use build_pool::{BuildExecutor, BuildTask, ScopedThreads};
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
 pub use flat::{FlatIndex, FlatScratch, RescoreReader};
 pub use hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};

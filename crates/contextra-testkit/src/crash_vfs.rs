@@ -119,6 +119,8 @@ pub enum ErrKind {
     Io,
     /// `EROFS`.
     ReadOnly,
+    /// `EDQUOT`.
+    Quota,
 }
 
 impl ErrKind {
@@ -127,6 +129,7 @@ impl ErrKind {
             Self::NoSpace => io::Error::new(ErrorKind::StorageFull, "injected ENOSPC"),
             Self::Io => io::Error::other("injected EIO"),
             Self::ReadOnly => io::Error::new(ErrorKind::ReadOnlyFilesystem, "injected EROFS"),
+            Self::Quota => io::Error::new(ErrorKind::QuotaExceeded, "injected EDQUOT"),
         }
     }
 }
@@ -213,8 +216,35 @@ impl Inode {
         }
     }
 
+    /// Schreibt die noch offenen Änderungen auf den durablen Stand. Nicht `volatile` kopieren:
+    /// Nach [`Inode::lose_dirty`] weichen beide dauerhaft voneinander ab.
     fn sync(&mut self) {
-        self.durable.clone_from(&self.volatile);
+        for op in std::mem::take(&mut self.unsynced) {
+            match op {
+                DataOp::SetLen(n) => {
+                    if let Ok(n) = usize::try_from(n) {
+                        self.durable.resize(n, 0);
+                    }
+                }
+                DataOp::Write { offset, data } => {
+                    // Offsets wurden beim Schreiben geprüft.
+                    if let Ok(offset) = usize::try_from(offset) {
+                        let end = offset.saturating_add(data.len());
+                        if self.durable.len() < end {
+                            self.durable.resize(end, 0);
+                        }
+                        if let Some(dst) = self.durable.get_mut(offset..end) {
+                            dst.copy_from_slice(&data);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Gescheiterter Write-back wie unter Linux: Die Seiten gelten als sauber, ihr Inhalt
+    /// bleibt lesbar, erreicht die Platte aber nie.
+    fn lose_dirty(&mut self) {
         self.unsynced.clear();
     }
 }
@@ -366,6 +396,7 @@ struct State {
     crash_before: Option<u64>,
     crashed: bool,
     sync_faults: Vec<Fault>,
+    lost_syncs: Vec<Fault>,
     write_faults: Vec<Fault>,
     short_writes: Vec<ShortWrite>,
     op_fault: Option<(u64, ErrKind)>,
@@ -471,6 +502,26 @@ impl State {
             f.remaining -= 1;
         }
         Ok(())
+    }
+
+    /// Wie [`State::fault`], aber der ausgelöste Plan wird entfernt.
+    fn fault_once(faults: &mut Vec<Fault>, path: &Path) -> io::Result<()> {
+        let mut hit = None;
+        for (i, f) in faults
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, f)| under(path, &f.prefix))
+        {
+            if f.remaining == 0 {
+                hit = Some(i);
+                break;
+            }
+            f.remaining -= 1;
+        }
+        match hit {
+            Some(i) => Err(faults.remove(i).kind.to_error()),
+            None => Ok(()),
+        }
     }
 
     fn inode(&mut self, ino: u64) -> io::Result<&mut Inode> {
@@ -752,6 +803,7 @@ impl CrashVfs {
                 crash_before: None,
                 crashed: false,
                 sync_faults: Vec::new(),
+                lost_syncs: Vec::new(),
                 write_faults: Vec::new(),
                 short_writes: Vec::new(),
                 op_fault: None,
@@ -803,6 +855,17 @@ impl CrashVfs {
             prefix: path_prefix.to_path_buf(),
             remaining: after,
             kind: errno,
+        });
+    }
+
+    /// `fsyncgate`: Der Sync unter `path_prefix` nach `after` erfolgreichen scheitert
+    /// **einmal** mit `EIO` und verwirft dabei die offenen Änderungen der Datei. Spätere Syncs
+    /// melden Erfolg, gelesen werden weiter die neuen Bytes, nach dem Neustart fehlen sie.
+    pub fn fail_sync_and_drop_dirty(&self, path_prefix: &Path, after: u64) {
+        self.state.lock().lost_syncs.push(Fault {
+            prefix: path_prefix.to_path_buf(),
+            remaining: after,
+            kind: ErrKind::Io,
         });
     }
 
@@ -898,6 +961,10 @@ impl CrashFile {
         let mut s = self.state.lock();
         s.begin()?;
         State::fault(&mut s.sync_faults, &self.path)?;
+        if let Err(e) = State::fault_once(&mut s.lost_syncs, &self.path) {
+            s.inode(self.ino)?.lose_dirty();
+            return Err(e);
+        }
         s.inode(self.ino)?.sync();
         s.finish(kind, &self.path);
         Ok(())

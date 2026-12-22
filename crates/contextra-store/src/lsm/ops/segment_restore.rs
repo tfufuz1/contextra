@@ -79,9 +79,9 @@ impl LossMark {
         let mut parts = name.splitn(6, '.');
         let mut next = || parts.next();
         let kind = next()?.parse().ok()?;
-        let tenant = TenantId::new(next()?.parse().ok()?);
+        let tenant = TenantId(next()?.parse().ok()?);
         let col = CatalogColId(next()?.parse().ok()?);
-        let gen = GenerationId::new(next()?.parse().ok()?);
+        let gen = GenerationId(next()?.parse().ok()?);
         let slot_hi = next()?.parse().ok()?;
         let file = next()?.to_owned();
         Some(Self {
@@ -114,7 +114,7 @@ pub(crate) struct SegmentRestore {
 fn is_damage(err: &ContextraError) -> bool {
     match err {
         ContextraError::SegmentCorrupt(_)
-        | ContextraError::ChecksumMismatch { .. }
+        | ContextraError::ChecksumMismatch(_)
         | ContextraError::NotFound(_) => true,
         ContextraError::Io(e) => e.kind() == std::io::ErrorKind::NotFound,
         _ => false,

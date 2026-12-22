@@ -2,9 +2,13 @@
 //!
 //! Die Exit-Codes folgen `ErrorClass` (CL-11): 0 ok, 1 intern (und `Expired`),
 //! 2 Eingabe, 3 nicht gefunden, 4 Konflikt, 5 überlastet, 6 degradiert,
-//! 7 Integrität bzw. unbekannter Ausgang.
+//! 7 Integrität bzw. unbekannter Ausgang, 9 Frist überschritten, 10 Policy-Verletzung
+//! (`SPEC §9.3`).
 
 use contextra::{ContextraError, ErrorClass};
+
+/// Exit-Code bei Policy-Verletzung (`LegalHold`, `Regulated`).
+pub const EXIT_POLICY: u8 = 10;
 
 /// Ein Fehler mit Exit-Code, Meldung und nächstem Schritt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +28,7 @@ pub const fn exit_code(class: ErrorClass) -> u8 {
         ErrorClass::Degraded => 6,
         ErrorClass::Integrity | ErrorClass::OutcomeUnknown => 7,
         ErrorClass::Expired | ErrorClass::Internal => 1,
+        ErrorClass::Deadline => 9,
         // `ErrorClass` ist `non_exhaustive`: unbekannte künftige Klassen gelten als intern.
         _ => 1,
     }
@@ -47,6 +52,9 @@ const fn hint(class: ErrorClass) -> &'static str {
             "Ausgang unklar; Zustand prüfen, bevor erneut geschrieben wird"
         }
         ErrorClass::Internal => "Fehler mit obiger Meldung melden",
+        ErrorClass::Deadline => {
+            "Frist überschritten; Zustand prüfen und mit weniger Arbeit oder mehr Zeit wiederholen"
+        }
         _ => "Fehler mit obiger Meldung melden",
     }
 }
@@ -82,8 +90,14 @@ impl CliError {
     /// Übernimmt Klasse und Meldung der Fassade; der Exit-Code folgt `ErrorClass`.
     pub fn from_contextra(error: &ContextraError) -> Self {
         let class = error.class();
+        // Policy ist fachlich eine Eingabe-Klasse, hat in der CLI aber den eigenen Code 10.
+        let exit = if matches!(error, ContextraError::PolicyViolation(_)) {
+            EXIT_POLICY
+        } else {
+            exit_code(class)
+        };
         Self {
-            exit: exit_code(class),
+            exit,
             message: error.to_string(),
             hint: hint(class).to_string(),
         }
@@ -122,10 +136,19 @@ mod tests {
             (ErrorClass::OutcomeUnknown, 7),
             (ErrorClass::Expired, 1),
             (ErrorClass::Internal, 1),
+            (ErrorClass::Deadline, 9),
         ];
         for (class, code) in cases {
             assert_eq!(exit_code(class), code, "{class:?}");
         }
+    }
+
+    #[test]
+    fn frist_und_policy_haben_eigene_codes() {
+        let timeout = ContextraError::SandboxTimeout("x".into());
+        assert_eq!(CliError::from_contextra(&timeout).exit, 9);
+        let policy = ContextraError::PolicyViolation("x".into());
+        assert_eq!(CliError::from_contextra(&policy).exit, EXIT_POLICY);
     }
 
     #[test]
@@ -140,6 +163,7 @@ mod tests {
             ErrorClass::Integrity,
             ErrorClass::OutcomeUnknown,
             ErrorClass::Internal,
+            ErrorClass::Deadline,
         ] {
             assert!(!hint(class).is_empty(), "{class:?}");
         }

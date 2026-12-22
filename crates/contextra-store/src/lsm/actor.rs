@@ -63,15 +63,26 @@ fn shrink_write_buf(buf: &mut Vec<u8>) {
     }
 }
 
+/// Wo eine Vornullung im Hintergrund gescheitert ist.
+#[derive(Debug)]
+enum PrezeroError {
+    /// Öffnen oder Schreiben: Nichts Zugesichertes betroffen, der Commit-Pfad füllt selbst vor
+    /// und meldet den Fehler dort.
+    Write(std::io::Error),
+    /// `fsync`: Der Kernel meldet einen Write-back-Fehler nur einmal; der Store wird vergiftet
+    /// (fsyncgate).
+    Sync(std::io::Error),
+}
+
 /// Nullt `[from, target)` vor, synchronisiert und verdrängt die Seiten per `fadvise(DONTNEED)`
 /// aus dem Page-Cache (`B-548`).
 fn prezero_sync_and_advise(
     file: &dyn contextra_ports::VfsFile,
     from: u64,
     target: u64,
-) -> std::io::Result<()> {
-    prezero(file, from, target)?;
-    crate::io_seam::sync_written(file, true)?;
+) -> std::result::Result<(), PrezeroError> {
+    prezero(file, from, target).map_err(PrezeroError::Write)?;
+    crate::io_seam::sync_written(file, true).map_err(PrezeroError::Sync)?;
     if let Err(e) = file.advise_dontneed(from, target.saturating_sub(from)) {
         tracing::debug!("fadvise(dontneed) after bg_prezero failed: {e}");
     }
@@ -768,8 +779,9 @@ fn decode_poison_code(code: u8) -> PoisonCauseKind {
     }
 }
 
-type PrewarmHandle =
-    tokio::task::JoinHandle<std::io::Result<(Arc<dyn contextra_ports::VfsFile>, u64)>>;
+type PrewarmHandle = tokio::task::JoinHandle<
+    std::result::Result<(Arc<dyn contextra_ports::VfsFile>, u64), PrezeroError>,
+>;
 
 struct WalWriterActorCtx {
     reserve: Arc<crate::lsm::reserve::EraseReserve>,
@@ -815,7 +827,11 @@ struct WalWriterActorCtx {
     /// im Commit-Hotpath beim Segmentwechsel.
     next_prewarmed: Option<(u32, PrewarmHandle)>,
     /// Hintergrund-Vornullung des nächsten 1-MiB-Blocks im aktiven WAL-Segment (S-05).
-    bg_prezero: Option<(u32, u64, tokio::task::JoinHandle<std::io::Result<()>>)>,
+    bg_prezero: Option<(
+        u32,
+        u64,
+        tokio::task::JoinHandle<std::result::Result<(), PrezeroError>>,
+    )>,
     in_flight_commits: Arc<std::sync::atomic::AtomicUsize>,
     batch_policy: AdaptiveBatchPolicy,
     #[cfg(feature = "fault-injection")]
@@ -1142,10 +1158,12 @@ impl WalWriterActorCtx {
         let io = self.io.clone();
         let data_dir = self.data_dir.clone();
         let handle = tokio::task::spawn_blocking(move || {
-            let file = open_segment(&io, &next_path).map_err(into_io)?;
-            prezero(file.as_ref(), 0, target)?;
-            crate::io_seam::sync_written(file.as_ref(), true)?;
-            io.vfs().sync_dir(&data_dir).map_err(into_io)?;
+            let file =
+                open_segment(&io, &next_path).map_err(|e| PrezeroError::Write(into_io(e)))?;
+            prezero_sync_and_advise(file.as_ref(), 0, target)?;
+            io.vfs()
+                .sync_dir(&data_dir)
+                .map_err(|e| PrezeroError::Sync(into_io(e)))?;
             io.write_stats()
                 .record_write(crate::io_seam::IoWriteCategory::Wal, target);
             io.write_stats().record_sync_written(true);
@@ -1172,9 +1190,9 @@ impl WalWriterActorCtx {
         if self.seg_offset < threshold {
             return;
         }
-        let Some(file) = self.seg_file.as_ref().map(Arc::clone) else {
+        if self.seg_file.is_none() {
             return;
-        };
+        }
         let from = self.preallocated_len;
         let target = from
             .saturating_add(WAL_PREZERO_CHUNK_BYTES)
@@ -1184,7 +1202,11 @@ impl WalWriterActorCtx {
         }
         let seg_id = self.seg_id;
         let io = self.io.clone();
+        let path = self.seg_path.clone();
         let handle = tokio::task::spawn_blocking(move || {
+            // Eigenes Handle: Linux meldet einen Write-back-Fehler je geöffneter Datei nur
+            // einmal. Über ein geteiltes Handle nähme dieser `fsync` dem Commit den Fehler weg.
+            let file = open_segment(&io, &path).map_err(|e| PrezeroError::Write(into_io(e)))?;
             prezero_sync_and_advise(file.as_ref(), from, target)?;
             io.write_stats().record_write(
                 crate::io_seam::IoWriteCategory::Wal,
@@ -1206,11 +1228,33 @@ impl WalWriterActorCtx {
             return;
         }
         if let Some((seg_id, target, handle)) = self.bg_prezero.take() {
-            if let Ok(Ok(())) = handle.await {
-                if seg_id == self.seg_id {
-                    self.preallocated_len = self.preallocated_len.max(target);
-                    self.prealloc_unsynced = false;
-                }
+            if self.settle_prezero(handle.await).is_some() && seg_id == self.seg_id {
+                self.preallocated_len = self.preallocated_len.max(target);
+            }
+        }
+    }
+
+    /// Wertet eine Hintergrund-Vornullung aus. Ein gescheiterter `fsync` (oder eine
+    /// abgebrochene Task mit ungewissem Ausgang) vergiftet den Store.
+    fn settle_prezero<T>(
+        &self,
+        joined: std::result::Result<std::result::Result<T, PrezeroError>, tokio::task::JoinError>,
+    ) -> Option<T> {
+        match joined {
+            Ok(Ok(value)) => Some(value),
+            Ok(Err(PrezeroError::Write(error))) => {
+                tracing::warn!(%error, "WAL-Vornullung gescheitert, Commit-Pfad füllt selbst vor");
+                None
+            }
+            Ok(Err(PrezeroError::Sync(error))) => {
+                tracing::error!(%error, "fsync der WAL-Vornullung gescheitert");
+                self.poison(PoisonCauseKind::FsyncFailed);
+                None
+            }
+            Err(error) => {
+                tracing::error!(%error, "WAL-Vornullung abgebrochen");
+                self.poison(PoisonCauseKind::FsyncFailed);
+                None
             }
         }
     }
@@ -1223,9 +1267,7 @@ impl WalWriterActorCtx {
             return None;
         }
         // Laufende Hintergrund-Vornullung des alten Segments sauber beenden.
-        if let Some((_, _, handle)) = self.bg_prezero.take() {
-            let _ = handle.await;
-        }
+        self.poll_bg_prezero(true).await;
         let old = if self.header_written {
             Some(self.seg_path.clone())
         } else {
@@ -1261,10 +1303,9 @@ impl WalWriterActorCtx {
         self.seg_file = None;
         if let Some((prewarm_id, handle)) = self.next_prewarmed.take() {
             if prewarm_id == self.seg_id {
-                if let Ok(Ok((file, prealloc_len))) = handle.await {
+                if let Some((file, prealloc_len)) = self.settle_prezero(handle.await) {
                     self.seg_file = Some(file);
                     self.preallocated_len = prealloc_len;
-                    self.prealloc_unsynced = false;
                 }
             }
         }
@@ -1282,6 +1323,12 @@ impl WalWriterActorCtx {
             crate::wal::mfw5::MFW5_HEADER_LEN as u64
         };
         let need = start.saturating_add(bound);
+        if need <= self.preallocated_len {
+            return Ok(());
+        }
+        // Eine laufende Vornullung schreibt Nullen ab `preallocated_len`. Liefe sie neben dieser
+        // Vorabfüllung weiter, überschriebe sie womöglich Frames, die danach dort landen.
+        self.poll_bg_prezero(true).await;
         if need <= self.preallocated_len {
             return Ok(());
         }
@@ -1865,6 +1912,11 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 } else {
                     None
                 };
+                // Scheiterte beim Wechsel ein `fsync`, meldet der Flush keinen Erfolg.
+                if let Err(e) = ensure_unpoisoned(&ctx.poisoned_code) {
+                    send_reply(reply, Err(e));
+                    continue;
+                }
                 let wal_checkpoint = WalCheckpoint {
                     min_replay_seg_id: ctx.seg_id,
                     min_replay_offset: if ctx.header_written {
@@ -1966,6 +2018,9 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         }
                     }
                 }
+
+                // Eine inzwischen gescheiterte Vornullung vergiftet vor dem nächsten Commit.
+                ctx.poll_bg_prezero(false).await;
 
                 // Falls bereits vergiftet: sofort alle Anfragen mit Rejected(Poisoned) abweisen (`D-89`).
                 if ctx.is_poisoned() {
@@ -2131,49 +2186,56 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         (Arc<dyn contextra_ports::VfsFile>, u64),
                         (PoisonCauseKind, String),
                     >;
-                    let (io_res, returned_buf): (WalIo, Option<Vec<u8>>) =
-                        if let Some(kind) = append_fault_kind {
+                    let (io_res, returned_buf): (WalIo, Option<Vec<u8>>) = if ctx.is_poisoned() {
+                        (
+                            Err((
+                                decode_poison_code(ctx.poisoned_code.load(Ordering::Acquire)),
+                                "store poisoned before WAL append".to_string(),
+                            )),
+                            Some(full_write),
+                        )
+                    } else if let Some(kind) = append_fault_kind {
+                        (
+                            Err((
+                                PoisonCauseKind::WriteFailed,
+                                format!("injected WAL append failure: {kind:?}"),
+                            )),
+                            Some(full_write),
+                        )
+                    } else {
+                        let preallocated_len = ctx.preallocated_len;
+                        let max_segment_bytes = ctx.max_segment_bytes;
+                        let unsynced_growth = ctx.prealloc_unsynced;
+                        tokio::task::spawn_blocking(move || {
+                            let res = write_wal_batch(
+                                &vfs,
+                                &seg_path,
+                                cached_file,
+                                &full_write,
+                                write_offset,
+                                WalBatchWrite {
+                                    do_sync,
+                                    need_header,
+                                    unsynced_growth,
+                                    preallocated_len,
+                                    max_segment_bytes,
+                                    torn_write,
+                                    injected_sync_errno,
+                                },
+                            );
+                            (res, Some(full_write))
+                        })
+                        .await
+                        .unwrap_or_else(|e| {
                             (
                                 Err((
                                     PoisonCauseKind::WriteFailed,
-                                    format!("injected WAL append failure: {kind:?}"),
+                                    format!("WAL blocking task panicked: {e}"),
                                 )),
-                                Some(full_write),
+                                None,
                             )
-                        } else {
-                            let preallocated_len = ctx.preallocated_len;
-                            let max_segment_bytes = ctx.max_segment_bytes;
-                            let unsynced_growth = ctx.prealloc_unsynced;
-                            tokio::task::spawn_blocking(move || {
-                                let res = write_wal_batch(
-                                    &vfs,
-                                    &seg_path,
-                                    cached_file,
-                                    &full_write,
-                                    write_offset,
-                                    WalBatchWrite {
-                                        do_sync,
-                                        need_header,
-                                        unsynced_growth,
-                                        preallocated_len,
-                                        max_segment_bytes,
-                                        torn_write,
-                                        injected_sync_errno,
-                                    },
-                                );
-                                (res, Some(full_write))
-                            })
-                            .await
-                            .unwrap_or_else(|e| {
-                                (
-                                    Err((
-                                        PoisonCauseKind::WriteFailed,
-                                        format!("WAL blocking task panicked: {e}"),
-                                    )),
-                                    None,
-                                )
-                            })
-                        };
+                        })
+                    };
                     if let Some(mut buf) = returned_buf {
                         shrink_write_buf(&mut buf);
                         ctx.write_buf = buf;

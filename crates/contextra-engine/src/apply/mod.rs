@@ -145,6 +145,7 @@ impl EngineApplier {
             ))))
         });
         if slot.current().gen != gen {
+            slot.current().cancel_hnsw_build();
             slot.replace_current(Arc::new(CollectionView::new(tenant, col, gen)));
         }
         SyncArc::clone(slot)
@@ -275,6 +276,13 @@ fn rekey_view(
         st.relations = old_st.relations.remap(&moved);
     }
     Ok(new)
+}
+
+/// Ein laufender Indexaufbau hält nur seine Sicht; ohne Applier braucht ihn niemand mehr.
+impl Drop for EngineApplier {
+    fn drop(&mut self) {
+        self.cancel_all_hnsw_builds();
+    }
 }
 
 impl Default for EngineApplier {

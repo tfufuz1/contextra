@@ -24,6 +24,9 @@ pub enum McpError {
     InvalidParams(String),
     #[error("{0}")]
     InternalError(String),
+    /// Ein Zeitlimit ist abgelaufen (kein interner Fehler).
+    #[error("{0}")]
+    Timeout(String),
 }
 
 impl McpError {
@@ -54,6 +57,8 @@ impl McpError {
             Self::MethodNotFound(_) => -32601,
             Self::InvalidParams(_) => -32602,
             Self::InternalError(_) => -32603,
+            // Implementierungsdefinierter Bereich von JSON-RPC 2.0.
+            Self::Timeout(_) => -32001,
         }
     }
 }
@@ -63,6 +68,9 @@ impl From<contextra_types::ContextraError> for McpError {
         match err {
             contextra_types::ContextraError::InvalidInput(msg)
             | contextra_types::ContextraError::NotFound(msg) => Self::invalid_params(msg),
+            other if other.class() == contextra_types::ErrorClass::Deadline => {
+                Self::Timeout(other.to_string())
+            }
             other => Self::internal_error(other.to_string()),
         }
     }
@@ -200,5 +208,16 @@ mod tests {
         let val = json!({"a": {"b": {"c": 1}}});
         assert!(validate_json_depth(&val, 4).is_ok());
         assert!(validate_json_depth(&val, 3).is_err());
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::*;
+
+    #[test]
+    fn zeitlimit_ist_kein_interner_fehler() {
+        let err = McpError::from(contextra_types::ContextraError::SandboxTimeout("x".into()));
+        assert_eq!(err.code(), -32001, "{err:?}");
     }
 }

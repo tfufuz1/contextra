@@ -216,3 +216,38 @@ fn loom_erase_snapshot_matches_generation_and_slots() {
         eraser.join().unwrap();
     });
 }
+
+/// Ein gehaltener Vorgänger bleibt über einen zweiten Cutover nutzbar, auch wenn sein letzter
+/// Guard gleichzeitig fällt: nie ein leerer Scope, nie eine Sicht außerhalb ihres Bereichs.
+#[test]
+fn loom_pinned_generation_drop_races_second_cutover() {
+    run_model(|| {
+        let make = |gen: u64, seq: u64| {
+            let view = StdArc::new(CollectionView::with_cutover_seq(
+                TenantId::SYSTEM,
+                CatalogColId(1),
+                GenerationId(gen),
+                CommitSeq::from_wire(seq),
+            ));
+            view.vis
+                .record_insert(ChunkSlot(0), CommitSeq::from_wire(seq));
+            view
+        };
+        let slot = Arc::new(ViewSlotCell::new(make(0, 1)));
+        slot.publish_cutover(make(1, 2));
+        let held = ViewSlotCell::try_acquire(&slot, LoomPin(CommitSeq::from_wire(1)))
+            .ok()
+            .unwrap();
+
+        let w_slot = Arc::clone(&slot);
+        let v2 = make(2, 3);
+        let writer = thread::spawn(move || w_slot.publish_cutover(v2));
+        let dropper = thread::spawn(move || drop(held));
+        match ViewSlotCell::try_acquire(&slot, LoomPin(CommitSeq::from_wire(1))) {
+            Ok(snap) => assert!(snap.view.vis.visible(ChunkSlot(0), snap.pin.commit_seq())),
+            Err(pin) => assert_eq!(pin.commit_seq(), CommitSeq::from_wire(1)),
+        }
+        writer.join().unwrap();
+        dropper.join().unwrap();
+    });
+}

@@ -329,3 +329,49 @@ fn commit_applier_apply_view_default_entspricht_apply_batch() {
     assert_eq!(recorded.len(), 2);
     assert_eq!(recorded.first(), recorded.get(1));
 }
+
+/// `Debug` landet in Protokollen: Datensätze, Manifeste, KV-Werte und Terme dürfen nicht darin stehen.
+#[test]
+fn debug_der_commit_typen_enthaelt_keine_nutzdaten() {
+    use contextra_ports::{FrozenCollectionView, StagedOp, WalOp};
+    use contextra_types::{CatalogColId, ChunkSlot, GenerationId, TenantId};
+
+    let geheim = || bytes::Bytes::from_static(b"GEHEIM");
+    let ops = vec![
+        WalOp::PutRecord {
+            tenant: TenantId::SYSTEM,
+            col: CatalogColId(1),
+            gen: GenerationId(0),
+            slot: ChunkSlot(1),
+            record_bytes: geheim(),
+        },
+        WalOp::KvPut {
+            key: geheim(),
+            value: geheim(),
+        },
+        WalOp::KvDelete { key: geheim() },
+    ];
+    let staged = StagedOp::KvPut {
+        key: geheim(),
+        value: geheim(),
+    };
+    let view = FrozenCollectionView {
+        tenant: TenantId::SYSTEM,
+        col: CatalogColId(1),
+        gen: GenerationId(0),
+        next_slot: 1,
+        vectors: vec![(ChunkSlot(0), 1, vec![42.125])],
+        text_postings: vec![("geheimterm".into(), vec![(ChunkSlot(0), 1)])],
+        doc_lengths: Vec::new(),
+        vis_entries: Vec::new(),
+        hnsw_snapshot: None,
+        text_analyzer_fp: None,
+    };
+    let ausgabe = format!("{ops:?} {staged:?} {view:?}");
+    assert!(!ausgabe.to_lowercase().contains("geheim"), "{ausgabe}");
+    assert!(
+        !ausgabe.contains("71, 69, 72"),
+        "Bytes als Zahlenliste: {ausgabe}"
+    );
+    assert!(!ausgabe.contains("42.125"), "{ausgabe}");
+}

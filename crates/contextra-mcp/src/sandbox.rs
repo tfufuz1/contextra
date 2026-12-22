@@ -125,7 +125,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_delete",
         category: ToolCategory::DatabaseWrite,
-        description: "Delete a single document.",
+        description: "Logically delete (retire) a single document: it becomes invisible, but its bytes stay on disk. Use contextra_erase with await=purged for physical removal.",
         input_schema: || json!({
             "type": "object",
             "properties": {
@@ -164,12 +164,13 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_erase",
         category: ToolCategory::DatabaseErase,
-        description: "Start a confirmed, durable erase operation.",
+        description: "Confirmed, durable erase of one (id) or several (ids) documents. await=accepted|gated only hides them; await=purged removes them physically from the data directory (not from backups or filesystem snapshots).",
         input_schema: || json!({
             "type":"object",
             "properties":{
                 "scope":{"type":"string","enum":["document","collection"]},
                 "collection":{"type":"string"}, "id":{"type":"string"},
+                "ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256},
                 "reason":{"type":"string","enum":["user_request","legal_request","retention_expiry","operator_action","tenant_offboarding"]},
                 "await":{"type":"string","enum":["accepted","gated","purged"],"default":"gated"},
                 "confirm":{"type":"boolean"}
@@ -371,7 +372,7 @@ impl McpSandbox {
     {
         let duration = std::time::Duration::from_millis(self.policy.max_execution_ms);
         tokio::time::timeout(duration, fut).await.map_err(|_| {
-            E::from(ContextraError::Internal(
+            E::from(ContextraError::SandboxTimeout(
                 format!(
                     "Tool '{}' überschritt Timeout {}ms",
                     tool_name, self.policy.max_execution_ms

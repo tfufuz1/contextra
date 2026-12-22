@@ -60,6 +60,17 @@ impl HnswIndexCore {
         Ok(())
     }
 
+    /// Kapazität der Nachbarliste je Ebene (`2·m` auf Ebene 0, sonst `m`), wie in der Arena.
+    /// Jede längere Liste schnitte die Arena ab, und zwar am Ende: beim neuen Rückverweis.
+    fn max_degree(&self, layer: usize) -> usize {
+        let m = self.cold.config.m;
+        if layer == 0 {
+            m.saturating_mul(2)
+        } else {
+            m
+        }
+    }
+
     pub(crate) fn compute_insert(&self, id: ChunkSlot, vector: &[f32]) -> Result<PreparedInsert> {
         let mut batch_ctx = BatchContext::new(self);
         self.compute_insert_with_context(id, vector, 0, &mut [], &mut batch_ctx)
@@ -310,7 +321,8 @@ impl HnswIndexCore {
                         conn_indices.push(new_idx_u32);
                     }
 
-                    let selected = if conn_indices.len() > self.cold.config.m * 2 {
+                    let max_deg = self.max_degree(layer);
+                    let selected = if conn_indices.len() > max_deg {
                         let mut conn_cands = Vec::with_capacity(conn_indices.len());
                         for &idx_u32 in &conn_indices {
                             let idx = idx_u32 as usize;
@@ -349,7 +361,7 @@ impl HnswIndexCore {
                         self.select_neighbors_heuristic_with_batch(
                             &ctx,
                             &conn_cands,
-                            self.cold.config.m * 2,
+                            max_deg,
                             new_idx,
                             &vector_data,
                             prior_prepared,
@@ -504,8 +516,7 @@ impl HnswIndexCore {
             .transpose()?
             .unwrap_or(0);
         let m = self.cold.config.m;
-        let max_deg = m.saturating_mul(2);
-        let mut conn_indices: Vec<u32> = Vec::with_capacity(max_deg + 1);
+        let mut conn_indices: Vec<u32> = Vec::with_capacity(m.saturating_mul(2) + 1);
         let mut batch_ctx = BatchContext::new(self);
 
         for mut prepared in prepared_batch {
@@ -538,6 +549,7 @@ impl HnswIndexCore {
                         if !conn_indices.contains(&new_idx_u32) {
                             conn_indices.push(new_idx_u32);
                         }
+                        let max_deg = self.max_degree(layer);
                         let selected = if conn_indices.len() > max_deg {
                             let mut conn_cands = Vec::with_capacity(conn_indices.len());
                             for &idx_u32 in &conn_indices {

@@ -1254,3 +1254,11 @@ zwischen
 überwachung
 überweisung
 blitz
+# Ergänzt: Bestimmungs- und Grundwörter aus Miet-, Fristen- und Datenschutzrecht
+auskunft
+einwilligung
+frist
+gewerbe
+miet
+pacht
+verzug

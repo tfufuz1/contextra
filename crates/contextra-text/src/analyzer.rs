@@ -18,7 +18,7 @@ use crate::error::{Result, TextError};
 use crate::morphology::{normalize_umlauts, GermanCompoundSplitter};
 
 /// Version der Termbildung. Jede Änderung, die andere Terme erzeugt, hebt sie an.
-pub const ANALYZER_VERSION: u16 = 3;
+pub const ANALYZER_VERSION: u16 = 4;
 
 /// Längste Eingabe in Bytes, die der Komposita-Zerleger annimmt.
 const SPLITTER_MAX_BYTES: usize = 128;
@@ -196,7 +196,7 @@ pub fn analyze(text: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<(
         });
     }
 
-    let text: String = text.nfc().collect();
+    let text = bereinigt(text);
     let max = cfg.limits.max_terms;
     let mut chunks = text.split_whitespace().peekable();
     while let Some(chunk) = chunks.next() {
@@ -221,12 +221,7 @@ pub fn analyze(text: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<(
                 if word != core {
                     out.push(normalize_umlauts(word), 0, max)?;
                 }
-                // `joint_3`: Unicode hält den Unterstrich im Wort, die Teile kommen dazu (B-404).
-                if word.contains('_') {
-                    for part in word.split('_').filter(|p| !p.is_empty()) {
-                        out.push(normalize_umlauts(part), 0, max)?;
-                    }
-                }
+                push_identifier_parts(word, core, cfg, out)?;
             }
         } else {
             for word in chunk.unicode_words() {
@@ -236,6 +231,53 @@ pub fn analyze(text: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<(
     }
     for reference in paragraph_references(&text) {
         out.push(reference, 0, max)?;
+    }
+    Ok(())
+}
+
+/// NFC nach Entfernen der Artefakte aus PDF- und Office-Texten: weiche und unsichtbare
+/// Trennzeichen fallen weg (sie stünden sonst im Term oder trennten das Wort), Ligaturen
+/// werden aufgelöst (NFC zerlegt sie nicht).
+fn bereinigt(text: &str) -> String {
+    let mut roh = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}' => {}
+            '\u{fb00}' => roh.push_str("ff"),
+            '\u{fb01}' => roh.push_str("fi"),
+            '\u{fb02}' => roh.push_str("fl"),
+            '\u{fb03}' => roh.push_str("ffi"),
+            '\u{fb04}' => roh.push_str("ffl"),
+            '\u{fb05}' | '\u{fb06}' => roh.push_str("st"),
+            other => roh.push(other),
+        }
+    }
+    roh.nfc().collect()
+}
+
+/// Bestandteile eines Kennungsworts. Unicode hält `01.02.2024`, `max.mueller` und `joint_3`
+/// als je ein Wort zusammen; die Teile (samt Stammform) kommen mit Inkrement 0 dazu (B-404).
+fn push_identifier_parts(
+    word: &str,
+    core: &str,
+    cfg: &AnalyzerConfig,
+    out: &mut Analysis,
+) -> Result<()> {
+    let max = cfg.limits.max_terms;
+    for part in word
+        .split(|c: char| matches!(c, '.' | ':' | '_' | ','))
+        .filter(|p| !p.is_empty())
+    {
+        let folded = normalize_umlauts(part);
+        if cfg.lang == Lang::De {
+            if let Some(stem) = light_stem(&folded) {
+                out.push(stem.to_string(), 0, max)?;
+            }
+        }
+        // Das ungeteilte Wort steht schon da.
+        if part != word && part != core {
+            out.push(folded, 0, max)?;
+        }
     }
     Ok(())
 }
@@ -311,7 +353,13 @@ fn push_word(word: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<()>
         out.splitter_limit_hits = out.splitter_limit_hits.saturating_add(1);
         return Ok(());
     }
-    let (parts, hit_depth_limit) = lexicon.splitter.decompose_with_limit(&lower);
+    let (mut parts, hit_depth_limit) = lexicon.splitter.decompose_with_limit(&lower);
+    // Flektierte Komposita (`…kündigungen`): das Grundwort steht nur ohne Endung im Wörterbuch.
+    if parts.len() <= 1 && !lexicon.protected.contains(&folded) {
+        if let Some(stem) = light_stem(&folded) {
+            parts = lexicon.splitter.decompose_with_limit(stem).0;
+        }
+    }
     if hit_depth_limit && parts.len() == 1 {
         out.splitter_limit_hits = out.splitter_limit_hits.saturating_add(1);
     }

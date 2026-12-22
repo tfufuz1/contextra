@@ -3,6 +3,8 @@ use roaring::RoaringTreemap;
 #[cfg(test)]
 use std::sync::atomic::Ordering;
 
+use std::borrow::Cow;
+
 use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::ChunkSlot;
@@ -201,25 +203,26 @@ impl HnswIndexCore {
         )))
     }
 
-    fn resolve_vector_data_with_batch(
+    /// Vektor des Knotens `idx`, geliehen: Die Nachbarauswahl ruft das je Paar auf, eine
+    /// Kopie (samt `Zeroize` beim Verwerfen) kostete den größten Teil der Aufbauzeit.
+    fn resolve_vector_data_with_batch<'a>(
         &self,
         idx: usize,
-        ctx: &SearchContext,
+        ctx: &SearchContext<'a>,
         pending_idx: usize,
-        pending_vector: &VectorData,
-        prior_prepared: &[PreparedInsert],
-    ) -> Result<VectorData> {
+        pending_vector: &'a VectorData,
+        prior_prepared: &'a [PreparedInsert],
+    ) -> Result<Cow<'a, VectorData>> {
         if idx == pending_idx {
-            return Ok(pending_vector.clone());
+            return Ok(Cow::Borrowed(pending_vector));
         }
 
-        let ram_nodes_count = ctx.nodes.len();
-        let base_batch_idx = ctx.mmap_node_count + ram_nodes_count;
+        let base_batch_idx = ctx.mmap_node_count + ctx.nodes.len();
 
         if idx >= base_batch_idx {
             let prepared_offset = idx - base_batch_idx;
             if let Some(prepared) = prior_prepared.get(prepared_offset) {
-                return Ok(prepared.vector_data.clone());
+                return Ok(Cow::Borrowed(&prepared.vector_data));
             }
         }
 
@@ -228,7 +231,7 @@ impl HnswIndexCore {
                 let record = mmap.get_node_record(idx)?;
                 let bytes = mmap.get_vector(&record)?;
                 return if mmap.header().is_quantized() {
-                    Ok(VectorData::U8(bytes.to_vec()))
+                    Ok(Cow::Owned(VectorData::U8(bytes.to_vec())))
                 } else {
                     let expected_bytes = self
                         .cold
@@ -246,27 +249,19 @@ impl HnswIndexCore {
                             .map_err(|_| VectorError::Index("Corrupt f32 in mmap vector".into()))?;
                         v.push(f32::from_le_bytes(arr));
                     }
-                    Ok(VectorData::F32(v))
+                    Ok(Cow::Owned(VectorData::F32(v)))
                 };
             }
-            let local_idx = idx
-                .checked_sub(ctx.mmap_node_count)
-                .ok_or_else(|| VectorError::Index("Invalid mmap node offset".into()))?;
-            return ctx
-                .nodes
-                .get(local_idx)
-                .map(|n| n.vector.clone())
-                .ok_or_else(|| VectorError::Index("Invalid node index in batch".into()));
         }
 
-        if let Some(node) = ctx.nodes.get(idx) {
-            return Ok(node.vector.clone());
-        }
-
-        Err(VectorError::Index(format!(
-            "Invalid node index {} in resolve_vector_data_with_batch",
-            idx
-        )))
+        idx.checked_sub(ctx.mmap_node_count)
+            .and_then(|local_idx| ctx.nodes.get(local_idx))
+            .map(|n| Cow::Borrowed(&n.vector))
+            .ok_or_else(|| {
+                VectorError::Index(format!(
+                    "Invalid node index {idx} in resolve_vector_data_with_batch"
+                ))
+            })
     }
 
     pub(super) fn compute_symmetric_distance_hybrid_with_batch(

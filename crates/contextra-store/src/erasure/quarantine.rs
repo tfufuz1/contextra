@@ -14,7 +14,7 @@
 //! Verzeichnisse erneut, auch wenn ein früherer die Datei schon entfernt hat.
 
 use crate::csg2::{Csg2Kind, Csg2Reader};
-use crate::erasure::filter::scope_contains;
+use crate::erasure::gate::scope_contains;
 use crate::erasure::purge_lsm::StoreDeps;
 use crate::manifest::SegmentRef;
 use crate::sstable::SstableReader;
@@ -134,4 +134,104 @@ fn segment_hits(deps: &StoreDeps, path: &Path, bytes: Bytes, scope: &KeyScope) -
     let slots =
         crate::erasure::purge_segments::payload_slots(&seg, bytes, deps.key_manager.as_deref())?;
     Ok(slots.iter().any(|(_, key)| scope_contains(scope, key)))
+}
+
+/// Zeitdatei der Quarantäne im Datenverzeichnis, außerhalb der gelisteten Verzeichnisse.
+/// Sie enthält nur Dateipfade, Größen und Zeiten, keine Dokumentschlüssel.
+pub(crate) const LEDGER_FILE: &str = "quarantine.seen";
+
+const LEDGER_MAGIC: &str = "CQS1";
+
+/// Bisher aufgelaufenes Alter einer Quarantäne-Datei.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Sighting {
+    pub age_ns: u64,
+    pub last_wall_ns: u64,
+    /// Größe in Byte: unterscheidet eine neue Datei gleichen Namens von der alten.
+    pub len: u64,
+}
+
+pub(crate) type Ledger = std::collections::BTreeMap<String, Sighting>;
+
+impl Sighting {
+    /// Schreibt das Alter fort: um den größeren der beiden Zuwächse aus Wanduhr (überlebt
+    /// Neustarts) und monotoner Uhr (nur dieser Prozess). Ein Rücksprung der Wanduhr zählt
+    /// als 0 und nimmt nichts weg, die Frist wird also nie länger.
+    pub(crate) fn advance(&mut self, now_wall_ns: u64, mono_delta_ns: u64) {
+        let wall_delta = now_wall_ns.saturating_sub(self.last_wall_ns);
+        self.age_ns = self.age_ns.saturating_add(wall_delta.max(mono_delta_ns));
+        self.last_wall_ns = now_wall_ns;
+    }
+}
+
+fn encode_ledger(ledger: &Ledger) -> Vec<u8> {
+    let mut body = format!("{LEDGER_MAGIC}\n");
+    for (name, s) in ledger.iter().filter(|(n, _)| !n.contains('\n')) {
+        body.push_str(&format!(
+            "{}\t{}\t{}\t{name}\n",
+            s.age_ns, s.last_wall_ns, s.len
+        ));
+    }
+    let crc = crc32fast::hash(body.as_bytes());
+    body.push_str(&format!("{crc:08x}\n"));
+    body.into_bytes()
+}
+
+fn decode_ledger(data: &[u8]) -> Option<Ledger> {
+    let text = std::str::from_utf8(data).ok()?.strip_suffix('\n')?;
+    let split = text.rfind('\n')?.checked_add(1)?;
+    let (body, crc) = text.split_at_checked(split)?;
+    if u32::from_str_radix(crc, 16).ok()? != crc32fast::hash(body.as_bytes()) {
+        return None;
+    }
+    let mut lines = body.lines();
+    if lines.next()? != LEDGER_MAGIC {
+        return None;
+    }
+    lines
+        .map(|line| {
+            let mut fields = line.splitn(4, '\t');
+            let age_ns = fields.next()?.parse().ok()?;
+            let last_wall_ns = fields.next()?.parse().ok()?;
+            let len = fields.next()?.parse().ok()?;
+            let sighting = Sighting {
+                age_ns,
+                last_wall_ns,
+                len,
+            };
+            Some((fields.next()?.to_owned(), sighting))
+        })
+        .collect()
+}
+
+/// Liest die Zeitdatei. Fehlt sie oder ist sie defekt, beginnt die Frist neu (nie früher
+/// löschen als belegt); ein Defekt wird gemeldet. `None` heißt: keine Datei.
+///
+/// # Fehler
+/// I/O-Fehler beim Lesen.
+pub(crate) fn load_ledger(
+    vfs: &dyn contextra_ports::Vfs,
+    data_dir: &Path,
+) -> std::result::Result<Option<Ledger>, ErasureError> {
+    match vfs.read(&data_dir.join(LEDGER_FILE)) {
+        Ok(data) => Ok(Some(decode_ledger(&data).unwrap_or_else(|| {
+            tracing::warn!("Quarantäne-Zeitdatei defekt, Aufbewahrungsfrist beginnt neu");
+            Ledger::new()
+        }))),
+        Err(e) if is_not_found(&e) => Ok(None),
+        Err(e) => Err(io_err(e)),
+    }
+}
+
+/// Ersetzt die Zeitdatei atomar und dauerhaft.
+///
+/// # Fehler
+/// I/O-Fehler; nach einem Absturz liegt der alte oder der neue Stand vor.
+pub(crate) fn store_ledger(
+    vfs: &dyn contextra_ports::Vfs,
+    data_dir: &Path,
+    ledger: &Ledger,
+) -> std::result::Result<(), ErasureError> {
+    vfs.write_atomic(&data_dir.join(LEDGER_FILE), &encode_ledger(ledger))
+        .map_err(io_err)
 }

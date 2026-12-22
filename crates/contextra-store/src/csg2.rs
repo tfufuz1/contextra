@@ -1094,59 +1094,6 @@ impl ViewAccumulator {
     pub(crate) fn vis(&self) -> Vec<VisEntry> {
         self.vis.iter().map(|(s, (i, r))| (*s, *i, *r)).collect()
     }
-
-    /// Höchster Slot der Sichtbarkeitstabelle + 1 (jeder vergebene Slot hat einen Eintrag).
-    fn next_slot(&self) -> u32 {
-        self.vis
-            .keys()
-            .next_back()
-            .map_or(0, |s| s.as_u32().saturating_add(1))
-    }
-}
-
-/// Liest die Segmentkette des letzten `FusedFlush` und setzt daraus die eingefrorenen Sichten
-/// bei `seq` zusammen (WPS-03/04, §3.4). Jeder Lese-, Prüf- oder Dekodierfehler ist ein
-/// typisierter `SegmentCorrupt`/I/O-Fehler; das Öffnen bricht dann ab (fail-closed).
-///
-/// `hnsw_snapshot` bleibt leer; der Graph wird aus den Vektoren abgeleitet.
-#[cfg(not(contextra_loom))] // Manifest ist unter Loom ausgeblendet.
-pub(crate) async fn load_frozen_views(
-    io: &crate::io_seam::StoreIo,
-    data_dir: &std::path::Path,
-    segments: &[crate::manifest::SegmentRef],
-    seq: CommitSeq,
-    key_manager: Option<&KeyManager>,
-) -> Result<contextra_ports::FrozenViews> {
-    use contextra_ports::FrozenCollectionView;
-    use std::collections::BTreeMap;
-
-    let mut cols: BTreeMap<(TenantId, CatalogColId, GenerationId), ViewAccumulator> =
-        BTreeMap::new();
-    for seg in segments {
-        let bytes = read_checked_segment(io, data_dir, seg).await?;
-        cols.entry((seg.tenant, seg.col, seg.gen))
-            .or_default()
-            .add_segment(seg.kind, bytes, &seg.file, key_manager)?;
-    }
-    let collections = cols
-        .into_iter()
-        .map(|((tenant, col, gen), acc)| {
-            let text_analyzer_fp = acc.text_analyzer_fp();
-            FrozenCollectionView {
-                tenant,
-                col,
-                gen,
-                next_slot: acc.next_slot(),
-                vectors: acc.vectors(),
-                text_postings: acc.postings(),
-                doc_lengths: acc.doc_lengths(),
-                vis_entries: acc.vis(),
-                hnsw_snapshot: None,
-                text_analyzer_fp,
-            }
-        })
-        .collect();
-    Ok(contextra_ports::FrozenViews { seq, collections })
 }
 
 #[cfg(test)]

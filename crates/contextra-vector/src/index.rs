@@ -11,14 +11,14 @@ use std::sync::Arc;
 use crate::types::LOCAL_MAX_SEARCH_K;
 use roaring::RoaringBitmap;
 
+use crate::build_pool::{BuildExecutor, BuildTask, ScopedThreads};
 use crate::error::{Result, VectorError};
 use crate::flat::FlatIndex;
 use crate::hnsw::types::DEFAULT_LAYER_SEED;
 use crate::hnsw::{HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 use crate::publish::PublishCell;
 use crate::segmented_hnsw::{
-    merge_adjacent_segments, plan_adjacent_merge, ImmutableHnswSegment,
-    SEGMENT_TOMBSTONE_REBUILD_RATIO,
+    plan_adjacent_merge, ImmutableHnswSegment, SEGMENT_TOMBSTONE_REBUILD_RATIO,
 };
 use crate::types::{layer_rng, ChunkSlot, DistanceMetric};
 
@@ -136,6 +136,26 @@ pub struct BuildJob {
     calib_samples: Option<(usize, u64)>,
 }
 
+/// Geplantes Segment eines Aufbaus.
+enum BuildUnit {
+    /// Unverändert übernommen.
+    Keep(Arc<ImmutableHnswSegment>),
+    /// Neu zu bauen.
+    Build {
+        seed: u64,
+        entries: Vec<(ChunkSlot, Vec<f32>)>,
+    },
+}
+
+impl BuildUnit {
+    fn len(&self) -> usize {
+        match self {
+            Self::Keep(seg) => seg.len,
+            Self::Build { entries, .. } => entries.len(),
+        }
+    }
+}
+
 /// Prüfintervall für das `cancel`-Flag in [`BuildJob::run`].
 const CANCEL_CHECK_INTERVAL: usize = 64;
 
@@ -173,30 +193,21 @@ impl BuildJob {
         Ok(entries)
     }
 
-    /// Baut oder erweitert die unveränderlichen HNSW-Segmente über `[0, upto)`.
+    /// Plant die Segmente über `[0, upto)`, ohne etwas zu bauen: Reihenfolge und Zuschnitt
+    /// stehen damit vor dem Aufbau fest, und kein Segment wird zweimal gebaut.
     ///
-    /// - Liegen bereits gültige Segmente für `[0, prev_covered)` vor und ist `prev_covered < upto`,
-    ///   wird **kein** Voll-Rebuild ab Slot 0 ausgelöst: nur das Tail-Segment `[prev_covered, upto)`
-    ///   wird gebaut und angehängt.
-    /// - Überschreitet der Tombstone-Anteil eines einzelnen Segments
+    /// - Gültige Segmente für `[0, prev_covered)` werden übernommen; nur der Tail
+    ///   `[prev_covered, upto)` kommt neu hinzu.
+    /// - Überschreitet der Tombstone-Anteil eines Segments
     ///   [`SEGMENT_TOMBSTONE_REBUILD_RATIO`], wird nur dieses Segment neu gebaut.
     /// - Benachbarte gleich große Tiers werden über [`plan_adjacent_merge`] zusammengeführt.
-    pub fn run(self, cancel: &AtomicBool) -> Result<BuiltGraph> {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(VectorError::Cancelled);
-        }
-        let dim = self.flat.dimension();
-        let budget = self.build_thread_budget.max(1);
+    fn plan_units(&self, cancel: &AtomicBool) -> Result<Vec<BuildUnit>> {
         let reuse_prev = self.prev_covered > 0
             && self.prev_covered <= self.upto
             && !self.prev_segments.is_empty();
-
-        let mut segments: Vec<Arc<ImmutableHnswSegment>> = Vec::new();
-        if reuse_prev {
+        let mut units = Vec::new();
+        let new_from = if reuse_prev {
             for (seg_idx, seg) in self.prev_segments.iter().enumerate() {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(VectorError::Cancelled);
-                }
                 let retired_in_seg = self.retired.range_cardinality(seg.slot_min..=seg.slot_max);
                 #[expect(
                     clippy::cast_precision_loss,
@@ -211,73 +222,109 @@ impl BuildJob {
                     let entries =
                         self.collect_entries(seg.slot_min, seg.slot_max.saturating_add(1), cancel)?;
                     if !entries.is_empty() {
-                        let rebuilt = ImmutableHnswSegment::build_with_budget(
-                            dim,
-                            self.metric,
-                            self.seed.wrapping_add(seg_idx as u64),
-                            &entries,
-                            budget,
-                        )?;
-                        segments.push(Arc::new(rebuilt));
+                        units.push(BuildUnit::Build {
+                            seed: self.seed.wrapping_add(seg_idx as u64),
+                            entries,
+                        });
                     }
                 } else {
-                    segments.push(Arc::clone(seg));
+                    units.push(BuildUnit::Keep(Arc::clone(seg)));
                 }
             }
-            if self.prev_covered < self.upto {
-                let tail_entries = self.collect_entries(self.prev_covered, self.upto, cancel)?;
-                if !tail_entries.is_empty() {
-                    let tail_seg = ImmutableHnswSegment::build_with_budget(
-                        dim,
-                        self.metric,
-                        self.seed.wrapping_add(u64::from(self.prev_covered)),
-                        &tail_entries,
-                        budget,
-                    )?;
-                    segments.push(Arc::new(tail_seg));
-                }
-            }
+            self.prev_covered
         } else {
-            let all_entries = self.collect_entries(0, self.upto, cancel)?;
-            if !all_entries.is_empty() {
-                let seg = ImmutableHnswSegment::build_with_budget(
-                    dim,
-                    self.metric,
-                    self.seed,
-                    &all_entries,
-                    budget,
-                )?;
-                segments.push(Arc::new(seg));
+            0
+        };
+        if new_from < self.upto {
+            let entries = self.collect_entries(new_from, self.upto, cancel)?;
+            if !entries.is_empty() {
+                units.push(BuildUnit::Build {
+                    seed: self.seed.wrapping_add(u64::from(new_from)),
+                    entries,
+                });
             }
         }
 
-        // Benachbarte gleich große Segmente zusammenführen (begrenzt auf MAX_SEGMENTS).
         loop {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(VectorError::Cancelled);
-            }
-            let sizes: Vec<usize> = segments.iter().map(|s| s.len).collect();
+            let sizes: Vec<usize> = units.iter().map(BuildUnit::len).collect();
             let Some(merge_idx) = plan_adjacent_merge(&sizes) else {
-                break;
+                return Ok(units);
             };
-            let (Some(left), Some(right)) = (segments.get(merge_idx), segments.get(merge_idx + 1))
-            else {
-                break;
+            let mut entries = Vec::new();
+            for unit in units.iter().skip(merge_idx).take(2) {
+                match unit {
+                    BuildUnit::Keep(seg) => entries.extend(self.collect_entries(
+                        seg.slot_min,
+                        seg.slot_max.saturating_add(1),
+                        cancel,
+                    )?),
+                    BuildUnit::Build { entries: own, .. } => entries.extend_from_slice(own),
+                }
+            }
+            let merged = BuildUnit::Build {
+                seed: self.seed.wrapping_add(merge_idx as u64),
+                entries,
             };
-            let left_entries =
-                self.collect_entries(left.slot_min, left.slot_max.saturating_add(1), cancel)?;
-            let right_entries =
-                self.collect_entries(right.slot_min, right.slot_max.saturating_add(1), cancel)?;
-            let merged = merge_adjacent_segments(
-                dim,
-                self.metric,
-                self.seed.wrapping_add(merge_idx as u64),
-                &left_entries,
-                &right_entries,
-                budget,
-            )?;
-            segments.splice(merge_idx..=merge_idx + 1, [Arc::new(merged)]);
+            let end = merge_idx.saturating_add(2).min(units.len());
+            units.splice(merge_idx..end, [merged]);
         }
+    }
+
+    /// Wie [`Self::run_on`] mit bis zu vier eigenen Scope-Threads.
+    pub fn run(self, cancel: &AtomicBool) -> Result<BuiltGraph> {
+        let executor = ScopedThreads(self.build_thread_budget);
+        self.run_on(cancel, &executor)
+    }
+
+    /// Baut oder erweitert die unveränderlichen HNSW-Segmente über `[0, upto)` auf den
+    /// Threads von `executor`.
+    ///
+    /// Sind mehrere Segmente zu bauen, ist jedes eine eigene Aufgabe; ein einzelnes Segment
+    /// verteilt seine Batches auf den Executor. Der Graph hängt nicht von der Threadzahl ab.
+    pub fn run_on(self, cancel: &AtomicBool, executor: &dyn BuildExecutor) -> Result<BuiltGraph> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(VectorError::Cancelled);
+        }
+        let dim = self.flat.dimension();
+        let metric = self.metric;
+        let units = self.plan_units(cancel)?;
+        let pending = units
+            .iter()
+            .filter(|u| matches!(u, BuildUnit::Build { .. }))
+            .count();
+        let build = |seed: u64, entries: &[(ChunkSlot, Vec<f32>)], exec: &dyn BuildExecutor| {
+            ImmutableHnswSegment::build_on(dim, metric, seed, entries, exec, Some(cancel))
+                .map(Arc::new)
+        };
+
+        let mut built: Vec<Option<Result<Arc<ImmutableHnswSegment>>>> =
+            units.iter().map(|_| None).collect();
+        let mut tasks: Vec<BuildTask<'_>> = Vec::new();
+        for (unit, out) in units.iter().zip(built.iter_mut()) {
+            match unit {
+                BuildUnit::Keep(seg) => *out = Some(Ok(Arc::clone(seg))),
+                BuildUnit::Build { seed, entries } if pending == 1 => {
+                    *out = Some(build(*seed, entries, executor));
+                }
+                BuildUnit::Build { seed, entries } => {
+                    let build = &build;
+                    tasks.push(Box::new(move || {
+                        *out = Some(build(*seed, entries, &ScopedThreads(1)));
+                    }));
+                }
+            }
+        }
+        executor.run_all(tasks);
+        let segments = built
+            .into_iter()
+            .map(|seg| {
+                seg.unwrap_or_else(|| {
+                    Err(VectorError::Index(
+                        "HNSW segment build did not finish".into(),
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
 
         let graph_len = segments
             .iter()

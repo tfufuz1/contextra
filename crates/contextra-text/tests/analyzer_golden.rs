@@ -151,12 +151,12 @@ fn anfrage_ist_dedupliziert_und_nach_bytes_sortiert() {
 /// den Wert neu festhalten.
 #[test]
 fn fingerprint_ist_festgehalten() {
-    assert_eq!(contextra_text::ANALYZER_VERSION, 3);
+    assert_eq!(contextra_text::ANALYZER_VERSION, 4);
     let hex: String = analyzer_fingerprint(&AnalyzerConfig::default())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    assert_eq!(hex, "50fda4324f2d74a5d9b809fea31c282a");
+    assert_eq!(hex, "ec24c289334f198e5e20e42d2990cf8d");
 }
 
 proptest! {
@@ -311,15 +311,15 @@ fn komposita_golden_liste_und_abweichungen() {
             negatives += 1;
         }
         let got = splitter.decompose(word).join("+");
+        // Alle Abweichungen sammeln, damit ein Lauf die ganze Liste nennt.
         if let Some(&known_got) = deviations.get(word) {
-            assert_eq!(
-                got, known_got,
-                "bekannte Abweichung hat sich geändert für {word}: erwartet {known_got}, ist {got}"
-            );
-            assert_ne!(
-                got, expected,
-                "Abweichung für {word} ist behoben und muss aus compounds_de_deviations.tsv entfernt werden"
-            );
+            if got == expected {
+                unexpected.push(format!(
+                    "{word}\tbehoben, aus der Abweichungsliste entfernen"
+                ));
+            } else if got != known_got {
+                unexpected.push(format!("{word}\t{got}\t(bekannte Abweichung: {known_got})"));
+            }
         } else if got != expected {
             unexpected.push(format!("{word}\t{got}\t(erwartet: {expected})"));
         }

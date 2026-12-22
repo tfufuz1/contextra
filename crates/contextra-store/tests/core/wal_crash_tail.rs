@@ -313,3 +313,68 @@ async fn b526_buffered_rotation_macht_das_abgeloeste_segment_dauerhaft() {
         );
     }
 }
+
+/// WAL-Replay mit Zwischen-Flushes (`T-APPLY-1`): Absturz an jeder schreibenden Operation des
+/// Öffnens, danach Öffnen mit gleicher und geänderter Flush-Schwelle. Der Zähler der
+/// SST-Namen beginnt je Öffnen neu; kein bestätigter Wert darf dadurch ersetzt werden.
+#[tokio::test]
+async fn crash_waehrend_replay_spill_verliert_nichts() {
+    const COMMITS: u64 = 48;
+    let wert = |i: u64| vec![u8::try_from(i % 251).unwrap(); 16 * 1024];
+    let knapp = |dir: &Path, vfs: &CrashVfs, max_ram_mb: u64| LsmConfig {
+        max_ram_mb,
+        ..cfg(dir, vfs)
+    };
+    let vorbereiten = || async {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let vfs = neues_vfs(tmp.path());
+        let s = LsmStorage::open(cfg(tmp.path(), &vfs)).await.expect("open");
+        for i in 1..=COMMITS {
+            put(&s, i, format!("k{i:03}").as_bytes(), &wert(i))
+                .await
+                .expect("commit");
+        }
+        drop(s); // ohne close: alles liegt nur im WAL
+        (tmp, vfs)
+    };
+
+    let (tmp, vfs) = vorbereiten().await;
+    let base = vfs.op_count();
+    let s = LsmStorage::open(knapp(tmp.path(), &vfs, 1))
+        .await
+        .expect("Replay");
+    let ende = vfs.op_count();
+    assert!(
+        std::fs::read_dir(tmp.path()).is_ok() && s.open_report().frames_replayed == COMMITS
+    );
+    let spills = vfs
+        .list_dir(tmp.path())
+        .expect("list")
+        .iter()
+        .filter(|n| n.ends_with(".sst"))
+        .count();
+    assert!(spills >= 2, "Vorbedingung: mehrere Zwischen-Flushes ({spills})");
+    drop(s);
+
+    for point in base..ende {
+        for zweites_budget in [1u64, 2] {
+            let (tmp, vfs) = vorbereiten().await;
+            vfs.crash_after(point);
+            drop(LsmStorage::open(knapp(tmp.path(), &vfs, 1)).await);
+            let nach = vfs.restart(CrashPolicy::DropUnsynced);
+            for lauf in 0..2 {
+                let s = LsmStorage::open(knapp(tmp.path(), &nach, zweites_budget))
+                    .await
+                    .unwrap_or_else(|e| panic!("Op {point}, {zweites_budget} MiB, {lauf}: {e:?}"));
+                for i in 1..=COMMITS {
+                    assert_eq!(
+                        lies(&s, format!("k{i:03}").as_bytes()).await,
+                        Some(wert(i)),
+                        "Op {point}, {zweites_budget} MiB, Lauf {lauf}: k{i:03}"
+                    );
+                }
+                s.close().await.expect("close");
+            }
+        }
+    }
+}

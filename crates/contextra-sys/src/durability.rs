@@ -227,8 +227,20 @@ pub fn write_atomic(target: &Path, data: &[u8]) -> IoResult<DirSyncStatus> {
 }
 
 // ANCHOR[contextra-sys:DUR-WRITE-ALL-001]
-/// Schreibt die gesamten Bytes aus `buf` zuverlässig in `file`, unter robuster Behandlung partieller Schreibvorgänge und Signal-Unterbrechungen.
-pub fn write_all_durable(file: &mut File, mut buf: &[u8]) -> IoResult<()> {
+/// Schreibt `buf` vollständig in `file` und macht Inhalt und Länge mit `fdatasync` (bzw. der
+/// Plattform-Entsprechung) dauerhaft. Den Verzeichniseintrag einer neuen Datei sichert der
+/// Aufrufer mit [`crate::sync_dir`].
+///
+/// Nach einem Fehler ist der Zustand der Datei ungewiss; der Aufrufer darf auf demselben
+/// Handle nicht erneut synchronisieren (fsyncgate). [`DurableFile`] erzwingt das.
+pub fn write_all_durable(file: &mut File, buf: &[u8]) -> IoResult<()> {
+    write_all_buffered_nosync(file, buf)?;
+    durable_flush_file(file, false)
+}
+
+/// Schreibt `buf` vollständig in den Page-Cache, unter Behandlung partieller Schreibvorgänge
+/// und Signal-Unterbrechungen. **Ohne** `fsync`: Nach Stromausfall kann alles fehlen.
+pub fn write_all_buffered_nosync(file: &mut File, mut buf: &[u8]) -> IoResult<()> {
     while !buf.is_empty() {
         match file.write(buf) {
             Ok(0) => {
@@ -288,7 +300,7 @@ impl DurableFile {
         if self.poisoned {
             return Err(Error::HandlePoisoned);
         }
-        write_all_durable(&mut self.file, buf).map_err(|e| {
+        write_all_buffered_nosync(&mut self.file, buf).map_err(|e| {
             self.poisoned = true;
             Error::Io(e)
         })

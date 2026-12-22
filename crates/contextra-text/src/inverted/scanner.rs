@@ -126,6 +126,16 @@ impl<S: StorageEngine + 'static> TextScanner<S> {
         terms: &mut BTreeSet<String>,
     ) -> Result<Option<bool>> {
         let hit = |doc: DocId| (self.doc_hit)(doc, scope_docs);
+        // Tombstones `tbs:{doc}:{term}` tragen Dokument-ID und Begriff und sind daher Reste.
+        if let Some(suffix) = key.strip_prefix(self.index.key("tbs:").as_slice()) {
+            let id = suffix
+                .split(|&b| b == b':')
+                .next()
+                .and_then(|part| std::str::from_utf8(part).ok())
+                .and_then(|part| part.parse::<u64>().ok())
+                .ok_or_else(|| ContextraError::Internal("Invalid text tombstone key".into()))?;
+            return Ok(Some(whole_collection || hit(DocId::new(id))));
+        }
         if key.starts_with(terms_prefix) {
             let raw_term_bytes = key
                 .get(terms_prefix.len()..)

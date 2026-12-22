@@ -400,3 +400,74 @@ proptest! {
         })?;
     }
 }
+
+/// B-709: Ein Filter auf 1 % der Dokumente wirkt vor Vektor- und Textsignal. Die passenden
+/// Dokumente sind global am schlechtesten; ein nachgelagerter Filter bliebe unterfüllt.
+#[tokio::test]
+async fn selektiver_filter_liefert_exakte_top_k() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = open_with(disk_cfg(dir.path())).await;
+    const DOCS: u16 = 1000;
+    const K: usize = 5;
+    let writes: Vec<DocumentWrite> = (0..DOCS)
+        .map(|i| {
+            let selected = i % 100 == 99;
+            // Kosinus zur Anfrage (1,0,0,0) fällt mit `angle`; Treffer liegen hinten.
+            let angle = if selected {
+                1.0 + f32::from(i) / 2000.0
+            } else {
+                f32::from(i) / 2000.0
+            };
+            let text = if selected {
+                "frist und viele weitere worte ohne bezug zur anfrage"
+            } else {
+                "frist frist frist"
+            };
+            write_with_meta(
+                &format!("d{i:04}"),
+                text,
+                vec![angle.cos(), angle.sin(), 0.0, 0.0],
+                meta(vec![("selected", MetadataScalar::Bool(selected))]),
+                ExpectedVersion::Absent,
+            )
+        })
+        .collect();
+    for batch in writes.chunks(64) {
+        col.upsert_batch(batch.to_vec()).await.unwrap();
+    }
+    let filter = FilterExpr::Eq {
+        field: "selected".to_string(),
+        value: json!(true),
+    };
+    let mut query = SearchQuery::new(TenantId::SYSTEM, K);
+    query.filter = Some(filter.clone());
+    query.vector = Some(vec![1.0, 0.0, 0.0, 0.0]);
+    let got: Vec<Vec<u8>> = col
+        .search(query.clone())
+        .await
+        .unwrap()
+        .hits
+        .iter()
+        .map(|h| h.doc_key.as_bytes().to_vec())
+        .collect();
+    let expected: Vec<Vec<u8>> = [99u16, 199, 299, 399, 499]
+        .iter()
+        .map(|i| format!("d{i:04}").into_bytes())
+        .collect();
+    assert_eq!(got, expected);
+
+    query.vector = None;
+    query.text = Some("frist".to_string());
+    let text_only = col.search(query.clone()).await.unwrap();
+    assert_eq!(text_only.hits.len(), K);
+    query.vector = Some(vec![1.0, 0.0, 0.0, 0.0]);
+    let hybrid = col.search(query).await.unwrap();
+    assert_eq!(hybrid.hits.len(), K);
+    for hit in text_only.hits.iter().chain(&hybrid.hits) {
+        let n: u16 = String::from_utf8_lossy(hit.doc_key.as_bytes())[1..]
+            .parse()
+            .unwrap();
+        assert_eq!(n % 100, 99, "Treffer außerhalb der gefilterten Menge");
+    }
+    engine.close().await.unwrap();
+}

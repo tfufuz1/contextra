@@ -705,4 +705,30 @@ mod tests {
             assert!(stop_flag.load(Ordering::Acquire));
         }
     }
+
+    /// `B-55c`: Ein `notify_waiters` während eines laufenden `drain_pending` geht nicht verloren.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[tokio::test]
+    async fn b55c_stop_waehrend_drain_geht_nicht_verloren() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = crate::io_seam::StoreEnv::system().io;
+        let pdl = PendingDelete::open(io, &dir.path().join("e"), dir.path().to_path_buf(), 4)
+            .await
+            .unwrap();
+        pdl.state.lock().await.entries.insert("a.sst".into());
+        let stop = Notify::new();
+        let flag = AtomicBool::new(false);
+        let mut run = std::pin::pin!(pdl.retry_until_drained_with_flag(&flag, &stop));
+        std::future::poll_fn(|cx| {
+            assert!(
+                std::future::Future::poll(run.as_mut(), cx).is_pending(),
+                "Vorbedingung: drain wartet auf I/O"
+            );
+            std::task::Poll::Ready(())
+        })
+        .await;
+        stop.notify_waiters();
+        run.await.unwrap();
+        assert!(flag.load(Ordering::Acquire), "Stoppsignal verloren");
+    }
 }

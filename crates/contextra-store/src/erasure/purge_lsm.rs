@@ -814,7 +814,7 @@ impl KernelStoreScanner {
         Self {
             layer,
             deps,
-            detect: crate::erasure::filter::scope_contains,
+            detect: crate::erasure::gate::scope_contains,
         }
     }
 

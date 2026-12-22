@@ -410,3 +410,94 @@ async fn text_erasure_cursor_pagination_and_cancel() {
     );
     assert!(index.search("term1", 10).await.unwrap().is_empty());
 }
+
+/// Nach logischem Löschen und anschließendem Purge darf kein Schlüssel oder Wert des Index
+/// mehr einen Begriff enthalten, der nur im gelöschten Dokument stand (auch nicht in den
+/// Tombstone-Schlüsseln `tbs:{doc}:{term}`), und der Scanner darf vorher nicht „sauber“ melden.
+#[tokio::test]
+async fn purge_nach_delete_laesst_keine_begriffe_zurueck() {
+    let storage = Arc::new(MemStore::new());
+    let index = Arc::new(InvertedIndex::new(storage.clone(), "col1"));
+    let tx = TxId::new(1);
+    let d1 = DocId::new(1);
+    let d11 = DocId::new(11);
+    index.insert(tx, d1, "zzgeheim shared").await.unwrap();
+    index.insert(tx, d11, "zzbleibt shared").await.unwrap();
+    index.commit(tx).await.unwrap();
+    // Zweites Dokument ebenfalls nur logisch gelöscht: seine Tombstones gehören nicht zum Umfang.
+    index.delete(TxId::new(2), d1).await.unwrap();
+    index.delete(TxId::new(2), d11).await.unwrap();
+    index.commit(TxId::new(2)).await.unwrap();
+
+    let layer = TextErasure::new(
+        Arc::clone(&index),
+        Arc::new(MockTx(AtomicU64::new(10))),
+        TextErasureConfig::default(),
+        Arc::new(MockGate),
+    );
+    let tenant = TenantId::try_new(1).unwrap();
+    let scope = ResolvedScope::new(
+        ErasureId([3; 16]),
+        TargetKind::Document,
+        &EraseTarget::Document {
+            tenant,
+            collection: "col1".into(),
+            key: "d1".into(),
+        },
+        KeyScope::default(),
+        vec![DocScope::Set {
+            tenant,
+            collection: "col1".into(),
+            docs: BTreeSet::from([d1]),
+        }],
+        0,
+    );
+    let reste = |needle: &str| -> Vec<String> {
+        storage
+            .0
+            .read()
+            .iter()
+            .filter(|(k, v)| {
+                [k, v]
+                    .iter()
+                    .any(|b| b.windows(needle.len()).any(|w| w == needle.as_bytes()))
+            })
+            .map(|(k, _)| String::from_utf8_lossy(k).into_owned())
+            .collect()
+    };
+    assert!(!reste("zzgeheim").is_empty(), "Vorbedingung: Tombstone da");
+
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(tenant, tx);
+    layer.on_gate(&scope).await.unwrap();
+    let vorher = layer
+        .scanner()
+        .scan(&ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+        .unwrap();
+    assert!(vorher.remaining() > 0, "Scanner übersieht den Tombstone");
+
+    let reader = StoreReader(storage.clone());
+    let budget = MockBudget;
+    let progress = MockProgress(RwLock::new(Vec::new()));
+    let cancel = FlagCancel(AtomicBool::new(false));
+    let cx = PurgeCx {
+        reader: &reader,
+        cursor: None,
+        budget: &budget,
+        progress: &progress,
+        cancel: &cancel,
+        max_units: 1024,
+        erasure_id: scope.id,
+        clock: &clock,
+    };
+    layer.purge(&scope, &cx).await.unwrap();
+
+    assert_eq!(reste("zzgeheim"), Vec::<String>::new());
+    // Fremde Tombstones (Dokument 11) bleiben unberührt.
+    assert!(!reste("zzbleibt").is_empty());
+    let nachher = layer
+        .scanner()
+        .scan(&ctx, &scope, ScanTechnique::IndexIntrospection, &clock)
+        .unwrap();
+    assert_eq!(nachher.remaining(), 0);
+}

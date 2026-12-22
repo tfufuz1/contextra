@@ -229,8 +229,9 @@ pub struct SstableBuilder {
     prev_key_last_seq: Option<u64>,
     offset: u64,
     key_manager: Option<Arc<KeyManager>>,
-    /// Whole-SSTable bloom filter for cross-block pre-checks.
-    bloom_filter: BloomFilter,
+    /// Hash-Paare aller verschiedenen Schlüssel (16 B je Schlüssel). Der Whole-SSTable-Bloom
+    /// wird erst in `finish` auf die echte Schlüsselzahl bemessen.
+    bloom_pairs: Vec<(u64, u64)>,
     key_count: usize,
     min_tx_id: u64,
     max_tx_id: u64,
@@ -306,7 +307,7 @@ impl SstableBuilder {
             prev_key_last_seq: None,
             offset: 0,
             key_manager: derived_km,
-            bloom_filter: BloomFilter::new(100_000, 0.01),
+            bloom_pairs: Vec::new(),
             key_count: 0,
             min_tx_id: u64::MAX,
             max_tx_id: 0,
@@ -371,7 +372,6 @@ impl SstableBuilder {
             return;
         }
         self.format_version = version;
-        self.bloom_filter.hash = BloomHash::for_format(version);
         self.block_builder = BlockBuilder::new_with_version(self.block_size, version);
     }
 
@@ -442,7 +442,10 @@ impl SstableBuilder {
             }
         }
 
-        self.bloom_filter.insert(key);
+        if self.last_key.as_deref() != Some(key) {
+            self.bloom_pairs
+                .push(BloomHash::for_format(self.format_version).pair(key));
+        }
         self.key_count += 1;
         self.min_tx_id = self.min_tx_id.min(tx_id);
         self.max_tx_id = self.max_tx_id.max(tx_id);
@@ -574,7 +577,12 @@ impl SstableBuilder {
 
         // SPECCED: Write the whole-SSTable Bloom filter
         let bloom_offset = self.offset;
-        let bloom_plain = self.bloom_filter.to_bytes();
+        let bloom_hash = BloomHash::for_format(self.format_version);
+        let mut bloom = BloomFilter::new(self.bloom_pairs.len(), 0.01).with_hash(bloom_hash);
+        for pair in std::mem::take(&mut self.bloom_pairs) {
+            bloom.insert_pair(pair);
+        }
+        let bloom_plain = bloom.to_bytes();
         let bloom_data =
             self.seal_section(crate::sealed_blob::BlobClass::SstBloom, &bloom_plain)?;
 
@@ -611,7 +619,7 @@ impl SstableBuilder {
         trailer.put_u64_le(bloom_offset);
         trailer.put_u64_le(index_offset);
         if self.format_version >= 5 {
-            trailer.put_u8(self.bloom_filter.hash().id());
+            trailer.put_u8(bloom_hash.id());
         }
         trailer.put_u16_le(self.format_version);
         trailer.put_u32_le(SSTABLE_MAGIC_MFSX);

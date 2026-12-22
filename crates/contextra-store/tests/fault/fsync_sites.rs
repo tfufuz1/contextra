@@ -27,7 +27,7 @@ const MIB: usize = 1024 * 1024;
 /// Zusätzliche Fehler auf einzelnen Handles, die `CrashVfs` (nur je Pfadpräfix, dauerhaft)
 /// nicht ausdrücken kann.
 #[derive(Debug, Default)]
-struct Hooks {
+pub(crate) struct Hooks {
     /// Das erste Öffnen einer Datei mit diesem Namen scheitert (Pre-Warming fällt aus).
     fail_first_open: parking_lot::Mutex<Option<&'static str>>,
     /// `sync` scheitert auf Handles, die zuletzt nur Nullen geschrieben haben (Vornullung).
@@ -38,6 +38,8 @@ struct Hooks {
     sync_failures: AtomicUsize,
     /// Das nächste Nullschreiben ins WAL (Vorabfüllung) meldet `ENOSPC`.
     enospc_once: AtomicBool,
+    /// Jeder `sync_dir` scheitert.
+    pub(crate) fail_sync_dir: AtomicBool,
     /// `preallocate` wie `fallocate` (sonst `Unsupported`).
     preallocate: AtomicBool,
     /// Nullschreiben ab 1 MiB hält, bis das Flag wieder gelöscht ist.
@@ -45,9 +47,9 @@ struct Hooks {
 }
 
 #[derive(Debug, Clone)]
-struct HookVfs {
-    inner: CrashVfs,
-    hooks: Arc<Hooks>,
+pub(crate) struct HookVfs {
+    pub(crate) inner: CrashVfs,
+    pub(crate) hooks: Arc<Hooks>,
 }
 
 struct HookFile {
@@ -164,20 +166,27 @@ impl Vfs for HookVfs {
         self.inner.set_readonly(path)
     }
     fn sync_dir(&self, path: &Path) -> Result<()> {
+        if self.hooks.fail_sync_dir.load(Ordering::SeqCst) {
+            return Err(ContextraError::Io(io::Error::other("injected sync_dir")));
+        }
         self.inner.sync_dir(path)
     }
 }
 
 /// Ein Datenverzeichnis: echt für die Verzeichnissperre, Inhalt im `CrashVfs`.
-struct Disk {
+pub(crate) struct Disk {
     real: tempfile::TempDir,
-    vfs: HookVfs,
+    pub(crate) vfs: HookVfs,
 }
 
 impl Disk {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
+        Self::seeded(0xF5_1C)
+    }
+
+    pub(crate) fn seeded(seed: u64) -> Self {
         let real = tempfile::tempdir().expect("tempdir");
-        let inner = CrashVfs::new(CrashSeed(0xF5_1C));
+        let inner = CrashVfs::new(CrashSeed(seed));
         inner.create_dir_all(real.path()).expect("mkdir");
         for ancestor in real.path().ancestors().skip(1) {
             inner.sync_dir(ancestor).expect("sync ancestors");
@@ -191,11 +200,11 @@ impl Disk {
         }
     }
 
-    fn dir(&self) -> &Path {
+    pub(crate) fn dir(&self) -> &Path {
         self.real.path()
     }
 
-    fn cfg(&self) -> LsmConfig {
+    pub(crate) fn cfg(&self) -> LsmConfig {
         LsmConfig {
             path: self.dir().to_path_buf(),
             env: StoreEnv::with_io(StoreIo::new(Arc::new(self.vfs.clone()))),
@@ -203,12 +212,12 @@ impl Disk {
         }
     }
 
-    async fn open(&self, cfg: LsmConfig) -> LsmStorage {
+    pub(crate) async fn open(&self, cfg: LsmConfig) -> LsmStorage {
         LsmStorage::open(cfg).await.expect("open")
     }
 
     /// Stromausfall: Der bisherige Store kann danach nichts mehr schreiben.
-    fn power_loss(&mut self) {
+    pub(crate) fn power_loss(&mut self) {
         let after = self.vfs.inner.restart(CrashPolicy::DropUnsynced);
         self.vfs.inner.crash_after(0);
         self.vfs = HookVfs {
@@ -227,7 +236,7 @@ impl Disk {
             .and_then(|f| f.durable.as_ref().map(Vec::len))
     }
 
-    fn files(&self, suffix: &str) -> Vec<String> {
+    pub(crate) fn files(&self, suffix: &str) -> Vec<String> {
         let mut names = self.vfs.inner.list_dir(self.dir()).expect("list");
         names.retain(|n| n.ends_with(suffix));
         names.sort();
@@ -235,7 +244,7 @@ impl Disk {
     }
 }
 
-async fn wait_until(what: &str, cond: impl Fn() -> bool) {
+pub(crate) async fn wait_until(what: &str, cond: impl Fn() -> bool) {
     let start = Instant::now();
     while !cond() {
         assert!(
@@ -246,7 +255,7 @@ async fn wait_until(what: &str, cond: impl Fn() -> bool) {
     }
 }
 
-fn put_req(key: &str, len: usize) -> CommitRequest {
+pub(crate) fn put_req(key: &str, len: usize) -> CommitRequest {
     CommitRequest::SubmitBatch {
         ops: vec![StagedOp::KvPut {
             key: Bytes::from(key.to_owned()),
@@ -255,23 +264,23 @@ fn put_req(key: &str, len: usize) -> CommitRequest {
     }
 }
 
-async fn ack(s: &LsmStorage, key: &str, len: usize) {
+pub(crate) async fn ack(s: &LsmStorage, key: &str, len: usize) {
     let out = s.submit_commit(put_req(key, len)).await;
     assert!(matches!(out, CommitOutcome::Committed(_)), "{key}: {out:?}");
 }
 
-async fn value_len(s: &LsmStorage, key: &str) -> Option<usize> {
+pub(crate) async fn value_len(s: &LsmStorage, key: &str) -> Option<usize> {
     s.get(key.as_bytes()).await.expect("get").map(|v| v.len())
 }
 
-async fn assert_all(s: &LsmStorage, acked: &[(String, usize)]) {
+pub(crate) async fn assert_all(s: &LsmStorage, acked: &[(String, usize)]) {
     for (key, len) in acked {
         assert_eq!(value_len(s, key).await, Some(*len), "{key} verloren");
     }
 }
 
 /// Nach dem Stromausfall: öffnen und jeden quittierten Wert lesen.
-async fn survive(
+pub(crate) async fn survive(
     mut disk: Disk,
     store: LsmStorage,
     cfg_of: fn(&mut LsmConfig),
@@ -286,7 +295,7 @@ async fn survive(
     s.close().await.expect("close");
 }
 
-fn keys(prefix: &str, n: usize, len: usize) -> Vec<(String, usize)> {
+pub(crate) fn keys(prefix: &str, n: usize, len: usize) -> Vec<(String, usize)> {
     (0..n).map(|i| (format!("{prefix}{i:04}"), len)).collect()
 }
 
@@ -613,7 +622,7 @@ async fn abgerissenes_ende_bleibt_nach_weiterem_stromausfall_gekuerzt() {
 
 // --- fsyncgate: Nach einem gescheiterten `sync` meldet der Store nie wieder Erfolg. ---
 
-async fn assert_poisoned(s: &LsmStorage) {
+pub(crate) async fn assert_poisoned(s: &LsmStorage) {
     let out = s.submit_commit(put_req("spaeter", 8)).await;
     assert!(
         matches!(

@@ -67,11 +67,14 @@ pub fn run_vector_signal(
     }
 
     // Leser und Sichtbarkeitsmenge unter kurzem Lock holen; die Suche selbst läuft ohne Lock.
+    // Geschrieben wird nur bei offenem Arbeitsstand, sonst laufen Suchen nebeneinander
+    // (ein `upgradable_read` ließe immer nur eine zu).
+    let dirty = scope.view.state.read().vectors.is_dirty();
+    if dirty {
+        scope.view.state.write().vectors.publish();
+    }
     let (reader, searchable) = {
-        let mut state = scope.view.state.upgradable_read();
-        if state.vectors.is_dirty() {
-            state.with_upgraded(|st| st.vectors.publish());
-        }
+        let state = scope.view.state.read();
         (state.vectors.reader(), &scope.allowed & &state.has_vector)
     };
     let degraded = searchable.len() < scope.allowed.len();

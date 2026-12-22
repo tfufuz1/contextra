@@ -13,7 +13,7 @@ use crate::csg2::{
     decode_csg2_text, decode_csg2_text_with_fp, decode_csg2_vector, encode_csg2_text_with_fp,
     Csg2Kind,
 };
-use crate::erasure::filter::scope_contains;
+use crate::erasure::gate::scope_contains;
 use crate::erasure::gate::GateSnapshot;
 use crate::erasure::pending::PendingDelete;
 use crate::erasure::purge_lsm::StoreDeps;

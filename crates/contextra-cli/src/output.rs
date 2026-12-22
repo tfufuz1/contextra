@@ -1,7 +1,8 @@
 //! Ausgabeformatierung (JSON und Text) für `ingest`, `search` und `delete`.
 
 use contextra::{
-    DiskCheck, EraseReport, EraseStage, IngestReport, NotCheckable, SearchResponse, VerifyReport,
+    BatchEraseReport, DiskCheck, EraseReport, EraseStage, IngestReport, NotCheckable,
+    SearchResponse, VerifyReport,
 };
 use contextra::{DoctorReport, WalSegment};
 use serde::Serialize;
@@ -219,6 +220,70 @@ pub fn format_delete(report: &EraseReport, json: bool) -> Result<String, CliErro
     ))
 }
 
+/// Formatiert den Bericht von `erase` je Quelle. Ohne `plain` erscheinen nur Quellen-Hashes
+/// (für `--report`, ohne Klartext).
+///
+/// # Errors
+/// Bei einem Serialisierungsfehler.
+pub fn format_erase_batch(
+    batch: &BatchEraseReport,
+    json: bool,
+    plain: bool,
+    timestamp: u64,
+) -> Result<String, CliError> {
+    let name = |source: &str| {
+        if plain {
+            source.to_string()
+        } else {
+            contextra::source_hash(source)
+        }
+    };
+    let report = &batch.report;
+    if json {
+        let sources: Vec<_> = batch
+            .sources
+            .iter()
+            .map(|s| match &s.outcome {
+                Ok(chunks) => serde_json::json!({
+                    "source": name(&s.source), "ok": true, "chunks": chunks
+                }),
+                Err(e) => serde_json::json!({
+                    "source": name(&s.source), "ok": false, "error": format!("{:?}", e.class())
+                }),
+            })
+            .collect();
+        return to_json(&serde_json::json!({
+            "stage": stage_label(report.stage),
+            "chunks": report.chunks,
+            "files_scanned": report.files_scanned,
+            "bytes_scanned": report.bytes_scanned,
+            "hits": report.occurrences,
+            "timestamp": timestamp,
+            "disk_check": report.disk_check.map(disk_check_label),
+            "sources": sources,
+        }));
+    }
+    let mut lines: Vec<String> = batch
+        .sources
+        .iter()
+        .map(|s| match &s.outcome {
+            Ok(chunks) => format!("ok chunks={chunks} {}", name(&s.source)),
+            Err(e) => format!("fehler {} ({e})", name(&s.source)),
+        })
+        .collect();
+    lines.push(format!(
+        "stage={} chunks={} files_scanned={} occurrences={}",
+        stage_label(report.stage),
+        report.chunks,
+        report.files_scanned,
+        report.occurrences
+    ));
+    if let Some(check) = report.disk_check {
+        lines.push(format!("disk_check={}", disk_check_label(check)));
+    }
+    Ok(lines.join("\n"))
+}
+
 /// Formatiert den Löschbericht für `--report` als JSON ohne Klartext (WP4).
 ///
 /// # Errors
@@ -351,6 +416,8 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
             "wal_findings": wal_has_findings(&report.wal),
             "wal": wal_json(&report.wal),
             "free_space": "nicht_geprueft",
+            "lost_vector_segments": report.lost_vector_segments,
+            "documents_without_vector": report.documents_without_vector,
         }));
     }
     let mut lines = vec![
@@ -360,6 +427,12 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
         format!("provider={provider}"),
         "free_space=nicht_geprueft (Reserve von der Fassade nicht angeboten)".to_string(),
     ];
+    if report.lost_vector_segments > 0 {
+        lines.push(format!(
+            "lost_vector_segments={} documents_without_vector={} (Quellen neu einlesen)",
+            report.lost_vector_segments, report.documents_without_vector
+        ));
+    }
     lines.extend(report.wal.iter().map(wal_line));
     Ok(lines.join("\n"))
 }

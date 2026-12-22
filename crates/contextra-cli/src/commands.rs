@@ -9,11 +9,11 @@ use std::path::Path;
 use contextra::{CollectionName, Contextra, ContextraError, ProviderStatus};
 
 use crate::config;
-use crate::error::CliError;
+use crate::error::{exit_code, CliError};
 use crate::output;
 use crate::{
-    DeleteArgs, DoctorArgs, EmbedderArgs, IngestArgs, ReembedArgs, SearchArgs, VerifyErasedArgs,
-    WalInspectArgs, WalRepairArgs,
+    DeleteArgs, DoctorArgs, EmbedderArgs, EraseArgs, EraseStageArg, IngestArgs, ReembedArgs,
+    SearchArgs, VerifyErasedArgs, WalInspectArgs, WalRepairArgs,
 };
 
 async fn open_db(
@@ -135,6 +135,50 @@ pub async fn delete(
     output::format_delete(&report, json)
 }
 
+/// Führt `contextra erase` aus: mehrere Quellen in einem Löschauftrag (`--stage purged`) oder
+/// nur logisch (`--stage retired`). Liefert Text und Exit-Code: `0`, sonst der Code der ersten
+/// gescheiterten Quelle bzw. `7`, wenn der Plattenscan Reste findet oder nicht möglich ist.
+///
+/// # Errors
+/// Wenn der Store oder die Collection nicht geöffnet werden kann, der Löschauftrag scheitert
+/// oder der Bericht nicht geschrieben werden kann.
+pub async fn erase(
+    data_dir: &Path,
+    args: EraseArgs,
+    env: &BTreeMap<String, String>,
+) -> Result<(String, u8), CliError> {
+    let collection = collection_name(&args.collection)?;
+    let db = open_db(data_dir, None, env).await?;
+    let soft = args.stage == EraseStageArg::Retired;
+    let result = db.erase_batch(&collection, args.sources, soft).await;
+    let batch = finish_db(db, result).await?;
+    let timestamp = contextra::unix_timestamp_s();
+
+    if let Some(report_path) = &args.report {
+        let content = output::format_erase_batch(&batch, true, false, timestamp)?;
+        std::fs::write(report_path, content).map_err(|e| {
+            CliError::internal(
+                format!("Bericht nicht schreibbar ({}): {e}", report_path.display()),
+                "Zielpfad und Schreibrechte prüfen".into(),
+            )
+        })?;
+    }
+
+    let residue = batch.report.occurrences > 0
+        || matches!(
+            batch.report.disk_check,
+            Some(contextra::DiskCheck::NotPossible(_))
+        );
+    let failed = batch
+        .sources
+        .iter()
+        .find_map(|s| s.outcome.as_ref().err())
+        .map(|e| exit_code(e.class()));
+    let code = failed.unwrap_or(if residue { EXIT_WAL_FINDING } else { 0 });
+    let out = output::format_erase_batch(&batch, args.json, true, timestamp)?;
+    Ok((out, code))
+}
+
 /// Führt `contextra verify-erased` aus (WP4).
 ///
 /// # Errors
@@ -157,7 +201,7 @@ pub const EXIT_WAL_FINDING: u8 = 7;
 
 /// Führt `contextra doctor` aus (`B-32`): öffnet den Store (prüft damit Format und
 /// Schlüsselkopf), danach rein lesende Diagnose. Liefert Text und Exit-Code
-/// (0 gesund, 6 Embedder nicht erreichbar, 7 WAL-Befund).
+/// (0 gesund, 6 Embedder nicht erreichbar oder Vektoren verloren, 7 WAL-Befund).
 ///
 /// # Errors
 /// Wenn der Store nicht geöffnet werden kann oder die Prüfung selbst scheitert.
@@ -172,7 +216,7 @@ pub async fn doctor(
     let out = output::format_doctor(&report, args.json)?;
     let code = if output::wal_has_findings(&report.wal) {
         EXIT_WAL_FINDING
-    } else if report.provider_unreachable {
+    } else if report.provider_unreachable || report.lost_vector_segments > 0 {
         EXIT_DEGRADED
     } else {
         0

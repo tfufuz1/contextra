@@ -250,28 +250,18 @@ proptest! {
         );
     }
 
-    // PROP-3: BM25-Score monoton abfallend in doc_len (bei fixem tf)
-    // doc_len1 < doc_len2 -> score(tf, doc_len1, ...) > score(tf, doc_len2, ...).
+    // PROP-3: BM25-Score fällt mit doc_len (bei fixem tf).
     //
-    // MATHEMATISCHE BEGRÜNDUNG:
-    // Der BM25 Term-Score ist definiert als:
-    //   Score = IDF * [ tf * (k1 + 1) / (tf + k1 * (1 - b + b * (doc_len / avg_doc_len))) ]
-    //
-    // Da tf >= 1, k1 = 1.5 > 0, b = 0.75 > 0, und avg_doc_len > 0 ist, hängt der Nenner
-    // D(doc_len) = tf + k1*(1 - b) + k1*b*(doc_len / avg_doc_len) streng monoton steigend
-    // von doc_len ab, da dD/d(doc_len) = (k1 * b) / avg_doc_len > 0.
-    //
-    // Der Zähler N = tf * (k1 + 1) > 0 und die IDF = ln(1 + (N - df + 0.5)/(df + 0.5)) > 0 (für df <= n)
-    // sind invariant bezüglich doc_len.
-    // Dementsprechend gilt für d(Score)/d(doc_len) = -N * IDF * (k1 * b / avg_doc_len) / (D(doc_len))^2 < 0.
-    // Somit ist die Score-Funktion bezüglich doc_len streng monoton fallend:
-    // doc_len1 < doc_len2 ==> score(tf, doc_len1, ...) > score(tf, doc_len2, ...).
+    // Mathematisch streng: d(Score)/d(doc_len) < 0 für k1 > 0, b > 0, IDF > 0. In `f32` kann ein
+    // Unterschied unterhalb der Auflösung verschwinden (z. B. tf=7843, doc_len 13783/13784,
+    // avg_doc_len=5513.65, `B-406`). Strikt kleiner muss der Wert deshalb überall dort sein, wo
+    // sich der Nenner relativ um mehr als 1e-6 (rund 16 ULP) ändert; sonst darf er nie steigen.
     #[test]
     fn prop_3_bm25_score_monotone_decreasing_in_doc_len(
         tf in 1..10_000u32,
         doc_len1 in 1..50_000u32,
         doc_len_delta in 1..50_000u32,
-        avg_doc_len in 0.001f32..10_000.0f32,
+        avg_doc_len in 1.0f32..10_000.0f32,
         df in 1..10_000u32,
         n_delta in 0..100_000u32,
     ) {
@@ -279,15 +269,34 @@ proptest! {
         let n = df + n_delta;
         let score1 = score_term(tf, doc_len1, avg_doc_len, df, n);
         let score2 = score_term(tf, doc_len2, avg_doc_len, df, n);
-        // B-406 (FB-08): In f32 kann eine Doc-Längen-Änderung von +1 unterhalb der
-        // relativen Auflösung (halbes ULP ~5,96e-8) liegen, sodass beide gerundeten
-        // Scores bitgleich sind (z. B. tf=7843, doc_len1=13783, doc_len_delta=1,
-        // avg_doc_len=5513.65, df=1 => 0.7189131). Rundung ist monoton, daher >=.
-        prop_assert!(
-            score1 >= score2,
-            "Expected score(doc_len1={}) >= score(doc_len2={}), got score1={}, score2={}",
-            doc_len1, doc_len2, score1, score2
-        );
+        let nenner = |len: u32| {
+            f64::from(tf) + 1.5 * (0.25 + 0.75 * f64::from(len) / f64::from(avg_doc_len))
+        };
+        let aenderung = (nenner(doc_len2) - nenner(doc_len1)) / nenner(doc_len2);
+        if aenderung > 1e-6 {
+            prop_assert!(
+                score1 > score2,
+                "doc_len {} -> {}: {} muss strikt über {} liegen",
+                doc_len1, doc_len2, score1, score2
+            );
+        } else {
+            prop_assert!(score1 >= score2, "{} < {}", score1, score2);
+        }
+    }
+
+    // PROP-3b: Bei realistischen Häufigkeiten kostet eine Verdopplung der Länge immer Punkte.
+    #[test]
+    fn prop_3b_doppelt_so_langer_text_ist_strikt_schlechter(
+        tf in 1..100u32,
+        doc_len in 1..5_000u32,
+        avg_doc_len in 1.0f32..2_000.0f32,
+        df in 1..1_000u32,
+        n_delta in 0..100_000u32,
+    ) {
+        let n = df + n_delta;
+        let kurz = score_term(tf, doc_len, avg_doc_len, df, n);
+        let lang = score_term(tf, doc_len * 2, avg_doc_len, df, n);
+        prop_assert!(kurz > lang, "{} !> {}", kurz, lang);
     }
 
     // PROP-4: Keine NaN-Ausgabe der Score-Funktion
@@ -373,4 +382,34 @@ proptest! {
             Ok(())
         })?;
     }
+}
+
+/// Ein älterer Snapshot sieht ein später gelöschtes Dokument auch dann noch, wenn der Term
+/// in weiteren Dokumenten steht (die residente Liste zeigt nur den neuesten Stand).
+#[tokio::test]
+async fn historische_suche_nutzt_nicht_die_neueste_posting_liste() {
+    let storage = Arc::new(MVCCMockStorage::new());
+    let index = InvertedIndex::new(storage.clone(), "hist_ns");
+    let tx1 = TxId::new(1);
+    index.insert(tx1, DocId::new(1), "haus boot").await.unwrap();
+    index.insert(tx1, DocId::new(2), "haus").await.unwrap();
+    index.commit(tx1).await.unwrap();
+    let s1 = storage.last_seq_no().await.unwrap();
+
+    let tx2 = TxId::new(2);
+    index.delete(tx2, DocId::new(1)).await.unwrap();
+    index.commit(tx2).await.unwrap();
+
+    let mut ids: Vec<u64> = index
+        .search_bm25_at("haus", 10, Some(s1))
+        .await
+        .unwrap()
+        .iter()
+        .map(|(d, _)| d.inner())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, [1, 2]);
+    // Der neueste Stand bleibt unverändert.
+    let jetzt = index.search_bm25_at("haus", 10, None).await.unwrap();
+    assert_eq!(jetzt.len(), 1);
 }

@@ -2,7 +2,6 @@
 //!
 //! Synchron, I/O-frei und allokationsfrei auf dem `Open`-Fast-Path.
 
-use crate::erasure::filter::scope_contains;
 use crate::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::sync::RwLock;
 use ahash::{AHashMap, RandomState};
@@ -72,6 +71,31 @@ impl SmallJobSet {
             self.indices.push(idx);
         }
     }
+}
+
+/// Wie [`KeyScope::contains`], aber `O(log Regeln + Präfixregeln)` statt linear.
+///
+/// Ein Auftrag über viele Dokumente trägt tausende `Exact`-Regeln; linear je Schlüssel
+/// wäre der Purge quadratisch. Nutzt die kanonische Ordnung der Regeln: erst alle
+/// Präfixe, dann alle `Exact` nach Bytes. Ein `Exact`-Treffer hat immer Vorrang.
+pub(crate) fn scope_contains(scope: &KeyScope, key: &[u8]) -> bool {
+    let rules = scope.rules();
+    let split = rules.partition_point(|(p, _)| matches!(p, KeyPattern::Prefix(_)));
+    let (prefixes, exact) = rules.split_at_checked(split).unwrap_or((rules, &[]));
+    let at = exact.partition_point(|(p, _)| p.bytes() < key);
+    if let Some((pattern, verdict)) = exact.get(at) {
+        if pattern.bytes() == key {
+            return *verdict == Verdict::In;
+        }
+    }
+    let mut best: Option<(usize, Verdict)> = None;
+    for (pattern, verdict) in prefixes {
+        let len = pattern.bytes().len();
+        if pattern.matches(key) && best.is_none_or(|(l, _)| len > l) {
+            best = Some((len, *verdict));
+        }
+    }
+    matches!(best, Some((_, Verdict::In)))
 }
 
 /// O(Präfixlängen)-Schlüsselindex für `KeyScope` (§6.1.1).

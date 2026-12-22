@@ -126,7 +126,7 @@ pub use compaction::{
 pub use key_source::{KeyMaterialSource, OsKeyMaterialSource, StaticKeyMaterialSource};
 #[cfg(not(contextra_loom))]
 pub use lsm::{
-    repair_wal, BorrowingScan, LsmConfig, LsmStorage, OpenReport, RecoveryPolicy,
+    repair_wal, BorrowingScan, LostVectorSegment, LsmConfig, LsmStorage, OpenReport, RecoveryPolicy,
     WalTailLossReport, WalTailPolicy, SCAN_STOP_CHECK_STRIDE,
 };
 #[cfg(not(contextra_loom))]

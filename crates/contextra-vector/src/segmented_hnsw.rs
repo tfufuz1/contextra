@@ -12,12 +12,16 @@
 //! Der Austausch eines Snapshots erfolgt über einen einzigen atomaren `Arc`-Tausch;
 //! Leser erhalten immer einen vollständigen, unveränderlichen Stand.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use parking_lot::RwLock;
 use roaring::RoaringBitmap;
 
-use crate::error::Result;
+use crate::build_pool::BuildExecutor;
+#[cfg(test)]
+use crate::build_pool::ScopedThreads;
+use crate::error::{Result, VectorError};
 use crate::flat::{FlatIndex, FlatScratch, RescoreReader};
 use crate::hnsw::{HnswConfig, HnswIndex};
 use crate::stop::{StopFn, StopGate};
@@ -104,25 +108,6 @@ pub(crate) fn plan_adjacent_merge(sizes: &[usize]) -> Option<usize> {
     None
 }
 
-/// Führt eine geplante Merge-Entscheidung aus: fasst die beiden benachbarten Segmente bei `idx`
-/// unter Verwendung von `build_thread_budget` (Vorgabe aus dem `ComputePool` der Engine,
-/// **kein** eigener Thread-Pool im Vektor-Crate) zu einem neuen Segment zusammen.
-pub(crate) fn merge_adjacent_segments(
-    dim: usize,
-    metric: DistanceMetric,
-    seed: u64,
-    left_entries: &[(ChunkSlot, Vec<f32>)],
-    right_entries: &[(ChunkSlot, Vec<f32>)],
-    build_thread_budget: usize,
-) -> Result<ImmutableHnswSegment> {
-    let mut combined = Vec::with_capacity(left_entries.len().saturating_add(right_entries.len()));
-    combined.extend_from_slice(left_entries);
-    combined.extend_from_slice(right_entries);
-    combined.sort_unstable_by_key(|(s, _)| s.0);
-    combined.dedup_by_key(|(s, _)| s.0);
-    ImmutableHnswSegment::build_with_budget(dim, metric, seed, &combined, build_thread_budget)
-}
-
 /// Unveränderliches HNSW-Segment für einen festen Slot-Bereich.
 pub struct ImmutableHnswSegment {
     pub(crate) index: HnswIndex,
@@ -135,16 +120,16 @@ impl ImmutableHnswSegment {
     /// Baut ein unveränderliches Segment deterministisch aus `(slot, vector)`-Paaren.
     ///
     /// Nutzt die deterministische Batch-Parallelisierung (`insert_batch_sync`, `V-01`/`V-02`)
-    /// mit `build_thread_budget` Worker-Scopes (`std::thread::scope`, kein eigener dauerhafter
-    /// Thread-Pool im Vektor-Crate). Liefert für Threadzahl 1, 2 und 8 bitgleiche Graphen.
-    pub(crate) fn build_with_budget(
+    /// auf `executor`; der Graph ist für jede Threadzahl bitgleich. `cancel` wird zwischen
+    /// den Batches geprüft.
+    pub(crate) fn build_on(
         dim: usize,
         metric: DistanceMetric,
         seed: u64,
         entries: &[(ChunkSlot, Vec<f32>)],
-        build_thread_budget: usize,
+        executor: &dyn BuildExecutor,
+        cancel: Option<&AtomicBool>,
     ) -> Result<Self> {
-        let budget = build_thread_budget.max(1);
         let cfg = HnswConfig {
             dimension: dim,
             distance_metric: metric,
@@ -161,7 +146,10 @@ impl ImmutableHnswSegment {
                 slot_min = slot_min.min(slot.0);
                 slot_max = slot_max.max(slot.0);
             }
-            index.insert_batch_sync(chunk, budget)?;
+            if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                return Err(VectorError::Cancelled);
+            }
+            index.insert_batch_sync(chunk, executor)?;
         }
         Ok(Self {
             index,
@@ -169,6 +157,19 @@ impl ImmutableHnswSegment {
             slot_min: if entries.is_empty() { 0 } else { slot_min },
             slot_max,
         })
+    }
+
+    /// [`Self::build_on`] mit eigenen Scope-Threads, ohne Abbruch.
+    #[cfg(test)]
+    pub(crate) fn build_with_budget(
+        dim: usize,
+        metric: DistanceMetric,
+        seed: u64,
+        entries: &[(ChunkSlot, Vec<f32>)],
+        build_thread_budget: usize,
+    ) -> Result<Self> {
+        let executor = ScopedThreads(build_thread_budget);
+        Self::build_on(dim, metric, seed, entries, &executor, None)
     }
 
     /// Bequemer Wrapper mit `build_thread_budget = 1`.
@@ -387,7 +388,6 @@ impl SegmentedHnswCell {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
 
     fn cluster_vec(cluster: usize, idx: usize, dim: usize) -> Vec<f32> {
@@ -642,8 +642,10 @@ mod tests {
             .into_iter()
             .map(|(s, v)| (ChunkSlot(s.0 + 16), v))
             .collect();
+        let combined = [left, right].concat();
         let merged =
-            merge_adjacent_segments(16, DistanceMetric::Cosine, 99, &left, &right, 2).unwrap();
+            ImmutableHnswSegment::build_with_budget(16, DistanceMetric::Cosine, 99, &combined, 2)
+                .unwrap();
         assert_eq!(merged.len, 32);
     }
 

@@ -60,7 +60,8 @@ pub use direct_io::{
 };
 pub use dirlock::{DirLock, DIR_LOCK_FILE};
 pub use durability::{
-    atomic_rename_durable, durable_flush_file, write_all_durable, write_atomic, DurableFile,
+    atomic_rename_durable, durable_flush_file, write_all_buffered_nosync, write_all_durable,
+    write_atomic, DurableFile,
 };
 pub use error::{Error, Result};
 pub use fsclass::{classify_filesystem, SysFsClass};

@@ -65,7 +65,8 @@ impl DocLocks {
         self.stripe(tenant, col, doc).read_owned().await
     }
 
-    /// Exklusiver Guard für Löschvorgänge auf `doc`.
+    /// Exklusiver Guard für ein einzelnes Dokument; die Löschwege nutzen [`Self::purge_many`].
+    #[cfg(test)]
     pub(crate) async fn purge(
         &self,
         tenant: TenantId,

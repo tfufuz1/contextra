@@ -12,6 +12,7 @@ use contextra::{
     HydratedHit, IngestChunk, LoadedDocument, ManifestSource, MetadataScalar, Principal,
     RecordFlags,
 };
+use contextra_types::metadata::RESERVED_METADATA_PREFIX;
 use contextra_types::CapabilityUnsupportedDetail;
 use serde_json::{json, Map, Value};
 
@@ -58,8 +59,11 @@ pub(crate) fn metadata_from_json(obj: &Map<String, Value>) -> BTreeMap<String, M
         .collect()
 }
 
+/// Metadaten für die Ausgabe an den Client. Interne `_ctx.`-Schlüssel (Herkunft, Vertrauen,
+/// Satzart) bleiben intern; diese Funktion ist der einzige Weg nach außen.
 pub(crate) fn metadata_to_json(meta: &BTreeMap<String, MetadataScalar>) -> Map<String, Value> {
     meta.iter()
+        .filter(|(k, _)| !k.starts_with(RESERVED_METADATA_PREFIX))
         .map(|(k, v)| {
             let value = match v {
                 MetadataScalar::Null => Value::Null,

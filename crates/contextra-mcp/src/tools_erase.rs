@@ -1,19 +1,34 @@
 //! MCP-Handler für das Löschen über die Engine-Löschkette (`CollectionHandle::erase`, `AP-13`).
 //!
-//! Die V3E-Engine bietet heute nur `EraseTarget::Document` bis zur Stufe `Retired`.
-//! Collection-Scope, `await: purged`, `erase_status` und `erase_dry_run` haben kein
+//! `contextra_erase` entfernt Dokumente: `await = accepted|gated` blendet sie aus,
+//! `await = purged` entfernt sie physisch. Das logische Löschen ohne Bestätigung ist
+//! `contextra_delete`. Collection-Scope, `erase_status` und `erase_dry_run` haben kein
 //! Engine-Gegenstück und werden mit `CapabilityUnsupported` abgewiesen (`FA-01`).
 
 use crate::store_access::{doc_key, unsupported};
 use crate::{protocol::McpError, server::McpServer, validation::validate_collection_name};
-use contextra::{EraseStage, EraseTarget};
+use contextra::{CollectionHandle, EraseStage, EraseTarget};
 use contextra_types::AwaitLevel;
 use serde_json::{json, Value};
+
+/// Höchstzahl der `ids` je Aufruf.
+const MAX_ERASE_IDS: usize = 256;
 
 /// Validierter Löschauftrag (nur Dokument-Scope ist ausführbar).
 struct DocumentErase<'a> {
     collection: &'a str,
-    id: &'a str,
+    ids: Vec<&'a str>,
+    /// `true`, wenn `ids` statt `id` angegeben war; die Antwort trägt dann `results`.
+    batch: bool,
+}
+
+fn check_id(id: &str) -> Result<&str, McpError> {
+    if id.is_empty() || id.len() > 4096 || id.as_bytes().contains(&0) {
+        return Err(McpError::invalid_params(
+            "id must be 1..4096 bytes without NUL",
+        ));
+    }
+    Ok(id)
 }
 
 fn target(args: &Value) -> Result<DocumentErase<'_>, McpError> {
@@ -28,16 +43,39 @@ fn target(args: &Value) -> Result<DocumentErase<'_>, McpError> {
     match scope {
         "document" => {
             validate_collection_name(collection)?;
-            let id = args
-                .get("id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| McpError::invalid_params("document scope requires id"))?;
-            if id.is_empty() || id.len() > 4096 || id.as_bytes().contains(&0) {
-                return Err(McpError::invalid_params(
-                    "id must be 1..4096 bytes without NUL",
-                ));
-            }
-            Ok(DocumentErase { collection, id })
+            let (ids, batch) = match (args.get("id"), args.get("ids")) {
+                (Some(_), Some(_)) => {
+                    return Err(McpError::invalid_params("use either id or ids, not both"))
+                }
+                (_, Some(list)) => {
+                    let list = list
+                        .as_array()
+                        .filter(|l| !l.is_empty() && l.len() <= MAX_ERASE_IDS)
+                        .ok_or_else(|| {
+                            McpError::invalid_params("ids must be an array of 1..256 strings")
+                        })?;
+                    let ids = list
+                        .iter()
+                        .map(|v| {
+                            v.as_str()
+                                .ok_or_else(|| McpError::invalid_params("ids must be strings"))
+                                .and_then(check_id)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    (ids, true)
+                }
+                (id, None) => {
+                    let id = id
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| McpError::invalid_params("document scope requires id"))?;
+                    (vec![check_id(id)?], false)
+                }
+            };
+            Ok(DocumentErase {
+                collection,
+                ids,
+                batch,
+            })
         }
         "collection" => {
             validate_collection_name(collection)?;
@@ -68,6 +106,56 @@ fn stage_label(stage: EraseStage) -> &'static str {
         EraseStage::Purged => "purged",
         EraseStage::Restricted => "restricted",
     }
+}
+
+/// `contextra_erase` mit `ids`: ein Stapelauftrag, je Dokument ein Eintrag in `results`.
+async fn erase_many(
+    col: &CollectionHandle,
+    ids: &[&str],
+    level: AwaitLevel,
+) -> Result<Value, McpError> {
+    let keys = ids
+        .iter()
+        .map(|id| doc_key(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let items = col.erase_batch(keys, level).await.map_err(McpError::from)?;
+    let mut affected = 0usize;
+    let mut results = Vec::with_capacity(items.len());
+    let mut all_ok = true;
+    for item in items {
+        let id = String::from_utf8_lossy(item.doc_key.as_bytes()).into_owned();
+        results.push(match item.outcome {
+            Ok(outcome) => {
+                affected = affected.saturating_add(outcome.affected_slots);
+                json!({
+                    "id": id,
+                    "ok": true,
+                    "state": stage_label(outcome.stage),
+                    "affected_slots": outcome.affected_slots
+                })
+            }
+            Err(e) => {
+                all_ok = false;
+                json!({ "id": id, "ok": false, "error": McpError::from(e).to_string() })
+            }
+        });
+    }
+    let state = match level {
+        AwaitLevel::Accepted => EraseStage::Retired,
+        AwaitLevel::Gated => EraseStage::Gated,
+        AwaitLevel::Purged => EraseStage::Purged,
+    };
+    Ok(json!({
+        "ok": all_ok,
+        "state": stage_label(state),
+        "guarantee": stage_label(state),
+        "gated": state != EraseStage::Retired,
+        "purged": state == EraseStage::Purged,
+        "crypto_erased": false,
+        "affected_slots": affected,
+        "results": results,
+        "exceptions": []
+    }))
 }
 
 impl McpServer {
@@ -102,10 +190,17 @@ impl McpServer {
             .ok_or_else(|| {
                 McpError::invalid_params(format!("collection not found: {}", target.collection))
             })?;
+        if target.batch {
+            return erase_many(&col, &target.ids, level).await;
+        }
+        let id = target
+            .ids
+            .first()
+            .ok_or_else(|| McpError::invalid_params("document scope requires id"))?;
         let outcome = col
             .erase(
                 EraseTarget::Document {
-                    doc_key: doc_key(target.id)?,
+                    doc_key: doc_key(id)?,
                 },
                 level,
             )

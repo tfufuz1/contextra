@@ -5,7 +5,8 @@
 //! # Benchmark-Suite: `sys_bench`
 //!
 //! Misst Durchsatz und Latenz zentraler Betriebssystem-Primitive aus `contextra-sys`:
-//! - **Durability Flushes:** `durable_flush_file`, `write_all_durable`, und `DurableFile`.
+//! - **Durability Flushes:** `durable_flush_file`, `write_all_durable` (mit `fdatasync`),
+//!   `write_all_buffered_nosync` (ohne) und `DurableFile`.
 //! - **Memory-Mapping:** `mmap_readonly` und `SealedMap` Zugriffe.
 
 #![allow(unsafe_code)]
@@ -19,7 +20,8 @@ use std::io::{Seek, SeekFrom, Write};
 
 use contextra_sys::{
     durable_flush_file, fadvise_dontneed, fadvise_random, mmap_readonly, open_direct_readonly,
-    pread_aligned, write_all_durable, AlignedBuffer, DurableFile, SealedFile, IO_ALIGN,
+    pread_aligned, write_all_buffered_nosync, write_all_durable, AlignedBuffer, DurableFile,
+    SealedFile, IO_ALIGN,
 };
 
 fn validated_data_dir() -> std::path::PathBuf {
@@ -93,8 +95,19 @@ fn bench_durability_primitives(c: &mut Criterion) {
         .expect("open write file");
 
     let chunk = vec![0xBBu8; 4096];
+    // Ohne und mit `fdatasync` getrennt: Nur der zweite Wert beschreibt Dauerhaftigkeit (F-03).
+    group.bench_function("write_all_buffered_nosync_4k", |b| {
+        b.iter(|| {
+            write_all_buffered_nosync(black_box(&mut write_file), black_box(&chunk))
+                .expect("write all buffered");
+        })
+    });
+
     group.bench_function("write_all_durable_4k", |b| {
         b.iter(|| {
+            write_file
+                .seek(SeekFrom::Start(0))
+                .expect("seek before write");
             write_all_durable(black_box(&mut write_file), black_box(&chunk))
                 .expect("write all durable");
         })

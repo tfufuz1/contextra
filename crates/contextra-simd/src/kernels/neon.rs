@@ -19,6 +19,8 @@
 //!   wird in einer skalaren Nachschleife (`while i < len`) abgearbeitet.
 
 #[cfg(target_arch = "aarch64")]
+use super::scalar::CosineSimilarityPartsF32U8;
+#[cfg(target_arch = "aarch64")]
 use std::arch::aarch64::*;
 
 // ANCHOR[contextra-simd:NEON-COSINE-F32]
@@ -705,4 +707,220 @@ pub(crate) unsafe fn euclidean_distance_sq_f32_u8_neon(
     }
 
     sum
+}
+
+// ANCHOR[contextra-simd:NEON-BATCH-U8-U8]
+/// 4-Vektor-Batch-Skalarprodukt `u8 × u8 -> u32` (Basis-NEON), bitgleich zum Skalar.
+///
+/// # Safety
+/// CPU muss `neon` unterstützen.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+// SAFETY: Preconditions (target feature availability) verified by caller.
+pub(crate) unsafe fn batch_dot_u8_u8_x4_neon(
+    query_u8: &[u8],
+    vecs_u8: [&[u8]; 4],
+    out_u32: &mut [u32; 4],
+) {
+    let len = vecs_u8
+        .iter()
+        .fold(query_u8.len(), |len, v| len.min(v.len()));
+    for (v, out) in vecs_u8.into_iter().zip(out_u32.iter_mut()) {
+        let (q, v) = (
+            query_u8.get(..len).unwrap_or_default(),
+            v.get(..len).unwrap_or_default(),
+        );
+        // SAFETY: Aufrufer garantiert `neon`; beide Slices haben `len` Elemente.
+        *out = unsafe { dot_product_u8_neon(q, v) };
+    }
+}
+
+/// Wie [`batch_dot_u8_u8_x4_neon`] mit `dotprod`.
+///
+/// # Safety
+/// CPU muss `neon` und `dotprod` unterstützen.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon,dotprod")]
+// SAFETY: Preconditions (target feature availability) verified by caller.
+pub(crate) unsafe fn batch_dot_u8_u8_x4_neon_dotprod(
+    query_u8: &[u8],
+    vecs_u8: [&[u8]; 4],
+    out_u32: &mut [u32; 4],
+) {
+    let len = vecs_u8
+        .iter()
+        .fold(query_u8.len(), |len, v| len.min(v.len()));
+    for (v, out) in vecs_u8.into_iter().zip(out_u32.iter_mut()) {
+        let (q, v) = (
+            query_u8.get(..len).unwrap_or_default(),
+            v.get(..len).unwrap_or_default(),
+        );
+        // SAFETY: Aufrufer garantiert `neon` und `dotprod`; beide Slices haben `len` Elemente.
+        *out = unsafe { dot_product_u8_neon_dotprod(q, v) };
+    }
+}
+
+// ANCHOR[contextra-simd:NEON-COSINE-PARTS-SCALED]
+// Dequantisiert wird in `f32` wie im Skalar (`c * inv_scale + min`), summiert wird FMA-frei
+// in `f64` (kein `vfmaq`), damit die Summen nicht von der Lane-Reihenfolge abhängen.
+
+/// Vier dequantisierte Werte `c_i * inv_i + min_i` ab `off`.
+///
+/// # Safety
+/// `off + 4` darf keine der drei Slices überschreiten.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+#[inline]
+// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+unsafe fn dequant4(code: &[u8], inv_scales: &[f32], mins: &[f32], off: usize) -> float32x4_t {
+    // SAFETY: Aufrufer garantiert `off + 4 <= len` aller Slices.
+    unsafe {
+        let lanes = [
+            f32::from(*code.get_unchecked(off)),
+            f32::from(*code.get_unchecked(off + 1)),
+            f32::from(*code.get_unchecked(off + 2)),
+            f32::from(*code.get_unchecked(off + 3)),
+        ];
+        vaddq_f32(
+            vmulq_f32(
+                vld1q_f32(lanes.as_ptr()),
+                vld1q_f32(inv_scales.as_ptr().add(off)),
+            ),
+            vld1q_f32(mins.as_ptr().add(off)),
+        )
+    }
+}
+
+/// Summiert `dot`, `‖a‖²`, `‖b‖²` über je vier `f32`-Lanes in `f64`, danach den Rest.
+///
+/// # Safety
+/// CPU muss `neon` unterstützen; `load(i)` muss für `i + 4 <= len` gültig sein.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+unsafe fn cosine_parts_f64_neon(
+    len: usize,
+    load: impl Fn(usize) -> (float32x4_t, float32x4_t),
+    scalar: impl Fn(usize) -> (f32, f32),
+) -> CosineSimilarityPartsF32U8 {
+    // SAFETY: `neon` ist per Attribut aktiv; reine Registerinitialisierung.
+    let mut acc = unsafe { [vdupq_n_f64(0.0); 6] };
+    let mut i = 0usize;
+    while i + 4 <= len {
+        let (a, b) = load(i);
+        // SAFETY: `neon` ist aktiv; reine Registeroperationen.
+        unsafe {
+            let (al, ah) = (vcvt_f64_f32(vget_low_f32(a)), vcvt_high_f64_f32(a));
+            let (bl, bh) = (vcvt_f64_f32(vget_low_f32(b)), vcvt_high_f64_f32(b));
+            let products = [
+                vmulq_f64(al, bl),
+                vmulq_f64(ah, bh),
+                vmulq_f64(al, al),
+                vmulq_f64(ah, ah),
+                vmulq_f64(bl, bl),
+                vmulq_f64(bh, bh),
+            ];
+            for (sum, p) in acc.iter_mut().zip(products) {
+                *sum = vaddq_f64(*sum, p);
+            }
+        }
+        i += 4;
+    }
+    let [d0, d1, a0, a1, b0, b1] = acc;
+    // SAFETY: `neon` ist aktiv; alle Register sind gültig.
+    let (mut dot, mut na, mut nb) = unsafe {
+        (
+            vaddvq_f64(vaddq_f64(d0, d1)),
+            vaddvq_f64(vaddq_f64(a0, a1)),
+            vaddvq_f64(vaddq_f64(b0, b1)),
+        )
+    };
+    while i < len {
+        let (x, y) = scalar(i);
+        let (x, y) = (f64::from(x), f64::from(y));
+        dot += x * y;
+        na += x * x;
+        nb += y * y;
+        i += 1;
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    CosineSimilarityPartsF32U8 {
+        dot: dot as f32,
+        norm_a_sq: na as f32,
+        norm_b_sq: nb as f32,
+    }
+}
+
+/// Kosinus-Komponenten `f32` gegen dequantisierte `u8`-Codes (NEON).
+///
+/// # Safety
+/// CPU muss `neon` unterstützen.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+// SAFETY: Preconditions (target feature availability) verified by caller.
+pub(crate) unsafe fn cosine_parts_f32_u8_scaled_neon(
+    query: &[f32],
+    code: &[u8],
+    inv_scales: &[f32],
+    mins: &[f32],
+) -> CosineSimilarityPartsF32U8 {
+    let len = query
+        .len()
+        .min(code.len())
+        .min(inv_scales.len())
+        .min(mins.len());
+    // SAFETY: Aufrufer garantiert `neon`; beide Closures greifen nur unterhalb von `len` zu.
+    unsafe {
+        cosine_parts_f64_neon(
+            len,
+            |i| {
+                (
+                    vld1q_f32(query.as_ptr().add(i)),
+                    dequant4(code, inv_scales, mins, i),
+                )
+            },
+            |i| {
+                (
+                    *query.get_unchecked(i),
+                    f32::from(*code.get_unchecked(i)) * *inv_scales.get_unchecked(i)
+                        + *mins.get_unchecked(i),
+                )
+            },
+        )
+    }
+}
+
+/// Kosinus-Komponenten zwischen zwei dequantisierten `u8`-Codes (NEON).
+///
+/// # Safety
+/// CPU muss `neon` unterstützen.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+// SAFETY: Preconditions (target feature availability) verified by caller.
+pub(crate) unsafe fn cosine_parts_u8_u8_scaled_neon(
+    a: &[u8],
+    b: &[u8],
+    inv_scales: &[f32],
+    mins: &[f32],
+) -> CosineSimilarityPartsF32U8 {
+    let len = a.len().min(b.len()).min(inv_scales.len()).min(mins.len());
+    // SAFETY: Aufrufer garantiert `neon`; beide Closures greifen nur unterhalb von `len` zu.
+    unsafe {
+        cosine_parts_f64_neon(
+            len,
+            |i| {
+                (
+                    dequant4(a, inv_scales, mins, i),
+                    dequant4(b, inv_scales, mins, i),
+                )
+            },
+            |i| {
+                let (s, m) = (*inv_scales.get_unchecked(i), *mins.get_unchecked(i));
+                (
+                    f32::from(*a.get_unchecked(i)) * s + m,
+                    f32::from(*b.get_unchecked(i)) * s + m,
+                )
+            },
+        )
+    }
 }

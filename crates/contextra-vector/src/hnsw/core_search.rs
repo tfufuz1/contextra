@@ -10,6 +10,7 @@ use super::adaptive_ef::{AdaptiveEfPolicy, AdaptiveEfStateMachine, AdaptiveEfSta
 use super::arena::BacklinkTable;
 use super::batch::{PreparedInsert, SearchContext};
 use super::types::{Candidate, HnswIndex, HnswIndexCore};
+use crate::build_pool::{BuildExecutor, BuildTask};
 use crate::error::Result;
 use crate::error::VectorError;
 use crate::types::ChunkSlot;
@@ -446,8 +447,7 @@ impl HnswIndex {
         }
     }
 
-    /// Deterministisches Batch-Insert mit `threads` Worker-Threads (`std::thread::scope`,
-    /// kein eigener dauerhafter Thread-Pool im Vektor-Crate, `V-01`/`V-02`).
+    /// Deterministisches Batch-Insert auf den Threads des Aufrufers (`executor`, `V-01`/`V-02`).
     ///
     /// - Phase 1 (parallel, nur Shared-Locks): berechnet jedes Element gegen den unveränderten
     ///   Vor-Batch-Stand mit vorab in fester Reihenfolge gezogenen Ebenen (`layer_override`).
@@ -458,7 +458,7 @@ impl HnswIndex {
     pub(crate) fn insert_batch_sync(
         &self,
         entries: &[(ChunkSlot, Vec<f32>)],
-        threads: usize,
+        executor: &dyn BuildExecutor,
     ) -> Result<()> {
         self.ensure_valid_config()?;
         if entries.is_empty() {
@@ -500,51 +500,46 @@ impl HnswIndex {
             // Ebenen deterministisch in fester Reihenfolge vorab ziehen.
             let layers: Vec<usize> = (0..sub.len()).map(|_| self.inner.random_layer()).collect();
 
-            let worker_count = threads.max(1).min(sub.len());
+            let worker_count = executor.threads().max(1).min(sub.len());
             let chunk_size = sub.len().div_ceil(worker_count);
-            let prepared_chunks: Result<Vec<Vec<super::batch::PreparedInsert>>> =
-                std::thread::scope(|scope| {
-                    let mut handles = Vec::with_capacity(worker_count);
-                    for (chunk_idx, entry_chunk) in sub.chunks(chunk_size).enumerate() {
-                        let base_offset = chunk_idx.saturating_mul(chunk_size);
-                        let layer_chunk = layers
-                            .get(base_offset..base_offset.saturating_add(entry_chunk.len()))
-                            .unwrap_or(&[]);
-                        let core = &self.inner;
-                        handles.push(scope.spawn(
-                            move || -> Result<Vec<super::batch::PreparedInsert>> {
-                                let mut out = Vec::with_capacity(entry_chunk.len());
-                                for (local_idx, ((slot, vec), &layer)) in
-                                    entry_chunk.iter().zip(layer_chunk.iter()).enumerate()
-                                {
-                                    let mut batch_ctx = super::batch::BatchContext::new(core);
-                                    let prep = core.compute_insert_with_layer_override(
+            let mut slots: Vec<Option<Result<Vec<super::batch::PreparedInsert>>>> =
+                sub.chunks(chunk_size).map(|_| None).collect();
+            let tasks: Vec<BuildTask<'_>> = sub
+                .chunks(chunk_size)
+                .zip(layers.chunks(chunk_size))
+                .zip(slots.iter_mut())
+                .enumerate()
+                .map(|(chunk_idx, ((entry_chunk, layer_chunk), out))| {
+                    let base_offset = chunk_idx.saturating_mul(chunk_size);
+                    let core = &self.inner;
+                    Box::new(move || {
+                        *out = Some(
+                            entry_chunk
+                                .iter()
+                                .zip(layer_chunk)
+                                .enumerate()
+                                .map(|(local_idx, ((slot, vec), &layer))| {
+                                    core.compute_insert_with_layer_override(
                                         *slot,
                                         vec,
                                         base_offset.saturating_add(local_idx),
                                         &mut [],
-                                        &mut batch_ctx,
+                                        &mut super::batch::BatchContext::new(core),
                                         Some(layer),
-                                    )?;
-                                    out.push(prep);
-                                }
-                                Ok(out)
-                            },
-                        ));
-                    }
-                    let mut collected = Vec::with_capacity(handles.len());
-                    for h in handles {
-                        let res = h.join().map_err(|_| {
-                            VectorError::Index("HNSW batch worker panicked".into())
-                        })??;
-                        collected.push(res);
-                    }
-                    Ok(collected)
-                });
+                                    )
+                                })
+                                .collect(),
+                        );
+                    }) as BuildTask<'_>
+                })
+                .collect();
+            executor.run_all(tasks);
 
             let mut prepared_all = Vec::with_capacity(sub.len());
-            for chunk in prepared_chunks? {
-                prepared_all.extend(chunk);
+            for chunk in slots {
+                let chunk = chunk
+                    .ok_or_else(|| VectorError::Index("HNSW batch worker did not finish".into()))?;
+                prepared_all.extend(chunk?);
             }
 
             let _guard = self.inner.hot.write_mutex.lock();

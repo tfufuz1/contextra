@@ -112,6 +112,9 @@ pub struct EngineHealth {
     /// Anzahl gescheiterter Nachzüge; die betroffene Collection bleibt bis zum nächsten
     /// Öffnen unvollständig durchsuchbar.
     pub text_rebuild_failures: u64,
+    /// Unlesbare Vektorsegmente bestehender Collections (`F-01`): Die betroffenen Dokumente
+    /// stehen in `documents_without_vector` und müssen neu eingebettet werden.
+    pub lost_vector_segments: usize,
 }
 
 #[derive(Default)]
@@ -132,6 +135,7 @@ impl EngineHealthState {
             pending_worker_failures: self.pending_worker_failures.load(Ordering::Relaxed),
             text_index_rebuilding: false,
             text_rebuild_failures: 0,
+            lost_vector_segments: 0,
         }
     }
 }
@@ -651,7 +655,10 @@ impl Engine {
         let mut health = self.health.snapshot();
         health.text_index_rebuilding = self.text_rebuild.pending() > 0;
         health.text_rebuild_failures = self.text_rebuild.failures();
-        health.degraded |= health.text_index_rebuilding || health.text_rebuild_failures > 0;
+        health.lost_vector_segments = self.storage.lost_vector_segments().len();
+        health.degraded |= health.text_index_rebuilding
+            || health.text_rebuild_failures > 0
+            || health.lost_vector_segments > 0;
         health
     }
 
@@ -1005,6 +1012,98 @@ mod clean_open_tests {
             field: "tag".to_string(),
             value: serde_json::json!(value),
         }
+    }
+
+    /// Während des Text-Nachzugs geschriebene Dokumente dürfen nicht verloren gehen und
+    /// gelöschte nicht wiederkehren.
+    #[tokio::test]
+    async fn text_nachzug_behaelt_zwischenzeitliche_schreibvorgaenge() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path()))
+            .await
+            .unwrap();
+        let tenant = TenantId(1);
+        let col = engine
+            .create_collection(tenant, CollectionName::try_new("race").unwrap(), 0, b"")
+            .await
+            .unwrap();
+        col.upsert(text_doc("race", "alt", "apfel eins", None))
+            .await
+            .unwrap();
+        col.upsert(text_doc("race", "weg", "apfel zwei", None))
+            .await
+            .unwrap();
+        let view = engine.applier.view(tenant, col.col_id()).unwrap();
+        // Zustand direkt nach einem Öffnen mit Neuaufbau: noch keine Textsicht.
+        view.state.write().text = TextView::default();
+        let (_, pending) = reload_one_collection_single_scan(
+            &engine.storage,
+            &engine.applier,
+            tenant,
+            col.col_id(),
+            true,
+        )
+        .await
+        .unwrap();
+
+        col.upsert(text_doc("race", "neu", "apfel drei", None))
+            .await
+            .unwrap();
+        col.delete(&doc_key("weg"), ExpectedVersion::Any)
+            .await
+            .unwrap();
+        let (view, live_text) = pending.unwrap();
+        merge_text_rebuild(&view, live_text).unwrap();
+
+        let mut query = SearchQuery::new(tenant, 10);
+        query.text = Some("apfel".to_string());
+        let found: BTreeSet<DocKey> = col
+            .search(query)
+            .await
+            .unwrap()
+            .hits
+            .into_iter()
+            .map(|h| h.doc_key)
+            .collect();
+        assert_eq!(found, BTreeSet::from([doc_key("alt"), doc_key("neu")]));
+        engine.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn text_nachzug_ist_in_health_sichtbar_und_quiesce_meldet_ihn() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path()))
+            .await
+            .unwrap();
+        let tenant = TenantId(1);
+        let col = engine
+            .create_collection(tenant, CollectionName::try_new("q").unwrap(), 0, b"")
+            .await
+            .unwrap();
+        let view = engine.applier.view(tenant, col.col_id()).unwrap();
+        let guard = view.state.read();
+        let task = engine
+            .text_rebuild
+            .spawn(Arc::clone(&view), vec![(ChunkSlot(99), "birne".into())]);
+        let health = engine.health();
+        assert!(
+            health.text_index_rebuilding && health.degraded,
+            "{health:?}"
+        );
+        drop(guard);
+        task.await.unwrap();
+
+        // Ein noch offener Nachzug steht im Bericht, die Frist ist kein Fehler.
+        engine.text_rebuild.pending.send_modify(|n| *n += 1);
+        let report = engine.quiesce(Duration::from_millis(20)).await.unwrap();
+        assert_eq!(report.text_rebuilds_pending, 1);
+        assert!(!report.is_quiescent());
+        engine.text_rebuild.pending.send_modify(|n| *n -= 1);
+
+        let report = engine.quiesce(Duration::from_secs(10)).await.unwrap();
+        assert!(report.is_quiescent(), "{report:?}");
+        assert!(!engine.health().degraded);
+        engine.close().await.unwrap();
     }
 
     #[tokio::test]

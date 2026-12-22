@@ -7,12 +7,14 @@
 //! Marken aus den gelöschten Texten durchsucht. Externe Kopien, Auslagerungsdateien und die
 //! interne Verwaltung von SSDs deckt das nicht ab.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
-use contextra_engine::{CollectionHandle, EraseStage, ErasureMarks, ExpectedVersion, Principal};
+use contextra_engine::{
+    CollectionHandle, EraseStage, ErasureMarks, ExpectedVersion, Principal, MAX_ERASE_BATCH_DOCS,
+};
 use contextra_ports::clock::{Clock, SystemClock};
 use contextra_types::{AwaitLevel, ContextraError, DocKey};
 
@@ -41,6 +43,26 @@ pub enum DiskCheck {
     Clean { files: usize, marks: NonZeroUsize },
     /// Der Plattenscan hat noch Vorkommen gelöschter Marken gefunden.
     Residue { occurrences: NonZeroUsize },
+}
+
+/// Ergebnis einer Quelle in [`Contextra::erase_batch`](crate::Contextra::erase_batch).
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct SourceErasure {
+    /// Quelle wie übergeben.
+    pub source: String,
+    /// Betroffene Abschnitte oder der Grund, warum diese Quelle nicht gelöscht wurde.
+    pub outcome: Result<usize, ContextraError>,
+}
+
+/// Bericht von [`Contextra::erase_batch`](crate::Contextra::erase_batch).
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct BatchEraseReport {
+    /// Gesamtnachweis über alle gelöschten Quellen.
+    pub report: EraseReport,
+    /// Je übergebener Quelle ein Eintrag in Eingabereihenfolge.
+    pub sources: Vec<SourceErasure>,
 }
 
 /// Nachweis von [`Contextra::delete_source`](crate::Contextra::delete_source) und
@@ -190,26 +212,7 @@ pub(crate) async fn delete_source(
 ) -> Result<EraseReport, ContextraError> {
     let doc_key = resolve(col, source).await?;
     if soft {
-        let chunks = col
-            .get(
-                &doc_key,
-                &Principal::for_tenant(col.tenant()),
-                contextra_engine::ScopeOpts {
-                    exclude_tainted: false,
-                },
-            )
-            .await?
-            .chunks
-            .len();
-        col.delete(&doc_key, ExpectedVersion::Any).await?;
-        return Ok(EraseReport {
-            stage: EraseStage::Retired,
-            chunks,
-            files_scanned: 0,
-            bytes_scanned: 0,
-            occurrences: 0,
-            disk_check: None,
-        });
+        return Ok(retired_report(delete_logically(col, &doc_key).await?));
     }
     let (outcome, marks) = col.erase_with_marks(doc_key, AwaitLevel::Purged).await?;
     verify(
@@ -220,6 +223,94 @@ pub(crate) async fn delete_source(
         marks,
     )
     .await
+}
+
+pub(crate) async fn erase_batch(
+    col: &CollectionHandle,
+    data_dir: &Path,
+    encrypted: bool,
+    sources: Vec<String>,
+    soft: bool,
+) -> Result<BatchEraseReport, ContextraError> {
+    if sources.len() > MAX_ERASE_BATCH_DOCS {
+        return Err(ContextraError::InvalidInput(
+            format!(
+                "erase_batch: {} Quellen überschreiten {MAX_ERASE_BATCH_DOCS}",
+                sources.len()
+            )
+            .into(),
+        ));
+    }
+    let mut keys = Vec::with_capacity(sources.len());
+    for source in &sources {
+        keys.push(resolve(col, source).await?);
+    }
+
+    let (items, marks) = if soft {
+        (Vec::new(), ErasureMarks::default())
+    } else {
+        col.erase_batch_with_marks(keys.clone(), AwaitLevel::Purged)
+            .await?
+    };
+    let mut by_key: BTreeMap<DocKey, Result<usize, ContextraError>> = items
+        .into_iter()
+        .map(|item| (item.doc_key, item.outcome.map(|o| o.affected_slots)))
+        .collect();
+
+    let mut chunks = 0usize;
+    let mut results = Vec::with_capacity(sources.len());
+    for (source, key) in sources.into_iter().zip(keys) {
+        // Eine mehrfach genannte Quelle meldet beim zweiten Mal `NotFound`.
+        let outcome = if soft {
+            delete_logically(col, &key).await
+        } else {
+            by_key
+                .remove(&key)
+                .unwrap_or_else(|| Err(ContextraError::NotFound(format!("{key:?}").into())))
+        };
+        if let Ok(n) = &outcome {
+            chunks = chunks.saturating_add(*n);
+        }
+        results.push(SourceErasure { source, outcome });
+    }
+
+    let report = if soft {
+        retired_report(chunks)
+    } else {
+        verify(data_dir, encrypted, EraseStage::Purged, chunks, marks).await?
+    };
+    Ok(BatchEraseReport {
+        report,
+        sources: results,
+    })
+}
+
+/// Blendet ein Dokument aus (`Retired`) und liefert die Zahl seiner Abschnitte.
+async fn delete_logically(col: &CollectionHandle, key: &DocKey) -> Result<usize, ContextraError> {
+    let chunks = col
+        .get(
+            key,
+            &Principal::for_tenant(col.tenant()),
+            contextra_engine::ScopeOpts {
+                exclude_tainted: false,
+            },
+        )
+        .await?
+        .chunks
+        .len();
+    col.delete(key, ExpectedVersion::Any).await?;
+    Ok(chunks)
+}
+
+fn retired_report(chunks: usize) -> EraseReport {
+    EraseReport {
+        stage: EraseStage::Retired,
+        chunks,
+        files_scanned: 0,
+        bytes_scanned: 0,
+        occurrences: 0,
+        disk_check: None,
+    }
 }
 
 pub(crate) async fn purge(

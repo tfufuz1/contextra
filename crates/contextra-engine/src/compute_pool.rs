@@ -74,6 +74,8 @@ impl ComputePoolConfig {
 pub struct ComputePool {
     config: ComputePoolConfig,
     pool: rayon::ThreadPool,
+    /// Eigener Thread für `L2`: Lange Aufträge (Indexaufbau) belegen nie einen Such-Worker.
+    background: rayon::ThreadPool,
     l1_permits: Arc<Semaphore>,
     l2_permits: Arc<Semaphore>,
 }
@@ -89,6 +91,13 @@ impl ComputePool {
             .thread_name(|i| format!("ctx-compute-{i}"))
             .build()
             .map_err(|e| ContextraError::Internal(format!("ComputePool init: {e}").into()))?;
+        let background = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .thread_name(|_| "ctx-background".to_string())
+            // Ohne Handler beendet `rayon` bei einer Panik in `spawn` den Prozess.
+            .panic_handler(|_| tracing::error!("Panik in einem Hintergrundauftrag"))
+            .build()
+            .map_err(|e| ContextraError::Internal(format!("ComputePool init: {e}").into()))?;
         Ok(Self {
             config: ComputePoolConfig {
                 l1_permits: l1,
@@ -97,6 +106,7 @@ impl ComputePool {
                 max_waiters_per_class: config.max_waiters_per_class,
             },
             pool,
+            background,
             l1_permits: Arc::new(Semaphore::new(l1)),
             l2_permits: Arc::new(Semaphore::new(l2)),
         })
@@ -113,6 +123,31 @@ impl ComputePool {
             WorkClass::L1 => self.config.l1_permits,
             WorkClass::L2 => self.config.l2_permits,
         }
+    }
+
+    const fn pool_for(&self, class: WorkClass) -> &rayon::ThreadPool {
+        match class {
+            WorkClass::L1 => &self.pool,
+            WorkClass::L2 => &self.background,
+        }
+    }
+
+    /// Startet `f` als `L2`-Auftrag, ohne zu warten und ohne Tokio-Laufzeit.
+    ///
+    /// `false`, wenn kein `L2`-Permit frei ist; `f` läuft dann nicht. Die Aufträge laufen
+    /// nacheinander auf dem Hintergrund-Thread.
+    pub fn try_spawn_background<F>(&self, f: F) -> bool
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let Ok(permit) = Arc::clone(&self.l2_permits).try_acquire_owned() else {
+            return false;
+        };
+        self.background.spawn(move || {
+            f();
+            drop(permit);
+        });
+        true
     }
 
     /// Führt `f` synchron auf dem Rechenpool aus; bei 1 Kern ohne `rayon::join`-Overhead.
@@ -160,7 +195,7 @@ impl ComputePool {
             .await
             .map_err(|_| ContextraError::Internal("ComputePool geschlossen".into()))?;
         let (tx, rx) = oneshot::channel();
-        self.pool.spawn(move || {
+        self.pool_for(class).spawn(move || {
             let result = f();
             drop(permit);
             if tx.send(result).is_err() {
@@ -191,7 +226,7 @@ impl ComputePool {
             }
         };
         let (tx, rx) = oneshot::channel();
-        self.pool.spawn(move || {
+        self.pool_for(class).spawn(move || {
             let result = f();
             drop(permit);
             if tx.send(result).is_err() {
@@ -327,6 +362,34 @@ mod tests {
             .unwrap();
         assert_eq!(l1, 7);
         assert_eq!(l2.await.unwrap(), 42);
+    }
+
+    /// F-11: Belegte `L2`-Aufträge (Indexaufbau) dürfen keine Suche aufhalten.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn compute_pool_hintergrund_belegt_keinen_such_worker() {
+        let pool = ComputePool::new(ComputePoolConfig {
+            l1_permits: 2,
+            l2_permits: 2,
+            threads: 2,
+            max_waiters_per_class: 8,
+        })
+        .unwrap();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = Arc::new(std::sync::Mutex::new(gate));
+        for _ in 0..2 {
+            let gate = Arc::clone(&gate);
+            assert!(pool.try_spawn_background(move || {
+                let _ = gate.lock().map(|g| g.recv());
+            }));
+        }
+        assert!(!pool.try_spawn_background(|| {}), "L2 ist begrenzt");
+        let search = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            pool.run(WorkClass::L1, || 7),
+        )
+        .await;
+        drop(release);
+        assert_eq!(search.expect("Suche blockiert").unwrap(), 7);
     }
 
     #[test]

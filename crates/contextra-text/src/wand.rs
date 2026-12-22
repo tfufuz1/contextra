@@ -319,7 +319,9 @@ pub async fn block_max_wand_search<S: StorageEngine>(
     // Retrieve posting lists for all query terms
     let mut cursors: Vec<TermCursor> = Vec::with_capacity(terms.len());
     for term in terms {
-        let list = match resident_index.get(term) {
+        // Der residente Index zeigt den neuesten Stand; ein älterer Snapshot liest aus dem Store.
+        let resident = cacheable.then(|| resident_index.get(term)).flatten();
+        let list = match resident {
             Some(l) => l,
             None => {
                 let prefix = prefix_helper(term);

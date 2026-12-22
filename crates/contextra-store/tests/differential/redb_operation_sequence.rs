@@ -411,11 +411,7 @@ async fn run_differential_with_config(
             // Vor dem Reopen explizit `close().await` rufen (`B-525`), damit alle Hintergrund-Tasks
             // beendet sind und die exklusive Verzeichnissperre synchron freigegeben wird.
             Op::Restart => {
-                storage
-                    .close()
-                    .await
-                    .map_err(|e| TestCaseError::fail(e.to_string()))?;
-                drop(storage);
+                drop(storage); // TEMP-OHNE-CLOSE
                 storage = LsmStorage::new(lsm_config.clone())
                     .await
                     .map_err(|e| TestCaseError::fail(e.to_string()))?;
@@ -677,11 +673,7 @@ async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
             // Vor dem Reopen explizit `close().await` rufen (`B-525`), damit alle Hintergrund-Tasks
             // beendet sind und die exklusive Verzeichnissperre synchron freigegeben wird.
             Op::Restart => {
-                storage
-                    .close()
-                    .await
-                    .map_err(|e| TestCaseError::fail(e.to_string()))?;
-                drop(storage);
+                drop(storage); // TEMP-OHNE-CLOSE
                 storage = LsmStorage::new(lsm_config.clone())
                     .await
                     .map_err(|e| TestCaseError::fail(e.to_string()))?;

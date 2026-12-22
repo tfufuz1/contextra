@@ -252,6 +252,10 @@ fn d43_recall_clustered_10k_ef64() {
 
 /// Gauß-Mischung: 100 Zentren je Koordinate N(0,1), Streuung `sigma` (näher an Embeddings).
 fn mixture(n: usize, sigma: f32, seed: u64) -> Vec<Vec<f32>> {
+    mixture_dim(DIM, n, sigma, seed)
+}
+
+fn mixture_dim(dim: usize, n: usize, sigma: f32, seed: u64) -> Vec<Vec<f32>> {
     let normal = |r: &mut Lcg| {
         let u = ((1.0 - r.next()) / 2.0).max(f32::MIN_POSITIVE);
         let v = (r.next() + 1.0) / 2.0;
@@ -259,7 +263,7 @@ fn mixture(n: usize, sigma: f32, seed: u64) -> Vec<Vec<f32>> {
     };
     let mut c = Lcg(1234);
     let centers: Vec<Vec<f32>> = (0..100)
-        .map(|_| (0..DIM).map(|_| normal(&mut c)).collect())
+        .map(|_| (0..dim).map(|_| normal(&mut c)).collect())
         .collect();
     let mut r = Lcg(seed);
     (0..n)
@@ -309,7 +313,10 @@ fn sweep(label: &str, vs: &[Vec<f32>], queries: &[Vec<f32>], step: usize) {
             all.iter().take(10).map(|x| x.1).collect()
         })
         .collect();
-    let mut line = format!("{label} n={n} step={step} aufbau={:.1}s", time.as_secs_f64());
+    let mut line = format!(
+        "{label} n={n} step={step} aufbau={:.1}s",
+        time.as_secs_f64()
+    );
     for ef in [64usize, 128, 256, 400, 800] {
         let start = std::time::Instant::now();
         let mut hit = 0;
@@ -331,20 +338,112 @@ fn sweep(label: &str, vs: &[Vec<f32>], queries: &[Vec<f32>], step: usize) {
 #[test]
 #[ignore = "Messprogramm F-08"]
 fn f08_matrix() {
-    let uniform = data(30_000, false);
     let mut qr = Lcg(7);
-    let uq: Vec<Vec<f32>> = (0..200)
-        .map(|_| (0..DIM).map(|_| qr.next()).collect())
-        .collect();
-    for step in [0, 4096] {
-        sweep("uniform", &uniform, &uq, step);
+    let mut uniform = |dim: usize, n: usize| -> Vec<Vec<f32>> {
+        (0..n)
+            .map(|_| (0..dim).map(|_| qr.next()).collect())
+            .collect()
+    };
+    for dim in [128usize, 384] {
+        let base = uniform(dim, 30_000);
+        let queries = uniform(dim, 200);
+        sweep(&format!("uniform d={dim}"), &base, &queries, 0);
         for sigma in [0.3f32, 1.0] {
             sweep(
-                &format!("gauss{sigma}"),
-                &mixture(30_000, sigma, 5),
-                &mixture(200, sigma, 99),
-                step,
+                &format!("gauss{sigma} d={dim}"),
+                &mixture_dim(dim, 30_000, sigma, 5),
+                &mixture_dim(dim, 200, sigma, 99),
+                0,
             );
         }
     }
+}
+
+/// Aufbauzeit allein (mit `ISO_ALLEIN=1` messen).
+#[test]
+#[ignore = "Messprogramm F-08"]
+fn f08_aufbau() {
+    for (label, vs) in [
+        ("uniform", data(30_000, false)),
+        ("gauss1", mixture(30_000, 1.0, 5)),
+    ] {
+        let (_, time) = build_stepwise(&vs, 0);
+        println!("{label} n=30000 d={DIM} aufbau={:.1}s", time.as_secs_f64());
+    }
+}
+
+/// Flat-SQ8-Scan gegen die reine Kernelzeit desselben Datenvolumens: Ihr Verhältnis ist die
+/// Obergrenze dessen, was Änderungen um den Kernel herum gewinnen könnten.
+#[test]
+#[ignore = "Messprogramm Flat-Scan"]
+fn flat_scan_messung() {
+    const N: usize = 100_000;
+    const D: usize = 384;
+    let mut flat = contextra_vector::FlatIndex::new(D, DistanceMetric::Cosine).unwrap();
+    let mut r = Lcg(5);
+    for i in 0..N as u32 {
+        let v: Vec<f32> = (0..D).map(|_| r.next()).collect();
+        flat.insert(ChunkSlot(i), &v).unwrap();
+    }
+    let allowed: RoaringBitmap = (0..N as u32).collect();
+    let q: Vec<f32> = (0..D).map(|_| r.next()).collect();
+    let codes: Vec<u8> = (0..N * D).map(|i| (i * 31) as u8).collect();
+    let query = vec![7u8; D];
+    for _ in 0..3 {
+        let start = std::time::Instant::now();
+        for _ in 0..50 {
+            std::hint::black_box(flat.search(&q, 10, &allowed).unwrap());
+        }
+        let scan = start.elapsed().as_secs_f64() / 50.0;
+        let start = std::time::Instant::now();
+        for _ in 0..50 {
+            let mut out = [0u32; 4];
+            for c in codes.chunks_exact(4 * D) {
+                let (a, rest) = c.split_at(D);
+                let (b, rest) = rest.split_at(D);
+                let (e, f) = rest.split_at(D);
+                contextra_simd::batch_dot_u8_u8_x4(&query, [a, b, e, f], &mut out).unwrap();
+                std::hint::black_box(&out);
+            }
+        }
+        let kernel = start.elapsed().as_secs_f64() / 50.0;
+        println!(
+            "flat n={N} d={D} scan={:.2}ms kernel={:.2}ms verhaeltnis={:.2} durchsatz={:.1}GB/s",
+            scan * 1e3,
+            kernel * 1e3,
+            scan / kernel,
+            (N * D) as f64 / scan / 1e9
+        );
+    }
+}
+
+/// Regressionsgate F-08: 30k gruppierte Vektoren, Standard-`ef`.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "nur im Release-Lauf")]
+fn recall_30k_clustered_at_recommended_ef() {
+    let vs = mixture(30_000, 1.0, 5);
+    let queries = mixture(200, 1.0, 99);
+    let (w, _) = build_stepwise(&vs, 0);
+    let reader = w.reader();
+    let allowed: RoaringBitmap = (0..30_000u32).collect();
+    let mut hit = 0;
+    for q in &queries {
+        let mut truth: Vec<(f32, u32)> = vs
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (cos(q, v), i as u32))
+            .collect();
+        truth.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let ef = contextra_vector::recommended_ef(10);
+        let res = reader
+            .search(&SearchRequest::new(q, 10, &allowed).with_ef(ef))
+            .unwrap();
+        hit += res
+            .iter()
+            .filter(|(s, _)| truth.iter().take(10).any(|t| t.1 == s.0))
+            .count();
+    }
+    let recall = hit as f32 / 2_000.0;
+    println!("clustered 30k×128 recall@10={recall:.4}");
+    assert!(recall >= 0.95, "Recall@10 {recall} < 0,95");
 }

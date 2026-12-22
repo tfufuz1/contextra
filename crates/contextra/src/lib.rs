@@ -36,9 +36,11 @@ pub mod provider;
 mod wal;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub use builder::ContextraBuilder;
 use contextra_engine::Engine;
+pub use contextra_engine::{BatchEraseItem, QuiesceReport, MAX_ERASE_BATCH_DOCS};
 pub use contextra_engine::{
     BulkOutcome, CallbackKeyProvider, ChunkRecord, CollectionHandle, CredentialFileProvider,
     DegradePolicy, DocumentManifest, DocumentWrite, DurabilityMode, EraseOutcome, EraseStage,
@@ -57,8 +59,8 @@ pub use contextra_types::{
     AwaitLevel, CollectionName, ContextraError, DocKey, ErrorClass, TenantId,
 };
 pub use erase::{
-    source_hash, unix_timestamp_s, verify_erased, DiskCheck, EraseReport, NotCheckable,
-    VerifyReport,
+    source_hash, unix_timestamp_s, verify_erased, BatchEraseReport, DiskCheck, EraseReport,
+    NotCheckable, SourceErasure, VerifyReport,
 };
 pub use ingest::{chunk_text, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
@@ -79,6 +81,10 @@ pub struct DoctorReport {
     pub wal: Vec<WalSegment>,
     /// Öffnungs- und WAL-Recovery-Bericht der Instanz (`B-41b`, `B-752`).
     pub open_report: OpenReport,
+    /// Unlesbare Vektorsegmente (`F-01`); die betroffenen Dokumente müssen neu eingebettet werden.
+    pub lost_vector_segments: usize,
+    /// Dokumente mit Abschnitten ohne Vektor; nur ermittelt, wenn Segmente verloren sind.
+    pub documents_without_vector: usize,
 }
 
 impl DoctorReport {
@@ -91,6 +97,7 @@ impl DoctorReport {
             && self.open_report.wal_tail_loss.is_none()
             && self.open_report.wal_torn_tail_total == 0
             && self.open_report.cleanup_failed_total == 0
+            && self.lost_vector_segments == 0
     }
 }
 
@@ -210,7 +217,7 @@ impl Contextra {
         let handle = self.collection(collection).await?;
         let (search, degraded) = self.build_query(&handle, query, k).await;
         let mut response = handle.search(search).await?;
-        response.degraded |= degraded;
+        response.degraded |= degraded || self.engine.health().text_index_rebuilding;
         Ok(response)
     }
 
@@ -247,7 +254,7 @@ impl Contextra {
         let handle = self.collection(collection).await?;
         let (search, degraded) = self.build_query(&handle, query, opts.candidate_k).await;
         let mut context = handle.recall(search, opts).await?;
-        context.degraded |= degraded;
+        context.degraded |= degraded || self.engine.health().text_index_rebuilding;
         Ok(context)
     }
 
@@ -275,6 +282,28 @@ impl Contextra {
     }
 
     /// Entfernt alle weich gelöschten Quellen und überschriebenen Fassungen physisch.
+    /// Löscht mehrere Quellen: physisch in **einem** Löschauftrag (`soft = false`) oder nur
+    /// logisch. Eine unbekannte Quelle bricht den Stapel nicht ab.
+    ///
+    /// # Fehler
+    /// `InvalidInput` bei mehr als [`MAX_ERASE_BATCH_DOCS`] Quellen; Commit- und Kernfehler
+    /// gelten für den ganzen Aufruf, ein Wiederholen ist gefahrlos.
+    pub async fn erase_batch(
+        &self,
+        collection: &CollectionName,
+        sources: Vec<String>,
+        soft: bool,
+    ) -> Result<BatchEraseReport, ContextraError> {
+        let handle = self.collection(collection).await?;
+        erase::erase_batch(&handle, &self.data_dir, self.encrypted, sources, soft).await
+    }
+
+    /// Wartet höchstens `timeout` auf Hintergrundarbeit und meldet die Reste (`B-750`).
+    /// Danach kann weitergearbeitet werden; ein Zeitüberschreiten ist kein Fehler.
+    pub async fn quiesce(&self, timeout: Duration) -> Result<QuiesceReport, ContextraError> {
+        self.engine.quiesce(timeout).await
+    }
+
     pub async fn purge(&self) -> Result<EraseReport, ContextraError> {
         let mut handles = Vec::new();
         for name in self.collections().await? {
@@ -287,7 +316,18 @@ impl Contextra {
     ///
     /// Befunde stehen im Bericht; Fehler nur, wenn die Prüfung selbst scheitert.
     pub async fn doctor(&self) -> Result<DoctorReport, ContextraError> {
-        let collections = self.collections().await?.len();
+        let names = self.collections().await?;
+        let collections = names.len();
+        let lost_vector_segments = self.engine.health().lost_vector_segments;
+        let mut documents_without_vector = 0usize;
+        if lost_vector_segments > 0 {
+            let principal = Principal::for_tenant(self.tenant);
+            for name in &names {
+                let handle = self.collection(name).await?;
+                documents_without_vector = documents_without_vector
+                    .saturating_add(handle.documents_without_vector(&principal)?.len());
+            }
+        }
         let wal = wal_inspect(&self.data_dir)?;
         Ok(DoctorReport {
             collections,
@@ -295,6 +335,8 @@ impl Contextra {
             provider_unreachable: matches!(self.provider, ProviderStatus::Unreachable(_)),
             wal,
             open_report: self.engine.open_report().clone(),
+            lost_vector_segments,
+            documents_without_vector,
         })
     }
 

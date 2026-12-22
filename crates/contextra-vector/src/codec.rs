@@ -994,6 +994,51 @@ mod tests {
         assert!(FlatIndex::decode(&oom_frame).is_err());
     }
 
+    /// Jedes gekippte Bit und jede Kürzung wird bei allen drei Formaten abgelehnt.
+    #[test]
+    fn jede_beschaedigung_wird_in_allen_drei_formaten_erkannt() {
+        let dim = 8usize;
+        let entries: Vec<_> = (0..6u32)
+            .map(|i| (ChunkSlot(i), sample_vec(i as usize, dim)))
+            .collect();
+        let seg = Arc::new(
+            ImmutableHnswSegment::build(dim, DistanceMetric::Cosine, 3, &entries).unwrap(),
+        );
+        let mut tail = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
+        tail.insert(ChunkSlot(9), &sample_vec(9, dim)).unwrap();
+        let flat = tail.encode().unwrap();
+        let graph = seg.export_topology().encode().unwrap();
+        let view = EncodedView {
+            generation: 1,
+            metric: DistanceMetric::Cosine,
+            tail_bytes: flat.clone(),
+            segment_topologies: vec![graph.clone()],
+        }
+        .encode()
+        .unwrap();
+
+        type Decoder = fn(&[u8]) -> bool;
+        let cases: [(&[u8], Decoder); 3] = [
+            (&flat, |b| FlatIndex::decode(b).is_ok()),
+            (&graph, |b| HnswTopologyCodec::decode(b).is_ok()),
+            (&view, |b| EncodedView::decode(b).is_ok()),
+        ];
+        for (case, (valid, accepts)) in cases.into_iter().enumerate() {
+            assert!(accepts(valid), "Format {case}: Original abgelehnt");
+            for bit in 0..valid.len() * 8 {
+                let mut bad = valid.to_vec();
+                bad[bit / 8] ^= 1 << (bit % 8);
+                assert!(!accepts(&bad), "Format {case}: Bit {bit} unerkannt");
+            }
+            for cut in 0..valid.len() {
+                assert!(
+                    !accepts(&valid[..cut]),
+                    "Format {case}: Länge {cut} unerkannt"
+                );
+            }
+        }
+    }
+
     #[test]
     fn golden_codec_v1_layout_stabil() {
         // Goldenes Minimal-Layout für FlatIndex (dim=4, Cosine, 1 Slot) und HnswTopologyCodec.

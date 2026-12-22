@@ -412,7 +412,34 @@ fn bench_range_scan(c: &mut Criterion) {
     let start_key = generate_key(1_000);
     let end_key = generate_key(1_500);
 
+    // F-06: Gleiche Arbeit wie `redb_range_scan`: Cursor öffnen, geliehene Paare lesen.
     group.bench_function("contextra_store_range_scan", |b| {
+        b.to_async(&rt).iter(|| {
+            let storage = &lsm_storage;
+            let sk = &start_key;
+            let ek = &end_key;
+            async move {
+                let mut cursor = storage
+                    .open_range_cursor(
+                        Bound::Included(black_box(sk.as_slice())),
+                        Bound::Excluded(black_box(ek.as_slice())),
+                        u64::MAX,
+                    )
+                    .await
+                    .unwrap();
+                let mut count = 0;
+                while let Some((k, v)) = cursor.advance().unwrap() {
+                    black_box((k, v));
+                    count += 1;
+                }
+                assert_eq!(count, 500);
+                black_box(count);
+            }
+        });
+    });
+
+    // Kopierende API (`scan`), Gegenstück zu `redb_range_scan_copied`.
+    group.bench_function("contextra_store_range_scan_copied", |b| {
         b.to_async(&rt).iter(|| {
             let storage = &lsm_storage;
             let sk = &start_key;
@@ -452,7 +479,7 @@ fn bench_range_scan(c: &mut Criterion) {
         });
     });
 
-    // B-1067: Gleiche Arbeit wie contextra_store_range_scan (kopierte Paare).
+    // B-1067: Gleiche Arbeit wie contextra_store_range_scan_copied (kopierte Paare).
     group.bench_function("redb_range_scan_copied", |b| {
         b.iter(|| {
             let read_txn = redb_db.begin_read().unwrap();

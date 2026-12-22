@@ -569,11 +569,11 @@ async fn t_seg_2_no_double_apply_after_restore() {
     store.close().await.unwrap();
 }
 
-/// T-SEG-3 (`S-01` Fail-soft, `B-520`): Ein beschädigtes abgeleitetes `CSG2`-Segment verhindert
-/// das Öffnen nicht; es wird erkannt, aus dem Manifest entfernt und als `derived_rebuild_needed`
-/// gemeldet. SSTable, WAL und Manifest bleiben fail-closed.
+/// T-SEG-3 (`F-01`): Ein beschädigtes Vektorsegment verhindert das Öffnen nicht, ist aber
+/// Datenverlust (nicht herleitbar): gemeldet über `lost_vector_segments()`, auch nach Neustarts,
+/// und die Datei bleibt in `quarantine/`.
 #[tokio::test]
-async fn t_seg_3_corrupt_segment_opens_degraded_fail_soft() {
+async fn t_seg_3_corrupt_vector_segment_is_reported_as_loss() {
     let dir = tempdir().unwrap();
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
@@ -602,18 +602,22 @@ async fn t_seg_3_corrupt_segment_opens_degraded_fail_soft() {
     bytes[100] ^= 0xFF;
     std::fs::write(&seg, bytes).unwrap();
 
-    let store = LsmStorage::open_with_applier(cfg, Arc::new(RecordingVectorApplier::default()))
-        .await
-        .expect("S-01 fail-soft: defektes abgeleitetes CSG2-Segment darf Open nicht blockieren");
-    assert!(
-        store.open_report().derived_segments_degraded_total >= 1,
-        "T-SEG-3: degraded-Zähler muss >= 1 sein"
+    for round in 0..3 {
+        let (store, _) = open_recording(cfg.clone()).await;
+        let lost = store.lost_vector_segments();
+        assert_eq!(lost.len(), 1, "Öffnen {round}: Verlust darf nie still werden");
+        assert_eq!(lost[0].tenant, TenantId::SYSTEM);
+        assert_eq!(lost[0].col, CatalogColId(1));
+        assert_eq!(store.open_report().derived_segments_degraded_total, 0);
+        store.close().await.unwrap();
+    }
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("quarantine"))
+            .unwrap()
+            .count(),
+        1,
+        "beschädigte Datei bleibt in Quarantäne"
     );
-    assert!(
-        store.derived_rebuild_needed(),
-        "T-SEG-3: derived_rebuild_needed muss gesetzt sein"
-    );
-    store.close().await.unwrap();
 }
 
 fn segment_files(dir: &std::path::Path, prefix: &str) -> Vec<std::path::PathBuf> {

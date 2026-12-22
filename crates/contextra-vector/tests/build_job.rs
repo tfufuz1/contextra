@@ -165,3 +165,65 @@ fn stale_build_is_rejected() {
     );
     assert_eq!(w.stats(), before);
 }
+
+/// Der Aufrufer stellt die Threads: Der Aufbau läuft über seinen Executor, und die
+/// Suchergebnisse hängen nicht von der Threadzahl ab.
+#[test]
+fn build_job_runs_on_callers_executor_deterministically() {
+    use contextra_vector::{BuildExecutor, BuildTask, ScopedThreads};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Counting(ScopedThreads, AtomicUsize);
+    impl BuildExecutor for Counting {
+        fn threads(&self) -> usize {
+            self.0.threads()
+        }
+        fn run_all<'a>(&self, tasks: Vec<BuildTask<'a>>) {
+            self.1.fetch_add(tasks.len(), Ordering::Relaxed);
+            self.0.run_all(tasks);
+        }
+    }
+
+    let dim = 16usize;
+    let vector = |i: u32| -> Vec<f32> {
+        (0..dim)
+            .map(|d| ((i as usize * 31 + d * 17) as f32 * 0.13).sin() + 0.01)
+            .collect()
+    };
+    let run = |threads: usize| {
+        let mut w = VectorWriter::new(VectorConfig {
+            flat_threshold: 100,
+            tail_limit: usize::MAX / 2,
+            ..VectorConfig::new(DistanceMetric::Cosine)
+        });
+        for i in 0..700u32 {
+            let _ = w.insert(ChunkSlot(i), &vector(i)).unwrap();
+        }
+        let executor = Counting(ScopedThreads(threads), AtomicUsize::new(0));
+        let built = w
+            .build_job(700)
+            .unwrap()
+            .run_on(&AtomicBool::new(false), &executor)
+            .unwrap();
+        assert_eq!(w.publish_build(built).unwrap(), PublishOutcome::Published);
+        w.publish();
+        let allowed: RoaringBitmap = (0..700u32).collect();
+        let reader = w.reader();
+        let hits: Vec<Vec<(u32, u32)>> = (0..20u32)
+            .map(|q| {
+                let query = vector(1000 + q);
+                reader
+                    .search(&SearchRequest::new(&query, 10, &allowed).with_ef(16))
+                    .unwrap()
+                    .iter()
+                    .map(|(s, d)| (s.0, d.to_bits()))
+                    .collect()
+            })
+            .collect();
+        (hits, executor.1.load(Ordering::Relaxed))
+    };
+    let (one, _) = run(1);
+    let (four, tasks) = run(4);
+    assert_eq!(one, four, "Graph hängt von der Threadzahl ab");
+    assert!(tasks > 0, "Executor des Aufrufers nicht benutzt");
+}

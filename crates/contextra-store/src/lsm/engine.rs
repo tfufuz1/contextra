@@ -12,6 +12,7 @@ use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
 use crate::sstable::SstableReader;
 use crate::txn::{SnapshotGuard, SnapshotRegistry, TxBuffer};
+use crate::lsm::ops::segment_restore::LostVectorSegment;
 use crate::wal::mfw5::OpenReport;
 use bytes::Bytes;
 use contextra_ports::{
@@ -50,6 +51,7 @@ pub struct LsmStorage {
     pub(super) budget: Arc<ResourceTracker>,
     pub(super) pipeline: Mfw5PipelineHandle,
     pub(super) open_report: OpenReport,
+    pub(super) lost_vector_segments: Vec<LostVectorSegment>,
     pub snapshot_registry: Arc<SnapshotRegistry>,
     /// Durable Checkpoint-Pins hinter `pin_checkpoint`/`unpin_checkpoint`.
     pub(super) pins: Arc<super::pins::DurablePins>,
@@ -117,6 +119,15 @@ impl LsmStorage {
     /// Liefert den Öffnungs- und WAL-Recovery-Bericht (`D-81`, `D-96`).
     pub fn open_report(&self) -> &OpenReport {
         &self.open_report
+    }
+
+    /// Vektorsegmente bestehender Collections, deren Inhalt verloren ist (`F-01`).
+    ///
+    /// Vektoren sind aus den KV-Records nicht herleitbar; die betroffenen Dokumente müssen neu
+    /// eingebettet werden. Die Meldung bleibt über Neustarts bestehen.
+    #[must_use]
+    pub fn lost_vector_segments(&self) -> &[LostVectorSegment] {
+        &self.lost_vector_segments
     }
 
     /// Liefert die zuletzt im Manifest festgeschriebenen V4-Flush-Artefakte (`D-69`).
@@ -480,8 +491,9 @@ impl LsmStorage {
             .replaced_sync_open_total()
     }
 
-    /// `true`, wenn abgeleitete `CSG2`-Segmente beim Öffnen fehlten oder defekt waren und
-    /// aus dem KV-Bestand neu aufgebaut werden müssen (S-01 Fail-soft, `IndexCatchingUp`).
+    /// `true`, wenn Text- oder Sichtbarkeitssegmente fehlen bzw. defekt waren und aus dem
+    /// KV-Bestand neu aufgebaut werden müssen (S-01 Fail-soft, `IndexCatchingUp`). Für
+    /// Vektoren siehe [`Self::lost_vector_segments`].
     #[must_use]
     pub fn derived_rebuild_needed(&self) -> bool {
         self.health.is_derived_rebuild_needed()

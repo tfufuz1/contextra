@@ -127,9 +127,15 @@ impl CollectionHandle {
         root: &DocKey,
         stored: &BTreeMap<DocKey, BTreeSet<DocKey>>,
     ) -> Result<Vec<DocKey>> {
-        let view = self.scope_view();
+        // Pin und Sicht gemeinsam (`INV-CUTOVER-1`): Eine frisch umgeschlüsselte Sicht ist
+        // unter einem älteren Stand leer, die Kaskade fände dann keine Ableitungen.
+        let snapshot = self.acquire_consistent_snapshot()?;
+        snapshot.pin.check_valid()?;
+        let seq = snapshot.pin.commit_seq();
+        let view = &snapshot.view;
+        let _reader = view.enter(seq);
         let visible = view.vis.visible_bitmap(
-            self.applier.applied_seq(),
+            seq,
             view.next_slot.load(std::sync::atomic::Ordering::Acquire),
         );
         let st = view.state.read();
@@ -219,5 +225,87 @@ impl CollectionHandle {
     /// Wie [`Self::delete_cascade`], aber jedes Dokument wird bis `level` gelöscht.
     pub async fn erase_cascade(&self, root: &DocKey, level: AwaitLevel) -> Result<CascadeOutcome> {
         self.run_cascade(root, Cascade::Erase(level)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::Arc;
+
+    use contextra_store::record::{ManifestSource, RecordFlags};
+    use contextra_store::LsmConfig;
+    use contextra_types::{CollectionName, CommitSeq, DocKey, GenerationId, TenantId};
+
+    use crate::apply::views::CollectionView;
+    use crate::relations::ChunkRelations;
+    use crate::{DocumentWrite, Engine, EngineConfig, ExpectedVersion, IngestChunk};
+
+    /// F-11: Der Applier hat den Cutover veröffentlicht, `applied_seq` steht noch davor.
+    /// Die Kaskade muss die Ableitungen trotzdem finden.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kaskadenplan_uebersteht_cutover_vor_sichtbarkeit() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        }))
+        .await
+        .unwrap();
+        let name = CollectionName::try_new("default".to_string()).unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 4, b"fp-v1")
+            .await
+            .unwrap();
+        let root = DocKey::try_new(b"quelle".to_vec()).unwrap();
+        let derived = DocKey::try_new(b"ableitung".to_vec()).unwrap();
+        for (key, relations) in [
+            (&root, ChunkRelations::default()),
+            (
+                &derived,
+                ChunkRelations {
+                    derived_from: vec![root.clone()],
+                    ..ChunkRelations::default()
+                },
+            ),
+        ] {
+            let mut chunk = IngestChunk {
+                chunk_index: 0,
+                section_id: "s".to_string(),
+                text: "text".to_string(),
+                vector: None,
+                metadata: BTreeMap::new(),
+                flags: RecordFlags::new(false, 0),
+            };
+            relations.attach(&mut chunk).unwrap();
+            col.insert(DocumentWrite {
+                collection: name.clone(),
+                doc_key: key.clone(),
+                chunks: vec![chunk],
+                source: ManifestSource {
+                    uri: "mem://d".to_string(),
+                    mime: "text/plain".to_string(),
+                    pages: 1,
+                },
+                acl_labels: BTreeSet::new(),
+                expected_version: ExpectedVersion::Any,
+                embedding_fingerprint: b"fp-v1".to_vec(),
+                ingested_at_ms: 1_700_000_000_000,
+            })
+            .await
+            .unwrap();
+        }
+        let next = CommitSeq::from_wire(col.storage.pin_current().commit_seq().as_u64() + 1);
+        col.scope_view_slot()
+            .publish_cutover(Arc::new(CollectionView::with_cutover_seq(
+                col.tenant,
+                col.col,
+                GenerationId(1),
+                next,
+            )));
+        let plan = col.cascade_plan(&root, &BTreeMap::new()).unwrap();
+        assert_eq!(plan, vec![derived]);
     }
 }

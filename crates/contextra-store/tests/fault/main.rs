@@ -18,6 +18,7 @@ mod commit_core_batch_rollback;
 mod create_collection_atomic;
 mod disk_full_during_write;
 mod durability_outcome_typed;
+mod fault_kinds;
 mod fsync_sites;
 mod gen_cutover;
 mod group_commit_actor;

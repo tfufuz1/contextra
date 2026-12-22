@@ -741,58 +741,38 @@ impl LsmStorage {
                 config.wal_tail_policy
             };
 
-        // WPS-03 (§3.4) + S-01 Fail-soft: Sichten zuerst aus den Segmenten des letzten
-        // FusedFlush setzen; fehlt ein abgeleitetes `CSG2`-Segment oder ist es defekt,
-        // scheitert das Öffnen nicht, sondern die Kette wird bereinigt und der Store als
-        // `derived_rebuild_needed` markiert. SSTable, WAL und Manifest bleiben fail-closed.
-        let mut derived_rebuild_needed = false;
-        let applier_from_seq = match restorable_views_seq {
-            Some(s) => {
-                match crate::csg2::load_frozen_views(
-                    &store_io,
-                    &config.path,
-                    &latest_artifacts.segments,
-                    s,
-                    key_manager.as_deref(),
-                )
-                .await
-                {
-                    Ok(views) => {
-                        applier.restore(&views)?;
-                        open_report.segments_loaded =
-                            u64::try_from(latest_artifacts.segments.len()).unwrap_or(u64::MAX);
-                        s
-                    }
-                    Err(err) => {
-                        let mut broken = 0u64;
-                        for seg in &latest_artifacts.segments {
-                            if crate::csg2::read_checked_segment(&store_io, &config.path, seg)
-                                .await
-                                .is_err()
-                            {
-                                broken = broken.saturating_add(1);
-                            }
-                        }
-                        let degraded = broken.max(1);
-                        tracing::warn!(
-                            error = %err,
-                            degraded_segments = degraded,
-                            seq = s.as_u64(),
-                            "S-01 fail-soft: abgeleitetes CSG2-Segment fehlt oder defekt; Store öffnet im Catch-up-Modus"
-                        );
-                        let st = manifest.state_snapshot().await;
-                        let mut cleaned = st.latest_artifacts().clone();
-                        cleaned.segments.clear();
-                        let entries = st.replace_artifacts_entries(cleaned);
-                        manifest.append_batch(&entries).await?;
-                        open_report.derived_segments_degraded_total = degraded;
-                        derived_rebuild_needed = true;
-                        CommitSeq::ZERO
-                    }
-                }
-            }
-            None => CommitSeq::ZERO,
-        };
+        // WPS-03 (§3.4) + `F-01`: Sichten zuerst aus den Segmenten des letzten FusedFlush setzen.
+        // Beschädigte Segmente sortiert `restore_segments` aus; SSTable, WAL und Manifest
+        // bleiben fail-closed.
+        let restore = super::ops::segment_restore::restore_segments(
+            &store_io,
+            &config.path,
+            &latest_artifacts.segments,
+            restorable_views_seq,
+            key_manager.as_deref(),
+            &initial_state,
+            clock_arc.now_unix_nanos(),
+        )
+        .await?;
+        if let Some(views) = &restore.views {
+            applier.restore(views)?;
+            open_report.segments_loaded = restore.loaded;
+        }
+        if let Some(healthy) = restore.cleaned {
+            let st = manifest.state_snapshot().await;
+            let mut cleaned = st.latest_artifacts().clone();
+            cleaned.segments = healthy;
+            manifest
+                .append_batch(&st.replace_artifacts_entries(cleaned))
+                .await?;
+        }
+        open_report.derived_segments_degraded_total = restore.derived_broken;
+        open_report.quarantine_files = open_report
+            .quarantine_files
+            .saturating_add(restore.quarantined);
+        let derived_rebuild_needed = restore.rebuild_needed;
+        let lost_vector_segments = restore.lost_vectors;
+        let applier_from_seq = restorable_views_seq.unwrap_or(CommitSeq::ZERO);
 
         for (seg_id, seg_path) in &wal_segments {
             if *seg_id < min_replay_seg_id {
@@ -1295,6 +1275,7 @@ impl LsmStorage {
             budget: resource_tracker,
             pipeline,
             open_report,
+            lost_vector_segments,
             snapshot_registry,
             pins,
             compaction_engine,

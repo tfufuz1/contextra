@@ -856,12 +856,12 @@ async fn s01_fail_soft_missing_vis_segment_opens_and_flags_rebuild() {
         store.close().await.unwrap();
     }
 
-    // 2. Reopen: Manifest wurde bereinigt, Öffnen ist wieder sauber.
+    // 2. Reopen: Der Schaden ist bereinigt; die lückenhafte Kette verlangt weiter den Neuaufbau.
     {
         let applier = Arc::new(MiniApplier::default());
         let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
         assert_eq!(store.open_report().derived_segments_degraded_total, 0);
-        assert!(!store.derived_rebuild_needed());
+        assert!(store.derived_rebuild_needed());
         store.close().await.unwrap();
     }
 }

@@ -149,17 +149,22 @@ impl VectorState {
     }
 }
 
-/// Plant bei Bedarf einen HNSW-Aufbau und führt ihn auf dem Blocking-Pool aus (`I-19`).
+/// Plant bei Bedarf einen HNSW-Aufbau und führt ihn als `L2`-Auftrag auf dem
+/// [`ComputePool`](crate::compute_pool::ComputePool) aus (`I-19`, F-11).
 ///
-/// Ohne Tokio-Laufzeit (reiner Sync-Test) bleibt es beim exakten Flat-Scan. Ein fehlgeschlagener,
-/// abgebrochener oder veralteter Aufbau ändert nichts: der Flat-Pfad liefert weiter exakte Treffer.
+/// Ein fehlgeschlagener, abgebrochener oder veralteter Aufbau ändert nichts: der Flat-Pfad
+/// liefert weiter exakte Treffer. Ist kein `L2`-Permit frei, plant der nächste Anstoß neu.
 pub(crate) fn maybe_spawn_hnsw_build(view: &Arc<CollectionView>) {
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+    // Lesesperre für den Normalfall: Jede Suche und jeder Vektor-Commit läuft hier vorbei.
+    if view.hnsw_cancel.load(Ordering::Acquire) || !view.state.read().vectors.due() {
+        return;
+    }
+    let Some(pool) = crate::compute_pool::default_pool() else {
         return;
     };
-    let (job, cancel) = {
+    let job = {
         let mut st = view.state.write();
-        if !st.vectors.due() || view.hnsw_cancel.load(Ordering::Acquire) {
+        if !st.vectors.due() {
             return;
         }
         let upto = view.next_slot.load(Ordering::Acquire);
@@ -172,12 +177,12 @@ pub(crate) fn maybe_spawn_hnsw_build(view: &Arc<CollectionView>) {
             return;
         };
         st.vectors.building = true;
-        (job, Arc::clone(&view.hnsw_cancel))
+        job
     };
-    let view = Arc::clone(view);
-    drop(handle.spawn_blocking(move || {
-        let built = job.run(&cancel);
-        let mut st = view.state.write();
+    let target = Arc::clone(view);
+    let started = pool.try_spawn_background(move || {
+        let built = job.run(&target.hnsw_cancel);
+        let mut st = target.state.write();
         st.vectors.building = false;
         match built {
             Ok(graph) => st.vectors.finish_build(graph),
@@ -186,7 +191,10 @@ pub(crate) fn maybe_spawn_hnsw_build(view: &Arc<CollectionView>) {
             }
             Err(e) => tracing::error!(error = %e, "HNSW-Aufbau fehlgeschlagen"),
         }
-    }));
+    });
+    if !started {
+        view.state.write().vectors.building = false;
+    }
 }
 
 /// Analyzer-Konfiguration der Engine. Keine Größengrenzen: Beim Anwenden ist der Text bereits
@@ -516,7 +524,7 @@ pub struct CollectionView {
     pub(crate) retired_slots: AtomicU64,
     pub(crate) state: RwLock<CollectionViewState>,
     /// Kooperatives Abbruch-Flag für laufende Hintergrund-HNSW-Aufbauten (`E-05`).
-    pub(crate) hnsw_cancel: Arc<AtomicBool>,
+    pub(crate) hnsw_cancel: AtomicBool,
     /// `true`, sobald die `MandatorySync`-Schichten (`VisTable`, `MetadataIndex`,
     /// `RelationIndex`, ACL/Taint) vollständig synchron aufgebaut sind (`Z-9`, `F-01`, `D-184`).
     /// Solange `false`, antwortet die Suche fail-closed (`hits = []`, `security_index_rebuilding`).
@@ -594,7 +602,7 @@ impl CollectionView {
             total_slots: AtomicU64::new(0),
             retired_slots: AtomicU64::new(0),
             readers: Mutex::default(),
-            hnsw_cancel: Arc::new(AtomicBool::new(false)),
+            hnsw_cancel: AtomicBool::new(false),
             security_index_ready: AtomicBool::new(true),
             state: RwLock::new(CollectionViewState::default()),
         }
@@ -1044,6 +1052,30 @@ mod tests {
         assert!(recall >= 0.9, "Recall@10 {recall} < 0.9");
     }
 
+    /// F-11: Der Aufbau hängt nicht am Tokio-Blocking-Pool, sondern am `ComputePool`.
+    #[test]
+    fn hnsw_build_runs_without_tokio_runtime() {
+        let v = view();
+        fill(&v, MIN_VECTORS + 100);
+        maybe_spawn_hnsw_build(&v);
+        for _ in 0..600 {
+            if v.state.read().vectors.hnsw_covered() > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(v.state.read().vectors.hnsw_covered() > 0);
+    }
+
+    /// F-11: Wird die Engine ohne `close` verworfen, bricht der Aufbau trotzdem ab.
+    #[test]
+    fn drop_of_applier_cancels_builds() {
+        let applier = crate::apply::EngineApplier::new();
+        let v = applier.get_or_create_view(TenantId(1), CatalogColId(1), GenerationId(0));
+        drop(applier);
+        assert!(v.hnsw_cancel.load(Ordering::Acquire));
+    }
+
     /// E-05: Ein gesetztes `hnsw_cancel`-Flag verhindert das Starten neuer Aufbauten und
     /// bricht `BuildJob::run` kooperativ ab, ohne einen Teilgraphen zu veröffentlichen.
     #[test]
@@ -1109,14 +1141,32 @@ mod tests {
 mod exact_path_measurement {
     use super::*;
 
-    fn random_vector(state: &mut u64, dim: usize) -> Vec<f32> {
+    const QUERIES: usize = 300;
+    const RECALL_QUERIES: usize = 50;
+    const CLUSTERS: u64 = 100;
+
+    fn noise(mut state: u64, dim: usize) -> Vec<f32> {
+        state = state.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
         (0..dim)
             .map(|_| {
-                *state ^= *state << 13;
-                *state ^= *state >> 7;
-                *state ^= *state << 17;
-                (f32::from(u16::try_from(*state % 20_001).unwrap_or(0)) / 10_000.0) - 1.0
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (f32::from(u16::try_from(state % 20_001).unwrap_or(0)) / 10_000.0) - 1.0
             })
+            .collect()
+    }
+
+    /// Vektor Nummer `i`: gleichverteilt oder um eines von `CLUSTERS` Zentren gruppiert.
+    fn sample(i: u64, dim: usize, clustered: bool) -> Vec<f32> {
+        let raw = noise(i + 1_000, dim);
+        if !clustered {
+            return raw;
+        }
+        noise(i % CLUSTERS + 1, dim)
+            .iter()
+            .zip(&raw)
+            .map(|(c, r)| c + 0.25 * r)
             .collect()
     }
 
@@ -1130,55 +1180,83 @@ mod exact_path_measurement {
         1.0 - dot / (na.sqrt() * nb.sqrt())
     }
 
-    /// Messlauf zur Schwelle `HNSW_MIN_VECTORS` (E5/F-08): Latenz und Recall des exakten Pfads,
-    /// wie ihn die Suche aufruft (`k = 50` Kandidaten). Aufruf:
-    /// `cargo test --release -p contextra-engine --lib exact_path_measurement -- --ignored --nocapture`
+    fn rss_mib() -> f64 {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix("VmRSS:"))
+            .and_then(|v| v.split_whitespace().next())
+            .and_then(|v| v.parse::<f64>().ok())
+            .map_or(0.0, |kib| kib / 1024.0)
+    }
+
+    /// Messlauf zur Schwelle `HNSW_MIN_VECTORS` (E5/F-08): Latenz, Recall und RSS des exakten
+    /// Pfads, wie ihn die Suche aufruft (`k = 50` Kandidaten). Aufruf:
+    /// `cargo test --release -p contextra-engine --lib exact_path -- --ignored --nocapture`
     #[test]
     #[ignore = "Messlauf, nur im Release-Build aussagekräftig"]
-    fn exact_path_latency_and_recall() {
-        const QUERIES: usize = 300;
-        for dim in [128usize, 384] {
-            for n in [30_000u32, 100_000] {
-                let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
-                let mut vs = VectorState::with_thresholds(usize::MAX - 1, usize::MAX);
-                let mut data = Vec::with_capacity(n as usize);
-                for i in 0..n {
-                    let v = random_vector(&mut seed, dim);
-                    vs.put(ChunkSlot(i), &v).unwrap();
-                    data.push(v);
-                }
-                vs.publish();
-                let reader = vs.reader();
-                let mut all = RoaringBitmap::new();
-                all.insert_range(0..n);
+    fn exact_path_30k() {
+        measure(30_000);
+    }
+
+    #[test]
+    #[ignore = "Messlauf, nur im Release-Build aussagekräftig"]
+    fn exact_path_100k() {
+        measure(100_000);
+    }
+
+    fn measure(n: u32) {
+        for (dim, clustered) in [(128usize, false), (128, true), (384, false), (384, true)] {
+            let before = rss_mib();
+            let mut vs = VectorState::with_thresholds(usize::MAX - 1, usize::MAX);
+            for i in 0..n {
+                vs.put(ChunkSlot(i), &sample(u64::from(i), dim, clustered))
+                    .unwrap();
+            }
+            vs.publish();
+            let rss = rss_mib() - before;
+            let raw_mib = f64::from(n) * dim as f64 * 4.0 / 1_048_576.0;
+            let reader = vs.reader();
+            let kind = if clustered { "gruppiert" } else { "zufall" };
+            println!("dim={dim} n={n} {kind}: RSS-Zuwachs={rss:.0}MiB (f32 roh {raw_mib:.0}MiB)");
+            let queries: Vec<Vec<f32>> = (0..QUERIES)
+                .map(|q| sample(10_000_000 + q as u64, dim, clustered))
+                .collect();
+            for stride in [1u32, 10, 100, 1000] {
+                let allowed: RoaringBitmap = (0..n).filter(|i| i % stride == stride / 2).collect();
                 let mut times = Vec::with_capacity(QUERIES);
-                let (mut hit10, mut hit50, mut truth_runs) = (0usize, 0usize, 0usize);
-                for q in 0..QUERIES {
-                    let query = random_vector(&mut seed, dim);
-                    let request =
-                        contextra_vector::index::SearchRequest::new(&query, 50, &all).with_ef(128);
+                let mut results = Vec::with_capacity(RECALL_QUERIES);
+                for (q, query) in queries.iter().enumerate() {
+                    let request = contextra_vector::index::SearchRequest::new(query, 50, &allowed)
+                        .with_ef(128);
                     let start = std::time::Instant::now();
                     let got = reader.search(&request).unwrap();
                     times.push(start.elapsed());
-                    if q % 6 != 0 {
-                        continue;
+                    if q < RECALL_QUERIES {
+                        results.push(got);
                     }
-                    let mut exact: Vec<(f64, u32)> = data
-                        .iter()
-                        .zip(0u32..)
-                        .map(|(v, i)| (cosine(&query, v), i))
-                        .collect();
-                    exact.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    let found = |k: usize| {
-                        exact
+                }
+                let mut exact = vec![Vec::new(); RECALL_QUERIES];
+                for i in &allowed {
+                    let v = sample(u64::from(i), dim, clustered);
+                    for (list, query) in exact.iter_mut().zip(&queries) {
+                        list.push((cosine(query, &v), i));
+                    }
+                }
+                let (mut hit10, mut want10, mut hit50, mut want50) = (0u32, 0u32, 0u32, 0u32);
+                for (list, got) in exact.iter_mut().zip(&results) {
+                    list.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    for (k, hit, want) in
+                        [(10, &mut hit10, &mut want10), (50, &mut hit50, &mut want50)]
+                    {
+                        *want += u32::try_from(list.len().min(k)).unwrap();
+                        let found = list
                             .iter()
                             .take(k)
                             .filter(|(_, s)| got.iter().take(k).any(|(g, _)| g.0 == *s))
-                            .count()
-                    };
-                    hit10 += found(10);
-                    hit50 += found(50);
-                    truth_runs += 1;
+                            .count();
+                        *hit += u32::try_from(found).unwrap();
+                    }
                 }
                 times.sort();
                 let pct = |p: usize| {
@@ -1187,11 +1265,12 @@ mod exact_path_measurement {
                         .map_or(0.0, |d| d.as_secs_f64() * 1e3)
                 };
                 println!(
-                    "dim={dim} n={n} p50={:.2}ms p99={:.2}ms recall@10={:.4} recall@50={:.4}",
+                    "dim={dim} n={n} {kind} zulässig={:.1}% p50={:.2}ms p99={:.2}ms recall@10={:.4} recall@50={:.4}",
+                    100.0 / f64::from(stride),
                     pct(50),
                     pct(99),
-                    hit10 as f64 / (truth_runs * 10) as f64,
-                    hit50 as f64 / (truth_runs * 50) as f64,
+                    f64::from(hit10) / f64::from(want10),
+                    f64::from(hit50) / f64::from(want50),
                 );
             }
         }

@@ -710,7 +710,11 @@ impl CompactionEngine {
         let raw_overhead = crate::util::saturating_f64_to_u64(total_file_size as f64 * 1.5);
         let min_stream_buffer = (candidates.len() as u64) * 4096 * 4;
 
-        raw_overhead + min_stream_buffer
+        // Bloom-Hash-Paare des Ausgabe-Builders: 16 B je Schlüssel, ein Eintrag belegt
+        // in der Datei mindestens 23 B.
+        let bloom_pairs = total_file_size / 23 * 16;
+
+        raw_overhead + min_stream_buffer + bloom_pairs
     }
 
     /// Performs a multi-way merge of input SSTables into a single output SSTable.

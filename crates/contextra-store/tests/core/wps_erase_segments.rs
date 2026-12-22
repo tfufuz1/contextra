@@ -262,7 +262,8 @@ async fn erase_document_purges_vector_and_text_segments() {
 use contextra_ports::vfs::{Vfs, VfsFile, VfsOpenOptions};
 use contextra_store::{RealFs, StoreEnv, StoreIo};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 /// Fehlerstelle im G3-Neuschreiben (fail-stop, danach Crash per `drop` ohne `close`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -281,6 +282,8 @@ enum SegFault {
     PurgeFlushBeforeManifest = 5,
     /// Q2: Manifest des Purge-Flushs ist durabel, das folgende `sync_dir` scheitert.
     PurgeFlushBeforeSyncDir = 6,
+    /// Die Quarantäne-Entsorgung in `seal` entfernt die Datei, `sync_dir` scheitert.
+    QuarantineSyncDir = 7,
 }
 
 /// Segment eines normalen bzw. Purge-Flushs (kein G3-Ersatz).
@@ -311,6 +314,9 @@ struct SegFaultVfs {
     unlinked: AtomicBool,
     /// Die Fehlerstelle wurde erreicht.
     hit: Arc<AtomicBool>,
+    /// Gelesene Segmentdateien und Zahl der geschriebenen Ersatzdateien.
+    reads: Mutex<Vec<PathBuf>>,
+    rewrites: AtomicUsize,
 }
 
 impl SegFaultVfs {
@@ -395,6 +401,9 @@ impl Vfs for SharedVfs {
         Ok(file)
     }
     fn read(&self, path: &Path) -> contextra_types::Result<Vec<u8>> {
+        if path.extension().is_some_and(|e| e == "csg") {
+            self.vfs.reads.lock().unwrap().push(path.to_path_buf());
+        }
         self.vfs.inner.read(path)
     }
     fn write_atomic(&self, path: &Path, data: &[u8]) -> contextra_types::Result<()> {
@@ -411,6 +420,7 @@ impl Vfs for SharedVfs {
             }
         }
         if is_rewrite(path) {
+            self.vfs.rewrites.fetch_add(1, Ordering::SeqCst);
             self.vfs.rewrite_seen.store(true, Ordering::SeqCst);
             if self.vfs.fault() == SegFault::NoSpaceOnRewrite as u8 {
                 self.vfs.hit.store(true, Ordering::SeqCst);
@@ -454,6 +464,12 @@ impl Vfs for SharedVfs {
         self.vfs.inner.list_dir(path)
     }
     fn sync_dir(&self, path: &Path) -> contextra_types::Result<()> {
+        if self.vfs.fault() == SegFault::QuarantineSyncDir as u8
+            && path.ends_with("wal.quarantine")
+            && !self.vfs.hit.swap(true, Ordering::SeqCst)
+        {
+            return Err(injected(std::io::ErrorKind::Other, "sync_dir quarantine"));
+        }
         if self.vfs.after_rewrite(SegFault::PurgeFlushBeforeSyncDir) {
             self.vfs.hit.store(true, Ordering::SeqCst);
             return Err(injected(
@@ -1166,4 +1182,187 @@ async fn purge_flush_crash_after_segments_before_manifest() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn purge_flush_crash_after_manifest_before_sync_dir() {
     run_purge_flush_crash_case(SegFault::PurgeFlushBeforeSyncDir).await;
+}
+
+// ---------------------------------------------------------------------------
+// F-04: Sammelauftrag und Quarantäne.
+// ---------------------------------------------------------------------------
+
+fn slots_scope(id: ErasureId, slots: std::ops::Range<u32>) -> (EraseRequest, ResolvedScope) {
+    let (req, base) = victim_scope(id);
+    let keys = slots
+        .map(|s| {
+            let key = contextra_store::record::record_key(
+                TenantId::SYSTEM,
+                CatalogColId(1),
+                GenerationId(0),
+                ChunkSlot(s),
+            );
+            (KeyPattern::Exact(key.to_vec()), Verdict::In)
+        })
+        .collect();
+    let scope = ResolvedScope::new(
+        id,
+        TargetKind::Document,
+        &req.target,
+        KeyScope::new(keys).unwrap(),
+        vec![],
+        0,
+    );
+    drop(base);
+    (req, scope)
+}
+
+fn shared_config(dir: &Path, shared: &Arc<SharedVfs>) -> LsmConfig {
+    LsmConfig {
+        path: dir.to_path_buf(),
+        env: StoreEnv::with_io(StoreIo::new(Arc::clone(shared) as Arc<dyn Vfs>)),
+        ..Default::default()
+    }
+}
+
+fn shared_vfs() -> Arc<SharedVfs> {
+    Arc::new(SharedVfs {
+        vfs: SegFaultVfs::default(),
+        manifest_fail: Arc::default(),
+    })
+}
+
+fn witnesses_clean(
+    store: &LsmStorage,
+    scope: &ResolvedScope,
+) -> Vec<contextra_ports::scanner::LayerWitness> {
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    let clock = SystemClock::new();
+    store
+        .erasure_kernel()
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            let w = s
+                .scan(&ctx, scope, ScanTechnique::Structural, &clock)
+                .unwrap();
+            assert_eq!(w.remaining(), 0, "Rest in {}", w.layer());
+            w
+        })
+        .collect()
+}
+
+/// Ein Auftrag über 1.100 Schlüssel schreibt jedes betroffene Segment genau einmal neu und
+/// liest unbetroffene Segmente gar nicht erst.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_1100_keys_rewrites_each_affected_segment_once() {
+    let dir = tempdir().unwrap();
+    let shared = shared_vfs();
+    let store = LsmStorage::open_with_applier(
+        shared_config(dir.path(), &shared),
+        Arc::new(DeltaApplier::default()),
+    )
+    .await
+    .unwrap();
+    setup(&store).await;
+    put_chunks(&store, 0, 1200).await;
+    store.force_flush().await.unwrap();
+    let first = csg_files(dir.path());
+    put_chunks(&store, 1200, 100).await;
+    store.force_flush().await.unwrap();
+    let unaffected: Vec<String> = csg_files(dir.path())
+        .into_keys()
+        .filter(|f| !first.contains_key(f) && !f.starts_with("vis-"))
+        .collect();
+    assert_eq!(unaffected.len(), 2, "{unaffected:?}");
+
+    let kernel = store.erasure_kernel();
+    let id = ErasureId([0x21; 16]);
+    let (req, scope) = slots_scope(id, 0..1100);
+    kernel.accept(&req, &scope).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+    shared.vfs.reads.lock().unwrap().clear();
+    try_purge(&store, id).await.unwrap();
+
+    assert_eq!(shared.vfs.rewrites.load(Ordering::SeqCst), 2);
+    let reads = shared.vfs.reads.lock().unwrap().clone();
+    assert!(
+        reads
+            .iter()
+            .all(|p| !unaffected.iter().any(|f| p.ends_with(f))),
+        "unbetroffene Segmente gelesen: {reads:?}"
+    );
+    let witnesses = witnesses_clean(&store, &scope);
+    assert!(kernel.seal(id, &witnesses).await.unwrap().guarantee.purged);
+    // Zweiter Purge-Lauf wäre unzulässig; die Dateien bleiben bei genau zwei Neuschreibungen.
+    assert_eq!(shared.vfs.rewrites.load(Ordering::SeqCst), 2);
+    drop(kernel);
+    store.close().await.unwrap();
+}
+
+/// Ein `Purged`-Auftrag hängt nicht an der Quarantänefrist: Nicht prüfbare Dateien und
+/// Segmente mit Resten werden entsorgt, nachweislich unbetroffene bleiben. Ein
+/// `sync_dir`-Fehler versiegelt nicht; nach Absturz gelingt der nächste Lauf.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seal_disposes_quarantine_files_that_may_hold_erased_data() {
+    let dir = tempdir().unwrap();
+    let shared = shared_vfs();
+    let cfg = shared_config(dir.path(), &shared);
+    let store = LsmStorage::open_with_applier(cfg.clone(), Arc::new(DeltaApplier::default()))
+        .await
+        .unwrap();
+    setup(&store).await;
+    put_chunks(&store, 0, VICTIM).await;
+    put_canary(&store).await;
+    store.force_flush().await.unwrap();
+    let with_victim = csg_files(dir.path());
+    put_chunks(&store, VICTIM + 1, 10).await;
+    store.force_flush().await.unwrap();
+    let residue = with_victim.keys().find(|f| f.starts_with("vec-")).unwrap();
+    let clean = csg_files(dir.path())
+        .into_keys()
+        .find(|f| f.starts_with("vec-") && !with_victim.contains_key(f))
+        .unwrap();
+
+    let orphan = dir.path().join("orphan");
+    std::fs::create_dir_all(&orphan).unwrap();
+    let residue_copy = orphan.join(format!("g00000000000000000001-{residue}"));
+    let clean_copy = orphan.join(format!("g00000000000000000001-{clean}"));
+    std::fs::copy(dir.path().join(residue), &residue_copy).unwrap();
+    std::fs::copy(dir.path().join(&clean), &clean_copy).unwrap();
+    let mut opaque = Vec::new();
+    for sub in ["wal.quarantine", "quarantine"] {
+        std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+        let file = dir.path().join(sub).join("rest.bin");
+        std::fs::write(&file, CANARY).unwrap();
+        opaque.push(file);
+    }
+
+    let kernel = store.erasure_kernel();
+    let id = ErasureId([0x22; 16]);
+    let (req, scope) = victim_scope(id);
+    kernel.accept(&req, &scope).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+    try_purge(&store, id).await.unwrap();
+    let witnesses = witnesses_clean(&store, &scope);
+
+    shared.vfs.arm(SegFault::QuarantineSyncDir);
+    let err = kernel.seal(id, &witnesses).await.unwrap_err();
+    assert!(matches!(err, ErasureError::Io(_)), "{err:?}");
+    assert!(shared.vfs.hit.load(Ordering::SeqCst));
+    // Crash: drop ohne close.
+    drop(kernel);
+    drop(store);
+    shared.vfs.arm(SegFault::Off);
+
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(DeltaApplier::default()))
+        .await
+        .unwrap();
+    let kernel = store.erasure_kernel();
+    try_purge(&store, id).await.unwrap();
+    let witnesses = witnesses_clean(&store, &scope);
+    let seal = kernel.seal(id, &witnesses).await.unwrap();
+    assert!(seal.guarantee.purged);
+    assert!(!residue_copy.exists(), "Segment mit Rest muss weg sein");
+    assert!(opaque.iter().all(|f| !f.exists()), "{opaque:?}");
+    assert!(clean_copy.exists(), "unbetroffenes Segment bleibt");
+    drop(kernel);
+    store.close().await.unwrap();
+    assert!(files_containing(dir.path(), CANARY.as_bytes()).is_empty());
 }

@@ -866,3 +866,44 @@ fn test_adaptive_search_rejects_invalid_policy() {
         .err();
     assert!(matches!(err, Some(VectorError::InvalidInput(_))), "{err:?}");
 }
+
+/// F-08: Auf den oberen Ebenen fasst die Arena nur `m` Nachbarn. Eine volle Liste muss beim
+/// Rückverweis neu ausgewählt werden; bloßes Anhängen verlöre den neuen Knoten still.
+#[test]
+fn upper_layer_backlink_survives_full_neighbor_list() {
+    let m = 2;
+    let index = HnswIndex::try_new(HnswConfig {
+        dimension: 2,
+        m,
+        ef_construction: 16,
+        distance_metric: DistanceMetric::Euclidean,
+        ..HnswConfig::default()
+    })
+    .unwrap();
+    // Zwei weit entfernte Nachbarn füllen die Liste des Ursprungs auf Ebene 1.
+    let points = [[0.0f32, 0.0], [10.0, 0.0], [-10.0, 0.0], [0.0, 1.0]];
+    for (i, p) in points.iter().enumerate() {
+        let mut ctx = super::batch::BatchContext::new(&index.inner);
+        let prepared = index
+            .inner
+            .compute_insert_with_layer_override(
+                ChunkSlot(i as u32),
+                p,
+                0,
+                &mut [],
+                &mut ctx,
+                Some(1),
+            )
+            .unwrap();
+        index
+            .inner
+            .apply_prepared_batch_deterministic(vec![prepared], 1)
+            .unwrap();
+    }
+    let adjacency = index.debug_adjacency_snapshot(m);
+    assert!(
+        adjacency[0][1].contains(&3),
+        "nächster Nachbar fehlt auf Ebene 1: {:?}",
+        adjacency[0][1]
+    );
+}

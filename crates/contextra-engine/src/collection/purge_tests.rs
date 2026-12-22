@@ -100,3 +100,222 @@ async fn older_generations_liest_jede_seite_einmal() {
     let (_, recs) = only_a.into_iter().next().unwrap();
     assert_eq!(recs.keys.len(), 150);
 }
+
+fn key(s: &str) -> DocKey {
+    DocKey::try_new(s.as_bytes().to_vec()).unwrap()
+}
+
+async fn fuelle(col: &CollectionHandle, name: &CollectionName, docs: usize, chunks: u32) {
+    for i in 0..docs {
+        col.insert(write(name, &format!("doc{i}"), chunks))
+            .await
+            .unwrap();
+    }
+}
+
+async fn reopen(dir: &tempfile::TempDir, name: &CollectionName) -> (Engine, CollectionHandle) {
+    let engine = Engine::open(EngineConfig::new(LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    }))
+    .await
+    .unwrap();
+    let col = engine.collection(TenantId::SYSTEM, name).await.unwrap();
+    (engine, col)
+}
+
+/// F-04: 100 Dokumente sind genau ein Auftrag; Duplikate zählen einmal, ein unbekanntes
+/// Dokument bricht nichts ab, und auf der Platte bleibt nichts zurück.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_batch_ist_ein_auftrag_ohne_reste() {
+    let (dir, _engine, col, name) = open().await;
+    fuelle(&col, &name, 100, 3).await;
+    col.insert(write(&name, "bleibt", 1)).await.unwrap();
+    let mut keys: Vec<DocKey> = (0..100).map(|i| key(&format!("doc{i}"))).collect();
+    keys.push(key("gibt-es-nicht"));
+    keys.push(key("doc7"));
+
+    let (items, marks) = col
+        .erase_batch_with_marks(keys.clone(), AwaitLevel::Purged)
+        .await
+        .unwrap();
+
+    assert_eq!(items.len(), 101, "Duplikat zählt einmal");
+    for item in &items {
+        if item.doc_key == key("gibt-es-nicht") {
+            assert!(matches!(item.outcome, Err(ContextraError::NotFound(_))));
+        } else {
+            let outcome = item.outcome.as_ref().unwrap();
+            assert_eq!(outcome.stage, EraseStage::Purged);
+            assert_eq!(outcome.affected_slots, 3);
+        }
+    }
+    assert_eq!(
+        col.purge_jobs.load(Ordering::Relaxed),
+        1,
+        "genau ein Auftrag"
+    );
+    assert_eq!(marks.len(), 300);
+    let (_, _, occurrences) = marks.scan_dir(dir.path()).unwrap();
+    assert_eq!(occurrences, 0, "Reste nach Purge");
+    let again = col.erase_batch(keys, AwaitLevel::Purged).await.unwrap();
+    assert!(again
+        .iter()
+        .all(|i| matches!(i.outcome, Err(ContextraError::NotFound(_)))));
+}
+
+/// Mehr Operationen als in einen Retire-Commit passen: mehrere Commits, ein Auftrag.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_batch_ueber_mehrere_commits() {
+    let (dir, _engine, col, name) = open().await;
+    fuelle(&col, &name, 3, 2_000).await;
+    let keys: Vec<DocKey> = (0..3).map(|i| key(&format!("doc{i}"))).collect();
+    let (items, marks) = col
+        .erase_batch_with_marks(keys, AwaitLevel::Purged)
+        .await
+        .unwrap();
+    assert!(items.iter().all(|i| i.outcome.is_ok()));
+    assert_eq!(col.purge_jobs.load(Ordering::Relaxed), 1);
+    let (_, _, occurrences) = marks.scan_dir(dir.path()).unwrap();
+    assert_eq!(occurrences, 0);
+}
+
+/// Abbruch nach dem Retire bzw. mit offenem, schon sperrendem Löschauftrag: Nach dem
+/// Neustart setzt derselbe Aufruf den Vorgang fort.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_batch_ist_nach_abbruch_wiederaufnehmbar() {
+    for offener_auftrag in [false, true] {
+        let (dir, engine, col, name) = open().await;
+        fuelle(&col, &name, 4, 3).await;
+        let keys: Vec<DocKey> = (0..4).map(|i| key(&format!("doc{i}"))).collect();
+        let marks = {
+            let mut marks = ErasureMarks::default();
+            for k in &keys {
+                marks.extend(col.erasure_marks(Some(k)).await.unwrap());
+            }
+            marks
+        };
+        col.erase_batch(keys.clone(), AwaitLevel::Gated)
+            .await
+            .unwrap();
+        if offener_auftrag {
+            accept_without_purge(&col, &keys).await;
+        }
+        engine.close().await.unwrap();
+
+        let (_engine, col) = reopen(&dir, &name).await;
+        let items = col.erase_batch(keys, AwaitLevel::Purged).await.unwrap();
+        for item in &items {
+            assert_eq!(
+                item.outcome.as_ref().unwrap().stage,
+                EraseStage::Purged,
+                "offener_auftrag={offener_auftrag}"
+            );
+        }
+        let (_, _, occurrences) = marks.scan_dir(dir.path()).unwrap();
+        assert_eq!(occurrences, 0, "offener_auftrag={offener_auftrag}");
+    }
+}
+
+/// Legt einen Löschauftrag an und veröffentlicht seine Sperre, ohne zu löschen.
+async fn accept_without_purge(col: &CollectionHandle, keys: &[DocKey]) {
+    use contextra_ports::erasure::{EraseRequest, KeyScope, ResolvedScope, Verdict};
+    let mut records = BTreeSet::new();
+    for k in keys {
+        records.extend(col.current_records(k).await.unwrap().keys);
+    }
+    let target = contextra_types::EraseTarget::Document {
+        tenant: col.tenant,
+        collection: col.name.as_str().to_string(),
+        key: "abbruch".to_string(),
+    };
+    let patterns = crate::erasure::kernel::scope_patterns(&records, []);
+    let id = crate::erasure::kernel::erasure_id(col.tenant, 0, &patterns);
+    let rules = patterns.into_iter().map(|p| (p, Verdict::In)).collect();
+    let scope = ResolvedScope::new(
+        id,
+        contextra_types::TargetKind::Document,
+        &target,
+        KeyScope::new(rules).unwrap(),
+        vec![],
+        0,
+    );
+    let request = EraseRequest {
+        id,
+        target,
+        reason: contextra_types::ErasureReason::UserRequest,
+        policy: contextra_types::ErasurePolicy::default(),
+    };
+    let kernel = col.storage.erasure_kernel();
+    kernel.accept(&request, &scope).await.unwrap();
+    kernel.publish_gate(id).await.unwrap();
+}
+
+/// Ein nebenläufiges `upsert` fällt nie in den Löschvorgang: Es ist danach entweder
+/// vollständig da oder wurde vorher samt Altstand gelöscht.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn erase_batch_und_upsert_auf_dasselbe_dokument() {
+    let (_dir, _engine, col, name) = open().await;
+    for round in 0..20 {
+        col.upsert(write(&name, "umstritten", 2)).await.unwrap();
+        let eraser = col.clone();
+        let erase = tokio::spawn(async move {
+            eraser
+                .erase_batch(vec![key("umstritten")], AwaitLevel::Purged)
+                .await
+        });
+        let mut neu = write(&name, "umstritten", 3);
+        neu.chunks[0].text = format!("neu {round}");
+        col.upsert(neu).await.unwrap();
+        let items = erase.await.unwrap().unwrap();
+        assert!(items[0].outcome.is_ok(), "{:?}", items[0].outcome);
+        match col
+            .get(
+                &key("umstritten"),
+                &crate::Principal::for_tenant(col.tenant()),
+                crate::ScopeOpts::default(),
+            )
+            .await
+        {
+            Ok(doc) => assert_eq!(doc.chunks.len(), 3),
+            Err(e) => assert!(matches!(e, ContextraError::NotFound(_)), "{e:?}"),
+        }
+    }
+}
+
+/// `purge_retired` bündelt ebenfalls.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn purge_retired_ist_ein_auftrag() {
+    let (_dir, _engine, col, name) = open().await;
+    fuelle(&col, &name, 10, 2).await;
+    for i in 0..10 {
+        col.delete(&key(&format!("doc{i}")), ExpectedVersion::Any)
+            .await
+            .unwrap();
+    }
+    let outcome = col.purge_retired().await.unwrap();
+    assert_eq!(outcome.affected_slots, 20);
+    assert_eq!(col.purge_jobs.load(Ordering::Relaxed), 1);
+}
+
+/// Messlauf F-04: 100 Dokumente mit zusammen 30.000 Chunks in einem Stapel.
+/// Aufruf: `cargo test --release -p contextra-engine --lib messlauf_erase_batch -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "Messlauf, nur im Release-Build aussagekräftig"]
+async fn messlauf_erase_batch_100_dokumente_30k_chunks() {
+    let (dir, _engine, col, name) = open().await;
+    fuelle(&col, &name, 100, 300).await;
+    let keys: Vec<DocKey> = (0..100).map(|i| key(&format!("doc{i}"))).collect();
+    let start = std::time::Instant::now();
+    let (items, marks) = col
+        .erase_batch_with_marks(keys, AwaitLevel::Purged)
+        .await
+        .unwrap();
+    let dauer = start.elapsed();
+    assert!(items.iter().all(|i| i.outcome.is_ok()));
+    let (_, _, occurrences) = marks.scan_dir(dir.path()).unwrap();
+    println!(
+        "erase_batch 100 Dokumente / 30000 Chunks: {dauer:?}, Aufträge={}, Reste={occurrences}",
+        col.purge_jobs.load(Ordering::Relaxed)
+    );
+}

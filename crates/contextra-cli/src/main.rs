@@ -118,6 +118,12 @@ fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliEr
             println!("{out}");
             Ok(())
         }
+        Command::Erase(args) => {
+            let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
+            let (out, code) = build_runtime()?.block_on(commands::erase(&dir, args, env))?;
+            println!("{out}");
+            finding_exit(code, "erase nicht vollständig (siehe Ausgabe)")
+        }
         Command::VerifyErased(args) => {
             let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
             let (out, code) = commands::verify_erased(&dir, args)?;

@@ -1152,12 +1152,6 @@ impl CollectionHandle {
             })
     }
 
-    /// Sicht der Collection; fehlt sie noch, entsteht die leere Sicht der Generation 0.
-    #[cfg_attr(not(test), allow(dead_code))]
-    fn scope_view(&self) -> Arc<crate::apply::views::CollectionView> {
-        self.scope_view_slot().current()
-    }
-
     /// Scope nur über die Slots eines Dokuments (`get`, `explain`).
     pub(crate) fn build_points_scope(
         &self,

@@ -295,8 +295,8 @@ pub struct StoreErasureKernel {
     sealed_flags_cache: Arc<parking_lot::RwLock<BTreeMap<ErasureId, Arc<AtomicBool>>>>,
     global_collapse: Arc<parking_lot::RwLock<Arc<CollapseMap>>>,
     erasure_log_key: [u8; 32],
-    /// Monotoner Erstzeitpunkt je Quarantäne-Datei, nur im RAM. Nach einem Neustart beginnt die
-    /// Aufbewahrungsfrist neu (konservativ: nie früher löschen als zugesagt; B-55c).
+    /// Monotone Zeit der letzten Sichtung je Quarantäne-Datei; das Alter selbst liegt
+    /// dauerhaft in [`quarantine::LEDGER_FILE`].
     quarantine_first_seen: parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
 }
 
@@ -1948,6 +1948,10 @@ fn discard_quarantine_in_io(
     Ok(removed)
 }
 
+/// Entfernt abgelaufene Quarantäne-Dateien und liefert die übrigen (`D-91`).
+///
+/// Fällig ist eine Datei, sobald ihr dauerhaft fortgeschriebenes Alter die Frist erreicht,
+/// gemessen an monotoner Laufzeit oder Wanduhr-Differenz, was größer ist.
 fn scan_and_prune_quarantine(
     io: &crate::io_seam::StoreIo,
     data_dir: &Path,
@@ -1955,12 +1959,15 @@ fn scan_and_prune_quarantine(
     clock: &dyn contextra_ports::Clock,
     seen_map: &parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
 ) -> Result<Vec<PathBuf>, ErasureError> {
-    // D-188: monotone Zeit; Sprünge der Wanduhr verkürzen oder verlängern die Frist nicht.
-    let now_ns = clock.monotonic_nanos();
+    let mono_now = clock.monotonic_nanos();
+    let wall_now = clock.now_unix_nanos();
     let retention_ns = u64::try_from(retention.as_nanos()).unwrap_or(u64::MAX);
     let mut blockers = Vec::new();
+    let mut expired = Vec::new();
     let mut seen = seen_map.lock();
     let vfs = io.vfs();
+    let previous = quarantine::load_ledger(vfs.as_ref(), data_dir)?;
+    let mut ledger = quarantine::Ledger::new();
 
     for sub in quarantine::QUARANTINE_DIRS {
         let dir = data_dir.join(sub);
@@ -1974,32 +1981,68 @@ fn scan_and_prune_quarantine(
             }
             Err(e) => return Err(ErasureError::Io(e.to_string())),
         };
-        let mut removed_any = false;
         for name in names {
             if sub == "orphan" && name == ".open_gen" {
                 continue;
             }
             let path = dir.join(&name);
-            let observed_since = *seen.entry(path.clone()).or_insert(now_ns);
-            if now_ns.saturating_sub(observed_since) >= retention_ns {
-                match vfs.remove_file(&path) {
-                    Ok(()) | Err(contextra_types::ContextraError::NotFound(_)) => {}
-                    Err(contextra_types::ContextraError::Io(e))
-                        if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(ErasureError::Io(e.to_string())),
-                }
-                seen.remove(&path);
-                removed_any = true;
+            let len = vfs
+                .len(&path)
+                .map_err(|e| ErasureError::Io(e.to_string()))?;
+            let key = format!("{sub}/{name}");
+            let mono_delta = seen
+                .insert(path.clone(), mono_now)
+                .map_or(0, |last| mono_now.saturating_sub(last));
+            let mut sighting = previous
+                .as_ref()
+                .and_then(|l| l.get(&key))
+                .filter(|s| s.len == len)
+                .copied()
+                .unwrap_or(quarantine::Sighting {
+                    age_ns: 0,
+                    last_wall_ns: wall_now,
+                    len,
+                });
+            let by_wall_only = wall_now.saturating_sub(sighting.last_wall_ns) > mono_delta;
+            sighting.advance(wall_now, mono_delta);
+            ledger.insert(key, sighting);
+            if sighting.age_ns >= retention_ns {
+                expired.push((path, by_wall_only));
             } else {
                 blockers.push(path);
             }
         }
-        // F-01: Entfernungen erst nach bestätigtem `sync_dir` als dauerhaft behandeln.
-        if removed_any {
-            vfs.sync_dir(&dir).map_err(|e| {
-                ErasureError::Io(format!("sync_dir nach Quarantäne-Bereinigung: {e}"))
-            })?;
+    }
+
+    // Erst das Alter dauerhaft festhalten, dann löschen: Ein Absturz dazwischen verliert nichts.
+    if (previous.is_some() || !ledger.is_empty()) && previous.as_ref() != Some(&ledger) {
+        quarantine::store_ledger(vfs.as_ref(), data_dir, &ledger)?;
+    }
+
+    let mut touched = std::collections::BTreeSet::new();
+    for (path, by_wall_only) in expired {
+        if by_wall_only {
+            tracing::warn!(
+                path = %path.display(),
+                "Quarantäne-Frist nach Wanduhr abgelaufen; ein Uhrensprung nach vorn \
+                 löscht die Analysekopie früher"
+            );
         }
+        match vfs.remove_file(&path) {
+            Ok(()) | Err(contextra_types::ContextraError::NotFound(_)) => {}
+            Err(contextra_types::ContextraError::Io(e))
+                if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(ErasureError::Io(e.to_string())),
+        }
+        seen.remove(&path);
+        if let Some(dir) = path.parent() {
+            touched.insert(dir.to_path_buf());
+        }
+    }
+    // F-01: Entfernungen erst nach bestätigtem `sync_dir` als dauerhaft behandeln.
+    for dir in touched {
+        vfs.sync_dir(&dir)
+            .map_err(|e| ErasureError::Io(format!("sync_dir nach Quarantäne-Bereinigung: {e}")))?;
     }
     Ok(blockers)
 }
@@ -2009,34 +2052,152 @@ mod quarantine_restart_tests {
     use super::*;
     use contextra_testkit::ManualClock;
 
-    /// B-55c: Der Erstzeitpunkt liegt nur im RAM. Nach einem Neustart beginnt die
-    /// Aufbewahrungsfrist bewusst neu (konservativ: nie früher löschen als zugesagt).
+    /// Die Frist überlebt den Neustart (Zeitdatei): 90 s vorher plus 20 s nachher reichen.
+    /// Früher begann sie neu, womit häufige Neustarts die Löschung beliebig verschoben.
     #[cfg_attr(miri, ignore = "requires OS fsync")]
     #[test]
-    fn neustart_setzt_quarantaene_frist_neu() {
-        let dir = tempfile::tempdir().unwrap();
-        let q = dir.path().join("quarantine");
-        std::fs::create_dir_all(&q).unwrap();
-        let f = q.join("seg-1.quar");
-        std::fs::write(&f, b"x").unwrap();
-        let io = crate::io_seam::StoreEnv::system().io;
+    fn neustart_erhaelt_quarantaene_frist() {
+        let (dir, f, io) = quarantine_fixture();
         let retention = std::time::Duration::from_secs(100);
         let clock = ManualClock::new(1_000_000_000_000);
 
         let seen = parking_lot::Mutex::new(BTreeMap::new());
         scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
         clock.advance(std::time::Duration::from_secs(90));
-        // „Neustart“: leere Map. Frist läuft ab jetzt neu, obwohl 90 s vergangen sind.
         let seen = parking_lot::Mutex::new(BTreeMap::new());
-        clock.advance(std::time::Duration::from_secs(50));
         scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
-        assert!(
-            f.exists(),
-            "Datei darf nach Neustart nicht vor Fristende fallen"
-        );
-        clock.advance(std::time::Duration::from_secs(100));
+        assert!(f.exists(), "vor Fristende darf nichts fallen");
+        clock.advance(std::time::Duration::from_secs(20));
+        let seen = parking_lot::Mutex::new(BTreeMap::new());
         scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+        assert!(!f.exists(), "Neustart darf die Frist nicht verlängern");
+    }
+
+    fn quarantine_fixture() -> (tempfile::TempDir, PathBuf, crate::io_seam::StoreIo) {
+        let dir = tempfile::tempdir().unwrap();
+        let q = dir.path().join("quarantine");
+        std::fs::create_dir_all(&q).unwrap();
+        let f = q.join("seg-1.quar");
+        std::fs::write(&f, b"x").unwrap();
+        (dir, f, crate::io_seam::StoreEnv::system().io)
+    }
+
+    /// Ein Lauf eines frischen Prozesses (leere Map, monotone Uhr ab 0).
+    fn run_process(io: &crate::io_seam::StoreIo, dir: &Path, wall: u64) -> usize {
+        let clock = SprungUhr {
+            wall: wall.into(),
+            mono: 0.into(),
+        };
+        let seen = parking_lot::Mutex::new(BTreeMap::new());
+        scan_and_prune_quarantine(io, dir, std::time::Duration::from_nanos(100), &clock, &seen)
+            .unwrap()
+            .len()
+    }
+
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[test]
+    fn zehn_neustarts_verlaengern_die_frist_nicht() {
+        let (dir, f, io) = quarantine_fixture();
+        for n in 0..10u64 {
+            assert_eq!(run_process(&io, dir.path(), 1_000 + n * 11), 1, "Lauf {n}");
+        }
+        assert_eq!(run_process(&io, dir.path(), 1_000 + 10 * 11), 0);
         assert!(!f.exists());
+    }
+
+    /// Rückwärts gestellte Wanduhr: das aufgelaufene Alter bleibt, weiter zählt es sofort.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[test]
+    fn wanduhr_ruecksprung_verlaengert_die_frist_nicht() {
+        let (dir, f, io) = quarantine_fixture();
+        run_process(&io, dir.path(), 1_000_000);
+        run_process(&io, dir.path(), 1_000_060);
+        assert_eq!(run_process(&io, dir.path(), 500), 1);
+        assert_eq!(run_process(&io, dir.path(), 540), 0, "60 + 40 = Frist");
+        assert!(!f.exists());
+    }
+
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[test]
+    fn fehlende_oder_defekte_zeitdatei_startet_neu() {
+        let (dir, f, io) = quarantine_fixture();
+        let ledger = dir.path().join(quarantine::LEDGER_FILE);
+        run_process(&io, dir.path(), 1_000);
+        std::fs::remove_file(&ledger).unwrap();
+        assert_eq!(run_process(&io, dir.path(), 2_000), 1);
+        let valid = std::fs::read(&ledger).unwrap();
+        // Defekt: abgeschnitten (Absturz eines nicht atomaren Schreibers) und Müll.
+        for broken in [valid[..valid.len() / 2].to_vec(), b"muell".to_vec()] {
+            std::fs::write(&ledger, broken).unwrap();
+            assert_eq!(run_process(&io, dir.path(), 3_000), 1);
+            assert!(f.exists(), "defekte Zeitdatei darf nicht früher löschen");
+        }
+        assert_eq!(run_process(&io, dir.path(), 3_100), 0);
+    }
+
+    /// Absturz beim Schreiben der Zeitdatei: fail-closed, danach gilt ein vollständiger Stand.
+    #[cfg(feature = "fault-injection")]
+    #[test]
+    fn absturz_beim_schreiben_der_zeitdatei() {
+        use contextra_ports::Vfs;
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+
+        let vfs = CrashVfs::new(CrashSeed(91));
+        let data_dir = Path::new("/store");
+        vfs.create_dir_all(&data_dir.join("quarantine")).unwrap();
+        vfs.sync_dir(Path::new("/")).unwrap();
+        vfs.write_atomic(&data_dir.join("quarantine/seg-1.quar"), b"pii")
+            .unwrap();
+        let io = crate::io_seam::StoreIo::new(Arc::new(vfs.clone()));
+        assert_eq!(run_process(&io, data_dir, 1_000), 1);
+        vfs.fail_sync(data_dir, 0, ErrKind::Io);
+        let clock = SprungUhr {
+            wall: 1_050.into(),
+            mono: 0.into(),
+        };
+        let seen = parking_lot::Mutex::new(BTreeMap::new());
+        let retention = std::time::Duration::from_nanos(100);
+        let res = scan_and_prune_quarantine(&io, data_dir, retention, &clock, &seen);
+        assert!(matches!(res, Err(ErasureError::Io(_))), "{res:?}");
+        assert_eq!(run_process(&io, data_dir, 1_060), 1);
+        assert_eq!(run_process(&io, data_dir, 1_200), 0);
+    }
+
+    /// Uhr mit frei stellbarer Wanduhr und eigener monotoner Zeit.
+    struct SprungUhr {
+        wall: std::sync::atomic::AtomicU64,
+        mono: std::sync::atomic::AtomicU64,
+    }
+
+    impl contextra_ports::Clock for SprungUhr {
+        fn now_unix_nanos(&self) -> u64 {
+            self.wall.load(Ordering::SeqCst)
+        }
+        fn monotonic_nanos(&self) -> u64 {
+            self.mono.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Ohne Wanduhr-Fortschritt genügt die monotone Laufzeit; ein Sprung nach vorn lässt
+    /// die Frist ablaufen (gemeldet per Log).
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[test]
+    fn quarantaene_frist_monoton_oder_wanduhr() {
+        for (wall, mono) in [(1_000_000, 1_101), (u64::MAX / 2, 1_000)] {
+            let (dir, f, io) = quarantine_fixture();
+            let retention = std::time::Duration::from_nanos(100);
+            let clock = SprungUhr {
+                wall: 1_000_000.into(),
+                mono: 1_000.into(),
+            };
+            let seen = parking_lot::Mutex::new(BTreeMap::new());
+            scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+            assert!(f.exists());
+            clock.wall.store(wall, Ordering::SeqCst);
+            clock.mono.store(mono, Ordering::SeqCst);
+            scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+            assert!(!f.exists(), "wall={wall} mono={mono}");
+        }
     }
 
     /// `B-55c`: Schlägt `sync_dir` nach dem Entfernen abgelaufener Quarantäne-Dateien fehl,

@@ -92,9 +92,15 @@ pub(crate) struct KernelSelection {
     pub u8_cos_backend: &'static str,
 }
 
+// SAFETY (alle Funktionszeigertypen): `unsafe`, weil der Kernel ein CPU-Feature voraussetzt.
+// `KernelTable` wird nur nach Laufzeit-Erkennung dieses Features befüllt.
+
+// SAFETY: siehe oben; der Kernel liest höchstens `min`-Länge aller vier Slices.
 type EuclideanSqF32U8Fn = unsafe fn(&[f32], &[u8], &[f32], &[f32]) -> f32;
+// SAFETY: wie `EuclideanSqF32U8Fn`.
 type CosinePartsF32U8ScaledFn =
     unsafe fn(&[f32], &[u8], &[f32], &[f32]) -> CosineSimilarityPartsF32U8;
+// SAFETY: wie `EuclideanSqF32U8Fn`.
 type CosinePartsU8U8ScaledFn =
     unsafe fn(&[u8], &[u8], &[f32], &[f32]) -> CosineSimilarityPartsF32U8;
 
@@ -102,16 +108,27 @@ type CosinePartsU8U8ScaledFn =
 #[derive(Clone, Copy)]
 pub struct KernelTable {
     pub(crate) selection: KernelSelection,
+    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang (vom Aufrufer geprüft).
     pub cosine_f32: unsafe fn(&[f32], &[f32]) -> f32,
+    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
     pub euclidean_f32: unsafe fn(&[f32], &[f32]) -> f32,
+    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
     pub dot_f32: unsafe fn(&[f32], &[f32]) -> f32,
+    // SAFETY: CPU-Feature erkannt; `b_bytes` hat mindestens `4 * a.len()` Bytes.
     pub cosine_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
+    // SAFETY: CPU-Feature erkannt; `b_bytes` hat mindestens `4 * a.len()` Bytes.
     pub euclidean_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
+    // SAFETY: CPU-Feature erkannt; `b_bytes` hat mindestens `4 * a.len()` Bytes.
     pub dot_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
+    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
     pub dot_u8: unsafe fn(&[u8], &[u8]) -> u32,
+    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
     pub euclidean_sq_u8: unsafe fn(&[u8], &[u8]) -> u32,
+    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
     pub cosine_parts_u8: unsafe fn(&[u8], &[u8]) -> CosineSimilarityPartsU8,
+    // SAFETY: CPU-Feature erkannt; alle fünf Slices gleich lang.
     pub batch_dot_u8_i8_x4: unsafe fn(&[i8], [&[u8]; 4], &mut [i32; 4]),
+    // SAFETY: CPU-Feature erkannt; alle fünf Slices gleich lang.
     pub batch_dot_u8_u8_x4: unsafe fn(&[u8], [&[u8]; 4], &mut [u32; 4]),
     pub euclidean_sq_f32_u8: EuclideanSqF32U8Fn,
     pub cosine_parts_f32_u8_scaled: CosinePartsF32U8ScaledFn,
@@ -145,6 +162,70 @@ impl KernelTable {
         }
     }
 
+    /// Kernel für AVX2+FMA; nur nach Erkennung beider Features aufrufen oder ausführen.
+    #[cfg(target_arch = "x86_64")]
+    fn avx2_table() -> Self {
+        let mut table = Self::scalar();
+        table.selection = KernelSelection {
+            f32_backend: "avx2",
+            f32_bytes_backend: "avx2",
+            u8_dot_backend: "avx2",
+            u8_euc_backend: "avx2",
+            u8_cos_backend: "avx2",
+        };
+        table.cosine_f32 = avx2::cosine_distance_avx2;
+        table.euclidean_f32 = avx2::euclidean_distance_avx2;
+        table.dot_f32 = avx2::dot_product_avx2;
+        table.cosine_f32_bytes = avx2::cosine_distance_f32_bytes_avx2;
+        table.euclidean_f32_bytes = avx2::euclidean_distance_f32_bytes_avx2;
+        table.dot_f32_bytes = avx2::dot_product_f32_bytes_avx2;
+        table.dot_u8 = avx2::dot_product_u8_avx2;
+        table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
+        table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
+        table.batch_dot_u8_i8_x4 = avx2::batch_dot_u8_i8_x4_avx2;
+        table.batch_dot_u8_u8_x4 = avx2::batch_dot_u8_u8_x4_avx2;
+        table.euclidean_sq_f32_u8 = avx2::euclidean_distance_sq_f32_u8_avx2;
+        table.cosine_parts_f32_u8_scaled = avx2::cosine_parts_f32_u8_scaled_avx2;
+        table.cosine_parts_u8_u8_scaled = avx2::cosine_parts_u8_u8_scaled_avx2;
+        table
+    }
+
+    /// Kernel für AVX-512F. Was keine AVX-512-Fassung hat, bleibt auf AVX2, falls `avx2_fma`
+    /// erkannt ist. Reine Zuordnung: Die Erkennung liegt beim Aufrufer.
+    #[cfg(all(target_arch = "x86_64", feature = "simd-avx512"))]
+    fn avx512_table(avx2_fma: bool, bw: bool, vnni: bool) -> Self {
+        let mut table = if avx2_fma {
+            Self::avx2_table()
+        } else {
+            Self::scalar()
+        };
+        table.selection.f32_backend = "avx512";
+        table.selection.f32_bytes_backend = "avx512";
+        table.cosine_f32 = avx512::cosine_distance_avx512;
+        table.euclidean_f32 = avx512::euclidean_distance_avx512;
+        table.dot_f32 = avx512::dot_product_avx512;
+        table.cosine_f32_bytes = avx512::cosine_distance_f32_bytes_avx512;
+        table.euclidean_f32_bytes = avx512::euclidean_distance_f32_bytes_avx512;
+        table.dot_f32_bytes = avx512::dot_product_f32_bytes_avx512;
+        if bw {
+            table.selection.u8_euc_backend = "avx512bw";
+            table.euclidean_sq_u8 = avx512::euclidean_distance_sq_u8_avx512;
+            if vnni {
+                table.selection.u8_dot_backend = "avx512vnni";
+                table.selection.u8_cos_backend = "avx512vnni";
+                table.dot_u8 = avx512::dot_product_u8_avx512vnni;
+                table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512vnni;
+                table.batch_dot_u8_i8_x4 = avx512::batch_dot_u8_i8_x4_avx512vnni;
+            } else {
+                table.selection.u8_dot_backend = "avx512bw";
+                table.selection.u8_cos_backend = "avx512bw";
+                table.dot_u8 = avx512::dot_product_u8_avx512bw;
+                table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512bw;
+            }
+        }
+        table
+    }
+
     pub(crate) fn for_target(target: SimdTarget) -> Result<Self> {
         let resolved = match target {
             SimdTarget::Auto => detect_best_target(),
@@ -158,64 +239,14 @@ impl KernelTable {
             SimdTarget::Avx2
                 if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
             {
-                table.selection = KernelSelection {
-                    f32_backend: "avx2",
-                    f32_bytes_backend: "avx2",
-                    u8_dot_backend: "avx2",
-                    u8_euc_backend: "avx2",
-                    u8_cos_backend: "avx2",
-                };
-                table.cosine_f32 = avx2::cosine_distance_avx2;
-                table.euclidean_f32 = avx2::euclidean_distance_avx2;
-                table.dot_f32 = avx2::dot_product_avx2;
-                table.cosine_f32_bytes = avx2::cosine_distance_f32_bytes_avx2;
-                table.euclidean_f32_bytes = avx2::euclidean_distance_f32_bytes_avx2;
-                table.dot_f32_bytes = avx2::dot_product_f32_bytes_avx2;
-                table.dot_u8 = avx2::dot_product_u8_avx2;
-                table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
-                table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
-                table.batch_dot_u8_i8_x4 = avx2::batch_dot_u8_i8_x4_avx2;
-                table.batch_dot_u8_u8_x4 = avx2::batch_dot_u8_u8_x4_avx2;
-                table.euclidean_sq_f32_u8 = avx2::euclidean_distance_sq_f32_u8_avx2;
-                table.cosine_parts_f32_u8_scaled = avx2::cosine_parts_f32_u8_scaled_avx2;
-                table.cosine_parts_u8_u8_scaled = avx2::cosine_parts_u8_u8_scaled_avx2;
-                Ok(table)
+                Ok(Self::avx2_table())
             }
             #[cfg(all(target_arch = "x86_64", feature = "simd-avx512"))]
-            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => {
-                table.selection.f32_backend = "avx512";
-                table.selection.f32_bytes_backend = "avx512";
-                table.cosine_f32 = avx512::cosine_distance_avx512;
-                table.euclidean_f32 = avx512::euclidean_distance_avx512;
-                table.dot_f32 = avx512::dot_product_avx512;
-                table.cosine_f32_bytes = avx512::cosine_distance_f32_bytes_avx512;
-                table.euclidean_f32_bytes = avx512::euclidean_distance_f32_bytes_avx512;
-                table.dot_f32_bytes = avx512::dot_product_f32_bytes_avx512;
-                if is_x86_feature_detected!("avx512bw") {
-                    table.selection.u8_euc_backend = "avx512bw";
-                    table.euclidean_sq_u8 = avx512::euclidean_distance_sq_u8_avx512;
-                    if is_x86_feature_detected!("avx512vnni") {
-                        table.selection.u8_dot_backend = "avx512vnni";
-                        table.selection.u8_cos_backend = "avx512vnni";
-                        table.dot_u8 = avx512::dot_product_u8_avx512vnni;
-                        table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512vnni;
-                        table.batch_dot_u8_i8_x4 = avx512::batch_dot_u8_i8_x4_avx512vnni;
-                    } else {
-                        table.selection.u8_dot_backend = "avx512bw";
-                        table.selection.u8_cos_backend = "avx512bw";
-                        table.dot_u8 = avx512::dot_product_u8_avx512bw;
-                        table.cosine_parts_u8 = avx512::cosine_similarity_parts_u8_avx512bw;
-                    }
-                } else if is_x86_feature_detected!("avx2") {
-                    table.selection.u8_dot_backend = "avx2";
-                    table.selection.u8_euc_backend = "avx2";
-                    table.selection.u8_cos_backend = "avx2";
-                    table.dot_u8 = avx2::dot_product_u8_avx2;
-                    table.euclidean_sq_u8 = avx2::euclidean_distance_sq_u8_avx2;
-                    table.cosine_parts_u8 = avx2::cosine_similarity_parts_u8_avx2;
-                }
-                Ok(table)
-            }
+            SimdTarget::Avx512 if is_x86_feature_detected!("avx512f") => Ok(Self::avx512_table(
+                is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
+                is_x86_feature_detected!("avx512bw"),
+                is_x86_feature_detected!("avx512vnni"),
+            )),
             #[cfg(target_arch = "aarch64")]
             SimdTarget::Neon if std::arch::is_aarch64_feature_detected!("neon") => {
                 table.selection.f32_backend = "neon";
@@ -228,11 +259,14 @@ impl KernelTable {
                 table.dot_f32_bytes = neon::dot_product_f32_bytes_neon;
                 table.batch_dot_u8_i8_x4 = neon::batch_dot_u8_i8_x4_neon;
                 table.euclidean_sq_f32_u8 = neon::euclidean_distance_sq_f32_u8_neon;
+                table.cosine_parts_f32_u8_scaled = neon::cosine_parts_f32_u8_scaled_neon;
+                table.cosine_parts_u8_u8_scaled = neon::cosine_parts_u8_u8_scaled_neon;
                 if std::arch::is_aarch64_feature_detected!("dotprod") {
                     table.selection.u8_dot_backend = "neon-dotprod";
                     table.selection.u8_euc_backend = "neon-dotprod";
                     table.selection.u8_cos_backend = "neon-dotprod";
                     table.dot_u8 = neon::dot_product_u8_neon_dotprod;
+                    table.batch_dot_u8_u8_x4 = neon::batch_dot_u8_u8_x4_neon_dotprod;
                     table.euclidean_sq_u8 = neon::euclidean_distance_sq_u8_neon_dotprod;
                     table.cosine_parts_u8 = neon::cosine_similarity_parts_u8_neon_dotprod;
                 } else {
@@ -240,6 +274,7 @@ impl KernelTable {
                     table.selection.u8_euc_backend = "neon";
                     table.selection.u8_cos_backend = "neon";
                     table.dot_u8 = neon::dot_product_u8_neon;
+                    table.batch_dot_u8_u8_x4 = neon::batch_dot_u8_u8_x4_neon;
                     table.euclidean_sq_u8 = neon::euclidean_distance_sq_u8_neon;
                     table.cosine_parts_u8 = neon::cosine_similarity_parts_u8_neon;
                 }
@@ -1716,5 +1751,139 @@ mod tests {
                 scalar::dot_product_u8_scalar(&max512, &max512)
             );
         }
+    }
+
+    /// Kein Kernel eines SIMD-Ziels darf auf Skalar stehen: jeder hat eine schnellere Fassung.
+    #[test]
+    fn no_simd_target_falls_back_to_scalar_kernels() {
+        fn slots(t: &KernelTable) -> [(&'static str, *const ()); 14] {
+            macro_rules! s {
+                ($($f:ident),+) => { [$((stringify!($f), t.$f as *const ())),+] };
+            }
+            s!(
+                cosine_f32,
+                euclidean_f32,
+                dot_f32,
+                cosine_f32_bytes,
+                euclidean_f32_bytes,
+                dot_f32_bytes,
+                dot_u8,
+                euclidean_sq_u8,
+                cosine_parts_u8,
+                batch_dot_u8_i8_x4,
+                batch_dot_u8_u8_x4,
+                euclidean_sq_f32_u8,
+                cosine_parts_f32_u8_scaled,
+                cosine_parts_u8_u8_scaled
+            )
+        }
+        let scalar_slots = slots(&KernelTable::scalar());
+        let mut checked = 0;
+        for target in [SimdTarget::Avx2, SimdTarget::Avx512, SimdTarget::Neon] {
+            // Nicht unterstützte Ziele liefern einen Fehler und haben keine Tabelle.
+            let Ok(table) = KernelTable::for_target(target) else {
+                continue;
+            };
+            checked += 1;
+            for ((name, got), (_, scalar)) in slots(&table).iter().zip(scalar_slots.iter()) {
+                assert_ne!(got, scalar, "{target:?}: {name} fällt auf Skalar zurück");
+            }
+        }
+        if checked == 0 {
+            eprintln!("SKIPPED: Host ohne SIMD-Ziel");
+        }
+    }
+
+    /// Die AVX-512-Zuordnung für jede Merkmalskombination, auch auf Hosts ohne AVX-512
+    /// (nur Zeigervergleich, kein Kernel wird ausgeführt).
+    #[cfg(all(target_arch = "x86_64", feature = "simd-avx512"))]
+    #[test]
+    fn avx512_table_never_skips_an_avx2_kernel() {
+        let scalar = KernelTable::scalar();
+        for bw in [false, true] {
+            for vnni in [false, true] {
+                let t = KernelTable::avx512_table(true, bw, vnni);
+                macro_rules! check {
+                    ($($f:ident),+) => {$(
+                        assert_ne!(
+                            t.$f as *const (), scalar.$f as *const (),
+                            "bw={bw} vnni={vnni}: {} auf Skalar", stringify!($f)
+                        );
+                    )+};
+                }
+                check!(
+                    cosine_f32,
+                    euclidean_f32,
+                    dot_f32,
+                    cosine_f32_bytes,
+                    euclidean_f32_bytes,
+                    dot_f32_bytes,
+                    dot_u8,
+                    euclidean_sq_u8,
+                    cosine_parts_u8,
+                    batch_dot_u8_i8_x4,
+                    batch_dot_u8_u8_x4,
+                    euclidean_sq_f32_u8,
+                    cosine_parts_f32_u8_scaled,
+                    cosine_parts_u8_u8_scaled
+                );
+            }
+        }
+    }
+
+    /// Alle vorhandenen Ziele gegen Skalar, inklusive Randlängen um die Registerbreiten.
+    #[test]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    fn all_targets_match_scalar_on_edge_lengths() -> Result<()> {
+        let reference = Dispatcher::scalar();
+        let near = |x: f32, y: f32| (x - y).abs() <= 1e-4 * x.abs().max(1.0);
+        for target in [SimdTarget::Avx2, SimdTarget::Avx512, SimdTarget::Neon] {
+            if KernelTable::for_target(target).is_err() {
+                continue;
+            }
+            let simd = Dispatcher::new(target);
+            for len in [
+                0usize, 1, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 257,
+            ] {
+                let q: Vec<u8> = (0..len).map(|i| (i * 37 + 255) as u8).collect();
+                let v: [Vec<u8>; 4] = std::array::from_fn(|k| {
+                    (0..len).map(|i| (i * 53 + k * 91 + 7) as u8).collect()
+                });
+                let vs = [&v[0][..], &v[1][..], &v[2][..], &v[3][..]];
+                let qi: Vec<i8> = q.iter().map(|&x| x as i8).collect();
+                let (mut a, mut b) = ([0u32; 4], [0u32; 4]);
+                reference.batch_dot_u8_u8_x4(&q, vs, &mut a)?;
+                simd.batch_dot_u8_u8_x4(&q, vs, &mut b)?;
+                assert_eq!(a, b, "{target:?} u8x4 len={len}");
+                let (mut a, mut b) = ([0i32; 4], [0i32; 4]);
+                reference.batch_dot_u8_i8_x4(&qi, vs, &mut a)?;
+                simd.batch_dot_u8_i8_x4(&qi, vs, &mut b)?;
+                assert_eq!(a, b, "{target:?} i8x4 len={len}");
+
+                let f: Vec<f32> = (0..len).map(|i| (i as f32 * 0.31).sin()).collect();
+                let scale: Vec<f32> = (0..len).map(|i| 0.001 + (i % 7) as f32 * 0.002).collect();
+                let mins: Vec<f32> = (0..len).map(|i| -0.5 + (i % 5) as f32 * 0.1).collect();
+                let x = reference.cosine_parts_f32_u8_scaled(&f, &q, &scale, &mins)?;
+                let y = simd.cosine_parts_f32_u8_scaled(&f, &q, &scale, &mins)?;
+                assert!(
+                    near(x.dot, y.dot)
+                        && near(x.norm_a_sq, y.norm_a_sq)
+                        && near(x.norm_b_sq, y.norm_b_sq),
+                    "{target:?} f32_u8 len={len}: {x:?} {y:?}"
+                );
+                let x = reference.cosine_parts_u8_u8_scaled(&q, &v[0], &scale, &mins)?;
+                let y = simd.cosine_parts_u8_u8_scaled(&q, &v[0], &scale, &mins)?;
+                assert!(
+                    near(x.dot, y.dot)
+                        && near(x.norm_a_sq, y.norm_a_sq)
+                        && near(x.norm_b_sq, y.norm_b_sq),
+                    "{target:?} u8_u8 len={len}: {x:?} {y:?}"
+                );
+                let x = reference.euclidean_distance_sq_f32_u8(&f, &q, &scale, &mins)?;
+                let y = simd.euclidean_distance_sq_f32_u8(&f, &q, &scale, &mins)?;
+                assert!(near(x, y), "{target:?} euc f32_u8 len={len}: {x} {y}");
+            }
+        }
+        Ok(())
     }
 }
