@@ -47,7 +47,7 @@ Das Skript [`bench_overnight.py`](bench/bench_overnight.py) kombiniert **Audit +
      ```
    - Kühlungs-/Lüfter-Modus aktivieren (verhindert 90–103 °C Drosselung über Nacht):
      ```bash
-     sudo ./tools/local-llm/thermal_protect.sh llm-mode
+     sudo ./tools/bench/thermal_protect.sh llm-mode
      ```
    - Falls der freie Plattenplatz unter 15 GiB fällt (`target/debug` belegt oft ~89 GiB):
      ```bash

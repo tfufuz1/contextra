@@ -10,7 +10,7 @@
 //!
 //! # Abhängigkeiten
 //! - **Interne Crates**: `contextra-ports`, `contextra-types` (Feature `types-compat`).
-//! - **Wird genutzt von**: `contextra-engine`, `tools/local-llm/contextra-dev`.
+//! - **Wird genutzt von**: `contextra-engine`.
 //!
 //! # Haupttypen
 //! - [`Bm25Scorer`]: Öffentliche Fassade zur Anbindung an den Textindex-Port (`contextra-ports`).

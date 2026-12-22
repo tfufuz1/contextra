@@ -2,10 +2,10 @@
 # Thermoschutz- und Performance-Werkzeug für AMD Ryzen 5 3500U + Radeon Vega 8 (ASUS)
 #
 # Nutzung:
-#   ./tools/local-llm/thermal_protect.sh status          # Live-Temperaturen, Lüfter, Governor, Boost (ohne sudo)
-#   sudo ./tools/local-llm/thermal_protect.sh install    # Installiert dauerhaftes TLP-Profil + ASUS-Lüfter-Overboost
-#   sudo ./tools/local-llm/thermal_protect.sh llm-mode   # Sofort aktivieren: ondemand, Boost AUS, 2,1 GHz, Lüfter aggressiv
-#   sudo ./tools/local-llm/thermal_protect.sh turbo-mode # Zurück auf Boost AN (für kurze CPU-Kompilierläufe)
+#   ./tools/bench/thermal_protect.sh status          # Live-Temperaturen, Lüfter, Governor, Boost (ohne sudo)
+#   sudo ./tools/bench/thermal_protect.sh install    # Installiert dauerhaftes TLP-Profil + ASUS-Lüfter-Overboost
+#   sudo ./tools/bench/thermal_protect.sh llm-mode   # Sofort aktivieren: ondemand, Boost AUS, 2,1 GHz, Lüfter aggressiv
+#   sudo ./tools/bench/thermal_protect.sh turbo-mode # Zurück auf Boost AN (für kurze CPU-Kompilierläufe)
 
 set -euo pipefail
 

@@ -99,7 +99,6 @@ evidence/*/criterion/
 evidence/*/logs/
 evidence/**/*.tar.gz
 # Lokale Modelle und Build-Artefakte
-tools/local-llm/**/target/
 *.gguf
 *.safetensors
 *.onnx
