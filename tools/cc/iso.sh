@@ -15,8 +15,11 @@ CPUS="${ISO_CPUS:-2}"
 MIN_FREE="${ISO_MIN_FREE_MB:-2500}"
 
 # Parallele Agenten teilen sich den Rechner: Die Sperre hält bis zum Ende des Kommandos.
+# Arbeitskopien unter target/ (Mutationsproben) nehmen die Sperre des äußeren Repositorys,
+# sonst liefen zwei Läufe zugleich.
 mkdir -p target/tmp
-exec 9>target/iso.lock
+SPERRE="${PWD%%/target/*}/target/iso.lock"
+exec 9>"$SPERRE"
 if ! flock -n 9; then
     echo "iso: anderer Lauf aktiv, warte" >&2
     flock 9
