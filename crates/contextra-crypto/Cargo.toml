@@ -58,6 +58,10 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
+name = "aad_seal_open"
+path = "tests/aad_seal_open.rs"
+
+[[test]]
 name = "zufall_gate"
 path = "tests/zufall_gate.rs"
 

@@ -6,22 +6,22 @@
 #[path = "alloc_profiler.rs"]
 mod alloc_profiler;
 #[cfg(feature = "types-compat")]
-#[path = "analyzer_golden.rs"]
-mod analyzer_golden;
-#[cfg(feature = "types-compat")]
 #[path = "analyse_deutsch.rs"]
 mod analyse_deutsch;
+#[cfg(feature = "types-compat")]
+#[path = "analyzer_golden.rs"]
+mod analyzer_golden;
 #[path = "audit_inspection.rs"]
 mod audit_inspection;
 #[path = "bm25_candidate_stream.rs"]
 mod bm25_candidate_stream;
 #[path = "bm25_edge_cases.rs"]
 mod bm25_edge_cases;
+#[path = "bm25_reference_values.rs"]
+mod bm25_reference_values;
 #[cfg(feature = "types-compat")]
 #[path = "bm25_referenz.rs"]
 mod bm25_referenz;
-#[path = "bm25_reference_values.rs"]
-mod bm25_reference_values;
 #[path = "bm25f_field_weighting.rs"]
 mod bm25f_field_weighting;
 #[path = "concurrent_metadata.rs"]

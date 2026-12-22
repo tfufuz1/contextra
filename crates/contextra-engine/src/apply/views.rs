@@ -1137,7 +1137,8 @@ mod tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+// `disallowed_methods`: `Instant::now` misst hier nur Laufzeiten.
+#[allow(clippy::unwrap_used, clippy::disallowed_methods)]
 mod exact_path_measurement {
     use super::*;
 

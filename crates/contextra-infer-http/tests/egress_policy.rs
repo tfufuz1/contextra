@@ -1,15 +1,15 @@
 //! `INV-EGRESS-1` (B-650): Umgehungen, Antwortprüfung und keine Nutzdaten in Fehlern.
 #![cfg(feature = "client")]
+// `disallowed_methods`: `Instant::now` misst hier nur die Laufzeit des Tests.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::indexing_slicing,
-    clippy::panic
+    clippy::panic,
+    clippy::disallowed_methods
 )]
 
-use contextra_infer_http::{
-    Dialect, EgressAuditSink, EndpointPolicy, OllamaClient, OllamaConfig,
-};
+use contextra_infer_http::{Dialect, EgressAuditSink, EndpointPolicy, OllamaClient, OllamaConfig};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

@@ -1,12 +1,14 @@
 //! Messsonde: Recall@10 des HNSW gegen exakten Scan (ef-Sweep, zufällig/geclustert).
 //! `cargo test -p contextra-vector --release --locked --test hnsw_recall_probe -- --ignored --nocapture`
-// Integrationstest: unwrap, Indexierung und Casts erlaubt
+// Integrationstest: unwrap, Indexierung und Casts erlaubt, `Instant::now` nur zur Messung
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::cast_possible_truncation,
-    clippy::cast_precision_loss
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::disallowed_methods
 )]
 use std::sync::atomic::AtomicBool;
 

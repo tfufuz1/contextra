@@ -605,7 +605,11 @@ async fn t_seg_3_corrupt_vector_segment_is_reported_as_loss() {
     for round in 0..3 {
         let (store, _) = open_recording(cfg.clone()).await;
         let lost = store.lost_vector_segments();
-        assert_eq!(lost.len(), 1, "Öffnen {round}: Verlust darf nie still werden");
+        assert_eq!(
+            lost.len(),
+            1,
+            "Öffnen {round}: Verlust darf nie still werden"
+        );
         assert_eq!(lost[0].tenant, TenantId::SYSTEM);
         assert_eq!(lost[0].col, CatalogColId(1));
         assert_eq!(store.open_report().derived_segments_degraded_total, 0);

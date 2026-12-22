@@ -1,6 +1,11 @@
 //! BM25 gegen eine unabhängige, naive Referenz (eigene Zählung aus den Dokumenttexten).
 //! Produktpfad (`search` über `TextTail` + `SegmentPostings`, `f64`) und Block-Max-WAND (`f32`).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 

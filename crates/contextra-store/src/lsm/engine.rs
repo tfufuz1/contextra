@@ -10,9 +10,9 @@ use super::guard::LsmState;
 use super::ops::read;
 use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
+use crate::lsm::ops::segment_restore::LostVectorSegment;
 use crate::sstable::SstableReader;
 use crate::txn::{SnapshotGuard, SnapshotRegistry, TxBuffer};
-use crate::lsm::ops::segment_restore::LostVectorSegment;
 use crate::wal::mfw5::OpenReport;
 use bytes::Bytes;
 use contextra_ports::{

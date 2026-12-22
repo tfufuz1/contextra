@@ -1,10 +1,12 @@
 //! Angriffe und stiller Inhaltsverlust (B-600): selbst erzeugte, nicht vertrauenswürdige Dateien.
 #![cfg(all(feature = "fmt-docx", feature = "fmt-pdf", feature = "fmt-email"))]
+// `disallowed_methods`: `Instant::now` prüft hier nur Laufzeitschranken der Tests.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::indexing_slicing,
-    clippy::panic
+    clippy::panic,
+    clippy::disallowed_methods
 )]
 
 use contextra_ingest::chunking::types::DocId;
@@ -232,7 +234,11 @@ fn docx_viele_attribute_bleiben_linear() {
     let mut limits = IngestLimits::default();
     limits.max_compression_ratio = u32::MAX;
     let _ = extract_with(FormatId::Docx, &zip, limits);
-    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
 }
 
 #[test]
@@ -390,7 +396,11 @@ fn tex_viele_labels_bleiben_linear() {
     let tex = "\\label{a}".repeat(200_000);
     let start = Instant::now();
     extract(FormatId::Tex, tex.as_bytes()).unwrap();
-    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
 }
 
 #[test]
@@ -404,7 +414,8 @@ fn tex_verliert_weder_resttext_noch_umlaute() {
 
 #[test]
 fn rtf_umlaut_fallback_und_steuersymbole() {
-    let rtf = br"{\rtf1{\*\generator Muell 1.0;}M\u252\'fcller Donau\-schiff A\~B x\_y \uc1\u228?h}";
+    let rtf =
+        br"{\rtf1{\*\generator Muell 1.0;}M\u252\'fcller Donau\-schiff A\~B x\_y \uc1\u228?h}";
     let text = text_of(&extract(FormatId::Rtf, rtf).unwrap());
     assert_eq!(text, "Müller Donauschiff A\u{a0}B x-y äh");
 }
@@ -537,8 +548,16 @@ fn leere_und_kaputte_eingaben_liefern_keinen_scheininhalt() {
     for format in [FormatId::Pdf, FormatId::Docx, FormatId::Mbox] {
         assert!(extract(format, b"").is_err(), "{format:?}");
     }
-    for format in [FormatId::Txt, FormatId::Markdown, FormatId::Tex, FormatId::Rtf] {
-        assert!(sections(&extract(format, b"").unwrap()).is_empty(), "{format:?}");
+    for format in [
+        FormatId::Txt,
+        FormatId::Markdown,
+        FormatId::Tex,
+        FormatId::Rtf,
+    ] {
+        assert!(
+            sections(&extract(format, b"").unwrap()).is_empty(),
+            "{format:?}"
+        );
     }
 }
 

@@ -264,10 +264,7 @@ fn push_identifier_parts(
     out: &mut Analysis,
 ) -> Result<()> {
     let max = cfg.limits.max_terms;
-    for part in word
-        .split(|c: char| matches!(c, '.' | ':' | '_' | ','))
-        .filter(|p| !p.is_empty())
-    {
+    for part in word.split(['.', ':', '_', ',']).filter(|p| !p.is_empty()) {
         let folded = normalize_umlauts(part);
         if cfg.lang == Lang::De {
             if let Some(stem) = light_stem(&folded) {

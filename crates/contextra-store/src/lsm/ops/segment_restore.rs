@@ -75,20 +75,29 @@ impl LossMark {
         )
     }
 
-    fn parse(name: &str) -> Option<Self> {
+    /// Liest den Dateinamen eines Vermerks, Gegenstück zu [`Self::name`].
+    ///
+    /// # Fehler
+    /// Nennt das fehlende oder unlesbare Feld.
+    fn parse(name: &str) -> std::result::Result<Self, String> {
+        fn number<T: std::str::FromStr>(
+            field: &'static str,
+            part: Option<&str>,
+        ) -> std::result::Result<T, String> {
+            part.ok_or_else(|| format!("{field} fehlt"))?
+                .parse()
+                .map_err(|_| format!("{field} unlesbar"))
+        }
         let mut parts = name.splitn(6, '.');
-        let mut next = || parts.next();
-        let kind = next()?.parse().ok()?;
-        let tenant = TenantId(next()?.parse().ok()?);
-        let col = CatalogColId(next()?.parse().ok()?);
-        let gen = GenerationId(next()?.parse().ok()?);
-        let slot_hi = next()?.parse().ok()?;
-        let file = next()?.to_owned();
-        Some(Self {
-            kind,
-            key: (tenant, col, gen),
-            slot_hi,
-            file,
+        Ok(Self {
+            kind: number("Art", parts.next())?,
+            key: (
+                TenantId(number("Mandant", parts.next())?),
+                CatalogColId(number("Collection", parts.next())?),
+                GenerationId(number("Generation", parts.next())?),
+            ),
+            slot_hi: number("Slot", parts.next())?,
+            file: parts.next().ok_or("Dateiname fehlt")?.to_owned(),
         })
     }
 }
@@ -136,8 +145,10 @@ async fn read_marks(io: &StoreIo, data_dir: &Path) -> Result<BTreeSet<LossMark>>
         // Reste eines abgebrochenen `write_atomic` sind keine Vermerke.
         .filter(|name| name.ends_with(".csg"))
         .map(|name| {
-            LossMark::parse(name).ok_or_else(|| {
-                ContextraError::Storage(format!("{LOSS_DIR}: unlesbarer Vermerk {name}").into())
+            LossMark::parse(name).map_err(|reason| {
+                ContextraError::Storage(
+                    format!("{LOSS_DIR}: unlesbarer Vermerk {name}: {reason}").into(),
+                )
             })
         })
         .collect()
@@ -293,7 +304,31 @@ pub(crate) async fn restore_segments(
         loaded,
         derived_broken,
         quarantined,
-        rebuild_needed: marks.iter().any(|m| !m.is_vector() && alive(catalog, m.key)),
+        rebuild_needed: marks
+            .iter()
+            .any(|m| !m.is_vector() && alive(catalog, m.key)),
         lost_vectors,
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verlustvermerk_liest_seinen_namen_und_nennt_das_defekte_feld() {
+        let mark = LossMark {
+            kind: 1,
+            key: (TenantId(2), CatalogColId(3), GenerationId(4)),
+            slot_hi: 5,
+            file: "seg-7.csg".to_owned(),
+        };
+        assert_eq!(LossMark::parse(&mark.name()), Ok(mark));
+        assert_eq!(LossMark::parse("1.2").unwrap_err(), "Collection fehlt");
+        assert_eq!(
+            LossMark::parse("1.2.3.x.5.a").unwrap_err(),
+            "Generation unlesbar"
+        );
+    }
 }

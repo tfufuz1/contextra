@@ -28,40 +28,64 @@ pub struct WriteAmplification {
 }
 
 /// Geschriebene Bytes aus `stat` eines Blockgeräts: siebtes Feld, Sektoren zu 512 Byte.
-fn parse_block_stat(stat: &str) -> Option<u64> {
-    stat.split_whitespace()
-        .nth(6)?
-        .parse::<u64>()
-        .ok()
-        .map(|sectors| sectors.saturating_mul(512))
+fn parse_block_stat(stat: &str) -> Result<u64, String> {
+    let field = stat.split_whitespace().nth(6).ok_or("Feld 7 fehlt")?;
+    let sectors: u64 = field
+        .parse()
+        .map_err(|e| format!("Feld 7 `{field}`: {e}"))?;
+    Ok(sectors.saturating_mul(512))
 }
 
-/// Summe aller `wbytes=` aus `io.stat`; ohne Gerätezeile gibt es keinen Messwert.
-fn parse_io_stat(stat: &str) -> Option<u64> {
-    let mut values = stat
+/// Summe aller `wbytes=` aus `io.stat`; `None` ohne Gerätezeile (noch kein Messwert).
+fn parse_io_stat(stat: &str) -> Result<Option<u64>, String> {
+    let mut total = None;
+    for value in stat
         .split_whitespace()
         .filter_map(|f| f.strip_prefix("wbytes="))
-        .map(str::parse::<u64>)
-        .peekable();
-    values.peek()?;
-    values.try_fold(0u64, |sum, v| v.ok().map(|v| sum.saturating_add(v)))
+    {
+        let bytes: u64 = value.parse().map_err(|e| format!("wbytes={value}: {e}"))?;
+        total = Some(total.unwrap_or(0u64).saturating_add(bytes));
+    }
+    Ok(total)
 }
 
-fn device_bytes(dir: &Path) -> Option<u64> {
-    let dev = std::fs::metadata(dir).ok()?.dev();
+/// Liest eine Zählerdatei; `None`, wenn das System sie nicht anbietet.
+fn read_counter(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// `None` ohne eigenes Blockgerät (`tmpfs`, `overlayfs`, btrfs-Subvolume).
+fn device_bytes(dir: &Path) -> Result<Option<u64>, String> {
+    let dev = std::fs::metadata(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .dev();
     let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
     let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
-    let stat = std::fs::read_to_string(format!("/sys/dev/block/{major}:{minor}/stat")).ok()?;
-    parse_block_stat(&stat)
+    let path = format!("/sys/dev/block/{major}:{minor}/stat");
+    read_counter(Path::new(&path))?
+        .map(|stat| parse_block_stat(&stat).map_err(|e| format!("{path}: {e}")))
+        .transpose()
 }
 
-fn cgroup_bytes() -> Option<u64> {
-    let entry = std::fs::read_to_string("/proc/self/cgroup").ok()?;
-    let rel = entry.lines().find_map(|l| l.strip_prefix("0::"))?;
+/// `None` ohne cgroup v2 oder ohne delegierten I/O-Controller.
+fn cgroup_bytes() -> Result<Option<u64>, String> {
+    let Some(entry) = read_counter(Path::new("/proc/self/cgroup"))? else {
+        return Ok(None);
+    };
+    let Some(rel) = entry.lines().find_map(|l| l.strip_prefix("0::")) else {
+        return Ok(None);
+    };
     let path = Path::new("/sys/fs/cgroup")
         .join(rel.trim_start_matches('/'))
         .join("io.stat");
-    parse_io_stat(&std::fs::read_to_string(path).ok()?)
+    match read_counter(&path)? {
+        Some(stat) => parse_io_stat(&stat).map_err(|e| format!("{}: {e}", path.display())),
+        None => Ok(None),
+    }
 }
 
 impl WriteCounters {
@@ -69,7 +93,7 @@ impl WriteCounters {
     ///
     /// # Errors
     ///
-    /// `sync` scheitert oder `/proc/self/io` ist nicht lesbar.
+    /// `sync` scheitert oder ein vorhandener Zähler ist nicht lesbar.
     pub fn read(dir: &Path) -> Result<Self, String> {
         let status = Command::new("sync")
             .arg("-f")
@@ -81,8 +105,8 @@ impl WriteCounters {
         }
         Ok(Self {
             proc_bytes: proc_io_stats()?.write_bytes,
-            device_bytes: device_bytes(dir),
-            cgroup_bytes: cgroup_bytes(),
+            device_bytes: device_bytes(dir)?,
+            cgroup_bytes: cgroup_bytes()?,
         })
     }
 
@@ -118,11 +142,12 @@ mod tests {
     #[test]
     fn blockstat_und_iostat_werden_gelesen() {
         let stat = "  10 0 80 5   20 0 2048 7 0 9 12";
-        assert_eq!(parse_block_stat(stat), Some(2048 * 512));
-        assert_eq!(parse_block_stat("1 2 3"), None);
+        assert_eq!(parse_block_stat(stat), Ok(2048 * 512));
+        assert!(parse_block_stat("1 2 3").is_err());
         let io = "259:0 rbytes=1 wbytes=100 rios=1\n8:0 rbytes=0 wbytes=20 wios=2\n";
-        assert_eq!(parse_io_stat(io), Some(120));
-        assert_eq!(parse_io_stat(""), None);
+        assert_eq!(parse_io_stat(io), Ok(Some(120)));
+        assert_eq!(parse_io_stat(""), Ok(None));
+        assert!(parse_io_stat("8:0 wbytes=x").is_err());
     }
 
     #[test]

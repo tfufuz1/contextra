@@ -266,6 +266,7 @@ mod tests {
             CommitSeq::from_wire(self.0)
         }
     }
+    #[derive(Debug)]
     struct Pin(u64);
     impl SnapshotPin for Pin {
         fn commit_seq(&self) -> CommitSeq {
@@ -275,8 +276,8 @@ mod tests {
 
     type Cell = SyncArc<ViewSlotCell<View>>;
 
-    fn acquire(cell: &Cell, seq: u64) -> Option<ConsistentSnapshot<Pin, View>> {
-        ViewSlotCell::try_acquire(cell, Pin(seq)).ok()
+    fn acquire(cell: &Cell, seq: u64) -> std::result::Result<ConsistentSnapshot<Pin, View>, Pin> {
+        ViewSlotCell::try_acquire(cell, Pin(seq))
     }
 
     fn cell() -> Cell {
@@ -293,9 +294,9 @@ mod tests {
         assert_eq!(acquire(&cell, 7).unwrap().view.0, 0);
         assert_eq!(acquire(&cell, 25).unwrap().view.0, 20);
         // Generation 10 war nie gepinnt; die ältere darf nicht für sie einspringen.
-        assert!(acquire(&cell, 15).is_none());
+        assert!(acquire(&cell, 15).is_err());
         drop(held);
-        assert!(acquire(&cell, 7).is_none(), "letzter Guard gibt frei");
+        assert!(acquire(&cell, 7).is_err(), "letzter Guard gibt frei");
     }
 
     #[test]

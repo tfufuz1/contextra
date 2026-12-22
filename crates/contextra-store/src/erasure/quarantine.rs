@@ -177,31 +177,41 @@ fn encode_ledger(ledger: &Ledger) -> Vec<u8> {
     body.into_bytes()
 }
 
-fn decode_ledger(data: &[u8]) -> Option<Ledger> {
-    let text = std::str::from_utf8(data).ok()?.strip_suffix('\n')?;
-    let split = text.rfind('\n')?.checked_add(1)?;
-    let (body, crc) = text.split_at_checked(split)?;
-    if u32::from_str_radix(crc, 16).ok()? != crc32fast::hash(body.as_bytes()) {
-        return None;
+/// Liest das Format von [`encode_ledger`].
+///
+/// # Fehler
+/// Benennt die erste Abweichung vom Format; es gibt keine teilweise gelesene Zeitdatei.
+fn decode_ledger(data: &[u8]) -> std::result::Result<Ledger, &'static str> {
+    let text = std::str::from_utf8(data).map_err(|_| "kein UTF-8")?;
+    let text = text.strip_suffix('\n').ok_or("Zeilenende fehlt")?;
+    let (body, crc) = text
+        .rfind('\n')
+        .and_then(|end| text.split_at_checked(end.checked_add(1)?))
+        .ok_or("Prüfsumme fehlt")?;
+    let crc = u32::from_str_radix(crc, 16).map_err(|_| "Prüfsumme unlesbar")?;
+    if crc != crc32fast::hash(body.as_bytes()) {
+        return Err("Prüfsumme falsch");
     }
     let mut lines = body.lines();
-    if lines.next()? != LEDGER_MAGIC {
-        return None;
+    if lines.next() != Some(LEDGER_MAGIC) {
+        return Err("unbekanntes Format");
     }
-    lines
-        .map(|line| {
-            let mut fields = line.splitn(4, '\t');
-            let age_ns = fields.next()?.parse().ok()?;
-            let last_wall_ns = fields.next()?.parse().ok()?;
-            let len = fields.next()?.parse().ok()?;
-            let sighting = Sighting {
-                age_ns,
-                last_wall_ns,
-                len,
-            };
-            Some((fields.next()?.to_owned(), sighting))
-        })
-        .collect()
+    lines.map(decode_sighting).collect()
+}
+
+fn decode_sighting(line: &str) -> std::result::Result<(String, Sighting), &'static str> {
+    let mut fields = line.splitn(4, '\t');
+    let mut number = || {
+        let field = fields.next().ok_or("Feld fehlt")?;
+        field.parse::<u64>().map_err(|_| "Zahl unlesbar")
+    };
+    let sighting = Sighting {
+        age_ns: number()?,
+        last_wall_ns: number()?,
+        len: number()?,
+    };
+    let name = fields.next().ok_or("Dateiname fehlt")?;
+    Ok((name.to_owned(), sighting))
 }
 
 /// Liest die Zeitdatei. Fehlt sie oder ist sie defekt, beginnt die Frist neu (nie früher
@@ -214,8 +224,11 @@ pub(crate) fn load_ledger(
     data_dir: &Path,
 ) -> std::result::Result<Option<Ledger>, ErasureError> {
     match vfs.read(&data_dir.join(LEDGER_FILE)) {
-        Ok(data) => Ok(Some(decode_ledger(&data).unwrap_or_else(|| {
-            tracing::warn!("Quarantäne-Zeitdatei defekt, Aufbewahrungsfrist beginnt neu");
+        Ok(data) => Ok(Some(decode_ledger(&data).unwrap_or_else(|reason| {
+            tracing::warn!(
+                reason,
+                "Quarantäne-Zeitdatei defekt, Aufbewahrungsfrist beginnt neu"
+            );
             Ledger::new()
         }))),
         Err(e) if is_not_found(&e) => Ok(None),
@@ -234,4 +247,36 @@ pub(crate) fn store_ledger(
 ) -> std::result::Result<(), ErasureError> {
     vfs.write_atomic(&data_dir.join(LEDGER_FILE), &encode_ledger(ledger))
         .map_err(io_err)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zeitdatei_nennt_den_grund_eines_defekts() {
+        let sighting = Sighting {
+            age_ns: 1,
+            last_wall_ns: 2,
+            len: 3,
+        };
+        let ledger = Ledger::from([("sst/a\tb".to_owned(), sighting)]);
+        let good = encode_ledger(&ledger);
+        assert_eq!(decode_ledger(&good), Ok(ledger));
+
+        let with_crc = |body: &str| format!("{body}{:08x}\n", crc32fast::hash(body.as_bytes()));
+        for (data, reason) in [
+            (vec![0xff], "kein UTF-8"),
+            (good.split_last().unwrap().1.to_vec(), "Zeilenende fehlt"),
+            (b"x\n".to_vec(), "Prüfsumme fehlt"),
+            (b"CQS1\nzz\n".to_vec(), "Prüfsumme unlesbar"),
+            (b"CQS1\n00000000\n".to_vec(), "Prüfsumme falsch"),
+            (with_crc("CQS9\n").into_bytes(), "unbekanntes Format"),
+            (with_crc("CQS1\n1\tx\t3\ta\n").into_bytes(), "Zahl unlesbar"),
+            (with_crc("CQS1\n1\t2\t3\n").into_bytes(), "Dateiname fehlt"),
+        ] {
+            assert_eq!(decode_ledger(&data), Err(reason));
+        }
+    }
 }

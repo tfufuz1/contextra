@@ -14,6 +14,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [ "$#" -ge 1 ] || { echo "Aufruf: tools/cc/iso.sh <kommando …>" >&2; exit 2; }
 
+# Volle Debug-Daten machen das Linken der vielen Test-Binaries langsam und target/ groß;
+# Zeilentabellen reichen für Backtraces. Für einen Debugger auf 2 setzen.
+export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
+
 MEM="${ISO_MEM:-3G}"
 CPUS="${ISO_CPUS:-2}"
 BEDARF="${ISO_MIN_FREE_MB:-1500}"

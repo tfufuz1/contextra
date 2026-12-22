@@ -77,6 +77,14 @@ mode_lint() {
         -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic \
         -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented \
         -F clippy::unreachable || return 1
+    # Code hinter Features sieht der Workspace-Lauf nicht; ein Bruch dort fiele sonst erst in
+    # der CI auf.
+    run_step clippy-store-fault cargo clippy -p contextra-store --all-targets \
+        --features fault-injection --locked --message-format=short -- -D warnings || return 1
+    run_step clippy-simd-avx512 cargo clippy -p contextra-simd --all-targets \
+        --features simd-avx512 --locked --message-format=short -- -D warnings || return 1
+    run_step clippy-ingest-formate cargo clippy -p contextra-ingest --all-targets \
+        --all-features --locked --message-format=short -- -D warnings || return 1
 }
 
 mode_arch() {
@@ -115,9 +123,8 @@ mode_loom() {
     run_step loom-engine env RUSTFLAGS="--cfg contextra_engine_loom" cargo test -p contextra-engine \
         --locked --release --test loom_cutover_snapshot --test loom_vis_table -q || return 1
     run_step loom-gate env RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store \
-        --locked --release --test loom_gate -q || return 1
-    run_step loom-txn env RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store \
-        --locked --release --test loom_txn -q || return 1
+        --locked --release --test loom_gate --test loom_budget --test loom_sync_facade \
+        --test loom_txn -q || return 1
 }
 
 mode_e2e() {

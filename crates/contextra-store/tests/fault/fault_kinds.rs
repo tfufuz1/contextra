@@ -16,7 +16,7 @@ use contextra_ports::{
 };
 use contextra_store::LsmStorage;
 use contextra_testkit::crash_vfs::{CrashPolicy, ErrKind};
-use contextra_types::{ChunkSlot, CollectionName, GenerationId, TenantId, TxId};
+use contextra_types::{ChunkSlot, CollectionName, ContextraError, GenerationId, TenantId, TxId};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -245,7 +245,7 @@ impl ProgressSink for Progress<'_> {
 }
 
 /// Führt einen Dokument-Erase bis `Purged`; `Err`, sobald ein Schritt scheitert.
-async fn erase_to_purged(s: &LsmStorage) -> Result<(), ErasureError> {
+async fn erase_to_purged(s: &LsmStorage) -> Result<(), ContextraError> {
     let id = ErasureId([0x5A; 16]);
     let key = contextra_store::record::record_key(
         TenantId::SYSTEM,
@@ -306,7 +306,8 @@ async fn erase_to_purged(s: &LsmStorage) -> Result<(), ErasureError> {
     }
     let seal = kernel.seal(id, &witnesses).await?;
     assert!(seal.guarantee.purged);
-    kernel.complete(id).await
+    kernel.complete(id).await?;
+    Ok(())
 }
 
 async fn store_with_canary(disk: &Disk) -> LsmStorage {

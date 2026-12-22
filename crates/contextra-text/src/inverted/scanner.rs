@@ -128,12 +128,12 @@ impl<S: StorageEngine + 'static> TextScanner<S> {
         let hit = |doc: DocId| (self.doc_hit)(doc, scope_docs);
         // Tombstones `tbs:{doc}:{term}` tragen Dokument-ID und Begriff und sind daher Reste.
         if let Some(suffix) = key.strip_prefix(self.index.key("tbs:").as_slice()) {
-            let id = suffix
-                .split(|&b| b == b':')
-                .next()
-                .and_then(|part| std::str::from_utf8(part).ok())
-                .and_then(|part| part.parse::<u64>().ok())
-                .ok_or_else(|| ContextraError::Internal("Invalid text tombstone key".into()))?;
+            let invalid = || ContextraError::Internal("Invalid text tombstone key".into());
+            let part = suffix.split(|&b| b == b':').next().ok_or_else(invalid)?;
+            let id = std::str::from_utf8(part)
+                .map_err(|_| invalid())?
+                .parse::<u64>()
+                .map_err(|_| invalid())?;
             return Ok(Some(whole_collection || hit(DocId::new(id))));
         }
         if key.starts_with(terms_prefix) {

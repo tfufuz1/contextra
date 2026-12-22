@@ -1013,7 +1013,10 @@ async fn bloom_filter_of_old_fixture_is_read_from_file() {
         .await
         .unwrap();
     let bloom = reader.bloom_filter.as_ref().unwrap();
-    assert!(bloom.num_bits > 100_000, "Fixture trägt den alten Fixfilter");
+    assert!(
+        bloom.num_bits > 100_000,
+        "Fixture trägt den alten Fixfilter"
+    );
     assert!(bloom.may_contain(reader.first_key()));
     assert!(bloom.may_contain(reader.last_key()));
 }

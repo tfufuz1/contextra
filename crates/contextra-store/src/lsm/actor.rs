@@ -779,6 +779,9 @@ fn decode_poison_code(code: u8) -> PoisonCauseKind {
     }
 }
 
+/// Ergebnis der Hintergrund-Vornullung.
+type PrezeroHandle = tokio::task::JoinHandle<std::result::Result<(), PrezeroError>>;
+
 type PrewarmHandle = tokio::task::JoinHandle<
     std::result::Result<(Arc<dyn contextra_ports::VfsFile>, u64), PrezeroError>,
 >;
@@ -827,11 +830,7 @@ struct WalWriterActorCtx {
     /// im Commit-Hotpath beim Segmentwechsel.
     next_prewarmed: Option<(u32, PrewarmHandle)>,
     /// Hintergrund-Vornullung des nächsten 1-MiB-Blocks im aktiven WAL-Segment (S-05).
-    bg_prezero: Option<(
-        u32,
-        u64,
-        tokio::task::JoinHandle<std::result::Result<(), PrezeroError>>,
-    )>,
+    bg_prezero: Option<(u32, u64, PrezeroHandle)>,
     in_flight_commits: Arc<std::sync::atomic::AtomicUsize>,
     batch_policy: AdaptiveBatchPolicy,
     #[cfg(feature = "fault-injection")]

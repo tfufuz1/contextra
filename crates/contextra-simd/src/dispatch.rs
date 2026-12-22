@@ -232,9 +232,8 @@ impl KernelTable {
             other => other,
         };
 
-        let mut table = Self::scalar();
         match resolved {
-            SimdTarget::Scalar => Ok(table),
+            SimdTarget::Scalar => Ok(Self::scalar()),
             #[cfg(target_arch = "x86_64")]
             SimdTarget::Avx2
                 if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") =>
@@ -249,6 +248,7 @@ impl KernelTable {
             )),
             #[cfg(target_arch = "aarch64")]
             SimdTarget::Neon if std::arch::is_aarch64_feature_detected!("neon") => {
+                let mut table = Self::scalar();
                 table.selection.f32_backend = "neon";
                 table.cosine_f32 = neon::cosine_distance_neon;
                 table.euclidean_f32 = neon::euclidean_distance_neon;

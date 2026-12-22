@@ -60,5 +60,9 @@ name = "api_surface"
 path = "tests/api_surface.rs"
 
 [[test]]
+name = "erase_batch"
+path = "tests/erase_batch.rs"
+
+[[test]]
 name = "key_provider"
 path = "tests/key_provider.rs"

@@ -33,8 +33,4 @@
 
 ## Test-Erreichbarkeit (`autotests = false`)
 
-Folgende Crates setzen `autotests = false` und enthalten Top-Level-Dateien unter `tests/*.rs`, die über kein deklariertes `[[test]]`-Ziel eingebunden werden:
-
-| Crate | Deklarierte `[[test]]`-Ziele | Unkompilierte `tests/*.rs` | Dateien |
-| --- | --- | --- | --- |
-| `contextra-crypto` | 3 | 1 | `aad_seal_open.rs` |
+Alle Top-Level-Testdateien unter `tests/*.rs` sind über `[[test]]`-Ziele erreichbar.

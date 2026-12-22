@@ -1,5 +1,5 @@
 //! AP2: `seal`/`open` binden den Kontext; Tausch → `IntegrityViolation`.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 use contextra_crypto::{Aad, CryptoError, Domain, KeyManager, MAX_SEALS_PER_KEY};
 
 fn km() -> KeyManager {
@@ -20,7 +20,10 @@ fn aad(file: &[u8], pos: u64) -> Aad<'_> {
 fn roundtrip_und_tausch() {
     let k = km().domain_key(Domain::Sst).expect("dk"); // expect: Test
     let s = k.seal(&aad(b"a.sst", 0), b"hallo").expect("seal"); // expect: Test
-    assert_eq!(k.open_sealed(&aad(b"a.sst", 0), &s).expect("open"), b"hallo"); // expect: Test
+    assert_eq!(
+        k.open_sealed(&aad(b"a.sst", 0), &s).expect("open"),
+        b"hallo"
+    ); // expect: Test
     for bad in [
         aad(b"b.sst", 0),
         aad(b"a.sst", 1),

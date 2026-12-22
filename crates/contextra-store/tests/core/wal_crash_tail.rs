@@ -344,16 +344,17 @@ async fn crash_waehrend_replay_spill_verliert_nichts() {
         .await
         .expect("Replay");
     let ende = vfs.op_count();
-    assert!(
-        std::fs::read_dir(tmp.path()).is_ok() && s.open_report().frames_replayed == COMMITS
-    );
+    assert!(std::fs::read_dir(tmp.path()).is_ok() && s.open_report().frames_replayed == COMMITS);
     let spills = vfs
         .list_dir(tmp.path())
         .expect("list")
         .iter()
         .filter(|n| n.ends_with(".sst"))
         .count();
-    assert!(spills >= 2, "Vorbedingung: mehrere Zwischen-Flushes ({spills})");
+    assert!(
+        spills >= 2,
+        "Vorbedingung: mehrere Zwischen-Flushes ({spills})"
+    );
     drop(s);
 
     for point in base..ende {

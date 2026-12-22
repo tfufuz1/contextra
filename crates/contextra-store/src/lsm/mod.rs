@@ -97,8 +97,8 @@ pub use crate::wal::mfw5::{repair_wal, OpenReport, WalTailLossReport, WalTailPol
 pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
 pub(crate) mod health;
 pub use catalog_state::{SourceRecord, SourceState};
-pub use ops::segment_restore::LostVectorSegment;
 pub use engine::{LsmStorage, StorageHealth, STORE_CLOSED_MSG};
+pub use ops::segment_restore::LostVectorSegment;
 pub use scan::{BorrowingScan, SCAN_STOP_CHECK_STRIDE};
 
 pub(super) use crate::limits::validate_key;

@@ -31,8 +31,8 @@
 | --- | --- | --- | --- | --- | --- |
 | **F-01** | `P02` | `B-539`, `B-511`, `B-527`–`B-537` | **P0** | Statisch geprüft / Ungeprüft | Format-8-Doppelpersistenz (`SST + CSG2 + ACT7`); aktiver Engine-Bug: `load_records` prüft `derived_rebuild_needed()` nie; Store-Abnahme `B-539` (`AB-1`..`AB-6`) offen. |
 | **F-02** | `P01` | `B-1060`, `B-204`, `B-529` | **P0** | Verifiziert (INVALID-Hinweis) / Statisch geprüft | WA weiter `6,01×` (unbatched) bzw. `10,03×` (30k) > Ziel `3,5×`; buffered WAL/Prezero + Doppelflush; WA-Harness misst nur `/proc/self/io` statt Block-Layer/SMART. |
-| **F-04** | `P08` | `B-535`, `B-300`–`B-302`, `B-500`, `B-712` | **P0** | Verifiziert / Statisch geprüft | Physisches Erase skaliert `O(N)`: **`137,91 s`** & **`+246 MiB` RSS** (`133 → 379 MiB`) bei 30k; keine Subject-DEKs, kein Ed25519-Proof v4, `p_cost=1`, Lock über blockierendes I/O in `seal()`. |
-| **F-08** | `P05` | `B-718`, `B-359`, `B-709` | **P0** | Verifiziert / Statisch geprüft | Produktiv-HNSW weiter single-threaded Voll-Rebuild (`109,15 s` Settle bei 30k, 10,9× über Ziel); **`Recall@10 = 0,755`** bei 30k (`FAIL`); `SegmentedHnswCell` nicht integriert. |
+| **F-04** | `P08` | `B-535`, `B-300`–`B-302`, `B-500`, `B-712` | **P0** | Statisch geprüft (30k-Messung ungültig) | Physisches Erase skaliert `O(N)`: **`137,91 s`** & **`+246 MiB` RSS** (`133 → 379 MiB`) bei 30k; keine Subject-DEKs, kein Ed25519-Proof v4, `p_cost=1`, Lock über blockierendes I/O in `seal()`. |
+| **F-08** | `P05` | `B-718`, `B-359`, `B-709` | **P0** | Statisch geprüft (30k-Messung ungültig) | Produktiv-HNSW weiter single-threaded Voll-Rebuild (`109,15 s` Settle bei 30k, 10,9× über Ziel); **`Recall@10 = 0,755`** bei 30k (`FAIL`); `SegmentedHnswCell` nicht integriert. |
 | **F-09** | `P06`, `P12` | `B-250`, `B-350`, `B-717` | **P0** | Statisch geprüft / Ungeprüft | SIMD-Dispatch-Lücken: `Avx512` lässt 4 SQ8-Kernels und `Neon` 3 SQ8-Kernels auf **Scalar** fallen; ARM64-Laufzeit ungetestet; `validate_vector`/`compute_distance` skalar. |
 | **F-13** | `P18` | `B-542`, `B-539`, `B-528`, `B-903` | **P0** | Statisch geprüft / Ungeprüft | Store-Kernmodule unter `cfg(not(contextra_loom))` deaktiviert; Sanitizer-Vollabdeckung (13/19/15 Targets), Miri-Nachtlauf (`< 180 s`) und LazyFS/`dm-log-writes` ungeprüft. |
 | **F-15** | `P19` | `B-1072`, `B-1071`, `B-34` | **P0** | Verifiziert / Ungeprüft | **Null valide Gesamt-Benchmarks** auf aktuellem Stand (20.12. 24/25 Criterion-Targets & `r1_measure` wegen Swap `INVALID`); `r0/r1/r2_confirmed = false`; `repeat=3` Default. |
@@ -82,6 +82,8 @@
   - **Latenz-Overhead:** Jeder Format-8-Commit zahlt weiter einen `tokio::task::spawn_blocking`-Hop; `EXP-2` (FUA vs. `fdatasync` + 4-KiB-RMW auf realer NVMe/eMMC) ist **Ungeprüft**.
   - **Irreführender `sys_bench`-Wert (`BENCHMARK_SPEZIFIKATION` 2026-12-17: `25,2 µs`, CV `37,07 %`):** `write_all_durable` (`crates/contextra-sys/src/durability.rs:231-249`) ist eine reine `EINTR`-feste `file.write`-Schleife **ohne `fsync`/`sync_data`**, wird in `crates/contextra-sys/benches/sys_bench.rs:96-98` aber unter der Gruppe `durability/write_all_durable_4k` gemessen.
 - **Zielkorrektur:** `LsmStorage::new` in `lsm_concurrency_bench.rs` vor `iter_custom` ziehen und auf `submit_commit` umstellen; `ctx.write_buf` nach Spitzen-Batches begrenzen (`shrink_to`); `sys_bench::durability` sauber von reinem gepuffertem `write_all` trennen; `EXP-2` auf realem Blockgerät messen.
+
+> **Gültigkeit der 30k-Werte (Nachprüfung 2026-12-22):** Der Lauf `evidence/bench-live-harness` (`harness_scale__30000`, n = 1) ist laut eigener Zusammenfassung **INVALID** (Swap). `137,91 s`, `379 MiB`, `109,15 s` und `Recall@10 = 0,755` belegen nur die Größenordnung und sind nicht **Verifiziert**. Gültig ist der 10k-Lauf derselben Serie (100 Erases in `56,3 s`, n = 1). `M-C2` und `F-04` brauchen eine Neumessung mit n ≥ 5 ohne Swap.
 
 #### F-04 · Physisches Erase (`O(N)`-Rewrite `137,9 s`, `+246 MiB` RSS), fehlende Subject-DEKs & `B-55c`-Code-Reste (`P08`)
 - **Priorität:** P0 · **Backlog:** `B-535`, `B-300`, `B-301`, `B-302`, `B-500`, `B-712`, `B-R2-2` · **Evidenz:** Verifiziert / Statisch geprüft
@@ -155,6 +157,7 @@
   - `SegmentedHnswCell` und `VectorViewSnapshot` existieren zwar in `crates/contextra-vector/src/segmented_hnsw.rs`, sind aber **nicht in der Engine verdrahtet** (`B-718` offen).
   - `crates/contextra-engine/src/apply/views.rs:20-23, 150-185` nutzt weiter `HNSW_MIN_VECTORS = 20_000`, `HNSW_MIN_TAIL = 8_192`, `BuildJob::run` (single-threaded Voll-Rebuild auf `f32` mit `RwLock`-Zugriffen in `contextra-vector/src/index.rs`) und plant den Bau auf `tokio::runtime::Handle::spawn_blocking` statt auf dem `ComputePool`.
   - `B-709` (Pre-Scope-Injektion von `exact_sq8_bitmap_scan` für `|allowed| ≤ 5_000` sowie ACORN-1 in `crates/contextra-engine/src/search/signals.rs`) ist nicht verdrahtet.
+  - Recall-Abfall: naheliegende Ursache ist die auf 128 gesenkte ef-Untergrenze (`c04fc47a4`, `D-208`; `evidence/2026-12-12-hnsw-recall/`), der Beleg durch einen gültigen Lauf fehlt.
   - Die Ursachenanalyse des Recall-Abfalls auf `0,755` bei 30k (HNSW-Parameter / Kalibrierung / Zufallsvektor-Fluch der Dimensionalität vs. `ef_search`) sowie die saubere Hardware-Messung `M-C2` (`B-359`) stehen aus.
 - **Zielkorrektur:** `SegmentedHnswCell` (`B-718`) in `views.rs` auf `ComputePool` verdrahten (inkrementelle Segmente statt Voll-Rebuild), `B-709` in `signals.rs` integrieren, Recall-Drop bei 30k wurzelanalysieren und `settle_30k_unter_10s` + `Recall@10 ≥ 0,95` swap-frei verifizieren (`B-359`).
 

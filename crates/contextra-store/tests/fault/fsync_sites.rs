@@ -244,6 +244,7 @@ impl Disk {
     }
 }
 
+#[allow(clippy::disallowed_methods)] // Echtes Zeitlimit des Tests, keine Kernlogik.
 pub(crate) async fn wait_until(what: &str, cond: impl Fn() -> bool) {
     let start = Instant::now();
     while !cond() {
