@@ -444,7 +444,8 @@ impl<S: StorageEngine> InvertedIndex<S> {
             let Some(suffix) = tbs_key.get(tbs_prefix.len()..) else {
                 continue;
             };
-            let mut parts = suffix.split(|&b| b == b':');
+            // Höchstens einmal teilen: Terme wie URLs enthalten selbst ':' (`B-409`).
+            let mut parts = suffix.splitn(2, |&b| b == b':');
             let (Some(id_part), Some(term_part)) = (parts.next(), parts.next()) else {
                 continue;
             };

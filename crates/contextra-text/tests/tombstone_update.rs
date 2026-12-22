@@ -254,3 +254,30 @@ async fn test_multiple_updates_single_tombstone(
 
     Ok(())
 }
+
+/// B-409: Terme mit `:` (geschützte URLs) dürfen beim Auflösen nicht am Doppelpunkt
+/// abgeschnitten werden, sonst verschwindet der Tombstone und das alte Posting taucht wieder auf.
+#[tokio::test]
+async fn resolve_tombstones_behaelt_term_mit_doppelpunkt(
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let storage = Arc::new(MockStorage::new());
+    let index = InvertedIndex::new(storage.clone(), "url");
+    let d1 = DocId::new(1);
+    let url = "https://example.org/a";
+
+    let tx1 = TxId::new(1);
+    index.upsert_document(tx1, d1, url).await?;
+    storage.commit(tx1).await?;
+    assert_eq!(index.search_bm25(url, 10, None).await?.len(), 1);
+
+    let tx2 = TxId::new(2);
+    index.upsert_document(tx2, d1, "anders").await?;
+    storage.commit(tx2).await?;
+
+    let tx3 = TxId::new(3);
+    index.resolve_tombstones(tx3).await?;
+    storage.commit(tx3).await?;
+
+    assert!(index.search_bm25(url, 10, None).await?.is_empty());
+    Ok(())
+}
