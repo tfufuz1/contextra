@@ -2458,7 +2458,7 @@ Die Datei `keys/subjects.kdb` liegt physisch getrennt im Unterverzeichnis `keys/
 |`65.488..65.504`|16|`aead_tag: [u8; 16]`|Detached AES-256-GCM-SIV-Authentifizierungs-Tag|
 |`65.504..65.536`|32|`slot_blake3: [u8; 32]`|`BLAKE3-256(slot[0..65.504])`|
 
-Jeder `KeyEntry` (`64 B` im Klartext, im RAM ausschließlich in einer `LockedRegion`) besitzt das Layout `kind: u8` (`1=StoreDek, 2=SubjectDek, 3=DocDek, 4=HoldDek`), `flags: u8` (`0x01=ACTIVE`, `0x02=HOLD_PROTECTED`), `reserved: u16le (=0)`, `dek_id: u32le` (`NonZeroU32`), `id_hash: [u8; 16]` (`BLAKE3-128` von `SubjectId`/`DocHash`/`HoldId`), `key_material: [u8; 32]`, `created_epoch: u64le` [D]. Ab `> 1.021` aktiven Einträgen werden deterministische Overflow-Shards `keys/subjects-{shard:04x}.kdb` im identischen `2 × 65.536 B`-Ping-Pong-Format erzeugt (`shard = id_hash_u16 % shard_count`, `flags |= HAS_OVERFLOW_SHARDS`) [D].
+Jeder `KeyEntry` (`64 B` im Klartext, im RAM ausschließlich in einer `LockedRegion`) besitzt das Layout `kind: u8` (`1=StoreDek, 2=SubjectDek, 3=DocDek, 4=HoldDek`), `flags: u8` (`0x01=ACTIVE`, `0x02=HOLD_PROTECTED`), `reserved: u16le (=0)`, `dek_id: u32le` (`NonZeroU32`), `id_hash: [u8; 16]` (`BLAKE3-128` von `SubjectId`/`DocHash`/`HoldId`), `key_material: [u8; 32]`, `created_epoch: u64le` [D]. Größere Bestände liegen in Blattdateien nach `D-221` (ersetzt die früheren Hash-Shards) [D].
 
   
 

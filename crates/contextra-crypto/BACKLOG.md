@@ -14,6 +14,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-301` | P2 | Ed25519-`DeletionProof` v4 (`ed25519-dalek = "=3.0.0"` ohne `"std"`, `curve25519-dalek = ">=5.1.0"` gegen `RUSTSEC-2026-0620`, ausschließlich `VerifyingKey::verify_strict`; Anker v3/v4: `ea157f1cb`, `a11f9e579`, `5b213a3b8`) + kanonisches TLV (`270 B`, `0x01..=0x0D`) + `ErasureException::LegalHold` + unabhängiger Verifier + PII-freie HMAC-/Ed25519-Auditkette (`b44620591`) per EPAG portieren. Schlüsselherkunft, Prüfschnittstelle und Fehlerfälle nach `D-216`. | `B-300` (Seed-Ablage) | `D-200`, `D-203`, `D-211`, `D-216` | Soll |
 | `B-302` | P2 | Krypto-Härtung, Rest: TPM2 Signed PCR Policy (`systemd-pcrlock`, als weiterer Slot in `keys.hdr`, `D-215`) und RFC-9180-HPKE-Export/Import. | `B-300` | `D-203`, `D-211`, `D-215` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
+| `B-307` | P2 | Blattdateien `keys/subjects-{nr:04x}.kdb` nach `D-221`: `LeafKek` in der Wurzel, Füllen der Reihe nach, Widerruf schreibt höchstens ein Blatt und die Wurzel, Verzeichnis ohne Schlüsselmaterial. Absturztests laut Abnahme der Entscheidung. Muss vor dem Anschluss an den Store stehen, sonst endet ein Store bei 512 Schlüsseln. | `B-300` | `D-221` | Soll |
 
 ## Befunde für `store`, `engine` und Doku (`B-304`)
 
