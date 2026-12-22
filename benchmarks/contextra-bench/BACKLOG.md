@@ -23,7 +23,26 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-1063` | P1 | **M7** Wo bleibt die Öffnungszeit? Spans bei 10.000, 30.000 und 100.000 Dokumenten, mit und ohne Log-Rest, getrennt nach Speicherkern, Laden der Indizes und Datensatz-Scan. (`engine_open/reopen_2k_chunks` in `engine_core_bench` misst die Gesamtzeit bei 2.000 Chunks; `r1-measure` und `scale-100k` trennen jetzt `Engine::open` (WAL-Replay, Schlüssel, Manifeste, Indexladen) von `collection()` und melden Frames und Segmente aus dem `OpenReport`; mit/ohne Log-Rest über `--mit-wal-rest`. Offen: Aufteilung von `Engine::open` in Kern/Indexladen/Datensatz-Scan braucht Zeitwerte aus dem Produktionscode über `Clock`; Messwerte bei 10k–100k stehen im Nachtlauf aus.) Baseline 17.12.: `301,2 ms` Clean / `2.758,1 ms` WAL-Rest bei 10.000 (`15,0 ms` `lsm_open_close`). | — | `D-184`, `D-207`, `D-208` | Ungeprüft |
 | `B-1064` | P1 | **M5 / Experiment `EXP-3`:** Cold- vs. Warm-I/O-Matrix (6 Modi inkl. `RWF_DONTCACHE`, `O_DIRECT` QD1/QD4, gepuffert mit `fadvise`, `/proc/meminfo Cached`) + S3-FIFO vs. SIEVE vs. CLOCK Eviction-A/B; Punktlesen, 30 Records Nachbewertung, Log-Anhängen; NVMe, eMMC, Jetson mit GPU-Last. Stand: `sys_bench` misst `o_direct_point_read_4k` gegen gepuffert; Rest offen. | — | `D-196`, `D-207`, `D-208` | Ungeprüft |
 | `B-1065` | P4 | **M6** Allokator: `glibc`, `glibc` mit zwei Arenen, `mimalloc`, je 3 × 30 min. Stand: nicht begonnen; braucht Allokator-Umschaltung im Messprozess und 3 × 30 min je Variante. | `B-537` | `D-207` | Ungeprüft |
-| `B-1051` | P4 | Ungenutzte Abhängigkeiten `tracing`, `tracing-subscriber` und Dev-Abhängigkeit `libc` entfernen (`Cargo.lock` mitziehen). `benchmarks/results_old/` und `tools/baseline/` haben laut Suche keinen Nutzer: vor dem Löschen Inhalt mit dem Nutzer klären. `tools/bench/bench_all.py` ist das Messwerkzeug des Nutzers und bleibt. | — | — | Statisch geprüft |
+| `B-1051` | P4 | Abhängigkeiten `tracing`, `tracing-subscriber`, `libc`: im Arbeitsbaum aus `Cargo.toml` und `Cargo.lock` entfernt. Der Commit wartet, bis die fremden `Cargo.lock`-Änderungen committet sind; dann beide Dateien committen und diese Zeile streichen. `benchmarks/results_old/` und `tools/baseline/` haben laut Suche keinen Nutzer: vor dem Löschen Inhalt mit dem Nutzer klären. `tools/bench/bench_all.py` bleibt. | fremder `Cargo.lock`-Commit | — | Statisch geprüft |
+
+## Messplan
+
+Reihenfolge wie nummeriert. Für alle Läufe (außer 9): Desktop-Programme beendet, `swapoff`, ohne `iso.sh` (es drosselt), ein Lauf zugleich. Cargo-Targets vorher bauen. `<D>` = leeres Verzeichnis auf ext4, nie tmpfs.
+
+| Nr. | Kennung | Befehl | Voraussetzung | Dauer |
+| --- | --- | --- | --- | --- |
+| 1 | `B-1072` | `python3 tools/bench/bench_all.py --gruppen bench --tune` | Root (`swapoff`) | 165 min (Lauf 2026-12-20, damals ungültig) |
+| 2 | `B-1060` | `cargo build --release --locked -p contextra-bench --bin block-io && sudo systemd-run --scope -p IOAccounting=yes --uid="$USER" target/release/block-io --data-dir <D>` | Root: `io`-Controller ist nicht an die Nutzersitzung delegiert; `uid` muss `<D>` beschreiben können | unbekannt |
+| 3 | `B-43a` | `cargo build --release --locked -p contextra-bench --bin r1-measure && target/release/r1-measure --data-dir <D> --docs 100000 --mit-wal-rest` | ≥ 2,5 GiB frei | unbekannt |
+| 4 | `B-34` | `target/release/r1-measure --data-dir <D> --r1-bestaetigt` | Nr. 3 gebaut; R1-Eckdaten (8 CPUs, 7,5–9,6 GiB, ext4) | unbekannt |
+| 5 | `B-712` | `cargo bench --locked -p contextra-bench --bench engine_core_bench -- engine_end_to_end --save-baseline b712` und `target/release/scale-100k --docs 100000` (Feld `erase`) | Für die 5-%-Abnahme eine Vorher-Messung auf dem Stand ohne `ComputePool`; `scale-100k` mit `cargo build --release --locked -p contextra-bench --bin scale-100k` | unbekannt |
+| 6 | `B-50b` | `cargo bench --locked -p contextra-bench --bench engine_core_bench -- engine_end_to_end --baseline b712` | Baseline aus Nr. 5 | unbekannt |
+| 7 | `B-716` | `cargo test --release --locked -p contextra-store --lib crash_open_10k_frames_unter_500ms -- --nocapture` | Misst nur die WAL-Dekodierung bei warmem Cache (der Test schreibt seine Daten selbst). Die geforderte Kaltcache-Messung mit Engine-Replay braucht noch ein Messprogramm | unbekannt |
+| 8 | `B-546` | `cargo bench --locked -p contextra-sys --bench sys_bench -- direct_io_m5` auf NVMe und eMMC | eMMC-Gerät; Datenpfad nicht tmpfs | unbekannt |
+| 9 | `B-542` | `cargo +nightly miri test -p contextra-store --locked --lib` | Nightly mit `miri`; keine Leistungsmessung, ruhiges Gerät unnötig | unbekannt (bis `sstable::tests` etwa 1000 s, vor den Kürzungen) |
+| 10 | `B-1105` | `cargo build --release --locked -p storebench && target/release/storebench all --count 100000 --repeats 5 --out target/reports/storebench.json --entscheidung target/reports/ENTSCHEIDUNG.md` (ebenso `--count 50000`) | Kein Swap | unbekannt |
+
+Ebenfalls offen und ohne feste Reihenfolge: `B-1061` (`cargo bench --locked -p contextra-bench --bench recovery_sigkill`).
 
 ## Spezifikationen
 
