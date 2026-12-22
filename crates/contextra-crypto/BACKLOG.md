@@ -21,7 +21,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 Alle statisch am Code geprüft, ohne Angriffstest.
 
 - SSTable-Blöcke werden ohne AAD verschlüsselt (`contextra-store/src/sstable/builder.rs:480`, `reader.rs:957`): gleich lange Blöcke innerhalb einer Datei lassen sich unbemerkt tauschen, weil die CRC im Klartext mitwandert. Abhilfe: Datei und Blockoffset als AAD (`encrypt_with_nonce_and_aad`), mit Lesepfad für Bestände.
-- Zurückrollen ganzer Dateien (`keys.hdr`, SSTable, `sealed_blob`; AAD dort nur Magic und Klasse) wird nicht erkannt. Eine alte Kopie von `keys.hdr` samt alter Passphrase öffnet auch alle späteren Daten, weil der DEK beim Wechsel bleibt (`W-92`).
+- Zurückrollen ganzer Dateien (`keys.hdr`, SSTable, `sealed_blob`; AAD dort nur Magic und Klasse) wird nicht erkannt. Eine alte Kopie von `keys.hdr` samt alter Passphrase öffnet auch alle späteren Daten, weil der DEK beim Wechsel bleibt.
 - Der DEK ist zugleich AEAD-Schlüssel der WAL-Frames und HKDF-PRK der Dateischlüssel (keine Domänentrennung für WAL).
 - Der WAL-Nonce-Präfix `boot_random` kommt aus `SeededRng::from_entropy` (`lsm/actor.rs:394`, `io_seam/env.rs:34`), laut `contextra-ports/src/rng.rs` ausdrücklich nicht kryptografisch.
 - `store` legt `keys.hdr` immer mit `KdfParams::DEFAULT` an (`lsm/recovery.rs:72`); das `Micro`-Profil (19 MiB, `p = 1`) aus `SPEC §9.1` ist nicht angeschlossen.
