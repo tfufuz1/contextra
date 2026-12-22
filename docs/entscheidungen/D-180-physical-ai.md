@@ -22,7 +22,7 @@ Contextra entstand ursprünglich als Robotik-Gedächtnissystem, wurde zwischenze
 6. **Evidenzpflicht (G0–G5):** Keine adaptive oder kognitive Funktion wird Standard (`G5`), bevor sie gegen die einfachere Baseline auf realen Daten/Replays gemessen gewonnen hat (`G3`) und ≥ 14 Tage im Schattenbetrieb ohne Regression lief (`G4`, `INV-ROB-8`).
 
 ## Konsequenzen
-- `docs/SPEC.md` ersetzt die rein DSGVO-fokussierte v7.3 sowie den unkorrigierten Entwurf in `docs/physical-ai/CONTEXTRA_SOLL_SPEZIFIKATION_v9.md` als alleinige normative Master-Spezifikation.
+- `docs/SPEC.md` ersetzt die rein DSGVO-fokussierte v7.3 sowie den unkorrigierten Entwurf der Soll-Spezifikation v9 (inzwischen entfernt) als alleinige normative Master-Spezifikation.
 - Historische Algorithmen werden ausschließlich nach dem EPAG-Verfahren (`D-200`) wiederhergestellt.
 
 ## Abnahme

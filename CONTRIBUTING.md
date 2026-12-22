@@ -1,6 +1,6 @@
 # Mitwirken an Contextra (`CONTRIBUTING.md`)
 
-> **Status (2026-12-20):** Entwurf im Rahmen von `WP-G`. Verbindliche Freigabe externer Pull Requests und CLA-Automatisierung erfolgen erst nach Abschluss der rechtlichen Prüfung (`docs/rechte/ANWALTSAUFTRAG.md`).
+> **Status (2026-12-20):** Entwurf im Rahmen von `WP-G`. Verbindliche Freigabe externer Pull Requests und CLA-Automatisierung erfolgen erst nach Abschluss der rechtlichen Prüfung.
 
 Vielen Dank für dein Interesse an Contextra. Bitte beachte die folgenden Arbeitsregeln aus [`CLAUDE.md`](CLAUDE.md) und [`BACKLOG.md`](BACKLOG.md):
 
@@ -23,7 +23,7 @@ Vielen Dank für dein Interesse an Contextra. Bitte beachte die folgenden Arbeit
 ## 2. Lizenz und Rechteübertragung (CLA)
 
 - Das Repository steht unter `AGPL-3.0-only OR LicenseRef-Contextra-Commercial` ([`LICENSE`](LICENSE), [`COMMERCIAL.md`](COMMERCIAL.md)).
-- Das kommerzielle Lizenzmodell braucht für jeden fremden Beitrag ein Contributor License Agreement (`docs/rechte/CLA-ENTWURF.md`). **Ohne unterzeichnetes CLA (nach Anwaltsfreigabe) werden keine externen Code-Beiträge übernommen.**
+- Das kommerzielle Lizenzmodell braucht für jeden fremden Beitrag ein Contributor License Agreement (CLA; der Text ist nicht Teil dieses Repositorys). **Ohne unterzeichnetes CLA (nach Anwaltsfreigabe) werden keine externen Code-Beiträge übernommen.**
 
 ## 3. Transparenz für KI-generierte Beiträge
 

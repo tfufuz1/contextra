@@ -33,7 +33,7 @@ Contextra nutzt eine verbindliche **3-Schichten-Dokumentation**. Bei Widerspruch
 4. **`BACKLOG.md`** in der Wurzel (Regeln, crate-übergreifende Verträge) und je Crate (`D-194`). Keine `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien.
 5. **Code am HEAD mit grünen Tests** sowie die automatisch generierte **`docs/WORKSPACE_MAP.md`**.
 6. **Beschreibend:** `README.md` (Wurzel und je Crate), `CLAUDE.md`, `tools/README.md`.
-7. **Informativ (nicht normativ):** `docs/physical-ai/` (historische Recherchen, Audit-Grundlage und Entwürfe, vollständig in diese SPEC überführt), `docs/research/` (Index [`docs/research/INDEX.md`](research/INDEX.md)), `evidence/`.
+7. **Informativ (nicht normativ):** `docs/research/` (Index [`docs/research/INDEX.md`](research/INDEX.md)), `evidence/`.
 
 Generierte Detailberichte (Interface-Spezifikation, Coupling-Report) werden **nicht** eingecheckt, sondern nach `target/reports/` oder in das git-ignorierte `docs/kontext/` geschrieben (`D-119`; `python3 tools/ctx.py doku`).
 

@@ -26,7 +26,7 @@ Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 4. `BACKLOG.md` je Crate — offene Arbeit dieses Crates; [`BACKLOG.md`](BACKLOG.md) der Wurzel — Regeln, Verträge über mehrere Crates (`D-194`). Keine `PLAN.md` oder `HANDOFF.md`.
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
 6. Beschreibend: `README.md` (Wurzel und je Crate), `tools/README.md`.
-7. Informativ: `docs/physical-ai/` (historische Recherchen & Audit-Vorlagen, vollständig in `docs/SPEC.md` konsolidiert), `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
+7. Informativ: `docs/research/` (Index [`docs/research/INDEX.md`](docs/research/INDEX.md)), `evidence/`.
 
 **Aktualisierungsregel:** Keine neuen `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen. Offene Arbeit gehört ausschließlich in die `BACKLOG.md` des betroffenen Crates. Nach Änderungen an `Cargo.toml` oder `capabilities.toml` immer `python3 tools/extract/generate_workspace_map.py` ausführen.
 

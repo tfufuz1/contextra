@@ -36,7 +36,7 @@ Bei Widerspruch gewinnt die niedrigere Zahl:
 4. [`BACKLOG.md`](BACKLOG.md) (Regeln & crate-übergreifende Verträge) und `BACKLOG.md` je Crate (`D-194`). **Keine `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien anlegen.**
 5. Code am HEAD mit grünen Tests + automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
 6. Beschreibend: `CLAUDE.md`, `README.md`, `GLOSSAR.md`, `tools/README.md`.
-7. Informativ: `docs/physical-ai/`, `docs/research/`, `evidence/`.
+7. Informativ: `docs/research/`, `evidence/`.
 
 ---
 
