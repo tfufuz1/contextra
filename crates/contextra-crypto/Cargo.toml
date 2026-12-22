@@ -46,7 +46,6 @@ contextra-crypto = { path = ".", features = ["test-utils"] }
 contextra-testkit = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["full", "test-util"] }
-proptest = "1.4"
 criterion = { workspace = true }
 
 [[bench]]

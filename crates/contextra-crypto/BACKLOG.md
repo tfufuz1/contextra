@@ -15,7 +15,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-302` | P2 | Krypto-Härtung: Argon2id-Profilparameter (`Micro` 19 MiB `t=3, p=1` / `Edge+` 64 MiB `t=3, p=4`, `SPEC §9.1` maßgeblich), AES-256-GCM-SIV-AAD-Bindung & Rotationslimit (`2^30`; `encrypt_auto_nonce` zählt bis `u64::MAX`, nur `seal` begrenzt), TPM2 Signed PCR Policy (`systemd-pcrlock`) + Offline-Recovery-Slot sowie RFC-9180-HPKE-Export/Import. | — | `D-203`, `D-211` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
 | `B-303` | P1 | Record-Verschlüsselung für `Single-Truth-8R` (Phase 2 `WS-3` `C3.4`, `D-211`): AES-256-GCM-SIV mit BLAKE3-Key-Commitment (32 Byte, `CMT-4`), ortsunabhängige AAD (`store_id + subject_id_hash + key_epoch + dek_id + record_kind`), Schlüsselableitung je `dek_id` und `boot_epoch`. Wycheproof-Vektoren, Test mit zwei Schlüsseln für dasselbe Chiffrat. | — | `D-203`, `D-207`, `D-211` | Soll |
-| `B-306` | P4 | Dev-Abhängigkeit `proptest` ist ungenutzt: vor dem Entfernen mit `rg proptest crates/contextra-crypto` bestätigen, `Cargo.lock` mitziehen, `cargo deny --locked check`. | — | — | Statisch geprüft |
 
 ## Befunde für `store`, `engine` und Doku (`B-304`)
 
