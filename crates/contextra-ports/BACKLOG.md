@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Superblock). Default + `Arc<T>`-Weiterleitung + Unit-Tests umgesetzt; Cargo-Verifikation offen (`iso.sh` Exit 75). | — | `D-202` | Statisch geprüft |
+| `B-151` | P3 | `BootClock` hat noch keine Linux-Umsetzung über `contextra_sys::boot_id`/`boot_sample`. Sie gehört nach `contextra-store` (Ring 1, darf von `ports` und `sys` abhängen; `sys` hat `may_depend_on = []`, `ports` bleibt I/O-frei). Roter Test: unter Linux liefert `boot_uuid()` der Umsetzung `Some`. | — | `D-202` | Statisch geprüft |
 | `B-152` | P1 | Synchrone Ports für `Single-Truth-8R`: Teil A und B (`CommitSink`, `CommitHandle`, `KvCursor::advance_stoppable`, `PhysicalEraseOutcome`) angelegt. Offen: Umsetzung im Store (`DR1-16`, `KvCursor` für `BorrowingScan`), Gate gegen `commit_opaque_blocking` in Ring 3 (`DR1-20`), Konformanztest mit verzögertem VFS in `contextra-testkit`. `Vfs9` nicht angelegt (Widerspruch `SPEC.md` ↔ `SPEC-IMPL-8R.md §8.4`). | — | `D-207`, `D-209`, `D-211` | Statisch geprüft |
 | `B-153` | P2 | `StorageEngine` (27 `BoxFuture`-Methoden), `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR`, `FrozenViews` und `FrozenCollectionView` entfernen, sobald kein Aufrufer mehr existiert (`Single-Truth-8R` Phase 3 `C5.4`). | `B-537` | `D-194`, `D-207`, `D-211` | Soll |
 | `B-154` | P4 | Zwei erledigte Kommentarzeilen `AI-TAG … TODO(welle-3)` entfernen: `src/lifecycle.rs:49`, `src/vector_index.rs:25`. | — | — | Statisch geprüft |
@@ -33,12 +33,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Abnahme.** `contextra-ports` bleibt frei von `tokio` (`INV-LAYER-2`, Gate in `tests/arch`); kein `async fn` und kein `BoxFuture` in den neuen Traits; `cargo test -p contextra-ports --locked` grün.
 - **Fallstricke.** `Box<dyn CommitHandle>` statt eines zugeordneten Typs ist Absicht: `CommitSink` muss objektsicher bleiben, weil Ring 3 ihn als `Arc<dyn CommitSink>` hält. `wait(self: Box<Self>)` verbraucht das Handle, damit ein Ticket nicht zweimal abgewartet wird.
 
-### `B-151`: `BootClock::boot_uuid`
+### `B-151`: Linux-Umsetzung von `BootClock`
 
-- **Übergabe (Stand 2026-12-21, umgesetzt, nicht durch Cargo geprüft).** Default-Methode `fn boot_uuid(&self) -> Option<[u8; 16]> { None }` und `impl<T: BootClock + ?Sized> BootClock for Arc<T>` in `src/clock.rs` ergänzt; Unit-Tests `process_boot_clock_liefert_none` (erweitert) und `arc_boot_clock_leitet_boot_uuid_weiter` hinzugefügt. **Offen:** Cargo-Abnahme über `tools/cc/iso.sh` nachholen, sobald `MemAvailable >= 2500 MiB`.
-
-- **Zweck.** Der Superblock führt eine Boot-Kennung, um nach einem Absturz einen Neustart von einer fortgesetzten Sitzung zu unterscheiden (`SPEC` §5.3). Ohne sie ist `boot_epoch` nicht überprüfbar.
-- **Umsetzung.** `fn boot_uuid(&self) -> Option<[u8; 16]>` als Default-Methode mit `None`. Die Linux-Umsetzung liest `/proc/sys/kernel/random/boot_id` — das gehört nach `contextra-sys`, nicht hierher (Ring 0 bleibt I/O-frei). `None` ist kein Fehler: Auf Plattformen ohne Boot-Kennung fällt die Prüfung auf `CLOCK_BOOTTIME`-Monotonie zurück.
+- **Stand.** Port samt `boot_uuid` (Default `None`) und `Arc<T>`-Weiterleitung ist geprüft. `contextra-sys/src/boot.rs` liest Boot-Kennung und `CLOCK_BOOTTIME`.
+- **Offen.** `impl BootClock` in `contextra-store`, für den `boot_epoch` im Superblock (`SPEC` §5.3).
 - **Fallstrick.** `/proc` ist in Containern nicht zwingend vorhanden; ein fehlender Pfad liefert `None` und führt **nicht** zum Abbruch des Öffnens.
 
 ### `B-153`: Alte Ports entfernen (wartet auf `B-537`, `B-452`)
