@@ -49,10 +49,6 @@ pub fn mmap_readonly(file: &File) -> io::Result<ReadOnlyMap> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SealedReadOnly;
 
-/// Typzustands-Marker: Zeigt an, dass eine Datei noch unversiegelt oder potenziell veränderlich ist.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Unsealed;
-
 /// Ein typisierter Dateiwächter, der den Versiegelungszustand einer Datei zur Compilezeit
 /// und Laufzeit abbildet.
 #[derive(Debug)]

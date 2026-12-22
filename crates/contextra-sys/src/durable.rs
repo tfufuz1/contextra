@@ -280,6 +280,42 @@ pub fn sync_file_data(file: &File) -> io::Result<()> {
     file.sync_data()
 }
 
+/// Schreibt alle ausstehenden Daten des Dateisystems, auf dem das Verzeichnis `dir` liegt
+/// (`syncfs`), zum Beispiel vor dem Ablesen von Gerätezählern.
+///
+/// Kein Ersatz für [`sync_file`]: Vor Linux 5.8 meldet `syncfs` Schreibfehler nicht, und danach
+/// bezieht sich ein Fehler auf irgendeine Datei des Dateisystems.
+///
+/// # Errors
+/// Fehler beim Öffnen oder von `syncfs`; ohne Wiederholung (`R-4`). Außerhalb von Linux
+/// [`io::ErrorKind::Unsupported`].
+#[cfg(target_os = "linux")]
+pub fn syncfs_dir(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY)
+        .open(dir)?;
+    // SAFETY: `dir` hält den Deskriptor für die Dauer des Aufrufs offen; `syncfs` greift auf
+    // keinen Speicher dieses Prozesses zu.
+    if unsafe { libc::syncfs(dir.as_raw_fd()) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Fallback auf Nicht-Linux-Plattformen.
+#[cfg(not(target_os = "linux"))]
+pub fn syncfs_dir(_dir: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "syncfs_dir is only supported on Linux",
+    ))
+}
+
 /// Verzeichnis-Sync nach einer Veröffentlichung. Ohne Unterstützung der Plattform wird nichts
 /// aufgerufen; das ist kein Fehler und vergiftet nichts (SYS-01, `D-84`).
 fn sync_parent<F: FsOps>(fs: &F, dest: &Path) -> Result<DirSyncStatus, DurableError> {
@@ -331,20 +367,6 @@ pub fn unlink_with<F: FsOps>(fs: &F, path: &Path) -> Result<(), DurableError> {
 /// [`unlink_with`] auf dem echten Dateisystem.
 pub fn unlink_durable(path: &Path) -> Result<(), DurableError> {
     unlink_with(&RealFs, path)
-}
-
-/// Synchronisiert `tmp` (fsync) und veröffentlicht sie anschließend.
-pub fn sync_and_publish(tmp: &Path, dest: &Path) -> Result<(), DurableError> {
-    // Schreibendes Handle: `FlushFileBuffers` verweigert unter Windows Nur-Lese-Handles.
-    let file = OpenOptions::new()
-        .write(true)
-        .open(tmp)
-        .map_err(err(DurableStep::SyncFile))?;
-    RealFs
-        .sync_file(&file)
-        .map_err(err(DurableStep::SyncFile))?;
-    drop(file);
-    publish(tmp, dest).map(|_| ())
 }
 
 /// Quittung eines erfolgreichen Commits.
@@ -644,6 +666,19 @@ mod tests {
             self.trip(DurableStep::Remove)?;
             RealFs.remove_file(p)
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[cfg_attr(miri, ignore = "requires OS syncfs")]
+    fn syncfs_nur_auf_verzeichnissen() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a"), b"x").unwrap();
+        syncfs_dir(d.path()).unwrap();
+        let datei = syncfs_dir(&d.path().join("a")).unwrap_err();
+        assert_eq!(datei.kind(), io::ErrorKind::NotADirectory);
+        let fehlt = syncfs_dir(&d.path().join("fehlt")).unwrap_err();
+        assert_eq!(fehlt.kind(), io::ErrorKind::NotFound);
     }
 
     /// F1.4: `ENOSPC` beim Schreiben oder `fsync` lässt das Ziel unverändert und hinterlässt

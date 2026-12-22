@@ -139,3 +139,43 @@ fn safety_gate_ohne_fehlalarme() {
         assert_eq!(unjustified(source), [0usize; 0], "{source}");
     }
 }
+
+/// Wert von `pub const {name}: usize = …;` ohne Unterstriche.
+fn usize_konstante(source: &str, name: &str) -> Result<usize, String> {
+    let code = strip_comments_and_strings(source);
+    let (wert, _) = code
+        .split_once(&format!("pub const {name}: usize ="))
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .ok_or_else(|| format!("{name} fehlt"))?;
+    let wert = wert.trim();
+    wert.replace('_', "")
+        .parse()
+        .map_err(|e| format!("{name} ist kein Literal ({wert}): {e}"))
+}
+
+/// `contextra-sys` hat keine Kante zu `contextra-types` (`may_depend_on = []`) und spiegelt die
+/// Obergrenze des Tresors deshalb (`R-14`, `B-202`). Dieser Test hält beide gleich.
+#[test]
+fn vault_obergrenze_gleich_in_sys_und_types() -> Result<(), String> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+    let lies = |datei: &str| {
+        let source = fs::read_to_string(crates.join(datei)).map_err(|e| format!("{datei}: {e}"))?;
+        usize_konstante(&source, "MAX_LOCKED_VAULT_BYTES").map_err(|e| format!("{datei}: {e}"))
+    };
+    assert_eq!(
+        lies("contextra-sys/src/vault.rs")?,
+        lies("contextra-types/src/constants.rs")?
+    );
+    Ok(())
+}
+
+#[test]
+fn konstantenvergleich_liest_nur_echten_code() {
+    let name = "GRENZE";
+    assert_eq!(
+        usize_konstante("pub const GRENZE: usize = 524_288;", name),
+        Ok(524_288)
+    );
+    assert!(usize_konstante("// pub const GRENZE: usize = 1;", name).is_err());
+    assert!(usize_konstante("pub const GRENZE: usize = A * 2;", name).is_err());
+}
