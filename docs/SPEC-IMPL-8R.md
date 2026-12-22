@@ -356,5 +356,5 @@ Gesamtumfang (ohne bedingtes `Blob-V6`): **`+14.580 neu / ~11.650 geändert / -1
 | P3 | `C4.1`–`C4.5` | `C3.5`, `C0.6` Go | `+2.040 / ~2.150 / -7.138` | `CSG2`/`ACT7`/`use_mmap` 0 LoC, 100 Erases `<= 5 s`, Block-WA `< 6,0×` | Phase 3 `> 10 PW` → `O2`; `WA >= 6,0×` & `AB-6` PASS → `Blob-V6` |
 | P3 | `C5.1`–`C5.4` | `C4.5` | `+1.680 / ~3.420 / -3.490` | `0 tokio`/`futures`/`ahash`/`rand` Ring 0/1, `store/src <= 30.000 Prod-LoC` | `TRANSITION E29` zwingend vor `2027-04-30` schließen |
 | P4 | `C6.1`–`C6.4` | `C5.4` | `+1.540 / ~680 / -220` | `AB-1`–`AB-6` revidiert 100 % grün, Miri `< 180 s`, `0` verlorene ACKs | `>= 2` strukturelle Defekte am eingefrorenen 8R-Prüfling → `O2` |
-| P4 | `C7.1`–`C7.5` | `C6.4` | `+1.620 / ~1.190 / -640` | `0` Test-`unsafe`, `syn`-Gate grün, CDX 1.6 & Normen-Diffs 100 % grün | `B-30`-Lizenzwechsel nur nach expliziter Besitzer-Freigabe |
+| P4 | `C7.1`–`C7.5` | `C6.4` | `+1.620 / ~1.190 / -640` | `0` Test-`unsafe`, `syn`-Gate grün, CDX 1.6 & Normen-Diffs 100 % grün | Lizenz bereits umgestellt (`D-195`) |
 | P4 | `C8.1`–`C8.2` | `C7.5` | `+340 / ~180 / -0` | 1.1-Anker kompilieren ohne Breaking Change (`size_of(Error) <= 24`) | Rein additiv; kein 1.1-Feature-Creep vor 1.0-Tag |
