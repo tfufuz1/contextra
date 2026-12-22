@@ -14,6 +14,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Superblock). Default + `Arc<T>`-Weiterleitung + Unit-Tests umgesetzt; Cargo-Verifikation offen (`iso.sh` Exit 75). | — | `D-202` | Statisch geprüft |
 | `B-152` | P1 | Synchrone Ports für `Single-Truth-8R`: Teil A und B (`CommitSink`, `CommitHandle`, `KvCursor::advance_stoppable`, `PhysicalEraseOutcome`) angelegt. Offen: Umsetzung im Store (`DR1-16`, `KvCursor` für `BorrowingScan`), Gate gegen `commit_opaque_blocking` in Ring 3 (`DR1-20`), Konformanztest mit verzögertem VFS in `contextra-testkit`. `Vfs9` nicht angelegt (Widerspruch `SPEC.md` ↔ `SPEC-IMPL-8R.md §8.4`). | — | `D-207`, `D-209`, `D-211` | Statisch geprüft |
 | `B-153` | P2 | `StorageEngine` (27 `BoxFuture`-Methoden), `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR`, `FrozenViews` und `FrozenCollectionView` entfernen, sobald kein Aufrufer mehr existiert (`Single-Truth-8R` Phase 3 `C5.4`). | `B-537` | `D-194`, `D-207`, `D-211` | Soll |
+| `B-154` | P4 | Zwei erledigte Kommentarzeilen `AI-TAG … TODO(welle-3)` entfernen: `src/lifecycle.rs:49`, `src/vector_index.rs:25`. | — | — | Statisch geprüft |
 
 ## Spezifikationen
 

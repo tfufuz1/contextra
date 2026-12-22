@@ -87,7 +87,7 @@ fn format_golden_legacy_wal_fixtures_fail_stop_with_unsupported_version() {
         let (dir, path, km) = install_wal(&read_golden(name), encrypted);
         let quarantine = dir.path().join("wal.quarantine");
         let res = replay_segment_streaming(
-            &contextra_store::StoreEnv::system().io,
+            &contextra_store::StoreEnv::system(),
             &path,
             &quarantine,
             km.as_ref(),
@@ -152,7 +152,7 @@ fn format_golden_mfw5_plain_and_aead_replay() {
         };
         let mut decoded = Vec::new();
         let (_hdr, report) = replay_segment_streaming(
-            &contextra_store::StoreEnv::system().io,
+            &contextra_store::StoreEnv::system(),
             &path,
             &quarantine,
             km.as_ref(),
@@ -189,7 +189,7 @@ fn format_golden_mfw5_mid_log_corruption_fails_closed() {
             None
         };
         let res = replay_segment_streaming(
-            &contextra_store::StoreEnv::system().io,
+            &contextra_store::StoreEnv::system(),
             &path,
             &quarantine,
             km.as_ref(),

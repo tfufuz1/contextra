@@ -13,7 +13,7 @@
 
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
-use contextra_ports::{DurableBatch, WalOp};
+use contextra_ports::{Clock, DurableBatch, WalOp};
 use contextra_types::{
     CatalogColId, ChunkSlot, CommitSeq, ContextraError, DocKey, DurabilityMode, GenerationId,
     Result, TenantId, WalTailAmbiguousDetail,
@@ -916,9 +916,21 @@ fn has_subsequent_valid_frame(
     }
 }
 
+/// Wohin [`Mfw5SegmentReader::rewrite_durable`] schreibt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RewriteTarget {
+    /// Temp-Datei und `rename`: Nach einem Absturz gilt das alte oder das neue Segment.
+    NewFile,
+    /// Dieselben Bytes an dieselben Stellen; braucht keinen freien Platz.
+    InPlace,
+}
+
 /// Cursor-basierter Streaming-Leser für ein einzelnes `MFW5`-Segment (`O(MAX_WAL_ENTRY_SIZE)` RAM).
 pub struct Mfw5SegmentReader {
-    vfs: Arc<dyn contextra_ports::Vfs>,
+    io: crate::io_seam::StoreIo,
+    /// Misst nur die Dekodierzeit im Bericht, entscheidet nichts.
+    clock: Arc<dyn Clock>,
+    path: PathBuf,
     file: Box<dyn contextra_ports::VfsFile>,
     file_len: u64,
     quarantine_dir: PathBuf,
@@ -942,7 +954,7 @@ impl Mfw5SegmentReader {
     /// Öffnet ein `MFW5`-Segment und prüft Header sowie Verschlüsselungspflicht.
     #[allow(clippy::too_many_arguments)]
     pub fn open(
-        io: &crate::io_seam::StoreIo,
+        env: &crate::io_seam::StoreEnv,
         seg_path: &Path,
         quarantine_dir: &Path,
         key_manager: Option<&Arc<KeyManager>>,
@@ -951,13 +963,12 @@ impl Mfw5SegmentReader {
         min_expected_seq: CommitSeq,
         initial_prev_tag: [u8; 16],
     ) -> Result<Self> {
-        let vfs = Arc::clone(io.vfs());
         let opts = contextra_ports::VfsOpenOptions {
             read: true,
             write: true,
             ..Default::default()
         };
-        let file = vfs.open(seg_path, &opts)?;
+        let file = env.io.vfs().open(seg_path, &opts)?;
         let file_len = file.len()?;
 
         if file_len == 0 {
@@ -991,7 +1002,9 @@ impl Mfw5SegmentReader {
         };
 
         Ok(Self {
-            vfs,
+            io: env.io.clone(),
+            clock: Arc::clone(&env.clock),
+            path: seg_path.to_path_buf(),
             file,
             file_len,
             quarantine_dir: quarantine_dir.to_path_buf(),
@@ -1093,7 +1106,7 @@ impl Mfw5SegmentReader {
                 }
             }
 
-            let decode_start = crate::io_seam::diagnose_monotonic_nanos();
+            let decode_start = self.clock.monotonic_nanos();
             let check = inspect_frame_slice(
                 self.remaining(),
                 self.header,
@@ -1101,9 +1114,10 @@ impl Mfw5SegmentReader {
                 &self.report.last_tag,
                 self.key_manager.as_deref(),
             );
-            self.report.decode_elapsed_ns = self.report.decode_elapsed_ns.saturating_add(
-                crate::io_seam::diagnose_monotonic_nanos().saturating_sub(decode_start),
-            );
+            self.report.decode_elapsed_ns = self
+                .report
+                .decode_elapsed_ns
+                .saturating_add(self.clock.monotonic_nanos().saturating_sub(decode_start));
             let check = if matches!(check, FrameCheck::CleanEof)
                 && !self.remaining().is_empty()
                 && !self.eof_reached
@@ -1231,12 +1245,12 @@ impl Mfw5SegmentReader {
                             },
                         ))),
                         WalTailPolicy::Quarantine => {
-                            self.vfs.create_dir_all(&self.quarantine_dir)?;
+                            self.io.vfs().create_dir_all(&self.quarantine_dir)?;
                             let mut raw_frame = vec![0u8; frame_len];
                             vfs_read_exact_at(&*self.file, self.offset, &mut raw_frame)?;
                             let q_name = format!("{}-{}.bin", self.header.seg_id, self.offset);
                             let q_path = self.quarantine_dir.join(q_name);
-                            self.vfs.write_atomic(&q_path, &raw_frame)?;
+                            self.io.vfs().write_atomic(&q_path, &raw_frame)?;
                             self.file.set_len(self.offset)?;
                             self.file.sync_all()?;
                             self.report.wal_tail_loss = Some(WalTailLossReport {
@@ -1296,6 +1310,107 @@ impl Mfw5SegmentReader {
         Ok(out.len())
     }
 
+    /// Schreibt den gültigen Bereich des Segments neu und macht Inhalt und Namen dauerhaft.
+    ///
+    /// Beim Öffnen steht nicht fest, dass gelesene Frames auf der Platte liegen: Nach einem
+    /// gescheiterten `fsync` hält Linux die Seiten für sauber, liest sie aus dem Page-Cache und
+    /// meldet beim nächsten `fsync` Erfolg, ohne sie zu schreiben. Hinge ein neuer Commit
+    /// dahinter, läge nach einem Stromausfall ein Loch vor ihm. Geschrieben werden deshalb die
+    /// geprüften Bytes aus dem Lesepuffer; ein zweites Lesen könnte nach einer Verdrängung
+    /// schon den alten Plattenstand liefern.
+    ///
+    /// Der Bericht gilt auch im Fehlerfall: Ein dabei gekürztes Ende meldet kein späterer
+    /// Lauf mehr.
+    pub(crate) fn rewrite_durable(
+        mut self,
+        target: RewriteTarget,
+    ) -> (Result<()>, Mfw5ReplayReport) {
+        let tmp = match target {
+            RewriteTarget::NewFile => Some(crate::io_seam::temp_path_for(&self.path)),
+            RewriteTarget::InPlace => None,
+        };
+        let dst = tmp.clone().unwrap_or_else(|| self.path.clone());
+        let mut res = self.write_valid_range(&dst, target);
+        let Self {
+            io,
+            path,
+            file,
+            report,
+            ..
+        } = self;
+        // Windows ersetzt keine Datei mit offenem Handle.
+        drop(file);
+        if let Some(tmp) = &tmp {
+            res = res.and_then(|()| io.vfs().rename(tmp, &path));
+            if res.is_err() {
+                if let Err(error) = io.vfs().remove_file(tmp) {
+                    tracing::debug!(%error, "Temp-Datei des WAL-Segments bleibt bis zum nächsten Öffnen");
+                }
+            }
+        }
+        let res = res.and_then(|()| {
+            io.vfs().sync_dir(crate::io_seam::parent_dir(&path))?;
+            io.write_stats().record_sync_dir();
+            Ok(())
+        });
+        (res, report)
+    }
+
+    /// Schreibt Header und alle gültigen Frames nach `dst` und synchronisiert die Datei.
+    ///
+    /// An Ort und Stelle wird nach dem Header und nach jedem Frame synchronisiert: Ein Absturz
+    /// hinterlässt so höchstens einen abgerissenen Frame ohne gültigen Nachfolger. Mit einem
+    /// einzigen `fsync` am Ende könnte ein späterer Frame vor einem früheren auf der Platte
+    /// liegen, und das Öffnen endete fail-closed. Die Temp-Datei gilt erst nach dem `rename`,
+    /// dort genügt ein `fsync`.
+    fn write_valid_range(&mut self, dst: &Path, target: RewriteTarget) -> Result<()> {
+        let dst = self.io.vfs().open(
+            dst,
+            &contextra_ports::VfsOpenOptions {
+                write: true,
+                create_new: target == RewriteTarget::NewFile,
+                ..Default::default()
+            },
+        )?;
+        let in_place = target == RewriteTarget::InPlace;
+        let stats = Arc::clone(self.io.write_stats());
+        let mut pending = self.header.encode().to_vec();
+        let mut written = 0u64;
+        let mut more = true;
+        while more {
+            if in_place || pending.len() >= STREAM_READ_CHUNK_BYTES {
+                crate::io_seam::write_all_at(&*dst, &pending, written)?;
+                written = written.saturating_add(pending.len() as u64);
+                pending.clear();
+                if in_place {
+                    crate::io_seam::sync_written(&*dst, true)?;
+                    stats.record_sync_written(true);
+                }
+            }
+            let frame_start = self.offset;
+            more = self.next_batch()?.is_some();
+            if more {
+                // `next_batch` hat den Frame gerade konsumiert, er endet bei `buf_pos`.
+                let len = usize::try_from(self.offset.saturating_sub(frame_start))
+                    .map_err(|_| ContextraError::Internal("MFW5 frame exceeds usize".into()))?;
+                let frame = self
+                    .buf_pos
+                    .checked_sub(len)
+                    .and_then(|start| self.buf.get(start..self.buf_pos))
+                    .ok_or_else(|| ContextraError::Internal("MFW5 frame not buffered".into()))?;
+                pending.extend_from_slice(frame);
+            }
+        }
+        if !in_place {
+            crate::io_seam::write_all_at(&*dst, &pending, written)?;
+            written = written.saturating_add(pending.len() as u64);
+            crate::io_seam::sync_written(&*dst, true)?;
+            stats.record_sync_written(true);
+        }
+        stats.record_write(crate::io_seam::IoWriteCategory::Wal, written);
+        Ok(())
+    }
+
     /// Schließt den Segment-Leser ab und liefert Header + Replay-Bericht.
     pub fn finish(self) -> (Mfw5Header, Mfw5ReplayReport) {
         (self.header, self.report)
@@ -1308,7 +1423,7 @@ impl Mfw5SegmentReader {
 /// defekte Enden strikt in `Torn`, `Ambiguous` oder `Corrupt`.
 #[allow(clippy::too_many_arguments)]
 pub fn replay_segment_streaming<F>(
-    io: &crate::io_seam::StoreIo,
+    env: &crate::io_seam::StoreEnv,
     seg_path: &Path,
     quarantine_dir: &Path,
     key_manager: Option<&Arc<KeyManager>>,
@@ -1322,7 +1437,7 @@ where
     F: FnMut(DurableBatch) -> Result<()>,
 {
     let mut reader = Mfw5SegmentReader::open(
-        io,
+        env,
         seg_path,
         quarantine_dir,
         key_manager,
@@ -1697,23 +1812,23 @@ pub fn inspect_wal_dir(
 /// `policy` in `quarantine_dir` gesichert (`Quarantine`) oder fail-stop abgelehnt (`Fail`).
 /// Darf nur unter gehaltener Verzeichnissperre laufen (`B-39a`).
 pub(crate) fn repair_wal_dir(
-    io: &crate::io_seam::StoreIo,
+    env: &crate::io_seam::StoreEnv,
     dir: &Path,
     quarantine_dir: &Path,
     key_manager: Option<&Arc<KeyManager>>,
     policy: WalTailPolicy,
 ) -> Result<Vec<Mfw5ReplayReport>> {
-    let segments = list_mfw5_segments(io, dir)?;
+    let segments = list_mfw5_segments(&env.io, dir)?;
     let mut reports = Vec::with_capacity(segments.len());
     let mut expected_seq = CommitSeq::from_wire(1);
     let mut prev_tag = [0u8; 16];
     let last_id = segments.last().map(|(id, _)| *id);
     for (seg_id, path) in segments {
-        if Some(seg_id) == last_id && unstarted_segment(io, &path)?.is_some() {
+        if Some(seg_id) == last_id && unstarted_segment(&env.io, &path)?.is_some() {
             continue;
         }
         let (_hdr, report) = replay_segment_streaming(
-            io,
+            env,
             &path,
             quarantine_dir,
             key_manager,
@@ -1745,9 +1860,9 @@ pub fn repair_wal(
         .ok_or_else(|| ContextraError::AlreadyLocked {
             path: format!("{} (Sperre belegt)", dir.display()).into(),
         })?;
-    let io = crate::io_seam::StoreEnv::system().io;
+    let env = crate::io_seam::StoreEnv::system();
     let quarantine_dir = dir.join("wal.quarantine");
-    let reports = repair_wal_dir(&io, dir, &quarantine_dir, key_manager, policy)?;
+    let reports = repair_wal_dir(&env, dir, &quarantine_dir, key_manager, policy)?;
     let mut out = OpenReport::default();
     for report in reports {
         out.frames_replayed = out.frames_replayed.saturating_add(report.frames_replayed);
@@ -1864,7 +1979,7 @@ mod tests {
 
         let mut replayed = Vec::new();
         let (_, rep) = replay_segment_streaming(
-            &crate::io_seam::StoreEnv::system().io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             None,
@@ -1902,7 +2017,7 @@ mod tests {
 
         // Fail policy bricht fail-stop mit WalTailAmbiguous ab und tastet Datei nicht an:
         let err = replay_segment_streaming(
-            &crate::io_seam::StoreEnv::system().io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             None,
@@ -1920,7 +2035,7 @@ mod tests {
 
         // Quarantine policy sichert Rohbytes nach wal.quarantine/ und setzt OpenReport-Feld:
         let (_, rep_q) = replay_segment_streaming(
-            &crate::io_seam::StoreEnv::system().io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             None,
@@ -1965,7 +2080,7 @@ mod tests {
             f.write_all(&f4_valid).unwrap();
         }
         let corrupt_err = replay_segment_streaming(
-            &crate::io_seam::StoreEnv::system().io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             None,
@@ -2028,7 +2143,7 @@ mod tests {
 
         let mut out = Vec::new();
         let (_, rep) = replay_segment_streaming(
-            &crate::io_seam::StoreEnv::system().io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             Some(&km),
@@ -2055,7 +2170,7 @@ mod tests {
         };
         std::fs::write(&plain_seg, plain_hdr.encode()).unwrap();
         let err = replay_segment_streaming(
-            &crate::io_seam::StoreEnv::system().io,
+            &crate::io_seam::StoreEnv::system(),
             &plain_seg,
             &qdir,
             Some(&km),
@@ -2085,7 +2200,7 @@ mod tests {
                 .join(format!("{}.wal", std::str::from_utf8(magic).unwrap()));
             std::fs::write(&p, bytes).unwrap();
             let err = replay_segment_streaming(
-                &crate::io_seam::StoreEnv::system().io,
+                &crate::io_seam::StoreEnv::system(),
                 &p,
                 &qdir,
                 None,
@@ -2130,7 +2245,7 @@ mod tests {
             f.write_all(&f3).unwrap();
         }
         let err = replay_segment_streaming(
-            &crate::io_seam::StoreEnv::system().io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             None,
@@ -2198,8 +2313,14 @@ mod tests {
         assert_eq!(std::fs::read(&seg).unwrap(), raw);
 
         // 2. `repair_wal_dir` kürzt den abgerissenen Tail sauber:
-        let reports =
-            repair_wal_dir(&io, dir.path(), &qdir, None, WalTailPolicy::Quarantine).unwrap();
+        let reports = repair_wal_dir(
+            &crate::io_seam::StoreEnv::system(),
+            dir.path(),
+            &qdir,
+            None,
+            WalTailPolicy::Quarantine,
+        )
+        .unwrap();
         assert_eq!(reports.len(), 1);
         assert_eq!(reports[0].frames_replayed, 1);
         assert!(reports[0].wal_torn_tail_total > 0);
@@ -2265,7 +2386,7 @@ mod tests {
         // 3. `replay_segment_streaming` zählt keinen Torn-Tail und kürzt die Vorabfüllung nicht:
         let mut replayed = Vec::new();
         let (_h, rep) = replay_segment_streaming(
-            &io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             None,
@@ -2319,7 +2440,7 @@ mod tests {
     fn replay_fail(seg: &Path, km: Option<&Arc<KeyManager>>) -> Result<u64> {
         let mut n = 0u64;
         replay_segment_streaming(
-            &crate::io_seam::StoreEnv::system().io,
+            &crate::io_seam::StoreEnv::system(),
             seg,
             &seg.with_extension("quarantine"),
             km,
@@ -2463,7 +2584,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let qdir = dir.path().join("wal.quarantine");
         let seg = dir.path().join("wal_000001.wal");
-        let io = crate::io_seam::StoreEnv::system().io;
 
         let hdr = Mfw5Header {
             version: MFW5_FORMAT_VERSION,
@@ -2494,7 +2614,7 @@ mod tests {
         std::fs::write(&seg, &raw).unwrap();
 
         let err = replay_segment_streaming(
-            &io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             None,
@@ -2515,7 +2635,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let seg = dir.path().join("wal_00000001.wal");
         let qdir = dir.path().join("wal.quarantine");
-        let io = crate::io_seam::StoreEnv::system().io;
         let hdr = Mfw5Header {
             version: MFW5_FORMAT_VERSION,
             flags: 0,
@@ -2544,7 +2663,7 @@ mod tests {
         let start = contextra_ports::clock::Clock::monotonic_nanos(&clock);
         let mut seen = 0u64;
         let (_, rep) = replay_segment_streaming(
-            &io,
+            &crate::io_seam::StoreEnv::system(),
             &seg,
             &qdir,
             None,

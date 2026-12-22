@@ -173,14 +173,14 @@ fn copy_range(src: &dyn VfsFile, dst: &dyn VfsFile, total: u64) -> Result<()> {
     Ok(())
 }
 
-/// Positionales `write_all` über [`VfsFile::write_at`].
-fn write_all_at(dst: &dyn VfsFile, mut data: &[u8], mut offset: u64) -> Result<()> {
+/// Positionales `write_all` über [`VfsFile::write_at`]: `Ok` heißt, alle Bytes sind geschrieben.
+pub(crate) fn write_all_at(dst: &dyn VfsFile, mut data: &[u8], mut offset: u64) -> Result<()> {
     while !data.is_empty() {
         let n = dst.write_at(data, offset).map_err(ContextraError::Io)?;
         if n == 0 {
             return Err(ContextraError::Io(std::io::Error::new(
                 std::io::ErrorKind::WriteZero,
-                "copy_durable: write_at wrote 0 bytes",
+                "write_at wrote 0 bytes",
             )));
         }
         data = data.get(n..).unwrap_or_default();
@@ -192,17 +192,6 @@ fn write_all_at(dst: &dyn VfsFile, mut data: &[u8], mut offset: u64) -> Result<(
 use contextra_ports::{ContextraError, Result, Vfs, VfsFile, VfsOpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-/// Monotone Wanduhr für reine Diagnosemessung (z. B. WAL-Dekodierzeit, `ST-15`).
-///
-/// Nur für Metriken, nie für Entscheidungslogik; die Uhr bleibt in `io_seam/`.
-pub(crate) fn diagnose_monotonic_nanos() -> u64 {
-    use contextra_ports::Clock as _;
-    static CLOCK: std::sync::OnceLock<contextra_ports::SystemClock> = std::sync::OnceLock::new();
-    CLOCK
-        .get_or_init(contextra_ports::SystemClock::new)
-        .monotonic_nanos()
-}
 
 /// Schreibkategorie für den prozessinternen Write-Amplification-Zähler (S-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -666,29 +655,6 @@ impl StoreIo {
         tokio::task::spawn_blocking(move || vfs.read_dir(&p))
             .await
             .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
-    }
-
-    /// Syncs the parent directory of `path` (empty parent means the current directory).
-    ///
-    /// Windows has no directory fsync (E20) and reports `Unsupported`.
-    pub async fn sync_parent_dir(&self, path: &Path) -> Result<()> {
-        #[cfg(not(windows))]
-        {
-            let dir_path = parent_dir(path);
-            self.sync_dir(dir_path).await.map_err(|e| {
-                ContextraError::Storage(
-                    format!("Directory fsync failed for {}: {e}", dir_path.display()).into(),
-                )
-            })
-        }
-        #[cfg(windows)]
-        {
-            let _ = path;
-            Err(ContextraError::Io(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "Windows directory sync is unsupported under E20",
-            )))
-        }
     }
 
     /// Performs fsync on the file at `path` (opens it read-only and syncs).

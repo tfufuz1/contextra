@@ -3,7 +3,7 @@
 //! Alle Zugriffe erfolgen ausschließlich über [`StoreIo`] und [`VfsFile`] in `spawn_blocking`.
 //! Handgeschriebenes Little-Endian-Binärlayout ohne `serde_json` oder `bincode`.
 
-use crate::io_seam::StoreIo;
+use crate::io_seam::{write_all_at, StoreIo};
 use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, ResolvedScope, Verdict};
 use contextra_ports::scanner::WitnessLayer;
 use contextra_ports::vfs::{VfsFile, VfsOpenOptions};
@@ -1401,7 +1401,7 @@ impl Journal {
                 let mut hdr = [0u8; JOURNAL_HEADER_LEN];
                 hdr[..8].copy_from_slice(JOURNAL_MAGIC);
                 hdr[8..10].copy_from_slice(&JOURNAL_VERSION.to_le_bytes());
-                f.write_at(&hdr, 0).map_err(|_| {
+                write_all_at(&*f, &hdr, 0).map_err(|_| {
                     poisoned.store(true, Ordering::Release);
                     ErasureError::JournalPoisoned
                 })?;
@@ -1473,14 +1473,14 @@ impl Journal {
 
         let res = tokio::task::spawn_blocking(move || -> Result<(), ErasureError> {
             let f = f_arc.lock();
-            if let Err(_e) = f.write_at(&buf, write_offset) {
+            if let Err(_e) = write_all_at(&**f, &buf, write_offset) {
                 poisoned.store(true, Ordering::Release);
                 return Err(ErasureError::JournalPoisoned);
             }
             if need_extend {
                 if let Err(_e) = f.set_len(new_reserved) {
                     // Best-effort: wenn set_len fehlschlägt, versuchen wir dennoch sync_data,
-                    // sofern write_at bereits erfolgreich war. Bei Fehler vergiften.
+                    // sofern write_all_at bereits erfolgreich war. Bei Fehler vergiften.
                     poisoned.store(true, Ordering::Release);
                     return Err(ErasureError::JournalPoisoned);
                 }
@@ -1561,7 +1561,7 @@ impl Journal {
                     poisoned.store(true, Ordering::Release);
                     ErasureError::JournalPoisoned
                 })?;
-                nf.write_at(&buf, 0).map_err(|_| {
+                write_all_at(&*nf, &buf, 0).map_err(|_| {
                     poisoned.store(true, Ordering::Release);
                     ErasureError::JournalPoisoned
                 })?;
@@ -1790,6 +1790,41 @@ mod tests {
             assert!(!decoded.keys.contains(b"t:7:keep"));
         } else {
             panic!("expected Planned record");
+        }
+    }
+
+    /// Ein Kurzschreiben an jeder Schreibstelle (Kopf, Anhang, Verdichtung): Entweder steht am
+    /// Ende alles in der Datei, oder das Journal meldet den Fehler und ist vergiftet.
+    #[tokio::test]
+    async fn kurzschreiben_ist_nie_ein_stiller_erfolg() {
+        use contextra_ports::Vfs as _;
+        use contextra_testkit::crash_vfs::{CrashPolicy, CrashSeed, CrashVfs};
+        use std::path::Path;
+        async fn write(io: StoreIo, dir: &Path, records: &[JournalRecord]) -> (Journal, bool) {
+            let opened = Journal::open(io, dir.to_path_buf(), 4096, 16 * 1024 * 1024).await;
+            let mut j = opened.unwrap().journal;
+            let ok = j.append_batch(records).await.is_ok() && j.compact(records).await.is_ok();
+            (j, ok)
+        }
+        let dir = Path::new("/journal");
+        let records = all_sample_records();
+        for site in 0..3 {
+            for keep in [0, 5] {
+                let vfs = CrashVfs::new(CrashSeed(1));
+                let io = StoreIo::new(Arc::new(vfs.clone()));
+                vfs.create_dir_all(dir).unwrap();
+                vfs.sync_dir(Path::new("/")).unwrap();
+                vfs.short_write(dir, site, keep);
+                let (journal, ok) = write(io, dir, &records).await;
+                assert_eq!(ok, keep > 0, "Stelle {site}, {keep} Byte");
+                assert_eq!(journal.is_poisoned(), !ok, "Stelle {site}, {keep} Byte");
+                if ok {
+                    let after = vfs.restart(CrashPolicy::DropUnsynced);
+                    let io = StoreIo::new(Arc::new(after));
+                    let opened = Journal::open(io, dir.to_path_buf(), 4096, 16 * 1024 * 1024);
+                    assert_eq!(opened.await.unwrap().records, records, "Stelle {site}");
+                }
+            }
         }
     }
 

@@ -266,8 +266,11 @@ impl Vfs for StartupCleanupFaultVfs {
 
     fn sync_dir(&self, path: &Path) -> Result<()> {
         let fault = *self.fault.lock().unwrap();
+        // Genau einmal: gemeint ist der `sync_dir` des Aufräumens. Ein dauerhaft scheiternder
+        // `sync_dir` muss das Öffnen abbrechen, weil auch das Neuschreiben des letzten
+        // WAL-Segments ihn braucht (`oeffnen_ohne_verzeichnis_sync_scheitert` im Fault-Ziel).
         if fault == StartupCleanupFault::DirSyncAfterRemove
-            && self.wal_removed_observed.load(Ordering::Acquire)
+            && self.wal_removed_observed.swap(false, Ordering::AcqRel)
         {
             return Err(ContextraError::Io(std::io::Error::other(
                 "injected fault after remove_file before sync_dir",

@@ -70,17 +70,6 @@ impl TimeIndex {
         self.entries.is_empty()
     }
 
-    /// Entfernt alte Einträge strikt vor `min_seq` (`gc_horizon`).
-    pub fn prune_before(&mut self, min_seq: CommitSeq) {
-        let keep_from = self
-            .entries
-            .partition_point(|&(_, seq)| seq < min_seq)
-            .saturating_sub(1);
-        if keep_from > 0 {
-            self.entries.drain(..keep_from);
-        }
-    }
-
     /// Kanonische binäre Kodierung für Flush-Persistenz (`ver=1 | count:u32le | (ts:u64le, seq:u64le)*`).
     pub fn encode(&self) -> Result<Vec<u8>> {
         let count = u32::try_from(self.entries.len())

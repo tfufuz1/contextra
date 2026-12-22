@@ -74,8 +74,18 @@ enum PrezeroError {
     Sync(std::io::Error),
 }
 
-/// Nullt `[from, target)` vor, synchronisiert und verdrängt die Seiten per `fadvise(DONTNEED)`
-/// aus dem Page-Cache (`B-548`).
+/// Verdrängt synchronisierte Seiten in `[from, to)` per `fadvise(DONTNEED)` aus dem Page-Cache
+/// (`B-548`). Angebrochene Seiten am Rand lässt der Kernel stehen.
+fn advise_written(file: &dyn contextra_ports::VfsFile, from: u64, to: u64) {
+    if from >= to {
+        return;
+    }
+    if let Err(e) = file.advise_dontneed(from, to - from) {
+        tracing::debug!("fadvise(dontneed) after prezero failed: {e}");
+    }
+}
+
+/// Nullt `[from, target)` vor, synchronisiert und gibt die Seiten frei ([`advise_written`]).
 fn prezero_sync_and_advise(
     file: &dyn contextra_ports::VfsFile,
     from: u64,
@@ -83,9 +93,7 @@ fn prezero_sync_and_advise(
 ) -> std::result::Result<(), PrezeroError> {
     prezero(file, from, target).map_err(PrezeroError::Write)?;
     crate::io_seam::sync_written(file, true).map_err(PrezeroError::Sync)?;
-    if let Err(e) = file.advise_dontneed(from, target.saturating_sub(from)) {
-        tracing::debug!("fadvise(dontneed) after bg_prezero failed: {e}");
-    }
+    advise_written(file, from, target);
     Ok(())
 }
 
@@ -433,9 +441,9 @@ impl Mfw5PipelineHandle {
             mutation_floor: init.initial_seq,
             gate: init.gate,
             io: init.io,
-            cancel: init.spawner.cancel_token(),
+            spawner: init.spawner.clone(),
             reserve: Arc::clone(&init.reserve),
-            prealloc_unsynced: false,
+            synced_prealloc: init.active_seg_offset,
             next_prewarmed: None,
             bg_prezero: None,
             in_flight_commits: Arc::clone(&in_flight_commits),
@@ -788,11 +796,13 @@ type PrewarmHandle = tokio::task::JoinHandle<
 
 struct WalWriterActorCtx {
     reserve: Arc<crate::lsm::reserve::EraseReserve>,
-    /// Vorabfüllung ist seit dem letzten `fsync` gewachsen: der nächste braucht `sync_all`.
-    prealloc_unsynced: bool,
+    /// Bis hier ist die Vorabfüllung synchronisiert; liegt [`Self::preallocated_len`] darüber,
+    /// braucht der nächste Commit `sync_all`.
+    synced_prealloc: u64,
     rx: mpsc::Receiver<WriterCmd>,
-    /// Abbruch des Stores: schließt den Eingang, bereits angenommene Befehle laufen zu Ende.
-    cancel: tokio_util::sync::CancellationToken,
+    /// Startet Vornullung und Pre-Warming. Sein Abbruch-Token schließt den Eingang; bereits
+    /// angenommene Befehle laufen zu Ende.
+    spawner: crate::lsm::lifetime::StoreSpawner,
     apply_tx: mpsc::Sender<ApplierMsg>,
     data_dir: PathBuf,
     durability_mode: DurabilityMode,
@@ -1156,7 +1166,7 @@ impl WalWriterActorCtx {
         let target = WAL_PREZERO_CHUNK_BYTES.min(self.max_segment_bytes);
         let io = self.io.clone();
         let data_dir = self.data_dir.clone();
-        let handle = tokio::task::spawn_blocking(move || {
+        let handle = self.spawner.spawn_blocking(move || {
             let file =
                 open_segment(&io, &next_path).map_err(|e| PrezeroError::Write(into_io(e)))?;
             prezero_sync_and_advise(file.as_ref(), 0, target)?;
@@ -1202,7 +1212,7 @@ impl WalWriterActorCtx {
         let seg_id = self.seg_id;
         let io = self.io.clone();
         let path = self.seg_path.clone();
-        let handle = tokio::task::spawn_blocking(move || {
+        let handle = self.spawner.spawn_blocking(move || {
             // Eigenes Handle: Linux meldet einen Write-back-Fehler je geöffneter Datei nur
             // einmal. Über ein geteiltes Handle nähme dieser `fsync` dem Commit den Fehler weg.
             let file = open_segment(&io, &path).map_err(|e| PrezeroError::Write(into_io(e)))?;
@@ -1229,6 +1239,7 @@ impl WalWriterActorCtx {
         if let Some((seg_id, target, handle)) = self.bg_prezero.take() {
             if self.settle_prezero(handle.await).is_some() && seg_id == self.seg_id {
                 self.preallocated_len = self.preallocated_len.max(target);
+                self.synced_prealloc = self.synced_prealloc.max(target);
             }
         }
     }
@@ -1265,8 +1276,17 @@ impl WalWriterActorCtx {
         if !self.header_written && self.preallocated_len > 0 {
             return None;
         }
-        // Laufende Hintergrund-Vornullung des alten Segments sauber beenden.
+        // Vornullung des alten und Pre-Warming des neuen Segments beenden. Meldet eine davon
+        // einen gescheiterten `fsync`, ist der Store vergiftet: Ein weiterer `fsync` könnte
+        // Erfolg für Seiten melden, die der Kernel schon verworfen hat.
         self.poll_bg_prezero(true).await;
+        let prewarmed = match self.next_prewarmed.take() {
+            Some((id, handle)) => self.settle_prezero(handle.await).map(|ready| (id, ready)),
+            None => None,
+        };
+        if self.is_poisoned() {
+            return None;
+        }
         let old = if self.header_written {
             Some(self.seg_path.clone())
         } else {
@@ -1276,7 +1296,7 @@ impl WalWriterActorCtx {
         self.seg_path = self.data_dir.join(format!("wal_{:06}.wal", self.seg_id));
         self.seg_offset = 0;
         self.preallocated_len = 0;
-        self.prealloc_unsynced = false;
+        self.synced_prealloc = 0;
         self.header_written = false;
         // Das alte Handle wird hier geschlossen. Im Modus `Synced` ist jeder Batch bereits per
         // `fsync` dauerhaft, ein weiteres `fsync` entfällt (`R-4`). In `Buffered` bliebe das
@@ -1300,12 +1320,11 @@ impl WalWriterActorCtx {
             }
         }
         self.seg_file = None;
-        if let Some((prewarm_id, handle)) = self.next_prewarmed.take() {
-            if prewarm_id == self.seg_id {
-                if let Some((file, prealloc_len)) = self.settle_prezero(handle.await) {
-                    self.seg_file = Some(file);
-                    self.preallocated_len = prealloc_len;
-                }
+        if let Some((id, (file, prealloc_len))) = prewarmed {
+            if id == self.seg_id {
+                self.seg_file = Some(file);
+                self.preallocated_len = prealloc_len;
+                self.synced_prealloc = prealloc_len;
             }
         }
         self.frame_counter = 0;
@@ -1328,7 +1347,7 @@ impl WalWriterActorCtx {
         // Eine laufende Vornullung schreibt Nullen ab `preallocated_len`. Liefe sie neben dieser
         // Vorabfüllung weiter, überschriebe sie womöglich Frames, die danach dort landen.
         self.poll_bg_prezero(true).await;
-        if need <= self.preallocated_len {
+        if need <= self.preallocated_len || self.is_poisoned() {
             return Ok(());
         }
         let target = prefill_target(self.preallocated_len, need, self.max_segment_bytes);
@@ -1340,13 +1359,17 @@ impl WalWriterActorCtx {
                 None => open_segment(&io, &path).map_err(into_io)?,
             };
             prezero(file.as_ref(), from, target)?;
+            io.write_stats().record_wal_inline_prezero();
+            io.write_stats().record_write(
+                crate::io_seam::IoWriteCategory::Wal,
+                target.saturating_sub(from),
+            );
             Ok::<_, std::io::Error>(file)
         })
         .await
         .map_err(std::io::Error::other)??;
         self.seg_file = Some(file);
         self.preallocated_len = target;
-        self.prealloc_unsynced = true;
         Ok(())
     }
 
@@ -1357,7 +1380,7 @@ impl WalWriterActorCtx {
         }
         self.seg_file = None;
         self.preallocated_len = 0;
-        self.prealloc_unsynced = false;
+        self.synced_prealloc = 0;
         if self.io.vfs().exists(&self.seg_path)? {
             self.io.vfs().remove_file(&self.seg_path)?;
             self.io.vfs().sync_dir(&self.data_dir)?;
@@ -1629,8 +1652,8 @@ const WAL_ZERO_BUF_BYTES: usize = 4 * 1024;
 struct WalBatchWrite {
     do_sync: bool,
     need_header: bool,
-    unsynced_growth: bool,
     preallocated_len: u64,
+    synced_prealloc: u64,
     max_segment_bytes: u64,
     torn_write: Option<usize>,
     injected_sync_errno: Option<i32>,
@@ -1669,23 +1692,10 @@ fn write_wal_batch(
             )
         }
     };
-    let write_all_at =
-        |slice: &[u8], base: u64| -> std::result::Result<(), (PoisonCauseKind, String)> {
-            let mut off = 0usize;
-            while let Some(rem) = slice.get(off..).filter(|r| !r.is_empty()) {
-                let n = file
-                    .write_at(rem, base.saturating_add(off as u64))
-                    .map_err(|e| write_failed("write wal failed", &e))?;
-                if n == 0 {
-                    return Err((
-                        PoisonCauseKind::WriteFailed,
-                        "write wal returned 0 bytes".to_string(),
-                    ));
-                }
-                off = off.saturating_add(n);
-            }
-            Ok(())
-        };
+    let write_all_at = |slice: &[u8], base: u64| {
+        crate::io_seam::write_all_at(file.as_ref(), slice, base)
+            .map_err(|e| write_failed("write wal failed", &e))
+    };
     if let Some(limit) = ctl.torn_write {
         let prefix_len = limit.min(bytes.len());
         if let Some(slice) = bytes.get(..prefix_len) {
@@ -1697,7 +1707,7 @@ fn write_wal_batch(
         ));
     }
     let write_end = offset.saturating_add(bytes.len() as u64);
-    let (new_prealloc, grew) = if write_end > ctl.preallocated_len {
+    let new_prealloc = if write_end > ctl.preallocated_len {
         let target = prefill_target(ctl.preallocated_len, write_end, ctl.max_segment_bytes);
         // S-05: Zähle jeden synchronen Inline-Prezero-Rückfall auf dem Commit-Pfad.
         io.write_stats().record_wal_inline_prezero();
@@ -1707,10 +1717,11 @@ fn write_wal_batch(
             crate::io_seam::IoWriteCategory::Wal,
             target.saturating_sub(ctl.preallocated_len),
         );
-        (target, true)
+        target
     } else {
-        (ctl.preallocated_len, ctl.unsynced_growth)
+        ctl.preallocated_len
     };
+    let grew = new_prealloc > ctl.synced_prealloc;
     write_all_at(bytes, offset)?;
     io.write_stats().record_write(
         crate::io_seam::IoWriteCategory::Wal,
@@ -1730,6 +1741,11 @@ fn write_wal_batch(
             )
         })?;
         io.write_stats().record_sync_written(grew);
+        advise_written(
+            file.as_ref(),
+            write_end.max(ctl.synced_prealloc),
+            new_prealloc,
+        );
         if ctl.need_header {
             if let Some(parent) = seg_path.parent() {
                 io.vfs().sync_dir(parent).map_err(|e| {
@@ -1804,7 +1820,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
         let first = match pending_cmd.take() {
             Some(c) => c,
             None => {
-                let cancel = ctx.cancel.clone();
+                let cancel = ctx.spawner.cancel_token();
                 let next = tokio::select! {
                     biased;
                     c = ctx.rx.recv() => c,
@@ -1824,6 +1840,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
 
         match first {
             WriterCmd::Shutdown { reply } => {
+                ctx.poll_bg_prezero(true).await;
                 if let Some((prewarm_id, handle)) = ctx.next_prewarmed.take() {
                     if let Ok(Ok((file, _))) = handle.await {
                         drop(file);
@@ -2204,7 +2221,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     } else {
                         let preallocated_len = ctx.preallocated_len;
                         let max_segment_bytes = ctx.max_segment_bytes;
-                        let unsynced_growth = ctx.prealloc_unsynced;
+                        let synced_prealloc = ctx.synced_prealloc;
                         tokio::task::spawn_blocking(move || {
                             let res = write_wal_batch(
                                 &vfs,
@@ -2215,8 +2232,8 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                 WalBatchWrite {
                                     do_sync,
                                     need_header,
-                                    unsynced_growth,
                                     preallocated_len,
+                                    synced_prealloc,
                                     max_segment_bytes,
                                     torn_write,
                                     injected_sync_errno,
@@ -2242,7 +2259,9 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     let io_res = io_res.map(|(file, new_prealloc)| {
                         ctx.seg_file = Some(file);
                         ctx.preallocated_len = new_prealloc;
-                        ctx.prealloc_unsynced = false;
+                        if do_sync {
+                            ctx.synced_prealloc = new_prealloc;
+                        }
                     });
 
                     if let Err((cause, reason)) = io_res {

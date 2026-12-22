@@ -10,11 +10,13 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-300` | P2 | `SubjectKeyRegistry` im getrennten Schlüsselmedium `keys/subjects.kdb` (Wurzel → Epochen-Schlüssel → Store-DEK und Subject-DEK, zwei Plätze, `Hold-DEK`, Mehr-Subjekt-Dokument-DEK, `ctx_emergency_wipe` inkl. Offline-Recovery-Slot) sowie `ScopeKeyring` (`5eb77c97d`) umsetzen. | `B-202` | `D-200`, `D-203` | Soll |
-| `B-301` | P2 | Ed25519-`DeletionProof` v4 (`ed25519-dalek = "=3.0.0"` ohne `"std"`, `curve25519-dalek = ">=5.1.0"` gegen `RUSTSEC-2026-0620`, ausschließlich `VerifyingKey::verify_strict`; Anker v3/v4: `ea157f1cb`, `a11f9e579`, `5b213a3b8`) + kanonisches TLV (`270 B`, `0x01..=0x0D`) + `ErasureException::LegalHold` + unabhängiger Verifier + PII-freie HMAC-/Ed25519-Auditkette (`b44620591`) per EPAG portieren. | — | `D-200`, `D-203`, `D-211` | Soll |
+| `B-300` | P2 | `SubjectKeyRegistry` im getrennten Schlüsselmedium `keys/subjects.kdb` (Wurzel → Epochen-Schlüssel → Store-DEK und Subject-DEK, zwei Plätze, `Hold-DEK`, Mehr-Subjekt-Dokument-DEK, `ctx_emergency_wipe` inkl. Offline-Recovery-Slot) sowie `ScopeKeyring` (`5eb77c97d`) umsetzen. | `B-202`, `B-305` | `D-200`, `D-203` | Soll |
+| `B-301` | P2 | Ed25519-`DeletionProof` v4 (`ed25519-dalek = "=3.0.0"` ohne `"std"`, `curve25519-dalek = ">=5.1.0"` gegen `RUSTSEC-2026-0620`, ausschließlich `VerifyingKey::verify_strict`; Anker v3/v4: `ea157f1cb`, `a11f9e579`, `5b213a3b8`) + kanonisches TLV (`270 B`, `0x01..=0x0D`) + `ErasureException::LegalHold` + unabhängiger Verifier + PII-freie HMAC-/Ed25519-Auditkette (`b44620591`) per EPAG portieren. | `B-305` | `D-200`, `D-203`, `D-211` | Soll |
 | `B-302` | P2 | Krypto-Härtung: Argon2id-Profilparameter (`Micro` 19 MiB `t=3, p=1` / `Edge+` 64 MiB `t=3, p=4`, `SPEC §9.1` maßgeblich), AES-256-GCM-SIV-AAD-Bindung & Rotationslimit (`2^30`; `encrypt_auto_nonce` zählt bis `u64::MAX`, nur `seal` begrenzt), TPM2 Signed PCR Policy (`systemd-pcrlock`) + Offline-Recovery-Slot sowie RFC-9180-HPKE-Export/Import. | — | `D-203`, `D-211` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
 | `B-303` | P1 | Record-Verschlüsselung für `Single-Truth-8R` (Phase 2 `WS-3` `C3.4`, `D-211`): AES-256-GCM-SIV mit BLAKE3-Key-Commitment (32 Byte, `CMT-4`), ortsunabhängige AAD (`store_id + subject_id_hash + key_epoch + dek_id + record_kind`), Schlüsselableitung je `dek_id` und `boot_epoch`. Wycheproof-Vektoren, Test mit zwei Schlüsseln für dasselbe Chiffrat. | — | `D-203`, `D-207`, `D-211` | Soll |
+| `B-305` | P1 | **Zwei Entscheidungen vor `DR1-08`/`DR1-09`:** (1) Recovery-Slot: die vorgesehenen 102 Byte fassen nur eine Umhüllung; dazu gehört die Kante `crypto` → `sys` in `capabilities.toml`, falls `vault::LockedRegion` hier genutzt wird. (2) Herkunft des Ed25519-Signaturschlüssels für `DeletionProof` v4. Beides als Entscheidung unter `docs/entscheidungen/` festhalten, erst dann `B-300` und `B-301` beginnen. | — | `docs/SPEC-IMPL-DR1.md` §1.3 | Soll |
+| `B-306` | P4 | Dev-Abhängigkeit `proptest` ist ungenutzt: vor dem Entfernen mit `rg proptest crates/contextra-crypto` bestätigen, `Cargo.lock` mitziehen, `cargo deny --locked check`. | — | — | Statisch geprüft |
 
 ## Befunde für `store`, `engine` und Doku (`B-304`)
 
@@ -70,3 +72,12 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 - Ohne Aufrufer in Produktion: `aead.rs` (`seal`, `open_sealed`, `domain_key`), `KdfParams::encode`/`decode`, `KeyManager::open`.
 - `KeyManager::change_passphrase` (`src/keys_file.rs`) verpackt nur den DEK neu und ist vorhanden.
 - `keys.hdr` und `keys/subjects.kdb` halten `compat_flags`/`incompat_flags` für Downgrade-Schutz (`D-201`).
+
+## Reihenfolge und Korrekturen aus `DR1` (2026-12-22)
+
+Einzelheiten: `docs/SPEC-IMPL-DR1.md` §1.3 geht dem übrigen Text der Datei vor.
+
+- `DR1-07` (`B-303`) ist sofort startbar. Umschlagkopf `ver, dek_id, key_epoch, boot_epoch` (ohne `boot_epoch` ist der Record nach Neustart unlesbar), `key_epoch` = `created_epoch` des DEK, AAD aus Kopf und logischem Schlüssel, ein Zähler je Teilschlüssel, KDF-Grenze nur für neue Stores.
+- `DR1-08` (`B-300`, wartet auf `B-305`): Schreibreihenfolge Slot → `keys.hdr` → `MANIFEST` → Nullen. Genullt wird erst, wenn der aktive Slot entschlüsselt und geprüft ist; `keys.hdr` = `MANIFEST` + 1 ist zulässig.
+- `DR1-09` (`B-301`, wartet auf `B-305`): Prüfung verlangt erwarteten Schlüssel und `store_id` als Parameter, vertraut nie dem Schlüssel im Beleg; `try_sign`; unzulässige Flag-Kombinationen ablehnen.
+- Danach folgen im Store `DR1-12` bis `DR1-18`. Der Schlüsseltresor steht bereit: `contextra_sys::vault::LockedRegion` (`DR1-05`).

@@ -17,9 +17,8 @@
     reason = "Benchmark: Wanduhr-Messung und Bench-Konfiguration über Umgebungsvariablen"
 )]
 use bytes::Bytes;
-use contextra_ports::{CommitOutcome, CommitRequest, StagedOp, StorageEngine};
+use contextra_ports::{CommitOutcome, CommitRequest, StagedOp};
 use contextra_store::{LsmConfig, LsmStorage};
-use contextra_types::TxId;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -162,6 +161,7 @@ fn bench_lsm_compaction_extreme_load(c: &mut Criterion) {
                     memtable_size_limit: 256 * 1024, // Low limit (256 KiB) forces frequent flushes & compactions
                     ..Default::default()
                 };
+                // Öffnen gehört ins Setup, nicht in die Messung.
                 let engine = LsmStorage::new(config).await.unwrap();
                 let start = Instant::now();
 
@@ -173,16 +173,24 @@ fn bench_lsm_compaction_extreme_load(c: &mut Criterion) {
                 let mut global_op_idx = 0u64;
 
                 for batch_idx in 0..(total_puts / batch_size) {
-                    let tx = TxId::new(batch_idx as u64 + 1);
-                    for _ in 0..batch_size {
-                        let key = format!("extreme_load_key_{:08}", global_op_idx);
-                        let val_len = 1024 + ((global_op_idx as usize * 37) % (15 * 1024));
-                        let val = &value_buf[..val_len];
-
-                        engine.put(tx, key.as_bytes(), val).await.unwrap();
-                        global_op_idx += 1;
-                    }
-                    engine.commit(tx).await.unwrap();
+                    let ops = (0..batch_size)
+                        .map(|_| {
+                            let key = format!("extreme_load_key_{:08}", global_op_idx);
+                            let val_len = 1024 + ((global_op_idx as usize * 37) % (15 * 1024));
+                            global_op_idx += 1;
+                            StagedOp::KvPut {
+                                key: Bytes::from(key),
+                                value: Bytes::copy_from_slice(&value_buf[..val_len]),
+                            }
+                        })
+                        .collect();
+                    let outcome = engine
+                        .submit_commit(CommitRequest::SubmitBatch { ops })
+                        .await;
+                    assert!(
+                        matches!(outcome, CommitOutcome::Committed(_)),
+                        "{outcome:?}"
+                    );
 
                     if batch_idx % 10 == 0 {
                         let cur_rss = get_rss_bytes();
@@ -203,8 +211,11 @@ fn bench_lsm_compaction_extreme_load(c: &mut Criterion) {
                 peak_rss
             );
 
-                black_box(engine);
+                black_box(&engine);
                 measured += start.elapsed();
+                // Abbau nach dem Stoppen der Uhr.
+                engine.close().await.unwrap();
+                drop(tmp);
             }
             measured
         });

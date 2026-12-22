@@ -11,6 +11,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-650` | P2 | `INV-EGRESS-1`-Härtung: Endpunkt-Validierung im Robotik-/Offline-Profil strikt auf `localhost` (`127.0.0.1`, `::1`) und Unix-Domain-Sockets begrenzen; Timeouts (`5 s` Connect, `30 s` Request, max. 3 Retries) sowie Modellfingerabdruck-Prüfung als CI-Tests absichern. | — | `D-200`, `D-203` | Statisch geprüft |
+| `B-651` | P4 | Ungenutzte Abhängigkeiten `regex`, `futures` und Dev-Abhängigkeit `tracing-test` entfernen; Feature-Listen in `Cargo.toml` und `Cargo.lock` mitziehen, `cargo deny --locked check`, Karte neu erzeugen. | — | — | Statisch geprüft |
 
 ## Spezifikationen
 

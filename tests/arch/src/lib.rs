@@ -682,14 +682,158 @@ const D93_CATEGORIES: &[&str] = &[
     "v3-rueckbau",
 ];
 
-/// Entfernt nachgelagerte `#[cfg(test)]`-Sektionen heuristisch für Produktionscode-Prüfungen (`D-94`).
-fn production_prefix(src: &str) -> &str {
-    if let Some(pos) = src.find("#[cfg(test)]") {
-        // Nur am Zeilenanfang oder isoliert abschneiden, wenn danach typische Test-Module folgen.
-        &src[..pos]
-    } else {
-        src
+/// Liefert den Produktionscode einer Quelldatei: Kommentare, Literale und jedes Element unter
+/// einem reinen Test-`cfg` sind durch Leerzeichen ersetzt, Zeilennummern bleiben gleich.
+///
+/// Code hinter einem Testelement zählt weiter als Produktionscode.
+fn production_code(src: &str) -> String {
+    let mut code = strip_comments_and_strings(src).into_bytes();
+    let mut i = 0;
+    while let Some(&b) = code.get(i) {
+        if b != b'#' {
+            i += 1;
+            continue;
+        }
+        let Some(attr) = attribute_at(&code, i) else {
+            i += 1;
+            continue;
+        };
+        if !attr.test_only {
+            i = attr.end;
+            continue;
+        }
+        let end = if attr.inner {
+            code.len()
+        } else {
+            item_end(&code, attr.end)
+        };
+        for c in code.iter_mut().take(end).skip(i) {
+            if *c != b'\n' {
+                *c = b' ';
+            }
+        }
+        i = end;
     }
+    String::from_utf8_lossy(&code).into_owned()
+}
+
+/// Ein Attribut `#[…]` oder `#![…]`; `end` liegt hinter der schließenden Klammer.
+struct Attribute {
+    end: usize,
+    inner: bool,
+    test_only: bool,
+}
+
+fn attribute_at(code: &[u8], start: usize) -> Option<Attribute> {
+    let inner = code.get(start + 1) == Some(&b'!');
+    let open = start + 1 + usize::from(inner);
+    if code.get(open) != Some(&b'[') {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (pos, b) in code.iter().enumerate().skip(open) {
+        match b {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    let text: String = String::from_utf8_lossy(code.get(open + 1..pos)?)
+                        .split_whitespace()
+                        .collect();
+                    return Some(Attribute {
+                        end: pos + 1,
+                        inner,
+                        test_only: is_test_only_cfg(&text),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `cfg(test)` und `cfg(all(…, test, …))` gibt es nur im Testbau. `cfg(any(test, …))` kann auch
+/// ohne Testbau aktiv sein und bleibt Produktionscode.
+fn is_test_only_cfg(attr: &str) -> bool {
+    fn requires_test(predicate: &str) -> bool {
+        if predicate == "test" {
+            return true;
+        }
+        let Some(args) = predicate
+            .strip_prefix("all(")
+            .and_then(|p| p.strip_suffix(')'))
+        else {
+            return false;
+        };
+        let mut depth = 0usize;
+        args.split(|c| {
+            match c {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            c == ',' && depth == 0
+        })
+        .any(requires_test)
+    }
+    attr.strip_prefix("cfg(")
+        .and_then(|p| p.strip_suffix(')'))
+        .is_some_and(requires_test)
+}
+
+/// Ende des Elements ab `pos`: hinter `;`, dem schließenden `}` des Rumpfs oder (Feld, Variante,
+/// Argument) dem Komma; spätestens vor der schließenden Klammer des Umgebenden.
+fn item_end(code: &[u8], mut pos: usize) -> usize {
+    loop {
+        while code.get(pos).is_some_and(u8::is_ascii_whitespace) {
+            pos += 1;
+        }
+        match attribute_at(code, pos) {
+            Some(attr) if !attr.inner => pos = attr.end,
+            _ => break,
+        }
+    }
+    let head = String::from_utf8_lossy(code.get(pos..).unwrap_or_default());
+    let word = head
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .find(|w| !w.is_empty() && !matches!(*w, "pub" | "crate" | "super" | "in"))
+        .unwrap_or_default();
+    // Diese Elemente dürfen Kommas enthalten (Generika), `let` & Co. auch Blöcke vor dem `;`.
+    let only_semicolon = matches!(word, "let" | "const" | "static" | "type" | "use");
+    let is_const_fn = word == "const" && head.split_whitespace().take(4).any(|w| w == "fn");
+    let is_item = only_semicolon
+        || matches!(
+            word,
+            "fn" | "mod"
+                | "struct"
+                | "enum"
+                | "union"
+                | "impl"
+                | "trait"
+                | "unsafe"
+                | "async"
+                | "extern"
+                | "macro_rules"
+        );
+    let mut depth = 0usize;
+    for (i, b) in code.iter().enumerate().skip(pos) {
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' if depth == 0 => return i,
+            b')' | b']' => depth -= 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 && (!only_semicolon || is_const_fn) {
+                    return i + 1;
+                }
+            }
+            b';' if depth == 0 => return i + 1,
+            b',' if depth == 0 && !is_item => return i + 1,
+            _ => {}
+        }
+    }
+    code.len()
 }
 
 /// Prüft `D-94` Teil 1 (`CommitSeq::from_wire` nur in WAL-/Manifest-Dekodierern und `vis_table.rs`)
@@ -717,8 +861,7 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
             let Ok(raw_text) = fs::read_to_string(&file) else {
                 continue;
             };
-            let prod_raw = production_prefix(&raw_text);
-            let stripped = strip_comments_and_strings(prod_raw);
+            let stripped = production_code(&raw_text);
             let is_vis_table = rel.ends_with("vis_table.rs");
             let is_wire_decoder = is_vis_table
                 || rel.contains("/wal/")
@@ -780,11 +923,12 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
 }
 
 /// Prüft ST-15 (injizierte Umgebung): Im Produktionscode von `contextra-store` erzeugt nur
-/// `src/io_seam/` echtes Dateisystem, Systemuhr und Entropie. Der Öffnungspfad unter `src/lsm/`
+/// `src/io_seam/` das echte Dateisystem und nur `src/io_seam/env.rs` Systemuhr und Entropie. Der Öffnungspfad unter `src/lsm/`
 /// darf zusätzlich keine Bequemlichkeitskonstruktoren nutzen, die intern `StoreEnv::system()`
 /// verwenden; er muss alles aus `LsmConfig::env` ableiten (`config.rs` setzt nur den Default).
 pub fn check_store_env_injection(root: &Path, crates: &[Krate]) -> Vec<String> {
-    const NUR_IO_SEAM: &[&str] = &["SystemClock", "from_entropy", "RealFs", "StoreIo::default"];
+    const NUR_ENV: &[&str] = &["SystemClock", "from_entropy"];
+    const NUR_IO_SEAM: &[&str] = &["RealFs", "StoreIo::default"];
     const NICHT_IM_OEFFNUNGSPFAD: &[&str] = &[
         "StoreEnv::system",
         "SnapshotRegistry::new(",
@@ -808,28 +952,26 @@ pub fn check_store_env_injection(root: &Path, crates: &[Krate]) -> Vec<String> {
             .unwrap_or(&file)
             .display()
             .to_string();
-        if rel.contains("/tests/")
-            || rel.ends_with("tests.rs")
-            || rel.contains("/io_seam/")
-            || rel.ends_with("/io_seam.rs")
+        if rel.contains("/tests/") || rel.ends_with("tests.rs") || rel.ends_with("/io_seam/env.rs")
         {
             continue;
         }
         let Ok(raw) = fs::read_to_string(&file) else {
             continue;
         };
-        let stripped = strip_comments_and_strings(production_prefix(&raw));
+        let stripped = production_code(&raw);
+        let io_seam = rel.contains("/io_seam/") || rel.ends_with("/io_seam.rs");
         let oeffnungspfad = rel.contains("/src/lsm/") && !rel.ends_with("/lsm/config.rs");
         for (idx, line) in stripped.lines().enumerate() {
             if line.trim_start().starts_with("pub use ") {
                 continue; // Re-Export erzeugt nichts.
             }
-            for pat in NUR_IO_SEAM {
-                if line.contains(pat) {
-                    violations.push(format!(
-                        "{rel}:{}: `{pat}` nur in io_seam/ (ST-15)",
-                        idx + 1
-                    ));
+            for (pats, ort, erlaubt) in [
+                (NUR_ENV, "io_seam/env.rs", false),
+                (NUR_IO_SEAM, "io_seam/", io_seam),
+            ] {
+                for pat in pats.iter().filter(|pat| !erlaubt && line.contains(**pat)) {
+                    violations.push(format!("{rel}:{}: `{pat}` nur in {ort} (ST-15)", idx + 1));
                 }
             }
             if oeffnungspfad {
@@ -1014,7 +1156,7 @@ pub fn check_sync_ausserhalb_sys(
             let Ok(raw) = fs::read_to_string(&file) else {
                 continue;
             };
-            let stripped = strip_comments_and_strings(production_prefix(&raw));
+            let stripped = production_code(&raw);
             let n =
                 stripped.matches(".sync_all(").count() + stripped.matches(".sync_data(").count();
             if n > 0 {
@@ -1073,7 +1215,7 @@ pub fn check_osrng_allowlist(root: &Path, crates: &[Krate], allowlist: &[&str]) 
             let Ok(raw) = fs::read_to_string(&file) else {
                 continue;
             };
-            if strip_comments_and_strings(production_prefix(&raw)).contains("OsRng") {
+            if production_code(&raw).contains("OsRng") {
                 treffer.push(rel);
             }
         }
@@ -1098,6 +1240,7 @@ pub const SCHLUESSELTYPEN: &[(&str, &str)] = &[
     ("crates/contextra-crypto/src/crypto.rs", "KeyManager"),
     ("crates/contextra-crypto/src/crypto.rs", "SecretString"),
     ("crates/contextra-crypto/src/install.rs", "InstallKey"),
+    ("crates/contextra-sys/src/vault.rs", "LockedRegion"),
 ];
 
 /// Prüft einen Quelltext: `name` darf weder `Clone`, `Default` noch `Serialize` bekommen
@@ -1242,7 +1385,7 @@ pub fn check_vec_port_typen(root: &Path, ausstehend: &[&str]) -> Vec<String> {
             out.push(format!("{}: nicht lesbar", pfad.display()));
             continue;
         };
-        for v in check_port_typ_quelle(production_prefix(&src), VEC_PORT_TYPEN) {
+        for v in check_port_typ_quelle(&production_code(&src), VEC_PORT_TYPEN) {
             let name = v.split(' ').nth(1).unwrap_or("").to_string();
             if !ausstehend.contains(&name.as_str()) {
                 out.push(format!("{}: lokale Port-Definition `{v}`", pfad.display()));
@@ -1436,6 +1579,31 @@ mod tests {
     fn erlaubt_abwaerts_abhaengigkeit() {
         let v = check_layering(&[krate("contextra", &["contextra-engine", "contextra-types"])]);
         assert!(v.is_empty(), "{v:?}");
+    }
+
+    #[test]
+    fn produktionscode_hinter_testelementen_bleibt_sichtbar() {
+        let src = concat!(
+            "#[cfg(test)]\nuse a::{b, c};\n",
+            "fn p1() {}\n",
+            "#[cfg(all(feature = \"x\", test))]\n#[allow(dead_code)]\nfn t1<A, B>(a: [u8; 2]) { t2(); }\n",
+            "struct S {\n    #[cfg(test)]\n    t3: u8,\n    p2: u8,\n}\n",
+            "#[cfg(any(test, feature = \"x\"))]\nfn p3() {}\n",
+            "#[cfg(not(test))]\nfn p4() {}\n",
+            "#[cfg(all(any(test, unix), unix))]\nfn p5() {}\n",
+            "fn p6() {\n    #[cfg(test)]\n    let t4 = if x { 1 } else { t5 };\n    p7();\n}\n",
+            "#[cfg(test)]\npub(crate) const fn t6() {}\nfn p8() {}\n",
+            "#[cfg(test)]\nmod t7 { fn t8() { \"}\"; } }\nfn p9() {}\n",
+        );
+        let code = production_code(src);
+        assert_eq!(code.lines().count(), src.lines().count());
+        for n in 1..=9 {
+            assert!(code.contains(&format!("p{n}")), "p{n} fehlt:\n{code}");
+        }
+        for n in 1..=8 {
+            assert!(!code.contains(&format!("t{n}")), "t{n} blieb:\n{code}");
+        }
+        assert!(!production_code("#![cfg(test)]\nfn t() {}\n").contains("fn"));
     }
 
     #[test]

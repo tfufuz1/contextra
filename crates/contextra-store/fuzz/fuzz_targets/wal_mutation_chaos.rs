@@ -67,7 +67,7 @@ fuzz_target!(|input: Mfw5MutationInput| {
 
     for policy in [WalTailPolicy::Quarantine, WalTailPolicy::Fail] {
         let _ = replay_segment_streaming(
-            &contextra_store::StoreEnv::system().io,
+            &contextra_store::StoreEnv::system(),
             &wal_path,
             &quarantine,
             None,

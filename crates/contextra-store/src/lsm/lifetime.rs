@@ -156,6 +156,22 @@ impl StoreSpawner {
         })
     }
 
+    /// Startet blockierende Arbeit, deren Ergebnis erst später abgeholt wird. Sie hält die
+    /// Verzeichnissperre selbst: Wird der Aufrufer vorher verworfen, schreibt sie nie in ein
+    /// Verzeichnis, das schon ein anderer Store geöffnet hat.
+    pub(crate) fn spawn_blocking<F, T>(&self, work: F) -> tokio::task::JoinHandle<T>
+    where
+        F: FnOnce() -> T + Send + 'static,
+        T: Send + 'static,
+    {
+        let lock_share = Arc::clone(&self.dir_lock);
+        self.tracker.spawn_blocking(move || {
+            let output = work();
+            drop(lock_share);
+            output
+        })
+    }
+
     /// Spawnt `future` im Tracker; der Task hält die Verzeichnissperre bis zu seinem Ende.
     pub(crate) fn spawn<F>(&self, future: F)
     where

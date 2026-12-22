@@ -14,7 +14,9 @@ use crate::memtable::MemTable;
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
 use crate::time_index::TimeIndex;
 use crate::txn::{SnapshotRegistry, TxBuffer};
-use crate::wal::mfw5::{list_mfw5_segments, OpenReport};
+use crate::wal::mfw5::{
+    list_mfw5_segments, Mfw5ReplayReport, Mfw5SegmentReader, OpenReport, RewriteTarget,
+};
 use crate::wal::KeyManager;
 use contextra_ports::gate::ReadGate;
 use contextra_ports::{
@@ -124,6 +126,52 @@ async fn remove_stale_wal_segments(
         }
     }
     removed
+}
+
+/// Übernimmt den Befund am Ende eines WAL-Segments in den Öffnungsbericht.
+fn note_wal_tail(open_report: &mut OpenReport, rep: Mfw5ReplayReport) {
+    open_report.decode_elapsed_ns = open_report
+        .decode_elapsed_ns
+        .saturating_add(rep.decode_elapsed_ns);
+    open_report.wal_torn_tail_total = open_report
+        .wal_torn_tail_total
+        .saturating_add(rep.wal_torn_tail_total);
+    open_report.recovered_with_loss |= rep.recovered_with_loss;
+    if rep.wal_tail_loss.is_some() {
+        open_report.wal_tail_loss = rep.wal_tail_loss;
+    }
+}
+
+/// Macht das letzte beschriebene WAL-Segment dauerhaft, bevor der Replay daraus SSTables
+/// schreibt oder der Writer neue Frames anhängt (`INV-RECOVER-1`).
+///
+/// Ältere Segmente sind es schon: Der Writer wechselt erst nach erfolgreichem `fsync`.
+/// Fehlt der Platz für die Kopie, wird an Ort und Stelle neu geschrieben, damit ein volles
+/// Dateisystem das Öffnen und damit das Löschen nicht verhindert.
+async fn harden_last_segment(
+    open_reader: impl Fn() -> Result<Mfw5SegmentReader>,
+    open_report: &mut OpenReport,
+) -> Result<()> {
+    let first = rewrite_segment(open_reader()?, RewriteTarget::NewFile, open_report).await;
+    match first {
+        Err(error) if super::ops::compaction::is_enospc_error(&error) => {
+            tracing::warn!(%error, "Kein Platz für die WAL-Kopie, Segment wird überschrieben");
+            rewrite_segment(open_reader()?, RewriteTarget::InPlace, open_report).await
+        }
+        other => other,
+    }
+}
+
+async fn rewrite_segment(
+    reader: Mfw5SegmentReader,
+    target: RewriteTarget,
+    open_report: &mut OpenReport,
+) -> Result<()> {
+    let (res, rep) = tokio::task::spawn_blocking(move || reader.rewrite_durable(target))
+        .await
+        .map_err(|e| ContextraError::Storage(format!("WAL-Neuschreiben: {e}").into()))?;
+    note_wal_tail(open_report, rep);
+    res
 }
 
 /// Zählt Dateien in `quarantine/` und `wal.quarantine/` (fehlende Verzeichnisse zählen 0).
@@ -774,6 +822,17 @@ impl LsmStorage {
         let lost_vector_segments = restore.lost_vectors;
         let applier_from_seq = restorable_views_seq.unwrap_or(CommitSeq::ZERO);
 
+        let unstarted_last = match wal_segments.last() {
+            Some((_, path)) => crate::wal::mfw5::unstarted_segment(&store_io, path)?,
+            None => None,
+        };
+        // Letztes Segment mit Frames; dahinter liegt höchstens ein unbeschriebenes.
+        let last_written_id = wal_segments
+            .iter()
+            .rev()
+            .nth(usize::from(unstarted_last.is_some()))
+            .map(|(id, _)| *id);
+
         for (seg_id, seg_path) in &wal_segments {
             if *seg_id < min_replay_seg_id {
                 continue;
@@ -784,12 +843,7 @@ impl LsmStorage {
             // Daraus wurde nichts bestätigt: Datei dauerhaft entfernen, der Writer legt sie neu
             // an. Nur am Ende; davor bleibt es Korruption.
             let is_last = wal_segments.last().map(|(id, _)| id) == Some(seg_id);
-            let unstarted = if is_last {
-                crate::wal::mfw5::unstarted_segment(&store_io, seg_path)?
-            } else {
-                None
-            };
-            if let Some(kind) = unstarted {
+            if let Some(kind) = unstarted_last.filter(|_| is_last) {
                 if kind != crate::wal::mfw5::UnstartedSegment::Blank {
                     // Verworfen, nicht still: B-52 zählt den Rest mit.
                     open_report.wal_torn_tail_total =
@@ -803,16 +857,22 @@ impl LsmStorage {
                 vfs.sync_dir(&config.path)?;
                 break;
             }
-            let mut reader = crate::wal::mfw5::Mfw5SegmentReader::open(
-                &store_io,
-                seg_path,
-                &replay_quarantine_dir,
-                key_manager.as_ref(),
-                effective_tail_policy,
-                config.durability_mode,
-                next_expected_seq,
-                current_tag,
-            )?;
+            let open_reader = || {
+                Mfw5SegmentReader::open(
+                    &env,
+                    seg_path,
+                    &replay_quarantine_dir,
+                    key_manager.as_ref(),
+                    effective_tail_policy,
+                    config.durability_mode,
+                    next_expected_seq,
+                    current_tag,
+                )
+            };
+            if last_written_id == Some(*seg_id) {
+                harden_last_segment(open_reader, &mut open_report).await?;
+            }
+            let mut reader = open_reader()?;
 
             let replay_chunk_max_bytes = usize::try_from(replay_flush_threshold / 2)
                 .unwrap_or(usize::MAX)
@@ -979,18 +1039,6 @@ impl LsmStorage {
             open_report.batches_replayed = open_report
                 .batches_replayed
                 .saturating_add(seg_rep.batches_replayed());
-            open_report.decode_elapsed_ns = open_report
-                .decode_elapsed_ns
-                .saturating_add(seg_rep.decode_elapsed_ns);
-            open_report.wal_torn_tail_total = open_report
-                .wal_torn_tail_total
-                .saturating_add(seg_rep.wal_torn_tail_total);
-            if seg_rep.recovered_with_loss {
-                open_report.recovered_with_loss = true;
-            }
-            if seg_rep.wal_tail_loss.is_some() {
-                open_report.wal_tail_loss = seg_rep.wal_tail_loss;
-            }
             current_tag = seg_rep.last_tag;
             if let Some(last_s) = seg_rep.last_seq {
                 if last_s > highest_seq {
@@ -1004,6 +1052,7 @@ impl LsmStorage {
                 seg_rep.valid_end_offset,
                 current_tag,
             ));
+            note_wal_tail(&mut open_report, seg_rep);
         }
 
         // I-12: Replay-Ende unter retired_hwm_seq ist immer fail-stop (`WalTruncationDetected`).

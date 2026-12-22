@@ -15,7 +15,7 @@ use contextra_store::io_seam::StoreIo;
 use contextra_store::wal::{Action, Latch, TxMatch};
 use contextra_store::{LsmConfig, LsmStorage, StoreEnv};
 use contextra_testkit::crash_vfs::{CrashPolicy, CrashSeed, CrashVfs};
-use contextra_types::{ContextraError, Result};
+use contextra_types::{CatalogColId, CollectionName, ContextraError, Result, TenantId};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -38,12 +38,42 @@ pub(crate) struct Hooks {
     sync_failures: AtomicUsize,
     /// Das nächste Nullschreiben ins WAL (Vorabfüllung) meldet `ENOSPC`.
     enospc_once: AtomicBool,
+    /// Schreiben in die Temp-Kopie eines WAL-Segments meldet `ENOSPC`.
+    pub(crate) enospc_on_wal_copy: AtomicBool,
     /// Jeder `sync_dir` scheitert.
     pub(crate) fail_sync_dir: AtomicBool,
     /// `preallocate` wie `fallocate` (sonst `Unsupported`).
     preallocate: AtomicBool,
-    /// Nullschreiben ab 1 MiB hält, bis das Flag wieder gelöscht ist.
-    hold_zero_writes: AtomicBool,
+    /// Hält das erste Nullschreiben in die Datei dieses Namens ab diesem Offset an.
+    hold_zero_write: parking_lot::Mutex<Option<(&'static str, u64)>>,
+    /// Ein Nullschreiber steht in [`Self::hold_zero_write`].
+    zero_write_held: AtomicBool,
+    /// Gibt den angehaltenen Nullschreiber frei.
+    zero_write_released: AtomicBool,
+    /// Zahl der Sync-Versuche auf WAL-Dateien, auch der gescheiterten.
+    wal_syncs: AtomicUsize,
+    /// Mit `advise_dontneed` freigegebene Bereiche (Dateiname, Offset, Länge).
+    advised: parking_lot::Mutex<Vec<(String, u64, u64)>>,
+}
+
+impl Hooks {
+    /// Hält genau einen Nullschreiber an; jeder weitere läuft durch.
+    fn hold_if_armed(&self, name: &str, offset: u64) {
+        let hit = {
+            let mut armed = self.hold_zero_write.lock();
+            let hit = armed.is_some_and(|(n, from)| n == name && offset >= from);
+            if hit {
+                *armed = None;
+            }
+            hit
+        };
+        if hit {
+            self.zero_write_held.store(true, Ordering::SeqCst);
+            while !self.zero_write_released.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -61,6 +91,9 @@ struct HookFile {
 
 impl HookFile {
     fn sync_gate(&self) -> io::Result<()> {
+        if self.name.ends_with(".wal") {
+            self.hooks.wal_syncs.fetch_add(1, Ordering::SeqCst);
+        }
         let by_zero = self.hooks.fail_zero_sync.load(Ordering::SeqCst)
             && self.zeros_only.load(Ordering::SeqCst);
         let by_name = self
@@ -82,14 +115,15 @@ impl VfsFile for HookFile {
     }
     fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
         let zeros = buf.iter().all(|&b| b == 0);
+        if self.name.starts_with(".wal_") && self.hooks.enospc_on_wal_copy.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
         if self.name.ends_with(".wal") {
             if zeros && self.hooks.enospc_once.swap(false, Ordering::SeqCst) {
                 return Err(io::ErrorKind::StorageFull.into());
             }
-            if zeros && offset >= MIB as u64 {
-                while self.hooks.hold_zero_writes.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
+            if zeros {
+                self.hooks.hold_if_armed(&self.name, offset);
             }
         }
         self.zeros_only.store(zeros, Ordering::SeqCst);
@@ -102,6 +136,11 @@ impl VfsFile for HookFile {
     fn sync_all(&self) -> io::Result<()> {
         self.sync_gate()?;
         self.inner.sync_all()
+    }
+    fn advise_dontneed(&self, offset: u64, len: u64) -> io::Result<()> {
+        let mut advised = self.hooks.advised.lock();
+        advised.push((self.name.clone(), offset, len));
+        Ok(())
     }
     fn len(&self) -> io::Result<u64> {
         self.inner.len()
@@ -396,10 +435,43 @@ fn buffered_small(c: &mut LsmConfig) {
     c.durability_mode = contextra_store::lsm::DurabilityMode::Buffered;
 }
 
+/// Legt eine Collection mit gebundenem Fingerprint an.
+async fn vector_collection(s: &LsmStorage, dim: u32) {
+    let out = s
+        .submit_commit(CommitRequest::CreateCollection {
+            tenant: TenantId::SYSTEM,
+            name: CollectionName::try_new("vec".to_owned()).expect("name"),
+            expected_dim: Some(dim),
+            fingerprint_bytes: Some(vec![7; 16]),
+        })
+        .await;
+    assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+}
+
+/// Ein Commit mit `n` Vektoren. Vektoren stehen im WAL, aber nicht in der MemTable: So wächst
+/// das Segment, ohne einen Flush auszulösen.
+async fn ack_vectors(s: &LsmStorage, n: usize, dim: u32) {
+    let ops = vec![
+        StagedOp::PutChunk {
+            tenant: TenantId::SYSTEM,
+            col: CatalogColId(1),
+            record_bytes: Bytes::from_static(b"r"),
+            vector: Some((dim, vec![0.5; dim as usize])),
+        };
+        n
+    ];
+    let out = s.submit_commit(CommitRequest::SubmitBatch { ops }).await;
+    assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+}
+
 /// `Buffered` (`B-526`): Ein abgelöstes Segment ist dauerhaft (Inhalt und Name), auch wenn das
 /// Pre-Warming ausfiel und kein anderer `sync_dir` den Namen abdeckt.
+///
+/// Die Segmentgrenze ist zugleich die Flush-Schwelle der MemTable. Füllten Schlüssel und Werte
+/// das Segment, liefe immer auch ein Flush, und dessen Syncs verdeckten den geprüften.
 #[tokio::test]
 async fn buffered_abgeloestes_segment_ist_dauerhaft() {
+    const DIM: u32 = 1024;
     let mut disk = Disk::new();
     let mut cfg = disk.cfg();
     buffered_small(&mut cfg);
@@ -409,16 +481,20 @@ async fn buffered_abgeloestes_segment_ist_dauerhaft() {
     let next: &'static str = "wal_000002.wal";
     assert_ne!(first, next);
     *disk.vfs.hooks.fail_first_open.lock() = Some(next);
-    // Füllt das erste Segment über die Grenze; der folgende Commit rotiert.
-    ack(&s, "gross", 3 * MIB).await;
-    ack(&s, "gross2", MIB + MIB / 2).await;
+    // Füllt das erste Segment über die Grenze (4 MiB); der folgende Commit rotiert.
+    vector_collection(&s, DIM).await;
+    ack_vectors(&s, 700, DIM).await;
+    ack(&s, "mitte", 16).await;
+    ack_vectors(&s, 400, DIM).await;
     wait_until("Pre-Warming versucht", || {
         disk.vfs.hooks.fail_first_open.lock().is_none()
     })
     .await;
+    assert_eq!(disk.durable_len(&first), None, "Vorbedingung: ungesynct");
     ack(&s, "neu", 16).await;
-    assert!(disk.files(".wal").len() >= 2, "Vorbedingung: rotiert");
+    assert_eq!(disk.files(".wal").len(), 2, "Vorbedingung: rotiert");
     assert!(disk.files(".sst").is_empty(), "Vorbedingung: kein Flush");
+    let visible = s.last_applied_seq();
 
     disk.power_loss();
     drop(s);
@@ -426,7 +502,9 @@ async fn buffered_abgeloestes_segment_ist_dauerhaft() {
     buffered_small(&mut cfg);
     let s = disk.open(cfg).await;
     assert_eq!(value_len(&s, "alt").await, Some(16));
-    assert_eq!(value_len(&s, "gross").await, Some(3 * MIB));
+    assert_eq!(value_len(&s, "mitte").await, Some(16));
+    // Alles vor „neu“ stand im abgelösten Segment.
+    assert_eq!(s.open_report().frames_replayed, visible - 1);
 }
 
 /// `Buffered`: `flush()` macht alles Quittierte dauerhaft.
@@ -548,6 +626,23 @@ async fn reserve_vorabfuellung_und_commit_ueberleben_stromausfall() {
     survive(disk, s, with_reserve, &acked).await;
 }
 
+/// Schreibt, bis die Hintergrund-Vornullung des zweiten Blocks läuft und in ihrem ersten
+/// Nullschreiben steht. Die Vorabfüllung im Commit-Pfad (doppelte Anfragegröße) bleibt dabei
+/// unter 1 MiB und trifft die Falle nicht.
+async fn hold_background_prezero(disk: &Disk, s: &LsmStorage) -> Vec<(String, usize)> {
+    let hooks = &disk.vfs.hooks;
+    *hooks.hold_zero_write.lock() = Some(("wal_000001.wal", MIB as u64));
+    let acked = vec![("a".to_string(), 400 * 1024), ("b".to_string(), 150 * 1024)];
+    for (k, l) in &acked {
+        ack(s, k, *l).await;
+    }
+    wait_until("Vornullung angehalten", || {
+        hooks.zero_write_held.load(Ordering::SeqCst)
+    })
+    .await;
+    acked
+}
+
 /// Die Vorabfüllung des Commit-Pfads darf nicht mit einer laufenden Hintergrund-Vornullung um
 /// denselben Bereich konkurrieren: Deren Nullen überschrieben sonst quittierte Frames.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -556,27 +651,113 @@ async fn hintergrund_vornullung_ueberschreibt_keine_quittierten_frames() {
     let mut cfg = disk.cfg();
     with_reserve(&mut cfg);
     let s = disk.open(cfg).await;
-    let hooks = Arc::clone(&disk.vfs.hooks);
-    hooks.hold_zero_writes.store(true, Ordering::SeqCst);
-    ack(&s, "a", 600 * 1024).await;
-    // Gibt die Nullschreiber erst frei, wenn die folgenden Commits Zeit hatten.
+    let mut acked = hold_background_prezero(&disk, &s).await;
+    // Gibt den Nullschreiber erst frei, wenn die folgenden Commits Zeit hatten.
     let release = std::thread::spawn({
-        let hooks = Arc::clone(&hooks);
+        let hooks = Arc::clone(&disk.vfs.hooks);
         move || {
             std::thread::sleep(Duration::from_millis(400));
-            hooks.hold_zero_writes.store(false, Ordering::SeqCst);
+            hooks.zero_write_released.store(true, Ordering::SeqCst);
         }
     });
-    ack(&s, "b", 300 * 1024).await;
-    ack(&s, "c", 700 * 1024).await;
+    for (k, l) in [("c", 300 * 1024), ("d", 700 * 1024)] {
+        ack(&s, k, l).await;
+        acked.push((k.to_string(), l));
+    }
     release.join().expect("join");
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let acked = vec![
-        ("a".to_string(), 600 * 1024),
-        ("b".to_string(), 300 * 1024),
-        ("c".to_string(), 700 * 1024),
-    ];
     survive(disk, s, with_reserve, &acked).await;
+}
+
+/// `drop` während einer laufenden Vornullung: Der nächste Öffner bekommt das Verzeichnis erst,
+/// wenn der alte Nullschreiber fertig ist. Sonst nullte dieser später quittierte Frames.
+async fn drop_wartet_auf_nullschreiber(hold: (&'static str, u64), len: usize) {
+    let small = |c: &mut LsmConfig| {
+        c.memtable_size_limit = 4 * MIB;
+        c.dir_lock_wait = Duration::from_millis(50);
+    };
+    let disk = Disk::new();
+    let mut cfg = disk.cfg();
+    small(&mut cfg);
+    let s = disk.open(cfg).await;
+    let hooks = Arc::clone(&disk.vfs.hooks);
+    *hooks.hold_zero_write.lock() = Some(hold);
+    let mut acked = vec![("alt".to_string(), len)];
+    ack(&s, "alt", len).await;
+    wait_until("Nullschreiber angehalten", || {
+        hooks.zero_write_held.load(Ordering::SeqCst)
+    })
+    .await;
+    drop(s);
+
+    let mut cfg = disk.cfg();
+    small(&mut cfg);
+    let early = LsmStorage::open(cfg.clone()).await;
+    let locked = matches!(early, Err(ContextraError::AlreadyLocked { .. }));
+    let write = |s: LsmStorage| async move {
+        for i in 0..4 {
+            ack(&s, &format!("neu{i}"), 700 * 1024).await;
+        }
+        s
+    };
+    acked.extend((0..4).map(|i| (format!("neu{i}"), 700 * 1024)));
+    let release = || hooks.zero_write_released.store(true, Ordering::SeqCst);
+    let s = match early {
+        Ok(s) => {
+            let s = write(s).await;
+            release();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            s
+        }
+        Err(_) => {
+            release();
+            cfg.dir_lock_wait = Duration::from_secs(5);
+            write(disk.open(cfg).await).await
+        }
+    };
+    survive(disk, s, small, &acked).await;
+    assert!(locked, "Verzeichnis frei, obwohl ein Nullschreiber läuft");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drop_wartet_auf_hintergrund_vornullung() {
+    drop_wartet_auf_nullschreiber(("wal_000001.wal", MIB as u64), 600 * 1024).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drop_wartet_auf_pre_warming() {
+    drop_wartet_auf_nullschreiber(("wal_000002.wal", 0), 2 * MIB + 1024).await;
+}
+
+/// Die Vorabfüllung des Commit-Pfads zählt als WAL-Schreiben und gibt ihre Seiten nach dem Sync
+/// frei; die Seite mit dem Frame-Ende bleibt außen vor.
+#[tokio::test]
+async fn vorabfuellung_zaehlt_und_gibt_seiten_frei() {
+    for reserve in [false, true] {
+        let disk = Disk::new();
+        let mut cfg = disk.cfg();
+        if reserve {
+            with_reserve(&mut cfg);
+        }
+        let s = disk.open(cfg).await;
+        ack(&s, "a", 1024).await;
+        let stats = s.io_write_stats();
+        assert!(
+            stats.wal_bytes >= (MIB + 1024) as u64,
+            "Reserve {reserve}: {} Byte gezählt",
+            stats.wal_bytes
+        );
+        assert_eq!(stats.wal_inline_prezero_total, 1, "Reserve {reserve}");
+        let advised = disk.vfs.hooks.advised.lock().clone();
+        assert!(
+            matches!(advised.as_slice(), [(name, from, len)]
+                if name == "wal_000001.wal"
+                    && (1024..8192).contains(from)
+                    && from + len == MIB as u64),
+            "Reserve {reserve}: {advised:?}"
+        );
+        s.close().await.expect("close");
+    }
 }
 
 /// Prozessabsturz nach gescheitertem `fsync`, Neustart, weitere Quittung, Stromausfall: Was der
@@ -685,6 +866,28 @@ async fn gescheiterter_sync_der_vornullung_vergiftet() {
     let out = s.submit_commit(put_req("b", 700 * 1024)).await;
     assert!(!matches!(out, CommitOutcome::Committed(_)), "{out:?}");
     assert_poisoned(&s).await;
+}
+
+/// `Buffered`: Erfährt der Segmentwechsel vom gescheiterten `fsync` einer Vornullung, folgt kein
+/// weiterer. Er meldete Erfolg für Seiten, die der Kernel schon verworfen hat.
+#[tokio::test]
+async fn kein_sync_nach_gescheiterter_vornullung() {
+    let disk = Disk::new();
+    let mut cfg = disk.cfg();
+    cfg.durability_mode = contextra_store::lsm::DurabilityMode::Buffered;
+    let s = disk.open(cfg).await;
+    let hooks = &disk.vfs.hooks;
+    hooks.fail_zero_sync.store(true, Ordering::SeqCst);
+    ack(&s, "a", 600 * 1024).await;
+    wait_until("Vornullung gescheitert", || {
+        hooks.sync_failures.load(Ordering::SeqCst) > 0
+    })
+    .await;
+    let before = hooks.wal_syncs.load(Ordering::SeqCst);
+    assert!(s.flush().await.is_err(), "flush meldet Erfolg");
+    assert_eq!(hooks.wal_syncs.load(Ordering::SeqCst), before);
+    assert_poisoned(&s).await;
+    assert_eq!(hooks.wal_syncs.load(Ordering::SeqCst), before);
 }
 
 #[tokio::test]

@@ -1,7 +1,9 @@
 //! Fehlerarten aus Audit `Z-1`: `fsyncgate`, zurückgerolltes Löschen, umgeordnete Sektoren,
 //! `EDQUOT`/`EROFS`. Gegen WAL, Manifest und SSTable.
 
-use crate::fsync_sites::{ack, assert_poisoned, keys, put_req, value_len, wait_until, Disk};
+use crate::fsync_sites::{
+    ack, assert_all, assert_poisoned, keys, put_req, value_len, wait_until, Disk,
+};
 use bytes::Bytes;
 use contextra_ports::clock::SystemClock;
 use contextra_ports::erasure::{
@@ -14,10 +16,12 @@ use contextra_ports::{
     BoxFuture, CatalogColId, CommitOutcome, CommitRequest, ErasureId, ErasureKernel,
     RequestContext, StagedOp, StorageEngine,
 };
-use contextra_store::LsmStorage;
+use contextra_store::wal::{Action, Latch, TxMatch};
+use contextra_store::{LsmConfig, LsmStorage};
 use contextra_testkit::crash_vfs::{CrashPolicy, ErrKind};
 use contextra_types::{ChunkSlot, CollectionName, ContextraError, GenerationId, TenantId, TxId};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 
 fn multi_put(prefix: &str, n: usize, len: usize) -> CommitRequest {
@@ -72,6 +76,181 @@ async fn fsyncgate_quittung_nach_neustart_bleibt_lesbar() {
     let s = disk.open(disk.cfg()).await;
     assert_eq!(value_len(&s, "a").await, Some(32));
     assert_eq!(value_len(&s, "c").await, Some(32));
+}
+
+/// Hinterlässt acht Commits einer Gruppe, deren `fsync` scheiterte und die Seiten verwarf: im
+/// Page-Cache lesbar, auf der Platte nicht vorhanden. „a“ und „erster“ sind quittiert.
+async fn lost_group(disk: &Disk, len: usize) -> Vec<(String, usize)> {
+    let s = Arc::new(disk.open(disk.cfg()).await);
+    ack(&s, "a", 32).await;
+    let latch = Latch::new();
+    let _hold = s
+        .faults()
+        .arm(TxMatch::Nth(1), Action::Block(latch.clone()));
+    let first = tokio::spawn({
+        let s = Arc::clone(&s);
+        async move { ack(&s, "erster", 8).await }
+    });
+    latch.entered().await;
+    let wal = disk.dir().join(disk.files(".wal").pop().expect("Segment"));
+    disk.vfs.inner.fail_sync_and_drop_dirty(&wal, 1);
+    let lost = keys("g", 8, len);
+    let mut set = tokio::task::JoinSet::new();
+    for (k, l) in lost.clone() {
+        let s = Arc::clone(&s);
+        set.spawn(async move { s.submit_commit(put_req(&k, l)).await });
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    latch.release();
+    first.await.expect("join");
+    while let Some(out) = set.join_next().await {
+        let out = out.expect("join");
+        assert!(
+            matches!(out, CommitOutcome::DurabilityOutcomeUnknown { .. }),
+            "Vorbedingung: eine Gruppe, {out:?}"
+        );
+    }
+    lost
+}
+
+/// Stromausfall an jeder Operation des Öffnens, das die verlorene Gruppe wieder einspielt. Das
+/// kleine Budget erzwingt dabei Zwischen-Flushes: Auch eine SSTable darf keinen Frame enthalten,
+/// der im WAL noch fehlen kann.
+#[tokio::test]
+async fn absturz_waehrend_der_wal_reparatur_beim_oeffnen() {
+    let small = |disk: &Disk| LsmConfig {
+        max_ram_mb: 1,
+        ..disk.cfg()
+    };
+    let ops = {
+        let disk = Disk::new();
+        lost_group(&disk, 100 * 1024).await;
+        let before = disk.vfs.inner.op_count();
+        let s = disk.open(small(&disk)).await;
+        let ops = before..=disk.vfs.inner.op_count();
+        assert!(
+            !disk.files(".sst").is_empty(),
+            "Vorbedingung: Zwischen-Flush"
+        );
+        s.close().await.expect("close");
+        ops
+    };
+    for policy in [
+        CrashPolicy::DropUnsynced,
+        CrashPolicy::ReorderSectors { sector: 512 },
+        CrashPolicy::PartialNamespace,
+    ] {
+        for point in ops.clone() {
+            let label = format!("{policy:?} bei Op {point}");
+            let mut disk = Disk::seeded(point);
+            let lost = lost_group(&disk, 100 * 1024).await;
+            disk.vfs.inner.crash_after(point);
+            let opened = LsmStorage::open(small(&disk)).await;
+            let after = disk.vfs.inner.restart(policy.clone());
+            disk.vfs.inner.crash_after(0);
+            drop(opened);
+            disk.vfs.inner = after;
+
+            let s = LsmStorage::open(disk.cfg())
+                .await
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            for (k, l) in &lost {
+                let got = value_len(&s, k).await;
+                assert!(got.is_none() || got == Some(*l), "{label}: {k} {got:?}");
+            }
+            ack(&s, "c", 32).await;
+            disk.power_loss();
+            drop(s);
+            let s = LsmStorage::open(disk.cfg())
+                .await
+                .unwrap_or_else(|e| panic!("{label}, zweites Öffnen: {e:?}"));
+            for (k, l) in [("a", 32), ("erster", 8), ("c", 32)] {
+                assert_eq!(value_len(&s, k).await, Some(l), "{label}: {k}");
+            }
+            s.close().await.expect("close");
+        }
+    }
+}
+
+/// Absturz an jeder Operation der Reparatur an Ort und Stelle (volles Dateisystem): Auch sie
+/// darf keinen abgerissenen Frame vor einem gültigen hinterlassen.
+#[tokio::test]
+async fn absturz_waehrend_der_reparatur_an_ort_und_stelle() {
+    let full = |disk: &Disk| {
+        let flag = &disk.vfs.hooks.enospc_on_wal_copy;
+        flag.store(true, Ordering::SeqCst);
+    };
+    let ops = {
+        let disk = Disk::new();
+        lost_group(&disk, 40).await;
+        full(&disk);
+        let before = disk.vfs.inner.op_count();
+        let s = disk.open(disk.cfg()).await;
+        let ops = before..=disk.vfs.inner.op_count();
+        s.close().await.expect("close");
+        ops
+    };
+    for (seed, point) in (0..8).flat_map(|seed| ops.clone().map(move |p| (seed, p))) {
+        let label = format!("Op {point}, Seed {seed}");
+        let mut disk = Disk::seeded(point * 31 + seed);
+        let lost = lost_group(&disk, 40).await;
+        full(&disk);
+        disk.vfs.inner.crash_after(point);
+        let opened = LsmStorage::open(disk.cfg()).await;
+        let after = disk
+            .vfs
+            .inner
+            .restart(CrashPolicy::ReorderSectors { sector: 512 });
+        disk.vfs.inner.crash_after(0);
+        drop(opened);
+        disk.vfs.inner = after;
+        let flag = &disk.vfs.hooks.enospc_on_wal_copy;
+        flag.store(false, Ordering::SeqCst);
+
+        let s = LsmStorage::open(disk.cfg())
+            .await
+            .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        assert_eq!(value_len(&s, "a").await, Some(32), "{label}");
+        assert_eq!(value_len(&s, "erster").await, Some(8), "{label}");
+        for (k, l) in &lost {
+            let got = value_len(&s, k).await;
+            assert!(got.is_none() || got == Some(*l), "{label}: {k} {got:?}");
+        }
+        s.close().await.expect("close");
+    }
+}
+
+/// Das neu geschriebene letzte Segment gilt erst mit dauerhaftem `rename`: Scheitert der
+/// `sync_dir`, öffnet der Store nicht, sonst hingen Quittungen an einer Datei, die nach einem
+/// Stromausfall fehlen kann.
+#[tokio::test]
+async fn oeffnen_ohne_verzeichnis_sync_scheitert() {
+    let disk = Disk::new();
+    let s = disk.open(disk.cfg()).await;
+    ack(&s, "a", 32).await;
+    drop(s);
+    disk.vfs.hooks.fail_sync_dir.store(true, Ordering::SeqCst);
+    let opened = LsmStorage::open(disk.cfg()).await;
+    assert!(opened.is_err(), "open meldet Erfolg");
+}
+
+/// Volles Dateisystem beim Öffnen: Ohne Platz für die Kopie wird das Segment an Ort und Stelle
+/// neu geschrieben. Der Store öffnet, und neue Quittungen hängen an dauerhaften Frames.
+#[tokio::test]
+async fn wal_reparatur_ohne_freien_platz() {
+    let mut disk = Disk::new();
+    let mut acked = lost_group(&disk, 100 * 1024).await;
+    disk.vfs
+        .hooks
+        .enospc_on_wal_copy
+        .store(true, Ordering::SeqCst);
+    let s = disk.open(disk.cfg()).await;
+    ack(&s, "c", 32).await;
+    disk.power_loss();
+    drop(s);
+    let s = disk.open(disk.cfg()).await;
+    acked.extend([("a".to_string(), 32), ("c".to_string(), 32)]);
+    assert_all(&s, &acked).await;
 }
 
 /// Stromausfall mit beliebiger Teilmenge und Reihenfolge der Sektoren eines Frames: Das Öffnen

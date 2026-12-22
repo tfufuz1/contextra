@@ -33,7 +33,7 @@ Offene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Crates, das 
 | [`contextra-crypto`](crates/contextra-crypto/BACKLOG.md) | `B-300`…`B-349` | `store`, `engine` |
 | [`contextra-vector`](crates/contextra-vector/BACKLOG.md) | `B-350`…`B-399` | `engine` |
 | [`contextra-text`](crates/contextra-text/BACKLOG.md) | `B-400`…`B-449` | `engine` |
-| [`contextra-store`](crates/contextra-store/BACKLOG.md) | `B-500`…`B-549` | `engine`, Fassade, `bench` |
+| [`contextra-store`](crates/contextra-store/BACKLOG.md) | `B-500`…`B-599` | `engine`, Fassade, `bench` |
 | [`contextra-ingest`](crates/contextra-ingest/BACKLOG.md) | `B-600`…`B-649` | Fassade |
 | [`contextra-infer-http`](crates/contextra-infer-http/BACKLOG.md) | `B-650`…`B-699` | Fassade |
 | [`contextra-engine`](crates/contextra-engine/BACKLOG.md) | `B-700`…`B-749` | Fassade, `bench` |
@@ -65,6 +65,21 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 | `B-57` `EntityId(NonZeroU64)` | erledigt (`types`) | `EntityId(NonZeroU64)` mit `try_new(u64) -> Option<Self>` und `get() -> u64` (*Illegal State Unrepresentable*, `d010522f1`; `contextra-graph` archiviert). | `D-208` |
 | `B-58` Cross-ISA-Determinismus | erledigt (`simd`, `vector`) | SQ8-Bulk-Scan mit bit-exakter `i32`-Akkumulation (`u8×i8 -> i32`, `batch_dot_u8_i8_x4`) + feste, FMA-freie `f64`-Reduktion (`canonical_distance_f64`: 8 interleavte `f64`-Akkumulatoren, Rest nach `i % 8`, binärer Endbaum `(((s0+s1)+(s2+s3))+((s4+s5)+(s6+s7)))`, kein `mul_add`) im Top-`3·k`-Rescoring; Tie-Break `(distance.total_cmp, slot)`. Schnelle `f32`-SIMD-Kernel sind nicht Teil der Bitgleichheitszusage (`SPEC §2.1` Produktversprechen 4; umgesetzt in `474b0a63b`, `d8b926e4c`, `ef0f4ab21`). | `D-208` |
 | `B-53` veraltete `API.md` | erledigt (bis auf `store`) | **Einheitlich entfernt, nicht neu geschrieben.** Verbindlich ist Rustdoc (`cargo doc`), für Kontext ohne Quellcodezugriff `python3 tools/ctx.py kontext -c <crate> --ebene api`. Ausnahme nur bei stabiler C-ABI (`contextra-ffi` ab 1.1) — dort ist der Header die Quelle. In `contextra-store` verbleibt `B-53h` bis `B-537`. | `D-119` |
+
+## Stand der Arbeitspakete `DR1` und `DR2`
+
+Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jeweils §1.3 (Korrekturen) dem übrigen Text vor. Die Arbeit selbst steht im Backlog des genannten Crates.
+
+| Paket | Crate | Stand | Voraussetzung |
+| --- | --- | --- | --- |
+| `DR1-03`/`04`, `DR1-05`/`06`, `DR2-03`/`04`, `DR2-16`, `DR2-17` | types, ports, sys, simd, infer-http, ingest | erledigt, Reste im jeweiligen Backlog | — |
+| `DR1-07` (`B-303`) | crypto | startbar | — |
+| `DR1-08`, `DR1-09` (`B-300`, `B-301`) | crypto | wartet auf zwei Entscheidungen (`B-305`) | `DR1-07` |
+| `DR1-11` (`B-553`), `B-545`, `B-550`, `B-551`, `B-552` | store | startbar | — |
+| `DR1-12` bis `DR1-18` | store | offen, in dieser Reihenfolge | `DR1-07` bis `DR1-11`; `DR1-18` zusätzlich `DR2-12`, `DR2-13` |
+| `DR2-07` → `DR2-06` | engine → vector | offen | `DR2-05`, `B-545`; umgekehrte Reihenfolge verliert Vektoren |
+| `DR2-08` → `DR2-10` | engine | offen, `panic_handler` im L1-Pool zuerst | — |
+| `DR2-12`, `DR2-13` | vector, text, engine | offen | `DR2-09` |
 
 ## Arbeit ohne Crate
 
