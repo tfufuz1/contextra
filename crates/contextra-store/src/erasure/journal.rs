@@ -1292,18 +1292,18 @@ impl Journal {
         let valid_end = pos as u64;
         let io_c = io.clone();
         let path_c = path.clone();
+        let tmp = dir.join(JOURNAL_NEW_NAME);
         let current_len = bytes.len() as u64;
         let (file_arc, reserved_len) = tokio::task::spawn_blocking(
             move || -> Result<(SharedJournalFile, u64), ErasureError> {
+                let io_error = |e: contextra_types::ContextraError| ErasureError::Io(e.to_string());
                 let opts = VfsOpenOptions {
                     read: true,
                     write: true,
                     ..Default::default()
                 };
-                let f = io_c
-                    .open(&path_c, &opts)
-                    .map_err(|e| ErasureError::Io(e.to_string()))?;
                 let final_len = if torn_tail_truncated {
+                    let f = io_c.open(&path_c, &opts).map_err(io_error)?;
                     f.set_len(valid_end)
                         .map_err(|e| ErasureError::Io(e.to_string()))?;
                     f.sync_all().map_err(|e| ErasureError::Io(e.to_string()))?;
@@ -1311,6 +1311,24 @@ impl Journal {
                 } else {
                     current_len.max(valid_end)
                 };
+                // Vor jedem Anhängen: Der gelesene Stand kann nach einem gescheiterten
+                // `fsync` nur im Page-Cache stehen.
+                let mut bytes = bytes;
+                bytes.truncate(pos);
+                crate::io_seam::harden_frames(
+                    &io_c,
+                    &path_c,
+                    tmp,
+                    crate::io_seam::IoWriteCategory::Journal,
+                    &crate::io_seam::FramedFile {
+                        bytes: &bytes,
+                        header_len: JOURNAL_HEADER_LEN,
+                        frame_overhead: FRAME_HEADER_LEN,
+                        min_len: final_len,
+                    },
+                )
+                .map_err(io_error)?;
+                let f = io_c.open(&path_c, &opts).map_err(io_error)?;
                 Ok((Arc::new(Mutex::new(f)), final_len))
             },
         )

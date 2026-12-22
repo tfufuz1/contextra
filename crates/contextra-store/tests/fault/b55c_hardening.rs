@@ -44,7 +44,9 @@ async fn recovery_stale_wal_sync_dir_fehler_zaehlt_in_open_report() {
     vfs.sync_dir(data_dir).expect("sync data_dir");
 
     // `sync_dir` auf `data_dir` beim Aufräumen fehlschlagen lassen.
-    vfs.fail_sync(data_dir, 0, ErrKind::Io);
+    // Die ersten zwei Syncs härten das MANIFEST (Temp-Datei, Verzeichnis) und brechen bei
+    // Fehlern das Öffnen ab; gemeint ist der Sync nach dem Aufräumen.
+    vfs.fail_sync(data_dir, 2, ErrKind::Io);
     let store = LsmStorage::open(cfg).await.expect("open mit stale WAL");
     let rep = store.open_report();
     assert!(
@@ -80,7 +82,9 @@ async fn b55c_recovery_cleanup_syncs_dir_and_counts_failure() {
     vfs.write_atomic(&tmp_file, b"tmp").expect("write tmp");
     vfs.sync_dir(data_dir).expect("sync data_dir");
 
-    vfs.fail_sync(data_dir, 0, ErrKind::Io);
+    // Die ersten zwei Syncs härten das MANIFEST (Temp-Datei, Verzeichnis) und brechen bei
+    // Fehlern das Öffnen ab; gemeint ist der Sync nach dem Aufräumen.
+    vfs.fail_sync(data_dir, 2, ErrKind::Io);
     let store = LsmStorage::open(cfg).await.expect("open mit orphan.tmp");
     let rep = store.open_report();
     assert!(

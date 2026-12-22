@@ -9,14 +9,13 @@ use super::actor::{apply_batch_to_memtable, ActorInit, Mfw5PipelineHandle};
 use super::*;
 use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
+use crate::io_seam::RewriteTarget;
 use crate::manifest::{Manifest, ManifestEntry, StoreOpenKind};
 use crate::memtable::MemTable;
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
 use crate::time_index::TimeIndex;
 use crate::txn::{SnapshotRegistry, TxBuffer};
-use crate::wal::mfw5::{
-    list_mfw5_segments, Mfw5ReplayReport, Mfw5SegmentReader, OpenReport, RewriteTarget,
-};
+use crate::wal::mfw5::{list_mfw5_segments, Mfw5ReplayReport, Mfw5SegmentReader, OpenReport};
 use crate::wal::KeyManager;
 use contextra_ports::gate::ReadGate;
 use contextra_ports::{
@@ -152,7 +151,9 @@ async fn harden_last_segment(
     open_reader: impl Fn() -> Result<Mfw5SegmentReader>,
     open_report: &mut OpenReport,
 ) -> Result<()> {
-    let first = rewrite_segment(open_reader()?, RewriteTarget::NewFile, open_report).await;
+    let reader = open_reader()?;
+    let tmp = crate::io_seam::temp_path_for(reader.path());
+    let first = rewrite_segment(reader, RewriteTarget::NewFile(tmp), open_report).await;
     match first {
         Err(error) if super::ops::compaction::is_enospc_error(&error) => {
             tracing::warn!(%error, "Kein Platz für die WAL-Kopie, Segment wird überschrieben");

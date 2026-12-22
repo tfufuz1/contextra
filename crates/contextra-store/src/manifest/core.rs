@@ -72,6 +72,48 @@ async fn sync_all_file(file: Arc<parking_lot::Mutex<AppendFile>>) -> Result<()> 
         .map_err(|error| ContextraError::Storage(error.to_string().into()))
 }
 
+/// Schreibt den gültigen Bestand des MANIFEST neu und öffnet das Ergebnis.
+async fn harden_manifest(
+    path: &Path,
+    io: &StoreIo,
+    mut bytes: Vec<u8>,
+    valid_offset: usize,
+) -> Result<Arc<parking_lot::Mutex<AppendFile>>> {
+    bytes.truncate(valid_offset);
+    let io = io.clone();
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let has_header = bytes.starts_with(MANIFEST_HEADER_MAGIC)
+            || bytes.starts_with(LEGACY_MANIFEST_HEADER_MAGIC);
+        crate::io_seam::harden_frames(
+            &io,
+            &path,
+            crate::io_seam::temp_path_for(&path),
+            crate::io_seam::IoWriteCategory::Manifest,
+            &crate::io_seam::FramedFile {
+                bytes: &bytes,
+                header_len: if has_header { 5 } else { 0 },
+                frame_overhead: 4,
+                min_len: 0,
+            },
+        )?;
+        let options = VfsOpenOptions {
+            read: true,
+            write: true,
+            ..Default::default()
+        };
+        let file = io.open(&path, &options)?;
+        let len = file.len().map_err(ContextraError::Io)?;
+        Ok(Arc::new(parking_lot::Mutex::new(AppendFile::new(
+            file, len,
+        ))))
+    })
+    .await
+    .map_err(|error| {
+        ContextraError::Storage(format!("Manifest rewrite task failed: {error}").into())
+    })?
+}
+
 fn has_crc_mismatch(raw: &[u8]) -> bool {
     let Some(crc_bytes) = raw.get(..4) else {
         return false;
@@ -316,7 +358,7 @@ impl Manifest {
         .map_err(|error| {
             ContextraError::Storage(format!("Manifest metadata task failed: {error}").into())
         })??;
-        let file = Arc::new(parking_lot::Mutex::new(AppendFile::new(file, file_len)));
+        let mut file = Arc::new(parking_lot::Mutex::new(AppendFile::new(file, file_len)));
 
         if !is_new && file_len < 5 {
             let prefix = read_append_file(Arc::clone(&file)).await?;
@@ -373,6 +415,13 @@ impl Manifest {
                 })?,
             )
             .await?;
+        }
+        // Vor jedem Anhängen: Der gelesene Stand kann nach einem gescheiterten `fsync` nur im
+        // Page-Cache stehen.
+        if !is_new && valid_offset > 0 {
+            // Windows ersetzt keine Datei mit offenem Handle.
+            drop(file);
+            file = harden_manifest(&path, &io, current_bytes, valid_offset).await?;
         }
         if version == CURRENT_MANIFEST_VERSION && valid_offset == 5 {
             let empty_snapshot = ManifestState::default().snapshot_frame()?;

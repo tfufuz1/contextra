@@ -78,6 +78,84 @@ async fn fsyncgate_quittung_nach_neustart_bleibt_lesbar() {
     assert_eq!(value_len(&s, "c").await, Some(32));
 }
 
+/// Wie oben für das `MANIFEST`: Die verlorene Seite ist nach dem Neustart noch lesbar, neue
+/// Einträge dahinter dürfen nach einem Stromausfall nicht an einer Lücke hängen.
+#[tokio::test]
+async fn fsyncgate_manifest_nach_neustart_bleibt_lesbar() {
+    let mut disk = Disk::new();
+    let s = disk.open(disk.cfg()).await;
+    ack(&s, "a", 32).await;
+    s.flush().await.expect("flush");
+    ack(&s, "b", 32).await;
+    disk.vfs
+        .inner
+        .fail_sync_and_drop_dirty(&disk.dir().join("MANIFEST"), 0);
+    s.flush().await.expect_err("Vorbedingung: fsync scheitert");
+    drop(s);
+
+    let s = disk.open(disk.cfg()).await;
+    ack(&s, "c", 32).await;
+    s.flush().await.expect("flush");
+    disk.power_loss();
+    drop(s);
+    let s = disk.open(disk.cfg()).await;
+    for key in ["a", "b", "c"] {
+        assert_eq!(value_len(&s, key).await, Some(32), "{key}");
+    }
+}
+
+/// Nimmt einen Löschauftrag an (`Requested`/`Planned` ins Journal).
+async fn accept_erasure(s: &LsmStorage, n: u8) -> Result<ErasureId, ErasureError> {
+    let id = ErasureId([n; 16]);
+    let target = EraseTarget::Document {
+        tenant: TenantId::SYSTEM,
+        collection: "z1".to_string(),
+        key: format!("doc{n}"),
+    };
+    let scope = ResolvedScope::new(
+        id,
+        TargetKind::Document,
+        &target,
+        KeyScope::new(vec![(KeyPattern::Exact(vec![n]), Verdict::In)]).expect("scope"),
+        vec![],
+        0,
+    );
+    let req = EraseRequest {
+        id,
+        target,
+        reason: ErasureReason::UserRequest,
+        policy: ErasurePolicy::default(),
+    };
+    s.erasure_kernel().accept(&req, &scope).await?;
+    Ok(id)
+}
+
+/// Wie oben für das Löschjournal.
+#[tokio::test]
+async fn fsyncgate_loeschjournal_nach_neustart_bleibt_lesbar() {
+    let mut disk = Disk::new();
+    let s = disk.open(disk.cfg()).await;
+    let a = accept_erasure(&s, 1).await.expect("a");
+    let journal = disk.dir().join("erasure").join("journal.log");
+    disk.vfs.inner.fail_sync_and_drop_dirty(&journal, 0);
+    accept_erasure(&s, 2)
+        .await
+        .expect_err("Vorbedingung: fsync scheitert");
+    drop(s);
+
+    let s = disk.open(disk.cfg()).await;
+    let c = accept_erasure(&s, 3).await.expect("c");
+    disk.power_loss();
+    drop(s);
+    let s = disk.open(disk.cfg()).await;
+    let kernel = s.erasure_kernel();
+    assert!(kernel.status(a).is_some(), "quittierter Auftrag a fehlt");
+    assert!(kernel.status(c).is_some(), "quittierter Auftrag c fehlt");
+    accept_erasure(&s, 4)
+        .await
+        .expect("Journal nimmt weiter an");
+}
+
 /// Hinterlässt acht Commits einer Gruppe, deren `fsync` scheiterte und die Seiten verwarf: im
 /// Page-Cache lesbar, auf der Platte nicht vorhanden. „a“ und „erster“ sind quittiert.
 async fn lost_group(disk: &Disk, len: usize) -> Vec<(String, usize)> {

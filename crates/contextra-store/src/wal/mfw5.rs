@@ -11,6 +11,7 @@
 //! mit `nonce = boot_random[8] || frame_counter_u32le[4]` (`I-13`) und
 //! `aad = seg_id:u32le || frame_offset:u64le || prev_tag:[u8; 16]`.
 
+use crate::io_seam::{DurableRewrite, RewriteTarget};
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
 use contextra_ports::{Clock, DurableBatch, WalOp};
@@ -916,15 +917,6 @@ fn has_subsequent_valid_frame(
     }
 }
 
-/// Wohin [`Mfw5SegmentReader::rewrite_durable`] schreibt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RewriteTarget {
-    /// Temp-Datei und `rename`: Nach einem Absturz gilt das alte oder das neue Segment.
-    NewFile,
-    /// Dieselben Bytes an dieselben Stellen; braucht keinen freien Platz.
-    InPlace,
-}
-
 /// Cursor-basierter Streaming-Leser für ein einzelnes `MFW5`-Segment (`O(MAX_WAL_ENTRY_SIZE)` RAM).
 pub struct Mfw5SegmentReader {
     io: crate::io_seam::StoreIo,
@@ -1310,6 +1302,10 @@ impl Mfw5SegmentReader {
         Ok(out.len())
     }
 
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Schreibt den gültigen Bereich des Segments neu und macht Inhalt und Namen dauerhaft.
     ///
     /// Beim Öffnen steht nicht fest, dass gelesene Frames auf der Platte liegen: Nach einem
@@ -1325,90 +1321,34 @@ impl Mfw5SegmentReader {
         mut self,
         target: RewriteTarget,
     ) -> (Result<()>, Mfw5ReplayReport) {
-        let tmp = match target {
-            RewriteTarget::NewFile => Some(crate::io_seam::temp_path_for(&self.path)),
-            RewriteTarget::InPlace => None,
-        };
-        let dst = tmp.clone().unwrap_or_else(|| self.path.clone());
-        let mut res = self.write_valid_range(&dst, target);
-        let Self {
-            io,
-            path,
-            file,
-            report,
-            ..
-        } = self;
+        let io = self.io.clone();
+        let path = self.path.clone();
+        let out = DurableRewrite::begin(&io, &path, target, crate::io_seam::IoWriteCategory::Wal)
+            .and_then(|mut out| self.push_valid_frames(&mut out).map(|()| out));
+        let Self { file, report, .. } = self;
         // Windows ersetzt keine Datei mit offenem Handle.
         drop(file);
-        if let Some(tmp) = &tmp {
-            res = res.and_then(|()| io.vfs().rename(tmp, &path));
-            if res.is_err() {
-                if let Err(error) = io.vfs().remove_file(tmp) {
-                    tracing::debug!(%error, "Temp-Datei des WAL-Segments bleibt bis zum nächsten Öffnen");
-                }
-            }
-        }
-        let res = res.and_then(|()| {
-            io.vfs().sync_dir(crate::io_seam::parent_dir(&path))?;
-            io.write_stats().record_sync_dir();
-            Ok(())
-        });
-        (res, report)
+        (out.and_then(|out| out.commit(0)), report)
     }
 
-    /// Schreibt Header und alle gültigen Frames nach `dst` und synchronisiert die Datei.
-    ///
-    /// An Ort und Stelle wird nach dem Header und nach jedem Frame synchronisiert: Ein Absturz
-    /// hinterlässt so höchstens einen abgerissenen Frame ohne gültigen Nachfolger. Mit einem
-    /// einzigen `fsync` am Ende könnte ein späterer Frame vor einem früheren auf der Platte
-    /// liegen, und das Öffnen endete fail-closed. Die Temp-Datei gilt erst nach dem `rename`,
-    /// dort genügt ein `fsync`.
-    fn write_valid_range(&mut self, dst: &Path, target: RewriteTarget) -> Result<()> {
-        let dst = self.io.vfs().open(
-            dst,
-            &contextra_ports::VfsOpenOptions {
-                write: true,
-                create_new: target == RewriteTarget::NewFile,
-                ..Default::default()
-            },
-        )?;
-        let in_place = target == RewriteTarget::InPlace;
-        let stats = Arc::clone(self.io.write_stats());
-        let mut pending = self.header.encode().to_vec();
-        let mut written = 0u64;
-        let mut more = true;
-        while more {
-            if in_place || pending.len() >= STREAM_READ_CHUNK_BYTES {
-                crate::io_seam::write_all_at(&*dst, &pending, written)?;
-                written = written.saturating_add(pending.len() as u64);
-                pending.clear();
-                if in_place {
-                    crate::io_seam::sync_written(&*dst, true)?;
-                    stats.record_sync_written(true);
-                }
-            }
+    /// Übergibt Header und alle gültigen Frames an `out`.
+    fn push_valid_frames(&mut self, out: &mut DurableRewrite<'_>) -> Result<()> {
+        out.push(&self.header.encode())?;
+        loop {
             let frame_start = self.offset;
-            more = self.next_batch()?.is_some();
-            if more {
-                // `next_batch` hat den Frame gerade konsumiert, er endet bei `buf_pos`.
-                let len = usize::try_from(self.offset.saturating_sub(frame_start))
-                    .map_err(|_| ContextraError::Internal("MFW5 frame exceeds usize".into()))?;
-                let frame = self
-                    .buf_pos
-                    .checked_sub(len)
-                    .and_then(|start| self.buf.get(start..self.buf_pos))
-                    .ok_or_else(|| ContextraError::Internal("MFW5 frame not buffered".into()))?;
-                pending.extend_from_slice(frame);
+            if self.next_batch()?.is_none() {
+                return Ok(());
             }
+            // `next_batch` hat den Frame gerade konsumiert, er endet bei `buf_pos`.
+            let len = usize::try_from(self.offset.saturating_sub(frame_start))
+                .map_err(|_| ContextraError::Internal("MFW5 frame exceeds usize".into()))?;
+            let frame = self
+                .buf_pos
+                .checked_sub(len)
+                .and_then(|start| self.buf.get(start..self.buf_pos))
+                .ok_or_else(|| ContextraError::Internal("MFW5 frame not buffered".into()))?;
+            out.push(frame)?;
         }
-        if !in_place {
-            crate::io_seam::write_all_at(&*dst, &pending, written)?;
-            written = written.saturating_add(pending.len() as u64);
-            crate::io_seam::sync_written(&*dst, true)?;
-            stats.record_sync_written(true);
-        }
-        stats.record_write(crate::io_seam::IoWriteCategory::Wal, written);
-        Ok(())
     }
 
     /// Schließt den Segment-Leser ab und liefert Header + Replay-Bericht.

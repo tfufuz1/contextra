@@ -37,6 +37,190 @@ pub fn temp_path_for(target: &Path) -> PathBuf {
     ))
 }
 
+/// Wohin [`DurableRewrite`] schreibt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RewriteTarget {
+    /// In diese Temp-Datei, die erst nach ihrem `fsync` das Ziel ersetzt.
+    NewFile(PathBuf),
+    /// Über den Bestand selbst, wenn für eine Kopie der Platz fehlt.
+    InPlace,
+}
+
+/// Schreibt geprüfte Bytes neu und macht sie dauerhaft.
+///
+/// Nach einem gescheiterten `fsync` meldet Linux die Seiten als sauber: Sie sind lesbar, stehen
+/// aber nicht auf der Platte, und ein erneutes `fsync` schreibt sie nicht. Nur neues Schreiben
+/// macht den gelesenen Stand dauerhaft.
+///
+/// An Ort und Stelle wird nach jedem Stück synchronisiert: Ein Absturz hinterlässt so höchstens
+/// ein abgerissenes Stück ohne gültigen Nachfolger. Mit einem einzigen `fsync` am Ende könnte
+/// ein späteres Stück vor einem früheren auf der Platte liegen, und das Öffnen endete
+/// fail-closed. Die Temp-Datei gilt erst nach dem `rename`, dort genügt ein `fsync`.
+pub(crate) struct DurableRewrite<'a> {
+    io: &'a StoreIo,
+    path: &'a Path,
+    tmp: Option<PathBuf>,
+    file: Option<Box<dyn VfsFile>>,
+    category: IoWriteCategory,
+    pending: Vec<u8>,
+    written: u64,
+}
+
+impl<'a> DurableRewrite<'a> {
+    const CHUNK_BYTES: usize = 1024 * 1024;
+
+    pub(crate) fn begin(
+        io: &'a StoreIo,
+        path: &'a Path,
+        target: RewriteTarget,
+        category: IoWriteCategory,
+    ) -> Result<Self> {
+        let tmp = match target {
+            RewriteTarget::NewFile(tmp) => Some(tmp),
+            RewriteTarget::InPlace => None,
+        };
+        let options = VfsOpenOptions {
+            write: true,
+            create: tmp.is_some(),
+            truncate: tmp.is_some(),
+            ..Default::default()
+        };
+        let file = io.vfs().open(tmp.as_deref().unwrap_or(path), &options)?;
+        Ok(Self {
+            io,
+            path,
+            tmp,
+            file: Some(file),
+            category,
+            pending: Vec::new(),
+            written: 0,
+        })
+    }
+
+    /// Hängt ein Stück an, das für sich gültig ist (Header oder ganzer Frame).
+    pub(crate) fn push(&mut self, piece: &[u8]) -> Result<()> {
+        self.pending.extend_from_slice(piece);
+        if self.tmp.is_none() {
+            self.flush()?;
+            self.sync()?;
+        } else if self.pending.len() >= Self::CHUNK_BYTES {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn file(&self) -> Result<&dyn VfsFile> {
+        self.file
+            .as_deref()
+            .ok_or_else(|| ContextraError::Internal("rewrite already committed".into()))
+    }
+
+    fn flush(&mut self) -> Result<()> {
+        write_all_at(self.file()?, &self.pending, self.written)?;
+        self.written = self.written.saturating_add(self.pending.len() as u64);
+        self.pending.clear();
+        Ok(())
+    }
+
+    fn sync(&self) -> Result<()> {
+        sync_written(self.file()?, true)?;
+        self.io.write_stats().record_sync_written(true);
+        Ok(())
+    }
+
+    /// Schließt ab: Rest schreiben, auf `min_len` verlängern, `fsync`, `rename`, `sync_dir`.
+    pub(crate) fn commit(mut self, min_len: u64) -> Result<()> {
+        self.flush()?;
+        if self.tmp.is_some() {
+            if min_len > self.written {
+                self.file()?.set_len(min_len).map_err(ContextraError::Io)?;
+            }
+            self.sync()?;
+        }
+        // Windows ersetzt keine Datei mit offenem Handle.
+        self.file = None;
+        if let Some(tmp) = &self.tmp {
+            self.io.vfs().rename(tmp, self.path)?;
+            self.tmp = None;
+        }
+        self.io.vfs().sync_dir(parent_dir(self.path))?;
+        self.io.write_stats().record_sync_dir();
+        self.io
+            .write_stats()
+            .record_write(self.category, self.written);
+        Ok(())
+    }
+}
+
+impl Drop for DurableRewrite<'_> {
+    fn drop(&mut self) {
+        self.file = None;
+        if let Some(tmp) = &self.tmp {
+            if let Err(error) = self.io.vfs().remove_file(tmp) {
+                tracing::debug!(%error, "Temp-Datei bleibt bis zum nächsten Öffnen liegen");
+            }
+        }
+    }
+}
+
+/// Zerlegt eine Datei aus Header und Frames `[len u32 LE][overhead - 4 Byte][len Byte]` in die
+/// einzeln zu schreibenden Stücke. `bytes` ist bereits geprüft und endet an einer Frame-Grenze.
+fn frame_pieces(
+    bytes: &[u8],
+    header_len: usize,
+    frame_overhead: usize,
+) -> impl Iterator<Item = &[u8]> {
+    let (header, mut rest) = bytes.split_at_checked(header_len).unwrap_or((bytes, &[]));
+    std::iter::once(header).chain(std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let end = rest
+            .first_chunk::<4>()
+            .and_then(|len| (u32::from_le_bytes(*len) as usize).checked_add(frame_overhead));
+        let (frame, tail) = end
+            .and_then(|end| rest.split_at_checked(end))
+            .unwrap_or((rest, &[]));
+        rest = tail;
+        Some(frame)
+    }))
+}
+
+/// Beschreibung des Bestands für [`harden_frames`].
+pub(crate) struct FramedFile<'a> {
+    pub bytes: &'a [u8],
+    pub header_len: usize,
+    pub frame_overhead: usize,
+    /// Vorbelegte Länge, die eine neue Datei wieder erhält.
+    pub min_len: u64,
+}
+
+/// Schreibt einen vollständig geprüften Bestand neu, bevor dahinter angehängt wird. Fehlt der
+/// Platz für die Kopie, wird an Ort und Stelle geschrieben: Ein volles Dateisystem darf das
+/// Öffnen und damit das Löschen nicht verhindern.
+pub(crate) fn harden_frames(
+    io: &StoreIo,
+    path: &Path,
+    tmp: PathBuf,
+    category: IoWriteCategory,
+    file: &FramedFile<'_>,
+) -> Result<()> {
+    let rewrite = |target| -> Result<()> {
+        let mut out = DurableRewrite::begin(io, path, target, category)?;
+        for piece in frame_pieces(file.bytes, file.header_len, file.frame_overhead) {
+            out.push(piece)?;
+        }
+        out.commit(file.min_len)
+    };
+    match rewrite(RewriteTarget::NewFile(tmp)) {
+        Err(error) if crate::lsm::ops::compaction::is_enospc_error(&error) => {
+            tracing::warn!(%error, path = ?path, "Kein Platz für die Kopie, Datei wird überschrieben");
+            rewrite(RewriteTarget::InPlace)
+        }
+        other => other,
+    }
+}
+
 /// Marker im `io::Error`-Quellfehler: Das Ziel ist per `rename` ersetzt, der abschließende
 /// `sync_dir` schlug fehl (B-55c). Der Ausgang nach einem Absturz ist mehrdeutig (neu oder alt);
 /// der Aufrufer darf die Datei weder als unverändert noch als durabel behandeln.
