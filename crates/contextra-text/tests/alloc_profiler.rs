@@ -358,24 +358,18 @@ async fn run_profile_10k_documents() {
     println!("\n================================================================================");
 }
 
-/// Allocation budget gate for deterministic 500-document workload.
+/// Allokationsbudget über je 500 deutsche und englische Dokumente.
 ///
-/// Measured Baseline (Debug Profile, 500 documents each German & English):
-/// - Tokenizer Phase (500 German + 500 English docs):
-///   * Measured Allocs: 17,038,512
-///   * Measured Bytes : 224,902,066 (~214.48 MB)
-/// - Ingestion Phase (500 German docs + 500 English docs into FastRamStorage):
-///   * Measured German Allocs: 17,801,956 | Bytes: 1,341,933,250 (~1279.76 MB)
-///   * Measured English Allocs: 1,119,381 | Bytes: 930,981,878 (~887.85 MB)
-///   * Combined Index Allocs  : 18,921,337 | Bytes: 2,272,915,128 (~2167.62 MB)
-/// - BM25 Search Phase (50 queries against German index):
-///   * Measured Allocs: 213,400
-///   * Measured Bytes : 12,449,980 (~11.87 MB)
+/// Gemessen im Debug-Profil am 2026-12-22 (Zählungen, keine Zeiten):
 ///
-/// Chosen Upper Bounds with Margin (Regel 9: Messen vor Behaupten):
-/// - Tokenizer: 22,000,000 allocs (+29.1% headroom), 300,000,000 bytes (~286 MB, +33.4% headroom)
-/// - Index Pipeline: 24,000,000 allocs (+26.8% headroom), 2,900,000,000 bytes (~2.70 GB, +27.6% headroom)
-/// - BM25 Search: 300,000 allocs (+40.6% headroom), 18,000,000 bytes (~17.17 MB, +44.6% headroom)
+/// | Phase | Allokationen | Byte | Budget |
+/// | --- | --- | --- | --- |
+/// | Tokenizer (1000 Dokumente) | 2.476.269 | 55.314.932 | 2,6 Mio. / 58 MB |
+/// | Index (1000 Dokumente, `FastRamStorage`) | 4.647.461 | 2.096.293.674 | 4,9 Mio. / 2,2 GB |
+/// | BM25-Suche (50 Anfragen, deutscher Index) | 199.620 | 9.164.570 | 210.000 / 9,7 MB |
+///
+/// Die Budgets liegen rund 5 % über dem Ist, damit ein Rückschritt auffällt. Die Messwerte gibt
+/// der Test mit `--nocapture` aus.
 #[tokio::test]
 async fn alloc_budget_gate() {
     const NUM_DOCS: usize = 500;
@@ -408,8 +402,10 @@ async fn alloc_budget_gate() {
         ..
     } = thread_snapshot().since(start_stats);
 
-    const MAX_TOKENIZER_ALLOCS: u64 = 22_000_000;
-    const MAX_TOKENIZER_BYTES: u64 = 300_000_000;
+    println!("Tokenizer: {allocs_tok} Allokationen, {bytes_tok} Byte");
+
+    const MAX_TOKENIZER_ALLOCS: u64 = 2_600_000;
+    const MAX_TOKENIZER_BYTES: u64 = 58_000_000;
     assert!(
         allocs_tok <= MAX_TOKENIZER_ALLOCS,
         "Tokenizer allocations ({}) exceeded budget limit ({})",
@@ -456,8 +452,10 @@ async fn alloc_budget_gate() {
         ..
     } = thread_snapshot().since(start_stats);
 
-    const MAX_INDEX_ALLOCS: u64 = 24_000_000;
-    const MAX_INDEX_BYTES: u64 = 2_900_000_000;
+    println!("Index: {allocs_idx} Allokationen, {bytes_idx} Byte");
+
+    const MAX_INDEX_ALLOCS: u64 = 4_900_000;
+    const MAX_INDEX_BYTES: u64 = 2_200_000_000;
     assert!(
         allocs_idx <= MAX_INDEX_ALLOCS,
         "Index pipeline allocations ({}) exceeded budget limit ({})",
@@ -490,8 +488,10 @@ async fn alloc_budget_gate() {
         ..
     } = thread_snapshot().since(start_stats);
 
-    const MAX_SEARCH_ALLOCS: u64 = 300_000;
-    const MAX_SEARCH_BYTES: u64 = 18_000_000;
+    println!("Suche: {allocs_search} Allokationen, {bytes_search} Byte");
+
+    const MAX_SEARCH_ALLOCS: u64 = 210_000;
+    const MAX_SEARCH_BYTES: u64 = 9_700_000;
     assert!(
         allocs_search <= MAX_SEARCH_ALLOCS,
         "Search allocations ({}) exceeded budget limit ({})",
