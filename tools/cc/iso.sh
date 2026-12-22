@@ -3,6 +3,7 @@
 # Ein Überlauf beendet nur dieses Kommando, nicht die Sitzung. Danach folgen Laufzeit und Spitze.
 # Aufruf: tools/cc/iso.sh <kommando …>
 #   ISO_MEM (Standard 3G), ISO_CPUS (Standard 2), ISO_MIN_FREE_MB (Standard 2500)
+#   ISO_TEST_THREADS (Standard 1; höher nur für Tests ohne Zeit- oder RSS-Schranken)
 
 set -euo pipefail
 
@@ -29,7 +30,7 @@ fi
 
 # /tmp ist tmpfs und zählt als RAM.
 export TMPDIR="$PWD/target/tmp"
-export CARGO_BUILD_JOBS="$CPUS" RUST_TEST_THREADS=1
+export CARGO_BUILD_JOBS="$CPUS" RUST_TEST_THREADS="${ISO_TEST_THREADS:-1}"
 
 for arg in "$@"; do
     case "$arg" in
