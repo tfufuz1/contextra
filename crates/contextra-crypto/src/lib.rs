@@ -32,6 +32,7 @@ pub mod error;
 pub mod install;
 pub mod keys_file;
 pub mod provider;
+pub mod record_crypto;
 mod zufall;
 
 pub use aead::{Aad, Domain, MAX_SEALS_PER_KEY};
@@ -41,4 +42,7 @@ pub use install::InstallKey;
 pub use provider::{
     CallbackKeyProvider, CredentialFileProvider, KeyProvider, KeyResolveContext,
     PassphraseProvider, SameDevicePolicy,
+};
+pub use record_crypto::{
+    RecordCipher, RecordContext, RecordHeader, RECORD_HEADER_LEN, RECORD_OVERHEAD, RECORD_VERSION,
 };

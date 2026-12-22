@@ -12,9 +12,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-300` | P2 | `SubjectKeyRegistry` im getrennten Schlüsselmedium `keys/subjects.kdb` (Wurzel → Epochen-Schlüssel → Store-DEK und Subject-DEK, zwei Plätze, `Hold-DEK`, Mehr-Subjekt-Dokument-DEK, `ctx_emergency_wipe` inkl. Offline-Recovery-Slot) sowie `ScopeKeyring` (`5eb77c97d`) umsetzen. Aufbau `keys.hdr` v2, Recovery-Slot und Tresor nach `D-215`, Seed-Eintrag nach `D-216`. | — | `D-200`, `D-203`, `D-215`, `D-216` | Soll |
 | `B-301` | P2 | Ed25519-`DeletionProof` v4 (`ed25519-dalek = "=3.0.0"` ohne `"std"`, `curve25519-dalek = ">=5.1.0"` gegen `RUSTSEC-2026-0620`, ausschließlich `VerifyingKey::verify_strict`; Anker v3/v4: `ea157f1cb`, `a11f9e579`, `5b213a3b8`) + kanonisches TLV (`270 B`, `0x01..=0x0D`) + `ErasureException::LegalHold` + unabhängiger Verifier + PII-freie HMAC-/Ed25519-Auditkette (`b44620591`) per EPAG portieren. Schlüsselherkunft, Prüfschnittstelle und Fehlerfälle nach `D-216`. | `B-300` (Seed-Ablage) | `D-200`, `D-203`, `D-211`, `D-216` | Soll |
-| `B-302` | P2 | Krypto-Härtung: Argon2id-Profilparameter (`Micro` 19 MiB `t=3, p=1` / `Edge+` 64 MiB `t=3, p=4`, `SPEC §9.1` maßgeblich), AES-256-GCM-SIV-AAD-Bindung & Rotationslimit (`2^30`; `encrypt_auto_nonce` zählt bis `u64::MAX`, nur `seal` begrenzt), TPM2 Signed PCR Policy (`systemd-pcrlock`) + Offline-Recovery-Slot sowie RFC-9180-HPKE-Export/Import. | — | `D-203`, `D-211` | Soll |
+| `B-302` | P2 | Krypto-Härtung, Rest: TPM2 Signed PCR Policy (`systemd-pcrlock`, als weiterer Slot in `keys.hdr`, `D-215`) und RFC-9180-HPKE-Export/Import. | `B-300` | `D-203`, `D-211`, `D-215` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
-| `B-303` | P1 | Record-Verschlüsselung für `Single-Truth-8R` (Phase 2 `WS-3` `C3.4`, `D-211`): AES-256-GCM-SIV mit BLAKE3-Key-Commitment (32 Byte, `CMT-4`), ortsunabhängige AAD (`store_id + subject_id_hash + key_epoch + dek_id + record_kind`), Schlüsselableitung je `dek_id` und `boot_epoch`. Wycheproof-Vektoren, Test mit zwei Schlüsseln für dasselbe Chiffrat. | — | `D-203`, `D-207`, `D-211` | Soll |
 
 ## Befunde für `store`, `engine` und Doku (`B-304`)
 
@@ -41,7 +40,7 @@ Alle statisch am Code geprüft, ohne Angriffstest.
   5. **`emergency_wipe()`:** Zeroize aller RAM-Keys + Überschreiben/Löschen von `keys.hdr` (**alle** Slots inkl. Offline-Recovery-Slot) + `keys/subjects.kdb` + TPM2-Handle-Eviction.
 - **Tests:** Nach `revoke_subject` scheitert die Entschlüsselung selbst auf einer vor dem Widerruf gezogenen Kopie von Daten-SSTables; `LegalHold`-Dokument bleibt nach `Subject-DEK`-Widerruf lesbar; `emergency_wipe` verhindert Recovery auch mit bekanntem Recovery-Passwort.
 
-### `B-301` & `B-302`: EPAG-Anker
+### `B-301`: EPAG-Anker
 
 - Verifizierte Git-Anker: `ea157f1cb` (`deletion_proof/verify.rs`), `a11f9e579` (`canon.rs`), `5b213a3b8` (`proof_v4_independent_verifier.rs`), `b44620591` (`chain.rs`), `e86159566` (`wp32_spec_tests.rs`), `5eb77c97d` (`scope_keyring.rs`).
 - **Purify:** Zero-Panic (`R-1`), keine `Clone`/`Default`/`Serialize` auf Schlüsseltypen (`R-2`), `checked_*`-Arithmetik.
@@ -54,19 +53,15 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 - **Roter Test zuerst.** Ein Negativtest je Manipulation: geänderter Umfang, vertauschte Felder, unbekanntes Tag, abgeschnittene Nachricht — jeder muss die Prüfung scheitern lassen. Plus ein Test, der zwei Kodierungen desselben Sachverhalts als bytegleich erwartet.
 - **Garantiegrenze.** Der Beweis belegt, was Contextra getan hat, nicht was das Medium physisch tat (`SPEC` §9.2). Die Formulierung im Beweis und in der Doku darf nichts anderes behaupten (`D-101`, Gate `K7`).
 
-### `B-302`: Krypto-Härtung
-
-- **Argon2id je Profil:** `Micro` 19 MiB, `Edge` und höher 64 MiB (`ARGON2_MEM_KIB_*` in `contextra-types`, `R-14`). Der kleinere Wert ist ein bewusster Kompromiss für 128-MiB-Geräte und wird als solcher dokumentiert, nicht als gleichwertig dargestellt.
-- **AEAD-AAD-Bindung:** Die zugehörigen Daten binden den Record an seinen Platz und seine Schlüsselgeneration, sodass ein an anderer Stelle eingesetztes Chiffrat nicht entschlüsselt. Zusammen mit dem 32-Byte-Key-Commitment (`CMT-4`) verhindert das Schlüsselverwechslung.
-- **Rotation:** `AEAD_MAX_MESSAGES_PER_SUBKEY = 1 << 30` ist eine **harte** Grenze — beim Erreichen wird rotiert, nicht weitergeschrieben. Ein Zähler, der nur warnt, erfüllt die Zusage nicht.
-- **Fallstrick.** Die Umlagerung kopiert Chiffrate unverändert (`SPEC` §5.6). Die AAD darf deshalb **nichts** enthalten, was sich beim Umlagern ändert — insbesondere keinen Datei-Offset. Das ist derselbe Grund, aus dem `D-209` den `XXH3-64`-Seed adressunabhängig gemacht hat.
-
 ## Wissen für Änderungen
 
 - Erledigt `B-302`-Teil `p = 4` (`78cf043d5`): Bestände mit `p = 1` öffnen mit den gespeicherten Kosten, auch nach Passphrasenwechsel (`bestand_mit_p1_oeffnet_weiter`, Golden-Bytes vom Stand `6dcb1f4a2`); Format unverändert. `change_passphrase` hebt alte Kosten bewusst nicht an. Ohne das `parallel`-Feature von `argon2` rechnen die 4 Lanes nacheinander.
 - Erledigt Wettlauf beim Passphrasenwechsel (`78cf043d5`): prozessweite Sperre `WECHSEL`; vorher meldeten zwei Wechsel Erfolg (`gleichzeitige_wechsel_melden_nur_einen_erfolg`). Prozessübergreifend schützt nur die Verzeichnissperre des Stores.
 - Erledigt Credential-Puffer (`8b6a90d05`): vorab reserviert (`geheimnispuffer_waechst_nie`), UTF-8 geliehen geprüft.
 - Die Obergrenze `m_kib <= 1 GiB` aus `keys.hdr` erlaubt einem Angreifer mit Schreibzugriff, kleine Geräte beim Öffnen zum Speicherabbruch zu bringen; eine engere Grenze braucht das Profil.
+- Record-Verschlüsselung (`B-303`): `src/record_crypto.rs`, Byte-Layout und AAD stehen im Modulkopf, `format_entspricht_der_beschreibung` hält sie fest. Je DEK und Prozess genau eine `RecordCipher`, sonst gibt es zwei Zähler; Eigentümer wird die Registratur (`B-300`). Der Zähler überlebt keinen Neustart, die Nonces trennt die Zufallsbasis. Noch ohne Aufrufer (`store`, `DR1-10`/`DR1-14`).
+- Alle Nonces kommen aus `KeyManager::next_nonce` (Grenze `2^30`); `encrypt_with_nonce_and_aad` (WAL) zählt nicht, dort verantwortet der Aufrufer.
+- Neue Stores: `KeyManager::create` lehnt Kosten unter `KdfParams::MICRO` ab; `KdfParams::for_profile` wählt je Profil. Öffnen prüft nur `validate`.
 - Ohne Aufrufer in Produktion: `aead.rs` (`seal`, `open_sealed`, `domain_key`), `KdfParams::encode`/`decode`, `KeyManager::open`.
 - `KeyManager::change_passphrase` (`src/keys_file.rs`) verpackt nur den DEK neu und ist vorhanden.
 - `keys.hdr` und `keys/subjects.kdb` halten `compat_flags`/`incompat_flags` für Downgrade-Schutz (`D-201`).
@@ -75,7 +70,6 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 
 Einzelheiten: `docs/SPEC-IMPL-DR1.md` §1.3 geht dem übrigen Text der Datei vor.
 
-- `DR1-07` (`B-303`) ist sofort startbar. Umschlagkopf `ver, dek_id, key_epoch, boot_epoch` (ohne `boot_epoch` ist der Record nach Neustart unlesbar), `key_epoch` = `created_epoch` des DEK, AAD aus Kopf und logischem Schlüssel, ein Zähler je Teilschlüssel, KDF-Grenze nur für neue Stores.
 - `DR1-08` (`B-300`, `D-215`): Schreibreihenfolge Slot → `keys.hdr` → `MANIFEST` → Nullen. Genullt wird erst, wenn der aktive Slot entschlüsselt und geprüft ist; `keys.hdr` = `MANIFEST` + 1 ist zulässig.
 - `DR1-09` (`B-301`, `D-216`): Prüfung verlangt erwarteten Schlüssel und `store_id` als Parameter, vertraut nie dem Schlüssel im Beleg; `try_sign`; unzulässige Flag-Kombinationen ablehnen.
 - Danach folgen im Store `DR1-12` bis `DR1-18`. Der Schlüsseltresor steht bereit: `contextra_sys::vault::LockedRegion` (`DR1-05`).

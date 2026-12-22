@@ -190,6 +190,7 @@ impl KeyManager {
         passphrase: &SecretString,
         params: &KdfParams,
     ) -> Result<Self> {
+        params.validate_new_store()?;
         let path = dir.join(KEYS_FILE);
         if vfs.exists(&path)? {
             return Err(CryptoError::InvalidInput(

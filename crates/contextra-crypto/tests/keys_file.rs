@@ -9,11 +9,8 @@ use contextra_testkit::crash_vfs::{
 };
 use contextra_types::ContextraError;
 
-const SCHNELL: KdfParams = KdfParams {
-    m_kib: 8 * 1024,
-    t_cost: 1,
-    p_cost: 1,
-};
+/// Billigste Kosten, die ein neuer Store annimmt.
+const SCHNELL: KdfParams = KdfParams::MICRO;
 
 fn pw(s: &str) -> SecretString {
     SecretString::new(s.to_owned())
@@ -154,7 +151,7 @@ fn absturz_beim_passphrasenwechsel_laesst_alt_oder_neu_offen() {
 #[test]
 fn gleichzeitige_wechsel_melden_nur_einen_erfolg() {
     const LANGSAM: KdfParams = KdfParams {
-        m_kib: 8 * 1024,
+        m_kib: 19 * 1024,
         t_cost: 4,
         p_cost: 1,
     };
@@ -219,6 +216,28 @@ fn bestand_mit_p1_oeffnet_weiter() {
     pruefe("neu");
     let neu = vfs.read(&pfad).expect("lesen");
     assert_eq!(neu.get(5..14), kopf.get(5..14), "Kosten bleiben erhalten");
+}
+
+/// Die Untergrenze gilt nur beim Anlegen; `bestand_mit_p1_oeffnet_weiter` belegt, dass Bestände
+/// unter anderen Kosten weiter öffnen.
+#[test]
+fn zu_schwache_kosten_legen_keinen_store_an() {
+    let vfs = CrashVfs::new(CrashSeed(10));
+    bereite_vor(&vfs).expect("Verzeichnis");
+    for schwach in [
+        KdfParams {
+            m_kib: 19 * 1024 - 1,
+            ..KdfParams::MICRO
+        },
+        KdfParams {
+            t_cost: 2,
+            ..KdfParams::MICRO
+        },
+    ] {
+        let r = KeyManager::create(&vfs, dir(), &pw("p"), &schwach);
+        assert!(matches!(r, Err(CryptoError::InvalidInput(_))), "{r:?}");
+    }
+    assert!(!vfs.exists(&dir().join("keys.hdr")).expect("exists"));
 }
 
 #[test]

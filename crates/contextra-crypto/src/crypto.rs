@@ -6,7 +6,8 @@
 //!
 //! ## Nonce-Aufbau (`encrypt_auto_nonce`)
 //! - 96 Bit Zufallsbasis, einmal je Instanz aus `OsRng` (R-3-Ausnahme, Allowlist in `tests/arch`); Nonce = Basis + Zähler.
-//! - 8 Byte Zähler (big-endian), atomar je Aufruf erhöht; Überlauf ist ein Fehler, keine Wiederholung.
+//! - Zähler atomar je Aufruf erhöht; nach 2^30 Nonces je Instanz ist Schluss (Fehler, keine
+//!   Wiederholung). Entschlüsseln ist davon nicht betroffen.
 //!
 //! `encrypt_with_nonce_and_aad` nimmt Nonce und AAD vom Aufrufer (`MFW5`-Frames im `store`);
 //! Eindeutigkeit und Verkettung verantwortet dort der Aufrufer.
@@ -22,10 +23,11 @@ use aes_gcm_siv::{
     aead::{Aead, AeadInPlace, KeyInit},
     Aes256GcmSiv, Nonce, Tag,
 };
+use contextra_types::DeploymentProfile;
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use zeroize::Zeroizing;
 
 /// HKDF-SHA256 expand helper.
@@ -73,10 +75,40 @@ impl KdfParams {
     const T_COST_RANGE: std::ops::RangeInclusive<u32> = 1..=16;
     const P_COST_RANGE: std::ops::RangeInclusive<u32> = 1..=8;
 
+    /// Profil `Micro` (`SPEC §9.1`): 19 MiB, 3 Durchläufe, 1 Lane. Bewusst schwächer als
+    /// [`Self::DEFAULT`], damit 128-MiB-Geräte öffnen können. Zugleich die Untergrenze neuer Stores.
+    pub const MICRO: Self = Self {
+        m_kib: contextra_types::ARGON2_MEM_KIB_MICRO,
+        t_cost: 3,
+        p_cost: 1,
+    };
+
+    /// Kosten für einen neuen Store im gegebenen Profil.
+    pub const fn for_profile(profile: DeploymentProfile) -> Self {
+        match profile {
+            DeploymentProfile::Micro => Self::MICRO,
+            _ => Self::DEFAULT,
+        }
+    }
+
+    /// Untergrenze für neue Stores. Bestände öffnen mit [`Self::validate`], sonst würden sie
+    /// unlesbar.
+    pub(crate) fn validate_new_store(&self) -> Result<()> {
+        self.validate()?;
+        if self.m_kib >= Self::MICRO.m_kib && self.t_cost >= Self::MICRO.t_cost {
+            Ok(())
+        } else {
+            Err(CryptoError::InvalidInput(format!(
+                "KDF parameters too weak for a new store: m_kib={}, t_cost={}",
+                self.m_kib, self.t_cost
+            )))
+        }
+    }
+
     /// Standard für neue Stores: 64 MiB, 3 Durchläufe, 4 Lanes (SPEC §9.1). Bestehende
     /// `keys.hdr` öffnen mit den dort gespeicherten Werten.
     pub const DEFAULT: Self = Self {
-        m_kib: 64 * 1024,
+        m_kib: contextra_types::ARGON2_MEM_KIB_EDGE,
         t_cost: 3,
         p_cost: 4,
     };
@@ -200,9 +232,6 @@ pub struct KeysHeader {
     /// Argon2id-Kosten.
     pub params: KdfParams,
 }
-
-/// Maske für 96-Bit-Nonces.
-const NONCE_MASK_96: u128 = (1u128 << 96) - 1;
 
 pub struct KeyManager {
     pub(crate) key: Zeroizing<[u8; 32]>,
@@ -333,29 +362,11 @@ impl KeyManager {
 
     /// Encrypts a block of data with a deterministically generated 12-byte nonce.
     /// Returns the ciphertext and the full 12-byte nonce used.
+    ///
+    /// # Errors
+    /// `Encryption`, sobald diese Instanz 2^30 Nonces vergeben hat.
     pub fn encrypt_auto_nonce(&self, data: &[u8]) -> Result<(Vec<u8>, [u8; 12])> {
-        let counter_val = self
-            .nonce_counter
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |val| {
-                if val == u64::MAX {
-                    None
-                } else {
-                    Some(val + 1)
-                }
-            })
-            .map_err(|_| {
-                CryptoError::Encryption(
-                    "Nonce counter exhausted: maximum encryptions reached for KeyManager instance"
-                        .to_string(),
-                )
-            })?;
-
-        // Nonce = (Basis + Zähler) mod 2^96: pro Instanz eindeutige Folge, Basis zufällig.
-        let value = self.nonce_base.wrapping_add(u128::from(counter_val)) & NONCE_MASK_96;
-        let wide = value.to_be_bytes();
-        let (_, tail) = wide.split_at(4);
-        let mut nonce_bytes = [0u8; 12];
-        nonce_bytes.copy_from_slice(tail);
+        let nonce_bytes = self.next_nonce()?;
 
         let cipher = &self.cipher;
         let nonce = Nonce::from_slice(&nonce_bytes);
@@ -425,6 +436,7 @@ impl KeyManager {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn test_encrypt_decrypt_roundtrip() {
@@ -592,6 +604,89 @@ mod tests {
             matches!(res2, Err(CryptoError::Encryption(ref msg)) if msg.contains("Nonce counter exhausted")),
             "Subsequent encryptions MUST also fail without wrapping counter to 0"
         );
+    }
+
+    #[test]
+    fn encrypt_auto_nonce_endet_bei_2_hoch_30() {
+        let km = KeyManager::from_key(Zeroizing::new([9u8; 32])).expect("from_key");
+        km.nonce_counter
+            .store(crate::aead::MAX_SEALS_PER_KEY, Ordering::SeqCst);
+        let (ct, nonce) = km.encrypt_auto_nonce(b"letzte").expect("Nummer 2^30");
+        assert!(matches!(
+            km.encrypt_auto_nonce(b"zu viel"),
+            Err(CryptoError::Encryption(_))
+        ));
+        assert_eq!(
+            km.decrypt_auto_nonce(&ct, &nonce).expect("lesen"),
+            b"letzte"
+        );
+    }
+
+    /// Project Wycheproof durch die Wege des `KeyManager`.
+    #[test]
+    fn wycheproof_aes_256_gcm_siv() {
+        fn hex(t: &str) -> Vec<u8> {
+            if t == "-" {
+                return Vec::new();
+            }
+            (0..t.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&t[i..i + 2], 16).expect("Hex"))
+                .collect()
+        }
+        let daten = include_str!("../tests/data/wycheproof_aes256_gcm_siv.txt");
+        let (mut gueltig, mut ungueltig) = (0, 0);
+        for zeile in daten.lines().filter(|z| !z.starts_with('#')) {
+            let f: Vec<Vec<u8>> = zeile.split(' ').map(hex).collect();
+            let [status, key, nonce, aad, klar, chiffrat] = f.as_slice() else {
+                panic!("Zeile: {zeile}");
+            };
+            let mut k = Zeroizing::new([0u8; 32]);
+            k.copy_from_slice(key);
+            let km = KeyManager::from_key(k).expect("from_key");
+            let nonce: [u8; 12] = nonce.as_slice().try_into().expect("Nonce");
+            let (ct, tag) = chiffrat.split_at(chiffrat.len() - 16);
+            let tag: [u8; 16] = tag.try_into().expect("Tag");
+            let offen = km.decrypt_with_nonce_and_aad(&nonce, aad, ct, &tag);
+            if status.as_slice() == [1] {
+                gueltig += 1;
+                assert_eq!(offen.expect("gültig"), *klar, "{zeile}");
+                let (ist_ct, ist_tag) = km
+                    .encrypt_with_nonce_and_aad(&nonce, aad, klar)
+                    .expect("encrypt");
+                assert_eq!((ist_ct.as_slice(), ist_tag), (ct, tag), "{zeile}");
+            } else {
+                ungueltig += 1;
+                assert!(offen.is_err(), "{zeile}");
+            }
+        }
+        assert_eq!((gueltig, ungueltig), (45, 35));
+    }
+
+    #[test]
+    fn kdf_kosten_je_profil() {
+        assert_eq!(
+            KdfParams::for_profile(DeploymentProfile::Micro),
+            KdfParams {
+                m_kib: 19 * 1024,
+                t_cost: 3,
+                p_cost: 1
+            }
+        );
+        for p in [
+            DeploymentProfile::Standard,
+            DeploymentProfile::Edge,
+            DeploymentProfile::Regulated,
+        ] {
+            assert_eq!(
+                KdfParams::for_profile(p),
+                KdfParams {
+                    m_kib: 64 * 1024,
+                    t_cost: 3,
+                    p_cost: 4
+                }
+            );
+        }
     }
 
     #[test]

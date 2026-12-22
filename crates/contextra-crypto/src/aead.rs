@@ -17,7 +17,7 @@ use crate::crypto::{hkdf_expand, KeyManager};
 use crate::error::{CryptoError, Result};
 
 /// Obergrenze der Verschlüsselungen je Teilschlüssel-Instanz (2^30).
-pub const MAX_SEALS_PER_KEY: u64 = 1 << 30;
+pub const MAX_SEALS_PER_KEY: u64 = contextra_types::AEAD_MAX_MESSAGES_PER_SUBKEY;
 
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
@@ -119,21 +119,19 @@ impl KeyManager {
         }
     }
 
-    /// Verschlüsselt `plain` und liefert `nonce ‖ tag ‖ ciphertext`.
+    /// Vergibt die nächste Nonce `(Basis + Zähler) mod 2^96`.
     ///
-    /// # Errors
-    /// `InvalidInput` bei falscher Domäne; `Encryption` nach 2^30 Aufrufen je Instanz.
-    pub fn seal(&self, aad: &Aad<'_>, plain: &[u8]) -> Result<Vec<u8>> {
-        self.check_domain(aad)?;
-        let aad_bytes = aad.encode()?;
+    /// Einzige Stelle, an der Nonces entstehen: So gilt die Grenze [`MAX_SEALS_PER_KEY`] für
+    /// `seal`, `encrypt_auto_nonce` und `RecordCipher` gemeinsam. Der Zähler beginnt bei 1.
+    pub(crate) fn next_nonce(&self) -> Result<[u8; NONCE_LEN]> {
         let counter = self
             .nonce_counter
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                (v <= MAX_SEALS_PER_KEY).then_some(v + 1)
+                (v <= MAX_SEALS_PER_KEY).then(|| v + 1)
             })
             .map_err(|_| {
                 CryptoError::Encryption(
-                    "Teilschlüssel erschöpft (2^30 Verschlüsselungen): neue Datei beginnen"
+                    "Nonce counter exhausted: Teilschlüssel nach 2^30 Verschlüsselungen wechseln"
                         .to_string(),
                 )
             })?;
@@ -141,11 +139,18 @@ impl KeyManager {
             .nonce_base
             .wrapping_add(u128::from(counter))
             .to_be_bytes();
-        let mut nonce = [0u8; NONCE_LEN];
-        wide.get(4..)
-            .and_then(|t| (t.len() == NONCE_LEN).then_some(t))
-            .ok_or_else(|| CryptoError::Crypto("Nonce-Aufbau".to_string()))
-            .map(|t| nonce.copy_from_slice(t))?;
+        let [_, _, _, _, tail @ ..] = wide;
+        Ok(tail)
+    }
+
+    /// Verschlüsselt `plain` und liefert `nonce ‖ tag ‖ ciphertext`.
+    ///
+    /// # Errors
+    /// `InvalidInput` bei falscher Domäne; `Encryption` nach 2^30 Aufrufen je Instanz.
+    pub fn seal(&self, aad: &Aad<'_>, plain: &[u8]) -> Result<Vec<u8>> {
+        self.check_domain(aad)?;
+        let aad_bytes = aad.encode()?;
+        let nonce = self.next_nonce()?;
         let mut out = Vec::with_capacity(NONCE_LEN + TAG_LEN + plain.len());
         out.extend_from_slice(&nonce);
         out.extend_from_slice(&[0u8; TAG_LEN]);
