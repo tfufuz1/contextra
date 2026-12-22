@@ -43,7 +43,6 @@
     ],
     "deny": [
       "Read(**/.wal_integrity_key)",
-      "Read(./Cargo.lock)",
       "Read(./target-vec/**)"
     ]
   },
