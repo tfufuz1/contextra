@@ -326,24 +326,7 @@ pub async fn block_max_wand_search<S: StorageEngine>(
             None => {
                 let prefix = prefix_helper(term);
 
-                // Construct batch posting list key by replacing "pl:" with "plb:" and stripping trailing ":"
-                let mut batch_key = Vec::with_capacity(prefix.len() + 1);
-                if let Some(pos) = prefix.windows(3).position(|w| w == b"pl:") {
-                    if let Some(prefix_sub) = prefix.get(..pos) {
-                        batch_key.extend_from_slice(prefix_sub);
-                    }
-                    batch_key.extend_from_slice(b"plb:");
-                    let remaining = prefix.get(pos.saturating_add(3)..).unwrap_or(&[]);
-                    if remaining.ends_with(b":") {
-                        if let Some(rem_sub) = remaining.get(..remaining.len().saturating_sub(1)) {
-                            batch_key.extend_from_slice(rem_sub);
-                        }
-                    } else {
-                        batch_key.extend_from_slice(remaining);
-                    }
-                } else {
-                    batch_key = prefix.clone();
-                }
+                let batch_key = crate::kern::batch_key_aus_prefix(&prefix);
 
                 let loaded_list = if let Some(bytes) = storage.get_at_seq(&batch_key, seq).await? {
                     Some(PostingList::decode_compact(&bytes)?)
@@ -357,46 +340,21 @@ pub async fn block_max_wand_search<S: StorageEngine>(
                         let raw_entries = storage.scan_prefix_at(&prefix, seq).await?;
                         let mut postings = Vec::with_capacity(raw_entries.len());
                         for (key, val_bytes) in raw_entries {
-                            let suffix_bytes = key.get(prefix.len()..).unwrap_or(&[]);
-                            if let Ok(suffix) = std::str::from_utf8(suffix_bytes) {
-                                #[expect(
-                                    clippy::disallowed_methods,
-                                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
-                                )]
-                                let parsed_doc_id = suffix.parse::<u64>().ok();
-                                if let Some(doc_id_raw) = parsed_doc_id {
-                                    if val_bytes.len() == 4 {
-                                        let doc_id = DocId::new(doc_id_raw as _);
-                                        let tf_bytes = val_bytes.get(..4).ok_or_else(|| {
-                                            ContextraError::Storage(
-                                                "Invalid val_bytes length".into(),
-                                            )
-                                        })?;
-                                        let tf = u32::from_le_bytes(tf_bytes.try_into().map_err(
-                                            |_| {
-                                                ContextraError::Storage(
-                                                    "Invalid posting tf length".into(),
-                                                )
-                                            },
-                                        )?);
-                                        let dl_key = doc_len_key_helper(widen(doc_id.inner()));
-                                        let doc_len = match storage.get_at_seq(&dl_key, seq).await?
-                                        {
-                                            Some(dl_bytes) if dl_bytes.len() == 4 => {
-                                                u32::from_le_bytes(
-                                                    (&dl_bytes[..]).try_into().map_err(|_| {
-                                                        ContextraError::Storage(
-                                                            "Invalid doc_len length".into(),
-                                                        )
-                                                    })?,
-                                                )
-                                            }
-                                            _ => 0,
-                                        };
-                                        postings.push(Posting::new(doc_id, tf, doc_len));
-                                    }
-                                }
-                            }
+                            let Some((doc_id, tf)) =
+                                crate::kern::altes_posting(prefix.len(), &key, &val_bytes)
+                            else {
+                                continue;
+                            };
+                            let dl_key = doc_len_key_helper(widen(doc_id.inner()));
+                            let doc_len = match storage.get_at_seq(&dl_key, seq).await? {
+                                Some(dl_bytes) if dl_bytes.len() == 4 => u32::from_le_bytes(
+                                    (&dl_bytes[..]).try_into().map_err(|_| {
+                                        ContextraError::Storage("Invalid doc_len length".into())
+                                    })?,
+                                ),
+                                _ => 0,
+                            };
+                            postings.push(Posting::new(doc_id, tf, doc_len));
                         }
                         PostingList::new(postings)
                     }
@@ -416,32 +374,12 @@ pub async fn block_max_wand_search<S: StorageEngine>(
 
         if !list.is_empty() {
             // Count active tombstones for `term` at snapshot `seq` from pre-cached global tombstones
-            let mut term_tbs_count = 0u32;
-            for (tbs_key, _) in &active_tbs_entries {
-                // {prefix}tbs:{doc_id}:{term}
-                let suffix = tbs_key.get(tbs_global_prefix.len()..).unwrap_or(&[]);
-                let Some(colon_pos) = suffix.iter().position(|&b| b == b':') else {
-                    continue;
-                };
-                if suffix.get(colon_pos.saturating_add(1)..) != Some(term.as_bytes()) {
-                    continue;
-                }
-                let Some(Ok(doc_id_str)) = suffix.get(..colon_pos).map(std::str::from_utf8) else {
-                    continue;
-                };
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
-                )]
-                let parsed_doc_id = doc_id_str.parse::<u64>().ok();
-                if parsed_doc_id.is_some_and(|id| {
-                    list.as_slice()
-                        .binary_search_by_key(&id, |p| p.doc_id)
-                        .is_ok()
-                }) {
-                    term_tbs_count = term_tbs_count.saturating_add(1);
-                }
-            }
+            let term_tbs_count = crate::kern::tombstones_in_liste(
+                active_tbs_entries.iter().map(|(key, _)| key.as_ref()),
+                tbs_global_prefix.len(),
+                term,
+                &list,
+            );
 
             let effective_df = u32::try_from(list.len())
                 .unwrap_or(u32::MAX)

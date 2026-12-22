@@ -53,6 +53,8 @@ pub mod erasure;
 pub mod format8;
 #[cfg(feature = "types-compat")]
 pub mod inverted;
+#[cfg(feature = "types-compat")]
+mod kern;
 pub mod morphology;
 pub mod posting_list;
 #[cfg(feature = "types-compat")]

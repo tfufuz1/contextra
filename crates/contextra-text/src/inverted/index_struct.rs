@@ -221,22 +221,18 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
     /// Applies a committed document-statistics delta to the in-memory BM25 counters.
     pub(crate) fn recompute_stats_after(&self, removed: &RemovedDocStats) {
-        let docs = self
-            .total_docs
-            .load(Ordering::Acquire)
-            .saturating_sub(removed.docs);
-        let tokens = self
-            .total_tokens
-            .load(Ordering::Acquire)
-            .saturating_sub(removed.tokens);
-        let avg = if docs == 0 {
-            0
-        } else {
-            tokens.saturating_mul(1000) / docs
-        };
-        self.total_docs.store(docs, Ordering::Release);
-        self.total_tokens.store(tokens, Ordering::Release);
-        self.avg_doc_len_x1000.store(avg, Ordering::Release);
+        let neu = crate::kern::statistik_ohne(
+            TextIndexMetadata {
+                total_docs: self.total_docs.load(Ordering::Acquire),
+                total_tokens: self.total_tokens.load(Ordering::Acquire),
+                avg_doc_len_x1000: self.avg_doc_len_x1000.load(Ordering::Acquire),
+            },
+            removed,
+        );
+        self.total_docs.store(neu.total_docs, Ordering::Release);
+        self.total_tokens.store(neu.total_tokens, Ordering::Release);
+        self.avg_doc_len_x1000
+            .store(neu.avg_doc_len_x1000, Ordering::Release);
     }
 
     /// Ensures that the posting list for a term is loaded into the resident index from storage.
@@ -262,35 +258,20 @@ impl<S: StorageEngine> InvertedIndex<S> {
         let raw_entries = self.storage.scan_prefix(&prefix).await?;
         let mut postings = Vec::with_capacity(raw_entries.len());
         for (key, val_bytes) in raw_entries {
-            let Some(suffix_bytes) = key.get(prefix.len()..) else {
+            let Some((doc_id, tf)) = crate::kern::altes_posting(prefix.len(), &key, &val_bytes)
+            else {
                 continue;
             };
-            if let Ok(suffix) = std::str::from_utf8(suffix_bytes) {
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
-                )]
-                let parsed_doc_id = suffix.parse::<u64>().ok();
-                if let Some(doc_id_raw) = parsed_doc_id {
-                    if val_bytes.len() == 4 {
-                        let doc_id = DocId::new(doc_id_raw);
-                        let tf =
-                            u32::from_le_bytes(<[u8; 4]>::try_from(val_bytes.as_ref()).map_err(
-                                |_| ContextraError::Storage("Invalid posting tf length".into()),
-                            )?);
-                        let dl_key = self.key_with_id("dl:", doc_id.inner());
-                        let doc_len = match self.storage.get(&dl_key).await? {
-                            Some(dl_bytes) if dl_bytes.len() == 4 => {
-                                u32::from_le_bytes((&dl_bytes[..]).try_into().map_err(|_| {
-                                    ContextraError::Storage("Invalid doc_len length".into())
-                                })?)
-                            }
-                            _ => 0,
-                        };
-                        postings.push(Posting::new(doc_id, tf, doc_len));
-                    }
-                }
-            }
+            let dl_key = self.key_with_id("dl:", doc_id.inner());
+            let doc_len = match self.storage.get(&dl_key).await? {
+                Some(dl_bytes) if dl_bytes.len() == 4 => u32::from_le_bytes(
+                    (&dl_bytes[..])
+                        .try_into()
+                        .map_err(|_| ContextraError::Storage("Invalid doc_len length".into()))?,
+                ),
+                _ => 0,
+            };
+            postings.push(Posting::new(doc_id, tf, doc_len));
         }
         let plist = crate::posting_list::PostingList::new(postings);
         self.resident_index
@@ -441,26 +422,11 @@ impl<S: StorageEngine> InvertedIndex<S> {
 
         for (tbs_key, _) in tombstones {
             // Format: {prefix}tbs:{doc_id}:{term}
-            let Some(suffix) = tbs_key.get(tbs_prefix.len()..) else {
+            let Some((doc_id, term_part)) = tbs_key
+                .get(tbs_prefix.len()..)
+                .and_then(crate::kern::tombstone_suffix)
+            else {
                 continue;
-            };
-            // Höchstens einmal teilen: Terme wie URLs enthalten selbst ':' (`B-409`).
-            let mut parts = suffix.splitn(2, |&b| b == b':');
-            let (Some(id_part), Some(term_part)) = (parts.next(), parts.next()) else {
-                continue;
-            };
-
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "D-93/none-is-meaning: kein Dezimal-Suffix heißt fremder Schlüssel, der übersprungen wird"
-            )]
-            let doc_id_raw_opt = std::str::from_utf8(id_part)
-                .ok()
-                .and_then(|s| s.parse::<u64>().ok())
-                .map(DocId::new);
-            let doc_id = match doc_id_raw_opt {
-                Some(v) => v,
-                None => continue,
             };
             let term = String::from_utf8_lossy(term_part).to_string();
 

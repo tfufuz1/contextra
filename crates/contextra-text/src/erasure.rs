@@ -1,7 +1,6 @@
 //! Asynchrone, wiederaufnehmbare Textindex-Löschschicht.
 
 use crate::inverted::{InvertedIndex, TextScanner};
-use crate::posting_list::PostingList;
 use contextra_ports::erasure::{
     Bytes, DocScope, ErasureLayer, LayerError, PrivilegedRead, PurgeCx, PurgeOutcome, ResolvedScope,
 };
@@ -249,6 +248,19 @@ impl<S: StorageEngine> TextErasure<S> {
         b.push(u8::from(stats_applied));
         Cursor::new(b)
     }
+
+    /// Gegenstück zu [`Self::cursor`]: `(erledigte Terme, Statistik schon angewendet)`,
+    /// `None` bei fremdem Format oder anderer Arbeitsmenge.
+    fn fortsetzung(b: &[u8], hash: &[u8; 32]) -> Option<(u64, bool)> {
+        if b.len() != 19 || b.first() != Some(&1) || b.get(2..10) != hash.get(..8) {
+            return None;
+        }
+        let raw: [u8; 8] = *b.get(10..18)?.first_chunk::<8>()?;
+        Some((
+            u64::from_le_bytes(raw),
+            b.get(18) == Some(&1) && b.get(1) == Some(&1),
+        ))
+    }
 }
 
 impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
@@ -327,21 +339,12 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                                 "forward_index_key_corrupt",
                             )
                         })?;
-                        let raw = std::str::from_utf8(rest).map_err(|_| {
+                        let id = crate::kern::doc_id_aus_suffix(rest).ok_or_else(|| {
                             Self::layer_error(
                                 LayerErrorKind::Permanent,
                                 "forward_index_key_corrupt",
                             )
                         })?;
-                        let id = match raw.parse::<u64>() {
-                            Ok(id) => id,
-                            Err(_) => {
-                                return Err(Self::layer_error(
-                                    LayerErrorKind::Permanent,
-                                    "forward_index_key_corrupt",
-                                ))
-                            }
-                        };
                         docs.insert(DocId::new(id));
                     }
                     after = rows.last().map(|(k, _)| k.to_vec());
@@ -437,21 +440,10 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                     .flat_map(|s| s.as_bytes().iter().copied().chain(std::iter::once(0)))
                     .collect::<Vec<_>>(),
             );
-            let resume = cx.cursor.as_ref().and_then(|c| {
-                let b = c.as_bytes();
-                let hash_prefix = hash.as_bytes().get(..8)?;
-                if b.len() != 19
-                    || b.first().copied() != Some(1)
-                    || b.get(2..10) != Some(hash_prefix)
-                {
-                    return None;
-                }
-                let raw: [u8; 8] = *b.get(10..18)?.first_chunk::<8>()?;
-                Some((
-                    u64::from_le_bytes(raw),
-                    b.get(18).copied() == Some(1) && b.get(1).copied() == Some(1),
-                ))
-            });
+            let resume = cx
+                .cursor
+                .as_ref()
+                .and_then(|c| Self::fortsetzung(c.as_bytes(), hash.as_bytes()));
             let mut done = usize::try_from(resume.map_or(0, |(n, _)| n)).unwrap_or(usize::MAX);
             let stats_applied = resume.is_some_and(|(_, applied)| applied);
             let start = done.min(terms.len());
@@ -474,23 +466,10 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                         io_bytes = io_bytes.saturating_add(raw.len() as u64);
                         // Inline statt Worker-Thread: Ring 0 ist runtime-frei (PLAN AD-1).
                         // Abbruchprüfung erfolgt je Term am Schleifenanfang.
-                        let corrupt =
-                            |_| Self::layer_error(LayerErrorKind::Permanent, "posting_corrupt");
-                        let mut list = PostingList::decode_compact(&raw).map_err(corrupt)?;
-                        if remove_all {
-                            list = PostingList::empty();
-                        } else {
-                            for doc in &docs {
-                                list = list.remove(*doc);
-                            }
-                        }
-                        let transformed = if list.is_empty() {
-                            (None, raw.len() as u64)
-                        } else {
-                            let encoded = list.encode_compact().map_err(corrupt)?;
-                            let freed = raw.len().saturating_sub(encoded.len()) as u64;
-                            (Some(encoded), freed)
-                        };
+                        let transformed =
+                            crate::kern::liste_ohne_dokumente(&raw, &docs, remove_all).map_err(
+                                |_| Self::layer_error(LayerErrorKind::Permanent, "posting_corrupt"),
+                            )?;
                         io_bytes = io_bytes
                             .saturating_add(transformed.0.as_ref().map_or(0, |v| v.len() as u64));
                         bytes_freed = bytes_freed.saturating_add(transformed.1).saturating_add(
@@ -522,21 +501,12 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                                         "legacy_document_key_corrupt",
                                     )
                                 })?;
-                            let raw_id = std::str::from_utf8(suffix).map_err(|_| {
+                            let id = crate::kern::doc_id_aus_suffix(suffix).ok_or_else(|| {
                                 Self::layer_error(
                                     LayerErrorKind::Permanent,
                                     "legacy_document_key_corrupt",
                                 )
                             })?;
-                            let id = match raw_id.parse::<u64>() {
-                                Ok(v) => v,
-                                Err(_) => {
-                                    return Err(Self::layer_error(
-                                        LayerErrorKind::Permanent,
-                                        "legacy_document_key_corrupt",
-                                    ))
-                                }
-                            };
                             if remove_all || docs.contains(&DocId::new(id)) {
                                 // Byte-Zähler ohne Sequenzbezug (`B-402`).
                                 let entry_bytes = u64::try_from(
@@ -672,13 +642,7 @@ impl<S: StorageEngine> ErasureLayer for TextErasure<S> {
                                 .load(std::sync::atomic::Ordering::Acquire),
                         },
                     };
-                    meta.total_docs = meta.total_docs.saturating_sub(removed.docs);
-                    meta.total_tokens = meta.total_tokens.saturating_sub(removed.tokens);
-                    meta.avg_doc_len_x1000 = if meta.total_docs == 0 {
-                        0
-                    } else {
-                        meta.total_tokens.saturating_mul(1000) / meta.total_docs
-                    };
+                    meta = crate::kern::statistik_ohne(meta, &removed);
                     let encoded = crate::wire::encode_metadata(&meta);
                     cx.budget
                         .acquire(

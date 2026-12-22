@@ -153,16 +153,27 @@ impl<'a, S: StorageEngine> Bm25CandidateStream<'a, S> {
             return Ok(());
         }
 
-        let target_k = self
-            .batch_size
-            .max(self.fetched_k.saturating_mul(2))
-            .min(MAX_SEARCH_K);
+        let target_k = self.naechstes_k();
 
         let candidates = self
             .index
             .search_bm25_at(&self.query, target_k, self.max_seq)
             .await?;
 
+        self.uebernehmen(candidates, target_k);
+
+        Ok(())
+    }
+
+    /// Suchtiefe der nächsten Stufe.
+    fn naechstes_k(&self) -> usize {
+        self.batch_size
+            .max(self.fetched_k.saturating_mul(2))
+            .min(MAX_SEARCH_K)
+    }
+
+    /// Puffert die noch nicht gesehenen Treffer einer Stufe und stellt die Erschöpfung fest.
+    fn uebernehmen(&mut self, candidates: Vec<(DocId, f32)>, target_k: usize) {
         let res_len = candidates.len();
         let mut new_items = 0usize;
 
@@ -178,7 +189,5 @@ impl<'a, S: StorageEngine> Bm25CandidateStream<'a, S> {
         if res_len < target_k || (target_k == MAX_SEARCH_K && new_items == 0) {
             self.exhausted = true;
         }
-
-        Ok(())
     }
 }
