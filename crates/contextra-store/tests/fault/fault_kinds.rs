@@ -8,15 +8,15 @@ use bytes::Bytes;
 use contextra_ports::clock::SystemClock;
 use contextra_ports::erasure::{
     Cancel, EraseRequest, EraseTarget, ErasureError, ErasurePolicy, ErasureReason, IoBudget,
-    IoClass, KeyPattern, KeyScope, LayerProgress, PressureHint, ProgressSink, PurgeCx,
-    ResolvedScope, TargetKind, Verdict,
+    IoClass, KeyPattern, KeyScope, LayerErrorKind, LayerProgress, PressureHint, ProgressSink,
+    PurgeCx, ResolvedScope, TargetKind, Verdict,
 };
 use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
-use contextra_ports::Vfs;
 use contextra_ports::{
     BoxFuture, CatalogColId, CommitOutcome, CommitRequest, ErasureId, ErasureKernel,
     RequestContext, StagedOp, StorageEngine,
 };
+use contextra_ports::Vfs;
 use contextra_store::wal::{Action, Latch, TxMatch};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_testkit::crash_vfs::{CrashPolicy, ErrKind};
@@ -502,8 +502,32 @@ impl ProgressSink for Progress<'_> {
     }
 }
 
-/// Führt einen Dokument-Erase bis `Purged`; `Err`, sobald ein Schritt scheitert.
-async fn erase_to_purged(s: &LsmStorage) -> Result<(), ContextraError> {
+/// Ein vor dem Gate gescheiterter Auftrag bleibt nach einem Neustart zu Ende führbar.
+#[tokio::test]
+async fn fehlschlag_vor_dem_gate_laesst_sich_abschliessen() {
+    let disk = Disk::new();
+    let s = disk.open(disk.cfg()).await;
+    let (req, scope) = canary_erasure();
+    let id = req.id;
+    let kernel = s.erasure_kernel();
+    kernel.accept(&req, &scope).await.expect("accept");
+    kernel
+        .fail(id, None, LayerErrorKind::Retryable)
+        .await
+        .expect("fail");
+    s.close().await.expect("close");
+    drop(s);
+
+    let s = disk.open(disk.cfg()).await;
+    finish_erasure(&s, id, &scope)
+        .await
+        .expect("nach Neustart abschließen");
+    drop(s);
+    disk.open(disk.cfg()).await;
+}
+
+/// Dokument-Erase des Kanarienwerts.
+fn canary_erasure() -> (EraseRequest, ResolvedScope) {
     let id = ErasureId([0x5A; 16]);
     let key = contextra_store::record::record_key(
         TenantId::SYSTEM,
@@ -520,7 +544,7 @@ async fn erase_to_purged(s: &LsmStorage) -> Result<(), ContextraError> {
         id,
         TargetKind::Document,
         &target,
-        KeyScope::new(vec![(KeyPattern::Exact(key.to_vec()), Verdict::In)])?,
+        KeyScope::new(vec![(KeyPattern::Exact(key.to_vec()), Verdict::In)]).expect("scope"),
         vec![],
         0,
     );
@@ -530,8 +554,23 @@ async fn erase_to_purged(s: &LsmStorage) -> Result<(), ContextraError> {
         reason: ErasureReason::UserRequest,
         policy: ErasurePolicy::default(),
     };
+    (req, scope)
+}
+
+/// Führt einen Dokument-Erase bis `Purged`; `Err`, sobald ein Schritt scheitert.
+async fn erase_to_purged(s: &LsmStorage) -> Result<(), ContextraError> {
+    let (req, scope) = canary_erasure();
+    s.erasure_kernel().accept(&req, &scope).await?;
+    finish_erasure(s, req.id, &scope).await
+}
+
+/// Führt einen angenommenen Auftrag vom Gate bis `Completed`.
+async fn finish_erasure(
+    s: &LsmStorage,
+    id: ErasureId,
+    scope: &ResolvedScope,
+) -> Result<(), ContextraError> {
     let kernel = s.erasure_kernel();
-    kernel.accept(&req, &scope).await?;
     kernel.publish_gate(id).await?;
     let reader = kernel.privileged_reader(id)?;
     let clock = SystemClock::new();
@@ -560,7 +599,7 @@ async fn erase_to_purged(s: &LsmStorage) -> Result<(), ContextraError> {
     let ctx = RequestContext::new(TenantId::SYSTEM, TxId::new(99));
     let mut witnesses = Vec::new();
     for scanner in kernel.store_scanners() {
-        witnesses.push(scanner.scan(&ctx, &scope, ScanTechnique::Structural, &clock)?);
+        witnesses.push(scanner.scan(&ctx, scope, ScanTechnique::Structural, &clock)?);
     }
     let seal = kernel.seal(id, &witnesses).await?;
     assert!(seal.guarantee.purged);

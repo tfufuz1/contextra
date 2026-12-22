@@ -1173,18 +1173,17 @@ impl ErasureKernel for StoreErasureKernel {
             }
 
             let job = ks.jobs.get(&id).ok_or(ErasureError::NotFound)?;
-            if !matches!(job.state, ErasureState::Planned | ErasureState::Gating) {
-                return Err(ErasureError::InvalidTransition);
-            }
-            if !job.state.can_transition_to(&ErasureState::Gating)
-                && !matches!(job.state, ErasureState::Gating)
-            {
-                return Err(ErasureError::InvalidTransition);
-            }
+            // Ein vor dem Gate gescheiterter Auftrag hat keine Absicht im Journal oder eine
+            // durch `Failed` überholte: Er braucht sie wie ein geplanter.
+            let needs_intent = match job.state {
+                ErasureState::Planned | ErasureState::Failed { gated: false, .. } => true,
+                ErasureState::Gating => false,
+                _ => return Err(ErasureError::InvalidTransition),
+            };
 
             let deps = self.deps_ref()?;
             let now = self.clock.read().now_unix_nanos();
-            if matches!(&job.state, ErasureState::Planned) {
+            if needs_intent {
                 let intent_rec = JournalRecord::GateIntent { id, ts: now };
                 if let Err(e) = ks
                     .journal
