@@ -196,9 +196,7 @@ fn read_credential_unix(
         }
     }
 
-    let mut raw = Zeroizing::new(Vec::new());
-    let read_limit = (MAX_CREDENTIAL_BYTES as u64).saturating_add(1);
-    (&file).take(read_limit).read_to_end(&mut raw)?;
+    let mut raw = read_secret_bytes(&file)?;
     if raw.len() > MAX_CREDENTIAL_BYTES {
         return Err(ContextraError::invalid_input(
             "Credential-Datei überschreitet das Limit von 4096 Bytes",
@@ -213,16 +211,54 @@ fn read_credential_unix(
         raw.truncate(new_len);
     }
 
-    let text = Zeroizing::new(String::from_utf8(std::mem::take(&mut *raw)).map_err(|_| {
+    // Geliehen prüfen: `String::from_utf8` gäbe die Bytes im Fehlerwert ungenullt frei.
+    let text = std::str::from_utf8(&raw).map_err(|_| {
         ContextraError::invalid_input("Credential-Datei enthält kein gültiges UTF-8")
-    })?);
+    })?;
     if text.len() < MIN_SECRET_BYTES {
         return Err(ContextraError::invalid_input(
             "Credential-Geheimnis muss mindestens 32 Bytes lang sein",
         ));
     }
 
-    Ok(SecretString::new(text.as_str().to_owned()))
+    Ok(SecretString::new(text.to_owned()))
+}
+
+/// Liest höchstens ein Byte über dem Limit in einen vorab vollständig reservierten Puffer: Beim
+/// Wachsen eines `Vec` bliebe sonst je Umzug eine ungenullte Kopie des Geheimnisses zurück.
+#[cfg(unix)]
+fn read_secret_bytes(source: impl Read) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    let limit = MAX_CREDENTIAL_BYTES.saturating_add(1);
+    let mut raw = Zeroizing::new(Vec::with_capacity(limit));
+    source.take(limit as u64).read_to_end(&mut raw)?;
+    Ok(raw)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Liefert wenige Bytes je Aufruf, wie eine Pipe; so müsste ein kleiner Puffer mehrfach wachsen.
+    struct Haeppchen(usize);
+
+    impl Read for Haeppchen {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.min(7).min(buf.len());
+            buf.iter_mut().take(n).for_each(|b| *b = b's');
+            self.0 -= n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn geheimnispuffer_waechst_nie() -> std::io::Result<()> {
+        for laenge in [1, 100, MAX_CREDENTIAL_BYTES, MAX_CREDENTIAL_BYTES * 3] {
+            let raw = read_secret_bytes(Haeppchen(laenge))?;
+            assert_eq!(raw.len(), laenge.min(MAX_CREDENTIAL_BYTES + 1));
+            assert_eq!(raw.capacity(), MAX_CREDENTIAL_BYTES + 1, "Länge {laenge}");
+        }
+        Ok(())
+    }
 }
 
 /// Öffnet ohne zu blockieren (FIFO) und ohne einem Symlink als letzter Komponente zu folgen.
