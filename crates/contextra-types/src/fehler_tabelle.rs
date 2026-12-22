@@ -9,11 +9,10 @@
 use std::collections::BTreeSet;
 
 use crate::error::{
-    ContextraError, ErrorClass, FsClass, HnswDeletionError, ModelMismatchDetail, PoisonCauseKind,
+    ContextraError, ErrorClass, FsClass, ModelMismatchDetail, PoisonCauseKind,
     SegmentCorruptDetail, TimeoutDetail, WalTailAmbiguousDetail,
 };
 use crate::error_dto::ContextraErrorDto;
-use crate::DocId;
 
 struct Zeile {
     /// Name der Variante, unter dem die Zeile eingetragen ist.
@@ -98,8 +97,6 @@ fehler_tabelle! {
     KvQuantization => ContextraError::KvQuantization("x".into()), Internal, "KvQuantization";
     DurabilityConfig => ContextraError::DurabilityConfig("x".into()), Input, "DurabilityConfig";
     Plugin => ContextraError::Plugin("x".into()), Internal, "Plugin";
-    GraphRepairFailed => ContextraError::from(HnswDeletionError::NodeNotFound(DocId::new(1))),
-        Internal, "GraphRepairFailed";
     WalTruncationDetected => ContextraError::wal_truncation_detected([0; 32], [1; 32]),
         Integrity, "WalTruncationDetected";
     CrossDeviceLink => ContextraError::cross_device_link("a", "b"), Internal, "CrossDeviceLink";

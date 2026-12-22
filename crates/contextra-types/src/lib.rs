@@ -109,9 +109,9 @@ pub use durability::DurabilityMode;
 #[allow(deprecated)]
 pub use error::{
     CapabilityUnsupportedDetail, ChecksumMismatchDetail, ContextraError, CrossDeviceLinkDetail,
-    DegradedCause, ErrorClass, FsClass, HnswDeletionError, LimitExceededDetail, ModelLoadDetail,
-    ModelMismatchDetail, ObserveRejectReason, OrphanedVectorReferenceDetail, PoisonCauseKind,
-    Result, SegmentCorruptDetail, TimeoutDetail, WalCorruptionDetail, WalTailAmbiguousDetail,
+    DegradedCause, ErrorClass, FsClass, LimitExceededDetail, ModelLoadDetail, ModelMismatchDetail,
+    ObserveRejectReason, OrphanedVectorReferenceDetail, PoisonCauseKind, Result,
+    SegmentCorruptDetail, TimeoutDetail, WalCorruptionDetail, WalTailAmbiguousDetail,
     WalTruncationDetectedDetail,
 };
 pub use error_dto::ContextraErrorDto;

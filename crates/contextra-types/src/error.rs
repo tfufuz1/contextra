@@ -25,28 +25,7 @@
 // Neue Varianten nur ANHÄNGEN (niemals umsortieren) → binäre Kompatibilität.
 // DOWNSTREAM: contextra-store, contextra-index, contextra-engine konvertieren via `?` und `From`.
 
-use crate::DocId;
 use thiserror::Error;
-
-/// Errors that can occur during HNSW graph deletion and repair operations.
-#[derive(Error, Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-// ANCHOR[contextra-types:ERR-001]
-pub enum HnswDeletionError {
-    /// Target node with doc_id not found in graph.
-    #[error("Node for doc_id {0:?} not found in HNSW index")]
-    NodeNotFound(DocId),
-
-    /// Graph repair resulted in a disconnected graph component.
-    #[error("Graph repair resulted in disconnected component for node {0:?}")]
-    DisconnectedComponent(DocId),
-
-    /// Verification failed with remaining ghost pointers.
-    #[error("Verification failed: {remaining_pointers} remaining ghost pointers found")]
-    VerificationFailed {
-        /// Number of ghost pointers remaining in the graph.
-        remaining_pointers: usize,
-    },
-}
 
 /// Step identifier in an agent workflow execution.
 #[derive(
@@ -490,14 +469,6 @@ pub enum ContextraError {
     #[error("Plugin error: {0}")]
     Plugin(Box<str>),
 
-    /// HNSW graph repair failure.
-    #[deprecated(
-        since = "0.1.0",
-        note = "Indexspezifische Fehler gehören in das Crate contextra-vector"
-    )]
-    #[error("graph repair failed: {0}")]
-    GraphRepairFailed(#[source] Box<HnswDeletionError>),
-
     /// Subsequent external or malicious truncation of an otherwise consistent WAL chain detected.
     #[error("WAL truncation attack detected: expected tail HMAC {:?}, actual tail HMAC {:?}", .0.expected_hmac, .0.actual_hmac)]
     WalTruncationDetected(Box<WalTruncationDetectedDetail>),
@@ -673,13 +644,6 @@ impl ErrorClass {
     }
 }
 
-#[allow(deprecated)]
-impl From<HnswDeletionError> for ContextraError {
-    fn from(err: HnswDeletionError) -> Self {
-        Self::GraphRepairFailed(Box::new(err))
-    }
-}
-
 /// Fasst einen `serde_json`-Fehler ohne Eingabewerte zusammen: Klasse, Zeile und Spalte.
 pub(crate) fn json_error_summary(err: &serde_json::Error) -> String {
     use serde_json::error::Category;
@@ -762,7 +726,6 @@ impl ContextraError {
             | Self::ModelLoad(_)
             | Self::KvQuantization(_)
             | Self::Plugin(_)
-            | Self::GraphRepairFailed(_)
             | Self::CrossDeviceLink(_)
             | Self::DirSyncUnavailable { .. }
             | Self::EmbeddingFailed(_)

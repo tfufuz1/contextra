@@ -5,8 +5,8 @@
 //! meldet dem Agenten den falschen nächsten Schritt.
 
 use contextra_types::{
-    ContextraError, DocId, ErrorClass, FsClass, HnswDeletionError, ModelMismatchDetail,
-    PoisonCauseKind, SegmentCorruptDetail, TimeoutDetail, WalTailAmbiguousDetail,
+    ContextraError, ErrorClass, FsClass, ModelMismatchDetail, PoisonCauseKind,
+    SegmentCorruptDetail, TimeoutDetail, WalTailAmbiguousDetail,
 };
 
 fn s(t: &str) -> Box<str> {
@@ -98,12 +98,6 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
         (ContextraError::KvQuantization(s("x")), C::Internal),
         (ContextraError::DurabilityConfig(s("x")), C::Input),
         (ContextraError::Plugin(s("x")), C::Internal),
-        (
-            ContextraError::GraphRepairFailed(Box::new(HnswDeletionError::NodeNotFound(
-                DocId::new(1),
-            ))),
-            C::Internal,
-        ),
         (
             ContextraError::wal_truncation_detected([0; 32], [1; 32]),
             C::Integrity,

@@ -53,36 +53,6 @@ fn test_error_dto_display_and_formatting() {
 }
 
 #[test]
-/// Prüft Fehlervarianten der HNSW-Graph-Löschung und deren Konvertierung in `ContextraError`.
-fn test_hnsw_deletion_error_variants() {
-    let err_node = HnswDeletionError::NodeNotFound(DocId::new(42));
-    assert_eq!(
-        err_node.to_string(),
-        "Node for doc_id DocId(42) not found in HNSW index"
-    );
-
-    let err_disc = HnswDeletionError::DisconnectedComponent(DocId::new(42));
-    assert_eq!(
-        err_disc.to_string(),
-        "Graph repair resulted in disconnected component for node DocId(42)"
-    );
-
-    let err_verif = HnswDeletionError::VerificationFailed {
-        remaining_pointers: 5,
-    };
-    assert_eq!(
-        err_verif.to_string(),
-        "Verification failed: 5 remaining ghost pointers found"
-    );
-
-    let contextra_err: ContextraError = err_node.into();
-    assert!(matches!(
-        contextra_err,
-        ContextraError::GraphRepairFailed(_)
-    ));
-}
-
-#[test]
 /// Prüft die aktuelle Breite von `DocIdWidth`.
 fn test_doc_id_width_current() {
     assert_eq!(DocIdWidth::current(), DocIdWidth::Bit64);

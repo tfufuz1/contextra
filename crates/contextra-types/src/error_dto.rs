@@ -337,11 +337,6 @@ impl From<&ContextraError> for ContextraErrorDto {
                 message: msg.to_string(),
                 details: None,
             },
-            ContextraError::GraphRepairFailed(err) => Self {
-                kind: "GraphRepairFailed".to_string(),
-                message: err.to_string(),
-                details: None,
-            },
             ContextraError::WalTruncationDetected(detail) => Self {
                 kind: "WalTruncationDetected".to_string(),
                 message: err.to_string(),
@@ -636,12 +631,6 @@ mod tests {
                 "DurabilityConfig",
             ),
             (ContextraError::Plugin("plugin error".into()), "Plugin"),
-            (
-                ContextraError::from(crate::error::HnswDeletionError::NodeNotFound(
-                    crate::DocId::new(1),
-                )),
-                "GraphRepairFailed",
-            ),
             (
                 ContextraError::wal_truncation_detected([0x11; 32], [0x22; 32]),
                 "WalTruncationDetected",
