@@ -688,6 +688,9 @@ fn fehler_vor_dem_gate_fuehrt_nie_weiter() {
     ] {
         assert!(!failed(false).can_transition_to(&nach));
     }
+    // Einziger Rückweg: das Gate nachholen (`B-106`).
+    assert!(failed(false).can_transition_to(&ErasureState::Gating));
+    assert!(!failed(true).can_transition_to(&ErasureState::Gating));
     assert!(ErasureState::Purging.can_transition_to(&failed(true)));
     assert!(!ErasureState::Purging.can_transition_to(&failed(false)));
 }
@@ -772,5 +775,48 @@ fn erase_stage_json_form_ist_stabil() {
         let json = serde_json::to_string(&stufe).unwrap();
         assert_eq!(json, format!("\"{name}\""));
         assert_eq!(serde_json::from_str::<S>(&json).unwrap(), stufe);
+    }
+}
+
+/// `B-106`: Kein nicht abgeschlossener Zustand ist eine Sackgasse, jeder hat einen Weg nach
+/// `Completed`. Die `Failed`-Kandidaten kommen über serde, also auch in der Form alter Journale.
+#[test]
+fn b106_jeder_offene_zustand_hat_einen_weg_nach_completed() {
+    let mut states = vec![
+        ErasureState::Requested,
+        ErasureState::Planned,
+        ErasureState::Gating,
+        ErasureState::Gated,
+        ErasureState::KeysDestroying,
+        ErasureState::Purging,
+        ErasureState::Verifying,
+        ErasureState::Sealed,
+        ErasureState::Completed,
+        ErasureState::Quarantined {
+            layer: "store".to_string(),
+        },
+    ];
+    for json in [
+        r#"{"Failed":{"layer":null,"attempt":1}}"#,
+        r#"{"Failed":{"layer":null,"attempt":1,"gated":true}}"#,
+    ] {
+        states.push(serde_json::from_str(json).unwrap());
+    }
+
+    for start in &states {
+        let mut erreicht = vec![start.clone()];
+        let mut i = 0;
+        while let Some(von) = erreicht.get(i).cloned() {
+            i += 1;
+            for nach in states.iter().filter(|n| von.can_transition_to(n)) {
+                if !erreicht.contains(nach) {
+                    erreicht.push(nach.clone());
+                }
+            }
+        }
+        assert!(
+            erreicht.contains(&ErasureState::Completed),
+            "Sackgasse: {start:?}"
+        );
     }
 }

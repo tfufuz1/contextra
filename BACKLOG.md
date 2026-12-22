@@ -77,7 +77,7 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 | `DR1-08`, `DR1-09` (`B-300`, `B-301`) | crypto | wartet auf zwei Entscheidungen (`B-305`) | `DR1-07` |
 | `DR1-11` (`B-553`), `B-545`, `B-550`, `B-551`, `B-552` | store | startbar | — |
 | `DR1-12` bis `DR1-18` | store | offen, in dieser Reihenfolge | `DR1-07` bis `DR1-11`; `DR1-18` zusätzlich `DR2-12`, `DR2-13` |
-| Löschkette L-01 bis L-14 | engine, store, contextra, cli, mcp | erledigt und geprüft (2026-12-22); Code im Sammel-Commit `188407eac`, Korrekturen und Doku im Folge-Commit; Ergebnisse je Crate unter „Löschkette“, „Löschkern“, „Löschen und Nachweis“, „Löschbefehle“, „Löschwerkzeuge“; Reste `B-106`, `B-554`, `B-555`, `B-558`, `B-723` bis `B-725` | — |
+| Löschkette L-01 bis L-14 | engine, store, contextra, cli, mcp | erledigt und geprüft (2026-12-22); Code im Sammel-Commit `188407eac`, Korrekturen und Doku im Folge-Commit; Ergebnisse je Crate unter „Löschkette“, „Löschkern“, „Löschen und Nachweis“, „Löschbefehle“, „Löschwerkzeuge“; Reste (`B-106` erledigt, Folge `B-559`, `B-726`) `B-554`, `B-555`, `B-558`, `B-723` bis `B-725` | — |
 | `DR2-07` → `DR2-06` | engine → vector | offen | `DR2-05`, `B-545`; umgekehrte Reihenfolge verliert Vektoren |
 | `DR2-08` → `DR2-10` | engine | offen, `panic_handler` im L1-Pool zuerst | — |
 | `DR2-12`, `DR2-13` | vector, text, engine | offen | `DR2-09` |

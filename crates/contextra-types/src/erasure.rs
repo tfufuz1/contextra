@@ -453,12 +453,17 @@ impl ErasureState {
     /// Prüft gemäß Übergangsmatrix (§5), ob der Übergang nach `next` erlaubt ist.
     ///
     /// Reine Funktion ohne I/O.
+    ///
+    /// `Failed { gated: false, .. }` führt nur zurück nach `Gating` (`B-106`): Der Auftrag holt
+    /// das Gate nach und erreicht `Completed` auf dem regulären Weg. Der Rückweg geht nicht nach
+    /// `Planned`, weil dort [`Self::gate_active`] wieder `false` wäre.
     pub fn can_transition_to(&self, next: &ErasureState) -> bool {
         matches!(
             (self, next),
             (Self::Requested, Self::Planned)
                 | (Self::Planned, Self::Gating)
                 | (Self::Gating, Self::Gated)
+                | (Self::Failed { gated: false, .. }, Self::Gating)
                 | (
                     Self::Requested | Self::Planned | Self::Gating,
                     Self::Failed { gated: false, .. }
