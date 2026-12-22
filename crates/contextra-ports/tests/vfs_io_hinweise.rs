@@ -42,9 +42,11 @@ impl Vfs for Minimal {
     }
 }
 
-/// `Vfs`, das die neuen Hinweise zählt (prüft die Weiterleitung über `Arc`).
+/// `Vfs`, das `open_direct` und beide Hinweise überschreibt und zählt. Fehlt eine
+/// Weiterleitung in `Arc`, läuft dort der Trait-Standard und der Zähler bleibt stehen.
 #[derive(Default)]
 struct Zaehler {
+    direct: AtomicUsize,
     dontneed: AtomicUsize,
     random: AtomicUsize,
 }
@@ -73,6 +75,10 @@ impl Vfs for Zaehler {
     }
     fn sync_dir(&self, p: &Path) -> Result<()> {
         Minimal.sync_dir(p)
+    }
+    fn open_direct(&self, _: &Path) -> Result<Box<dyn VfsFile>> {
+        self.direct.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(Datei))
     }
     fn advise_dontneed(&self, _: &dyn VfsFile, _: u64, _: u64) {
         self.dontneed.fetch_add(1, Ordering::SeqCst);
@@ -120,14 +126,14 @@ fn advise_defaults_sind_noop() {
 }
 
 #[test]
-fn arc_leitet_hinweise_an_ueberschreibung_weiter() {
+fn arc_leitet_open_direct_und_hinweise_an_ueberschreibung_weiter() {
     let z = Arc::new(Zaehler::default());
-    z.advise_dontneed(&Datei, 0, 1);
-    z.advise_random(&Datei);
+    let dynamisch: Arc<dyn Vfs> = z.clone();
+    // Vollqualifiziert, damit die Weiterleitung von `Arc` läuft und nicht die Dereferenzierung.
+    assert!(<Arc<dyn Vfs> as Vfs>::open_direct(&dynamisch, Path::new("x")).is_ok());
+    <Arc<dyn Vfs> as Vfs>::advise_dontneed(&dynamisch, &Datei, 0, 1);
+    <Arc<dyn Vfs> as Vfs>::advise_random(&dynamisch, &Datei);
+    assert_eq!(z.direct.load(Ordering::SeqCst), 1);
     assert_eq!(z.dontneed.load(Ordering::SeqCst), 1);
     assert_eq!(z.random.load(Ordering::SeqCst), 1);
-    assert!(matches!(
-        z.open_direct(Path::new("x")),
-        Err(ContextraError::Io(_))
-    ));
 }

@@ -10,25 +10,12 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-150` | P2 | Veraltete SSI-Dokukommentare in `src/storage.rs` (Zeilen 64–105) bereinigen (`TxBuffer`/SSI gestrichen, `D-201`) und `Vfs` um `open_direct` / `fadvise_dontneed` / `fadvise_random` / `RWF_DONTCACHE`-Hinweis erweitern (FB-15: Cargo zuletzt durch `iso.sh`-RAM-Schranke blockiert). | — | `D-196`, `D-201`, `D-207`, `D-208` | Statisch geprüft |
 | `B-151` | P3 | `BootClock` um `boot_uuid() -> Option<[u8; 16]>` erweitern (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` für `boot_epoch`-Persistierung im Superblock). Default + `Arc<T>`-Weiterleitung + Unit-Tests umgesetzt; Cargo-Verifikation offen (`iso.sh` Exit 75). | — | `D-202` | Statisch geprüft |
 | `B-152` | P1 | Synchrone Ports für `Single-Truth-8R`: Teil A und B (`CommitSink`, `CommitHandle`, `KvCursor::advance_stoppable`, `PhysicalEraseOutcome`) angelegt. Offen: Umsetzung im Store (`DR1-16`, `KvCursor` für `BorrowingScan`), Gate gegen `commit_opaque_blocking` in Ring 3 (`DR1-20`), Konformanztest mit verzögertem VFS in `contextra-testkit`. `Vfs9` nicht angelegt (Widerspruch `SPEC.md` ↔ `SPEC-IMPL-8R.md §8.4`). | — | `D-207`, `D-209`, `D-211` | Statisch geprüft |
 | `B-153` | P2 | `StorageEngine` (27 `BoxFuture`-Methoden), `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR`, `FrozenViews` und `FrozenCollectionView` entfernen, sobald kein Aufrufer mehr existiert (`Single-Truth-8R` Phase 3 `C5.4`). | `B-537` | `D-194`, `D-207`, `D-211` | Soll |
 | `B-154` | P4 | Zwei erledigte Kommentarzeilen `AI-TAG … TODO(welle-3)` entfernen: `src/lifecycle.rs:49`, `src/vector_index.rs:25`. | — | — | Statisch geprüft |
 
 ## Spezifikationen
-
-### `B-150`: `Vfs`-I/O-Erweiterungen & SSI-Bereinigung
-
-- **Übergabe (Stand 2026-12-21).** Alle Code-Änderungen (`src/vfs.rs:230,241,245`, Weiterleitung `src/vfs.rs:460-469`, `src/storage.rs:67,102`, `tests/vfs_io_hinweise.rs`) liegen bereits getrackt im Repository. Die `*_tracked`-Methoden und `supports_ssi_tracking` bleiben bis `B-153`.
-- **Offen für den Nachfolger:** (1) Roten Test zeigen (`open_direct`-Default kurz auskommentieren, `tools/cc/iso.sh cargo test -p contextra-ports --locked --test vfs_io_hinweise`, zurücksetzen). (2) `cargo test -p contextra-ports --locked`, `cargo test -p contextra-arch-tests --locked`, beide Clippy-Läufe. (3) Bei grün diesen Eintrag samt Tabellenzeile entfernen. **Blocker:** `tools/cc/iso.sh` verweigerte jeden Cargo-Lauf mit Exit 75 (`nur 1075–1093 MiB verfügbar (< 2500)`).
-- **Nicht in `B-150`:** Implementierung der Methoden in `contextra-store` (eigener Auftrag).
-
-- **Zieldateien:** `src/vfs.rs` (bzw. `Vfs`-Trait), `src/storage.rs`.
-- **Umsetzung:**
-  1. `Vfs` erhält optionale Standard-Methoden `open_direct(&self, path: &Path) -> Result<Box<dyn VfsFile>>` (Default: `Unsupported` / Fallback-Signal) sowie `advise_dontneed(&self, file: &dyn VfsFile, offset: u64, len: u64)` und `advise_random(&self, file: &dyn VfsFile)` (No-Op im Test-VFS).
-  2. Alle Verweise auf `TxBuffer`, `ReadSet` und Write-Skew-SSI in `src/storage.rs` entfernen.
-- **Nicht tun:** Kein `tokio` in `contextra-ports` aufnehmen (`INV-LAYER-2`).
 
 ### `B-152`: Synchrone Ports des Zielkerns (`SPEC` §5.9 ist verbindlich)
 
