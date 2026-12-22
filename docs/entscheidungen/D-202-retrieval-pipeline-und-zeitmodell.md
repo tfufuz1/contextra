@@ -25,7 +25,7 @@ Zudem existiert im laufenden Arbeitsbaum bereits ein leichtgewichtiger `_ctx.rel
    - **Kommerzielle Embedding-Lizenz-Policy (`D-208` §5.1):** Keine CC-BY-NC-Modelle (insbesondere `jina-embeddings-v3`/`v5`) in Defaults/Presets; Referenzmatrix ausschließlich MIT/Apache-2.0 (`multilingual-e5-small`/`nomic-embed-text-v2` auf R0, `Qwen3-Embedding-0.6B`/`BGE-M3` auf R2/R1); Voll-PLAID im Edge-RAM verworfen. Offline-Evaluation (`EXP-6`, `B-1069`): GermanQuAD (2.044 Queries), MIRACL-de, GerDaLIR, BEIR + 200 Abstention-Queries (`ΔnDCG@10 ≥ +0,03`, `ECE ≤ 0,05`, `AUROC ≥ 0,80`).
 4. **Monotones Zeitmodell & korrigiertes `StepFloor`:**
    - Der Superblock hält `(boot_epoch: u64, last_kernel_boot_uuid: [u8; 16])` und erhöht `boot_epoch` bei jeder neuen Kernel-UUID.
-   - Beobachtungen speichern `{boot_epoch, boottime_ns, wall_ns: Option<i64>}` auf Basis von `CLOCK_BOOTTIME` (läuft über Suspend/Standby weiter); auch `T_habit = 60 s` nutzt `boottime_ns`.
+   - Beobachtungen speichern `{boot_epoch, mono_ns, wall_ns: Option<i64>}` auf Basis von `CLOCK_BOOTTIME` (läuft über Suspend/Standby weiter); auch `T_habit = 60 s` nutzt `boottime_ns`.
    - `StepFloor` koppelt den 0,5-Boden zwingend an `access_count >= 50`: `max(0.5, 0.5^(elapsed / h_proc))` bei `access_count >= 50`, sonst `0.5^(elapsed / h_proc)`.
 5. **Kaltstart-Integrität:**
    - Jede Index-Datei trägt im Kopf ihre `covered_seq` und einen 128-Bit-`analyzer_fingerprint` (BLAKE3 über Sprache, Normalisierung, Lexikon-Version; bei Vektoren über Modell und Distanz). Bei Abweichung wird die Schicht neu gebaut, der Store öffnet trotzdem.

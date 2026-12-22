@@ -10,17 +10,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-47a` | P3 | `Observation`, `Origin`, `SourceKind`, `Trust`, `ClockKind` anlegen. `Origin` ist Pflicht im Konstruktor, kein `Default`; `mono_ns <= i64::MAX` geprüft. Konstanten für die `_ctx.`-Felder (inkl. `_ctx.record_kind`) hier und nirgends sonst. `MemoryType` ja, `DecayFunction` nein. Compile-Fail-Test. | — | `D-188`, `D-189` | Soll |
-| `B-102` | P2 | Rest: (1) Fusionsgewichte (E2), erst Recall messen. (2) `MemoryLink` samt Feld `ContextChunk::links` und `LinkRelation` prüfen und entfernen: Kein Crate liest das Feld, aber `contextra-text/src/inverted/tests/search_tests.rs` setzt `links: Vec::new()`; beides muss in einem Commit fallen. Gespeicherte JSON-Formen mit `links` müssen lesbar bleiben. | Recall-Messung; (2) Fenster ohne parallele Arbeit an `text` (`B-408`) | `D-202`, `D-179` | Statisch geprüft |
+| `B-102` | P2 | Rest: (1) Fusionsgewichte (E2), erst Recall messen. (2) `MemoryLink` samt Feld `ContextChunk::links` und `LinkRelation` prüfen und entfernen: Kein Crate liest das Feld, aber `contextra-text/src/inverted/tests/search_tests.rs` setzt `links: Vec::new()`; beides muss in einem Commit fallen. Gespeicherte JSON-Formen mit `links` müssen lesbar bleiben. | Recall-Messung; (2) Fenster ohne parallele Arbeit an `text` | `D-202`, `D-179` | Statisch geprüft |
 | `B-103` | P2 | Rest der Store-Kern-Typen: `SegmentId`, `SourceId`, `ByteLen`, `Lsn` erst mit benanntem Aufrufer anlegen; `ExpectedVersion`/`EraseStage` in `contextra-engine` durch die Typen hier ersetzen (`B-105`). | `B-105` | `D-207`, `D-209`, `D-211` | Soll |
 | `B-105` | P2 | Engine übernimmt `contextra_types::{EraseStage, ExpectedVersion}` und streicht die eigenen: `erasure/mod.rs` (`EraseStage`, JSON bleibt gleich; `match` braucht `CryptoErased`), `commit/mod.rs` (`ExpectedVersion::Exactly(u64)` wird `Exactly(KeyVersion)`, `0` an der Eingabe als `InvalidInput` ablehnen). | — | `D-101`, `D-201` | Statisch geprüft |
 
 ## Spezifikationen
-
-### `B-47a`: `Origin`, `Observation` & `_ctx.*`-Konstanten
-
-- **Umsetzung:** `Origin` (`SourceKind`, `source_id`, `clock_id`, `ClockKind`, `boot_epoch`, `boottime_ns`, `wall_ns`, `Trust`, `confidence`) ohne `Default`; `confidence`/`importance` auf Endlichkeit + `[0.0, 1.0]` prüfen (fail-closed, nie still klemmen); `pinned` nur mit `Trust::{HumanProvided, System}`.
-- **Tests:** `trybuild` Compile-Fail-Test, dass `Observation` ohne `Origin` nicht konstruierbar ist.
 
 ### `B-103`: Store-Kern-Typen
 
@@ -37,6 +31,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - Neue `ContextraError`-Varianten nur am Ende anhängen, `size_of <= 24` Byte (`R-6`). Jede braucht eine Zeile in `src/fehler_tabelle.rs` (sonst übersetzt der Test nicht); Tests unter `tests/` können Vollständigkeit wegen `#[non_exhaustive]` nicht erzwingen.
 - `DR1-03`: `Panic` (nur Kategorie, nie Panic-Text), `ReadOnlyFilesystem`, `ColdReloadRequiresDirectIo`; `DegradedCause`, `EraseStage`, `DekId`, `KeyVersion`, `ExpectedVersion`, Scrub-/Platz-Konstanten. `ErrorClass::Internal` bildet `Panic` auf `CTX_ERR_INTERNAL` ab: die FFI-Grenze (`DR2-20`) muss die Variante selbst auf `CTX_ERR_PANIC` abbilden.
 - `ProvenanceRecord` beschreibt Suchsignale, nicht die Herkunft einer Beobachtung (`Origin`).
+- `B-47a` erledigt: `Origin`/`Observation` entstehen nur über `try_from` aus `OriginParts`/`ObservationParts` (`src/types/observation.rs`), gelesen wird über `Deref`. Alle `_ctx.`-Namen stehen in `src/metadata.rs`. `Observation` hat kein `importance` (`D-188`). Kein Serde auf `Origin`/`Observation`, solange kein Aufrufer sie überträgt.
 - `MemoryType` und `DecayFunction` existieren bereits in `src/types/importance.rs`.
 
 ## Erledigt (types-Prüfung)

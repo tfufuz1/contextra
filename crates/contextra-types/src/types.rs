@@ -7,6 +7,7 @@
 //! - `budget`: Token- und Ressourcen-Budgetierung für Inferenz und Abfrageverarbeitung.
 //! - `filter`: Strukturierte Metadaten-Filterausdrücke mit logischen Operatoren.
 //! - `importance`: Relevanzbewertung und zeitlicher Verfall (Decay) von Erinnerungen.
+//! - `observation`: Herkunft, Zeit und Vertrauen von Beobachtungen.
 //! - `saos`: Einheitliche 4-Signal-Suchabfragestrukturen (Semantik, lexikalischer Text, Graph, Recency).
 
 // ANCHOR[contextra-types:TYPES-BUDGET]
@@ -26,6 +27,8 @@ pub mod filter;
 // ANCHOR[contextra-types:MOD-IMPORTANCE]
 pub mod importance;
 // ANCHOR[contextra-types:TYPES-SAOS]
+/// Herkunft, Zeit und Vertrauen von Beobachtungen (`D-188`).
+pub mod observation;
 /// Unified 4-signal search query and context types.
 // ANCHOR[contextra-types:MOD-SAOS]
 pub mod saos;
@@ -34,4 +37,5 @@ pub use budget::*;
 pub use domain::*;
 pub use filter::*;
 pub use importance::*;
+pub use observation::*;
 pub use saos::*;

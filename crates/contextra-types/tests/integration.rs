@@ -28,6 +28,8 @@ mod invariants_b17_b19_suite;
 mod model_fingerprint_and_schema_suite;
 #[path = "newtype_invariants_suite.rs"]
 mod newtype_invariants_suite;
+#[path = "observation_suite.rs"]
+mod observation_suite;
 #[path = "pub_fn_budget_suite.rs"]
 mod pub_fn_budget_suite;
 #[path = "serde_roundtrips_suite.rs"]
