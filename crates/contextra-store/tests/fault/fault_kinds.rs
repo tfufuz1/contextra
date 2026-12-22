@@ -16,7 +16,7 @@ use contextra_ports::{
     BoxFuture, CatalogColId, CommitOutcome, CommitRequest, ErasureId, ErasureKernel,
     RequestContext, StagedOp, StorageEngine,
 };
-use contextra_ports::Vfs;
+use contextra_ports::{Vfs, VfsOpenOptions};
 use contextra_store::wal::{Action, Latch, TxMatch};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_testkit::crash_vfs::{CrashPolicy, ErrKind};
@@ -524,6 +524,55 @@ async fn fehlschlag_vor_dem_gate_laesst_sich_abschliessen() {
         .expect("nach Neustart abschließen");
     drop(s);
     disk.open(disk.cfg()).await;
+}
+
+/// Beendete Aufträge dürfen das Journal nicht unbegrenzt wachsen lassen.
+#[tokio::test]
+async fn loeschjournal_bleibt_nach_vielen_auftraegen_beschraenkt() {
+    let disk = Disk::new();
+    let s = disk.open(disk.cfg()).await;
+    for n in 0u16..2_000 {
+        let mut id = [0u8; 16];
+        id[..2].copy_from_slice(&n.to_le_bytes());
+        let id = ErasureId(id);
+        let target = EraseTarget::Document {
+            tenant: TenantId::SYSTEM,
+            collection: "z1".to_string(),
+            key: format!("doc{n}"),
+        };
+        let scope = ResolvedScope::new(
+            id,
+            TargetKind::Document,
+            &target,
+            KeyScope::new(vec![(
+                KeyPattern::Exact(n.to_le_bytes().to_vec()),
+                Verdict::In,
+            )])
+            .expect("scope"),
+            vec![],
+            0,
+        );
+        let req = EraseRequest {
+            id,
+            target,
+            reason: ErasureReason::UserRequest,
+            policy: ErasurePolicy::default(),
+        };
+        s.erasure_kernel()
+            .accept(&req, &scope)
+            .await
+            .expect("accept");
+        finish_erasure(&s, id, &scope).await.expect("erase");
+    }
+    let journal = disk.dir().join("erasure").join("journal.log");
+    let len = disk
+        .vfs
+        .inner
+        .open(&journal, &VfsOpenOptions::read_only())
+        .expect("open")
+        .len()
+        .expect("len");
+    assert!(len <= 128 * 1024, "Journal hat {len} Bytes");
 }
 
 /// Dokument-Erase des Kanarienwerts.

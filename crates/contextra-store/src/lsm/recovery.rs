@@ -418,7 +418,6 @@ impl LsmStorage {
             as Arc<dyn contextra_ports::MetricsSink>));
 
         let erasure_cfg = crate::erasure::StoreErasureConfig::for_data_dir(&config.path);
-        let key_source = crate::key_source::OsKeyMaterialSource;
         let (erasure_kernel, mut erasure_boot_report, erasure_temp_paths) =
             crate::erasure::StoreErasureKernel::open_early(
                 erasure_cfg,
@@ -426,7 +425,6 @@ impl LsmStorage {
                 store_io.clone(),
                 Arc::clone(&health),
                 Arc::clone(&clock_lock),
-                &key_source,
             )
             .await
             .map_err(|e| {

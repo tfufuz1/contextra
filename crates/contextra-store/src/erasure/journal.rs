@@ -1535,8 +1535,8 @@ impl Journal {
 
     /// Führt eine atomare Journal-Verdichtung (Rollover) durch (§5.5).
     ///
-    /// Schreibt `journal.new` mit allen Records der offenen Aufträge und nur `Summary`
-    /// für abgeschlossene Aufträge, ruft `sync_all`, benennt atomar in `journal.log` um
+    /// Schreibt `journal.new` mit den übergebenen Records, ruft `sync_all`, benennt atomar in
+    /// `journal.log` um
     /// und synchronisiert das Verzeichnis.
     pub async fn compact(&mut self, records: &[JournalRecord]) -> Result<(), ErasureError> {
         if self.is_poisoned() {

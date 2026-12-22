@@ -28,7 +28,6 @@ use crate::erasure::purge_lsm::{
     build_filter, collect_temp_file_paths, erase_compact_tick, erase_wal_cut, purge_memtables,
     KernelStoreScanner, StoreDeps, StorePrivilegedReader,
 };
-use crate::key_source::KeyMaterialSource;
 use contextra_ports::erasure::{
     AcceptReceipt, DocScope, EraseRequest, ErasureKernel, GateReceipt, JobView, PrivilegedRead,
     PurgeCx, PurgeOutcome, ResolvedScope, SealReceipt,
@@ -249,7 +248,6 @@ impl Job {
 pub(crate) struct KernelState {
     pub jobs: BTreeMap<ErasureId, Job>,
     pub completed_summaries: BTreeMap<ErasureId, ErasureStatus>,
-    pub summary_records: Vec<JournalRecord>,
     pub journal: Journal,
 }
 
@@ -295,7 +293,6 @@ pub struct StoreErasureKernel {
     open_views_cache: Arc<parking_lot::RwLock<Vec<JobView>>>,
     sealed_flags_cache: Arc<parking_lot::RwLock<BTreeMap<ErasureId, Arc<AtomicBool>>>>,
     global_collapse: Arc<parking_lot::RwLock<Arc<CollapseMap>>>,
-    erasure_log_key: [u8; 32],
     /// Monotone Zeit der letzten Sichtung je Quarantäne-Datei; das Alter selbst liegt
     /// dauerhaft in [`quarantine::LEDGER_FILE`].
     quarantine_first_seen: parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
@@ -403,7 +400,6 @@ impl StoreErasureKernel {
         io: crate::io_seam::StoreIo,
         health: Arc<crate::lsm::health::HealthState>,
         clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
-        key_source: &dyn KeyMaterialSource,
     ) -> Result<(Self, BootReport, Vec<PathBuf>), ErasureError> {
         // Alt-Verzeichnis-Kompatibilität (SPEC §5.5): altes ledger.log protokollieren und ignorieren.
         let legacy_ledger = cfg.dir.join("ledger.log");
@@ -413,15 +409,6 @@ impl StoreErasureKernel {
                 "ignoring legacy erasure ledger.log (D-34 Rev. 6 / SPEC §5.5)"
             );
         }
-
-        // Schlüsselmaterial für Summary-HMACs ableiten — niemals aus Konstanten.
-        let mut prk = [0u8; 32];
-        key_source
-            .fill_key_bytes(&mut prk)
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
-        let mut erasure_log_key = [0u8; 32];
-        contextra_crypto::hkdf_expand(&prk, b"ctx-erasure-log-v1", &mut erasure_log_key)
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
 
         let pending = Arc::new(
             PendingDelete::open(
@@ -445,10 +432,9 @@ impl StoreErasureKernel {
 
         // Zustandsautomat aus den gelesenen Journal-Records rekonstruieren (§5.4.3)
         let mut jobs: BTreeMap<ErasureId, Job> = BTreeMap::new();
-        let mut summary_records = Vec::new();
         let mut invalid_state_history = false;
         for rec in &j_open.records {
-            if Self::apply_record_to_jobs(&mut jobs, &mut summary_records, rec).is_err() {
+            if Self::apply_record_to_jobs(&mut jobs, rec).is_err() {
                 invalid_state_history = true;
                 break;
             }
@@ -466,7 +452,6 @@ impl StoreErasureKernel {
             let ks = KernelState {
                 jobs: BTreeMap::new(),
                 completed_summaries: BTreeMap::new(),
-                summary_records: Vec::new(),
                 journal: j_open.journal,
             };
             let kernel = Self {
@@ -484,7 +469,6 @@ impl StoreErasureKernel {
                 open_views_cache: Arc::new(parking_lot::RwLock::new(Vec::new())),
                 sealed_flags_cache: Arc::new(parking_lot::RwLock::new(BTreeMap::new())),
                 global_collapse: Arc::new(parking_lot::RwLock::new(Arc::new(CollapseMap::new()))),
-                erasure_log_key,
                 quarantine_first_seen: parking_lot::Mutex::new(BTreeMap::new()),
             };
             let report = BootReport {
@@ -517,7 +501,6 @@ impl StoreErasureKernel {
         let ks = KernelState {
             jobs,
             completed_summaries: BTreeMap::new(),
-            summary_records,
             journal: j_open.journal,
         };
         let collapse_arc = ks.rebuild_collapse_map();
@@ -551,7 +534,6 @@ impl StoreErasureKernel {
             open_views_cache: Arc::new(parking_lot::RwLock::new(open_views)),
             sealed_flags_cache: Arc::new(parking_lot::RwLock::new(sealed_flags)),
             global_collapse: Arc::new(parking_lot::RwLock::new(collapse_arc)),
-            erasure_log_key,
             quarantine_first_seen: parking_lot::Mutex::new(BTreeMap::new()),
         };
 
@@ -592,7 +574,6 @@ impl StoreErasureKernel {
 
     fn apply_record_to_jobs(
         jobs: &mut BTreeMap<ErasureId, Job>,
-        summary_records: &mut Vec<JournalRecord>,
         rec: &JournalRecord,
     ) -> Result<(), ErasureError> {
         match rec {
@@ -833,9 +814,8 @@ impl StoreErasureKernel {
                     return Err(ErasureError::InvalidTransition);
                 }
             }
-            JournalRecord::Summary { .. } => {
-                summary_records.push(rec.clone());
-            }
+            // Ältere Journale: ohne Auftragsbezug, die nächste Verdichtung verwirft den Satz.
+            JournalRecord::Summary { .. } => {}
         }
         Ok(())
     }
@@ -1672,7 +1652,7 @@ impl ErasureKernel for StoreErasureKernel {
             let should_compact = ks.journal.offset() > JOURNAL_COMPACT_SIZE_THRESHOLD
                 || ks.journal.completed_since_compact() > JOURNAL_COMPACT_COMPLETED_THRESHOLD;
             if should_compact {
-                if let Err(e) = self.compact_journal(&mut ks, Some(id), now).await {
+                if let Err(e) = self.compact_journal(&mut ks, Some(id)).await {
                     tracing::warn!(error = %e, "erasure journal compaction failed");
                 }
             }
@@ -1853,40 +1833,23 @@ pub struct CompletedErasure {
 }
 
 impl StoreErasureKernel {
-    /// Ersetzt beendete Aufträge außer `keep` durch `Summary`-Sätze (nur MACs) und schreibt das
-    /// Journal neu. Der Speicherstand ändert sich erst, wenn das neue Journal dauerhaft ist.
+    /// Schreibt das Journal ohne die beendeten Aufträge (außer `keep`) neu. Der Speicherstand
+    /// ändert sich erst, wenn das neue Journal dauerhaft ist.
     async fn compact_journal(
         &self,
         ks: &mut KernelState,
         keep: Option<ErasureId>,
-        now: u64,
     ) -> Result<(), ErasureError> {
         let mut compact_records = Vec::new();
         let mut done = Vec::new();
-        let mut summaries = ks.summary_records.clone();
         for (jid, j) in &ks.jobs {
             if j.state.is_terminal() && Some(*jid) != keep {
-                let mac = |bytes: &[u8]| {
-                    contextra_crypto::ledger_mac(&self.erasure_log_key, bytes)
-                        .map_err(|e| ErasureError::Io(e.to_string()))
-                };
-                let g = u8::from(j.guarantee_reached.gated)
-                    | (u8::from(j.guarantee_reached.purged) << 1)
-                    | (u8::from(j.guarantee_reached.crypto_erased) << 2);
-                summaries.push(JournalRecord::Summary {
-                    id_hmac: mac(&jid.0)?,
-                    plan_hmac: mac(&j.plan.plan_hash)?,
-                    guarantee: g,
-                    completed_at: now,
-                });
                 done.push((*jid, j.to_status()));
             } else {
                 compact_records.extend(j.raw_records.iter().cloned());
             }
         }
-        compact_records.extend(summaries.iter().cloned());
         ks.journal.compact(&compact_records).await?;
-        ks.summary_records = summaries;
         for (jid, status) in done {
             ks.jobs.remove(&jid);
             ks.completed_summaries.insert(jid, status);
@@ -1911,7 +1874,7 @@ impl StoreErasureKernel {
     }
 
     /// Entfernt die Pläne aller beendeten Aufträge aus dem Journal. Danach stehen deren
-    /// Dokumentschlüssel dort nicht mehr im Klartext, nur ein MAC der Auftrags-ID.
+    /// Dokumentschlüssel dort nicht mehr.
     ///
     /// # Fehler
     /// Journal- und I/O-Fehler; die Pläne bleiben dann bis zum nächsten Aufruf stehen.
@@ -1924,8 +1887,7 @@ impl StoreErasureKernel {
             if !ks.jobs.values().any(|j| j.state.is_terminal()) {
                 return Ok(());
             }
-            let now = self.clock.read().now_unix_nanos();
-            self.compact_journal(&mut ks, None, now).await?;
+            self.compact_journal(&mut ks, None).await?;
             self.refresh_caches(&ks);
             Ok(())
         })
@@ -2347,6 +2309,7 @@ mod quarantine_restart_tests {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod unfinished_tests {
+    use crate::erasure::journal::{Journal, JournalRecord};
     use contextra_ports::erasure::{
         EraseRequest, EraseTarget, KeyPattern, KeyScope, ResolvedScope, Verdict,
     };
@@ -2401,6 +2364,47 @@ mod unfinished_tests {
         let kernel = storage.erasure_kernel();
         assert_eq!(kernel.status(id).unwrap().state, ErasureState::Verifying);
         kernel.begin_purge(id).await.unwrap();
+        storage.close().await.unwrap();
+    }
+
+    /// Ältere Journale tragen je beendetem Auftrag einen `Summary`-Satz. Sie müssen weiter
+    /// öffnen, ohne den Kern fail-closed zu schalten.
+    #[tokio::test]
+    async fn altes_journal_mit_summary_saetzen_oeffnet() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        };
+        LsmStorage::open(cfg.clone())
+            .await
+            .unwrap()
+            .close()
+            .await
+            .unwrap();
+        let mut journal = Journal::open(
+            cfg.env.io.clone(),
+            dir.path().join("erasure"),
+            64 * 1024,
+            16 * 1024 * 1024,
+        )
+        .await
+        .unwrap()
+        .journal;
+        journal
+            .compact(&[JournalRecord::Summary {
+                id_hmac: [1; 32],
+                plan_hmac: [2; 32],
+                guarantee: 3,
+                completed_at: 4,
+            }])
+            .await
+            .unwrap();
+        drop(journal);
+
+        let storage = LsmStorage::open(cfg).await.unwrap();
+        let (req, plan) = auftrag();
+        storage.erasure_kernel().accept(&req, &plan).await.unwrap();
         storage.close().await.unwrap();
     }
 
