@@ -39,13 +39,15 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-215`](entscheidungen/D-215-recovery-slot-und-schluesseltresor.md) | `keys.hdr` v2 (256 B) mit asymmetrischem Recovery-Slot; dauerhafte Geheimnisse in `vault::LockedRegion`, Kante `crypto` → `sys` |
 | [`D-216`](entscheidungen/D-216-signaturschluessel-loeschnachweis.md) | Signaturschlüssel des `DeletionProof` v4: eigener Seed je Store in `subjects.kdb`; Prüfer verlangt erwarteten Schlüssel und `store_id` |
 | [`D-217`](entscheidungen/D-217-vfs-statt-vfs9.md) | Kein `Vfs9` unter `Single-Truth-8R`: `Vfs` wird erweitert, `Vfs9` bleibt Teil des Fallbacks Format 9S |
+| [`D-219`](entscheidungen/D-219-quellverweis-nach-purged.md) | `Purged` mit `Keep` ersetzt den Quellschlüssel in behaltenen Ableitungen durch deren eigene Quellen; alte Fassungen werden mitgelöscht |
 | [`D-220`](entscheidungen/D-220-pdf-objektstroeme.md) | PDF-Objektströme: Einträge im Ladefilter begrenzen; harte Speichergrenze nur im getrennten Prozess (nicht gebaut) |
 | [`D-221`](entscheidungen/D-221-subjects-kdb-zweistufig.md) | `subjects.kdb` wächst zweistufig (Wurzel mit Blatt-KEKs, Blattdateien) statt über Hash-Shards; rund 519.000 Einträge |
+| [`D-222`](entscheidungen/D-222-loeschkette-vertrag.md) | Vertrag der Löschkette: `Purged` umfasst Katalog und Dateiinventar, Ausnahmen stehen im Beleg, feste Reihenfolge mit Schlüsselwiderruf |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-222; D-218 und D-219 sind reserviert.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-223; D-218 ist reserviert.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.
