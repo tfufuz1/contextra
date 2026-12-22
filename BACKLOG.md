@@ -73,7 +73,7 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 | Paket | Crate | Stand | Voraussetzung |
 | --- | --- | --- | --- |
 | `DR1-03`/`04`, `DR1-05`/`06`, `DR2-03`/`04`, `DR2-16`, `DR2-17` | types, ports, sys, simd, infer-http, ingest | erledigt, Reste im jeweiligen Backlog | — |
-| `DR1-07` (`B-303`) | crypto | startbar | — |
+| `DR1-07` (`B-303`) | crypto | erledigt (`b76f90681`), Aufrufer im store folgen mit `DR1-10`/`DR1-14` | — |
 | `DR1-08`, `DR1-09` (`B-300`, `B-301`) | crypto | offen; Vorgaben in `D-215` und `D-216` | `DR1-07` |
 | `DR1-11` (`B-553`), `B-545`, `B-550`, `B-551`, `B-552` | store | startbar | — |
 | `DR1-12` bis `DR1-18` | store | offen, in dieser Reihenfolge | `DR1-07` bis `DR1-11`; `DR1-18` zusätzlich `DR2-12`, `DR2-13` |
