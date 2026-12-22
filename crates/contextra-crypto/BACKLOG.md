@@ -15,6 +15,25 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-302` | P2 | Krypto-Härtung, Rest: TPM2 Signed PCR Policy (`systemd-pcrlock`, als weiterer Slot in `keys.hdr`, `D-215`) und RFC-9180-HPKE-Export/Import. | `B-300` | `D-203`, `D-211`, `D-215` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
 | `B-307` | P2 | Blattdateien `keys/subjects-{nr:04x}.kdb` nach `D-221`: `LeafKek` in der Wurzel, Füllen der Reihe nach, Widerruf schreibt höchstens ein Blatt und die Wurzel, Verzeichnis ohne Schlüsselmaterial. Absturztests laut Abnahme der Entscheidung. Muss vor dem Anschluss an den Store stehen, sonst endet ein Store bei 512 Schlüsseln. | `B-300` | `D-221` | Soll |
+| `B-308` | P3 | Sammelanlage von DEKs (`ensure_keys`) für den Ingest: Einzeln kostet ein neuer DEK im Blatt vier `fdatasync` und zwei neu geschriebene Tabellen. | `B-307` | `D-221` | Statisch geprüft |
+| `B-309` | P3 | `ledger_mac` (`src/crypto.rs:43`) hat außer Unit-Test und Benchmark keinen Aufrufer mehr. Entweder für die Auditkette aus `B-301` nutzen oder samt Reexport, Test und Benchmark entfernen. | `B-301` (Auditkette) | — | Statisch geprüft |
+
+## Stand und Lücken `B-300`, `B-301`, `B-307` (2026-12-22)
+
+**Stand:** Code und Tests liegen ungetrackt im Arbeitsbaum (`src/{kdb,keys_v2,leaves,subject_keys,deletion_proof}.rs`, `tests/{subject_keys,subject_keys_leaves,deletion_proof}.rs`), nicht eingebunden, nie übersetzt. Einbindung, Läufe und Rot-Proben warten auf das Prüf-Token.
+
+Noch nicht geschrieben, obwohl die Aufgabe es nennt:
+
+- `B-300`: `ScopeKeyring` (`5eb77c97d`).
+- `B-301`: PII-freie HMAC-/Ed25519-Auditkette (`b44620591`).
+
+Lücken im Entwurf (alle statisch geprüft):
+
+- **Dokument-DEK:** Der Eintrag trägt nur eine `id_hash`, die des Dokuments, und keinen Bezug zu den Subjekten. `revoke(Subject, …)` lässt ihn stehen. Der Store muss die betroffenen Dokumente kennen und `revoke(Document, …)` selbst aufrufen, sonst bleiben Mehr-Subjekt-Dokumente nach der Löschung lesbar.
+- **`HOLD_PROTECTED`** (Eintragsflag `0x02`): Weder `SPEC-IMPL-DR1 §6.2` noch eine Entscheidung legt die Bedeutung fest. Der Entwurf setzt es an jedem `Hold`-DEK und wertet es nirgends aus; `revoke(Hold, …)` wird nicht verhindert. Vor dem Einfrieren des Formats festlegen oder das Bit streichen.
+- **`D-215`** nennt für die Ausgabe des Recovery-Geheimnisses `SecretString`. Dessen Inhalt ist außerhalb des Crates nicht lesbar; der Entwurf gibt `RecoverySecret` mit `as_hex()` aus. Text im Commit von `B-300` angleichen.
+- **`SubjectKeyStore::create`** prüft nur, ob `keys.hdr` fehlt, und ersetzt eine vorhandene `subjects.kdb` (nötig nach abgebrochenem Anlegen). Fehlt nur `keys.hdr`, vernichtet der Aufruf alle Schlüssel. Der Store darf ihn nie aufrufen, wenn sein `MANIFEST` schon eine Epoche trägt.
+- **Ohne Test:** Beim Öffnen mit offener Rotation wird `keys.hdr` neu geschrieben, weil ein `rename` vor gescheitertem `sync_dir` nur im Seitencache stehen kann. `CrashVfs` behandelt `write_atomic_private` als unteilbar und kann das nicht nachstellen.
 
 ## Befunde für `store`, `engine` und Doku (`B-304`)
 
