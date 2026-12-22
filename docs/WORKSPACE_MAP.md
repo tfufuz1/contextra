@@ -26,15 +26,11 @@
 | `contextra-cli` | Ring 4 | alpha | ja | `crates/contextra-cli` | `contextra-mcp`, `contextra` | – |
 | `contextra-mcp` | Ring 4 | beta | ja | `crates/contextra-mcp` | `contextra-ports`, `contextra-types`, `contextra` | `test-utils` |
 | `contextra-arch-tests` | Tooling | – | ja | `tests/arch` | – | – |
-| `contextra-bench` | Tooling | alpha | nein | `benchmarks/contextra-bench` | `contextra-engine`, `contextra-store`, `contextra-sys`, `contextra-types`, `contextra-vector` | `external-benchmarks` |
+| `contextra-bench` | Tooling | alpha | nein | `benchmarks/contextra-bench` | `contextra-engine`, `contextra-ports`, `contextra-store`, `contextra-sys`, `contextra-types`, `contextra-vector` | `external-benchmarks` |
 | `contextra-e2e` | Tooling | alpha | nein | `tests/e2e` | – | `acceptance` |
 | `contextra-testkit` | Tooling | beta | ja | `crates/contextra-testkit` | `contextra-ports`, `contextra-types` | `erasure-conformance`, `testkit` (Default: `testkit`, `erasure-conformance`) |
 | `storebench` | Tooling | – | nein | `tools/storebench` | `contextra-sys`, `contextra-text`, `contextra-types`, `contextra` | – |
 
 ## Test-Erreichbarkeit (`autotests = false`)
 
-Folgende Crates setzen `autotests = false` und enthalten Top-Level-Dateien unter `tests/*.rs`, die über kein deklariertes `[[test]]`-Ziel eingebunden werden:
-
-| Crate | Deklarierte `[[test]]`-Ziele | Unkompilierte `tests/*.rs` | Dateien |
-| --- | --- | --- | --- |
-| `contextra-store` | 13 | 1 | `erasure_unfinished.rs` |
+Alle Top-Level-Testdateien unter `tests/*.rs` sind über `[[test]]`-Ziele erreichbar.

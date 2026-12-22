@@ -77,23 +77,21 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 | `DR1-08`, `DR1-09` (`B-300`, `B-301`) | crypto | wartet auf zwei Entscheidungen (`B-305`) | `DR1-07` |
 | `DR1-11` (`B-553`), `B-545`, `B-550`, `B-551`, `B-552` | store | startbar | — |
 | `DR1-12` bis `DR1-18` | store | offen, in dieser Reihenfolge | `DR1-07` bis `DR1-11`; `DR1-18` zusätzlich `DR2-12`, `DR2-13` |
-| Löschkette L-01 bis L-14 | engine, store, contextra, cli, mcp | umgesetzt, Abschlussprüfung läuft, noch nicht committet (Stand 2026-12-22); Ergebnisse je Crate unter „Löschkette“, „Löschkern“, „Löschen und Nachweis“, „Löschbefehle“, „Löschwerkzeuge“; Reste `B-106`, `B-554`, `B-555`, `B-558`, `B-723` bis `B-725`, Doku `B-59` | vor weiterer Arbeit in diesen fünf Crates |
+| Löschkette L-01 bis L-14 | engine, store, contextra, cli, mcp | erledigt und geprüft (2026-12-22); Code im Sammel-Commit `188407eac`, Korrekturen und Doku im Folge-Commit; Ergebnisse je Crate unter „Löschkette“, „Löschkern“, „Löschen und Nachweis“, „Löschbefehle“, „Löschwerkzeuge“; Reste `B-106`, `B-554`, `B-555`, `B-558`, `B-723` bis `B-725` | — |
 | `DR2-07` → `DR2-06` | engine → vector | offen | `DR2-05`, `B-545`; umgekehrte Reihenfolge verliert Vektoren |
 | `DR2-08` → `DR2-10` | engine | offen, `panic_handler` im L1-Pool zuerst | — |
 | `DR2-12`, `DR2-13` | vector, text, engine | offen | `DR2-09` |
 
 ### Reihenfolge der nächsten Sitzungen (Stand 2026-12-22)
 
-1. Löschkette committen, als ein Commit über alle fünf Crates: Engine, Fassade, CLI und MCP brauchen die neue Store-Schnittstelle.
-2. Danach je Crate ein Agent, untereinander unabhängig. Zuerst store (`B-550`), crypto (`B-303`, `B-305`), engine (`B-720`) und text (`B-406`). Wegen 10 GB RAM höchstens vier bis fünf Sitzungen zugleich.
-3. Vor `DR1-12` `B-1060` auf ruhigem Gerät messen, ohne andere Agenten: Das Ergebnis entscheidet über den neuen Speicherkern.
-4. Danach `B-545` (store), dann `B-717` (engine), erst dann `B-350` (vector).
+1. Je Crate ein Agent, untereinander unabhängig. Zuerst store (`B-550`), crypto (`B-303`, `B-305`), engine (`B-720`) und text (`B-406`). Wegen 10 GB RAM höchstens vier bis fünf Sitzungen zugleich.
+2. Vor `DR1-12` `B-1060` auf ruhigem Gerät messen, ohne andere Agenten: Das Ergebnis entscheidet über den neuen Speicherkern.
+3. Danach `B-545` (store), dann `B-717` (engine), erst dann `B-350` (vector).
 
 ## Arbeit ohne Crate
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-59` | P2 | Doku zur Löschung an den Code angleichen. `README.md`: Der Satz „Bytes bleiben bis `erase`/`compact`“ ist falsch, nur `erase(…, Purged)` und `purge` entfernen Bytes; `verify-erased <Quelle>` belegt aus dem Löschbeleg (Exit 0, 3 unbekannt, 7 vorhanden oder offen), `--bytes <Folge>` sucht nur Bytes. Zweite Agenten-Regeldatei der Wurzel (neben `CLAUDE.md`): Sie beschreibt unter „Löschen“ `CryptoShred`, `subjects.kdb`, FADE, `IndexCache`-Abwurf und `DeletionProofV4` wie vorhanden. Regel K4 in `tools/checks/docs_consistency.py` führt sie als abgeschafft, sie ist aber noch versioniert: entfernen, oder behalten, berichtigen und K4 anpassen. `docs/SPEC.md` §9.2/§9.3: `erase --resume`, `--reason`, `--cascade`, `--keep-derived` und Exit 3/7 nachtragen. | Commit der Löschkette | Löschkette, Befunde L-04, L-09, L-14 | Statisch geprüft |
 | `B-33` | P4 | Tier-2-CI (`D-195`): macOS/Windows laufen seit dem Wechsel auf ein privates Repository nur per `gh workflow run ci.yml` (Minutenkontingent), Fuzzing/Sanitizer wöchentlich. Vor jeder Freigabe manuell starten. Windows-CI scharf schalten (`continue-on-error` entfernen), danach macOS. `E2E-0`…`E2E-3` auch dort. Pflicht erst bei erstem Windows-Piloten oder 1.2. | — | `R-11`, `D-195` | Ungeprüft |
 | `B-48` | P3 | Neues Crate `contextra-ffi` (C-ABI), Header-Gate, C-Beispiel (`ctx_open`, `ctx_create_collection`, `ctx_try_observe`, `ctx_flush`, `ctx_search`, `ctx_recall`, `ctx_erase_source`, `ctx_prepare_shutdown`, `ctx_close`). Im selben Commit: `Cargo.toml`, `capabilities.toml`, `UNSAFE_ISLANDS` in `tests/arch`, SPEC R-2, Workspace-Karte, eigene `BACKLOG.md` mit Bereich `B-1200`…`B-1249`. | `B-45f`, `B-46`, `B-47e` | `D-190` | Soll |
 | `B-38` | P4 | `tools/cc/gate.sh` über `tools/cc/iso.sh` leiten, sobald der Speicherbedarf der Workspace-Läufe gemessen ist. | — | `D-194` | Soll |

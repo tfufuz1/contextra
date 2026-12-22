@@ -26,8 +26,8 @@ Kernmerkmale:
 
 ## Ist-Stand im Code (Verifiziert / Statisch geprüft)
 
-- **Rust-Bibliothek (`crates/contextra`):** Öffentliche Fassade (`Contextra`, `ContextraBuilder`, `open`, `ingest_path`, `search_text`, `recall`, `compact`, `compact_now`, `delete_source`, `purge`, `change_passphrase`, `doctor`, `close`, `verify_erased`, `wal_inspect`, `wal_repair`; begrenzt auf ≤ 20 Methoden per `I-FAS-2`, `C-02`). Baut mit Default-Features und mit `--no-default-features`.
-- **CLI-Binary (`contextra` aus `crates/contextra-cli`):** `ingest`, `search`, `delete`, `verify-erased`, `doctor`, `wal inspect`, `mcp`, `--help`, `--version`.
+- **Rust-Bibliothek (`crates/contextra`):** Öffentliche Fassade (`Contextra`, `ContextraBuilder`, `open`, `ingest_path`, `search_text`, `recall`, `compact`, `compact_now`, `delete_source`, `erase_batch`, `resume_erasures`, `purge`, `change_passphrase`, `doctor`, `close`, `verify_erased`, `wal_inspect`, `wal_repair`; begrenzt auf ≤ 20 Methoden per `I-FAS-2`, `C-02`) sowie die freie Funktion `scan_bytes` (reine Bytesuche im `data_dir`). Baut mit Default-Features und mit `--no-default-features`.
+- **CLI-Binary (`contextra` aus `crates/contextra-cli`):** `ingest`, `search`, `erase`, `delete`, `verify-erased`, `doctor`, `wal inspect`, `mcp`, `--help`, `--version`.
 - **Stdio-MCP-Server (`crates/contextra-mcp`):** 14 registrierte Tools in drei Rechte-Stufen (`C-03`; Standard: nur Lesen; `--allow-write`: Schreiben/Retire/Compact; `--allow-erase` + `confirm: true`: physisches `contextra_erase`).
 - **Ingest (`crates/contextra-ingest`):** Einziger Chunker; `fmt-text` Default, Office-/E-Mail-Parser optional.
 - **Bekannte Grenzen des heutigen Speicherkerns:** Verhalten bei 100.000 Dokumenten (RSS, Öffnungszeit, `B-511`) ist am HEAD noch nicht als Gate verifiziert (`C-04`). Nach einem Absturz kann in seltenen Fällen das Öffnen fehlschlagen (`B-511`). Die Ursache (`CSG2`/`ACT7`-Doppelpersistenz) wird mit **`O7 — Single-Truth-8R`** (`D-211`) entfernt und über die revidierte Abnahme `B-539` ([`D-207`](docs/entscheidungen/D-207-store-kern.md) §1.5) verifiziert (`C-01`).
@@ -46,9 +46,9 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 
 ## Ehrliches Löschen & Garantiegrenze (`SPEC §9.2`, `D-101`, `D-203`)
 
-- **`delete` (Bibliothek / MCP `contextra_delete`):** Logisches Ausblenden (Retire) ab `CommitSeq`; Bytes bleiben bis `erase`/`compact` auf der Platte.
-- **Physische Bereinigung (`Purged`):** `contextra delete` (CLI) und `Contextra::delete_source` entfernen Dokumente samt Vorversionen aus aktiven MemTables, SSTables, WAL- sowie Vektor-/Text-Segmenten im `data_dir`. Kann `Purged` nicht erreicht werden, wird ein Fehler gemeldet — nie ein stiller Erfolg.
-- **Nachweis ohne Klartext:** `contextra delete <quelle> --report bericht.json` schreibt einen Bericht (Quellen-Hash, Stufe, Zähler, Zeitstempel); `contextra verify-erased <quelle-oder-text> --data-dir <pfad> --json` prüft `data_dir` (`Exit 7` bei Funden, `Exit 0` bei 0 Treffern).
+- **`delete` (Bibliothek / MCP `contextra_delete`):** Logisches Ausblenden (Retire) ab `CommitSeq`; die Bytes bleiben auf der Platte. Weder `delete` noch eine Verdichtung (`compact`) entfernen sie verlässlich, das sichern nur `erase(…, Purged)` und `purge` zu.
+- **Physische Bereinigung (`Purged`):** `contextra erase` (Standard `--stage purged`; `contextra delete` ist die 0.x-Schreibweise), `Contextra::delete_source` und `Contextra::erase_batch` entfernen Dokumente samt Vorversionen aus aktiven MemTables, SSTables, WAL- sowie Vektor-/Text-Segmenten im `data_dir`. Kann `Purged` nicht erreicht werden, wird ein Fehler gemeldet — nie ein stiller Erfolg.
+- **Nachweis ohne Klartext:** `contextra erase <quelle> --report bericht.json` schreibt einen Bericht (Quellen-Hash, Stufe, Zähler, Zeitstempel). `contextra verify-erased <quelle> --data-dir <pfad> --json` belegt die Löschung aus dem Löschbeleg (`Exit 0` belegt gelöscht, `3` unbekannt, `7` vorhanden oder offen). `contextra verify-erased --bytes <folge>` sucht nur nach einer Bytefolge und belegt keine Löschung (`Exit 0` kein Treffer, `7` Treffer oder wegen Verschlüsselung nicht prüfbar). Unterbrochene Löschungen setzt `contextra erase --resume` fort.
 - **Klare Grenzen:** Die Byte-Verifikation gilt ausschließlich für aktive Dateien im `data_dir`. Nicht erfasst sind Dateisystem-Journals (`ext4 jbd2`), Copy-on-Write-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-/eMMC-Wear-Leveling, Swap, Core-Dumps, externe Backups oder Caches externer Inferenzdienste. Diese Ebenen werden ab 1.0 durch Subject-DEK-`CryptoShred` risikoadäquat adressiert. Eine Rechtsberatung ersetzt das nicht.
 
 ---

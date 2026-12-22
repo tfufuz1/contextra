@@ -161,6 +161,8 @@ fn open_job_error(e: ErasureError) -> ContextraError {
             unfinished(format!("{outstanding_files} Datei(en) noch in Benutzung"))
         }
         ErasureError::Cancelled => unfinished("Engine wird geschlossen".into()),
+        // Der Auftrag ist angenommen: Ein I/O-Fehler hält ihn an, er verwirft ihn nicht.
+        e @ (ErasureError::Io(_) | ErasureError::IoStage { .. }) => unfinished(e.to_string()),
         other => ContextraError::from(other),
     }
 }
@@ -323,7 +325,10 @@ fn scope_tenant(scope: &ResolvedScope) -> TenantId {
         .find_map(|(p, _)| {
             let rest = p.bytes().strip_prefix(b"t:")?;
             let end = rest.iter().position(|b| *b == b':')?;
-            std::str::from_utf8(rest.get(..end)?).ok()?.parse().ok()
+            match std::str::from_utf8(rest.get(..end)?).map(str::parse) {
+                Ok(Ok(tenant)) => Some(tenant),
+                _ => None,
+            }
         })
         .map_or(TenantId::SYSTEM, TenantId)
 }

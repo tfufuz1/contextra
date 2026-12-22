@@ -119,11 +119,10 @@ pub(crate) fn decode_intent_key(key: &[u8]) -> Result<(TenantId, CatalogColId, D
         .ok_or_else(|| malformed("Absichtsschlüssel"))?;
     let mut parts = rest.splitn(3, |b| *b == b':');
     let mut number = || {
-        parts
-            .next()
-            .and_then(|p| std::str::from_utf8(p).ok())
-            .and_then(|p| p.parse::<u64>().ok())
-            .ok_or_else(|| malformed("Absichtsschlüssel"))
+        let bad = || malformed("Absichtsschlüssel");
+        let part = parts.next().ok_or_else(bad)?;
+        let text = std::str::from_utf8(part).map_err(|_| bad())?;
+        text.parse::<u64>().map_err(|_| bad())
     };
     let tenant = TenantId(number()?);
     let col = u32::try_from(number()?).map_err(|_| malformed("Absichtsschlüssel"))?;

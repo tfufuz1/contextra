@@ -285,17 +285,38 @@ impl CollectionHandle {
         first_error.map_or(Ok(()), Err)
     }
 
-    async fn purge_intents(&self, docs: &[DocKey], options: &EraseOptions) -> Result<()> {
+    pub(super) async fn purge_intents(
+        &self,
+        docs: &[DocKey],
+        options: &EraseOptions,
+    ) -> Result<()> {
         let _docs = self
             .doc_locks
             .purge_many(self.tenant, self.col, docs.iter())
             .await;
         let _run = self.erasure.run.lock().await;
-        let mut older = self
-            .older_generations(Some(&docs.iter().cloned().collect()))
-            .await?;
-        let mut chunk = Vec::with_capacity(docs.len());
+        // Die Seite entstand ohne Sperren: Ein anderer Lauf kann die Absicht inzwischen erledigt
+        // haben. Ein neuer Auftrag bliebe offen, wenn das Schließen ihn abbricht.
+        let mut pending = Vec::with_capacity(docs.len());
         for doc_key in docs {
+            let intent = intent_key(self.tenant, self.col, doc_key);
+            if self
+                .storage
+                .get_tracked(TxId::new(0), &intent)
+                .await?
+                .is_some()
+            {
+                pending.push(doc_key);
+            }
+        }
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let mut older = self
+            .older_generations(Some(&pending.iter().map(|d| (*d).clone()).collect()))
+            .await?;
+        let mut chunk = Vec::with_capacity(pending.len());
+        for doc_key in pending {
             let mut records = self.retired_records(doc_key).await?;
             if let Some(more) = older.remove(doc_key) {
                 records.absorb(more);

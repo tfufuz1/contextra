@@ -127,6 +127,25 @@ async fn zweites_erase_liest_die_historie_nicht_erneut() {
 
 /// L-01: Absturz zwischen dauerhaftem Retire und Auftrag. Die Absicht steht im selben Commit,
 /// der Neustart löscht ohne erneuten Aufruf zu Ende; eine Wiederholung meldet Erfolg.
+/// Eine veraltete Absichtenseite (ein anderer Lauf hat sie schon erledigt) darf keinen neuen
+/// Auftrag stellen: Bricht das Schließen ihn ab, bliebe ein belegt gelöschtes Dokument offen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn veraltete_absicht_stellt_keinen_neuen_auftrag() {
+    use contextra_ports::StorageEngine;
+
+    let (_dir, _engine, col, name) = open().await;
+    col.insert(write(&name, "ziel", 3)).await.unwrap();
+    let (_out, _marks) = col
+        .erase_with_marks(key("ziel"), AwaitLevel::Purged)
+        .await
+        .unwrap();
+    let vorher = col.storage.last_seq_no().await.unwrap();
+
+    col.purge_intents(&[key("ziel")], &options()).await.unwrap();
+
+    assert_eq!(col.storage.last_seq_no().await.unwrap(), vorher);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn absicht_ueberbrueckt_die_luecke_vor_dem_auftrag() {
     let (dir, engine, col, name) = open().await;

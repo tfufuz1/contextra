@@ -1400,11 +1400,7 @@ async fn contextra_erase_meldet_teilerfolg_und_ausnahmen_ehrlich() {
     };
     let read = |resp: crate::protocol::JsonRpcResponse| {
         assert!(resp.error.is_none(), "{:?}", resp.error);
-        let value = serde_json::to_value(&resp).expect("Antwort");
-        let text = value["result"]["content"][0]["text"]
-            .as_str()
-            .expect("Text");
-        serde_json::from_str::<Value>(text).expect("JSON")
+        resp.result.expect("Antwort")
     };
     let gemischt = read(server.handle(erase(json!(["e1", "fehlt"]), "reject")).await);
     assert_eq!(gemischt["ok"], false);
