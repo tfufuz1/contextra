@@ -14,6 +14,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-203` | P2 | Nur lesender Bericht `hardware_diag::diagnose_storage_env` steht (`DR1-06`). Offen: Ausgabe in `contextra doctor` (CLI), `fsync`-Latenzprobe (eine Messung, gehört in den Messpfad). | — | `D-201`, `D-211` | Verifiziert |
 | `B-200` | P4 | Windows- und macOS-Pfade sind gebaut, aber nie ausgeführt worden. Befunde aus dem CI-Lauf von `B-33` hier beheben (Tier-2-CI ab erstem Windows-Pilot / 1.2). | `B-33` | `R-4`, `D-195` | Ungeprüft |
 | `B-204` | P1 | `capabilities::KernelCapabilities::probe` steht (`DR1-06`). Offen: Store wertet die Tatsachen aus (ablehnen bei `data=journal` oder unbekanntem Modus, `reload_cold()` nur mit `dio_supported`), `write_all_durable` mit `sync_data` (`F-03`), `preallocate`, `pwrite_dsync_aligned`. | — | `D-196`, `D-207`, `D-208`, `D-211` | Verifiziert |
+| `B-206` | P3 | `src/mmap.rs` und `memmap2` entfernen; `mmap` für den Tresor (`vault.rs`) bleibt. `capabilities.toml` (`mmap-io`), Benchmark und Karte mitziehen. | `B-363`, `B-562` | `D-196`, `D-211` | Statisch geprüft |
+| `B-207` | P3 | `src/durability.rs`, `raw_os_sync_file`: durch `File::sync_all`/`sync_data` ersetzen. Die std von Rust 1.89 ruft dieselben Systemaufrufe auf (`fsync`/`fdatasync` mit `EINTR`-Wiederholung, `F_FULLFSYNC`, `FlushFileBuffers`). `SyncFailed(errno)`, Vergiftung und Fehlerinjektion bleiben. | — | `R-2` | Statisch geprüft |
+| `B-208` | P4 | Nach 1.0: `statfs`/`statvfs`, `rlimit`, `fadvise`, `fallocate`, `pwritev2`, `clock_gettime` über `rustix` statt `libc`. `STATX_WRITE_ATOMIC` (`capabilities.rs`) fehlt auch in `rustix` 1.1.7 und bleibt eigen; macOS-Verhalten vorher prüfen. | — | `R-2` | Statisch geprüft |
 
 ## Spezifikationen
 
