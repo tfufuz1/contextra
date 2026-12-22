@@ -37,8 +37,13 @@ path = "src/bin/eval_de.rs"
 name = "r1-measure"
 path = "src/bin/r1_measure.rs"
 
+[[bin]]
+name = "block-io"
+path = "src/bin/block_io.rs"
+
 [dependencies]
 contextra-types = { workspace = true }
+contextra-ports = { workspace = true }
 contextra-store = { workspace = true }
 contextra-sys = { workspace = true }
 contextra-vector = { workspace = true }
@@ -62,7 +67,6 @@ name = "engine_core_bench"
 harness = false
 
 [dev-dependencies]
-contextra-ports = { workspace = true }
 contextra-testkit = { workspace = true }
 criterion = { workspace = true }
 libc = "0.2"

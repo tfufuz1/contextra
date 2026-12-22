@@ -28,7 +28,7 @@ pub struct WriteAmplification {
 }
 
 /// Geschriebene Bytes aus `stat` eines Blockgeräts: siebtes Feld, Sektoren zu 512 Byte.
-fn parse_block_stat(stat: &str) -> Result<u64, String> {
+pub(crate) fn parse_block_stat(stat: &str) -> Result<u64, String> {
     let field = stat.split_whitespace().nth(6).ok_or("Feld 7 fehlt")?;
     let sectors: u64 = field
         .parse()
@@ -37,7 +37,7 @@ fn parse_block_stat(stat: &str) -> Result<u64, String> {
 }
 
 /// Summe aller `wbytes=` aus `io.stat`; `None` ohne Gerätezeile (noch kein Messwert).
-fn parse_io_stat(stat: &str) -> Result<Option<u64>, String> {
+pub(crate) fn parse_io_stat(stat: &str) -> Result<Option<u64>, String> {
     let mut total = None;
     for value in stat
         .split_whitespace()
@@ -50,7 +50,7 @@ fn parse_io_stat(stat: &str) -> Result<Option<u64>, String> {
 }
 
 /// Liest eine Zählerdatei; `None`, wenn das System sie nicht anbietet.
-fn read_counter(path: &Path) -> Result<Option<String>, String> {
+pub(crate) fn read_counter(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -59,7 +59,7 @@ fn read_counter(path: &Path) -> Result<Option<String>, String> {
 }
 
 /// `None` ohne eigenes Blockgerät (`tmpfs`, `overlayfs`, btrfs-Subvolume).
-fn device_bytes(dir: &Path) -> Result<Option<u64>, String> {
+pub(crate) fn device_bytes(dir: &Path) -> Result<Option<u64>, String> {
     let dev = std::fs::metadata(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .dev();

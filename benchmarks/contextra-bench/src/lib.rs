@@ -5,6 +5,7 @@ pub mod adapters;
 pub mod ann_benchmarks;
 #[cfg(feature = "external-benchmarks")]
 pub mod beir_eval;
+pub mod block_io;
 pub mod compare;
 pub mod engine_harness;
 pub mod matrix;

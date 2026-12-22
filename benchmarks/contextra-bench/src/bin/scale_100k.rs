@@ -5,6 +5,7 @@
 use contextra_bench::engine_harness::BenchStore;
 use contextra_bench::r1::{proc_smaps_rollup, HostInfo};
 use contextra_bench::write_counters::WriteCounters;
+use contextra_engine::MAX_BATCH_DOCS;
 use contextra_types::AwaitLevel;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -296,7 +297,7 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
              --queries <N>  Suchanfragen je Intervall (Standard: 200)\n  \
              --seed <N>     PRNG-Seed (Standard: 42)\n  \
              --vektoren <V> zufall | cluster | beide (Standard: zufall)\n  \
-             --batch <N>    Batchgroesse fuer upsert_batch, 0 = aus (Standard: 100)\n  \
+             --batch <N>    Batchgroesse fuer upsert_batch, 0 = aus (Standard und Maximum: 64)\n  \
              --out <PFAD>   JSON-Ausgabepfad (Standard: benchmarks/results/scale_100k.json)\n  \
              --help, -h     Diese Hilfe anzeigen"
         );
@@ -309,7 +310,7 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
     let mut queries = 200usize;
     let mut out_path = PathBuf::from("benchmarks/results/scale_100k.json");
     let mut vektoren = "zufall".to_string();
-    let mut batch = 100u64;
+    let mut batch = MAX_BATCH_DOCS as u64;
 
     let mut i = 1;
     while i < args.len() {
@@ -339,6 +340,11 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
             }
             "--batch" => {
                 batch = num_value(&args, i, flag)?;
+                if batch > MAX_BATCH_DOCS as u64 {
+                    return Err(format!(
+                        "--batch {batch} überschreitet MAX_BATCH_DOCS ({MAX_BATCH_DOCS})"
+                    ));
+                }
                 i += 1;
             }
             "--vektoren" => {
