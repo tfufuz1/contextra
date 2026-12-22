@@ -25,12 +25,12 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 - **Schreiben (`--allow-write`):**
   - `contextra_insert`: Neues Dokument indizieren
   - `contextra_upsert`: Dokument idempotent einfügen oder aktualisieren
-  - `contextra_delete`: Dokument logisch ausblenden (`Retired`; Bytes bleiben bis `contextra_erase` / `compact`)
+  - `contextra_delete`: Dokument logisch ausblenden (`Retired`; die Bytes bleiben liegen, auch nach einer Verdichtung, bis `contextra_erase` mit `await=purged` sie entfernt)
   - `contextra_compact`: Zurückgezogene Einträge verdichten
   - `contextra_create_collection`: Neue Kollektion anlegen
   - `contextra_drop_collection`: Kollektion löschen
 - **Physisches Löschen (`--allow-erase` + `confirm: true`):**
-  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`Purged`)
+  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`Purged`). `state` ist `null`, sobald ein Dokument scheitert; `derived` (`reject`/`cascade`/`keep`) entscheidet über abgeleitete Dokumente, `exceptions` nennt die Ausnahmen aus dem Siegel
 
 (`contextra_forget` wurde entfernt; vgl. `test_contextra_forget_removed_and_rejected`.)
 

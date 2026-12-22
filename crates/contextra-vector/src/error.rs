@@ -151,22 +151,6 @@ pub enum VectorError {
 /// Standard-Ergebnistyp von `contextra-vector`.
 pub type Result<T> = std::result::Result<T, VectorError>;
 
-impl VectorError {
-    /// Ob der Fehler einen Neuaufbau oder einen Fallback erlaubt.
-    #[must_use]
-    pub fn is_recoverable_by_rebuild(&self) -> bool {
-        matches!(
-            self,
-            Self::Format(_)
-                | Self::Corrupt { .. }
-                | Self::Index(_)
-                | Self::Poisoned
-                | Self::ConnectivityDegraded { .. }
-                | Self::GraphRepairFailed(_)
-        )
-    }
-}
-
 impl From<std::io::Error> for VectorError {
     fn from(err: std::io::Error) -> Self {
         Self::Io(err.to_string())

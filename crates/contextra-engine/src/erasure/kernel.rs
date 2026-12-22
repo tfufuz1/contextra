@@ -3,7 +3,8 @@
 //! Ablauf je Auftrag: `accept` (Plan dauerhaft im Journal) → `publish_gate` (Store-Lesesperre
 //! dauerhaft) → `purge_store` bis der Cursor leer ist → Scanner-Nachweise → `seal` →
 //! `complete`. Jeder Schritt kehrt erst nach dem Journal-`fsync` zurück; ein Absturz
-//! dazwischen hinterlässt einen offenen Auftrag, den der Kern beim Öffnen wieder lädt.
+//! dazwischen hinterlässt einen offenen Auftrag, den [`drive_job`] beim erreichten Zustand
+//! fortsetzt.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -17,25 +18,28 @@ use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
 use contextra_ports::{BoxFuture, ErasureKernel};
 use contextra_store::LsmStorage;
 use contextra_types::{
-    ContextraError, EraseTarget as PortTarget, ErasureId, ErasurePolicy, ErasureReason,
+    ContextraError, EraseTarget as PortTarget, ErasureException, ErasureId, ErasureState,
     RequestContext, Result, TargetKind, TenantId, TxId,
 };
+
+use super::driver::ErasureDriver;
+use super::EraseOptions;
 
 /// Einheiten je `purge_store`-Aufruf; klein genug, damit der Fortschritt oft dauerhaft wird.
 const PURGE_UNITS_PER_TICK: usize = 64;
 /// Maximale Wiederholungsdurchläufe für `Purged`, bevor `OutcomeUnknown` gemeldet wird (WP2).
 const MAX_PURGE_PASSES: usize = 8;
 
-/// Abbruch ist für einen synchron erwarteten `erase(…, Purged)` nicht vorgesehen: Der
-/// Aufrufer wartet auf das Ergebnis. Ein Absturz setzt über den Journal-Cursor fort.
-struct NeverCancel;
+/// Bricht an der nächsten Tick-Grenze ab, sobald die Engine schließt. Der Auftrag bleibt offen
+/// und läuft nach dem Öffnen weiter.
+struct StopCancel<'a>(&'a ErasureDriver);
 
-impl Cancel for NeverCancel {
+impl Cancel for StopCancel<'_> {
     fn is_cancelled(&self) -> bool {
-        false
+        self.0.is_stopped()
     }
     fn cancelled(&self) -> BoxFuture<'_, ()> {
-        Box::pin(std::future::pending())
+        Box::pin(self.0.stopped())
     }
 }
 
@@ -139,64 +143,141 @@ pub(crate) fn split_patterns(patterns: Vec<KeyPattern>) -> Vec<Vec<KeyPattern>> 
     jobs
 }
 
-/// Führt einen Löschauftrag über den Kern bis `Completed` (oder Fehler).
-///
-/// `patterns` treffen die rohen Store-Schlüssel (Datensätze aller Slots und Manifeste).
+/// Bereinigung angehalten, der Auftrag bleibt dauerhaft offen und läuft von selbst weiter.
+fn unfinished(reason: String) -> ContextraError {
+    ContextraError::DurabilityOutcomeUnknown {
+        reason: format!(
+            "Physische Löschung (Purged) noch nicht abgeschlossen: {reason}; der Auftrag bleibt offen und wird automatisch fortgesetzt"
+        )
+        .into(),
+    }
+}
+
+/// Fehler nach dauerhafter Annahme: Warten auf fremde Halter ist kein Fehlschlag der Löschung.
+fn open_job_error(e: ErasureError) -> ContextraError {
+    match e {
+        ErasureError::Busy { .. } => unfinished("Quarantäne aktiv".into()),
+        ErasureError::PendingUnlink { outstanding_files } => {
+            unfinished(format!("{outstanding_files} Datei(en) noch in Benutzung"))
+        }
+        ErasureError::Cancelled => unfinished("Engine wird geschlossen".into()),
+        other => ContextraError::from(other),
+    }
+}
+
+/// Neuer Löschauftrag für den Kern.
+pub(crate) struct NewJob<'a> {
+    pub(crate) id: ErasureId,
+    pub(crate) target: PortTarget,
+    pub(crate) patterns: Vec<KeyPattern>,
+    pub(crate) options: &'a EraseOptions,
+}
+
+/// Nimmt einen Auftrag dauerhaft an. Ab der Rückkehr überlebt er jeden Absturz.
 ///
 /// # Fehler
-/// Journal-, I/O-, Zustandsfehler oder `DurabilityOutcomeUnknown` (wenn `Purged` nach
-/// maximalen Durchläufen nicht erreicht wird) als [`ContextraError`].
-pub(crate) async fn purge_job(
+/// `Busy` bei zu vielen offenen Aufträgen, sonst Plan- und Journalfehler.
+pub(crate) async fn accept_job(
     storage: &LsmStorage,
-    id: ErasureId,
-    tenant: TenantId,
-    target: PortTarget,
-    patterns: Vec<KeyPattern>,
-) -> Result<()> {
-    let patterns = patterns.into_iter().map(|p| (p, Verdict::In)).collect();
+    job: NewJob<'_>,
+) -> std::result::Result<(), ErasureError> {
+    let patterns = job.patterns.into_iter().map(|p| (p, Verdict::In)).collect();
     let scope = ResolvedScope::new(
-        id,
+        job.id,
         TargetKind::Document,
-        &target,
+        &job.target,
         KeyScope::new(patterns)?,
         vec![],
         0,
     );
     let req = EraseRequest {
-        id,
-        target,
-        reason: ErasureReason::UserRequest,
-        policy: ErasurePolicy::default(),
+        id: job.id,
+        target: job.target,
+        reason: job.options.reason,
+        policy: job.options.policy.clone(),
     };
+    storage.erasure_kernel().accept(&req, &scope).await?;
+    Ok(())
+}
 
+/// Führt einen angenommenen Auftrag vom erreichten Journalzustand bis `Completed` und liefert
+/// die festgehaltenen Ausnahmen. Der einzige Weg durch den Zustandsautomaten: Erstlauf,
+/// Wiederholung und Neustart unterscheiden sich nur im Einstieg.
+///
+/// # Fehler
+/// `DurabilityOutcomeUnknown`, solange fremde Halter den Abschluss verhindern, sonst Journal-,
+/// I/O- und Zustandsfehler. In allen Fällen bleibt der Auftrag offen und wiederholbar.
+pub(crate) async fn drive_job(
+    storage: &LsmStorage,
+    id: ErasureId,
+    driver: &ErasureDriver,
+) -> Result<Vec<ErasureException>> {
     let kernel: Arc<dyn ErasureKernel> = storage.erasure_kernel();
-    kernel.accept(&req, &scope).await?;
-    kernel.publish_gate(id).await?;
+    loop {
+        let status = kernel
+            .status(id)
+            .ok_or_else(|| ContextraError::from(ErasureError::NotFound))?;
+        match status.state {
+            ErasureState::Completed => return Ok(status.exceptions),
+            ErasureState::Sealed => kernel.complete(id).await.map_err(open_job_error)?,
+            ErasureState::Planned | ErasureState::Gating => {
+                kernel.publish_gate(id).await.map_err(open_job_error)?;
+            }
+            ErasureState::Gated
+            | ErasureState::KeysDestroying
+            | ErasureState::Purging
+            | ErasureState::Verifying
+            | ErasureState::Failed { gated: true, .. }
+            | ErasureState::Quarantined { .. } => {
+                purge_and_seal(storage, &kernel, id, driver).await?;
+            }
+            // `Requested` wird mit `Planned` in einem Satz dauerhaft; `Failed` vor dem Gate
+            // setzt die Engine nie. Beides ist ein Widerspruch im Journal, kein Wartezustand.
+            _ => return Err(ErasureError::InvalidTransition.into()),
+        }
+    }
+}
 
+/// Bereinigungsdurchläufe bis alle Schichten ohne Rest sind, dann das Siegel.
+async fn purge_and_seal(
+    storage: &LsmStorage,
+    kernel: &Arc<dyn ErasureKernel>,
+    id: ErasureId,
+    driver: &ErasureDriver,
+) -> Result<()> {
+    kernel.begin_purge(id).await.map_err(open_job_error)?;
+    let scope = kernel
+        .open_jobs()
+        .into_iter()
+        .find(|job| job.id == id)
+        .map(|job| job.scope)
+        .ok_or_else(|| ContextraError::from(ErasureError::NotFound))?;
+    let tenant = scope_tenant(&scope);
     let clock = storage.clock();
     let reader = kernel.privileged_reader(id)?;
     let progress = JournalProgress {
         kernel: kernel.as_ref(),
         id,
     };
+    let cancel = StopCancel(driver);
     let ctx = RequestContext::new(tenant, TxId(0));
     let mut witnesses = Vec::new();
-    let mut clean = false;
+    let mut last_error = None;
 
-    for pass in 0..MAX_PURGE_PASSES {
+    for _pass in 0..MAX_PURGE_PASSES {
         let mut cursor = None;
         loop {
             let cx = PurgeCx {
                 erasure_id: id,
                 clock: clock.as_ref(),
-                cancel: &NeverCancel,
+                cancel: &cancel,
                 budget: &Unthrottled,
                 cursor: cursor.take(),
                 reader: reader.as_ref(),
                 progress: &progress,
                 max_units: PURGE_UNITS_PER_TICK,
             };
-            let out = kernel.purge_store(id, &cx).await?;
+            let out = kernel.purge_store(id, &cx).await.map_err(open_job_error)?;
             match out.progress.cursor {
                 Some(next) => cursor = Some(next),
                 None => break,
@@ -204,42 +285,47 @@ pub(crate) async fn purge_job(
         }
 
         witnesses.clear();
+        last_error = None;
         for scanner in kernel.store_scanners() {
-            let w = scanner
-                .scan(&ctx, &scope, ScanTechnique::Structural, clock.as_ref())
-                .map_err(|e| ContextraError::Internal(format!("Scanner: {e}").into()))?;
-            witnesses.push(w);
+            match scanner.scan(&ctx, &scope, ScanTechnique::Structural, clock.as_ref()) {
+                Ok(w) => witnesses.push(w),
+                // Ein paralleler Flush oder WAL-Wechsel lässt einen Scan scheitern. Das ist kein
+                // Beleg für „sauber“: nächster Durchlauf, zuletzt der Fehler selbst.
+                Err(e) => last_error = Some(e.to_string()),
+            }
         }
-        clean = witnesses.iter().all(|w| w.remaining() == 0);
-        if clean {
+        if last_error.is_none() && witnesses.iter().all(|w| w.remaining() == 0) {
             break;
         }
-        if pass + 1 < MAX_PURGE_PASSES {
-            tokio::task::yield_now().await;
-        }
+        tokio::task::yield_now().await;
     }
     drop(reader);
-
-    let seal = kernel.seal(id, &witnesses).await.map_err(|e| {
-        if matches!(e, ErasureError::Busy { .. }) {
-            ContextraError::DurabilityOutcomeUnknown {
-                reason: "Physische Löschung (Purged) blockiert (Quarantäne/Leases aktiv)".into(),
-            }
-        } else {
-            ContextraError::from(e)
-        }
-    })?;
-    if !(clean && seal.guarantee.purged) {
-        return Err(ContextraError::DurabilityOutcomeUnknown {
-            reason: format!(
-                "Physische Löschung (Purged) nach {MAX_PURGE_PASSES} Durchläufen nicht abgeschlossen (clean={clean}, sealed_purged={})",
-                seal.guarantee.purged
-            )
-            .into(),
-        });
+    if let Some(e) = last_error {
+        return Err(unfinished(format!("Nachweis nicht lesbar ({e})")));
     }
-    kernel.complete(id).await?;
+
+    let seal = kernel.seal(id, &witnesses).await.map_err(open_job_error)?;
+    if !seal.guarantee.purged {
+        let rest: u64 = witnesses.iter().map(|w| w.remaining()).sum();
+        return Err(unfinished(format!(
+            "{rest} Reste nach {MAX_PURGE_PASSES} Durchläufen"
+        )));
+    }
     Ok(())
+}
+
+/// Mandant der Schlüssel eines Auftrags (jeder Auftrag betrifft genau einen).
+fn scope_tenant(scope: &ResolvedScope) -> TenantId {
+    scope
+        .keys
+        .rules()
+        .iter()
+        .find_map(|(p, _)| {
+            let rest = p.bytes().strip_prefix(b"t:")?;
+            let end = rest.iter().position(|b| *b == b':')?;
+            std::str::from_utf8(rest.get(..end)?).ok()?.parse().ok()
+        })
+        .map_or(TenantId::SYSTEM, TenantId)
 }
 
 #[cfg(test)]
@@ -248,8 +334,11 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn never_cancel_unthrottled_and_erasure_id_are_deterministic() {
-        assert!(!NeverCancel.is_cancelled());
+    async fn stop_unthrottled_and_erasure_id_are_deterministic() {
+        let driver = ErasureDriver::default();
+        assert!(!StopCancel(&driver).is_cancelled());
+        driver.request_stop();
+        assert!(StopCancel(&driver).is_cancelled());
         assert_eq!(Unthrottled.pressure(), PressureHint::Normal);
         Unthrottled.acquire(IoClass::Compaction, 64).await.unwrap();
 

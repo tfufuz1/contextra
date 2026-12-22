@@ -12,8 +12,9 @@ use crate::types::LOCAL_MAX_SEARCH_K;
 use roaring::RoaringBitmap;
 
 use crate::build_pool::{BuildExecutor, BuildTask, ScopedThreads};
+use crate::distance::validate_and_norm_sq_checked;
 use crate::error::{Result, VectorError};
-use crate::flat::FlatIndex;
+use crate::flat::{FlatIndex, Rescore, RescoreReader, DEFAULT_RESCORE_FACTOR};
 use crate::hnsw::types::DEFAULT_LAYER_SEED;
 use crate::hnsw::{HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 use crate::publish::PublishCell;
@@ -62,6 +63,13 @@ pub struct VectorConfig {
     pub tail_limit: usize,
     /// Seed für die Ebenenwahl im [`BuildJob`]; gleiche Eingabe + Seed ⇒ gleicher Graph.
     pub build_seed: u64,
+    /// `true` (Standard): `f32`-Rohvektoren bleiben im RAM.
+    ///
+    /// `false` (SQ8-only, `B-360`): nur SQ8-Codes. Dann gilt bis `DR2-06`/`DR2-07`: kein
+    /// HNSW-Graph und damit kein `tail_limit`, [`VectorWriter::raw_vector`] und
+    /// [`VectorWriter::freeze`] liefern nichts, [`VectorWriter::flush_segment`] ist ein Fehler.
+    /// Vollpräzision kommt je Anfrage über [`SearchRequest::rescore`].
+    pub store_raw: bool,
 }
 
 impl VectorConfig {
@@ -72,6 +80,7 @@ impl VectorConfig {
             flat_threshold: FLAT_THRESHOLD_BY_BUDGET,
             tail_limit: DEFAULT_TAIL_LIMIT,
             build_seed: DEFAULT_LAYER_SEED,
+            store_raw: true,
         }
     }
 }
@@ -564,7 +573,7 @@ pub struct BuiltGraph {
 }
 
 /// Suchanfrage für [`VectorIndex::search`] (abgestimmt mit `contextra-engine`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct SearchRequest<'a> {
     /// Suchvektor in `f32`.
     pub query: &'a [f32],
@@ -576,6 +585,25 @@ pub struct SearchRequest<'a> {
     pub ef: Option<usize>,
     /// Kooperativer Abbruch (`B-45d`): alle `DEADLINE_CHECK_STRIDE` Kandidaten geprüft.
     pub should_stop: Option<crate::stop::StopFn<'a>>,
+    /// Quelle für Vollpräzisions-Vektoren; `None` liefert die Ränge aus dem RAM-Bestand.
+    pub rescore: Option<&'a dyn RescoreReader>,
+    /// Nachbewertet werden `max(end_k · rescore_factor, 32)` Kandidaten; `0` schaltet ab.
+    pub rescore_factor: u8,
+    /// Zahl der Treffer, die am Ende gebraucht werden, wenn `k` eine größere Kandidatenzahl
+    /// für eine Fusion ist. `None` bedeutet `k`.
+    pub end_k: Option<usize>,
+}
+
+impl std::fmt::Debug for SearchRequest<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SearchRequest")
+            .field("k", &self.k)
+            .field("end_k", &self.end_k)
+            .field("ef", &self.ef)
+            .field("rescore", &self.rescore.is_some())
+            .field("rescore_factor", &self.rescore_factor)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> SearchRequest<'a> {
@@ -588,6 +616,9 @@ impl<'a> SearchRequest<'a> {
             allowed,
             ef: None,
             should_stop: None,
+            rescore: None,
+            rescore_factor: DEFAULT_RESCORE_FACTOR,
+            end_k: None,
         }
     }
 
@@ -736,6 +767,8 @@ pub struct SearchScratch {
     flat: crate::flat::FlatScratch,
     hnsw: crate::hnsw::HnswScratch,
     tail_hits: Vec<(ChunkSlot, f32)>,
+    /// Zusammenführung von Segmenten und Tail vor der Nachbewertung.
+    merged: Vec<(ChunkSlot, f64)>,
 }
 
 impl SearchScratch {
@@ -843,12 +876,20 @@ impl View {
         scratch.hnsw.reset_stopped();
         validate_request(req)?;
         let Some(ref flat) = self.flat else {
+            crate::distance::validate_vector(req.query)?;
             return Ok(());
         };
         flat.check_dimension(req.query)?;
+        // Einzige Prüfung und Normberechnung dieser Anfrage.
+        let valid = validate_and_norm_sq_checked(flat.metric(), req.query)?;
         if req.allowed.is_empty() {
             return Ok(());
         }
+        let rescore = Rescore {
+            reader: req.rescore,
+            factor: req.rescore_factor,
+            end_k: req.end_k.unwrap_or(req.k),
+        };
 
         let flat_threshold = resolve_flat_threshold(self.flat_threshold, flat.dimension());
         let allowed_count = usize::try_from(req.allowed.len()).unwrap_or(usize::MAX);
@@ -857,76 +898,92 @@ impl View {
             || allowed_count <= flat_threshold
             || self.covered == 0
         {
-            return flat.search_range_stoppable_into(
-                req.query,
+            return flat.search_validated_into(
+                valid,
                 req.k,
                 req.allowed,
                 0,
                 req.should_stop,
+                rescore,
                 (&mut scratch.flat, out),
             );
         }
 
         // Segmentierte HNSW-Abfrage: jedes Segment separat mit ACORN; bei Unterfüllung
         // fällt die Anfrage auf den exakten SQ8-Scan zurück (V-01).
+        let pool = rescore.pool(req.k);
+        let seg_req = SearchRequest { k: pool, ..*req };
+        let SearchScratch {
+            flat: flat_scratch,
+            hnsw,
+            tail_hits,
+            merged,
+        } = scratch;
+        merged.clear();
+        let mut halted = false;
         for seg in &self.segments {
             let seg_end = seg.slot_max.saturating_add(1).min(self.covered);
             let seg_allowed_len = req.allowed.range_cardinality(seg.slot_min..seg_end);
             if seg_allowed_len == 0 {
                 continue;
             }
-            seg.index.search_allowed_prefix_into(
-                req,
-                seg_end,
-                &mut scratch.hnsw,
-                &mut scratch.tail_hits,
-            )?;
-            if scratch.hnsw.stopped() {
-                // Teilergebnis (`B-45d`): kein Fallback, kein Tail; nach Distanz sortiert.
-                scratch.flat.set_stopped(true);
-                out.extend_from_slice(&scratch.tail_hits);
-                out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-                out.dedup_by(|a, b| a.0 == b.0);
-                out.truncate(req.k);
-                return Ok(());
+            seg.index
+                .search_validated_prefix_into(valid, &seg_req, seg_end, hnsw, tail_hits)?;
+            // Die HNSW-Distanzen kommen aus den schnellen Kernen; vor dem Zusammenführen
+            // kanonisch nachbewerten.
+            for &(slot, distance) in tail_hits.iter() {
+                let distance = match flat.get_raw_vector(slot) {
+                    Some(raw) => crate::distance::canonical_rescore_distance(
+                        valid.slice,
+                        raw,
+                        flat.metric(),
+                    )?,
+                    None => f64::from(distance),
+                };
+                merged.push((slot, distance));
+            }
+            if hnsw.stopped() {
+                // Teilergebnis (`B-45d`): kein Fallback, kein Tail.
+                halted = true;
+                break;
             }
             let expected = usize::try_from(seg_allowed_len)
                 .unwrap_or(usize::MAX)
                 .min(req.k);
-            if scratch.tail_hits.len() < expected {
+            if tail_hits.len() < expected {
                 self.acorn_fallbacks.fetch_add(1, Ordering::Relaxed);
-                return flat.search_range_stoppable_into(
-                    req.query,
+                return flat.search_validated_into(
+                    valid,
                     req.k,
                     req.allowed,
                     0,
                     req.should_stop,
-                    (&mut scratch.flat, out),
+                    rescore,
+                    (flat_scratch, out),
                 );
             }
-            out.extend_from_slice(&scratch.tail_hits);
         }
 
-        if req
-            .allowed
-            .range_cardinality(self.covered..flat.next_slot())
-            > 0
+        if !halted
+            && req
+                .allowed
+                .range_cardinality(self.covered..flat.next_slot())
+                > 0
         {
-            flat.search_range_stoppable_into(
-                req.query,
-                req.k,
+            flat.candidates_into(
+                valid,
+                pool,
                 req.allowed,
                 self.covered,
                 req.should_stop,
-                (&mut scratch.flat, &mut scratch.tail_hits),
+                flat_scratch,
             )?;
-            out.extend_from_slice(&scratch.tail_hits);
+            merged.extend_from_slice(&flat_scratch.cands);
+        } else if halted {
+            flat_scratch.set_stopped(true);
         }
 
-        out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        out.dedup_by(|a, b| a.0 == b.0);
-        out.truncate(req.k);
-        Ok(())
+        flat.rank_into(valid, req.k, rescore, flat_scratch, merged, out)
     }
 }
 
@@ -1040,17 +1097,23 @@ impl VectorWriter {
         crate::distance::validate_for_metric(self.config.metric, vector)?;
         let flat = match self.work.flat.as_mut() {
             Some(f) => f,
-            None => self
-                .work
-                .flat
-                .insert(FlatIndex::new(vector.len(), self.config.metric)?),
+            None => {
+                let flat = if self.config.store_raw {
+                    FlatIndex::new(vector.len(), self.config.metric)?
+                } else {
+                    FlatIndex::new_sq8_only(vector.len(), self.config.metric)?
+                };
+                self.work.flat.insert(flat)
+            }
         };
-        let is_new = flat.get_raw_vector(slot).is_none();
+        let is_new = !flat.contains(slot);
         if !is_new || slot.0 < flat.next_slot() {
             // Kein reines Anhängen: ein laufender Aufbau könnte diesen Slot schon gelesen haben.
             self.rewrite_seq = self.rewrite_seq.wrapping_add(1);
         }
+        // Ohne Rohvektoren gibt es keinen Aufbau, der den Tail je leeren würde.
         if is_new
+            && self.config.store_raw
             && flat.len() >= resolve_flat_threshold(self.config.flat_threshold, flat.dimension())
             && self.work.tail_len >= self.config.tail_limit
         {
@@ -1077,7 +1140,7 @@ impl VectorWriter {
                 .work
                 .flat
                 .as_ref()
-                .is_some_and(|flat| flat.get_raw_vector(slot).is_some());
+                .is_some_and(|flat| flat.contains(slot));
         if in_graph {
             self.work.retired_in_graph = self.work.retired_in_graph.saturating_add(1);
         }
@@ -1105,6 +1168,9 @@ impl VectorWriter {
     /// Aufbau über `[0, upto)` unabhängig von den Schwellen (Tests, Fassade, erzwungener
     /// Aufbau). `None`, wenn keine Daten vorliegen.
     pub fn build_job(&self, upto: u32) -> Option<BuildJob> {
+        if !self.config.store_raw {
+            return None;
+        }
         let flat = self.work.flat.as_ref()?;
         let upto = upto.min(flat.next_slot());
         if upto == 0 {
@@ -1144,7 +1210,7 @@ impl VectorWriter {
         late_retires.remove_range(built.upto..);
         let retired_in_graph = late_retires
             .iter()
-            .filter(|&slot| flat.get_raw_vector(ChunkSlot(slot)).is_some())
+            .filter(|&slot| flat.contains(ChunkSlot(slot)))
             .count();
         self.work.tail_len = flat.slots_from(built.upto).count();
         self.work.covered = built.upto;
@@ -1216,7 +1282,10 @@ impl VectorWriter {
         };
         let mut present = RoaringBitmap::new();
         let mut slots = Vec::new();
-        for slot in flat.slots_from(0) {
+        for slot in flat
+            .slots_from(0)
+            .filter(|&slot| flat.get_raw_vector(ChunkSlot(slot)).is_some())
+        {
             if !skip.contains(slot) && !self.retired.contains(slot) {
                 present.insert(slot);
                 slots.push(slot);
@@ -1262,6 +1331,8 @@ impl VectorWriter {
             ..self.config
         });
         let mut targets = RoaringBitmap::new();
+        // SQ8-only überträgt die Codes bit-identisch; diese Karte behält nur geprüfte Slots.
+        let mut kept_map = Vec::new();
         for old_slot in self.slots() {
             if !keep.contains(old_slot) || self.retired.contains(old_slot) {
                 continue;
@@ -1286,12 +1357,26 @@ impl VectorWriter {
                     "compact_into: Ziel-Slot {new_slot} ist mehrfach belegt (Quell-Slot {old_slot})"
                 )));
             }
+            if !self.config.store_raw {
+                if kept_map.len() <= slot_idx {
+                    kept_map.resize(slot_idx.saturating_add(1), u32::MAX);
+                }
+                if let Some(entry) = kept_map.get_mut(slot_idx) {
+                    *entry = new_slot;
+                }
+                continue;
+            }
             let Some(vec_data) = self.raw_vector(ChunkSlot(old_slot)) else {
                 return Err(VectorError::InvalidInput(format!(
                     "compact_into: Rohvektor für Slot {old_slot} fehlt"
                 )));
             };
             next.insert_unbounded(ChunkSlot(new_slot), vec_data)?;
+        }
+        if let (false, Some(flat)) = (self.config.store_raw, self.work.flat.as_ref()) {
+            let remapped = flat.remapped(&kept_map)?;
+            next.work.tail_len = remapped.len();
+            next.work.flat = Some(remapped);
         }
         next.config.tail_limit = self.config.tail_limit;
         next.publish();
@@ -1352,6 +1437,11 @@ impl VectorWriter {
     /// Übergang: ohne Aufrufer außerhalb des Crates, Entfernung bzw. Ersatz mit Rückfrage E-3.
     #[doc(hidden)]
     pub fn flush_segment(&self, dir: &Path, segment_id: u64) -> Result<PathBuf> {
+        if !self.config.store_raw {
+            return Err(VectorError::InvalidInput(
+                "SQ8-only hält keine Rohvektoren; ein Segment wäre leer".into(),
+            ));
+        }
         let dest = dir.join(format!("vec_seg_{segment_id:08}.bin"));
         let dim = self.work.flat.as_ref().map_or(0, FlatIndex::dimension);
         let dim_u32 =

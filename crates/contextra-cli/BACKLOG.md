@@ -38,3 +38,12 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - Keine Fachlogik: Das Crate übersetzt Argumente in Aufrufe der Fassade `contextra`.
 - Exit-Codes sind Vertrag (`D-110`, `tests/e2e/README.md`).
+
+### Löschbefehle (Befunde L-01 bis L-14, Stand 2026-12-22)
+
+- **L-02:** `erase --resume` setzt angenommene Löschungen fort; `doctor` nennt den Rückstand und endet mit Exit 7, solange etwas offen ist.
+- **L-04:** `verify-erased <QUELLE> [--collection]`: Exit 0 nur mit Beleg, 3 unbekannt, 7 vorhanden oder offen. `verify-erased --bytes <FOLGE>` sucht nur Bytes. Exit 3 heißt sonst Konfigurationsfehler (`D-110`), das gehört in die README aus `B-850`.
+- **L-06:** Im Bericht ist `stage` `null`, sobald eine Quelle scheitert.
+- **L-07, L-10:** `erase --reason`, `--cascade`, `--keep-derived`; Ausnahmen aus dem Siegel stehen im Bericht.
+- **Prozessabbruch:** `tests/erase_batch.rs::kill_waehrend_des_loeschens_wird_fortgesetzt` beendet das Binary ohne Testfeatures mit SIGKILL und prüft nach `erase --resume`, dass keine Quelle halb gelöscht ist.
+- Übrige L-Punkte: `contextra-engine` und `contextra-store`.

@@ -163,6 +163,21 @@ impl CollectionHandle {
         Ok(order.into_iter().skip(1).rev().collect())
     }
 
+    /// Transitiv aus `root` abgeleitete Dokumente, tiefste zuerst. Mit `hidden` auch über
+    /// ausgeblendete und abgelöste Datensätze (liest den ganzen Bestand), sonst nur sichtbare.
+    ///
+    /// # Fehler
+    /// `InvalidInput` über [`MAX_CASCADE_DOCUMENTS`], sonst Store-Fehler.
+    pub async fn derived_documents(&self, root: &DocKey, hidden: bool) -> Result<Vec<DocKey>> {
+        self.ensure_open()?;
+        let stored = if hidden {
+            self.stored_lineage().await?
+        } else {
+            BTreeMap::new()
+        };
+        self.cascade_plan(root, &stored)
+    }
+
     async fn run_cascade(&self, root: &DocKey, mode: Cascade) -> Result<CascadeOutcome> {
         self.ensure_open()?;
         let mut outcome = CascadeOutcome::default();

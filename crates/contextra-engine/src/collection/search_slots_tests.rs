@@ -454,10 +454,11 @@ async fn get_bleibt_bei_cutover_konsistent() {
     assert_eq!(loaded.chunks.len(), 1);
 }
 
-/// P09-Nachlauf: Ein Cutover zwischen Pin und Generation in `manifest_ops_for_erase`
-/// darf keine leere Op-Liste liefern (sonst Löschlücke nach Compaction).
+/// P09-Nachlauf, L-03: Ein Cutover zwischen Pin und Generation darf weder eine leere Op-Liste
+/// liefern (Löschlücke) noch die alten Slotnummern auf die neue Generation anwenden (fremde
+/// Daten): Er ergibt `Conflict`, mit der neuen Generation sind die Ops vollständig.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn cutover_zwischen_pin_und_sicht_in_manifest_ops_for_erase_konsistent() {
+async fn cutover_zwischen_pin_und_sicht_in_slot_owners_ist_konflikt() {
     let (_dir, _engine, col, name) = setup(1).await;
     for i in 0..3 {
         col.insert(doc_write(&name, &format!("d{i}"), &[], false, "hallo welt"))
@@ -478,15 +479,23 @@ async fn cutover_zwischen_pin_und_sicht_in_manifest_ops_for_erase_konsistent() {
         .unwrap();
     });
 
-    let ops = col.manifest_ops_for_erase(&[ChunkSlot(0)]).await.unwrap();
+    let slots = [ChunkSlot(0)];
+    // Der Pin liegt vor dem Cutover: Die Besitzer stammen folgerichtig aus Generation 0.
+    let owners = col.slot_owners(GenerationId(0), &slots).await.unwrap();
+    assert_eq!(owners.len(), 1);
     assert!(
         fired.load(std::sync::atomic::Ordering::SeqCst),
-        "pin_view_hook muss in manifest_ops_for_erase feuern"
+        "pin_view_hook muss in slot_owners feuern"
     );
-    assert!(
-        !ops.is_empty(),
-        "manifest_ops_for_erase darf bei Cutover keine leeren Ops liefern (Löschlücke!)"
-    );
+    let alt = col.slot_ops(GenerationId(0), &slots, owners).await;
+    assert!(matches!(alt, Err(ContextraError::Conflict(_))), "{alt:?}");
+
+    let gen = col.current_gen();
+    assert_eq!(gen, GenerationId(1));
+    let owners = col.slot_owners(gen, &slots).await.unwrap();
+    assert_eq!(owners.len(), 1);
+    let ops = col.slot_ops(gen, &slots, owners).await.unwrap();
+    assert!(!ops.is_empty(), "leere Ops nach Cutover (Löschlücke!)");
 }
 
 /// P09-Nachlauf: Ein Cutover zwischen Pin und Generation in `upsert_batch_once`

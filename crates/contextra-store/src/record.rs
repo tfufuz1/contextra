@@ -176,6 +176,9 @@ pub fn wal_op_key(op: &contextra_ports::WalOp) -> Option<Bytes> {
             ..
         } => Some(manifest_key(*tenant, *col, doc_key)),
         WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => Some(key.clone()),
+        // TODO(DR1 §1.3, B-545): Eigenen Vektor-Schlüssel neben dem `ChunkRecord` vergeben
+        // (Übergang `t:{t}:c:{c}:g:{g}:v:{slot_be32}`, in 8R Präfix `0x05`/Subkind `0x02`),
+        // damit Treffer ohne Vektor gelesen werden; Record und Vektor immer gemeinsam löschen.
         WalOp::PutVector { .. } => None,
     }
 }

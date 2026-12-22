@@ -246,24 +246,62 @@ impl LsmStorage {
     ///
     /// # Fehler
     /// Fehler beim Schreiben der Pending-Liste beenden die Schleife.
+    // TODO(DR1-10, B-55c, F-04): auf `Condvar` + `stop: bool` umstellen (0-tokio), sobald
+    // `RankedMutex` (DR1-15) vorliegt.
     pub async fn run_pending_delete_worker(
         &self,
         stop: Arc<tokio::sync::Notify>,
     ) -> std::result::Result<(), contextra_types::ErasureError> {
         let wake = self.erasure.pending_delete_notify();
         let stop_flag = std::sync::atomic::AtomicBool::new(false);
+        // Einmal für die ganze Laufzeit anmelden: Zwischen zwei Wartepunkten angemeldet ginge
+        // ein `notify_waiters` genau dazwischen verloren.
+        let mut stopped = std::pin::pin!(stop.notified());
+        stopped.as_mut().enable();
+        let drain_stop = tokio::sync::Notify::new();
         loop {
-            self.erasure
-                .pending_retry_until_drained_with_flag(&stop_flag, &stop)
-                .await?;
-            if stop_flag.load(Ordering::Acquire) {
-                return Ok(());
+            {
+                let mut drain = std::pin::pin!(self
+                    .erasure
+                    .pending_retry_until_drained_with_flag(&stop_flag, &drain_stop));
+                tokio::select! {
+                    biased;
+                    () = stopped.as_mut() => {
+                        // Den laufenden Durchgang geordnet beenden, nicht mittendrin verwerfen.
+                        stop_flag.store(true, Ordering::Release);
+                        drain_stop.notify_one();
+                        drain.await?;
+                        return Ok(());
+                    }
+                    drained = drain.as_mut() => drained?,
+                };
             }
             tokio::select! {
+                () = stopped.as_mut() => return Ok(()),
                 () = wake.notified() => {}
-                () = stop.notified() => return Ok(()),
             }
         }
+    }
+
+    /// Dateien mit gelöschten Daten, die noch auf ihr Entfernen warten (Leases, I/O-Fehler).
+    pub async fn erasure_outstanding_files(&self) -> usize {
+        self.erasure.pending_ref().snapshot_entries().await.len()
+    }
+
+    /// Beendete Löschaufträge, deren Folgeschritte noch nicht bestätigt sind.
+    pub async fn completed_erasures(&self) -> Vec<crate::erasure::CompletedErasure> {
+        self.erasure.completed_plans().await
+    }
+
+    /// Verwirft die Pläne beendeter Löschaufträge; danach stehen ihre Dokumentschlüssel nicht
+    /// mehr im Löschjournal.
+    ///
+    /// # Fehler
+    /// Journal- und I/O-Fehler.
+    pub async fn forget_completed_erasures(
+        &self,
+    ) -> std::result::Result<(), contextra_types::ErasureError> {
+        self.erasure.forget_completed().await
     }
 
     /// Liefert den Boot-Bericht des Erasure-Kernels.

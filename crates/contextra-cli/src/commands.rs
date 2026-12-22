@@ -6,14 +6,16 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use contextra::{CollectionName, Contextra, ContextraError, ProviderStatus};
+use contextra::{
+    CollectionName, Contextra, ContextraError, ErasureEvidence, ProviderStatus, SourceEraseOptions,
+};
 
 use crate::config;
 use crate::error::{exit_code, CliError};
 use crate::output;
 use crate::{
     DeleteArgs, DoctorArgs, EmbedderArgs, EraseArgs, EraseStageArg, IngestArgs, ReembedArgs,
-    SearchArgs, VerifyErasedArgs, WalInspectArgs, WalRepairArgs,
+    SearchArgs, VerifyErasedArgs, VerifyTarget, WalInspectArgs, WalRepairArgs,
 };
 
 async fn open_db(
@@ -98,7 +100,11 @@ pub async fn delete(
     let json = args.json;
     let source_hash = contextra::source_hash(&args.source);
     let db = open_db(data_dir, None, _env).await?;
-    let result = db.delete_source(&collection, &args.source, false).await;
+    let options = SourceEraseOptions {
+        derived: args.derived,
+        ..SourceEraseOptions::default()
+    };
+    let result = db.delete_source(&collection, &args.source, options).await;
     let report = finish_db(db, result).await?;
 
     if let Some(report_path) = &args.report {
@@ -124,20 +130,13 @@ pub async fn delete(
         ));
     }
 
-    if let Some(contextra::DiskCheck::NotPossible(grund)) = report.disk_check {
-        return Err(CliError::from_contextra(
-            &ContextraError::DurabilityOutcomeUnknown {
-                reason: format!("Plattenscan nach dem Löschen nicht möglich ({grund:?})").into(),
-            },
-        ));
-    }
-
     output::format_delete(&report, json)
 }
 
 /// Führt `contextra erase` aus: mehrere Quellen in einem Löschauftrag (`--stage purged`) oder
 /// nur logisch (`--stage retired`). Liefert Text und Exit-Code: `0`, sonst der Code der ersten
-/// gescheiterten Quelle bzw. `7`, wenn der Plattenscan Reste findet oder nicht möglich ist.
+/// gescheiterten Quelle bzw. `7`, wenn der Plattenscan Reste findet. Ein nicht möglicher
+/// Plattenscan ist kein Löschfehler: Der Nachweis steht in `stage`, der Grund in `disk_check`.
 ///
 /// # Errors
 /// Wenn der Store oder die Collection nicht geöffnet werden kann, der Löschauftrag scheitert
@@ -147,10 +146,22 @@ pub async fn erase(
     args: EraseArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<(String, u8), CliError> {
+    if args.resume {
+        let db = open_db(data_dir, None, env).await?;
+        let result = db.resume_erasures().await;
+        let backlog = finish_db(db, result).await?;
+        let out = output::format_backlog(&backlog, args.json)?;
+        return Ok((out, if backlog.is_empty() { 0 } else { EXIT_FINDING }));
+    }
     let collection = collection_name(&args.collection)?;
     let db = open_db(data_dir, None, env).await?;
-    let soft = args.stage == EraseStageArg::Retired;
-    let result = db.erase_batch(&collection, args.sources, soft).await;
+    let options = SourceEraseOptions {
+        soft: args.stage == EraseStageArg::Retired,
+        reason: args.reason,
+        derived: args.derived,
+        ..SourceEraseOptions::default()
+    };
+    let result = db.erase_batch(&collection, args.sources, options).await;
     let batch = finish_db(db, result).await?;
     let timestamp = contextra::unix_timestamp_s();
 
@@ -164,44 +175,74 @@ pub async fn erase(
         })?;
     }
 
-    let residue = batch.report.occurrences > 0
-        || matches!(
-            batch.report.disk_check,
-            Some(contextra::DiskCheck::NotPossible(_))
-        );
+    let residue = batch.report.occurrences > 0;
     let failed = batch
         .sources
         .iter()
         .find_map(|s| s.outcome.as_ref().err())
         .map(|e| exit_code(e.class()));
-    let code = failed.unwrap_or(if residue { EXIT_WAL_FINDING } else { 0 });
+    let code = failed.unwrap_or(if residue { EXIT_FINDING } else { 0 });
     let out = output::format_erase_batch(&batch, args.json, true, timestamp)?;
     Ok((out, code))
 }
 
-/// Führt `contextra verify-erased` aus (WP4).
+/// Führt `contextra verify-erased` aus. Exit-Code für eine Quelle: `0` nur mit Löschbeleg, `3`
+/// wenn nichts über sie bekannt ist, sonst `7`. Für `--bytes`: `0` ohne Treffer, sonst `7`.
 ///
 /// # Errors
-/// Bei ungültigen Pfaden oder I/O-/Serialisierungsfehlern.
-pub fn verify_erased(data_dir: &Path, args: VerifyErasedArgs) -> Result<(String, u8), CliError> {
-    let report = contextra::verify_erased(data_dir, &args.target)
-        .map_err(|e| CliError::from_contextra(&e))?;
+/// `NotFound` ohne Datenverzeichnis, `InvalidInput` bei leerem Ziel, sonst I/O- und Store-Fehler.
+pub async fn verify_erased(
+    data_dir: &Path,
+    args: VerifyErasedArgs,
+    env: &BTreeMap<String, String>,
+) -> Result<(String, u8), CliError> {
+    let source = match args.target {
+        VerifyTarget::Bytes(marker) => {
+            let report = contextra::scan_bytes(data_dir, &marker)
+                .map_err(|e| CliError::from_contextra(&e))?;
+            let clean = report.hits == 0 && !report.encrypted;
+            let out = output::format_byte_scan(&report, args.json)?;
+            return Ok((out, if clean { 0 } else { EXIT_FINDING }));
+        }
+        VerifyTarget::Source(source) if source.is_empty() => {
+            return Err(CliError::from_contextra(&ContextraError::InvalidInput(
+                "Quelle darf nicht leer sein".into(),
+            )));
+        }
+        VerifyTarget::Source(source) => source,
+    };
+    if !data_dir.is_dir() {
+        // Eine Prüfung legt keinen Store an.
+        return Err(CliError::from_contextra(&ContextraError::NotFound(
+            format!("Datenverzeichnis fehlt: {}", data_dir.display()).into(),
+        )));
+    }
+    let collection = args
+        .collection
+        .as_deref()
+        .map(collection_name)
+        .transpose()?;
+    let db = open_db(data_dir, None, env).await?;
+    let result = db.verify_erased(collection.as_ref(), &source).await;
+    let report = finish_db(db, result).await?;
     let out = output::format_verify_erased(&report, args.json)?;
-    let code = match report.disk_check {
-        contextra::DiskCheck::Clean { .. } => 0,
-        contextra::DiskCheck::Residue { .. } | contextra::DiskCheck::NotPossible(_) => 7,
+    let code = match report.evidence {
+        ErasureEvidence::Purged { .. } => 0,
+        ErasureEvidence::Unknown => exit_code(contextra::ErrorClass::NotFound),
+        _ => EXIT_FINDING,
     };
     Ok((out, code))
 }
 
 /// Exit-Code bei degradiertem Embedder (`ErrorClass::Degraded`).
 pub const EXIT_DEGRADED: u8 = 6;
-/// Exit-Code bei WAL-Befund (`ErrorClass::Integrity`).
-pub const EXIT_WAL_FINDING: u8 = 7;
+/// Exit-Code bei Befund an WAL oder Löschung (`ErrorClass::Integrity`).
+pub const EXIT_FINDING: u8 = 7;
 
 /// Führt `contextra doctor` aus (`B-32`): öffnet den Store (prüft damit Format und
 /// Schlüsselkopf), danach rein lesende Diagnose. Liefert Text und Exit-Code
-/// (0 gesund, 6 Embedder nicht erreichbar oder Vektoren verloren, 7 WAL-Befund).
+/// (0 gesund, 6 Embedder nicht erreichbar oder Vektoren verloren, 7 WAL-Befund oder offene
+/// Löschungen).
 ///
 /// # Errors
 /// Wenn der Store nicht geöffnet werden kann oder die Prüfung selbst scheitert.
@@ -214,8 +255,8 @@ pub async fn doctor(
     let result = db.doctor().await;
     let report = finish_db(db, result).await?;
     let out = output::format_doctor(&report, args.json)?;
-    let code = if output::wal_has_findings(&report.wal) {
-        EXIT_WAL_FINDING
+    let code = if output::wal_has_findings(&report.wal) || !report.erasures.is_empty() {
+        EXIT_FINDING
     } else if report.provider_unreachable || report.lost_vector_segments > 0 {
         EXIT_DEGRADED
     } else {
@@ -233,7 +274,7 @@ pub fn wal_inspect(data_dir: &Path, args: &WalInspectArgs) -> Result<(String, u8
     let segments = contextra::wal_inspect(data_dir).map_err(|e| CliError::from_contextra(&e))?;
     let out = output::format_wal_inspect(&segments, args.json)?;
     let code = if output::wal_has_findings(&segments) {
-        EXIT_WAL_FINDING
+        EXIT_FINDING
     } else {
         0
     };

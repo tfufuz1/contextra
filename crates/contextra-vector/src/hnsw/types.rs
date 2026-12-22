@@ -42,6 +42,9 @@ impl Drop for VectorData {
 }
 
 /// A node in the HNSW graph.
+// TODO(DR2-06, DR2 §1.3, F-07, F-08, B-350): `vector: VectorData` entfernen (Zero-Duplication
+// Shared-SQ8 über `FlatIndex`), `max_layer` auf `u32` verkleinern (`size_of::<HnswNode>() <= 16`).
+// Reihenfolge beachten: erst nach `DR2-05`, `B-545` und `DR2-07`.
 #[derive(Debug)]
 pub struct HnswNode {
     pub(crate) doc_id: ChunkSlot,

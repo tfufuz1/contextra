@@ -21,8 +21,9 @@ use roaring::RoaringBitmap;
 use crate::build_pool::BuildExecutor;
 #[cfg(test)]
 use crate::build_pool::ScopedThreads;
+use crate::distance::validate_and_norm_sq_checked;
 use crate::error::{Result, VectorError};
-use crate::flat::{FlatIndex, FlatScratch, RescoreReader};
+use crate::flat::{FlatIndex, FlatScratch, Rescore, RescoreReader, DEFAULT_RESCORE_FACTOR};
 use crate::hnsw::{HnswConfig, HnswIndex};
 use crate::stop::{StopFn, StopGate};
 use crate::types::{layer_rng, ChunkSlot, DistanceMetric};
@@ -273,6 +274,14 @@ impl VectorViewSnapshot {
         if k == 0 || allowed.is_empty() {
             return Ok((Vec::new(), false));
         }
+        self.flat_tail.check_dimension(query)?;
+        let valid = validate_and_norm_sq_checked(self.metric, query)?;
+        let rescore = Rescore {
+            reader: rescore,
+            factor: DEFAULT_RESCORE_FACTOR,
+            end_k: k,
+        };
+        let pool = rescore.pool(k);
         let mut gate = StopGate::new(stop);
         let mut merged: Vec<(ChunkSlot, f64)> = Vec::new();
         let mut halted = false;
@@ -284,53 +293,22 @@ impl VectorViewSnapshot {
                 halted = true;
                 break;
             }
-            let hits = seg.index.search_acorn(query, k, ef.max(k), &pred)?;
-            for (slot, dist) in hits {
-                let d = if let Some(reader) = rescore {
-                    if let Some(full) = reader.read_vector(slot)? {
-                        crate::distance::canonical_rescore_distance(query, &full, self.metric)?
-                    } else {
-                        f64::from(dist)
-                    }
-                } else {
-                    f64::from(dist)
-                };
-                merged.push((slot, d));
-            }
+            let hits = seg.index.search_acorn(query, pool, ef.max(pool), &pred)?;
+            merged.extend(hits.into_iter().map(|(slot, d)| (slot, f64::from(d))));
         }
 
         // 2. SQ8-Flat-Tail abfragen
+        let mut scratch = FlatScratch::default();
         if !halted && !self.flat_tail.is_empty() {
-            let mut tail_out = Vec::new();
-            let mut scratch = FlatScratch::default();
-            self.flat_tail.search_with_rescore(
-                query,
-                k,
-                allowed,
-                rescore,
-                &mut scratch,
-                &mut tail_out,
-            )?;
-            for (slot, dist) in tail_out {
-                merged.push((slot, f64::from(dist)));
-            }
+            self.flat_tail
+                .candidates_into(valid, pool, allowed, 0, None, &mut scratch)?;
+            merged.extend_from_slice(&scratch.cands);
         }
 
-        // 3. Kanonischer Merge mit deterministischem Tie-Break (Distanz, Slot) + Deduplizierung
-        merged.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        merged.dedup_by(|a, b| a.0 == b.0);
-        merged.truncate(k);
-
-        let out = merged
-            .into_iter()
-            .map(|(slot, d)| {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "API-Rueckgabetyp ist f32; Sortierung erfolgte in f64"
-                )]
-                (slot, d as f32)
-            })
-            .collect();
+        // 3. Kanonischer Merge (Distanz, Slot), Deduplizierung, gebündelte Nachbewertung
+        let mut out = Vec::new();
+        self.flat_tail
+            .rank_into(valid, k, rescore, &mut scratch, &mut merged, &mut out)?;
         Ok((out, halted))
     }
 }

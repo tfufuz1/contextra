@@ -412,7 +412,7 @@ async fn selektiver_filter_liefert_exakte_top_k() {
     let writes: Vec<DocumentWrite> = (0..DOCS)
         .map(|i| {
             let selected = i % 100 == 99;
-            // Kosinus zur Anfrage (1,0,0,0) fällt mit `angle`; Treffer liegen hinten.
+            // Kosinus zur Anfrage (1,0) fällt mit `angle`; Treffer liegen hinten.
             let angle = if selected {
                 1.0 + f32::from(i) / 2000.0
             } else {
@@ -426,7 +426,7 @@ async fn selektiver_filter_liefert_exakte_top_k() {
             write_with_meta(
                 &format!("d{i:04}"),
                 text,
-                vec![angle.cos(), angle.sin(), 0.0, 0.0],
+                vec![angle.cos(), angle.sin()],
                 meta(vec![("selected", MetadataScalar::Bool(selected))]),
                 ExpectedVersion::Absent,
             )
@@ -441,7 +441,7 @@ async fn selektiver_filter_liefert_exakte_top_k() {
     };
     let mut query = SearchQuery::new(TenantId::SYSTEM, K);
     query.filter = Some(filter.clone());
-    query.vector = Some(vec![1.0, 0.0, 0.0, 0.0]);
+    query.vector = Some(vec![1.0, 0.0]);
     let got: Vec<Vec<u8>> = col
         .search(query.clone())
         .await
@@ -460,7 +460,7 @@ async fn selektiver_filter_liefert_exakte_top_k() {
     query.text = Some("frist".to_string());
     let text_only = col.search(query.clone()).await.unwrap();
     assert_eq!(text_only.hits.len(), K);
-    query.vector = Some(vec![1.0, 0.0, 0.0, 0.0]);
+    query.vector = Some(vec![1.0, 0.0]);
     let hybrid = col.search(query).await.unwrap();
     assert_eq!(hybrid.hits.len(), K);
     for hit in text_only.hits.iter().chain(&hybrid.hits) {

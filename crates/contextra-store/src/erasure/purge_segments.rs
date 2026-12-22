@@ -188,6 +188,8 @@ fn rewrite_segment(
         }
         Csg2Kind::Vis => return Ok(None),
     };
+    // TODO(DR1-18, F-04, B-535): O(N)-`CSG2`-Segment-Rewrite durch Lethe/FADE-Compaction
+    // (`compaction/fade.rs`, `subject_bloom`, `sstable/fade_footer.rs`) ersetzen und Modul löschen.
     Ok(Some(Rewritten {
         bytes,
         blake3_prefix,

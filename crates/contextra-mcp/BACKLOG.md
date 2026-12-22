@@ -26,3 +26,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - `sandbox.rs` `TOOL_REGISTRY` (Kategorie `DatabaseRead|Write|Erase|CodeExecution`, `INV-MCP-1`) ist Single Source of Truth für `tools/list`.
 - `contextra_recall` (`tools_recall.rs`): die `install.key`-Rahmung erzeugt ausschließlich `CollectionHandle::recall`; `content_provenance = retrieved_untrusted_data` bleibt Pflicht.
 - `contextra_erase` erfordert `--allow-erase` und `confirm: true` (`INV-MCP-2`).
+
+### Löschwerkzeuge (Befunde L-01 bis L-14, Stand 2026-12-22)
+
+- **L-06:** `contextra_erase` meldet `state: null` und `purged: false`, sobald ein Dokument scheitert.
+- **L-07, L-10:** `reason` geht in den Auftrag; `derived` (`reject` als Standard, `cascade`, `keep`) entscheidet über abgeleitete Dokumente; `exceptions` nennt die Ausnahmen aus dem Siegel. `contextra_delete` nennt `derived_documents`, die sichtbar bleiben.
+- Test: `src/tests.rs::contextra_erase_meldet_teilerfolg_und_ausnahmen_ehrlich`. Übrige L-Punkte: `contextra-engine` und `contextra-store`.

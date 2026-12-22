@@ -62,10 +62,15 @@ mod tests {
             ),
             key in proptest::collection::vec(0u8..3, 0..5),
         ) {
+            // Je Muster ein Urteil: Widersprüche lehnt `KeyScope::new` als `ScopeAmbiguous` ab.
+            let rules: std::collections::BTreeMap<_, _> = rules
+                .into_iter()
+                .map(|(exact, bytes, is_in)| ((exact, bytes), is_in))
+                .collect();
             let scope = KeyScope::new(
                 rules
                     .into_iter()
-                    .map(|(exact, bytes, is_in)| (
+                    .map(|((exact, bytes), is_in)| (
                         if exact { KeyPattern::Exact(bytes) } else { KeyPattern::Prefix(bytes) },
                         if is_in { Verdict::In } else { Verdict::Out },
                     ))

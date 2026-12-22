@@ -9,7 +9,7 @@
 - **Öffnen & Konfiguration:** `ContextraBuilder` (`builder`) und `open` prüfen Pfad/Passphrase, initialisieren optional den HTTP-Embedding-Provider (`contextra-infer-http`, Feature `http-embeddings`) und öffnen die Engine.
 - **Einlesen (`D-160`):** `ingest_path` liest TXT, Markdown, PDF und DOCX idempotent über BLAKE3 ein, ersetzt geänderte Quellen und zieht entfernte Quellen zurück.
 - **Suche:** `search_text` sucht rein lexikalisch oder hybrid mit Vektor-Embeddings (`degraded`, wenn der Provider vorübergehend ausfällt).
-- **Löschung & Nachweis (`D-158`):** `delete_source`, `purge` und `verify_erased` unterscheiden weiches Retire von physischem `Purged` und melden über `DiskCheck` ehrlich, ob der Plattenscan sauber (`Clean`), mit Resten (`Residue`) oder nicht prüfbar (`NotPossible`) war.
+- **Löschung & Nachweis (`D-158`):** `delete_source`, `erase_batch` und `purge` unterscheiden weiches Retire von physischem `Purged`; die Gesamtstufe ist `None`, sobald eine Quelle scheitert. `DiskCheck` meldet getrennt davon, ob der Plattenscan sauber (`Clean`), mit Resten (`Residue`) oder nicht prüfbar (`NotPossible`) war. `verify_erased` belegt die Löschung einer Quelle aus dem dauerhaften Löschbeleg und dem Bestand, ohne Beleg ist sie „unbekannt“; `scan_bytes` sucht nur eine Bytefolge und sagt keine Löschung zu. Angenommene Löschungen laufen nach Fehlern und Neustart von selbst weiter (`resume_erasures`, `doctor`).
 
 ## Beispiel
 

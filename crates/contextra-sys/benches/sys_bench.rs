@@ -5,8 +5,9 @@
 //! # Benchmark-Suite: `sys_bench`
 //!
 //! Misst Durchsatz und Latenz zentraler Betriebssystem-Primitive aus `contextra-sys`:
-//! - **Durability Flushes:** `durable_flush_file`, `write_all_durable` (mit `fdatasync`),
-//!   `write_all_buffered_nosync` (ohne) und `DurableFile`.
+//! - **Durability Flushes** (Gruppe `durability`): `durable_flush_file`, `write_all_durable`
+//!   (mit `fdatasync`) und `DurableFile`.
+//! - **Gepuffert, ohne Dauerhaftigkeit** (Gruppe `buffered`): `write_all_buffered_nosync`.
 //! - **Memory-Mapping:** `mmap_readonly` und `SealedMap` Zugriffe.
 
 #![allow(unsafe_code)]
@@ -95,14 +96,7 @@ fn bench_durability_primitives(c: &mut Criterion) {
         .expect("open write file");
 
     let chunk = vec![0xBBu8; 4096];
-    // Ohne und mit `fdatasync` getrennt: Nur der zweite Wert beschreibt Dauerhaftigkeit (F-03).
-    group.bench_function("write_all_buffered_nosync_4k", |b| {
-        b.iter(|| {
-            write_all_buffered_nosync(black_box(&mut write_file), black_box(&chunk))
-                .expect("write all buffered");
-        })
-    });
-
+    // Nur dauerhafte Schreibwege; das Ziel ohne `fdatasync` liegt in der Gruppe `buffered` (F-03).
     group.bench_function("write_all_durable_4k", |b| {
         b.iter(|| {
             write_file
@@ -129,6 +123,30 @@ fn bench_durability_primitives(c: &mut Criterion) {
                 .write_all(black_box(&durable_chunk))
                 .expect("dirty durable file before sync_data");
             durable_file.sync_data().expect("durable file sync data");
+        })
+    });
+
+    group.finish();
+}
+
+/// Vergleichsziel ohne `fdatasync` (F-03): bewusst nicht in `durability/`, denn der Wert sagt
+/// nichts über Dauerhaftigkeit. Gleiche Schreiblänge und gleiches Überschreiben ab Offset 0 wie
+/// `durability/write_all_durable_4k`, damit die Datei über die Iterationen nicht wächst.
+fn bench_buffered_write(c: &mut Criterion) {
+    let data_dir = validated_data_dir();
+    let mut group = c.benchmark_group("buffered");
+
+    let temp_dir = tempfile::tempdir_in(&data_dir).expect("tempdir im validierten Medium");
+    let mut write_file =
+        File::create(temp_dir.path().join("bench_buffered.bin")).expect("create write file");
+    let chunk = vec![0xBBu8; 4096];
+    group.bench_function("write_all_buffered_nosync_4k", |b| {
+        b.iter(|| {
+            write_file
+                .seek(SeekFrom::Start(0))
+                .expect("seek before write");
+            write_all_buffered_nosync(black_box(&mut write_file), black_box(&chunk))
+                .expect("write all buffered");
         })
     });
 
@@ -268,6 +286,7 @@ fn bench_direct_io_vs_buffered(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_durability_primitives,
+    bench_buffered_write,
     bench_mmap_primitives,
     bench_direct_io_vs_buffered
 );

@@ -38,3 +38,5 @@ mod simd_numerical_audit;
 mod sq8_bias_calibration;
 #[path = "sq8_error_bound_proptest.rs"]
 mod sq8_error_bound_proptest;
+#[path = "sq8_only.rs"]
+mod sq8_only;

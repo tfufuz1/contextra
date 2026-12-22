@@ -13,6 +13,11 @@
 //! `|q·x − q̂·x̂| ≤ (‖q‖₁·s + ‖x‖₁·t + n·s·t/2)/2`; das `f32`-Rescoring der Top `max(2·k, 64)`
 //! macht die Rangfolge exakt. Die Codes liegen nur im Speicher (die Persistenz speichert
 //! Roh-`f32`), eine Formatänderung auf der Platte entfällt.
+//!
+//! **Nachbewertung (`B-360`).** Liegt kein `f32` im RAM ([`FlatIndex::new_sq8_only`]), liefert die
+//! Suche ohne [`RescoreReader`] die SQ8-Ränge. Mit Reader werden die besten
+//! `max(end_k · rescore_factor, 32)` Kandidaten in **einem** gebündelten Lesen geholt und mit
+//! `canonical_rescore_distance` neu bewertet. Alle übrigen folgen dahinter in SQ8-Reihenfolge.
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -20,7 +25,9 @@ use std::sync::Arc;
 
 use roaring::RoaringBitmap;
 
-use crate::distance::{try_dot_product_u8, validate_for_metric};
+use crate::distance::{
+    try_dot_product_u8, validate_and_norm_sq_checked, validate_for_metric, ValidatedVec,
+};
 use crate::error::{Result, VectorError};
 use crate::stop::{StopFn, StopGate};
 use crate::types::{ChunkSlot, DistanceMetric};
@@ -97,14 +104,16 @@ struct Query {
 }
 
 impl Query {
-    fn prepare(&mut self, query: &[f32]) {
+    /// Übernimmt die bereits geprüfte Anfrage samt `‖q‖²`; kein zweiter Durchlauf.
+    fn prepare(&mut self, valid: ValidatedVec<'_>) {
+        let query = valid.slice;
         self.code.clear();
         self.code.resize(query.len(), 0);
         self.params = quantize_into(query, &mut self.code);
         #[expect(clippy::cast_precision_loss, reason = "Dimension < 2^24, in f32 exakt")]
         let n = query.len() as f32;
         self.n = n;
-        self.norm_sq = query.iter().map(|x| x * x).sum();
+        self.norm_sq = valid.norm_sq;
     }
 }
 
@@ -163,6 +172,9 @@ fn sq8_distance(
 pub struct FlatScratch {
     query: Query,
     heap: BinaryHeap<HeapCandidate>,
+    /// Kandidaten mit Distanz auf der Skala der Metrik.
+    pub(crate) cands: Vec<(ChunkSlot, f64)>,
+    rescore: RescoreBuffers,
     /// Letzte Suche wurde kooperativ abgebrochen (`B-45d`); Ergebnis ist ein Teilergebnis.
     stopped: bool,
 }
@@ -180,13 +192,169 @@ impl FlatScratch {
     }
 }
 
-/// Austauschbare Quelle für Vollpräzisions-`f32`-Vektoren beim Top-`3·k`-Rescoring (`B-350`).
-///
-/// Im alten Kern liefert `CSG2` die Vektoren, im neuen Kern der Log-Record.
-/// Auf eMMC im L1-Pfad kann das Rescoring per `None` abgeschaltet werden.
+/// Standardwert des Nachbewertungsfaktors (`rescore_k = end_k · Faktor`, mindestens 32).
+pub const DEFAULT_RESCORE_FACTOR: u8 = 3;
+
+/// Untergrenze der nachbewerteten Kandidaten, sobald ein [`RescoreReader`] aktiv ist.
+const MIN_RESCORE_CANDIDATES: usize = 32;
+
+/// Austauschbare Quelle für Vollpräzisions-`f32`-Vektoren beim Nachbewerten (`B-350`, `B-360`).
 pub trait RescoreReader: Send + Sync {
-    /// Lädt den vollen `f32`-Vektor für `slot`, falls vorhanden.
-    fn read_vector(&self, slot: ChunkSlot) -> Result<Option<Vec<f32>>>;
+    /// Lädt die Vektoren aller `slots` in einem Durchlauf. `slots` ist aufsteigend und eindeutig.
+    ///
+    /// `out` wird geleert und erhält genau einen Eintrag je Slot in Eingabereihenfolge; `None`,
+    /// wenn die Quelle den Vektor nicht kennt. Ein solcher Slot bleibt mit seiner bisherigen
+    /// Distanz im Ergebnis: Sichtbarkeit und Löschung regelt allein `allowed`, eine Lücke der
+    /// Quelle darf keinen Treffer verschlucken. Ein `Err` bricht die Suche ab.
+    fn read_vectors_batch(
+        &self,
+        slots: &[ChunkSlot],
+        out: &mut Vec<Option<Vec<f32>>>,
+    ) -> Result<()>;
+
+    /// Einzelabruf über den Batch-Pfad.
+    fn read_vector(&self, slot: ChunkSlot) -> Result<Option<Vec<f32>>> {
+        let mut out = Vec::with_capacity(1);
+        self.read_vectors_batch(&[slot], &mut out)?;
+        Ok(out.pop().flatten())
+    }
+}
+
+/// Nachbewertungsauftrag einer Anfrage.
+#[derive(Clone, Copy)]
+pub(crate) struct Rescore<'a> {
+    pub(crate) reader: Option<&'a dyn RescoreReader>,
+    pub(crate) factor: u8,
+    /// Zahl der Treffer, die der Aufrufer am Ende braucht (nicht die Kandidatenzahl).
+    pub(crate) end_k: usize,
+}
+
+impl<'a> Rescore<'a> {
+    pub(crate) const NONE: Self = Self {
+        reader: None,
+        factor: 0,
+        end_k: 0,
+    };
+
+    /// Reader und Zahl der nachzubewertenden Kandidaten; `None` ohne Reader oder bei Faktor 0.
+    fn active(self) -> Option<(&'a dyn RescoreReader, usize)> {
+        let reader = self.reader.filter(|_| self.factor > 0)?;
+        let n = self.end_k.saturating_mul(usize::from(self.factor));
+        Some((reader, n.max(MIN_RESCORE_CANDIDATES)))
+    }
+
+    /// Kandidatenzahl, die eine Quelle für `k` Treffer sammeln muss.
+    pub(crate) fn pool(self, k: usize) -> usize {
+        self.active().map_or(k, |(_, n)| n.max(k))
+    }
+}
+
+/// Wiederverwendete Puffer des gebündelten Lesens.
+#[derive(Debug, Default)]
+struct RescoreBuffers {
+    slots: Vec<ChunkSlot>,
+    vectors: Vec<Option<Vec<f32>>>,
+}
+
+/// Sortiert nach `(Distanz, Slot)`, bewertet die Spitze über den Reader neu und kürzt auf `k`.
+///
+/// Die nicht nachbewerteten Kandidaten behalten ihre Reihenfolge hinter der Spitze; ihre
+/// gemeldete Distanz wird auf die schlechteste der Spitze angehoben, damit die Liste
+/// monoton bleibt und eine SQ8-Schätzung keinen exakt bewerteten Treffer überholt.
+fn rank_candidates(
+    query: &[f32],
+    metric: DistanceMetric,
+    k: usize,
+    rescore: Rescore<'_>,
+    cands: &mut Vec<(ChunkSlot, f64)>,
+    buffers: &mut RescoreBuffers,
+    out: &mut Vec<(ChunkSlot, f32)>,
+) -> Result<()> {
+    let by_distance =
+        |a: &(ChunkSlot, f64), b: &(ChunkSlot, f64)| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0));
+    cands.sort_unstable_by(by_distance);
+    cands.dedup_by(|a, b| a.0 == b.0);
+    if let Some((reader, n)) = rescore.active() {
+        let n = n.min(cands.len());
+        if let Some(head) = cands.get_mut(..n).filter(|head| !head.is_empty()) {
+            // Aufsteigende Slots erlauben der Quelle sortiertes, gebündeltes Lesen.
+            head.sort_unstable_by_key(|c| c.0);
+            let RescoreBuffers { slots, vectors } = buffers;
+            slots.clear();
+            slots.extend(head.iter().map(|c| c.0));
+            vectors.clear();
+            let read = reader.read_vectors_batch(slots, vectors);
+            let applied = read.and_then(|()| apply_vectors(query, metric, head, vectors));
+            for vector in vectors.iter_mut().flatten() {
+                zeroize::Zeroize::zeroize(vector);
+            }
+            let missing = applied?;
+            if missing > 0 {
+                tracing::warn!(
+                    missing,
+                    requested = head.len(),
+                    "Nachbewertung: Vektoren fehlen, diese Treffer behalten ihre Schätzdistanz"
+                );
+            }
+            head.sort_unstable_by(by_distance);
+            let worst = head.last().map_or(f64::NEG_INFINITY, |c| c.1);
+            for cand in cands.iter_mut().skip(n) {
+                cand.1 = cand.1.max(worst);
+            }
+        }
+    }
+    cands.truncate(k);
+    out.clear();
+    out.reserve(cands.len());
+    for &(slot, distance) in cands.iter() {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "API-Rückgabetyp ist f32; Sortierung erfolgte in f64"
+        )]
+        out.push((slot, distance as f32));
+    }
+    Ok(())
+}
+
+/// Ersetzt die Distanzen durch die der gelesenen Vektoren; liefert die Zahl fehlender Vektoren.
+fn apply_vectors(
+    query: &[f32],
+    metric: DistanceMetric,
+    head: &mut [(ChunkSlot, f64)],
+    vectors: &[Option<Vec<f32>>],
+) -> Result<usize> {
+    if vectors.len() != head.len() {
+        return Err(VectorError::Index(format!(
+            "RescoreReader lieferte {} Einträge für {} Slots",
+            vectors.len(),
+            head.len()
+        )));
+    }
+    let mut missing = 0usize;
+    for (cand, vector) in head.iter_mut().zip(vectors) {
+        let Some(full) = vector else {
+            missing = missing.saturating_add(1);
+            continue;
+        };
+        if full.len() != query.len() {
+            return Err(VectorError::DimensionMismatch {
+                expected: query.len(),
+                actual: full.len(),
+            });
+        }
+        crate::distance::validate_vector(full)?;
+        cand.1 = crate::distance::canonical_rescore_distance(query, full, metric)?;
+    }
+    Ok(missing)
+}
+
+/// Bringt eine SQ8-Grobdistanz auf die Skala der Metrik (Euklid wird grob quadriert geführt).
+fn coarse_to_metric(metric: DistanceMetric, coarse: f32) -> f64 {
+    let coarse = f64::from(coarse);
+    match metric {
+        DistanceMetric::Euclidean => coarse.max(0.0).sqrt(),
+        _ => coarse,
+    }
 }
 
 /// Eine Seite fester Größe: SQ8-Codes und optional `f32`-Rohvektoren für `PAGE_SLOTS` Slots.
@@ -316,11 +484,13 @@ impl FlatIndex {
         })
     }
 
-    /// Erzeugt einen SQ8-Only-`FlatIndex` ohne `raw: Vec<f32>` im RAM (`B-350`).
+    /// Erzeugt einen SQ8-only-`FlatIndex` ohne `f32`-Rohvektoren im RAM (`B-350`, `B-360`).
     ///
-    /// Reduziert den Vektor-RAM um ~72–75 %; Vollpräzisions-Rescoring erfolgt
-    /// über [`Self::search_with_rescore`] und einen [`RescoreReader`].
-    pub(crate) fn new_sq8_only(dimension: usize, metric: DistanceMetric) -> Result<Self> {
+    /// Unter `Cosine` wird vor dem Quantisieren L2-normalisiert. Ohne [`RescoreReader`] liefert
+    /// die Suche die SQ8-Ränge.
+    // TODO(DR2-06, DR1 §1.3, F-07, B-350): Nach `B-545` und `DR2-07` `store_raw` und
+    // `raw: Vec<f32>` entfernen.
+    pub fn new_sq8_only(dimension: usize, metric: DistanceMetric) -> Result<Self> {
         let mut idx = Self::new(dimension, metric)?;
         idx.store_raw = false;
         Ok(idx)
@@ -525,12 +695,18 @@ impl FlatIndex {
     }
 
     /// Fügt einen bereits quantisierten SQ8-Eintrag direkt ein (für den `IndexCache`-Codec, `B-356`).
+    /// Nur für SQ8-only-Indizes: ein Index mit Rohvektoren bekäme sonst Nullvektoren.
     pub(crate) fn insert_sq8_raw(
         &mut self,
         slot: ChunkSlot,
         params: Sq8Params,
         code: &[u8],
     ) -> Result<()> {
+        if self.store_raw {
+            return Err(VectorError::InvalidInput(
+                "SQ8-Eintrag in einem Index mit Rohvektoren".into(),
+            ));
+        }
         if code.len() != self.dimension {
             return Err(VectorError::DimensionMismatch {
                 expected: self.dimension,
@@ -619,6 +795,12 @@ impl FlatIndex {
         page.has(off).then_some((page, off))
     }
 
+    /// `true`, wenn `slot` belegt ist, unabhängig davon, ob `f32` im RAM liegt.
+    #[inline]
+    pub(crate) fn contains(&self, slot: ChunkSlot) -> bool {
+        self.page_of(slot.0).is_some()
+    }
+
     /// Liefert den gespeicherten `f32`-Rohvektor für `slot`, falls vorhanden und `store_raw == true`.
     #[inline]
     pub(crate) fn get_raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
@@ -629,179 +811,31 @@ impl FlatIndex {
         page.raw.get(span(off, self.dimension)?)
     }
 
-    /// Suche mit SQ8-Grobscan und austauschbarem [`RescoreReader`] (`B-350`, `B-58b`).
-    ///
-    /// Top-`3·k` (mindestens 64) Kandidaten werden über `rescore` (oder In-RAM `raw`, falls
-    /// `store_raw == true`) mit dem kanonischen, FMA-freien `f64`-Kernel nachbewertet.
-    /// Ist `rescore` `None` und `!store_raw` (z. B. L1-Pfad auf eMMC ohne Disk-Rerank),
-    /// wird direkt das SQ8-Ranking geliefert.
+    /// Suche über alle erlaubten Slots mit [`RescoreReader`]; `k` ist zugleich das End-`k`.
     pub(crate) fn search_with_rescore(
         &self,
         query: &[f32],
         k: usize,
         allowed: &RoaringBitmap,
-        rescore: Option<&dyn RescoreReader>,
+        reader: Option<&dyn RescoreReader>,
         scratch: &mut FlatScratch,
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
         out.clear();
         scratch.stopped = false;
-        self.check_dimension(query)?;
-        validate_for_metric(self.metric, query)?;
-        if k == 0 || allowed.is_empty() || self.is_empty() {
-            return Ok(());
-        }
-        let FlatScratch { query: q, heap, .. } = scratch;
-        q.prepare(query);
-        let q_norm = q.norm_sq.sqrt();
-        let km = crate::distance::kernel_metric(self.metric)?;
-        let dim = self.dimension;
-        let rescore_k = k.saturating_mul(3).max(64);
-        heap.clear();
-        heap.reserve(rescore_k.saturating_add(1));
-        let mut worst_dist = f32::INFINITY;
-        let mut insert_cand = |distance: f32, slot: u32| {
-            if heap.len() < rescore_k {
-                heap.push(HeapCandidate { distance, slot });
-                if heap.len() == rescore_k {
-                    worst_dist = heap.peek().map_or(f32::INFINITY, |w| w.distance);
-                }
-            } else if distance <= worst_dist {
-                let cand = HeapCandidate { distance, slot };
-                if let Some(&worst) = heap.peek() {
-                    if cand < worst {
-                        let _ = heap.pop();
-                        heap.push(cand);
-                        worst_dist = heap.peek().map_or(f32::INFINITY, |w| w.distance);
-                    }
-                }
-            }
+        let valid = self.validate_query(query)?;
+        let rescore = Rescore {
+            reader,
+            factor: DEFAULT_RESCORE_FACTOR,
+            end_k: k,
         };
-        let range_count = allowed.range_cardinality(0..self.next_slot);
-        if range_count == 0 {
-            return Ok(());
-        }
-        if range_count <= u64::try_from(self.pages.len()).unwrap_or(u64::MAX) {
-            for slot in allowed.range(0..self.next_slot) {
-                if let Some((page, off)) = self.page_of(slot) {
-                    let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
-                        continue;
-                    };
-                    let Some(&params) = page.params.get(off) else {
-                        continue;
-                    };
-                    let d = sq8_distance_from_dot(
-                        km,
-                        q,
-                        q_norm,
-                        params,
-                        try_dot_product_u8(&q.code, code)?,
-                    );
-                    insert_cand(d, slot);
-                }
-            }
-        } else {
-            let page_slots_u32 = u32::try_from(PAGE_SLOTS).unwrap_or(u32::MAX);
-            let mut batch_slots = [0u32; 4];
-            let mut batch_params = [Sq8Params::default(); 4];
-            let mut batch_codes: [&[u8]; 4] = [&[]; 4];
-            let mut dots = [0u32; 4];
-            for (page_idx, page_opt) in self.pages.iter().enumerate() {
-                let Some(page) = page_opt.as_deref() else {
-                    continue;
-                };
-                if page.present == 0 {
-                    continue;
-                }
-                let Ok(page_start) = u32::try_from(page_idx.saturating_mul(PAGE_SLOTS)) else {
-                    break;
-                };
-                if page_start >= self.next_slot {
-                    break;
-                }
-                let page_end = page_start.saturating_add(page_slots_u32);
-                let in_range = allowed.range_cardinality(page_start..page_end);
-                if in_range == 0 {
-                    continue;
-                }
-                let all_allowed = in_range == u64::from(page_slots_u32);
-                let mut batch_len = 0usize;
-                let mut mask = page.present;
-                while mask != 0 {
-                    let off = mask.trailing_zeros() as usize;
-                    mask &= mask - 1;
-                    let Ok(off_u32) = u32::try_from(off) else {
-                        continue;
-                    };
-                    let slot = page_start.saturating_add(off_u32);
-                    if !(all_allowed || allowed.contains(slot)) {
-                        continue;
-                    }
-                    let Some(code) = span(off, dim).and_then(|r| page.codes.get(r)) else {
-                        continue;
-                    };
-                    let Some(&params) = page.params.get(off) else {
-                        continue;
-                    };
-                    if let (Some(bs), Some(bp), Some(bc)) = (
-                        batch_slots.get_mut(batch_len),
-                        batch_params.get_mut(batch_len),
-                        batch_codes.get_mut(batch_len),
-                    ) {
-                        *bs = slot;
-                        *bp = params;
-                        *bc = code;
-                        batch_len += 1;
-                    }
-                    if batch_len == 4 {
-                        contextra_simd::batch_dot_u8_u8_x4(&q.code, batch_codes, &mut dots)
-                            .map_err(|e| VectorError::InvalidInput(e.to_string()))?;
-                        for ((&s, &p), &dc) in
-                            batch_slots.iter().zip(batch_params.iter()).zip(dots.iter())
-                        {
-                            insert_cand(sq8_distance_from_dot(km, q, q_norm, p, dc), s);
-                        }
-                        batch_len = 0;
-                    }
-                }
-                for ((&s, &p), &code) in batch_slots
-                    .iter()
-                    .zip(batch_params.iter())
-                    .zip(batch_codes.iter())
-                    .take(batch_len)
-                {
-                    let d =
-                        sq8_distance_from_dot(km, q, q_norm, p, try_dot_product_u8(&q.code, code)?);
-                    insert_cand(d, s);
-                }
-            }
-        }
-        let mut exact_list: Vec<(ChunkSlot, f64)> = Vec::with_capacity(heap.len());
-        for cand in heap.drain() {
-            let slot = ChunkSlot(cand.slot);
-            if let Some(reader) = rescore {
-                if let Some(full) = reader.read_vector(slot)? {
-                    let d = crate::distance::canonical_rescore_distance(query, &full, self.metric)?;
-                    exact_list.push((slot, d));
-                }
-            } else if let Some(raw_vec) = self.get_raw_vector(slot) {
-                let d = crate::distance::canonical_rescore_distance(query, raw_vec, self.metric)?;
-                exact_list.push((slot, d));
-            } else {
-                exact_list.push((slot, f64::from(cand.distance)));
-            }
-        }
-        exact_list.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        exact_list.truncate(k);
-        out.reserve(exact_list.len());
-        for (slot, d) in exact_list {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "API-Rueckgabetyp ist f32; Sortierung erfolgte in f64"
-            )]
-            out.push((slot, d as f32));
-        }
-        Ok(())
+        self.search_validated_into(valid, k, allowed, 0, None, rescore, (scratch, out))
+    }
+
+    /// Prüft Dimension, Endlichkeit und Norm einer Anfrage in einem Durchlauf.
+    fn validate_query<'q>(&self, query: &'q [f32]) -> Result<ValidatedVec<'q>> {
+        self.check_dimension(query)?;
+        validate_and_norm_sq_checked(self.metric, query)
     }
 
     /// Belegte Slots ab `start` in aufsteigender Reihenfolge.
@@ -884,7 +918,7 @@ impl FlatIndex {
     /// Wie [`Self::search_range_into`] mit kooperativem Abbruch (`B-45d`).
     ///
     /// Alle `DEADLINE_CHECK_STRIDE` bewerteten Kandidaten wird `stop` gefragt. Bei Abbruch
-    /// werden die bis dahin gesammelten Kandidaten normal `f32`-nachbewertet und sortiert
+    /// werden die bis dahin gesammelten Kandidaten normal nachbewertet und sortiert
     /// (Teilergebnis, nie Fehler); `scratch.stopped()` kennzeichnet es.
     pub(crate) fn search_range_stoppable_into(
         &self,
@@ -897,10 +931,72 @@ impl FlatIndex {
     ) -> Result<()> {
         out.clear();
         scratch.stopped = false;
-        self.check_dimension(query)?;
-        validate_for_metric(self.metric, query)?;
+        let valid = self.validate_query(query)?;
+        self.search_validated_into(
+            valid,
+            k,
+            allowed,
+            min_slot,
+            stop,
+            Rescore::NONE,
+            (scratch, out),
+        )
+    }
 
-        if k == 0 || allowed.is_empty() || self.is_empty() || min_slot >= self.next_slot {
+    /// Suche mit bereits geprüfter Anfrage.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Suchparameter einer Anfrage, ein Sammeltyp verschöbe sie nur"
+    )]
+    pub(crate) fn search_validated_into(
+        &self,
+        valid: ValidatedVec<'_>,
+        k: usize,
+        allowed: &RoaringBitmap,
+        min_slot: u32,
+        stop: Option<StopFn<'_>>,
+        rescore: Rescore<'_>,
+        (scratch, out): (&mut FlatScratch, &mut Vec<(ChunkSlot, f32)>),
+    ) -> Result<()> {
+        out.clear();
+        self.candidates_into(valid, rescore.pool(k), allowed, min_slot, stop, scratch)?;
+        let FlatScratch {
+            cands,
+            rescore: buffers,
+            ..
+        } = scratch;
+        rank_candidates(valid.slice, self.metric, k, rescore, cands, buffers, out)
+    }
+
+    /// Ordnet in `scratch.cands` gesammelte Kandidaten (auch aus dem HNSW) und bewertet nach.
+    pub(crate) fn rank_into(
+        &self,
+        valid: ValidatedVec<'_>,
+        k: usize,
+        rescore: Rescore<'_>,
+        scratch: &mut FlatScratch,
+        cands: &mut Vec<(ChunkSlot, f64)>,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        let buffers = &mut scratch.rescore;
+        rank_candidates(valid.slice, self.metric, k, rescore, cands, buffers, out)
+    }
+
+    /// Sammelt die besten `pool` Kandidaten nach `scratch.cands` (unsortiert).
+    ///
+    /// Mit Rohvektoren im RAM ist die Distanz kanonisch, sonst eine SQ8-Schätzung.
+    pub(crate) fn candidates_into(
+        &self,
+        valid: ValidatedVec<'_>,
+        pool: usize,
+        allowed: &RoaringBitmap,
+        min_slot: u32,
+        stop: Option<StopFn<'_>>,
+        scratch: &mut FlatScratch,
+    ) -> Result<()> {
+        scratch.stopped = false;
+        scratch.cands.clear();
+        if pool == 0 || allowed.is_empty() || self.is_empty() || min_slot >= self.next_slot {
             return Ok(());
         }
 
@@ -908,10 +1004,17 @@ impl FlatIndex {
             query: q,
             heap,
             stopped,
+            cands,
+            ..
         } = scratch;
         let mut gate = StopGate::new(stop);
-        q.prepare(query);
-        let rescore_k = k.saturating_mul(2).max(64);
+        q.prepare(valid);
+        // Mit `f32` im RAM überprüft die exakte Distanz eine breitere SQ8-Vorauswahl.
+        let rescore_k = if self.store_raw {
+            pool.saturating_mul(2).max(64)
+        } else {
+            pool
+        };
         heap.clear();
         heap.reserve(rescore_k.saturating_add(1));
 
@@ -1080,24 +1183,22 @@ impl FlatIndex {
         }
         *stopped = halted;
 
-        out.reserve(heap.len());
+        cands.reserve(heap.len());
         for cand in heap.drain() {
             let slot = ChunkSlot(cand.slot);
-            if let Some(raw_vec) = self.get_raw_vector(slot) {
-                // Kanonisch wie in `search_with_rescore`: Die schnellen `f32`-Kernel summieren je
-                // Befehlssatz anders und lieferten auf AVX2 und Skalar verschiedene Bits.
-                let d = crate::distance::canonical_rescore_distance(query, raw_vec, self.metric)?;
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "API-Rückgabetyp ist f32; die Rundung ist auf allen Plattformen gleich"
-                )]
-                out.push((slot, d as f32));
-            }
+            let distance = match self.get_raw_vector(slot) {
+                // Kanonisch: Die schnellen `f32`-Kerne summieren je Befehlssatz anders und
+                // lieferten auf AVX2 und Skalar verschiedene Bits.
+                Some(raw) => {
+                    crate::distance::canonical_rescore_distance(valid.slice, raw, self.metric)?
+                }
+                None => coarse_to_metric(self.metric, cand.distance),
+            };
+            cands.push((slot, distance));
         }
-
-        // `sort_unstable_by` allokiert nicht; der Schlüssel `(distance, slot)` ist eindeutig.
-        out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        out.truncate(k);
+        // Ohne Reader zählen nur die besten `pool`; `sort_unstable_by` allokiert nicht.
+        cands.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        cands.truncate(pool);
         Ok(())
     }
 }
@@ -1122,7 +1223,7 @@ mod sq8_tests {
             let mut code = vec![0u8; dim];
             let p = quantize_into(&x, &mut code);
             let mut q = Query::default();
-            q.prepare(&qv);
+            q.prepare(validate_and_norm_sq_checked(DistanceMetric::DotProduct, &qv).unwrap());
             let exact_dot: f32 = qv.iter().zip(&x).map(|(a, b)| a * b).sum();
             let l1: f32 = qv.iter().map(|v| v.abs()).sum();
             let x_l1: f32 = x.iter().map(|v| v.abs()).sum();
@@ -1161,8 +1262,14 @@ mod sq8_tests {
 
     struct MemRescore(std::collections::BTreeMap<u32, Vec<f32>>);
     impl RescoreReader for MemRescore {
-        fn read_vector(&self, slot: ChunkSlot) -> Result<Option<Vec<f32>>> {
-            Ok(self.0.get(&slot.0).cloned())
+        fn read_vectors_batch(
+            &self,
+            slots: &[ChunkSlot],
+            out: &mut Vec<Option<Vec<f32>>>,
+        ) -> Result<()> {
+            out.clear();
+            out.extend(slots.iter().map(|s| self.0.get(&s.0).cloned()));
+            Ok(())
         }
     }
 
@@ -1238,5 +1345,69 @@ mod sq8_tests {
         assert_eq!(hits.len(), 5);
         assert_eq!(hits[0].0, ChunkSlot(7));
         assert!(hits.iter().all(|(s, _)| allowed.contains(s.0)));
+    }
+
+    #[derive(Default)]
+    struct Counting(
+        std::sync::atomic::AtomicUsize,
+        std::sync::atomic::AtomicUsize,
+    );
+    impl RescoreReader for Counting {
+        fn read_vectors_batch(
+            &self,
+            slots: &[ChunkSlot],
+            out: &mut Vec<Option<Vec<f32>>>,
+        ) -> Result<()> {
+            assert!(
+                slots.windows(2).all(|w| w[0] < w[1]),
+                "aufsteigend: {slots:?}"
+            );
+            self.0
+                .fetch_add(slots.len(), std::sync::atomic::Ordering::Relaxed);
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            out.clear();
+            out.resize(slots.len(), None);
+            Ok(())
+        }
+    }
+
+    fn probe_index() -> (FlatIndex, Vec<f32>, RoaringBitmap) {
+        let dim = 16usize;
+        let v = |i: u32| -> Vec<f32> {
+            (0..dim)
+                .map(|j| (i as f32 * 0.37 + j as f32 * 0.11).sin() + 0.05)
+                .collect()
+        };
+        let mut idx = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
+        for i in 0..200u32 {
+            idx.insert(ChunkSlot(i), &v(i)).unwrap();
+        }
+        (idx, v(3), (0..200u32).collect())
+    }
+
+    #[test]
+    fn sq8_only_ohne_reader_liefert_sq8_raenge() {
+        let (idx, q, allowed) = probe_index();
+        assert_eq!(idx.search(&q, 10, &allowed).unwrap().len(), 10);
+    }
+
+    #[test]
+    fn rescoring_liest_32_vektoren_bei_k_10() {
+        let (idx, q, allowed) = probe_index();
+        let reader = Counting::default();
+        let mut out = Vec::new();
+        idx.search_with_rescore(
+            &q,
+            10,
+            &allowed,
+            Some(&reader),
+            &mut FlatScratch::default(),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(reader.0.load(std::sync::atomic::Ordering::Relaxed), 32);
+        assert_eq!(reader.1.load(std::sync::atomic::Ordering::Relaxed), 1);
+        // Der Reader kennt keinen Vektor: kein Treffer geht verloren.
+        assert_eq!(out, idx.search(&q, 10, &allowed).unwrap());
     }
 }

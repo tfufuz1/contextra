@@ -28,7 +28,8 @@ use crate::apply::views::{analyze_text, CollectionView, TextView};
 use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
 use crate::collection::DocLocks;
-use crate::erasure::{ErasureConfig, ErasureGate};
+use crate::erasure::driver::ErasureDriver;
+use crate::erasure::{ErasureBacklog, ErasureConfig, ErasureGate};
 use crate::relations::index::RelationIndex;
 
 /// Konfiguration der `Engine`.
@@ -115,6 +116,10 @@ pub struct EngineHealth {
     /// Unlesbare Vektorsegmente bestehender Collections (`F-01`): Die betroffenen Dokumente
     /// stehen in `documents_without_vector` und müssen neu eingebettet werden.
     pub lost_vector_segments: usize,
+    /// Angenommene, noch nicht abgeschlossene Löschaufträge; sie laufen von selbst weiter.
+    pub open_erasures: usize,
+    /// Gescheiterte Läufe der Wiederaufnahme seit dem Öffnen.
+    pub erasure_resume_failures: u64,
 }
 
 #[derive(Default)]
@@ -136,6 +141,8 @@ impl EngineHealthState {
             text_index_rebuilding: false,
             text_rebuild_failures: 0,
             lost_vector_segments: 0,
+            open_erasures: 0,
+            erasure_resume_failures: 0,
         }
     }
 }
@@ -174,13 +181,20 @@ impl TextRebuild {
         live_text: Vec<(ChunkSlot, String)>,
     ) -> tokio::task::JoinHandle<()> {
         self.pending.send_modify(|n| *n = n.saturating_add(1));
-        let mut ticket = RebuildTicket {
+        let ticket = RebuildTicket {
             rebuild: Arc::clone(self),
             succeeded: false,
         };
-        tokio::task::spawn_blocking(move || match merge_text_rebuild(&view, live_text) {
-            Ok(()) => ticket.succeeded = true,
-            Err(e) => tracing::error!(error = %e, "asynchroner Text-Rebuild abgebrochen"),
+        // TODO(DR2-08, DR2 §1.3, F-11): Auf `ComputePool::run(WorkClass::L2, ...)` umstellen
+        // (nicht `try_spawn_background`, damit kein Text-Rebuild bei belegtem Permit verloren geht).
+        tokio::task::spawn_blocking(move || {
+            // Das ganze Ticket übernehmen: Eine Closure erfasst sonst nur das kopierbare Feld
+            // `succeeded`, und das Ticket meldete schon beim Verlassen von `spawn` das Ende.
+            let mut ticket = ticket;
+            match merge_text_rebuild(&view, live_text) {
+                Ok(()) => ticket.succeeded = true,
+                Err(e) => tracing::error!(error = %e, "asynchroner Text-Rebuild abgebrochen"),
+            }
         })
     }
 }
@@ -242,8 +256,8 @@ pub struct QuiesceReport {
     pub text_rebuilds_pending: usize,
     /// Collections, deren Vektorindex-Aufbau noch läuft oder fällig ist.
     pub vector_builds_pending: usize,
-    /// Offene Löschaufträge. Sie laufen nicht von selbst weiter, sondern erst durch ein
-    /// erneutes `erase`; `quiesce` wartet deshalb nicht auf sie.
+    /// Offene Löschaufträge. Der Wiederaufnahme-Worker setzt sie fort; einer, den eine
+    /// Sicherung oder ein anderer Halter aufhält, bleibt bis zu dessen Freigabe stehen.
     pub open_erasure_jobs: usize,
 }
 
@@ -343,6 +357,53 @@ impl Drop for PendingDeleteWorker {
     }
 }
 
+/// Frist für das geordnete Ende des Wiederaufnahme-Workers. Ein Abbruch danach ist sicher: Der
+/// Auftrag steht im Journal und läuft nach dem Öffnen weiter.
+const RESUME_WORKER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Lebenszyklus-Handle des Wiederaufnahme-Workers für Löschaufträge.
+#[derive(Default)]
+struct ResumeWorker {
+    running: Option<(Arc<ErasureDriver>, tokio::task::JoinHandle<()>)>,
+}
+
+impl ResumeWorker {
+    fn start(handle: CollectionHandle, driver: Arc<ErasureDriver>) -> Self {
+        Self {
+            running: Some((driver, tokio::spawn(handle.run_resume_worker()))),
+        }
+    }
+
+    async fn shutdown(&mut self) {
+        let Some((driver, mut task)) = self.running.take() else {
+            return;
+        };
+        driver.request_stop();
+        match tokio::time::timeout(RESUME_WORKER_STOP_TIMEOUT, &mut task).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::error!(error = %e, "Wiederaufnahme-Worker gescheitert"),
+            Err(_) => {
+                tracing::error!("Wiederaufnahme-Worker endet nicht rechtzeitig; Abbruch");
+                task.abort();
+                if let Err(e) = task.await {
+                    if !e.is_cancelled() {
+                        tracing::error!(error = %e, "Wiederaufnahme-Worker gescheitert");
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Drop for ResumeWorker {
+    fn drop(&mut self) {
+        if let Some((driver, task)) = self.running.take() {
+            driver.request_stop();
+            task.abort();
+        }
+    }
+}
+
 async fn run_pending_delete_loop<F, Fut>(
     run: F,
     stop_flag: Arc<AtomicBool>,
@@ -369,6 +430,8 @@ pub struct Engine {
     erasure_config: ErasureConfig,
     install_key: Arc<InstallKey>,
     doc_locks: Arc<DocLocks>,
+    erasure: Arc<ErasureDriver>,
+    resume_worker: ResumeWorker,
     search_slots: Arc<tokio::sync::Semaphore>,
     health: Arc<EngineHealthState>,
     pending_worker: PendingDeleteWorker,
@@ -416,7 +479,7 @@ impl Engine {
         let health = Arc::new(EngineHealthState::default());
         let pending_worker = PendingDeleteWorker::start(Arc::clone(&storage), Arc::clone(&health));
 
-        Ok(Self {
+        let mut engine = Self {
             data_dir: dir,
             storage,
             applier,
@@ -424,12 +487,18 @@ impl Engine {
             erasure_config: config.erasure,
             install_key,
             doc_locks: Arc::new(DocLocks::new()),
+            erasure: Arc::new(ErasureDriver::default()),
+            resume_worker: ResumeWorker::default(),
             search_slots: Arc::new(tokio::sync::Semaphore::new(search_limit)),
             health,
             pending_worker,
             text_rebuild,
             text_tasks,
-        })
+        };
+        // Setzt beim Öffnen fort, was ein Absturz oder ein Dateihalter offengelassen hat.
+        engine.resume_worker =
+            ResumeWorker::start(engine.maintenance_handle()?, Arc::clone(&engine.erasure));
+        Ok(engine)
     }
 
     /// Wechselt die Verschlüsselungspassphrase über `old` und `new` (`B-49b`, `D-191`).
@@ -594,6 +663,22 @@ impl Engine {
             self.applier
                 .get_or_create_view(tenant, col, GenerationId(0));
         }
+        self.bare_handle(tenant, col, name, expected_dim)
+    }
+
+    /// Handle ohne eigene Collection für Arbeiten über alle Collections hinweg.
+    fn maintenance_handle(&self) -> Result<CollectionHandle> {
+        let name = CollectionName::try_new("maintenance".to_string())?;
+        Ok(self.bare_handle(TenantId::SYSTEM, CatalogColId(0), name, 0))
+    }
+
+    fn bare_handle(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        name: CollectionName,
+        expected_dim: u32,
+    ) -> CollectionHandle {
         CollectionHandle {
             tenant,
             col,
@@ -605,6 +690,7 @@ impl Engine {
             erasure_config: self.erasure_config.clone(),
             install_key: Arc::clone(&self.install_key),
             doc_locks: Arc::clone(&self.doc_locks),
+            erasure: Arc::clone(&self.erasure),
             text_rebuild: Arc::clone(&self.text_rebuild),
             search_slots: Arc::clone(&self.search_slots),
             #[cfg(test)]
@@ -656,13 +742,35 @@ impl Engine {
         health.text_index_rebuilding = self.text_rebuild.pending() > 0;
         health.text_rebuild_failures = self.text_rebuild.failures();
         health.lost_vector_segments = self.storage.lost_vector_segments().len();
+        health.open_erasures = self.storage.erasure_kernel().open_jobs().len();
+        health.erasure_resume_failures = self.erasure.failures.load(Ordering::Relaxed);
         health.degraded |= health.text_index_rebuilding
             || health.text_rebuild_failures > 0
             || health.lost_vector_segments > 0;
         health
     }
 
-    /// Wartet höchstens `timeout` auf Hintergrundarbeit (Textindex-Nachzug, Vektorindex) und
+    /// Rückstand der Löschkette: offene Aufträge, ihr Alter und noch gehaltene Dateien.
+    ///
+    /// # Errors
+    /// Store-Fehler beim Lesen; `Closed` nach dem Schließen.
+    pub async fn erasure_backlog(&self) -> Result<ErasureBacklog> {
+        self.maintenance_handle()?.erasure_backlog().await
+    }
+
+    /// Setzt alle angenommenen Löschungen sofort fort und wartet auf das Ergebnis. Der
+    /// Hintergrund-Worker tut dasselbe von selbst; der Aufruf ist für Betreiber, die nicht auf
+    /// dessen nächsten Versuch warten wollen.
+    ///
+    /// # Errors
+    /// Der erste Grund, aus dem ein Auftrag offen bleibt; die übrigen wurden dennoch versucht.
+    pub async fn resume_erasures(&self) -> Result<ErasureBacklog> {
+        let handle = self.maintenance_handle()?;
+        handle.resume_erasures().await?;
+        handle.erasure_backlog().await
+    }
+
+    /// Wartet höchstens `timeout` auf Hintergrundarbeit (Textindex, Vektorindex, Löschung) und
     /// meldet die Reste (`B-750`). Schließt nichts; danach kann weitergearbeitet werden.
     ///
     /// Ein Zeitüberschreiten ist kein Fehler: Der Bericht nennt, was offen ist. Die Frist wird
@@ -689,10 +797,10 @@ impl Engine {
                     }
                 }
             }
-            let idle = report.text_rebuilds_pending == 0 && report.vector_builds_pending == 0;
+            report.open_erasure_jobs = self.storage.erasure_kernel().open_jobs().len();
+            let idle = report.is_quiescent();
             let elapsed = Duration::from_nanos(clock.monotonic_nanos().saturating_sub(start));
             if idle || elapsed >= timeout {
-                report.open_erasure_jobs = self.storage.erasure_kernel().open_jobs().len();
                 return Ok(report);
             }
             tokio::time::sleep(QUIESCE_POLL).await;
@@ -702,6 +810,7 @@ impl Engine {
     /// Schließt die Engine sauber (D-199: Hintergrundarbeiter zuerst, dann letzte `fdatasync`-Gruppe).
     pub async fn close(mut self) -> Result<()> {
         self.applier.cancel_all_hnsw_builds();
+        self.resume_worker.shutdown().await;
         self.pending_worker.shutdown().await;
         // Erst den Nachzug abschließen: Der Flush beim Schließen schriebe sonst eine halbe
         // Textsicht in die Segmente, die das nächste Öffnen für vollständig hielte.

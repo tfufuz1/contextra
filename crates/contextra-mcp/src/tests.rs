@@ -1370,3 +1370,57 @@ async fn contextra_erase_abgelehnt_ohne_allow_erase_oder_confirm() {
         );
     }
 }
+
+/// L-06, L-07, L-10: Ein gemischter Stapel meldet nie `purged`, Ausnahmen aus dem Siegel und
+/// Ableitungen stehen in der Antwort.
+#[tokio::test]
+async fn contextra_erase_meldet_teilerfolg_und_ausnahmen_ehrlich() {
+    let (base, _tmp) = create_mock_server_with_write(true).await;
+    let server = Arc::new(
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true),
+    );
+    for id in ["e1", "e2"] {
+        let resp = server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": id, "text": format!("Inhalt von {id}")}),
+            ))
+            .await;
+        assert!(resp.error.is_none(), "{:?}", resp.error);
+    }
+    let erase = |ids: Value, derived: &str| {
+        make_request(
+            "contextra_erase",
+            json!({
+                "scope": "document", "ids": ids, "reason": "legal_request",
+                "await": "purged", "confirm": true, "derived": derived
+            }),
+        )
+    };
+    let read = |resp: crate::protocol::JsonRpcResponse| {
+        assert!(resp.error.is_none(), "{:?}", resp.error);
+        let value = serde_json::to_value(&resp).expect("Antwort");
+        let text = value["result"]["content"][0]["text"]
+            .as_str()
+            .expect("Text");
+        serde_json::from_str::<Value>(text).expect("JSON")
+    };
+    let gemischt = read(server.handle(erase(json!(["e1", "fehlt"]), "reject")).await);
+    assert_eq!(gemischt["ok"], false);
+    assert_eq!(gemischt["purged"], false);
+    assert_eq!(gemischt["state"], Value::Null);
+    assert_eq!(gemischt["results"][0]["state"], "purged");
+
+    let ganz = read(server.handle(erase(json!(["e2"]), "keep")).await);
+    assert_eq!(ganz["purged"], true, "{ganz}");
+    assert_eq!(ganz["derived_kept"], 0);
+    // Externe Kopien stehen in jedem Siegel als Ausnahme; früher war die Liste immer leer.
+    let ausnahmen = ganz["exceptions"].as_array().expect("exceptions");
+    assert!(
+        ausnahmen.iter().any(|e| e == "OutOfScopeExternalCopies"),
+        "{ganz}"
+    );
+    let falsch = server.handle(erase(json!(["e2"]), "egal")).await;
+    assert_eq!(falsch.error.expect("derived ungültig").code, -32602);
+}

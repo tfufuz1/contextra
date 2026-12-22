@@ -140,3 +140,8 @@ required-features = ["test-utils"]
 name = "pending_delete_worker"
 path = "tests/pending_delete_worker.rs"
 required-features = ["test-utils"]
+
+[[test]]
+name = "erase_recovery"
+path = "tests/erase_recovery.rs"
+required-features = ["test-utils"]

@@ -74,14 +74,7 @@ fn checked_norm_sq(vec: &[f32]) -> Result<f32> {
 /// Wie [`validate_index_vector`], zusätzlich metrikabhängig: Der Nullvektor hat unter `Cosine`
 /// keine Richtung (Distanz undefiniert) und wird abgelehnt, nie still als Distanz 1.0 gewertet.
 pub(crate) fn validate_for_metric(metric: DistanceMetric, vec: &[f32]) -> Result<()> {
-    let norm_sq = checked_norm_sq(vec)?;
-    // `‖v‖² == 0` heißt auch: alle Quadrate unterlaufen (Subnormale); das ist kein Nullvektor.
-    if metric == DistanceMetric::Cosine && norm_sq == 0.0 && vec.iter().all(|x| *x == 0.0) {
-        return Err(VectorError::InvalidInput(
-            "Nullvektor hat unter Cosine keine Richtung".into(),
-        ));
-    }
-    Ok(())
+    validate_and_norm_sq_checked(metric, vec).map(|_| ())
 }
 
 /// Kernel-Selektor zur Metrik. `DistanceMetric` ist `#[non_exhaustive]`: eine unbekannte
@@ -190,20 +183,30 @@ pub(crate) struct ValidatedVec<'a> {
     pub(crate) norm_sq: f32,
 }
 
-/// Prüft Endlichkeit + Norm in einem Durchlauf (`contextra_simd::validate_and_norm_sq`)
-/// sowie die Overflow-Schranke aus B-353.
+/// Prüft Endlichkeit, Norm (in einem Durchlauf), die Overflow-Schranke aus B-353 und die
+/// Nullvektor-Regel der Metrik.
 #[inline]
-pub(crate) fn validate_and_norm_sq_checked(vec: &[f32]) -> Result<ValidatedVec<'_>> {
+pub(crate) fn validate_and_norm_sq_checked(
+    metric: DistanceMetric,
+    vec: &[f32],
+) -> Result<ValidatedVec<'_>> {
+    let norm_sq = checked_norm_sq(vec)?;
+    // `‖v‖² == 0` heißt auch: alle Quadrate unterlaufen (Subnormale); das ist kein Nullvektor.
+    if metric == DistanceMetric::Cosine && norm_sq == 0.0 && vec.iter().all(|x| *x == 0.0) {
+        return Err(VectorError::InvalidInput(
+            "Nullvektor hat unter Cosine keine Richtung".into(),
+        ));
+    }
     Ok(ValidatedVec {
         slice: vec,
-        norm_sq: checked_norm_sq(vec)?,
+        norm_sq,
     })
 }
 
 /// L2-normalisiert einen Vektor für `DistanceMetric::Cosine` (B-58b).
 /// Nullvektoren werden gemäß Nullvektor-Policy (V2) mit `InvalidInput` abgelehnt.
 pub(crate) fn l2_normalize_cosine(vec: &[f32]) -> Result<Vec<f32>> {
-    let v = validate_and_norm_sq_checked(vec)?;
+    let v = validate_and_norm_sq_checked(DistanceMetric::Cosine, vec)?;
     let norm = f64::from(v.norm_sq).sqrt();
     if norm == 0.0 || !norm.is_finite() {
         return Err(VectorError::InvalidInput(

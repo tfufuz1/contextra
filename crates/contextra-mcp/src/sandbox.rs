@@ -164,7 +164,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_erase",
         category: ToolCategory::DatabaseErase,
-        description: "Confirmed, durable erase of one (id) or several (ids) documents. await=accepted|gated only hides them; await=purged removes them physically from the data directory (not from backups or filesystem snapshots).",
+        description: "Confirmed, durable erase of one (id) or several (ids) documents. await=accepted|gated only hides them; await=purged removes them physically from the data directory (not from backups or filesystem snapshots). state is null unless every document reached it.",
         input_schema: || json!({
             "type":"object",
             "properties":{
@@ -173,6 +173,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
                 "ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256},
                 "reason":{"type":"string","enum":["user_request","legal_request","retention_expiry","operator_action","tenant_offboarding"]},
                 "await":{"type":"string","enum":["accepted","gated","purged"],"default":"gated"},
+                "derived":{"type":"string","enum":["reject","cascade","keep"],"default":"reject","description":"Documents derived from the target: reject the erase, erase them too, or keep them explicitly."},
                 "confirm":{"type":"boolean"}
             }, "required":["scope","reason","confirm"]
         }),

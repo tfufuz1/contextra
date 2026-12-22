@@ -47,8 +47,10 @@ fn contextra_oberflaeche_ist_eingefroren() {
         "purge",
         "quiesce",
         "recall",
+        "resume_erasures",
         "search_text",
         "tenant",
+        "verify_erased",
     ]
     .iter()
     .map(|s| (*s).to_string())
@@ -59,19 +61,22 @@ fn contextra_oberflaeche_ist_eingefroren() {
 
 #[test]
 fn contextra_hat_hoechstens_20_methoden() {
-    // `I-FAS-2`: Methoden von `Contextra` ohne die freien Funktionen `builder`/`open`.
+    // `I-FAS-2`: Methoden von `Contextra` ohne die freien Funktionen `builder`/`open` und ohne
+    // `DoctorReport::healthy`, das in derselben Datei steht.
     let n = pub_fns(include_str!("../src/lib.rs"))
         .iter()
-        .filter(|n| !matches!(n.as_str(), "builder" | "open"))
+        .filter(|n| !matches!(n.as_str(), "builder" | "open" | "healthy"))
         .count();
     assert!(n <= 20, "{n} Methoden");
 }
 
 #[test]
-fn freie_funktion_verify_erased_bleibt_exportiert() {
+fn bytesuche_ist_frei_exportiert_und_sagt_keine_loeschung_zu() {
+    // Die freie Funktion `verify_erased` bescheinigte `Purged`, sobald eine Bytefolge fehlte,
+    // auch für nie vorhandene Ziele. Der Nachweis braucht den Store (`Contextra::verify_erased`).
     let erase = pub_fns(include_str!("../src/erase.rs"));
-    assert!(erase.iter().any(|n| n == "verify_erased"));
-    let _: fn(&std::path::Path, &str) -> _ = contextra::verify_erased;
+    assert!(erase.iter().any(|n| n == "scan_bytes"));
+    let _: fn(&std::path::Path, &str) -> _ = contextra::scan_bytes;
 }
 
 #[test]

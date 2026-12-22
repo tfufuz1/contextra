@@ -427,6 +427,7 @@ dependencies = [
 name = "contextra-arch-tests"
 version = "0.1.0"
 dependencies = [
+ "syn 2.0.119",
  "toml",
 ]
 
@@ -444,15 +445,12 @@ dependencies = [
  "contextra-vector",
  "criterion",
  "hdrhistogram",
- "libc",
  "rand 0.8.8",
  "redb",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -683,6 +681,7 @@ dependencies = [
  "blake3",
  "bytes",
  "contextra-ports",
+ "contextra-sys",
  "contextra-types",
  "criterion",
  "futures",

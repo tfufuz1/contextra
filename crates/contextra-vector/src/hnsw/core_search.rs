@@ -654,14 +654,31 @@ impl HnswIndex {
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
         out.clear();
+        let valid = crate::distance::validate_and_norm_sq_checked(
+            self.inner.cold.config.distance_metric,
+            req.query,
+        )?;
+        self.search_validated_prefix_into(valid, req, covered, scratch, out)
+    }
+
+    /// Wie [`Self::search_allowed_prefix_into`] mit bereits geprüfter Anfrage `valid`;
+    /// `req.query` wird nicht gelesen.
+    pub(crate) fn search_validated_prefix_into(
+        &self,
+        valid: crate::distance::ValidatedVec<'_>,
+        req: &crate::index::SearchRequest<'_>,
+        covered: u32,
+        scratch: &mut super::HnswScratch,
+        out: &mut Vec<(ChunkSlot, f32)>,
+    ) -> Result<()> {
+        out.clear();
         self.ensure_valid_config()?;
-        if req.query.len() != self.inner.cold.config.dimension {
+        if valid.slice.len() != self.inner.cold.config.dimension {
             return Err(VectorError::DimensionMismatch {
                 expected: self.inner.cold.config.dimension,
-                actual: req.query.len(),
+                actual: valid.slice.len(),
             });
         }
-        crate::distance::validate_for_metric(self.inner.cold.config.distance_metric, req.query)?;
 
         if req.k == 0 || req.allowed.is_empty() {
             return Ok(());
@@ -672,7 +689,7 @@ impl HnswIndex {
             .max(req.k.saturating_mul(2));
         let allowed = req.allowed;
         self.search_acorn_into(
-            req.query,
+            valid.slice,
             req.k,
             ef,
             &|slot: ChunkSlot| slot.0 < covered && allowed.contains(slot.0),

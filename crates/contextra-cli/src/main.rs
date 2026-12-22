@@ -89,7 +89,7 @@ fn finding_exit(code: u8, message: &str) -> Result<(), CliError> {
     let hint = if code == commands::EXIT_DEGRADED {
         "Embedder prüfen oder --embedder none"
     } else {
-        "wal inspect --json prüfen; Reparatur erst nach B-39"
+        "Ausgabe prüfen; offene Löschungen mit erase --resume fortsetzen, WAL mit wal inspect --json"
     };
     Err(CliError::finding(code, message.into(), hint.into()))
 }
@@ -125,17 +125,19 @@ fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliEr
             finding_exit(code, "erase nicht vollständig (siehe Ausgabe)")
         }
         Command::VerifyErased(args) => {
-            let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
-            let (out, code) = commands::verify_erased(&dir, args)?;
+            let dir = resolve_existing_data_dir(args.data_dir.clone(), env)?;
+            let (out, code) =
+                build_runtime()?.block_on(commands::verify_erased(&dir, args, env))?;
             println!("{out}");
-            if code != 0 {
-                return Err(CliError::from_contextra(
-                    &contextra::ContextraError::DurabilityOutcomeUnknown {
-                        reason: "Restspuren im Datenverzeichnis gefunden".into(),
-                    },
-                ));
+            if code == 0 {
+                return Ok(());
             }
-            Ok(())
+            Err(CliError::finding(
+                code,
+                "Löschung nicht belegt (siehe Ausgabe)".into(),
+                "Quelle und Collection prüfen; offene Löschungen mit erase --resume fortsetzen"
+                    .into(),
+            ))
         }
         Command::Doctor(args) => {
             let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;

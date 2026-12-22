@@ -3,11 +3,15 @@
 //! **Zweck:** Engine-seitige Löschkette (AP-13): G1-Sperr-Bitmap (`ErasureGate`),
 //! `EraseTarget`-Auflösung über das Manifest und `stage`-Markierung in Antworten (`D-101`).
 
+pub(crate) mod driver;
 pub(crate) mod kernel;
 
 use std::collections::BTreeMap;
 
-use contextra_types::{CatalogColId, ChunkSlot, DocKey, GenerationId, TenantId};
+use contextra_types::{
+    CatalogColId, ChunkSlot, DocKey, ErasureException, ErasurePolicy, ErasureReason, GenerationId,
+    TenantId,
+};
 use parking_lot::RwLock;
 use roaring::RoaringBitmap;
 use serde::{Deserialize, Serialize};
@@ -35,7 +39,96 @@ pub enum EraseTarget {
     /// Löscht explizit benannte Chunk-Slots. Höchstens bis `Gated`; für `Purged` fehlt im
     /// Löschkern ein Slot-Ziel (`EraseTarget` der Ports kennt nur Dokument, Collection,
     /// Mandant).
-    Slots { slots: Vec<ChunkSlot> },
+    ///
+    /// Slots gelten nur in der Generation, aus der sie gelesen wurden (z. B.
+    /// [`ExplainResponse::gen`](crate::ExplainResponse)): Eine Verdichtung nummeriert neu. Ist
+    /// `gen` abgelöst, antwortet `erase` mit `Conflict`, statt ein fremdes Dokument zu treffen.
+    Slots {
+        /// Generation, aus der die Slots stammen.
+        gen: GenerationId,
+        /// Slots dieser Generation.
+        slots: Vec<ChunkSlot>,
+    },
+}
+
+/// Umgang mit Dokumenten, die aus dem gelöschten abgeleitet sind (`ChunkRelations::derived_from`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DerivedPolicy {
+    /// Löschung abweisen, solange sichtbare Ableitungen bestehen.
+    #[default]
+    Reject,
+    /// Ableitungen transitiv mitlöschen, auch schon ausgeblendete.
+    Cascade,
+    /// Ableitungen ausdrücklich behalten; das Ergebnis nennt ihre Zahl.
+    Keep,
+}
+
+/// Grund und Richtlinie einer Löschung; Grund und `policy` stehen so im Löschjournal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EraseOptions {
+    /// Löschgrund.
+    pub reason: ErasureReason,
+    /// Umgang mit erneutem Schreiben und Fristen.
+    pub policy: ErasurePolicy,
+    /// Umgang mit Ableitungen.
+    pub derived: DerivedPolicy,
+}
+
+impl Default for EraseOptions {
+    fn default() -> Self {
+        Self {
+            reason: ErasureReason::UserRequest,
+            policy: ErasurePolicy::default(),
+            derived: DerivedPolicy::Reject,
+        }
+    }
+}
+
+/// Belegter Löschzustand eines Dokuments
+/// ([`CollectionHandle::erasure_evidence`](crate::CollectionHandle::erasure_evidence)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErasureEvidence {
+    /// Kein Datensatz und kein Löschbeleg: Ob es das Dokument je gab, ist nicht belegt.
+    Unknown,
+    /// Das Dokument lebt.
+    Active,
+    /// Ausgeblendet, `records` lesbare Datensätze liegen noch im Store.
+    Retired {
+        /// Verbliebene Datensätze.
+        records: usize,
+    },
+    /// Physische Löschung angenommen, aber noch nicht abgeschlossen.
+    Pending,
+    /// Löschbeleg, abgeschlossener Journal-Auftrag und keine verbliebenen Datensätze.
+    Purged {
+        /// Auftrags-ID (hexadezimal).
+        erasure_id: String,
+        /// Abschluss in Unix-Millisekunden.
+        completed_at_ms: u64,
+    },
+}
+
+/// Rückstand der Löschkette ([`Engine::erasure_backlog`](crate::Engine::erasure_backlog)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct ErasureBacklog {
+    /// Angenommene, nicht abgeschlossene Löschaufträge.
+    pub open_jobs: usize,
+    /// Dauerhaft ausgeblendete Dokumente, die noch auf einen Auftrag warten.
+    pub pending_documents: usize,
+    /// Alter des ältesten offenen Auftrags in Millisekunden.
+    pub oldest_age_ms: Option<u64>,
+    /// Dateien mit gelöschten Daten, die noch in Benutzung oder nicht löschbar sind.
+    pub outstanding_files: usize,
+}
+
+impl ErasureBacklog {
+    /// `true`, wenn jede angenommene Löschung abgeschlossen ist.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.open_jobs == 0 && self.pending_documents == 0
+    }
 }
 
 /// Erreichte Stufe einer Löschoperation (`D-101`, SPEC §5.5 Nr. 6). Jede Stufe ist
@@ -65,6 +158,13 @@ pub struct EraseOutcome {
     pub stage: EraseStage,
     /// Anzahl der gesperrten bzw. entfernten Chunk-Slots.
     pub affected_slots: usize,
+    /// Ausnahmen aus dem Siegel des Löschauftrags, z. B. ein älterer noch gelesener Snapshot.
+    /// Leer unterhalb von `Purged`.
+    #[serde(default)]
+    pub exceptions: Vec<ErasureException>,
+    /// Sichtbare Ableitungen, die wegen [`DerivedPolicy::Keep`] bestehen bleiben.
+    #[serde(default)]
+    pub derived_kept: usize,
 }
 
 /// Ergebnis eines Dokuments in einem Stapel-Löschauftrag
@@ -87,7 +187,16 @@ pub struct BatchEraseItem {
 /// deshalb nur für die Generation, in der sie gesetzt wurde (`EX-03`).
 #[derive(Debug, Default)]
 pub struct ErasureGate {
-    blocked: RwLock<BTreeMap<GateKey, RoaringBitmap>>,
+    blocked: RwLock<BTreeMap<GateKey, BlockedSlots>>,
+}
+
+/// Gesperrte Slots mit Halterzählung: Löst eine abgewiesene Löschung ihre Sperre, bleibt die
+/// einer anderen Löschung bestehen.
+#[derive(Debug, Default)]
+struct BlockedSlots {
+    slots: RoaringBitmap,
+    /// Halter über den ersten hinaus.
+    extra: BTreeMap<u32, u32>,
 }
 
 type GateKey = (TenantId, CatalogColId, GenerationId);
@@ -107,13 +216,16 @@ impl ErasureGate {
         slots: &[ChunkSlot],
     ) {
         let mut guard = self.blocked.write();
-        let bm = guard.entry((tenant, col, gen)).or_default();
+        let entry = guard.entry((tenant, col, gen)).or_default();
         for &slot in slots {
-            bm.insert(slot.0);
+            if !entry.slots.insert(slot.0) {
+                let extra = entry.extra.entry(slot.0).or_default();
+                *extra = extra.saturating_add(1);
+            }
         }
     }
 
-    /// Entfernt die Sperre für die angegebenen Slots (z. B. nach abgewiesenem Commit).
+    /// Gibt eine Sperre der angegebenen Slots zurück (z. B. nach abgewiesenem Commit).
     #[cfg(feature = "test-utils")]
     pub fn unblock_slots(
         &self,
@@ -144,9 +256,17 @@ impl ErasureGate {
         slots: &[ChunkSlot],
     ) {
         let mut guard = self.blocked.write();
-        if let Some(bm) = guard.get_mut(&(tenant, col, gen)) {
+        if let Some(entry) = guard.get_mut(&(tenant, col, gen)) {
             for &slot in slots {
-                bm.remove(slot.0);
+                match entry.extra.get_mut(&slot.0) {
+                    Some(extra) if *extra > 1 => *extra = extra.saturating_sub(1),
+                    Some(_) => {
+                        entry.extra.remove(&slot.0);
+                    }
+                    None => {
+                        entry.slots.remove(slot.0);
+                    }
+                }
             }
         }
     }
@@ -162,7 +282,7 @@ impl ErasureGate {
         // Kein Eintrag heißt: nichts gesperrt. Das ist kein Fehlerfall.
         guard
             .get(&(tenant, col, gen))
-            .map_or_else(RoaringBitmap::new, Clone::clone)
+            .map_or_else(RoaringBitmap::new, |b| b.slots.clone())
     }
 
     /// Prüft, ob ein einzelner Slot gesperrt ist.
@@ -176,6 +296,25 @@ impl ErasureGate {
         let guard = self.blocked.read();
         guard
             .get(&(tenant, col, gen))
-            .is_some_and(|bm| bm.contains(slot.0))
+            .is_some_and(|b| b.slots.contains(slot.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Zwei Löschungen sperren denselben Slot; die abgewiesene löst nur ihre eigene Sperre.
+    #[test]
+    fn sperre_bleibt_bis_zum_letzten_halter() {
+        let gate = ErasureGate::new();
+        let (t, c, g) = (TenantId::SYSTEM, CatalogColId(1), GenerationId(0));
+        let slots = [ChunkSlot(4)];
+        gate.block_slots(t, c, g, &slots);
+        gate.block_slots(t, c, g, &slots);
+        gate.unblock_slots(t, c, g, &slots);
+        assert!(gate.is_blocked(t, c, g, ChunkSlot(4)));
+        gate.unblock_slots(t, c, g, &slots);
+        assert!(!gate.is_blocked(t, c, g, ChunkSlot(4)));
     }
 }

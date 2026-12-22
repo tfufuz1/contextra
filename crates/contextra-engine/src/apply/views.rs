@@ -583,7 +583,7 @@ impl CollectionView {
     }
 
     pub fn new(tenant: TenantId, col: CatalogColId, gen: GenerationId) -> Self {
-        Self::with_cutover_seq(tenant, col, gen, CommitSeq::from_wire(0))
+        Self::with_cutover_seq(tenant, col, gen, CommitSeq::ZERO)
     }
 
     pub fn with_cutover_seq(

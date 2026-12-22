@@ -17,10 +17,10 @@ use contextra_types::{
     CatalogColId, CommitSeq, ContextraError, DocKey, GenerationId, Result, TenantId,
 };
 use metadata::MetadataIndex;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use roaring::RoaringBitmap;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use view_slot::{SyncArc, ViewSlotCell};
 use views::{CollectionView, TextView};
@@ -31,13 +31,14 @@ type ViewSlotMap = BTreeMap<(TenantId, CatalogColId), SyncArc<ViewSlotCell<Colle
 pub struct EngineApplier {
     /// Katalog der Collection-Slots (Lock-Rang 1 vor `ViewSlotCell::inner`, `SPEC §4 R-5`).
     views: RwLock<ViewSlotMap>,
-    applied_seq: AtomicU64,
+    /// Zuletzt angewendete Sequenz; Blattsperre, nie über einen anderen Aufruf gehalten.
+    applied_seq: Mutex<CommitSeq>,
 }
 
 impl EngineApplier {
     /// `Err`, solange `seq` noch nicht angewendet ist (Vertrag von `freeze_at`/`freeze_delta`).
     fn ensure_applied(&self, seq: CommitSeq) -> Result<()> {
-        let applied = self.applied_seq.load(Ordering::Acquire);
+        let applied = self.applied_seq().as_u64();
         if applied < seq.as_u64() {
             return Err(ContextraError::Internal(
                 format!(
@@ -53,13 +54,13 @@ impl EngineApplier {
     pub fn new() -> Self {
         Self {
             views: RwLock::new(BTreeMap::new()),
-            applied_seq: AtomicU64::new(0),
+            applied_seq: Mutex::new(CommitSeq::ZERO),
         }
     }
 
     /// Höchste vollständig angewendete Commit-Sequenz.
     pub fn applied_seq(&self) -> CommitSeq {
-        CommitSeq::from_wire(self.applied_seq.load(Ordering::Acquire))
+        *self.applied_seq.lock()
     }
 
     /// Liefert den [`ViewSlotCell`] einer Collection (kurzer Read-Lock).
@@ -299,7 +300,7 @@ impl EngineApplier {
     ) -> std::result::Result<(), ApplyInvariantViolation> {
         let seq = batch.commit_seq;
         let seq_u64 = seq.as_u64();
-        let cur = self.applied_seq.load(Ordering::Acquire);
+        let cur = self.applied_seq().as_u64();
 
         // (1) Replay-Idempotenz (I-PORT-2)
         if seq_u64 <= cur {
@@ -484,7 +485,7 @@ impl EngineApplier {
             }
         }
 
-        self.applied_seq.store(seq_u64, Ordering::Release);
+        *self.applied_seq.lock() = seq;
         Ok(())
     }
 
@@ -501,7 +502,7 @@ impl EngineApplier {
         if batches.is_empty() {
             return Ok(());
         }
-        let cur = self.applied_seq.load(Ordering::Acquire);
+        let cur = self.applied_seq().as_u64();
         let mut work: Vec<(usize, usize, &[u8])> = Vec::new();
         for (batch_idx, batch) in batches.iter().enumerate() {
             if batch.commit_seq.as_u64() <= cur {
@@ -591,7 +592,7 @@ impl CommitApplier for EngineApplier {
 
     fn restore(&self, frozen: &FrozenViews) -> Result<()> {
         // Nur auf leerem Applier zulässig: sonst würden Segment- und Live-Stand gemischt.
-        if self.applied_seq.load(Ordering::Acquire) != 0 {
+        if self.applied_seq() != CommitSeq::ZERO {
             return Err(ContextraError::Internal(
                 "restore auf bereits angewendetem Applier".into(),
             ));
@@ -631,8 +632,7 @@ impl CommitApplier for EngineApplier {
             drop(st);
             views::maybe_spawn_hnsw_build(&view);
         }
-        self.applied_seq
-            .store(frozen.seq.as_u64(), Ordering::Release);
+        *self.applied_seq.lock() = frozen.seq;
         Ok(())
     }
 }

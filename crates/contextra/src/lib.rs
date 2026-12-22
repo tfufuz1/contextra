@@ -40,7 +40,10 @@ use std::time::Duration;
 
 pub use builder::ContextraBuilder;
 use contextra_engine::Engine;
-pub use contextra_engine::{BatchEraseItem, QuiesceReport, MAX_ERASE_BATCH_DOCS};
+pub use contextra_engine::{
+    BatchEraseItem, DerivedPolicy, EraseOptions, ErasureBacklog, ErasureEvidence, QuiesceReport,
+    MAX_ERASE_BATCH_DOCS,
+};
 pub use contextra_engine::{
     BulkOutcome, CallbackKeyProvider, ChunkRecord, CollectionHandle, CredentialFileProvider,
     DegradePolicy, DocumentManifest, DocumentWrite, DurabilityMode, EraseOutcome, EraseStage,
@@ -56,11 +59,12 @@ pub use contextra_engine::{
 pub use contextra_ingest::sections::Section;
 pub use contextra_store::{OpenReport, WalTailLossReport, WalTailPolicy};
 pub use contextra_types::{
-    AwaitLevel, CollectionName, ContextraError, DocKey, ErrorClass, TenantId,
+    AwaitLevel, CollectionName, ContextraError, DocKey, ErasureException, ErasurePolicy,
+    ErasureReason, ErrorClass, TenantId,
 };
 pub use erase::{
-    source_hash, unix_timestamp_s, verify_erased, BatchEraseReport, DiskCheck, EraseReport,
-    NotCheckable, SourceErasure, VerifyReport,
+    scan_bytes, source_hash, unix_timestamp_s, BatchEraseReport, ByteScanReport, DiskCheck,
+    EraseReport, NotCheckable, SourceEraseOptions, SourceErasure, VerifyReport,
 };
 pub use ingest::{chunk_text, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
@@ -85,11 +89,13 @@ pub struct DoctorReport {
     pub lost_vector_segments: usize,
     /// Dokumente mit Abschnitten ohne Vektor; nur ermittelt, wenn Segmente verloren sind.
     pub documents_without_vector: usize,
+    /// Rückstand der Löschkette: angenommene, noch nicht abgeschlossene Löschungen.
+    pub erasures: ErasureBacklog,
 }
 
 impl DoctorReport {
     /// `true`, wenn kein Segment Fehler oder Tail-Auffälligkeiten meldet, der Öffnungsbericht
-    /// keinen Verlust oder Aufräumfehler ausweist und ein konfigurierter Provider erreichbar ist.
+    /// keinen Verlust oder Aufräumfehler ausweist, keine Löschung offen ist und ein konfigurierter Provider erreichbar ist.
     pub fn healthy(&self) -> bool {
         !self.provider_unreachable
             && self.wal.iter().all(|s| s.error.is_none() && !s.tail_issue)
@@ -98,6 +104,7 @@ impl DoctorReport {
             && self.open_report.wal_torn_tail_total == 0
             && self.open_report.cleanup_failed_total == 0
             && self.lost_vector_segments == 0
+            && self.erasures.is_empty()
     }
 }
 
@@ -259,7 +266,9 @@ impl Contextra {
     }
 
     /// Verdichtet die Collection, sobald der Schwellwert `compact_retired_ratio` erreicht ist
-    /// (`D-95`). `Ok(true)`: verdichtet; `Ok(false)`: kein Bedarf oder paralleler Schreiber.
+    /// (`D-95`). `Ok(true)`: verdichtet; `Ok(false)`: kein Bedarf, paralleler Schreiber oder
+    /// offene Löschung (dann läuft sie nach deren Abschluss von selbst). Gelöschte Bytes
+    /// entfernt erst [`Self::purge`] oder [`Self::erase_batch`], nicht die Verdichtung.
     pub async fn compact(&self, collection: &CollectionName) -> Result<bool, ContextraError> {
         self.collection(collection).await?.compact_if_due().await
     }
@@ -275,13 +284,52 @@ impl Contextra {
         &self,
         collection: &CollectionName,
         source: &str,
-        soft: bool,
+        options: impl Into<SourceEraseOptions>,
     ) -> Result<EraseReport, ContextraError> {
         let handle = self.collection(collection).await?;
-        erase::delete_source(&handle, &self.data_dir, self.encrypted, source, soft).await
+        let scan = self.scan_context().await?;
+        erase::delete_source(&handle, scan, source, options.into()).await
     }
 
-    /// Entfernt alle weich gelöschten Quellen und überschriebenen Fassungen physisch.
+    async fn scan_context(&self) -> Result<erase::ScanContext<'_>, ContextraError> {
+        let mut collections = Vec::new();
+        for name in self.collections().await? {
+            collections.push(self.collection(&name).await?);
+        }
+        Ok(erase::ScanContext {
+            data_dir: &self.data_dir,
+            encrypted: self.encrypted,
+            collections,
+        })
+    }
+
+    /// Belegt den Löschzustand einer Quelle aus Manifest, Löschjournal und Datensätzen, in
+    /// einer Collection oder (`None`) in allen. Ohne Löschbeleg ist das Ergebnis „unbekannt“,
+    /// nie `Purged`.
+    ///
+    /// # Fehler
+    /// `InvalidInput` bei leerer Quelle, `NotFound` für eine unbekannte Collection.
+    pub async fn verify_erased(
+        &self,
+        collection: Option<&CollectionName>,
+        source: &str,
+    ) -> Result<VerifyReport, ContextraError> {
+        let collections = match collection {
+            Some(name) => vec![self.collection(name).await?],
+            None => self.scan_context().await?.collections,
+        };
+        erase::verify_erased(collections, &self.data_dir, source).await
+    }
+
+    /// Setzt alle angenommenen, noch offenen Löschungen sofort fort (für Betreiber; im
+    /// Hintergrund geschieht dasselbe von selbst).
+    ///
+    /// # Fehler
+    /// Der erste Grund, aus dem eine Löschung offen bleibt.
+    pub async fn resume_erasures(&self) -> Result<ErasureBacklog, ContextraError> {
+        self.engine.resume_erasures().await
+    }
+
     /// Löscht mehrere Quellen: physisch in **einem** Löschauftrag (`soft = false`) oder nur
     /// logisch. Eine unbekannte Quelle bricht den Stapel nicht ab.
     ///
@@ -292,10 +340,11 @@ impl Contextra {
         &self,
         collection: &CollectionName,
         sources: Vec<String>,
-        soft: bool,
+        options: impl Into<SourceEraseOptions>,
     ) -> Result<BatchEraseReport, ContextraError> {
         let handle = self.collection(collection).await?;
-        erase::erase_batch(&handle, &self.data_dir, self.encrypted, sources, soft).await
+        let scan = self.scan_context().await?;
+        erase::erase_batch(&handle, scan, sources, options.into()).await
     }
 
     /// Wartet höchstens `timeout` auf Hintergrundarbeit und meldet die Reste (`B-750`).
@@ -304,12 +353,9 @@ impl Contextra {
         self.engine.quiesce(timeout).await
     }
 
+    /// Entfernt alle weich gelöschten Quellen und überschriebenen Fassungen physisch.
     pub async fn purge(&self) -> Result<EraseReport, ContextraError> {
-        let mut handles = Vec::new();
-        for name in self.collections().await? {
-            handles.push(self.collection(&name).await?);
-        }
-        erase::purge(handles, &self.data_dir, self.encrypted).await
+        erase::purge(self.scan_context().await?).await
     }
 
     /// Betriebsprüfung: Provider, Collections und WAL (rein lesend, `B-32`).
@@ -337,6 +383,7 @@ impl Contextra {
             open_report: self.engine.open_report().clone(),
             lost_vector_segments,
             documents_without_vector,
+            erasures: self.engine.erasure_backlog().await?,
         })
     }
 

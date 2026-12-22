@@ -54,7 +54,7 @@ pub mod segmented_hnsw;
 
 pub use build_pool::{BuildExecutor, BuildTask, ScopedThreads};
 pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, VectorError};
-pub use flat::{FlatIndex, FlatScratch, RescoreReader};
+pub use flat::{FlatIndex, FlatScratch, RescoreReader, DEFAULT_RESCORE_FACTOR};
 pub use hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{
     recommended_ef, recommended_ef_with_cert, BuildJob, BuiltGraph, EfCertificate, FrozenVectors,

@@ -36,3 +36,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - Einzige öffentliche Oberfläche des Produkts. `tests/api_surface.rs` hält die Methodenliste fest (Grenze 20): jede neue `pub fn` dort bewusst eintragen und Sub-Handles nutzen.
 - `cli` und `mcp` hängen nur an diesem Crate, nie an `engine` oder `store`.
+
+### Löschen und Nachweis (Befunde L-01 bis L-14, Stand 2026-12-22)
+
+- **L-02:** `Contextra::resume_erasures()`, `DoctorReport::erasures` (offene Aufträge, Alter, wartende Dokumente, gehaltene Dateien).
+- **L-04:** `Contextra::verify_erased(Option<&CollectionName>, quelle)` belegt aus Löschbeleg und Bestand; ohne Beleg `ErasureEvidence::Unknown`. Die freie Funktion `verify_erased` ist durch `scan_bytes` ersetzt, das nur Bytes sucht und keine Stufe nennt.
+- **L-06:** `EraseReport::stage` ist `Option<EraseStage>`: Minimum der Ergebnisse, `None`, sobald eine Quelle scheitert. Eine doppelt genannte Quelle senkt die Stufe nicht.
+- **L-07, L-10:** `delete_source` und `erase_batch` nehmen `impl Into<SourceEraseOptions>` (`soft`, `reason`, `policy`, `derived`; `bool` geht weiter). Ableitungen ohne Entscheidung ergeben `InvalidInput`.
+- **L-11:** `NotCheckable::{NotConfirmed, SharedText}` und `shared_marks` trennen „nicht prüfbar“ vom Löschfehler.
+- **L-01, L-03, L-05, L-08, L-09, L-12, L-13:** gelöst oder offen in `contextra-engine` und `contextra-store`. **L-14:** nur Doku.
+- `src/ingest.rs`: `MAX_SECTIONS_PER_DOCUMENT = 4096` ersetzt das entfernte Feld `IngestLimits::max_chunks_per_document` mit dessen altem Standardwert.
+- Tests: `tests/{ps_loeschen,erase_batch,api_surface}.rs`.

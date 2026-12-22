@@ -37,8 +37,9 @@ use contextra_ports::gate::ReadGate;
 use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTechnique, WitnessLayer};
 use contextra_ports::BoxFuture;
 use contextra_types::{
-    Cursor, ErasureError, ErasureException, ErasureId, ErasurePolicy, ErasureState, ErasureStatus,
-    Guarantee, LayerErrorKind, LayerProgress, LayerState, LayerStatus, Seq, TargetKind,
+    Cursor, ErasureError, ErasureException, ErasureId, ErasureIoStage, ErasurePolicy, ErasureState,
+    ErasureStatus, Guarantee, LayerErrorKind, LayerProgress, LayerState, LayerStatus, Seq,
+    TargetKind,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -453,6 +454,10 @@ impl StoreErasureKernel {
             }
         }
 
+        // Ohne Plan kennt der Auftrag keinen Schlüssel und `accept` hat ihn nie bestätigt: Er
+        // könnte nie enden und belegte dauerhaft einen Platz von `max_open_jobs`.
+        jobs.retain(|_, j| !matches!(j.state, ErasureState::Requested));
+
         if j_open.corrupt || invalid_state_history {
             // I-7: Unlesbare oder unzulässige Journal-Historie fail-closed behandeln.
             j_open.journal.poison();
@@ -598,7 +603,12 @@ impl StoreErasureKernel {
                 policy,
                 ts,
             } => {
-                if jobs.contains_key(id) {
+                // `Requested` ohne `Planned` ist ein abgerissener, nie bestätigter Auftrag; eine
+                // Wiederholung mit derselben ID beginnt ihn neu.
+                if jobs
+                    .get(id)
+                    .is_some_and(|j| !matches!(j.state, ErasureState::Requested))
+                {
                     return Err(ErasureError::InvalidTransition);
                 }
                 let job = Job {
@@ -753,6 +763,16 @@ impl StoreErasureKernel {
                 exceptions,
             } => {
                 if let Some(job) = jobs.get_mut(id) {
+                    // Ältere Fassungen versiegelten auch ohne `purged`; `complete` lehnte das für
+                    // immer ab. Ohne Beleg bleibt der Auftrag in der Prüfung und läuft weiter.
+                    if (guarantee & 2) == 0 {
+                        if !matches!(job.state, ErasureState::Verifying) {
+                            return Err(ErasureError::InvalidTransition);
+                        }
+                        job.exceptions = exceptions.clone();
+                        job.raw_records.push(rec.clone());
+                        return Ok(());
+                    }
                     job.transition_to(ErasureState::Sealed)?;
                     job.sealed_flag.store(true, Ordering::Release);
                     job.guarantee_reached = Guarantee::new(
@@ -1413,10 +1433,9 @@ impl ErasureKernel for StoreErasureKernel {
             // die Liste nicht leer ist (WPS-06). Ein Versuch, sie abzuarbeiten, geht voraus.
             if self.pending.has_outstanding().await {
                 self.pending.drain_pending().await?;
-                if self.pending.has_outstanding().await {
-                    return Err(ErasureError::Io(
-                        "seal: file deletions still pending".into(),
-                    ));
+                let outstanding_files = self.pending.snapshot_entries().await.len();
+                if outstanding_files > 0 {
+                    return Err(ErasureError::PendingUnlink { outstanding_files });
                 }
             }
 
@@ -1541,14 +1560,20 @@ impl ErasureKernel for StoreErasureKernel {
             if ks.jobs.get(&id).map(|job| &job.state) != Some(&current_state) {
                 return Err(ErasureError::InvalidTransition);
             }
-            let records = if matches!(current_state, ErasureState::Purging) {
-                vec![r_ver.clone(), r_seal.clone()]
-            } else {
-                vec![r_seal.clone()]
-            };
-            if let Err(e) = ks.journal.append_batch(&records).await {
-                self.health.poison_journal();
-                return Err(e);
+            // Ohne `purged` kein Siegel: `Sealed` führt nur noch zu `Completed`, das ohne Beleg
+            // je Schicht nie zulässig ist. Der Auftrag bleibt in `Verifying` und wiederholbar.
+            let mut records = Vec::new();
+            if matches!(current_state, ErasureState::Purging) {
+                records.push(r_ver);
+            }
+            if guarantee.purged {
+                records.push(r_seal);
+            }
+            if !records.is_empty() {
+                if let Err(e) = ks.journal.append_batch(&records).await {
+                    self.health.poison_journal();
+                    return Err(e);
+                }
             }
 
             if let Some(job_mut) = ks.jobs.get_mut(&id) {
@@ -1559,9 +1584,11 @@ impl ErasureKernel for StoreErasureKernel {
                 if matches!(current_state, ErasureState::Purging) {
                     job_mut.transition_to(ErasureState::Verifying)?;
                 }
-                job_mut.transition_to(ErasureState::Sealed)?;
-                job_mut.sealed_at = Some(now);
-                job_mut.sealed_flag.store(true, Ordering::Release);
+                if guarantee.purged {
+                    job_mut.transition_to(ErasureState::Sealed)?;
+                    job_mut.sealed_at = Some(now);
+                    job_mut.sealed_flag.store(true, Ordering::Release);
+                }
                 job_mut.guarantee_reached = guarantee;
                 job_mut.exceptions = exceptions.clone();
                 job_mut.layer_remaining = remaining_map;
@@ -1641,53 +1668,12 @@ impl ErasureKernel for StoreErasureKernel {
             // Gate-Eintrag entfernen und Epoche erhöhen (§4.2)
             self.gate.install_snapshot(|s, ep| s.without_job(ep, id));
 
-            // Verdichtung prüfen (§5.5)
+            // Verdichtung prüfen (§5.5). Der eben beendete Auftrag behält seinen Plan, bis der
+            // Aufrufer die Folgeschritte bestätigt hat ([`Self::forget_completed`]).
             let should_compact = ks.journal.offset() > JOURNAL_COMPACT_SIZE_THRESHOLD
                 || ks.journal.completed_since_compact() > JOURNAL_COMPACT_COMPLETED_THRESHOLD;
             if should_compact {
-                let mut compact_records = Vec::new();
-                let mut completed_ids = Vec::new();
-                let mut new_summaries = Vec::new();
-                let mut new_completed = Vec::new();
-                for (jid, j) in &ks.jobs {
-                    if j.state.is_terminal() {
-                        let id_hmac = contextra_crypto::ledger_mac(&self.erasure_log_key, &jid.0)
-                            .map_err(|e| ErasureError::Io(e.to_string()))?;
-                        let plan_hmac =
-                            contextra_crypto::ledger_mac(&self.erasure_log_key, &j.plan.plan_hash)
-                                .map_err(|e| ErasureError::Io(e.to_string()))?;
-                        let mut g = 0u8;
-                        if j.guarantee_reached.gated {
-                            g |= 1;
-                        }
-                        if j.guarantee_reached.purged {
-                            g |= 2;
-                        }
-                        if j.guarantee_reached.crypto_erased {
-                            g |= 4;
-                        }
-                        let sum = JournalRecord::Summary {
-                            id_hmac,
-                            plan_hmac,
-                            guarantee: g,
-                            completed_at: now,
-                        };
-                        new_summaries.push(sum);
-                        new_completed.push((*jid, j.to_status()));
-                        completed_ids.push(*jid);
-                    } else {
-                        compact_records.extend(j.raw_records.clone());
-                    }
-                }
-                ks.summary_records.extend(new_summaries);
-                for (jid, st) in new_completed {
-                    ks.completed_summaries.insert(jid, st);
-                }
-                for cid in completed_ids {
-                    ks.jobs.remove(&cid);
-                }
-                compact_records.extend(ks.summary_records.clone());
-                if let Err(e) = ks.journal.compact(&compact_records).await {
+                if let Err(e) = self.compact_journal(&mut ks, Some(id), now).await {
                     tracing::warn!(error = %e, "erasure journal compaction failed");
                 }
             }
@@ -1856,7 +1842,97 @@ impl ErasureKernel for StoreErasureKernel {
     }
 }
 
+/// Beendeter Auftrag, dessen Plan noch im Journal steht ([`StoreErasureKernel::completed_plans`]).
+#[derive(Clone, Debug)]
+pub struct CompletedErasure {
+    /// Auftrags-ID.
+    pub id: ErasureId,
+    /// Plan mit den gelöschten Schlüsseln (Klartext, bis zum Verwerfen).
+    pub scope: Arc<ResolvedScope>,
+    /// Im Siegel festgehaltene Ausnahmen.
+    pub exceptions: Vec<ErasureException>,
+}
+
 impl StoreErasureKernel {
+    /// Ersetzt beendete Aufträge außer `keep` durch `Summary`-Sätze (nur MACs) und schreibt das
+    /// Journal neu. Der Speicherstand ändert sich erst, wenn das neue Journal dauerhaft ist.
+    async fn compact_journal(
+        &self,
+        ks: &mut KernelState,
+        keep: Option<ErasureId>,
+        now: u64,
+    ) -> Result<(), ErasureError> {
+        let mut compact_records = Vec::new();
+        let mut done = Vec::new();
+        let mut summaries = ks.summary_records.clone();
+        for (jid, j) in &ks.jobs {
+            if j.state.is_terminal() && Some(*jid) != keep {
+                let mac = |bytes: &[u8]| {
+                    contextra_crypto::ledger_mac(&self.erasure_log_key, bytes)
+                        .map_err(|e| ErasureError::Io(e.to_string()))
+                };
+                let g = u8::from(j.guarantee_reached.gated)
+                    | (u8::from(j.guarantee_reached.purged) << 1)
+                    | (u8::from(j.guarantee_reached.crypto_erased) << 2);
+                summaries.push(JournalRecord::Summary {
+                    id_hmac: mac(&jid.0)?,
+                    plan_hmac: mac(&j.plan.plan_hash)?,
+                    guarantee: g,
+                    completed_at: now,
+                });
+                done.push((*jid, j.to_status()));
+            } else {
+                compact_records.extend(j.raw_records.iter().cloned());
+            }
+        }
+        compact_records.extend(summaries.iter().cloned());
+        ks.journal.compact(&compact_records).await?;
+        ks.summary_records = summaries;
+        for (jid, status) in done {
+            ks.jobs.remove(&jid);
+            ks.completed_summaries.insert(jid, status);
+        }
+        Ok(())
+    }
+
+    /// Beendete Aufträge, deren Folgeschritte (Quellenzustand, Löschbeleg) noch nicht bestätigt
+    /// sind. Nach einem Absturz zwischen `Completed` und [`Self::forget_completed`] findet der
+    /// Aufrufer sie hier wieder.
+    pub(crate) async fn completed_plans(&self) -> Vec<CompletedErasure> {
+        let ks = self.state.lock().await;
+        ks.jobs
+            .values()
+            .filter(|j| j.state.is_terminal())
+            .map(|j| CompletedErasure {
+                id: j.id,
+                scope: Arc::clone(&j.plan),
+                exceptions: j.exceptions.clone(),
+            })
+            .collect()
+    }
+
+    /// Entfernt die Pläne aller beendeten Aufträge aus dem Journal. Danach stehen deren
+    /// Dokumentschlüssel dort nicht mehr im Klartext, nur ein MAC der Auftrags-ID.
+    ///
+    /// # Fehler
+    /// Journal- und I/O-Fehler; die Pläne bleiben dann bis zum nächsten Aufruf stehen.
+    pub(crate) async fn forget_completed(&self) -> Result<(), ErasureError> {
+        crate::lsm::lock_order::operation(async move {
+            let mut ks = self.state.lock().await;
+            if ks.journal.is_poisoned() {
+                return Err(ErasureError::JournalPoisoned);
+            }
+            if !ks.jobs.values().any(|j| j.state.is_terminal()) {
+                return Ok(());
+            }
+            let now = self.clock.read().now_unix_nanos();
+            self.compact_journal(&mut ks, None, now).await?;
+            self.refresh_caches(&ks);
+            Ok(())
+        })
+        .await
+    }
+
     /// Phase 4 des Purge (WPS-06): I/O-Budget, dann G3-Neuschreiben (Platz-Preflight je Datei).
     async fn erase_segment_layers(
         &self,
@@ -1943,7 +2019,7 @@ fn discard_quarantine_in_io(
         // Quarantäne-Datei samt personenbezogenen Daten zurückbringen. Fehler also
         // melden statt Erfolg vorzutäuschen; der Aufrufer wiederholt.
         vfs.sync_dir(&dir)
-            .map_err(|e| ErasureError::Io(format!("sync_dir nach discard_quarantine: {e}")))?;
+            .map_err(|e| ErasureError::from((ErasureIoStage::QuarantineSyncDir, &e)))?;
     }
     Ok(removed)
 }
@@ -2042,7 +2118,7 @@ fn scan_and_prune_quarantine(
     // F-01: Entfernungen erst nach bestätigtem `sync_dir` als dauerhaft behandeln.
     for dir in touched {
         vfs.sync_dir(&dir)
-            .map_err(|e| ErasureError::Io(format!("sync_dir nach Quarantäne-Bereinigung: {e}")))?;
+            .map_err(|e| ErasureError::from((ErasureIoStage::QuarantineSyncDir, &e)))?;
     }
     Ok(blockers)
 }
@@ -2140,7 +2216,7 @@ mod quarantine_restart_tests {
     #[test]
     fn absturz_beim_schreiben_der_zeitdatei() {
         use contextra_ports::Vfs;
-        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+        use contextra_testkit::crash_vfs::{CrashPolicy, CrashSeed, CrashVfs, ErrKind};
 
         let vfs = CrashVfs::new(CrashSeed(91));
         let data_dir = Path::new("/store");
@@ -2159,6 +2235,9 @@ mod quarantine_restart_tests {
         let retention = std::time::Duration::from_nanos(100);
         let res = scan_and_prune_quarantine(&io, data_dir, retention, &clock, &seen);
         assert!(matches!(res, Err(ErasureError::Io(_))), "{res:?}");
+        // Neustart nach dem Absturz: `fail_sync` gilt für dieses Dateisystem dauerhaft.
+        let vfs = vfs.restart(CrashPolicy::DropUnsynced);
+        let io = crate::io_seam::StoreIo::new(Arc::new(vfs));
         assert_eq!(run_process(&io, data_dir, 1_060), 1);
         assert_eq!(run_process(&io, data_dir, 1_200), 0);
     }
@@ -2200,8 +2279,24 @@ mod quarantine_restart_tests {
         }
     }
 
+    /// Die Stufe ist auswertbar, und kein Pfad gelangt in den Fehler.
+    #[cfg(feature = "fault-injection")]
+    fn assert_quarantine_sync_dir(err: &ErasureError) {
+        assert!(
+            matches!(
+                err,
+                ErasureError::IoStage {
+                    stage: contextra_types::ErasureIoStage::QuarantineSyncDir,
+                    ..
+                }
+            ),
+            "unerwartet: {err:?}"
+        );
+        assert!(!format!("{err} {err:?}").contains("store"), "Pfad: {err:?}");
+    }
+
     /// `B-55c`: Schlägt `sync_dir` nach dem Entfernen abgelaufener Quarantäne-Dateien fehl,
-    /// muss `scan_and_prune_quarantine` fail-closed `Err(ErasureError::Io(_))` melden.
+    /// muss `scan_and_prune_quarantine` fail-closed die Stufe `QuarantineSyncDir` melden.
     #[cfg(feature = "fault-injection")]
     #[test]
     fn scan_and_prune_quarantine_sync_dir_fehler_ist_fail_closed() {
@@ -2222,10 +2317,10 @@ mod quarantine_restart_tests {
         let err =
             scan_and_prune_quarantine(&io, data_dir, std::time::Duration::ZERO, &clock, &seen)
                 .expect_err("sync_dir-Fehler muss fail-closed gemeldet werden");
-        assert!(matches!(err, ErasureError::Io(_)), "unerwartet: {err:?}");
+        assert_quarantine_sync_dir(&err);
     }
 
-    /// `B-55c`: Schlägt `sync_dir` in `discard_quarantine` fehl, meldet der Aufruf `Err`.
+    /// `B-55c`: Schlägt `sync_dir` in `discard_quarantine` fehl, meldet der Aufruf dieselbe Stufe.
     #[cfg(feature = "fault-injection")]
     #[tokio::test]
     async fn discard_quarantine_sync_dir_fehler_ist_fail_closed() {
@@ -2244,6 +2339,93 @@ mod quarantine_restart_tests {
         let err =
             discard_quarantine_in_io(&io, data_dir, &parking_lot::Mutex::new(BTreeMap::new()))
                 .expect_err("sync_dir-Fehler muss fail-closed gemeldet werden");
-        assert!(matches!(err, ErasureError::Io(_)), "unerwartet: {err:?}");
+        assert_quarantine_sync_dir(&err);
+    }
+}
+
+/// Löschaufträge ohne Nachweis dürfen nie in einem Zustand landen, aus dem sie nicht mehr
+/// weiterlaufen (Befunde L-01, L-02), auch nicht nach einem Neustart.
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod unfinished_tests {
+    use contextra_ports::erasure::{
+        EraseRequest, EraseTarget, KeyPattern, KeyScope, ResolvedScope, Verdict,
+    };
+    use contextra_types::{
+        ErasureId, ErasurePolicy, ErasureReason, ErasureState, TargetKind, TenantId,
+    };
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use crate::{LsmConfig, LsmStorage};
+
+    fn auftrag() -> (EraseRequest, ResolvedScope) {
+        let id = ErasureId([7; 16]);
+        let target = EraseTarget::Tenant {
+            tenant: TenantId(9),
+        };
+        let keys =
+            KeyScope::new(vec![(KeyPattern::Prefix(b"t:9:".to_vec()), Verdict::In)]).unwrap();
+        let plan = ResolvedScope::new(id, TargetKind::Tenant, &target, keys, vec![], 0);
+        let req = EraseRequest {
+            id,
+            target,
+            reason: ErasureReason::LegalRequest,
+            policy: ErasurePolicy::default(),
+        };
+        (req, plan)
+    }
+
+    /// Früher schrieb `seal` ohne Belege trotzdem `Sealed`; `complete` lehnte danach für immer ab.
+    #[tokio::test]
+    async fn siegel_ohne_beleg_laesst_den_auftrag_wiederholbar() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        };
+        let (req, plan) = auftrag();
+        let id = req.id;
+        {
+            let storage = LsmStorage::open(cfg.clone()).await.unwrap();
+            let kernel = storage.erasure_kernel();
+            kernel.accept(&req, &plan).await.unwrap();
+            kernel.publish_gate(id).await.unwrap();
+            kernel.begin_purge(id).await.unwrap();
+            let siegel = kernel.seal(id, &[]).await.unwrap();
+            assert!(!siegel.guarantee.purged);
+            assert_eq!(kernel.status(id).unwrap().state, ErasureState::Verifying);
+            assert!(kernel.complete(id).await.is_err());
+            storage.close().await.unwrap();
+        }
+        let storage = LsmStorage::open(cfg).await.unwrap();
+        let kernel = storage.erasure_kernel();
+        assert_eq!(kernel.status(id).unwrap().state, ErasureState::Verifying);
+        kernel.begin_purge(id).await.unwrap();
+        storage.close().await.unwrap();
+    }
+
+    /// Ein Stoppsignal beendet den Aufräum-Worker auch dann, wenn es vor seinem ersten Warten kommt.
+    #[tokio::test]
+    async fn aufraeum_worker_verliert_kein_stoppsignal() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = LsmStorage::open(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        })
+        .await
+        .unwrap();
+        for _ in 0..50 {
+            let stop = Arc::new(tokio::sync::Notify::new());
+            stop.notify_one();
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                storage.run_pending_delete_worker(Arc::clone(&stop)),
+            )
+            .await
+            .expect("Stoppsignal verloren")
+            .unwrap();
+        }
+        storage.close().await.unwrap();
     }
 }

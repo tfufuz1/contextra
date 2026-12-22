@@ -9,79 +9,22 @@
 use contextra_text::inverted::{InvertedIndex, Language};
 use contextra_text::tokenizer::{DefaultTokenizer, GermanMorphTokenizer, Tokenizer};
 use contextra_types::{DocId, TxId};
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-use std::sync::Arc;
+use std::alloc::System;
+use std::sync::{Arc, Barrier};
 use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 
-struct CountingAllocator;
+use contextra_sys::counting_alloc::{thread_snapshot, ThreadAllocSnapshot, ThreadCountingAlloc};
+
+// Zählung je Thread: Der Allokator gilt für das gesamte Integrations-Binary, parallel laufende
+// Tests dürfen die Budgets nicht verfälschen. `#[tokio::test]` nutzt eine Current-Thread-Runtime,
+// die gemessene Arbeit läuft also vollständig auf dem Test-Thread.
+#[global_allocator]
+static A: ThreadCountingAlloc<System> = ThreadCountingAlloc::new(System);
 
 /// Bisher auf diesem Thread angeforderte Bytes.
 pub(crate) fn allocated_bytes() -> u64 {
-    ALLOC_BYTES.with(Cell::get)
-}
-
-// Zähler je Thread: Der Allokator gilt für das gesamte Integrations-Binary, parallel laufende
-// Tests dürfen die Budgets nicht verfälschen. `#[tokio::test]` nutzt eine Current-Thread-Runtime,
-// die gemessene Arbeit läuft also vollständig auf dem Test-Thread. `const`-Initialisierung ohne
-// Destruktor: der Zugriff aus dem Allokator allokiert selbst nicht.
-thread_local! {
-    static ALLOC_COUNT: Cell<u64> = const { Cell::new(0) };
-    static DEALLOC_COUNT: Cell<u64> = const { Cell::new(0) };
-    static ALLOC_BYTES: Cell<u64> = const { Cell::new(0) };
-}
-
-fn add(counter: &'static std::thread::LocalKey<Cell<u64>>, n: u64) {
-    // `try_with`: Allokationen während des Thread-Abbaus werden nicht gezählt.
-    let _ = counter.try_with(|c| c.set(c.get().wrapping_add(n)));
-}
-
-// SAFETY: `CountingAllocator` implements `GlobalAlloc` by delegating directly to `std::alloc::System`.
-// Invariants & Safety Proof:
-// 1. Thread Safety: Counters are thread-local `Cell`s; no state is shared between threads.
-// 2. Memory Safety: All heap allocations and deallocations are forwarded unchanged to `std::alloc::System`.
-// 3. Trait Contract: `alloc` and `dealloc` obey all layout and pointer invariants required by the `GlobalAlloc` contract.
-#[allow(unsafe_code)]
-// SAFETY: GlobalAlloc forwarder implementation (siehe Invarianten oben).
-unsafe impl GlobalAlloc for CountingAllocator {
-    // SAFETY: Thread-safe delegation to System allocator.
-    // SAFETY: Layout invariants (size, alignment) are guaranteed by the `GlobalAlloc` contract caller.
-    #[allow(unsafe_code)]
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: Layout verified by GlobalAlloc caller.
-        add(&ALLOC_COUNT, 1);
-        add(&ALLOC_BYTES, layout.size() as u64);
-        // SAFETY: `layout` is guaranteed valid by caller of `GlobalAlloc::alloc`, forwarded directly to `System.alloc`.
-        #[allow(unsafe_code)]
-        let ptr = unsafe { System.alloc(layout) }; // SAFETY: Forward layout to System allocator.
-        ptr
-    }
-
-    // SAFETY: Pointer and layout invariants are guaranteed by the `GlobalAlloc` contract caller (`ptr` was allocated by `alloc` with matching `layout`).
-    #[allow(unsafe_code)]
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: Pointer and layout verified by GlobalAlloc caller.
-        add(&DEALLOC_COUNT, 1);
-        // SAFETY: `ptr` and `layout` are guaranteed valid by caller of `GlobalAlloc::dealloc`, forwarded directly to `System.dealloc`.
-        #[allow(unsafe_code)]
-        unsafe {
-            System.dealloc(ptr, layout)
-        }; // SAFETY: Forward ptr and layout to System allocator.
-    }
-}
-
-#[global_allocator]
-static A: CountingAllocator = CountingAllocator;
-
-fn reset_stats() {
-    ALLOC_COUNT.set(0);
-    DEALLOC_COUNT.set(0);
-    ALLOC_BYTES.set(0);
-}
-
-fn get_stats() -> (u64, u64, u64) {
-    (ALLOC_COUNT.get(), DEALLOC_COUNT.get(), ALLOC_BYTES.get())
+    thread_snapshot().bytes
 }
 
 #[path = "support/fast_ram_storage.rs"]
@@ -167,14 +110,18 @@ async fn run_profile_10k_documents() {
         total_words_de += doc.unicode_words().count();
     }
 
-    reset_stats();
+    let start_stats = thread_snapshot();
     let start_de_tok = Instant::now();
     for doc in &german_docs {
         let tokens = german_tok.tokenize(doc);
         total_tokens_de += tokens.len();
     }
     let dur_de_tok = start_de_tok.elapsed();
-    let (allocs_de_tok, _deallocs_de_tok, bytes_de_tok) = get_stats();
+    let ThreadAllocSnapshot {
+        allocs: allocs_de_tok,
+        bytes: bytes_de_tok,
+        ..
+    } = thread_snapshot().since(start_stats);
 
     println!("GERMAN TOKENIZER:");
     println!("  - Documents processed   : {}", NUM_DOCS);
@@ -217,14 +164,18 @@ async fn run_profile_10k_documents() {
         total_words_en += doc.unicode_words().count();
     }
 
-    reset_stats();
+    let start_stats = thread_snapshot();
     let start_en_tok = Instant::now();
     for doc in &english_docs {
         let tokens = english_tok.tokenize(doc);
         total_tokens_en += tokens.len();
     }
     let dur_en_tok = start_en_tok.elapsed();
-    let (allocs_en_tok, _deallocs_en_tok, bytes_en_tok) = get_stats();
+    let ThreadAllocSnapshot {
+        allocs: allocs_en_tok,
+        bytes: bytes_en_tok,
+        ..
+    } = thread_snapshot().since(start_stats);
 
     println!("\nENGLISH DEFAULT TOKENIZER:");
     println!("  - Documents processed   : {}", NUM_DOCS);
@@ -266,7 +217,7 @@ async fn run_profile_10k_documents() {
     let index_de =
         InvertedIndex::new_with_language(storage_de.clone(), "de_bench", Language::German);
 
-    reset_stats();
+    let start_stats = thread_snapshot();
     let start_de_idx = Instant::now();
     for (i, doc) in german_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
@@ -278,7 +229,11 @@ async fn run_profile_10k_documents() {
         index_de.commit(tx).await.expect("commit succeeds");
     }
     let dur_de_idx = start_de_idx.elapsed();
-    let (allocs_de_idx, _deallocs_de_idx, bytes_de_idx) = get_stats();
+    let ThreadAllocSnapshot {
+        allocs: allocs_de_idx,
+        bytes: bytes_de_idx,
+        ..
+    } = thread_snapshot().since(start_stats);
 
     println!("GERMAN FULL INDEX PIPELINE:");
     println!("  - Documents indexed     : {}", NUM_DOCS);
@@ -311,7 +266,7 @@ async fn run_profile_10k_documents() {
     let storage_en = Arc::new(FastRamStorage::new());
     let index_en = InvertedIndex::new(storage_en.clone(), "en_bench");
 
-    reset_stats();
+    let start_stats = thread_snapshot();
     let start_en_idx = Instant::now();
     for (i, doc) in english_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
@@ -323,7 +278,11 @@ async fn run_profile_10k_documents() {
         index_en.commit(tx).await.expect("commit succeeds");
     }
     let dur_en_idx = start_en_idx.elapsed();
-    let (allocs_en_idx, _deallocs_en_idx, bytes_en_idx) = get_stats();
+    let ThreadAllocSnapshot {
+        allocs: allocs_en_idx,
+        bytes: bytes_en_idx,
+        ..
+    } = thread_snapshot().since(start_stats);
 
     println!("\nENGLISH FULL INDEX PIPELINE:");
     println!("  - Documents indexed     : {}", NUM_DOCS);
@@ -362,14 +321,18 @@ async fn run_profile_10k_documents() {
         "Lagerbestandsverwaltung Lieferkette",
     ];
 
-    reset_stats();
+    let start_stats = thread_snapshot();
     let start_search = Instant::now();
     for i in 0..1000 {
         let q = *queries.get(i % queries.len()).expect("index in range");
         let _ = index_de.search(q, 10).await.expect("search succeeds");
     }
     let dur_search = start_search.elapsed();
-    let (allocs_search, _deallocs_search, bytes_search) = get_stats();
+    let ThreadAllocSnapshot {
+        allocs: allocs_search,
+        bytes: bytes_search,
+        ..
+    } = thread_snapshot().since(start_stats);
 
     println!("BM25 SEARCH (German Index, 1000 Queries):");
     println!("  - Total Allocations     : {}", allocs_search);
@@ -418,10 +381,10 @@ async fn alloc_budget_gate() {
     const NUM_DOCS: usize = 500;
 
     // Selbsttest des Zählers: eigene Allokationen müssen ankommen, sonst wären alle Budgets trivial erfüllt.
-    reset_stats();
+    let start_stats = thread_snapshot();
     let probe = std::hint::black_box(Vec::<u8>::with_capacity(4096));
     assert!(
-        get_stats().2 >= 4096,
+        thread_snapshot().since(start_stats).bytes >= 4096,
         "Zähler erfasst den eigenen Thread nicht"
     );
     drop(probe);
@@ -432,14 +395,18 @@ async fn alloc_budget_gate() {
     let english_docs: Vec<String> = (0..NUM_DOCS).map(generate_english_doc).collect();
 
     // --- PHASE 1: Tokenizer Budget Gate ---
-    reset_stats();
+    let start_stats = thread_snapshot();
     for doc in &german_docs {
         let _ = german_tok.tokenize(doc);
     }
     for doc in &english_docs {
         let _ = english_tok.tokenize(doc);
     }
-    let (allocs_tok, _, bytes_tok) = get_stats();
+    let ThreadAllocSnapshot {
+        allocs: allocs_tok,
+        bytes: bytes_tok,
+        ..
+    } = thread_snapshot().since(start_stats);
 
     const MAX_TOKENIZER_ALLOCS: u64 = 22_000_000;
     const MAX_TOKENIZER_BYTES: u64 = 300_000_000;
@@ -464,7 +431,7 @@ async fn alloc_budget_gate() {
     let storage_en = Arc::new(FastRamStorage::new());
     let index_en = InvertedIndex::new(storage_en.clone(), "en_gate");
 
-    reset_stats();
+    let start_stats = thread_snapshot();
     for (i, doc) in german_docs.iter().enumerate() {
         let tx = TxId::new((i + 1) as u64);
         let doc_id = DocId::new((i + 1) as _);
@@ -483,7 +450,11 @@ async fn alloc_budget_gate() {
             .expect("insert succeeds");
         index_en.commit(tx).await.expect("commit succeeds");
     }
-    let (allocs_idx, _, bytes_idx) = get_stats();
+    let ThreadAllocSnapshot {
+        allocs: allocs_idx,
+        bytes: bytes_idx,
+        ..
+    } = thread_snapshot().since(start_stats);
 
     const MAX_INDEX_ALLOCS: u64 = 24_000_000;
     const MAX_INDEX_BYTES: u64 = 2_900_000_000;
@@ -508,12 +479,16 @@ async fn alloc_budget_gate() {
         "Vektorsuche hybrides Indexing",
         "Lagerbestandsverwaltung Lieferkette",
     ];
-    reset_stats();
+    let start_stats = thread_snapshot();
     for i in 0..50 {
         let q = *queries.get(i % queries.len()).expect("index in range");
         let _ = index_de.search(q, 10).await.expect("search succeeds");
     }
-    let (allocs_search, _, bytes_search) = get_stats();
+    let ThreadAllocSnapshot {
+        allocs: allocs_search,
+        bytes: bytes_search,
+        ..
+    } = thread_snapshot().since(start_stats);
 
     const MAX_SEARCH_ALLOCS: u64 = 300_000;
     const MAX_SEARCH_BYTES: u64 = 18_000_000;
@@ -529,4 +504,24 @@ async fn alloc_budget_gate() {
         bytes_search,
         MAX_SEARCH_BYTES
     );
+}
+
+/// Die Budgets oben gelten nur, wenn parallel laufende Tests den Zähler nicht verändern.
+#[test]
+fn alloc_zaehler_ignoriert_parallele_threads() {
+    let start = Barrier::new(2);
+    let done = Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            start.wait();
+            drop(std::hint::black_box(Vec::<u8>::with_capacity(1 << 20)));
+            done.wait();
+        });
+        // Messfenster erst nach dem Start des Threads öffnen: `spawn` selbst allokiert hier.
+        let before = thread_snapshot();
+        start.wait();
+        done.wait();
+        let delta = thread_snapshot().since(before);
+        assert_eq!((delta.allocs, delta.deallocs, delta.bytes), (0, 0, 0));
+    });
 }

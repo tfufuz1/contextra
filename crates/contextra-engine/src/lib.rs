@@ -66,7 +66,8 @@ pub use contextra_store::record::{
 pub use contextra_store::segments::DEFAULT_ERASE_RESERVE_BYTES;
 pub use engine::{Engine, EngineConfig, EngineHealth, QuiesceReport};
 pub use erasure::{
-    BatchEraseItem, EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate,
+    BatchEraseItem, DerivedPolicy, EraseOptions, EraseOutcome, EraseStage, EraseTarget,
+    ErasureBacklog, ErasureConfig, ErasureEvidence, ErasureGate,
 };
 pub use packer::{PackCandidate, PackOrder, RecallContext, RecallEvidence, RecallOptions};
 pub use relations::{

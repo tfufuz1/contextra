@@ -1,8 +1,8 @@
 //! Ausgabeformatierung (JSON und Text) für `ingest`, `search` und `delete`.
 
 use contextra::{
-    BatchEraseReport, DiskCheck, EraseReport, EraseStage, IngestReport, NotCheckable,
-    SearchResponse, VerifyReport,
+    BatchEraseReport, ByteScanReport, DiskCheck, EraseReport, EraseStage, ErasureBacklog,
+    ErasureEvidence, ErasureException, IngestReport, NotCheckable, SearchResponse, VerifyReport,
 };
 use contextra::{DoctorReport, WalSegment};
 use serde::Serialize;
@@ -46,6 +46,9 @@ struct DeleteJson {
     chunks: usize,
     files_scanned: usize,
     occurrences: usize,
+    exceptions: Vec<String>,
+    derived_erased: usize,
+    derived_kept: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     disk_check: Option<&'static str>,
 }
@@ -59,24 +62,19 @@ struct DeleteReportJson<'a> {
     bytes_scanned: u64,
     hits: usize,
     timestamp: u64,
+    exceptions: Vec<String>,
+    derived_erased: usize,
+    derived_kept: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     disk_check: Option<&'static str>,
-}
-
-#[derive(Serialize)]
-struct VerifyErasedJson {
-    stage: &'static str,
-    files_scanned: usize,
-    bytes_scanned: u64,
-    hits: usize,
-    timestamp: u64,
-    disk_check: &'static str,
 }
 
 fn disk_check_label(check: DiskCheck) -> &'static str {
     match check {
         DiskCheck::NotPossible(NotCheckable::Encrypted) => "not_possible:encrypted",
         DiskCheck::NotPossible(NotCheckable::TextTooShort) => "not_possible:text_too_short",
+        DiskCheck::NotPossible(NotCheckable::NotConfirmed) => "not_possible:not_confirmed",
+        DiskCheck::NotPossible(NotCheckable::SharedText) => "not_possible:shared_text",
         DiskCheck::Clean { .. } => "clean",
         DiskCheck::Residue { .. } => "residue",
     }
@@ -90,6 +88,15 @@ fn stage_label(stage: EraseStage) -> &'static str {
         EraseStage::Purged => "purged",
         EraseStage::Restricted => "restricted",
     }
+}
+
+/// Gesamtstufe; `none`, wenn mindestens eine Quelle gescheitert ist.
+fn stage_or_none(stage: Option<EraseStage>) -> &'static str {
+    stage.map_or("none", stage_label)
+}
+
+fn exception_labels(exceptions: &[ErasureException]) -> Vec<String> {
+    exceptions.iter().map(|e| format!("{e:?}")).collect()
 }
 
 fn to_json<T: Serialize>(value: &T) -> Result<String, CliError> {
@@ -202,12 +209,18 @@ pub fn format_ingest(report: &IngestReport, json: bool) -> Result<String, CliErr
 /// Bei einem Serialisierungsfehler.
 pub fn format_delete(report: &EraseReport, json: bool) -> Result<String, CliError> {
     let disk_check = report.disk_check.map(disk_check_label);
+    let stage = report
+        .stage
+        .map_or_else(|| "None".to_string(), |s| format!("{s:?}"));
     if json {
         let payload = DeleteJson {
-            stage: format!("{:?}", report.stage),
+            stage,
             chunks: report.chunks,
             files_scanned: report.files_scanned,
             occurrences: report.occurrences,
+            exceptions: exception_labels(&report.exceptions),
+            derived_erased: report.derived_erased,
+            derived_kept: report.derived_kept,
             disk_check,
         };
         return to_json(&payload);
@@ -215,9 +228,30 @@ pub fn format_delete(report: &EraseReport, json: bool) -> Result<String, CliErro
 
     let suffix = disk_check.map_or_else(String::new, |label| format!(" disk_check={label}"));
     Ok(format!(
-        "stage={:?} chunks={} files_scanned={} occurrences={}{suffix}",
-        report.stage, report.chunks, report.files_scanned, report.occurrences
+        "stage={stage} chunks={} files_scanned={} occurrences={}{suffix}{}",
+        report.chunks,
+        report.files_scanned,
+        report.occurrences,
+        notes(report)
     ))
+}
+
+/// Ausnahmen und Ableitungen als Textzusatz, leer ohne Befund.
+fn notes(report: &EraseReport) -> String {
+    let mut out = String::new();
+    if report.derived_erased > 0 {
+        out.push_str(&format!(" derived_erased={}", report.derived_erased));
+    }
+    if report.derived_kept > 0 {
+        out.push_str(&format!(" derived_kept={}", report.derived_kept));
+    }
+    if !report.exceptions.is_empty() {
+        out.push_str(&format!(
+            " exceptions={}",
+            exception_labels(&report.exceptions).join(",")
+        ));
+    }
+    out
 }
 
 /// Formatiert den Bericht von `erase` je Quelle. Ohne `plain` erscheinen nur Quellen-Hashes
@@ -253,13 +287,17 @@ pub fn format_erase_batch(
             })
             .collect();
         return to_json(&serde_json::json!({
-            "stage": stage_label(report.stage),
+            "stage": report.stage.map(stage_label),
             "chunks": report.chunks,
             "files_scanned": report.files_scanned,
             "bytes_scanned": report.bytes_scanned,
             "hits": report.occurrences,
             "timestamp": timestamp,
             "disk_check": report.disk_check.map(disk_check_label),
+            "shared_marks": report.shared_marks,
+            "derived_erased": report.derived_erased,
+            "derived_kept": report.derived_kept,
+            "exceptions": exception_labels(&report.exceptions),
             "sources": sources,
         }));
     }
@@ -272,11 +310,12 @@ pub fn format_erase_batch(
         })
         .collect();
     lines.push(format!(
-        "stage={} chunks={} files_scanned={} occurrences={}",
-        stage_label(report.stage),
+        "stage={} chunks={} files_scanned={} occurrences={}{}",
+        stage_or_none(report.stage),
         report.chunks,
         report.files_scanned,
-        report.occurrences
+        report.occurrences,
+        notes(report)
     ));
     if let Some(check) = report.disk_check {
         lines.push(format!("disk_check={}", disk_check_label(check)));
@@ -295,12 +334,15 @@ pub fn format_delete_report(
 ) -> Result<String, CliError> {
     let payload = DeleteReportJson {
         source_hash,
-        stage: stage_label(report.stage),
+        stage: stage_or_none(report.stage),
         chunks: report.chunks,
         files_scanned: report.files_scanned,
         bytes_scanned: report.bytes_scanned,
         hits: report.occurrences,
         timestamp,
+        exceptions: exception_labels(&report.exceptions),
+        derived_erased: report.derived_erased,
+        derived_kept: report.derived_kept,
         disk_check: report.disk_check.map(disk_check_label),
     };
     serde_json::to_string_pretty(&payload).map_err(|e| {
@@ -311,29 +353,109 @@ pub fn format_delete_report(
     })
 }
 
-/// Formatiert einen [`VerifyReport`] als JSON oder Zusammenfassung (WP4).
+/// Formatiert einen [`VerifyReport`] als JSON oder Zusammenfassung.
 ///
 /// # Errors
 /// Bei einem Serialisierungsfehler.
 pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String, CliError> {
-    let stage = stage_label(report.stage);
-    let disk_check = disk_check_label(report.disk_check);
+    let (evidence, records, receipt) = match &report.evidence {
+        ErasureEvidence::Unknown => ("unknown", None, None),
+        ErasureEvidence::Active => ("active", None, None),
+        ErasureEvidence::Retired { records } => ("retired", Some(*records), None),
+        ErasureEvidence::Pending => ("pending", None, None),
+        ErasureEvidence::Purged {
+            erasure_id,
+            completed_at_ms,
+        } => ("purged", Some(0), Some((erasure_id, *completed_at_ms))),
+        other => {
+            return Err(CliError::internal(
+                format!("Unbekannter Löschbeleg {other:?}"),
+                "CLI und Bibliothek auf denselben Stand bringen".into(),
+            ))
+        }
+    };
     if json {
-        let payload = VerifyErasedJson {
-            stage,
-            files_scanned: report.files_scanned,
-            bytes_scanned: report.bytes_scanned,
-            hits: report.hits,
-            timestamp: report.timestamp,
-            disk_check,
-        };
-        return to_json(&payload);
+        return to_json(&serde_json::json!({
+            "evidence": evidence,
+            "stage": report.stage.map(stage_label),
+            "remaining_records": records,
+            "erasure_id": receipt.map(|(id, _)| id),
+            "completed_at_ms": receipt.map(|(_, at)| at),
+            "timestamp": report.timestamp,
+            "hardlinked_files": report.hardlinked_files.len(),
+        }));
     }
+    let mut out = format!(
+        "evidence={evidence} stage={} timestamp={}",
+        stage_or_none(report.stage),
+        report.timestamp
+    );
+    if let Some(records) = records {
+        out.push_str(&format!(" remaining_records={records}"));
+    }
+    if let Some((id, at)) = receipt {
+        out.push_str(&format!(" erasure_id={id} completed_at_ms={at}"));
+    }
+    if !report.hardlinked_files.is_empty() {
+        out.push_str(&format!(
+            " hardlinked_files={}",
+            report.hardlinked_files.len()
+        ));
+    }
+    Ok(out)
+}
 
+/// Formatiert die Bytesuche von `verify-erased --bytes`. Nennt bewusst keine Löschstufe.
+///
+/// # Errors
+/// Bei einem Serialisierungsfehler.
+pub fn format_byte_scan(report: &ByteScanReport, json: bool) -> Result<String, CliError> {
+    if json {
+        return to_json(&serde_json::json!({
+            "files_scanned": report.files_scanned,
+            "bytes_scanned": report.bytes_scanned,
+            "hits": report.hits,
+            "encrypted": report.encrypted,
+            "timestamp": report.timestamp,
+            "hardlinked_files": report.hardlinked_files.len(),
+        }));
+    }
     Ok(format!(
-        "stage={stage} files_scanned={} bytes_scanned={} hits={} timestamp={} disk_check={disk_check}",
-        report.files_scanned, report.bytes_scanned, report.hits, report.timestamp
+        "bytes files_scanned={} bytes_scanned={} hits={} encrypted={} timestamp={} (kein Löschnachweis)",
+        report.files_scanned, report.bytes_scanned, report.hits, report.encrypted, report.timestamp
     ))
+}
+
+fn backlog_line(backlog: &ErasureBacklog) -> String {
+    format!(
+        "open_erasures={} pending_documents={} oldest_age_ms={} outstanding_files={}",
+        backlog.open_jobs,
+        backlog.pending_documents,
+        backlog
+            .oldest_age_ms
+            .map_or_else(|| "-".to_string(), |ms| ms.to_string()),
+        backlog.outstanding_files
+    )
+}
+
+fn backlog_json(backlog: &ErasureBacklog) -> serde_json::Value {
+    serde_json::json!({
+        "open_erasures": backlog.open_jobs,
+        "pending_documents": backlog.pending_documents,
+        "oldest_age_ms": backlog.oldest_age_ms,
+        "outstanding_files": backlog.outstanding_files,
+    })
+}
+
+/// Formatiert den Rückstand der Löschkette (`erase --resume`).
+///
+/// # Errors
+/// Bei einem Serialisierungsfehler.
+pub fn format_backlog(backlog: &ErasureBacklog, json: bool) -> Result<String, CliError> {
+    if json {
+        return to_json(&backlog_json(backlog));
+    }
+    Ok(backlog_line(backlog))
 }
 
 #[derive(Serialize)]
@@ -418,6 +540,7 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
             "free_space": "nicht_geprueft",
             "lost_vector_segments": report.lost_vector_segments,
             "documents_without_vector": report.documents_without_vector,
+            "erasures": backlog_json(&report.erasures),
         }));
     }
     let mut lines = vec![
@@ -425,6 +548,7 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
         "store_open=ok (Format und Schlüsselkopf beim Öffnen geprüft)".to_string(),
         format!("collections={}", report.collections),
         format!("provider={provider}"),
+        backlog_line(&report.erasures),
         "free_space=nicht_geprueft (Reserve von der Fassade nicht angeboten)".to_string(),
     ];
     if report.lost_vector_segments > 0 {

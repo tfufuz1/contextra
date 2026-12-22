@@ -42,6 +42,7 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
     let before = Command::new(bin())
         .args([
             "verify-erased",
+            "--bytes",
             secret,
             "--data-dir",
             data.path().to_str().unwrap(),
@@ -58,6 +59,16 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
     );
     let before_json: Value = serde_json::from_slice(&before.stdout).unwrap();
     assert!(before_json.get("hits").and_then(Value::as_u64).unwrap() > 0);
+
+    // L-04: Die lebende Quelle gilt nicht als gelöscht, ein Phantasieziel nicht als bekannt.
+    for (ziel, code) in [(file_path.to_str().unwrap(), 7), ("/gibt/es/nicht", 3)] {
+        let out = Command::new(bin())
+            .args(["verify-erased", ziel, "--data-dir"])
+            .arg(data.path())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{ziel}: {out:?}");
+    }
 
     // 3. delete --report r.json
     let report_path = report_dir.path().join("r.json");
@@ -120,11 +131,19 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
         after_json.get("stage").and_then(Value::as_str),
         Some("purged")
     );
-    assert_eq!(after_json.get("hits").and_then(Value::as_u64), Some(0));
+    assert_eq!(
+        after_json.get("evidence").and_then(Value::as_str),
+        Some("purged")
+    );
+    assert_eq!(
+        after_json.get("remaining_records").and_then(Value::as_u64),
+        Some(0)
+    );
 
     let after_bytes = Command::new(bin())
         .args([
             "verify-erased",
+            "--bytes",
             secret,
             "--data-dir",
             data.path().to_str().unwrap(),

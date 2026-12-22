@@ -5,6 +5,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use contextra::{DerivedPolicy, ErasureReason};
+
 pub mod commands;
 pub mod config;
 pub mod error;
@@ -21,9 +23,11 @@ pub const USAGE: &str = "\
 Nutzung:
   contextra ingest <ORDNER|DATEI> [--data-dir <PFAD>] [--collection <NAME>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra search <FRAGE> [--data-dir <PFAD>] [--collection <NAME>] [-k <N>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
-  contextra erase <QUELLE>... [--stage purged|retired] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
-  contextra delete <QUELLE> [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
-  contextra verify-erased <QUELLE-ODER-BYTEFOLGE> [--data-dir <PFAD>] [--json]
+  contextra erase <QUELLE>... [--stage purged|retired] [--reason <GRUND>] [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
+  contextra erase --resume [--data-dir <PFAD>] [--json]
+  contextra delete <QUELLE> [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
+  contextra verify-erased <QUELLE> [--collection <NAME>] [--data-dir <PFAD>] [--json]
+  contextra verify-erased --bytes <BYTEFOLGE> [--data-dir <PFAD>] [--json]
   contextra doctor [--data-dir <PFAD>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra wal inspect [--data-dir <PFAD>] [--json]
   contextra wal repair [--data-dir <PFAD>] [--confirm]
@@ -38,6 +42,13 @@ Hinweis zum Löschen:
   erase entfernt physisch (--stage purged, Standard) oder blendet nur aus (--stage retired:
   die Bytes bleiben auf der Platte). delete ist die 0.x-Schreibweise für
   `erase --stage purged` mit einer Quelle und wird vor 1.0 umgestellt.
+  Aus einer Quelle abgeleitete Dokumente halten deren Löschung auf, bis --cascade sie
+  mitlöscht oder --keep-derived sie ausdrücklich behält. GRUND: user_request (Standard),
+  legal_request, retention_expiry, operator_action, tenant_offboarding.
+  erase --resume setzt angenommene, noch offene Löschungen fort.
+  verify-erased belegt die Löschung einer Quelle aus Löschjournal und Bestand: 0 belegt
+  gelöscht, 3 unbekannt, 7 nicht (vollständig) gelöscht. --bytes sucht nur eine Bytefolge und
+  belegt keine Löschung: 0 kein Treffer, 7 Treffer oder nicht prüfbar (verschlüsselt).
   Garantie gilt für die Dateien im data_dir, nicht für Sicherungen oder Dateisystem-Snapshots.";
 
 /// Gemeinsame Embedding-Optionen für `mcp`, `ingest` und `search`.
@@ -105,6 +116,8 @@ pub struct DeleteArgs {
     pub data_dir: Option<PathBuf>,
     /// Ziel-Collection.
     pub collection: String,
+    /// Umgang mit abgeleiteten Dokumenten.
+    pub derived: DerivedPolicy,
     /// Optionaler Pfad für den JSON-Löschbericht (ohne Klartext).
     pub report: Option<PathBuf>,
     /// Ausgabe als JSON.
@@ -123,10 +136,16 @@ pub enum EraseStageArg {
 /// Argumente von `contextra erase`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct EraseArgs {
-    /// Quellen (Pfade wie beim Einlesen), mindestens eine.
+    /// Quellen (Pfade wie beim Einlesen), mindestens eine; leer nur bei `resume`.
     pub sources: Vec<String>,
+    /// Offene Löschungen fortsetzen statt neue zu beginnen.
+    pub resume: bool,
     /// Zielstufe.
     pub stage: EraseStageArg,
+    /// Löschgrund für das Journal.
+    pub reason: ErasureReason,
+    /// Umgang mit abgeleiteten Dokumenten.
+    pub derived: DerivedPolicy,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
     /// Ziel-Collection.
@@ -137,11 +156,22 @@ pub struct EraseArgs {
     pub json: bool,
 }
 
+/// Prüfziel von `contextra verify-erased`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum VerifyTarget {
+    /// Löschnachweis für eine Quelle.
+    Source(String),
+    /// Reine Suche nach einer Bytefolge, kein Löschnachweis.
+    Bytes(String),
+}
+
 /// Argumente von `contextra verify-erased`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct VerifyErasedArgs {
-    /// Quelle (Dateipfad) oder gesuchte Bytefolge.
-    pub target: String,
+    /// Was geprüft wird.
+    pub target: VerifyTarget,
+    /// Collection der Quelle; ohne Angabe alle.
+    pub collection: Option<String>,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
     /// Ausgabe als JSON.
@@ -446,6 +476,7 @@ fn parse_delete(mut args: impl Iterator<Item = OsString>) -> Result<DeleteArgs, 
     let mut source: Option<String> = None;
     let mut data_dir: Option<PathBuf> = None;
     let mut collection = DEFAULT_COLLECTION.to_string();
+    let mut derived = None;
     let mut report: Option<PathBuf> = None;
     let mut json = false;
 
@@ -454,6 +485,8 @@ fn parse_delete(mut args: impl Iterator<Item = OsString>) -> Result<DeleteArgs, 
             Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
             Some("--collection") => collection = next_text(&mut args)?,
             Some("--report") => report = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--cascade") => set_derived(&mut derived, DerivedPolicy::Cascade)?,
+            Some("--keep-derived") => set_derived(&mut derived, DerivedPolicy::Keep)?,
             Some("--json") => json = true,
             _ if is_flag(&arg) => return Err(USAGE),
             _ => {
@@ -470,14 +503,27 @@ fn parse_delete(mut args: impl Iterator<Item = OsString>) -> Result<DeleteArgs, 
         source,
         data_dir,
         collection,
+        derived: derived.unwrap_or_default(),
         report,
         json,
     })
 }
 
+/// `--cascade` und `--keep-derived` schließen sich aus.
+fn set_derived(slot: &mut Option<DerivedPolicy>, value: DerivedPolicy) -> Result<(), &'static str> {
+    match slot.replace(value) {
+        Some(earlier) if earlier != value => Err(USAGE),
+        _ => Ok(()),
+    }
+}
+
 fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'static str> {
+    let mut derived = None;
     let mut parsed = EraseArgs {
         sources: Vec::new(),
+        resume: false,
+        reason: ErasureReason::UserRequest,
+        derived: DerivedPolicy::Reject,
         stage: EraseStageArg::Purged,
         data_dir: None,
         collection: DEFAULT_COLLECTION.to_string(),
@@ -490,6 +536,19 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
             Some("--collection") => parsed.collection = next_text(&mut args)?,
             Some("--report") => parsed.report = Some(args.next().ok_or(USAGE)?.into()),
             Some("--json") => parsed.json = true,
+            Some("--resume") => parsed.resume = true,
+            Some("--cascade") => set_derived(&mut derived, DerivedPolicy::Cascade)?,
+            Some("--keep-derived") => set_derived(&mut derived, DerivedPolicy::Keep)?,
+            Some("--reason") => {
+                parsed.reason = match next_text(&mut args)?.as_str() {
+                    "user_request" => ErasureReason::UserRequest,
+                    "legal_request" => ErasureReason::LegalRequest,
+                    "retention_expiry" => ErasureReason::RetentionExpiry,
+                    "operator_action" => ErasureReason::OperatorAction,
+                    "tenant_offboarding" => ErasureReason::TenantOffboarding,
+                    _ => return Err(USAGE),
+                }
+            }
             Some("--stage") => {
                 parsed.stage = match next_text(&mut args)?.as_str() {
                     "purged" => EraseStageArg::Purged,
@@ -501,16 +560,19 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
             _ => parsed.sources.push(arg.into_string().map_err(|_| USAGE)?),
         }
     }
-    if parsed.sources.is_empty() {
+    // Entweder neue Löschungen oder Wiederaufnahme, nie beides oder keins.
+    if parsed.sources.is_empty() != parsed.resume {
         return Err(USAGE);
     }
+    parsed.derived = derived.unwrap_or_default();
     Ok(parsed)
 }
 
 fn parse_verify_erased(
     mut args: impl Iterator<Item = OsString>,
 ) -> Result<VerifyErasedArgs, &'static str> {
-    let mut target: Option<String> = None;
+    let mut target: Option<VerifyTarget> = None;
+    let mut collection: Option<String> = None;
     let mut data_dir: Option<PathBuf> = None;
     let mut json = false;
 
@@ -518,19 +580,30 @@ fn parse_verify_erased(
         match arg.to_str() {
             Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
             Some("--json") => json = true,
-            _ if is_flag(&arg) => return Err(USAGE),
-            _ => {
-                if target.is_some() {
+            Some("--collection") => collection = Some(next_text(&mut args)?),
+            Some("--bytes") => {
+                let marker = next_text(&mut args)?;
+                if target.replace(VerifyTarget::Bytes(marker)).is_some() {
                     return Err(USAGE);
                 }
-                target = Some(arg.into_string().map_err(|_| USAGE)?);
+            }
+            _ if is_flag(&arg) => return Err(USAGE),
+            _ => {
+                let source = arg.into_string().map_err(|_| USAGE)?;
+                if target.replace(VerifyTarget::Source(source)).is_some() {
+                    return Err(USAGE);
+                }
             }
         }
     }
 
     let target = target.ok_or(USAGE)?;
+    if collection.is_some() && matches!(target, VerifyTarget::Bytes(_)) {
+        return Err(USAGE);
+    }
     Ok(VerifyErasedArgs {
         target,
+        collection,
         data_dir,
         json,
     })
@@ -674,6 +747,7 @@ mod tests {
                 source: "docs/a.md".to_string(),
                 data_dir: Some(PathBuf::from("/d")),
                 collection: "notes".to_string(),
+                derived: DerivedPolicy::Reject,
                 report: Some(PathBuf::from("/tmp/r.json")),
                 json: true,
             }))
@@ -684,6 +758,7 @@ mod tests {
                 source: "a.md".to_string(),
                 data_dir: None,
                 collection: DEFAULT_COLLECTION.to_string(),
+                derived: DerivedPolicy::Reject,
                 report: None,
                 json: false,
             }))
@@ -746,6 +821,24 @@ mod tests {
             }))
         ));
         assert_eq!(run(&["erase"]), Err(USAGE));
+        assert!(matches!(
+            run(&["erase", "a", "--cascade", "--reason", "legal_request"]),
+            Ok(Command::Erase(EraseArgs {
+                derived: DerivedPolicy::Cascade,
+                reason: ErasureReason::LegalRequest,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            run(&["erase", "--resume"]),
+            Ok(Command::Erase(EraseArgs { resume: true, .. }))
+        ));
+        assert_eq!(run(&["erase", "a", "--resume"]), Err(USAGE));
+        assert_eq!(
+            run(&["erase", "a", "--cascade", "--keep-derived"]),
+            Err(USAGE)
+        );
+        assert_eq!(run(&["erase", "a", "--reason", "weil"]), Err(USAGE));
         assert_eq!(run(&["erase", "a", "--stage", "gated"]), Err(USAGE));
     }
 
@@ -754,7 +847,8 @@ mod tests {
         assert_eq!(
             run(&["verify-erased", "canary-uuid", "--data-dir", "/d", "--json"]),
             Ok(Command::VerifyErased(VerifyErasedArgs {
-                target: "canary-uuid".to_string(),
+                target: VerifyTarget::Source("canary-uuid".to_string()),
+                collection: None,
                 data_dir: Some(PathBuf::from("/d")),
                 json: true,
             }))
@@ -762,6 +856,15 @@ mod tests {
         assert_eq!(run(&["verify-erased"]), Err(USAGE));
         assert_eq!(run(&["verify-erased", "a", "b"]), Err(USAGE));
         assert_eq!(run(&["verify-erased", "a", "--data-dir"]), Err(USAGE));
+        assert!(matches!(
+            run(&["verify-erased", "--bytes", "x"]),
+            Ok(Command::VerifyErased(VerifyErasedArgs { target: VerifyTarget::Bytes(b), .. })) if b == "x"
+        ));
+        assert_eq!(run(&["verify-erased", "a", "--bytes", "x"]), Err(USAGE));
+        assert_eq!(
+            run(&["verify-erased", "--bytes", "x", "--collection", "c"]),
+            Err(USAGE)
+        );
     }
 
     #[test]

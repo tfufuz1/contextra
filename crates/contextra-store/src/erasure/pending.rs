@@ -41,6 +41,8 @@ struct PendingState {
 const BACKOFF_BASE_MS: u64 = 100;
 /// Obergrenze des Wiederholungsabstands (`B-55c`).
 const BACKOFF_MAX_MS: u64 = 60_000;
+/// Obergrenze des Abstands, in dem auf die Freigabe einer Sicherungs-Lease geprüft wird.
+const LEASE_POLL_MAX_MS: u64 = 2_000;
 
 /// Exponentieller Wiederholungsabstand: `100 ms · 2^(retries-1)`, gedeckelt auf 60 s.
 /// `0` Fehlversuche ergeben keinen Abstand.
@@ -256,6 +258,10 @@ impl PendingDelete {
     ///
     /// # Fehler
     /// Fehler der Liste selbst (Schreiben der Liste) werden durchgereicht.
+    // TODO(DR1-10, B-55c, F-04): `tokio::sync::{Mutex, Notify}` durch pegelbasiertes
+    // `Arc<(RankedMutex<PendingState, RANK_PENDING_DEL>, Condvar)>` mit `stop: bool`
+    // ersetzen, sobald `RankedMutex` (DR1-15) vorliegt; nach Drain-Timeout
+    // `EraseOutcome::PendingUnlink` liefern.
     pub async fn retry_until_drained(&self, stop: &Notify) -> Result<bool, ErasureError> {
         let stop_flag = AtomicBool::new(false);
         self.retry_until_drained_with_flag(&stop_flag, stop).await
@@ -293,6 +299,7 @@ impl PendingDelete {
         stop_flag: &AtomicBool,
         mut stopped: std::pin::Pin<&mut tokio::sync::futures::Notified<'_>>,
     ) -> Result<bool, ErasureError> {
+        let mut lease_waits = 0u32;
         loop {
             if stop_flag.load(Ordering::Acquire) {
                 return Ok(false);
@@ -332,8 +339,21 @@ impl PendingDelete {
                 return Ok(true);
             }
             if retries == 0 {
-                // Nur Lease-Wartezustand: `notify_one` weckt den nächsten Lauf.
-                return Ok(false);
+                // Nur noch Leases: Das Register meldet keine Freigabe, also mit wachsendem
+                // Abstand nachsehen. Früher endete der Lauf hier und das eigene `notify_one`
+                // weckte ihn sofort wieder (Dauerschleife, solange eine Sicherung lief).
+                lease_waits = lease_waits.saturating_add(1);
+                let wait = std::time::Duration::from_millis(
+                    backoff_ms(lease_waits).min(LEASE_POLL_MAX_MS),
+                );
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = stopped.as_mut() => {
+                        stop_flag.store(true, Ordering::Release);
+                        return Ok(false);
+                    }
+                }
+                continue;
             }
             if retries >= self.retry_limit {
                 return Ok(false);
@@ -704,6 +724,39 @@ mod tests {
                 .unwrap();
             assert!(stop_flag.load(Ordering::Acquire));
         }
+    }
+
+    /// Eine Lease ist kein Endzustand: Der Lauf wartet ihre Freigabe ab und löscht dann, ohne
+    /// sich in einer Dauerschleife selbst zu wecken.
+    #[tokio::test(start_paused = true)]
+    async fn lease_wird_abgewartet_statt_selbst_geweckt() {
+        use contextra_ports::Vfs;
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs};
+
+        let vfs = CrashVfs::new(CrashSeed(12));
+        for d in ["/d", "/d/data", "/e"] {
+            vfs.create_dir_all(Path::new(d)).unwrap();
+        }
+        vfs.sync_dir(Path::new("/")).unwrap();
+        let file = PathBuf::from("/d/data/a.sst");
+        vfs.write_atomic(&file, b"x").unwrap();
+        let io = StoreIo::new(Arc::new(vfs.clone()));
+        let pdl = PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), 4)
+            .await
+            .unwrap();
+        let lease = pdl.leases().acquire(vec![file.clone()]);
+        assert_eq!(pdl.remove_after_commit(&[file]).await.unwrap(), 0);
+        let stop = Notify::new();
+        let release = async {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            drop(lease);
+        };
+        let (drained, ()) = tokio::join!(pdl.retry_until_drained(&stop), release);
+        assert!(
+            drained.unwrap(),
+            "nach der Freigabe muss die Liste leer sein"
+        );
+        assert!(!pdl.has_outstanding().await);
     }
 
     /// `B-55c`: Ein `notify_waiters` während eines laufenden `drain_pending` geht nicht verloren.

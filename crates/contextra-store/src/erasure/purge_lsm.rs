@@ -404,7 +404,11 @@ pub(crate) async fn erase_compact_tick(
 
             if !committed {
                 // Konkurrenz mit regulärer Compaction (R3): Ausgabe löschen, nächster Durchlauf.
-                let _rm = deps.io.remove_file(&final_path).await;
+                // Über die dauerhafte Liste: Bliebe die Kopie liegen, sähe sie kein Scanner und
+                // eine spätere Löschung ihrer Datensätze wäre unvollständig.
+                pending
+                    .remove_after_commit(std::slice::from_ref(&final_path))
+                    .await?;
                 last_cursor_name = Some(old_name);
                 continue;
             }

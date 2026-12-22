@@ -59,6 +59,8 @@
 )]
 
 pub mod budget;
+// TODO(DR1-11/DR1-18, F-13, B-903): 3-Backend-Fassade (`std`/`contextra_loom`/`contextra_shuttle`)
+// ausbauen, damit Kernmodule unter Loom/Shuttle prüfbar sind; `csg2` in `DR1-18` entfernen.
 #[cfg(not(contextra_loom))]
 pub mod compaction;
 /// Segmentcontainer `CSG2` (`WPS-02`): Schreiber und reiner Dekoder.

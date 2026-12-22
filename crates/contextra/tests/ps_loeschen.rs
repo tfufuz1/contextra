@@ -7,8 +7,8 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 
 use contextra::{
-    verify_erased, CollectionName, ContextraError, DiskCheck, DocKey, DocumentWrite, EraseStage,
-    ExpectedVersion, IngestChunk, ManifestSource, NotCheckable, RecordFlags,
+    scan_bytes, CollectionName, ContextraError, DiskCheck, DocKey, DocumentWrite, EraseStage,
+    ErasureEvidence, ExpectedVersion, IngestChunk, ManifestSource, NotCheckable, RecordFlags,
 };
 
 fn name() -> CollectionName {
@@ -51,7 +51,7 @@ async fn delete_source_entfernt_auch_alte_fassungen() {
         .delete_source(&name(), datei.to_str().unwrap(), false)
         .await
         .unwrap();
-    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
     assert_eq!(report.occurrences, 0, "{report:?}");
     assert!(report.files_scanned > 0, "{report:?}");
     db.close().await.unwrap();
@@ -81,7 +81,7 @@ async fn weiches_loeschen_bleibt_bis_purge() {
         .delete_source(&name(), datei.to_str().unwrap(), true)
         .await
         .unwrap();
-    assert_eq!(report.stage, EraseStage::Retired, "{report:?}");
+    assert_eq!(report.stage, Some(EraseStage::Retired), "{report:?}");
     let hits = db.search_text(&name(), CANARY, 5).await.unwrap().hits;
     assert!(hits.is_empty(), "{hits:?}");
     db.close().await.unwrap();
@@ -90,7 +90,7 @@ async fn weiches_loeschen_bleibt_bis_purge() {
     // Der Status überlebt den Neustart.
     let db = contextra::open(data.path()).await.unwrap();
     let report = db.purge().await.unwrap();
-    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
     assert_eq!((report.chunks, report.occurrences), (1, 0), "{report:?}");
     db.close().await.unwrap();
     assert_eq!(occurrences(data.path(), CANARY), 0);
@@ -128,7 +128,7 @@ async fn ingest_retire_und_purge_entfernen_alle_bytes() {
     assert_eq!(ing.removed, 1, "{ing:?}");
 
     let report = db.purge().await.unwrap();
-    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
     assert_eq!(report.occurrences, 0, "{report:?}");
     db.close().await.unwrap();
 
@@ -149,7 +149,7 @@ async fn short_text_is_not_reported_clean() {
         .delete_source(&name(), datei.to_str().unwrap(), false)
         .await
         .unwrap();
-    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
     // Kurzer Text (< 8 Byte) wird als ganze Marke gesucht, nie ohne Suche als Clean gemeldet.
     assert!(
         matches!(
@@ -216,7 +216,7 @@ async fn encrypted_store_is_not_checkable() {
         .delete_source(&name(), datei.to_str().unwrap(), false)
         .await
         .unwrap();
-    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
     assert_eq!(
         report.disk_check,
         Some(DiskCheck::NotPossible(NotCheckable::Encrypted)),
@@ -224,20 +224,152 @@ async fn encrypted_store_is_not_checkable() {
     );
     db.close().await.unwrap();
 
-    // Auch verify_erased ohne Passphrase erkennt den verschlüsselten Ordner (`keys.hdr`).
-    let verify = verify_erased(data.path(), canary).unwrap();
-    assert_eq!(
-        verify.disk_check,
-        DiskCheck::NotPossible(NotCheckable::Encrypted),
-        "{verify:?}"
-    );
+    // Auch die Bytesuche ohne Passphrase erkennt den verschlüsselten Ordner (`keys.hdr`).
+    assert!(scan_bytes(data.path(), canary).unwrap().encrypted);
 }
 
 #[test]
-fn verify_erased_rejects_empty_target() {
+fn scan_bytes_rejects_empty_target() {
     let data = tempfile::tempdir().unwrap();
-    let err = verify_erased(data.path(), "").unwrap_err();
+    let err = scan_bytes(data.path(), "").unwrap_err();
     assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
+}
+
+/// L-04: `verify_erased` belegt nur, was Journal und Bestand hergeben. Ein Phantasieziel ist
+/// unbekannt; eine lebende Datei gilt nie als gelöscht, auch nicht mit Leerzeilen am Ende.
+#[tokio::test]
+async fn verify_erased_folgt_dem_beleg_nicht_der_bytesuche() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("lebt.txt");
+    std::fs::write(&datei, format!("Inhalt mit {CANARY}\n\n\n")).unwrap();
+    let quelle = datei.to_str().unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+
+    let phantasie = db.verify_erased(None, "/gibt/es/nicht").await.unwrap();
+    assert_eq!(
+        (phantasie.evidence, phantasie.stage),
+        (ErasureEvidence::Unknown, None)
+    );
+    let lebt = db.verify_erased(Some(&name()), quelle).await.unwrap();
+    assert_eq!((lebt.evidence, lebt.stage), (ErasureEvidence::Active, None));
+
+    db.delete_source(&name(), quelle, true).await.unwrap();
+    let weich = db.verify_erased(None, quelle).await.unwrap();
+    assert_eq!(weich.stage, Some(EraseStage::Retired), "{weich:?}");
+
+    db.purge().await.unwrap();
+    let fort = db.verify_erased(None, quelle).await.unwrap();
+    assert!(
+        matches!(&fort.evidence, ErasureEvidence::Purged { erasure_id, .. } if erasure_id.len() == 32),
+        "{fort:?}"
+    );
+    db.close().await.unwrap();
+
+    // Der Beleg überlebt den Neustart; nach erneutem Einlesen lebt die Quelle wieder.
+    let db = contextra::open(data.path()).await.unwrap();
+    let fort = db.verify_erased(None, quelle).await.unwrap();
+    assert_eq!(fort.stage, Some(EraseStage::Purged), "{fort:?}");
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let lebt = db.verify_erased(None, quelle).await.unwrap();
+    assert_eq!(lebt.evidence, ErasureEvidence::Active);
+    db.close().await.unwrap();
+}
+
+/// L-11: Steht derselbe Text noch in einer anderen Quelle, ist das kein Rest der gelöschten.
+#[tokio::test]
+async fn geteilter_text_ist_kein_rest() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    for datei in ["a.txt", "b.txt"] {
+        std::fs::write(docs.path().join(datei), format!("Gleicher Text {CANARY}")).unwrap();
+    }
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let a = docs.path().join("a.txt");
+    let report = db
+        .delete_source(&name(), a.to_str().unwrap(), false)
+        .await
+        .unwrap();
+    assert_eq!(report.stage, Some(EraseStage::Purged));
+    assert_eq!(report.occurrences, 0, "{report:?}");
+    assert_eq!(
+        report.disk_check,
+        Some(DiskCheck::NotPossible(NotCheckable::SharedText)),
+        "{report:?}"
+    );
+    assert!(report.shared_marks > 0);
+    db.close().await.unwrap();
+}
+
+/// L-10: Ableitungen halten die Löschung auf, bis der Aufrufer über sie entscheidet.
+#[tokio::test]
+async fn abgeleitete_dokumente_verlangen_eine_entscheidung() {
+    use contextra::{ChunkRelations, DerivedPolicy, SourceEraseOptions};
+    let data = tempfile::tempdir().unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    let col = db.create_collection(name(), 0, b"").await.unwrap();
+    let key = |s: &str| contextra::DocKey::try_new(s.as_bytes().to_vec()).unwrap();
+    let anlegen = |doc: &'static str, aus: Option<&'static str>| {
+        let relations = ChunkRelations {
+            derived_from: aus.map(key).into_iter().collect(),
+            ..ChunkRelations::default()
+        };
+        let mut chunk = IngestChunk {
+            chunk_index: 0,
+            section_id: "s".to_string(),
+            text: format!("Inhalt von {doc}"),
+            vector: None,
+            metadata: Default::default(),
+            flags: RecordFlags::new(false, 0),
+        };
+        relations.attach(&mut chunk).unwrap();
+        col.upsert(DocumentWrite {
+            collection: name(),
+            doc_key: key(doc),
+            chunks: vec![chunk],
+            source: ManifestSource {
+                uri: format!("mem://{doc}"),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: Default::default(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: Vec::new(),
+            ingested_at_ms: 0,
+        })
+    };
+    anlegen("quelle", None).await.unwrap();
+    anlegen("zusammenfassung", Some("quelle")).await.unwrap();
+    anlegen("auszug", Some("zusammenfassung")).await.unwrap();
+
+    for soft in [true, false] {
+        let err = db
+            .delete_source(&name(), "mem://quelle", soft)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
+    }
+    let mit = |derived| SourceEraseOptions {
+        derived,
+        ..SourceEraseOptions::default()
+    };
+    let kept = db
+        .delete_source(&name(), "mem://zusammenfassung", mit(DerivedPolicy::Keep))
+        .await
+        .unwrap();
+    assert_eq!((kept.derived_kept, kept.derived_erased), (1, 0));
+    anlegen("zusammenfassung", Some("quelle")).await.unwrap();
+
+    let alle = db
+        .delete_source(&name(), "mem://quelle", mit(DerivedPolicy::Cascade))
+        .await
+        .unwrap();
+    assert_eq!(alle.stage, Some(EraseStage::Purged));
+    assert_eq!(alle.derived_erased, 2, "{alle:?}");
+    db.close().await.unwrap();
+    assert_eq!(occurrences(data.path(), "Inhalt von"), 0);
 }
 
 #[cfg(unix)]
@@ -281,16 +413,12 @@ async fn verify_erased_meldet_hardlink_klone_nach_erase() {
         .delete_source(&name(), datei.to_str().unwrap(), false)
         .await
         .unwrap();
-    assert_eq!(report.stage, EraseStage::Purged, "{report:?}");
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
     db.close().await.unwrap();
 
     // Im Klon-Verzeichnis ist der Inhalt noch vorhanden (Hardlink-Inode überlebt Unlink).
-    let clone_verify = verify_erased(clone_dir.path(), canary).unwrap();
-    assert!(clone_verify.hits > 0, "{clone_verify:?}");
-    assert!(
-        matches!(clone_verify.disk_check, DiskCheck::Residue { .. }),
-        "{clone_verify:?}"
-    );
+    let clone_scan = scan_bytes(clone_dir.path(), canary).unwrap();
+    assert!(clone_scan.hits > 0, "{clone_scan:?}");
 
     // Besteht auf einer geprüften Datei in data_dir noch ein Hardlink (nlink > 1), wird er gemeldet.
     let active_file = std::fs::read_dir(data.path())
@@ -301,7 +429,7 @@ async fn verify_erased_meldet_hardlink_klone_nach_erase() {
     let extra_link = clone_dir.path().join("aktiver_klon.bin");
     std::fs::hard_link(&active_file, &extra_link).unwrap();
 
-    let verify = verify_erased(data.path(), canary).unwrap();
+    let verify = scan_bytes(data.path(), canary).unwrap();
     assert!(
         verify.hardlinked_files.contains(&active_file),
         "Hardlink auf {active_file:?} nicht gemeldet: {verify:?}"

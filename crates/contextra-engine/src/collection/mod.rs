@@ -9,6 +9,7 @@ mod purge;
 #[cfg(all(test, feature = "test-utils"))]
 mod purge_tests;
 mod relations;
+mod resume;
 #[cfg(test)]
 mod search_slots_tests;
 pub use purge::{ErasureMarks, MAX_ERASE_BATCH_DOCS};
@@ -16,7 +17,6 @@ pub use purge::{ErasureMarks, MAX_ERASE_BATCH_DOCS};
 pub(crate) use doc_locks::DocLocks;
 
 use contextra_store::record::ManifestSource;
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +37,7 @@ use crate::commit::prepare::{
 };
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
 use crate::engine::read_binding;
+use crate::erasure::driver::ErasureDriver;
 use crate::erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate};
 use crate::packer::{pack_recall, PackCandidate, RecallContext, RecallOptions};
 use crate::search::{
@@ -106,6 +107,8 @@ pub struct ExplainResponse {
     pub seq: CommitSeq,
     pub doc_key: DocKey,
     pub version: u64,
+    /// Generation, in der `visible_slots` gelten (für `EraseTarget::Slots`).
+    pub gen: GenerationId,
     pub visible_slots: Vec<ChunkSlot>,
     pub total_slots: usize,
 }
@@ -145,6 +148,8 @@ pub struct CollectionHandle {
     pub(crate) install_key: Arc<InstallKey>,
     /// Schreibsperre je Dokument (`B-706`); von der `Engine` geteilt.
     pub(crate) doc_locks: Arc<DocLocks>,
+    /// Zustand der Löschkette; von der `Engine` geteilt.
+    pub(crate) erasure: Arc<ErasureDriver>,
     /// Begrenzt gleichzeitige Suchen (`B-704`); von der `Engine` geteilt.
     pub(crate) search_slots: Arc<tokio::sync::Semaphore>,
     /// Zähler gelesener Datensätze beim Löschen (`B-703`), nur für Tests.
@@ -540,6 +545,11 @@ impl CollectionHandle {
         doc_key: &DocKey,
         expected_version: ExpectedVersion,
     ) -> Result<CommitSeq> {
+        // Exklusiv wie `erase`: Beide lesen das Manifest und ziehen dessen Slots zurück.
+        let _doc = self
+            .doc_locks
+            .purge_many(self.tenant, self.col, [doc_key])
+            .await;
         self.retry_any(expected_version, || {
             self.delete_once(doc_key, expected_version)
         })
@@ -569,7 +579,7 @@ impl CollectionHandle {
         let request = prepare_delete(
             self.tenant,
             self.col,
-            self.current_gen(),
+            manifest.gen,
             doc_key.clone(),
             &manifest,
         );
@@ -733,6 +743,7 @@ impl CollectionHandle {
             seq: scope.seq(),
             doc_key: doc_key.clone(),
             version: manifest.version,
+            gen: scope.view.gen,
             total_slots: manifest.chunk_slots.len(),
             visible_slots,
         })
@@ -757,6 +768,9 @@ impl CollectionHandle {
         let this = self.clone();
 
         let (scope, fused, degraded, security_index_rebuilding) =
+            // TODO(DR2-08, DR2 §1.3, F-11, B-45e–g): Zuerst `panic_handler` im L1-Pool einbauen,
+            // dann `search` auf `ComputePool::run(WorkClass::L1, ...)` umstellen und `SearchBudget`
+            // kooperativ verdrahten.
             tokio::task::spawn_blocking(move || -> Result<_> {
                 let _slot = permit;
                 let scope =
@@ -869,36 +883,53 @@ impl CollectionHandle {
     ///
     /// # Fehler
     /// `NotFound` für ein unbekanntes Dokument, `InvalidInput` für nicht lebende Slots,
-    /// `CapabilityUnsupported` für `Slots` mit `Purged`, sonst Commit- und Kernfehler.
+    /// `Conflict` für Slots einer abgelösten Generation, `CapabilityUnsupported` für `Slots` mit
+    /// `Purged`. `DurabilityOutcomeUnknown`, wenn die physische Löschung angenommen, aber noch
+    /// nicht abgeschlossen ist: Sie läuft von selbst weiter, ein erneuter Aufruf wartet darauf.
+    /// Sonst Commit- und Kernfehler.
     pub async fn erase(&self, target: EraseTarget, level: AwaitLevel) -> Result<EraseOutcome> {
         self.ensure_open()?;
         match target {
             EraseTarget::Document { doc_key } => self.erase_document(doc_key, level).await,
-            EraseTarget::Slots { slots } => self.erase_slots(slots, level).await,
+            EraseTarget::Slots { gen, slots } => self.erase_slots(gen, slots, level).await,
         }
     }
 
     async fn erase_document(&self, doc_key: DocKey, level: AwaitLevel) -> Result<EraseOutcome> {
-        let (outcome, _) = self.erase_document_impl(doc_key, level).await?;
+        let (outcome, _) = self.erase_document_impl(doc_key, level, false).await?;
         Ok(outcome)
     }
 
-    async fn erase_slots(&self, slots: Vec<ChunkSlot>, level: AwaitLevel) -> Result<EraseOutcome> {
+    async fn erase_slots(
+        &self,
+        gen: GenerationId,
+        slots: Vec<ChunkSlot>,
+        level: AwaitLevel,
+    ) -> Result<EraseOutcome> {
         if level == AwaitLevel::Purged {
             return Err(ContextraError::capability_unsupported(
                 "erase.slots.purged",
                 "Der Löschkern hat kein Slot-Ziel; Slots sind höchstens bis `gated` löschbar",
             ));
         }
-        let mut ops = self.manifest_ops_for_erase(&slots).await?;
+        // Besitzer eines Slots ändern sich innerhalb einer Generation nie: erst ermitteln, dann
+        // sperren. Die Manifeste liest `slot_ops` unter der Sperre.
+        let owners = self.slot_owners(gen, &slots).await?;
+        let _docs = self
+            .doc_locks
+            .purge_many(self.tenant, self.col, owners.iter())
+            .await;
+        let mut ops = self.slot_ops(gen, &slots, owners).await?;
         // Manifeste zuerst, damit die FCW-Bedingung vor den Retires entscheidet (ST-36).
         ops.extend(slots.iter().map(|&slot| StagedOp::Retire {
             tenant: self.tenant,
             col: self.col,
-            gen: self.current_gen(),
+            gen,
             slot,
         }));
-        self.commit_erase_retire(CommitRequest::SubmitBatch { ops }, &slots, 0, level)
+        let affected_slots = slots.len();
+        let blocked = BTreeMap::from([(gen, slots)]);
+        self.commit_erase_retire(CommitRequest::SubmitBatch { ops }, &blocked, 0, level)
             .await?;
         Ok(EraseOutcome {
             stage: if level == AwaitLevel::Accepted {
@@ -906,21 +937,27 @@ impl CollectionHandle {
             } else {
                 EraseStage::Gated
             },
-            affected_slots: slots.len(),
+            affected_slots,
+            exceptions: Vec::new(),
+            derived_kept: 0,
         })
     }
 
-    /// Manifest-Ops aller Dokumente, denen einer der `slots` gehört. Unbekannte Slots
-    /// bleiben unberücksichtigt, ihr `Retire` weist der Store ab.
+    /// Dokumente, denen die `slots` der Generation `gen` gehören. Unbekannte Slots bleiben
+    /// unberücksichtigt, ihr `Retire` weist der Store ab.
     ///
     /// Bezieht Pin und Generation atomar über [`Self::acquire_consistent_snapshot`] (`P09`,
     /// `INV-CUTOVER-1`), damit ein paralleler Compaction-Cutover keine alte `CommitSeq` mit
-    /// einer neuen Slot-Nummerierung paart (sonst Löschlücke).
-    async fn manifest_ops_for_erase(&self, slots: &[ChunkSlot]) -> Result<Vec<StagedOp>> {
+    /// einer neuen Slot-Nummerierung paart.
+    async fn slot_owners(
+        &self,
+        gen: GenerationId,
+        slots: &[ChunkSlot],
+    ) -> Result<BTreeSet<DocKey>> {
         let snapshot = self.acquire_consistent_snapshot()?;
+        ensure_generation(gen, snapshot.view.gen)?;
         let pin_seq = snapshot.pin.commit_seq().as_u64();
-        let gen = snapshot.view.gen;
-        let mut owners = BTreeMap::new();
+        let mut owners = BTreeSet::new();
         for &slot in slots {
             let key = record_key(self.tenant, self.col, gen, slot);
             if let Some(bytes) = self
@@ -928,27 +965,37 @@ impl CollectionHandle {
                 .get_at_seq_tracked(TxId::new(0), &key, pin_seq)
                 .await?
             {
-                let doc_key = ChunkRecord::decode(&bytes)?.doc_key;
-                if let Entry::Vacant(slot_owner) = owners.entry(doc_key) {
-                    let manifest = self
-                        .read_existing_manifest_at_seq(slot_owner.key(), pin_seq)
-                        .await?;
-                    slot_owner.insert(manifest);
-                }
+                owners.insert(ChunkRecord::decode(&bytes)?.doc_key);
             }
         }
+        Ok(owners)
+    }
 
+    /// Manifest-Ops der `owners` ohne `slots`. Ein Generationswechsel seit [`Self::slot_owners`]
+    /// ergibt `Conflict`; einen nach diesem Lesen weist der Store am `Retire` ab.
+    async fn slot_ops(
+        &self,
+        gen: GenerationId,
+        slots: &[ChunkSlot],
+        owners: BTreeSet<DocKey>,
+    ) -> Result<Vec<StagedOp>> {
+        let snapshot = self.acquire_consistent_snapshot()?;
+        ensure_generation(gen, snapshot.view.gen)?;
+        let pin_seq = snapshot.pin.commit_seq().as_u64();
         let erased: BTreeSet<ChunkSlot> = slots.iter().copied().collect();
         let mut ops = Vec::with_capacity(owners.len().saturating_add(slots.len()));
-        for (doc_key, manifest) in owners {
-            let Some(manifest) = manifest.map(|m| self.without_retired(m)) else {
+        for doc_key in owners {
+            let Some(manifest) = self
+                .read_existing_manifest_at_seq(&doc_key, pin_seq)
+                .await?
+            else {
                 continue;
             };
             ops.extend(prepare_manifest_without(
                 self.tenant,
                 self.col,
                 doc_key,
-                &manifest,
+                &self.without_retired(manifest),
                 &erased,
             )?);
         }
@@ -961,6 +1008,10 @@ impl CollectionHandle {
         let Some(view) = self.applier.view(self.tenant, self.col) else {
             return manifest;
         };
+        // Slotnummern gelten nur in ihrer Generation.
+        if view.gen != manifest.gen {
+            return manifest;
+        }
         let before = manifest.chunk_slots.len();
         manifest.chunk_slots.retain(|&s| !view.vis.is_retired(s));
         if manifest.chunk_slots.len() != before {
@@ -975,15 +1026,16 @@ impl CollectionHandle {
     async fn commit_erase_retire(
         &self,
         request: CommitRequest,
-        slots: &[ChunkSlot],
+        slots: &BTreeMap<GenerationId, Vec<ChunkSlot>>,
         next_version: u64,
         level: AwaitLevel,
     ) -> Result<CommitSeq> {
         let gate = level != AwaitLevel::Accepted;
-        let gen = self.current_gen();
         if gate {
-            self.erasure_gate
-                .block_slots(self.tenant, self.col, gen, slots);
+            for (gen, slots) in slots {
+                self.erasure_gate
+                    .block_slots(self.tenant, self.col, *gen, slots);
+            }
         }
         let outcome = self.storage.submit_commit(request).await;
         let seq = match map_commit_outcome(outcome, next_version) {
@@ -997,8 +1049,10 @@ impl CollectionHandle {
                 // Bei `DurabilityOutcomeUnknown` bleibt die Sperre: Der Retire kann
                 // dauerhaft sein, Sperren ist die sichere Seite.
                 if gate && !matches!(e.class(), ErrorClass::OutcomeUnknown) {
-                    self.erasure_gate
-                        .unblock_slots(self.tenant, self.col, gen, slots);
+                    for (gen, slots) in slots {
+                        self.erasure_gate
+                            .unblock_slots(self.tenant, self.col, *gen, slots);
+                    }
                 }
                 return Err(e);
             }
@@ -1211,7 +1265,11 @@ impl CollectionHandle {
     /// Verdichtet die Collection unabhängig von der Schwelle `compact_retired_ratio` (`B-37a`).
     ///
     /// Liefert `Ok(true)` nach abgeschlossener Verdichtung oder `Ok(false)`, wenn ein paralleler
-    /// Schreibzugriff Vorrang hatte (`Conflict`).
+    /// Schreibzugriff oder ein offener Löschauftrag Vorrang hatte. Letzterer stellt die
+    /// Verdichtung nur zurück; sie läuft danach von selbst.
+    ///
+    /// Verdichten entfernt keine gelöschten Bytes: Die abgelöste Generation bleibt für ältere
+    /// Snapshots liegen, bis [`Self::purge_retired`] oder `erase(…, Purged)` sie entfernt.
     pub async fn compact_now(&self) -> Result<bool> {
         self.ensure_open()?;
         self.run_compaction().await
@@ -1223,6 +1281,13 @@ impl CollectionHandle {
         match self.storage.compact_collection(self.tenant, self.col).await {
             Ok(_) => Ok(true),
             Err(ContextraError::Conflict(_)) => Ok(false),
+            // Ein offener Löschauftrag hat Vorrang. Der Wiederaufnahme-Worker holt die
+            // Verdichtung nach, sobald er abgeschlossen ist.
+            Err(ContextraError::Overloaded { .. }) => {
+                self.erasure.deferred.lock().insert((self.tenant, self.col));
+                self.erasure.wake.notify_one();
+                Ok(false)
+            }
             Err(e) => Err(e),
         }
     }
@@ -1264,6 +1329,20 @@ impl CollectionHandle {
             })?;
         }
     }
+}
+
+/// `Conflict`, wenn Slots aus einer anderen als der aktuellen Generation stammen.
+fn ensure_generation(wanted: GenerationId, current: GenerationId) -> Result<()> {
+    if wanted == current {
+        return Ok(());
+    }
+    Err(ContextraError::Conflict(
+        format!(
+            "Slots stammen aus Generation {}, aktuell ist {}",
+            wanted.0, current.0
+        )
+        .into(),
+    ))
 }
 
 /// Hex-Darstellung des Dokumentschlüssels für das Journal-Ziel: verlustfrei auch für

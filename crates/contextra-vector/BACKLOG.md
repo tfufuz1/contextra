@@ -10,22 +10,20 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-350` | P1 | **Crate-Anteil umgesetzt (`RescoreReader`, `FlatIndex::new_sq8_only`, schneller `u8×i8→i32`-Pfad in `ScalarQuantizer::asymmetric_dist`, vektorisiertes `euclidean_distance_sq_f32_u8`).** Offen: `store_raw = true`-Altverhalten und `raw: Vec<f32>` vollständig entfernen, sobald `contextra-engine` (`B-717`) `StoreRescoreReader` direkt auf `SSTable V5` verdrahtet hat (`D-211`). | `B-717` | `D-201`, `D-207`, `D-208`, `D-211` | Verifiziert |
+| `B-350` | P1 | **`DR2-06`: `f32` aus dem RAM entfernen.** `store_raw`/`raw: Vec<f32>` in `src/flat.rs` und `HnswNode.vector` in `src/hnsw/types.rs` streichen. Reihenfolge zwingend: `B-545` (`store`, Vektor im Datensatz) → `DR2-07` (`engine`, `B-717`: Batch-Lesen über `RescoreReader` und Flush ohne Rohvektoren) → dieser Eintrag. Sonst gehen Vektoren nach dem Kürzen des WAL verloren, weil heute nur der RAM-Bestand (`freeze`) sie in den Flush bringt. Bis dahin bleibt `store_raw = true` Standard. Recall des SQ8-Graphbaus vorher messen. | `B-545`, `B-717` | `docs/SPEC-IMPL-DR2.md` §1.3, §2.2 | Statisch geprüft |
 | `B-359` | P1 | **Teilweise umgesetzt (`src/segmented_hnsw.rs`, `src/index.rs`, `src/hnsw/{core_insert,core_search,slot_table,types}.rs`, `src/flat.rs`, 2026-12-21):** `insert_batch_sync`, Lock-Trennung, segmentierter `BuildJob::run`, `View::search_into`. **Neu (Welle 1):** Nicht-mutierendes `deep_clone` (`HnswIndex`), `remapped(&self, old_to_new)` auf `ImmutableHnswSegment`, `FlatIndex`, `VectorViewSnapshot` und `SegmentedHnswCell`; `remap_slots` markiert entfernte Slots zusätzlich als `deleted_nodes` + `ChunkSlot(u32::MAX)` (verhindert Geistertreffer bei altem `allowed`-Bitmap) und hat kein `expect(dead_code)` mehr. Test `remapped_bitgleich_nicht_mutierend_und_concurrent_sicher` (2 Threads). `tests/{hnsw_alloc,flat_alloc}.rs` auf `contextra_sys::counting_alloc::CountingAlloc` umgestellt (`0 unsafe`). `layer_rng` auf `pub(crate)` zurückgestuft (`120 → 119` nicht-optionale `pub fn`). **Offen:** Cargo-Abnahme (wartet auf `iso.sh`), `perf record -g` (`kernel.perf_event_paranoid = 2`), `M-C2`, Verdrahtung in `B-718`. | `B-717` | `D-208`, `D-211` | Statisch geprüft |
-| `B-360` | P1 | **Blocker für `B-717` (`StoreRescoreReader` / `sq8_only` in `contextra-engine`):** `FlatIndex::new_sq8_only` (`src/flat.rs:323`) ist `pub(crate)`, nicht `pub`, und `VectorConfig`/`VectorReader` (`src/index.rs`) bieten noch keine Option für `store_raw = false` bzw. keinen optionalen `Option<&dyn RescoreReader>`-Parameter in der öffentlichen Such-API. | — | `D-207`, `D-208`, `D-211` | Statisch geprüft |
-| `B-354` | P3 | RaBitQ (`src/quantize_rabitq.rs`, Feature `rabitq`, Default aus, wiederhergestellt aus `b792f7f32`) mit G3/G4-Gate messen: Recall-Verlust ≤ 0,01 bei ≥ 4× kleinerem RAM als SQ8 (SPEC Ring 0, 1.2), Baseline nur mit neuer Messung. | — | `D-200` | Ungeprüft |
-| `B-355` | P4 | DiskANN (Vamana, Quarantäne `restore/quarantine/10-katc-graph-vector/b792f7f32/…/diskann/`) zurückgestellt: eigenes On-Disk-Format und eigene Persistenz kollidieren mit dem Store-Kern und `#![forbid(unsafe_code)]`; Wiederaufnahme nur als Index-Cache-Datei über den Store mit `O_DIRECT` (kein `mmap`), Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-207` | Soll |
+| `B-354` | P4 | RaBitQ: Feature `rabitq` (`src/quantize_rabitq.rs`, Default aus) ist ein Prototyp ohne Indexanbindung. Offen vor jeder Nutzung: Schätzer ohne Korrektur je Vektor; `asymmetric_distance` rotiert die Anfrage je Kandidat neu (O(D²)); Deserialisierung prüft nichts, bei `dimension = 0` bricht `chunks_exact(0)` in `quantize`/`asymmetric_distance` mit Panik ab. Sinnvoll erst nach `DR2-07` (`B-717`); Gate siehe unten. | `B-717` | `D-200` | Statisch geprüft |
+| `B-355` | P4 | DiskANN bleibt entfernt (`D-200`, Arch-Gate in `tests/arch/tests/arch.rs` sperrt `src/diskann`). Bester alter Stand ist Commit `f98e124b0`; er ist nicht produktionsreif (eigenes Plattenformat und eigene Persistenz neben dem Store-Kern). Wiederaufnahme nur als Index-Cache-Datei über den Store (`O_DIRECT`, kein `mmap`), Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-200`, `D-207` | Soll |
 | `B-356` | P2 | **Vektorhälfte (Bytes-Codec ohne Port) angelegt (`src/codec.rs`, 2026-12-21):** `FlatIndex::{encode, decode, fingerprint}` (`CTXF`, nur SQ8-Codes + `Sq8Params`), `HnswTopologyCodec::{encode, decode, fingerprint}` (`CTXG`, nur Slots + `deleted_nodes` + Nachbarlisten, PII-frei), `EncodedView` / `SegmentedHnswCell::{encode, fingerprint}` (`CTXV`). `BLAKE3`-Trailer, Längen-/Überlaufprüfung vor jeder Allokation, Roundtrip-, Golden- und Proptest-Unit-Tests. `B-361` behoben (6/6 `codec::tests` grün). **Offen:** Verdrahtung auf den `IndexCache`-Port (`B-152`, Welle 2), Entfernung von `MmapIndex`/Kante zu `contextra-sys`. | `B-152`, `B-350` | `D-207`, `D-211` | Verifiziert |
+| `B-362` | P4 | Mit `CONTEXTRA_SIMD_SCALAR=1` sind zwei Tests rot: `distance::tests::test_compute_distance_f32_bytes_equivalence` (Skalarprodukt bei 768 Dimensionen, Abweichung 1,6e-5) und `golden_distance_oracle::test_bytes_kernel_equivalence_golden_table` (64 Dimensionen, über 1e-6). Byte-Pfad und Slice-Pfad summieren im Skalarkern verschieden. Zuerst klären, ob beide dieselbe Reihenfolge nutzen sollen; sonst relative statt absoluter Toleranz. Suchergebnisse sind nicht betroffen, sie laufen über `canonical_rescore_distance`. | — | `DR2-05`, isolierter Lauf 2026-12-22 | Verifiziert |
 
 ## Spezifikationen
 
-### `B-350`: SQ8-in-RAM + `f32`-Nachbewertung
+### `B-350`: `f32` aus dem RAM entfernen (`DR2-06`)
 
-- **Befund (Statisch geprüft):** `FlatIndex::Page` (`src/flat.rs:149-155`) hält aktuell sowohl `codes: Vec<u8>` als auch `raw: Vec<f32>` im RAM.
-- **Umsetzung:**
-  1. In `FlatIndex` (und optionalem SQ8-Modus in `HnswIndex`) einen `RescoreReader`-Callback/Trait einführen, der Vollpräzisions-`f32`-Vektoren nur für die Top-`3·k` Kandidaten per `ChunkSlot` direkt aus `SSTable V5` nachlädt (`B-717`, `D-211`; kein `CSG2`-Wegwerfcode).
-  2. In allen Profilen wird `raw: Vec<f32>` im RAM-Index nicht mehr gehalten (`codes` + `Sq8Params` = ~38,1 MiB + ~18,4 MiB HNSW-Topologie = **56,5 MiB real** bei 100k×384d; in `Micro` ≤ 50k×384d ≈ 19,1 MiB Flat-SQ8). Auf eMMC im L1-Pfad ist das Disk-Rerank abschaltbar.
-- **Tests:** Recall@10-Differenztest gegen `baseline_recall.json` (Verlust `≤ 0,01` mit Rescoring) sowie RSS-Vergleichstest (Reduktion um > 60 % Vektor-RAM).
+- **Stand.** SQ8-only ist wählbar (`VectorConfig::store_raw = false`), der Standard hält weiter `f32`.
+- **Mit zu lösen.** SQ8-only hat heute keinen HNSW-Graphen (`build_job` liefert `None`, `tail_limit` greift nicht), `freeze`/`raw_vector` liefern nichts, `flush_segment` lehnt ab. Der Graphbau muss die SQ8-Codes lesen; `max_layer` auf `u32` (`size_of::<HnswNode>() <= 16`).
+- **Tests.** Recall@10 gegen `benchmarks/contextra-bench/baseline_recall.json` (Verlust `≤ 0,01` mit Nachbewertung), Speichervergleich.
 
 ### `B-351`: SQ8-Crossover & ACORN-1 / Build-Time-ACORN-γ
 
@@ -34,14 +32,23 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
   2. Darüber: `ACORN-1` (Standard-HNSW `m = 16`, 2-Hop-Expansion zur Suchzeit über `allowed`) für `Edge`; `ACORN-γ` mit festem Build-Time-`γ = 2, M_β = 32` für `Standard`/`Regulated`. Query-Time-`gamma` aus `ScopeConstraint` entfernen.
 - **Tests:** Differenztest bei 1 % Selektivität gegen `NaiveReferenceIndex`: `100 %` Recall im Crossover, `>= +0,05` Recall@10 bei ACORN-1 gegenüber Nachfilterung.
 
-### `B-354`: RaBitQ messen (Feature `rabitq`, Default aus)
+### `B-354`: RaBitQ (Feature `rabitq`, Default aus)
 
-- **Stand.** `src/quantize_rabitq.rs` **existiert** (wiederhergestellt aus `b792f7f32`). Offen ist allein die Messung, kein Code.
-- **Gate (G3/G4).** Recall-Verlust `≤ 0,01` bei `≥ 4×` kleinerem RAM als SQ8. Beide Zahlen aus **demselben** Lauf auf demselben Korpus; ein RAM-Gewinn ohne gleichzeitigen Recall-Beleg zählt nicht.
-- **Regel.** Baseline nur mit neuer Messung ändern. Bleibt das Gate rot, bleibt das Feature aus — das ist ein zulässiges Ergebnis und kein offener Posten (Ziel 1.2, `D-200`).
+- **Gate (G3/G4).** Nach den Korrekturen aus der Tabelle und der Indexanbindung: Recall-Verlust `≤ 0,01` bei `≥ 4×` kleinerem RAM als SQ8, beide Zahlen aus **demselben** Lauf.
+- **Regel.** Baseline nur mit neuer Messung ändern. Bleibt das Gate rot, bleibt das Feature aus.
 
 ## Wissen für Änderungen
 
+- **SQ8-only und Nachbewertung (`DR2-05`):**
+  - Öffentlich: `FlatIndex::new_sq8_only`, `VectorConfig::store_raw` (Standard `true`), `SearchRequest::{rescore, rescore_factor, end_k}` (Felder setzen, keine Builder), `DEFAULT_RESCORE_FACTOR = 3`. Es gilt für `VectorReader`, `VectorWriter` und `VectorIndex`.
+  - `RescoreReader::read_vectors_batch(slots, out)`: `slots` aufsteigend und eindeutig, `out` erhält genau einen Eintrag je Slot (sonst Fehler), ein Aufruf je Anfrage. `read_vector` ist die Vorgabe darüber.
+  - Nachbewertet werden `max(end_k · rescore_factor, 32)` Kandidaten; Faktor `0` schaltet den Reader ab. `k` ist die Kandidatenzahl, `end_k` das Endergebnis. **`contextra-engine` übergibt heute `candidate_k` als `k`: `DR2-07` muss `end_k` setzen.**
+  - Ohne Reader liefert SQ8-only die SQ8-Ränge (Euklid als Wurzel, wie die Metrik).
+  - Reader-Fehler, falsche Länge und nicht endliche Werte brechen die Suche ab. Ein `None` behält den Treffer mit Schätzdistanz (`warn!` mit Anzahl): Sichtbarkeit und Löschung regelt nur `allowed`.
+  - Nicht nachbewertete Kandidaten folgen hinter der bewerteten Spitze; ihre gemeldete Distanz wird mindestens auf deren schlechteste angehoben (Liste bleibt monoton).
+  - `compact_into` überträgt in SQ8-only die Codes bit-identisch (`FlatIndex::remapped`).
+  - Die Anfrage wird je Suche einmal geprüft und normiert (`ValidatedVec`); HNSW nimmt `search_validated_prefix_into`.
+  - Tests: `tests/sq8_only.rs` (ohne Reader, invertierender Reader, 32 Lesezugriffe in einem Batch bei `k = 10`, fehlender Vektor, Lesefehler, Writer-Betrieb), `flat::sq8_tests`.
 - **Bitgleiche Distanzen (`DR2-04`, `EXP-4`):** Jede Nachbewertung im `FlatIndex` läuft über `canonical_rescore_distance` (`f64`, ohne FMA), nie über die schnellen `f32`-Kernel. `tests/exp4_cross_isa.rs` hält feste Digests; den Skalarpfad prüft ein zweiter Lauf mit `CONTEXTRA_SIMD_SCALAR=1`. HNSW gehört nicht zur Zusage.
 - Wiederaufbauten (`compact_into`, `from_frozen`) laufen mit `tail_limit = usize::MAX` und behandeln `TailFull` als Fehler; `let _ =` auf `VectorWriter::insert` verliert sonst Vektoren bei `Ok` (B-369).
 - Nullvektor-Policy (V2): Unter Cosine lehnen Insert (Flat, HNSW, `VectorWriter`) und Suche den Nullvektor mit `InvalidInput` ab (`validate_for_metric`); die Engine weist ihn in `validate_write` vor dem WAL ab und meldet bei ungültiger Query das Vektorsignal als `degraded` (mit `warn!`). Euclidean/DotProduct akzeptieren Null.
@@ -56,7 +63,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Umgesetzt (Evidenz: Statisch geprüft — Cargo wegen `iso.sh` Exit 75 / `< 2500 MiB` frei unter paralleler Last noch nicht abgeschlossen):**
   - **`AP-1` (`B-952`/`WS-7`):** `tests/hnsw_alloc.rs` und `tests/flat_alloc.rs` auf `contextra_sys::counting_alloc::CountingAlloc` umgestellt (`0 unsafe`, kein `#![allow(unsafe_code)]`). `layer_rng` in `src/types.rs` auf `pub(crate)` zurückgestuft und Re-Export in `src/lib.rs` entfernt.
-  - **Backlog-Abweichung zu `126 → 112`:** In `src/` liegen 120 nicht-optionale `pub fn` + 6 optionale in `quantize_rabitq.rs` (Summe 126). Ein Token-Audit über `crates/`, `tests/`, `benchmarks/`, `tools/` zeigte **nur 2** nicht-optionale, nicht feature-gated `pub fn` ohne jeglichen Aufrufer außerhalb `src/` (`layer_rng` jetzt `pub(crate)`, `VectorError::is_recoverable_by_rebuild` belassen weil `pub(crate)` ohne internen Aufrufer `dead_code` erzeugen würde). 32 weitere werden von `tests/`, `benches/` oder `fuzz/` als externe Crate-Nutzer aufgerufen. `search_adaptive_filtered`/`search_adaptive_with_stats` sind Feature-gated (`adaptive-ef`, `B-352`) und bleiben `pub`.
+  - **Backlog-Abweichung zu `126 → 112`:** In `src/` liegen 120 nicht-optionale `pub fn` + 6 optionale in `quantize_rabitq.rs` (Summe 126). Ein Token-Audit über `crates/`, `tests/`, `benchmarks/`, `tools/` zeigte **nur 2** nicht-optionale, nicht feature-gated `pub fn` ohne jeglichen Aufrufer außerhalb `src/` (`layer_rng` jetzt `pub(crate)`, `VectorError::is_recoverable_by_rebuild` mit `DR2-05` entfernt, um Platz für `new_sq8_only` im Budget zu schaffen). 32 weitere werden von `tests/`, `benches/` oder `fuzz/` als externe Crate-Nutzer aufgerufen. `search_adaptive_filtered`/`search_adaptive_with_stats` sind Feature-gated (`adaptive-ef`, `B-352`) und bleiben `pub`.
   - **`AP-2` (`B-359`):** `HnswIndex::deep_clone`, `FlatIndex::remapped`, `ImmutableHnswSegment::remapped`, `VectorViewSnapshot::remapped` und `SegmentedHnswCell::remapped` ergänzt. `SlotTable::active_bounds` und `HnswIndex::active_slot_bounds` ergänzt. `HnswIndex::remap_slots` markiert entfernte Slots zusätzlich als `deleted_nodes` und setzt `node.doc_id = ChunkSlot(u32::MAX)` (Bug-Fix: verhinderte potenzielle Geistertreffer bei altem `allowed`-Bitmap). `#[expect(dead_code)]` auf `ImmutableHnswSegment::remap_slots` entfernt. 2-Thread-Test `remapped_bitgleich_nicht_mutierend_und_concurrent_sicher` in `src/segmented_hnsw.rs`.
   - **`AP-3` (`B-356` Vektorhälfte):** Neues Modul `src/codec.rs` (`CTXF` für SQ8-Only-`FlatIndex`, `CTXG` für PII-freie `HnswTopologyCodec` ohne Vektoren/`doc_key`, `CTXV` für `EncodedView`/`SegmentedHnswCell`). Alle Decoder prüfen `MAX_CODEC_*`, `checked_*`, Magic, Version und `BLAKE3`-Trailer **vor** jeder Allokation. Roundtrip-, Fingerprint-, Fehler-, Golden- und Proptest-Tests enthalten.
 - **`AP-4` (`B-354` RaBitQ):** **Ungeprüft** (keine swap-freie Messumgebung mit `MemorySwapMax=0`, `n ≥ 5`, `< 85 °C` in dieser Session verfügbar; keine Baseline verändert).
@@ -69,7 +76,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
   - `perf record -g` auf `target/release/deps/hnsw_insert_bench-3f6d4d23368db43e` blockiert durch Host-Kernel `kernel.perf_event_paranoid = 2` (sowohl `cpu/cycles/Pu` als auch `cpu-clock:u`).
   - `benchmarks/data/fetch_embeddings.sh` nicht ausgeführt (kein Netzwerkzugang in Sandbox); reale Embedding-Recall-Matrix (`V-05`) steht aus.
   - `remap_slots` ohne Produktionsaufrufer (`compact_into(&self, ...)` darf geteilte `Arc`-Segmente nicht unter `&self` mutieren; 2 `dead_code`-Warnungen in `--lib --tests`).
-  - `B-350`/`B-717`: `StoreRescoreReader`-Verdrahtung direkt auf `SSTable V5` und Aktivierung von `FlatIndex::new_sq8_only` in `contextra-engine` noch offen (`D-211`).
+  - `B-717`: `StoreRescoreReader`-Verdrahtung und SQ8-only in `contextra-engine` noch offen (`D-211`).
 
 ### Übergabe Hintergrund-Kalibrierung (`B-359`, Stand 2026-12-21)
 

@@ -73,6 +73,9 @@ pub struct ViewSlot<V> {
 }
 
 /// Synchronisierte Zelle um einen [`ViewSlot`].
+// TODO(DR2-10, DR1 §1.3, F-11): Kein `arc-swap` (`D-33`/`D-134` verboten); `RwLock` beibehalten.
+// `Overloaded`-Limit bei zu vielen gepinnten Generationen in `compact_collection` unter
+// `flush_mutex` VOR `submit` auf `retained.len()` prüfen (nicht nach durablem Commit).
 pub struct ViewSlotCell<V> {
     inner: RwLock<ViewSlot<V>>,
 }

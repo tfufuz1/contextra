@@ -10,6 +10,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-406` | P1 | Golden-Test rot: `analyzer_golden::komposita_golden_liste_und_abweichungen` (`tests/analyzer_golden.rs:330`) meldet `antragsfrist`, `auskunftsrecht`, `bewerbungsfrist`, `bindungsfrist` als „behoben“, sie stehen noch in `tests/golden/compounds_de_deviations.tsv`. Gesehen am 2026-12-22 bei unverändertem `src/` (170 von 171 Tests grün). Verifiziert ist nur der Fehlschlag, die Ursache ist ungeprüft: erst klären, welche Änderung die Zerlegung verschoben hat, dann Abweichungsliste und ggf. `ANALYZER_VERSION` nachziehen. | — | `B-404` | Verifiziert |
+| `B-407` | P4 | Budgets in `tests/alloc_profiler.rs::alloc_budget_gate` liegen weit über dem Ist (Debug, 500 Dokumente, 2026-12-22: Tokenizer 2.476.269 Allokationen / 55.314.932 Byte gegen 22 Mio. / 300 MB; Index 4.647.461 / 2.096.293.674 gegen 24 Mio. / 2,9 GB; Suche 199.620 / 9.164.570 gegen 300.000 / 18 MB). Der Doc-Kommentar nennt veraltete Ausgangswerte. Budgets nachziehen und Kommentar berichtigen; Rot-Probe je Phase. | — | `R-12` | Verifiziert |
 | `B-405` | P2 | Textindex auf synchrone Ports (`IndexCache` + `KvRead`, `Single-Truth-8R` Phase 3 `C5.4`, `D-211`) umstellen und blockweise lesen (`Micro` ohne Postings im RAM); `futures = "0.3"` (`futures::executor::block_on` in `inverted/scanner.rs:33`) und alle 69 `async fn` (37 in Produktionscode: `inverted/index_struct.rs` 20, `lib.rs` 11, `stream.rs` 3, `erasure.rs` 2, `wand.rs` 1; 32 in Tests) durch Entfernung von `StorageEngine` auflösen. Synchroner, blockweiser Kern auf geliehenen `PL\x02\x00`-Bytes steht bereits (`PostingBlocks`, `block_max_wand_search_bytes`). | `B-152`, `B-153`, `B-536` | `D-207`, `D-211` | Soll |
 
 ## Spezifikationen
@@ -29,6 +31,7 @@ Dieses Crate ist abgeschlossen, soweit es ohne die Ports des Zielkerns geht. Off
 
 ## Wissen für Änderungen
 
+- **Allokationsbudgets (`DR2-15`, erledigt im Crate):** `tests/alloc_profiler.rs` ist Modul des Test-Binarys `integration` und stellt dessen `#[global_allocator]`: `contextra_sys::counting_alloc::ThreadCountingAlloc`, ohne eigenes `unsafe`. Messen mit `thread_snapshot()` und `since(vorher)`; `allocated_bytes()` nutzt auch `tail_search.rs`. Gezählt wird nur der Test-Thread (Current-Thread-Runtime); Arbeit auf anderen Threads fällt aus dem Budget. `realloc` zählt mit voller neuer Größe. Die Zählerstände vor und nach der Umstellung waren identisch.
 - Kennungen (`ERR-4021`, `base_link`, `/arm/joint`) bleiben als ganzes Token und werden zusätzlich zerlegt (`ANALYZER_VERSION = 3`, `B-404`). Jede weitere Änderung der Termbildung hebt die Version an und schreibt den Golden-Abdruck in `tests/analyzer_golden.rs` neu fest.
 - `search_stoppable` prüft `should_stop` alle `DEADLINE_CHECK_STRIDE` (64) Kandidaten (`D-204`).
 - `API.md` entfällt (`B-53`); Schnittstellen: `python3 tools/ctx.py kontext -c text --ebene api`.

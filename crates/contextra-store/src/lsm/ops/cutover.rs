@@ -77,8 +77,8 @@ impl LsmStorage {
     /// referenzierte Chunks entfallen. Die alte Generation bleibt physisch liegen (SB-24).
     ///
     /// # Errors
-    /// `Conflict`, wenn sich die Collection während Phase A ändert; `Erased`, wenn ein
-    /// Erasure-Auftrag sie berührt; `NotFound` ohne Collection; `Serialization` bei einem
+    /// `Conflict`, wenn sich die Collection während Phase A ändert; `Overloaded` (wiederholbar),
+    /// solange ein Erasure-Auftrag sie berührt; `NotFound` ohne Collection; `Serialization` bei einem
     /// unlesbaren Manifest; `Internal`, wenn ein Manifest auf einen fehlenden Datensatz zeigt.
     pub async fn compact_collection(
         &self,
@@ -129,7 +129,7 @@ impl LsmStorage {
             .ok_or_else(|| ContextraError::limit_exceeded(usize::MAX, "generation"))?;
         let guard = deps.pipeline.pin_current();
         let snapshot_seq = guard.seq_no();
-        ensure_not_erasing(self.erasure.gate_ref().as_ref(), tenant, col)?;
+        ensure_not_erasing(self.erasure.gate_ref(), tenant, col)?;
 
         let expected: BTreeMap<DocKey, u64> = info.docs.into_iter().collect();
         let mut docs = Vec::with_capacity(expected.len());
@@ -253,12 +253,25 @@ impl LsmStorage {
     }
 }
 
-/// Weist ab, solange ein Erasure-Auftrag die Collection berührt: Eine Stage könnte sonst
+/// Frühester sinnvoller neuer Versuch, solange ein Löschauftrag die Collection berührt.
+const ERASING_RETRY_AFTER_MS: u32 = 250;
+
+/// Stellt zurück, solange ein Erasure-Auftrag die Collection berührt: Eine Stage könnte sonst
 /// Kopien zu löschender Datensätze unter neuen Schlüsseln enthalten.
-fn ensure_not_erasing(gate: &impl ReadGate, tenant: TenantId, col: CatalogColId) -> Result<()> {
+fn ensure_not_erasing(
+    gate: &crate::erasure::gate::StoreGate,
+    tenant: TenantId,
+    col: CatalogColId,
+) -> Result<()> {
+    if gate.is_fail_closed() {
+        // Kein laufender Auftrag, sondern ein unlesbares Journal: Wiederholen hilft nicht.
+        return Err(ContextraError::Storage("erasure journal unreadable".into()));
+    }
     match gate.check_prefix(&crate::lsm::actor::col_prefix(tenant, col)) {
         RangeGate::EntirelyOpen => Ok(()),
-        _ => Err(ContextraError::Erased),
+        _ => Err(ContextraError::Overloaded {
+            retry_after_ms: ERASING_RETRY_AFTER_MS,
+        }),
     }
 }
 
@@ -340,7 +353,13 @@ impl CutoverJob {
                         .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
                     self.staged.lock().remove(&path);
                 }
-                Err(err)
+                // Der Aktor meldet einen seit Phase A begonnenen Löschauftrag als `Erased`.
+                Err(match err {
+                    ContextraError::Erased => ContextraError::Overloaded {
+                        retry_after_ms: ERASING_RETRY_AFTER_MS,
+                    },
+                    other => other,
+                })
             }
             // Store ist vergiftet; das Replay beim nächsten Öffnen entscheidet über die Stage.
             CommitOutcome::DurabilityOutcomeUnknown { reason } => {

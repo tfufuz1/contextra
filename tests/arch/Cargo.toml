@@ -8,6 +8,7 @@ license.workspace = true
 description = "Architekturtests: Ring-Schichtung (SPEC §3.2 Regel 1, NFR-3) und Unsafe-Inseln (Regel 6, NFR-2)"
 
 [dependencies]
+syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
 toml = { workspace = true }
 
 [lints]

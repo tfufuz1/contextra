@@ -14,6 +14,8 @@
     reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
 )]
 
+pub mod public_api_ast;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -605,11 +607,58 @@ pub fn strip_comments_and_strings(src: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
+/// Cargo-Verzeichnisse neben `src/`, deren Code in Nicht-Inseln ebenfalls ohne `unsafe` auskommt.
+/// `forbid(unsafe_code)` in `src/lib.rs` wirkt dort nicht (eigene Crate-Wurzeln).
+const UNSAFE_FREIE_ZUSATZVERZEICHNISSE: &[&str] = &["tests", "benches", "examples"];
+
+/// `true`, wenn `code` (ohne Kommentare und Strings) das Schlüsselwort `unsafe` enthält.
+/// `unsafe_code` und andere längere Bezeichner zählen nicht.
+fn enthaelt_unsafe_wort(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    code.match_indices("unsafe").any(|(at, wort)| {
+        let davor = at.checked_sub(1).and_then(|i| bytes.get(i));
+        let danach = bytes.get(at.saturating_add(wort.len()));
+        !davor.is_some_and(|&b| is_ident_byte(b)) && !danach.is_some_and(|&b| is_ident_byte(b))
+    })
+}
+
+/// `unsafe` in `tests/`, `benches/` und `examples/` der Nicht-Inseln (`DR2-15`).
+fn check_unsafe_zusatzverzeichnisse(root: &Path, krate: &Krate) -> Vec<String> {
+    let mut violations = Vec::new();
+    let mut files = Vec::new();
+    for dir in UNSAFE_FREIE_ZUSATZVERZEICHNISSE {
+        collect_rs_files(&krate.dir.join(dir), &mut files);
+    }
+    for file in files {
+        let rel = file.strip_prefix(root).unwrap_or(&file).display();
+        let text = match fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(e) => {
+                violations.push(format!("{rel}: nicht lesbar: {e}"));
+                continue;
+            }
+        };
+        for (idx, line) in strip_comments_and_strings(&text).lines().enumerate() {
+            if enthaelt_unsafe_wort(line) {
+                violations.push(format!(
+                    "{rel}:{}: unsafe in Nicht-Insel {}",
+                    idx + 1,
+                    krate.name
+                ));
+            }
+        }
+    }
+    violations
+}
+
 /// Prüft die Unsafe-Regel. Gibt eine Liste von Verstößen zurück, leer bedeutet bestanden.
 pub fn check_unsafe(root: &Path, crates: &[Krate]) -> Vec<String> {
     let mut violations = Vec::new();
     for krate in crates {
         let island = UNSAFE_ISLANDS.contains(&krate.name.as_str());
+        if !island {
+            violations.extend(check_unsafe_zusatzverzeichnisse(root, krate));
+        }
         let lib_rs = krate.dir.join("src").join("lib.rs");
         if !island {
             match fs::read_to_string(&lib_rs) {
@@ -1579,6 +1628,50 @@ mod tests {
     fn erlaubt_abwaerts_abhaengigkeit() {
         let v = check_layering(&[krate("contextra", &["contextra-engine", "contextra-types"])]);
         assert!(v.is_empty(), "{v:?}");
+    }
+
+    #[test]
+    fn unsafe_gate_prueft_tests_benches_und_examples() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("arch-unsafe-{}", std::process::id()));
+        // Rest eines abgebrochenen früheren Laufs; fehlt das Verzeichnis, ist das der Normalfall.
+        if root.exists() {
+            fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+        }
+        let write = |rel: &str, text: &str| -> Result<(), String> {
+            let path = root.join(rel);
+            let parent = path.parent().ok_or("Pfad ohne Elternverzeichnis")?;
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            fs::write(path, text).map_err(|e| e.to_string())
+        };
+        for name in ["c1", "contextra-sys"] {
+            write(
+                &format!("crates/{name}/Cargo.toml"),
+                &format!("[package]\nname = \"{name}\"\n"),
+            )?;
+            write(
+                &format!("crates/{name}/src/lib.rs"),
+                "#![forbid(unsafe_code)]\n",
+            )?;
+        }
+        write("crates/c1/tests/a.rs", "fn f() {\n    unsafe { g() }\n}\n")?;
+        write("crates/c1/benches/sub/b.rs", "unsafe impl Send for X {}\n")?;
+        write("crates/c1/examples/c.rs", "unsafe extern \"C\" {}\n")?;
+        write(
+            "crates/c1/tests/ok.rs",
+            "#![allow(unsafe_code)]\n// unsafe { g() }\nconst S: &str = \"unsafe {\";\n",
+        )?;
+        write(
+            "crates/contextra-sys/tests/s.rs",
+            "// SAFETY: x\nunsafe fn f() {}\n",
+        )?;
+
+        let v = check_unsafe(&root, &load_crates(&root)?);
+        fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+        for erwartet in ["tests/a.rs:2:", "benches/sub/b.rs:1:", "examples/c.rs:1:"] {
+            assert!(v.iter().any(|m| m.contains(erwartet)), "{erwartet}: {v:?}");
+        }
+        assert_eq!(v.len(), 3, "{v:?}");
+        Ok(())
     }
 
     #[test]

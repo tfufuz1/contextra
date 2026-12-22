@@ -8,18 +8,19 @@
 //! interne Verwaltung von SSDs deckt das nicht ab.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use contextra_engine::{
-    CollectionHandle, EraseStage, ErasureMarks, ExpectedVersion, Principal, MAX_ERASE_BATCH_DOCS,
+    CollectionHandle, DerivedPolicy, EraseOptions, EraseStage, ErasureEvidence, ErasureMarks,
+    ExpectedVersion, Principal, MAX_ERASE_BATCH_DOCS,
 };
 use contextra_ports::clock::{Clock, SystemClock};
-use contextra_types::{AwaitLevel, ContextraError, DocKey};
+use contextra_types::{
+    AwaitLevel, ContextraError, DocKey, ErasureException, ErasurePolicy, ErasureReason,
+};
 
-/// Längste Inhaltsmarke in Bytes für Dateiziele bei `verify_erased`.
-const MARK_MAX: usize = 64;
 /// Blockgröße für den speicherbegrenzten Plattenscan (1 MiB).
 const SCAN_BLOCK_BYTES: usize = 1 << 20;
 /// Dateiname des Verschlüsselungskopfes im Store-Datenverzeichnis (`contextra_crypto::keys_file::KEYS_FILE`).
@@ -32,6 +33,11 @@ pub enum NotCheckable {
     TextTooShort,
     /// Das Datenverzeichnis ist verschlüsselt; ein Klartextscan im Chiffrat beweist nichts.
     Encrypted,
+    /// Die Texte standen schon vor dem Löschen nicht als Klartext auf der Platte; ihr Fehlen
+    /// danach belegt nichts.
+    NotConfirmed,
+    /// Alle Marken kommen auch in noch gespeicherten Quellen vor.
+    SharedText,
 }
 
 /// Ehrliches Ergebnis des Plattenscans nach einer Löschung (`SPEC-HO A1a`).
@@ -43,6 +49,41 @@ pub enum DiskCheck {
     Clean { files: usize, marks: NonZeroUsize },
     /// Der Plattenscan hat noch Vorkommen gelöschter Marken gefunden.
     Residue { occurrences: NonZeroUsize },
+}
+
+/// Optionen für [`Contextra::delete_source`](crate::Contextra::delete_source) und
+/// [`Contextra::erase_batch`](crate::Contextra::erase_batch). `true`/`false` ergibt die
+/// Standardwerte mit `soft`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceEraseOptions {
+    /// Nur ausblenden (`Retired`), die Bytes bleiben auf der Platte.
+    pub soft: bool,
+    /// Löschgrund für das Journal.
+    pub reason: ErasureReason,
+    /// Richtlinie für das Journal.
+    pub policy: ErasurePolicy,
+    /// Umgang mit abgeleiteten Dokumenten; Standard: Löschung abweisen.
+    pub derived: DerivedPolicy,
+}
+
+impl Default for SourceEraseOptions {
+    fn default() -> Self {
+        Self {
+            soft: false,
+            reason: ErasureReason::UserRequest,
+            policy: ErasurePolicy::default(),
+            derived: DerivedPolicy::Reject,
+        }
+    }
+}
+
+impl From<bool> for SourceEraseOptions {
+    fn from(soft: bool) -> Self {
+        Self {
+            soft,
+            ..Self::default()
+        }
+    }
 }
 
 /// Ergebnis einer Quelle in [`Contextra::erase_batch`](crate::Contextra::erase_batch).
@@ -59,7 +100,7 @@ pub struct SourceErasure {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct BatchEraseReport {
-    /// Gesamtnachweis über alle gelöschten Quellen.
+    /// Gesamtnachweis; `report.stage` ist nur gesetzt, wenn jede Quelle gelöscht wurde.
     pub report: EraseReport,
     /// Je übergebener Quelle ein Eintrag in Eingabereihenfolge.
     pub sources: Vec<SourceErasure>,
@@ -67,39 +108,61 @@ pub struct BatchEraseReport {
 
 /// Nachweis von [`Contextra::delete_source`](crate::Contextra::delete_source) und
 /// [`Contextra::purge`](crate::Contextra::purge).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct EraseReport {
-    /// `Retired`: nur ausgeblendet. `Purged`: physisch entfernt. `Purging`: noch Reste.
-    pub stage: EraseStage,
+    /// Niedrigste erreichte Stufe aller Quellen. `Retired`: nur ausgeblendet. `Purged`:
+    /// physisch entfernt. `None`: mindestens eine Quelle ist gescheitert.
+    pub stage: Option<EraseStage>,
     /// Betroffene Abschnitte, bei `Purged` samt früheren Fassungen.
     pub chunks: usize,
+    /// Mitgelöschte abgeleitete Dokumente.
+    pub derived_erased: usize,
+    /// Ausdrücklich behaltene abgeleitete Dokumente.
+    pub derived_kept: usize,
+    /// Ausnahmen aus dem Siegel, z. B. ein älterer noch gelesener Snapshot.
+    pub exceptions: Vec<ErasureException>,
     /// Durchsuchte Dateien; `0` bei weichem Löschen oder nicht prüfbarem Scan.
     pub files_scanned: usize,
     /// Durchsuchte Bytes; `0` bei weichem Löschen oder nicht prüfbarem Scan.
     pub bytes_scanned: u64,
-    /// Gefundene Marken. Gleicher Text in einer anderen Quelle zählt mit.
+    /// Gefundene Marken gelöschter Texte, die in keiner gespeicherten Quelle mehr stehen.
     pub occurrences: usize,
+    /// Marken, die auch gespeicherte Quellen enthalten und deshalb nicht prüfbar sind.
+    pub shared_marks: usize,
     /// Ergebnis des Plattenscans (`None` bei weichem Löschen ohne Scan).
     pub disk_check: Option<DiskCheck>,
 }
 
-/// Ergebnis von [`verify_erased`].
+/// Ergebnis von [`Contextra::verify_erased`](crate::Contextra::verify_erased).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct VerifyReport {
-    /// `Purged`, wenn `disk_check` sauber (`Clean`) ist, sonst `Purging`.
-    pub stage: EraseStage,
-    /// Anzahl geprüfter Dateien unter `data_dir`.
+    /// Beleg aus Manifest, Löschjournal und Datensätzen.
+    pub evidence: ErasureEvidence,
+    /// Belegte Stufe; `None`, wenn die Quelle lebt oder nichts über sie bekannt ist.
+    pub stage: Option<EraseStage>,
+    /// Unix-Zeitstempel der Prüfung (Sekunden).
+    pub timestamp: u64,
+    /// Dateien des Datenverzeichnisses mit mehr als einem Hardlink (`D-193`; außerhalb Unix
+    /// leer): Über den zweiten Namen können gelöschte Bytes erhalten bleiben.
+    pub hardlinked_files: Vec<PathBuf>,
+}
+
+/// Ergebnis von [`scan_bytes`]. Keine Aussage über eine Löschung, nur über Treffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ByteScanReport {
+    /// Anzahl geprüfter Dateien.
     pub files_scanned: usize,
-    /// Anzahl geprüfter Bytes unter `data_dir`.
+    /// Anzahl geprüfter Bytes.
     pub bytes_scanned: u64,
-    /// Gefundene Treffer in `data_dir`.
+    /// Gefundene Treffer.
     pub hits: usize,
+    /// `true`: Das Verzeichnis ist verschlüsselt, `hits == 0` besagt nichts.
+    pub encrypted: bool,
     /// Unix-Zeitstempel (Sekunden).
     pub timestamp: u64,
-    /// Ehrliches Ergebnis des Plattenscans.
-    pub disk_check: DiskCheck,
     /// Geprüfte Dateien mit mehr als einem Hardlink (`D-193`; außerhalb Unix leer).
     pub hardlinked_files: Vec<PathBuf>,
 }
@@ -118,119 +181,112 @@ fn is_encrypted_dir(data_dir: &Path) -> bool {
     data_dir.join(KEYS_HEADER_FILE).exists()
 }
 
-fn evaluate_disk_check(
-    encrypted: bool,
-    marks_count: usize,
-    files_scanned: usize,
-    occurrences: usize,
-) -> DiskCheck {
-    if encrypted {
-        return DiskCheck::NotPossible(NotCheckable::Encrypted);
-    }
-    if let Some(occurrences) = NonZeroUsize::new(occurrences) {
-        return DiskCheck::Residue { occurrences };
-    }
-    match NonZeroUsize::new(marks_count) {
-        Some(marks) => DiskCheck::Clean {
-            files: files_scanned,
-            marks,
-        },
-        None => DiskCheck::NotPossible(NotCheckable::TextTooShort),
-    }
-}
-
-/// Durchsucht `data_dir` byteweise nach einer Quelle (Dateipfad) oder Bytefolge (WP4).
+/// Sucht eine Bytefolge ohne Beachtung der ASCII-Großschreibung in allen Dateien unter
+/// `data_dir`. Kein Treffer belegt keine Löschung: Die Folge kann falsch geschrieben, anders
+/// kodiert oder nie vorhanden gewesen sein. Den Löschnachweis liefert
+/// [`Contextra::verify_erased`](crate::Contextra::verify_erased).
 ///
 /// # Fehler
-/// `InvalidInput`, wenn `target` leer ist.
-pub fn verify_erased(data_dir: &Path, target: &str) -> Result<VerifyReport, ContextraError> {
-    if target.is_empty() {
+/// `InvalidInput`, wenn `marker` leer ist, sonst I/O-Fehler.
+pub fn scan_bytes(data_dir: &Path, marker: &str) -> Result<ByteScanReport, ContextraError> {
+    if marker.is_empty() {
         return Err(ContextraError::InvalidInput(
-            "verify_erased: Ziel darf nicht leer sein".into(),
+            "scan_bytes: Bytefolge darf nicht leer sein".into(),
         ));
     }
-    let timestamp = unix_timestamp_s();
-    if is_encrypted_dir(data_dir) {
-        return Ok(VerifyReport {
-            stage: EraseStage::Purging,
-            files_scanned: 0,
-            bytes_scanned: 0,
-            hits: 0,
-            timestamp,
-            disk_check: DiskCheck::NotPossible(NotCheckable::Encrypted),
-            hardlinked_files: Vec::new(),
-        });
-    }
-    let mut needles: BTreeSet<Vec<u8>> = BTreeSet::new();
-    let path = Path::new(target);
-    if path.is_file() {
-        let bytes = read_tail_bytes(path, MARK_MAX)?;
-        if !bytes.is_empty() {
-            needles.insert(bytes.to_ascii_lowercase());
-        }
-    } else {
-        needles.insert(target.as_bytes().to_vec());
-        needles.insert(target.as_bytes().to_ascii_lowercase());
-    }
-
-    if needles.is_empty() {
-        return Ok(VerifyReport {
-            stage: EraseStage::Purging,
-            files_scanned: 0,
-            bytes_scanned: 0,
-            hits: 0,
-            timestamp,
-            disk_check: DiskCheck::NotPossible(NotCheckable::TextTooShort),
-            hardlinked_files: Vec::new(),
-        });
-    }
-
+    let needles = BTreeSet::from([marker.as_bytes().to_vec()]);
     let (files_scanned, bytes_scanned, hits, hardlinked_files) = scan_needles(data_dir, &needles)?;
-    let disk_check = evaluate_disk_check(false, needles.len(), files_scanned, hits);
-    let stage = if matches!(disk_check, DiskCheck::Clean { .. }) {
-        EraseStage::Purged
-    } else {
-        EraseStage::Purging
-    };
-    Ok(VerifyReport {
-        stage,
+    Ok(ByteScanReport {
         files_scanned,
         bytes_scanned,
         hits,
-        timestamp,
-        disk_check,
+        encrypted: is_encrypted_dir(data_dir),
+        timestamp: unix_timestamp_s(),
         hardlinked_files,
     })
 }
 
+/// Rang für „der ungünstigste Befund zählt“, wenn eine Quelle in mehreren Collections liegt.
+fn evidence_rank(evidence: &ErasureEvidence) -> u8 {
+    match evidence {
+        ErasureEvidence::Unknown => 0,
+        ErasureEvidence::Purged { .. } => 1,
+        ErasureEvidence::Pending => 2,
+        ErasureEvidence::Retired { .. } => 3,
+        _ => 4,
+    }
+}
+
+pub(crate) async fn verify_erased(
+    collections: Vec<CollectionHandle>,
+    data_dir: &Path,
+    source: &str,
+) -> Result<VerifyReport, ContextraError> {
+    if source.is_empty() {
+        return Err(ContextraError::InvalidInput(
+            "verify_erased: Quelle darf nicht leer sein".into(),
+        ));
+    }
+    let mut evidence = ErasureEvidence::Unknown;
+    for col in &collections {
+        let found = col.erasure_evidence(&resolve(col, source).await?).await?;
+        if evidence_rank(&found) > evidence_rank(&evidence) {
+            evidence = found;
+        }
+    }
+    let stage = match &evidence {
+        ErasureEvidence::Purged { .. } => Some(EraseStage::Purged),
+        ErasureEvidence::Pending => Some(EraseStage::Purging),
+        ErasureEvidence::Retired { .. } => Some(EraseStage::Retired),
+        _ => None,
+    };
+    let root = data_dir.to_path_buf();
+    let hardlinked_files = crate::ingest::blocking(move || {
+        let mut files = Vec::new();
+        for_each_file(&root, |path| {
+            if has_multiple_hardlinks(path)? {
+                files.push(path.to_path_buf());
+            }
+            Ok(())
+        })?;
+        files.sort();
+        Ok::<_, ContextraError>(files)
+    })
+    .await??;
+    Ok(VerifyReport {
+        evidence,
+        stage,
+        timestamp: unix_timestamp_s(),
+        hardlinked_files,
+    })
+}
+
+/// Alle Collections für den Abgleich der Marken, dazu Ort und Verschlüsselung des Stores.
+pub(crate) struct ScanContext<'a> {
+    pub(crate) data_dir: &'a Path,
+    pub(crate) encrypted: bool,
+    pub(crate) collections: Vec<CollectionHandle>,
+}
+
 pub(crate) async fn delete_source(
     col: &CollectionHandle,
-    data_dir: &Path,
-    encrypted: bool,
+    scan: ScanContext<'_>,
     source: &str,
-    soft: bool,
+    options: SourceEraseOptions,
 ) -> Result<EraseReport, ContextraError> {
-    let doc_key = resolve(col, source).await?;
-    if soft {
-        return Ok(retired_report(delete_logically(col, &doc_key).await?));
+    let mut batch = erase_batch(col, scan, vec![source.to_string()], options).await?;
+    match batch.sources.pop().map(|s| s.outcome) {
+        Some(Ok(_)) => Ok(batch.report),
+        Some(Err(e)) => Err(e),
+        None => Err(ContextraError::Internal("Löschstapel ohne Ergebnis".into())),
     }
-    let (outcome, marks) = col.erase_with_marks(doc_key, AwaitLevel::Purged).await?;
-    verify(
-        data_dir,
-        encrypted,
-        outcome.stage,
-        outcome.affected_slots,
-        marks,
-    )
-    .await
 }
 
 pub(crate) async fn erase_batch(
     col: &CollectionHandle,
-    data_dir: &Path,
-    encrypted: bool,
+    scan: ScanContext<'_>,
     sources: Vec<String>,
-    soft: bool,
+    options: SourceEraseOptions,
 ) -> Result<BatchEraseReport, ContextraError> {
     if sources.len() > MAX_ERASE_BATCH_DOCS {
         return Err(ContextraError::InvalidInput(
@@ -246,43 +302,128 @@ pub(crate) async fn erase_batch(
         keys.push(resolve(col, source).await?);
     }
 
-    let (items, marks) = if soft {
-        (Vec::new(), ErasureMarks::default())
+    let mut report = EraseReport::default();
+    let mut stage: Option<EraseStage> = None;
+    let mut by_key: BTreeMap<DocKey, Result<usize, ContextraError>> = BTreeMap::new();
+    let mut marks = ErasureMarks::default();
+    if options.soft {
+        hide_batch(col, &keys, options.derived, &mut by_key, &mut report).await?;
+        stage = Some(EraseStage::Retired);
     } else {
-        col.erase_batch_with_marks(keys.clone(), AwaitLevel::Purged)
-            .await?
-    };
-    let mut by_key: BTreeMap<DocKey, Result<usize, ContextraError>> = items
-        .into_iter()
-        .map(|item| (item.doc_key, item.outcome.map(|o| o.affected_slots)))
-        .collect();
-
-    let mut chunks = 0usize;
-    let mut results = Vec::with_capacity(sources.len());
-    for (source, key) in sources.into_iter().zip(keys) {
-        // Eine mehrfach genannte Quelle meldet beim zweiten Mal `NotFound`.
-        let outcome = if soft {
-            delete_logically(col, &key).await
-        } else {
-            by_key
-                .remove(&key)
-                .unwrap_or_else(|| Err(ContextraError::NotFound(format!("{key:?}").into())))
+        let engine_options = EraseOptions {
+            reason: options.reason,
+            policy: options.policy,
+            derived: options.derived,
         };
-        if let Ok(n) = &outcome {
-            chunks = chunks.saturating_add(*n);
+        let (items, found) = col
+            .erase_batch_with_marks(keys.clone(), AwaitLevel::Purged, &engine_options)
+            .await?;
+        marks = found;
+        for item in items {
+            if let Ok(outcome) = &item.outcome {
+                stage = Some(stage.map_or(outcome.stage, |s| lower_stage(s, outcome.stage)));
+                report.derived_kept = report.derived_kept.saturating_add(outcome.derived_kept);
+                if !keys.contains(&item.doc_key) {
+                    report.derived_erased = report.derived_erased.saturating_add(1);
+                    report.chunks = report.chunks.saturating_add(outcome.affected_slots);
+                }
+                for exception in &outcome.exceptions {
+                    if !report.exceptions.contains(exception) {
+                        report.exceptions.push(exception.clone());
+                    }
+                }
+            }
+            by_key.insert(item.doc_key, item.outcome.map(|o| o.affected_slots));
+        }
+    }
+
+    let mut results = Vec::with_capacity(sources.len());
+    let mut erased = BTreeSet::new();
+    let mut all_ok = true;
+    for (source, key) in sources.into_iter().zip(keys) {
+        // Eine mehrfach genannte Quelle meldet beim zweiten Mal `NotFound`; gelöscht ist sie.
+        let outcome = by_key
+            .remove(&key)
+            .unwrap_or_else(|| Err(ContextraError::NotFound(format!("{key:?}").into())));
+        match &outcome {
+            Ok(n) => {
+                report.chunks = report.chunks.saturating_add(*n);
+                erased.insert(key);
+            }
+            // Eine gescheiterte Quelle darf nicht hinter dem Erfolg der übrigen verschwinden.
+            Err(_) => all_ok &= erased.contains(&key),
         }
         results.push(SourceErasure { source, outcome });
     }
-
-    let report = if soft {
-        retired_report(chunks)
-    } else {
-        verify(data_dir, encrypted, EraseStage::Purged, chunks, marks).await?
-    };
+    report.stage = stage.filter(|_| all_ok);
+    if !options.soft && results.iter().any(|s| s.outcome.is_ok()) {
+        check_disk(&scan, marks, &mut report).await?;
+    }
     Ok(BatchEraseReport {
         report,
         sources: results,
     })
+}
+
+/// Fortschritt einer Stufe; `Restricted` ist keine Löschung.
+fn stage_rank(stage: EraseStage) -> u8 {
+    match stage {
+        EraseStage::Restricted => 0,
+        EraseStage::Retired => 1,
+        EraseStage::Gated => 2,
+        EraseStage::Purging => 3,
+        EraseStage::Purged => 4,
+    }
+}
+
+fn lower_stage(a: EraseStage, b: EraseStage) -> EraseStage {
+    if stage_rank(b) < stage_rank(a) {
+        b
+    } else {
+        a
+    }
+}
+
+/// Blendet die Quellen aus, je nach `derived` samt Ableitungen (diese zuerst).
+async fn hide_batch(
+    col: &CollectionHandle,
+    keys: &[DocKey],
+    derived: DerivedPolicy,
+    by_key: &mut BTreeMap<DocKey, Result<usize, ContextraError>>,
+    report: &mut EraseReport,
+) -> Result<(), ContextraError> {
+    for key in keys {
+        if by_key.contains_key(key) {
+            continue;
+        }
+        let mut dependents = col.derived_documents(key, false).await?;
+        dependents.retain(|d| !keys.contains(d));
+        match derived {
+            DerivedPolicy::Reject if !dependents.is_empty() => {
+                let reason = format!(
+                    "{} abgeleitete Dokumente enthalten noch Inhalte dieser Quelle: mitlöschen (cascade) oder ausdrücklich behalten (keep-derived)",
+                    dependents.len()
+                );
+                by_key.insert(
+                    key.clone(),
+                    Err(ContextraError::InvalidInput(reason.into())),
+                );
+                continue;
+            }
+            DerivedPolicy::Cascade => {
+                for dependent in dependents {
+                    let chunks = delete_logically(col, &dependent).await?;
+                    report.chunks = report.chunks.saturating_add(chunks);
+                    report.derived_erased = report.derived_erased.saturating_add(1);
+                }
+            }
+            DerivedPolicy::Reject | DerivedPolicy::Keep => {
+                report.derived_kept = report.derived_kept.saturating_add(dependents.len());
+            }
+        }
+        by_key.insert(key.clone(), delete_logically(col, key).await);
+    }
+    Ok(())
 }
 
 /// Blendet ein Dokument aus (`Retired`) und liefert die Zahl seiner Abschnitte.
@@ -302,34 +443,25 @@ async fn delete_logically(col: &CollectionHandle, key: &DocKey) -> Result<usize,
     Ok(chunks)
 }
 
-fn retired_report(chunks: usize) -> EraseReport {
-    EraseReport {
-        stage: EraseStage::Retired,
-        chunks,
-        files_scanned: 0,
-        bytes_scanned: 0,
-        occurrences: 0,
-        disk_check: None,
-    }
-}
-
-pub(crate) async fn purge(
-    collections: Vec<CollectionHandle>,
-    data_dir: &Path,
-    encrypted: bool,
-) -> Result<EraseReport, ContextraError> {
-    let mut stage = EraseStage::Purged;
-    let mut chunks = 0usize;
+pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, ContextraError> {
+    let mut report = EraseReport {
+        stage: Some(EraseStage::Purged),
+        ..EraseReport::default()
+    };
     let mut marks = ErasureMarks::default();
-    for col in collections {
+    for col in &scan.collections {
         let (outcome, col_marks) = col.purge_retired_with_marks().await?;
         marks.extend(col_marks);
-        chunks = chunks.saturating_add(outcome.affected_slots);
-        if outcome.stage == EraseStage::Purging {
-            stage = EraseStage::Purging;
+        report.chunks = report.chunks.saturating_add(outcome.affected_slots);
+        report.stage = report.stage.map(|s| lower_stage(s, outcome.stage));
+        for exception in outcome.exceptions {
+            if !report.exceptions.contains(&exception) {
+                report.exceptions.push(exception);
+            }
         }
     }
-    verify(data_dir, encrypted, stage, chunks, marks).await
+    check_disk(&scan, marks, &mut report).await?;
+    Ok(report)
 }
 
 /// Findet den Dokumentschlüssel zu einer Quelle, auch wenn sie schon weich gelöscht ist.
@@ -360,56 +492,100 @@ async fn resolve(col: &CollectionHandle, source: &str) -> Result<DocKey, Context
     }
 }
 
-fn read_tail_bytes(path: &Path, max_bytes: usize) -> Result<Vec<u8>, ContextraError> {
-    let mut file = std::fs::File::open(path)?;
-    let len = file.metadata()?.len();
-    let start = len.saturating_sub(max_bytes as u64);
-    file.seek(SeekFrom::Start(start))?;
-    let mut buf = Vec::with_capacity(max_bytes.min(usize::try_from(len).unwrap_or(max_bytes)));
-    file.take(max_bytes as u64).read_to_end(&mut buf)?;
-    Ok(buf)
+/// Zweite, unabhängige Prüfung nach dem Purge: Stehen Marken der gelöschten Texte noch auf der
+/// Platte? Der strukturelle Nachweis (`report.stage`) hängt nicht davon ab.
+async fn check_disk(
+    scan: &ScanContext<'_>,
+    mut marks: ErasureMarks,
+    report: &mut EraseReport,
+) -> Result<(), ContextraError> {
+    let not_possible = |why| Some(DiskCheck::NotPossible(why));
+    if scan.encrypted || is_encrypted_dir(scan.data_dir) {
+        report.disk_check = not_possible(NotCheckable::Encrypted);
+        return Ok(());
+    }
+    if marks.is_empty() {
+        report.disk_check = not_possible(if marks.unconfirmed_count() > 0 {
+            NotCheckable::NotConfirmed
+        } else {
+            NotCheckable::TextTooShort
+        });
+        return Ok(());
+    }
+    marks = scan_marks(scan.data_dir, marks, report).await?;
+    if report.occurrences > 0 {
+        // Gleicher Text in einer gespeicherten Quelle ist kein Rest. Erst jetzt prüfen: Der
+        // Abgleich liest den Bestand und ist ohne Treffer überflüssig.
+        for col in &scan.collections {
+            let shared = col.exclude_stored_texts(&mut marks).await?;
+            report.shared_marks = report.shared_marks.saturating_add(shared);
+        }
+        if marks.is_empty() {
+            report.occurrences = 0;
+            report.disk_check = not_possible(NotCheckable::SharedText);
+            return Ok(());
+        }
+        marks = scan_marks(scan.data_dir, marks, report).await?;
+    }
+    report.disk_check = match (
+        NonZeroUsize::new(report.occurrences),
+        NonZeroUsize::new(marks.len()),
+    ) {
+        (Some(occurrences), _) => Some(DiskCheck::Residue { occurrences }),
+        (None, Some(marks)) => Some(DiskCheck::Clean {
+            files: report.files_scanned,
+            marks,
+        }),
+        (None, None) => not_possible(NotCheckable::TextTooShort),
+    };
+    Ok(())
 }
 
-async fn verify(
+async fn scan_marks(
     data_dir: &Path,
-    encrypted: bool,
-    stage: EraseStage,
-    chunks: usize,
     marks: ErasureMarks,
-) -> Result<EraseReport, ContextraError> {
-    if encrypted || is_encrypted_dir(data_dir) {
-        return Ok(EraseReport {
-            stage,
-            chunks,
-            files_scanned: 0,
-            bytes_scanned: 0,
-            occurrences: 0,
-            disk_check: Some(DiskCheck::NotPossible(NotCheckable::Encrypted)),
-        });
-    }
-    let marks_count = marks.len();
-    if marks_count == 0 {
-        return Ok(EraseReport {
-            stage,
-            chunks,
-            files_scanned: 0,
-            bytes_scanned: 0,
-            occurrences: 0,
-            disk_check: Some(DiskCheck::NotPossible(NotCheckable::TextTooShort)),
-        });
-    }
-    let data_dir = data_dir.to_path_buf();
-    let (files_scanned, bytes_scanned, occurrences) =
-        crate::ingest::blocking(move || marks.scan_dir(&data_dir)).await??;
-    let disk_check = evaluate_disk_check(false, marks_count, files_scanned, occurrences);
-    Ok(EraseReport {
-        stage,
-        chunks,
-        files_scanned,
-        bytes_scanned,
-        occurrences,
-        disk_check: Some(disk_check),
+    report: &mut EraseReport,
+) -> Result<ErasureMarks, ContextraError> {
+    let root = data_dir.to_path_buf();
+    let (marks, scan) = crate::ingest::blocking(move || {
+        let scan = marks.scan_dir(&root);
+        (marks, scan)
     })
+    .await?;
+    (
+        report.files_scanned,
+        report.bytes_scanned,
+        report.occurrences,
+    ) = scan?;
+    Ok(marks)
+}
+
+/// Ruft `f` für jede Datei unter `root` auf. Dateien, die währenddessen verschwinden
+/// (Flush, Verdichtung), werden übergangen.
+fn for_each_file(
+    root: &Path,
+    mut f: impl FnMut(&Path) -> Result<(), ContextraError>,
+) -> Result<(), ContextraError> {
+    let mut open: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Err(e) if e.kind() == ErrorKind::NotFound && dir != root => continue,
+            other => other?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            let kind = match entry.file_type() {
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                other => other?,
+            };
+            if kind.is_dir() {
+                open.push(entry.path());
+            } else {
+                f(&entry.path())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Zählt Vorkommen beliebiger Bytefolgen blockweise (1 MiB, auch kürzer als `MARK_MIN`,
@@ -426,24 +602,20 @@ fn scan_needles(
     let max_len = lower_needles.iter().map(Vec::len).max().unwrap_or(0);
     let (mut files, mut total_bytes, mut found) = (0usize, 0u64, 0usize);
     let mut hardlinked_files = Vec::new();
-    let mut open: Vec<PathBuf> = vec![root.to_path_buf()];
-    while let Some(dir) = open.pop() {
-        for entry in std::fs::read_dir(&dir)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                open.push(entry.path());
-                continue;
-            }
-            let path = entry.path();
-            if has_multiple_hardlinks(&path)? {
-                hardlinked_files.push(path.clone());
-            }
-            let (hits, bytes) = scan_file_needles(&path, &lower_needles, max_len)?;
-            found = found.saturating_add(hits);
-            total_bytes = total_bytes.saturating_add(bytes);
-            files = files.saturating_add(1);
+    for_each_file(root, |path| {
+        let file = match std::fs::File::open(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            other => other?,
+        };
+        if has_multiple_hardlinks(path)? {
+            hardlinked_files.push(path.to_path_buf());
         }
-    }
+        let (hits, bytes) = scan_file_needles(file, &lower_needles, max_len)?;
+        found = found.saturating_add(hits);
+        total_bytes = total_bytes.saturating_add(bytes);
+        files = files.saturating_add(1);
+        Ok(())
+    })?;
     hardlinked_files.sort();
     Ok((files, total_bytes, found, hardlinked_files))
 }
@@ -452,7 +624,10 @@ fn has_multiple_hardlinks(path: &Path) -> Result<bool, ContextraError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Ok(std::fs::metadata(path)?.nlink() > 1)
+        match std::fs::metadata(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            meta => Ok(meta?.nlink() > 1),
+        }
     }
     #[cfg(not(unix))]
     {
@@ -462,11 +637,10 @@ fn has_multiple_hardlinks(path: &Path) -> Result<bool, ContextraError> {
 }
 
 fn scan_file_needles(
-    path: &Path,
+    mut file: std::fs::File,
     lower_needles: &[Vec<u8>],
     max_len: usize,
 ) -> Result<(usize, u64), ContextraError> {
-    let mut file = std::fs::File::open(path)?;
     if max_len == 0 {
         return Ok((0, file.metadata()?.len()));
     }

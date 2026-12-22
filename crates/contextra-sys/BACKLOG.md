@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-202` | P2 | Tresor `vault::LockedRegion` steht (`DR1-05`). Offen: Nutzer in `contextra-crypto`/`store` (`Regulated` wählt `RequireLocked`, Degradierung melden), Eintrag von `LockedRegion` in `SCHLUESSELTYPEN` (`tests/arch/src/lib.rs`). | — | `D-200`, `D-203`, `D-208`, `D-211` | Verifiziert |
+| `B-202` | P2 | Tresor `vault::LockedRegion` steht (`DR1-05`). Offen: Nutzer in `contextra-crypto`/`store` (`Regulated` wählt `RequireLocked`, Degradierung melden). | — | `D-200`, `D-203`, `D-208`, `D-211` | Verifiziert |
 | `B-203` | P2 | Nur lesender Bericht `hardware_diag::diagnose_storage_env` steht (`DR1-06`). Offen: Ausgabe in `contextra doctor` (CLI), `fsync`-Latenzprobe (eine Messung, gehört in den Messpfad). | — | `D-201`, `D-211` | Verifiziert |
 | `B-200` | P4 | Windows- und macOS-Pfade sind gebaut, aber nie ausgeführt worden. Befunde aus dem CI-Lauf von `B-33` hier beheben (Tier-2-CI ab erstem Windows-Pilot / 1.2). | `B-33` | `R-4`, `D-195` | Ungeprüft |
 | `B-204` | P1 | `capabilities::KernelCapabilities::probe` steht (`DR1-06`). Offen: Store wertet die Tatsachen aus (ablehnen bei `data=journal` oder unbekanntem Modus, `reload_cold()` nur mit `dio_supported`), `write_all_durable` mit `sync_data` (`F-03`), `preallocate`, `pwrite_dsync_aligned`. | — | `D-196`, `D-207`, `D-208`, `D-211` | Verifiziert |
@@ -33,6 +33,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- `counting_alloc` hat zwei Zähler: `CountingAlloc` prozessweit (lebende Bytes, Spitze, Anzahl; Nutzer `contextra-vector/tests/{flat,hnsw}_alloc.rs`) und `ThreadCountingAlloc` je Thread (`thread_snapshot() -> ThreadAllocSnapshot { allocs, deallocs, bytes }`, Differenz über `since`; Nutzer `contextra-text/tests/alloc_profiler.rs`). `realloc` zählt dort als eine Anforderung mit voller neuer Größe plus eine Freigabe. Die Thread-Zähler sind für alle Instanzen gemeinsam; der Zugriff aus dem Allokator darf nie allokieren oder panicken (`const`-`thread_local` ohne Destruktor, `try_with`). Miri: `cargo +nightly miri test -p contextra-sys --lib counting_alloc`.
+- `benches/sys_bench.rs`: `buffered/write_all_buffered_nosync_4k` (ohne `fdatasync`) liegt getrennt von `durability/` (Rest von `DR1-02` in diesem Crate). Es überschreibt jetzt ab Offset 0 statt anzuhängen; Werte unter dem alten Namen `durability/write_all_buffered_nosync_4k` sind damit nicht vergleichbar. Neue Werte sind nicht gemessen.
 - `open` mit `O_DIRECT` beweist nichts: `tmpfs` (ab Linux 6.6) und `ext4 data=journal` nehmen es an und puffern. Maßgeblich ist `KernelCapabilities::dio_supported`.
 - `/proc/mounts` lässt `data=` weg, wenn es dem Superblock-Standard entspricht; `mounts.rs` liest deshalb auch `/proc/fs/ext4/<gerät>/options`. `None` heißt unbekannt, nicht unbedenklich.
 - `probe` liefert bei `ENOSPC`/`EDQUOT`/`EROFS` zurückhaltende Werte (`ProbeOutcome::NoWritableSpace`), damit das Löschen auf voller Platte möglich bleibt; `EIO` wird gemeldet.

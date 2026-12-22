@@ -101,6 +101,111 @@ async fn older_generations_liest_jede_seite_einmal() {
     assert_eq!(recs.keys.len(), 150);
 }
 
+fn options() -> crate::EraseOptions {
+    crate::EraseOptions::default()
+}
+
+/// L-13: Nach einer Verdichtung liest nur die erste Löschung die abgelöste Generation; jede
+/// weitere findet ihre alten Fassungen über den Index.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zweites_erase_liest_die_historie_nicht_erneut() {
+    let (_dir, _engine, col, name) = open().await;
+    fuelle(&col, &name, 200, 1).await;
+    assert!(col.compact_now().await.unwrap());
+    let mut gelesen = Vec::new();
+    for doc in ["doc0", "doc1", "doc2"] {
+        col.records_read.store(0, Ordering::Relaxed);
+        col.erase_batch(vec![key(doc)], AwaitLevel::Purged)
+            .await
+            .unwrap();
+        gelesen.push(col.records_read.load(Ordering::Relaxed));
+    }
+    assert!(gelesen[0] >= 200, "{gelesen:?}");
+    // Je eine Fassung in alter und neuer Generation.
+    assert_eq!(gelesen[1..], [2, 2], "{gelesen:?}");
+}
+
+/// L-01: Absturz zwischen dauerhaftem Retire und Auftrag. Die Absicht steht im selben Commit,
+/// der Neustart löscht ohne erneuten Aufruf zu Ende; eine Wiederholung meldet Erfolg.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn absicht_ueberbrueckt_die_luecke_vor_dem_auftrag() {
+    let (dir, engine, col, name) = open().await;
+    fuelle(&col, &name, 2, 3).await;
+    col.retire_documents(&[key("doc0")], AwaitLevel::Purged, &options())
+        .await
+        .unwrap();
+    let marks = col.erasure_marks(Some(&key("doc0"))).await.unwrap();
+    assert!(!marks.is_empty());
+    engine.close().await.unwrap();
+
+    let (engine, col) = reopen(&dir, &name).await;
+    for _ in 0..500 {
+        if engine.erasure_backlog().await.unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(engine.erasure_backlog().await.unwrap().is_empty());
+    assert_eq!(marks.scan_dir(dir.path()).unwrap().2, 0);
+    let nochmal = col
+        .erase_batch(vec![key("doc0")], AwaitLevel::Purged)
+        .await
+        .unwrap();
+    assert_eq!(
+        nochmal[0].outcome.as_ref().unwrap().stage,
+        EraseStage::Purged
+    );
+}
+
+/// L-01: Abbruch in jedem Journalzustand. Der gemeinsame Treiber endet immer in `Completed`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jeder_journalzustand_wird_nach_neustart_beendet() {
+    for schritte in 0..3 {
+        let (dir, engine, col, name) = open().await;
+        fuelle(&col, &name, 1, 3).await;
+        col.erase_batch(vec![key("doc0")], AwaitLevel::Gated)
+            .await
+            .unwrap();
+        let keys = col.current_records(&key("doc0")).await.unwrap().keys;
+        let patterns = crate::erasure::kernel::scope_patterns(&keys, []);
+        let id = crate::erasure::kernel::erasure_id(col.tenant, 7, &patterns);
+        let job = crate::erasure::kernel::NewJob {
+            id,
+            target: contextra_types::EraseTarget::Document {
+                tenant: col.tenant,
+                collection: "default".to_string(),
+                key: "schritt".to_string(),
+            },
+            patterns,
+            options: &options(),
+        };
+        crate::erasure::kernel::accept_job(&col.storage, job)
+            .await
+            .unwrap();
+        let kernel = col.storage.erasure_kernel();
+        if schritte >= 1 {
+            kernel.publish_gate(id).await.unwrap();
+        }
+        if schritte >= 2 {
+            kernel.begin_purge(id).await.unwrap();
+        }
+        engine.close().await.unwrap();
+        let (engine, col) = reopen(&dir, &name).await;
+        let rest = engine
+            .quiesce(std::time::Duration::from_secs(30))
+            .await
+            .unwrap();
+        assert_eq!(rest.open_erasure_jobs, 0, "nach {schritte} Schritten");
+        assert!(engine
+            .storage()
+            .erasure_kernel()
+            .status(id)
+            .is_none_or(|s| { s.state == contextra_types::ErasureState::Completed }));
+        let rest = col.current_records(&key("doc0")).await.unwrap();
+        assert!(rest.keys.is_empty(), "nach {schritte} Schritten");
+    }
+}
+
 fn key(s: &str) -> DocKey {
     DocKey::try_new(s.as_bytes().to_vec()).unwrap()
 }
@@ -136,7 +241,7 @@ async fn erase_batch_ist_ein_auftrag_ohne_reste() {
     keys.push(key("doc7"));
 
     let (items, marks) = col
-        .erase_batch_with_marks(keys.clone(), AwaitLevel::Purged)
+        .erase_batch_with_marks(keys.clone(), AwaitLevel::Purged, &options())
         .await
         .unwrap();
 
@@ -171,7 +276,7 @@ async fn erase_batch_ueber_mehrere_commits() {
     fuelle(&col, &name, 3, 2_000).await;
     let keys: Vec<DocKey> = (0..3).map(|i| key(&format!("doc{i}"))).collect();
     let (items, marks) = col
-        .erase_batch_with_marks(keys, AwaitLevel::Purged)
+        .erase_batch_with_marks(keys, AwaitLevel::Purged, &options())
         .await
         .unwrap();
     assert!(items.iter().all(|i| i.outcome.is_ok()));
@@ -308,7 +413,7 @@ async fn messlauf_erase_batch_100_dokumente_30k_chunks() {
     let keys: Vec<DocKey> = (0..100).map(|i| key(&format!("doc{i}"))).collect();
     let start = std::time::Instant::now();
     let (items, marks) = col
-        .erase_batch_with_marks(keys, AwaitLevel::Purged)
+        .erase_batch_with_marks(keys, AwaitLevel::Purged, &options())
         .await
         .unwrap();
     let dauer = start.elapsed();

@@ -138,18 +138,29 @@ impl McpServer {
             .ok_or_else(|| McpError::invalid_params("tenant_id not configured on server"))?;
 
         // Idempotent: ein fehlendes Dokument meldet `deleted: false` statt eines Fehlers.
-        let deleted = match self.find_collection(col_name).await? {
-            None => false,
-            Some(col) => match col.delete(&doc_key(id)?, ExpectedVersion::Any).await {
-                Ok(_) => true,
-                Err(contextra::ContextraError::NotFound(_)) => false,
-                Err(e) => return Err(McpError::from(e)),
-            },
+        let (deleted, derived) = match self.find_collection(col_name).await? {
+            None => (false, 0),
+            Some(col) => {
+                let key = doc_key(id)?;
+                // Ausblenden ist umkehrbar und wird nicht abgewiesen; Ableitungen, die den
+                // Inhalt weiter ausliefern, nennt die Antwort.
+                let derived = col
+                    .derived_documents(&key, false)
+                    .await
+                    .map_err(McpError::from)?
+                    .len();
+                match col.delete(&key, ExpectedVersion::Any).await {
+                    Ok(_) => (true, derived),
+                    Err(contextra::ContextraError::NotFound(_)) => (false, derived),
+                    Err(e) => return Err(McpError::from(e)),
+                }
+            }
         };
 
         Ok(json!({
             "ok": true,
             "deleted": deleted,
+            "derived_documents": derived,
             "collection": col_name,
             "id": id,
         }))

@@ -8,7 +8,7 @@
 mod support;
 
 use contextra_engine::{EraseStage, EraseTarget, ExpectedVersion};
-use contextra_types::{AwaitLevel, ChunkSlot, ContextraError};
+use contextra_types::{AwaitLevel, ChunkSlot, ContextraError, GenerationId};
 use support::*;
 
 const CANARY: &str = "zzcanary4711";
@@ -45,6 +45,7 @@ async fn erase_slots_survives_reopen() {
         let out = col
             .erase(
                 EraseTarget::Slots {
+                    gen: GenerationId(0),
                     slots: vec![ChunkSlot(0)],
                 },
                 AwaitLevel::Gated,
@@ -74,6 +75,7 @@ async fn erase_dead_slot_is_rejected_and_blocks_nothing() {
     let res = col
         .erase(
             EraseTarget::Slots {
+                gen: GenerationId(0),
                 slots: vec![ChunkSlot(99)],
             },
             AwaitLevel::Gated,
@@ -150,6 +152,7 @@ async fn erase_accepted_reports_retired() {
 async fn erase_gated(col: &contextra_engine::CollectionHandle, slots: &[u32]) {
     col.erase(
         EraseTarget::Slots {
+            gen: GenerationId(0),
             slots: slots.iter().map(|&s| ChunkSlot(s)).collect(),
         },
         AwaitLevel::Gated,

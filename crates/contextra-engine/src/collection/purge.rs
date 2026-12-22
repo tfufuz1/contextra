@@ -9,22 +9,27 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bytes::Bytes;
+use contextra_ports::erasure::ErasureError;
 use contextra_ports::{CommitRequest, StagedOp, StorageEngine};
 use contextra_store::record::{
-    manifest_key, record_key, record_prefix, ChunkRecord, DocumentManifest,
+    manifest_key, record_key, record_prefix, ChunkRecord, DocumentManifest, MetadataScalar,
 };
 use contextra_types::{
-    AwaitLevel, ChunkSlot, ContextraError, DocKey, EraseTarget as PortEraseTarget, GenerationId,
-    Result, TxId,
+    AwaitLevel, ChunkSlot, ContextraError, DocKey, EraseTarget as PortEraseTarget,
+    ErasureException, ErasureReason, GenerationId, Result, TxId,
 };
 
 use super::{hex_key, CollectionHandle};
 use crate::commit::prepare::prepare_delete;
-use crate::erasure::{kernel, BatchEraseItem, EraseOutcome, EraseStage};
+use crate::erasure::driver::{encode_intent, intent_key, OldGenerations};
+use crate::erasure::{
+    kernel, BatchEraseItem, DerivedPolicy, EraseOptions, EraseOutcome, EraseStage,
+};
 
 /// Längste und kürzeste Inhaltsmarke in Bytes für den blockweisen Plattenscan.
 const MARK_MAX: usize = 64;
@@ -53,6 +58,9 @@ pub struct ErasureMarks {
     long_needles: BTreeSet<Vec<u8>>,
     short_needles: BTreeSet<Vec<u8>>,
     empty_count: usize,
+    /// Marken, die schon vor dem Purge nicht als Klartext auf der Platte standen und deshalb
+    /// nichts belegen ([`Self::confirm_on_disk`]).
+    unconfirmed: usize,
 }
 
 impl fmt::Debug for ErasureMarks {
@@ -115,81 +123,195 @@ impl ErasureMarks {
         self.long_needles.extend(other.long_needles);
         self.short_needles.extend(other.short_needles);
         self.empty_count = self.empty_count.saturating_add(other.empty_count);
+        self.unconfirmed = self.unconfirmed.saturating_add(other.unconfirmed);
     }
 
     /// Durchsucht alle Dateien unter `root` nach den Marken und liefert
     /// `(files_scanned, bytes_scanned, occurrences)`.
     ///
     /// # Errors
-    /// I/O-Fehler beim Lesen des Datenverzeichnisses.
+    /// I/O-Fehler beim Lesen des Datenverzeichnisses. Eine Datei, die während des Laufs
+    /// verschwindet (Flush, Verdichtung), enthält nichts mehr und wird übergangen.
     pub fn scan_dir(&self, root: &Path) -> Result<(usize, u64, usize)> {
+        let scan = self.scan(root, usize::MAX)?;
+        Ok((scan.files, scan.bytes, scan.occurrences))
+    }
+
+    /// Positivkontrolle vor dem Purge: Behält nur Marken, die jetzt als Klartext auf der Platte
+    /// stehen. Eine Marke, die nie auffindbar war (Verschlüsselung, Kompression), kann das
+    /// spätere Fehlen nicht belegen.
+    ///
+    /// # Errors
+    /// I/O-Fehler beim Lesen des Datenverzeichnisses.
+    pub fn confirm_on_disk(&mut self, root: &Path) -> Result<()> {
+        let before = self.len();
+        // Ein Vorkommen je Marke genügt; danach ist der Rest des Bestands uninteressant.
+        let scan = self.scan(root, before)?;
+        let found: BTreeSet<Vec<u8>> = scan.found.into_iter().cloned().collect();
+        self.long_needles.retain(|m| found.contains(m));
+        self.short_needles.retain(|m| found.contains(m));
+        self.unconfirmed = self
+            .unconfirmed
+            .saturating_add(before.saturating_sub(self.len()));
+        Ok(())
+    }
+
+    /// Marken, die an der Positivkontrolle ([`Self::confirm_on_disk`]) gescheitert sind.
+    #[must_use]
+    pub fn unconfirmed_count(&self) -> usize {
+        self.unconfirmed
+    }
+
+    /// Nimmt die Texte eines noch gespeicherten Datensatzes aus: Ihr Vorkommen auf der Platte
+    /// ist rechtmäßig und belegt keinen Rest. Liefert die Zahl der entfernten Marken.
+    fn exclude_record(&mut self, record: &ChunkRecord) -> usize {
+        let before = self.len();
+        let mut texts = vec![record.text.as_bytes(), record.section_id.as_bytes()];
+        texts.extend(metadata_texts(record).map(str::as_bytes));
+        let absent = |needle: &Vec<u8>| {
+            !texts
+                .iter()
+                .any(|t| t.windows(needle.len()).any(|w| w == needle.as_slice()))
+        };
+        self.long_needles.retain(absent);
+        self.short_needles.retain(absent);
+        before.saturating_sub(self.len())
+    }
+
+    /// Endet, sobald `enough` verschiedene Marken gefunden sind.
+    fn scan(&self, root: &Path, enough: usize) -> Result<DiskScan<'_>> {
+        let mut scan = DiskScan::default();
         if self.is_empty() {
-            return Ok((0, 0, 0));
+            return Ok(scan);
         }
-        let mut index: BTreeMap<&[u8], Vec<&[u8]>> = BTreeMap::new();
+        let mut index: BTreeMap<&[u8], Vec<&Vec<u8>>> = BTreeMap::new();
         for mark in &self.long_needles {
             if let Some(head) = mark.get(..MARK_MIN) {
-                index.entry(head).or_default().push(mark.as_slice());
+                index.entry(head).or_default().push(mark);
             }
         }
-        let (mut files, mut total_bytes, mut found) = (0usize, 0u64, 0usize);
+        let mut first = [false; 256];
+        for byte in self
+            .long_needles
+            .iter()
+            .chain(&self.short_needles)
+            .filter_map(|mark| mark.first())
+        {
+            if let Some(slot) = first.get_mut(usize::from(*byte)) {
+                *slot = true;
+            }
+        }
+        let needles = Needles {
+            first,
+            long: index,
+            short: &self.short_needles,
+        };
         let mut open: Vec<PathBuf> = vec![root.to_path_buf()];
         while let Some(dir) = open.pop() {
-            for entry in std::fs::read_dir(&dir)? {
+            let entries = match std::fs::read_dir(&dir) {
+                Err(e) if e.kind() == ErrorKind::NotFound && dir != root => continue,
+                other => other?,
+            };
+            for entry in entries {
                 let entry = entry?;
-                if entry.file_type()?.is_dir() {
+                let kind = match entry.file_type() {
+                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                    other => other?,
+                };
+                if kind.is_dir() {
                     open.push(entry.path());
                     continue;
                 }
-                let (hits, bytes) = scan_file(&entry.path(), &index, &self.short_needles)?;
-                found = found.saturating_add(hits);
-                total_bytes = total_bytes.saturating_add(bytes);
-                files = files.saturating_add(1);
-            }
-        }
-        Ok((files, total_bytes, found))
-    }
-}
-
-fn scan_file(
-    path: &Path,
-    index: &BTreeMap<&[u8], Vec<&[u8]>>,
-    short_needles: &BTreeSet<Vec<u8>>,
-) -> Result<(usize, u64)> {
-    let mut file = std::fs::File::open(path)?;
-    let mut buffer = Vec::with_capacity(SCAN_BLOCK_BYTES + MARK_MAX);
-    let mut found = 0usize;
-    let mut total_bytes = 0u64;
-    loop {
-        let read = (&mut file)
-            .take(SCAN_BLOCK_BYTES as u64)
-            .read_to_end(&mut buffer)?;
-        total_bytes = total_bytes.saturating_add(read as u64);
-        let last = read == 0;
-        let end = if last {
-            buffer.len()
-        } else {
-            buffer.len().saturating_sub(MARK_MAX - 1)
-        };
-        for start in 0..end {
-            let Some(rest) = buffer.get(start..) else {
-                break;
-            };
-            if let Some(candidates) = rest.get(..MARK_MIN).and_then(|head| index.get(head)) {
-                found =
-                    found.saturating_add(candidates.iter().filter(|m| rest.starts_with(m)).count());
-            }
-            for needle in short_needles {
-                if rest.starts_with(needle) {
-                    found = found.saturating_add(1);
+                match std::fs::File::open(entry.path()) {
+                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                    file => scan.file(file?, &needles, enough)?,
+                }
+                if scan.found.len() >= enough {
+                    return Ok(scan);
                 }
             }
         }
-        if last {
-            return Ok((found, total_bytes));
-        }
-        buffer.drain(..end);
+        Ok(scan)
     }
+}
+
+/// Suchindex eines Plattenscans.
+struct Needles<'a> {
+    /// Mögliche erste Bytes: überspringt den Großteil der Daten ohne Baumsuche.
+    first: [bool; 256],
+    /// Lange Marken nach ihren ersten [`MARK_MIN`] Bytes.
+    long: BTreeMap<&'a [u8], Vec<&'a Vec<u8>>>,
+    short: &'a BTreeSet<Vec<u8>>,
+}
+
+impl Needles<'_> {
+    fn can_start(&self, byte: u8) -> bool {
+        self.first.get(usize::from(byte)).copied().unwrap_or(true)
+    }
+}
+
+/// Zwischenstand eines Plattenscans.
+#[derive(Default)]
+struct DiskScan<'a> {
+    files: usize,
+    bytes: u64,
+    occurrences: usize,
+    found: BTreeSet<&'a Vec<u8>>,
+}
+
+impl<'a> DiskScan<'a> {
+    fn file(
+        &mut self,
+        mut file: std::fs::File,
+        needles: &Needles<'a>,
+        enough: usize,
+    ) -> Result<()> {
+        let mut buffer = Vec::with_capacity(SCAN_BLOCK_BYTES + MARK_MAX);
+        self.files = self.files.saturating_add(1);
+        loop {
+            let read = (&mut file)
+                .take(SCAN_BLOCK_BYTES as u64)
+                .read_to_end(&mut buffer)?;
+            self.bytes = self.bytes.saturating_add(read as u64);
+            let last = read == 0;
+            let end = if last {
+                buffer.len()
+            } else {
+                buffer.len().saturating_sub(MARK_MAX - 1)
+            };
+            let starts = buffer.iter().take(end).enumerate();
+            for (start, _) in starts.filter(|(_, byte)| needles.can_start(**byte)) {
+                let Some(rest) = buffer.get(start..) else {
+                    break;
+                };
+                let candidates = rest
+                    .get(..MARK_MIN)
+                    .and_then(|head| needles.long.get(head))
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .chain(needles.short);
+                for needle in candidates {
+                    if rest.starts_with(needle) {
+                        self.occurrences = self.occurrences.saturating_add(1);
+                        self.found.insert(needle);
+                    }
+                }
+            }
+            if last || self.found.len() >= enough {
+                return Ok(());
+            }
+            buffer.drain(..end);
+        }
+    }
+}
+
+/// Freitexte in den Metadaten eines Datensatzes.
+fn metadata_texts(record: &ChunkRecord) -> impl Iterator<Item = &str> {
+    record.metadata.values().filter_map(|v| match v {
+        MetadataScalar::Str(text) => Some(text.as_str()),
+        _ => None,
+    })
 }
 
 /// Schlüssel und opake Marken der Datensätze eines Dokuments (`B-703`). Keine Texte.
@@ -201,13 +323,18 @@ pub(super) struct DocRecords {
 
 impl DocRecords {
     /// Nimmt einen Datensatz auf; ein schon bekannter Schlüssel zählt nicht doppelt.
-    fn add(&mut self, key: Bytes, text: &str) {
+    fn add(&mut self, key: Bytes, record: &ChunkRecord) {
         if self.keys.insert(key) {
-            self.marks.push_text(text);
+            self.marks.push_text(&record.text);
+            // Metadaten sind Inhalt; sehr kurze Werte („de“, „1“) stehen überall und belegen
+            // nichts.
+            for text in metadata_texts(record).filter(|t| t.len() >= MARK_MIN) {
+                self.marks.push_text(text);
+            }
         }
     }
 
-    fn absorb(&mut self, other: Self) {
+    pub(super) fn absorb(&mut self, other: Self) {
         self.keys.extend(other.keys);
         self.marks.extend(other.marks);
     }
@@ -248,15 +375,18 @@ impl CollectionHandle {
         level: AwaitLevel,
     ) -> Result<(EraseOutcome, ErasureMarks)> {
         self.ensure_open()?;
-        self.erase_document_impl(doc_key, level).await
+        self.erase_document_impl(doc_key, level, true).await
     }
 
     pub(super) async fn erase_document_impl(
         &self,
         doc_key: DocKey,
         level: AwaitLevel,
+        control: bool,
     ) -> Result<(EraseOutcome, ErasureMarks)> {
-        let (items, marks) = self.erase_batch_impl(vec![doc_key], level).await?;
+        let (items, marks) = self
+            .erase_batch_impl(vec![doc_key], level, &EraseOptions::default(), control)
+            .await?;
         let item = items
             .into_iter()
             .next()
@@ -283,16 +413,142 @@ impl CollectionHandle {
         doc_keys: Vec<DocKey>,
         level: AwaitLevel,
     ) -> Result<Vec<BatchEraseItem>> {
-        let (items, _) = self.erase_batch_with_marks(doc_keys, level).await?;
+        self.check_batch(&doc_keys)?;
+        let (items, _) = self
+            .erase_batch_impl(doc_keys, level, &EraseOptions::default(), false)
+            .await?;
         Ok(items)
     }
 
-    /// Wie [`Self::erase_batch`], zusätzlich mit den Marken aller gelöschten Texte.
+    /// Wie [`Self::erase_batch`] mit Grund und Richtlinie, zusätzlich mit den Marken aller
+    /// gelöschten Texte. Die Marken haben die Positivkontrolle
+    /// ([`ErasureMarks::confirm_on_disk`]) vor dem Purge durchlaufen.
     pub async fn erase_batch_with_marks(
         &self,
         doc_keys: Vec<DocKey>,
         level: AwaitLevel,
+        options: &EraseOptions,
     ) -> Result<(Vec<BatchEraseItem>, ErasureMarks)> {
+        self.erase_batch_checked(doc_keys, level, options, true)
+            .await
+    }
+
+    /// Wie [`Self::erase_batch_with_marks`] ohne Marken und deshalb ohne Plattenscan vor dem
+    /// Purge.
+    pub async fn erase_batch_with_options(
+        &self,
+        doc_keys: Vec<DocKey>,
+        level: AwaitLevel,
+        options: &EraseOptions,
+    ) -> Result<Vec<BatchEraseItem>> {
+        let (items, _) = self
+            .erase_batch_checked(doc_keys, level, options, false)
+            .await?;
+        Ok(items)
+    }
+
+    /// Prüft Ableitungen nach [`EraseOptions::derived`] und löscht dann.
+    async fn erase_batch_checked(
+        &self,
+        doc_keys: Vec<DocKey>,
+        level: AwaitLevel,
+        options: &EraseOptions,
+        control: bool,
+    ) -> Result<(Vec<BatchEraseItem>, ErasureMarks)> {
+        self.check_batch(&doc_keys)?;
+        let mut seen = BTreeSet::new();
+        let roots: Vec<DocKey> = doc_keys
+            .into_iter()
+            .filter(|k| seen.insert(k.clone()))
+            .collect();
+        if options.derived == DerivedPolicy::Cascade {
+            return self
+                .erase_with_derived(roots, level, options, control)
+                .await;
+        }
+        let mut accepted = Vec::with_capacity(roots.len());
+        let mut kept = BTreeMap::new();
+        let mut rejected = Vec::new();
+        for root in roots {
+            let mut derived = self.derived_documents(&root, false).await?;
+            derived.retain(|d| !seen.contains(d));
+            if derived.is_empty() || options.derived == DerivedPolicy::Keep {
+                kept.insert(root.clone(), derived.len());
+                accepted.push(root);
+            } else {
+                rejected.push(BatchEraseItem {
+                    doc_key: root,
+                    outcome: Err(ContextraError::InvalidInput(
+                        format!(
+                            "{} abgeleitete Dokumente enthalten noch Inhalte dieser Quelle: mitlöschen (cascade) oder ausdrücklich behalten (keep-derived)",
+                            derived.len()
+                        )
+                        .into(),
+                    )),
+                });
+            }
+        }
+        let (mut items, marks) = self
+            .erase_batch_impl(accepted, level, options, control)
+            .await?;
+        for item in &mut items {
+            if let Ok(outcome) = &mut item.outcome {
+                outcome.derived_kept = kept.get(&item.doc_key).copied().unwrap_or(0);
+            }
+        }
+        items.extend(rejected);
+        Ok((items, marks))
+    }
+
+    /// Löscht erst alle Ableitungen, dann `roots`. Bricht der Lauf ab, stehen die Wurzeln noch
+    /// und derselbe Aufruf setzt fort. Die Ableitungen folgen im Ergebnis nach den Wurzeln.
+    async fn erase_with_derived(
+        &self,
+        roots: Vec<DocKey>,
+        level: AwaitLevel,
+        options: &EraseOptions,
+        control: bool,
+    ) -> Result<(Vec<BatchEraseItem>, ErasureMarks)> {
+        let mut done: BTreeSet<DocKey> = roots.iter().cloned().collect();
+        let mut derived_items = Vec::new();
+        let mut marks = ErasureMarks::default();
+        // Bis zum Fixpunkt: Während der Kaskade geschriebene Ableitungen zählen mit.
+        loop {
+            let mut wave = Vec::new();
+            for root in &roots {
+                for doc in self.derived_documents(root, true).await? {
+                    if done.insert(doc.clone()) {
+                        wave.push(doc);
+                    }
+                }
+            }
+            if wave.is_empty() {
+                break;
+            }
+            for chunk in wave.chunks(MAX_ERASE_BATCH_DOCS) {
+                let (items, more) = self
+                    .erase_batch_impl(chunk.to_vec(), level, options, control)
+                    .await?;
+                marks.extend(more);
+                for item in items {
+                    match item.outcome {
+                        // Zwischen Plan und Löschung schon verschwunden.
+                        Err(ContextraError::NotFound(_)) => {}
+                        Err(e) => return Err(e),
+                        Ok(_) => derived_items.push(item),
+                    }
+                }
+            }
+        }
+        let (mut items, more) = self
+            .erase_batch_impl(roots, level, options, control)
+            .await?;
+        marks.extend(more);
+        items.extend(derived_items);
+        Ok((items, marks))
+    }
+
+    fn check_batch(&self, doc_keys: &[DocKey]) -> Result<()> {
         self.ensure_open()?;
         if doc_keys.len() > MAX_ERASE_BATCH_DOCS {
             return Err(ContextraError::InvalidInput(
@@ -303,13 +559,36 @@ impl CollectionHandle {
                 .into(),
             ));
         }
-        self.erase_batch_impl(doc_keys, level).await
+        Ok(())
     }
 
     async fn erase_batch_impl(
         &self,
         doc_keys: Vec<DocKey>,
         level: AwaitLevel,
+        options: &EraseOptions,
+        control: bool,
+    ) -> Result<(Vec<BatchEraseItem>, ErasureMarks)> {
+        let result = self
+            .erase_batch_locked(doc_keys, level, options, control)
+            .await;
+        let failed = match &result {
+            Ok((items, _)) => items.iter().any(|i| i.outcome.is_err()),
+            Err(_) => true,
+        };
+        if failed && level == AwaitLevel::Purged {
+            // Was dauerhaft angenommen ist, führt der Worker zu Ende.
+            self.erasure.wake.notify_one();
+        }
+        result
+    }
+
+    async fn erase_batch_locked(
+        &self,
+        doc_keys: Vec<DocKey>,
+        level: AwaitLevel,
+        options: &EraseOptions,
+        control: bool,
     ) -> Result<(Vec<BatchEraseItem>, ErasureMarks)> {
         let mut seen = BTreeSet::new();
         let docs: Vec<DocKey> = doc_keys
@@ -321,18 +600,77 @@ impl CollectionHandle {
             .doc_locks
             .purge_many(self.tenant, self.col, docs.iter())
             .await;
-        let manifests = self.retire_documents(&docs, level).await?;
+        let purge = level == AwaitLevel::Purged;
+        let _run = if purge {
+            Some(self.erasure.run.lock().await)
+        } else {
+            None
+        };
+
+        // Ein früherer Versuch kann denselben Schlüssel noch in einem offenen Auftrag halten.
+        // Er wird fortgesetzt, nicht durch einen zweiten Auftrag überholt.
+        let mut blocked: BTreeMap<DocKey, ContextraError> = BTreeMap::new();
+        let mut resumed: BTreeMap<DocKey, usize> = BTreeMap::new();
+        if purge {
+            let mut wanted = BTreeMap::new();
+            for doc_key in &docs {
+                let source = self
+                    .storage
+                    .source_record(self.tenant, self.col, doc_key)
+                    .await?;
+                let slots = source.as_ref().map_or(0, |s| s.slots.len());
+                wanted.insert(
+                    manifest_key(self.tenant, self.col, doc_key),
+                    (doc_key, slots),
+                );
+                // Ein Auftrag kann auch nur Datensätze des Dokuments enthalten (geteilter Plan).
+                if let Some((gen, slot)) =
+                    source.and_then(|s| s.slots.first().map(|slot| (s.gen, *slot)))
+                {
+                    let key = record_key(self.tenant, self.col, gen, slot);
+                    wanted.insert(Bytes::copy_from_slice(&key), (doc_key, slots));
+                }
+            }
+            let keys = wanted.keys().cloned().collect();
+            let (done, failed) = self.drive_open_jobs(Some(&keys)).await?;
+            for (key, (doc_key, slots)) in wanted {
+                if done.contains(&key) {
+                    resumed.insert(doc_key.clone(), slots);
+                }
+                if let Some((_, e)) = failed.iter().find(|(job, _)| job.scope.keys.contains(&key)) {
+                    blocked.insert(doc_key.clone(), repeat_error(e));
+                }
+            }
+        }
+
+        let retire: Vec<DocKey> = docs
+            .iter()
+            .filter(|d| !blocked.contains_key(*d))
+            .cloned()
+            .collect();
+        let mut manifests: BTreeMap<DocKey, Option<DocumentManifest>> = retire
+            .iter()
+            .cloned()
+            .zip(self.retire_documents(&retire, level, options).await?)
+            .collect();
 
         // Nach erfolgreichem Retire (oder falls bereits weich gelöscht) alle Datensätze lesen:
         // Kein neues upsert kann mehr in diesen Löschvorgang fallen (`A1b`). Aktuelle
-        // Generation über den Quellendatensatz, ältere durch einen Scan (`B-703`).
+        // Generation über den Quellendatensatz, ältere über den Index (`B-703`).
         let mut older = self.older_generations(Some(&seen)).await?;
         let mut marks = ErasureMarks::default();
         let mut items = Vec::with_capacity(docs.len());
-        let mut record_keys = BTreeSet::new();
-        let mut manifest_keys = Vec::new();
-        let mut to_mark = Vec::new();
-        for (doc_key, manifest) in docs.into_iter().zip(manifests) {
+        let mut to_purge = Vec::new();
+        let mut purged_items = Vec::new();
+        for doc_key in docs {
+            if let Some(e) = blocked.remove(&doc_key) {
+                items.push(BatchEraseItem {
+                    doc_key,
+                    outcome: Err(e),
+                });
+                continue;
+            }
+            let manifest = manifests.remove(&doc_key).flatten();
             let mut records = match self.current_records(&doc_key).await {
                 Ok(records) => records,
                 Err(e) => {
@@ -348,145 +686,261 @@ impl CollectionHandle {
             }
             // Auch Slots ohne lesbaren Datensatz gehören zum Auftrag: Nach einem Absturz mit
             // offenem Löschauftrag sind sie gesperrt, liegen aber noch auf der Platte.
-            let source_slots = self.add_source_slots(&doc_key, &mut records.keys).await?;
+            let source = self.add_source_slots(&doc_key, &mut records.keys).await?;
             if manifest.is_none() && records.keys.is_empty() {
+                let earlier = match resumed.get(&doc_key) {
+                    Some(slots) => Some(*slots),
+                    None if purge => self
+                        .receipt(&doc_key)
+                        .await?
+                        .filter(|r| r.resumed)
+                        .map(|_| 0),
+                    None => None,
+                };
                 items.push(BatchEraseItem {
-                    outcome: Err(ContextraError::NotFound(format!("{doc_key:?}").into())),
+                    outcome: match earlier {
+                        // Der Aufrufer wiederholt eine Löschung, die inzwischen beendet ist.
+                        Some(affected_slots) => Ok(EraseOutcome {
+                            stage: EraseStage::Purged,
+                            affected_slots,
+                            exceptions: Vec::new(),
+                            derived_kept: 0,
+                        }),
+                        None => Err(ContextraError::NotFound(format!("{doc_key:?}").into())),
+                    },
                     doc_key,
                 });
                 continue;
             }
-            if manifest.is_none() && level != AwaitLevel::Accepted {
-                self.erasure_gate.block_slots(
-                    self.tenant,
-                    self.col,
-                    self.current_gen(),
-                    &source_slots,
-                );
+            if let (None, Some((gen, slots)), true) =
+                (&manifest, &source, level != AwaitLevel::Accepted)
+            {
+                self.erasure_gate
+                    .block_slots(self.tenant, self.col, *gen, slots);
             }
-            let affected_slots = match level {
-                AwaitLevel::Purged => records.keys.len(),
-                AwaitLevel::Accepted | AwaitLevel::Gated => {
-                    manifest.as_ref().map_or(0, |m| m.chunk_slots.len())
-                }
+            let affected_slots = if purge {
+                records.keys.len()
+            } else {
+                manifest.as_ref().map_or(0, |m| m.chunk_slots.len())
             };
-            marks.extend(records.marks);
-            if level == AwaitLevel::Purged {
-                record_keys.extend(records.keys);
-                manifest_keys.push(manifest_key(self.tenant, self.col, &doc_key));
-                to_mark.push(items.len());
-            }
             let stage = match level {
                 AwaitLevel::Accepted => EraseStage::Retired,
                 AwaitLevel::Gated => EraseStage::Gated,
                 AwaitLevel::Purged => EraseStage::Purged,
             };
+            if purge {
+                marks.extend(std::mem::take(&mut records.marks));
+                to_purge.push((doc_key.clone(), records));
+                purged_items.push(items.len());
+            }
             items.push(BatchEraseItem {
                 doc_key,
                 outcome: Ok(EraseOutcome {
                     stage,
                     affected_slots,
+                    exceptions: Vec::new(),
+                    derived_kept: 0,
                 }),
             });
         }
 
-        if !to_mark.is_empty() {
-            let target_key = match items.as_slice() {
-                [only] => hex_key(&only.doc_key),
-                _ => format!("batch:{}", items.len()),
-            };
-            self.purge_keys(target_key, record_keys, manifest_keys)
-                .await?;
-            for index in to_mark {
-                if let Some(item) = items.get_mut(index) {
-                    // Fehler werden gemeldet; ein erneutes `erase` ist gefahrlos.
-                    if let Err(e) = self
-                        .storage
-                        .mark_source_purged(self.tenant, self.col, &item.doc_key)
-                        .await
-                    {
-                        item.outcome = Err(e);
-                    }
+        if !to_purge.is_empty() {
+            if control {
+                marks = self.confirm_marks(marks).await?;
+            }
+            let exceptions = self.purge_documents(to_purge, options, false).await?;
+            for index in purged_items {
+                if let Some(Ok(outcome)) = items.get_mut(index).map(|i| &mut i.outcome) {
+                    outcome.exceptions.clone_from(&exceptions);
                 }
             }
         }
         Ok((items, marks))
     }
 
+    async fn confirm_marks(&self, mut marks: ErasureMarks) -> Result<ErasureMarks> {
+        let root = self.storage.data_path().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            marks.confirm_on_disk(&root)?;
+            Ok(marks)
+        })
+        .await
+        .map_err(|e| ContextraError::Internal(format!("Markenprüfung: {e}").into()))?
+    }
+
+    /// Entfernt Marken, die auch in noch gespeicherten Datensätzen dieser Collection stehen
+    /// (geteilte Texte). Liefert deren Zahl.
+    ///
+    /// # Fehler
+    /// Store-Fehler beim Lesen.
+    pub async fn exclude_stored_texts(&self, marks: &mut ErasureMarks) -> Result<usize> {
+        self.ensure_open()?;
+        let mut shared = 0usize;
+        for gen in 0..=self.current_gen().0 {
+            self.scan_generation(GenerationId(gen), |_, _, record| {
+                shared = shared.saturating_add(marks.exclude_record(&record));
+            })
+            .await?;
+        }
+        Ok(shared)
+    }
+
     /// Retired die lebenden Dokumente in begrenzten atomaren Commits und liefert je Dokument
-    /// das Manifest, das dabei entfernt wurde (`None`: es gab keines).
-    async fn retire_documents(
+    /// das Manifest, das dabei entfernt wurde (`None`: es gab keines). Bei `Purged` steht im
+    /// selben Commit die Absicht, sodass ein Absturz vor dem Journal-Auftrag nichts verliert.
+    pub(super) async fn retire_documents(
         &self,
         docs: &[DocKey],
         level: AwaitLevel,
+        options: &EraseOptions,
     ) -> Result<Vec<Option<DocumentManifest>>> {
-        let mut manifests = Vec::with_capacity(docs.len());
-        let mut ops = Vec::new();
-        let mut slots = Vec::new();
+        let intent = if level == AwaitLevel::Purged {
+            Some(encode_intent(options, &self.name)?)
+        } else {
+            None
+        };
+        let mut out = Vec::with_capacity(docs.len());
+        let mut rest = docs;
+        while !rest.is_empty() {
+            let mut attempt = 1;
+            let done = loop {
+                match self.retire_group(rest, level, intent.as_ref()).await {
+                    // Unter den exklusiven Sperren kann nur ein Generationswechsel
+                    // dazwischenkommen: mit dem neuen Manifest wiederholen.
+                    Err(ContextraError::Conflict(_)) if attempt < super::MAX_ANY_ATTEMPTS => {
+                        attempt += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    }
+                    other => break other?,
+                }
+            };
+            rest = rest.get(done.len()..).unwrap_or_default();
+            out.extend(done);
+        }
+        Ok(out)
+    }
+
+    /// Ein Retire-Commit für den Anfang von `docs`; liefert je erfasstem Dokument das Manifest.
+    async fn retire_group(
+        &self,
+        docs: &[DocKey],
+        level: AwaitLevel,
+        intent: Option<&Bytes>,
+    ) -> Result<Vec<Option<DocumentManifest>>> {
+        let mut manifests = Vec::new();
+        let mut ops: Vec<StagedOp> = Vec::new();
+        let mut slots: BTreeMap<GenerationId, Vec<ChunkSlot>> = BTreeMap::new();
         for doc_key in docs {
             let manifest = self.read_existing_manifest_under_pin(doc_key).await?;
+            let mut doc_ops = Vec::new();
             if let Some(manifest) = &manifest {
                 let live = self.without_retired(manifest.clone());
-                let CommitRequest::SubmitBatch { ops: doc_ops } = prepare_delete(
-                    self.tenant,
-                    self.col,
-                    self.current_gen(),
-                    doc_key.clone(),
-                    &live,
-                ) else {
+                // Generation des Manifests, nicht die aktuelle: Slots gelten nur dort.
+                let CommitRequest::SubmitBatch { ops } =
+                    prepare_delete(self.tenant, self.col, manifest.gen, doc_key.clone(), &live)
+                else {
                     return Err(ContextraError::Internal(
                         "prepare_delete lieferte unerwarteten CommitRequest".into(),
                     ));
                 };
-                if !ops.is_empty()
-                    && ops.len().saturating_add(doc_ops.len()) > RETIRE_OPS_PER_COMMIT
-                {
-                    self.commit_retire_group(&mut ops, &mut slots, level)
-                        .await?;
+                doc_ops = ops;
+            }
+            if let Some(value) = intent {
+                let known = manifest.is_some()
+                    || self
+                        .storage
+                        .source_record(self.tenant, self.col, doc_key)
+                        .await?
+                        .is_some_and(|s| !s.slots.is_empty());
+                if known {
+                    doc_ops.push(StagedOp::KvPut {
+                        key: intent_key(self.tenant, self.col, doc_key),
+                        value: value.clone(),
+                    });
                 }
-                ops.extend(doc_ops);
-                slots.extend_from_slice(&manifest.chunk_slots);
+            }
+            if !ops.is_empty() && ops.len().saturating_add(doc_ops.len()) > RETIRE_OPS_PER_COMMIT {
+                break;
+            }
+            ops.extend(doc_ops);
+            if let Some(manifest) = &manifest {
+                slots
+                    .entry(manifest.gen)
+                    .or_default()
+                    .extend_from_slice(&manifest.chunk_slots);
             }
             manifests.push(manifest);
         }
         if !ops.is_empty() {
-            self.commit_retire_group(&mut ops, &mut slots, level)
+            self.commit_erase_retire(CommitRequest::SubmitBatch { ops }, &slots, 0, level)
                 .await?;
         }
         Ok(manifests)
     }
 
-    async fn commit_retire_group(
-        &self,
-        ops: &mut Vec<StagedOp>,
-        slots: &mut Vec<ChunkSlot>,
-        level: AwaitLevel,
-    ) -> Result<()> {
-        let request = CommitRequest::SubmitBatch {
-            ops: std::mem::take(ops),
-        };
-        self.commit_erase_retire(request, slots, 0, level).await?;
-        slots.clear();
-        Ok(())
-    }
-
-    /// Ergänzt die Schlüssel aller Slots des Quellendatensatzes und liefert diese Slots.
+    /// Ergänzt die Schlüssel aller Slots des Quellendatensatzes und liefert Generation und Slots.
     async fn add_source_slots(
         &self,
         doc_key: &DocKey,
         keys: &mut BTreeSet<Bytes>,
-    ) -> Result<Vec<ChunkSlot>> {
+    ) -> Result<Option<(GenerationId, Vec<ChunkSlot>)>> {
         let Some(source) = self
             .storage
             .source_record(self.tenant, self.col, doc_key)
             .await?
         else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         keys.extend(source.slots.iter().map(|&slot| {
             Bytes::copy_from_slice(&record_key(self.tenant, self.col, source.gen, slot))
         }));
-        Ok(source.slots)
+        Ok(Some((source.gen, source.slots)))
+    }
+
+    /// Entfernbare Datensätze der aktuellen Generation: ohne lebendes Manifest alle Slots der
+    /// Quelle, sonst nur die nicht mehr zum Manifest gehörenden (überschriebene Fassungen).
+    pub(super) async fn retired_records(&self, doc_key: &DocKey) -> Result<DocRecords> {
+        let mut keep = BTreeSet::new();
+        if let Some(manifest) = self.read_existing_manifest_under_pin(doc_key).await? {
+            keep.extend(manifest.chunk_slots.iter().map(|&slot| {
+                Bytes::copy_from_slice(&record_key(self.tenant, self.col, manifest.gen, slot))
+            }));
+        }
+        let mut records = self.current_records_except(doc_key, &keep).await?;
+        self.add_source_slots(doc_key, &mut records.keys).await?;
+        records.keys.retain(|key| !keep.contains(key));
+        Ok(records)
+    }
+
+    /// Entfernt die übergebenen Datensätze physisch: der gemeinsame letzte Schritt aller
+    /// Löschwege. Dokumente ohne lebendes Manifest verlieren auch ihre Manifest-Spur und
+    /// erhalten einen Löschbeleg. Der Aufrufer hält Dokumentsperren und `erasure.run`.
+    pub(super) async fn purge_documents(
+        &self,
+        docs: Vec<(DocKey, DocRecords)>,
+        options: &EraseOptions,
+        resumed: bool,
+    ) -> Result<Vec<ErasureException>> {
+        let target_key = match docs.as_slice() {
+            [(only, _)] => hex_key(only),
+            many => format!("batch:{}", many.len()),
+        };
+        let mut record_keys = BTreeSet::new();
+        // Zuletzt im Plan: Teilt sich der Auftrag, steht die Absicht bis zum Schluss.
+        let mut exact_keys = Vec::new();
+        for (doc_key, records) in docs {
+            record_keys.extend(records.keys);
+            if self
+                .read_existing_manifest_under_pin(&doc_key)
+                .await?
+                .is_none()
+            {
+                exact_keys.push(manifest_key(self.tenant, self.col, &doc_key));
+            }
+            exact_keys.push(intent_key(self.tenant, self.col, &doc_key));
+        }
+        self.purge_keys(target_key, record_keys, exact_keys, options, resumed)
+            .await
     }
 
     /// Entfernt alle retirten Datensätze physisch: weich gelöschte Dokumente samt ihren
@@ -501,53 +955,62 @@ impl CollectionHandle {
     /// Löschauftrag.
     pub async fn purge_retired_with_marks(&self) -> Result<(EraseOutcome, ErasureMarks)> {
         self.ensure_open()?;
+        let result = self.purge_retired_inner().await;
+        if result.is_err() {
+            self.erasure.wake.notify_one();
+        }
+        result
+    }
+
+    async fn purge_retired_inner(&self) -> Result<(EraseOutcome, ErasureMarks)> {
         let mut documents = self.retired_current_records().await?;
         for (doc_key, recs) in self.older_generations(None).await? {
             documents.entry(doc_key).or_default().absorb(recs);
         }
 
+        let options = EraseOptions {
+            reason: ErasureReason::OperatorAction,
+            ..EraseOptions::default()
+        };
         let mut marks = ErasureMarks::default();
+        for recs in documents.values_mut() {
+            marks.extend(std::mem::take(&mut recs.marks));
+        }
+        if !documents.is_empty() {
+            marks = self.confirm_marks(marks).await?;
+        }
         let mut outcome = EraseOutcome {
             stage: EraseStage::Purged,
             affected_slots: 0,
+            exceptions: Vec::new(),
+            derived_kept: 0,
         };
         let mut documents = documents.into_iter().peekable();
         while documents.peek().is_some() {
-            let chunk: Vec<(DocKey, DocRecords)> =
+            let mut chunk: Vec<(DocKey, DocRecords)> =
                 documents.by_ref().take(MAX_ERASE_BATCH_DOCS).collect();
             // Exklusive Guards, danach erst die Manifeste lesen (`B-706`).
             let _docs = self
                 .doc_locks
                 .purge_many(self.tenant, self.col, chunk.iter().map(|(k, _)| k))
                 .await;
-            let mut record_keys = BTreeSet::new();
-            let mut manifest_keys = Vec::new();
-            let mut gone = Vec::new();
-            for (doc_key, mut recs) in chunk {
-                let has_manifest = self
-                    .read_existing_manifest_under_pin(&doc_key)
-                    .await?
-                    .is_some();
-                if !has_manifest {
-                    // Das Dokument kann nach dem Scan gelöscht worden sein: seine aktuellen
-                    // Datensätze gehören dazu.
-                    let known = recs.keys.clone();
-                    recs.absorb(self.current_records_except(&doc_key, &known).await?);
-                    manifest_keys.push(manifest_key(self.tenant, self.col, &doc_key));
-                    gone.push(doc_key);
-                }
+            let _run = self.erasure.run.lock().await;
+            for (doc_key, recs) in &mut chunk {
+                // Das Dokument kann nach dem Scan gelöscht oder überschrieben worden sein.
+                recs.absorb(self.retired_records(doc_key).await?);
                 outcome.affected_slots = outcome.affected_slots.saturating_add(recs.keys.len());
-                marks.extend(recs.marks);
-                record_keys.extend(recs.keys);
             }
-            self.purge_keys("retired".to_string(), record_keys, manifest_keys)
-                .await?;
-            for doc_key in gone {
-                self.storage
-                    .mark_source_purged(self.tenant, self.col, &doc_key)
-                    .await?;
+            for exception in self.purge_documents(chunk, &options, false).await? {
+                if !outcome.exceptions.contains(&exception) {
+                    outcome.exceptions.push(exception);
+                }
             }
         }
+        // Abgelöste Generationen sind jetzt leer; der Index wird beim nächsten Bedarf neu gebaut.
+        self.erasure
+            .old_generations
+            .lock()
+            .remove(&(self.tenant, self.col));
         Ok((outcome, marks))
     }
 
@@ -592,7 +1055,7 @@ impl CollectionHandle {
                 continue;
             };
             self.count_read();
-            out.add(key, &ChunkRecord::decode(&raw)?.text);
+            out.add(key, &ChunkRecord::decode(&raw)?);
         }
         Ok(out)
     }
@@ -606,9 +1069,9 @@ impl CollectionHandle {
         self.scan_generation(gen, |key, slot, record| {
             let retired = view.as_ref().is_some_and(|v| v.vis.is_retired(slot));
             if retired {
-                out.entry(record.doc_key)
+                out.entry(record.doc_key.clone())
                     .or_default()
-                    .add(key, &record.text);
+                    .add(key, &record);
             }
         })
         .await?;
@@ -616,24 +1079,76 @@ impl CollectionHandle {
     }
 
     /// Datensätze aller Generationen vor der aktuellen (`B-703`). Nach einer Verdichtung kennt
-    /// der Katalog deren Slots nicht mehr; sie werden deshalb immer durchsucht. `None` heißt:
-    /// alle Dokumente.
+    /// der Katalog deren Slots nicht mehr. `None` heißt: alle Dokumente, dann als Scan; einzelne
+    /// Dokumente findet der Index, ohne die Historie erneut zu lesen.
     pub(super) async fn older_generations(
         &self,
         want: Option<&BTreeSet<DocKey>>,
     ) -> Result<BTreeMap<DocKey, DocRecords>> {
         let mut out: BTreeMap<DocKey, DocRecords> = BTreeMap::new();
-        for gen in 0..self.current_gen().0 {
-            self.scan_generation(GenerationId(gen), |key, _slot, record| {
-                if want.is_none_or(|w| w.contains(&record.doc_key)) {
-                    out.entry(record.doc_key)
-                        .or_default()
-                        .add(key, &record.text);
+        let Some(want) = want else {
+            for gen in 0..self.current_gen().0 {
+                self.scan_generation(GenerationId(gen), |key, _slot, record| {
+                    let doc_key = record.doc_key.clone();
+                    out.entry(doc_key).or_default().add(key, &record);
+                })
+                .await?;
+            }
+            return Ok(out);
+        };
+        let index = self.old_generation_index().await?;
+        for doc_key in want {
+            for (gen, slot) in index.candidates(doc_key) {
+                let key = Bytes::copy_from_slice(&record_key(
+                    self.tenant,
+                    self.col,
+                    GenerationId(gen),
+                    ChunkSlot(slot),
+                ));
+                let Some(raw) = self.storage.get_tracked(TxId::new(0), &key).await? else {
+                    continue;
+                };
+                self.count_read();
+                let record = ChunkRecord::decode(&raw)?;
+                if record.doc_key == *doc_key {
+                    out.entry(doc_key.clone()).or_default().add(key, &record);
                 }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Index der abgelösten Generationen; liest nur Generationen, die er noch nicht kennt.
+    async fn old_generation_index(&self) -> Result<Arc<OldGenerations>> {
+        let id = (self.tenant, self.col);
+        let current = self.current_gen().0;
+        let known = self
+            .erasure
+            .old_generations
+            .lock()
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        if known.upto >= current {
+            return Ok(known);
+        }
+        let mut entries = known.entries.clone();
+        for gen in known.upto..current {
+            self.scan_generation(GenerationId(gen), |_, slot, record| {
+                entries.push((OldGenerations::hash(&record.doc_key), gen, slot.0));
             })
             .await?;
         }
-        Ok(out)
+        entries.sort_unstable();
+        let index = Arc::new(OldGenerations {
+            upto: current,
+            entries,
+        });
+        self.erasure
+            .old_generations
+            .lock()
+            .insert(id, Arc::clone(&index));
+        Ok(index)
     }
 
     /// Liest die Datensätze einer Generation in Seiten zu [`SCAN_PAGE`] mit Cursor.
@@ -680,37 +1195,66 @@ impl CollectionHandle {
     #[cfg(not(test))]
     fn count_read(&self) {}
 
-    /// Führt den Löschkern für die Datensatz- und Manifestschlüssel aus. `target_key` benennt
-    /// das Ziel im Journal (Dokumentschlüssel oder Stapel).
+    /// Nimmt einen Auftrag je Schlüsselmenge an und führt ihn bis zum Löschbeleg. `target_key`
+    /// benennt das Ziel im Journal (Dokumentschlüssel oder Stapel).
     async fn purge_keys(
         &self,
         target_key: String,
         record_keys: BTreeSet<Bytes>,
-        manifest_keys: Vec<Bytes>,
-    ) -> Result<()> {
+        exact_keys: Vec<Bytes>,
+        options: &EraseOptions,
+        resumed: bool,
+    ) -> Result<Vec<ErasureException>> {
         // Der Löschpfad darf nicht von der Bereinigungsschwelle des Normalbetriebs abhängen.
         if let Some(view) = self.applier.view(self.tenant, self.col) {
             view.purge_text_now();
         }
-        let patterns = kernel::scope_patterns(&record_keys, manifest_keys);
-        for job in kernel::split_patterns(patterns) {
-            let target = PortEraseTarget::Document {
-                tenant: self.tenant,
-                collection: self.name.as_str().to_string(),
-                key: target_key.clone(),
-            };
+        let mut exceptions = Vec::new();
+        let patterns = kernel::scope_patterns(&record_keys, exact_keys);
+        for patterns in kernel::split_patterns(patterns) {
             // Code-Beweis (`INV-CUTOVER-1`, B-R2-1): `pin` liefert hier ausschließlich
             // `pin.seq_no()` als eindeutige Eingabe für `erasure_id` und wird sofort gedroppt.
             // An dieser Stelle werden weder Generation noch View noch Datensätze unter `pin` gelesen.
             let pin = self.storage.pin_current();
-            let id = kernel::erasure_id(self.tenant, pin.seq_no(), &job);
+            let id = kernel::erasure_id(self.tenant, pin.seq_no(), &patterns);
             drop(pin);
+            let job = || kernel::NewJob {
+                id,
+                target: PortEraseTarget::Document {
+                    tenant: self.tenant,
+                    collection: self.name.as_str().to_string(),
+                    key: target_key.clone(),
+                },
+                patterns: patterns.clone(),
+                options,
+            };
             #[cfg(test)]
             self.purge_jobs
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            kernel::purge_job(&self.storage, id, self.tenant, target, job).await?;
+            match kernel::accept_job(&self.storage, job()).await {
+                Err(ErasureError::Busy { .. }) => {
+                    // Alle Plätze belegt: erst Altaufträge beenden, dann einmal neu versuchen.
+                    self.drive_open_jobs(None).await?;
+                    kernel::accept_job(&self.storage, job()).await?;
+                }
+                other => other?,
+            }
+            for exception in kernel::drive_job(&self.storage, id, &self.erasure).await? {
+                if !exceptions.contains(&exception) {
+                    exceptions.push(exception);
+                }
+            }
+            self.finish_completed((!resumed).then_some(id)).await?;
         }
-        Ok(())
+        Ok(exceptions)
+    }
+}
+
+/// Derselbe Fehler für ein weiteres Dokument im selben Auftrag (`ContextraError` ist nicht
+/// `Clone`). Die Klasse bleibt „Ausgang offen“, der Grund steht im Text.
+fn repeat_error(e: &ContextraError) -> ContextraError {
+    ContextraError::DurabilityOutcomeUnknown {
+        reason: e.to_string().into(),
     }
 }
 

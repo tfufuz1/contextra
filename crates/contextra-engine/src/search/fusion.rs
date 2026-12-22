@@ -8,6 +8,8 @@
 
 use contextra_types::ChunkSlot;
 
+// TODO(DR2-20, F-10, B-715): 1.1-Anker `FusionMode::{WeightedRrf, ConvexCombination}`
+// (`#[non_exhaustive]`) ergänzen; `ConvexCombination` liefert in 1.0 `CapabilityUnsupported`.
 /// Zentrale RRF-Konstante (`SPEC §8.3`).
 pub const RRF_K: f64 = 60.0;
 
