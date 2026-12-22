@@ -70,7 +70,7 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-33` | P4 | Tier-2-CI (`D-195`): Windows-CI scharf schalten (`continue-on-error` entfernen), danach macOS. `E2E-0`…`E2E-3` auch dort. Pflicht erst bei erstem Windows-Piloten oder 1.2. | — | `R-11`, `D-195` | Ungeprüft |
+| `B-33` | P4 | Tier-2-CI (`D-195`): macOS/Windows laufen seit dem Wechsel auf ein privates Repository nur per `gh workflow run ci.yml` (Minutenkontingent), Fuzzing/Sanitizer wöchentlich. Vor jeder Freigabe manuell starten. Windows-CI scharf schalten (`continue-on-error` entfernen), danach macOS. `E2E-0`…`E2E-3` auch dort. Pflicht erst bei erstem Windows-Piloten oder 1.2. | — | `R-11`, `D-195` | Ungeprüft |
 | `B-48` | P3 | Neues Crate `contextra-ffi` (C-ABI), Header-Gate, C-Beispiel (`ctx_open`, `ctx_create_collection`, `ctx_try_observe`, `ctx_flush`, `ctx_search`, `ctx_recall`, `ctx_erase_source`, `ctx_prepare_shutdown`, `ctx_close`). Im selben Commit: `Cargo.toml`, `capabilities.toml`, `UNSAFE_ISLANDS` in `tests/arch`, SPEC R-2, Workspace-Karte, eigene `BACKLOG.md` mit Bereich `B-1200`…`B-1249`. | `B-45f`, `B-46`, `B-47e` | `D-190` | Soll |
 | `B-38` | P4 | `tools/cc/gate.sh` über `tools/cc/iso.sh` leiten, sobald der Speicherbedarf der Workspace-Läufe gemessen ist. | — | `D-194` | Soll |
 
