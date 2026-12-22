@@ -153,3 +153,30 @@ fn test_rfc_4231_hmac_sha256_case_2() {
         "HMAC-SHA256 RFC 4231 Case 2 mismatch!"
     );
 }
+
+/// RFC 9106 Abschnitt 5.3 (Argon2id mit Geheimnis und Zusatzdaten) gegen die eingesetzte
+/// Bibliothek; unsere Ableitung selbst prüft `argon2id_stimmt_mit_openssl_ueberein`.
+#[test]
+fn test_rfc_9106_argon2id() {
+    let params = argon2::ParamsBuilder::new()
+        .m_cost(32)
+        .t_cost(3)
+        .p_cost(4)
+        .data(argon2::AssociatedData::new(&[0x04; 12]).expect("AD"))
+        .build()
+        .expect("Parameter");
+    let ctx = argon2::Argon2::new_with_secret(
+        &[0x03; 8],
+        argon2::Algorithm::Argon2id,
+        argon2::Version::V0x13,
+        params,
+    )
+    .expect("Argon2id");
+    let mut out = [0u8; 32];
+    ctx.hash_password_into(&[0x01; 32], &[0x02; 16], &mut out)
+        .expect("Ableitung");
+    assert_eq!(
+        hex_encode(&out),
+        "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+    );
+}

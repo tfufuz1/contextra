@@ -73,11 +73,12 @@ impl KdfParams {
     const T_COST_RANGE: std::ops::RangeInclusive<u32> = 1..=16;
     const P_COST_RANGE: std::ops::RangeInclusive<u32> = 1..=8;
 
-    /// Standard für neue Stores: 64 MiB, 3 Durchläufe, 1 Lane.
+    /// Standard für neue Stores: 64 MiB, 3 Durchläufe, 4 Lanes (SPEC §9.1). Bestehende
+    /// `keys.hdr` öffnen mit den dort gespeicherten Werten.
     pub const DEFAULT: Self = Self {
         m_kib: 64 * 1024,
         t_cost: 3,
-        p_cost: 1,
+        p_cost: 4,
     };
 
     /// Prüft die Kosten gegen feste Grenzen (8 MiB…1 GiB, t 1…16, p 1…8).
@@ -869,6 +870,58 @@ mod au_s01_tests {
         let c = KeyManager::try_new_argon2id("pw2", &salt, &FAST)?;
         assert_ne!(*a.key, *c.key);
         assert!(KeyManager::try_new_argon2id("pw", &[1u8; 8], &FAST).is_err());
+        Ok(())
+    }
+
+    /// Referenzwerte aus OpenSSL 3.5 (`openssl kdf ... ARGON2ID`), also unabhängig vom
+    /// Argon2-Crate: prüft, dass Algorithmus, Version und alle drei Kosten ankommen.
+    #[test]
+    fn argon2id_stimmt_mit_openssl_ueberein() -> Result<()> {
+        let faelle = [
+            (
+                64 * 1024,
+                3,
+                "e9e6f7e42d1f4d58ddefab3da9fb3238b752a79e1f11d41ca85d2ca5fc6daf92",
+            ),
+            (
+                8 * 1024,
+                1,
+                "651e15b90574681caaec81e532add0f418971d0ecf6a1c4685ee35b7e8b2f909",
+            ),
+        ];
+        for (m_kib, t_cost, soll) in faelle {
+            let params = KdfParams {
+                m_kib,
+                t_cost,
+                p_cost: 4,
+            };
+            let key = derive_argon2id_key("passwort-referenz", b"salz-0123456789ab", &params)?;
+            let ist: String = key.iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(ist, soll, "m={m_kib} t={t_cost}");
+        }
+        Ok(())
+    }
+
+    /// RFC 8452 Anhang C.2 (Klartext 8 Byte, AAD 1 Byte) durch die Wege des `KeyManager`.
+    #[test]
+    fn rfc_8452_vektor_durch_den_key_manager() -> Result<()> {
+        let mut key = Zeroizing::new([0u8; 32]);
+        if let Some(b) = key.first_mut() {
+            *b = 1;
+        }
+        let km = KeyManager::from_key(key)?;
+        let nonce = [3u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let klar = [2u8, 0, 0, 0, 0, 0, 0, 0];
+        let soll: [u8; 24] = [
+            0x1d, 0xe2, 0x29, 0x67, 0x23, 0x7a, 0x81, 0x32, 0x91, 0x21, 0x3f, 0x26, 0x7e, 0x3b,
+            0x45, 0x2f, 0x02, 0xd0, 0x1a, 0xe3, 0x3e, 0x4e, 0xc8, 0x54,
+        ];
+        let (ct, tag) = km.encrypt_with_nonce_and_aad(&nonce, &[1], &klar)?;
+        assert_eq!([ct.as_slice(), &tag].concat(), soll);
+        assert_eq!(
+            km.decrypt_with_nonce_and_aad(&nonce, &[1], &ct, &tag)?,
+            klar
+        );
         Ok(())
     }
 }

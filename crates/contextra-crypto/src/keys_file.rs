@@ -5,6 +5,7 @@
 //! `crc32` deckt alle vorherigen 90 Byte. Geschrieben wird nur über `Vfs::write_atomic_private` (0600, `D-123`).
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use aes_gcm_siv::aead::{Aead, KeyInit, Payload};
 use aes_gcm_siv::{Aes256GcmSiv, Nonce};
@@ -26,6 +27,11 @@ const WRAPPED_LEN: usize = 48;
 const AAD_LEN: usize = 14 + SALT_LEN;
 const BODY_LEN: usize = AAD_LEN + NONCE_LEN + WRAPPED_LEN;
 const FILE_LEN: usize = BODY_LEN + 4;
+
+/// Serialisiert Passphrasenwechsel: Lesen und Ersetzen von `keys.hdr` bilden sonst keine Einheit,
+/// und zwei Wechsel mit derselben alten Passphrase meldeten beide Erfolg. Prozessübergreifend
+/// schützt die Verzeichnissperre des Stores.
+static WECHSEL: Mutex<()> = Mutex::new(());
 
 /// Gleiche Meldung für jeden Entsperrfehler: kein Hinweis, ob Passphrase oder Daten falsch sind.
 fn unlock_failed() -> CryptoError {
@@ -125,8 +131,13 @@ fn unwrap_dek(kek: &[u8; 32], aad: &[u8], p: &Parsed) -> Result<Zeroizing<[u8; 3
             )
             .map_err(|_| unlock_failed())?,
     );
-    let dek: [u8; 32] = plain.as_slice().try_into().map_err(|_| unlock_failed())?;
-    Ok(Zeroizing::new(dek))
+    if plain.len() != 32 {
+        return Err(unlock_failed());
+    }
+    // Direkt in den Schutzpuffer kopieren: ein Zwischenarray bliebe ungenullt auf dem Stack.
+    let mut dek = Zeroizing::new([0u8; 32]);
+    dek.copy_from_slice(&plain);
+    Ok(dek)
 }
 
 fn read_parsed(vfs: &dyn Vfs, path: &Path) -> Result<(Vec<u8>, Parsed)> {
@@ -214,6 +225,7 @@ impl KeyManager {
         new: SecretString,
     ) -> Result<()> {
         let path = dir.join(KEYS_FILE);
+        let _wechsel = WECHSEL.lock().unwrap_or_else(PoisonError::into_inner);
         let (bytes, parsed) = read_parsed(vfs, &path)?;
         let dek = unwrap_with_passphrase(&bytes, &parsed, old)?;
         let file = seal_file(&dek, &new, &parsed.params)?;

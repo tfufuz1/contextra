@@ -148,3 +148,85 @@ fn absturz_beim_passphrasenwechsel_laesst_alt_oder_neu_offen() {
     .expect("Crash-Schleife");
     assert!(report.runs > 0);
 }
+
+/// Zwei gleichzeitige Wechsel mit derselben alten Passphrase: höchstens einer darf Erfolg melden,
+/// und dessen neue Passphrase muss öffnen.
+#[test]
+fn gleichzeitige_wechsel_melden_nur_einen_erfolg() {
+    const LANGSAM: KdfParams = KdfParams {
+        m_kib: 8 * 1024,
+        t_cost: 4,
+        p_cost: 1,
+    };
+    let vfs = CrashVfs::new(CrashSeed(7));
+    bereite_vor(&vfs).expect("Verzeichnis");
+    KeyManager::create(&vfs, dir(), &pw("alt"), &LANGSAM).expect("create");
+    let start = std::sync::Barrier::new(2);
+    let erfolg: Vec<bool> = std::thread::scope(|s| {
+        let laeufe: Vec<_> = ["neu-a", "neu-b"]
+            .into_iter()
+            .map(|neu| {
+                let (vfs, start) = (&vfs, &start);
+                s.spawn(move || {
+                    start.wait();
+                    KeyManager::change_passphrase(vfs, dir(), &pw("alt"), pw(neu)).is_ok()
+                })
+            })
+            .collect();
+        laeufe
+            .into_iter()
+            .map(|l| l.join().expect("Thread"))
+            .collect()
+    });
+    assert_eq!(erfolg.iter().filter(|ok| **ok).count(), 1, "{erfolg:?}");
+    for (neu, ok) in ["neu-a", "neu-b"].into_iter().zip(erfolg) {
+        assert_eq!(
+            KeyManager::unlock(&vfs, dir(), &pw(neu)).is_ok(),
+            ok,
+            "{neu}"
+        );
+    }
+}
+
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("Hex"))
+        .collect()
+}
+
+/// `keys.hdr` und Chiffrat, erzeugt mit dem Stand `6dcb1f4a2` (`DEFAULT` noch `p = 1`):
+/// Bestände öffnen mit ihren gespeicherten Kosten, auch nach einem Passphrasenwechsel.
+#[test]
+fn bestand_mit_p1_oeffnet_weiter() {
+    let kopf = hex("434b4831010000010003000000018187ef3b9fbc668ad50ea16b2565c80ce375010cd99d0f0b11164c539535c7e10acc75b28d19d9168c2ee834e0de9085bf4d9ed65cb79031307843bd31fa4130ab454ab23600e3e0eacf8aa2411f3e03");
+    let chiffrat =
+        hex("ac20a17246169e14de9332b6f422d3f0d8e2675d447ac032fdbcb5a1dc2b7d43f5d8225f90d61b4644");
+    let nonce: [u8; 12] = hex("8ad959a17fd6fe3587cbbab5").try_into().expect("Nonce");
+    let vfs = CrashVfs::new(CrashSeed(8));
+    bereite_vor(&vfs).expect("Verzeichnis");
+    let pfad = dir().join("keys.hdr");
+    vfs.write_atomic_private(&pfad, &kopf).expect("Bestand");
+    let pruefe = |passphrase: &str| {
+        let km = KeyManager::unlock(&vfs, dir(), &pw(passphrase)).expect("öffnet");
+        assert_eq!(
+            km.decrypt_auto_nonce(&chiffrat, &nonce).expect("Daten"),
+            b"daten aus dem alten stand"
+        );
+    };
+    pruefe("alter-bestand");
+    KeyManager::change_passphrase(&vfs, dir(), &pw("alter-bestand"), pw("neu")).expect("Wechsel");
+    pruefe("neu");
+    let neu = vfs.read(&pfad).expect("lesen");
+    assert_eq!(neu.get(5..14), kopf.get(5..14), "Kosten bleiben erhalten");
+}
+
+#[test]
+fn neuer_store_traegt_die_kosten_aus_spec_9_1() {
+    let vfs = CrashVfs::new(CrashSeed(9));
+    bereite_vor(&vfs).expect("Verzeichnis");
+    KeyManager::create(&vfs, dir(), &pw("p"), &KdfParams::DEFAULT).expect("create");
+    let kopf = vfs.read(&dir().join("keys.hdr")).expect("lesen");
+    // m = 65 536 KiB, t = 3, p = 4 (little-endian, ab Byte 5).
+    assert_eq!(kopf.get(5..14), Some(&[0, 0, 1, 0, 3, 0, 0, 0, 4][..]));
+}
