@@ -140,6 +140,8 @@ async fn test_compaction_candidate_selection_follows_chronological_order() {
     let bc = create_block_cache(1);
     let config = CompactionConfig {
         min_sstables_per_tier: 2,
+        // Die Größe ist hier nicht Gegenstand: Beide Tabellen sollen in eine Stufe fallen.
+        size_ratio: f64::MAX,
         ..CompactionConfig::default()
     };
     let engine = CompactionEngine::new(
@@ -848,15 +850,7 @@ async fn test_compaction_swap_restores_shadowing_order_without_restart() {
     )
     .await;
 
-    // SSTable C (non-input, intermediate seq, larger size so it is in a separate size tier): key "k1" -> "v_inter", seq 15
-    let padding_keys_c: Vec<String> = (0..100).map(|i| format!("pad_c_{:03}", i)).collect();
-    let mut entries_c = vec![(b"k1".as_ref(), b"v_inter".as_ref(), 15u64)];
-    for k in &padding_keys_c {
-        entries_c.push((k.as_bytes(), b"padding_value_large_file".as_ref(), 15u64));
-    }
-    let sst_c = create_test_sstable(tmp.path(), "sst_c.sst", &entries_c, Arc::clone(&bc)).await;
-
-    // SSTable B (newer candidate): key "k1" -> "v_new", seq 20
+    // SSTable B: key "k1" -> "v_new", seq 20
     let sst_b = create_test_sstable(
         tmp.path(),
         "sst_b.sst",
@@ -865,13 +859,20 @@ async fn test_compaction_swap_restores_shadowing_order_without_restart() {
     )
     .await;
 
-    // sstables list initially sorted by max_seq: [A (seq 10), C (seq 15), B (seq 20)]
+    // SSTable C (nicht beteiligt, neuer als A und B, eigene Größenstufe): "k1" -> "v_last", seq 30
+    let padding_keys_c: Vec<String> = (0..100).map(|i| format!("pad_c_{:03}", i)).collect();
+    let mut entries_c = vec![(b"k1".as_ref(), b"v_last".as_ref(), 30u64)];
+    for k in &padding_keys_c {
+        entries_c.push((k.as_bytes(), b"padding_value_large_file".as_ref(), 30u64));
+    }
+    let sst_c = create_test_sstable(tmp.path(), "sst_c.sst", &entries_c, Arc::clone(&bc)).await;
+
     let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
         crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
-        vec![Arc::clone(&sst_a), Arc::clone(&sst_c), Arc::clone(&sst_b)],
+        vec![Arc::clone(&sst_a), Arc::clone(&sst_b), Arc::clone(&sst_c)],
     ));
 
-    // Run production maybe_compact directly to trigger candidate selection, merge, and atomic swap
+    // Die Ausgabe von {A, B} muss beim Tausch wieder vor C eingeordnet werden.
     let compacted = engine
         .maybe_compact(&sstables, tmp.path())
         .await
@@ -886,7 +887,7 @@ async fn test_compaction_swap_restores_shadowing_order_without_restart() {
     let mut found_val = None;
     for sst in ssts_read.iter().rev() {
         if let Some((val, seq, tx)) = sst.get(b"k1").await.expect("get") {
-            if seq & !TOMBSTONE_BIT <= 20 && tx <= 20 {
+            if seq & !TOMBSTONE_BIT <= 30 && tx <= 30 {
                 found_val = Some(val);
                 break;
             }
@@ -895,7 +896,7 @@ async fn test_compaction_swap_restores_shadowing_order_without_restart() {
 
     assert_eq!(
             found_val.as_deref(),
-            Some(&b"v_new"[..]),
+            Some(&b"v_last"[..]),
             "Reader must see newer value from merged SSTable rather than stale value from non-input SSTable"
         );
 

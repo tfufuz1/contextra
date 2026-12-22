@@ -826,7 +826,7 @@ async fn test_mvcc_floor_version_retained_for_active_snapshot() {
 
 #[tokio::test]
 #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
-async fn test_chain_linkage_tier_grouping() {
+async fn test_tier_size_ratio_bounds_whole_window() {
     let tmp = TempDir::new().expect("temp dir");
     let registry = Arc::new(SnapshotRegistry::new());
     let bc = create_block_cache(1);
@@ -848,14 +848,9 @@ async fn test_chain_linkage_tier_grouping() {
         None,
     );
 
-    // SSTables with sizes 100, 180, 320
-    // Under single-linkage (against 100):
-    // 180 / 100 = 1.8 <= 2.0 (fits)
-    // 320 / 100 = 3.2 > 2.0 (would NOT fit)
-    // Under chain-linkage (against neighbor 180):
-    // 180 / 100 = 1.8 <= 2.0
-    // 320 / 180 = 1.77 <= 2.0 (FITS in tier under chain-linkage!)
-
+    // Größen 10, 18, 32: Jeder Nachbar liegt unter `size_ratio`, das Fenster als Ganzes nicht.
+    // Die Schranke gilt für das ganze Fenster, sonst verkettete sich eine geometrische Folge zu
+    // einer einzigen Stufe und jede kleine Datei schriebe die großen neu.
     async fn create_padded_sst(
         dir: &std::path::Path,
         name: &str,
@@ -881,15 +876,9 @@ async fn test_chain_linkage_tier_grouping() {
     let sst2 = create_padded_sst(tmp.path(), "sst2.sst", 18, 2, Arc::clone(&bc)).await;
     let sst3 = create_padded_sst(tmp.path(), "sst3.sst", 32, 3, Arc::clone(&bc)).await;
 
-    let candidates = engine
+    assert!(engine
         .select_compaction_candidates(&[sst1, sst2, sst3])
-        .expect("chain linkage should select all 3 SSTables into a single tier");
-
-    assert_eq!(
-        candidates.len(),
-        3,
-        "Chain linkage must group [10, 18, 32] into a tier with size_ratio = 2.0"
-    );
+        .is_none());
 }
 
 #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
