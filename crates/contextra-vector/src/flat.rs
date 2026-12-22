@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use roaring::RoaringBitmap;
 
-use crate::distance::{compute_distance_trusted, try_dot_product_u8, validate_for_metric};
+use crate::distance::{try_dot_product_u8, validate_for_metric};
 use crate::error::{Result, VectorError};
 use crate::stop::{StopFn, StopGate};
 use crate::types::{ChunkSlot, DistanceMetric};
@@ -1084,7 +1084,14 @@ impl FlatIndex {
         for cand in heap.drain() {
             let slot = ChunkSlot(cand.slot);
             if let Some(raw_vec) = self.get_raw_vector(slot) {
-                out.push((slot, compute_distance_trusted(query, raw_vec, self.metric)?));
+                // Kanonisch wie in `search_with_rescore`: Die schnellen `f32`-Kernel summieren je
+                // Befehlssatz anders und lieferten auf AVX2 und Skalar verschiedene Bits.
+                let d = crate::distance::canonical_rescore_distance(query, raw_vec, self.metric)?;
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "API-Rückgabetyp ist f32; die Rundung ist auf allen Plattformen gleich"
+                )]
+                out.push((slot, d as f32));
             }
         }
 
@@ -1099,6 +1106,7 @@ impl FlatIndex {
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod sq8_tests {
     use super::*;
+    use crate::distance::compute_distance_trusted;
 
     /// Die Grobdistanz weicht von der exakten höchstens um die dokumentierte Schranke ab
     /// (`|q·x − q·x̂| ≤ ‖q‖₁ · step/2`), auch bei Offset und großer Norm.

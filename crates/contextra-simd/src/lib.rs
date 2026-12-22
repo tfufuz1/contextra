@@ -38,6 +38,8 @@ pub mod error;
 // Hardwarespezifische Rechenkerne (Scalar, AVX2, AVX-512, NEON).
 pub mod kernels;
 pub mod metric;
+#[cfg(test)]
+mod test_support;
 // Fused Eingangsgrenzen-Validierung (B-252), bewusst getrennt von `kernels/` und `dispatch.rs`.
 pub mod validate;
 

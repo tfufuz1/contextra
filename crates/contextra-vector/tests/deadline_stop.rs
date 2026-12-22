@@ -53,7 +53,11 @@ fn hnsw_bricht_bei_frist_ab_und_liefert_teilergebnis() {
         calls.set(calls.get() + 1);
         calls.get() >= 3
     };
-    let req = SearchRequest::new(&q, 10, &allowed).with_should_stop(&stop);
+    // Die Breite bestimmt, wie viele Kandidaten bewertet werden: Mit dem Standard 64 endet die
+    // Suche hier schon nach zwei Prüfungen von selbst, mit 200 wären es sieben.
+    let req = SearchRequest::new(&q, 10, &allowed)
+        .with_ef(200)
+        .with_should_stop(&stop);
     let mut scratch = SearchScratch::default();
     let mut out = Vec::new();
     reader.search_into(&req, &mut scratch, &mut out).unwrap();

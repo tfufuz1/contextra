@@ -19,7 +19,7 @@
 //!   wird in einer skalaren Nachschleife (`while i < len`) abgearbeitet.
 
 #[cfg(target_arch = "aarch64")]
-use super::scalar::CosineSimilarityPartsF32U8;
+use super::scalar::{add_tail_u8_u8_x4, CosineSimilarityPartsF32U8};
 #[cfg(target_arch = "aarch64")]
 use std::arch::aarch64::*;
 
@@ -654,6 +654,9 @@ pub(crate) unsafe fn batch_dot_u8_i8_x4_neon(
 // ANCHOR[contextra-simd:NEON-EUCLIDEAN-SQ-F32-U8]
 /// Vektorisierte quadrierte euklidische Distanz `f32` vs. SQ8-dequantisierte `u8` (NEON).
 ///
+/// Ohne FMA: Die dequantisierten Werte sind bitgleich zum Skalar. Die Summe über vier Bahnen
+/// (Endbaum `(s₀ + s₁) + (s₂ + s₃)`) ist es nicht und gehört nicht zur Bitgleichheitszusage.
+///
 /// # Safety
 /// CPU muss `neon` unterstützen.
 #[cfg(target_arch = "aarch64")]
@@ -667,50 +670,38 @@ pub(crate) unsafe fn euclidean_distance_sq_f32_u8_neon(
 ) -> f32 {
     let len = a.len().min(b.len()).min(alphas.len()).min(mins.len());
     let mut i = 0usize;
-
     // SAFETY: `neon` ist aktiv; reine Registerinitialisierung.
     let mut sum_v = unsafe { vdupq_n_f32(0.0) };
-
     while i + 4 <= len {
         // SAFETY: `i + 4 <= len` garantiert 4 lesbare Elemente in allen vier Slices.
         unsafe {
-            let va = vld1q_f32(a.as_ptr().add(i));
-            let b0 = *b.get_unchecked(i) as f32;
-            let b1 = *b.get_unchecked(i + 1) as f32;
-            let b2 = *b.get_unchecked(i + 2) as f32;
-            let b3 = *b.get_unchecked(i + 3) as f32;
-            let vb = vld1q_f32([b0, b1, b2, b3].as_ptr());
-            let valpha = vld1q_f32(alphas.as_ptr().add(i));
-            let vmin = vld1q_f32(mins.as_ptr().add(i));
-            let y = vfmaq_f32(vmin, vb, valpha);
-            let d = vsubq_f32(va, y);
-            sum_v = vfmaq_f32(sum_v, d, d);
+            let d = vsubq_f32(vld1q_f32(a.as_ptr().add(i)), dequant4(b, alphas, mins, i));
+            sum_v = vaddq_f32(sum_v, vmulq_f32(d, d));
         }
         i += 4;
     }
-
-    // SAFETY: `neon` ist aktiv; `sum_v` ist gültiges Register.
-    let mut sum = unsafe { vaddvq_f32(sum_v) };
-
+    let mut lanes = [0.0f32; 4];
+    // SAFETY: `neon` ist aktiv; `lanes` nimmt genau vier `f32` auf.
+    unsafe { vst1q_f32(lanes.as_mut_ptr(), sum_v) };
+    let [s0, s1, s2, s3] = lanes;
+    let mut sum = (s0 + s1) + (s2 + s3);
     while i < len {
         // SAFETY: `i < len` garantiert gültige Indizes in allen vier Slices.
         unsafe {
-            let x = *a.get_unchecked(i);
-            let y_u8 = *b.get_unchecked(i);
-            let alpha = *alphas.get_unchecked(i);
-            let min_val = *mins.get_unchecked(i);
-            let y_f32 = (y_u8 as f32) * alpha + min_val;
-            let diff = x - y_f32;
-            sum += diff * diff;
+            let y =
+                f32::from(*b.get_unchecked(i)) * *alphas.get_unchecked(i) + *mins.get_unchecked(i);
+            let d = *a.get_unchecked(i) - y;
+            sum += d * d;
         }
         i += 1;
     }
-
     sum
 }
 
 // ANCHOR[contextra-simd:NEON-BATCH-U8-U8]
 /// 4-Vektor-Batch-Skalarprodukt `u8 × u8 -> u32` (Basis-NEON), bitgleich zum Skalar.
+///
+/// Die Anfrage wird je 16 Bytes einmal geladen und mit allen vier Vektoren verrechnet.
 ///
 /// # Safety
 /// CPU muss `neon` unterstützen.
@@ -725,14 +716,25 @@ pub(crate) unsafe fn batch_dot_u8_u8_x4_neon(
     let len = vecs_u8
         .iter()
         .fold(query_u8.len(), |len, v| len.min(v.len()));
-    for (v, out) in vecs_u8.into_iter().zip(out_u32.iter_mut()) {
-        let (q, v) = (
-            query_u8.get(..len).unwrap_or_default(),
-            v.get(..len).unwrap_or_default(),
-        );
-        // SAFETY: Aufrufer garantiert `neon`; beide Slices haben `len` Elemente.
-        *out = unsafe { dot_product_u8_neon(q, v) };
+    let mut i = 0usize;
+    // SAFETY: `neon` ist per Attribut aktiv; reine Registerinitialisierung.
+    let mut acc = unsafe { [vdupq_n_u32(0); 4] };
+    while i + 16 <= len {
+        // SAFETY: `i + 16 <= len` garantiert 16 lesbare Bytes in allen fünf Slices;
+        // unausgerichtetes Laden ist erlaubt. `u8 · u8` passt in `u16`.
+        unsafe {
+            let q = vld1q_u8(query_u8.as_ptr().add(i));
+            for (sum, v) in acc.iter_mut().zip(vecs_u8) {
+                let v = vld1q_u8(v.as_ptr().add(i));
+                let lo = vmull_u8(vget_low_u8(q), vget_low_u8(v));
+                *sum = vpadalq_u16(vpadalq_u16(*sum, lo), vmull_high_u8(q, v));
+            }
+        }
+        i += 16;
     }
+    // SAFETY: `neon` ist per Attribut aktiv.
+    let head = unsafe { hsum_u32_x4(acc) };
+    add_tail_u8_u8_x4(head, query_u8, vecs_u8, i, out_u32);
 }
 
 /// Wie [`batch_dot_u8_u8_x4_neon`] mit `dotprod`.
@@ -750,13 +752,43 @@ pub(crate) unsafe fn batch_dot_u8_u8_x4_neon_dotprod(
     let len = vecs_u8
         .iter()
         .fold(query_u8.len(), |len, v| len.min(v.len()));
-    for (v, out) in vecs_u8.into_iter().zip(out_u32.iter_mut()) {
-        let (q, v) = (
-            query_u8.get(..len).unwrap_or_default(),
-            v.get(..len).unwrap_or_default(),
-        );
-        // SAFETY: Aufrufer garantiert `neon` und `dotprod`; beide Slices haben `len` Elemente.
-        *out = unsafe { dot_product_u8_neon_dotprod(q, v) };
+    let mut i = 0usize;
+    // SAFETY: `neon` ist per Attribut aktiv; reine Registerinitialisierung.
+    let mut acc = unsafe { [vdupq_n_u32(0); 4] };
+    while i + 16 <= len {
+        // SAFETY: `i + 16 <= len` garantiert 16 lesbare Bytes in allen fünf Slices;
+        // unausgerichtetes Laden ist erlaubt. `dotprod` ist per Attribut aktiv.
+        unsafe {
+            let q = vld1q_u8(query_u8.as_ptr().add(i));
+            for (sum, v) in acc.iter_mut().zip(vecs_u8) {
+                *sum = udot_u32(*sum, q, vld1q_u8(v.as_ptr().add(i)));
+            }
+        }
+        i += 16;
+    }
+    // SAFETY: `neon` ist per Attribut aktiv.
+    let head = unsafe { hsum_u32_x4(acc) };
+    add_tail_u8_u8_x4(head, query_u8, vecs_u8, i, out_u32);
+}
+
+/// Horizontale Summen von vier `u32`-Akkumulatoren.
+///
+/// # Safety
+/// CPU muss `neon` unterstützen.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+#[inline]
+// SAFETY: Preconditions (target feature availability) verified by caller.
+unsafe fn hsum_u32_x4(acc: [uint32x4_t; 4]) -> [u32; 4] {
+    let [a0, a1, a2, a3] = acc;
+    // SAFETY: `neon` ist per Attribut aktiv; alle Register sind gültig.
+    unsafe {
+        [
+            vaddvq_u32(a0),
+            vaddvq_u32(a1),
+            vaddvq_u32(a2),
+            vaddvq_u32(a3),
+        ]
     }
 }
 
@@ -827,12 +859,17 @@ unsafe fn cosine_parts_f64_neon(
         i += 4;
     }
     let [d0, d1, a0, a1, b0, b1] = acc;
+    // Wie `vaddvq_f64`, nur ohne LLVM-Intrinsic: So kann Miri den Kern ausführen.
+    let hsum = |v: float64x2_t| {
+        // SAFETY: `neon` ist per Funktionsattribut aktiv; `v` hat die Bahnen 0 und 1.
+        unsafe { vgetq_lane_f64::<0>(v) + vgetq_lane_f64::<1>(v) }
+    };
     // SAFETY: `neon` ist aktiv; alle Register sind gültig.
     let (mut dot, mut na, mut nb) = unsafe {
         (
-            vaddvq_f64(vaddq_f64(d0, d1)),
-            vaddvq_f64(vaddq_f64(a0, a1)),
-            vaddvq_f64(vaddq_f64(b0, b1)),
+            hsum(vaddq_f64(d0, d1)),
+            hsum(vaddq_f64(a0, a1)),
+            hsum(vaddq_f64(b0, b1)),
         )
     };
     while i < len {

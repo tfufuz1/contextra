@@ -482,6 +482,28 @@ pub fn batch_dot_u8_u8_x4_scalar(query_u8: &[u8], vecs_u8: [&[u8]; 4], out_u32: 
     *out_u32 = [acc0, acc1, acc2, acc3];
 }
 
+/// Reste ab `from` für die `u8 × u8`-Batch-Kerne: `head` plus Skalarreferenz über den Rest
+/// (exakte Ganzzahlen modulo 2³², daher unabhängig von der Aufteilung).
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "x86_64", feature = "simd-avx512")
+))]
+#[inline]
+pub(crate) fn add_tail_u8_u8_x4(
+    head: [u32; 4],
+    query_u8: &[u8],
+    vecs_u8: [&[u8]; 4],
+    from: usize,
+    out_u32: &mut [u32; 4],
+) {
+    let query = query_u8.get(from..).unwrap_or_default();
+    let vecs = vecs_u8.map(|v| v.get(from..).unwrap_or_default());
+    batch_dot_u8_u8_x4_scalar(query, vecs, out_u32);
+    for (out, head) in out_u32.iter_mut().zip(head) {
+        *out = out.wrapping_add(head);
+    }
+}
+
 // ANCHOR[contextra-simd:SCAL-COSINE-PARTS-F32-U8-SCALED]
 /// Skalare Referenz für Kosinus-Komponenten (`dot`, `norm_a_sq`, `norm_b_sq`) zwischen `f32`
 /// und pro-Dimension affin dequantisierten `u8`-Codes (`c_i * inv_scale_i + min_i`, V-04).

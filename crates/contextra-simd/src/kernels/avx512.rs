@@ -21,7 +21,11 @@
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
-use crate::kernels::scalar::CosineSimilarityPartsU8;
+#[cfg(target_arch = "x86_64")]
+use crate::kernels::scalar::{
+    add_tail_u8_u8_x4, batch_dot_u8_i8_x4_scalar, CosineSimilarityPartsF32U8,
+    CosineSimilarityPartsU8,
+};
 
 // ANCHOR[contextra-simd:AVX512-COSINE-F32]
 /// Calculates cosine distance between two float vectors using AVX-512 instructions.
@@ -877,4 +881,386 @@ pub(crate) unsafe fn batch_dot_u8_i8_x4_avx512vnni(
     }
 
     *out_i32 = [s0, s1, s2, s3];
+}
+
+// ANCHOR[contextra-simd:AVX512-BATCH-X4]
+/// Horizontale Summe über vier Akkumulatoren.
+///
+/// # Safety
+/// CPU muss `avx512f` unterstützen.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+#[inline]
+// SAFETY: Vorbedingung (`avx512f`) sichert der aufrufende Kernel zu.
+unsafe fn hsum_x4(acc: [__m512i; 4]) -> [i32; 4] {
+    let [a0, a1, a2, a3] = acc;
+    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registeroperationen.
+    unsafe {
+        [
+            hsum512_epi32_avx512(a0),
+            hsum512_epi32_avx512(a1),
+            hsum512_epi32_avx512(a2),
+            hsum512_epi32_avx512(a3),
+        ]
+    }
+}
+
+/// `Σ v[i] · q[i]` für vier `u8`-Vektoren mit AVX-512BW über `i < full` (`full` durch 32 teilbar).
+///
+/// `load_q(i)` liefert 32 auf `i16` erweiterte Anfragewerte ab `i`. `vpmaddwd` summiert je zwei
+/// Produkte direkt in `i32`; der Betrag eines Paars bleibt unter `2 · 255 · 255`, nichts sättigt.
+///
+/// # Safety
+/// CPU muss `avx512f` und `avx512bw` unterstützen; `full <= v.len()` für alle vier Vektoren, und
+/// `load_q(i)` muss für jedes durch 32 teilbare `i < full` gültig sein.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f", enable = "avx512bw")]
+#[inline]
+// SAFETY: Vorbedingungen (CPU-Features, Längen) sichert der aufrufende Kernel zu.
+unsafe fn madd_x4_avx512bw(
+    vecs_u8: [&[u8]; 4],
+    full: usize,
+    load_q: impl Fn(usize) -> __m512i,
+) -> [i32; 4] {
+    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
+    let mut acc = unsafe { [_mm512_setzero_si512(); 4] };
+    let mut i = 0usize;
+    while i < full {
+        let q = load_q(i);
+        for (sum, v) in acc.iter_mut().zip(vecs_u8) {
+            // SAFETY: `i + 32 <= full <= v.len()`, weil `i` und `full` durch 32 teilbar sind;
+            // `_mm256_loadu_si256` verlangt keine Ausrichtung. `avx512bw` ist aktiv.
+            unsafe {
+                let v = _mm512_cvtepu8_epi16(_mm256_loadu_si256(v.as_ptr().add(i).cast()));
+                *sum = _mm512_add_epi32(*sum, _mm512_madd_epi16(v, q));
+            }
+        }
+        i += 32;
+    }
+    // SAFETY: `avx512f` ist per Attribut aktiv.
+    unsafe { hsum_x4(acc) }
+}
+
+/// Reste ab `from` für den `u8 × i8`-Batch (exakte Ganzzahlen, daher Skalarreferenz).
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn add_tail_u8_i8_x4(
+    head: [i32; 4],
+    query_i8: &[i8],
+    vecs_u8: [&[u8]; 4],
+    from: usize,
+    out_i32: &mut [i32; 4],
+) {
+    let query = query_i8.get(from..).unwrap_or_default();
+    batch_dot_u8_i8_x4_scalar(
+        query,
+        vecs_u8.map(|v| v.get(from..).unwrap_or_default()),
+        out_i32,
+    );
+    for (out, head) in out_i32.iter_mut().zip(head) {
+        *out = out.wrapping_add(head);
+    }
+}
+
+/// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × i8 -> i32` mit AVX-512BW (CPU ohne VNNI).
+///
+/// # Safety
+/// CPU muss `avx512f` und `avx512bw` unterstützen.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f", enable = "avx512bw")]
+// SAFETY: Vorbedingungen (CPU-Features) prüft der Dispatch.
+pub(crate) unsafe fn batch_dot_u8_i8_x4_avx512bw(
+    query_i8: &[i8],
+    vecs_u8: [&[u8]; 4],
+    out_i32: &mut [i32; 4],
+) {
+    let len = vecs_u8
+        .iter()
+        .fold(query_i8.len(), |len, v| len.min(v.len()));
+    let full = len - len % 32;
+    // SAFETY: `full <= len` begrenzt alle Zugriffe; `madd_x4_avx512bw` ruft `load_q` nur für
+    // `i + 32 <= full <= query_i8.len()`. Vorzeichen: `vpmovsxbw` für die `i8`-Anfrage.
+    let head = unsafe {
+        madd_x4_avx512bw(vecs_u8, full, |i| {
+            _mm512_cvtepi8_epi16(_mm256_loadu_si256(query_i8.as_ptr().add(i).cast()))
+        })
+    };
+    add_tail_u8_i8_x4(head, query_i8, vecs_u8, full, out_i32);
+}
+
+/// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × u8 -> u32` mit AVX-512BW (CPU ohne VNNI).
+///
+/// # Safety
+/// CPU muss `avx512f` und `avx512bw` unterstützen.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f", enable = "avx512bw")]
+// SAFETY: Vorbedingungen (CPU-Features) prüft der Dispatch.
+pub(crate) unsafe fn batch_dot_u8_u8_x4_avx512bw(
+    query_u8: &[u8],
+    vecs_u8: [&[u8]; 4],
+    out_u32: &mut [u32; 4],
+) {
+    let len = vecs_u8
+        .iter()
+        .fold(query_u8.len(), |len, v| len.min(v.len()));
+    let full = len - len % 32;
+    // SAFETY: wie `batch_dot_u8_i8_x4_avx512bw`; `vpmovzxbw`, weil die Anfrage vorzeichenlos ist.
+    let head = unsafe {
+        madd_x4_avx512bw(vecs_u8, full, |i| {
+            _mm512_cvtepu8_epi16(_mm256_loadu_si256(query_u8.as_ptr().add(i).cast()))
+        })
+    };
+    add_tail_u8_u8_x4(
+        head.map(i32::cast_unsigned),
+        query_u8,
+        vecs_u8,
+        full,
+        out_u32,
+    );
+}
+
+/// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × u8 -> u32` mit AVX-512-VNNI (`vpdpbusd`).
+///
+/// `vpdpbusd` multipliziert `u8` (zweites Argument) mit `i8` (drittes) und addiert modulo 2³².
+/// Die Anfrage steht vorzeichenlos, die Vektoren werden mit `v ^ 0x80 = v − 128` verschoben:
+/// `Σ q·v = Σ q·(v − 128) + 128 · Σ q`. So genügt eine Korrektursumme für alle vier Vektoren.
+///
+/// # Safety
+/// CPU muss `avx512f`, `avx512bw` und `avx512vnni` unterstützen.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx512vnni")]
+// SAFETY: Vorbedingungen (CPU-Features) prüft der Dispatch.
+pub(crate) unsafe fn batch_dot_u8_u8_x4_avx512vnni(
+    query_u8: &[u8],
+    vecs_u8: [&[u8]; 4],
+    out_u32: &mut [u32; 4],
+) {
+    let len = vecs_u8
+        .iter()
+        .fold(query_u8.len(), |len, v| len.min(v.len()));
+    let mut i = 0usize;
+    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
+    let (sign_flip, ones, mut sum_q, mut acc) = unsafe {
+        (
+            _mm512_set1_epi8(i8::MIN),
+            _mm512_set1_epi8(1),
+            _mm512_setzero_si512(),
+            [_mm512_setzero_si512(); 4],
+        )
+    };
+    while i + 64 <= len {
+        // SAFETY: `i + 64 <= len` garantiert 64 lesbare Bytes in der Anfrage und allen Vektoren;
+        // `_mm512_loadu_si512` verlangt keine Ausrichtung. `avx512vnni` ist aktiv.
+        unsafe {
+            let q = _mm512_loadu_si512(query_u8.as_ptr().add(i).cast());
+            sum_q = _mm512_dpbusd_epi32(sum_q, q, ones);
+            for (sum, v) in acc.iter_mut().zip(vecs_u8) {
+                let v = _mm512_loadu_si512(v.as_ptr().add(i).cast());
+                *sum = _mm512_dpbusd_epi32(*sum, q, _mm512_xor_si512(v, sign_flip));
+            }
+        }
+        i += 64;
+    }
+    // SAFETY: `avx512f` ist per Attribut aktiv; alle Register sind gültig.
+    let (biased, bias) = unsafe { (hsum_x4(acc), hsum512_epi32_avx512(sum_q).wrapping_mul(128)) };
+    let head = biased.map(|sum| sum.wrapping_add(bias).cast_unsigned());
+    add_tail_u8_u8_x4(head, query_u8, vecs_u8, i, out_u32);
+}
+
+// ANCHOR[contextra-simd:AVX512-F32-U8-SCALED]
+// Gemischte Kerne für den Grobscan: 16 `f32`-Bahnen ohne FMA. Die dequantisierten Werte
+// `c · scale + min` sind damit bitgleich zum Skalar; die Summen nicht, weil Bahnzahl und
+// Endbaum abweichen. Diese Kerne gehören nicht zur Bitgleichheitszusage (SPEC §2.1).
+
+/// Sechzehn dequantisierte Werte `code · scale + min` ab `off`.
+///
+/// # Safety
+/// CPU muss `avx512f` unterstützen; `off + 16` darf keine der drei Slices überschreiten.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+#[inline]
+// SAFETY: Vorbedingungen (CPU-Feature, Längen) sichert der aufrufende Kernel zu.
+unsafe fn dequant16(code: &[u8], scales: &[f32], mins: &[f32], off: usize) -> __m512 {
+    // SAFETY: Aufrufer garantiert `off + 16 <= len` aller Slices; `loadu` verlangt keine
+    // Ausrichtung, die Umwandlung `u8 -> i32 -> f32` ist exakt.
+    unsafe {
+        let c = _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(_mm_loadu_si128(
+            code.as_ptr().add(off).cast(),
+        )));
+        _mm512_add_ps(
+            _mm512_mul_ps(c, _mm512_loadu_ps(scales.as_ptr().add(off))),
+            _mm512_loadu_ps(mins.as_ptr().add(off)),
+        )
+    }
+}
+
+/// Quadrierte euklidische Distanz `f32` gegen dequantisierte `u8`-Codes (AVX-512F).
+///
+/// # Safety
+/// CPU muss `avx512f` unterstützen.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+// SAFETY: Vorbedingung (CPU-Feature) prüft der Dispatch.
+pub(crate) unsafe fn euclidean_distance_sq_f32_u8_avx512(
+    a: &[f32],
+    b: &[u8],
+    alphas: &[f32],
+    mins: &[f32],
+) -> f32 {
+    let len = a.len().min(b.len()).min(alphas.len()).min(mins.len());
+    let mut i = 0usize;
+    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
+    let mut sum_v = unsafe { _mm512_setzero_ps() };
+    while i + 16 <= len {
+        // SAFETY: `i + 16 <= len` garantiert 16 lesbare Elemente in allen vier Slices.
+        unsafe {
+            let x = _mm512_loadu_ps(a.as_ptr().add(i));
+            let diff = _mm512_sub_ps(x, dequant16(b, alphas, mins, i));
+            sum_v = _mm512_add_ps(sum_v, _mm512_mul_ps(diff, diff));
+        }
+        i += 16;
+    }
+    // SAFETY: `avx512f` ist per Attribut aktiv.
+    let mut sum = unsafe { hsum512_ps_avx(sum_v) };
+    while i < len {
+        // SAFETY: `i < len` garantiert gültige Indizes in allen vier Slices.
+        unsafe {
+            let y =
+                f32::from(*b.get_unchecked(i)) * *alphas.get_unchecked(i) + *mins.get_unchecked(i);
+            let diff = *a.get_unchecked(i) - y;
+            sum += diff * diff;
+        }
+        i += 1;
+    }
+    sum
+}
+
+/// Summiert `dot`, `‖x‖²`, `‖y‖²` über je 16 `f32`-Bahnen, danach den Rest.
+///
+/// # Safety
+/// CPU muss `avx512f` unterstützen; `load(i)` muss für `i + 16 <= len` gültig sein, `scalar(i)`
+/// für `i < len`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+#[inline]
+// SAFETY: Vorbedingungen (CPU-Feature, Längen) sichert der aufrufende Kernel zu.
+unsafe fn cosine_parts_avx512(
+    len: usize,
+    load: impl Fn(usize) -> (__m512, __m512),
+    scalar: impl Fn(usize) -> (f32, f32),
+) -> CosineSimilarityPartsF32U8 {
+    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
+    let (mut dot_v, mut na_v, mut nb_v) = unsafe {
+        (
+            _mm512_setzero_ps(),
+            _mm512_setzero_ps(),
+            _mm512_setzero_ps(),
+        )
+    };
+    let mut i = 0usize;
+    while i + 16 <= len {
+        let (x, y) = load(i);
+        // SAFETY: `avx512f` ist per Attribut aktiv; reine Registeroperationen.
+        unsafe {
+            dot_v = _mm512_add_ps(dot_v, _mm512_mul_ps(x, y));
+            na_v = _mm512_add_ps(na_v, _mm512_mul_ps(x, x));
+            nb_v = _mm512_add_ps(nb_v, _mm512_mul_ps(y, y));
+        }
+        i += 16;
+    }
+    // SAFETY: `avx512f` ist per Attribut aktiv; alle Register sind gültig.
+    let (mut dot, mut norm_a_sq, mut norm_b_sq) = unsafe {
+        (
+            hsum512_ps_avx(dot_v),
+            hsum512_ps_avx(na_v),
+            hsum512_ps_avx(nb_v),
+        )
+    };
+    while i < len {
+        let (x, y) = scalar(i);
+        dot += x * y;
+        norm_a_sq += x * x;
+        norm_b_sq += y * y;
+        i += 1;
+    }
+    CosineSimilarityPartsF32U8 {
+        dot,
+        norm_a_sq,
+        norm_b_sq,
+    }
+}
+
+/// Kosinus-Komponenten `f32` gegen dequantisierte `u8`-Codes (AVX-512F).
+///
+/// # Safety
+/// CPU muss `avx512f` unterstützen.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+// SAFETY: Vorbedingung (CPU-Feature) prüft der Dispatch.
+pub(crate) unsafe fn cosine_parts_f32_u8_scaled_avx512(
+    query: &[f32],
+    code: &[u8],
+    inv_scales: &[f32],
+    mins: &[f32],
+) -> CosineSimilarityPartsF32U8 {
+    let len = query
+        .len()
+        .min(code.len())
+        .min(inv_scales.len())
+        .min(mins.len());
+    // SAFETY: `avx512f` ist per Attribut aktiv; `len` ist die kürzeste Länge, beide Closures
+    // greifen nur unterhalb davon zu.
+    unsafe {
+        cosine_parts_avx512(
+            len,
+            |i| {
+                (
+                    _mm512_loadu_ps(query.as_ptr().add(i)),
+                    dequant16(code, inv_scales, mins, i),
+                )
+            },
+            |i| {
+                (
+                    *query.get_unchecked(i),
+                    f32::from(*code.get_unchecked(i)) * *inv_scales.get_unchecked(i)
+                        + *mins.get_unchecked(i),
+                )
+            },
+        )
+    }
+}
+
+/// Kosinus-Komponenten zwischen zwei dequantisierten `u8`-Codes (AVX-512F).
+///
+/// # Safety
+/// CPU muss `avx512f` unterstützen.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+// SAFETY: Vorbedingung (CPU-Feature) prüft der Dispatch.
+pub(crate) unsafe fn cosine_parts_u8_u8_scaled_avx512(
+    a: &[u8],
+    b: &[u8],
+    inv_scales: &[f32],
+    mins: &[f32],
+) -> CosineSimilarityPartsF32U8 {
+    let len = a.len().min(b.len()).min(inv_scales.len()).min(mins.len());
+    // SAFETY: wie `cosine_parts_f32_u8_scaled_avx512`.
+    unsafe {
+        cosine_parts_avx512(
+            len,
+            |i| {
+                (
+                    dequant16(a, inv_scales, mins, i),
+                    dequant16(b, inv_scales, mins, i),
+                )
+            },
+            |i| {
+                let (s, m) = (*inv_scales.get_unchecked(i), *mins.get_unchecked(i));
+                (
+                    f32::from(*a.get_unchecked(i)) * s + m,
+                    f32::from(*b.get_unchecked(i)) * s + m,
+                )
+            },
+        )
+    }
 }

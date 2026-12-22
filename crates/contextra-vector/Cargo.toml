@@ -73,6 +73,10 @@ name = "acorn_vs_post_filter"
 harness = false
 
 [[test]]
+name = "exp4_cross_isa"
+path = "tests/exp4_cross_isa.rs"
+
+[[test]]
 name = "deadline_stop"
 path = "tests/deadline_stop.rs"
 

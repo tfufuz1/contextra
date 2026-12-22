@@ -10,21 +10,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-250` | P1 | **Phase 1 (`WS-2`, `F-09`, `D-211`):** (1) Alle 5 Scalar-Fallbacks in `SimdTarget::Avx512` (`dispatch.rs`) auf AVX-512-VNNI/AVX2 verdrahten (`0` Scalar-Fallbacks); (2) 3 fehlende NEON-SQ8-Kernels (`batch_dot_u8_u8_x4_neon` mit `dotprod`/ARMv8.0-Baseline sowie FMA-freie `f64`-`cosine_parts_{f32,u8}_u8_scaled_neon` — kein `vfmaq_f32`/`vfmaq_f64`) ergänzen; (3) alle 17 fehlenden `// SAFETY:`-Kommentare in `dispatch.rs` ergänzen; (4) `ValidatedVec<'a>` + `validate_and_norm_sq` (`distance.rs`); (5) Cross-ISA-SHA-256-Parität (`EXP-4`) unter `qemu-aarch64 -cpu max` (R2) und `-cpu cortex-a53` (R0) verifizieren. | — | `D-201`, `D-208`, `D-211` | Ungeprüft |
-
-## Spezifikationen
-
-### `B-250`: ARM64-NEON-`u8` (SQ8) & `f32_bytes`-Kerne
-
-- **Befund (Statisch geprüft):** In `src/kernels/neon.rs` und `src/dispatch.rs:200-203` existieren auf `aarch64` derzeit nur `f32`-NEON-Kerne; `u8` (SQ8) und `f32_bytes` fallen auf `scalar::*` zurück.
-- **Zieldateien:** `src/kernels/neon.rs`, `src/dispatch.rs`.
-- **Umsetzung:**
-  1. `dot_product_u8_neon`, `euclidean_distance_sq_u8_neon`, `cosine_similarity_parts_u8_neon` mittels `core::arch::aarch64::*` (`vld1q_u8`, `vmull_u8` / `vpadalq_u16` bzw. `vdotq_u32` unter Feature `dotprod` mit Runtime-Check `is_aarch64_feature_detected!("dotprod")`, sonst NEON-Baseline).
-  2. `*_f32_bytes_neon` (unaligned byte-slice `f32` loads via `vld1q_u8` + `vreinterpretq_f32_u8`).
-  3. In `dispatch.rs` für `aarch64` alle `KernelTable`-Slots auf die NEON-Kerne verdrahten.
-- **Tests:** Differenztests (proptest / feste Dimensionen `1..512`, inkl. `384`, `768`, `1536`) gegen `scalar::*` mit exakt gleicher Summe für `u8` (keine Rundungsabweichung bei Ganzzahlen) und `≤ 1e-5` bei `f32_bytes`. `tests/no_finite_check_in_kernels.rs` bleibt grün.
+| `B-250` | P1 | **Rest aus `WS-2` (DR2-03/04 umgesetzt):** (1) AVX-512-Kerne und Norm auf AVX-512-Hardware ausführen (`--features simd-avx512`, `--ignored`); (2) NEON und `udot` auf aarch64-Hardware oder QEMU ausführen; (3) `ValidatedVec` in `contextra-vector` durchreichen (`DR2-05`). | Hardware bzw. `qemu-aarch64` | `D-201`, `D-208`, `D-211` | Statisch geprüft |
 
 ## Wissen für Änderungen
 
 - Eine der Unsafe-Inseln (`INV-UNSAFE-1`): jeder `unsafe`-Block trägt einen `// SAFETY:`-Kommentar.
 - Kernels prüfen bewusst nicht auf `NaN`/`Inf`, das sichert `tests/no_finite_check_in_kernels.rs`.
+- **Feste Normsumme (`DR2-04`):** `validate_and_norm_sq` rechnet auf allen Befehlssätzen acht Bahnen mit festem Endbaum (Moduldoku `src/validate.rs`), Golden-Digest im Modultest. Die Reihenfolge ist die des früheren AVX2-Pfads. Auf NEON und dem Skalarpfad (vorher vier Bahnen) ändert sich die Norm in den letzten Bits; neu quantisierte Kosinus-Codes können dort von früher geschriebenen abweichen. Gespeicherte Codes bleiben lesbar.
+- `dispatch.rs`: Ohne AVX-512BW bleiben die Ganzzahl-Kerne auf AVX2 (Probe `avx512_table_never_skips_an_avx2_kernel`).
+- Nicht ausführbare Pfade meldet die Suite als `UNGEPRÜFT` auf stderr; `CONTEXTRA_SIMD_PFLICHT=avx512vnni,neon` macht sie zum Fehler. `avx512_hardware_is_exercised` zählt ohne Hardware als `ignored`.
+- Miri kann die aarch64-Kerne interpretieren, außer `vabdq_u8` (`euclidean_distance_sq_u8_neon`) und Inline-Assembler (`udot`).
+- Das Gate `tests/arch/tests/safety_kommentare.rs` prüft Funktionszeigertypen `unsafe fn(…)` nicht.
