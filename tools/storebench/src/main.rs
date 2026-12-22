@@ -37,6 +37,7 @@ struct CliArgs {
     settle_secs: u64,
     crash_cycles: usize,
     crash_acks: usize,
+    crash_min_acks: usize,
     write_docs: usize,
     rep: usize,
     start_seq: usize,
@@ -59,17 +60,22 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
         repeats: 5,
         settle_secs: 300,
         crash_cycles: 1000,
-        crash_acks: 10,
+        crash_acks: 20,
+        crash_min_acks: 5,
         write_docs: 2000,
         rep: 0,
         start_seq: 0,
         stages: false,
-        cold_cache: false,
+        cold_cache: true,
     };
 
     while let Some(flag) = args.next() {
         if flag == "--stages" || flag == "--stufen" {
             cfg.stages = true;
+            continue;
+        }
+        if flag == "--warm-cache" {
+            cfg.cold_cache = false;
             continue;
         }
         if flag == "--cold-cache" {
@@ -119,6 +125,11 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
                     .parse()
                     .map_err(|_| ContextraError::InvalidInput("ungueltiger --crash-acks".into()))?;
             }
+            "--crash-min-acks" => {
+                cfg.crash_min_acks = val.parse().map_err(|_| {
+                    ContextraError::InvalidInput("ungueltiger --crash-min-acks".into())
+                })?;
+            }
             "--write-docs" => {
                 cfg.write_docs = val
                     .parse()
@@ -161,6 +172,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         kind.as_str()
     );
 
+    let mut cgroup_build = None;
     let (rss_10k_mib, hwm_10k_mib) = if cfg.count >= 10_000 {
         match measure_rss_scale(
             kind,
@@ -170,7 +182,10 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
             cfg.repeats,
             cfg.settle_secs,
         ) {
-            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+            Ok((r, h, c)) => {
+                cgroup_build = Some(c);
+                (Measured::Ok { data: r }, Measured::Ok { data: h })
+            }
             Err(e) => (Measured::failed(&e), Measured::failed(&e)),
         }
     } else {
@@ -187,13 +202,32 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
             cfg.repeats,
             cfg.settle_secs,
         ) {
-            Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+            Ok((r, h, c)) => {
+                cgroup_build = Some(c);
+                (Measured::Ok { data: r }, Measured::Ok { data: h })
+            }
             Err(e) => (Measured::failed(&e), Measured::failed(&e)),
         }
     } else {
         let r = Measured::from_reason(format!("Korpus hat nur {} Eintraege (< 50000)", cfg.count));
         (r.clone(), r)
     };
+
+    if cfg.count < 10_000 {
+        cgroup_build = Some(
+            match measure_rss_scale(
+                kind,
+                cfg.count,
+                cfg.seed,
+                cfg.dim,
+                cfg.repeats,
+                cfg.settle_secs,
+            ) {
+                Ok((_, _, c)) => c,
+                Err(e) => Measured::failed(&e),
+            },
+        );
+    }
 
     let hwm_50k_median = match &hwm_50k_mib {
         Measured::Ok { data } => Some(data.median),
@@ -222,7 +256,10 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                 cfg.repeats,
                 cfg.settle_secs,
             ) {
-                Ok((r, h)) => (Measured::Ok { data: r }, Measured::Ok { data: h }),
+                Ok((r, h, c)) => {
+                    cgroup_build = Some(c);
+                    (Measured::Ok { data: r }, Measured::Ok { data: h })
+                }
                 Err(e) => (Measured::failed(&e), Measured::failed(&e)),
             },
         }
@@ -230,6 +267,7 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
 
     // Einmaliger Aufbau der DB für Kaltstart und Suche, gefolgt von Fail-fast-Konsistenzprüfung
     let prep_tmp = bench_tempdir();
+    let mut cgroup_search = None;
     let (
         build_stats,
         cold_start_total_ms,
@@ -294,22 +332,25 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
                             cfg.count,
                             cfg.repeats,
                         ) {
-                            Ok(sb) => (
-                                Some(bstats),
-                                cst,
-                                cso,
-                                Measured::Ok { data: sb.p50_1t },
-                                Measured::Ok { data: sb.p95_1t },
-                                Measured::Ok { data: sb.p99_1t },
-                                Measured::Ok { data: sb.p50_8t },
-                                Measured::Ok { data: sb.p95_8t },
-                                Measured::Ok { data: sb.p99_8t },
-                                Measured::Ok {
-                                    data: sb.recall_at_10,
-                                },
-                                Measured::Ok { data: sb.mrr },
-                                load_res,
-                            ),
+                            Ok(sb) => {
+                                cgroup_search = Some(sb.cgroup);
+                                (
+                                    Some(bstats),
+                                    cst,
+                                    cso,
+                                    Measured::Ok { data: sb.p50_1t },
+                                    Measured::Ok { data: sb.p95_1t },
+                                    Measured::Ok { data: sb.p99_1t },
+                                    Measured::Ok { data: sb.p50_8t },
+                                    Measured::Ok { data: sb.p95_8t },
+                                    Measured::Ok { data: sb.p99_8t },
+                                    Measured::Ok {
+                                        data: sb.recall_at_10,
+                                    },
+                                    Measured::Ok { data: sb.mrr },
+                                    load_res,
+                                )
+                            }
                             Err(e) => {
                                 let r = Measured::failed(&e);
                                 (
@@ -405,7 +446,14 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
             Err(e) => (Measured::failed(&e), Measured::failed(&e)),
         };
 
-    let crash = match measure_crash(kind, cfg.dim, cfg.seed, cfg.crash_cycles, cfg.crash_acks) {
+    let crash = match measure_crash(
+        kind,
+        cfg.dim,
+        cfg.seed,
+        cfg.crash_cycles,
+        cfg.crash_min_acks,
+        cfg.crash_acks,
+    ) {
         Ok(c) => Measured::Ok { data: c },
         Err(e) => Measured::failed(&e),
     };
@@ -445,6 +493,8 @@ fn measure_backend(kind: BackendKind, cfg: &CliArgs) -> BackendResults {
         erasure_hits,
         erasure_files_scanned,
         crash,
+        cgroup_build,
+        cgroup_search,
         loc_rust,
         test_runtime_note,
     }
@@ -593,6 +643,7 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                         settle_secs: cfg.settle_secs,
                         crash_cycles: cfg.crash_cycles,
                         crash_acks: cfg.crash_acks,
+                        crash_min_acks: cfg.crash_min_acks,
                         write_docs: cfg.write_docs,
                         rep: cfg.rep,
                         start_seq: cfg.start_seq,

@@ -81,6 +81,11 @@ fn test_scale_100k_smoke() {
         assert!(p99 > 0, "p99 latency must be > 0 at interval {}", idx);
     }
 
+    let batch = json
+        .get("upsert_batch")
+        .expect("Szenario upsert_batch fehlt");
+    assert_eq!(batch.get("docs").and_then(Value::as_u64), Some(300));
+
     // 4. Repeat run with same seed yields same interval count
     let temp_file_2 = NamedTempFile::new().expect("Failed to create second temp file");
     let out_path_2 = temp_file_2.path().to_path_buf();
@@ -94,6 +99,8 @@ fn test_scale_100k_smoke() {
         .arg("8")
         .arg("--seed")
         .arg("42")
+        .arg("--vektoren")
+        .arg("cluster")
         .arg("--out")
         .arg(&out_path_2)
         .status()
@@ -107,6 +114,10 @@ fn test_scale_100k_smoke() {
         std::fs::read_to_string(&out_path_2).expect("Failed to read second output JSON");
     let json_2: Value = serde_json::from_str(&content_2).expect("Invalid second JSON output");
 
+    assert_eq!(
+        json_2.get("vektoren").and_then(Value::as_str),
+        Some("cluster")
+    );
     let intervals_2 = json_2
         .get("intervals")
         .and_then(|v| v.as_array())

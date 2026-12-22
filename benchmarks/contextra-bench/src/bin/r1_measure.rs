@@ -13,6 +13,7 @@ use contextra_bench::r1::{
     Direction, HostInfo, Metric, R1Report, SplitMix, BUILD_INFO_FILE, QUESTION_COUNT,
     UNCHECKED_ON_R1,
 };
+use contextra_bench::write_counters::WriteCounters;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -102,6 +103,7 @@ async fn build(a: &Args, dir: &Path) -> Result<BuildInfo, BoxErr> {
         .collect();
     let store = BenchStore::open(dir, COLLECTION, u32::try_from(a.dim)?).await?;
     let io_before = proc_io_stats()?;
+    let written_before = WriteCounters::read(dir)?;
     let mut logical_payload_bytes = 0u64;
     let vec_bytes = u64::try_from(a.dim)?.saturating_mul(4);
     let mut rng = SplitMix::new(a.seed);
@@ -139,6 +141,7 @@ async fn build(a: &Args, dir: &Path) -> Result<BuildInfo, BoxErr> {
     } else {
         store.close().await?;
     }
+    let wa = WriteCounters::read(dir)?.amplification_since(&written_before, logical_payload_bytes);
     let io_after = proc_io_stats()?;
     let physical_write_bytes = io_after.write_bytes.saturating_sub(io_before.write_bytes);
     let syscall_write_bytes = io_after.wchar.saturating_sub(io_before.wchar);
@@ -165,6 +168,8 @@ async fn build(a: &Args, dir: &Path) -> Result<BuildInfo, BoxErr> {
         disk_bytes_after_build,
         write_amplification,
         space_amplification,
+        write_amplification_device: wa.device,
+        write_amplification_cgroup: wa.cgroup,
     };
     let p = dir.join(BUILD_INFO_FILE);
     std::fs::write(&p, serde_json::to_string_pretty(&info)?)
@@ -353,6 +358,8 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
         disk_bytes_after_build: build_info.disk_bytes_after_build,
         write_amplification: build_info.write_amplification,
         space_amplification: build_info.space_amplification,
+        write_amplification_device: build_info.write_amplification_device,
+        write_amplification_cgroup: build_info.write_amplification_cgroup,
         smaps_open,
         smaps_end,
         metrics,

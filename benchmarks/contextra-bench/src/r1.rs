@@ -557,6 +557,12 @@ pub struct BuildInfo {
     /// Platzverstärkung (`disk_bytes_after_build / logical_payload_bytes`).
     #[serde(default)]
     pub space_amplification: f64,
+    /// M1 laut Zähler des Blockgeräts (zählt auch fremde Prozesse).
+    #[serde(default)]
+    pub write_amplification_device: Option<f64>,
+    /// M1 laut `io.stat` der cgroup, falls der I/O-Controller delegiert ist.
+    #[serde(default)]
+    pub write_amplification_cgroup: Option<f64>,
 }
 
 /// Summe der Größen aller `wal_*.wal`-Segmente unter `dir` (rekursiv).
@@ -639,6 +645,12 @@ pub struct R1Report {
     /// M1 Schreibverstärkung (`physical_write_bytes / logical_payload_bytes`).
     #[serde(default)]
     pub write_amplification: f64,
+    /// M1 laut Zähler des Blockgeräts.
+    #[serde(default)]
+    pub write_amplification_device: Option<f64>,
+    /// M1 laut `io.stat` der cgroup.
+    #[serde(default)]
+    pub write_amplification_cgroup: Option<f64>,
     /// Platzverstärkung (`disk_bytes_after_build / logical_payload_bytes`).
     #[serde(default)]
     pub space_amplification: f64,

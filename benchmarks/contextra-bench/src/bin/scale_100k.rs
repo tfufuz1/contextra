@@ -3,7 +3,8 @@
 // ZWECK: Skalierungs-Benchmark fuer 100.000 Dokumente zur Messung von Einfügerat, Suchlatenz und RSS-Speicher
 
 use contextra_bench::engine_harness::BenchStore;
-use contextra_bench::r1::{proc_io_stats, proc_smaps_rollup, HostInfo};
+use contextra_bench::r1::{proc_smaps_rollup, HostInfo};
+use contextra_bench::write_counters::WriteCounters;
 use contextra_types::AwaitLevel;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -30,6 +31,11 @@ pub struct IntervalResult {
     /// M1 Schreibverstärkung über die bisher eingefügten Dokumente (`write_bytes / payload_bytes`).
     #[serde(default)]
     pub write_amplification: f64,
+    /// M1 laut Blockgerät bzw. `io.stat` der cgroup (`None`: nicht messbar).
+    #[serde(default)]
+    pub write_amplification_device: Option<f64>,
+    #[serde(default)]
+    pub write_amplification_cgroup: Option<f64>,
     /// Wartezeit bis der Hintergrund-HNSW-Aufbau die Suchlatenz stabilisiert hat (Sekunden).
     #[serde(default)]
     pub settle_secs: f64,
@@ -82,6 +88,17 @@ pub struct EraseResult {
     pub per_doc_p99_ms: f64,
 }
 
+/// Szenario `upsert_batch`: derselbe Bestand in gebündelten Commits, eigener Store.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertBatchResult {
+    pub docs: u64,
+    pub batch_size: u64,
+    pub docs_per_sec: f64,
+    pub write_amplification: f64,
+    pub write_amplification_device: Option<f64>,
+    pub write_amplification_cgroup: Option<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScaleBenchmarkOutput {
     pub disclaimer: String,
@@ -89,6 +106,11 @@ pub struct ScaleBenchmarkOutput {
     pub step_size: u64,
     pub dimension: usize,
     pub seed: u64,
+    /// Vektorverteilung: `zufall` oder `cluster`.
+    #[serde(default)]
+    pub vektoren: String,
+    #[serde(default)]
+    pub upsert_batch: Option<UpsertBatchResult>,
     /// Dateisystemtyp des Datenverzeichnisses (aus `/proc/mounts`, z. B. `ext4`).
     #[serde(default)]
     pub data_fs_type: Option<String>,
@@ -137,6 +159,93 @@ impl SimplePrng {
     }
 }
 
+/// Streuung um das Clusterzentrum relativ zu dessen Länge.
+const CLUSTER_NOISE: f32 = 0.35;
+
+/// Erzeugt Bestands- und Anfragevektoren derselben Verteilung.
+struct VectorSource {
+    dim: usize,
+    /// Leer: gleichverteilte Zufallsvektoren.
+    centers: Vec<Vec<f32>>,
+}
+
+impl VectorSource {
+    fn new(clustered: bool, dim: usize, docs: u64, seed: u64) -> Self {
+        let mut prng = SimplePrng::new(seed ^ 0xc1a5);
+        let count = if clustered {
+            (docs / 500).clamp(16, 256)
+        } else {
+            0
+        };
+        Self {
+            dim,
+            centers: (0..count).map(|_| prng.next_vector(dim)).collect(),
+        }
+    }
+
+    fn sample(&self, prng: &mut SimplePrng) -> Vec<f32> {
+        if self.centers.is_empty() {
+            return prng.next_vector(self.dim);
+        }
+        #[allow(clippy::cast_possible_truncation)] // Rest ist kleiner als die Clusterzahl
+        let pick = (prng.next_u64() % self.centers.len() as u64) as usize;
+        let noise = prng.next_vector(self.dim);
+        let mut v: Vec<f32> = match self.centers.get(pick) {
+            Some(center) => center
+                .iter()
+                .zip(&noise)
+                .map(|(c, n)| c + CLUSTER_NOISE * n)
+                .collect(),
+            None => noise,
+        };
+        let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+        v.iter_mut().for_each(|x| *x /= norm);
+        v
+    }
+}
+
+async fn run_upsert_batch(
+    source: &VectorSource,
+    docs: u64,
+    batch: u64,
+    seed: u64,
+) -> Result<UpsertBatchResult, Box<dyn std::error::Error>> {
+    let dir = create_bench_tempdir()?;
+    let col = BenchStore::open(dir.path(), "upsert_batch_col", u32::try_from(source.dim)?).await?;
+    let mut prng = SimplePrng::new(seed);
+    let vec_bytes = u64::try_from(source.dim)?.saturating_mul(4);
+    let mut payload = 0u64;
+    let before = WriteCounters::read(dir.path())?;
+    #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
+    let start = Instant::now();
+    let mut next = 1u64;
+    while next <= docs {
+        let end = next.saturating_add(batch - 1).min(docs);
+        let mut writes = Vec::with_capacity(usize::try_from(end - next + 1)?);
+        for n in next..=end {
+            let key = format!("doc_{n}");
+            let text = format!("Document {n}\nSynthetic text body for document number {n}");
+            payload = payload
+                .saturating_add(u64::try_from(key.len() + text.len())?)
+                .saturating_add(vec_bytes);
+            writes.push((key, source.sample(&mut prng), text));
+        }
+        col.insert_batch(&writes).await?;
+        next = end + 1;
+    }
+    let docs_per_sec = docs as f64 / start.elapsed().as_secs_f64().max(1e-9);
+    col.close().await?;
+    let wa = WriteCounters::read(dir.path())?.amplification_since(&before, payload);
+    Ok(UpsertBatchResult {
+        docs,
+        batch_size: batch,
+        docs_per_sec,
+        write_amplification: wa.proc,
+        write_amplification_device: wa.device,
+        write_amplification_cgroup: wa.cgroup,
+    })
+}
+
 fn read_rss_bytes() -> u64 {
     if let Ok(status) = fs::read_to_string("/proc/self/status") {
         for line in status.lines() {
@@ -160,8 +269,19 @@ fn num_value<T: std::str::FromStr>(args: &[String], i: usize, flag: &str) -> Res
         .map_err(|_| format!("{flag}: ungültiger Wert '{raw}'"))
 }
 
-/// Geparste Argumente: Dokumente, Schrittweite, Dimension, Seed, Anfragen, Ausgabepfad.
-type CliArgs = (u64, u64, usize, u64, usize, PathBuf);
+#[derive(Debug, Clone)]
+struct CliArgs {
+    docs: u64,
+    step: u64,
+    dim: usize,
+    seed: u64,
+    queries: usize,
+    out: PathBuf,
+    /// `zufall`, `cluster` oder `beide`.
+    vektoren: String,
+    /// Batchgröße des Szenarios `upsert_batch`; 0 lässt es aus.
+    batch: u64,
+}
 
 fn parse_cli_args() -> Result<Option<CliArgs>, String> {
     let args: Vec<String> = std::env::args().collect();
@@ -175,6 +295,8 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
              --dim <N>      Vektordimension (Standard: 128)\n  \
              --queries <N>  Suchanfragen je Intervall (Standard: 200)\n  \
              --seed <N>     PRNG-Seed (Standard: 42)\n  \
+             --vektoren <V> zufall | cluster | beide (Standard: zufall)\n  \
+             --batch <N>    Batchgroesse fuer upsert_batch, 0 = aus (Standard: 100)\n  \
              --out <PFAD>   JSON-Ausgabepfad (Standard: benchmarks/results/scale_100k.json)\n  \
              --help, -h     Diese Hilfe anzeigen"
         );
@@ -186,6 +308,8 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
     let mut seed = 42u64;
     let mut queries = 200usize;
     let mut out_path = PathBuf::from("benchmarks/results/scale_100k.json");
+    let mut vektoren = "zufall".to_string();
+    let mut batch = 100u64;
 
     let mut i = 1;
     while i < args.len() {
@@ -213,6 +337,17 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
                 seed = num_value(&args, i, flag)?;
                 i += 1;
             }
+            "--batch" => {
+                batch = num_value(&args, i, flag)?;
+                i += 1;
+            }
+            "--vektoren" => {
+                match args.get(i + 1).map(String::as_str) {
+                    Some(v @ ("zufall" | "cluster" | "beide")) => vektoren = v.to_string(),
+                    other => return Err(format!("--vektoren: ungültiger Wert {other:?}")),
+                }
+                i += 1;
+            }
             "--out" => {
                 if let Some(p) = args.get(i + 1) {
                     out_path = PathBuf::from(p);
@@ -224,7 +359,16 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
         i += 1;
     }
 
-    Ok(Some((docs, step, dim, seed, queries, out_path)))
+    Ok(Some(CliArgs {
+        docs,
+        step,
+        dim,
+        seed,
+        queries,
+        out: out_path,
+        vektoren,
+        batch,
+    }))
 }
 
 #[allow(clippy::disallowed_methods)] // CLI-Rand: Datenverzeichnis kommt aus der Umgebung
@@ -261,13 +405,13 @@ fn write_output(output: &ScaleBenchmarkOutput, out_path: &PathBuf) -> std::io::R
 async fn measure_recall(
     col: &BenchStore,
     all_vecs: &[Vec<f32>],
-    dim: usize,
     seed: u64,
+    source: &VectorSource,
 ) -> Result<f64, Box<dyn std::error::Error>> {
     let mut rec_prng = SimplePrng::new(seed ^ 0x7ec0);
     let (mut hit, mut tot) = (0usize, 0usize);
     for _ in 0..20 {
-        let q = rec_prng.next_vector(dim);
+        let q = source.sample(&mut rec_prng);
         let mut exact: Vec<(f64, usize)> = all_vecs
             .iter()
             .enumerate()
@@ -291,9 +435,37 @@ async fn measure_recall(
 }
 
 async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
-    let Some((total_docs, step_size, dim, seed, num_queries, out_path)) = parse_cli_args()? else {
+    let Some(args) = parse_cli_args()? else {
         return Ok(());
     };
+    if args.vektoren != "beide" {
+        return run_distribution(&args, args.vektoren == "cluster", args.out.clone()).await;
+    }
+    run_distribution(&args, false, args.out.clone()).await?;
+    let stem = args
+        .out
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("scale");
+    let clustered = args.out.with_file_name(format!("{stem}_cluster.json"));
+    run_distribution(&args, true, clustered).await
+}
+
+async fn run_distribution(
+    args: &CliArgs,
+    clustered: bool,
+    out_path: PathBuf,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let CliArgs {
+        docs: total_docs,
+        step: step_size,
+        dim,
+        seed,
+        queries: num_queries,
+        batch,
+        ..
+    } = *args;
+    let source = VectorSource::new(clustered, dim, total_docs, seed);
 
     let disclaimer = format!(
         "Hinweis: Diese Zahlen messen nur Speicher- und Indexlatenz bzw. Retrieval-Genauigkeit auf dem genannten Testkorpus. Embedding-Inferenz addiert 10 bis 500 ms. Der Testkorpus umfasst {} Chunks; die Zahlen sind nicht auf größere Bestände extrapolierbar.",
@@ -306,6 +478,8 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         step_size,
         dimension: dim,
         seed,
+        vektoren: if clustered { "cluster" } else { "zufall" }.to_string(),
+        upsert_batch: None,
         data_fs_type: None,
         aborted_at_docs: None,
         error: None,
@@ -319,13 +493,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(host) = HostInfo::detect(&temp_dir.path().to_string_lossy()) {
         output.data_fs_type = host.data_fs_type;
     }
-    let io_start = match proc_io_stats() {
-        Ok(v) => Some(v),
-        Err(e) => {
-            eprintln!("WARNUNG: /proc/self/io nicht lesbar: {e}");
-            None
-        }
-    };
+    let written_start = WriteCounters::read(temp_dir.path())?;
     let mut logical_payload_bytes = 0u64;
     let vec_bytes = u64::try_from(dim)?.saturating_mul(4);
 
@@ -353,7 +521,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         for i in 0..docs_to_insert {
             let doc_num = current_docs + i + 1;
             let doc_id = format!("doc_{}", doc_num);
-            let vec = prng.next_vector(dim);
+            let vec = source.sample(&mut prng);
             all_vecs.push(vec.clone());
             let text =
                 format!("Document {doc_num}\nSynthetic text body for document number {doc_num}");
@@ -391,7 +559,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         let mut settled = false;
         let mut probe_prng = SimplePrng::new(seed ^ 0x005e_771e);
         while settle_start.elapsed().as_secs() < 600 {
-            let q = probe_prng.next_vector(dim);
+            let q = source.sample(&mut probe_prng);
             col.search(None, Some(&q), 10).await?;
             if col.vector_index_idle() {
                 settled = true;
@@ -407,7 +575,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
 
         let mut search_err = None;
         for _ in 0..num_queries {
-            let q_vec = query_prng.next_vector(dim);
+            let q_vec = source.sample(&mut query_prng);
             #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
             let q_start = Instant::now();
             let res = col.search(None, Some(&q_vec), 10).await;
@@ -450,22 +618,14 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             Ok(sm) => sm.pss_anon_bytes,
             Err(_) => 0,
         };
-        let phys_written = match (io_start, proc_io_stats()) {
-            (Some(s), Ok(now)) => now.write_bytes.saturating_sub(s.write_bytes),
-            _ => 0,
-        };
-        #[allow(clippy::cast_precision_loss)]
-        let write_amplification = if logical_payload_bytes > 0 {
-            phys_written as f64 / logical_payload_bytes as f64
-        } else {
-            0.0
-        };
+        let wa = WriteCounters::read(temp_dir.path())?
+            .amplification_since(&written_start, logical_payload_bytes);
 
         // Hybrid-Latenz (Text und Vektor).
         let mut hybrid_ns = Vec::with_capacity(num_queries);
         let mut hybrid_prng = SimplePrng::new(seed.wrapping_add(current_docs) ^ 0x4879);
         for _ in 0..num_queries {
-            let q_vec = hybrid_prng.next_vector(dim);
+            let q_vec = source.sample(&mut hybrid_prng);
             let n = hybrid_prng.next_u64() % current_docs.max(1) + 1;
             let text = format!("document number {n}");
             #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
@@ -477,7 +637,7 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         let hybrid_p50_ns = hybrid_ns.get(num_queries * 50 / 100).copied().unwrap_or(0);
         let hybrid_p99_ns = hybrid_ns.get(num_queries * 99 / 100).copied().unwrap_or(0);
 
-        let recall_at_10 = measure_recall(&col, &all_vecs, dim, seed).await?;
+        let recall_at_10 = measure_recall(&col, &all_vecs, seed, &source).await?;
 
         output.intervals.push(IntervalResult {
             docs_inserted: current_docs,
@@ -489,7 +649,9 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
             hybrid_p99_ns,
             rss_bytes: rss,
             pss_anon_bytes,
-            write_amplification,
+            write_amplification: wa.proc,
+            write_amplification_device: wa.device,
+            write_amplification_cgroup: wa.cgroup,
             settle_secs,
             settled,
             recall_at_10,
@@ -559,12 +721,12 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     let (col, open_t) = BenchStore::reopen_timed(temp_dir.path(), "scale_100k_col").await?;
     let open_ms = open_start.elapsed().as_secs_f64() * 1000.0;
     let mut reopen_prng = SimplePrng::new(seed ^ 0x0ea9);
-    let q = reopen_prng.next_vector(dim);
+    let q = source.sample(&mut reopen_prng);
     #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
     let fq_start = Instant::now();
     let hits = col.search(None, Some(&q), 10).await?.len();
     let first_query_ms = fq_start.elapsed().as_secs_f64() * 1000.0;
-    let recall_at_10 = measure_recall(&col, &all_vecs, dim, seed).await?;
+    let recall_at_10 = measure_recall(&col, &all_vecs, seed, &source).await?;
     println!(
         "Reopen: open {open_ms:.1} ms (Engine::open {:.1}, collection {:.1}; {} Frames, {} Segmente) | erste Anfrage {first_query_ms:.1} ms | {hits} Treffer | recall@10 {recall_at_10:.3}",
         open_t.engine_open_ms, open_t.collection_ms, open_t.frames_replayed, open_t.segments_loaded
@@ -581,6 +743,15 @@ async fn run_benchmark() -> Result<(), Box<dyn std::error::Error>> {
     });
     col.close().await?;
 
+    if batch > 0 {
+        let result = run_upsert_batch(&source, total_docs, batch, seed).await?;
+        println!(
+            "upsert_batch({batch}): {:.1} docs/s | WA proc {:.2}, Gerät {:?}",
+            result.docs_per_sec, result.write_amplification, result.write_amplification_device
+        );
+        output.upsert_batch = Some(result);
+    }
+
     write_output(&output, &out_path)?;
     println!(
         "Benchmark completed successfully. Output written to `{}`.",
@@ -596,4 +767,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .enable_all()
         .build()?
         .block_on(run_benchmark())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Mittlerer Abstand zum jeweils nächsten von 200 Vektoren.
+    fn mean_nearest(clustered: bool) -> f64 {
+        let source = VectorSource::new(clustered, 64, 1_000, 7);
+        let mut prng = SimplePrng::new(11);
+        let docs: Vec<Vec<f32>> = (0..200).map(|_| source.sample(&mut prng)).collect();
+        let sum: f64 = (0..20)
+            .map(|_| {
+                let q = source.sample(&mut prng);
+                docs.iter()
+                    .map(|d| cosine_dist(&q, d))
+                    .fold(f64::MAX, f64::min)
+            })
+            .sum();
+        sum / 20.0
+    }
+
+    #[test]
+    fn cluster_vektoren_haben_nahe_nachbarn() {
+        assert!(mean_nearest(true) < 0.3, "{}", mean_nearest(true));
+        assert!(mean_nearest(false) > 0.5, "{}", mean_nearest(false));
+    }
 }

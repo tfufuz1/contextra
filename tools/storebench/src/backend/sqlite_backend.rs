@@ -361,3 +361,24 @@ impl Backend for SqliteBackend {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod durability_tests {
+    use super::*;
+
+    /// Der Vergleich ist nur fair, wenn auch SQLite jeden Commit mit fsync abschließt.
+    #[test]
+    fn writer_laeuft_mit_wal_und_synchronous_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let be = SqliteBackend::open(dir.path(), 4).unwrap();
+        let conn = be.writer.lock().unwrap();
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        let sync: i64 = conn
+            .query_row("PRAGMA synchronous", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((mode.as_str(), sync), ("wal", 2));
+    }
+}

@@ -117,7 +117,35 @@ impl BenchStore {
         vector: &[f32],
         text: String,
     ) -> Result<(), ContextraError> {
-        let write = DocumentWrite {
+        self.col
+            .insert(self.document(key, vector, text)?)
+            .await
+            .map(|_| ())
+    }
+
+    /// Fügt mehrere Dokumente mit je einem Chunk in einem Commit ein (`upsert_batch`).
+    ///
+    /// # Errors
+    ///
+    /// Ungültiger Schlüssel, falsche Dimension, zu großer Batch oder Commit-Fehler.
+    pub async fn insert_batch(
+        &self,
+        docs: &[(String, Vec<f32>, String)],
+    ) -> Result<(), ContextraError> {
+        let writes = docs
+            .iter()
+            .map(|(key, vector, text)| self.document(key, vector, text.clone()))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.col.upsert_batch(writes).await.map(|_| ())
+    }
+
+    fn document(
+        &self,
+        key: &str,
+        vector: &[f32],
+        text: String,
+    ) -> Result<DocumentWrite, ContextraError> {
+        Ok(DocumentWrite {
             collection: self.col.name().clone(),
             doc_key: DocKey::try_new(key.as_bytes().to_vec())?,
             chunks: vec![IngestChunk {
@@ -137,8 +165,7 @@ impl BenchStore {
             expected_version: ExpectedVersion::Absent,
             embedding_fingerprint: BENCH_FINGERPRINT.to_vec(),
             ingested_at_ms: 0,
-        };
-        self.col.insert(write).await.map(|_| ())
+        })
     }
 
     /// Hybrid-Suche; liefert die Dokumentschlüssel der Treffer in Rangfolge.

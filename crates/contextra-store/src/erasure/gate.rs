@@ -2,6 +2,7 @@
 //!
 //! Synchron, I/O-frei und allokationsfrei auf dem `Open`-Fast-Path.
 
+use crate::erasure::filter::scope_contains;
 use crate::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::sync::RwLock;
 use ahash::{AHashMap, RandomState};
@@ -129,7 +130,10 @@ impl KeyIndex {
             return Vec::new();
         }
         if self.fallback_linear {
-            return jobs.iter().filter(|j| j.scope.contains(raw_key)).collect();
+            return jobs
+                .iter()
+                .filter(|j| scope_contains(&j.scope, raw_key))
+                .collect();
         }
 
         let mut candidate_indices: Vec<usize> = Vec::new();
@@ -158,7 +162,7 @@ impl KeyIndex {
         let mut matched = Vec::with_capacity(candidate_indices.len());
         for i in candidate_indices {
             if let Some(job) = jobs.get(i) {
-                if job.scope.contains(raw_key) {
+                if scope_contains(&job.scope, raw_key) {
                     matched.push(job);
                 }
             }
@@ -331,6 +335,16 @@ impl GateSnapshot {
             }
         }
         decision
+    }
+
+    /// Ob ein Auftrag im Purge (`Erased`) einen Schlüssel aus `[min, max]` mit Version
+    /// `version_seq` verwerfen könnte. Konservativ: falsch-positiv erlaubt, falsch-negativ nie.
+    pub fn may_drop_in_range(&self, min: &[u8], max: &[u8], version_seq: Seq) -> bool {
+        self.jobs.iter().any(|j| {
+            j.phase == GatePhase::Erased
+                && version_seq <= j.up_to
+                && j.scope.could_overlap_range(min, max)
+        })
     }
 
     pub fn discard_rule(&self, raw_key: &[u8], version_seq: Seq) -> DiscardRule {

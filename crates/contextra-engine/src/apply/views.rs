@@ -1103,3 +1103,97 @@ mod tests {
         1.0 - dot / (na.sqrt() * nb.sqrt())
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod exact_path_measurement {
+    use super::*;
+
+    fn random_vector(state: &mut u64, dim: usize) -> Vec<f32> {
+        (0..dim)
+            .map(|_| {
+                *state ^= *state << 13;
+                *state ^= *state >> 7;
+                *state ^= *state << 17;
+                (f32::from(u16::try_from(*state % 20_001).unwrap_or(0)) / 10_000.0) - 1.0
+            })
+            .collect()
+    }
+
+    fn cosine(a: &[f32], b: &[f32]) -> f64 {
+        let (mut dot, mut na, mut nb) = (0.0f64, 0.0f64, 0.0f64);
+        for (x, y) in a.iter().zip(b) {
+            dot += f64::from(*x) * f64::from(*y);
+            na += f64::from(*x) * f64::from(*x);
+            nb += f64::from(*y) * f64::from(*y);
+        }
+        1.0 - dot / (na.sqrt() * nb.sqrt())
+    }
+
+    /// Messlauf zur Schwelle `HNSW_MIN_VECTORS` (E5/F-08): Latenz und Recall des exakten Pfads,
+    /// wie ihn die Suche aufruft (`k = 50` Kandidaten). Aufruf:
+    /// `cargo test --release -p contextra-engine --lib exact_path_measurement -- --ignored --nocapture`
+    #[test]
+    #[ignore = "Messlauf, nur im Release-Build aussagekräftig"]
+    fn exact_path_latency_and_recall() {
+        const QUERIES: usize = 300;
+        for dim in [128usize, 384] {
+            for n in [30_000u32, 100_000] {
+                let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+                let mut vs = VectorState::with_thresholds(usize::MAX - 1, usize::MAX);
+                let mut data = Vec::with_capacity(n as usize);
+                for i in 0..n {
+                    let v = random_vector(&mut seed, dim);
+                    vs.put(ChunkSlot(i), &v).unwrap();
+                    data.push(v);
+                }
+                vs.publish();
+                let reader = vs.reader();
+                let mut all = RoaringBitmap::new();
+                all.insert_range(0..n);
+                let mut times = Vec::with_capacity(QUERIES);
+                let (mut hit10, mut hit50, mut truth_runs) = (0usize, 0usize, 0usize);
+                for q in 0..QUERIES {
+                    let query = random_vector(&mut seed, dim);
+                    let request =
+                        contextra_vector::index::SearchRequest::new(&query, 50, &all).with_ef(128);
+                    let start = std::time::Instant::now();
+                    let got = reader.search(&request).unwrap();
+                    times.push(start.elapsed());
+                    if q % 6 != 0 {
+                        continue;
+                    }
+                    let mut exact: Vec<(f64, u32)> = data
+                        .iter()
+                        .zip(0u32..)
+                        .map(|(v, i)| (cosine(&query, v), i))
+                        .collect();
+                    exact.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let found = |k: usize| {
+                        exact
+                            .iter()
+                            .take(k)
+                            .filter(|(_, s)| got.iter().take(k).any(|(g, _)| g.0 == *s))
+                            .count()
+                    };
+                    hit10 += found(10);
+                    hit50 += found(50);
+                    truth_runs += 1;
+                }
+                times.sort();
+                let pct = |p: usize| {
+                    times
+                        .get(times.len() * p / 100)
+                        .map_or(0.0, |d| d.as_secs_f64() * 1e3)
+                };
+                println!(
+                    "dim={dim} n={n} p50={:.2}ms p99={:.2}ms recall@10={:.4} recall@50={:.4}",
+                    pct(50),
+                    pct(99),
+                    hit10 as f64 / (truth_runs * 10) as f64,
+                    hit50 as f64 / (truth_runs * 50) as f64,
+                );
+            }
+        }
+    }
+}

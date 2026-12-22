@@ -90,7 +90,6 @@ impl DocLocks {
     }
 
     /// Geteilte Guards für einen Dokumentstapel in streng aufsteigender Streifenordnung ohne Duplikate.
-    #[allow(dead_code)]
     pub(crate) async fn write_many<'a>(
         &self,
         tenant: TenantId,
@@ -106,7 +105,6 @@ impl DocLocks {
     }
 
     /// Exklusive Guards für einen Dokumentstapel in streng aufsteigender Streifenordnung ohne Duplikate.
-    #[allow(dead_code)]
     pub(crate) async fn purge_many<'a>(
         &self,
         tenant: TenantId,

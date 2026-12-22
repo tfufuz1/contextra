@@ -19,12 +19,12 @@ use contextra_store::record::{
 };
 use contextra_store::{LsmConfig, LsmStorage, OpenReport};
 use contextra_types::{
-    CatalogColId, CollectionName, ContextraError, GenerationId, ModelMismatchDetail, Result,
-    TenantId, TxId,
+    CatalogColId, ChunkSlot, CollectionName, ContextraError, GenerationId, ModelMismatchDetail,
+    Result, TenantId, TxId,
 };
 
 use crate::apply::metadata::MetadataIndex;
-use crate::apply::views::{analyze_text, TextView};
+use crate::apply::views::{analyze_text, CollectionView, TextView};
 use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
 use crate::collection::DocLocks;
@@ -102,10 +102,16 @@ impl EngineConfig {
 /// Gesundheitszustand der Engine (u. a. Hintergrundarbeiter für `pending-delete.list`, `B-55d`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineHealth {
-    /// `true`, sobald ein Hintergrundarbeiter unerwartet mit Fehler endete.
+    /// `true`, sobald ein Hintergrundarbeiter unerwartet mit Fehler endete oder der
+    /// Textindex noch nicht vollständig ist (Suchergebnisse können Treffer vermissen).
     pub degraded: bool,
     /// Anzahl fehlgeschlagener oder erzwungen abgebrochener Läufe des Pending-Delete-Workers.
     pub pending_worker_failures: u64,
+    /// `true`, solange der Textindex nach dem Öffnen im Hintergrund nachgezogen wird.
+    pub text_index_rebuilding: bool,
+    /// Anzahl gescheiterter Nachzüge; die betroffene Collection bleibt bis zum nächsten
+    /// Öffnen unvollständig durchsuchbar.
+    pub text_rebuild_failures: u64,
 }
 
 #[derive(Default)]
@@ -124,9 +130,128 @@ impl EngineHealthState {
         EngineHealth {
             degraded: self.degraded.load(Ordering::Acquire),
             pending_worker_failures: self.pending_worker_failures.load(Ordering::Relaxed),
+            text_index_rebuilding: false,
+            text_rebuild_failures: 0,
         }
     }
 }
+
+/// Stand des asynchronen Textindex-Nachzugs (`RankingAsync`, `Z-9`).
+#[derive(Default)]
+pub(crate) struct TextRebuild {
+    pending: tokio::sync::watch::Sender<usize>,
+    failures: AtomicU64,
+}
+
+impl TextRebuild {
+    pub(crate) fn pending(&self) -> usize {
+        *self.pending.borrow()
+    }
+
+    fn failures(&self) -> u64 {
+        self.failures.load(Ordering::Acquire)
+    }
+
+    /// Wartet, bis kein Nachzug mehr läuft. Ein Generationswechsel darf erst danach beginnen,
+    /// sonst übernähme er eine halb gefüllte Textsicht.
+    pub(crate) async fn wait(&self) {
+        let mut rx = self.pending.subscribe();
+        // Der Sender lebt in `self`; `changed` kann deshalb nicht scheitern.
+        while *rx.borrow_and_update() > 0 {
+            if rx.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    fn spawn(
+        self: &Arc<Self>,
+        view: Arc<CollectionView>,
+        live_text: Vec<(ChunkSlot, String)>,
+    ) -> tokio::task::JoinHandle<()> {
+        self.pending.send_modify(|n| *n = n.saturating_add(1));
+        let mut ticket = RebuildTicket {
+            rebuild: Arc::clone(self),
+            succeeded: false,
+        };
+        tokio::task::spawn_blocking(move || match merge_text_rebuild(&view, live_text) {
+            Ok(()) => ticket.succeeded = true,
+            Err(e) => tracing::error!(error = %e, "asynchroner Text-Rebuild abgebrochen"),
+        })
+    }
+}
+
+/// Meldet das Ende eines Nachzugs, auch bei Panik oder Abbruch des Tasks.
+struct RebuildTicket {
+    rebuild: Arc<TextRebuild>,
+    succeeded: bool,
+}
+
+impl Drop for RebuildTicket {
+    fn drop(&mut self) {
+        if !self.succeeded {
+            self.rebuild.failures.fetch_add(1, Ordering::AcqRel);
+        }
+        self.rebuild
+            .pending
+            .send_modify(|n| *n = n.saturating_sub(1));
+    }
+}
+
+/// Führt den Altstand in die **laufende** Textsicht ein, statt sie zu ersetzen: Während des
+/// Nachzugs schreibt und retired der Applier weiter in dieselbe Sicht.
+///
+/// Slots werden innerhalb einer Generation nie wiederverwendet. Ein Slot, der schon indiziert
+/// ist (WAL-Replay) oder inzwischen retired wurde, wird übersprungen. Die Retired-Prüfung
+/// läuft unter derselben Sperre wie das Einfügen; ein späteres Retire trifft den Eintrag.
+fn merge_text_rebuild(view: &CollectionView, live_text: Vec<(ChunkSlot, String)>) -> Result<()> {
+    let present: roaring::RoaringBitmap = {
+        let st = view.state.read();
+        if st.text.is_restored_from_segments() {
+            return Ok(());
+        }
+        let (_, lengths) = st.text.freeze(|_| true);
+        lengths.into_iter().map(|(slot, _)| slot.0).collect()
+    };
+    for batch in live_text.chunks(LOAD_TEXT_BATCH_SIZE) {
+        // Analyse außerhalb der Sperre, damit Schreiber nicht warten.
+        let analyses =
+            crate::compute_pool::par_map(batch, |(slot, text)| (*slot, analyze_text(text)));
+        let mut st = view.state.write();
+        for (slot, analysis) in analyses {
+            if present.contains(slot.0) || view.vis.is_retired(slot) {
+                continue;
+            }
+            analysis
+                .and_then(|a| st.text.insert_analysis(slot, &a))
+                .map_err(|e| ContextraError::Internal(format!("Textindex: {e}").into()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Bericht von [`Engine::quiesce`]: was nach Ablauf noch offen ist.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct QuiesceReport {
+    /// Laufende Textindex-Nachzüge.
+    pub text_rebuilds_pending: usize,
+    /// Collections, deren Vektorindex-Aufbau noch läuft oder fällig ist.
+    pub vector_builds_pending: usize,
+    /// Offene Löschaufträge. Sie laufen nicht von selbst weiter, sondern erst durch ein
+    /// erneutes `erase`; `quiesce` wartet deshalb nicht auf sie.
+    pub open_erasure_jobs: usize,
+}
+
+impl QuiesceReport {
+    /// `true`, wenn nichts mehr offen ist.
+    pub fn is_quiescent(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Abstand zwischen zwei Prüfungen in [`Engine::quiesce`].
+const QUIESCE_POLL: Duration = Duration::from_millis(5);
 
 /// Intervall, in dem beim Herunterfahren erneut `notify_one` gesendet wird, damit ein
 /// verlorenes Permit in `retry_until_drained` den Stopp nicht verzögert (`B-55d`).
@@ -243,6 +368,8 @@ pub struct Engine {
     search_slots: Arc<tokio::sync::Semaphore>,
     health: Arc<EngineHealthState>,
     pending_worker: PendingDeleteWorker,
+    text_rebuild: Arc<TextRebuild>,
+    text_tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl Engine {
@@ -268,7 +395,14 @@ impl Engine {
 
         let storage = Arc::new(storage);
         let derived_rebuild_needed = storage.derived_rebuild_needed();
-        reload_collections_single_scan(&storage, &applier, derived_rebuild_needed).await?;
+        let pending_text =
+            reload_collections_single_scan(&storage, &applier, derived_rebuild_needed).await?;
+        let text_rebuild = Arc::new(TextRebuild::default());
+        // `RankingAsync` (`Z-9`): Text-Tokenisierung außerhalb des synchronen Open-Pfads.
+        let text_tasks = pending_text
+            .into_iter()
+            .map(|(view, live_text)| text_rebuild.spawn(view, live_text))
+            .collect();
         let erasure_gate = Arc::new(ErasureGate::new());
         let search_limit = config.max_concurrent_searches.map_or_else(
             || std::thread::available_parallelism().map_or(1, NonZeroUsize::get),
@@ -289,6 +423,8 @@ impl Engine {
             search_slots: Arc::new(tokio::sync::Semaphore::new(search_limit)),
             health,
             pending_worker,
+            text_rebuild,
+            text_tasks,
         })
     }
 
@@ -465,9 +601,12 @@ impl Engine {
             erasure_config: self.erasure_config.clone(),
             install_key: Arc::clone(&self.install_key),
             doc_locks: Arc::clone(&self.doc_locks),
+            text_rebuild: Arc::clone(&self.text_rebuild),
             search_slots: Arc::clone(&self.search_slots),
             #[cfg(test)]
             records_read: Arc::default(),
+            #[cfg(test)]
+            purge_jobs: Arc::default(),
         }
     }
 
@@ -509,13 +648,61 @@ impl Engine {
 
     /// Aktueller Gesundheitszustand der Engine (u. a. Pending-Delete-Worker, `B-55d`).
     pub fn health(&self) -> EngineHealth {
-        self.health.snapshot()
+        let mut health = self.health.snapshot();
+        health.text_index_rebuilding = self.text_rebuild.pending() > 0;
+        health.text_rebuild_failures = self.text_rebuild.failures();
+        health.degraded |= health.text_index_rebuilding || health.text_rebuild_failures > 0;
+        health
+    }
+
+    /// Wartet höchstens `timeout` auf Hintergrundarbeit (Textindex-Nachzug, Vektorindex) und
+    /// meldet die Reste (`B-750`). Schließt nichts; danach kann weitergearbeitet werden.
+    ///
+    /// Ein Zeitüberschreiten ist kein Fehler: Der Bericht nennt, was offen ist. Die Frist wird
+    /// über die `Clock` des Stores gemessen. Flush und Compaction des Stores sind nicht erfasst.
+    pub async fn quiesce(&self, timeout: Duration) -> Result<QuiesceReport> {
+        if self.storage.is_closed() {
+            return Err(ContextraError::Closed);
+        }
+        let clock = self.storage.clock();
+        let start = clock.monotonic_nanos();
+        loop {
+            let mut report = QuiesceReport {
+                text_rebuilds_pending: self.text_rebuild.pending(),
+                vector_builds_pending: 0,
+                open_erasure_jobs: 0,
+            };
+            for (tenant, col) in self.applier.view_ids() {
+                if let Some(view) = self.applier.view(tenant, col) {
+                    // Ein fälliger Aufbau startet sonst erst mit der nächsten Suche.
+                    crate::apply::views::maybe_spawn_hnsw_build(&view);
+                    if !view.state.read().vectors.is_idle() {
+                        report.vector_builds_pending =
+                            report.vector_builds_pending.saturating_add(1);
+                    }
+                }
+            }
+            let idle = report.text_rebuilds_pending == 0 && report.vector_builds_pending == 0;
+            let elapsed = Duration::from_nanos(clock.monotonic_nanos().saturating_sub(start));
+            if idle || elapsed >= timeout {
+                report.open_erasure_jobs = self.storage.erasure_kernel().open_jobs().len();
+                return Ok(report);
+            }
+            tokio::time::sleep(QUIESCE_POLL).await;
+        }
     }
 
     /// Schließt die Engine sauber (D-199: Hintergrundarbeiter zuerst, dann letzte `fdatasync`-Gruppe).
     pub async fn close(mut self) -> Result<()> {
         self.applier.cancel_all_hnsw_builds();
         self.pending_worker.shutdown().await;
+        // Erst den Nachzug abschließen: Der Flush beim Schließen schriebe sonst eine halbe
+        // Textsicht in die Segmente, die das nächste Öffnen für vollständig hielte.
+        for task in std::mem::take(&mut self.text_tasks) {
+            if let Err(e) = task.await {
+                tracing::error!(error = %e, "Text-Rebuild-Task gescheitert");
+            }
+        }
         self.storage.close().await
     }
 }
@@ -565,7 +752,8 @@ async fn reload_collections_single_scan(
     storage: &Arc<LsmStorage>,
     applier: &EngineApplier,
     derived_rebuild_needed: bool,
-) -> Result<()> {
+) -> Result<Vec<PendingText>> {
+    let mut pending = Vec::new();
     for (tenant, col) in applier.view_ids() {
         let (_scans, pending_text) = reload_one_collection_single_scan(
             storage,
@@ -575,35 +763,13 @@ async fn reload_collections_single_scan(
             derived_rebuild_needed,
         )
         .await?;
-        if let Some((view, live_text)) = pending_text {
-            // `RankingAsync` (`Z-9`): Text-Tokenisierung außerhalb des synchronen Open-Pfads.
-            tokio::task::spawn_blocking(move || {
-                let mut text = TextView::default();
-                let mut batch = Vec::with_capacity(LOAD_TEXT_BATCH_SIZE);
-                for item in live_text {
-                    batch.push(item);
-                    if batch.len() >= LOAD_TEXT_BATCH_SIZE {
-                        if let Err(e) = flush_text_batch(&mut text, &mut batch) {
-                            tracing::warn!(error = %e, "asynchroner Text-Rebuild abgebrochen");
-                            return;
-                        }
-                    }
-                }
-                if !batch.is_empty() {
-                    if let Err(e) = flush_text_batch(&mut text, &mut batch) {
-                        tracing::warn!(error = %e, "asynchroner Text-Rebuild abgebrochen");
-                        return;
-                    }
-                }
-                let mut st = view.state.write();
-                if !st.text.is_restored_from_segments() {
-                    st.text = text;
-                }
-            });
-        }
+        pending.extend(pending_text);
     }
-    Ok(())
+    Ok(pending)
 }
+
+/// Sicht und Altstand der Texte, die im Hintergrund nachzuziehen sind.
+type PendingText = (Arc<CollectionView>, Vec<(ChunkSlot, String)>);
 
 /// Führt genau einen `BorrowingScan` über `t:{tenant}:c:{col}:` aus und gibt
 /// `(scan_count, optionaler asynchroner Text-Nachzug)` zurück.
@@ -613,13 +779,7 @@ async fn reload_one_collection_single_scan(
     tenant: TenantId,
     col: CatalogColId,
     derived_rebuild_needed: bool,
-) -> Result<(
-    usize,
-    Option<(
-        Arc<crate::apply::views::CollectionView>,
-        Vec<(contextra_types::ChunkSlot, String)>,
-    )>,
-)> {
+) -> Result<(usize, Option<PendingText>)> {
     let Some(view) = applier.view(tenant, col) else {
         return Ok((0, None));
     };

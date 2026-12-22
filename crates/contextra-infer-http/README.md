@@ -59,5 +59,5 @@ assert!(prompt.contains("<system>"));
 
 ## Lizenzen
 
-Lizenziert unter `MIT OR Apache-2.0`.
+Lizenziert unter `AGPL-3.0-only OR LicenseRef-Contextra-Commercial`, siehe [`LICENSE`](../../LICENSE) und [`COMMERCIAL.md`](../../COMMERCIAL.md).
 EOF

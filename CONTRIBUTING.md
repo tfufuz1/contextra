@@ -22,8 +22,8 @@ Vielen Dank für dein Interesse an Contextra. Bitte beachte die folgenden Arbeit
 
 ## 2. Lizenz und Rechteübertragung (CLA)
 
-- Aktuell steht das Repository unter `MIT OR Apache-2.0` (`Cargo.toml`, `LICENSE-MIT`, `LICENSE-APACHE`).
-- Vor einer künftigen Umstellung auf Dual-Licensing (`B-30`: AGPLv3 + kommerzielle OEM-Lizenz) wird ein Contributor License Agreement (`docs/rechte/CLA-ENTWURF.md`) erforderlich sein. **Ohne unterzeichnetes CLA (nach Anwaltsfreigabe) werden keine externen Code-Beiträge übernommen.**
+- Das Repository steht unter `AGPL-3.0-only OR LicenseRef-Contextra-Commercial` ([`LICENSE`](LICENSE), [`COMMERCIAL.md`](COMMERCIAL.md)).
+- Das kommerzielle Lizenzmodell braucht für jeden fremden Beitrag ein Contributor License Agreement (`docs/rechte/CLA-ENTWURF.md`). **Ohne unterzeichnetes CLA (nach Anwaltsfreigabe) werden keine externen Code-Beiträge übernommen.**
 
 ## 3. Transparenz für KI-generierte Beiträge
 

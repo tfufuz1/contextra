@@ -4,7 +4,7 @@
 
 ## Zweck
 
-Ein einfaches Developer Certificate of Origin (DCO) genügt nicht, um Beiträge für ein Dual-Licensing-Modell (AGPLv3 + kommerzielle OEM-Lizenz, vgl. `BACKLOG.md` `B-30`) rechtssicher neu zu lizenzieren. Dieser Entwurf sieht daher eine weitreichende, unwiderrufliche Nutzungsrechts-Einräumung bzw. Rechteübertragung mit Relizenzierungsrecht vor.
+Ein einfaches Developer Certificate of Origin (DCO) genügt nicht, um Beiträge für ein Dual-Licensing-Modell (AGPLv3 + kommerzielle OEM-Lizenz, vgl. `COMMERCIAL.md`) rechtssicher neu zu lizenzieren. Dieser Entwurf sieht daher eine weitreichende, unwiderrufliche Nutzungsrechts-Einräumung bzw. Rechteübertragung mit Relizenzierungsrecht vor.
 
 ---
 

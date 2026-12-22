@@ -30,6 +30,10 @@ name = "scale-100k"
 path = "src/bin/scale_100k.rs"
 
 [[bin]]
+name = "eval-de"
+path = "src/bin/eval_de.rs"
+
+[[bin]]
 name = "r1-measure"
 path = "src/bin/r1_measure.rs"
 

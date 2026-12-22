@@ -814,7 +814,7 @@ impl KernelStoreScanner {
         Self {
             layer,
             deps,
-            detect: contextra_ports::erasure::KeyScope::contains,
+            detect: crate::erasure::filter::scope_contains,
         }
     }
 

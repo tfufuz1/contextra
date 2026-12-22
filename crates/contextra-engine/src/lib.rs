@@ -52,7 +52,7 @@ pub use apply::EngineApplier;
 
 pub use collection::{
     BulkOutcome, CollectionHandle, ErasureMarks, ExplainResponse, LoadedDocument, SearchQuery,
-    SearchResponse, MAX_BATCH_DOCS,
+    SearchResponse, MAX_BATCH_DOCS, MAX_ERASE_BATCH_DOCS,
 };
 pub use commit::{DocumentWrite, ExpectedVersion, IngestChunk, WriteOutcome};
 pub use contextra_crypto::{
@@ -64,8 +64,10 @@ pub use contextra_store::record::{
     ChunkRecord, DocumentManifest, ManifestSource, MetadataScalar, RecordFlags,
 };
 pub use contextra_store::segments::DEFAULT_ERASE_RESERVE_BYTES;
-pub use engine::{Engine, EngineConfig, EngineHealth};
-pub use erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate};
+pub use engine::{Engine, EngineConfig, EngineHealth, QuiesceReport};
+pub use erasure::{
+    BatchEraseItem, EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate,
+};
 pub use packer::{PackCandidate, PackOrder, RecallContext, RecallEvidence, RecallOptions};
 pub use relations::{
     CascadeOutcome, ChunkRelations, PathQuery, Relation, RelationHit, RelationPath, TimeScope,

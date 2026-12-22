@@ -271,6 +271,28 @@ impl PendingDelete {
         stop_flag: &AtomicBool,
         stop: &Notify,
     ) -> Result<bool, ErasureError> {
+        // Vor jeder Arbeit anmelden: Auch ein `notify_waiters` während eines laufenden
+        // `drain_pending` geht so nicht verloren (`B-55c`).
+        let mut stopped = std::pin::pin!(stop.notified());
+        if stopped.as_mut().enable() {
+            stop_flag.store(true, Ordering::Release);
+            return Ok(false);
+        }
+        let result = self.drain_until(stop_flag, stopped.as_mut()).await;
+        // Ein hier eingetroffenes Signal verbraucht `stopped`: dauerhaft vermerken.
+        tokio::select! {
+            biased;
+            () = stopped => stop_flag.store(true, Ordering::Release),
+            () = std::future::ready(()) => {}
+        }
+        result
+    }
+
+    async fn drain_until(
+        &self,
+        stop_flag: &AtomicBool,
+        mut stopped: std::pin::Pin<&mut tokio::sync::futures::Notified<'_>>,
+    ) -> Result<bool, ErasureError> {
         loop {
             if stop_flag.load(Ordering::Acquire) {
                 return Ok(false);
@@ -289,7 +311,7 @@ impl PendingDelete {
                 let wait = self.retry_backoff().await;
                 tokio::select! {
                     () = tokio::time::sleep(wait) => {}
-                    () = stop.notified() => {
+                    () = stopped.as_mut() => {
                         stop_flag.store(true, Ordering::Release);
                         return Ok(false);
                     }

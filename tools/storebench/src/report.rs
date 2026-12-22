@@ -8,7 +8,7 @@ use contextra_types::ContextraError;
 use serde::{Deserialize, Serialize};
 
 use crate::corpus::QualityMetrics;
-use crate::measure::{BackendResults, HygieneReport, Measured, SummaryStats};
+use crate::measure::{BackendResults, CgroupStats, HygieneReport, Measured, SummaryStats};
 
 /// Systeminformationen für `results.json` und `ENTSCHEIDUNG.md`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -167,6 +167,17 @@ pub fn evaluate_rule(
         }
     };
 
+    for (label, c, s) in [
+        ("nach Aufbau", &ctx.cgroup_build, &sql.cgroup_build),
+        ("nach Suche", &ctx.cgroup_search, &sql.cgroup_search),
+    ] {
+        details.push(format!(
+            "memory.current {label} inkl. Seitencache (ohne Regelwirkung): contextra={}, sqlite={}",
+            fmt_cgroup(c.as_ref()),
+            fmt_cgroup(s.as_ref())
+        ));
+    }
+
     let criterion_b_coldstart = match (
         median_of(&ctx.cold_start_total_ms),
         median_of(&sql.cold_start_total_ms),
@@ -283,6 +294,17 @@ pub struct FullReport {
     pub rule_evaluation: RuleEvaluation,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stages: Vec<StageReport>,
+}
+
+fn fmt_cgroup(m: Option<&Measured<CgroupStats>>) -> String {
+    match m {
+        Some(Measured::Ok { data }) => format!(
+            "{:.1} MiB (anon {:.1}, file {:.1})",
+            data.current_mib.median, data.anon_mib.median, data.file_mib.median
+        ),
+        Some(Measured::NichtGemessen { reason, .. }) => format!("nicht gemessen ({reason})"),
+        None => "nicht gemessen".to_string(),
+    }
 }
 
 fn fmt_stat(m: &Measured<SummaryStats>, unit: &str, prec: usize) -> String {
@@ -575,6 +597,8 @@ mod tests {
             write_docs_per_sec: dummy_stat(100.0),
             erasure_hits: dummy_stat(erasure_hits),
             erasure_files_scanned: dummy_stat(10.0),
+            cgroup_build: None,
+            cgroup_search: None,
             crash: Measured::Ok {
                 data: CrashResult {
                     cycles: 10,
@@ -582,6 +606,7 @@ mod tests {
                     lost_acked_writes: 0,
                     partial_states: 0,
                     open_failures: 0,
+                    min_acked_per_cycle: 5,
                     first_open_failure: None,
                 },
             },

@@ -2,7 +2,7 @@
 
 Dieser Ordner bündelt die Dokumentation zur Rechtekette, zu künftigen Lizenzentscheidungen und zum Nachweis menschlicher Schöpfung an Contextra.
 
-**Wichtig:** Bis zum Vorliegen des Rechtsgutachtens und der Erfüllung der Bedingungen aus `WP-G` bleiben `LICENSE-MIT`, `LICENSE-APACHE` und `workspace.package.license` (`MIT OR Apache-2.0`) **unverändert**.
+**Stand 2026-12-22:** Das Repository steht auf Anweisung des Besitzers unter `AGPL-3.0-only OR LicenseRef-Contextra-Commercial`. Das Rechtsgutachten steht noch aus und ist vor dem ersten Verkauf einer kommerziellen Lizenz nötig, weil diese eine geklärte Rechtekette voraussetzt.
 
 ## Inhalt
 

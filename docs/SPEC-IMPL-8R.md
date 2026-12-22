@@ -117,7 +117,7 @@ Ring 0 (0 tokio):
 | `F-13` | P0 | `B-542`, `B-528`, `B-539`, `B-903`, `B-900`, `B-40` | `WS-6` | `C6.1`–`C6.4` | `AB-1`–`AB-6` revidiert grün, Miri `< 180 s`, LazyFS `>= 300` Zyklen | Entferntes `fdatasync` in WAL -> LazyFS meldet ACK-Verlust `[D]` |
 | `F-14` | P2 | `B-952`, `B-102`, `B-100`, `B-150`, `B-44e`, `B-951` | `WS-2`, `WS-7` | `C2.2`, `C7.1`, `C7.2` | `syn`-AST + `semver-checks` grün, `0` Test-`unsafe` außer Inseln, `0` fehlende `SAFETY` | Zufalls-`HashMap` / Test-`unsafe` in `text` -> Gate rot `[D]` |
 | `W-03` | P1 | `SPEC`, `D-207`, `D-196`, `D-203`, `deny.toml`, `capabilities.toml` | `WS-7` | `C7.5` | `docs_consistency.py` 100 % grün, `Z-4`–`Z-9` & `R-14` geschlossen | Widerspruch `ERASE_RESERVE_MIN` -> `R-14`-Gate rot `[D]` |
-| `W-04` | P2 | `B-30`, `B-650`, `B-600`–`602`, `B-203`, `B-852`, `B-750`, `B-26`, `B-101` | `WS-7` | `C7.3`, `C7.4` | Localhost-Egress-Test, `doctor` HW-Check, `B-30` AGPLv3+OEM, CDX 1.6 | Nicht-Localhost-IP im Offline-Profil -> `INV-EGRESS-1` fail `[D]` |
+| `W-04` | P2 | `B-650`, `B-600`–`602`, `B-203`, `B-852`, `B-750`, `B-26`, `B-101` | `WS-7` | `C7.3`, `C7.4` | Localhost-Egress-Test, `doctor` HW-Check, CDX 1.6 | Nicht-Localhost-IP im Offline-Profil -> `INV-EGRESS-1` fail `[D]` |
 | `F-10` | P2 | `B-715`, `B-710`, `B-1069` | `WS-8` (+ `WS-1`) | `C8.1` | 1.0 kompiliert mit `FusionMode` + `RetrievalConfidenceFeatures` Anker | Unbekanntes `FusionMode`-Tag -> Fail-closed Deserialisierung `[D]` |
 | `F-12` | P2 | `B-46`, `B-47a`–`e`, `B-151`, `B-48`, `B-538`, `B-1070`, `B-707`, `B-711` | `WS-8` (`mlock` `WS-3`, `doctor`/`quiesce` `WS-7`) | `C8.1`, `C8.2` | `CommitLane` `P0`–`P3`, `boot_uuid`, `MANIFEST` v3 TLV `0x0003`, `rtrb` Advisory-Gate | FFI-Build mit `panic=abort` -> `compile_error!` `[V][D]` |
 | `W-05` | Bed. | `Blob-V6` Escape-Hatch (nur bei `AB-5 >= 6x`) | Anhang §11.2 | `CB.1`–`CB.3` (bed.) | Nur bei `EXP-1 >= 6,0x` & `AB-6` PASS; Stop-Loss `<= 9 PW` | Manipuliertes `BlobRef`-Digest -> `CorruptSegment` fail-closed `[D]` |
@@ -321,7 +321,7 @@ Inline `const { assert!(RANK > HELD, "INV-LOCK-1: Lock-Rang muss strikt steigen"
 - **`0` Test-`unsafe` außerhalb der Inseln:** Alle 16 Test-`unsafe` (`contextra-text/tests/alloc_profiler.rs`, `contextra-vector/tests/{hnsw_alloc,flat_alloc,registration_gate}.rs`) durch `contextra_sys::counting_alloc::CountingAlloc` bzw. `B-952` beseitigen.
 - **Aufräumen:** `B-102` (`types` Pub-Budget `<= 150`), `B-100` (Konstanten-Zentralisierung `R-14`), `B-150`, `B-44e` (`clippy.toml` Random-Seed-Verbot).
 - **Edge-Security & Betrieb:** `B-650` (`EndpointPolicy::LocalOnly` auf aufgelöster `SocketAddr::ip().is_loopback()`, 0 Redirects), `B-600`–`602` (`PdfExtractor` `ResourceBudget`, Feature `ingest-office`, `ChunkLimits::for_profile`), `B-203`/`B-852` (`contextra doctor`), `B-750` (`Contextra::quiesce`), `B-26` (`reembed`), `B-101` (`size_of::<ContextraError>() <= 24`).
-- **Dual-Licensing & EU CRA (`B-30`):** Nur auf ausdrückliche Besitzer-Freigabe: `AGPL-3.0-only OR LicenseRef-Contextra-Commercial`, `LICENSE-AGPL`/`LICENSE-COMMERCIAL`/`LICENSE-EVAL`, CycloneDX-1.6-SBOM (`cargo cyclonedx --spec-version 1.6 --format json --all`).
+- **Dual-Licensing & EU CRA:** Lizenz umgesetzt (`AGPL-3.0-only OR LicenseRef-Contextra-Commercial`, `LICENSE`, `COMMERCIAL.md`). Offen: CycloneDX-1.6-SBOM (`cargo cyclonedx --spec-version 1.6 --format json --all`).
 
 ---
 

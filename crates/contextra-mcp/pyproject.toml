@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Model Context Protocol (MCP) stdio server for Contextra Brain"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT OR Apache-2.0" }
+license = { text = "AGPL-3.0-only OR LicenseRef-Contextra-Commercial" }
 authors = [
     { name = "Contextra Contributors" }
 ]
@@ -16,8 +16,7 @@ keywords = ["mcp", "model-context-protocol", "contextra", "vector-database", "ra
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
-    "License :: OSI Approved :: Apache Software License",
+    "License :: OSI Approved :: GNU Affero General Public License v3",
     "Programming Language :: Python :: 3",
     "Programming Language :: Rust",
     "Topic :: Database",

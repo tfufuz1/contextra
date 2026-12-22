@@ -616,6 +616,84 @@ async fn t_seg_3_corrupt_segment_opens_degraded_fail_soft() {
     store.close().await.unwrap();
 }
 
+fn segment_files(dir: &std::path::Path, prefix: &str) -> Vec<std::path::PathBuf> {
+    let mut segs: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(prefix) && n.ends_with(".csg"))
+        })
+        .collect();
+    segs.sort();
+    segs
+}
+
+async fn open_recording(cfg: LsmConfig) -> (LsmStorage, Arc<RecordingVectorApplier>) {
+    let applier = Arc::new(RecordingVectorApplier::default());
+    let store = LsmStorage::open_with_applier(cfg, applier.clone())
+        .await
+        .unwrap();
+    (store, applier)
+}
+
+/// T-SEG-4 (`F-01`): Ein beschädigtes Text-/Vis-Segment darf die intakten Vektorsegmente nicht
+/// mitreißen; Vektoren sind aus den KV-Records nicht herleitbar.
+#[tokio::test]
+async fn t_seg_4_broken_derived_segment_keeps_vector_segments() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    {
+        let (store, _) = open_recording(cfg.clone()).await;
+        seed_one_chunk_and_flush(&store).await;
+        store.close().await.unwrap();
+    }
+    let vis = segment_files(dir.path(), "vis-").remove(0);
+    let mut bytes = std::fs::read(&vis).unwrap();
+    bytes[70] ^= 0xFF;
+    std::fs::write(&vis, bytes).unwrap();
+
+    for round in 0..4 {
+        let (store, applier) = open_recording(cfg.clone()).await;
+        assert!(
+            !applier.vectors.lock().unwrap().is_empty(),
+            "Öffnen {round}: intakte Vektoren müssen restauriert werden"
+        );
+        assert!(
+            store.derived_rebuild_needed(),
+            "Öffnen {round}: ohne neue Kette bleibt der Neuaufbau nötig"
+        );
+        store.close().await.unwrap();
+    }
+    assert_eq!(segment_files(dir.path(), "vec-").len(), 1);
+}
+
+/// T-SEG-5 (`F-01`): Ein Lesefehler, der keine Beschädigung ist, bricht das Öffnen ab, statt
+/// Segmente auszusortieren.
+#[tokio::test]
+async fn t_seg_5_io_error_is_not_treated_as_corruption() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..Default::default()
+    };
+    {
+        let (store, _) = open_recording(cfg.clone()).await;
+        seed_one_chunk_and_flush(&store).await;
+        store.close().await.unwrap();
+    }
+    let vec_seg = segment_files(dir.path(), "vec-").remove(0);
+    std::fs::remove_file(&vec_seg).unwrap();
+    std::fs::create_dir(&vec_seg).unwrap();
+
+    let res = LsmStorage::open_with_applier(cfg, Arc::new(RecordingVectorApplier::default())).await;
+    assert!(res.is_err(), "EISDIR ist kein Segmentschaden");
+}
+
 /// T-GATE-1 (`D-99`): Ein vom Löschgate gesperrter Slot schreibt keine Nutzbytes in Segmente.
 #[tokio::test]
 async fn t_gate_1_gated_slot_has_no_payload_in_segment() {

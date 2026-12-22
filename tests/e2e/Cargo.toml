@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
+license.workspace = true
 description = "Produkt-Abnahmetests E2E-0..E2E-3 gegen das Release-Binary (SPEC §10.4, R-11)"
 
 [features]

@@ -7,6 +7,7 @@ pub mod cutover;
 mod maintenance;
 pub(super) mod read;
 pub(crate) mod segment_merge;
+pub(crate) mod segment_restore;
 mod write;
 
 use super::*;

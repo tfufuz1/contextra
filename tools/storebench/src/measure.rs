@@ -154,6 +154,8 @@ pub fn evict_dir_page_cache(dir: &Path) -> Result<usize, ContextraError> {
                 walk(&p, count)?;
             } else if p.is_file() {
                 let f = File::open(&p)?;
+                // Schmutzige Seiten verwirft DONTNEED nicht: erst zurückschreiben.
+                f.sync_all()?;
                 contextra_sys::fadvise_dontneed(&f, 0, 0)?;
                 *count += 1;
             }
@@ -212,6 +214,44 @@ impl SummaryStats {
     }
 }
 
+/// Speicher der eigenen cgroup inklusive Seitencache (`memory.current`, `memory.stat`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CgroupMemory {
+    pub current_bytes: u64,
+    pub anon_bytes: u64,
+    pub file_bytes: u64,
+}
+
+fn parse_memory_stat(current: &str, stat: &str) -> Option<CgroupMemory> {
+    let field = |name: &str| {
+        stat.lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix(' '))
+            .and_then(|v| v.trim().parse::<u64>().ok())
+    };
+    Some(CgroupMemory {
+        current_bytes: current.trim().parse().ok()?,
+        anon_bytes: field("anon")?,
+        file_bytes: field("file")?,
+    })
+}
+
+/// `None`, wenn die cgroup weitere Prozesse enthält: Der Wert wäre dann nicht diesem
+/// Backend zuzuordnen.
+fn read_own_cgroup_memory() -> Option<CgroupMemory> {
+    let entry = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let rel = entry.lines().find_map(|l| l.strip_prefix("0::"))?;
+    let dir = Path::new("/sys/fs/cgroup").join(rel.trim_start_matches('/'));
+    let procs = std::fs::read_to_string(dir.join("cgroup.procs")).ok()?;
+    let own = std::process::id().to_string();
+    if procs.lines().any(|p| p != own) {
+        return None;
+    }
+    parse_memory_stat(
+        &std::fs::read_to_string(dir.join("memory.current")).ok()?,
+        &std::fs::read_to_string(dir.join("memory.stat")).ok()?,
+    )
+}
+
 /// Einzelmessung RSS/HWM und Aufbau-Instrumentierung.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RssSample {
@@ -223,6 +263,8 @@ pub struct RssSample {
     pub commits: usize,
     #[serde(default)]
     pub commits_per_sec: f64,
+    #[serde(default)]
+    pub cgroup: Option<CgroupMemory>,
 }
 
 /// Aufbau-Statistik (Commits/s, Aufbauzeit).
@@ -279,6 +321,9 @@ pub struct SearchSample {
     pub recall_at_10: f64,
     pub mrr: f64,
     pub queries: usize,
+    /// Speicher nach den Suchen, Seitencache der Datenbank inbegriffen.
+    #[serde(default)]
+    pub cgroup: Option<CgroupMemory>,
 }
 
 /// Einzelmessung Schreibdurchsatz.
@@ -315,6 +360,27 @@ pub struct CrashResult {
     /// Fehlertext des ersten gescheiterten Öffnens oder Prüfens.
     #[serde(default)]
     pub first_open_failure: Option<String>,
+    /// Kleinste Zahl quittierter Schreibvorgänge eines Zyklus.
+    #[serde(default)]
+    pub min_acked_per_cycle: usize,
+}
+
+/// Ein Zyklus ohne genügend quittierte Schreibvorgänge prüft nichts: Der Lauf ist dann
+/// ungültig, auch wenn kein Verlust gefunden wurde.
+fn check_crash_coverage(
+    acked_per_cycle: &[usize],
+    cycles: usize,
+    min_acks: usize,
+) -> Result<usize, String> {
+    let min = acked_per_cycle.iter().copied().min().unwrap_or(0);
+    let short = acked_per_cycle.iter().filter(|&&n| n < min_acks).count();
+    if cycles == 0 || min_acks == 0 || acked_per_cycle.len() != cycles || short > 0 {
+        return Err(format!(
+            "INVALID: {short} von {} Zyklen (geplant {cycles}) mit weniger als {min_acks} quittierten Schreibvorgängen (Minimum {min})",
+            acked_per_cycle.len()
+        ));
+    }
+    Ok(min)
 }
 
 /// Optionale Messgröße mit Grund und optionalem Beweisordner bei Auslassung.
@@ -433,6 +499,11 @@ pub struct BackendResults {
     pub erasure_hits: Measured<SummaryStats>,
     pub erasure_files_scanned: Measured<SummaryStats>,
     pub crash: Measured<CrashResult>,
+    /// `memory.current` nach Aufbau (größte gemessene Stufe) und nach den Suchen.
+    #[serde(default)]
+    pub cgroup_build: Option<Measured<CgroupStats>>,
+    #[serde(default)]
+    pub cgroup_search: Option<Measured<CgroupStats>>,
     pub loc_rust: usize,
     pub test_runtime_note: String,
 }
@@ -483,6 +554,7 @@ pub fn read_proc_self_memory() -> Result<RssSample, ContextraError> {
         build_secs: 0.0,
         commits: 0,
         commits_per_sec: 0.0,
+        cgroup: None,
     })
 }
 
@@ -601,6 +673,7 @@ pub fn worker_rss(
     sample.build_secs = build_secs;
     sample.commits = count;
     sample.commits_per_sec = (count as f64) / build_secs;
+    sample.cgroup = read_own_cgroup_memory();
     be.close_dyn()?;
     Ok(sample)
 }
@@ -641,6 +714,7 @@ pub fn worker_search(
 ) -> Result<SearchSample, ContextraError> {
     let dim_u32 =
         u32::try_from(dim).map_err(|_| ContextraError::InvalidInput("dim overflow".into()))?;
+    evict_dir_page_cache(dir)?;
     let be: Arc<Box<dyn DynBackend>> = Arc::new(open_backend_dyn(kind, dir, dim_u32)?);
     let gold = generate_gold_set(seed, total_chunks);
 
@@ -703,6 +777,7 @@ pub fn worker_search(
     lat_8t.sort_unstable();
 
     let q_count = gold_arc.len().max(1) as f64;
+    let cgroup = read_own_cgroup_memory();
     if let Ok(owned) = Arc::try_unwrap(be) {
         owned.close_dyn()?;
     }
@@ -717,6 +792,7 @@ pub fn worker_search(
         recall_at_10: (hits_at_10 as f64) / q_count,
         mrr: rr_sum / q_count,
         queries: gold_arc.len(),
+        cgroup,
     })
 }
 
@@ -1126,9 +1202,34 @@ pub fn worker_crash_verify(
 
 // ---------------- Koordinator über Subprozesse ----------------
 
+/// Lässt sich je Worker eine eigene cgroup anlegen? Ohne sie bleiben die
+/// cgroup-Werte „nicht gemessen“, alle anderen Messungen laufen unverändert.
+fn scope_available() -> bool {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        Command::new("systemd-run")
+            .args(["--user", "--scope", "--quiet", "--collect", "true"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
+fn worker_command(exe: &Path) -> Command {
+    if scope_available() {
+        let mut cmd = Command::new("systemd-run");
+        cmd.args(["--user", "--scope", "--quiet", "--collect"])
+            .arg(exe);
+        cmd
+    } else {
+        Command::new(exe)
+    }
+}
+
 fn spawn_worker_json<T: for<'de> Deserialize<'de>>(args: &[String]) -> Result<T, ContextraError> {
     let exe = std::env::current_exe()?;
-    let output = Command::new(exe)
+    let output = worker_command(&exe)
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1286,7 +1387,8 @@ pub fn measure_rss_scale(
     dim: usize,
     repeats: usize,
     settle_secs: u64,
-) -> Result<(SummaryStats, SummaryStats), MeasureFailure> {
+) -> Result<(SummaryStats, SummaryStats, Measured<CgroupStats>), MeasureFailure> {
+    let mut cgroups = Vec::with_capacity(repeats);
     let mut rss_samples = Vec::with_capacity(repeats);
     let mut hwm_samples = Vec::with_capacity(repeats);
     for _ in 0..repeats {
@@ -1320,11 +1422,43 @@ pub fn measure_rss_scale(
         let mib = 1024.0 * 1024.0;
         rss_samples.push((s.vm_rss_bytes as f64) / mib);
         hwm_samples.push((s.vm_hwm_bytes as f64) / mib);
+        cgroups.push(s.cgroup);
     }
     Ok((
         SummaryStats::from_samples(rss_samples),
         SummaryStats::from_samples(hwm_samples),
+        cgroup_stats(&cgroups),
     ))
+}
+
+/// cgroup-Speicher in MiB über alle Wiederholungen.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CgroupStats {
+    pub current_mib: SummaryStats,
+    pub anon_mib: SummaryStats,
+    pub file_mib: SummaryStats,
+}
+
+fn cgroup_stats(samples: &[Option<CgroupMemory>]) -> Measured<CgroupStats> {
+    let Some(all) = samples.iter().copied().collect::<Option<Vec<_>>>() else {
+        return Measured::from_reason(
+            "keine eigene cgroup je Worker (systemd-run --user --scope nicht verfügbar)",
+        );
+    };
+    let stats = |f: fn(&CgroupMemory) -> u64| {
+        SummaryStats::from_samples(
+            all.iter()
+                .map(|m| (f(m) as f64) / (1024.0 * 1024.0))
+                .collect(),
+        )
+    };
+    Measured::Ok {
+        data: CgroupStats {
+            current_mib: stats(|m| m.current_bytes),
+            anon_mib: stats(|m| m.anon_bytes),
+            file_mib: stats(|m| m.file_bytes),
+        },
+    }
 }
 
 pub fn measure_coldstart(
@@ -1380,6 +1514,7 @@ pub struct SearchStatsBundle {
     pub p99_8t: SummaryStats,
     pub recall_at_10: SummaryStats,
     pub mrr: SummaryStats,
+    pub cgroup: Measured<CgroupStats>,
 }
 
 pub fn measure_search(
@@ -1398,6 +1533,7 @@ pub fn measure_search(
     let mut p99_8t = Vec::with_capacity(repeats);
     let mut recall = Vec::with_capacity(repeats);
     let mut mrr = Vec::with_capacity(repeats);
+    let mut cgroups = Vec::with_capacity(repeats);
 
     for _ in 0..repeats {
         let work_tmp = bench_tempdir()?;
@@ -1433,6 +1569,7 @@ pub fn measure_search(
         p99_8t.push(s.p99_8t_ms);
         recall.push(s.recall_at_10);
         mrr.push(s.mrr);
+        cgroups.push(s.cgroup);
     }
 
     Ok(SearchStatsBundle {
@@ -1444,6 +1581,7 @@ pub fn measure_search(
         p99_8t: SummaryStats::from_samples(p99_8t),
         recall_at_10: SummaryStats::from_samples(recall),
         mrr: SummaryStats::from_samples(mrr),
+        cgroup: cgroup_stats(&cgroups),
     })
 }
 
@@ -1555,7 +1693,7 @@ fn parse_ack_line(line: &str) -> Option<usize> {
     line.strip_suffix('\n')?.strip_prefix("ACK ")?.parse().ok()
 }
 
-/// `max_acks`: Je Zyklus wird eine zufällige Zahl von 1..=`max_acks` Quittungen
+/// `min_acks`/`max_acks`: Je Zyklus wird eine zufällige Zahl aus diesem Bereich an Quittungen
 /// abgewartet, bevor der Kill-Jitter beginnt. So wächst der Bestand über Flush-,
 /// Merge- und Compaction-Grenzen hinweg.
 pub fn measure_crash(
@@ -1563,8 +1701,11 @@ pub fn measure_crash(
     dim: usize,
     seed: u64,
     cycles: usize,
+    min_acks: usize,
     max_acks: usize,
 ) -> Result<CrashResult, MeasureFailure> {
+    let max_acks = max_acks.max(min_acks);
+    let mut acked_per_cycle = Vec::with_capacity(cycles);
     let exe = std::env::current_exe()?;
     let tmp = bench_tempdir()?;
     let mut rng = StdRng::seed_from_u64(seed ^ 0x517c_c1b7_2722_0a95);
@@ -1613,8 +1754,8 @@ pub fn measure_crash(
         if let Some(stdout) = child.stdout.take() {
             let mut reader = BufReader::new(stdout);
             let mut line = String::new();
-            let wanted = rng.gen_range(1..=max_acks.max(1));
-            for _ in 0..wanted {
+            let wanted = rng.gen_range(min_acks.max(1)..=max_acks.max(1));
+            while acked.len() - acked_before < wanted {
                 line.clear();
                 if reader.read_line(&mut line)? == 0 {
                     return Err(early_exit(child.wait()?));
@@ -1651,6 +1792,8 @@ pub fn measure_crash(
             let _ = child.wait();
         }
 
+        acked_per_cycle.push(acked.len() - acked_before);
+
         // Nach jedem Crash: alle Quittungen dieses Zyklus, die letzten fünf davor
         // und der Write, der beim Kill in Arbeit war. Am Ende folgt die Vollprüfung.
         let from = acked_before.saturating_sub(5);
@@ -1681,7 +1824,16 @@ pub fn measure_crash(
         }
     }
 
+    let min_acked_per_cycle =
+        check_crash_coverage(&acked_per_cycle, cycles, min_acks).map_err(|reason| {
+            MeasureFailure {
+                reason,
+                evidence_dir: None,
+            }
+        })?;
+
     Ok(CrashResult {
+        min_acked_per_cycle,
         cycles,
         total_acked_writes: acked.len(),
         lost_acked_writes: lost.len(),
@@ -1898,6 +2050,32 @@ mod tests {
         assert!(res.is_err());
         assert!(res.unwrap_err().contains("Speicher:"));
         assert!(check_100k_memory_gate(Some(2000.0), Some(600.0)).is_ok());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod coverage_tests {
+    use super::*;
+
+    #[test]
+    fn absturztest_ohne_quittungen_ist_ungueltig() {
+        // Befund: 2 Quittungen in 1.000 Zyklen galten als „kein Verlust“.
+        let mut per_cycle = vec![0usize; 1000];
+        per_cycle[0] = 2;
+        let err = check_crash_coverage(&per_cycle, 1000, 5).unwrap_err();
+        assert!(err.starts_with("INVALID"), "{err}");
+        assert!(check_crash_coverage(&[5, 7], 3, 5).is_err(), "Zyklus fehlt");
+        assert_eq!(check_crash_coverage(&[5, 7], 2, 5), Ok(5));
+    }
+
+    #[test]
+    fn memory_stat_zaehlt_seitencache() {
+        let m = parse_memory_stat("300\n", "anon 100\nfile 200\nfile_mapped 7\n").unwrap();
+        assert_eq!(
+            (m.current_bytes, m.anon_bytes, m.file_bytes),
+            (300, 100, 200)
+        );
     }
 }
 

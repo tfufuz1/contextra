@@ -11,7 +11,7 @@ mod purge_tests;
 mod relations;
 #[cfg(test)]
 mod search_slots_tests;
-pub use purge::ErasureMarks;
+pub use purge::{ErasureMarks, MAX_ERASE_BATCH_DOCS};
 
 pub(crate) use doc_locks::DocLocks;
 
@@ -150,6 +150,11 @@ pub struct CollectionHandle {
     /// Zähler gelesener Datensätze beim Löschen (`B-703`), nur für Tests.
     #[cfg(test)]
     pub(crate) records_read: Arc<std::sync::atomic::AtomicU64>,
+    /// Aufträge an den Löschkern (nur für Tests).
+    #[cfg(test)]
+    pub(crate) purge_jobs: Arc<std::sync::atomic::AtomicU64>,
+    /// Stand des Textindex-Nachzugs; ein Generationswechsel wartet darauf.
+    pub(crate) text_rebuild: Arc<crate::engine::TextRebuild>,
 }
 
 impl CollectionHandle {
@@ -1219,6 +1224,8 @@ impl CollectionHandle {
     }
 
     async fn run_compaction(&self) -> Result<bool> {
+        // Der Cutover übernimmt die Textsicht; sie muss dafür vollständig sein.
+        self.text_rebuild.wait().await;
         match self.storage.compact_collection(self.tenant, self.col).await {
             Ok(_) => Ok(true),
             Err(ContextraError::Conflict(_)) => Ok(false),

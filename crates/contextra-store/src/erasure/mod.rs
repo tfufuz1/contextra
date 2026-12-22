@@ -16,6 +16,7 @@ pub(crate) mod journal;
 pub(crate) mod pending;
 pub(crate) mod purge_lsm;
 pub(crate) mod purge_segments;
+pub(crate) mod quarantine;
 
 use crate::erasure::filter::CollapseMap;
 use crate::erasure::gate::{GatePhase, JobGate, StoreGate};
@@ -294,7 +295,7 @@ pub struct StoreErasureKernel {
     sealed_flags_cache: Arc<parking_lot::RwLock<BTreeMap<ErasureId, Arc<AtomicBool>>>>,
     global_collapse: Arc<parking_lot::RwLock<Arc<CollapseMap>>>,
     erasure_log_key: [u8; 32],
-    /// Erstzeitpunkt je Quarantäne-Datei, nur im RAM. Nach einem Neustart beginnt die
+    /// Monotoner Erstzeitpunkt je Quarantäne-Datei, nur im RAM. Nach einem Neustart beginnt die
     /// Aufbewahrungsfrist neu (konservativ: nie früher löschen als zugesagt; B-55c).
     quarantine_first_seen: parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
 }
@@ -1385,6 +1386,7 @@ impl ErasureKernel for StoreErasureKernel {
                 holds,
                 attempt,
                 current_state,
+                plan,
             ) = {
                 let ks = self.state.lock().await;
                 if ks.journal.is_poisoned() {
@@ -1402,6 +1404,7 @@ impl ErasureKernel for StoreErasureKernel {
                     job.holds,
                     job.attempt,
                     job.state.clone(),
+                    Arc::clone(&job.plan),
                 )
             };
 
@@ -1479,21 +1482,18 @@ impl ErasureKernel for StoreErasureKernel {
             }
 
             let deps = self.deps_ref()?;
-            // D-91: Nicht abgelaufene Dateien in quarantine/ oder wal.quarantine/ blockieren `Sealed`!
+            // D-91: Quarantäne-Dateien, die Daten des Scopes tragen können, entsorgt die
+            // ausdrückliche Löschung selbst; sie wartet nicht auf den Fristablauf.
             // B-55c: Uhr-Guard vor dem blockierenden Verzeichnis-I/O sofort freigeben.
             let clk = Arc::clone(&*self.clock.read());
-            let blockers = scan_and_prune_quarantine(
+            let unexpired = scan_and_prune_quarantine(
                 &deps.io,
                 &deps.data_dir,
                 deps.quarantine_retention,
                 clk.as_ref(),
                 &self.quarantine_first_seen,
             )?;
-            if !blockers.is_empty() {
-                return Err(ErasureError::Busy {
-                    active: u32::try_from(blockers.len()).unwrap_or(u32::MAX),
-                });
-            }
+            quarantine::dispose_for_purge(deps, &plan.keys, &unexpired).await?;
             if let Some(gs) = gated_seq {
                 if let Some(min_snap) = deps.snapshot_registry.min_read_snapshot() {
                     if min_snap <= gs.0 {
@@ -1857,7 +1857,7 @@ impl ErasureKernel for StoreErasureKernel {
 }
 
 impl StoreErasureKernel {
-    /// Phase 4 des Purge (WPS-06): Reserve-Preflight, I/O-Budget, dann G3-Neuschreiben.
+    /// Phase 4 des Purge (WPS-06): I/O-Budget, dann G3-Neuschreiben (Platz-Preflight je Datei).
     async fn erase_segment_layers(
         &self,
         deps: &StoreDeps,
@@ -1867,19 +1867,9 @@ impl StoreErasureKernel {
         let keys = Arc::new(scope.keys.clone());
         // Gate-Stand einmal für Kosten und Neuschreiben (Bündelung `D-99` Nr. 2).
         let gate = self.gate.snapshot();
-        let cost = purge_segments::erase_segments_cost(deps, &keys, &gate).await?;
+        let cost = purge_segments::erase_segments_cost(deps, &keys, &gate).await;
         if cost == 0 {
             return Ok((0, 0));
-        }
-        // Platz-Preflight wie bei der Erase-Compaction (§7.3.6): Kopie plus Reserve.
-        let required = cost.saturating_add(self.cfg.reserve_bytes);
-        if let Ok(avail) = contextra_sys::available_space(&deps.data_dir) {
-            if avail < required {
-                return Err(ErasureError::InsufficientSpace {
-                    needed: required,
-                    available: avail,
-                });
-            }
         }
         cx.budget
             .acquire(contextra_ports::erasure::IoClass::Erase, cost)
@@ -1887,13 +1877,15 @@ impl StoreErasureKernel {
         if cx.cancel.is_cancelled() {
             return Err(ErasureError::Cancelled);
         }
-        purge_segments::erase_segments(deps, keys, gate, &self.pending).await
+        purge_segments::erase_segments(deps, keys, gate, &self.pending, self.cfg.reserve_bytes)
+            .await
     }
 
     /// Prüft, ob in `quarantine/` oder `wal.quarantine/` noch nicht abgelaufene Dateien liegen (`D-91`).
     pub fn quarantine_has_blockers(&self) -> Result<bool, ErasureError> {
         let deps = self.deps_ref()?;
-        let clk = self.clock.read();
+        // B-55c: Uhr-Guard nicht über das blockierende Verzeichnis-I/O halten.
+        let clk = Arc::clone(&*self.clock.read());
         let blockers = scan_and_prune_quarantine(
             &deps.io,
             &deps.data_dir,
@@ -1919,7 +1911,7 @@ fn discard_quarantine_in_io(
     let mut removed = 0usize;
     let mut seen = seen_map.lock();
     let vfs = io.vfs();
-    for sub in ["quarantine", "wal.quarantine", "orphan"] {
+    for sub in quarantine::QUARANTINE_DIRS {
         let dir = data_dir.join(sub);
         let names = match vfs.list_dir(&dir) {
             Ok(n) => n,
@@ -1963,13 +1955,14 @@ fn scan_and_prune_quarantine(
     clock: &dyn contextra_ports::Clock,
     seen_map: &parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
 ) -> Result<Vec<PathBuf>, ErasureError> {
-    let now_ns = clock.now_unix_nanos();
+    // D-188: monotone Zeit; Sprünge der Wanduhr verkürzen oder verlängern die Frist nicht.
+    let now_ns = clock.monotonic_nanos();
     let retention_ns = u64::try_from(retention.as_nanos()).unwrap_or(u64::MAX);
     let mut blockers = Vec::new();
     let mut seen = seen_map.lock();
     let vfs = io.vfs();
 
-    for sub in ["quarantine", "wal.quarantine", "orphan"] {
+    for sub in quarantine::QUARANTINE_DIRS {
         let dir = data_dir.join(sub);
         let names = match vfs.list_dir(&dir) {
             Ok(n) => n,

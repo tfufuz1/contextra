@@ -21,8 +21,28 @@ allow = [
     "CC0-1.0",
     "Zlib",
 ]
+# AGPL nur für die eigenen Crates (D-195): eine fremde AGPL-Abhängigkeit würde die kommerzielle Lizenz blockieren.
+exceptions = [
+    { allow = ["AGPL-3.0-only"], crate = "contextra" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-bench" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-cli" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-crypto" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-engine" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-infer-http" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-ingest" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-mcp" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-ports" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-simd" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-store" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-sys" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-testkit" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-text" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-types" },
+    { allow = ["AGPL-3.0-only"], crate = "contextra-vector" },
+    { allow = ["AGPL-3.0-only"], crate = "storebench" },
+]
 clarify = [
-    { name = "contextra-mcp", expression = "MIT OR Apache-2.0", license-files = [] },
+    { name = "contextra-mcp", expression = "AGPL-3.0-only OR LicenseRef-Contextra-Commercial", license-files = [] },
 ]
 confidence-threshold = 0.8
 

@@ -249,3 +249,102 @@ fn d43_recall_clustered_10k_ef64() {
     println!("D-43 clustered 10k×128 ef=64 recall@10={recall:.4}");
     assert!(recall >= 0.95, "Recall@10 {recall} < 0,95");
 }
+
+/// Gauß-Mischung: 100 Zentren je Koordinate N(0,1), Streuung `sigma` (näher an Embeddings).
+fn mixture(n: usize, sigma: f32, seed: u64) -> Vec<Vec<f32>> {
+    let normal = |r: &mut Lcg| {
+        let u = ((1.0 - r.next()) / 2.0).max(f32::MIN_POSITIVE);
+        let v = (r.next() + 1.0) / 2.0;
+        (-2.0 * u.ln()).sqrt() * (std::f32::consts::TAU * v).cos()
+    };
+    let mut c = Lcg(1234);
+    let centers: Vec<Vec<f32>> = (0..100)
+        .map(|_| (0..DIM).map(|_| normal(&mut c)).collect())
+        .collect();
+    let mut r = Lcg(seed);
+    (0..n)
+        .map(|_| {
+            let k = (((r.next() + 1.0) * 50.0) as usize).min(99);
+            centers[k]
+                .iter()
+                .map(|x| x + sigma * normal(&mut r))
+                .collect()
+        })
+        .collect()
+}
+
+/// Aufbau wie in der Engine: nach je `step` Vektoren ein `BuildJob` (0 = einmalig am Ende).
+fn build_stepwise(vs: &[Vec<f32>], step: usize) -> (VectorWriter, std::time::Duration) {
+    let mut w = VectorWriter::new(VectorConfig {
+        flat_threshold: 1000,
+        tail_limit: usize::MAX / 2,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    let step = if step == 0 { vs.len() } else { step };
+    let mut time = std::time::Duration::ZERO;
+    for (i, v) in vs.iter().enumerate() {
+        let _ = w.insert(ChunkSlot(i as u32), v).unwrap();
+        if (i + 1) % step == 0 || i + 1 == vs.len() {
+            let job = w.build_job(i as u32 + 1).unwrap();
+            let start = std::time::Instant::now();
+            let built = job.run(&AtomicBool::new(false)).unwrap();
+            time += start.elapsed();
+            assert_eq!(w.publish_build(built).unwrap(), PublishOutcome::Published);
+        }
+    }
+    w.publish();
+    (w, time)
+}
+
+fn sweep(label: &str, vs: &[Vec<f32>], queries: &[Vec<f32>], step: usize) {
+    let n = vs.len();
+    let (w, time) = build_stepwise(vs, step);
+    let reader = w.reader();
+    let allowed: RoaringBitmap = (0..n as u32).collect();
+    let truth: Vec<Vec<u32>> = queries
+        .iter()
+        .map(|q| {
+            let mut all: Vec<(f32, u32)> = (0..n).map(|i| (cos(q, &vs[i]), i as u32)).collect();
+            all.sort_by(|a, b| a.0.total_cmp(&b.0));
+            all.iter().take(10).map(|x| x.1).collect()
+        })
+        .collect();
+    let mut line = format!("{label} n={n} step={step} aufbau={:.1}s", time.as_secs_f64());
+    for ef in [64usize, 128, 256, 400, 800] {
+        let start = std::time::Instant::now();
+        let mut hit = 0;
+        for (q, t) in queries.iter().zip(&truth) {
+            let res = reader
+                .search(&SearchRequest::new(q, 10, &allowed).with_ef(ef))
+                .unwrap();
+            hit += res.iter().filter(|(s, _)| t.contains(&s.0)).count();
+        }
+        line += &format!(
+            " | ef={ef} r={:.3} {:.0}us",
+            hit as f32 / (10 * queries.len()) as f32,
+            start.elapsed().as_secs_f64() * 1e6 / queries.len() as f64
+        );
+    }
+    println!("{line}");
+}
+
+#[test]
+#[ignore = "Messprogramm F-08"]
+fn f08_matrix() {
+    let uniform = data(30_000, false);
+    let mut qr = Lcg(7);
+    let uq: Vec<Vec<f32>> = (0..200)
+        .map(|_| (0..DIM).map(|_| qr.next()).collect())
+        .collect();
+    for step in [0, 4096] {
+        sweep("uniform", &uniform, &uq, step);
+        for sigma in [0.3f32, 1.0] {
+            sweep(
+                &format!("gauss{sigma}"),
+                &mixture(30_000, sigma, 5),
+                &mixture(200, sigma, 99),
+                step,
+            );
+        }
+    }
+}

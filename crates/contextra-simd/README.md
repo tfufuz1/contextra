@@ -13,7 +13,7 @@ Normativitätsklasse: **Klasse A (Autarker Baustein)** · Ring 0 Unsafe-Insel (`
 - **Klasse:** A (Keine internen Pflicht-Dependencies; Standard- und Crate-eigene Typen).
 - **Externe Dependencies:** `thiserror`.
 - **MSRV:** 1.89.0
-- **Lizenz:** MIT OR Apache-2.0
+- **Lizenz:** `AGPL-3.0-only OR LicenseRef-Contextra-Commercial`
 
 ## Standalone-Entnahme (Copy-Paste / Export)
 Um diesen Baustein völlig unabhängig in ein anderes Projekt zu übernehmen:

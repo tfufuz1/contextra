@@ -67,6 +67,17 @@ pub struct EraseOutcome {
     pub affected_slots: usize,
 }
 
+/// Ergebnis eines Dokuments in einem Stapel-Löschauftrag
+/// ([`CollectionHandle::erase_batch`](crate::CollectionHandle::erase_batch)).
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct BatchEraseItem {
+    /// Dokumentschlüssel.
+    pub doc_key: DocKey,
+    /// Ergebnis dieses Dokuments; `NotFound` für ein unbekanntes Dokument.
+    pub outcome: contextra_types::Result<EraseOutcome>,
+}
+
 /// G1-Sperr-Gate: hält je `(TenantId, CatalogColId, GenerationId)` die sofort unsichtbaren
 /// Slots.
 ///

@@ -26,7 +26,7 @@ Ein einheitliches Dual-Purpose-System für DSGVO-RAG und Physical AI darf nicht 
    - **R2 (Edge ARM64):** NVIDIA Jetson Orin NX 16 GB, NVMe `ext4`, JetPack 6/7.
    - **Feldfreigabe:** Vor dem ersten Einsatz außerhalb des Labors kommen 1.000 harte Stromtrennungen auf R0 und R2 hinzu (`D-207`).
 5. **Plattform-Tiers:** Tier 1 (Pflicht-Gate 1.0/1.1) sind Linux `x86_64` und Linux `aarch64`. Tier 2 (Best-Effort bis Windows-Pilot / 1.2) sind Windows `x86_64` und macOS `aarch64`.
-6. **Lizenz-Ergänzung (`D-172`):** Dual-Lizenz (AGPLv3 + kommerzielle OEM-Lizenz) + Startup-/Pilot-Evaluierungslizenz (Umsetzung weiter nur auf Anweisung des Besitzers, `B-30`).
+6. **Lizenz-Ergänzung (`D-172`):** Dual-Lizenz (AGPLv3 + kommerzielle OEM-Lizenz) + Startup-/Pilot-Evaluierungslizenz. Umgesetzt am 2026-12-22 auf ausdrückliche Anweisung des Besitzers, vor dem Rechtsgutachten. Grund: Jede weitere Veröffentlichung unter MIT/Apache-2.0 gibt neue Arbeit unwiderruflich frei. Das Gutachten bleibt Voraussetzung für den ersten Verkauf einer kommerziellen Lizenz.
 
 ## Abnahme
 1.0: SPEC §10 Gate A, kein Backlog-Eintrag mit P0–P2. 1.1: SPEC §10 Gate B, kein Eintrag mit P3. 1.2: SPEC §10 Gate C sowie bestandene G3-/G4-Gates je adaptiver Funktion.

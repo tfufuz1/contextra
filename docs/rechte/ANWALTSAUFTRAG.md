@@ -1,19 +1,19 @@
 # Anwaltsauftrag — Urheberrecht, Lizenz und Governance (`WP-G`)
 
-> **Status (2026-12-20):** Entwurf zur Beauftragung einer Fachkanzlei für IT-/Open-Source-Recht. **Kein Lizenzwechsel vor Vorliegen des Gutachtens, unterzeichnetem CLA-Prozess und Abschluss von `WP-H`.**
+> **Status (2026-12-22):** Entwurf zur Beauftragung einer Fachkanzlei für IT-/Open-Source-Recht. Die Umstellung auf AGPLv3 plus kommerzielle Lizenz ist auf Anweisung des Besitzers erfolgt; **keine kommerzielle Lizenz verkaufen, bevor das Gutachten vorliegt.**
 
 ## Anlagen
 
 - [`AUTOREN_INVENTAR.md`](AUTOREN_INVENTAR.md) — vollständige Aufschlüsselung aller Commit-Identitäten aus `git log` (inkl. `google-labs-jules[bot]`, `Claude` über vier E-Mail-Adressen, `github-actions[bot]`, `*-agent`-Identitäten).
 - [`CLA-ENTWURF.md`](CLA-ENTWURF.md) — Entwurf eines Individual-/Entity-CLA.
-- `Cargo.toml`, `LICENSE-MIT`, `LICENSE-APACHE`, `deny.toml` — aktueller Lizenzstand (`MIT OR Apache-2.0`).
+- `Cargo.toml`, `LICENSE`, `COMMERCIAL.md`, `deny.toml` — aktueller Lizenzstand (`AGPL-3.0-only OR LicenseRef-Contextra-Commercial`; bis 2026-12-22 `MIT OR Apache-2.0`).
 
 ## Fragenkatalog (6 Kernfragen aus Gutachten 10.6 + Zusatzfrage Agentenanbieter)
 
 1. **Schutzfähigkeit & Rechtekette bei KI-unterstützter Entwicklung:**
    Welcher Anteil des Codes ist unter deutschem (§ 2 UrhG) bzw. europäischem/US-amerikanischem Recht urheberrechtlich schutzfähig, und wie ist die Rechtekette zu bewerten, da der menschliche Anteil an den `tfufuz1`-Commits derzeit nicht quantifiziert ist (`U`)?
 2. **Umstellung von `MIT OR Apache-2.0` auf Dual-Licensing (`AGPLv3 + kommerzielle OEM-Lizenz`):**
-   Welche Wirkung hat die geplante Lizenzänderung (`B-30`) auf bereits veröffentlichte Commits/Releases (AGPL ist nicht rückwirkend)? Welche Hinweise/Übergangsvermerke sind erforderlich?
+   Welche Wirkung hat die am 2026-12-22 erfolgte Lizenzänderung auf bereits veröffentlichte Commits/Releases (AGPL ist nicht rückwirkend)? Welche Hinweise/Übergangsvermerke sind erforderlich?
 3. **Fremd- und Bot-Identitäten im Commit-Verlauf:**
    Welche rechtliche Bedeutung haben die in `AUTOREN_INVENTAR.md` erfassten Nicht-`tfufuz1`-Commits (u. a. `google-labs-jules[bot]`, `Claude`, `github-actions[bot]`, `trulli-agent`, `kaiser-agent`, `me11ns`, `tfufu-agent`, weitere `*-agent`-Identitäten)? Müssen Teile isoliert, bestätigt oder neu geschrieben werden?
 4. **CLA-Gestaltung nach deutschem Recht (§§ 29, 31 UrhG):**
