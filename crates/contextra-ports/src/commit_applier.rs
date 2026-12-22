@@ -374,8 +374,17 @@ pub enum CommitOutcome {
 impl CommitOutcome {
     /// Wandelt ein [`CommitOutcome`] für Alt-Schnittstellen in `Result<CommitSeq>` um.
     pub fn into_result(self) -> Result<CommitSeq> {
+        self.into_receipt().map(|receipt| receipt.seq)
+    }
+
+    /// Wie [`Self::into_result`], behält aber die vergebenen Slots der Quittung.
+    ///
+    /// # Fehler
+    /// Der Ablehnungsgrund oder [`ContextraError::DurabilityOutcomeUnknown`]; beide bleiben
+    /// unterscheidbar.
+    pub fn into_receipt(self) -> Result<CommitReceipt> {
         match self {
-            Self::Committed(receipt) => Ok(receipt.seq),
+            Self::Committed(receipt) => Ok(receipt),
             Self::Rejected(err) => Err(err),
             Self::DurabilityOutcomeUnknown { reason } => {
                 Err(ContextraError::DurabilityOutcomeUnknown { reason })

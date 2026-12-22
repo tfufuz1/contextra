@@ -525,6 +525,35 @@ impl ErasureState {
     }
 }
 
+/// Erreichte Stufe einer Löschoperation (`D-101`, `D-203`, `SPEC §9.2`).
+///
+/// Jede Stufe ist dauerhaft, bevor sie gemeldet wird. Bewusst ohne `Ord`: `Restricted` ist keine
+/// weiter fortgeschrittene Löschung, sondern keine. Bewusst ohne `#[non_exhaustive]`: Wer eine
+/// Stufe anzeigt oder prüft, muss eine neue ausdrücklich behandeln.
+///
+/// Obermenge des gleichnamigen Typs in `contextra-engine`; Namen und JSON-Form der gemeinsamen
+/// Stufen sind gleich, damit die Engine ihn übernehmen kann (`B-105`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EraseStage {
+    /// Ausblenden ist dauerhaft committed: ab der `CommitSeq` unsichtbar, die Bytes liegen noch
+    /// auf der Platte.
+    Retired,
+    /// Für alle Lesewege unsichtbar, auch für ältere Snapshots und nach einem Neustart.
+    Gated,
+    /// Schlüssel des Betroffenen in `keys/subjects.kdb` widerrufen, die Dateien noch nicht
+    /// bereinigt (ab `DR1-08`). Garantiegrenze nach `SPEC §9.2` beachten.
+    CryptoErased,
+    /// Bereinigung begonnen, aber noch nicht in allen Schichten ohne Rest. Gilt auch, solange
+    /// Dateien auf ihr `unlink` warten.
+    Purging,
+    /// Aus allen aktiven Dateien entfernt, belegt durch Scanner-Nachweise (`D-102`).
+    Purged,
+    /// `LegalHold`: Daten bleiben unter `Hold-DEK` erhalten, sind aber für reguläre Lesewege
+    /// gesperrt (`D-203`). Keine Löschung, daher kein `Purged`.
+    Restricted,
+}
+
 /// Zustand eines einzelnen Layers innerhalb eines Löschauftrags.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum LayerState {
@@ -657,6 +686,8 @@ pub enum ErasureIoStage {
     Unlink,
     /// Platzreserve (`RESERVE`) oder Speicherplatzprüfung.
     Reserve,
+    /// Verzeichnis-Sync nach dem Leeren der Quarantäne (`B-55c` Nr. 1, `DR1-10`).
+    QuarantineSyncDir,
 }
 
 impl fmt::Display for ErasureIoStage {
@@ -668,6 +699,7 @@ impl fmt::Display for ErasureIoStage {
             Self::Swap => write!(f, "swap"),
             Self::Unlink => write!(f, "unlink"),
             Self::Reserve => write!(f, "reserve"),
+            Self::QuarantineSyncDir => write!(f, "quarantine_sync_dir"),
         }
     }
 }

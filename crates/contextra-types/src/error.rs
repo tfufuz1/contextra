@@ -118,6 +118,19 @@ pub enum PoisonCauseKind {
     ApplyInvariantViolated,
 }
 
+/// Grund, aus dem der Store nur noch liest (`StorageHealth`, Zustandsmatrix in
+/// `docs/SPEC-IMPL-DR1.md` §3.3, gesetzt ab `DR1-16`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DegradedCause {
+    /// Datenträger voll (`ENOSPC`): Schreiben abgewiesen, `erase` läuft weiter (`INV-ENOSPC-1`).
+    NoSpace,
+    /// Kontingent erschöpft (`EDQUOT`): wie [`Self::NoSpace`].
+    QuotaExceeded,
+    /// Dateisystem nur lesbar (`EROFS`): auch `erase` abgewiesen.
+    ReadOnlyFilesystem,
+}
+
 /// Details of [`ContextraError::WalCorruption`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalCorruptionDetail {
@@ -607,6 +620,26 @@ pub enum ContextraError {
     /// Embedding provider failed permanently for this input (`B-102`, `B-23`).
     #[error("Embedding failed: {0}")]
     EmbeddingFailed(Box<str>),
+    /// A panic was caught at a call boundary (`B-101`, `D-204`: `CTX_ERR_PANIC`; `DR2-20`).
+    ///
+    /// Carries only the boundary or a category. The panic message itself may contain user data
+    /// and must not be copied in here: this text ends up in logs and DTOs.
+    #[error("Panic caught at call boundary: {0}")]
+    Panic(Box<str>),
+    /// The filesystem turned read-only (`EROFS`, e.g. `ext4 errors=remount-ro`; `DR1-16`).
+    ///
+    /// Unlike [`Self::ReadOnlyDegraded`], erase is blocked as well: nothing can be removed or
+    /// rewritten. The handle is not poisoned; only close and remount help.
+    #[error(
+        "Filesystem is read-only (EROFS); writes and erase stay blocked until close and remount"
+    )]
+    ReadOnlyFilesystem,
+    /// `reload_cold()` refused because direct I/O is not verified (`INV-RECOVER-3`; `DR1-16`).
+    ///
+    /// A buffered read could return page-cache bytes that never reached the medium, so the store
+    /// stays poisoned.
+    #[error("Cold reload requires verified direct I/O; the store stays poisoned (INV-RECOVER-3)")]
+    ColdReloadRequiresDirectIo,
 }
 
 const _: () = assert!(std::mem::size_of::<ContextraError>() <= 24);
@@ -697,7 +730,9 @@ impl ContextraError {
             Self::Overloaded { .. } => ErrorClass::Overloaded,
             Self::ReadOnlyDegraded
             | Self::HnswConnectivityDegraded { .. }
-            | Self::EmbeddingUnavailable(_) => ErrorClass::Degraded,
+            | Self::EmbeddingUnavailable(_)
+            // Lesen bleibt möglich; kein Defekt und nicht durch Wiederholen heilbar.
+            | Self::ReadOnlyFilesystem => ErrorClass::Degraded,
             Self::SnapshotExpired { .. } => ErrorClass::Expired,
             Self::Poisoned { .. }
             | Self::WalCorruption(_)
@@ -707,7 +742,9 @@ impl ContextraError {
             | Self::WalTailAmbiguous(_)
             | Self::WalTruncationDetected(_)
             | Self::OrphanedVectorReference(_)
-            | Self::SegmentCorrupt(_) => ErrorClass::Integrity,
+            | Self::SegmentCorrupt(_)
+            // Der Store bleibt vergiftet, also dieselbe Klasse wie `Poisoned`.
+            | Self::ColdReloadRequiresDirectIo => ErrorClass::Integrity,
             // `CommitTimeout`: Die Wartezeit eines Teilnehmers am Gruppencommit ist abgelaufen,
             // der Commit kann trotzdem dauerhaft werden. Deshalb nicht `Deadline`.
             Self::DurabilityOutcomeUnknown { .. } | Self::CommitTimeout { .. } => {
@@ -734,7 +771,8 @@ impl ContextraError {
             | Self::GraphRepairFailed(_)
             | Self::CrossDeviceLink(_)
             | Self::DirSyncUnavailable { .. }
-            | Self::EmbeddingFailed(_) => ErrorClass::Internal,
+            | Self::EmbeddingFailed(_)
+            | Self::Panic(_) => ErrorClass::Internal,
             Self::TransactionTimeout { .. } | Self::SandboxTimeout(_) | Self::Timeout(_) => {
                 ErrorClass::Deadline
             }

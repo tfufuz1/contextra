@@ -481,6 +481,21 @@ impl From<&ContextraError> for ContextraErrorDto {
                     "limit": limit,
                 })),
             },
+            ContextraError::Panic(msg) => Self {
+                kind: "Panic".to_string(),
+                message: msg.to_string(),
+                details: None,
+            },
+            ContextraError::ReadOnlyFilesystem => Self {
+                kind: "ReadOnlyFilesystem".to_string(),
+                message: err.to_string(),
+                details: None,
+            },
+            ContextraError::ColdReloadRequiresDirectIo => Self {
+                kind: "ColdReloadRequiresDirectIo".to_string(),
+                message: err.to_string(),
+                details: None,
+            },
         }
     }
 }

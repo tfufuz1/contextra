@@ -8,6 +8,7 @@ use crate::gate::ReadGate;
 use crate::scanner::{LayerScanner, LayerWitness, WitnessLayer};
 use crate::BoxFuture;
 pub use bytes::Bytes;
+use contextra_types::CommitSeq;
 pub use contextra_types::{
     Cursor, DocId, EraseTarget, ErasureError, ErasureException, ErasureId, ErasurePolicy,
     ErasureReason, ErasureState, ErasureStatus, Guarantee, LayerErrorKind, LayerProgress, Seq,
@@ -538,6 +539,33 @@ pub struct PurgeOutcome {
     pub units_committed: u64,
     /// Physical bytes freed during this invocation.
     pub bytes_freed: u64,
+}
+
+/// Ergebnis eines physischen Löschlaufs über den ganzen Store (`SPEC §9.2`, `B-535`).
+///
+/// Entsteht ab `DR1-10` im Store. Heißt nicht `EraseOutcome`, weil `contextra-engine` diesen Namen
+/// für ihr eigenes Ergebnis exportiert.
+#[must_use = "`PendingUnlink` heißt, dass noch Dateien mit gelöschten Daten vorhanden sind"]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhysicalEraseOutcome {
+    /// Alle betroffenen Dateien entfernt, `verify-erased` ohne Fund.
+    Purged {
+        /// Commit, der den Abschluss festhält.
+        purged_seq: CommitSeq,
+    },
+    /// `LegalHold`: betroffene Dokumente auf den `Hold-DEK` umgeschlüsselt, der Rest entfernt.
+    Restricted {
+        /// Zahl der zurückgehaltenen Dokumente.
+        held_docs: u64,
+        /// Commit, der den Abschluss für den Rest festhält.
+        purged_seq: CommitSeq,
+    },
+    /// Dateien ließen sich noch nicht entfernen, etwa wegen aktiver Leser. Dafür gibt es keinen
+    /// Löschnachweis; der Store setzt im Hintergrund und beim nächsten Öffnen fort.
+    PendingUnlink {
+        /// Zahl der noch vorhandenen Dateien.
+        outstanding_files: usize,
+    },
 }
 
 /// Structured error returned by an [`ErasureLayer`] implementation.

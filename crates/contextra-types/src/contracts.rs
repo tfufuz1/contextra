@@ -1,6 +1,6 @@
 //! Verträge V1–V3 für den Speicherkern (`B-103`, `D-207`, `D-209`, `D-211`).
 
-use core::num::NonZeroU64;
+use core::num::{NonZeroU32, NonZeroU64};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ContextraError, ErrorClass};
@@ -201,80 +201,110 @@ impl From<ErrorClass> for FfiStatusCode {
     }
 }
 
-/// Streng monotone Betroffenen-ID (nie `0`, *Illegal State Unrepresentable*, `D-207`, `B-103`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[repr(transparent)]
-pub struct SubjectId(NonZeroU64);
+/// Erzeugt einen Kennungstyp, der `0` nicht darstellen kann (`D-207` Abschnitt 3.1).
+///
+/// `Option<Kennung>` ist dadurch so groß wie die Zahl selbst, und Deserialisierung lehnt `0` ab.
+macro_rules! kennung_ungleich_null {
+    ($(#[$doku:meta])* $name:ident($nonzero:ty), $roh:ty, $fehler:literal) => {
+        $(#[$doku])*
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
+        #[repr(transparent)]
+        pub struct $name($nonzero);
 
-const _: () = assert!(core::mem::size_of::<Option<SubjectId>>() == 8);
+        const _: () =
+            assert!(core::mem::size_of::<Option<$name>>() == core::mem::size_of::<$roh>());
 
-impl SubjectId {
-    /// Sicherer Konstruktor: lehnt `0` ab.
-    #[inline]
-    pub const fn try_new(id: u64) -> Option<Self> {
-        match NonZeroU64::new(id) {
-            Some(nz) => Some(Self(nz)),
-            None => None,
+        impl $name {
+            /// Sicherer Konstruktor: lehnt `0` ab.
+            #[inline]
+            pub const fn try_new(id: $roh) -> Option<Self> {
+                match <$nonzero>::new(id) {
+                    Some(nz) => Some(Self(nz)),
+                    None => None,
+                }
+            }
+
+            /// Liefert den inneren Zahlwert.
+            #[inline]
+            pub const fn get(self) -> $roh {
+                self.0.get()
+            }
         }
-    }
 
-    /// Liefert den inneren `u64`-Wert.
-    #[inline]
-    pub const fn get(self) -> u64 {
-        self.0.get()
-    }
+        impl From<$name> for $roh {
+            fn from(id: $name) -> Self {
+                id.0.get()
+            }
+        }
+
+        impl TryFrom<$roh> for $name {
+            type Error = ContextraError;
+
+            fn try_from(raw: $roh) -> Result<Self, Self::Error> {
+                Self::try_new(raw).ok_or_else(|| ContextraError::InvalidInput($fehler.into()))
+            }
+        }
+    };
 }
 
-impl From<SubjectId> for u64 {
-    fn from(id: SubjectId) -> Self {
-        id.0.get()
-    }
-}
+kennung_ungleich_null!(
+    /// Streng monotone Betroffenen-ID (nie `0`, *Illegal State Unrepresentable*, `D-207`, `B-103`).
+    SubjectId(NonZeroU64),
+    u64,
+    "subject id must not be 0"
+);
 
-impl TryFrom<u64> for SubjectId {
+kennung_ungleich_null!(
+    /// Kennung eines Latest-Value-Registers (nie `0`, *Illegal State Unrepresentable*, `D-207`, `B-103`).
+    RegisterId(NonZeroU64),
+    u64,
+    "register id must not be 0"
+);
+
+kennung_ungleich_null!(
+    /// Schlüssel-ID in `keys/subjects.kdb` (nie `0`, nie wiederverwendet, `INV-ID-1`, `B-103`).
+    ///
+    /// `Option<DekId>`: `None` ist der Store-DEK, `Some` ein Betroffenen-, Dokument- oder
+    /// Hold-Schlüssel. Verwendet ab `DR1-07` (Umschlagkopf) und `DR1-08` (Schlüsselmedium).
+    DekId(NonZeroU32),
+    u32,
+    "dek id must not be 0"
+);
+
+kennung_ungleich_null!(
+    /// Version eines Dokuments: die [`CommitSeq`], die es zuletzt geändert hat (`SPEC §5.2`, `B-4`).
+    ///
+    /// Weil Sequenzen nie wiederkehren, bekommt ein gelöschter und neu angelegter Schlüssel nie
+    /// eine alte Version zurück (ABA-frei). Verwendet ab `DR1-12` (Katalog-Schlüsselraum).
+    KeyVersion(NonZeroU64),
+    u64,
+    "key version must not be 0"
+);
+
+/// `CommitSeq::ZERO` steht für den leeren Store; kein Commit trägt sie, also auch kein Dokument.
+impl TryFrom<CommitSeq> for KeyVersion {
     type Error = ContextraError;
 
-    fn try_from(raw: u64) -> Result<Self, Self::Error> {
-        Self::try_new(raw)
-            .ok_or_else(|| ContextraError::InvalidInput("subject id must not be 0".into()))
+    fn try_from(seq: CommitSeq) -> Result<Self, Self::Error> {
+        Self::try_from(seq.as_u64())
     }
 }
 
-/// Kennung eines Latest-Value-Registers (nie `0`, *Illegal State Unrepresentable*, `D-207`, `B-103`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[repr(transparent)]
-pub struct RegisterId(NonZeroU64);
-
-const _: () = assert!(core::mem::size_of::<Option<RegisterId>>() == 8);
-
-impl RegisterId {
-    /// Sicherer Konstruktor: lehnt `0` ab.
-    #[inline]
-    pub const fn try_new(id: u64) -> Option<Self> {
-        match NonZeroU64::new(id) {
-            Some(nz) => Some(Self(nz)),
-            None => None,
-        }
-    }
-
-    /// Liefert den inneren `u64`-Wert.
-    #[inline]
-    pub const fn get(self) -> u64 {
-        self.0.get()
-    }
-}
-
-impl From<RegisterId> for u64 {
-    fn from(id: RegisterId) -> Self {
-        id.0.get()
-    }
-}
-
-impl TryFrom<u64> for RegisterId {
-    type Error = ContextraError;
-
-    fn try_from(raw: u64) -> Result<Self, Self::Error> {
-        Self::try_new(raw)
-            .ok_or_else(|| ContextraError::InvalidInput("register id must not be 0".into()))
-    }
+/// Erwartete Dokumentversion für optimistische Nebenläufigkeit (`SPEC §5.2`, `D-201`, `B-103`).
+///
+/// Bewusst ohne `#[non_exhaustive]`: Wer eine Bedingung prüft, muss eine neue ausdrücklich
+/// behandeln; ein Platzhalterarm würde sie still als erfüllt oder verletzt werten.
+///
+/// Löst den gleichnamigen Typ in `contextra-engine` ab, dessen `Exactly` noch ein `u64` trägt
+/// (`B-105`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpectedVersion {
+    /// Keine Vorbedingung des Aufrufers; gegen gleichzeitige Schreiber prüft der Kern trotzdem.
+    Any,
+    /// Das Dokument darf noch nicht existieren.
+    Absent,
+    /// Das Dokument muss genau diese Version tragen.
+    Exactly(KeyVersion),
 }

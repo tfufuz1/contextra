@@ -38,7 +38,8 @@ pub mod codec;
 /// Verträge V1–V3 für den Speicherkern (`B-103`, `D-207`, `D-209`, `D-211`).
 pub mod contracts;
 pub use contracts::{
-    CommitLane, FfiStatusCode, FusionMode, IdempotencyKey, RegisterId, SubjectId, WallTrust,
+    CommitLane, DekId, ExpectedVersion, FfiStatusCode, FusionMode, IdempotencyKey, KeyVersion,
+    RegisterId, SubjectId, WallTrust,
 };
 /// Deterministische Hash-Container (`DetMap`, `DetSet`, `D-185`).
 pub mod det;
@@ -51,6 +52,8 @@ pub mod error;
 // ANCHOR[contextra-types:MOD-DTO]
 /// Serialisierbare Data-Transfer-Objects (DTO) für fehlerresistente Schnittstellenübertragung.
 pub mod error_dto;
+#[cfg(test)]
+mod fehler_tabelle;
 /// Reservierte Metadaten-Schlüssel (`_ctx.`-Präfix, `D-195`).
 pub mod metadata;
 // ANCHOR[contextra-types:MOD-FP]
@@ -90,9 +93,9 @@ pub mod refs;
 pub mod witness;
 
 pub use erasure::{
-    AwaitLevel, Cursor, EraseTarget, ErasureError, ErasureException, ErasureIoStage, ErasurePolicy,
-    ErasureReason, ErasureState, ErasureStatus, Guarantee, LayerErrorKind, LayerProgress,
-    LayerState, LayerStatus, PendingListDefect, ReinsertPolicy, TargetKind,
+    AwaitLevel, Cursor, EraseStage, EraseTarget, ErasureError, ErasureException, ErasureIoStage,
+    ErasurePolicy, ErasureReason, ErasureState, ErasureStatus, Guarantee, LayerErrorKind,
+    LayerProgress, LayerState, LayerStatus, PendingListDefect, ReinsertPolicy, TargetKind,
 };
 #[allow(deprecated)]
 pub use ids::{
@@ -107,7 +110,7 @@ pub use durability::DurabilityMode;
 #[allow(deprecated)]
 pub use error::{
     CapabilityUnsupportedDetail, ChecksumMismatchDetail, ContextraError, CrossDeviceLinkDetail,
-    ErrorClass, FsClass, HnswDeletionError, LimitExceededDetail, ModelLoadDetail,
+    DegradedCause, ErrorClass, FsClass, HnswDeletionError, LimitExceededDetail, ModelLoadDetail,
     ModelMismatchDetail, ObserveRejectReason, OrphanedVectorReferenceDetail, PoisonCauseKind,
     Result, SegmentCorruptDetail, TimeoutDetail, WalCorruptionDetail, WalTailAmbiguousDetail,
     WalTruncationDetectedDetail,

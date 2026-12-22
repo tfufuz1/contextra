@@ -1,4 +1,6 @@
 //! D-110: Jede `ContextraError`-Variante hat genau eine `ErrorClass`.
+//! Die Vollständigkeit erzwingt `src/fehler_tabelle.rs`: Von hier aus verlangt `#[non_exhaustive]`
+//! einen Platzhalterarm, eine neue Variante fiele also nicht auf.
 //! Die Klasse steuert CLI-Exit-Code und MCP-Antwort; eine falsche Zuordnung
 //! meldet dem Agenten den falschen nächsten Schritt.
 
@@ -171,6 +173,10 @@ fn alle_varianten() -> Vec<(ContextraError, ErrorClass)> {
             },
             C::Internal,
         ),
+        (ContextraError::Closed, C::Input),
+        (ContextraError::Panic(s("x")), C::Internal),
+        (ContextraError::ReadOnlyFilesystem, C::Degraded),
+        (ContextraError::ColdReloadRequiresDirectIo, C::Integrity),
     ]
 }
 

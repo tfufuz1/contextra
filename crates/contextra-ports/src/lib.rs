@@ -44,6 +44,8 @@ pub mod checkpoint;
 pub mod clock;
 /// Synchroner Kernel-Port `CommitApplier` und `MFW5`-Vertragstypen (`V3`).
 pub mod commit_applier;
+/// Nicht-blockierender Schreib-Port `CommitSink` und Ticket `CommitHandle` (`D-209`, `B-152`).
+pub mod commit_sink;
 /// Embedding provider and LLM generation traits.
 pub mod embedding;
 /// Graph mutation and CSR traversal port traits.
@@ -91,6 +93,7 @@ pub use backup::{BackupFile, BackupLease, BackupSet, BackupSource};
 pub use checkpoint::*;
 pub use clock::*;
 pub use commit_applier::*;
+pub use commit_sink::{CommitHandle, CommitSink, CommitStatus};
 pub use embedding::*;
 pub use graph_index::*;
 pub use id_gen::*;
@@ -140,6 +143,8 @@ mod dyn_safety {
     fn _assert_dyn_kv_read(_: Option<&dyn KvRead>) {}
     fn _assert_dyn_kv_cursor(_: Option<&dyn KvCursor>) {}
     fn _assert_dyn_index_cache(_: Option<&dyn IndexCache>) {}
+    fn _assert_dyn_commit_sink(_: Option<&dyn CommitSink>) {}
+    fn _assert_dyn_commit_handle(_: Option<&dyn CommitHandle>) {}
 
     #[test]
     fn test_ports_reexport_type_id_equality() {
@@ -204,6 +209,8 @@ mod dyn_safety {
         _assert_dyn_kv_read(None);
         _assert_dyn_kv_cursor(None);
         _assert_dyn_index_cache(None);
+        _assert_dyn_commit_sink(None);
+        _assert_dyn_commit_handle(None);
     }
 }
 
@@ -213,8 +220,9 @@ pub mod observer;
 
 pub use erasure::{
     compute_plan_hash, AcceptReceipt, Cancel, DocScope, EraseRequest, ErasureKernel, ErasureLayer,
-    GateReceipt, IoBudget, IoClass, JobView, KeyPattern, KeyScope, LayerError, PressureHint,
-    PrivilegedRead, ProgressSink, PurgeCx, PurgeOutcome, ResolvedScope, SealReceipt, Verdict,
+    GateReceipt, IoBudget, IoClass, JobView, KeyPattern, KeyScope, LayerError,
+    PhysicalEraseOutcome, PressureHint, PrivilegedRead, ProgressSink, PurgeCx, PurgeOutcome,
+    ResolvedScope, SealReceipt, Verdict,
 };
 pub use gate::{DiscardRule, GateDecision, RangeGate, ReadGate};
 pub use observer::{ErasureEvent, ErasureObserver, ObservedPhase, ObserverError, TargetKind};

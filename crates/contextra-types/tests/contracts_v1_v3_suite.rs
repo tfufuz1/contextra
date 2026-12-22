@@ -2,10 +2,14 @@
 #![allow(clippy::expect_used)] // Test-Assertions in Integrationstest-Suite (B-105).
 
 use contextra_types::{
-    CommitLane, CommitSeq, DeploymentProfile, IdempotencyKey, ProfileId, WallTrust,
-    GROUP_MAX_ITEMS, GROUP_WINDOW_US_MAX, INLINE_VALUE_MAX, IO_ALIGN, OFFLINE_PII_GRACE_DAYS_BASE,
-    OFFLINE_PII_GRACE_DAYS_REGULATED, PURGE_DEADLINE_HOURS_BASE, PURGE_DEADLINE_HOURS_REGULATED,
-    RELOCATE_DEAD_RATIO_BPS, SNAPSHOT_LEASE_SECS,
+    CommitLane, CommitSeq, DekId, DeploymentProfile, IdempotencyKey, KeyVersion, ProfileId,
+    WallTrust, GROUP_MAX_ITEMS, GROUP_WINDOW_US_MAX, INLINE_VALUE_MAX, IO_ALIGN,
+    OFFLINE_PII_GRACE_DAYS_BASE, OFFLINE_PII_GRACE_DAYS_REGULATED, PURGE_DEADLINE_HOURS_BASE,
+    PURGE_DEADLINE_HOURS_REGULATED, RELOCATE_DEAD_RATIO_BPS, RELOCATE_PRESSURE_DEAD_RATIO_BPS,
+    SCRUB_INTERVAL_DAYS_BASE, SCRUB_INTERVAL_DAYS_EDGE, SCRUB_INTERVAL_DAYS_MICRO,
+    SCRUB_INTERVAL_DAYS_REGULATED, SCRUB_RATE_MIB_S_BASE, SCRUB_RATE_MIB_S_EDGE,
+    SCRUB_RATE_MIB_S_MICRO, SCRUB_RATE_MIB_S_REGULATED, SNAPSHOT_LEASE_SECS,
+    SPACE_PRESSURE_FREE_PCT, TOMBSTONE_COMPACT_DENSITY_BPS,
 };
 
 const _: () = {
@@ -19,6 +23,17 @@ const _: () = {
     assert!(PURGE_DEADLINE_HOURS_BASE == 168);
     assert!(OFFLINE_PII_GRACE_DAYS_REGULATED == 0);
     assert!(OFFLINE_PII_GRACE_DAYS_BASE == 7);
+    assert!(TOMBSTONE_COMPACT_DENSITY_BPS == 2_000);
+    assert!(RELOCATE_PRESSURE_DEAD_RATIO_BPS == 2_500);
+    assert!(SPACE_PRESSURE_FREE_PCT == 15);
+    assert!(SCRUB_INTERVAL_DAYS_MICRO == 30);
+    assert!(SCRUB_INTERVAL_DAYS_EDGE == 14);
+    assert!(SCRUB_INTERVAL_DAYS_BASE == 14);
+    assert!(SCRUB_INTERVAL_DAYS_REGULATED == 7);
+    assert!(SCRUB_RATE_MIB_S_MICRO == 2);
+    assert!(SCRUB_RATE_MIB_S_EDGE == 8);
+    assert!(SCRUB_RATE_MIB_S_BASE == 32);
+    assert!(SCRUB_RATE_MIB_S_REGULATED == 16);
 };
 
 #[test]
@@ -92,4 +107,25 @@ fn idempotency_key_roundtrip() {
     let json = serde_json::to_string(&key).expect("serialisierbar");
     let decoded: IdempotencyKey = serde_json::from_str(&json).expect("deserialisierbar");
     assert_eq!(decoded, key);
+}
+
+#[test]
+fn dek_id_und_key_version_lehnen_null_ab() {
+    assert!(DekId::try_new(0).is_none());
+    assert!(DekId::try_from(0).is_err());
+    assert!(serde_json::from_str::<DekId>("0").is_err());
+    let dek = DekId::try_from(7).expect("ungleich 0");
+    assert_eq!(u32::from(dek), 7);
+
+    assert!(KeyVersion::try_new(0).is_none());
+    assert!(KeyVersion::try_from(0).is_err());
+    assert!(serde_json::from_str::<KeyVersion>("0").is_err());
+}
+
+/// `KeyVersion` ist die ändernde `CommitSeq`; der leere Store (`ZERO`) hat keine Version.
+#[test]
+fn key_version_ist_die_aendernde_commit_seq() {
+    let v = KeyVersion::try_from(CommitSeq::from_wire(42)).expect("Commit vorhanden");
+    assert_eq!(v.get(), 42);
+    assert!(KeyVersion::try_from(CommitSeq::ZERO).is_err());
 }

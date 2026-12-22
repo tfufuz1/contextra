@@ -18,6 +18,33 @@ pub trait KvCursor {
     /// Nächster sichtbarer, nicht gelöschter Eintrag; `None` am Ende.
     fn advance(&mut self) -> Result<Option<(&[u8], &[u8])>>;
 
+    /// Wie [`Self::advance`], bricht aber ab, sobald `should_stop` `true` liefert.
+    ///
+    /// Bewusst ohne Standardumsetzung: Nur der Cursor sieht die Einträge, die er überspringt.
+    /// Eine Prüfung je Aufruf fände den Abbruch nicht, solange ein einziger Aufruf durch eine
+    /// lange Folge von Grabsteinen läuft.
+    ///
+    /// # Vertrag
+    ///
+    /// - `should_stop` wird spätestens nach je
+    ///   [`DEADLINE_CHECK_STRIDE`](contextra_types::DEADLINE_CHECK_STRIDE) besuchten Schlüsseln
+    ///   geprüft, gelöschte und durch das Löschgate verdeckte eingeschlossen.
+    /// - Der Zähler läuft über Aufrufe hinweg weiter. Sonst würde bei dichten Treffern nie geprüft.
+    /// - Liefert `should_stop` nie `true`, ist das Ergebnis dasselbe wie bei [`Self::advance`].
+    /// - Nach einem Abbruch ist die Position unbestimmt. Wer weiterlesen will, ruft zuerst
+    ///   [`Self::seek`] auf.
+    ///
+    /// Erster Aufrufer ist `contextra-engine` nach der Umstellung auf [`KvRead`] (`B-713`); im
+    /// Store gibt es dafür `BorrowingScan::advance_stoppable` (`B-549`).
+    ///
+    /// # Fehler
+    /// [`ContextraError::Timeout`](contextra_types::ContextraError::Timeout) bei Abbruch, sonst
+    /// wie [`Self::advance`].
+    fn advance_stoppable(
+        &mut self,
+        should_stop: &dyn Fn() -> bool,
+    ) -> Result<Option<(&[u8], &[u8])>>;
+
     /// Setzt den Cursor auf den ersten Schlüssel `>= target` innerhalb des Bereichs.
     fn seek(&mut self, target: &[u8]) -> Result<()>;
 }

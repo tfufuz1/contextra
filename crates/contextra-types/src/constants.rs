@@ -57,6 +57,28 @@ pub const GROUP_MAX_ITEMS: usize = 16;
 pub const SNAPSHOT_LEASE_SECS: u64 = 30;
 /// Anteil toter Bytes in Basispunkten (50,00 %), ab dem umgelagert wird (`[P]`, `SPEC Anhang A`, `D-209`, `B-103`).
 pub const RELOCATE_DEAD_RATIO_BPS: u16 = 5_000;
+/// Umlagerungsschwelle in Basispunkten (25,00 %) bei Platzdruck (`[P]`, `SPEC Anhang A`, `DR1-13`).
+pub const RELOCATE_PRESSURE_DEAD_RATIO_BPS: u16 = 2_500;
+/// Platzdruck gilt unter diesem Anteil freien Speichers in Prozent (`[P]`, `SPEC Anhang A`, `DR1-13`).
+pub const SPACE_PRESSURE_FREE_PCT: u8 = 15;
+/// Grabstein-Anteil in Basispunkten (20,00 %), ab dem vorzeitig verdichtet wird (`[P]`, `SPEC Anhang A`, `DR1-13`).
+pub const TOMBSTONE_COMPACT_DENSITY_BPS: u16 = 2_000;
+/// Abstand der Vollprüfungen im Profil `Micro` in Tagen (`[P]`, `SPEC Anhang A`, `INV-SCRUB-1`, `DR1-16`).
+pub const SCRUB_INTERVAL_DAYS_MICRO: u32 = 30;
+/// Abstand der Vollprüfungen im Profil `Edge` in Tagen.
+pub const SCRUB_INTERVAL_DAYS_EDGE: u32 = 14;
+/// Abstand der Vollprüfungen im Profil `Base` in Tagen.
+pub const SCRUB_INTERVAL_DAYS_BASE: u32 = 14;
+/// Abstand der Vollprüfungen im Profil `Regulated` in Tagen.
+pub const SCRUB_INTERVAL_DAYS_REGULATED: u32 = 7;
+/// Leserate der Vollprüfung im Profil `Micro` in MiB/s (`[P]`, `SPEC Anhang A`, `B-504`, `DR1-12`).
+pub const SCRUB_RATE_MIB_S_MICRO: u32 = 2;
+/// Leserate der Vollprüfung im Profil `Edge` in MiB/s.
+pub const SCRUB_RATE_MIB_S_EDGE: u32 = 8;
+/// Leserate der Vollprüfung im Profil `Base` in MiB/s.
+pub const SCRUB_RATE_MIB_S_BASE: u32 = 32;
+/// Leserate der Vollprüfung im Profil `Regulated` in MiB/s.
+pub const SCRUB_RATE_MIB_S_REGULATED: u32 = 16;
 /// Frist bis zur physischen Entfernung im Profil `Regulated` in Stunden (`[P]`, `SPEC Anhang A`, `B-103`).
 pub const PURGE_DEADLINE_HOURS_REGULATED: u32 = 24;
 /// Frist bis zur physischen Entfernung in den übrigen Profilen in Stunden (`[P]`, `SPEC Anhang A`, `B-103`).
@@ -98,6 +120,9 @@ const _: () = assert!(
     ERASE_RESERVE_MIN_BASE
         >= erase_reserve_soll(MAX_FILE_BYTES_BASE, LOG_SEGMENT_BYTES_BASE, C_MAX_BASE)
 );
+
+// Platzdruck muss früher umlagern als der Normalbetrieb, sonst wäre die Schwelle wirkungslos.
+const _: () = assert!(RELOCATE_PRESSURE_DEAD_RATIO_BPS < RELOCATE_DEAD_RATIO_BPS);
 
 #[cfg(test)]
 mod tests {

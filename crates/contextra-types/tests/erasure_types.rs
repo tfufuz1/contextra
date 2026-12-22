@@ -535,6 +535,10 @@ fn tst_types_09_erasure_error_kind_exhaustive() {
             },
             LayerErrorKind::Retryable,
         ),
+        (
+            ErasureError::PendingListCorrupt(contextra_types::PendingListDefect::BadMagic),
+            LayerErrorKind::Permanent,
+        ),
     ];
 
     for (err, expected_kind) in all_variants {
@@ -727,4 +731,46 @@ fn busy_und_platzmangel_werden_zu_retrybaren_bzw_degradierten_fehlern() {
     }
     .into();
     assert!(matches!(platz, ContextraError::ReadOnlyDegraded));
+}
+
+/// `B-55c` Nr. 1: Die Stufe bleibt bis zum `ContextraError` erkennbar, ohne Pfad im Text.
+#[test]
+fn quarantaene_sync_fehler_nennt_stufe_und_errno() {
+    let err = ErasureError::from((
+        contextra_types::ErasureIoStage::QuarantineSyncDir,
+        &ContextraError::Io(std::io::Error::from_raw_os_error(5)),
+    ));
+    assert_eq!(err.kind(), LayerErrorKind::Retryable);
+    let text = ContextraError::from(err).to_string();
+    assert!(
+        text.contains("quarantine_sync_dir") && text.contains("Some(5)"),
+        "{text}"
+    );
+}
+
+/// Die JSON-Form ist Teil der MCP-Antworten; die ersten fünf Namen stammen aus `contextra-engine`.
+#[test]
+fn erase_stage_json_form_ist_stabil() {
+    use contextra_types::EraseStage as S;
+    for stufe in [
+        S::Retired,
+        S::Gated,
+        S::Purging,
+        S::Purged,
+        S::Restricted,
+        S::CryptoErased,
+    ] {
+        // Ohne Platzhalterarm: eine neue Stufe braucht hier einen Namen.
+        let name = match stufe {
+            S::Retired => "retired",
+            S::Gated => "gated",
+            S::Purging => "purging",
+            S::Purged => "purged",
+            S::Restricted => "restricted",
+            S::CryptoErased => "crypto_erased",
+        };
+        let json = serde_json::to_string(&stufe).unwrap();
+        assert_eq!(json, format!("\"{name}\""));
+        assert_eq!(serde_json::from_str::<S>(&json).unwrap(), stufe);
+    }
 }
