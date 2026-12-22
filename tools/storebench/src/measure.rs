@@ -1461,6 +1461,26 @@ fn cgroup_stats(samples: &[Option<CgroupMemory>]) -> Measured<CgroupStats> {
     }
 }
 
+/// Argumente des Kaltstart-Workers, wie [`measure_coldstart`] sie übergibt.
+fn coldstart_args(kind: BackendKind, dir: &Path, dim: usize, cold_cache: bool) -> Vec<String> {
+    let mut args = vec![
+        "worker-coldstart".into(),
+        "--backend".into(),
+        kind.as_str().into(),
+        "--dir".into(),
+        dir.display().to_string(),
+        "--dim".into(),
+        dim.to_string(),
+    ];
+    let cache_flag = if cold_cache {
+        "--cold-cache"
+    } else {
+        "--warm-cache"
+    };
+    args.push(cache_flag.into());
+    args
+}
+
 pub fn measure_coldstart(
     kind: BackendKind,
     db_dir: &Path,
@@ -1473,18 +1493,7 @@ pub fn measure_coldstart(
     for _ in 0..repeats {
         let work_tmp = bench_tempdir()?;
         copy_dir_reflink(db_dir, work_tmp.path())?;
-        let mut args = vec![
-            "worker-coldstart".into(),
-            "--backend".into(),
-            kind.as_str().into(),
-            "--dir".into(),
-            work_tmp.path().display().to_string(),
-            "--dim".into(),
-            dim.to_string(),
-        ];
-        if cold_cache {
-            args.push("--cold-cache".into());
-        }
+        let args = coldstart_args(kind, work_tmp.path(), dim, cold_cache);
         let s: ColdStartSample = match spawn_worker_json(&args) {
             Ok(s) => s,
             Err(e) => {
@@ -2042,6 +2051,15 @@ mod tests {
             assert!(load.coordinated_omission_corrected);
             assert!(load.docs_written > 0);
         }
+    }
+
+    #[test]
+    fn warmer_kaltstart_wird_an_den_worker_weitergegeben() {
+        // Der Worker leert den Seitencache ohne Angabe; `--warm-cache` muss also ankommen.
+        let args = coldstart_args(BackendKind::Sqlite, Path::new("/x"), 4, false);
+        assert_eq!(args.last().map(String::as_str), Some("--warm-cache"));
+        let args = coldstart_args(BackendKind::Sqlite, Path::new("/x"), 4, true);
+        assert_eq!(args.last().map(String::as_str), Some("--cold-cache"));
     }
 
     #[test]
