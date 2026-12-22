@@ -22,7 +22,6 @@ pub struct VectorIndexStats {
     pub rebuild_count: u64,
 }
 
-// AI-TAG[ARCH][MINOR][RESOLVED] (virtuell verschoben von einer entfernten Crate per TODO(welle-3))
 /// Contract for executing hybrid (vector + text) queries for profile routing.
 pub trait HybridSearchProvider: Send + Sync {
     /// Executes a hybrid query returning matched context chunks with relevance scores.
