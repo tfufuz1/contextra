@@ -48,12 +48,7 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
     let max_depth = ctx.limits.max_xml_depth as usize;
 
     let mut stack: Vec<RtfGroupState> = vec![RtfGroupState::default()];
-    let mut current_text = String::new();
-    let mut title_text = String::new();
-
-    let mut current_row: Vec<String> = Vec::new();
-    let mut current_cell = String::new();
-    let mut table_rows: Vec<Vec<String>> = Vec::new();
+    let mut sink = RtfSink::default();
 
     let mut codepage = 1252u16;
     let mut idx = 0usize;
@@ -82,8 +77,8 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
         if b == b'}' {
             if stack.len() > 1 {
                 let closing = stack.pop().unwrap_or_default();
-                if closing.is_title && !title_text.is_empty() {
-                    let (clean_title, _) = sanitize_text(&title_text);
+                if closing.is_title && !sink.title.is_empty() {
+                    let (clean_title, _) = sanitize_text(&sink.title);
                     ir.meta.title = Some(clean_title);
                 }
             }
@@ -112,14 +107,7 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
 
             // Escaped Sonderzeichen
             if next_b == b'\\' || next_b == b'{' || next_b == b'}' {
-                push_char(
-                    &mut current_text,
-                    &mut current_cell,
-                    &mut title_text,
-                    &state,
-                    ctx,
-                    next_b as char,
-                );
+                sink.push_char(&state, ctx, next_b as char);
                 idx = idx.saturating_add(1);
                 continue;
             }
@@ -138,17 +126,29 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
                     };
                     if let Ok(byte_val) = u8::from_str_radix(hex_str, 16) {
                         let ch = decode_cp1252(byte_val, codepage);
-                        push_char(
-                            &mut current_text,
-                            &mut current_cell,
-                            &mut title_text,
-                            &state,
-                            ctx,
-                            ch,
-                        );
+                        sink.push_char(&state, ctx, ch);
                     }
                     idx = idx.saturating_add(2);
                 }
+                continue;
+            }
+
+            // Steuersymbole
+            if !next_b.is_ascii_alphabetic() {
+                match next_b {
+                    // Ignorierbares Ziel `{\*\...}`
+                    b'*' => {
+                        if let Some(top) = stack.last_mut() {
+                            top.skip_group = true;
+                        }
+                    }
+                    b'~' => sink.push_char(&state, ctx, '\u{a0}'),
+                    b'_' => sink.push_char(&state, ctx, '-'),
+                    b'\r' | b'\n' => sink.paragraph(&mut ir),
+                    // `\-` (weicher Trennstrich) und Unbekanntes tragen keinen Text.
+                    _ => {}
+                }
+                idx = idx.saturating_add(1);
                 continue;
             }
 
@@ -209,12 +209,6 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
                         codepage = cpg as u16;
                     }
                 }
-                "*" => {
-                    // Skip ignorable destination group
-                    if let Some(top) = stack.last_mut() {
-                        top.skip_group = true;
-                    }
-                }
                 "fonttbl" | "colortbl" | "stylesheet" | "pict" | "object" => {
                     if let Some(top) = stack.last_mut() {
                         top.skip_group = true;
@@ -246,63 +240,23 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
                 }
                 "u" => {
                     if let Some(code_val) = param {
-                        let u16_val = (code_val as i16) as u16;
-                        if let Some(ch) = char::from_u32(u16_val as u32) {
-                            push_char(
-                                &mut current_text,
-                                &mut current_cell,
-                                &mut title_text,
-                                &state,
-                                ctx,
-                                ch,
-                            );
-                        }
+                        sink.push_unit(&state, ctx, (code_val as i16) as u16);
                     }
-                    // Skip uc_count representation bytes
-                    idx = idx.saturating_add(state.uc_count);
+                    // Ersatzdarstellung für Leser ohne Unicode überspringen.
+                    idx = skip_fallback(input, idx, state.uc_count);
                 }
-                "par" => {
-                    if !current_text.trim().is_empty() {
-                        let (clean, _) = sanitize_text(&current_text);
-                        ir.push(BlockKind::Paragraph { text: clean }, Locator::default());
-                        current_text.clear();
-                    }
-                }
+                "par" => sink.paragraph(&mut ir),
+                "pard" => sink.in_table = false,
+                "intbl" => sink.in_table = true,
                 "line" => {
-                    push_char(
-                        &mut current_text,
-                        &mut current_cell,
-                        &mut title_text,
-                        &state,
-                        ctx,
-                        '\n',
-                    );
+                    sink.push_char(&state, ctx, '\n');
                 }
                 "tab" => {
-                    push_char(
-                        &mut current_text,
-                        &mut current_cell,
-                        &mut title_text,
-                        &state,
-                        ctx,
-                        '\t',
-                    );
+                    sink.push_char(&state, ctx, '\t');
                 }
-                "trowd" => {
-                    current_row.clear();
-                    current_cell.clear();
-                }
-                "cell" => {
-                    let (clean_cell, _) = sanitize_text(&current_cell);
-                    current_row.push(clean_cell);
-                    current_cell.clear();
-                }
-                "row" => {
-                    if !current_row.is_empty() {
-                        table_rows.push(current_row.clone());
-                        current_row.clear();
-                    }
-                }
+                "trowd" => sink.in_table = true,
+                "cell" => sink.cell(),
+                "row" => sink.row(),
                 _ => {}
             }
             continue;
@@ -315,57 +269,130 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
             } else {
                 decode_cp1252(b, codepage)
             };
-            push_char(
-                &mut current_text,
-                &mut current_cell,
-                &mut title_text,
-                &state,
-                ctx,
-                ch,
-            );
+            sink.push_char(&state, ctx, ch);
         }
         idx = idx.saturating_add(1);
     }
 
-    // Flush table if present
-    if !table_rows.is_empty() {
+    sink.in_table = false;
+    sink.paragraph(&mut ir);
+    sink.table(&mut ir);
+
+    Ok(ir)
+}
+
+/// Gesammelter Text: laufender Absatz oder Zelle, fertige Zeilen und Titel.
+#[derive(Default)]
+struct RtfSink {
+    text: String,
+    title: String,
+    row: Vec<String>,
+    rows: Vec<Vec<String>>,
+    in_table: bool,
+    /// Erste Hälfte eines UTF-16-Ersatzpaars aus `\u`.
+    high_surrogate: Option<u16>,
+}
+
+impl RtfSink {
+    fn push_char(&mut self, state: &RtfGroupState, ctx: &ExtractContext<'_>, ch: char) {
+        if state.is_hidden && !ctx.policy.include_hidden {
+            return;
+        }
+        if state.is_title {
+            self.title.push(ch);
+        } else {
+            self.text.push(ch);
+        }
+    }
+
+    /// Eine UTF-16-Einheit; Ersatzpaare ergeben erst zusammen ein Zeichen.
+    fn push_unit(&mut self, state: &RtfGroupState, ctx: &ExtractContext<'_>, unit: u16) {
+        if (0xD800..0xDC00).contains(&unit) {
+            self.high_surrogate = Some(unit);
+            return;
+        }
+        let units = self.high_surrogate.take().into_iter().chain([unit]);
+        for ch in char::decode_utf16(units) {
+            self.push_char(state, ctx, ch.unwrap_or(char::REPLACEMENT_CHARACTER));
+        }
+    }
+
+    /// Absatzende: innerhalb einer Zelle ein Zeilenumbruch, sonst ein Block.
+    fn paragraph(&mut self, ir: &mut DocumentIr) {
+        if self.in_table {
+            self.text.push('\n');
+            return;
+        }
+        if !self.text.trim().is_empty() {
+            self.table(ir);
+            let (clean, _) = sanitize_text(&self.text);
+            ir.push(BlockKind::Paragraph { text: clean }, Locator::default());
+        }
+        self.text.clear();
+    }
+
+    fn cell(&mut self) {
+        let (clean, _) = sanitize_text(&self.text);
+        self.row.push(clean.trim().to_string());
+        self.text.clear();
+    }
+
+    fn row(&mut self) {
+        if !self.row.is_empty() {
+            self.rows.push(std::mem::take(&mut self.row));
+        }
+    }
+
+    /// Schließt eine offene Tabelle an ihrer Stelle im Dokument ab.
+    fn table(&mut self, ir: &mut DocumentIr) {
+        self.row();
+        if self.rows.is_empty() {
+            return;
+        }
         ir.push(
             BlockKind::Table(Table {
                 caption: None,
                 header_rows: 1,
-                rows: table_rows,
+                rows: std::mem::take(&mut self.rows),
                 origin: (0, 0),
             }),
             Locator::default(),
         );
     }
-
-    // Flush remaining text
-    if !current_text.trim().is_empty() {
-        let (clean, _) = sanitize_text(&current_text);
-        ir.push(BlockKind::Paragraph { text: clean }, Locator::default());
-    }
-
-    Ok(ir)
 }
 
-fn push_char(
-    current_text: &mut String,
-    current_cell: &mut String,
-    title_text: &mut String,
-    state: &RtfGroupState,
-    ctx: &ExtractContext<'_>,
-    ch: char,
-) {
-    if state.is_hidden && !ctx.policy.include_hidden {
-        return;
+/// Überspringt `count` Zeichen der Ersatzdarstellung nach `\u`. `\'hh` und
+/// Steuerwörter zählen je als ein Zeichen, Gruppengrenzen beenden das Überspringen.
+fn skip_fallback(input: &[u8], mut idx: usize, count: usize) -> usize {
+    for _ in 0..count {
+        match input.get(idx) {
+            None | Some(b'{' | b'}') => break,
+            Some(b'\\') => {
+                let next = input.get(idx.saturating_add(1));
+                if next == Some(&b'\'') {
+                    idx = idx.saturating_add(4);
+                } else if next.is_some_and(u8::is_ascii_alphabetic) {
+                    idx = idx.saturating_add(1);
+                    while input.get(idx).is_some_and(u8::is_ascii_alphabetic) {
+                        idx = idx.saturating_add(1);
+                    }
+                    while input
+                        .get(idx)
+                        .is_some_and(|b| b.is_ascii_digit() || *b == b'-')
+                    {
+                        idx = idx.saturating_add(1);
+                    }
+                    if input.get(idx) == Some(&b' ') {
+                        idx = idx.saturating_add(1);
+                    }
+                } else {
+                    idx = idx.saturating_add(2);
+                }
+            }
+            Some(_) => idx = idx.saturating_add(1),
+        }
     }
-    if state.is_title {
-        title_text.push(ch);
-    } else {
-        current_text.push(ch);
-        current_cell.push(ch);
-    }
+    idx
 }
 
 fn decode_cp1252(byte: u8, _cpg: u16) -> char {

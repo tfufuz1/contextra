@@ -95,7 +95,8 @@ pub fn parse_tex(text: &str) -> DocumentIr {
         }
 
         // 4. Structure Headings (\chapter, \section, \subsection, \subsubsection)
-        if let Some((level, title)) = parse_tex_heading(line) {
+        let mut rest = line;
+        if let Some((level, title, after)) = parse_tex_heading(line) {
             if ir.meta.title.is_none() && level <= 2 {
                 ir.meta.title = Some(title.clone());
             }
@@ -103,12 +104,12 @@ pub fn parse_tex(text: &str) -> DocumentIr {
                 BlockKind::Heading { level, text: title },
                 Locator::default(),
             );
-            idx = idx.saturating_add(1);
-            continue;
+            // Text hinter der Überschrift in derselben Zeile bleibt erhalten.
+            rest = after;
         }
 
         // 5. Clean line and produce paragraph
-        let cleaned = clean_tex_line(line);
+        let cleaned = clean_tex_line(rest);
         if !cleaned.is_empty() {
             ir.push(BlockKind::Paragraph { text: cleaned }, Locator::default());
         }
@@ -145,7 +146,7 @@ fn strip_tex_comments(input: &str) -> String {
     clean
 }
 
-fn parse_tex_heading(line: &str) -> Option<(u8, String)> {
+fn parse_tex_heading(line: &str) -> Option<(u8, String, &str)> {
     let commands = [
         ("\\chapter*{", 1u8),
         ("\\chapter{", 1u8),
@@ -159,82 +160,115 @@ fn parse_tex_heading(line: &str) -> Option<(u8, String)> {
 
     for (cmd, level) in commands {
         if let Some(rest) = line.strip_prefix(cmd) {
-            if let Some(end_idx) = rest.find('}') {
-                let raw_title = &rest[..end_idx];
-                return Some((level, clean_tex_line(raw_title)));
-            }
+            let mut depth = 0usize;
+            let end = rest.char_indices().find_map(|(i, c)| match c {
+                '{' => {
+                    depth = depth.saturating_add(1);
+                    None
+                }
+                '}' if depth == 0 => Some(i),
+                '}' => {
+                    depth = depth.saturating_sub(1);
+                    None
+                }
+                _ => None,
+            })?;
+            let (title, after) = rest.split_at(end);
+            let after = after.strip_prefix('}').unwrap_or(after);
+            return Some((level, clean_tex_line(title), after));
         }
     }
     None
 }
 
+/// Akzentbefehle (`\"u`, `\'{e}`) als Zeichen.
+fn accented(accent: char, base: char) -> Option<char> {
+    let (bases, composed) = match accent {
+        '"' => ("aouAOUei", "äöüÄÖÜëï"),
+        '\'' => ("aeiouAEIOU", "áéíóúÁÉÍÓÚ"),
+        '`' => ("aeiouAEIOU", "àèìòùÀÈÌÒÙ"),
+        '^' => ("aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
+        _ => return None,
+    };
+    bases
+        .chars()
+        .zip(composed.chars())
+        .find_map(|(b, c)| (b == base).then_some(c))
+}
+
+/// Entfernt Befehle in **einem** Durchlauf; Argumente unbekannter Befehle bleiben Text.
 fn clean_tex_line(input: &str) -> String {
-    let known_noop = [
-        "\\newpage",
-        "\\clearpage",
-        "\\maketitle",
-        "\\tableofcontents",
-        "\\begin{document}",
-        "\\end{document}",
-    ];
+    // Befehle, deren Argument kein Text ist.
+    const DROPPED: &[&str] = &["documentclass", "usepackage", "label", "cite", "ref"];
 
-    let mut result = input.to_string();
-    for noop in known_noop {
-        result = result.replace(noop, "");
-    }
-
-    // Filter macro wrappers like \documentclass{...}, \usepackage{...}, \label{...}, \cite{...}, \ref{...}
-    for macro_name in &[
-        "\\documentclass{",
-        "\\usepackage{",
-        "\\label{",
-        "\\cite{",
-        "\\ref{",
-    ] {
-        while let Some(start) = result.find(macro_name) {
-            if let Some(end) = result[start..].find('}') {
-                result.replace_range(start..start.saturating_add(end).saturating_add(1), "");
-            } else {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let mut cmd = String::new();
+        while let Some(&nc) = chars.peek() {
+            if !nc.is_ascii_alphabetic() {
                 break;
             }
+            cmd.push(nc);
+            chars.next();
         }
-    }
 
-    // Generic unknown macro unwrapping: \cmd{text} -> text
-    let mut unwrapped = String::with_capacity(result.len());
-    let mut chars = result.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            let mut cmd = String::new();
-            while let Some(&nc) = chars.peek() {
-                if nc.is_ascii_alphabetic() {
-                    cmd.push(nc);
-                    chars.next();
-                } else {
-                    break;
+        if cmd.is_empty() {
+            let Some(&symbol) = chars.peek() else {
+                continue;
+            };
+            let mut ahead = chars.clone();
+            ahead.next();
+            let braced = ahead.peek() == Some(&'{');
+            if braced {
+                ahead.next();
+            }
+            let composed = ahead.next().and_then(|base| accented(symbol, base));
+            if let Some(composed) = composed {
+                if !braced || ahead.next() == Some('}') {
+                    out.push(composed);
+                    chars = ahead;
                 }
             }
-            if chars.peek() == Some(&'{') {
-                chars.next(); // skip '{'
-                              // preserve inner text until '}'
-                let mut inner = String::new();
-                for ic in chars.by_ref() {
-                    if ic == '}' {
-                        break;
-                    }
-                    inner.push(ic);
-                }
-                unwrapped.push_str(&inner);
+            // Sonst bleibt das Symbol selbst stehen (`\%`, `\[`, `\&`).
+            continue;
+        }
+
+        if cmd == "ss" {
+            out.push('ß');
+            // TeX verbraucht ein Leerzeichen oder `{}` nach dem Befehl.
+            if chars.next_if_eq(&' ').is_none() && chars.next_if_eq(&'{').is_some() {
+                chars.next_if_eq(&'}');
+            }
+            continue;
+        }
+        if matches!(cmd.as_str(), "begin" | "end") {
+            let mut ahead = chars.clone();
+            if ahead.next_if_eq(&'{').is_some()
+                && ahead
+                    .by_ref()
+                    .take_while(|&c| c != '}')
+                    .eq("document".chars())
+            {
+                chars = ahead;
+                continue;
+            }
+        }
+        if chars.next_if_eq(&'{').is_some() {
+            let inner = chars.by_ref().take_while(|&c| c != '}');
+            if DROPPED.contains(&cmd.as_str()) {
+                inner.for_each(drop);
             } else {
-                // macro without brace (e.g. \LaTeX)
-                // keep space or ignore command name
+                out.extend(inner);
             }
-        } else {
-            unwrapped.push(c);
         }
     }
 
-    unwrapped.trim().to_string()
+    out.trim().to_string()
 }
 
 fn parse_tex_tabular(lines: &[&str], start_idx: usize) -> (Option<Table>, usize) {

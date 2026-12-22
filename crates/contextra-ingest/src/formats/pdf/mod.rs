@@ -18,6 +18,7 @@
 
 pub mod text_processing;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -58,31 +59,9 @@ impl DocumentExtractor for PdfExtractor {
         input: &[u8],
         ctx: &ExtractContext<'_>,
     ) -> Result<DocumentIr, IngestError> {
-        // 1. Eingabegröße vorab prüfen
-        if u64::try_from(input.len()).unwrap_or(u64::MAX) > ctx.limits.max_document_bytes {
-            return Err(IngestError::LimitExceeded {
-                kind: LimitKind::DocumentBytes,
-                limit: ctx.limits.max_document_bytes,
-                observed: u64::try_from(input.len()).unwrap_or(u64::MAX),
-            });
-        }
-
-        // 2. Dokument laden mit Panik-Isolierung gegen defekte PDF-Strukturen
-        let mut doc = match catch_unwind(AssertUnwindSafe(|| lopdf::Document::load_mem(input))) {
-            Ok(Ok(d)) => d,
-            Ok(Err(e)) => {
-                return Err(IngestError::Corrupt {
-                    format: Some(format),
-                    detail: format!("lopdf Parsing-Fehler: {e}"),
-                });
-            }
-            Err(_) => {
-                return Err(IngestError::Corrupt {
-                    format: Some(format),
-                    detail: "lopdf Panik beim Laden des Dokuments abgefangen".into(),
-                });
-            }
-        };
+        // Die Eingabegröße prüft die Registry für alle Formate.
+        // 2. Dokument laden, mit Panik-Isolierung und Dekompressionsgrenzen.
+        let mut doc = load_bounded(input, ctx.limits.max_decompressed_bytes)?;
 
         // 3. Verschlüsselung handhaben
         if doc.is_encrypted() {
@@ -127,12 +106,32 @@ impl DocumentExtractor for PdfExtractor {
         // 6. Text pro Seite extrahieren und vorverarbeiten
         let mut raw_page_lines: BTreeMap<u32, Vec<String>> = BTreeMap::new();
         let mut page_text_extracted = false;
+        let page_cap = capped(ctx.limits.max_decompressed_bytes, MAX_PAGE_CONTENT_BYTES);
 
         for &page_num in pages.keys() {
-            let page_text_res = catch_unwind(AssertUnwindSafe(|| doc.extract_text(&[page_num])));
+            let page_text_res = catch_unwind(AssertUnwindSafe(|| {
+                // Erst den Seiteninhalt begrenzt entpacken und verbuchen: `extract_text`
+                // baut daraus Operationen, die ein Vielfaches an Speicher brauchen.
+                if let Some(&page_id) = pages.get(&page_num) {
+                    let content = doc
+                        .get_page_content_with_limit(page_id, page_cap)
+                        .map_err(PageError::Pdf)?;
+                    ctx.budget
+                        .charge_decompressed(u64::try_from(content.len()).unwrap_or(u64::MAX))
+                        .map_err(PageError::Budget)?;
+                }
+                doc.extract_text_with_limit(&[page_num], page_cap)
+                    .map_err(PageError::Pdf)
+            }));
 
             match page_text_res {
+                Ok(Err(PageError::Budget(e))) => return Err(e),
+                Ok(Err(PageError::Pdf(lopdf::Error::Decompress(
+                    lopdf::DecompressError::MemoryLimitExceeded { limit },
+                )))) => return Err(limit_exceeded(limit)),
                 Ok(Ok(raw_text)) => {
+                    ctx.budget
+                        .charge_text(u64::try_from(raw_text.len()).unwrap_or(u64::MAX))?;
                     let cleaned = clean_page_text(&raw_text);
                     let hyphen_joined = join_end_of_line_hyphens(&cleaned);
 
@@ -172,7 +171,31 @@ impl DocumentExtractor for PdfExtractor {
         let mut emitted_headers = BTreeSet::new();
         let mut emitted_footers = BTreeSet::new();
 
-        let mut total_text_bytes_extracted: u64 = 0;
+        let has_removed = !header_norms.is_empty() || !footer_norms.is_empty();
+        if has_removed && !ctx.policy.include_headers_footers {
+            let removed: Vec<&str> = header_norms
+                .union(&footer_norms)
+                .map(String::as_str)
+                .collect();
+            ir.warnings.push(ExtractWarning {
+                code: WarningCode::FeatureLimited,
+                detail: format!(
+                    "Wiederkehrende Kopf-/Fußzeilen entfernt (# = Ziffer): {}",
+                    removed.join("; ")
+                ),
+            });
+        }
+
+        let form_pages = pages
+            .values()
+            .filter(|&&page_id| has_form_xobject(&doc, page_id))
+            .count();
+        if form_pages > 0 {
+            ir.warnings.push(ExtractWarning {
+                code: WarningCode::EmbeddedObjectSkipped,
+                detail: format!("Form-XObjects auf {form_pages} Seiten nicht extrahiert"),
+            });
+        }
 
         // 9. Blöcke pro Seite aufbauen
         for (&page_num, lines) in &raw_page_lines {
@@ -258,11 +281,6 @@ impl DocumentExtractor for PdfExtractor {
                 let paragraphs = reconstruct_paragraphs(&page_joined);
 
                 for para in paragraphs {
-                    let para_len = u64::try_from(para.len()).unwrap_or(u64::MAX);
-                    ctx.budget.charge_text(para_len)?;
-                    total_text_bytes_extracted =
-                        total_text_bytes_extracted.saturating_add(para_len);
-
                     ir.push(
                         BlockKind::Paragraph { text: para },
                         Locator {
@@ -285,6 +303,137 @@ impl DocumentExtractor for PdfExtractor {
 
         Ok(ir)
     }
+}
+
+/// Grenze für Inhalt und Font-Ströme einer Seite. `lopdf` hält je Operation ein
+/// Vielfaches der Quellbytes im Speicher.
+const MAX_PAGE_CONTENT_BYTES: usize = 8 << 20;
+/// Grenze für die Summe aller Objektströme: Sie werden beim Laden zu Objektbäumen.
+const MAX_OBJECT_STREAM_BYTES: usize = 16 << 20;
+
+enum PageError {
+    Pdf(lopdf::Error),
+    Budget(IngestError),
+}
+
+fn capped(limit: u64, cap: usize) -> usize {
+    usize::try_from(limit).unwrap_or(usize::MAX).min(cap)
+}
+
+fn limit_exceeded(limit: usize) -> IngestError {
+    let limit = u64::try_from(limit).unwrap_or(u64::MAX);
+    IngestError::LimitExceeded {
+        kind: LimitKind::DecompressedBytes,
+        limit,
+        observed: limit.saturating_add(1),
+    }
+}
+
+/// Restbudget für Objektströme während eines Ladevorgangs.
+#[derive(Clone, Copy)]
+struct ObjectStreamBudget {
+    remaining: usize,
+    exceeded: bool,
+}
+
+thread_local! {
+    // `lopdf` nimmt nur einen Funktionszeiger als Filter. Ohne sein Feature `rayon`
+    // läuft der Filter auf dem ladenden Thread.
+    static OBJECT_STREAMS: Cell<ObjectStreamBudget> = const {
+        Cell::new(ObjectStreamBudget { remaining: 0, exceeded: false })
+    };
+}
+
+/// Verwirft einen Objektstrom, der die Summengrenze sprengt, **bevor** `lopdf` seine
+/// Objekte anlegt. Die Grenze je Strom allein ließe beliebig viele Ströme zu.
+fn bound_object_streams(
+    id: (u32, u16),
+    object: &mut lopdf::Object,
+) -> Option<((u32, u16), lopdf::Object)> {
+    if let Ok(stream) = object.as_stream() {
+        if stream.dict.has_type(b"ObjStm") {
+            let mut budget = OBJECT_STREAMS.get();
+            match stream.decompressed_content_with_limit(budget.remaining) {
+                Ok(content) => budget.remaining = budget.remaining.saturating_sub(content.len()),
+                Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded {
+                    ..
+                })) => budget.exceeded = true,
+                // Andere Dekodierfehler behandelt `lopdf` selbst.
+                Err(_) => {}
+            }
+            OBJECT_STREAMS.set(budget);
+            if budget.exceeded {
+                return None;
+            }
+        }
+    }
+    Some((id, object.clone()))
+}
+
+fn load_bounded(input: &[u8], max_decompressed: u64) -> Result<lopdf::Document, IngestError> {
+    let cap = capped(max_decompressed, MAX_OBJECT_STREAM_BYTES);
+    OBJECT_STREAMS.set(ObjectStreamBudget {
+        remaining: cap,
+        exceeded: false,
+    });
+    let mut options = lopdf::LoadOptions::with_max_decompressed_size(cap);
+    options.filter = Some(bound_object_streams);
+
+    let loaded = catch_unwind(AssertUnwindSafe(|| {
+        lopdf::Document::load_mem_with_options(input, options)
+    }));
+    if OBJECT_STREAMS.get().exceeded {
+        return Err(limit_exceeded(cap));
+    }
+    let corrupt = |detail: String| IngestError::Corrupt {
+        format: Some(FormatId::Pdf),
+        detail,
+    };
+    match loaded {
+        Ok(Ok(doc)) => Ok(doc),
+        Ok(Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded {
+            limit,
+        }))) => Err(limit_exceeded(limit)),
+        Ok(Err(e)) => Err(corrupt(format!("lopdf Parsing-Fehler: {e}"))),
+        Err(_) => Err(corrupt(
+            "lopdf Panik beim Laden des Dokuments abgefangen".into(),
+        )),
+    }
+}
+
+/// Ob die Seite Form-XObjects führt, deren Text `extract_text` nicht liest.
+/// Nicht auflösbare Verweise sind kein XObject: Die Funktion entscheidet nur über eine Warnung.
+fn has_form_xobject(doc: &lopdf::Document, page_id: lopdf::ObjectId) -> bool {
+    let Ok((inline, referenced)) = doc.get_page_resources(page_id) else {
+        return false;
+    };
+    let is_form = |object: &lopdf::Object| {
+        let Ok((_, resolved)) = doc.dereference(object) else {
+            return false;
+        };
+        resolved.as_stream().is_ok_and(|stream| {
+            stream
+                .dict
+                .get(b"Subtype")
+                .and_then(lopdf::Object::as_name)
+                .is_ok_and(|name| name == b"Form")
+        })
+    };
+    let has_form = |resources: &lopdf::Dictionary| {
+        let Ok(xobjects) = resources.get(b"XObject") else {
+            return false;
+        };
+        let Ok((_, resolved)) = doc.dereference(xobjects) else {
+            return false;
+        };
+        resolved
+            .as_dict()
+            .is_ok_and(|dict| dict.iter().any(|(_, object)| is_form(object)))
+    };
+    inline.is_some_and(has_form)
+        || referenced
+            .iter()
+            .any(|&id| doc.get_dictionary(id).is_ok_and(has_form))
 }
 
 /// Extrahiert Metadaten aus dem `/Info`-Dictionary des PDF-Dokuments.

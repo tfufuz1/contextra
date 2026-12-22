@@ -2,16 +2,16 @@
 
 > Beschreibend (Rang 6). Verbindlich sind [`docs/SPEC.md`](../../docs/SPEC.md), [`docs/ENTSCHEIDUNGEN.md`](../../docs/ENTSCHEIDUNGEN.md) und [`capabilities.toml`](../../capabilities.toml). Offene Arbeit steht nur in [`BACKLOG.md`](../../BACKLOG.md).
 
-Ring 2. Aus Dateibytes werden deterministisch Chunks: Format erkennen, Text und Struktur extrahieren, kanonisieren, schneiden. Das Crate besitzt den einzigen Chunker des Workspace. Dateisystem, Embedding und Schreiben in den Store gehören nicht hierher.
+Ring 2. Aus Dateibytes werden deterministisch Abschnitte: Format erkennen, Text und Struktur extrahieren, schneiden (`sections`). Das Crate besitzt den einzigen Chunker des Workspace. Dateisystem, Embedding und Schreiben in den Store gehören nicht hierher.
 
 ## Formate (1.0)
 
-| Feature | Formate | Chunk-Strategie |
-| --- | --- | --- |
-| `fmt-text` (Default) | TXT, Markdown, reStructuredText, AsciiDoc, LaTeX, RTF | `prose` |
-| `fmt-docx` | DOCX | `prose` |
-| `fmt-pdf` | PDF | `paged` |
-| `fmt-email` | EML, MBOX | `email` |
+| Feature | Formate |
+| --- | --- |
+| `fmt-text` (Default) | TXT, Markdown, reStructuredText, AsciiDoc, LaTeX, RTF |
+| `fmt-docx` | DOCX |
+| `fmt-pdf` | PDF |
+| `fmt-email` | EML, MBOX |
 
 `all-formats` schaltet alle vier ein. Andere Formate werden erkannt (`detect`), aber mit `UnsupportedFormat` abgewiesen.
 
@@ -22,25 +22,14 @@ Einziger Aufrufer ist die Fassade `contextra` (`ingest_path`).
 ## Minimalbeispiel
 
 ```rust
-use contextra_ingest::chunking::types::DocId;
-use contextra_ingest::format::FormatId;
-use contextra_ingest::pipeline::{ingest, IngestConfig, IngestRequest};
-use contextra_ingest::registry::ExtractorRegistry;
+use contextra_ingest::formats::text::markdown::parse_markdown;
+use contextra_ingest::sections::sections;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let registry = ExtractorRegistry::with_defaults();
-    let req = IngestRequest {
-        bytes: "# Bericht\nErster Absatz.".as_bytes(),
-        filename: Some("bericht.md"),
-        mime: Some("text/markdown"),
-        format_override: Some(FormatId::Markdown),
-        doc_id: DocId::new(1),
-    };
-    let output = ingest(&req, &IngestConfig::default(), &registry)?;
-    for chunk in output.chunks {
-        println!("[{}] {}", chunk.doc_id, chunk.content);
+fn main() {
+    let ir = parse_markdown("# Bericht\n\nErster Absatz.");
+    for section in sections(&ir) {
+        println!("[{}] {}", section.heading_path.join(" > "), section.text);
     }
-    Ok(())
 }
 ```
 

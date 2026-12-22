@@ -52,15 +52,6 @@ pub enum FormatId {
     Toml,
 }
 
-/// Strategie für die strukturierte Zerlegung (Chunking) eines Dokuments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum ChunkStrategy {
-    Prose,
-    Paged,
-    Email,
-}
-
 impl FormatId {
     /// Stabile, kleingeschriebene Textidentifikation des Formats.
     pub fn name(self) -> &'static str {
@@ -210,29 +201,5 @@ impl FormatId {
             "toml" => Some(FormatId::Toml),
             _ => None,
         }
-    }
-
-    /// Standard-Chunking-Strategie für ein Format; alles ohne eigene Strategie ist `Prose`.
-    pub fn default_strategy(self) -> ChunkStrategy {
-        match self {
-            FormatId::Pdf | FormatId::Pptx | FormatId::Odp | FormatId::Ppt => ChunkStrategy::Paged,
-            FormatId::Eml | FormatId::Mbox | FormatId::Msg => ChunkStrategy::Email,
-            _ => ChunkStrategy::Prose,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_format_mappings() {
-        assert_eq!(FormatId::from_extension("md"), Some(FormatId::Markdown));
-        assert_eq!(FormatId::from_extension(".PDF"), Some(FormatId::Pdf));
-        assert_eq!(FormatId::Pdf.default_strategy(), ChunkStrategy::Paged);
-        assert_eq!(FormatId::Csv.default_strategy(), ChunkStrategy::Prose);
-        assert_eq!(FormatId::Eml.default_strategy(), ChunkStrategy::Email);
-        assert_eq!(FormatId::Txt.default_strategy(), ChunkStrategy::Prose);
     }
 }

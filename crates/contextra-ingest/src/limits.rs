@@ -22,8 +22,6 @@ use serde::{Deserialize, Serialize};
 pub struct IngestLimits {
     /// Maximale Quelldateigröße in Bytes (Standard: 16 MiB)
     pub max_document_bytes: u64,
-    /// Maximale Anzahl erzeugter Chunks pro Dokument (Standard: 4096)
-    pub max_chunks_per_document: u32,
     /// Maximale unkomprimierte Gesamtgröße aus Archiven in Bytes (Standard: 128 MiB)
     pub max_decompressed_bytes: u64,
     /// Maximal zulässiges Kompressionsverhältnis (Standard: 100)
@@ -50,7 +48,6 @@ impl Default for IngestLimits {
     fn default() -> Self {
         Self {
             max_document_bytes: 16 * 1024 * 1024,
-            max_chunks_per_document: 4096,
             max_decompressed_bytes: 128 * 1024 * 1024,
             max_compression_ratio: 100,
             max_archive_entries: 10_000,

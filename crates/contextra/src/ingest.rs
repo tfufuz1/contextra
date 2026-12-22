@@ -27,13 +27,15 @@ use contextra_types::{ContextraError, DocKey};
 use crate::ProviderStatus;
 
 /// Version der Zerlegung; eine Erhöhung liest alle Quellen neu ein.
-pub const CHUNKER_VERSION: u32 = 1;
+pub const CHUNKER_VERSION: u32 = 2;
 
 /// Zerlegt freien Text (einschließlich Markdown-Überschriften) mit demselben Chunker wie `ingest_path`.
 pub fn chunk_text(text: &str) -> Vec<Section> {
     let ir = contextra_ingest::formats::text::markdown::parse_markdown(text);
     sections(&ir)
 }
+/// Höchstzahl der Abschnitte je Dokument (die Extraktion begrenzt nur Bytes und Seiten).
+const MAX_SECTIONS_PER_DOCUMENT: usize = 4096;
 const HASH_KEY: &str = "source_hash";
 const PAGE_KEY: &str = "page";
 /// Größte Länge eines Dokumentschlüssels; längere Pfade werden gehasht.
@@ -283,11 +285,8 @@ fn extract(registry: &ExtractorRegistry, path: &Path, bytes: &[u8]) -> Result<Ex
         .extract(format, bytes, &context)
         .map_err(|e| e.to_string())?;
     let sections = sections(&ir);
-    if sections.len() as u64 > u64::from(limits.max_chunks_per_document) {
-        return Err(format!(
-            "mehr als {} Abschnitte",
-            limits.max_chunks_per_document
-        ));
+    if sections.len() > MAX_SECTIONS_PER_DOCUMENT {
+        return Err(format!("mehr als {MAX_SECTIONS_PER_DOCUMENT} Abschnitte"));
     }
     Ok(Extracted { sections, mime })
 }

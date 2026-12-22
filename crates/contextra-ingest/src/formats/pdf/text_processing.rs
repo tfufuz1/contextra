@@ -76,7 +76,9 @@ pub fn join_end_of_line_hyphens(text: &str) -> String {
 
                     if after_newline_idx < len {
                         if let Some(&next_char) = chars.get(after_newline_idx) {
-                            if next_char.is_lowercase() {
+                            if next_char.is_lowercase()
+                                && !continues_compound(chars.get(after_newline_idx..))
+                            {
                                 i = after_newline_idx;
                                 continue;
                             }
@@ -91,6 +93,19 @@ pub fn join_end_of_line_hyphens(text: &str) -> String {
     }
 
     result
+}
+
+/// Ergänzungsstrich („Haupt- und Nebenwirkung“): Danach folgt eine Konjunktion.
+fn continues_compound(rest: Option<&[char]>) -> bool {
+    let word: String = rest
+        .unwrap_or_default()
+        .iter()
+        .take_while(|c| c.is_alphabetic())
+        .collect();
+    matches!(
+        word.as_str(),
+        "und" | "oder" | "bzw" | "sowie" | "noch" | "bis" | "wie"
+    )
 }
 
 /// Baut Fließtextabsätze auf:
@@ -147,6 +162,41 @@ pub fn normalize_line_digits(line: &str) -> String {
     out
 }
 
+/// Ob sich Zeilen gleicher Form nur in Seitenzahlen unterscheiden: Jede Ziffernfolge ist
+/// überall gleich oder wächst mit der Seite. Beträge und Nummern sind Inhalt.
+fn digits_follow_pages(seen: &[(usize, &str)]) -> bool {
+    let numbers = |line: &str| -> Vec<Option<i64>> {
+        line.split(|c: char| !c.is_ascii_digit())
+            .filter(|run| !run.is_empty())
+            // Überlange Ziffernfolgen sind keine Seitenzahl.
+            .map(|run| {
+                run.bytes().try_fold(0i64, |n, d| {
+                    n.checked_mul(10)?
+                        .checked_add(i64::from(d.saturating_sub(b'0')))
+                })
+            })
+            .collect()
+    };
+    let Some(&(first_page, first_line)) = seen.first() else {
+        return false;
+    };
+    let first = numbers(first_line);
+    let mut constant = vec![true; first.len()];
+    let mut paged = vec![true; first.len()];
+    for &(page, line) in seen {
+        let step = i64::try_from(page.saturating_sub(first_page)).unwrap_or(i64::MAX);
+        for ((value, base), (constant, paged)) in numbers(line)
+            .into_iter()
+            .zip(&first)
+            .zip(constant.iter_mut().zip(paged.iter_mut()))
+        {
+            *constant &= value == *base;
+            *paged &= value.zip(*base).and_then(|(v, b)| v.checked_sub(b)) == Some(step);
+        }
+    }
+    constant.iter().zip(&paged).all(|(c, p)| *c || *p)
+}
+
 /// Ergebnis der Header/Footer-Analyse pro Seite.
 #[derive(Debug, Default)]
 pub struct HeaderFooterAnalysis {
@@ -164,47 +214,30 @@ pub fn analyze_headers_footers(page_lines: &[Vec<String>]) -> HeaderFooterAnalys
 
     let min_occurrences = 3.max((total_pages.saturating_add(1)) / 2);
 
-    let mut top_line_counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut bottom_line_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut top: BTreeMap<String, Vec<(usize, &str)>> = BTreeMap::new();
+    let mut bottom: BTreeMap<String, Vec<(usize, &str)>> = BTreeMap::new();
 
-    for lines in page_lines {
-        if lines.len() == 1 {
-            if let Some(first) = lines.first() {
-                let norm = normalize_line_digits(first.trim());
-                if !norm.is_empty() {
-                    *top_line_counts.entry(norm.clone()).or_insert(0) += 1;
-                    *bottom_line_counts.entry(norm).or_insert(0) += 1;
-                }
-            }
-        } else {
-            if let Some(first) = lines.first() {
-                let norm = normalize_line_digits(first.trim());
-                if !norm.is_empty() {
-                    *top_line_counts.entry(norm).or_insert(0) += 1;
-                }
-            }
-            if let Some(last) = lines.last() {
-                let norm = normalize_line_digits(last.trim());
-                if !norm.is_empty() {
-                    *bottom_line_counts.entry(norm).or_insert(0) += 1;
-                }
+    for (page, lines) in page_lines.iter().enumerate() {
+        for (line, counts) in [(lines.first(), &mut top), (lines.last(), &mut bottom)] {
+            let Some(line) = line.map(|l| l.trim()) else {
+                continue;
+            };
+            let norm = normalize_line_digits(line);
+            if !norm.is_empty() {
+                counts.entry(norm).or_default().push((page, line));
             }
         }
     }
 
-    let mut detected_headers = Vec::new();
-    for (norm, count) in top_line_counts {
-        if count >= min_occurrences {
-            detected_headers.push(norm);
-        }
-    }
-
-    let mut detected_footers = Vec::new();
-    for (norm, count) in bottom_line_counts {
-        if count >= min_occurrences {
-            detected_footers.push(norm);
-        }
-    }
+    let recurring = |counts: BTreeMap<String, Vec<(usize, &str)>>| -> Vec<String> {
+        counts
+            .into_iter()
+            .filter(|(_, seen)| seen.len() >= min_occurrences && digits_follow_pages(seen))
+            .map(|(norm, _)| norm)
+            .collect()
+    };
+    let detected_headers = recurring(top);
+    let detected_footers = recurring(bottom);
 
     HeaderFooterAnalysis {
         detected_headers,

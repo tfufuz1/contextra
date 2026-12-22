@@ -41,13 +41,11 @@ pub enum LimitKind {
     Pages,
     /// Maximale Anzahl von Tabellenzellen
     TableCells,
-    /// Maximale Anzahl erzeugter Chunks
-    Chunks,
     /// Maximale Pfadlänge von Einträgen im Archiv
     PathLength,
 }
 
-/// Einheitlicher Fehler-Enum für alle Ingestion- und Chunking-Vorgänge.
+/// Einheitlicher Fehler-Enum für alle Ingestion-Vorgänge.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum IngestError {
@@ -78,9 +76,6 @@ pub enum IngestError {
 
     #[error("Unerwarteter Parser-Fehler/Panik bei Format {format:?}")]
     ParserPanic { format: FormatId },
-
-    #[error("Fehler bei der Textzerlegung (Chunking): {detail}")]
-    Chunking { detail: String },
 }
 
 #[cfg(test)]

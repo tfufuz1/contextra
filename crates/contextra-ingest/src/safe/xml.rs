@@ -211,31 +211,6 @@ impl XmlElement {
         list
     }
 
-    /// Sucht untergeordnete Elemente mit passendem lokalen oder qualifizierten Namen.
-    pub fn find_children<'a>(&'a self, name: &'a str) -> Vec<&'a XmlElement> {
-        let mut list = Vec::new();
-        for child in &self.children {
-            if let XmlNode::Element(elem) = child {
-                if elem.name == name || elem.local_name() == name {
-                    list.push(elem);
-                }
-            }
-        }
-        list
-    }
-
-    /// Sucht das erste untergeordnete Element mit passendem Namen.
-    pub fn find_first_child(&self, name: &str) -> Option<&XmlElement> {
-        for child in &self.children {
-            if let XmlNode::Element(elem) = child {
-                if elem.name == name || elem.local_name() == name {
-                    return Some(elem);
-                }
-            }
-        }
-        None
-    }
-
     /// Sammelt sämtlichen Text aus allen Kindknoten rekursiv.
     pub fn collect_text(&self) -> String {
         let mut buf = String::new();

@@ -27,7 +27,11 @@ pub fn strip_html(html: &str) -> String {
     let mut pos = 0;
 
     while pos < len {
-        if bytes.get(pos) == Some(&b'<') {
+        // Ein `<` ohne folgenden Namen ist Text („a < b“), kein Tag.
+        let opens_tag = bytes
+            .get(pos.saturating_add(1))
+            .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, b'/' | b'!' | b'?'));
+        if bytes.get(pos) == Some(&b'<') && opens_tag {
             // Check for <script> or <style>
             if match_tag_start(bytes, pos, b"script") {
                 pos = skip_until_end_tag(bytes, pos, b"script");
@@ -41,12 +45,22 @@ pub fn strip_html(html: &str) -> String {
             if match_block_tag(bytes, pos) && !out.ends_with('\n') && !out.is_empty() {
                 out.push('\n');
             }
+            // Zellen trennen, sonst verschmelzen ihre Inhalte.
+            if (match_tag_start(bytes, pos, b"td") || match_tag_start(bytes, pos, b"th"))
+                && !out.is_empty()
+                && !out.ends_with(char::is_whitespace)
+            {
+                out.push(' ');
+            }
             // Skip tag
             pos = skip_tag(bytes, pos);
         } else if bytes.get(pos) == Some(&b'&') {
             // HTML entities
             let (decoded_char, next_pos) = decode_entity(html, pos);
-            out.push_str(decoded_char);
+            match decoded_char {
+                Some(c) => out.push(c),
+                None => out.push('&'),
+            }
             pos = next_pos;
         } else if let Some(&b) = bytes.get(pos) {
             // UTF-8 sequence boundary safety
@@ -154,37 +168,98 @@ fn skip_until_end_tag(bytes: &[u8], start: usize, tag: &[u8]) -> usize {
     bytes.len()
 }
 
-fn decode_entity(html: &str, pos: usize) -> (&'static str, usize) {
-    let bytes = html.as_bytes();
-    let mut end = pos.saturating_add(1);
-    let max_len = pos.saturating_add(10).min(bytes.len());
+/// Benannte Zeichenreferenzen, die in deutschen und englischen Mails vorkommen.
+const NAMED_ENTITIES: &[(&str, char)] = &[
+    ("lt", '<'),
+    ("gt", '>'),
+    ("amp", '&'),
+    ("quot", '"'),
+    ("apos", '\''),
+    ("nbsp", ' '),
+    ("auml", 'ä'),
+    ("ouml", 'ö'),
+    ("uuml", 'ü'),
+    ("Auml", 'Ä'),
+    ("Ouml", 'Ö'),
+    ("Uuml", 'Ü'),
+    ("szlig", 'ß'),
+    ("eacute", 'é'),
+    ("egrave", 'è'),
+    ("agrave", 'à'),
+    ("ccedil", 'ç'),
+    ("euro", '€'),
+    ("pound", '£'),
+    ("sect", '§'),
+    ("deg", '°'),
+    ("plusmn", '±'),
+    ("times", '×'),
+    ("middot", '·'),
+    ("copy", '©'),
+    ("reg", '®'),
+    ("trade", '™'),
+    ("ndash", '–'),
+    ("mdash", '—'),
+    ("hellip", '…'),
+    ("laquo", '«'),
+    ("raquo", '»'),
+    ("bdquo", '„'),
+    ("ldquo", '“'),
+    ("rdquo", '”'),
+    ("sbquo", '‚'),
+    ("lsquo", '‘'),
+    ("rsquo", '’'),
+    ("bull", '•'),
+];
 
-    while end < max_len {
-        match bytes.get(end) {
-            Some(&b';') => {
-                let entity_slice = html.get(pos..end.saturating_add(1)).unwrap_or("");
-                let decoded = match entity_slice {
-                    "&lt;" => "<",
-                    "&gt;" => ">",
-                    "&amp;" => "&",
-                    "&quot;" => "\"",
-                    "&#39;" | "&apos;" => "'",
-                    "&nbsp;" => " ",
-                    _ => "",
-                };
-                if !decoded.is_empty() {
-                    return (decoded, end.saturating_add(1));
-                }
-                break;
-            }
-            Some(&b) if b.is_ascii_alphanumeric() || b == b'#' => {
-                end = end.saturating_add(1);
-            }
-            _ => break,
-        }
+/// Zeichen zur Nummer einer numerischen Referenz.
+fn code_point(digits: &str, radix: u32) -> Option<char> {
+    if digits.is_empty() {
+        return None;
     }
+    digits
+        .chars()
+        .try_fold(0u32, |n, c| {
+            n.checked_mul(radix)?.checked_add(c.to_digit(radix)?)
+        })
+        .and_then(char::from_u32)
+}
 
-    ("&", pos.saturating_add(1))
+/// Löst die Referenz ab `pos` auf. `None` heißt: Das `&` bleibt wörtlich stehen.
+fn decode_entity(html: &str, pos: usize) -> (Option<char>, usize) {
+    let literal = (None, pos.saturating_add(1));
+    let bytes = html.as_bytes();
+    let start = pos.saturating_add(1);
+    let mut end = start;
+    while end < start.saturating_add(10)
+        && bytes
+            .get(end)
+            .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'#')
+    {
+        end = end.saturating_add(1);
+    }
+    if bytes.get(end) != Some(&b';') {
+        return literal;
+    }
+    let Some(name) = html.get(start..end) else {
+        return literal;
+    };
+    let decoded = match name.strip_prefix('#') {
+        Some(number) => match number
+            .strip_prefix('x')
+            .or_else(|| number.strip_prefix('X'))
+        {
+            Some(hex) => code_point(hex, 16),
+            None => code_point(number, 10),
+        },
+        None => NAMED_ENTITIES
+            .iter()
+            .find(|(entity, _)| *entity == name)
+            .map(|&(_, c)| c),
+    };
+    match decoded {
+        Some(c) => (Some(c), end.saturating_add(1)),
+        None => literal,
+    }
 }
 
 fn utf8_char_len(b: u8) -> usize {

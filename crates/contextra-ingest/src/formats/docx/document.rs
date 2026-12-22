@@ -42,6 +42,17 @@ struct RawCell {
     v_merge: Option<VMerge>,
 }
 
+/// Zustand eines Absatzes; verschachtelte Absätze (Textfelder) sichern den äußeren.
+#[derive(Debug, Default)]
+struct ParaState {
+    style_id: Option<String>,
+    outline_lvl: Option<u8>,
+    num_id: Option<String>,
+    ilvl: Option<u8>,
+    vanish: bool,
+    text: String,
+}
+
 #[derive(Debug, Clone, Default)]
 struct RawRow {
     is_header: bool,
@@ -68,12 +79,8 @@ pub fn parse_document_xml(
 
     // Current paragraph state
     let mut in_p = false;
-    let mut p_style_id: Option<String> = None;
-    let mut p_outline_lvl: Option<u8> = None;
-    let mut p_num_id: Option<String> = None;
-    let mut p_ilvl: Option<u8> = None;
-    let mut p_vanish = false;
-    let mut p_text = String::new();
+    let mut para = ParaState::default();
+    let mut outer_paras: Vec<ParaState> = Vec::new();
 
     // Current run state
     let mut in_r = false;
@@ -156,13 +163,13 @@ pub fn parse_document_xml(
                     }
                     b"p" => {
                         if table_stack.is_empty() {
+                            if in_p {
+                                outer_paras.push(std::mem::take(&mut para));
+                            }
                             in_p = true;
-                            p_style_id = None;
-                            p_outline_lvl = None;
-                            p_num_id = None;
-                            p_ilvl = None;
-                            p_vanish = false;
-                            p_text.clear();
+                            para = ParaState::default();
+                        } else if let Some(cell) = cell_stack.last_mut() {
+                            end_line(&mut cell.text);
                         }
                     }
                     b"pStyle" => {
@@ -170,7 +177,7 @@ pub fn parse_document_xml(
                             for attr in e.attributes().flatten() {
                                 if attr.key.local_name().as_ref() == b"val" {
                                     if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                        p_style_id = Some(v);
+                                        para.style_id = Some(v);
                                     }
                                 }
                             }
@@ -182,7 +189,7 @@ pub fn parse_document_xml(
                                 if attr.key.local_name().as_ref() == b"val" {
                                     if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
                                         if let Ok(lvl) = v.parse::<u8>() {
-                                            p_outline_lvl = Some(lvl);
+                                            para.outline_lvl = Some(lvl);
                                         }
                                     }
                                 }
@@ -195,7 +202,7 @@ pub fn parse_document_xml(
                             for attr in e.attributes().flatten() {
                                 if attr.key.local_name().as_ref() == b"val" {
                                     if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                        p_num_id = Some(v);
+                                        para.num_id = Some(v);
                                     }
                                 }
                             }
@@ -207,7 +214,7 @@ pub fn parse_document_xml(
                                 if attr.key.local_name().as_ref() == b"val" {
                                     if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
                                         if let Ok(lvl) = v.parse::<u8>() {
-                                            p_ilvl = Some(lvl);
+                                            para.ilvl = Some(lvl);
                                         }
                                     }
                                 }
@@ -222,7 +229,7 @@ pub fn parse_document_xml(
                         if in_r {
                             r_vanish = true;
                         } else if in_p {
-                            p_vanish = true;
+                            para.vanish = true;
                         }
                     }
                     b"instrText" => {
@@ -245,9 +252,9 @@ pub fn parse_document_xml(
                         if !is_page {
                             append_run_text(
                                 "\n",
-                                in_r && r_vanish || p_vanish,
+                                in_r && r_vanish || para.vanish,
                                 in_del,
-                                &mut p_text,
+                                &mut para.text,
                                 &mut cell_stack,
                                 &mut result,
                                 ctx,
@@ -257,9 +264,9 @@ pub fn parse_document_xml(
                     b"tab" => {
                         append_run_text(
                             "\t",
-                            in_r && r_vanish || p_vanish,
+                            in_r && r_vanish || para.vanish,
                             in_del,
-                            &mut p_text,
+                            &mut para.text,
                             &mut cell_stack,
                             &mut result,
                             ctx,
@@ -268,9 +275,9 @@ pub fn parse_document_xml(
                     b"noBreakHyphen" => {
                         append_run_text(
                             "-",
-                            in_r && r_vanish || p_vanish,
+                            in_r && r_vanish || para.vanish,
                             in_del,
-                            &mut p_text,
+                            &mut para.text,
                             &mut cell_stack,
                             &mut result,
                             ctx,
@@ -318,9 +325,9 @@ pub fn parse_document_xml(
                 if let Ok(txt) = e.decode() {
                     append_run_text(
                         &txt,
-                        in_r && r_vanish || p_vanish,
+                        in_r && r_vanish || para.vanish,
                         in_del,
-                        &mut p_text,
+                        &mut para.text,
                         &mut cell_stack,
                         &mut result,
                         ctx,
@@ -357,18 +364,16 @@ pub fn parse_document_xml(
                     }
                     b"p" => {
                         if table_stack.is_empty() {
-                            in_p = false;
-                            emit_paragraph(
-                                &p_text,
-                                p_style_id.as_deref(),
-                                p_outline_lvl,
-                                p_num_id.as_deref(),
-                                p_ilvl,
-                                styles,
-                                numbering,
-                                ir,
-                            );
-                            p_text.clear();
+                            emit_paragraph(&para, styles, numbering, ir);
+                            match outer_paras.pop() {
+                                Some(outer) => para = outer,
+                                None => {
+                                    in_p = false;
+                                    para = ParaState::default();
+                                }
+                            }
+                        } else if let Some(cell) = cell_stack.last_mut() {
+                            end_line(&mut cell.text);
                         }
                     }
                     b"tc" => {
@@ -384,7 +389,7 @@ pub fn parse_document_xml(
                     b"tbl" => {
                         if let Some(raw_rows) = table_stack.pop() {
                             if table_stack.is_empty() {
-                                emit_table(raw_rows, ir);
+                                emit_table(raw_rows, ir, ctx)?;
                             } else if let Some(parent_cell) = cell_stack.last_mut() {
                                 // Nested table rendered as text into parent cell
                                 for row in raw_rows {
@@ -443,26 +448,25 @@ fn append_run_text(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn emit_paragraph(
-    text: &str,
-    style_id: Option<&str>,
-    outline_lvl: Option<u8>,
-    num_id: Option<&str>,
-    ilvl: Option<u8>,
-    styles: &StyleMap,
-    numbering: &NumMap,
-    ir: &mut DocumentIr,
-) {
-    let trimmed = text.trim();
+/// Schließt die laufende Zeile ab, damit Absätze einer Zelle nicht verschmelzen.
+fn end_line(text: &mut String) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+}
+
+fn emit_paragraph(para: &ParaState, styles: &StyleMap, numbering: &NumMap, ir: &mut DocumentIr) {
+    let trimmed = para.text.trim();
     if trimmed.is_empty() {
         return;
     }
 
     // 1. Heading check
-    let heading_level = outline_lvl
-        .map(|l| l.saturating_add(1))
-        .or_else(|| style_id.and_then(|sid| styles.heading_level(sid)));
+    let heading_level = para.outline_lvl.map(|l| l.saturating_add(1)).or_else(|| {
+        para.style_id
+            .as_deref()
+            .and_then(|sid| styles.heading_level(sid))
+    });
 
     if let Some(level) = heading_level {
         ir.push(
@@ -476,9 +480,9 @@ fn emit_paragraph(
     }
 
     // 2. List check
-    if let Some(nid) = num_id {
+    if let Some(nid) = para.num_id.as_deref() {
         if nid != "0" {
-            let depth = ilvl.unwrap_or(0);
+            let depth = para.ilvl.unwrap_or(0);
             let ordered = numbering.is_ordered(nid, depth);
             ir.push(
                 BlockKind::ListItem {
@@ -501,9 +505,15 @@ fn emit_paragraph(
     );
 }
 
-fn emit_table(raw_rows: Vec<RawRow>, ir: &mut DocumentIr) {
+/// Baut die Zellmatrix. `gridSpan` und `vMerge` kommen aus der Datei: Matrixgröße und
+/// kopierter Text werden verbucht, **bevor** dafür Speicher angefordert wird.
+fn emit_table(
+    raw_rows: Vec<RawRow>,
+    ir: &mut DocumentIr,
+    ctx: &ExtractContext<'_>,
+) -> Result<(), IngestError> {
     if raw_rows.is_empty() {
-        return;
+        return Ok(());
     }
 
     let mut header_rows = 0u8;
@@ -516,17 +526,26 @@ fn emit_table(raw_rows: Vec<RawRow>, ir: &mut DocumentIr) {
     }
 
     // Compute max columns
-    let mut max_cols = 0;
+    let mut max_cols = 0usize;
+    let mut raw_cells = 0u64;
     for row in &raw_rows {
-        let row_span: usize = row.cells.iter().map(|c| c.grid_span.max(1)).sum();
+        let row_span = row
+            .cells
+            .iter()
+            .fold(0usize, |sum, c| sum.saturating_add(c.grid_span.max(1)));
         max_cols = max_cols.max(row_span);
+        raw_cells = raw_cells.saturating_add(as_u64(row.cells.len()));
     }
 
     if max_cols == 0 {
-        return;
+        return Ok(());
     }
 
     let row_count = raw_rows.len();
+    // Die belegten Zellen sind schon verbucht; hier folgt der Rest der Matrix.
+    let matrix_cells = as_u64(row_count).saturating_mul(as_u64(max_cols));
+    ctx.budget
+        .charge_cells(matrix_cells.saturating_sub(raw_cells))?;
     let mut matrix = vec![vec![String::new(); max_cols]; row_count];
     let mut active_vmerge = vec![String::new(); max_cols];
 
@@ -550,6 +569,11 @@ fn emit_table(raw_rows: Vec<RawRow>, ir: &mut DocumentIr) {
 
             let span = cell.grid_span.max(1);
             let cell_text = cell.text.trim().to_string();
+            // Kopien über Spalten; das Original ist beim Lesen verbucht.
+            ctx.budget.charge_text(
+                as_u64(span.min(max_cols).saturating_sub(1))
+                    .saturating_mul(as_u64(cell_text.len())),
+            )?;
 
             match cell.v_merge {
                 Some(VMerge::Restart) => {
@@ -569,6 +593,9 @@ fn emit_table(raw_rows: Vec<RawRow>, ir: &mut DocumentIr) {
                     let text_to_use = if !cell_text.is_empty() {
                         cell_text
                     } else {
+                        ctx.budget.charge_text(
+                            as_u64(span.min(max_cols)).saturating_mul(as_u64(inherited.len())),
+                        )?;
                         inherited
                     };
                     for offset in 0..span {
@@ -606,4 +633,9 @@ fn emit_table(raw_rows: Vec<RawRow>, ir: &mut DocumentIr) {
         }),
         Locator::default(),
     );
+    Ok(())
+}
+
+fn as_u64(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
 }

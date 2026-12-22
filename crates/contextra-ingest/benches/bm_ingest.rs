@@ -7,15 +7,10 @@
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 
-use contextra_ingest::chunking::types::DocId;
-use contextra_ingest::format::FormatId;
-use contextra_ingest::pipeline::{ingest, IngestConfig, IngestRequest};
-use contextra_ingest::registry::ExtractorRegistry;
+use contextra_ingest::formats::text::markdown::parse_markdown;
+use contextra_ingest::sections::sections;
 
 fn bench_markdown_ingest(c: &mut Criterion) {
-    let registry = ExtractorRegistry::with_defaults();
-    let config = IngestConfig::default();
-
     let sample_text = r#"
 # Technische Architekturbeschreibung
 Contextra ist eine hochgradig modulare Bibliothek zur Indizierung und semantischen Suche.
@@ -35,17 +30,7 @@ Das Chunking erfolgt strukturbewusst unter Berücksichtigung von Dokumenthierarc
 "#;
 
     c.bench_function("bm_ingest_markdown_text", |b| {
-        b.iter(|| {
-            let req = IngestRequest {
-                bytes: sample_text.as_bytes(),
-                filename: Some("architektur.md"),
-                mime: Some("text/markdown"),
-                format_override: Some(FormatId::Markdown),
-                doc_id: DocId::new(1),
-            };
-            let out = ingest(black_box(&req), black_box(&config), black_box(&registry)).unwrap();
-            black_box(out);
-        });
+        b.iter(|| black_box(sections(&parse_markdown(black_box(sample_text)))));
     });
 }
 

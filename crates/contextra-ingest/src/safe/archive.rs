@@ -20,6 +20,10 @@ use crate::limits::IngestLimits;
 use std::io::{Cursor, Read, Seek};
 use zip::ZipArchive;
 
+/// Kleinere Einträge dürfen stärker komprimiert sein: Gleichförmiges XML erreicht das
+/// auch in echten Dokumenten, und ihr Schaden bleibt begrenzt.
+const RATIO_FLOOR_BYTES: u64 = 6 << 20;
+
 /// Safe Zip archive reader enforcing resource limits (z. B. für OPC / DOCX / PPTX).
 #[derive(Debug)]
 pub struct SafeArchive<'a> {
@@ -28,7 +32,7 @@ pub struct SafeArchive<'a> {
 
 impl<'a> SafeArchive<'a> {
     /// Opens a ZIP archive from raw input bytes and checks entry count limits.
-    pub fn new(bytes: &'a [u8], _budget: &ResourceBudget) -> Result<Self, IngestError> {
+    pub fn new(bytes: &'a [u8], budget: &ResourceBudget) -> Result<Self, IngestError> {
         let cursor = Cursor::new(bytes);
         let archive = ZipArchive::new(cursor).map_err(|e| IngestError::Corrupt {
             format: None,
@@ -36,10 +40,11 @@ impl<'a> SafeArchive<'a> {
         })?;
 
         let entry_count = u64::try_from(archive.len()).unwrap_or(u64::MAX);
-        if entry_count > 10_000 {
+        let max_entries = u64::from(budget.limits.max_archive_entries);
+        if entry_count > max_entries {
             return Err(IngestError::LimitExceeded {
                 kind: LimitKind::ArchiveEntries,
-                limit: 10_000,
+                limit: max_entries,
                 observed: entry_count,
             });
         }
@@ -96,6 +101,15 @@ impl<'a> SafeArchive<'a> {
 
         let uncompressed_size = file.size();
         budget.charge_decompressed(uncompressed_size)?;
+        let ratio = uncompressed_size / file.compressed_size().max(1);
+        let max_ratio = u64::from(budget.limits.max_compression_ratio);
+        if uncompressed_size > RATIO_FLOOR_BYTES && ratio > max_ratio {
+            return Err(IngestError::LimitExceeded {
+                kind: LimitKind::CompressionRatio,
+                limit: max_ratio,
+                observed: ratio,
+            });
+        }
 
         // DoS-Schutz: Niemals unvalidierte Größen direkt vorab allozieren
         // Max initial capacity auf 64 KiB deckeln, Rest wächst dynamisch mit Leseoperationen
@@ -103,11 +117,8 @@ impl<'a> SafeArchive<'a> {
         let mut content = Vec::with_capacity(initial_cap);
         let mut chunk = [0u8; 8192];
         loop {
-            let n =
-                std::io::Read::read(&mut file, &mut chunk).map_err(|e| IngestError::Corrupt {
-                    format: None,
-                    detail: format!("Fehler beim Dekomprimieren: {e}"),
-                })?;
+            let n = std::io::Read::read(&mut file, &mut chunk)
+                .map_err(|e| read_error(&e, uncompressed_size))?;
             if n == 0 {
                 break;
             }
@@ -154,6 +165,24 @@ impl<'a> SafeArchive<'a> {
             }
         }
         entries
+    }
+}
+
+/// `zip` bricht ab, sobald ein Eintrag mehr liefert, als sein Kopf angibt. Das ist eine
+/// gefälschte Größe und damit eine Grenzüberschreitung. Die Meldung ist das einzige
+/// Unterscheidungsmerkmal; `docx_gelogene_groesse_wird_beim_lesen_begrenzt` wacht darüber.
+fn read_error(error: &std::io::Error, declared: u64) -> IngestError {
+    if error.to_string().contains("larger than its declared") {
+        IngestError::LimitExceeded {
+            kind: LimitKind::DecompressedBytes,
+            limit: declared,
+            observed: declared.saturating_add(1),
+        }
+    } else {
+        IngestError::Corrupt {
+            format: None,
+            detail: format!("Fehler beim Dekomprimieren: {error}"),
+        }
     }
 }
 

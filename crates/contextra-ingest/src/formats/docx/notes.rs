@@ -85,6 +85,9 @@ pub fn parse_footnotes_or_endnotes(
             }
             Event::End(ref e) => {
                 let local_name = e.local_name();
+                if in_note && local_name.as_ref() == b"p" {
+                    current_text.push('\n');
+                }
                 if local_name.as_ref() == note_tag {
                     in_note = false;
                     let is_sep = current_type
@@ -143,6 +146,9 @@ pub fn parse_comments(
                 }
             }
             Event::End(ref e) => {
+                if in_comment && e.local_name().as_ref() == b"p" {
+                    current_text.push('\n');
+                }
                 if e.local_name().as_ref() == b"comment" {
                     in_comment = false;
                     let trimmed = current_text.trim();
@@ -188,6 +194,11 @@ pub fn parse_header_footer(
             Event::Text(ref e) => {
                 if let Ok(txt) = e.decode() {
                     text.push_str(&txt);
+                }
+            }
+            Event::End(ref e) => {
+                if e.local_name().as_ref() == b"p" {
+                    text.push('\n');
                 }
             }
             Event::Eof => break,

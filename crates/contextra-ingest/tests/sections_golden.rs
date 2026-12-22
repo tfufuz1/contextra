@@ -110,3 +110,60 @@ fn leeres_dokument_ergibt_keine_abschnitte() {
     assert!(markdown("").is_empty());
     assert!(markdown("\n\n---\n\n").is_empty());
 }
+
+/// Jedes Stück bleibt unter der Obergrenze, nichts fehlt, gleiche Eingabe ergibt gleiches.
+fn assert_vollstaendig_und_begrenzt(doc: &str) -> Vec<Section> {
+    let s = markdown(doc);
+    assert_eq!(s, markdown(doc), "nicht deterministisch");
+    assert!(s.iter().all(|c| c.text.chars().count() <= MAX_CHARS));
+    let ohne_leerraum = |t: &str| t.split_whitespace().collect::<String>();
+    let teile: String = s.iter().map(|c| ohne_leerraum(&c.text)).collect();
+    assert_eq!(teile, ohne_leerraum(doc), "Text fehlt oder ist doppelt");
+    s
+}
+
+#[test]
+fn ueberschrift_im_codeblock_setzt_keine_grenze() {
+    let s = markdown("# Echt\n\n~~~rust\n## Keine Überschrift\n~~~\n");
+    assert_eq!(s.len(), 1, "{s:#?}");
+    assert_eq!(path(&s[0]), ["Echt"]);
+}
+
+#[test]
+fn grosser_codeblock_bleibt_vollstaendig_und_begrenzt() {
+    let zeilen: String = (0..3000)
+        .map(|i| format!("    print('Line {i}')\n"))
+        .collect();
+    let s = assert_vollstaendig_und_begrenzt(&format!("```python\n{zeilen}```"));
+    assert!(s.len() > 1);
+}
+
+#[test]
+fn grosse_tabelle_bleibt_vollstaendig_und_begrenzt() {
+    let zeilen: String = (0..500)
+        .map(|i| format!("| {i} | User_{i} | Role_{i} |\n"))
+        .collect();
+    let s =
+        assert_vollstaendig_und_begrenzt(&format!("| ID | Name | Role |\n|---|---|---|\n{zeilen}"));
+    assert!(s.len() > 1);
+}
+
+#[test]
+fn nur_ueberschriften_bleiben_durchsuchbar() {
+    assert_vollstaendig_und_begrenzt("# Title\n\n## Section 1\n\n### Sub 1");
+}
+
+#[test]
+fn acht_mib_werden_vollstaendig_zerlegt() {
+    let zeile = "Dies ist ein typischer Absatz. Er prüft große Dokumente.\n";
+    assert_vollstaendig_und_begrenzt(&zeile.repeat((8 << 20) / zeile.len() + 1));
+}
+
+#[test]
+fn lange_ueberschrift_wird_nicht_in_jeden_pfad_kopiert() {
+    let titel = "T".repeat(100_000);
+    let s = markdown(&format!("# {titel}\n\n{}", absatz("Absatz", 20_000)));
+    assert!(s.len() > 10);
+    assert!(s.iter().all(|c| path(c)[0].chars().count() <= 200));
+    assert!(s.iter().all(|c| c.text.chars().count() <= MAX_CHARS));
+}

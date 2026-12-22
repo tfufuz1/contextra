@@ -11,9 +11,12 @@
 //!
 //! Die Funktion ist total und deterministisch: Jede IR ergibt eine Abschnittsliste.
 
+pub mod markdown_blocks;
+pub mod sentence;
+
+use self::markdown_blocks::{parse_markdown_blocks, ParsedBlockKind};
+use self::sentence::split_sentences;
 use crate::canonical::sanitize_text;
-use crate::chunking::prose::markdown_parse::{parse_markdown_blocks, ParsedBlockKind};
-use crate::chunking::prose::sentence::split_sentences;
 use crate::format::FormatId;
 use crate::ir::{BlockKind, Boundary, DocumentIr};
 
@@ -25,6 +28,9 @@ pub const MAX_CHARS: usize = 2_000;
 pub const MIN_CHARS: usize = 200;
 /// Tiefste Überschriftenebene, die eine Grenze setzt.
 const SPLIT_LEVEL: u8 = 3;
+/// Längste Überschrift im Überschriftenpfad in Zeichen. Der Pfad wird in jeden
+/// Abschnitt kopiert; die volle Zeile steht im Text.
+const MAX_HEADING_CHARS: usize = 200;
 
 /// Ein Abschnitt: Grundeinheit der Suche.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +107,8 @@ impl Builder {
         }
         self.flush();
         self.stack.retain(|(l, _)| *l < level);
-        self.stack.push((level, title.to_string()));
+        self.stack
+            .push((level, title.chars().take(MAX_HEADING_CHARS).collect()));
         self.headings.push(line);
     }
 

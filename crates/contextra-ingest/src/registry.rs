@@ -14,7 +14,7 @@
 // INVARIANTEN: Zero-Panic, catch_unwind Isolierung, kein HashMap/HashSet (BTreeMap), feature-basierte Defaults.
 // STAND: TS:2026-10-31T00:00:00Z
 
-use crate::error::IngestError;
+use crate::error::{IngestError, LimitKind};
 use crate::extractor::{DocumentExtractor, ExtractContext};
 use crate::format::FormatId;
 use crate::ir::DocumentIr;
@@ -81,6 +81,15 @@ impl ExtractorRegistry {
                         format.name()
                     ),
                 })?;
+
+        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if size > ctx.limits.max_document_bytes {
+            return Err(IngestError::LimitExceeded {
+                kind: LimitKind::DocumentBytes,
+                limit: ctx.limits.max_document_bytes,
+                observed: size,
+            });
+        }
 
         let res = catch_unwind(AssertUnwindSafe(|| extractor.extract(format, bytes, ctx)));
 

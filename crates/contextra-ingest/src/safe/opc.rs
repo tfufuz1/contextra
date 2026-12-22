@@ -17,9 +17,8 @@
 use crate::error::IngestError;
 use crate::extractor::ResourceBudget;
 use crate::safe::archive::SafeArchive;
-use crate::safe::xml::{parse_xml, SafeXmlReader};
+use crate::safe::xml::SafeXmlReader;
 use quick_xml::events::Event;
-use std::collections::BTreeMap;
 
 /// Eine einzelne OPC-Beziehung (<Relationship Id="..." Type="..." Target="..." />).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -30,70 +29,7 @@ pub struct OpcRelationship {
     pub target_mode: Option<String>,
 }
 
-/// Sammlung aller Beziehungen einer .rels-Datei.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct OpcRels {
-    pub rels_by_id: BTreeMap<String, OpcRelationship>,
-}
-
-impl OpcRels {
-    /// Parst .rels-XML-Bytes in eine `OpcRels`-Struktur.
-    pub fn parse(xml_bytes: &[u8], budget: &ResourceBudget) -> Result<Self, IngestError> {
-        let root = parse_xml(xml_bytes, budget)?;
-        let mut rels_by_id = BTreeMap::new();
-
-        for child in root.child_elements() {
-            if child.local_name() == "Relationship" {
-                if let (Some(id), Some(rel_type), Some(target)) =
-                    (child.attr("Id"), child.attr("Type"), child.attr("Target"))
-                {
-                    let rel = OpcRelationship {
-                        id: id.to_string(),
-                        rel_type: rel_type.to_string(),
-                        target: target.to_string(),
-                        target_mode: child.attr("TargetMode").map(ToString::to_string),
-                    };
-                    rels_by_id.insert(id.to_string(), rel);
-                }
-            }
-        }
-
-        Ok(Self { rels_by_id })
-    }
-
-    /// Sucht das Ziel einer Beziehung über deren ID.
-    pub fn target_for_id(&self, id: &str) -> Option<&str> {
-        self.rels_by_id.get(id).map(|r| r.target.as_str())
-    }
-
-    /// Alias für `target_for_id` zur Rückwärtskompatibilität.
-    pub fn get_target(&self, id: &str) -> Option<&str> {
-        self.target_for_id(id)
-    }
-
-    /// Sucht das erste Ziel eines bestimmten Beziehungstyps.
-    pub fn target_for_type(&self, rel_type: &str) -> Option<&str> {
-        for rel in self.rels_by_id.values() {
-            if rel.rel_type == rel_type || rel.rel_type.ends_with(rel_type) {
-                return Some(&rel.target);
-            }
-        }
-        None
-    }
-
-    /// Findet alle Targets, deren Typ auf ein bestimmtes Suffix endet.
-    pub fn find_targets_by_type_suffix(&self, suffix: &str) -> Vec<&str> {
-        let mut targets = Vec::new();
-        for rel in self.rels_by_id.values() {
-            if rel.rel_type.ends_with(suffix) {
-                targets.push(rel.target.as_str());
-            }
-        }
-        targets
-    }
-}
-
-/// Helper for OPC package navigation.
+/// Geöffnetes OPC-Paket: liest Parts und ihre Beziehungen.
 #[derive(Debug)]
 pub struct OpcPackage<'a> {
     archive: SafeArchive<'a>,
@@ -174,30 +110,6 @@ impl<'a> OpcPackage<'a> {
         }
 
         Ok(rels)
-    }
-
-    /// Finds main document part path from `_rels/.rels`. Defaults to `word/document.xml`.
-    pub fn main_document_part(
-        &mut self,
-        max_xml_depth: u32,
-        budget: &ResourceBudget,
-    ) -> Result<String, IngestError> {
-        let rels = self.parse_relationships("_rels/.rels", max_xml_depth, budget)?;
-        for rel in rels {
-            if rel.rel_type.ends_with("/officeDocument") {
-                let target = rel.target.trim_start_matches('/');
-                return Ok(target.to_string());
-            }
-        }
-
-        if self.has_part("word/document.xml") {
-            Ok("word/document.xml".to_string())
-        } else {
-            Err(IngestError::Corrupt {
-                format: None,
-                detail: "Hauptdokument-Part (document.xml) nicht gefunden".into(),
-            })
-        }
     }
 
     /// Resolves target path for a relationship relative to a base part directory.

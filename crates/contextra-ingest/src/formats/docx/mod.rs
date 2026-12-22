@@ -54,11 +54,18 @@ impl DocumentExtractor for DocxExtractor {
         let mut ir = DocumentIr::new(format);
 
         // 1. Core Metadata
+        // Unlesbare Metadaten sind kein Abbruchgrund, eine Grenzüberschreitung schon.
         if package.has_part("docProps/core.xml") {
-            if let Ok(bytes) = package.read_part("docProps/core.xml", ctx.budget) {
-                if let Ok(meta) = parse_core_properties(&bytes, ctx) {
-                    ir.meta = meta;
-                }
+            let meta = package
+                .read_part("docProps/core.xml", ctx.budget)
+                .and_then(|bytes| parse_core_properties(&bytes, ctx));
+            match meta {
+                Ok(meta) => ir.meta = meta,
+                Err(e @ IngestError::LimitExceeded { .. }) => return Err(e),
+                Err(e) => ir.warnings.push(ExtractWarning {
+                    code: WarningCode::FeatureLimited,
+                    detail: format!("Dokumentmetadaten nicht lesbar: {e}"),
+                }),
             }
         }
 
@@ -204,6 +211,18 @@ impl DocumentExtractor for DocxExtractor {
         }
 
         // 8. Parse Headers & Footers
+        // Mehrfach verwiesene Teile nur einmal lesen.
+        header_parts.sort_unstable();
+        header_parts.dedup();
+        footer_parts.sort_unstable();
+        footer_parts.dedup();
+        let has_parts = !header_parts.is_empty() || !footer_parts.is_empty();
+        if has_parts && !ctx.policy.include_headers_footers {
+            ir.warnings.push(ExtractWarning {
+                code: WarningCode::FeatureLimited,
+                detail: "Kopf- und Fußzeilen wurden nicht extrahiert".into(),
+            });
+        }
         for path in header_parts {
             if package.has_part(&path) {
                 let bytes = package.read_part(&path, ctx.budget)?;

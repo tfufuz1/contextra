@@ -37,7 +37,9 @@ pub fn split_sentences(text: &str, base_offset: usize) -> Vec<SentenceSpan> {
         return Vec::new();
     }
 
-    let raw_sentences: Vec<&str> = text.unicode_sentences().collect();
+    // `split_sentence_bounds` statt `unicode_sentences`: Letzteres verwirft Stücke ohne
+    // Buchstaben oder Ziffern (etwa „€“), der Text ginge verloren.
+    let raw_sentences: Vec<&str> = text.split_sentence_bounds().collect();
     if raw_sentences.is_empty() {
         return vec![SentenceSpan {
             text: text.to_string(),

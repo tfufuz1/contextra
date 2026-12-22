@@ -5,7 +5,7 @@
 //! von `contextra-ingest` fuer dieses Modul/Format gemaess Spezifikation.
 //!
 // FILE-CONTEXT
-// ZWECK: Integrationstests für Verträge, Formate, Kanonisierung, Pipeline & Fallback-Chunker (WP M5).
+// ZWECK: Integrationstests für Verträge, Formate, Kanonisierung & Abschnitte (WP M5).
 // INVARIANTEN: All-targets / All-features Lints strikt einhalten.
 // STAND: TS:2026-10-31T00:00:00Z
 
@@ -17,19 +17,15 @@
 )]
 
 use contextra_ingest::canonical::sanitize_text;
-use contextra_ingest::chunking::config::ChunkingConfig;
-use contextra_ingest::chunking::prose::ProseChunker;
-use contextra_ingest::chunking::types::DocId;
-use contextra_ingest::chunking::{draft_document, IrChunker};
 use contextra_ingest::error::IngestError;
 use contextra_ingest::extractor::{DocumentExtractor, ExtractContext};
-use contextra_ingest::format::{ChunkStrategy, FormatId};
+use contextra_ingest::format::FormatId;
 use contextra_ingest::ir::{
     BlockKind, Boundary, DocumentIr, Locator, MessageHeader, NoteKind, Table,
 };
 use contextra_ingest::limits::IngestLimits;
-use contextra_ingest::pipeline::{ingest, IngestConfig, IngestRequest};
 use contextra_ingest::registry::ExtractorRegistry;
+use contextra_ingest::sections::sections;
 
 struct MockTextExtractor;
 impl DocumentExtractor for MockTextExtractor {
@@ -81,6 +77,24 @@ impl DocumentExtractor for PanickingExtractor {
     }
 }
 
+fn extract_with_registry(
+    reg: &ExtractorRegistry,
+    format: FormatId,
+    bytes: &[u8],
+) -> Result<DocumentIr, IngestError> {
+    let limits = IngestLimits::default();
+    let policy = contextra_ingest::limits::ExtractPolicy::default();
+    let budget = contextra_ingest::extractor::ResourceBudget::new(limits.clone());
+    let ctx = ExtractContext {
+        limits: &limits,
+        policy: &policy,
+        budget: &budget,
+        registry: reg,
+        filename: None,
+    };
+    reg.extract(format, bytes, &ctx)
+}
+
 // ANCHOR[contextra-ingest:TST-0344]
 // Testet die Funktionsfaehigkeit von `test_contract_1_format_id_consistency`.
 #[test]
@@ -100,13 +114,6 @@ fn test_contract_1_format_id_consistency() {
         assert!(!name.is_empty());
         let ext = fmt.extensions()[0];
         assert_eq!(FormatId::from_extension(ext), Some(fmt));
-        let strategy = fmt.default_strategy();
-        match fmt {
-            FormatId::Pdf => assert_eq!(strategy, ChunkStrategy::Paged),
-            FormatId::Xlsx | FormatId::Json => assert_eq!(strategy, ChunkStrategy::Prose),
-            FormatId::Eml => assert_eq!(strategy, ChunkStrategy::Email),
-            _ => {}
-        }
     }
 }
 
@@ -216,32 +223,20 @@ fn test_contract_3_sanitize_text_cases() {
 }
 
 // ANCHOR[contextra-ingest:TST-0347]
-// Testet die Funktionsfaehigkeit von `test_contract_4_pipeline_mock_end_to_end_determinism`.
+// Testet die Funktionsfaehigkeit von `test_contract_4_extraktion_und_abschnitte_deterministisch`.
 #[test]
-fn test_contract_4_pipeline_mock_end_to_end_determinism() {
+fn test_contract_4_extraktion_und_abschnitte_deterministisch() {
     let mut reg = ExtractorRegistry::new_empty();
     reg.register(Box::new(MockTextExtractor));
 
-    let req = IngestRequest {
-        bytes: b"Line 1\nLine 2\nLine 3",
-        filename: Some("test.txt"),
-        mime: Some("text/plain"),
-        format_override: Some(FormatId::Txt),
-        doc_id: DocId::new(100),
-    };
+    let first = extract_with_registry(&reg, FormatId::Txt, b"Line 1\nLine 2\nLine 3")
+        .expect("extract should succeed");
+    let second = extract_with_registry(&reg, FormatId::Txt, b"Line 1\nLine 2\nLine 3")
+        .expect("extract should succeed");
 
-    let cfg = IngestConfig::default();
-
-    let out1 = ingest(&req, &cfg, &reg).expect("ingest should succeed");
-    let out2 = ingest(&req, &cfg, &reg).expect("ingest should succeed");
-
-    assert_eq!(out1.canonical_hash, out2.canonical_hash);
-    assert_eq!(out1.chunks.len(), out2.chunks.len());
-    assert_eq!(out1.chunks[0].content, out2.chunks[0].content);
-
-    let meta1 = out1.chunks[0].metadata.as_ref().unwrap();
-    let meta2 = out2.chunks[0].metadata.as_ref().unwrap();
-    assert_eq!(meta1["chunk_id"], meta2["chunk_id"]);
+    assert_eq!(first.canonical_hash(), second.canonical_hash());
+    assert!(!sections(&first).is_empty());
+    assert_eq!(sections(&first), sections(&second));
 }
 
 // ANCHOR[contextra-ingest:TST-0348]
@@ -251,16 +246,7 @@ fn test_contract_5_panic_catching() {
     let mut reg = ExtractorRegistry::new_empty();
     reg.register(Box::new(PanickingExtractor));
 
-    let req = IngestRequest {
-        bytes: b"dummy",
-        filename: Some("bad.pdf"),
-        mime: Some("application/pdf"),
-        format_override: Some(FormatId::Pdf),
-        doc_id: DocId::new(101),
-    };
-
-    let cfg = IngestConfig::default();
-    let err = ingest(&req, &cfg, &reg).unwrap_err();
+    let err = extract_with_registry(&reg, FormatId::Pdf, b"dummy").unwrap_err();
     assert_eq!(
         err,
         IngestError::ParserPanic {
@@ -281,54 +267,6 @@ fn test_contract_6_error_mapping() {
     assert!(limit_err
         .to_string()
         .contains("Ressourcenlimit überschritten"));
-}
-
-// ANCHOR[contextra-ingest:TST-0350]
-// Testet die Funktionsfaehigkeit von `test_contract_7_format_without_strategy_falls_back_to_prose`.
-#[test]
-fn test_contract_7_format_without_strategy_falls_back_to_prose() {
-    let mut ir = DocumentIr::new(FormatId::Json);
-    ir.push(
-        BlockKind::Heading {
-            level: 1,
-            text: "Section 1".into(),
-        },
-        Locator::default(),
-    );
-    ir.push(
-        BlockKind::Paragraph {
-            text: "First paragraph text.".into(),
-        },
-        Locator::default(),
-    );
-    ir.push(
-        BlockKind::Heading {
-            level: 2,
-            text: "Section 2".into(),
-        },
-        Locator::default(),
-    );
-    ir.push(
-        BlockKind::Paragraph {
-            text: "Second paragraph text.".into(),
-        },
-        Locator::default(),
-    );
-
-    let canon = ir.canonical();
-
-    let mut cfg = ChunkingConfig::default();
-    cfg.max_tokens = 512;
-    cfg.min_tokens = 0;
-
-    let fallback_drafts = draft_document(&ir, &canon, &cfg).unwrap();
-    let prose_drafts = ProseChunker.draft(&ir, &canon, &cfg).unwrap();
-
-    assert_eq!(fallback_drafts.len(), prose_drafts.len());
-    for (draft, expected) in fallback_drafts.iter().zip(prose_drafts.iter()) {
-        assert_eq!(draft.text, expected.text);
-        assert_eq!(draft.breadcrumb, expected.breadcrumb);
-    }
 }
 
 // ANCHOR[contextra-ingest:TST-0351]

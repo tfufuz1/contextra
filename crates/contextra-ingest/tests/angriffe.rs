@@ -9,12 +9,10 @@
     clippy::disallowed_methods
 )]
 
-use contextra_ingest::chunking::types::DocId;
 use contextra_ingest::error::{IngestError, LimitKind};
 use contextra_ingest::format::FormatId;
 use contextra_ingest::ir::{DocumentIr, WarningCode};
 use contextra_ingest::limits::IngestLimits;
-use contextra_ingest::pipeline::{ingest, IngestConfig, IngestRequest};
 use contextra_ingest::registry::ExtractorRegistry;
 use contextra_ingest::sections::sections;
 use proptest::prelude::*;
@@ -521,25 +519,11 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
     #[test]
-    fn abschnitte_und_chunks_decken_den_text_ab(text in document()) {
+    fn abschnitte_decken_den_text_ab(text in document()) {
         let ir = contextra_ingest::formats::text::markdown::parse_markdown(&text);
         let parts: Vec<String> = sections(&ir).into_iter().map(|s| s.text).collect();
         assert_covered(&text, &parts);
         prop_assert_eq!(&sections(&ir), &sections(&ir));
-
-        for format in [FormatId::Txt, FormatId::Markdown] {
-            let registry = ExtractorRegistry::with_defaults();
-            let request = IngestRequest {
-                bytes: text.as_bytes(),
-                filename: None,
-                mime: None,
-                format_override: Some(format),
-                doc_id: DocId::new(1),
-            };
-            let out = ingest(&request, &IngestConfig::default(), &registry).unwrap();
-            let parts: Vec<String> = out.chunks.into_iter().map(|c| c.content).collect();
-            assert_covered(&text, &parts);
-        }
     }
 }
 
@@ -567,7 +551,9 @@ fn pdf_objektstrom_bombe_ist_limit_und_nicht_corrupt() {
     let mut content = b"9999 0 << >>".to_vec();
     content.extend(std::iter::repeat_n(b' ', 8 << 20));
     let mut bomb = Stream::new(
-        dictionary! { "Type" => "ObjStm", "N" => 1, "First" => 7 },
+        // `lopdf` schreibt `ObjStm`-Objekte beim Speichern nicht mit; der Typ wird
+        // deshalb erst in den fertigen Bytes gesetzt (gleiche Länge, Offsets bleiben).
+        dictionary! { "Type" => "ObjStX", "N" => 1, "First" => 7 },
         content,
     );
     bomb.compress().unwrap();
@@ -576,6 +562,11 @@ fn pdf_objektstrom_bombe_ist_limit_und_nicht_corrupt() {
     let mut bytes = Vec::new();
     doc.save_to(&mut bytes).unwrap();
     assert!(bytes.len() < 100_000);
+    let at = bytes
+        .windows(6)
+        .position(|w| w == b"ObjStX")
+        .expect("Bombe fehlt in der Testdatei");
+    bytes[at..at + 6].copy_from_slice(b"ObjStm");
     let mut limits = IngestLimits::default();
     limits.max_decompressed_bytes = 1 << 20;
     let err = extract_with(FormatId::Pdf, &bytes, limits).unwrap_err();

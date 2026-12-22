@@ -10,9 +10,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-600` | P2 | Frühere Befunde am Code nachprüfen und dann beheben oder streichen: PDF-Extraktion ohne echte Speichergrenze (`src/limits.rs` begrenzt Seiten und entpackte Bytes), kein getrennter Prozess für fehlerhafte Dateien. Test: präpariertes PDF unter `ISO_MEM=1G`. | — | — | Ungeprüft |
 | `B-601` | P2 | PDF-, DOCX-, RTF-, LaTeX- und E-Mail-Extraktoren hinter optionalem Cargo-Feature `ingest-office` entkoppeln (im CLI standardmäßig an, für schlanke Edge-/Robotik-Builds per `--no-default-features` abwählbar). | — | `D-195`, `D-200` | Soll |
 | `B-602` | P2 | Chunker-Größenbegrenzung je Profil (`MAX_RECORD_BYTES`: `256 KiB` Micro, `1 MiB` Edge, `4 MiB` Standard/Regulated) erzwingen, sodass 10-MiB-Rohdokumente (`MAX_INGEST_DOC_BYTES`) verlustfrei in WAL-konforme Chunks zerlegt werden (`D-201`). | `B-100` | `D-201` | Soll |
+| `B-603` | P2 | `sections()` hält Codeblöcke und Tabellen nicht ungetrennt (SPEC §6.2), trennt E-Mails einer MBOX nicht und übernimmt von `Message` nur den Betreff (Absender, Empfänger, Datum fehlen im Text). Erweiterungsabhängige Formate RTF, LaTeX, RST, AsciiDoc, EML, MBOX im Produkt nachweisen. | — | SPEC §6.2 | Statisch geprüft |
+| `B-604` | P2 | PDF-Restrisiko: `lopdf` legt die Objekte eines Objektstroms vor jeder eigenen Prüfung an; viele Einträge auf denselben Offset vervielfachen den Speicher innerhalb der 16-MiB-Grenze. Vollständige Abhilfe nur durch getrennten Prozess. | — | — | Ungeprüft |
+| `B-605` | P3 | Nur von Tests oder Fuzz genutzt: `validate_zip_archive`, `FormatId::extensions`, `detect_reader`, `SafeArchive::list_entries`, `parse_xml`/`XmlElement` (mit `collect_text`). Je Eintrag entfernen samt Tests und Fuzz-Ziel. Ungenutzte Dev-Abhängigkeit `tempfile` entfernen (ändert `Cargo.lock`). | — | — | Statisch geprüft |
 
 ## Spezifikationen
 
@@ -24,14 +26,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
   2. `ChunkLimits::for_profile(profile)` begrenzt jeden erzeugten Chunk hart auf `<= MAX_RECORD_BYTES` des Zielprofils; Überschreitung eines Rohdokuments über `MAX_INGEST_DOC_BYTES = 10 MiB` wird fail-closed mit `ContextraError::InvalidInput` abgelehnt.
 - **Tests:** Build-Gate `cargo check -p contextra-ingest --no-default-features --locked`; Chunker-Test mit 9-MiB-Dokument im `Micro`-Profil liefert ausschließlich Chunks `<= 256 KiB`.
 
-### `B-600`: PDF-Extraktion ohne echte Speichergrenze (Befund zuerst nachprüfen)
-
-- **Evidenz ist `Ungeprüft`** — der erste Schritt ist deshalb die Nachprüfung am Code, nicht die Behebung. `src/limits.rs` begrenzt Seitenzahl und entpackte Bytes; zu klären ist, ob eine bösartige Datei trotzdem unbegrenzt Arbeitsspeicher belegen kann (etwa durch viele kleine Objekte, tiefe Verschachtelung oder eine einzelne riesige Seite), und ob der bestehende Schutz **vor** oder **nach** der Allokation greift.
-- **Wenn der Befund sich bestätigt.** Grenze an die tatsächliche Allokation koppeln, nicht an die Eingabegröße. Ein getrennter Prozess je Datei ist die gründlichste Lösung, aber teuer; eine harte Obergrenze mit frühem Abbruch ist für `Edge` angemessener. Die Wahl wird am Messwert entschieden, nicht vorab.
-- **Test.** Präpariertes PDF unter `ISO_MEM=1G` (`tools/cc/iso.sh`). Der Test muss **fehlschlagen**, solange die Grenze fehlt — sonst belegt er nichts.
-- **Wenn der Befund sich nicht bestätigt.** Eintrag streichen und im Commit begründen. Ein nicht bestätigter Befund wird nicht „vorsichtshalber" behoben.
-
 ## Wissen für Änderungen
 
 - Deterministisch: gleiche Bytes ergeben gleiche Chunks. Änderungen am Chunker ändern die Textindizes bestehender Daten.
-- Eingaben sind nicht vertrauenswürdig, jede Grenze braucht einen Test.
+- Eingaben sind nicht vertrauenswürdig, jede Grenze braucht einen Test (`tests/angriffe.rs`, nur mit `--all-features`, unter `ISO_MEM=1G`).
+- Grenzen greifen vor der Allokation und sind Fehler, keine Warnungen. PDF: je Seite 8 MiB Inhalt und Font-Strom, Objektströme zusammen 16 MiB, alles zusammen `max_decompressed_bytes`. ZIP: Kompressionsverhältnis erst ab 6 MiB je Eintrag.
+- Der Objektstrom-Filter in `formats/pdf` setzt voraus, dass `lopdf` ohne Feature `rayon` gebaut wird.
+- `lopdf` speichert `ObjStm`-Objekte nicht: Testdateien dafür in den fertigen Bytes umbenennen.

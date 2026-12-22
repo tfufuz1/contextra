@@ -154,35 +154,36 @@ fn sanitize_header_str(input: &str) -> String {
 }
 
 fn extract_body(msg: &Message<'_>, doc: &mut DocumentIr, locator: &Locator) {
-    let mut raw_text = String::new();
-    let mut is_html = false;
-
-    if let Some(text_part) = msg.text_part(0) {
-        raw_text = extract_part_text(text_part, doc, &mut is_html);
+    // Alle Textteile, nicht nur den ersten: Anhänge und Bilder trennen den Text oft.
+    let mut parts: Vec<&MessagePart<'_>> = msg.text_bodies().collect();
+    if parts.iter().all(|part| part.contents().is_empty()) {
+        parts = msg.html_bodies().collect();
     }
 
-    if raw_text.is_empty() {
-        if let Some(html_part) = msg.html_part(0) {
-            raw_text = extract_part_text(html_part, doc, &mut is_html);
-            is_html = true;
+    for part in parts {
+        let mut is_html = false;
+        let raw_text = extract_part_text(part, doc, &mut is_html);
+        if raw_text.is_empty() {
+            continue;
         }
+        let text_content = if is_html {
+            strip_html(&raw_text)
+        } else {
+            raw_text
+        };
+
+        // Body in Zeilen aufteilen & Signatur abspalten
+        let (lines, dropped) = process_body_lines(&text_content);
+        if dropped > 0 {
+            doc.warnings.push(ExtractWarning {
+                code: WarningCode::FeatureLimited,
+                detail: format!("{dropped} Zeilen nach dem Signaturtrenner verworfen"),
+            });
+        }
+
+        // Blöcke bilden: Quote-Gruppen vs. Absätze
+        build_body_blocks(lines, doc, locator);
     }
-
-    if raw_text.is_empty() {
-        return;
-    }
-
-    let text_content = if is_html {
-        strip_html(&raw_text)
-    } else {
-        raw_text
-    };
-
-    // Body in Zeilen aufteilen & Signatur abspalten
-    let lines = process_body_lines(&text_content);
-
-    // Blöcke bilden: Quote-Gruppen vs. Absätze
-    build_body_blocks(lines, doc, locator);
 }
 
 fn extract_part_text(part: &MessagePart<'_>, doc: &mut DocumentIr, is_html: &mut bool) -> String {
@@ -224,19 +225,20 @@ fn extract_part_text(part: &MessagePart<'_>, doc: &mut DocumentIr, is_html: &mut
     }
 }
 
-fn process_body_lines(text: &str) -> Vec<String> {
+/// Liefert die Zeilen bis zum Signaturtrenner und die Zahl der verworfenen Zeilen.
+fn process_body_lines(text: &str) -> (Vec<String>, usize) {
     let mut lines = Vec::new();
-    for line in text.lines() {
+    let mut rest = text.lines();
+    for line in rest.by_ref() {
         let trimmed = line.trim_end();
         // RFC 3676 Signatur-Trennzeichen "-- " (oder "--\n" / "--\r\n")
-        // DECISION: Signaturabschnitt nach "-- " wird verworfen.
-        // Es wird weder WarningCode::TextSanitized noch eine andere Warnung erzeugt.
         if trimmed == "-- " || trimmed == "--" {
             break;
         }
         lines.push(line.to_string());
     }
-    lines
+    let dropped = rest.filter(|line| !line.trim().is_empty()).count();
+    (lines, dropped)
 }
 
 fn build_body_blocks(lines: Vec<String>, doc: &mut DocumentIr, locator: &Locator) {

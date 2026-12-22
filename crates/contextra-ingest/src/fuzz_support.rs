@@ -14,24 +14,28 @@
 // INVARIANTEN: Zero-Panic für beliebige Eingabe-Bytes.
 // STAND: TS:2026-10-31T00:00:00Z
 
-use crate::chunking::types::DocId;
+use crate::extractor::{ExtractContext, ResourceBudget};
 use crate::format::FormatId;
-use crate::pipeline::{ingest, IngestConfig, IngestRequest};
+use crate::limits::{ExtractPolicy, IngestLimits};
 use crate::registry::ExtractorRegistry;
+use crate::sections::sections;
 
-/// Fuzzing-Einstiegspunkt für alle Ingestion-Extraktoren.
+/// Fuzzing-Einstiegspunkt: Extraktion und Zerlegung wie im Produkt.
 /// Muss für jede beliebige Eingabe panikfrei durchlaufen.
 pub fn run(format: FormatId, data: &[u8]) {
     let registry = ExtractorRegistry::with_defaults();
-    let req = IngestRequest {
-        bytes: data,
+    let (limits, policy) = (IngestLimits::default(), ExtractPolicy::default());
+    let budget = ResourceBudget::new(limits.clone());
+    let ctx = ExtractContext {
+        limits: &limits,
+        policy: &policy,
+        budget: &budget,
+        registry: &registry,
         filename: Some("fuzz_sample"),
-        mime: None,
-        format_override: Some(format),
-        doc_id: DocId::new(1),
     };
-    let cfg = IngestConfig::default();
 
-    // Ingestion ausführen; Fehler werden ignoriert, Panics sind unzulässig
-    let _ = ingest(&req, &cfg, &registry);
+    // Ein typisierter Fehler ist ein gültiges Ergebnis; nur Panics zählen.
+    if let Ok(ir) = registry.extract(format, data, &ctx) {
+        std::hint::black_box(sections(&ir));
+    }
 }
