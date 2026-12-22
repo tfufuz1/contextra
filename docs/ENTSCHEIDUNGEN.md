@@ -36,11 +36,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-209`](entscheidungen/D-209-lesepfad-vertraege-format-9s.md) | **Lesepfad-Verträge (`INV-VIEW-2`, `INV-DELETE-2`, nicht-blockierender `CommitSink`, `ProfileId`):** Verbindliche Verträge für `Single-Truth-8R` (`D-211`) und den bedingten Fallback Format 9S |
 | [`D-210`](entscheidungen/D-210-tiefenaudit-konsolidierung.md) | **Konsolidierung Tiefenaudit (`D-NEU-1..12`), Audit-Bericht und Dokument-Governance:** Geltungsbereich `Single-Truth-8R` gegen bedingten Fallback 9S, zwölf Bausteine, abgelehnte Vorschläge (`IndexKey`, Ringpuffer, v11.0), Recherchen nur unter `docs/research/` |
 | [`D-211`](entscheidungen/D-211-single-truth-8r-architekturentscheid.md) | **Finaler Speicherkern-Entscheid `O7 — Single-Truth-8R` mit VoI-gegatetem Stufenpfad:** Reduktion von Format 8 auf `MFW5`-WAL + `SSTable V5` + `MANIFEST` v3 als einzige Wahrheit, Abschaffung von `CSG2`/`ACT7`, Lethe/FADE-Compaction, ersetzbare `IndexCache`-Dateien (`Z-9`), `0 tokio` im Store, Laufzeit-Kernel-Detection (`5.15`/`6.8`+), dreistufige Eskalation (`8R` → bed. `Blob-V6` → bed. `O2 Format 9S`), [`docs/SPEC-IMPL-8R.md`](SPEC-IMPL-8R.md) |
+| [`D-217`](entscheidungen/D-217-vfs-statt-vfs9.md) | Kein `Vfs9` unter `Single-Truth-8R`: `Vfs` wird erweitert, `Vfs9` bleibt Teil des Fallbacks Format 9S |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-212.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-218.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.
