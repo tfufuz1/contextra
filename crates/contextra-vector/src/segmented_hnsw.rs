@@ -293,7 +293,7 @@ impl VectorViewSnapshot {
                 halted = true;
                 break;
             }
-            let hits = seg.index.search_acorn(query, pool, ef.max(pool), &pred)?;
+            let hits = seg.index.search_acorn(valid, pool, ef.max(pool), &pred)?;
             merged.extend(hits.into_iter().map(|(slot, d)| (slot, f64::from(d))));
         }
 

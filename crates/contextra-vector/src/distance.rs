@@ -205,8 +205,7 @@ pub(crate) fn validate_and_norm_sq_checked(
 
 /// L2-normalisiert einen Vektor für `DistanceMetric::Cosine` (B-58b).
 /// Nullvektoren werden gemäß Nullvektor-Policy (V2) mit `InvalidInput` abgelehnt.
-pub(crate) fn l2_normalize_cosine(vec: &[f32]) -> Result<Vec<f32>> {
-    let v = validate_and_norm_sq_checked(DistanceMetric::Cosine, vec)?;
+pub(crate) fn l2_normalize_cosine(v: ValidatedVec<'_>) -> Result<Vec<f32>> {
     let norm = f64::from(v.norm_sq).sqrt();
     if norm == 0.0 || !norm.is_finite() {
         return Err(VectorError::InvalidInput(

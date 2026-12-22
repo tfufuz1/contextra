@@ -25,9 +25,7 @@ use std::sync::Arc;
 
 use roaring::RoaringBitmap;
 
-use crate::distance::{
-    try_dot_product_u8, validate_and_norm_sq_checked, validate_for_metric, ValidatedVec,
-};
+use crate::distance::{try_dot_product_u8, validate_and_norm_sq_checked, ValidatedVec};
 use crate::error::{Result, VectorError};
 use crate::stop::{StopFn, StopGate};
 use crate::types::{ChunkSlot, DistanceMetric};
@@ -521,13 +519,19 @@ impl FlatIndex {
     /// Prüft Dimension, NaN/Inf und den Slot-Abstand ([`MAX_SLOT_GAP`]), bevor Daten
     /// gespeichert werden. Eine von einem Snapshot geteilte Seite wird vorher kopiert.
     pub fn insert(&mut self, slot: ChunkSlot, vector: &[f32]) -> Result<()> {
-        if vector.len() != self.dimension {
-            return Err(VectorError::DimensionMismatch {
-                expected: self.dimension,
-                actual: vector.len(),
-            });
-        }
-        validate_for_metric(self.metric, vector)?;
+        self.check_dimension(vector)?;
+        let valid = validate_and_norm_sq_checked(self.metric, vector)?;
+        self.insert_validated(slot, valid)
+    }
+
+    /// Wie [`Self::insert`] mit einem an der Grenze unter derselben Metrik geprüften Vektor.
+    pub(crate) fn insert_validated(
+        &mut self,
+        slot: ChunkSlot,
+        valid: ValidatedVec<'_>,
+    ) -> Result<()> {
+        let vector = valid.slice;
+        self.check_dimension(vector)?;
         if slot.0 > self.next_slot.saturating_add(MAX_SLOT_GAP) {
             return Err(VectorError::InvalidInput(format!(
                 "slot {} liegt mehr als {MAX_SLOT_GAP} hinter dem höchsten Slot {}",
@@ -556,7 +560,7 @@ impl FlatIndex {
             .ok_or_else(|| VectorError::Index("FlatIndex code range out of bounds".into()))?;
         let norm_buf;
         let stored_vec: &[f32] = if self.metric == DistanceMetric::Cosine && !store_raw {
-            norm_buf = crate::distance::l2_normalize_cosine(vector)?;
+            norm_buf = crate::distance::l2_normalize_cosine(valid)?;
             &norm_buf
         } else {
             vector

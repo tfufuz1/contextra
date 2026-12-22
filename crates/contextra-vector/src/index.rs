@@ -1094,7 +1094,7 @@ impl VectorWriter {
             )));
         }
         // Vor jeder Zustandsänderung: ein abgelehnter erster Insert legt sonst die Dimension fest.
-        crate::distance::validate_for_metric(self.config.metric, vector)?;
+        let valid = validate_and_norm_sq_checked(self.config.metric, vector)?;
         let flat = match self.work.flat.as_mut() {
             Some(f) => f,
             None => {
@@ -1119,7 +1119,7 @@ impl VectorWriter {
         {
             return Ok(InsertOutcome::TailFull);
         }
-        flat.insert(slot, vector)?;
+        flat.insert_validated(slot, valid)?;
         if is_new {
             self.work.tail_len = self.work.tail_len.saturating_add(1);
         }

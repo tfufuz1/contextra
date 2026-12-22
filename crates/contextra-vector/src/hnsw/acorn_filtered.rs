@@ -9,6 +9,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::atomic::Ordering;
 
+use crate::distance::{validate_and_norm_sq_checked, ValidatedVec};
 use crate::error::Result;
 use crate::stop::{StopFn, StopGate};
 use crate::types::ChunkSlot;
@@ -215,7 +216,7 @@ impl HnswIndex {
     /// Rückfall entscheidet der Aufrufer (`D-122`).
     pub(crate) fn search_acorn(
         &self,
-        query: &[f32],
+        query: ValidatedVec<'_>,
         k: usize,
         ef: usize,
         predicate: &dyn Fn(ChunkSlot) -> bool,
@@ -229,13 +230,14 @@ impl HnswIndex {
     /// Wie [`Self::search_acorn`], schreibt nach `out` und nutzt `scratch` wieder (`VEC-WP-23`).
     pub(crate) fn search_acorn_into(
         &self,
-        query: &[f32],
+        valid: ValidatedVec<'_>,
         k: usize,
         ef: usize,
         predicate: &dyn Fn(ChunkSlot) -> bool,
         stop: Option<StopFn<'_>>,
         (scratch, out): (&mut HnswScratch, &mut Vec<(ChunkSlot, f32)>),
     ) -> Result<()> {
+        let query = valid.slice;
         out.clear();
         scratch.stopped = false;
         if k == 0 {
@@ -419,7 +421,7 @@ impl FilteredIndex for HnswIndex {
                 got: query.len(),
             });
         }
-        crate::distance::validate_for_metric(self.inner.cold.config.distance_metric, query)
+        let valid = validate_and_norm_sq_checked(self.inner.cold.config.distance_metric, query)
             .map_err(|e| AcornError::Internal(e.to_string()))?;
 
         let _layout = self.inner.hot.layout_lock.read();
@@ -431,7 +433,7 @@ impl FilteredIndex for HnswIndex {
             .ef_search
             .max(k)
             .saturating_mul(gamma);
-        self.search_acorn(query, k, ef, predicate)
+        self.search_acorn(valid, k, ef, predicate)
             .map_err(|e| AcornError::Internal(e.to_string()))
     }
 }

@@ -689,7 +689,7 @@ impl HnswIndex {
             .max(req.k.saturating_mul(2));
         let allowed = req.allowed;
         self.search_acorn_into(
-            valid.slice,
+            valid,
             req.k,
             ef,
             &|slot: ChunkSlot| slot.0 < covered && allowed.contains(slot.0),
