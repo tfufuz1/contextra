@@ -78,3 +78,20 @@ Top-1-Nutzlast sowie Top-1-Trefferquote/Recall@10 auf 60 deutschen Fragen (Kompo
 Die Messphase läuft in einem frischen Kindprozess. Jeder Wert trägt „Ungeprüft auf R1“, solange
 `--r1-bestaetigt` fehlt **oder** `/proc` den Host nicht als R1 (8 CPUs, 7,5–9,6 GiB, ext4) ausweist.
 Der Page-Cache wird nicht geleert (Kaltstart ist dateicache-warm).
+
+---
+
+## Deutsche Suchqualität (E6, GermanQuAD)
+
+`tools/bench/eval_germanquad.py` wertet drei Varianten aus (nur Wörter, nur Bedeutung, kombiniert) mit Recall@10, MRR@10 und nDCG@10.
+
+```bash
+tools/cc/iso.sh cargo build --release --locked -p contextra-bench --bin eval-de
+python3 tools/bench/eval_germanquad.py                       # nomic-embed-text über lokales Ollama
+python3 tools/bench/eval_germanquad.py --modell keins        # nur Wortsuche, ohne Modell
+```
+
+- **Herkunft:** `deepset/germanquad` auf Hugging Face, Parquet-Revision `a2f3a59f0be843fc305d0417d7292ef0b1a66884` (der ursprüngliche S3-Download existiert nicht mehr).
+- **Lizenz:** CC BY 4.0 (Möller, Risch, Pietsch: *GermanQuAD and GermanDPR*, arXiv:2104.12741).
+- **SHA-256:** `test.parquet` `c154513e016e73e4e32b46b48010f24a435ad7b0e96cc3858cfc20c7d29649bc`, `train.parquet` `319334092605ed9ade8a1e6535584debb2e99def474697417a06ad4a455bf0ec`. Das Skript bricht bei Abweichung ab.
+- **Aufbau:** 200 Testfragen; Korpus aus allen 474 Test-Absätzen und 1.000 Trainings-Absätzen als Ablenker; Fundstelle ist der Absatz der Frage. Daten liegen in `target/eval/germanquad/` und werden nicht eingecheckt.
