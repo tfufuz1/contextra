@@ -13,6 +13,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-45g` | P3 | Zeitlimit der Werkzeuge an die Frist der Fassade (`search_within`/`recall_within`) binden (`DEADLINE_CHECK_STRIDE = 64`). Heute gibt das Zeitlimit nur den Aufrufer frei, die Suche läuft weiter. | `B-45f` | `D-186`, `D-204` | Statisch geprüft |
 | `B-801` | P3 | `contextra_consolidate` (1.1) ergänzen und sicherstellen, dass keine redundante `contextra_forget`-Doppelung zu `contextra_erase` entsteht (`SPEC §9.3`, `INV-MCP-1/2`). | `B-711` | `D-200`, `D-203` | Soll |
 | `B-803` | P4 | Toter Code: `ExplainRequest` (`src/explain.rs:10`, nur re-exportiert) und `method_not_found` (`src/protocol.rs:41`). Vor dem Entfernen mit `rg` über den Workspace bestätigen. | — | — | Statisch geprüft |
+| `B-804` | P2 | Löschkette MCP (`src/tools_erase.rs`): denselben geprüften Weg wie die CLI nutzen, `erase_status` und `erase_dry_run`; Status nennt `pending`, `purged` und Ausnahmen. | `B-756` | `D-222` | Statisch geprüft |
 
 ## Spezifikationen
 

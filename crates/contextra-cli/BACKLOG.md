@@ -16,6 +16,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-32` | P4 | Unterkommando `reembed`. | `B-26` | `D-171` | Soll |
 | `B-850` | P4 | README mit Kommandos, Exit-Codes (`0`, `2`–`10`) und Umgebungsvariablen anlegen. | — | `D-179` | Statisch geprüft |
 | `B-853` | P2 | Feature `ingest-office` (Default an) an die Fassade weiterreichen (`contextra` mit `default-features = false`), damit Geräte-Builds per `--no-default-features` ohne Office-Parser auskommen. | `B-754` | SPEC §6.2 | Soll |
+| `B-854` | P2 | Löschkette CLI (`src/commands.rs`, `src/output.rs`): Berichte ohne Hash; bei Rest nicht nur Exit 7, sondern auch keine Meldung `purged`; Hardlink und ausstehende Datei bei `--resume` ergeben 7. | `B-756` | `D-222` | Statisch geprüft |
 
 ## Spezifikationen
 
