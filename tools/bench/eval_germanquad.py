@@ -9,7 +9,7 @@ bildet Korpus und Fragen, holt Einbettungen von einem lokalen Ollama und wertet 
 Voraussetzungen: `duckdb` (CLI) und ein gebautes `eval-de`:
     tools/cc/iso.sh cargo build --release --locked -p contextra-bench --bin eval-de
 
-Korpus: alle 474 Test-Absätze plus Trainings-Absätze als Ablenker. Fundstelle je Frage ist
+Korpus: alle 474 Test-Absätze, mit --ablenker zusätzlich Trainings-Absätze. Fundstelle je Frage ist
 genau der Absatz, zu dem sie gestellt wurde. Fragen und Ablenker werden nach SHA-256
 ausgewählt, der Lauf ist damit reproduzierbar.
 """
@@ -84,16 +84,33 @@ def ollama(url: str, path: str, body: dict) -> dict:
         return json.load(resp)
 
 
-def embed(url: str, model: str, texts: list[str], batch: int = 16) -> list[list[float]]:
-    out: list[list[float]] = []
-    for i in range(0, len(texts), batch):
-        reply = ollama(url, "/api/embed", {"model": model, "input": texts[i : i + batch], "truncate": True})
-        out.extend(reply["embeddings"])
-        print(f"  eingebettet: {len(out)}/{len(texts)}", file=sys.stderr, end="\r")
-    print(file=sys.stderr)
-    if len(out) != len(texts):
-        raise SystemExit("Ollama lieferte zu wenige Einbettungen")
-    return out
+def embed(url: str, model: str, texts: list[str], threads: int, cache: Path, batch: int = 8) -> list[list[float]]:
+    """Bettet `texts` ein. Jedes Ergebnis landet sofort in `cache`: Abbrüche setzen fort."""
+    known: dict[str, list[float]] = {}
+    if cache.is_file():
+        for line in cache.read_text(encoding="utf-8").splitlines():
+            try:
+                entry = json.loads(line)
+                known[entry["key"]] = entry["vector"]
+            except (ValueError, KeyError):
+                continue  # beim Abbruch halb geschriebene Zeile
+    missing = [t for t in texts if stable_key(t) not in known]
+    with cache.open("a", encoding="utf-8") as fh:
+        for i in range(0, len(missing), batch):
+            part = missing[i : i + batch]
+            reply = ollama(
+                url,
+                "/api/embed",
+                {"model": model, "input": part, "truncate": True, "options": {"num_thread": threads}},
+            )
+            if len(reply["embeddings"]) != len(part):
+                raise SystemExit("Ollama lieferte zu wenige Einbettungen")
+            for text, vector in zip(part, reply["embeddings"]):
+                known[stable_key(text)] = vector
+                fh.write(json.dumps({"key": stable_key(text), "vector": vector}) + "\n")
+            fh.flush()
+            print(f"  eingebettet: {i + len(part)}/{len(missing)}", file=sys.stderr, flush=True)
+    return [known[stable_key(t)] for t in texts]
 
 
 def write_jsonl(path: Path, items: list[dict]) -> None:
@@ -105,7 +122,8 @@ def main() -> int:
     ap.add_argument("--modell", default="nomic-embed-text", help="Ollama-Modell oder 'keins'")
     ap.add_argument("--ollama", default="http://127.0.0.1:11434")
     ap.add_argument("--fragen", type=int, default=200)
-    ap.add_argument("--ablenker", type=int, default=1000)
+    ap.add_argument("--ablenker", type=int, default=0)
+    ap.add_argument("--threads", type=int, default=3, help="CPU-Threads des Embedding-Modells (Überbuchung bremst llama.cpp stark)")
     ap.add_argument("--binary", default=str(ROOT / "target/release/eval-de"))
     args = ap.parse_args()
 
@@ -125,7 +143,7 @@ def main() -> int:
             doc_prefix, query_prefix = PREFIXES.get(args.modell, ("", ""))
             try:
                 for items, prefix in ((docs, doc_prefix), (questions, query_prefix)):
-                    for item, vec in zip(items, embed(args.ollama, args.modell, [prefix + x["text"] for x in items])):
+                    for item, vec in zip(items, embed(args.ollama, args.modell, [prefix + x["text"] for x in items], args.threads, data / "embeddings.jsonl")):
                         item["vector"] = vec
                 ollama(args.ollama, "/api/embed", {"model": args.modell, "input": [], "keep_alive": 0})
             except (urllib.error.URLError, OSError) as exc:
