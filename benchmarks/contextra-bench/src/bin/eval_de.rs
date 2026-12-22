@@ -1,10 +1,12 @@
-//! E6: deutsche Suchqualität in drei Varianten (nur Wörter, nur Bedeutung, kombiniert).
+//! E6: deutsche Suchqualität: nur Text, nur Vektor und gewichtete RRF-Fusion (`D-206`).
 //!
 //! Eingabe sind `corpus.jsonl` und `questions.jsonl` mit fertigen Einbettungen aus
 //! `tools/bench/eval_germanquad.py`; dieses Programm startet selbst kein Modell.
 
 use contextra_bench::engine_harness::BenchStore;
-use contextra_bench::retrieval::{rank_metrics, RankMetrics};
+use contextra_bench::retrieval::{
+    paired_bootstrap, per_query, rank_metrics, Difference, RankMetrics,
+};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -28,15 +30,73 @@ struct Question {
     vector: Vec<f32>,
 }
 
+/// Fusionsgewichte (Vektor, Text), die einzeln berichtet werden.
+const FIXED: [(f64, f64); 3] = [(1.0, 0.65), (0.35, 0.65), (1.0, 1.0)];
+/// Heutiger Standard; Bezug aller gepaarten Differenzen.
+const CURRENT: &str = "vektor1.00_text0.65";
+/// Textgewichte bei Vektorgewicht 1, aus denen der Auswahlteil das beste bestimmt.
+const GRID_TEXT: [f64; 9] = [0.1, 0.25, 0.5, 0.65, 1.0, 1.5, 1.86, 2.5, 4.0];
+const RESAMPLES: usize = 10_000;
+const SEED: u64 = 42;
+
+#[derive(Serialize)]
+struct Slice {
+    metrics: RankMetrics,
+    /// Differenz zu `CURRENT` für Recall, MRR und nDCG (95 %, gepaarter Bootstrap).
+    delta_recall: Difference,
+    delta_mrr: Difference,
+    delta_ndcg: Difference,
+}
+
+#[derive(Serialize)]
+struct Variant {
+    name: String,
+    alle: Slice,
+    auswahl: Slice,
+    pruef: Slice,
+}
+
 #[derive(Serialize)]
 struct Report {
     documents: usize,
     questions: usize,
     dim: usize,
     k: usize,
-    woerter: RankMetrics,
-    bedeutung: Option<RankMetrics>,
-    kombiniert: Option<RankMetrics>,
+    bootstrap_resamples: usize,
+    seed: u64,
+    varianten: Vec<Variant>,
+    /// Im Auswahlteil bestes Gewichtspaar (nDCG); Bewertung in `varianten` unter `pruef`.
+    gewaehlt: Option<String>,
+}
+
+fn name(weights: (f64, f64)) -> String {
+    format!("vektor{:.2}_text{:.2}", weights.0, weights.1)
+}
+
+/// Die Fragen sind nach SHA-256 sortiert; gerade Positionen wählen aus, ungerade prüfen.
+fn part(ranks: &[Option<usize>], parity: Option<usize>) -> Vec<Option<usize>> {
+    ranks
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| parity.is_none_or(|p| i % 2 == p))
+        .map(|(_, r)| *r)
+        .collect()
+}
+
+fn slice(ranks: &[Option<usize>], base: &[Option<usize>], parity: Option<usize>) -> Slice {
+    let (ranks, base) = (part(ranks, parity), part(base, parity));
+    let (a, b) = (per_query(&ranks, K), per_query(&base, K));
+    let delta = |m: usize| {
+        let column =
+            |v: &[[f64; 3]]| -> Vec<f64> { v.iter().filter_map(|x| x.get(m).copied()).collect() };
+        paired_bootstrap(&column(&a), &column(&b), RESAMPLES, SEED)
+    };
+    Slice {
+        metrics: rank_metrics(&ranks, K),
+        delta_recall: delta(0),
+        delta_mrr: delta(1),
+        delta_ndcg: delta(2),
+    }
 }
 
 fn read_jsonl<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Vec<T>, BoxErr> {
@@ -47,24 +107,28 @@ fn read_jsonl<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Vec<T>, BoxEr
         .collect()
 }
 
-async fn evaluate(
+#[derive(Clone, Copy)]
+enum Signals {
+    Text,
+    Vector,
+    Fused((f64, f64)),
+}
+
+async fn ranks(
     store: &BenchStore,
     questions: &[Question],
-    text: bool,
-    vector: bool,
-) -> Result<RankMetrics, BoxErr> {
+    signals: Signals,
+) -> Result<Vec<Option<usize>>, BoxErr> {
     let mut ranks = Vec::with_capacity(questions.len());
     for q in questions {
-        let hits = store
-            .search(
-                text.then_some(q.text.as_str()),
-                vector.then_some(q.vector.as_slice()),
-                K,
-            )
-            .await?;
+        let hits = match signals {
+            Signals::Text => store.search(Some(&q.text), None, K).await?,
+            Signals::Vector => store.search(None, Some(&q.vector), K).await?,
+            Signals::Fused(w) => store.search_weighted(&q.text, &q.vector, K, w).await?,
+        };
         ranks.push(hits.iter().position(|h| *h == q.expected).map(|p| p + 1));
     }
-    Ok(rank_metrics(&ranks, K))
+    Ok(ranks)
 }
 
 async fn run() -> Result<(), BoxErr> {
@@ -107,24 +171,59 @@ async fn run() -> Result<(), BoxErr> {
         }
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
-    let woerter = evaluate(&store, &questions, true, false).await?;
-    let (bedeutung, kombiniert) = if dim > 0 {
-        (
-            Some(evaluate(&store, &questions, false, true).await?),
-            Some(evaluate(&store, &questions, true, true).await?),
-        )
-    } else {
-        (None, None)
-    };
+    let mut runs: Vec<(String, Vec<Option<usize>>)> = vec![(
+        "nur_text".to_string(),
+        ranks(&store, &questions, Signals::Text).await?,
+    )];
+    let mut grid = Vec::new();
+    if dim > 0 {
+        runs.push((
+            "nur_vektor".to_string(),
+            ranks(&store, &questions, Signals::Vector).await?,
+        ));
+        for w in FIXED {
+            runs.push((name(w), ranks(&store, &questions, Signals::Fused(w)).await?));
+        }
+        for text in GRID_TEXT {
+            let w = (1.0, text);
+            grid.push((name(w), ranks(&store, &questions, Signals::Fused(w)).await?));
+        }
+    }
     store.close().await?;
+    let select = |r: &[Option<usize>]| rank_metrics(&part(r, Some(0)), K).ndcg;
+    let chosen = grid
+        .into_iter()
+        .max_by(|a, b| select(&a.1).total_cmp(&select(&b.1)));
+    let gewaehlt = chosen.as_ref().map(|(n, _)| n.clone());
+    if let Some((n, r)) = chosen {
+        if runs.iter().all(|(have, _)| *have != n) {
+            runs.push((n, r));
+        }
+    }
+    let base = runs
+        .iter()
+        .find(|(n, _)| n == CURRENT)
+        .or_else(|| runs.first())
+        .map(|(_, r)| r.clone())
+        .unwrap_or_default();
+    let varianten = runs
+        .into_iter()
+        .map(|(name, r)| Variant {
+            name,
+            alle: slice(&r, &base, None),
+            auswahl: slice(&r, &base, Some(0)),
+            pruef: slice(&r, &base, Some(1)),
+        })
+        .collect();
     let report = Report {
         documents: docs.len(),
         questions: questions.len(),
         dim,
         k: K,
-        woerter,
-        bedeutung,
-        kombiniert,
+        bootstrap_resamples: RESAMPLES,
+        seed: SEED,
+        varianten,
+        gewaehlt,
     };
     let json = serde_json::to_string_pretty(&report)?;
     std::fs::write(&out, &json)?;

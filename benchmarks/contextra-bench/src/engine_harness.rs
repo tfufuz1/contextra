@@ -190,6 +190,30 @@ impl BenchStore {
             .collect())
     }
 
+    /// Hybrid-Suche mit eigenen Fusionsgewichten (`vector`, `text`) statt der Standardwerte.
+    ///
+    /// # Errors
+    ///
+    /// Fehler der Suche.
+    pub async fn search_weighted(
+        &self,
+        text: &str,
+        vector: &[f32],
+        k: usize,
+        weights: (f64, f64),
+    ) -> Result<Vec<String>, ContextraError> {
+        let mut query = SearchQuery::new(BENCH_TENANT, k);
+        query.text = Some(text.to_string());
+        query.vector = Some(vector.to_vec());
+        (query.vector_weight, query.text_weight) = weights;
+        let res = self.col.search(query).await?;
+        Ok(res
+            .hits
+            .into_iter()
+            .map(|h| String::from_utf8_lossy(h.doc_key.as_bytes()).into_owned())
+            .collect())
+    }
+
     /// Wie [`Self::search`], liefert aber je Treffer die Nutzlastgröße in Bytes
     /// (Text, Schlüssel, Abschnitt und Quelle) für die Top-1-Nutzlastmessung (B-34).
     ///
