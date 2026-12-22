@@ -104,6 +104,7 @@ fn bench_vector_index(c: &mut Criterion) {
         b.iter(|| {
             qi = (qi + 1) % queries.len();
             let q = &queries[qi];
+            #[expect(clippy::cast_sign_loss, reason = "clamp hält den Wert in 0..=255")]
             for (dst, &x) in q_u8.iter_mut().zip(q.iter()) {
                 *dst = ((x + 1.0) * 127.5).clamp(0.0, 255.0) as u8;
             }

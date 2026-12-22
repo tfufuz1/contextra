@@ -27,6 +27,10 @@
     )
 )]
 pub(crate) mod casting;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "wartet auf den IndexCache-Port (B-152, B-356)")
+)]
 pub(crate) mod codec;
 
 pub mod error;

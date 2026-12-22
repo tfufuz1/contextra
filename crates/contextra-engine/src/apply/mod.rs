@@ -998,8 +998,8 @@ mod freeze_delta_tests {
         let col = CatalogColId(1);
         let gen = GenerationId(0);
         let mut batches = Vec::with_capacity(64);
-        for i in 0u64..64 {
-            let slot = ChunkSlot(i as u32);
+        for i in 0u32..64 {
+            let slot = ChunkSlot(i);
             let rec = ChunkRecord {
                 doc_key: DocKey::try_new(format!("doc-{i}").into_bytes()).unwrap(),
                 chunk_index: 0,
@@ -1012,7 +1012,7 @@ mod freeze_delta_tests {
             };
             let record_bytes = rec.encode().unwrap();
             batches.push(DurableBatch {
-                commit_seq: CommitSeq::from_wire(i + 1),
+                commit_seq: CommitSeq::from_wire(u64::from(i) + 1),
                 applied_bytes: 0,
                 commit_unix_ms: 0,
                 ops: vec![WalOp::PutRecord {

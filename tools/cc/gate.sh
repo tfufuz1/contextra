@@ -112,8 +112,8 @@ mode_ci() {
 }
 
 mode_loom() {
-    run_step loom-erasure env RUSTFLAGS="--cfg loom" cargo test -p contextra-testkit \
-        --locked --release --test loom_erasure -q || return 1
+    run_step loom-engine env RUSTFLAGS="--cfg contextra_engine_loom" cargo test -p contextra-engine \
+        --locked --release --test loom_cutover_snapshot --test loom_vis_table -q || return 1
     run_step loom-gate env RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store \
         --locked --release --test loom_gate -q || return 1
     run_step loom-txn env RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store \

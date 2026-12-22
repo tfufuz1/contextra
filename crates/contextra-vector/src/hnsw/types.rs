@@ -332,7 +332,7 @@ impl HnswIndex {
                     validation_error: self.inner.cold.validation_error.clone(),
                     quantizer: RwLock::new(src_quantizer.clone()),
                     #[cfg(test)]
-                    sq8_bias: RwLock::new(self.inner.cold.sq8_bias.read().clone()),
+                    sq8_bias: RwLock::new(*self.inner.cold.sq8_bias.read()),
                     mmap_index: RwLock::new(None),
                     #[cfg(test)]
                     durability: crate::persistence::durable::DurabilityState::new(),

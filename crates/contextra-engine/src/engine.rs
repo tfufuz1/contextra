@@ -802,8 +802,50 @@ mod pending_worker_tests {
 #[allow(clippy::unwrap_used)]
 mod clean_open_tests {
     use super::*;
-    use crate::collection::{SearchQuery, WriteChunk, WriteDocument};
+    use crate::collection::SearchQuery;
+    use crate::commit::{DocumentWrite, ExpectedVersion, IngestChunk};
+    use contextra_store::record::{ManifestSource, MetadataScalar, RecordFlags};
     use contextra_types::{DocKey, FilterExpr};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    fn doc_key(doc: &str) -> DocKey {
+        DocKey::try_new(doc.as_bytes().to_vec()).unwrap()
+    }
+
+    /// Dokument mit genau einem Chunk ohne Vektor (Collection-Dimension 0).
+    fn text_doc(col: &str, doc: &str, text: &str, tag: Option<&str>) -> DocumentWrite {
+        let metadata = tag.map_or_else(BTreeMap::new, |t| {
+            BTreeMap::from([("tag".to_string(), MetadataScalar::Str(t.to_string()))])
+        });
+        DocumentWrite {
+            collection: CollectionName::try_new(col).unwrap(),
+            doc_key: doc_key(doc),
+            chunks: vec![IngestChunk {
+                chunk_index: 0,
+                section_id: "sec-0".to_string(),
+                text: text.to_string(),
+                vector: None,
+                metadata,
+                flags: RecordFlags::new(false, 0),
+            }],
+            source: ManifestSource {
+                uri: format!("mem://{doc}"),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: BTreeSet::new(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: Vec::new(),
+            ingested_at_ms: 0,
+        }
+    }
+
+    fn tag_eq(value: &str) -> FilterExpr {
+        FilterExpr::Eq {
+            field: "tag".to_string(),
+            value: serde_json::json!(value),
+        }
+    }
 
     #[tokio::test]
     async fn security_index_rebuilding_fails_closed() {
@@ -817,9 +859,9 @@ mod clean_open_tests {
             .await
             .unwrap();
 
-        let mut doc = WriteDocument::new(DocKey::try_new(b"doc-1".to_vec()).unwrap());
-        doc.chunks.push(WriteChunk::new("sicherer inhalt"));
-        col.upsert(doc, None).await.unwrap();
+        col.upsert(text_doc("f01", "doc-1", "sicherer inhalt", None))
+            .await
+            .unwrap();
 
         let view = engine.applier.view(tenant, col.col_id()).unwrap();
         view.set_security_index_ready(false);
@@ -853,24 +895,25 @@ mod clean_open_tests {
             .await
             .unwrap();
 
-        let mut live = WriteDocument::new(DocKey::try_new(b"live-doc".to_vec()).unwrap());
-        let mut live_chunk = WriteChunk::new("sichtbarer eintrag");
-        live_chunk
-            .metadata
-            .insert("tag".to_string(), serde_json::json!("aktiv"));
-        live.chunks.push(live_chunk);
-        col.upsert(live, None).await.unwrap();
-
-        let mut del = WriteDocument::new(DocKey::try_new(b"del-doc".to_vec()).unwrap());
-        let mut del_chunk = WriteChunk::new("geloeschter eintrag");
-        del_chunk
-            .metadata
-            .insert("tag".to_string(), serde_json::json!("geloescht"));
-        del.chunks.push(del_chunk);
-        col.upsert(del, None).await.unwrap();
+        col.upsert(text_doc(
+            "f01b",
+            "live-doc",
+            "sichtbarer eintrag",
+            Some("aktiv"),
+        ))
+        .await
+        .unwrap();
+        col.upsert(text_doc(
+            "f01b",
+            "del-doc",
+            "geloeschter eintrag",
+            Some("geloescht"),
+        ))
+        .await
+        .unwrap();
 
         // Logisch löschen (`Retired`).
-        col.delete(&DocKey::try_new(b"del-doc".to_vec()).unwrap())
+        col.delete(&doc_key("del-doc"), ExpectedVersion::Any)
             .await
             .unwrap();
 
@@ -899,14 +942,8 @@ mod clean_open_tests {
                 engine.applier.applied_seq(),
                 view.next_slot.load(Ordering::Acquire),
             );
-            let live_match = st.metadata.eval(
-                &FilterExpr::Eq("tag".to_string(), serde_json::json!("aktiv")),
-                &all,
-            );
-            let del_match = st.metadata.eval(
-                &FilterExpr::Eq("tag".to_string(), serde_json::json!("geloescht")),
-                &all,
-            );
+            let live_match = st.metadata.eval(&tag_eq("aktiv"), &all);
+            let del_match = st.metadata.eval(&tag_eq("geloescht"), &all);
             (live_match.len(), del_match.len(), st.manifests.len())
         };
         assert_eq!(

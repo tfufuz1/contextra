@@ -1193,7 +1193,7 @@ async fn ap1_contextra_get_filtert_reservierte_ctx_metadaten() {
     let meta_obj = res["metadata"].as_object().expect("metadata object");
     let leaked: Vec<&String> = meta_obj
         .keys()
-        .filter(|k| k.starts_with(contextra_types::RESERVED_METADATA_PREFIX))
+        .filter(|k| k.starts_with(contextra_types::metadata::RESERVED_METADATA_PREFIX))
         .collect();
     assert!(
         leaked.is_empty(),

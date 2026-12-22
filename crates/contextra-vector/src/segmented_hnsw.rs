@@ -214,10 +214,6 @@ impl ImmutableHnswSegment {
 }
 
 /// Unveränderliche Gesamtsicht für Leser (`B-359`): höchstens [`MAX_SEGMENTS`] Segmente + Tail.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
-)]
 pub struct VectorViewSnapshot {
     pub(crate) segments: Vec<Arc<ImmutableHnswSegment>>,
     pub(crate) flat_tail: FlatIndex,

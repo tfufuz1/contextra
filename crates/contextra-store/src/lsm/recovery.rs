@@ -836,8 +836,7 @@ impl LsmStorage {
 
             let replay_chunk_max_bytes = usize::try_from(replay_flush_threshold / 2)
                 .unwrap_or(usize::MAX)
-                .min(crate::wal::mfw5::REPLAY_BATCH_MAX_BYTES)
-                .max(1);
+                .clamp(1, crate::wal::mfw5::REPLAY_BATCH_MAX_BYTES);
             let mut replay_chunk = Vec::with_capacity(crate::wal::mfw5::REPLAY_BATCH_FRAMES);
             while reader.next_batch_chunk_bounded(
                 crate::wal::mfw5::REPLAY_BATCH_FRAMES,

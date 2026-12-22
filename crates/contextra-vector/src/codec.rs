@@ -171,11 +171,7 @@ impl<'a> Cursor<'a> {
 }
 
 /// Prüft Gesamtlänge, Magic, Version und `BLAKE3`-Trailer; liefert den Payload-Slice.
-fn verify_frame<'a>(
-    bytes: &'a [u8],
-    expected_magic: [u8; 4],
-    section: Section,
-) -> Result<&'a [u8]> {
+fn verify_frame(bytes: &[u8], expected_magic: [u8; 4], section: Section) -> Result<&[u8]> {
     if bytes.len() > MAX_CODEC_BYTES {
         return Err(corrupt(section, 0, CorruptKind::OutOfBounds));
     }
@@ -210,7 +206,7 @@ fn verify_frame<'a>(
     }
     let ver_bytes: [u8; 4] = body
         .get(4..8)
-        .and_then(|s| s.try_into().ok())
+        .and_then(|s| s.first_chunk::<4>().copied())
         .ok_or_else(|| corrupt(Section::Header, 4, CorruptKind::Truncated))?;
     let version = u32::from_le_bytes(ver_bytes);
     if version != CODEC_VERSION {
@@ -274,9 +270,13 @@ impl HnswTopologyCodec {
             hasher.update(&idx.to_le_bytes());
         }
         for layers in &self.node_layers {
-            hasher.update(&(layers.len() as u32).to_le_bytes());
+            hasher.update(
+                &u32::try_from(layers.len())
+                    .unwrap_or(u32::MAX)
+                    .to_le_bytes(),
+            );
             for conns in layers {
-                hasher.update(&(conns.len() as u32).to_le_bytes());
+                hasher.update(&u32::try_from(conns.len()).unwrap_or(u32::MAX).to_le_bytes());
                 for &n in conns {
                     hasher.update(&n.to_le_bytes());
                 }

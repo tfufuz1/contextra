@@ -68,11 +68,11 @@ jobs:
       - name: Run store fault-injection tests
         run: cargo test -p contextra-store --features fault-injection --locked
       # Loom ist laut SPEC §10.1 ein Nightly-Check; nur unter Linux.
-      - name: Run testkit Loom erasure model
+      - name: Run engine Loom models (cutover, vis table)
         if: matrix.os == 'ubuntu-latest'
         env:
-          RUSTFLAGS: --cfg loom
-        run: cargo test -p contextra-testkit --locked --release --test loom_erasure
+          RUSTFLAGS: --cfg contextra_engine_loom
+        run: cargo test -p contextra-engine --locked --release --test loom_cutover_snapshot --test loom_vis_table
 
   erase-cross-platform:
     name: Erasure 3-OS Gate (${{ matrix.os }})
@@ -139,9 +139,13 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
-      - uses: rustsec/audit-check@v2
+      # Vorgebautes Binary: rustsec/audit-check übersetzt cargo-audit selbst ohne --locked und
+      # scheitert dann an der gepinnten Toolchain 1.89.0.
+      - uses: taiki-e/install-action@v2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          tool: cargo-audit
+      - name: cargo audit
+        run: cargo audit
 
   release-feature-boundary:
     name: Release Feature Boundary
