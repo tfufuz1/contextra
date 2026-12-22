@@ -448,7 +448,7 @@ Sämtliche `contextra_sys`- und `MmapIndex`-Bezüge am HEAD `557a91ed5` liegen i
 
 #### Entkopplung `contextra-text` (`0 futures`, `0 async fn`, `0 tokio`)
 
-Am HEAD `557a91ed5` sind bereits **15 von 20 Modulen** in `crates/contextra-text/src/` rein synchron (`analyzer.rs`, `bm25.rs`, `posting_list.rs` mit `PostingBlocks`, `search.rs` mit `search_stoppable`, `tail.rs` mit `TextTail`/`SegmentPostings`, `tokenizer.rs`, `morphology/`, `domain/`, `memory_index.rs`, `wire.rs`, `format8.rs`, `wand::block_max_wand_search_bytes`) `[V][cite: 23]. Sämtliche 69` async fn`(37 in`src/`, 32 in Inline-Tests) und` futures::executor::block_on `(`inverted/scanner.rs:33`) liegen ausschließlich im veralteten` StorageEngine`-Pfad:` inverted/index_struct.rs`,` inverted/scanner.rs`,` erasure.rs`,` stream.rs`,` wand.rs:269 `(`block_max_wand_search`) und den Wrappern in` lib.rs:142-213 [V].
+Am HEAD `557a91ed5` sind bereits **14 von 19 Modulen** (ohne das mit `B-410` entfernte Codec-Modul) in `crates/contextra-text/src/` rein synchron (`analyzer.rs`, `bm25.rs`, `posting_list.rs` mit `PostingBlocks`, `search.rs` mit `search_stoppable`, `tail.rs` mit `TextTail`/`SegmentPostings`, `tokenizer.rs`, `morphology/`, `domain/`, `memory_index.rs`, `wire.rs`, `wand::block_max_wand_search_bytes`) `[V][cite: 23]. Sämtliche 69` async fn`(37 in`src/`, 32 in Inline-Tests) und` futures::executor::block_on `(`inverted/scanner.rs:33`) liegen ausschließlich im veralteten` StorageEngine`-Pfad:` inverted/index_struct.rs`,` inverted/scanner.rs`,` erasure.rs`,` stream.rs`,` wand.rs:269 `(`block_max_wand_search`) und den Wrappern in` lib.rs:142-213 [V].
 
   
 

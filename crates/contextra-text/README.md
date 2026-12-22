@@ -26,7 +26,7 @@ Der Baustein besitzt im autarken Standalone-Betrieb null interne Abhängigkeiten
 - `inspect`: Öffnet Rohsicht auf interne Posting-Listen, Segmentdaten und Schlüsselinspektion.
 - `bm25f`: Feldgewichtete BM25-Berechnung ([`BM25F`]).
 - `domain-vocabs` (Default): Fachvokabulare `legal_de` und `medical_de`.
-- `types-compat` (Default): Port-Welt (`InvertedIndex`, `Bm25Scorer`, `TextTail`, `format8`) mit `contextra-ports` und `roaring`. `contextra-types` ist immer eingebunden (`DocId`, B-25).
+- `types-compat` (Default): Port-Welt (`InvertedIndex`, `Bm25Scorer`, `TextTail`) mit `contextra-ports` und `roaring`. `contextra-types` ist immer eingebunden (`DocId`, B-25).
 
 ## Neuaufbau und Plattenformat
 

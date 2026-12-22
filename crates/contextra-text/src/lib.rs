@@ -50,8 +50,6 @@ pub mod domain;
 #[cfg(feature = "types-compat")]
 pub mod erasure;
 #[cfg(feature = "types-compat")]
-pub mod format8;
-#[cfg(feature = "types-compat")]
 pub mod inverted;
 #[cfg(feature = "types-compat")]
 mod kern;

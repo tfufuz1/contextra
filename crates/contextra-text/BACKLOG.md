@@ -12,7 +12,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-405` | P2 | Textindex auf synchrone Ports (`IndexCache` + `KvRead`, `Single-Truth-8R` Phase 3 `C5.4`, `D-211`) umstellen und blockweise lesen (`Micro` ohne Postings im RAM); `futures = "0.3"` (`futures::executor::block_on` in `inverted/scanner.rs:33`) und alle 69 `async fn` (37 in Produktionscode: `inverted/index_struct.rs` 20, `lib.rs` 11, `stream.rs` 3, `erasure.rs` 2, `wand.rs` 1; 32 in Tests) durch Entfernung von `StorageEngine` auflösen. Synchroner, blockweiser Kern auf geliehenen `PL\x02\x00`-Bytes steht bereits (`PostingBlocks`, `block_max_wand_search_bytes`). Vorarbeit erledigt: reine Rechenteile liegen synchron in `src/kern.rs`; die `async`-Liste steht unten unter „Wissen für Änderungen“. | `B-152`, `B-153`, `B-536` | `D-207`, `D-211` | Soll |
 | `B-408` | P4 | `src/inverted/tests/search_tests.rs`: Zeile `links: Vec::new(),` entfernen, im selben Commit wie das Feld `ContextChunk::links` in `contextra-types` (sonst übersetzt eine Seite nicht). | `B-102` | `D-179` | Statisch geprüft |
-| `B-410` | P4 | `src/format8.rs` (321 Zeilen, `pub mod`) entfernen: kein Aufrufer, kein Plan verdrahtet es, die Umschaltung aus `D-175` ist mit `D-211` entfallen. `README.md` Zeile 29 und die Modulliste in `docs/SPEC-IMPL-DR2.md` mitziehen. | — | `D-211` | Statisch geprüft |
 
 ## Spezifikationen
 
