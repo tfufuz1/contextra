@@ -8,9 +8,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Offen
 
-| ID | Prio | Aufgabe | Evidenz |
-| --- | --- | --- | --- |
-| `B-1105` | P1 | Großer Lauf (50k/100k, `n=5`, ohne `iso.sh`-Drosselung, ohne Swap) für Suche, Recall, Kaltstart, `memory.current` und Absturztest; `sqlite-vec` fehlt weiter. | Ungeprüft |
+| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+| --- | --- | --- | --- | --- | --- |
+| `B-1105` | P1 | Großer Lauf (50k/100k, `n=5`, ohne `iso.sh`-Drosselung, ohne Swap) für Suche, Recall, Kaltstart, `memory.current` und Absturztest; `sqlite-vec` fehlt weiter. | — | `F-07`, `F-15` | Ungeprüft |
 
 ## Wissen für Änderungen
 
