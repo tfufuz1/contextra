@@ -40,12 +40,6 @@ pub struct TenantId(pub u64);
 impl TenantId {
     /// SYSTEM tenant identifier (`0`).
     pub const SYSTEM: Self = Self(0);
-    /// Alter Name des Mandanten `0` aus Single-Tenant-Deployments.
-    #[deprecated(note = "Identisch zu TenantId::SYSTEM — nutze SYSTEM für Klarheit.")]
-    pub const DEFAULT: Self = Self(0);
-    /// Invalid tenant identifier sentinel value (`0`).
-    #[deprecated(note = "Identisch zu TenantId::SYSTEM — nutze SYSTEM für Klarheit.")]
-    pub const INVALID: Self = Self(0);
 
     /// Const-Konstruktor.
     ///

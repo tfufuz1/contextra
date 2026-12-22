@@ -23,11 +23,11 @@ use std::pin::Pin;
 pub use contextra_types::{
     error, ids, model_fingerprint, refs, tenant_scope, types, witness, CatalogColId, ChunkSlot,
     CollectionName, CollectionRef, CommitSeq, ContextChunk, ContextWindow, ContextraError, DocId,
-    DocKey, EntityId, ErasureId, FileId, FsClass, GateId, GenerationId, ModelFingerprint,
-    OperatorRef, QueryRewriteOutput, RequestContext, RerankResult, ResourceBudget, ResourceTracker,
-    Result, RetrievalStrategy, SagaRecord, ScanMethod, ScoredEntry, Seq, StoreId, SubjectRef,
-    TenantId, TenantRef, TenantScopeViolation, TenantScoped, Timestamp, TokenBudget, TxId,
-    WalTailAmbiguousDetail, WorkflowState, MAX_REF_LEN,
+    DocKey, EntityId, ErasureId, FsClass, GenerationId, ModelFingerprint, OperatorRef,
+    QueryRewriteOutput, RequestContext, RerankResult, ResourceBudget, ResourceTracker, Result,
+    RetrievalStrategy, SagaRecord, ScanMethod, ScoredEntry, Seq, SubjectRef, TenantId, TenantRef,
+    TenantScopeViolation, TenantScoped, Timestamp, TokenBudget, TxId, WalTailAmbiguousDetail,
+    WorkflowState, MAX_REF_LEN,
 };
 
 /// Type alias for a pinned, heap-allocated `Future` that is `Send` and dyn-compatible.

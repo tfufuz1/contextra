@@ -272,12 +272,6 @@ impl FsClass {
             Self::Network | Self::Fuse | Self::CloudSync | Self::FatExfat | Self::VirtioFs
         )
     }
-
-    /// Liefert `true` für CoW-Dateisysteme mit explizitem Lösch-Hinweis (§9.3).
-    #[inline]
-    pub const fn is_cow_hint(self) -> bool {
-        matches!(self, Self::CowWithHint)
-    }
 }
 
 /// Details eines mehrdeutigen WAL-Endes bei `WalTailPolicy::Fail` (`D-81`, `D-96`, `R-6`).

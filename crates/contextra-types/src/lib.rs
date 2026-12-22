@@ -99,8 +99,7 @@ pub use erasure::{
 };
 #[allow(deprecated)]
 pub use ids::{
-    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ErasureId, FileId, GateId, GenerationId,
-    Seq, StoreId, Timestamp,
+    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ErasureId, GenerationId, Seq, Timestamp,
 };
 pub use refs::{CollectionRef, DocKey, OperatorRef, SubjectRef, TenantRef, MAX_REF_LEN};
 

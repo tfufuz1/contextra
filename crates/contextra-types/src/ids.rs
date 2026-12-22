@@ -68,15 +68,6 @@ define_ref_newtype!(SubjectRef, "Betroffenen-Referenz (SPEC 7.2, 7.3).");
 define_ref_newtype!(OperatorRef, "Opake Betreiberkennung (SPEC 7.3).");
 define_ref_newtype!(DocKey, "Dokumentenschlüssel (SPEC 7.2).");
 
-/// Eindeutige Dokumentenadresse: Betroffener ist unveränderlicher Teil der Identität (SPEC 7.2, D-70).
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
-pub struct DocRef {
-    /// Optionaler Betroffener (Subject).
-    pub subject: Option<SubjectRef>,
-    /// Eindeutiger Dokumentenschlüssel innerhalb des Clusters.
-    pub key: DocKey,
-}
-
 /// 16-Byte Lösch-Identifikator (SPEC 7.4, TY-09).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ErasureId(pub [u8; 16]);
@@ -117,84 +108,6 @@ impl fmt::Debug for ErasureId {
         write!(
             f,
             "ErasureId({:02x}{:02x}{:02x}{:02x}..)",
-            self.0[0], self.0[1], self.0[2], self.0[3]
-        )
-    }
-}
-
-/// 16-Byte Dateikennung (SPEC F.1).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct FileId(pub [u8; 16]);
-
-impl FileId {
-    /// Erzeugt eine `FileId` aus rohen 16 Bytes.
-    pub const fn new(bytes: [u8; 16]) -> Self {
-        Self(bytes)
-    }
-
-    /// Liefert die 16 Bytes als Slice.
-    pub const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
-    }
-}
-
-impl fmt::Debug for FileId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "FileId({:02x}{:02x}{:02x}{:02x}..)",
-            self.0[0], self.0[1], self.0[2], self.0[3]
-        )
-    }
-}
-
-/// 16-Byte Speicherinstanz-Kennung (SPEC F.1).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct StoreId(pub [u8; 16]);
-
-impl StoreId {
-    /// Erzeugt eine `StoreId` aus rohen 16 Bytes.
-    pub const fn new(bytes: [u8; 16]) -> Self {
-        Self(bytes)
-    }
-
-    /// Liefert die 16 Bytes als Slice.
-    pub const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
-    }
-}
-
-impl fmt::Debug for StoreId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "StoreId({:02x}{:02x}{:02x}{:02x}..)",
-            self.0[0], self.0[1], self.0[2], self.0[3]
-        )
-    }
-}
-
-/// 16-Byte Gate-Kennung für ReadGate-Einträge (SPEC F.9).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct GateId(pub [u8; 16]);
-
-impl GateId {
-    /// Erzeugt eine `GateId` aus rohen 16 Bytes.
-    pub const fn new(bytes: [u8; 16]) -> Self {
-        Self(bytes)
-    }
-
-    /// Liefert die 16 Bytes als Slice.
-    pub const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
-    }
-}
-
-impl fmt::Debug for GateId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "GateId({:02x}{:02x}{:02x}{:02x}..)",
             self.0[0], self.0[1], self.0[2], self.0[3]
         )
     }
