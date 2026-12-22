@@ -54,7 +54,7 @@ Bei Widerspruch gewinnt die niedrigere Zahl:
 
 ## 5. Pflicht-Befehle & Ressourcen-Disziplin (10-GB-RAM-Host)
 
-**Speicherregel:** Cargo immer gezielt je Crate über `tools/cc/iso.sh <kommando>` starten (begrenzt RAM, verhindert parallele OOM-Läufe, nutzt Platte statt tmpfs `/tmp`). Workspace-weite Läufe nur als Abschluss-Gate.
+**Speicherregel:** Cargo immer gezielt je Crate über `tools/cc/iso.sh <kommando>` starten (begrenzt RAM, lässt je nach freiem Speicher bis zu drei Läufe zu, Messungen mit `ISO_ALLEIN=1`, nutzt Platte statt tmpfs `/tmp`). Workspace-weite Läufe nur als Abschluss-Gate.
 
 ```sh
 # Orientierung & Kontext ohne Vollcode-Suche

@@ -35,7 +35,7 @@ Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 Toolchain ist auf Rust `1.89.0` gepinnt (`rust-toolchain.toml`). `--locked` immer mitgeben, wie in der CI.
 Standardaufrufe knapp über `tools/cc/gate.sh fast|lint|test <filter>|arch|ci`, Details in `tools/README.md`.
 
-**Speicher (Entwicklungsrechner: 10 GB RAM):** Cargo immer über `tools/cc/iso.sh <kommando>` starten, je Crate und mit Filter. Das Werkzeug lässt nur einen Lauf zugleich zu, begrenzt den Speicher und legt Testdaten auf die Platte statt ins tmpfs `/tmp`. Workspace-weite Läufe nur als Abschluss-Gate.
+**Speicher (Entwicklungsrechner: 10 GB RAM):** Cargo immer über `tools/cc/iso.sh <kommando>` starten, je Crate und mit Filter. Das Werkzeug lässt je nach freiem Speicher bis zu drei Läufe zugleich zu (Messungen und Zeitschranken: `ISO_ALLEIN=1`), begrenzt den Speicher und legt Testdaten auf die Platte statt ins tmpfs `/tmp`. Workspace-weite Läufe nur als Abschluss-Gate.
 
 ```sh
 cargo fmt --all -- --check
