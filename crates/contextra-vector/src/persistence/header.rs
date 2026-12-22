@@ -70,7 +70,7 @@ impl HnswHeader {
     pub const SIZE: usize = 85;
 
     /// Returns the compiled ChunkSlot width in bytes (8 for 64-bit).
-    pub const fn compiled_doc_id_width() -> u8 {
+    pub(crate) const fn compiled_doc_id_width() -> u8 {
         8
     }
 
