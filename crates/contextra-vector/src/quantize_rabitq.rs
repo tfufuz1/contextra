@@ -27,10 +27,49 @@ use serde::{Deserialize, Serialize};
 
 /// RaBitQ Quantizer with random orthogonal rotation and scalar metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "RaBitQRepr")]
 pub struct RaBitQQuantizer {
     dimension: usize,
     /// Row-major orthogonal rotation matrix R of size dimension x dimension.
     rotation_matrix: Vec<f32>,
+}
+
+/// Ungeprüfte Serialisierungsform; nur [`TryFrom`] macht daraus einen Quantisierer.
+#[derive(Deserialize)]
+struct RaBitQRepr {
+    dimension: usize,
+    rotation_matrix: Vec<f32>,
+}
+
+impl TryFrom<RaBitQRepr> for RaBitQQuantizer {
+    type Error = VectorError;
+
+    fn try_from(repr: RaBitQRepr) -> Result<Self> {
+        let RaBitQRepr {
+            dimension,
+            rotation_matrix,
+        } = repr;
+        if dimension == 0 {
+            return Err(VectorError::InvalidInput(
+                "RaBitQQuantizer dimension must be greater than 0".into(),
+            ));
+        }
+        if dimension.checked_mul(dimension) != Some(rotation_matrix.len()) {
+            return Err(VectorError::InvalidInput(format!(
+                "RaBitQ rotation matrix has {} entries, dimension {dimension} needs its square",
+                rotation_matrix.len()
+            )));
+        }
+        if !rotation_matrix.iter().all(|v| v.is_finite()) {
+            return Err(VectorError::InvalidInput(
+                "RaBitQ rotation matrix contains a non-finite value".into(),
+            ));
+        }
+        Ok(Self {
+            dimension,
+            rotation_matrix,
+        })
+    }
 }
 
 impl RaBitQQuantizer {
@@ -422,6 +461,44 @@ mod tests {
             "RaBitQ Recall@10 must be >= 0.85, got: {recall:.4}"
         );
 
+        Ok(())
+    }
+
+    /// `B-354`: Ein deserialisierter Quantisierer mit `dimension = 0` brach in
+    /// `chunks_exact(0)` mit Panik ab; die Deserialisierung muss ihn abweisen.
+    #[test]
+    fn deserialisierung_weist_dimension_null_ab() {
+        let json = r#"{"dimension":0,"rotation_matrix":[]}"#;
+        if let Ok(quantizer) = serde_json::from_str::<RaBitQQuantizer>(json) {
+            let code = quantizer.quantize(&[]);
+            let distance = quantizer.asymmetric_distance(&[], &[0u8; 8]);
+            panic!("dimension 0 angenommen: {code:?} / {distance:?}");
+        }
+    }
+
+    #[test]
+    fn deserialisierung_prueft_die_matrixlaenge() {
+        for json in [
+            r#"{"dimension":2,"rotation_matrix":[1.0,0.0,0.0]}"#,
+            r#"{"dimension":2,"rotation_matrix":[1.0,0.0,0.0,1.0,0.0]}"#,
+            r#"{"dimension":2,"rotation_matrix":[1e39,0.0,0.0,1.0]}"#,
+            r#"{"dimension":18446744073709551615,"rotation_matrix":[]}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<RaBitQQuantizer>(json).is_err(),
+                "angenommen: {json}"
+            );
+        }
+    }
+
+    #[test]
+    fn deserialisierung_nimmt_den_eigenen_roundtrip_an() -> Result<()> {
+        let quantizer = RaBitQQuantizer::try_train(&[vec![1.0; 8]], 8)?;
+        let json = serde_json::to_string(&quantizer)
+            .map_err(|e| VectorError::InvalidInput(e.to_string()))?;
+        let back: RaBitQQuantizer =
+            serde_json::from_str(&json).map_err(|e| VectorError::InvalidInput(e.to_string()))?;
+        assert_eq!(back.rotation_matrix, quantizer.rotation_matrix);
         Ok(())
     }
 
