@@ -1120,6 +1120,12 @@ pub struct SyncAusnahme {
 /// Offene Ausnahmen, Stand 2026-12-09.
 pub const SYNC_AUSNAHMEN: &[SyncAusnahme] = &[
     SyncAusnahme {
+        pfad: "crates/contextra-crypto/src/subject_keys.rs",
+        max: 1,
+        grund: "Aufruf über den Port VfsFile, nicht über std::fs; Schreibfolge nach D-215/D-221",
+        seit: "2026-12-23",
+    },
+    SyncAusnahme {
         pfad: "crates/contextra-testkit/src/contract/conformance.rs",
         max: 2,
         grund: "Konformanzsuite prüft VfsFile-Verhalten; Ablösung mit store V0",
