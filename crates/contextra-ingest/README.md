@@ -8,12 +8,10 @@ Ring 2. Aus Dateibytes werden deterministisch Abschnitte: Format erkennen, Text 
 
 | Feature | Formate |
 | --- | --- |
-| `fmt-text` (Default) | TXT, Markdown, reStructuredText, AsciiDoc, LaTeX, RTF |
-| `fmt-docx` | DOCX |
-| `fmt-pdf` | PDF |
-| `fmt-email` | EML, MBOX |
+| immer | TXT, Markdown, reStructuredText, AsciiDoc |
+| `ingest-office` (Default) | PDF, DOCX, EML, MBOX, RTF, LaTeX |
 
-`all-formats` schaltet alle vier ein. Andere Formate werden erkannt (`detect`), aber mit `UnsupportedFormat` abgewiesen.
+`fmt-docx`, `fmt-pdf` und `fmt-email` lassen sich einzeln wählen; `ingest-office` enthält alle drei und RTF sowie LaTeX. Andere Formate werden erkannt (`detect`), aber mit `UnsupportedFormat` abgewiesen.
 
 ## Stand
 

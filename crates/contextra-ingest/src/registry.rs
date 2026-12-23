@@ -44,12 +44,10 @@ impl ExtractorRegistry {
         }
     }
 
-    /// Registriert Standard-Extraktoren gemäß den aktivierten Feature-Flags (`fmt-*`).
+    /// Registriert die Standard-Extraktoren: Text immer, die übrigen je nach Feature.
     pub fn with_defaults() -> Self {
-        #[allow(unused_mut)]
         let mut registry = Self::new_empty();
 
-        #[cfg(feature = "fmt-text")]
         registry.register(Box::new(crate::formats::text::TextExtractor::new()));
 
         #[cfg(feature = "fmt-docx")]
@@ -76,10 +74,7 @@ impl ExtractorRegistry {
                 .get(&format)
                 .ok_or_else(|| IngestError::UnsupportedFormat {
                     format: Some(format),
-                    reason: format!(
-                        "Feature fmt-{} not enabled or no extractor registered",
-                        format.name()
-                    ),
+                    reason: missing_extractor(format),
                 })?;
 
         let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -97,6 +92,19 @@ impl ExtractorRegistry {
             Ok(result) => result,
             Err(_) => Err(IngestError::ParserPanic { format }),
         }
+    }
+}
+
+/// Unterscheidet ein abgewähltes Feature von einem nie unterstützten Format.
+fn missing_extractor(format: FormatId) -> String {
+    match format {
+        FormatId::Pdf
+        | FormatId::Docx
+        | FormatId::Rtf
+        | FormatId::Tex
+        | FormatId::Eml
+        | FormatId::Mbox => format!("{} braucht das Feature ingest-office", format.name()),
+        _ => format!("für {} ist kein Extraktor registriert", format.name()),
     }
 }
 

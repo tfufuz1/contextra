@@ -16,11 +16,14 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Größtes Rohdokument vor der Zerlegung (SPEC, `D-201`).
+pub const MAX_INGEST_DOC_BYTES: u64 = 10 * 1024 * 1024;
+
 /// Konfigurierbare Obergrenzen für Ingestion-Vorgänge (Zip-Bomb-Schutz, Speicher- und Komplexitätsgrenzen).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct IngestLimits {
-    /// Maximale Quelldateigröße in Bytes (Standard: 16 MiB)
+    /// Maximale Quelldateigröße in Bytes (Standard: [`MAX_INGEST_DOC_BYTES`])
     pub max_document_bytes: u64,
     /// Maximale unkomprimierte Gesamtgröße aus Archiven in Bytes (Standard: 128 MiB)
     pub max_decompressed_bytes: u64,
@@ -40,14 +43,12 @@ pub struct IngestLimits {
     pub max_pages: u32,
     /// Maximale Anzahl extrahierter Tabellenzellen (Standard: 5_000_000)
     pub max_table_cells: u64,
-    /// Maximale Pfadlänge von Einträgen in Archiven (Standard: 1024 Zeichen)
-    pub max_path_len: usize,
 }
 
 impl Default for IngestLimits {
     fn default() -> Self {
         Self {
-            max_document_bytes: 16 * 1024 * 1024,
+            max_document_bytes: MAX_INGEST_DOC_BYTES,
             max_decompressed_bytes: 128 * 1024 * 1024,
             max_compression_ratio: 100,
             max_archive_entries: 10_000,
@@ -57,7 +58,6 @@ impl Default for IngestLimits {
             max_text_bytes: 64 * 1024 * 1024,
             max_pages: 5_000,
             max_table_cells: 5_000_000,
-            max_path_len: 1024,
         }
     }
 }

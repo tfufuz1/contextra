@@ -10,26 +10,18 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-601` | P2 | PDF-, DOCX-, RTF-, LaTeX- und E-Mail-Extraktoren hinter optionalem Cargo-Feature `ingest-office` entkoppeln (im CLI standardmäßig an, für schlanke Edge-/Robotik-Builds per `--no-default-features` abwählbar). | — | `D-195`, `D-200` | Soll |
-| `B-602` | P2 | Chunker-Größenbegrenzung je Profil (`MAX_RECORD_BYTES`: `256 KiB` Micro, `1 MiB` Edge, `4 MiB` Standard/Regulated) erzwingen, sodass 10-MiB-Rohdokumente (`MAX_INGEST_DOC_BYTES`) verlustfrei in WAL-konforme Chunks zerlegt werden (`D-201`). | `B-100` | `D-201` | Soll |
-| `B-603` | P2 | `sections()` hält Codeblöcke und Tabellen nicht ungetrennt (SPEC §6.2), trennt E-Mails einer MBOX nicht und übernimmt von `Message` nur den Betreff (Absender, Empfänger, Datum fehlen im Text). Erweiterungsabhängige Formate RTF, LaTeX, RST, AsciiDoc, EML, MBOX im Produkt nachweisen. | — | SPEC §6.2 | Statisch geprüft |
-| `B-604` | P2 | PDF-Restrisiko: `lopdf` legt die Objekte eines Objektstroms vor jeder eigenen Prüfung an; viele Einträge auf denselben Offset vervielfachen den Speicher innerhalb der 16-MiB-Grenze. Vollständige Abhilfe nur durch getrennten Prozess. | — | — | Ungeprüft |
-| `B-605` | P3 | Nur von Tests oder Fuzz genutzt: `validate_zip_archive`, `FormatId::extensions`, `detect_reader`, `SafeArchive::list_entries`, `parse_xml`/`XmlElement` (mit `collect_text`). Je Eintrag entfernen samt Tests und Fuzz-Ziel. Ungenutzte Dev-Abhängigkeit `tempfile` entfernen (ändert `Cargo.lock`). | — | — | Statisch geprüft |
-
-## Spezifikationen
-
-### `B-601` & `B-602`: Feature-Schnitt & Profil-Chunk-Limits
-
-- **Zieldateien:** `Cargo.toml`, `src/lib.rs`, `src/chunker.rs`, `src/limits.rs`.
-- **Umsetzung:**
-  1. `ingest-office` als Feature in `crates/contextra-ingest/Cargo.toml` definieren (`zip`, `quick-xml`, `lopdf`, `mail-parser` optional); `--no-default-features` kompiliert nur Text/Markdown/Beobachtungs-Validierung ohne Office-Parser.
-  2. `ChunkLimits::for_profile(profile)` begrenzt jeden erzeugten Chunk hart auf `<= MAX_RECORD_BYTES` des Zielprofils; Überschreitung eines Rohdokuments über `MAX_INGEST_DOC_BYTES = 10 MiB` wird fail-closed mit `ContextraError::InvalidInput` abgelehnt.
-- **Tests:** Build-Gate `cargo check -p contextra-ingest --no-default-features --locked`; Chunker-Test mit 9-MiB-Dokument im `Micro`-Profil liefert ausschließlich Chunks `<= 256 KiB`.
+| `B-605` | P3 | Ungenutzte Dev-Abhängigkeit `tempfile` entfernen (ändert `Cargo.lock`, deshalb Koordinator). | Koordinator | — | Verifiziert (`rg`) |
+| `B-606` | P3 | Harte Speichergrenze für PDF im getrennten Prozess: `lopdf` umgeht den Ladefilter, wenn `/Length` in einen Objektstrom verweist. | Bedarf für PDF aus fremder Quelle | `D-220` | Statisch geprüft |
+| `B-608` | P2 | `formats/pdf`: `lopdf` verwirft still Objektstrom-Einträge mit Offset außerhalb des Stroms oder unlesbarem Objekt; `get_page_content_with_limit` überspringt nicht auflösbare `/Contents`-Verweise. Text fehlt dann ohne Warnung. | — | — | Statisch geprüft (`lopdf` 0.48 `object_stream.rs`, `document.rs:page_content`) |
 
 ## Wissen für Änderungen
 
 - Deterministisch: gleiche Bytes ergeben gleiche Chunks. Änderungen am Chunker ändern die Textindizes bestehender Daten.
 - Eingaben sind nicht vertrauenswürdig, jede Grenze braucht einen Test (`tests/angriffe.rs`, nur mit `--all-features`, unter `ISO_MEM=1G`).
 - Grenzen greifen vor der Allokation und sind Fehler, keine Warnungen. PDF: je Seite 8 MiB Inhalt und Font-Strom, Objektströme zusammen 16 MiB, alles zusammen `max_decompressed_bytes`. ZIP: Kompressionsverhältnis erst ab 6 MiB je Eintrag.
-- Der Objektstrom-Filter in `formats/pdf` setzt voraus, dass `lopdf` ohne Feature `rayon` gebaut wird.
+- Der Objektstrom-Filter in `formats/pdf` setzt voraus, dass `lopdf` ohne Feature `rayon` gebaut wird. Er liest das Verzeichnis wie `lopdf` 0.48 (`object_stream.rs`); bei einem Versionswechsel gegenlesen.
+- Jeder Abschnitt hat höchstens `MAX_CHARS` Zeichen und passt damit auch in den kleinsten Datensatz (`MAX_RECORD_BYTES_MICRO`, Compile-Time-Prüfung in `sections.rs`). Rohdokumente enden bei `MAX_INGEST_DOC_BYTES`.
 - `lopdf` speichert `ObjStm`-Objekte nicht: Testdateien dafür in den fertigen Bytes umbenennen.
+- `lopdf` erkennt in `get_toc` keine Zyklen (`/Next`, doppelte `/Kids`): `outline_fault` prüft vorher; bei einem Versionswechsel die verfolgten Schlüssel gegenlesen.
+- Unlesbare Objektströme sind `Corrupt`, weil `lopdf` sie sonst still übergeht.
+- UAX 29 trennt vor Kleinbuchstaben nicht; Tests zur Satzteilung brauchen Großbuchstaben.

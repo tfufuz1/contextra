@@ -16,8 +16,7 @@
 
 use crate::error::{IngestError, LimitKind};
 use crate::extractor::ResourceBudget;
-use crate::limits::IngestLimits;
-use std::io::{Cursor, Read, Seek};
+use std::io::Cursor;
 use zip::ZipArchive;
 
 /// Kleinere Einträge dürfen stärker komprimiert sein: Gleichförmiges XML erreicht das
@@ -151,21 +150,6 @@ impl<'a> SafeArchive<'a> {
         }
         false
     }
-
-    /// Lists all file paths present in the archive.
-    pub fn list_entries(&mut self) -> Vec<String> {
-        let mut entries = Vec::new();
-        for idx in 0..self.archive.len() {
-            if let Ok(Ok(name)) = self
-                .archive
-                .by_index(idx)
-                .map(|f| f.name().map(|n| n.into_owned()))
-            {
-                entries.push(name);
-            }
-        }
-        entries
-    }
 }
 
 /// `zip` bricht ab, sobald ein Eintrag mehr liefert, als sein Kopf angibt. Das ist eine
@@ -183,160 +167,5 @@ fn read_error(error: &std::io::Error, declared: u64) -> IngestError {
             format: None,
             detail: format!("Fehler beim Dekomprimieren: {error}"),
         }
-    }
-}
-
-/// Validiert einen Pfadnamen im Archiv gegen Zip-Slip und Pfadlängenbeschränkungen.
-pub fn validate_archive_entry_path(path: &str, max_len: usize) -> Result<(), IngestError> {
-    if path.len() > max_len {
-        return Err(IngestError::LimitExceeded {
-            kind: LimitKind::PathLength,
-            limit: max_len as u64,
-            observed: path.len() as u64,
-        });
-    }
-
-    // Zip-Slip Schutz: keine relative Pfadnavigation (`..`), keine absoluten Pfade (`/`, `\`, Laufwerksbuchstaben)
-    if path.contains("..") {
-        return Err(IngestError::Corrupt {
-            format: None,
-            detail: format!("Zip-Slip-Angriff erkannt (Pfad enthält '..'): {path}"),
-        });
-    }
-
-    if path.starts_with('/') || path.starts_with('\\') {
-        return Err(IngestError::Corrupt {
-            format: None,
-            detail: format!("Zip-Slip-Angriff erkannt (absoluter Pfad): {path}"),
-        });
-    }
-
-    // Windows Laufwerksbuchstabe (z. B. "C:")
-    if path.as_bytes().get(1) == Some(&b':') {
-        return Err(IngestError::Corrupt {
-            format: None,
-            detail: format!("Zip-Slip-Angriff erkannt (Laufwerkspfad): {path}"),
-        });
-    }
-
-    Ok(())
-}
-
-/// Validiert ein Zip-Archiv vor der Verarbeitung gegen `IngestLimits`.
-///
-/// Prüft Eintragsanzahl, kumulierte unkomprimierte Bytes, Kompressionsverhältnis,
-/// Zip-Slip-Pfade und Pfadlängen, um Zip-Bomben und DoS-Angriffe frühzeitig abzulehnen.
-pub fn validate_zip_archive<R: Read + Seek>(
-    reader: R,
-    limits: &IngestLimits,
-) -> Result<(), IngestError> {
-    let mut archive = ZipArchive::new(reader).map_err(|e| IngestError::Corrupt {
-        format: None,
-        detail: format!("Ungültiges Zip-Archiv: {e}"),
-    })?;
-
-    let num_entries = u32::try_from(archive.len()).unwrap_or(u32::MAX);
-    if num_entries > limits.max_archive_entries {
-        return Err(IngestError::LimitExceeded {
-            kind: LimitKind::ArchiveEntries,
-            limit: u64::from(limits.max_archive_entries),
-            observed: u64::from(num_entries),
-        });
-    }
-
-    let mut total_uncompressed: u64 = 0;
-    let mut total_compressed: u64 = 0;
-
-    for i in 0..archive.len() {
-        let file = archive.by_index(i).map_err(|e| IngestError::Corrupt {
-            format: None,
-            detail: format!("Zip-Eintrag {i} nicht lesbar: {e}"),
-        })?;
-
-        // Pfadvalidierung (Zip-Slip & Pfadlänge)
-        let name = file.name().map_err(|e| IngestError::Corrupt {
-            format: None,
-            detail: format!("Zip-Eintrag {i}: Name nicht dekodierbar: {e}"),
-        })?;
-        validate_archive_entry_path(&name, limits.max_path_len)?;
-
-        total_uncompressed = total_uncompressed.saturating_add(file.size());
-        total_compressed = total_compressed.saturating_add(file.compressed_size());
-
-        if total_uncompressed > limits.max_decompressed_bytes {
-            return Err(IngestError::LimitExceeded {
-                kind: LimitKind::DecompressedBytes,
-                limit: limits.max_decompressed_bytes,
-                observed: total_uncompressed,
-            });
-        }
-    }
-
-    if total_uncompressed > 0 {
-        let compressed_denom = total_compressed.max(1);
-        let ratio = total_uncompressed / compressed_denom;
-        if ratio > u64::from(limits.max_compression_ratio) {
-            return Err(IngestError::LimitExceeded {
-                kind: LimitKind::CompressionRatio,
-                limit: u64::from(limits.max_compression_ratio),
-                observed: ratio,
-            });
-        }
-    }
-
-    Ok(())
-}
-
-#[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::field_reassign_with_default
-)]
-mod tests {
-    use super::*;
-    use zip::write::SimpleFileOptions;
-    use zip::ZipWriter;
-
-    #[test]
-    fn test_validate_zip_archive_ok() {
-        let mut buf = Vec::new();
-        {
-            let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-            let options = SimpleFileOptions::default();
-            writer.start_file("test.txt", options).unwrap();
-            std::io::Write::write_all(&mut writer, b"hello world").unwrap();
-            writer.finish().unwrap();
-        }
-
-        let limits = IngestLimits::default();
-        assert!(validate_zip_archive(Cursor::new(&buf), &limits).is_ok());
-    }
-
-    #[test]
-    fn test_validate_zip_archive_exceeds_entries() {
-        let mut buf = Vec::new();
-        {
-            let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-            let options = SimpleFileOptions::default();
-            for i in 0..5 {
-                writer.start_file(format!("file_{i}.txt"), options).unwrap();
-                std::io::Write::write_all(&mut writer, b"x").unwrap();
-            }
-            writer.finish().unwrap();
-        }
-
-        let mut limits = IngestLimits::default();
-        limits.max_archive_entries = 3;
-        let err = validate_zip_archive(Cursor::new(&buf), &limits).unwrap_err();
-        assert!(matches!(
-            err,
-            IngestError::LimitExceeded {
-                kind: LimitKind::ArchiveEntries,
-                ..
-            }
-        ));
     }
 }

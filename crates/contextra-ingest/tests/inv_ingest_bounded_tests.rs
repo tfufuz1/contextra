@@ -1,50 +1,10 @@
 //! Invarianten-Test: `INV-INGEST-BOUNDED-1`
 //!
-//! Stellt sicher, dass Formaterkennung unabhängig von Eingabegröße und Streaming-Quelle
-//! strikt niemals mehr als `MAX_DETECT_BYTES` (64 KiB) einliest oder analysiert.
+//! Stellt sicher, dass Formaterkennung unabhängig von der Eingabegröße
+//! strikt niemals mehr als `MAX_DETECT_BYTES` (64 KiB) analysiert.
 
-use contextra_ingest::detect::{detect, detect_reader, DetectHints, MAX_DETECT_BYTES};
+use contextra_ingest::detect::{detect, DetectHints};
 use proptest::prelude::*;
-use std::io::Read;
-
-struct InfiniteByteReader {
-    byte: u8,
-    bytes_read: usize,
-}
-
-impl InfiniteByteReader {
-    fn new(byte: u8) -> Self {
-        Self {
-            byte,
-            bytes_read: 0,
-        }
-    }
-}
-
-impl Read for InfiniteByteReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        for b in buf.iter_mut() {
-            *b = self.byte;
-        }
-        self.bytes_read += buf.len();
-        Ok(buf.len())
-    }
-}
-
-// ANCHOR[contextra-ingest:TST-0451]
-#[test]
-fn test_inv_ingest_bounded_stream_never_reads_more_than_64k() {
-    let mut reader = InfiniteByteReader::new(b'A');
-    let hints = DetectHints {
-        filename: Some("large.txt"),
-        mime: None,
-    };
-
-    let res = detect_reader(&mut reader, &hints);
-    assert!(res.is_ok());
-    assert!(reader.bytes_read <= MAX_DETECT_BYTES);
-    assert_eq!(reader.bytes_read, MAX_DETECT_BYTES);
-}
 
 // ANCHOR[contextra-ingest:TST-0452]
 #[test]
@@ -66,9 +26,5 @@ proptest! {
             mime: None,
         };
         let _ = detect(&data, &hints);
-
-        let mut reader = std::io::Cursor::new(&data);
-        let _ = detect_reader(&mut reader, &hints);
-        prop_assert!(reader.position() <= u64::try_from(MAX_DETECT_BYTES).unwrap_or(u64::MAX));
     }
 }

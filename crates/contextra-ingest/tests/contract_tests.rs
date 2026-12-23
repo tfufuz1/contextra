@@ -112,8 +112,8 @@ fn test_contract_1_format_id_consistency() {
     for fmt in formats {
         let name = fmt.name();
         assert!(!name.is_empty());
-        let ext = fmt.extensions()[0];
-        assert_eq!(FormatId::from_extension(ext), Some(fmt));
+        // Bei diesen Formaten ist der Name zugleich eine Dateiendung.
+        assert_eq!(FormatId::from_extension(name), Some(fmt));
     }
 }
 

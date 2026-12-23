@@ -16,21 +16,10 @@ use contextra_ingest::format::FormatId;
 use contextra_ingest::formats::docx::DocxExtractor;
 use contextra_ingest::limits::{ExtractPolicy, IngestLimits};
 use contextra_ingest::registry::ExtractorRegistry;
-use contextra_ingest::safe::xml::parse_xml;
 use docx_support::build_test_docx;
 
 const ROH: &str = "A &amp; B &lt;C&gt; &quot;D&quot; &apos;E&apos; &#228;&#xDF;";
 const ERWARTET: &str = "A & B <C> \"D\" 'E' äß";
-
-#[test]
-fn parse_xml_behaelt_entitaeten_in_text_und_attributen() {
-    let limits = IngestLimits::default();
-    let budget = ResourceBudget::new(limits);
-    let xml = format!("<a k=\"{ROH}\">{ROH}<b/>&amp;</a>");
-    let root = parse_xml(xml.as_bytes(), &budget).unwrap();
-    assert_eq!(root.collect_text(), format!("{ERWARTET}&"));
-    assert_eq!(root.attr("k"), Some(ERWARTET));
-}
 
 #[test]
 fn docx_behaelt_entitaeten_in_absatz_fussnote_kommentar_und_titel() {

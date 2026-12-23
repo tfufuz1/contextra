@@ -14,7 +14,6 @@
 // INVARIANTEN: Zero-Panic, bedingte Kompilation je Format-Feature.
 // STAND: TS:2026-10-31T00:00:00Z
 
-#[cfg(feature = "fmt-text")]
 pub mod text;
 
 #[cfg(feature = "fmt-docx")]

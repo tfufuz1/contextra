@@ -41,8 +41,8 @@ pub enum LimitKind {
     Pages,
     /// Maximale Anzahl von Tabellenzellen
     TableCells,
-    /// Maximale Pfadlänge von Einträgen im Archiv
-    PathLength,
+    /// Maximale Anzahl von Einträgen aller PDF-Objektströme
+    ObjectStreamEntries,
 }
 
 /// Einheitlicher Fehler-Enum für alle Ingestion-Vorgänge.
@@ -86,7 +86,7 @@ mod tests {
     fn test_ingest_error_display() {
         let limit_err = IngestError::LimitExceeded {
             kind: LimitKind::DocumentBytes,
-            limit: 16 * 1024 * 1024,
+            limit: 10 * 1024 * 1024,
             observed: 20 * 1024 * 1024,
         };
         assert!(limit_err

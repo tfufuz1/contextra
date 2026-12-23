@@ -18,7 +18,7 @@
 
 pub mod text_processing;
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -165,7 +165,16 @@ impl DocumentExtractor for PdfExtractor {
         let footer_norms: BTreeSet<String> = hf_analysis.detected_footers.into_iter().collect();
 
         // 8. Lesezeichen / Outlines extrahieren
-        let headings_by_page = extract_outlines(&doc);
+        let headings_by_page = match outline_fault(&doc) {
+            None => extract_outlines(&doc),
+            Some(fault) => {
+                ir.warnings.push(ExtractWarning {
+                    code: WarningCode::FeatureLimited,
+                    detail: format!("Inhaltsverzeichnis nicht gelesen: {fault}"),
+                });
+                BTreeMap::new()
+            }
+        };
 
         // Header / Footer bereits einmalig ausgegeben Tracken
         let mut emitted_headers = BTreeSet::new();
@@ -310,6 +319,9 @@ impl DocumentExtractor for PdfExtractor {
 const MAX_PAGE_CONTENT_BYTES: usize = 8 << 20;
 /// Grenze für die Summe aller Objektströme: Sie werden beim Laden zu Objektbäumen.
 const MAX_OBJECT_STREAM_BYTES: usize = 16 << 20;
+/// Grenze für die Einträge aller Objektströme: Jeder wird ein eigenes Objekt im Speicher,
+/// auch wenn er im Strom nur wenige Bytes belegt.
+const MAX_OBJECT_STREAM_ENTRIES: usize = 500_000;
 
 enum PageError {
     Pdf(lopdf::Error),
@@ -329,40 +341,48 @@ fn limit_exceeded(limit: usize) -> IngestError {
     }
 }
 
+/// Grund, aus dem ein Objektstrom verworfen wurde.
+enum Rejected {
+    Bytes,
+    Entries,
+    SharedObject,
+    /// `lopdf` übergeht einen solchen Strom stillschweigend: Alle seine Objekte fehlten,
+    /// ohne dass der Aufrufer davon erführe.
+    Unreadable(String),
+}
+
 /// Restbudget für Objektströme während eines Ladevorgangs.
-#[derive(Clone, Copy)]
 struct ObjectStreamBudget {
-    remaining: usize,
-    exceeded: bool,
+    bytes: usize,
+    entries: usize,
+    rejected: Option<Rejected>,
 }
 
 thread_local! {
     // `lopdf` nimmt nur einen Funktionszeiger als Filter. Ohne sein Feature `rayon`
     // läuft der Filter auf dem ladenden Thread.
-    static OBJECT_STREAMS: Cell<ObjectStreamBudget> = const {
-        Cell::new(ObjectStreamBudget { remaining: 0, exceeded: false })
+    static OBJECT_STREAMS: RefCell<ObjectStreamBudget> = const {
+        RefCell::new(ObjectStreamBudget { bytes: 0, entries: 0, rejected: None })
     };
 }
 
-/// Verwirft einen Objektstrom, der die Summengrenze sprengt, **bevor** `lopdf` seine
-/// Objekte anlegt. Die Grenze je Strom allein ließe beliebig viele Ströme zu.
+/// Verwirft einen Objektstrom, der eine Grenze sprengt, **bevor** `lopdf` seine Objekte
+/// anlegt. Grenzen je Strom allein ließen beliebig viele Ströme zu.
+///
+/// Der Filter erreicht nicht jeden Weg durch `lopdf` (`D-220`).
 fn bound_object_streams(
     id: (u32, u16),
     object: &mut lopdf::Object,
 ) -> Option<((u32, u16), lopdf::Object)> {
     if let Ok(stream) = object.as_stream() {
         if stream.dict.has_type(b"ObjStm") {
-            let mut budget = OBJECT_STREAMS.get();
-            match stream.decompressed_content_with_limit(budget.remaining) {
-                Ok(content) => budget.remaining = budget.remaining.saturating_sub(content.len()),
-                Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded {
-                    ..
-                })) => budget.exceeded = true,
-                // Andere Dekodierfehler behandelt `lopdf` selbst.
-                Err(_) => {}
-            }
-            OBJECT_STREAMS.set(budget);
-            if budget.exceeded {
+            let rejected = OBJECT_STREAMS.with_borrow_mut(|budget| {
+                if budget.rejected.is_none() {
+                    budget.rejected = charge_object_stream(stream, budget).err();
+                }
+                budget.rejected.is_some()
+            });
+            if rejected {
                 return None;
             }
         }
@@ -370,11 +390,111 @@ fn bound_object_streams(
     Some((id, object.clone()))
 }
 
+fn charge_object_stream(
+    stream: &lopdf::Stream,
+    budget: &mut ObjectStreamBudget,
+) -> Result<(), Rejected> {
+    let unreadable = |what: &str, cause: &dyn std::fmt::Display| {
+        Rejected::Unreadable(format!("{what}: {cause}"))
+    };
+    // Wie `lopdf`: auch ein ungefilterter Strom zählt.
+    let content = stream
+        .get_plain_content_with_limit(budget.bytes)
+        .map_err(|e| match e {
+            lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded { .. }) => {
+                Rejected::Bytes
+            }
+            e => unreadable("Inhalt nicht dekodierbar", &e),
+        })?;
+    budget.bytes = budget.bytes.saturating_sub(content.len());
+    // Wie `lopdf`: ein leerer Strom hat keine Einträge.
+    if content.is_empty() {
+        return Ok(());
+    }
+
+    let integer = |key: &str| {
+        stream
+            .dict
+            .get(key.as_bytes())
+            .and_then(lopdf::Object::as_i64)
+            .map_err(|e| unreadable(&format!("/{key} unlesbar"), &e))
+    };
+    integer("N")?;
+    let first = usize::try_from(integer("First")?)
+        .map_err(|e| unreadable("/First außerhalb des Bereichs", &e))?;
+    let index = content
+        .get(..first)
+        .ok_or_else(|| unreadable("/First zeigt hinter das Ende", &first))?;
+    let index =
+        std::str::from_utf8(index).map_err(|e| unreadable("Verzeichnis ist kein Text", &e))?;
+    let mut numbers = index
+        .split(['\r', '\n'])
+        .flat_map(|line| {
+            line.split('%')
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+        })
+        .map(str::parse::<u32>);
+
+    let mut offsets = Vec::new();
+    while let (Some(id), Some(offset)) = (numbers.next(), numbers.next()) {
+        budget.entries = budget.entries.checked_sub(1).ok_or(Rejected::Entries)?;
+        // `lopdf` übergeht ein Paar mit unlesbarer Zahl: Das Objekt fehlte.
+        let entry = |e| unreadable("Verzeichniseintrag ist keine Zahl", &e);
+        id.map_err(entry)?;
+        let at = usize::try_from(offset.map_err(entry)?)
+            .unwrap_or(usize::MAX)
+            .saturating_add(first);
+        if at < content.len() {
+            offsets.push(at);
+        }
+    }
+
+    if shares_an_object(&content, offsets) {
+        return Err(Rejected::SharedObject);
+    }
+    Ok(())
+}
+
+/// Ob zwei Einträge dasselbe Objekt lesen. `lopdf` würde es je Eintrag neu anlegen; vor
+/// einem Objekt liegender Leerraum und Kommentare zählen dabei nicht.
+fn shares_an_object(content: &[u8], mut offsets: Vec<usize>) -> bool {
+    offsets.sort_unstable();
+    let mut previous_start = None;
+    for offset in offsets {
+        // Aufsteigend: Ein Offset bis zum vorigen Objektbeginn führt genau dorthin. So
+        // wird jedes Byte höchstens einmal übersprungen.
+        if previous_start.is_some_and(|start| offset <= start) {
+            return true;
+        }
+        previous_start = Some(object_start(content, offset));
+    }
+    false
+}
+
+/// Erste Stelle ab `at`, die weder Leerraum noch Kommentar ist.
+fn object_start(content: &[u8], mut at: usize) -> usize {
+    let mut in_comment = false;
+    while let Some(&byte) = content.get(at) {
+        if in_comment {
+            in_comment = !matches!(byte, b'\r' | b'\n');
+        } else if byte == b'%' {
+            in_comment = true;
+        } else if !matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | 0 | 0x0C) {
+            break;
+        }
+        at = at.saturating_add(1);
+    }
+    at
+}
+
 fn load_bounded(input: &[u8], max_decompressed: u64) -> Result<lopdf::Document, IngestError> {
     let cap = capped(max_decompressed, MAX_OBJECT_STREAM_BYTES);
-    OBJECT_STREAMS.set(ObjectStreamBudget {
-        remaining: cap,
-        exceeded: false,
+    OBJECT_STREAMS.replace(ObjectStreamBudget {
+        bytes: cap,
+        entries: MAX_OBJECT_STREAM_ENTRIES,
+        rejected: None,
     });
     let mut options = lopdf::LoadOptions::with_max_decompressed_size(cap);
     options.filter = Some(bound_object_streams);
@@ -382,13 +502,31 @@ fn load_bounded(input: &[u8], max_decompressed: u64) -> Result<lopdf::Document, 
     let loaded = catch_unwind(AssertUnwindSafe(|| {
         lopdf::Document::load_mem_with_options(input, options)
     }));
-    if OBJECT_STREAMS.get().exceeded {
-        return Err(limit_exceeded(cap));
-    }
     let corrupt = |detail: String| IngestError::Corrupt {
         format: Some(FormatId::Pdf),
         detail,
     };
+    let rejected = OBJECT_STREAMS.with_borrow_mut(|budget| budget.rejected.take());
+    match rejected {
+        Some(Rejected::Bytes) => return Err(limit_exceeded(cap)),
+        Some(Rejected::Entries) => {
+            let limit = MAX_OBJECT_STREAM_ENTRIES as u64;
+            return Err(IngestError::LimitExceeded {
+                kind: LimitKind::ObjectStreamEntries,
+                limit,
+                observed: limit.saturating_add(1),
+            });
+        }
+        Some(Rejected::SharedObject) => {
+            return Err(corrupt(
+                "Objektstrom mit mehreren Einträgen auf dasselbe Objekt".into(),
+            ));
+        }
+        Some(Rejected::Unreadable(cause)) => {
+            return Err(corrupt(format!("Objektstrom unlesbar, {cause}")));
+        }
+        None => {}
+    }
     match loaded {
         Ok(Ok(doc)) => Ok(doc),
         Ok(Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded {
@@ -460,6 +598,105 @@ fn extract_metadata(doc: &lopdf::Document, ctx: &ExtractContext<'_>, meta: &mut 
             }
         }
     }
+}
+
+/// Höchstzahl der Knoten im Inhaltsverzeichnis und im Namensbaum der Sprungziele.
+const MAX_OUTLINE_NODES: usize = 10_000;
+/// Höchstzahl der Namenseinträge über alle Knoten des Namensbaums.
+const MAX_DESTINATION_NAMES: usize = 100_000;
+/// Höchstsumme der Titellängen: `lopdf` kopiert jeden Titel, auch mehrfach verwiesene.
+const MAX_OUTLINE_TITLE_BYTES: usize = 1 << 20;
+
+/// Warum `get_toc` auf diesem Dokument nicht laufen darf. `lopdf` erkennt dort keine
+/// Zyklen: Ein `/Next` auf sich selbst läuft ohne Ende, doppelte `/Kids` wachsen
+/// exponentiell. `catch_unwind` hilft gegen beides nicht.
+fn outline_fault(doc: &lopdf::Document) -> Option<&'static str> {
+    // Fehlt hier etwas oder ist es kein Dictionary, scheitert `get_toc` selbst an derselben
+    // Stelle, bevor es irgendeinem Verweis folgt: Dann gibt es nichts abzuwenden.
+    let Ok(catalog) = doc.catalog() else {
+        return None;
+    };
+    let Ok(outlines) = doc.get_dict_in_dict(catalog, b"Outlines") else {
+        return None;
+    };
+
+    let mut title_bytes = 0usize;
+    let fault = walk_tree(doc, outlines, |node, children| {
+        if let Ok(title) = node
+            .get_deref(b"Title", doc)
+            .and_then(lopdf::Object::as_str)
+        {
+            title_bytes = title_bytes.saturating_add(title.len());
+        }
+        for key in [b"First".as_slice(), b"Next"] {
+            if let Ok(child) = node.get(key) {
+                children.push(child);
+            }
+        }
+        (title_bytes > MAX_OUTLINE_TITLE_BYTES).then_some("Titel zusammen zu lang")
+    });
+    if fault.is_some() {
+        return fault;
+    }
+
+    let Ok(tree) = doc
+        .get_dict_in_dict(catalog, b"Names")
+        .and_then(|names| doc.get_dict_in_dict(names, b"Dests"))
+    else {
+        return None;
+    };
+    let mut names = 0usize;
+    walk_tree(doc, tree, |node, children| {
+        if let Ok(kids) = node
+            .get_deref(b"Kids", doc)
+            .and_then(lopdf::Object::as_array)
+        {
+            children.extend(kids);
+        }
+        if let Ok(pairs) = node
+            .get_deref(b"Names", doc)
+            .and_then(lopdf::Object::as_array)
+        {
+            names = names.saturating_add(pairs.len() / 2);
+        }
+        (names > MAX_DESTINATION_NAMES).then_some("zu viele benannte Sprungziele")
+    })
+}
+
+/// Läuft die Knoten ab `root` ab. `visit` nennt je Knoten die Nachfolger oder einen Fehler.
+/// Jedes Objekt darf nur einmal erreicht werden; nicht auflösbare Verweise enden auch bei
+/// `lopdf` den Zweig.
+fn walk_tree<'a>(
+    doc: &'a lopdf::Document,
+    root: &'a lopdf::Dictionary,
+    mut visit: impl FnMut(&'a lopdf::Dictionary, &mut Vec<&'a lopdf::Object>) -> Option<&'static str>,
+) -> Option<&'static str> {
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![root];
+    let mut children = Vec::new();
+    let mut nodes = 0usize;
+    while let Some(node) = stack.pop() {
+        nodes += 1;
+        if nodes > MAX_OUTLINE_NODES {
+            return Some("zu viele Einträge");
+        }
+        if let Some(fault) = visit(node, &mut children) {
+            return Some(fault);
+        }
+        for child in children.drain(..) {
+            let Ok((id, lopdf::Object::Dictionary(next))) = doc.dereference(child) else {
+                continue;
+            };
+            if id.is_some_and(|id| !seen.insert(id)) {
+                return Some("Zyklus oder mehrfach verwiesener Eintrag");
+            }
+            stack.push(next);
+        }
+        if stack.len() > MAX_OUTLINE_NODES {
+            return Some("zu viele Einträge");
+        }
+    }
+    None
 }
 
 /// Extrahiert Outlines/Lesezeichen aus dem Inhaltsverzeichnis des PDF-Dokuments.

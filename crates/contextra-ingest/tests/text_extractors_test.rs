@@ -1,4 +1,4 @@
-#![cfg(feature = "fmt-text")]
+#![cfg(feature = "ingest-office")]
 //! Integrationstest-Suite: `text_extractors_test.rs`
 //!
 //! # Zweck & Testabdeckung

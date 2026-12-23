@@ -167,3 +167,89 @@ fn lange_ueberschrift_wird_nicht_in_jeden_pfad_kopiert() {
     assert!(s.iter().all(|c| path(c)[0].chars().count() <= 200));
     assert!(s.iter().all(|c| c.text.chars().count() <= MAX_CHARS));
 }
+
+#[test]
+fn codeblock_und_tabelle_bis_zur_obergrenze_bleiben_ungetrennt() {
+    let code: String = (0..60).map(|i| format!("let wert_{i} = {i};\n")).collect();
+    let zeilen: String = (0..60).map(|i| format!("| {i} | Name_{i} |\n")).collect();
+    let tabelle = format!("| ID | Name |\n|---|---|\n{zeilen}");
+    for block in [
+        format!("```rust\n{code}```"),
+        tabelle.trim_end().to_string(),
+    ] {
+        assert!((TARGET_CHARS..=MAX_CHARS).contains(&block.chars().count()));
+        let s = markdown(&format!("# Titel\n\n{}\n\n{block}\n", absatz("Davor", 300)));
+        assert!(s.iter().any(|c| c.text.contains(&block)), "{s:#?}");
+    }
+}
+
+#[test]
+fn ueberlange_codebloecke_werden_nur_an_zeilengrenzen_geteilt() {
+    let zeilen: Vec<String> = (0..400).map(|i| format!("wert_{i} = {i}. Ende;")).collect();
+    let s = markdown(&format!("```\n{}\n```", zeilen.join("\n")));
+    assert!(s.len() > 1);
+    for abschnitt in &s {
+        for zeile in abschnitt.text.lines().filter(|z| z.starts_with("wert_")) {
+            assert!(zeilen.iter().any(|z| z == zeile), "zerschnitten: {zeile:?}");
+        }
+    }
+}
+
+#[test]
+fn viele_ueberschriften_ohne_text_bleiben_begrenzt_und_vollstaendig() {
+    let doc: String = (0..2_000).map(|i| format!("# Kapitel {i}\n\n")).collect();
+    assert!(assert_vollstaendig_und_begrenzt(&doc).len() > 1);
+}
+
+/// `B-602`: Ein Dokument an der Rohgrenze zerfällt verlustfrei in Datensätze des kleinsten
+/// Profils; ein Byte mehr ist ein typisierter Fehler.
+#[test]
+fn zehn_mib_passen_in_datensaetze_des_kleinsten_profils() {
+    use contextra_ingest::error::{IngestError, LimitKind};
+    use contextra_ingest::extractor::{ExtractContext, ResourceBudget};
+    use contextra_ingest::limits::{IngestLimits, MAX_INGEST_DOC_BYTES};
+    use contextra_ingest::registry::ExtractorRegistry;
+
+    let registry = ExtractorRegistry::with_defaults();
+    let limits = IngestLimits::default();
+    let policy = Default::default();
+    let extract = |bytes: &[u8]| {
+        let budget = ResourceBudget::new(limits.clone());
+        let ctx = ExtractContext {
+            limits: &limits,
+            policy: &policy,
+            budget: &budget,
+            registry: &registry,
+            filename: None,
+        };
+        registry.extract(FormatId::Markdown, bytes, &ctx)
+    };
+
+    let max = usize::try_from(MAX_INGEST_DOC_BYTES).unwrap();
+    // Überschriften, Fließtext ohne Satzende und ein Codeblock.
+    let mut doc: String = (0..20_000).map(|i| format!("# K {i}\n\n")).collect();
+    doc.push_str(&"ohnepunkt".repeat(300_000));
+    doc.push_str("\n\n```\n");
+    doc.push_str(&"x = 1\n".repeat((max - doc.len()) / 6 - 1));
+    doc.push_str("```\n");
+    doc.push_str(&"y".repeat(max - doc.len()));
+    assert_eq!(doc.len(), max);
+
+    let s = sections(&extract(doc.as_bytes()).unwrap());
+    for c in &s {
+        let bytes = c.text.len() + c.heading_path.join(" > ").len();
+        assert!(bytes <= contextra_types::MAX_RECORD_BYTES_MICRO);
+    }
+    let ohne_leerraum = |t: &str| t.split_whitespace().collect::<String>();
+    let teile: String = s.iter().map(|c| ohne_leerraum(&c.text)).collect();
+    assert_eq!(teile, ohne_leerraum(&doc));
+
+    doc.push('z');
+    assert!(matches!(
+        extract(doc.as_bytes()),
+        Err(IngestError::LimitExceeded {
+            kind: LimitKind::DocumentBytes,
+            ..
+        })
+    ));
+}

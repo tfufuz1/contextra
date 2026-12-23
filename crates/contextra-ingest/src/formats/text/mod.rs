@@ -18,7 +18,9 @@ pub mod asciidoc;
 pub mod encoding;
 pub mod markdown;
 pub mod rst;
+#[cfg(feature = "ingest-office")]
 pub mod rtf;
+#[cfg(feature = "ingest-office")]
 pub mod tex;
 pub mod txt;
 
@@ -41,7 +43,9 @@ const FORMATS: &[FormatId] = &[
     FormatId::Markdown,
     FormatId::Rst,
     FormatId::AsciiDoc,
+    #[cfg(feature = "ingest-office")]
     FormatId::Tex,
+    #[cfg(feature = "ingest-office")]
     FormatId::Rtf,
 ];
 
@@ -56,6 +60,7 @@ impl DocumentExtractor for TextExtractor {
         input: &[u8],
         ctx: &ExtractContext<'_>,
     ) -> Result<DocumentIr, IngestError> {
+        #[cfg(feature = "ingest-office")]
         if format == FormatId::Rtf {
             let ir = rtf::parse_rtf(input, ctx)?;
             ctx.budget.charge_text(
@@ -78,6 +83,7 @@ impl DocumentExtractor for TextExtractor {
             FormatId::Markdown => markdown::parse_markdown(&clean_text),
             FormatId::Rst => rst::parse_rst(&clean_text),
             FormatId::AsciiDoc => asciidoc::parse_asciidoc(&clean_text),
+            #[cfg(feature = "ingest-office")]
             FormatId::Tex => tex::parse_tex(&clean_text),
             _ => {
                 return Err(IngestError::UnsupportedFormat {

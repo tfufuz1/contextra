@@ -89,42 +89,6 @@ impl FormatId {
         }
     }
 
-    /// Liste bekannter Dateiendungen (ohne führenden Punkt).
-    pub fn extensions(self) -> &'static [&'static str] {
-        match self {
-            FormatId::Txt => &["txt", "text"],
-            FormatId::Markdown => &["md", "markdown", "mdown"],
-            FormatId::Rst => &["rst"],
-            FormatId::AsciiDoc => &["adoc", "asciidoc"],
-            FormatId::Tex => &["tex", "latex"],
-            FormatId::Rtf => &["rtf"],
-            FormatId::Html => &["html", "htm"],
-            FormatId::Xhtml => &["xhtml"],
-            FormatId::Epub => &["epub"],
-            FormatId::Docx => &["docx"],
-            FormatId::Pptx => &["pptx"],
-            FormatId::Xlsx => &["xlsx"],
-            FormatId::Xls => &["xls"],
-            FormatId::Xlsb => &["xlsb"],
-            FormatId::Ods => &["ods"],
-            FormatId::Csv => &["csv"],
-            FormatId::Tsv => &["tsv"],
-            FormatId::Odt => &["odt"],
-            FormatId::Odp => &["odp"],
-            FormatId::Pdf => &["pdf"],
-            FormatId::Doc => &["doc"],
-            FormatId::Ppt => &["ppt"],
-            FormatId::Msg => &["msg"],
-            FormatId::Eml => &["eml"],
-            FormatId::Mbox => &["mbox"],
-            FormatId::Json => &["json"],
-            FormatId::Jsonl => &["jsonl", "ndjson"],
-            FormatId::Xml => &["xml"],
-            FormatId::Yaml => &["yaml", "yml"],
-            FormatId::Toml => &["toml"],
-        }
-    }
-
     /// Standard-MIME-Type des Formats.
     pub fn mime(self) -> &'static str {
         match self {

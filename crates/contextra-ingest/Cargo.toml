@@ -15,14 +15,16 @@ ring = "2"
 [features]
 # 1.0-Formate (PLAN §2, D-139). HTML, Office-Tabellen, Präsentationen, ODF,
 # OLE und strukturierte Formate sind bis 1.0 entfernt.
-default = ["fmt-text"]
-fmt-text = ["dep:encoding_rs"]
+# Text, Markdown, RST und AsciiDoc sind immer eingebaut. `ingest-office` (SPEC §6.2)
+# bringt PDF, DOCX, E-Mail, RTF und LaTeX; schlanke Geräte-Builds wählen es ab.
+default = ["ingest-office"]
+ingest-office = ["fmt-docx", "fmt-pdf", "fmt-email"]
 fmt-docx = ["zip-container", "xml"]
 fmt-pdf = ["dep:lopdf"]
-fmt-email = ["dep:mail-parser", "dep:encoding_rs"]
+fmt-email = ["dep:mail-parser"]
 zip-container = ["dep:zip"]
-xml = ["dep:quick-xml", "dep:encoding_rs"]
-all-formats = ["fmt-text", "fmt-docx", "fmt-pdf", "fmt-email"]
+xml = ["dep:quick-xml"]
+all-formats = ["ingest-office"]
 
 [dependencies]
 contextra-types = { workspace = true }
@@ -31,11 +33,11 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 blake3 = { workspace = true }
 unicode-segmentation = { workspace = true }
+encoding_rs = { workspace = true }
 
 # Optionale Format-Abhängigkeiten
 zip = { workspace = true, optional = true }
 quick-xml = { workspace = true, optional = true }
-encoding_rs = { workspace = true, optional = true }
 lopdf = { workspace = true, optional = true }
 mail-parser = { workspace = true, optional = true }
 

@@ -1,5 +1,5 @@
 //! Angriffe und stiller Inhaltsverlust (B-600): selbst erzeugte, nicht vertrauenswürdige Dateien.
-#![cfg(all(feature = "fmt-docx", feature = "fmt-pdf", feature = "fmt-email"))]
+#![cfg(feature = "ingest-office")]
 // `disallowed_methods`: `Instant::now` prüft hier nur Laufzeitschranken der Tests.
 #![allow(
     clippy::unwrap_used,
@@ -545,6 +545,75 @@ fn leere_und_kaputte_eingaben_liefern_keinen_scheininhalt() {
     }
 }
 
+/// Ein PDF mit zusätzlichem Objektstrom aus `index` (Verzeichnis) und `body` (Objekte).
+fn pdf_mit_objektstrom(index: &str, body: &[u8]) -> Vec<u8> {
+    let first = lopdf::Object::Integer(index.len() as i64);
+    pdf_mit_objektstrom_first(index, body, first)
+}
+
+fn pdf_mit_objektstrom_first(index: &str, body: &[u8], first: lopdf::Object) -> Vec<u8> {
+    use lopdf::{dictionary, Stream};
+    let mut content = index.as_bytes().to_vec();
+    content.extend_from_slice(body);
+    let mut stream = Stream::new(
+        // `lopdf` schreibt `ObjStm`-Objekte beim Speichern nicht mit; der Typ wird
+        // deshalb erst in den fertigen Bytes gesetzt (gleiche Länge, Offsets bleiben).
+        dictionary! {
+            "Type" => "ObjStX",
+            "N" => index.split_whitespace().count() as i64 / 2,
+            "First" => first,
+        },
+        content,
+    );
+    stream.compress().unwrap();
+    let mut doc = lopdf::Document::load_mem(&pdf(&[page(&["Hallo"])], None)).unwrap();
+    doc.add_object(stream);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let at = bytes
+        .windows(6)
+        .position(|w| w == b"ObjStX")
+        .expect("Objektstrom fehlt in der Testdatei");
+    bytes[at..at + 6].copy_from_slice(b"ObjStm");
+    bytes
+}
+
+/// `B-604`: Viele Einträge auf dasselbe Objekt vervielfachen es im Speicher.
+#[test]
+fn pdf_objektstrom_mit_geteiltem_objekt_wird_abgewiesen() {
+    let body = format!("   [{}]", "1 ".repeat(1_000));
+    // Gleicher Offset, und verschiedene Offsets im Leerraum vor demselben Objekt.
+    for index in ["9001 0 9002 0 9003 0 ", "9001 0 9002 1 9003 2 "] {
+        let err = extract(FormatId::Pdf, &pdf_mit_objektstrom(index, body.as_bytes())).unwrap_err();
+        assert!(
+            matches!(&err, IngestError::Corrupt { detail, .. }
+                if detail.contains("dasselbe Objekt")),
+            "{index}: {err:?}"
+        );
+    }
+    let getrennt = pdf_mit_objektstrom("9001 0 9002 2 ", b"1 2");
+    assert!(extract(FormatId::Pdf, &getrennt).is_ok());
+}
+
+#[test]
+fn pdf_objektstrom_mit_zu_vielen_eintraegen_ist_limit() {
+    let index: String = (0..500_001u32)
+        .map(|i| format!("{} {} ", 10_000 + i, 2 * i))
+        .collect();
+    let body = "1 ".repeat(500_001);
+    let err = extract(FormatId::Pdf, &pdf_mit_objektstrom(&index, body.as_bytes())).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            IngestError::LimitExceeded {
+                kind: LimitKind::ObjectStreamEntries,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}
+
 #[test]
 fn pdf_objektstrom_bombe_ist_limit_und_nicht_corrupt() {
     use lopdf::{dictionary, Stream};
@@ -579,5 +648,69 @@ fn pdf_objektstrom_bombe_ist_limit_und_nicht_corrupt() {
             }
         ),
         "{err}"
+    );
+}
+
+/// `lopdf` übergeht einen unlesbaren Objektstrom stillschweigend: Seine Objekte fehlten.
+#[test]
+fn pdf_objektstrom_mit_defektem_verweis_ist_ein_fehler() {
+    let kaputt = lopdf::Object::Reference((999, 0));
+    let bytes = pdf_mit_objektstrom_first("50 0 ", b"<<>>", kaputt);
+    let err = extract(FormatId::Pdf, &bytes).unwrap_err();
+    assert!(
+        matches!(&err, IngestError::Corrupt { detail, .. } if detail.contains("/First unlesbar")),
+        "{err:?}"
+    );
+}
+
+/// PDF, dessen Katalog-Eintrag `key` auf ein auf sich selbst verweisendes Objekt zeigt.
+fn pdf_mit_katalogzyklus(
+    key: &str,
+    knoten: impl Fn(lopdf::ObjectId) -> lopdf::Dictionary,
+) -> Vec<u8> {
+    let mut doc = lopdf::Document::load_mem(&pdf(&[page(&["Hallo"])], None)).unwrap();
+    let id = doc.new_object_id();
+    doc.objects.insert(id, knoten(id).into());
+    let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+    let catalog = doc.get_object_mut(root).unwrap().as_dict_mut().unwrap();
+    match key {
+        "Outlines" => catalog.set("Outlines", id),
+        _ => {
+            catalog.set("Outlines", lopdf::Dictionary::new());
+            catalog.set("Names", lopdf::dictionary! { "Dests" => id });
+        }
+    }
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+/// `lopdf` liefe in `get_toc` ohne Ende; der Text bleibt, das Verzeichnis entfällt.
+#[test]
+fn pdf_zyklisches_inhaltsverzeichnis_endet_mit_warnung() {
+    use lopdf::{dictionary, Object};
+    let faelle = [
+        pdf_mit_katalogzyklus("Outlines", |id| dictionary! { "Next" => id }),
+        pdf_mit_katalogzyklus("Names", |id| {
+            dictionary! { "Kids" => vec![Object::Reference(id), Object::Reference(id)] }
+        }),
+    ];
+    for bytes in faelle {
+        let ir = extract(FormatId::Pdf, &bytes).unwrap();
+        assert!(
+            ir.warnings.iter().any(|w| w.detail.contains("Zyklus")),
+            "{:?}",
+            ir.warnings
+        );
+        assert!(sections(&ir).iter().any(|s| s.text.contains("Hallo")));
+    }
+}
+
+#[test]
+fn pdf_objektstrom_mit_unlesbarem_verzeichnis_ist_ein_fehler() {
+    let err = extract(FormatId::Pdf, &pdf_mit_objektstrom("50 x ", b"<<>>")).unwrap_err();
+    assert!(
+        matches!(&err, IngestError::Corrupt { detail, .. } if detail.contains("keine Zahl")),
+        "{err:?}"
     );
 }

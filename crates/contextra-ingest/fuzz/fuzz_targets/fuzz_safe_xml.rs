@@ -10,8 +10,6 @@ use libfuzzer_sys::fuzz_target;
 fuzz_target!(|data: &[u8]| {
     let limits = contextra_ingest::limits::IngestLimits::default();
     let budget = contextra_ingest::extractor::ResourceBudget::new(limits);
-    let _ = contextra_ingest::safe::xml::parse_xml(data, &budget);
-
     let mut reader = contextra_ingest::safe::xml::SafeXmlReader::new(data, 256);
     while let Ok(event) = reader.next_event(&budget) {
         if matches!(event, quick_xml::events::Event::Eof) {
