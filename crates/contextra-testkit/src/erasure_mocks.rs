@@ -6,7 +6,7 @@
 //! - [`MockPrivilegedRead`], [`MockProgressSink`], [`ManualIoBudget`].
 
 use crate::conformance::erasure_layer::{FaultSpec, LayerFixture};
-use crate::crash_vfs::{CrashSeed, CrashVfs};
+use crate::crash_vfs::CrashVfs;
 use bytes::Bytes;
 use contextra_ports::erasure::{
     AcceptReceipt, EraseRequest, ErasureKernel, ErasureLayer, GateReceipt, IoBudget, IoClass,
@@ -174,37 +174,16 @@ impl ProgressSink for MockProgressSink {
     }
 }
 
-/// Manuell gesteuertes I/O-Budget; wartet nie, sondern meldet `Busy`.
+/// Unbegrenztes I/O-Budget, das die Anforderungen mitschreibt.
+#[derive(Default)]
 pub struct ManualIoBudget {
-    remaining: Mutex<Option<u64>>,
-    pressure: Mutex<PressureHint>,
     log: Mutex<Vec<(IoClass, u64)>>,
-}
-
-impl Default for ManualIoBudget {
-    fn default() -> Self {
-        Self {
-            remaining: Mutex::new(None),
-            pressure: Mutex::new(PressureHint::Normal),
-            log: Mutex::new(Vec::new()),
-        }
-    }
 }
 
 impl ManualIoBudget {
     /// Unbegrenztes Budget.
     pub fn unlimited() -> Self {
         Self::default()
-    }
-
-    /// Setzt die Restbytes (`None` = unbegrenzt).
-    pub fn set_remaining(&self, bytes: Option<u64>) {
-        *self.remaining.lock() = bytes;
-    }
-
-    /// Setzt den Druckhinweis.
-    pub fn set_pressure(&self, hint: PressureHint) {
-        *self.pressure.lock() = hint;
     }
 
     /// Bewilligte Anforderungen.
@@ -220,20 +199,13 @@ impl IoBudget for ManualIoBudget {
         bytes: u64,
     ) -> BoxFuture<'a, Result<(), ErasureError>> {
         Box::pin(async move {
-            let mut remaining = self.remaining.lock();
-            if let Some(left) = *remaining {
-                *remaining = Some(
-                    left.checked_sub(bytes)
-                        .ok_or(ErasureError::Busy { active: 0 })?,
-                );
-            }
             self.log.lock().push((class, bytes));
             Ok(())
         })
     }
 
     fn pressure(&self) -> PressureHint {
-        *self.pressure.lock()
+        PressureHint::Normal
     }
 }
 
@@ -1126,9 +1098,4 @@ fn digest(parts: impl Iterator<Item = Option<Vec<u8>>>) -> [u8; 32] {
         chunk.copy_from_slice(&lane.to_le_bytes());
     }
     out
-}
-
-/// Frische Referenz-Fixture mit festem Seed.
-pub fn mock_fixture(defect: Defect) -> MockLayerFixture {
-    MockLayerFixture::with_defect(CrashVfs::new(CrashSeed(0x5EED)), defect)
 }

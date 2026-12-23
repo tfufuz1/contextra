@@ -670,7 +670,6 @@ dependencies = [
  "contextra-ports",
  "contextra-types",
  "criterion",
- "loom",
  "parking_lot",
  "proptest",
  "tempfile",
