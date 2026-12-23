@@ -11,9 +11,12 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use contextra_vector::acorn::{FilteredIndex, NaiveReferenceIndex};
+use contextra_vector::acorn::FilteredIndex;
+#[path = "support/naive_reference.rs"]
+mod naive_reference;
 use contextra_vector::types::{ChunkSlot, DistanceMetric};
 use contextra_vector::{RoaringBitmap, SearchRequest, SearchScratch, VectorConfig, VectorWriter};
+use naive_reference::NaiveReferenceIndex;
 use proptest::prelude::*;
 
 fn make_vec(seed: u32, dim: usize) -> Vec<f32> {

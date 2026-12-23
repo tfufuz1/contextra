@@ -692,7 +692,8 @@ fn test_far_slot_rejected_before_mutation() {
 /// der gefilterte Recall liegt innerhalb von `f32 - 0,005`.
 #[test]
 fn filtered_sq8_recall_within_f32_minus_0005() {
-    use crate::acorn::{FilteredIndex, NaiveReferenceIndex};
+    use crate::acorn::FilteredIndex;
+    use crate::naive_reference::NaiveReferenceIndex;
 
     const DIM: usize = 64;
     const N: usize = 1_500;

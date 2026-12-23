@@ -2,24 +2,12 @@
 // ZWECK: Prädikatsagnostischer Suchpfad (ACORN-Muster, Patel et al. 2024).
 // INVARIANTEN: FilteredIndex Trait; Zero Panic; Ring-0 Algorithmen.
 
-pub mod gamma_augmentation;
-pub mod naive_reference;
-
-pub use gamma_augmentation::compute_gamma_edge_budget;
-pub use naive_reference::NaiveReferenceIndex;
-
 use crate::types::ChunkSlot;
 
 /// Schwellwert für den kostenbasierten exakten SQ8-Bitmap-Scan (`B-351`):
 /// Für `|allowed| <= EXACT_SQ8_SCAN_THRESHOLD` liefert der exakte Scan 100 % Recall
 /// ohne Graph-Fragmentierung.
 pub const EXACT_SQ8_SCAN_THRESHOLD: usize = 5_000;
-
-/// Festes Build-Time-γ für ACORN-γ in `Standard`/`Regulated` (`B-351`).
-pub const ACORN_BUILD_GAMMA: u32 = 2;
-
-/// Erweiterter Nachbar-Grad M_β für Build-Time-ACORN-γ (`B-351`).
-pub const ACORN_M_BETA: usize = 32;
 
 /// Kostenbasierter exakter SQ8-Bitmap-Scan für Pre-Scope-Filter (`B-351`).
 ///
@@ -44,7 +32,7 @@ pub(crate) fn exact_sq8_bitmap_scan(
 
 /// Prädikatsagnostischer Suchpfad (ACORN-Muster, Patel et al. 2024).
 /// Im Gegensatz zu Post-Filtering wird das Prädikat WÄHREND der Graph-Traversal ausgewertet,
-/// mit erhöhter Kantenzahl (γ-Augmentierung) zur Konnektivitätssicherung bei hoher Selektivität.
+/// mit 2-Hop-Expansion (ACORN-1) zur Konnektivitätssicherung bei hoher Selektivität.
 pub trait FilteredIndex {
     type Predicate: ?Sized;
 

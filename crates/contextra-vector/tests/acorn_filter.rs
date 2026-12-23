@@ -12,9 +12,12 @@
     clippy::cast_precision_loss
 )]
 
-use contextra_vector::acorn::{FilteredIndex, NaiveReferenceIndex};
+use contextra_vector::acorn::FilteredIndex;
+#[path = "support/naive_reference.rs"]
+mod naive_reference;
 use contextra_vector::index::{SearchRequest, VectorIndex};
 use contextra_vector::types::{ChunkSlot, DistanceMetric};
+use naive_reference::NaiveReferenceIndex;
 use roaring::RoaringBitmap;
 
 const DIM: usize = 64;

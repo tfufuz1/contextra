@@ -22,6 +22,8 @@ mod golden_distance_oracle;
 mod mmap_malformed_data_test;
 #[path = "mmap_open_mode_test.rs"]
 mod mmap_open_mode_test;
+#[path = "support/naive_reference.rs"]
+mod naive_reference;
 #[path = "nan_validation_test.rs"]
 mod nan_validation_test;
 #[path = "overflow_guard.rs"]

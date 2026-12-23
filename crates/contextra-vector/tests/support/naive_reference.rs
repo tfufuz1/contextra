@@ -4,12 +4,9 @@
 
 // NICHT für Produktion — O(n) Referenzimplementierung
 
-use crate::types::ChunkSlot;
-use crate::types::DistanceMetric;
-
-use crate::distance::compute_distance;
-
-use super::{AcornError, FilteredIndex};
+use contextra_vector::acorn::{AcornError, FilteredIndex};
+use contextra_vector::distance::compute_distance;
+use contextra_vector::types::{ChunkSlot, DistanceMetric};
 
 /// Naive reference index performing brute-force search over all stored points.
 ///
@@ -18,11 +15,19 @@ use super::{AcornError, FilteredIndex};
 /// Serves exclusively as a ground-truth baseline for ACORN graph traversal correctness
 /// and recall benchmarking.
 #[derive(Debug, Clone)]
+#[allow(
+    dead_code,
+    reason = "jedes Testziel nutzt nur einen Teil der Konstruktoren"
+)]
 pub struct NaiveReferenceIndex {
     vectors: Vec<(ChunkSlot, Vec<f32>)>,
     metric: DistanceMetric,
 }
 
+#[allow(
+    dead_code,
+    reason = "jedes Testziel nutzt nur einen Teil der Konstruktoren"
+)]
 impl NaiveReferenceIndex {
     /// Creates a new empty `NaiveReferenceIndex` with the specified distance metric.
     pub fn new(metric: DistanceMetric) -> Self {

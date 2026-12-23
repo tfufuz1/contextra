@@ -17,7 +17,7 @@ Im früheren Entwurf summierten sich fixe Komponenten-Kappen (`MemTable`, `TxBuf
 | Zeigertabelle (aktiv + eingefroren) | `2 MiB` | `8 MiB` | `64 MiB` | `64 MiB` |
 | Umlagern und Indexbau, Spitze | `8 MiB` | `32 MiB` | `128 MiB` | `128 MiB` |
 | S3-FIFO Cache (`O_DIRECT`) | `16 MiB` (`2` Shards) | `64 MiB` (`8` Shards) | `512 MiB` (`32` Shards) | `512 MiB` (`32` Shards) |
-| Vektor-RAM-Kappe (nur SQ8 + Topologie) | Flat SQ8 (`≤ 28 MiB`, Ziel `≤ 50k×384d ≈ 18,3 MiB`) | SQ8 + ACORN-1 (`≤ 72 MiB`, `100k×384d`) | SQ8 + ACORN-γ (`≤ 512 MiB`, `≤ 500k×384d`) | wie `Standard` |
+| Vektor-RAM-Kappe (nur SQ8 + Topologie) | Flat SQ8 (`≤ 28 MiB`, Ziel `≤ 50k×384d ≈ 18,3 MiB`) | SQ8 + ACORN-1 (`≤ 72 MiB`, `100k×384d`) | SQ8 + ACORN-1 (`≤ 512 MiB`, `≤ 500k×384d`) | wie `Standard` |
 | `MAX_FILE_BYTES` / `LOG_SEGMENT_BYTES` / `MAX_RECORD_BYTES` | `4 MiB` / `2 MiB` / `256 KiB` | `16 MiB` / `8 MiB` / `1 MiB` | `64 MiB` / `32 MiB` / `4 MiB` | `64 MiB` / `32 MiB` / `4 MiB` |
 | `erase_reserve_bytes` | `≥ 16 MiB` | `≥ 64 MiB` (Default `128 MiB`) | optional (`≥ 192 MiB` wenn aktiv) | **`≥ 192 MiB`** (Pflicht) |
 | Durability & Log-Schutz | `Synced` + Kette | `Synced` + Kette (opt. AEAD) | `Synced` + Kette + AEAD | **`Synced` + Kette + AEAD (Pflicht)** |

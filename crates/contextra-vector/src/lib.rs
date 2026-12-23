@@ -49,6 +49,12 @@ pub mod scan;
 pub mod stop;
 
 pub mod acorn;
+/// Die Testreferenz liegt in `tests/support`, damit sie nicht zur Bibliothek gehört.
+#[cfg(test)]
+#[path = "../tests/support/naive_reference.rs"]
+mod naive_reference;
+#[cfg(test)]
+extern crate self as contextra_vector;
 pub mod build_pool;
 pub mod segmented_hnsw;
 

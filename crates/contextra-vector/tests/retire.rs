@@ -8,11 +8,14 @@
     clippy::cast_precision_loss
 )]
 
-use contextra_vector::acorn::{FilteredIndex, NaiveReferenceIndex};
+use contextra_vector::acorn::FilteredIndex;
+#[path = "support/naive_reference.rs"]
+mod naive_reference;
 use contextra_vector::{
     ChunkSlot, DistanceMetric, InsertOutcome, PublishOutcome, SearchRequest, VectorConfig,
     VectorIndex, VectorWriter,
 };
+use naive_reference::NaiveReferenceIndex;
 use roaring::RoaringBitmap;
 use std::sync::atomic::AtomicBool;
 
