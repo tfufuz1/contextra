@@ -4,6 +4,7 @@
 //! Sichtbarkeit und Snapshots liegen nicht in diesem Crate, sondern kommen
 //! ausschließlich als `&RoaringBitmap` (`allowed`) aus `QueryScope` (`I-VEC-1`).
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -99,9 +100,10 @@ pub enum InsertOutcome {
 pub struct VectorStats {
     /// Gespeicherte Vektoren.
     pub len: usize,
-    /// Präfixgrenze: Slots `< covered` liegen im HNSW, alle anderen im Flat-Tail.
+    /// Obere Grenze des HNSW: Slots ab `covered` liegen im Flat-Tail, nach `compact_into`
+    /// auch Lücken darunter.
     pub covered: u32,
-    /// Vektoren mit Slot `>= covered`.
+    /// Vektoren im Flat-Tail.
     pub tail_len: usize,
     /// Im HNSW als gelöscht markierte Knoten (Retire nach dem Aufbau, `I-VEC-4`).
     pub retired_in_graph: usize,
@@ -132,6 +134,7 @@ pub struct BuildJob {
     flat: FlatIndex,
     upto: u32,
     prev_covered: u32,
+    prev_holes: Arc<RoaringBitmap>,
     prev_segments: Vec<Arc<ImmutableHnswSegment>>,
     retired: RoaringBitmap,
     seed: u64,
@@ -192,8 +195,8 @@ impl BuildJob {
     /// Plant die Segmente über `[0, upto)`, ohne etwas zu bauen: Reihenfolge und Zuschnitt
     /// stehen damit vor dem Aufbau fest, und kein Segment wird zweimal gebaut.
     ///
-    /// - Gültige Segmente für `[0, prev_covered)` werden übernommen; nur der Tail
-    ///   `[prev_covered, upto)` kommt neu hinzu.
+    /// - Gültige Segmente für `[0, prev_covered)` werden übernommen; neu hinzu kommen nur
+    ///   die Lücken zwischen ihnen und der Tail `[prev_covered, upto)`.
     /// - Überschreitet der Tombstone-Anteil eines Segments
     ///   [`SEGMENT_TOMBSTONE_REBUILD_RATIO`], wird nur dieses Segment neu gebaut.
     /// - Benachbarte gleich große Tiers werden über [`plan_adjacent_merge`] zusammengeführt.
@@ -203,7 +206,23 @@ impl BuildJob {
             && !self.prev_segments.is_empty();
         let mut units = Vec::new();
         let new_from = if reuse_prev {
+            let mut cursor = 0u32;
             for (seg_idx, seg) in self.prev_segments.iter().enumerate() {
+                let gap: Vec<ChunkSlot> = self
+                    .prev_holes
+                    .iter()
+                    .skip_while(|&slot| slot < cursor)
+                    .take_while(|&slot| slot < seg.slot_min)
+                    .filter(|&slot| !self.retired.contains(slot))
+                    .map(ChunkSlot)
+                    .collect();
+                if !gap.is_empty() {
+                    units.push(BuildUnit::Build {
+                        seed: self.seed.wrapping_add(u64::from(cursor)),
+                        slots: gap,
+                    });
+                }
+                cursor = seg.slot_max.saturating_add(1);
                 let retired_in_seg = self.retired.range_cardinality(seg.slot_min..=seg.slot_max);
                 #[expect(
                     clippy::cast_precision_loss,
@@ -709,11 +728,14 @@ fn validate_request(req: &SearchRequest<'_>) -> Result<()> {
 struct View {
     flat: Option<FlatIndex>,
     segments: Vec<Arc<ImmutableHnswSegment>>,
-    /// Präfixgrenze dieses Standes: Slots `< covered` sucht der HNSW, den Rest der Flat-Tail.
+    /// Grenze dieses Standes: Slots `< covered` außerhalb von `holes` sucht der HNSW, alles
+    /// andere der Flat-Tail.
     /// Slots, die der Graph erst nach dem Snapshot aufnimmt, liegen für den Snapshot
     /// oberhalb seiner Grenze und bleiben damit im Tail.
     covered: u32,
-    /// Vektoren mit Slot `>= covered`.
+    /// Belegte Slots unter `covered` ohne Segment (nach `compact_into`, `B-366`).
+    holes: Arc<RoaringBitmap>,
+    /// Vektoren ab `covered` und in `holes`.
     tail_len: usize,
     retired_in_graph: usize,
     /// Knotenzahl des Graphen; Bezugsgröße der Löschschwelle.
@@ -731,6 +753,7 @@ impl View {
             flat: None,
             segments: Vec::new(),
             covered: 0,
+            holes: Arc::default(),
             tail_len: 0,
             retired_in_graph: 0,
             graph_len: 0,
@@ -868,17 +891,21 @@ impl View {
             }
         }
 
-        if !halted
-            && req
-                .allowed
-                .range_cardinality(self.covered..flat.next_slot())
-                > 0
-        {
+        // Mit Lücken sucht der Tail ab 0, aber nur über Lücken und Slots ab `covered`.
+        let (tail_allowed, tail_from) = if self.holes.is_empty() {
+            (Cow::Borrowed(req.allowed), self.covered)
+        } else {
+            let mut tail = req.allowed.clone();
+            tail.remove_range(..self.covered);
+            tail |= req.allowed & &*self.holes;
+            (Cow::Owned(tail), 0)
+        };
+        if !halted && tail_allowed.range_cardinality(tail_from..flat.next_slot()) > 0 {
             flat.candidates_into(
                 valid,
                 pool,
-                req.allowed,
-                self.covered,
+                &tail_allowed,
+                tail_from,
                 req.should_stop,
                 flat_scratch,
             )?;
@@ -1038,6 +1065,7 @@ impl VectorWriter {
             return Ok(());
         }
         let in_graph = slot.0 < self.work.covered
+            && !self.work.holes.contains(slot.0)
             && self
                 .work
                 .flat
@@ -1082,6 +1110,7 @@ impl VectorWriter {
             flat: flat.clone(),
             upto,
             prev_covered: self.work.covered,
+            prev_holes: Arc::clone(&self.work.holes),
             prev_segments: self.work.segments.clone(),
             retired: self.retired.clone(),
             seed: self.config.build_seed,
@@ -1112,6 +1141,7 @@ impl VectorWriter {
             .count();
         self.work.tail_len = flat.slots_from(built.upto).count();
         self.work.covered = built.upto;
+        self.work.holes = Arc::default();
         self.work.retired_in_graph = retired_in_graph;
         self.work.graph_len = built.graph_len;
         self.work.segments = built.segments;
@@ -1135,7 +1165,7 @@ impl VectorWriter {
                     flat,
                     &first_seg.index,
                     seg_end,
-                    &self.retired,
+                    &(&self.retired | &*self.work.holes),
                     sample_count,
                     seed,
                     None,
@@ -1226,9 +1256,9 @@ impl VectorWriter {
     /// HNSW-Segmente mit höchstens [`SEGMENT_TOMBSTONE_REBUILD_RATIO`] toten Knoten werden
     /// ohne Distanzberechnung übernommen; entfernte Knoten bleiben als genullte, gesperrte
     /// Wegpunkte. Die Schwelle ist dieselbe, ab der [`BuildJob`] ein Segment neu baut: ein
-    /// stärker ausgedünntes zu übernehmen, verschöbe den Neubau nur. Übernommen wird nur ein
-    /// lückenloses Präfix der Ziel-Slots; der Rest liegt im Flat-Tail, bis `plan_build` ihn
-    /// aufnimmt. Beim Drop des alten Schreibers werden dessen Puffer genullt.
+    /// stärker ausgedünntes zu übernehmen, verschöbe den Neubau nur. Die Slots der übrigen
+    /// Segmente liegen im Flat-Tail, bis `plan_build` sie aufnimmt. Beim Drop des alten
+    /// Schreibers werden dessen Puffer genullt.
     pub fn compact_into(&self, old_to_new: &[u32], keep: &RoaringBitmap) -> Result<VectorWriter> {
         // Ohne Rückstau aufbauen: ein `TailFull` ließe behaltene Vektoren verschwinden.
         let mut next = VectorWriter::new(VectorConfig {
@@ -1282,16 +1312,16 @@ impl VectorWriter {
         Ok(next)
     }
 
-    /// Übernimmt die führenden Segmente in `next`, solange sie unter `old_to_new` genug
-    /// lebende Knoten haben und die Ziel-Slots `< covered` genau die ihren sind. Beim ersten
-    /// Segment, das das nicht erfüllt, endet die Übernahme: `covered` ist eine Präfixgrenze,
-    /// eine Lücke darunter wäre für jede Suche unsichtbar.
+    /// Übernimmt jedes Segment in `next`, das unter `old_to_new` genug lebende Knoten hat
+    /// und dessen Ziel-Bereich hinter dem zuletzt übernommenen liegt und nur seine Slots
+    /// enthält. Belegte Slots davor ohne Segment werden zu Lücken.
     fn carry_segments(
         &self,
         old_to_new: &[u32],
         targets: &RoaringBitmap,
         next: &mut View,
     ) -> Result<()> {
+        let mut holes = RoaringBitmap::new();
         for seg in &self.work.segments {
             let (live, total) = seg.index.surviving_nodes(old_to_new);
             if live == 0 {
@@ -1300,24 +1330,31 @@ impl VectorWriter {
             #[expect(clippy::cast_precision_loss, reason = "Totanteil zur Übernahme")]
             let dead_ratio = total.saturating_sub(live) as f32 / total as f32;
             if dead_ratio > SEGMENT_TOMBSTONE_REBUILD_RATIO {
-                break;
+                continue;
             }
             let mapped = seg.remapped(old_to_new, next.flat.as_ref())?;
-            let end = mapped.slot_max.saturating_add(1);
             let live = u64::try_from(mapped.len)
                 .map_err(|_| VectorError::Index("segment length overflows u64".into()))?;
             if mapped.slot_min < next.covered
-                || targets.range_cardinality(next.covered..end) != live
+                || targets.range_cardinality(mapped.slot_min..=mapped.slot_max) != live
             {
-                break;
+                continue;
             }
-            next.covered = end;
+            let mut gap = RoaringBitmap::new();
+            gap.insert_range(next.covered..mapped.slot_min);
+            gap &= targets;
+            holes |= gap;
+            next.covered = mapped.slot_max.saturating_add(1);
             next.graph_len = next.graph_len.saturating_add(mapped.len);
             next.segments.push(Arc::new(mapped));
         }
         if let Some(flat) = next.flat.as_ref() {
-            next.tail_len = flat.slots_from(next.covered).count();
+            next.tail_len = flat
+                .slots_from(next.covered)
+                .count()
+                .saturating_add(usize::try_from(holes.len()).unwrap_or(usize::MAX));
         }
+        next.holes = Arc::new(holes);
         Ok(())
     }
 
@@ -1558,6 +1595,62 @@ mod compact_tests {
             let got = ids(&new, &vector(q), &all);
             assert_eq!(new_to_old[got[0] as usize], q, "Anfrage {q}: {got:?}");
         }
+    }
+
+    /// Die ältesten Daten gehen zuerst: das erste Segment fällt durch, das zweite bleibt.
+    #[test]
+    fn ausgeduenntes_aeltestes_segment_laesst_die_folgenden_stehen() {
+        const FIRST: u32 = 4_200;
+        const ALL: u32 = 4_400;
+        let mut w = VectorWriter::new(VectorConfig {
+            flat_threshold: 8,
+            tail_limit: usize::MAX,
+            ..VectorConfig::new(DistanceMetric::Euclidean)
+        });
+        for i in 0..ALL {
+            assert_eq!(
+                w.insert(ChunkSlot(i), &vector(i)).unwrap(),
+                InsertOutcome::Inserted
+            );
+        }
+        for upto in [FIRST, ALL] {
+            let job = w.build_job(upto).unwrap();
+            let built = job.run(&AtomicBool::new(false)).unwrap();
+            assert_eq!(w.publish_build(built).unwrap(), PublishOutcome::Published);
+        }
+        assert_eq!(w.work.segments.len(), 2);
+
+        let new_to_old: Vec<u32> = (0..ALL).filter(|&i| i >= FIRST || i % 5 != 0).collect();
+        let mut map = vec![u32::MAX; ALL as usize];
+        for (new, &old) in new_to_old.iter().enumerate() {
+            map[old as usize] = new as u32;
+        }
+        let keep: RoaringBitmap = new_to_old.iter().copied().collect();
+        BUILT_NODES.with(|n| n.set(0));
+        let mut new = w.compact_into(&map, &keep).unwrap();
+        assert_eq!(BUILT_NODES.with(std::cell::Cell::get), 0);
+
+        let live = new_to_old.len();
+        let thinned = live - (ALL - FIRST) as usize;
+        assert_eq!(new.work.segments.len(), 1, "das zweite Segment bleibt");
+        assert_eq!(new.stats().tail_len, thinned);
+        assert_eq!(new.hnsw_covered(), (ALL - FIRST) as usize);
+
+        let all: RoaringBitmap = (0..live as u32).collect();
+        let check = |w: &VectorWriter| {
+            // Ein Slot aus der Lücke und einer aus dem übernommenen Segment.
+            for old in [1u32, ALL - 3] {
+                let got = ids(w, &vector(old), &all);
+                assert_eq!(new_to_old[got[0] as usize], old, "{got:?}");
+            }
+        };
+        check(&new);
+
+        let job = new.build_job(live as u32).unwrap();
+        let built = job.run(&AtomicBool::new(false)).unwrap();
+        assert_eq!(new.publish_build(built).unwrap(), PublishOutcome::Published);
+        assert_eq!(new.stats().tail_len, 0);
+        check(&new);
     }
 
     #[test]
