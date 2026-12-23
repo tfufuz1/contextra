@@ -61,5 +61,6 @@ pub use record_crypto::{
     RecordCipher, RecordContext, RecordHeader, RECORD_HEADER_LEN, RECORD_OVERHEAD, RECORD_VERSION,
 };
 pub use subject_keys::{
-    Anchored, KeyContext, KeyKind, Recovery, Rotation, SubjectKeyStore, KEYS_DIR, SUBJECTS_FILE,
+    Anchored, KeyContext, KeyKind, NoAnchoredEpoch, Recovery, Rotation, SubjectKeyStore, KEYS_DIR,
+    SUBJECTS_FILE,
 };

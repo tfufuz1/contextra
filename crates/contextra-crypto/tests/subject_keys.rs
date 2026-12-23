@@ -4,8 +4,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use contextra_crypto::{
-    CryptoError, KdfParams, KeyContext, KeyKind, KeyManager, RecordContext, SecretString,
-    SubjectKeyStore,
+    CryptoError, KdfParams, KeyContext, KeyKind, KeyManager, NoAnchoredEpoch, RecordContext,
+    SecretString, SubjectKeyStore,
 };
 use contextra_ports::Vfs;
 use contextra_testkit::crash_vfs::{
@@ -74,9 +74,15 @@ fn anchor(vfs: &CrashVfs, store: &mut SubjectKeyStore) -> Result<(), String> {
 
 fn create(vfs: &CrashVfs, passphrase: &str) -> Result<SubjectKeyStore, String> {
     prepare(vfs)?;
-    let mut store =
-        SubjectKeyStore::create(fs(vfs), dir(), ctx(), &pw(passphrase), &KdfParams::MICRO)
-            .map_err(text)?;
+    let mut store = SubjectKeyStore::create(
+        fs(vfs),
+        dir(),
+        ctx(),
+        &pw(passphrase),
+        &KdfParams::MICRO,
+        None,
+    )
+    .map_err(text)?;
     anchor(vfs, &mut store)?;
     Ok(store)
 }
@@ -507,4 +513,30 @@ fn migration_bei_vorhandener_manifest_epoche_wird_abgelehnt() {
     KeyManager::create(&vfs, dir(), &pw("p"), &KdfParams::MICRO).expect("v1");
     let r = SubjectKeyStore::migrate_v1(fs(&vfs), dir(), ctx(), &pw("p"), 3);
     assert!(matches!(r, Err(CryptoError::IntegrityViolation)), "{r:?}");
+}
+
+#[test]
+fn anlegen_ersetzt_eine_vorhandene_tabelle_nur_mit_ausdruecklicher_aussage() {
+    let vfs = CrashVfs::new(CrashSeed(14));
+    drop(create(&vfs, "p").expect("create"));
+    vfs.remove_file(&dir().join("keys.hdr")).expect("entfernen");
+    let before = file(&vfs, "keys/subjects.kdb");
+    let again = |unanchored| {
+        SubjectKeyStore::create(
+            fs(&vfs),
+            dir(),
+            ctx(),
+            &pw("p"),
+            &KdfParams::MICRO,
+            unanchored,
+        )
+    };
+    assert!(matches!(again(None), Err(CryptoError::SubjectKeysExist)));
+    assert_eq!(file(&vfs, "keys/subjects.kdb"), before);
+    assert!(!vfs.exists(&dir().join("keys.hdr")).expect("exists"));
+    // Ein `MANIFEST` mit Epoche liefert die Aussage nicht.
+    assert!(NoAnchoredEpoch::from_manifest(manifest_epoch(&vfs)).is_none());
+    // Abgebrochenes Anlegen: ohne verankerte Epoche darf die Tabelle weichen.
+    drop(again(NoAnchoredEpoch::from_manifest(0)).expect("neu anlegen"));
+    assert_ne!(file(&vfs, "keys/subjects.kdb"), before);
 }

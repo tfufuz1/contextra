@@ -70,6 +70,18 @@ impl KeyContext {
     }
 }
 
+/// Aussage des Aufrufers, dass sein `MANIFEST` noch keine Schlüssel-Epoche trägt. Nur damit darf
+/// [`SubjectKeyStore::create`] eine vorhandene `subjects.kdb` ersetzen.
+#[derive(Debug, Clone, Copy)]
+pub struct NoAnchoredEpoch(());
+
+impl NoAnchoredEpoch {
+    /// `manifest_epoch` ist die Epoche aus dem `MANIFEST` (0, solange keines eine trägt).
+    pub fn from_manifest(manifest_epoch: u64) -> Option<Self> {
+        (manifest_epoch == 0).then_some(Self(()))
+    }
+}
+
 /// Art eines widerrufbaren DEK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyKind {
@@ -378,20 +390,28 @@ impl SubjectKeyStore {
     /// Legt Schlüsselmedium und `keys.hdr` eines neuen Stores an. Die Epoche 1 ist danach über
     /// [`Self::pending_rotation`] im `MANIFEST` zu verankern.
     ///
+    /// Eine vorhandene `subjects.kdb` ohne `keys.hdr` stammt entweder von einem abgebrochenen
+    /// Anlegen oder `keys.hdr` ging verloren. Das unterscheidet nur das `MANIFEST` des Aufrufers.
+    ///
     /// # Errors
-    /// `InvalidInput` bei zu schwachen Kosten oder vorhandenem `keys.hdr`; `Storage` bei I/O.
+    /// `InvalidInput` bei zu schwachen Kosten oder vorhandenem `keys.hdr`; `SubjectKeysExist`,
+    /// wenn `subjects.kdb` existiert und `unanchored` fehlt; `Storage` bei I/O.
     pub fn create(
         vfs: Arc<dyn Vfs>,
         dir: &Path,
         ctx: KeyContext,
         passphrase: &SecretString,
         params: &KdfParams,
+        unanchored: Option<NoAnchoredEpoch>,
     ) -> Result<Self> {
         params.validate_new_store()?;
         if vfs.exists(&keys_path(dir))? {
             return Err(CryptoError::InvalidInput(
                 "keys.hdr existiert bereits".to_string(),
             ));
+        }
+        if unanchored.is_none() && vfs.exists(&kdb_path(dir))? {
+            return Err(CryptoError::SubjectKeysExist);
         }
         let mut store_dek = Zeroizing::new([0u8; 32]);
         crate::zufall::fuellen(store_dek.as_mut_slice())?;

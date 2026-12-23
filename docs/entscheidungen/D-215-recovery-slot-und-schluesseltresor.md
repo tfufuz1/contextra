@@ -59,6 +59,7 @@ Ohne Recovery-Slot sind Byte `128..252` null und Bit 0 gelöscht; jede andere Ko
 - **Recovery-Slot anlegen, ersetzen, entfernen:** nur im entsperrten Store, Datei neu schreiben, ohne Rotation.
 - **Migration von v1:** Der v1-DEK wird zum `StoreDek`-Eintrag in `keys/subjects.kdb` (er verschlüsselt weiter die Bestände), die Argon2id-Kosten bleiben. Reihenfolge wie bei jeder Rotation: `kdb`-Slot, `keys.hdr`, `MANIFEST`, dann Nullen. Bis zum `rename` auf v2 gilt v1; v1 bleibt lesbar.
 - **Schreiben** nur über `Vfs::write_atomic_private`. `keys.hdr.epoch_kek_id` darf dem `MANIFEST` um 1 voraus sein; kleiner oder um mehr voraus ist ein Fehler (Rollback beziehungsweise fremde Datei). Die `kdb` wird mit der Epoche aus `keys.hdr` gewählt.
+- **Anlegen:** Eine vorhandene `subjects.kdb` ohne `keys.hdr` wird nur ersetzt, wenn der Aufrufer belegt, dass sein `MANIFEST` keine Epoche trägt (`NoAnchoredEpoch`); sonst `SubjectKeysExist`. Ein Verlust von `keys.hdr` vernichtet so nicht durch erneutes Anlegen alle Schlüssel.
 - **Fehlerfälle:** falsche Länge, CRC, Magic, reserviertes Byte, Slot-Flag-Widerspruch: `Crypto` („keys.hdr beschädigt“). Unbekanntes Incompat-Bit: `UnsupportedStoreVersion`. Falsche Passphrase oder falsches Recovery-Geheimnis: `InvalidInput` mit gleicher Meldung. Fehlende Datei: `UnsupportedStoreVersion`.
 
 ### Kante `contextra-crypto` → `contextra-sys`

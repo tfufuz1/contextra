@@ -53,6 +53,10 @@ pub enum CryptoError {
 
     #[error("storage or I/O error: {0}")]
     Storage(#[from] contextra_types::ContextraError),
+
+    /// Anlegen abgelehnt, damit keine Schlüssel verloren gehen.
+    #[error("keys/subjects.kdb exists without keys.hdr, refusing to replace it")]
+    SubjectKeysExist,
 }
 
 impl CryptoError {

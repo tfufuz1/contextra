@@ -180,6 +180,7 @@ fn images() -> &'static Images {
             ctx(),
             &pw(),
             &KdfParams::MICRO,
+            None,
         )
         .expect("create");
         anchor(&vfs, &mut store).expect("MANIFEST");
