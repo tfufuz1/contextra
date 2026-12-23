@@ -15,7 +15,7 @@ klasse = "A"
 
 [features]
 default = ["client", "ports-compat"]
-client = ["dep:reqwest", "dep:tokio", "dep:futures", "dep:futures-util"]
+client = ["dep:reqwest", "dep:tokio", "dep:futures-util"]
 ports-compat = ["dep:contextra-types"]
 
 [dependencies]
@@ -25,7 +25,6 @@ parking_lot = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tracing = { workspace = true }
-regex = "1.13"
 thiserror = { workspace = true }
 # Provider-Fingerabdruck (D-138); bereits Workspace-Abhängigkeit.
 blake3 = { workspace = true }
@@ -34,13 +33,11 @@ blake3 = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"], optional = true }
 # `net`: Namensauflösung mit Adressprüfung (`INV-EGRESS-1`).
 tokio = { workspace = true, optional = true, features = ["net"] }
-futures = { version = "0.3", optional = true }
 futures-util = { version = "0.3", optional = true }
 
 [dev-dependencies]
 quick-xml = "0.41"
 proptest = "1.4"
-tracing-test = "0.2"
 criterion = { workspace = true }
 tokio = { workspace = true, features = ["full", "test-util"] }
 
