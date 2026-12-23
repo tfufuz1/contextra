@@ -146,6 +146,22 @@ pub enum VectorError {
     /// Ein Hintergrundjob wurde über sein `cancel`-Flag abgebrochen; der alte Stand bleibt aktiv.
     #[error("cancelled")]
     Cancelled,
+
+    /// Umschlüsselung: ein behaltener Slot hat keinen Ziel-Slot (fehlt oder `u32::MAX`).
+    #[error("slot map: no target for kept slot {old_slot}")]
+    SlotMapMissing {
+        /// Behaltener Quell-Slot ohne Ziel.
+        old_slot: u32,
+    },
+
+    /// Umschlüsselung: die Abbildung ist nicht injektiv.
+    #[error("slot map: target slot {new_slot} assigned twice (source slot {old_slot})")]
+    SlotMapDuplicate {
+        /// Quell-Slot, der den bereits belegten Ziel-Slot beansprucht.
+        old_slot: u32,
+        /// Doppelt belegter Ziel-Slot.
+        new_slot: u32,
+    },
 }
 
 /// Standard-Ergebnistyp von `contextra-vector`.

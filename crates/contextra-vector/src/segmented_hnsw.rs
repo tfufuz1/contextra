@@ -109,6 +109,12 @@ pub(crate) fn plan_adjacent_merge(sizes: &[usize]) -> Option<usize> {
     None
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Zählt je Thread die in neue Segmente eingefügten Knoten (Nachweis „kein Neuaufbau“).
+    pub(crate) static BUILT_NODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Unveränderliches HNSW-Segment für einen festen Slot-Bereich.
 pub struct ImmutableHnswSegment {
     pub(crate) index: HnswIndex,
@@ -139,6 +145,8 @@ impl ImmutableHnswSegment {
             ef_search: 64,
             ..HnswConfig::default()
         };
+        #[cfg(test)]
+        BUILT_NODES.with(|n| n.set(n.get().saturating_add(entries.len())));
         let index = HnswIndex::try_new_with_rng(cfg, Arc::new(layer_rng(seed)))?;
         let mut slot_min = u32::MAX;
         let mut slot_max = 0u32;

@@ -610,6 +610,21 @@ impl HnswIndex {
         Ok(())
     }
 
+    /// `(überlebende, alle)` RAM-Knoten unter `old_to_new`, ohne den Graphen zu kopieren.
+    /// „Alle“ zählt auch bereits tote Knoten, damit sich der Totanteil über mehrere
+    /// Umschlüsselungen nicht unbemerkt anhäuft.
+    pub(crate) fn surviving_nodes(&self, old_to_new: &[u32]) -> (usize, usize) {
+        let nodes = self.inner.hot.nodes.read();
+        let survivors = nodes
+            .iter()
+            .filter(|node| {
+                let idx = usize::try_from(node.doc_id.0).unwrap_or(usize::MAX);
+                old_to_new.get(idx).is_some_and(|&new| new != u32::MAX)
+            })
+            .count();
+        (survivors, nodes.len())
+    }
+
     /// Liefert `(aktive_slots, min_slot, max_slot)` auf Basis von `doc_to_node` (O(n), `B-359`).
     pub(crate) fn active_slot_bounds(&self) -> (usize, u32, u32) {
         self.inner.hot.doc_to_node.read().active_bounds()

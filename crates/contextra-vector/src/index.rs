@@ -1321,9 +1321,16 @@ impl VectorWriter {
 
     /// Erzeugt einen kompaktierten [`VectorWriter`] der nächsten Generation (`SPEC §5.4`, `VEC-WP-32`).
     ///
-    /// Übernimmt nur Slots in `keep` (ohne zurückgezogene Slots) und nummeriert sie dicht
-    /// über `old_to_new` um. Der alte Graph wird nicht übernommen (Neuaufbau erfolgt bei
-    /// Bedarf über `plan_build`); beim Drop des alten Schreibers werden dessen Puffer genullt.
+    /// Übernimmt nur Slots in `keep` (ohne zurückgezogene Slots) und nummeriert sie über
+    /// `old_to_new` um. Die Abbildung muss für jeden behaltenen Slot ein Ziel haben
+    /// ([`VectorError::SlotMapMissing`]) und injektiv sein ([`VectorError::SlotMapDuplicate`]).
+    ///
+    /// HNSW-Segmente mit höchstens [`SEGMENT_TOMBSTONE_REBUILD_RATIO`] toten Knoten werden
+    /// ohne Distanzberechnung übernommen; entfernte Knoten bleiben als genullte, gesperrte
+    /// Wegpunkte. Die Schwelle ist dieselbe, ab der [`BuildJob`] ein Segment neu baut: ein
+    /// stärker ausgedünntes zu übernehmen, verschöbe den Neubau nur. Übernommen wird nur ein
+    /// lückenloses Präfix der Ziel-Slots; der Rest liegt im Flat-Tail, bis `plan_build` ihn
+    /// aufnimmt. Beim Drop des alten Schreibers werden dessen Puffer genullt.
     pub fn compact_into(&self, old_to_new: &[u32], keep: &RoaringBitmap) -> Result<VectorWriter> {
         // Ohne Rückstau aufbauen: ein `TailFull` ließe behaltene Vektoren verschwinden.
         let mut next = VectorWriter::new(VectorConfig {
@@ -1331,7 +1338,7 @@ impl VectorWriter {
             ..self.config
         });
         let mut targets = RoaringBitmap::new();
-        // SQ8-only überträgt die Codes bit-identisch; diese Karte behält nur geprüfte Slots.
+        // Enthält nur geprüfte, behaltene Slots; alles andere gilt Flat und Graph als entfernt.
         let mut kept_map = Vec::new();
         for old_slot in self.slots() {
             if !keep.contains(old_slot) || self.retired.contains(old_slot) {
@@ -1342,28 +1349,21 @@ impl VectorWriter {
                     "compact_into: Slot {old_slot} überschreitet usize"
                 ))
             })?;
-            let Some(&new_slot) = old_to_new.get(slot_idx) else {
-                return Err(VectorError::InvalidInput(format!(
-                    "compact_into: fehlende Ziel-Slot-Zuordnung für Slot {old_slot}"
-                )));
-            };
-            if new_slot == u32::MAX {
-                return Err(VectorError::InvalidInput(format!(
-                    "compact_into: ungültiger Ziel-Slot u32::MAX für behaltenen Slot {old_slot}"
-                )));
-            }
+            let new_slot = old_to_new
+                .get(slot_idx)
+                .copied()
+                .filter(|&new| new != u32::MAX)
+                .ok_or(VectorError::SlotMapMissing { old_slot })?;
             if !targets.insert(new_slot) {
-                return Err(VectorError::InvalidInput(format!(
-                    "compact_into: Ziel-Slot {new_slot} ist mehrfach belegt (Quell-Slot {old_slot})"
-                )));
+                return Err(VectorError::SlotMapDuplicate { old_slot, new_slot });
+            }
+            if kept_map.len() <= slot_idx {
+                kept_map.resize(slot_idx.saturating_add(1), u32::MAX);
+            }
+            if let Some(entry) = kept_map.get_mut(slot_idx) {
+                *entry = new_slot;
             }
             if !self.config.store_raw {
-                if kept_map.len() <= slot_idx {
-                    kept_map.resize(slot_idx.saturating_add(1), u32::MAX);
-                }
-                if let Some(entry) = kept_map.get_mut(slot_idx) {
-                    *entry = new_slot;
-                }
                 continue;
             }
             let Some(vec_data) = self.raw_vector(ChunkSlot(old_slot)) else {
@@ -1378,9 +1378,49 @@ impl VectorWriter {
             next.work.tail_len = remapped.len();
             next.work.flat = Some(remapped);
         }
+        self.carry_segments(&kept_map, &targets, &mut next.work)?;
         next.config.tail_limit = self.config.tail_limit;
         next.publish();
         Ok(next)
+    }
+
+    /// Übernimmt die führenden Segmente in `next`, solange sie unter `old_to_new` genug
+    /// lebende Knoten haben und die Ziel-Slots `< covered` genau die ihren sind. Beim ersten
+    /// Segment, das das nicht erfüllt, endet die Übernahme: `covered` ist eine Präfixgrenze,
+    /// eine Lücke darunter wäre für jede Suche unsichtbar.
+    fn carry_segments(
+        &self,
+        old_to_new: &[u32],
+        targets: &RoaringBitmap,
+        next: &mut View,
+    ) -> Result<()> {
+        for seg in &self.work.segments {
+            let (live, total) = seg.index.surviving_nodes(old_to_new);
+            if live == 0 {
+                continue;
+            }
+            #[expect(clippy::cast_precision_loss, reason = "Totanteil zur Übernahme")]
+            let dead_ratio = total.saturating_sub(live) as f32 / total as f32;
+            if dead_ratio > SEGMENT_TOMBSTONE_REBUILD_RATIO {
+                break;
+            }
+            let mapped = seg.remapped(old_to_new)?;
+            let end = mapped.slot_max.saturating_add(1);
+            let live = u64::try_from(mapped.len)
+                .map_err(|_| VectorError::Index("segment length overflows u64".into()))?;
+            if mapped.slot_min < next.covered
+                || targets.range_cardinality(next.covered..end) != live
+            {
+                break;
+            }
+            next.covered = end;
+            next.graph_len = next.graph_len.saturating_add(mapped.len);
+            next.segments.push(Arc::new(mapped));
+        }
+        if let Some(flat) = next.flat.as_ref() {
+            next.tail_len = flat.slots_from(next.covered).count();
+        }
+        Ok(())
     }
 
     /// Insert für Wiederaufbauten mit `tail_limit = usize::MAX`: alles außer
@@ -1691,5 +1731,116 @@ impl VectorIndex {
         out: &mut Vec<(ChunkSlot, f32)>,
     ) -> Result<()> {
         self.writer.work.search_into(req, scratch, out)
+    }
+}
+
+#[cfg(test)]
+mod compact_tests {
+    use super::*;
+    use crate::segmented_hnsw::BUILT_NODES;
+
+    const N: u32 = 300;
+
+    fn vector(i: u32) -> Vec<f32> {
+        (0..16u32)
+            .map(|d| ((i * 37 + d * 11) as f32 * 0.123).sin() + (i as f32 * 0.017).cos())
+            .collect()
+    }
+
+    fn built_writer() -> VectorWriter {
+        let mut w = VectorWriter::new(VectorConfig {
+            flat_threshold: 8,
+            tail_limit: usize::MAX,
+            ..VectorConfig::new(DistanceMetric::Euclidean)
+        });
+        for i in 0..N {
+            assert_eq!(
+                w.insert(ChunkSlot(i), &vector(i)).unwrap(),
+                InsertOutcome::Inserted
+            );
+        }
+        let built = w
+            .build_job(N)
+            .unwrap()
+            .run(&AtomicBool::new(false))
+            .unwrap();
+        assert_eq!(w.publish_build(built).unwrap(), PublishOutcome::Published);
+        w
+    }
+
+    /// Dichte Umnummerierung aller Slots außer jedem `drop_every`-ten.
+    fn dense_map(drop_every: u32) -> (Vec<u32>, RoaringBitmap, Vec<u32>) {
+        let mut map = vec![u32::MAX; N as usize];
+        let mut keep = RoaringBitmap::new();
+        let mut new_to_old = Vec::new();
+        for old in (0..N).filter(|i| i % drop_every != 0) {
+            map[old as usize] = new_to_old.len() as u32;
+            keep.insert(old);
+            new_to_old.push(old);
+        }
+        (map, keep, new_to_old)
+    }
+
+    fn ids(w: &VectorWriter, query: &[f32], allowed: &RoaringBitmap) -> Vec<u32> {
+        w.search(&SearchRequest::new(query, 5, allowed).with_ef(N as usize))
+            .unwrap()
+            .into_iter()
+            .map(|(slot, _)| slot.0)
+            .collect()
+    }
+
+    #[test]
+    fn umschluesseln_uebernimmt_den_graphen_ohne_neue_knoten() {
+        let old = built_writer();
+        let (map, keep, new_to_old) = dense_map(20);
+        BUILT_NODES.with(|n| n.set(0));
+        let new = old.compact_into(&map, &keep).unwrap();
+
+        let live = new_to_old.len();
+        assert_eq!(new.stats().covered as usize, live);
+        assert_eq!(new.stats().tail_len, 0);
+        assert!(new.plan_build().is_none());
+        // Auch ein erzwungener Aufbau fügt nichts ein.
+        let job = new.build_job(live as u32).unwrap();
+        let _built = job.run(&AtomicBool::new(false)).unwrap();
+        assert_eq!(BUILT_NODES.with(std::cell::Cell::get), 0);
+
+        let all: RoaringBitmap = (0..live as u32).collect();
+        for q in [1u32, 77, 150, 299] {
+            let query = vector(q);
+            let got: Vec<u32> = ids(&new, &query, &all)
+                .into_iter()
+                .map(|slot| new_to_old[slot as usize])
+                .collect();
+            assert_eq!(got, ids(&old, &query, &keep), "Anfrage {q}");
+        }
+    }
+
+    #[test]
+    fn stark_ausgeduenntes_segment_faellt_in_den_tail() {
+        let old = built_writer();
+        let (map, keep, new_to_old) = dense_map(3);
+        let new = old.compact_into(&map, &keep).unwrap();
+        assert_eq!(new.stats().covered, 0);
+        assert_eq!(new.stats().tail_len, new_to_old.len());
+    }
+
+    #[test]
+    fn luecken_in_der_abbildung_sind_typisierte_fehler() {
+        let old = built_writer();
+        let (mut map, keep, _) = dense_map(20);
+        map[1] = u32::MAX;
+        assert_eq!(
+            old.compact_into(&map, &keep).err(),
+            Some(VectorError::SlotMapMissing { old_slot: 1 })
+        );
+        map[1] = map[2];
+        assert_eq!(
+            old.compact_into(&map, &keep).err(),
+            Some(VectorError::SlotMapDuplicate {
+                old_slot: 2,
+                new_slot: map[2]
+            })
+        );
     }
 }
