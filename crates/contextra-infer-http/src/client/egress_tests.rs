@@ -152,6 +152,69 @@ async fn gescheiterte_aufloesung_ist_netzfehler_mit_wiederholung() {
     }
 }
 
+/// Namensauflösung, die nie antwortet: ein Verbindungsaufbau, der hängt, ganz ohne Netz.
+#[derive(Default)]
+struct HangingLookup(AtomicU32);
+
+impl Resolve for HangingLookup {
+    fn resolve(&self, _name: Name) -> Resolving {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(std::future::pending())
+    }
+}
+
+/// Angehaltene Tokio-Zeit: Die Fristen der Standardkonfiguration laufen ohne echtes Warten ab.
+#[tokio::test(start_paused = true)]
+async fn verbindungsaufbau_endet_nach_fuenf_sekunden() {
+    let config = OllamaConfig {
+        base_url: "http://localhost:1".into(),
+        ..Default::default()
+    };
+    let lookup = Arc::new(HangingLookup::default());
+    let mut client = OllamaClient::with_config(config.clone());
+    client.transport.set_lookup(&config, lookup.clone());
+
+    let started = tokio::time::Instant::now();
+    let err = client.embed("m", "a").await.unwrap_err();
+    let elapsed = started.elapsed();
+
+    assert!(matches!(err, OllamaError::Network(_)), "{err:?}");
+    assert_eq!(lookup.0.load(Ordering::SeqCst), 3);
+    // Dreimal 5 s, dazu zwei Pausen zwischen 100 und 300 ms.
+    assert!(
+        (Duration::from_secs(15)..Duration::from_secs(16)).contains(&elapsed),
+        "{elapsed:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn anfrage_endet_nach_dreissig_sekunden() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        // Verbindung offen halten und nie antworten.
+        let _held = listener.accept().await;
+        std::future::pending::<()>().await;
+    });
+    let client = OllamaClient::with_config(OllamaConfig {
+        base_url: url,
+        // Die Lesefrist darf hier nicht an Stelle der Anfragefrist greifen.
+        read_timeout: Duration::from_secs(3600),
+        max_retries: 1,
+        ..Default::default()
+    });
+
+    let started = tokio::time::Instant::now();
+    let err = client.embed("m", "a").await.unwrap_err();
+    let elapsed = started.elapsed();
+
+    assert!(matches!(err, OllamaError::Timeout(_)), "{err:?}");
+    assert!(
+        (Duration::from_secs(30)..Duration::from_secs(31)).contains(&elapsed),
+        "{elapsed:?}"
+    );
+}
+
 #[test]
 fn nat64_adressen_zaehlen_als_eingebettetes_ipv4() {
     for (ip, erlaubt) in [

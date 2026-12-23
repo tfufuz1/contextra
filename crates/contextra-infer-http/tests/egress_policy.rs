@@ -332,3 +332,29 @@ async fn antwortgroesse_und_zeit_sind_begrenzt() {
     assert!(client.try_embed("m", "a").await.is_err());
     assert!(started.elapsed() < Duration::from_secs(3));
 }
+
+#[tokio::test]
+async fn antwort_ohne_laengenangabe_ist_begrenzt() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = vec![0u8; 65536];
+        let _ = socket.read(&mut buf).await;
+        // Gültiger Vektor: Ohne die Grenze gelänge der Aufruf.
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{{\"embedding\":[{}1.0]}}",
+            "1.0,".repeat(500)
+        );
+        let _ = socket.write_all(reply.as_bytes()).await;
+    });
+    let client = OllamaClient::with_config(OllamaConfig {
+        max_response_bytes: 1_000,
+        ..config(&url)
+    });
+    let err = client.try_embed("m", "a").await.unwrap_err();
+    assert!(
+        matches!(&err, OllamaError::InvalidInput(m) if m.contains("cumulative")),
+        "{err:?}"
+    );
+}

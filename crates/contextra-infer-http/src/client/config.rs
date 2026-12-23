@@ -49,7 +49,7 @@ pub struct OllamaConfig {
     pub read_timeout: Duration,
     /// Maximum allowed HTTP response body size in bytes (default: 10 MB)
     pub max_response_bytes: usize,
-    /// Maximum number of retries for transient errors (default: 3)
+    /// Gesamtversuche bei vorübergehenden Fehlern (Standard und Obergrenze: [`MAX_RETRIES`])
     pub max_retries: u32,
     /// Endpoint policy enforcing loopback and remote allowlists
     pub policy: EndpointPolicy,

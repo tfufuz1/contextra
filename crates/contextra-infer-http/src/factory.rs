@@ -58,7 +58,8 @@ pub struct ProviderConfig {
     pub allow_remote_endpoint: bool,
     /// Zeitlimit je HTTP-Anfrage.
     pub request_timeout: Duration,
-    /// Wiederholungen bei vorübergehenden Fehlern (Backoff mit Jitter im Client).
+    /// Versuche bei vorübergehenden Fehlern (Backoff mit Jitter im Client; der Client
+    /// deckelt auf [`crate::client::MAX_RETRIES`]).
     pub max_retries: u32,
 }
 
@@ -311,6 +312,9 @@ mod tests {
         let c = ProviderFingerprint::new("ollama", "ab".into(), 3, true);
         assert_ne!(a.digest, b.digest);
         assert_ne!(a.digest, c.digest);
+        // Modellwechsel bei gleicher Dimension: Nur der Name verrät ihn.
+        let d = ProviderFingerprint::new("ollama", "ac".into(), 3, false);
+        assert_ne!(a.digest, d.digest);
         assert_eq!(a, ProviderFingerprint::new("ollama", "ab".into(), 3, false));
     }
 

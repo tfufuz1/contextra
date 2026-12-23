@@ -42,7 +42,7 @@ quick-xml = "0.41"
 proptest = "1.4"
 tracing-test = "0.2"
 criterion = { workspace = true }
-tokio = { workspace = true, features = ["full"] }
+tokio = { workspace = true, features = ["full", "test-util"] }
 
 [[bench]]
 name = "ollama_bench"

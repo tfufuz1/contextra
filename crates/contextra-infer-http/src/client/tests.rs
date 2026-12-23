@@ -1108,6 +1108,38 @@ async fn test_max_retries_exhaustion() {
 }
 
 #[tokio::test]
+async fn konfiguration_hebt_die_versuchsgrenze_nicht_auf() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server_url = format!("http://{}", listener.local_addr().unwrap());
+    let attempts = Arc::new(AtomicU32::new(0));
+    let count = attempts.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut buf = [0u8; 1024];
+            let _ = socket.read(&mut buf).await;
+            count.fetch_add(1, Ordering::SeqCst);
+            let response =
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            socket.write_all(response.as_bytes()).await.ok();
+        }
+    });
+
+    let client = OllamaClient::with_config(OllamaConfig {
+        base_url: server_url,
+        max_retries: MAX_RETRIES + 1,
+        failure_threshold: 100,
+        ..Default::default()
+    });
+    assert!(client.embed("m", "a").await.is_err());
+    assert_eq!(attempts.load(Ordering::SeqCst), MAX_RETRIES);
+}
+
+#[tokio::test]
 #[cfg(feature = "ports-compat")]
 async fn test_embed_batch_fallback_preserves_order() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); // unwrap

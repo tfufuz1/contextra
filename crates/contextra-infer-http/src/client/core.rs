@@ -1,4 +1,4 @@
-use super::config::{Dialect, OllamaConfig, MAX_BATCH_SIZE};
+use super::config::{Dialect, OllamaConfig, MAX_BATCH_SIZE, MAX_RETRIES};
 use super::errors::is_transient_error;
 use super::policy::{EgressAuditSink, NoopEgressAuditSink, PayloadGate, PermissivePayloadGate};
 use super::transport::Transport;
@@ -123,6 +123,12 @@ impl OllamaClient {
     pub fn with_payload_gate(mut self, payload_gate: Arc<dyn PayloadGate>) -> Self {
         self.transport.payload_gate = payload_gate;
         self
+    }
+
+    /// Gesamtversuche je Aufruf. `max_retries` 0 darf nie „gar kein Versuch“ bedeuten, und
+    /// keine Konfiguration hebt die Obergrenze [`MAX_RETRIES`] auf (`INV-EGRESS-1`).
+    fn attempts(&self) -> u32 {
+        self.config.max_retries.clamp(1, MAX_RETRIES)
     }
 
     /// Health check verifying Ollama availability via GET /api/tags
@@ -314,8 +320,7 @@ impl OllamaClient {
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
         let mut last_err = None;
-        // `max_retries` zählt Gesamtversuche; 0 darf nie bedeuten „gar kein Versuch“.
-        let max_retries = self.config.max_retries.max(1);
+        let max_retries = self.attempts();
 
         for attempt in 0..max_retries {
             match self.try_generate_text(model, prompt).await {
@@ -552,8 +557,7 @@ impl OllamaClient {
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
         let mut last_err = None;
-        // `max_retries` zählt Gesamtversuche; 0 darf nie bedeuten „gar kein Versuch“.
-        let max_retries = self.config.max_retries.max(1);
+        let max_retries = self.attempts();
 
         for attempt in 0..max_retries {
             match self.try_generate(model, prompt).await {
@@ -641,8 +645,7 @@ impl OllamaClient {
         validate_model_name(model)?;
         validate_text_length(text, "text")?;
         let mut last_err = None;
-        // `max_retries` zählt Gesamtversuche; 0 darf nie bedeuten „gar kein Versuch“.
-        let max_retries = self.config.max_retries.max(1);
+        let max_retries = self.attempts();
 
         for attempt in 0..max_retries {
             match self.try_embed(model, text).await {
