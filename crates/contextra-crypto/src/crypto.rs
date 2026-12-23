@@ -387,6 +387,23 @@ impl KeyManager {
             .map_err(|_| CryptoError::IntegrityViolation)
     }
 
+    /// Wie [`Self::encrypt_auto_nonce`], aber mit AAD und getrenntem Tag. Die Nonce stammt aus dem
+    /// Zähler der Instanz und unterliegt derselben Grenze.
+    ///
+    /// Liefert `(Chiffrat, Nonce, Tag)`; Gegenstück ist [`Self::decrypt_with_nonce_and_aad`].
+    ///
+    /// # Errors
+    /// `Encryption`, sobald diese Instanz 2^30 Nonces vergeben hat.
+    pub fn encrypt_auto_nonce_with_aad(
+        &self,
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> Result<(Vec<u8>, [u8; 12], [u8; 16])> {
+        let nonce = self.next_nonce()?;
+        let (ciphertext, tag) = self.encrypt_with_nonce_and_aad(&nonce, aad, plaintext)?;
+        Ok((ciphertext, nonce, tag))
+    }
+
     /// Verschlüsselt `plaintext` mit explizitem 12-Byte-Nonce und AAD (für `MFW5`, `I-13`, `SPEC §6.3`).
     pub fn encrypt_with_nonce_and_aad(
         &self,
@@ -509,6 +526,23 @@ mod tests {
         let mac2 = ledger_mac(&out, b"entry-2").expect("ledger_mac");
         assert_ne!(mac1, [0u8; 32]);
         assert_ne!(mac1, mac2);
+    }
+
+    #[test]
+    fn auto_nonce_mit_aad_zaehlt_und_bindet_die_aad() {
+        let km = KeyManager::try_new("secret", b"salt").expect("init");
+        let (c1, n1, t1) = km
+            .encrypt_auto_nonce_with_aad(b"a", b"klartext")
+            .expect("erste");
+        let (_, n2, _) = km
+            .encrypt_auto_nonce_with_aad(b"a", b"klartext")
+            .expect("zweite");
+        assert_ne!(n1, n2);
+        let plain = km
+            .decrypt_with_nonce_and_aad(&n1, b"a", &c1, &t1)
+            .expect("öffnen");
+        assert_eq!(plain, b"klartext");
+        assert!(km.decrypt_with_nonce_and_aad(&n1, b"b", &c1, &t1).is_err());
     }
 
     #[test]

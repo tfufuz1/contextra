@@ -14,7 +14,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-301` | P2 | Rest: PII-freie HMAC-/Ed25519-Auditkette (`b44620591`). `DeletionProof` v4 samt Prüfer ist umgesetzt. Erst schreiben, wenn es einen Nutzer gibt. | erster Nutzer | `D-203`, `D-216` | Soll |
 | `B-302` | P2 | Krypto-Härtung, Rest: TPM2 Signed PCR Policy (`systemd-pcrlock`, als weiterer Slot in `keys.hdr`, `D-215`) und RFC-9180-HPKE-Export/Import. | `B-300` | `D-203`, `D-211`, `D-215` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
-| `B-310` | P3 | `src/crypto.rs`, `KeyManager::next_nonce` ist nicht öffentlich. Wer `encrypt_with_nonce_and_aad` mit Zähler-Nonce nutzt, verschlüsselt deshalb vorher leere Daten, nur um eine Nonce zu ziehen (`contextra-store`: `src/sealed_blob.rs`, `seal`; `src/sstable/block_codec.rs`, `seal`, je Datenblock). Gewünscht: `next_nonce` öffentlich oder `encrypt_auto_nonce_with_aad`. Danach den Umweg im Store entfernen. | — | `DR1-10` | Statisch geprüft |
 | `B-308` | P3 | Sammelanlage von DEKs (`ensure_keys`) für den Ingest: Einzeln kostet ein neuer DEK im Blatt vier `fdatasync` und zwei neu geschriebene Tabellen. | — | `D-221` | Statisch geprüft |
 | `B-309` | P3 | `ledger_mac` (`src/crypto.rs:43`) hat außer Unit-Test und Benchmark keinen Aufrufer mehr. Entweder für die Auditkette aus `B-301` nutzen oder samt Reexport, Test und Benchmark entfernen. | — | — | Statisch geprüft |
 | `B-311` | P3 | `README.md`: Minimalbeispiel und Typnamen (`aead::seal_record_with_nonce`, `dek::Dek`, `secret::SecretKey`, `UnitKey`, Reifegrad `stable`) gibt es im Code nicht oder widersprechen `capabilities.toml` (`beta`). | — | — | Statisch geprüft |
@@ -73,6 +72,7 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 - Erledigt Credential-Puffer (`8b6a90d05`): vorab reserviert (`geheimnispuffer_waechst_nie`), UTF-8 geliehen geprüft.
 - Die Obergrenze `m_kib <= 1 GiB` aus `keys.hdr` erlaubt einem Angreifer mit Schreibzugriff, kleine Geräte beim Öffnen zum Speicherabbruch zu bringen; eine engere Grenze braucht das Profil.
 - Record-Verschlüsselung (`B-303`): `src/record_crypto.rs`, Byte-Layout und AAD stehen im Modulkopf, `format_entspricht_der_beschreibung` hält sie fest. Je DEK und Prozess genau eine `RecordCipher`, sonst gibt es zwei Zähler; Eigentümer wird die Registratur (`B-300`). Der Zähler überlebt keinen Neustart, die Nonces trennt die Zufallsbasis. Noch ohne Aufrufer (`store`, `DR1-10`/`DR1-14`).
+- Zähler-Nonce mit AAD: `KeyManager::encrypt_auto_nonce_with_aad`; `next_nonce` bleibt privat.
 - Alle Nonces kommen aus `KeyManager::next_nonce` (Grenze `2^30`); `encrypt_with_nonce_and_aad` (WAL) zählt nicht, dort verantwortet der Aufrufer.
 - Neue Stores: `KeyManager::create` lehnt Kosten unter `KdfParams::MICRO` ab; `KdfParams::for_profile` wählt je Profil. Öffnen prüft nur `validate`.
 - Ohne Aufrufer in Produktion: `aead.rs` (`seal`, `open_sealed`, `domain_key`), `KdfParams::encode`/`decode`, `KeyManager::open`.
