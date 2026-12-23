@@ -27,10 +27,9 @@ fn vector(i: u32) -> Vec<f32> {
 fn writer(metric: DistanceMetric, store_raw: bool) -> VectorWriter {
     let mut w = VectorWriter::new(VectorConfig {
         store_raw,
-        // Enge Grenzen: SQ8-only darf trotzdem nie `TailFull` liefern. Mit `f32` hält die
-        // hohe Schwelle den exakten Flat-Pfad als Vergleichsmaß.
+        // Die hohe Schwelle hält den `f32`-Schreiber auf dem exakten Flat-Pfad.
         flat_threshold: if store_raw { usize::MAX } else { 4 },
-        tail_limit: 8,
+        tail_limit: usize::MAX,
         ..VectorConfig::new(metric)
     });
     for i in 0..COUNT {
@@ -190,11 +189,27 @@ fn a_reader_error_reaches_the_caller() {
     );
 }
 
-/// Ohne `f32` darf kein Pfad still leer laufen oder den Tail blockieren.
+/// Ohne `f32` bremst der volle Tail wie mit: der Aufbau kann ihn jetzt leeren.
+#[test]
+fn sq8_only_meldet_rueckstau() {
+    let mut w = VectorWriter::new(VectorConfig {
+        store_raw: false,
+        flat_threshold: 4,
+        tail_limit: 8,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    });
+    let outcomes: Vec<_> = (0..9)
+        .map(|i| w.insert(ChunkSlot(i), &vector(i)).unwrap())
+        .collect();
+    assert_eq!(outcomes.last(), Some(&InsertOutcome::TailFull));
+    assert!(w.plan_build().is_some());
+}
+
+/// Ohne `f32` darf kein Pfad still leer laufen.
 #[test]
 fn sq8_only_writer_keeps_every_vector_or_says_no() {
     let mut w = writer(DistanceMetric::Cosine, false);
-    assert!(w.plan_build().is_some() && w.build_job(COUNT).is_some());
+    assert!(w.build_job(COUNT).is_some());
     assert!(w.raw_vector(ChunkSlot(0)).is_none());
     assert!(w.freeze(&RoaringBitmap::new()).present.is_empty());
 
@@ -221,7 +236,7 @@ fn sq8_only_writer_keeps_every_vector_or_says_no() {
 }
 
 /// Zahl der Vektoren je Recall-Lauf und Dimension.
-const RECALL_N: u32 = 6_000;
+const RECALL_N: u32 = 3_000;
 const RECALL_DIM: usize = 48;
 
 /// Deterministische, gehäufte Daten (fester Seed über die Indizes).

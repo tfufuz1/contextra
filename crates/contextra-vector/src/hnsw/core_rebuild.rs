@@ -543,6 +543,9 @@ impl HnswIndexCore {
                     match vector {
                         VectorData::F32(v) => train_data.push(v.clone()),
                         VectorData::U8(v) => train_data.push(old_q.dequantize(v)?),
+                        VectorData::Shared(_) => {
+                            return Err(VectorError::Index("rebuild: SQ8-only graph".into()))
+                        }
                     }
                     if train_data.len() >= sample_size {
                         break;
@@ -564,6 +567,9 @@ impl HnswIndexCore {
 
         for (doc_id, vector, committed_tx, is_deleted) in all_nodes {
             match &vector {
+                VectorData::Shared(_) => {
+                    return Err(VectorError::Index("rebuild: SQ8-only graph".into()))
+                }
                 VectorData::F32(v) => {
                     new_index.inner.do_insert(doc_id, v, committed_tx)?;
                 }
@@ -611,6 +617,9 @@ impl HnswIndexCore {
 
         for (doc_id, vector, seq) in delta_inserts {
             match &vector {
+                VectorData::Shared(_) => {
+                    return Err(VectorError::Index("rebuild: SQ8-only graph".into()))
+                }
                 VectorData::F32(v) => {
                     new_index.inner.do_insert(doc_id, v, seq)?;
                 }

@@ -134,7 +134,6 @@ pub struct BuildJob {
     prev_covered: u32,
     prev_segments: Vec<Arc<ImmutableHnswSegment>>,
     retired: RoaringBitmap,
-    metric: DistanceMetric,
     seed: u64,
     generation: u64,
     rewrite_seq: u64,
@@ -1085,7 +1084,6 @@ impl VectorWriter {
             prev_covered: self.work.covered,
             prev_segments: self.work.segments.clone(),
             retired: self.retired.clone(),
-            metric: self.config.metric,
             seed: self.config.build_seed,
             generation: self.generation,
             rewrite_seq: self.rewrite_seq,
@@ -1488,7 +1486,12 @@ mod compact_tests {
     }
 
     fn built_writer() -> VectorWriter {
+        built_with(true)
+    }
+
+    fn built_with(store_raw: bool) -> VectorWriter {
         let mut w = VectorWriter::new(VectorConfig {
+            store_raw,
             flat_threshold: 8,
             tail_limit: usize::MAX,
             ..VectorConfig::new(DistanceMetric::Euclidean)
@@ -1527,6 +1530,34 @@ mod compact_tests {
             .into_iter()
             .map(|(slot, _)| slot.0)
             .collect()
+    }
+
+    /// Knoten eines SQ8-Segments tragen nur ihren Slot, auch nach dem Umschlüsseln.
+    fn assert_vectorless(w: &VectorWriter) {
+        use crate::hnsw::types::VectorData;
+        assert!(!w.work.segments.is_empty());
+        for seg in &w.work.segments {
+            assert!(seg.index.source().is_some());
+            let nodes = seg.index.inner.hot.nodes.read();
+            assert!(nodes
+                .iter()
+                .all(|n| matches!(n.vector, VectorData::Shared(s) if s == n.doc_id)));
+        }
+    }
+
+    #[test]
+    fn sq8_segmente_speichern_keine_vektoren_und_bleiben_nach_umschluesseln_suchbar() {
+        let old = built_with(false);
+        assert_vectorless(&old);
+        let (map, keep, new_to_old) = dense_map(20);
+        let new = old.compact_into(&map, &keep).unwrap();
+        assert_vectorless(&new);
+        assert_eq!(new.stats().covered as usize, new_to_old.len());
+        let all: RoaringBitmap = (0..new_to_old.len() as u32).collect();
+        for q in [1u32, 77, 150, 299] {
+            let got = ids(&new, &vector(q), &all);
+            assert_eq!(new_to_old[got[0] as usize], q, "Anfrage {q}: {got:?}");
+        }
     }
 
     #[test]
