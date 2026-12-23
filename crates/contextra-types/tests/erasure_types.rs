@@ -820,3 +820,34 @@ fn b106_jeder_offene_zustand_hat_einen_weg_nach_completed() {
         );
     }
 }
+
+/// `B-107`: Gespeicherte Ausnahmen der früheren Stände bleiben lesbar; die neue
+/// Variante übersteht Schreiben und Lesen.
+#[test]
+fn alte_ausnahmen_bleiben_lesbar_und_hardlink_ueberlebt_den_rundlauf() {
+    let alt = r#"["OutOfScopeExternalCopies",{"LegalHold":{"checkpoint":"c"}},
+        {"NotMeasured":{"layer":"l"}},{"FeatureDisabled":{"layer":"f"}},
+        {"Unprovenanced":{"objects":3}},{"OverlappingSnapshotPinned":{"min_seq":9}}]"#;
+    let gelesen: Vec<ErasureException> = serde_json::from_str(alt).unwrap();
+    assert_eq!(
+        gelesen,
+        vec![
+            ErasureException::OutOfScopeExternalCopies,
+            ErasureException::LegalHold {
+                checkpoint: "c".into()
+            },
+            ErasureException::NotMeasured { layer: "l".into() },
+            ErasureException::FeatureDisabled { layer: "f".into() },
+            ErasureException::Unprovenanced { objects: 3 },
+            ErasureException::OverlappingSnapshotPinned { min_seq: 9 },
+        ]
+    );
+
+    let neu = ErasureException::ExternalHardlink { files: 2 };
+    let json = serde_json::to_string(&neu).unwrap();
+    assert_eq!(json, r#"{"ExternalHardlink":{"files":2}}"#);
+    assert_eq!(
+        serde_json::from_str::<ErasureException>(&json).unwrap(),
+        neu
+    );
+}

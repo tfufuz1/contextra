@@ -406,6 +406,12 @@ pub enum ErasureException {
         /// Minimale gepinnte Sequenznummer.
         min_seq: u64,
     },
+    /// Entfernte Dateien hatten weitere Namen (Hardlinks), unter denen ihr Inhalt
+    /// außerhalb unseres Zugriffs bestehen bleibt (`D-222` Nr. 6).
+    ExternalHardlink {
+        /// Anzahl betroffener Dateien.
+        files: u32,
+    },
 }
 
 /// Zustandsautomat eines Löschauftrags.
