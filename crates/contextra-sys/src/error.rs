@@ -16,7 +16,7 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum Error {
     /// Eine physische Synchronisation (`fsync`/`fdatasync`/`FlushFileBuffers`) ist fehlgeschlagen.
-    /// Nach diesem Fehler ist das betroffene Handle unwiderruflich vergiftet (INV-SYS-FSYNC-1).
+    /// Auf demselben Handle darf danach nicht erneut synchronisiert werden (INV-SYS-FSYNC-1).
     #[error("durability sync failed (errno {0})")]
     SyncFailed(i32),
 
@@ -35,10 +35,6 @@ pub enum Error {
     /// Die angeforderte Operation wird auf der Zielplattform nicht unterstützt.
     #[error("operation unsupported on this platform: {0}")]
     Unsupported(&'static str),
-
-    /// Ein Datei-Handle ist nach einem fehlgeschlagenen Schreiben oder Flush vergiftet (INV-SYS-FSYNC-1).
-    #[error("file handle is permanently poisoned due to previous write or sync failure")]
-    HandlePoisoned,
 
     /// Ein anderer Halter besitzt die exklusive Sperre.
     #[error("already locked: {path}")]
@@ -64,9 +60,6 @@ impl From<Error> for std::io::Error {
             Error::AlreadyLocked { path } => std::io::Error::new(
                 std::io::ErrorKind::WouldBlock,
                 format!("already locked: {}", path.display()),
-            ),
-            Error::HandlePoisoned => std::io::Error::other(
-                "file handle is permanently poisoned due to previous write or sync failure",
             ),
         }
     }

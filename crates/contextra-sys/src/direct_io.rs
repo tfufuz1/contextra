@@ -1,7 +1,7 @@
 //! Ausgerichtete Puffer (`O_DIRECT`) und Seiten-Cache-Hinweise (`posix_fadvise`) (`SPEC §5.7`, `B-201`).
 //!
 //! Kapselt 4-KiB-ausgerichtete Heap-Puffer ([`AlignedBuffer`]), `O_DIRECT`-Nur-Lese-Zugriffe
-//! sowie `POSIX_FADV_DONTNEED`/`POSIX_FADV_RANDOM` in sicheren Rust-Schnittstellen.
+//! sowie `POSIX_FADV_DONTNEED` in sicheren Rust-Schnittstellen.
 
 use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
 use std::fs::File;
@@ -31,15 +31,15 @@ unsafe impl Sync for AlignedBuffer {}
 impl AlignedBuffer {
     /// Legt einen genullten, [`IO_ALIGN`]-ausgerichteten Puffer mit `len` Nutzbytes an.
     ///
-    /// Bei `len == 0` erfolgt keine Heap-Allokation (`NonNull::dangling` mit 4-KiB-Ausrichtung).
+    /// Bei `len == 0` erfolgt keine Heap-Allokation; der Zeiger wird dann nie herausgegeben.
     /// Gibt [`io::ErrorKind::InvalidInput`] zurück, wenn `len` beim Aufrunden auf [`IO_ALIGN`]
     /// überläuft.
     pub fn new_zeroed(len: usize) -> io::Result<Self> {
         if len == 0 {
             let layout = Layout::from_size_align(0, IO_ALIGN)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-            // SAFETY: `IO_ALIGN` ist eine Zweierpotenz (> 0); ein gedangelter, ausgerichteter
-            // Zeiger ist für Slice-Länge 0 gültig und wird in `Drop` nicht freigegeben.
+            // `dangling` ist nicht 4-KiB-ausgerichtet: Alle Zugriffe liefern bei Länge 0 eine
+            // eigene leere Slice, und `Drop` gibt nichts frei.
             let ptr = NonNull::dangling();
             return Ok(Self {
                 ptr,
@@ -327,26 +327,6 @@ pub fn fadvise_dontneed(file: &File, offset: u64, len: u64) -> io::Result<()> {
 /// No-op auf Nicht-Linux-Plattformen.
 #[cfg(not(target_os = "linux"))]
 pub fn fadvise_dontneed(_file: &File, _offset: u64, _len: u64) -> io::Result<()> {
-    Ok(())
-}
-
-/// Meldet dem Kernel (`POSIX_FADV_RANDOM`), dass auf `file` wahlfrei gelesen wird (kein Read-Ahead).
-#[cfg(target_os = "linux")]
-pub fn fadvise_random(file: &File) -> io::Result<()> {
-    use std::os::unix::io::AsRawFd;
-
-    // SAFETY: `file.as_raw_fd()` ist ein gültiger, geöffneter Dateideskriptor für die Dauer des Aufrufs.
-    let rc = unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_RANDOM) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::from_raw_os_error(rc))
-    }
-}
-
-/// No-op auf Nicht-Linux-Plattformen.
-#[cfg(not(target_os = "linux"))]
-pub fn fadvise_random(_file: &File) -> io::Result<()> {
     Ok(())
 }
 
@@ -703,7 +683,6 @@ mod tests {
 
         match open_direct_readonly(&path) {
             Ok(f) => {
-                fadvise_random(&f).unwrap();
                 let mut buf = AlignedBuffer::new_zeroed(IO_ALIGN).unwrap();
                 let n = pread_aligned(&f, IO_ALIGN as u64, &mut buf).unwrap();
                 assert_eq!(n, IO_ALIGN);

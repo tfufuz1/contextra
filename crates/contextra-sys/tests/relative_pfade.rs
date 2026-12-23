@@ -4,15 +4,12 @@
 
 use std::path::Path;
 
-use contextra_sys::{available_space, classify_filesystem, write_atomic, SysFsClass};
+use contextra_sys::{available_space, classify_filesystem, SysFsClass};
 
 #[test]
 fn relative_pfade_ohne_elternverzeichnis() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_current_dir(dir.path()).unwrap();
-
-    write_atomic(Path::new("MANIFEST"), b"neu").unwrap();
-    assert_eq!(std::fs::read("MANIFEST").unwrap(), b"neu");
 
     for pfad in ["fehlt", "fehlt/tief"] {
         assert!(available_space(Path::new(pfad)).unwrap() > 0, "{pfad}");

@@ -345,7 +345,7 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
     let (_token_guard, buffer) = get_process_owner_sid_buffer()?;
     let token_user = buffer.as_ptr() as *const TOKEN_USER;
 
-    // SAFETY: `p_sec_desc` und `p_dacl` wurden von `GetNamedSecurityInfoW` erfolgreich initialisiert und auf Nicht-Null geprüft. `GetAce` liest den ersten Eintrag (Index 0). `EqualSid` vergleicht zwei gültige SID-Zeiger.
+    // SAFETY: `GetNamedSecurityInfoW` meldete Erfolg, damit ist `p_sec_desc` gültig; `p_dacl` ist auf Nicht-Null geprüft und zeigt in den Deskriptor, den `_guard` am Leben hält. `GetAce` liest den ersten Eintrag (Index 0). `EqualSid` vergleicht zwei gültige SID-Zeiger.
     unsafe {
         let mut control: SECURITY_DESCRIPTOR_CONTROL = 0;
         let mut revision = 0u32;
