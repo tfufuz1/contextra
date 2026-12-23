@@ -67,12 +67,17 @@ fn guete(k1: f64) -> (Vec<f64>, f64) {
     let params = Bm25Params { k1, b: 0.75 };
     let (mut ndcg, mut recall) = (Vec::new(), 0.0);
     for zeile in zeilen("queries.jsonl") {
-        let relevant = &urteile[&json(&zeile, "id")];
+        let relevant = urteile.get(&json(&zeile, "id")).unwrap();
         let terme = analyze_query(&json(&zeile, "text"), &cfg).unwrap();
         let treffer = search(&quellen, &terme, &allowed, &stats, &params, K).unwrap();
         let noten: Vec<u32> = treffer
             .iter()
-            .map(|h| relevant.get(&ids[h.slot.0 as usize]).copied().unwrap_or(0))
+            .map(|h| {
+                ids.get(h.slot.0 as usize)
+                    .and_then(|id| relevant.get(id))
+                    .copied()
+                    .unwrap_or(0)
+            })
             .collect();
         let mut ideal: Vec<u32> = relevant.values().copied().collect();
         ideal.sort_unstable_by(|a, b| b.cmp(a));
