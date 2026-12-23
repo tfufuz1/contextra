@@ -461,3 +461,28 @@ async fn gefundener_rest_ergibt_purging() {
     assert_eq!(detail.stage, EraseStage::Purging);
     db.close().await.unwrap();
 }
+
+/// `B-744`: Findet der Plattenscan nach `purge` einen Rest, meldet `verify_erased` nicht
+/// `Purged`.
+#[tokio::test]
+async fn rest_nach_purge_widerlegt_den_beleg() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let text = format!("Notiz mit {CANARY} im Text, die als Rest liegen bleibt.");
+    let datei = docs.path().join("geheim.txt");
+    std::fs::write(&datei, &text).unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let source = datei.to_str().unwrap();
+    db.delete_source(&name(), source, true).await.unwrap();
+    std::fs::create_dir_all(data.path().join("segment-loss")).unwrap();
+    std::fs::write(data.path().join("segment-loss/rest.bin"), &text).unwrap();
+
+    let report = db.purge().await.unwrap();
+    assert!(report.occurrences > 0, "{report:?}");
+    assert_eq!(report.stage, Some(EraseStage::Purging), "{report:?}");
+    let verify = db.verify_erased(Some(&name()), source).await.unwrap();
+    assert_eq!(verify.evidence, ErasureEvidence::Pending, "{verify:?}");
+    db.close().await.unwrap();
+}
