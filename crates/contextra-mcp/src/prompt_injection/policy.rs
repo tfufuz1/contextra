@@ -100,6 +100,7 @@ mod env_tests {
 
 /// Konfiguration zur Initialisierung aus einer externen Konfigurationsdatei.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PromptInjectionConfig {
     #[serde(default)]
     pub policy: QuarantinePolicy,

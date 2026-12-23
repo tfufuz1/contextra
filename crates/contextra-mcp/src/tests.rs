@@ -1482,8 +1482,9 @@ async fn contextra_erase_meldet_bei_rest_nie_purged() {
         ))
         .await;
     assert!(resp.error.is_none(), "{:?}", resp.error);
-    std::fs::create_dir_all(tmp.path().join("segment-loss")).expect("segment-loss");
-    std::fs::write(tmp.path().join("segment-loss/rest.bin"), text).expect("Rest schreiben");
+    // `time_index.bin` steht in der Positivliste des Inventars und wird nur beim Öffnen gelesen:
+    // Das Siegel gelingt, allein der Plattenscan der Fassade findet den Rest.
+    std::fs::write(tmp.path().join("time_index.bin"), text).expect("Rest schreiben");
     let resp = server
         .handle(make_request(
             "contextra_erase",
@@ -1493,6 +1494,7 @@ async fn contextra_erase_meldet_bei_rest_nie_purged() {
             }),
         ))
         .await;
+    assert!(resp.error.is_none(), "{:?}", resp.error);
     let result = resp.result.expect("Antwort");
     assert_eq!(result["purged"], false, "{result}");
     assert_eq!(result["state"], "purging", "{result}");

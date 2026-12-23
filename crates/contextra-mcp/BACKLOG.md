@@ -12,7 +12,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-45g` | P3 | Zeitlimit der Werkzeuge an die Frist der Fassade (`search_within`/`recall_within`) binden (`DEADLINE_CHECK_STRIDE = 64`). Heute gibt das Zeitlimit nur den Aufrufer frei, die Suche läuft weiter. | `B-45f` | `D-186`, `D-204` | Statisch geprüft |
 | `B-801` | P3 | `contextra_consolidate` (1.1) ergänzen und sicherstellen, dass keine redundante `contextra_forget`-Doppelung zu `contextra_erase` entsteht (`SPEC §9.3`, `INV-MCP-1/2`). | `B-711` | `D-200`, `D-203` | Soll |
-| `B-805` | P2 | `src/prompt_injection/guard.rs:PromptInjectionGuard::from_source`: Eine nicht lesbare oder ungültige `CONTEXTRA_MCP_INJECTION_CONFIG` bzw. `CONTEXTRA_MCP_PATTERNS_FILE` wird still übergangen, der Server läuft mit den Standardmustern. Start mit Fehler abbrechen; roter Test: ungültige Datei ergibt einen Fehler. | — | — | Statisch geprüft |
 
 ## Spezifikationen
 
@@ -23,6 +22,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- **Injection-Schutz beim Start (`B-805`, erledigt).** Eine benannte, aber nicht lesbare oder ungültige `CONTEXTRA_MCP_INJECTION_CONFIG` (auch unbekannte Felder) oder `CONTEXTRA_MCP_PATTERNS_FILE` bricht `McpServer::with_write_permission` mit `InvalidInput` ab; die Musterdatei gilt auch neben einer Konfigurationsdatei. Nur dieser Konstruktor liest die Umgebung, `with_sandbox` nimmt die Standardmuster. `PromptInjectionGuard::from_env` liefert `Result`. Tests: `src/prompt_injection/env_tests.rs` (rot geprüft mit verschluckten Fehlern). Suite und beide Clippy (`--no-deps`) grün am 2026-12-23.
+- **Rest-Probe (`B-804`).** `contextra_erase_meldet_bei_rest_nie_purged` legt den Rest in `time_index.bin`: `segment-loss/` duldet seit `B-583` nur leere Vermerke, dort verweigert der Store schon das Siegel (`DurabilityOutcomeUnknown`).
 - `sandbox.rs` `TOOL_REGISTRY` (Kategorie `DatabaseRead|Write|Erase|CodeExecution`, `INV-MCP-1`) ist Single Source of Truth für `tools/list`.
 - `contextra_recall` (`tools_recall.rs`): die `install.key`-Rahmung erzeugt ausschließlich `CollectionHandle::recall`; `content_provenance = retrieved_untrusted_data` bleibt Pflicht.
 - `contextra_erase` erfordert `--allow-erase` und `confirm: true` (`INV-MCP-2`).

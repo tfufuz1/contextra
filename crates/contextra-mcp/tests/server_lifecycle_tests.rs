@@ -90,7 +90,7 @@ async fn test_server_constructors_and_builder_options() {
 
     // 3. Builder chaining
     let custom_tenant = TenantId::try_new(42).ok();
-    let injection_guard = Arc::new(PromptInjectionGuard::from_env());
+    let injection_guard = Arc::new(PromptInjectionGuard::from_env().expect("Guard"));
 
     let server_custom = s1
         .with_tenant_id(custom_tenant)

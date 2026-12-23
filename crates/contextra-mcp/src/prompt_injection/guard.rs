@@ -184,21 +184,18 @@ impl PromptInjectionGuard {
         &self.audit_logger
     }
 
-    /// Lädt die Konfiguration aus einer externen JSON- oder TOML-Datei.
+    /// Lädt die Konfiguration aus einer externen JSON-Datei.
     pub fn load_from_file(path: impl AsRef<Path>) -> Result<Self, String> {
         let path = path.as_ref();
-        let content = std::fs::read_to_string(path)
-            .map_err(|e| format!("Konfigurationsdatei konnte nicht gelesen werden: {e}"))?;
+        let content = std::fs::read_to_string(path).map_err(|e| {
+            format!(
+                "Injection-Konfiguration {} nicht lesbar: {e}",
+                path.display()
+            )
+        })?;
 
         let config: PromptInjectionConfig = serde_json::from_str(&content)
-            .map_err(|e| format!("Fehler beim Parsen der Injection-Konfiguration: {e}"))?;
-
-        let mut patterns = Self::default_patterns();
-        for custom in config.custom_patterns {
-            if !custom.trim().is_empty() && !patterns.contains(&custom) {
-                patterns.push(custom);
-            }
-        }
+            .map_err(|e| format!("Injection-Konfiguration {} ungültig: {e}", path.display()))?;
 
         let audit_log_path = config.audit_log_path.map(PathBuf::from);
         let audit_logger = SecurityAuditLogger::new(audit_log_path);
@@ -210,47 +207,54 @@ impl PromptInjectionGuard {
             } else {
                 config.redaction_placeholder
             },
-            patterns,
+            Self::merge_patterns(Self::default_patterns(), config.custom_patterns),
             audit_logger,
         ))
     }
 
+    fn merge_patterns(mut patterns: Vec<String>, custom: Vec<String>) -> Vec<String> {
+        for pattern in custom {
+            if !pattern.trim().is_empty() && !patterns.contains(&pattern) {
+                patterns.push(pattern);
+            }
+        }
+        patterns
+    }
+
     /// Erstellt eine Instanz basierend auf Umgebungsvariablen.
-    pub fn from_env() -> Self {
+    ///
+    /// # Errors
+    /// Eine benannte Konfigurations- oder Musterdatei ist nicht lesbar oder ungültig.
+    /// Ein Start mit den Standardmustern wäre eine stille Abschwächung.
+    pub fn from_env() -> Result<Self, String> {
         Self::from_source(&process_env_snapshot())
     }
 
     /// Erstellt eine Instanz aus einer injizierten Umgebungs-Quelle.
-    pub(crate) fn from_source(env: &dyn EnvSource) -> Self {
-        let policy = QuarantinePolicy::from_source(env);
-        let log_path = env.var("CONTEXTRA_MCP_SECURITY_LOG").map(PathBuf::from);
-        let audit_logger = SecurityAuditLogger::new(log_path);
+    pub(crate) fn from_source(env: &dyn EnvSource) -> Result<Self, String> {
+        let guard = match env.var("CONTEXTRA_MCP_INJECTION_CONFIG") {
+            Some(config_file) => Self::load_from_file(config_file)?,
+            None => Self::new(
+                QuarantinePolicy::from_source(env),
+                DEFAULT_REDACTION_PLACEHOLDER.to_string(),
+                Self::default_patterns(),
+                SecurityAuditLogger::new(env.var("CONTEXTRA_MCP_SECURITY_LOG").map(PathBuf::from)),
+            ),
+        };
 
-        if let Some(config_file) = env.var("CONTEXTRA_MCP_INJECTION_CONFIG") {
-            if let Ok(guard) = Self::load_from_file(config_file) {
-                return guard;
-            }
-        }
-
-        let mut patterns = Self::default_patterns();
-        if let Some(patterns_file) = env.var("CONTEXTRA_MCP_PATTERNS_FILE") {
-            if let Ok(content) = std::fs::read_to_string(&patterns_file) {
-                if let Ok(custom_list) = serde_json::from_str::<Vec<String>>(&content) {
-                    for pat in custom_list {
-                        if !pat.trim().is_empty() && !patterns.contains(&pat) {
-                            patterns.push(pat);
-                        }
-                    }
-                }
-            }
-        }
-
-        Self::new(
-            policy,
-            DEFAULT_REDACTION_PLACEHOLDER.to_string(),
-            patterns,
-            audit_logger,
-        )
+        let Some(patterns_file) = env.var("CONTEXTRA_MCP_PATTERNS_FILE") else {
+            return Ok(guard);
+        };
+        let content = std::fs::read_to_string(&patterns_file)
+            .map_err(|e| format!("Musterdatei {patterns_file} nicht lesbar: {e}"))?;
+        let custom: Vec<String> = serde_json::from_str(&content)
+            .map_err(|e| format!("Musterdatei {patterns_file} ungültig: {e}"))?;
+        Ok(Self::new(
+            guard.policy,
+            guard.redaction_placeholder,
+            Self::merge_patterns(guard.patterns, custom),
+            guard.audit_logger,
+        ))
     }
 
     /// Prüft ob ein Zeichen ein Zero-Width- oder unsichtbares Steuer-Zeichen ist.

@@ -36,7 +36,8 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 
 ## Konfiguration & Umgebungsvariablen
 - `CONTEXTRA_MCP_ALLOW_WRITE`: Steuert Schreibberechtigungen (`1`, `true`, `yes`). Standardmäßig `false` (Nur-Lese-Modus).
-- `CONTEXTRA_INJECTION_POLICY`: Sicherheitsrichtlinie für Prompt-Injection (`quarantine`, `warn`, `disabled`).
+- `CONTEXTRA_MCP_QUARANTINE_POLICY`: `strict` (Standard), `flag_only`, `escalate`; unbekannte Werte gelten als `strict`.
+- `CONTEXTRA_MCP_INJECTION_CONFIG` (JSON), `CONTEXTRA_MCP_PATTERNS_FILE` (JSON-Liste), `CONTEXTRA_MCP_SECURITY_LOG`: Ist eine benannte Datei nicht lesbar oder ungültig, startet der Server nicht.
 
 ## Bekannte Grenzen
 - [V] Ein Nur-Lese-Betrieb ist per vorhandener Konfiguration bereits vollständig vorgesehen und aktiv:

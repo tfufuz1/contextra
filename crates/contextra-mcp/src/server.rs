@@ -43,15 +43,17 @@ impl McpServer {
             allow_cloud_egress: false,
             max_execution_ms: 5_000,
         };
-        // Die Signatur bleibt `Result` (stabile API für `contextra-cli`); der Aufbau selbst
-        // ist seit dem Rückbau des Volatile-Speichers (`WP-01`) infallibel.
-        Ok(Self::with_sandbox(
-            db,
-            embedder,
-            Arc::new(McpSandbox::new(policy)),
-        ))
+        // Vor dem Aufbau: Eine unbrauchbare Schutzkonfiguration darf den Start nicht überstehen.
+        let guard = PromptInjectionGuard::from_env()
+            .map_err(|e| ContextraError::InvalidInput(e.into_boxed_str()))?;
+        Ok(
+            Self::with_sandbox(db, embedder, Arc::new(McpSandbox::new(policy)))
+                .with_injection_guard(Arc::new(guard)),
+        )
     }
 
+    /// Baut den Server mit den Standardmustern des Injection-Guards; die Umgebung liest
+    /// nur [`Self::with_write_permission`].
     #[expect(
         clippy::disallowed_methods,
         reason = "D-93/none-is-meaning: Fehler bzw. leerer Kanal bedeutet hier fachlich „kein Wert“"
@@ -66,7 +68,7 @@ impl McpServer {
             db,
             embedder,
             sandbox,
-            injection_guard: Arc::new(PromptInjectionGuard::from_env()),
+            injection_guard: Arc::new(PromptInjectionGuard::default()),
             tenant_id,
             fingerprint: None,
             allow_erase: false,
