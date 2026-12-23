@@ -6,7 +6,7 @@
 
 use contextra_types::{ContextraError, DeploymentProfile, Result};
 use std::sync::{Arc, OnceLock};
-use tokio::sync::{oneshot, Semaphore, TryAcquireError};
+use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 /// Prioritätsklasse eines Rechenauftrags (`D-198`, `D-204`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +89,7 @@ impl ComputePool {
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .thread_name(|i| format!("ctx-compute-{i}"))
+            .panic_handler(|_| tracing::error!("Panik in einem Suchauftrag"))
             .build()
             .map_err(|e| ContextraError::Internal(format!("ComputePool init: {e}").into()))?;
         let background = rayon::ThreadPoolBuilder::new()
@@ -180,20 +181,41 @@ impl ComputePool {
 
     /// Übergibt `f` über `oneshot` an den Rechenpool (blockiert nie einen Tokio-I/O-Thread).
     ///
-    /// Lehnt sofort mit `Overloaded` ab, wenn kein Permit frei ist und `try_only` gilt.
+    /// Wartet auf ein Permit der Klasse.
+    ///
+    /// # Errors
+    /// [`ContextraError::Panic`], wenn `f` panikt.
     pub async fn run<R, F>(&self, class: WorkClass, f: F) -> Result<R>
     where
         R: Send + 'static,
         F: FnOnce() -> R + Send + 'static,
     {
+        let permit = self.acquire(class).await?;
+        self.dispatch(class, permit, f).await
+    }
+
+    /// Wartet auf ein Permit der Klasse. Getrennt von [`Self::dispatch`], damit eine Suche mit
+    /// Frist nur das Warten abbricht, nie einen laufenden Auftrag.
+    pub(crate) async fn acquire(&self, class: WorkClass) -> Result<OwnedSemaphorePermit> {
         let sem = match class {
             WorkClass::L1 => Arc::clone(&self.l1_permits),
             WorkClass::L2 => Arc::clone(&self.l2_permits),
         };
-        let permit = sem
-            .acquire_owned()
+        sem.acquire_owned()
             .await
-            .map_err(|_| ContextraError::Internal("ComputePool geschlossen".into()))?;
+            .map_err(|_| ContextraError::Internal("ComputePool geschlossen".into()))
+    }
+
+    pub(crate) async fn dispatch<R, F>(
+        &self,
+        class: WorkClass,
+        permit: OwnedSemaphorePermit,
+        f: F,
+    ) -> Result<R>
+    where
+        R: Send + 'static,
+        F: FnOnce() -> R + Send + 'static,
+    {
         let (tx, rx) = oneshot::channel();
         self.pool_for(class).spawn(move || {
             let result = f();
@@ -202,8 +224,10 @@ impl ComputePool {
                 tracing::trace!("ComputePool-Empfänger abgebrochen");
             }
         });
+        // Der Sender fällt nur beim Abwickeln einer Panik ungesendet weg; dabei werden auch
+        // Permit und alles, was `f` besitzt, freigegeben. Der Panic-Text bleibt draußen.
         rx.await
-            .map_err(|_| ContextraError::Internal("ComputePool-Aufgabe abgebrochen".into()))
+            .map_err(|_| ContextraError::Panic("ComputePool-Aufgabe".into()))
     }
 
     /// Nicht-blockierender Start: gibt `Overloaded` zurück, wenn die Klasse gesättigt ist.
@@ -225,16 +249,7 @@ impl ComputePool {
                 return Err(ContextraError::Internal("ComputePool geschlossen".into()));
             }
         };
-        let (tx, rx) = oneshot::channel();
-        self.pool_for(class).spawn(move || {
-            let result = f();
-            drop(permit);
-            if tx.send(result).is_err() {
-                tracing::trace!("ComputePool-Empfänger abgebrochen");
-            }
-        });
-        rx.await
-            .map_err(|_| ContextraError::Internal("ComputePool-Aufgabe abgebrochen".into()))
+        self.dispatch(class, permit, f).await
     }
 }
 
@@ -390,6 +405,21 @@ mod tests {
         .await;
         drop(release);
         assert_eq!(search.expect("Suche blockiert").unwrap(), 7);
+    }
+
+    /// `B-720`: Eine Panik in der Aufgabe erreicht den Aufrufer als Fehler und hält kein Permit.
+    #[tokio::test]
+    async fn compute_pool_panik_wird_fehler_und_gibt_permit_frei() {
+        let pool = ComputePool::new(ComputePoolConfig::micro()).unwrap();
+        for class in [WorkClass::L1, WorkClass::L2] {
+            let res = pool.run::<(), _>(class, || panic!("absichtlich")).await;
+            assert!(matches!(res, Err(ContextraError::Panic(_))), "{res:?}");
+            let next =
+                tokio::time::timeout(std::time::Duration::from_secs(5), pool.run(class, || 7))
+                    .await
+                    .expect("Permit nach Panik nicht frei");
+            assert_eq!(next.unwrap(), 7);
+        }
     }
 
     #[test]

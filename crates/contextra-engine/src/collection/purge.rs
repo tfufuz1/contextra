@@ -26,9 +26,11 @@ use contextra_types::{
 
 use super::{hex_key, CollectionHandle};
 use crate::commit::prepare::prepare_delete;
-use crate::erasure::driver::{encode_intent, intent_key, OldGenerations};
+use crate::erasure::driver::{
+    decode_slots, encode_intent, encode_slots, intent_key, kept_key, slots_key, OldGenerations,
+};
 use crate::erasure::{
-    kernel, BatchEraseItem, DerivedPolicy, EraseOptions, EraseOutcome, EraseStage,
+    kernel, BatchEraseItem, DerivedPolicy, EraseOptions, EraseOutcome, ErasePreview, EraseStage,
 };
 
 /// Längste und kürzeste Inhaltsmarke in Bytes für den blockweisen Plattenscan.
@@ -95,6 +97,18 @@ impl ErasureMarks {
             } else {
                 self.short_needles.insert(text.as_bytes().to_vec());
             }
+        }
+    }
+
+    /// Marke für einen Namen (Dokumentschlüssel, URI, Abschnittskennung; `D-222` Nr. 1). Kurze
+    /// Namen stehen zufällig überall und belegen nichts.
+    fn push_name(&mut self, name: &[u8]) {
+        if name.len() < MARK_MIN {
+            return;
+        }
+        let start = name.len().saturating_sub(MARK_MAX);
+        if let Some(tail) = name.get(start..) {
+            self.long_needles.insert(tail.to_vec());
         }
     }
 
@@ -165,9 +179,17 @@ impl ErasureMarks {
     /// Nimmt die Texte eines noch gespeicherten Datensatzes aus: Ihr Vorkommen auf der Platte
     /// ist rechtmäßig und belegt keinen Rest. Liefert die Zahl der entfernten Marken.
     fn exclude_record(&mut self, record: &ChunkRecord) -> usize {
-        let before = self.len();
-        let mut texts = vec![record.text.as_bytes(), record.section_id.as_bytes()];
+        let mut texts = vec![
+            record.text.as_bytes(),
+            record.section_id.as_bytes(),
+            record.doc_key.as_bytes(),
+        ];
         texts.extend(metadata_texts(record).map(str::as_bytes));
+        self.exclude(&texts)
+    }
+
+    fn exclude(&mut self, texts: &[&[u8]]) -> usize {
+        let before = self.len();
         let absent = |needle: &Vec<u8>| {
             !texts
                 .iter()
@@ -319,13 +341,24 @@ fn metadata_texts(record: &ChunkRecord) -> impl Iterator<Item = &str> {
 pub(super) struct DocRecords {
     pub(super) keys: BTreeSet<Bytes>,
     pub(super) marks: ErasureMarks,
+    /// Dokumentschlüssel und Abschnittskennungen. Sie werden erst Marken, wenn das Dokument
+    /// ganz verschwindet: Eine lebende Fassung trägt sie zu Recht.
+    names: BTreeSet<Vec<u8>>,
 }
 
 impl DocRecords {
+    fn mark_names(&mut self) {
+        for name in std::mem::take(&mut self.names) {
+            self.marks.push_name(&name);
+        }
+    }
+
     /// Nimmt einen Datensatz auf; ein schon bekannter Schlüssel zählt nicht doppelt.
     fn add(&mut self, key: Bytes, record: &ChunkRecord) {
         if self.keys.insert(key) {
             self.marks.push_text(&record.text);
+            self.names.insert(record.doc_key.as_bytes().to_vec());
+            self.names.insert(record.section_id.as_bytes().to_vec());
             // Metadaten sind Inhalt; sehr kurze Werte („de“, „1“) stehen überall und belegen
             // nichts.
             for text in metadata_texts(record).filter(|t| t.len() >= MARK_MIN) {
@@ -349,10 +382,14 @@ impl CollectionHandle {
         match doc_key {
             Some(key) => {
                 let want = BTreeSet::from([key.clone()]);
-                marks.extend(self.current_records(key).await?.marks);
-                for (_, recs) in self.older_generations(Some(&want)).await? {
-                    marks.extend(recs.marks);
+                let mut records = self.current_records(key).await?;
+                for (_, older) in self.older_generations(Some(&want)).await? {
+                    records.absorb(older);
                 }
+                if self.read_existing_manifest_under_pin(key).await?.is_none() {
+                    records.mark_names();
+                }
+                marks.extend(records.marks);
             }
             None => {
                 for (_, recs) in self.retired_current_records().await? {
@@ -447,6 +484,43 @@ impl CollectionHandle {
         Ok(items)
     }
 
+    /// Vorschau auf [`Self::erase_batch_with_options`]: was betroffen wäre, ohne etwas zu
+    /// schreiben. Je Dokument ein Ergebnis in der Reihenfolge des ersten Auftretens.
+    ///
+    /// Die Vorschau sperrt nichts; gleichzeitige Schreiber können das Ergebnis überholen.
+    ///
+    /// # Fehler
+    /// `InvalidInput` bei zu großem Stapel, sonst Store-Fehler beim Lesen.
+    pub async fn erase_preview(
+        &self,
+        doc_keys: &[DocKey],
+        options: &EraseOptions,
+    ) -> Result<Vec<ErasePreview>> {
+        self.check_batch(doc_keys)?;
+        let mut seen = BTreeSet::new();
+        let roots: Vec<&DocKey> = doc_keys.iter().filter(|k| seen.insert(*k)).collect();
+        let mut out = Vec::with_capacity(roots.len());
+        for root in roots {
+            let mut derived = self.derived_documents(root, true).await?;
+            derived.retain(|d| !seen.contains(d));
+            let mut records = self.current_records(root).await?.keys;
+            let want = BTreeSet::from([root.clone()]);
+            for (_, older) in self.older_generations(Some(&want)).await? {
+                records.extend(older.keys);
+            }
+            let found =
+                !records.is_empty() || self.read_existing_manifest_under_pin(root).await?.is_some();
+            out.push(ErasePreview {
+                doc_key: root.clone(),
+                found,
+                records: records.len(),
+                rejected: options.derived == DerivedPolicy::Reject && !derived.is_empty(),
+                derived,
+            });
+        }
+        Ok(out)
+    }
+
     /// Prüft Ableitungen nach [`EraseOptions::derived`] und löscht dann.
     async fn erase_batch_checked(
         &self,
@@ -467,13 +541,14 @@ impl CollectionHandle {
                 .await;
         }
         let mut accepted = Vec::with_capacity(roots.len());
-        let mut kept = BTreeMap::new();
+        let mut kept: BTreeMap<DocKey, Vec<DocKey>> = BTreeMap::new();
         let mut rejected = Vec::new();
         for root in roots {
-            let mut derived = self.derived_documents(&root, false).await?;
+            // Auch ausgeblendete Ableitungen: Ihre Bytes liegen noch auf der Platte.
+            let mut derived = self.derived_documents(&root, true).await?;
             derived.retain(|d| !seen.contains(d));
             if derived.is_empty() || options.derived == DerivedPolicy::Keep {
-                kept.insert(root.clone(), derived.len());
+                kept.insert(root.clone(), derived);
                 accepted.push(root);
             } else {
                 rejected.push(BatchEraseItem {
@@ -488,12 +563,31 @@ impl CollectionHandle {
                 });
             }
         }
+        // Vor den Quellen: Bricht der Lauf ab, stehen sie noch und derselbe Aufruf setzt fort.
+        let gone = if level == AwaitLevel::Purged && kept.values().any(|d| !d.is_empty()) {
+            self.detach_sources(&accepted.iter().cloned().collect(), options)
+                .await?
+        } else {
+            BTreeSet::new()
+        };
+        let kept: BTreeMap<DocKey, usize> = kept
+            .into_iter()
+            .map(|(doc, derived)| {
+                let count = derived.iter().filter(|d| !gone.contains(d)).count();
+                (doc, count)
+            })
+            .collect();
+        if level == AwaitLevel::Purged {
+            self.remember_kept(&kept).await?;
+        }
         let (mut items, marks) = self
             .erase_batch_impl(accepted, level, options, control)
             .await?;
         for item in &mut items {
             if let Ok(outcome) = &mut item.outcome {
-                outcome.derived_kept = kept.get(&item.doc_key).copied().unwrap_or(0);
+                // Eine Wiederholung bringt die Zahl schon aus dem Beleg mit.
+                let count = kept.get(&item.doc_key).copied().unwrap_or(0);
+                outcome.derived_kept = outcome.derived_kept.max(count);
             }
         }
         items.extend(rejected);
@@ -546,6 +640,27 @@ impl CollectionHandle {
         marks.extend(more);
         items.extend(derived_items);
         Ok((items, marks))
+    }
+
+    /// Legt je Dokument die Zahl behaltener Ableitungen dauerhaft ab, bevor die Löschung
+    /// beginnt (`D-222` Nr. 7); der Beleg übernimmt sie.
+    pub(super) async fn remember_kept(&self, kept: &BTreeMap<DocKey, usize>) -> Result<()> {
+        let mut ops = Vec::new();
+        for (doc_key, &count) in kept.iter().filter(|(_, &count)| count > 0) {
+            ops.push(StagedOp::KvPut {
+                key: kept_key(&self.install_key, self.tenant, self.col, &hex_key(doc_key))?,
+                value: Bytes::copy_from_slice(&(count as u64).to_le_bytes()),
+            });
+        }
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let seq = self
+            .storage
+            .submit_commit(CommitRequest::SubmitBatch { ops })
+            .await
+            .into_result()?;
+        self.wait_visible(seq).await
     }
 
     fn check_batch(&self, doc_keys: &[DocKey]) -> Result<()> {
@@ -688,14 +803,14 @@ impl CollectionHandle {
             // offenem Löschauftrag sind sie gesperrt, liegen aber noch auf der Platte.
             let source = self.add_source_slots(&doc_key, &mut records.keys).await?;
             if manifest.is_none() && records.keys.is_empty() {
+                let receipt = if purge {
+                    self.receipt(&doc_key).await?
+                } else {
+                    None
+                };
                 let earlier = match resumed.get(&doc_key) {
                     Some(slots) => Some(*slots),
-                    None if purge => self
-                        .receipt(&doc_key)
-                        .await?
-                        .filter(|r| r.resumed)
-                        .map(|_| 0),
-                    None => None,
+                    None => receipt.as_ref().filter(|r| r.resumed).map(|_| 0),
                 };
                 items.push(BatchEraseItem {
                     outcome: match earlier {
@@ -703,8 +818,14 @@ impl CollectionHandle {
                         Some(affected_slots) => Ok(EraseOutcome {
                             stage: EraseStage::Purged,
                             affected_slots,
-                            exceptions: Vec::new(),
-                            derived_kept: 0,
+                            exceptions: receipt
+                                .as_ref()
+                                .and_then(|r| r.exceptions.clone())
+                                .unwrap_or_default(),
+                            derived_kept: receipt
+                                .and_then(|r| r.derived_kept)
+                                .and_then(|n| usize::try_from(n).into_iter().next())
+                                .unwrap_or(0),
                         }),
                         None => Err(ContextraError::NotFound(format!("{doc_key:?}").into())),
                     },
@@ -729,6 +850,10 @@ impl CollectionHandle {
                 AwaitLevel::Purged => EraseStage::Purged,
             };
             if purge {
+                records.mark_names();
+                if let Some(manifest) = &manifest {
+                    records.marks.push_name(manifest.source.uri.as_bytes());
+                }
                 marks.extend(std::mem::take(&mut records.marks));
                 to_purge.push((doc_key.clone(), records));
                 purged_items.push(items.len());
@@ -776,6 +901,11 @@ impl CollectionHandle {
     pub async fn exclude_stored_texts(&self, marks: &mut ErasureMarks) -> Result<usize> {
         self.ensure_open()?;
         let mut shared = 0usize;
+        if let Some(view) = self.applier.view(self.tenant, self.col) {
+            for manifest in view.state.read().manifests.values() {
+                shared = shared.saturating_add(marks.exclude(&[manifest.source.uri.as_bytes()]));
+            }
+        }
         for gen in 0..=self.current_gen().0 {
             self.scan_generation(GenerationId(gen), |_, _, record| {
                 shared = shared.saturating_add(marks.exclude_record(&record));
@@ -846,13 +976,15 @@ impl CollectionHandle {
                 doc_ops = ops;
             }
             if let Some(value) = intent {
-                let known = manifest.is_some()
-                    || self
-                        .storage
-                        .source_record(self.tenant, self.col, doc_key)
-                        .await?
-                        .is_some_and(|s| !s.slots.is_empty());
-                if known {
+                let source = self.source_slots(doc_key).await?;
+                if let Some((gen, slots)) = source.as_ref().filter(|(_, s)| !s.is_empty()) {
+                    let hex = hex_key(doc_key);
+                    doc_ops.push(StagedOp::KvPut {
+                        key: slots_key(&self.install_key, self.tenant, self.col, &hex)?,
+                        value: encode_slots(*gen, slots),
+                    });
+                }
+                if manifest.is_some() || source.is_some_and(|(_, s)| !s.is_empty()) {
                     doc_ops.push(StagedOp::KvPut {
                         key: intent_key(self.tenant, self.col, doc_key),
                         value: value.clone(),
@@ -878,23 +1010,49 @@ impl CollectionHandle {
         Ok(manifests)
     }
 
+    /// Generation und Slots eines Dokuments: aus dem Quellenkatalog, ergänzt um die Marke der
+    /// Absicht (`B-578`).
+    pub(super) async fn source_slots(
+        &self,
+        doc_key: &DocKey,
+    ) -> Result<Option<(GenerationId, Vec<ChunkSlot>)>> {
+        let source = self
+            .storage
+            .source_record(self.tenant, self.col, doc_key)
+            .await?
+            .map(|s| (s.gen, s.slots));
+        let key = slots_key(&self.install_key, self.tenant, self.col, &hex_key(doc_key))?;
+        let marked = match self.storage.get_tracked(TxId::new(0), &key).await? {
+            Some(raw) => Some(decode_slots(&raw)?),
+            None => None,
+        };
+        Ok(match (source, marked) {
+            (Some((gen, mut slots)), Some((marked_gen, more))) if gen == marked_gen => {
+                slots.extend(more);
+                slots.sort_unstable_by_key(|s| s.0);
+                slots.dedup();
+                Some((gen, slots))
+            }
+            // Ältere Generationen findet der Index ([`Self::older_generations`]).
+            (source, marked) => source.or(marked),
+        })
+    }
+
     /// Ergänzt die Schlüssel aller Slots des Quellendatensatzes und liefert Generation und Slots.
     async fn add_source_slots(
         &self,
         doc_key: &DocKey,
         keys: &mut BTreeSet<Bytes>,
     ) -> Result<Option<(GenerationId, Vec<ChunkSlot>)>> {
-        let Some(source) = self
-            .storage
-            .source_record(self.tenant, self.col, doc_key)
-            .await?
-        else {
+        let Some((gen, slots)) = self.source_slots(doc_key).await? else {
             return Ok(None);
         };
-        keys.extend(source.slots.iter().map(|&slot| {
-            Bytes::copy_from_slice(&record_key(self.tenant, self.col, source.gen, slot))
-        }));
-        Ok(Some((source.gen, source.slots)))
+        keys.extend(
+            slots
+                .iter()
+                .map(|&slot| Bytes::copy_from_slice(&record_key(self.tenant, self.col, gen, slot))),
+        );
+        Ok(Some((gen, slots)))
     }
 
     /// Entfernbare Datensätze der aktuellen Generation: ohne lebendes Manifest alle Slots der
@@ -973,7 +1131,14 @@ impl CollectionHandle {
             ..EraseOptions::default()
         };
         let mut marks = ErasureMarks::default();
-        for recs in documents.values_mut() {
+        for (doc_key, recs) in &mut documents {
+            if self
+                .read_existing_manifest_under_pin(doc_key)
+                .await?
+                .is_none()
+            {
+                recs.mark_names();
+            }
             marks.extend(std::mem::take(&mut recs.marks));
         }
         if !documents.is_empty() {
@@ -989,6 +1154,19 @@ impl CollectionHandle {
         while documents.peek().is_some() {
             let mut chunk: Vec<(DocKey, DocRecords)> =
                 documents.by_ref().take(MAX_ERASE_BATCH_DOCS).collect();
+            // Ohne lebendes Manifest verschwindet das Dokument ganz, also auch sein Schlüssel in
+            // den Ableitungen (`D-219`). Vor den Sperren, `detach_sources` nimmt eigene.
+            let mut removed = BTreeSet::new();
+            for (doc_key, _) in &chunk {
+                if self
+                    .read_existing_manifest_under_pin(doc_key)
+                    .await?
+                    .is_none()
+                {
+                    removed.insert(doc_key.clone());
+                }
+            }
+            self.detach_sources(&removed, &options).await?;
             // Exklusive Guards, danach erst die Manifeste lesen (`B-706`).
             let _docs = self
                 .doc_locks
@@ -1026,24 +1204,20 @@ impl CollectionHandle {
         skip: &BTreeSet<Bytes>,
     ) -> Result<DocRecords> {
         let mut out = DocRecords::default();
-        let Some(source) = self
-            .storage
-            .source_record(self.tenant, self.col, doc_key)
-            .await?
-        else {
+        let Some((gen, slots)) = self.source_slots(doc_key).await? else {
             return Ok(out);
         };
         #[cfg(test)]
         current_records_hook::fire();
-        // `source.gen` stammt aus dem zuvor gelesenen `source_record` (nicht `current_gen()`),
+        // `gen` stammt aus dem zuvor gelesenen Quellendatensatz (nicht `current_gen()`),
         // sodass ein paralleler Cutover hier nie eine alte `CommitSeq` mit einer neuen
         // Generation paart. Der folgende Test `cutover_zwischen_source_record_und_pin_in_current_records_konsistent`
         // belegt, dass ein Cutover zwischen `source_record` und `pin_current` keine Datensätze verliert.
         let pin = self.storage.pin_current();
         let seq = pin.seq_no();
-        for slot in source.slots {
+        for slot in slots {
             // Generation aus dem Quellendatensatz, nicht die aktuelle.
-            let key = Bytes::copy_from_slice(&record_key(self.tenant, self.col, source.gen, slot));
+            let key = Bytes::copy_from_slice(&record_key(self.tenant, self.col, gen, slot));
             if skip.contains(&key) {
                 continue;
             }
@@ -1155,10 +1329,23 @@ impl CollectionHandle {
     pub(super) async fn scan_generation(
         &self,
         gen: GenerationId,
+        f: impl FnMut(Bytes, ChunkSlot, ChunkRecord),
+    ) -> Result<()> {
+        self.scan_generation_from(gen, 0, f).await
+    }
+
+    /// Wie [`Self::scan_generation`], aber erst ab Slot `start`.
+    pub(super) async fn scan_generation_from(
+        &self,
+        gen: GenerationId,
+        start: u32,
         mut f: impl FnMut(Bytes, ChunkSlot, ChunkRecord),
     ) -> Result<()> {
         let prefix = record_prefix(self.tenant, self.col, gen);
-        let mut cursor: Option<Bytes> = None;
+        // Der Cursor ist ausschließend: Er zeigt auf den letzten schon gelesenen Slot.
+        let mut cursor: Option<Bytes> = start
+            .checked_sub(1)
+            .map(|last| record_key(self.tenant, self.col, gen, ChunkSlot(last)));
         loop {
             let (page, next) = self
                 .storage
@@ -1187,13 +1374,13 @@ impl CollectionHandle {
 
     /// Zählt gelesene Datensätze (nur unter `cfg(test)`).
     #[cfg(test)]
-    fn count_read(&self) {
+    pub(super) fn count_read(&self) {
         self.records_read
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[cfg(not(test))]
-    fn count_read(&self) {}
+    pub(super) fn count_read(&self) {}
 
     /// Nimmt einen Auftrag je Schlüsselmenge an und führt ihn bis zum Löschbeleg. `target_key`
     /// benennt das Ziel im Journal (Dokumentschlüssel oder Stapel).
@@ -1216,7 +1403,7 @@ impl CollectionHandle {
             // `pin.seq_no()` als eindeutige Eingabe für `erasure_id` und wird sofort gedroppt.
             // An dieser Stelle werden weder Generation noch View noch Datensätze unter `pin` gelesen.
             let pin = self.storage.pin_current();
-            let id = kernel::erasure_id(self.tenant, pin.seq_no(), &patterns);
+            let id = kernel::erasure_id(&self.install_key, self.tenant, pin.seq_no(), &patterns)?;
             drop(pin);
             let job = || kernel::NewJob {
                 id,

@@ -1,4 +1,5 @@
 //! Integrationstests für den Pending-Delete-Hintergrundarbeiter der Engine (`B-55d`).
+#![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
 

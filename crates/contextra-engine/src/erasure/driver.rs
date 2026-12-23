@@ -19,8 +19,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use contextra_crypto::InstallKey;
 use contextra_types::{
-    CatalogColId, CollectionName, ContextraError, DocKey, ErasureId, ErasurePolicy, ErasureReason,
-    ReinsertPolicy, Result, TenantId,
+    CatalogColId, ChunkSlot, CollectionName, ContextraError, DocKey, ErasureException, ErasureId,
+    ErasurePolicy, ErasureReason, GenerationId, ReinsertPolicy, Result, TenantId,
 };
 use parking_lot::Mutex;
 use tokio::sync::{watch, Notify};
@@ -30,6 +30,9 @@ use super::EraseOptions;
 /// Präfix aller Absichten.
 pub(crate) const INTENT_PREFIX: &[u8] = b"erase-intent:";
 const RECEIPT_PREFIX: &str = "erase-receipt:";
+const KEPT_PREFIX: &str = "erase-kept:";
+const SLOTS_PREFIX: &str = "erase-slots:";
+const RECEIPT_VERSION: u8 = 2;
 const MARK_VERSION: u8 = 1;
 
 /// Prozesslokaler Zustand; wird von der `Engine` besessen und an jedes Handle geteilt.
@@ -45,8 +48,51 @@ pub(crate) struct ErasureDriver {
     pub(crate) failures: AtomicU64,
     /// Collections, deren Verdichtung ein Löschauftrag zurückgestellt hat.
     pub(crate) deferred: Mutex<BTreeSet<(TenantId, CatalogColId)>>,
+    /// Nur Tests: Dokumente, deren Datensätze als nicht lesbar gelten. Rohes Beschädigen
+    /// lehnt der Store für Datensatzschlüssel ab.
+    #[cfg(test)]
+    pub(crate) unreadable: Mutex<BTreeSet<DocKey>>,
+    /// Absichten, die der letzte Durchlauf nicht lesen konnte (`D-222` Nr. 10).
+    pub(crate) stuck: Mutex<BTreeSet<Bytes>>,
     /// Fundstellen je Dokument in abgelösten Generationen.
     pub(crate) old_generations: Mutex<BTreeMap<(TenantId, CatalogColId), Arc<OldGenerations>>>,
+    /// Ableitungskanten aller gespeicherten Datensätze je Collection.
+    pub(crate) lineage: Mutex<BTreeMap<(TenantId, CatalogColId), Lineage>>,
+}
+
+/// Fundstelle einer Ableitung: abgeleitetes Dokument, Generation, Slot.
+pub(crate) type Derivation = (DocKey, u64, u32);
+
+/// Ableitungskanten, auch ausgeblendeter Datensätze. Ein Datensatz ändert sich nie und Slots
+/// steigen je Generation, deshalb liest eine Auffrischung nur, was hinter `next` liegt.
+/// Kanten gelöschter Dokumente fallen weg ([`Lineage::forget`], [`Lineage::remove`]), sonst
+/// hielte der Index ihre Schlüssel bis zum Schließen im Speicher.
+#[derive(Default)]
+pub(crate) struct Lineage {
+    /// Je Generation der erste noch ungelesene Slot.
+    pub(crate) next: BTreeMap<u64, u32>,
+    pub(crate) by_source: BTreeMap<DocKey, BTreeSet<Derivation>>,
+}
+
+impl Lineage {
+    /// Entfernt eine Kante, deren Datensatz im Store fehlt.
+    pub(crate) fn remove(&mut self, source: &DocKey, derivation: &Derivation) {
+        if let Some(edges) = self.by_source.get_mut(source) {
+            edges.remove(derivation);
+            if edges.is_empty() {
+                self.by_source.remove(source);
+            }
+        }
+    }
+
+    /// Entfernt alle Kanten eines gelöschten Dokuments, als Quelle wie als Ableitung.
+    pub(crate) fn forget(&mut self, doc_key: &DocKey) {
+        self.by_source.remove(doc_key);
+        self.by_source.retain(|_, edges| {
+            edges.retain(|(dependent, _, _)| dependent != doc_key);
+            !edges.is_empty()
+        });
+    }
 }
 
 impl ErasureDriver {
@@ -194,14 +240,106 @@ pub(crate) fn decode_intent(value: &[u8]) -> Result<(EraseOptions, CollectionNam
     Ok((options, CollectionName::try_new(name.to_string())?))
 }
 
+/// Schlüssel einer Marke je Dokument: ein MAC mit dem Installationsschlüssel, je Zweck in
+/// eigener Domäne, damit er kein Dokument im Klartext nennt.
+fn marker_key(
+    install_key: &InstallKey,
+    prefix: &str,
+    domain: &str,
+    tenant: TenantId,
+    col: CatalogColId,
+    doc_hex: &str,
+) -> Result<Bytes> {
+    let mut key = prefix.to_string();
+    for byte in keyed_id(
+        install_key,
+        &format!("{domain}/{}/{}/{doc_hex}", tenant.as_u64(), col.as_u32()),
+    )? {
+        key.push_str(&format!("{byte:02x}"));
+    }
+    Ok(Bytes::from(key))
+}
+
+/// 16 Byte MAC zu `text` mit dem Installationsschlüssel (`D-222` Nr. 8).
+pub(crate) fn keyed_id(install_key: &InstallKey, text: &str) -> Result<[u8; 16]> {
+    let mut id = [0u8; 16];
+    for (part, half) in id.chunks_mut(8).enumerate() {
+        let marker = install_key
+            .marker(&format!("{part}/{text}"))
+            .map_err(|e| ContextraError::Internal(format!("Löschkennung: {e}").into()))?;
+        for (out, byte) in half.iter_mut().zip(marker) {
+            *out = byte;
+        }
+    }
+    Ok(id)
+}
+
+/// Zahl der behaltenen Ableitungen, dauerhaft vom Aufruf bis zum Beleg: Die Wiederaufnahme
+/// kennt den Aufruf nicht.
+pub(crate) fn kept_key(
+    install_key: &InstallKey,
+    tenant: TenantId,
+    col: CatalogColId,
+    doc_hex: &str,
+) -> Result<Bytes> {
+    marker_key(install_key, KEPT_PREFIX, "erase-kept", tenant, col, doc_hex)
+}
+
+/// Slots der Quelle, dauerhaft von der Absicht bis zum Beleg (`B-578`): Der WAL-Schnitt des
+/// Löschlaufs entfernt die Quelle aus dem Katalog, eine Nachprüfung danach fände sonst keine
+/// Slots und meldete „kein Rest“.
+pub(crate) fn slots_key(
+    install_key: &InstallKey,
+    tenant: TenantId,
+    col: CatalogColId,
+    doc_hex: &str,
+) -> Result<Bytes> {
+    marker_key(
+        install_key,
+        SLOTS_PREFIX,
+        "erase-slots",
+        tenant,
+        col,
+        doc_hex,
+    )
+}
+
+/// Wert zu [`slots_key`]: Generation und Slots, keine Inhalte.
+pub(crate) fn encode_slots(gen: GenerationId, slots: &[ChunkSlot]) -> Bytes {
+    let mut out = gen.0.to_le_bytes().to_vec();
+    for slot in slots {
+        out.extend_from_slice(&slot.0.to_le_bytes());
+    }
+    Bytes::from(out)
+}
+
+/// Umkehrung von [`encode_slots`].
+pub(crate) fn decode_slots(value: &[u8]) -> Result<(GenerationId, Vec<ChunkSlot>)> {
+    let bad = || malformed("Slotmarke");
+    let (gen, rest) = value.split_first_chunk::<8>().ok_or_else(bad)?;
+    if rest.len() % 4 != 0 {
+        return Err(bad());
+    }
+    let slots = rest
+        .chunks_exact(4)
+        .filter_map(|c| c.first_chunk::<4>())
+        .map(|c| ChunkSlot(u32::from_le_bytes(*c)))
+        .collect();
+    Ok((GenerationId(u64::from_le_bytes(*gen)), slots))
+}
+
 /// Löschbeleg eines Dokuments.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Receipt {
     pub(crate) id: ErasureId,
     pub(crate) completed_at_ms: u64,
     /// Die Wiederaufnahme hat den Auftrag beendet: Der Aufrufer von `erase` kennt nur den
     /// Fehler und darf beim Wiederholen Erfolg statt `NotFound` erhalten.
     pub(crate) resumed: bool,
+    /// `None`: Beleg in der Fassung 1, die Ausnahmen sind unbekannt (`D-222` Nr. 7).
+    pub(crate) exceptions: Option<Vec<ErasureException>>,
+    /// Behaltene Ableitungen; `None` wie bei `exceptions`.
+    pub(crate) derived_kept: Option<u64>,
 }
 
 impl Receipt {
@@ -211,41 +349,41 @@ impl Receipt {
         col: CatalogColId,
         doc_hex: &str,
     ) -> Result<Bytes> {
-        let mut key = RECEIPT_PREFIX.to_string();
-        for part in 0..2u8 {
-            let marker = install_key
-                .marker(&format!(
-                    "erase-receipt/{part}/{}/{}/{doc_hex}",
-                    tenant.as_u64(),
-                    col.as_u32()
-                ))
-                .map_err(|e| ContextraError::Internal(format!("Löschbeleg: {e}").into()))?;
-            for byte in marker {
-                key.push_str(&format!("{byte:02x}"));
-            }
-        }
-        Ok(Bytes::from(key))
+        marker_key(
+            install_key,
+            RECEIPT_PREFIX,
+            "erase-receipt",
+            tenant,
+            col,
+            doc_hex,
+        )
     }
 
-    pub(crate) fn encode(&self) -> Bytes {
-        let mut out = vec![MARK_VERSION, u8::from(self.resumed)];
+    pub(crate) fn encode(&self) -> Result<Bytes> {
+        let mut out = vec![RECEIPT_VERSION, u8::from(self.resumed)];
         out.extend_from_slice(&self.id.0);
         out.extend_from_slice(&self.completed_at_ms.to_le_bytes());
-        Bytes::from(out)
+        out.extend(serde_json::to_vec(&(&self.exceptions, self.derived_kept))?);
+        Ok(Bytes::from(out))
     }
 
     pub(crate) fn decode(value: &[u8]) -> Result<Self> {
         let bad = || malformed("Löschbeleg");
         let (head, rest) = value.split_first_chunk::<2>().ok_or_else(bad)?;
-        let (id, at) = rest.split_first_chunk::<16>().ok_or_else(bad)?;
+        let (id, rest) = rest.split_first_chunk::<16>().ok_or_else(bad)?;
+        let (at, tail) = rest.split_first_chunk::<8>().ok_or_else(bad)?;
         let [version, resumed] = *head;
-        if version != MARK_VERSION {
-            return Err(bad());
-        }
+        let (exceptions, derived_kept) = match version {
+            MARK_VERSION if tail.is_empty() => (None, None),
+            RECEIPT_VERSION => serde_json::from_slice(tail).map_err(|_| bad())?,
+            _ => return Err(bad()),
+        };
         Ok(Self {
             id: ErasureId(*id),
-            completed_at_ms: u64::from_le_bytes(<[u8; 8]>::try_from(at).map_err(|_| bad())?),
+            completed_at_ms: u64::from_le_bytes(*at),
             resumed: resumed != 0,
+            exceptions,
+            derived_kept,
         })
     }
 }
@@ -280,8 +418,19 @@ mod tests {
             id: ErasureId([5; 16]),
             completed_at_ms: 42,
             resumed: true,
+            exceptions: Some(vec![ErasureException::ExternalHardlink { files: 2 }]),
+            derived_kept: Some(3),
         };
-        assert_eq!(Receipt::decode(&receipt.encode()).unwrap(), receipt);
+        assert_eq!(
+            Receipt::decode(&receipt.encode().unwrap()).unwrap(),
+            receipt
+        );
+        // Fassung 1 endet nach dem Zeitstempel: Ausnahmen unbekannt, nicht leer.
+        let mut old = vec![MARK_VERSION, 0];
+        old.extend_from_slice(&[5; 16]);
+        old.extend_from_slice(&42u64.to_le_bytes());
+        let old = Receipt::decode(&old).unwrap();
+        assert_eq!((old.exceptions, old.derived_kept), (None, None));
         assert!(Receipt::decode(b"x").is_err());
         assert!(decode_intent(b"\x02").is_err());
     }

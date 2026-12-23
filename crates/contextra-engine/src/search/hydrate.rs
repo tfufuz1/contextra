@@ -29,14 +29,18 @@ pub struct HydratedHit {
 
 /// Führt **genau eine** Hydrationsphase für die fusionierten Top-k-Treffer aus
 /// (`I-ENG-3`) und führt eine ACL-Zweitprüfung am Manifest durch (`I-ENG-4`).
+///
+/// `should_stop` wird vor jedem Lesezugriff gefragt. Nach einem Abbruch (zweiter Rückgabewert
+/// `true`) fehlen die noch nicht geladenen Treffer; die geladenen durchlaufen jede Prüfung.
 pub async fn hydrate_once(
     storage: &LsmStorage,
     scope: &QueryScope,
     fused: &[FusedHit],
-) -> Result<Vec<HydratedHit>> {
+    should_stop: &(dyn Fn() -> bool + Sync),
+) -> Result<(Vec<HydratedHit>, bool)> {
     scope.check_not_expired()?;
     if fused.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
 
     // Nur Slots zulassen, die im Scope erlaubt sind (defensive Zweitprüfung).
@@ -46,11 +50,16 @@ pub async fn hydrate_once(
         .filter(|h| scope.contains_slot(h.slot))
         .collect();
     if filtered.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
 
     let mut raw_values = Vec::with_capacity(filtered.len());
+    let mut stopped = false;
     for hit in &filtered {
+        if should_stop() {
+            stopped = true;
+            break;
+        }
         let key = record_key(scope.tenant, scope.view.col, scope.view.gen, hit.slot);
         let val = storage
             .get_at_seq_tracked(TxId::new(0), &key, scope.seq.as_u64())
@@ -105,5 +114,5 @@ pub async fn hydrate_once(
         });
     }
 
-    Ok(results)
+    Ok((results, stopped))
 }

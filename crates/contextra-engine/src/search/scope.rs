@@ -2,8 +2,11 @@
 //!
 //! **Zweck:** `QueryScope` als einziger Lese-Eingang der Engine (`SPEC §8.2`, `D-71`, `I-ENG-2`).
 //!
-//! `allowed = Sichtbar(seq) ∩ FilterIndex(Metadaten, Zeit) ∩ AccessFilter(Principal)
-//!            ∖ G1-gesperrt ∖ Taint(falls exclude_tainted) ∖ Ersetzt(seq)`
+//! `allowed = Sichtbar(seq) ∩ AccessFilter(Principal) ∖ Taint(falls exclude_tainted)
+//!            ∖ G1-gesperrt ∩ FilterIndex(Metadaten) ∩ RelationScope`
+//!
+//! Die Menge steht fest, bevor ein Signal rechnet (`INV-SEARCH-3`). Ersetzte Fassungen fehlen
+//! schon in `Sichtbar(seq)`: Der neue Stand zieht ihre Slots im selben Commit zurück.
 //!
 //! `QueryScope` ist bewusst **nicht** `Clone`. Alle Signale und die Hydration erhalten
 //! `&QueryScope` derselben Instanz.
@@ -12,12 +15,13 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use contextra_store::txn::SnapshotGuard;
-use contextra_types::{ChunkSlot, CommitSeq, FilterExpr, Result, TenantId};
+use contextra_types::{ChunkSlot, CommitSeq, ContextraError, FilterExpr, Result, TenantId};
 use roaring::RoaringBitmap;
 
 use crate::apply::view_slot::{ConsistentSnapshot, PrevPinGuard};
 use crate::apply::views::{CollectionView, ReaderGuard};
 use crate::erasure::ErasureGate;
+use crate::relations::RelationScope;
 
 /// Identität und ACL-Labels eines Aufrufers (`D-54`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +66,49 @@ impl Default for ScopeOpts {
     }
 }
 
+/// Fachliche Einschränkungen einer Anfrage, zusätzlich zu den Zugriffsregeln.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Constraints<'a> {
+    pub(crate) metadata: Option<&'a FilterExpr>,
+    pub(crate) relation: Option<&'a RelationScope>,
+}
+
+/// Ergebnis der Zulassung eines Lesezugriffs. Wer einen Scope will, muss den zweiten Fall
+/// behandeln.
+pub(crate) enum Admission {
+    Granted(QueryScope),
+    /// Die `MandatorySync`-Schichten sind noch im Aufbau (`Z-9`, `F-01`, `D-184`).
+    Rebuilding(CommitSeq),
+}
+
+impl Admission {
+    /// Für Lesewege ohne eigene Antwortform: Der Aufbau ist ein vorübergehender Zustand.
+    pub(crate) fn require(self) -> Result<QueryScope> {
+        match self {
+            Self::Granted(scope) => Ok(scope),
+            Self::Rebuilding(_) => Err(ContextraError::Overloaded {
+                retry_after_ms: 100,
+            }),
+        }
+    }
+}
+
+/// Die drei Bedingungen jedes Lesezugriffs mit [`Principal`], an **einer** Stelle (`B-736`):
+/// eigener Mandant (`EN-2`), gültiger Pin (`D-103`), Sicherheitsschichten bereit (`Z-9`).
+/// `Some` heißt: nicht zugelassen, weil noch im Aufbau.
+fn admit(
+    view: &CollectionView,
+    pin: &SnapshotGuard,
+    principal: &Principal,
+) -> Result<Option<Admission>> {
+    // I-ENG-9: Keine Auskunft, ob die Collection existiert.
+    if principal.tenant != view.tenant {
+        return Err(ContextraError::NotFound("collection".into()));
+    }
+    pin.check_valid()?;
+    Ok((!view.is_security_index_ready()).then(|| Admission::Rebuilding(pin.commit_seq())))
+}
+
 /// Einziger Lese-Eingang für alle Signale, Direktzugriffe (`get`, `explain`, `export`)
 /// und die Hydration (`I-ENG-2`). Bewusst nicht `Clone`.
 pub struct QueryScope {
@@ -80,21 +127,22 @@ pub struct QueryScope {
 }
 
 impl QueryScope {
-    /// Baut einen `QueryScope` aus einem [`ConsistentSnapshot`], einem optionalen
-    /// Metadaten-Filter, dem `Principal`, dem `ErasureGate` und den `ScopeOpts`.
+    /// Baut einen `QueryScope` aus einem [`ConsistentSnapshot`], dem `Principal`, dem
+    /// `ErasureGate` und den `ScopeOpts`. Fachliche Filter legt [`Self::narrowed`] darüber.
     pub(crate) fn build(
         snapshot: ConsistentSnapshot<SnapshotGuard, CollectionView>,
-        filter: Option<&FilterExpr>,
         principal: &Principal,
         gate: Arc<ErasureGate>,
         opts: ScopeOpts,
-    ) -> Result<Self> {
+    ) -> Result<Admission> {
         let ConsistentSnapshot {
             pin,
             view,
             _prev_guard,
         } = snapshot;
-        pin.check_valid()?;
+        if let Some(refused) = admit(&view, &pin, principal)? {
+            return Ok(refused);
+        }
         let seq = pin.commit_seq();
         let reader = view.enter(seq);
 
@@ -103,8 +151,8 @@ impl QueryScope {
         let visible = view.vis.visible_bitmap(seq, max_slot);
 
         // 2. Zugriffsregeln (gemeinsam mit `build_points`).
-        let allowed = apply_rules(&view, principal, &gate, opts, filter, visible);
-        Ok(Self::assemble(
+        let allowed = apply_rules(&view, principal, &gate, opts, visible);
+        Ok(Admission::Granted(Self::assemble(
             pin,
             reader,
             _prev_guard,
@@ -113,7 +161,7 @@ impl QueryScope {
             principal,
             opts,
             allowed,
-        ))
+        )))
     }
 
     /// Wie [`Self::build`], prüft aber nur die übergebenen `slots` (`B-704`): Kosten hängen von
@@ -125,13 +173,15 @@ impl QueryScope {
         gate: Arc<ErasureGate>,
         opts: ScopeOpts,
         slots: &[ChunkSlot],
-    ) -> Result<Self> {
+    ) -> Result<Admission> {
         let ConsistentSnapshot {
             pin,
             view,
             _prev_guard,
         } = snapshot;
-        pin.check_valid()?;
+        if let Some(refused) = admit(&view, &pin, principal)? {
+            return Ok(refused);
+        }
         let seq = pin.commit_seq();
         let reader = view.enter(seq);
 
@@ -142,8 +192,8 @@ impl QueryScope {
             .map(|s| s.0)
             .collect();
 
-        let allowed = apply_rules(&view, principal, &gate, opts, None, visible);
-        Ok(Self::assemble(
+        let allowed = apply_rules(&view, principal, &gate, opts, visible);
+        Ok(Admission::Granted(Self::assemble(
             pin,
             reader,
             _prev_guard,
@@ -152,7 +202,35 @@ impl QueryScope {
             principal,
             opts,
             allowed,
-        ))
+        )))
+    }
+
+    /// Schneidet die fachlichen Einschränkungen heraus. `None`: `should_stop` hat abgebrochen.
+    /// Der Scope geht dabei verloren, damit niemand mit halb gebautem Filter sucht (`D-186`).
+    pub(crate) fn narrowed(
+        mut self,
+        constraints: Constraints<'_>,
+        should_stop: &dyn Fn() -> bool,
+    ) -> Option<Self> {
+        if should_stop() {
+            return None;
+        }
+        {
+            let state = self.view.state.read();
+            // Metadatenfilter vor Score und Top-k (`E-2`).
+            if let Some(expr) = constraints.metadata {
+                self.allowed = state.metadata.eval(expr, &self.allowed, should_stop)?;
+            }
+            if let Some(scope) = constraints.relation {
+                self.allowed = state.relations.slots_of(
+                    &scope.entity,
+                    &self.allowed,
+                    &scope.time,
+                    should_stop,
+                )?;
+            }
+        }
+        Some(self)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -207,14 +285,13 @@ impl QueryScope {
 }
 
 /// Die Zugriffsregeln des `QueryScope` in **einer** Funktion (`B-704`): ACL (`D-54`),
-/// Taint-Ausschluss, G1-Sperre und Metadatenfilter (`E-2`). `visible` sind die am Lesestand
-/// sichtbaren Kandidaten (alle Slots in `build`, nur die angefragten in `build_points`).
+/// Taint-Ausschluss und G1-Sperre. `visible` sind die am Lesestand sichtbaren Kandidaten
+/// (alle Slots in `build`, nur die angefragten in `build_points`).
 fn apply_rules(
     view: &CollectionView,
     principal: &Principal,
     gate: &ErasureGate,
     opts: ScopeOpts,
-    filter: Option<&FilterExpr>,
     mut allowed: RoaringBitmap,
 ) -> RoaringBitmap {
     let state = view.state.read();
@@ -235,10 +312,5 @@ fn apply_rules(
     // G1-gesperrte Slots (ErasureGate).
     let blocked = gate.blocked_bitmap(principal.tenant, view.col, view.gen);
     allowed -= &blocked;
-
-    // Metadatenfilter vor Score und Top-k (`E-2`).
-    if let Some(expr) = filter {
-        allowed = state.metadata.eval(expr, &allowed);
-    }
     allowed
 }

@@ -64,15 +64,16 @@ pub use contextra_store::record::{
     ChunkRecord, DocumentManifest, ManifestSource, MetadataScalar, RecordFlags,
 };
 pub use contextra_store::segments::DEFAULT_ERASE_RESERVE_BYTES;
+pub use contextra_types::{DegradedSignal, FusionMode, KeyVersion, SearchBudget};
 pub use engine::{Engine, EngineConfig, EngineHealth, QuiesceReport};
 pub use erasure::{
-    BatchEraseItem, DerivedPolicy, EraseOptions, EraseOutcome, EraseStage, EraseTarget,
-    ErasureBacklog, ErasureConfig, ErasureEvidence, ErasureGate,
+    BatchEraseItem, DerivedPolicy, EraseOptions, EraseOutcome, ErasePreview, EraseStage,
+    EraseTarget, ErasureBacklog, ErasureConfig, ErasureEvidence, ErasureGate, ErasureReceipt,
 };
 pub use packer::{PackCandidate, PackOrder, RecallContext, RecallEvidence, RecallOptions};
 pub use relations::{
-    CascadeOutcome, ChunkRelations, PathQuery, Relation, RelationHit, RelationPath, TimeScope,
-    RELATIONS_KEY,
+    CascadeOutcome, ChunkRelations, PathQuery, Relation, RelationHit, RelationPath, RelationScope,
+    TimeScope, RELATIONS_KEY,
 };
 pub use search::{
     DegradePolicy, FusedHit, HydratedHit, Principal, QueryScope, ScopeOpts, SignalHit,

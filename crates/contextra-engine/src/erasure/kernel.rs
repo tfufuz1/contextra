@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bytes::Bytes;
+use contextra_crypto::InstallKey;
 use contextra_ports::erasure::{
     Cancel, EraseRequest, ErasureError, IoBudget, IoClass, KeyPattern, KeyScope, LayerProgress,
     PressureHint, ProgressSink, PurgeCx, ResolvedScope, Verdict,
@@ -22,7 +23,7 @@ use contextra_types::{
     RequestContext, Result, TargetKind, TenantId, TxId,
 };
 
-use super::driver::ErasureDriver;
+use super::driver::{keyed_id, ErasureDriver};
 use super::EraseOptions;
 
 /// Einheiten je `purge_store`-Aufruf; klein genug, damit der Fortschritt oft dauerhaft wird.
@@ -74,7 +75,15 @@ impl ProgressSink for JournalProgress<'_> {
 
 /// Deterministische Auftrags-ID aus Mandant, Stand und Regeln (kein Zufall, kein
 /// `Clock`). Ein `purge` ohne neuen Commit braucht je Schlüsselmenge eine eigene ID.
-pub(crate) fn erasure_id(tenant: TenantId, seq: u64, patterns: &[KeyPattern]) -> ErasureId {
+///
+/// Geschlüsselt (`D-222` Nr. 8): Die Regeln enthalten Dokumentschlüssel, ein bloßer Hash ließe
+/// sich durch Raten prüfen.
+pub(crate) fn erasure_id(
+    install_key: &InstallKey,
+    tenant: TenantId,
+    seq: u64,
+    patterns: &[KeyPattern],
+) -> Result<ErasureId> {
     let mut hasher = blake3::Hasher::new();
     hasher.update(&tenant.as_u64().to_be_bytes());
     hasher.update(&seq.to_be_bytes());
@@ -82,11 +91,8 @@ pub(crate) fn erasure_id(tenant: TenantId, seq: u64, patterns: &[KeyPattern]) ->
         hasher.update(&(pattern.bytes().len() as u64).to_be_bytes());
         hasher.update(pattern.bytes());
     }
-    let mut id = [0u8; 16];
-    for (out, byte) in id.iter_mut().zip(hasher.finalize().as_bytes()) {
-        *out = *byte;
-    }
-    ErasureId(id)
+    let text = format!("erasure-id/{}", hasher.finalize().to_hex());
+    Ok(ErasureId(keyed_id(install_key, &text)?))
 }
 
 /// Fasst die Schlüssel eines Löschauftrags zu möglichst wenigen Regeln zusammen.
@@ -222,7 +228,9 @@ pub(crate) async fn drive_job(
         match status.state {
             ErasureState::Completed => return Ok(status.exceptions),
             ErasureState::Sealed => kernel.complete(id).await.map_err(open_job_error)?,
-            ErasureState::Planned | ErasureState::Gating => {
+            ErasureState::Planned
+            | ErasureState::Gating
+            | ErasureState::Failed { gated: false, .. } => {
                 kernel.publish_gate(id).await.map_err(open_job_error)?;
             }
             ErasureState::Gated
@@ -233,8 +241,9 @@ pub(crate) async fn drive_job(
             | ErasureState::Quarantined { .. } => {
                 purge_and_seal(storage, &kernel, id, driver).await?;
             }
-            // `Requested` wird mit `Planned` in einem Satz dauerhaft; `Failed` vor dem Gate
-            // setzt die Engine nie. Beides ist ein Widerspruch im Journal, kein Wartezustand.
+            // `Requested` wird mit `Planned` in einem Satz dauerhaft, allein ist es ein
+            // Widerspruch im Journal. Den Arm erzwingt `#[non_exhaustive]`: Ein neuer Zustand
+            // scheitert hier sichtbar, statt zu warten.
             _ => return Err(ErasureError::InvalidTransition.into()),
         }
     }
@@ -351,11 +360,19 @@ mod tests {
             KeyPattern::Exact(b"k1".to_vec()),
             KeyPattern::Exact(b"k2".to_vec()),
         ];
-        let id1 = erasure_id(TenantId::SYSTEM, 42, &keys);
-        let id2 = erasure_id(TenantId::SYSTEM, 42, &keys);
-        let id3 = erasure_id(TenantId::SYSTEM, 43, &keys);
-        assert_eq!(id1, id2);
-        assert_ne!(id1, id3);
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let fs = contextra_store::io_seam::RealFs;
+        let install = InstallKey::load_or_create(&fs, dir.path()).unwrap();
+        let foreign = InstallKey::load_or_create(&fs, other.path()).unwrap();
+        let id = |key, seq| erasure_id(key, TenantId::SYSTEM, seq, &keys).unwrap();
+        assert_eq!(id(&install, 42), id(&install, 42));
+        assert_ne!(id(&install, 42), id(&install, 43));
+        assert_ne!(
+            id(&install, 42),
+            id(&foreign, 42),
+            "die Kennung hängt am Installationsschlüssel"
+        );
     }
 
     /// Volle 256er-Blöcke werden Präfix-Regeln, Ränder bleiben exakt, und keine Regel trifft

@@ -13,9 +13,11 @@ use bytes::Bytes;
 
 use contextra_crypto::{InstallKey, KeyManager, KeyProvider, KeyResolveContext, SameDevicePolicy};
 use contextra_ports::CommitRequest;
+#[cfg(test)]
+use contextra_store::record::decode_vector_key;
 use contextra_store::record::{
-    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, ChunkRecord,
-    DocumentManifest,
+    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, record_prefix,
+    ChunkRecord, DocumentManifest,
 };
 use contextra_store::{LsmConfig, LsmStorage, OpenReport};
 use contextra_types::{
@@ -28,6 +30,7 @@ use crate::apply::views::{analyze_text, CollectionView, TextView};
 use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
 use crate::collection::DocLocks;
+use crate::compute_pool::{ComputePool, WorkClass};
 use crate::erasure::driver::ErasureDriver;
 use crate::erasure::{ErasureBacklog, ErasureConfig, ErasureGate};
 use crate::relations::index::RelationIndex;
@@ -177,6 +180,7 @@ impl TextRebuild {
 
     fn spawn(
         self: &Arc<Self>,
+        pool: Option<&'static ComputePool>,
         view: Arc<CollectionView>,
         live_text: Vec<(ChunkSlot, String)>,
     ) -> tokio::task::JoinHandle<()> {
@@ -185,15 +189,23 @@ impl TextRebuild {
             rebuild: Arc::clone(self),
             succeeded: false,
         };
-        // TODO(DR2-08, DR2 §1.3, F-11): Auf `ComputePool::run(WorkClass::L2, ...)` umstellen
-        // (nicht `try_spawn_background`, damit kein Text-Rebuild bei belegtem Permit verloren geht).
-        tokio::task::spawn_blocking(move || {
+        let job = move || {
             // Das ganze Ticket übernehmen: Eine Closure erfasst sonst nur das kopierbare Feld
             // `succeeded`, und das Ticket meldete schon beim Verlassen von `spawn` das Ende.
             let mut ticket = ticket;
             match merge_text_rebuild(&view, live_text) {
                 Ok(()) => ticket.succeeded = true,
                 Err(e) => tracing::error!(error = %e, "asynchroner Text-Rebuild abgebrochen"),
+            }
+        };
+        // `run` wartet auf das Permit; `try_spawn_background` verwürfe den Nachzug.
+        tokio::spawn(async move {
+            let Some(pool) = pool else {
+                tracing::error!("Text-Rebuild ohne Rechenpool abgebrochen");
+                return;
+            };
+            if let Err(e) = pool.run(WorkClass::L2, job).await {
+                tracing::error!(error = %e, "asynchroner Text-Rebuild abgebrochen");
             }
         })
     }
@@ -433,6 +445,7 @@ pub struct Engine {
     erasure: Arc<ErasureDriver>,
     resume_worker: ResumeWorker,
     search_slots: Arc<tokio::sync::Semaphore>,
+    hybrid_slots: Arc<tokio::sync::Semaphore>,
     health: Arc<EngineHealthState>,
     pending_worker: PendingDeleteWorker,
     text_rebuild: Arc<TextRebuild>,
@@ -468,7 +481,9 @@ impl Engine {
         // `RankingAsync` (`Z-9`): Text-Tokenisierung außerhalb des synchronen Open-Pfads.
         let text_tasks = pending_text
             .into_iter()
-            .map(|(view, live_text)| text_rebuild.spawn(view, live_text))
+            .map(|(view, live_text)| {
+                text_rebuild.spawn(crate::compute_pool::default_pool(), view, live_text)
+            })
             .collect();
         let erasure_gate = Arc::new(ErasureGate::new());
         let search_limit = config.max_concurrent_searches.map_or_else(
@@ -490,6 +505,9 @@ impl Engine {
             erasure: Arc::new(ErasureDriver::default()),
             resume_worker: ResumeWorker::default(),
             search_slots: Arc::new(tokio::sync::Semaphore::new(search_limit)),
+            hybrid_slots: Arc::new(tokio::sync::Semaphore::new(
+                search_limit.saturating_sub(1).max(1),
+            )),
             health,
             pending_worker,
             text_rebuild,
@@ -693,6 +711,7 @@ impl Engine {
             erasure: Arc::clone(&self.erasure),
             text_rebuild: Arc::clone(&self.text_rebuild),
             search_slots: Arc::clone(&self.search_slots),
+            hybrid_slots: Arc::clone(&self.hybrid_slots),
             #[cfg(test)]
             records_read: Arc::default(),
             #[cfg(test)]
@@ -844,6 +863,12 @@ pub(crate) async fn read_binding(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Beim Öffnen gelesene Vektorschlüssel (`B-739`).
+    static VECTOR_KEYS_LOADED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Füllt Manifeste und ACL-Bitmaps aller Sichten aus dem KV-Bestand (Gegenstück zu
 /// `EngineApplier::restore`, das sie aus Segmenten nicht herstellt).
 /// Gemeinsames Schlüsselpräfix einer Collection für Manifeste (`:dm:`) und Records (`:g:`).
@@ -922,14 +947,30 @@ async fn reload_one_collection_single_scan(
     };
     let mut async_text: Vec<(contextra_types::ChunkSlot, String)> = Vec::new();
 
-    // Genau ein BorrowingScan über Manifeste (`:dm:`) und Records (`:g:`).
+    // Genau ein BorrowingScan über die Manifeste (`:dm:`) und die Datensätze der aktuellen
+    // Generation (`:g:{gen}:r:`). Vektoren (`:v:`) und abgelöste Generationen überspringt er
+    // (`B-739`): Er bräuchte sie nicht und läse sie ganz ein.
     // `BorrowingScan::advance` filtert Tombstones und aktive `StoreGate`-Sperren live (`INV-DELETE-2`).
+    // Die obere Grenze schließt die Vektoren der aktuellen Generation aus: `;` folgt auf `:`.
+    let records = record_prefix(tenant, col, view.gen);
+    let mut end = records.clone();
+    if let Some(last) = end.last_mut() {
+        *last = b';';
+    }
     let mut cursor = storage
-        .open_prefix_cursor(&collection_prefix(tenant, col), applied_seq.as_u64())
+        .open_range_cursor(
+            std::ops::Bound::Included(collection_prefix(tenant, col).as_slice()),
+            std::ops::Bound::Excluded(end.as_slice()),
+            applied_seq.as_u64(),
+        )
         .await?;
     let scan_count = 1usize;
 
     while let Some((key, value)) = cursor.advance()? {
+        #[cfg(test)]
+        if decode_vector_key(key).is_some() {
+            VECTOR_KEYS_LOADED.with(|n| n.set(n.get() + 1));
+        }
         if let Some((k_tenant, k_col, doc_key)) = decode_manifest_key(key) {
             if k_tenant != tenant || k_col != col {
                 continue;
@@ -943,10 +984,12 @@ async fn reload_one_collection_single_scan(
             manifests.push((doc_key, manifest));
             continue;
         }
-        if let Some((k_tenant, k_col, k_gen, slot)) = decode_record_key(key) {
-            if k_tenant != tenant || k_col != col || k_gen != view.gen {
-                continue;
-            }
+        if !key.starts_with(&records) {
+            // Manifeste sortieren vor allen Generationen; hier beginnt eine abgelöste.
+            cursor.seek(&records)?;
+            continue;
+        }
+        if let Some((_, _, _, slot)) = decode_record_key(key) {
             let record = ChunkRecord::decode(value)?;
             if record.flags.tainted {
                 tainted.insert(slot.as_u32());
@@ -1191,9 +1234,11 @@ mod clean_open_tests {
             .unwrap();
         let view = engine.applier.view(tenant, col.col_id()).unwrap();
         let guard = view.state.read();
-        let task = engine
-            .text_rebuild
-            .spawn(Arc::clone(&view), vec![(ChunkSlot(99), "birne".into())]);
+        let task = engine.text_rebuild.spawn(
+            crate::compute_pool::default_pool(),
+            Arc::clone(&view),
+            vec![(ChunkSlot(99), "birne".into())],
+        );
         let health = engine.health();
         assert!(
             health.text_index_rebuilding && health.degraded,
@@ -1213,6 +1258,37 @@ mod clean_open_tests {
         assert!(report.is_quiescent(), "{report:?}");
         assert!(!engine.health().degraded);
         engine.close().await.unwrap();
+    }
+
+    /// `B-720`: Ein belegtes `L2`-Permit verzögert den Nachzug, verwirft ihn aber nicht.
+    #[tokio::test]
+    async fn text_nachzug_wartet_auf_das_l2_permit() {
+        use crate::compute_pool::ComputePoolConfig;
+
+        // Eigener Pool, damit der Test keine anderen aushungert.
+        let pool: &'static ComputePool = Box::leak(Box::new(
+            ComputePool::new(ComputePoolConfig::micro()).unwrap(),
+        ));
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        assert!(pool.try_spawn_background(move || gate.recv().unwrap()));
+
+        let rebuild = Arc::new(TextRebuild::default());
+        let view = Arc::new(CollectionView::new(
+            TenantId(1),
+            contextra_types::CatalogColId(1),
+            contextra_types::GenerationId(0),
+        ));
+        let task = rebuild.spawn(
+            Some(pool),
+            Arc::clone(&view),
+            vec![(ChunkSlot(1), "birne".into())],
+        );
+        assert_eq!(rebuild.pending(), 1);
+        release.send(()).unwrap();
+        task.await.unwrap();
+
+        assert_eq!((rebuild.pending(), rebuild.failures()), (0, 0));
+        assert_eq!(view.state.read().text.freeze(|_| true).1.len(), 1);
     }
 
     #[tokio::test]
@@ -1248,6 +1324,42 @@ mod clean_open_tests {
         assert!(!resp2.security_index_rebuilding);
         assert_eq!(resp2.hits.len(), 1);
 
+        engine.close().await.unwrap();
+    }
+
+    /// `B-739`: Das Öffnen liest weder Vektoren noch endet es vor dem letzten Datensatz.
+    #[tokio::test]
+    async fn oeffnen_liest_keinen_vektorschluessel() {
+        let dir = tempfile::tempdir().unwrap();
+        let tenant = TenantId(1);
+        let name = CollectionName::try_new("v").unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path()))
+            .await
+            .unwrap();
+        let col = engine
+            .create_collection(tenant, name.clone(), 2, b"fp")
+            .await
+            .unwrap();
+        for doc in ["a", "b", "c"] {
+            let mut write = text_doc("v", doc, "birne", None);
+            write.embedding_fingerprint = b"fp".to_vec();
+            write.chunks[0].vector = Some(vec![1.0, 0.0]);
+            col.insert(write).await.unwrap();
+        }
+        drop(col);
+        engine.close().await.unwrap();
+
+        VECTOR_KEYS_LOADED.with(|n| n.set(0));
+        let engine = Engine::open(EngineConfig::at_path(dir.path()))
+            .await
+            .unwrap();
+        assert_eq!(VECTOR_KEYS_LOADED.with(std::cell::Cell::get), 0);
+        engine.text_rebuild.wait().await;
+        let col = engine.collection(tenant, &name).await.unwrap();
+        let mut q = SearchQuery::new(tenant, 5);
+        q.text = Some("birne".to_string());
+        assert_eq!(col.search(q).await.unwrap().hits.len(), 3);
+        drop(col);
         engine.close().await.unwrap();
     }
 
@@ -1310,8 +1422,11 @@ mod clean_open_tests {
                 engine.applier.applied_seq(),
                 view.next_slot.load(Ordering::Acquire),
             );
-            let live_match = st.metadata.eval(&tag_eq("aktiv"), &all);
-            let del_match = st.metadata.eval(&tag_eq("geloescht"), &all);
+            let live_match = st.metadata.eval(&tag_eq("aktiv"), &all, &|| false).unwrap();
+            let del_match = st
+                .metadata
+                .eval(&tag_eq("geloescht"), &all, &|| false)
+                .unwrap();
             (live_match.len(), del_match.len(), st.manifests.len())
         };
         assert_eq!(

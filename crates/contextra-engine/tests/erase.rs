@@ -261,7 +261,12 @@ async fn version_never_reused_after_delete() {
         .await
         .unwrap();
     let res = col
-        .upsert(write("doc", "veraltet", 1, ExpectedVersion::Exactly(1)))
+        .upsert(write(
+            "doc",
+            "veraltet",
+            1,
+            ExpectedVersion::Exactly(contextra_types::KeyVersion::try_new(1).unwrap()),
+        ))
         .await;
     assert!(matches!(res, Err(ContextraError::Conflict(_))), "{res:?}");
     drop(col);
@@ -284,9 +289,14 @@ async fn recreated_doc_stays_writable() {
     let contextra_engine::WriteOutcome::Committed { version, .. } = out else {
         panic!("{out:?}");
     };
-    col.upsert(write("doc", "neuer", 1, ExpectedVersion::Exactly(version)))
-        .await
-        .unwrap();
+    col.upsert(write(
+        "doc",
+        "neuer",
+        1,
+        ExpectedVersion::Exactly(contextra_types::KeyVersion::try_new(version).unwrap()),
+    ))
+    .await
+    .unwrap();
     col.delete(&key("doc"), ExpectedVersion::Any).await.unwrap();
     drop(col);
     engine.close().await.unwrap();
@@ -358,7 +368,8 @@ async fn purge_retired_removes_soft_deleted_and_overwritten_versions() {
         .await
         .unwrap();
     assert_eq!(erased.stage, EraseStage::Purged);
-    assert_eq!(marks.len(), 1);
+    // Text, Dokumentschlüssel und URI (`D-222` Nr. 1).
+    assert_eq!(marks.len(), 3);
     let (_files, _bytes, occ) = marks.scan_dir(dir.path()).unwrap();
     assert_eq!(occ, 0);
 
@@ -384,7 +395,8 @@ async fn upsert_between_marks_and_erase_is_covered() {
         .await
         .unwrap();
     assert_eq!(outcome.stage, EraseStage::Purged);
-    assert_eq!(marks.len(), 2, "beide Fassungen müssen markiert sein");
+    // Beide Fassungen, dazu Dokumentschlüssel und URI (`D-222` Nr. 1).
+    assert_eq!(marks.len(), 4, "beide Fassungen müssen markiert sein");
     let (_files, _bytes, occ) = marks.scan_dir(dir.path()).unwrap();
     assert_eq!(occ, 0);
     drop(col);

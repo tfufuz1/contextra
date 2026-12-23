@@ -23,7 +23,7 @@ pub use index::RelationIndex;
 pub use path::{find_paths, find_paths_stoppable, PathQuery, RelationPath};
 
 /// Reservierter Metadatenschlüssel für [`ChunkRelations`].
-pub const RELATIONS_KEY: &str = "_ctx.relations";
+pub const RELATIONS_KEY: &str = contextra_types::metadata::CTX_RELATIONS;
 
 /// Höchstzahl der Relationen je Chunk.
 pub const MAX_RELATIONS_PER_CHUNK: usize = 256;
@@ -149,6 +149,16 @@ impl TimeScope {
 
 fn within(at: Option<u64>, from: Option<u64>, to: Option<u64>) -> bool {
     at.is_none_or(|t| from.is_none_or(|f| f <= t) && to.is_none_or(|u| t < u))
+}
+
+/// Schränkt eine Suche auf Chunks ein, die eine Relation von `entity` belegen, die in `time`
+/// gilt. Der Schnitt liegt vor den Suchsignalen (`INV-SEARCH-3`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelationScope {
+    /// Beteiligte Entität.
+    pub entity: String,
+    /// Gültigkeits- und Kenntniszeit der Relation.
+    pub time: TimeScope,
 }
 
 /// Relationen und Ableitungskanten eines Chunks.

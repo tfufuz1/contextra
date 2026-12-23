@@ -147,7 +147,8 @@ async fn nachgereichter_vektor_belebt_nichts_wieder() -> Result<()> {
 
     for (k, text, alt) in [("weg", "alpha", weg_alt), ("neu", "beta", neu_alt)] {
         let mut spaet = write(k, text, Some(vec![1.0, 0.0]))?;
-        spaet.expected_version = ExpectedVersion::Exactly(alt);
+        spaet.expected_version =
+            ExpectedVersion::Exactly(contextra_types::KeyVersion::try_from(alt)?);
         let got = col.upsert(spaet).await;
         assert!(got.is_err(), "{k}: {got:?}");
     }

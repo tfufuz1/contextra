@@ -191,17 +191,26 @@ pub(crate) fn prepare_write_with_chunk_offset(
             ));
         }
         (ExpectedVersion::Absent, None) => None,
-        (ExpectedVersion::Exactly(v), Some(m)) if m.version != v => {
+        (ExpectedVersion::Exactly(v), Some(m)) if m.version != v.get() => {
             return Err(ContextraError::Conflict(
-                format!("Version-Konflikt: erwartet {v}, aktuell {}", m.version).into(),
+                format!(
+                    "Version-Konflikt: erwartet {}, aktuell {}",
+                    v.get(),
+                    m.version
+                )
+                .into(),
             ));
         }
         (ExpectedVersion::Exactly(v), None) => {
             return Err(ContextraError::Conflict(
-                format!("Version-Konflikt: erwartet {v}, Dokument existiert nicht").into(),
+                format!(
+                    "Version-Konflikt: erwartet {}, Dokument existiert nicht",
+                    v.get()
+                )
+                .into(),
             ));
         }
-        (ExpectedVersion::Exactly(v), Some(_)) => Some(v),
+        (ExpectedVersion::Exactly(v), Some(_)) => Some(v.get()),
         (ExpectedVersion::Any, Some(m)) => Some(m.version),
         (ExpectedVersion::Any, None) => None,
     };
@@ -405,7 +414,7 @@ pub(crate) fn prepare_manifest_without(
 mod tests {
     use super::*;
     use contextra_store::record::{ManifestSource, RecordFlags};
-    use contextra_types::GenerationId;
+    use contextra_types::{GenerationId, KeyVersion};
     use std::collections::BTreeMap;
 
     fn sample_write() -> DocumentWrite {
@@ -506,7 +515,7 @@ mod tests {
         let col = CollectionName::try_new("default").unwrap();
         let mut w = sample_write();
         w.chunks[0].metadata.insert(
-            "_ctx.record_kind".to_string(),
+            contextra_types::metadata::CTX_RECORD_KIND.to_string(),
             contextra_store::record::MetadataScalar::Int(1),
         );
         assert!(matches!(
@@ -561,7 +570,7 @@ mod tests {
         ));
 
         // Exactly falsch -> Conflict; Exactly auf fehlendem Dokument -> Conflict
-        w.expected_version = ExpectedVersion::Exactly(2);
+        w.expected_version = ExpectedVersion::Exactly(KeyVersion::try_new(2).unwrap());
         assert!(matches!(
             prepare_write(target(&col), &w, Some(&existing), false),
             Err(ContextraError::Conflict(_))
@@ -572,7 +581,7 @@ mod tests {
         ));
 
         // Unverändert -> NoOp (None)
-        w.expected_version = ExpectedVersion::Exactly(3);
+        w.expected_version = ExpectedVersion::Exactly(KeyVersion::try_new(3).unwrap());
         assert!(prepare_write(target(&col), &w, Some(&existing), false)
             .unwrap()
             .is_none());

@@ -77,11 +77,16 @@ async fn upsert_batch_alles_oder_nichts_duplikat_und_limit() {
     let dir = tempfile::tempdir().unwrap();
     let (_engine, col) = open_with(disk_cfg(dir.path())).await;
 
-    // 1. Alles-oder-nichts: zweites Dokument hat unerfüllbare ExpectedVersion::Exactly(5)
+    // 1. Alles-oder-nichts: zweites Dokument hat unerfüllbares `Exactly(5)`
     let err = col
         .upsert_batch(vec![
             write("d0", "eins", 1, ExpectedVersion::Absent),
-            write("d1", "zwei", 1, ExpectedVersion::Exactly(5)),
+            write(
+                "d1",
+                "zwei",
+                1,
+                ExpectedVersion::Exactly(contextra_types::KeyVersion::try_new(5).unwrap()),
+            ),
         ])
         .await
         .unwrap_err();

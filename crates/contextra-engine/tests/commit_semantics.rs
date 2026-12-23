@@ -47,8 +47,13 @@ async fn st36_lost_update_rejected() {
         .map(|tag| {
             let col = Arc::clone(&col);
             tokio::spawn(async move {
-                col.upsert(write("doc", tag, 1, ExpectedVersion::Exactly(v)))
-                    .await
+                col.upsert(write(
+                    "doc",
+                    tag,
+                    1,
+                    ExpectedVersion::Exactly(contextra_types::KeyVersion::try_new(v).unwrap()),
+                ))
+                .await
             })
         })
         .collect();

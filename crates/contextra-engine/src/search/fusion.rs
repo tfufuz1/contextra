@@ -6,10 +6,8 @@
 //! Eine zentrale RRF-Konstante (`RRF_K = 60.0`), Standardgewichte `1.0 / 0.65 / 0.35`,
 //! Sort-Merge über `ChunkSlot` und Top-k-Auswahl über `select_nth_unstable_by`.
 
-use contextra_types::ChunkSlot;
+use contextra_types::{ChunkSlot, ContextraError, FusionMode, Result};
 
-// TODO(DR2-20, F-10, B-715): 1.1-Anker `FusionMode::{WeightedRrf, ConvexCombination}`
-// (`#[non_exhaustive]`) ergänzen; `ConvexCombination` liefert in 1.0 `CapabilityUnsupported`.
 /// Zentrale RRF-Konstante (`SPEC §8.3`).
 pub const RRF_K: f64 = 60.0;
 
@@ -41,6 +39,21 @@ pub struct FusedHit {
 pub struct WeightedSignal<'a> {
     pub weight: f64,
     pub hits: &'a [SignalHit],
+}
+
+/// Fusioniert nach `mode`.
+///
+/// # Errors
+/// `CapabilityUnsupported` für jeden Modus außer `WeightedRrf`: `ConvexCombination` ist in 1.0
+/// nur der Anker (`B-715`), und ein still ersetzter Modus änderte das Ranking unbemerkt.
+pub fn fuse(mode: FusionMode, signals: &[WeightedSignal<'_>], k: usize) -> Result<Vec<FusedHit>> {
+    match mode {
+        FusionMode::WeightedRrf => Ok(fuse_weighted(signals, k)),
+        other => Err(ContextraError::capability_unsupported(
+            "fusion_mode",
+            format!("{other:?} ist nicht umgesetzt"),
+        )),
+    }
 }
 
 /// Führt gewichtetes RRF über beliebige Signale mittels Sort-Merge über `ChunkSlot`
@@ -118,6 +131,16 @@ pub fn fuse_weighted(signals: &[WeightedSignal<'_>], k: usize) -> Vec<FusedHit> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fusion_mode_convex_combination_ist_nicht_unterstuetzt() {
+        let res = fuse(FusionMode::ConvexCombination, &[], 3);
+        assert!(
+            matches!(res, Err(ContextraError::CapabilityUnsupported(_))),
+            "{res:?}"
+        );
+        assert!(fuse(FusionMode::WeightedRrf, &[], 3).unwrap().is_empty());
+    }
 
     #[test]
     fn fuse_weighted_combines_signals_and_breaks_ties_deterministically() {

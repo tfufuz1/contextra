@@ -54,12 +54,14 @@ pub enum EraseTarget {
 /// Umgang mit Dokumenten, die aus dem gelöschten abgeleitet sind (`ChunkRelations::derived_from`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DerivedPolicy {
-    /// Löschung abweisen, solange sichtbare Ableitungen bestehen.
+    /// Löschung abweisen, solange Ableitungen bestehen, auch schon ausgeblendete.
     #[default]
     Reject,
     /// Ableitungen transitiv mitlöschen, auch schon ausgeblendete.
     Cascade,
-    /// Ableitungen ausdrücklich behalten; das Ergebnis nennt ihre Zahl.
+    /// Ableitungen ausdrücklich behalten; das Ergebnis nennt ihre Zahl. Bei `Purged` tritt
+    /// in ihnen an die Stelle der Quelle deren eigene Quelle, wodurch sie eine neue Version erhalten; nur noch
+    /// ausgeblendete werden mitgelöscht (`D-219`).
     Keep,
 }
 
@@ -109,6 +111,38 @@ pub enum ErasureEvidence {
     },
 }
 
+/// Inhalt eines Löschbelegs
+/// ([`CollectionHandle::erasure_receipt`](crate::CollectionHandle::erasure_receipt)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ErasureReceipt {
+    /// Auftrags-ID (hexadezimal).
+    pub erasure_id: String,
+    /// Abschluss in Unix-Millisekunden.
+    pub completed_at_ms: u64,
+    /// Ausnahmen aus dem Siegel; `None` heißt unbekannt (Beleg älterer Fassung), nicht „keine“.
+    pub exceptions: Option<Vec<ErasureException>>,
+    /// Behaltene Ableitungen; `None` wie bei `exceptions`.
+    pub derived_kept: Option<usize>,
+}
+
+/// Ergebnis der Vorschau
+/// ([`CollectionHandle::erase_preview`](crate::CollectionHandle::erase_preview)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ErasePreview {
+    /// Dokumentschlüssel.
+    pub doc_key: DocKey,
+    /// Es gibt ein lebendes Manifest oder gespeicherte Datensätze.
+    pub found: bool,
+    /// Gespeicherte Datensätze aller Generationen, die `Purged` entfernen würde.
+    pub records: usize,
+    /// Ableitungen außerhalb der Anfrage, auch ausgeblendete, tiefste zuerst.
+    pub derived: Vec<DocKey>,
+    /// Die Löschung würde nach [`DerivedPolicy::Reject`] abgewiesen.
+    pub rejected: bool,
+}
+
 /// Rückstand der Löschkette ([`Engine::erasure_backlog`](crate::Engine::erasure_backlog)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -121,34 +155,20 @@ pub struct ErasureBacklog {
     pub oldest_age_ms: Option<u64>,
     /// Dateien mit gelöschten Daten, die noch in Benutzung oder nicht löschbar sind.
     pub outstanding_files: usize,
+    /// Dokumente aus `pending_documents`, deren Datensatz oder Absicht der letzte Durchlauf
+    /// nicht lesen konnte. Sie brauchen Eingriff von außen.
+    pub stuck_documents: usize,
 }
 
 impl ErasureBacklog {
     /// `true`, wenn jede angenommene Löschung abgeschlossen ist.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.open_jobs == 0 && self.pending_documents == 0
+        self.open_jobs == 0 && self.pending_documents == 0 && self.outstanding_files == 0
     }
 }
 
-/// Erreichte Stufe einer Löschoperation (`D-101`, SPEC §5.5 Nr. 6). Jede Stufe ist
-/// dauerhaft, bevor sie gemeldet wird.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum EraseStage {
-    /// `Retire` (und bei Dokumenten `DeleteManifest`) ist dauerhaft committed: ab der
-    /// `CommitSeq` unsichtbar, die Bytes liegen noch auf der Platte.
-    Retired,
-    /// Für alle Lesewege unsichtbar, auch für ältere Snapshots und nach einem Neustart.
-    Gated,
-    /// Store-Auftrag versiegelt, aber noch nicht in allen Schichten ohne Rest.
-    Purging,
-    /// Aus allen aktiven Dateien entfernt, belegt durch Scanner-Nachweise (`D-102`).
-    Purged,
-    /// `LegalHold`: Daten bleiben unter `Hold-DEK` erhalten, sind aber für reguläre
-    /// Lesewege gesperrt (`D-203`). Keine Löschung, daher kein `Purged`.
-    Restricted,
-}
+pub use contextra_types::EraseStage;
 
 /// Ergebnis einer Löschoperation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,7 +182,7 @@ pub struct EraseOutcome {
     /// Leer unterhalb von `Purged`.
     #[serde(default)]
     pub exceptions: Vec<ErasureException>,
-    /// Sichtbare Ableitungen, die wegen [`DerivedPolicy::Keep`] bestehen bleiben.
+    /// Ableitungen, die wegen [`DerivedPolicy::Keep`] bestehen bleiben.
     #[serde(default)]
     pub derived_kept: usize,
 }

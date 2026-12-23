@@ -24,16 +24,7 @@ pub struct IngestChunk {
     pub flags: RecordFlags,
 }
 
-/// Erwartete Dokumentversion für optimistische Nebenläufigkeitskontrolle (FCW, `ST-36`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExpectedVersion {
-    /// Liest die aktuelle Version unter Pin und setzt sie als FCW-Bedingung; kein stilles Retry.
-    Any,
-    /// Dokument darf noch nicht existieren (`insert`).
-    Absent,
-    /// Dokument muss genau diese Version tragen.
-    Exactly(u64),
-}
+pub use contextra_types::ExpectedVersion;
 
 /// Eingabe für einen atomaren Dokument-Schreibvorgang (`insert` / `upsert`).
 #[derive(Debug, Clone)]

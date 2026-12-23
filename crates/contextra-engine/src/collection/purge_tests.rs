@@ -1,5 +1,5 @@
 //! `B-703`: Der Löschpfad liest nur die eigenen Datensätze und jede Seite einmal.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
@@ -179,7 +179,8 @@ async fn absicht_ueberbrueckt_die_luecke_vor_dem_auftrag() {
 /// L-01: Abbruch in jedem Journalzustand. Der gemeinsame Treiber endet immer in `Completed`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jeder_journalzustand_wird_nach_neustart_beendet() {
-    for schritte in 0..3 {
+    // 3: vor dem Gate gescheitert (`B-726`).
+    for schritte in 0..4 {
         let (dir, engine, col, name) = open().await;
         fuelle(&col, &name, 1, 3).await;
         col.erase_batch(vec![key("doc0")], AwaitLevel::Gated)
@@ -187,7 +188,8 @@ async fn jeder_journalzustand_wird_nach_neustart_beendet() {
             .unwrap();
         let keys = col.current_records(&key("doc0")).await.unwrap().keys;
         let patterns = crate::erasure::kernel::scope_patterns(&keys, []);
-        let id = crate::erasure::kernel::erasure_id(col.tenant, 7, &patterns);
+        let id =
+            crate::erasure::kernel::erasure_id(&col.install_key, col.tenant, 7, &patterns).unwrap();
         let job = crate::erasure::kernel::NewJob {
             id,
             target: contextra_types::EraseTarget::Document {
@@ -202,11 +204,24 @@ async fn jeder_journalzustand_wird_nach_neustart_beendet() {
             .await
             .unwrap();
         let kernel = col.storage.erasure_kernel();
-        if schritte >= 1 {
+        if schritte == 1 || schritte == 2 {
             kernel.publish_gate(id).await.unwrap();
         }
-        if schritte >= 2 {
+        if schritte == 2 {
             kernel.begin_purge(id).await.unwrap();
+        }
+        if schritte == 3 {
+            let state = kernel
+                .fail(id, None, contextra_types::LayerErrorKind::Retryable)
+                .await
+                .unwrap();
+            assert!(
+                matches!(
+                    state,
+                    contextra_types::ErasureState::Failed { gated: false, .. }
+                ),
+                "{state:?}"
+            );
         }
         engine.close().await.unwrap();
         let (engine, col) = reopen(&dir, &name).await;
@@ -223,6 +238,44 @@ async fn jeder_journalzustand_wird_nach_neustart_beendet() {
         let rest = col.current_records(&key("doc0")).await.unwrap();
         assert!(rest.keys.is_empty(), "nach {schritte} Schritten");
     }
+}
+
+/// Der Ableitungsindex hält weder als Quelle noch als Ableitung Schlüssel gelöschter Dokumente.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ableitungsindex_vergisst_geloeschte_schluessel() {
+    let (_dir, _engine, col, name) = open().await;
+    let abgeleitet = |doc: &str, source: &str| {
+        let mut w = write(&name, doc, 1);
+        let relations = crate::ChunkRelations::default().with_source(&key(source));
+        for chunk in &mut w.chunks {
+            relations.attach(chunk).unwrap();
+        }
+        w
+    };
+    fuelle(&col, &name, 1, 1).await;
+    col.insert(abgeleitet("kopie", "doc0")).await.unwrap();
+    col.insert(abgeleitet("enkel", "kopie")).await.unwrap();
+    let nennt = |gesucht: &str| {
+        let gesucht = key(gesucht);
+        col.erasure.lineage.lock().values().any(|l| {
+            l.by_source.iter().any(|(source, edges)| {
+                *source == gesucht || edges.iter().any(|(d, _, _)| *d == gesucht)
+            })
+        })
+    };
+    let ableitungen = col.derived_documents(&key("doc0"), true).await.unwrap();
+    assert_eq!(ableitungen.len(), 2);
+    assert!(nennt("kopie"));
+
+    let mut options = options();
+    options.derived = crate::DerivedPolicy::Keep;
+    col.erase_batch_with_options(vec![key("kopie")], AwaitLevel::Purged, &options)
+        .await
+        .unwrap()
+        .remove(0)
+        .outcome
+        .unwrap();
+    assert!(!nennt("kopie"));
 }
 
 fn key(s: &str) -> DocKey {
@@ -279,7 +332,8 @@ async fn erase_batch_ist_ein_auftrag_ohne_reste() {
         1,
         "genau ein Auftrag"
     );
-    assert_eq!(marks.len(), 300);
+    // 300 Texte und 100 URIs (`D-222` Nr. 1).
+    assert_eq!(marks.len(), 400);
     let (_, _, occurrences) = marks.scan_dir(dir.path()).unwrap();
     assert_eq!(occurrences, 0, "Reste nach Purge");
     let again = col.erase_batch(keys, AwaitLevel::Purged).await.unwrap();
@@ -354,7 +408,8 @@ async fn accept_without_purge(col: &CollectionHandle, keys: &[DocKey]) {
         key: "abbruch".to_string(),
     };
     let patterns = crate::erasure::kernel::scope_patterns(&records, []);
-    let id = crate::erasure::kernel::erasure_id(col.tenant, 0, &patterns);
+    let id =
+        crate::erasure::kernel::erasure_id(&col.install_key, col.tenant, 0, &patterns).unwrap();
     let rules = patterns.into_iter().map(|p| (p, Verdict::In)).collect();
     let scope = ResolvedScope::new(
         id,
@@ -430,6 +485,7 @@ async fn messlauf_erase_batch_100_dokumente_30k_chunks() {
     let (dir, _engine, col, name) = open().await;
     fuelle(&col, &name, 100, 300).await;
     let keys: Vec<DocKey> = (0..100).map(|i| key(&format!("doc{i}"))).collect();
+    #[allow(clippy::disallowed_methods)] // Messlauf: nur die Wanduhr zählt.
     let start = std::time::Instant::now();
     let (items, marks) = col
         .erase_batch_with_marks(keys, AwaitLevel::Purged, &options())
@@ -442,4 +498,138 @@ async fn messlauf_erase_batch_100_dokumente_30k_chunks() {
         "erase_batch 100 Dokumente / 30000 Chunks: {dauer:?}, Aufträge={}, Reste={occurrences}",
         col.purge_jobs.load(Ordering::Relaxed)
     );
+}
+
+/// `B-732`: Ein nicht lesbarer Datensatz hält nur das eigene Dokument auf.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn defekter_datensatz_haelt_nur_das_eigene_dokument_auf() {
+    use contextra_ports::{CommitRequest, StagedOp};
+
+    let (_dir, engine, col, name) = open().await;
+    col.insert(write(&name, "defekt", 1)).await.unwrap();
+    col.insert(write(&name, "gut", 1)).await.unwrap();
+    let docs = [
+        DocKey::try_new(b"defekt".to_vec()).unwrap(),
+        DocKey::try_new(b"gut".to_vec()).unwrap(),
+    ];
+    // Der Worker darf erst nach der Beschädigung arbeiten.
+    let run = col.erasure.run.lock().await;
+    col.retire_documents(&docs, AwaitLevel::Purged, &options())
+        .await
+        .unwrap();
+    col.erasure.unreadable.lock().insert(docs[0].clone());
+    // Eine nicht lesbare Absicht: ihr Schlüssel ist ein freier KV-Schlüssel.
+    let garbled = DocKey::try_new(b"absicht".to_vec()).unwrap();
+    let ops = vec![StagedOp::KvPut {
+        key: crate::erasure::driver::intent_key(col.tenant, col.col, &garbled),
+        value: bytes::Bytes::from_static(b"kaputt"),
+    }];
+    col.storage
+        .submit_commit(CommitRequest::SubmitBatch { ops })
+        .await
+        .into_result()
+        .unwrap();
+    drop(run);
+
+    assert!(engine.resume_erasures().await.is_err());
+    let backlog = engine.erasure_backlog().await.unwrap();
+    assert_eq!(
+        (backlog.pending_documents, backlog.stuck_documents),
+        (2, 2),
+        "{backlog:?}"
+    );
+    let good = col.erasure_evidence(&docs[1]).await.unwrap();
+    assert!(
+        matches!(good, crate::ErasureEvidence::Purged { .. }),
+        "{good:?}"
+    );
+}
+
+/// `B-731`: Ausnahmen und behaltene Ableitungen überstehen die Wiederaufnahme.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn beleg_behaelt_ausnahmen_und_ableitungen_nach_wiederaufnahme() {
+    let (_dir, engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    // Ein gelesener älterer Stand wird zur Ausnahme im Siegel.
+    let pin = col.storage.pin_current();
+    // Der Worker darf erst nach der Marke arbeiten.
+    let run = col.erasure.run.lock().await;
+    col.remember_kept(&BTreeMap::from([(doc.clone(), 2)]))
+        .await
+        .unwrap();
+    col.retire_documents(std::slice::from_ref(&doc), AwaitLevel::Purged, &options())
+        .await
+        .unwrap();
+    drop(run);
+    engine.resume_erasures().await.unwrap();
+
+    let receipt = col.erasure_receipt(&doc).await.unwrap().expect("Beleg");
+    assert!(
+        receipt.exceptions.iter().flatten().any(|e| matches!(
+            e,
+            contextra_types::ErasureException::OverlappingSnapshotPinned { .. }
+        )),
+        "{receipt:?}"
+    );
+    assert_eq!(receipt.derived_kept, Some(2));
+    drop(pin);
+}
+
+/// `B-733`: Die Vorschau schreibt nichts und nennt dieselben Ableitungen wie `Reject`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vorschau_schreibt_nichts() {
+    let (_dir, _engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 3)).await.unwrap();
+    let source = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    let mut derived = write(&name, "auszug", 1);
+    let relations = crate::ChunkRelations::default().with_source(&source);
+    relations.attach(&mut derived.chunks[0]).unwrap();
+    col.insert(derived).await.unwrap();
+
+    let before = col.storage.pin_current().commit_seq();
+    let preview = col
+        .erase_preview(std::slice::from_ref(&source), &options())
+        .await
+        .unwrap();
+    assert_eq!(col.storage.pin_current().commit_seq(), before);
+    let [item] = preview.as_slice() else {
+        panic!("{preview:?}");
+    };
+    assert!(item.found && item.rejected, "{item:?}");
+    assert_eq!(item.records, 3);
+    assert_eq!(item.derived, [DocKey::try_new(b"auszug".to_vec()).unwrap()]);
+}
+
+/// `B-578`: Entfernt der WAL-Schnitt die Quelle, bevor die Datensätze weg sind, nennt die
+/// Absicht die Slots.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rest_nach_dem_wal_schnitt_wird_gemeldet_und_entfernt() {
+    let (_dir, engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 3)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    // Der Worker darf erst nach dem eingeschleusten Rest arbeiten.
+    let run = col.erasure.run.lock().await;
+    col.retire_documents(std::slice::from_ref(&doc), AwaitLevel::Purged, &options())
+        .await
+        .unwrap();
+    let keys = col.current_records(&doc).await.unwrap().keys;
+    assert_eq!(keys.len(), 3);
+    // Wie nach dem Schnitt: Der Katalog kennt die Quelle nicht mehr, die Datensätze liegen noch.
+    col.storage
+        .mark_source_purged(col.tenant, col.col, &doc)
+        .await
+        .unwrap();
+    let preview = col
+        .erase_preview(std::slice::from_ref(&doc), &options())
+        .await
+        .unwrap();
+    assert_eq!(preview[0].records, 3, "{preview:?}");
+    drop(run);
+
+    engine.resume_erasures().await.unwrap();
+    for key in keys {
+        let left = col.storage.get_tracked(TxId::new(0), &key).await.unwrap();
+        assert!(left.is_none(), "Rest nach dem Beleg");
+    }
 }

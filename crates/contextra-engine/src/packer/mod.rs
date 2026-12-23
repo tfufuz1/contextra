@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use contextra_crypto::InstallKey;
-use contextra_types::{DocKey, Result};
+use contextra_types::{DegradedSignal, DocKey, Result};
 
 /// Eingabekandidat für den Kontext-Packer.
 #[derive(Debug, Clone)]
@@ -98,6 +98,12 @@ pub struct RecallContext {
     pub omitted: usize,
     /// Ob das Ergebnis degradiert ist (z. B. fehlende Vektoren).
     pub degraded: bool,
+    /// Die Frist brach die Suche ab (`D-186`). Ein leerer Kontext heißt dann „unbekannt“.
+    pub deadline_hit: bool,
+    /// Wegen der Frist weniger Kandidaten als angefordert.
+    pub underfilled: bool,
+    /// Phasen, die kein vollständiges Ergebnis lieferten.
+    pub degraded_signals: BTreeSet<DegradedSignal>,
 }
 
 /// Berechnet die deterministische Token-Schätzung `ceil(utf8_chars / chars_per_token)`.
@@ -199,6 +205,9 @@ pub fn pack_recall(
             used_tokens: 0,
             omitted: 0,
             degraded,
+            deadline_hit: false,
+            underfilled: false,
+            degraded_signals: BTreeSet::new(),
         });
     }
 
@@ -333,6 +342,9 @@ pub fn pack_recall(
         used_tokens,
         omitted,
         degraded,
+        deadline_hit: false,
+        underfilled: false,
+        degraded_signals: BTreeSet::new(),
     })
 }
 

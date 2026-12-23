@@ -177,11 +177,22 @@ impl MetadataIndex {
     }
 
     /// Wertet `expr` auf der zulässigen Slot-Menge `universe` aus.
-    pub(crate) fn eval(&self, expr: &FilterExpr, universe: &RoaringBitmap) -> RoaringBitmap {
-        if universe.is_empty() {
-            return RoaringBitmap::new();
+    ///
+    /// `should_stop` wird je Knoten gefragt. `None` heißt abgebrochen; ein halb ausgewerteter
+    /// Filter verlässt diese Funktion nie (`D-186`).
+    pub(crate) fn eval(
+        &self,
+        expr: &FilterExpr,
+        universe: &RoaringBitmap,
+        should_stop: &dyn Fn() -> bool,
+    ) -> Option<RoaringBitmap> {
+        if should_stop() {
+            return None;
         }
-        match expr {
+        if universe.is_empty() {
+            return Some(RoaringBitmap::new());
+        }
+        Some(match expr {
             FilterExpr::Eq { field, value } => self.eval_eq(field, value, universe),
             FilterExpr::Ne { field, value } => universe - &self.eval_eq(field, value, universe),
             FilterExpr::Gt { field, value } => self.eval_cmp(field, value, CmpOp::Gt, universe),
@@ -204,13 +215,15 @@ impl MetadataIndex {
                 }
             }
             FilterExpr::And(left, right) => {
-                let l = self.eval(left, universe);
-                self.eval(right, &l)
+                let l = self.eval(left, universe, should_stop)?;
+                self.eval(right, &l, should_stop)?
             }
-            FilterExpr::Or(left, right) => self.eval(left, universe) | self.eval(right, universe),
-            FilterExpr::Not(inner) => universe - &self.eval(inner, universe),
+            FilterExpr::Or(left, right) => {
+                self.eval(left, universe, should_stop)? | self.eval(right, universe, should_stop)?
+            }
+            FilterExpr::Not(inner) => universe - &self.eval(inner, universe, should_stop)?,
             _ => RoaringBitmap::new(),
-        }
+        })
     }
 
     fn eval_eq(&self, field: &str, value: &Value, universe: &RoaringBitmap) -> RoaringBitmap {
@@ -313,7 +326,12 @@ mod tests {
         idx.insert(ChunkSlot(2), &meta(vec![("n", MetadataScalar::Int(1))]));
         let mut universe = RoaringBitmap::new();
         universe.insert_range(0..3);
-        let eval = |expr: FilterExpr| idx.eval(&expr, &universe).iter().collect::<Vec<_>>();
+        let eval = |expr: FilterExpr| {
+            idx.eval(&expr, &universe, &|| false)
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>()
+        };
         // 2^53+1 ist nicht gleich 2^53 (kein f64-Rundungsfehler).
         assert!(eval(FilterExpr::Eq {
             field: "n".into(),
@@ -362,58 +380,76 @@ mod tests {
         let mut universe = RoaringBitmap::new();
         universe.insert_range(0..3);
 
-        let eq = idx.eval(
-            &FilterExpr::Eq {
-                field: "lang".into(),
-                value: json!("rust"),
-            },
-            &universe,
-        );
+        let eq = idx
+            .eval(
+                &FilterExpr::Eq {
+                    field: "lang".into(),
+                    value: json!("rust"),
+                },
+                &universe,
+                &|| false,
+            )
+            .unwrap();
         assert_eq!(eq.iter().collect::<Vec<_>>(), vec![0]);
 
-        let ne = idx.eval(
-            &FilterExpr::Ne {
-                field: "lang".into(),
-                value: json!("rust"),
-            },
-            &universe,
-        );
+        let ne = idx
+            .eval(
+                &FilterExpr::Ne {
+                    field: "lang".into(),
+                    value: json!("rust"),
+                },
+                &universe,
+                &|| false,
+            )
+            .unwrap();
         assert_eq!(ne.iter().collect::<Vec<_>>(), vec![1, 2]);
 
-        let gt = idx.eval(
-            &FilterExpr::Gt {
-                field: "rating".into(),
-                value: json!(3.5),
-            },
-            &universe,
-        );
+        let gt = idx
+            .eval(
+                &FilterExpr::Gt {
+                    field: "rating".into(),
+                    value: json!(3.5),
+                },
+                &universe,
+                &|| false,
+            )
+            .unwrap();
         assert_eq!(gt.iter().collect::<Vec<_>>(), vec![0]);
 
-        let lte_str = idx.eval(
-            &FilterExpr::Lte {
-                field: "lang".into(),
-                value: json!("python"),
-            },
-            &universe,
-        );
+        let lte_str = idx
+            .eval(
+                &FilterExpr::Lte {
+                    field: "lang".into(),
+                    value: json!("python"),
+                },
+                &universe,
+                &|| false,
+            )
+            .unwrap();
         assert_eq!(lte_str.iter().collect::<Vec<_>>(), vec![1]);
 
-        let not_in = idx.eval(
-            &FilterExpr::NotIn {
-                field: "lang".into(),
-                values: vec![json!("rust")],
-            },
-            &universe,
-        );
+        let not_in = idx
+            .eval(
+                &FilterExpr::NotIn {
+                    field: "lang".into(),
+                    values: vec![json!("rust")],
+                },
+                &universe,
+                &|| false,
+            )
+            .unwrap();
         assert_eq!(not_in.iter().collect::<Vec<_>>(), vec![1, 2]);
 
-        let exists_false = idx.eval(
-            &FilterExpr::Exists {
-                field: "rating".into(),
-                exists: false,
-            },
-            &universe,
-        );
+        let exists_false = idx
+            .eval(
+                &FilterExpr::Exists {
+                    field: "rating".into(),
+                    exists: false,
+                },
+                &universe,
+                &|| false,
+            )
+            .unwrap();
         assert_eq!(exists_false.iter().collect::<Vec<_>>(), vec![2]);
 
         let moved = BTreeMap::from([(0, 10), (2, 20)]);
@@ -421,13 +457,40 @@ mod tests {
         let mut new_uni = RoaringBitmap::new();
         new_uni.insert(10);
         new_uni.insert(20);
-        let after = remapped.eval(
-            &FilterExpr::Eq {
-                field: "active".into(),
-                value: json!(true),
-            },
-            &new_uni,
-        );
+        let after = remapped
+            .eval(
+                &FilterExpr::Eq {
+                    field: "active".into(),
+                    value: json!(true),
+                },
+                &new_uni,
+                &|| false,
+            )
+            .unwrap();
         assert_eq!(after.iter().collect::<Vec<_>>(), vec![10]);
+    }
+
+    /// Der Abbruch greift an jedem Knoten und liefert nie ein halbes Ergebnis.
+    #[test]
+    fn filter_bricht_je_knoten_ab() {
+        let mut idx = MetadataIndex::default();
+        idx.insert(ChunkSlot(0), &meta(vec![("n", MetadataScalar::Int(1))]));
+        let universe = RoaringBitmap::from_iter([0u32]);
+        let eq = || {
+            Box::new(FilterExpr::Eq {
+                field: "n".into(),
+                value: json!(1),
+            })
+        };
+        // Vier Knoten: Or, Not, Eq, Eq.
+        let expr = FilterExpr::Or(Box::new(FilterExpr::Not(eq())), eq());
+        for limit in 0..5 {
+            let calls = std::cell::Cell::new(0);
+            let stop = || {
+                calls.set(calls.get() + 1);
+                calls.get() > limit
+            };
+            assert_eq!(idx.eval(&expr, &universe, &stop).is_some(), limit == 4);
+        }
     }
 }

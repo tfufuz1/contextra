@@ -1,5 +1,5 @@
 //! `B-704`: Suche vom Tokio-Executor nehmen. Modultests, sie brauchen die Sicht.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
@@ -12,6 +12,7 @@ use contextra_types::{ChunkSlot, CollectionName, ContextraError, DocKey, TenantI
 use proptest::prelude::*;
 
 use super::*;
+use crate::apply::view_slot::{ViewSlotCell, MAX_PINNED_GENERATIONS};
 use crate::{DocumentWrite, Engine, EngineConfig, ExpectedVersion, IngestChunk, SearchQuery};
 
 fn doc_write(
@@ -217,7 +218,6 @@ async fn cutover_zwischen_pin_und_sicht_leert_scope_nicht() {
         let scope = c
             .build_scope(
                 &principal,
-                None,
                 ScopeOpts {
                     exclude_tainted: false,
                 },
@@ -299,7 +299,8 @@ proptest! {
             }
             let opts = ScopeOpts { exclude_tainted };
 
-            let full = col.build_scope(&principal, None, opts).unwrap();
+            let full = col
+                .build_scope(&principal, opts).unwrap();
             // Auch Slots hinter dem Ende der Sicht anfragen.
             let slots: Vec<ChunkSlot> = (0..max_slot + 2)
                 .filter(|s| pick_mask & (1 << (s % 16)) != 0)
@@ -564,4 +565,330 @@ async fn cutover_zwischen_source_record_und_pin_in_current_records_konsistent() 
         !records.keys.is_empty(),
         "current_records darf bei Cutover zwischen source_record und pin_current nicht leer sein"
     );
+}
+
+/// `DR2-10`: Sind alle Vorgänger-Plätze gepinnt, wird der nächste Cutover vor dem Commit
+/// abgelehnt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cutover_bei_vollen_generationen_ist_overloaded() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let slot = col.scope_view_slot();
+    let mut held = Vec::new();
+    for _ in 0..MAX_PINNED_GENERATIONS {
+        let pin = col.storage.pin_current();
+        assert!(col.compact_now().await.unwrap());
+        let Ok(snapshot) = ViewSlotCell::try_acquire(&slot, pin) else {
+            panic!("Vorgänger-Generation nicht mehr vorgehalten");
+        };
+        assert!(snapshot.used_previous());
+        held.push(snapshot);
+    }
+    let gen = col.current_gen();
+
+    let res = col.compact_now().await;
+    assert!(
+        matches!(res, Err(ContextraError::Overloaded { .. })),
+        "{res:?}"
+    );
+    assert_eq!(col.current_gen(), gen, "abgelehnt heißt nicht eingereicht");
+
+    held.pop();
+    assert!(col.compact_now().await.unwrap());
+}
+
+/// Uhr, die mit jeder Abfrage um 1 ns vorrückt: Eine Frist von `n` ns trifft damit die `n`-te
+/// Prüfung, egal in welcher Phase.
+struct StepClock(std::sync::atomic::AtomicU64);
+
+/// Über der Laufzeit jeder Systemuhr, damit die Zeit beim Uhrenwechsel nicht rückwärts läuft.
+const CLOCK_START: u64 = 1 << 60;
+
+impl contextra_ports::Clock for StepClock {
+    fn now_unix_nanos(&self) -> u64 {
+        contextra_ports::SystemClock::new().now_unix_nanos()
+    }
+    fn monotonic_nanos(&self) -> u64 {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// `B-45e`: Wo auch immer die Frist zuschlägt, die Antwort ist gültig, gekennzeichnet und
+/// enthält nichts Verborgenes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_liefert_in_jeder_phase_ein_gueltiges_teilergebnis() {
+    let (_dir, _engine, col, name) = setup(2).await;
+    for i in 0..70 {
+        let acl: &[&str] = if i % 2 == 0 { &[] } else { &["geheim"] };
+        col.insert(doc_write(&name, &format!("d{i}"), acl, false, "hallo welt"))
+            .await
+            .unwrap();
+    }
+    let mut query = text_query(10);
+    query.filter = Some(FilterExpr::Not(Box::new(FilterExpr::Exists {
+        field: "fehlt".to_string(),
+        exists: true,
+    })));
+    let full = col.search(query.clone()).await.unwrap();
+    assert_eq!(full.hits.len(), 10);
+    assert!(!full.deadline_hit && !full.underfilled && full.degraded_signals.is_empty());
+
+    let clock: Arc<dyn contextra_ports::Clock> =
+        Arc::new(StepClock(std::sync::atomic::AtomicU64::new(CLOCK_START)));
+    col.storage.set_clock(Arc::clone(&clock));
+    let timer = contextra_ports::ManualTimer::new(Arc::clone(&clock));
+    let full_keys: Vec<_> = full.hits.iter().map(|h| h.doc_key.clone()).collect();
+    let mut phases = BTreeSet::new();
+    let mut complete = false;
+    for total in 0..200 {
+        let budget = SearchBudget::new(clock.monotonic_nanos(), Duration::from_nanos(total));
+        let r = col
+            .search_within(query.clone(), &budget, &timer)
+            .await
+            .unwrap();
+        assert_eq!(r.degraded, !r.degraded_signals.is_empty());
+        assert_eq!(r.deadline_hit, r.degraded, "nur die Frist stört hier");
+        assert_eq!(r.underfilled, r.deadline_hit && r.hits.len() < 10);
+        for hit in &r.hits {
+            let nr: u32 = std::str::from_utf8(&hit.doc_key.as_bytes()[1..])
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert_eq!(nr % 2, 0, "Treffer ohne Leserecht nach {total} ns");
+        }
+        if r.degraded_signals.contains(&DegradedSignal::AdmissionQueue) {
+            assert_eq!(r.seq, CommitSeq::ZERO);
+        }
+        if !r.deadline_hit {
+            let keys: Vec<_> = r.hits.iter().map(|h| h.doc_key.clone()).collect();
+            assert_eq!(keys, full_keys);
+            complete = true;
+        }
+        phases.extend(r.degraded_signals);
+    }
+    assert!(complete, "auch eine lange Frist lief ab");
+    assert_eq!(
+        phases,
+        BTreeSet::from([
+            DegradedSignal::AdmissionQueue,
+            DegradedSignal::Scope,
+            DegradedSignal::Text,
+            DegradedSignal::Hydration,
+        ])
+    );
+}
+
+/// `B-45e`: Das Warten auf einen Platz zählt in die Frist und belegt danach nichts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_endet_in_der_warteschlange() {
+    let (_dir, _engine, col, _name) = setup(1).await;
+    let manual = Arc::new(contextra_testkit::ManualClock::new(CLOCK_START));
+    let clock: Arc<dyn contextra_ports::Clock> = manual.clone();
+    col.storage.set_clock(Arc::clone(&clock));
+    let timer = contextra_ports::ManualTimer::new(clock);
+    let held = Arc::clone(&col.search_slots).acquire_owned().await.unwrap();
+
+    let budget = SearchBudget::new(CLOCK_START, Duration::from_millis(20));
+    let (c, t) = (col.clone(), timer.clone());
+    let waiting = tokio::spawn(async move { c.search_within(text_query(3), &budget, &t).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!waiting.is_finished(), "vor der Frist zurückgekehrt");
+    manual.advance(Duration::from_millis(20));
+    timer.wake();
+    let r = tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("Frist weckt die wartende Suche nicht")
+        .unwrap()
+        .unwrap();
+    assert!(r.deadline_hit && r.underfilled && r.hits.is_empty());
+    assert_eq!(r.seq, CommitSeq::ZERO);
+    assert_eq!(
+        r.degraded_signals,
+        BTreeSet::from([DegradedSignal::AdmissionQueue])
+    );
+    drop(held);
+    assert_eq!(col.search_slots.available_permits(), 1);
+}
+
+/// `B-45e`: Ein abgebrochenes Budget beendet auch `recall`, ohne „nichts vorhanden“ zu melden.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recall_meldet_die_frist() {
+    let (_dir, _engine, col, name) = setup(2).await;
+    col.insert(doc_write(&name, "d", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let clock = col.storage.clock();
+    let budget = SearchBudget::new(clock.monotonic_nanos(), Duration::from_secs(3_600));
+    let timer = contextra_ports::ManualTimer::new(clock);
+    let opts = RecallOptions::default;
+    let full = col
+        .recall_within(text_query(3), opts(), &budget, &timer)
+        .await
+        .unwrap();
+    assert!(!full.deadline_hit && full.evidence.len() == 1);
+
+    budget
+        .cancel
+        .store(true, std::sync::atomic::Ordering::Release);
+    let cut = col
+        .recall_within(text_query(3), opts(), &budget, &timer)
+        .await
+        .unwrap();
+    assert!(cut.deadline_hit && cut.degraded && cut.evidence.is_empty());
+}
+
+/// `B-45e`: Hybridsuchen lassen immer einen Platz für Suchen mit einem Signal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hybridsuchen_verdraengen_textsuchen_nicht() {
+    let (_dir, engine, _col, _name) = setup(2).await;
+    let name = CollectionName::try_new("hybrid").unwrap();
+    let col = engine
+        .create_collection(TenantId::SYSTEM, name.clone(), 2, b"fp")
+        .await
+        .unwrap();
+    let mut doc = doc_write(&name, "d", &[], false, "hallo welt");
+    doc.embedding_fingerprint = b"fp".to_vec();
+    doc.chunks[0].vector = Some(vec![1.0, 0.0]);
+    col.insert(doc).await.unwrap();
+    let hybrid = || {
+        let mut q = text_query(3);
+        q.vector = Some(vec![1.0, 0.0]);
+        q
+    };
+
+    // Eine laufende Hybridsuche.
+    let running = col.acquire_search_slots(true).await.unwrap();
+    let c = col.clone();
+    let q = hybrid();
+    let second = tokio::spawn(async move { c.search(q).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!second.is_finished(), "zweite Hybridsuche läuft mit");
+    let text = tokio::time::timeout(Duration::from_secs(5), col.search(text_query(3)))
+        .await
+        .expect("Textsuche wartet auf eine Hybridsuche")
+        .unwrap();
+    assert_eq!(text.hits.len(), 1);
+    drop(running);
+    assert_eq!(second.await.unwrap().unwrap().hits.len(), 1);
+}
+
+/// Jeder Leseweg mit `Principal`, mit dem Fehler, den er liefert. Ein neuer Leseweg gehört
+/// hier hinein.
+async fn readers(
+    col: &CollectionHandle,
+    principal: &Principal,
+) -> Vec<(&'static str, Option<ContextraError>)> {
+    let key = DocKey::try_new(b"d".to_vec()).unwrap();
+    let opts = ScopeOpts::default;
+    let time = crate::TimeScope::default();
+    let path = crate::PathQuery::default();
+    let starts = BTreeSet::from(["x".to_string()]);
+    vec![
+        ("get", col.get(&key, principal, opts()).await.err()),
+        ("explain", col.explain(&key, principal, opts()).err()),
+        ("sources", col.sources(principal).err()),
+        (
+            "documents_without_vector",
+            col.documents_without_vector(principal).err(),
+        ),
+        (
+            "relations_of",
+            col.relations_of("x", principal, opts(), &time).err(),
+        ),
+        (
+            "find_paths",
+            col.find_paths(&starts, &path, principal, opts(), &time)
+                .err(),
+        ),
+    ]
+}
+
+/// `B-736`: Fremder Mandant, abgelaufener Pin und Sicherheitsindex im Aufbau beenden jeden
+/// Leseweg.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jeder_leseweg_prueft_mandant_pin_und_sicherheitsindex() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let own = Principal::for_tenant(TenantId::SYSTEM);
+    for (reader, err) in readers(&col, &own).await {
+        assert!(err.is_none(), "{reader}: {err:?}");
+    }
+
+    let foreign = Principal::for_tenant(TenantId::try_new(7).unwrap());
+    for (reader, err) in readers(&col, &foreign).await {
+        assert!(
+            matches!(err, Some(ContextraError::NotFound(_))),
+            "{reader}: {err:?}"
+        );
+    }
+
+    let view = col.applier.view(col.tenant, col.col).unwrap();
+    view.set_security_index_ready(false);
+    for (reader, err) in readers(&col, &own).await {
+        assert!(
+            matches!(err, Some(ContextraError::Overloaded { .. })),
+            "{reader}: {err:?}"
+        );
+    }
+    view.set_security_index_ready(true);
+
+    // Der Pin verfällt zwischen seiner Entnahme und dem Bau des Scopes. Der Haltepunkt gilt
+    // nur einmal, daher vor jedem Leseweg neu.
+    let registry = Arc::clone(&col.storage.snapshot_registry);
+    let expire_next_pin = move || {
+        let registry = Arc::clone(&registry);
+        super::pin_view_hook::set(move || {
+            let max_age = contextra_store::txn::ReapPolicy {
+                max_pin_age: Duration::ZERO,
+                max_guard_age: Some(Duration::ZERO),
+            };
+            registry.reap_expired(max_age, u64::MAX);
+        });
+    };
+    let key = DocKey::try_new(b"d".to_vec()).unwrap();
+    let time = crate::TimeScope::default();
+    expire_next_pin();
+    let got = col.get(&key, &own, ScopeOpts::default()).await;
+    assert!(
+        matches!(got, Err(ContextraError::SnapshotExpired { .. })),
+        "{got:?}"
+    );
+    expire_next_pin();
+    let got = col.sources(&own);
+    assert!(
+        matches!(got, Err(ContextraError::SnapshotExpired { .. })),
+        "{got:?}"
+    );
+    expire_next_pin();
+    let got = col.relations_of("x", &own, ScopeOpts::default(), &time);
+    assert!(
+        matches!(got, Err(ContextraError::SnapshotExpired { .. })),
+        "{got:?}"
+    );
+}
+
+/// `DR2-10`: Ein ungepinnter Vorgänger belegt keinen Platz.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ungepinnter_vorgaenger_blockiert_keinen_cutover() {
+    let (_dir, _engine, col, name) = setup(1).await;
+    col.insert(doc_write(&name, "d", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let slot = col.scope_view_slot();
+    let mut held = Vec::new();
+    for _ in 1..MAX_PINNED_GENERATIONS {
+        let pin = col.storage.pin_current();
+        assert!(col.compact_now().await.unwrap());
+        let Ok(snapshot) = ViewSlotCell::try_acquire(&slot, pin) else {
+            panic!("Vorgänger-Generation nicht mehr vorgehalten");
+        };
+        held.push(snapshot);
+    }
+    // Hinterlässt neben den gepinnten einen ungepinnten Vorgänger.
+    assert!(col.compact_now().await.unwrap());
+    assert!(col.compact_now().await.unwrap());
 }

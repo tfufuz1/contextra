@@ -73,11 +73,11 @@ pub struct ViewSlot<V> {
 }
 
 /// Synchronisierte Zelle um einen [`ViewSlot`].
-// TODO(DR2-10, DR1 §1.3, F-11): Kein `arc-swap` (`D-33`/`D-134` verboten); `RwLock` beibehalten.
-// `Overloaded`-Limit bei zu vielen gepinnten Generationen in `compact_collection` unter
-// `flush_mutex` VOR `submit` auf `retained.len()` prüfen (nicht nach durablem Commit).
 pub struct ViewSlotCell<V> {
     inner: RwLock<ViewSlot<V>>,
+    /// Von der Zulassung bis zum Ende eines Cutovers gehalten, damit kein zweiter zwischen
+    /// [`Self::admit_cutover`] und das Einreichen gerät.
+    cutover_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Drop-Guard für einen aktiven Pin auf einer Vorgänger-Generation.
@@ -122,6 +122,7 @@ impl<V: CutoverView> ViewSlotCell<V> {
                 current: initial,
                 retained: Vec::new(),
             }),
+            cutover_lock: std::sync::Arc::default(),
         }
     }
 
@@ -158,6 +159,30 @@ impl<V: CutoverView> ViewSlotCell<V> {
     #[cfg_attr(not(contextra_engine_loom), allow(dead_code))]
     pub fn has_previous(&self) -> bool {
         !self.read_slot().retained.is_empty()
+    }
+
+    /// Sperrt Cutover dieser Collection und lässt einen weiteren nur zu, wenn dafür keine
+    /// gepinnte Generation weichen müsste (`DR2-10`).
+    ///
+    /// Die Prüfung liegt vor dem Einreichen: Nach dem dauerhaften Commit gäbe es kein Zurück.
+    ///
+    /// # Errors
+    /// `Overloaded`, solange [`MAX_PINNED_GENERATIONS`] Vorgänger vorgehalten werden.
+    #[cfg_attr(contextra_engine_loom, allow(dead_code))]
+    pub(crate) async fn admit_cutover(&self) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let guard = std::sync::Arc::clone(&self.cutover_lock).lock_owned().await;
+        let full = {
+            let mut slot = self.write_slot();
+            // Ungepinnte Vorgänger räumt `publish_cutover` ohnehin ab, sie belegen keinen Platz.
+            slot.retained.retain(|r| r.pins.load(Ordering::Acquire) > 0);
+            slot.retained.len() >= MAX_PINNED_GENERATIONS
+        };
+        if full {
+            return Err(ContextraError::Overloaded {
+                retry_after_ms: 100,
+            });
+        }
+        Ok(guard)
     }
 
     /// Veröffentlicht einen Cutover: `current` wird Vorgänger, `new` wird `current`.

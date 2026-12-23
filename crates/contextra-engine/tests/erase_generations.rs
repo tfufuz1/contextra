@@ -5,7 +5,6 @@
 mod support;
 
 use contextra_engine::{CollectionHandle, Engine, EraseStage, ExpectedVersion};
-use contextra_store::lsm::SourceState;
 use contextra_types::{AwaitLevel, TenantId};
 use support::*;
 
@@ -192,14 +191,13 @@ async fn quelle_nach_erase_purged_und_wieder_loeschbar() {
         .erase_with_marks(key("doc"), AwaitLevel::Purged)
         .await
         .unwrap();
-    let rec = engine
+    // `D-222` Nr. 2: Der WAL-Schnitt entfernt die Quelle ganz aus dem Katalog.
+    let source = engine
         .storage()
         .source_record(TenantId::SYSTEM, col.col_id(), &key("doc"))
         .await
-        .unwrap()
-        .expect("Quellendatensatz fehlt");
-    assert_eq!(rec.state, SourceState::Purged);
-    assert!(rec.slots.is_empty(), "Slots nach erase: {:?}", rec.slots);
+        .unwrap();
+    assert!(source.is_none(), "{source:?}");
 
     col.insert(write("doc", NEU, 1, ExpectedVersion::Any))
         .await

@@ -2,14 +2,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use contextra_types::GenerationId;
+use bytes::Bytes;
+use contextra_ports::{CommitRequest, StagedOp};
+use contextra_store::record::{record_key, ChunkRecord};
+use contextra_types::{AwaitLevel, ChunkSlot, ContextraError, DocKey, GenerationId, Result, TxId};
 
-use contextra_types::DocKey;
-use contextra_types::{AwaitLevel, ContextraError, Result};
-
-use super::CollectionHandle;
-use crate::commit::ExpectedVersion;
-use crate::erasure::EraseTarget;
+use super::{CollectionHandle, MAX_ANY_ATTEMPTS, MAX_ERASE_BATCH_DOCS};
+use crate::commit::prepare::{prepare_write, WriteTarget};
+use crate::commit::{DocumentWrite, ExpectedVersion, IngestChunk};
+use crate::erasure::driver::{encode_intent, intent_key};
+use crate::erasure::{EraseOptions, EraseTarget};
 use crate::relations::{
     path, CascadeOutcome, ChunkRelations, PathQuery, RelationHit, RelationPath, TimeScope,
     RELATIONS_KEY,
@@ -27,14 +29,7 @@ enum Cascade {
 impl CollectionHandle {
     fn relation_scope(&self, principal: &Principal, opts: ScopeOpts) -> Result<QueryScope> {
         self.ensure_open()?;
-        let snapshot = self.acquire_consistent_snapshot()?;
-        QueryScope::build(
-            snapshot,
-            None,
-            principal,
-            std::sync::Arc::clone(&self.erasure_gate),
-            opts,
-        )
+        self.build_scope(principal, opts)
     }
 
     /// Alle für `principal` sichtbaren Relationen, an denen `entity` beteiligt ist.
@@ -91,34 +86,327 @@ impl CollectionHandle {
         ))
     }
 
-    /// Ableitungen aus allen gespeicherten Datensätzen, auch zurückgezogenen und solchen
-    /// älterer Generationen. Der Relationsindex kennt nur Sichtbares; eine Löschung darf
-    /// sich darauf nicht verlassen.
-    async fn stored_lineage(&self) -> Result<BTreeMap<DocKey, BTreeSet<DocKey>>> {
+    /// Ableitungen ab `root` aus allen gespeicherten Datensätzen, auch zurückgezogenen und
+    /// solchen älterer Generationen. Der Relationsindex kennt nur Sichtbares; eine Löschung
+    /// darf sich darauf nicht verlassen.
+    async fn stored_lineage(&self, root: &DocKey) -> Result<BTreeMap<DocKey, BTreeSet<DocKey>>> {
+        self.refresh_lineage().await?;
         let mut out: BTreeMap<DocKey, BTreeSet<DocKey>> = BTreeMap::new();
-        let mut failed = None;
+        let mut seen = BTreeSet::from([root.clone()]);
+        let mut queue = vec![root.clone()];
+        while let Some(source) = queue.pop() {
+            let direct = self.stored_dependents(&source).await?;
+            for dependent in &direct {
+                // Darüber hinaus meldet `cascade_plan` den Fehler.
+                if seen.len() <= MAX_CASCADE_DOCUMENTS && seen.insert(dependent.clone()) {
+                    queue.push(dependent.clone());
+                }
+            }
+            if !direct.is_empty() {
+                out.insert(source, direct);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Unmittelbare Ableitungen von `source`, deren Datensatz noch im Store liegt. Setzt einen
+    /// aufgefrischten Ableitungsindex voraus ([`Self::refresh_lineage`]).
+    async fn stored_dependents(&self, source: &DocKey) -> Result<BTreeSet<DocKey>> {
+        let id = (self.tenant, self.col);
+        let candidates = self
+            .erasure
+            .lineage
+            .lock()
+            .get(&id)
+            .and_then(|l| l.by_source.get(source).cloned())
+            .unwrap_or_default();
+        let mut out = BTreeSet::new();
+        for derivation in candidates {
+            let (dependent, gen, slot) = derivation.clone();
+            if out.contains(&dependent) {
+                continue;
+            }
+            let key = record_key(self.tenant, self.col, GenerationId(gen), ChunkSlot(slot));
+            let raw = self.storage.get_tracked(TxId::new(0), &key).await?;
+            let record = raw.map(|raw| ChunkRecord::decode(&raw)).transpose()?;
+            // Physisch gelöschte Fundstellen zählen nicht mehr und verlassen den Index.
+            if record.is_none_or(|r| {
+                self.count_read();
+                r.doc_key != dependent
+            }) {
+                if let Some(lineage) = self.erasure.lineage.lock().get_mut(&id) {
+                    lineage.remove(source, &derivation);
+                }
+                continue;
+            }
+            out.insert(dependent);
+        }
+        Ok(out)
+    }
+
+    /// Je Quelle ihre eigenen Quellen außerhalb von `sources`, über `sources` hinweg aufgelöst.
+    fn surviving_sources(&self, sources: &BTreeSet<DocKey>) -> BTreeMap<DocKey, BTreeSet<DocKey>> {
+        let lineage = self.erasure.lineage.lock();
+        let mut parents: BTreeMap<&DocKey, BTreeSet<&DocKey>> = BTreeMap::new();
+        if let Some(lineage) = lineage.get(&(self.tenant, self.col)) {
+            for (parent, edges) in &lineage.by_source {
+                for (dependent, _, _) in edges {
+                    parents.entry(dependent).or_default().insert(parent);
+                }
+            }
+        }
+        sources
+            .iter()
+            .map(|source| {
+                let mut surviving = BTreeSet::new();
+                let mut seen = BTreeSet::from([source]);
+                let mut queue = vec![source];
+                while let Some(current) = queue.pop() {
+                    for &parent in parents.get(current).into_iter().flatten() {
+                        if !sources.contains(parent) {
+                            surviving.insert(parent.clone());
+                        } else if seen.insert(parent) {
+                            queue.push(parent);
+                        }
+                    }
+                }
+                (source.clone(), surviving)
+            })
+            .collect()
+    }
+
+    /// Entfernt die Schlüssel von `sources` aus allen unmittelbaren Ableitungen (`D-219`), bevor
+    /// die Quellen physisch gelöscht werden. Liefert die Ableitungen, die dabei ganz
+    /// verschwunden sind, weil sie nur noch ausgeblendet vorlagen.
+    ///
+    /// An die Stelle einer Quelle treten deren eigene Quellen: Die Ableitung enthält auch deren
+    /// Inhalt, eine spätere Löschung dort muss sie weiter finden.
+    ///
+    /// Lebende Ableitungen werden mit geändertem Verweis neu geschrieben, Text, Metadaten und Vektor
+    /// bleiben gleich. Die alten Fassungen tragen den Schlüssel noch und werden physisch
+    /// entfernt. Der Aufrufer hält keine Dokumentsperren: Sie werden hier genommen, und
+    /// Ableitung und Quelle können in beliebiger Streifenfolge liegen.
+    pub(super) async fn detach_sources(
+        &self,
+        sources: &BTreeSet<DocKey>,
+        options: &EraseOptions,
+    ) -> Result<BTreeSet<DocKey>> {
+        self.refresh_lineage().await?;
+        let mut dependents = BTreeSet::new();
+        for source in sources {
+            dependents.extend(self.stored_dependents(source).await?);
+        }
+        let dependents: Vec<DocKey> = dependents.difference(sources).cloned().collect();
+        if dependents.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let replacements = self.surviving_sources(sources);
+        let intent = encode_intent(options, &self.name)?;
+        let mut gone = BTreeSet::new();
+        for chunk in dependents.chunks(MAX_ERASE_BATCH_DOCS) {
+            let _docs = self
+                .doc_locks
+                .purge_many(self.tenant, self.col, chunk.iter())
+                .await;
+            let _run = self.erasure.run.lock().await;
+            let mut plan = Vec::with_capacity(chunk.len());
+            for doc_key in chunk {
+                if !self
+                    .detach_document(doc_key, &replacements, &intent)
+                    .await?
+                {
+                    gone.insert(doc_key.clone());
+                }
+                plan.push((doc_key.clone(), self.retired_records(doc_key).await?));
+            }
+            // Zuletzt: Wechselt die Generation währenddessen, liegt die eben abgelöste Fassung
+            // schon in einer älteren.
+            let mut older = self
+                .older_generations(Some(&chunk.iter().cloned().collect()))
+                .await?;
+            for (doc_key, records) in &mut plan {
+                if let Some(more) = older.remove(doc_key) {
+                    records.absorb(more);
+                }
+            }
+            self.purge_documents(plan, options, false).await?;
+        }
+        Ok(gone)
+    }
+
+    /// Schreibt ein lebendes Dokument mit ersetzten Quellverweisen neu; `false`, wenn es keines
+    /// gibt. Der Commit enthält die Löschabsicht für die alte Fassung: Nach einem Absturz
+    /// entfernt sie der Wiederaufnahme-Worker. Der Aufrufer hält die Dokumentsperre exklusiv.
+    async fn detach_document(
+        &self,
+        doc_key: &DocKey,
+        replacements: &BTreeMap<DocKey, BTreeSet<DocKey>>,
+        intent: &Bytes,
+    ) -> Result<bool> {
+        let mut attempt = 1;
+        loop {
+            match self
+                .detach_document_once(doc_key, replacements, intent)
+                .await
+            {
+                // Unter der exklusiven Sperre kann nur ein Generationswechsel dazwischenkommen.
+                Err(ContextraError::Conflict(_)) if attempt < MAX_ANY_ATTEMPTS => {
+                    attempt += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn detach_document_once(
+        &self,
+        doc_key: &DocKey,
+        replacements: &BTreeMap<DocKey, BTreeSet<DocKey>>,
+        intent: &Bytes,
+    ) -> Result<bool> {
+        let snapshot = self.acquire_consistent_snapshot()?;
+        let seq = snapshot.pin.seq_no();
+        let Some(manifest) = self.read_existing_manifest_at_seq(doc_key, seq).await? else {
+            return Ok(false);
+        };
+        let manifest = self.without_retired(manifest);
+        let mut chunks = Vec::with_capacity(manifest.chunk_slots.len());
+        let mut changed = false;
+        for &slot in &manifest.chunk_slots {
+            let key = record_key(self.tenant, self.col, manifest.gen, slot);
+            let raw = self
+                .storage
+                .get_at_seq_tracked(TxId::new(0), &key, seq)
+                .await?
+                .ok_or_else(|| {
+                    ContextraError::Internal(
+                        format!(
+                            "Manifest verweist auf fehlenden Datensatz in Slot {}",
+                            slot.0
+                        )
+                        .into(),
+                    )
+                })?;
+            let record = ChunkRecord::decode(&raw)?;
+            let mut chunk = IngestChunk {
+                chunk_index: record.chunk_index,
+                section_id: record.section_id,
+                text: record.text,
+                vector: None,
+                metadata: record.metadata,
+                flags: record.flags,
+            };
+            changed |= replace_sources(&mut chunk, doc_key, replacements)?;
+            chunks.push(chunk);
+        }
+        if !changed {
+            // Nur abgelöste Fassungen nennen die Quelle; sie entfernt der Aufrufer.
+            return Ok(true);
+        }
+        {
+            let state = snapshot.view.state.read();
+            for (chunk, &slot) in chunks.iter_mut().zip(&manifest.chunk_slots) {
+                chunk.vector = state.vectors.raw(slot).map(<[f32]>::to_vec);
+                // Ein stillschweigend verlorener Vektor machte die Ableitung unauffindbar.
+                if chunk.vector.is_none() && state.has_vector.contains(slot.as_u32()) {
+                    return Err(ContextraError::Internal(
+                        format!("Vektor in Slot {} nicht lesbar", slot.0).into(),
+                    ));
+                }
+            }
+        }
+        let write = DocumentWrite {
+            collection: self.name.clone(),
+            doc_key: doc_key.clone(),
+            chunks,
+            source: manifest.source.clone(),
+            acl_labels: manifest
+                .acl_labels
+                .iter()
+                .map(|label| label.as_str().into())
+                .collect(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: manifest.embedding_fingerprint.clone(),
+            ingested_at_ms: manifest.ingested_at_ms,
+        };
+        let prepared = prepare_write(
+            WriteTarget {
+                tenant: self.tenant,
+                col: self.col,
+                gen: manifest.gen,
+                name: &self.name,
+                dim: self.expected_dim,
+            },
+            &write,
+            Some(&manifest),
+            false,
+        )?;
+        let Some(CommitRequest::SubmitBatch { mut ops }) = prepared.map(|p| p.request) else {
+            return Err(ContextraError::Internal(
+                "geänderte Ableitung ergab keinen Schreibvorgang".into(),
+            ));
+        };
+        ops.push(StagedOp::KvPut {
+            key: intent_key(self.tenant, self.col, doc_key),
+            value: intent.clone(),
+        });
+        // Der eigene Pin hielte die alte Fassung sonst im folgenden Löschauftrag fest.
+        drop(snapshot);
+        let seq = self
+            .storage
+            .submit_commit(CommitRequest::SubmitBatch { ops })
+            .await
+            .into_result()?;
+        self.wait_visible(seq).await?;
+        Ok(true)
+    }
+
+    /// Liest die seit dem letzten Mal hinzugekommenen Datensätze in den Ableitungsindex.
+    async fn refresh_lineage(&self) -> Result<()> {
+        let id = (self.tenant, self.col);
         for gen in 0..=self.current_gen().0 {
-            self.scan_generation(GenerationId(gen), |_, _, record| {
+            let start = self
+                .erasure
+                .lineage
+                .lock()
+                .get(&id)
+                .and_then(|l| l.next.get(&gen).copied())
+                .unwrap_or(0);
+            let mut next = start;
+            let mut found = Vec::new();
+            let mut failed = None;
+            self.scan_generation_from(GenerationId(gen), start, |_, slot, record| {
+                next = next.max(slot.0.saturating_add(1));
                 let Some(value) = record.metadata.get(RELATIONS_KEY) else {
                     return;
                 };
                 match ChunkRelations::decode(value) {
-                    Ok(data) => {
-                        for source in data.derived_from {
-                            out.entry(source)
-                                .or_default()
-                                .insert(record.doc_key.clone());
-                        }
-                    }
+                    Ok(data) => found.extend(
+                        data.derived_from
+                            .into_iter()
+                            .map(|source| (source, (record.doc_key.clone(), gen, slot.0))),
+                    ),
                     Err(e) => failed = Some(e),
                 }
             })
             .await?;
+            if let Some(e) = failed {
+                return Err(e);
+            }
+            let mut all = self.erasure.lineage.lock();
+            let lineage = all.entry(id).or_default();
+            for (source, derivation) in found {
+                lineage
+                    .by_source
+                    .entry(source)
+                    .or_default()
+                    .insert(derivation);
+            }
+            let known = lineage.next.entry(gen).or_default();
+            *known = (*known).max(next);
         }
-        match failed {
-            Some(e) => Err(e),
-            None => Ok(out),
-        }
+        Ok(())
     }
 
     /// Transitiv abgeleitete Dokumente von `root`, tiefste zuerst, ohne `root`.
@@ -164,14 +452,15 @@ impl CollectionHandle {
     }
 
     /// Transitiv aus `root` abgeleitete Dokumente, tiefste zuerst. Mit `hidden` auch über
-    /// ausgeblendete und abgelöste Datensätze (liest den ganzen Bestand), sonst nur sichtbare.
+    /// ausgeblendete und abgelöste Datensätze, sonst nur sichtbare. Der erste Aufruf mit
+    /// `hidden` liest den ganzen Bestand, spätere nur neue Datensätze.
     ///
     /// # Fehler
     /// `InvalidInput` über [`MAX_CASCADE_DOCUMENTS`], sonst Store-Fehler.
     pub async fn derived_documents(&self, root: &DocKey, hidden: bool) -> Result<Vec<DocKey>> {
         self.ensure_open()?;
         let stored = if hidden {
-            self.stored_lineage().await?
+            self.stored_lineage(root).await?
         } else {
             BTreeMap::new()
         };
@@ -186,7 +475,7 @@ impl CollectionHandle {
         loop {
             let stored = match mode {
                 Cascade::Retire => BTreeMap::new(),
-                Cascade::Erase(_) => self.stored_lineage().await?,
+                Cascade::Erase(_) => self.stored_lineage(root).await?,
             };
             let pending: Vec<DocKey> = self
                 .cascade_plan(root, &stored)?
@@ -241,6 +530,38 @@ impl CollectionHandle {
     pub async fn erase_cascade(&self, root: &DocKey, level: AwaitLevel) -> Result<CascadeOutcome> {
         self.run_cascade(root, Cascade::Erase(level)).await
     }
+}
+
+/// Ersetzt in den Ableitungskanten eines Chunks von `doc_key` jede Quelle aus `replacements`
+/// durch deren Nachfolger; `true` bei Änderung.
+fn replace_sources(
+    chunk: &mut IngestChunk,
+    doc_key: &DocKey,
+    replacements: &BTreeMap<DocKey, BTreeSet<DocKey>>,
+) -> Result<bool> {
+    let Some(value) = chunk.metadata.get(RELATIONS_KEY) else {
+        return Ok(false);
+    };
+    let mut relations = ChunkRelations::decode(value)?;
+    let (removed, mut kept): (Vec<DocKey>, Vec<DocKey>) = relations
+        .derived_from
+        .into_iter()
+        .partition(|source| replacements.contains_key(source));
+    if removed.is_empty() {
+        return Ok(false);
+    }
+    for successor in removed.iter().filter_map(|s| replacements.get(s)).flatten() {
+        if successor != doc_key && !kept.contains(successor) {
+            kept.push(successor.clone());
+        }
+    }
+    relations.derived_from = kept;
+    if relations == ChunkRelations::default() {
+        chunk.metadata.remove(RELATIONS_KEY);
+    } else {
+        relations.attach(chunk)?;
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 
 use contextra_text::tail::PostingSource;
 use contextra_text::{analyze_query, Bm25Params, LOCAL_MAX_SEARCH_K};
-use contextra_vector::index::SearchRequest;
+use contextra_vector::index::{SearchRequest, SearchScratch};
 
 use crate::apply::views::analyzer_config;
 use crate::search::fusion::SignalHit;
@@ -28,6 +28,26 @@ pub enum DegradePolicy {
 pub struct SignalOutput {
     pub hits: Vec<SignalHit>,
     pub degraded: bool,
+    /// Vorzeitig durch `should_stop` beendet; `hits` ist dann ein gültiges Teilergebnis.
+    pub stopped: bool,
+}
+
+impl SignalOutput {
+    fn empty(degraded: bool) -> Self {
+        Self {
+            hits: Vec::new(),
+            degraded,
+            stopped: false,
+        }
+    }
+
+    /// Abbruch, bevor das Signal etwas bewertet hat.
+    fn cut_off() -> Self {
+        Self {
+            stopped: true,
+            ..Self::empty(true)
+        }
+    }
 }
 
 /// Führt Vektor- und Textsignal parallel über `rayon::join` auf demselben `&QueryScope`
@@ -37,10 +57,11 @@ pub fn run_signals_parallel(
     query_vector: Option<&[f32]>,
     query_text: Option<&str>,
     candidate_k: usize,
+    should_stop: &(dyn Fn() -> bool + Sync),
 ) -> (SignalOutput, SignalOutput) {
     crate::compute_pool::join(
-        || run_vector_signal(scope, query_vector, candidate_k),
-        || run_text_signal(scope, query_text, candidate_k),
+        || run_vector_signal(scope, query_vector, candidate_k, should_stop),
+        || run_text_signal_stoppable(scope, query_text, candidate_k, should_stop),
     )
 }
 
@@ -52,18 +73,17 @@ pub fn run_vector_signal(
     scope: &QueryScope,
     query_vector: Option<&[f32]>,
     candidate_k: usize,
+    should_stop: &dyn Fn() -> bool,
 ) -> SignalOutput {
     let Some(q) = query_vector else {
-        return SignalOutput {
-            hits: Vec::new(),
-            degraded: false,
-        };
+        return SignalOutput::empty(false);
     };
     if q.is_empty() || candidate_k == 0 || scope.allowed.is_empty() {
-        return SignalOutput {
-            hits: Vec::new(),
-            degraded: false,
-        };
+        return SignalOutput::empty(false);
+    }
+
+    if should_stop() {
+        return SignalOutput::cut_off();
     }
 
     // Leser und Sichtbarkeitsmenge unter kurzem Lock holen; die Suche selbst läuft ohne Lock.
@@ -80,35 +100,35 @@ pub fn run_vector_signal(
     let degraded = searchable.len() < scope.allowed.len();
 
     if searchable.is_empty() {
-        return SignalOutput {
-            hits: Vec::new(),
-            degraded,
-        };
+        return SignalOutput::empty(degraded);
     }
 
     // ef_search großzügig: die Kandidaten werden danach fusioniert, Recall geht vor Latenz.
     let request = SearchRequest::new(q, candidate_k, &searchable)
-        .with_ef(contextra_vector::recommended_ef(candidate_k));
-    let hits = match reader.search(&request) {
-        Ok(found) => found
-            .into_iter()
-            .map(|(slot, distance)| SignalHit {
-                slot,
-                // Kosinusdistanz → Ähnlichkeit; größer ist besser (wie das Textsignal).
-                score: 1.0 - f64::from(distance),
-            })
-            .collect(),
-        // Falsche Dimension oder ungültiger Vektor: kein Treffer, Signal als degradiert melden.
-        Err(e) => {
-            tracing::warn!(error = %e, "Vektorsignal übersprungen, Anfrage ungültig");
-            return SignalOutput {
-                hits: Vec::new(),
-                degraded: true,
-            };
-        }
-    };
+        .with_ef(contextra_vector::recommended_ef(candidate_k))
+        .with_should_stop(should_stop);
+    let mut scratch = SearchScratch::default();
+    let mut found = Vec::new();
+    // Falsche Dimension oder ungültiger Vektor: kein Treffer, Signal als degradiert melden.
+    if let Err(e) = reader.search_into(&request, &mut scratch, &mut found) {
+        tracing::warn!(error = %e, "Vektorsignal übersprungen, Anfrage ungültig");
+        return SignalOutput::empty(true);
+    }
+    let hits = found
+        .into_iter()
+        .map(|(slot, distance)| SignalHit {
+            slot,
+            // Kosinusdistanz → Ähnlichkeit; größer ist besser (wie das Textsignal).
+            score: 1.0 - f64::from(distance),
+        })
+        .collect();
+    let stopped = scratch.stopped();
 
-    SignalOutput { hits, degraded }
+    SignalOutput {
+        hits,
+        degraded: degraded || stopped,
+        stopped,
+    }
 }
 
 /// Textsignal (BM25) ausschließlich über `scope.allowed` (`D-100`, `I-ENG-8`).
@@ -117,18 +137,11 @@ pub fn run_vector_signal(
 /// `df(t)` (Dokumentfrequenz je Query-Term) werden **ausschließlich** über die Slots
 /// in `scope.allowed` berechnet. Dadurch liefern Korpora, die sich nur in für den
 /// Principal unzugänglichen Dokumenten unterscheiden, bitgleiche Scores (`I-ENG-8`).
-pub fn run_text_signal(
-    scope: &QueryScope,
-    query_text: Option<&str>,
-    candidate_k: usize,
-) -> SignalOutput {
-    run_text_signal_stoppable(scope, query_text, candidate_k, &|| false)
-}
-
-/// Kooperativ abbrechbares Textsignal (`B-719`, `B-403`, `D-204`).
+///
+/// Kooperativ abbrechbar (`B-719`, `B-403`, `D-204`).
 ///
 /// Übergibt `should_stop` an `contextra_text::search::search_stoppable`. Wurde die
-/// Bewertung vorzeitig beendet, trägt der Rückgabewert `degraded = true`.
+/// Bewertung vorzeitig beendet, trägt der Rückgabewert `stopped` und `degraded`.
 pub fn run_text_signal_stoppable(
     scope: &QueryScope,
     query_text: Option<&str>,
@@ -152,20 +165,16 @@ fn run_text_signal_on_view(
     should_stop: &dyn Fn() -> bool,
 ) -> SignalOutput {
     let Some(q_text) = query_text else {
-        return SignalOutput {
-            hits: Vec::new(),
-            degraded: false,
-        };
-    };
-    let empty = |degraded| SignalOutput {
-        hits: Vec::new(),
-        degraded,
+        return SignalOutput::empty(false);
     };
     if candidate_k == 0 || allowed.is_empty() {
-        return empty(false);
+        return SignalOutput::empty(false);
+    }
+    if should_stop() {
+        return SignalOutput::cut_off();
     }
     let Ok(terms) = analyze_query(q_text, &analyzer_config()) else {
-        return empty(true);
+        return SignalOutput::empty(true);
     };
 
     let state = view.state.read();
@@ -181,7 +190,7 @@ fn run_text_signal_on_view(
     // Statistik strikt über `allowed` (I-ENG-8), mit O(1)-/Differenz-Schnellpfad (S4c).
     let stats = state.text.stats_over(allowed);
     if terms.is_empty() || stats.n == 0 {
-        return empty(false);
+        return SignalOutput::empty(false);
     }
     // `PS §6.2`: k1 = 1,2 und b = 0,75.
     let params = Bm25Params { k1: 1.2, b: 0.75 };
@@ -204,8 +213,9 @@ fn run_text_signal_on_view(
                 })
                 .collect(),
             degraded: truncated,
+            stopped: truncated,
         },
-        Err(_) => empty(true),
+        Err(_) => SignalOutput::empty(true),
     }
 }
 

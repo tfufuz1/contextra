@@ -151,7 +151,7 @@ async fn st36_lost_update_rejected() {
             "doc-fcw",
             vec![("v2", vec![0.0, 1.0])],
             &[],
-            ExpectedVersion::Exactly(99),
+            ExpectedVersion::Exactly(contextra_types::KeyVersion::try_new(99).unwrap()),
         ))
         .await
         .unwrap_err();
@@ -185,9 +185,12 @@ async fn delete_document_removes_every_chunk_across_restart() {
         ))
         .await
         .unwrap();
-        col.delete(&doc_key("doc-del"), ExpectedVersion::Exactly(1))
-            .await
-            .unwrap();
+        col.delete(
+            &doc_key("doc-del"),
+            ExpectedVersion::Exactly(contextra_types::KeyVersion::try_new(1).unwrap()),
+        )
+        .await
+        .unwrap();
         let id = col.col_id();
         drop(col);
         drop(engine);

@@ -18,17 +18,18 @@ pub(crate) use doc_locks::DocLocks;
 
 use contextra_store::record::ManifestSource;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
 use contextra_crypto::InstallKey;
-use contextra_ports::{CommitRequest, StagedOp};
+use contextra_ports::{CommitRequest, DeadlineTimer, StagedOp};
 use contextra_store::record::{manifest_key, record_key, ChunkRecord, DocumentManifest};
 use contextra_store::LsmStorage;
 use contextra_types::{
-    AwaitLevel, CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey,
-    ErrorClass, FilterExpr, GenerationId, ModelMismatchDetail, Result, TenantId, TxId,
-    MAX_SEARCH_K,
+    AwaitLevel, CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DegradedSignal,
+    DocKey, ErrorClass, FilterExpr, FusionMode, GenerationId, ModelMismatchDetail, Result,
+    SearchBudget, TenantId, TxId, MAX_SEARCH_K,
 };
 
 use crate::apply::EngineApplier;
@@ -36,18 +37,31 @@ use crate::commit::prepare::{
     prepare_delete, prepare_manifest_without, prepare_write, WriteTarget, PARTIALLY_ERASED,
 };
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
+use crate::compute_pool::WorkClass;
 use crate::engine::read_binding;
 use crate::erasure::driver::ErasureDriver;
 use crate::erasure::{EraseOutcome, EraseStage, EraseTarget, ErasureConfig, ErasureGate};
 use crate::packer::{pack_recall, PackCandidate, RecallContext, RecallOptions};
+use crate::relations::RelationScope;
+use crate::search::deadline::{wait_within, Deadline, DeadlineGuard};
+use crate::search::scope::{Admission, Constraints};
 use crate::search::{
-    fuse_weighted, hydrate_once, run_signals_parallel, DegradePolicy, HydratedHit, Principal,
+    fuse, hydrate_once, run_signals_parallel, DegradePolicy, FusedHit, HydratedHit, Principal,
     QueryScope, ScopeOpts, WeightedSignal, DEFAULT_TEXT_WEIGHT, DEFAULT_VECTOR_WEIGHT,
 };
 
 /// Höchstzahl der Versuche bei `ExpectedVersion::Any` (32 gleichzeitige Schreiber brauchen
 /// höchstens 32 Runden).
 const MAX_ANY_ATTEMPTS: u32 = 64;
+
+/// Scope, fusionierte Treffer, ausgefallene Signale und ob die Frist ein Signal kürzte.
+type ScoredHits = (QueryScope, Vec<FusedHit>, BTreeSet<DegradedSignal>, bool);
+
+/// Plätze einer laufenden Suche; der Rechenauftrag hält sie bis zu seinem Ende.
+struct SearchSlots {
+    _hybrid: Option<tokio::sync::OwnedSemaphorePermit>,
+    _search: tokio::sync::OwnedSemaphorePermit,
+}
 
 /// Parameter für eine Hybrid-Suche über `CollectionHandle::search`.
 #[derive(Debug, Clone)]
@@ -60,7 +74,10 @@ pub struct SearchQuery {
     pub degrade_policy: DegradePolicy,
     pub vector_weight: f64,
     pub text_weight: f64,
+    pub fusion: FusionMode,
     pub filter: Option<FilterExpr>,
+    /// Nur Chunks, die eine Relation dieser Entität belegen (`D-202`).
+    pub relation: Option<RelationScope>,
 }
 
 impl SearchQuery {
@@ -75,7 +92,9 @@ impl SearchQuery {
             degrade_policy: DegradePolicy::BestEffortDegrade,
             vector_weight: DEFAULT_VECTOR_WEIGHT,
             text_weight: DEFAULT_TEXT_WEIGHT,
+            fusion: FusionMode::WeightedRrf,
             filter: None,
+            relation: None,
         }
     }
 }
@@ -90,6 +109,29 @@ pub struct SearchResponse {
     /// `true`, wenn die `MandatorySync`-Schichten noch aufgebaut werden und die
     /// Suche fail-closed mit `hits = []` geantwortet hat (`Z-9`, `F-01`, `D-184`).
     pub security_index_rebuilding: bool,
+    /// Die Frist brach die Suche ab (`D-186`). Leere `hits` heißen dann „unbekannt“, nicht
+    /// „nichts vorhanden“; `seq` ist `CommitSeq::ZERO`, wenn sie vor dem Lesestand ablief.
+    pub deadline_hit: bool,
+    /// Wegen der Frist weniger als `k` Treffer.
+    pub underfilled: bool,
+    /// Phasen ohne vollständiges Ergebnis (`INV-SEARCH-2`). Leer genau dann, wenn `degraded`
+    /// `false` ist.
+    pub degraded_signals: BTreeSet<DegradedSignal>,
+}
+
+impl SearchResponse {
+    /// Antwort ohne Treffer, weil die Frist in `phase` ablief.
+    fn cut_off(seq: CommitSeq, phase: DegradedSignal) -> Self {
+        Self {
+            seq,
+            hits: Vec::new(),
+            degraded: true,
+            security_index_rebuilding: false,
+            deadline_hit: true,
+            underfilled: true,
+            degraded_signals: BTreeSet::from([phase]),
+        }
+    }
 }
 
 /// Geladenes Dokument über `CollectionHandle::get`.
@@ -152,6 +194,9 @@ pub struct CollectionHandle {
     pub(crate) erasure: Arc<ErasureDriver>,
     /// Begrenzt gleichzeitige Suchen (`B-704`); von der `Engine` geteilt.
     pub(crate) search_slots: Arc<tokio::sync::Semaphore>,
+    /// Begrenzt zusätzlich Hybridsuchen (`D-186` Nr. 9): Ab zwei Plätzen bleibt immer einer für
+    /// Suchen mit nur einem Signal. Reihenfolge: erst dieser Platz, dann `search_slots`.
+    pub(crate) hybrid_slots: Arc<tokio::sync::Semaphore>,
     /// Zähler gelesener Datensätze beim Löschen (`B-703`), nur für Tests.
     #[cfg(test)]
     pub(crate) records_read: Arc<std::sync::atomic::AtomicU64>,
@@ -571,7 +616,7 @@ impl CollectionHandle {
             ));
         };
         if let ExpectedVersion::Exactly(v) = expected_version {
-            if manifest.version != v {
+            if manifest.version != v.get() {
                 return Err(ContextraError::Conflict(format!("{doc_key:?}").into()));
             }
         }
@@ -625,7 +670,6 @@ impl CollectionHandle {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         }
         let scope = self.build_points_scope(snapshot, principal, opts, &manifest.chunk_slots)?;
-        scope.check_not_expired()?;
 
         let visible_slots: Vec<ChunkSlot> = manifest
             .chunk_slots
@@ -665,12 +709,10 @@ impl CollectionHandle {
     /// Alle für `principal` sichtbaren Dokumente mit ihrer Herkunft, nach Schlüssel sortiert.
     pub fn sources(&self, principal: &Principal) -> Result<Vec<(DocKey, ManifestSource)>> {
         self.ensure_open()?;
-        if principal.tenant != self.tenant {
-            return Ok(Vec::new());
-        }
-        let Some(view) = self.applier.view(self.tenant, self.col) else {
-            return Ok(Vec::new());
-        };
+        // Nur für die Zulassung: Gefiltert wird gegen den neuesten Stand, denn die Manifeste
+        // der Sicht können dem Pin voraus sein.
+        let scope = self.build_scope(principal, ScopeOpts::default())?;
+        let view = &scope.view;
         let state = view.state.read();
         Ok(state
             .manifests
@@ -685,12 +727,10 @@ impl CollectionHandle {
     /// (`D-48`, `D-73`: Grundlage für das Nachholen), nach Schlüssel sortiert.
     pub fn documents_without_vector(&self, principal: &Principal) -> Result<Vec<DocKey>> {
         self.ensure_open()?;
-        if principal.tenant != self.tenant {
-            return Ok(Vec::new());
-        }
-        let Some(view) = self.applier.view(self.tenant, self.col) else {
-            return Ok(Vec::new());
-        };
+        // Nur für die Zulassung: Gefiltert wird gegen den neuesten Stand, denn die Manifeste
+        // der Sicht können dem Pin voraus sein.
+        let scope = self.build_scope(principal, ScopeOpts::default())?;
+        let view = &scope.view;
         let state = view.state.read();
         Ok(state
             .manifests
@@ -727,7 +767,6 @@ impl CollectionHandle {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         }
         let scope = self.build_points_scope(snapshot, principal, opts, &manifest.chunk_slots)?;
-        scope.check_not_expired()?;
 
         let visible_slots: Vec<ChunkSlot> = manifest
             .chunk_slots
@@ -750,110 +789,233 @@ impl CollectionHandle {
     }
 
     /// Führt die Hybrid-Suche über genau einen `QueryScope` aus:
-    /// Pin → Scope → `rayon::join(Vector, Text)` → `fuse_weighted` → 1× `hydrate_once`.
+    /// Pin → Scope → `rayon::join(Vector, Text)` → `fuse` → 1× `hydrate_once`.
     pub async fn search(&self, query: SearchQuery) -> Result<SearchResponse> {
+        self.search_inner(query, None).await
+    }
+
+    /// Wie [`Self::search`], aber mit Frist (`D-186`). Läuft sie ab, kommt das bis dahin
+    /// Gefundene zurück und `deadline_hit` ist gesetzt. Rechte, Löschsperren und Filter gelten
+    /// für jeden gelieferten Treffer.
+    ///
+    /// `budget` und `timer` laufen auf der monotonen Uhr des Stores. Die Frist greift beim
+    /// Warten sofort und in den Rechenphasen kooperativ; ein einzelner hängender Lesezugriff
+    /// hält sie auf. Wer eine harte Rückkehr braucht, verwirft das Future und setzt
+    /// `budget.cancel`.
+    ///
+    /// # Errors
+    /// Wie [`Self::search`]. Ein von der Frist gekürztes Signal gilt für `degrade_policy` als
+    /// ausgefallen.
+    pub async fn search_within(
+        &self,
+        query: SearchQuery,
+        budget: &SearchBudget,
+        timer: &dyn DeadlineTimer,
+    ) -> Result<SearchResponse> {
+        self.search_inner(query, Some(Deadline { budget, timer }))
+            .await
+    }
+
+    async fn search_inner(
+        &self,
+        query: SearchQuery,
+        deadline: Option<Deadline<'_>>,
+    ) -> Result<SearchResponse> {
         self.ensure_open()?;
         self.validate_query(&query)?;
         // Fremder Mandant: `NotFound` sofort, auch bei belegter Grenze (`EN-2`).
         self.check_tenant(&query.principal)?;
-        // k ≤ MAX_SEARCH_K, daher kein Überlauf; saturating nur als zweite Linie.
-        let candidate_k = query.k.saturating_mul(4).max(50);
+        let k = query.k;
+        let pool = crate::compute_pool::default_pool()
+            .ok_or_else(|| ContextraError::Internal("kein Rechenpool für die Suche".into()))?;
 
-        // Warten ohne Pin (`B-704`): Der Platz geht in den Blocking-Task über. Bricht der
-        // Aufrufer ab, bleibt er belegt, bis der Task endet.
-        let permit = Arc::clone(&self.search_slots)
+        // Warten ohne Pin (`B-704`): Die Plätze gehen in den Suchauftrag über. Bricht der
+        // Aufrufer ab, bleiben sie belegt, bis der Task endet.
+        let hybrid = query.vector.is_some() && query.text.is_some();
+        let admission = async {
+            let slots = self.acquire_search_slots(hybrid).await?;
+            let worker = pool.acquire(WorkClass::L1).await?;
+            Ok::<_, ContextraError>((slots, worker))
+        };
+        let Some(admitted) = wait_within(deadline, admission).await else {
+            return Ok(SearchResponse::cut_off(
+                CommitSeq::ZERO,
+                DegradedSignal::AdmissionQueue,
+            ));
+        };
+        let (slots, worker) = admitted?;
+
+        let this = self.clone();
+        let guard = DeadlineGuard::new(self.storage.clock(), deadline);
+        let job_guard = guard.clone();
+        let computed = pool
+            .dispatch(WorkClass::L1, worker, move || {
+                let _slots = slots;
+                this.compute_hits(&query, &job_guard)
+            })
+            .await??;
+        let (scope, fused, mut degraded_signals, mut deadline_hit) = match computed {
+            ControlFlow::Break(response) => return Ok(response),
+            ControlFlow::Continue(found) => found,
+        };
+
+        let (hits, stopped) =
+            hydrate_once(&self.storage, &scope, &fused, &|| guard.expired()).await?;
+        if stopped {
+            deadline_hit = true;
+            degraded_signals.insert(DegradedSignal::Hydration);
+        }
+        Ok(SearchResponse {
+            seq: scope.seq(),
+            underfilled: deadline_hit && hits.len() < k,
+            hits,
+            degraded: !degraded_signals.is_empty(),
+            security_index_rebuilding: false,
+            deadline_hit,
+            degraded_signals,
+        })
+    }
+
+    async fn acquire_search_slots(&self, hybrid: bool) -> Result<SearchSlots> {
+        let hybrid = if hybrid {
+            let slot = Arc::clone(&self.hybrid_slots).acquire_owned().await;
+            Some(slot.map_err(|_| ContextraError::Closed)?)
+        } else {
+            None
+        };
+        let search = Arc::clone(&self.search_slots)
             .acquire_owned()
             .await
             .map_err(|_| ContextraError::Closed)?;
-        let this = self.clone();
-
-        let (scope, fused, degraded, security_index_rebuilding) =
-            // TODO(DR2-08, DR2 §1.3, F-11, B-45e–g): Zuerst `panic_handler` im L1-Pool einbauen,
-            // dann `search` auf `ComputePool::run(WorkClass::L1, ...)` umstellen und `SearchBudget`
-            // kooperativ verdrahten.
-            tokio::task::spawn_blocking(move || -> Result<_> {
-                let _slot = permit;
-                let scope =
-                    this.build_scope(&query.principal, query.filter.as_ref(), query.scope_opts)?;
-                scope.check_not_expired()?;
-                // Fail-closed (`D-184`, `Z-9`, `F-01`): Solange MandatorySync-Schichten
-                // (VisTable, MetadataIndex, RelationIndex, ACL/Taint) nicht bereit sind,
-                // niemals vorläufige oder ungefilterte Treffer ausliefern.
-                if !scope.view.is_security_index_ready() {
-                    return Ok((scope, Vec::new(), true, true));
-                }
-                // Der Applier läuft ohne Tokio-Laufzeit; den Hintergrundaufbau stößt die Suche an.
-                // Hier (Blocking-Pool) ist das Handle vorhanden, unter `rayon::join` nicht.
-                crate::apply::views::maybe_spawn_hnsw_build(&scope.view);
-                let (vec_out, text_out) = run_signals_parallel(
-                    &scope,
-                    query.vector.as_deref(),
-                    query.text.as_deref(),
-                    candidate_k,
-                );
-
-                let degraded = vec_out.degraded || text_out.degraded;
-                match query.degrade_policy {
-                    DegradePolicy::BestEffortDegrade => {}
-                    DegradePolicy::FailFast if degraded => {
-                        return Err(ContextraError::Internal(
-                            "search degraded under FailFast policy".into(),
-                        ));
-                    }
-                    DegradePolicy::RequirePrimarySignal if vec_out.degraded => {
-                        return Err(ContextraError::Internal(
-                            "primary vector signal degraded under RequirePrimarySignal policy"
-                                .into(),
-                        ));
-                    }
-                    _ => {}
-                }
-
-                let fused = fuse_weighted(
-                    &[
-                        WeightedSignal {
-                            weight: query.vector_weight,
-                            hits: &vec_out.hits,
-                        },
-                        WeightedSignal {
-                            weight: query.text_weight,
-                            hits: &text_out.hits,
-                        },
-                    ],
-                    query.k,
-                );
-
-                Ok((scope, fused, degraded, false))
-            })
-            .await
-            .map_err(|e| {
-                ContextraError::Internal(format!("search worker join failed: {e}").into())
-            })??;
-
-        let seq = scope.seq();
-        let hits = if security_index_rebuilding {
-            Vec::new()
-        } else {
-            hydrate_once(&self.storage, &scope, &fused).await?
-        };
-        Ok(SearchResponse {
-            seq,
-            hits,
-            degraded,
-            security_index_rebuilding,
+        Ok(SearchSlots {
+            _hybrid: hybrid,
+            _search: search,
         })
+    }
+
+    /// Rechenteil der Suche auf dem Pool: Scope, Signale, Fusion. `Break` trägt eine fertige
+    /// Antwort ohne Treffer.
+    fn compute_hits(
+        &self,
+        query: &SearchQuery,
+        guard: &DeadlineGuard,
+    ) -> Result<ControlFlow<SearchResponse, ScoredHits>> {
+        // k ≤ MAX_SEARCH_K, daher kein Überlauf; saturating nur als zweite Linie.
+        let candidate_k = query.k.saturating_mul(4).max(50);
+        if guard.expired() {
+            return Ok(ControlFlow::Break(SearchResponse::cut_off(
+                CommitSeq::ZERO,
+                DegradedSignal::AdmissionQueue,
+            )));
+        }
+        // Fail-closed (`D-184`, `F-01`): Während des Aufbaus eine gekennzeichnete leere Antwort,
+        // nie vorläufige oder ungefilterte Treffer.
+        let scope = match self.admit_scope(&query.principal, query.scope_opts)? {
+            Admission::Granted(scope) => scope,
+            Admission::Rebuilding(seq) => {
+                return Ok(ControlFlow::Break(SearchResponse {
+                    deadline_hit: false,
+                    underfilled: false,
+                    security_index_rebuilding: true,
+                    ..SearchResponse::cut_off(seq, DegradedSignal::Scope)
+                }))
+            }
+        };
+        let seq = scope.seq();
+        let constraints = Constraints {
+            metadata: query.filter.as_ref(),
+            relation: query.relation.as_ref(),
+        };
+        let Some(scope) = scope.narrowed(constraints, &|| guard.expired()) else {
+            return Ok(ControlFlow::Break(SearchResponse::cut_off(
+                seq,
+                DegradedSignal::Scope,
+            )));
+        };
+        // Der Applier stößt nach Öffnen nichts an; die erste Suche holt den Aufbau nach.
+        crate::apply::views::maybe_spawn_hnsw_build(&scope.view);
+        let (vec_out, text_out) = run_signals_parallel(
+            &scope,
+            query.vector.as_deref(),
+            query.text.as_deref(),
+            candidate_k,
+            &|| guard.signals_expired(),
+        );
+
+        let mut degraded_signals = BTreeSet::new();
+        if vec_out.degraded {
+            degraded_signals.insert(DegradedSignal::Vector);
+        }
+        if text_out.degraded {
+            degraded_signals.insert(DegradedSignal::Text);
+        }
+        match query.degrade_policy {
+            DegradePolicy::BestEffortDegrade => {}
+            DegradePolicy::FailFast if !degraded_signals.is_empty() => {
+                return Err(ContextraError::Internal(
+                    "search degraded under FailFast policy".into(),
+                ));
+            }
+            DegradePolicy::RequirePrimarySignal if vec_out.degraded => {
+                return Err(ContextraError::Internal(
+                    "primary vector signal degraded under RequirePrimarySignal policy".into(),
+                ));
+            }
+            _ => {}
+        }
+
+        let fused = fuse(
+            query.fusion,
+            &[
+                WeightedSignal {
+                    weight: query.vector_weight,
+                    hits: &vec_out.hits,
+                },
+                WeightedSignal {
+                    weight: query.text_weight,
+                    hits: &text_out.hits,
+                },
+            ],
+            query.k,
+        )?;
+        Ok(ControlFlow::Continue((
+            scope,
+            fused,
+            degraded_signals,
+            vec_out.stopped || text_out.stopped,
+        )))
     }
 
     /// Kontext-Packer `recall`: ruft `candidate_k` Treffer über `search` ab und packt sie
     /// deterministisch mit `pack_recall` (`SPEC §8.6`, `D-123`).
-    pub async fn recall(
+    pub async fn recall(&self, query: SearchQuery, opts: RecallOptions) -> Result<RecallContext> {
+        self.recall_inner(query, opts, None).await
+    }
+
+    /// Wie [`Self::recall`], aber mit Frist; sie verhält sich wie bei [`Self::search_within`].
+    ///
+    /// # Errors
+    /// Wie [`Self::search_within`], dazu die Fehler des Packers.
+    pub async fn recall_within(
+        &self,
+        query: SearchQuery,
+        opts: RecallOptions,
+        budget: &SearchBudget,
+        timer: &dyn DeadlineTimer,
+    ) -> Result<RecallContext> {
+        self.recall_inner(query, opts, Some(Deadline { budget, timer }))
+            .await
+    }
+
+    async fn recall_inner(
         &self,
         mut query: SearchQuery,
         opts: RecallOptions,
+        deadline: Option<Deadline<'_>>,
     ) -> Result<RecallContext> {
         self.ensure_open()?;
         query.k = opts.candidate_k;
-        let response = self.search(query).await?;
+        let response = self.search_inner(query, deadline).await?;
         let candidates: Vec<PackCandidate> = response
             .hits
             .into_iter()
@@ -868,7 +1030,13 @@ impl CollectionHandle {
                 taint: h.taint,
             })
             .collect();
-        pack_recall(&candidates, &opts, &self.install_key, response.degraded)
+        let packed = pack_recall(&candidates, &opts, &self.install_key, response.degraded)?;
+        Ok(RecallContext {
+            deadline_hit: response.deadline_hit,
+            underfilled: response.underfilled,
+            degraded_signals: response.degraded_signals,
+            ..packed
+        })
     }
 
     /// Löscht ein Dokument oder einzelne Slots bis zur Stufe `level` (SPEC §5.5, `D-101`).
@@ -1131,23 +1299,16 @@ impl CollectionHandle {
     }
 
     /// Baut einen `QueryScope` für diese Collection.
-    pub(crate) fn build_scope(
-        &self,
-        principal: &Principal,
-        filter: Option<&FilterExpr>,
-        opts: ScopeOpts,
-    ) -> Result<QueryScope> {
+    pub(crate) fn build_scope(&self, principal: &Principal, opts: ScopeOpts) -> Result<QueryScope> {
+        self.admit_scope(principal, opts)?.require()
+    }
+
+    fn admit_scope(&self, principal: &Principal, opts: ScopeOpts) -> Result<Admission> {
         // I-ENG-9: Der Handle besitzt den Mandanten; ein fremder Principal sieht nichts
         // und erfährt auch nicht, ob die Collection existiert (`EN-2`).
         self.check_tenant(principal)?;
         let snapshot = self.acquire_consistent_snapshot()?;
-        QueryScope::build(
-            snapshot,
-            filter,
-            principal,
-            Arc::clone(&self.erasure_gate),
-            opts,
-        )
+        QueryScope::build(snapshot, principal, Arc::clone(&self.erasure_gate), opts)
     }
 
     /// Erwirbt einen konsistenten Snapshot aus Pin und Sicht (`B-714`, `INV-CUTOVER-1`):
@@ -1223,7 +1384,8 @@ impl CollectionHandle {
             Arc::clone(&self.erasure_gate),
             opts,
             slots,
-        )
+        )?
+        .require()
     }
 
     /// `true`, wenn der Hintergrundaufbau des Vektorindex weder läuft noch fällig ist.
@@ -1270,6 +1432,9 @@ impl CollectionHandle {
     ///
     /// Verdichten entfernt keine gelöschten Bytes: Die abgelöste Generation bleibt für ältere
     /// Snapshots liegen, bis [`Self::purge_retired`] oder `erase(…, Purged)` sie entfernt.
+    ///
+    /// # Errors
+    /// `Overloaded`, solange zu viele abgelöste Generationen gepinnt sind; sonst Store-Fehler.
     pub async fn compact_now(&self) -> Result<bool> {
         self.ensure_open()?;
         self.run_compaction().await
@@ -1278,7 +1443,17 @@ impl CollectionHandle {
     async fn run_compaction(&self) -> Result<bool> {
         // Der Cutover übernimmt die Textsicht; sie muss dafür vollständig sein.
         self.text_rebuild.wait().await;
-        match self.storage.compact_collection(self.tenant, self.col).await {
+        let admitted = self.scope_view_slot().admit_cutover().await?;
+        // Eigener Task: Verwirft der Aufrufer die Future, läuft der Cutover im Store weiter,
+        // und die Sperre muss bis zu seinem Ende halten.
+        let (storage, tenant, col) = (Arc::clone(&self.storage), self.tenant, self.col);
+        let cutover = tokio::spawn(async move {
+            let _admitted = admitted;
+            storage.compact_collection(tenant, col).await
+        })
+        .await
+        .map_err(|e| ContextraError::Internal(format!("Cutover-Task: {e}").into()))?;
+        match cutover {
             Ok(_) => Ok(true),
             Err(ContextraError::Conflict(_)) => Ok(false),
             // Ein offener Löschauftrag hat Vorrang. Der Wiederaufnahme-Worker holt die
@@ -1371,7 +1546,7 @@ mod tests {
     use crate::apply::views::VectorState;
     use crate::{DocumentWrite, Engine, EngineConfig, ExpectedVersion, IngestChunk, SearchQuery};
 
-    /// Die Suche (Blocking-Pool, Tokio-Handle vorhanden) stößt einen fälligen HNSW-Aufbau an;
+    /// Die Suche (Rechenpool) stößt einen fälligen HNSW-Aufbau an;
     /// früher lief der Aufruf unter `rayon::join` ohne Handle und kehrte still zurück.
     #[tokio::test(flavor = "multi_thread")]
     async fn suche_stoesst_hnsw_aufbau_an() {

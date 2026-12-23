@@ -213,6 +213,37 @@ impl RelationIndex {
             })
     }
 
+    /// Slots aus `allowed`, die eine in `time` gültige Relation von `entity` belegen. `None`:
+    /// abgebrochen.
+    pub(crate) fn slots_of(
+        &self,
+        entity: &str,
+        allowed: &RoaringBitmap,
+        time: &TimeScope,
+        should_stop: &dyn Fn() -> bool,
+    ) -> Option<RoaringBitmap> {
+        let mut out = RoaringBitmap::new();
+        let Some(slots) = self.by_entity.get(entity) else {
+            return Some(out);
+        };
+        for (seen, slot) in (slots & allowed).into_iter().enumerate() {
+            if seen % contextra_types::DEADLINE_CHECK_STRIDE == 0 && should_stop() {
+                return None;
+            }
+            let matches = self.by_slot.get(&slot).is_some_and(|entry| {
+                entry
+                    .data
+                    .relations
+                    .iter()
+                    .any(|r| time.admits(r) && r.members.iter().any(|m| m == entity))
+            });
+            if matches {
+                out.insert(slot);
+            }
+        }
+        Some(out)
+    }
+
     pub(crate) fn hits(
         &self,
         entity: &str,

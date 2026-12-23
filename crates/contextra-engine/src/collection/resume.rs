@@ -13,15 +13,15 @@ use std::time::Duration;
 use bytes::Bytes;
 use contextra_ports::erasure::JobView;
 use contextra_ports::{CommitRequest, StagedOp, StorageEngine};
-use contextra_store::lsm::SourceState;
 use contextra_store::record::{decode_manifest_key, manifest_key};
 use contextra_types::{CatalogColId, ContextraError, DocKey, ErasureId, Result, TenantId, TxId};
 
+use super::purge::DocRecords;
 use super::{hex_key, CollectionHandle};
 use crate::erasure::driver::{
-    decode_intent, decode_intent_key, intent_key, Receipt, INTENT_PREFIX,
+    decode_intent, decode_intent_key, intent_key, kept_key, slots_key, Receipt, INTENT_PREFIX,
 };
-use crate::erasure::{kernel, EraseOptions, ErasureBacklog, ErasureEvidence};
+use crate::erasure::{kernel, EraseOptions, ErasureBacklog, ErasureEvidence, ErasureReceipt};
 
 /// Kleinster und größter Abstand zwischen zwei Versuchen des Workers.
 const RETRY_MIN: Duration = Duration::from_millis(250);
@@ -85,20 +85,40 @@ impl CollectionHandle {
                 let Some((tenant, col, doc_key)) = decode_manifest_key(pattern.bytes()) else {
                     continue;
                 };
-                let source = self.storage.source_record(tenant, col, &doc_key).await?;
-                if source.is_some_and(|s| s.state == SourceState::Retired) {
-                    self.storage
-                        .mark_source_purged(tenant, col, &doc_key)
-                        .await?;
+                if let Some(lineage) = self.erasure.lineage.lock().get_mut(&(tenant, col)) {
+                    lineage.forget(&doc_key);
+                }
+                let hex = hex_key(&doc_key);
+                let kept = kept_key(&self.install_key, tenant, col, &hex)?;
+                let derived_kept = match self.storage.get_tracked(TxId::new(0), &kept).await? {
+                    Some(raw) => {
+                        ops.push(StagedOp::KvDelete { key: kept });
+                        let count = <[u8; 8]>::try_from(raw.as_ref()).map_err(|_| {
+                            ContextraError::Serialization("Behalten-Marke nicht lesbar".into())
+                        })?;
+                        u64::from_le_bytes(count)
+                    }
+                    None => 0,
+                };
+                let slots = slots_key(&self.install_key, tenant, col, &hex)?;
+                if self
+                    .storage
+                    .get_tracked(TxId::new(0), &slots)
+                    .await?
+                    .is_some()
+                {
+                    ops.push(StagedOp::KvDelete { key: slots });
                 }
                 let receipt = Receipt {
                     id: job.id,
                     completed_at_ms: now_ms,
                     resumed: own != Some(job.id),
+                    exceptions: Some(job.exceptions.clone()),
+                    derived_kept: Some(derived_kept),
                 };
                 ops.push(StagedOp::KvPut {
-                    key: Receipt::key(&self.install_key, tenant, col, &hex_key(&doc_key))?,
-                    value: receipt.encode(),
+                    key: Receipt::key(&self.install_key, tenant, col, &hex)?,
+                    value: receipt.encode()?,
                 });
             }
         }
@@ -125,6 +145,24 @@ impl CollectionHandle {
             return Ok(None);
         };
         Receipt::decode(&raw).map(Some)
+    }
+
+    /// Inhalt des Löschbelegs eines Dokuments, auch nach Neustart und Wiederaufnahme
+    /// (`D-222` Nr. 7). `None`: Es gibt keinen Beleg. Ob nichts mehr im Store liegt, sagt nur
+    /// [`Self::erasure_evidence`].
+    ///
+    /// # Fehler
+    /// Store-Fehler beim Lesen; `Closed` nach dem Schließen.
+    pub async fn erasure_receipt(&self, doc_key: &DocKey) -> Result<Option<ErasureReceipt>> {
+        self.ensure_open()?;
+        Ok(self.receipt(doc_key).await?.map(|r| ErasureReceipt {
+            erasure_id: hex_id(r.id),
+            completed_at_ms: r.completed_at_ms,
+            exceptions: r.exceptions,
+            derived_kept: r
+                .derived_kept
+                .and_then(|n| usize::try_from(n).into_iter().next()),
+        }))
     }
 
     /// Belegter Löschzustand eines Dokuments. Grundlage sind Manifest, offene Aufträge,
@@ -173,7 +211,7 @@ impl CollectionHandle {
         }
         Ok(match self.receipt(doc_key).await? {
             Some(receipt) => ErasureEvidence::Purged {
-                erasure_id: receipt.id.0.iter().map(|b| format!("{b:02x}")).collect(),
+                erasure_id: hex_id(receipt.id),
                 completed_at_ms: receipt.completed_at_ms,
             },
             None => ErasureEvidence::Unknown,
@@ -225,6 +263,7 @@ impl CollectionHandle {
             pending_documents: self.pending_documents().await?,
             oldest_age_ms,
             outstanding_files: self.storage.erasure_outstanding_files().await,
+            stuck_documents: self.erasure.stuck.lock().len(),
         })
     }
 
@@ -240,6 +279,8 @@ impl CollectionHandle {
         };
         // Je Seite, Collection und Optionen ein Stapel. Der Cursor läuft auch an gescheiterten
         // Absichten vorbei, damit sie spätere nicht verdecken.
+        // Absichten, die dieser Durchlauf absondern musste (`D-222` Nr. 10).
+        let mut stuck = BTreeSet::new();
         let mut cursor = None;
         loop {
             self.ensure_running()?;
@@ -247,21 +288,42 @@ impl CollectionHandle {
             let mut groups: BTreeMap<Bytes, Vec<(TenantId, CatalogColId, DocKey)>> =
                 BTreeMap::new();
             for (key, value) in page {
-                groups
-                    .entry(value)
-                    .or_default()
-                    .push(decode_intent_key(&key)?);
+                match decode_intent_key(&key) {
+                    Ok(doc) => groups.entry(value).or_default().push(doc),
+                    Err(e) => {
+                        stuck.insert(key);
+                        first_error.get_or_insert(e);
+                    }
+                }
             }
             for (value, docs) in groups {
-                let (options, name) = decode_intent(&value)?;
+                let (options, name) = match decode_intent(&value) {
+                    Ok(intent) => intent,
+                    Err(e) => {
+                        stuck.extend(
+                            docs.iter()
+                                .map(|(tenant, col, doc)| intent_key(*tenant, *col, doc)),
+                        );
+                        first_error.get_or_insert(e);
+                        continue;
+                    }
+                };
                 let mut by_col: BTreeMap<(TenantId, CatalogColId), Vec<DocKey>> = BTreeMap::new();
                 for (tenant, col, doc) in docs {
                     by_col.entry((tenant, col)).or_default().push(doc);
                 }
                 for ((tenant, col), docs) in by_col {
                     let handle = self.for_collection(tenant, col, name.clone());
-                    if let Err(e) = handle.purge_intents(&docs, &options).await {
-                        first_error.get_or_insert(e);
+                    match handle.purge_intents(&docs, &options).await {
+                        Ok(unreadable) => {
+                            for (doc, e) in unreadable {
+                                stuck.insert(intent_key(tenant, col, &doc));
+                                first_error.get_or_insert(e);
+                            }
+                        }
+                        Err(e) => {
+                            first_error.get_or_insert(e);
+                        }
                     }
                 }
             }
@@ -270,6 +332,7 @@ impl CollectionHandle {
             }
             cursor = next;
         }
+        *self.erasure.stuck.lock() = stuck;
         if let Some(e) = first_error {
             return Err(e);
         }
@@ -285,11 +348,13 @@ impl CollectionHandle {
         first_error.map_or(Ok(()), Err)
     }
 
+    /// Liefert die Dokumente, deren Datensätze nicht lesbar waren; sie halten die übrigen
+    /// nicht auf und behalten ihre Absicht.
     pub(super) async fn purge_intents(
         &self,
         docs: &[DocKey],
         options: &EraseOptions,
-    ) -> Result<()> {
+    ) -> Result<Vec<(DocKey, ContextraError)>> {
         let _docs = self
             .doc_locks
             .purge_many(self.tenant, self.col, docs.iter())
@@ -309,21 +374,33 @@ impl CollectionHandle {
                 pending.push(doc_key);
             }
         }
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let mut older = self
-            .older_generations(Some(&pending.iter().map(|d| (*d).clone()).collect()))
-            .await?;
         let mut chunk = Vec::with_capacity(pending.len());
+        let mut unreadable = Vec::new();
         for doc_key in pending {
-            let mut records = self.retired_records(doc_key).await?;
-            if let Some(more) = older.remove(doc_key) {
-                records.absorb(more);
+            match self.intent_records(doc_key).await {
+                Ok(records) => chunk.push((doc_key.clone(), records)),
+                Err(ContextraError::Closed) => return Err(ContextraError::Closed),
+                Err(e) => unreadable.push((doc_key.clone(), e)),
             }
-            chunk.push((doc_key.clone(), records));
         }
-        self.purge_documents(chunk, options, true).await.map(|_| ())
+        if !chunk.is_empty() {
+            self.purge_documents(chunk, options, true).await?;
+        }
+        Ok(unreadable)
+    }
+
+    /// Alles, was die Wiederaufnahme für ein Dokument physisch entfernen muss.
+    async fn intent_records(&self, doc_key: &DocKey) -> Result<DocRecords> {
+        #[cfg(test)]
+        if self.erasure.unreadable.lock().contains(doc_key) {
+            return Err(ContextraError::Serialization("Test: nicht lesbar".into()));
+        }
+        let mut records = self.retired_records(doc_key).await?;
+        let want = BTreeSet::from([doc_key.clone()]);
+        if let Some(older) = self.older_generations(Some(&want)).await?.remove(doc_key) {
+            records.absorb(older);
+        }
+        Ok(records)
     }
 
     pub(super) fn ensure_running(&self) -> Result<()> {
@@ -364,6 +441,10 @@ impl CollectionHandle {
             }
         }
     }
+}
+
+fn hex_id(id: ErasureId) -> String {
+    id.0.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Manifestschlüssel im Auftrag.
