@@ -28,7 +28,7 @@ const ROOT_FILES: &[&str] = &[
 
 /// Verzeichnisse mit eigener Lösch- oder Fristregel (`D-91`); `quarantine::dispose_for_purge`
 /// hat sie vorher nach dem Inhalt geräumt.
-const GOVERNED_DIRS: &[&str] = &["quarantine", "wal.quarantine", "orphan", "segment-loss"];
+const GOVERNED_DIRS: &[&str] = &["quarantine", "wal.quarantine", "orphan"];
 
 /// Metadateien im Löschverzeichnis.
 const ERASURE_FILES: &[&str] = &[
@@ -37,6 +37,16 @@ const ERASURE_FILES: &[&str] = &[
     "pending-delete.list",
     "ledger.log",
 ];
+
+/// Vermerk in `segment-loss/` (auch als Temp-Datei). Der Store schreibt sie leer.
+fn is_loss_mark(name: &str) -> bool {
+    let target = name
+        .strip_prefix('.')
+        .filter(|_| name.ends_with(".tmp"))
+        .and_then(|rest| rest.split_once(".csg."))
+        .map(|(stem, _)| format!("{stem}.csg"));
+    target.as_deref().unwrap_or(name).ends_with(".csg")
+}
 
 /// `true` für die Temp-Datei (`.{ziel}.{pid}.{n}.tmp`) eines atomaren Ersetzens von `target`.
 fn is_temp_of(name: &str, target: &str) -> bool {
@@ -168,6 +178,21 @@ pub(crate) async fn verify(deps: &StoreDeps) -> Result<(), ErasureError> {
             "staging" => {
                 for p in list(deps, &dir).await? {
                     rejected.push(format!("staging/{}", shown_name(&p)));
+                }
+            }
+            // Nichts räumt dieses Verzeichnis: Nur die leeren Vermerke sind zulässig.
+            "segment-loss" => {
+                for p in list(deps, &dir).await? {
+                    let inner = shown_name(&p);
+                    let empty = deps
+                        .io
+                        .len(&p)
+                        .await
+                        .map_err(|e| ErasureError::from((ErasureIoStage::Scan, &e)))?
+                        == 0;
+                    if !(empty && is_loss_mark(&inner)) {
+                        rejected.push(format!("segment-loss/{inner}"));
+                    }
                 }
             }
             _ if GOVERNED_DIRS.contains(&name) || referenced.knows(name) => {}

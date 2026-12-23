@@ -436,6 +436,13 @@ async fn verify_erased_meldet_hardlink_klone_nach_erase() {
     );
 }
 
+/// Legt einen Rest dorthin, wo das Inventar ihn zulässt (Temp-Name der Schlüsseldatei,
+/// `B-571`) und nichts ihn räumt: Nur der Plattenscan kann ihn finden.
+fn plant_residue(data_dir: &std::path::Path, text: &str) {
+    std::fs::create_dir_all(data_dir.join("keys")).unwrap();
+    std::fs::write(data_dir.join("keys/.subjects.kdb.0.0.tmp"), text).unwrap();
+}
+
 /// `D-222` Nr. 9: Findet der Plattenscan einen Rest, meldet niemand `Purged`.
 #[tokio::test]
 async fn gefundener_rest_ergibt_purging() {
@@ -447,9 +454,7 @@ async fn gefundener_rest_ergibt_purging() {
 
     let db = contextra::open(data.path()).await.unwrap();
     db.ingest_path(&name(), docs.path()).await.unwrap();
-    // `segment-loss/` hat eine eigene Fristregel und hält das Siegel nicht auf (`B-571`).
-    std::fs::create_dir_all(data.path().join("segment-loss")).unwrap();
-    std::fs::write(data.path().join("segment-loss/rest.bin"), &text).unwrap();
+    plant_residue(data.path(), &text);
 
     let batch = db
         .erase_batch(&name(), vec![datei.to_str().unwrap().to_string()], false)
@@ -476,12 +481,35 @@ async fn rest_nach_purge_widerlegt_den_beleg() {
     db.ingest_path(&name(), docs.path()).await.unwrap();
     let source = datei.to_str().unwrap();
     db.delete_source(&name(), source, true).await.unwrap();
-    std::fs::create_dir_all(data.path().join("segment-loss")).unwrap();
-    std::fs::write(data.path().join("segment-loss/rest.bin"), &text).unwrap();
+    plant_residue(data.path(), &text);
 
     let report = db.purge().await.unwrap();
     assert!(report.occurrences > 0, "{report:?}");
     assert_eq!(report.stage, Some(EraseStage::Purging), "{report:?}");
+    let verify = db.verify_erased(Some(&name()), source).await.unwrap();
+    assert_eq!(verify.evidence, ErasureEvidence::Pending, "{verify:?}");
+    db.close().await.unwrap();
+}
+
+/// `B-583`: `segment-loss/` hält nur leere Vermerke. Ein Rest dort verweigert das Siegel und
+/// wird nie als `Purged` gemeldet.
+#[tokio::test]
+async fn rest_in_segment_loss_wird_nie_als_purged_gemeldet() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let text = format!("Notiz mit {CANARY} im Text, die als Rest liegen bleibt.");
+    let datei = docs.path().join("geheim.txt");
+    std::fs::write(&datei, &text).unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let source = datei.to_str().unwrap();
+    db.delete_source(&name(), source, true).await.unwrap();
+    std::fs::create_dir_all(data.path().join("segment-loss")).unwrap();
+    std::fs::write(data.path().join("segment-loss/rest.bin"), &text).unwrap();
+
+    let err = db.purge().await.unwrap_err();
+    assert!(err.to_string().contains("segment-loss/rest.bin"), "{err}");
     let verify = db.verify_erased(Some(&name()), source).await.unwrap();
     assert_eq!(verify.evidence, ErasureEvidence::Pending, "{verify:?}");
     db.close().await.unwrap();

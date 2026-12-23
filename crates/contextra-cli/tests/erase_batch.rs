@@ -181,8 +181,9 @@ fn rest_meldet_nie_purged_und_bericht_ohne_quelle() {
     ])
     .status
     .success());
-    std::fs::create_dir_all(data.path().join("segment-loss")).unwrap();
-    std::fs::write(data.path().join("segment-loss/rest.bin"), text).unwrap();
+    // Temp-Name der Schlüsseldatei: Das Inventar lässt ihn zu, nichts räumt ihn (`B-571`).
+    std::fs::create_dir_all(data.path().join("keys")).unwrap();
+    std::fs::write(data.path().join("keys/.subjects.kdb.0.0.tmp"), text).unwrap();
 
     let out = run(&[
         "erase",

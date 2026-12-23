@@ -62,7 +62,10 @@ async fn create(dir: &Path) -> (Engine, CollectionHandle) {
 /// Öffnet und wartet auf den Textnachzug.
 async fn reopen(dir: &Path) -> (Engine, CollectionHandle) {
     let (engine, col) = support::reopen(support::disk_cfg(dir)).await;
-    engine.quiesce(std::time::Duration::from_secs(30)).await.unwrap();
+    engine
+        .quiesce(std::time::Duration::from_secs(30))
+        .await
+        .unwrap();
     (engine, col)
 }
 

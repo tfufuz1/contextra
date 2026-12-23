@@ -15,6 +15,7 @@
 #[path = "../support/mod.rs"]
 pub mod support;
 
+mod b583_segment_loss;
 mod blocking_util_pool_measurement;
 mod budget_drift;
 mod campaign_fuzzregress_memtable_concurrent;
