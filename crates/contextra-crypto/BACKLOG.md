@@ -16,6 +16,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
 | `B-308` | P3 | Sammelanlage von DEKs (`ensure_keys`) für den Ingest: Einzeln kostet ein neuer DEK im Blatt vier `fdatasync` und zwei neu geschriebene Tabellen. | — | `D-221` | Statisch geprüft |
 | `B-311` | P3 | `README.md`: Minimalbeispiel und Typnamen (`aead::seal_record_with_nonce`, `dek::Dek`, `secret::SecretKey`, `UnitKey`, Reifegrad `stable`) gibt es im Code nicht oder widersprechen `capabilities.toml` (`beta`). | — | — | Statisch geprüft |
+| `B-312` | P1 | `src/crypto.rs:KeyManager` gibt keinen abgeleiteten Rohschlüssel heraus (`derive_file_key` liefert wieder einen `KeyManager`). Der Store braucht aus dem Store-DEK zwei 32-Byte-Schlüssel für BLAKE3: MAC des `MANIFEST` v3 (`CTX-MAN-MAC-V3`) und Dokument-Hashes im Katalog (`contextra/catalog-key-hash/v1`). Vorschlag: `derive_subkey(&self, info: &[u8]) -> Result<Zeroizing<[u8; 32]>>` über `hkdf_expand`, `info` nicht leer. | — | `docs/SPEC-IMPL-DR1.md` §2.2, §2.3, `B-585` im Store | Statisch geprüft |
 
 ## Lücken der Registratur (statisch geprüft)
 

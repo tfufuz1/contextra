@@ -4,7 +4,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Prüfen:** `tools/cc/iso.sh cargo test -p contextra-store --locked --test core -- <filter>`, danach `cargo clippy` nur für dieses Crate (`-p contextra-store`).
 - **Änderungen wirken auf:** `engine`, Fassade, `bench`.
-- **Neue Kennungen:** `B-500` bis `B-599` (bis `B-583` vergeben).
+- **Neue Kennungen:** `B-500` bis `B-599` (bis `B-585` vergeben).
 
 ## Richtung (`D-211` — `O7 Single-Truth-8R`)
 
@@ -41,6 +41,7 @@ Zu den startbaren Einträgen (`B-542`, `B-546` bis `B-549`, `B-528`) steht die a
 | `B-40` | P2 | Dauerlauf auf `Single-Truth-8R` (Phase 4 `WS-6`): 10 × 100.000 Dokumente (`384d`), öffnen, `doctor` ohne Befund; `dm-log-writes`; 1.000 physische Stromtrennungen auf `R0`/`R2` vor Feldfreigabe (`EXP-H1`). | `B-539` | `D-195`, `D-207`, `D-211` | Soll |
 | `B-538` | P3 | Latest-Value-Register (1.1): letzter Wert je Register ohne Verlauf, über `MANIFEST` v3 Extension-TLV `0x0003` (`D-211`), Lesen ohne Plattenzugriff. | `B-534` | `D-207`, `D-211` | Soll |
 | `B-53h` | P4 | `API.md` ist veraltet: entfernen und auf Rustdoc verweisen, sobald der neue Kern aktiv ist. | `B-537` | `D-119` | Statisch geprüft |
+| `B-585` | P1 | **Umschalten auf `MANIFEST` v3 und Katalog als KV-Zeilen (`DR1-12`, `DR1-14`)**, Plan unten unter `B-585`. Geschrieben, aber noch in keinem `mod` und ohne Testlauf: `src/manifest/v3.rs`, `src/lsm/catalog_kv.rs`, je mit `tests.rs` im gleichnamigen Verzeichnis. | Prüf-Token, `B-312` (nur mit Ruheschutz) | `D-211`, `D-223`, `docs/SPEC-IMPL-DR1.md` §1.3 | Ungeprüft |
 | `B-551` | P1 | **Braucht Formatänderung: Der Frame muss die zuletzt bestätigte Grenze tragen; Entscheidung mit dem neuen Speicherkern.** Ein Gruppencommit ist ein `write` und ein `fsync`, auf der Platte markiert nichts die bestätigte Grenze. Fällt der Strom davor und bleiben nur einzelne Sektoren erhalten, steht ein gültiger Frame hinter einem abgerissenen; `open` endet mit `WalCorruption`. Von Schaden an bestätigten Daten ist das heute nicht zu unterscheiden, die Prüfung bleibt fail-closed (`src/wal/mfw5.rs::has_subsequent_valid_frame`). Szenario (rot am 2026-12-22, nicht eingecheckt): `CrashVfs`; `a` quittieren; den nächsten Commit per `Latch` halten, `fail_sync` auf das Segment nach einem weiteren Sync, acht Commits zu je 1500 Byte als eine Gruppe (keiner `Committed`); `restart(ReorderSectors { sector: 512 })`; Öffnen scheitert schon bei Seed 0 mit `WalCorruption { segment: 1, offset: 161, "corrupt MFW5 frame followed by subsequent valid frame" }`. Soll: öffnet, `a` lesbar. | Entscheidung Speicherkern | `DR1-02` | Verifiziert |
 | `B-553` | P2 | `DR1-11`-Rest: Backend `contextra_shuttle` in `src/sync.rs` (heute `compile_error!`, weil `shuttle` weder im Registry-Cache noch im Lock liegt; MSRV `1.89.0` vorher prüfen) und die Kernmodule über die Fassade führen (`TODO(DR1-18)` in `src/lib.rs`). `Condvar`, `try_write` und der Schutz gegen Doppelaktivierung stehen. | — | `docs/SPEC-IMPL-DR1.md` §1.3 | Statisch geprüft |
 | `B-556` | P2 | `DR1-10`-Rest: `src/erasure/pending.rs`, `retry_until_drained` und `src/lsm/engine.rs`, `run_pending_delete_worker` nutzen `tokio::sync::{Mutex, Notify}`. Umstellen auf `Arc<(RankedMutex<PendingState, RANK_PENDING_DEL>, Condvar)>` mit `stop: bool`; nach Drain-Timeout `EraseOutcome::PendingUnlink`. Backoff ab 100 ms ist vorhanden, die Umgebung kommt schon über `LsmConfig::env`. Roter Test: Stoppsignal vor dem ersten Warten, ohne Tokio-Runtime. | `B-533` (`RankedMutex`, `DR1-15`), `B-553` | `B-55c`, F-04 | Statisch geprüft |
@@ -90,6 +91,43 @@ Reihenfolge, Umfang, Gates und Abbruchregeln je Welle: `D-207` Abschnitt 6.1. Ro
 ## Implementierungsspezifikation je Aufgabe
 
 Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungsschritte, roter Test zuerst, Abnahme, Fallstricke. Die Tabelle oben bleibt die Übersicht; hier steht, was zu tun ist. Zeilenangaben sind Stand des genannten Commits — verbindlich ist das Symbol (`D-209` Abschnitt 7).
+
+### `B-585` — Umschaltplan auf `Single-Truth-8R` (`DR1-14`)
+
+**Bestandsdaten werden abgelehnt, nicht übernommen.** Ab Schritt 6 meldet das Öffnen eines Stores mit `CMAN` v2 `UnsupportedStoreVersion`, bevor es etwas ändert. Eine Übernahme müsste Vektoren aus `CSG2` holen (ältere stehen nirgends sonst, `B-545`), Schlüssel neu bilden und wäre nur einmal nötig; jeder Fehler darin verlöre Daten still. Freigegeben ist nichts, neu einlesen genügt. Umgekehrt lehnt ein alter Leser v3 ab.
+
+Jeder Schritt ist ein Commit mit grüner Store-Suite. „Wahrheit“ ist, woraus das Öffnen den Stand bildet.
+
+| Schritt | Inhalt | Wahrheit | Absturz und Bestand |
+| --- | --- | --- | --- |
+| 1 | `use_mmap` im Store entfernen | `CMAN` v2, SSTables, `ACT8`, `CSG2`, WAL | unverändert |
+| 2 | `SstableBuilder` schreibt über `DurableFileWriter`; `finish` liefert den Beleg mit Digest | wie 1 | unverändert, Reihenfolge der `fsync` bleibt |
+| 3 | Katalogzeilen zusätzlich schreiben: Beim Einfrieren gehen geänderte Collections, Quellen, Slots und neue Zeitindex-Einträge mit `cut_seq` in den Flush, nicht ins WAL. Rohe Schlüssel `0x01` bis `0x06` abweisen. | wie 1 | Zeilen und `ACT8` wechseln im selben `MANIFEST`-Satz; ältere Bestände haben Lücken, niemand liest die Zeilen |
+| 4 | Katalog aus Zeilen bauen und in jedem Testlauf nach dem Öffnen mit `ACT8` und dem Zeitindex vergleichen | wie 1 | Abweichung ist ein Testfehler; das Produkt liest weiter `ACT8` |
+| 5 | WAL-Frame trägt den Anfang seiner Gruppe (`B-551`), `MFW5` Version 2 | wie 1 | WAL der Version 1 wird abgelehnt |
+| 6 | `ManifestStore` ersetzt `Manifest`; Dateinamen `sst-{id:016x}.sst`; Katalog kommt aus den Zeilen; `CSG2` und HNSW stehen als `EXT_DERIVED_FILES` | `MANIFEST` v3, SSTables, WAL | alte oder neue Generation, nie eine Mischung; Bestand mit v2 abgelehnt |
+| 7 | `ACT8`, `time_index-*`, `vis_table-*` und `CMAN` v1/v2 samt Code entfernen; `CSG2`-Schreiber erst, wenn die Engine den `IndexCache` hat (`B-536`) | wie 6 | unverändert |
+| 8 | Datensatz-, Vektor- und Manifestschlüssel auf `0x04`/`0x05`, gemeinsam mit der Engine | wie 6 | Bestand aus 6 und 7 abgelehnt: neues Bit in `incompat_flags` |
+
+**Fallstricke**
+
+- Geänderte Zeilen gelten erst nach geglückter Veröffentlichung als geschrieben. Scheitert ein Flush, muss der nächste sie noch einmal mitnehmen, sonst fehlen sie nach dem WAL-Schnitt.
+- Ein Flush ohne MemTable schreibt heute nur `ACT8`. Mit geänderten Zeilen (etwa `version_floor` nach einer Löschung) braucht er eine SSTable.
+- Die Quellenzeile enthält den Dokumentschlüssel. Ihr Schlüssel gehört in jeden Löschauftrag, und die Bereinigung entfernt auch ihren Grabstein; ohne Ruheschutz ist der Hash durch Raten umkehrbar.
+- Vor `ManifestStore::resume` keine Datei entfernen: Nach gescheitertem `sync_dir` ist die gelesene Fassung vielleicht nicht dauerhaft.
+- Ein Fehler mit `poison` vergiftet den ganzen Store, nicht nur den `ManifestStore`. Fehlender Platz tut das nicht; der verbrauchte Beleg heißt aber, dass der Flush seine SSTable neu schreibt.
+- `src/erasure/inventory.rs`, `src/file_ledger.rs` und `block-io` lesen den alten `ManifestState` und wechseln in Schritt 6 mit. Dort entfallen auch Namen mit `.erase.` und `.stage.`.
+
+**`B-551`: Was das `MANIFEST` löst und was nicht.** Es trägt die beim Veröffentlichen mit `fsync` bestätigte WAL-Grenze (`confirms_frame_at`). Ein Schaden davor ist sicher Schaden, ein dort endendes WAL sicher gekürzt. Commits danach kennt es nicht. Deshalb Schritt 5: Liegt der defekte Frame vor dem Gruppenanfang eines späteren gültigen Frames, ist es Schaden an bestätigten Daten. Sonst gehört er zur selben Gruppe. Die kann bestätigt gewesen sein, also `WalTailPolicy` anwenden (Quarantäne mit Bericht), nie still kürzen.
+
+**Abweichungen von `docs/SPEC-IMPL-DR1.md` §2.2 und §2.3**
+
+- Kopf 128 B und 48 B je SSTable (Kennung, Länge, Digest). Schlüsselpräfixe fehlen, weil sie Nutzerschlüssel im Klartext ins `MANIFEST` brächten. Stufe, Sequenzen und Grabstein-Statistik hat heute kein Leser; `DR1-13` ergänzt, was es braucht. `visible_seq` ist gleich der Sequenz des Schnitts, `erased_through_seq` und `boot_epoch` nutzt niemand.
+- `ENOSPC` bleibt `Io` statt `ReadOnlyDegraded`: Daran erkennen die Aufrufer, dass sie die Platzreserve freigeben müssen.
+- Temp-Name `.MANIFEST.{pid}.{n}.tmp` über den vorhandenen Helfer. Ein fester Name je Generation blockierte nach einem liegengebliebenen Rest jede weitere Veröffentlichung.
+- Digest und Beleg entstehen im Schreiber, statt dass der Aufrufer einen Digest übergibt.
+- Ein `MANIFEST` ohne Verschlüsselungsbit ist ein Fehler, wenn ein Schlüssel vorliegt. Sonst schaltete das Löschen des Bits den MAC ab.
+- Der Collection-Name braucht keine eigene Hash-Zeile: Das Öffnen liest ohnehin alle Collections.
 
 ### `B-542` — Miri-Markierung für fremde Testmodule (P0-Rest)
 
