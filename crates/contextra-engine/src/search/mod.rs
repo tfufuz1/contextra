@@ -11,6 +11,7 @@ pub(crate) mod deadline;
 pub mod dibud;
 pub mod fusion;
 pub mod hydrate;
+pub(crate) mod rescore;
 pub mod scope;
 pub mod signals;
 

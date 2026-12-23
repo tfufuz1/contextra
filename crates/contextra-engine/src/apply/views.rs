@@ -37,6 +37,8 @@ pub(crate) struct VectorState {
     min_vectors: usize,
     /// Flush-Schwelle des ungedeckten Tails für ein neues Segment.
     min_tail: usize,
+    /// Der Index hält die Rohvektoren im RAM; sonst liest die Suche sie aus dem Store nach.
+    store_raw: bool,
 }
 
 impl Default for VectorState {
@@ -47,11 +49,27 @@ impl Default for VectorState {
 
 impl VectorState {
     pub(crate) fn with_thresholds(min_vectors: usize, min_tail: usize) -> Self {
+        Self::with_config(
+            VectorConfig::new(DistanceMetric::Cosine),
+            min_vectors,
+            min_tail,
+        )
+    }
+
+    /// Zustand ohne Rohvektoren im RAM; produktiv erst mit `B-585` Schritt 6 (`B-717`).
+    #[cfg(test)]
+    pub(crate) fn sq8_only() -> Self {
         let mut config = VectorConfig::new(DistanceMetric::Cosine);
+        config.store_raw = false;
+        Self::with_config(config, HNSW_MIN_VECTORS, FLAT_TAIL_FLUSH_THRESHOLD)
+    }
+
+    fn with_config(mut config: VectorConfig, min_vectors: usize, min_tail: usize) -> Self {
         config.flat_threshold = min_vectors;
         // Der Applier darf keinen Vektor ablehnen: der Tail wächst unbegrenzt, den Rückstau
         // regelt der Aufbauplan (`due`), nicht `TailFull`.
         config.tail_limit = usize::MAX;
+        let store_raw = config.store_raw;
         let writer = VectorWriter::new(config);
         let reader = writer.reader();
         Self {
@@ -61,7 +79,12 @@ impl VectorState {
             building: false,
             min_vectors,
             min_tail,
+            store_raw,
         }
+    }
+
+    pub(crate) fn needs_stored_vectors(&self) -> bool {
+        !self.store_raw
     }
 
     /// Index der nächsten Generation unter `old_to_new`, nur mit den Slots aus `keep`. Die
@@ -83,6 +106,7 @@ impl VectorState {
             building: false,
             min_vectors: self.min_vectors,
             min_tail: self.min_tail,
+            store_raw: self.store_raw,
         })
     }
 

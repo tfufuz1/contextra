@@ -27,7 +27,7 @@ use contextra_ports::{CommitRequest, DeadlineTimer, StagedOp};
 use contextra_store::record::{
     decode_vector_into, manifest_key, record_key, vector_key, ChunkRecord, DocumentManifest,
 };
-use contextra_store::LsmStorage;
+use contextra_store::{BatchReader, LsmStorage};
 use contextra_types::{
     AwaitLevel, CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DegradedSignal,
     DocKey, ErrorClass, FilterExpr, FusionMode, GenerationId, ModelMismatchDetail, Result,
@@ -891,12 +891,24 @@ impl CollectionHandle {
         let (slots, worker) = admitted?;
 
         let this = self.clone();
+        // Nur ein Index ohne Rohvektoren liest beim Suchen nach (`DR2-07`). Der Leser entsteht
+        // hier, weil der Suchauftrag auf dem Rechenpool nicht warten darf.
+        let needs_stored = query.vector.is_some()
+            && self
+                .applier
+                .view(self.tenant, self.col)
+                .is_some_and(|view| view.state.read().vectors.needs_stored_vectors());
+        let stored = if needs_stored {
+            Some(self.storage.open_batch_reader(u64::MAX).await)
+        } else {
+            None
+        };
         let guard = DeadlineGuard::new(self.storage.clock(), deadline);
         let job_guard = guard.clone();
         let computed = pool
             .dispatch(WorkClass::L1, worker, move || {
                 let _slots = slots;
-                this.compute_hits(&query, &job_guard)
+                this.compute_hits(&query, stored.as_ref(), &job_guard)
             })
             .await??;
         let (scope, fused, mut degraded_signals, mut deadline_hit) = match computed {
@@ -946,6 +958,7 @@ impl CollectionHandle {
     fn compute_hits(
         &self,
         query: &SearchQuery,
+        stored: Option<&BatchReader>,
         guard: &DeadlineGuard,
     ) -> Result<ControlFlow<SearchResponse, ScoredHits>> {
         // k ≤ MAX_SEARCH_K, daher kein Überlauf; saturating nur als zweite Linie.
@@ -987,6 +1000,8 @@ impl CollectionHandle {
             query.vector.as_deref(),
             query.text.as_deref(),
             candidate_k,
+            query.k,
+            stored,
             &|| guard.signals_expired(),
         );
 

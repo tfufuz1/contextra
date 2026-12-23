@@ -919,3 +919,64 @@ async fn failfast_meldet_jeden_fristablauf() {
     }
     assert!(complete && failed > 0);
 }
+
+/// `DR2-07`: Der Leser liefert je Slot den gespeicherten Vektor, unbekannte Slots als `None`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rescore_liest_vektoren_aus_dem_store() {
+    use contextra_vector::RescoreReader;
+
+    let (_dir, engine, _, _) = setup(2).await;
+    let name = CollectionName::try_new("vektoren").unwrap();
+    let col = engine
+        .create_collection(TenantId::SYSTEM, name.clone(), 2, &[])
+        .await
+        .unwrap();
+    let mut write = doc_write(&name, "d", &[], false, "hallo welt");
+    for chunk in &mut write.chunks {
+        chunk.vector = Some(vec![0.25, -1.5]);
+    }
+    col.insert(write).await.unwrap();
+    let batch = col.storage.open_batch_reader(u64::MAX).await;
+    let reader = crate::search::rescore::StoreRescoreReader {
+        batch: &batch,
+        tenant: col.tenant,
+        col: col.col,
+        gen: col.current_gen(),
+    };
+    let mut out = vec![None; 7];
+    reader
+        .read_vectors_batch(&[ChunkSlot(0), ChunkSlot(99)], &mut out)
+        .unwrap();
+    assert_eq!(out, vec![Some(vec![0.25, -1.5]), None]);
+}
+
+/// `DR2-07`: Ohne Rohvektoren im RAM entscheidet der Suchpfad nach den Vektoren des Stores.
+/// Die Codes im Index werden vertauscht; nur wer nachliest, findet das richtige Dokument.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn suche_ohne_rohvektoren_bewertet_aus_dem_store_nach() {
+    let (_dir, engine, _, _) = setup(2).await;
+    let name = CollectionName::try_new("vektoren").unwrap();
+    let col = engine
+        .create_collection(TenantId::SYSTEM, name.clone(), 2, &[])
+        .await
+        .unwrap();
+    let view = col.applier.view(col.tenant, col.col).unwrap();
+    view.state.write().vectors = crate::apply::views::VectorState::sq8_only();
+    for (key, vector) in [("daneben", [1.0, 0.0]), ("treffer", [0.0, 1.0])] {
+        let mut write = doc_write(&name, key, &[], false, key);
+        for chunk in &mut write.chunks {
+            chunk.vector = Some(vector.to_vec());
+        }
+        col.insert(write).await.unwrap();
+    }
+    {
+        let mut state = view.state.write();
+        state.vectors.put(ChunkSlot(0), &[0.0, 1.0]).unwrap();
+        state.vectors.put(ChunkSlot(1), &[1.0, 0.0]).unwrap();
+    }
+    let mut query = SearchQuery::new(TenantId::SYSTEM, 1);
+    query.vector = Some(vec![0.0, 1.0]);
+    let found = col.search(query).await.unwrap();
+    let expected = DocKey::try_new(b"treffer".to_vec()).unwrap();
+    assert_eq!(found.hits[0].doc_key, expected);
+}

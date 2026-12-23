@@ -3,12 +3,14 @@
 //! **Zweck:** Synchrone Suchsignale (`VectorSignal`, `TextSignal`) über `&QueryScope`
 //! mit paralleler Ausführung über `rayon::join` (`AP-5`, `AP-7`, `D-72`, `D-100`, `I-ENG-8`).
 
+use contextra_store::BatchReader;
 use contextra_text::tail::PostingSource;
 use contextra_text::{analyze_query, Bm25Params, LOCAL_MAX_SEARCH_K};
 use contextra_vector::index::{SearchRequest, SearchScratch};
 
 use crate::apply::views::analyzer_config;
 use crate::search::fusion::SignalHit;
+use crate::search::rescore::StoreRescoreReader;
 use crate::search::scope::QueryScope;
 
 /// Degradationspolitik bei fehlendem oder unvollständigem Signal (`SPEC §8.4`).
@@ -57,10 +59,12 @@ pub fn run_signals_parallel(
     query_vector: Option<&[f32]>,
     query_text: Option<&str>,
     candidate_k: usize,
+    end_k: usize,
+    stored: Option<&BatchReader>,
     should_stop: &(dyn Fn() -> bool + Sync),
 ) -> (SignalOutput, SignalOutput) {
     crate::compute_pool::join(
-        || run_vector_signal(scope, query_vector, candidate_k, should_stop),
+        || run_vector_signal(scope, query_vector, candidate_k, end_k, stored, should_stop),
         || run_text_signal_stoppable(scope, query_text, candidate_k, should_stop),
     )
 }
@@ -69,10 +73,15 @@ pub fn run_signals_parallel(
 ///
 /// Berechnet den exakten Score im Vektor-Tail (und prüft, ob `pending`-Chunks ohne
 /// Vektor existieren → `degraded = true`).
+///
+/// `end_k` ist die Trefferzahl nach der Fusion; nur so viele (mal Nachbewertungsfaktor)
+/// liest ein Index ohne Rohvektoren aus `stored` nach (`DR2-07`).
 pub fn run_vector_signal(
     scope: &QueryScope,
     query_vector: Option<&[f32]>,
     candidate_k: usize,
+    end_k: usize,
+    stored: Option<&BatchReader>,
     should_stop: &dyn Fn() -> bool,
 ) -> SignalOutput {
     let Some(q) = query_vector else {
@@ -104,9 +113,19 @@ pub fn run_vector_signal(
     }
 
     // ef_search großzügig: die Kandidaten werden danach fusioniert, Recall geht vor Latenz.
-    let request = SearchRequest::new(q, candidate_k, &searchable)
+    let source = stored.map(|batch| StoreRescoreReader {
+        batch,
+        tenant: scope.view.tenant,
+        col: scope.view.col,
+        gen: scope.view.gen,
+    });
+    let mut request = SearchRequest::new(q, candidate_k, &searchable)
         .with_ef(contextra_vector::recommended_ef(candidate_k))
         .with_should_stop(should_stop);
+    request.end_k = Some(end_k);
+    if let Some(source) = source.as_ref() {
+        request.rescore = Some(source);
+    }
     let mut scratch = SearchScratch::default();
     let mut found = Vec::new();
     // Falsche Dimension oder ungültiger Vektor: kein Treffer, Signal als degradiert melden.
