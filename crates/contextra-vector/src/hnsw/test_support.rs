@@ -17,7 +17,7 @@ use super::types::HnswIndex;
 const TEST_SLOT_LIMIT: u32 = 1 << 20;
 
 impl HnswIndex {
-    /// Ungefilterte Suche (alle Test-Slots `< 2^20` erlaubt, auch mmap-Knoten); Ergebnis
+    /// Ungefilterte Suche (alle Test-Slots `< 2^20` erlaubt); Ergebnis
     /// `(slot, distance)`. Nicht `RoaringBitmap::full()`: das legt ~512 MiB Container an.
     pub(crate) fn search_for_test(&self, query: &[f32], k: usize) -> Result<Vec<(ChunkSlot, f32)>> {
         let mut allowed = RoaringBitmap::new();
@@ -30,22 +30,12 @@ impl HnswIndex {
     pub(crate) fn install_quantizer_for_test(&self, samples: &[&[f32]]) {
         let cold = &self.inner.cold;
         let q = crate::quantize::ScalarQuantizer::train(samples, cold.config.dimension);
-        *cold.sq8_bias.write() =
-            super::sq8_bias::Sq8Bias::calibrate(samples, &q, cold.config.distance_metric);
         *cold.quantizer.write() = Some(q);
     }
 
-    /// Anzahl lebender Knoten (RAM und mmap, abzüglich gelöschter).
+    /// Anzahl lebender Knoten (abzüglich gelöschter).
     pub(crate) fn live_len(&self) -> usize {
-        let mmap_count = self
-            .inner
-            .cold
-            .mmap_index
-            .read()
-            .as_ref()
-            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-            .unwrap_or(0);
-        let total = mmap_count + self.inner.hot.nodes.read().len();
+        let total = self.inner.hot.nodes.read().len();
         let deleted = usize::try_from(self.inner.hot.deleted_count.load(Ordering::SeqCst))
             .unwrap_or(usize::MAX);
         total.saturating_sub(deleted)

@@ -116,6 +116,12 @@ pub const ALLOWLIST: &[Ausnahme] = &[
     },
     Ausnahme {
         von: "contextra-vector",
+        nach: "contextra-sys",
+        grund: "nur Dev-Dependency (CountingAlloc in den Allokationstests); die Produktionskante sperrt public_api_gate::vector_hat_keine_produktionskante_zu_sys",
+        bis: AUSNAHME_BIS,
+    },
+    Ausnahme {
+        von: "contextra-vector",
         nach: "tokio",
         grund: TOKIO_DEV_GRUND,
         bis: AUSNAHME_BIS,

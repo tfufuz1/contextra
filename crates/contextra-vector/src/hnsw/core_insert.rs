@@ -20,7 +20,7 @@ impl HnswIndexCore {
         out: &mut Vec<u32>,
     ) -> Result<()> {
         out.clear();
-        let base_batch_idx = ctx.mmap_node_count.saturating_add(ctx.nodes.len());
+        let base_batch_idx = ctx.nodes.len();
         if idx >= base_batch_idx {
             let prepared_offset = idx.saturating_sub(base_batch_idx);
             if let Some(prepared) = ctx.prior_prepared.get(prepared_offset) {
@@ -29,24 +29,6 @@ impl HnswIndexCore {
                 }
                 return Ok(());
             }
-        }
-
-        if let Some(mmap) = ctx.mmap {
-            if idx < ctx.mmap_node_count {
-                let record = mmap.get_node_record(idx)?;
-                *out = mmap.get_connections(&record, layer)?;
-                return Ok(());
-            }
-            let ram_idx = idx.saturating_sub(ctx.mmap_node_count);
-            if let Some(bmap) = ctx.backlink_map {
-                if let Some(conns) = bmap.get(ram_idx, layer) {
-                    out.extend_from_slice(conns);
-                    return Ok(());
-                }
-            }
-            ctx.arena
-                .read_ram_node_connections_into(ram_idx, layer, self.cold.config.m, out);
-            return Ok(());
         }
 
         if let Some(bmap) = ctx.backlink_map {
@@ -146,19 +128,10 @@ impl HnswIndexCore {
         let new_layer = layer_override.unwrap_or_else(|| self.random_layer());
         let entry_point_opt = self.hot.get_entry_point();
 
-        let mmap_node_count = self
-            .cold
-            .mmap_index
-            .read()
-            .as_ref()
-            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
-            .transpose()?
-            .unwrap_or(0);
-
         // No graph guard may be held across `search_layer_with_context`, which
         // locks the same tiers itself (V-04).
         let ram_nodes_count = self.hot.nodes.read().len();
-        let new_idx = mmap_node_count + ram_nodes_count + offset;
+        let new_idx = ram_nodes_count + offset;
 
         let query_quantized: Option<Vec<u8>> = None;
 
@@ -261,11 +234,8 @@ impl HnswIndexCore {
                 &mut traverse_scratch,
             )?;
             let nodes_read = self.hot.nodes.read();
-            let mmap_guard = self.cold.mmap_index.read();
             let ctx = SearchContext {
                 nodes: &nodes_read,
-                mmap: mmap_guard.as_ref(),
-                mmap_node_count,
                 prior_prepared,
                 backlink_map: Some(&batch_ctx.backlink_map),
                 quantizer: None,
@@ -286,13 +256,12 @@ impl HnswIndexCore {
             ep.extend(neighbors.iter().map(|c| c.index));
         }
 
-        let base_batch_idx = mmap_node_count + ram_nodes_count;
+        let base_batch_idx = ram_nodes_count;
         let mut neighbor_backlinks = Vec::new();
         if layer_override.is_none() {
             let new_idx_u32 = crate::casting::to_u32(new_idx)?;
             // No traversal below this line, so one pair of guards covers the backlinks.
             let nodes_read = self.hot.nodes.read();
-            let mmap_guard = self.cold.mmap_index.read();
 
             let mut conn_indices: Vec<u32> =
                 Vec::with_capacity(self.cold.config.m.saturating_mul(2) + 1);
@@ -303,15 +272,11 @@ impl HnswIndexCore {
                 for &ni in layer_conns {
                     let neighbor_idx = ni as usize;
 
-                    if neighbor_idx < mmap_node_count {
-                        continue;
-                    }
-
                     get_neighbor_conns_in_batch_into(
                         self,
                         neighbor_idx,
                         layer,
-                        (base_batch_idx, mmap_node_count),
+                        base_batch_idx,
                         prior_prepared,
                         batch_ctx,
                         &mut conn_indices,
@@ -328,8 +293,6 @@ impl HnswIndexCore {
                             let idx = idx_u32 as usize;
                             let ctx = SearchContext {
                                 nodes: &nodes_read,
-                                mmap: mmap_guard.as_ref(),
-                                mmap_node_count,
                                 prior_prepared,
                                 backlink_map: Some(&batch_ctx.backlink_map),
                                 quantizer: None,
@@ -351,8 +314,6 @@ impl HnswIndexCore {
 
                         let ctx = SearchContext {
                             nodes: &nodes_read,
-                            mmap: mmap_guard.as_ref(),
-                            mmap_node_count,
                             prior_prepared,
                             backlink_map: Some(&batch_ctx.backlink_map),
                             quantizer: None,
@@ -378,12 +339,11 @@ impl HnswIndexCore {
                             }
                         }
                     } else {
-                        let neighbor_ram_idx = neighbor_idx - mmap_node_count;
                         batch_ctx
                             .backlink_map
-                            .insert(neighbor_ram_idx, layer, selected.clone());
+                            .insert(neighbor_idx, layer, selected.clone());
                         neighbor_backlinks.push(NeighborBacklink {
-                            neighbor_ram_idx,
+                            neighbor_ram_idx: neighbor_idx,
                             layer,
                             updated_connections: selected,
                         });
@@ -507,14 +467,6 @@ impl HnswIndexCore {
         prepared_batch: Vec<PreparedInsert>,
         tx_id: u64,
     ) -> Result<()> {
-        let mmap_node_count = self
-            .cold
-            .mmap_index
-            .read()
-            .as_ref()
-            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
-            .transpose()?
-            .unwrap_or(0);
         let m = self.cold.config.m;
         let mut conn_indices: Vec<u32> = Vec::with_capacity(m.saturating_mul(2) + 1);
         let mut batch_ctx = BatchContext::new(self);
@@ -524,9 +476,8 @@ impl HnswIndexCore {
             let mut neighbor_backlinks = Vec::new();
             {
                 let nodes_read = self.hot.nodes.read();
-                let mmap_guard = self.cold.mmap_index.read();
                 let current_ram_len = nodes_read.len();
-                let base_batch_idx = mmap_node_count.saturating_add(current_ram_len);
+                let base_batch_idx = current_ram_len;
 
                 for layer in (0..=prepared.new_layer.min(batch_ctx.running_max_layer)).rev() {
                     let Some(layer_conns) = prepared.final_connections.get(layer) else {
@@ -534,14 +485,14 @@ impl HnswIndexCore {
                     };
                     for &ni in layer_conns {
                         let neighbor_idx = ni as usize;
-                        if neighbor_idx < mmap_node_count || neighbor_idx >= base_batch_idx {
+                        if neighbor_idx >= base_batch_idx {
                             continue;
                         }
                         get_neighbor_conns_in_batch_into(
                             self,
                             neighbor_idx,
                             layer,
-                            (base_batch_idx, mmap_node_count),
+                            base_batch_idx,
                             &[],
                             &batch_ctx,
                             &mut conn_indices,
@@ -556,8 +507,6 @@ impl HnswIndexCore {
                                 let idx = idx_u32 as usize;
                                 let ctx = SearchContext {
                                     nodes: &nodes_read,
-                                    mmap: mmap_guard.as_ref(),
-                                    mmap_node_count,
                                     prior_prepared: &[],
                                     backlink_map: Some(&batch_ctx.backlink_map),
                                     quantizer: None,
@@ -578,8 +527,6 @@ impl HnswIndexCore {
                             }
                             let ctx = SearchContext {
                                 nodes: &nodes_read,
-                                mmap: mmap_guard.as_ref(),
-                                mmap_node_count,
                                 prior_prepared: &[],
                                 backlink_map: Some(&batch_ctx.backlink_map),
                                 quantizer: None,
@@ -596,12 +543,11 @@ impl HnswIndexCore {
                         } else {
                             conn_indices.clone()
                         };
-                        let neighbor_ram_idx = neighbor_idx - mmap_node_count;
                         batch_ctx
                             .backlink_map
-                            .insert(neighbor_ram_idx, layer, selected.clone());
+                            .insert(neighbor_idx, layer, selected.clone());
                         neighbor_backlinks.push(NeighborBacklink {
-                            neighbor_ram_idx,
+                            neighbor_ram_idx: neighbor_idx,
                             layer,
                             updated_connections: selected,
                         });
@@ -631,14 +577,7 @@ impl HnswIndexCore {
     #[cfg(any(test, feature = "adaptive-ef"))]
     pub(crate) fn connectivity_score(&self) -> f64 {
         let deleted = self.hot.deleted_count.load(Ordering::SeqCst);
-        let mmap_count = self
-            .cold
-            .mmap_index
-            .read()
-            .as_ref()
-            .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-            .unwrap_or(0);
-        let total = mmap_count + self.hot.nodes.read().len();
+        let total = self.hot.nodes.read().len();
         if total == 0 {
             return 1.0;
         }

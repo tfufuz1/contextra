@@ -4,15 +4,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::error::Result;
-#[cfg(test)]
-use crate::error::VectorError;
 use crate::types::ChunkSlot;
 use parking_lot::{Mutex, RwLock};
 
 use super::arena::HnswArena;
 use super::config::HnswConfig;
-#[cfg(test)]
-use super::sq8_bias::Sq8Bias;
 
 /// Sentinel-Wert für ungültigen / nicht gesetzten Entry-Point in HNSW.
 pub const SENTINEL_NO_ENTRY_POINT: u32 = u32::MAX;
@@ -112,14 +108,12 @@ pub struct HnswIndex {
 ///
 /// Lock-Akquisitionsordnung (strikt einhalten, um Deadlocks zu vermeiden):
 ///
-/// `L1` `cold.save_mutex`
-/// -> `L2` `hot.write_mutex`
+/// `L2` `hot.write_mutex`
 /// -> `L2a` `hot.layout_lock`
 /// -> `L3` `hot.nodes`
 /// -> `L4` `hot.doc_to_node`
 /// -> `L5` `cold.deleted_nodes`
-/// -> `L6` `cold.mmap_index`
-/// -> `L7` `cold.quantizer` / `cold.sq8_bias` / `cold.erased_docs` (Blatt-Locks)
+/// -> `L7` `cold.quantizer` (Blatt-Lock)
 /// -> `L8` `hot.arena` (`offsets` -> `capacities` -> `count_offsets` -> `counts` -> `arena`)
 /// -> `L9` `cold.clock` / `cold.metrics_sink` / `cold.traversal_tracker` (Blatt-Locks; vor Callback-Aufruf klonen/droppen)
 #[repr(align(64))]
@@ -140,7 +134,7 @@ pub struct HnswHotCore {
     #[cfg(test)]
     pub rebuild_condvar: parking_lot::Condvar,
     /// Guards the meaning of node indices (N9-VECTOR-2). Searches hold it shared from entry point
-    /// selection to result assembly; whatever renumbers nodes (rebuild swap, mmap load or removal)
+    /// selection to result assembly; whatever renumbers nodes (rebuild swap)
     /// holds it exclusively. Rank: after `write_mutex`, before `nodes`. Never acquired recursively.
     pub(crate) layout_lock: RwLock<()>,
     /// Test seam: runs once between graph traversal and result assembly of a filtered search.
@@ -220,21 +214,9 @@ pub struct HnswColdCore {
     pub validation_error: Option<String>,
     pub quantizer: RwLock<Option<crate::quantize::ScalarQuantizer>>,
     #[cfg(test)]
-    pub sq8_bias: RwLock<Sq8Bias>,
-    pub mmap_index: RwLock<Option<crate::persistence::MmapIndex>>,
-    /// Durability-Zustand (INV-VEC-FSYNC-1): vergiftet nach fsync/rename-Fehler.
-    #[cfg(test)]
-    pub durability: crate::persistence::durable::DurabilityState,
-    /// Serialisiert parallele `save`-Aufrufe (Lock-Rang L1, vor `write_mutex`).
-    #[cfg(test)]
-    pub save_mutex: Mutex<()>,
-    #[cfg(test)]
     pub rebuild_count: AtomicU64,
     pub visited_dead_nodes: AtomicU64,
     pub deleted_nodes: RwLock<RoaringTreemap>,
-    /// Document-level erase mask. Arc swapping keeps the search hot path read-only.
-    #[cfg(test)]
-    pub erased_docs: RwLock<std::sync::Arc<std::collections::BTreeSet<ChunkSlot>>>,
     pub rng: std::sync::Arc<dyn crate::types::Rng>,
     #[cfg(test)]
     pub clock: RwLock<std::sync::Arc<dyn crate::types::Clock>>,
@@ -335,22 +317,11 @@ impl HnswIndex {
                     validation_error: self.inner.cold.validation_error.clone(),
                     quantizer: RwLock::new(src_quantizer.clone()),
                     #[cfg(test)]
-                    sq8_bias: RwLock::new(*self.inner.cold.sq8_bias.read()),
-                    mmap_index: RwLock::new(None),
-                    #[cfg(test)]
-                    durability: crate::persistence::durable::DurabilityState::new(),
-                    #[cfg(test)]
-                    save_mutex: Mutex::new(()),
-                    #[cfg(test)]
                     rebuild_count: AtomicU64::new(
                         self.inner.cold.rebuild_count.load(Ordering::Relaxed),
                     ),
                     visited_dead_nodes: AtomicU64::new(visited_dead_nodes),
                     deleted_nodes: RwLock::new(src_deleted.clone()),
-                    #[cfg(test)]
-                    erased_docs: RwLock::new(std::sync::Arc::clone(
-                        &self.inner.cold.erased_docs.read(),
-                    )),
                     rng: std::sync::Arc::clone(&self.inner.cold.rng),
                     #[cfg(test)]
                     clock: RwLock::new(std::sync::Arc::clone(&self.inner.cold.clock.read())),
@@ -411,20 +382,9 @@ impl HnswIndex {
                     validation_error: None,
                     quantizer: RwLock::new(None),
                     #[cfg(test)]
-                    sq8_bias: RwLock::new(Sq8Bias::default()),
-                    mmap_index: RwLock::new(None),
-                    #[cfg(test)]
-                    durability: crate::persistence::durable::DurabilityState::new(),
-                    #[cfg(test)]
-                    save_mutex: Mutex::new(()),
-                    #[cfg(test)]
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
-                    #[cfg(test)]
-                    erased_docs: RwLock::new(
-                        std::sync::Arc::new(std::collections::BTreeSet::new()),
-                    ),
                     rng,
                     #[cfg(test)]
                     clock: RwLock::new(clock),
@@ -507,20 +467,9 @@ impl HnswIndex {
                     validation_error,
                     quantizer: RwLock::new(None),
                     #[cfg(test)]
-                    sq8_bias: RwLock::new(Sq8Bias::default()),
-                    mmap_index: RwLock::new(None),
-                    #[cfg(test)]
-                    durability: crate::persistence::durable::DurabilityState::new(),
-                    #[cfg(test)]
-                    save_mutex: Mutex::new(()),
-                    #[cfg(test)]
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
-                    #[cfg(test)]
-                    erased_docs: RwLock::new(
-                        std::sync::Arc::new(std::collections::BTreeSet::new()),
-                    ),
                     rng,
                     #[cfg(test)]
                     clock: RwLock::new(clock),
@@ -593,427 +542,5 @@ impl HnswIndex {
 
     pub(crate) fn rebuild_status(&self) -> RebuildStatus {
         self.inner.rebuild_status()
-    }
-
-    pub(crate) fn load_mmap_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
-        let path = path.as_ref();
-        // Verwaiste Temp-Dateien eines abgestürzten Saves aufräumen. Best Effort: ein Fehler
-        // beim Aufräumen darf das Laden einer intakten Datei nicht verhindern.
-        if let (Some(dir), Some(name)) = (
-            path.parent().filter(|p| !p.as_os_str().is_empty()),
-            path.file_name().and_then(|n| n.to_str()),
-        ) {
-            if let Err(e) = crate::persistence::durable::sweep_stale_tmp(dir, name) {
-                tracing::warn!(error = %e, "sweep of stale HNSW tmp files failed");
-            }
-        }
-        let mmap_index = crate::persistence::MmapIndex::open_paged(
-            path,
-            crate::persistence::OpenMode::Full,
-            self.inner.cold.config.block_cache_bytes,
-        )?;
-        self.load_mmap_from_instance(mmap_index)
-    }
-
-    pub(crate) fn load_mmap(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
-        self.load_mmap_sync(path)
-    }
-
-    pub(crate) fn load_mmap_from_instance(
-        &self,
-        mmap_index: crate::persistence::MmapIndex,
-    ) -> Result<()> {
-        let ep = contextra_types::try_narrow::<_, usize>(mmap_index.header().entry_point());
-
-        let max_layer = if let Some(e) = ep {
-            let record = mmap_index.get_node_record(e)?;
-            record.max_layer as u64
-        } else {
-            0
-        };
-
-        let _layout = self.inner.hot.layout_lock.write();
-        {
-            self.inner.hot.set_entry_point(ep);
-            self.inner.hot.set_ram_entry_point(None);
-            self.inner.hot.max_layer.store(max_layer, Ordering::SeqCst);
-        }
-
-        *self.inner.cold.sq8_bias.write() = mmap_index.header().sq8_bias();
-
-        if mmap_index.header().is_quantized() {
-            let dim = self.inner.cold.config.dimension;
-            let header = &mmap_index.header();
-
-            let mut mins = Vec::new();
-            let mut maxes = Vec::new();
-
-            if header.version() >= crate::persistence::HNSW_VERSION_V2
-                && header.quant_calibration_offset() > 0
-                && header.quant_calibration_len() as usize >= dim * 4 * 2
-            {
-                let offset = crate::casting::u64_to_usize(header.quant_calibration_offset())?;
-                let half_bytes = dim
-                    .checked_mul(4)
-                    .ok_or_else(|| VectorError::Io("Calibration size overflow".into()))?;
-                let total_bytes = half_bytes
-                    .checked_mul(2)
-                    .ok_or_else(|| VectorError::Io("Calibration size overflow".into()))?;
-                let cal_bytes = mmap_index.read_range(
-                    offset,
-                    total_bytes,
-                    "Calibration segment out of bounds",
-                )?;
-                let (mins_bytes, maxes_bytes) =
-                    cal_bytes.split_at_checked(half_bytes).ok_or_else(|| {
-                        VectorError::Io("Calibration segment split out of bounds".into())
-                    })?;
-
-                for chunk in mins_bytes.chunks_exact(4) {
-                    let arr: [u8; 4] = chunk
-                        .try_into()
-                        .map_err(|_| VectorError::Io("Invalid calibration min float".into()))?;
-                    mins.push(f32::from_le_bytes(arr));
-                }
-                for chunk in maxes_bytes.chunks_exact(4) {
-                    let arr: [u8; 4] = chunk
-                        .try_into()
-                        .map_err(|_| VectorError::Io("Invalid calibration max float".into()))?;
-                    maxes.push(f32::from_le_bytes(arr));
-                }
-            } else {
-                let q_min = header.q_min();
-                let q_max = header.q_max();
-                mins = vec![q_min; dim];
-                maxes = vec![q_max; dim];
-            }
-
-            let mut scales = Vec::with_capacity(dim);
-            let mut inv_scales = Vec::with_capacity(dim);
-
-            for (&min_v, &max_v) in mins.iter().zip(maxes.iter()) {
-                let mut range = max_v - min_v;
-                if range.abs() < f32::EPSILON {
-                    range = 1e-6;
-                }
-                scales.push(255.0 / range);
-                inv_scales.push(range / 255.0);
-            }
-
-            let mut q_guard = self.inner.cold.quantizer.write();
-            *q_guard = Some(crate::quantize::ScalarQuantizer {
-                mins,
-                maxes,
-                scales,
-                inv_scales,
-                dimension: dim,
-                total_queries: AtomicU64::new(0),
-                out_of_range_queries: AtomicU64::new(0),
-            });
-        }
-
-        self.inner.cold.durability.clear();
-        let mut guard = self.inner.cold.mmap_index.write();
-        self.inner
-            .hot
-            .last_tx_id
-            .store(mmap_index.header().last_tx_id(), Ordering::SeqCst);
-        *guard = Some(mmap_index);
-        Ok(())
-    }
-
-    /// Serialisiert einen konsistenten Snapshot in den Speicher.
-    ///
-    /// Aufrufer hält `write_mutex`. Es findet **keine** Datei-I/O statt, damit der Schreib-Mutex
-    /// nie über `fsync`/`rename` gehalten wird (WP-5.2). Kosten: transient ein zusätzlicher
-    /// Puffer in Indexgröße.
-    pub(super) fn serialize_snapshot(&self) -> Result<Vec<u8>> {
-        let inner = &self.inner;
-
-        use std::io::{Seek, Write};
-
-        let nodes = inner.hot.nodes.read();
-        let deleted = inner.cold.deleted_nodes.read();
-        let erased = inner.cold.erased_docs.read();
-        let mmap_count = inner
-            .cold
-            .mmap_index
-            .read()
-            .as_ref()
-            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
-            .transpose()?
-            .unwrap_or(0);
-        let alive_ram_indices: Vec<usize> = nodes
-            .iter()
-            .enumerate()
-            .filter_map(|(ram_idx, node)| {
-                let global_idx = mmap_count + ram_idx;
-                if deleted.contains(global_idx as u64)
-                    || erased.iter().any(|doc| *doc == node.doc_id)
-                {
-                    None
-                } else {
-                    Some(ram_idx)
-                }
-            })
-            .collect();
-        let compact_index: std::collections::BTreeMap<usize, usize> = alive_ram_indices
-            .iter()
-            .enumerate()
-            .map(|(new_idx, old_ram_idx)| (mmap_count + *old_ram_idx, new_idx))
-            .collect();
-        let old_entry_point = inner.hot.get_entry_point();
-        let entry_point = old_entry_point.and_then(|old| {
-            if old < mmap_count {
-                if deleted.contains(old as u64) {
-                    None
-                } else {
-                    Some(old)
-                }
-            } else {
-                compact_index.get(&old).copied()
-            }
-        });
-        let q_guard = inner.cold.quantizer.read();
-
-        let file = std::io::Cursor::new(Vec::new());
-        let mut writer = std::io::BufWriter::new(file);
-
-        let node_count = alive_ram_indices.len();
-        let nodes_offset = crate::persistence::HnswHeader::SIZE as u64;
-        let vectors_offset =
-            nodes_offset + (node_count * crate::persistence::NodeRecord::SIZE) as u64;
-
-        let (q_min, q_max) = if let Some(q) = q_guard.as_ref() {
-            (
-                q.mins.first().copied().unwrap_or(0.0),
-                q.maxes.first().copied().unwrap_or(0.0),
-            )
-        } else {
-            (0.0, 0.0)
-        };
-
-        let bias = *inner.cold.sq8_bias.read();
-
-        let dim_u32 = crate::casting::to_u32(inner.cold.config.dimension)?;
-        let m_u32 = crate::casting::to_u32(inner.cold.config.m)?;
-
-        let mut header = crate::persistence::HnswHeader::v4(crate::persistence::HnswHeaderFields {
-            dimension: dim_u32,
-            m: m_u32,
-            metric: inner.cold.config.distance_metric as u8,
-            quantized: if inner.cold.config.quantize { 1 } else { 0 },
-            q_min,
-            q_max,
-            node_count: node_count as u64,
-            entry_point: entry_point.map(|i| i as i64).unwrap_or(-1),
-            nodes_offset,
-            connections_offset: 0,
-            last_tx_id: inner.hot.last_tx_id.load(Ordering::SeqCst),
-            quant_calibration_offset: 0,
-            quant_calibration_len: 0,
-            sq8_bias_mean: bias.mean_bias,
-            sq8_bias_variance: bias.variance_bias,
-        });
-
-        writer
-            .write_all(&header.to_bytes())
-            .map_err(|e| VectorError::Io(e.to_string()))?;
-
-        let mut node_records = Vec::with_capacity(node_count);
-        for _ in 0..node_count {
-            node_records.push(crate::persistence::NodeRecord {
-                doc_id: 0,
-                #[cfg(test)]
-                max_layer: 0,
-                vector_offset: 0,
-                connections_offset: 0,
-            });
-        }
-        for record in &node_records {
-            writer
-                .write_all(&record.to_bytes())
-                .map_err(|e| VectorError::Io(e.to_string()))?;
-        }
-
-        let mut current_pos = vectors_offset;
-        for (i, ram_idx) in alive_ram_indices.iter().copied().enumerate() {
-            let node = nodes
-                .get(ram_idx)
-                .ok_or_else(|| VectorError::Index("Node index out of bounds in snapshot".into()))?;
-            let rec = node_records
-                .get_mut(i)
-                .ok_or_else(|| VectorError::Index("Node record index out of bounds".into()))?;
-            rec.doc_id = u64::from(node.doc_id.as_u32());
-            rec.max_layer = crate::casting::to_u8(node.max_layer)?;
-            rec.vector_offset = current_pos;
-
-            match &node.vector {
-                VectorData::F32(v) => {
-                    for &val in v.iter() {
-                        writer
-                            .write_all(&val.to_le_bytes())
-                            .map_err(|e| VectorError::Io(e.to_string()))?;
-                    }
-                    current_pos += (v.len() * 4) as u64;
-                }
-                VectorData::U8(v) => {
-                    writer
-                        .write_all(v.as_slice())
-                        .map_err(|e| VectorError::Io(e.to_string()))?;
-                    current_pos += v.len() as u64;
-                }
-            }
-        }
-
-        let connections_offset = (current_pos + 3) & !3;
-        header.set_connections_offset(connections_offset);
-
-        if connections_offset > current_pos {
-            let padding = [0u8; 4];
-            let pad_len = crate::casting::u64_to_usize(connections_offset - current_pos)?;
-            let pad_slice = padding
-                .get(..pad_len)
-                .ok_or_else(|| VectorError::Io("Alignment padding out of bounds".into()))?;
-            writer
-                .write_all(pad_slice)
-                .map_err(|e| VectorError::Io(e.to_string()))?;
-        }
-
-        let mut conn_pos = connections_offset;
-        for (i, ram_idx) in alive_ram_indices.iter().copied().enumerate() {
-            let node = nodes
-                .get(ram_idx)
-                .ok_or_else(|| VectorError::Index("Node index out of bounds in snapshot".into()))?;
-            let rec = node_records
-                .get_mut(i)
-                .ok_or_else(|| VectorError::Index("Node record index out of bounds".into()))?;
-            rec.connections_offset = conn_pos;
-            let num_layers = crate::casting::to_u8(node.max_layer + 1)?;
-            writer
-                .write_all(&[num_layers])
-                .map_err(|e| VectorError::Io(e.to_string()))?;
-            conn_pos += 1;
-
-            for layer in 0..num_layers as usize {
-                let layer_conns =
-                    inner
-                        .hot
-                        .get_ram_node_connections(ram_idx, layer, inner.cold.config.m);
-                let mut remapped = Vec::with_capacity(layer_conns.len());
-                for &conn in &layer_conns {
-                    if (conn as usize) < mmap_count {
-                        remapped.push(conn);
-                    } else if let Some(&new_idx) = compact_index.get(&(conn as usize)) {
-                        remapped.push(crate::casting::to_u32(mmap_count + new_idx)?);
-                    }
-                }
-                let len = crate::casting::to_u32(remapped.len())?;
-                writer
-                    .write_all(&len.to_le_bytes())
-                    .map_err(|e| VectorError::Io(e.to_string()))?;
-                for &conn in &remapped {
-                    writer
-                        .write_all(&conn.to_le_bytes())
-                        .map_err(|e| VectorError::Io(e.to_string()))?;
-                }
-                conn_pos += 4 + (len as u64) * 4;
-            }
-        }
-
-        let cal_offset = conn_pos;
-        let mut cal_len = 0u32;
-
-        if let Some(ref q) = *q_guard {
-            let dim = q.mins.len();
-            cal_len = crate::casting::to_u32(dim * 4 * 2)?;
-            for &m in &q.mins {
-                writer
-                    .write_all(&m.to_le_bytes())
-                    .map_err(|e| VectorError::Io(e.to_string()))?;
-            }
-            for &m in &q.maxes {
-                writer
-                    .write_all(&m.to_le_bytes())
-                    .map_err(|e| VectorError::Io(e.to_string()))?;
-            }
-        }
-
-        header = crate::persistence::HnswHeader::v4(crate::persistence::HnswHeaderFields {
-            dimension: dim_u32,
-            m: m_u32,
-            metric: inner.cold.config.distance_metric as u8,
-            quantized: if inner.cold.config.quantize { 1 } else { 0 },
-            q_min,
-            q_max,
-            node_count: node_count as u64,
-            entry_point: entry_point.map(|i| i as i64).unwrap_or(-1),
-            nodes_offset,
-            connections_offset,
-            last_tx_id: inner.hot.last_tx_id.load(Ordering::SeqCst),
-            quant_calibration_offset: cal_offset,
-            quant_calibration_len: cal_len,
-            sq8_bias_mean: bias.mean_bias,
-            sq8_bias_variance: bias.variance_bias,
-        });
-
-        writer.flush().map_err(|e| VectorError::Io(e.to_string()))?;
-        let mut file = writer
-            .into_inner()
-            .map_err(|_| VectorError::Io("Failed to retrieve file from BufWriter".into()))?;
-
-        file.seek(std::io::SeekFrom::Start(0))
-            .map_err(|e| VectorError::Io(e.to_string()))?;
-        file.write_all(&header.to_bytes())
-            .map_err(|e| VectorError::Io(e.to_string()))?;
-        file.seek(std::io::SeekFrom::Start(nodes_offset))
-            .map_err(|e| VectorError::Io(e.to_string()))?;
-        for record in &node_records {
-            file.write_all(&record.to_bytes())
-                .map_err(|e| VectorError::Io(e.to_string()))?;
-        }
-        let bytes = file.into_inner();
-        Ok(crate::persistence::append_v3_trailer(bytes))
-    }
-
-    /// Schreibt einen serialisierten Snapshot atomar und durable (ohne `write_mutex`).
-    ///
-    /// Nach einem fsync-/rename-/Dir-Sync-Fehler wird der Index vergiftet; weitere Saves werden
-    /// bis zum Neuladen verweigert (INV-VEC-FSYNC-1).
-    pub(super) fn persist_snapshot(&self, path: &std::path::Path, bytes: &[u8]) -> Result<()> {
-        use std::io::Write;
-        let cold = &self.inner.cold;
-        if cold.durability.is_poisoned() {
-            return Err(VectorError::DurabilityPoisoned);
-        }
-        let mut w = crate::persistence::durable::AtomicFileWriter::create(path)
-            .map_err(|e| VectorError::Io(format!("Failed to create temporary HNSW file: {e}")))?;
-        w.write_all(bytes)
-            .map_err(|e| VectorError::Io(format!("Failed to write HNSW snapshot: {e}")))?;
-        w.commit().map_err(|e| {
-            cold.durability.observe(&e);
-            match VectorError::from(e) {
-                VectorError::Io(msg) => {
-                    VectorError::Io(format!("durable HNSW commit failed: {msg}"))
-                }
-                other => other,
-            }
-        })?;
-        Ok(())
-    }
-
-    pub(crate) fn save_sync(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
-        // Lock-Rang: save_mutex (L1) vor write_mutex (L2). Der Schreib-Mutex wird nur für die
-        // In-Memory-Serialisierung gehalten, nicht über fsync/rename (WP-5.2).
-        let _save = self.inner.cold.save_mutex.lock();
-        let bytes = {
-            let _write = self.inner.hot.write_mutex.lock();
-            self.serialize_snapshot()?
-        };
-        self.persist_snapshot(path.as_ref(), &bytes)
-    }
-
-    pub(crate) fn save(&self, path: impl AsRef<std::path::Path>) -> Result<()> {
-        self.save_sync(path)
     }
 }

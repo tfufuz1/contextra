@@ -1,7 +1,6 @@
 // FILE-CONTEXT
-// ZWECK: Strukturgate für INV-VEC-FSYNC-1 / WP-2: Es gibt genau eine Stelle für
-// `rename` und fsync-Aufrufe (`persistence/durable.rs`).
-// Invariante: keine rohen `fs::rename`, `.sync_all()`, `.sync_data()` außerhalb von durable.rs.
+// ZWECK: `contextra-vector` schreibt selbst nichts dauerhaft (`B-356`); `rename` und
+// fsync-Aufrufe gehören in Store und `contextra-sys`.
 // Integration test: unwrap permitted
 #![allow(clippy::unwrap_used)]
 
@@ -19,16 +18,13 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn raw_durability_calls_only_in_durable_rs() {
+fn no_raw_durability_calls() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     rs_files(&src, &mut files);
     let forbidden = ["fs::rename(", ".sync_all(", ".sync_data("];
     let mut violations = Vec::new();
     for f in files {
-        if f.ends_with("persistence/durable.rs") {
-            continue;
-        }
         let text = std::fs::read_to_string(&f).unwrap();
         for (n, line) in text.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
@@ -39,7 +35,7 @@ fn raw_durability_calls_only_in_durable_rs() {
     }
     assert!(
         violations.is_empty(),
-        "rohe Durability-Aufrufe außerhalb von persistence/durable.rs:\n{}",
+        "rohe Durability-Aufrufe im Crate:\n{}",
         violations.join("\n")
     );
 }

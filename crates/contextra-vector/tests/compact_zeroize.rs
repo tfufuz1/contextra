@@ -32,15 +32,6 @@ fn scanner_positive_control_hits() {
     let report = VectorScanner::scan_writer(&writer, &[marker.as_slice()]);
     assert_eq!(report.measurement, ScanMeasurement::Complete);
     assert!(report.hits >= 1, "Positivkontrolle im RAM muss treffen");
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = writer.flush_segment(dir.path(), 1).unwrap();
-    let file_report = VectorScanner::scan_file(&path, &[marker.as_slice()]).unwrap();
-    assert_eq!(file_report.measurement, ScanMeasurement::Complete);
-    assert!(
-        file_report.hits >= 1,
-        "Positivkontrolle auf Platte muss treffen"
-    );
 }
 
 #[test]

@@ -7,11 +7,10 @@ use std::borrow::Cow;
 
 use crate::error::Result;
 use crate::error::VectorError;
+#[cfg(any(test, feature = "adaptive-ef"))]
 use crate::types::ChunkSlot;
 
 use super::batch::{PreparedInsert, SearchContext};
-#[cfg(test)]
-use super::sq8_bias::Sq8Bias;
 use super::types::{Candidate, HnswIndexCore, VectorData};
 #[cfg(test)]
 use super::types::{HnswIndex, RebuildGuard, RebuildStatus};
@@ -89,39 +88,6 @@ impl HnswIndexCore {
         }
     }
 
-    fn compute_distance_with_mmap(
-        &self,
-        query_exact: &[f32],
-        query_quantized: Option<&[u8]>,
-        mmap: &crate::persistence::MmapIndex,
-        record: &crate::persistence::NodeRecord,
-        quantizer_opt: Option<&crate::quantize::ScalarQuantizer>,
-    ) -> Result<f32> {
-        let vector_bytes = mmap.get_vector(record)?;
-        if mmap.header().is_quantized() {
-            let guard;
-            let q = if let Some(q_ref) = quantizer_opt {
-                q_ref
-            } else {
-                guard = self.cold.quantizer.read();
-                guard.as_ref().ok_or_else(|| {
-                    crate::error::VectorError::Index("Quantizer not trained".into())
-                })?
-            };
-            if let Some(qq) = query_quantized {
-                q.symmetric_dist(qq, &vector_bytes, self.cold.config.distance_metric)
-            } else {
-                q.asymmetric_dist(query_exact, &vector_bytes, self.cold.config.distance_metric)
-            }
-        } else {
-            crate::distance::compute_distance_f32_bytes_trusted(
-                query_exact,
-                &vector_bytes,
-                self.cold.config.distance_metric,
-            )
-        }
-    }
-
     fn compute_symmetric_distance(&self, data_a: &VectorData, data_b: &VectorData) -> Result<f32> {
         match (data_a, data_b) {
             (VectorData::F32(a), VectorData::F32(b)) => {
@@ -150,7 +116,7 @@ impl HnswIndexCore {
         ctx: &SearchContext,
     ) -> Result<f32> {
         let q_ref = ctx.quantizer.as_deref();
-        let base_batch_idx = ctx.mmap_node_count + ctx.nodes.len();
+        let base_batch_idx = ctx.nodes.len();
         if idx >= base_batch_idx {
             let prepared_offset = idx - base_batch_idx;
             if let Some(prepared) = ctx.prior_prepared.get(prepared_offset) {
@@ -162,40 +128,22 @@ impl HnswIndexCore {
                 );
             }
         }
-        if let Some(mmap) = ctx.mmap {
-            if idx < ctx.mmap_node_count {
-                let record = mmap.get_node_record(idx)?;
-                return self.compute_distance_with_mmap(query, query_q, mmap, &record, q_ref);
-            }
-        }
-        let ram_idx = idx.saturating_sub(ctx.mmap_node_count);
-        if let Some(node) = ctx.nodes.get(ram_idx) {
+        if let Some(node) = ctx.nodes.get(idx) {
             return self.compute_distance_with_data(query, query_q, &node.vector, q_ref);
         }
         Ok(f32::MAX)
     }
 
+    #[cfg(any(test, feature = "adaptive-ef"))]
     pub(super) fn resolve_doc_id(&self, idx: usize, ctx: &SearchContext) -> Result<ChunkSlot> {
-        let base_batch_idx = ctx.mmap_node_count + ctx.nodes.len();
+        let base_batch_idx = ctx.nodes.len();
         if idx >= base_batch_idx {
             let prepared_offset = idx - base_batch_idx;
             if let Some(prepared) = ctx.prior_prepared.get(prepared_offset) {
                 return Ok(prepared.doc_id);
             }
         }
-        if let Some(mmap) = ctx.mmap {
-            if idx < ctx.mmap_node_count {
-                let record = mmap.get_node_record(idx)?;
-                return crate::types::slot_from_raw(record.doc_id).ok_or_else(|| {
-                    VectorError::Io(format!(
-                        "doc_id {} außerhalb des ChunkSlot-Raums",
-                        record.doc_id
-                    ))
-                });
-            }
-        }
-        let ram_idx = idx.saturating_sub(ctx.mmap_node_count);
-        if let Some(node) = ctx.nodes.get(ram_idx) {
+        if let Some(node) = ctx.nodes.get(idx) {
             return Ok(node.doc_id);
         }
         Err(VectorError::Index(format!(
@@ -217,7 +165,7 @@ impl HnswIndexCore {
             return Ok(Cow::Borrowed(pending_vector));
         }
 
-        let base_batch_idx = ctx.mmap_node_count + ctx.nodes.len();
+        let base_batch_idx = ctx.nodes.len();
 
         if idx >= base_batch_idx {
             let prepared_offset = idx - base_batch_idx;
@@ -226,36 +174,8 @@ impl HnswIndexCore {
             }
         }
 
-        if let Some(mmap) = ctx.mmap {
-            if idx < ctx.mmap_node_count {
-                let record = mmap.get_node_record(idx)?;
-                let bytes = mmap.get_vector(&record)?;
-                return if mmap.header().is_quantized() {
-                    Ok(Cow::Owned(VectorData::U8(bytes.to_vec())))
-                } else {
-                    let expected_bytes = self
-                        .cold
-                        .config
-                        .dimension
-                        .checked_mul(4)
-                        .ok_or_else(|| VectorError::Index("Dimension overflow".into()))?;
-                    let slice = bytes
-                        .get(..expected_bytes)
-                        .ok_or_else(|| VectorError::Index("Corrupt f32 in mmap vector".into()))?;
-                    let mut v = Vec::with_capacity(self.cold.config.dimension);
-                    for chunk in slice.chunks_exact(4) {
-                        let arr: [u8; 4] = chunk
-                            .try_into()
-                            .map_err(|_| VectorError::Index("Corrupt f32 in mmap vector".into()))?;
-                        v.push(f32::from_le_bytes(arr));
-                    }
-                    Ok(Cow::Owned(VectorData::F32(v)))
-                };
-            }
-        }
-
-        idx.checked_sub(ctx.mmap_node_count)
-            .and_then(|local_idx| ctx.nodes.get(local_idx))
+        ctx.nodes
+            .get(idx)
             .map(|n| Cow::Borrowed(&n.vector))
             .ok_or_else(|| {
                 VectorError::Index(format!(
@@ -402,48 +322,26 @@ impl HnswIndexCore {
             if ep_val == Some(idx) || ram_ep_val == Some(idx) {
                 let nodes = self.hot.nodes.read();
                 let deleted = self.cold.deleted_nodes.read();
-                let mmap_guard = self.cold.mmap_index.read();
-                let mmap_node_count = mmap_guard
-                    .as_ref()
-                    .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-                    .unwrap_or(0);
 
                 let mut best_node = None;
                 let mut best_ram_node = None;
                 let mut max_layer = 0;
                 let mut max_ram_layer = 0;
 
-                if let Some(mmap) = mmap_guard.as_ref() {
-                    for i in 0..mmap_node_count {
-                        if i != idx && !deleted.contains(i as u64) {
-                            let record = mmap.get_node_record(i)?;
-                            let rec_layer = record.max_layer as usize;
-                            if rec_layer > max_layer
-                                || (rec_layer == max_layer && best_node.is_none_or(|b| i < b))
-                            {
-                                max_layer = rec_layer;
-                                best_node = Some(i);
-                            }
-                        }
-                    }
-                }
-
                 for (i, node) in nodes.iter().enumerate() {
-                    let global_idx = mmap_node_count + i;
-                    if global_idx != idx && !deleted.contains(global_idx as u64) {
+                    if i != idx && !deleted.contains(i as u64) {
                         if node.max_layer > max_layer
-                            || (node.max_layer == max_layer
-                                && best_node.is_none_or(|b| global_idx < b))
+                            || (node.max_layer == max_layer && best_node.is_none_or(|b| i < b))
                         {
                             max_layer = node.max_layer;
-                            best_node = Some(global_idx);
+                            best_node = Some(i);
                         }
                         if node.max_layer > max_ram_layer
                             || (node.max_layer == max_ram_layer
-                                && best_ram_node.is_none_or(|b| global_idx < b))
+                                && best_ram_node.is_none_or(|b| i < b))
                         {
                             max_ram_layer = node.max_layer;
-                            best_ram_node = Some(global_idx);
+                            best_ram_node = Some(i);
                         }
                     }
                 }
@@ -451,18 +349,7 @@ impl HnswIndexCore {
                 if ep_val == Some(idx) {
                     self.hot.set_entry_point(best_node);
                     if let Some(new_idx) = best_node {
-                        let node_max_layer = if let Some(mmap) = mmap_guard.as_ref() {
-                            if new_idx < mmap_node_count {
-                                mmap.get_node_record(new_idx)?.max_layer as usize
-                            } else {
-                                nodes
-                                    .get(new_idx - mmap_node_count)
-                                    .map(|n| n.max_layer)
-                                    .unwrap_or(0)
-                            }
-                        } else {
-                            nodes.get(new_idx).map(|n| n.max_layer).unwrap_or(0)
-                        };
+                        let node_max_layer = nodes.get(new_idx).map(|n| n.max_layer).unwrap_or(0);
                         self.hot
                             .max_layer
                             .store(node_max_layer as u64, Ordering::SeqCst);
@@ -618,20 +505,11 @@ impl HnswIndexCore {
     fn rebuild_phase1_snapshot_and_build(&self) -> Result<(HnswIndex, u64)> {
         let (all_nodes, config, snapshot_tx) = {
             let nodes = self.hot.nodes.read();
-            let mmap_count = self
-                .cold
-                .mmap_index
-                .read()
-                .as_ref()
-                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
-                .transpose()?
-                .unwrap_or(0);
             let deleted_nodes = self.cold.deleted_nodes.read();
             let snapshot_tx = self.hot.last_tx_id.load(Ordering::SeqCst);
             let mut all = Vec::with_capacity(nodes.len());
             for (i, node) in nodes.iter().enumerate() {
-                let global_idx = mmap_count + i;
-                if node.committed_tx <= snapshot_tx && !deleted_nodes.contains(global_idx as u64) {
+                if node.committed_tx <= snapshot_tx && !deleted_nodes.contains(i as u64) {
                     all.push((node.doc_id, node.vector.clone(), node.committed_tx, false));
                 }
             }
@@ -641,13 +519,6 @@ impl HnswIndexCore {
         let rng = self.cold.rng.clone();
         let clock = self.cold.clock.read().clone();
         let new_index = HnswIndex::try_new_with_rng_and_clock(config, rng, clock)?;
-
-        {
-            let mmap_guard = self.cold.mmap_index.read();
-            if let Some(mmap) = mmap_guard.as_ref() {
-                new_index.load_mmap_from_instance(mmap.clone())?;
-            }
-        }
 
         let quantizer_guard = self.cold.quantizer.read();
         if let Some(old_q) = quantizer_guard.as_ref() {
@@ -676,10 +547,7 @@ impl HnswIndexCore {
                     &training_refs,
                     self.cold.config.dimension,
                 );
-                let bias =
-                    Sq8Bias::calibrate(&training_refs, &new_q, self.cold.config.distance_metric);
                 *new_index.inner.cold.quantizer.write() = Some(new_q);
-                *new_index.inner.cold.sq8_bias.write() = bias;
             } else {
                 *new_index.inner.cold.quantizer.write() = Some(old_q.clone());
             }
@@ -719,20 +587,11 @@ impl HnswIndexCore {
         let delta_inserts: Vec<(ChunkSlot, VectorData, u64)> = {
             let nodes = self.hot.nodes.read();
             let deleted_nodes = self.cold.deleted_nodes.read();
-            let mmap_count = self
-                .cold
-                .mmap_index
-                .read()
-                .as_ref()
-                .and_then(|m| contextra_types::try_narrow::<_, usize>(m.header().node_count()))
-                .unwrap_or(0);
             nodes
                 .iter()
                 .enumerate()
                 .filter_map(|(i, node)| {
-                    let global_idx = mmap_count + i;
-                    if node.committed_tx > snapshot_tx && !deleted_nodes.contains(global_idx as u64)
-                    {
+                    if node.committed_tx > snapshot_tx && !deleted_nodes.contains(i as u64) {
                         Some((node.doc_id, node.vector.clone(), node.committed_tx))
                     } else {
                         None
@@ -805,20 +664,7 @@ impl HnswIndexCore {
                 Ordering::SeqCst,
             );
 
-            let mmap_count = self
-                .cold
-                .mmap_index
-                .read()
-                .as_ref()
-                .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
-                .transpose()?
-                .unwrap_or(0);
             let mut new_deleted = RoaringTreemap::new();
-            for del_idx in deleted_nodes.iter() {
-                if usize::try_from(del_idx).is_ok_and(|d| d < mmap_count) {
-                    new_deleted.insert(del_idx);
-                }
-            }
             for del_idx in new_index.inner.cold.deleted_nodes.read().iter() {
                 new_deleted.insert(del_idx);
             }
@@ -904,9 +750,7 @@ mod tests {
             let query = vec![10.0, 20.0, 30.0, 40.0];
             let nodes_guard = index.inner.hot.nodes.read();
             let search_ctx = SearchContext {
-                mmap: None,
                 nodes: nodes_guard.as_slice(),
-                mmap_node_count: 0,
                 prior_prepared: &[],
                 quantizer: None,
                 arena: &index.inner.hot.arena,

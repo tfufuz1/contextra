@@ -125,13 +125,10 @@ impl HnswIndexCore {
         if deleted.contains(idx as u64) {
             return Ok(None);
         }
-        let slot = match idx.checked_sub(ctx.mmap_node_count) {
-            Some(ram_idx) => match ctx.nodes.get(ram_idx) {
-                Some(node) if node.committed_tx == 0 => return Ok(None),
-                Some(node) => node.doc_id,
-                None => return Ok(None),
-            },
-            None => self.resolve_doc_id(idx, ctx)?,
+        let slot = match ctx.nodes.get(idx) {
+            Some(node) if node.committed_tx == 0 => return Ok(None),
+            Some(node) => node.doc_id,
+            None => return Ok(None),
         };
         Ok(predicate(slot).then_some(slot))
     }
@@ -157,7 +154,7 @@ impl HnswIndexCore {
             ..
         } = scratch;
         let query_q = use_sq8.then_some(query_sq8.as_slice());
-        visited.reset(ctx.mmap_node_count.saturating_add(ctx.nodes.len()));
+        visited.reset(ctx.nodes.len());
         candidates.clear();
         let mut best: Option<Candidate> = None;
 
@@ -244,7 +241,7 @@ impl HnswIndex {
             return Ok(());
         }
         let core = &self.inner;
-        let view = core.read_view()?;
+        let view = core.read_view();
         view.entry_points_into(&mut scratch.ep_buf);
         if scratch.ep_buf.is_empty() {
             return Ok(());

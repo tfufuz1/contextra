@@ -1,9 +1,8 @@
-//! HNSW-Vektorindex mit SQ8-Quantisierung, ACORN-Filtersuche und Snapshot-Persistenz.
+//! HNSW-Vektorindex mit SQ8-Quantisierung und ACORN-Filtersuche.
 //!
-//! Der Graph liegt im RAM. Snapshots schreibt [`persistence::durable`] atomar
-//! (tmp -> fsync -> rename -> fsync(dir)); gelesen werden sie per `pread` mit
-//! budgetiertem S3-FIFO-Block-Cache ([`MmapIndex`], D-174).
-//! Der Crate enthält kein `unsafe`: Datei-I/O-Helfer liegen in `contextra-sys`, SIMD in `contextra-simd`.
+//! Der Index liegt ausschließlich im RAM und schreibt keine Dateien; Persistenz ist Sache des
+//! Store (`IndexCache`, die Codecs liegen in `codec`). SIMD liegt in `contextra-simd`, der
+//! Crate selbst enthält kein `unsafe`.
 
 #![forbid(unsafe_code)]
 // WP-VEC-7: Zero-Panic & Checked Casts
@@ -29,7 +28,7 @@
 pub(crate) mod casting;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "wartet auf den IndexCache-Port (B-152, B-356)")
+    expect(dead_code, reason = "wartet auf den IndexCache-Port (B-152)")
 )]
 pub(crate) mod codec;
 
@@ -40,7 +39,6 @@ pub mod distance;
 pub mod flat;
 pub mod hnsw;
 pub mod index;
-pub mod persistence;
 pub mod publish;
 pub mod quantize;
 #[cfg(feature = "rabitq")]
@@ -68,7 +66,6 @@ pub use index::{
     VectorReader, VectorStats, VectorWriter, DEFAULT_FLAT_BUDGET_BYTES, DEFAULT_FLAT_THRESHOLD,
     DEFAULT_TAIL_LIMIT, DEFAULT_TARGET_RECALL, FLAT_THRESHOLD_BY_BUDGET, RECALL_EF_FLOOR,
 };
-pub use persistence::{HnswHeader, HnswHeaderFields, MmapIndex};
 pub use quantize::ScalarQuantizer;
 /// Von `SearchRequest::allowed` verlangter Bitmap-Typ; Aufrufer brauchen so keine eigene `roaring`-Kante.
 pub use roaring::RoaringBitmap;

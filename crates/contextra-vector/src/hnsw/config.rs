@@ -32,9 +32,6 @@ pub struct HnswConfig {
     pub quantizer_recalibration_sample_size: usize,
     /// Quantizer drift ratio threshold above which an index rebuild is recommended.
     pub quantizer_drift_threshold: f32,
-    /// Byte-Budget des Block-Cache je geladener Indexdatei (`pread`-Lesepfad, D-174);
-    /// `0` schaltet den Cache ab.
-    pub block_cache_bytes: usize,
 }
 
 impl Default for HnswConfig {
@@ -53,7 +50,6 @@ impl Default for HnswConfig {
             quantize: false,
             quantizer_recalibration_sample_size: 10_000,
             quantizer_drift_threshold: 0.10,
-            block_cache_bytes: crate::persistence::DEFAULT_BLOCK_CACHE_BYTES,
         }
     }
 }

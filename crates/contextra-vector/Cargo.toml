@@ -18,7 +18,6 @@ klasse = "A"
 contextra-simd = { workspace = true }
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
-contextra-sys = { workspace = true }
 parking_lot = { workspace = true }
 roaring = { workspace = true }
 tracing = { workspace = true }
@@ -38,6 +37,8 @@ rabitq = []
 adaptive-ef = []
 
 [dev-dependencies]
+# Nur für den Allokationszähler der Tests (`CountingAlloc`).
+contextra-sys = { workspace = true }
 rand = { workspace = true }
 tokio = { workspace = true, features = ["full", "test-util"] }
 criterion = "0.5"

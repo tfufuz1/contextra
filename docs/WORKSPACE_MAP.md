@@ -17,7 +17,7 @@
 | `contextra-sys` | Ring 0 | beta | ja | `crates/contextra-sys` | – | – |
 | `contextra-text` | Ring 0 | beta | ja | `crates/contextra-text` | `contextra-ports` (opt), `contextra-types` | `bm25f`, `domain-vocabs`, `inspect`, `std`, `types-compat` (Default: `std`, `types-compat`, `domain-vocabs`) |
 | `contextra-types` | Ring 0 | beta | ja | `crates/contextra-types` | – | – |
-| `contextra-vector` | Ring 0 | beta | ja | `crates/contextra-vector` | `contextra-ports`, `contextra-simd`, `contextra-sys`, `contextra-types` | `adaptive-ef`, `rabitq` |
+| `contextra-vector` | Ring 0 | beta | ja | `crates/contextra-vector` | `contextra-ports`, `contextra-simd`, `contextra-types` | `adaptive-ef`, `rabitq` |
 | `contextra-store` | Ring 1 | beta | ja | `crates/contextra-store` | `contextra-crypto`, `contextra-ports`, `contextra-sys`, `contextra-types` | `fault-injection`, `memory-only-storage`, `test-hooks` |
 | `contextra-infer-http` | Ring 2 | alpha | nein | `crates/contextra-infer-http` | `contextra-ports`, `contextra-types` (opt) | `client`, `ports-compat` (Default: `client`, `ports-compat`) |
 | `contextra-ingest` | Ring 2 | alpha | ja | `crates/contextra-ingest` | `contextra-types` | `all-formats`, `fmt-docx`, `fmt-email`, `fmt-pdf`, `fmt-text`, `xml`, `zip-container` (Default: `fmt-text`) |

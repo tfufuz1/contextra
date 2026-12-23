@@ -50,7 +50,7 @@ pub(super) fn get_neighbor_conns_in_batch_into(
     core: &HnswIndexCore,
     neighbor_idx: usize,
     layer: usize,
-    (base_batch_idx, mmap_node_count): (usize, usize),
+    base_batch_idx: usize,
     prior_prepared: &[PreparedInsert],
     batch_ctx: &BatchContext,
     out: &mut Vec<u32>,
@@ -67,26 +67,19 @@ pub(super) fn get_neighbor_conns_in_batch_into(
         return;
     }
 
-    if neighbor_idx < mmap_node_count {
-        return;
-    }
-
-    let neighbor_ram_idx = neighbor_idx - mmap_node_count;
-    if let Some(conns) = batch_ctx.backlink_map.get(neighbor_ram_idx, layer) {
+    if let Some(conns) = batch_ctx.backlink_map.get(neighbor_idx, layer) {
         out.extend_from_slice(conns);
         return;
     }
 
     core.hot
         .arena
-        .read_ram_node_connections_into(neighbor_ram_idx, layer, core.cold.config.m, out);
+        .read_ram_node_connections_into(neighbor_idx, layer, core.cold.config.m, out);
 }
 
-/// Helper for hybrid resolution of nodes (RAM vs Mmap, plus in-flight batch prepared inserts).
+/// Helper to resolve nodes, including in-flight batch prepared inserts.
 pub(super) struct SearchContext<'a> {
     pub(super) nodes: &'a [HnswNode],
-    pub(super) mmap: Option<&'a crate::persistence::MmapIndex>,
-    pub(super) mmap_node_count: usize,
     pub(super) prior_prepared: &'a [PreparedInsert],
     pub(super) backlink_map: Option<&'a BacklinkTable>,
     pub(super) quantizer: Option<Cow<'a, crate::quantize::ScalarQuantizer>>,

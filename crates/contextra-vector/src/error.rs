@@ -12,21 +12,8 @@ use thiserror::Error;
 pub enum FormatError {
     #[error("unsupported format version")]
     UnsupportedVersion,
-    #[error("unsupported required flags")]
-    UnsupportedFlags,
-    #[error("doc id width mismatch")]
-    DocIdWidth,
     #[error("bad magic")]
     BadMagic,
-    /// Der Knotenbereich beginnt innerhalb des Headers, den das Versionsfeld verlangt.
-    #[error("header size does not match format version")]
-    HeaderSize,
-    /// Abschnitte überlappen oder liegen in falscher Reihenfolge (`nodes` vor `connections`).
-    #[error("section offsets out of order")]
-    OffsetOrder,
-    /// Ein Abschnitt reicht über das Dateiende (bzw. den Trailer) hinaus.
-    #[error("section exceeds file bounds")]
-    SectionBounds,
 }
 
 /// Art einer nachgewiesenen Persistenzkorruption.
@@ -47,14 +34,10 @@ pub enum CorruptKind {
 pub enum Section {
     #[error("header")]
     Header,
-    #[error("nodes")]
-    Nodes,
     #[error("vectors")]
     Vectors,
     #[error("connections")]
     Connections,
-    #[error("calibration")]
-    Calibration,
     #[error("trailer")]
     Trailer,
 }
@@ -74,10 +57,6 @@ pub enum VectorError {
         offset: u64,
         kind: CorruptKind,
     },
-
-    /// Ein synchrones Schreibziel wurde poisoned und muss neu geladen werden.
-    #[error("durability poisoned")]
-    DurabilityPoisoned,
 
     /// Die In-Memory-Indexstruktur benötigt Repair.
     #[error("index needs repair")]
@@ -139,10 +118,6 @@ pub enum VectorError {
     #[error("unsupported capability: {0}")]
     Unsupported(String),
 
-    /// Verzeichnis-Synchronisation auf dieser Plattform/diesem Dateisystem nicht verfügbar (D-10).
-    #[error("directory sync unavailable: {0}")]
-    DirSyncUnavailable(String),
-
     /// Ein Hintergrundjob wurde über sein `cancel`-Flag abgebrochen; der alte Stand bleibt aktiv.
     #[error("cancelled")]
     Cancelled,
@@ -170,18 +145,5 @@ pub type Result<T> = std::result::Result<T, VectorError>;
 impl From<std::io::Error> for VectorError {
     fn from(err: std::io::Error) -> Self {
         Self::Io(err.to_string())
-    }
-}
-
-impl From<contextra_sys::durable::DurableError> for VectorError {
-    fn from(e: contextra_sys::durable::DurableError) -> Self {
-        use contextra_sys::durable::DurableStep;
-        if matches!(e.step, DurableStep::DirOpen | DurableStep::DirSync)
-            && (cfg!(windows) || e.source.kind() == std::io::ErrorKind::Unsupported)
-        {
-            Self::DirSyncUnavailable(e.to_string())
-        } else {
-            Self::Io(e.to_string())
-        }
     }
 }

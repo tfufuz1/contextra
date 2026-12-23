@@ -7,19 +7,6 @@
 /// Dichter Chunk-Slot-Bezeichner innerhalb einer Collection-Generation (SPEC §6.9).
 pub use contextra_types::ChunkSlot;
 
-/// Rohwert eines `doc_id`-Felds (u64, Plattenformat) als `ChunkSlot`.
-/// `None`, wenn der Wert den dichten 32-Bit-Slotraum verlässt.
-pub(crate) fn slot_from_raw(raw: u64) -> Option<ChunkSlot> {
-    if raw > u64::from(u32::MAX) {
-        return None;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "oben auf u32::MAX begrenzt"
-    )]
-    Some(ChunkSlot(raw as u32))
-}
-
 /// Kanonische Distanzmetrik (`D-178`, B-12).
 pub use contextra_types::DistanceMetric;
 

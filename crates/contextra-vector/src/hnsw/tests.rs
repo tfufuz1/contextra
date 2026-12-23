@@ -457,47 +457,6 @@ fn test_rebuild_cannot_renumber_nodes_during_search() {
     assert_eq!(index.inner.hot.nodes.read().len(), 16, "rebuild did swap");
 }
 
-/// N9-VECTOR-3: with a loaded mmap tier, the filtered search must map candidate
-/// indices `>= mmap_node_count` to RAM nodes and resolve mmap candidates from the file.
-#[test]
-fn test_filtered_search_resolves_mmap_and_ram_candidates() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("n9v3.hnsw");
-    let saved = HnswIndex::try_new(test_config(4)).expect("index");
-    for i in 0..20u64 {
-        saved
-            .insert_sync(ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
-            .expect("insert");
-    }
-    saved.save(&path).expect("save");
-
-    let index = HnswIndex::try_new(test_config(4)).expect("index");
-    index.load_mmap(&path).expect("load mmap");
-    for i in 100..103u64 {
-        index
-            .insert_sync(ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
-            .expect("insert ram");
-    }
-
-    let only_mmap_doc = |d: ChunkSlot| d == ChunkSlot(5u32);
-    let hits = index
-        .search_filtered_internal(&[5.0, 1.0, 0.0, 0.0], 3, Some(&only_mmap_doc), None)
-        .expect("filtered search over mmap doc");
-    assert_eq!(
-        hits.iter().map(|h| h.doc_id).collect::<Vec<_>>(),
-        vec![ChunkSlot(5u32)]
-    );
-
-    let only_ram_doc = |d: ChunkSlot| d == ChunkSlot(101u32);
-    let hits = index
-        .search_filtered_internal(&[101.0, 1.0, 0.0, 0.0], 3, Some(&only_ram_doc), None)
-        .expect("filtered search over ram doc");
-    assert_eq!(
-        hits.iter().map(|h| h.doc_id).collect::<Vec<_>>(),
-        vec![ChunkSlot(101u32)]
-    );
-}
-
 // ── V-04: no read lock may be acquired twice by one search ────────────────────
 // parking_lot blocks new readers while a writer is queued, so a recursive read
 // deadlocks as soon as a writer arrives between the two acquisitions.
@@ -517,18 +476,14 @@ fn queue_writer<T: 'static + Send + Sync>(
     writer
 }
 
-fn lock_test_index(dir: &std::path::Path) -> Arc<HnswIndex> {
-    let path = dir.join("v04.hnsw");
-    let saved = HnswIndex::try_new(test_config(4)).expect("index");
+fn lock_test_index() -> Arc<HnswIndex> {
+    let index = HnswIndex::try_new(test_config(4)).expect("index");
     for i in 0..32u64 {
-        saved
+        index
             .insert_sync(ChunkSlot(i as u32), &[i as f32, 1.0, 0.0, 0.0])
             .expect("insert");
     }
-    saved.save(&path).expect("save");
-    let index = Arc::new(HnswIndex::try_new(test_config(4)).expect("index"));
-    index.load_mmap(&path).expect("load mmap");
-    index
+    Arc::new(index)
 }
 
 /// Fails instead of hanging when the search deadlocks.
@@ -544,26 +499,8 @@ fn within_deadline(name: &str, search: impl FnOnce() + Send + 'static) {
 }
 
 #[test]
-fn test_search_does_not_relock_mmap_while_writer_waits() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let index = lock_test_index(dir.path());
-    within_deadline("search", move || {
-        let probe = Arc::clone(&index);
-        let (tx, rx) = std::sync::mpsc::channel();
-        *index.inner.hot.before_traversal_hook.lock() = Some(Box::new(move || {
-            tx.send(queue_writer(&probe, |i| &i.inner.cold.mmap_index))
-                .expect("send");
-        }));
-        let hits = (index.search_for_test(&[3.0, 1.0, 0.0, 0.0], 3)).expect("search");
-        assert_eq!(hits.len(), 3);
-        rx.recv().expect("hook ran").join().expect("writer");
-    });
-}
-
-#[test]
 fn test_adaptive_search_does_not_relock_nodes_while_writer_waits() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let index = lock_test_index(dir.path());
+    let index = lock_test_index();
     within_deadline("search_adaptive_with_stats", move || {
         let probe = Arc::clone(&index);
         let writer = Mutex::new(None);
@@ -590,8 +527,7 @@ fn test_adaptive_search_does_not_relock_nodes_while_writer_waits() {
 #[test]
 fn test_acorn_search_does_not_relock_while_writer_waits() {
     use crate::acorn::FilteredIndex;
-    let dir = tempfile::tempdir().expect("tempdir");
-    let index = lock_test_index(dir.path());
+    let index = lock_test_index();
     within_deadline("search_knn_acorn", move || {
         // The descent over upper layers only exists with `max_layer > 0`.
         assert!(
@@ -618,8 +554,7 @@ fn test_acorn_search_does_not_relock_while_writer_waits() {
 
 #[test]
 fn test_insert_traversal_does_not_relock_while_writer_waits() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let index = lock_test_index(dir.path());
+    let index = lock_test_index();
     within_deadline("compute_insert", move || {
         let probe = Arc::clone(&index);
         let (tx, rx) = std::sync::mpsc::channel();

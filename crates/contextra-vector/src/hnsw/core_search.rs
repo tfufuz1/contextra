@@ -53,7 +53,7 @@ impl HnswIndexCore {
         batch: LayerSearchBatch<'_>,
         scratch: &mut TraverseScratch,
     ) -> Result<Vec<Candidate>> {
-        let view = self.read_view()?;
+        let view = self.read_view();
         let mut ctx = view.ctx();
         ctx.prior_prepared = batch.prior_prepared;
         ctx.backlink_map = batch.backlink_map;
@@ -99,10 +99,7 @@ impl HnswIndexCore {
             f32: query,
             sq8: query_quantized,
         } = query;
-        let node_cap = ctx
-            .mmap_node_count
-            .saturating_add(ctx.nodes.len())
-            .saturating_add(ctx.prior_prepared.len());
+        let node_cap = ctx.nodes.len().saturating_add(ctx.prior_prepared.len());
         scratch.visited.reset(node_cap);
         scratch.candidates.clear();
         scratch.results.clear();
@@ -236,13 +233,12 @@ impl HnswIndex {
         let _layout = self.inner.hot.layout_lock.read();
         // Locks `nodes` and `deleted_nodes` itself, so it runs before the view.
         let score = self.inner.connectivity_score();
-        let view = self.inner.read_view()?;
+        let view = self.inner.read_view();
         let ctx = view.ctx();
         let query_quantized = view.quantizer().map(|q| q.quantize(query)).transpose()?;
         let mut ep = view.entry_points();
         let nodes = view.nodes();
         let deleted = view.deleted();
-        let mmap_node_count = view.mmap_node_count();
 
         let mut filter_eps = Vec::new();
         if let Some(f) = filter {
@@ -342,12 +338,11 @@ impl HnswIndex {
                 if deleted.contains(c.index as u64) {
                     continue;
                 }
-                if c.index >= mmap_node_count {
-                    if let Some(node) = nodes.get(c.index - mmap_node_count) {
-                        if node.committed_tx == 0 {
-                            continue;
-                        }
-                    }
+                if nodes
+                    .get(c.index)
+                    .is_some_and(|node| node.committed_tx == 0)
+                {
+                    continue;
                 }
                 let doc_id = self.inner.resolve_doc_id(c.index, &ctx)?;
 
@@ -430,16 +425,7 @@ impl HnswIndex {
         crate::distance::validate_for_metric(self.inner.cold.config.distance_metric, embedding)?;
         let prepared = self.inner.compute_insert(id, embedding)?;
         let _guard = self.inner.hot.write_mutex.lock();
-        let mmap_node_count = self
-            .inner
-            .cold
-            .mmap_index
-            .read()
-            .as_ref()
-            .map(|m| crate::casting::u64_to_usize(m.header().node_count()))
-            .transpose()?
-            .unwrap_or(0);
-        let expected_idx = mmap_node_count.saturating_add(self.inner.hot.nodes.read().len());
+        let expected_idx = self.inner.hot.nodes.read().len();
         if prepared.new_idx == expected_idx {
             self.inner.apply_insert(prepared, 1)
         } else {
@@ -761,7 +747,7 @@ impl HnswIndex {
         let _layout = self.inner.hot.layout_lock.read();
         // Locks `nodes` and `deleted_nodes` itself, so it runs before the view.
         let score = self.inner.connectivity_score();
-        let view = self.inner.read_view()?;
+        let view = self.inner.read_view();
         let ctx = view.ctx();
         let query_quantized = view.quantizer().map(|q| q.quantize(query)).transpose()?;
         let mut ep = view.entry_points();
@@ -868,26 +854,17 @@ impl HnswIndex {
 
         let mut results = Vec::with_capacity(k);
 
-        // Candidate indices are global: `[0, mmap_node_count)` lives in the mmap
-        // tier, everything above is `nodes[index - mmap_node_count]` (N9-VECTOR-3).
         let nodes = view.nodes();
         let deleted = view.deleted();
-        let mmap_node_count = view.mmap_node_count();
 
         for c in candidates.iter() {
-            let ram_node = match c.index.checked_sub(mmap_node_count) {
-                Some(ram_idx) => Some(nodes.get(ram_idx).ok_or_else(|| {
-                    VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
-                })?),
-                None => None,
-            };
-            if ram_node.is_some_and(|node| node.committed_tx == 0) {
+            let node = nodes.get(c.index).ok_or_else(|| {
+                VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
+            })?;
+            if node.committed_tx == 0 {
                 continue;
             }
-            let doc_id = match ram_node {
-                Some(node) => node.doc_id,
-                None => self.inner.resolve_doc_id(c.index, &ctx)?,
-            };
+            let doc_id = node.doc_id;
 
             if deleted.contains(c.index as u64) {
                 continue;
@@ -900,15 +877,14 @@ impl HnswIndex {
             }
 
             let final_dist = if self.inner.cold.config.quantize {
-                match ram_node.map(|node| &node.vector) {
-                    Some(super::types::VectorData::U8(v)) => {
+                match &node.vector {
+                    super::types::VectorData::U8(v) => {
                         let q = ctx.quantizer.as_deref().ok_or_else(|| {
                             crate::error::VectorError::Index("Quantizer not trained".into())
                         })?;
                         q.asymmetric_dist(query, v, self.inner.cold.config.distance_metric)?
                     }
-                    Some(_) => c.distance,
-                    None => self.inner.resolve_dist(c.index, query, None, &ctx)?,
+                    super::types::VectorData::F32(_) => c.distance,
                 }
             } else {
                 c.distance

@@ -2,7 +2,7 @@
 // ZWECK: HNSW Vector Index mit Layer Descent und Soft-Deletes (synchroner Ring-0-Kern).
 // INVARIANTEN: Lock-Hierarchie: write_mutex (exklusive Mutation/Rebuild) -> entry_point -> nodes / doc_to_node / deleted_nodes (HotState/ColdState).
 // NICHT-OFFENSICHTLICH: Multi-threaded Reads sperren nie write_mutex; background rebuild tauscht Core atomar via Swap.
-// HOTSPOTS: mod.rs (HnswIndex::insert, search, delete, rebuild, save)
+// HOTSPOTS: mod.rs (HnswIndex::insert, search, delete, rebuild)
 
 //! HNSW (Hierarchical Navigable Small World) vector index module.
 //!
@@ -19,7 +19,6 @@
 pub mod adaptive_ef;
 pub(crate) mod arena;
 pub(crate) mod clock;
-pub mod sq8_bias;
 
 mod acorn_filtered;
 pub(crate) use acorn_filtered::HnswScratch;
@@ -38,7 +37,6 @@ mod view;
 mod tests;
 
 pub use config::HnswConfig;
-pub use sq8_bias::Sq8Bias;
 #[cfg(test)]
 pub(crate) use types::RebuildStatus;
 pub use types::{HnswIndex, HNSW_REBUILD_DELETION_RATIO};

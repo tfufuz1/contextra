@@ -33,12 +33,6 @@ pub(crate) fn to_u8(val: usize) -> Result<u8> {
         .map_err(|_| VectorError::InvalidInput("value exceeds u8 capacity limit".into()))
 }
 
-/// Converts `usize` to `u64`. Infallible on 32-bit and 64-bit platforms.
-#[inline]
-pub(crate) fn to_u64(val: usize) -> u64 {
-    val as u64
-}
-
 /// Converts `f32` to `usize` defensively with bounds validation.
 #[inline]
 pub(crate) fn f32_to_usize(val: f32) -> Result<usize> {

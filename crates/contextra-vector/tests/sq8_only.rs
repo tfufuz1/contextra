@@ -197,8 +197,6 @@ fn sq8_only_writer_keeps_every_vector_or_says_no() {
     assert!(w.plan_build().is_none() && w.build_job(COUNT).is_none());
     assert!(w.raw_vector(ChunkSlot(0)).is_none());
     assert!(w.freeze(&RoaringBitmap::new()).present.is_empty());
-    let dir = tempfile::tempdir().unwrap();
-    assert!(w.flush_segment(dir.path(), 1).is_err());
 
     // Überschreiben zählt nicht doppelt.
     assert_eq!(

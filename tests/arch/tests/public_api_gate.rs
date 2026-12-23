@@ -15,12 +15,12 @@ use std::path::{Path, PathBuf};
 use contextra_arch_tests::public_api_ast::{analyze, Report};
 
 // Schranken = gezählter Stand (2026-12-22, während DR2-05 läuft), ohne Spielraum. Senken ist
-// immer richtig, Anheben braucht eine Begründung. Ziel der SPEC-IMPL-DR2 §6.4: <= 112, nach
-// `B-356` <= 96; noch offen, die Rückstufung liegt in `contextra-vector/src`.
-// Opt-in: 6 `rabitq`, 2 `adaptive-ef`. Hidden: `flush_segment`/`open_segment` (2 Typen).
-const STANDARD_BUDGET: usize = 114;
+// immer richtig, Anheben braucht eine Begründung. Ziel der SPEC-IMPL-DR2 §6.4 (nach `B-356`
+// <= 96) ist erreicht.
+// Opt-in: 6 `rabitq`, 2 `adaptive-ef`.
+const STANDARD_BUDGET: usize = 87;
 const OPT_IN_BUDGET: usize = 8;
-const HIDDEN_BUDGET: usize = 4;
+const HIDDEN_BUDGET: usize = 0;
 
 /// Re-Exporte fremder Crates; ihre Funktionen zählt das Gate nicht, deshalb ist die
 /// Liste festgeschrieben.
@@ -30,7 +30,6 @@ const EXTERNAL: &[&str] = &[
     "contextra_ports::NoopMetricsSink",
     "contextra_ports::Rng",
     "contextra_ports::SeededRng",
-    "contextra_sys::durable",
     "contextra_types::ChunkSlot",
     "contextra_types::DEADLINE_CHECK_STRIDE",
     "contextra_types::DistanceMetric",
@@ -303,4 +302,12 @@ fn harmlose_makros_brechen_nicht() {
     let report = lib("macro_rules! m { ($t:ty) => { impl Clone for $t {} } }\n\
          pub struct S; m!(S); thread_local!(static X: u8 = 0); pub fn f() {}");
     assert_eq!(names(&report.standard), ["f"]);
+}
+
+/// `B-356`: Der Index schreibt keine Dateien. `contextra-sys` ist nur noch Dev-Dependency
+/// (Allokationszähler); die Ausnahme in `ALLOWLIST` darf keine Produktionskante verdecken.
+#[test]
+fn vector_hat_keine_produktionskante_zu_sys() {
+    let manifest = std::fs::read_to_string(vector_dir().join("Cargo.toml")).expect("Cargo.toml");
+    assert!(!extern_crates(&manifest).contains("contextra_sys"));
 }

@@ -18,26 +18,18 @@ mod durable_gate;
 mod finite_validation_edge_cases;
 #[path = "golden_distance_oracle.rs"]
 mod golden_distance_oracle;
-#[path = "mmap_malformed_data_test.rs"]
-mod mmap_malformed_data_test;
-#[path = "mmap_open_mode_test.rs"]
-mod mmap_open_mode_test;
 #[path = "support/naive_reference.rs"]
 mod naive_reference;
 #[path = "nan_validation_test.rs"]
 mod nan_validation_test;
 #[path = "overflow_guard.rs"]
 mod overflow_guard;
-#[path = "pread_path_test.rs"]
-mod pread_path_test;
 #[path = "proptest_distance_quantize.rs"]
 mod proptest_distance_quantize;
 #[path = "registration_gate.rs"]
 mod registration_gate;
 #[path = "simd_numerical_audit.rs"]
 mod simd_numerical_audit;
-#[path = "sq8_bias_calibration.rs"]
-mod sq8_bias_calibration;
 #[path = "sq8_error_bound_proptest.rs"]
 mod sq8_error_bound_proptest;
 #[path = "sq8_only.rs"]

@@ -13,7 +13,7 @@ Der Baustein kann isoliert in beliebigen Rust-Systemen als eigenständige Vektor
 
 ## Baukasten-Profil (Klasse A)
 - **Ring:** Ring 0 (autarkes Triebwerk)
-- **Status:** 🟡 Autarkie in Arbeit: `contextra-types`/`-sys` werden im Kern noch ungegatet genutzt (siehe Implementierungsspezifikation WP-1); `cargo check --no-default-features --features std` ist noch nicht grün.
+- **Status:** 🟡 Autarkie in Arbeit: `contextra-types` wird im Kern noch ungegatet genutzt (siehe Implementierungsspezifikation WP-1); `cargo check --no-default-features --features std` ist noch nicht grün.
 - **Sicherheits-Invariante:** `#![forbid(unsafe_code)]`
 - **Zero-Panic-Doktrin:** Kein `unwrap()`, `expect()`, `panic!` im Produktionscode.
 - **Abhängigkeiten (Produktion):** Reine Standard- und Third-Party-Bibliotheken (`ahash`, `parking_lot`, `thiserror`, `blake3`, `zeroize`, `roaring`).
@@ -21,18 +21,13 @@ Der Baustein kann isoliert in beliebigen Rust-Systemen als eigenständige Vektor
 ## Features
 
 - `default = []`
-- `mmap` (Opt-in): Snapshot-Zugriff per Memory-Mapping über `contextra-sys`. Entfällt mit dem neuen Store-Kern (`B-356`, `D-207`).
 - `rabitq` (Opt-in, 1.2): RaBitQ-Quantisierer, noch ohne Messung.
 
-## Lesepfad und Speichergrenzen (`D-174`)
+## Speicher und Persistenz
 
-Ohne `mmap` liest `MmapIndex` die HNSW-Datei per `pread` über einen Block-Cache (4-KiB-Blöcke,
-S3-FIFO). Das Byte-Budget je geladener Datei steht in `HnswConfig::block_cache_bytes`
-(Standard 64 MiB, `0` schaltet den Cache ab); jeder Block wird mit 128 Byte Verwaltung angerechnet.
-`MmapIndex::cache_stats()` meldet Belegung, Treffer und Verdrängungen. Lesefehler werden
-weitergereicht und nicht gecacht.
+Der Index liegt im RAM und schreibt keine Dateien.
 
-**Soll (`D-207`, `B-350`, `B-356`):** Im RAM liegen nur SQ8-Codes und Graphtopologie. `f32` steht genau einmal auf der Platte, im Log-Record des Stores. Dateien schreibt nur noch der Store.
+**Soll (`D-207`, `B-350`):** Im RAM liegen nur SQ8-Codes und Graphtopologie. `f32` steht genau einmal auf der Platte, im Log-Record des Stores. Dateien schreibt nur der Store.
 
 ## Flat-Schwelle
 

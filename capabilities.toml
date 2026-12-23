@@ -213,7 +213,7 @@ capabilities = ['hnsw-index', 'scalar-quantization', 'acorn-filtering']
 path = "crates/contextra-vector"
 # Hinweis: contextra-vector (inkl. distance.rs) ist KEINE Unsafe-Insel (0% unsafe, Delegierung an contextra-simd)
 unsafe_island = false
-may_depend_on = ['contextra-ports', 'contextra-simd', 'contextra-sys', 'contextra-types']
+may_depend_on = ['contextra-ports', 'contextra-simd', 'contextra-types']
 ci_class = 'pr'
 spec = ['A2', 'A3', 'A4', '0', '4', '16', '17', '18', '20', '21', 'D']
 test = "cargo test -p contextra-vector --locked"

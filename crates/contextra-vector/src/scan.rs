@@ -3,9 +3,6 @@
 //! Prüft Dateien, Byte-Puffer und aktive [`VectorWriter`] auf verbleibende Marker-Vektoren
 //! inklusive Positivkontrolle.
 
-use std::path::Path;
-
-use crate::error::{Result, VectorError};
 use crate::index::VectorWriter;
 use crate::types::ChunkSlot;
 
@@ -64,15 +61,6 @@ impl VectorScanner {
             bytes_scanned: bytes.len(),
             hits,
         }
-    }
-
-    /// Liest `path` vollständig und durchsucht die Datei.
-    pub fn scan_file(path: &Path, markers: &[&[f32]]) -> Result<ScanReport> {
-        let data = zeroize::Zeroizing::new(
-            std::fs::read(path)
-                .map_err(|e| VectorError::Io(format!("VectorScanner read failed: {e}")))?,
-        );
-        Ok(Self::scan_bytes(&data, markers))
     }
 
     /// Durchsucht alle gespeicherten Rohvektoren eines [`VectorWriter`] vollständig.
