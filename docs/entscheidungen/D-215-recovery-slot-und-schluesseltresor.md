@@ -69,6 +69,10 @@ Ja, sie steht in `capabilities.toml`; `B-300` trägt die Cargo-Abhängigkeit ein
 - Die Obergrenze gilt je Prozess (512 KiB, ganze Seiten). Deshalb wenige große Regionen statt einer je Schlüssel. `CapExceeded` ist ein Fehler, kein Rückfall auf den Heap.
 - Politik: `Regulated` `RequireLocked`, sonst `DegradeIfDenied` mit Ausweis des Zustands.
 
+### Eintragsflags in `keys/subjects*.kdb`
+
+Nur `0x01 = ACTIVE` ist vergeben und immer gesetzt. Alle übrigen Bits sind reserviert und müssen 0 sein, sonst `IntegrityViolation`. Das im Bauplan vorgesehene `0x02 = HOLD_PROTECTED` entfällt: Keine Stelle legte seine Bedeutung fest oder wertete es aus, und `kind = 4` kennzeichnet einen `Hold`-DEK bereits. Ein späterer Leser bekommt das Bit mit einer neuen Entscheidung.
+
 ## Grenzen der Zusage
 
 - Abgeleitete Teilschlüssel und AES-Rundenschlüssel (`RecordCipher`, `KeyManager`) liegen außerhalb des Tresors; sie werden beim Freigeben genullt, aber nicht gesperrt.

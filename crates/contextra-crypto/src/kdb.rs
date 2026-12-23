@@ -41,7 +41,6 @@ pub(crate) const KIND_HOLD: u8 = 4;
 pub(crate) const KIND_SIGNING_SEED: u8 = 5;
 pub(crate) const KIND_LEAF_KEK: u8 = 6;
 const ENTRY_ACTIVE: u8 = 0x01;
-const ENTRY_HOLD_PROTECTED: u8 = 0x02;
 /// Für den Signatur-Seed reserviert, nie ein DEK (`D-216`).
 pub(crate) const SEED_DEK_ID: u32 = u32::MAX;
 
@@ -76,7 +75,8 @@ fn parse_entry(raw: &[u8]) -> Result<Entry<'_>> {
         .and_then(|r| r.first_chunk::<32>())
         .ok_or(CryptoError::IntegrityViolation)?;
     let [kind, flags, r0, r1] = take::<4>(raw, 0)?;
-    if flags & ENTRY_ACTIVE == 0 || flags & !(ENTRY_ACTIVE | ENTRY_HOLD_PROTECTED) != 0 {
+    // Alle übrigen Bits sind reserviert.
+    if flags != ENTRY_ACTIVE {
         return Err(CryptoError::IntegrityViolation);
     }
     if r0 != 0 || r1 != 0 {
@@ -92,12 +92,7 @@ fn parse_entry(raw: &[u8]) -> Result<Entry<'_>> {
 }
 
 fn write_entry(raw: &mut [u8], entry: &Entry<'_>) -> Result<()> {
-    let flags = if entry.kind == KIND_HOLD {
-        ENTRY_ACTIVE | ENTRY_HOLD_PROTECTED
-    } else {
-        ENTRY_ACTIVE
-    };
-    put(raw, 0, &[entry.kind, flags, 0, 0])?;
+    put(raw, 0, &[entry.kind, ENTRY_ACTIVE, 0, 0])?;
     put(raw, 4, &entry.dek_id.to_le_bytes())?;
     put(raw, 8, &entry.id_hash)?;
     put(raw, 24, entry.key)?;
@@ -545,4 +540,29 @@ pub(crate) fn open_slot(
         return Err(CryptoError::IntegrityViolation);
     }
     Ok(table)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserviertes_flag_bit_eines_eintrags_wird_abgelehnt() {
+        let mut raw = [0u8; ENTRY_LEN];
+        let entry = Entry {
+            kind: KIND_HOLD,
+            dek_id: 7,
+            id_hash: [1; 16],
+            key: &[2; 32],
+            created_epoch: 1,
+        };
+        write_entry(&mut raw, &entry).unwrap();
+        assert_eq!(raw[1], ENTRY_ACTIVE);
+        assert!(parse_entry(&raw).is_ok());
+        for bit in 1..8 {
+            let mut bad = raw;
+            bad[1] |= 1 << bit;
+            assert!(parse_entry(&bad).is_err(), "Bit {bit}");
+        }
+    }
 }
