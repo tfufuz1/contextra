@@ -885,7 +885,7 @@ fn item_end(code: &[u8], mut pos: usize) -> usize {
     code.len()
 }
 
-/// Prüft `D-94` Teil 1 (`CommitSeq::from_wire` nur in WAL-/Manifest-Dekodierern und `vis_table.rs`)
+/// Prüft `D-94` Teil 1 (`CommitSeq::from_wire` nur in WAL-/Manifest-/Katalog-Dekodierern und `vis_table.rs`)
 /// und Teil 2 (kein `u64::MAX` in Produktionsdateien mit `CommitSeq`, `QueryScope` oder `TxId`,
 /// außer genau einmal `const NEVER` in `vis_table.rs`).
 pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<String>) {
@@ -916,7 +916,9 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
                 || rel.contains("/wal/")
                 || rel.contains("/manifest/")
                 || rel.ends_with("/wal.rs")
-                || rel.ends_with("/manifest.rs");
+                || rel.ends_with("/manifest.rs")
+                // Dekodierer der Katalogzeilen in der SSTable (`B-585`, SPEC-IMPL-DR1 §2.3).
+                || rel == "crates/contextra-store/src/lsm/catalog_kv.rs";
 
             // Teil 1: CommitSeq::from_wire Allowlist
             if !is_wire_decoder {
@@ -925,7 +927,7 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
                         || line.contains("from_wire(") && line.contains("CommitSeq")
                     {
                         part1_violations.push(format!(
-                            "{rel}:{}: CommitSeq::from_wire außerhalb WAL/Manifest/vis_table.rs",
+                            "{rel}:{}: CommitSeq::from_wire außerhalb WAL/Manifest/Katalog/vis_table.rs",
                             idx + 1
                         ));
                     }
@@ -1119,6 +1121,12 @@ pub struct SyncAusnahme {
 
 /// Offene Ausnahmen, Stand 2026-12-09.
 pub const SYNC_AUSNAHMEN: &[SyncAusnahme] = &[
+    SyncAusnahme {
+        pfad: "benchmarks/contextra-bench/src/block_io_anteile.rs",
+        max: 2,
+        grund: "Zählendes Vfs reicht Sync-Aufrufe an den Port VfsFile weiter (B-584)",
+        seit: "2026-12-23",
+    },
     SyncAusnahme {
         pfad: "crates/contextra-crypto/src/subject_keys.rs",
         max: 1,
