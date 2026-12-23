@@ -14,9 +14,13 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
-# Privates Repository: begrenztes Minutenkontingent (macOS zählt zehnfach, Windows doppelt).
-# Ein neuer Push ersetzt den laufenden Lauf; macOS und Windows laufen nur bei manuellem Start
-# (`gh workflow run ci.yml`), Pflicht vor jeder Freigabe (B-33).
+# Windows startet Schritte sonst in PowerShell; dort zählt bei mehreren Kommandos nur der
+# Rückgabewert des letzten, ein Fehler davor bliebe grün.
+defaults:
+  run:
+    shell: bash
+
+# Ein neuer Push ersetzt den laufenden Lauf, ein manueller Start läuft immer zu Ende.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
@@ -42,31 +46,33 @@ jobs:
       - name: Gate Git-Hygiene
         run: tools/checks/check_git_hygiene.sh --self-test && tools/checks/check_git_hygiene.sh
 
-  # SPEC §10.1 / D-57: clippy und test laufen auf allen Tier-1-Plattformen.
-  # macOS und Windows sind zunaechst nicht blockierend (continue-on-error),
-  # weil sie bisher nie gebaut wurden. Der Auftraggeber schaltet sie scharf,
-  # indem er den Ausdruck unten entfernt (siehe Bericht zu F4-04).
+  # SPEC §10.1 / D-195: clippy und test laufen bei jedem Push und PR auf Linux, macOS und
+  # Windows. macOS und Windows (Tier 2) blockieren nicht, solange sie noch nie grün waren;
+  # scharf geschaltet wird durch Entfernen von `continue-on-error` (B-33).
   clippy:
     name: Clippy Workspace (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Run clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
       # Code hinter Features sieht der Workspace-Lauf nicht (`simd-avx512`: eigener Job).
       - name: Run clippy (Zero-Panic- und Lock-Gate, SPEC R-1/R-5)
+        if: ${{ !cancelled() }}
         run: >
-          cargo clippy --workspace --lib --bins --locked --
+          cargo clippy --workspace --lib --bins --locked --keep-going --
           -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic
           -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented
           -F clippy::unreachable -F clippy::await_holding_lock -F clippy::await_holding_refcell_ref
           -F clippy::string_slice
       - name: Run clippy (store fault-injection, ingest all formats)
+        if: ${{ !cancelled() }}
         run: |
           cargo clippy -p contextra-store --all-targets --features fault-injection --locked -- -D warnings
           cargo clippy -p contextra-ingest --all-targets --all-features --locked -- -D warnings
@@ -75,22 +81,25 @@ jobs:
     name: Workspace Tests & Architecture (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Run workspace tests (incl. tests/arch)
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       # Das fault-Ziel hat required-features und läuft im Workspace-Lauf nicht mit.
       - name: Run store fault-injection tests
-        run: cargo test -p contextra-store --features fault-injection --locked
+        if: ${{ !cancelled() }}
+        run: cargo test -p contextra-store --features fault-injection --locked --no-fail-fast
       - name: Run ingest tests with all formats
+        if: ${{ !cancelled() }}
         run: cargo test -p contextra-ingest --all-features --locked
       # Loom ist laut SPEC §10.1 ein Nightly-Check; nur unter Linux.
       - name: Run engine Loom models (cutover, vis table)
-        if: matrix.os == 'ubuntu-latest'
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
         env:
           RUSTFLAGS: --cfg contextra_engine_loom
         run: cargo test -p contextra-engine --locked --release --test loom_cutover_snapshot --test loom_vis_table
@@ -98,10 +107,11 @@ jobs:
   erase-cross-platform:
     name: Erasure 3-OS Gate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Run erasure & verification tests
@@ -180,7 +190,9 @@ jobs:
         run: |
           set -euo pipefail
           tree="$(cargo tree -e features -p contextra --locked)"
-          if rg -n 'feature "(test-hooks|test-utils|fault-injection|memory-only-storage|exp1-sst-only-probe)"' <<<"$tree"; then
+          grep -q '^contextra v' <<<"$tree"
+          # grep statt rg: rg fehlt auf den Runnern, das Gate war dadurch immer grün.
+          if grep -nE 'feature "(test-hooks|test-utils|fault-injection|memory-only-storage|exp1-sst-only-probe)"' <<<"$tree"; then
             echo "A test-only feature is enabled in the release dependency tree" >&2
             exit 1
           fi
@@ -225,7 +237,7 @@ jobs:
           cargo +nightly miri test -p contextra-simd --locked --lib
           cargo +nightly miri test -p contextra-simd --locked --test differential_tests -- unaligned
 
-  # Nur zeitgesteuert oder manuell (privates Repo, knappes Minutenkontingent). Der Job prüft die
+  # Nur zeitgesteuert oder manuell. Der Job prüft die
   # öffentliche Oberfläche von contextra, -vector, -text und -types gegen den letzten Release-Tag.
   # Vor dem ersten Tag `v*` warnt der SemVer-Schritt nur; ab dann bricht er bei Bruch ab.
   nightly-public-api:

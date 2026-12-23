@@ -1,0 +1,12 @@
+# Windows-Runner und -Rechner checken Text sonst mit CRLF aus; Golden-Dateien, include_str!
+# und Textvergleiche in Tests brauchen überall dieselben Bytes.
+* text=auto eol=lf
+
+# Bytegenau, auch wenn der Inhalt wie Text aussieht.
+crates/contextra-store/tests/fixtures/** -text
+evidence/** -text
+*.csv -text
+*.sst -text
+*.wal -text
+*.csg -text
+*.bin -text
