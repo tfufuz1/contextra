@@ -1,4 +1,5 @@
-//! Vertragstest `B-150`: `open_direct`, `advise_dontneed`, `advise_random` auf `Vfs`.
+//! Vertragstest `B-150`/`B-107`: `open_direct`, `advise_dontneed`, `advise_random`
+//! und `link_count` auf `Vfs`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -49,6 +50,7 @@ struct Zaehler {
     direct: AtomicUsize,
     dontneed: AtomicUsize,
     random: AtomicUsize,
+    links: AtomicUsize,
 }
 
 impl Vfs for Zaehler {
@@ -85,6 +87,10 @@ impl Vfs for Zaehler {
     }
     fn advise_random(&self, _: &dyn VfsFile) {
         self.random.fetch_add(1, Ordering::SeqCst);
+    }
+    fn link_count(&self, _: &Path) -> Result<Option<u64>> {
+        self.links.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(2))
     }
 }
 
@@ -136,4 +142,18 @@ fn arc_leitet_open_direct_und_hinweise_an_ueberschreibung_weiter() {
     assert_eq!(z.direct.load(Ordering::SeqCst), 1);
     assert_eq!(z.dontneed.load(Ordering::SeqCst), 1);
     assert_eq!(z.random.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn link_count_default_ist_nicht_feststellbar() {
+    assert!(matches!(Minimal.link_count(Path::new("x")), Ok(None)));
+}
+
+#[test]
+fn arc_leitet_link_count_weiter() {
+    let z = Arc::new(Zaehler::default());
+    let dynamisch: Arc<dyn Vfs> = z.clone();
+    let anzahl = <Arc<dyn Vfs> as Vfs>::link_count(&dynamisch, Path::new("x"));
+    assert!(matches!(anzahl, Ok(Some(2))), "{anzahl:?}");
+    assert_eq!(z.links.load(Ordering::SeqCst), 1);
 }

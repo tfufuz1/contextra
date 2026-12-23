@@ -397,6 +397,22 @@ pub trait Vfs: Send + Sync + 'static {
     /// Reines Abfragen der Dateilänge ohne Seiteneffekte.
     fn len(&self, path: &Path) -> Result<u64>;
 
+    /// Anzahl der Namen (Hardlinks), unter denen die Datei an `path` erreichbar ist
+    /// (`D-222` Nr. 6).
+    ///
+    /// `Ok(None)` (Default) heißt **nicht feststellbar**, nicht „genau ein Name“: Ein
+    /// Löschnachweis darf daraus nicht schließen, dass kein zweiter Name existiert.
+    ///
+    /// # Fehler
+    /// Liefert [`ContextraError::Io`](crate::error::ContextraError::Io), wenn ein Adapter,
+    /// der die Anzahl kennt, die Metadaten nicht lesen kann.
+    ///
+    /// # Crash
+    /// Reines Abfragen von Dateimetadaten ohne Seiteneffekte.
+    fn link_count(&self, _path: &Path) -> Result<Option<u64>> {
+        Ok(None)
+    }
+
     /// Marks the file at `path` read-only (used to seal rotated WAL segments).
     ///
     /// Default is a no-op, because purely in-memory implementations have no permission bits.
@@ -533,6 +549,10 @@ impl<T: Vfs + ?Sized> Vfs for Arc<T> {
 
     fn len(&self, path: &Path) -> Result<u64> {
         (**self).len(path)
+    }
+
+    fn link_count(&self, path: &Path) -> Result<Option<u64>> {
+        (**self).link_count(path)
     }
 
     fn set_readonly(&self, path: &Path) -> Result<()> {
