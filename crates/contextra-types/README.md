@@ -24,7 +24,7 @@ python3 tools/ctx.py kontext --crate contextra-types --ebene voll --tests --out 
 - **Features:** keine (`default = []`). `DocId` ist `u64` (`D-206`).
 - **Determinismus:** Keine Systemzeit (`SystemTime::now`), kein Thread-Zufall (`thread_rng`), keine I/O-Operationen.
 - **Zero-Panic:** Panics und unvollständige Fehlerbehandlung in Konstruktoren und Konvertierungen sind eliminiert.
-- **Löschtypen:** `witness.rs` (`ScanMethod`, `SagaRecord`) ist die kanonische Definition. Der frühere Typensatz `erasure.rs` wurde entfernt.
+- **Löschtypen:** `src/erasure.rs` definiert die Löschtypen der Löschkette (`TargetKind`, `EraseTarget`, `ErasurePolicy`, `Guarantee`, `ErasureState`, `ErasureError`). `witness.rs` (`ScanMethod`, `SagaRecord`) ergänzt sie als Beleg-Typen.
 
 ## Nicht-Ziele
 - Keine Implementierung von Speicher-Engines, Indizes oder Löschprotokollen.
