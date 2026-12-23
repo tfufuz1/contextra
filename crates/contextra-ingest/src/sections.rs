@@ -6,6 +6,9 @@
 //! 1. Überschriften der Ebenen 1 bis 3 und Seitenwechsel setzen harte Grenzen.
 //! 2. Absätze werden bis [`TARGET_CHARS`] zusammengefasst; Überlänge wird an Satzgrenzen
 //!    geteilt. Kein Abschnitt überschreitet [`MAX_CHARS`].
+//!    Codeblöcke und Tabellen bleiben bis [`MAX_CHARS`] ungetrennt, darüber werden sie nur
+//!    an Zeilengrenzen geteilt (allein eine überlange Zeile auch dazwischen).
+//!    Jede E-Mail beginnt einen eigenen Abschnitt mit Absender, Empfängern, Datum und Betreff.
 //! 3. Abschnitte unter [`MIN_CHARS`] werden mit dem Nachbarn im selben Überschriftenpfad
 //!    zusammengelegt.
 //!
@@ -16,7 +19,7 @@ pub mod sentence;
 
 use self::markdown_blocks::{parse_markdown_blocks, ParsedBlockKind};
 use self::sentence::split_sentences;
-use crate::canonical::sanitize_text;
+use crate::canonical::{render_message, sanitize_text};
 use crate::format::FormatId;
 use crate::ir::{BlockKind, Boundary, DocumentIr};
 
@@ -31,6 +34,12 @@ const SPLIT_LEVEL: u8 = 3;
 /// Längste Überschrift im Überschriftenpfad in Zeichen. Der Pfad wird in jeden
 /// Abschnitt kopiert; die volle Zeile steht im Text.
 const MAX_HEADING_CHARS: usize = 200;
+// Jeder Abschnitt samt Überschriftenpfad passt auch im kleinsten Profil in einen Datensatz
+// (`D-201`): höchstens vier Bytes je Zeichen. Eine Profilwahl ist deshalb nicht nötig.
+const _: () = assert!(
+    4 * (MAX_CHARS + SPLIT_LEVEL as usize * (MAX_HEADING_CHARS + 3))
+        <= contextra_types::MAX_RECORD_BYTES_MICRO
+);
 
 /// Ein Abschnitt: Grundeinheit der Suche.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,20 +64,19 @@ pub fn sections(ir: &DocumentIr) -> Vec<Section> {
             }
             BlockKind::Paragraph { text }
             | BlockKind::ListItem { text, .. }
-            | BlockKind::Code { text, .. }
             | BlockKind::Quote { text }
             | BlockKind::Caption { text }
             | BlockKind::Note { text, .. }
             | BlockKind::Raw { text } => builder.paragraph(text),
+            BlockKind::Code { text, .. } => builder.verbatim(text),
             BlockKind::Table(table) => {
                 let rows: Vec<String> = table.rows.iter().map(|r| r.join(" | ")).collect();
-                builder.paragraph(&rows.join("\n"));
+                builder.verbatim(&rows.join("\n"));
             }
             BlockKind::Record { path, value } => builder.paragraph(&format!("{path}: {value}")),
             BlockKind::Message(header) => {
-                if let Some(subject) = &header.subject {
-                    builder.paragraph(subject);
-                }
+                builder.document_boundary();
+                builder.paragraph(&render_message(header));
             }
             BlockKind::Boundary(_) => builder.flush(),
         }
@@ -85,6 +93,8 @@ struct Builder {
     headings: Vec<String>,
     current: String,
     current_chars: usize,
+    /// Abschnitte davor gehören zu einer früheren Nachricht und nehmen nichts mehr auf.
+    barrier: usize,
 }
 
 impl Builder {
@@ -93,6 +103,9 @@ impl Builder {
             match block.kind {
                 ParsedBlockKind::Heading { level, text } => self.heading(level, &text),
                 ParsedBlockKind::YamlFrontMatter | ParsedBlockKind::ThematicBreak => {}
+                ParsedBlockKind::FencedCode { .. }
+                | ParsedBlockKind::IndentedCode { .. }
+                | ParsedBlockKind::Table { .. } => self.verbatim(&block.text),
                 _ => self.paragraph(&block.text),
             }
         }
@@ -120,18 +133,76 @@ impl Builder {
         }
         let mut unit = std::mem::take(&mut self.headings);
         unit.push(clean.to_string());
-        let unit = unit.join("\n\n");
+        self.prose(&unit.join("\n\n"));
+    }
+
+    /// Fließtext: passt er nicht in einen Abschnitt, wird er an Satzgrenzen geteilt.
+    fn prose(&mut self, unit: &str) {
         if unit.chars().count() <= TARGET_CHARS {
-            self.push(&unit, "\n\n");
+            self.push(unit, "\n\n");
+            return;
+        }
+        let mut sep = "\n\n";
+        for sentence in split_sentences(unit, 0) {
+            for piece in hard_split(&sentence.text) {
+                self.push(piece, sep);
+                sep = "";
+            }
+        }
+    }
+
+    /// Codeblock oder Tabelle: ungetrennt bis [`MAX_CHARS`], sonst an Zeilengrenzen.
+    fn verbatim(&mut self, text: &str) {
+        let (clean, _) = sanitize_text(text);
+        let clean = clean.trim();
+        if clean.is_empty() {
+            return;
+        }
+        let lead = std::mem::take(&mut self.headings).join("\n\n");
+        let unit = if lead.is_empty() {
+            clean.to_string()
         } else {
-            let mut sep = "\n\n";
-            for sentence in split_sentences(&unit, 0) {
-                for piece in hard_split(&sentence.text) {
+            format!("{lead}\n\n{clean}")
+        };
+        let chars = unit.chars().count();
+        if chars <= TARGET_CHARS {
+            self.push(&unit, "\n\n");
+            return;
+        }
+        self.emit();
+        if chars <= MAX_CHARS {
+            self.push(&unit, "\n\n");
+        } else if clean.chars().count() <= MAX_CHARS {
+            // Nur die Überschriften sprengen die Grenze: Sie stehen für sich.
+            self.prose(&lead);
+            self.emit();
+            self.push(clean, "\n\n");
+        } else {
+            for line in unit.split('\n') {
+                let mut sep = "\n";
+                for piece in hard_split(line) {
                     self.push(piece, sep);
                     sep = "";
                 }
             }
         }
+    }
+
+    /// Überschriften ohne folgenden Text bleiben durchsuchbar.
+    fn pending_headings(&mut self) {
+        let rest = std::mem::take(&mut self.headings).join("\n\n");
+        if !rest.is_empty() {
+            self.prose(&rest);
+        }
+    }
+
+    /// Beginn einer neuen Nachricht: Nichts davor wird mit dem Folgenden zusammengelegt.
+    fn document_boundary(&mut self) {
+        self.pending_headings();
+        self.emit();
+        self.stack.clear();
+        self.page = None;
+        self.barrier = self.out.len();
     }
 
     /// Hängt ein Stück an den laufenden Abschnitt an oder beginnt einen neuen.
@@ -156,7 +227,8 @@ impl Builder {
         }
         let heading_path: Vec<String> = self.stack.iter().map(|(_, t)| t.clone()).collect();
         let chars = text.chars().count();
-        if let Some(last) = self.out.last_mut() {
+        let mergeable = self.out.len() > self.barrier;
+        if let Some(last) = self.out.last_mut().filter(|_| mergeable) {
             let last_chars = last.text.chars().count();
             if last.heading_path == heading_path
                 && last.page == self.page
@@ -181,11 +253,7 @@ impl Builder {
     }
 
     fn finish(mut self) -> Vec<Section> {
-        // Überschriften ohne Text am Dokumentende bleiben durchsuchbar.
-        let rest = std::mem::take(&mut self.headings).join("\n\n");
-        if !rest.is_empty() {
-            self.push(&rest, "\n\n");
-        }
+        self.pending_headings();
         self.emit();
         self.out
     }

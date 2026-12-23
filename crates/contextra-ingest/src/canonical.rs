@@ -14,7 +14,7 @@
 // INVARIANTEN: Zero-Panic, deterministisch, kontextfreies Block-Rendering, BLAKE3-Hex-Hashing.
 // STAND: TS:2026-10-31T00:00:00Z
 
-use crate::ir::{BlockKind, Boundary, DocumentIr, NoteKind};
+use crate::ir::{BlockKind, Boundary, DocumentIr, MessageHeader, NoteKind};
 use blake3::Hasher;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -105,6 +105,27 @@ impl DocumentIr {
         hasher.update(canon.text.as_bytes());
         hasher.finalize().to_hex().to_string()
     }
+}
+
+/// Kopfzeilen einer Nachricht, für kanonischen Text und Abschnitte gleich.
+pub(crate) fn render_message(msg: &MessageHeader) -> String {
+    let mut fields = Vec::new();
+    if !msg.from.is_empty() {
+        fields.push(format!("From: {}", msg.from.join(", ")));
+    }
+    if !msg.to.is_empty() {
+        fields.push(format!("To: {}", msg.to.join(", ")));
+    }
+    if !msg.cc.is_empty() {
+        fields.push(format!("Cc: {}", msg.cc.join(", ")));
+    }
+    if let Some(ref d) = msg.date {
+        fields.push(format!("Date: {}", d));
+    }
+    if let Some(ref s) = msg.subject {
+        fields.push(format!("Subject: {}", s));
+    }
+    sanitize_text(&fields.join("\n")).0
 }
 
 fn render_block(kind: &BlockKind, out: &mut String) {
@@ -245,27 +266,7 @@ fn render_block(kind: &BlockKind, out: &mut String) {
             out.push_str(": ");
             out.push_str(&clean_val);
         }
-        BlockKind::Message(msg) => {
-            let mut fields = Vec::new();
-            if !msg.from.is_empty() {
-                fields.push(format!("From: {}", msg.from.join(", ")));
-            }
-            if !msg.to.is_empty() {
-                fields.push(format!("To: {}", msg.to.join(", ")));
-            }
-            if !msg.cc.is_empty() {
-                fields.push(format!("Cc: {}", msg.cc.join(", ")));
-            }
-            if let Some(ref d) = msg.date {
-                fields.push(format!("Date: {}", d));
-            }
-            if let Some(ref s) = msg.subject {
-                fields.push(format!("Subject: {}", s));
-            }
-            let text = fields.join("\n");
-            let (clean_text, _) = sanitize_text(&text);
-            out.push_str(&clean_text);
-        }
+        BlockKind::Message(msg) => out.push_str(&render_message(msg)),
         BlockKind::Raw { text } => {
             // Raw = verbatim durchgereichter Text: kanonischer Text == Originaltext.
             out.push_str(text);

@@ -20,6 +20,9 @@ const ABBREVIATIONS: &[&str] = &[
     "excl.", "min.", "max.", "approx.", "nr.", "no.", "art.", "abs.", "sog.",
 ];
 
+/// Zeichen am Satzende, die für die längste Abkürzung mehr als genügen.
+const ABBREVIATION_WINDOW: usize = 32;
+
 /// Repräsentiert einen Satz innerhalb eines Textes mit dessen Byte-Span.
 #[derive(Debug, Clone, PartialEq, Eq)]
 // ANCHOR[contextra-ingest:CHK-0228]
@@ -95,7 +98,14 @@ fn ends_with_abbreviation(text: &str) -> bool {
         return false;
     }
 
-    let lower = trimmed.to_lowercase();
+    // Nur das Ende ansehen: Der Satz wächst über viele Abkürzungen hinweg, ihn jedes Mal
+    // ganz zu prüfen wäre quadratisch.
+    let start = trimmed
+        .char_indices()
+        .rev()
+        .nth(ABBREVIATION_WINDOW)
+        .map_or(0, |(i, _)| i);
+    let lower = trimmed.get(start..).unwrap_or(trimmed).to_lowercase();
     let words: Vec<&str> = lower.split_whitespace().collect();
     let last_word = match words.last() {
         Some(w) => *w,
@@ -134,6 +144,14 @@ mod tests {
         assert_eq!(result.first().unwrap().text, "Das ist z. B. ein Test. ");
         assert_eq!(result.get(1).unwrap().text, "Dr. Müller geht nach Hause. ");
         assert_eq!(result.get(2).unwrap().text, "Er kommt bzw. bleibt hier.");
+    }
+
+    #[test]
+    fn viele_abkuerzungen_in_folge_werden_nicht_quadratisch_geprueft() {
+        let text = "A. ".repeat(200_000);
+        let result = split_sentences(&text, 0);
+        let joined: String = result.into_iter().map(|s| s.text).collect();
+        assert_eq!(joined, text);
     }
 
     #[test]

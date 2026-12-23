@@ -84,12 +84,8 @@ fn extract_message_headers(msg: &Message<'_>) -> MessageHeader {
     let to = extract_addrs(msg.to());
     let cc = extract_addrs(msg.cc());
 
-    let date = msg.date().map(|d| {
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-            d.year, d.month, d.day, d.hour, d.minute, d.second
-        )
-    });
+    // Mit Zeitzone: Ein fest angehängtes `Z` verschöbe die Uhrzeit.
+    let date = msg.date().map(|d| d.to_rfc3339());
 
     let message_id = msg.message_id().map(sanitize_header_str);
 
