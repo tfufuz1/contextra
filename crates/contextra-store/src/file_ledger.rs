@@ -31,6 +31,28 @@ pub struct FileLedger {
     inner: Arc<parking_lot::Mutex<LedgerInner>>,
 }
 
+/// Liest die Datei über `open`/`read_at` statt `Vfs::read`: Die Prüfung des Ledgers darf in
+/// Tests nicht als Lesezugriff des Produktpfads zählen.
+fn read_for_ledger(vfs: &dyn Vfs, path: &std::path::Path) -> Result<Vec<u8>> {
+    let file = vfs.open(path, &contextra_ports::VfsOpenOptions::read_only())?;
+    let len = usize::try_from(file.len().map_err(contextra_types::ContextraError::Io)?).map_err(
+        |_| contextra_types::ContextraError::Storage("Datei zu groß für das Ledger".into()),
+    )?;
+    let mut buf = vec![0u8; len];
+    let mut done = 0usize;
+    while let Some(rest) = buf.get_mut(done..).filter(|r| !r.is_empty()) {
+        match file
+            .read_at(rest, done as u64)
+            .map_err(contextra_types::ContextraError::Io)?
+        {
+            0 => break,
+            n => done += n,
+        }
+    }
+    buf.truncate(done);
+    Ok(buf)
+}
+
 impl FileLedger {
     /// Legt ein neues Ledger für `data_dir` an.
     #[must_use]
@@ -87,7 +109,7 @@ impl FileLedger {
         let artifacts = state.latest_artifacts();
         for seg in &artifacts.segments {
             let full = data_dir.join(&seg.file);
-            let bytes = match vfs.read(&full) {
+            let bytes = match read_for_ledger(vfs, &full) {
                 Ok(b) => b,
                 Err(err) => {
                     let msg = format!(

@@ -23,10 +23,10 @@ use crate::wal::mfw5::{
 };
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
+use contextra_ports::erasure::KeyScope;
 use contextra_ports::gate::{RangeGate, ReadGate};
 use contextra_ports::{
-    Clock, CommitApplier, CommitOutcome, CommitRequest, DurableBatch, FrozenViews, Rng, StagedOp,
-    WalOp,
+    Clock, CommitApplier, CommitOutcome, CommitRequest, DurableBatch, FrozenViews, StagedOp, WalOp,
 };
 use contextra_types::{
     CatalogColId, ChunkSlot, CommitSeq, ContextraError, DocKey, DurabilityMode, GenerationId,
@@ -137,7 +137,7 @@ pub struct ActorInit {
     pub max_segment_bytes: u64,
     pub key_manager: Option<Arc<KeyManager>>,
     pub clock: Arc<dyn Clock>,
-    pub rng: Arc<dyn Rng>,
+    pub entropy: Arc<dyn crate::key_source::KeyMaterialSource>,
     pub applier: Arc<dyn CommitApplier>,
     pub state: Arc<OrderedRwLock<LsmState>>,
     pub snapshots: Arc<SnapshotRegistry>,
@@ -183,6 +183,9 @@ enum WriterCmd {
     },
     FlushBarrier {
         views: ViewFreeze,
+        /// Gelöschte Schlüssel: Ausgeblendete Quellen darunter verlassen den Katalog, bevor
+        /// er eingefroren wird (`D-222` Nr. 2).
+        erased: Option<KeyScope>,
         reply: oneshot::Sender<Result<FlushBarrierSnapshot>>,
     },
     SetReadOnlyDegraded {
@@ -410,7 +413,7 @@ impl Mfw5PipelineHandle {
             .next()
             .ok_or_else(|| ContextraError::InvalidSequenceNumber(init.initial_seq.as_u64()))?;
         let mut boot_random = [0u8; 8];
-        init.rng.fill_bytes(&mut boot_random);
+        init.entropy.fill_key_bytes(&mut boot_random)?;
 
         let in_flight_commits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let writer_ctx = WalWriterActorCtx {
@@ -421,7 +424,7 @@ impl Mfw5PipelineHandle {
             max_segment_bytes: init.max_segment_bytes.max(4096),
             key_manager: init.key_manager,
             clock: init.clock,
-            rng: init.rng,
+            entropy: init.entropy,
             poisoned_code: Arc::clone(&poisoned_code),
             read_only_degraded: Arc::clone(&read_only_degraded),
             next_seq,
@@ -549,10 +552,30 @@ impl Mfw5PipelineHandle {
 
     /// Synchronisiert eine `FlushBarrier` durch WAL-Writer -> Applier (`V4`, `D-80`).
     pub async fn flush_barrier(&self, views: ViewFreeze) -> Result<FlushBarrierSnapshot> {
+        self.send_flush_barrier(views, None).await
+    }
+
+    /// [`Self::flush_barrier`] für den WAL-Schnitt eines Löschlaufs: Der eingefrorene Katalog
+    /// enthält die ausgeblendeten Quellen aus `erased` nicht mehr. Snapshot und WAL-Checkpoint
+    /// wechseln danach im selben `MANIFEST`-Satz.
+    pub(crate) async fn flush_barrier_erasing(
+        &self,
+        views: ViewFreeze,
+        erased: KeyScope,
+    ) -> Result<FlushBarrierSnapshot> {
+        self.send_flush_barrier(views, Some(erased)).await
+    }
+
+    async fn send_flush_barrier(
+        &self,
+        views: ViewFreeze,
+        erased: Option<KeyScope>,
+    ) -> Result<FlushBarrierSnapshot> {
         let (reply_tx, reply_rx) = oneshot::channel();
         self.tx
             .send(WriterCmd::FlushBarrier {
                 views,
+                erased,
                 reply: reply_tx,
             })
             .await
@@ -809,7 +832,7 @@ struct WalWriterActorCtx {
     max_segment_bytes: u64,
     key_manager: Option<Arc<KeyManager>>,
     clock: Arc<dyn Clock>,
-    rng: Arc<dyn Rng>,
+    entropy: Arc<dyn crate::key_source::KeyMaterialSource>,
     poisoned_code: Arc<AtomicU8>,
     read_only_degraded: Arc<AtomicBool>,
     next_seq: CommitSeq,
@@ -1068,11 +1091,7 @@ impl WalWriterActorCtx {
                                 // Der Store zählt die Version, auch über `DeleteManifest`
                                 // hinweg; das Manifest muss sie tragen, sonst scheitert jede
                                 // spätere FCW-Bedingung (`EX-05`).
-                                resolved.version = txn
-                                    .state()
-                                    .doc(tenant, col, &doc_key)
-                                    .version
-                                    .saturating_add(1);
+                                resolved.version = txn.state().next_version(tenant, col, &doc_key);
                                 Bytes::from(resolved.encode()?)
                             } else {
                                 manifest_bytes
@@ -1287,6 +1306,13 @@ impl WalWriterActorCtx {
         if self.is_poisoned() {
             return None;
         }
+        // Vor jeder Änderung: Mit dem alten Präfix und Zähler 0 wiederholten sich Nonces.
+        let mut boot_random = [0u8; 8];
+        if let Err(error) = self.entropy.fill_key_bytes(&mut boot_random) {
+            tracing::error!(%error, "kein Zufall für das neue WAL-Segment");
+            self.poison(PoisonCauseKind::WriteFailed);
+            return None;
+        }
         let old = if self.header_written {
             Some(self.seg_path.clone())
         } else {
@@ -1328,7 +1354,7 @@ impl WalWriterActorCtx {
             }
         }
         self.frame_counter = 0;
-        self.rng.fill_bytes(&mut self.boot_random);
+        self.boot_random = boot_random;
         old
     }
 
@@ -1514,7 +1540,7 @@ fn validate_vector(meta: &ColMeta, dim: u32, vals: &[f32]) -> Result<()> {
 
 /// Rohe KV-Operationen auf Systemschlüssel umgehen FCW und Katalog (ST-04).
 fn reject_system_key(key: &[u8]) -> Result<()> {
-    if is_system_key(key) {
+    if is_system_key(key) || crate::record::decode_vector_key(key).is_some() {
         return Err(ContextraError::invalid_input(
             "raw KvPut/KvDelete on store system keys is not allowed",
         ));
@@ -1789,9 +1815,9 @@ fn estimate_request_bytes(req: &CommitRequest) -> u64 {
                         vector,
                         ..
                     } => {
-                        let v_bytes = vector
-                            .as_ref()
-                            .map_or(0, |(_, vals)| vals.len().saturating_mul(4));
+                        let v_bytes = vector.as_ref().map_or(0, |(_, vals)| {
+                            vals.len().saturating_mul(4).saturating_add(64)
+                        });
                         64 + record_bytes.len() as u64 + v_bytes as u64
                     }
                     StagedOp::Retire { .. } => 32,
@@ -1910,12 +1936,21 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     Err(e) => send_reply(reply, Err(e)),
                 }
             }
-            WriterCmd::FlushBarrier { views, reply } => {
+            WriterCmd::FlushBarrier {
+                views,
+                erased,
+                reply,
+            } => {
                 if let Err(e) = ensure_unpoisoned(&ctx.poisoned_code) {
                     send_reply(reply, Err(e));
                     continue;
                 }
                 let cut_seq = ctx.next_seq.saturating_sub(1);
+                if let Some(erased) = erased {
+                    ctx.catalog.forget_hidden_sources(|key| {
+                        crate::erasure::gate::scope_contains(&erased, key)
+                    });
+                }
                 let actor_state_bytes = match ctx.catalog.encode() {
                     Ok(b) => b,
                     Err(e) => {
@@ -2529,41 +2564,27 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
 /// Wendet einen validierten [`DurableBatch`] deterministisch auf eine [`MemTable`] an.
 pub(crate) fn apply_batch_to_memtable(memtable: &MemTable, batch: &DurableBatch) {
     let seq = batch.commit_seq.as_u64();
-    for op in &batch.ops {
-        apply_op_to_memtable(memtable, op, seq);
+    for (op, key) in crate::record::frame_keys(&batch.ops) {
+        if let Some(key) = key {
+            apply_op_to_memtable(memtable, op, key, seq);
+        }
     }
 }
 
 /// Wendet eine einzelne WAL-Operation bei `seq` auf die MemTable an (ohne Batch-Klon, WPS-08).
-pub(crate) fn apply_op_to_memtable(memtable: &MemTable, op: &WalOp, seq: u64) {
+/// `key` kommt aus [`crate::record::frame_keys`].
+pub(crate) fn apply_op_to_memtable(memtable: &MemTable, op: &WalOp, key: Bytes, seq: u64) {
     match op {
-        WalOp::PutRecord {
-            tenant,
-            col,
-            gen,
-            slot,
-            record_bytes,
-        } => {
-            let key = crate::record::record_key(*tenant, *col, *gen, *slot);
-            memtable.put(key, record_bytes.clone(), seq, seq);
+        WalOp::PutRecord { record_bytes, .. } => memtable.put(key, record_bytes.clone(), seq, seq),
+        WalOp::PutVector { dim, values, .. } => {
+            memtable.put(key, crate::record::encode_vector(*dim, values), seq, seq);
         }
-        WalOp::PutManifest {
-            tenant,
-            col,
-            doc_key,
-            manifest_bytes,
-            ..
-        } => {
-            let key = crate::record::manifest_key(*tenant, *col, doc_key);
+        WalOp::PutManifest { manifest_bytes, .. } => {
             memtable.put(key, manifest_bytes.clone(), seq, seq);
         }
-        WalOp::KvPut { key, value } => {
-            memtable.put(key.clone(), value.clone(), seq, seq);
-        }
-        WalOp::KvDelete { key } => {
-            memtable.put(key.clone(), Bytes::new(), seq | TOMBSTONE_BIT, seq);
-        }
-        WalOp::PutVector { .. } | WalOp::Retire { .. } => {}
+        WalOp::KvPut { value, .. } => memtable.put(key, value.clone(), seq, seq),
+        WalOp::KvDelete { .. } => memtable.put(key, Bytes::new(), seq | TOMBSTONE_BIT, seq),
+        WalOp::Retire { .. } => {}
     }
 }
 
@@ -2571,7 +2592,7 @@ pub(crate) fn apply_op_to_memtable(memtable: &MemTable, op: &WalOp, seq: u64) {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use contextra_ports::{ApplyInvariantViolation, NoopCommitApplier, SeededRng, SystemClock};
+    use contextra_ports::{ApplyInvariantViolation, NoopCommitApplier, SystemClock};
     use std::sync::atomic::AtomicUsize;
 
     fn test_init(
@@ -2600,7 +2621,7 @@ mod tests {
             max_segment_bytes: 1024 * 1024,
             key_manager: None,
             clock: Arc::new(SystemClock::new()),
-            rng: Arc::new(SeededRng::from_entropy()),
+            entropy: Arc::new(crate::key_source::OsKeyMaterialSource),
             applier,
             state,
             snapshots: Arc::new(SnapshotRegistry::new()),

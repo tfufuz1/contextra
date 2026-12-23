@@ -67,10 +67,6 @@ pub struct LsmConfig {
     /// Mit Reserve führt `ENOSPC` beim WAL-Anhang zu `ReadOnlyDegraded` statt zu `Poisoned`.
     /// Empfohlen: [`DEFAULT_ERASE_RESERVE_BYTES`](crate::segments::DEFAULT_ERASE_RESERVE_BYTES).
     pub erase_reserve_bytes: u64,
-    /// Optionaler `mmap`-Lesepfad für SSTables (`D-196`, `B-501`); Vorgabe `false` (`pread`).
-    ///
-    /// Unter Windows und in Profilen `Micro`/`Regulated` unzulässig (fail-closed beim Öffnen).
-    pub use_mmap: bool,
     /// Lehnt Copy-on-Write-Dateisysteme (`btrfs`, `ZFS`) beim Öffnen fail-closed ab
     /// (`INV-ENOSPC-1`, `D-201`). Pflicht in `Micro`, `Edge` und `Regulated`.
     pub reject_cow_fs: bool,
@@ -127,7 +123,6 @@ impl Default for LsmConfig {
             wal_tail_policy: crate::wal::mfw5::WalTailPolicy::Quarantine,
             quarantine_retention: Duration::from_secs(7 * 24 * 3600),
             erase_reserve_bytes: 0,
-            use_mmap: false,
             reject_cow_fs: false,
             allow_volatile_fs: false,
             wal_checkpoint_max_frames: crate::wal::mfw5::wal_checkpoint_max_frames(

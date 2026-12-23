@@ -45,8 +45,9 @@ async fn recovery_stale_wal_sync_dir_fehler_zaehlt_in_open_report() {
 
     // `sync_dir` auf `data_dir` beim Aufräumen fehlschlagen lassen.
     // Die ersten zwei Syncs härten das MANIFEST (Temp-Datei, Verzeichnis) und brechen bei
-    // Fehlern das Öffnen ab; gemeint ist der Sync nach dem Aufräumen.
-    vfs.fail_sync(data_dir, 2, ErrKind::Io);
+    // Fehlern das Öffnen ab, der dritte schreibt `pending-delete.list` (`B-571`); gemeint
+    // ist der Sync nach dem Entfernen.
+    vfs.fail_sync(data_dir, 3, ErrKind::Io);
     let store = LsmStorage::open(cfg).await.expect("open mit stale WAL");
     let rep = store.open_report();
     assert!(

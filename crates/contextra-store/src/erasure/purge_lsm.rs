@@ -3,7 +3,7 @@
 
 use crate::compaction::retain_key_versions_with_horizon;
 use crate::erasure::filter::{CollapseMap, Decision, EraseFilter};
-use crate::erasure::gate::StoreGate;
+use crate::erasure::gate::{scope_contains, StoreGate};
 use crate::erasure::journal::JournalRecord;
 use crate::erasure::pending::PendingDelete;
 use crate::io_seam::StoreIo;
@@ -14,7 +14,7 @@ use crate::txn::SnapshotRegistry;
 use crate::wal::KeyManager;
 use bytes::Bytes;
 use contextra_ports::erasure::{
-    IoClass, KeyPattern, PrivilegedRead, PurgeCx, ResolvedScope, Verdict,
+    IoClass, KeyPattern, KeyScope, PrivilegedRead, PurgeCx, ResolvedScope, Verdict,
 };
 use contextra_ports::scanner::{LayerScanner, ScanSession, WitnessLayer};
 use contextra_ports::{BoxFuture, ResourceTracker};
@@ -50,8 +50,6 @@ pub(crate) struct StoreDeps {
     pub staged_ssts: Arc<crate::lsm::ops::cutover::StagedSsts>,
     /// Spawner für abbruchsichere Commit-Abschnitte.
     pub spawner: crate::lsm::lifetime::StoreSpawner,
-    /// Ob neu geöffnete SSTables per `mmap` abgebildet werden (`D-196`, Vorgabe `false`).
-    pub use_mmap: bool,
 }
 
 /// Wartet auf einen abbruchsicheren Commit-Abschnitt.
@@ -162,7 +160,7 @@ fn sstable_overlaps_filter(
     if first.is_empty() && last.is_empty() {
         return true;
     }
-    if scope.keys.could_overlap_range(first, last) {
+    if crate::erasure::gate::scope_overlaps_range(&scope.keys, first, last) {
         return true;
     }
     collapse
@@ -295,7 +293,11 @@ pub(crate) async fn erase_compact_tick(
                     break path;
                 }
             };
-            let tmp_name = format!("{}.erase.tmp", erase_base_name(&old_name));
+            let final_name = final_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .ok_or_else(|| ErasureError::Io("Ersatz-SSTable ohne Dateinamen".to_string()))?;
+            let tmp_name = crate::sstable::temp_file_name(&final_name);
             let tmp_path = deps.data_dir.join(&tmp_name);
 
             // Journal: TempFile vor Erstellung (§7.3.3.2)
@@ -381,13 +383,11 @@ pub(crate) async fn erase_compact_tick(
             let _rm_tmp = deps.io.remove_file(&tmp_path).await;
 
             let new_reader = Arc::new(
-                SstableReader::open_with_vfs_opts(
+                SstableReader::open_with_vfs(
                     &final_path,
                     Arc::clone(&deps.block_cache),
                     deps.key_manager.clone(),
-                    Arc::clone(deps.io.vfs()),
-                    deps.use_mmap,
-                )
+                    Arc::clone(deps.io.vfs()))
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?,
             );
@@ -456,6 +456,7 @@ pub(crate) async fn erase_wal_cut(
     deps: &StoreDeps,
     gate: &Arc<StoreGate>,
     filter: &EraseFilter,
+    erased: &KeyScope,
     pending: &Arc<PendingDelete>,
 ) -> Result<(u64, u64), ErasureError> {
     // Als Ganzes abbruchsicher: Rotation, Flush, Manifest-`Add` und Entsorgung ändern
@@ -463,9 +464,10 @@ pub(crate) async fn erase_wal_cut(
     let owned = deps.clone();
     let gate = Arc::clone(gate);
     let filter = filter.clone();
+    let erased = erased.clone();
     let pending = Arc::clone(pending);
     finish(deps.spawner.run_to_completion(async move {
-        erase_wal_cut_inner(&owned, &gate, &filter, &pending).await
+        erase_wal_cut_inner(&owned, &gate, &filter, erased, &pending).await
     }))
     .await
 }
@@ -474,6 +476,7 @@ async fn erase_wal_cut_inner(
     deps: &StoreDeps,
     gate: &StoreGate,
     filter: &EraseFilter,
+    erased: KeyScope,
     pending: &PendingDelete,
 ) -> Result<(u64, u64), ErasureError> {
     crate::lsm::lock_order::operation(async move {
@@ -488,7 +491,7 @@ async fn erase_wal_cut_inner(
             crate::lsm::ops::compaction::ChainBase::from_manifest(&deps.manifest).await;
         let barrier = deps
             .pipeline
-            .flush_barrier(chain_base.view_freeze())
+            .flush_barrier_erasing(chain_base.view_freeze(), erased)
             .await
             .map_err(|e| ErasureError::Io(e.to_string()))?;
 
@@ -567,12 +570,11 @@ async fn erase_wal_cut_inner(
                     .await
                     .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-                let reader = SstableReader::open_with_vfs_opts(
+                let reader = SstableReader::open_with_vfs(
                     &sst_path,
                     Arc::clone(&deps.block_cache),
                     deps.key_manager.clone(),
                     Arc::clone(deps.io.vfs()),
-                    deps.use_mmap,
                 )
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
@@ -638,6 +640,20 @@ async fn erase_wal_cut_inner(
         deps.budget.release_memory(bytes_freed);
         deps.pipeline.budget().release_memtable_bytes(bytes_freed);
 
+        // `B-571`: Ältere Katalog- und Zeitindex-Stände tragen noch gelöschte Schlüssel.
+        let keep = crate::lsm::ops::compaction::derived_artifact_names(
+            deps.manifest.state_snapshot().await.latest_artifacts(),
+        );
+        crate::lsm::ops::compaction::cleanup_obsolete_artifacts(
+            &deps.io,
+            &deps.data_dir,
+            &keep,
+            barrier.wal_checkpoint.min_replay_seg_id,
+            pending,
+        )
+        .await
+        .map_err(|e| ErasureError::Io(e.to_string()))?;
+
         Ok((dropped, freed))
     })
     .await
@@ -683,7 +699,7 @@ impl PrivilegedRead for StorePrivilegedReader {
             if self.sealed.load(Ordering::Acquire) {
                 return Err(Self::scope_err());
             }
-            if !self.scope.keys.contains(raw_key) {
+            if !scope_contains(&self.scope.keys, raw_key) {
                 return Err(Self::scope_err());
             }
 
@@ -792,7 +808,7 @@ impl PrivilegedRead for StorePrivilegedReader {
                         continue;
                     }
                 }
-                if !self.scope.keys.contains(k.as_ref()) {
+                if !scope_contains(&self.scope.keys, k.as_ref()) {
                     continue;
                 }
                 out.push((k, v));
@@ -818,7 +834,7 @@ impl KernelStoreScanner {
         Self {
             layer,
             deps,
-            detect: crate::erasure::gate::scope_contains,
+            detect: scope_contains,
         }
     }
 
@@ -921,7 +937,7 @@ impl LayerScanner for KernelStoreScanner {
                     let first = sst.first_key().as_ref();
                     let last = sst.last_key().as_ref();
                     let maybe_overlaps = (first.is_empty() && last.is_empty())
-                        || scope.keys.could_overlap_range(first, last);
+                        || crate::erasure::gate::scope_overlaps_range(&scope.keys, first, last);
                     let mut hasher = blake3::Hasher::new();
                     hasher.update(sst.file_path().to_string_lossy().as_bytes());
                     hasher.update(&sst.metadata().max_seq.to_le_bytes());
@@ -957,8 +973,8 @@ impl LayerScanner for KernelStoreScanner {
                         prev_tag,
                         |batch| {
                             let seq = batch.commit_seq.as_u64();
-                            for op in &batch.ops {
-                                let Some(key_owned) = crate::record::wal_op_key(op) else {
+                            for (_, op_key) in crate::record::frame_keys(&batch.ops) {
+                                let Some(key_owned) = op_key else {
                                     continue;
                                 };
                                 let key = key_owned.as_ref();
@@ -1007,7 +1023,9 @@ pub(crate) fn collect_temp_file_paths(data_dir: &Path, records: &[JournalRecord]
                 && relative
                     .components()
                     .all(|component| matches!(component, std::path::Component::Normal(_)));
-            if safe && path.ends_with(".erase.tmp") && seen.insert(path.clone()) {
+            // `.erase.tmp` stammt aus Journalen vor `B-571`.
+            let is_temp = path.ends_with(".erase.tmp") || crate::io_seam::is_legacy_temp_name(path);
+            if safe && is_temp && seen.insert(path.clone()) {
                 out.push(data_dir.join(relative));
             }
         }

@@ -195,6 +195,49 @@ async fn store_without_keys_hdr_rejected() {
     );
 }
 
+/// `B-574`: Auch ohne Passphrase fällt verschlüsselter Bestand ohne `keys.hdr` vor jeder
+/// Änderung auf.
+#[tokio::test]
+async fn ciphertext_without_keys_hdr_and_passphrase_rejected() {
+    let tmp = TempDir::new().expect("temp dir");
+    write_one(enc_config(tmp.path(), "pw")).await;
+    std::fs::remove_file(tmp.path().join("keys.hdr")).expect("rm keys.hdr");
+    let vorher = snapshot(tmp.path());
+    let cfg = LsmConfig {
+        encryption_passphrase: None,
+        ..enc_config(tmp.path(), "pw")
+    };
+    let err = LsmStorage::new(cfg)
+        .await
+        .err()
+        .expect("muss abgelehnt werden");
+    assert!(
+        matches!(
+            err,
+            contextra_types::ContextraError::UnsupportedStoreVersion { .. }
+        ),
+        "falscher Fehler: {err:?}"
+    );
+    assert_eq!(snapshot(tmp.path()), vorher);
+}
+
+/// `B-563`: Ein neuer `Micro`-Store trägt die Kosten aus `KdfParams::MICRO` in `keys.hdr`
+/// (`magic[4] | kdf:u8 | m_kib:u32 | t_cost:u32 | p:u8 | …`).
+#[tokio::test]
+async fn new_micro_store_uses_micro_kdf_params() {
+    let tmp = TempDir::new().expect("temp dir");
+    let cfg = LsmConfig {
+        profile: Some(contextra_types::DeploymentProfile::Micro),
+        ..enc_config(tmp.path(), "pw")
+    };
+    write_one(cfg).await;
+    let header = std::fs::read(tmp.path().join("keys.hdr")).expect("keys.hdr");
+    let micro = contextra_crypto::KdfParams::MICRO;
+    assert_eq!(header[5..9], micro.m_kib.to_le_bytes());
+    assert_eq!(header[9..13], micro.t_cost.to_le_bytes());
+    assert_eq!(u32::from(header[13]), micro.p_cost);
+}
+
 /// Falsche Passphrase: typisierter Fehler, kein Schreibzugriff.
 #[tokio::test]
 async fn wrong_passphrase_is_typed_and_writes_nothing() {

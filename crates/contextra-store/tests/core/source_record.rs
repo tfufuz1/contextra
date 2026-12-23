@@ -4,9 +4,15 @@
 //! findet `erase` nach einem normalen `delete` keine Reste mehr.
 
 use bytes::Bytes;
-use contextra_ports::{CommitOutcome, CommitRequest, StagedOp};
+use contextra_ports::erasure::{
+    EraseRequest, EraseTarget, ErasurePolicy, ErasureReason, KeyPattern, KeyScope, ResolvedScope,
+    TargetKind, Verdict,
+};
+use contextra_ports::{CommitOutcome, CommitRequest, ErasureId, StagedOp};
 use contextra_store::lsm::{LsmConfig, LsmStorage, SourceState};
-use contextra_store::record::{ChunkSlotRef, ManifestSource, StagedDocumentManifest};
+use contextra_store::record::{
+    manifest_key, record_key, ChunkSlotRef, ManifestSource, StagedDocumentManifest,
+};
 use contextra_types::{CatalogColId, ChunkSlot, CollectionName, DocKey, GenerationId, TenantId};
 
 pub(crate) fn cfg(path: &std::path::Path) -> LsmConfig {
@@ -137,23 +143,17 @@ async fn purged_frees_slots_and_survives_clean_close() {
         let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
         col = ingest_and_delete(&s).await;
         s.mark_source_purged(tenant(), col, &doc()).await.unwrap();
-        let rec = s
+        assert!(s
             .source_record(tenant(), col, &doc())
             .await
             .unwrap()
-            .unwrap();
-        assert_eq!(rec.state, SourceState::Purged);
-        assert!(rec.slots.is_empty());
+            .is_none());
         s.close().await.unwrap();
     }
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
-    let rec = s
-        .source_record(tenant(), col, &doc())
-        .await
-        .unwrap()
-        .unwrap();
-    // Nach sauberem Schließen: nie weniger als Retired; nie Active.
-    assert_ne!(rec.state, SourceState::Active);
+    let rec = s.source_record(tenant(), col, &doc()).await.unwrap();
+    // Ohne Snapshot nach der Markierung wieder `Retired`, sonst entfernt; nie `Active`.
+    assert!(rec.is_none_or(|r| r.state != SourceState::Active));
 }
 
 #[tokio::test]
@@ -167,7 +167,89 @@ async fn active_source_cannot_be_purged_and_unknown_is_none() {
         .await
         .unwrap()
         .is_none());
-    assert!(s.mark_source_purged(tenant(), col, &other).await.is_err());
+    // Unbekannt heißt schon entfernt.
+    s.mark_source_purged(tenant(), col, &other).await.unwrap();
+}
+
+/// `B-554` (`D-222` Nr. 2): Nach dem Löschlauf und dem Schließen steht der Dokumentschlüssel
+/// in keiner Datei. Ausgenommen ist das Löschjournal, das den Plan bis zum Beleg braucht.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn purge_removes_document_key_from_catalog_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let col;
+    {
+        let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+        col = ingest_and_delete(&s).await;
+        let mut rules: Vec<_> = [0, 1]
+            .map(|slot| record_key(tenant(), col, GenerationId::INITIAL, ChunkSlot(slot)))
+            .into_iter()
+            .chain([manifest_key(tenant(), col, &doc())])
+            .map(|key| (KeyPattern::Exact(key.to_vec()), Verdict::In))
+            .collect();
+        rules.sort_by(|a, b| a.0.bytes().cmp(b.0.bytes()));
+        let id = ErasureId([0x54; 16]);
+        let target = EraseTarget::Document {
+            tenant: tenant(),
+            collection: "docs".to_string(),
+            key: "a".to_string(),
+        };
+        let scope = ResolvedScope::new(
+            id,
+            TargetKind::Document,
+            &target,
+            KeyScope::new(rules).unwrap(),
+            vec![],
+            0,
+        );
+        let req = EraseRequest {
+            id,
+            target,
+            reason: ErasureReason::UserRequest,
+            policy: ErasurePolicy::default(),
+        };
+        let kernel = s.erasure_kernel();
+        kernel.accept(&req, &scope).await.unwrap();
+        kernel.publish_gate(id).await.unwrap();
+        crate::wps_erase_segments::drive_purge(&s, id).await;
+        assert!(s
+            .source_record(tenant(), col, &doc())
+            .await
+            .unwrap()
+            .is_none());
+        drop(kernel);
+        s.close().await.unwrap();
+    }
+    let hits: Vec<_> = files_below(dir.path())
+        .into_iter()
+        .filter(|p| !p.ends_with("erasure/journal.log"))
+        .filter(|p| {
+            std::fs::read(p)
+                .unwrap()
+                .windows(doc().as_bytes().len())
+                .any(|w| w == doc().as_bytes())
+        })
+        .collect();
+    assert!(hits.is_empty(), "Dokumentschlüssel nach Purge in {hits:?}");
+
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    assert!(s
+        .source_record(tenant(), col, &doc())
+        .await
+        .unwrap()
+        .is_none());
+}
+
+fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(files_below(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
 }
 
 /// D-175: Ein Altbestand mit `store_format = 7` wird beim Öffnen mit `UnsupportedStoreVersion`

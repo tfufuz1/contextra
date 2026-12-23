@@ -52,6 +52,7 @@ async fn open_or_create_keys(
     store_io: &crate::io_seam::StoreIo,
     dir: &std::path::Path,
     passphrase: &contextra_crypto::SecretString,
+    profile: Option<contextra_types::DeploymentProfile>,
 ) -> Result<KeyManager> {
     let path = dir.join(contextra_crypto::keys_file::KEYS_FILE);
     if store_io.vfs().exists(&path)? {
@@ -70,7 +71,10 @@ async fn open_or_create_keys(
         store_io.vfs().as_ref(),
         dir,
         passphrase,
-        &contextra_crypto::KdfParams::DEFAULT,
+        &profile.map_or(
+            contextra_crypto::KdfParams::DEFAULT,
+            contextra_crypto::KdfParams::for_profile,
+        ),
     )?;
     store_io.sync_dir(dir).await?;
     Ok(km)
@@ -96,35 +100,28 @@ fn note_cleanup_failure(counter: &mut u64, path: &std::path::Path, err: &Context
 
 /// Entfernt WAL-Segmente mit `id < min_replay_seg_id` und nimmt sie aus `segments` heraus.
 ///
-/// Best-effort: Die Segmente sind für den Replay ohnehin ohne Wirkung, ein Fehler darf das
-/// Öffnen nicht verhindern. Was liegen bleibt, räumt der nächste Flush
-/// (`cleanup_obsolete_artifacts`). Gezählt werden nur tatsächlich entfernte Dateien; das
-/// Verzeichnis wird danach einmal synchronisiert.
+/// Nur über `pending-delete.list` (`D-222` Nr. 4). Ein Fehler verhindert das Öffnen nicht: Er
+/// zählt in `cleanup_failed_total`, und solange ein Segment liegt, versiegelt kein Löschauftrag
+/// (`erasure::inventory`). Liefert die Zahl der entfernten Dateien.
 async fn remove_stale_wal_segments(
-    store_io: &crate::io_seam::StoreIo,
-    dir: &std::path::Path,
+    pending: &crate::erasure::pending::PendingDelete,
     segments: &mut Vec<(u32, std::path::PathBuf)>,
     min_replay_seg_id: u32,
-    sync_dir_failed_total: &mut u64,
+    cleanup_failed_total: &mut u64,
 ) -> u64 {
     let (stale, keep): (Vec<_>, Vec<_>) = std::mem::take(segments)
         .into_iter()
         .partition(|(id, _)| *id < min_replay_seg_id);
     *segments = keep;
-    let mut removed = 0u64;
-    for (_, path) in &stale {
-        match store_io.remove_file(path).await {
-            Ok(()) => removed = removed.saturating_add(1),
-            Err(e) => tracing::warn!("Open-Inventur: WAL-Segment {path:?} nicht entfernt: {e}"),
+    let paths: Vec<_> = stale.into_iter().map(|(_, path)| path).collect();
+    match pending.remove_after_commit(&paths).await {
+        Ok(removed) => u64::from(removed),
+        Err(err) => {
+            *cleanup_failed_total = cleanup_failed_total.saturating_add(1);
+            tracing::warn!("Open-Inventur: WAL-Segmente nicht entfernt: {err}");
+            0
         }
     }
-    if removed > 0 {
-        if let Err(e) = store_io.sync_dir(dir).await {
-            *sync_dir_failed_total = sync_dir_failed_total.saturating_add(1);
-            tracing::warn!("Open-Inventur: sync_dir nach WAL-Aufräumen fehlgeschlagen: {e}");
-        }
-    }
-    removed
 }
 
 /// Übernimmt den Befund am Ende eines WAL-Segments in den Öffnungsbericht.
@@ -221,6 +218,54 @@ pub(super) async fn directory_is_pristine(
     Ok(true)
 }
 
+/// `true`, wenn ein WAL-Segment oder ein Snapshot (`actor_state-*`, `time_index-*`)
+/// verschlüsselt ist. Ohne Passphrase und ohne `keys.hdr` fiele das sonst erst auf, nachdem
+/// das Öffnen Dateien verändert hat.
+async fn holds_ciphertext(
+    store_io: &crate::io_seam::StoreIo,
+    path: &std::path::Path,
+) -> Result<bool> {
+    for entry_path in store_io.read_dir(path).await? {
+        let Some(name) = entry_path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let is_wal = name.ends_with(".wal");
+        let is_snapshot = name.ends_with(".bin")
+            && (name.starts_with("actor_state-") || name.starts_with("time_index-"));
+        if !is_wal && !is_snapshot {
+            continue;
+        }
+        let file = store_io
+            .vfs()
+            .open(&entry_path, &contextra_ports::VfsOpenOptions::read_only())?;
+        let mut head = [0u8; crate::wal::mfw5::MFW5_HEADER_LEN];
+        let mut filled = 0;
+        while let Some(rest) = head.get_mut(filled..).filter(|rest| !rest.is_empty()) {
+            let n = file
+                .read_at(rest, filled as u64)
+                .map_err(ContextraError::Io)?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        let head = head.get(..filled).unwrap_or_default();
+        let encrypted = if is_wal {
+            // Ein unbeschriebenes oder zerrissenes Segment belegt nichts; das prüft der Replay.
+            matches!(
+                crate::wal::mfw5::Mfw5Header::decode(head),
+                Ok(header) if header.is_encrypted()
+            )
+        } else {
+            crate::sealed_blob::is_sealed(head)
+        };
+        if encrypted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Rein lesende Open-Prüfung (`D-92`, WPS-09): `store_format = 8` bzw. Altbestand, dazu
 /// verschlüsselter Bestand ohne `keys.hdr` und `keys.hdr` ohne Passphrase.
 ///
@@ -247,7 +292,11 @@ async fn preflight(
             "Store ist verschlüsselt (keys.hdr), aber keine Passphrase angegeben".into(),
         ));
     }
-    if !has_keys && !pristine {
+    let orphaned_ciphertext = !has_keys
+        && config.encryption_passphrase.is_none()
+        && vfs.exists(&config.path)?
+        && holds_ciphertext(store_io, &config.path).await?;
+    if !has_keys && (!pristine || orphaned_ciphertext) {
         return Err(ContextraError::UnsupportedStoreVersion {
             found: "verschlüsselter Store ohne keys.hdr".into(),
         });
@@ -334,12 +383,6 @@ impl LsmStorage {
             ));
         }
 
-        if cfg!(windows) && config.use_mmap {
-            return Err(ContextraError::InvalidInput(
-                "use_mmap is not supported on Windows (D-196)".into(),
-            ));
-        }
-
         // F1.3 / INV-ENOSPC-1 (`D-57`, `D-201`): Dateisystemklasse vor jedem Schreibzugriff prüfen.
         let fs_class = map_fs_class(classify_filesystem(&config.path));
         // B-55c: `tmpfs` nie still als `Local`: ohne ausdrückliches Opt-in abgelehnt.
@@ -404,7 +447,7 @@ impl LsmStorage {
 
         let key_manager = match config.encryption_passphrase.as_deref() {
             Some(passphrase) => Some(Arc::new(
-                open_or_create_keys(&store_io, &config.path, passphrase).await?,
+                open_or_create_keys(&store_io, &config.path, passphrase, config.profile).await?,
             )),
             None => None,
         };
@@ -669,12 +712,11 @@ impl LsmStorage {
         let mut adopt_batch = Vec::new();
 
         for path in sst_files {
-            let reader = SstableReader::open_with_vfs_opts(
+            let reader = SstableReader::open_with_vfs(
                 &path,
                 Arc::clone(&block_cache),
                 key_manager.clone(),
                 Arc::clone(&vfs),
-                config.use_mmap,
             )
             .await?;
 
@@ -761,15 +803,17 @@ impl LsmStorage {
         let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
         // I-STO-7: Segmente unter dem Checkpoint stammen aus einem Absturz zwischen Manifest
         // und Unlink; der Replay überspringt sie ohnehin, also gleich entfernen.
-        let mut sync_dir_failed_total = cleanup_sync_dir_failed;
+        let pending = erasure.pending_ref();
+        let sync_failures_before = pending.sync_failures();
         let stale_wal_deleted = remove_stale_wal_segments(
-            &store_io,
-            &config.path,
+            pending,
             &mut wal_segments,
             min_replay_seg_id,
-            &mut sync_dir_failed_total,
+            &mut cleanup_failed_total,
         )
         .await;
+        let sync_dir_failed_total = cleanup_sync_dir_failed
+            .saturating_add(pending.sync_failures().saturating_sub(sync_failures_before));
         let quarantine_files = count_quarantine_files(&store_io, &config.path)?;
         let mut current_tag = wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag);
         let sst_hwm = crate::manifest::wire_seq_to_commit(max_sst_seq);
@@ -961,7 +1005,7 @@ impl LsmStorage {
                     // Filter ggf. über aktives Erasure-Gate (`MayDrop`).
                     if gate_active {
                         let seq_val = batch.commit_seq.as_u64();
-                        for op in &batch.ops {
+                        for (op, op_key) in crate::record::frame_keys(&batch.ops) {
                             match op {
                                 WalOp::KvPut { key, value } => {
                                     if gate
@@ -989,11 +1033,16 @@ impl LsmStorage {
                                         );
                                     }
                                 }
-                                _ => super::actor::apply_op_to_memtable(
-                                    &replay_memtable,
-                                    op,
-                                    seq_val,
-                                ),
+                                _ => {
+                                    if let Some(op_key) = op_key {
+                                        super::actor::apply_op_to_memtable(
+                                            &replay_memtable,
+                                            op,
+                                            op_key,
+                                            seq_val,
+                                        );
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -1027,12 +1076,11 @@ impl LsmStorage {
                             }
                             return Err(err);
                         }
-                        let reader = SstableReader::open_with_vfs_opts(
+                        let reader = SstableReader::open_with_vfs(
                             &sst_path,
                             Arc::clone(&block_cache),
                             key_manager.clone(),
                             Arc::clone(&vfs),
-                            config.use_mmap,
                         )
                         .await?;
                         manifest
@@ -1195,8 +1243,7 @@ impl LsmStorage {
             erasure.global_collapse_handle(),
         )
         .with_pending_delete(Arc::clone(erasure.pending_ref()))
-        .with_staged_ssts(Arc::clone(&staged_ssts))
-        .with_use_mmap(config.use_mmap);
+        .with_staged_ssts(Arc::clone(&staged_ssts));
 
         if let Some(mo) = merge_operator {
             compaction_engine_builder = compaction_engine_builder.with_merge_operator(mo);
@@ -1260,7 +1307,7 @@ impl LsmStorage {
             max_segment_bytes,
             key_manager: key_manager.clone(),
             clock: Arc::clone(&clock_arc),
-            rng: Arc::clone(&env.rng),
+            entropy: Arc::clone(&env.entropy),
             applier,
             state: Arc::clone(&state),
             snapshots: Arc::clone(&snapshot_registry),
@@ -1322,7 +1369,6 @@ impl LsmStorage {
             quarantine_retention: config.quarantine_retention,
             staged_ssts,
             spawner: lifetime.spawner(),
-            use_mmap: config.use_mmap,
         };
         erasure.attach_deps(store_deps.clone());
         if derived_rebuild_needed {

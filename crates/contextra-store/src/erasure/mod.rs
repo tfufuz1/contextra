@@ -12,6 +12,7 @@
 
 pub(crate) mod filter;
 pub(crate) mod gate;
+pub(crate) mod inventory;
 pub(crate) mod journal;
 pub(crate) mod pending;
 pub(crate) mod purge_lsm;
@@ -1293,7 +1294,7 @@ impl ErasureKernel for StoreErasureKernel {
 
             // Phase 3: WAL-Schnitt nur, wenn alle SSTables durch sind (§7.4)
             let (wal_dropped, wal_freed) = if next_cursor.is_none() {
-                erase_wal_cut(deps, &self.gate, &filter, &self.pending).await?
+                erase_wal_cut(deps, &self.gate, &filter, &scope.keys, &self.pending).await?
             } else {
                 (0, 0)
             };
@@ -1492,6 +1493,15 @@ impl ErasureKernel for StoreErasureKernel {
                 &self.quarantine_first_seen,
             )?;
             quarantine::dispose_for_purge(deps, &plan.keys, &unexpired).await?;
+            // `B-571`: Keine unbekannte oder unreferenzierte Datei beim Siegel.
+            if gated_seq.is_some() {
+                inventory::verify(deps).await?;
+            }
+            // `D-222` Nr. 6: Weitere Namen entfernter Dateien liegen außerhalb unseres Zugriffs.
+            let hardlinked = self.pending.hardlinked_removals();
+            if hardlinked > 0 {
+                exceptions.push(ErasureException::ExternalHardlink { files: hardlinked });
+            }
             if let Some(gs) = gated_seq {
                 if let Some(min_snap) = deps.snapshot_registry.min_read_snapshot() {
                     if min_snap <= gs.0 {

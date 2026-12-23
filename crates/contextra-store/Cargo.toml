@@ -14,6 +14,9 @@ autotests = false
 ring = "1"
 
 [features]
+# NUR MESSUNG (`B-1060`): schreibt keine `CSG2`-Segmente. Ein so erzeugter Store verliert
+# Vektor- und Textindex beim nächsten Öffnen und taugt für nichts anderes.
+exp1-sst-only-probe = []
 default = []
 test-hooks = []
 memory-only-storage = []

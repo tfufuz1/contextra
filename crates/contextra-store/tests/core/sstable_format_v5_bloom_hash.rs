@@ -64,18 +64,18 @@ fn bloom_hash_ids_are_stable() {
 }
 
 #[tokio::test]
-async fn default_writer_emits_v5_and_reads_back() {
+async fn default_writer_emits_v6_and_reads_back() {
     let dir = TempDir::new().expect("tmp");
     let path = dir.path().join("a.sst");
-    build(&path, 5).await;
+    build(&path, 6).await;
     let reader = SstableReader::open(&path, cache()).await.expect("open");
-    assert_eq!(reader.format_version, 5);
+    assert_eq!(reader.format_version, 6);
     assert_all_keys(&reader).await;
     assert!(reader.get(b"v5-key-absent").await.expect("get").is_none());
 }
 
 #[tokio::test]
-async fn v4_input_is_rewritten_as_v5() {
+async fn v4_input_is_rewritten_as_v6() {
     let dir = TempDir::new().expect("tmp");
     let old = dir.path().join("old.sst");
     build(&old, 4).await;
@@ -89,8 +89,8 @@ async fn v4_input_is_rewritten_as_v5() {
         builder.add(&k, &v, seq, 1).await.expect("add");
     }
     builder.finish().await.expect("finish");
-    let rewritten = SstableReader::open(&new, cache()).await.expect("open v5");
-    assert_eq!(rewritten.format_version, 5);
+    let rewritten = SstableReader::open(&new, cache()).await.expect("open v6");
+    assert_eq!(rewritten.format_version, 6);
     assert_all_keys(&rewritten).await;
 }
 
@@ -148,7 +148,7 @@ async fn v5_writer_crash_never_exposes_partial_table() {
             let after = Arc::new(vfs.restart(policy));
             match SstableReader::open_with_vfs(&path, cache(), None, after).await {
                 Ok(reader) => {
-                    assert_eq!(reader.format_version, 5);
+                    assert_eq!(reader.format_version, 6);
                     assert_all_keys(&reader).await;
                     survived += 1;
                 }

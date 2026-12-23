@@ -2,6 +2,7 @@
 //!
 //! Physische Schlüssel (`I-15`):
 //! - Chunk-Datensatz: `t:{tenant}:c:{col_id}:g:{gen}:r:{slot_be32}`
+//! - Vektor zum Datensatz: `t:{tenant}:c:{col_id}:g:{gen}:v:{slot_be32}` (`B-545`)
 //! - Dokument-Manifest: `t:{tenant}:c:{col_id}:dm:{doc_key}`
 //! - Katalog-Mapping: `t:{tenant}:cat:{collection_name}`
 //!
@@ -16,6 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Aktuelle Formatversion eines binären Chunk-Datensatzes (`r:{slot}`).
 pub const CHUNK_RECORD_VERSION: u8 = 1;
+
+/// Aktuelle Formatversion eines Vektoreintrags (`v:{slot}`).
+pub const VECTOR_RECORD_VERSION: u8 = 1;
 
 /// Aktuelle Formatversion eines Dokument-Manifests (`dm:{doc_key}`).
 pub const DOC_MANIFEST_VERSION: u8 = 1;
@@ -152,7 +156,7 @@ pub fn record_key(
 }
 
 /// Physischer Schlüssel, den eine WAL-Operation schreibt oder (bei `Retire`) betrifft;
-/// `PutVector` hat keinen eigenen Schlüssel.
+/// `None` für `PutVector`: Der Operation fehlt die Generation, siehe [`frame_keys`].
 pub fn wal_op_key(op: &contextra_ports::WalOp) -> Option<Bytes> {
     use contextra_ports::WalOp;
     match op {
@@ -176,11 +180,167 @@ pub fn wal_op_key(op: &contextra_ports::WalOp) -> Option<Bytes> {
             ..
         } => Some(manifest_key(*tenant, *col, doc_key)),
         WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => Some(key.clone()),
-        // TODO(DR1 §1.3, B-545): Eigenen Vektor-Schlüssel neben dem `ChunkRecord` vergeben
-        // (Übergang `t:{t}:c:{c}:g:{g}:v:{slot_be32}`, in 8R Präfix `0x05`/Subkind `0x02`),
-        // damit Treffer ohne Vektor gelesen werden; Record und Vektor immer gemeinsam löschen.
         WalOp::PutVector { .. } => None,
     }
+}
+
+/// Alle Operationen eines WAL-Frames mit ihrem physischen Schlüssel.
+///
+/// `PutVector` trägt keine Generation. Der Aktor schreibt den Vektor aber immer in denselben
+/// Frame direkt hinter den `PutRecord` seines Slots; von dort kommt sie. Ein Vektor ohne
+/// diesen Vorgänger hat keinen Datensatz, mit dem er gelöscht würde, und bekommt deshalb
+/// keinen Schlüssel.
+pub(crate) fn frame_keys(
+    ops: &[contextra_ports::WalOp],
+) -> impl Iterator<Item = (&contextra_ports::WalOp, Option<Bytes>)> + '_ {
+    use contextra_ports::WalOp;
+    let mut last_record: Option<(TenantId, CatalogColId, GenerationId, ChunkSlot)> = None;
+    ops.iter().map(move |op| {
+        let key = match op {
+            WalOp::PutVector {
+                tenant, col, slot, ..
+            } => last_record
+                .filter(|(t, c, _, s)| (t, c, s) == (tenant, col, slot))
+                .map(|(t, c, g, s)| vector_key(t, c, g, s)),
+            other => wal_op_key(other),
+        };
+        if let WalOp::PutRecord {
+            tenant,
+            col,
+            gen,
+            slot,
+            ..
+        } = op
+        {
+            last_record = Some((*tenant, *col, *gen, *slot));
+        }
+        (op, key)
+    })
+}
+
+/// Baut den Schlüssel des Vektors zum Datensatz [`record_key`] (`B-545`).
+///
+/// Eigener Schlüssel statt Feld im `ChunkRecord`, damit Treffer ohne Vektor gelesen werden.
+/// Gelöscht wird er immer mit seinem Datensatz: Das Löschgate führt ihn auf dessen Schlüssel
+/// zurück, ein Löschauftrag nennt nur Datensätze.
+pub fn vector_key(
+    tenant: TenantId,
+    col_id: CatalogColId,
+    gen: GenerationId,
+    slot: ChunkSlot,
+) -> Bytes {
+    let prefix = format!(
+        "t:{}:c:{}:g:{}:v:",
+        tenant.as_u64(),
+        col_id.as_u32(),
+        gen.as_u64()
+    );
+    let mut buf = BytesMut::with_capacity(prefix.len() + 4);
+    buf.extend_from_slice(prefix.as_bytes());
+    buf.extend_from_slice(&slot.to_be_bytes());
+    buf.freeze()
+}
+
+/// Kodiert einen Vektor als `version:u8 | dim:u32 | f32…` (Little Endian).
+pub(crate) fn encode_vector(dim: u32, values: &[f32]) -> Bytes {
+    let mut buf = BytesMut::with_capacity(vector_encoded_len(values.len()));
+    buf.extend_from_slice(&[VECTOR_RECORD_VERSION]);
+    buf.extend_from_slice(&dim.to_le_bytes());
+    for v in values {
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    buf.freeze()
+}
+
+/// Kodierte Länge von [`encode_vector`].
+pub(crate) const fn vector_encoded_len(values: usize) -> usize {
+    values.saturating_mul(4).saturating_add(5)
+}
+
+/// Dekodiert einen Vektoreintrag und hängt seine Komponenten an `out` an; liefert die Dimension.
+///
+/// # Fehler
+/// `Serialization` bei unbekannter Version oder einer Länge, die nicht zur Dimension passt;
+/// `out` bleibt dann unverändert.
+pub fn decode_vector_into(data: &[u8], out: &mut Vec<f32>) -> Result<u32> {
+    let mut cursor = Cursor::new(data);
+    let version = cursor.read_u8()?;
+    if version != VECTOR_RECORD_VERSION {
+        return Err(ContextraError::Serialization(
+            format!("unsupported vector record version {version}").into(),
+        ));
+    }
+    let dim = cursor.read_u32_le()?;
+    let len = usize::try_from(dim)
+        .map_err(|_| ContextraError::Serialization("vector dimension exceeds usize".into()))?
+        .checked_mul(4)
+        .ok_or_else(|| ContextraError::Serialization("vector length overflow".into()))?;
+    let raw = cursor.read_exact(len)?;
+    if !cursor.is_eof() {
+        return Err(ContextraError::Serialization(
+            "trailing bytes after vector record".into(),
+        ));
+    }
+    out.extend(
+        raw.chunks_exact(4)
+            .filter_map(|c| c.first_chunk::<4>())
+            .map(|c| f32::from_le_bytes(*c)),
+    );
+    Ok(dim)
+}
+
+/// Dekodiert einen Vektorschlüssel `t:{tenant}:c:{col_id}:g:{gen}:v:{slot_be32}`.
+pub fn decode_vector_key(key: &[u8]) -> Option<(TenantId, CatalogColId, GenerationId, ChunkSlot)> {
+    decode_record_key(&owner_record_key(key)?)
+}
+
+/// Lage des Artbuchstabens (`r` oder `v`) hinter `t:{t}:c:{c}:g:{g}:`; `None`, wenn `bytes`
+/// dieses Präfix nicht vollständig trägt.
+fn slot_kind_offset(bytes: &[u8]) -> Option<usize> {
+    let mut rest = bytes;
+    for tag in [b"t:", b"c:", b"g:"] {
+        rest = rest.strip_prefix(tag)?;
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits == 0 {
+            return None;
+        }
+        rest = rest.get(digits..)?.strip_prefix(b":")?;
+    }
+    bytes.len().checked_sub(rest.len())
+}
+
+/// Tauscht in einem Datensatz- oder Vektorschlüssel (auch in einem Präfix davon) die Art.
+fn swap_slot_kind(bytes: &[u8], from: u8, to: u8) -> Option<Vec<u8>> {
+    let at = slot_kind_offset(bytes)?;
+    let (kind, rest) = bytes.get(at..)?.split_first()?;
+    if *kind != from || !matches!(rest.first(), None | Some(b':')) {
+        return None;
+    }
+    let mut out = bytes.to_vec();
+    *out.get_mut(at)? = to;
+    Some(out)
+}
+
+/// Schlüssel des Datensatzes, zu dem ein Vektorschlüssel gehört; `None` für jeden anderen.
+pub(crate) fn owner_record_key(key: &[u8]) -> Option<Vec<u8>> {
+    // Vorprüfung ohne Allokation: Das Gate fragt für jeden gelesenen Schlüssel.
+    let kind_at = key.len().checked_sub(6)?;
+    if key.get(kind_at..kind_at.checked_add(2)?) != Some(b"v:".as_slice())
+        || slot_kind_offset(key)? != kind_at
+    {
+        return None;
+    }
+    swap_slot_kind(key, b'v', b'r')
+}
+
+/// Wie [`owner_record_key`] für ein Scan-Präfix über Vektoren.
+pub(crate) fn owner_record_prefix(prefix: &[u8]) -> Option<Vec<u8>> {
+    swap_slot_kind(prefix, b'v', b'r')
+}
+
+/// Muster der Vektoren, die ein Löschmuster über Datensätze mit erfasst.
+pub(crate) fn vector_sibling_pattern(record_pattern: &[u8]) -> Option<Vec<u8>> {
+    swap_slot_kind(record_pattern, b'r', b'v')
 }
 
 /// Präfix aller Chunk-Datensätze einer Collection-Generation: `t:{tenant}:c:{col_id}:g:{gen}:r:`.
@@ -811,6 +971,75 @@ mod tests {
         let mk = manifest_key(t, c, &dk);
         assert!(mk.starts_with(&manifest_prefix(t, c)));
         assert_eq!(decode_manifest_key(&mk), Some((t, c, dk)));
+    }
+
+    #[test]
+    fn vector_key_belongs_to_its_record_for_every_slot_byte_pattern() {
+        let t = TenantId::try_new(7).unwrap();
+        let (c, g) = (CatalogColId(3), GenerationId(2));
+        // Slot-Bytes, die selbst wie Trenner aussehen (`:r::`, `:v::`), dürfen nicht täuschen.
+        for raw in [0, 1, 256, u32::MAX, 0x3a72_3a3a, 0x3a76_3a3a, 0x763a_763a] {
+            let s = ChunkSlot(raw);
+            let (vk, rk) = (vector_key(t, c, g, s), record_key(t, c, g, s));
+            assert_eq!(owner_record_key(&vk).as_deref(), Some(rk.as_ref()));
+            assert_eq!(decode_vector_key(&vk), Some((t, c, g, s)));
+            assert_eq!(decode_record_key(&vk), None);
+            assert_eq!(owner_record_key(&rk), None);
+            assert!(vk > rk);
+        }
+        assert_eq!(owner_record_key(b"t:7:c:3:dm:v:abcd"), None);
+        assert_eq!(owner_record_key(b"frei:v:abcd"), None);
+    }
+
+    #[test]
+    fn vector_value_roundtrip_and_rejects_damage() {
+        let values = [1.5f32, -0.0, f32::MIN_POSITIVE];
+        let bytes = encode_vector(3, &values);
+        assert_eq!(bytes.len(), vector_encoded_len(3));
+        let mut out = vec![9.0];
+        assert_eq!(decode_vector_into(&bytes, &mut out).unwrap(), 3);
+        assert_eq!(out, [9.0, 1.5, -0.0, f32::MIN_POSITIVE]);
+
+        let mut trailing = bytes.to_vec();
+        trailing.push(0);
+        let mut unknown = bytes.to_vec();
+        unknown[0] = 2;
+        for bad in [&bytes[..bytes.len() - 1], &trailing, &unknown, &[]] {
+            assert!(decode_vector_into(bad, &mut out).is_err());
+        }
+        assert_eq!(out.len(), 4, "Fehler dürfen nichts anhängen");
+    }
+
+    #[test]
+    fn frame_keys_take_the_generation_from_the_record_of_the_same_slot() {
+        use contextra_ports::WalOp;
+        let t = TenantId::try_new(7).unwrap();
+        let (c, g) = (CatalogColId(3), GenerationId(2));
+        let record = |slot| WalOp::PutRecord {
+            tenant: t,
+            col: c,
+            gen: g,
+            slot: ChunkSlot(slot),
+            record_bytes: Bytes::new(),
+        };
+        let vector = |slot| WalOp::PutVector {
+            tenant: t,
+            col: c,
+            slot: ChunkSlot(slot),
+            dim: 1,
+            values: vec![0.0],
+        };
+        let ops = [record(1), vector(1), record(2), vector(3)];
+        let keys: Vec<_> = frame_keys(&ops).map(|(_, key)| key).collect();
+        assert_eq!(
+            keys,
+            [
+                Some(record_key(t, c, g, ChunkSlot(1))),
+                Some(vector_key(t, c, g, ChunkSlot(1))),
+                Some(record_key(t, c, g, ChunkSlot(2))),
+                None,
+            ]
+        );
     }
 
     #[test]

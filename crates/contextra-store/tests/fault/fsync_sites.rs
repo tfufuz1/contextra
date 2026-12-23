@@ -454,8 +454,7 @@ async fn vector_collection(s: &LsmStorage, dim: u32) {
     assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
 }
 
-/// Ein Commit mit `n` Vektoren. Vektoren stehen im WAL, aber nicht in der MemTable: So wächst
-/// das Segment, ohne einen Flush auszulösen.
+/// Ein Commit mit `n` Vektoren.
 async fn ack_vectors(s: &LsmStorage, n: usize, dim: u32) {
     let ops = vec![
         StagedOp::PutChunk {
@@ -473,8 +472,9 @@ async fn ack_vectors(s: &LsmStorage, n: usize, dim: u32) {
 /// `Buffered` (`B-526`): Ein abgelöstes Segment ist dauerhaft (Inhalt und Name), auch wenn das
 /// Pre-Warming ausfiel und kein anderer `sync_dir` den Namen abdeckt.
 ///
-/// Die Segmentgrenze ist zugleich die Flush-Schwelle der MemTable. Füllten Schlüssel und Werte
-/// das Segment, liefe immer auch ein Flush, und dessen Syncs verdeckten den geprüften.
+/// Die Segmentgrenze ist zugleich die Flush-Schwelle der MemTable, und seit `B-545` stehen auch
+/// Vektoren in ihr. Der Test hält den Flush deshalb an, sonst verdeckten dessen Syncs den
+/// geprüften.
 #[tokio::test]
 async fn buffered_abgeloestes_segment_ist_dauerhaft() {
     const DIM: u32 = 1024;
@@ -487,6 +487,7 @@ async fn buffered_abgeloestes_segment_ist_dauerhaft() {
     let next: &'static str = "wal_000002.wal";
     assert_ne!(first, next);
     *disk.vfs.hooks.fail_first_open.lock() = Some(next);
+    let no_flush = s.hold_flush().await;
     // Füllt das erste Segment über die Grenze (4 MiB); der folgende Commit rotiert.
     vector_collection(&s, DIM).await;
     ack_vectors(&s, 700, DIM).await;
@@ -504,6 +505,7 @@ async fn buffered_abgeloestes_segment_ist_dauerhaft() {
 
     disk.power_loss();
     drop(s);
+    drop(no_flush);
     let mut cfg = disk.cfg();
     buffered_small(&mut cfg);
     let s = disk.open(cfg).await;

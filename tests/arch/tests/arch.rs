@@ -392,3 +392,43 @@ fn engine_hat_keinen_zweiten_tokenizer() {
         "eigene Textzerlegung in der Engine: {funde:?}"
     );
 }
+
+/// `B-1060`: Die Messprobe darf kein Manifest weiterreichen oder einschalten, sonst gelangt sie
+/// in den Release-Baum. Erlaubt ist allein die Definition in `contextra-store`.
+#[test]
+fn b1060_messprobe_wird_nirgends_eingeschaltet() -> Result<(), String> {
+    const PROBE: &str = "exp1-sst-only-probe";
+    let root = workspace_root();
+    let mut manifests = vec![root.join("Cargo.toml")];
+    for dir in ["crates", "benchmarks"] {
+        let entries = std::fs::read_dir(root.join(dir)).map_err(|e| format!("{dir}: {e}"))?;
+        for entry in entries {
+            let manifest = entry
+                .map_err(|e| format!("{dir}: {e}"))?
+                .path()
+                .join("Cargo.toml");
+            if manifest.exists() {
+                manifests.push(manifest);
+            }
+        }
+    }
+    let definition = format!("{PROBE} = []");
+    let mut definitions = 0usize;
+    for manifest in manifests {
+        let text = std::fs::read_to_string(&manifest)
+            .map_err(|e| format!("{}: {e}", manifest.display()))?;
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('#') || !line.contains(PROBE) {
+                continue;
+            }
+            assert!(
+                line == definition && manifest.ends_with("contextra-store/Cargo.toml"),
+                "{}: {PROBE} darf nirgends eingeschaltet werden: {line}",
+                manifest.display()
+            );
+            definitions += 1;
+        }
+    }
+    assert_eq!(definitions, 1, "Definition von {PROBE} fehlt");
+    Ok(())
+}

@@ -41,10 +41,13 @@ pub(crate) fn validate_key(key: &[u8]) -> Result<()> {
 }
 
 pub(crate) fn validate_value(value: &[u8]) -> Result<()> {
-    if value.len() > MAX_VALUE_SIZE {
+    validate_value_len(value.len())
+}
+
+fn validate_value_len(len: usize) -> Result<()> {
+    if len > MAX_VALUE_SIZE {
         return Err(ContextraError::invalid_input(format!(
-            "Value length ({} bytes) exceeds limit of {MAX_VALUE_SIZE} bytes",
-            value.len()
+            "Value length ({len} bytes) exceeds limit of {MAX_VALUE_SIZE} bytes"
         )));
     }
     Ok(())
@@ -59,7 +62,8 @@ pub(crate) fn check_replayable(ops: &[WalOp], commit_seq: u64) -> Result<()> {
             WalOp::PutRecord { record_bytes, .. } => record_bytes.len(),
             WalOp::PutManifest { manifest_bytes, .. } => manifest_bytes.len(),
             WalOp::KvPut { value, .. } => value.len(),
-            WalOp::PutVector { .. } | WalOp::Retire { .. } | WalOp::KvDelete { .. } => 0,
+            WalOp::PutVector { values, .. } => crate::record::vector_encoded_len(values.len()),
+            WalOp::Retire { .. } | WalOp::KvDelete { .. } => 0,
         };
         if key_len > MAX_KEY_SIZE || value_len > MAX_STORED_VALUE_SIZE {
             return Err(ContextraError::UnsupportedStoreVersion {
@@ -105,7 +109,10 @@ pub(crate) fn validate_ops(ops: &[WalOp]) -> Result<()> {
             WalOp::PutRecord { record_bytes, .. } => validate_value(record_bytes)?,
             WalOp::PutManifest { manifest_bytes, .. } => validate_value(manifest_bytes)?,
             WalOp::KvPut { value, .. } => validate_value(value)?,
-            WalOp::PutVector { .. } | WalOp::Retire { .. } | WalOp::KvDelete { .. } => {}
+            WalOp::PutVector { values, .. } => {
+                validate_value_len(crate::record::vector_encoded_len(values.len()))?;
+            }
+            WalOp::Retire { .. } | WalOp::KvDelete { .. } => {}
         }
         payload = payload.saturating_add(encoded_op_len(op));
     }

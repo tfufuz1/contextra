@@ -92,12 +92,11 @@ async fn may_contain_scope(deps: &StoreDeps, path: &Path, scope: &KeyScope) -> R
             segment_hits(deps, path, bytes, scope)
         }
         (Some("quarantine"), Some("sst")) => {
-            let reader = SstableReader::open_with_vfs_opts(
+            let reader = SstableReader::open_with_vfs(
                 path,
                 Arc::clone(&deps.block_cache),
                 deps.key_manager.clone(),
                 Arc::clone(deps.io.vfs()),
-                deps.use_mmap,
             )
             .await?;
             let mut hit = false;

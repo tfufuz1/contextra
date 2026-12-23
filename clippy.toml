@@ -66,8 +66,13 @@ path = "core::result::Result::unwrap_or_default"
 reason = "D-93: Kein stilles Verwerfen von Fehlern mit .unwrap_or_default(); Fehler behandeln oder #[expect(..., reason = \"D-93/<kategorie>: ...\")] verwenden."
 
 # ── D-185 (B-44e): Konstruktoren mit Zufallsseed ─────────────────────────────
-# Es fehlen noch `ahash::AHashMap::new` (store, txn/buffer.rs) und
-# `std::collections::hash_map::RandomState::new` (ports, rng.rs), siehe tests/arch/BACKLOG.md.
+# Es fehlt noch `std::collections::hash_map::RandomState::new` (ports, rng.rs), siehe
+# tests/arch/BACKLOG.md.
+
+[[disallowed-methods]]
+path = "ahash::AHashMap::new"
+reason = "D-185: Zufallsseed. DetMap/DetSet (contextra_types) oder BTreeMap verwenden."
+allow-invalid = true
 
 [[disallowed-methods]]
 path = "ahash::AHashMap::with_capacity"

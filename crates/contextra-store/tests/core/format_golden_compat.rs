@@ -562,5 +562,10 @@ fn format_golden_actor_state_act7_decodes() {
     assert_eq!(bytes.get(..4), Some(&b"ACT7"[..]));
     let state = CatalogState::decode(&bytes).expect("ACT7 decode");
     let again = state.encode().expect("encode");
-    assert_eq!(again, bytes, "Re-Encode muss byte-identisch sein");
+    assert_eq!(
+        again.get(..4),
+        Some(&b"ACT8"[..]),
+        "neu geschrieben wird ACT8"
+    );
+    assert_eq!(CatalogState::decode(&again).expect("ACT8 decode"), state);
 }

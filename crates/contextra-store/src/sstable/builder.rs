@@ -4,6 +4,7 @@
 //! generiert Datenbloecke, Block-Indizes und Bloom-Filter.
 
 use super::block_cache::{BLOCK_SIZE, SSTABLE_MAGIC_MFSX};
+use super::block_codec::BlockCodec;
 use super::bloom::{BloomFilter, BloomHash};
 use crate::wal::KeyManager;
 use bytes::{BufMut, Bytes, BytesMut};
@@ -12,15 +13,16 @@ use contextra_types::{ContextraError, Result, TOMBSTONE_BIT};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Aktuell geschriebene SSTable-Format-Version (V5 = V4-Layout + `bloom_hash_id` im Footer).
-pub const SSTABLE_FORMAT_CURRENT: u16 = 5;
+/// Aktuell geschriebene SSTable-Format-Version. V5 = V4-Layout + `bloom_hash_id` im Footer;
+/// V6 = V5-Layout, verschlüsselte Blöcke mit AAD (`DR1-10`, [`super::block_codec`]).
+pub const SSTABLE_FORMAT_CURRENT: u16 = 6;
 
 /// Länge des Footers der Formate V1–V4.
 pub(super) const TRAILER_LEN_V4: u64 = 54;
-/// Länge des V5-Footers (zusätzliches Byte `bloom_hash_id`).
+/// Länge des Footers ab V5 (zusätzliches Byte `bloom_hash_id`).
 pub(super) const TRAILER_LEN_V5: u64 = 55;
 
-/// A builder for SSTable data blocks (Format v5 default, supports v3/v4).
+/// A builder for SSTable data blocks (Format v6 default, supports v3 to v5).
 pub struct BlockBuilder {
     data: BytesMut,
     offsets: Vec<u32>,
@@ -210,6 +212,12 @@ pub struct SstableMetadata {
     pub max_seq: u64,
 }
 
+/// Name der Temp-Datei, in die der Builder vor der Umbenennung nach `final_name` schreibt.
+/// Das Löschjournal vermerkt genau diesen Namen (`B-571`).
+pub(crate) fn temp_file_name(final_name: &str) -> String {
+    format!("{}.tmp.{}", final_name, std::process::id())
+}
+
 /// A builder for creating new SSTables.
 ///
 /// Note: Uses a whole-SSTable Bloom filter with a default FPR. The Bloom filter FPR should be
@@ -283,7 +291,7 @@ impl SstableBuilder {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("sstable");
-        let tmp_path = parent.join(format!("{}.tmp.{}", file_name, std::process::id()));
+        let tmp_path = parent.join(temp_file_name(file_name));
 
         let open_opts = VfsOpenOptions {
             read: true,
@@ -363,7 +371,7 @@ impl SstableBuilder {
         Ok(())
     }
 
-    /// Explicitly configures the SSTable format version to write (default: 5).
+    /// Explicitly configures the SSTable format version to write (default: 6).
     ///
     /// Nur vor dem ersten [`Self::add`] wirksam: ein späterer Wechsel würde Bloom-Bits
     /// verschiedener Hash-Funktionen mischen und wird deshalb ignoriert.
@@ -471,21 +479,13 @@ impl SstableBuilder {
         )
         .build();
 
-        // Compute CRC before encryption
-        let crc = crc32fast::hash(&block_data);
-        let mut block_with_crc = Vec::with_capacity(4 + block_data.len());
-        block_with_crc.extend_from_slice(&crc.to_le_bytes());
-        block_with_crc.extend_from_slice(&block_data);
-
-        let mut block = Bytes::from(block_with_crc);
-
-        if let Some(km) = &self.key_manager {
-            let (encrypted, nonce) = km.encrypt_auto_nonce(&block)?;
-            let mut new_block = BytesMut::with_capacity(12 + encrypted.len());
-            new_block.put_slice(&nonce);
-            new_block.put_slice(&encrypted);
-            block = new_block.freeze();
+        let block = BlockCodec {
+            key: self.key_manager.as_deref(),
+            format_version: self.format_version,
+            has_crc: true,
+            path: &self.path,
         }
+        .seal(&block_data, self.offset)?;
 
         let block_len = u64::try_from(block.len())
             .map_err(|_| ContextraError::Storage("Block size exceeds u64::MAX".into()))?;
@@ -610,7 +610,7 @@ impl SstableBuilder {
         }
 
         // Trailer V4: [min_tx][max_tx][min_seq][max_seq][bloom_offset][index_offset][version][magic]
-        // (54 B). V5 schiebt `bloom_hash_id: u8` vor die Version (55 B).
+        // (54 B). Ab V5 steht `bloom_hash_id: u8` vor der Version (55 B).
         let mut trailer = BytesMut::with_capacity(55);
         trailer.put_u64_le(self.min_tx_id);
         trailer.put_u64_le(self.max_tx_id);

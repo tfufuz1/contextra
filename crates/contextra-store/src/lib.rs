@@ -59,8 +59,8 @@
 )]
 
 pub mod budget;
-// TODO(DR1-11/DR1-18, F-13, B-903): 3-Backend-Fassade (`std`/`contextra_loom`/`contextra_shuttle`)
-// ausbauen, damit Kernmodule unter Loom/Shuttle prüfbar sind; `csg2` in `DR1-18` entfernen.
+// TODO(DR1-18, F-13, B-903): Kernmodule über `sync` führen, damit sie unter Loom prüfbar sind;
+// `csg2` in `DR1-18` entfernen.
 #[cfg(not(contextra_loom))]
 pub mod compaction;
 /// Segmentcontainer `CSG2` (`WPS-02`): Schreiber und reiner Dekoder.
@@ -128,7 +128,7 @@ pub use compaction::{
 pub use key_source::{KeyMaterialSource, OsKeyMaterialSource, StaticKeyMaterialSource};
 #[cfg(not(contextra_loom))]
 pub use lsm::{
-    repair_wal, BorrowingScan, LostVectorSegment, LsmConfig, LsmStorage, OpenReport,
+    repair_wal, BatchReader, BorrowingScan, LostVectorSegment, LsmConfig, LsmStorage, OpenReport,
     RecoveryPolicy, WalTailLossReport, WalTailPolicy, SCAN_STOP_CHECK_STRIDE,
 };
 #[cfg(not(contextra_loom))]

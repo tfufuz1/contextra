@@ -24,7 +24,7 @@ use std::sync::Arc;
 use tempfile::tempdir;
 
 const CANARY: &str = "zzcanaryterm4711";
-const VICTIM: u32 = 20;
+pub(crate) const VICTIM: u32 = 20;
 
 struct NoCancel;
 impl Cancel for NoCancel {
@@ -60,7 +60,7 @@ impl ProgressSink for Progress<'_> {
     }
 }
 
-async fn drive_purge(storage: &LsmStorage, id: ErasureId) {
+pub(crate) async fn drive_purge(storage: &LsmStorage, id: ErasureId) {
     let kernel = storage.erasure_kernel();
     let reader = kernel.privileged_reader(id).unwrap();
     let clock = SystemClock::new();
@@ -102,7 +102,7 @@ async fn put_canary(store: &LsmStorage) {
     assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
 }
 
-fn victim_scope(id: ErasureId) -> (EraseRequest, ResolvedScope) {
+pub(crate) fn victim_scope(id: ErasureId) -> (EraseRequest, ResolvedScope) {
     let key = contextra_store::record::record_key(
         TenantId::SYSTEM,
         CatalogColId(1),

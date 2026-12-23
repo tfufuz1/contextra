@@ -8,8 +8,8 @@
 use bytes::Bytes;
 use contextra_ports::{CommitOutcome, CommitRequest, StagedOp, StorageEngine};
 use contextra_store::record::{
-    manifest_key, record_key, ChunkSlotRef, DocumentManifest, ManifestSource,
-    StagedDocumentManifest,
+    decode_vector_into, manifest_key, record_key, vector_key, ChunkSlotRef, DocumentManifest,
+    ManifestSource, StagedDocumentManifest,
 };
 use contextra_store::wal::{Action, TxMatch};
 use contextra_store::{LsmConfig, LsmStorage};
@@ -52,11 +52,21 @@ async fn seed(s: &LsmStorage) {
         },
     )
     .await;
+    committed(
+        s,
+        CommitRequest::BindFingerprint {
+            tenant: tenant(),
+            col: COL,
+            dim: 1,
+            fingerprint_bytes: Bytes::from_static(b"fp-1d"),
+        },
+    )
+    .await;
     let chunk = |rec: &'static [u8]| StagedOp::PutChunk {
         tenant: tenant(),
         col: COL,
         record_bytes: Bytes::from_static(rec),
-        vector: None,
+        vector: Some((1, vec![f32::from(rec[0])])),
     };
     let manifest = StagedDocumentManifest {
         content_hash: [7; 32],
@@ -107,6 +117,15 @@ async fn record(s: &LsmStorage, gen: u64, slot: u32) -> Option<Vec<u8>> {
     .map(|v| v.to_vec())
 }
 
+async fn vector(s: &LsmStorage, gen: u64, slot: u32) -> Option<Vec<f32>> {
+    let key = vector_key(tenant(), COL, GenerationId(gen), ChunkSlot(slot));
+    s.get(&key).await.unwrap().map(|v| {
+        let mut out = Vec::new();
+        decode_vector_into(&v, &mut out).unwrap();
+        out
+    })
+}
+
 /// Liest das Manifest und folgt ihm zu den Datensätzen, wie es die Engine tut.
 async fn resolved(s: &LsmStorage) -> (GenerationId, Vec<Option<Vec<u8>>>) {
     let m = manifest(s).await;
@@ -155,6 +174,10 @@ async fn cutover_moves_referenced_records_and_survives_reopen() {
     }
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
     assert_eq!(resolved(&s).await, expected_after_cutover());
+    // Die Vektoren wandern mit ihren Datensätzen (`B-545`).
+    assert_eq!(vector(&s, 1, 0).await, Some(vec![97.0]));
+    assert_eq!(vector(&s, 1, 1).await, Some(vec![99.0]));
+    assert_eq!(vector(&s, 1, 2).await, None);
     // Nicht geflushte Commits vor dem Cutover kommen aus dem WAL; die Stage-SST darf den
     // Replay-Stand nicht anheben (ST-01).
     assert_eq!(record(&s, 0, 1).await, Some(b"b".to_vec()));
@@ -213,6 +236,7 @@ async fn failed_cutover_frame_leaves_old_generation_and_removes_stage() {
         )
     );
     assert_eq!(record(&s, 1, 0).await, None, "Waise ausgetragen");
+    assert_eq!(vector(&s, 1, 0).await, None, "Waise ausgetragen");
     assert!(
         stage_files(dir.path()).is_empty(),
         "{:?}",

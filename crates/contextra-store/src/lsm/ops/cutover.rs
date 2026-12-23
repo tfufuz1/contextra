@@ -23,8 +23,8 @@ use crate::erasure::purge_lsm::{commit_swap, StoreDeps};
 use crate::lsm::catalog_state::CatalogState;
 use crate::manifest::ManifestEntry;
 use crate::record::{
-    decode_manifest_key, decode_record_key, manifest_prefix, record_key, record_prefix,
-    DocumentManifest,
+    decode_manifest_key, decode_record_key, decode_vector_key, manifest_prefix, record_key,
+    record_prefix, vector_key, DocumentManifest,
 };
 use crate::sstable::{SstableBuilder, SstableReader};
 use bytes::Bytes;
@@ -224,6 +224,15 @@ impl LsmStorage {
                     )
                     .await?;
             }
+            // Eigener Durchgang: Alle `:v:`-Schlüssel sortieren hinter allen `:r:`-Schlüsseln.
+            for (&(gen, old), &new) in &moves {
+                let key = vector_key(tenant, col, gen, old);
+                // Ein Datensatz ohne Vektor ist zulässig.
+                if let Some(value) = self.get_at_seq(&key, snapshot_seq).await? {
+                    let key = vector_key(tenant, col, new_gen, new);
+                    builder.add(&key, &value, STAGE_SEQ, STAGE_SEQ).await?;
+                }
+            }
             Some((path, builder))
         };
 
@@ -275,14 +284,13 @@ fn ensure_not_erasing(
     }
 }
 
-/// `true` für eine Stage-SST ohne dauerhaften Cutover: Alle Schlüssel sind Datensätze einer
-/// Collection-Generation über der aktiven. Solche Schlüssel entstehen nur in Phase A, nie
+/// `true` für eine Stage-SST ohne dauerhaften Cutover: Alle Schlüssel sind Datensätze oder
+/// Vektoren einer Collection-Generation über der aktiven. Solche Schlüssel entstehen nur in Phase A, nie
 /// über das WAL.
 pub(crate) fn is_orphan_stage(sst: &SstableReader, catalog: &CatalogState) -> bool {
-    let (Some((t, c, g, _)), Some(last)) = (
-        decode_record_key(sst.first_key()),
-        decode_record_key(sst.last_key()),
-    ) else {
+    let slot_key = |key: &[u8]| decode_record_key(key).or_else(|| decode_vector_key(key));
+    let (Some((t, c, g, _)), Some(last)) = (slot_key(sst.first_key()), slot_key(sst.last_key()))
+    else {
         return false;
     };
     // Erster und letzter Schlüssel mit gleichem Präfix: Alle dazwischen teilen es.
@@ -378,12 +386,11 @@ impl CutoverJob {
             return Err(err);
         }
         let reader = Arc::new(
-            SstableReader::open_with_vfs_opts(
+            SstableReader::open_with_vfs(
                 &path,
                 Arc::clone(&deps.block_cache),
                 deps.key_manager.clone(),
                 Arc::clone(deps.io.vfs()),
-                deps.use_mmap,
             )
             .await?,
         );

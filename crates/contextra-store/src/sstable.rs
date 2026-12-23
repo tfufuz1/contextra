@@ -1,6 +1,7 @@
 //! SSTable (Sorted String Table) implementation.
 
 mod block_cache;
+mod block_codec;
 mod block_search;
 mod bloom;
 mod builder;

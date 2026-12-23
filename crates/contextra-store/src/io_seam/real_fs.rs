@@ -3,7 +3,7 @@
 //! Alle übrigen Produktionsmodule greifen über [`super::StoreIo`] / [`contextra_ports::Vfs`]
 //! auf das Dateisystem zu (`INV-IO1`, Ratchet `tests/core/no_direct_fs_in_production.rs`).
 //! Neben dem [`Vfs`]-Adapter stellt das Modul die zwei Real-FS-Sonderfälle von `StoreIo`
-//! bereit: mmap-Quelle (roher Dateideskriptor) und strikt geprüftes `set_readonly`.
+//! bereit: versiegelte Quelle (roher Dateideskriptor) und strikt geprüftes `set_readonly`.
 
 use contextra_ports::{ContextraError, Result, Vfs, VfsFile, VfsOpenOptions};
 use std::fs::File;
@@ -193,6 +193,14 @@ impl Vfs for RealFs {
                 ContextraError::Io(e)
             }
         })
+    }
+
+    #[cfg(unix)]
+    fn link_count(&self, path: &Path) -> Result<Option<u64>> {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path)
+            .map(|m| Some(m.nlink()))
+            .map_err(ContextraError::Io)
     }
 
     fn set_readonly(&self, path: &Path) -> Result<()> {

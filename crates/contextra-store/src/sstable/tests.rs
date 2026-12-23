@@ -932,44 +932,6 @@ async fn test_block_cache_32_concurrent_readers_hotset_latency() {
         );
 }
 
-#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
-#[tokio::test]
-async fn b501_default_sstable_uses_pread_not_mmap() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("b501_pread.sst");
-    let mut builder = SstableBuilder::create(&path).await.expect("create");
-    builder.add(b"k1", b"v1", 1, 1).await.expect("add");
-    builder.finish().await.expect("finish");
-
-    let bc = create_block_cache(1);
-    let reader = SstableReader::open(&path, Arc::clone(&bc))
-        .await
-        .expect("open default");
-    assert!(
-        !reader.is_memory_mapped(),
-        "D-196 / B-501: Default-Lesepfad darf keine SSTable per mmap abbilden"
-    );
-    let val = reader.get(b"k1").await.expect("get");
-    assert_eq!(val.map(|(v, _, _)| v), Some(Bytes::from_static(b"v1")));
-
-    #[cfg(all(unix, not(miri)))]
-    {
-        let mapped = SstableReader::open_with_vfs_opts(
-            &path,
-            bc,
-            None,
-            Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
-            true,
-        )
-        .await
-        .expect("open opt-in mmap");
-        assert!(
-            mapped.is_memory_mapped(),
-            "Opt-in use_mmap=true sollte auf Unix per mmap abbilden"
-        );
-    }
-}
-
 /// Der Filter wird auf die echte Schlüsselzahl bemessen: FPR ≤ 1,5 % bei 1k, 100k und 500k
 /// Schlüsseln, kein Fixaufschlag für kleine Tabellen.
 #[tokio::test]
@@ -1019,4 +981,93 @@ async fn bloom_filter_of_old_fixture_is_read_from_file() {
     );
     assert!(bloom.may_contain(reader.first_key()));
     assert!(bloom.may_contain(reader.last_key()));
+}
+
+/// Verschlüsselte Tabelle mit gleich langen Blöcken; Schlüssel `k{i:05}`, Wert `klartext-{i:05}`.
+async fn sealed_table(path: &std::path::Path, version: u16) -> Arc<crate::wal::KeyManager> {
+    let km = Arc::new(crate::wal::KeyManager::try_new("block-aad-test", &[9; 32]).unwrap());
+    let mut builder = SstableBuilder::create_with_key_manager(path, Some(Arc::clone(&km)))
+        .await
+        .unwrap();
+    builder.set_format_version(version);
+    for i in 0..600u32 {
+        let (key, value) = (format!("k{i:05}"), format!("klartext-{i:05}"));
+        builder
+            .add(key.as_bytes(), value.as_bytes(), 1, 0)
+            .await
+            .unwrap();
+    }
+    builder.finish().await.unwrap();
+    km
+}
+
+/// `DR1-10`: Zwei gleich lange Blöcke derselben Datei sind nicht vertauschbar. Version 5 bleibt
+/// lesbar und zeigt die Lücke: Dort fehlt der Schlüssel nach dem Tausch ohne Fehler.
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
+#[tokio::test]
+async fn swapped_blocks_are_detected_since_v6() {
+    for version in [5, SSTABLE_FORMAT_CURRENT] {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("swap.sst");
+        let km = sealed_table(&path, version).await;
+        let open =
+            || SstableReader::open_with_key_manager(&path, create_block_cache(1), Some(km.clone()));
+
+        let reader = open().await.unwrap();
+        assert_eq!(reader.format_version, version);
+        let (found, ..) = reader.get(b"k00300").await.unwrap().unwrap();
+        assert_eq!(found.as_ref(), b"klartext-00300");
+        // Block 0 liest schon das Öffnen; getauscht werden 1 und 2.
+        let ranges = reader.block_ranges();
+        let (a, b) = (ranges[1], ranges[2]);
+        assert_eq!(a.1 - a.0, b.1 - b.0, "Vorbedingung: gleiche Länge");
+        // Erster Schlüssel von Block 1, nicht der letzte aus dem Index: Nach dem letzten sucht
+        // der Leser im Folgeblock weiter (Versionen über Blockgrenzen) und fände ihn dort.
+        let prev_last = std::str::from_utf8(&reader.index[0].0).unwrap();
+        let first_in_a: u32 = prev_last.trim_start_matches('k').parse::<u32>().unwrap() + 1;
+        let key_in_a = format!("k{first_in_a:05}").into_bytes();
+        assert_ne!(key_in_a, reader.index[1].0.as_ref(), "Vorbedingung");
+        drop(reader);
+
+        let mut data = std::fs::read(&path).unwrap();
+        let range = |r: (u64, u64)| r.0 as usize..r.1 as usize;
+        let block_a = data[range(a)].to_vec();
+        data.copy_within(range(b), a.0 as usize);
+        data[range(b)].copy_from_slice(&block_a);
+        std::fs::write(&path, &data).unwrap();
+
+        let got = open().await.unwrap().get(&key_in_a).await;
+        if version == 5 {
+            assert_eq!(got.unwrap(), None, "V5 erkennt den Tausch nicht");
+        } else {
+            assert!(got.is_err(), "V6 muss den Tausch melden: {got:?}");
+        }
+    }
+}
+
+/// `D-196` Nr. 1: Der Block-Cache hält das Chiffrat; Treffer liefern trotzdem Klartext.
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
+#[tokio::test]
+async fn cache_entry_of_encrypted_block_holds_no_plaintext() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("cache.sst");
+    let km = sealed_table(&path, SSTABLE_FORMAT_CURRENT).await;
+    let cache = create_block_cache(4);
+    let reader = SstableReader::open_with_key_manager(&path, Arc::clone(&cache), Some(km))
+        .await
+        .unwrap();
+    let ranges = reader.block_ranges();
+    let mut blocks = vec![None; ranges.len()];
+    reader.get_blocks_sync(&ranges, &mut blocks).unwrap();
+    assert!(blocks.iter().all(Option::is_some));
+    for &(offset, _) in &ranges {
+        let entry = cache.get(reader.file_id, offset).expect("Block im Cache");
+        assert!(!entry.windows(9).any(|w| w == b"klartext-"));
+    }
+    // Zweiter Lauf aus dem Cache, einzeln und gebündelt.
+    let mut again = vec![None; ranges.len()];
+    reader.get_blocks_sync(&ranges, &mut again).unwrap();
+    assert_eq!(blocks, again);
+    let (found, ..) = reader.get(b"k00300").await.unwrap().unwrap();
+    assert_eq!(found.as_ref(), b"klartext-00300");
 }

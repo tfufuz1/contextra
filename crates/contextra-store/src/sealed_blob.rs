@@ -59,6 +59,11 @@ fn corrupt(class: BlobClass, what: &str) -> ContextraError {
     ContextraError::Crypto(format!("{class:?}-Datei: {what}").into())
 }
 
+/// `true`, wenn `stored` mit der Kennung der AEAD-Hülle beginnt.
+pub(crate) fn is_sealed(stored: &[u8]) -> bool {
+    stored.starts_with(&MAGIC)
+}
+
 /// Verschlüsselt `plain`, wenn ein Schlüssel vorliegt; sonst unverändert.
 pub(crate) fn seal(km: Option<&KeyManager>, class: BlobClass, plain: &[u8]) -> Result<Vec<u8>> {
     let Some(km) = km else {
@@ -67,8 +72,7 @@ pub(crate) fn seal(km: Option<&KeyManager>, class: BlobClass, plain: &[u8]) -> R
     let sub = km.derive_file_key(class.info())?;
     // Nonce aus dem Zähler des Teilschlüssels (wie CSG2); AES-GCM-SIV bleibt auch bei einer
     // Wiederholung über Prozessgrenzen vertraulich bis auf Gleichheit identischer Klartexte.
-    let (_, nonce) = sub.encrypt_auto_nonce(&[])?;
-    let (cipher, tag) = sub.encrypt_with_nonce_and_aad(&nonce, &class.aad(), plain)?;
+    let (cipher, nonce, tag) = sub.encrypt_auto_nonce_with_aad(&class.aad(), plain)?;
     let mut out = Vec::with_capacity(HEADER_LEN + cipher.len());
     out.extend_from_slice(&MAGIC);
     out.push(class.id());

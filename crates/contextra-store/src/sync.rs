@@ -2,13 +2,61 @@
 //!
 //! Im Normalbau Re-Exports aus `parking_lot` und `std` ohne Laufzeitkosten.
 //! Unter `cfg(contextra_loom)` die Loom-Typen hinter derselben, an `parking_lot`
-//! angelehnten Schnittstelle (kein Poisoning).
+//! angelehnten Schnittstelle (kein Poisoning). [`Condvar`] nimmt den Guard als Wert und gibt
+//! ihn zurück, weil Loom (wie `std`) es nicht anders kann.
+//!
+//! `cfg(contextra_shuttle)` ist reserviert, aber noch ohne Abhängigkeit (`B-553`).
+
+#[cfg(all(contextra_loom, contextra_shuttle))]
+compile_error!("contextra_loom und contextra_shuttle dürfen nicht gleichzeitig aktiv sein");
+
+#[cfg(all(contextra_shuttle, not(contextra_loom)))]
+compile_error!("contextra_shuttle ist noch nicht eingebunden (B-553)");
 
 #[cfg(not(contextra_loom))]
 mod imp {
     pub use parking_lot::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
     pub use std::sync::{atomic, Arc};
     pub use std::thread;
+    use std::time::Duration;
+
+    /// `parking_lot::Condvar` mit der Schnittstelle der Modellprüfer.
+    #[derive(Debug, Default)]
+    pub struct Condvar(parking_lot::Condvar);
+
+    impl Condvar {
+        /// Neue Bedingungsvariable.
+        #[must_use]
+        pub const fn new() -> Self {
+            Self(parking_lot::Condvar::new())
+        }
+
+        /// Gibt die Sperre frei, wartet auf ein Signal und sperrt wieder.
+        pub fn wait<'a, T>(&self, mut guard: MutexGuard<'a, T>) -> MutexGuard<'a, T> {
+            self.0.wait(&mut guard);
+            guard
+        }
+
+        /// Wie [`Self::wait`] mit Obergrenze; `true`, wenn die Frist ablief.
+        pub fn wait_timeout<'a, T>(
+            &self,
+            mut guard: MutexGuard<'a, T>,
+            timeout: Duration,
+        ) -> (MutexGuard<'a, T>, bool) {
+            let timed_out = self.0.wait_for(&mut guard, timeout).timed_out();
+            (guard, timed_out)
+        }
+
+        /// Weckt einen Wartenden.
+        pub fn notify_one(&self) {
+            self.0.notify_one();
+        }
+
+        /// Weckt alle Wartenden.
+        pub fn notify_all(&self) {
+            self.0.notify_all();
+        }
+    }
 }
 
 #[cfg(contextra_loom)]
@@ -16,6 +64,53 @@ mod imp {
     pub use loom::sync::{atomic, Arc, MutexGuard, RwLockReadGuard, RwLockWriteGuard};
     pub use loom::thread;
     use std::sync::PoisonError;
+    use std::time::Duration;
+
+    /// `loom::sync::Condvar` ohne Poisoning.
+    #[derive(Debug)]
+    pub struct Condvar(loom::sync::Condvar);
+
+    impl Condvar {
+        /// Neue Bedingungsvariable (unter Loom nicht `const`).
+        #[must_use]
+        pub fn new() -> Self {
+            Self(loom::sync::Condvar::new())
+        }
+
+        /// Gibt die Sperre frei, wartet auf ein Signal und sperrt wieder.
+        pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> MutexGuard<'a, T> {
+            self.0.wait(guard).unwrap_or_else(PoisonError::into_inner)
+        }
+
+        /// Wie [`Self::wait`]; Loom kennt keine Zeit, die Frist läuft dort nie ab.
+        pub fn wait_timeout<'a, T>(
+            &self,
+            guard: MutexGuard<'a, T>,
+            timeout: Duration,
+        ) -> (MutexGuard<'a, T>, bool) {
+            let (guard, result) = self
+                .0
+                .wait_timeout(guard, timeout)
+                .unwrap_or_else(PoisonError::into_inner);
+            (guard, result.timed_out())
+        }
+
+        /// Weckt einen Wartenden.
+        pub fn notify_one(&self) {
+            self.0.notify_one();
+        }
+
+        /// Weckt alle Wartenden.
+        pub fn notify_all(&self) {
+            self.0.notify_all();
+        }
+    }
+
+    impl Default for Condvar {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
 
     /// `parking_lot`-kompatibler Mutex über `loom::sync::Mutex`.
     #[derive(Debug)]

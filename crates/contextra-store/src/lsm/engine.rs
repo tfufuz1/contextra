@@ -165,9 +165,9 @@ impl LsmStorage {
             .map(SourceRecord::from))
     }
 
-    /// Markiert eine weich gelöschte Quelle als physisch entfernt und gibt ihre Slots frei.
-    /// Eine aktive Quelle wird abgelehnt (`InvalidInput`). Wird beim nächsten Snapshot dauerhaft;
-    /// nach einem Absturz davor erscheint sie wieder als `Retired` (sicher: erneutes Erase).
+    /// Entfernt eine weich gelöschte Quelle aus dem Katalog; `source_record` liefert danach
+    /// `None`. Eine aktive Quelle wird abgelehnt (`InvalidInput`), eine unbekannte ist schon
+    /// entfernt (der WAL-Schnitt des Löschlaufs erledigt das selbst, `D-222` Nr. 2).
     pub async fn mark_source_purged(
         &self,
         tenant: TenantId,
@@ -421,6 +421,17 @@ impl LsmStorage {
     }
 
     /// Fault-Regeln dieses Stores (an das MFW5-Writer-Handle gebunden).
+    /// Hält `flush_mutex`, solange der Rückgabewert lebt: Kein Flush läuft, der Writer
+    /// rotiert trotzdem. Nur für Tests, die die Syncs der Rotation einzeln prüfen.
+    #[cfg(feature = "fault-injection")]
+    pub async fn hold_flush(&self) -> Box<dyn std::any::Any> {
+        Box::new(
+            Arc::clone(&self.flush_ctx.deps.flush_mutex)
+                .lock_owned()
+                .await,
+        )
+    }
+
     #[cfg(feature = "fault-injection")]
     pub fn faults(&self) -> &crate::wal::WalFaults {
         &self.pipeline.faults

@@ -8,7 +8,7 @@ use crate::io_seam::StoreIo;
 use contextra_types::{ContextraError, ErasureError, ErasureIoStage, PendingListDefect};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{Mutex, Notify};
 
@@ -29,6 +29,11 @@ pub(crate) struct PendingDelete {
     leases: Arc<FileLeaseRegistry>,
     /// P1 Stufe 2: Manifest-Referenz, um noch referenzierte Dateien vor `remove_file` zu schützen.
     manifest: OnceLock<Arc<crate::manifest::Manifest>>,
+    /// Seit dem Öffnen entfernte Dateien, die weitere Namen (Hardlinks) hatten. Nur im
+    /// Speicher: Nach einem Absturz ist die Zahl nicht mehr feststellbar.
+    hardlinked: AtomicU32,
+    /// Seit dem Öffnen gescheiterte `sync_dir` nach Entfernungen (`OpenReport`).
+    sync_failures: AtomicU32,
 }
 
 struct PendingState {
@@ -101,6 +106,8 @@ impl PendingDelete {
             retry_limit,
             leases: Arc::new(FileLeaseRegistry::new()),
             manifest: OnceLock::new(),
+            hardlinked: AtomicU32::new(0),
+            sync_failures: AtomicU32::new(0),
         })
     }
 
@@ -361,6 +368,16 @@ impl PendingDelete {
         }
     }
 
+    /// Anzahl der seit dem Öffnen entfernten Dateien mit weiteren Namen (`D-222` Nr. 6).
+    pub(crate) fn hardlinked_removals(&self) -> u32 {
+        self.hardlinked.load(Ordering::Acquire)
+    }
+
+    /// Zahl der seit dem Öffnen gescheiterten `sync_dir` nach Entfernungen.
+    pub(crate) fn sync_failures(&self) -> u64 {
+        u64::from(self.sync_failures.load(Ordering::Acquire))
+    }
+
     /// Ob noch Einträge auf ihre Löschung warten (`seal` verweigert dann, WPS-06).
     pub async fn has_outstanding(&self) -> bool {
         !self.state.lock().await.entries.is_empty()
@@ -441,8 +458,20 @@ impl PendingDelete {
                 had_lease_pending = true;
                 continue;
             }
+            // `D-222` Nr. 6: Namenszahl vor dem Entfernen lesen. `None` heißt nicht
+            // feststellbar; ein Lesefehler (auch „fehlt“) entscheidet erst `remove_file`.
+            let links = match self.io.link_count(&full).await {
+                Ok(links) => links,
+                Err(e) => {
+                    tracing::debug!(path = ?full, error = %e, "Namenszahl nicht lesbar");
+                    None
+                }
+            };
             match self.io.remove_file(&full).await {
                 Ok(()) | Err(contextra_types::ContextraError::NotFound(_)) => {
+                    if links.is_some_and(|n| n > 1) {
+                        self.hardlinked.fetch_add(1, Ordering::AcqRel);
+                    }
                     removed_rel.push(rel.clone());
                     if let Some(parent) = full.parent() {
                         if !parent.as_os_str().is_empty() {
@@ -466,6 +495,7 @@ impl PendingDelete {
                 tracing::warn!(dir = ?parent, error = %e, "pending-delete sync_dir failed");
                 had_error = true;
                 failed_parents.insert(parent);
+                self.sync_failures.fetch_add(1, Ordering::AcqRel);
             }
         }
         removed_rel.retain(|rel| {

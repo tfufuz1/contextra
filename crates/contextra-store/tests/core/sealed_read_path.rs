@@ -1,5 +1,5 @@
-//! Lesepfad versiegelter SSTables (`WP-P2`, `INV-SEAL-1`): kein Blocking-Pool, Zero-Copy-Map,
-//! Freigabe der Abbildung, `multi_get_at` gleich Einzelzugriffen.
+//! Lesepfad versiegelter SSTables (`WP-P2`, `INV-SEAL-1`): kein Blocking-Pool,
+//! `multi_get_at` gleich Einzelzugriffen.
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
@@ -27,14 +27,11 @@ async fn build(path: &Path, n: usize) {
     builder.finish().await.expect("finish");
 }
 
-/// `mmap` ist seit `D-196` abgewählt und nur noch ausdrücklich erhältlich.
-async fn open(path: &Path, cache: Arc<BlockCache>, use_mmap: bool) -> SstableReader {
+async fn open(path: &Path, cache: Arc<BlockCache>) -> SstableReader {
     let vfs = Arc::clone(StoreEnv::system().io.vfs());
-    let reader = SstableReader::open_with_vfs_opts(path, cache, None, vfs, use_mmap)
+    SstableReader::open_with_vfs(path, cache, None, vfs)
         .await
-        .expect("open");
-    assert_eq!(reader.is_memory_mapped(), use_mmap);
-    reader
+        .expect("open")
 }
 
 #[test]
@@ -54,12 +51,6 @@ fn read_path_sources_never_use_the_blocking_pool() {
 /// Scan und Stream müssen trotzdem fertig werden.
 #[test]
 fn reads_complete_while_the_blocking_pool_is_saturated() {
-    for use_mmap in [false, true] {
-        reads_complete_while_saturated(use_mmap);
-    }
-}
-
-fn reads_complete_while_saturated(use_mmap: bool) {
     let dir = TempDir::new().expect("tmp");
     let path = dir.path().join("t.sst");
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -74,7 +65,7 @@ fn reads_complete_while_saturated(use_mmap: bool) {
 
         let reads = async {
             let cache = Arc::new(BlockCache::new(1));
-            let reader = Arc::new(open(&path, cache, use_mmap).await);
+            let reader = Arc::new(open(&path, cache).await);
             assert!(reader.get(&key(1_234)).await.expect("get").is_some());
             let all = reader
                 .scan_range(std::ops::Bound::Unbounded, std::ops::Bound::Unbounded)
@@ -94,27 +85,6 @@ fn reads_complete_while_saturated(use_mmap: bool) {
         blocker.await.expect("join").expect("recv");
         finished.expect("read path waited for the blocking pool");
     });
-}
-
-#[cfg(target_os = "linux")]
-#[tokio::test]
-async fn dropping_the_last_reader_releases_the_mapping() {
-    let dir = TempDir::new().expect("tmp");
-    let path = dir.path().join("released-after-drop.sst");
-    build(&path, 500).await;
-    let mapped = || {
-        std::fs::read_to_string("/proc/self/maps")
-            .expect("maps")
-            .contains("released-after-drop.sst")
-    };
-    let cache = Arc::new(BlockCache::new(1 << 20));
-    let reader = open(&path, Arc::clone(&cache), true).await;
-    let value = reader.get(&key(3)).await.expect("get").expect("hit");
-    drop(value);
-    assert!(!cache.is_empty() && mapped());
-    drop(reader);
-    assert_eq!(cache.len(), 0, "cached slices must go with the reader");
-    assert!(!mapped(), "mapping still alive after the last reader");
 }
 
 #[tokio::test]
@@ -191,8 +161,7 @@ async fn sstable_direct_io_unaligned_und_eof_lesen() {
     builder.finish().await.expect("finish");
 
     let cache = Arc::new(BlockCache::new(1 << 20));
-    let reader = open(&path, cache, false).await;
-    assert!(!reader.is_memory_mapped());
+    let reader = open(&path, cache).await;
     // Auf ext4/NVMe ist `O_DIRECT` aktiv; auf einem tmpfs-Bind-Mount greift der Fallback.
     for i in 0..300usize {
         let k = format!("d/{i:04}");
@@ -221,8 +190,7 @@ async fn sstable_direct_io_tmpfs_fallback() {
     let path = dir.path().join("tmpfs.sst");
     build(&path, 50).await;
     let cache = Arc::new(BlockCache::new(1 << 20));
-    let reader = open(&path, cache, false).await;
-    assert!(!reader.is_memory_mapped());
+    let reader = open(&path, cache).await;
     assert!(reader.get(&key(42)).await.expect("get").is_some());
 }
 
@@ -232,7 +200,7 @@ async fn sstable_get_blocks_sync_qd4_und_qd1() {
     let path = dir.path().join("qd.sst");
     build(&path, 1_000).await;
     let cache = Arc::new(BlockCache::new(1 << 20));
-    let reader = open(&path, cache, false).await;
+    let reader = open(&path, cache).await;
     let offsets = reader.block_ranges();
     assert!(offsets.len() >= 2, "erwarte mehrere Blöcke");
     let mut out_qd4: Vec<Option<bytes::Bytes>> = vec![None; offsets.len()];
@@ -278,8 +246,7 @@ async fn sstable_direct_io_hat_keinen_page_cache_zuwachs() {
     build(&path, 500).await;
 
     let cache = Arc::new(BlockCache::new(1 << 20));
-    let reader = open(&path, cache, false).await;
-    assert!(!reader.is_memory_mapped());
+    let reader = open(&path, cache).await;
     let before = read_cgroup_file_bytes();
     for i in 0..200usize {
         assert!(reader.get(&key(i)).await.expect("get").is_some());

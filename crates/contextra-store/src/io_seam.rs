@@ -9,7 +9,6 @@ mod env;
 mod real_fs;
 
 pub use env::{FreeSpaceProbe, StoreEnv};
-#[cfg(not(contextra_loom))]
 pub(crate) use real_fs::sync_written;
 #[cfg(not(contextra_loom))]
 pub(crate) use real_fs::DirectReadFile;
@@ -213,7 +212,7 @@ pub(crate) fn harden_frames(
         out.commit(file.min_len)
     };
     match rewrite(RewriteTarget::NewFile(tmp)) {
-        Err(error) if crate::lsm::ops::compaction::is_enospc_error(&error) => {
+        Err(error) if is_enospc_error(&error) => {
             tracing::warn!(%error, path = ?path, "Kein Platz für die Kopie, Datei wird überschrieben");
             rewrite(RewriteTarget::InPlace)
         }
@@ -276,6 +275,25 @@ pub(crate) fn parent_dir(path: &Path) -> &Path {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
     }
+}
+
+/// Prüft, ob ein Fehler auf erschöpften Plattenspeicher (`ENOSPC` / `StorageFull`) hinweist (`I-8`).
+pub(crate) fn is_enospc_error(err: &ContextraError) -> bool {
+    match err {
+        ContextraError::Io(io_err) => is_enospc_io(io_err),
+        ContextraError::Storage(msg) => {
+            let lower = msg.to_ascii_lowercase();
+            lower.contains("enospc") || lower.contains("no space left on device")
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn is_enospc_io(io_err: &std::io::Error) -> bool {
+    if io_err.kind() == std::io::ErrorKind::StorageFull {
+        return true;
+    }
+    matches!(io_err.raw_os_error(), Some(28) | Some(112))
 }
 
 /// Erkennt Temp-Reste des **früheren** Schemas (`{ziel}.tmp.{pid}.{counter}` bzw.
@@ -577,7 +595,7 @@ impl IoWriteStats {
 #[derive(Clone)]
 pub struct StoreIo {
     vfs: Arc<dyn Vfs>,
-    /// `true` nur für das echte Dateisystem (`RealFs`); nur dort ist mmap möglich.
+    /// `true` nur für das echte Dateisystem (`RealFs`); nur dort prüft `set_readonly` die Rechte nach.
     real_fs: bool,
     /// Prozessinterne Schreib- und Sync-Zähler (S-04, S-05).
     write_stats: Arc<IoWriteStats>,
@@ -644,23 +662,6 @@ impl StoreIo {
             ledger.record_and_verify_manifest(self.vfs.as_ref(), state)?;
         }
         Ok(())
-    }
-
-    /// Returns `true` if this port is backed by the real filesystem and can serve mmap.
-    pub fn supports_mmap(&self) -> bool {
-        self.real_fs
-    }
-
-    /// Opens `path` as a plain `std::fs::File` for memory mapping.
-    ///
-    /// Returns `Ok(None)` for every non-real `Vfs` (in-memory, crash or fault injection),
-    /// whose callers must fall back to reading through the port. This is the only place
-    /// besides `RealFs` that hands out a raw file descriptor.
-    pub fn open_mmap_source(&self, path: &Path) -> Result<Option<std::fs::File>> {
-        if !self.real_fs {
-            return Ok(None);
-        }
-        RealFs.open_sealed_source(path)
     }
 
     /// Returns a reference to the inner `Vfs`.
@@ -819,6 +820,15 @@ impl StoreIo {
         let vfs = Arc::clone(&self.vfs);
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.exists(&p))
+            .await
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
+    }
+
+    /// Anzahl der Namen der Datei (`Vfs::link_count`); `None` heißt nicht feststellbar.
+    pub async fn link_count(&self, path: &Path) -> Result<Option<u64>> {
+        let vfs = Arc::clone(&self.vfs);
+        let p = path.to_path_buf();
+        tokio::task::spawn_blocking(move || vfs.link_count(&p))
             .await
             .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
     }

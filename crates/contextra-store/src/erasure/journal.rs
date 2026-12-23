@@ -239,6 +239,10 @@ pub(crate) fn encode_exceptions(
                 out.push(6);
                 out.extend_from_slice(&min_seq.to_le_bytes());
             }
+            ErasureException::ExternalHardlink { files } => {
+                out.push(7);
+                out.extend_from_slice(&files.to_le_bytes());
+            }
             _ => out.push(1),
         }
     }
@@ -288,6 +292,10 @@ pub(crate) fn decode_exceptions(
             6 => {
                 let min_seq = r.read_u64()?;
                 out.push(ErasureException::OverlappingSnapshotPinned { min_seq });
+            }
+            7 => {
+                let files = r.read_u32()?;
+                out.push(ErasureException::ExternalHardlink { files });
             }
             _ => return Err(ErasureError::Io("unknown exception tag".into())),
         }

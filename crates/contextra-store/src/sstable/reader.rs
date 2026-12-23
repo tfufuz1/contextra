@@ -4,21 +4,21 @@
 //! mit Block-Caching und Bloom-Filter-Abfragen.
 
 use super::block_cache::{BlockCache, SSTABLE_MAGIC_LEGACY, SSTABLE_MAGIC_MFSX};
+use super::block_codec::BlockCodec;
 use super::block_search::{
     binary_search_entry_in_block, binary_search_first_index_in_block, get_entry_at_index,
 };
 use super::bloom::{BloomFilter, BloomHash};
-use super::builder::{SstableMetadata, TRAILER_LEN_V4, TRAILER_LEN_V5};
-use super::cursor::SstableCursor;
+use super::builder::{SstableMetadata, SSTABLE_FORMAT_CURRENT, TRAILER_LEN_V4, TRAILER_LEN_V5};
+use super::cursor::{decode_entry, SstableCursor};
 use super::io::pread_exact;
 use super::stream::SstableStream;
 use crate::wal::KeyManager;
 use bytes::Bytes;
 use contextra_ports::{Vfs, VfsFile, VfsOpenOptions};
-use contextra_sys::{SealedFile, SealedMap};
 use contextra_types::{ContextraError, Result};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 /// Helper function to parse block trailer across format versions v0..v4.
@@ -225,15 +225,6 @@ pub(super) fn may_contain_key_in_block_bloom(
     }
 }
 
-/// Eigentümer-Hülle, damit [`Bytes`] die Abbildung am Leben hält.
-struct MapOwner(Arc<SealedMap>);
-
-impl AsRef<[u8]> for MapOwner {
-    fn as_ref(&self) -> &[u8] {
-        self.0.as_slice()
-    }
-}
-
 /// Byte-Quelle einer versiegelten SSTable (`INV-SEAL-1`: nach dem `rename` nie in-place
 /// verändert oder gekürzt, Entfernen nur per `unlink`).
 pub(super) enum BlockSource {
@@ -243,18 +234,16 @@ pub(super) enum BlockSource {
         file: Arc<crate::io_seam::DirectReadFile>,
         len: u64,
     },
-    /// Echtes Dateisystem (nur bei explizitem `use_mmap`): ganze Datei gemappt.
-    Mapped { bytes: Bytes, map: Arc<SealedMap> },
     /// Test-/Fault-VFS (und Fallback bei `tmpfs` ohne `O_DIRECT`): synchrones `read_at`.
     File(Arc<dyn VfsFile>),
 }
 
 impl BlockSource {
-    fn open(vfs: &dyn Vfs, path: &Path, use_mmap: bool) -> Result<(Self, u64)> {
+    fn open(vfs: &dyn Vfs, path: &Path) -> Result<(Self, u64)> {
         let file_size = vfs.len(path)?;
         // D-196 / B-546: `O_DIRECT` ist Standard auf echten Dateisystemen, damit der
-        // BlockCache der einzige Puffer bleibt. `mmap` nur auf ausdrücklichen Wunsch.
-        if !use_mmap && !cfg!(miri) && !cfg!(windows) && file_size > 0 {
+        // BlockCache der einzige Puffer bleibt.
+        if !cfg!(miri) && !cfg!(windows) && file_size > 0 {
             if let Some(raw) = vfs.open_sealed_source(path)? {
                 // Gepufferten FD vor dem `O_DIRECT`-Open verdrängen und schließen.
                 crate::io_seam::DirectReadFile::evict_and_drop(raw, file_size);
@@ -280,28 +269,11 @@ impl BlockSource {
                 }
             }
         }
-        if use_mmap && !cfg!(miri) && !cfg!(windows) && file_size > 0 {
-            if let Some(raw) = vfs.open_sealed_source(path)? {
-                match SealedFile::new_verified(raw, file_size).and_then(|f| f.map_readonly()) {
-                    Ok(map) => {
-                        if let Err(e) = map.advise_random() {
-                            tracing::debug!("madvise(random) failed: {e}");
-                        }
-                        let map = Arc::new(map);
-                        let bytes = Bytes::from_owner(MapOwner(Arc::clone(&map)));
-                        return Ok((Self::Mapped { bytes, map }, file_size));
-                    }
-                    Err(e) => {
-                        tracing::warn!(path = %path.display(), "mmap failed, using read_at: {e}");
-                    }
-                }
-            }
-        }
         let file = vfs.open(path, &VfsOpenOptions::read_only())?;
         Ok((Self::File(Arc::from(file)), file_size))
     }
 
-    /// Liest exakt `len` Bytes ab `offset` (gemappt: ohne Kopie, direkt: 4-KiB-aligned).
+    /// Liest exakt `len` Bytes ab `offset` (direkt: 4-KiB-aligned).
     fn read(&self, offset: u64, len: usize) -> std::io::Result<Bytes> {
         match self {
             Self::Direct {
@@ -380,18 +352,6 @@ impl BlockSource {
                 })?;
                 Ok(Bytes::copy_from_slice(slice))
             }
-            Self::Mapped { bytes, .. } => {
-                let range = contextra_types::try_narrow::<_, usize>(offset)
-                    .and_then(|start| Some(start..start.checked_add(len)?))
-                    .filter(|r| r.end <= bytes.len())
-                    .ok_or_else(|| {
-                        std::io::Error::new(
-                            std::io::ErrorKind::UnexpectedEof,
-                            "read beyond end of SSTable",
-                        )
-                    })?;
-                Ok(bytes.slice(range))
-            }
             Self::File(file) => {
                 let mut buf = vec![0u8; len];
                 pread_exact(file.as_ref(), &mut buf, offset)?;
@@ -421,26 +381,14 @@ pub struct SstableReader {
     pub(super) bloom_filter: Option<BloomFilter>,
     /// Hash-Funktion der Bloom-Bits (V5: Footer-Byte, davor implizit BLAKE3).
     pub(super) bloom_hash: BloomHash,
-    /// `madvise(willneed)` läuft höchstens einmal je Reader.
-    read_ahead_advised: AtomicBool,
     /// Whether blocks have CRC32 checksums.
     pub(super) has_crc: bool,
-    /// Format version of the SSTable file (0 bis 5).
+    /// Format version of the SSTable file (0 bis 6).
     pub format_version: u16,
     /// Verwerf-Horizont (ST-00b, `D-103`): Beim Erzeugen dieser Tabelle in diesem Prozess
     /// können Versionen mit `seq < history_floor` verworfen worden sein. Nur im Speicher;
     /// beim Öffnen 0, denn jeder Leser eines neuen Prozesses liegt über allen Altdaten.
     history_floor: AtomicU64,
-}
-
-impl Drop for SstableReader {
-    /// Gecachte Ausschnitte halten die Abbildung am Leben; mit dem letzten Reader-`Arc`
-    /// fallen sie weg, damit eine entfernte Datei auch wirklich freigegeben wird.
-    fn drop(&mut self) {
-        if self.is_memory_mapped() {
-            self.block_cache.evict_file(self.file_id);
-        }
-    }
 }
 
 impl SstableReader {
@@ -500,17 +448,6 @@ impl SstableReader {
         key_manager: Option<Arc<KeyManager>>,
         vfs: Arc<dyn Vfs>,
     ) -> Result<Self> {
-        Self::open_with_vfs_opts(path, block_cache, key_manager, vfs, false).await
-    }
-
-    /// Öffnet eine SSTable mit expliziter Wahl des `mmap`-Schalters (`D-196`, `B-501`).
-    pub async fn open_with_vfs_opts(
-        path: impl AsRef<Path>,
-        block_cache: Arc<BlockCache>,
-        key_manager: Option<Arc<KeyManager>>,
-        vfs: Arc<dyn Vfs>,
-        use_mmap: bool,
-    ) -> Result<Self> {
         let path_buf = path.as_ref().to_path_buf();
         let derived_km = if let Some(ref km) = key_manager {
             let file_id = path_buf
@@ -522,13 +459,13 @@ impl SstableReader {
             None
         };
 
-        let (source, file_size) = BlockSource::open(vfs.as_ref(), &path_buf, use_mmap)?;
+        let (source, file_size) = BlockSource::open(vfs.as_ref(), &path_buf)?;
 
         if file_size < 12 {
             return Err(ContextraError::Storage("SSTable file too small".into()));
         }
 
-        // Read trailer: last 55 bytes (v5), 54 bytes (v1..v4) or 52 bytes (v0)
+        // Read trailer: last 55 bytes (v5, v6), 54 bytes (v1..v4) or 52 bytes (v0)
         let mut trailer_data = {
             let read_len = usize::try_from(TRAILER_LEN_V5.min(file_size))
                 .map_err(|_| ContextraError::Storage("File size conversion failed".into()))?;
@@ -538,12 +475,12 @@ impl SstableReader {
                 .to_vec()
         };
 
-        // V5 erkennen (Magic + Version am Dateiende), `bloom_hash_id` herauslösen und den
+        // Ab V5 (Magic + Version am Dateiende) `bloom_hash_id` herauslösen und den
         // Rest auf das 54-Byte-Layout normalisieren, das V1–V4 teilen.
         let mut bloom_hash = BloomHash::Blake3Legacy;
         let is_v5_trailer = trailer_data.len() == 55
             && crate::util::le_u32_at(&trailer_data, 51, "v5 magic")? == SSTABLE_MAGIC_MFSX
-            && crate::util::le_u16_at(&trailer_data, 49, "v5 version")? == 5;
+            && crate::util::le_u16_at(&trailer_data, 49, "v5 version")? >= 5;
         if is_v5_trailer {
             bloom_hash = BloomHash::from_id(trailer_data.remove(48))?;
         } else if trailer_data.len() == 55 {
@@ -592,8 +529,10 @@ impl SstableReader {
             }
         }
 
-        // Unknown format version error check (supports versions up to v5)
-        if is_mfsx && (format_version > 5 || (format_version == 5) != is_v5_trailer) {
+        // Unknown format version error check (supports versions up to v6)
+        if is_mfsx
+            && (format_version > SSTABLE_FORMAT_CURRENT || (format_version >= 5) != is_v5_trailer)
+        {
             return Err(ContextraError::Storage(
                 format!("Unsupported SSTable format version: {}", format_version).into(),
             ));
@@ -841,13 +780,15 @@ impl SstableReader {
 
         let first_key = if let Some(&(_, offset)) = index.first() {
             let next_offset = index.get(1).map_or(index_offset, |(_, o)| *o);
-            let block = Self::read_block_from(
-                &source,
-                offset,
-                next_offset,
-                &derived_km,
+            let block = BlockCodec {
+                key: derived_km.as_deref(),
+                format_version,
                 has_crc,
-                &path_buf,
+                path: &path_buf,
+            }
+            .open(
+                Self::read_stored_block(&source, offset, next_offset)?,
+                offset,
             )?;
             if block.len() < 2 {
                 return Err(ContextraError::ParseError(
@@ -910,21 +851,14 @@ impl SstableReader {
             key_manager: derived_km,
             bloom_filter,
             bloom_hash,
-            read_ahead_advised: AtomicBool::new(false),
             has_crc,
             format_version,
             history_floor: AtomicU64::new(0),
         })
     }
 
-    fn read_block_from(
-        source: &BlockSource,
-        offset: u64,
-        next_offset: u64,
-        key_manager: &Option<Arc<KeyManager>>,
-        has_crc: bool,
-        path: &Path,
-    ) -> Result<Bytes> {
+    /// Bytes eines Blocks, wie sie auf der Platte stehen.
+    fn read_stored_block(source: &BlockSource, offset: u64, next_offset: u64) -> Result<Bytes> {
         if next_offset <= offset {
             return Err(ContextraError::Storage(
                 "corrupted SSTable block offsets: next_offset <= offset".into(),
@@ -941,65 +875,49 @@ impl SstableReader {
             ));
         }
 
-        let buf = source
+        source
             .read(offset, len)
-            .map_err(|e| ContextraError::Storage(format!("Block read failed: {e}").into()))?;
+            .map_err(|e| ContextraError::Storage(format!("Block read failed: {e}").into()))
+    }
 
-        let block_data = if let Some(km) = key_manager {
-            let nonce_slice = buf
-                .get(0..12)
-                .ok_or_else(|| ContextraError::Storage("Block too small for nonce".into()))?;
-            let mut nonce = [0u8; 12];
-            nonce.copy_from_slice(nonce_slice);
-            let cipher = buf
-                .get(12..)
-                .ok_or_else(|| ContextraError::Storage("Block too small for ciphertext".into()))?;
-            let decrypted = km.decrypt_auto_nonce(cipher, &nonce)?;
-            Bytes::from(decrypted)
-        } else {
-            buf
-        };
-
-        if has_crc {
-            let crc_slice = block_data
-                .get(0..4)
-                .ok_or_else(|| ContextraError::Storage("Block too small for CRC".into()))?;
-            let stored_crc = u32::from_le_bytes(
-                crc_slice
-                    .try_into()
-                    .map_err(|_| ContextraError::Serialization("Invalid CRC format".into()))?,
-            );
-            let payload = block_data
-                .get(4..)
-                .ok_or_else(|| ContextraError::Storage("Block too small for payload".into()))?;
-            let computed_crc = crc32fast::hash(payload);
-
-            if stored_crc != computed_crc {
-                return Err(ContextraError::checksum_mismatch(
-                    path.to_string_lossy(),
-                    offset,
-                ));
-            }
-            Ok(block_data.slice(4..))
-        } else {
-            Ok(block_data)
+    fn codec(&self) -> BlockCodec<'_> {
+        BlockCodec {
+            key: self.key_manager.as_deref(),
+            format_version: self.format_version,
+            has_crc: self.has_crc,
+            path: &self.file_path,
         }
     }
 
-    pub(super) fn get_block_sync(&self, offset: u64, next_offset: u64) -> Result<Bytes> {
-        if let Some(cached) = self.block_cache.get(self.file_id, offset) {
-            return Ok(cached);
+    /// Block aus dem Cache. Bei Verschlüsselung liegt dort das Chiffrat (`D-196` Nr. 1): Der
+    /// Cache überlebt jede Anfrage, Klartext nur die eigene. Jeder Treffer entschlüsselt neu.
+    fn cached_block(&self, offset: u64) -> Result<Option<Bytes>> {
+        match self.block_cache.get(self.file_id, offset) {
+            Some(stored) if self.key_manager.is_some() => {
+                self.codec().open(stored, offset).map(Some)
+            }
+            hit => Ok(hit),
         }
-        let block = Self::read_block_from(
-            &self.source,
-            offset,
-            next_offset,
-            &self.key_manager,
-            self.has_crc,
-            &self.file_path,
-        )?;
-        self.block_cache.insert(self.file_id, offset, block.clone());
+    }
+
+    /// Liest und prüft einen Block; in den Cache kommt er erst nach bestandener Prüfung.
+    fn load_block(&self, offset: u64, next_offset: u64) -> Result<Bytes> {
+        let stored = Self::read_stored_block(&self.source, offset, next_offset)?;
+        let block = self.codec().open(stored.clone(), offset)?;
+        let entry = if self.key_manager.is_some() {
+            stored
+        } else {
+            block.clone()
+        };
+        self.block_cache.insert(self.file_id, offset, entry);
         Ok(block)
+    }
+
+    pub(super) fn get_block_sync(&self, offset: u64, next_offset: u64) -> Result<Bytes> {
+        match self.cached_block(offset)? {
+            Some(block) => Ok(block),
+            None => self.load_block(offset, next_offset),
+        }
     }
 
     /// `true`, wenn diese SSTable direkt ohne Page Cache (`O_DIRECT`) gelesen wird (`B-546`).
@@ -1044,7 +962,7 @@ impl SstableReader {
             let Some(&(offset, next_offset)) = ranges.get(idx) else {
                 continue;
             };
-            if let Some(cached) = self.block_cache.get(self.file_id, offset) {
+            if let Some(cached) = self.cached_block(offset)? {
                 if let Some(slot) = out.get_mut(idx) {
                     *slot = Some(cached);
                 }
@@ -1055,15 +973,7 @@ impl SstableReader {
         let qd = max_qd.clamp(1, 4);
         if qd <= 1 || misses.len() <= 1 {
             for (idx, offset, next_offset) in misses {
-                let block = Self::read_block_from(
-                    &self.source,
-                    offset,
-                    next_offset,
-                    &self.key_manager,
-                    self.has_crc,
-                    &self.file_path,
-                )?;
-                self.block_cache.insert(self.file_id, offset, block.clone());
+                let block = self.load_block(offset, next_offset)?;
                 if let Some(slot) = out.get_mut(idx) {
                     *slot = Some(block);
                 }
@@ -1072,22 +982,12 @@ impl SstableReader {
         }
 
         for chunk in misses.chunks(qd) {
-            let fetched: Vec<Result<(usize, u64, Bytes)>> = std::thread::scope(|scope| {
+            let fetched: Vec<Result<(usize, Bytes)>> = std::thread::scope(|scope| {
                 let handles: Vec<_> = chunk
                     .iter()
                     .copied()
                     .map(|(idx, offset, next_offset)| {
-                        scope.spawn(move || {
-                            let block = Self::read_block_from(
-                                &self.source,
-                                offset,
-                                next_offset,
-                                &self.key_manager,
-                                self.has_crc,
-                                &self.file_path,
-                            )?;
-                            Ok((idx, offset, block))
-                        })
+                        scope.spawn(move || Ok((idx, self.load_block(offset, next_offset)?)))
                     })
                     .collect();
                 handles
@@ -1100,8 +1000,7 @@ impl SstableReader {
                     .collect()
             });
             for res in fetched {
-                let (idx, offset, block) = res?;
-                self.block_cache.insert(self.file_id, offset, block.clone());
+                let (idx, block) = res?;
                 if let Some(slot) = out.get_mut(idx) {
                     *slot = Some(block);
                 }
@@ -1162,23 +1061,6 @@ impl SstableReader {
         Ok(())
     }
 
-    /// Hinweis an den Kernel, dass die ganze Tabelle sequenziell gelesen wird.
-    pub(super) fn advise_sequential_read(&self) {
-        if let BlockSource::Mapped { map, .. } = &self.source {
-            if self.read_ahead_advised.swap(true, Ordering::Relaxed) {
-                return;
-            }
-            if let Err(e) = map.advise_will_need() {
-                tracing::debug!("madvise(willneed) failed: {e}");
-            }
-        }
-    }
-
-    /// `true`, wenn die Datei gemappt ist (Zero-Copy-Lesepfad).
-    pub fn is_memory_mapped(&self) -> bool {
-        matches!(self.source, BlockSource::Mapped { .. })
-    }
-
     /// Retrieves a value, sequence number, and transaction ID from the SSTable by key
     /// bounded by maximum sequence number (`max_seq`) and maximum transaction ID (`max_tx`).
     #[allow(clippy::unused_async)] // öffentliche Signatur bleibt asynchron
@@ -1198,146 +1080,134 @@ impl SstableReader {
         max_seq: u64,
         max_tx: u64,
     ) -> Result<Option<(Bytes, u64, u64)>> {
-        // 1. Whole-SSTable Bloom Filter Pre-check
-        if let Some(bloom) = &self.bloom_filter {
-            if !bloom.may_contain(key) {
-                return Ok(None);
-            }
-        }
-
-        if key < self.metadata.first_key || key > self.metadata.last_key {
+        let Some(start) = self.first_candidate_block(key) else {
             return Ok(None);
-        }
-
-        let mut start_idx = match self.index.binary_search_by(|(k, _)| k.as_ref().cmp(key)) {
-            Ok(i) => i,
-            Err(i) => i,
         };
-
-        // Rewind start_idx to the earliest block whose last_key >= key (handles multi-block key spans)
-        while let Some((prev_key, _)) = start_idx.checked_sub(1).and_then(|i| self.index.get(i)) {
-            if prev_key.as_ref() < key {
-                break;
-            }
-            start_idx -= 1;
-        }
-
-        let max_seq_raw = max_seq & !contextra_types::TOMBSTONE_BIT;
-        let is_v3 = self.format_version >= 3;
-
-        for (idx, (block_last_key, offset)) in self.index.iter().enumerate().skip(start_idx) {
+        for (idx, (block_last_key, offset)) in self.index.iter().enumerate().skip(start) {
             let next_offset = self
                 .index
                 .get(idx + 1)
                 .map_or(self.index_offset, |(_, o)| *o);
-
-            let block_data = self.get_block_sync(*offset, next_offset)?;
-
-            let (num_offsets, offsets_start, bloom_bytes) =
-                parse_block_trailer(&block_data, self.format_version)?;
-
-            let may_contain = may_contain_key_in_block_bloom(
-                bloom_bytes,
-                key,
-                self.format_version,
-                self.bloom_hash,
-            );
-
-            if may_contain {
-                if let Some(first_entry_idx) = binary_search_first_index_in_block(
-                    &block_data,
-                    offsets_start,
-                    num_offsets,
-                    key,
-                    is_v3,
-                )? {
-                    for entry_i in first_entry_idx..num_offsets {
-                        let (entry_off, k_len) =
-                            get_entry_at_index(&block_data, offsets_start, entry_i, is_v3)?;
-                        let ep = entry_off.checked_add(2).ok_or_else(|| {
-                            ContextraError::Storage("overflow calculating entry offset".into())
-                        })?;
-                        let end_k = ep.checked_add(k_len).ok_or_else(|| {
-                            ContextraError::Storage("overflow calculating entry key length".into())
-                        })?;
-                        let entry_key = block_data
-                            .get(ep..end_k)
-                            .ok_or_else(|| ContextraError::Storage("malformed block".into()))?;
-                        if entry_key != key {
-                            break;
-                        }
-
-                        let ep_seq = end_k;
-                        let end_seq = ep_seq.checked_add(8).ok_or_else(|| {
-                            ContextraError::Storage("overflow calculating seq position".into())
-                        })?;
-                        let seq_no = u64::from_le_bytes(
-                            block_data
-                                .get(ep_seq..end_seq)
-                                .ok_or_else(|| {
-                                    ContextraError::Storage("malformed block: seq_no".into())
-                                })?
-                                .try_into()
-                                .map_err(|_| ContextraError::Storage("invalid slice".into()))?,
-                        );
-
-                        let ep_tx = end_seq;
-                        let end_tx = ep_tx.checked_add(8).ok_or_else(|| {
-                            ContextraError::Storage("overflow calculating tx position".into())
-                        })?;
-                        let tx_id = u64::from_le_bytes(
-                            block_data
-                                .get(ep_tx..end_tx)
-                                .ok_or_else(|| {
-                                    ContextraError::Storage("malformed block: tx_id".into())
-                                })?
-                                .try_into()
-                                .map_err(|_| ContextraError::Storage("invalid slice".into()))?,
-                        );
-
-                        let ep_vlen = end_tx;
-                        let end_vlen = ep_vlen.checked_add(4).ok_or_else(|| {
-                            ContextraError::Storage("overflow calculating v_len position".into())
-                        })?;
-                        let v_len = usize::try_from(u32::from_le_bytes(
-                            block_data
-                                .get(ep_vlen..end_vlen)
-                                .ok_or_else(|| {
-                                    ContextraError::Storage("malformed block: v_len".into())
-                                })?
-                                .try_into()
-                                .map_err(|_| ContextraError::Storage("invalid slice".into()))?,
-                        ))
-                        .map_err(|_| {
-                            ContextraError::Storage("value length exceeds platform usize".into())
-                        })?;
-
-                        let ep_val = end_vlen;
-                        let end_val = ep_val.checked_add(v_len).ok_or_else(|| {
-                            ContextraError::Storage("overflow calculating value position".into())
-                        })?;
-                        if end_val > offsets_start {
-                            return Err(ContextraError::Storage(
-                                "malformed block: value length out of bounds".into(),
-                            ));
-                        }
-
-                        let raw_seq = seq_no & !contextra_types::TOMBSTONE_BIT;
-                        if raw_seq <= max_seq_raw
-                            && (tx_id <= max_tx || tx_id >= contextra_types::TxId::INTERNAL_BASE)
-                        {
-                            let entry_val = block_data.slice(ep_val..end_val);
-                            return Ok(Some((entry_val, seq_no, tx_id)));
-                        }
-                    }
-                }
-            }
-
-            if block_last_key.as_ref() != key {
-                break;
+            let block = self.get_block_sync(*offset, next_offset)?;
+            let hit = self.search_block(&block, key, max_seq, max_tx)?;
+            if hit.is_some() || block_last_key.as_ref() != key {
+                return Ok(hit);
             }
         }
+        Ok(None)
+    }
 
+    /// Wie [`Self::get_at_sync`] für viele Schlüssel: Die Blöcke kommen mit bis zu `qd`
+    /// gleichzeitigen Lesezugriffen, jeder Block einer Gruppe nur einmal (`B-545`).
+    ///
+    /// `keys` ist aufsteigend sortiert; das Ergebnis hat dieselbe Reihenfolge.
+    pub(crate) fn get_many_at_sync(
+        &self,
+        keys: &[&[u8]],
+        max_seq: u64,
+        max_tx: u64,
+        qd: usize,
+    ) -> Result<Vec<Option<(Bytes, u64, u64)>>> {
+        /// Begrenzt die gleichzeitig gehaltenen Blöcke.
+        const KEYS_PER_GROUP: usize = 32;
+
+        let mut out: Vec<Option<(Bytes, u64, u64)>> = vec![None; keys.len()];
+        let wanted: Vec<(usize, &[u8], usize)> = keys
+            .iter()
+            .enumerate()
+            .filter_map(|(i, key)| Some((i, *key, self.first_candidate_block(key)?)))
+            .collect();
+        for group in wanted.chunks(KEYS_PER_GROUP) {
+            let mut blocks: Vec<usize> = group.iter().map(|(_, _, block)| *block).collect();
+            blocks.dedup();
+            let ranges: Vec<(u64, u64)> = blocks
+                .iter()
+                .filter_map(|&block| {
+                    let (_, offset) = self.index.get(block)?;
+                    let next = self
+                        .index
+                        .get(block + 1)
+                        .map_or(self.index_offset, |(_, o)| *o);
+                    Some((*offset, next))
+                })
+                .collect();
+            let mut loaded: Vec<Option<Bytes>> = vec![None; ranges.len()];
+            self.get_blocks_sync_with_qd(&ranges, &mut loaded, qd)?;
+
+            for &(i, key, block) in group {
+                let data = blocks
+                    .iter()
+                    .position(|b| *b == block)
+                    .and_then(|pos| loaded.get(pos)?.as_ref())
+                    .ok_or_else(|| ContextraError::Storage("prefetched block missing".into()))?;
+                let mut hit = self.search_block(data, key, max_seq, max_tx)?;
+                if hit.is_none()
+                    && self
+                        .index
+                        .get(block)
+                        .is_some_and(|(last_key, _)| last_key.as_ref() == key)
+                {
+                    // Die Versionen des Schlüssels reichen in den nächsten Block.
+                    hit = self.get_at_sync(key, max_seq, max_tx)?;
+                }
+                if let Some(slot) = out.get_mut(i) {
+                    *slot = hit;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Erster Block, der `key` enthalten kann; `None`, wenn Bloom-Filter oder
+    /// Schlüsselbereich ihn ausschließen.
+    fn first_candidate_block(&self, key: &[u8]) -> Option<usize> {
+        if self
+            .bloom_filter
+            .as_ref()
+            .is_some_and(|bloom| !bloom.may_contain(key))
+            || key < self.metadata.first_key
+            || key > self.metadata.last_key
+        {
+            return None;
+        }
+        // `partition_point` trifft den frühesten Block, auch wenn ein Schlüssel mehrere füllt.
+        Some(
+            self.index
+                .partition_point(|(last_key, _)| last_key.as_ref() < key),
+        )
+    }
+
+    /// Neueste Version von `key` in einem Block, die der Snapshot sieht.
+    fn search_block(
+        &self,
+        block: &Bytes,
+        key: &[u8],
+        max_seq: u64,
+        max_tx: u64,
+    ) -> Result<Option<(Bytes, u64, u64)>> {
+        let max_seq_raw = max_seq & !contextra_types::TOMBSTONE_BIT;
+        let is_v3 = self.format_version >= 3;
+        let (num_offsets, offsets_start, bloom_bytes) =
+            parse_block_trailer(block, self.format_version)?;
+        if !may_contain_key_in_block_bloom(bloom_bytes, key, self.format_version, self.bloom_hash) {
+            return Ok(None);
+        }
+        let Some(first) =
+            binary_search_first_index_in_block(block, offsets_start, num_offsets, key, is_v3)?
+        else {
+            return Ok(None);
+        };
+        for i in first..num_offsets {
+            let entry = decode_entry(block, offsets_start, i, is_v3)?;
+            if block.get(entry.key) != Some(key) {
+                break;
+            }
+            if entry.seq & !contextra_types::TOMBSTONE_BIT <= max_seq_raw
+                && (entry.tx <= max_tx || entry.tx >= contextra_types::TxId::INTERNAL_BASE)
+            {
+                return Ok(Some((block.slice(entry.value), entry.seq, entry.tx)));
+            }
+        }
         Ok(None)
     }
 
@@ -1426,7 +1296,6 @@ impl SstableReader {
 
     #[allow(clippy::unused_async)]
     pub async fn stream(self: &Arc<Self>) -> Result<SstableStream> {
-        self.advise_sequential_read();
         Ok(SstableStream {
             cursor: SstableCursor::new(Arc::clone(self), std::ops::Bound::Unbounded),
             since_budget: 0,
@@ -1435,7 +1304,6 @@ impl SstableReader {
 
     /// Iterates over all entries in sorted key order (allocates memory for all entries).
     pub async fn iter(&self) -> Result<Vec<(Bytes, Bytes, u64)>> {
-        self.advise_sequential_read();
         let mut results = Vec::new();
         if self.index.is_empty() {
             return Ok(results);

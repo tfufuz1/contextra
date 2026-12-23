@@ -73,6 +73,7 @@ pub(super) use contextra_ports::{BoxFuture, StorageEngine};
 use contextra_types::{ContextraError, Result, TxId};
 
 pub mod actor;
+mod batch_read;
 pub mod catalog_state;
 pub mod config;
 pub(crate) mod engine;
@@ -94,6 +95,7 @@ pub mod ops;
 pub(crate) mod pins;
 
 pub use crate::wal::mfw5::{repair_wal, OpenReport, WalTailLossReport, WalTailPolicy};
+pub use batch_read::BatchReader;
 pub use config::{DurabilityMode, LsmConfig, RecoveryPolicy};
 pub(crate) mod health;
 pub use catalog_state::{SourceRecord, SourceState};

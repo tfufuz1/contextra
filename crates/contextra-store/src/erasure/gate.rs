@@ -78,7 +78,34 @@ impl SmallJobSet {
 /// Ein Auftrag über viele Dokumente trägt tausende `Exact`-Regeln; linear je Schlüssel
 /// wäre der Purge quadratisch. Nutzt die kanonische Ordnung der Regeln: erst alle
 /// Präfixe, dann alle `Exact` nach Bytes. Ein `Exact`-Treffer hat immer Vorrang.
+///
+/// Der Vektor eines Datensatzes gehört immer zu dessen Löschauftrag (`B-545`): Ein Auftrag
+/// nennt nur den Datensatz, und bliebe der Vektor liegen, fände ihn danach niemand mehr.
 pub(crate) fn scope_contains(scope: &KeyScope, key: &[u8]) -> bool {
+    rules_contain(scope, key)
+        || crate::record::owner_record_key(key).is_some_and(|owner| rules_contain(scope, &owner))
+}
+
+/// Wie [`KeyScope::could_overlap_range`], erfasst aber auch die Vektoren der Datensätze:
+/// Eine SSTable kann nur Vektoren tragen, deren Datensätze in einer anderen liegen.
+pub(crate) fn scope_overlaps_range(scope: &KeyScope, min: &[u8], max: &[u8]) -> bool {
+    if scope.could_overlap_range(min, max) {
+        return true;
+    }
+    min <= max
+        && scope.rules().iter().any(|(pattern, verdict)| {
+            *verdict == Verdict::In
+                && crate::record::vector_sibling_pattern(pattern.bytes()).is_some_and(|p| {
+                    let p = p.as_slice();
+                    match pattern {
+                        KeyPattern::Exact(_) => min <= p && p <= max,
+                        KeyPattern::Prefix(_) => p <= max && (min < p || min.starts_with(p)),
+                    }
+                })
+        })
+}
+
+fn rules_contain(scope: &KeyScope, key: &[u8]) -> bool {
     let rules = scope.rules();
     let split = rules.partition_point(|(p, _)| matches!(p, KeyPattern::Prefix(_)));
     let (prefixes, exact) = rules.split_at_checked(split).unwrap_or((rules, &[]));
@@ -161,26 +188,9 @@ impl KeyIndex {
         }
 
         let mut candidate_indices: Vec<usize> = Vec::new();
-        if let Some(set) = self.exact.get(raw_key) {
-            for &i in &set.indices {
-                if !candidate_indices.contains(&i) {
-                    candidate_indices.push(i);
-                }
-            }
-        }
-        for (&len, map) in &self.by_len {
-            if len > raw_key.len() {
-                break;
-            }
-            if let Some(prefix_slice) = raw_key.get(..len) {
-                if let Some(set) = map.get(prefix_slice) {
-                    for &i in &set.indices {
-                        if !candidate_indices.contains(&i) {
-                            candidate_indices.push(i);
-                        }
-                    }
-                }
-            }
+        self.collect_candidates(raw_key, &mut candidate_indices);
+        if let Some(owner) = crate::record::owner_record_key(raw_key) {
+            self.collect_candidates(&owner, &mut candidate_indices);
         }
 
         let mut matched = Vec::with_capacity(candidate_indices.len());
@@ -192,6 +202,21 @@ impl KeyIndex {
             }
         }
         matched
+    }
+
+    fn collect_candidates(&self, key: &[u8], out: &mut Vec<usize>) {
+        let prefix_hits = self
+            .by_len
+            .iter()
+            .take_while(|(len, _)| **len <= key.len())
+            .filter_map(|(len, map)| map.get(key.get(..*len)?));
+        for set in self.exact.get(key).into_iter().chain(prefix_hits) {
+            for &i in &set.indices {
+                if !out.contains(&i) {
+                    out.push(i);
+                }
+            }
+        }
     }
 }
 
@@ -367,7 +392,7 @@ impl GateSnapshot {
         self.jobs.iter().any(|j| {
             j.phase == GatePhase::Erased
                 && version_seq <= j.up_to
-                && j.scope.could_overlap_range(min, max)
+                && scope_overlaps_range(&j.scope, min, max)
         })
     }
 
@@ -511,6 +536,7 @@ impl ReadGate for StoreGate {
             return RangeGate::EntirelyOpen;
         }
         let snap = self.snapshot();
+        let owner = crate::record::owner_record_prefix(prefix);
         let mut any_overlap = false;
 
         for job in &snap.jobs {
@@ -524,16 +550,21 @@ impl ReadGate for StoreGate {
 
             for (pat, verdict) in job.scope.rules() {
                 let pb = pat.bytes();
-                let overlaps = pb.starts_with(prefix) || prefix.starts_with(pb);
+                let under = |p: &[u8]| p.starts_with(pb);
+                let overlaps = pb.starts_with(prefix)
+                    || under(prefix)
+                    || owner
+                        .as_deref()
+                        .is_some_and(|o| pb.starts_with(o) || under(o));
                 if overlaps {
                     any_overlap = true;
                 }
                 match verdict {
                     Verdict::In => {
-                        if let KeyPattern::Prefix(p) = pat {
-                            if prefix.starts_with(p.as_slice()) {
-                                job_entirely_blocks = true;
-                            }
+                        if matches!(pat, KeyPattern::Prefix(_))
+                            && (under(prefix) || owner.as_deref().is_some_and(under))
+                        {
+                            job_entirely_blocks = true;
                         }
                     }
                     Verdict::Out => {
@@ -735,6 +766,48 @@ mod tests {
         });
         assert_eq!(gate.check(b"t:7:k1"), GateDecision::Erased);
         assert_eq!(gate.check(b"t:70:k1"), GateDecision::Open);
+    }
+
+    /// `B-545`: Ein Auftrag, der nur Datensätze nennt, sperrt und verwirft deren Vektoren,
+    /// auch in Tabellen, die ausschließlich Vektoren tragen.
+    #[test]
+    fn record_scope_covers_the_vector_of_the_same_slot() {
+        use crate::record::{record_key, record_prefix, vector_key};
+        use contextra_types::{CatalogColId, ChunkSlot, GenerationId};
+        let (t, c) = (TenantId::try_new(1).unwrap(), CatalogColId(2));
+        let (g, other_gen) = (GenerationId(3), GenerationId(4));
+        let v = |gen, slot| vector_key(t, c, gen, ChunkSlot(slot));
+        let prefix = record_prefix(t, c, g).to_vec();
+        let vector_prefix = b"t:1:c:2:g:3:v:".as_slice();
+        for (pattern, neighbor_hit) in [
+            (
+                KeyPattern::Exact(record_key(t, c, g, ChunkSlot(5)).to_vec()),
+                false,
+            ),
+            (KeyPattern::Prefix(prefix), true),
+        ] {
+            let gate = StoreGate::new();
+            let job = make_job(1, vec![(pattern, Verdict::In)], 10, GatePhase::Erased);
+            let scope = Arc::clone(&job.scope);
+            gate.install_snapshot(|s, ep| s.with_upserted_job(ep, job.clone()));
+
+            assert_eq!(gate.check(&v(g, 5)), GateDecision::Erased);
+            assert_eq!(gate.discard_rule(&v(g, 5), Seq(9)), DiscardRule::MayDrop);
+            assert!(scope_contains(&scope, &v(g, 5)));
+            assert_eq!(scope_contains(&scope, &v(g, 6)), neighbor_hit);
+            assert!(!scope_contains(&scope, &v(other_gen, 5)));
+            assert!(scope_overlaps_range(&scope, &v(g, 4), &v(g, 6)));
+            assert!(!scope_overlaps_range(
+                &scope,
+                &v(other_gen, 4),
+                &v(other_gen, 6)
+            ));
+            assert_ne!(gate.check_prefix(vector_prefix), RangeGate::EntirelyOpen);
+            assert_eq!(
+                gate.check_prefix(b"t:1:c:2:g:4:v:"),
+                RangeGate::EntirelyOpen
+            );
+        }
     }
 
     /// Unter Miri: wenige Fälle, keine Datei-Persistenz (kein `getcwd`).

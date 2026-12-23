@@ -38,11 +38,11 @@ use crate::sync::{
     atomic::{AtomicUsize, Ordering},
     thread, RwLock, StdArc,
 };
-use ahash::AHashMap;
 use bytes::Bytes;
 use contextra_ports::Clock;
 use contextra_types::error::{ContextraError, Result};
 use contextra_types::types::{DocId, TxId};
+use contextra_types::DetMap;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -214,28 +214,28 @@ impl<T: Clone + StagedOpSize> IndexOp<T> {
 
 #[derive(Debug)]
 struct TxShard<T: Clone> {
-    ops: AHashMap<TxId, (Vec<IndexOp<T>>, u64)>,
-    staged_bytes: AHashMap<TxId, usize>,
+    ops: DetMap<TxId, (Vec<IndexOp<T>>, u64)>,
+    staged_bytes: DetMap<TxId, usize>,
 }
 
 impl<T: Clone> TxShard<T> {
     fn new() -> Self {
         Self {
-            ops: AHashMap::new(),
-            staged_bytes: AHashMap::new(),
+            ops: DetMap::default(),
+            staged_bytes: DetMap::default(),
         }
     }
 }
 
 #[derive(Debug)]
 struct KeyShard {
-    staged: AHashMap<Bytes, AHashMap<TxId, bool>>,
+    staged: DetMap<Bytes, DetMap<TxId, bool>>,
 }
 
 impl KeyShard {
     fn new() -> Self {
         Self {
-            staged: AHashMap::new(),
+            staged: DetMap::default(),
         }
     }
 }

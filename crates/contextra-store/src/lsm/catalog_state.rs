@@ -27,6 +27,10 @@ pub(crate) struct ColMeta {
     pub next_slot: u32,
     /// Gebundener Embedding-Fingerprint `(dim, bytes)`.
     pub fingerprint: Option<(u32, Vec<u8>)>,
+    /// Höchste Version aller aus dem Katalog entfernten Quellen (`D-222` Nr. 2). Neue
+    /// Dokumente beginnen darüber; sonst kehrte eine gelöschte Version zurück (ABA, `D-83`),
+    /// ohne dass der Katalog dafür Dokumentschlüssel behalten müsste.
+    pub version_floor: u64,
 }
 
 impl Default for ColMeta {
@@ -35,6 +39,7 @@ impl Default for ColMeta {
             generation: GenerationId::INITIAL,
             next_slot: 0,
             fingerprint: None,
+            version_floor: 0,
         }
     }
 }
@@ -125,16 +130,16 @@ impl From<DocState> for SourceRecord {
     }
 }
 
-/// Liest die Slots eines Manifests, sofern es ein kodiertes `DocumentManifest` ist.
+/// Liest Generation, Slots und Version eines Manifests, sofern es ein kodiertes `DocumentManifest` ist.
 ///
 /// Opake Nutzlasten (ohne Versionsbyte) tragen keine Slots; ein Manifest mit Versionsbyte muss
 /// strikt dekodierbar sein, sonst scheitert der Commit.
-fn manifest_slots(bytes: &[u8]) -> Result<Option<(GenerationId, Vec<ChunkSlot>)>> {
+fn manifest_fields(bytes: &[u8]) -> Result<Option<(GenerationId, Vec<ChunkSlot>, u64)>> {
     if bytes.first() != Some(&crate::record::DOC_MANIFEST_VERSION) {
         return Ok(None);
     }
     let m = crate::record::DocumentManifest::decode(bytes)?;
-    Ok(Some((m.gen, m.chunk_slots)))
+    Ok(Some((m.gen, m.chunk_slots, m.version)))
 }
 
 /// Systemschlüssel einer Collection außerhalb von Record und Manifest.
@@ -265,9 +270,10 @@ impl CatalogState {
         self.docs.get(&(tenant, col, doc_key.clone())).cloned()
     }
 
-    /// Markiert eine Quelle als physisch entfernt und gibt ihre Slots frei (`erase … Purged`).
+    /// Entfernt eine physisch gelöschte Quelle aus dem Katalog (`erase … Purged`, `D-222` Nr. 2).
     ///
-    /// Die Version bleibt (ABA-Schutz). Eine aktive Quelle wird nie markiert.
+    /// Eine aktive Quelle wird nie entfernt. Eine unbekannte ist schon entfernt, etwa durch den
+    /// WAL-Schnitt desselben Löschlaufs.
     pub(crate) fn mark_purged(
         &mut self,
         tenant: TenantId,
@@ -275,19 +281,54 @@ impl CatalogState {
         doc_key: &DocKey,
     ) -> Result<()> {
         let key = (tenant, col, doc_key.clone());
-        let Some(cur) = self.docs.get_mut(&key) else {
-            return Err(ContextraError::NotFound(
-                format!("Quelle unbekannt: {doc_key:?}").into(),
-            ));
-        };
-        if cur.state == SourceState::Active {
-            return Err(ContextraError::invalid_input(
+        match self.docs.get(&key) {
+            Some(d) if d.present() => Err(ContextraError::invalid_input(
                 "aktive Quelle kann nicht als purged markiert werden",
-            ));
+            )),
+            _ => {
+                self.forget(&key);
+                Ok(())
+            }
         }
-        cur.state = SourceState::Purged;
-        cur.slots.clear();
-        Ok(())
+    }
+
+    /// Entfernt alle ausgeblendeten Quellen, deren Manifestschlüssel `erased` nennt.
+    ///
+    /// Aktive Quellen bleiben: Sie wurden nach dem Löschauftrag neu geschrieben.
+    pub(crate) fn forget_hidden_sources(&mut self, erased: impl Fn(&[u8]) -> bool) {
+        let hidden: Vec<DocMapKey> = self
+            .docs
+            .iter()
+            .filter(|((t, c, dk), d)| !d.present() && erased(&manifest_key(*t, *c, dk)))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in &hidden {
+            self.forget(key);
+        }
+    }
+
+    fn forget(&mut self, key: &DocMapKey) {
+        let Some(removed) = self.docs.remove(key) else {
+            return;
+        };
+        if let Some(meta) = self.cols.get_mut(&(key.0, key.1)) {
+            meta.version_floor = meta.version_floor.max(removed.version);
+        }
+    }
+
+    /// Version, die das nächste Manifest dieser Quelle trägt.
+    pub(crate) fn next_version(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_key: &DocKey,
+    ) -> u64 {
+        self.docs
+            .get(&(tenant, col, doc_key.clone()))
+            .map(|d| d.version)
+            .or_else(|| self.cols.get(&(tenant, col)).map(|m| m.version_floor))
+            .unwrap_or(0)
+            .saturating_add(1)
     }
 
     /// Vorhandene Dokumente einer Collection mit ihrer Version (Phase A von `compact`, WPS-10).
@@ -473,9 +514,14 @@ impl CatalogTxn<'_> {
                         .into(),
                     ));
                 }
+                let mut version = self.state.next_version(*tenant, *col, doc_key);
                 let mut slots = cur.slots;
                 let mut gen = cur.gen;
-                if let Some((m_gen, m_slots)) = manifest_slots(manifest_bytes)? {
+                if let Some((m_gen, m_slots, m_version)) = manifest_fields(manifest_bytes)? {
+                    // Das Manifest trägt die bei der Zulassung vergebene Version. Nach einem
+                    // Absturz zwischen WAL-Schnitt und Snapshot kennt der Replay die Quelle noch,
+                    // die Zulassung hatte sie schon vergessen; beide müssen gleich zählen.
+                    version = version.max(m_version);
                     if m_gen != gen {
                         // Slots einer anderen Generation sind mit dem Wechsel gegenstandslos.
                         slots.clear();
@@ -487,7 +533,7 @@ impl CatalogTxn<'_> {
                     key,
                     DocState {
                         state: SourceState::Active,
-                        version: cur.version.saturating_add(1),
+                        version,
                         gen,
                         slots,
                     },
@@ -666,9 +712,13 @@ pub(crate) fn manifest_delete(tenant: TenantId, col: CatalogColId, doc_key: &Doc
 
 // ---------------------------------------------------------------------------
 // Persistenter Snapshot (`actor_state-*.bin`, `store_format` 8)
+//
+// `ACT8` ergänzt je Collection `version_floor`. `ACT7` bleibt lesbar; seine `Purged`-Einträge
+// gehen beim Lesen in `version_floor` auf, ihr Dokumentschlüssel steht nie wieder auf der Platte.
 // ---------------------------------------------------------------------------
 
-const MAGIC: &[u8; 4] = b"ACT7";
+const MAGIC: &[u8; 4] = b"ACT8";
+const MAGIC_ACT7: &[u8; 4] = b"ACT7";
 
 struct Writer(Vec<u8>);
 
@@ -745,6 +795,7 @@ impl CatalogState {
             w.u32(col.as_u32());
             w.u64(meta.generation.as_u64());
             w.u32(meta.next_slot);
+            w.u64(meta.version_floor);
             match &meta.fingerprint {
                 Some((dim, fp)) => {
                     w.u32(*dim);
@@ -783,11 +834,13 @@ impl CatalogState {
     /// Dekodiert und prüft einen gespeicherten Zustand.
     pub fn decode(data: &[u8]) -> Result<Self> {
         let mut r = Reader(data);
-        if r.take(4)? != MAGIC.as_slice() {
+        let magic = r.take(4)?;
+        if magic != MAGIC.as_slice() && magic != MAGIC_ACT7.as_slice() {
             return Err(ContextraError::Serialization(
                 "invalid actor_state magic".into(),
             ));
         }
+        let has_floor = magic == MAGIC.as_slice();
         let crc = r.u32()?;
         if crc32fast::hash(r.0) != crc {
             return Err(ContextraError::Serialization(
@@ -809,6 +862,7 @@ impl CatalogState {
             let key = (TenantId(r.u64()?), CatalogColId(r.u32()?));
             let generation = GenerationId(r.u64()?);
             let next_slot = r.u32()?;
+            let version_floor = if has_floor { r.u64()? } else { 0 };
             let dim = r.u32()?;
             let fingerprint = if dim == 0 {
                 None
@@ -821,6 +875,7 @@ impl CatalogState {
                     generation,
                     next_slot,
                     fingerprint,
+                    version_floor,
                 },
             );
         }
@@ -835,8 +890,9 @@ impl CatalogState {
             for _ in 0..r.len()? {
                 slots.insert(ChunkSlot(r.u32()?));
             }
+            let key = (t, col, dk);
             s.docs.insert(
-                (t, col, dk),
+                key.clone(),
                 DocState {
                     state,
                     version,
@@ -844,6 +900,9 @@ impl CatalogState {
                     slots,
                 },
             );
+            if state == SourceState::Purged {
+                s.forget(&key);
+            }
         }
         for _ in 0..r.len()? {
             s.retired.insert((
@@ -1026,10 +1085,12 @@ mod tests {
         let rec = s.source(t(), CatalogColId(1), &dk()).unwrap();
         assert_eq!(rec.slots, BTreeSet::from([ChunkSlot(0), ChunkSlot(1)]));
         s.mark_purged(t(), CatalogColId(1), &dk()).unwrap();
-        let rec = s.source(t(), CatalogColId(1), &dk()).unwrap();
-        assert_eq!(rec.state, SourceState::Purged);
-        assert!(rec.slots.is_empty());
-        assert_eq!(rec.version, 2, "ABA-Schutz: Version bleibt");
+        assert_eq!(s.source(t(), CatalogColId(1), &dk()), None);
+        assert_eq!(
+            s.next_version(t(), CatalogColId(1), &dk()),
+            3,
+            "ABA-Schutz: neue Dokumente beginnen über version_floor"
+        );
     }
 
     #[test]
@@ -1037,13 +1098,94 @@ mod tests {
         let mut s = created();
         s.apply_batch(&[put_manifest(&[0], None)]).unwrap();
         assert!(s.mark_purged(t(), CatalogColId(1), &dk()).is_err());
-        assert!(s
-            .mark_purged(
-                t(),
-                CatalogColId(1),
-                &DocKey::try_new(b"x".to_vec()).unwrap()
-            )
-            .is_err());
+        // Unbekannt heißt schon entfernt.
+        s.mark_purged(
+            t(),
+            CatalogColId(1),
+            &DocKey::try_new(b"x".to_vec()).unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn deleted_after(versions: u64) -> CatalogState {
+        let mut s = created();
+        s.apply_batch(&[put_manifest(&[0], None)]).unwrap();
+        for v in 1..versions {
+            s.apply_batch(&[put_manifest(&[v as u32], Some(v))])
+                .unwrap();
+        }
+        s.apply_batch(&[WalOp::KvDelete {
+            key: manifest_key(t(), CatalogColId(1), &dk()),
+        }])
+        .unwrap();
+        s
+    }
+
+    /// `B-554`: Nur ausgeblendete Quellen des Auftrags verschwinden, samt Schlüssel.
+    #[test]
+    fn forget_hidden_sources_drops_key_and_raises_floor() {
+        let mut s = deleted_after(3);
+        let wanted = manifest_key(t(), CatalogColId(1), &dk());
+        s.forget_hidden_sources(|_| false);
+        assert!(s.source(t(), CatalogColId(1), &dk()).is_some());
+        s.forget_hidden_sources(|key| key == wanted.as_ref());
+        assert_eq!(s.source(t(), CatalogColId(1), &dk()), None);
+        assert_eq!(s.col(t(), CatalogColId(1)).unwrap().version_floor, 3);
+        let back = CatalogState::decode(&s.encode().unwrap()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.next_version(t(), CatalogColId(1), &dk()), 4);
+
+        let mut live = created();
+        live.apply_batch(&[put_manifest(&[0], None)]).unwrap();
+        live.forget_hidden_sources(|_| true);
+        assert!(live.source(t(), CatalogColId(1), &dk()).is_some());
+    }
+
+    /// Replay mit altem Snapshot: Die Quelle ist noch bekannt, das Manifest nennt aber die
+    /// bei der Zulassung vergebene höhere Version.
+    #[test]
+    fn replay_follows_version_of_manifest() {
+        let mut s = deleted_after(1);
+        let mut manifest =
+            crate::record::DocumentManifest::decode(&real_manifest(GenerationId::INITIAL, &[5]))
+                .unwrap();
+        manifest.version = 9;
+        s.apply_batch(&[WalOp::PutManifest {
+            tenant: t(),
+            col: CatalogColId(1),
+            expected_version: None,
+            doc_key: dk(),
+            manifest_bytes: Bytes::from(manifest.encode().unwrap()),
+        }])
+        .unwrap();
+        assert_eq!(s.source(t(), CatalogColId(1), &dk()).unwrap().version, 9);
+    }
+
+    #[test]
+    fn act7_snapshot_is_readable_and_purged_entries_become_floor() {
+        let mut w = Writer(Vec::new());
+        w.len(0).unwrap(); // names
+        w.len(1).unwrap(); // cols: tenant, col, gen, next_slot, dim
+        w.u64(1);
+        w.u32(1);
+        w.u64(0);
+        w.u32(2);
+        w.u32(0);
+        w.len(1).unwrap(); // docs
+        w.u64(1);
+        w.u32(1);
+        w.bytes(b"d").unwrap();
+        w.0.push(SourceState::Purged.to_byte());
+        w.u64(7);
+        w.u64(0);
+        w.len(0).unwrap();
+        w.len(0).unwrap(); // retired
+        let mut data = b"ACT7".to_vec();
+        data.extend_from_slice(&crc32fast::hash(&w.0).to_le_bytes());
+        data.extend_from_slice(&w.0);
+        let s = CatalogState::decode(&data).unwrap();
+        assert_eq!(s.source(t(), CatalogColId(1), &dk()), None);
+        assert_eq!(s.col(t(), CatalogColId(1)).unwrap().version_floor, 7);
     }
 
     #[test]

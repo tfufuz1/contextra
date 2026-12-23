@@ -16,26 +16,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+
+pub(crate) use crate::io_seam::{is_enospc_error, is_enospc_io};
 use tokio::sync::{Mutex, OwnedMutexGuard};
-
-/// Prüft, ob ein Fehler auf erschöpften Plattenspeicher (`ENOSPC` / `StorageFull`) hinweist (`I-8`).
-pub(crate) fn is_enospc_error(err: &ContextraError) -> bool {
-    match err {
-        ContextraError::Io(io_err) => is_enospc_io(io_err),
-        ContextraError::Storage(msg) => {
-            let lower = msg.to_ascii_lowercase();
-            lower.contains("enospc") || lower.contains("no space left on device")
-        }
-        _ => false,
-    }
-}
-
-pub(crate) fn is_enospc_io(io_err: &std::io::Error) -> bool {
-    if io_err.kind() == std::io::ErrorKind::StorageFull {
-        return true;
-    }
-    matches!(io_err.raw_os_error(), Some(28) | Some(112))
-}
 
 /// Alles, was ein Flush braucht, als Bündel geteilter Handles (ST-18).
 ///
@@ -454,6 +437,11 @@ async fn write_collection_segments(
     km: Option<&contextra_crypto::KeyManager>,
     out: &mut Vec<crate::manifest::SegmentRef>,
 ) -> Result<()> {
+    // Messprobe `B-1060` (KV-Last ohne CSG2). Ein so erzeugter Store taugt nur zum Messen:
+    // Ohne Segmente fehlen Vektor- und Textindex nach dem nächsten Öffnen.
+    if cfg!(feature = "exp1-sst-only-probe") {
+        return Ok(());
+    }
     use crate::csg2::Csg2Kind;
     let in_range = |s: &contextra_types::ChunkSlot| (lo..hi).contains(&s.as_u32());
 
@@ -625,12 +613,11 @@ async fn build_and_commit_flush_sstable(
         return Err(err);
     }
 
-    let reader = SstableReader::open_with_vfs_opts(
+    let reader = SstableReader::open_with_vfs(
         &sst_path,
         Arc::clone(&storage.block_cache),
         storage.key_manager.clone(),
         Arc::clone(storage.io.vfs()),
-        storage.use_mmap,
     )
     .await?;
     reader.raise_history_floor(history_floor);
@@ -779,12 +766,12 @@ fn wal_segment_id(name: &str) -> Option<u32> {
 /// Arbeitet per Verzeichnis-Scan statt über eine Merkliste: Bleibt eine Datei nach einem
 /// Fehler liegen (oder stammt sie aus einem Lauf vor einem Absturz), räumt der nächste
 /// Flush sie mit ab. Gelöscht wird über `PendingDelete` (Liste, `remove`, `sync_dir`).
-async fn cleanup_obsolete_artifacts(
+pub(crate) async fn cleanup_obsolete_artifacts(
     io: &crate::io_seam::StoreIo,
     data_dir: &std::path::Path,
     keep: &std::collections::BTreeSet<String>,
     min_replay_seg_id: u32,
-    pending_delete: &Arc<PendingDelete>,
+    pending_delete: &PendingDelete,
 ) -> Result<()> {
     let obsolete: Vec<PathBuf> = io
         .read_dir(data_dir)
