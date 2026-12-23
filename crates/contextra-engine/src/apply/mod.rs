@@ -273,7 +273,8 @@ fn rekey_view(
             for (&from, &to) in prev.chunk_slots.iter().zip(&manifest.chunk_slots) {
                 new.observe_slot(to);
                 new.total_slots.fetch_add(1, Ordering::AcqRel);
-                if old_st.vectors.raw(from).is_some() {
+                // Nicht `raw`: Ohne Rohvektoren im RAM verschwände die Kennzeichnung.
+                if old_st.has_vector.contains(from.as_u32()) {
                     st.has_vector.insert(to.as_u32());
                 }
                 if old_st.tainted.contains(from.as_u32()) {

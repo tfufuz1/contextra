@@ -24,7 +24,9 @@ use std::time::Duration;
 
 use contextra_crypto::InstallKey;
 use contextra_ports::{CommitRequest, DeadlineTimer, StagedOp};
-use contextra_store::record::{manifest_key, record_key, ChunkRecord, DocumentManifest};
+use contextra_store::record::{
+    decode_vector_into, manifest_key, record_key, vector_key, ChunkRecord, DocumentManifest,
+};
 use contextra_store::LsmStorage;
 use contextra_types::{
     AwaitLevel, CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DegradedSignal,
@@ -393,7 +395,9 @@ impl CollectionHandle {
                 .transpose()?
                 .map(|m| self.without_retired(m));
             let existing_version = existing_manifest.as_ref().map(|m| m.version);
-            let vectors_changed = self.vectors_changed(existing_manifest.as_ref(), write);
+            let vectors_changed = self
+                .vectors_changed(existing_manifest.as_ref(), write)
+                .await?;
 
             let prepared = crate::commit::prepare::prepare_write_with_chunk_offset(
                 WriteTarget {
@@ -531,7 +535,9 @@ impl CollectionHandle {
             .await?
             .map(|m| self.without_retired(m));
         let existing_version = existing_manifest.as_ref().map(|m| m.version);
-        let vectors_changed = self.vectors_changed(existing_manifest.as_ref(), write);
+        let vectors_changed = self
+            .vectors_changed(existing_manifest.as_ref(), write)
+            .await?;
 
         let prepared = prepare_write(
             WriteTarget {
@@ -573,25 +579,53 @@ impl CollectionHandle {
     }
 
     /// Prüft, ob nachgereichte oder geänderte Vektoren vorliegen, die im `content_hash`
-    /// nicht abgebildet sind (`EX-23`).
-    fn vectors_changed(&self, existing: Option<&DocumentManifest>, write: &DocumentWrite) -> bool {
+    /// nicht abgebildet sind (`EX-23`). Vergleicht mit dem Store; der RAM-Bestand dient nur
+    /// für Fassungen ohne Vektorschlüssel (`B-717`).
+    async fn vectors_changed(
+        &self,
+        existing: Option<&DocumentManifest>,
+        write: &DocumentWrite,
+    ) -> Result<bool> {
         let Some(m) = existing else {
-            return false;
+            return Ok(false);
         };
-        let Some(view) = self.applier.view(self.tenant, self.col) else {
-            return write.chunks.iter().any(|c| c.vector.is_some());
-        };
-        let st = view.state.read();
-        if m.chunk_slots.len() != write.chunks.len() {
-            return write.chunks.iter().any(|c| c.vector.is_some());
+        let offered = write.chunks.iter().any(|c| c.vector.is_some());
+        if !offered || m.chunk_slots.len() != write.chunks.len() {
+            return Ok(offered);
         }
-        m.chunk_slots
+        let keys: Vec<_> = m
+            .chunk_slots
             .iter()
-            .zip(&write.chunks)
-            .any(|(&slot, chunk)| match chunk.vector.as_deref() {
-                Some(v) => st.vectors.raw(slot) != Some(v),
-                None => false,
-            })
+            .map(|&slot| vector_key(self.tenant, self.col, m.gen, slot))
+            .collect();
+        let refs: Vec<&[u8]> = keys.iter().map(|key| key.as_ref()).collect();
+        let stored = self
+            .storage
+            .open_batch_reader(u64::MAX)
+            .await
+            .get_many(&refs)?;
+        let view = self.applier.view(self.tenant, self.col);
+        let mut values = Vec::new();
+        for ((&slot, chunk), raw) in m.chunk_slots.iter().zip(&write.chunks).zip(stored) {
+            let Some(offered) = chunk.vector.as_deref() else {
+                continue;
+            };
+            let same = match raw {
+                Some(raw) => {
+                    // `decode_vector_into` hängt an.
+                    values.clear();
+                    decode_vector_into(&raw, &mut values)?;
+                    values.as_slice() == offered
+                }
+                None => view
+                    .as_ref()
+                    .is_some_and(|v| v.state.read().vectors.raw(slot) == Some(offered)),
+            };
+            if !same {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Löscht ein Dokument atomar: `Retire` je `chunk_slot` + `DeleteManifest{expected_version}`.

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use contextra_ports::{CommitRequest, StagedOp};
-use contextra_store::record::{record_key, ChunkRecord};
+use contextra_store::record::{decode_vector_into, record_key, vector_key, ChunkRecord};
 use contextra_types::{AwaitLevel, ChunkSlot, ContextraError, DocKey, GenerationId, Result, TxId};
 
 use super::{CollectionHandle, MAX_ANY_ATTEMPTS, MAX_ERASE_BATCH_DOCS};
@@ -298,6 +298,16 @@ impl CollectionHandle {
                 flags: record.flags,
             };
             changed |= replace_sources(&mut chunk, doc_key, replacements)?;
+            let key = vector_key(self.tenant, self.col, manifest.gen, slot);
+            if let Some(raw) = self
+                .storage
+                .get_at_seq_tracked(TxId::new(0), &key, seq)
+                .await?
+            {
+                let mut values = Vec::new();
+                decode_vector_into(&raw, &mut values)?;
+                chunk.vector = Some(values);
+            }
             chunks.push(chunk);
         }
         if !changed {
@@ -307,7 +317,10 @@ impl CollectionHandle {
         {
             let state = snapshot.view.state.read();
             for (chunk, &slot) in chunks.iter_mut().zip(&manifest.chunk_slots) {
-                chunk.vector = state.vectors.raw(slot).map(<[f32]>::to_vec);
+                // Fassungen ohne Vektorschlüssel stehen nur im RAM-Bestand.
+                if chunk.vector.is_none() {
+                    chunk.vector = state.vectors.raw(slot).map(<[f32]>::to_vec);
+                }
                 // Ein stillschweigend verlorener Vektor machte die Ableitung unauffindbar.
                 if chunk.vector.is_none() && state.has_vector.contains(slot.as_u32()) {
                     return Err(ContextraError::Internal(
