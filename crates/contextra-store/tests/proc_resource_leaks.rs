@@ -1,5 +1,6 @@
 // Testcode: gleicher Lint-Satz wie `src/lib.rs` unter `cfg_attr(test, …)`;
 // Produktionscode bleibt durch die Workspace-Lints (`R-1`) panikfrei.
+#![cfg(not(contextra_loom))]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
