@@ -149,7 +149,16 @@ impl DurableFileWriter {
         vfs: Arc<dyn Vfs>,
         final_path: &Path,
     ) -> std::result::Result<Self, DurableWriteError> {
-        let tmp = crate::io_seam::temp_path_for(final_path);
+        Self::create_at(vfs, final_path, crate::io_seam::temp_path_for(final_path))
+    }
+
+    /// Wie [`Self::create`] mit vorgegebenem Temp-Namen: Das Löschjournal vermerkt ihn, bevor
+    /// die Datei entsteht (`B-571`).
+    pub(crate) fn create_at(
+        vfs: Arc<dyn Vfs>,
+        final_path: &Path,
+        tmp: PathBuf,
+    ) -> std::result::Result<Self, DurableWriteError> {
         let options = VfsOpenOptions {
             write: true,
             create_new: true,
@@ -182,9 +191,7 @@ impl DurableFileWriter {
                     ErrorKind::WriteZero,
                     "write_at wrote 0 bytes",
                 )),
-                Ok(n) => Ok(n),
-                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-                Err(error) => Err(error),
+                other => other,
             }
             .map_err(|error| {
                 DurableWriteError::before_rename(error, PoisonCauseKind::WriteFailed)
@@ -885,7 +892,6 @@ fn read_full(file: &dyn VfsFile, buf: &mut [u8]) -> Result<usize> {
         match file.read_at(rest, done as u64) {
             Ok(0) => break,
             Ok(n) => done = done.saturating_add(n),
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
             Err(error) => return Err(ContextraError::Io(error)),
         }
     }

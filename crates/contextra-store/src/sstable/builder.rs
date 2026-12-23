@@ -6,9 +6,10 @@
 use super::block_cache::{BLOCK_SIZE, SSTABLE_MAGIC_MFSX};
 use super::block_codec::BlockCodec;
 use super::bloom::{BloomFilter, BloomHash};
+use crate::manifest::v3::{DurableFileWitness, DurableFileWriter};
 use crate::wal::KeyManager;
 use bytes::{BufMut, Bytes, BytesMut};
-use contextra_ports::{Vfs, VfsFile, VfsOpenOptions};
+use contextra_ports::Vfs;
 use contextra_types::{ContextraError, Result, TOMBSTONE_BIT};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -226,9 +227,8 @@ pub(crate) fn temp_file_name(final_name: &str) -> String {
 /// Erzeugt deterministisch geordnete SSTable-Dateien mit Datenbloecken und Index.
 pub struct SstableBuilder {
     path: PathBuf,
-    tmp_path: PathBuf,
-    file: Option<Box<dyn VfsFile>>,
-    vfs: Arc<dyn Vfs>,
+    /// `None` nach einem Fehler: Der Schreiber ist dann samt Temp-Datei weg (`INV-FSYNC-1`).
+    writer: Option<DurableFileWriter>,
     block_builder: BlockBuilder,
     block_size: usize,
     index: Vec<(Bytes, u64)>, // (last_key, offset)
@@ -248,8 +248,6 @@ pub struct SstableBuilder {
     max_seq_override: Option<u64>,
     max_tx_override: Option<u64>,
     format_version: u16,
-    poisoned: bool,
-    finished: bool,
 }
 
 impl SstableBuilder {
@@ -293,20 +291,11 @@ impl SstableBuilder {
             .unwrap_or("sstable");
         let tmp_path = parent.join(temp_file_name(file_name));
 
-        let open_opts = VfsOpenOptions {
-            read: true,
-            write: true,
-            create_new: true,
-            ..Default::default()
-        };
-
-        let file = Some(vfs.open(&tmp_path, &open_opts)?);
+        let writer = DurableFileWriter::create_at(vfs, path_ref, tmp_path).map_err(|e| e.error)?;
 
         Ok(Self {
             path: path_ref.to_path_buf(),
-            tmp_path,
-            file,
-            vfs,
+            writer: Some(writer),
             block_builder: BlockBuilder::new_with_version(BLOCK_SIZE, SSTABLE_FORMAT_CURRENT),
             block_size: BLOCK_SIZE,
             index: Vec::new(),
@@ -324,8 +313,6 @@ impl SstableBuilder {
             max_seq_override: None,
             max_tx_override: None,
             format_version: SSTABLE_FORMAT_CURRENT,
-            poisoned: false,
-            finished: false,
         })
     }
 
@@ -341,33 +328,17 @@ impl SstableBuilder {
         self
     }
 
-    fn write_to_file(&mut self, buf: &[u8], offset: u64) -> Result<()> {
-        if self.poisoned {
-            return Err(ContextraError::Storage(
-                "SstableBuilder handle is poisoned after IO failure (INV-FSYNC-1)".into(),
-            ));
-        }
-        let mut written = 0;
-        let file = self.file.as_mut().ok_or_else(|| {
-            ContextraError::Storage("SstableBuilder file handle already closed".into())
-        })?;
-        while written < buf.len() {
-            let rest = buf.get(written..).unwrap_or_default();
-            let res = file.write_at_dontcache(rest, offset.saturating_add(written as u64));
-            match res {
-                Ok(0) => {
-                    self.poisoned = true;
-                    return Err(ContextraError::Storage(
-                        "Failed to write to SSTable tmp file (0 bytes written)".into(),
-                    ));
-                }
-                Ok(n) => written += n,
-                Err(e) => {
-                    self.poisoned = true;
-                    return Err(ContextraError::Io(e));
-                }
-            }
-        }
+    /// Hängt `buf` an. Nach einem Fehler nimmt der Builder nichts mehr an (`INV-FSYNC-1`).
+    fn write(&mut self, buf: &[u8]) -> Result<()> {
+        let mut writer = self.writer.take().ok_or_else(broken)?;
+        writer.write(buf).map_err(|e| e.error)?;
+        self.writer = Some(writer);
+        let len = u64::try_from(buf.len())
+            .map_err(|_| ContextraError::Storage("SSTable-Länge über u64".into()))?;
+        self.offset = self
+            .offset
+            .checked_add(len)
+            .ok_or_else(|| ContextraError::Storage("SSTable offset overflow".into()))?;
         Ok(())
     }
 
@@ -385,10 +356,8 @@ impl SstableBuilder {
 
     /// Adds a key-value pair to the SSTable being built.
     pub async fn add(&mut self, key: &[u8], value: &[u8], seq_no: u64, tx_id: u64) -> Result<()> {
-        if self.poisoned {
-            return Err(ContextraError::Storage(
-                "SstableBuilder handle is poisoned after IO failure (INV-FSYNC-1)".into(),
-            ));
+        if self.writer.is_none() {
+            return Err(broken());
         }
         if key.is_empty() {
             return Err(ContextraError::InvalidInput(
@@ -437,7 +406,7 @@ impl SstableBuilder {
         }
 
         if !self.block_builder.add(key, value, seq_no, tx_id) {
-            self.flush_block().await?;
+            self.flush_block()?;
             if !self.block_builder.add(key, value, seq_no, tx_id) {
                 return Err(ContextraError::Storage(
                     format!(
@@ -464,7 +433,7 @@ impl SstableBuilder {
         Ok(())
     }
 
-    async fn flush_block(&mut self) -> Result<()> {
+    fn flush_block(&mut self) -> Result<()> {
         if self.block_builder.is_empty() {
             return Ok(());
         }
@@ -487,120 +456,52 @@ impl SstableBuilder {
         }
         .seal(&block_data, self.offset)?;
 
-        let block_len = u64::try_from(block.len())
-            .map_err(|_| ContextraError::Storage("Block size exceeds u64::MAX".into()))?;
-
-        self.write_to_file(&block, self.offset)?;
-
-        self.index.push((last_key, self.offset));
-        self.offset = self
-            .offset
-            .checked_add(block_len)
-            .ok_or_else(|| ContextraError::Storage("SSTable offset overflow".into()))?;
+        let block_offset = self.offset;
+        self.write(&block)?;
+        self.index.push((last_key, block_offset));
         Ok(())
     }
 
-    /// Entfernt die Temp-Datei nach einem Fehlschlag; der Primärfehler hat Vorrang.
-    fn discard_tmp(&self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "D-93/none-is-meaning: Aufräumen nach Fehlschlag; Recovery löscht verwaiste .tmp beim nächsten Öffnen"
-        )]
-        let _ = self.vfs.remove_file(&self.tmp_path);
-    }
-
-    /// Versiegelt einen Metadatenabschnitt (ohne Schlüssel unverändert); bei Fehler wird der
-    /// Builder vergiftet und die Temp-Datei entfernt.
-    fn seal_section(
-        &mut self,
-        class: crate::sealed_blob::BlobClass,
-        plain: &[u8],
-    ) -> Result<Vec<u8>> {
-        match crate::sealed_blob::seal(self.key_manager.as_deref(), class, plain) {
-            Ok(v) => Ok(v),
-            Err(e) => {
-                self.poisoned = true;
-                self.discard_tmp();
-                Err(e)
-            }
-        }
+    /// Schreibt einen Metadatenabschnitt: CRC, dann der (mit Schlüssel versiegelte) Inhalt.
+    fn write_section(&mut self, class: crate::sealed_blob::BlobClass, plain: &[u8]) -> Result<()> {
+        let sealed = crate::sealed_blob::seal(self.key_manager.as_deref(), class, plain)?;
+        let mut out = Vec::with_capacity(4 + sealed.len());
+        out.extend_from_slice(&crc32fast::hash(&sealed).to_le_bytes());
+        out.extend_from_slice(&sealed);
+        self.write(&out)
     }
 
     /// Finalizes the SSTable and returns metadata.
-    pub async fn finish(mut self) -> Result<SstableMetadata> {
-        if self.poisoned {
-            self.discard_tmp();
-            return Err(ContextraError::Storage(
-                "Cannot finish poisoned SstableBuilder (INV-FSYNC-1)".into(),
-            ));
-        }
+    pub async fn finish(self) -> Result<SstableMetadata> {
+        // Ohne `MANIFEST` v3 belegt der Eintrag im alten Manifest die Datei.
+        self.finish_durable().map(|(metadata, _witness)| metadata)
+    }
 
-        if let Err(e) = self.flush_block().await {
-            self.poisoned = true;
-            self.discard_tmp();
-            return Err(e);
-        }
+    /// Schließt die Datei ab: `fsync`, `rename`, `sync_dir`. Der Beleg trägt den Digest der
+    /// geschriebenen Bytes und ist der einzige Weg ins `MANIFEST` v3 (`INV-PUB-1`).
+    pub(crate) fn finish_durable(mut self) -> Result<(SstableMetadata, DurableFileWitness)> {
+        self.flush_block()?;
 
         let index_offset = self.offset;
-        let mut index_builder = BytesMut::new();
-
+        let mut index = BytesMut::new();
         for (key, offset) in &self.index {
             let key_len_u16 = u16::try_from(key.len()).map_err(|_| {
                 ContextraError::InvalidInput("Index key length exceeds u16::MAX".into())
             })?;
-            index_builder.put_u16_le(key_len_u16);
-            index_builder.put_slice(key);
-            index_builder.put_u64_le(*offset);
+            index.put_u16_le(key_len_u16);
+            index.put_slice(key);
+            index.put_u64_le(*offset);
         }
-
         // `B-21`/`SB-22`: Mit Schlüssel liegen Blockgrenzen nicht im Klartext (CRC über die Hülle).
-        let index_bytes = Bytes::from(self.seal_section(
-            crate::sealed_blob::BlobClass::SstIndex,
-            &index_builder.freeze(),
-        )?);
+        self.write_section(crate::sealed_blob::BlobClass::SstIndex, &index)?;
 
-        // Add CRC to index
-        let index_crc = crc32fast::hash(&index_bytes);
-        let mut index_with_crc = Vec::with_capacity(4 + index_bytes.len());
-        index_with_crc.extend_from_slice(&index_crc.to_le_bytes());
-        index_with_crc.extend_from_slice(&index_bytes);
-        let index_to_write = index_with_crc;
-
-        if let Err(e) = self.write_to_file(&index_to_write, self.offset) {
-            self.poisoned = true;
-            self.discard_tmp();
-            return Err(e);
-        }
-        let index_write_len = u64::try_from(index_to_write.len())
-            .map_err(|_| ContextraError::Storage("Index bytes length overflow".into()))?;
-        self.offset += index_write_len;
-
-        // SPECCED: Write the whole-SSTable Bloom filter
         let bloom_offset = self.offset;
         let bloom_hash = BloomHash::for_format(self.format_version);
         let mut bloom = BloomFilter::new(self.bloom_pairs.len(), 0.01).with_hash(bloom_hash);
         for pair in std::mem::take(&mut self.bloom_pairs) {
             bloom.insert_pair(pair);
         }
-        let bloom_plain = bloom.to_bytes();
-        let bloom_data =
-            self.seal_section(crate::sealed_blob::BlobClass::SstBloom, &bloom_plain)?;
-
-        // Add CRC to bloom
-        let bloom_crc = crc32fast::hash(&bloom_data);
-        let mut bloom_with_crc = Vec::with_capacity(4 + bloom_data.len());
-        bloom_with_crc.extend_from_slice(&bloom_crc.to_le_bytes());
-        bloom_with_crc.extend_from_slice(&bloom_data);
-        let bloom_to_write = bloom_with_crc;
-
-        if let Err(e) = self.write_to_file(&bloom_to_write, self.offset) {
-            self.poisoned = true;
-            self.discard_tmp();
-            return Err(e);
-        }
-        let bloom_write_len = u64::try_from(bloom_to_write.len())
-            .map_err(|_| ContextraError::Storage("Bloom bytes length overflow".into()))?;
-        self.offset += bloom_write_len;
+        self.write_section(crate::sealed_blob::BlobClass::SstBloom, &bloom.to_bytes())?;
 
         if let Some(ov_seq) = self.max_seq_override {
             self.max_seq = self.max_seq.max(ov_seq);
@@ -623,62 +524,14 @@ impl SstableBuilder {
         }
         trailer.put_u16_le(self.format_version);
         trailer.put_u32_le(SSTABLE_MAGIC_MFSX);
+        self.write(&trailer)?;
 
-        if let Err(e) = self.write_to_file(&trailer, self.offset) {
-            self.poisoned = true;
-            self.discard_tmp();
-            return Err(e);
-        }
-        self.offset += if self.format_version >= 5 {
-            TRAILER_LEN_V5
-        } else {
-            TRAILER_LEN_V4
-        };
-
-        // 1. sync_all on written handle
-        let file = self.file.as_mut().ok_or_else(|| {
-            ContextraError::Storage("SstableBuilder file handle already closed".into())
-        })?;
-        if let Err(e) = file.sync_all() {
-            self.poisoned = true;
-            self.discard_tmp();
-            return Err(ContextraError::Io(e));
-        }
-
-        let file_size = match file.len() {
-            Ok(s) => s,
-            Err(e) => {
-                self.poisoned = true;
-                self.discard_tmp();
-                return Err(ContextraError::Io(e));
-            }
-        };
-
-        // B-546: Versiegelte SSTable-Seiten aus dem Page Cache verdrängen, bevor der
-        // Writer-FD geschlossen und anschließend über `O_DIRECT` gelesen wird.
-        if let Err(e) = file.advise_dontneed(0, file_size) {
-            tracing::debug!("fadvise(dontneed) after SSTable sync failed: {e}");
-        }
-
-        // Drop file handle before renaming (critical on Windows)
-        drop(self.file.take());
-
-        // 2. Atomic rename from tmp_path to path
-        if let Err(e) = self.vfs.rename(&self.tmp_path, &self.path) {
-            self.poisoned = true;
-            self.discard_tmp();
-            return Err(e);
-        }
-
-        // 3. sync_dir on parent directory
-        let parent = crate::io_seam::parent_dir(&self.path);
-        if let Err(e) = self.vfs.sync_dir(parent) {
-            self.poisoned = true;
-            // Failure on sync_dir after rename: fail-closed (INV-FSYNC-1, B-55c)
-            return Err(crate::io_seam::wrap_replaced_sync_open(&self.path, e));
-        }
-
-        self.finished = true;
+        let witness = self
+            .writer
+            .take()
+            .ok_or_else(broken)?
+            .seal()
+            .map_err(|e| e.error)?;
 
         if self.key_count == 0 {
             self.min_tx_id = 0;
@@ -686,23 +539,19 @@ impl SstableBuilder {
             self.min_seq = 0;
             self.max_seq = 0;
         }
-
-        Ok(SstableMetadata {
-            first_key: self.first_key.clone().unwrap_or_default(),
-            last_key: self.last_key.clone().unwrap_or_default(),
-            file_size,
+        let metadata = SstableMetadata {
+            first_key: self.first_key.unwrap_or_default(),
+            last_key: self.last_key.unwrap_or_default(),
+            file_size: self.offset,
             min_tx_id: self.min_tx_id,
             max_tx_id: self.max_tx_id,
             min_seq: self.min_seq,
             max_seq: self.max_seq,
-        })
+        };
+        Ok((metadata, witness))
     }
 }
 
-impl Drop for SstableBuilder {
-    fn drop(&mut self) {
-        if !self.finished {
-            self.discard_tmp();
-        }
-    }
+fn broken() -> ContextraError {
+    ContextraError::Storage("SstableBuilder nach einem I/O-Fehler verbraucht (INV-FSYNC-1)".into())
 }

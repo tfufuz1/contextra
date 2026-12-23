@@ -40,7 +40,7 @@ Zu den startbaren Einträgen (`B-542`, `B-546` bis `B-549`, `B-528`) steht die a
 | `B-40` | P2 | Dauerlauf auf `Single-Truth-8R` (Phase 4 `WS-6`): 10 × 100.000 Dokumente (`384d`), öffnen, `doctor` ohne Befund; `dm-log-writes`; 1.000 physische Stromtrennungen auf `R0`/`R2` vor Feldfreigabe (`EXP-H1`). | `B-539` | `D-195`, `D-207`, `D-211` | Soll |
 | `B-538` | P3 | Latest-Value-Register (1.1): letzter Wert je Register ohne Verlauf, über `MANIFEST` v3 Extension-TLV `0x0003` (`D-211`), Lesen ohne Plattenzugriff. | `B-534` | `D-207`, `D-211` | Soll |
 | `B-53h` | P4 | `API.md` ist veraltet: entfernen und auf Rustdoc verweisen, sobald der neue Kern aktiv ist. | `B-537` | `D-119` | Statisch geprüft |
-| `B-585` | P1 | **Umschalten auf `MANIFEST` v3 und Katalog als KV-Zeilen (`DR1-12`, `DR1-14`)**, Plan unten unter `B-585`. Geschrieben, aber noch in keinem `mod` und ohne Testlauf: `src/manifest/v3.rs`, `src/lsm/catalog_kv.rs`, je mit `tests.rs` im gleichnamigen Verzeichnis. | Prüf-Token, `B-312` (nur mit Ruheschutz) | `D-211`, `D-223`, `docs/SPEC-IMPL-DR1.md` §1.3 | Ungeprüft |
+| `B-585` | P1 | **Umschalten auf `MANIFEST` v3 und Katalog als KV-Zeilen (`DR1-12`, `DR1-14`)**, Plan und Stand je Schritt unten unter `B-585`. Schritte 1 und 2 sind erledigt. `src/manifest/v3.rs` und `src/lsm/catalog_kv.rs` sind eingebunden und getestet, aber noch nicht die Wahrheit; das `allow(dead_code)` an beiden `mod`-Zeilen fällt mit Schritt 3 (`catalog_kv`) und Schritt 6 (`v3`). | — | `D-211`, `D-223`, `docs/SPEC-IMPL-DR1.md` §1.3 | Verifiziert (Schritte 1 und 2) |
 | `B-551` | P1 | **Braucht Formatänderung: Der Frame muss die zuletzt bestätigte Grenze tragen; Entscheidung mit dem neuen Speicherkern.** Ein Gruppencommit ist ein `write` und ein `fsync`, auf der Platte markiert nichts die bestätigte Grenze. Fällt der Strom davor und bleiben nur einzelne Sektoren erhalten, steht ein gültiger Frame hinter einem abgerissenen; `open` endet mit `WalCorruption`. Von Schaden an bestätigten Daten ist das heute nicht zu unterscheiden, die Prüfung bleibt fail-closed (`src/wal/mfw5.rs::has_subsequent_valid_frame`). Szenario (rot am 2026-12-22, nicht eingecheckt): `CrashVfs`; `a` quittieren; den nächsten Commit per `Latch` halten, `fail_sync` auf das Segment nach einem weiteren Sync, acht Commits zu je 1500 Byte als eine Gruppe (keiner `Committed`); `restart(ReorderSectors { sector: 512 })`; Öffnen scheitert schon bei Seed 0 mit `WalCorruption { segment: 1, offset: 161, "corrupt MFW5 frame followed by subsequent valid frame" }`. Soll: öffnet, `a` lesbar. | Entscheidung Speicherkern | `DR1-02` | Verifiziert |
 | `B-553` | P2 | `DR1-11`-Rest: Backend `contextra_shuttle` in `src/sync.rs` (heute `compile_error!`, weil `shuttle` weder im Registry-Cache noch im Lock liegt; MSRV `1.89.0` vorher prüfen) und die Kernmodule über die Fassade führen (`TODO(DR1-18)` in `src/lib.rs`). `Condvar`, `try_write` und der Schutz gegen Doppelaktivierung stehen. | — | `docs/SPEC-IMPL-DR1.md` §1.3 | Statisch geprüft |
 | `B-556` | P3 | `DR1-10`-Rest: nach einem Abbau mit Restbestand `EraseOutcome::PendingUnlink` liefern, sobald der Port (`DR1-04`) angeschlossen ist. Der Arbeiter läuft seit dem 2026-12-23 auf `PendingSignal` (`RankedMutex` + `Condvar`) in einem eigenen Thread; die Liste selbst ist ohne `tokio::sync`, die async Hüllen um `spawn_blocking` entfallen mit `B-541`. | `B-541` | `B-55c`, F-04 | Verifiziert |
@@ -99,8 +99,8 @@ Jeder Schritt ist ein Commit mit grüner Store-Suite. „Wahrheit“ ist, woraus
 
 | Schritt | Inhalt | Wahrheit | Absturz und Bestand |
 | --- | --- | --- | --- |
-| 1 | `use_mmap` im Store entfernen | `CMAN` v2, SSTables, `ACT8`, `CSG2`, WAL | unverändert |
-| 2 | `SstableBuilder` schreibt über `DurableFileWriter`; `finish` liefert den Beleg mit Digest | wie 1 | unverändert, Reihenfolge der `fsync` bleibt |
+| 1 (erledigt, B-206/B-207) | `use_mmap` im Store entfernen | `CMAN` v2, SSTables, `ACT8`, `CSG2`, WAL | unverändert |
+| 2 (erledigt) | `SstableBuilder` schreibt über `DurableFileWriter`; `finish_durable` liefert den Beleg mit Digest | wie 1 | unverändert, Reihenfolge der `fsync` bleibt |
 | 3 | Katalogzeilen zusätzlich schreiben: Beim Einfrieren gehen geänderte Collections, Quellen, Slots und neue Zeitindex-Einträge mit `cut_seq` in den Flush, nicht ins WAL. Rohe Schlüssel `0x01` bis `0x06` abweisen. | wie 1 | Zeilen und `ACT8` wechseln im selben `MANIFEST`-Satz; ältere Bestände haben Lücken, niemand liest die Zeilen |
 | 4 | Katalog aus Zeilen bauen und in jedem Testlauf nach dem Öffnen mit `ACT8` und dem Zeitindex vergleichen | wie 1 | Abweichung ist ein Testfehler; das Produkt liest weiter `ACT8` |
 | 5 | WAL-Frame trägt den Anfang seiner Gruppe (`B-551`), `MFW5` Version 2 | wie 1 | WAL der Version 1 wird abgelehnt |
@@ -108,12 +108,18 @@ Jeder Schritt ist ein Commit mit grüner Store-Suite. „Wahrheit“ ist, woraus
 | 7 | `ACT8`, `time_index-*`, `vis_table-*` und `CMAN` v1/v2 samt Code entfernen; `CSG2`-Schreiber erst, wenn die Engine den `IndexCache` hat (`B-536`) | wie 6 | unverändert |
 | 8 | Datensatz-, Vektor- und Manifestschlüssel auf `0x04`/`0x05`, gemeinsam mit der Engine | wie 6 | Bestand aus 6 und 7 abgelehnt: neues Bit in `incompat_flags` |
 
+**Stand**
+
+- Schritt 1: war schon erledigt (`B-206`, `B-207`). `v3.rs`, `catalog_kv.rs`, ihre `tests.rs` und die beiden `mod`-Zeilen kamen mit dem Sammelcommit `66f135b04` („Shell-Commit“) ins Repository, nicht mit einem eigenen.
+- Schritt 2 (`store (B-585): SSTables entstehen über DurableFileWriter`): Der Digest entsteht beim Schreiben, die Datei wird nicht noch einmal gelesen. Beleg `built_sst_matches_its_witness_or_leaves_nothing`. Verifiziert am 2026-12-23: Store-Suite, `fault` 72/72, beide Clippy-Läufe, `contextra-arch-tests`.
+
 **Fallstricke**
 
 - Geänderte Zeilen gelten erst nach geglückter Veröffentlichung als geschrieben. Scheitert ein Flush, muss der nächste sie noch einmal mitnehmen, sonst fehlen sie nach dem WAL-Schnitt.
 - Ein Flush ohne MemTable schreibt heute nur `ACT8`. Mit geänderten Zeilen (etwa `version_floor` nach einer Löschung) braucht er eine SSTable.
 - Die Quellenzeile enthält den Dokumentschlüssel. Ihr Schlüssel gehört in jeden Löschauftrag, und die Bereinigung entfernt auch ihren Grabstein; ohne Ruheschutz ist der Hash durch Raten umkehrbar.
 - Vor `ManifestStore::resume` keine Datei entfernen: Nach gescheitertem `sync_dir` ist die gelesene Fassung vielleicht nicht dauerhaft.
+- Im Schreibpfad nie bei `Interrupted` wiederholen: Das `CrashVfs` meldet nach dem Absturz genau das, die Schleife endet nicht.
 - Ein Fehler mit `poison` vergiftet den ganzen Store, nicht nur den `ManifestStore`. Fehlender Platz tut das nicht; der verbrauchte Beleg heißt aber, dass der Flush seine SSTable neu schreibt.
 - `src/erasure/inventory.rs`, `src/file_ledger.rs` und `block-io` lesen den alten `ManifestState` und wechseln in Schritt 6 mit. Dort entfallen auch Namen mit `.erase.` und `.stage.`.
 

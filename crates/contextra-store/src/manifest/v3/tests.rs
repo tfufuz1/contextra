@@ -1,4 +1,7 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::cast_possible_truncation, // Grenzwerte passen in u32
+    clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing
+)]
 
 use super::*;
 use contextra_testkit::crash_vfs::{
@@ -615,5 +618,40 @@ fn sst_names_are_canonical() {
         "sst-00000000000000000001-000000.sst",
     ] {
         assert_eq!(parse_sst_file_name(name), None, "{name}");
+    }
+}
+
+/// Der Beleg des `SstableBuilder` beschreibt genau die Bytes auf der Platte, und nach einem
+/// Fehler an beliebiger Stelle bleibt weder Ziel- noch Temp-Datei liegen.
+#[tokio::test]
+async fn built_sst_matches_its_witness_or_leaves_nothing() {
+    async fn build(vfs: &CrashVfs, path: &Path) -> Result<DurableFileWitness> {
+        let mut builder =
+            crate::sstable::SstableBuilder::create_with_vfs(path, None, Arc::new(vfs.clone()))
+                .await?;
+        for i in 0..2_000u32 {
+            let key = format!("k{i:05}");
+            builder.add(key.as_bytes(), &[7; 40], 9, 9).await?;
+        }
+        builder.finish_durable().map(|(_, witness)| witness)
+    }
+    let vfs = CrashVfs::new(CrashSeed(21));
+    let mut store = fresh(&vfs, None);
+    let path = dir().join(sst_file_name(store.allocate_sst_id().unwrap()));
+    let before = vfs.op_count();
+    let witness = build(&vfs, &path).await.unwrap();
+    let steps = vfs.op_count() - before;
+    store
+        .publish(ManifestEdit::default().add_sst(witness))
+        .unwrap();
+    store.current().verify_ssts(&vfs, dir(), true).unwrap();
+
+    // Ohne `sync_dir` als letzten Schritt: Danach steht der Name schon.
+    for step in 1..steps {
+        let vfs = CrashVfs::new(CrashSeed(22));
+        vfs.create_dir_all(dir()).unwrap();
+        vfs.fail_op(vfs.op_count() + step, ErrKind::NoSpace);
+        assert!(build(&vfs, &path).await.is_err(), "Schritt {step}");
+        assert!(vfs.read_dir(dir()).unwrap().is_empty(), "Schritt {step}");
     }
 }
