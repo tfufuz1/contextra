@@ -176,6 +176,14 @@ impl Mcp {
     /// # Errors
     /// Start oder `initialize` schlägt fehl; stderr des Servers liegt bei.
     pub fn start(data: &Path, env: &[(&str, &str)]) -> Res<Self> {
+        Self::start_with(data, env, &[])
+    }
+
+    /// Wie [`Mcp::start`] mit zusätzlichen Schaltern (z. B. `--allow-erase`).
+    ///
+    /// # Errors
+    /// Wie [`Mcp::start`].
+    pub fn start_with(data: &Path, env: &[(&str, &str)], flags: &[&str]) -> Res<Self> {
         let mut cmd = match env_path("CONTEXTRA_MCP_BIN") {
             Some(legacy) => {
                 let mut cmd = clean_command(&legacy);
@@ -190,6 +198,7 @@ impl Mcp {
         };
         cmd.arg(data)
             .arg("--allow-write")
+            .args(flags)
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -268,6 +277,25 @@ impl Mcp {
             .get("result")
             .cloned()
             .ok_or_else(|| format!("{method}: Fehlerantwort {reply}"))
+    }
+
+    /// Schickt `tools/call`, ohne auf die Antwort zu warten (Abbruch während der Ausführung).
+    ///
+    /// # Errors
+    /// Der Server nimmt die Anfrage nicht an.
+    pub fn send(&mut self, tool: &str, args: Value) -> Res {
+        self.next_id += 1;
+        let req = json!({"jsonrpc": "2.0", "id": self.next_id, "method": "tools/call",
+            "params": {"name": tool, "arguments": args}});
+        writeln!(self.stdin, "{req}")
+            .and_then(|()| self.stdin.flush())
+            .map_err(|e| self.fail(&format!("{tool}: nicht gesendet ({e})")))
+    }
+
+    /// Antwort auf [`Mcp::send`] liegt schon vor?
+    #[must_use]
+    pub fn answered(&self) -> bool {
+        self.lines.try_recv().is_ok()
     }
 
     /// `tools/call`; liefert das JSON aus `content[0].text`.

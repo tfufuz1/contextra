@@ -21,5 +21,10 @@ name = "e2e"
 path = "tests/e2e.rs"
 required-features = ["acceptance"]
 
+[[test]]
+name = "erasure"
+path = "tests/erasure.rs"
+required-features = ["acceptance"]
+
 [lints]
 workspace = true

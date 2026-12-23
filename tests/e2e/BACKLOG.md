@@ -11,7 +11,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-1002` | P2 | E2E-Abnahmetests für `verify-proof` (externer Ed25519-Verifier), `LegalHold` → `EraseStage::Restricted` (Exit `10` / `ErasureException::LegalHold`), HPKE-Export/Import-Roundtrip und eindeutige CLI-Semantik (`delete` Retire vs. `erase --stage purged`) ergänzen. | `B-851` | `D-203` | Soll |
-| `B-1003` | P2 | Abnahme der Löschkette (Teilstand: Testcode fertig, noch nicht grün und uncommittet): `tests/erasure.rs` (CLI und MCP, je ungestört und mit `SIGKILL`) ist geschrieben. Offen: nach `B-758` gegen ein neu gebautes Release-Binary grün laufen lassen und Datei samt `src/lib.rs`, `Cargo.toml`, `README.md` committen. Danach bleibt die Matrix an jeder Schreib- und Entfernungsstelle (`contextra-engine/tests/erase_crash.rs`) und der Weg über die Fassade. | `B-758` | `D-222` | Statisch geprüft |
+| `B-1003` | P2 | Abnahme der Löschkette (Teilstand: Testcode fertig, noch nicht grün): `tests/erasure.rs` (CLI und MCP, je ungestört und mit `SIGKILL`) ist geschrieben. Offen: nach `B-758` gegen ein neu gebautes Release-Binary grün laufen lassen (über 30 Minuten) und den Hinweis in der `README.md` streichen. Danach bleibt die Matrix an jeder Schreib- und Entfernungsstelle (`contextra-engine/tests/erase_crash.rs`) und der Weg über die Fassade. | `B-758` | `D-222` | Statisch geprüft |
 
 ## Wissen für Änderungen
 
