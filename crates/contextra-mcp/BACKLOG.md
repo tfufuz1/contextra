@@ -14,6 +14,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-801` | P3 | `contextra_consolidate` (1.1) ergänzen und sicherstellen, dass keine redundante `contextra_forget`-Doppelung zu `contextra_erase` entsteht (`SPEC §9.3`, `INV-MCP-1/2`). | `B-711` | `D-200`, `D-203` | Soll |
 | `B-803` | P4 | Toter Code: `ExplainRequest` (`src/explain.rs:10`, nur re-exportiert) und `method_not_found` (`src/protocol.rs:41`). Vor dem Entfernen mit `rg` über den Workspace bestätigen. | — | — | Statisch geprüft |
 | `B-804` | P2 | Löschkette MCP (`src/tools_erase.rs`): denselben geprüften Weg wie die CLI nutzen, `erase_status` und `erase_dry_run`; Status nennt `pending`, `purged` und Ausnahmen. | `B-756` | `D-222` | Statisch geprüft |
+| `B-805` | P2 | `src/prompt_injection/guard.rs:PromptInjectionGuard::from_source`: Eine nicht lesbare oder ungültige `CONTEXTRA_MCP_INJECTION_CONFIG` bzw. `CONTEXTRA_MCP_PATTERNS_FILE` wird still übergangen, der Server läuft mit den Standardmustern. Start mit Fehler abbrechen; roter Test: ungültige Datei ergibt einen Fehler. | — | — | Statisch geprüft |
 
 ## Spezifikationen
 
