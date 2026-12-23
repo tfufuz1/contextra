@@ -320,7 +320,12 @@ fn frame_ends(raw: &[u8], aead: bool) -> Vec<usize> {
     let mut pos = WAL_HEADER_LEN;
     while let Some(head) = raw.get(pos..pos + 8) {
         if head[..4] != contextra_store::wal::mfw5::MFW5_FRAME_SYNC.to_le_bytes() {
-            break;
+            // Nullfüllung bis zur nächsten Seite (`B-584`).
+            if pos % 4096 == 0 {
+                break;
+            }
+            pos = pos.next_multiple_of(4096);
+            continue;
         }
         let len = u32::from_le_bytes(head[4..8].try_into().unwrap()) as usize;
         pos += len + overhead;

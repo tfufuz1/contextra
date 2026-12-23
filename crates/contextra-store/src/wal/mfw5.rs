@@ -32,6 +32,9 @@ pub const MFW5_FLAG_ENCRYPTED: u8 = 0x01;
 pub const MFW5_HEADER_LEN: usize = 24;
 /// Frame-Sync-Marker (`SPEC §6.3`).
 pub const MFW5_FRAME_SYNC: u32 = 0xC7F5_A5C7;
+/// Im Modus `Synced` beginnt jeder Schreibvorgang auf einer Vielfachen davon (`INV-LOG-1`):
+/// Ein `fdatasync` schreibt so keine Seite mit bestätigten Frames neu (`B-584`).
+pub(crate) const MFW5_WRITE_ALIGN: u64 = 4096;
 /// Maximale Nutzlastgröße je `MFW5`-Frame (64 MiB; begrenzt Streaming-Puffer `I-9`).
 pub const MAX_MFW5_PAYLOAD_LEN: usize = crate::limits::MAX_FRAME_PAYLOAD;
 /// Größe des Streaming-Lesepuffers (`I-9`: 1 MiB).
@@ -509,6 +512,27 @@ pub fn build_frame_nonce(boot_random: &[u8; 8], frame_counter: u32) -> [u8; 12] 
     nonce
 }
 
+/// Länge der Nullfüllung, falls bei `offset` nur sie steht und an der nächsten Grenze ein Frame
+/// beginnt, sonst 0. Ohne Frame dahinter bleibt es Segmentende oder zerrissener Tail.
+fn padding_before_frame(offset: u64, buf: &[u8]) -> usize {
+    // Die Lücke ist kleiner als `MFW5_WRITE_ALIGN` und passt in `usize`.
+    let Ok(gap) = usize::try_from(offset.next_multiple_of(MFW5_WRITE_ALIGN) - offset) else {
+        return 0;
+    };
+    let frame_follows = buf
+        .get(gap..)
+        .is_some_and(|rest| rest.starts_with(&MFW5_FRAME_SYNC.to_le_bytes()));
+    if frame_follows && buf.get(..gap).is_some_and(|p| p.iter().all(|&b| b == 0)) {
+        gap
+    } else {
+        0
+    }
+}
+
+/// Puffermenge, mit der [`padding_before_frame`] sicher entscheiden kann.
+const PADDING_LOOKAHEAD: usize = 4 * 1024 + 8;
+const _: () = assert!(PADDING_LOOKAHEAD as u64 == MFW5_WRITE_ALIGN + 8);
+
 /// Kodiert einen vollständigen `MFW5`-Frame (Klartext oder AES-256-GCM-SIV-verkettet).
 ///
 /// Liefert `(frame_bytes, new_tag)`. Im Klartextfall ist `new_tag == [0u8; 16]`.
@@ -940,6 +964,8 @@ pub struct Mfw5SegmentReader {
     eof_reached: bool,
     expected_seq: Option<CommitSeq>,
     finished: bool,
+    /// Nullfüllung vor dem zuletzt gelieferten Frame.
+    last_padding: usize,
 }
 
 impl Mfw5SegmentReader {
@@ -1014,6 +1040,7 @@ impl Mfw5SegmentReader {
             eof_reached: false,
             expected_seq: None,
             finished: false,
+            last_padding: 0,
         })
     }
 
@@ -1046,7 +1073,7 @@ impl Mfw5SegmentReader {
             // nie als zerrissener Tail gelten und abgeschnitten werden.
             let mut first_fill = true;
             while !self.eof_reached
-                && (self.remaining().len() < 8
+                && (self.remaining().len() < PADDING_LOOKAHEAD
                     || (first_fill && self.remaining().len() < STREAM_READ_CHUNK_BYTES))
             {
                 if first_fill {
@@ -1061,6 +1088,11 @@ impl Mfw5SegmentReader {
                     self.buf.extend_from_slice(slice);
                 }
             }
+
+            let padding = padding_before_frame(self.offset, self.remaining());
+            self.last_padding = padding;
+            self.offset = self.offset.saturating_add(padding as u64);
+            self.buf_pos = self.buf_pos.saturating_add(padding);
 
             if self.remaining().len() >= 8
                 && self.remaining().get(0..4) == Some(MFW5_FRAME_SYNC.to_le_bytes().as_slice())
@@ -1342,6 +1374,13 @@ impl Mfw5SegmentReader {
             // `next_batch` hat den Frame gerade konsumiert, er endet bei `buf_pos`.
             let len = usize::try_from(self.offset.saturating_sub(frame_start))
                 .map_err(|_| ContextraError::Internal("MFW5 frame exceeds usize".into()))?;
+            // Die Füllung davor bleibt erhalten: Der Offset geht in die AAD ein. Der Puffer
+            // kann sie beim Nachladen schon verworfen haben.
+            let padding = self.last_padding;
+            if padding > 0 {
+                out.push(&vec![0u8; padding])?;
+            }
+            let len = len.saturating_sub(padding);
             let frame = self
                 .buf_pos
                 .checked_sub(len)
@@ -1444,7 +1483,12 @@ fn frames_end_offset(
     let mut head = [0u8; 8];
     while seen < frames && pos.saturating_add(8) <= len {
         vfs_read_exact_at(&*file, pos, &mut head)?;
-        let [_, _, _, _, l0, l1, l2, l3] = head;
+        let [s0, s1, s2, s3, l0, l1, l2, l3] = head;
+        let aligned = pos.next_multiple_of(MFW5_WRITE_ALIGN);
+        if [s0, s1, s2, s3] != MFW5_FRAME_SYNC.to_le_bytes() && aligned != pos {
+            pos = aligned;
+            continue;
+        }
         let frame_len = overhead.saturating_add(u64::from(u32::from_le_bytes([l0, l1, l2, l3])));
         if pos.saturating_add(frame_len) > len {
             break;
@@ -1493,6 +1537,15 @@ where
     let mut eof_reached = false;
 
     loop {
+        while !eof_reached && buf.len() < PADDING_LOOKAHEAD {
+            let n = vfs_read_chunk_at(&*file, read_pos, &mut read_chunk)?;
+            read_pos = read_pos.saturating_add(n as u64);
+            if n == 0 {
+                eof_reached = true;
+            } else if let Some(slice) = read_chunk.get(..n) {
+                buf.extend_from_slice(slice);
+            }
+        }
         if !eof_reached && buf.len() < STREAM_READ_CHUNK_BYTES {
             let n = vfs_read_chunk_at(&*file, read_pos, &mut read_chunk)?;
             read_pos = read_pos.saturating_add(n as u64);
@@ -1502,6 +1555,9 @@ where
                 buf.extend_from_slice(slice);
             }
         }
+        let padding = padding_before_frame(offset, &buf);
+        offset = offset.saturating_add(padding as u64);
+        buf.drain(..padding);
         if buf.len() >= 8 && buf.get(0..4) == Some(MFW5_FRAME_SYNC.to_le_bytes().as_slice()) {
             if let Some(len_slice) = buf.get(4..8).and_then(|s| s.first_chunk::<4>().copied()) {
                 if let Ok(len_usize) = usize::try_from(u32::from_le_bytes(len_slice)) {
@@ -2567,6 +2623,70 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, ContextraError::WalCorruption { .. }));
     }
+    /// `B-584`: Frames an Seitengrenzen werden gelesen, neu geschrieben bleibt jeder Offset
+    /// erhalten, und eine zerrissene Füllung ist ein Tail, keine Korruption.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[test]
+    fn ausgerichtete_frames_werden_gelesen_und_offsets_bleiben_erhalten() {
+        let km = test_km();
+        for km in [None, Some(&km)] {
+            let dir = tempfile::tempdir().unwrap();
+            let seg = dir.path().join("wal_000001.wal");
+            let hdr = Mfw5Header {
+                version: MFW5_FORMAT_VERSION,
+                flags: if km.is_some() { MFW5_FLAG_ENCRYPTED } else { 0 },
+                first_seq: CommitSeq::from_wire(1),
+                seg_id: 1,
+            };
+            let mut raw = hdr.encode().to_vec();
+            let mut tag = [0u8; 16];
+            for seq in 1..=3u64 {
+                if seq > 1 {
+                    raw.resize(raw.len().next_multiple_of(4096), 0);
+                }
+                let (frame, next) = encode_frame(
+                    &sample_batch(seq, 1_000 + seq),
+                    1,
+                    raw.len() as u64,
+                    &tag,
+                    &[0x42u8; 8],
+                    seq as u32,
+                    km.map(Arc::as_ref),
+                )
+                .unwrap();
+                tag = next;
+                raw.extend_from_slice(&frame);
+            }
+            std::fs::write(&seg, &raw).unwrap();
+            assert_eq!(scan_readonly(&seg, km).unwrap(), 3);
+            let inspected =
+                inspect_wal_dir(&crate::io_seam::StoreEnv::system().io, dir.path(), km).unwrap();
+            assert!(!inspected[0].tail_issue, "{inspected:?}");
+
+            let env = crate::io_seam::StoreEnv::system();
+            let reader = Mfw5SegmentReader::open(
+                &env,
+                &seg,
+                &dir.path().join("q"),
+                km,
+                WalTailPolicy::Fail,
+                DurabilityMode::Synced,
+                CommitSeq::from_wire(1),
+                [0u8; 16],
+            )
+            .unwrap();
+            let (res, _) =
+                reader.rewrite_durable(RewriteTarget::NewFile(dir.path().join("neu.tmp")));
+            res.unwrap();
+            assert_eq!(std::fs::read(&seg).unwrap(), raw);
+
+            // Dritter Frame zerrissen: nur sein Anfang steht hinter der Füllung.
+            raw.truncate(8192 + 10);
+            std::fs::write(&seg, &raw).unwrap();
+            assert_eq!(replay_fail(&seg, km).unwrap(), 2);
+        }
+    }
+
     /// `B-547`: 10 000 Frames werden vollständig gelesen, in Stapel gezählt und die
     /// Dekodierzeit wird gemessen. Die Zeitgrenze von 500 ms gilt nur im Release-Profil.
     #[cfg_attr(miri, ignore = "requires OS fsync")]

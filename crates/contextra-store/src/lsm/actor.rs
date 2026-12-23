@@ -2098,7 +2098,8 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 // großzügig über der kodierten Frame-Größe.
                 let bound = group_bytes
                     .saturating_mul(2)
-                    .saturating_add(1024 * group.len() as u64);
+                    .saturating_add(1024 * group.len() as u64)
+                    .saturating_add(crate::wal::mfw5::MFW5_WRITE_ALIGN);
                 if let Err(err) = ctx.ensure_wal_space(bound).await {
                     let cause = decode_poison_code(ctx.poisoned_code.load(Ordering::Acquire));
                     for (_, _res, rep) in group {
@@ -2129,10 +2130,19 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 // Kodieren von Header und allen Frames in EINEN wiederverwendeten Puffer (`I-1`).
                 let need_header =
                     ctx.durability_mode != DurabilityMode::MemoryOnly && !ctx.header_written;
+                // Jeder dauerhafte Schreibvorgang beginnt auf einer neuen Seite; die Lücke ist
+                // vorab genullt und wird nicht geschrieben (`B-584`).
+                let write_offset = match ctx.durability_mode {
+                    _ if need_header => 0,
+                    DurabilityMode::Synced => ctx
+                        .seg_offset
+                        .next_multiple_of(crate::wal::mfw5::MFW5_WRITE_ALIGN),
+                    _ => ctx.seg_offset,
+                };
                 let mut working_offset = if need_header {
                     crate::wal::mfw5::MFW5_HEADER_LEN as u64
                 } else {
-                    ctx.seg_offset
+                    write_offset
                 };
                 let mut working_tag = ctx.prev_tag;
                 let mut working_counter = ctx.frame_counter;
@@ -2221,15 +2231,13 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
 
                     // S-05: Fertige Hintergrund-Vornullung übernehmen (oder bei Bedarf abwarten),
                     // bevor `write_wal_batch` auf einen Inline-Prezero zurückfällt.
-                    let write_end = ctx
-                        .seg_offset
+                    let write_end = write_offset
                         .saturating_add(u64::try_from(full_write.len()).unwrap_or(u64::MAX));
                     ctx.poll_bg_prezero(write_end > ctx.preallocated_len).await;
 
                     let seg_path = ctx.seg_path.clone();
                     let vfs = ctx.io.clone();
                     let cached_file = ctx.seg_file.take();
-                    let write_offset = ctx.seg_offset;
                     let do_sync = ctx.durability_mode == DurabilityMode::Synced;
                     let sync_start_ns = ctx.clock.monotonic_nanos();
 
