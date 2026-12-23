@@ -13,6 +13,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-151` | P3 | `BootClock` hat noch keine Linux-Umsetzung über `contextra_sys::boot_id`/`boot_sample`. Sie gehört nach `contextra-store` (Ring 1, darf von `ports` und `sys` abhängen; `sys` hat `may_depend_on = []`, `ports` bleibt I/O-frei). Roter Test: unter Linux liefert `boot_uuid()` der Umsetzung `Some`. | — | `D-202` | Statisch geprüft |
 | `B-152` | P1 | Synchrone Ports für `Single-Truth-8R`: Teil A und B (`CommitSink`, `CommitHandle`, `KvCursor::advance_stoppable`, `PhysicalEraseOutcome`) angelegt. Offen: Umsetzung im Store (`DR1-16`, `KvCursor` für `BorrowingScan`), Gate gegen `commit_opaque_blocking` in Ring 3 (`DR1-20`), Konformanztest mit verzögertem VFS in `contextra-testkit`. `Vfs9` entfällt (`D-217`). | — | `D-207`, `D-209`, `D-211` | Statisch geprüft |
 | `B-153` | P2 | `StorageEngine` (27 `BoxFuture`-Methoden), `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR`, `FrozenViews` und `FrozenCollectionView` entfernen, sobald kein Aufrufer mehr existiert (`Single-Truth-8R` Phase 3 `C5.4`). | `B-537` | `D-194`, `D-207`, `D-211` | Soll |
+| `B-154` | P3 | `SyncTextIndex` hat seit `B-405` keine Umsetzung mehr (`TextTail` implementiert ihn nicht, die Engine nutzt `search_stoppable` direkt); nur `contextra-testkit` (`assert_text_index_contract`) und der `Arc`-Blanket hängen daran. Zusammen mit beiden entfernen. | — | `D-179` | Statisch geprüft |
 
 ## Spezifikationen
 
