@@ -109,8 +109,8 @@ evidence/**/*.tar.gz
 docs/kontext/
 perf.data*
 flamegraph*.svg
-core
-core.[0-9]*
+/core
+/core.[0-9]*
 *.profraw
 *.profdata
 *.log
