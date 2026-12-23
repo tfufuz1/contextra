@@ -358,3 +358,22 @@ async fn antwort_ohne_laengenangabe_ist_begrenzt() {
         "{err:?}"
     );
 }
+
+/// Die Freigabe eines Unix-Sockets darf nicht so tun, als könne der Client ihn ansprechen:
+/// Sonst scheitert jeder Aufruf erst beim Senden, als Netzfehler mit Wiederholung.
+#[tokio::test]
+async fn freigegebener_unix_socket_wird_sofort_und_benannt_abgelehnt() {
+    let client = OllamaClient::with_config(OllamaConfig {
+        base_url: "unix:///run/ollama.sock".into(),
+        policy: EndpointPolicy {
+            allowed_unix_sockets: vec!["/run/ollama.sock".into()],
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let err = client.try_embed("m", "a").await.unwrap_err();
+    assert!(
+        matches!(&err, OllamaError::InvalidInput(m) if m.contains("Unix")),
+        "{err:?}"
+    );
+}

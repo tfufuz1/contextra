@@ -117,6 +117,13 @@ impl Transport {
             .http
             .as_ref()
             .map_err(|e| OllamaError::Internal(format!("Client construction failed: {e}")))?;
+        // Die Richtlinie kennt Unix-Sockets (`SPEC`, `INV-EGRESS-1`), dieser Client noch nicht:
+        // Sonst scheiterte der Aufruf erst beim Senden, als Netzfehler mit Wiederholung.
+        if url.starts_with("unix:") {
+            return Err(OllamaError::InvalidInput(
+                "Unix-Sockets kann der HTTP-Client noch nicht ansprechen (B-652)".into(),
+            ));
+        }
         let endpoint = self.policy.approve(url, self.audit_sink.as_ref())?;
         self.breaker
             .check(self.clock.as_ref())
